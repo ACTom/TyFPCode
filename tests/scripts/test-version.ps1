@@ -23,7 +23,7 @@ function Assert-Throws {
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $prepareVersion = Join-Path $repoRoot 'tools/prepare-version.ps1'
-$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tyfpcode-version-test-" + [guid]::NewGuid())
+$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tyfpcode version test " + [guid]::NewGuid())
 
 try {
     $configDirectory = Join-Path $testRoot 'config'
@@ -102,7 +102,15 @@ try {
         throw 'Test entry-point runner fixture must compile.'
     }
     $pwshPath = (Get-Command pwsh -CommandType Application).Source
-    $entryProcess = Start-Process -FilePath $pwshPath -ArgumentList @('-NoProfile', '-File', (Join-Path $entryTools 'test.ps1'), '-SkipBootstrap', '-LazBuild', $runnerPath) -WorkingDirectory $entryRoot -Wait -PassThru -NoNewWindow
+    $entryStartInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $entryStartInfo.FileName = $pwshPath
+    $entryStartInfo.WorkingDirectory = $entryRoot
+    $entryStartInfo.UseShellExecute = $false
+    foreach ($argument in @('-NoProfile', '-File', (Join-Path $entryTools 'test.ps1'), '-SkipBootstrap', '-LazBuild', $runnerPath)) {
+        [void]$entryStartInfo.ArgumentList.Add($argument)
+    }
+    $entryProcess = [System.Diagnostics.Process]::Start($entryStartInfo)
+    $entryProcess.WaitForExit()
     Assert-Equal $entryProcess.ExitCode 0 'Test entry point must pass with fake LazBuild and runner fixtures'
     if (Test-Path -LiteralPath $productCounterPath) {
         throw 'Test entry point must not consume the default product build counter.'
