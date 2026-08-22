@@ -15,22 +15,53 @@ type
     FLogFileName: string;
     FOriginalCompiler: string;
     FOriginalFakeLog: string;
+    FOriginalFakePidFile: string;
     FOriginalPath: string;
+    FOriginalCurrentDirectory: string;
+    FPidFileName: string;
     function FakeCompilerPath(const AName: string): string;
     procedure SetEnvironment(const AName, AValue: string);
     function ReadLog: TStringList;
-    function DeleteWhenReleased(const AFileName: string): Boolean;
+    function CopyFakeCompilerTo(const ADirectory: string): string;
+    function WaitForFakePid(out APid: DWord): Boolean;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
   published
     procedure ExplicitCompilerWinsOverEnvironmentAndPath;
     procedure EnvironmentCompilerWinsOverPath;
+    procedure PathOnlyCompilerIsDiscoveredWhenEnvironmentIsUnset;
+    procedure QuotedPathEntryIsDiscoveredWhenEnvironmentIsUnset;
+    procedure EmptyPathEntrySearchesCurrentDirectory;
     procedure MissingExplicitCompilerReturnsTypedFailure;
     procedure TimedOutProbeReturnsTypedFailureAndStops;
   end;
 
 implementation
+
+type
+  TFindToolchainThread = class(TThread)
+  private
+    FExplicitPath: string;
+    FToolchain: TFpcToolchain;
+  protected
+    procedure Execute; override;
+  public
+    constructor Create(const AExplicitPath: string);
+    property Toolchain: TFpcToolchain read FToolchain;
+  end;
+
+constructor TFindToolchainThread.Create(const AExplicitPath: string);
+begin
+  inherited Create(True);
+  FreeOnTerminate := False;
+  FExplicitPath := AExplicitPath;
+end;
+
+procedure TFindToolchainThread.Execute;
+begin
+  FToolchain := TFpcToolchainLocator.Find(FExplicitPath);
+end;
 
 procedure TToolchainTests.SetEnvironment(const AName, AValue: string);
 begin
@@ -52,15 +83,40 @@ begin
     Result.LoadFromFile(FLogFileName);
 end;
 
-function TToolchainTests.DeleteWhenReleased(const AFileName: string): Boolean;
+function TToolchainTests.CopyFakeCompilerTo(const ADirectory: string): string;
+begin
+  AssertTrue('create fake compiler directory ' + ADirectory,
+    ForceDirectories(ADirectory));
+  Result := IncludeTrailingPathDelimiter(ADirectory) + 'fpc.exe';
+  AssertTrue('copy fake compiler to ' + Result,
+    Windows.CopyFile(PChar(ParamStr(0)), PChar(Result), False));
+end;
+
+function TToolchainTests.WaitForFakePid(out APid: DWord): Boolean;
 var
   Deadline: QWord;
+  Lines: TStringList;
+  Value: QWord;
 begin
-  Deadline := GetTickCount64 + 1000;
+  APid := 0;
+  Deadline := GetTickCount64 + 2000;
   repeat
-    if SysUtils.DeleteFile(AFileName) then
-      Exit(True);
-    Sleep(10);
+    if FileExists(FPidFileName) then
+    begin
+      Lines := TStringList.Create;
+      try
+        Lines.LoadFromFile(FPidFileName);
+        if (Lines.Count > 0) and TryStrToQWord(Trim(Lines[0]), Value) and
+          (Value <= High(DWord)) then
+        begin
+          APid := DWord(Value);
+          Exit(True);
+        end;
+      finally
+        Lines.Free;
+      end;
+    end;
+    Sleep(5);
   until GetTickCount64 >= Deadline;
   Result := False;
 end;
@@ -75,11 +131,15 @@ begin
   inherited SetUp;
   FOriginalCompiler := SysUtils.GetEnvironmentVariable('TYFPCODE_FPC');
   FOriginalFakeLog := SysUtils.GetEnvironmentVariable('TYFPCODE_FAKE_FPC_LOG');
+  FOriginalFakePidFile :=
+    SysUtils.GetEnvironmentVariable('TYFPCODE_FAKE_FPC_PID_FILE');
   FOriginalPath := SysUtils.GetEnvironmentVariable('PATH');
+  FOriginalCurrentDirectory := GetCurrentDir;
   FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
     'tyfpcode-toolchain-' + IntToHex(GetTickCount64, 16);
   AssertTrue('create toolchain temp directory', CreateDir(FTempDir));
   FLogFileName := IncludeTrailingPathDelimiter(FTempDir) + 'probe.log';
+  FPidFileName := IncludeTrailingPathDelimiter(FTempDir) + 'probe.pid';
   for I := Low(FakeNames) to High(FakeNames) do
     AssertTrue('copy compiled fake ' + FakeNames[I],
       Windows.CopyFile(PChar(ParamStr(0)),
@@ -94,9 +154,13 @@ const
 var
   I: Integer;
 begin
+  SetCurrentDir(FOriginalCurrentDirectory);
   SetEnvironment('TYFPCODE_FPC', FOriginalCompiler);
   SetEnvironment('PATH', FOriginalPath);
   SetEnvironment('TYFPCODE_FAKE_FPC_LOG', FOriginalFakeLog);
+  SetEnvironment('TYFPCODE_FAKE_FPC_PID_FILE', FOriginalFakePidFile);
+  if FileExists(FPidFileName) then
+    SysUtils.DeleteFile(FPidFileName);
   if FileExists(FLogFileName) then
     SysUtils.DeleteFile(FLogFileName);
   for I := Low(FakeNames) to High(FakeNames) do
@@ -146,6 +210,74 @@ begin
   AssertEquals('environment-os', Toolchain.TargetOs);
 end;
 
+procedure TToolchainTests.PathOnlyCompilerIsDiscoveredWhenEnvironmentIsUnset;
+var
+  Toolchain: TFpcToolchain;
+begin
+  SetEnvironment('TYFPCODE_FPC', '');
+  SetEnvironment('PATH', FTempDir);
+  try
+    Toolchain := TFpcToolchainLocator.Find;
+    AssertTrue('PATH-only compiler is valid', Toolchain.IsValid);
+    AssertEquals(FakeCompilerPath('fpc'), Toolchain.Executable);
+    AssertEquals('7.3.0', Toolchain.Version);
+    AssertEquals('path-cpu', Toolchain.TargetCpu);
+    AssertEquals('path-os', Toolchain.TargetOs);
+  finally
+    SetEnvironment('PATH', FOriginalPath);
+    SetEnvironment('TYFPCODE_FPC', FOriginalCompiler);
+  end;
+end;
+
+procedure TToolchainTests.QuotedPathEntryIsDiscoveredWhenEnvironmentIsUnset;
+var
+  CompilerPath, QuotedDirectory: string;
+  Toolchain: TFpcToolchain;
+begin
+  QuotedDirectory := IncludeTrailingPathDelimiter(FTempDir) + 'quoted tools';
+  CompilerPath := CopyFakeCompilerTo(QuotedDirectory);
+  SetEnvironment('TYFPCODE_FPC', '');
+  SetEnvironment('PATH', '"' + QuotedDirectory + '"');
+  try
+    Toolchain := TFpcToolchainLocator.Find;
+    AssertTrue('compiler in quoted PATH entry is valid', Toolchain.IsValid);
+    AssertEquals(CompilerPath, Toolchain.Executable);
+  finally
+    SetEnvironment('PATH', FOriginalPath);
+    SetEnvironment('TYFPCODE_FPC', FOriginalCompiler);
+    if FileExists(CompilerPath) then
+      SysUtils.DeleteFile(CompilerPath);
+    if DirectoryExists(QuotedDirectory) then
+      RemoveDir(QuotedDirectory);
+  end;
+end;
+
+procedure TToolchainTests.EmptyPathEntrySearchesCurrentDirectory;
+var
+  CompilerPath, CurrentDirectory, MissingDirectory: string;
+  Toolchain: TFpcToolchain;
+begin
+  CurrentDirectory := IncludeTrailingPathDelimiter(FTempDir) + 'current tools';
+  CompilerPath := CopyFakeCompilerTo(CurrentDirectory);
+  MissingDirectory := IncludeTrailingPathDelimiter(FTempDir) + 'missing tools';
+  SetEnvironment('TYFPCODE_FPC', '');
+  SetEnvironment('PATH', PathSeparator + MissingDirectory);
+  SetCurrentDir(CurrentDirectory);
+  try
+    Toolchain := TFpcToolchainLocator.Find;
+    AssertTrue('empty PATH entry searches current directory', Toolchain.IsValid);
+    AssertEquals(CompilerPath, Toolchain.Executable);
+  finally
+    SetCurrentDir(FOriginalCurrentDirectory);
+    SetEnvironment('PATH', FOriginalPath);
+    SetEnvironment('TYFPCODE_FPC', FOriginalCompiler);
+    if FileExists(CompilerPath) then
+      SysUtils.DeleteFile(CompilerPath);
+    if DirectoryExists(CurrentDirectory) then
+      RemoveDir(CurrentDirectory);
+  end;
+end;
+
 procedure TToolchainTests.MissingExplicitCompilerReturnsTypedFailure;
 var
   MissingPath: string;
@@ -165,18 +297,56 @@ end;
 
 procedure TToolchainTests.TimedOutProbeReturnsTypedFailureAndStops;
 var
+  ExitCode, FakePid: DWord;
+  FindThread: TFindToolchainThread;
+  ProcessHandle: THandle;
   StartedAt, Elapsed: QWord;
   Toolchain: TFpcToolchain;
 begin
+  ProcessHandle := 0;
+  FindThread := nil;
+  ExitCode := STILL_ACTIVE;
+  SetEnvironment('TYFPCODE_FAKE_FPC_PID_FILE', FPidFileName);
   StartedAt := GetTickCount64;
-  Toolchain := TFpcToolchainLocator.Find(FakeCompilerPath('slow-fpc'));
-  Elapsed := GetTickCount64 - StartedAt;
-  AssertFalse('timed out compiler is invalid', Toolchain.IsValid);
-  AssertTrue('timeout has a typed reason',
-    Pos('timed out', LowerCase(Toolchain.ErrorReason)) > 0);
-  AssertTrue('overall probe remains bounded', Elapsed < 7000);
-  AssertTrue('timed-out child released its executable',
-    DeleteWhenReleased(FakeCompilerPath('slow-fpc')));
+  try
+    FindThread := TFindToolchainThread.Create(FakeCompilerPath('slow-fpc'));
+    FindThread.Start;
+    AssertTrue('slow fake publishes its OS process id', WaitForFakePid(FakePid));
+    ProcessHandle := Windows.OpenProcess(SYNCHRONIZE or PROCESS_QUERY_INFORMATION,
+      False, FakePid);
+    AssertTrue('open owned fake process by published PID', ProcessHandle <> 0);
+    FindThread.WaitFor;
+    Elapsed := GetTickCount64 - StartedAt;
+    Toolchain := FindThread.Toolchain;
+    AssertFalse('timed out compiler is invalid', Toolchain.IsValid);
+    AssertTrue('timeout has a typed reason',
+      Pos('timed out', LowerCase(Toolchain.ErrorReason)) > 0);
+    AssertEquals(
+      'owned child is signaled before Find returns; fake pid=' +
+      IntToStr(FakePid) + '; ' + Toolchain.ErrorReason,
+      QWord(WAIT_OBJECT_0), QWord(Windows.WaitForSingleObject(ProcessHandle, 0)));
+    AssertTrue('read owned child final exit state',
+      Windows.GetExitCodeProcess(ProcessHandle, ExitCode));
+    AssertTrue('owned child is not still active', ExitCode <> STILL_ACTIVE);
+    AssertTrue('five-second budget includes cleanup; elapsed=' +
+      IntToStr(Elapsed) + 'ms', Elapsed < 5100);
+  finally
+    if ProcessHandle <> 0 then
+    begin
+      if Windows.WaitForSingleObject(ProcessHandle, 0) = WAIT_TIMEOUT then
+      begin
+        Windows.TerminateProcess(ProcessHandle, 99);
+        Windows.WaitForSingleObject(ProcessHandle, 1000);
+      end;
+      Windows.CloseHandle(ProcessHandle);
+    end;
+    if Assigned(FindThread) then
+    begin
+      FindThread.WaitFor;
+      FindThread.Free;
+    end;
+    SetEnvironment('TYFPCODE_FAKE_FPC_PID_FILE', FOriginalFakePidFile);
+  end;
 end;
 
 initialization

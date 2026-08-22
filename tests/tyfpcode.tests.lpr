@@ -5,7 +5,7 @@ program TyFPCodeTests;
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
   Interfaces,
-  Classes, SysUtils,
+  Classes, SysUtils, Windows,
   consoletestrunner,
   test_document,
   test_editor_binding,
@@ -48,14 +48,26 @@ end;
 
 function TryRunAsFakeFpc: Boolean;
 var
-  LogFileName: string;
+  LogFileName, PidFileName: string;
   LogFile: TextFile;
   Value: string;
 begin
-  LogFileName := GetEnvironmentVariable('TYFPCODE_FAKE_FPC_LOG');
+  LogFileName := SysUtils.GetEnvironmentVariable('TYFPCODE_FAKE_FPC_LOG');
   Result := (LogFileName <> '') and (ParamCount = 1);
   if not Result then
     Exit;
+  PidFileName :=
+    SysUtils.GetEnvironmentVariable('TYFPCODE_FAKE_FPC_PID_FILE');
+  if PidFileName <> '' then
+  begin
+    AssignFile(LogFile, PidFileName);
+    Rewrite(LogFile);
+    try
+      WriteLn(LogFile, Windows.GetCurrentProcessId);
+    finally
+      CloseFile(LogFile);
+    end;
+  end;
   AssignFile(LogFile, LogFileName);
   if FileExists(LogFileName) then
     Append(LogFile)

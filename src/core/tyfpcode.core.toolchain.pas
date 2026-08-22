@@ -28,7 +28,7 @@ implementation
 const
   ProbeTimeoutMs = QWord(5000);
   ProbePollMs = 10;
-  TerminationPollLimitMs = QWord(250);
+  ProbeCleanupReserveMs = QWord(200);
 
 function TFpcToolchain.IsValid: Boolean;
 begin
@@ -69,13 +69,55 @@ begin
   end;
 end;
 
+procedure StopTimedOutProbe(AProbe: TProcess; const AParameter: string;
+  ADeadline: QWord; var AOutput: RawByteString; out AError: string);
+var
+  CleanupExceededBudget, ProcessStopped, TerminationAccepted: Boolean;
+begin
+  TerminationAccepted := AProbe.Terminate(1);
+  ProcessStopped := False;
+  repeat
+    DrainProcessOutput(AProbe, AOutput);
+    ProcessStopped := AProbe.WaitOnExit(ProbePollMs);
+    if ProcessStopped then
+      ProcessStopped := not AProbe.Running;
+    if not ProcessStopped and not TerminationAccepted then
+      TerminationAccepted := AProbe.Terminate(1);
+  until ProcessStopped or (GetTickCount64 >= ADeadline);
+
+  CleanupExceededBudget := not ProcessStopped;
+  while not ProcessStopped do
+  begin
+    if not TerminationAccepted then
+      TerminationAccepted := AProbe.Terminate(1);
+    DrainProcessOutput(AProbe, AOutput);
+    ProcessStopped := AProbe.WaitOnExit(ProbePollMs);
+    if ProcessStopped then
+      ProcessStopped := not AProbe.Running;
+  end;
+  DrainProcessOutput(AProbe, AOutput);
+
+  if not TerminationAccepted then
+    AError := 'FPC metadata probe ' + AParameter +
+      ' timed out; termination request failed before the owned process exited; process id=' +
+      IntToStr(AProbe.ProcessID)
+  else if CleanupExceededBudget then
+    AError := 'FPC metadata probe ' + AParameter +
+      ' timed out; owned process cleanup exceeded the five-second budget; process id=' +
+      IntToStr(AProbe.ProcessID)
+  else
+    AError := 'FPC metadata probe ' + AParameter +
+      ' timed out within the five-second budget; process id=' +
+      IntToStr(AProbe.ProcessID);
+end;
+
 function RunProbe(const AExecutable, AParameter: string; ADeadline: QWord;
   out AOutput, AError: string): Boolean;
 var
   Probe: TProcess;
   OutputBytes: RawByteString;
   ExitCode: Integer;
-  TerminationDeadline: QWord;
+  CleanupStart: QWord;
 begin
   Result := False;
   AOutput := '';
@@ -87,6 +129,7 @@ begin
   end;
 
   OutputBytes := '';
+  CleanupStart := ADeadline - ProbeCleanupReserveMs;
   Probe := TProcess.Create(nil);
   try
     Probe.Executable := AExecutable;
@@ -105,14 +148,9 @@ begin
     while Probe.Running do
     begin
       DrainProcessOutput(Probe, OutputBytes);
-      if GetTickCount64 >= ADeadline then
+      if GetTickCount64 >= CleanupStart then
       begin
-        Probe.Terminate(1);
-        TerminationDeadline := GetTickCount64 + TerminationPollLimitMs;
-        while Probe.Running and (GetTickCount64 < TerminationDeadline) do
-          Sleep(ProbePollMs);
-        DrainProcessOutput(Probe, OutputBytes);
-        AError := 'FPC metadata probe ' + AParameter + ' timed out after 5 seconds';
+        StopTimedOutProbe(Probe, AParameter, ADeadline, OutputBytes, AError);
         Exit;
       end;
       Sleep(ProbePollMs);
@@ -177,13 +215,13 @@ begin
   Entries := TStringList.Create;
   try
     Entries.StrictDelimiter := True;
-    Entries.Delimiter := ';';
+    Entries.Delimiter := PathSeparator;
     Entries.DelimitedText := GetEnvironmentVariable('PATH');
     for I := 0 to Entries.Count - 1 do
     begin
       Entry := UnquotePathEntry(Entries[I]);
       if Entry = '' then
-        Continue;
+        Entry := GetCurrentDir;
       Candidate := IncludeTrailingPathDelimiter(Entry) + 'fpc.exe';
       if FileExists(Candidate) then
         Exit(ExpandFileName(Candidate));
