@@ -10,6 +10,7 @@
       <Title Value="TyFPCode"/>
       <Scaled Value="True"/>
       <ResourceType Value="res"/>
+      <LCLWidgetType Value="win32"/>
       <UseXPManifest Value="True"/>
       <XPManifest>
         <DpiAware Value="True/PM_V2"/>
