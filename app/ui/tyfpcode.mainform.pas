@@ -8,7 +8,8 @@ uses
   Classes, Forms, Controls,
   tyControls.Form, tyControls.Panel, tyControls.Button,
   tyControls.Splitter, tyControls.StatusBar,
-  ATSynEdit;
+  ATSynEdit,
+  tyfpcode.ui.editorview;
 
 type
   TMainForm = class(TTyForm)
@@ -25,12 +26,15 @@ type
     FCodeHost: TTyPanel;
     FCodeHeader: TTyPanel;
     FCodeEditor: TATSynEdit;
+    FEditorView: TTyEditorView;
     FOutputHost: TTyPanel;
     FOutputHeader: TTyPanel;
     FOutputEditor: TATSynEdit;
     FOutputSplitter: TTySplitter;
     FStatusBar: TTyStatusBar;
     function CreateCommandButton(const ACaption: string; ALeft: Integer): TTyButton;
+  public
+    destructor Destroy; override;
   end;
 
 var
@@ -39,6 +43,13 @@ var
 implementation
 
 {$R *.lfm}
+
+destructor TMainForm.Destroy;
+begin
+  FEditorView.Free;
+  FEditorView := nil;
+  inherited Destroy;
+end;
 
 function TMainForm.CreateCommandButton(const ACaption: string;
   ALeft: Integer): TTyButton;
@@ -113,6 +124,7 @@ begin
   FCodeEditor.Font.Size := 10;
   FCodeEditor.OptRulerVisible := False;
   FCodeEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
+  FEditorView := TTyEditorView.Create(FCodeEditor);
 end;
 
 end.

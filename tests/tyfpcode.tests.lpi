@@ -13,11 +13,13 @@
     <BuildModes Count="1">
       <Item1 Name="Debug" Default="True"/>
     </BuildModes>
-    <RequiredPackages Count="2">
-      <Item1><PackageName Value="FCL"/></Item1>
-      <Item2><PackageName Value="fpcunitconsolerunner"/></Item2>
+    <RequiredPackages Count="4">
+      <Item1><PackageName Value="atsynedit_package"/></Item1>
+      <Item2><PackageName Value="LCL"/></Item2>
+      <Item3><PackageName Value="FCL"/></Item3>
+      <Item4><PackageName Value="fpcunitconsolerunner"/></Item4>
     </RequiredPackages>
-    <Units Count="2">
+    <Units Count="3">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -27,6 +29,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_document"/>
       </Unit1>
+      <Unit2>
+        <Filename Value="core/test_editor_binding.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_editor_binding"/>
+      </Unit2>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -35,7 +42,7 @@
       <Filename Value="tyfpcode.tests"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="core;../src/core"/>
+      <OtherUnitFiles Value="core;../src/core;../src/ui"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/tests"/>
     </SearchPaths>
     <SyntaxOptions>

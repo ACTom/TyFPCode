@@ -4,9 +4,11 @@ program TyFPCodeTests;
 
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
+  Interfaces,
   Classes,
   consoletestrunner,
-  test_document;
+  test_document,
+  test_editor_binding;
 
 var
   Runner: TTestRunner;
