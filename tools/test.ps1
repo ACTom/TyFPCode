@@ -21,7 +21,6 @@ try {
         }
     }
 
-    & (Join-Path $repoRoot 'tools/prepare-version.ps1') | Out-Null
     & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode tests/tyfpcode.tests.lpi
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE

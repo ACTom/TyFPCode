@@ -79,7 +79,39 @@ try {
     $fullVersion = (& (Join-Path $binaryDirectory 'print-version.exe')).Trim()
     $fingerprint = (Get-FileHash -LiteralPath (Join-Path $configDirectory 'dependencies.lock.json') -Algorithm SHA256).Hash.ToLowerInvariant()
     Assert-Equal $fullVersion "0.1.1.1 (git unknown; dependencies $fingerprint)" 'TyFPCodeFullVersion must begin with the four-field version and retain provenance'
-    $temporarySiblings = @(Get-ChildItem -LiteralPath $stateDirectory -File -Filter 'build-counter.json.*.tmp') +
+    $productCounterPath = Join-Path $repoRoot '.state/build-counter.json'
+    $productIncludePath = Join-Path $repoRoot 'build/generated/tyfpcode.version.inc'
+    if ((Test-Path -LiteralPath $productCounterPath) -or (Test-Path -LiteralPath $productIncludePath)) {
+        throw 'Test entry-point isolation fixture requires no existing product version artifacts.'
+    }
+    $entryRoot = Join-Path $testRoot 'test-entrypoint'
+    $entryConfig = Join-Path $entryRoot 'config'
+    $entryTools = Join-Path $entryRoot 'tools'
+    $entryTests = Join-Path $entryRoot 'tests'
+    New-Item -ItemType Directory -Force $entryConfig, $entryTools, $entryTests | Out-Null
+    Copy-Item -LiteralPath $versionPath -Destination (Join-Path $entryConfig 'version.json')
+    Copy-Item -LiteralPath (Join-Path $configDirectory 'dependencies.lock.json') -Destination (Join-Path $entryConfig 'dependencies.lock.json')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/test.ps1') -Destination (Join-Path $entryTools 'test.ps1')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/prepare-version.ps1') -Destination (Join-Path $entryTools 'prepare-version.ps1')
+    Set-Content -LiteralPath (Join-Path $entryTests 'tyfpcode.tests.lpi') -Encoding utf8 '<PROJECT/>'
+    $runnerSource = Join-Path $entryTests 'tyfpcode.tests.pas'
+    $runnerPath = Join-Path $entryTests 'tyfpcode.tests.exe'
+    Set-Content -LiteralPath $runnerSource -Encoding utf8 @('program tyfpcodetests;', 'begin', 'end.')
+    & fpc "-o$runnerPath" $runnerSource | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Test entry-point runner fixture must compile.'
+    }
+    $fakeLazBuild = $runnerPath
+    & pwsh -NoProfile -File (Join-Path $entryTools 'test.ps1') -SkipBootstrap -LazBuild $fakeLazBuild
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Test entry point must pass with fake LazBuild and runner fixtures.'
+    }
+    if (Test-Path -LiteralPath $productCounterPath) {
+        throw 'Test entry point must not consume the default product build counter.'
+    }
+    if (Test-Path -LiteralPath $productIncludePath) {
+        throw 'Test entry point must not generate the default product version include.'
+    }    $temporarySiblings = @(Get-ChildItem -LiteralPath $stateDirectory -File -Filter 'build-counter.json.*.tmp') +
                          @(Get-ChildItem -LiteralPath $generatedDirectory -File -Filter 'tyfpcode.version.inc.*.tmp')
     Assert-Equal $temporarySiblings.Count 0 'Atomic allocation must not leave sibling temporary files'
 
