@@ -1,0 +1,29 @@
+object MainForm: TMainForm
+  Left = 180
+  Height = 760
+  Top = 90
+  Width = 1100
+  Caption = 'TyFPCode'
+  ClientHeight = 760
+  ClientWidth = 1100
+  Position = poScreenCenter
+  OnCreate = FormCreate
+  TitleBar = AppTitleBar
+  LCLVersion = '4.4.0.0'
+  object Surface: TTyFormSurface
+    Left = 0
+    Height = 760
+    Top = 0
+    Width = 1100
+    Align = alClient
+    TabOrder = 0
+    object AppTitleBar: TTyTitleBar
+      Left = 0
+      Height = 34
+      Top = 0
+      Width = 1100
+      Align = alTop
+      Caption = 'TyFPCode'
+    end
+  end
+end
