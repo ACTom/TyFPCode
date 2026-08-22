@@ -118,6 +118,44 @@ try {
     if (Test-Path -LiteralPath $productIncludePath) {
         throw 'Test entry point must not generate the default product version include.'
     }
+    $buildRoot = Join-Path $testRoot 'build entrypoint'
+    $buildConfig = Join-Path $buildRoot 'config'
+    $buildTools = Join-Path $buildRoot 'tools'
+    $buildApp = Join-Path $buildRoot 'app'
+    $buildBin = Join-Path $buildRoot 'bin'
+    New-Item -ItemType Directory -Force $buildConfig, $buildTools, $buildApp, $buildBin | Out-Null
+    Set-Content -LiteralPath (Join-Path $buildConfig 'version.json') -Encoding utf8 '{ "major": 0, "minor": 1, "patch": 0 }'
+    Copy-Item -LiteralPath (Join-Path $configDirectory 'dependencies.lock.json') -Destination (Join-Path $buildConfig 'dependencies.lock.json')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/build.ps1') -Destination (Join-Path $buildTools 'build.ps1')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/prepare-version.ps1') -Destination (Join-Path $buildTools 'prepare-version.ps1')
+    Set-Content -LiteralPath (Join-Path $buildApp 'tyfpcode.lpi') -Encoding utf8 '<PROJECT/>'
+    $fakeLazBuildSource = Join-Path $buildBin 'fake-lazbuild.pas'
+    $fakeLazBuild = Join-Path $buildBin 'fake lazbuild.exe'
+    Set-Content -LiteralPath $fakeLazBuildSource -Encoding utf8 @('program fakelazbuild;', 'begin', '  WriteLn(''fake LazBuild output'');', 'end.')
+    & fpc "-o$fakeLazBuild" $fakeLazBuildSource | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Build entry-point fake LazBuild fixture must compile.'
+    }
+    $buildStartInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $buildStartInfo.FileName = (Get-Command pwsh -CommandType Application).Source
+    $buildStartInfo.WorkingDirectory = $buildRoot
+    $buildStartInfo.UseShellExecute = $false
+    foreach ($argument in @('-NoProfile', '-File', (Join-Path $buildTools 'build.ps1'), '-SkipBootstrap', '-LazBuild', $fakeLazBuild)) {
+        [void]$buildStartInfo.ArgumentList.Add($argument)
+    }
+    $buildProcess = [System.Diagnostics.Process]::Start($buildStartInfo)
+    $buildProcess.WaitForExit()
+    Assert-Equal $buildProcess.ExitCode 0 'Build entry point must reach fake LazBuild'
+    $buildCounter = Get-Content -Raw -LiteralPath (Join-Path $buildRoot '.state/build-counter.json') | ConvertFrom-Json
+    Assert-Equal $buildCounter.build 1 'First build fixture allocation must be Build 1'
+    $buildLogPath = Join-Path $buildRoot 'build/logs/build-0.1.0.1.log'
+    if (-not (Test-Path -LiteralPath $buildLogPath)) {
+        throw 'Build entry point must create a versioned log for fake LazBuild output.'
+    }
+    $buildLog = Get-Content -Raw -LiteralPath $buildLogPath
+    if ($buildLog -notmatch 'fake LazBuild output') {
+        throw 'Build log must retain fake LazBuild standard output.'
+    }
     $temporarySiblings = @(Get-ChildItem -LiteralPath $stateDirectory -File -Filter 'build-counter.json.*.tmp') +
                          @(Get-ChildItem -LiteralPath $generatedDirectory -File -Filter 'tyfpcode.version.inc.*.tmp')
     Assert-Equal $temporarySiblings.Count 0 'Atomic allocation must not leave sibling temporary files'

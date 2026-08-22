@@ -22,7 +22,7 @@ try {
     }
 
     $version = (& (Join-Path $repoRoot 'tools/prepare-version.ps1')).Trim()
-    $logDirectory = Join-Path 'build/logs'
+    $logDirectory = Join-Path $repoRoot 'build/logs'
     New-Item -ItemType Directory -Force $logDirectory | Out-Null
     $logPath = Join-Path 'build/logs' ('build-{0}.log' -f $version)
 
