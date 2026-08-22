@@ -47,13 +47,24 @@ uses
 type
   ETyDocumentError = class(Exception);
 
+  TOwningHandleStream = class(THandleStream)
+  public
+    destructor Destroy; override;
+  end;
+
 var
-  TempFileSerial: QWord;
+  TempFileSerial: LongInt;
 
 const
   {$IFDEF WINDOWS}
   MOVEFILE_WRITE_THROUGH_FLAG = $00000008;
   {$ENDIF}
+
+destructor TOwningHandleStream.Destroy;
+begin
+  FileClose(Handle);
+  inherited Destroy;
+end;
 
 function ReadAllBytes(const APath: string): RawByteString;
 var
@@ -241,11 +252,13 @@ var
   Payload: RawByteString;
   Utf8Payload: UTF8String;
   PayloadStart: Integer;
+  AbsolutePath: string;
 begin
+  AbsolutePath := ExpandFileName(APath);
   Result := TTyDocument.Create;
   try
-    Result.FPath := APath;
-    Result.FOriginalBytes := ReadAllBytes(APath);
+    Result.FPath := AbsolutePath;
+    Result.FOriginalBytes := ReadAllBytes(AbsolutePath);
     Result.FVersion := 0;
     Result.FSavedVersion := 0;
 
@@ -327,18 +340,48 @@ begin
     Move(Utf8Text[1], Result[PrefixLength + 1], Length(Utf8Text));
 end;
 
-function NewSiblingTempPath(const ADestination: string): string;
+function NextSiblingTempPath(const ADestination: string): string;
 var
   DirectoryName, FileName: string;
+  Serial: LongInt;
 begin
-  DirectoryName := ExtractFileDir(ExpandFileName(ADestination));
+  DirectoryName := ExtractFileDir(ADestination);
   FileName := ExtractFileName(ADestination);
+  Serial := InterlockedIncrement(TempFileSerial);
+  Result := IncludeTrailingPathDelimiter(DirectoryName) + '.' + FileName +
+    '.tyfpcode-' + IntToStr(GetProcessID) + '-' + IntToStr(Serial) + '.tmp';
+end;
+
+function CreateExclusiveSiblingTemp(const ADestination: string;
+  out ATemporaryPath: string): TStream;
+var
+  Handle: THandle;
+  ErrorCode: Integer;
+  {$IFNDEF WINDOWS}
+  TemporaryUtf8: UTF8String;
+  {$ENDIF}
+begin
   repeat
-    Inc(TempFileSerial);
-    Result := IncludeTrailingPathDelimiter(DirectoryName) + '.' + FileName +
-      '.tyfpcode-' + IntToStr(GetProcessID) + '-' +
-      UIntToStr(TempFileSerial) + '.tmp';
-  until not FileExists(Result) and not DirectoryExists(Result);
+    ATemporaryPath := NextSiblingTempPath(ADestination);
+    {$IFDEF WINDOWS}
+    Handle := CreateFileW(PWideChar(UnicodeString(ATemporaryPath)),
+      GENERIC_WRITE, 0, nil, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, 0);
+    if Handle <> INVALID_HANDLE_VALUE then
+      Exit(TOwningHandleStream.Create(Handle));
+    ErrorCode := GetLastOSError;
+    if (ErrorCode <> ERROR_FILE_EXISTS) and
+      (ErrorCode <> ERROR_ALREADY_EXISTS) then
+      RaiseLastOSError(ErrorCode);
+    {$ELSE}
+    TemporaryUtf8 := UTF8Encode(UnicodeString(ATemporaryPath));
+    Handle := fpOpen(TemporaryUtf8, O_WRONLY or O_CREAT or O_EXCL, &666);
+    if Handle <> feInvalidHandle then
+      Exit(TOwningHandleStream.Create(Handle));
+    ErrorCode := fpGetErrNo;
+    if ErrorCode <> ESysEEXIST then
+      RaiseLastOSError(ErrorCode);
+    {$ENDIF}
+  until False;
 end;
 
 procedure ReplaceDestination(const ATemporaryPath, ADestination: string);
@@ -364,11 +407,10 @@ procedure TTyDocument.WriteAtomically(const APath: string;
   const ABytes: RawByteString);
 var
   TemporaryPath: string;
-  Stream: TFileStream;
+  Stream: TStream;
 begin
-  TemporaryPath := NewSiblingTempPath(APath);
+  Stream := CreateExclusiveSiblingTemp(APath, TemporaryPath);
   try
-    Stream := TFileStream.Create(TemporaryPath, fmCreate);
     try
       if Length(ABytes) > 0 then
         Stream.WriteBuffer(ABytes[1], Length(ABytes));
@@ -400,10 +442,12 @@ end;
 procedure TTyDocument.SaveAs(const APath: string);
 var
   BytesToWrite: RawByteString;
+  DestinationPath: string;
 begin
+  DestinationPath := ExpandFileName(APath);
   if not GetCanSave then
     raise ETyDocumentError.Create('Document is read-only');
-  if SameFileName(ExpandFileName(APath), ExpandFileName(FPath)) then
+  if SameFileName(DestinationPath, FPath) then
   begin
     Save;
     Exit;
@@ -413,8 +457,8 @@ begin
     BytesToWrite := SerializeText
   else
     BytesToWrite := FOriginalBytes;
-  WriteAtomically(APath, BytesToWrite);
-  FPath := APath;
+  WriteAtomically(DestinationPath, BytesToWrite);
+  FPath := DestinationPath;
   FOriginalBytes := BytesToWrite;
   FSavedVersion := FVersion;
 end;
