@@ -79,12 +79,12 @@ try {
     $fullVersion = (& (Join-Path $binaryDirectory 'print-version.exe')).Trim()
     $fingerprint = (Get-FileHash -LiteralPath (Join-Path $configDirectory 'dependencies.lock.json') -Algorithm SHA256).Hash.ToLowerInvariant()
     Assert-Equal $fullVersion "0.1.1.1 (git unknown; dependencies $fingerprint)" 'TyFPCodeFullVersion must begin with the four-field version and retain provenance'
-    $productCounterPath = Join-Path $repoRoot '.state/build-counter.json'
-    $productIncludePath = Join-Path $repoRoot 'build/generated/tyfpcode.version.inc'
+    $entryRoot = Join-Path $testRoot 'test-entrypoint'
+    $productCounterPath = Join-Path $entryRoot '.state/build-counter.json'
+    $productIncludePath = Join-Path $entryRoot 'build/generated/tyfpcode.version.inc'
     if ((Test-Path -LiteralPath $productCounterPath) -or (Test-Path -LiteralPath $productIncludePath)) {
         throw 'Test entry-point isolation fixture requires no existing product version artifacts.'
     }
-    $entryRoot = Join-Path $testRoot 'test-entrypoint'
     $entryConfig = Join-Path $entryRoot 'config'
     $entryTools = Join-Path $entryRoot 'tools'
     $entryTests = Join-Path $entryRoot 'tests'
@@ -101,17 +101,16 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw 'Test entry-point runner fixture must compile.'
     }
-    $fakeLazBuild = $runnerPath
-    & pwsh -NoProfile -File (Join-Path $entryTools 'test.ps1') -SkipBootstrap -LazBuild $fakeLazBuild
-    if ($LASTEXITCODE -ne 0) {
-        throw 'Test entry point must pass with fake LazBuild and runner fixtures.'
-    }
+    $pwshPath = (Get-Command pwsh -CommandType Application).Source
+    $entryProcess = Start-Process -FilePath $pwshPath -ArgumentList @('-NoProfile', '-File', (Join-Path $entryTools 'test.ps1'), '-SkipBootstrap', '-LazBuild', $runnerPath) -WorkingDirectory $entryRoot -Wait -PassThru -NoNewWindow
+    Assert-Equal $entryProcess.ExitCode 0 'Test entry point must pass with fake LazBuild and runner fixtures'
     if (Test-Path -LiteralPath $productCounterPath) {
         throw 'Test entry point must not consume the default product build counter.'
     }
     if (Test-Path -LiteralPath $productIncludePath) {
         throw 'Test entry point must not generate the default product version include.'
-    }    $temporarySiblings = @(Get-ChildItem -LiteralPath $stateDirectory -File -Filter 'build-counter.json.*.tmp') +
+    }
+    $temporarySiblings = @(Get-ChildItem -LiteralPath $stateDirectory -File -Filter 'build-counter.json.*.tmp') +
                          @(Get-ChildItem -LiteralPath $generatedDirectory -File -Filter 'tyfpcode.version.inc.*.tmp')
     Assert-Equal $temporarySiblings.Count 0 'Atomic allocation must not leave sibling temporary files'
 
