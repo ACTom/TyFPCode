@@ -1,0 +1,95 @@
+$ErrorActionPreference = 'Stop'
+
+function Assert-Equal {
+    param($Actual, $Expected, [string]$Message)
+    if ($Actual -ne $Expected) {
+        throw "$Message. Expected '$Expected', got '$Actual'."
+    }
+}
+
+function Assert-Throws {
+    param([scriptblock]$Action, [string]$Contains)
+    try {
+        & $Action
+    }
+    catch {
+        if ($_.Exception.Message -notlike "*$Contains*") {
+            throw "Expected error containing '$Contains', got '$($_.Exception.Message)'."
+        }
+        return
+    }
+    throw "Expected error containing '$Contains'."
+}
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$prepareVersion = Join-Path $repoRoot 'tools/prepare-version.ps1'
+$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tyfpcode-version-test-" + [guid]::NewGuid())
+
+try {
+    $configDirectory = Join-Path $testRoot 'config'
+    $stateDirectory = Join-Path $testRoot '.state'
+    $generatedDirectory = Join-Path $testRoot 'build/generated'
+    New-Item -ItemType Directory -Force $configDirectory, $stateDirectory, $generatedDirectory | Out-Null
+
+    $versionPath = Join-Path $configDirectory 'version.json'
+    $counterPath = Join-Path $stateDirectory 'build-counter.json'
+    $outputPath = Join-Path $generatedDirectory 'tyfpcode.version.inc'
+    Set-Content -LiteralPath $versionPath -Encoding utf8 '{ "major": 0, "minor": 1, "patch": 0 }'
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'config/dependencies.lock.json') -Destination (Join-Path $configDirectory 'dependencies.lock.json')
+
+    $first = (& $prepareVersion -VersionPath $versionPath -CounterPath $counterPath -OutputPath $outputPath).Trim()
+    Assert-Equal $first '0.1.0.1' 'First allocation must start at Build 1'
+
+    $second = (& $prepareVersion -VersionPath $versionPath -CounterPath $counterPath -OutputPath $outputPath).Trim()
+    Assert-Equal $second '0.1.0.2' 'Second allocation must increment Build'
+
+    Set-Content -LiteralPath $versionPath -Encoding utf8 '{ "major": 0, "minor": 1, "patch": 1 }'
+    $reset = (& $prepareVersion -VersionPath $versionPath -CounterPath $counterPath -OutputPath $outputPath).Trim()
+    Assert-Equal $reset '0.1.1.1' 'Changing the three-field version must reset Build'
+
+    $counter = Get-Content -Raw -LiteralPath $counterPath | ConvertFrom-Json
+    Assert-Equal $counter.major 0 'Counter must record major'
+    Assert-Equal $counter.minor 1 'Counter must record minor'
+    Assert-Equal $counter.patch 1 'Counter must record patch'
+    Assert-Equal $counter.build 1 'Counter must record reset Build'
+
+    $include = Get-Content -Raw -LiteralPath $outputPath
+    if ($include -notmatch "TyFPCodeVersion = '0.1.1.1';") {
+        throw 'Generated include must contain the allocated four-field version.'
+    }
+    if ($include -notmatch "TyFPCodeGitRevision = 'unknown';") {
+        throw 'Generated include must deterministically record an unavailable Git revision.'
+    }
+    if ($include -notmatch "TyFPCodeDependencyFingerprint = '[0-9a-f]{64}';") {
+        throw 'Generated include must record a SHA-256 dependency fingerprint.'
+    }
+
+    $coreDirectory = Join-Path $testRoot 'core'
+    New-Item -ItemType Directory -Force $coreDirectory | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'src/core/tyfpcode.core.version.pas') -Destination (Join-Path $coreDirectory 'tyfpcode.core.version.pas')
+    Copy-Item -LiteralPath $outputPath -Destination (Join-Path $coreDirectory 'tyfpcode.version.inc')
+    $versionProgram = Join-Path $testRoot 'print-version.pas'
+    Set-Content -LiteralPath $versionProgram -Encoding utf8 @('program printversion;', 'uses tyfpcode.core.version;', 'begin', '  WriteLn(TyFPCodeFullVersion);', 'end.')
+    $binaryDirectory = Join-Path $testRoot 'bin'
+    New-Item -ItemType Directory -Force $binaryDirectory | Out-Null
+    & fpc "-Fu$coreDirectory" "-FE$binaryDirectory" $versionProgram | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'TyFPCodeFullVersion test program must compile.'
+    }
+    $fullVersion = (& (Join-Path $binaryDirectory 'print-version.exe')).Trim()
+    $fingerprint = (Get-FileHash -LiteralPath (Join-Path $configDirectory 'dependencies.lock.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+    Assert-Equal $fullVersion "0.1.1.1 (git unknown; dependencies $fingerprint)" 'TyFPCodeFullVersion must begin with the four-field version and retain provenance'
+    $temporarySiblings = @(Get-ChildItem -LiteralPath $stateDirectory -File -Filter 'build-counter.json.*.tmp') +
+                         @(Get-ChildItem -LiteralPath $generatedDirectory -File -Filter 'tyfpcode.version.inc.*.tmp')
+    Assert-Equal $temporarySiblings.Count 0 'Atomic allocation must not leave sibling temporary files'
+
+    Set-Content -LiteralPath $versionPath -Encoding utf8 '{ "major": -1, "minor": 1, "patch": 1 }'
+    Assert-Throws {
+        & $prepareVersion -VersionPath $versionPath -CounterPath $counterPath -OutputPath $outputPath
+    } 'nonnegative integer'
+}
+finally {
+    if (Test-Path -LiteralPath $testRoot) {
+        Remove-Item -Recurse -Force -LiteralPath $testRoot
+    }
+}
