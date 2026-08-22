@@ -1,0 +1,250 @@
+unit tyfpcode.core.toolchain;
+
+{$mode objfpc}{$H+}
+{$modeswitch advancedrecords}
+
+interface
+
+uses
+  Classes, SysUtils, Process;
+
+type
+  TFpcToolchain = record
+    Executable: string;
+    Version: string;
+    TargetCpu: string;
+    TargetOs: string;
+    ErrorReason: string;
+    function IsValid: Boolean;
+  end;
+
+  TFpcToolchainLocator = class
+  public
+    class function Find(const AExplicitPath: string = ''): TFpcToolchain; static;
+  end;
+
+implementation
+
+const
+  ProbeTimeoutMs = QWord(5000);
+  ProbePollMs = 10;
+  TerminationPollLimitMs = QWord(250);
+
+function TFpcToolchain.IsValid: Boolean;
+begin
+  Result := (Executable <> '') and (Version <> '') and (TargetCpu <> '') and
+    (TargetOs <> '') and (ErrorReason = '');
+end;
+
+function InvalidToolchain(const AReason: string): TFpcToolchain;
+begin
+  Result.Executable := '';
+  Result.Version := '';
+  Result.TargetCpu := '';
+  Result.TargetOs := '';
+  Result.ErrorReason := AReason;
+end;
+
+procedure DrainProcessOutput(AProcess: TProcess; var AOutput: RawByteString);
+var
+  Available: DWord;
+  Chunk: RawByteString;
+  BytesToRead, BytesRead: LongInt;
+begin
+  Chunk := '';
+  Available := AProcess.Output.NumBytesAvailable;
+  while Available > 0 do
+  begin
+    if Available > 4096 then
+      BytesToRead := 4096
+    else
+      BytesToRead := Available;
+    SetLength(Chunk, BytesToRead);
+    BytesRead := AProcess.Output.Read(Chunk[1], BytesToRead);
+    if BytesRead <= 0 then
+      Exit;
+    SetLength(Chunk, BytesRead);
+    AOutput := AOutput + Chunk;
+    Available := AProcess.Output.NumBytesAvailable;
+  end;
+end;
+
+function RunProbe(const AExecutable, AParameter: string; ADeadline: QWord;
+  out AOutput, AError: string): Boolean;
+var
+  Probe: TProcess;
+  OutputBytes: RawByteString;
+  ExitCode: Integer;
+  TerminationDeadline: QWord;
+begin
+  Result := False;
+  AOutput := '';
+  AError := '';
+  if GetTickCount64 >= ADeadline then
+  begin
+    AError := 'FPC metadata probe timed out before ' + AParameter;
+    Exit;
+  end;
+
+  OutputBytes := '';
+  Probe := TProcess.Create(nil);
+  try
+    Probe.Executable := AExecutable;
+    Probe.Parameters.Add(AParameter);
+    Probe.Options := [poUsePipes, poStderrToOutPut, poNoConsole];
+    try
+      Probe.Execute;
+    except
+      on E: Exception do
+      begin
+        AError := 'Could not start FPC probe ' + AParameter + ': ' + E.Message;
+        Exit;
+      end;
+    end;
+
+    while Probe.Running do
+    begin
+      DrainProcessOutput(Probe, OutputBytes);
+      if GetTickCount64 >= ADeadline then
+      begin
+        Probe.Terminate(1);
+        TerminationDeadline := GetTickCount64 + TerminationPollLimitMs;
+        while Probe.Running and (GetTickCount64 < TerminationDeadline) do
+          Sleep(ProbePollMs);
+        DrainProcessOutput(Probe, OutputBytes);
+        AError := 'FPC metadata probe ' + AParameter + ' timed out after 5 seconds';
+        Exit;
+      end;
+      Sleep(ProbePollMs);
+    end;
+
+    DrainProcessOutput(Probe, OutputBytes);
+    ExitCode := Probe.ExitStatus;
+    AOutput := Trim(string(OutputBytes));
+    if ExitCode <> 0 then
+    begin
+      AError := Format('FPC metadata probe %s exited with code %d',
+        [AParameter, ExitCode]);
+      if AOutput <> '' then
+        AError := AError + ': ' + AOutput;
+      Exit;
+    end;
+    if AOutput = '' then
+    begin
+      AError := 'FPC metadata probe ' + AParameter + ' returned no output';
+      Exit;
+    end;
+    Result := True;
+  finally
+    Probe.Free;
+  end;
+end;
+
+function ProbeCompiler(const AExecutable: string): TFpcToolchain;
+var
+  Deadline: QWord;
+  VersionText, CpuText, OsText, ErrorText: string;
+begin
+  Deadline := GetTickCount64 + ProbeTimeoutMs;
+  if not RunProbe(AExecutable, '-iV', Deadline, VersionText, ErrorText) then
+    Exit(InvalidToolchain(ErrorText));
+  if not RunProbe(AExecutable, '-iTP', Deadline, CpuText, ErrorText) then
+    Exit(InvalidToolchain(ErrorText));
+  if not RunProbe(AExecutable, '-iTO', Deadline, OsText, ErrorText) then
+    Exit(InvalidToolchain(ErrorText));
+  Result.Executable := ExpandFileName(AExecutable);
+  Result.Version := VersionText;
+  Result.TargetCpu := CpuText;
+  Result.TargetOs := OsText;
+  Result.ErrorReason := '';
+end;
+
+function UnquotePathEntry(const AValue: string): string;
+begin
+  Result := Trim(AValue);
+  if (Length(Result) >= 2) and (Result[1] = '"') and
+    (Result[Length(Result)] = '"') then
+    Result := Copy(Result, 2, Length(Result) - 2);
+end;
+
+function FindCompilerOnPath: string;
+var
+  Entries: TStringList;
+  Entry, Candidate: string;
+  I: Integer;
+begin
+  Result := '';
+  Entries := TStringList.Create;
+  try
+    Entries.StrictDelimiter := True;
+    Entries.Delimiter := ';';
+    Entries.DelimitedText := GetEnvironmentVariable('PATH');
+    for I := 0 to Entries.Count - 1 do
+    begin
+      Entry := UnquotePathEntry(Entries[I]);
+      if Entry = '' then
+        Continue;
+      Candidate := IncludeTrailingPathDelimiter(Entry) + 'fpc.exe';
+      if FileExists(Candidate) then
+        Exit(ExpandFileName(Candidate));
+      Candidate := IncludeTrailingPathDelimiter(Entry) + 'fpc';
+      if FileExists(Candidate) then
+        Exit(ExpandFileName(Candidate));
+    end;
+  finally
+    Entries.Free;
+  end;
+end;
+
+class function TFpcToolchainLocator.Find(const AExplicitPath: string): TFpcToolchain;
+var
+  Candidate, EnvironmentFailure, PathFailure: string;
+begin
+  if AExplicitPath <> '' then
+  begin
+    Candidate := ExpandFileName(AExplicitPath);
+    if not FileExists(Candidate) then
+      Exit(InvalidToolchain('Explicit FPC compiler not found: ' + Candidate));
+    Result := ProbeCompiler(Candidate);
+    if not Result.IsValid then
+      Result.ErrorReason := 'Explicit FPC compiler is invalid: ' +
+        Result.ErrorReason;
+    Exit;
+  end;
+
+  EnvironmentFailure := '';
+  Candidate := GetEnvironmentVariable('TYFPCODE_FPC');
+  if Candidate <> '' then
+  begin
+    Candidate := ExpandFileName(Candidate);
+    if FileExists(Candidate) then
+    begin
+      Result := ProbeCompiler(Candidate);
+      if Result.IsValid then
+        Exit;
+      EnvironmentFailure := Result.ErrorReason;
+    end
+    else
+      EnvironmentFailure := 'compiler not found: ' + Candidate;
+  end;
+
+  PathFailure := '';
+  Candidate := FindCompilerOnPath;
+  if Candidate <> '' then
+  begin
+    Result := ProbeCompiler(Candidate);
+    if Result.IsValid then
+      Exit;
+    PathFailure := Result.ErrorReason;
+  end
+  else
+    PathFailure := 'fpc.exe or fpc not found on PATH';
+
+  if EnvironmentFailure <> '' then
+    Result := InvalidToolchain('No valid FPC compiler. TYFPCODE_FPC: ' +
+      EnvironmentFailure + '; PATH: ' + PathFailure)
+  else
+    Result := InvalidToolchain('No valid FPC compiler. PATH: ' + PathFailure);
+end;
+
+end.

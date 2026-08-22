@@ -19,7 +19,7 @@
       <Item3><PackageName Value="FCL"/></Item3>
       <Item4><PackageName Value="fpcunitconsolerunner"/></Item4>
     </RequiredPackages>
-    <Units Count="3">
+    <Units Count="5">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -34,7 +34,16 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_editor_binding"/>
       </Unit2>
-    </Units>
+      <Unit3>
+        <Filename Value="core/test_toolchain.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_toolchain"/>
+      </Unit3>
+      <Unit4>
+        <Filename Value="core/test_diagnostics.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_diagnostics"/>
+      </Unit4>    </Units>
   </ProjectOptions>
   <CompilerOptions>
     <Version Value="11"/>
@@ -42,7 +51,7 @@
       <Filename Value="tyfpcode.tests"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="core;../src/core;../src/ui"/>
+      <OtherUnitFiles Value="core;../src/core;../src/build;../src/ui"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/tests"/>
     </SearchPaths>
     <SyntaxOptions>
