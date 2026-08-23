@@ -50,22 +50,29 @@ type
     FStdOutTruncated: Boolean;
     FStopDeadline: QWord;
     FStopOutcome: TProcessStopOutcome;
+    function ForceTerminateOwnedChild: Boolean;
     function GetRunning: Boolean;
     function GetStdErrText: UTF8String;
     function GetStdOutText: UTF8String;
     function HasBufferedOutput: Boolean;
+    function TerminateOwnedChild: Boolean;
     procedure DrainStream(AIsStdErr: Boolean);
     procedure EscalateStop;
-    procedure ForceTerminateOwnedChild;
     procedure ObserveExit;
     procedure Retain(var AText: UTF8String; var ATruncated: Boolean;
       const AChunk: UTF8String);
+  protected
+    function ForceChildTermination: Boolean; virtual;
+    function ForcedStopDeadlineMs: QWord; virtual;
+    function RequestChildTermination: Boolean; virtual;
+    function StopRequestDeadlineMs: QWord; virtual;
   public
     destructor Destroy; override;
     procedure Poll;
     procedure RequestStop;
     procedure Start(const ASpec: TProcessSpec);
     property ExitCode: Integer read FExitCode;
+    property RetentionLimit: SizeUInt read FMaxBufferedBytes;
     property Running: Boolean read GetRunning;
     property StdErrText: UTF8String read GetStdErrText;
     property StdErrTruncated: Boolean read FStdErrTruncated;
@@ -136,7 +143,7 @@ begin
   begin
     if not FExitObserved and FProcess.Running then
     begin
-      FProcess.Terminate(ProcessTerminationExitCode);
+      TerminateOwnedChild;
       FProcess.WaitOnExit(DWord(ProcessStopForcedDeadlineMs));
       if FProcess.Running then
         ForceTerminateOwnedChild;
@@ -194,6 +201,7 @@ end;
 procedure TProcessSession.DrainStream(AIsStdErr: Boolean);
 var
   Chunk: UTF8String;
+  DiscardIsNew, DiscardedBefore: Boolean;
   Remaining: SizeUInt;
 begin
   Remaining := ProcessReadLimitPerPollBytes;
@@ -207,21 +215,59 @@ begin
       Exit;
     Dec(Remaining, SizeUInt(Length(Chunk)));
     if AIsStdErr then
-      Retain(FStdErrText, FStdErrTruncated, Chunk)
+    begin
+      DiscardedBefore := FStdErrTruncated;
+      Retain(FStdErrText, FStdErrTruncated, Chunk);
+      DiscardIsNew := FStdErrTruncated and not DiscardedBefore;
+    end
     else
+    begin
+      DiscardedBefore := FStdOutTruncated;
       Retain(FStdOutText, FStdOutTruncated, Chunk);
+      DiscardIsNew := FStdOutTruncated and not DiscardedBefore;
+    end;
     if Assigned(FOnChunk) then
+    begin
+      if DiscardIsNew then
+        FOnChunk(Self, ProcessTruncationMarker, AIsStdErr);
       FOnChunk(Self, Chunk, AIsStdErr);
+    end;
   end;
 end;
 
-procedure TProcessSession.ForceTerminateOwnedChild;
+function TProcessSession.ForceTerminateOwnedChild: Boolean;
 begin
   {$IFDEF WINDOWS}
-  Windows.TerminateProcess(FProcess.ProcessHandle, ProcessTerminationExitCode);
+  Result := Windows.TerminateProcess(FProcess.ProcessHandle,
+    ProcessTerminationExitCode);
   {$ELSE}
-  FpKill(FProcess.ProcessID, SIGKILL);
+  Result := FpKill(FProcess.ProcessID, SIGKILL) = 0;
   {$ENDIF}
+end;
+
+function TProcessSession.TerminateOwnedChild: Boolean;
+begin
+  Result := FProcess.Terminate(ProcessTerminationExitCode);
+end;
+
+function TProcessSession.ForceChildTermination: Boolean;
+begin
+  Result := ForceTerminateOwnedChild;
+end;
+
+function TProcessSession.ForcedStopDeadlineMs: QWord;
+begin
+  Result := ProcessStopForcedDeadlineMs;
+end;
+
+function TProcessSession.RequestChildTermination: Boolean;
+begin
+  Result := TerminateOwnedChild;
+end;
+
+function TProcessSession.StopRequestDeadlineMs: QWord;
+begin
+  Result := ProcessStopRequestDeadlineMs;
 end;
 
 procedure TProcessSession.EscalateStop;
@@ -234,8 +280,8 @@ begin
     Exit;
   end;
   FForcedTermination := True;
-  ForceTerminateOwnedChild;
-  FStopDeadline := GetTickCount64 + ProcessStopForcedDeadlineMs;
+  ForceChildTermination;
+  FStopDeadline := GetTickCount64 + ForcedStopDeadlineMs;
 end;
 
 procedure TProcessSession.ObserveExit;
@@ -275,8 +321,8 @@ begin
     Exit;
   FStopOutcome := psoPending;
   FForcedTermination := False;
-  FStopDeadline := GetTickCount64 + ProcessStopRequestDeadlineMs;
-  FProcess.Terminate(ProcessTerminationExitCode);
+  FStopDeadline := GetTickCount64 + StopRequestDeadlineMs;
+  RequestChildTermination;
 end;
 
 procedure TProcessSession.Start(const ASpec: TProcessSpec);
@@ -302,6 +348,8 @@ begin
   FStopOutcome := psoNone;
   if ASpec.MaxBufferedBytes = 0 then
     FMaxBufferedBytes := ProcessRetentionDefaultBytes
+  else if ASpec.MaxBufferedBytes < SizeUInt(Length(ProcessTruncationMarker)) then
+    FMaxBufferedBytes := SizeUInt(Length(ProcessTruncationMarker))
   else
     FMaxBufferedBytes := ASpec.MaxBufferedBytes;
 

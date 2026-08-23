@@ -19,6 +19,7 @@ type
     FCompilerPath: string;
     FExitCount: Integer;
     FLargestChunkBytes: SizeUInt;
+    FMarkerCount: array[Boolean] of Integer;
     FPollCount: Integer;
     FRoot: string;
     FSourceRoot: string;
@@ -44,7 +45,9 @@ type
     procedure SpewFixtureIsReadInBoundedChunksAndRetainedInFull;
     procedure SpewFixtureLeavesAFilledPipeAfterOneBoundedPoll;
     procedure SpewFixtureBoundsRetentionAndMarksDiscardedOutput;
+    procedure RetentionLimitNeverFallsBelowTheTruncationMarker;
     procedure LoopFixtureStopsOnRequestWithinTheBoundedDeadline;
+    procedure ChildIgnoringTerminationReportsTheExceededDeadline;
     procedure StartIsRejectedWhileAnOwnedProcessIsStillRunning;
   end;
 
@@ -60,12 +63,51 @@ const
   SpewLineCount = 4096;
   SpewLineTextBytes = 24;
   StopTimeoutMs = QWord(15000);
+  UnstoppableForcedDeadlineMs = QWord(150);
+  UnstoppableRequestDeadlineMs = QWord(100);
   TruncatedRetentionBytes = SizeUInt(32 * 1024);
+
+type
+  TUnstoppableProcessSession = class(TProcessSession)
+  private
+    FForceRequests: Integer;
+    FStopRequests: Integer;
+  protected
+    function ForceChildTermination: Boolean; override;
+    function ForcedStopDeadlineMs: QWord; override;
+    function RequestChildTermination: Boolean; override;
+    function StopRequestDeadlineMs: QWord; override;
+  public
+    property ForceRequests: Integer read FForceRequests;
+    property StopRequests: Integer read FStopRequests;
+  end;
 
 var
   CachedToolchain: TFpcToolchain;
   TemporarySerial: LongInt;
   ToolchainResolved: Boolean;
+
+function TUnstoppableProcessSession.ForceChildTermination: Boolean;
+begin
+  Inc(FForceRequests);
+  Result := False;
+end;
+
+function TUnstoppableProcessSession.ForcedStopDeadlineMs: QWord;
+begin
+  Result := UnstoppableForcedDeadlineMs;
+end;
+
+function TUnstoppableProcessSession.RequestChildTermination: Boolean;
+begin
+  Inc(FStopRequests);
+  Result := False;
+end;
+
+function TUnstoppableProcessSession.StopRequestDeadlineMs: QWord;
+begin
+  Result := UnstoppableRequestDeadlineMs;
+end;
 
 function AsText(const AValue: UTF8String): string;
 begin
@@ -128,6 +170,8 @@ begin
   FChunkBytes[True] := 0;
   FExitCount := 0;
   FLargestChunkBytes := 0;
+  FMarkerCount[False] := 0;
+  FMarkerCount[True] := 0;
   FPollCount := 0;
   FTotalBytes[False] := 0;
   FTotalBytes[True] := 0;
@@ -190,6 +234,11 @@ end;
 procedure TBuildRunIntegrationTests.HandleChunk(Sender: TObject;
   const AText: UTF8String; AIsStdErr: Boolean);
 begin
+  if AText = ProcessTruncationMarker then
+  begin
+    Inc(FMarkerCount[AIsStdErr]);
+    Exit;
+  end;
   Inc(FChunkBytes[AIsStdErr], SizeUInt(Length(AText)));
   Inc(FTotalBytes[AIsStdErr], SizeUInt(Length(AText)));
   if SizeUInt(Length(AText)) > FLargestChunkBytes then
@@ -292,6 +341,8 @@ begin
     Session.OnChunk := @HandleChunk;
     Session.OnExit := @HandleExit;
     Session.Start(RunPlan.ProcessSpec);
+    AssertEquals('an unset retention request defaults to one mebibyte',
+      Int64(1048576), Int64(Session.RetentionLimit));
     AssertTrue('hello exits within the run timeout',
       DrainSession(Session, RunTimeoutMs));
     AssertEquals('hello exits zero', 0, Session.ExitCode);
@@ -380,6 +431,10 @@ begin
       SpewStreamBytes, Int64(Length(Session.StdOutText)));
     AssertEquals('the default retention holds every stderr byte',
       SpewStreamBytes, Int64(Length(Session.StdErrText)));
+    AssertEquals('an untruncated stdout stream emits no marker', 0,
+      FMarkerCount[False]);
+    AssertEquals('an untruncated stderr stream emits no marker', 0,
+      FMarkerCount[True]);
   finally
     Session.Free;
   end;
@@ -434,6 +489,8 @@ begin
   try
     Session.OnChunk := @HandleChunk;
     Session.Start(RunPlan.ProcessSpec);
+    AssertEquals('the requested retention limit is honoured',
+      Int64(TruncatedRetentionBytes), Int64(Session.RetentionLimit));
     AssertTrue('spew exits within the run timeout',
       DrainSession(Session, RunTimeoutMs));
     AssertTrue('stdout retention stays within the requested bound',
@@ -460,6 +517,44 @@ begin
       Pos('TYFPCODE_SPEW_ERR 004096', AsText(Session.StdErrText)) > 0);
     AssertEquals('bounded retention never drops a delivered chunk',
       SpewStreamBytes, Int64(FTotalBytes[False]));
+    AssertEquals('a chunk consumer is told once that stdout was cut', 1,
+      FMarkerCount[False]);
+    AssertEquals('a chunk consumer is told once that stderr was cut', 1,
+      FMarkerCount[True]);
+  finally
+    Session.Free;
+  end;
+end;
+
+procedure TBuildRunIntegrationTests.
+  RetentionLimitNeverFallsBelowTheTruncationMarker;
+var
+  MarkerBytes: Int64;
+  Plan: TBuildPlan;
+  RunPlan: TRunPlan;
+  Session: TProcessSession;
+begin
+  Plan := BuildFixture('spew');
+  AssertEquals('spew compiles: ' + FBuildOutput, 0, FBuildExitCode);
+  MarkerBytes := Length(ProcessTruncationMarker);
+  RunPlan := TLocalRunPlanner.Plan(Plan.ArtifactPath, FSourceRoot);
+  RunPlan.ProcessSpec.MaxBufferedBytes := 1;
+  Session := TProcessSession.Create;
+  try
+    Session.OnChunk := @HandleChunk;
+    Session.Start(RunPlan.ProcessSpec);
+    AssertEquals('a retention request below the marker is raised to it',
+      MarkerBytes, Int64(Session.RetentionLimit));
+    AssertTrue('spew exits within the run timeout',
+      DrainSession(Session, RunTimeoutMs));
+    AssertEquals('the smallest retention holds the marker and no more',
+      ProcessTruncationMarker, AsText(Session.StdOutText));
+    AssertTrue('stdout never exceeds the retention limit',
+      SizeUInt(Length(Session.StdOutText)) <= Session.RetentionLimit);
+    AssertTrue('stderr never exceeds the retention limit',
+      SizeUInt(Length(Session.StdErrText)) <= Session.RetentionLimit);
+    AssertEquals('the smallest retention still reports one stdout cut',
+      1, FMarkerCount[False]);
   finally
     Session.Free;
   end;
@@ -503,6 +598,66 @@ begin
     Session.RequestStop;
     AssertEquals('a repeated stop request changes nothing',
       Ord(psoStopped), Ord(Session.StopOutcome));
+  finally
+    Session.Free;
+  end;
+end;
+
+procedure TBuildRunIntegrationTests.
+  ChildIgnoringTerminationReportsTheExceededDeadline;
+var
+  BytesAtReport: SizeUInt;
+  Elapsed, Guard, StartedAt: QWord;
+  Plan: TBuildPlan;
+  RunPlan: TRunPlan;
+  Session: TUnstoppableProcessSession;
+begin
+  Plan := BuildFixture('loop');
+  AssertEquals('loop compiles: ' + FBuildOutput, 0, FBuildExitCode);
+  RunPlan := TLocalRunPlanner.Plan(Plan.ArtifactPath, FSourceRoot);
+  Session := TUnstoppableProcessSession.Create;
+  try
+    Session.OnChunk := @HandleChunk;
+    Session.OnExit := @HandleExit;
+    Session.Start(RunPlan.ProcessSpec);
+    AssertTrue('polling observes the loop while it runs',
+      PollUntilOutput(Session, 'TYFPCODE_LOOP 000002', RunTimeoutMs));
+    StartedAt := GetTickCount64;
+    Session.RequestStop;
+    AssertEquals('the stop request reaches the child exactly once', 1,
+      Session.StopRequests);
+    AssertEquals('a pending stop is not yet an outcome',
+      Ord(psoPending), Ord(Session.StopOutcome));
+    Guard := GetTickCount64 + StopTimeoutMs;
+    while (Session.StopOutcome = psoPending) and
+      (GetTickCount64 < Guard) do
+    begin
+      Session.Poll;
+      Sleep(1);
+    end;
+    Elapsed := GetTickCount64 - StartedAt;
+    AssertEquals('an exit never observed is reported as a deadline',
+      Ord(psoDeadlineExceeded), Ord(Session.StopOutcome));
+    AssertEquals('termination escalates exactly once', 1,
+      Session.ForceRequests);
+    AssertTrue('the report waits for both stages; elapsed=' +
+      IntToStr(Elapsed) + 'ms', Elapsed >=
+      UnstoppableRequestDeadlineMs + UnstoppableForcedDeadlineMs);
+    AssertTrue('the report arrives instead of waiting forever; elapsed=' +
+      IntToStr(Elapsed) + 'ms', Elapsed < StopTimeoutMs);
+    AssertEquals('a deadline report never claims an observed exit', 0,
+      FExitCount);
+    AssertTrue('the session stays non-idle without an observed exit',
+      Session.Running);
+    BytesAtReport := FTotalBytes[False];
+    Sleep(UnstoppableForcedDeadlineMs);
+    Session.Poll;
+    AssertTrue('the child that ignored termination is still alive',
+      FTotalBytes[False] > BytesAtReport);
+    AssertEquals('further polling keeps the terminal outcome',
+      Ord(psoDeadlineExceeded), Ord(Session.StopOutcome));
+    AssertEquals('a spent deadline never escalates again', 1,
+      Session.ForceRequests);
   finally
     Session.Free;
   end;
