@@ -2,7 +2,7 @@
 .superpowers/
 .deps/
 .state/
-build/
+/build/
 lib/
 *.compiled
 *.lps
