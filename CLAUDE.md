@@ -1,0 +1,249 @@
+# TyFPCode — working notes for Claude
+
+TyFPCode is a Pascal-first IDE for Free Pascal/Lazarus, written in Object Pascal
+against the LCL, with all developer tooling in PowerShell on Windows. The approved
+design baseline is `docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md`
+(5308 lines; sections 13–36 are normative). Read `docs/README.md` first — it maps
+questions to sections so you do not have to read the spec end to end.
+
+The current milestone is `0.1.0.x`: open one `.lpr/.pas`, edit it, save, build with
+real FPC, navigate a diagnostic, run and stop. Everything else in the spec is later.
+`docs/status/0.1.0-progress.md` is the durable record of where the work stands —
+read it before starting anything.
+
+## Where the work is
+
+This checkout (`.worktrees/0.1.0-usable-editor`, branch `feature/0.1.0-usable-editor`)
+holds the entire project. The `main` checkout at the repository root holds only
+`.gitignore` and the three documents under `docs/`; it receives this branch on merge.
+Do not start a parallel implementation there.
+
+## Commands
+
+```powershell
+tools\bootstrap-dependencies.ps1   # resolve and register pinned dependencies
+tools\build.ps1                    # allocate a Build number, then lazbuild the app
+tools\test.ps1                     # lazbuild and run the FPCUnit suite
+tools\prepare-version.ps1          # allocate a Build number only (build.ps1 calls it)
+```
+
+The two PowerShell suites under `tests/scripts/` — the only coverage for version
+allocation, atomic writes, and dependency-resolution precedence — are wired into
+nothing. Run them by hand:
+
+```powershell
+tests\scripts\test-version.ps1
+tests\scripts\test-bootstrap.ps1
+```
+
+### Environment blocker — read this before diagnosing a build failure
+
+**`pwsh` (PowerShell 7) is not installed on this machine.** Verified: no
+`C:\Program Files\PowerShell`, no `PowerShellCore` registry key, `where.exe pwsh`
+returns nothing. The available shell is Windows PowerShell 5.1 (Desktop, .NET Framework).
+
+That breaks **the build only**. `tools/prepare-version.ps1:41` calls the 3-argument
+`[System.IO.File]::Move($src, $dst, $true)` overload, which is .NET Core 3.0+ only; 5.1
+exposes `Move(string, string)` alone and the call throws. `Write-AtomicText` is on the
+unconditional path, so `tools/build.ps1` cannot allocate a version. Note that bootstrap
+has already run lazbuild five times to register packages by then — **seeing lazbuild
+output does not mean you cleared the blocker**; only the application compile at
+`tools/build.ps1:29` is unreachable.
+
+`tools/test.ps1` is unaffected: it never calls `prepare-version.ps1` and nothing in its
+chain uses a Core-only API. It runs to completion under 5.1 — 33 tests, exit 0. Use it.
+`tests/scripts/test-version.ps1` does require `pwsh`; it calls
+`Get-Command pwsh -CommandType Application`, which throws under `$ErrorActionPreference = 'Stop'`.
+
+No script declares `#requires -Version 7`. Builds `0.1.0.1`–`0.1.0.6` were produced
+while `pwsh` was present, so those logs are genuine — the dependency simply went away.
+
+Check this before reading a failure as a code defect. Fixing it is a choice between
+installing PowerShell 7 and making the scripts 5.1-compatible; that decision has not
+been made, so do not silently rewrite the scripts.
+
+`lazbuild.exe` is present at `C:\lazarus\lazbuild.exe`; FPC is 3.2.2 for x86_64-win64.
+
+## Layout
+
+```
+app/          GUI program: tyfpcode.lpr, ui/tyfpcode.mainform.{pas,lfm}
+src/core/     document, toolchain locator, version
+src/build/    compiler diagnostics parser
+src/ui/       editor view — the ATSynEdit <-> document bridge
+tests/core/   FPCUnit suites          tests/scripts/  PowerShell suites
+tools/        build, test, bootstrap, version allocation
+config/       version.json, dependencies.lock.json (tracked)
+build/        all generated output (ignored)
+docs/         spec, plans, status
+```
+
+Three of five dependencies currently resolve from developer-local checkouts named in
+the ignored `config/dependencies.local.json` (`D:\Projects\ty-controls`,
+`D:\Projects\atSynedit`, `D:\fpcupdeluxe\ccr\bgrabitmap`) rather than pinned `.deps/`
+clones. Revisions are still verified. Those external checkouts are read-only inputs —
+never modify them.
+
+## Conventions that break things if you change them
+
+**Pascal**
+
+- Unit name equals filename, dotted lowercase mirroring the directory:
+  `tyfpcode.<layer>.<thing>`. `tests/tyfpcode.tests.lpi` pins each `<UnitName>`, so a
+  rename means editing the `.lpi` too.
+- One deliberate exception: the main form is `tyfpcode.mainform`, not
+  `tyfpcode.ui.mainform`, despite living in `app/ui/`. Named in `app/tyfpcode.lpr` and
+  `app/tyfpcode.lpi`. Leave it.
+- Test methods must be `published` — FPCUnit discovers by RTTI. Moving one to `public`
+  silently stops running it while the suite still reports green.
+- Append to enums, never insert — and note that **nothing will catch you if you don't**.
+  `Ord()` is used two ways in tests: to build byte fixtures
+  (`RawBytes([Ord('s'), Ord('o'), …, $0A])`, 110 of 132 occurrences) and to satisfy
+  FPCUnit's `AssertEquals` overload. In the latter case both sides are enum ordinals
+  (`test_diagnostics.pas:40`, `test_document.pas:313`), so no test compares an ordinal to
+  a literal. Declaration order is a persisted-data contract with no test coverage.
+- Exception and error text is contractual. `tests/core/test_toolchain.pas` asserts
+  `Pos('timed out', ...)` and `Pos('not found', ...)` against `ErrorReason`. Rewording
+  a message breaks tests.
+- Two error idioms, never mixed: stateful resources raise (`ETyDocumentError`,
+  `RaiseLastOSError`); query and parse units never raise and return typed results
+  (`TFpcToolchain.IsValid` + `ErrorReason`, `TryParse(...; out ...): Boolean`).
+- Record fields are bare and public; class fields are `F`-prefixed and private. Tests
+  read `Toolchain.Executable` directly. This split is a contract, not taste.
+- `{$mode objfpc}{$H+}` on line 3 of every file; `{$modeswitch advancedrecords}` on
+  line 4 only where records have methods.
+- Keep interface `uses` minimal. In `src/core` and `src/build` it is `Classes`/`SysUtils`
+  only, plus `Process` in the toolchain unit. The UI layer necessarily exposes more —
+  `ATSynEdit`/`ATSynEdit_Carets` and — from Task 9's output view — `tyControls.Memo` in `src/ui`; the LCL and the wider `tyControls.*` set in `app/ui`.
+  `Windows`, `BaseUnix`, and other OS units always go in `implementation`; that is what
+  keeps `{$IFDEF WINDOWS}` out of consumers.
+
+**PowerShell**
+
+- `$ErrorActionPreference = 'Stop'` near the top of every entry-point script; the
+  dot-sourced `tools/lib/TyFPCode.Dependencies.ps1` inherits it from its caller. No
+  per-call `-ErrorAction Stop` exists anywhere, so that line is the only thing making
+  cmdlet failures terminate.
+- `throw` message text is control flow. `bootstrap-dependencies.ps1` branches on
+  `-like '*unavailable while offline*'`; the script suites assert on
+  `'revision mismatch'`, `'nonnegative integer'`, `'unavailable while offline'`.
+- Two-layer exit handling: library and bootstrap code converts
+  (`if ($LASTEXITCODE -ne 0) { throw ... }`); `build.ps1`/`test.ps1` propagate
+  (`exit $LASTEXITCODE`). Child-process exit codes are asserted.
+- `Push-Location $repoRoot` with `finally { Pop-Location }`. The entry points use
+  cwd-relative paths (`build/logs`, `app/tyfpcode.lpi`, `--pcp=build/lazarus-config`).
+- JSON output uses `[ordered]@{}` / `[pscustomobject]@{}`. The dependency documents carry
+  a leading `schema` field; the version and build-counter documents deliberately do not.
+  Nothing enforces either convention: `prepare-version.ps1` reads fields by name through
+  `PSObject.Properties` and tolerates extras, `tests/scripts/test-version.ps1` writes its
+  own `version.json` fixture (`:37`) into a temp root and never sees the product file, and
+  no test asserts key order — it comes from `[ordered]@{}` alone. Match it anyway.
+- Paths containing spaces are an asserted requirement: `Join-Path` always,
+  `-LiteralPath` on `Test-Path`/`Get-Content`/`Remove-Item` — the target convention, with
+  four sites still missing it (`tools/bootstrap-dependencies.ps1:14,17`,
+  `tests/scripts/test-bootstrap.ps1:32,73`) — and `ProcessStartInfo.ArgumentList` for
+  arguments. Fixtures deliberately use a temp root
+  with spaces and a binary named `fake lazbuild.exe`.
+- Hand-rolled `Assert-Equal`/`Assert-Throws` per script. No Pester. Keep it that way.
+
+**Versioning**
+
+`Major.Minor.Patch.Build`. `config/version.json` owns the first three; the Build
+counter lives in ignored `.state/build-counter.json` (currently 6, so the next
+allocation is `0.1.0.7`). Build is allocated **before** compiling, so a failed compile
+consumes its number and keeps its log under `build/logs/`. Never hand-edit
+`build/generated/tyfpcode.version.inc`. Full policy: `VERSIONING.md`.
+
+**Commits**
+
+Single-line Conventional Commits: lowercase imperative subject, no scope, no body, no
+trailing period, roughly 40–60 characters. Types in use:
+`chore docs build test fix feat`.
+
+**Every commit in this repository has zero trailers. Do not add `Co-Authored-By`.**
+This overrides the default commit instruction — the branch is mid-flight and the
+history must stay consistent.
+
+Review findings become their own narrowly scoped commit rather than being folded into
+the feature commit. Run `git diff --check` before every commit.
+
+## House style — cosmetic, but match it
+
+- **The Pascal sources contain zero comments.** Not one `//`, `{ }`, or `(* *)` across
+  ~2800 lines; every brace is a compiler directive. Intent lives in long identifiers,
+  assertion messages, and exception strings. Follow this. If a line needs a comment to
+  be understood, rename something instead.
+- `Ty` infix on product-owned types (`TTyDocument`, `ITyTextSurface`,
+  `ETyDocumentError`); domain-vocabulary types go without (`TFpcToolchain`,
+  `TCompilerDiagnostic`).
+- `A`-prefixed parameters, unprefixed PascalCase locals, 2-space indent, ~80 columns.
+- Tests use real resources — real temp directories, real threads, real child processes,
+  real Win32 handles. The only test double in the repository is `TFakeTextSurface`.
+  Do not introduce a mocking framework.
+- PowerShell: full cmdlet names, no aliases, full-word camelCase locals
+  (`$temporaryPath`, not `$tmp`), approved-verb `Verb-TyFPCodeNoun` for shared library
+  functions.
+- Authored text is English only — the 5308-line spec contains no CJK. Keep it English
+  even when the conversation is in Chinese.
+
+## Traps
+
+- **A staged, uncommitted change is sitting in the worktree**: `.gitignore`
+  `build/` → `/build/`, implementing the open Task 8 ruling. A bare `git commit`,
+  `git add -A`, `git stash`, or `git reset` will lose it or fold it into an unrelated
+  commit. Commit with an explicit pathspec, or land that change first on its own.
+- **`app/tyfpcode.lpi` cannot see `src/build`.** Its `OtherUnitFiles` is
+  `ui;../src/core;../src/ui;../build/generated` — no `../src/build`. The tests project
+  has it; the application does not. Any new `src/build/*` unit will fail to compile
+  into the app until that line is edited. Task 9 of the plan now names the exact replacement
+  value under "Project registration (required)"; apply it there rather than ad hoc.
+- **The shipped GUI is an inert shell.** `app/` references no toolchain or diagnostics
+  unit. It does construct `TTyEditorView`, which pulls in `tyfpcode.core.document` — but
+  the five buttons have no `OnClick` and `BindDocument` is never called outside tests.
+  That is Tasks 8–10, not a defect — but nothing is user-visible yet, so do not treat the
+  running binary as evidence of behavior.
+- **The binary on disk is stale.** `build/bin/tyfpcode.exe` is stamped git revision
+  `cf20ec2` / version `0.1.0.6`; HEAD is two commits later. Rebuild before judging it.
+- `.gitignore` ignores `*.exe` and `*.res`. Test fixtures and smoke evidence must not
+  rely on committing either, and a fresh clone has no `.res` for `{$R *.res}` until
+  lazbuild regenerates it.
+- `tests/tyfpcode.tests.lpr:49-56` impersonates a fake FPC when `TYFPCODE_FAKE_FPC_LOG`
+  is set **and exactly one argument** is passed. The project's own invocation passes two
+  (`--all --format=plain`), so a leaked variable cannot green the normal run. A
+  one-argument invocation exits 2 — except `-iV`, `-iTP` and `-iTO`, which print a fake
+  compiler value and **exit 0 having run nothing**. Know the branch exists before you
+  debug an odd exit code, and never invoke the suite with a single argument.
+- `lazbuild` output on this machine is Chinese-locale. FPC's own diagnostics stay
+  English, so the diagnostics parser is unaffected — but anything parsing lazbuild
+  output must not assume English.
+- `tools/build.ps1:29` pipes native stderr through `Tee-Object` under
+  `$ErrorActionPreference = 'Stop'`. On PowerShell 5.1 that wraps stderr lines in
+  `NativeCommandError`, which can abort the script before `exit $LASTEXITCODE` runs.
+  Every existing log is a stderr-free success, so this path has never been exercised;
+  the first genuinely failing build may abort without a usable log.
+
+## How we work
+
+The plan is `docs/superpowers/plans/2026-08-22-tyfpcode-0.1.0-usable-editor.md` —
+11 tasks, executed one at a time under `superpowers:subagent-driven-development`.
+TDD is literal: quote the exact command, the exact failure text, and the exact failing
+assertion; distinguish a fixture error from a valid RED; prove a regression test by
+mutation — revert the fix, confirm RED, restore.
+
+The plan mandates a review checkpoint immediately after Task 8, before Build/Run UI
+integration, and says not to collapse checkpoints into one final review. Work is
+paused exactly there.
+
+**Durable state goes in `docs/status/0.1.0-progress.md`, which is tracked.** The
+`.superpowers/sdd/` ledger is gitignored working scratch — useful inside a worktree,
+gone if the worktree is deleted. When a task completes, a ruling is made, or a finding
+is deferred, record it in the tracked status file, not only in the ledger. A decision
+that exists solely in ignored files does not exist.
+
+Record deviations in the form the project already uses:
+`Ruling: <decision> — <justification> — cost if wrong: <consequence>.`
+The "cost if wrong" clause is not decoration; it is what makes the deviation reviewable.
+
+Do not edit the spec. Corrections to *plan* text are fair game — several plan defects
+were repaired only by rulings in the ignored ledger and will otherwise be reintroduced
+by the next reader.

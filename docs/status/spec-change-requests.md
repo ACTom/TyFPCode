@@ -1,0 +1,201 @@
+# Spec change requests — pending customer approval
+
+The product-design spec is the approved baseline and is changed by customer decision, not
+during implementation. The 2026-08-23 review
+([`2026-08-23-spec-plan-review.md`](2026-08-23-spec-plan-review.md)) produced five findings
+that cannot be resolved in the plan layer because they are defects in the spec itself.
+
+Each request below gives the exact current text, the proposed replacement, and why. Nothing
+here has been applied. Findings 1–7 and 10 needed no spec change and are already in the plan
+and roadmap. Finding 11 is resolved in the roadmap layer only: Deploy and `tyfpcode-cli` now
+have owning version lines, but neither has an owning §31 slice in the spec — raised below as
+SCR-5.
+
+---
+
+## SCR-1 — §7.4 and §25.4 record a verified fact that is false
+
+**Severity:** high. This one is a factual error in the section whose entire purpose is to
+hold verified facts, and two work items are scoped against it.
+
+**Current — spec line 224 (§7.4):**
+
+> Existing change callbacks are primarily line-level (`OnChangeEx`) or special
+> multi-line/column block callbacks (`OnChangeBlock`). `OnChangeDetailed` is declared on
+> `TATSynEdit` but no invocation was found in the inspected source.
+
+**Current — spec line 1832 (§25.4):**
+
+> `OnChangeDetailed` is declared on `TATSynEdit` but is not invoked by the inspected source.
+
+**Verified against the pinned checkout.** At `D:\Projects\atSynedit` commit
+`f7d0a98f1c21dbb06b132171cf760db9995028f1` — the exact commit §7.4 line 219 pins —
+`FOnChangeDetailed` is invoked at `atsynedit/atsynedit_carets.inc:1296`, inside
+`TATSynEdit.UpdateCaretsAndMarkersOnEditing`, which is reached from thirteen editing paths
+across `atsynedit.pas` and `atsynedit_cmd_editing.inc`. The event fires.
+
+**Proposed replacement for line 224:**
+
+> Existing change callbacks are primarily line-level (`OnChangeEx`) or special
+> multi-line/column block callbacks (`OnChangeBlock`). `OnChangeDetailed` is declared on
+> `TATSynEdit` and is invoked from thirteen editing paths through
+> `UpdateCaretsAndMarkersOnEditing`, but it carries only four `TPoint` values and no
+> deleted or inserted text, and it is a view-level event on `TATSynEdit` rather than a
+> buffer-level event on `TATStrings`, so it does not fire for edits applied directly to a
+> shared buffer.
+
+**Proposed replacement for line 1832:** the same correction, in the shorter §25.4 voice.
+
+**Why it matters.** §25.4 patch items 1–2 and the §15.8 gate item at line 523 are justified
+by an absence that does not exist. A prototype can report PASS the moment it discovers the
+working event, while the two properties §25.2 actually needs — exact deleted and inserted
+text, and notification for platform-applied buffer edits — stay unimplemented and
+unscheduled. The patch estimate is wrong in both directions.
+
+**Also requested:** re-derive §25.4 items 1–2 and the §15.8 gate item against the corrected
+inventory, and record in one line whether the four-point payload plus a pre-read of the
+affected range is sufficient (which would shrink the patch) or not.
+
+---
+
+## SCR-2 — §25.4 patch item 4 is priced as a small patch and is not one
+
+**Severity:** high for estimation; low for shipping risk, because G0-B gates it.
+
+**Current — spec line 1846 (§25.4):**
+
+> 4. per-View folding/hidden-state storage rather than a two-client cache limit;
+
+covered by the blanket sizing language at lines 3972 and 4116, both of which classify any
+remaining ATSynEdit gap as "a small Adapter change, an upstream contribution, or a
+maintained patch".
+
+**What the change actually is.** Fold and hidden state live in `TATStringItemEx`, a
+bitpacked record inlined into every line item (`atsynedit/atstrings.pas:95-121`), with
+exactly two client slots (`FoldFrom_0/_1`, `Hidden_0/_1`). Removing the two-client limit
+means either widening a per-line bitpacked record — a memory and cache-locality change on
+the hottest structure in the editor — or relocating fold state to per-View side storage and
+rewriting three render-loop reads (`atsynedit.pas:2894, 2909, 4629`), carried out of tree
+against a package at version 2.27.
+
+**Second defect, independent of sizing.** The accessors degrade silently rather than
+failing. `GetLineFoldFrom` returns `0` and `GetLineHidden` returns `false` for a third
+client (`atstrings.pas:1046-1062`); `SetLineFoldFrom` and `SetLineHidden` discard the write
+with no `else` branch at all (`:1234-1260`); `SetEditorIndex` performs no range check
+(`atsynedit.pas:6611-6616`). A partial or regressed patch produces silently unfoldable
+views, which §25.14 line 2030 and the §25.17 invariant both rule out.
+
+**Requested.** (a) Exempt item 4 from the "small patch" language at lines 3972 and 4116 and
+give it a sizing note citing `atstrings.pas:95-109` and the render-loop reads, with a
+measured memory-per-line and frame-time result against the large-file corpus §25.14 already
+requires. (b) Require the Code View Adapter to fail loudly on a fold-client index above 1
+rather than inheriting the silent accessors.
+
+---
+
+## SCR-3 — the license obligation is assigned to Gate 0 but is not one of its gates
+
+**Severity:** high. It is a stated 1.0 blocker with no gradable exit criterion.
+
+**The gap.** §31.3 decomposes Gate 0 exhaustively into G0-A (lossless formats), G0-B
+(ATSynEdit bridge), G0-C (Designer Host), G0-D (TyControls Workbench), G0-E (Language
+Worker) and G0-F (process substrate). Each has a Validate clause and an Exit clause. None is
+a licensing gate. Yet §35.10 line 5201 states Gate 0 "must generate a complete
+license/SPDX/notice manifest, verify compatible combination and distribution obligations for
+every delivered binary", and §34.11 line 5056 assigns the per-file manifest to Gate 0 "before
+a large fork is imported" — a different trigger. §36.6's first-increment prerequisite list
+omits it entirely, and line 4170 makes unmet third-party license obligations a hard 1.0
+blocker.
+
+The existing roadmap License gate does not close this: it is scoped to *imported* source, and
+`0.1.0.x` imports none. It nonetheless links TyControls, ATSynEdit, BGRABitmap, EncConv and
+ATFlatControls under a GPLv2 Core (§34.11 line 5044), and §36.2 line 5223 classifies
+TyControls and ATSynEdit as pinned external dependencies rather than imported source. The
+first externally distributed binary can therefore ship with no notice file and no
+combined-work determination.
+
+**Requested.** Add a seventh lettered gate to §31.3 in the same Validate/Exit shape as its
+siblings:
+
+> **G0-G: license and distribution compliance.**
+> *Validate:* per-file SPDX for every work imported **or linked** into a delivered binary,
+> including TyControls, ATSynEdit, BGRABitmap, EncConv, ATFlatControls and the FPC/LCL
+> runtime; the compatibility of each with the GPLv2 Core; and the distribution obligations
+> each imposes.
+> *Exit:* a generated manifest covering 100% of the files in the delivered binary, a written
+> combined-work conclusion per delivered artifact, and a named qualified reviewer's sign-off.
+
+Have §35.10 and §34.11 cite it by letter and converge on the stricter trigger — before the
+first externally distributed binary, not before the first large fork.
+
+**Already done in the plan layer, pending this:** the roadmap's License gate section now
+covers linked works as well as imported ones, and 0.1.0 plan Task 11 gained a `NOTICE.md`
+deliverable and an acceptance item. Those are the `0.1.0.x` slice of the obligation; they do
+not substitute for the gate.
+
+**Unresolved and worth a customer answer regardless:** the spec never states TyControls' or
+ATSynEdit's own licenses, despite both being mandatory for the very first increment. The
+checkouts carry LGPL/modified-LGPL (TyControls) and MPL 2.0 / LGPL (ATSynEdit), but the spec
+records neither, and neither appears in the §34.11 licensing decision.
+
+---
+
+## SCR-4 — two governed-looking Profile names sit outside the canonical namespace
+
+**Severity:** medium. A settings-schema implementer will bind the wrong type.
+
+**The gap.** §35.4 is headed "Canonical Profile namespace", contains exactly seven rows, and
+polices its own boundary — it downgrades the two Development names to specializations and
+excludes Build Configuration and Toolchain by name. §35.12 raises this to an invariant:
+every Profile name identifies one explicit scope. But §27 uses two capitalized Profile names
+that are absent from the table:
+
+- line 2948 — "detected and configured Shell Profiles plus a separate Automation Profile"
+- line 2925 — `ExecutionTarget` capability list, "Shell profiles"
+- line 2676 — "the selected shell profile defines the interpreter and command-mode arguments"
+- line 4064 (§31.9) — Slice 5 ships "Terminal profiles"
+
+and the normative `TerminalSession` layout at line 2707 carries a bare `ProfileId` field
+whose target type is not in the namespace. Resolved against §35.4, it binds to Launch Profile
+or User Profile, and shell selection then inherits §32.14's User Profile import/export and
+Temporary Profile semantics, which were never designed for it.
+
+**Requested.** Either add Shell Profile and Automation Profile rows to the §35.4 table with
+their explicit scopes — interpreter plus command-mode argument policy for a terminal or
+Execution Target; the non-interactive variant used by Task and Debug — or state that terminal
+shell selection is deliberately outside the Profile namespace and rename the §27 concepts.
+Either way, qualify line 2707's field as `ShellProfileId`.
+
+---
+
+## SCR-5 — Deploy and `tyfpcode-cli` have owning version lines but no owning §31 slice
+
+**Severity:** medium. Roadmap-side is closed; the spec-side allocation is not.
+
+**The gap.** §18.10 makes Deploy "a first-class capability rather than an opaque debugger
+side effect" and §13.3 lists it as a required end-to-end loop; §32.6 defines the headless
+command set and §36.2 fixes the executable name `tyfpcode-cli`. Neither appears in any §31
+slice — verified absent from §31.5 through §31.11 (spec lines 4026–4080). §31 is the
+document's own decomposition of what each slice delivers, and line 4076 forbids a new large
+capability platform entering the hardening slice, so a capability with no slice has nowhere
+legitimate to be built.
+
+**Already done in the plan layer:** the roadmap now names Deploy in the `0.1.6.x` row and
+`tyfpcode-cli` in the `0.5.0.x` row, each with a gate cell. That gives both an owning
+version line, which is what the roadmap completion rule tests against.
+
+**Requested.** Add a Deploy clause to the §31 slice that owns the daily engineering loop
+(§31.9, Slice 5) and a `tyfpcode-cli` clause to the slice that owns product operations, so
+the two documents agree on which slice builds each. This is bookkeeping, not a design
+decision — but §36.1 scopes §36's authority to delivery *order* only, so it cannot supply
+the missing slice allocation on its own.
+
+---
+
+## Not requested, recorded for completeness
+
+The review also raised, and the refutation pass dismissed, alleged defects in platform-Undo
+ownership, the §16 kernel shape, the TyRemote rendering backend, the §25.15/§25.17 invariant
+pair, §36.5-versus-§36.8 ordering, the 0.9.0.x Minor bump, missing-component behaviour, and
+TyControls/ATSynEdit patch governance. In each case the documents already answer the
+objection, usually in §35 or §36. They are listed here so the same ground is not re-covered.
