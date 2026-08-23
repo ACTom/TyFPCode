@@ -10,7 +10,10 @@ uses
   test_document,
   test_editor_binding,
   test_toolchain,
-  test_diagnostics;
+  test_diagnostics,
+  test_process,
+  test_buildplan,
+  test_build_run;
 
 function FakeFpcValue(const AExecutableName, AParameter: string): string;
 var

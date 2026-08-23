@@ -19,7 +19,7 @@
       <Item3><PackageName Value="FCL"/></Item3>
       <Item4><PackageName Value="fpcunitconsolerunner"/></Item4>
     </RequiredPackages>
-    <Units Count="5">
+    <Units Count="8">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -43,7 +43,23 @@
         <Filename Value="core/test_diagnostics.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_diagnostics"/>
-      </Unit4>    </Units>
+      </Unit4>
+      <Unit5>
+        <Filename Value="core/test_process.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_process"/>
+      </Unit5>
+      <Unit6>
+        <Filename Value="core/test_buildplan.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_buildplan"/>
+      </Unit6>
+      <Unit7>
+        <Filename Value="integration/test_build_run.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_build_run"/>
+      </Unit7>
+    </Units>
   </ProjectOptions>
   <CompilerOptions>
     <Version Value="11"/>
@@ -51,7 +67,7 @@
       <Filename Value="tyfpcode.tests"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="core;../src/core;../src/build;../src/ui"/>
+      <OtherUnitFiles Value="core;../src/core;../src/build;../src/ui;../src/run;integration"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/tests"/>
     </SearchPaths>
     <SyntaxOptions>
