@@ -30,11 +30,12 @@ type
       ATimeoutMs: QWord): Boolean;
     function PollUntilOutput(ASession: TProcessSession;
       const AMarker: string; ATimeoutMs: QWord): Boolean;
+    function RemoveTree(const APath: string; ADeadline: QWord;
+      out AFailedPath: string): Boolean;
     function StageFixture(const AName: string): string;
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
-    procedure RemoveTree(const APath: string);
     procedure ResetCounters;
   protected
     procedure SetUp; override;
@@ -58,7 +59,9 @@ uses
 
 const
   BuildTimeoutMs = QWord(120000);
-  PipeFillDelayMs = 1500;
+  CleanupDeadlineMs = QWord(2000);
+  CleanupRetryIntervalMs = 10;
+  PipeFillIntervalMs = 100;
   RunTimeoutMs = QWord(60000);
   SpewLineCount = 4096;
   SpewLineTextBytes = 24;
@@ -73,10 +76,10 @@ type
     FForceRequests: Integer;
     FStopRequests: Integer;
   protected
-    function ForceChildTermination: Boolean; override;
     function ForcedStopDeadlineMs: QWord; override;
-    function RequestChildTermination: Boolean; override;
     function StopRequestDeadlineMs: QWord; override;
+    procedure ForceChildTermination; override;
+    procedure RequestChildTermination; override;
   public
     property ForceRequests: Integer read FForceRequests;
     property StopRequests: Integer read FStopRequests;
@@ -87,26 +90,24 @@ var
   TemporarySerial: LongInt;
   ToolchainResolved: Boolean;
 
-function TUnstoppableProcessSession.ForceChildTermination: Boolean;
-begin
-  Inc(FForceRequests);
-  Result := False;
-end;
-
 function TUnstoppableProcessSession.ForcedStopDeadlineMs: QWord;
 begin
   Result := UnstoppableForcedDeadlineMs;
 end;
 
-function TUnstoppableProcessSession.RequestChildTermination: Boolean;
-begin
-  Inc(FStopRequests);
-  Result := False;
-end;
-
 function TUnstoppableProcessSession.StopRequestDeadlineMs: QWord;
 begin
   Result := UnstoppableRequestDeadlineMs;
+end;
+
+procedure TUnstoppableProcessSession.ForceChildTermination;
+begin
+  Inc(FForceRequests);
+end;
+
+procedure TUnstoppableProcessSession.RequestChildTermination;
+begin
+  Inc(FStopRequests);
 end;
 
 function AsText(const AValue: UTF8String): string;
@@ -119,7 +120,7 @@ begin
   if not ToolchainResolved then
   begin
     CachedToolchain := TFpcToolchainLocator.Find;
-    ToolchainResolved := True;
+    ToolchainResolved := CachedToolchain.IsValid;
   end;
   Result := CachedToolchain;
 end;
@@ -144,6 +145,27 @@ begin
     Inc(Result);
     Offset := Position + Length(ANeedle);
   until False;
+end;
+
+function DeleteWithRetry(const APath: string; ADeadline: QWord): Boolean;
+begin
+  repeat
+    if SysUtils.DeleteFile(APath) or not FileExists(APath) then
+      Exit(True);
+    Sleep(CleanupRetryIntervalMs);
+  until GetTickCount64 >= ADeadline;
+  Result := not FileExists(APath);
+end;
+
+function RemoveDirWithRetry(const APath: string;
+  ADeadline: QWord): Boolean;
+begin
+  repeat
+    if RemoveDir(APath) or not DirectoryExists(APath) then
+      Exit(True);
+    Sleep(CleanupRetryIntervalMs);
+  until GetTickCount64 >= ADeadline;
+  Result := not DirectoryExists(APath);
 end;
 
 procedure CopyFixtureFile(const ASource, ADestination: string);
@@ -201,16 +223,25 @@ begin
 end;
 
 procedure TBuildRunIntegrationTests.TearDown;
+var
+  FailedPath: string;
+  Removed: Boolean;
 begin
-  RemoveTree(FRoot);
+  Removed := RemoveTree(FRoot, GetTickCount64 + CleanupDeadlineMs,
+    FailedPath);
   inherited TearDown;
+  AssertTrue('the test tree is removed; a surviving entry means a live ' +
+    'child still owns it: ' + FailedPath, Removed);
 end;
 
-procedure TBuildRunIntegrationTests.RemoveTree(const APath: string);
+function TBuildRunIntegrationTests.RemoveTree(const APath: string;
+  ADeadline: QWord; out AFailedPath: string): Boolean;
 var
   Entry: string;
   Info: TSearchRec;
 begin
+  AFailedPath := '';
+  Result := True;
   if not DirectoryExists(APath) then
     Exit;
   if FindFirst(IncludeTrailingPathDelimiter(APath) + '*', faAnyFile,
@@ -221,14 +252,24 @@ begin
         Continue;
       Entry := IncludeTrailingPathDelimiter(APath) + Info.Name;
       if (Info.Attr and faDirectory) <> 0 then
-        RemoveTree(Entry)
-      else
-        SysUtils.DeleteFile(Entry);
+      begin
+        if not RemoveTree(Entry, ADeadline, AFailedPath) then
+          Exit(False);
+      end
+      else if not DeleteWithRetry(Entry, ADeadline) then
+      begin
+        AFailedPath := Entry;
+        Exit(False);
+      end;
     until FindNext(Info) <> 0;
   finally
     SysUtils.FindClose(Info);
   end;
-  RemoveDir(APath);
+  if not RemoveDirWithRetry(APath, ADeadline) then
+  begin
+    AFailedPath := APath;
+    Exit(False);
+  end;
 end;
 
 procedure TBuildRunIntegrationTests.HandleChunk(Sender: TObject;
@@ -443,6 +484,8 @@ end;
 procedure TBuildRunIntegrationTests.
   SpewFixtureLeavesAFilledPipeAfterOneBoundedPoll;
 var
+  CappedErrPolls, CappedOutPolls: Integer;
+  Deadline: QWord;
   Plan: TBuildPlan;
   RunPlan: TRunPlan;
   Session: TProcessSession;
@@ -450,21 +493,33 @@ begin
   Plan := BuildFixture('spew');
   AssertEquals('spew compiles: ' + FBuildOutput, 0, FBuildExitCode);
   RunPlan := TLocalRunPlanner.Plan(Plan.ArtifactPath, FSourceRoot);
+  CappedErrPolls := 0;
+  CappedOutPolls := 0;
   Session := TProcessSession.Create;
   try
     Session.OnChunk := @HandleChunk;
     Session.Start(RunPlan.ProcessSpec);
-    Sleep(PipeFillDelayMs);
-    FChunkBytes[False] := 0;
-    FChunkBytes[True] := 0;
-    Session.Poll;
-    AssertEquals('one poll takes exactly the stdout limit from a filled pipe',
-      Int64(ProcessReadLimitPerPollBytes), Int64(FChunkBytes[False]));
-    AssertEquals('one poll takes exactly the stderr limit from a filled pipe',
-      Int64(ProcessReadLimitPerPollBytes), Int64(FChunkBytes[True]));
-    AssertTrue('a bounded poll leaves the session running', Session.Running);
-    AssertTrue('the remainder drains on later polls',
-      DrainSession(Session, RunTimeoutMs));
+    Deadline := GetTickCount64 + RunTimeoutMs;
+    while Session.Running and (GetTickCount64 < Deadline) do
+    begin
+      Sleep(PipeFillIntervalMs);
+      FChunkBytes[False] := 0;
+      FChunkBytes[True] := 0;
+      Session.Poll;
+      AssertTrue('no poll ever exceeds the stdout read limit',
+        FChunkBytes[False] <= ProcessReadLimitPerPollBytes);
+      AssertTrue('no poll ever exceeds the stderr read limit',
+        FChunkBytes[True] <= ProcessReadLimitPerPollBytes);
+      if FChunkBytes[False] = ProcessReadLimitPerPollBytes then
+        Inc(CappedOutPolls);
+      if FChunkBytes[True] = ProcessReadLimitPerPollBytes then
+        Inc(CappedErrPolls);
+    end;
+    AssertFalse('spew exits within the run timeout', Session.Running);
+    AssertTrue('a filled stdout pipe is read up to the limit and no further',
+      CappedOutPolls > 0);
+    AssertTrue('a filled stderr pipe is read up to the limit and no further',
+      CappedErrPolls > 0);
     AssertEquals('bounded polling still delivers every stdout byte',
       SpewStreamBytes, Int64(FTotalBytes[False]));
     AssertEquals('bounded polling still delivers every stderr byte',

@@ -50,22 +50,22 @@ type
     FStdOutTruncated: Boolean;
     FStopDeadline: QWord;
     FStopOutcome: TProcessStopOutcome;
-    function ForceTerminateOwnedChild: Boolean;
     function GetRunning: Boolean;
     function GetStdErrText: UTF8String;
     function GetStdOutText: UTF8String;
     function HasBufferedOutput: Boolean;
-    function TerminateOwnedChild: Boolean;
     procedure DrainStream(AIsStdErr: Boolean);
     procedure EscalateStop;
+    procedure ForceTerminateOwnedChild;
     procedure ObserveExit;
     procedure Retain(var AText: UTF8String; var ATruncated: Boolean;
       const AChunk: UTF8String);
+    procedure TerminateOwnedChild;
   protected
-    function ForceChildTermination: Boolean; virtual;
     function ForcedStopDeadlineMs: QWord; virtual;
-    function RequestChildTermination: Boolean; virtual;
     function StopRequestDeadlineMs: QWord; virtual;
+    procedure ForceChildTermination; virtual;
+    procedure RequestChildTermination; virtual;
   public
     destructor Destroy; override;
     procedure Poll;
@@ -235,24 +235,19 @@ begin
   end;
 end;
 
-function TProcessSession.ForceTerminateOwnedChild: Boolean;
+procedure TProcessSession.ForceTerminateOwnedChild;
 begin
   {$IFDEF WINDOWS}
-  Result := Windows.TerminateProcess(FProcess.ProcessHandle,
+  Windows.TerminateProcess(FProcess.ProcessHandle,
     ProcessTerminationExitCode);
   {$ELSE}
-  Result := FpKill(FProcess.ProcessID, SIGKILL) = 0;
+  FpKill(FProcess.ProcessID, SIGKILL);
   {$ENDIF}
 end;
 
-function TProcessSession.TerminateOwnedChild: Boolean;
+procedure TProcessSession.TerminateOwnedChild;
 begin
-  Result := FProcess.Terminate(ProcessTerminationExitCode);
-end;
-
-function TProcessSession.ForceChildTermination: Boolean;
-begin
-  Result := ForceTerminateOwnedChild;
+  FProcess.Terminate(ProcessTerminationExitCode);
 end;
 
 function TProcessSession.ForcedStopDeadlineMs: QWord;
@@ -260,14 +255,19 @@ begin
   Result := ProcessStopForcedDeadlineMs;
 end;
 
-function TProcessSession.RequestChildTermination: Boolean;
-begin
-  Result := TerminateOwnedChild;
-end;
-
 function TProcessSession.StopRequestDeadlineMs: QWord;
 begin
   Result := ProcessStopRequestDeadlineMs;
+end;
+
+procedure TProcessSession.ForceChildTermination;
+begin
+  ForceTerminateOwnedChild;
+end;
+
+procedure TProcessSession.RequestChildTermination;
+begin
+  TerminateOwnedChild;
 end;
 
 procedure TProcessSession.EscalateStop;
@@ -371,6 +371,7 @@ begin
         ASpec.Executable + ': ' + E.Message);
     end;
   end;
+  FProcess.CloseInput;
 end;
 
 end.
