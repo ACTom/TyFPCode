@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Windows, fpcunit, testregistry,
-  tyfpcode.core.toolchain;
+  tyfpcode.core.toolchain, test_support;
 
 type
   TToolchainTests = class(TTestCase)
@@ -22,6 +22,7 @@ type
     function FakeCompilerPath(const AName: string): string;
     procedure SetEnvironment(const AName, AValue: string);
     function ReadLog: TStringList;
+    function TryReadFakePid(out APid: DWord): Boolean;
     function CopyFakeCompilerTo(const ADirectory: string): string;
     function WaitForFakePid(out APid: DWord): Boolean;
   protected
@@ -92,30 +93,41 @@ begin
     Windows.CopyFile(PChar(ParamStr(0)), PChar(Result), False));
 end;
 
+function TToolchainTests.TryReadFakePid(out APid: DWord): Boolean;
+var
+  Lines: TStringList;
+  Value: QWord;
+begin
+  Result := False;
+  APid := 0;
+  Lines := TStringList.Create;
+  try
+    try
+      Lines.LoadFromFile(FPidFileName);
+    except
+      on EStreamError do
+        Exit;
+    end;
+    if (Lines.Count > 0) and TryStrToQWord(Trim(Lines[0]), Value) and
+      (Value <= High(DWord)) then
+    begin
+      APid := DWord(Value);
+      Result := True;
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
 function TToolchainTests.WaitForFakePid(out APid: DWord): Boolean;
 var
   Deadline: QWord;
-  Lines: TStringList;
-  Value: QWord;
 begin
   APid := 0;
   Deadline := GetTickCount64 + 2000;
   repeat
-    if FileExists(FPidFileName) then
-    begin
-      Lines := TStringList.Create;
-      try
-        Lines.LoadFromFile(FPidFileName);
-        if (Lines.Count > 0) and TryStrToQWord(Trim(Lines[0]), Value) and
-          (Value <= High(DWord)) then
-        begin
-          APid := DWord(Value);
-          Exit(True);
-        end;
-      finally
-        Lines.Free;
-      end;
-    end;
+    if FileExists(FPidFileName) and TryReadFakePid(APid) then
+      Exit(True);
     Sleep(5);
   until GetTickCount64 >= Deadline;
   Result := False;
@@ -135,9 +147,7 @@ begin
     SysUtils.GetEnvironmentVariable('TYFPCODE_FAKE_FPC_PID_FILE');
   FOriginalPath := SysUtils.GetEnvironmentVariable('PATH');
   FOriginalCurrentDirectory := GetCurrentDir;
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'tyfpcode-toolchain-' + IntToHex(GetTickCount64, 16);
-  AssertTrue('create toolchain temp directory', CreateDir(FTempDir));
+  FTempDir := CreateTestDirectory('tyfpcode-toolchain-');
   FLogFileName := IncludeTrailingPathDelimiter(FTempDir) + 'probe.log';
   FPidFileName := IncludeTrailingPathDelimiter(FTempDir) + 'probe.pid';
   for I := Low(FakeNames) to High(FakeNames) do
@@ -148,27 +158,20 @@ begin
 end;
 
 procedure TToolchainTests.TearDown;
-const
-  FakeNames: array[0..3] of string =
-    ('explicit-fpc', 'env-fpc', 'fpc', 'slow-fpc');
 var
-  I: Integer;
+  FailedPath: string;
+  Removed: Boolean;
 begin
   SetCurrentDir(FOriginalCurrentDirectory);
   SetEnvironment('TYFPCODE_FPC', FOriginalCompiler);
   SetEnvironment('PATH', FOriginalPath);
   SetEnvironment('TYFPCODE_FAKE_FPC_LOG', FOriginalFakeLog);
   SetEnvironment('TYFPCODE_FAKE_FPC_PID_FILE', FOriginalFakePidFile);
-  if FileExists(FPidFileName) then
-    SysUtils.DeleteFile(FPidFileName);
-  if FileExists(FLogFileName) then
-    SysUtils.DeleteFile(FLogFileName);
-  for I := Low(FakeNames) to High(FakeNames) do
-    if FileExists(FakeCompilerPath(FakeNames[I])) then
-      SysUtils.DeleteFile(FakeCompilerPath(FakeNames[I]));
-  if DirectoryExists(FTempDir) then
-    RemoveDir(FTempDir);
+  Removed := RemoveTestTree(FTempDir,
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
   inherited TearDown;
+  AssertTrue('the toolchain temp directory is removed; a surviving entry ' +
+    'means a probe still owns it: ' + FailedPath, Removed);
 end;
 
 procedure TToolchainTests.ExplicitCompilerWinsOverEnvironmentAndPath;

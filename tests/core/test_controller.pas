@@ -9,7 +9,7 @@ uses
   tyfpcode.app.controller,
   tyfpcode.core.document, tyfpcode.core.process, tyfpcode.core.toolchain,
   tyfpcode.ui.editorview, tyfpcode.ui.outputview,
-  test_editor_binding;
+  test_editor_binding, test_support;
 
 type
   TFakeOutputSurface = class(TInterfacedObject, ITyOutputSurface)
@@ -499,44 +499,12 @@ begin
   end;
 end;
 
-procedure RemoveTestTree(const APath: string);
-var
-  ChildPath: string;
-  Search: TSearchRec;
-begin
-  if FindFirst(IncludeTrailingPathDelimiter(APath) + '*', faAnyFile,
-    Search) = 0 then
-  try
-    repeat
-      if (Search.Name = '.') or (Search.Name = '..') then
-        Continue;
-      ChildPath := IncludeTrailingPathDelimiter(APath) + Search.Name;
-      if (Search.Attr and faDirectory) <> 0 then
-        RemoveTestTree(ChildPath)
-      else
-      begin
-        FileSetAttr(ChildPath, 0);
-        SysUtils.DeleteFile(ChildPath);
-      end;
-    until FindNext(Search) <> 0;
-  finally
-    SysUtils.FindClose(Search);
-  end;
-  RemoveDir(APath);
-end;
-
 procedure TControllerTests.SetUp;
 var
   EditorView: TTyEditorView;
 begin
   inherited SetUp;
-  repeat
-    FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-      'ty fpcode controller ' + IntToStr(GetProcessID) + '-' +
-      IntToStr(GetTickCount64) + '-' + IntToStr(Random(MaxInt));
-  until not DirectoryExists(FTempDir);
-  AssertTrue('create the controller test directory',
-    ForceDirectories(FTempDir));
+  FTempDir := CreateTestDirectory('ty fpcode controller ');
 
   FEditorSurface := TFakeTextSurface.Create;
   FEditorSurfaceRef := FEditorSurface;
@@ -556,6 +524,9 @@ begin
 end;
 
 procedure TControllerTests.TearDown;
+var
+  FailedPath: string;
+  Removed: Boolean;
 begin
   FController.Free;
   FController := nil;
@@ -570,9 +541,11 @@ begin
   FOutputSurface := nil;
   FEditorSurfaceRef := nil;
   FEditorSurface := nil;
-  if DirectoryExists(FTempDir) then
-    RemoveTestTree(FTempDir);
+  Removed := RemoveTestTree(FTempDir,
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
   inherited TearDown;
+  AssertTrue('the controller test tree is removed; a surviving entry means ' +
+    'a live child still owns it: ' + FailedPath, Removed);
 end;
 
 function TControllerTests.ArtifactPathFor(const AName: string): string;

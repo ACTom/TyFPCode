@@ -7,7 +7,8 @@ interface
 uses
   Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
-  tyfpcode.core.process, tyfpcode.core.toolchain, tyfpcode.run.local;
+  tyfpcode.core.process, tyfpcode.core.toolchain, tyfpcode.run.local,
+  test_support;
 
 type
   TBuildRunIntegrationTests = class(TTestCase)
@@ -30,8 +31,6 @@ type
       ATimeoutMs: QWord): Boolean;
     function PollUntilOutput(ASession: TProcessSession;
       const AMarker: string; ATimeoutMs: QWord): Boolean;
-    function RemoveTree(const APath: string; ADeadline: QWord;
-      out AFailedPath: string): Boolean;
     function StageFixture(const AName: string): string;
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
@@ -59,8 +58,6 @@ uses
 
 const
   BuildTimeoutMs = QWord(120000);
-  CleanupDeadlineMs = QWord(2000);
-  CleanupRetryIntervalMs = 10;
   PipeFillIntervalMs = 100;
   RunTimeoutMs = QWord(60000);
   SpewLineCount = 4096;
@@ -87,7 +84,6 @@ type
 
 var
   CachedToolchain: TFpcToolchain;
-  TemporarySerial: LongInt;
   ToolchainResolved: Boolean;
 
 function TUnstoppableProcessSession.ForcedStopDeadlineMs: QWord;
@@ -147,45 +143,6 @@ begin
   until False;
 end;
 
-function DeleteWithRetry(const APath: string; ADeadline: QWord): Boolean;
-begin
-  repeat
-    if SysUtils.DeleteFile(APath) or not FileExists(APath) then
-      Exit(True);
-    Sleep(CleanupRetryIntervalMs);
-  until GetTickCount64 >= ADeadline;
-  Result := not FileExists(APath);
-end;
-
-function RemoveDirWithRetry(const APath: string;
-  ADeadline: QWord): Boolean;
-begin
-  repeat
-    if RemoveDir(APath) or not DirectoryExists(APath) then
-      Exit(True);
-    Sleep(CleanupRetryIntervalMs);
-  until GetTickCount64 >= ADeadline;
-  Result := not DirectoryExists(APath);
-end;
-
-procedure CopyFixtureFile(const ASource, ADestination: string);
-var
-  Destination, Source: TFileStream;
-begin
-  Source := TFileStream.Create(ASource, fmOpenRead or fmShareDenyWrite);
-  try
-    Destination := TFileStream.Create(ADestination, fmCreate);
-    try
-      if Source.Size > 0 then
-        Destination.CopyFrom(Source, Source.Size);
-    finally
-      Destination.Free;
-    end;
-  finally
-    Source.Free;
-  end;
-end;
-
 procedure TBuildRunIntegrationTests.ResetCounters;
 begin
   FChunkBytes[False] := 0;
@@ -208,9 +165,7 @@ begin
   AssertTrue('locate a real FPC compiler: ' + Toolchain.ErrorReason,
     Toolchain.IsValid);
   FCompilerPath := Toolchain.Executable;
-  FRoot := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'ty fpcode build ' + IntToHex(GetTickCount64, 16) + '-' +
-    IntToStr(InterlockedIncrement(TemporarySerial));
+  FRoot := CreateTestDirectory('ty fpcode build ');
   FSourceRoot := IncludeTrailingPathDelimiter(FRoot) + 'my sources';
   FArtifactRoot := IncludeTrailingPathDelimiter(FRoot) + 'artifact out';
   FUnitRoot := IncludeTrailingPathDelimiter(FRoot) + 'unit out';
@@ -227,49 +182,11 @@ var
   FailedPath: string;
   Removed: Boolean;
 begin
-  Removed := RemoveTree(FRoot, GetTickCount64 + CleanupDeadlineMs,
-    FailedPath);
+  Removed := RemoveTestTree(FRoot,
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
   inherited TearDown;
   AssertTrue('the test tree is removed; a surviving entry means a live ' +
     'child still owns it: ' + FailedPath, Removed);
-end;
-
-function TBuildRunIntegrationTests.RemoveTree(const APath: string;
-  ADeadline: QWord; out AFailedPath: string): Boolean;
-var
-  Entry: string;
-  Info: TSearchRec;
-begin
-  AFailedPath := '';
-  Result := True;
-  if not DirectoryExists(APath) then
-    Exit;
-  if FindFirst(IncludeTrailingPathDelimiter(APath) + '*', faAnyFile,
-    Info) = 0 then
-  try
-    repeat
-      if (Info.Name = '.') or (Info.Name = '..') then
-        Continue;
-      Entry := IncludeTrailingPathDelimiter(APath) + Info.Name;
-      if (Info.Attr and faDirectory) <> 0 then
-      begin
-        if not RemoveTree(Entry, ADeadline, AFailedPath) then
-          Exit(False);
-      end
-      else if not DeleteWithRetry(Entry, ADeadline) then
-      begin
-        AFailedPath := Entry;
-        Exit(False);
-      end;
-    until FindNext(Info) <> 0;
-  finally
-    SysUtils.FindClose(Info);
-  end;
-  if not RemoveDirWithRetry(APath, ADeadline) then
-  begin
-    AFailedPath := APath;
-    Exit(False);
-  end;
 end;
 
 procedure TBuildRunIntegrationTests.HandleChunk(Sender: TObject;
@@ -333,12 +250,11 @@ function TBuildRunIntegrationTests.StageFixture(const AName: string): string;
 var
   SourcePath: string;
 begin
-  SourcePath := ExtractFilePath(ParamStr(0)) + 'fixtures' + PathDelim +
-    AName + PathDelim + AName + '.lpr';
+  SourcePath := FixtureSourcePath(AName);
   AssertTrue('the fixture source exists: ' + SourcePath,
     FileExists(SourcePath));
   Result := IncludeTrailingPathDelimiter(FSourceRoot) + AName + '.lpr';
-  CopyFixtureFile(SourcePath, Result);
+  CopyTestFile(SourcePath, Result);
 end;
 
 function TBuildRunIntegrationTests.BuildFixture(

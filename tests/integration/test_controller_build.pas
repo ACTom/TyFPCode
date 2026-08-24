@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.app.controller, tyfpcode.build.diagnostics,
   tyfpcode.core.toolchain, tyfpcode.ui.editorview, tyfpcode.ui.outputview,
-  test_controller, test_editor_binding;
+  test_controller, test_editor_binding, test_support;
 
 type
   TControllerBuildIntegrationTests = class(TTestCase)
@@ -38,41 +38,10 @@ const
   RealBuildPollMs = 5;
   RealBuildTimeoutMs = QWord(120000);
 
-procedure RemoveTestTree(const APath: string);
-var
-  ChildPath: string;
-  Search: TSearchRec;
-begin
-  if FindFirst(IncludeTrailingPathDelimiter(APath) + '*', faAnyFile,
-    Search) = 0 then
-  try
-    repeat
-      if (Search.Name = '.') or (Search.Name = '..') then
-        Continue;
-      ChildPath := IncludeTrailingPathDelimiter(APath) + Search.Name;
-      if (Search.Attr and faDirectory) <> 0 then
-        RemoveTestTree(ChildPath)
-      else
-      begin
-        FileSetAttr(ChildPath, 0);
-        SysUtils.DeleteFile(ChildPath);
-      end;
-    until FindNext(Search) <> 0;
-  finally
-    SysUtils.FindClose(Search);
-  end;
-  RemoveDir(APath);
-end;
-
 procedure TControllerBuildIntegrationTests.SetUp;
 begin
   inherited SetUp;
-  repeat
-    FRoot := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-      'ty fpcode controller build ' + IntToStr(GetProcessID) + '-' +
-      IntToStr(GetTickCount64) + '-' + IntToStr(Random(MaxInt));
-  until not DirectoryExists(FRoot);
-  AssertTrue('create the integration directory', ForceDirectories(FRoot));
+  FRoot := CreateTestDirectory('ty fpcode controller build ');
 
   FEditorSurface := TFakeTextSurface.Create;
   FEditorSurfaceRef := FEditorSurface;
@@ -89,6 +58,9 @@ begin
 end;
 
 procedure TControllerBuildIntegrationTests.TearDown;
+var
+  FailedPath: string;
+  Removed: Boolean;
 begin
   FController.Free;
   FController := nil;
@@ -99,9 +71,11 @@ begin
   FOutputSurface := nil;
   FEditorSurfaceRef := nil;
   FEditorSurface := nil;
-  if DirectoryExists(FRoot) then
-    RemoveTestTree(FRoot);
+  Removed := RemoveTestTree(FRoot,
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
   inherited TearDown;
+  AssertTrue('the integration tree is removed; a surviving entry means a ' +
+    'live child still owns it: ' + FailedPath, Removed);
 end;
 
 function TControllerBuildIntegrationTests.WriteSource(const AName: string;

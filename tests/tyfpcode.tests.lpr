@@ -7,6 +7,7 @@ uses
   Interfaces,
   Classes, SysUtils, Windows,
   consoletestrunner,
+  test_support,
   test_document,
   test_editor_binding,
   test_toolchain,
