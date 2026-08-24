@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.core.document;
+  tyfpcode.core.document, test_support;
 
 type
   TDocumentTests = class(TTestCase)
@@ -157,31 +157,6 @@ begin
   end;
 end;
 
-procedure RemoveTestTree(const APath: string);
-var
-  Search: TSearchRec;
-  ChildPath: string;
-begin
-  if FindFirst(IncludeTrailingPathDelimiter(APath) + '*', faAnyFile, Search) = 0 then
-  try
-    repeat
-      if (Search.Name = '.') or (Search.Name = '..') then
-        Continue;
-      ChildPath := IncludeTrailingPathDelimiter(APath) + Search.Name;
-      if (Search.Attr and faDirectory) <> 0 then
-        RemoveTestTree(ChildPath)
-      else
-      begin
-        FileSetAttr(ChildPath, 0);
-        DeleteFile(ChildPath);
-      end;
-    until FindNext(Search) <> 0;
-  finally
-    FindClose(Search);
-  end;
-  RemoveDir(APath);
-end;
-
 function TDocumentTests.TempPath(const AName: string): string;
 begin
   Result := IncludeTrailingPathDelimiter(FTempDir) + AName;
@@ -190,20 +165,18 @@ end;
 procedure TDocumentTests.SetUp;
 begin
   inherited SetUp;
-  repeat
-    FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-      'tyfpcode-document-' + IntToStr(GetProcessID) + '-' +
-      IntToStr(GetTickCount64) + '-' + IntToStr(Random(MaxInt));
-  until not DirectoryExists(FTempDir);
-  if not ForceDirectories(FTempDir) then
-    Fail('Could not create test directory: ' + FTempDir);
+  FTempDir := CreateTestDirectory('tyfpcode-document-');
 end;
 
 procedure TDocumentTests.TearDown;
+var
+  FailedPath: string;
+  Removed: Boolean;
 begin
-  if DirectoryExists(FTempDir) then
-    RemoveTestTree(FTempDir);
+  Removed := RemoveTestTree(FTempDir,
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
   inherited TearDown;
+  AssertTrue('the document test tree is removed: ' + FailedPath, Removed);
 end;
 
 procedure TDocumentTests.ExclusiveTemporaryCreationIsCollisionSafe;

@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.core.document, tyfpcode.ui.editorview;
+  tyfpcode.core.document, tyfpcode.ui.editorview, test_support;
 
 type
   TFakeTextSurface = class(TInterfacedObject, ITyTextSurface)
@@ -99,32 +99,6 @@ begin
   end;
 end;
 
-procedure RemoveTestTree(const APath: string);
-var
-  Search: TSearchRec;
-  ChildPath: string;
-begin
-  if FindFirst(IncludeTrailingPathDelimiter(APath) + '*', faAnyFile,
-    Search) = 0 then
-  try
-    repeat
-      if (Search.Name = '.') or (Search.Name = '..') then
-        Continue;
-      ChildPath := IncludeTrailingPathDelimiter(APath) + Search.Name;
-      if (Search.Attr and faDirectory) <> 0 then
-        RemoveTestTree(ChildPath)
-      else
-      begin
-        FileSetAttr(ChildPath, 0);
-        DeleteFile(ChildPath);
-      end;
-    until FindNext(Search) <> 0;
-  finally
-    FindClose(Search);
-  end;
-  RemoveDir(APath);
-end;
-
 function TEditorBindingTests.LoadDocument(const AName: string;
   const ABytes: RawByteString): TTyDocument;
 var
@@ -138,26 +112,26 @@ end;
 procedure TEditorBindingTests.SetUp;
 begin
   inherited SetUp;
-  repeat
-    FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-      'tyfpcode-editor-binding-' + IntToStr(GetProcessID) + '-' +
-      IntToStr(GetTickCount64) + '-' + IntToStr(Random(MaxInt));
-  until not DirectoryExists(FTempDir);
-  AssertTrue(ForceDirectories(FTempDir));
+  FTempDir := CreateTestDirectory('tyfpcode-editor-binding-');
   FSurface := TFakeTextSurface.Create;
   FSurfaceRef := FSurface;
   FView := TTyEditorView.Create(FSurfaceRef);
 end;
 
 procedure TEditorBindingTests.TearDown;
+var
+  FailedPath: string;
+  Removed: Boolean;
 begin
   FView.Free;
   FView := nil;
   FSurfaceRef := nil;
   FSurface := nil;
-  if DirectoryExists(FTempDir) then
-    RemoveTestTree(FTempDir);
+  Removed := RemoveTestTree(FTempDir,
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
   inherited TearDown;
+  AssertTrue('the editor binding test tree is removed: ' + FailedPath,
+    Removed);
 end;
 
 procedure TEditorBindingTests.BindPushesDocumentTextWithoutChangingDocument;
