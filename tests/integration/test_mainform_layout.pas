@@ -6,6 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Controls, fpcunit, testregistry,
+  tyControls.StatusBar,
   tyfpcode.mainform;
 
 type
@@ -13,6 +14,7 @@ type
   private
     FForm: TMainForm;
     function BottomsReported(const AClaim, ALower, AUpper: string): string;
+    function CaptionsReported: string;
     function ChildBottom(const AName: string): Integer;
     function ChildNamed(const AName: string): TControl;
     function ChildTop(const AName: string): Integer;
@@ -24,6 +26,7 @@ type
     procedure CommandBarFollowsTheTitleBar;
     procedure StatusBarAnchorsTheBottomOfTheWorkbench;
     procedure OutputHostSitsAboveTheStatusBar;
+    procedure NamingForTestsPaintsNoCaption;
   end;
 
 implementation
@@ -75,6 +78,15 @@ begin
     IntToStr(ChildBottom(AUpper));
 end;
 
+function TMainFormLayoutTests.CaptionsReported: string;
+begin
+  Result := CommandBarName + '=[' + ChildNamed(CommandBarName).Caption +
+    '] ' + StatusBarName + '=[' + ChildNamed(StatusBarName).Caption +
+    '] ' + OutputHostName + '=[' + ChildNamed(OutputHostName).Caption +
+    '] ' + OutputSplitterName + '=[' +
+    ChildNamed(OutputSplitterName).Caption + ']';
+end;
+
 procedure TMainFormLayoutTests.SetUp;
 begin
   inherited SetUp;
@@ -110,6 +122,17 @@ begin
   AssertTrue(BottomsReported('the output host is ordered below its splitter',
     OutputHostName, OutputSplitterName),
     ChildBottom(OutputHostName) > ChildBottom(OutputSplitterName));
+end;
+
+procedure TMainFormLayoutTests.NamingForTestsPaintsNoCaption;
+begin
+  AssertEquals('naming a workbench child for tests must not caption it',
+    CommandBarName + '=[] ' + StatusBarName + '=[] ' + OutputHostName +
+    '=[] ' + OutputSplitterName + '=[]', CaptionsReported);
+  AssertTrue('the status bar still reports its own text, not its name: ' +
+    (ChildNamed(StatusBarName) as TTyStatusBar).SimpleText,
+    ((ChildNamed(StatusBarName) as TTyStatusBar).SimpleText <> '') and
+    ((ChildNamed(StatusBarName) as TTyStatusBar).SimpleText <> StatusBarName));
 end;
 
 initialization

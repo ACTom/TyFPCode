@@ -174,6 +174,7 @@ var
 begin
   FCommandBar := TTyPanel.Create(Self);
   FCommandBar.Name := 'CommandBar';
+  FCommandBar.Caption := '';
   FCommandBar.Parent := Surface;
   FCommandBar.Height := 44;
   FCommandBar.Top := AppTitleBar.Height;
@@ -187,6 +188,7 @@ begin
 
   FStatusBar := TTyStatusBar.Create(Self);
   FStatusBar.Name := 'StatusBarControl';
+  FStatusBar.Caption := '';
   FStatusBar.Parent := Surface;
   FStatusBar.Top := Surface.ClientHeight - FStatusBar.Height;
   FStatusBar.Align := alBottom;
@@ -195,6 +197,7 @@ begin
 
   FOutputHost := TTyPanel.Create(Self);
   FOutputHost.Name := 'OutputHost';
+  FOutputHost.Caption := '';
   FOutputHost.Parent := Surface;
   FOutputHost.Height := 220;
   FOutputHost.Top := FStatusBar.Top - FOutputHost.Height;
@@ -219,6 +222,7 @@ begin
 
   FOutputSplitter := TTySplitter.Create(Self);
   FOutputSplitter.Name := 'OutputSplitter';
+  FOutputSplitter.Caption := '';
   FOutputSplitter.Parent := Surface;
   FOutputSplitter.Height := 5;
   FOutputSplitter.Top := FOutputHost.Top - FOutputSplitter.Height;
