@@ -154,6 +154,7 @@ type
     procedure DirtyOpenApprovedWithDiscardLeavesTheOldFileUnchanged;
     procedure OpenDiscardsTheDiagnosticsOfTheFileItReplaces;
     procedure UnsupportedEncodingOpensReadOnlyWithAnExplanation;
+    procedure MixedLineEndingsAreExplainedWhenTheFileOpens;
     procedure BuildRefusesAnUnsupportedEncoding;
     procedure BuildRefusesContentThatCannotBeSaved;
     procedure BuildRefusesWithoutAToolchain;
@@ -705,6 +706,24 @@ begin
   AssertFalse('an unsupported document cannot be saved', FController.CanSave);
 end;
 
+procedure TControllerTests.MixedLineEndingsAreExplainedWhenTheFileOpens;
+begin
+  WriteSource('mixed.pas', 'unit mixed;'#10'interface'#13#10'implementation');
+
+  AssertTrue('a mixed file still opens',
+    FController.OpenFile(SourcePath('mixed.pas')));
+
+  AssertEquals('the user is told when the file opens, not when it closes', 1,
+    FDialogs.Messages.Count);
+  AssertEquals('the explanation names the line endings',
+    AppMessageMixedLineEndings, FDialogs.Messages[0]);
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit mixed;'#10'edited'));
+  AssertFalse('Save is greyed out for the reason already given',
+    FController.CanSave);
+  AssertFalse('Build is greyed out for the reason already given',
+    FController.CanBuild);
+end;
+
 procedure TControllerTests.BuildRefusesAnUnsupportedEncoding;
 var
   UnsupportedBytes: RawByteString;
@@ -732,6 +751,8 @@ begin
   WriteSource('mixed.pas', 'unit mixed;'#10'interface'#13#10'implementation');
   AssertTrue('open the mixed file',
     FController.OpenFile(SourcePath('mixed.pas')));
+  AssertEquals('the open already explained the line endings', 1,
+    FDialogs.Messages.Count);
   FEditorSurface.SimulateUserEdit(
     UnicodeString('unit mixed;'#10'edited'#13#10'end.'));
   AssertTrue('the document is dirty', FController.Document.Modified);

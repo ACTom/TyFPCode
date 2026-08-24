@@ -385,7 +385,9 @@ begin
   FOutputView.DiagnosticsEnabled := False;
   FOutputView.Clear;
   if FDocument.Encoding = teUnsupported then
-    FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
+    FDialogs.ReportMessage(AppMessageReadOnlyEncoding)
+  else if FDocument.LineEnding = tleMixed then
+    FDialogs.ReportMessage(AppMessageMixedLineEndings);
   Result := True;
 end;
 
