@@ -39,7 +39,9 @@ type
     procedure HandleOpenClick(Sender: TObject);
     procedure HandleOutputActivate(Sender: TObject);
     procedure HandlePollTimer(Sender: TObject);
+    procedure HandleRunClick(Sender: TObject);
     procedure HandleSaveClick(Sender: TObject);
+    procedure HandleStopClick(Sender: TObject);
     procedure RefreshCommandState;
   public
     destructor Destroy; override;
@@ -243,6 +245,8 @@ begin
   FOpenButton.OnClick := @HandleOpenClick;
   FSaveButton.OnClick := @HandleSaveClick;
   FBuildButton.OnClick := @HandleBuildClick;
+  FRunButton.OnClick := @HandleRunClick;
+  FStopButton.OnClick := @HandleStopClick;
 
   FPollTimer := TTimer.Create(Self);
   FPollTimer.Interval := PollIntervalMs;
@@ -264,8 +268,8 @@ begin
   FOpenButton.Enabled := FController.CanOpen;
   FSaveButton.Enabled := FController.CanSave;
   FBuildButton.Enabled := FController.CanBuild;
-  FRunButton.Enabled := False;
-  FStopButton.Enabled := False;
+  FRunButton.Enabled := FController.CanRun;
+  FStopButton.Enabled := FController.CanStop;
   Status := FController.StatusText;
   if FStatusBar.SimpleText <> Status then
     FStatusBar.SimpleText := Status;
@@ -286,6 +290,18 @@ end;
 procedure TMainForm.HandleBuildClick(Sender: TObject);
 begin
   FController.Build;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleRunClick(Sender: TObject);
+begin
+  FController.Run;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleStopClick(Sender: TObject);
+begin
+  FController.Stop;
   RefreshCommandState;
 end;
 

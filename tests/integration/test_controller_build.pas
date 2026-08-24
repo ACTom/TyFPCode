@@ -7,7 +7,8 @@ interface
 uses
   Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.app.controller, tyfpcode.build.diagnostics,
-  tyfpcode.core.toolchain, tyfpcode.ui.editorview, tyfpcode.ui.outputview,
+  tyfpcode.core.process, tyfpcode.core.toolchain, tyfpcode.ui.editorview,
+  tyfpcode.ui.outputview,
   test_controller, test_editor_binding, test_support;
 
 type
@@ -23,12 +24,17 @@ type
     FOutputView: TTyOutputView;
     FRoot: string;
     function DriveToIdle(ATimeoutMs: QWord): Boolean;
+    function DriveUntilRowContains(const AMarker: string;
+      ATimeoutMs: QWord): Boolean;
+    function StageFixture(const AName: string): string;
     function WriteSource(const AName: string; const AText: string): string;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
   published
     procedure RealFpcBuildOfABrokenSourceBindsItsDiagnostic;
+    procedure RealHelloRunsTheEditedProgramAndReportsExitZero;
+    procedure RealLoopIsStoppedAndItsTerminationIsObserved;
   end;
 
 implementation
@@ -37,6 +43,8 @@ const
   ProductVersionForTests = '0.1.0.99';
   RealBuildPollMs = 5;
   RealBuildTimeoutMs = QWord(120000);
+  RealRunTimeoutMs = QWord(60000);
+  RealStopTimeoutMs = QWord(15000);
 
 procedure TControllerBuildIntegrationTests.SetUp;
 begin
@@ -108,6 +116,36 @@ begin
   Result := FController.OperationState = aosIdle;
 end;
 
+function TControllerBuildIntegrationTests.DriveUntilRowContains(
+  const AMarker: string; ATimeoutMs: QWord): Boolean;
+var
+  Deadline: QWord;
+  I: Integer;
+begin
+  Deadline := GetTickCount64 + ATimeoutMs;
+  repeat
+    FController.Poll;
+    for I := 0 to FOutputSurface.Rows.Count - 1 do
+      if Pos(AMarker, FOutputSurface.Rows[I]) > 0 then
+        Exit(True);
+    Sleep(RealBuildPollMs);
+  until (GetTickCount64 >= Deadline) or
+    (FController.OperationState = aosIdle);
+  Result := False;
+end;
+
+function TControllerBuildIntegrationTests.StageFixture(
+  const AName: string): string;
+var
+  SourcePath: string;
+begin
+  SourcePath := FixtureSourcePath(AName);
+  AssertTrue('the fixture source exists: ' + SourcePath,
+    FileExists(SourcePath));
+  Result := IncludeTrailingPathDelimiter(FRoot) + AName + '.lpr';
+  CopyTestFile(SourcePath, Result);
+end;
+
 procedure TControllerBuildIntegrationTests.
   RealFpcBuildOfABrokenSourceBindsItsDiagnostic;
 var
@@ -153,6 +191,86 @@ begin
     FEditorSurface.CaretColumn);
   AssertTrue('the located source is the open document',
     SameFileName(SourceFile, FController.Document.Path));
+end;
+
+procedure TControllerBuildIntegrationTests.
+  RealHelloRunsTheEditedProgramAndReportsExitZero;
+var
+  I: Integer;
+  SawEditedOutput: Boolean;
+  SourceFile: string;
+begin
+  SourceFile := StageFixture('hello');
+  AssertTrue('open the hello fixture', FController.OpenFile(SourceFile));
+  FEditorSurface.SimulateUserEdit(UnicodeString('program hello;'#13#10 +
+    '{$mode objfpc}{$H+}'#13#10'begin'#13#10 +
+    '  WriteLn(StdOut, ''TYFPCODE_EDITED'');'#13#10 +
+    '  Flush(StdOut);'#13#10'end.'#13#10));
+  AssertTrue('the edited source builds', FController.Build);
+  AssertTrue('the real compiler exits within the build timeout',
+    DriveToIdle(RealBuildTimeoutMs));
+  AssertEquals('the edited source compiles', 0, FController.LastExitCode);
+  AssertTrue('the build publishes an artifact',
+    FController.ArtifactAvailable);
+  AssertTrue('a freshly built document is offered to Run',
+    FController.CanRun);
+
+  AssertTrue('the compiled program starts', FController.Run);
+  AssertTrue('the compiled program exits within the run timeout',
+    DriveToIdle(RealRunTimeoutMs));
+
+  AssertEquals('the program exits zero', 0, FController.LastExitCode);
+  SawEditedOutput := False;
+  for I := 0 to FOutputSurface.Rows.Count - 1 do
+    if FOutputSurface.Rows[I] = 'TYFPCODE_EDITED' then
+      SawEditedOutput := True;
+  AssertTrue('the run shows the edited output', SawEditedOutput);
+  AssertEquals('the completion names the run and its exit code',
+    'Run finished with exit code 0',
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+  AssertTrue('a successful run leaves the artifact of its build',
+    FController.ArtifactAvailable);
+  AssertTrue('the program can be run again', FController.CanRun);
+end;
+
+procedure TControllerBuildIntegrationTests.
+  RealLoopIsStoppedAndItsTerminationIsObserved;
+var
+  Elapsed, StartedAt: QWord;
+  SourceFile: string;
+begin
+  SourceFile := StageFixture('loop');
+  AssertTrue('open the loop fixture', FController.OpenFile(SourceFile));
+  AssertTrue('the loop source builds', FController.Build);
+  AssertTrue('the real compiler exits within the build timeout',
+    DriveToIdle(RealBuildTimeoutMs));
+  AssertEquals('the loop source compiles', 0, FController.LastExitCode);
+
+  AssertTrue('the endless program starts', FController.Run);
+  AssertTrue('the endless program is seen running',
+    DriveUntilRowContains('TYFPCODE_LOOP 000002', RealRunTimeoutMs));
+  AssertEquals('the controller is running', Ord(aosRunning),
+    Ord(FController.OperationState));
+
+  StartedAt := GetTickCount64;
+  AssertTrue('the stop is accepted', FController.Stop);
+  AssertEquals('the controller is stopping', Ord(aosStopping),
+    Ord(FController.OperationState));
+  AssertTrue('the stopped program is observed leaving within the deadline',
+    DriveToIdle(RealStopTimeoutMs));
+  Elapsed := GetTickCount64 - StartedAt;
+
+  AssertEquals('the stop is observed rather than abandoned',
+    Ord(psoStopped), Ord(FController.LastStopOutcome));
+  AssertTrue('the stop request alone ends the child before any escalation; ' +
+    'elapsed=' + IntToStr(Elapsed) + 'ms',
+    Elapsed < ProcessStopRequestDeadlineMs);
+  AssertTrue('the output the program produced before the stop is kept',
+    FOutputSurface.Rows.Count > 2);
+  AssertEquals('the completion names the run it interrupted',
+    'Run finished with exit code ' + IntToStr(ProcessTerminationExitCode),
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+  AssertTrue('the workbench is usable again', FController.CanBuild);
 end;
 
 initialization

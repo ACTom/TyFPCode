@@ -86,9 +86,11 @@ type
     FExitCode: Integer;
     FExitObserved: Boolean;
     FExitQueued: Boolean;
+    FIgnoresStop: Boolean;
     FOnChunk: TProcessChunkEvent;
     FOnExit: TProcessExitEvent;
-    FPollCount: Integer;
+    FPollsBeforeDeadline: Integer;
+    FPollsSinceStop: Integer;
     FSourceTextAtStart: string;
     FSpec: TProcessSpec;
     FStartFailure: string;
@@ -104,10 +106,11 @@ type
     procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
     procedure SetOnExit(AOnExit: TProcessExitEvent);
     procedure Start(const ASpec: TProcessSpec);
+    procedure ExceedTheStopDeadlineAfter(APolls: Integer);
     procedure FailNextStart(const AMessage: string);
+    procedure IgnoreStopRequests;
     procedure QueueChunk(const AText: UTF8String);
     procedure QueueExit(AExitCode: Integer);
-    property PollCount: Integer read FPollCount;
     property SourceTextAtStart: string read FSourceTextAtStart;
     property Spec: TProcessSpec read FSpec;
     property StartCount: Integer read FStartCount;
@@ -145,6 +148,7 @@ type
     FToolchainsRef: ITyToolchainSource;
     function ArtifactPathFor(const AName: string): string;
     function BuildAndFinish(AExitCode: Integer): Boolean;
+    function OpenBuiltHello: Boolean;
     function DiagnosticLine(const APath: string; ALine, AColumn: Integer;
       const AMessage: string): string;
     function ReadSource(const AName: string): string;
@@ -187,6 +191,16 @@ type
     procedure OutputViewBoundsItsOwnRetentionWithItsOwnMarker;
     procedure SessionTruncationMarkerIsNeverRenderedAsOutput;
     procedure StatusReportsPathDirtyToolchainOperationAndProductVersion;
+    procedure RunIsUnavailableUntilABuildSucceeds;
+    procedure RunRefusesAnArtifactThatNoLongerExists;
+    procedure RunRefusesAnArtifactOlderThanTheOpenDocument;
+    procedure RunLaunchesTheArtifactFromTheSourceDirectory;
+    procedure RunNeverReadsItsOwnOutputAsCompilerDiagnostics;
+    procedure RunLeavesTheArtifactOfTheBuildThatPublishedIt;
+    procedure BuildAndRunAndOpenAreRefusedWhileAProgramRuns;
+    procedure StopIsRequestedOnceAndHoldsUntilTheExitIsObserved;
+    procedure StopReportsTheExceededDeadlineAndReleasesTheRunner;
+    procedure StopUnwindsABuildWhoseCompilerWillNotFinish;
     procedure ShutdownStopsAnUnfinishedBuild;
     procedure ShutdownOutlastsEscalationWithoutHoldingTheWindow;
   end;
@@ -382,12 +396,14 @@ end;
 
 function TFakeProcessRunner.StopOutcome: TProcessStopOutcome;
 begin
-  if FExitObserved and (FStopRequests > 0) then
+  if FStopRequests = 0 then
+    Result := psoNone
+  else if FExitObserved then
     Result := psoStopped
-  else if FStopRequests > 0 then
-    Result := psoPending
+  else if FIgnoresStop and (FPollsSinceStop >= FPollsBeforeDeadline) then
+    Result := psoDeadlineExceeded
   else
-    Result := psoNone;
+    Result := psoPending;
 end;
 
 procedure TFakeProcessRunner.Poll;
@@ -395,7 +411,7 @@ var
   I: Integer;
   Pending: TStringList;
 begin
-  Inc(FPollCount);
+  Inc(FPollsSinceStop);
   if FChunks.Count > 0 then
   begin
     Pending := TStringList.Create;
@@ -431,11 +447,23 @@ end;
 procedure TFakeProcessRunner.RequestStop;
 begin
   Inc(FStopRequests);
-  if not FExitQueued then
-  begin
-    FExitCode := ProcessTerminationExitCode;
-    FExitQueued := True;
-  end;
+  FPollsSinceStop := 0;
+  if FIgnoresStop or FExitQueued then
+    Exit;
+  FExitCode := ProcessTerminationExitCode;
+  FExitQueued := True;
+end;
+
+procedure TFakeProcessRunner.IgnoreStopRequests;
+begin
+  FIgnoresStop := True;
+  FPollsBeforeDeadline := MaxInt;
+end;
+
+procedure TFakeProcessRunner.ExceedTheStopDeadlineAfter(APolls: Integer);
+begin
+  FIgnoresStop := True;
+  FPollsBeforeDeadline := APolls;
 end;
 
 procedure TFakeProcessRunner.SetOnChunk(AOnChunk: TProcessChunkEvent);
@@ -597,6 +625,16 @@ begin
     Exit;
   FProcesses.LastRunner.QueueExit(AExitCode);
   DrainController;
+end;
+
+function TControllerTests.OpenBuiltHello: Boolean;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  Result := FController.OpenFile(SourcePath('hello.lpr'));
+  if not Result then
+    Exit;
+  WriteBytes(ArtifactPathFor('hello.lpr'), 'stand-in artifact');
+  Result := BuildAndFinish(0);
 end;
 
 procedure TControllerTests.DirtyOpenCancelledByTheUserChangesNothing;
@@ -1340,6 +1378,299 @@ begin
   Status := FController.StatusText;
   AssertTrue('the status names the running operation: ' + Status,
     Pos('Building', Status) > 0);
+end;
+
+procedure TControllerTests.RunIsUnavailableUntilABuildSucceeds;
+begin
+  AssertFalse('an empty workbench cannot run', FController.CanRun);
+  AssertFalse('an empty workbench refuses to run', FController.Run);
+  AssertEquals('the refusal names the missing build',
+    AppMessageRunNeedsBuild, FDialogs.Messages[0]);
+
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertFalse('an unbuilt document cannot run', FController.CanRun);
+
+  WriteBytes(ArtifactPathFor('hello.lpr'), 'stand-in artifact');
+  AssertTrue('a failing build starts', BuildAndFinish(1));
+  AssertFalse('a failed build leaves Run unavailable', FController.CanRun);
+  FDialogs.Messages.Clear;
+  AssertFalse('a failed build refuses to run', FController.Run);
+  AssertEquals('no process is created for a refused run', 1,
+    FProcesses.CreatedCount);
+  AssertEquals('the refusal names the missing build',
+    AppMessageRunNeedsBuild, FDialogs.Messages[0]);
+
+  AssertTrue('a succeeding build starts', BuildAndFinish(0));
+  AssertTrue('a successful build offers Run', FController.CanRun);
+end;
+
+procedure TControllerTests.RunRefusesAnArtifactThatNoLongerExists;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  AssertTrue('the build offers Run', FController.CanRun);
+  AssertTrue('remove the artifact behind the controller',
+    SysUtils.DeleteFile(ArtifactPathFor('hello.lpr')));
+  FDialogs.Messages.Clear;
+
+  AssertFalse('a vanished artifact is not run', FController.Run);
+
+  AssertEquals('no process is created', 1, FProcesses.CreatedCount);
+  AssertEquals('the state machine stays idle', Ord(aosIdle),
+    Ord(FController.OperationState));
+  AssertEquals('the refusal names the artifact it could not find', 1,
+    Pos(AppMessageRunArtifactMissing + ArtifactPathFor('hello.lpr'),
+    FDialogs.Messages[0]));
+  AssertFalse('Run is withdrawn once the artifact is known to be gone',
+    FController.CanRun);
+end;
+
+procedure TControllerTests.RunRefusesAnArtifactOlderThanTheOpenDocument;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  FEditorSurface.SimulateUserEdit(
+    UnicodeString('program hello;'#10'begin'#10'  WriteLn;'#10'end.'));
+  AssertTrue('the edit moves the document past the build',
+    FController.Document.Version > FController.BuiltVersion);
+  FDialogs.Messages.Clear;
+
+  AssertFalse('a stale artifact is not offered', FController.CanRun);
+  AssertFalse('a stale artifact is not run', FController.Run);
+
+  AssertEquals('no process is created', 1, FProcesses.CreatedCount);
+  AssertEquals('the refusal names the stale artifact',
+    AppMessageRunStaleArtifact, FDialogs.Messages[0]);
+  AssertTrue('the artifact itself is still on disk',
+    FileExists(ArtifactPathFor('hello.lpr')));
+
+  AssertTrue('building the edit again starts', BuildAndFinish(0));
+  AssertTrue('a rebuilt document runs again', FController.CanRun);
+end;
+
+procedure TControllerTests.RunLaunchesTheArtifactFromTheSourceDirectory;
+var
+  Spec: TProcessSpec;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+
+  AssertTrue('the run starts', FController.Run);
+
+  AssertEquals('the run creates a second process', 2,
+    FProcesses.CreatedCount);
+  Spec := FProcesses.LastRunner.Spec;
+  AssertEquals('the run launches the compiled artifact',
+    ArtifactPathFor('hello.lpr'), Spec.Executable);
+  AssertEquals('the run passes no arguments of its own', 0,
+    Length(Spec.Arguments));
+  AssertEquals('the program runs beside its own source', FTempDir,
+    Spec.WorkingDirectory);
+  AssertEquals('the controller is running', Ord(aosRunning),
+    Ord(FController.OperationState));
+  AssertTrue('the published command names the artifact: ' +
+    FOutputSurface.Rows[0],
+    Pos(ArtifactPathFor('hello.lpr'), FOutputSurface.Rows[0]) > 0);
+  AssertEquals('the run starts from an output view of its own', 1,
+    FOutputSurface.Rows.Count);
+
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  AssertEquals('the completion names the run, not the build',
+    'Run finished with exit code 0',
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+end;
+
+procedure TControllerTests.RunNeverReadsItsOwnOutputAsCompilerDiagnostics;
+var
+  I, ProgramRow: Integer;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  AssertTrue('the run starts', FController.Run);
+  FProcesses.LastRunner.QueueChunk(UTF8String(
+    DiagnosticLine(SourcePath('hello.lpr'), 2, 1, 'printed by the program') +
+    #13#10));
+  FController.Poll;
+
+  ProgramRow := FOutputSurface.Rows.Count - 1;
+  AssertEquals('the program line is rendered verbatim',
+    DiagnosticLine(SourcePath('hello.lpr'), 2, 1, 'printed by the program'),
+    FOutputSurface.Rows[ProgramRow]);
+  for I := 0 to FOutputSurface.Rows.Count - 1 do
+    AssertFalse('no row a program printed is a navigable diagnostic: row ' +
+      IntToStr(I), FController.NavigateDiagnostic(I));
+end;
+
+procedure TControllerTests.RunLeavesTheArtifactOfTheBuildThatPublishedIt;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  AssertTrue('the first run starts', FController.Run);
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+
+  AssertTrue('a program exiting zero republishes nothing it did not build',
+    FController.ArtifactAvailable);
+  AssertEquals('the artifact is still the one the build named',
+    ArtifactPathFor('hello.lpr'), FController.ArtifactPath);
+  AssertTrue('Run is offered again after a successful run',
+    FController.CanRun);
+
+  AssertTrue('the second run starts', FController.Run);
+  FProcesses.LastRunner.QueueExit(3);
+  DrainController;
+
+  AssertEquals('the program exit code is kept', 3, FController.LastExitCode);
+  AssertTrue('a program exiting nonzero never withdraws a good artifact',
+    FController.ArtifactAvailable);
+  AssertTrue('Run is offered again after a failing run', FController.CanRun);
+  AssertTrue('Build is offered again after a failing run',
+    FController.CanBuild);
+end;
+
+procedure TControllerTests.BuildAndRunAndOpenAreRefusedWhileAProgramRuns;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  AssertTrue('the run starts', FController.Run);
+  FDialogs.Messages.Clear;
+
+  AssertFalse('Build is unavailable while a program runs',
+    FController.CanBuild);
+  AssertFalse('a build is refused while a program runs', FController.Build);
+  AssertEquals('the build refusal names the running operation',
+    AppMessageBuildWhileBusy, FDialogs.Messages[0]);
+
+  AssertFalse('Run is unavailable while a program runs', FController.CanRun);
+  AssertFalse('a second run is refused', FController.Run);
+  AssertEquals('the run refusal names the running operation',
+    AppMessageRunWhileBusy, FDialogs.Messages[1]);
+
+  AssertFalse('Open is unavailable while a program runs',
+    FController.CanOpen);
+  AssertFalse('an open is refused while a program runs',
+    FController.OpenFile(SourcePath('hello.lpr')));
+  AssertEquals('the open refusal names the running operation',
+    AppMessageOpenWhileBusy, FDialogs.Messages[2]);
+
+  AssertEquals('only the build and the run ever existed', 2,
+    FProcesses.CreatedCount);
+
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  AssertTrue('Build is available again once the program exits',
+    FController.CanBuild);
+end;
+
+procedure TControllerTests.StopIsRequestedOnceAndHoldsUntilTheExitIsObserved;
+var
+  Runner: TFakeProcessRunner;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  AssertTrue('the run starts', FController.Run);
+  Runner := FProcesses.LastRunner;
+  Runner.IgnoreStopRequests;
+
+  AssertTrue('Stop is offered while a program runs', FController.CanStop);
+  AssertTrue('the stop is accepted', FController.Stop);
+
+  AssertEquals('the controller enters the stopping state', Ord(aosStopping),
+    Ord(FController.OperationState));
+  AssertEquals('the child is asked to stop exactly once', 1,
+    Runner.StopRequests);
+  AssertFalse('a second Stop is not offered', FController.CanStop);
+  AssertFalse('a second Stop is refused', FController.Stop);
+  AssertEquals('a refused second Stop never reaches the child', 1,
+    Runner.StopRequests);
+
+  FController.Poll;
+  FController.Poll;
+  AssertEquals('the controller stays non-idle until the exit is observed',
+    Ord(aosStopping), Ord(FController.OperationState));
+  AssertFalse('Build stays unavailable until the exit is observed',
+    FController.CanBuild);
+  AssertEquals('an unobserved exit is never claimed', Ord(psoNone),
+    Ord(FController.LastStopOutcome));
+
+  Runner.QueueExit(ProcessTerminationExitCode);
+  DrainController;
+
+  AssertEquals('the observed exit returns the controller to idle',
+    Ord(aosIdle), Ord(FController.OperationState));
+  AssertEquals('the observed stop is recorded', Ord(psoStopped),
+    Ord(FController.LastStopOutcome));
+  AssertEquals('the completion names the run and its exit code',
+    'Run finished with exit code ' + IntToStr(ProcessTerminationExitCode),
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+end;
+
+procedure TControllerTests.StopReportsTheExceededDeadlineAndReleasesTheRunner;
+var
+  Runner: TFakeProcessRunner;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  AssertTrue('the run starts', FController.Run);
+  Runner := FProcesses.LastRunner;
+  Runner.QueueChunk(UTF8String('TYFPCODE_RUN 000001'#13#10));
+  Runner.ExceedTheStopDeadlineAfter(2);
+  FController.Poll;
+  AssertTrue('the stop is accepted', FController.Stop);
+  FDialogs.Messages.Clear;
+
+  FController.Poll;
+  AssertEquals('a pending stop is not yet a deadline', Ord(aosStopping),
+    Ord(FController.OperationState));
+
+  FController.Poll;
+  FController.Poll;
+
+  AssertEquals('an exceeded deadline releases the state machine',
+    Ord(aosIdle), Ord(FController.OperationState));
+  AssertEquals('the exceeded deadline is recorded',
+    Ord(psoDeadlineExceeded), Ord(FController.LastStopOutcome));
+  AssertEquals('the user is told the program was abandoned', 1,
+    FDialogs.Messages.Count);
+  AssertEquals('the report names the exceeded stop deadline',
+    AppMessageStopDeadlineExceeded, FDialogs.Messages[0]);
+  AssertEquals('the output records the abandonment rather than an exit code',
+    'Run abandoned: no exit was observed within the stop deadline',
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+  AssertEquals('the output the program did produce is kept',
+    'TYFPCODE_RUN 000001', FOutputSurface.Rows[1]);
+  AssertEquals('the abandoned child is never asked to stop again', 1,
+    Runner.StopRequests);
+
+  AssertTrue('the workbench is usable again', FController.CanBuild);
+  AssertTrue('the second run starts', FController.Run);
+  AssertEquals('the abandoned runner is replaced, never reused', 3,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.StopUnwindsABuildWhoseCompilerWillNotFinish;
+var
+  Runner: TFakeProcessRunner;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build starts', FController.Build);
+  Runner := FProcesses.LastRunner;
+  Runner.IgnoreStopRequests;
+
+  AssertTrue('Stop is offered while a compiler runs', FController.CanStop);
+  AssertTrue('the stop is accepted', FController.Stop);
+  AssertEquals('the compiler is asked to stop exactly once', 1,
+    Runner.StopRequests);
+
+  Runner.QueueExit(ProcessTerminationExitCode);
+  DrainController;
+
+  AssertEquals('a stopped build returns the controller to idle',
+    Ord(aosIdle), Ord(FController.OperationState));
+  AssertEquals('the completion names the build it interrupted',
+    'Build finished with exit code ' + IntToStr(ProcessTerminationExitCode),
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+  AssertFalse('an interrupted build publishes no artifact',
+    FController.ArtifactAvailable);
+  AssertTrue('Open is offered again after a stopped build',
+    FController.CanOpen);
+  AssertTrue('Build is offered again after a stopped build',
+    FController.CanBuild);
 end;
 
 procedure TControllerTests.ShutdownStopsAnUnfinishedBuild;

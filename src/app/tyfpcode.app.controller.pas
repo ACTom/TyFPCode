@@ -8,7 +8,7 @@ uses
   Classes, SysUtils,
   tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
   tyfpcode.core.document, tyfpcode.core.process, tyfpcode.core.toolchain,
-  tyfpcode.ui.editorview, tyfpcode.ui.outputview;
+  tyfpcode.run.local, tyfpcode.ui.editorview, tyfpcode.ui.outputview;
 
 const
   ControllerShutdownMarginMs = QWord(500);
@@ -20,6 +20,18 @@ const
     'An operation is already running; wait for it to finish.';
   AppMessageOpenWhileBusy =
     'An operation is already running; wait for it to finish.';
+  AppMessageRunWhileBusy =
+    'An operation is already running; wait for it to finish.';
+  AppMessageRunNeedsBuild =
+    'Build the current source successfully before running it.';
+  AppMessageRunStaleArtifact =
+    'The source has changed since the last successful build; build it again ' +
+    'before running it.';
+  AppMessageRunArtifactMissing =
+    'The compiled program is no longer where the build left it: ';
+  AppMessageStopDeadlineExceeded =
+    'The program did not exit after TyFPCode asked it to stop, so TyFPCode ' +
+    'has stopped watching it; it may still be running.';
   AppMessageReadOnlyEncoding =
     'This file uses an encoding TyFPCode cannot write, so it is open ' +
     'read-only.';
@@ -84,6 +96,7 @@ type
   TAppController = class
   private
     FArtifactPath: string;
+    FArtifactPublished: Boolean;
     FBuildSucceeded: Boolean;
     FBuiltVersion: QWord;
     FDialogs: ITyAppDialogs;
@@ -91,19 +104,25 @@ type
     FEditorView: TTyEditorView;
     FExitObserved: Boolean;
     FLastExitCode: Integer;
+    FLastStopOutcome: TProcessStopOutcome;
     FOperationState: TAppOperationState;
     FOutputView: TTyOutputView;
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
     FRunner: ITyProcessRunner;
+    FStoppingFrom: TAppOperationState;
     FToolchains: ITyToolchainSource;
     FToolchainVersion: string;
     function ApproveDiscardingChanges: Boolean;
     function GetArtifactAvailable: Boolean;
     function GetStatusText: string;
+    function InterruptedOperation: TAppOperationState;
     function LoadDocument(const APath: string): Boolean;
     function ResolveToolchain(out AToolchain: TFpcToolchain): Boolean;
+    function StartRunner(const ASpec: TProcessSpec): Boolean;
+    procedure AbandonOperation;
     procedure CompleteOperation;
+    procedure ForgetArtifact;
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
@@ -117,19 +136,24 @@ type
     function Build: Boolean;
     function CanBuild: Boolean;
     function CanOpen: Boolean;
+    function CanRun: Boolean;
     function CanSave: Boolean;
+    function CanStop: Boolean;
     function ConfirmClose: Boolean;
     function NavigateDiagnostic(ARow: Integer): Boolean;
     function OpenFile: Boolean; overload;
     function OpenFile(const APath: string): Boolean; overload;
+    function Run: Boolean;
     function Save: Boolean;
     function SaveAs: Boolean;
+    function Stop: Boolean;
     procedure Poll;
     property ArtifactAvailable: Boolean read GetArtifactAvailable;
     property ArtifactPath: string read FArtifactPath;
     property BuiltVersion: QWord read FBuiltVersion;
     property Document: TTyDocument read FDocument;
     property LastExitCode: Integer read FLastExitCode;
+    property LastStopOutcome: TProcessStopOutcome read FLastStopOutcome;
     property OperationState: TAppOperationState read FOperationState;
     property StatusText: string read GetStatusText;
     property ToolchainVersion: string read FToolchainVersion;
@@ -239,18 +263,27 @@ begin
   end;
 end;
 
-function CompletionText(AState: TAppOperationState;
-  AExitCode: Integer): string;
-var
-  Operation: string;
+function OperationNoun(AState: TAppOperationState): string;
 begin
   case AState of
-    aosBuilding: Operation := 'Build';
-    aosRunning, aosStopping: Operation := 'Run';
+    aosBuilding: Result := 'Build';
+    aosRunning, aosStopping: Result := 'Run';
   else
-    Operation := 'Operation';
+    Result := 'Operation';
   end;
-  Result := Operation + ' finished with exit code ' + IntToStr(AExitCode);
+end;
+
+function CompletionText(AState: TAppOperationState;
+  AExitCode: Integer): string;
+begin
+  Result := OperationNoun(AState) + ' finished with exit code ' +
+    IntToStr(AExitCode);
+end;
+
+function AbandonmentText(AState: TAppOperationState): string;
+begin
+  Result := OperationNoun(AState) +
+    ' abandoned: no exit was observed within the stop deadline';
 end;
 
 constructor TAppController.Create(AEditorView: TTyEditorView;
@@ -322,10 +355,36 @@ begin
     not (FDocument.Modified and not FDocument.CanSave);
 end;
 
+function TAppController.CanRun: Boolean;
+begin
+  Result := (FOperationState = aosIdle) and GetArtifactAvailable and
+    Assigned(FDocument) and (FDocument.Version = FBuiltVersion);
+end;
+
+function TAppController.CanStop: Boolean;
+begin
+  Result := Assigned(FRunner) and
+    ((FOperationState = aosBuilding) or (FOperationState = aosRunning));
+end;
+
 function TAppController.GetArtifactAvailable: Boolean;
 begin
-  Result := FBuildSucceeded and (FArtifactPath <> '') and
-    FileExists(FArtifactPath);
+  Result := FBuildSucceeded and FArtifactPublished;
+end;
+
+function TAppController.InterruptedOperation: TAppOperationState;
+begin
+  if FOperationState = aosStopping then
+    Result := FStoppingFrom
+  else
+    Result := FOperationState;
+end;
+
+procedure TAppController.ForgetArtifact;
+begin
+  FArtifactPath := '';
+  FArtifactPublished := False;
+  FBuildSucceeded := False;
 end;
 
 function TAppController.GetStatusText: string;
@@ -383,10 +442,10 @@ begin
   FEditorView.BindDocument(Loaded);
   FDocument.Free;
   FDocument := Loaded;
-  FBuildSucceeded := False;
-  FArtifactPath := '';
+  ForgetArtifact;
   FBuiltVersion := 0;
   FLastExitCode := 0;
+  FLastStopOutcome := psoNone;
   FOutputView.DiagnosticsEnabled := False;
   FOutputView.Clear;
   if FDocument.Encoding = teUnsupported then
@@ -488,8 +547,7 @@ begin
       Exit;
     end;
   end;
-  FBuildSucceeded := False;
-  FArtifactPath := '';
+  ForgetArtifact;
   FBuiltVersion := 0;
   Result := True;
 end;
@@ -534,10 +592,10 @@ begin
     Exit;
   end;
 
-  FBuildSucceeded := False;
-  FArtifactPath := '';
+  ForgetArtifact;
   FBuiltVersion := FDocument.Version;
   FLastExitCode := 0;
+  FLastStopOutcome := psoNone;
   FExitObserved := False;
   FOutputView.Clear;
   FOutputView.DiagnosticsEnabled := True;
@@ -547,11 +605,20 @@ begin
   FArtifactPath := Plan.ArtifactPath;
   FOutputView.AppendLine(Plan.DisplayCommand);
 
+  if not StartRunner(Plan.ProcessSpec) then
+    Exit;
+  FOperationState := aosBuilding;
+  Result := True;
+end;
+
+function TAppController.StartRunner(const ASpec: TProcessSpec): Boolean;
+begin
+  Result := False;
   FRunner := FProcesses.CreateRunner;
   FRunner.SetOnChunk(@HandleChunk);
   FRunner.SetOnExit(@HandleExit);
   try
-    FRunner.Start(Plan.ProcessSpec);
+    FRunner.Start(ASpec);
   except
     on E: Exception do
     begin
@@ -561,7 +628,60 @@ begin
       Exit;
     end;
   end;
-  FOperationState := aosBuilding;
+  Result := True;
+end;
+
+function TAppController.Run: Boolean;
+var
+  Plan: TRunPlan;
+begin
+  Result := False;
+  if FOperationState <> aosIdle then
+  begin
+    FDialogs.ReportMessage(AppMessageRunWhileBusy);
+    Exit;
+  end;
+  if not Assigned(FDocument) or not GetArtifactAvailable then
+  begin
+    FDialogs.ReportMessage(AppMessageRunNeedsBuild);
+    Exit;
+  end;
+  if FDocument.Version <> FBuiltVersion then
+  begin
+    FDialogs.ReportMessage(AppMessageRunStaleArtifact);
+    Exit;
+  end;
+  if not FileExists(FArtifactPath) then
+  begin
+    FArtifactPublished := False;
+    FDialogs.ReportMessage(AppMessageRunArtifactMissing + FArtifactPath);
+    Exit;
+  end;
+
+  FLastExitCode := 0;
+  FLastStopOutcome := psoNone;
+  FExitObserved := False;
+  FOutputView.DiagnosticsEnabled := False;
+  FOutputView.Clear;
+
+  Plan := TLocalRunPlanner.Plan(FArtifactPath,
+    ExtractFileDir(FDocument.Path));
+  FOutputView.AppendLine(Plan.DisplayCommand);
+
+  if not StartRunner(Plan.ProcessSpec) then
+    Exit;
+  FOperationState := aosRunning;
+  Result := True;
+end;
+
+function TAppController.Stop: Boolean;
+begin
+  Result := False;
+  if not CanStop then
+    Exit;
+  FStoppingFrom := FOperationState;
+  FOperationState := aosStopping;
+  FRunner.RequestStop;
   Result := True;
 end;
 
@@ -585,11 +705,28 @@ end;
 procedure TAppController.CompleteOperation;
 begin
   FExitObserved := False;
+  if Assigned(FRunner) then
+    FLastStopOutcome := FRunner.StopOutcome;
   FOutputView.Flush;
-  FBuildSucceeded := (FOperationState = aosBuilding) and (FLastExitCode = 0);
-  FOutputView.AppendLine(CompletionText(FOperationState, FLastExitCode));
+  if InterruptedOperation = aosBuilding then
+  begin
+    FBuildSucceeded := FLastExitCode = 0;
+    FArtifactPublished := (FArtifactPath <> '') and FileExists(FArtifactPath);
+  end;
+  FOutputView.AppendLine(CompletionText(InterruptedOperation, FLastExitCode));
   FOperationState := aosIdle;
   ReleaseRunner;
+end;
+
+procedure TAppController.AbandonOperation;
+begin
+  FExitObserved := False;
+  FLastStopOutcome := psoDeadlineExceeded;
+  FOutputView.Flush;
+  FOutputView.AppendLine(AbandonmentText(InterruptedOperation));
+  FOperationState := aosIdle;
+  ReleaseRunner;
+  FDialogs.ReportMessage(AppMessageStopDeadlineExceeded);
 end;
 
 procedure TAppController.ReleaseRunner;
@@ -609,7 +746,8 @@ begin
     Exit;
   if FRunner.IsRunning then
   begin
-    FRunner.RequestStop;
+    if FOperationState <> aosStopping then
+      FRunner.RequestStop;
     Deadline := GetTickCount64 + ControllerShutdownDeadlineMs;
     while FRunner.IsRunning and
       (FRunner.StopOutcome <> psoDeadlineExceeded) and
@@ -629,7 +767,10 @@ begin
     Exit;
   FRunner.Poll;
   if FExitObserved then
-    CompleteOperation;
+    CompleteOperation
+  else if (FOperationState = aosStopping) and
+    (FRunner.StopOutcome = psoDeadlineExceeded) then
+    AbandonOperation;
 end;
 
 function TAppController.NavigateDiagnostic(ARow: Integer): Boolean;
