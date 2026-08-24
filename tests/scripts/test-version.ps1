@@ -21,6 +21,30 @@ function Assert-Throws {
     throw "Expected error containing '$Contains'."
 }
 
+function Get-PowerShellHostPath {
+    $hostPath = (Get-Process -Id $PID).Path
+    if ([string]::IsNullOrWhiteSpace($hostPath)) {
+        throw 'Unable to resolve the PowerShell host executable for entry-point fixtures.'
+    }
+    return $hostPath
+}
+
+function ConvertTo-ProcessArgumentString {
+    param([Parameter(Mandatory)] [string[]]$Arguments)
+
+    $quotedArguments = foreach ($argument in $Arguments) {
+        if ($argument.Length -gt 0 -and $argument -notmatch '[\s"]') {
+            $argument
+        }
+        else {
+            $escapedQuotes = [regex]::Replace($argument, '(\\*)"', '$1$1\"')
+            $escapedTrailingBackslashes = [regex]::Replace($escapedQuotes, '(\\+)$', '$1$1')
+            '"' + $escapedTrailingBackslashes + '"'
+        }
+    }
+    return ($quotedArguments -join ' ')
+}
+
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $prepareVersion = Join-Path $repoRoot 'tools/prepare-version.ps1'
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tyfpcode version test " + [guid]::NewGuid())
@@ -138,14 +162,12 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw 'Test entry-point runner fixture must compile.'
     }
-    $pwshPath = (Get-Command pwsh -CommandType Application).Source
+    $powerShellHostPath = Get-PowerShellHostPath
     $entryStartInfo = [System.Diagnostics.ProcessStartInfo]::new()
-    $entryStartInfo.FileName = $pwshPath
+    $entryStartInfo.FileName = $powerShellHostPath
     $entryStartInfo.WorkingDirectory = $entryRoot
     $entryStartInfo.UseShellExecute = $false
-    foreach ($argument in @('-NoProfile', '-File', (Join-Path $entryTools 'test.ps1'), '-SkipBootstrap', '-LazBuild', $runnerPath)) {
-        [void]$entryStartInfo.ArgumentList.Add($argument)
-    }
+    $entryStartInfo.Arguments = ConvertTo-ProcessArgumentString -Arguments @('-NoProfile', '-File', (Join-Path $entryTools 'test.ps1'), '-SkipBootstrap', '-LazBuild', $runnerPath)
     $entryProcess = [System.Diagnostics.Process]::Start($entryStartInfo)
     $entryProcess.WaitForExit()
     Assert-Equal $entryProcess.ExitCode 0 'Test entry point must pass with fake LazBuild and runner fixtures'
@@ -174,12 +196,10 @@ try {
         throw 'Build entry-point fake LazBuild fixture must compile.'
     }
     $buildStartInfo = [System.Diagnostics.ProcessStartInfo]::new()
-    $buildStartInfo.FileName = (Get-Command pwsh -CommandType Application).Source
+    $buildStartInfo.FileName = $powerShellHostPath
     $buildStartInfo.WorkingDirectory = $buildRoot
     $buildStartInfo.UseShellExecute = $false
-    foreach ($argument in @('-NoProfile', '-File', (Join-Path $buildTools 'build.ps1'), '-SkipBootstrap', '-LazBuild', $fakeLazBuild)) {
-        [void]$buildStartInfo.ArgumentList.Add($argument)
-    }
+    $buildStartInfo.Arguments = ConvertTo-ProcessArgumentString -Arguments @('-NoProfile', '-File', (Join-Path $buildTools 'build.ps1'), '-SkipBootstrap', '-LazBuild', $fakeLazBuild)
     $buildProcess = [System.Diagnostics.Process]::Start($buildStartInfo)
     $buildProcess.WaitForExit()
     Assert-Equal $buildProcess.ExitCode 0 'Build entry point must reach fake LazBuild'
