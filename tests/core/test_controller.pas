@@ -88,6 +88,7 @@ type
     FPollCount: Integer;
     FSourceTextAtStart: string;
     FSpec: TProcessSpec;
+    FStartFailure: string;
     FStartCount: Integer;
     FStopRequests: Integer;
   public
@@ -100,6 +101,7 @@ type
     procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
     procedure SetOnExit(AOnExit: TProcessExitEvent);
     procedure Start(const ASpec: TProcessSpec);
+    procedure FailNextStart(const AMessage: string);
     procedure QueueChunk(const AText: UTF8String);
     procedure QueueExit(AExitCode: Integer);
     property PollCount: Integer read FPollCount;
@@ -114,9 +116,11 @@ type
     FCreatedCount: Integer;
     FLastRunner: TFakeProcessRunner;
     FLastRunnerRef: ITyProcessRunner;
+    FStartFailure: string;
   public
     destructor Destroy; override;
     function CreateRunner: ITyProcessRunner;
+    procedure FailEveryStart(const AMessage: string);
     property CreatedCount: Integer read FCreatedCount;
     property LastRunner: TFakeProcessRunner read FLastRunner;
   end;
@@ -158,6 +162,9 @@ type
     procedure BuildRefusesAnUnsupportedEncoding;
     procedure BuildRefusesContentThatCannotBeSaved;
     procedure BuildRefusesWithoutAToolchain;
+    procedure BuildThatCannotStartUnwindsToIdle;
+    procedure RefusalsWithoutADocumentNameTheirReason;
+    procedure FailedWritesNameTheFileAndTheDirectory;
     procedure BuildSavesDirtyContentBeforePlanning;
     procedure BuildIsRefusedWhileAnotherBuildRuns;
     procedure BuildRecordsTheDocumentVersionItCompiled;
@@ -181,6 +188,9 @@ type
   end;
 
 implementation
+
+type
+  ETyFakeProcessError = class(Exception);
 
 const
   FakeCompilerPath = 'C:\fake\fpc.exe';
@@ -425,6 +435,11 @@ begin
   FOnExit := AOnExit;
 end;
 
+procedure TFakeProcessRunner.FailNextStart(const AMessage: string);
+begin
+  FStartFailure := AMessage;
+end;
+
 procedure TFakeProcessRunner.Start(const ASpec: TProcessSpec);
 begin
   Inc(FStartCount);
@@ -432,6 +447,8 @@ begin
   if Length(ASpec.Arguments) > 0 then
     FSourceTextAtStart :=
       ReadTextFile(ASpec.Arguments[High(ASpec.Arguments)]);
+  if FStartFailure <> '' then
+    raise ETyFakeProcessError.Create(FStartFailure);
 end;
 
 destructor TFakeProcessFactory.Destroy;
@@ -441,10 +458,17 @@ begin
   inherited Destroy;
 end;
 
+procedure TFakeProcessFactory.FailEveryStart(const AMessage: string);
+begin
+  FStartFailure := AMessage;
+end;
+
 function TFakeProcessFactory.CreateRunner: ITyProcessRunner;
 begin
   Inc(FCreatedCount);
   FLastRunner := TFakeProcessRunner.Create;
+  if FStartFailure <> '' then
+    FLastRunner.FailNextStart(FStartFailure);
   FLastRunnerRef := FLastRunner;
   Result := FLastRunnerRef;
 end;
@@ -785,6 +809,105 @@ begin
   AssertEquals('the refusal is explained once', 1, FDialogs.Messages.Count);
   AssertTrue('the refusal carries the locator reason: ' + FDialogs.Messages[0],
     Pos('fpc.exe not found on PATH', FDialogs.Messages[0]) > 0);
+end;
+
+procedure TControllerTests.BuildThatCannotStartUnwindsToIdle;
+var
+  RowsAfterFailure: Integer;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  FProcesses.FailEveryStart('Could not start process C:akepc.exe');
+  FDialogs.Messages.Clear;
+
+  AssertFalse('a build that cannot start refuses', FController.Build);
+
+  AssertEquals('the state machine unwinds to idle', Ord(aosIdle),
+    Ord(FController.OperationState));
+  AssertTrue('Build is offered again', FController.CanBuild);
+  AssertEquals('the failure is reported once', 1, FDialogs.Messages.Count);
+  AssertEquals('the report carries the start failure',
+    'Could not start process C:akepc.exe', FDialogs.Messages[0]);
+  AssertEquals('the failure is also written into the output view',
+    'Could not start process C:akepc.exe',
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+
+  RowsAfterFailure := FOutputSurface.Rows.Count;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the abandoned runner no longer reaches the controller',
+    RowsAfterFailure, FOutputSurface.Rows.Count);
+  AssertFalse('an abandoned runner cannot publish an artifact',
+    FController.ArtifactAvailable);
+
+  FProcesses.FailEveryStart('');
+  AssertTrue('a later build still starts', FController.Build);
+  AssertEquals('the abandoned runner was released, not reused', 2,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.RefusalsWithoutADocumentNameTheirReason;
+var
+  Path: string;
+begin
+  AssertFalse('an empty workbench builds nothing', FController.Build);
+  AssertEquals('the build refusal names the missing document',
+    AppMessageBuildNeedsDocument, FDialogs.Messages[0]);
+
+  AssertFalse('an empty workbench saves nothing', FController.Save);
+  AssertEquals('the save refusal names the missing document',
+    AppMessageSaveNeedsDocument, FDialogs.Messages[1]);
+
+  AssertFalse('an empty workbench has nothing to save as',
+    FController.SaveAs);
+  AssertEquals('the save-as refusal names the missing document',
+    AppMessageSaveNeedsDocument, FDialogs.Messages[2]);
+
+  Path := SourcePath('absent.lpr');
+  AssertFalse('a missing file does not open', FController.OpenFile(Path));
+  AssertEquals('the open failure names the file it could not read', 0,
+    Pos(AppMessageOpenFailed + Path, FDialogs.Messages[3]) - 1);
+
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build starts', FController.Build);
+  FDialogs.Messages.Clear;
+  AssertFalse('a second open is refused while the build runs',
+    FController.OpenFile(SourcePath('hello.lpr')));
+  AssertEquals('the open refusal names the running operation',
+    AppMessageOpenWhileBusy, FDialogs.Messages[0]);
+end;
+
+procedure TControllerTests.FailedWritesNameTheFileAndTheDirectory;
+var
+  BlockingFile: string;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('program hello;'#10'end.'));
+  AssertEquals('make the source read-only', 0,
+    FileSetAttr(SourcePath('hello.lpr'), faReadOnly));
+  FDialogs.Messages.Clear;
+
+  AssertFalse('a write that the file system refuses is reported',
+    FController.Save);
+  AssertEquals('the save failure names the file it could not write', 1,
+    Pos(AppMessageSaveFailed + SourcePath('hello.lpr'),
+    FDialogs.Messages[0]));
+  AssertEquals('make the source writable again', 0,
+    FileSetAttr(SourcePath('hello.lpr'), 0));
+
+  AssertTrue('the pending edit still saves once the file allows it',
+    FController.Save);
+  BlockingFile := IncludeTrailingPathDelimiter(FTempDir) + 'lib';
+  WriteBytes(BlockingFile, 'not a directory');
+  FDialogs.Messages.Clear;
+
+  AssertFalse('a unit output directory that cannot exist refuses the build',
+    FController.Build);
+  AssertEquals('no process is created', 0, FProcesses.CreatedCount);
+  AssertEquals('the refusal names the directory it could not create', 1,
+    Pos(AppMessageUnitDirectoryFailed, FDialogs.Messages[0]));
 end;
 
 procedure TControllerTests.BuildSavesDirtyContentBeforePlanning;
