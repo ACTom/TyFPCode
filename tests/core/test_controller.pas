@@ -842,7 +842,7 @@ var
 begin
   WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
   AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
-  FProcesses.FailEveryStart('Could not start process C:akepc.exe');
+  FProcesses.FailEveryStart('Could not start process C:\fake\fpc.exe');
   FDialogs.Messages.Clear;
 
   AssertFalse('a build that cannot start refuses', FController.Build);
@@ -852,9 +852,9 @@ begin
   AssertTrue('Build is offered again', FController.CanBuild);
   AssertEquals('the failure is reported once', 1, FDialogs.Messages.Count);
   AssertEquals('the report carries the start failure',
-    'Could not start process C:akepc.exe', FDialogs.Messages[0]);
+    'Could not start process C:\fake\fpc.exe', FDialogs.Messages[0]);
   AssertEquals('the failure is also written into the output view',
-    'Could not start process C:akepc.exe',
+    'Could not start process C:\fake\fpc.exe',
     FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
 
   RowsAfterFailure := FOutputSurface.Rows.Count;
