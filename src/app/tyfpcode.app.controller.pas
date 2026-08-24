@@ -52,7 +52,6 @@ type
   end;
 
   ITyProcessRunner = interface
-    function ExitCode: Integer;
     function IsRunning: Boolean;
     function StopOutcome: TProcessStopOutcome;
     procedure Poll;
@@ -127,7 +126,6 @@ type
     property Document: TTyDocument read FDocument;
     property LastExitCode: Integer read FLastExitCode;
     property OperationState: TAppOperationState read FOperationState;
-    property OutputView: TTyOutputView read FOutputView;
     property StatusText: string read GetStatusText;
     property ToolchainVersion: string read FToolchainVersion;
   end;
@@ -147,7 +145,6 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    function ExitCode: Integer;
     function IsRunning: Boolean;
     function StopOutcome: TProcessStopOutcome;
     procedure Poll;
@@ -179,11 +176,6 @@ destructor TProcessSessionRunner.Destroy;
 begin
   FSession.Free;
   inherited Destroy;
-end;
-
-function TProcessSessionRunner.ExitCode: Integer;
-begin
-  Result := FSession.ExitCode;
 end;
 
 function TProcessSessionRunner.IsRunning: Boolean;

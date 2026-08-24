@@ -93,7 +93,6 @@ type
   public
     constructor Create;
     destructor Destroy; override;
-    function ExitCode: Integer;
     function IsRunning: Boolean;
     function StopOutcome: TProcessStopOutcome;
     procedure Poll;
@@ -347,11 +346,6 @@ destructor TFakeProcessRunner.Destroy;
 begin
   FChunks.Free;
   inherited Destroy;
-end;
-
-function TFakeProcessRunner.ExitCode: Integer;
-begin
-  Result := FExitCode;
 end;
 
 function TFakeProcessRunner.IsRunning: Boolean;

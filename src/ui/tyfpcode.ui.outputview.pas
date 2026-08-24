@@ -40,7 +40,6 @@ type
     FSkipLineFeed: Boolean;
     FSurface: ITyOutputSurface;
     FTruncated: Boolean;
-    function GetRowText(AIndex: Integer): string;
     procedure AttachSurface(const ASurface: ITyOutputSurface);
     procedure DropRows(AIndex, ACount: Integer);
     procedure EmitRow(const AText: string);
@@ -61,7 +60,6 @@ type
       write FDiagnosticsEnabled;
     property RowCount: Integer read FRowCount;
     property RowLimit: Integer read FRowLimit write SetRowLimit;
-    property RowText[AIndex: Integer]: string read GetRowText;
     property Truncated: Boolean read FTruncated;
   end;
 
@@ -181,14 +179,6 @@ begin
   FSurface := ASurface;
   FRowLimit := OutputViewDefaultRowLimit;
   Clear;
-end;
-
-function TTyOutputView.GetRowText(AIndex: Integer): string;
-begin
-  if (AIndex < 0) or (AIndex >= FRowCount) then
-    Result := ''
-  else
-    Result := FRows[AIndex].Text;
 end;
 
 procedure TTyOutputView.SetRowLimit(AValue: Integer);
