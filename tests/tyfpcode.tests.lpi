@@ -20,7 +20,7 @@
       <Item4><PackageName Value="FCL"/></Item4>
       <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="11">
+    <Units Count="12">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -75,6 +75,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_support"/>
       </Unit10>
+      <Unit11>
+        <Filename Value="core/test_editor_surface.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_editor_surface"/>
+      </Unit11>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

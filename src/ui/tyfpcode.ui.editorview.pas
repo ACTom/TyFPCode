@@ -155,7 +155,7 @@ begin
   FDocument := ADocument;
   FRefreshing := True;
   try
-    FSurface.SetReadOnly(True);
+    FSurface.SetReadOnly(False);
     FSurface.SetText(FDocument.Text);
     FSurface.SetReadOnly(FDocument.Encoding = teUnsupported);
   finally

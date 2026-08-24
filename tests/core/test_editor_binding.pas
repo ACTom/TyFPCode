@@ -58,6 +58,8 @@ end;
 
 procedure TFakeTextSurface.SetText(const AText: UnicodeString);
 begin
+  if FReadOnly then
+    Exit;
   FText := AText;
   if Assigned(FOnChange) then
     FOnChange(Self);

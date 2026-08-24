@@ -10,6 +10,7 @@ uses
   test_support,
   test_document,
   test_editor_binding,
+  test_editor_surface,
   test_toolchain,
   test_diagnostics,
   test_process,

@@ -15,6 +15,7 @@ function FixtureSourcePath(const AName: string): string;
 function RemoveTestTree(const APath: string; ADeadline: QWord;
   out AFailedPath: string): Boolean;
 procedure CopyTestFile(const ASource, ADestination: string);
+procedure WriteTestFile(const APath: string; const ABytes: RawByteString);
 
 implementation
 
@@ -115,6 +116,19 @@ begin
     end;
   finally
     Source.Free;
+  end;
+end;
+
+procedure WriteTestFile(const APath: string; const ABytes: RawByteString);
+var
+  Stream: TFileStream;
+begin
+  Stream := TFileStream.Create(APath, fmCreate);
+  try
+    if Length(ABytes) > 0 then
+      Stream.WriteBuffer(ABytes[1], Length(ABytes));
+  finally
+    Stream.Free;
   end;
 end;
 
