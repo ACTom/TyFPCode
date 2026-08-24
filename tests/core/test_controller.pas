@@ -201,6 +201,7 @@ type
     procedure StopIsRequestedOnceAndHoldsUntilTheExitIsObserved;
     procedure StopReportsTheExceededDeadlineAndReleasesTheRunner;
     procedure StopUnwindsABuildWhoseCompilerWillNotFinish;
+    procedure StopAbandonsACompilerThatOutlastsTheDeadline;
     procedure ShutdownStopsAnUnfinishedBuild;
     procedure ShutdownOutlastsEscalationWithoutHoldingTheWindow;
   end;
@@ -1636,6 +1637,18 @@ begin
   AssertEquals('the abandoned child is never asked to stop again', 1,
     Runner.StopRequests);
 
+  Runner.QueueChunk(UTF8String('TYFPCODE_RUN 000002'#13#10));
+  Runner.QueueExit(7);
+  FController.Poll;
+
+  AssertEquals('an abandoned child can no longer write into the view', 3,
+    FOutputSurface.Rows.Count);
+  AssertEquals('no ghost completion follows the abandonment',
+    'Run abandoned: no exit was observed within the stop deadline',
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+  AssertEquals('an abandoned child can no longer report an exit code', 0,
+    FController.LastExitCode);
+
   AssertTrue('the workbench is usable again', FController.CanBuild);
   AssertTrue('the second run starts', FController.Run);
   AssertEquals('the abandoned runner is replaced, never reused', 3,
@@ -1671,6 +1684,45 @@ begin
     FController.CanOpen);
   AssertTrue('Build is offered again after a stopped build',
     FController.CanBuild);
+end;
+
+procedure TControllerTests.StopAbandonsACompilerThatOutlastsTheDeadline;
+var
+  Runner: TFakeProcessRunner;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  WriteBytes(ArtifactPathFor('hello.lpr'), 'stand-in artifact');
+  AssertTrue('the build starts', FController.Build);
+  Runner := FProcesses.LastRunner;
+  Runner.ExceedTheStopDeadlineAfter(2);
+  AssertTrue('the stop is accepted', FController.Stop);
+  FDialogs.Messages.Clear;
+
+  FController.Poll;
+  AssertEquals('a pending stop is not yet a deadline', Ord(aosStopping),
+    Ord(FController.OperationState));
+
+  FController.Poll;
+
+  AssertEquals('an exceeded deadline releases the state machine',
+    Ord(aosIdle), Ord(FController.OperationState));
+  AssertEquals('the output names the build it abandoned, not a run',
+    'Build abandoned: no exit was observed within the stop deadline',
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+  AssertEquals('the exceeded deadline is recorded',
+    Ord(psoDeadlineExceeded), Ord(FController.LastStopOutcome));
+  AssertEquals('the user is told the compiler was abandoned once', 1,
+    FDialogs.Messages.Count);
+  AssertEquals('the report names the exceeded stop deadline',
+    AppMessageStopDeadlineExceeded, FDialogs.Messages[0]);
+  AssertFalse('an abandoned build publishes no artifact even with a file',
+    FController.ArtifactAvailable);
+  AssertFalse('an abandoned build leaves nothing to run',
+    FController.CanRun);
+  AssertTrue('Open is offered again after an abandoned build',
+    FController.CanOpen);
+  AssertTrue('the workbench is usable again', FController.CanBuild);
 end;
 
 procedure TControllerTests.ShutdownStopsAnUnfinishedBuild;
