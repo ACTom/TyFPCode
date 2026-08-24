@@ -152,6 +152,7 @@ type
     procedure DirtyOpenCancelledByTheUserChangesNothing;
     procedure DirtyOpenApprovedWithSaveWritesTheOldFileFirst;
     procedure DirtyOpenApprovedWithDiscardLeavesTheOldFileUnchanged;
+    procedure OpenDiscardsTheDiagnosticsOfTheFileItReplaces;
     procedure UnsupportedEncodingOpensReadOnlyWithAnExplanation;
     procedure BuildRefusesAnUnsupportedEncoding;
     procedure BuildRefusesContentThatCannotBeSaved;
@@ -655,6 +656,35 @@ begin
     ReadSource('first.pas'));
   AssertEquals('the new document is bound', OtherPath,
     FController.Document.Path);
+end;
+
+procedure TControllerTests.OpenDiscardsTheDiagnosticsOfTheFileItReplaces;
+var
+  OtherDirectory, OtherFile: string;
+begin
+  WriteSource('broken.lpr', 'program broken;'#10'begin'#10'end.');
+  AssertTrue('open the first source',
+    FController.OpenFile(SourcePath('broken.lpr')));
+  AssertTrue('the build starts', FController.Build);
+  FProcesses.LastRunner.QueueChunk(UTF8String(
+    'broken.lpr(3,3) Error: Identifier not found'#13#10));
+  FProcesses.LastRunner.QueueExit(1);
+  DrainController;
+  AssertTrue('the diagnostic of the first file navigates',
+    FController.NavigateDiagnostic(1));
+
+  OtherDirectory := IncludeTrailingPathDelimiter(FTempDir) + 'elsewhere';
+  AssertTrue('create the second directory', ForceDirectories(OtherDirectory));
+  OtherFile := IncludeTrailingPathDelimiter(OtherDirectory) + 'broken.lpr';
+  WriteBytes(OtherFile, 'program broken;'#10'begin'#10'end.');
+
+  AssertTrue('open a same-named source in another directory',
+    FController.OpenFile(OtherFile));
+
+  AssertEquals('opening a file empties the output view', 0,
+    FOutputSurface.Rows.Count);
+  AssertFalse('no diagnostic of the replaced file survives the open',
+    FController.NavigateDiagnostic(1));
 end;
 
 procedure TControllerTests.UnsupportedEncodingOpensReadOnlyWithAnExplanation;

@@ -382,6 +382,8 @@ begin
   FBuildSucceeded := False;
   FArtifactPath := '';
   FLastExitCode := 0;
+  FOutputView.DiagnosticsEnabled := False;
+  FOutputView.Clear;
   if FDocument.Encoding = teUnsupported then
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
   Result := True;
