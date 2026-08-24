@@ -76,10 +76,11 @@ mean the application itself compiled**.
 app/          GUI program: tyfpcode.lpr, ui/tyfpcode.mainform.{pas,lfm}
 src/core/     document, toolchain locator, process session, version
 src/build/    compiler diagnostics parser, direct-FPC build planner
-src/run/      local run planner
+src/run/      local run planner (consumed by TAppController.Run since Task 10)
 src/ui/       editor view (ATSynEdit <-> document) and output view (TTyMemo)
 src/app/      TAppController — Open/Save/Build orchestration and its seams
 tests/core/   FPCUnit suites          tests/scripts/  PowerShell suites
+tests/support/  shared FPCUnit helpers  tests/integration/  suites needing real FPC
 tools/        build, test, bootstrap, version allocation
 config/       version.json, dependencies.lock.json (tracked)
 build/        all generated output (ignored)
@@ -161,8 +162,8 @@ never modify them.
 **Versioning**
 
 `Major.Minor.Patch.Build`. `config/version.json` owns the first three; the Build
-counter lives in ignored `.state/build-counter.json` (currently 8, so the next
-allocation is `0.1.0.9`). Build is allocated **before** compiling, so a failed compile
+counter lives in ignored `.state/build-counter.json` (currently 9, so the next
+allocation is `0.1.0.10`). Build is allocated **before** compiling, so a failed compile
 consumes its number and keeps its log under `build/logs/`. Never hand-edit
 `build/generated/tyfpcode.version.inc`. Full policy: `VERSIONING.md`.
 
@@ -209,16 +210,19 @@ the feature commit. Run `git diff --check` before every commit.
   until they are edited.** Task 9 set `app/tyfpcode.lpi` to
   `ui;../src/core;../src/build;../src/run;../src/app;../src/ui;../build/generated` and
   `tests/tyfpcode.tests.lpi` to
-  `core;../src/core;../src/build;../src/ui;../src/run;../src/app;integration`; the tests
-  project also gained the `tycontrols` package, because `src/ui/tyfpcode.ui.outputview.pas`
+  `core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;integration` (Task 10
+  added `support`, which holds the shared `test_support` temp-tree and fixture helpers); the
+  tests project also gained the `tycontrols` package, because `src/ui/tyfpcode.ui.outputview.pas`
   names `tyControls.Memo` in its interface. A suite that never links still reports green.
-- **Open, Save and Build are live; Run and Stop are not.** Since Task 9 the form owns a
-  `TAppController`, a 50 ms `TTimer` drives `Poll`, and the Open/Save/Build buttons work.
-  `FRunButton` and `FStopButton` are still forced `Enabled := False` in
-  `RefreshCommandState` — that is Task 10, not a defect. The form constructs exactly one
-  `TATSynEdit` (the Code View); Output/Problems is a `TTyMemo`.
+- **All five command buttons are live since Task 10.** The form owns a `TAppController`, a
+  50 ms `TTimer` drives `Poll`, and Open/Save/Build/Run/Stop all delegate to it. `Run` needs a
+  build that succeeded *and* `Document.Version = BuiltVersion`; `Stop` is offered during a
+  Build as well as a Run, because `aosBuilding` is otherwise left only by an observed exit.
+  Nobody has clicked Run or Stop in the running window yet, so the plan's post-Task-10 manual
+  journey is still owed. The form constructs exactly one `TATSynEdit` (the Code View);
+  Output/Problems is a `TTyMemo`.
 - **Check the binary's stamp before judging it.** `build/bin/tyfpcode.exe` currently
-  reports `0.1.0.8` for git `734cc4b`; ask it with `build\bin\tyfpcode.exe --version`
+  reports `0.1.0.9` for git `c1b08bc`; ask it with `build\bin\tyfpcode.exe --version`
   rather than assuming, and rebuild if HEAD has moved. `tools/build.ps1` burns a
   Build number on every run — to check only that the application still compiles,
   invoke `lazbuild --pcp=build/lazarus-config --bm=Debug app/tyfpcode.lpi`
@@ -249,9 +253,10 @@ TDD is literal: quote the exact command, the exact failure text, and the exact f
 assertion; distinguish a fixture error from a valid RED; prove a regression test by
 mutation — revert the fix, confirm RED, restore.
 
-The plan mandates a review checkpoint immediately after Task 8, before Build/Run UI
-integration, and says not to collapse checkpoints into one final review. That checkpoint
-was taken and Task 9 has landed; the next checkpoint is owed before Task 10.
+The plan mandates review checkpoints after Task 3, after Task 8 and after Task 10, and says
+not to collapse them into one final review. The Task 8 checkpoint was taken. Task 10 has
+landed with implementation and self-review only; its two review stages and the mandated
+manual journey are owed before Task 11.
 
 **Durable state goes in `docs/status/0.1.0-progress.md`, which is tracked.** The
 `.superpowers/sdd/` ledger is gitignored working scratch — useful inside a worktree,
