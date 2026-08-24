@@ -163,6 +163,9 @@ type
     procedure BuildClearsTheOutputAndDiagnosticsOfThePreviousBuild;
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
     procedure ArtifactPublishesOnlyOnExitZeroWithAnExistingFile;
+    procedure SaveAsWritesTheChosenPathAndFollowsIt;
+    procedure SaveAsCancelledByTheUserWritesNothing;
+    procedure SaveAsOverExistingTargetInvalidatesTheArtifact;
     procedure CloseIsRefusedWhenTheUserCancels;
     procedure OutputViewBoundsItsOwnRetentionWithItsOwnMarker;
     procedure SessionTruncationMarkerIsNeverRenderedAsOutput;
@@ -890,6 +893,70 @@ begin
     FController.ArtifactAvailable);
   AssertEquals('the published artifact is the planned one',
     ArtifactPathFor('hello.lpr'), FController.ArtifactPath);
+end;
+
+procedure TControllerTests.SaveAsWritesTheChosenPathAndFollowsIt;
+begin
+  WriteSource('first.pas', 'unit first;');
+  AssertTrue('open the file', FController.OpenFile(SourcePath('first.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit renamed;'));
+  FDialogs.AcceptSavePath(SourcePath('second.pas'));
+
+  AssertTrue('Save As proceeds', FController.SaveAs);
+  AssertEquals('the user is asked for a path exactly once', 1,
+    FDialogs.SavePrompts);
+  AssertEquals('the dialog is offered the current path',
+    SourcePath('first.pas'), FDialogs.SuggestedSavePath);
+  AssertEquals('the chosen path receives the edited text', 'unit renamed;',
+    ReadSource('second.pas'));
+  AssertEquals('the original file keeps the text it was opened with',
+    'unit first;', ReadSource('first.pas'));
+  AssertEquals('the document follows the chosen path',
+    SourcePath('second.pas'), FController.Document.Path);
+  AssertFalse('the document is clean after Save As',
+    FController.Document.Modified);
+end;
+
+procedure TControllerTests.SaveAsCancelledByTheUserWritesNothing;
+begin
+  WriteSource('first.pas', 'unit first;');
+  AssertTrue('open the file', FController.OpenFile(SourcePath('first.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit renamed;'));
+  FDialogs.Messages.Clear;
+
+  AssertFalse('a cancelled Save As refuses', FController.SaveAs);
+  AssertEquals('the user is still asked exactly once', 1,
+    FDialogs.SavePrompts);
+  AssertEquals('a cancelled Save As is not an error to explain', 0,
+    FDialogs.Messages.Count);
+  AssertFalse('a cancelled Save As writes no new file',
+    FileExists(SourcePath('second.pas')));
+  AssertEquals('the original file is untouched', 'unit first;',
+    ReadSource('first.pas'));
+  AssertEquals('the document keeps its path', SourcePath('first.pas'),
+    FController.Document.Path);
+  AssertTrue('the unsaved edit survives', FController.Document.Modified);
+end;
+
+procedure TControllerTests.SaveAsOverExistingTargetInvalidatesTheArtifact;
+begin
+  WriteSource('first.pas', 'unit first;');
+  WriteSource('second.pas', 'unit second;');
+  AssertTrue('open the file', FController.OpenFile(SourcePath('first.pas')));
+  WriteBytes(ArtifactPathFor('first.pas'), 'stand-in artifact');
+  AssertTrue('the build starts', BuildAndFinish(0));
+  AssertTrue('the build publishes an artifact',
+    FController.ArtifactAvailable);
+
+  FDialogs.AcceptSavePath(SourcePath('second.pas'));
+  AssertTrue('Save As over an existing target proceeds', FController.SaveAs);
+
+  AssertEquals('the existing target is overwritten', 'unit first;',
+    ReadSource('second.pas'));
+  AssertFalse('the artifact of the old path is no longer offered',
+    FController.ArtifactAvailable);
+  AssertEquals('the artifact path is forgotten', '',
+    FController.ArtifactPath);
 end;
 
 procedure TControllerTests.CloseIsRefusedWhenTheUserCancels;
