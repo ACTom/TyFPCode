@@ -38,7 +38,12 @@ function Write-AtomicText {
     $temporaryPath = Join-Path $directory ('{0}.{1}.tmp' -f (Split-Path -Leaf $Path), [guid]::NewGuid())
     try {
         [System.IO.File]::WriteAllText($temporaryPath, $Text, [System.Text.UTF8Encoding]::new($false))
-        [System.IO.File]::Move($temporaryPath, $Path, $true)
+        if ([System.IO.File]::Exists($Path)) {
+            [System.IO.File]::Replace($temporaryPath, $Path, [NullString]::Value)
+        }
+        else {
+            [System.IO.File]::Move($temporaryPath, $Path)
+        }
     }
     finally {
         if (Test-Path -LiteralPath $temporaryPath) {

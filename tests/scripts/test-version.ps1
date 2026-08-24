@@ -37,6 +37,43 @@ try {
     Set-Content -LiteralPath $versionPath -Encoding utf8 '{ "major": 0, "minor": 1, "patch": 0 }'
     Copy-Item -LiteralPath (Join-Path $repoRoot 'config/dependencies.lock.json') -Destination (Join-Path $configDirectory 'dependencies.lock.json')
 
+    $atomicStateDirectory = Join-Path $testRoot 'atomic state'
+    $atomicGeneratedDirectory = Join-Path $testRoot 'atomic build/generated'
+    New-Item -ItemType Directory -Force $atomicStateDirectory, $atomicGeneratedDirectory | Out-Null
+    $atomicCounterPath = Join-Path $atomicStateDirectory 'build-counter.json'
+    $atomicOutputPath = Join-Path $atomicGeneratedDirectory 'tyfpcode.version.inc'
+
+    $createdVersion = (& $prepareVersion -VersionPath $versionPath -CounterPath $atomicCounterPath -OutputPath $atomicOutputPath).Trim()
+    Assert-Equal $createdVersion '0.1.0.1' 'Allocation must succeed when no counter file exists yet'
+    if (-not (Test-Path -LiteralPath $atomicCounterPath -PathType Leaf)) {
+        throw 'Atomic write must create the build counter when the destination is absent.'
+    }
+    if (-not (Test-Path -LiteralPath $atomicOutputPath -PathType Leaf)) {
+        throw 'Atomic write must create the version include when the destination is absent.'
+    }
+    $createdCounter = Get-Content -Raw -LiteralPath $atomicCounterPath | ConvertFrom-Json
+    Assert-Equal $createdCounter.build 1 'Created counter must record the allocated Build'
+    $createdStateTemporaries = @(Get-ChildItem -LiteralPath $atomicStateDirectory -File -Filter '*.tmp')
+    Assert-Equal $createdStateTemporaries.Count 0 'Creating the counter must leave no temporary sibling'
+    $createdGeneratedTemporaries = @(Get-ChildItem -LiteralPath $atomicGeneratedDirectory -File -Filter '*.tmp')
+    Assert-Equal $createdGeneratedTemporaries.Count 0 'Creating the include must leave no temporary sibling'
+
+    $overwrittenVersion = (& $prepareVersion -VersionPath $versionPath -CounterPath $atomicCounterPath -OutputPath $atomicOutputPath).Trim()
+    Assert-Equal $overwrittenVersion '0.1.0.2' 'Allocation must succeed when the counter file already exists'
+    $overwrittenCounter = Get-Content -Raw -LiteralPath $atomicCounterPath | ConvertFrom-Json
+    Assert-Equal $overwrittenCounter.build 2 'Overwritten counter must record the incremented Build'
+    $overwrittenInclude = Get-Content -Raw -LiteralPath $atomicOutputPath
+    if ($overwrittenInclude -notmatch 'TyFPCodeVersionBuild = 2;') {
+        throw 'Atomic write must replace the version include contents on overwrite.'
+    }
+    if ($overwrittenInclude -match 'TyFPCodeVersionBuild = 1;') {
+        throw 'Atomic write must not retain the superseded version include contents.'
+    }
+    $overwrittenStateTemporaries = @(Get-ChildItem -LiteralPath $atomicStateDirectory -File -Filter '*.tmp')
+    Assert-Equal $overwrittenStateTemporaries.Count 0 'Overwriting the counter must leave no temporary sibling'
+    $overwrittenGeneratedTemporaries = @(Get-ChildItem -LiteralPath $atomicGeneratedDirectory -File -Filter '*.tmp')
+    Assert-Equal $overwrittenGeneratedTemporaries.Count 0 'Overwriting the include must leave no temporary sibling'
+
     $first = (& $prepareVersion -VersionPath $versionPath -CounterPath $counterPath -OutputPath $outputPath).Trim()
     Assert-Equal $first '0.1.0.1' 'First allocation must start at Build 1'
 
