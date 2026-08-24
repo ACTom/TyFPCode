@@ -33,6 +33,8 @@ type
     procedure SaveUsesAtomicSiblingReplacement;
     procedure LineEndingDetectionDistinguishesAllKinds;
     procedure EditedMixedLineEndingsCannotSave;
+    procedure EditedCrLfTextSavesOneCrLfPerLine;
+    procedure EditedCrTextSavesOneCrPerLine;
   end;
 
 implementation
@@ -505,6 +507,50 @@ begin
     try Document.Save; except Failed := True; end;
     AssertTrue('Edited mixed line endings must reject Save', Failed);
     AssertRawBytesEqual('Mixed source', Fixture, ReadRawBytes(PathName));
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TDocumentTests.EditedCrLfTextSavesOneCrLfPerLine;
+var
+  Document: TTyDocument;
+  Fixture, Expected: RawByteString;
+  PathName: string;
+begin
+  PathName := TempPath('edited-crlf.txt');
+  Fixture := RawBytes([Ord('a'), $0D, $0A, Ord('b'), $0D, $0A]);
+  Expected := RawBytes([Ord('x'), $0D, $0A, Ord('y'), $0D, $0A]);
+  WriteRawBytes(PathName, Fixture);
+  Document := TTyDocument.Load(PathName);
+  try
+    AssertEquals(Ord(tleCrLf), Ord(Document.LineEnding));
+    Document.ReplaceText(UnicodeString('x'#13#10'y'#13#10));
+    Document.Save;
+    AssertRawBytesEqual('Edited CRLF text keeps one CRLF per line', Expected,
+      ReadRawBytes(PathName));
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TDocumentTests.EditedCrTextSavesOneCrPerLine;
+var
+  Document: TTyDocument;
+  Fixture, Expected: RawByteString;
+  PathName: string;
+begin
+  PathName := TempPath('edited-cr.txt');
+  Fixture := RawBytes([Ord('a'), $0D, Ord('b'), $0D]);
+  Expected := RawBytes([Ord('x'), $0D, Ord('y'), $0D]);
+  WriteRawBytes(PathName, Fixture);
+  Document := TTyDocument.Load(PathName);
+  try
+    AssertEquals(Ord(tleCr), Ord(Document.LineEnding));
+    Document.ReplaceText(UnicodeString('x'#13#10'y'#13#10));
+    Document.Save;
+    AssertRawBytesEqual('Edited CR document keeps one CR per line', Expected,
+      ReadRawBytes(PathName));
   finally
     Document.Free;
   end;

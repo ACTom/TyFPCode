@@ -219,7 +219,7 @@ end;
 function ConvertLineEndings(const AText: UnicodeString;
   const ALineEnding: TTyLineEnding): UnicodeString;
 var
-  I: Integer;
+  I, EndingIndex, WriteIndex, TextLength, EndingLength: Integer;
   Ending: UnicodeString;
 begin
   case ALineEnding of
@@ -229,22 +229,31 @@ begin
     Ending := #10;
   end;
 
-  Result := '';
+  TextLength := Length(AText);
+  EndingLength := Length(Ending);
+  SetLength(Result, TextLength * EndingLength);
   I := 1;
-  while I <= Length(AText) do
+  WriteIndex := 1;
+  while I <= TextLength do
   begin
-    if AText[I] = #13 then
+    if (AText[I] = #13) or (AText[I] = #10) then
     begin
-      if (I < Length(AText)) and (AText[I + 1] = #10) then
+      if (AText[I] = #13) and (I < TextLength) and (AText[I + 1] = #10) then
         Inc(I);
-      Result := Result + Ending;
+      for EndingIndex := 1 to EndingLength do
+      begin
+        Result[WriteIndex] := Ending[EndingIndex];
+        Inc(WriteIndex);
+      end;
     end
-    else if AText[I] = #10 then
-      Result := Result + Ending
     else
-      Result := Result + AText[I];
+    begin
+      Result[WriteIndex] := AText[I];
+      Inc(WriteIndex);
+    end;
     Inc(I);
   end;
+  SetLength(Result, WriteIndex - 1);
 end;
 
 class function TTyDocument.Load(const APath: string): TTyDocument;
