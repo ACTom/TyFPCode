@@ -7,6 +7,7 @@ object MainForm: TMainForm
   ClientHeight = 760
   ClientWidth = 1100
   Position = poScreenCenter
+  OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
   TitleBar = AppTitleBar
   LCLVersion = '4.4.0.0'

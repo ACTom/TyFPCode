@@ -5,16 +5,17 @@ unit tyfpcode.mainform;
 interface
 
 uses
-  Classes, Forms, Controls,
+  Classes, Forms, Controls, ExtCtrls, StdCtrls,
   tyControls.Form, tyControls.Panel, tyControls.Button,
-  tyControls.Splitter, tyControls.StatusBar,
+  tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
   ATSynEdit,
-  tyfpcode.ui.editorview;
+  tyfpcode.app.controller;
 
 type
   TMainForm = class(TTyForm)
     AppTitleBar: TTyTitleBar;
     Surface: TTyFormSurface;
+    procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
     procedure FormCreate(Sender: TObject);
   private
     FCommandBar: TTyPanel;
@@ -26,13 +27,20 @@ type
     FCodeHost: TTyPanel;
     FCodeHeader: TTyPanel;
     FCodeEditor: TATSynEdit;
-    FEditorView: TTyEditorView;
     FOutputHost: TTyPanel;
     FOutputHeader: TTyPanel;
-    FOutputEditor: TATSynEdit;
+    FOutputMemo: TTyMemo;
     FOutputSplitter: TTySplitter;
     FStatusBar: TTyStatusBar;
+    FPollTimer: TTimer;
+    FController: TAppController;
     function CreateCommandButton(const ACaption: string; ALeft: Integer): TTyButton;
+    procedure HandleBuildClick(Sender: TObject);
+    procedure HandleOpenClick(Sender: TObject);
+    procedure HandleOutputActivate(Sender: TObject);
+    procedure HandlePollTimer(Sender: TObject);
+    procedure HandleSaveClick(Sender: TObject);
+    procedure RefreshCommandState;
   public
     destructor Destroy; override;
   end;
@@ -42,12 +50,109 @@ var
 
 implementation
 
+uses
+  SysUtils, Dialogs,
+  tyfpcode.core.version, tyfpcode.ui.editorview, tyfpcode.ui.outputview;
+
 {$R *.lfm}
+
+const
+  PascalSourceFilter =
+    'Pascal source (*.lpr;*.pas;*.pp)|*.lpr;*.pas;*.pp|All files (*.*)|*.*';
+  PollIntervalMs = 50;
+
+type
+  TWorkbenchDialogs = class(TInterfacedObject, ITyAppDialogs)
+  private
+    FOwner: TCustomForm;
+  public
+    constructor Create(AOwner: TCustomForm);
+    function AskOpenPath(out APath: string): Boolean;
+    function AskSavePath(const ASuggestedPath: string;
+      out APath: string): Boolean;
+    function AskUnsavedChanges(const APath: string): TTyUnsavedChoice;
+    procedure ReportMessage(const AMessage: string);
+  end;
+
+constructor TWorkbenchDialogs.Create(AOwner: TCustomForm);
+begin
+  inherited Create;
+  FOwner := AOwner;
+end;
+
+function TWorkbenchDialogs.AskOpenPath(out APath: string): Boolean;
+var
+  Dialog: TOpenDialog;
+begin
+  APath := '';
+  Dialog := TOpenDialog.Create(FOwner);
+  try
+    Dialog.Title := 'Open Pascal source';
+    Dialog.Filter := PascalSourceFilter;
+    Dialog.Options := Dialog.Options + [ofFileMustExist, ofPathMustExist];
+    Result := Dialog.Execute;
+    if Result then
+      APath := Dialog.FileName;
+  finally
+    Dialog.Free;
+  end;
+end;
+
+function TWorkbenchDialogs.AskSavePath(const ASuggestedPath: string;
+  out APath: string): Boolean;
+var
+  Dialog: TSaveDialog;
+begin
+  APath := '';
+  Dialog := TSaveDialog.Create(FOwner);
+  try
+    Dialog.Title := 'Save Pascal source as';
+    Dialog.Filter := PascalSourceFilter;
+    Dialog.Options := Dialog.Options + [ofOverwritePrompt, ofPathMustExist];
+    Dialog.InitialDir := ExtractFileDir(ASuggestedPath);
+    Dialog.FileName := ExtractFileName(ASuggestedPath);
+    Result := Dialog.Execute;
+    if Result then
+      APath := Dialog.FileName;
+  finally
+    Dialog.Free;
+  end;
+end;
+
+function TWorkbenchDialogs.AskUnsavedChanges(
+  const APath: string): TTyUnsavedChoice;
+begin
+  case MessageDlg('TyFPCode',
+    'Save the changes to ' + APath + ' before continuing?', mtConfirmation,
+    [mbYes, mbNo, mbCancel], 0) of
+    mrYes: Result := tucSave;
+    mrNo: Result := tucDiscard;
+  else
+    Result := tucCancel;
+  end;
+end;
+
+procedure TWorkbenchDialogs.ReportMessage(const AMessage: string);
+begin
+  MessageDlg('TyFPCode', AMessage, mtInformation, [mbOK], 0);
+end;
+
+function ShortProductVersion: string;
+var
+  Space: Integer;
+begin
+  Result := TyFPCodeFullVersion;
+  Space := Pos(' ', Result);
+  if Space > 1 then
+    Result := Copy(Result, 1, Space - 1);
+end;
 
 destructor TMainForm.Destroy;
 begin
-  FEditorView.Free;
-  FEditorView := nil;
+  if Assigned(FPollTimer) then
+    FPollTimer.Enabled := False;
+  FController.Free;
+  FController := nil;
   inherited Destroy;
 end;
 
@@ -61,6 +166,9 @@ begin
 end;
 
 procedure TMainForm.FormCreate(Sender: TObject);
+var
+  EditorView: TTyEditorView;
+  OutputView: TTyOutputView;
 begin
   FCommandBar := TTyPanel.Create(Self);
   FCommandBar.Parent := Surface;
@@ -91,14 +199,15 @@ begin
   FOutputHeader.Caption := 'Output / Problems';
   FOutputHeader.Alignment := taLeftJustify;
 
-  FOutputEditor := TATSynEdit.Create(Self);
-  FOutputEditor.Parent := FOutputHost;
-  FOutputEditor.Align := alClient;
-  FOutputEditor.Font.Name := 'Consolas';
-  FOutputEditor.Font.Size := 10;
-  FOutputEditor.ModeReadOnly := True;
-  FOutputEditor.OptRulerVisible := False;
-  FOutputEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
+  FOutputMemo := TTyMemo.Create(Self);
+  FOutputMemo.Parent := FOutputHost;
+  FOutputMemo.Align := alClient;
+  FOutputMemo.Font.Name := 'Consolas';
+  FOutputMemo.Font.Size := 10;
+  FOutputMemo.ReadOnly := True;
+  FOutputMemo.WordWrap := False;
+  FOutputMemo.ScrollBars := ssAutoBoth;
+  FOutputMemo.OnDblClick := @HandleOutputActivate;
 
   FOutputSplitter := TTySplitter.Create(Self);
   FOutputSplitter.Parent := Surface;
@@ -124,7 +233,73 @@ begin
   FCodeEditor.Font.Size := 10;
   FCodeEditor.OptRulerVisible := False;
   FCodeEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
-  FEditorView := TTyEditorView.Create(FCodeEditor);
+
+  EditorView := TTyEditorView.Create(FCodeEditor);
+  OutputView := TTyOutputView.Create(FOutputMemo);
+  FController := TAppController.Create(EditorView, OutputView,
+    TWorkbenchDialogs.Create(Self), TFpcToolchainSource.Create,
+    TProcessSessionFactory.Create, ShortProductVersion);
+
+  FOpenButton.OnClick := @HandleOpenClick;
+  FSaveButton.OnClick := @HandleSaveClick;
+  FBuildButton.OnClick := @HandleBuildClick;
+
+  FPollTimer := TTimer.Create(Self);
+  FPollTimer.Interval := PollIntervalMs;
+  FPollTimer.OnTimer := @HandlePollTimer;
+  FPollTimer.Enabled := True;
+
+  RefreshCommandState;
+end;
+
+procedure TMainForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
+begin
+  CanClose := FController.CanClose;
+end;
+
+procedure TMainForm.RefreshCommandState;
+var
+  Status: string;
+begin
+  FOpenButton.Enabled := FController.CanOpen;
+  FSaveButton.Enabled := FController.CanSave;
+  FBuildButton.Enabled := FController.CanBuild;
+  FRunButton.Enabled := False;
+  FStopButton.Enabled := False;
+  Status := FController.StatusText;
+  if FStatusBar.SimpleText <> Status then
+    FStatusBar.SimpleText := Status;
+end;
+
+procedure TMainForm.HandleOpenClick(Sender: TObject);
+begin
+  FController.OpenFile;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleSaveClick(Sender: TObject);
+begin
+  FController.Save;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleBuildClick(Sender: TObject);
+begin
+  FController.Build;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleOutputActivate(Sender: TObject);
+begin
+  if FController.NavigateDiagnostic(FOutputMemo.CaretLine) and
+    FCodeEditor.CanSetFocus then
+    FCodeEditor.SetFocus;
+end;
+
+procedure TMainForm.HandlePollTimer(Sender: TObject);
+begin
+  FController.Poll;
+  RefreshCommandState;
 end;
 
 end.

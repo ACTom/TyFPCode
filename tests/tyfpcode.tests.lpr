@@ -13,7 +13,8 @@ uses
   test_diagnostics,
   test_process,
   test_buildplan,
-  test_build_run;
+  test_build_run,
+  test_controller;
 
 function FakeFpcValue(const AExecutableName, AParameter: string): string;
 var

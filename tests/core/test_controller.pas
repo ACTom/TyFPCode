@@ -1,0 +1,1030 @@
+unit test_controller;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, fpcunit, testregistry,
+  tyfpcode.app.controller, tyfpcode.build.diagnostics,
+  tyfpcode.core.document, tyfpcode.core.process, tyfpcode.core.toolchain,
+  tyfpcode.ui.editorview, tyfpcode.ui.outputview,
+  test_editor_binding;
+
+type
+  TFakeOutputSurface = class(TInterfacedObject, ITyOutputSurface)
+  private
+    FRows: TStringList;
+    FScrollCount: Integer;
+    FUpdateDepth: Integer;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure AppendRow(const AText: string);
+    procedure BeginUpdate;
+    procedure Clear;
+    procedure EndUpdate;
+    procedure RemoveRows(AIndex, ACount: Integer);
+    procedure ReplaceRow(AIndex: Integer; const AText: string);
+    procedure ScrollToEnd;
+    property Rows: TStringList read FRows;
+    property ScrollCount: Integer read FScrollCount;
+    property UpdateDepth: Integer read FUpdateDepth;
+  end;
+
+  TFakeAppDialogs = class(TInterfacedObject, ITyAppDialogs)
+  private
+    FMessages: TStringList;
+    FOpenAccepted: Boolean;
+    FOpenPath: string;
+    FOpenPrompts: Integer;
+    FSaveAccepted: Boolean;
+    FSavePath: string;
+    FSavePrompts: Integer;
+    FSuggestedSavePath: string;
+    FUnsavedChoice: TTyUnsavedChoice;
+    FUnsavedPath: string;
+    FUnsavedPrompts: Integer;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    function AskOpenPath(out APath: string): Boolean;
+    function AskSavePath(const ASuggestedPath: string;
+      out APath: string): Boolean;
+    function AskUnsavedChanges(const APath: string): TTyUnsavedChoice;
+    procedure ReportMessage(const AMessage: string);
+    procedure AcceptOpenPath(const APath: string);
+    procedure AcceptSavePath(const APath: string);
+    property Messages: TStringList read FMessages;
+    property OpenPrompts: Integer read FOpenPrompts;
+    property SavePrompts: Integer read FSavePrompts;
+    property SuggestedSavePath: string read FSuggestedSavePath;
+    property UnsavedChoice: TTyUnsavedChoice read FUnsavedChoice
+      write FUnsavedChoice;
+    property UnsavedPath: string read FUnsavedPath;
+    property UnsavedPrompts: Integer read FUnsavedPrompts;
+  end;
+
+  TFakeToolchainSource = class(TInterfacedObject, ITyToolchainSource)
+  private
+    FCallCount: Integer;
+    FToolchain: TFpcToolchain;
+  public
+    constructor Create;
+    function Locate: TFpcToolchain;
+    procedure MakeInvalid(const AReason: string);
+    procedure MakeValid(const AExecutable, AVersion: string);
+    property CallCount: Integer read FCallCount;
+  end;
+
+  TFakeProcessRunner = class(TInterfacedObject, ITyProcessRunner)
+  private
+    FChunks: TStringList;
+    FExitCode: Integer;
+    FExitObserved: Boolean;
+    FExitQueued: Boolean;
+    FOnChunk: TProcessChunkEvent;
+    FOnExit: TProcessExitEvent;
+    FPollCount: Integer;
+    FSourceTextAtStart: string;
+    FSpec: TProcessSpec;
+    FStartCount: Integer;
+    FStopRequests: Integer;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    function ExitCode: Integer;
+    function IsRunning: Boolean;
+    function StopOutcome: TProcessStopOutcome;
+    procedure Poll;
+    procedure RequestStop;
+    procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
+    procedure SetOnExit(AOnExit: TProcessExitEvent);
+    procedure Start(const ASpec: TProcessSpec);
+    procedure QueueChunk(const AText: UTF8String);
+    procedure QueueExit(AExitCode: Integer);
+    property PollCount: Integer read FPollCount;
+    property SourceTextAtStart: string read FSourceTextAtStart;
+    property Spec: TProcessSpec read FSpec;
+    property StartCount: Integer read FStartCount;
+    property StopRequests: Integer read FStopRequests;
+  end;
+
+  TFakeProcessFactory = class(TInterfacedObject, ITyProcessFactory)
+  private
+    FCreatedCount: Integer;
+    FLastRunner: TFakeProcessRunner;
+    FLastRunnerRef: ITyProcessRunner;
+  public
+    destructor Destroy; override;
+    function CreateRunner: ITyProcessRunner;
+    property CreatedCount: Integer read FCreatedCount;
+    property LastRunner: TFakeProcessRunner read FLastRunner;
+  end;
+
+  TControllerTests = class(TTestCase)
+  private
+    FController: TAppController;
+    FDialogs: TFakeAppDialogs;
+    FDialogsRef: ITyAppDialogs;
+    FEditorSurface: TFakeTextSurface;
+    FEditorSurfaceRef: ITyTextSurface;
+    FOutputSurface: TFakeOutputSurface;
+    FOutputSurfaceRef: ITyOutputSurface;
+    FOutputView: TTyOutputView;
+    FProcesses: TFakeProcessFactory;
+    FProcessesRef: ITyProcessFactory;
+    FTempDir: string;
+    FToolchains: TFakeToolchainSource;
+    FToolchainsRef: ITyToolchainSource;
+    function ArtifactPathFor(const AName: string): string;
+    function BuildAndFinish(AExitCode: Integer): Boolean;
+    function DiagnosticLine(const APath: string; ALine, AColumn: Integer;
+      const AMessage: string): string;
+    function ReadSource(const AName: string): string;
+    function SourcePath(const AName: string): string;
+    function WriteSource(const AName: string;
+      const ABytes: RawByteString): string;
+    procedure DrainController;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure DirtyOpenCancelledByTheUserChangesNothing;
+    procedure DirtyOpenApprovedWithSaveWritesTheOldFileFirst;
+    procedure DirtyOpenApprovedWithDiscardLeavesTheOldFileUnchanged;
+    procedure UnsupportedEncodingOpensReadOnlyWithAnExplanation;
+    procedure BuildRefusesAnUnsupportedEncoding;
+    procedure BuildRefusesContentThatCannotBeSaved;
+    procedure BuildRefusesWithoutAToolchain;
+    procedure BuildSavesDirtyContentBeforePlanning;
+    procedure BuildIsRefusedWhileAnotherBuildRuns;
+    procedure BuildPublishesTheExactCommandAndKeepsRawOutput;
+    procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
+    procedure ArtifactPublishesOnlyOnExitZeroWithAnExistingFile;
+    procedure CloseIsRefusedWhenTheUserCancels;
+    procedure OutputViewBoundsItsOwnRetentionWithItsOwnMarker;
+    procedure SessionTruncationMarkerIsNeverRenderedAsOutput;
+    procedure StatusReportsPathDirtyToolchainOperationAndProductVersion;
+    procedure ShutdownStopsAnUnfinishedBuild;
+    procedure RealFpcBuildOfABrokenSourceBindsItsDiagnostic;
+  end;
+
+implementation
+
+const
+  FakeCompilerPath = 'C:\fake\fpc.exe';
+  FakeCompilerVersion = '3.2.2';
+  ProductVersionForTests = '0.1.0.99';
+  RealBuildPollMs = 5;
+  RealBuildTimeoutMs = QWord(120000);
+
+constructor TFakeOutputSurface.Create;
+begin
+  inherited Create;
+  FRows := TStringList.Create;
+end;
+
+destructor TFakeOutputSurface.Destroy;
+begin
+  FRows.Free;
+  inherited Destroy;
+end;
+
+procedure TFakeOutputSurface.AppendRow(const AText: string);
+begin
+  FRows.Add(AText);
+end;
+
+procedure TFakeOutputSurface.BeginUpdate;
+begin
+  Inc(FUpdateDepth);
+end;
+
+procedure TFakeOutputSurface.Clear;
+begin
+  FRows.Clear;
+end;
+
+procedure TFakeOutputSurface.EndUpdate;
+begin
+  Dec(FUpdateDepth);
+end;
+
+procedure TFakeOutputSurface.RemoveRows(AIndex, ACount: Integer);
+var
+  I: Integer;
+begin
+  for I := 1 to ACount do
+    FRows.Delete(AIndex);
+end;
+
+procedure TFakeOutputSurface.ReplaceRow(AIndex: Integer; const AText: string);
+begin
+  FRows[AIndex] := AText;
+end;
+
+procedure TFakeOutputSurface.ScrollToEnd;
+begin
+  Inc(FScrollCount);
+end;
+
+constructor TFakeAppDialogs.Create;
+begin
+  inherited Create;
+  FMessages := TStringList.Create;
+  FUnsavedChoice := tucCancel;
+end;
+
+destructor TFakeAppDialogs.Destroy;
+begin
+  FMessages.Free;
+  inherited Destroy;
+end;
+
+procedure TFakeAppDialogs.AcceptOpenPath(const APath: string);
+begin
+  FOpenAccepted := True;
+  FOpenPath := APath;
+end;
+
+procedure TFakeAppDialogs.AcceptSavePath(const APath: string);
+begin
+  FSaveAccepted := True;
+  FSavePath := APath;
+end;
+
+function TFakeAppDialogs.AskOpenPath(out APath: string): Boolean;
+begin
+  Inc(FOpenPrompts);
+  APath := FOpenPath;
+  Result := FOpenAccepted;
+end;
+
+function TFakeAppDialogs.AskSavePath(const ASuggestedPath: string;
+  out APath: string): Boolean;
+begin
+  Inc(FSavePrompts);
+  FSuggestedSavePath := ASuggestedPath;
+  APath := FSavePath;
+  Result := FSaveAccepted;
+end;
+
+function TFakeAppDialogs.AskUnsavedChanges(
+  const APath: string): TTyUnsavedChoice;
+begin
+  Inc(FUnsavedPrompts);
+  FUnsavedPath := APath;
+  Result := FUnsavedChoice;
+end;
+
+procedure TFakeAppDialogs.ReportMessage(const AMessage: string);
+begin
+  FMessages.Add(AMessage);
+end;
+
+constructor TFakeToolchainSource.Create;
+begin
+  inherited Create;
+  MakeValid(FakeCompilerPath, FakeCompilerVersion);
+end;
+
+function TFakeToolchainSource.Locate: TFpcToolchain;
+begin
+  Inc(FCallCount);
+  Result := FToolchain;
+end;
+
+procedure TFakeToolchainSource.MakeInvalid(const AReason: string);
+begin
+  FToolchain.Executable := '';
+  FToolchain.Version := '';
+  FToolchain.TargetCpu := '';
+  FToolchain.TargetOs := '';
+  FToolchain.ErrorReason := AReason;
+end;
+
+procedure TFakeToolchainSource.MakeValid(const AExecutable, AVersion: string);
+begin
+  FToolchain.Executable := AExecutable;
+  FToolchain.Version := AVersion;
+  FToolchain.TargetCpu := 'x86_64';
+  FToolchain.TargetOs := 'win64';
+  FToolchain.ErrorReason := '';
+end;
+
+function ReadTextFile(const APath: string): string;
+var
+  Stream: TFileStream;
+begin
+  Result := '';
+  if not FileExists(APath) then
+    Exit;
+  Stream := TFileStream.Create(APath, fmOpenRead or fmShareDenyNone);
+  try
+    SetLength(Result, Stream.Size);
+    if Length(Result) > 0 then
+      Stream.ReadBuffer(Result[1], Length(Result));
+  finally
+    Stream.Free;
+  end;
+end;
+
+constructor TFakeProcessRunner.Create;
+begin
+  inherited Create;
+  FChunks := TStringList.Create;
+end;
+
+destructor TFakeProcessRunner.Destroy;
+begin
+  FChunks.Free;
+  inherited Destroy;
+end;
+
+function TFakeProcessRunner.ExitCode: Integer;
+begin
+  Result := FExitCode;
+end;
+
+function TFakeProcessRunner.IsRunning: Boolean;
+begin
+  Result := (FStartCount > 0) and not FExitObserved;
+end;
+
+function TFakeProcessRunner.StopOutcome: TProcessStopOutcome;
+begin
+  if FExitObserved and (FStopRequests > 0) then
+    Result := psoStopped
+  else if FStopRequests > 0 then
+    Result := psoPending
+  else
+    Result := psoNone;
+end;
+
+procedure TFakeProcessRunner.Poll;
+var
+  I: Integer;
+  Pending: TStringList;
+begin
+  Inc(FPollCount);
+  if FChunks.Count > 0 then
+  begin
+    Pending := TStringList.Create;
+    try
+      Pending.Assign(FChunks);
+      FChunks.Clear;
+      for I := 0 to Pending.Count - 1 do
+        if Assigned(FOnChunk) then
+          FOnChunk(Self, UTF8String(Pending[I]), False);
+    finally
+      Pending.Free;
+    end;
+  end;
+  if FExitQueued and not FExitObserved then
+  begin
+    FExitObserved := True;
+    if Assigned(FOnExit) then
+      FOnExit(Self, FExitCode);
+  end;
+end;
+
+procedure TFakeProcessRunner.QueueChunk(const AText: UTF8String);
+begin
+  FChunks.Add(string(AText));
+end;
+
+procedure TFakeProcessRunner.QueueExit(AExitCode: Integer);
+begin
+  FExitCode := AExitCode;
+  FExitQueued := True;
+end;
+
+procedure TFakeProcessRunner.RequestStop;
+begin
+  Inc(FStopRequests);
+  if not FExitQueued then
+  begin
+    FExitCode := ProcessTerminationExitCode;
+    FExitQueued := True;
+  end;
+end;
+
+procedure TFakeProcessRunner.SetOnChunk(AOnChunk: TProcessChunkEvent);
+begin
+  FOnChunk := AOnChunk;
+end;
+
+procedure TFakeProcessRunner.SetOnExit(AOnExit: TProcessExitEvent);
+begin
+  FOnExit := AOnExit;
+end;
+
+procedure TFakeProcessRunner.Start(const ASpec: TProcessSpec);
+begin
+  Inc(FStartCount);
+  FSpec := ASpec;
+  if Length(ASpec.Arguments) > 0 then
+    FSourceTextAtStart :=
+      ReadTextFile(ASpec.Arguments[High(ASpec.Arguments)]);
+end;
+
+destructor TFakeProcessFactory.Destroy;
+begin
+  FLastRunner := nil;
+  FLastRunnerRef := nil;
+  inherited Destroy;
+end;
+
+function TFakeProcessFactory.CreateRunner: ITyProcessRunner;
+begin
+  Inc(FCreatedCount);
+  FLastRunner := TFakeProcessRunner.Create;
+  FLastRunnerRef := FLastRunner;
+  Result := FLastRunnerRef;
+end;
+
+procedure WriteBytes(const APath: string; const ABytes: RawByteString);
+var
+  Stream: TFileStream;
+begin
+  Stream := TFileStream.Create(APath, fmCreate);
+  try
+    if Length(ABytes) > 0 then
+      Stream.WriteBuffer(ABytes[1], Length(ABytes));
+  finally
+    Stream.Free;
+  end;
+end;
+
+procedure RemoveTestTree(const APath: string);
+var
+  ChildPath: string;
+  Search: TSearchRec;
+begin
+  if FindFirst(IncludeTrailingPathDelimiter(APath) + '*', faAnyFile,
+    Search) = 0 then
+  try
+    repeat
+      if (Search.Name = '.') or (Search.Name = '..') then
+        Continue;
+      ChildPath := IncludeTrailingPathDelimiter(APath) + Search.Name;
+      if (Search.Attr and faDirectory) <> 0 then
+        RemoveTestTree(ChildPath)
+      else
+      begin
+        FileSetAttr(ChildPath, 0);
+        SysUtils.DeleteFile(ChildPath);
+      end;
+    until FindNext(Search) <> 0;
+  finally
+    SysUtils.FindClose(Search);
+  end;
+  RemoveDir(APath);
+end;
+
+procedure TControllerTests.SetUp;
+var
+  EditorView: TTyEditorView;
+begin
+  inherited SetUp;
+  repeat
+    FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+      'ty fpcode controller ' + IntToStr(GetProcessID) + '-' +
+      IntToStr(GetTickCount64) + '-' + IntToStr(Random(MaxInt));
+  until not DirectoryExists(FTempDir);
+  AssertTrue('create the controller test directory',
+    ForceDirectories(FTempDir));
+
+  FEditorSurface := TFakeTextSurface.Create;
+  FEditorSurfaceRef := FEditorSurface;
+  FOutputSurface := TFakeOutputSurface.Create;
+  FOutputSurfaceRef := FOutputSurface;
+  FDialogs := TFakeAppDialogs.Create;
+  FDialogsRef := FDialogs;
+  FToolchains := TFakeToolchainSource.Create;
+  FToolchainsRef := FToolchains;
+  FProcesses := TFakeProcessFactory.Create;
+  FProcessesRef := FProcesses;
+
+  EditorView := TTyEditorView.Create(FEditorSurfaceRef);
+  FOutputView := TTyOutputView.Create(FOutputSurfaceRef);
+  FController := TAppController.Create(EditorView, FOutputView, FDialogsRef,
+    FToolchainsRef, FProcessesRef, ProductVersionForTests);
+end;
+
+procedure TControllerTests.TearDown;
+begin
+  FController.Free;
+  FController := nil;
+  FOutputView := nil;
+  FProcessesRef := nil;
+  FProcesses := nil;
+  FToolchainsRef := nil;
+  FToolchains := nil;
+  FDialogsRef := nil;
+  FDialogs := nil;
+  FOutputSurfaceRef := nil;
+  FOutputSurface := nil;
+  FEditorSurfaceRef := nil;
+  FEditorSurface := nil;
+  if DirectoryExists(FTempDir) then
+    RemoveTestTree(FTempDir);
+  inherited TearDown;
+end;
+
+function TControllerTests.ArtifactPathFor(const AName: string): string;
+begin
+  Result := IncludeTrailingPathDelimiter(FTempDir) +
+    ChangeFileExt(AName, '.exe');
+end;
+
+function TControllerTests.SourcePath(const AName: string): string;
+begin
+  Result := IncludeTrailingPathDelimiter(FTempDir) + AName;
+end;
+
+function TControllerTests.WriteSource(const AName: string;
+  const ABytes: RawByteString): string;
+begin
+  Result := SourcePath(AName);
+  WriteBytes(Result, ABytes);
+end;
+
+function TControllerTests.ReadSource(const AName: string): string;
+begin
+  Result := ReadTextFile(SourcePath(AName));
+end;
+
+function TControllerTests.DiagnosticLine(const APath: string;
+  ALine, AColumn: Integer; const AMessage: string): string;
+begin
+  Result := APath + '(' + IntToStr(ALine) + ',' + IntToStr(AColumn) +
+    ') Error: ' + AMessage;
+end;
+
+procedure TControllerTests.DrainController;
+var
+  Guard: Integer;
+begin
+  Guard := 0;
+  while (FController.OperationState <> aosIdle) and (Guard < 100) do
+  begin
+    FController.Poll;
+    Inc(Guard);
+  end;
+end;
+
+function TControllerTests.BuildAndFinish(AExitCode: Integer): Boolean;
+begin
+  Result := FController.Build;
+  if not Result then
+    Exit;
+  FProcesses.LastRunner.QueueExit(AExitCode);
+  DrainController;
+end;
+
+procedure TControllerTests.DirtyOpenCancelledByTheUserChangesNothing;
+var
+  OtherPath: string;
+begin
+  WriteSource('first.pas', 'unit first;');
+  OtherPath := WriteSource('second.pas', 'unit second;');
+  AssertTrue('open the first file',
+    FController.OpenFile(SourcePath('first.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+  AssertTrue('the edit marks the document dirty',
+    FController.Document.Modified);
+
+  FDialogs.UnsavedChoice := tucCancel;
+  FDialogs.AcceptOpenPath(OtherPath);
+
+  AssertFalse('a cancelled prompt refuses the open', FController.OpenFile);
+  AssertEquals('the user is asked exactly once', 1, FDialogs.UnsavedPrompts);
+  AssertEquals('the prompt names the file at risk', SourcePath('first.pas'),
+    FDialogs.UnsavedPath);
+  AssertEquals('a cancelled open never reaches the file dialog', 0,
+    FDialogs.OpenPrompts);
+  AssertEquals('the open document is unchanged', SourcePath('first.pas'),
+    FController.Document.Path);
+  AssertTrue('the unsaved edit survives', FController.Document.Modified);
+  AssertEquals('the file on disk is untouched', 'unit first;',
+    ReadSource('first.pas'));
+end;
+
+procedure TControllerTests.DirtyOpenApprovedWithSaveWritesTheOldFileFirst;
+var
+  OtherPath: string;
+begin
+  WriteSource('first.pas', 'unit first;');
+  OtherPath := WriteSource('second.pas', 'unit second;');
+  AssertTrue('open the first file',
+    FController.OpenFile(SourcePath('first.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+
+  FDialogs.UnsavedChoice := tucSave;
+  FDialogs.AcceptOpenPath(OtherPath);
+
+  AssertTrue('an approved open proceeds', FController.OpenFile);
+  AssertEquals('the abandoned file is written before the new one loads',
+    'unit edited;', ReadSource('first.pas'));
+  AssertEquals('the new document is bound', OtherPath,
+    FController.Document.Path);
+  AssertTrue('the new text reaches the editor surface',
+    FEditorSurface.Text = UnicodeString('unit second;'));
+  AssertFalse('the new document starts clean', FController.Document.Modified);
+end;
+
+procedure TControllerTests.
+  DirtyOpenApprovedWithDiscardLeavesTheOldFileUnchanged;
+var
+  OtherPath: string;
+begin
+  WriteSource('first.pas', 'unit first;');
+  OtherPath := WriteSource('second.pas', 'unit second;');
+  AssertTrue('open the first file',
+    FController.OpenFile(SourcePath('first.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+
+  FDialogs.UnsavedChoice := tucDiscard;
+  FDialogs.AcceptOpenPath(OtherPath);
+
+  AssertTrue('a discarded open proceeds', FController.OpenFile);
+  AssertEquals('the abandoned edit is never written', 'unit first;',
+    ReadSource('first.pas'));
+  AssertEquals('the new document is bound', OtherPath,
+    FController.Document.Path);
+end;
+
+procedure TControllerTests.UnsupportedEncodingOpensReadOnlyWithAnExplanation;
+var
+  UnsupportedBytes: RawByteString;
+begin
+  UnsupportedBytes := '';
+  SetLength(UnsupportedBytes, 1);
+  UnsupportedBytes[1] := AnsiChar($81);
+  WriteSource('binary.pas', UnsupportedBytes);
+
+  AssertTrue('an unsupported file still opens',
+    FController.OpenFile(SourcePath('binary.pas')));
+  AssertTrue('the surface is read-only', FEditorSurface.ReadOnly);
+  AssertEquals('the user is told exactly once', 1, FDialogs.Messages.Count);
+  AssertTrue('the explanation names the encoding: ' + FDialogs.Messages[0],
+    Pos('encoding', FDialogs.Messages[0]) > 0);
+  AssertFalse('an unsupported document cannot be saved', FController.CanSave);
+end;
+
+procedure TControllerTests.BuildRefusesAnUnsupportedEncoding;
+var
+  UnsupportedBytes: RawByteString;
+begin
+  UnsupportedBytes := '';
+  SetLength(UnsupportedBytes, 1);
+  UnsupportedBytes[1] := AnsiChar($81);
+  WriteSource('binary.pas', UnsupportedBytes);
+  AssertTrue('open the unsupported file',
+    FController.OpenFile(SourcePath('binary.pas')));
+  FDialogs.Messages.Clear;
+
+  AssertFalse('an unsupported document is not built', FController.Build);
+  AssertFalse('Build stays unavailable', FController.CanBuild);
+  AssertEquals('no process is created', 0, FProcesses.CreatedCount);
+  AssertEquals('the refusal is explained once', 1, FDialogs.Messages.Count);
+  AssertEquals('idle after a refused build', Ord(aosIdle),
+    Ord(FController.OperationState));
+end;
+
+procedure TControllerTests.BuildRefusesContentThatCannotBeSaved;
+begin
+  WriteSource('mixed.pas', 'unit mixed;'#10'interface'#13#10'implementation');
+  AssertTrue('open the mixed file',
+    FController.OpenFile(SourcePath('mixed.pas')));
+  FEditorSurface.SimulateUserEdit(
+    UnicodeString('unit mixed;'#10'edited'#13#10'end.'));
+  AssertTrue('the document is dirty', FController.Document.Modified);
+  AssertFalse('mixed line endings block saving', FController.Document.CanSave);
+  FDialogs.Messages.Clear;
+
+  AssertFalse('unsaved content that cannot be saved is not built',
+    FController.Build);
+  AssertEquals('no process is created', 0, FProcesses.CreatedCount);
+  AssertEquals('the refusal is explained once', 1, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.BuildRefusesWithoutAToolchain;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  FToolchains.MakeInvalid('fpc.exe not found on PATH');
+  FDialogs.Messages.Clear;
+
+  AssertFalse('a build without a compiler is refused', FController.Build);
+  AssertEquals('no process is created', 0, FProcesses.CreatedCount);
+  AssertEquals('the refusal is explained once', 1, FDialogs.Messages.Count);
+  AssertTrue('the refusal carries the locator reason: ' + FDialogs.Messages[0],
+    Pos('fpc.exe not found on PATH', FDialogs.Messages[0]) > 0);
+end;
+
+procedure TControllerTests.BuildSavesDirtyContentBeforePlanning;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  FEditorSurface.SimulateUserEdit(
+    UnicodeString('program hello;'#10'begin'#10'  WriteLn;'#10'end.'));
+
+  AssertTrue('a savable dirty document builds', FController.Build);
+  AssertEquals('exactly one process is created', 1, FProcesses.CreatedCount);
+  AssertEquals('the compiler sees the saved text, not the loaded text',
+    'program hello;'#10'begin'#10'  WriteLn;'#10'end.',
+    FProcesses.LastRunner.SourceTextAtStart);
+  AssertFalse('the document is clean once the build starts',
+    FController.Document.Modified);
+  AssertEquals('the controller is building', Ord(aosBuilding),
+    Ord(FController.OperationState));
+end;
+
+procedure TControllerTests.BuildIsRefusedWhileAnotherBuildRuns;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the first build starts', FController.Build);
+  FDialogs.Messages.Clear;
+
+  AssertFalse('a concurrent build is refused', FController.Build);
+  AssertFalse('Build is unavailable while building', FController.CanBuild);
+  AssertEquals('only one process ever exists', 1, FProcesses.CreatedCount);
+  AssertEquals('the refusal is explained once', 1, FDialogs.Messages.Count);
+
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  AssertEquals('the controller returns to idle', Ord(aosIdle),
+    Ord(FController.OperationState));
+  AssertTrue('Build is available again', FController.CanBuild);
+end;
+
+procedure TControllerTests.BuildPublishesTheExactCommandAndKeepsRawOutput;
+var
+  CommandRow: string;
+  I: Integer;
+  Noise: string;
+  SeenNoise: Boolean;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build starts', FController.Build);
+
+  CommandRow := FOutputSurface.Rows[0];
+  AssertTrue('the first row names the compiler: ' + CommandRow,
+    Pos(FakeCompilerPath, CommandRow) > 0);
+  AssertTrue('the first row names the source: ' + CommandRow,
+    Pos(SourcePath('hello.lpr'), CommandRow) > 0);
+  AssertTrue('the first row requests a rebuild: ' + CommandRow,
+    Pos('-B', CommandRow) > 0);
+
+  Noise := 'Free Pascal Compiler version 3.2.2 [2021/05/16] for x86_64';
+  FProcesses.LastRunner.QueueChunk(UTF8String(Noise + #13#10 +
+    'Compiling hello.lpr'#13#10));
+  FController.Poll;
+
+  SeenNoise := False;
+  for I := 0 to FOutputSurface.Rows.Count - 1 do
+    if FOutputSurface.Rows[I] = Noise then
+      SeenNoise := True;
+  AssertTrue('non-diagnostic output is retained verbatim', SeenNoise);
+  AssertEquals('a carriage return never becomes its own row',
+    'Compiling hello.lpr',
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+end;
+
+procedure TControllerTests.DiagnosticActivationNavigatesOnlyTheActiveSource;
+var
+  ForeignRow, MatchingRow, PlainRow: Integer;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build starts', FController.Build);
+
+  FProcesses.LastRunner.QueueChunk(UTF8String(
+    DiagnosticLine(SourcePath('hello.lpr'), 3, 5, 'Identifier not found') +
+    #13#10 +
+    DiagnosticLine(SourcePath('other.lpr'), 9, 2, 'Identifier not found') +
+    #13#10 + 'Compiling hello.lpr'#13#10));
+  FController.Poll;
+
+  MatchingRow := FOutputSurface.Rows.Count - 3;
+  ForeignRow := FOutputSurface.Rows.Count - 2;
+  PlainRow := FOutputSurface.Rows.Count - 1;
+
+  AssertTrue('a diagnostic in the open source navigates',
+    FController.NavigateDiagnostic(MatchingRow));
+  AssertEquals('the caret lands on the diagnostic line', 2,
+    FEditorSurface.CaretLine);
+  AssertEquals('the caret lands on the diagnostic column', 4,
+    FEditorSurface.CaretColumn);
+
+  AssertFalse('a diagnostic in another file never moves the caret',
+    FController.NavigateDiagnostic(ForeignRow));
+  AssertEquals('the caret is unmoved by a foreign diagnostic', 2,
+    FEditorSurface.CaretLine);
+  AssertFalse('a plain output row is not a diagnostic',
+    FController.NavigateDiagnostic(PlainRow));
+  AssertFalse('a row outside the output is not a diagnostic',
+    FController.NavigateDiagnostic(FOutputSurface.Rows.Count + 5));
+end;
+
+procedure TControllerTests.ArtifactPublishesOnlyOnExitZeroWithAnExistingFile;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+
+  AssertTrue('the first build starts', BuildAndFinish(0));
+  AssertFalse('exit zero without a file publishes nothing',
+    FController.ArtifactAvailable);
+
+  WriteBytes(ArtifactPathFor('hello.lpr'), 'stand-in artifact');
+  AssertTrue('the second build starts', BuildAndFinish(1));
+  AssertFalse('a nonzero exit publishes nothing even with a file',
+    FController.ArtifactAvailable);
+
+  AssertTrue('the third build starts', BuildAndFinish(0));
+  AssertTrue('exit zero with an existing file publishes the artifact',
+    FController.ArtifactAvailable);
+  AssertEquals('the published artifact is the planned one',
+    ArtifactPathFor('hello.lpr'), FController.ArtifactPath);
+end;
+
+procedure TControllerTests.CloseIsRefusedWhenTheUserCancels;
+begin
+  WriteSource('first.pas', 'unit first;');
+  AssertTrue('open the file', FController.OpenFile(SourcePath('first.pas')));
+  AssertTrue('a clean document closes without a prompt', FController.CanClose);
+  AssertEquals('a clean document is never questioned', 0,
+    FDialogs.UnsavedPrompts);
+
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+  FDialogs.UnsavedChoice := tucCancel;
+  AssertFalse('a cancelled prompt refuses the close', FController.CanClose);
+  AssertEquals('the file on disk is untouched', 'unit first;',
+    ReadSource('first.pas'));
+  AssertTrue('the edit survives a cancelled close',
+    FController.Document.Modified);
+
+  FDialogs.UnsavedChoice := tucSave;
+  AssertTrue('an approved close proceeds', FController.CanClose);
+  AssertEquals('the approved close writes the file', 'unit edited;',
+    ReadSource('first.pas'));
+end;
+
+procedure TControllerTests.OutputViewBoundsItsOwnRetentionWithItsOwnMarker;
+var
+  I: Integer;
+begin
+  FOutputView.RowLimit := 8;
+  for I := 1 to 40 do
+    FOutputView.AppendLine('row ' + IntToStr(I));
+
+  AssertTrue('the view never exceeds its own bound',
+    FOutputView.RowCount <= 8);
+  AssertEquals('the view and the surface agree on every row',
+    FOutputView.RowCount, FOutputSurface.Rows.Count);
+  AssertTrue('the view records that it discarded rows', FOutputView.Truncated);
+  AssertEquals('the marker leads the retained rows',
+    OutputViewTruncationMarker, FOutputSurface.Rows[0]);
+  AssertEquals('the newest row is retained', 'row 40',
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+  AssertEquals('the oldest row is gone', -1,
+    FOutputSurface.Rows.IndexOf('row 1'));
+end;
+
+procedure TControllerTests.SessionTruncationMarkerIsNeverRenderedAsOutput;
+var
+  I: Integer;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build starts', FController.Build);
+
+  FProcesses.LastRunner.QueueChunk(ProcessTruncationMarker);
+  FProcesses.LastRunner.QueueChunk(UTF8String('Compiling hello.lpr'#13#10));
+  FController.Poll;
+
+  for I := 0 to FOutputSurface.Rows.Count - 1 do
+    AssertEquals('the session marker never claims a loss the view did not have',
+      0, Pos('discarded the oldest output to stay', FOutputSurface.Rows[I]));
+  AssertEquals('the surviving chunk is still rendered', 'Compiling hello.lpr',
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+end;
+
+procedure TControllerTests.
+  StatusReportsPathDirtyToolchainOperationAndProductVersion;
+var
+  Status: string;
+begin
+  Status := FController.StatusText;
+  AssertTrue('an empty workbench names the product version: ' + Status,
+    Pos(ProductVersionForTests, Status) > 0);
+  AssertTrue('an empty workbench names the compiler version: ' + Status,
+    Pos(FakeCompilerVersion, Status) > 0);
+
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Status := FController.StatusText;
+  AssertTrue('the status names the open path: ' + Status,
+    Pos(SourcePath('hello.lpr'), Status) > 0);
+  AssertEquals('a clean document carries no dirty marker', 0,
+    Pos('*', Status));
+
+  FEditorSurface.SimulateUserEdit(UnicodeString('program hello;'#10'end.'));
+  Status := FController.StatusText;
+  AssertTrue('a dirty document is marked: ' + Status, Pos('*', Status) > 0);
+
+  AssertTrue('the build starts', FController.Build);
+  Status := FController.StatusText;
+  AssertTrue('the status names the running operation: ' + Status,
+    Pos('Building', Status) > 0);
+end;
+
+procedure TControllerTests.ShutdownStopsAnUnfinishedBuild;
+var
+  Runner: TFakeProcessRunner;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build starts', FController.Build);
+  Runner := FProcesses.LastRunner;
+  AssertTrue('the build is still running', Runner.IsRunning);
+
+  FController.Free;
+  FController := nil;
+
+  AssertEquals('shutdown asks the owned process to stop exactly once', 1,
+    Runner.StopRequests);
+  AssertFalse('shutdown waits for the process to leave the running state',
+    Runner.IsRunning);
+end;
+
+procedure TControllerTests.RealFpcBuildOfABrokenSourceBindsItsDiagnostic;
+var
+  Deadline: QWord;
+  Diagnostic: TCompilerDiagnostic;
+  DiagnosticRow, I: Integer;
+  SourceFile: string;
+  Toolchain: TFpcToolchain;
+begin
+  Toolchain := TFpcToolchainLocator.Find;
+  AssertTrue('locate a real FPC compiler: ' + Toolchain.ErrorReason,
+    Toolchain.IsValid);
+
+  FController.Free;
+  FOutputView := TTyOutputView.Create(FOutputSurfaceRef);
+  FController := TAppController.Create(
+    TTyEditorView.Create(FEditorSurfaceRef), FOutputView, FDialogsRef,
+    TFpcToolchainSource.Create, TProcessSessionFactory.Create,
+    ProductVersionForTests);
+
+  SourceFile := WriteSource('broken.lpr', 'program broken;'#13#10 +
+    'begin'#13#10'  NoSuchIdentifier := 1;'#13#10'end.'#13#10);
+  AssertTrue('open the broken source', FController.OpenFile(SourceFile));
+  AssertTrue('a real build starts', FController.Build);
+
+  Deadline := GetTickCount64 + RealBuildTimeoutMs;
+  while (FController.OperationState <> aosIdle) and
+    (GetTickCount64 < Deadline) do
+  begin
+    FController.Poll;
+    Sleep(RealBuildPollMs);
+  end;
+  AssertEquals('the real compiler exits within the build timeout',
+    Ord(aosIdle), Ord(FController.OperationState));
+  AssertTrue('a broken source fails to compile',
+    FController.LastExitCode <> 0);
+  AssertFalse('a failed build publishes no artifact',
+    FController.ArtifactAvailable);
+  AssertTrue('the published command names the located compiler: ' +
+    FOutputSurface.Rows[0], Pos(Toolchain.Executable,
+    FOutputSurface.Rows[0]) > 0);
+
+  DiagnosticRow := -1;
+  for I := 0 to FOutputView.RowCount - 1 do
+    if FOutputView.TryDiagnosticAt(I, Diagnostic) then
+    begin
+      AssertEquals('the compiler names the source by base name alone',
+        'broken.lpr', Diagnostic.FileName);
+      DiagnosticRow := I;
+    end;
+  AssertTrue('the real compiler output carries a located diagnostic',
+    DiagnosticRow >= 0);
+  AssertTrue('a base name is resolved against the build working directory',
+    FController.NavigateDiagnostic(DiagnosticRow));
+  AssertEquals('the caret lands on the offending line', 2,
+    FEditorSurface.CaretLine);
+  AssertEquals('the caret lands on the offending column', 2,
+    FEditorSurface.CaretColumn);
+  AssertTrue('the located source is the open document',
+    SameFileName(SourceFile, FController.Document.Path));
+end;
+
+initialization
+  RegisterTest(TControllerTests);
+
+end.

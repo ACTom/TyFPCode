@@ -13,13 +13,14 @@
     <BuildModes Count="1">
       <Item1 Name="Debug" Default="True"/>
     </BuildModes>
-    <RequiredPackages Count="4">
+    <RequiredPackages Count="5">
       <Item1><PackageName Value="atsynedit_package"/></Item1>
-      <Item2><PackageName Value="LCL"/></Item2>
-      <Item3><PackageName Value="FCL"/></Item3>
-      <Item4><PackageName Value="fpcunitconsolerunner"/></Item4>
+      <Item2><PackageName Value="tycontrols"/></Item2>
+      <Item3><PackageName Value="LCL"/></Item3>
+      <Item4><PackageName Value="FCL"/></Item4>
+      <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="8">
+    <Units Count="9">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -59,6 +60,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_build_run"/>
       </Unit7>
+      <Unit8>
+        <Filename Value="core/test_controller.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_controller"/>
+      </Unit8>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -67,7 +73,7 @@
       <Filename Value="tyfpcode.tests"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="core;../src/core;../src/build;../src/ui;../src/run;integration"/>
+      <OtherUnitFiles Value="core;../src/core;../src/build;../src/ui;../src/run;../src/app;integration"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/tests"/>
     </SearchPaths>
     <SyntaxOptions>
