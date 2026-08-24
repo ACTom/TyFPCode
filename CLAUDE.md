@@ -74,9 +74,11 @@ mean the application itself compiled**.
 
 ```
 app/          GUI program: tyfpcode.lpr, ui/tyfpcode.mainform.{pas,lfm}
-src/core/     document, toolchain locator, version
-src/build/    compiler diagnostics parser
-src/ui/       editor view — the ATSynEdit <-> document bridge
+src/core/     document, toolchain locator, process session, version
+src/build/    compiler diagnostics parser, direct-FPC build planner
+src/run/      local run planner
+src/ui/       editor view (ATSynEdit <-> document) and output view (TTyMemo)
+src/app/      TAppController — Open/Save/Build orchestration and its seams
 tests/core/   FPCUnit suites          tests/scripts/  PowerShell suites
 tools/        build, test, bootstrap, version allocation
 config/       version.json, dependencies.lock.json (tracked)
@@ -121,6 +123,9 @@ never modify them.
 - Keep interface `uses` minimal. In `src/core` and `src/build` it is `Classes`/`SysUtils`
   only, plus `Process` in the toolchain unit. The UI layer necessarily exposes more —
   `ATSynEdit`/`ATSynEdit_Carets` and — from Task 9's output view — `tyControls.Memo` in `src/ui`; the LCL and the wider `tyControls.*` set in `app/ui`.
+  `src/app` names `Classes`/`SysUtils` plus the `tyfpcode.*` units it orchestrates and
+  **nothing from the LCL** — `TAppController` must stay drivable headlessly, which is what
+  lets `tests/core/test_controller.pas` cover the whole Open/Save/Build policy.
   `Windows`, `BaseUnix`, and other OS units always go in `implementation`; that is what
   keeps `{$IFDEF WINDOWS}` out of consumers.
 
@@ -156,8 +161,8 @@ never modify them.
 **Versioning**
 
 `Major.Minor.Patch.Build`. `config/version.json` owns the first three; the Build
-counter lives in ignored `.state/build-counter.json` (currently 7, so the next
-allocation is `0.1.0.8`). Build is allocated **before** compiling, so a failed compile
+counter lives in ignored `.state/build-counter.json` (currently 8, so the next
+allocation is `0.1.0.9`). Build is allocated **before** compiling, so a failed compile
 consumes its number and keeps its log under `build/logs/`. Never hand-edit
 `build/generated/tyfpcode.version.inc`. Full policy: `VERSIONING.md`.
 
@@ -177,7 +182,7 @@ the feature commit. Run `git diff --check` before every commit.
 ## House style — cosmetic, but match it
 
 - **The Pascal sources contain zero comments.** Not one `//`, `{ }`, or `(* *)` across
-  ~2800 lines; every brace is a compiler directive. Intent lives in long identifiers,
+  ~6700 lines; every brace is a compiler directive. Intent lives in long identifiers,
   assertion messages, and exception strings. Follow this. If a line needs a comment to
   be understood, rename something instead.
 - `Ty` infix on product-owned types (`TTyDocument`, `ITyTextSurface`,
@@ -185,8 +190,11 @@ the feature commit. Run `git diff --check` before every commit.
   `TCompilerDiagnostic`).
 - `A`-prefixed parameters, unprefixed PascalCase locals, 2-space indent, ~80 columns.
 - Tests use real resources — real temp directories, real threads, real child processes,
-  real Win32 handles. The only test double in the repository is `TFakeTextSurface`.
-  Do not introduce a mocking framework.
+  real Win32 handles. Doubles are hand-written and few: `TFakeTextSurface`
+  (`tests/core/test_editor_binding.pas`), `TUnstoppableProcessSession`
+  (`tests/integration/test_build_run.pas`), and the four fakes in
+  `tests/core/test_controller.pas` that stand in for dialogs, the toolchain locator, and the
+  process factory. Do not introduce a mocking framework.
 - PowerShell: full cmdlet names, no aliases, full-word camelCase locals
   (`$temporaryPath`, not `$tmp`), approved-verb `Verb-TyFPCodeNoun` for shared library
   functions.
@@ -195,20 +203,18 @@ the feature commit. Run `git diff --check` before every commit.
 
 ## Traps
 
-- **A staged, uncommitted change is sitting in the worktree**: `.gitignore`
-  `build/` → `/build/`, implementing the open Task 8 ruling. A bare `git commit`,
-  `git add -A`, `git stash`, or `git reset` will lose it or fold it into an unrelated
-  commit. Commit with an explicit pathspec, or land that change first on its own.
-- **`app/tyfpcode.lpi` cannot see `src/build`.** Its `OtherUnitFiles` is
-  `ui;../src/core;../src/ui;../build/generated` — no `../src/build`. The tests project
-  has it; the application does not. Any new `src/build/*` unit will fail to compile
-  into the app until that line is edited. Task 9 of the plan now names the exact replacement
-  value under "Project registration (required)"; apply it there rather than ad hoc.
-- **The shipped GUI is an inert shell.** `app/` references no toolchain or diagnostics
-  unit. It does construct `TTyEditorView`, which pulls in `tyfpcode.core.document` — but
-  the five buttons have no `OnClick` and `BindDocument` is never called outside tests.
-  That is Tasks 8–10, not a defect — but nothing is user-visible yet, so do not treat the
-  running binary as evidence of behavior.
+- **Both project files pin their own unit search paths, and a new directory is invisible
+  until they are edited.** Task 9 set `app/tyfpcode.lpi` to
+  `ui;../src/core;../src/build;../src/run;../src/app;../src/ui;../build/generated` and
+  `tests/tyfpcode.tests.lpi` to
+  `core;../src/core;../src/build;../src/ui;../src/run;../src/app;integration`; the tests
+  project also gained the `tycontrols` package, because `src/ui/tyfpcode.ui.outputview.pas`
+  names `tyControls.Memo` in its interface. A suite that never links still reports green.
+- **Open, Save and Build are live; Run and Stop are not.** Since Task 9 the form owns a
+  `TAppController`, a 50 ms `TTimer` drives `Poll`, and the Open/Save/Build buttons work.
+  `FRunButton` and `FStopButton` are still forced `Enabled := False` in
+  `RefreshCommandState` — that is Task 10, not a defect. The form constructs exactly one
+  `TATSynEdit` (the Code View); Output/Problems is a `TTyMemo`.
 - **Check the binary's stamp before judging it.** `build/bin/tyfpcode.exe` currently
   reports `0.1.0.7` for git `8e7b7f1`; ask it with `build\bin\tyfpcode.exe --version`
   rather than assuming, and rebuild if HEAD has moved.
@@ -239,8 +245,8 @@ assertion; distinguish a fixture error from a valid RED; prove a regression test
 mutation — revert the fix, confirm RED, restore.
 
 The plan mandates a review checkpoint immediately after Task 8, before Build/Run UI
-integration, and says not to collapse checkpoints into one final review. Work is
-paused exactly there.
+integration, and says not to collapse checkpoints into one final review. That checkpoint
+was taken and Task 9 has landed; the next checkpoint is owed before Task 10.
 
 **Durable state goes in `docs/status/0.1.0-progress.md`, which is tracked.** The
 `.superpowers/sdd/` ledger is gitignored working scratch — useful inside a worktree,
