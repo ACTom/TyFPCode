@@ -184,6 +184,7 @@ type
     procedure SessionTruncationMarkerIsNeverRenderedAsOutput;
     procedure StatusReportsPathDirtyToolchainOperationAndProductVersion;
     procedure ShutdownStopsAnUnfinishedBuild;
+    procedure ShutdownOutlastsEscalationWithoutHoldingTheWindow;
     procedure RealFpcBuildOfABrokenSourceBindsItsDiagnostic;
   end;
 
@@ -1413,6 +1414,18 @@ begin
     FEditorSurface.CaretColumn);
   AssertTrue('the located source is the open document',
     SameFileName(SourceFile, FController.Document.Path));
+end;
+
+procedure TControllerTests.ShutdownOutlastsEscalationWithoutHoldingTheWindow;
+begin
+  AssertTrue('the backstop outlasts the escalation it guards',
+    ControllerShutdownDeadlineMs > ProcessStopRequestDeadlineMs +
+    ProcessStopForcedDeadlineMs);
+  AssertTrue('the backstop adds no more than a second to that escalation, ' +
+    'so closing never holds the window past the Not Responding threshold ' +
+    'on our own account',
+    ControllerShutdownDeadlineMs <= ProcessStopRequestDeadlineMs +
+    ProcessStopForcedDeadlineMs + 1000);
 end;
 
 initialization

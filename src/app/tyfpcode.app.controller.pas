@@ -11,6 +11,9 @@ uses
   tyfpcode.ui.editorview, tyfpcode.ui.outputview;
 
 const
+  ControllerShutdownMarginMs = QWord(500);
+  ControllerShutdownDeadlineMs = ProcessStopRequestDeadlineMs +
+    ProcessStopForcedDeadlineMs + ControllerShutdownMarginMs;
   AppMessageBuildNeedsDocument =
     'Open a Pascal source file before building.';
   AppMessageBuildWhileBusy =
@@ -135,7 +138,6 @@ type
 implementation
 
 const
-  ControllerShutdownDeadlineMs = QWord(6000);
   ControllerShutdownPollMs = 10;
   StatusFieldSeparator = '  |  ';
   UnitOutputFolderName = 'lib';
