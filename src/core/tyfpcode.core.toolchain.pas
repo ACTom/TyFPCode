@@ -8,6 +8,9 @@ interface
 uses
   Classes, SysUtils, Process;
 
+const
+  ProbeTimeoutMs = QWord(5000);
+
 type
   TFpcToolchain = record
     Executable: string;
@@ -26,7 +29,6 @@ type
 implementation
 
 const
-  ProbeTimeoutMs = QWord(5000);
   ProbePollMs = 10;
   ProbeCleanupReserveMs = QWord(200);
 

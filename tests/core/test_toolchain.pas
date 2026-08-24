@@ -8,6 +8,12 @@ uses
   Classes, SysUtils, Windows, fpcunit, testregistry,
   tyfpcode.core.toolchain, test_support;
 
+const
+  FakePidPollIntervalMs = 5;
+  FakePidWaitMarginMs = QWord(1000);
+  FakePidWaitMs = ProbeTimeoutMs - FakePidWaitMarginMs;
+  ProbeReportMarginMs = QWord(100);
+
 type
   TToolchainTests = class(TTestCase)
   private
@@ -124,11 +130,11 @@ var
   Deadline: QWord;
 begin
   APid := 0;
-  Deadline := GetTickCount64 + 2000;
+  Deadline := GetTickCount64 + FakePidWaitMs;
   repeat
     if FileExists(FPidFileName) and TryReadFakePid(APid) then
       Exit(True);
-    Sleep(5);
+    Sleep(FakePidPollIntervalMs);
   until GetTickCount64 >= Deadline;
   Result := False;
 end;
@@ -332,7 +338,7 @@ begin
       Windows.GetExitCodeProcess(ProcessHandle, ExitCode));
     AssertTrue('owned child is not still active', ExitCode <> STILL_ACTIVE);
     AssertTrue('five-second budget includes cleanup; elapsed=' +
-      IntToStr(Elapsed) + 'ms', Elapsed < 5100);
+      IntToStr(Elapsed) + 'ms', Elapsed < ProbeTimeoutMs + ProbeReportMarginMs);
   finally
     if ProcessHandle <> 0 then
     begin
