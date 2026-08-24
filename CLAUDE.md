@@ -216,8 +216,11 @@ the feature commit. Run `git diff --check` before every commit.
   `RefreshCommandState` — that is Task 10, not a defect. The form constructs exactly one
   `TATSynEdit` (the Code View); Output/Problems is a `TTyMemo`.
 - **Check the binary's stamp before judging it.** `build/bin/tyfpcode.exe` currently
-  reports `0.1.0.7` for git `8e7b7f1`; ask it with `build\bin\tyfpcode.exe --version`
-  rather than assuming, and rebuild if HEAD has moved.
+  reports `0.1.0.8` for git `734cc4b`; ask it with `build\bin\tyfpcode.exe --version`
+  rather than assuming, and rebuild if HEAD has moved. `tools/build.ps1` burns a
+  Build number on every run — to check only that the application still compiles,
+  invoke `lazbuild --pcp=build/lazarus-config --bm=Debug app/tyfpcode.lpi`
+  directly, which leaves the counter and the generated stamp alone.
 - `.gitignore` ignores `*.exe` and `*.res`. Test fixtures and smoke evidence must not
   rely on committing either, and a fresh clone has no `.res` for `{$R *.res}` until
   lazbuild regenerates it.
