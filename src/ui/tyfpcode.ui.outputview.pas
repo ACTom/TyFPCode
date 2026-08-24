@@ -24,6 +24,13 @@ type
     procedure ScrollToEnd;
   end;
 
+  TTyOutputOrigin = (tooStandardOutput, tooStandardError);
+
+  TTyOutputSplitState = record
+    PendingText: string;
+    SkipLineFeed: Boolean;
+  end;
+
   TTyOutputRow = record
     Text: string;
     HasDiagnostic: Boolean;
@@ -33,25 +40,25 @@ type
   TTyOutputView = class
   private
     FDiagnosticsEnabled: Boolean;
-    FPendingText: string;
     FRowCount: Integer;
     FRowLimit: Integer;
     FRows: array of TTyOutputRow;
-    FSkipLineFeed: Boolean;
+    FSplit: array[TTyOutputOrigin] of TTyOutputSplitState;
     FSurface: ITyOutputSurface;
     FTruncated: Boolean;
     procedure AttachSurface(const ASurface: ITyOutputSurface);
     procedure DropRows(AIndex, ACount: Integer);
     procedure EmitRow(const AText: string);
     procedure EnforceRowLimit;
-    procedure FlushPendingRow;
+    procedure FlushPendingRow(AOrigin: TTyOutputOrigin);
     procedure SetRowLimit(AValue: Integer);
   public
     constructor Create(AMemo: TTyMemo); overload;
     constructor Create(const ASurface: ITyOutputSurface); overload;
     destructor Destroy; override;
     procedure AppendLine(const AText: string);
-    procedure AppendText(const AText: UTF8String);
+    procedure AppendText(const AText: UTF8String;
+      AOrigin: TTyOutputOrigin);
     procedure Clear;
     procedure Flush;
     function TryDiagnosticAt(AIndex: Integer;
@@ -191,11 +198,16 @@ begin
 end;
 
 procedure TTyOutputView.Clear;
+var
+  Origin: TTyOutputOrigin;
 begin
   SetLength(FRows, 0);
   FRowCount := 0;
-  FPendingText := '';
-  FSkipLineFeed := False;
+  for Origin := Low(TTyOutputOrigin) to High(TTyOutputOrigin) do
+  begin
+    FSplit[Origin].PendingText := '';
+    FSplit[Origin].SkipLineFeed := False;
+  end;
   FTruncated := False;
   FSurface.Clear;
 end;
@@ -256,12 +268,12 @@ begin
   EnforceRowLimit;
 end;
 
-procedure TTyOutputView.FlushPendingRow;
+procedure TTyOutputView.FlushPendingRow(AOrigin: TTyOutputOrigin);
 var
   Pending: string;
 begin
-  Pending := FPendingText;
-  FPendingText := '';
+  Pending := FSplit[AOrigin].PendingText;
+  FSplit[AOrigin].PendingText := '';
   EmitRow(Pending);
 end;
 
@@ -277,7 +289,8 @@ begin
   FSurface.ScrollToEnd;
 end;
 
-procedure TTyOutputView.AppendText(const AText: UTF8String);
+procedure TTyOutputView.AppendText(const AText: UTF8String;
+  AOrigin: TTyOutputOrigin);
 var
   BreakAt, Cursor, Last: Integer;
   Source: string;
@@ -291,9 +304,9 @@ begin
   try
     while Cursor <= Last do
     begin
-      if FSkipLineFeed then
+      if FSplit[AOrigin].SkipLineFeed then
       begin
-        FSkipLineFeed := False;
+        FSplit[AOrigin].SkipLineFeed := False;
         if Source[Cursor] = #10 then
         begin
           Inc(Cursor);
@@ -304,11 +317,12 @@ begin
       while (BreakAt <= Last) and (Source[BreakAt] <> #10) and
         (Source[BreakAt] <> #13) do
         Inc(BreakAt);
-      FPendingText := FPendingText + Copy(Source, Cursor, BreakAt - Cursor);
+      FSplit[AOrigin].PendingText := FSplit[AOrigin].PendingText +
+        Copy(Source, Cursor, BreakAt - Cursor);
       if BreakAt > Last then
         Break;
-      FSkipLineFeed := Source[BreakAt] = #13;
-      FlushPendingRow;
+      FSplit[AOrigin].SkipLineFeed := Source[BreakAt] = #13;
+      FlushPendingRow(AOrigin);
       Cursor := BreakAt + 1;
     end;
   finally
@@ -318,11 +332,15 @@ begin
 end;
 
 procedure TTyOutputView.Flush;
+var
+  Origin: TTyOutputOrigin;
 begin
-  FSkipLineFeed := False;
-  if FPendingText = '' then
-    Exit;
-  FlushPendingRow;
+  for Origin := Low(TTyOutputOrigin) to High(TTyOutputOrigin) do
+  begin
+    FSplit[Origin].SkipLineFeed := False;
+    if FSplit[Origin].PendingText <> '' then
+      FlushPendingRow(Origin);
+  end;
 end;
 
 function TTyOutputView.TryDiagnosticAt(AIndex: Integer;

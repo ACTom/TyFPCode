@@ -172,6 +172,7 @@ type
     procedure CloseIsRefusedWhenTheUserCancels;
     procedure OutputViewJoinsALineSplitAcrossTwoChunks;
     procedure OutputViewKeepsACarriageReturnPairSplitAcrossTwoChunks;
+    procedure OutputViewKeepsHalfLinesOfTwoStreamsApart;
     procedure OutputViewBoundsItsOwnRetentionWithItsOwnMarker;
     procedure SessionTruncationMarkerIsNeverRenderedAsOutput;
     procedure StatusReportsPathDirtyToolchainOperationAndProductVersion;
@@ -1091,11 +1092,12 @@ end;
 
 procedure TControllerTests.OutputViewJoinsALineSplitAcrossTwoChunks;
 begin
-  FOutputView.AppendText(UTF8String('Compiling hel'));
+  FOutputView.AppendText(UTF8String('Compiling hel'), tooStandardOutput);
   AssertEquals('an unterminated fragment is not yet a row', 0,
     FOutputSurface.Rows.Count);
 
-  FOutputView.AppendText(UTF8String('lo.lpr'#13#10'Linking hello.exe'#13#10));
+  FOutputView.AppendText(
+    UTF8String('lo.lpr'#13#10'Linking hello.exe'#13#10), tooStandardOutput);
 
   AssertEquals('the two fragments become one row and no more', 2,
     FOutputSurface.Rows.Count);
@@ -1108,17 +1110,36 @@ end;
 procedure TControllerTests.
   OutputViewKeepsACarriageReturnPairSplitAcrossTwoChunks;
 begin
-  FOutputView.AppendText(UTF8String('first'#13));
+  FOutputView.AppendText(UTF8String('first'#13), tooStandardOutput);
   AssertEquals('a carriage return ends the row on its own', 1,
     FOutputSurface.Rows.Count);
 
-  FOutputView.AppendText(UTF8String(#10'second'#13#10));
+  FOutputView.AppendText(UTF8String(#10'second'#13#10), tooStandardOutput);
 
   AssertEquals('the line feed that opens the next chunk starts no row', 2,
     FOutputSurface.Rows.Count);
   AssertEquals('the row closed by the carriage return is intact', 'first',
     FOutputSurface.Rows[0]);
   AssertEquals('the next row carries no leading remnant', 'second',
+    FOutputSurface.Rows[1]);
+end;
+
+procedure TControllerTests.OutputViewKeepsHalfLinesOfTwoStreamsApart;
+begin
+  FOutputView.AppendText(UTF8String('out hal'), tooStandardOutput);
+  FOutputView.AppendText(UTF8String('err hal'), tooStandardError);
+  AssertEquals('neither half line is a row yet', 0,
+    FOutputSurface.Rows.Count);
+
+  FOutputView.AppendText(UTF8String('f one'#13#10), tooStandardOutput);
+  FOutputView.AppendText(UTF8String('f two'#13#10), tooStandardError);
+  FOutputView.Flush;
+
+  AssertEquals('each stream closes exactly one row', 2,
+    FOutputSurface.Rows.Count);
+  AssertEquals('the standard output halves join each other', 'out half one',
+    FOutputSurface.Rows[0]);
+  AssertEquals('the standard error halves join each other', 'err half two',
     FOutputSurface.Rows[1]);
 end;
 

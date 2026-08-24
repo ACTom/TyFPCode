@@ -568,7 +568,10 @@ procedure TAppController.HandleChunk(Sender: TObject; const AText: UTF8String;
 begin
   if AText = ProcessTruncationMarker then
     Exit;
-  FOutputView.AppendText(AText);
+  if AIsStdErr then
+    FOutputView.AppendText(AText, tooStandardError)
+  else
+    FOutputView.AppendText(AText, tooStandardOutput);
 end;
 
 procedure TAppController.HandleExit(Sender: TObject; AExitCode: Integer);
