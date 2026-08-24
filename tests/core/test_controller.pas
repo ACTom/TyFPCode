@@ -160,6 +160,7 @@ type
     procedure BuildSavesDirtyContentBeforePlanning;
     procedure BuildIsRefusedWhileAnotherBuildRuns;
     procedure BuildPublishesTheExactCommandAndKeepsRawOutput;
+    procedure BuildClearsTheOutputAndDiagnosticsOfThePreviousBuild;
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
     procedure ArtifactPublishesOnlyOnExitZeroWithAnExistingFile;
     procedure CloseIsRefusedWhenTheUserCancels;
@@ -794,6 +795,36 @@ begin
   AssertEquals('a carriage return never becomes its own row',
     'Compiling hello.lpr',
     FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+end;
+
+procedure TControllerTests.BuildClearsTheOutputAndDiagnosticsOfThePreviousBuild;
+var
+  StaleRow: Integer;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the first build starts', FController.Build);
+  FProcesses.LastRunner.QueueChunk(UTF8String(
+    DiagnosticLine(SourcePath('hello.lpr'), 3, 5, 'Identifier not found') +
+    #13#10 + 'Compiling hello.lpr'#13#10));
+  FProcesses.LastRunner.QueueExit(1);
+  DrainController;
+  StaleRow := 1;
+  AssertTrue('the first build leaves a navigable diagnostic behind',
+    FController.NavigateDiagnostic(StaleRow));
+  AssertTrue('the first build leaves output behind',
+    FOutputSurface.Rows.Count > 1);
+
+  AssertTrue('the second build starts', FController.Build);
+
+  AssertEquals('a new build starts from an empty output view', 1,
+    FOutputSurface.Rows.Count);
+  AssertEquals('no row of the previous build survives', -1,
+    FOutputSurface.Rows.IndexOf('Compiling hello.lpr'));
+  AssertTrue('the new command row is the published command',
+    Pos(FakeCompilerPath, FOutputSurface.Rows[0]) > 0);
+  AssertFalse('no diagnostic of the previous build survives',
+    FController.NavigateDiagnostic(StaleRow));
 end;
 
 procedure TControllerTests.DiagnosticActivationNavigatesOnlyTheActiveSource;
