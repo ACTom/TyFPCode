@@ -691,6 +691,8 @@ begin
   AssertFalse('Build stays unavailable', FController.CanBuild);
   AssertEquals('no process is created', 0, FProcesses.CreatedCount);
   AssertEquals('the refusal is explained once', 1, FDialogs.Messages.Count);
+  AssertEquals('the refusal names the unsupported encoding',
+    AppMessageReadOnlyEncoding, FDialogs.Messages[0]);
   AssertEquals('idle after a refused build', Ord(aosIdle),
     Ord(FController.OperationState));
 end;
@@ -706,10 +708,16 @@ begin
   AssertFalse('mixed line endings block saving', FController.Document.CanSave);
   FDialogs.Messages.Clear;
 
+  AssertFalse('Build is unavailable for content that cannot be saved',
+    FController.CanBuild);
   AssertFalse('unsaved content that cannot be saved is not built',
     FController.Build);
   AssertEquals('no process is created', 0, FProcesses.CreatedCount);
   AssertEquals('the refusal is explained once', 1, FDialogs.Messages.Count);
+  AssertEquals('the refusal names the line endings, not a failed write',
+    AppMessageMixedLineEndings, FDialogs.Messages[0]);
+  AssertEquals('the file on disk is untouched',
+    'unit mixed;'#10'interface'#13#10'implementation', ReadSource('mixed.pas'));
 end;
 
 procedure TControllerTests.BuildRefusesWithoutAToolchain;

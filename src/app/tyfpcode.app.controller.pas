@@ -514,11 +514,6 @@ begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
   end;
-  if FDocument.Modified and not FDocument.CanSave then
-  begin
-    FDialogs.ReportMessage(AppMessageMixedLineEndings);
-    Exit;
-  end;
   if FDocument.Modified and not Save then
     Exit;
   if not ResolveToolchain(Toolchain) then
