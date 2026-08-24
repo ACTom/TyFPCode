@@ -162,6 +162,7 @@ type
     procedure BuildPublishesTheExactCommandAndKeepsRawOutput;
     procedure BuildClearsTheOutputAndDiagnosticsOfThePreviousBuild;
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
+    procedure PollFeedsOutputBeforeItTransitionsOnExit;
     procedure ArtifactPublishesOnlyOnExitZeroWithAnExistingFile;
     procedure SaveAsWritesTheChosenPathAndFollowsIt;
     procedure SaveAsCancelledByTheUserWritesNothing;
@@ -874,6 +875,31 @@ begin
     FController.NavigateDiagnostic(PlainRow));
   AssertFalse('a row outside the output is not a diagnostic',
     FController.NavigateDiagnostic(FOutputSurface.Rows.Count + 5));
+end;
+
+procedure TControllerTests.PollFeedsOutputBeforeItTransitionsOnExit;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build starts', FController.Build);
+  FProcesses.LastRunner.QueueChunk(UTF8String(
+    'Compiling hello.lpr'#13#10'aborted without a final newline'));
+  FProcesses.LastRunner.QueueExit(3);
+
+  FController.Poll;
+
+  AssertEquals('one poll observes the exit', Ord(aosIdle),
+    Ord(FController.OperationState));
+  AssertEquals('the observed exit code is kept', 3, FController.LastExitCode);
+  AssertEquals('the terminated line reached the view', 'Compiling hello.lpr',
+    FOutputSurface.Rows[1]);
+  AssertEquals('the unterminated tail is flushed by the transition',
+    'aborted without a final newline', FOutputSurface.Rows[2]);
+  AssertEquals('the completion line is written after every output row',
+    'Build finished with exit code 3',
+    FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+  AssertEquals('the view holds the command, the output and the completion', 4,
+    FOutputSurface.Rows.Count);
 end;
 
 procedure TControllerTests.ArtifactPublishesOnlyOnExitZeroWithAnExistingFile;
