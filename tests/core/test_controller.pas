@@ -167,6 +167,8 @@ type
     procedure SaveAsCancelledByTheUserWritesNothing;
     procedure SaveAsOverExistingTargetInvalidatesTheArtifact;
     procedure CloseIsRefusedWhenTheUserCancels;
+    procedure OutputViewJoinsALineSplitAcrossTwoChunks;
+    procedure OutputViewKeepsACarriageReturnPairSplitAcrossTwoChunks;
     procedure OutputViewBoundsItsOwnRetentionWithItsOwnMarker;
     procedure SessionTruncationMarkerIsNeverRenderedAsOutput;
     procedure StatusReportsPathDirtyToolchainOperationAndProductVersion;
@@ -979,6 +981,39 @@ begin
   AssertTrue('an approved close proceeds', FController.CanClose);
   AssertEquals('the approved close writes the file', 'unit edited;',
     ReadSource('first.pas'));
+end;
+
+procedure TControllerTests.OutputViewJoinsALineSplitAcrossTwoChunks;
+begin
+  FOutputView.AppendText(UTF8String('Compiling hel'));
+  AssertEquals('an unterminated fragment is not yet a row', 0,
+    FOutputSurface.Rows.Count);
+
+  FOutputView.AppendText(UTF8String('lo.lpr'#13#10'Linking hello.exe'#13#10));
+
+  AssertEquals('the two fragments become one row and no more', 2,
+    FOutputSurface.Rows.Count);
+  AssertEquals('the fragments are joined in order', 'Compiling hello.lpr',
+    FOutputSurface.Rows[0]);
+  AssertEquals('the following whole line is its own row',
+    'Linking hello.exe', FOutputSurface.Rows[1]);
+end;
+
+procedure TControllerTests.
+  OutputViewKeepsACarriageReturnPairSplitAcrossTwoChunks;
+begin
+  FOutputView.AppendText(UTF8String('first'#13));
+  AssertEquals('a carriage return ends the row on its own', 1,
+    FOutputSurface.Rows.Count);
+
+  FOutputView.AppendText(UTF8String(#10'second'#13#10));
+
+  AssertEquals('the line feed that opens the next chunk starts no row', 2,
+    FOutputSurface.Rows.Count);
+  AssertEquals('the row closed by the carriage return is intact', 'first',
+    FOutputSurface.Rows[0]);
+  AssertEquals('the next row carries no leading remnant', 'second',
+    FOutputSurface.Rows[1]);
 end;
 
 procedure TControllerTests.OutputViewBoundsItsOwnRetentionWithItsOwnMarker;
