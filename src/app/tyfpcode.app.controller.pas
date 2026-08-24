@@ -576,7 +576,7 @@ procedure TAppController.CompleteOperation;
 begin
   FExitObserved := False;
   FOutputView.Flush;
-  FBuildSucceeded := FLastExitCode = 0;
+  FBuildSucceeded := (FOperationState = aosBuilding) and (FLastExitCode = 0);
   FOutputView.AppendLine(CompletionText(FOperationState, FLastExitCode));
   FOperationState := aosIdle;
   ReleaseRunner;
