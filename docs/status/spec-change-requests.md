@@ -1,12 +1,26 @@
-# Spec change requests — pending customer approval
+# Spec change requests
 
 The product-design spec is the approved baseline and is changed by customer decision, not
 during implementation. The 2026-08-23 review
 ([`2026-08-23-spec-plan-review.md`](2026-08-23-spec-plan-review.md)) produced five findings
 that cannot be resolved in the plan layer because they are defects in the spec itself.
 
-Each request below gives the exact current text, the proposed replacement, and why. Nothing
-here has been applied. Findings 1–7 and 10 needed no spec change and are already in the plan
+| Request | Status |
+| --- | --- |
+| SCR-1 | **Applied** 2026-08-24, commit `215a40c` |
+| SCR-2 | **Pending customer approval** |
+| SCR-3 | **Applied** 2026-08-24, commit `215a40c` |
+| SCR-4 | **Pending customer approval** |
+| SCR-5 | **Pending customer approval** |
+
+**The approving decision.** On 2026-08-24 the customer approved SCR-1 and SCR-3
+specifically, and only those two, as a named exception to the standing rule that the spec is
+not edited during implementation. SCR-2, SCR-4 and SCR-5 were not approved, and the spec text
+they name is untouched. No agent may apply them without a further decision recorded here.
+
+Each request below gives the exact current text, the proposed replacement, and why. An
+applied request is retained in full rather than deleted: its text is the record of what was
+changed and why. Findings 1–7 and 10 needed no spec change and are already in the plan
 and roadmap. Finding 11 is resolved in the roadmap layer only: Deploy and `tyfpcode-cli` now
 have owning version lines, but neither has an owning §31 slice in the spec — raised below as
 SCR-5.
@@ -14,6 +28,23 @@ SCR-5.
 ---
 
 ## SCR-1 — §7.4 and §25.4 record a verified fact that is false
+
+**Status: applied 2026-08-24, commit `215a40c`.** The finding was independently re-verified
+against `D:\Projects\atSynedit` at `f7d0a98f1c21dbb06b132171cf760db9995028f1` before the spec
+was touched: `FOnChangeDetailed` fires at `atsynedit/atsynedit_carets.inc:1296` inside
+`TATSynEdit.UpdateCaretsAndMarkersOnEditing`, which has thirteen callers — `atsynedit.pas:9436`
+plus twelve in `atsynedit_cmd_editing.inc` — and the event type at `atsynedit.pas:479` carries
+four `TPoint` values and no text.
+
+**Re-derivation, as recorded in the spec.** Both patch items survive. The four-`TPoint` payload
+plus a pre-read of the affected range is **not** sufficient: every call site mutates `TATStrings`
+*before* calling `UpdateCaretsAndMarkersOnEditing` — `atsynedit_cmd_editing.inc:406` runs
+`St.TextDeleteLeft` first, `:143` runs `St.TextInsert`/`St.TextReplaceRange` first — so a handler
+has no pre-edit moment in which to read the range it is later told about, and exact deleted text
+is still required. Item 1 survives on a second ground the false absence had masked:
+`OnChangeDetailed` is a single-subscriber property with no attach/detach lifetime handling, and
+has no buffer-level equivalent on `TATStrings`. The §15.8 gate item was kept and re-pointed at
+measuring the real payload rather than at discovering whether an event exists.
 
 **Severity:** high. This one is a factual error in the section whose entire purpose is to
 hold verified facts, and two work items are scoped against it.
@@ -60,6 +91,8 @@ affected range is sufficient (which would shrink the patch) or not.
 
 ## SCR-2 — §25.4 patch item 4 is priced as a small patch and is not one
 
+**Status: pending customer approval — not applied.**
+
 **Severity:** high for estimation; low for shipping risk, because G0-B gates it.
 
 **Current — spec line 1846 (§25.4):**
@@ -94,6 +127,21 @@ rather than inheriting the silent accessors.
 ---
 
 ## SCR-3 — the license obligation is assigned to Gate 0 but is not one of its gates
+
+**Status: applied 2026-08-24, commit `215a40c`.** G0-G was added to §31.3 after G0-F and before
+the closing "Gate 0 failure is a design signal" paragraph; that paragraph is set-level, so it
+still reads correctly for the whole set and G0-F was left exactly as it was. §34.11 and §35.10
+now both cite Gate G0-G by letter and both fire it before the first externally distributed
+binary, replacing §34.11's weaker "before a large fork is imported" trigger. `docs/README.md`'s
+gate index was widened to G0-A…G0-G. The spec spells it "license" throughout, so the gate
+heading does too.
+
+**§36.6 was deliberately left alone.** Its list is the first increment's prerequisites, and
+`0.1.0.x` is not externally distributed; naming G0-G there would contradict the trigger this
+same edit just harmonized. G0-G is owned by §31.18's 1.0 blocker, not by the first increment.
+
+**Still unresolved, still worth a customer answer:** the spec records neither TyControls' nor
+ATSynEdit's own license. G0-G requires that they be determined; it does not supply them.
 
 **Severity:** high. It is a stated 1.0 blocker with no gradable exit criterion.
 
@@ -142,6 +190,8 @@ records neither, and neither appears in the §34.11 licensing decision.
 
 ## SCR-4 — two governed-looking Profile names sit outside the canonical namespace
 
+**Status: pending customer approval — not applied.**
+
 **Severity:** medium. A settings-schema implementer will bind the wrong type.
 
 **The gap.** §35.4 is headed "Canonical Profile namespace", contains exactly seven rows, and
@@ -169,6 +219,8 @@ Either way, qualify line 2707's field as `ShellProfileId`.
 ---
 
 ## SCR-5 — Deploy and `tyfpcode-cli` have owning version lines but no owning §31 slice
+
+**Status: pending customer approval — not applied.**
 
 **Severity:** medium. Roadmap-side is closed; the spec-side allocation is not.
 
