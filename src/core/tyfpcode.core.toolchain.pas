@@ -31,6 +31,7 @@ implementation
 const
   ProbePollMs = 10;
   ProbeCleanupReserveMs = QWord(200);
+  ProbeForcedStopDeadlineMs = QWord(3000);
 
 function TFpcToolchain.IsValid: Boolean;
 begin
@@ -75,6 +76,7 @@ procedure StopTimedOutProbe(AProbe: TProcess; const AParameter: string;
   ADeadline: QWord; var AOutput: RawByteString; out AError: string);
 var
   CleanupExceededBudget, ProcessStopped, TerminationAccepted: Boolean;
+  ForcedDeadline: QWord;
 begin
   TerminationAccepted := AProbe.Terminate(1);
   ProcessStopped := False;
@@ -88,7 +90,8 @@ begin
   until ProcessStopped or (GetTickCount64 >= ADeadline);
 
   CleanupExceededBudget := not ProcessStopped;
-  while not ProcessStopped do
+  ForcedDeadline := GetTickCount64 + ProbeForcedStopDeadlineMs;
+  while (not ProcessStopped) and (GetTickCount64 < ForcedDeadline) do
   begin
     if not TerminationAccepted then
       TerminationAccepted := AProbe.Terminate(1);
