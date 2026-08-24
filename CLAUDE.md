@@ -36,31 +36,37 @@ tests\scripts\test-version.ps1
 tests\scripts\test-bootstrap.ps1
 ```
 
-### Environment blocker — read this before diagnosing a build failure
+### The shell is Windows PowerShell 5.1 — keep it that way
 
 **`pwsh` (PowerShell 7) is not installed on this machine.** Verified: no
 `C:\Program Files\PowerShell`, no `PowerShellCore` registry key, `where.exe pwsh`
-returns nothing. The available shell is Windows PowerShell 5.1 (Desktop, .NET Framework).
+returns nothing. The available shell is Windows PowerShell 5.1 (Desktop, .NET Framework
+4.8). Invoke everything as
+`powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\<script>.ps1`.
 
-That breaks **the build only**. `tools/prepare-version.ps1:41` calls the 3-argument
-`[System.IO.File]::Move($src, $dst, $true)` overload, which is .NET Core 3.0+ only; 5.1
-exposes `Move(string, string)` alone and the call throws. `Write-AtomicText` is on the
-unconditional path, so `tools/build.ps1` cannot allocate a version. Note that bootstrap
-has already run lazbuild five times to register packages by then — **seeing lazbuild
-output does not mean you cleared the blocker**; only the application compile at
-`tools/build.ps1:29` is unreachable.
+This used to block the build. It no longer does: rulings 15 and 16 in
+`docs/status/0.1.0-progress.md` made the scripts 5.1-compatible, and `tools/build.ps1`,
+`tools/test.ps1`, `tests/scripts/test-version.ps1` and `tests/scripts/test-bootstrap.ps1`
+all run to completion here. Do not reintroduce a PowerShell 7 dependency — nothing
+declares `#requires -Version 7`, so such a dependency fails at the call site, deep in a
+run, rather than at the top of the script. Two APIs are the known traps, both already
+removed:
 
-`tools/test.ps1` is unaffected: it never calls `prepare-version.ps1` and nothing in its
-chain uses a Core-only API. It runs to completion under 5.1 — 33 tests, exit 0. Use it.
-`tests/scripts/test-version.ps1` does require `pwsh`; it calls
-`Get-Command pwsh -CommandType Application`, which throws under `$ErrorActionPreference = 'Stop'`.
+- `[System.IO.File]::Move($source, $destination, $overwrite)` — the 3-argument overload is
+  .NET Core 3.0+ only. `tools/prepare-version.ps1` uses `[System.IO.File]::Replace` with
+  `[NullString]::Value` when the destination exists and 2-argument `Move` when it does not.
+  A bare `$null` in place of `[NullString]::Value` fails: PowerShell converts it to an
+  empty string and `Replace` rejects the path.
+- `ProcessStartInfo.ArgumentList` — does not exist on .NET Framework. `tests/scripts/`
+  builds the child command line with a local `ConvertTo-ProcessArgumentString` helper that
+  applies the `CommandLineToArgvW` quoting rules, so the spaced-path mandate still holds.
 
-No script declares `#requires -Version 7`. Builds `0.1.0.1`–`0.1.0.6` were produced
-while `pwsh` was present, so those logs are genuine — the dependency simply went away.
+Builds `0.1.0.1`–`0.1.0.6` were produced while `pwsh` was present; those logs are genuine.
+Build `0.1.0.7` is the first produced under 5.1.
 
-Check this before reading a failure as a code defect. Fixing it is a choice between
-installing PowerShell 7 and making the scripts 5.1-compatible; that decision has not
-been made, so do not silently rewrite the scripts.
+One thing bootstrap can still hide: it runs lazbuild five times to register packages
+before the application compile at `tools/build.ps1:29` — **seeing lazbuild output does not
+mean the application itself compiled**.
 
 `lazbuild.exe` is present at `C:\lazarus\lazbuild.exe`; FPC is 3.2.2 for x86_64-win64.
 
@@ -141,16 +147,17 @@ never modify them.
 - Paths containing spaces are an asserted requirement: `Join-Path` always,
   `-LiteralPath` on `Test-Path`/`Get-Content`/`Remove-Item` — the target convention, with
   four sites still missing it (`tools/bootstrap-dependencies.ps1:14,17`,
-  `tests/scripts/test-bootstrap.ps1:32,73`) — and `ProcessStartInfo.ArgumentList` for
-  arguments. Fixtures deliberately use a temp root
-  with spaces and a binary named `fake lazbuild.exe`.
+  `tests/scripts/test-bootstrap.ps1:32,73`) — and, for child-process arguments,
+  `ConvertTo-ProcessArgumentString` in `tests/scripts/test-version.ps1` rather than
+  `ProcessStartInfo.ArgumentList`, which .NET Framework does not have. Fixtures
+  deliberately use a temp root with spaces and a binary named `fake lazbuild.exe`.
 - Hand-rolled `Assert-Equal`/`Assert-Throws` per script. No Pester. Keep it that way.
 
 **Versioning**
 
 `Major.Minor.Patch.Build`. `config/version.json` owns the first three; the Build
-counter lives in ignored `.state/build-counter.json` (currently 6, so the next
-allocation is `0.1.0.7`). Build is allocated **before** compiling, so a failed compile
+counter lives in ignored `.state/build-counter.json` (currently 7, so the next
+allocation is `0.1.0.8`). Build is allocated **before** compiling, so a failed compile
 consumes its number and keeps its log under `build/logs/`. Never hand-edit
 `build/generated/tyfpcode.version.inc`. Full policy: `VERSIONING.md`.
 
@@ -202,8 +209,9 @@ the feature commit. Run `git diff --check` before every commit.
   the five buttons have no `OnClick` and `BindDocument` is never called outside tests.
   That is Tasks 8–10, not a defect — but nothing is user-visible yet, so do not treat the
   running binary as evidence of behavior.
-- **The binary on disk is stale.** `build/bin/tyfpcode.exe` is stamped git revision
-  `cf20ec2` / version `0.1.0.6`; HEAD is two commits later. Rebuild before judging it.
+- **Check the binary's stamp before judging it.** `build/bin/tyfpcode.exe` currently
+  reports `0.1.0.7` for git `8e7b7f1`; ask it with `build\bin\tyfpcode.exe --version`
+  rather than assuming, and rebuild if HEAD has moved.
 - `.gitignore` ignores `*.exe` and `*.res`. Test fixtures and smoke evidence must not
   rely on committing either, and a fresh clone has no `.res` for `{$R *.res}` until
   lazbuild regenerates it.
