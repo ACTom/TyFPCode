@@ -192,9 +192,11 @@ the feature commit. Run `git diff --check` before every commit.
 - Tests use real resources — real temp directories, real threads, real child processes,
   real Win32 handles. Doubles are hand-written and few: `TFakeTextSurface`
   (`tests/core/test_editor_binding.pas`), `TUnstoppableProcessSession`
-  (`tests/integration/test_build_run.pas`), and the four fakes in
-  `tests/core/test_controller.pas` that stand in for dialogs, the toolchain locator, and the
-  process factory. Do not introduce a mocking framework.
+  (`tests/integration/test_build_run.pas`), and the fakes in
+  `tests/core/test_controller.pas` that stand in for dialogs, the output surface, the toolchain
+  locator, and the process factory — declared in that unit's *interface* so
+  `tests/integration/test_controller_build.pas` can reuse them while driving a real FPC. Do not
+  introduce a mocking framework.
 - PowerShell: full cmdlet names, no aliases, full-word camelCase locals
   (`$temporaryPath`, not `$tmp`), approved-verb `Verb-TyFPCodeNoun` for shared library
   functions.
