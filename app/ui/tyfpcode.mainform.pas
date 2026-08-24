@@ -254,7 +254,7 @@ end;
 
 procedure TMainForm.FormCloseQuery(Sender: TObject; var CanClose: Boolean);
 begin
-  CanClose := FController.CanClose;
+  CanClose := FController.ConfirmClose;
 end;
 
 procedure TMainForm.RefreshCommandState;

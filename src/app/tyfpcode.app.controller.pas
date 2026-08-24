@@ -113,9 +113,9 @@ type
     destructor Destroy; override;
     function Build: Boolean;
     function CanBuild: Boolean;
-    function CanClose: Boolean;
     function CanOpen: Boolean;
     function CanSave: Boolean;
+    function ConfirmClose: Boolean;
     function NavigateDiagnostic(ARow: Integer): Boolean;
     function OpenFile: Boolean; overload;
     function OpenFile(const APath: string): Boolean; overload;
@@ -359,7 +359,7 @@ begin
   end;
 end;
 
-function TAppController.CanClose: Boolean;
+function TAppController.ConfirmClose: Boolean;
 begin
   Result := ApproveDiscardingChanges;
 end;

@@ -1070,20 +1070,21 @@ procedure TControllerTests.CloseIsRefusedWhenTheUserCancels;
 begin
   WriteSource('first.pas', 'unit first;');
   AssertTrue('open the file', FController.OpenFile(SourcePath('first.pas')));
-  AssertTrue('a clean document closes without a prompt', FController.CanClose);
+  AssertTrue('a clean document closes without a prompt',
+    FController.ConfirmClose);
   AssertEquals('a clean document is never questioned', 0,
     FDialogs.UnsavedPrompts);
 
   FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
   FDialogs.UnsavedChoice := tucCancel;
-  AssertFalse('a cancelled prompt refuses the close', FController.CanClose);
+  AssertFalse('a cancelled prompt refuses the close', FController.ConfirmClose);
   AssertEquals('the file on disk is untouched', 'unit first;',
     ReadSource('first.pas'));
   AssertTrue('the edit survives a cancelled close',
     FController.Document.Modified);
 
   FDialogs.UnsavedChoice := tucSave;
-  AssertTrue('an approved close proceeds', FController.CanClose);
+  AssertTrue('an approved close proceeds', FController.ConfirmClose);
   AssertEquals('the approved close writes the file', 'unit edited;',
     ReadSource('first.pas'));
 end;
