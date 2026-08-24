@@ -81,7 +81,7 @@ is enumerated across §30.2–§30.10 rather than formally defined. Build Contex
 | Creation (§28A) and Documentation (§28B) platforms | §28 |
 | Performance and runtime diagnostics | §29 |
 | The nine Golden Journeys that define "complete" | §30 |
-| Gate 0 (G0-A…G0-F), slices S1–S7, quality gates | §31 |
+| Gate 0 (G0-A…G0-G), slices S1–S7, quality gates | §31 |
 | Application lifecycle, distribution, product operations | §32 |
 | Lazarus / Delphi / Visual Studio feature audit | §33 |
 | Per-file Lazarus reuse and license ledger | §34 |
