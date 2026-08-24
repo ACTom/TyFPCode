@@ -82,6 +82,7 @@ type
   private
     FArtifactPath: string;
     FBuildSucceeded: Boolean;
+    FBuiltVersion: QWord;
     FDialogs: ITyAppDialogs;
     FDocument: TTyDocument;
     FEditorView: TTyEditorView;
@@ -123,6 +124,7 @@ type
     procedure Poll;
     property ArtifactAvailable: Boolean read GetArtifactAvailable;
     property ArtifactPath: string read FArtifactPath;
+    property BuiltVersion: QWord read FBuiltVersion;
     property Document: TTyDocument read FDocument;
     property LastExitCode: Integer read FLastExitCode;
     property OperationState: TAppOperationState read FOperationState;
@@ -381,6 +383,7 @@ begin
   FDocument := Loaded;
   FBuildSucceeded := False;
   FArtifactPath := '';
+  FBuiltVersion := 0;
   FLastExitCode := 0;
   FOutputView.DiagnosticsEnabled := False;
   FOutputView.Clear;
@@ -485,6 +488,7 @@ begin
   end;
   FBuildSucceeded := False;
   FArtifactPath := '';
+  FBuiltVersion := 0;
   Result := True;
 end;
 
@@ -530,6 +534,7 @@ begin
 
   FBuildSucceeded := False;
   FArtifactPath := '';
+  FBuiltVersion := FDocument.Version;
   FLastExitCode := 0;
   FExitObserved := False;
   FOutputView.Clear;

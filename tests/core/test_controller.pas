@@ -160,6 +160,7 @@ type
     procedure BuildRefusesWithoutAToolchain;
     procedure BuildSavesDirtyContentBeforePlanning;
     procedure BuildIsRefusedWhileAnotherBuildRuns;
+    procedure BuildRecordsTheDocumentVersionItCompiled;
     procedure BuildPublishesTheExactCommandAndKeepsRawOutput;
     procedure BuildClearsTheOutputAndDiagnosticsOfThePreviousBuild;
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
@@ -820,6 +821,39 @@ begin
   AssertEquals('the controller returns to idle', Ord(aosIdle),
     Ord(FController.OperationState));
   AssertTrue('Build is available again', FController.CanBuild);
+end;
+
+procedure TControllerTests.BuildRecordsTheDocumentVersionItCompiled;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertEquals('an unbuilt document has no recorded build version', 0,
+    Int64(FController.BuiltVersion));
+
+  FEditorSurface.SimulateUserEdit(
+    UnicodeString('program hello;'#10'begin'#10'  WriteLn;'#10'end.'));
+  AssertTrue('the build starts', FController.Build);
+  AssertEquals('the build records the version it saved and compiled',
+    Int64(FController.Document.Version), Int64(FController.BuiltVersion));
+
+  FEditorSurface.SimulateUserEdit(
+    UnicodeString('program hello;'#10'begin'#10'  Halt(2);'#10'end.'));
+  AssertTrue('an edit during the build moves the document ahead',
+    FController.Document.Version > FController.BuiltVersion);
+
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+
+  AssertTrue('the finished build still reports success',
+    FController.ArtifactAvailable or (FController.LastExitCode = 0));
+  AssertTrue('the recorded version stays behind the edited document',
+    FController.Document.Version > FController.BuiltVersion);
+
+  FDialogs.UnsavedChoice := tucDiscard;
+  AssertTrue('opening another file forgets the recorded version',
+    FController.OpenFile(SourcePath('hello.lpr')));
+  AssertEquals('a freshly opened document has no recorded build version', 0,
+    Int64(FController.BuiltVersion));
 end;
 
 procedure TControllerTests.BuildPublishesTheExactCommandAndKeepsRawOutput;
