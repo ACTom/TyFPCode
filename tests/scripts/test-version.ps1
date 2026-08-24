@@ -149,7 +149,8 @@ try {
     $entryConfig = Join-Path $entryRoot 'config'
     $entryTools = Join-Path $entryRoot 'tools'
     $entryTests = Join-Path $entryRoot 'tests'
-    New-Item -ItemType Directory -Force $entryConfig, $entryTools, $entryTests | Out-Null
+    $entryGenerated = Join-Path $entryRoot 'build/generated'
+    New-Item -ItemType Directory -Force $entryConfig, $entryTools, $entryTests, $entryGenerated | Out-Null
     Copy-Item -LiteralPath $versionPath -Destination (Join-Path $entryConfig 'version.json')
     Copy-Item -LiteralPath (Join-Path $configDirectory 'dependencies.lock.json') -Destination (Join-Path $entryConfig 'dependencies.lock.json')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/test.ps1') -Destination (Join-Path $entryTools 'test.ps1')
@@ -168,15 +169,21 @@ try {
     $entryStartInfo.WorkingDirectory = $entryRoot
     $entryStartInfo.UseShellExecute = $false
     $entryStartInfo.Arguments = ConvertTo-ProcessArgumentString -Arguments @('-NoProfile', '-File', (Join-Path $entryTools 'test.ps1'), '-SkipBootstrap', '-LazBuild', $runnerPath)
+    $missingIncludeProcess = [System.Diagnostics.Process]::Start($entryStartInfo)
+    $missingIncludeProcess.WaitForExit()
+    if ($missingIncludeProcess.ExitCode -eq 0) {
+        throw 'Test entry point must refuse to run when the generated version include is absent.'
+    }
+
+    $preexistingIncludeText = "const" + [Environment]::NewLine + "  TyFPCodeVersion = '9.9.9.9';" + [Environment]::NewLine
+    Set-Content -LiteralPath $productIncludePath -Encoding utf8 -Value $preexistingIncludeText -NoNewline
     $entryProcess = [System.Diagnostics.Process]::Start($entryStartInfo)
     $entryProcess.WaitForExit()
     Assert-Equal $entryProcess.ExitCode 0 'Test entry point must pass with fake LazBuild and runner fixtures'
     if (Test-Path -LiteralPath $productCounterPath) {
         throw 'Test entry point must not consume the default product build counter.'
     }
-    if (Test-Path -LiteralPath $productIncludePath) {
-        throw 'Test entry point must not generate the default product version include.'
-    }
+    Assert-Equal (Get-Content -Raw -LiteralPath $productIncludePath) $preexistingIncludeText 'Test entry point must leave the generated version include untouched'
     $buildRoot = Join-Path $testRoot 'build entrypoint'
     $buildConfig = Join-Path $buildRoot 'config'
     $buildTools = Join-Path $buildRoot 'tools'
