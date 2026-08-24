@@ -15,6 +15,7 @@ const
 
 type
   ITyOutputSurface = interface
+    function IsScrolledToEnd: Boolean;
     procedure AppendRow(const AText: string);
     procedure BeginUpdate;
     procedure Clear;
@@ -74,14 +75,16 @@ implementation
 
 const
   OutputViewGrowthFloor = 64;
-  OutputViewScrollToEndPixels = 1000000;
 
 type
+  TTyMemoAccess = class(TTyMemo);
+
   TTyMemoOutputSurface = class(TInterfacedObject, ITyOutputSurface)
   private
     FMemo: TTyMemo;
   public
     constructor Create(AMemo: TTyMemo);
+    function IsScrolledToEnd: Boolean;
     procedure AppendRow(const AText: string);
     procedure BeginUpdate;
     procedure Clear;
@@ -97,6 +100,11 @@ begin
   if not Assigned(AMemo) then
     raise EArgumentNilException.Create('Output memo must be assigned');
   FMemo := AMemo;
+end;
+
+function TTyMemoOutputSurface.IsScrolledToEnd: Boolean;
+begin
+  Result := TTyMemoAccess(FMemo).TopRow >= TTyMemoAccess(FMemo).MaxTopLine;
 end;
 
 procedure TTyMemoOutputSurface.AppendRow(const AText: string);
@@ -134,7 +142,7 @@ end;
 
 procedure TTyMemoOutputSurface.ScrollToEnd;
 begin
-  FMemo.ScrollBy(0, -OutputViewScrollToEndPixels);
+  TTyMemoAccess(FMemo).SetTopLine(TTyMemoAccess(FMemo).MaxTopLine);
 end;
 
 function RawText(const AValue: UTF8String): string;
@@ -278,7 +286,10 @@ begin
 end;
 
 procedure TTyOutputView.AppendLine(const AText: string);
+var
+  Following: Boolean;
 begin
+  Following := FSurface.IsScrolledToEnd;
   FSurface.BeginUpdate;
   try
     Flush;
@@ -286,17 +297,20 @@ begin
   finally
     FSurface.EndUpdate;
   end;
-  FSurface.ScrollToEnd;
+  if Following then
+    FSurface.ScrollToEnd;
 end;
 
 procedure TTyOutputView.AppendText(const AText: UTF8String;
   AOrigin: TTyOutputOrigin);
 var
   BreakAt, Cursor, Last: Integer;
+  Following: Boolean;
   Source: string;
 begin
   if AText = '' then
     Exit;
+  Following := FSurface.IsScrolledToEnd;
   Source := RawText(AText);
   Last := Length(Source);
   Cursor := 1;
@@ -328,7 +342,8 @@ begin
   finally
     FSurface.EndUpdate;
   end;
-  FSurface.ScrollToEnd;
+  if Following then
+    FSurface.ScrollToEnd;
 end;
 
 procedure TTyOutputView.Flush;

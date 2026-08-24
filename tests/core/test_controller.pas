@@ -15,11 +15,13 @@ type
   TFakeOutputSurface = class(TInterfacedObject, ITyOutputSurface)
   private
     FRows: TStringList;
+    FScrolledToEnd: Boolean;
     FScrollCount: Integer;
     FUpdateDepth: Integer;
   public
     constructor Create;
     destructor Destroy; override;
+    function IsScrolledToEnd: Boolean;
     procedure AppendRow(const AText: string);
     procedure BeginUpdate;
     procedure Clear;
@@ -27,6 +29,7 @@ type
     procedure RemoveRows(AIndex, ACount: Integer);
     procedure ReplaceRow(AIndex: Integer; const AText: string);
     procedure ScrollToEnd;
+    procedure SetScrolledToEnd(AValue: Boolean);
     property Rows: TStringList read FRows;
     property ScrollCount: Integer read FScrollCount;
     property UpdateDepth: Integer read FUpdateDepth;
@@ -180,6 +183,7 @@ type
     procedure OutputViewJoinsALineSplitAcrossTwoChunks;
     procedure OutputViewKeepsACarriageReturnPairSplitAcrossTwoChunks;
     procedure OutputViewKeepsHalfLinesOfTwoStreamsApart;
+    procedure OutputViewFollowsTheEndOnlyForAReaderWhoIsThere;
     procedure OutputViewBoundsItsOwnRetentionWithItsOwnMarker;
     procedure SessionTruncationMarkerIsNeverRenderedAsOutput;
     procedure StatusReportsPathDirtyToolchainOperationAndProductVersion;
@@ -204,6 +208,17 @@ constructor TFakeOutputSurface.Create;
 begin
   inherited Create;
   FRows := TStringList.Create;
+  FScrolledToEnd := True;
+end;
+
+function TFakeOutputSurface.IsScrolledToEnd: Boolean;
+begin
+  Result := FScrolledToEnd;
+end;
+
+procedure TFakeOutputSurface.SetScrolledToEnd(AValue: Boolean);
+begin
+  FScrolledToEnd := AValue;
 end;
 
 destructor TFakeOutputSurface.Destroy;
@@ -1265,6 +1280,27 @@ begin
     FOutputSurface.Rows[0]);
   AssertEquals('the standard error halves join each other', 'err half two',
     FOutputSurface.Rows[1]);
+end;
+
+procedure TControllerTests.OutputViewFollowsTheEndOnlyForAReaderWhoIsThere;
+begin
+  FOutputSurface.SetScrolledToEnd(True);
+  FOutputView.AppendLine('first');
+  AssertEquals('a reader already at the end is carried along', 1,
+    FOutputSurface.ScrollCount);
+
+  FOutputSurface.SetScrolledToEnd(False);
+  FOutputView.AppendText(UTF8String('second'#13#10), tooStandardOutput);
+
+  AssertEquals('a reader who scrolled up is left where they are', 1,
+    FOutputSurface.ScrollCount);
+  AssertEquals('the row still arrives while they read', 2,
+    FOutputSurface.Rows.Count);
+
+  FOutputSurface.SetScrolledToEnd(True);
+  FOutputView.AppendText(UTF8String('third'#13#10), tooStandardOutput);
+  AssertEquals('returning to the end resumes following', 2,
+    FOutputSurface.ScrollCount);
 end;
 
 procedure TControllerTests.OutputViewBoundsItsOwnRetentionWithItsOwnMarker;
