@@ -14,6 +14,11 @@ try {
         throw "Test preflight failed: test project is missing: $projectPath"
     }
 
+    $versionIncludePath = Join-Path $repoRoot 'build/generated/tyfpcode.version.inc'
+    if (-not (Test-Path -LiteralPath $versionIncludePath -PathType Leaf)) {
+        throw "Test preflight failed: the version include is missing: $versionIncludePath. Run tools/build.ps1 or tools/prepare-version.ps1 once; the suite compiles app/ui/tyfpcode.mainform.pas, which reaches tyfpcode.core.version."
+    }
+
     if (-not $SkipBootstrap) {
         & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath (Join-Path $repoRoot 'build/lazarus-config')
         if ($LASTEXITCODE -ne 0) {

@@ -17,7 +17,8 @@ uses
   test_buildplan,
   test_build_run,
   test_controller,
-  test_controller_build;
+  test_controller_build,
+  test_mainform_layout;
 
 function FakeFpcValue(const AExecutableName, AParameter: string): string;
 var

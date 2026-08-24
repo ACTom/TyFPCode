@@ -173,9 +173,11 @@ var
   OutputView: TTyOutputView;
 begin
   FCommandBar := TTyPanel.Create(Self);
+  FCommandBar.Name := 'CommandBar';
   FCommandBar.Parent := Surface;
-  FCommandBar.Align := alTop;
   FCommandBar.Height := 44;
+  FCommandBar.Top := AppTitleBar.Height;
+  FCommandBar.Align := alTop;
 
   FOpenButton := CreateCommandButton('Open', 12);
   FSaveButton := CreateCommandButton('Save', 104);
@@ -184,15 +186,19 @@ begin
   FStopButton := CreateCommandButton('Stop', 380);
 
   FStatusBar := TTyStatusBar.Create(Self);
+  FStatusBar.Name := 'StatusBarControl';
   FStatusBar.Parent := Surface;
+  FStatusBar.Top := Surface.ClientHeight - FStatusBar.Height;
   FStatusBar.Align := alBottom;
   FStatusBar.SimplePanel := True;
   FStatusBar.SimpleText := 'Ready';
 
   FOutputHost := TTyPanel.Create(Self);
+  FOutputHost.Name := 'OutputHost';
   FOutputHost.Parent := Surface;
-  FOutputHost.Align := alBottom;
   FOutputHost.Height := 220;
+  FOutputHost.Top := FStatusBar.Top - FOutputHost.Height;
+  FOutputHost.Align := alBottom;
 
   FOutputHeader := TTyPanel.Create(Self);
   FOutputHeader.Parent := FOutputHost;
@@ -212,9 +218,11 @@ begin
   FOutputMemo.OnDblClick := @HandleOutputActivate;
 
   FOutputSplitter := TTySplitter.Create(Self);
+  FOutputSplitter.Name := 'OutputSplitter';
   FOutputSplitter.Parent := Surface;
-  FOutputSplitter.Align := alBottom;
   FOutputSplitter.Height := 5;
+  FOutputSplitter.Top := FOutputHost.Top - FOutputSplitter.Height;
+  FOutputSplitter.Align := alBottom;
   FOutputSplitter.MinSize := 120;
 
   FCodeHost := TTyPanel.Create(Self);

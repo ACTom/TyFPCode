@@ -20,7 +20,7 @@
       <Item4><PackageName Value="FCL"/></Item4>
       <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="12">
+    <Units Count="13">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -80,6 +80,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_editor_surface"/>
       </Unit11>
+      <Unit12>
+        <Filename Value="integration/test_mainform_layout.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_mainform_layout"/>
+      </Unit12>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -88,7 +93,8 @@
       <Filename Value="tyfpcode.tests"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;integration"/>
+      <IncludeFiles Value="../build/generated"/>
+      <OtherUnitFiles Value="core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;integration;../app/ui"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/tests"/>
     </SearchPaths>
     <SyntaxOptions>
