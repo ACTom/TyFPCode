@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 function Assert-Equal {
     param($Actual, $Expected, [string]$Message)
@@ -68,6 +68,68 @@ try {
     $nestedSpec = [pscustomobject]@{ url = 'https://example.invalid/nested.git'; revision = $nestedRevision; package = 'fallback.lpk' }
     $nested = Resolve-TyFPCodeDependency -Name 'nested' -Spec $nestedSpec -Overrides ([pscustomobject]@{ nested = $nestedRoot }) -RepoRoot $testRoot -Offline
     Assert-Equal $nested.packagePath (Join-Path $nestedRoot 'subdir/fallback.lpk') 'A uniquely named nested package must resolve to its actual package path'
+
+    $bootstrapRoot = Join-Path $testRoot 'bootstrap entrypoint'
+    $bootstrapConfig = Join-Path $bootstrapRoot 'config'
+    $bootstrapTools = Join-Path $bootstrapRoot 'tools'
+    $bootstrapLib = Join-Path $bootstrapTools 'lib'
+    $bootstrapBin = Join-Path $bootstrapRoot 'bin'
+    $bootstrapConfigPath = Join-Path $bootstrapRoot 'primary config'
+    New-Item -ItemType Directory -Force $bootstrapConfig, $bootstrapLib, $bootstrapBin | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -Destination (Join-Path $bootstrapTools 'bootstrap-dependencies.ps1')
+    Copy-Item -LiteralPath $helperPath -Destination (Join-Path $bootstrapLib 'TyFPCode.Dependencies.ps1')
+
+    $lockEntries = [ordered]@{}
+    $overrideEntries = [ordered]@{}
+    foreach ($name in $expected) {
+        $dependencyRoot = Join-Path $bootstrapRoot ('checkout ' + $name)
+        $dependencyRevision = New-TestRepository -Path $dependencyRoot -Package ($name + '.lpk')
+        $lockEntries[$name] = [ordered]@{ url = "https://example.invalid/$name.git"; revision = $dependencyRevision; package = ($name + '.lpk') }
+        $overrideEntries[$name] = $dependencyRoot
+    }
+    [pscustomobject]@{ schema = 1; dependencies = [pscustomobject]$lockEntries } | ConvertTo-Json -Depth 6 |
+        Set-Content -LiteralPath (Join-Path $bootstrapConfig 'dependencies.lock.json') -Encoding utf8
+    [pscustomobject]@{ schema = 1; overrides = [pscustomobject]$overrideEntries } | ConvertTo-Json -Depth 6 |
+        Set-Content -LiteralPath (Join-Path $bootstrapConfig 'dependencies.local.json') -Encoding utf8
+
+    $linkLogPath = Join-Path $bootstrapRoot 'package link.log'
+    $fakeLinkSource = Join-Path $bootstrapBin 'fake-link-lazbuild.pas'
+    $fakeLink = Join-Path $bootstrapBin 'fake link lazbuild.exe'
+    Set-Content -LiteralPath $fakeLinkSource -Encoding utf8 @(
+        'program fakelinklazbuild;',
+        '{$mode objfpc}{$H+}',
+        'uses SysUtils;',
+        'var LogFile: TextFile; I: Integer; LogPath: string;',
+        'begin',
+        '  LogPath := GetEnvironmentVariable(''TYFPCODE_FAKE_LAZBUILD_LOG'');',
+        '  AssignFile(LogFile, LogPath);',
+        '  if FileExists(LogPath) then Append(LogFile) else Rewrite(LogFile);',
+        '  for I := 1 to ParamCount do WriteLn(LogFile, ParamStr(I));',
+        '  WriteLn(LogFile, ''--'');',
+        '  CloseFile(LogFile);',
+        'end.')
+    & fpc "-o$fakeLink" $fakeLinkSource | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Bootstrap fake LazBuild fixture must compile.' }
+
+    $env:TYFPCODE_FAKE_LAZBUILD_LOG = $linkLogPath
+    try {
+        & (Join-Path $bootstrapTools 'bootstrap-dependencies.ps1') -LazBuild $fakeLink -PrimaryConfigPath $bootstrapConfigPath -Offline
+    }
+    finally {
+        Remove-Item Env:\TYFPCODE_FAKE_LAZBUILD_LOG
+    }
+
+    $linkLines = @(Get-Content -LiteralPath $linkLogPath)
+    Assert-Equal $linkLines.Count 20 'Bootstrap must invoke LazBuild five times with three arguments each'
+    $linkedOrder = @()
+    for ($invocation = 0; $invocation -lt 5; $invocation++) {
+        $offset = $invocation * 4
+        Assert-Equal $linkLines[$offset] "--pcp=$bootstrapConfigPath" 'Every package link must name the primary config path first'
+        Assert-Equal $linkLines[$offset + 1] '--add-package-link' 'The add-package-link switch must be its own argument'
+        Assert-Equal $linkLines[$offset + 3] '--' 'Each invocation must end at its separator'
+        $linkedOrder += [System.IO.Path]::GetFileNameWithoutExtension($linkLines[$offset + 2])
+    }
+    Assert-Equal ($linkedOrder -join ',') 'encconv,bgrabitmap,atflatcontrols,atsynedit,tycontrols' 'Packages must be linked in dependency order'
 }
 finally {
     if (Test-Path -LiteralPath $testRoot) { Remove-Item -Recurse -Force $testRoot }
