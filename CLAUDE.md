@@ -277,23 +277,27 @@ the feature commit. Run `git diff --check` before every commit.
 - `tools/build.ps1:29` pipes native stderr through `Tee-Object` under
   `$ErrorActionPreference = 'Stop'`. On PowerShell 5.1 that wraps stderr lines in
   `NativeCommandError`, which can abort the script before `exit $LASTEXITCODE` runs.
-  Every existing log is a stderr-free success, so this path has never been exercised;
-  the first genuinely failing build may abort without a usable log.
+  **Narrowed, not closed.** `build-0.1.1.1.log` is the first genuinely failing build in this
+  repository's history, and the trap did not fire: the log is complete, carries its `Error:`
+  line, and `build.ps1` returned 3 to its caller. lazbuild writes diagnostics to stdout, so an
+  ordinary compile or dependency failure cannot trigger this. A failure that really does write
+  to stderr — a missing executable, a crash — is still untested. The same mechanism is live for
+  *you*: piping any native command through `2>&1 |` under `Stop` can abort your own script, as
+  it did to a `git clone` during Task 1.
 
 ## How we work
 
-The plan is `docs/superpowers/plans/2026-08-22-tyfpcode-0.1.0-usable-editor.md` —
-11 tasks, executed one at a time under `superpowers:subagent-driven-development`.
+The plan is `docs/superpowers/plans/2026-08-24-tyfpcode-0.1.1-first-launch.md` —
+14 tasks, executed one at a time under `superpowers:subagent-driven-development`.
 TDD is literal: quote the exact command, the exact failure text, and the exact failing
 assertion; distinguish a fixture error from a valid RED; prove a regression test by
 mutation — revert the fix, confirm RED, restore.
 
-The plan mandates review checkpoints after Task 3, after Task 8 and after Task 10, and says
-not to collapse them into one final review. The Task 8 checkpoint was taken. Task 10 has
-landed with implementation and self-review only; its two review stages and the mandated
-manual journey are owed before Task 11.
+That distinction earns its keep. Task 1's first gate run failed on a broken package link, not
+on the version line the step was testing — a fixture error wearing a RED's clothes. Taking it
+as the RED would have "proved" an assertion that never ran.
 
-**Durable state goes in `docs/status/0.1.0-progress.md`, which is tracked.** The
+**Durable state goes in `docs/status/0.1.1-progress.md`, which is tracked.** The
 `.superpowers/sdd/` ledger is gitignored working scratch — useful inside a worktree,
 gone if the worktree is deleted. When a task completes, a ruling is made, or a finding
 is deferred, record it in the tracked status file, not only in the ledger. A decision
