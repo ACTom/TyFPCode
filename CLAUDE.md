@@ -56,11 +56,13 @@ tools\prepare-version.ps1          # allocate a Build number only (build.ps1 cal
 tools\smoke-0.1.1.ps1              # the whole 0.1.1.x gate; allocates a Build number
 ```
 
-**`bootstrap-dependencies.ps1` is the one script you cannot invoke with `-File`.** Its
-`$PrimaryConfigPath` default calls `Join-Path $PSScriptRoot`, and under `[CmdletBinding()]`
-PowerShell 5.1 binds parameters before `$PSScriptRoot` exists, so with `-File` it dies on line 4
-having done nothing. Invoke it with `&`, or pass `-PrimaryConfigPath` explicitly — which is why
-`build.ps1` and `test.ps1` never hit it. F33; Task 2 owns the fix.
+**Never put `$PSScriptRoot` in a `param()` default.** Under `[CmdletBinding()]`, PowerShell 5.1
+binds parameters before `$PSScriptRoot` exists, so a script invoked with `-File` sees an empty
+string and dies in its own param block — but only when that parameter is omitted, since a default
+is evaluated only when unbound. `bootstrap-dependencies.ps1` had exactly this and it stayed hidden
+for the whole `0.1.0` line, because `build.ps1` and `test.ps1` always pass `-PrimaryConfigPath`.
+Resolve such defaults in the body instead, after `$repoRoot`. Fixed and regression-tested in
+`tests/scripts/test-bootstrap.ps1`; F33.
 
 The two PowerShell suites under `tests/scripts/` — the only coverage for version
 allocation, atomic writes, and dependency-resolution precedence — are wired into
