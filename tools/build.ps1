@@ -26,11 +26,20 @@ try {
     New-Item -ItemType Directory -Force $logDirectory | Out-Null
     $logPath = Join-Path 'build/logs' ('build-{0}.log' -f $version)
 
-    & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode app/tyfpcode.lpi 2>&1 | Tee-Object -FilePath $logPath
-    if ($null -eq $LASTEXITCODE) {
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode app/tyfpcode.lpi 2>&1 |
+            Tee-Object -FilePath $logPath
+        $buildExitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
+    if ($null -eq $buildExitCode) {
         exit 1
     }
-    exit $LASTEXITCODE
+    exit $buildExitCode
 }
 finally {
     Pop-Location
