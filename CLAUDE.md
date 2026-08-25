@@ -274,16 +274,17 @@ the feature commit. Run `git diff --check` before every commit.
 - `lazbuild` output on this machine is Chinese-locale. FPC's own diagnostics stay
   English, so the diagnostics parser is unaffected — but anything parsing lazbuild
   output must not assume English.
-- `tools/build.ps1:29` pipes native stderr through `Tee-Object` under
-  `$ErrorActionPreference = 'Stop'`. On PowerShell 5.1 that wraps stderr lines in
-  `NativeCommandError`, which can abort the script before `exit $LASTEXITCODE` runs.
-  **Narrowed, not closed.** `build-0.1.1.1.log` is the first genuinely failing build in this
-  repository's history, and the trap did not fire: the log is complete, carries its `Error:`
-  line, and `build.ps1` returned 3 to its caller. lazbuild writes diagnostics to stdout, so an
-  ordinary compile or dependency failure cannot trigger this. A failure that really does write
-  to stderr — a missing executable, a crash — is still untested. The same mechanism is live for
-  *you*: piping any native command through `2>&1 |` under `Stop` can abort your own script, as
-  it did to a `git clone` during Task 1.
+- **Piping a native command through `2>&1 |` under `$ErrorActionPreference = 'Stop'` aborts the
+  script.** PowerShell 5.1 wraps each stderr line in a `NativeCommandError`, and under `Stop`
+  that terminates. `tools/build.ps1` was written that way and is now fixed (F12): it drops to
+  `Continue` around the compiler call, restores the previous value in a `finally`, and captures
+  `$LASTEXITCODE` before the pipeline can disturb it. `tests/scripts/test-version.ps1` holds the
+  regression — a fake compiler that writes to `StdErr` and halts 3 — and reverting the fix still
+  turns it RED.
+  The trap is only closed *inside `build.ps1`*. It is live for anything you write: a `git clone`
+  during Task 2 was killed this way, because clone progress goes to stderr. lazbuild itself
+  writes even `Error:` lines to stdout, which is why every log before `build-0.1.1.1.log` looked
+  fine — the defect was always in the stderr half, and nothing had exercised it.
 
 ## How we work
 
