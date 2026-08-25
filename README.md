@@ -1,10 +1,10 @@
 # TyFPCode
 
-TyFPCode is a Free Pascal development environment built as usable vertical releases. Its first milestone, `0.1.0.x`, is deliberately simple: open one Free Pascal source file, edit it, build it with the real toolchain, and run the result.
+TyFPCode is a Free Pascal development environment built as usable vertical releases. Its first milestone, `0.1.0.x`, is delivered and deliberately simple: open one Free Pascal source file, edit it, build it with the real toolchain, and run the result. The current milestone is `0.1.1.x`: launch into a Start Center, discover Toolchains in the background, bind one, and see per-capability health.
 
 The [product design specification](docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md) defines the product boundaries. The [versioned delivery roadmap](docs/superpowers/plans/2026-08-22-tyfpcode-versioned-delivery-roadmap.md) records the planned milestones. The visual Designer begins on the `0.2.x` line, not `0.1.x`.
 
-The [document index](docs/README.md) explains how to navigate the specification. The [0.1.0 progress record](docs/status/0.1.0-progress.md) states what is built, what is in flight, and which findings are still open. [`NOTICE.md`](NOTICE.md) lists every third-party work linked into the delivered binary and states the combined-work conclusion. The [0.1.0 acceptance record](docs/acceptance/0.1.0.md) holds the signed-off evidence for the milestone.
+The [document index](docs/README.md) explains how to navigate the specification. The [0.1.1 progress record](docs/status/0.1.1-progress.md) states what is being built now, which rulings govern it, and which findings are still open; the [0.1.0 progress record](docs/status/0.1.0-progress.md) is the completed history of the first milestone. [`NOTICE.md`](NOTICE.md) lists every third-party work linked into the delivered binary and states the combined-work conclusion. The [0.1.0 acceptance record](docs/acceptance/0.1.0.md) holds the signed-off evidence for the milestone.
 
 ## Commands
 
@@ -14,17 +14,17 @@ From the repository root, use Windows PowerShell 5.1:
 tools\bootstrap-dependencies.ps1
 tools\build.ps1
 tools\test.ps1
-tools\smoke-0.1.0.ps1
+tools\smoke-0.1.1.ps1
 ```
 
 The bootstrap command prepares checkout-local dependencies. Build products, compiler intermediates, and local dependency state are generated artifacts and are excluded by `.gitignore`, as is the machine-local dependency configuration a developer copies from `config/dependencies.local.json.example`; source version metadata remains tracked in `config/version.json`.
 
 Every command runs on Windows PowerShell 5.1 and none requires PowerShell 7. Scripts are invoked as `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\<script>.ps1`.
 
-The smoke command is the `0.1.0.x` acceptance gate. It bootstraps dependencies, builds the application, runs the FPCUnit suite and both tooling suites, checks the four-field version the binary reports, compiles and runs the `hello` fixture, and requires the `broken` fixture to produce a located diagnostic. It refuses to pass if the suite reports fewer tests than the count recorded in the progress record:
+The smoke command is the `0.1.1.x` acceptance gate. It bootstraps dependencies, builds the application, runs the FPCUnit suite and both tooling suites, checks the four-field version the binary reports, compiles and runs the `hello` fixture, and requires the `broken` fixture to produce a located diagnostic. It refuses to pass if the suite reports fewer tests than the count recorded in the progress record:
 
 ```powershell
-tools\smoke-0.1.0.ps1 -LazBuild C:\lazarus\lazbuild.exe -Fpc C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe
+tools\smoke-0.1.1.ps1 -LazBuild C:\lazarus\lazbuild.exe -Fpc C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe
 ```
 
 Each smoke run allocates a Build number, because it performs a real application build. The tooling suites are not part of `tools\test.ps1` and can also be invoked directly:
