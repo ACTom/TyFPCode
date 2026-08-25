@@ -18,7 +18,21 @@ uses
   test_build_run,
   test_controller,
   test_controller_build,
-  test_mainform_layout;
+  test_mainform_layout,
+  test_process_factory,
+  test_capability,
+  test_toolchain_identity,
+  test_toolchain_registry,
+  test_discovery,
+  test_discovery_real,
+  test_settings,
+  test_toolchain_source,
+  test_startcenter_view,
+  test_startcenter_model,
+  test_mainform_startcenter;
+
+const
+  FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
 
 function FakeFpcValue(const AExecutableName, AParameter: string): string;
 var
@@ -62,6 +76,9 @@ var
 begin
   LogFileName := SysUtils.GetEnvironmentVariable('TYFPCODE_FAKE_FPC_LOG');
   Result := (LogFileName <> '') and (ParamCount = 1);
+  if Result and
+    not FileExists(ExtractFilePath(LogFileName) + FakeFpcMarkerFileName) then
+    Halt(2);
   if not Result then
     Exit;
   PidFileName :=

@@ -1,13 +1,16 @@
 [CmdletBinding()]
 param(
     [string] $LazBuild = 'lazbuild.exe',
-    [string] $PrimaryConfigPath = (Join-Path $PSScriptRoot '../build/lazarus-config'),
+    [string] $PrimaryConfigPath,
     [switch] $Offline
 )
 
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if ([string]::IsNullOrWhiteSpace($PrimaryConfigPath)) {
+    $PrimaryConfigPath = Join-Path $repoRoot 'build/lazarus-config'
+}
 . (Join-Path $PSScriptRoot 'lib/TyFPCode.Dependencies.ps1')
 
 $lockPath = Join-Path $repoRoot 'config/dependencies.lock.json'

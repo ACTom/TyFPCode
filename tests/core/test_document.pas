@@ -211,6 +211,8 @@ begin
     Ord('u'), Ord('r'), Ord('r'), Ord('e'), Ord('n'), Ord('t'), $0A]);
   WriteRawBytes(SourcePath, SourceBytes);
   WriteRawBytes(CollisionDestinationPath, DestinationBytes);
+  AssertFalse('the collision fixture requires a fresh temporary serial: ' +
+    CollisionPath, FileExists(CollisionPath));
   WriteRawBytes(CollisionPath, CollisionBytes);
 
   Document := TTyDocument.Load(SourcePath);

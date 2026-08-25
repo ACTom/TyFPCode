@@ -96,9 +96,15 @@ $smokeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('tyfpcode smoke ' + [g
 New-Item -ItemType Directory -Force $smokeRoot | Out-Null
 Push-Location $repoRoot
 try {
-    $progressPath = Join-Path $repoRoot 'docs/status/0.1.0-progress.md'
+    $progressPath = Join-Path $repoRoot 'docs/status/0.1.1-progress.md'
     $recordedTestCount = Get-TyFPCodeRecordedTestCount -ProgressPath $progressPath
     Write-Output "Smoke baseline: the recorded test count is $recordedTestCount."
+
+    $declaredVersionPath = Join-Path $repoRoot 'config/version.json'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $declaredVersionPath -PathType Leaf) -Message "the declared version document is missing: $declaredVersionPath"
+    $declaredVersion = Get-Content -Raw -LiteralPath $declaredVersionPath | ConvertFrom-Json
+    $declaredLine = '{0}.{1}.{2}' -f $declaredVersion.major, $declaredVersion.minor, $declaredVersion.patch
+    Write-Output "Smoke baseline: the declared source version line is $declaredLine."
 
     $powerShellHostPath = (Get-Process -Id $PID).Path
     Assert-TyFPCodeSmoke -Condition (-not [string]::IsNullOrWhiteSpace($powerShellHostPath)) -Message 'the PowerShell host executable could not be resolved for the tooling suites'
@@ -160,9 +166,25 @@ try {
     $reportedPatch = $Matches[3]
     $reportedBuild = $Matches[4]
     $reportedVersion = "$reportedMajor.$reportedMinor.$reportedPatch.$reportedBuild"
-    Assert-TyFPCodeSmoke -Condition (($reportedMajor -eq '0') -and ($reportedMinor -eq '1') -and ($reportedPatch -eq '0')) -Message "--version reported $reportedVersion, which is not on the 0.1.0 line"
+    Assert-TyFPCodeSmoke -Condition ("$reportedMajor.$reportedMinor.$reportedPatch" -eq $declaredLine) -Message "--version reported $reportedVersion, which is not on the $declaredLine line declared by config/version.json"
     Assert-TyFPCodeSmoke -Condition ($reportedVersion -eq $allocatedVersion) -Message "--version reported $reportedVersion but this run allocated $allocatedVersion"
     Write-Output "Smoke version: the delivered binary reports $reportedVersionLine"
+
+    $userDataRoot = Join-Path $env:LOCALAPPDATA 'tyfpcode'
+    $userDataBefore = @(if (Test-Path -LiteralPath $userDataRoot) { Get-ChildItem -LiteralPath $userDataRoot -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length } } else { @() })
+    $secondVersionResult = Invoke-TyFPCodeDetachedProcess -FilePath $applicationPath -WorkDirectory $smokeRoot -Arguments @('--version')
+    Assert-TyFPCodeSmoke -Condition ($secondVersionResult.ExitCode -eq 0) -Message "--version exited with code $($secondVersionResult.ExitCode) on its second invocation"
+    $userDataAfter = @(if (Test-Path -LiteralPath $userDataRoot) { Get-ChildItem -LiteralPath $userDataRoot -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length } } else { @() })
+    Assert-TyFPCodeSmoke -Condition (($userDataBefore -join ';') -eq ($userDataAfter -join ';')) -Message 'a --version invocation must not write user state'
+    Write-Output 'Smoke bootstrap: --version writes no user state.'
+
+    $noticeText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'NOTICE.md')
+    foreach ($linkedWork in @('TyControls', 'ATSynEdit', 'BGRABitmap', 'EncConv', 'ATFlatControls')) {
+        Assert-TyFPCodeSmoke -Condition ($noticeText -match [regex]::Escape($linkedWork)) -Message "the notice manifest does not cover $linkedWork"
+    }
+    $lockedNames = (Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'config/dependencies.lock.json') | ConvertFrom-Json).dependencies.PSObject.Properties.Name
+    Assert-TyFPCodeSmoke -Condition ($lockedNames.Count -eq 5) -Message "the dependency lock names $($lockedNames.Count) works; the notice manifest covers 5"
+    Write-Output 'Smoke licensing: the notice manifest still covers every locked work.'
 
     $helloDirectory = Join-Path $smokeRoot 'hello source'
     New-Item -ItemType Directory -Force $helloDirectory | Out-Null
@@ -196,7 +218,7 @@ try {
     Write-Output ''
     Write-Output "Automated smoke passed for $reportedVersion with $reportedTestCount tests."
     Write-Output ''
-    Write-Output 'Manual Golden Journey checklist - record evidence in docs/acceptance/0.1.0.md:'
+    Write-Output 'Manual Golden Journey checklist - record evidence in docs/acceptance/0.1.1.md:'
     Write-Output '   1. the application opens as a TTyForm'
     Write-Output '   2. an .lpr opens in ATSynEdit'
     Write-Output '   3. a supported save preserves encoding and line endings'
@@ -210,7 +232,17 @@ try {
     Write-Output '      exactly one TATSynEdit - the Code View'
     Write-Output '  10. the dependency checkouts retain their pre-existing status'
     Write-Output '  11. NOTICE.md covers every linked work and states the combined-work conclusion'
-    Write-Output '  12. every finding in docs/status/0.1.0-progress.md carries a disposition'
+    Write-Output '  12. every finding in docs/status/0.1.1-progress.md carries a disposition'
+    Write-Output '  13. the workbench opens into a Start Center that is visible without any action'
+    Write-Output '  14. the Start Center renders only entries that work today, plus Toolchain Health'
+    Write-Output '  15. with no compiler reachable at all, the workbench still opens and a .pas file'
+    Write-Output '      opens, reads and edits'
+    Write-Output '  16. discovery runs in the background; the window never freezes and the Toolchain'
+    Write-Output '      Health row updates by itself'
+    Write-Output '  17. removing lazbuild degrades nothing: Build stays Ready and only the lazbuild'
+    Write-Output '      row reports its absence'
+    Write-Output '  18. Bind Toolchain records the binding, the status bar names it, and it survives a'
+    Write-Output '      restart'
     exit 0
 }
 finally {

@@ -1,0 +1,137 @@
+unit tyfpcode.core.settings;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils;
+
+const
+  UserSettingsFileName = 'user-settings.cfg';
+  UserSettingsSchemaKey = 'schema';
+  UserSettingsSchemaValue = '1';
+  UserSettingsDefaultToolchainKey = 'default-toolchain-id';
+  UserSettingsTemporarySuffix = '.new';
+
+type
+  TTyUserSettings = class
+  private
+    FEntries: TStringList;
+    FLoadFailure: string;
+    FPath: string;
+    FRoot: string;
+    function GetDefaultToolchainId: string;
+    procedure SetDefaultToolchainId(const AValue: string);
+  public
+    constructor Create(const ARootDirectory: string);
+    destructor Destroy; override;
+    function Load: Boolean;
+    procedure Save;
+    property DefaultToolchainId: string read GetDefaultToolchainId
+      write SetDefaultToolchainId;
+    property LoadFailure: string read FLoadFailure;
+    property Path: string read FPath;
+  end;
+
+function TyFPCodeUserDataDirectory: string;
+
+implementation
+
+uses
+  {$IFDEF WINDOWS}Windows{$ELSE}BaseUnix{$ENDIF};
+
+const
+  {$IFDEF WINDOWS}
+  MoveFileWriteThroughFlag = $00000008;
+  {$ENDIF}
+  SettingsFailurePrefix = 'The user settings document could not be read: ';
+
+function TyFPCodeUserDataDirectory: string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetAppConfigDir(False));
+end;
+
+procedure ReplaceSettingsDocument(const ATemporaryPath,
+  ADestination: string);
+begin
+  {$IFDEF WINDOWS}
+  if not MoveFileExW(PWideChar(UnicodeString(ATemporaryPath)),
+    PWideChar(UnicodeString(ADestination)),
+    MOVEFILE_REPLACE_EXISTING or MoveFileWriteThroughFlag) then
+    RaiseLastOSError;
+  {$ELSE}
+  if not RenameFile(ATemporaryPath, ADestination) then
+    RaiseLastOSError;
+  {$ENDIF}
+end;
+
+constructor TTyUserSettings.Create(const ARootDirectory: string);
+begin
+  inherited Create;
+  FRoot := IncludeTrailingPathDelimiter(ARootDirectory);
+  FPath := FRoot + UserSettingsFileName;
+  FEntries := TStringList.Create;
+  FEntries.NameValueSeparator := '=';
+end;
+
+destructor TTyUserSettings.Destroy;
+begin
+  FEntries.Free;
+  inherited Destroy;
+end;
+
+function TTyUserSettings.GetDefaultToolchainId: string;
+begin
+  Result := FEntries.Values[UserSettingsDefaultToolchainKey];
+end;
+
+procedure TTyUserSettings.SetDefaultToolchainId(const AValue: string);
+var
+  Existing: Integer;
+begin
+  if AValue <> '' then
+  begin
+    FEntries.Values[UserSettingsDefaultToolchainKey] := AValue;
+    Exit;
+  end;
+  Existing := FEntries.IndexOfName(UserSettingsDefaultToolchainKey);
+  if Existing >= 0 then
+    FEntries.Delete(Existing);
+end;
+
+function TTyUserSettings.Load: Boolean;
+begin
+  FEntries.Clear;
+  FLoadFailure := '';
+  if not FileExists(FPath) then
+    Exit(True);
+  try
+    FEntries.LoadFromFile(FPath);
+  except
+    on E: Exception do
+    begin
+      FEntries.Clear;
+      FLoadFailure := SettingsFailurePrefix + E.Message;
+      Exit(False);
+    end;
+  end;
+  Result := True;
+end;
+
+procedure TTyUserSettings.Save;
+var
+  TemporaryPath: string;
+begin
+  if not ForceDirectories(FRoot) then
+    RaiseLastOSError;
+  if FEntries.Values[UserSettingsSchemaKey] = '' then
+    FEntries.Values[UserSettingsSchemaKey] := UserSettingsSchemaValue;
+  TemporaryPath := FPath + UserSettingsTemporarySuffix;
+  if FileExists(TemporaryPath) then
+    SysUtils.DeleteFile(TemporaryPath);
+  FEntries.SaveToFile(TemporaryPath);
+  ReplaceSettingsDocument(TemporaryPath, FPath);
+end;
+
+end.

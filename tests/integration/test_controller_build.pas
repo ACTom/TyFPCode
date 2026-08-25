@@ -170,8 +170,8 @@ begin
   AssertFalse('a failed build publishes no artifact',
     FController.ArtifactAvailable);
   AssertTrue('the published command names the located compiler: ' +
-    FOutputSurface.Rows[0], Pos(Toolchain.Executable,
-    FOutputSurface.Rows[0]) > 0);
+    FOutputSurface.Rows[1], Pos(Toolchain.Executable,
+    FOutputSurface.Rows[1]) > 0);
 
   DiagnosticRow := -1;
   for I := 0 to FOutputView.RowCount - 1 do

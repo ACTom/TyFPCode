@@ -70,13 +70,18 @@ type
 
   TFakeToolchainSource = class(TInterfacedObject, ITyToolchainSource)
   private
+    FBindAccepted: Boolean;
+    FBoundToolchainId: string;
     FCallCount: Integer;
     FToolchain: TFpcToolchain;
   public
     constructor Create;
+    function BindToolchain(const AToolchainId: string): Boolean;
+    function BoundToolchainId: string;
     function Locate: TFpcToolchain;
     procedure MakeInvalid(const AReason: string);
     procedure MakeValid(const AExecutable, AVersion: string);
+    procedure RefuseBindings;
     property CallCount: Integer read FCallCount;
   end;
 
@@ -204,6 +209,8 @@ type
     procedure StopAbandonsACompilerThatOutlastsTheDeadline;
     procedure ShutdownStopsAnUnfinishedBuild;
     procedure ShutdownOutlastsEscalationWithoutHoldingTheWindow;
+    procedure StatusNamesTheBoundToolchainWhenOneIsBound;
+    procedure BuildOutputNamesTheResolvedToolchain;
   end;
 
 implementation
@@ -334,7 +341,26 @@ end;
 constructor TFakeToolchainSource.Create;
 begin
   inherited Create;
+  FBindAccepted := True;
   MakeValid(FakeCompilerPath, FakeCompilerVersion);
+end;
+
+function TFakeToolchainSource.BindToolchain(
+  const AToolchainId: string): Boolean;
+begin
+  Result := FBindAccepted;
+  if Result then
+    FBoundToolchainId := AToolchainId;
+end;
+
+function TFakeToolchainSource.BoundToolchainId: string;
+begin
+  Result := FBoundToolchainId;
+end;
+
+procedure TFakeToolchainSource.RefuseBindings;
+begin
+  FBindAccepted := False;
 end;
 
 function TFakeToolchainSource.Locate: TFpcToolchain;
@@ -723,7 +749,7 @@ begin
   FProcesses.LastRunner.QueueExit(1);
   DrainController;
   AssertTrue('the diagnostic of the first file navigates',
-    FController.NavigateDiagnostic(1));
+    FController.NavigateDiagnostic(2));
 
   OtherDirectory := IncludeTrailingPathDelimiter(FTempDir) + 'elsewhere';
   AssertTrue('create the second directory', ForceDirectories(OtherDirectory));
@@ -1016,7 +1042,7 @@ begin
   AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
   AssertTrue('the build starts', FController.Build);
 
-  CommandRow := FOutputSurface.Rows[0];
+  CommandRow := FOutputSurface.Rows[1];
   AssertTrue('the first row names the compiler: ' + CommandRow,
     Pos(FakeCompilerPath, CommandRow) > 0);
   AssertTrue('the first row names the source: ' + CommandRow,
@@ -1051,7 +1077,7 @@ begin
     #13#10 + 'Compiling hello.lpr'#13#10));
   FProcesses.LastRunner.QueueExit(1);
   DrainController;
-  StaleRow := 1;
+  StaleRow := 2;
   AssertTrue('the first build leaves a navigable diagnostic behind',
     FController.NavigateDiagnostic(StaleRow));
   AssertTrue('the first build leaves output behind',
@@ -1059,12 +1085,12 @@ begin
 
   AssertTrue('the second build starts', FController.Build);
 
-  AssertEquals('a new build starts from an empty output view', 1,
+  AssertEquals('a new build starts from an empty output view', 2,
     FOutputSurface.Rows.Count);
   AssertEquals('no row of the previous build survives', -1,
     FOutputSurface.Rows.IndexOf('Compiling hello.lpr'));
   AssertTrue('the new command row is the published command',
-    Pos(FakeCompilerPath, FOutputSurface.Rows[0]) > 0);
+    Pos(FakeCompilerPath, FOutputSurface.Rows[1]) > 0);
   AssertFalse('no diagnostic of the previous build survives',
     FController.NavigateDiagnostic(StaleRow));
 end;
@@ -1120,13 +1146,13 @@ begin
     Ord(FController.OperationState));
   AssertEquals('the observed exit code is kept', 3, FController.LastExitCode);
   AssertEquals('the terminated line reached the view', 'Compiling hello.lpr',
-    FOutputSurface.Rows[1]);
+    FOutputSurface.Rows[2]);
   AssertEquals('the unterminated tail is flushed by the transition',
-    'aborted without a final newline', FOutputSurface.Rows[2]);
+    'aborted without a final newline', FOutputSurface.Rows[3]);
   AssertEquals('the completion line is written after every output row',
     'Build finished with exit code 3',
     FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
-  AssertEquals('the view holds the command, the output and the completion', 4,
+  AssertEquals('the view holds the command, the output and the completion', 5,
     FOutputSurface.Rows.Count);
 end;
 
@@ -1754,6 +1780,36 @@ begin
     'on our own account',
     ControllerShutdownDeadlineMs <= ProcessStopRequestDeadlineMs +
     ProcessStopForcedDeadlineMs + 1000);
+end;
+
+procedure TControllerTests.StatusNamesTheBoundToolchainWhenOneIsBound;
+var
+  Status: string;
+begin
+  FToolchains.MakeValid('C:\toolchains\fpc\fpc.exe', '3.2.2');
+  Status := FController.StatusText;
+  AssertEquals('an unbound status names no toolchain id', 0,
+    Pos('fpc-aaaa', Status));
+  AssertTrue('binding succeeds', FToolchains.BindToolchain('fpc-aaaa'));
+  Status := FController.StatusText;
+  AssertTrue('the resolved binding is visible in the status surface: ' +
+    Status, Pos('fpc-aaaa', Status) > 0);
+  AssertTrue('the status still names the compiler version: ' + Status,
+    Pos('FPC 3.2.2', Status) > 0);
+end;
+
+procedure TControllerTests.BuildOutputNamesTheResolvedToolchain;
+var
+  StagedPath: string;
+begin
+  FToolchains.MakeValid('C:\toolchains\fpc\fpc.exe', '3.2.2');
+  FToolchains.BindToolchain('fpc-aaaa');
+  StagedPath := WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('the fixture opens', FController.OpenFile(StagedPath));
+  AssertTrue('the build starts', FController.Build);
+  AssertTrue('the build surface names the resolved binding: ' +
+    FOutputSurface.Rows.Text,
+    Pos('Toolchain: fpc-aaaa', FOutputSurface.Rows.Text) > 0);
 end;
 
 initialization

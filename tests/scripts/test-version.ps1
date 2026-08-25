@@ -220,6 +220,34 @@ try {
     if ($buildLog -notmatch 'fake LazBuild output') {
         throw 'Build log must retain fake LazBuild standard output.'
     }
+    $failingLazBuildSource = Join-Path $buildBin 'failing-lazbuild.pas'
+    $failingLazBuild = Join-Path $buildBin 'failing lazbuild.exe'
+    Set-Content -LiteralPath $failingLazBuildSource -Encoding utf8 @(
+        'program failinglazbuild;',
+        'begin',
+        '  WriteLn(StdErr, ''fake LazBuild diagnostic on stderr'');',
+        '  Halt(3);',
+        'end.')
+    & fpc "-o$failingLazBuild" $failingLazBuildSource | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'Build entry-point failing LazBuild fixture must compile.'
+    }
+    $failingStartInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $failingStartInfo.FileName = $powerShellHostPath
+    $failingStartInfo.WorkingDirectory = $buildRoot
+    $failingStartInfo.UseShellExecute = $false
+    $failingStartInfo.Arguments = ConvertTo-ProcessArgumentString -Arguments @('-NoProfile', '-File', (Join-Path $buildTools 'build.ps1'), '-SkipBootstrap', '-LazBuild', $failingLazBuild)
+    $failingProcess = [System.Diagnostics.Process]::Start($failingStartInfo)
+    $failingProcess.WaitForExit()
+    Assert-Equal $failingProcess.ExitCode 3 'Build entry point must propagate the failing LazBuild exit code'
+    $failingLogPath = Join-Path $buildRoot 'build/logs/build-0.1.0.2.log'
+    if (-not (Test-Path -LiteralPath $failingLogPath)) {
+        throw 'Build entry point must create a versioned log for a failing LazBuild run.'
+    }
+    $failingLog = Get-Content -Raw -LiteralPath $failingLogPath
+    if ($failingLog -notmatch 'fake LazBuild diagnostic on stderr') {
+        throw 'Build log must retain failing LazBuild standard error.'
+    }
     $temporarySiblings = @(Get-ChildItem -LiteralPath $stateDirectory -File -Filter 'build-counter.json.*.tmp') +
                          @(Get-ChildItem -LiteralPath $generatedDirectory -File -Filter 'tyfpcode.version.inc.*.tmp')
     Assert-Equal $temporarySiblings.Count 0 'Atomic allocation must not leave sibling temporary files'

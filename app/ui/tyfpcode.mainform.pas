@@ -9,7 +9,9 @@ uses
   tyControls.Form, tyControls.Panel, tyControls.Button,
   tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
   ATSynEdit,
-  tyfpcode.app.controller;
+  tyfpcode.app.controller, tyfpcode.app.startcenter,
+  tyfpcode.core.settings, tyfpcode.core.toolchainregistry,
+  tyfpcode.ui.startcenterview;
 
 type
   TMainForm = class(TTyForm)
@@ -34,7 +36,22 @@ type
     FStatusBar: TTyStatusBar;
     FPollTimer: TTimer;
     FController: TAppController;
+    FBindToolchainButton: TTyButton;
+    FRegistry: TTyToolchainRegistry;
+    FSettings: TTyUserSettings;
+    FStartCenterButton: TTyButton;
+    FStartCenterHeader: TTyPanel;
+    FStartCenterHost: TTyPanel;
+    FStartCenterMemo: TTyMemo;
+    FStartCenterModel: TTyStartCenterModel;
+    FStartCenterRevision: QWord;
+    FStartCenterView: TTyStartCenterView;
+    FToolchains: ITyToolchainSource;
     function CreateCommandButton(const ACaption: string; ALeft: Integer): TTyButton;
+    procedure HandleBindToolchainClick(Sender: TObject);
+    procedure HandleStartCenterClick(Sender: TObject);
+    procedure RefreshStartCenter;
+    procedure ShowStartCenter(AVisible: Boolean);
     procedure HandleBuildClick(Sender: TObject);
     procedure HandleOpenClick(Sender: TObject);
     procedure HandleOutputActivate(Sender: TObject);
@@ -45,6 +62,9 @@ type
     procedure RefreshCommandState;
   public
     destructor Destroy; override;
+    function OpenDocument: Boolean; overload;
+    function OpenDocument(const APath: string): Boolean; overload;
+    property Controller: TAppController read FController;
   end;
 
 var
@@ -54,7 +74,8 @@ implementation
 
 uses
   SysUtils, Dialogs,
-  tyfpcode.core.version, tyfpcode.ui.editorview, tyfpcode.ui.outputview;
+  tyfpcode.core.discovery, tyfpcode.core.process, tyfpcode.core.version,
+  tyfpcode.ui.editorview, tyfpcode.ui.outputview;
 
 {$R *.lfm}
 
@@ -155,6 +176,15 @@ begin
     FPollTimer.Enabled := False;
   FController.Free;
   FController := nil;
+  FStartCenterModel.Free;
+  FStartCenterModel := nil;
+  FStartCenterView.Free;
+  FStartCenterView := nil;
+  FToolchains := nil;
+  FSettings.Free;
+  FSettings := nil;
+  FRegistry.Free;
+  FRegistry := nil;
   inherited Destroy;
 end;
 
@@ -185,6 +215,12 @@ begin
   FBuildButton := CreateCommandButton('Build', 196);
   FRunButton := CreateCommandButton('Run', 288);
   FStopButton := CreateCommandButton('Stop', 380);
+  FStartCenterButton := CreateCommandButton('Start Center', 472);
+  FStartCenterButton.Name := 'StartCenterButton';
+  FStartCenterButton.Caption := 'Start Center';
+  FBindToolchainButton := CreateCommandButton('Bind Toolchain', 564);
+  FBindToolchainButton.Name := 'BindToolchainButton';
+  FBindToolchainButton.Caption := 'Bind Toolchain';
 
   FStatusBar := TTyStatusBar.Create(Self);
   FStatusBar.Name := 'StatusBarControl';
@@ -248,17 +284,56 @@ begin
   FCodeEditor.OptRulerVisible := False;
   FCodeEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
 
+  FStartCenterHost := TTyPanel.Create(Self);
+  FStartCenterHost.Name := 'StartCenterHost';
+  FStartCenterHost.Caption := '';
+  FStartCenterHost.Parent := FCodeHost;
+  FStartCenterHost.Align := alClient;
+
+  FStartCenterHeader := TTyPanel.Create(Self);
+  FStartCenterHeader.Parent := FStartCenterHost;
+  FStartCenterHeader.Caption := 'Start Center';
+  FStartCenterHeader.Alignment := taLeftJustify;
+  FStartCenterHeader.Height := 28;
+  FStartCenterHeader.Top := 0;
+  FStartCenterHeader.Align := alTop;
+
+  FStartCenterMemo := TTyMemo.Create(Self);
+  FStartCenterMemo.Parent := FStartCenterHost;
+  FStartCenterMemo.Align := alClient;
+  FStartCenterMemo.Font.Name := 'Consolas';
+  FStartCenterMemo.Font.Size := 10;
+  FStartCenterMemo.ReadOnly := True;
+  FStartCenterMemo.WordWrap := False;
+  FStartCenterMemo.ScrollBars := ssAutoBoth;
+
+  FRegistry := TTyToolchainRegistry.Create;
+  FSettings := TTyUserSettings.Create(TyFPCodeUserDataDirectory);
+  FSettings.Load;
+
   EditorView := TTyEditorView.Create(FCodeEditor);
   OutputView := TTyOutputView.Create(FOutputMemo);
+  FToolchains := TFpcToolchainSource.Create(FRegistry, FSettings);
   FController := TAppController.Create(EditorView, OutputView,
-    TWorkbenchDialogs.Create(Self), TFpcToolchainSource.Create,
+    TWorkbenchDialogs.Create(Self), FToolchains,
     TProcessSessionFactory.Create, ShortProductVersion);
+
+  FStartCenterView := TTyStartCenterView.Create(FStartCenterMemo);
+  FStartCenterModel := TTyStartCenterModel.Create(
+    TTyToolchainDiscovery.Create(TProcessSessionFactory.Create), FRegistry,
+    FToolchains);
+  FStartCenterModel.StartDiscovery;
+  FStartCenterRevision := High(QWord);
+  ShowStartCenter(True);
+  RefreshStartCenter;
 
   FOpenButton.OnClick := @HandleOpenClick;
   FSaveButton.OnClick := @HandleSaveClick;
   FBuildButton.OnClick := @HandleBuildClick;
   FRunButton.OnClick := @HandleRunClick;
   FStopButton.OnClick := @HandleStopClick;
+  FStartCenterButton.OnClick := @HandleStartCenterClick;
+  FBindToolchainButton.OnClick := @HandleBindToolchainClick;
 
   FPollTimer := TTimer.Create(Self);
   FPollTimer.Interval := PollIntervalMs;
@@ -282,15 +357,64 @@ begin
   FBuildButton.Enabled := FController.CanBuild;
   FRunButton.Enabled := FController.CanRun;
   FStopButton.Enabled := FController.CanStop;
+  FStartCenterButton.Enabled := True;
+  FBindToolchainButton.Enabled := False;
+  if FStartCenterModel.Registry.Count > 0 then
+    FBindToolchainButton.Enabled :=
+      FStartCenterModel.Registry[0].Id <> FStartCenterModel.BoundToolchainId;
   Status := FController.StatusText;
   if FStatusBar.SimpleText <> Status then
     FStatusBar.SimpleText := Status;
 end;
 
+function TMainForm.OpenDocument: Boolean;
+begin
+  Result := FController.OpenFile;
+  if Result then
+    ShowStartCenter(False);
+  RefreshCommandState;
+end;
+
+function TMainForm.OpenDocument(const APath: string): Boolean;
+begin
+  Result := FController.OpenFile(APath);
+  if Result then
+    ShowStartCenter(False);
+  RefreshCommandState;
+end;
+
+procedure TMainForm.ShowStartCenter(AVisible: Boolean);
+begin
+  FStartCenterHost.Visible := AVisible;
+end;
+
+procedure TMainForm.RefreshStartCenter;
+begin
+  if FStartCenterRevision = FStartCenterModel.Revision then
+    Exit;
+  FStartCenterRevision := FStartCenterModel.Revision;
+  FStartCenterModel.Render(FStartCenterView);
+end;
+
+procedure TMainForm.HandleStartCenterClick(Sender: TObject);
+begin
+  ShowStartCenter(not FStartCenterHost.Visible);
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleBindToolchainClick(Sender: TObject);
+begin
+  if FStartCenterModel.Registry.Count = 0 then
+    Exit;
+  FStartCenterModel.BindDefaultToolchain(
+    FStartCenterModel.Registry[0].Id);
+  RefreshStartCenter;
+  RefreshCommandState;
+end;
+
 procedure TMainForm.HandleOpenClick(Sender: TObject);
 begin
-  FController.OpenFile;
-  RefreshCommandState;
+  OpenDocument;
 end;
 
 procedure TMainForm.HandleSaveClick(Sender: TObject);
@@ -327,6 +451,8 @@ end;
 procedure TMainForm.HandlePollTimer(Sender: TObject);
 begin
   FController.Poll;
+  FStartCenterModel.Poll;
+  RefreshStartCenter;
   RefreshCommandState;
 end;
 

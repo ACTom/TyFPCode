@@ -20,7 +20,7 @@
       <Item4><PackageName Value="FCL"/></Item4>
       <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="13">
+    <Units Count="24">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -85,6 +85,61 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_mainform_layout"/>
       </Unit12>
+      <Unit13>
+        <Filename Value="core/test_process_factory.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_process_factory"/>
+      </Unit13>
+      <Unit14>
+        <Filename Value="core/test_capability.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_capability"/>
+      </Unit14>
+      <Unit15>
+        <Filename Value="core/test_toolchain_identity.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_toolchain_identity"/>
+      </Unit15>
+      <Unit16>
+        <Filename Value="core/test_toolchain_registry.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_toolchain_registry"/>
+      </Unit16>
+      <Unit17>
+        <Filename Value="core/test_discovery.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_discovery"/>
+      </Unit17>
+      <Unit18>
+        <Filename Value="integration/test_discovery_real.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_discovery_real"/>
+      </Unit18>
+      <Unit19>
+        <Filename Value="core/test_settings.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_settings"/>
+      </Unit19>
+      <Unit20>
+        <Filename Value="core/test_toolchain_source.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_toolchain_source"/>
+      </Unit20>
+      <Unit21>
+        <Filename Value="core/test_startcenter_view.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_startcenter_view"/>
+      </Unit21>
+      <Unit22>
+        <Filename Value="core/test_startcenter_model.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_startcenter_model"/>
+      </Unit22>
+      <Unit23>
+        <Filename Value="integration/test_mainform_startcenter.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_mainform_startcenter"/>
+      </Unit23>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
