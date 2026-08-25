@@ -7,7 +7,8 @@ interface
 uses
   Classes, SysUtils,
   tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
-  tyfpcode.core.document, tyfpcode.core.process, tyfpcode.core.toolchain,
+  tyfpcode.core.document, tyfpcode.core.process, tyfpcode.core.settings,
+  tyfpcode.core.toolchain, tyfpcode.core.toolchainregistry,
   tyfpcode.run.local, tyfpcode.ui.editorview, tyfpcode.ui.outputview;
 
 const
@@ -32,6 +33,7 @@ const
   AppMessageStopDeadlineExceeded =
     'The program did not exit after TyFPCode asked it to stop, so TyFPCode ' +
     'has stopped watching it; it may still be running.';
+  AppMessageUnboundToolchain = 'no explicit binding';
   AppMessageReadOnlyEncoding =
     'This file uses an encoding TyFPCode cannot write, so it is open ' +
     'read-only.';
@@ -63,14 +65,23 @@ type
   end;
 
   ITyToolchainSource = interface
+    function BindToolchain(const AToolchainId: string): Boolean;
+    function BoundToolchainId: string;
     function Locate: TFpcToolchain;
   end;
 
   TFpcToolchainSource = class(TInterfacedObject, ITyToolchainSource)
   private
     FCached: TFpcToolchain;
+    FRegistry: TTyToolchainRegistry;
     FResolved: Boolean;
+    FSettings: TTyUserSettings;
   public
+    constructor Create; overload;
+    constructor Create(ARegistry: TTyToolchainRegistry;
+      ASettings: TTyUserSettings); overload;
+    function BindToolchain(const AToolchainId: string): Boolean;
+    function BoundToolchainId: string;
     function Locate: TFpcToolchain;
   end;
 
@@ -100,6 +111,7 @@ type
     function InterruptedOperation: TAppOperationState;
     function LoadDocument(const APath: string): Boolean;
     function ResolveToolchain(out AToolchain: TFpcToolchain): Boolean;
+    function ToolchainBanner(const AToolchain: TFpcToolchain): string;
     function StartRunner(const ASpec: TProcessSpec): Boolean;
     procedure AbandonOperation;
     procedure CompleteOperation;
@@ -147,8 +159,49 @@ const
   StatusFieldSeparator = '  |  ';
   UnitOutputFolderName = 'lib';
 
-function TFpcToolchainSource.Locate: TFpcToolchain;
+constructor TFpcToolchainSource.Create;
 begin
+  inherited Create;
+end;
+
+constructor TFpcToolchainSource.Create(ARegistry: TTyToolchainRegistry;
+  ASettings: TTyUserSettings);
+begin
+  inherited Create;
+  FRegistry := ARegistry;
+  FSettings := ASettings;
+end;
+
+function TFpcToolchainSource.BindToolchain(
+  const AToolchainId: string): Boolean;
+begin
+  Result := Assigned(FRegistry) and Assigned(FSettings) and
+    FRegistry.Contains(AToolchainId);
+  if not Result then
+    Exit;
+  FSettings.DefaultToolchainId := AToolchainId;
+  FSettings.Save;
+end;
+
+function TFpcToolchainSource.BoundToolchainId: string;
+begin
+  Result := '';
+  if Assigned(FSettings) then
+    Result := FSettings.DefaultToolchainId;
+end;
+
+function TFpcToolchainSource.Locate: TFpcToolchain;
+var
+  Identity: TFpcToolchainIdentity;
+begin
+  if Assigned(FRegistry) then
+  begin
+    if (BoundToolchainId <> '') and
+      FRegistry.TryFind(BoundToolchainId, Identity) and Identity.IsValid then
+      Exit(Identity.Compiler);
+    if FRegistry.TryFirstValid(Identity) then
+      Exit(Identity.Compiler);
+  end;
   if FResolved then
     Exit(FCached);
   Result := TFpcToolchainLocator.Find;
@@ -300,6 +353,18 @@ begin
   FBuildSucceeded := False;
 end;
 
+function TAppController.ToolchainBanner(
+  const AToolchain: TFpcToolchain): string;
+var
+  BoundId: string;
+begin
+  BoundId := FToolchains.BoundToolchainId;
+  if BoundId = '' then
+    BoundId := AppMessageUnboundToolchain;
+  Result := 'Toolchain: ' + BoundId + ' - FPC ' + AToolchain.Version +
+    ' - ' + AToolchain.Executable;
+end;
+
 function TAppController.GetStatusText: string;
 var
   DocumentField, ToolchainField: string;
@@ -316,6 +381,9 @@ begin
     ToolchainField := 'FPC not found'
   else
     ToolchainField := 'FPC ' + FToolchainVersion;
+  if FToolchains.BoundToolchainId <> '' then
+    ToolchainField := ToolchainField + ' (' + FToolchains.BoundToolchainId +
+      ')';
   Result := DocumentField + StatusFieldSeparator + ToolchainField +
     StatusFieldSeparator + OperationName(FOperationState) +
     StatusFieldSeparator + 'TyFPCode ' + FProductVersion;
@@ -516,6 +584,7 @@ begin
   Plan := TDirectFpcBuildPlanner.Plan(Toolchain.Executable, FDocument.Path,
     SourceDirectory, UnitDirectory, biRebuild);
   FArtifactPath := Plan.ArtifactPath;
+  FOutputView.AppendLine(ToolchainBanner(Toolchain));
   FOutputView.AppendLine(Plan.DisplayCommand);
 
   if not StartRunner(Plan.ProcessSpec) then
