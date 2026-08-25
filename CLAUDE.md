@@ -10,11 +10,13 @@ questions to sections so you do not have to read the spec end to end.
 FPC, navigate a diagnostic, run and stop. Its acceptance record is `docs/acceptance/0.1.0.md`
 and its full history — 47 rulings, findings F1–F32 — is `docs/status/0.1.0-progress.md`.
 
-The current milestone is `0.1.1.x`, Golden Journey 1: first launch, background toolchain
-discovery, per-capability health. The plan is
-`docs/superpowers/plans/2026-08-24-tyfpcode-0.1.1-first-launch.md` (14 tasks) and the durable
-record of where the work stands is `docs/status/0.1.1-progress.md` — read both before
-starting anything.
+`0.1.1.x` is **complete**, Golden Journey 1: the Workbench launches into a recoverable Start
+Center, discovers FPC and lazbuild in the background without blocking the UI, registers each
+Toolchain under a stable ID and immutable fingerprint, binds one as the user-level default, and
+lets every capability state its own health. Its plan is
+`docs/superpowers/plans/2026-08-24-tyfpcode-0.1.1-first-launch.md` (14 tasks), its acceptance
+record is `docs/acceptance/0.1.1.md`, and the durable record of every ruling and finding is
+`docs/status/0.1.1-progress.md` — read the last two before starting anything.
 
 ## Where the work is
 
@@ -111,11 +113,12 @@ mean the application itself compiled**.
 
 ```
 app/          GUI program: tyfpcode.lpr, ui/tyfpcode.mainform.{pas,lfm}
-src/core/     document, toolchain locator, process session, version
+src/core/     document, toolchain locator + identity/fingerprint, toolchain registry,
+              async discovery, capability health, user settings, process session, version
 src/build/    compiler diagnostics parser, direct-FPC build planner
 src/run/      local run planner (consumed by TAppController.Run since Task 10)
-src/ui/       editor view (ATSynEdit <-> document) and output view (TTyMemo)
-src/app/      TAppController — Open/Save/Build orchestration and its seams
+src/ui/       editor view (ATSynEdit <-> document), output view and Start Center view (TTyMemo)
+src/app/      TAppController — Open/Save/Build orchestration and its seams; Start Center model
 tests/core/   FPCUnit suites          tests/scripts/  PowerShell suites
 tests/support/  shared FPCUnit helpers  tests/integration/  suites needing real FPC
 tools/        build, test, bootstrap, version allocation
@@ -131,6 +134,11 @@ clones. Revisions are still verified. Those external checkouts are read-only inp
 never modify them.
 
 ## Conventions that break things if you change them
+
+**The process seams live in `tyfpcode.core.process`, not in the controller.** `ITyProcessRunner`,
+`ITyProcessFactory` and `TProcessSessionFactory` moved there in `0.1.1.x` so `src/core` units —
+discovery, above all — can reach a real runner without depending on `src/app`. `tyfpcode.core.process`
+names no other `tyfpcode.*` unit at all; keep it that way.
 
 **Pascal**
 
@@ -199,8 +207,8 @@ never modify them.
 **Versioning**
 
 `Major.Minor.Patch.Build`. `config/version.json` owns the first three; the Build
-counter lives in ignored `.state/build-counter.json` (currently 9, so the next
-allocation is `0.1.0.10`). Build is allocated **before** compiling, so a failed compile
+counter lives in ignored `.state/build-counter.json` (currently 14 on the `0.1.1` line, so the
+next allocation is `0.1.1.15`; a three-field change resets it). Build is allocated **before** compiling, so a failed compile
 consumes its number and keeps its log under `build/logs/`. Never hand-edit
 `build/generated/tyfpcode.version.inc`. Full policy: `VERSIONING.md`.
 
@@ -247,19 +255,32 @@ the feature commit. Run `git diff --check` before every commit.
   until they are edited.** Task 9 set `app/tyfpcode.lpi` to
   `ui;../src/core;../src/build;../src/run;../src/app;../src/ui;../build/generated` and
   `tests/tyfpcode.tests.lpi` to
-  `core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;integration` (Task 10
-  added `support`, which holds the shared `test_support` temp-tree and fixture helpers); the
-  tests project also gained the `tycontrols` package, because `src/ui/tyfpcode.ui.outputview.pas`
-  names `tyControls.Memo` in its interface. A suite that never links still reports green.
-- **All five command buttons are live since Task 10.** The form owns a `TAppController`, a
-  50 ms `TTimer` drives `Poll`, and Open/Save/Build/Run/Stop all delegate to it. `Run` needs a
-  build that succeeded *and* `Document.Version = BuiltVersion`; `Stop` is offered during a
-  Build as well as a Run, because `aosBuilding` is otherwise left only by an observed exit.
-  Nobody has clicked Run or Stop in the running window yet, so the plan's post-Task-10 manual
-  journey is still owed. The form constructs exactly one `TATSynEdit` (the Code View);
-  Output/Problems is a `TTyMemo`.
-- **Check the binary's stamp before judging it.** `build/bin/tyfpcode.exe` currently
-  reports `0.1.0.9` for git `c1b08bc`; ask it with `build\bin\tyfpcode.exe --version`
+  `core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;integration;../app/ui`;
+  the tests project also requires the `tycontrols` package, because `tyfpcode.ui.outputview.pas`
+  and `tyfpcode.ui.startcenterview.pas` both name `tyControls.Memo` in their interfaces. Neither
+  value changed during `0.1.1.x` — every unit it added lives in a directory already listed.
+  **A suite registered in neither `tests/tyfpcode.tests.lpr` nor `tests/tyfpcode.tests.lpi` never
+  links, never runs, and the suite still reports green.** Watch the reported test count across a
+  task: an unchanged count after adding a suite means it was never registered.
+- **Seven command buttons are live.** The form owns a `TAppController` and a
+  `TTyStartCenterModel`, and one 50 ms `TTimer` drives both `Poll`s.
+  Open/Save/Build/Run/Stop/Start Center/Bind Toolchain all delegate. `Run` needs a build that
+  succeeded *and* `Document.Version = BuiltVersion`; `Stop` is offered during a Build as well as
+  a Run, because `aosBuilding` is otherwise left only by an observed exit. All seven have been
+  driven by hand against a real window and are recorded in `docs/acceptance/0.1.1.md`.
+  The form constructs exactly one `TATSynEdit` (the Code View) and exactly two `TTyMemo`s —
+  Output/Problems and the Start Center — which
+  `tests/integration/test_mainform_startcenter.pas` asserts.
+- **Hiding the Start Center belongs to the form, not to the controller.** `TAppController` knows
+  nothing about the panel, which is what keeps it headless and drivable by
+  `tests/core/test_controller.pas`. Both the Open button and the integration suite go through
+  `TMainForm.OpenDocument`.
+- **A Build that is going to be refused still saves the document first.**
+  `tyfpcode.app.controller.pas:558` saves before `:560` resolves the Toolchain. A user with no
+  compiler who clicks Build gets their file written and *then* the refusal. Shipped `0.1.0.x`
+  behaviour, covered by `BuildSavesDirtyContentBeforePlanning`; it surprises people who meet it
+  head-on, so it is written down.
+- **Check the binary's stamp before judging it.** Ask it with `build\bin\tyfpcode.exe --version`
   rather than assuming, and rebuild if HEAD has moved. `tools/build.ps1` burns a
   Build number on every run — to check only that the application still compiles,
   invoke `lazbuild --pcp=build/lazarus-config --bm=Debug app/tyfpcode.lpi`
@@ -267,12 +288,18 @@ the feature commit. Run `git diff --check` before every commit.
 - `.gitignore` ignores `*.exe` and `*.res`. Test fixtures and smoke evidence must not
   rely on committing either, and a fresh clone has no `.res` for `{$R *.res}` until
   lazbuild regenerates it.
-- `tests/tyfpcode.tests.lpr:49-56` impersonates a fake FPC when `TYFPCODE_FAKE_FPC_LOG`
-  is set **and exactly one argument** is passed. The project's own invocation passes two
-  (`--all --format=plain`), so a leaked variable cannot green the normal run. A
-  one-argument invocation exits 2 — except `-iV`, `-iTP` and `-iTO`, which print a fake
-  compiler value and **exit 0 having run nothing**. Know the branch exists before you
-  debug an odd exit code, and never invoke the suite with a single argument.
+- `tests/tyfpcode.tests.lpr` impersonates a fake FPC when `TYFPCODE_FAKE_FPC_LOG` is set and
+  exactly one argument is passed. **Since `0.1.1.x` it also requires `tyfpcode-fake-fpc.marker`
+  beside the log and halts 2 when it is absent**, so a leaked variable can no longer make the
+  binary exit 0 having run nothing. `TToolchainTests.SetUp` writes that marker into its own
+  per-case fixture directory; delete that line and six toolchain cases redden. The guard halts
+  rather than falling through on purpose: FPCUnit's `TTestRunner.DoRun` answers an unrecognised
+  option with `Writeln(S); Exit;` and never assigns `ExitCode`, so returning `False` would have
+  left the exit status at 0 both before and after the fix. F9.
+- **The discovery and identity units read two more environment variables.** `TYFPCODE_FPC` (from
+  `0.1.0.x`) and `TYFPCODE_LAZBUILD`, each checked before `PATH`. `tests/core/test_toolchain.pas`,
+  `test_toolchain_identity.pas` and `test_toolchain_source.pas` all save and restore them per
+  case, so an integration case cannot observe a value a core case installed.
 - `lazbuild` output on this machine is Chinese-locale. FPC's own diagnostics stay
   English, so the diagnostics parser is unaffected — but anything parsing lazbuild
   output must not assume English.

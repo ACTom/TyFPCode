@@ -1,0 +1,5 @@
+# The acceptance fixtures encode their line endings deliberately: bare_lf.lpr is the
+# bare-LF half of the pair that proves a save preserves what it found. Normalisation
+# would make it identical to its CRLF partner and silently void acceptance item 3.
+samples/acceptance/bare_lf.lpr -text
+samples/acceptance/bom_crlf.lpr -text

@@ -4,7 +4,7 @@ TyFPCode is a Free Pascal development environment built as usable vertical relea
 
 The [product design specification](docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md) defines the product boundaries. The [versioned delivery roadmap](docs/superpowers/plans/2026-08-22-tyfpcode-versioned-delivery-roadmap.md) records the planned milestones. The visual Designer begins on the `0.2.x` line, not `0.1.x`.
 
-The [document index](docs/README.md) explains how to navigate the specification. The [0.1.1 progress record](docs/status/0.1.1-progress.md) states what is being built now, which rulings govern it, and which findings are still open; the [0.1.0 progress record](docs/status/0.1.0-progress.md) is the completed history of the first milestone. [`NOTICE.md`](NOTICE.md) lists every third-party work linked into the delivered binary and states the combined-work conclusion. The [0.1.0 acceptance record](docs/acceptance/0.1.0.md) holds the signed-off evidence for the milestone.
+The [document index](docs/README.md) explains how to navigate the specification. The [0.1.1 progress record](docs/status/0.1.1-progress.md) states what is built, which rulings govern it, and which findings are still open; the [0.1.0 progress record](docs/status/0.1.0-progress.md) is the completed history of the first milestone. [`NOTICE.md`](NOTICE.md) lists every third-party work linked into the delivered binary and states the combined-work conclusion. The [0.1.1 acceptance record](docs/acceptance/0.1.1.md) holds the signed-off evidence for the current milestone, including the twelve `0.1.0.x` items re-run against this binary; the [0.1.0 acceptance record](docs/acceptance/0.1.0.md) is the first milestone's.
 
 ## Commands
 
@@ -21,7 +21,7 @@ The bootstrap command prepares checkout-local dependencies. Build products, comp
 
 Every command runs on Windows PowerShell 5.1 and none requires PowerShell 7. Scripts are invoked as `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\<script>.ps1`.
 
-The smoke command is the `0.1.1.x` acceptance gate. It bootstraps dependencies, builds the application, runs the FPCUnit suite and both tooling suites, checks the four-field version the binary reports, compiles and runs the `hello` fixture, and requires the `broken` fixture to produce a located diagnostic. It refuses to pass if the suite reports fewer tests than the count recorded in the progress record:
+The smoke command is the `0.1.1.x` acceptance gate. It bootstraps dependencies, builds the application, runs the FPCUnit suite and both tooling suites, checks the four-field version the binary reports against `config/version.json`, asserts that `--version` writes no user state and that the notice manifest still covers every locked work, compiles and runs the `hello` fixture, and requires the `broken` fixture to produce a located diagnostic. It refuses to pass if the suite reports fewer tests than the count recorded in the progress record:
 
 ```powershell
 tools\smoke-0.1.1.ps1 -LazBuild C:\lazarus\lazbuild.exe -Fpc C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe

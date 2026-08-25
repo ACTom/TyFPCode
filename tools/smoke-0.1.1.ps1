@@ -170,6 +170,22 @@ try {
     Assert-TyFPCodeSmoke -Condition ($reportedVersion -eq $allocatedVersion) -Message "--version reported $reportedVersion but this run allocated $allocatedVersion"
     Write-Output "Smoke version: the delivered binary reports $reportedVersionLine"
 
+    $userDataRoot = Join-Path $env:LOCALAPPDATA 'tyfpcode'
+    $userDataBefore = @(if (Test-Path -LiteralPath $userDataRoot) { Get-ChildItem -LiteralPath $userDataRoot -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length } } else { @() })
+    $secondVersionResult = Invoke-TyFPCodeDetachedProcess -FilePath $applicationPath -WorkDirectory $smokeRoot -Arguments @('--version')
+    Assert-TyFPCodeSmoke -Condition ($secondVersionResult.ExitCode -eq 0) -Message "--version exited with code $($secondVersionResult.ExitCode) on its second invocation"
+    $userDataAfter = @(if (Test-Path -LiteralPath $userDataRoot) { Get-ChildItem -LiteralPath $userDataRoot -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length } } else { @() })
+    Assert-TyFPCodeSmoke -Condition (($userDataBefore -join ';') -eq ($userDataAfter -join ';')) -Message 'a --version invocation must not write user state'
+    Write-Output 'Smoke bootstrap: --version writes no user state.'
+
+    $noticeText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'NOTICE.md')
+    foreach ($linkedWork in @('TyControls', 'ATSynEdit', 'BGRABitmap', 'EncConv', 'ATFlatControls')) {
+        Assert-TyFPCodeSmoke -Condition ($noticeText -match [regex]::Escape($linkedWork)) -Message "the notice manifest does not cover $linkedWork"
+    }
+    $lockedNames = (Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'config/dependencies.lock.json') | ConvertFrom-Json).dependencies.PSObject.Properties.Name
+    Assert-TyFPCodeSmoke -Condition ($lockedNames.Count -eq 5) -Message "the dependency lock names $($lockedNames.Count) works; the notice manifest covers 5"
+    Write-Output 'Smoke licensing: the notice manifest still covers every locked work.'
+
     $helloDirectory = Join-Path $smokeRoot 'hello source'
     New-Item -ItemType Directory -Force $helloDirectory | Out-Null
     $helloSourcePath = Join-Path $helloDirectory 'hello.lpr'
@@ -217,6 +233,16 @@ try {
     Write-Output '  10. the dependency checkouts retain their pre-existing status'
     Write-Output '  11. NOTICE.md covers every linked work and states the combined-work conclusion'
     Write-Output '  12. every finding in docs/status/0.1.1-progress.md carries a disposition'
+    Write-Output '  13. the workbench opens into a Start Center that is visible without any action'
+    Write-Output '  14. the Start Center renders only entries that work today, plus Toolchain Health'
+    Write-Output '  15. with no compiler reachable at all, the workbench still opens and a .pas file'
+    Write-Output '      opens, reads and edits'
+    Write-Output '  16. discovery runs in the background; the window never freezes and the Toolchain'
+    Write-Output '      Health row updates by itself'
+    Write-Output '  17. removing lazbuild degrades nothing: Build stays Ready and only the lazbuild'
+    Write-Output '      row reports its absence'
+    Write-Output '  18. Bind Toolchain records the binding, the status bar names it, and it survives a'
+    Write-Output '      restart'
     exit 0
 }
 finally {
