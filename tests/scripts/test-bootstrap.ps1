@@ -130,6 +130,23 @@ try {
         $linkedOrder += [System.IO.Path]::GetFileNameWithoutExtension($linkLines[$offset + 2])
     }
     Assert-Equal ($linkedOrder -join ',') 'encconv,bgrabitmap,atflatcontrols,atsynedit,tycontrols' 'Packages must be linked in dependency order'
+
+    $defaultLinkLogPath = Join-Path $bootstrapRoot 'default config link.log'
+    $defaultConfigPath = Join-Path $bootstrapRoot 'build/lazarus-config'
+    $env:TYFPCODE_FAKE_LAZBUILD_LOG = $defaultLinkLogPath
+    try {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bootstrapTools 'bootstrap-dependencies.ps1') -LazBuild $fakeLink -Offline
+        Assert-Equal $LASTEXITCODE 0 'Bootstrap must run when invoked with -File and no primary config path'
+    }
+    finally {
+        Remove-Item Env:\TYFPCODE_FAKE_LAZBUILD_LOG
+    }
+    if (-not (Test-Path -LiteralPath $defaultLinkLogPath)) {
+        throw 'Bootstrap invoked with -File must still register package links.'
+    }
+    $defaultLinkLines = @(Get-Content -LiteralPath $defaultLinkLogPath)
+    Assert-Equal $defaultLinkLines.Count 20 'Bootstrap invoked with -File must register all five package links'
+    Assert-Equal $defaultLinkLines[0] "--pcp=$defaultConfigPath" 'The default primary config path must resolve against the repository root'
 }
 finally {
     if (Test-Path -LiteralPath $testRoot) { Remove-Item -Recurse -Force $testRoot }
