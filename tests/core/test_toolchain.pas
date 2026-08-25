@@ -309,6 +309,7 @@ procedure TToolchainTests.MissingExplicitCompilerReturnsTypedFailure;
 var
   MissingPath: string;
   Toolchain: TFpcToolchain;
+  Log: TStringList;
 begin
   MissingPath := FakeCompilerPath('missing-fpc');
   SetEnvironment('TYFPCODE_FPC', FakeCompilerPath('env-fpc'));
@@ -320,6 +321,13 @@ begin
     Pos(MissingPath, Toolchain.ErrorReason) > 0);
   AssertTrue('failure explains not found',
     Pos('not found', LowerCase(Toolchain.ErrorReason)) > 0);
+  Log := ReadLog;
+  try
+    AssertEquals('a missing explicit compiler must be rejected before any ' +
+      'probe runs', 0, Log.Count);
+  finally
+    Log.Free;
+  end;
 end;
 
 procedure TToolchainTests.TimedOutProbeReturnsTypedFailureAndStops;
