@@ -22,7 +22,9 @@ uses
   test_process_factory,
   test_capability,
   test_toolchain_identity,
-  test_toolchain_registry;
+  test_toolchain_registry,
+  test_discovery,
+  test_discovery_real;
 
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';

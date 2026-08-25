@@ -20,7 +20,7 @@
       <Item4><PackageName Value="FCL"/></Item4>
       <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="17">
+    <Units Count="19">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -105,6 +105,16 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_toolchain_registry"/>
       </Unit16>
+      <Unit17>
+        <Filename Value="core/test_discovery.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_discovery"/>
+      </Unit17>
+      <Unit18>
+        <Filename Value="integration/test_discovery_real.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_discovery_real"/>
+      </Unit18>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
