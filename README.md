@@ -33,3 +33,20 @@ Each smoke run allocates a Build number, because it performs a real application 
 tests\scripts\test-version.ps1
 tests\scripts\test-bootstrap.ps1
 ```
+
+## License
+
+TyFPCode is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, **either version 2 of the
+License, or (at your option) any later version**. The full text of version 2 is in
+[`LICENSE`](LICENSE).
+
+[`NOTICE.md`](NOTICE.md) lists every third-party work linked into the delivered binary, the
+licence each declares, and the combined-work conclusion. The "or later" is a recorded decision,
+CD-1 in [`docs/status/customer-decisions.md`](docs/status/customer-decisions.md); it exists
+because two linked works are LGPL-3-based, which a version-2-only grant could reach only through
+their linking exception.
+
+The Pascal sources carry no per-file licence headers, because the house style admits no comments
+in Pascal sources. The grant above is therefore the authoritative statement for every file in
+`src/`, `app/` and `tests/`.

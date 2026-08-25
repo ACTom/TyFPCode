@@ -1843,7 +1843,23 @@ TyFPCode therefore maintains a deliberately contained ATSynEdit integration patc
 1. a subscription-based, multicast exact-change observer with attach/detach lifetime handling;
 2. begin/apply/end edit notifications carrying pre-change range, deleted/inserted content, Origin, command, and grouping identity;
 3. reliable invalidation of every View attached to an external buffer;
-4. per-View folding/hidden-state storage rather than a two-client cache limit;
+4. per-View folding/hidden-state storage rather than a two-client cache limit. **This item is
+   exempt from the blanket "small Adapter change, upstream contribution, or maintained patch"
+   sizing in 31.3 and 31.14, and is not to be planned against it.** Fold and hidden state live in
+   `TATStringItemEx`, a bitpacked record inlined into every line item
+   (`atsynedit/atstrings.pas:95-121`) with exactly two client slots (`FoldFrom_0/_1`,
+   `Hidden_0/_1`). Removing the two-client limit means either widening a per-line bitpacked record
+   — a memory and cache-locality change to the hottest structure in the editor — or relocating fold
+   state to per-View side storage and rewriting the render-loop reads at `atsynedit.pas:2894`,
+   `:2909` and `:4629`. Sizing this item requires a measured memory-per-line and frame-time result
+   against the large-file corpus 25.14 already mandates; an estimate without that measurement is
+   not a sizing. Independently of sizing, the existing accessors **degrade silently rather than
+   failing**: `GetLineFoldFrom` returns `0` and `GetLineHidden` returns `false` for a third client
+   (`atstrings.pas:1046-1062`), `SetLineFoldFrom` and `SetLineHidden` discard the write with no
+   `else` branch (`:1234-1260`), and `SetEditorIndex` performs no range check
+   (`atsynedit.pas:6611-6616`). **The Code View Adapter must therefore fail loudly on a fold-client
+   index above 1 rather than inheriting those accessors**, because a partial or regressed patch
+   otherwise produces silently unfoldable Views, which 25.14 and the 25.17 invariant both exclude;
 5. External Undo mode;
 6. batched decorations with layer and generation identity;
 7. the text, selection, caret, geometry, and change-query surface required by accessibility adapters.
@@ -2706,7 +2722,7 @@ A `TerminalSession` owns interactive state distinct from an Operation's textual 
 ```text
 TerminalSession
   SessionId
-  ProfileId
+  ShellProfileId
   ExecutionTargetId
   PtyHandle
   CurrentDirectory observation
@@ -3971,7 +3987,7 @@ Exit requires no differences after open/no-op save across the authority files of
 
 Validate platform-owned text and Undo, external Undo behavior, more than two Views over one Document, exact incremental changes, independent caret/selection/fold/viewport state, IME/CJK/emoji/combining input, large files, recovery, and external-file change.
 
-Exit requires every edit to converge all Views on one Document Version, one platform Undo history, View close independent from Document lifetime, and no synchronous Language dependency in input. If an ATSynEdit API gap remains, it becomes a small Adapter change, an upstream contribution, or a maintained patch; it is not promoted to a TyFPCode product limitation.
+Exit requires every edit to converge all Views on one Document Version, one platform Undo history, View close independent from Document lifetime, and no synchronous Language dependency in input. If an ATSynEdit API gap remains, it becomes a small Adapter change, an upstream contribution, or a maintained patch; it is not promoted to a TyFPCode product limitation. This sizing does not extend to 25.4 item 4, per-View fold and hidden state, which carries its own sizing requirement there.
 
 #### G0-C: decisive Designer Host prototype
 
@@ -4069,7 +4085,7 @@ Exit requires a real multi-project workday: contexts do not mix Diagnostics, cro
 
 ### 31.9 Slice 5: Debug, Test, and daily engineering tools
 
-Deliver Debug Adapter management; the first usable FpDebug/GDB adapter; breakpoints, threads, stack, locals, watches, and evaluate; exact Artifact/Source Snapshot mapping; Test Adapter and Test Explorer with Run/Debug Test; basic Coverage Artifact; Git status/diff/stage/commit/branch; Terminal profiles; Tasks and Problem Matchers; External Tools; daily Package Manager entry points; Build/Test hooks; and basic HeapTrc and Crash Artifact analysis.
+Deliver Debug Adapter management; the first usable FpDebug/GDB adapter; breakpoints, threads, stack, locals, watches, and evaluate; exact Artifact/Source Snapshot mapping; Test Adapter and Test Explorer with Run/Debug Test; basic Coverage Artifact; Git status/diff/stage/commit/branch; Terminal profiles; Tasks and Problem Matchers; External Tools; daily Package Manager entry points; Build/Test hooks; Deploy as a first-class capability with its own Artifact and Operation identity rather than an opaque debugger side effect, as 18.10 requires; and basic HeapTrc and Crash Artifact analysis.
 
 Exit scenarios debug real Artifacts without false source mapping, debug a selected test while preserving Test Explorer identity, modify/diff/stage/commit files, run a background task that emits Problems and then terminate its process tree, and navigate a HeapTrc result to exact build source.
 
@@ -4081,7 +4097,9 @@ Exit requires installation of a third-party Extension without native code enteri
 
 ### 31.11 Slice 7: professional 1.0 hardening
 
-No new large capability platform enters this slice. Work covers at least Windows x86-64 and one Unix-like Tier-1 platform; installation/update/rollback/uninstall; state/config schema migration; Lazarus Project and third-party Package/component corpora; soak and resource growth; input/index/Designer/Build performance; IME/CJK/Unicode/RTL; keyboard/screen-reader/high-contrast; high DPI/multi-monitor; permissions/read-only/network paths/interrupted writes; crash/disconnect/timeout/process-leak injection; Secret redaction and Workspace Trust; licensing/notices; user and migration documentation; and automated Golden Journeys.
+No new large capability platform enters this slice. Work covers at least Windows x86-64 and one Unix-like Tier-1 platform; installation/update/rollback/uninstall; state/config schema migration; Lazarus Project and third-party Package/component corpora; soak and resource growth; input/index/Designer/Build performance; IME/CJK/Unicode/RTL; keyboard/screen-reader/high-contrast; high DPI/multi-monitor; permissions/read-only/network paths/interrupted writes; crash/disconnect/timeout/process-leak injection; Secret redaction and Workspace Trust; licensing/notices; the `tyfpcode-cli` headless command set of 32.6; user and migration documentation; and automated Golden Journeys.
+
+`tyfpcode-cli` is placed here deliberately and does not contradict this slice's own rule against a new large capability platform: it is a headless *surface* over capabilities the earlier slices already deliver, not a new capability. It sits in this slice because the operations it exposes — installation, update, rollback, schema migration, environment diagnosis — are this slice's own subject matter.
 
 Hardening may cut or defer non-core breadth. It cannot lower data integrity, lossless Lazarus compatibility, real component rendering, or Designer Host isolation gates.
 
@@ -4121,7 +4139,7 @@ TyControls and ATSynEdit are selected foundation libraries, not subjects of a pr
 
 TyControls receives a reusable control addition only when TyFPCode needs a genuinely general-purpose Presentation primitive, such as professional docking or a terminal view. TyFPCode-specific Layout Graph, Context, Commands, and capability state remain in TyFPCode.
 
-ATSynEdit is hosted through the Code View adapter. If implementation exposes a missing API for platform Undo, exact changes, or multi-view behavior, the team uses a thin Adapter, contributes an upstream change, or carries a small documented patch. There is no separate chapter mapping the TyControls and ATSynEdit repositories into IDE architecture.
+ATSynEdit is hosted through the Code View adapter. If implementation exposes a missing API for platform Undo, exact changes, or multi-view behavior, the team uses a thin Adapter, contributes an upstream change, or carries a small documented patch. One gap is excluded from that sizing by name: 25.4 item 4, per-View fold and hidden state, which requires the measurement stated there before it is planned. There is no separate chapter mapping the TyControls and ATSynEdit repositories into IDE architecture.
 
 ### 31.15 Upstream dependency governance
 
@@ -5153,8 +5171,10 @@ Designer Host may retain transient gesture state and Host-local rollback needed 
 | Diagnostic Profile | Performance/runtime evidence collection plan, target, Collectors, build overlay, limits, and retention |
 | Extension Development User Profile | Isolated User Profile used to self-host and test IDE Extensions without disturbing the normal environment |
 | Designer Package Development Profile | Isolated Designer Profile generation built for developing/debugging design-time Packages without replacing the active healthy generation |
+| Shell Profile | Interpreter selection plus command-mode argument policy for a Terminal Session or Execution Target: the executable, its command-mode switches, startup behavior, and working-directory and environment origin |
+| Automation Profile | The non-interactive Shell Profile variant used by Task and Debug, so personal interactive startup scripts do not make automation slow or non-deterministic |
 
-The two Development names are specializations of existing Profile types, not additional peer authorities. Build Configuration and Toolchain are not called Profiles.
+The two Development names are specializations of existing Profile types, not additional peer authorities. Automation Profile is likewise a specialization of Shell Profile rather than a peer authority. Build Configuration and Toolchain are not called Profiles.
 
 ### 35.5 Lifecycle taxonomy
 

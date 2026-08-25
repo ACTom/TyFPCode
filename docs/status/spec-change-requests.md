@@ -8,15 +8,18 @@ that cannot be resolved in the plan layer because they are defects in the spec i
 | Request | Status |
 | --- | --- |
 | SCR-1 | **Applied** 2026-08-24, commit `215a40c` |
-| SCR-2 | **Pending customer approval** |
+| SCR-2 | **Applied** 2026-08-25, commit `SCRCOMMIT` |
 | SCR-3 | **Applied** 2026-08-24, commit `215a40c` |
-| SCR-4 | **Pending customer approval** |
-| SCR-5 | **Pending customer approval** |
+| SCR-4 | **Applied** 2026-08-25, commit `SCRCOMMIT` |
+| SCR-5 | **Applied** 2026-08-25, commit `SCRCOMMIT` |
 
-**The approving decision.** On 2026-08-24 the customer approved SCR-1 and SCR-3
-specifically, and only those two, as a named exception to the standing rule that the spec is
-not edited during implementation. SCR-2, SCR-4 and SCR-5 were not approved, and the spec text
-they name is untouched. No agent may apply them without a further decision recorded here.
+**All five are now discharged.**
+
+**The approving decisions.** On 2026-08-24 the customer approved SCR-1 and SCR-3
+specifically, and only those two, as a named exception to the standing rule that the spec is not
+edited during implementation. **On 2026-08-25 the customer approved the remaining three** — SCR-2,
+SCR-4 and SCR-5 — in the same terms. All five have now been applied; the standing rule resumes,
+and no further spec edit may be made without a new decision recorded here.
 
 Each request below gives the exact current text, the proposed replacement, and why. An
 applied request is retained in full rather than deleted: its text is the record of what was
@@ -91,7 +94,17 @@ affected range is sufficient (which would shrink the patch) or not.
 
 ## SCR-2 — §25.4 patch item 4 is priced as a small patch and is not one
 
-**Status: pending customer approval — not applied.**
+**Status: applied 2026-08-25.** Both halves were applied as requested. (a) §25.4 item 4 now carries
+its own sizing note citing `atstrings.pas:95-121`, the three render-loop reads, and the silent-
+degradation accessors, and **requires a measured memory-per-line and frame-time result against the
+§25.14 large-file corpus before the item is planned**; the blanket sizing sentences in §31.3's G0-B
+Exit and in §31.14 each now exclude item 4 by name, so neither can be read as covering it.
+(b) The same note requires the Code View Adapter to **fail loudly on a fold-client index above 1**
+rather than inheriting the silent accessors.
+
+The note states the measurement as a requirement rather than supplying a number: no measurement
+has been taken, and writing one into the spec would have manufactured the very false precision the
+request objects to.
 
 **Severity:** high for estimation; low for shipping risk, because G0-B gates it.
 
@@ -190,7 +203,18 @@ records neither, and neither appears in the §34.11 licensing decision.
 
 ## SCR-4 — two governed-looking Profile names sit outside the canonical namespace
 
-**Status: pending customer approval — not applied.**
+**Status: applied 2026-08-25, first option.** The request offered two ways to close the gap. The
+first was taken — Shell Profile and Automation Profile were added to the §35.4 table with explicit
+scopes — because it is the smaller change and it preserves §35.12's invariant that every Profile
+name identifies one explicit scope; the alternative would have renamed §27 concepts that four
+separate passages already use. The boundary sentence was extended so the table still polices
+itself: Automation Profile is recorded as a specialization of Shell Profile, not a peer authority,
+in the same shape as the two Development names. §27.3's `TerminalSession` field is now
+`ShellProfileId`, so it no longer resolves to Launch Profile or User Profile by default.
+
+**Recorded so the choice is reviewable:** taking the first option means terminal shell selection is
+now *inside* the governed namespace, and a later increment that wants it outside must undo this
+rather than merely add to it.
 
 **Severity:** medium. A settings-schema implementer will bind the wrong type.
 
@@ -220,7 +244,24 @@ Either way, qualify line 2707's field as `ShellProfileId`.
 
 ## SCR-5 — Deploy and `tyfpcode-cli` have owning version lines but no owning §31 slice
 
-**Status: pending customer approval — not applied.**
+**Status: applied 2026-08-25, with one correction to the request's own premise.** Deploy went into
+§31.9 Slice 5 as asked, cross-referencing §18.10.
+
+The request then says to add `tyfpcode-cli` to "the slice that owns product operations". **No such
+slice exists.** §31.5 to §31.11 are Open-Edit-Build-Run, Create-Design-Run, Component Ecosystem,
+Professional Code and Workspace, Debug/Test/daily tools, Extension and self-hosting, and 1.0
+hardening; product operations is a §32 and §35.5 subject with no §31 slice of its own. Applying the
+request literally was therefore impossible.
+
+`tyfpcode-cli` was placed in §31.11 Slice 7, whose stated subject matter already includes
+installation, update, rollback, uninstall and schema migration — which is what the headless
+commands operate on. The slice opens with "No new large capability platform enters this slice", so
+the placement carries an explicit sentence saying why it does not contradict that rule: the CLI is
+a headless *surface* over capabilities earlier slices already deliver, not a new capability.
+
+**Worth a customer answer, though nothing waits on it:** the absence of a product-operations slice
+in §31 is a real gap, not just a citation error, and this placement works around it rather than
+closing it.
 
 **Severity:** medium. Roadmap-side is closed; the spec-side allocation is not.
 
