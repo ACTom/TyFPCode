@@ -300,6 +300,19 @@ That distinction earns its keep. Task 1's first gate run failed on a broken pack
 on the version line the step was testing — a fixture error wearing a RED's clothes. Taking it
 as the RED would have "proved" an assertion that never ran.
 
+**Undo a mutation with `git checkout -- <path>` or `git stash pop`, never by copying a saved
+file back.** `Copy-Item` preserves `LastWriteTime`, so the restored source can be older than the
+`.ppu` built from the mutant; lazbuild then judges the unit up to date and the suite reports the
+*mutant's* result with the fix already on disk. It cost one confusing round in Task 7, and the
+dangerous direction is the other one — a stale unit makes the next mutation look like it does not
+redden, which reads as a dead assertion and would be recorded as a finding that does not exist.
+Nothing in the gate detects this; both outcomes look coherent. F35.
+
+**Do not restore a file with `Set-Content -Encoding utf8` either** — Windows PowerShell 5.1
+writes a BOM, and no file in this repository has one. Four committed files acquired one this way
+before it was caught by scanning `git ls-files` for the `EF BB BF` prefix; every suite stayed
+green throughout.
+
 **Durable state goes in `docs/status/0.1.1-progress.md`, which is tracked.** The
 `.superpowers/sdd/` ledger is gitignored working scratch — useful inside a worktree,
 gone if the worktree is deleted. When a task completes, a ruling is made, or a finding
