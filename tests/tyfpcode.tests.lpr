@@ -21,7 +21,8 @@ uses
   test_mainform_layout,
   test_process_factory,
   test_capability,
-  test_toolchain_identity;
+  test_toolchain_identity,
+  test_toolchain_registry;
 
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
