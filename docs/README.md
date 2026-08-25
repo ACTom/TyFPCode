@@ -22,7 +22,9 @@ header, and `CLAUDE.md` all reference these paths, and renaming buys nothing.
   and required gate.
 - **`superpowers/plans/2026-08-22-tyfpcode-0.1.0-usable-editor.md`** — 11 tasks, the plan
   currently being executed.
-- **`status/0.1.0-progress.md`** — task status, rulings, open findings. **Start here.**
+- **`status/0.1.1-progress.md`** — the current milestone. **Start here.**
+- **`status/0.1.0-progress.md`** — the completed `0.1.0.x` milestone: 47 rulings, findings F1-F32
+  with dispositions. History, not status.
 - **`status/2026-08-23-spec-plan-review.md`** — the 2026-08-23 review of spec, roadmap, and
   plan; 13 findings. Its line citations are pre-fix — see the banner at the top.
 - **`status/spec-change-requests.md`** — five spec defects (SCR-1..SCR-5) that cannot be

@@ -6,17 +6,36 @@ design baseline is `docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md
 (5308 lines; sections 13–36 are normative). Read `docs/README.md` first — it maps
 questions to sections so you do not have to read the spec end to end.
 
-The current milestone is `0.1.0.x`: open one `.lpr/.pas`, edit it, save, build with
-real FPC, navigate a diagnostic, run and stop. Everything else in the spec is later.
-`docs/status/0.1.0-progress.md` is the durable record of where the work stands —
-read it before starting anything.
+`0.1.0.x` is **complete and merged**: open one `.lpr/.pas`, edit it, save, build with real
+FPC, navigate a diagnostic, run and stop. Its acceptance record is `docs/acceptance/0.1.0.md`
+and its full history — 47 rulings, findings F1–F32 — is `docs/status/0.1.0-progress.md`.
+
+The current milestone is `0.1.1.x`, Golden Journey 1: first launch, background toolchain
+discovery, per-capability health. The plan is
+`docs/superpowers/plans/2026-08-24-tyfpcode-0.1.1-first-launch.md` (14 tasks) and the durable
+record of where the work stands is `docs/status/0.1.1-progress.md` — read both before
+starting anything.
 
 ## Where the work is
 
-This checkout (`.worktrees/0.1.0-usable-editor`, branch `feature/0.1.0-usable-editor`)
-holds the entire project. The `main` checkout at the repository root holds only
-`.gitignore` and the three documents under `docs/`; it receives this branch on merge.
-Do not start a parallel implementation there.
+The repository root **is** the project — open `D:\Projects\TyFPCode` and the code is there.
+`main` carries every completed milestone; a milestone under construction lives on its own
+`feature/<version>-<name>` branch in this same checkout and merges back with `--no-ff` once
+its acceptance record is signed, so `git log --first-parent main` reads as the milestone
+history.
+
+This replaced an inherited layout in which one long-lived worktree under `.worktrees/` held
+everything while `main` stayed at four files. That hid the code from the repository root and
+let `main` fall 73 commits behind. `.worktrees/` remains gitignored and remains available for
+genuine parallel work — a hotfix while a milestone is mid-flight — but a worktree is created
+for one purpose and removed when that purpose ends. It is not where the project lives.
+
+**Removing a worktree destroys gitignored state unless you migrate it first.**
+`.state/build-counter.json` is the monotonic Build counter, and losing it breaks a stated
+invariant; `build/logs/` are the retained compile logs the version policy requires;
+`build/generated/tyfpcode.version.inc` and `build/lazarus-config/` are what `tools/test.ps1`
+and `lazbuild` need in order to run at all; `config/dependencies.local.json` names this
+machine's dependency overrides. None of them are in git.
 
 ## Commands
 
