@@ -1,0 +1,209 @@
+unit test_settings;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, fpcunit, testregistry,
+  tyfpcode.core.settings, test_support;
+
+type
+  TUserSettingsTests = class(TTestCase)
+  private
+    FRoot: string;
+    FSettings: TTyUserSettings;
+    function ReadDocument: string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure AnAbsentDocumentLoadsAsUsableDefaults;
+    procedure SaveCreatesTheRootDirectory;
+    procedure ASavedBindingSurvivesAReload;
+    procedure UnknownKeysSurviveASaveCycle;
+    procedure TheSchemaKeyIsWrittenOnEverySave;
+    procedure SaveLeavesNoTemporarySibling;
+    procedure AnUnreadableDocumentLeavesTheObjectUsable;
+    procedure ClearingTheBindingRemovesItsKey;
+    procedure TheUserDataDirectoryIsAbsoluteAndProductNamed;
+  end;
+
+implementation
+
+const
+  SampleToolchainId = 'fpc-0123456789abcdef';
+
+procedure TUserSettingsTests.SetUp;
+begin
+  inherited SetUp;
+  FRoot := CreateTestDirectory('tyfpcode-settings-');
+  FSettings := TTyUserSettings.Create(FRoot);
+end;
+
+procedure TUserSettingsTests.TearDown;
+var
+  FailedPath: string;
+  Removed: Boolean;
+begin
+  FSettings.Free;
+  FSettings := nil;
+  Removed := RemoveTestTree(FRoot,
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
+  inherited TearDown;
+  AssertTrue('the settings temp directory is removed: ' + FailedPath,
+    Removed);
+end;
+
+function TUserSettingsTests.ReadDocument: string;
+var
+  Lines: TStringList;
+begin
+  Lines := TStringList.Create;
+  try
+    if FileExists(FSettings.Path) then
+      Lines.LoadFromFile(FSettings.Path);
+    Result := Lines.Text;
+  finally
+    Lines.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.AnAbsentDocumentLoadsAsUsableDefaults;
+begin
+  AssertTrue('an absent document is not a failure', FSettings.Load);
+  AssertEquals('no failure is reported', '', FSettings.LoadFailure);
+  AssertEquals('no toolchain is bound yet', '',
+    FSettings.DefaultToolchainId);
+  AssertEquals('the document sits under the given root',
+    IncludeTrailingPathDelimiter(FRoot) + UserSettingsFileName,
+    FSettings.Path);
+end;
+
+procedure TUserSettingsTests.SaveCreatesTheRootDirectory;
+var
+  Nested: TTyUserSettings;
+  NestedRoot: string;
+begin
+  NestedRoot := IncludeTrailingPathDelimiter(FRoot) + 'profile\default';
+  Nested := TTyUserSettings.Create(NestedRoot);
+  try
+    Nested.Load;
+    Nested.DefaultToolchainId := SampleToolchainId;
+    Nested.Save;
+    AssertTrue('saving creates the directory it needs',
+      FileExists(Nested.Path));
+  finally
+    Nested.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.ASavedBindingSurvivesAReload;
+var
+  Reloaded: TTyUserSettings;
+begin
+  FSettings.Load;
+  FSettings.DefaultToolchainId := SampleToolchainId;
+  FSettings.Save;
+  Reloaded := TTyUserSettings.Create(FRoot);
+  try
+    AssertTrue('a written document reloads', Reloaded.Load);
+    AssertEquals('the binding survives a reload', SampleToolchainId,
+      Reloaded.DefaultToolchainId);
+  finally
+    Reloaded.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.UnknownKeysSurviveASaveCycle;
+var
+  Reloaded: TTyUserSettings;
+begin
+  WriteTestFile(IncludeTrailingPathDelimiter(FRoot) + UserSettingsFileName,
+    'schema=1'#13#10'a-later-version-key=keep me'#13#10);
+  AssertTrue('the document loads', FSettings.Load);
+  FSettings.DefaultToolchainId := SampleToolchainId;
+  FSettings.Save;
+  AssertTrue('an unknown key is preserved',
+    Pos('a-later-version-key=keep me', ReadDocument) > 0);
+  Reloaded := TTyUserSettings.Create(FRoot);
+  try
+    Reloaded.Load;
+    AssertEquals('the known key is written beside it', SampleToolchainId,
+      Reloaded.DefaultToolchainId);
+  finally
+    Reloaded.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.TheSchemaKeyIsWrittenOnEverySave;
+begin
+  FSettings.Load;
+  FSettings.Save;
+  AssertTrue('every saved document names its schema',
+    Pos(UserSettingsSchemaKey + '=' + UserSettingsSchemaValue,
+    ReadDocument) > 0);
+end;
+
+procedure TUserSettingsTests.SaveLeavesNoTemporarySibling;
+var
+  Siblings: TSearchRec;
+begin
+  FSettings.Load;
+  FSettings.DefaultToolchainId := SampleToolchainId;
+  FSettings.Save;
+  FSettings.Save;
+  AssertFalse('an atomic save leaves no sibling temporary',
+    FindFirst(IncludeTrailingPathDelimiter(FRoot) + '*.new', faAnyFile,
+    Siblings) = 0);
+  FindClose(Siblings);
+end;
+
+procedure TUserSettingsTests.AnUnreadableDocumentLeavesTheObjectUsable;
+var
+  Lock: TFileStream;
+begin
+  WriteTestFile(IncludeTrailingPathDelimiter(FRoot) + UserSettingsFileName,
+    'schema=1'#13#10'default-toolchain-id=fpc-locked'#13#10);
+  Lock := TFileStream.Create(FSettings.Path, fmOpenRead or fmShareExclusive);
+  try
+    AssertFalse('an unreadable document reports failure', FSettings.Load);
+    AssertTrue('the failure is explained rather than raised',
+      FSettings.LoadFailure <> '');
+    AssertEquals('the object stays usable with defaults', '',
+      FSettings.DefaultToolchainId);
+  finally
+    Lock.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.ClearingTheBindingRemovesItsKey;
+begin
+  FSettings.Load;
+  FSettings.DefaultToolchainId := SampleToolchainId;
+  FSettings.Save;
+  FSettings.DefaultToolchainId := '';
+  FSettings.Save;
+  AssertEquals('clearing the binding empties it', '',
+    FSettings.DefaultToolchainId);
+  AssertEquals('a cleared binding writes no key', 0,
+    Pos(UserSettingsDefaultToolchainKey, ReadDocument));
+end;
+
+procedure TUserSettingsTests.TheUserDataDirectoryIsAbsoluteAndProductNamed;
+var
+  Directory: string;
+begin
+  Directory := TyFPCodeUserDataDirectory;
+  AssertTrue('the user data directory is absolute',
+    ExpandFileName(Directory) = Directory);
+  AssertTrue('the user data directory is product named: ' + Directory,
+    Pos('tyfpcode', LowerCase(Directory)) > 0);
+  AssertEquals('the user data directory ends in a path delimiter',
+    IncludeTrailingPathDelimiter(Directory), Directory);
+end;
+
+initialization
+  RegisterTest(TUserSettingsTests);
+
+end.

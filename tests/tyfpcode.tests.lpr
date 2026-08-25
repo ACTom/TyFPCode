@@ -24,7 +24,8 @@ uses
   test_toolchain_identity,
   test_toolchain_registry,
   test_discovery,
-  test_discovery_real;
+  test_discovery_real,
+  test_settings;
 
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
