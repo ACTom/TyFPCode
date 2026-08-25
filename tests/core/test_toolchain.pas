@@ -47,6 +47,10 @@ type
 
 implementation
 
+var
+  SharedFakeDirectory: string;
+  SharedFakeCleanupFailure: string;
+
 type
   TFindToolchainThread = class(TThread)
   private
@@ -79,9 +83,29 @@ begin
     Windows.SetEnvironmentVariable(PChar(AName), PChar(AValue));
 end;
 
+function SharedFakeCompilerDirectory: string;
+const
+  FakeNames: array[0..3] of string =
+    ('explicit-fpc', 'env-fpc', 'fpc', 'slow-fpc');
+var
+  I: Integer;
+begin
+  if SharedFakeDirectory = '' then
+  begin
+    SharedFakeDirectory := CreateTestDirectory('tyfpcode-fake-compilers-');
+    for I := Low(FakeNames) to High(FakeNames) do
+      if not Windows.CopyFile(PChar(ParamStr(0)),
+        PChar(IncludeTrailingPathDelimiter(SharedFakeDirectory) +
+        FakeNames[I] + '.exe'), False) then
+        RaiseLastOSError;
+  end;
+  Result := SharedFakeDirectory;
+end;
+
 function TToolchainTests.FakeCompilerPath(const AName: string): string;
 begin
-  Result := IncludeTrailingPathDelimiter(FTempDir) + AName + '.exe';
+  Result := IncludeTrailingPathDelimiter(SharedFakeCompilerDirectory) +
+    AName + '.exe';
 end;
 
 function TToolchainTests.ReadLog: TStringList;
@@ -141,11 +165,6 @@ begin
 end;
 
 procedure TToolchainTests.SetUp;
-const
-  FakeNames: array[0..3] of string =
-    ('explicit-fpc', 'env-fpc', 'fpc', 'slow-fpc');
-var
-  I: Integer;
 begin
   inherited SetUp;
   FOriginalCompiler := SysUtils.GetEnvironmentVariable('TYFPCODE_FPC');
@@ -159,10 +178,6 @@ begin
   WriteTestFile(IncludeTrailingPathDelimiter(FTempDir) +
     'tyfpcode-fake-fpc.marker', 'fake fpc fixture');
   FPidFileName := IncludeTrailingPathDelimiter(FTempDir) + 'probe.pid';
-  for I := Low(FakeNames) to High(FakeNames) do
-    AssertTrue('copy compiled fake ' + FakeNames[I],
-      Windows.CopyFile(PChar(ParamStr(0)),
-        PChar(FakeCompilerPath(FakeNames[I])), False));
   SetEnvironment('TYFPCODE_FAKE_FPC_LOG', FLogFileName);
 end;
 
@@ -189,7 +204,7 @@ var
   Log: TStringList;
 begin
   SetEnvironment('TYFPCODE_FPC', FakeCompilerPath('env-fpc'));
-  SetEnvironment('PATH', FTempDir + ';' + FOriginalPath);
+  SetEnvironment('PATH', SharedFakeCompilerDirectory + ';' + FOriginalPath);
   Toolchain := TFpcToolchainLocator.Find(FakeCompilerPath('explicit-fpc'));
   AssertTrue('explicit compiler is valid', Toolchain.IsValid);
   AssertEquals(FakeCompilerPath('explicit-fpc'), Toolchain.Executable);
@@ -213,7 +228,7 @@ var
   Toolchain: TFpcToolchain;
 begin
   SetEnvironment('TYFPCODE_FPC', FakeCompilerPath('env-fpc'));
-  SetEnvironment('PATH', FTempDir + ';' + FOriginalPath);
+  SetEnvironment('PATH', SharedFakeCompilerDirectory + ';' + FOriginalPath);
   Toolchain := TFpcToolchainLocator.Find;
   AssertTrue('environment compiler is valid', Toolchain.IsValid);
   AssertEquals(FakeCompilerPath('env-fpc'), Toolchain.Executable);
@@ -227,7 +242,7 @@ var
   Toolchain: TFpcToolchain;
 begin
   SetEnvironment('TYFPCODE_FPC', '');
-  SetEnvironment('PATH', FTempDir);
+  SetEnvironment('PATH', SharedFakeCompilerDirectory);
   try
     Toolchain := TFpcToolchainLocator.Find;
     AssertTrue('PATH-only compiler is valid', Toolchain.IsValid);
@@ -297,7 +312,7 @@ var
 begin
   MissingPath := FakeCompilerPath('missing-fpc');
   SetEnvironment('TYFPCODE_FPC', FakeCompilerPath('env-fpc'));
-  SetEnvironment('PATH', FTempDir + ';' + FOriginalPath);
+  SetEnvironment('PATH', SharedFakeCompilerDirectory + ';' + FOriginalPath);
   Toolchain := TFpcToolchainLocator.Find(MissingPath);
   AssertFalse('missing explicit compiler is invalid', Toolchain.IsValid);
   AssertEquals('', Toolchain.Executable);
@@ -396,5 +411,10 @@ end;
 
 initialization
   RegisterTest(TToolchainTests);
+
+finalization
+  if SharedFakeDirectory <> '' then
+    RemoveTestTree(SharedFakeDirectory,
+      GetTickCount64 + TestTreeRemovalDeadlineMs, SharedFakeCleanupFailure);
 
 end.
