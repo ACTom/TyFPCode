@@ -8,10 +8,10 @@ that cannot be resolved in the plan layer because they are defects in the spec i
 | Request | Status |
 | --- | --- |
 | SCR-1 | **Applied** 2026-08-24, commit `215a40c` |
-| SCR-2 | **Applied** 2026-08-25, commit `SCRCOMMIT` |
+| SCR-2 | **Applied** 2026-08-25, commit `36e3041` |
 | SCR-3 | **Applied** 2026-08-24, commit `215a40c` |
-| SCR-4 | **Applied** 2026-08-25, commit `SCRCOMMIT` |
-| SCR-5 | **Applied** 2026-08-25, commit `SCRCOMMIT` |
+| SCR-4 | **Applied** 2026-08-25, commit `36e3041` |
+| SCR-5 | **Applied** 2026-08-25, commit `36e3041` |
 
 **All five are now discharged.**
 
