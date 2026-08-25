@@ -221,7 +221,7 @@ Repository inspected: `D:\fpcupdeluxe\lazarus`
 - `TATSynEdit.Strings` accepts an external `TATStrings`, so multiple editor controls can share the same mutable text source while retaining separate caret, selection, wrap, and scrolling state.
 - Current shared folding storage has two explicit client slots (`FoldFrom_0/1` and `Hidden_0/1`). The documentation also states that sibling views must be explicitly refreshed after another shared view edits the text. The product architecture must not inherit either limitation.
 - `TATStrings` owns mutable line storage, encoding/endings, modified version, internal undo/redo, bookmarks, gaps, gutter decorations, and change callbacks.
-- Existing change callbacks are primarily line-level (`OnChangeEx`) or special multi-line/column block callbacks (`OnChangeBlock`). `OnChangeDetailed` is declared on `TATSynEdit` but no invocation was found in the inspected source.
+- Existing change callbacks are primarily line-level (`OnChangeEx`) or special multi-line/column block callbacks (`OnChangeBlock`). `OnChangeDetailed` is declared on `TATSynEdit` and is invoked from thirteen editing paths through `UpdateCaretsAndMarkersOnEditing` in `atsynedit/atsynedit_carets.inc`, but it carries only four `TPoint` values and no deleted or inserted text, and it is a view-level event on `TATSynEdit` rather than a buffer-level event on `TATStrings`, so it does not fire for edits applied directly to a shared buffer.
 - `TATSynEdit.DoCommand` is virtual and exposes before/after command events, providing a practical boundary for a workbench text-view adapter.
 - Highlight adapters and line-part composition support font/background/border styling, including wave borders suitable for diagnostic underlines. Gutter, bookmark, marker, gap, and drawing callbacks provide presentation integration points.
 - ATSynEdit coordinates are based on `UnicodeString`/UTF-16 code units. A language adapter must explicitly map these positions to CodeTools/FPC source coordinates.
@@ -520,7 +520,7 @@ The current preferred integration is a thin `ITextView` adapter/subclass around 
 
 Before implementation planning, a small prototype must validate:
 
-- structured character-range change capture for typing, multi-caret, paste, column edit, and undo;
+- structured character-range change capture for typing, multi-caret, paste, column edit, and undo, measured against the existing `OnChangeDetailed` payload, which reports four `TPoint` values after the buffer mutation and never the changed text;
 - propagation and repaint across more than one shared view;
 - view-owned folding without inheriting the current two-client storage limit;
 - UTF-16 editor-coordinate mapping to Pascal-language-service positions;
@@ -1829,7 +1829,7 @@ The current local ATSynEdit source is a strong rendering and editing base but ex
 - assigning external `Strings` only stores `FStringsExternal`; it does not attach/detach editor event handling or create a multi-view notification relationship.
 - fold caches are stored as hard-coded `Hidden_0`, `Hidden_1`, `FoldFrom_0`, and `FoldFrom_1` fields.
 - the ATSynEdit documentation requires a host to call `Update(true)` on other editors after a shared buffer changes.
-- `OnChangeDetailed` is declared on `TATSynEdit` but is not invoked by the inspected source.
+- `OnChangeDetailed` is declared on `TATSynEdit` and is invoked from thirteen editing paths through `UpdateCaretsAndMarkersOnEditing`, but it carries only four `TPoint` values and no deleted or inserted text, and it is a view-level event rather than a `TATStrings` event, so it does not fire for edits applied directly to a shared buffer.
 - block-change notifications exist for several bulk operations, but some ordinary join/delete paths contain commented-out block notification calls.
 
 Relevant local evidence includes:
@@ -1847,6 +1847,8 @@ TyFPCode therefore maintains a deliberately contained ATSynEdit integration patc
 5. External Undo mode;
 6. batched decorations with layer and generation identity;
 7. the text, selection, caret, geometry, and change-query surface required by accessibility adapters.
+
+The corrected `OnChangeDetailed` inventory does not retire items 1 and 2. Item 1 is still required because `OnChangeDetailed` is a single-subscriber property slot on one `TATSynEdit`, with no attach/detach lifetime handling and no buffer-level equivalent on `TATStrings`. Item 2 is still required because the event fires after `TATStrings` has already been mutated and carries no text, so a pre-read of the affected range from the handler cannot recover the deleted content; the four `TPoint` values reduce the range-tracking part of item 2 but never supply the changed text.
 
 This patch does not contain Pascal completion, semantic navigation, refactoring, Workspace search, Git logic, or TyFPCode commands. Those remain capability providers above the Code View Adapter.
 
@@ -3995,6 +3997,12 @@ Exit requires Worker failure without editing loss, prevention of old results rep
 
 Validate Windows Job Object/ConPTY, Unix process groups/PTY, process-tree termination, stdout/stderr backpressure, RPC disconnect/timeouts/version negotiation, and shared-file/shared-memory paths for large payloads.
 
+#### G0-G: license and distribution compliance
+
+Validate per-file SPDX identification for every work imported or linked into a delivered binary, including TyControls, ATSynEdit, BGRABitmap, EncConv, ATFlatControls, and the FPC/LCL runtime, the compatibility of each with the GPLv2 Core, and the distribution obligations each imposes.
+
+Exit requires a generated manifest covering 100% of the files in the delivered binary, a written combined-work conclusion per delivered artifact, and a named qualified reviewer's sign-off.
+
 Gate 0 failure is a design signal, not permission to hide the issue behind UI. A downstream slice becomes committed only after its dependent gate passes.
 
 ### 31.4 Vertical-slice dependency graph
@@ -5053,7 +5061,7 @@ Consequently:
 - an incompatible proprietary product direction is outside the approved design and would invalidate the assumed direct-copy strategy absent additional permission;
 - the final combined-license conclusion is a per-file legal review and is not inferred from directory or process topology.
 
-The product-license direction is closed. Gate 0 still creates the per-file license manifest, verifies notices and source-offer/distribution obligations, and obtains qualified release-compliance review before a large fork is imported. That review validates execution of the chosen direction; it does not reopen whether TyFPCode is open source.
+The product-license direction is closed. Gate G0-G still creates the per-file license manifest, verifies notices and source-offer/distribution obligations, and obtains qualified release-compliance review before the first externally distributed binary, whether or not a large fork has been imported. That review validates execution of the chosen direction; it does not reopen whether TyFPCode is open source.
 
 ### 34.12 Upstream synchronization and Patch Queue
 
@@ -5198,7 +5206,7 @@ Crash containment is not a malicious-code sandbox. User-selected native code nor
 
 TyFPCode is an open-source project and follows Lazarus' layered license strategy. Original TyFPCode IDE/Core code uses GPLv2 in line with the Lazarus IDE. Imported and modified files retain their per-file licenses and notices, including modified LGPL linking exceptions, MPL, Apache, and component-specific terms where applicable. A source file's header and the per-file import ledger are authoritative over directory-level shorthand.
 
-The architecture does not use process isolation to evade licensing. Gate 0 must generate a complete license/SPDX/notice manifest, verify compatible combination and distribution obligations for every delivered binary, preserve corresponding source as required, and obtain qualified release-compliance review. The open-source direction is decided; only compliance evidence remains.
+The architecture does not use process isolation to evade licensing. Gate G0-G must generate a complete license/SPDX/notice manifest, verify compatible combination and distribution obligations for every delivered binary, preserve corresponding source as required, and obtain qualified release-compliance review before the first externally distributed binary. The open-source direction is decided; only compliance evidence remains.
 
 ### 35.11 Finalization state
 

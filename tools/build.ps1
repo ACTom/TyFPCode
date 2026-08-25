@@ -1,0 +1,37 @@
+[CmdletBinding()]
+param(
+    [string]$LazBuild = 'lazbuild.exe',
+    [string]$BuildMode = 'Debug',
+    [switch]$SkipBootstrap
+)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+Push-Location $repoRoot
+try {
+    $projectPath = Join-Path $repoRoot 'app/tyfpcode.lpi'
+    if (-not (Test-Path -LiteralPath $projectPath -PathType Leaf)) {
+        throw "Build preflight failed: application project is missing: $projectPath"
+    }
+
+    if (-not $SkipBootstrap) {
+        & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath (Join-Path $repoRoot 'build/lazarus-config')
+        if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+        }
+    }
+
+    $version = (& (Join-Path $repoRoot 'tools/prepare-version.ps1')).Trim()
+    $logDirectory = Join-Path $repoRoot 'build/logs'
+    New-Item -ItemType Directory -Force $logDirectory | Out-Null
+    $logPath = Join-Path 'build/logs' ('build-{0}.log' -f $version)
+
+    & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode app/tyfpcode.lpi 2>&1 | Tee-Object -FilePath $logPath
+    if ($null -eq $LASTEXITCODE) {
+        exit 1
+    }
+    exit $LASTEXITCODE
+}
+finally {
+    Pop-Location
+}

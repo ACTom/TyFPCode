@@ -14,7 +14,7 @@
 
 - Official product, repository, executable prefix, and UI identity: `TyFPCode` / `tyfpcode`.
 - Existing Lazarus/FPC authority files open without mandatory conversion; TyFPCode additions use ignorable `.tyfpcode/` sidecars.
-- Visible Workbench UI uses TyControls; Code Views use ATSynEdit.
+- Visible Workbench UI uses TyControls; ATSynEdit is hosted only by Code Views. Output, Problems, and every other Tool View are TyControls presentations (spec Sections 24.12 and 16.8).
 - TyControls and ATSynEdit remain ordinary pinned dependencies, not architecture subsystems.
 - Third-party native design-time Pascal code never loads into the Workbench process.
 - The Document/Workspace transaction layer remains the sole IDE-internal commit authority.
@@ -40,12 +40,14 @@
 | Version line | User-verifiable outcome | Required gate/evidence | Follow-up plan boundary |
 | --- | --- | --- | --- |
 | `0.1.0.x` | Open one `.lpr/.pas`, edit in ATSynEdit, save, compile with FPC, navigate a diagnostic, run/stop | Minimum ATSynEdit bridge, TyControls shell proof, local process/cancellation proof | Detailed in `2026-08-22-tyfpcode-0.1.0-usable-editor.md` |
-| `0.1.1.x` | Work with multiple Documents, Find/Replace, recent files, dirty recovery, and restored session | Multi-view Document and recovery tests | Separate editor-session plan |
-| `0.1.2.x` | Open a real `.lpi`, show Project files, build with lazbuild, retain unknown Project XML | G0-A lossless Project corpus for represented changes | Separate Lazarus-project plan |
-| `0.1.3.x` | Obtain Pascal outline, completion, definition, references, and live diagnostics without blocking editing | G0-E isolated Language Worker prototype | Separate language-worker plan |
-| `0.1.4.x` | Use Project Groups, Packages, configurations, targets, Launch Profiles, Workspace search, and safe Rename | Multi-context Project/Language transaction corpus | Separate professional-workspace plan |
-| `0.1.5.x` | Use Terminal, Tasks, external tools, Git status/diff/stage/commit, and Package health in one daily loop | Process-tree, PTY, repository, and external-write tests | Separate daily-engineering plan |
-| `0.2.0.x` | Open a real `TTyForm` in an isolated Designer Host with matching Frame/Scene and recover from Host failure | G0-C decisive Designer Host prototype | Separate Designer-foundation plan; Minor bump for process/RAD architecture |
+| `0.1.1.x` | Launch into a Start Center, discover Toolchains in the background, bind one to the Workspace, and see each capability state its own availability or reason for absence | Toolchain Registry identity/fingerprint tests; the six capability-health states from spec Section 30.2 | Separate first-launch plan; first delivers Golden Journey 1 — the Start Center frame, background Toolchain discovery, and per-capability health. The remaining Start Center entries and discovery targets arrive with their owning rows (`0.1.2.x`, `0.1.3.x`, `0.1.5.x`, `0.1.6.x`, `0.2.0.x`, `0.3.0.x`), and side-by-side Toolchain management at `0.5.0.x` |
+| `0.1.2.x` | Work with multiple Documents, Find/Replace, recent files, dirty recovery, and restored session | Multi-view Document and recovery tests | Separate editor-session plan |
+| `0.1.3.x` | Open a real `.lpi`, show Project files, build with lazbuild, retain unknown Project XML | G0-A lossless Project corpus for represented changes | Separate Lazarus-project plan |
+| `0.1.4.x` | Obtain Pascal outline, completion, definition, references, and live diagnostics without blocking editing | G0-E isolated Language Worker prototype | Separate language-worker plan |
+| `0.1.5.x` | Use Project Groups, Packages, configurations, targets, Launch Profiles, Workspace search, and safe Rename | Multi-context Project/Language transaction corpus | Separate professional-workspace plan |
+| `0.1.6.x` | Use Terminal, Tasks, external tools, Git status/diff/stage/commit/pull/push with LFM conflict resolution, and Package health in one daily loop; Deploy a built Artifact through a declared provider | Process-tree, PTY, repository, external-write, and deploy-provider tests | Separate daily-engineering plan |
+| `0.1.7.x` | Create a Project or unit from a Template, and get F1 help and API Explorer results for a symbol under the caret | Generation Plan staging/rollback tests; Symbol-ID resolution tests | Separate creation-and-documentation plan; delivers the Creation and Documentation Platforms |
+| `0.2.0.x` | Create a TyControls application from the TyControls GUI Application Project Template (built on the `0.1.7.x` Creation Platform), then open its `TTyForm` in an isolated Designer Host with matching Frame/Scene and recover from Host failure | G0-C decisive Designer Host prototype | Separate Designer-foundation plan; Minor bump for process/RAD architecture |
 | `0.2.1.x` | Create/move/resize/delete components and edit common properties with platform Undo | LFM transaction and real-component interaction corpus | Separate Designer-interaction plan |
 | `0.2.2.x` | Create events atomically across Pascal/LFM, use Palette/Structure/Inspector, and handle missing components safely | Cross-document transaction and missing-component corpus | Separate complete-RAD plan |
 | `0.2.3.x` | Install a design-time `.lpk`, build/activate a new Designer Profile, use the component, and roll back failure without restarting Core | Profile build/health/activation gate | Separate component-ecosystem plan |
@@ -54,15 +56,34 @@
 | `0.3.2.x` | Diagnose heap/crash/performance evidence and correlate it with exact Build sources | Collector/Artifact/analysis bounded-data proof | Separate diagnostics plan |
 | `0.4.0.x` | Install and self-host an out-of-process Extension contributing commands, views, settings, and providers | Extension protocol negotiation/crash/update gate | Separate extension-platform plan; Minor bump for public extensibility architecture |
 | `0.4.1.x` | Develop TyFPCode Extensions and Designer Packages inside TyFPCode with protocol/profile debugging | Self-host Golden Journeys | Separate SDK-authoring plan |
-| `0.5.0.x` | Install, update, roll back, run portable, select User Profiles, and manage side-by-side Toolchains | Product update/migration/recovery gate | Separate product-operations plan; Minor bump for distribution architecture |
+| `0.5.0.x` | Install, update, roll back, run portable, select User Profiles, manage side-by-side Toolchains, and drive the same operations headlessly through `tyfpcode-cli` | Product update/migration/recovery gate | Separate product-operations plan; Minor bump for distribution architecture |
 | `0.9.0.x` | Complete all approved professional journeys on Windows x86-64 and one Unix-like Tier-1 platform | Full compatibility, soak, accessibility, localization, license, and failure-injection suites | Dedicated 1.0 hardening plan |
 | `1.0.0.0` | All approved requirements and release-blocking gates pass as a stable supported product | Signed release evidence and complete compliance manifest | Stable release |
+
+## Golden Journey allocation
+
+Spec Section 31.16 makes the nine Golden Journeys the professional release suite, and the
+roadmap completion rule below makes a row's named journey its acceptance test. Every journey
+therefore needs an owning row. A journey is *first delivered* on one row and *preserved* by
+every row after it.
+
+| Golden Journey (spec Section 30) | First delivered |
+| --- | --- |
+| 1 — first launch and Toolchain onboarding | `0.1.1.x` |
+| 2 — lossless opening of an existing Lazarus Project | `0.1.3.x` (`.lpi`); `.lpg`/`.lpk` at `0.1.5.x` |
+| 3 — daily Pascal code loop | `0.1.4.x` (usable subset from `0.1.0.x`) |
+| 4 — create a TyControls RAD application | `0.2.0.x` (template), `0.2.1.x` (interaction), and `0.2.2.x` (events) |
+| 5 — maintain existing forms under success and degradation | `0.2.2.x` |
+| 6 — component and Package authoring | `0.2.3.x` |
+| 7 — Run, Debug, Test, and Diagnose | `0.3.0.x`–`0.3.2.x` |
+| 8 — Git and team workflow | `0.1.6.x` |
+| 9 — failure and recovery | `0.1.2.x` (Recovery Center for Documents); each later row adds its own host-failure path; consolidated at `0.9.0.x` |
 
 ## Gate scheduling
 
 ### Text and shell gates
 
-The `0.1.0.x` plan proves only the ATSynEdit operations it uses: text assignment/change notification, caret navigation, dirty state, and exact save ownership. It proves a TyControls `TTyForm` shell with a toolbar, Code View, Output/Problems area, and Status surface. It proves nonblocking FPC/program execution and bounded cancellation on Windows.
+The `0.1.0.x` plan proves only the ATSynEdit operations it uses: text assignment/change notification, caret navigation, dirty state, and exact save ownership. It proves a TyControls `TTyForm` shell with a toolbar, Code View, Output/Problems area, and Status surface. It proves nonblocking FPC/program execution on Windows, and cancellation of the owned direct child within a bounded deadline. Verified process-tree termination — a grandchild such as `ppcx64.exe` outliving `fpc.exe` — is not proved here; it belongs to G0-F on the `0.1.6.x` line.
 
 The full multiple-view/platform-Undo G0-B and full Workbench layout G0-D remain required before their corresponding `0.1.x` increments; the initial binary does not pretend those capabilities already exist.
 
@@ -78,7 +99,9 @@ G0-C may be investigated early, but production Designer implementation begins on
 
 ### License gate
 
-Every imported Lazarus file enters the per-file reuse ledger before its first commit. Release compliance review is required before distributing binaries containing substantial imported GPL/LGPL/MPL/Apache/component-specific source.
+Every imported Lazarus file enters the per-file reuse ledger before its first commit.
+
+Importing is not the only trigger. Every work *linked* into a delivered binary — TyControls, ATSynEdit, BGRABitmap, EncConv, ATFlatControls, and the FPC/LCL runtime — enters a third-party notice manifest with its upstream URL, pinned revision, and license identifier, and each delivered binary carries a written combined-work conclusion. This obligation starts at `0.1.0.x`, which imports no Lazarus source but links five pinned third-party works plus the FPC/LCL runtime under a GPLv2 Core. Release compliance review by a qualified reviewer is required before distributing any binary externally.
 
 ## Version mechanics
 
@@ -92,7 +115,7 @@ Every imported Lazarus file enters the per-file reuse ledger before its first co
 
 ## Increment plan policy
 
-Before work begins on a milestone beyond `0.1.0.x`, create one dated, version-named plan; for example `docs/superpowers/plans/2026-09-01-tyfpcode-0.1.1-editor-session.md`. It must:
+Before work begins on a milestone beyond `0.1.0.x`, create one dated, version-named plan; for example `docs/superpowers/plans/2026-09-01-tyfpcode-0.1.2-editor-session.md`. It must:
 
 - identify the exact previous runnable version;
 - list every file created/modified and its one responsibility;

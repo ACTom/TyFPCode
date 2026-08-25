@@ -1,0 +1,221 @@
+[CmdletBinding()]
+param(
+    [string]$LazBuild = 'lazbuild.exe',
+    [string]$Fpc = 'fpc.exe',
+    [string]$BuildMode = 'Debug',
+    [switch]$SkipBootstrap
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Assert-TyFPCodeSmoke {
+    param(
+        [Parameter(Mandatory)] [bool]$Condition,
+        [Parameter(Mandatory)] [string]$Message
+    )
+
+    if (-not $Condition) {
+        throw "Smoke assertion failed: $Message"
+    }
+}
+
+function Get-TyFPCodeRecordedTestCount {
+    param(
+        [Parameter(Mandatory)] [string]$ProgressPath
+    )
+
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $ProgressPath -PathType Leaf) -Message "the progress record is missing: $ProgressPath"
+    $recordedCount = -1
+    foreach ($progressLine in (Get-Content -LiteralPath $ProgressPath)) {
+        if ($progressLine -match '^Test count: (\d+)$') {
+            $recordedCount = [int]$Matches[1]
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($recordedCount -ge 0) -Message "the progress record carries no 'Test count: <n>' line: $ProgressPath"
+    return $recordedCount
+}
+
+function Read-TyFPCodeTextFile {
+    param(
+        [Parameter(Mandatory)] [string]$Path
+    )
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return ''
+    }
+    $fileText = Get-Content -Raw -LiteralPath $Path
+    if ($null -eq $fileText) {
+        return ''
+    }
+    return $fileText
+}
+
+function Invoke-TyFPCodeFixtureCompile {
+    param(
+        [Parameter(Mandatory)] [string]$CompilerPath,
+        [Parameter(Mandatory)] [string]$SourcePath,
+        [Parameter(Mandatory)] [string]$ArtifactDirectory,
+        [Parameter(Mandatory)] [string]$UnitDirectory
+    )
+
+    New-Item -ItemType Directory -Force $UnitDirectory | Out-Null
+    $artifactArgument = '-FE' + $ArtifactDirectory.TrimEnd('\', '/')
+    $unitArgument = '-FU' + $UnitDirectory.TrimEnd('\', '/')
+    $compilerOutput = & $CompilerPath '-B' $artifactArgument $unitArgument $SourcePath
+    $compilerExitCode = $LASTEXITCODE
+    return [pscustomobject]@{
+        ExitCode = $compilerExitCode
+        Text = ($compilerOutput -join [Environment]::NewLine)
+    }
+}
+
+function Invoke-TyFPCodeDetachedProcess {
+    param(
+        [Parameter(Mandatory)] [string]$FilePath,
+        [Parameter(Mandatory)] [string]$WorkDirectory,
+        [string[]]$Arguments = @()
+    )
+
+    $standardOutputPath = Join-Path $WorkDirectory ('stdout-{0}.txt' -f [guid]::NewGuid())
+    $standardErrorPath = Join-Path $WorkDirectory ('stderr-{0}.txt' -f [guid]::NewGuid())
+    if ($Arguments.Count -eq 0) {
+        $childProcess = Start-Process -FilePath $FilePath -NoNewWindow -Wait -PassThru -RedirectStandardOutput $standardOutputPath -RedirectStandardError $standardErrorPath
+    }
+    else {
+        $childProcess = Start-Process -FilePath $FilePath -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $standardOutputPath -RedirectStandardError $standardErrorPath
+    }
+    return [pscustomobject]@{
+        ExitCode = $childProcess.ExitCode
+        Text = (Read-TyFPCodeTextFile -Path $standardOutputPath)
+        ErrorText = (Read-TyFPCodeTextFile -Path $standardErrorPath)
+    }
+}
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$smokeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('tyfpcode smoke ' + [guid]::NewGuid())
+New-Item -ItemType Directory -Force $smokeRoot | Out-Null
+Push-Location $repoRoot
+try {
+    $progressPath = Join-Path $repoRoot 'docs/status/0.1.0-progress.md'
+    $recordedTestCount = Get-TyFPCodeRecordedTestCount -ProgressPath $progressPath
+    Write-Output "Smoke baseline: the recorded test count is $recordedTestCount."
+
+    $powerShellHostPath = (Get-Process -Id $PID).Path
+    Assert-TyFPCodeSmoke -Condition (-not [string]::IsNullOrWhiteSpace($powerShellHostPath)) -Message 'the PowerShell host executable could not be resolved for the tooling suites'
+
+    if (-not $SkipBootstrap) {
+        & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath (Join-Path $repoRoot 'build/lazarus-config')
+        $bootstrapExitCode = $LASTEXITCODE
+        Assert-TyFPCodeSmoke -Condition ($bootstrapExitCode -eq 0) -Message "dependency bootstrap exited with code $bootstrapExitCode"
+    }
+
+    & (Join-Path $repoRoot 'tools/build.ps1') -LazBuild $LazBuild -BuildMode $BuildMode -SkipBootstrap
+    $buildExitCode = $LASTEXITCODE
+    Assert-TyFPCodeSmoke -Condition ($buildExitCode -eq 0) -Message "the application build exited with code $buildExitCode"
+
+    $applicationPath = Join-Path $repoRoot 'build/bin/tyfpcode.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $applicationPath -PathType Leaf) -Message "the application binary is missing: $applicationPath"
+
+    $versionIncludePath = Join-Path $repoRoot 'build/generated/tyfpcode.version.inc'
+    $versionIncludeText = Read-TyFPCodeTextFile -Path $versionIncludePath
+    Assert-TyFPCodeSmoke -Condition ($versionIncludeText -match "TyFPCodeVersion = '([^']+)';") -Message "the generated version include names no version: $versionIncludePath"
+    $allocatedVersion = $Matches[1]
+    Write-Output "Smoke build: the application build allocated $allocatedVersion."
+
+    $testOutput = & (Join-Path $repoRoot 'tools/test.ps1') -LazBuild $LazBuild -BuildMode $BuildMode -SkipBootstrap
+    $testExitCode = $LASTEXITCODE
+    Write-Output $testOutput
+    Assert-TyFPCodeSmoke -Condition ($testExitCode -eq 0) -Message "the FPCUnit suite exited with code $testExitCode"
+
+    $testText = ($testOutput -join [Environment]::NewLine)
+    Assert-TyFPCodeSmoke -Condition ($testText -match 'Number of run tests:\s+(\d+)') -Message 'the FPCUnit suite reported no test count'
+    $reportedTestCount = [int]$Matches[1]
+    Assert-TyFPCodeSmoke -Condition ($testText -match 'Number of errors:\s+(\d+)') -Message 'the FPCUnit suite reported no error count'
+    $reportedErrorCount = [int]$Matches[1]
+    Assert-TyFPCodeSmoke -Condition ($testText -match 'Number of failures:\s+(\d+)') -Message 'the FPCUnit suite reported no failure count'
+    $reportedFailureCount = [int]$Matches[1]
+
+    Assert-TyFPCodeSmoke -Condition ($reportedErrorCount -eq 0) -Message "the FPCUnit suite reported $reportedErrorCount errors"
+    Assert-TyFPCodeSmoke -Condition ($reportedFailureCount -eq 0) -Message "the FPCUnit suite reported $reportedFailureCount failures"
+    Assert-TyFPCodeSmoke -Condition ($reportedTestCount -ge $recordedTestCount) -Message "the FPCUnit suite ran $reportedTestCount tests, below the $recordedTestCount recorded in $progressPath; a shrinking suite means a unit stopped being registered"
+
+    foreach ($toolingSuiteName in @('test-version.ps1', 'test-bootstrap.ps1')) {
+        $toolingSuitePath = Join-Path (Join-Path $repoRoot 'tests/scripts') $toolingSuiteName
+        Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $toolingSuitePath -PathType Leaf) -Message "the tooling suite is missing: $toolingSuitePath"
+        $toolingResult = Invoke-TyFPCodeDetachedProcess -FilePath $powerShellHostPath -WorkDirectory $smokeRoot -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $toolingSuitePath)
+        if ($toolingResult.ExitCode -ne 0) {
+            Write-Output $toolingResult.Text
+            Write-Output $toolingResult.ErrorText
+        }
+        Assert-TyFPCodeSmoke -Condition ($toolingResult.ExitCode -eq 0) -Message "the tooling suite $toolingSuiteName exited with code $($toolingResult.ExitCode)"
+        Write-Output "Smoke tooling: $toolingSuiteName passed."
+    }
+
+    $versionResult = Invoke-TyFPCodeDetachedProcess -FilePath $applicationPath -WorkDirectory $smokeRoot -Arguments @('--version')
+    Assert-TyFPCodeSmoke -Condition ($versionResult.ExitCode -eq 0) -Message "--version exited with code $($versionResult.ExitCode)"
+    $reportedVersionLine = $versionResult.Text.Trim()
+    Assert-TyFPCodeSmoke -Condition ($reportedVersionLine -match '^(\d+)\.(\d+)\.(\d+)\.(\d+)(\s|$)') -Message "--version did not report four numeric fields: $reportedVersionLine"
+    $reportedMajor = $Matches[1]
+    $reportedMinor = $Matches[2]
+    $reportedPatch = $Matches[3]
+    $reportedBuild = $Matches[4]
+    $reportedVersion = "$reportedMajor.$reportedMinor.$reportedPatch.$reportedBuild"
+    Assert-TyFPCodeSmoke -Condition (($reportedMajor -eq '0') -and ($reportedMinor -eq '1') -and ($reportedPatch -eq '0')) -Message "--version reported $reportedVersion, which is not on the 0.1.0 line"
+    Assert-TyFPCodeSmoke -Condition ($reportedVersion -eq $allocatedVersion) -Message "--version reported $reportedVersion but this run allocated $allocatedVersion"
+    Write-Output "Smoke version: the delivered binary reports $reportedVersionLine"
+
+    $helloDirectory = Join-Path $smokeRoot 'hello source'
+    New-Item -ItemType Directory -Force $helloDirectory | Out-Null
+    $helloSourcePath = Join-Path $helloDirectory 'hello.lpr'
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tests/fixtures/hello/hello.lpr') -Destination $helloSourcePath
+    $helloCompile = Invoke-TyFPCodeFixtureCompile -CompilerPath $Fpc -SourcePath $helloSourcePath -ArtifactDirectory $helloDirectory -UnitDirectory (Join-Path $helloDirectory 'lib')
+    Assert-TyFPCodeSmoke -Condition ($helloCompile.ExitCode -eq 0) -Message "the hello fixture failed to compile with exit code $($helloCompile.ExitCode): $($helloCompile.Text)"
+    $helloArtifactPath = Join-Path $helloDirectory 'hello.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $helloArtifactPath -PathType Leaf) -Message "the hello fixture produced no artifact: $helloArtifactPath"
+
+    $helloRun = Invoke-TyFPCodeDetachedProcess -FilePath $helloArtifactPath -WorkDirectory $smokeRoot
+    Assert-TyFPCodeSmoke -Condition ($helloRun.ExitCode -eq 0) -Message "the hello program exited with code $($helloRun.ExitCode)"
+    Assert-TyFPCodeSmoke -Condition ($helloRun.Text -match 'TYFPCODE_HELLO') -Message "the hello program produced no output marker: $($helloRun.Text)"
+    Write-Output ('Smoke run: the hello program printed ' + $helloRun.Text.Trim())
+
+    $brokenDirectory = Join-Path $smokeRoot 'broken source'
+    New-Item -ItemType Directory -Force $brokenDirectory | Out-Null
+    $brokenSourcePath = Join-Path $brokenDirectory 'broken.lpr'
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tests/fixtures/broken/broken.lpr') -Destination $brokenSourcePath
+    $brokenCompile = Invoke-TyFPCodeFixtureCompile -CompilerPath $Fpc -SourcePath $brokenSourcePath -ArtifactDirectory $brokenDirectory -UnitDirectory (Join-Path $brokenDirectory 'lib')
+    Assert-TyFPCodeSmoke -Condition ($brokenCompile.ExitCode -ne 0) -Message 'the broken fixture compiled, so it can carry no diagnostic'
+    Assert-TyFPCodeSmoke -Condition ($brokenCompile.Text -match '(?m)^(\S+\.lpr)\((\d+),(\d+)\)\s+(Fatal|Error):\s*(.+)$') -Message "the broken fixture produced no located diagnostic: $($brokenCompile.Text)"
+    $diagnosticFile = $Matches[1]
+    $diagnosticLine = [int]$Matches[2]
+    $diagnosticColumn = [int]$Matches[3]
+    $diagnosticSeverity = $Matches[4]
+    Assert-TyFPCodeSmoke -Condition ($diagnosticLine -gt 0) -Message "the broken diagnostic names line $diagnosticLine"
+    Assert-TyFPCodeSmoke -Condition ($diagnosticColumn -gt 0) -Message "the broken diagnostic names column $diagnosticColumn"
+    Write-Output "Smoke diagnostic: $diagnosticFile($diagnosticLine,$diagnosticColumn) $diagnosticSeverity"
+
+    Write-Output ''
+    Write-Output "Automated smoke passed for $reportedVersion with $reportedTestCount tests."
+    Write-Output ''
+    Write-Output 'Manual Golden Journey checklist - record evidence in docs/acceptance/0.1.0.md:'
+    Write-Output '   1. the application opens as a TTyForm'
+    Write-Output '   2. an .lpr opens in ATSynEdit'
+    Write-Output '   3. a supported save preserves encoding and line endings'
+    Write-Output '   4. a dirty close offers Save, Discard and Cancel, and each behaves'
+    Write-Output '   5. neither the compiler nor the program freezes the user interface'
+    Write-Output '   6. a broken source yields a diagnostic that navigates to its location'
+    Write-Output '   7. a successful source yields a runnable artifact and its output'
+    Write-Output '   8. Stop waits for observed termination, and a child that ignores termination'
+    Write-Output '      produces an explicit deadline-exceeded report rather than a hang'
+    Write-Output '   9. the application depends on no SynEdit and no tycontrols_dt, and constructs'
+    Write-Output '      exactly one TATSynEdit - the Code View'
+    Write-Output '  10. the dependency checkouts retain their pre-existing status'
+    Write-Output '  11. NOTICE.md covers every linked work and states the combined-work conclusion'
+    Write-Output '  12. every finding in docs/status/0.1.0-progress.md carries a disposition'
+    exit 0
+}
+finally {
+    Pop-Location
+    if (Test-Path -LiteralPath $smokeRoot) {
+        Remove-Item -Recurse -Force -LiteralPath $smokeRoot
+    }
+}

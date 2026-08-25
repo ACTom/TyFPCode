@@ -1,0 +1,135 @@
+unit test_support;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils;
+
+const
+  TestTreeRemovalDeadlineMs = QWord(2000);
+
+function CreateTestDirectory(const APrefix: string): string;
+function FixtureSourcePath(const AName: string): string;
+function RemoveTestTree(const APath: string; ADeadline: QWord;
+  out AFailedPath: string): Boolean;
+procedure CopyTestFile(const ASource, ADestination: string);
+procedure WriteTestFile(const APath: string; const ABytes: RawByteString);
+
+implementation
+
+const
+  TestTreeRetryIntervalMs = 10;
+
+var
+  TestDirectorySerial: LongInt;
+
+function DeleteWithRetry(const APath: string; ADeadline: QWord): Boolean;
+begin
+  repeat
+    FileSetAttr(APath, 0);
+    if SysUtils.DeleteFile(APath) or not FileExists(APath) then
+      Exit(True);
+    Sleep(TestTreeRetryIntervalMs);
+  until GetTickCount64 >= ADeadline;
+  Result := not FileExists(APath);
+end;
+
+function RemoveDirWithRetry(const APath: string; ADeadline: QWord): Boolean;
+begin
+  repeat
+    if RemoveDir(APath) or not DirectoryExists(APath) then
+      Exit(True);
+    Sleep(TestTreeRetryIntervalMs);
+  until GetTickCount64 >= ADeadline;
+  Result := not DirectoryExists(APath);
+end;
+
+function RemoveTestTree(const APath: string; ADeadline: QWord;
+  out AFailedPath: string): Boolean;
+var
+  Entry: string;
+  Info: TSearchRec;
+begin
+  AFailedPath := '';
+  Result := True;
+  if not DirectoryExists(APath) then
+    Exit;
+  if FindFirst(IncludeTrailingPathDelimiter(APath) + '*', faAnyFile,
+    Info) = 0 then
+  try
+    repeat
+      if (Info.Name = '.') or (Info.Name = '..') then
+        Continue;
+      Entry := IncludeTrailingPathDelimiter(APath) + Info.Name;
+      if (Info.Attr and faDirectory) <> 0 then
+      begin
+        if not RemoveTestTree(Entry, ADeadline, AFailedPath) then
+          Exit(False);
+      end
+      else if not DeleteWithRetry(Entry, ADeadline) then
+      begin
+        AFailedPath := Entry;
+        Exit(False);
+      end;
+    until FindNext(Info) <> 0;
+  finally
+    SysUtils.FindClose(Info);
+  end;
+  if not RemoveDirWithRetry(APath, ADeadline) then
+  begin
+    AFailedPath := APath;
+    Exit(False);
+  end;
+end;
+
+function CreateTestDirectory(const APrefix: string): string;
+begin
+  repeat
+    Result := IncludeTrailingPathDelimiter(GetTempDir(False)) + APrefix +
+      IntToStr(GetProcessID) + '-' + IntToHex(GetTickCount64, 16) + '-' +
+      IntToStr(InterlockedIncrement(TestDirectorySerial));
+  until not DirectoryExists(Result);
+  if not ForceDirectories(Result) then
+    raise EInOutError.Create('Could not create the test directory ' + Result);
+end;
+
+function FixtureSourcePath(const AName: string): string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'fixtures' + PathDelim + AName +
+    PathDelim + AName + '.lpr';
+end;
+
+procedure CopyTestFile(const ASource, ADestination: string);
+var
+  Destination, Source: TFileStream;
+begin
+  Source := TFileStream.Create(ASource, fmOpenRead or fmShareDenyWrite);
+  try
+    Destination := TFileStream.Create(ADestination, fmCreate);
+    try
+      if Source.Size > 0 then
+        Destination.CopyFrom(Source, Source.Size);
+    finally
+      Destination.Free;
+    end;
+  finally
+    Source.Free;
+  end;
+end;
+
+procedure WriteTestFile(const APath: string; const ABytes: RawByteString);
+var
+  Stream: TFileStream;
+begin
+  Stream := TFileStream.Create(APath, fmCreate);
+  try
+    if Length(ABytes) > 0 then
+      Stream.WriteBuffer(ABytes[1], Length(ABytes));
+  finally
+    Stream.Free;
+  end;
+end;
+
+end.
