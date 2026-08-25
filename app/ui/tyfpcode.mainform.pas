@@ -54,7 +54,8 @@ implementation
 
 uses
   SysUtils, Dialogs,
-  tyfpcode.core.version, tyfpcode.ui.editorview, tyfpcode.ui.outputview;
+  tyfpcode.core.process, tyfpcode.core.version, tyfpcode.ui.editorview,
+  tyfpcode.ui.outputview;
 
 {$R *.lfm}
 

@@ -18,7 +18,8 @@ uses
   test_build_run,
   test_controller,
   test_controller_build,
-  test_mainform_layout;
+  test_mainform_layout,
+  test_process_factory;
 
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';

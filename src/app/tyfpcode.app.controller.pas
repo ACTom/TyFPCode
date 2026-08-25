@@ -66,31 +66,12 @@ type
     function Locate: TFpcToolchain;
   end;
 
-  ITyProcessRunner = interface
-    function IsRunning: Boolean;
-    function StopOutcome: TProcessStopOutcome;
-    procedure Poll;
-    procedure RequestStop;
-    procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
-    procedure SetOnExit(AOnExit: TProcessExitEvent);
-    procedure Start(const ASpec: TProcessSpec);
-  end;
-
-  ITyProcessFactory = interface
-    function CreateRunner: ITyProcessRunner;
-  end;
-
   TFpcToolchainSource = class(TInterfacedObject, ITyToolchainSource)
   private
     FCached: TFpcToolchain;
     FResolved: Boolean;
   public
     function Locate: TFpcToolchain;
-  end;
-
-  TProcessSessionFactory = class(TInterfacedObject, ITyProcessFactory)
-  public
-    function CreateRunner: ITyProcessRunner;
   end;
 
   TAppController = class
@@ -166,22 +147,6 @@ const
   StatusFieldSeparator = '  |  ';
   UnitOutputFolderName = 'lib';
 
-type
-  TProcessSessionRunner = class(TInterfacedObject, ITyProcessRunner)
-  private
-    FSession: TProcessSession;
-  public
-    constructor Create;
-    destructor Destroy; override;
-    function IsRunning: Boolean;
-    function StopOutcome: TProcessStopOutcome;
-    procedure Poll;
-    procedure RequestStop;
-    procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
-    procedure SetOnExit(AOnExit: TProcessExitEvent);
-    procedure Start(const ASpec: TProcessSpec);
-  end;
-
 function TFpcToolchainSource.Locate: TFpcToolchain;
 begin
   if FResolved then
@@ -192,58 +157,6 @@ begin
     FCached := Result;
     FResolved := True;
   end;
-end;
-
-constructor TProcessSessionRunner.Create;
-begin
-  inherited Create;
-  FSession := TProcessSession.Create;
-end;
-
-destructor TProcessSessionRunner.Destroy;
-begin
-  FSession.Free;
-  inherited Destroy;
-end;
-
-function TProcessSessionRunner.IsRunning: Boolean;
-begin
-  Result := FSession.Running;
-end;
-
-function TProcessSessionRunner.StopOutcome: TProcessStopOutcome;
-begin
-  Result := FSession.StopOutcome;
-end;
-
-procedure TProcessSessionRunner.Poll;
-begin
-  FSession.Poll;
-end;
-
-procedure TProcessSessionRunner.RequestStop;
-begin
-  FSession.RequestStop;
-end;
-
-procedure TProcessSessionRunner.SetOnChunk(AOnChunk: TProcessChunkEvent);
-begin
-  FSession.OnChunk := AOnChunk;
-end;
-
-procedure TProcessSessionRunner.SetOnExit(AOnExit: TProcessExitEvent);
-begin
-  FSession.OnExit := AOnExit;
-end;
-
-procedure TProcessSessionRunner.Start(const ASpec: TProcessSpec);
-begin
-  FSession.Start(ASpec);
-end;
-
-function TProcessSessionFactory.CreateRunner: ITyProcessRunner;
-begin
-  Result := TProcessSessionRunner.Create;
 end;
 
 function IsRootedPath(const APath: string): Boolean;
