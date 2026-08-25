@@ -20,6 +20,9 @@ uses
   test_controller_build,
   test_mainform_layout;
 
+const
+  FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
+
 function FakeFpcValue(const AExecutableName, AParameter: string): string;
 var
   Prefix: string;
@@ -62,6 +65,9 @@ var
 begin
   LogFileName := SysUtils.GetEnvironmentVariable('TYFPCODE_FAKE_FPC_LOG');
   Result := (LogFileName <> '') and (ParamCount = 1);
+  if Result and
+    not FileExists(ExtractFilePath(LogFileName) + FakeFpcMarkerFileName) then
+    Halt(2);
   if not Result then
     Exit;
   PidFileName :=

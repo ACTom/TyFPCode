@@ -1,11 +1,11 @@
-unit test_toolchain;
+﻿unit test_toolchain;
 
 {$mode objfpc}{$H+}
 
 interface
 
 uses
-  Classes, SysUtils, Windows, fpcunit, testregistry,
+  Classes, SysUtils, Windows, Process, fpcunit, testregistry,
   tyfpcode.core.toolchain, test_support;
 
 const
@@ -42,6 +42,7 @@ type
     procedure EmptyPathEntrySearchesCurrentDirectory;
     procedure MissingExplicitCompilerReturnsTypedFailure;
     procedure TimedOutProbeReturnsTypedFailureAndStops;
+    procedure ImpersonationRefusesOutsideALiveFixtureDirectory;
   end;
 
 implementation
@@ -155,6 +156,8 @@ begin
   FOriginalCurrentDirectory := GetCurrentDir;
   FTempDir := CreateTestDirectory('tyfpcode-toolchain-');
   FLogFileName := IncludeTrailingPathDelimiter(FTempDir) + 'probe.log';
+  WriteTestFile(IncludeTrailingPathDelimiter(FTempDir) +
+    'tyfpcode-fake-fpc.marker', 'fake fpc fixture');
   FPidFileName := IncludeTrailingPathDelimiter(FTempDir) + 'probe.pid';
   for I := Low(FakeNames) to High(FakeNames) do
     AssertTrue('copy compiled fake ' + FakeNames[I],
@@ -355,6 +358,39 @@ begin
       FindThread.Free;
     end;
     SetEnvironment('TYFPCODE_FAKE_FPC_PID_FILE', FOriginalFakePidFile);
+  end;
+end;
+
+procedure TToolchainTests.ImpersonationRefusesOutsideALiveFixtureDirectory;
+var
+  StrayDirectory, StrayLogPath: string;
+  Probe: TProcess;
+  FailedPath: string;
+begin
+  StrayDirectory := CreateTestDirectory('tyfpcode-stray-log-');
+  try
+    StrayLogPath := IncludeTrailingPathDelimiter(StrayDirectory) + 'probe.log';
+    SetEnvironment('TYFPCODE_FAKE_FPC_LOG', StrayLogPath);
+    Probe := TProcess.Create(nil);
+    try
+      Probe.Executable := ParamStr(0);
+      Probe.Parameters.Add('-iV');
+      Probe.Options := [poUsePipes, poStderrToOutPut, poNoConsole,
+        poWaitOnExit];
+      Probe.Execute;
+      AssertTrue('a leaked fake-compiler log variable must not let the test ' +
+        'binary exit zero having run nothing; exit status was ' +
+        IntToStr(Probe.ExitStatus), Probe.ExitStatus <> 0);
+    finally
+      Probe.Free;
+    end;
+    AssertFalse('impersonation outside a live fixture directory must write ' +
+      'no log: ' + StrayLogPath, FileExists(StrayLogPath));
+  finally
+    SetEnvironment('TYFPCODE_FAKE_FPC_LOG', FLogFileName);
+    AssertTrue('the stray log directory is removed: ' + FailedPath,
+      RemoveTestTree(StrayDirectory,
+        GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath));
   end;
 end;
 
