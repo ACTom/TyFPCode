@@ -35,7 +35,16 @@ for one purpose and removed when that purpose ends. It is not where the project 
 invariant; `build/logs/` are the retained compile logs the version policy requires;
 `build/generated/tyfpcode.version.inc` and `build/lazarus-config/` are what `tools/test.ps1`
 and `lazbuild` need in order to run at all; `config/dependencies.local.json` names this
-machine's dependency overrides. None of them are in git.
+machine's dependency overrides; `.deps/` holds the pinned clone of every dependency that has
+no local override. None of them are in git.
+
+`.deps/` is the one that was actually lost, and the reason is worth keeping: verifying *before*
+the deletion proves nothing, because the suite and the application were still reading `.deps/`
+out of the worktree that was about to be removed. **A pass that runs before the deletion cannot
+prove independence from the thing being deleted.** Re-run the gate afterwards. If package links
+are dangling, `tools/bootstrap-dependencies.ps1` reclones at the locked revisions and
+re-registers all five links; that is the repair, and it costs no Build number. Recorded as F34
+in `docs/status/0.1.1-progress.md`.
 
 ## Commands
 
@@ -44,7 +53,14 @@ tools\bootstrap-dependencies.ps1   # resolve and register pinned dependencies
 tools\build.ps1                    # allocate a Build number, then lazbuild the app
 tools\test.ps1                     # lazbuild and run the FPCUnit suite
 tools\prepare-version.ps1          # allocate a Build number only (build.ps1 calls it)
+tools\smoke-0.1.1.ps1              # the whole 0.1.1.x gate; allocates a Build number
 ```
+
+**`bootstrap-dependencies.ps1` is the one script you cannot invoke with `-File`.** Its
+`$PrimaryConfigPath` default calls `Join-Path $PSScriptRoot`, and under `[CmdletBinding()]`
+PowerShell 5.1 binds parameters before `$PSScriptRoot` exists, so with `-File` it dies on line 4
+having done nothing. Invoke it with `&`, or pass `-PrimaryConfigPath` explicitly — which is why
+`build.ps1` and `test.ps1` never hit it. F33; Task 2 owns the fix.
 
 The two PowerShell suites under `tests/scripts/` — the only coverage for version
 allocation, atomic writes, and dependency-resolution precedence — are wired into
