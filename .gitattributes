@@ -1,5 +1,9 @@
 # The acceptance fixtures encode their line endings deliberately: bare_lf.lpr is the
 # bare-LF half of the pair that proves a save preserves what it found. Normalisation
 # would make it identical to its CRLF partner and silently void acceptance item 3.
-samples/acceptance/bare_lf.lpr -text
-samples/acceptance/bom_crlf.lpr -text
+samples/acceptance/bare_lf.lpr -text whitespace=-trailing-space
+samples/acceptance/bom_crlf.lpr -text whitespace=-trailing-space
+
+The whitespace exemption goes with the -text: git reads the deliberate CR bytes of the
+CRLF fixture as trailing whitespace, so without it `git diff --check` reports four false
+positives on every commit that touches them, and a check that cries wolf stops being read.
