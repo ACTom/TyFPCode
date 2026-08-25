@@ -1,4 +1,4 @@
-﻿unit test_toolchain;
+unit test_toolchain;
 
 {$mode objfpc}{$H+}
 

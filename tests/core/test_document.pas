@@ -1,4 +1,4 @@
-﻿unit test_document;
+unit test_document;
 
 {$mode objfpc}{$H+}
 

@@ -1,4 +1,4 @@
-﻿unit tyfpcode.core.capability;
+unit tyfpcode.core.capability;
 
 {$mode objfpc}{$H+}
 {$modeswitch advancedrecords}

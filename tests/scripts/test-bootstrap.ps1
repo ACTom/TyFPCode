@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 
 function Assert-Equal {
     param($Actual, $Expected, [string]$Message)
