@@ -464,7 +464,7 @@ begin
   FToolchains := TFpcToolchainSource.Create(FRegistry, FSettings);
   FController := TAppController.Create(EditorView, OutputView,
     TWorkbenchDialogs.Create(Self), FToolchains,
-    TProcessSessionFactory.Create, ShortProductVersion);
+    TProcessSessionFactory.Create, ShortProductVersion, '');
 
   FStartCenterView := TTyStartCenterView.Create(FStartCenterMemo);
   FStartCenterModel := TTyStartCenterModel.Create(

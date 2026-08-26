@@ -42,8 +42,9 @@ var
 begin
   Result.ProcessSpec.Executable := ALazBuildPath;
   SetLength(Result.ProcessSpec.Arguments, 0);
-  AppendArgument(Result.ProcessSpec.Arguments,
-    '--pcp=' + APrimaryConfigPath);
+  if APrimaryConfigPath <> '' then
+    AppendArgument(Result.ProcessSpec.Arguments,
+      '--pcp=' + APrimaryConfigPath);
   AppendArgument(Result.ProcessSpec.Arguments, '--bm=' + ABuildModeName);
   if AIntent = biRebuild then
     AppendArgument(Result.ProcessSpec.Arguments, '-B');

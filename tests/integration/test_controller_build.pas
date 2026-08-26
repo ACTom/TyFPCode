@@ -26,6 +26,7 @@ type
     function DriveToIdle(ATimeoutMs: QWord): Boolean;
     function DriveUntilRowContains(const AMarker: string;
       ATimeoutMs: QWord): Boolean;
+    function StageCorpusProject(const ALprText: RawByteString): string;
     function StageFixture(const AName: string): string;
     function WriteSource(const AName: string; const AText: string): string;
   protected
@@ -33,6 +34,8 @@ type
     procedure TearDown; override;
   published
     procedure RealFpcBuildOfABrokenSourceBindsItsDiagnostic;
+    procedure RealLazBuildOfAProjectProducesTheDeclaredArtifact;
+    procedure RealLazBuildOfABrokenProjectNavigatesIntoTheNamedUnit;
     procedure RealHelloRunsTheEditedProgramAndReportsExitZero;
     procedure RealLoopIsStoppedAndItsTerminationIsObserved;
   end;
@@ -45,6 +48,12 @@ const
   RealBuildTimeoutMs = QWord(120000);
   RealRunTimeoutMs = QWord(60000);
   RealStopTimeoutMs = QWord(15000);
+
+function RealPrimaryConfigPath: string;
+begin
+  Result := ExpandFileName(ExtractFilePath(ParamStr(0)) +
+    '..' + PathDelim + 'build' + PathDelim + 'lazarus-config');
+end;
 
 procedure TControllerBuildIntegrationTests.SetUp;
 begin
@@ -62,7 +71,7 @@ begin
   FController := TAppController.Create(
     TTyEditorView.Create(FEditorSurfaceRef), FOutputView, FDialogsRef,
     TFpcToolchainSource.Create, TProcessSessionFactory.Create,
-    ProductVersionForTests);
+    ProductVersionForTests, RealPrimaryConfigPath);
 end;
 
 procedure TControllerBuildIntegrationTests.TearDown;
@@ -144,6 +153,73 @@ begin
     FileExists(SourcePath));
   Result := IncludeTrailingPathDelimiter(FRoot) + AName + '.lpr';
   CopyTestFile(SourcePath, Result);
+end;
+
+function TControllerBuildIntegrationTests.StageCorpusProject(
+  const ALprText: RawByteString): string;
+begin
+  Result := IncludeTrailingPathDelimiter(FRoot) + 'demo.lpi';
+  CopyTestFile(LpiFixturePath('lazarus_generated.lpi'), Result);
+  if ALprText = '' then
+    CopyTestFile(LpiFixturePath('generated.lpr'),
+      IncludeTrailingPathDelimiter(FRoot) + 'generated.lpr')
+  else
+    WriteSource('generated.lpr', ALprText);
+end;
+
+procedure TControllerBuildIntegrationTests.
+  RealLazBuildOfAProjectProducesTheDeclaredArtifact;
+var
+  ProjectPath: string;
+begin
+  ProjectPath := StageCorpusProject('');
+  AssertTrue('the copied project must open',
+    FController.OpenProject(ProjectPath));
+  AssertTrue('lazbuild is reachable beside the bound compiler',
+    FController.Project.UnitCount > 0);
+  AssertTrue('the project must build', FController.Build);
+  AssertTrue('lazbuild exits within the build timeout',
+    DriveToIdle(RealBuildTimeoutMs));
+  AssertEquals('lazbuild must succeed', 0, FController.LastExitCode);
+  AssertTrue('the declared artifact must exist: ' + FController.ArtifactPath,
+    FileExists(FController.ArtifactPath));
+  AssertEquals('the project file is untouched by a build',
+    ReadTestFile(LpiFixturePath('lazarus_generated.lpi')),
+    ReadTestFile(ProjectPath));
+end;
+
+procedure TControllerBuildIntegrationTests.
+  RealLazBuildOfABrokenProjectNavigatesIntoTheNamedUnit;
+var
+  Diagnostic: TCompilerDiagnostic;
+  DiagnosticRow, I: Integer;
+  ProjectPath: string;
+begin
+  ProjectPath := StageCorpusProject('program generated;'#13#10 +
+    '{$mode objfpc}{$H+}'#13#10'begin'#13#10 +
+    '  ThisIdentifierDoesNotExist;'#13#10'end.'#13#10);
+  AssertTrue('the copied project must open',
+    FController.OpenProject(ProjectPath));
+  AssertEquals('no document is open before the build', 0,
+    FController.Documents.Count);
+  AssertTrue('the project must build', FController.Build);
+  AssertTrue('lazbuild exits within the build timeout',
+    DriveToIdle(RealBuildTimeoutMs));
+  AssertTrue('a broken project fails to compile',
+    FController.LastExitCode <> 0);
+
+  DiagnosticRow := -1;
+  for I := 0 to FOutputView.RowCount - 1 do
+    if FOutputView.TryDiagnosticAt(I, Diagnostic) then
+      DiagnosticRow := I;
+  AssertTrue('real lazbuild output carries a located diagnostic',
+    DiagnosticRow >= 0);
+  AssertTrue('the diagnostic opens the unit it names',
+    FController.NavigateDiagnostic(DiagnosticRow));
+  AssertEquals('the named unit is now an open document', 1,
+    FController.Documents.Count);
+  AssertEquals('the open document is the unit lazbuild blamed',
+    'generated.lpr', ExtractFileName(FController.Document.Path));
 end;
 
 procedure TControllerBuildIntegrationTests.

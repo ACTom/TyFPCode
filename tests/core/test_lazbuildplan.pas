@@ -15,6 +15,7 @@ type
   published
     procedure PlanInvokesLazBuildOnTheProjectFile;
     procedure PlanCarriesThePrimaryConfigPath;
+    procedure PlanOmitsThePrimaryConfigPathWhenThereIsNone;
     procedure PlanSelectsTheBuildMode;
     procedure PlanAsksForACleanRebuildOnlyWhenAsked;
     procedure PlanRunsInTheProjectRoot;
@@ -64,6 +65,28 @@ begin
       'Debug', 'D:\work\config', biBuild);
     AssertEquals('The primary config path is passed as --pcp',
       '--pcp=D:\work\config', Plan.ProcessSpec.Arguments[0]);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLazBuildPlanTests.PlanOmitsThePrimaryConfigPathWhenThereIsNone;
+var
+  Index: Integer;
+  Plan: TBuildPlan;
+  Project: TTyProject;
+begin
+  Project := BuildProject;
+  try
+    Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
+      'Debug', '', biBuild);
+    AssertEquals('An empty config path drops the argument entirely', 2,
+      Length(Plan.ProcessSpec.Arguments));
+    for Index := 0 to High(Plan.ProcessSpec.Arguments) do
+      AssertEquals('No empty --pcp is ever passed to lazbuild', 0,
+        Pos('--pcp', Plan.ProcessSpec.Arguments[Index]));
+    AssertEquals('The build mode is still first', '--bm=Debug',
+      Plan.ProcessSpec.Arguments[0]);
   finally
     Project.Free;
   end;

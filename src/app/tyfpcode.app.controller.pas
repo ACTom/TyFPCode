@@ -7,8 +7,9 @@ interface
 uses
   Classes, SysUtils,
   tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
+  tyfpcode.build.lazbuild,
   tyfpcode.core.document, tyfpcode.core.documentstore,
-  tyfpcode.core.process, tyfpcode.core.settings,
+  tyfpcode.core.process, tyfpcode.core.project, tyfpcode.core.settings,
   tyfpcode.core.toolchain, tyfpcode.core.toolchainregistry,
   tyfpcode.run.local, tyfpcode.ui.editorview, tyfpcode.ui.outputview;
 
@@ -51,6 +52,13 @@ const
     'The file could not be opened: ';
   AppMessageSaveFailed =
     'The file could not be saved: ';
+  AppMessageLazBuildMissing =
+    'This project needs lazbuild, and no lazbuild was found beside the ' +
+    'bound FPC compiler.';
+  AppMessageProjectNeedsUnits =
+    'This project declares no files to build.';
+  AppStatusProjectPrefix = 'Project: ';
+  AppStatusNothingBuilt = 'not built yet';
 
 type
   TAppOperationState = (aosIdle, aosBuilding, aosRunning, aosStopping);
@@ -70,6 +78,7 @@ type
     function BoundToolchainId: string;
     function GetWorkspaceId: string;
     function Locate: TFpcToolchain;
+    function LocateLazBuild: string;
     procedure SetWorkspaceId(const AValue: string);
     property WorkspaceId: string read GetWorkspaceId write SetWorkspaceId;
   end;
@@ -89,6 +98,7 @@ type
     function BoundToolchainId: string;
     function GetWorkspaceId: string;
     function Locate: TFpcToolchain;
+    function LocateLazBuild: string;
     procedure SetWorkspaceId(const AValue: string);
     property WorkspaceId: string read GetWorkspaceId write SetWorkspaceId;
   end;
@@ -106,8 +116,10 @@ type
     FLastStopOutcome: TProcessStopOutcome;
     FOperationState: TAppOperationState;
     FOutputView: TTyOutputView;
+    FPrimaryConfigPath: string;
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
+    FProject: TTyProject;
     FRunner: ITyProcessRunner;
     FStoppingFrom: TAppOperationState;
     FStore: TTyDocumentStore;
@@ -119,7 +131,9 @@ type
     function GetStatusText: string;
     function InterruptedOperation: TAppOperationState;
     function LoadDocument(const APath: string): Boolean;
+    function PlanProjectBuild(out APlan: TBuildPlan): Boolean;
     function ResolveToolchain(out AToolchain: TFpcToolchain): Boolean;
+    function SaveAffectedInputs: Boolean;
     function ToolchainBanner(const AToolchain: TFpcToolchain): string;
     function StartRunner(const ASpec: TProcessSpec): Boolean;
     procedure AbandonOperation;
@@ -133,7 +147,8 @@ type
   public
     constructor Create(AEditorView: TTyEditorView; AOutputView: TTyOutputView;
       const ADialogs: ITyAppDialogs; const AToolchains: ITyToolchainSource;
-      const AProcesses: ITyProcessFactory; const AProductVersion: string);
+      const AProcesses: ITyProcessFactory; const AProductVersion: string;
+      const APrimaryConfigPath: string);
     destructor Destroy; override;
     function ActivateDocument(AIndex: Integer): Boolean;
     function Build: Boolean;
@@ -148,10 +163,12 @@ type
     function NavigateTo(ALine, AColumn: Integer): Boolean;
     function OpenFile: Boolean; overload;
     function OpenFile(const APath: string): Boolean; overload;
+    function OpenProject(const APath: string): Boolean;
     function Run: Boolean;
     function Save: Boolean;
     function SaveAs: Boolean;
     function Stop: Boolean;
+    procedure CloseProject;
     procedure Poll;
     property ArtifactAvailable: Boolean read GetArtifactAvailable;
     property ArtifactPath: string read FArtifactPath;
@@ -161,11 +178,15 @@ type
     property LastExitCode: Integer read FLastExitCode;
     property LastStopOutcome: TProcessStopOutcome read FLastStopOutcome;
     property OperationState: TAppOperationState read FOperationState;
+    property Project: TTyProject read FProject;
     property StatusText: string read GetStatusText;
     property ToolchainVersion: string read FToolchainVersion;
   end;
 
 implementation
+
+uses
+  tyfpcode.lazarus.lpiprovider;
 
 const
   ControllerShutdownPollMs = 10;
@@ -245,6 +266,26 @@ begin
   end;
 end;
 
+function TFpcToolchainSource.LocateLazBuild: string;
+var
+  Identity: TFpcToolchainIdentity;
+  Origin: TTyToolchainOrigin;
+begin
+  if Assigned(FRegistry) then
+  begin
+    if (BoundToolchainId <> '') and
+      FRegistry.TryFind(BoundToolchainId, Identity) and Identity.IsValid and
+      (Identity.LazBuildPath <> '') then
+      Exit(Identity.LazBuildPath);
+    if FRegistry.TryFirstValid(Identity) and
+      (Identity.LazBuildPath <> '') then
+      Exit(Identity.LazBuildPath);
+  end;
+  Result := FindLazBuildCandidate(Origin);
+  if Result <> '' then
+    Result := ExpandFileName(Result);
+end;
+
 function IsRootedPath(const APath: string): Boolean;
 begin
   Result := (APath <> '') and ((APath[1] = PathDelim) or (APath[1] = '/') or
@@ -288,7 +329,7 @@ end;
 constructor TAppController.Create(AEditorView: TTyEditorView;
   AOutputView: TTyOutputView; const ADialogs: ITyAppDialogs;
   const AToolchains: ITyToolchainSource; const AProcesses: ITyProcessFactory;
-  const AProductVersion: string);
+  const AProductVersion: string; const APrimaryConfigPath: string);
 var
   Toolchain: TFpcToolchain;
 begin
@@ -308,6 +349,7 @@ begin
   FDialogs := ADialogs;
   FToolchains := AToolchains;
   FProcesses := AProcesses;
+  FPrimaryConfigPath := APrimaryConfigPath;
   FProductVersion := AProductVersion;
   FOperationState := aosIdle;
   FStore := TTyDocumentStore.Create;
@@ -317,6 +359,7 @@ end;
 destructor TAppController.Destroy;
 begin
   StopActiveOperation;
+  FreeAndNil(FProject);
   FEditorView.Free;
   FEditorView := nil;
   FOutputView.Free;
@@ -350,7 +393,11 @@ end;
 
 function TAppController.CanBuild: Boolean;
 begin
-  Result := (FOperationState = aosIdle) and Assigned(FStore.Active) and
+  if FOperationState <> aosIdle then
+    Exit(False);
+  if Assigned(FProject) then
+    Exit(FProject.UnitCount > 0);
+  Result := Assigned(FStore.Active) and
     (FStore.Active.Encoding <> teUnsupported) and
     not (FStore.Active.Modified and not FStore.Active.CanSave);
 end;
@@ -421,6 +468,14 @@ begin
   Result := DocumentField + StatusFieldSeparator + ToolchainField +
     StatusFieldSeparator + OperationName(FOperationState) +
     StatusFieldSeparator + 'TyFPCode ' + FProductVersion;
+  if not Assigned(FProject) then
+    Exit;
+  Result := Result + StatusFieldSeparator + AppStatusProjectPrefix +
+    FProject.Title + ' [' + FProject.DefaultBuildModeName + ']';
+  if FBuildSucceeded and (FArtifactPath <> '') then
+    Result := Result + StatusFieldSeparator + ExtractFileName(FArtifactPath)
+  else
+    Result := Result + StatusFieldSeparator + AppStatusNothingBuilt;
 end;
 
 function TAppController.ApproveDiscardingChanges: Boolean;
@@ -605,6 +660,54 @@ begin
   Result := True;
 end;
 
+function TAppController.SaveAffectedInputs: Boolean;
+var
+  Index, Restore: Integer;
+begin
+  Result := True;
+  if not Assigned(FProject) then
+  begin
+    if Assigned(FStore.Active) and FStore.Active.Modified then
+      Result := Save;
+    Exit;
+  end;
+  Restore := FStore.ActiveIndex;
+  for Index := 0 to FStore.Count - 1 do
+  begin
+    if not FStore[Index].Modified then
+      Continue;
+    if FProject.IndexOfUnitPath(FStore[Index].Path) < 0 then
+      Continue;
+    if not ActivateDocument(Index) then
+      Exit(False);
+    if not Save then
+      Exit(False);
+  end;
+  if (Restore >= 0) and (Restore <> FStore.ActiveIndex) then
+    ActivateDocument(Restore);
+end;
+
+function TAppController.PlanProjectBuild(out APlan: TBuildPlan): Boolean;
+var
+  LazBuildPath: string;
+begin
+  Result := False;
+  if FProject.UnitCount = 0 then
+  begin
+    FDialogs.ReportMessage(AppMessageProjectNeedsUnits);
+    Exit;
+  end;
+  LazBuildPath := FToolchains.LocateLazBuild;
+  if LazBuildPath = '' then
+  begin
+    FDialogs.ReportMessage(AppMessageLazBuildMissing);
+    Exit;
+  end;
+  APlan := TLazBuildPlanner.Plan(LazBuildPath, FProject,
+    FProject.DefaultBuildModeName, FPrimaryConfigPath, biBuild);
+  Result := True;
+end;
+
 function TAppController.Build: Boolean;
 var
   Plan: TBuildPlan;
@@ -612,7 +715,7 @@ var
   Toolchain: TFpcToolchain;
 begin
   Result := False;
-  if not Assigned(FStore.Active) then
+  if not Assigned(FProject) and not Assigned(FStore.Active) then
   begin
     FDialogs.ReportMessage(AppMessageBuildNeedsDocument);
     Exit;
@@ -622,12 +725,13 @@ begin
     FDialogs.ReportMessage(AppMessageBuildWhileBusy);
     Exit;
   end;
-  if FStore.Active.Encoding = teUnsupported then
+  if Assigned(FStore.Active) and (FStore.Active.Encoding = teUnsupported) and
+    not Assigned(FProject) then
   begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
   end;
-  if FStore.Active.Modified and not Save then
+  if not SaveAffectedInputs then
     Exit;
   if not ResolveToolchain(Toolchain) then
   begin
@@ -635,26 +739,40 @@ begin
     Exit;
   end;
 
-  SourceDirectory := ExtractFileDir(FStore.Active.Path);
-  UnitDirectory := IncludeTrailingPathDelimiter(SourceDirectory) +
-    UnitOutputFolderName + PathDelim + Toolchain.TargetCpu + '-' +
-    Toolchain.TargetOs;
-  if not ForceDirectories(UnitDirectory) then
+  if Assigned(FProject) then
   begin
-    FDialogs.ReportMessage(AppMessageUnitDirectoryFailed + UnitDirectory);
+    if not PlanProjectBuild(Plan) then
+      Exit;
+  end
+  else
+  begin
+    SourceDirectory := ExtractFileDir(FStore.Active.Path);
+    UnitDirectory := IncludeTrailingPathDelimiter(SourceDirectory) +
+      UnitOutputFolderName + PathDelim + Toolchain.TargetCpu + '-' +
+      Toolchain.TargetOs;
+    Plan := TDirectFpcBuildPlanner.Plan(Toolchain.Executable,
+      FStore.Active.Path, SourceDirectory, UnitDirectory, biRebuild);
+  end;
+
+  if (Plan.UnitOutputPath <> '') and
+    not ForceDirectories(Plan.UnitOutputPath) then
+  begin
+    FDialogs.ReportMessage(AppMessageUnitDirectoryFailed +
+      Plan.UnitOutputPath);
     Exit;
   end;
 
   ForgetArtifact;
-  FBuiltVersion := FStore.Active.Version;
+  if Assigned(FStore.Active) then
+    FBuiltVersion := FStore.Active.Version
+  else
+    FBuiltVersion := 0;
   FLastExitCode := 0;
   FLastStopOutcome := psoNone;
   FExitObserved := False;
   FOutputView.Clear;
   FOutputView.DiagnosticsEnabled := True;
 
-  Plan := TDirectFpcBuildPlanner.Plan(Toolchain.Executable, FStore.Active.Path,
-    SourceDirectory, UnitDirectory, biRebuild);
   FArtifactPath := Plan.ArtifactPath;
   FOutputView.AppendLine(ToolchainBanner(Toolchain));
   FOutputView.AppendLine(Plan.DisplayCommand);
@@ -663,6 +781,28 @@ begin
     Exit;
   FOperationState := aosBuilding;
   Result := True;
+end;
+
+function TAppController.OpenProject(const APath: string): Boolean;
+var
+  ErrorReason: string;
+  Opened: TTyProject;
+begin
+  Result := TTyLpiProvider.TryOpen(APath, Opened, ErrorReason);
+  if not Result then
+  begin
+    FDialogs.ReportMessage(ErrorReason);
+    Exit;
+  end;
+  FreeAndNil(FProject);
+  FProject := Opened;
+  ForgetArtifact;
+end;
+
+procedure TAppController.CloseProject;
+begin
+  FreeAndNil(FProject);
+  ForgetArtifact;
 end;
 
 function TAppController.StartRunner(const ASpec: TProcessSpec): Boolean;
@@ -840,7 +980,7 @@ var
   DiagnosticPath: string;
 begin
   Result := False;
-  if not Assigned(FStore.Active) then
+  if not Assigned(FStore.Active) and not Assigned(FProject) then
     Exit;
   if not FOutputView.TryDiagnosticAt(ARow, Diagnostic) then
     Exit;
@@ -848,10 +988,17 @@ begin
   if DiagnosticPath = '' then
     Exit;
   if not IsRootedPath(DiagnosticPath) then
-    DiagnosticPath := IncludeTrailingPathDelimiter(
-      ExtractFileDir(FStore.Active.Path)) + DiagnosticPath;
+  begin
+    if Assigned(FProject) then
+      DiagnosticPath := IncludeTrailingPathDelimiter(FProject.Root) +
+        DiagnosticPath
+    else
+      DiagnosticPath := IncludeTrailingPathDelimiter(
+        ExtractFileDir(FStore.Active.Path)) + DiagnosticPath;
+  end;
   DiagnosticPath := ExpandFileName(DiagnosticPath);
-  if not SameFileName(DiagnosticPath, FStore.Active.Path) then
+  if not Assigned(FStore.Active) or
+    not SameFileName(DiagnosticPath, FStore.Active.Path) then
   begin
     if not FileExists(DiagnosticPath) then
       Exit;
