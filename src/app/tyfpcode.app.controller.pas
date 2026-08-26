@@ -126,6 +126,8 @@ type
     FCompletion: TTyLangItems;
     FCompletionPending: Boolean;
     FOutline: TTyLangItems;
+    FOutlineForPath: string;
+    FOutlineForVersion: QWord;
     FOutputView: TTyOutputView;
     FPrimaryConfigPath: string;
     FProcesses: ITyProcessFactory;
@@ -162,6 +164,7 @@ type
     procedure RebuildAnalysisContext;
     procedure ReleaseRunner;
     procedure StopActiveOperation;
+    procedure RefreshOutlineIfStale;
     procedure SynchroniseMirrors;
   public
     constructor Create(AEditorView: TTyEditorView; AOutputView: TTyOutputView;
@@ -513,6 +516,29 @@ begin
       Result := Result + AnalysisContextPathSeparator +
         FProject.Units[Index].Path;
   end;
+end;
+
+procedure TAppController.RefreshOutlineIfStale;
+var
+  Reason: string;
+begin
+  if not Assigned(FStore.Active) then
+  begin
+    if FOutlineForPath <> '' then
+    begin
+      FOutlineForPath := '';
+      SetLength(FOutline, 0);
+    end;
+    Exit;
+  end;
+  if not LanguageAvailable(Reason) then
+    Exit;
+  if SameFileName(FOutlineForPath, FStore.Active.Path) and
+    (FOutlineForVersion = FStore.Active.Version) then
+    Exit;
+  FOutlineForPath := FStore.Active.Path;
+  FOutlineForVersion := FStore.Active.Version;
+  RequestOutline;
 end;
 
 procedure TAppController.SynchroniseMirrors;
@@ -1243,6 +1269,7 @@ begin
   if Assigned(FLanguage) then
   begin
     SynchroniseMirrors;
+    RefreshOutlineIfStale;
     FLanguage.Poll;
   end;
   if not Assigned(FRunner) then
