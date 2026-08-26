@@ -10,7 +10,7 @@ questions to sections so you do not have to read the spec end to end.
 FPC, navigate a diagnostic, run and stop. Its acceptance record is `docs/acceptance/0.1.0.md`
 and its full history — 47 rulings, findings F1–F32 — is `docs/status/0.1.0-progress.md`.
 
-`0.1.2.x` is **in flight** on `feature/0.1.2-editor-session`, and is the Documents half of
+`0.1.2.x` is **complete and merged** (`033b3ac`), and is the Documents half of
 Golden Journey 9: several Documents open at once behind a Document strip, a folder Workspace with
 its own Toolchain binding, recent files, a restored session, a debounced recovery journal and the
 Recovery Center that reads it, and literal Find/Replace. Its plan is
@@ -218,8 +218,9 @@ names no other `tyfpcode.*` unit at all; keep it that way.
 **Versioning**
 
 `Major.Minor.Patch.Build`. `config/version.json` owns the first three; the Build
-counter lives in ignored `.state/build-counter.json` (currently 7 on the `0.1.2` line, so the
-next allocation is `0.1.2.8`; a three-field change resets it). Build is allocated **before** compiling, so a failed compile
+counter lives in ignored `.state/build-counter.json` (currently 8 on the `0.1.2` line; a
+three-field change resets it, and the next milestone's first build will be `0.1.3.1` once
+`config/version.json` moves). Build is allocated **before** compiling, so a failed compile
 consumes its number and keeps its log under `build/logs/`. Never hand-edit
 `build/generated/tyfpcode.version.inc`. Full policy: `VERSIONING.md`.
 
@@ -363,8 +364,11 @@ were constructed from its state directory.
 
 ## How we work
 
-The plan is `docs/superpowers/plans/2026-08-25-tyfpcode-0.1.2-editor-session.md` —
-14 tasks, executed one at a time under `superpowers:subagent-driven-development`.
+The last plan was `docs/superpowers/plans/2026-08-25-tyfpcode-0.1.2-editor-session.md` —
+14 tasks, executed one at a time under `superpowers:subagent-driven-development`. It has been
+reconciled with what was actually delivered, so its listings compile and its counts are real;
+61 divergences were corrected after the fact, which is itself worth knowing before trusting a plan
+mid-flight. **`0.1.3.x` needs its own dated, version-named plan before any work starts.**
 TDD is literal: quote the exact command, the exact failure text, and the exact failing
 assertion; distinguish a fixture error from a valid RED; prove a regression test by
 mutation — revert the fix, confirm RED, restore.
