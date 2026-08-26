@@ -852,7 +852,22 @@ begin
       ExtractFileDir(FStore.Active.Path)) + DiagnosticPath;
   DiagnosticPath := ExpandFileName(DiagnosticPath);
   if not SameFileName(DiagnosticPath, FStore.Active.Path) then
-    Exit;
+  begin
+    if not FileExists(DiagnosticPath) then
+      Exit;
+    try
+      FStore.Open(DiagnosticPath);
+    except
+      on E: Exception do
+      begin
+        FDialogs.ReportMessage(AppMessageOpenFailed + DiagnosticPath +
+          ': ' + E.Message);
+        Exit;
+      end;
+    end;
+    if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
+      Exit;
+  end;
   FEditorView.NavigateTo(Diagnostic.Line, Diagnostic.Column);
   Result := True;
 end;

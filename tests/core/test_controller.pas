@@ -187,6 +187,9 @@ type
     procedure BuildPublishesTheExactCommandAndKeepsRawOutput;
     procedure BuildClearsTheOutputAndDiagnosticsOfThePreviousBuild;
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
+    procedure DiagnosticInAnotherOpenDocumentActivatesIt;
+    procedure DiagnosticInAnUnopenedUnitOpensIt;
+    procedure DiagnosticNavigationKeepsTheProblemsList;
     procedure PollFeedsOutputBeforeItTransitionsOnExit;
     procedure ArtifactPublishesOnlyOnExitZeroWithAnExistingFile;
     procedure SaveAsWritesTheChosenPathAndFollowsIt;
@@ -1146,14 +1149,95 @@ begin
   AssertEquals('the caret lands on the diagnostic column', 4,
     FEditorSurface.CaretColumn);
 
-  AssertFalse('a diagnostic in another file never moves the caret',
+  AssertFalse('a diagnostic in a file that is not on disk never navigates',
     FController.NavigateDiagnostic(ForeignRow));
-  AssertEquals('the caret is unmoved by a foreign diagnostic', 2,
+  AssertEquals('the caret is unmoved by an unreachable diagnostic', 2,
     FEditorSurface.CaretLine);
+  AssertEquals('no document is opened for a file that is not on disk', 1,
+    FController.Documents.Count);
   AssertFalse('a plain output row is not a diagnostic',
     FController.NavigateDiagnostic(PlainRow));
   AssertFalse('a row outside the output is not a diagnostic',
     FController.NavigateDiagnostic(FOutputSurface.Rows.Count + 5));
+end;
+
+procedure TControllerTests.DiagnosticInAnotherOpenDocumentActivatesIt;
+var
+  FirstPath: string;
+  SecondPath: string;
+begin
+  FirstPath := WriteSource('first.pas',
+    'unit first;'#13#10'end.'#13#10);
+  SecondPath := WriteSource('second.pas',
+    'unit second;'#13#10'begin'#13#10'end.'#13#10);
+
+  AssertTrue('first.pas must open', FController.OpenFile(FirstPath));
+  AssertTrue('second.pas must open', FController.OpenFile(SecondPath));
+  AssertTrue('second.pas must be active',
+    SameFileName(SecondPath, FController.Document.Path));
+
+  FOutputView.Clear;
+  FOutputView.DiagnosticsEnabled := True;
+  FOutputView.AppendLine(DiagnosticLine(FirstPath, 1, 6, 'something wrong'));
+
+  AssertTrue('the diagnostic must navigate',
+    FController.NavigateDiagnostic(0));
+  AssertTrue('the named document becomes active',
+    SameFileName(FirstPath, FController.Document.Path));
+end;
+
+procedure TControllerTests.DiagnosticInAnUnopenedUnitOpensIt;
+var
+  ActivePath: string;
+  OtherPath: string;
+begin
+  ActivePath := WriteSource('active.pas',
+    'unit active;'#13#10'end.'#13#10);
+  OtherPath := WriteSource('other.pas',
+    'unit other;'#13#10'begin'#13#10'end.'#13#10);
+
+  AssertTrue('active.pas must open', FController.OpenFile(ActivePath));
+  AssertEquals('exactly one document is open', 1,
+    FController.Documents.Count);
+
+  FOutputView.Clear;
+  FOutputView.DiagnosticsEnabled := True;
+  FOutputView.AppendLine(DiagnosticLine(OtherPath, 2, 1, 'something wrong'));
+
+  AssertTrue('the diagnostic must navigate',
+    FController.NavigateDiagnostic(0));
+  AssertEquals('the unopened unit is now open', 2,
+    FController.Documents.Count);
+  AssertTrue('the unopened unit is active',
+    SameFileName(OtherPath, FController.Document.Path));
+end;
+
+procedure TControllerTests.DiagnosticNavigationKeepsTheProblemsList;
+var
+  ActivePath: string;
+  OtherPath: string;
+  RowsBefore: Integer;
+begin
+  ActivePath := WriteSource('active.pas',
+    'unit active;'#13#10'end.'#13#10);
+  OtherPath := WriteSource('other.pas',
+    'unit other;'#13#10'begin'#13#10'end.'#13#10);
+  AssertTrue('active.pas must open', FController.OpenFile(ActivePath));
+
+  FOutputView.Clear;
+  FOutputView.DiagnosticsEnabled := True;
+  FOutputView.AppendLine(DiagnosticLine(OtherPath, 2, 1, 'first'));
+  FOutputView.AppendLine(DiagnosticLine(OtherPath, 3, 1, 'second'));
+  RowsBefore := FOutputView.RowCount;
+
+  AssertTrue('the first diagnostic navigates',
+    FController.NavigateDiagnostic(0));
+  AssertEquals('navigating must not clear the problems list', RowsBefore,
+    FOutputView.RowCount);
+  AssertTrue('the second diagnostic still navigates',
+    FController.NavigateDiagnostic(1));
+  AssertEquals('the unit is opened once, not twice', 2,
+    FController.Documents.Count);
 end;
 
 procedure TControllerTests.PollFeedsOutputBeforeItTransitionsOnExit;
