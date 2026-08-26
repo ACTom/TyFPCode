@@ -43,9 +43,15 @@ type
     FFindPath: string;
     FFinder: TTyFinder;
     FJournal: TTyJournal;
+    FDiscardRecoveryButton: TTyButton;
+    FDismissRecoveryButton: TTyButton;
+    FRecoverButton: TTyButton;
+    FRecoveryActions: TTyPanel;
+    FRecoveryDismissed: Boolean;
     FRecoveryHost: TTyPanel;
     FRecoveryMemo: TTyMemo;
     FRecoveryModel: TTyRecoveryModel;
+    FRecoveryPending: Boolean;
     FRecoveryView: TTyRecoveryView;
     FSession: TTySession;
     FWorkspace: TTyWorkspace;
@@ -77,8 +83,11 @@ type
     procedure AdoptWorkspaceFor(const APath: string);
     procedure AfterDocumentOpened(const APath: string);
     procedure HandleDocumentButtonClick(Sender: TObject);
+    procedure HandleDiscardRecoveryClick(Sender: TObject);
+    procedure HandleDismissRecoveryClick(Sender: TObject);
     procedure HandleFindClick(Sender: TObject);
     procedure HandleFindNextClick(Sender: TObject);
+    procedure HandleRecoverClick(Sender: TObject);
     procedure RefreshRecentFiles;
     procedure RefreshRecovery;
     procedure HandleOpenClick(Sender: TObject);
@@ -400,6 +409,31 @@ begin
   FRecoveryHost.Align := alClient;
   FRecoveryHost.Visible := False;
 
+  FRecoveryActions := TTyPanel.Create(Self);
+  FRecoveryActions.Name := 'RecoveryActions';
+  FRecoveryActions.Caption := '';
+  FRecoveryActions.Parent := FRecoveryHost;
+  FRecoveryActions.Height := 36;
+  FRecoveryActions.Align := alTop;
+
+  FRecoverButton := TTyButton.Create(Self);
+  FRecoverButton.Name := 'RecoverButton';
+  FRecoverButton.Caption := 'Recover';
+  FRecoverButton.Parent := FRecoveryActions;
+  FRecoverButton.SetBounds(8, 5, 96, 26);
+
+  FDiscardRecoveryButton := TTyButton.Create(Self);
+  FDiscardRecoveryButton.Name := 'DiscardRecoveryButton';
+  FDiscardRecoveryButton.Caption := 'Discard';
+  FDiscardRecoveryButton.Parent := FRecoveryActions;
+  FDiscardRecoveryButton.SetBounds(112, 5, 96, 26);
+
+  FDismissRecoveryButton := TTyButton.Create(Self);
+  FDismissRecoveryButton.Name := 'DismissRecoveryButton';
+  FDismissRecoveryButton.Caption := 'Not Now';
+  FDismissRecoveryButton.Parent := FRecoveryActions;
+  FDismissRecoveryButton.SetBounds(216, 5, 96, 26);
+
   FRecoveryMemo := TTyMemo.Create(Self);
   FRecoveryMemo.Name := 'RecoveryMemo';
   FRecoveryMemo.Parent := FRecoveryHost;
@@ -444,6 +478,9 @@ begin
   FBindToolchainButton.OnClick := @HandleBindToolchainClick;
   FFindButton.OnClick := @HandleFindClick;
   FFindNextButton.OnClick := @HandleFindNextClick;
+  FRecoverButton.OnClick := @HandleRecoverClick;
+  FDiscardRecoveryButton.OnClick := @HandleDiscardRecoveryClick;
+  FDismissRecoveryButton.OnClick := @HandleDismissRecoveryClick;
   RefreshRecentFiles;
   RefreshRecovery;
 
@@ -564,6 +601,7 @@ begin
   finally
     Dropped.Free;
   end;
+  FController.ActivateDocument(FController.Documents.ActiveIndex);
   RefreshRecovery;
 end;
 
@@ -599,9 +637,40 @@ begin
     if FRecoveryModel[I].NeedsAction then
       Inc(Pending);
   FStartCenterModel.SetRecoveryCount(Pending);
-  FRecoveryHost.Visible := Pending > 0;
+  FRecoveryHost.Visible := (Pending > 0) and not FRecoveryDismissed;
   if FRecoveryHost.Visible then
     FRecoveryView.Render(FRecoveryModel.RowsArray);
+end;
+
+procedure TMainForm.HandleRecoverClick(Sender: TObject);
+var
+  Index: Integer;
+begin
+  Index := 0;
+  while Index < FRecoveryModel.RowCount do
+    if not FRecoveryModel.Recover(Index, FController.Documents) then
+      Inc(Index);
+  FController.ActivateDocument(FController.Documents.ActiveIndex);
+  RefreshDocumentStrip;
+  RefreshCommandState;
+  FRecoveryPending := True;
+end;
+
+procedure TMainForm.HandleDiscardRecoveryClick(Sender: TObject);
+var
+  Index: Integer;
+begin
+  Index := 0;
+  while Index < FRecoveryModel.RowCount do
+    if not FRecoveryModel.Discard(Index) then
+      Inc(Index);
+  FRecoveryPending := True;
+end;
+
+procedure TMainForm.HandleDismissRecoveryClick(Sender: TObject);
+begin
+  FRecoveryDismissed := True;
+  FRecoveryPending := True;
 end;
 
 procedure TMainForm.HandleFindClick(Sender: TObject);
@@ -727,6 +796,11 @@ begin
   begin
     FJournal.NoteDocument(FController.Document);
     FJournal.Flush(GetTickCount64);
+  end;
+  if FRecoveryPending then
+  begin
+    FRecoveryPending := False;
+    RefreshRecovery;
   end;
   RefreshStartCenter;
   RefreshDocumentStrip;

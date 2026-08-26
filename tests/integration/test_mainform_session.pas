@@ -23,6 +23,7 @@ type
     FSettingsSnapshot: RawByteString;
     function ChildNamed(const AName: string): TControl;
     function CodeEditor: TATSynEdit;
+    function WriteOrphanJournal(const APath, AText: string): string;
     function WriteSource(const AName, AText: string): string;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
@@ -43,6 +44,10 @@ type
     procedure ClosingADocumentShrinksTheStrip;
     procedure TheFindBoxStartsEmptyRatherThanShowingItsName;
     procedure FindNextAdvancesThroughTheMatches;
+    procedure ARestoredSessionLeavesTheEditorOnTheActiveDocument;
+    procedure RecoveringFromTheOverlayFillsTheDocumentAndLeavesItDirty;
+    procedure DiscardingFromTheOverlayLeavesTheFileAlone;
+    procedure DismissingTheOverlayKeepsTheJournalForNextTime;
   end;
 
 implementation
@@ -120,6 +125,36 @@ begin
   for I := 0 to FForm.ComponentCount - 1 do
     if FForm.Components[I] is TATSynEdit then
       Exit(TATSynEdit(FForm.Components[I]));
+end;
+
+function TMainFormSessionTests.WriteOrphanJournal(const APath,
+  AText: string): string;
+var
+  Journal: TTyJournal;
+  Store: TTyDocumentStore;
+  Workspace: TTyWorkspace;
+begin
+  Workspace := TTyWorkspace.Create;
+  Store := TTyDocumentStore.Create;
+  try
+    AssertTrue('the workspace opens for the file',
+      Workspace.OpenForFile(APath));
+    Result := Workspace.StateDirectory;
+    Journal := TTyJournal.Create(Result);
+    try
+      Store.Open(APath);
+      Store[0].ReplaceText(UnicodeString(AText));
+      Journal.NoteDocument(Store[0]);
+      Journal.Flush(GetTickCount64 + JournalDebounceMs + 1);
+    finally
+      Journal.Free;
+    end;
+    AssertEquals('the interrupted process left one journal behind', 1,
+      Length(TTyJournalScan.Scan(Result)));
+  finally
+    Store.Free;
+    Workspace.Free;
+  end;
 end;
 
 function TMainFormSessionTests.WriteSource(const AName,
@@ -334,6 +369,96 @@ begin
   Second := Editor.Carets[0].PosY;
   AssertTrue('the second Next advances past the first match',
     Second > First);
+end;
+
+procedure TMainFormSessionTests.
+  ARestoredSessionLeavesTheEditorOnTheActiveDocument;
+var
+  FailedPath, FirstPath, SecondPath, StateDirectory: string;
+begin
+  FirstPath := WriteSource('first.pas', 'unit first;');
+  SecondPath := WriteSource('second.pas', 'unit second;');
+  AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
+  AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
+  TTySessionControlAccess(ChildNamed('DocumentButton0')).Click;
+  AssertEquals('the first document is the active one when it closes', 0,
+    FForm.Controller.Documents.ActiveIndex);
+  StateDirectory := FForm.Workspace.StateDirectory;
+
+  FForm.Free;
+  FForm := TMainForm.Create(nil);
+
+  AssertTrue('the second file opens in the next workbench',
+    FForm.OpenDocument(SecondPath));
+  AssertEquals('the session restored both documents', 2,
+    FForm.Controller.Documents.Count);
+  AssertEquals('and made the remembered one active',
+    ExpandFileName(FirstPath), FForm.Controller.Document.Path);
+  AssertNotNull('the workbench has a code editor', CodeEditor);
+  AssertTrue('the code view shows the document every command acts on',
+    CodeEditor.Text = FForm.Controller.Document.Text);
+  RemoveTestTree(StateDirectory,
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
+end;
+
+procedure TMainFormSessionTests.
+  RecoveringFromTheOverlayFillsTheDocumentAndLeavesItDirty;
+var
+  OnDisk: RawByteString;
+  Path: string;
+begin
+  Path := WriteSource('first.pas', 'unit first;');
+  WriteOrphanJournal(Path, 'unit first; { unsaved }');
+  OnDisk := ReadTestFile(Path);
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  AssertTrue('the overlay is up', ChildNamed('RecoveryHost').Visible);
+  TTySessionControlAccess(ChildNamed('RecoverButton')).Click;
+  FForm.Poll;
+  AssertFalse('the overlay goes away once nothing needs action',
+    ChildNamed('RecoveryHost').Visible);
+  AssertTrue('the document holds the unsaved text',
+    Pos(UnicodeString('{ unsaved }'), FForm.Controller.Document.Text) > 0);
+  AssertTrue('and is left dirty for the user to save',
+    FForm.Controller.Document.Modified);
+  AssertEquals('the file on disk is untouched until they do',
+    string(OnDisk), string(ReadTestFile(Path)));
+end;
+
+procedure TMainFormSessionTests.DiscardingFromTheOverlayLeavesTheFileAlone;
+var
+  OnDisk: RawByteString;
+  Path, StateDirectory: string;
+begin
+  Path := WriteSource('first.pas', 'unit first;');
+  StateDirectory := WriteOrphanJournal(Path, 'unit first; { unsaved }');
+  OnDisk := ReadTestFile(Path);
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  AssertTrue('the overlay is up', ChildNamed('RecoveryHost').Visible);
+  TTySessionControlAccess(ChildNamed('DiscardRecoveryButton')).Click;
+  FForm.Poll;
+  AssertFalse('the overlay goes away', ChildNamed('RecoveryHost').Visible);
+  AssertEquals('the journal is gone', 0,
+    Length(TTyJournalScan.Scan(StateDirectory)));
+  AssertFalse('the open document was not touched',
+    FForm.Controller.Document.Modified);
+  AssertEquals('and neither was the file on disk', string(OnDisk),
+    string(ReadTestFile(Path)));
+end;
+
+procedure TMainFormSessionTests.DismissingTheOverlayKeepsTheJournalForNextTime;
+var
+  Path, StateDirectory: string;
+begin
+  Path := WriteSource('first.pas', 'unit first;');
+  StateDirectory := WriteOrphanJournal(Path, 'unit first; { unsaved }');
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  AssertTrue('the overlay is up', ChildNamed('RecoveryHost').Visible);
+  TTySessionControlAccess(ChildNamed('DismissRecoveryButton')).Click;
+  FForm.Poll;
+  AssertFalse('dismissing hides the overlay',
+    ChildNamed('RecoveryHost').Visible);
+  AssertEquals('but decides nothing, so the journal survives', 1,
+    Length(TTyJournalScan.Scan(StateDirectory)));
 end;
 
 procedure TMainFormSessionTests.TheFindBarIsHiddenUntilItIsAskedFor;
