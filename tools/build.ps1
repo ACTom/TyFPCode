@@ -14,6 +14,11 @@ try {
         throw "Build preflight failed: application project is missing: $projectPath"
     }
 
+    $workerProjectPath = Join-Path $repoRoot 'worker/tyfpcode.langworker.lpi'
+    if (-not (Test-Path -LiteralPath $workerProjectPath -PathType Leaf)) {
+        throw "Build preflight failed: language worker project is missing: $workerProjectPath"
+    }
+
     if (-not $SkipBootstrap) {
         & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath (Join-Path $repoRoot 'build/lazarus-config')
         if ($LASTEXITCODE -ne 0) {
@@ -32,6 +37,11 @@ try {
         & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode app/tyfpcode.lpi 2>&1 |
             Tee-Object -FilePath $logPath
         $buildExitCode = $LASTEXITCODE
+        if ($buildExitCode -eq 0) {
+            & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode worker/tyfpcode.langworker.lpi 2>&1 |
+                Tee-Object -Append -FilePath $logPath
+            $buildExitCode = $LASTEXITCODE
+        }
     }
     finally {
         $ErrorActionPreference = $previousErrorAction

@@ -75,8 +75,8 @@ tools\bootstrap-dependencies.ps1   # resolve and register pinned dependencies
 tools\build.ps1                    # allocate a Build number, then lazbuild the app
 tools\test.ps1                     # lazbuild and run the FPCUnit suite
 tools\prepare-version.ps1          # allocate a Build number only (build.ps1 calls it)
-tools\smoke-0.1.3.ps1              # the whole 0.1.3.x gate; allocates a Build number
-tools\roundtrip-0.1.3.ps1          # -Mode Prepare / -Mode Compare: the spec 30.3 no-op round trip
+tools\smoke-0.1.4.ps1              # the whole 0.1.4.x gate; allocates a Build number
+tools\roundtrip-lpi.ps1            # -Mode Prepare / -Mode Compare: the spec 30.3 no-op round trip
 tools\make-lpi-fixtures.ps1        # regenerate the G0-A .lpi corpus byte for byte
 ```
 

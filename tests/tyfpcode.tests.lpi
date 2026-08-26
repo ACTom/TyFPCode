@@ -20,7 +20,7 @@
       <Item4><PackageName Value="FCL"/></Item4>
       <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="38">
+    <Units Count="39">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -210,6 +210,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_lazbuild_output"/>
       </Unit37>
+      <Unit38>
+        <Filename Value="core/test_lang_protocol.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_lang_protocol"/>
+      </Unit38>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -219,7 +224,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="../build/generated"/>
-      <OtherUnitFiles Value="core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;../src/lazarus;integration;../app/ui"/>
+      <OtherUnitFiles Value="core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;../src/lazarus;../src/lang;integration;../app/ui"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/tests"/>
     </SearchPaths>
     <SyntaxOptions>

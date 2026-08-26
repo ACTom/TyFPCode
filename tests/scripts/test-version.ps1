@@ -188,13 +188,15 @@ try {
     $buildConfig = Join-Path $buildRoot 'config'
     $buildTools = Join-Path $buildRoot 'tools'
     $buildApp = Join-Path $buildRoot 'app'
+    $buildWorker = Join-Path $buildRoot 'worker'
     $buildBin = Join-Path $buildRoot 'bin'
-    New-Item -ItemType Directory -Force $buildConfig, $buildTools, $buildApp, $buildBin | Out-Null
+    New-Item -ItemType Directory -Force $buildConfig, $buildTools, $buildApp, $buildWorker, $buildBin | Out-Null
     Set-Content -LiteralPath (Join-Path $buildConfig 'version.json') -Encoding utf8 '{ "major": 0, "minor": 1, "patch": 0 }'
     Copy-Item -LiteralPath (Join-Path $configDirectory 'dependencies.lock.json') -Destination (Join-Path $buildConfig 'dependencies.lock.json')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/build.ps1') -Destination (Join-Path $buildTools 'build.ps1')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/prepare-version.ps1') -Destination (Join-Path $buildTools 'prepare-version.ps1')
     Set-Content -LiteralPath (Join-Path $buildApp 'tyfpcode.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.langworker.lpi') -Encoding utf8 '<PROJECT/>'
     $fakeLazBuildSource = Join-Path $buildBin 'fake-lazbuild.pas'
     $fakeLazBuild = Join-Path $buildBin 'fake lazbuild.exe'
     Set-Content -LiteralPath $fakeLazBuildSource -Encoding utf8 @('program fakelazbuild;', 'begin', '  WriteLn(''fake LazBuild output'');', 'end.')
