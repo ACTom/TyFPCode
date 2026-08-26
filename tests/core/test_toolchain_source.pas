@@ -17,9 +17,12 @@ type
     FRegistry: TTyToolchainRegistry;
     FRoot: string;
     FSettings: TTyUserSettings;
+    FFirstId: string;
+    FSecondId: string;
     FSource: ITyToolchainSource;
     function RegisterIdentity(const AId, AVersion: string;
       const AErrorReason: string = ''): string;
+    procedure RegisterTwoIdentities;
     procedure SetEnvironment(const AName, AValue: string);
   protected
     procedure SetUp; override;
@@ -32,6 +35,8 @@ type
     procedure BindToolchainPersistsTheChoice;
     procedure RebindingChangesTheNextLocateResult;
     procedure AnEmptyRegistryFallsBackToTheLocator;
+    procedure AWorkspaceBindingWinsOverTheUserDefault;
+    procedure AnUnboundWorkspaceInheritsTheUserDefault;
   end;
 
 implementation
@@ -169,6 +174,32 @@ begin
   AssertTrue('the locator explains itself: ' + Located.ErrorReason,
     Pos('No valid FPC compiler', Located.ErrorReason) = 1);
 end;
+
+procedure TToolchainSourceTests.RegisterTwoIdentities;
+begin
+  FFirstId := RegisterIdentity('fpc-aaaa', '3.2.2');
+  FSecondId := RegisterIdentity('fpc-bbbb', '3.2.4');
+end;
+
+procedure TToolchainSourceTests.AWorkspaceBindingWinsOverTheUserDefault;
+begin
+  RegisterTwoIdentities;
+  FSettings.DefaultToolchainId := FFirstId;
+  FSettings.WorkspaceDefaultToolchainId['ws-aaaa'] := FSecondId;
+  FSource.WorkspaceId := 'ws-aaaa';
+  AssertEquals('the workspace binding wins', FSecondId,
+    FSource.BoundToolchainId);
+end;
+
+procedure TToolchainSourceTests.AnUnboundWorkspaceInheritsTheUserDefault;
+begin
+  RegisterTwoIdentities;
+  FSettings.DefaultToolchainId := FFirstId;
+  FSource.WorkspaceId := 'ws-bbbb';
+  AssertEquals('an unbound workspace inherits the user default', FFirstId,
+    FSource.BoundToolchainId);
+end;
+
 
 initialization
   RegisterTest(TToolchainSourceTests);

@@ -68,7 +68,10 @@ type
   ITyToolchainSource = interface
     function BindToolchain(const AToolchainId: string): Boolean;
     function BoundToolchainId: string;
+    function GetWorkspaceId: string;
     function Locate: TFpcToolchain;
+    procedure SetWorkspaceId(const AValue: string);
+    property WorkspaceId: string read GetWorkspaceId write SetWorkspaceId;
   end;
 
   TFpcToolchainSource = class(TInterfacedObject, ITyToolchainSource)
@@ -77,13 +80,17 @@ type
     FRegistry: TTyToolchainRegistry;
     FResolved: Boolean;
     FSettings: TTyUserSettings;
+    FWorkspaceId: string;
   public
     constructor Create; overload;
     constructor Create(ARegistry: TTyToolchainRegistry;
       ASettings: TTyUserSettings); overload;
     function BindToolchain(const AToolchainId: string): Boolean;
     function BoundToolchainId: string;
+    function GetWorkspaceId: string;
     function Locate: TFpcToolchain;
+    procedure SetWorkspaceId(const AValue: string);
+    property WorkspaceId: string read GetWorkspaceId write SetWorkspaceId;
   end;
 
   TAppController = class
@@ -184,15 +191,35 @@ begin
     FRegistry.Contains(AToolchainId);
   if not Result then
     Exit;
-  FSettings.DefaultToolchainId := AToolchainId;
+  if FWorkspaceId <> '' then
+    FSettings.WorkspaceDefaultToolchainId[FWorkspaceId] := AToolchainId
+  else
+    FSettings.DefaultToolchainId := AToolchainId;
   FSettings.Save;
 end;
 
 function TFpcToolchainSource.BoundToolchainId: string;
 begin
   Result := '';
-  if Assigned(FSettings) then
-    Result := FSettings.DefaultToolchainId;
+  if not Assigned(FSettings) then
+    Exit;
+  if FWorkspaceId <> '' then
+  begin
+    Result := FSettings.WorkspaceDefaultToolchainId[FWorkspaceId];
+    if Result <> '' then
+      Exit;
+  end;
+  Result := FSettings.DefaultToolchainId;
+end;
+
+function TFpcToolchainSource.GetWorkspaceId: string;
+begin
+  Result := FWorkspaceId;
+end;
+
+procedure TFpcToolchainSource.SetWorkspaceId(const AValue: string);
+begin
+  FWorkspaceId := AValue;
 end;
 
 function TFpcToolchainSource.Locate: TFpcToolchain;

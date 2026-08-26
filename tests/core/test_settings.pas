@@ -27,6 +27,9 @@ type
     procedure AnUnreadableDocumentLeavesTheObjectUsable;
     procedure ClearingTheBindingRemovesItsKey;
     procedure TheUserDataDirectoryIsAbsoluteAndProductNamed;
+    procedure AWorkspaceBindingIsStoredBesideTheUserDefault;
+    procedure AWorkspaceBindingSurvivesAReload;
+    procedure ClearingAWorkspaceBindingRemovesOnlyItsKey;
   end;
 
 implementation
@@ -202,6 +205,55 @@ begin
   AssertEquals('the user data directory ends in a path delimiter',
     IncludeTrailingPathDelimiter(Directory), Directory);
 end;
+
+procedure TUserSettingsTests.AWorkspaceBindingIsStoredBesideTheUserDefault;
+begin
+  FSettings.Load;
+  FSettings.DefaultToolchainId := SampleToolchainId;
+  FSettings.WorkspaceDefaultToolchainId['ws-aaaa'] := 'fpc-workspace';
+  FSettings.Save;
+  AssertTrue('the user default is written',
+    Pos(UserSettingsDefaultToolchainKey + '=' + SampleToolchainId,
+    ReadDocument) > 0);
+  AssertTrue('the workspace binding is written beside it',
+    Pos('workspace.ws-aaaa.default-toolchain-id=fpc-workspace',
+    ReadDocument) > 0);
+end;
+
+procedure TUserSettingsTests.AWorkspaceBindingSurvivesAReload;
+var
+  Reloaded: TTyUserSettings;
+begin
+  FSettings.Load;
+  FSettings.WorkspaceDefaultToolchainId['ws-aaaa'] := 'fpc-workspace';
+  FSettings.Save;
+  Reloaded := TTyUserSettings.Create(FRoot);
+  try
+    AssertTrue('the document reloads', Reloaded.Load);
+    AssertEquals('the workspace binding survives', 'fpc-workspace',
+      Reloaded.WorkspaceDefaultToolchainId['ws-aaaa']);
+    AssertEquals('an unbound workspace reads as empty', '',
+      Reloaded.WorkspaceDefaultToolchainId['ws-bbbb']);
+  finally
+    Reloaded.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.ClearingAWorkspaceBindingRemovesOnlyItsKey;
+begin
+  FSettings.Load;
+  FSettings.DefaultToolchainId := SampleToolchainId;
+  FSettings.WorkspaceDefaultToolchainId['ws-aaaa'] := 'fpc-workspace';
+  FSettings.Save;
+  FSettings.WorkspaceDefaultToolchainId['ws-aaaa'] := '';
+  FSettings.Save;
+  AssertEquals('the workspace key is gone', 0,
+    Pos('workspace.ws-aaaa', ReadDocument));
+  AssertTrue('the user default is untouched',
+    Pos(UserSettingsDefaultToolchainKey + '=' + SampleToolchainId,
+    ReadDocument) > 0);
+end;
+
 
 initialization
   RegisterTest(TUserSettingsTests);
