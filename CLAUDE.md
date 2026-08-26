@@ -15,7 +15,7 @@ Golden Journey 9: several Documents open at once behind a Document strip, a fold
 its own Toolchain binding, recent files, a restored session, a debounced recovery journal and the
 Recovery Center that reads it, and literal Find/Replace. Its plan is
 `docs/superpowers/plans/2026-08-25-tyfpcode-0.1.2-editor-session.md` (14 tasks) and its durable
-record is `docs/status/0.1.2-progress.md` — rulings 60-67, findings F36-F55.
+record is `docs/status/0.1.2-progress.md` — rulings 60-69, findings F36-F63.
 
 `0.1.1.x` is **complete**, Golden Journey 1: the Workbench launches into a recoverable Start
 Center, discovers FPC and lazbuild in the background without blocking the UI, registers each
@@ -218,8 +218,8 @@ names no other `tyfpcode.*` unit at all; keep it that way.
 **Versioning**
 
 `Major.Minor.Patch.Build`. `config/version.json` owns the first three; the Build
-counter lives in ignored `.state/build-counter.json` (currently 5 on the `0.1.2` line, so the
-next allocation is `0.1.2.6`; a three-field change resets it). Build is allocated **before** compiling, so a failed compile
+counter lives in ignored `.state/build-counter.json` (currently 7 on the `0.1.2` line, so the
+next allocation is `0.1.2.8`; a three-field change resets it). Build is allocated **before** compiling, so a failed compile
 consumes its number and keeps its log under `build/logs/`. Never hand-edit
 `build/generated/tyfpcode.version.inc`. Full policy: `VERSIONING.md`.
 
@@ -235,6 +235,24 @@ history must stay consistent.
 
 Review findings become their own narrowly scoped commit rather than being folded into
 the feature commit. Run `git diff --check` before every commit.
+
+**A green gate is not evidence that the product works — drive the window before accepting.**
+`0.1.2.x` reached a green gate with 303 tests on a build in which the Open button reached none of
+the milestone's features, clicking a Document button was an access violation, and the Recovery
+Center could neither be acted on nor dismissed. One manual pass found eight defects, F56 to F63,
+four of them crashes or data loss, and the suite saw none of them. Three classes recur and are
+worth knowing before you write UI code:
+
+- **Never free a control from inside its own event.** The LCL calls `Click` at
+  `C:/lazarus/lcl/include/control.inc:2842` and `DoMouseUp` on the same object at `:2846`, so a
+  handler that frees `Sender` returns into freed memory. `TTyControlAccess(...).Click` in a test
+  calls `TControl.Click` directly and never runs that path, so the suite cannot see it. The same
+  applies to hiding a control's parent from inside a child's click — defer it to the poll tick.
+- **A named control that is never given a caption shows its own name.** `SetName` copies the name
+  into the text while `Name = Text`. It bit the Find edit after the strip buttons had been fixed.
+- **Two overloads that must do the same thing will diverge.** `TMainForm.OpenDocument` has a path
+  overload the tests drive and a no-argument overload the button drives; a feature added to one
+  and not the other is invisible and total. They share one tail now.
 
 ## House style — cosmetic, but match it
 
