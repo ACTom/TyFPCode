@@ -348,17 +348,23 @@ var
   Positions: TAVLTree;
   Node: TAVLTreeNode;
   Position: PCodeXYPosition;
+  Resolved: Boolean;
+  UnresolvedReason: string;
 begin
   if not ResolveMirror(ARequest, Buffer, Version, AResponse) then
     Exit;
-  if not CodeToolBoss.FindDeclaration(TCodeBuffer(Buffer), ARequest.Column,
-    ARequest.Line, Target, NewX, NewY, NewTopLine, BlockTop, BlockBottom) then
+  UnresolvedReason := '';
+  Resolved := CodeToolBoss.FindDeclaration(TCodeBuffer(Buffer),
+    ARequest.Column, ARequest.Line, Target, NewX, NewY, NewTopLine,
+    BlockTop, BlockBottom);
+  if not Resolved then
   begin
-    AResponse.Outcome := loUnknown;
-    AResponse.Reason := CodeToolBoss.ErrorMessage;
-    if AResponse.Reason = '' then
-      AResponse.Reason := WorkerNotAnIdentifier;
-    Exit;
+    UnresolvedReason := CodeToolBoss.ErrorMessage;
+    if UnresolvedReason = '' then
+      UnresolvedReason := WorkerNotAnIdentifier;
+    Target := TCodeBuffer(Buffer);
+    NewX := ARequest.Column;
+    NewY := ARequest.Line;
   end;
 
   Files := TStringList.Create;
@@ -380,11 +386,19 @@ begin
       AResponse.Reason := CodeToolBoss.ErrorMessage;
       if AResponse.Reason = '' then
         AResponse.Reason := 'the reference search did not complete';
+      if not Resolved then
+        AResponse.Reason := UnresolvedReason;
       Exit;
     end;
     if Positions = nil then
     begin
-      AResponse.Outcome := loEmpty;
+      if Resolved then
+        AResponse.Outcome := loEmpty
+      else
+      begin
+        AResponse.Outcome := loUnknown;
+        AResponse.Reason := UnresolvedReason;
+      end;
       Exit;
     end;
     Node := Positions.FindLowest;
@@ -395,7 +409,13 @@ begin
         Position^.Code.Filename, Position^.Y, Position^.X, 0);
       Node := Positions.FindSuccessor(Node);
     end;
-    AResponse.Outcome := loOk;
+    if Resolved or (Length(AResponse.Items) > 0) then
+      AResponse.Outcome := loOk
+    else
+    begin
+      AResponse.Outcome := loUnknown;
+      AResponse.Reason := UnresolvedReason;
+    end;
   finally
     Positions.Free;
     Files.Free;

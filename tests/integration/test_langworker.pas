@@ -62,6 +62,8 @@ type
     procedure DiagnosticsOnValidSourceAreEmptyNotUnknown;
     procedure DiagnosticsDoNotSeeStatementLevelErrors;
     procedure ReferencesFindsEveryOccurrenceInScope;
+    procedure ReferencesAnswersFromTheDeclarationItself;
+    procedure ReferencesRefusesACaretThatNamesNothing;
     procedure OutlineListsDeclarations;
   end;
 
@@ -591,6 +593,47 @@ begin
     Length(Response.Items));
   AssertEquals('and the response states what it searched', 3,
     Response.SearchedCount);
+end;
+
+procedure TLangWorkerTests.ReferencesAnswersFromTheDeclarationItself;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_target.pas', 1,
+    ReadTestFile(CorpusPath('refs_target.pas')));
+
+  Request := RequestFor(lrkReferences, 'refs_target.pas', 1);
+  Request.Line := 10;
+  Request.Column := 14;
+  Request.Scope := CorpusPath('refs_target.pas') +
+    AnalysisContextPathSeparator + CorpusPath('refs_caller.pas') +
+    AnalysisContextPathSeparator + CorpusPath('refs_second.pas');
+  AssertTrue('references must answer', FHarness.Ask(Request, Response));
+  AssertEquals('a caret on the declaration is a caret on the symbol',
+    Ord(loOk), Ord(Response.Outcome));
+  AssertEquals('and it finds the same occurrences a usage does', 4,
+    Length(Response.Items));
+end;
+
+procedure TLangWorkerTests.ReferencesRefusesACaretThatNamesNothing;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_target.pas', 1,
+    ReadTestFile(CorpusPath('refs_target.pas')));
+
+  Request := RequestFor(lrkReferences, 'refs_target.pas', 1);
+  Request.Line := 18;
+  Request.Column := 3;
+  Request.Scope := CorpusPath('refs_target.pas');
+  AssertTrue('references must answer', FHarness.Ask(Request, Response));
+  AssertEquals('a caret on begin names no symbol', Ord(loUnknown),
+    Ord(Response.Outcome));
+  AssertTrue('and the worker says why', Response.Reason <> '');
 end;
 
 procedure TLangWorkerTests.OutlineListsDeclarations;
