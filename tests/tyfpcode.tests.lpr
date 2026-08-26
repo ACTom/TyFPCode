@@ -30,7 +30,8 @@ uses
   test_startcenter_view,
   test_startcenter_model,
   test_mainform_startcenter,
-  test_documentstore;
+  test_documentstore,
+  test_workspace;
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
 
