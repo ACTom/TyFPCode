@@ -46,7 +46,8 @@ uses
   test_lazbuild_output,
   test_lang_protocol,
   test_lang_context,
-  test_langworker;
+  test_langworker,
+  test_lang_client;
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
 
