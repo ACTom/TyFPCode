@@ -23,7 +23,10 @@ type
   TTyProject = class
   private
     FBuildModes: array of TTyProjectBuildMode;
+    FDefines: array of string;
+    FIncludePaths: array of string;
     FOriginalBytes: RawByteString;
+    FUnitPaths: array of string;
     FPackages: array of string;
     FPath: string;
     FRoot: string;
@@ -32,6 +35,12 @@ type
     FUnits: array of TTyProjectUnit;
     function GetBuildMode(AIndex: Integer): TTyProjectBuildMode;
     function GetBuildModeCount: Integer;
+    function GetDefine(AIndex: Integer): string;
+    function GetDefineCount: Integer;
+    function GetIncludePath(AIndex: Integer): string;
+    function GetIncludePathCount: Integer;
+    function GetUnitPath(AIndex: Integer): string;
+    function GetUnitPathCount: Integer;
     function GetPackage(AIndex: Integer): string;
     function GetPackageCount: Integer;
     function GetUnit(AIndex: Integer): TTyProjectUnit;
@@ -45,13 +54,20 @@ type
     function TargetPathForMode(const AModeName: string): string;
     procedure AddBuildMode(const AName: string; AIsDefault: Boolean;
       const ATargetPath: string);
+    procedure AddDefine(const AName: string);
+    procedure AddIncludePath(const APath: string);
     procedure AddPackage(const AName: string);
+    procedure AddUnitPath(const APath: string);
     procedure AddUnit(const APath, AUnitName: string; AFileExists: Boolean);
     procedure SetTargetPath(const AValue: string);
     procedure SetTitle(const AValue: string);
     property BuildModeCount: Integer read GetBuildModeCount;
     property BuildModes[AIndex: Integer]: TTyProjectBuildMode
       read GetBuildMode;
+    property DefineCount: Integer read GetDefineCount;
+    property Defines[AIndex: Integer]: string read GetDefine;
+    property IncludePathCount: Integer read GetIncludePathCount;
+    property IncludePaths[AIndex: Integer]: string read GetIncludePath;
     property OriginalBytes: RawByteString read FOriginalBytes;
     property PackageCount: Integer read GetPackageCount;
     property Packages[AIndex: Integer]: string read GetPackage;
@@ -60,6 +76,8 @@ type
     property TargetPath: string read FTargetPath;
     property Title: string read FTitle;
     property UnitCount: Integer read GetUnitCount;
+    property UnitPathCount: Integer read GetUnitPathCount;
+    property UnitPaths[AIndex: Integer]: string read GetUnitPath;
     property Units[AIndex: Integer]: TTyProjectUnit read GetUnit;
   end;
 
@@ -153,6 +171,54 @@ begin
   FBuildModes[High(FBuildModes)].Name := AName;
   FBuildModes[High(FBuildModes)].IsDefault := AIsDefault;
   FBuildModes[High(FBuildModes)].TargetPath := ATargetPath;
+end;
+
+function TTyProject.GetDefine(AIndex: Integer): string;
+begin
+  Result := FDefines[AIndex];
+end;
+
+function TTyProject.GetDefineCount: Integer;
+begin
+  Result := Length(FDefines);
+end;
+
+function TTyProject.GetIncludePath(AIndex: Integer): string;
+begin
+  Result := FIncludePaths[AIndex];
+end;
+
+function TTyProject.GetIncludePathCount: Integer;
+begin
+  Result := Length(FIncludePaths);
+end;
+
+function TTyProject.GetUnitPath(AIndex: Integer): string;
+begin
+  Result := FUnitPaths[AIndex];
+end;
+
+function TTyProject.GetUnitPathCount: Integer;
+begin
+  Result := Length(FUnitPaths);
+end;
+
+procedure TTyProject.AddDefine(const AName: string);
+begin
+  SetLength(FDefines, Length(FDefines) + 1);
+  FDefines[High(FDefines)] := AName;
+end;
+
+procedure TTyProject.AddIncludePath(const APath: string);
+begin
+  SetLength(FIncludePaths, Length(FIncludePaths) + 1);
+  FIncludePaths[High(FIncludePaths)] := APath;
+end;
+
+procedure TTyProject.AddUnitPath(const APath: string);
+begin
+  SetLength(FUnitPaths, Length(FUnitPaths) + 1);
+  FUnitPaths[High(FUnitPaths)] := APath;
 end;
 
 procedure TTyProject.AddPackage(const AName: string);

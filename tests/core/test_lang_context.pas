@@ -1,0 +1,229 @@
+unit test_lang_context;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, fpcunit, testregistry, test_support,
+  tyfpcode.core.project, tyfpcode.core.toolchain, tyfpcode.lang.context,
+  tyfpcode.lazarus.lpiprovider;
+
+type
+  TLangContextTests = class(TTestCase)
+  private
+    function OpenCorpusProject: TTyProject;
+    function SampleToolchain: TFpcToolchain;
+  published
+    procedure ContextCarriesEveryProjectedPath;
+    procedure ContextCarriesEveryProjectedDefine;
+    procedure ContextIncludesTheProjectRootItself;
+    procedure ContextListsEverySourceDirectoryExactlyOnce;
+    procedure ContextIdentityChangesWithTheBuildMode;
+    procedure ContextIdentityChangesWithADefine;
+    procedure ContextWithoutACompilerIsIncomplete;
+    procedure ContextWithoutAProjectIsIncomplete;
+    procedure ContextWhoseRootIsGoneIsIncomplete;
+  end;
+
+implementation
+
+function TLangContextTests.OpenCorpusProject: TTyProject;
+var
+  ErrorReason: string;
+begin
+  AssertTrue('build_modes.lpi must project',
+    TTyLpiProvider.TryOpen(LpiFixturePath('build_modes.lpi'), Result,
+      ErrorReason));
+end;
+
+function TLangContextTests.SampleToolchain: TFpcToolchain;
+begin
+  Result.Executable := 'C:\fake\fpc.exe';
+  Result.Version := '3.2.2';
+  Result.TargetCpu := 'x86_64';
+  Result.TargetOs := 'win64';
+  Result.ErrorReason := '';
+end;
+
+procedure TLangContextTests.ContextCarriesEveryProjectedPath;
+var
+  Context: TTyAnalysisContext;
+  Index: Integer;
+  Project: TTyProject;
+begin
+  Project := OpenCorpusProject;
+  try
+    Context := TTyAnalysisContextBuilder.FromProject(Project,
+      SampleToolchain, 'Debug');
+    for Index := 0 to Project.UnitPathCount - 1 do
+      AssertTrue('every projected unit path reaches the context: ' +
+        Project.UnitPaths[Index],
+        Pos(Project.UnitPaths[Index], Context.UnitPaths) > 0);
+    for Index := 0 to Project.IncludePathCount - 1 do
+      AssertTrue('every projected include path reaches the context: ' +
+        Project.IncludePaths[Index],
+        Pos(Project.IncludePaths[Index], Context.IncludePaths) > 0);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLangContextTests.ContextCarriesEveryProjectedDefine;
+var
+  Context: TTyAnalysisContext;
+  Index: Integer;
+  Project: TTyProject;
+begin
+  Project := OpenCorpusProject;
+  try
+    Context := TTyAnalysisContextBuilder.FromProject(Project,
+      SampleToolchain, 'Debug');
+    AssertTrue('the project declares defines to carry',
+      Project.DefineCount > 0);
+    for Index := 0 to Project.DefineCount - 1 do
+      AssertTrue('every projected define reaches the context: ' +
+        Project.Defines[Index],
+        Pos(Project.Defines[Index], Context.Defines) > 0);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLangContextTests.ContextIncludesTheProjectRootItself;
+var
+  Context: TTyAnalysisContext;
+  Project: TTyProject;
+begin
+  Project := OpenCorpusProject;
+  try
+    Context := TTyAnalysisContextBuilder.FromProject(Project,
+      SampleToolchain, 'Debug');
+    AssertTrue('the project root is a unit path',
+      Pos(Project.Root, Context.UnitPaths) > 0);
+    AssertTrue('the project root is an include path',
+      Pos(Project.Root, Context.IncludePaths) > 0);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLangContextTests.ContextListsEverySourceDirectoryExactlyOnce;
+var
+  Context: TTyAnalysisContext;
+  Directories: TStringList;
+  Index: Integer;
+  Project: TTyProject;
+begin
+  Project := OpenCorpusProject;
+  Directories := TStringList.Create;
+  try
+    Context := TTyAnalysisContextBuilder.FromProject(Project,
+      SampleToolchain, 'Debug');
+    Directories.Delimiter := AnalysisContextPathSeparator;
+    Directories.StrictDelimiter := True;
+    Directories.DelimitedText := Context.SourceDirectories;
+    AssertTrue('the project declares units, so it has a source directory',
+      Directories.Count > 0);
+    for Index := 0 to Directories.Count - 1 do
+      AssertEquals('no source directory is listed twice: ' +
+        Directories[Index], Index, Directories.IndexOf(Directories[Index]));
+  finally
+    Directories.Free;
+    Project.Free;
+  end;
+end;
+
+procedure TLangContextTests.ContextIdentityChangesWithTheBuildMode;
+var
+  Debug, Release: TTyAnalysisContext;
+  Project: TTyProject;
+begin
+  Project := OpenCorpusProject;
+  try
+    Debug := TTyAnalysisContextBuilder.FromProject(Project,
+      SampleToolchain, 'Debug');
+    Release := TTyAnalysisContextBuilder.FromProject(Project,
+      SampleToolchain, 'Release');
+    AssertTrue('two build modes are two contexts',
+      Debug.Identity <> Release.Identity);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLangContextTests.ContextIdentityChangesWithADefine;
+var
+  Plain, Extra: TTyAnalysisContext;
+  Project: TTyProject;
+begin
+  Project := OpenCorpusProject;
+  try
+    Plain := TTyAnalysisContextBuilder.FromProject(Project,
+      SampleToolchain, 'Debug');
+    Project.AddDefine('ONE_MORE_DEFINE');
+    Extra := TTyAnalysisContextBuilder.FromProject(Project,
+      SampleToolchain, 'Debug');
+    AssertTrue('a different define set is a different context',
+      Plain.Identity <> Extra.Identity);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLangContextTests.ContextWithoutACompilerIsIncomplete;
+var
+  Context: TTyAnalysisContext;
+  Project: TTyProject;
+  Reason: string;
+  Toolchain: TFpcToolchain;
+begin
+  Project := OpenCorpusProject;
+  try
+    Toolchain := SampleToolchain;
+    Toolchain.Executable := '';
+    Context := TTyAnalysisContextBuilder.FromProject(Project, Toolchain,
+      'Debug');
+    AssertFalse('no compiler means no analysis', Context.IsComplete(Reason));
+    AssertEquals('and the reason says so', AnalysisContextNeedsCompiler,
+      Reason);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLangContextTests.ContextWithoutAProjectIsIncomplete;
+var
+  Context: TTyAnalysisContext;
+  Reason: string;
+begin
+  Context := TTyAnalysisContextBuilder.FromProject(nil, SampleToolchain,
+    'Debug');
+  AssertFalse('no project means no analysis', Context.IsComplete(Reason));
+  AssertEquals('and the reason says so', AnalysisContextNeedsProject, Reason);
+end;
+
+procedure TLangContextTests.ContextWhoseRootIsGoneIsIncomplete;
+var
+  Context: TTyAnalysisContext;
+  Project: TTyProject;
+  Reason: string;
+begin
+  Project := OpenCorpusProject;
+  try
+    Context := TTyAnalysisContextBuilder.FromProject(Project,
+      SampleToolchain, 'Debug');
+    Context.ProjectRoot := Context.ProjectRoot + '-there-is-no-such-folder';
+    AssertFalse('a vanished project root means no analysis',
+      Context.IsComplete(Reason));
+    AssertTrue('and the reason names the directory',
+      Pos('-there-is-no-such-folder', Reason) > 0);
+  finally
+    Project.Free;
+  end;
+end;
+
+initialization
+  RegisterTest(TLangContextTests);
+
+end.

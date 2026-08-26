@@ -19,6 +19,8 @@ type
     procedure ProjectionIgnoresTargetFilenameElements;
     procedure ProjectionKeepsTheOriginalBytesForUnrepresentedContent;
     procedure ProjectionOfMalformedXmlReportsAndYieldsNoProject;
+    procedure ProjectionReadsIncludePaths;
+    procedure ProjectionReadsUnitPathsAndDefines;
     procedure ProjectionReadsTheDefaultTargetPath;
     procedure ProjectionReadsPerModeTargetPaths;
   end;
@@ -213,6 +215,51 @@ begin
     AssertTrue('The fixture tree must be removable',
       RemoveTestTree(Root, GetTickCount64 + TestTreeRemovalDeadlineMs,
         FailedPath));
+  end;
+end;
+
+procedure TProjectTests.ProjectionReadsIncludePaths;
+var
+  ErrorReason: string;
+  Project: TTyProject;
+begin
+  AssertTrue('build_modes.lpi must project',
+    TTyLpiProvider.TryOpen(LpiFixturePath('build_modes.lpi'), Project,
+      ErrorReason));
+  try
+    AssertEquals('two include paths are declared', 2,
+      Project.IncludePathCount);
+    AssertEquals('an include path resolves against the root',
+      IncludeTrailingPathDelimiter(CorpusRoot) + 'include',
+      Project.IncludePaths[0]);
+    AssertEquals('a nested include path resolves too',
+      ExpandFileName(IncludeTrailingPathDelimiter(CorpusRoot) +
+        SetDirSeparators('shared/inc')), Project.IncludePaths[1]);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TProjectTests.ProjectionReadsUnitPathsAndDefines;
+var
+  ErrorReason: string;
+  Project: TTyProject;
+begin
+  AssertTrue('build_modes.lpi must project',
+    TTyLpiProvider.TryOpen(LpiFixturePath('build_modes.lpi'), Project,
+      ErrorReason));
+  try
+    AssertEquals('two unit paths are declared', 2, Project.UnitPathCount);
+    AssertEquals('a unit path resolves against the root',
+      IncludeTrailingPathDelimiter(CorpusRoot) + 'units',
+      Project.UnitPaths[0]);
+    AssertEquals('three -d defines are declared', 3, Project.DefineCount);
+    AssertEquals('the first define drops its -d', 'DEMO_DEFINE',
+      Project.Defines[0]);
+    AssertEquals('the second is carried too', 'SECOND_DEFINE',
+      Project.Defines[1]);
+  finally
+    Project.Free;
   end;
 end;
 
