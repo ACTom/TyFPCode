@@ -20,7 +20,7 @@
       <Item4><PackageName Value="FCL"/></Item4>
       <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="31">
+    <Units Count="32">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -175,6 +175,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_find"/>
       </Unit30>
+      <Unit31>
+        <Filename Value="integration/test_mainform_session.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_mainform_session"/>
+      </Unit31>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

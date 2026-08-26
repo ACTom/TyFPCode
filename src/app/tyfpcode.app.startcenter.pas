@@ -28,6 +28,14 @@ const
   StartCenterDetailBoundMarker = ' - bound';
   StartCenterDetailLazBuildFormat = 'lazbuild %s';
   StartCenterDetailLazBuildMissingFormat = 'lazbuild not found - %s';
+  StartCenterDetailNoRecentWorkspaces = 'No Workspace has been opened yet.';
+  StartCenterDetailRecentWorkspacesFormat =
+    '%d recent file(s); the newest is %s.';
+  StartCenterDetailOpenFolder =
+    'Opening a Pascal file adopts its folder as the Workspace.';
+  StartCenterDetailNoRecoverySessions = 'No unsaved work was left behind.';
+  StartCenterDetailRecoverySessionsFormat =
+    '%d Document(s) from an interrupted session.';
   StartCenterMessageEditAlwaysAvailable =
     'Editing Pascal never depends on a Toolchain.';
   StartCenterMessageDiscoveryRunning =
@@ -63,12 +71,16 @@ const
 
 type
   TTyStartCenterEntry = (tseOpenPascalFile, tseToolchainHealth,
-    tseEnterWorkbench);
+    tseEnterWorkbench, tseRecentWorkspaces, tseOpenFolder,
+    tseRecoverySessions);
 
   TTyStartCenterModel = class
   private
     FDiscovery: TTyToolchainDiscovery;
     FLastPhase: TTyDiscoveryPhase;
+    FRecentCount: Integer;
+    FRecentNewest: string;
+    FRecoveryCount: Integer;
     FRegistry: TTyToolchainRegistry;
     FRevision: QWord;
     FToolchains: ITyToolchainSource;
@@ -90,6 +102,8 @@ type
     function EntryDetail(AEntry: TTyStartCenterEntry): string;
     procedure Poll;
     procedure Render(AView: TTyStartCenterView);
+    procedure SetRecentFiles(ACount: Integer; const ANewest: string);
+    procedure SetRecoveryCount(ACount: Integer);
     procedure StartDiscovery; overload;
     procedure StartDiscovery(const AFpcCandidate, ALazBuildCandidate: string;
       AOrigin: TTyToolchainOrigin); overload;
@@ -109,8 +123,11 @@ begin
   case AEntry of
     tseOpenPascalFile: Result := 'Open Pascal File';
     tseToolchainHealth: Result := 'Toolchain Health';
+    tseEnterWorkbench: Result := 'Enter the Workbench';
+    tseRecentWorkspaces: Result := 'Recent Files';
+    tseOpenFolder: Result := 'Open Folder';
   else
-    Result := 'Enter the Workbench';
+    Result := 'Recovery Sessions';
   end;
 end;
 
@@ -276,9 +293,35 @@ begin
         Result := Format(StartCenterDetailRegisteredFormat,
           [FRegistry.Count]);
       end;
+    tseEnterWorkbench: Result := StartCenterDetailEnterWorkbench;
+    tseRecentWorkspaces:
+      if FRecentCount = 0 then
+        Result := StartCenterDetailNoRecentWorkspaces
+      else
+        Result := Format(StartCenterDetailRecentWorkspacesFormat,
+          [FRecentCount, FRecentNewest]);
+    tseOpenFolder: Result := StartCenterDetailOpenFolder;
   else
-    Result := StartCenterDetailEnterWorkbench;
+    if FRecoveryCount = 0 then
+      Result := StartCenterDetailNoRecoverySessions
+    else
+      Result := Format(StartCenterDetailRecoverySessionsFormat,
+        [FRecoveryCount]);
   end;
+end;
+
+procedure TTyStartCenterModel.SetRecentFiles(ACount: Integer;
+  const ANewest: string);
+begin
+  FRecentCount := ACount;
+  FRecentNewest := ANewest;
+  Inc(FRevision);
+end;
+
+procedure TTyStartCenterModel.SetRecoveryCount(ACount: Integer);
+begin
+  FRecoveryCount := ACount;
+  Inc(FRevision);
 end;
 
 procedure TTyStartCenterModel.Render(AView: TTyStartCenterView);

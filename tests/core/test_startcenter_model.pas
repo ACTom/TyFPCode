@@ -44,6 +44,8 @@ type
     procedure AFailedDiscoveryRegistersNothing;
     procedure BindDefaultToolchainRefusesAnUnknownId;
     procedure RenderNamesEveryEntryCapabilityAndToolchain;
+    procedure TheNewEntriesRenderNoDeadPlaceholders;
+    procedure TheNewEntriesCarryTheCountsTheWorkbenchSets;
   end;
 
 implementation
@@ -316,20 +318,26 @@ begin
       Format(StartCenterDetailRegisteredFormat, [1]), View[2]);
     AssertEquals('  ' + StartCenterEntryName(tseEnterWorkbench) + ' - ' +
       StartCenterDetailEnterWorkbench, View[3]);
-    AssertEquals(StartCenterHeadingCapabilities, View[4]);
+    AssertEquals('  ' + StartCenterEntryName(tseRecentWorkspaces) + ' - ' +
+      StartCenterDetailNoRecentWorkspaces, View[4]);
+    AssertEquals('  ' + StartCenterEntryName(tseOpenFolder) + ' - ' +
+      StartCenterDetailOpenFolder, View[5]);
+    AssertEquals('  ' + StartCenterEntryName(tseRecoverySessions) + ' - ' +
+      StartCenterDetailNoRecoverySessions, View[6]);
+    AssertEquals(StartCenterHeadingCapabilities, View[7]);
     AssertEquals('  Edit Pascal: Ready - ' +
-      StartCenterMessageEditAlwaysAvailable, View[5]);
+      StartCenterMessageEditAlwaysAvailable, View[8]);
     AssertEquals('  Build: Ready - ' +
       Format(StartCenterMessageBuildReadyFormat,
-      [ProbedFpcVersion, HostTargetCpu, HostTargetOs]), View[6]);
-    AssertEquals('  Run: Ready - ' + StartCenterMessageRunReady, View[7]);
-    AssertEquals(StartCenterHeadingToolchains, View[8]);
+      [ProbedFpcVersion, HostTargetCpu, HostTargetOs]), View[9]);
+    AssertEquals('  Run: Ready - ' + StartCenterMessageRunReady, View[10]);
+    AssertEquals(StartCenterHeadingToolchains, View[11]);
     AssertEquals('  ' + Format(StartCenterDetailIdentityFormat,
       [FRegistry[0].Id, ProbedFpcVersion, HostTargetCpu, HostTargetOs,
-      ToolchainOriginName(ttoSearchPath)]), View[9]);
+      ToolchainOriginName(ttoSearchPath)]), View[12]);
     AssertEquals('  ' + Format(StartCenterDetailLazBuildFormat,
-      [ProbedLazBuildVersion]), View[10]);
-    AssertEquals('the render is exactly eleven rows', 11, View.RowCount);
+      [ProbedLazBuildVersion]), View[13]);
+    AssertEquals('the render is exactly fourteen rows', 14, View.RowCount);
     AssertEquals('no dead placeholder entry is rendered', 0,
       Pos('Recent Workspaces', Surface.Rows.Text));
     AssertEquals('no dead placeholder entry is rendered', 0,
@@ -338,6 +346,58 @@ begin
     View.Free;
   end;
 end;
+
+procedure TStartCenterModelTests.TheNewEntriesRenderNoDeadPlaceholders;
+var
+  Surface: TFakeStartCenterSurface;
+  SurfaceRef: ITyStartCenterSurface;
+  View: TTyStartCenterView;
+begin
+  CompleteDiscovery(FpcCandidatePath, LazBuildCandidatePath);
+  Surface := TFakeStartCenterSurface.Create;
+  SurfaceRef := Surface;
+  View := TTyStartCenterView.Create(SurfaceRef);
+  try
+    FModel.Render(View);
+    AssertEquals('no clone repository entry', 0,
+      Pos('Clone Repository', Surface.Rows.Text));
+    AssertEquals('no package health entry', 0,
+      Pos('Package Health', Surface.Rows.Text));
+    AssertEquals('no lazarus project entry', 0,
+      Pos('Open Lazarus Project', Surface.Rows.Text));
+  finally
+    View.Free;
+  end;
+end;
+
+procedure TStartCenterModelTests.TheNewEntriesCarryTheCountsTheWorkbenchSets;
+var
+  Before: QWord;
+  Surface: TFakeStartCenterSurface;
+  SurfaceRef: ITyStartCenterSurface;
+  View: TTyStartCenterView;
+begin
+  CompleteDiscovery(FpcCandidatePath, LazBuildCandidatePath);
+  Before := FModel.Revision;
+  FModel.SetRecentFiles(3, 'greeting.lpr');
+  FModel.SetRecoveryCount(2);
+  AssertTrue('setting the counts moves the revision',
+    FModel.Revision > Before);
+  Surface := TFakeStartCenterSurface.Create;
+  SurfaceRef := Surface;
+  View := TTyStartCenterView.Create(SurfaceRef);
+  try
+    FModel.Render(View);
+    AssertEquals('  ' + StartCenterEntryName(tseRecentWorkspaces) + ' - ' +
+      Format(StartCenterDetailRecentWorkspacesFormat, [3, 'greeting.lpr']),
+      View[4]);
+    AssertEquals('  ' + StartCenterEntryName(tseRecoverySessions) + ' - ' +
+      Format(StartCenterDetailRecoverySessionsFormat, [2]), View[6]);
+  finally
+    View.Free;
+  end;
+end;
+
 
 initialization
   RegisterTest(TStartCenterModelTests);

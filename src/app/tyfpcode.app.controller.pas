@@ -145,6 +145,7 @@ type
     function CloseDocument(AIndex: Integer): Boolean;
     function ConfirmClose: Boolean;
     function NavigateDiagnostic(ARow: Integer): Boolean;
+    function NavigateTo(ALine, AColumn: Integer): Boolean;
     function OpenFile: Boolean; overload;
     function OpenFile(const APath: string): Boolean; overload;
     function Run: Boolean;
@@ -824,6 +825,13 @@ begin
   else if (FOperationState = aosStopping) and
     (FRunner.StopOutcome = psoDeadlineExceeded) then
     AbandonOperation;
+end;
+
+function TAppController.NavigateTo(ALine, AColumn: Integer): Boolean;
+begin
+  Result := Assigned(FStore.Active);
+  if Result then
+    FEditorView.NavigateTo(ALine, AColumn);
 end;
 
 function TAppController.NavigateDiagnostic(ARow: Integer): Boolean;

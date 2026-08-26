@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, Controls, fpcunit, testregistry,
   ATSynEdit, tyControls.Memo,
-  tyfpcode.mainform, test_support;
+  tyfpcode.core.settings, tyfpcode.mainform, test_support;
 
 type
   TTyControlAccess = class(TControl);
@@ -16,9 +16,14 @@ type
   private
     FForm: TMainForm;
     FRoot: string;
+    FSettingsExisted: Boolean;
+    FSettingsPath: string;
+    FSettingsSnapshot: RawByteString;
     function ChildNamed(const AName: string): TControl;
     function CountEditors: Integer;
     function WriteSource(const AName, AText: string): string;
+    procedure RestoreUserSettings;
+    procedure SnapshotUserSettings;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -40,9 +45,29 @@ const
   StartCenterHostName = 'StartCenterHost';
   StartCenterButtonName = 'StartCenterButton';
 
+procedure TMainFormStartCenterTests.SnapshotUserSettings;
+begin
+  FSettingsPath := TyFPCodeUserDataDirectory + UserSettingsFileName;
+  FSettingsExisted := FileExists(FSettingsPath);
+  FSettingsSnapshot := '';
+  if FSettingsExisted then
+    FSettingsSnapshot := ReadTestFile(FSettingsPath);
+end;
+
+procedure TMainFormStartCenterTests.RestoreUserSettings;
+begin
+  if FSettingsPath = '' then
+    Exit;
+  if FSettingsExisted then
+    WriteTestFile(FSettingsPath, FSettingsSnapshot)
+  else if FileExists(FSettingsPath) then
+    SysUtils.DeleteFile(FSettingsPath);
+end;
+
 procedure TMainFormStartCenterTests.SetUp;
 begin
   inherited SetUp;
+  SnapshotUserSettings;
   FRoot := CreateTestDirectory('tyfpcode-workbench-');
   FForm := TMainForm.Create(nil);
 end;
@@ -51,9 +76,17 @@ procedure TMainFormStartCenterTests.TearDown;
 var
   FailedPath: string;
   Removed: Boolean;
+  StateDirectory: string;
 begin
+  StateDirectory := '';
+  if Assigned(FForm) and FForm.Workspace.IsOpen then
+    StateDirectory := FForm.Workspace.StateDirectory;
   FForm.Free;
   FForm := nil;
+  if StateDirectory <> '' then
+    RemoveTestTree(StateDirectory,
+      GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
+  RestoreUserSettings;
   Removed := RemoveTestTree(FRoot,
     GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
   inherited TearDown;
@@ -160,8 +193,8 @@ begin
   for I := 0 to FForm.ComponentCount - 1 do
     if FForm.Components[I] is TTyMemo then
       Inc(Memos);
-  AssertEquals('output and the start center are both TyControls memos', 2,
-    Memos);
+  AssertEquals('output, the start center and recovery are TyControls memos',
+    3, Memos);
 end;
 
 procedure TMainFormStartCenterTests.TheDocumentStripShowsOneButtonPerOpenDocument;

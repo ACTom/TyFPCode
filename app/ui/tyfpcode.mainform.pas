@@ -9,9 +9,12 @@ uses
   tyControls.Form, tyControls.Panel, tyControls.Button,
   tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
   ATSynEdit,
-  tyfpcode.app.controller, tyfpcode.app.startcenter,
+  tyfpcode.app.controller, tyfpcode.app.recovery,
+  tyfpcode.app.startcenter,
+  tyfpcode.core.find, tyfpcode.core.journal, tyfpcode.core.session,
   tyfpcode.core.settings, tyfpcode.core.toolchainregistry,
-  tyfpcode.ui.startcenterview;
+  tyfpcode.core.workspace,
+  tyfpcode.ui.recoveryview, tyfpcode.ui.startcenterview;
 
 type
   TMainForm = class(TTyForm)
@@ -30,6 +33,18 @@ type
     FCodeHeader: TTyPanel;
     FDocumentButtons: array of TTyButton;
     FDocumentStrip: TTyPanel;
+    FFindBar: TTyPanel;
+    FFindButton: TTyButton;
+    FFindEdit: TEdit;
+    FFindNextButton: TTyButton;
+    FFinder: TTyFinder;
+    FJournal: TTyJournal;
+    FRecoveryHost: TTyPanel;
+    FRecoveryMemo: TTyMemo;
+    FRecoveryModel: TTyRecoveryModel;
+    FRecoveryView: TTyRecoveryView;
+    FSession: TTySession;
+    FWorkspace: TTyWorkspace;
     FCodeEditor: TATSynEdit;
     FOutputHost: TTyPanel;
     FOutputHeader: TTyPanel;
@@ -55,7 +70,12 @@ type
     procedure RefreshStartCenter;
     procedure ShowStartCenter(AVisible: Boolean);
     procedure HandleBuildClick(Sender: TObject);
+    procedure AdoptWorkspaceFor(const APath: string);
     procedure HandleDocumentButtonClick(Sender: TObject);
+    procedure HandleFindClick(Sender: TObject);
+    procedure HandleFindNextClick(Sender: TObject);
+    procedure RefreshRecentFiles;
+    procedure RefreshRecovery;
     procedure HandleOpenClick(Sender: TObject);
     procedure HandleOutputActivate(Sender: TObject);
     procedure HandlePollTimer(Sender: TObject);
@@ -69,6 +89,8 @@ type
     function OpenDocument(const APath: string): Boolean; overload;
     procedure RefreshDocumentStrip;
     property Controller: TAppController read FController;
+    property Settings: TTyUserSettings read FSettings;
+    property Workspace: TTyWorkspace read FWorkspace;
   end;
 
 var
@@ -179,17 +201,34 @@ begin
   if Assigned(FPollTimer) then
     FPollTimer.Enabled := False;
   SetLength(FDocumentButtons, 0);
+  if Assigned(FSession) and Assigned(FController) then
+  begin
+    FSession.Capture(FController.Documents);
+    FSession.Save;
+  end;
   FController.Free;
   FController := nil;
   FStartCenterModel.Free;
   FStartCenterModel := nil;
   FStartCenterView.Free;
   FStartCenterView := nil;
+  FRecoveryView.Free;
+  FRecoveryView := nil;
+  FRecoveryModel.Free;
+  FRecoveryModel := nil;
+  FJournal.Free;
+  FJournal := nil;
+  FSession.Free;
+  FSession := nil;
+  FFinder.Free;
+  FFinder := nil;
   FToolchains := nil;
   FSettings.Free;
   FSettings := nil;
   FRegistry.Free;
   FRegistry := nil;
+  FWorkspace.Free;
+  FWorkspace := nil;
   inherited Destroy;
 end;
 
@@ -224,6 +263,12 @@ begin
   FStartCenterButton.Name := 'StartCenterButton';
   FStartCenterButton.Caption := 'Start Center';
   FBindToolchainButton := CreateCommandButton('Bind Toolchain', 564);
+  FBindToolchainButton.Name := 'BindToolchainButton';
+  FBindToolchainButton.Caption := 'Bind Toolchain';
+
+  FFindButton := CreateCommandButton('Find', 656);
+  FFindButton.Name := 'FindButton';
+  FFindButton.Caption := 'Find';
   FBindToolchainButton.Name := 'BindToolchainButton';
   FBindToolchainButton.Caption := 'Bind Toolchain';
 
@@ -321,9 +366,51 @@ begin
   FStartCenterMemo.WordWrap := False;
   FStartCenterMemo.ScrollBars := ssAutoBoth;
 
+  FFindBar := TTyPanel.Create(Self);
+  FFindBar.Name := 'FindBar';
+  FFindBar.Caption := '';
+  FFindBar.Parent := FCodeHost;
+  FFindBar.Height := 32;
+  FFindBar.Top := FCodeHeader.Height + FDocumentStrip.Height;
+  FFindBar.Align := alTop;
+  FFindBar.Visible := False;
+
+  FFindEdit := TEdit.Create(Self);
+  FFindEdit.Name := 'FindEdit';
+  FFindEdit.Parent := FFindBar;
+  FFindEdit.SetBounds(8, 4, 260, 24);
+
+  FFindNextButton := TTyButton.Create(Self);
+  FFindNextButton.Name := 'FindNextButton';
+  FFindNextButton.Caption := 'Next';
+  FFindNextButton.Parent := FFindBar;
+  FFindNextButton.SetBounds(276, 3, 84, 26);
+
+  FRecoveryHost := TTyPanel.Create(Self);
+  FRecoveryHost.Name := 'RecoveryHost';
+  FRecoveryHost.Caption := '';
+  FRecoveryHost.Parent := FCodeHost;
+  FRecoveryHost.Align := alClient;
+  FRecoveryHost.Visible := False;
+
+  FRecoveryMemo := TTyMemo.Create(Self);
+  FRecoveryMemo.Name := 'RecoveryMemo';
+  FRecoveryMemo.Parent := FRecoveryHost;
+  FRecoveryMemo.Align := alClient;
+  FRecoveryMemo.Font.Name := 'Consolas';
+  FRecoveryMemo.Font.Size := 10;
+  FRecoveryMemo.ReadOnly := True;
+  FRecoveryMemo.WordWrap := False;
+  FRecoveryMemo.ScrollBars := ssAutoBoth;
+
   FRegistry := TTyToolchainRegistry.Create;
   FSettings := TTyUserSettings.Create(TyFPCodeUserDataDirectory);
   FSettings.Load;
+
+  FWorkspace := TTyWorkspace.Create;
+  FFinder := TTyFinder.Create;
+  FRecoveryModel := TTyRecoveryModel.Create;
+  FRecoveryView := TTyRecoveryView.Create(FRecoveryMemo);
 
   EditorView := TTyEditorView.Create(FCodeEditor);
   OutputView := TTyOutputView.Create(FOutputMemo);
@@ -348,6 +435,10 @@ begin
   FStopButton.OnClick := @HandleStopClick;
   FStartCenterButton.OnClick := @HandleStartCenterClick;
   FBindToolchainButton.OnClick := @HandleBindToolchainClick;
+  FFindButton.OnClick := @HandleFindClick;
+  FFindNextButton.OnClick := @HandleFindNextClick;
+  RefreshRecentFiles;
+  RefreshRecovery;
 
   FPollTimer := TTimer.Create(Self);
   FPollTimer.Interval := PollIntervalMs;
@@ -394,7 +485,18 @@ function TMainForm.OpenDocument(const APath: string): Boolean;
 begin
   Result := FController.OpenFile(APath);
   if Result then
+  begin
+    AdoptWorkspaceFor(APath);
+    FSettings.NoteRecentFile(ExpandFileName(APath));
+    FSettings.Save;
+    RefreshRecentFiles;
+    if Assigned(FSession) then
+    begin
+      FSession.Capture(FController.Documents);
+      FSession.Save;
+    end;
     ShowStartCenter(False);
+  end;
   RefreshDocumentStrip;
   RefreshCommandState;
 end;
@@ -424,6 +526,88 @@ begin
     FDocumentButtons[I] := Button;
   end;
   FDocumentStrip.Visible := FController.Documents.Count > 0;
+end;
+
+procedure TMainForm.AdoptWorkspaceFor(const APath: string);
+var
+  Dropped: TStringList;
+begin
+  if FWorkspace.IsOpen then
+    Exit;
+  if not FWorkspace.OpenForFile(APath) then
+    Exit;
+  FToolchains.WorkspaceId := FWorkspace.Id;
+  FSession := TTySession.Create(FWorkspace.StateDirectory);
+  FSession.Load;
+  FJournal := TTyJournal.Create(FWorkspace.StateDirectory);
+  Dropped := TStringList.Create;
+  try
+    FSession.Restore(FController.Documents, Dropped);
+  finally
+    Dropped.Free;
+  end;
+  RefreshRecovery;
+end;
+
+procedure TMainForm.RefreshRecentFiles;
+var
+  Recent: TStringList;
+begin
+  Recent := FSettings.RecentFiles;
+  try
+    if Recent.Count = 0 then
+      FStartCenterModel.SetRecentFiles(0, '')
+    else
+      FStartCenterModel.SetRecentFiles(Recent.Count,
+        ExtractFileName(Recent[0]));
+  finally
+    Recent.Free;
+  end;
+end;
+
+procedure TMainForm.RefreshRecovery;
+var
+  I: Integer;
+  Pending: Integer;
+begin
+  if not FWorkspace.IsOpen then
+  begin
+    FRecoveryHost.Visible := False;
+    Exit;
+  end;
+  FRecoveryModel.Scan(FWorkspace.StateDirectory, FWorkspace.Id);
+  Pending := 0;
+  for I := 0 to FRecoveryModel.RowCount - 1 do
+    if FRecoveryModel[I].NeedsAction then
+      Inc(Pending);
+  FStartCenterModel.SetRecoveryCount(Pending);
+  FRecoveryHost.Visible := Pending > 0;
+  if FRecoveryHost.Visible then
+    FRecoveryView.Render(FRecoveryModel.RowsArray);
+end;
+
+procedure TMainForm.HandleFindClick(Sender: TObject);
+begin
+  FFindBar.Visible := not FFindBar.Visible;
+  if FFindBar.Visible and FFindEdit.CanSetFocus then
+    FFindEdit.SetFocus;
+end;
+
+procedure TMainForm.HandleFindNextClick(Sender: TObject);
+var
+  Match: TTyFindMatch;
+begin
+  if not Assigned(FController.Document) then
+    Exit;
+  if FFindEdit.Text = '' then
+    Exit;
+  FFinder.Text := FController.Document.Text;
+  if not FFinder.FindNext(UnicodeString(FFindEdit.Text), [], 1, 1,
+    Match) then
+    Exit;
+  FController.NavigateTo(Match.Line, Match.Column);
+  if FCodeEditor.CanSetFocus then
+    FCodeEditor.SetFocus;
 end;
 
 procedure TMainForm.HandleDocumentButtonClick(Sender: TObject);
@@ -504,6 +688,11 @@ procedure TMainForm.HandlePollTimer(Sender: TObject);
 begin
   FController.Poll;
   FStartCenterModel.Poll;
+  if Assigned(FJournal) and Assigned(FController.Document) then
+  begin
+    FJournal.NoteDocument(FController.Document);
+    FJournal.Flush(GetTickCount64);
+  end;
   RefreshStartCenter;
   RefreshDocumentStrip;
   RefreshCommandState;
