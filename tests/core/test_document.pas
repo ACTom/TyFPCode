@@ -34,6 +34,8 @@ type
     procedure LineEndingDetectionDistinguishesAllKinds;
     procedure EditedMixedLineEndingsCannotSave;
     procedure EditedCrLfTextSavesOneCrLfPerLine;
+    procedure EditedTextKeepsTheDocumentsOwnLineEnding;
+    procedure EditedMixedTextIsLeftExactlyAsGiven;
     procedure EditedCrTextSavesOneCrPerLine;
   end;
 
@@ -531,6 +533,46 @@ begin
     Document.Save;
     AssertRawBytesEqual('Edited CRLF text keeps one CRLF per line', Expected,
       ReadRawBytes(PathName));
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TDocumentTests.EditedTextKeepsTheDocumentsOwnLineEnding;
+var
+  Document: TTyDocument;
+  Fixture: RawByteString;
+  PathName: string;
+begin
+  PathName := TempPath('edited-text-ending.txt');
+  Fixture := RawBytes([Ord('a'), $0D, $0A, Ord('b'), $0D, $0A]);
+  WriteRawBytes(PathName, Fixture);
+  Document := TTyDocument.Load(PathName);
+  try
+    AssertEquals(Ord(tleCrLf), Ord(Document.LineEnding));
+    Document.ReplaceText(UnicodeString('x'#10'y'#10));
+    AssertEquals('the text a reader gets back carries the document ending',
+      UnicodeString('x'#13#10'y'#13#10), Document.Text);
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TDocumentTests.EditedMixedTextIsLeftExactlyAsGiven;
+var
+  Document: TTyDocument;
+  Fixture: RawByteString;
+  PathName: string;
+begin
+  PathName := TempPath('edited-mixed-ending.txt');
+  Fixture := RawBytes([Ord('a'), $0D, $0A, Ord('b'), $0A]);
+  WriteRawBytes(PathName, Fixture);
+  Document := TTyDocument.Load(PathName);
+  try
+    AssertEquals(Ord(tleMixed), Ord(Document.LineEnding));
+    Document.ReplaceText(UnicodeString('x'#13#10'y'#10));
+    AssertEquals('a mixed document has no one ending to impose',
+      UnicodeString('x'#13#10'y'#10), Document.Text);
   finally
     Document.Free;
   end;
