@@ -409,7 +409,9 @@ agent's say-so — it changes only by a customer decision, and every such decisi
 an unauthorised one: each request carries an explicit **applied** or **pending** status, and an
 applied one names the date and the commit. A spec edit that is not recorded there is not
 approved. SCR-1 and SCR-3 were approved and applied on 2026-08-24 in `215a40c`; SCR-2, SCR-4 and
-SCR-5 are pending, and the spec text they name must not be touched. Applied requests are kept in
+SCR-5 were approved on 2026-08-25 and applied. **All five are discharged and the standing rule has
+resumed** — no further spec edit may be made without a new customer decision recorded in that file.
+Applied requests are kept in
 that file rather than deleted, because their text is the record of what changed and why.
 
 Corrections to *plan* text are fair game — several plan defects were repaired only by rulings
