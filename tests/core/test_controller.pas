@@ -1149,12 +1149,19 @@ begin
   AssertEquals('the caret lands on the diagnostic column', 4,
     FEditorSurface.CaretColumn);
 
+  FDialogs.Messages.Clear;
   AssertFalse('a diagnostic in a file that is not on disk never navigates',
     FController.NavigateDiagnostic(ForeignRow));
   AssertEquals('the caret is unmoved by an unreachable diagnostic', 2,
     FEditorSurface.CaretLine);
   AssertEquals('no document is opened for a file that is not on disk', 1,
     FController.Documents.Count);
+  AssertEquals('an unreachable diagnostic reports nothing at all', 0,
+    FDialogs.Messages.Count);
+  AssertFalse('clicking it again still reports nothing',
+    FController.NavigateDiagnostic(ForeignRow));
+  AssertEquals('so a list of them cannot cascade dialogs', 0,
+    FDialogs.Messages.Count);
   AssertFalse('a plain output row is not a diagnostic',
     FController.NavigateDiagnostic(PlainRow));
   AssertFalse('a row outside the output is not a diagnostic',
