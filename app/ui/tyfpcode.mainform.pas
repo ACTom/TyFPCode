@@ -74,6 +74,9 @@ type
     FCompletionHost: TTyPanel;
     FCompletionList: TListBox;
     FCompletionPrefix: string;
+    FCompleteButton: TTyButton;
+    FDefinitionButton: TTyButton;
+    FReferencesButton: TTyButton;
     FDialogs: ITyAppDialogs;
     FStatusBar: TTyStatusBar;
     FPollTimer: TTimer;
@@ -107,6 +110,11 @@ type
     procedure ShowCompletion(const AItems: TTyLangItems);
     procedure HideCompletion;
     procedure RequestCompletion;
+    procedure HandleCompleteClick(Sender: TObject);
+    procedure HandleCompletionCommit(Sender: TObject);
+    procedure HandleCompletionExit(Sender: TObject);
+    procedure HandleDefinitionClick(Sender: TObject);
+    procedure HandleReferencesClick(Sender: TObject);
     procedure HandleDocumentButtonClick(Sender: TObject);
     procedure HandleDiscardRecoveryClick(Sender: TObject);
     procedure HandleDismissRecoveryClick(Sender: TObject);
@@ -328,6 +336,15 @@ begin
   FBindToolchainButton.Caption := 'Bind Toolchain';
 
   FFindButton := CreateCommandButton('Find', 656);
+  FCompleteButton := CreateCommandButton('Complete', 748);
+  FCompleteButton.Name := 'CompleteButton';
+  FCompleteButton.Caption := 'Complete';
+  FDefinitionButton := CreateCommandButton('Definition', 840);
+  FDefinitionButton.Name := 'DefinitionButton';
+  FDefinitionButton.Caption := 'Definition';
+  FReferencesButton := CreateCommandButton('References', 932);
+  FReferencesButton.Name := 'ReferencesButton';
+  FReferencesButton.Caption := 'References';
   FFindButton.Name := 'FindButton';
   FFindButton.Caption := 'Find';
   FBindToolchainButton.Name := 'BindToolchainButton';
@@ -574,6 +591,8 @@ begin
 
   KeyPreview := True;
   OnKeyDown := @HandleCompletionKey;
+  FCompletionList.OnDblClick := @HandleCompletionCommit;
+  FCompletionList.OnExit := @HandleCompletionExit;
 
   FOutlineView := TTyOutlineView.Create(FOutlineMemo);
   RefreshProjectExplorer;
@@ -595,6 +614,9 @@ begin
   FStartCenterButton.OnClick := @HandleStartCenterClick;
   FBindToolchainButton.OnClick := @HandleBindToolchainClick;
   FFindButton.OnClick := @HandleFindClick;
+  FCompleteButton.OnClick := @HandleCompleteClick;
+  FDefinitionButton.OnClick := @HandleDefinitionClick;
+  FReferencesButton.OnClick := @HandleReferencesClick;
   FFindNextButton.OnClick := @HandleFindNextClick;
   FRecoverButton.OnClick := @HandleRecoverClick;
   FDiscardRecoveryButton.OnClick := @HandleDiscardRecoveryClick;
@@ -684,6 +706,51 @@ begin
     FProjectView.Render(FController.Project);
 end;
 
+procedure TMainForm.HandleCompletionCommit(Sender: TObject);
+begin
+  CommitCompletion;
+end;
+
+procedure TMainForm.HandleCompletionExit(Sender: TObject);
+begin
+  FCompletionDismiss := True;
+end;
+
+procedure TMainForm.HandleCompleteClick(Sender: TObject);
+begin
+  RequestCompletion;
+end;
+
+procedure TMainForm.HandleDefinitionClick(Sender: TObject);
+var
+  Reason: string;
+begin
+  if not FController.LanguageAvailable(Reason) then
+  begin
+    FOutputMemo.Lines.Add(Reason);
+    Exit;
+  end;
+  if FCodeEditor.Carets.Count = 0 then
+    Exit;
+  FController.GoToDefinition(FCodeEditor.Carets[0].PosY + 1,
+    FCodeEditor.Carets[0].PosX + 1);
+end;
+
+procedure TMainForm.HandleReferencesClick(Sender: TObject);
+var
+  Reason: string;
+begin
+  if not FController.LanguageAvailable(Reason) then
+  begin
+    FOutputMemo.Lines.Add(Reason);
+    Exit;
+  end;
+  if FCodeEditor.Carets.Count = 0 then
+    Exit;
+  FController.RequestReferences(FCodeEditor.Carets[0].PosY + 1,
+    FCodeEditor.Carets[0].PosX + 1);
+end;
+
 procedure TMainForm.HideCompletion;
 begin
   if not Assigned(FCompletionHost) then
@@ -691,6 +758,8 @@ begin
   FCompletionHost.Visible := False;
   FCompletionPrefix := '';
   FCompletionDismiss := False;
+  if FCodeEditor.CanSetFocus then
+    FCodeEditor.SetFocus;
 end;
 
 procedure TMainForm.ShowCompletion(const AItems: TTyLangItems);
@@ -723,6 +792,8 @@ begin
   end;
   FCompletionHost.Visible := True;
   FCompletionHost.BringToFront;
+  if FCompletionList.CanSetFocus then
+    FCompletionList.SetFocus;
 end;
 
 procedure TMainForm.CommitCompletion;
