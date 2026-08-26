@@ -42,8 +42,42 @@ asserted: `app/tyfpcode.lpi` requires `atsynedit_package`, `tycontrols` and `LCL
 `atsynedit_package.lpk` requires `BGRABitmapPack`, `encconv_package`, `atflatcontrols_package`,
 `LCL` and `FCL`; `tycontrols.lpk` requires `BGRABitmapPack` and `LCL`; `bgrabitmappack.lpk`
 requires `LCL` and `FCL`; and `lclbase.lpk` requires `freetypelaz` and `chm`. The Lazarus IDE
-itself, which is GPLv2, is not linked — only the LCL and its supporting packages are.
+itself, which is GPLv2, is not linked into `tyfpcode.exe` — only the LCL and its supporting
+packages are. **CodeTools, which is also GPLv2, is linked into the second delivered binary**; see
+the section below.
 
+## Works linked into `build/bin/tyfpcode-langworker.exe`
+
+Since `0.1.4.x` the product delivers a second binary: the Pascal Language Worker. It exists so that
+CodeTools runs in its own process, which keeps a parser crash away from unsaved documents
+(spec 17.5) and keeps a 550 ms engine initialisation off the Workbench's startup path. It is also a
+licence boundary, and that is not incidental.
+
+| Work | Upstream | Version | Declared licence | Licence text |
+| --- | --- | --- | --- | --- |
+| Lazarus CodeTools | https://gitlab.com/freepascal.org/lazarus/lazarus — Lazarus 4.4 | released IDE 4.4, installed at `C:\lazarus\components\codetools` | **GNU General Public License, version 2 or later.** Plain GPL — *not* the modified LGPL the LCL carries | the per-unit header of every CodeTools unit, e.g. `codetoolmanager.pas`; `COPYING.txt` at the Lazarus installation root |
+| Lazarus LazUtils | as above | as above | Modified LGPL — LGPL-2-or-later with the linking exception | `COPYING.modifiedLGPL.txt`, `COPYING.LGPL.txt` |
+| Free Pascal RTL and FCL | https://www.freepascal.org/ — FPC 3.2.2, x86_64-win64 | released compiler 3.2.2 | LGPL-2.1-or-later with the FPC static-linking exception | `source/rtl/COPYING.FPC`, `source/rtl/COPYING.txt` |
+
+The worker links no LCL, no widgetset, and none of the five pinned dependencies. Its own units are
+`worker/*.pas` and `src/lang/*.pas`.
+
+### Combined-work conclusion for the worker
+
+`build/bin/tyfpcode-langworker.exe` is distributed under the **GNU General Public License, version 2
+or later** — the same terms as `tyfpcode.exe`.
+
+**CodeTools differs from every other work this product links, and the difference is worth stating
+plainly.** Each entry in the table above this one is LGPL with a linking exception, so the combined
+work reaches GPL-2-or-later by two independent paths and could in principle have been distributed
+under other terms. CodeTools has **no exception path**: it is ordinary GPL-2-or-later, so any binary
+linking it must be GPL-2-or-later. That is satisfied here because TyFPCode is GPL-2-or-later
+already.
+
+The consequence is confined by the process boundary. `tyfpcode.exe` links no CodeTools unit, and
+`tools/smoke-0.1.4.ps1` fails the build if any unit under `src/` or `app/` names one. Should the
+Workbench's licensing ever need to change, that boundary is what keeps the question answerable
+rather than foreclosed.
 ## Bundled material inside a linked work
 
 TyControls carries its own `THIRD-PARTY-NOTICES.md` for the Lucide icon font embedded in

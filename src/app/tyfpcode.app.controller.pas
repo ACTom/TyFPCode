@@ -10,6 +10,8 @@ uses
   tyfpcode.build.lazbuild,
   tyfpcode.core.document, tyfpcode.core.documentstore,
   tyfpcode.core.process, tyfpcode.core.project, tyfpcode.core.settings,
+  tyfpcode.lang.client, tyfpcode.lang.context, tyfpcode.lang.contextbuilder,
+  tyfpcode.lang.protocol,
   tyfpcode.core.toolchain, tyfpcode.core.toolchainregistry,
   tyfpcode.run.local, tyfpcode.ui.editorview, tyfpcode.ui.outputview;
 
@@ -57,6 +59,10 @@ const
     'bound FPC compiler.';
   AppMessageProjectNeedsUnits =
     'This project declares no files to build.';
+  AppMessageLanguageNeedsProject =
+    'Open a Lazarus project before using Pascal navigation.';
+  AppMessageLanguageUnavailable =
+    'Pascal analysis is unavailable: ';
   AppStatusProjectPrefix = 'Project: ';
   AppStatusNothingBuilt = 'not built yet';
 
@@ -113,14 +119,22 @@ type
     FEditorView: TTyEditorView;
     FExitObserved: Boolean;
     FLastExitCode: Integer;
+    FLanguage: TTyLanguageClient;
+    FLanguageReason: string;
     FLastStopOutcome: TProcessStopOutcome;
     FOperationState: TAppOperationState;
+    FCompletion: TTyLangItems;
+    FCompletionPending: Boolean;
+    FOutline: TTyLangItems;
+    FOutlineForPath: string;
+    FOutlineForVersion: QWord;
     FOutputView: TTyOutputView;
     FPrimaryConfigPath: string;
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
     FProject: TTyProject;
     FRunner: ITyProcessRunner;
+    FWorkerPath: string;
     FStoppingFrom: TAppOperationState;
     FStore: TTyDocumentStore;
     FToolchains: ITyToolchainSource;
@@ -131,6 +145,7 @@ type
     function GetStatusText: string;
     function InterruptedOperation: TAppOperationState;
     function LoadDocument(const APath: string): Boolean;
+    function LanguageScope: string;
     function ModifiedProjectUnitCount: Integer;
     function PlanProjectBuild(out APlan: TBuildPlan): Boolean;
     function ResolveToolchain(out AToolchain: TFpcToolchain): Boolean;
@@ -143,13 +158,19 @@ type
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
+    procedure HandleLanguageResponse(Sender: TObject;
+      AKind: TTyLangRequestKind;
+      const AResponse: TTyLangResponse);
+    procedure RebuildAnalysisContext;
     procedure ReleaseRunner;
     procedure StopActiveOperation;
+    procedure RefreshOutlineIfStale;
+    procedure SynchroniseMirrors;
   public
     constructor Create(AEditorView: TTyEditorView; AOutputView: TTyOutputView;
       const ADialogs: ITyAppDialogs; const AToolchains: ITyToolchainSource;
-      const AProcesses: ITyProcessFactory; const AProductVersion: string;
-      const APrimaryConfigPath: string);
+      const AProcesses: ITyProcessFactory;
+      const AProductVersion, APrimaryConfigPath, AWorkerPath: string);
     destructor Destroy; override;
     function ActivateDocument(AIndex: Integer): Boolean;
     function Build: Boolean;
@@ -160,6 +181,14 @@ type
     function CanStop: Boolean;
     function CloseDocument(AIndex: Integer): Boolean;
     function ConfirmClose: Boolean;
+    function LanguageAvailable(out AReason: string): Boolean;
+    function GoToDefinition(ALine, AColumn: Integer): Boolean;
+    function CompletionPending: Boolean;
+    function TakeCompletion: TTyLangItems;
+    function RequestCompletion(ALine, AColumn: Integer;
+      const APrefix: string): Boolean;
+    function RequestOutline: Boolean;
+    function RequestReferences(ALine, AColumn: Integer): Boolean;
     function NavigateDiagnostic(ARow: Integer): Boolean;
     function NavigateTo(ALine, AColumn: Integer): Boolean;
     function OpenFile: Boolean; overload;
@@ -178,6 +207,7 @@ type
     property Documents: TTyDocumentStore read FStore;
     property LastExitCode: Integer read FLastExitCode;
     property LastStopOutcome: TProcessStopOutcome read FLastStopOutcome;
+    property Outline: TTyLangItems read FOutline;
     property OperationState: TAppOperationState read FOperationState;
     property Project: TTyProject read FProject;
     property StatusText: string read GetStatusText;
@@ -330,7 +360,7 @@ end;
 constructor TAppController.Create(AEditorView: TTyEditorView;
   AOutputView: TTyOutputView; const ADialogs: ITyAppDialogs;
   const AToolchains: ITyToolchainSource; const AProcesses: ITyProcessFactory;
-  const AProductVersion: string; const APrimaryConfigPath: string);
+  const AProductVersion, APrimaryConfigPath, AWorkerPath: string);
 var
   Toolchain: TFpcToolchain;
 begin
@@ -351,6 +381,9 @@ begin
   FToolchains := AToolchains;
   FProcesses := AProcesses;
   FPrimaryConfigPath := APrimaryConfigPath;
+  FWorkerPath := AWorkerPath;
+  FLanguage := TTyLanguageClient.Create(AProcesses, AWorkerPath);
+  FLanguage.OnResponse := @HandleLanguageResponse;
   FProductVersion := AProductVersion;
   FOperationState := aosIdle;
   FStore := TTyDocumentStore.Create;
@@ -360,6 +393,7 @@ end;
 destructor TAppController.Destroy;
 begin
   StopActiveOperation;
+  FreeAndNil(FLanguage);
   FreeAndNil(FProject);
   FEditorView.Free;
   FEditorView := nil;
@@ -401,6 +435,244 @@ begin
   Result := Assigned(FStore.Active) and
     (FStore.Active.Encoding <> teUnsupported) and
     not (FStore.Active.Modified and not FStore.Active.CanSave);
+end;
+
+function DerivedFpcSourceDirectory(const ACompilerPath: string): string;
+var
+  Candidate: string;
+begin
+  Result := '';
+  if ACompilerPath = '' then
+    Exit;
+  Candidate := ExtractFileDir(ExtractFileDir(ExtractFileDir(ACompilerPath)));
+  if Candidate = '' then
+    Exit;
+  Candidate := IncludeTrailingPathDelimiter(Candidate) + 'source';
+  if DirectoryExists(Candidate) then
+    Result := Candidate;
+end;
+
+function DerivedLazarusDirectory(const ALazBuildPath: string): string;
+begin
+  Result := '';
+  if ALazBuildPath = '' then
+    Exit;
+  Result := IncludeTrailingPathDelimiter(ExtractFileDir(ALazBuildPath));
+  if not DirectoryExists(Result) then
+    Result := '';
+end;
+
+procedure TAppController.RebuildAnalysisContext;
+var
+  BuildMode: string;
+  Context: TTyAnalysisContext;
+  Toolchain: TFpcToolchain;
+begin
+  if not Assigned(FLanguage) then
+    Exit;
+  Toolchain := FToolchains.Locate;
+  BuildMode := '';
+  if Assigned(FProject) then
+    BuildMode := FProject.DefaultBuildModeName;
+  Context := TTyAnalysisContextBuilder.FromProject(FProject, Toolchain,
+    BuildMode, DerivedFpcSourceDirectory(Toolchain.Executable),
+    DerivedLazarusDirectory(FToolchains.LocateLazBuild));
+  FLanguage.SetContext(Context);
+  if not Context.IsComplete(FLanguageReason) then
+    Exit;
+  FLanguageReason := '';
+end;
+
+function TAppController.LanguageAvailable(out AReason: string): Boolean;
+begin
+  AReason := '';
+  if not Assigned(FProject) then
+  begin
+    AReason := AppMessageLanguageNeedsProject;
+    Exit(False);
+  end;
+  if FLanguageReason <> '' then
+  begin
+    AReason := AppMessageLanguageUnavailable + FLanguageReason;
+    Exit(False);
+  end;
+  Result := True;
+end;
+
+function TAppController.LanguageScope: string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  if not Assigned(FProject) then
+    Exit;
+  for Index := 0 to FProject.UnitCount - 1 do
+  begin
+    if not FProject.Units[Index].FileExists then
+      Continue;
+    if Result = '' then
+      Result := FProject.Units[Index].Path
+    else
+      Result := Result + AnalysisContextPathSeparator +
+        FProject.Units[Index].Path;
+  end;
+end;
+
+procedure TAppController.RefreshOutlineIfStale;
+var
+  Reason: string;
+begin
+  if not Assigned(FStore.Active) then
+  begin
+    if FOutlineForPath <> '' then
+    begin
+      FOutlineForPath := '';
+      SetLength(FOutline, 0);
+    end;
+    Exit;
+  end;
+  if not LanguageAvailable(Reason) then
+    Exit;
+  if SameFileName(FOutlineForPath, FStore.Active.Path) and
+    (FOutlineForVersion = FStore.Active.Version) then
+    Exit;
+  FOutlineForPath := FStore.Active.Path;
+  FOutlineForVersion := FStore.Active.Version;
+  RequestOutline;
+end;
+
+procedure TAppController.SynchroniseMirrors;
+var
+  Index: Integer;
+begin
+  if not Assigned(FLanguage) or not Assigned(FProject) then
+    Exit;
+  for Index := 0 to FStore.Count - 1 do
+  begin
+    if not FLanguage.HasMirror(FStore[Index].Path) then
+    begin
+      FLanguage.OpenDocument(FStore[Index].Path, FStore[Index].Version,
+        FStore[Index].Text);
+      Continue;
+    end;
+    if FLanguage.CurrentVersion(FStore[Index].Path) =
+      Int64(FStore[Index].Version) then
+      Continue;
+    FLanguage.ChangeDocument(FStore[Index].Path, FStore[Index].Version,
+      FStore[Index].Text);
+  end;
+end;
+
+procedure TAppController.HandleLanguageResponse(Sender: TObject;
+  AKind: TTyLangRequestKind; const AResponse: TTyLangResponse);
+var
+  Index: Integer;
+begin
+  case AResponse.Outcome of
+    loOk:
+      begin
+        if Length(AResponse.Items) = 0 then
+          Exit;
+        case AKind of
+          lrkOutline: FOutline := AResponse.Items;
+          lrkCompletion:
+            begin
+              FCompletion := AResponse.Items;
+              FCompletionPending := True;
+            end;
+          lrkDefinition:
+            if AResponse.Items[0].Path <> '' then
+              if Assigned(FStore.Active) and
+                (SameFileName(AResponse.Items[0].Path, FStore.Active.Path) or
+                 LoadDocument(AResponse.Items[0].Path)) then
+                FEditorView.NavigateTo(AResponse.Items[0].Line,
+                  AResponse.Items[0].Column);
+          lrkReferences:
+            for Index := 0 to High(AResponse.Items) do
+              FOutputView.AppendLine(Format('%s(%d,%d)',
+                [AResponse.Items[Index].Path, AResponse.Items[Index].Line,
+                 AResponse.Items[Index].Column]));
+        end;
+      end;
+    loUnknown, loContextIncomplete:
+      if AResponse.Reason <> '' then
+        FOutputView.AppendLine(AResponse.Reason);
+  end;
+end;
+
+function TAppController.GoToDefinition(ALine, AColumn: Integer): Boolean;
+var
+  Reason: string;
+begin
+  Result := False;
+  if not LanguageAvailable(Reason) then
+  begin
+    FDialogs.ReportMessage(Reason);
+    Exit;
+  end;
+  if not Assigned(FStore.Active) then
+    Exit;
+  SynchroniseMirrors;
+  Result := FLanguage.RequestAt(lrkDefinition, FStore.Active.Path,
+    ALine, AColumn, '', '') > 0;
+end;
+
+function TAppController.CompletionPending: Boolean;
+begin
+  Result := FCompletionPending;
+end;
+
+function TAppController.TakeCompletion: TTyLangItems;
+begin
+  Result := FCompletion;
+  FCompletionPending := False;
+end;
+
+function TAppController.RequestCompletion(ALine, AColumn: Integer;
+  const APrefix: string): Boolean;
+var
+  Reason: string;
+begin
+  Result := False;
+  FCompletionPending := False;
+  if not LanguageAvailable(Reason) then
+    Exit;
+  if not Assigned(FStore.Active) then
+    Exit;
+  SynchroniseMirrors;
+  Result := FLanguage.RequestAt(lrkCompletion, FStore.Active.Path,
+    ALine, AColumn, APrefix, '') > 0;
+end;
+
+function TAppController.RequestOutline: Boolean;
+var
+  Reason: string;
+begin
+  Result := False;
+  if not LanguageAvailable(Reason) then
+    Exit;
+  if not Assigned(FStore.Active) then
+    Exit;
+  SynchroniseMirrors;
+  Result := FLanguage.RequestAt(lrkOutline, FStore.Active.Path, 0, 0,
+    '', '') > 0;
+end;
+
+function TAppController.RequestReferences(ALine, AColumn: Integer): Boolean;
+var
+  Reason: string;
+begin
+  Result := False;
+  if not LanguageAvailable(Reason) then
+  begin
+    FDialogs.ReportMessage(Reason);
+    Exit;
+  end;
+  if not Assigned(FStore.Active) then
+    Exit;
+  SynchroniseMirrors;
+  Result := FLanguage.RequestAt(lrkReferences, FStore.Active.Path,
+    ALine, AColumn, '', LanguageScope) > 0;
 end;
 
 function TAppController.ModifiedProjectUnitCount: Integer;
@@ -818,12 +1090,16 @@ begin
   FreeAndNil(FProject);
   FProject := Opened;
   ForgetArtifact;
+  RebuildAnalysisContext;
+  SynchroniseMirrors;
 end;
 
 procedure TAppController.CloseProject;
 begin
   FreeAndNil(FProject);
   ForgetArtifact;
+  SetLength(FOutline, 0);
+  RebuildAnalysisContext;
 end;
 
 function TAppController.StartRunner(const ASpec: TProcessSpec): Boolean;
@@ -990,6 +1266,12 @@ end;
 
 procedure TAppController.Poll;
 begin
+  if Assigned(FLanguage) then
+  begin
+    SynchroniseMirrors;
+    RefreshOutlineIfStale;
+    FLanguage.Poll;
+  end;
   if not Assigned(FRunner) then
     Exit;
   FRunner.Poll;

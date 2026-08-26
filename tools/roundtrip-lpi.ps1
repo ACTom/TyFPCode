@@ -26,7 +26,7 @@ try {
         Write-Output 'Golden Journey 2 round trip is staged.'
         Write-Output ('  open  {0}' -f (Join-Path $afterRoot 'build_modes.lpi'))
         Write-Output '  change nothing, Save All, close the window'
-        Write-Output ('  then  tools\roundtrip-0.1.3.ps1 -Mode Compare')
+        Write-Output ('  then  tools\roundtrip-lpi.ps1 -Mode Compare')
         exit 0
     }
 

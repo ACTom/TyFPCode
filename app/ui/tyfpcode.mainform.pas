@@ -5,16 +5,16 @@ unit tyfpcode.mainform;
 interface
 
 uses
-  Classes, Forms, Controls, ExtCtrls, StdCtrls,
+  Classes, Forms, Controls, ExtCtrls, StdCtrls, LCLType,
   tyControls.Form, tyControls.Panel, tyControls.Button,
   tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
-  ATSynEdit,
-  tyfpcode.app.controller, tyfpcode.app.recovery,
+  ATSynEdit, ATSynEdit_Carets, ATStringProc,
+  tyfpcode.app.controller, tyfpcode.lang.protocol, tyfpcode.app.recovery,
   tyfpcode.app.startcenter,
   tyfpcode.core.find, tyfpcode.core.journal, tyfpcode.core.session,
   tyfpcode.core.settings, tyfpcode.core.toolchainregistry,
   tyfpcode.core.workspace,
-  tyfpcode.ui.projectview, tyfpcode.ui.recoveryview,
+  tyfpcode.ui.outlineview, tyfpcode.ui.projectview, tyfpcode.ui.recoveryview,
   tyfpcode.ui.startcenterview;
 
 type
@@ -66,6 +66,17 @@ type
     FProjectMemo: TTyMemo;
     FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
+    FOutlineHeader: TTyPanel;
+    FOutlineHost: TTyPanel;
+    FOutlineMemo: TTyMemo;
+    FOutlineView: TTyOutlineView;
+    FCompletionDismiss: Boolean;
+    FCompletionHost: TTyPanel;
+    FCompletionList: TListBox;
+    FCompletionPrefix: string;
+    FCompleteButton: TTyButton;
+    FDefinitionButton: TTyButton;
+    FReferencesButton: TTyButton;
     FDialogs: ITyAppDialogs;
     FStatusBar: TTyStatusBar;
     FPollTimer: TTimer;
@@ -91,6 +102,19 @@ type
     procedure AfterDocumentOpened(const APath: string);
     procedure AfterProjectOpened(const APath: string);
     procedure RefreshProjectExplorer;
+    procedure RefreshOutline;
+    procedure HandleOutlineActivate(Sender: TObject);
+    procedure HandleCompletionKey(Sender: TObject; var Key: Word;
+      Shift: TShiftState);
+    procedure CommitCompletion;
+    procedure ShowCompletion(const AItems: TTyLangItems);
+    procedure HideCompletion;
+    procedure RequestCompletion;
+    procedure HandleCompleteClick(Sender: TObject);
+    procedure HandleCompletionCommit(Sender: TObject);
+    procedure HandleCompletionExit(Sender: TObject);
+    procedure HandleDefinitionClick(Sender: TObject);
+    procedure HandleReferencesClick(Sender: TObject);
     procedure HandleDocumentButtonClick(Sender: TObject);
     procedure HandleDiscardRecoveryClick(Sender: TObject);
     procedure HandleDismissRecoveryClick(Sender: TObject);
@@ -215,6 +239,11 @@ begin
   MessageDlg('TyFPCode', AMessage, mtInformation, [mbOK], 0);
 end;
 
+function WorkerPath: string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'tyfpcode-langworker.exe';
+end;
+
 function ShortProductVersion: string;
 var
   Space: Integer;
@@ -252,6 +281,8 @@ begin
   FRecoveryView := nil;
   FProjectView.Free;
   FProjectView := nil;
+  FOutlineView.Free;
+  FOutlineView := nil;
   FRecoveryModel.Free;
   FRecoveryModel := nil;
   FJournal.Free;
@@ -305,6 +336,15 @@ begin
   FBindToolchainButton.Caption := 'Bind Toolchain';
 
   FFindButton := CreateCommandButton('Find', 656);
+  FCompleteButton := CreateCommandButton('Complete', 748);
+  FCompleteButton.Name := 'CompleteButton';
+  FCompleteButton.Caption := 'Complete';
+  FDefinitionButton := CreateCommandButton('Definition', 840);
+  FDefinitionButton.Name := 'DefinitionButton';
+  FDefinitionButton.Caption := 'Definition';
+  FReferencesButton := CreateCommandButton('References', 932);
+  FReferencesButton.Name := 'ReferencesButton';
+  FReferencesButton.Caption := 'References';
   FFindButton.Name := 'FindButton';
   FFindButton.Caption := 'Find';
   FBindToolchainButton.Name := 'BindToolchainButton';
@@ -373,6 +413,27 @@ begin
   FProjectMemo.Parent := FProjectHost;
   FProjectMemo.Align := alClient;
   FProjectMemo.ReadOnly := True;
+
+  FOutlineHost := TTyPanel.Create(Self);
+  FOutlineHost.Name := 'OutlineHost';
+  FOutlineHost.Caption := '';
+  FOutlineHost.Parent := FProjectHost;
+  FOutlineHost.Align := alBottom;
+  FOutlineHost.Height := 200;
+
+  FOutlineHeader := TTyPanel.Create(Self);
+  FOutlineHeader.Parent := FOutlineHost;
+  FOutlineHeader.Align := alTop;
+  FOutlineHeader.Height := 28;
+  FOutlineHeader.Caption := 'Outline';
+  FOutlineHeader.Alignment := taLeftJustify;
+
+  FOutlineMemo := TTyMemo.Create(Self);
+  FOutlineMemo.Name := 'OutlineMemo';
+  FOutlineMemo.Parent := FOutlineHost;
+  FOutlineMemo.Align := alClient;
+  FOutlineMemo.ReadOnly := True;
+  FOutlineMemo.OnDblClick := @HandleOutlineActivate;
 
   FProjectSplitter := TTySplitter.Create(Self);
   FProjectSplitter.Name := 'ProjectSplitter';
@@ -511,10 +572,31 @@ begin
   FDialogs := TWorkbenchDialogs.Create(Self);
   FController := TAppController.Create(EditorView, OutputView,
     FDialogs, FToolchains,
-    TProcessSessionFactory.Create, ShortProductVersion, '');
+    TProcessSessionFactory.Create, ShortProductVersion, '', WorkerPath);
 
   FProjectView := TTyProjectView.Create(FProjectMemo);
+  FCompletionHost := TTyPanel.Create(Self);
+  FCompletionHost.Name := 'CompletionHost';
+  FCompletionHost.Caption := '';
+  FCompletionHost.Parent := FCodeHost;
+  FCompletionHost.Align := alNone;
+  FCompletionHost.Width := 260;
+  FCompletionHost.Height := 160;
+  FCompletionHost.Visible := False;
+
+  FCompletionList := TListBox.Create(Self);
+  FCompletionList.Name := 'CompletionList';
+  FCompletionList.Parent := FCompletionHost;
+  FCompletionList.Align := alClient;
+
+  KeyPreview := True;
+  OnKeyDown := @HandleCompletionKey;
+  FCompletionList.OnDblClick := @HandleCompletionCommit;
+  FCompletionList.OnExit := @HandleCompletionExit;
+
+  FOutlineView := TTyOutlineView.Create(FOutlineMemo);
   RefreshProjectExplorer;
+  RefreshOutline;
   FStartCenterView := TTyStartCenterView.Create(FStartCenterMemo);
   FStartCenterModel := TTyStartCenterModel.Create(
     TTyToolchainDiscovery.Create(TProcessSessionFactory.Create), FRegistry,
@@ -532,6 +614,9 @@ begin
   FStartCenterButton.OnClick := @HandleStartCenterClick;
   FBindToolchainButton.OnClick := @HandleBindToolchainClick;
   FFindButton.OnClick := @HandleFindClick;
+  FCompleteButton.OnClick := @HandleCompleteClick;
+  FDefinitionButton.OnClick := @HandleDefinitionClick;
+  FReferencesButton.OnClick := @HandleReferencesClick;
   FFindNextButton.OnClick := @HandleFindNextClick;
   FRecoverButton.OnClick := @HandleRecoverClick;
   FDiscardRecoveryButton.OnClick := @HandleDiscardRecoveryClick;
@@ -594,6 +679,7 @@ begin
     if Result then
       AfterProjectOpened(APath);
     RefreshProjectExplorer;
+    RefreshOutline;
     RefreshCommandState;
     Exit;
   end;
@@ -618,6 +704,214 @@ procedure TMainForm.RefreshProjectExplorer;
 begin
   if Assigned(FProjectView) then
     FProjectView.Render(FController.Project);
+end;
+
+function IdentifierPrefixAt(AEditor: TATSynEdit): string;
+var
+  Line: UnicodeString;
+  Caret, Scan: Integer;
+begin
+  Result := '';
+  if AEditor.Carets.Count = 0 then
+    Exit;
+  if (AEditor.Carets[0].PosY < 0) or
+    (AEditor.Carets[0].PosY >= AEditor.Strings.Count) then
+    Exit;
+  Line := AEditor.Strings.Lines[AEditor.Carets[0].PosY];
+  Caret := AEditor.Carets[0].PosX;
+  if Caret > Length(Line) then
+    Caret := Length(Line);
+  Scan := Caret;
+  while (Scan >= 1) and (Scan <= Length(Line)) and
+    (((Line[Scan] >= 'a') and (Line[Scan] <= 'z')) or
+     ((Line[Scan] >= 'A') and (Line[Scan] <= 'Z')) or
+     ((Line[Scan] >= '0') and (Line[Scan] <= '9')) or
+     (Line[Scan] = '_')) do
+    Dec(Scan);
+  if Caret > Scan then
+    Result := string(Copy(Line, Scan + 1, Caret - Scan));
+end;
+
+procedure TMainForm.HandleCompletionCommit(Sender: TObject);
+begin
+  CommitCompletion;
+end;
+
+procedure TMainForm.HandleCompletionExit(Sender: TObject);
+begin
+  FCompletionDismiss := True;
+end;
+
+procedure TMainForm.HandleCompleteClick(Sender: TObject);
+begin
+  RequestCompletion;
+end;
+
+procedure TMainForm.HandleDefinitionClick(Sender: TObject);
+var
+  Reason: string;
+begin
+  if not FController.LanguageAvailable(Reason) then
+  begin
+    FOutputMemo.Lines.Add(Reason);
+    Exit;
+  end;
+  if FCodeEditor.Carets.Count = 0 then
+    Exit;
+  FController.GoToDefinition(FCodeEditor.Carets[0].PosY + 1,
+    FCodeEditor.Carets[0].PosX + 1);
+end;
+
+procedure TMainForm.HandleReferencesClick(Sender: TObject);
+var
+  Reason: string;
+begin
+  if not FController.LanguageAvailable(Reason) then
+  begin
+    FOutputMemo.Lines.Add(Reason);
+    Exit;
+  end;
+  if FCodeEditor.Carets.Count = 0 then
+    Exit;
+  FController.RequestReferences(FCodeEditor.Carets[0].PosY + 1,
+    FCodeEditor.Carets[0].PosX + 1);
+end;
+
+procedure TMainForm.HideCompletion;
+begin
+  if not Assigned(FCompletionHost) then
+    Exit;
+  FCompletionHost.Visible := False;
+  FCompletionPrefix := '';
+  FCompletionDismiss := False;
+  if FCodeEditor.CanSetFocus then
+    FCodeEditor.SetFocus;
+end;
+
+procedure TMainForm.ShowCompletion(const AItems: TTyLangItems);
+var
+  Anchor: TATPoint;
+  Index: Integer;
+begin
+  if not Assigned(FCompletionHost) then
+    Exit;
+  FCompletionList.Items.BeginUpdate;
+  try
+    FCompletionList.Items.Clear;
+    for Index := 0 to High(AItems) do
+      FCompletionList.Items.Add(AItems[Index].Text);
+  finally
+    FCompletionList.Items.EndUpdate;
+  end;
+  if FCompletionList.Items.Count = 0 then
+  begin
+    HideCompletion;
+    Exit;
+  end;
+  FCompletionList.ItemIndex := 0;
+  if FCodeEditor.Carets.Count > 0 then
+  begin
+    Anchor := FCodeEditor.CaretPosToClientPos(
+      Point(FCodeEditor.Carets[0].PosX, FCodeEditor.Carets[0].PosY));
+    FCompletionHost.Left := FCodeEditor.Left + Anchor.X;
+    FCompletionHost.Top := FCodeEditor.Top + Anchor.Y + 18;
+  end;
+  FCompletionHost.Visible := True;
+  FCompletionHost.BringToFront;
+  if FCompletionList.CanSetFocus then
+    FCompletionList.SetFocus;
+end;
+
+procedure TMainForm.CommitCompletion;
+var
+  Chosen: string;
+begin
+  if not Assigned(FCompletionHost) or not FCompletionHost.Visible then
+    Exit;
+  if FCompletionList.ItemIndex < 0 then
+    Exit;
+  Chosen := FCompletionList.Items[FCompletionList.ItemIndex];
+  if Length(Chosen) > Length(FCompletionPrefix) then
+    FCodeEditor.TextInsertAtCarets(
+      UnicodeString(Copy(Chosen, Length(FCompletionPrefix) + 1,
+        Length(Chosen))), False, False, False);
+  FCompletionDismiss := True;
+end;
+
+procedure TMainForm.RequestCompletion;
+var
+  Reason: string;
+begin
+  if not FController.LanguageAvailable(Reason) then
+  begin
+    FOutputMemo.Lines.Add(Reason);
+    Exit;
+  end;
+  if FCodeEditor.Carets.Count = 0 then
+    Exit;
+  FCompletionPrefix := IdentifierPrefixAt(FCodeEditor);
+  FController.RequestCompletion(FCodeEditor.Carets[0].PosY + 1,
+    FCodeEditor.Carets[0].PosX + 1, FCompletionPrefix);
+end;
+
+procedure TMainForm.HandleCompletionKey(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+begin
+  if (ssCtrl in Shift) and ((Key = VK_SPACE) or (Key = VK_J)) then
+  begin
+    Key := 0;
+    RequestCompletion;
+    Exit;
+  end;
+  if not Assigned(FCompletionHost) or not FCompletionHost.Visible then
+    Exit;
+  case Key of
+    VK_ESCAPE:
+      begin
+        Key := 0;
+        FCompletionDismiss := True;
+      end;
+    VK_UP:
+      begin
+        Key := 0;
+        if FCompletionList.ItemIndex > 0 then
+          FCompletionList.ItemIndex := FCompletionList.ItemIndex - 1;
+      end;
+    VK_DOWN:
+      begin
+        Key := 0;
+        if FCompletionList.ItemIndex < FCompletionList.Items.Count - 1 then
+          FCompletionList.ItemIndex := FCompletionList.ItemIndex + 1;
+      end;
+    VK_RETURN, VK_TAB:
+      begin
+        Key := 0;
+        CommitCompletion;
+      end;
+  end;
+end;
+
+procedure TMainForm.RefreshOutline;
+var
+  Reason: string;
+begin
+  if not Assigned(FOutlineView) then
+    Exit;
+  if FController.LanguageAvailable(Reason) then
+    FOutlineView.Render(FController.Outline)
+  else
+    FOutlineView.RenderUnavailable(Reason);
+end;
+
+procedure TMainForm.HandleOutlineActivate(Sender: TObject);
+var
+  Line: Integer;
+begin
+  if not Assigned(FOutlineView) then
+    Exit;
+  Line := FOutlineView.LineForRow(FOutlineMemo.CaretLine);
+  if Line > 0 then
+    FController.NavigateTo(Line, 1);
 end;
 
 procedure TMainForm.AfterProjectOpened(const APath: string);
@@ -887,6 +1181,11 @@ procedure TMainForm.Poll;
 begin
   FController.Poll;
   FStartCenterModel.Poll;
+  RefreshOutline;
+  if FCompletionDismiss then
+    HideCompletion
+  else if FController.CompletionPending then
+    ShowCompletion(FController.TakeCompletion);
   if Assigned(FJournal) and Assigned(FController.Document) then
   begin
     FJournal.NoteDocument(FController.Document);

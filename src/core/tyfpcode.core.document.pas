@@ -318,7 +318,10 @@ procedure TTyDocument.ReplaceText(const AText: UnicodeString);
 begin
   if FEncoding = teUnsupported then
     raise ETyDocumentError.Create('Unsupported document encoding is read-only');
-  FText := AText;
+  if FLineEnding = tleMixed then
+    FText := AText
+  else
+    FText := ConvertLineEndings(AText, FLineEnding);
   Inc(FVersion);
 end;
 

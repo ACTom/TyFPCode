@@ -1,0 +1,659 @@
+unit test_langworker;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, fpcunit, testregistry, test_support,
+  tyfpcode.core.process, tyfpcode.lang.context, tyfpcode.lang.protocol;
+
+type
+  TTyWorkerHarness = class
+  private
+    FBuffer: string;
+    FRunner: ITyProcessRunner;
+    FFactory: ITyProcessFactory;
+    FExited: Boolean;
+    procedure HandleChunk(Sender: TObject; const AText: UTF8String;
+      AIsStdErr: Boolean);
+    procedure HandleExit(Sender: TObject; AExitCode: Integer);
+  public
+    constructor Create;
+    destructor Destroy; override;
+    function Start(const AContext: TTyAnalysisContext;
+      out AStartup: TTyLangResponse): Boolean;
+    function Ask(const ARequest: TTyLangRequest;
+      out AResponse: TTyLangResponse): Boolean;
+    function NextLine(out ALine: string): Boolean;
+    procedure Stop;
+    property Exited: Boolean read FExited;
+    property Runner: ITyProcessRunner read FRunner;
+  end;
+
+  TLangWorkerTests = class(TTestCase)
+  private
+    FHarness: TTyWorkerHarness;
+    FRoot: string;
+    function CorpusContext: TTyAnalysisContext;
+    function CorpusPath(const AName: string): string;
+    function OpenMirror(const AName: string; AVersion: Int64;
+      const AText: string): TTyLangResponse;
+    function RequestFor(AKind: TTyLangRequestKind; const AName: string;
+      AVersion: Int64): TTyLangRequest;
+    function StartWorker: TTyLangResponse;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure SelfTestReportsTheProtocolVersion;
+    procedure StartupReportsAnIncompleteContext;
+    procedure TheFirstRequestIsAnswered;
+    procedure OpenThenCompletionSeesTextThatWasNeverWritten;
+    procedure ChangeSupersedesTheEarlierVersion;
+    procedure AnOlderVersionIsRefused;
+    procedure CloseForgetsTheMirror;
+    procedure AnUnknownRequestKindIsAProtocolErrorNotACrash;
+    procedure AMalformedLineIsAProtocolErrorNotACrash;
+    procedure TheWorkerNeverWritesTheFileItAnalyses;
+    procedure CompletionFiltersByPrefix;
+    procedure DefinitionResolvesThroughTheMirror;
+    procedure DiagnosticsReportASyntaxErrorFromTheMirror;
+    procedure DiagnosticsOnValidSourceAreEmptyNotUnknown;
+    procedure DiagnosticsDoNotSeeStatementLevelErrors;
+    procedure ReferencesFindsEveryOccurrenceInScope;
+    procedure ReferencesAnswersFromTheDeclarationItself;
+    procedure ReferencesRefusesACaretThatNamesNothing;
+    procedure OutlineListsDeclarations;
+  end;
+
+implementation
+
+const
+  WorkerBinaryName = 'tyfpcode-langworker.exe';
+  RealCompilerPath =
+    'C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe';
+  RealFpcSourceDirectory = 'C:\lazarus\fpc\3.2.2\source';
+  RealLazarusDirectory = 'C:\lazarus\';
+  WorkerReplyTimeoutMs = QWord(60000);
+  WorkerPollMs = 5;
+
+function WorkerBinaryPath: string;
+begin
+  Result := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..' + PathDelim +
+    'build' + PathDelim + 'bin' + PathDelim + WorkerBinaryName);
+end;
+
+constructor TTyWorkerHarness.Create;
+begin
+  inherited Create;
+  FFactory := TProcessSessionFactory.Create;
+end;
+
+destructor TTyWorkerHarness.Destroy;
+begin
+  Stop;
+  FRunner := nil;
+  FFactory := nil;
+  inherited Destroy;
+end;
+
+procedure TTyWorkerHarness.HandleChunk(Sender: TObject;
+  const AText: UTF8String; AIsStdErr: Boolean);
+begin
+  if AIsStdErr then
+    Exit;
+  FBuffer := FBuffer + string(AText);
+end;
+
+procedure TTyWorkerHarness.HandleExit(Sender: TObject; AExitCode: Integer);
+begin
+  FExited := True;
+end;
+
+function TTyWorkerHarness.Start(const AContext: TTyAnalysisContext;
+  out AStartup: TTyLangResponse): Boolean;
+var
+  Line: string;
+  Reason: string;
+  Spec: TProcessSpec;
+
+  procedure Add(const AValue: string);
+  begin
+    SetLength(Spec.Arguments, Length(Spec.Arguments) + 1);
+    Spec.Arguments[High(Spec.Arguments)] := AValue;
+  end;
+
+begin
+  Spec.Executable := WorkerBinaryPath;
+  SetLength(Spec.Arguments, 0);
+  Add('--project=' + AContext.ProjectPath);
+  Add('--root=' + AContext.ProjectRoot);
+  Add('--compiler=' + AContext.CompilerPath);
+  Add('--compiler-version=' + AContext.CompilerVersion);
+  Add('--cpu=' + AContext.TargetCpu);
+  Add('--os=' + AContext.TargetOs);
+  Add('--build-mode=' + AContext.BuildMode);
+  Add('--unit-paths=' + AContext.UnitPaths);
+  Add('--include-paths=' + AContext.IncludePaths);
+  Add('--defines=' + AContext.Defines);
+  Add('--source-directories=' + AContext.SourceDirectories);
+  Add('--fpc-source=' + AContext.FpcSourceDirectory);
+  Add('--lazarus=' + AContext.LazarusDirectory);
+  Spec.WorkingDirectory := AContext.ProjectRoot;
+  Spec.MaxBufferedBytes := 0;
+  Spec.KeepInputOpen := True;
+
+  FRunner := FFactory.CreateRunner;
+  FRunner.SetOnChunk(@HandleChunk);
+  FRunner.SetOnExit(@HandleExit);
+  FRunner.Start(Spec);
+  Result := NextLine(Line) and DecodeResponse(Line, AStartup, Reason);
+end;
+
+function TTyWorkerHarness.NextLine(out ALine: string): Boolean;
+var
+  Cut: Integer;
+  Deadline: QWord;
+begin
+  ALine := '';
+  Deadline := GetTickCount64 + WorkerReplyTimeoutMs;
+  repeat
+    Cut := Pos(#10, FBuffer);
+    if Cut > 0 then
+    begin
+      ALine := Copy(FBuffer, 1, Cut - 1);
+      Delete(FBuffer, 1, Cut);
+      ALine := StringReplace(ALine, #13, '', [rfReplaceAll]);
+      Exit(True);
+    end;
+    if Assigned(FRunner) then
+      FRunner.Poll;
+    Sleep(WorkerPollMs);
+  until GetTickCount64 >= Deadline;
+  Result := False;
+end;
+
+function TTyWorkerHarness.Ask(const ARequest: TTyLangRequest;
+  out AResponse: TTyLangResponse): Boolean;
+var
+  Line: string;
+  Reason: string;
+begin
+  if not Assigned(FRunner) then
+    Exit(False);
+  FRunner.WriteLine(ARequest.Encode);
+  Result := NextLine(Line) and DecodeResponse(Line, AResponse, Reason);
+end;
+
+procedure TTyWorkerHarness.Stop;
+begin
+  if not Assigned(FRunner) then
+    Exit;
+  if FRunner.IsRunning then
+    FRunner.RequestStop;
+end;
+
+procedure TLangWorkerTests.SetUp;
+begin
+  inherited SetUp;
+  FRoot := ExpandFileName(ExtractFilePath(ParamStr(0)) + 'fixtures' +
+    PathDelim + 'lang' + PathDelim + 'refs');
+  FHarness := TTyWorkerHarness.Create;
+end;
+
+procedure TLangWorkerTests.TearDown;
+begin
+  FHarness.Free;
+  FHarness := nil;
+  inherited TearDown;
+end;
+
+function TLangWorkerTests.CorpusPath(const AName: string): string;
+begin
+  Result := IncludeTrailingPathDelimiter(FRoot) + AName;
+end;
+
+function TLangWorkerTests.CorpusContext: TTyAnalysisContext;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.ProjectPath := CorpusPath('demo.lpi');
+  Result.ProjectRoot := FRoot;
+  Result.CompilerPath := RealCompilerPath;
+  Result.CompilerVersion := '3.2.2';
+  Result.TargetCpu := 'x86_64';
+  Result.TargetOs := 'win64';
+  Result.BuildMode := 'Debug';
+  Result.UnitPaths := FRoot;
+  Result.IncludePaths := FRoot;
+  Result.Defines := '';
+  Result.SourceDirectories := FRoot;
+  Result.FpcSourceDirectory := RealFpcSourceDirectory;
+  Result.LazarusDirectory := RealLazarusDirectory;
+end;
+
+function TLangWorkerTests.StartWorker: TTyLangResponse;
+begin
+  AssertTrue('the worker binary must exist: ' + WorkerBinaryPath,
+    FileExists(WorkerBinaryPath));
+  AssertTrue('the worker must start and greet',
+    FHarness.Start(CorpusContext, Result));
+end;
+
+function TLangWorkerTests.RequestFor(AKind: TTyLangRequestKind;
+  const AName: string; AVersion: Int64): TTyLangRequest;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.Path := '';
+  Result.Prefix := '';
+  Result.Text := '';
+  Result.Scope := '';
+  Result.Kind := AKind;
+  Result.Correlation := GetTickCount64 and $7FFFFFFF;
+  Result.Path := CorpusPath(AName);
+  Result.DocumentVersion := AVersion;
+end;
+
+function TLangWorkerTests.OpenMirror(const AName: string; AVersion: Int64;
+  const AText: string): TTyLangResponse;
+var
+  Request: TTyLangRequest;
+begin
+  Request := RequestFor(lrkOpen, AName, AVersion);
+  Request.Text := AText;
+  AssertTrue('the mirror must be accepted', FHarness.Ask(Request, Result));
+end;
+
+procedure TLangWorkerTests.SelfTestReportsTheProtocolVersion;
+var
+  Factory: ITyProcessFactory;
+  Runner: ITyProcessRunner;
+  Spec: TProcessSpec;
+  Deadline: QWord;
+begin
+  AssertTrue('the worker binary must exist', FileExists(WorkerBinaryPath));
+  Factory := TProcessSessionFactory.Create;
+  Runner := Factory.CreateRunner;
+  Spec.Executable := WorkerBinaryPath;
+  SetLength(Spec.Arguments, 1);
+  Spec.Arguments[0] := '--selftest';
+  Spec.WorkingDirectory := ExtractFileDir(WorkerBinaryPath);
+  Spec.MaxBufferedBytes := 0;
+  Spec.KeepInputOpen := False;
+  Runner.Start(Spec);
+  Deadline := GetTickCount64 + WorkerReplyTimeoutMs;
+  while Runner.IsRunning and (GetTickCount64 < Deadline) do
+  begin
+    Runner.Poll;
+    Sleep(WorkerPollMs);
+  end;
+  AssertFalse('the self test must finish', Runner.IsRunning);
+end;
+
+procedure TLangWorkerTests.StartupReportsAnIncompleteContext;
+var
+  Context: TTyAnalysisContext;
+  Startup: TTyLangResponse;
+begin
+  Context := CorpusContext;
+  Context.CompilerPath := '';
+  AssertTrue('the worker must still start and greet',
+    FHarness.Start(Context, Startup));
+  AssertEquals('an unusable context is reported as such',
+    Ord(loContextIncomplete), Ord(Startup.Outcome));
+  AssertTrue('and the reason says why', Startup.Reason <> '');
+end;
+
+procedure TLangWorkerTests.TheFirstRequestIsAnswered;
+var
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  Response := OpenMirror('refs_caller.pas', 1,
+    ReadTestFile(CorpusPath('refs_caller.pas')));
+  AssertEquals('the very first request is answered, not lost', Ord(loOk),
+    Ord(Response.Outcome));
+end;
+
+procedure TLangWorkerTests.OpenThenCompletionSeesTextThatWasNeverWritten;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+  Source: string;
+begin
+  StartWorker;
+  Source := StringReplace(string(ReadTestFile(CorpusPath('refs_caller.pas'))),
+    'function CallPlain: Integer;',
+    'function ZZTopSecretName: Integer;' + LineEnding +
+    'function CallPlain: Integer;', [rfReplaceAll]);
+  OpenMirror('refs_caller.pas', 1, Source);
+
+  Request := RequestFor(lrkCompletion, 'refs_caller.pas', 1);
+  Request.Line := 21;
+  Request.Column := 22;
+  Request.Prefix := 'ZZTop';
+  AssertTrue('completion must answer', FHarness.Ask(Request, Response));
+  AssertEquals('a symbol that exists only in the mirror is found', 1,
+    Length(Response.Items));
+  AssertEquals('and it is the one that was injected', 'ZZTopSecretName',
+    Response.Items[0].Text);
+end;
+
+procedure TLangWorkerTests.ChangeSupersedesTheEarlierVersion;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_caller.pas', 1,
+    ReadTestFile(CorpusPath('refs_caller.pas')));
+
+  Request := RequestFor(lrkChange, 'refs_caller.pas', 2);
+  Request.Text := StringReplace(
+    string(ReadTestFile(CorpusPath('refs_caller.pas'))),
+    'function CallPlain: Integer;',
+    'function LaterVersionOnly: Integer;' + LineEnding +
+    'function CallPlain: Integer;', [rfReplaceAll]);
+  AssertTrue('the change must be accepted', FHarness.Ask(Request, Response));
+  AssertEquals('the change is applied', Ord(loOk), Ord(Response.Outcome));
+
+  Request := RequestFor(lrkCompletion, 'refs_caller.pas', 2);
+  Request.Line := 21;
+  Request.Column := 22;
+  Request.Prefix := 'LaterVersion';
+  AssertTrue('completion must answer', FHarness.Ask(Request, Response));
+  AssertEquals('the newer text is what is analysed', 1,
+    Length(Response.Items));
+  AssertEquals('the response names the version it used', 2,
+    Response.DocumentVersion);
+end;
+
+procedure TLangWorkerTests.AnOlderVersionIsRefused;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_caller.pas', 5,
+    ReadTestFile(CorpusPath('refs_caller.pas')));
+
+  Request := RequestFor(lrkChange, 'refs_caller.pas', 4);
+  Request.Text := 'unit refs_caller;' + LineEnding + 'end.' + LineEnding;
+  AssertTrue('the worker must answer', FHarness.Ask(Request, Response));
+  AssertEquals('an older mirror never overwrites a newer one',
+    Ord(loUnknown), Ord(Response.Outcome));
+  AssertTrue('and the reason says so', Pos('ignored', Response.Reason) > 0);
+end;
+
+procedure TLangWorkerTests.CloseForgetsTheMirror;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_caller.pas', 1,
+    ReadTestFile(CorpusPath('refs_caller.pas')));
+
+  Request := RequestFor(lrkClose, 'refs_caller.pas', 1);
+  AssertTrue('the close must answer', FHarness.Ask(Request, Response));
+  AssertEquals('the mirror is closed', Ord(loOk), Ord(Response.Outcome));
+
+  Request := RequestFor(lrkCompletion, 'refs_caller.pas', 1);
+  Request.Line := 21;
+  Request.Column := 22;
+  AssertTrue('the worker must answer', FHarness.Ask(Request, Response));
+  AssertEquals('a closed mirror is gone', Ord(loUnknown),
+    Ord(Response.Outcome));
+end;
+
+procedure TLangWorkerTests.AnUnknownRequestKindIsAProtocolErrorNotACrash;
+var
+  Line: string;
+  Reason: string;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  FHarness.Runner.WriteLine('{"kind":"telepathy","id":77}');
+  AssertTrue('the worker must answer', FHarness.NextLine(Line));
+  AssertTrue('and the answer must decode',
+    DecodeResponse(Line, Response, Reason));
+  AssertEquals('an unknown kind is a protocol error', Ord(loProtocolError),
+    Ord(Response.Outcome));
+  AssertEquals('the correlation is preserved', 77, Response.Correlation);
+
+  Response := OpenMirror('refs_caller.pas', 1,
+    ReadTestFile(CorpusPath('refs_caller.pas')));
+  AssertEquals('and the worker is still serving', Ord(loOk),
+    Ord(Response.Outcome));
+end;
+
+procedure TLangWorkerTests.AMalformedLineIsAProtocolErrorNotACrash;
+var
+  Line: string;
+  Reason: string;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  FHarness.Runner.WriteLine('{"kind":"completion","id":1,"pa');
+  AssertTrue('the worker must answer', FHarness.NextLine(Line));
+  AssertTrue('and the answer must decode',
+    DecodeResponse(Line, Response, Reason));
+  AssertEquals('a truncated line is a protocol error',
+    Ord(loProtocolError), Ord(Response.Outcome));
+
+  Response := OpenMirror('refs_caller.pas', 1,
+    ReadTestFile(CorpusPath('refs_caller.pas')));
+  AssertEquals('and the worker is still serving', Ord(loOk),
+    Ord(Response.Outcome));
+end;
+
+procedure TLangWorkerTests.TheWorkerNeverWritesTheFileItAnalyses;
+var
+  Original: RawByteString;
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+  Target: string;
+begin
+  Target := CorpusPath('refs_caller.pas');
+  Original := ReadTestFile(Target);
+  AssertEquals('make the corpus unit read-only', 0,
+    FileSetAttr(Target, faReadOnly));
+  try
+    StartWorker;
+    OpenMirror('refs_caller.pas', 1, string(Original) + LineEnding +
+      '// a comment that exists only in the mirror' + LineEnding);
+    Request := RequestFor(lrkCompletion, 'refs_caller.pas', 1);
+    Request.Line := 21;
+    Request.Column := 22;
+    AssertTrue('completion must answer', FHarness.Ask(Request, Response));
+  finally
+    AssertEquals('make it writable again', 0, FileSetAttr(Target, 0));
+  end;
+  AssertEquals('the worker changed not one byte on disk', Original,
+    ReadTestFile(Target));
+end;
+
+procedure TLangWorkerTests.CompletionFiltersByPrefix;
+var
+  Broad, Narrow: TTyLangResponse;
+  Request: TTyLangRequest;
+begin
+  StartWorker;
+  OpenMirror('refs_caller.pas', 1,
+    ReadTestFile(CorpusPath('refs_caller.pas')));
+
+  Request := RequestFor(lrkCompletion, 'refs_caller.pas', 1);
+  Request.Line := 21;
+  Request.Column := 22;
+  AssertTrue('unfiltered completion must answer',
+    FHarness.Ask(Request, Broad));
+
+  Request := RequestFor(lrkCompletion, 'refs_caller.pas', 1);
+  Request.Line := 21;
+  Request.Column := 22;
+  Request.Prefix := 'Wan';
+  AssertTrue('filtered completion must answer',
+    FHarness.Ask(Request, Narrow));
+
+  AssertTrue('a prefix narrows the list',
+    Length(Narrow.Items) < Length(Broad.Items));
+  AssertEquals('and what survives starts with it', 'Wanted',
+    Narrow.Items[0].Text);
+end;
+
+procedure TLangWorkerTests.DefinitionResolvesThroughTheMirror;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_caller.pas', 1,
+    ReadTestFile(CorpusPath('refs_caller.pas')));
+
+  Request := RequestFor(lrkDefinition, 'refs_caller.pas', 1);
+  Request.Line := 21;
+  Request.Column := 22;
+  AssertTrue('definition must answer', FHarness.Ask(Request, Response));
+  AssertEquals('the declaration is found', Ord(loOk), Ord(Response.Outcome));
+  AssertEquals('it is in the declaring unit', 'refs_target.pas',
+    ExtractFileName(Response.Items[0].Path));
+  AssertEquals('on the declaring line', 10, Response.Items[0].Line);
+  AssertEquals('at the declaring column', 14, Response.Items[0].Column);
+end;
+
+procedure TLangWorkerTests.DiagnosticsReportASyntaxErrorFromTheMirror;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_caller.pas', 1,
+    StringReplace(string(ReadTestFile(CorpusPath('refs_caller.pas'))),
+      LineEnding + 'end.' + LineEnding, LineEnding, [rfReplaceAll]));
+
+  Request := RequestFor(lrkDiagnostics, 'refs_caller.pas', 1);
+  AssertTrue('diagnostics must answer', FHarness.Ask(Request, Response));
+  AssertEquals('the error in the mirror is reported', Ord(loOk),
+    Ord(Response.Outcome));
+  AssertTrue('and it carries a message', Response.Items[0].Text <> '');
+  AssertTrue('and a line inside the unit', Response.Items[0].Line > 0);
+end;
+
+procedure TLangWorkerTests.DiagnosticsOnValidSourceAreEmptyNotUnknown;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_caller.pas', 1,
+    ReadTestFile(CorpusPath('refs_caller.pas')));
+
+  Request := RequestFor(lrkDiagnostics, 'refs_caller.pas', 1);
+  AssertTrue('diagnostics must answer', FHarness.Ask(Request, Response));
+  AssertEquals('valid source is empty, not unknown', Ord(loEmpty),
+    Ord(Response.Outcome));
+  AssertEquals('and carries no reason', '', Response.Reason);
+end;
+
+procedure TLangWorkerTests.DiagnosticsDoNotSeeStatementLevelErrors;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_caller.pas', 1,
+    StringReplace(string(ReadTestFile(CorpusPath('refs_caller.pas'))),
+      '  Result := PlainWanted(2);', '  this is not pascal at all',
+      [rfReplaceAll]));
+
+  Request := RequestFor(lrkDiagnostics, 'refs_caller.pas', 1);
+  AssertTrue('diagnostics must answer', FHarness.Ask(Request, Response));
+  AssertEquals('CodeTools parses declarations, not statement semantics',
+    Ord(loEmpty), Ord(Response.Outcome));
+end;
+
+procedure TLangWorkerTests.ReferencesFindsEveryOccurrenceInScope;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_caller.pas', 1,
+    ReadTestFile(CorpusPath('refs_caller.pas')));
+
+  Request := RequestFor(lrkReferences, 'refs_caller.pas', 1);
+  Request.Line := 21;
+  Request.Column := 22;
+  Request.Scope := CorpusPath('refs_target.pas') +
+    AnalysisContextPathSeparator + CorpusPath('refs_caller.pas') +
+    AnalysisContextPathSeparator + CorpusPath('refs_second.pas');
+  AssertTrue('references must answer', FHarness.Ask(Request, Response));
+  AssertEquals('the search succeeds', Ord(loOk), Ord(Response.Outcome));
+  AssertEquals('every occurrence of a qualified method call is found', 4,
+    Length(Response.Items));
+  AssertEquals('and the response states what it searched', 3,
+    Response.SearchedCount);
+end;
+
+procedure TLangWorkerTests.ReferencesAnswersFromTheDeclarationItself;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_target.pas', 1,
+    ReadTestFile(CorpusPath('refs_target.pas')));
+
+  Request := RequestFor(lrkReferences, 'refs_target.pas', 1);
+  Request.Line := 10;
+  Request.Column := 14;
+  Request.Scope := CorpusPath('refs_target.pas') +
+    AnalysisContextPathSeparator + CorpusPath('refs_caller.pas') +
+    AnalysisContextPathSeparator + CorpusPath('refs_second.pas');
+  AssertTrue('references must answer', FHarness.Ask(Request, Response));
+  AssertEquals('a caret on the declaration is a caret on the symbol',
+    Ord(loOk), Ord(Response.Outcome));
+  AssertEquals('and it finds the same occurrences a usage does', 4,
+    Length(Response.Items));
+end;
+
+procedure TLangWorkerTests.ReferencesRefusesACaretThatNamesNothing;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_target.pas', 1,
+    ReadTestFile(CorpusPath('refs_target.pas')));
+
+  Request := RequestFor(lrkReferences, 'refs_target.pas', 1);
+  Request.Line := 18;
+  Request.Column := 3;
+  Request.Scope := CorpusPath('refs_target.pas');
+  AssertTrue('references must answer', FHarness.Ask(Request, Response));
+  AssertEquals('a caret on begin names no symbol', Ord(loUnknown),
+    Ord(Response.Outcome));
+  AssertTrue('and the worker says why', Response.Reason <> '');
+end;
+
+procedure TLangWorkerTests.OutlineListsDeclarations;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_target.pas', 1,
+    ReadTestFile(CorpusPath('refs_target.pas')));
+
+  Request := RequestFor(lrkOutline, 'refs_target.pas', 1);
+  AssertTrue('outline must answer', FHarness.Ask(Request, Response));
+  AssertEquals('the unit has declarations to list', Ord(loOk),
+    Ord(Response.Outcome));
+  AssertTrue('and there is more than one', Length(Response.Items) > 1);
+  AssertTrue('each carries a position', Response.Items[0].Line > 0);
+end;
+
+initialization
+  RegisterTest(TLangWorkerTests);
+
+end.

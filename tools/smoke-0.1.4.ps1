@@ -96,7 +96,7 @@ $smokeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('tyfpcode smoke ' + [g
 New-Item -ItemType Directory -Force $smokeRoot | Out-Null
 Push-Location $repoRoot
 try {
-    $progressPath = Join-Path $repoRoot 'docs/status/0.1.3-progress.md'
+    $progressPath = Join-Path $repoRoot 'docs/status/0.1.4-progress.md'
     $recordedTestCount = Get-TyFPCodeRecordedTestCount -ProgressPath $progressPath
     Write-Output "Smoke baseline: the recorded test count is $recordedTestCount."
 
@@ -223,10 +223,23 @@ try {
     Assert-TyFPCodeSmoke -Condition ($diagnosticColumn -gt 0) -Message "the broken diagnostic names column $diagnosticColumn"
     Write-Output "Smoke diagnostic: $diagnosticFile($diagnosticLine,$diagnosticColumn) $diagnosticSeverity"
 
+    $workerPath = Join-Path $repoRoot 'build/bin/tyfpcode-langworker.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $workerPath -PathType Leaf) -Message "the language worker binary is missing: $workerPath"
+    Write-Output 'Smoke build: the language worker binary is present.'
+
+    $leaks = @()
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+        $productText = Get-Content -Raw -LiteralPath $productFile.FullName
+        if ($productText -match '(?im)^\s*uses\b[\s\S]{0,2000}?\bCodeTool') {
+            $leaks += $productFile.FullName
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($leaks.Count -eq 0) -Message ("CodeTools must stay inside worker/: " + ($leaks -join ', '))
+    Write-Output 'Smoke boundary: no unit under src/ or app/ names CodeTools.'
     Write-Output ''
     Write-Output "Automated smoke passed for $reportedVersion with $reportedTestCount tests."
     Write-Output ''
-    Write-Output 'Manual Golden Journey checklist - record evidence in docs/acceptance/0.1.3.md:'
+    Write-Output 'Manual Golden Journey checklist - record evidence in docs/acceptance/0.1.4.md:'
     Write-Output '   1. the application opens as a TTyForm'
     Write-Output '   2. an .lpr opens in ATSynEdit'
     Write-Output '   3. a supported save preserves encoding and line endings'
@@ -240,7 +253,7 @@ try {
     Write-Output '      exactly one TATSynEdit - the Code View'
     Write-Output '  10. the dependency checkouts retain their pre-existing status'
     Write-Output '  11. NOTICE.md covers every linked work and states the combined-work conclusion'
-    Write-Output '  12. every finding in docs/status/0.1.3-progress.md carries a disposition'
+    Write-Output '  12. every finding in docs/status/0.1.4-progress.md carries a disposition'
     Write-Output '  13. the workbench opens into a Start Center that is visible without any action'
     Write-Output '  14. the Start Center renders only entries that work today, plus Toolchain Health'
     Write-Output '  15. with no compiler reachable at all, the workbench still opens and a .pas file'
@@ -269,11 +282,23 @@ try {
     Write-Output '  31. a malformed .lpi reports and leaves the Workspace usable'
     Write-Output '  32. opening a .lpi from the command line works'
     Write-Output '  33. closing the window three times never crashes'
+    Write-Output '  34. the Outline lists the active document's declarations and follows a'
+    Write-Output '      document switch without being asked'
+    Write-Output '  35. completion opens at the caret on Ctrl+J or Ctrl+Space, offers the scope's'
+    Write-Output '      own members before inherited ones, and filters by what is already typed'
+    Write-Output '  36. accepting a completion inserts only the part not yet typed, and the key'
+    Write-Output '      that accepted it never reaches the editor'
+    Write-Output '  37. the popup dismisses without inserting anything when focus leaves it'
+    Write-Output '  38. Definition navigates to a declaration in another unit of the Project'
+    Write-Output '  39. References lists every occurrence across the Project, not only the open file'
+    Write-Output '  40. the worker is a separate process, and killing it degrades the language'
+    Write-Output '      features without disturbing the editor'
+    Write-Output '  41. no language request blocks the window; typing stays responsive throughout'
     Write-Output ''
     Write-Output 'Golden Journey 2 no-op round trip (spec 30.3) - drive it with:'
-    Write-Output '  tools\\roundtrip-0.1.3.ps1 -Mode Prepare'
+    Write-Output '  tools\\roundtrip-lpi.ps1 -Mode Prepare'
     Write-Output '  ...open the staged build_modes.lpi, change nothing, Save All, close...'
-    Write-Output '  tools\\roundtrip-0.1.3.ps1 -Mode Compare'
+    Write-Output '  tools\\roundtrip-lpi.ps1 -Mode Compare'
     exit 0
 }
 finally {

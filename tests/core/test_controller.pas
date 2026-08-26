@@ -107,6 +107,7 @@ type
     FStartFailure: string;
     FStartCount: Integer;
     FStopRequests: Integer;
+    FWritten: TStringList;
   public
     constructor Create;
     destructor Destroy; override;
@@ -117,6 +118,7 @@ type
     procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
     procedure SetOnExit(AOnExit: TProcessExitEvent);
     procedure Start(const ASpec: TProcessSpec);
+    procedure WriteLine(const AText: string);
     procedure ExceedTheStopDeadlineAfter(APolls: Integer);
     procedure FailNextStart(const AMessage: string);
     procedure IgnoreStopRequests;
@@ -126,6 +128,7 @@ type
     property Spec: TProcessSpec read FSpec;
     property StartCount: Integer read FStartCount;
     property StopRequests: Integer read FStopRequests;
+    property Written: TStringList read FWritten;
   end;
 
   TFakeProcessFactory = class(TInterfacedObject, ITyProcessFactory)
@@ -199,6 +202,12 @@ type
     procedure BuildWithoutAProjectStillUsesTheDirectPlanner;
     procedure BuildWithAProjectUsesLazBuild;
     procedure BuildWithAProjectRefusesWithoutLazBuild;
+    procedure LanguageIsUnavailableWithoutAProject;
+    procedure OpeningAProjectStartsTheLanguageWorker;
+    procedure NoLanguageRequestIsIssuedWithoutAProject;
+    procedure OpeningADocumentMirrorsItToTheWorker;
+    procedure EditingADocumentSendsAVersionedChange;
+    procedure ClosingAProjectStopsAnalysing;
     procedure RunIsOfferedForABuiltProjectWithNoDocumentOpen;
     procedure RunIsRefusedWhileAProjectUnitIsModified;
     procedure StatusNamesTheProjectAndItsBuildMode;
@@ -254,6 +263,7 @@ const
   FakeLazBuildPath = 'C:\fake\lazbuild.exe';
   ProductVersionForTests = '0.1.0.99';
   PrimaryConfigPathForTests = 'C:\fake\lazarus-config';
+  FakeWorkerPathForTests = 'C:\fake\tyfpcode-langworker.exe';
 
 constructor TFakeOutputSurface.Create;
 begin
@@ -456,12 +466,19 @@ constructor TFakeProcessRunner.Create;
 begin
   inherited Create;
   FChunks := TStringList.Create;
+  FWritten := TStringList.Create;
 end;
 
 destructor TFakeProcessRunner.Destroy;
 begin
   FChunks.Free;
+  FWritten.Free;
   inherited Destroy;
+end;
+
+procedure TFakeProcessRunner.WriteLine(const AText: string);
+begin
+  FWritten.Add(AText);
 end;
 
 function TFakeProcessRunner.IsRunning: Boolean;
@@ -624,7 +641,7 @@ begin
   FOutputView := TTyOutputView.Create(FOutputSurfaceRef);
   FController := TAppController.Create(EditorView, FOutputView, FDialogsRef,
     FToolchainsRef, FProcessesRef, ProductVersionForTests,
-    PrimaryConfigPathForTests);
+    PrimaryConfigPathForTests, FakeWorkerPathForTests);
 end;
 
 procedure TControllerTests.TearDown;
@@ -1338,6 +1355,96 @@ begin
     FController.Build);
   AssertTrue('the refusal names lazbuild',
     Pos('lazbuild', LowerCase(FDialogs.Messages.Text)) > 0);
+end;
+
+function LanguageWrites(AFactory: TFakeProcessFactory;
+  const AKind: string): Integer;
+var
+  Index: Integer;
+begin
+  Result := 0;
+  if not Assigned(AFactory.LastRunner) then
+    Exit;
+  for Index := 0 to AFactory.LastRunner.Written.Count - 1 do
+    if Pos('"kind" : "' + AKind + '"',
+      AFactory.LastRunner.Written[Index]) > 0 then
+      Inc(Result);
+end;
+
+procedure TControllerTests.LanguageIsUnavailableWithoutAProject;
+var
+  Reason: string;
+begin
+  AssertFalse('no project means no Pascal analysis',
+    FController.LanguageAvailable(Reason));
+  AssertEquals('and the reason says so', AppMessageLanguageNeedsProject,
+    Reason);
+end;
+
+procedure TControllerTests.OpeningAProjectStartsTheLanguageWorker;
+var
+  Reason: string;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('a project makes Pascal analysis available',
+    FController.LanguageAvailable(Reason));
+  AssertEquals('and there is nothing to explain', '', Reason);
+end;
+
+procedure TControllerTests.NoLanguageRequestIsIssuedWithoutAProject;
+var
+  Path: string;
+begin
+  Path := WriteSource('solo.pas', 'unit solo;'#13#10'end.'#13#10);
+  AssertTrue('solo.pas must open', FController.OpenFile(Path));
+  FDialogs.Messages.Clear;
+  AssertFalse('go to definition is refused without a project',
+    FController.GoToDefinition(1, 1));
+  AssertTrue('and it says why',
+    Pos(AppMessageLanguageNeedsProject, FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.OpeningADocumentMirrorsItToTheWorker;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('a project unit must open',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FController.Poll;
+  AssertTrue('the document reaches the worker as a mirror',
+    LanguageWrites(FProcesses, 'open') +
+    LanguageWrites(FProcesses, 'change') > 0);
+end;
+
+procedure TControllerTests.EditingADocumentSendsAVersionedChange;
+var
+  Before: Integer;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('a project unit must open',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FController.Poll;
+  Before := LanguageWrites(FProcesses, 'change');
+
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+  FController.Poll;
+  AssertTrue('an edit sends a fresh mirror',
+    LanguageWrites(FProcesses, 'change') > Before);
+end;
+
+procedure TControllerTests.ClosingAProjectStopsAnalysing;
+var
+  Reason: string;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('analysis is available', FController.LanguageAvailable(Reason));
+  FController.CloseProject;
+  AssertFalse('closing the project ends analysis',
+    FController.LanguageAvailable(Reason));
+  AssertEquals('the outline is cleared too', 0, Length(FController.Outline));
 end;
 
 procedure TControllerTests.RunIsOfferedForABuiltProjectWithNoDocumentOpen;

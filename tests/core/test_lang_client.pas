@@ -1,0 +1,305 @@
+unit test_lang_client;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, fpcunit, testregistry, test_controller,
+  tyfpcode.core.process, tyfpcode.lang.client, tyfpcode.lang.context,
+  tyfpcode.lang.protocol;
+
+type
+  TLangClientTests = class(TTestCase)
+  private
+    FClient: TTyLanguageClient;
+    FProcesses: TFakeProcessFactory;
+    FProcessesRef: ITyProcessFactory;
+    FReceived: TStringList;
+    FReceivedKinds: TStringList;
+    FReceivedOutcomes: TStringList;
+    function LastWritten: string;
+    function SampleContext: TTyAnalysisContext;
+    function WrittenCount: Integer;
+    procedure HandleResponse(Sender: TObject; AKind: TTyLangRequestKind;
+      const AResponse: TTyLangResponse);
+    procedure Reply(ACorrelation: Int64; AOutcome: TTyLangOutcome);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure NoRequestIsIssuedWithoutACompleteContext;
+    procedure TheFirstRequestReachesTheWorker;
+    procedure ARequestCarriesAFreshCorrelationId;
+    procedure AResponseIsRoutedToItsRequester;
+    procedure AResponseCarriesTheKindThatAskedForIt;
+    procedure AResponseForASupersededVersionIsDropped;
+    procedure AResponseWithAnUnknownIdIsDiscardedNotDispatched;
+    procedure PartialLinesAreBufferedUntilComplete;
+    procedure PollNeverBlocksWhenTheWorkerIsSilent;
+    procedure AWorkerThatDiesIsRestartedOnTheNextRequest;
+    procedure ARestartedWorkerIsResentEveryOpenMirror;
+    procedure ClosingADocumentForgetsItsMirror;
+    procedure ChangingADocumentAdvancesItsVersion;
+  end;
+
+implementation
+
+const
+  FakeWorkerPath = 'C:\fake\tyfpcode-langworker.exe';
+
+procedure TLangClientTests.SetUp;
+begin
+  inherited SetUp;
+  FProcesses := TFakeProcessFactory.Create;
+  FProcessesRef := FProcesses;
+  FReceived := TStringList.Create;
+  FReceivedOutcomes := TStringList.Create;
+  FReceivedKinds := TStringList.Create;
+  FClient := TTyLanguageClient.Create(FProcessesRef, FakeWorkerPath);
+  FClient.OnResponse := @HandleResponse;
+  FClient.SetContext(SampleContext);
+end;
+
+procedure TLangClientTests.TearDown;
+begin
+  FClient.Free;
+  FClient := nil;
+  FReceivedKinds.Free;
+  FReceivedOutcomes.Free;
+  FReceived.Free;
+  FProcessesRef := nil;
+  FProcesses := nil;
+  inherited TearDown;
+end;
+
+function TLangClientTests.SampleContext: TTyAnalysisContext;
+begin
+  FillChar(Result, SizeOf(Result), 0);
+  Result.ProjectPath := 'C:\fake\demo.lpi';
+  Result.ProjectRoot := ExtractFileDir(ParamStr(0));
+  Result.CompilerPath := 'C:\fake\fpc.exe';
+  Result.CompilerVersion := '3.2.2';
+  Result.TargetCpu := 'x86_64';
+  Result.TargetOs := 'win64';
+  Result.BuildMode := 'Debug';
+  Result.UnitPaths := ExtractFileDir(ParamStr(0));
+  Result.IncludePaths := ExtractFileDir(ParamStr(0));
+  Result.Defines := '';
+  Result.SourceDirectories := ExtractFileDir(ParamStr(0));
+end;
+
+procedure TLangClientTests.HandleResponse(Sender: TObject;
+  AKind: TTyLangRequestKind; const AResponse: TTyLangResponse);
+begin
+  FReceived.Add(IntToStr(AResponse.Correlation));
+  FReceivedKinds.Add(RequestKindName(AKind));
+  FReceivedOutcomes.Add(OutcomeName(AResponse.Outcome));
+end;
+
+function TLangClientTests.WrittenCount: Integer;
+begin
+  Result := 0;
+  if Assigned(FProcesses.LastRunner) then
+    Result := FProcesses.LastRunner.Written.Count;
+end;
+
+function TLangClientTests.LastWritten: string;
+begin
+  Result := '';
+  if WrittenCount > 0 then
+    Result := FProcesses.LastRunner.Written[WrittenCount - 1];
+end;
+
+procedure TLangClientTests.Reply(ACorrelation: Int64;
+  AOutcome: TTyLangOutcome);
+var
+  Response: TTyLangResponse;
+begin
+  FillChar(Response, SizeOf(Response), 0);
+  Response.Items := nil;
+  Response.Reason := '';
+  Response.Correlation := ACorrelation;
+  Response.Outcome := AOutcome;
+  FProcesses.LastRunner.QueueChunk(UTF8String(Response.Encode + #10));
+  FClient.Poll;
+end;
+
+procedure TLangClientTests.NoRequestIsIssuedWithoutACompleteContext;
+var
+  Context: TTyAnalysisContext;
+begin
+  Context := SampleContext;
+  Context.CompilerPath := '';
+  FClient.SetContext(Context);
+  AssertEquals('an incomplete context issues nothing', 0,
+    FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;'));
+  AssertFalse('and starts no worker', FClient.IsRunning);
+end;
+
+procedure TLangClientTests.TheFirstRequestReachesTheWorker;
+var
+  Correlation: Int64;
+begin
+  Correlation := FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  AssertTrue('the first request is issued', Correlation > 0);
+  AssertEquals('and exactly one line reaches the worker', 1, WrittenCount);
+  AssertTrue('and it is the open', Pos('"kind" : "open"', LastWritten) > 0);
+end;
+
+procedure TLangClientTests.ARequestCarriesAFreshCorrelationId;
+var
+  First, Second: Int64;
+begin
+  First := FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  Second := FClient.RequestAt(lrkCompletion, 'C:\fake\unit1.pas', 1, 1,
+    '', '');
+  AssertTrue('both requests are issued', (First > 0) and (Second > 0));
+  AssertTrue('and their ids differ', First <> Second);
+end;
+
+procedure TLangClientTests.AResponseIsRoutedToItsRequester;
+var
+  Correlation: Int64;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  Correlation := FClient.RequestAt(lrkCompletion, 'C:\fake\unit1.pas', 1, 1,
+    '', '');
+  Reply(Correlation, loOk);
+  AssertEquals('exactly one response is dispatched', 1, FReceived.Count);
+  AssertEquals('and it is the one asked for', IntToStr(Correlation),
+    FReceived[0]);
+end;
+
+procedure TLangClientTests.AResponseCarriesTheKindThatAskedForIt;
+var
+  Correlation: Int64;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  Correlation := FClient.RequestAt(lrkOutline, 'C:\fake\unit1.pas', 1, 1,
+    '', '');
+  Reply(Correlation, loOk);
+  AssertEquals('one response is dispatched', 1, FReceivedKinds.Count);
+  AssertEquals('and it knows which request it answers', 'outline',
+    FReceivedKinds[0]);
+end;
+
+procedure TLangClientTests.AResponseForASupersededVersionIsDropped;
+var
+  Correlation: Int64;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  Correlation := FClient.RequestAt(lrkCompletion, 'C:\fake\unit1.pas', 1, 1,
+    '', '');
+  FClient.ChangeDocument('C:\fake\unit1.pas', 2, 'unit unit1; // edited');
+  Reply(Correlation, loOk);
+  AssertEquals('a result for the old version never reaches the caller', 0,
+    FReceived.Count);
+  AssertEquals('and it is counted as dropped', 1, FClient.DroppedStale);
+end;
+
+procedure TLangClientTests.AResponseWithAnUnknownIdIsDiscardedNotDispatched;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  Reply(987654, loOk);
+  AssertEquals('an unrecognised id is discarded', 0, FReceived.Count);
+  AssertEquals('and is not counted as stale', 0, FClient.DroppedStale);
+end;
+
+procedure TLangClientTests.PartialLinesAreBufferedUntilComplete;
+var
+  Correlation: Int64;
+  Encoded: string;
+  Response: TTyLangResponse;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  Correlation := FClient.RequestAt(lrkCompletion, 'C:\fake\unit1.pas', 1, 1,
+    '', '');
+  FillChar(Response, SizeOf(Response), 0);
+  Response.Items := nil;
+  Response.Reason := '';
+  Response.Correlation := Correlation;
+  Response.Outcome := loOk;
+  Encoded := Response.Encode;
+
+  FProcesses.LastRunner.QueueChunk(
+    UTF8String(Copy(Encoded, 1, Length(Encoded) div 2)));
+  FClient.Poll;
+  AssertEquals('half a line dispatches nothing', 0, FReceived.Count);
+
+  FProcesses.LastRunner.QueueChunk(UTF8String(
+    Copy(Encoded, Length(Encoded) div 2 + 1, Length(Encoded)) + #10));
+  FClient.Poll;
+  AssertEquals('the completed line dispatches once', 1, FReceived.Count);
+end;
+
+procedure TLangClientTests.PollNeverBlocksWhenTheWorkerIsSilent;
+var
+  Index: Integer;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  for Index := 1 to 50 do
+    FClient.Poll;
+  AssertEquals('a silent worker dispatches nothing', 0, FReceived.Count);
+end;
+
+procedure TLangClientTests.AWorkerThatDiesIsRestartedOnTheNextRequest;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  AssertEquals('no restart yet', 0, FClient.Restarts);
+
+  FProcesses.LastRunner.QueueExit(1);
+  FClient.Poll;
+
+  FClient.RequestAt(lrkCompletion, 'C:\fake\unit1.pas', 1, 1, '', '');
+  AssertEquals('the next request restarts the worker', 1, FClient.Restarts);
+  AssertTrue('and the client is running again', FClient.IsRunning);
+end;
+
+procedure TLangClientTests.ARestartedWorkerIsResentEveryOpenMirror;
+var
+  Index: Integer;
+  Opens: Integer;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  FClient.OpenDocument('C:\fake\unit2.pas', 1, 'unit unit2;');
+  AssertEquals('two mirrors are held', 2, FClient.MirrorCount);
+
+  FProcesses.LastRunner.QueueExit(1);
+  FClient.Poll;
+  FClient.RequestAt(lrkCompletion, 'C:\fake\unit1.pas', 1, 1, '', '');
+
+  Opens := 0;
+  for Index := 0 to FProcesses.LastRunner.Written.Count - 1 do
+    if Pos('"kind" : "open"', FProcesses.LastRunner.Written[Index]) > 0 then
+      Inc(Opens);
+  AssertEquals('a restarted worker is told about every open document', 2,
+    Opens);
+end;
+
+procedure TLangClientTests.ClosingADocumentForgetsItsMirror;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  AssertEquals('one mirror is held', 1, FClient.MirrorCount);
+  FClient.CloseDocument('C:\fake\unit1.pas');
+  AssertEquals('and it is forgotten', 0, FClient.MirrorCount);
+  AssertTrue('the close reached the worker',
+    Pos('"kind" : "close"', LastWritten) > 0);
+end;
+
+procedure TLangClientTests.ChangingADocumentAdvancesItsVersion;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  AssertEquals('the opened version is recorded', 1,
+    FClient.CurrentVersion('C:\fake\unit1.pas'));
+  FClient.ChangeDocument('C:\fake\unit1.pas', 7, 'unit unit1; // later');
+  AssertEquals('a change advances it', 7,
+    FClient.CurrentVersion('C:\fake\unit1.pas'));
+  AssertTrue('and the change reached the worker',
+    Pos('"kind" : "change"', LastWritten) > 0);
+end;
+
+initialization
+  RegisterTest(TLangClientTests);
+
+end.

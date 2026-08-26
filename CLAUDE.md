@@ -10,14 +10,25 @@ questions to sections so you do not have to read the spec end to end.
 FPC, navigate a diagnostic, run and stop. Its acceptance record is `docs/acceptance/0.1.0.md`
 and its full history — 47 rulings, findings F1–F32 — is `docs/status/0.1.0-progress.md`.
 
+`0.1.4.x` is **complete and merged**, and is Golden Journey 3 — the daily Pascal code loop:
+an Outline of the active unit, completion at the caret, go to definition across units, find
+references across the Project, and diagnostics from unsaved text, all computed by CodeTools in a
+**separate `tyfpcode-langworker.exe` process** that the Workbench restarts if it dies. Its plan is
+`docs/superpowers/plans/2026-08-26-tyfpcode-0.1.4-language-worker.md` (14 tasks), its acceptance
+record is `docs/acceptance/0.1.4.md` (accepted artifact `0.1.4.10`, 452 tests), and its durable
+record is `docs/status/0.1.4-progress.md` — rulings 86a-88, findings F80-F97. **Three artifacts were
+rejected by their own manual passes, and `0.1.4.5` was green at 450 tests while not one of the five
+capabilities reached the user** — the mirror that feeds all of them was never sent, because a fresh
+Document's version is `0` and so is an unused cache slot. Read that record before starting anything.
+
 `0.1.3.x` is **complete and merged**, and is Golden Journey 2: open a real Lazarus `.lpi`
 losslessly, list the files it declares, build it with `lazbuild`, navigate a diagnostic into
 whichever unit produced it, and hand the project file back byte for byte. Its plan is
 `docs/superpowers/plans/2026-08-26-tyfpcode-0.1.3-lazarus-project.md` (14 tasks), its acceptance
 record is `docs/acceptance/0.1.3.md` (accepted artifact `0.1.3.5`, 382 tests), and its durable
-record is `docs/status/0.1.3-progress.md` 鈥?rulings 70-77, findings F67-F79. **Four artifact
+record is `docs/status/0.1.3-progress.md` — rulings 70-77, findings F67-F79. **Four artifact
 numbers were spent before one was accepted, and `0.1.3.4` was rejected by its own manual pass with
-a green 380-test gate** 鈥?including a defect that made the headline feature unreachable from the
+a green 380-test gate** — including a defect that made the headline feature unreachable from the
 Open button. Read that record before starting anything.
 
 `0.1.2.x` is **complete and merged** (`033b3ac`), and is the Documents half of
@@ -75,8 +86,8 @@ tools\bootstrap-dependencies.ps1   # resolve and register pinned dependencies
 tools\build.ps1                    # allocate a Build number, then lazbuild the app
 tools\test.ps1                     # lazbuild and run the FPCUnit suite
 tools\prepare-version.ps1          # allocate a Build number only (build.ps1 calls it)
-tools\smoke-0.1.3.ps1              # the whole 0.1.3.x gate; allocates a Build number
-tools\roundtrip-0.1.3.ps1          # -Mode Prepare / -Mode Compare: the spec 30.3 no-op round trip
+tools\smoke-0.1.4.ps1              # the whole 0.1.4.x gate; allocates a Build number
+tools\roundtrip-lpi.ps1            # -Mode Prepare / -Mode Compare: the spec 30.3 no-op round trip
 tools\make-lpi-fixtures.ps1        # regenerate the G0-A .lpi corpus byte for byte
 ```
 
@@ -141,9 +152,11 @@ src/core/     document, document store, workspace identity, session, recovery jo
               version
 src/build/    compiler diagnostics parser, direct-FPC build planner, lazbuild planner
 src/lazarus/  .lpi reader (original bytes + DOM, never a writer) and its projection into a Project
+src/lang/     Analysis Context record and its builder, the line protocol, the language client
+worker/       tyfpcode-langworker.lpr and its engine + mirror set — the ONLY place CodeTools is named
 src/run/      local run planner (consumed by TAppController.Run since Task 10)
-src/ui/       editor view (ATSynEdit <-> document), output view, Start Center view and
-              Recovery Center view (TTyMemo)
+src/ui/       editor view (ATSynEdit <-> document), output view, Start Center view,
+              Recovery Center view, Project Explorer and Outline view (TTyMemo)
 src/app/      TAppController — Open/Save/Build orchestration and its seams; Start Center model;
               Recovery Center model
 tests/core/   FPCUnit suites          tests/scripts/  PowerShell suites
@@ -166,6 +179,19 @@ never modify them.
 `ITyProcessFactory` and `TProcessSessionFactory` moved there in `0.1.1.x` so `src/core` units —
 discovery, above all — can reach a real runner without depending on `src/app`. `tyfpcode.core.process`
 names no other `tyfpcode.*` unit at all; keep it that way.
+
+**CodeTools is named only under `worker/`, and the gate enforces it.** `tools/smoke-0.1.4.ps1`
+greps `src/` and `app/` and fails the build if any unit there names a CodeTools unit. This is an
+architectural boundary — it is what makes the worker replaceable and the Workbench headlessly
+testable — **and a licence boundary**: CodeTools is plain GPL-2-or-later with no linking exception,
+unlike every other Lazarus work here, so it must stay out of `tyfpcode.exe`. F80. `src/lang/`
+carries the protocol and the client and knows nothing about CodeTools; `TTyAnalysisContext` is a
+plain record in its own unit precisely so the worker can link it without linking `src/core`.
+
+**Nothing waits for the worker.** Every request is issued with a correlation id and the Document
+version, answered on the poll tick, and dropped if a newer version has superseded it. A response
+carries the kind that asked for it — remembering the last kind sent misroutes the moment two
+requests are in flight, which the outline refresh guarantees. F90.
 
 **Pascal**
 
@@ -311,6 +337,8 @@ worth knowing before you write UI code:
   each project file gained `;../src/lazarus`, and `<Units Count>` moved 32 to 38. Note the entry
   numbering while you are there — `Count="32"` covers `Unit0`..`Unit31`, so the entry that takes it
   to 33 is `<Unit32>`.
+  `0.1.4.x` added `;../src/lang` to both and `;../worker` to the tests project only — the
+  application must **never** see `worker/`, which is what keeps CodeTools out of `tyfpcode.exe`.
   **A suite registered in neither `tests/tyfpcode.tests.lpr` nor `tests/tyfpcode.tests.lpi` never
   links, never runs, and the suite still reports green.** Watch the reported test count across a
   task: an unchanged count after adding a suite means it was never registered.
@@ -327,18 +355,20 @@ frees the Start Center model and view, the recovery view and model, the journal,
 finder, the settings, the registry, and the Workspace last, because the session and the journal
 were constructed from its state directory.
 
-**Eight command buttons are live.** The form owns a `TAppController` and a
+**Eleven command buttons are live.** The form owns a `TAppController` and a
   `TTyStartCenterModel`, and one 50 ms `TTimer` drives both `Poll`s plus the recovery journal.
-  Open/Save/Build/Run/Stop/Start Center/Bind Toolchain/Find all delegate. `Run` needs a build that
+  Open/Save/Build/Run/Stop/Start Center/Bind Toolchain/Find and, since `0.1.4.x`,
+  Complete/Definition/References all delegate. `Run` needs a build that
   succeeded, and then **two different staleness rules**: with no Project open it needs
   `Document.Version = BuiltVersion`; with a Project open it needs no declared unit to be modified,
   because the build is of files on disk rather than of the active Document. `Stop` is offered
   during a Build as well as a Run, because `aosBuilding` is otherwise left only by an observed exit.
   The first seven were driven by hand against a real window for `0.1.1.x` and are recorded in
   `docs/acceptance/0.1.1.md`.
-  The form constructs exactly one `TATSynEdit` (the Code View) and exactly **four** `TTyMemo`s —
-  Output/Problems, the Start Center, the Recovery Center and, since `0.1.3.x`, the Project
-  Explorer — which `tests/integration/test_mainform_startcenter.pas` asserts. **One `TATSynEdit`
+  The form constructs exactly one `TATSynEdit` (the Code View) and exactly **five** `TTyMemo`s —
+  Output/Problems, the Start Center, the Recovery Center, the Project Explorer and, since
+  `0.1.4.x`, the Outline — which `tests/integration/test_mainform_startcenter.pas` asserts. The
+  completion popup is a `TListBox` on a `TTyPanel`, deliberately not an editor. **One `TATSynEdit`
   with several Documents open is this increment's standing evidence that G0-B has not quietly been
   retired; changing that assertion is a Gate 0 event, not a test update.**
 - **Hiding the Start Center belongs to the form, not to the controller.** `TAppController` knows
@@ -395,11 +425,10 @@ were constructed from its state directory.
 
 ## How we work
 
-The last plan was `docs/superpowers/plans/2026-08-25-tyfpcode-0.1.2-editor-session.md` —
-14 tasks, executed one at a time under `superpowers:subagent-driven-development`. It has been
-reconciled with what was actually delivered, so its listings compile and its counts are real;
-61 divergences were corrected after the fact, which is itself worth knowing before trusting a plan
-mid-flight. **`0.1.4.x` needs its own dated, version-named plan before any work starts.**
+The last plan was `docs/superpowers/plans/2026-08-26-tyfpcode-0.1.4-language-worker.md` —
+14 tasks. Its Task 2 is worth reading as a method: it was deliberately placed *before* the feature
+that depends on it, and it overturned a pre-planning conclusion that had been reached with the wrong
+instrument. **`0.1.5.x` needs its own dated, version-named plan before any work starts.**
 TDD is literal: quote the exact command, the exact failure text, and the exact failing
 assertion; distinguish a fixture error from a valid RED; prove a regression test by
 mutation — revert the fix, confirm RED, restore.

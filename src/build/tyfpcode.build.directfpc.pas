@@ -64,6 +64,7 @@ begin
   AppendArgument(Result.ProcessSpec.Arguments, SourcePath);
   Result.ProcessSpec.WorkingDirectory := ExtractFileDir(SourcePath);
   Result.ProcessSpec.MaxBufferedBytes := 0;
+  Result.ProcessSpec.KeepInputOpen := False;
 
   Result.ArtifactPath := IncludeTrailingPathDelimiter(ArtifactDirectory) +
     ChangeFileExt(ExtractFileName(SourcePath), ArtifactExtension);

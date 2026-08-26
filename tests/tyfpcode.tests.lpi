@@ -20,7 +20,7 @@
       <Item4><PackageName Value="FCL"/></Item4>
       <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="38">
+    <Units Count="43">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -210,6 +210,31 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_lazbuild_output"/>
       </Unit37>
+      <Unit38>
+        <Filename Value="core/test_lang_protocol.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_lang_protocol"/>
+      </Unit38>
+      <Unit39>
+        <Filename Value="core/test_lang_context.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_lang_context"/>
+      </Unit39>
+      <Unit40>
+        <Filename Value="integration/test_langworker.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_langworker"/>
+      </Unit40>
+      <Unit41>
+        <Filename Value="core/test_lang_client.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_lang_client"/>
+      </Unit41>
+      <Unit42>
+        <Filename Value="core/test_outline_view.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_outline_view"/>
+      </Unit42>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -219,7 +244,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="../build/generated"/>
-      <OtherUnitFiles Value="core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;../src/lazarus;integration;../app/ui"/>
+      <OtherUnitFiles Value="core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;../src/lazarus;../src/lang;integration;../app/ui"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/tests"/>
     </SearchPaths>
     <SyntaxOptions>

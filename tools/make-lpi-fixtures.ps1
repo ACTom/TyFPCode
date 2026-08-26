@@ -160,6 +160,13 @@ Write-CrlfFixture 'build_modes.lpi' @(
     '    <Target>',
     '      <Filename Value="bin/debug/build_modes"/>',
     '    </Target>',
+    '    <SearchPaths>',
+    '      <IncludeFiles Value="include;shared/inc"/>',
+    '      <OtherUnitFiles Value="units;../common"/>',
+    '    </SearchPaths>',
+    '    <Other>',
+    '      <CustomOptions Value="-dDEMO_DEFINE -dSECOND_DEFINE -dSOMETHING_TYFPCODE_DOES_NOT_MODEL"/>',
+    '    </Other>',
     '  </CompilerOptions>',
     '</CONFIG>'
 )

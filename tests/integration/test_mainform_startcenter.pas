@@ -38,6 +38,7 @@ type
     procedure TheEditorCountStaysOneWithSeveralDocumentsOpen;
     procedure ADocumentButtonMarksItsDirtyState;
     procedure TheProjectExplorerIsItsOwnLeftPanel;
+    procedure TheOutlineIsItsOwnPanelBelowTheProjectExplorer;
     procedure OpeningAProjectSkipsTheDocumentStrip;
     procedure OpeningAProjectFillsTheProjectExplorer;
     procedure ACommandLinePathThatIsMissingReportsAndCarriesOn;
@@ -50,6 +51,7 @@ const
   StartCenterHostName = 'StartCenterHost';
   StartCenterButtonName = 'StartCenterButton';
   ProjectHostName = 'ProjectHost';
+  OutlineHostName = 'OutlineHost';
 
 procedure TMainFormStartCenterTests.SnapshotUserSettings;
 begin
@@ -199,8 +201,8 @@ begin
   for I := 0 to FForm.ComponentCount - 1 do
     if FForm.Components[I] is TTyMemo then
       Inc(Memos);
-  AssertEquals('output, start center, recovery and project are TyControls ' +
-    'memos', 4, Memos);
+  AssertEquals('output, start center, recovery, project and outline are ' +
+    'TyControls memos', 5, Memos);
 end;
 
 procedure TMainFormStartCenterTests.TheProjectExplorerIsItsOwnLeftPanel;
@@ -211,6 +213,16 @@ begin
     Ord(ChildNamed(ProjectHostName).Align));
   AssertTrue('the project host is not inside the code host',
     ChildNamed(ProjectHostName).Parent <> ChildNamed('CodeHost'));
+end;
+
+procedure TMainFormStartCenterTests.TheOutlineIsItsOwnPanelBelowTheProjectExplorer;
+begin
+  AssertTrue('the outline host exists',
+    Assigned(ChildNamed(OutlineHostName)));
+  AssertEquals('it sits below the project explorer', Ord(alBottom),
+    Ord(ChildNamed(OutlineHostName).Align));
+  AssertTrue('and it lives inside the project host',
+    ChildNamed(OutlineHostName).Parent = ChildNamed(ProjectHostName));
 end;
 
 procedure TMainFormStartCenterTests.OpeningAProjectSkipsTheDocumentStrip;

@@ -129,9 +129,84 @@ begin
   end;
 end;
 
+procedure ProjectSearchPaths(AProject: TTyProject;
+  ACompilerOptions: TDOMElement);
+var
+  Container: TDOMElement;
+
+  procedure AddEach(const ADeclared: string; AAsInclude: Boolean);
+  var
+    Piece, Rest: string;
+    Cut: Integer;
+  begin
+    Rest := ADeclared;
+    while Rest <> '' do
+    begin
+      Cut := Pos(';', Rest);
+      if Cut = 0 then
+      begin
+        Piece := Rest;
+        Rest := '';
+      end
+      else
+      begin
+        Piece := Copy(Rest, 1, Cut - 1);
+        Delete(Rest, 1, Cut);
+      end;
+      Piece := Trim(Piece);
+      if Piece = '' then
+        Continue;
+      if AAsInclude then
+        AProject.AddIncludePath(ResolvedAgainst(AProject.Root, Piece))
+      else
+        AProject.AddUnitPath(ResolvedAgainst(AProject.Root, Piece));
+    end;
+  end;
+
+begin
+  Container := ChildElement(ACompilerOptions, 'SearchPaths');
+  if not Assigned(Container) then
+    Exit;
+  AddEach(ChildValue(Container, 'IncludeFiles'), True);
+  AddEach(ChildValue(Container, 'OtherUnitFiles'), False);
+end;
+
+procedure ProjectDefines(AProject: TTyProject;
+  ACompilerOptions: TDOMElement);
+var
+  Declared: string;
+  Cut: Integer;
+  Piece, Rest: string;
+begin
+  Declared := ChildValue(ChildElement(ACompilerOptions, 'Other'),
+    'CustomOptions');
+  Rest := Declared;
+  while Rest <> '' do
+  begin
+    Cut := Pos(' ', Rest);
+    if Cut = 0 then
+    begin
+      Piece := Rest;
+      Rest := '';
+    end
+    else
+    begin
+      Piece := Copy(Rest, 1, Cut - 1);
+      Delete(Rest, 1, Cut);
+    end;
+    Piece := Trim(Piece);
+    if Copy(Piece, 1, 2) <> '-d' then
+      Continue;
+    Piece := Copy(Piece, 3, Length(Piece) - 2);
+    if Piece <> '' then
+      AProject.AddDefine(Piece);
+  end;
+end;
+
 class function TTyLpiProvider.TryOpen(const APath: string;
   out AProject: TTyProject; out AErrorReason: string): Boolean;
 var
+  CompilerOptions: TDOMElement;
   LpiFile: TTyLpiFile;
   ProjectOptions: TDOMElement;
   Root: string;
@@ -163,9 +238,11 @@ begin
     ProjectUnits(AProject, ProjectOptions);
     ProjectBuildModes(AProject, ProjectOptions);
     ProjectPackages(AProject, ProjectOptions);
-    AProject.SetTargetPath(TargetPath(
-      ChildElement(LpiFile.Document.DocumentElement, 'CompilerOptions'),
-      AProject.Root));
+    CompilerOptions := ChildElement(LpiFile.Document.DocumentElement,
+      'CompilerOptions');
+    AProject.SetTargetPath(TargetPath(CompilerOptions, AProject.Root));
+    ProjectSearchPaths(AProject, CompilerOptions);
+    ProjectDefines(AProject, CompilerOptions);
   finally
     LpiFile.Free;
   end;
