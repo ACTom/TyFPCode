@@ -42,7 +42,8 @@ uses
   test_lpiroundtrip,
   test_project,
   test_project_view,
-  test_lazbuildplan;
+  test_lazbuildplan,
+  test_lazbuild_output;
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
 
