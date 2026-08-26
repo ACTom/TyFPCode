@@ -28,6 +28,8 @@ type
     FStopButton: TTyButton;
     FCodeHost: TTyPanel;
     FCodeHeader: TTyPanel;
+    FDocumentButtons: array of TTyButton;
+    FDocumentStrip: TTyPanel;
     FCodeEditor: TATSynEdit;
     FOutputHost: TTyPanel;
     FOutputHeader: TTyPanel;
@@ -53,6 +55,7 @@ type
     procedure RefreshStartCenter;
     procedure ShowStartCenter(AVisible: Boolean);
     procedure HandleBuildClick(Sender: TObject);
+    procedure HandleDocumentButtonClick(Sender: TObject);
     procedure HandleOpenClick(Sender: TObject);
     procedure HandleOutputActivate(Sender: TObject);
     procedure HandlePollTimer(Sender: TObject);
@@ -64,6 +67,7 @@ type
     destructor Destroy; override;
     function OpenDocument: Boolean; overload;
     function OpenDocument(const APath: string): Boolean; overload;
+    procedure RefreshDocumentStrip;
     property Controller: TAppController read FController;
   end;
 
@@ -174,6 +178,7 @@ destructor TMainForm.Destroy;
 begin
   if Assigned(FPollTimer) then
     FPollTimer.Enabled := False;
+  SetLength(FDocumentButtons, 0);
   FController.Free;
   FController := nil;
   FStartCenterModel.Free;
@@ -276,6 +281,15 @@ begin
   FCodeHeader.Caption := 'Code';
   FCodeHeader.Alignment := taLeftJustify;
 
+  FDocumentStrip := TTyPanel.Create(Self);
+  FDocumentStrip.Name := 'DocumentStrip';
+  FDocumentStrip.Caption := '';
+  FDocumentStrip.Parent := FCodeHost;
+  FDocumentStrip.Height := 30;
+  FDocumentStrip.Top := FCodeHeader.Height;
+  FDocumentStrip.Align := alTop;
+  FDocumentStrip.Visible := False;
+
   FCodeEditor := TATSynEdit.Create(Self);
   FCodeEditor.Parent := FCodeHost;
   FCodeEditor.Align := alClient;
@@ -372,6 +386,7 @@ begin
   Result := FController.OpenFile;
   if Result then
     ShowStartCenter(False);
+  RefreshDocumentStrip;
   RefreshCommandState;
 end;
 
@@ -380,6 +395,43 @@ begin
   Result := FController.OpenFile(APath);
   if Result then
     ShowStartCenter(False);
+  RefreshDocumentStrip;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.RefreshDocumentStrip;
+var
+  Button: TTyButton;
+  ButtonCaption: string;
+  I: Integer;
+begin
+  for I := 0 to High(FDocumentButtons) do
+    FDocumentButtons[I].Free;
+  SetLength(FDocumentButtons, 0);
+  SetLength(FDocumentButtons, FController.Documents.Count);
+  for I := 0 to FController.Documents.Count - 1 do
+  begin
+    Button := TTyButton.Create(Self);
+    Button.Name := 'DocumentButton' + IntToStr(I);
+    ButtonCaption := ExtractFileName(FController.Documents[I].Path);
+    if FController.Documents[I].Modified then
+      ButtonCaption := '*' + ButtonCaption;
+    Button.Caption := ButtonCaption;
+    Button.Parent := FDocumentStrip;
+    Button.SetBounds(8 + I * 148, 3, 144, 24);
+    Button.Tag := I;
+    Button.OnClick := @HandleDocumentButtonClick;
+    FDocumentButtons[I] := Button;
+  end;
+  FDocumentStrip.Visible := FController.Documents.Count > 0;
+end;
+
+procedure TMainForm.HandleDocumentButtonClick(Sender: TObject);
+begin
+  if not (Sender is TTyButton) then
+    Exit;
+  FController.ActivateDocument(TTyButton(Sender).Tag);
+  RefreshDocumentStrip;
   RefreshCommandState;
 end;
 
@@ -453,6 +505,7 @@ begin
   FController.Poll;
   FStartCenterModel.Poll;
   RefreshStartCenter;
+  RefreshDocumentStrip;
   RefreshCommandState;
 end;
 
