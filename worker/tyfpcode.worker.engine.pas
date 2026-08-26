@@ -304,19 +304,30 @@ begin
   Node := Tool.Tree.Root;
   while Node <> nil do
   begin
-    if Node.Desc in [ctnTypeDefinition, ctnProcedure, ctnVarDefinition,
-      ctnConstDefinition, ctnProperty] then
-    begin
-      Description := Tool.ExtractNode(Node, []);
-      if (Description <> '') and
-        Tool.CleanPosToCaret(Node.StartPos, Position) then
-      begin
-        Depth := 0;
-        Line := Position.Y;
-        Column := Position.X;
-        AResponse.AddItem(Description, NodeDescriptionAsString(Node.Desc),
-          ARequest.Path, Line, Column, Depth);
+    Description := '';
+    Depth := 0;
+    if not Node.HasParentOfType(ctnParameterList) then
+      case Node.Desc of
+        ctnTypeDefinition:
+          Description := Tool.ExtractDefinitionName(Node);
+        ctnProcedure:
+          Description := Tool.ExtractProcName(Node, []);
+        ctnProperty:
+          begin
+            Description := Tool.ExtractPropName(Node, False);
+            Depth := 1;
+          end;
+        ctnVarDefinition, ctnConstDefinition:
+          if not Node.HasParentOfType(ctnProcedure) then
+            Description := Tool.ExtractDefinitionName(Node);
       end;
+    if (Description <> '') and
+      Tool.CleanPosToCaret(Node.StartPos, Position) then
+    begin
+      Line := Position.Y;
+      Column := Position.X;
+      AResponse.AddItem(Description, NodeDescriptionAsString(Node.Desc),
+        ARequest.Path, Line, Column, Depth);
     end;
     Node := Node.Next;
   end;
