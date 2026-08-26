@@ -6,6 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Controls, fpcunit, testregistry,
+  ATSynEdit,
   tyfpcode.core.document, tyfpcode.core.documentstore,
   tyfpcode.core.journal, tyfpcode.core.settings, tyfpcode.core.workspace,
   tyfpcode.mainform, test_support;
@@ -21,6 +22,7 @@ type
     FSettingsPath: string;
     FSettingsSnapshot: RawByteString;
     function ChildNamed(const AName: string): TControl;
+    function CodeEditor: TATSynEdit;
     function WriteSource(const AName, AText: string): string;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
@@ -36,9 +38,18 @@ type
     procedure AnOrphanedJournalRaisesTheRecoveryOverlayOnTheNextLaunch;
     procedure ASavedSessionReopensItsDocumentsInTheNextWorkbench;
     procedure TheWorkbenchJournalsADirtyDocumentOnItsPollTick;
+    procedure ADocumentButtonSurvivesItsOwnClick;
+    procedure APollTickDoesNotRebuildTheDocumentStrip;
+    procedure ClosingADocumentShrinksTheStrip;
+    procedure TheFindBoxStartsEmptyRatherThanShowingItsName;
+    procedure FindNextAdvancesThroughTheMatches;
   end;
 
 implementation
+
+const
+  StripSentinel = 'strip-instance-sentinel';
+
 
 procedure TMainFormSessionTests.SnapshotUserSettings;
 begin
@@ -99,6 +110,16 @@ begin
   AssertTrue('the workbench child ' + AName + ' is a control',
     Found is TControl);
   Result := TControl(Found);
+end;
+
+function TMainFormSessionTests.CodeEditor: TATSynEdit;
+var
+  I: Integer;
+begin
+  Result := nil;
+  for I := 0 to FForm.ComponentCount - 1 do
+    if FForm.Components[I] is TATSynEdit then
+      Exit(TATSynEdit(FForm.Components[I]));
 end;
 
 function TMainFormSessionTests.WriteSource(const AName,
@@ -229,6 +250,90 @@ begin
   FForm.Poll;
   AssertEquals('a later tick writes the journal', 1,
     Length(TTyJournalScan.Scan(FForm.Workspace.StateDirectory)));
+end;
+
+procedure TMainFormSessionTests.ADocumentButtonSurvivesItsOwnClick;
+var
+  FirstPath, SecondPath: string;
+begin
+  FirstPath := WriteSource('first.pas', 'unit first;');
+  SecondPath := WriteSource('second.pas', 'unit second;');
+  AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
+  AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
+  ChildNamed('DocumentButton0').Hint := StripSentinel;
+  TTySessionControlAccess(ChildNamed('DocumentButton0')).Click;
+  AssertEquals('the clicked button is not destroyed by its own handler',
+    StripSentinel, ChildNamed('DocumentButton0').Hint);
+  AssertEquals('and the click still activated its document', 0,
+    FForm.Controller.Documents.ActiveIndex);
+end;
+
+procedure TMainFormSessionTests.APollTickDoesNotRebuildTheDocumentStrip;
+var
+  FirstPath, SecondPath: string;
+begin
+  FirstPath := WriteSource('first.pas', 'unit first;');
+  SecondPath := WriteSource('second.pas', 'unit second;');
+  AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
+  AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
+  ChildNamed('DocumentButton1').Hint := StripSentinel;
+  FForm.Poll;
+  FForm.Poll;
+  AssertEquals('a poll tick leaves the strip buttons where they were',
+    StripSentinel, ChildNamed('DocumentButton1').Hint);
+  AssertEquals('and the captions still name their documents', 'second.pas',
+    ChildNamed('DocumentButton1').Caption);
+end;
+
+procedure TMainFormSessionTests.ClosingADocumentShrinksTheStrip;
+var
+  FirstPath, SecondPath: string;
+begin
+  FirstPath := WriteSource('first.pas', 'unit first;');
+  SecondPath := WriteSource('second.pas', 'unit second;');
+  AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
+  AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
+  AssertTrue('both buttons are visible', ChildNamed('DocumentButton1').Visible);
+  AssertTrue('the second document closes',
+    FForm.Controller.CloseDocument(1));
+  FForm.RefreshDocumentStrip;
+  AssertTrue('the surviving button stays visible',
+    ChildNamed('DocumentButton0').Visible);
+  AssertEquals('and names the surviving document', 'first.pas',
+    ChildNamed('DocumentButton0').Caption);
+  AssertFalse('the surplus button is hidden rather than destroyed',
+    ChildNamed('DocumentButton1').Visible);
+end;
+
+procedure TMainFormSessionTests.TheFindBoxStartsEmptyRatherThanShowingItsName;
+begin
+  AssertEquals('the find box is not pre-filled with its own component name',
+    '', TTySessionControlAccess(ChildNamed('FindEdit')).Text);
+end;
+
+procedure TMainFormSessionTests.FindNextAdvancesThroughTheMatches;
+var
+  Editor: TATSynEdit;
+  First, Second: Integer;
+  Path: string;
+begin
+  Path := WriteSource('many.pas',
+    'unit many;'#13#10 +
+    'begin'#13#10 +
+    '  WriteLn(1);'#13#10 +
+    '  WriteLn(2);'#13#10 +
+    '  WriteLn(3);'#13#10 +
+    'end.'#13#10);
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  Editor := CodeEditor;
+  AssertNotNull('the workbench has a code editor', Editor);
+  TTySessionControlAccess(ChildNamed('FindEdit')).Text := 'WriteLn';
+  TTySessionControlAccess(ChildNamed('FindNextButton')).Click;
+  First := Editor.Carets[0].PosY;
+  TTySessionControlAccess(ChildNamed('FindNextButton')).Click;
+  Second := Editor.Carets[0].PosY;
+  AssertTrue('the second Next advances past the first match',
+    Second > First);
 end;
 
 procedure TMainFormSessionTests.TheFindBarIsHiddenUntilItIsAskedFor;

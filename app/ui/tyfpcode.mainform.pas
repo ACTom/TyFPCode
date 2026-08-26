@@ -35,8 +35,12 @@ type
     FDocumentStrip: TTyPanel;
     FFindBar: TTyPanel;
     FFindButton: TTyButton;
+    FFindColumn: Integer;
     FFindEdit: TEdit;
+    FFindLine: Integer;
+    FFindNeedle: string;
     FFindNextButton: TTyButton;
+    FFindPath: string;
     FFinder: TTyFinder;
     FJournal: TTyJournal;
     FRecoveryHost: TTyPanel;
@@ -71,6 +75,7 @@ type
     procedure ShowStartCenter(AVisible: Boolean);
     procedure HandleBuildClick(Sender: TObject);
     procedure AdoptWorkspaceFor(const APath: string);
+    procedure AfterDocumentOpened(const APath: string);
     procedure HandleDocumentButtonClick(Sender: TObject);
     procedure HandleFindClick(Sender: TObject);
     procedure HandleFindNextClick(Sender: TObject);
@@ -378,6 +383,7 @@ begin
 
   FFindEdit := TEdit.Create(Self);
   FFindEdit.Name := 'FindEdit';
+  FFindEdit.Text := '';
   FFindEdit.Parent := FFindBar;
   FFindEdit.SetBounds(8, 4, 260, 24);
 
@@ -477,7 +483,7 @@ function TMainForm.OpenDocument: Boolean;
 begin
   Result := FController.OpenFile;
   if Result then
-    ShowStartCenter(False);
+    AfterDocumentOpened(FController.Document.Path);
   RefreshDocumentStrip;
   RefreshCommandState;
 end;
@@ -486,45 +492,56 @@ function TMainForm.OpenDocument(const APath: string): Boolean;
 begin
   Result := FController.OpenFile(APath);
   if Result then
-  begin
-    AdoptWorkspaceFor(APath);
-    FSettings.NoteRecentFile(ExpandFileName(APath));
-    FSettings.Save;
-    RefreshRecentFiles;
-    if Assigned(FSession) then
-    begin
-      FSession.Capture(FController.Documents);
-      FSession.Save;
-    end;
-    ShowStartCenter(False);
-  end;
+    AfterDocumentOpened(APath);
   RefreshDocumentStrip;
   RefreshCommandState;
+end;
+
+procedure TMainForm.AfterDocumentOpened(const APath: string);
+begin
+  AdoptWorkspaceFor(APath);
+  FSettings.NoteRecentFile(ExpandFileName(APath));
+  FSettings.Save;
+  RefreshRecentFiles;
+  if Assigned(FSession) then
+  begin
+    FSession.Capture(FController.Documents);
+    FSession.Save;
+  end;
+  ShowStartCenter(False);
 end;
 
 procedure TMainForm.RefreshDocumentStrip;
 var
   Button: TTyButton;
   ButtonCaption: string;
-  I: Integer;
+  I, Slot: Integer;
 begin
-  for I := 0 to High(FDocumentButtons) do
-    FDocumentButtons[I].Free;
-  SetLength(FDocumentButtons, 0);
-  SetLength(FDocumentButtons, FController.Documents.Count);
-  for I := 0 to FController.Documents.Count - 1 do
+  while Length(FDocumentButtons) < FController.Documents.Count do
   begin
+    Slot := Length(FDocumentButtons);
     Button := TTyButton.Create(Self);
-    Button.Name := 'DocumentButton' + IntToStr(I);
+    Button.Name := 'DocumentButton' + IntToStr(Slot);
+    Button.Caption := '';
+    Button.Parent := FDocumentStrip;
+    Button.SetBounds(8 + Slot * 148, 3, 144, 24);
+    Button.Tag := Slot;
+    Button.OnClick := @HandleDocumentButtonClick;
+    SetLength(FDocumentButtons, Slot + 1);
+    FDocumentButtons[Slot] := Button;
+  end;
+  for I := 0 to High(FDocumentButtons) do
+  begin
+    if I >= FController.Documents.Count then
+    begin
+      FDocumentButtons[I].Visible := False;
+      Continue;
+    end;
     ButtonCaption := ExtractFileName(FController.Documents[I].Path);
     if FController.Documents[I].Modified then
       ButtonCaption := '*' + ButtonCaption;
-    Button.Caption := ButtonCaption;
-    Button.Parent := FDocumentStrip;
-    Button.SetBounds(8 + I * 148, 3, 144, 24);
-    Button.Tag := I;
-    Button.OnClick := @HandleDocumentButtonClick;
-    FDocumentButtons[I] := Button;
+    FDocumentButtons[I].Caption := ButtonCaption;
+    FDocumentButtons[I].Visible := True;
   end;
   FDocumentStrip.Visible := FController.Documents.Count > 0;
 end;
@@ -597,15 +614,27 @@ end;
 procedure TMainForm.HandleFindNextClick(Sender: TObject);
 var
   Match: TTyFindMatch;
+  Needle: string;
 begin
   if not Assigned(FController.Document) then
     Exit;
-  if FFindEdit.Text = '' then
+  Needle := FFindEdit.Text;
+  if Needle = '' then
     Exit;
+  if (Needle <> FFindNeedle) or
+    (FController.Document.Path <> FFindPath) then
+  begin
+    FFindNeedle := Needle;
+    FFindPath := FController.Document.Path;
+    FFindLine := 1;
+    FFindColumn := 1;
+  end;
   FFinder.Text := FController.Document.Text;
-  if not FFinder.FindNext(UnicodeString(FFindEdit.Text), [], 1, 1,
+  if not FFinder.FindNext(UnicodeString(Needle), [], FFindLine, FFindColumn,
     Match) then
     Exit;
+  FFindLine := Match.Line;
+  FFindColumn := Match.Column + 1;
   FController.NavigateTo(Match.Line, Match.Column);
   if FCodeEditor.CanSetFocus then
     FCodeEditor.SetFocus;
