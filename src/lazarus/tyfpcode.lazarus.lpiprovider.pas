@@ -52,6 +52,80 @@ begin
   Result := StrToIntDef(AttributeText(AElement, 'Count'), 0);
 end;
 
+function DeclaresCount(AElement: TDOMElement): Boolean;
+begin
+  Result := Assigned(AElement) and AElement.hasAttribute('Count');
+end;
+
+function NameIsListItem(const ANodeName, APrefix: string): Boolean;
+var
+  Position: Integer;
+begin
+  Result := False;
+  if Length(ANodeName) < Length(APrefix) then
+    Exit;
+  if Copy(ANodeName, 1, Length(APrefix)) <> APrefix then
+    Exit;
+  for Position := Length(APrefix) + 1 to Length(ANodeName) do
+    if not (ANodeName[Position] in ['0'..'9']) then
+      Exit;
+  Result := True;
+end;
+
+function ListItemAt(AContainer: TDOMElement; const APrefix: string;
+  AOrdinal: Integer): TDOMElement;
+var
+  Node: TDOMNode;
+  Seen: Integer;
+begin
+  Result := nil;
+  if not Assigned(AContainer) then
+    Exit;
+  Seen := 0;
+  Node := AContainer.FirstChild;
+  while Assigned(Node) do
+  begin
+    if (Node.NodeType = ELEMENT_NODE) and
+      NameIsListItem(Node.NodeName, APrefix) then
+    begin
+      if Seen = AOrdinal then
+        Exit(TDOMElement(Node));
+      Inc(Seen);
+    end;
+    Node := Node.NextSibling;
+  end;
+end;
+
+function ListItemCount(AContainer: TDOMElement;
+  const APrefix: string): Integer;
+var
+  Node: TDOMNode;
+begin
+  if DeclaresCount(AContainer) then
+    Exit(DeclaredCount(AContainer));
+  Result := 0;
+  if not Assigned(AContainer) then
+    Exit;
+  Node := AContainer.FirstChild;
+  while Assigned(Node) do
+  begin
+    if (Node.NodeType = ELEMENT_NODE) and
+      NameIsListItem(Node.NodeName, APrefix) then
+      Inc(Result);
+    Node := Node.NextSibling;
+  end;
+end;
+
+function ListItem(AContainer: TDOMElement; const APrefix: string;
+  AOrdinal, AFirstDeclaredIndex: Integer): TDOMElement;
+begin
+  if DeclaresCount(AContainer) then
+    Result := ChildElement(AContainer,
+      APrefix + IntToStr(AOrdinal + AFirstDeclaredIndex))
+  else
+    Result := ListItemAt(AContainer, APrefix, AOrdinal);
+end;
+
 function ResolvedAgainst(const ARoot, ADeclared: string): string;
 begin
   Result := ExpandFileName(IncludeTrailingPathDelimiter(ARoot) +
@@ -78,9 +152,9 @@ var
   UnitElement: TDOMElement;
 begin
   Container := ChildElement(AProjectOptions, 'Units');
-  for Index := 0 to DeclaredCount(Container) - 1 do
+  for Index := 0 to ListItemCount(Container, 'Unit') - 1 do
   begin
-    UnitElement := ChildElement(Container, 'Unit' + IntToStr(Index));
+    UnitElement := ListItem(Container, 'Unit', Index, 0);
     if not Assigned(UnitElement) then
       Continue;
     Declared := ChildValue(UnitElement, 'Filename');
@@ -100,9 +174,9 @@ var
   ModeElement: TDOMElement;
 begin
   Container := ChildElement(AProjectOptions, 'BuildModes');
-  for Index := 1 to DeclaredCount(Container) do
+  for Index := 0 to ListItemCount(Container, 'Item') - 1 do
   begin
-    ModeElement := ChildElement(Container, 'Item' + IntToStr(Index));
+    ModeElement := ListItem(Container, 'Item', Index, 1);
     if not Assigned(ModeElement) then
       Continue;
     AProject.AddBuildMode(AttributeText(ModeElement, 'Name'),
@@ -120,9 +194,9 @@ var
   PackageName: string;
 begin
   Container := ChildElement(AProjectOptions, 'RequiredPackages');
-  for Index := 1 to DeclaredCount(Container) do
+  for Index := 0 to ListItemCount(Container, 'Item') - 1 do
   begin
-    ItemElement := ChildElement(Container, 'Item' + IntToStr(Index));
+    ItemElement := ListItem(Container, 'Item', Index, 1);
     PackageName := ChildValue(ItemElement, 'PackageName');
     if PackageName <> '' then
       AProject.AddPackage(PackageName);
