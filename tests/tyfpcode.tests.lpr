@@ -29,8 +29,15 @@ uses
   test_toolchain_source,
   test_startcenter_view,
   test_startcenter_model,
-  test_mainform_startcenter;
-
+  test_mainform_startcenter,
+  test_documentstore,
+  test_workspace,
+  test_session,
+  test_journal,
+  test_recovery,
+  test_recovery_view,
+  test_find,
+  test_mainform_session;
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
 

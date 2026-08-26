@@ -74,11 +74,14 @@ type
     FBoundToolchainId: string;
     FCallCount: Integer;
     FToolchain: TFpcToolchain;
+    FWorkspaceId: string;
   public
     constructor Create;
     function BindToolchain(const AToolchainId: string): Boolean;
     function BoundToolchainId: string;
+    function GetWorkspaceId: string;
     function Locate: TFpcToolchain;
+    procedure SetWorkspaceId(const AValue: string);
     procedure MakeInvalid(const AReason: string);
     procedure MakeValid(const AExecutable, AVersion: string);
     procedure RefuseBindings;
@@ -165,9 +168,10 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
-    procedure DirtyOpenCancelledByTheUserChangesNothing;
-    procedure DirtyOpenApprovedWithSaveWritesTheOldFileFirst;
-    procedure DirtyOpenApprovedWithDiscardLeavesTheOldFileUnchanged;
+    procedure DirtyCloseCancelledByTheUserChangesNothing;
+    procedure DirtyCloseApprovedWithSaveWritesTheFileFirst;
+    procedure DirtyCloseApprovedWithDiscardLeavesTheFileUnchanged;
+    procedure OpeningASecondFileLeavesTheFirstOpenAndUnprompted;
     procedure OpenDiscardsTheDiagnosticsOfTheFileItReplaces;
     procedure UnsupportedEncodingOpensReadOnlyWithAnExplanation;
     procedure MixedLineEndingsAreExplainedWhenTheFileOpens;
@@ -189,6 +193,10 @@ type
     procedure SaveAsCancelledByTheUserWritesNothing;
     procedure SaveAsOverExistingTargetInvalidatesTheArtifact;
     procedure CloseIsRefusedWhenTheUserCancels;
+    procedure ClosingIsRefusedAtTheFirstDocumentTheUserCancels;
+    procedure ClosingOneDocumentLeavesTheOthersOpen;
+    procedure ClosingAsksAboutEveryModifiedDocument;
+    procedure ClosingSkipsCleanDocumentsAndStillAsksAboutLaterOnes;
     procedure OutputViewJoinsALineSplitAcrossTwoChunks;
     procedure OutputViewKeepsACarriageReturnPairSplitAcrossTwoChunks;
     procedure OutputViewKeepsHalfLinesOfTwoStreamsApart;
@@ -361,6 +369,16 @@ end;
 procedure TFakeToolchainSource.RefuseBindings;
 begin
   FBindAccepted := False;
+end;
+
+function TFakeToolchainSource.GetWorkspaceId: string;
+begin
+  Result := FWorkspaceId;
+end;
+
+procedure TFakeToolchainSource.SetWorkspaceId(const AValue: string);
+begin
+  FWorkspaceId := AValue;
 end;
 
 function TFakeToolchainSource.Locate: TFpcToolchain;
@@ -664,7 +682,62 @@ begin
   Result := BuildAndFinish(0);
 end;
 
-procedure TControllerTests.DirtyOpenCancelledByTheUserChangesNothing;
+procedure TControllerTests.DirtyCloseCancelledByTheUserChangesNothing;
+begin
+  WriteSource('first.pas', 'unit first;');
+  AssertTrue('open the first file',
+    FController.OpenFile(SourcePath('first.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+  AssertTrue('the edit marks the document dirty',
+    FController.Document.Modified);
+
+  FDialogs.UnsavedChoice := tucCancel;
+
+  AssertFalse('a cancelled prompt refuses the close',
+    FController.CloseDocument(0));
+  AssertEquals('the user is asked exactly once', 1, FDialogs.UnsavedPrompts);
+  AssertEquals('the prompt names the file at risk', SourcePath('first.pas'),
+    FDialogs.UnsavedPath);
+  AssertEquals('the document is still open', 1, FController.Documents.Count);
+  AssertEquals('and it is still the same one', SourcePath('first.pas'),
+    FController.Document.Path);
+  AssertTrue('the unsaved edit survives', FController.Document.Modified);
+  AssertEquals('the file on disk is untouched', 'unit first;',
+    ReadSource('first.pas'));
+end;
+
+procedure TControllerTests.DirtyCloseApprovedWithSaveWritesTheFileFirst;
+begin
+  WriteSource('first.pas', 'unit first;');
+  AssertTrue('open the first file',
+    FController.OpenFile(SourcePath('first.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+
+  FDialogs.UnsavedChoice := tucSave;
+
+  AssertTrue('an approved close proceeds', FController.CloseDocument(0));
+  AssertEquals('the file is written before the document goes',
+    'unit edited;', ReadSource('first.pas'));
+  AssertEquals('nothing remains open', 0, FController.Documents.Count);
+  AssertNull('and no document is active', FController.Document);
+end;
+
+procedure TControllerTests.DirtyCloseApprovedWithDiscardLeavesTheFileUnchanged;
+begin
+  WriteSource('first.pas', 'unit first;');
+  AssertTrue('open the first file',
+    FController.OpenFile(SourcePath('first.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+
+  FDialogs.UnsavedChoice := tucDiscard;
+
+  AssertTrue('a discarded close proceeds', FController.CloseDocument(0));
+  AssertEquals('the abandoned edit is never written', 'unit first;',
+    ReadSource('first.pas'));
+  AssertEquals('nothing remains open', 0, FController.Documents.Count);
+end;
+
+procedure TControllerTests.OpeningASecondFileLeavesTheFirstOpenAndUnprompted;
 var
   OtherPath: string;
 begin
@@ -676,64 +749,16 @@ begin
   AssertTrue('the edit marks the document dirty',
     FController.Document.Modified);
 
-  FDialogs.UnsavedChoice := tucCancel;
-  FDialogs.AcceptOpenPath(OtherPath);
-
-  AssertFalse('a cancelled prompt refuses the open', FController.OpenFile);
-  AssertEquals('the user is asked exactly once', 1, FDialogs.UnsavedPrompts);
-  AssertEquals('the prompt names the file at risk', SourcePath('first.pas'),
-    FDialogs.UnsavedPath);
-  AssertEquals('a cancelled open never reaches the file dialog', 0,
-    FDialogs.OpenPrompts);
-  AssertEquals('the open document is unchanged', SourcePath('first.pas'),
+  AssertTrue('the second file opens', FController.OpenFile(OtherPath));
+  AssertEquals('both documents are open', 2, FController.Documents.Count);
+  AssertEquals('opening never questions the document it does not replace', 0,
+    FDialogs.UnsavedPrompts);
+  AssertEquals('the second document is active', OtherPath,
     FController.Document.Path);
-  AssertTrue('the unsaved edit survives', FController.Document.Modified);
-  AssertEquals('the file on disk is untouched', 'unit first;',
+  AssertTrue('the first keeps its unsaved edit',
+    FController.Documents[0].Modified);
+  AssertEquals('and nothing was written to it', 'unit first;',
     ReadSource('first.pas'));
-end;
-
-procedure TControllerTests.DirtyOpenApprovedWithSaveWritesTheOldFileFirst;
-var
-  OtherPath: string;
-begin
-  WriteSource('first.pas', 'unit first;');
-  OtherPath := WriteSource('second.pas', 'unit second;');
-  AssertTrue('open the first file',
-    FController.OpenFile(SourcePath('first.pas')));
-  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
-
-  FDialogs.UnsavedChoice := tucSave;
-  FDialogs.AcceptOpenPath(OtherPath);
-
-  AssertTrue('an approved open proceeds', FController.OpenFile);
-  AssertEquals('the abandoned file is written before the new one loads',
-    'unit edited;', ReadSource('first.pas'));
-  AssertEquals('the new document is bound', OtherPath,
-    FController.Document.Path);
-  AssertTrue('the new text reaches the editor surface',
-    FEditorSurface.Text = UnicodeString('unit second;'));
-  AssertFalse('the new document starts clean', FController.Document.Modified);
-end;
-
-procedure TControllerTests.
-  DirtyOpenApprovedWithDiscardLeavesTheOldFileUnchanged;
-var
-  OtherPath: string;
-begin
-  WriteSource('first.pas', 'unit first;');
-  OtherPath := WriteSource('second.pas', 'unit second;');
-  AssertTrue('open the first file',
-    FController.OpenFile(SourcePath('first.pas')));
-  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
-
-  FDialogs.UnsavedChoice := tucDiscard;
-  FDialogs.AcceptOpenPath(OtherPath);
-
-  AssertTrue('a discarded open proceeds', FController.OpenFile);
-  AssertEquals('the abandoned edit is never written', 'unit first;',
-    ReadSource('first.pas'));
-  AssertEquals('the new document is bound', OtherPath,
-    FController.Document.Path);
 end;
 
 procedure TControllerTests.OpenDiscardsTheDiagnosticsOfTheFileItReplaces;
@@ -1262,6 +1287,81 @@ begin
   AssertTrue('an approved close proceeds', FController.ConfirmClose);
   AssertEquals('the approved close writes the file', 'unit edited;',
     ReadSource('first.pas'));
+end;
+
+procedure TControllerTests.ClosingIsRefusedAtTheFirstDocumentTheUserCancels;
+begin
+  WriteSource('first.pas', 'unit first;');
+  WriteSource('second.pas', 'unit second;');
+  AssertTrue('the first document opens',
+    FController.OpenFile(SourcePath('first.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit first edited;'));
+  AssertTrue('the second document opens',
+    FController.OpenFile(SourcePath('second.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit second edited;'));
+  AssertEquals('both documents are modified', 2,
+    FController.Documents.ModifiedCount);
+  FDialogs.UnsavedChoice := tucCancel;
+  AssertFalse('a cancelled close refuses', FController.ConfirmClose);
+  AssertEquals('nothing was closed', 2, FController.Documents.Count);
+  AssertEquals('the user was asked exactly once', 1,
+    FDialogs.UnsavedPrompts);
+end;
+
+procedure TControllerTests.ClosingOneDocumentLeavesTheOthersOpen;
+begin
+  WriteSource('first.pas', 'unit first;');
+  WriteSource('second.pas', 'unit second;');
+  AssertTrue('the first document opens',
+    FController.OpenFile(SourcePath('first.pas')));
+  AssertTrue('the second document opens',
+    FController.OpenFile(SourcePath('second.pas')));
+  AssertTrue('the clean active document closes',
+    FController.CloseDocument(1));
+  AssertEquals('one document remains', 1, FController.Documents.Count);
+  AssertEquals('and it is the first', SourcePath('first.pas'),
+    FController.Document.Path);
+  AssertEquals('the editor view follows the new active document',
+    UnicodeString('unit first;'), FEditorSurface.Text);
+end;
+
+procedure TControllerTests.ClosingAsksAboutEveryModifiedDocument;
+begin
+  WriteSource('first.pas', 'unit first;');
+  WriteSource('second.pas', 'unit second;');
+  AssertTrue('the first document opens',
+    FController.OpenFile(SourcePath('first.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit first edited;'));
+  AssertTrue('the second document opens',
+    FController.OpenFile(SourcePath('second.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit second edited;'));
+  FDialogs.UnsavedChoice := tucDiscard;
+  AssertTrue('discarding both allows the close', FController.ConfirmClose);
+  AssertEquals('the user was asked once per modified document', 2,
+    FDialogs.UnsavedPrompts);
+  AssertEquals('discarding wrote neither file', 'unit first;',
+    ReadSource('first.pas'));
+  AssertEquals('nor the second', 'unit second;', ReadSource('second.pas'));
+end;
+
+procedure TControllerTests.ClosingSkipsCleanDocumentsAndStillAsksAboutLaterOnes;
+begin
+  WriteSource('first.pas', 'unit first;');
+  WriteSource('second.pas', 'unit second;');
+  AssertTrue('the first document opens',
+    FController.OpenFile(SourcePath('first.pas')));
+  AssertTrue('the second document opens',
+    FController.OpenFile(SourcePath('second.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit second edited;'));
+  AssertEquals('only the second is modified', 1,
+    FController.Documents.ModifiedCount);
+  FDialogs.UnsavedChoice := tucCancel;
+  AssertFalse('a clean document does not end the questioning',
+    FController.ConfirmClose);
+  AssertEquals('the modified document behind it was still asked about', 1,
+    FDialogs.UnsavedPrompts);
+  AssertEquals('and the prompt named it', SourcePath('second.pas'),
+    FDialogs.UnsavedPath);
 end;
 
 procedure TControllerTests.OutputViewJoinsALineSplitAcrossTwoChunks;

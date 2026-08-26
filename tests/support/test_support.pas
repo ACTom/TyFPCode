@@ -12,6 +12,7 @@ const
 
 function CreateTestDirectory(const APrefix: string): string;
 function FixtureSourcePath(const AName: string): string;
+function ReadTestFile(const APath: string): RawByteString;
 function RemoveTestTree(const APath: string; ADeadline: QWord;
   out AFailedPath: string): Boolean;
 procedure CopyTestFile(const ASource, ADestination: string);
@@ -116,6 +117,21 @@ begin
     end;
   finally
     Source.Free;
+  end;
+end;
+
+function ReadTestFile(const APath: string): RawByteString;
+var
+  Stream: TFileStream;
+begin
+  Result := '';
+  Stream := TFileStream.Create(APath, fmOpenRead or fmShareDenyWrite);
+  try
+    SetLength(Result, Stream.Size);
+    if Stream.Size > 0 then
+      Stream.ReadBuffer(Result[1], Stream.Size);
+  finally
+    Stream.Free;
   end;
 end;
 

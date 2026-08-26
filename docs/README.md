@@ -15,20 +15,30 @@ header, and `CLAUDE.md` all reference these paths, and renaming buys nothing.
 
 ## Current documents
 
-- **`superpowers/specs/2026-08-21-tyfpcode-product-design.md`** — 5308 lines, 38 sections.
+- **`superpowers/specs/2026-08-21-tyfpcode-product-design.md`** — 5336 lines, 38 sections.
   Sections 1–12 are discovery and research; **sections 13–36 are the normative baseline**.
 - **`superpowers/plans/2026-08-22-tyfpcode-versioned-delivery-roadmap.md`** — the milestone
   map from `0.1.0.x` to `1.0.0.0`, one row per version line with its user-verifiable outcome
   and required gate.
-- **`superpowers/plans/2026-08-22-tyfpcode-0.1.0-usable-editor.md`** — 11 tasks, the plan
+- **`superpowers/plans/2026-08-25-tyfpcode-0.1.2-editor-session.md`** — 14 tasks, the plan
   currently being executed.
-- **`status/0.1.1-progress.md`** — the current milestone. **Start here.**
+- **`superpowers/plans/2026-08-24-tyfpcode-0.1.1-first-launch.md`** — 14 tasks, the completed
+  `0.1.1.x` plan.
+- **`superpowers/plans/2026-08-22-tyfpcode-0.1.0-usable-editor.md`** — 11 tasks, the completed
+  `0.1.0.x` plan.
+- **`status/0.1.2-progress.md`** — the current milestone. **Start here.**
+- **`status/0.1.1-progress.md`** — the completed `0.1.1.x` milestone: rulings 48-59, findings
+  F33-F36 with dispositions. History, not status.
 - **`status/0.1.0-progress.md`** — the completed `0.1.0.x` milestone: 47 rulings, findings F1-F32
   with dispositions. History, not status.
+- **`status/customer-decisions.md`** — the customer decisions CD-1..CD-3 that govern licensing
+  and how upstream dependencies may be changed. Read before touching `NOTICE.md` or a
+  dependency pin.
 - **`status/2026-08-23-spec-plan-review.md`** — the 2026-08-23 review of spec, roadmap, and
   plan; 13 findings. Its line citations are pre-fix — see the banner at the top.
-- **`status/spec-change-requests.md`** — five spec defects (SCR-1..SCR-5) that cannot be
-  fixed in the plan layer, awaiting customer approval.
+- **`status/spec-change-requests.md`** — five spec defects (SCR-1..SCR-5) that could not be
+  fixed in the plan layer. **All five are applied**; the file retains each request in full,
+  because its text is the record of what changed and why.
 
 ## Reading the spec without reading the spec
 

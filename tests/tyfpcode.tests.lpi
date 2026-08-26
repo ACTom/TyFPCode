@@ -20,7 +20,7 @@
       <Item4><PackageName Value="FCL"/></Item4>
       <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="24">
+    <Units Count="32">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -140,6 +140,46 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_mainform_startcenter"/>
       </Unit23>
+      <Unit24>
+        <Filename Value="core/test_documentstore.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_documentstore"/>
+      </Unit24>
+      <Unit25>
+        <Filename Value="core/test_workspace.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_workspace"/>
+      </Unit25>
+      <Unit26>
+        <Filename Value="core/test_session.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_session"/>
+      </Unit26>
+      <Unit27>
+        <Filename Value="core/test_journal.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_journal"/>
+      </Unit27>
+      <Unit28>
+        <Filename Value="core/test_recovery.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_recovery"/>
+      </Unit28>
+      <Unit29>
+        <Filename Value="core/test_recovery_view.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_recovery_view"/>
+      </Unit29>
+      <Unit30>
+        <Filename Value="core/test_find.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_find"/>
+      </Unit30>
+      <Unit31>
+        <Filename Value="integration/test_mainform_session.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_mainform_session"/>
+      </Unit31>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

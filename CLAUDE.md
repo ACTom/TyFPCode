@@ -3,12 +3,19 @@
 TyFPCode is a Pascal-first IDE for Free Pascal/Lazarus, written in Object Pascal
 against the LCL, with all developer tooling in PowerShell on Windows. The approved
 design baseline is `docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md`
-(5308 lines; sections 13–36 are normative). Read `docs/README.md` first — it maps
+(5336 lines; sections 13–36 are normative). Read `docs/README.md` first — it maps
 questions to sections so you do not have to read the spec end to end.
 
 `0.1.0.x` is **complete and merged**: open one `.lpr/.pas`, edit it, save, build with real
 FPC, navigate a diagnostic, run and stop. Its acceptance record is `docs/acceptance/0.1.0.md`
 and its full history — 47 rulings, findings F1–F32 — is `docs/status/0.1.0-progress.md`.
+
+`0.1.2.x` is **in flight** on `feature/0.1.2-editor-session`, and is the Documents half of
+Golden Journey 9: several Documents open at once behind a Document strip, a folder Workspace with
+its own Toolchain binding, recent files, a restored session, a debounced recovery journal and the
+Recovery Center that reads it, and literal Find/Replace. Its plan is
+`docs/superpowers/plans/2026-08-25-tyfpcode-0.1.2-editor-session.md` (14 tasks) and its durable
+record is `docs/status/0.1.2-progress.md` — rulings 60-69, findings F36-F63.
 
 `0.1.1.x` is **complete**, Golden Journey 1: the Workbench launches into a recoverable Start
 Center, discovers FPC and lazbuild in the background without blocking the UI, registers each
@@ -55,7 +62,7 @@ tools\bootstrap-dependencies.ps1   # resolve and register pinned dependencies
 tools\build.ps1                    # allocate a Build number, then lazbuild the app
 tools\test.ps1                     # lazbuild and run the FPCUnit suite
 tools\prepare-version.ps1          # allocate a Build number only (build.ps1 calls it)
-tools\smoke-0.1.1.ps1              # the whole 0.1.1.x gate; allocates a Build number
+tools\smoke-0.1.2.ps1              # the whole 0.1.2.x gate; allocates a Build number
 ```
 
 **Never put `$PSScriptRoot` in a `param()` default.** Under `[CmdletBinding()]`, PowerShell 5.1
@@ -113,12 +120,16 @@ mean the application itself compiled**.
 
 ```
 app/          GUI program: tyfpcode.lpr, ui/tyfpcode.mainform.{pas,lfm}
-src/core/     document, toolchain locator + identity/fingerprint, toolchain registry,
-              async discovery, capability health, user settings, process session, version
+src/core/     document, document store, workspace identity, session, recovery journal,
+              literal find/replace, toolchain locator + identity/fingerprint, toolchain
+              registry, async discovery, capability health, user settings, process session,
+              version
 src/build/    compiler diagnostics parser, direct-FPC build planner
 src/run/      local run planner (consumed by TAppController.Run since Task 10)
-src/ui/       editor view (ATSynEdit <-> document), output view and Start Center view (TTyMemo)
-src/app/      TAppController — Open/Save/Build orchestration and its seams; Start Center model
+src/ui/       editor view (ATSynEdit <-> document), output view, Start Center view and
+              Recovery Center view (TTyMemo)
+src/app/      TAppController — Open/Save/Build orchestration and its seams; Start Center model;
+              Recovery Center model
 tests/core/   FPCUnit suites          tests/scripts/  PowerShell suites
 tests/support/  shared FPCUnit helpers  tests/integration/  suites needing real FPC
 tools/        build, test, bootstrap, version allocation
@@ -207,8 +218,8 @@ names no other `tyfpcode.*` unit at all; keep it that way.
 **Versioning**
 
 `Major.Minor.Patch.Build`. `config/version.json` owns the first three; the Build
-counter lives in ignored `.state/build-counter.json` (currently 14 on the `0.1.1` line, so the
-next allocation is `0.1.1.15`; a three-field change resets it). Build is allocated **before** compiling, so a failed compile
+counter lives in ignored `.state/build-counter.json` (currently 7 on the `0.1.2` line, so the
+next allocation is `0.1.2.8`; a three-field change resets it). Build is allocated **before** compiling, so a failed compile
 consumes its number and keeps its log under `build/logs/`. Never hand-edit
 `build/generated/tyfpcode.version.inc`. Full policy: `VERSIONING.md`.
 
@@ -224,6 +235,24 @@ history must stay consistent.
 
 Review findings become their own narrowly scoped commit rather than being folded into
 the feature commit. Run `git diff --check` before every commit.
+
+**A green gate is not evidence that the product works — drive the window before accepting.**
+`0.1.2.x` reached a green gate with 303 tests on a build in which the Open button reached none of
+the milestone's features, clicking a Document button was an access violation, and the Recovery
+Center could neither be acted on nor dismissed. One manual pass found eight defects, F56 to F63,
+four of them crashes or data loss, and the suite saw none of them. Three classes recur and are
+worth knowing before you write UI code:
+
+- **Never free a control from inside its own event.** The LCL calls `Click` at
+  `C:/lazarus/lcl/include/control.inc:2842` and `DoMouseUp` on the same object at `:2846`, so a
+  handler that frees `Sender` returns into freed memory. `TTyControlAccess(...).Click` in a test
+  calls `TControl.Click` directly and never runs that path, so the suite cannot see it. The same
+  applies to hiding a control's parent from inside a child's click — defer it to the poll tick.
+- **A named control that is never given a caption shows its own name.** `SetName` copies the name
+  into the text while `Name = Text`. It bit the Find edit after the strip buttons had been fixed.
+- **Two overloads that must do the same thing will diverge.** `TMainForm.OpenDocument` has a path
+  overload the tests drive and a no-argument overload the button drives; a feature added to one
+  and not the other is invisible and total. They share one tail now.
 
 ## House style — cosmetic, but match it
 
@@ -246,7 +275,7 @@ the feature commit. Run `git diff --check` before every commit.
 - PowerShell: full cmdlet names, no aliases, full-word camelCase locals
   (`$temporaryPath`, not `$tmp`), approved-verb `Verb-TyFPCodeNoun` for shared library
   functions.
-- Authored text is English only — the 5308-line spec contains no CJK. Keep it English
+- Authored text is English only — the 5336-line spec contains no CJK. Keep it English
   even when the conversation is in Chinese.
 
 ## Traps
@@ -259,18 +288,35 @@ the feature commit. Run `git diff --check` before every commit.
   the tests project also requires the `tycontrols` package, because `tyfpcode.ui.outputview.pas`
   and `tyfpcode.ui.startcenterview.pas` both name `tyControls.Memo` in their interfaces. Neither
   value changed during `0.1.1.x` — every unit it added lives in a directory already listed.
+  `0.1.2.x` added seven suites and moved `<Units Count>` from 24 to 32 without touching either
+  `OtherUnitFiles` value — every unit it added lives in a directory already listed.
   **A suite registered in neither `tests/tyfpcode.tests.lpr` nor `tests/tyfpcode.tests.lpi` never
   links, never runs, and the suite still reports green.** Watch the reported test count across a
   task: an unchanged count after adding a suite means it was never registered.
-- **Seven command buttons are live.** The form owns a `TAppController` and a
-  `TTyStartCenterModel`, and one 50 ms `TTimer` drives both `Poll`s.
-  Open/Save/Build/Run/Stop/Start Center/Bind Toolchain all delegate. `Run` needs a build that
+- **`TAppController` does not own a Document; it reads the active one through
+`TTyDocumentStore`.** `FStore` replaced `FDocument` in `0.1.2.x`, the `Document` property became a
+getter over `FStore.Active`, and `Documents` exposes the store. **Open adds rather than replaces** —
+the open-time "discard your changes?" prompt is gone, and that decision now lives in
+`CloseDocument`/`ConfirmClose`. Ruling 62.
+
+**The Workbench's destruction order is load-bearing and is written down because getting it wrong
+is an intermittent crash on exit.** `TMainForm.Destroy` stops the timer, **captures and saves the
+session before freeing the controller** — the session reads the store the controller owns — then
+frees the Start Center model and view, the recovery view and model, the journal, the session, the
+finder, the settings, the registry, and the Workspace last, because the session and the journal
+were constructed from its state directory.
+
+**Eight command buttons are live.** The form owns a `TAppController` and a
+  `TTyStartCenterModel`, and one 50 ms `TTimer` drives both `Poll`s plus the recovery journal.
+  Open/Save/Build/Run/Stop/Start Center/Bind Toolchain/Find all delegate. `Run` needs a build that
   succeeded *and* `Document.Version = BuiltVersion`; `Stop` is offered during a Build as well as
-  a Run, because `aosBuilding` is otherwise left only by an observed exit. All seven have been
-  driven by hand against a real window and are recorded in `docs/acceptance/0.1.1.md`.
-  The form constructs exactly one `TATSynEdit` (the Code View) and exactly two `TTyMemo`s —
-  Output/Problems and the Start Center — which
-  `tests/integration/test_mainform_startcenter.pas` asserts.
+  a Run, because `aosBuilding` is otherwise left only by an observed exit. The first seven were
+  driven by hand against a real window for `0.1.1.x` and are recorded in
+  `docs/acceptance/0.1.1.md`.
+  The form constructs exactly one `TATSynEdit` (the Code View) and exactly **three** `TTyMemo`s —
+  Output/Problems, the Start Center and the Recovery Center — which
+  `tests/integration/test_mainform_startcenter.pas` asserts. **One `TATSynEdit` with four
+  Documents open is this increment's standing evidence that G0-B has not quietly been retired.**
 - **Hiding the Start Center belongs to the form, not to the controller.** `TAppController` knows
   nothing about the panel, which is what keeps it headless and drivable by
   `tests/core/test_controller.pas`. Both the Open button and the integration suite go through
@@ -317,7 +363,7 @@ the feature commit. Run `git diff --check` before every commit.
 
 ## How we work
 
-The plan is `docs/superpowers/plans/2026-08-24-tyfpcode-0.1.1-first-launch.md` —
+The plan is `docs/superpowers/plans/2026-08-25-tyfpcode-0.1.2-editor-session.md` —
 14 tasks, executed one at a time under `superpowers:subagent-driven-development`.
 TDD is literal: quote the exact command, the exact failure text, and the exact failing
 assertion; distinguish a fixture error from a valid RED; prove a regression test by
@@ -340,7 +386,7 @@ writes a BOM, and no file in this repository has one. Four committed files acqui
 before it was caught by scanning `git ls-files` for the `EF BB BF` prefix; every suite stayed
 green throughout.
 
-**Durable state goes in `docs/status/0.1.1-progress.md`, which is tracked.** The
+**Durable state goes in `docs/status/0.1.2-progress.md`, which is tracked.** The
 `.superpowers/sdd/` ledger is gitignored working scratch — useful inside a worktree,
 gone if the worktree is deleted. When a task completes, a ruling is made, or a finding
 is deferred, record it in the tracked status file, not only in the ledger. A decision

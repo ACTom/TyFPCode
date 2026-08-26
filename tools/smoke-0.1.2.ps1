@@ -96,7 +96,7 @@ $smokeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('tyfpcode smoke ' + [g
 New-Item -ItemType Directory -Force $smokeRoot | Out-Null
 Push-Location $repoRoot
 try {
-    $progressPath = Join-Path $repoRoot 'docs/status/0.1.1-progress.md'
+    $progressPath = Join-Path $repoRoot 'docs/status/0.1.2-progress.md'
     $recordedTestCount = Get-TyFPCodeRecordedTestCount -ProgressPath $progressPath
     Write-Output "Smoke baseline: the recorded test count is $recordedTestCount."
 
@@ -186,6 +186,14 @@ try {
     Assert-TyFPCodeSmoke -Condition ($lockedNames.Count -eq 5) -Message "the dependency lock names $($lockedNames.Count) works; the notice manifest covers 5"
     Write-Output 'Smoke licensing: the notice manifest still covers every locked work.'
 
+    $workspaceRoot = Join-Path (Join-Path $env:LOCALAPPDATA 'tyfpcode') 'workspaces'
+    $workspaceBefore = @(if (Test-Path -LiteralPath $workspaceRoot) { Get-ChildItem -LiteralPath $workspaceRoot -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length } } else { @() })
+    $thirdVersionResult = Invoke-TyFPCodeDetachedProcess -FilePath $applicationPath -WorkDirectory $smokeRoot -Arguments @('--version')
+    Assert-TyFPCodeSmoke -Condition ($thirdVersionResult.ExitCode -eq 0) -Message "--version exited with code $($thirdVersionResult.ExitCode) on its third invocation"
+    $workspaceAfter = @(if (Test-Path -LiteralPath $workspaceRoot) { Get-ChildItem -LiteralPath $workspaceRoot -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length } } else { @() })
+    Assert-TyFPCodeSmoke -Condition (($workspaceBefore -join ';') -eq ($workspaceAfter -join ';')) -Message 'a --version invocation must not write workspace state'
+    Write-Output 'Smoke bootstrap: --version writes no workspace state.'
+
     $helloDirectory = Join-Path $smokeRoot 'hello source'
     New-Item -ItemType Directory -Force $helloDirectory | Out-Null
     $helloSourcePath = Join-Path $helloDirectory 'hello.lpr'
@@ -218,7 +226,7 @@ try {
     Write-Output ''
     Write-Output "Automated smoke passed for $reportedVersion with $reportedTestCount tests."
     Write-Output ''
-    Write-Output 'Manual Golden Journey checklist - record evidence in docs/acceptance/0.1.1.md:'
+    Write-Output 'Manual Golden Journey checklist - record evidence in docs/acceptance/0.1.2.md:'
     Write-Output '   1. the application opens as a TTyForm'
     Write-Output '   2. an .lpr opens in ATSynEdit'
     Write-Output '   3. a supported save preserves encoding and line endings'
@@ -232,7 +240,7 @@ try {
     Write-Output '      exactly one TATSynEdit - the Code View'
     Write-Output '  10. the dependency checkouts retain their pre-existing status'
     Write-Output '  11. NOTICE.md covers every linked work and states the combined-work conclusion'
-    Write-Output '  12. every finding in docs/status/0.1.1-progress.md carries a disposition'
+    Write-Output '  12. every finding in docs/status/0.1.2-progress.md carries a disposition'
     Write-Output '  13. the workbench opens into a Start Center that is visible without any action'
     Write-Output '  14. the Start Center renders only entries that work today, plus Toolchain Health'
     Write-Output '  15. with no compiler reachable at all, the workbench still opens and a .pas file'
@@ -243,6 +251,14 @@ try {
     Write-Output '      row reports its absence'
     Write-Output '  18. Bind Toolchain records the binding, the status bar names it, and it survives a'
     Write-Output '      restart'
+    Write-Output '  19. several Documents open at once, each switchable from the strip, with the'
+    Write-Output '      dirty marker following the document that is actually dirty'
+    Write-Output '  20. Find shows its bar, finds a literal match, and moves the caret to it'
+    Write-Output '  21. a killed process leaves a Recovery Center row naming the unsaved Document'
+    Write-Output '  22. recovering it fills the editor and leaves it dirty; the file on disk is'
+    Write-Output '      unchanged until the user saves'
+    Write-Output '  23. a Workspace binding overrides the user-level default and survives a restart'
+    Write-Output '  24. opening a file adopts its folder as the Workspace and remembers it as recent'
     exit 0
 }
 finally {

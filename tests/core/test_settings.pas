@@ -27,6 +27,12 @@ type
     procedure AnUnreadableDocumentLeavesTheObjectUsable;
     procedure ClearingTheBindingRemovesItsKey;
     procedure TheUserDataDirectoryIsAbsoluteAndProductNamed;
+    procedure AWorkspaceBindingIsStoredBesideTheUserDefault;
+    procedure AWorkspaceBindingSurvivesAReload;
+    procedure ClearingAWorkspaceBindingRemovesOnlyItsKey;
+    procedure RecentFilesAreOrderedMostRecentFirst;
+    procedure ReNotingAPathMovesItToTheFrontWithoutDuplicating;
+    procedure RecentFilesAreCappedAtTheLimit;
   end;
 
 implementation
@@ -202,6 +208,111 @@ begin
   AssertEquals('the user data directory ends in a path delimiter',
     IncludeTrailingPathDelimiter(Directory), Directory);
 end;
+
+procedure TUserSettingsTests.AWorkspaceBindingIsStoredBesideTheUserDefault;
+begin
+  FSettings.Load;
+  FSettings.DefaultToolchainId := SampleToolchainId;
+  FSettings.WorkspaceDefaultToolchainId['ws-aaaa'] := 'fpc-workspace';
+  FSettings.Save;
+  AssertTrue('the user default is written',
+    Pos(UserSettingsDefaultToolchainKey + '=' + SampleToolchainId,
+    ReadDocument) > 0);
+  AssertTrue('the workspace binding is written beside it',
+    Pos('workspace.ws-aaaa.default-toolchain-id=fpc-workspace',
+    ReadDocument) > 0);
+end;
+
+procedure TUserSettingsTests.AWorkspaceBindingSurvivesAReload;
+var
+  Reloaded: TTyUserSettings;
+begin
+  FSettings.Load;
+  FSettings.WorkspaceDefaultToolchainId['ws-aaaa'] := 'fpc-workspace';
+  FSettings.Save;
+  Reloaded := TTyUserSettings.Create(FRoot);
+  try
+    AssertTrue('the document reloads', Reloaded.Load);
+    AssertEquals('the workspace binding survives', 'fpc-workspace',
+      Reloaded.WorkspaceDefaultToolchainId['ws-aaaa']);
+    AssertEquals('an unbound workspace reads as empty', '',
+      Reloaded.WorkspaceDefaultToolchainId['ws-bbbb']);
+  finally
+    Reloaded.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.ClearingAWorkspaceBindingRemovesOnlyItsKey;
+begin
+  FSettings.Load;
+  FSettings.DefaultToolchainId := SampleToolchainId;
+  FSettings.WorkspaceDefaultToolchainId['ws-aaaa'] := 'fpc-workspace';
+  FSettings.Save;
+  FSettings.WorkspaceDefaultToolchainId['ws-aaaa'] := '';
+  FSettings.Save;
+  AssertEquals('the workspace key is gone', 0,
+    Pos('workspace.ws-aaaa', ReadDocument));
+  AssertTrue('the user default is untouched',
+    Pos(UserSettingsDefaultToolchainKey + '=' + SampleToolchainId,
+    ReadDocument) > 0);
+end;
+
+
+procedure TUserSettingsTests.RecentFilesAreOrderedMostRecentFirst;
+var
+  Recent: TStringList;
+begin
+  FSettings.Load;
+  FSettings.NoteRecentFile('C:\a\first.pas');
+  FSettings.NoteRecentFile('C:\a\second.pas');
+  Recent := FSettings.RecentFiles;
+  try
+    AssertEquals('both paths are remembered', 2, Recent.Count);
+    AssertEquals('the newest is first', 'C:\a\second.pas', Recent[0]);
+    AssertEquals('the older follows', 'C:\a\first.pas', Recent[1]);
+  finally
+    Recent.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.ReNotingAPathMovesItToTheFrontWithoutDuplicating;
+var
+  Recent: TStringList;
+begin
+  FSettings.Load;
+  FSettings.NoteRecentFile('C:\a\first.pas');
+  FSettings.NoteRecentFile('C:\a\second.pas');
+  FSettings.NoteRecentFile('C:\a\first.pas');
+  Recent := FSettings.RecentFiles;
+  try
+    AssertEquals('re-noting adds no duplicate', 2, Recent.Count);
+    AssertEquals('the re-noted path is first', 'C:\a\first.pas', Recent[0]);
+  finally
+    Recent.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.RecentFilesAreCappedAtTheLimit;
+var
+  I: Integer;
+  Recent: TStringList;
+begin
+  FSettings.Load;
+  for I := 1 to UserSettingsRecentLimit + 4 do
+    FSettings.NoteRecentFile(Format('C:\a\file%d.pas', [I]));
+  Recent := FSettings.RecentFiles;
+  try
+    AssertEquals('the list is capped', UserSettingsRecentLimit,
+      Recent.Count);
+    AssertEquals('the newest survives',
+      Format('C:\a\file%d.pas', [UserSettingsRecentLimit + 4]), Recent[0]);
+    AssertEquals('the oldest was dropped',
+      Format('C:\a\file%d.pas', [5]), Recent[Recent.Count - 1]);
+  finally
+    Recent.Free;
+  end;
+end;
+
 
 initialization
   RegisterTest(TUserSettingsTests);

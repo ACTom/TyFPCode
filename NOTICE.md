@@ -29,7 +29,7 @@ regardless of where the sources were read from.
 
 | Work | Upstream | Pinned revision | Declared licence | Licence text |
 | --- | --- | --- | --- | --- |
-| TyControls | https://github.com/ACTom/TyControls.git | `be8996230989b2e37bfcb1522ccd8b7ac8bcb745` | Modified LGPL — **LGPL-3** with the static-linking exception **at this revision**; see open question 3 | `COPYING.modifiedLGPL.txt` and `COPYING.LGPL.txt` at the repository root; stated in `README.en.md` |
+| TyControls | https://github.com/ACTom/TyControls.git | `9bb358fd62488a14aefbf9c4bad59e2f12e45ed4` | Modified LGPL — LGPL-2.1-or-later with the static-linking exception, stated explicitly in `COPYING.modifiedLGPL.txt` | `COPYING.modifiedLGPL.txt` and `COPYING.LGPL.txt` at the repository root; stated in `README.en.md` |
 | ATSynEdit | https://github.com/Alexey-T/ATSynEdit.git | `f7d0a98f1c21dbb06b132171cf760db9995028f1` | MPL-2.0 or LGPL, at the recipient's choice | `license.txt` at the repository root; repeated in the header of each unit |
 | BGRABitmap | https://github.com/bgrabitmap/bgrabitmap.git | `44a65262e214feb89605d4bb555771f1a3f2df29` | Modified LGPL — **LGPL-3** with the static-linking exception; see open question 3 | `COPYING.modifiedLGPL.txt` and `COPYING.LGPL.txt` at the repository root; `<License>` in `bgrabitmap/bgrabitmappack.lpk` |
 | EncConv | https://github.com/Alexey-T/EncConv.git | `8caaa6b9838b2587d1d0a007dbc4a728a1306a72` | "same as for Lazarus" — see the open question below | `readme.txt` at the repository root |
@@ -100,31 +100,18 @@ first place either is written down for the project.
    and `components/synedit` is MPL. EncConv is simplified `LConvEncoding` code, which lives in
    LazUtils under the modified LGPL, so that is the reading this file uses — but the upstream
    text does not say so.
-3. **~~TyControls'~~ and BGRABitmap's `COPYING.LGPL.txt` are the LGPL-3.0 text**, while the FPC
-   and Lazarus trees ship LGPL-2. Found by reading all four files: each
-   `COPYING.modifiedLGPL.txt` grants the linking exception "under the GNU Lesser General Public
-   License (see the file COPYING.LGPL)", and in these two projects that file was version 3 — the
-   exception text itself word-for-word identical to the Lazarus one, which is paired with
-   version 2.
+3. **BGRABitmap's `COPYING.LGPL.txt` is the LGPL-3.0 text**, while the FPC and Lazarus trees ship
+   LGPL-2. Its `COPYING.modifiedLGPL.txt` grants the linking exception "under the GNU Lesser
+   General Public License (see the file COPYING.LGPL)", and that file is version 3. BGRABitmap is
+   internally consistent and this is **not an error**; it is recorded because a consumer relying on
+   the plain LGPL arm rather than the exception needs to know the base version.
 
-   **TyControls: fixed upstream, but after the revision this binary links.** Raised with the
-   TyControls maintainers on 2026-08-25; they traced the version-3 text to a wholesale copy of
-   BGRABitmap's licence files and corrected it in `2c7d835` on `main`. TyControls' base licence is
-   now **LGPL-2.1 or, at your option, any later version**, with the linking exception, and
-   `COPYING.modifiedLGPL.txt` states the version explicitly instead of relying on the
-   "see the file COPYING.LGPL" indirection.
-
-   **This manifest still describes `be8996230989b2e37bfcb1522ccd8b7ac8bcb745`**, which is three
-   commits behind that fix, so the LGPL-3 text is what the delivered binary's TyControls actually
-   carries. The row above says so. Picking up the correction means bumping the pin, which changes
-   the dependency fingerprint and needs its own gate run; it is recommended for the next increment
-   rather than back-fitted here. The published `v3.0.0-Beta` tag also still carries the old text —
-   the maintainers took the fix onto `main` only.
-
-   **BGRABitmap is genuinely LGPL-3** and is not an error: its own licence files are internally
-   consistent. It stays as recorded.
+   **TyControls carried the same incoherence and it is now fixed.** This project's audit found that
+   its `COPYING.LGPL.txt` was the LGPL-3 text while its README claimed the FPC/LCL family; the
+   maintainers traced it to a wholesale copy of BGRABitmap's licence files and corrected it in
+   `2c7d835`. The revision pinned above is past that fix, so TyControls' base licence in the
+   delivered binary is **LGPL-2.1 or, at your option, any later version**, stated explicitly rather
+   than by indirection.
 
    **CD-1 makes none of this load-bearing for us.** Since TyFPCode's grant is GPLv2-or-later, both
-   base versions are reachable by two paths. The incoherence mattered, and was worth fixing, for
-   the projects' other users — a GPLv2-only consumer relying on the plain LGPL arm could not use
-   TyControls at all.
+   base versions are reachable by two paths.
