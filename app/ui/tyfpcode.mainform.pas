@@ -14,7 +14,8 @@ uses
   tyfpcode.core.find, tyfpcode.core.journal, tyfpcode.core.session,
   tyfpcode.core.settings, tyfpcode.core.toolchainregistry,
   tyfpcode.core.workspace,
-  tyfpcode.ui.recoveryview, tyfpcode.ui.startcenterview;
+  tyfpcode.ui.projectview, tyfpcode.ui.recoveryview,
+  tyfpcode.ui.startcenterview;
 
 type
   TMainForm = class(TTyForm)
@@ -60,6 +61,11 @@ type
     FOutputHeader: TTyPanel;
     FOutputMemo: TTyMemo;
     FOutputSplitter: TTySplitter;
+    FProjectHeader: TTyPanel;
+    FProjectHost: TTyPanel;
+    FProjectMemo: TTyMemo;
+    FProjectSplitter: TTySplitter;
+    FProjectView: TTyProjectView;
     FStatusBar: TTyStatusBar;
     FPollTimer: TTimer;
     FController: TAppController;
@@ -82,6 +88,8 @@ type
     procedure HandleBuildClick(Sender: TObject);
     procedure AdoptWorkspaceFor(const APath: string);
     procedure AfterDocumentOpened(const APath: string);
+    procedure AfterProjectOpened(const APath: string);
+    procedure RefreshProjectExplorer;
     procedure HandleDocumentButtonClick(Sender: TObject);
     procedure HandleDiscardRecoveryClick(Sender: TObject);
     procedure HandleDismissRecoveryClick(Sender: TObject);
@@ -101,6 +109,7 @@ type
     destructor Destroy; override;
     function OpenDocument: Boolean; overload;
     function OpenDocument(const APath: string): Boolean; overload;
+    procedure OpenFromCommandLine(const APath: string);
     procedure Poll;
     procedure RefreshDocumentStrip;
     property Controller: TAppController read FController;
@@ -122,7 +131,11 @@ uses
 
 const
   PascalSourceFilter =
-    'Pascal source (*.lpr;*.pas;*.pp)|*.lpr;*.pas;*.pp|All files (*.*)|*.*';
+    'Pascal source and Lazarus projects (*.lpr;*.pas;*.pp;*.lpi)' +
+    '|*.lpr;*.pas;*.pp;*.lpi|All files (*.*)|*.*';
+  ProjectFileExtension = '.lpi';
+  MainFormCommandLineMissingFormat =
+    'The file named on the command line was not found: %s';
   PollIntervalMs = 50;
 
 type
@@ -235,6 +248,8 @@ begin
   FStartCenterView := nil;
   FRecoveryView.Free;
   FRecoveryView := nil;
+  FProjectView.Free;
+  FProjectView := nil;
   FRecoveryModel.Free;
   FRecoveryModel := nil;
   FJournal.Free;
@@ -318,6 +333,7 @@ begin
   FOutputHeader.Alignment := taLeftJustify;
 
   FOutputMemo := TTyMemo.Create(Self);
+  FOutputMemo.Name := 'OutputMemo';
   FOutputMemo.Parent := FOutputHost;
   FOutputMemo.Align := alClient;
   FOutputMemo.Font.Name := 'Consolas';
@@ -336,7 +352,35 @@ begin
   FOutputSplitter.Align := alBottom;
   FOutputSplitter.MinSize := 120;
 
+  FProjectHost := TTyPanel.Create(Self);
+  FProjectHost.Name := 'ProjectHost';
+  FProjectHost.Caption := '';
+  FProjectHost.Parent := Surface;
+  FProjectHost.Align := alLeft;
+  FProjectHost.Width := 240;
+
+  FProjectHeader := TTyPanel.Create(Self);
+  FProjectHeader.Parent := FProjectHost;
+  FProjectHeader.Align := alTop;
+  FProjectHeader.Height := 28;
+  FProjectHeader.Caption := 'Project';
+  FProjectHeader.Alignment := taLeftJustify;
+
+  FProjectMemo := TTyMemo.Create(Self);
+  FProjectMemo.Name := 'ProjectMemo';
+  FProjectMemo.Parent := FProjectHost;
+  FProjectMemo.Align := alClient;
+  FProjectMemo.ReadOnly := True;
+
+  FProjectSplitter := TTySplitter.Create(Self);
+  FProjectSplitter.Name := 'ProjectSplitter';
+  FProjectSplitter.Caption := '';
+  FProjectSplitter.Parent := Surface;
+  FProjectSplitter.Align := alLeft;
+  FProjectSplitter.MinSize := 120;
+
   FCodeHost := TTyPanel.Create(Self);
+  FCodeHost.Name := 'CodeHost';
   FCodeHost.Parent := Surface;
   FCodeHost.Align := alClient;
 
@@ -466,6 +510,8 @@ begin
     TWorkbenchDialogs.Create(Self), FToolchains,
     TProcessSessionFactory.Create, ShortProductVersion, '');
 
+  FProjectView := TTyProjectView.Create(FProjectMemo);
+  RefreshProjectExplorer;
   FStartCenterView := TTyStartCenterView.Create(FStartCenterMemo);
   FStartCenterModel := TTyStartCenterModel.Create(
     TTyToolchainDiscovery.Create(TProcessSessionFactory.Create), FRegistry,
@@ -533,11 +579,45 @@ end;
 
 function TMainForm.OpenDocument(const APath: string): Boolean;
 begin
+  if SameText(ExtractFileExt(APath), ProjectFileExtension) then
+  begin
+    Result := FController.OpenProject(APath);
+    if Result then
+      AfterProjectOpened(APath);
+    RefreshProjectExplorer;
+    RefreshCommandState;
+    Exit;
+  end;
   Result := FController.OpenFile(APath);
   if Result then
     AfterDocumentOpened(APath);
   RefreshDocumentStrip;
   RefreshCommandState;
+end;
+
+procedure TMainForm.OpenFromCommandLine(const APath: string);
+begin
+  if not FileExists(APath) then
+  begin
+    FOutputMemo.Lines.Add(Format(MainFormCommandLineMissingFormat, [APath]));
+    Exit;
+  end;
+  OpenDocument(ExpandFileName(APath));
+end;
+
+procedure TMainForm.RefreshProjectExplorer;
+begin
+  if Assigned(FProjectView) then
+    FProjectView.Render(FController.Project);
+end;
+
+procedure TMainForm.AfterProjectOpened(const APath: string);
+begin
+  AdoptWorkspaceFor(APath);
+  FSettings.NoteRecentFile(ExpandFileName(APath));
+  FSettings.Save;
+  RefreshRecentFiles;
+  ShowStartCenter(False);
 end;
 
 procedure TMainForm.AfterDocumentOpened(const APath: string);

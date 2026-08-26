@@ -37,6 +37,11 @@ type
     procedure ClickingADocumentButtonActivatesThatDocument;
     procedure TheEditorCountStaysOneWithSeveralDocumentsOpen;
     procedure ADocumentButtonMarksItsDirtyState;
+    procedure TheProjectExplorerIsItsOwnLeftPanel;
+    procedure OpeningAProjectSkipsTheDocumentStrip;
+    procedure OpeningAProjectFillsTheProjectExplorer;
+    procedure ACommandLinePathThatIsMissingReportsAndCarriesOn;
+    procedure ACommandLineProjectPathOpensAsAProject;
   end;
 
 implementation
@@ -44,6 +49,7 @@ implementation
 const
   StartCenterHostName = 'StartCenterHost';
   StartCenterButtonName = 'StartCenterButton';
+  ProjectHostName = 'ProjectHost';
 
 procedure TMainFormStartCenterTests.SnapshotUserSettings;
 begin
@@ -193,8 +199,79 @@ begin
   for I := 0 to FForm.ComponentCount - 1 do
     if FForm.Components[I] is TTyMemo then
       Inc(Memos);
-  AssertEquals('output, the start center and recovery are TyControls memos',
-    3, Memos);
+  AssertEquals('output, start center, recovery and project are TyControls ' +
+    'memos', 4, Memos);
+end;
+
+procedure TMainFormStartCenterTests.TheProjectExplorerIsItsOwnLeftPanel;
+begin
+  AssertTrue('the project host exists',
+    Assigned(ChildNamed(ProjectHostName)));
+  AssertEquals('the project host is aligned to the left', Ord(alLeft),
+    Ord(ChildNamed(ProjectHostName).Align));
+  AssertTrue('the project host is not inside the code host',
+    ChildNamed(ProjectHostName).Parent <> ChildNamed('CodeHost'));
+end;
+
+procedure TMainFormStartCenterTests.OpeningAProjectSkipsTheDocumentStrip;
+var
+  Buttons: Integer;
+  I: Integer;
+begin
+  AssertTrue('the start center is up at launch',
+    ChildNamed(StartCenterHostName).Visible);
+  AssertTrue('the corpus project must open',
+    FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
+  AssertFalse('opening a project hides the start center',
+    ChildNamed(StartCenterHostName).Visible);
+  AssertTrue('the controller holds the project',
+    Assigned(FForm.Controller.Project));
+
+  Buttons := 0;
+  for I := 0 to FForm.ComponentCount - 1 do
+    if (FForm.Components[I] is TControl) and
+      (Copy(FForm.Components[I].Name, 1, 14) = 'DocumentButton') and
+      TControl(FForm.Components[I]).Visible then
+      Inc(Buttons);
+  AssertEquals('a project does not enter the document strip', 0, Buttons);
+end;
+
+procedure TMainFormStartCenterTests.OpeningAProjectFillsTheProjectExplorer;
+var
+  Memo: TTyMemo;
+begin
+  AssertTrue('the corpus project must open',
+    FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
+  Memo := ChildNamed('ProjectMemo') as TTyMemo;
+  AssertTrue('the explorer names the project',
+    Pos('build modes', Memo.Lines.Text) > 0);
+  AssertTrue('the explorer lists a declared file',
+    Pos('build_modes.lpr', Memo.Lines.Text) > 0);
+  AssertTrue('the explorer marks the default build mode',
+    Pos('Debug', Memo.Lines.Text) > 0);
+end;
+
+procedure TMainFormStartCenterTests.ACommandLinePathThatIsMissingReportsAndCarriesOn;
+var
+  Memo: TTyMemo;
+begin
+  FForm.OpenFromCommandLine(IncludeTrailingPathDelimiter(FRoot) +
+    'there-is-no-such-file.lpi');
+  Memo := ChildNamed('OutputMemo') as TTyMemo;
+  AssertTrue('the missing path is reported into output',
+    Pos('there-is-no-such-file.lpi', Memo.Lines.Text) > 0);
+  AssertTrue('the start center is still up',
+    ChildNamed(StartCenterHostName).Visible);
+  AssertFalse('no project was opened',
+    Assigned(FForm.Controller.Project));
+end;
+
+procedure TMainFormStartCenterTests.ACommandLineProjectPathOpensAsAProject;
+begin
+  FForm.OpenFromCommandLine(LpiFixturePath('build_modes.lpi'));
+  AssertTrue('the project opened', Assigned(FForm.Controller.Project));
+  AssertEquals('it opened as a project, not a document', 0,
+    FForm.Controller.Documents.Count);
 end;
 
 procedure TMainFormStartCenterTests.TheDocumentStripShowsOneButtonPerOpenDocument;
