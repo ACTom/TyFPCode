@@ -107,6 +107,7 @@ type
     FStartFailure: string;
     FStartCount: Integer;
     FStopRequests: Integer;
+    FWritten: TStringList;
   public
     constructor Create;
     destructor Destroy; override;
@@ -117,6 +118,7 @@ type
     procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
     procedure SetOnExit(AOnExit: TProcessExitEvent);
     procedure Start(const ASpec: TProcessSpec);
+    procedure WriteLine(const AText: string);
     procedure ExceedTheStopDeadlineAfter(APolls: Integer);
     procedure FailNextStart(const AMessage: string);
     procedure IgnoreStopRequests;
@@ -126,6 +128,7 @@ type
     property Spec: TProcessSpec read FSpec;
     property StartCount: Integer read FStartCount;
     property StopRequests: Integer read FStopRequests;
+    property Written: TStringList read FWritten;
   end;
 
   TFakeProcessFactory = class(TInterfacedObject, ITyProcessFactory)
@@ -456,12 +459,19 @@ constructor TFakeProcessRunner.Create;
 begin
   inherited Create;
   FChunks := TStringList.Create;
+  FWritten := TStringList.Create;
 end;
 
 destructor TFakeProcessRunner.Destroy;
 begin
   FChunks.Free;
+  FWritten.Free;
   inherited Destroy;
+end;
+
+procedure TFakeProcessRunner.WriteLine(const AText: string);
+begin
+  FWritten.Add(AText);
 end;
 
 function TFakeProcessRunner.IsRunning: Boolean;

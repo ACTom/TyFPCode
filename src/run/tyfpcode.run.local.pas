@@ -29,6 +29,7 @@ begin
   Result.ProcessSpec.WorkingDirectory :=
     ExcludeTrailingPathDelimiter(ExpandFileName(ASourceDirectory));
   Result.ProcessSpec.MaxBufferedBytes := 0;
+  Result.ProcessSpec.KeepInputOpen := False;
   Result.DisplayCommand := FormatProcessCommand(Result.ProcessSpec);
 end;
 

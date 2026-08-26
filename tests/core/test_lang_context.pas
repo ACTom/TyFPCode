@@ -7,6 +7,7 @@ interface
 uses
   Classes, SysUtils, fpcunit, testregistry, test_support,
   tyfpcode.core.project, tyfpcode.core.toolchain, tyfpcode.lang.context,
+  tyfpcode.lang.contextbuilder,
   tyfpcode.lazarus.lpiprovider;
 
 type

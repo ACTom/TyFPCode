@@ -15,11 +15,21 @@
     <RequiredPackages Count="1">
       <Item1><PackageName Value="CodeTools"/></Item1>
     </RequiredPackages>
-    <Units Count="1">
+    <Units Count="3">
       <Unit0>
         <Filename Value="tyfpcode.langworker.lpr"/>
         <IsPartOfProject Value="True"/>
       </Unit0>
+      <Unit1>
+        <Filename Value="tyfpcode.worker.mirrors.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="tyfpcode.worker.mirrors"/>
+      </Unit1>
+      <Unit2>
+        <Filename Value="tyfpcode.worker.engine.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="tyfpcode.worker.engine"/>
+      </Unit2>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

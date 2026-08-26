@@ -59,6 +59,7 @@ type
     procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
     procedure SetOnExit(AOnExit: TProcessExitEvent);
     procedure Start(const ASpec: TProcessSpec);
+    procedure WriteLine(const AText: string);
   end;
 
   TDiscoveryTests = class(TTestCase)
@@ -213,6 +214,10 @@ end;
 procedure TScriptedProcessRunner.SetOnExit(AOnExit: TProcessExitEvent);
 begin
   FOnExit := AOnExit;
+end;
+
+procedure TScriptedProcessRunner.WriteLine(const AText: string);
+begin
 end;
 
 procedure TScriptedProcessRunner.Start(const ASpec: TProcessSpec);

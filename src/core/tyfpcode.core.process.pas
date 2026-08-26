@@ -26,6 +26,7 @@ type
     Arguments: TProcessArguments;
     WorkingDirectory: string;
     MaxBufferedBytes: SizeUInt;
+    KeepInputOpen: Boolean;
   end;
 
   TProcessStopOutcome = (psoNone, psoPending, psoStopped, psoDeadlineExceeded);
@@ -71,6 +72,7 @@ type
     procedure Poll;
     procedure RequestStop;
     procedure Start(const ASpec: TProcessSpec);
+    procedure WriteLine(const AText: string);
     property ExitCode: Integer read FExitCode;
     property RetentionLimit: SizeUInt read FMaxBufferedBytes;
     property Running: Boolean read GetRunning;
@@ -91,6 +93,7 @@ type
     procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
     procedure SetOnExit(AOnExit: TProcessExitEvent);
     procedure Start(const ASpec: TProcessSpec);
+    procedure WriteLine(const AText: string);
   end;
 
   ITyProcessFactory = interface
@@ -123,6 +126,7 @@ type
     procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
     procedure SetOnExit(AOnExit: TProcessExitEvent);
     procedure Start(const ASpec: TProcessSpec);
+    procedure WriteLine(const AText: string);
   end;
 
   ETyProcessError = class(Exception);
@@ -207,7 +211,12 @@ end;
 procedure TProcessSessionRunner.Start(const ASpec: TProcessSpec);
 begin
   FSession.Start(ASpec);
+end;
+procedure TProcessSessionRunner.WriteLine(const AText: string);
+begin
+  FSession.WriteLine(AText);
 end;
+
 
 function TProcessSessionFactory.CreateRunner: ITyProcessRunner;
 begin
@@ -411,6 +420,17 @@ begin
   RequestChildTermination;
 end;
 
+procedure TProcessSession.WriteLine(const AText: string);
+var
+  Payload: UTF8String;
+begin
+  if not Running then
+    raise ETyProcessError.Create(
+      'No process is running in this session to write to');
+  Payload := UTF8String(AText) + #10;
+  if Length(Payload) > 0 then
+    FProcess.Input.WriteBuffer(Payload[1], Length(Payload));
+end;
 procedure TProcessSession.Start(const ASpec: TProcessSpec);
 var
   I: Integer;
@@ -457,7 +477,8 @@ begin
         ASpec.Executable + ': ' + E.Message);
     end;
   end;
-  FProcess.CloseInput;
+  if not ASpec.KeepInputOpen then
+    FProcess.CloseInput;
 end;
 
 end.

@@ -51,6 +51,7 @@ begin
   AppendArgument(Result.ProcessSpec.Arguments, AProject.Path);
   Result.ProcessSpec.WorkingDirectory := AProject.Root;
   Result.ProcessSpec.MaxBufferedBytes := 0;
+  Result.ProcessSpec.KeepInputOpen := False;
 
   Target := AProject.TargetPathForMode(ABuildModeName);
   if Target = '' then
