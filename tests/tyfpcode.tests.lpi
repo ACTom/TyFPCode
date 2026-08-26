@@ -20,7 +20,7 @@
       <Item4><PackageName Value="FCL"/></Item4>
       <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="27">
+    <Units Count="28">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -155,6 +155,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_session"/>
       </Unit26>
+      <Unit27>
+        <Filename Value="core/test_journal.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_journal"/>
+      </Unit27>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

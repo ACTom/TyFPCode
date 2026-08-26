@@ -32,7 +32,8 @@ uses
   test_mainform_startcenter,
   test_documentstore,
   test_workspace,
-  test_session;
+  test_session,
+  test_journal;
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
 
