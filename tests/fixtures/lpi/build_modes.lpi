@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <ProjectOptions>
+    <Version Value="12"/>
+    <General>
+      <Title Value="build modes"/>
+    </General>
+    <BuildModes Count="3">
+      <Item1 Name="Debug" Default="True"/>
+      <Item2 Name="Release">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="bin/release/build_modes"/>
+          </Target>
+        </CompilerOptions>
+      </Item2>
+      <Item3 Name="Profiling">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="bin/profiling/build_modes"/>
+          </Target>
+        </CompilerOptions>
+      </Item3>
+    </BuildModes>
+    <Units Count="2">
+      <Unit0>
+        <Filename Value="build_modes.lpr"/>
+        <IsPartOfProject Value="True"/>
+      </Unit0>
+      <Unit1>
+        <Filename Value="helper.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="helper"/>
+      </Unit1>
+    </Units>
+  </ProjectOptions>
+  <CompilerOptions>
+    <Version Value="11"/>
+    <Target>
+      <Filename Value="bin/debug/build_modes"/>
+    </Target>
+  </CompilerOptions>
+</CONFIG>

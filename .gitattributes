@@ -7,3 +7,12 @@ samples/acceptance/bom_crlf.lpr -text whitespace=-trailing-space
 # The whitespace exemption goes with the -text: git reads the deliberate CR bytes of the
 # CRLF fixture as trailing whitespace, so without it `git diff --check` reports four false
 # positives on every commit that touches them, and a check that cries wolf stops being read.
+
+# The G0-A compatibility corpus is a byte-fidelity fixture set, not source. Every file in it
+# is compared byte for byte by tests/core/test_lpiroundtrip.pas and, at acceptance, by the
+# whole-directory comparison the gate runs. core.autocrlf is true on the development machine,
+# so without -text git would rewrite lf_no_final_newline.lpi to CRLF on checkout and the one
+# fixture that exists to carry no CR byte would arrive full of them - with the suite still
+# green, because it would be comparing the mangled file against itself. Same reasoning as the
+# acceptance pair above; recorded as F67 in docs/status/0.1.3-progress.md.
+tests/fixtures/lpi/** -text whitespace=-trailing-space

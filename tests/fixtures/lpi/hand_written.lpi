@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <ProjectOptions>
+    <Version Value="12"/>
+    <General>
+      <Title Value="hand written"/>
+    </General>
+    <RequiredPackages Count="2">
+      <Item1><PackageName Value="atsynedit_package"/></Item1>
+      <Item2><PackageName Value="tycontrols"/></Item2>
+    </RequiredPackages>
+    <Units Count="1">
+      <Unit0><Filename Value="hand_written.lpr"/><IsPartOfProject Value="True"/></Unit0>
+    </Units>
+  </ProjectOptions>
+</CONFIG>
