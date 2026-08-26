@@ -49,6 +49,12 @@ const
   RealRunTimeoutMs = QWord(60000);
   RealStopTimeoutMs = QWord(15000);
 
+function RealWorkerPath: string;
+begin
+  Result := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..' + PathDelim +
+    'build' + PathDelim + 'bin' + PathDelim + 'tyfpcode-langworker.exe');
+end;
+
 function RealPrimaryConfigPath: string;
 begin
   Result := ExpandFileName(ExtractFilePath(ParamStr(0)) +
@@ -71,7 +77,7 @@ begin
   FController := TAppController.Create(
     TTyEditorView.Create(FEditorSurfaceRef), FOutputView, FDialogsRef,
     TFpcToolchainSource.Create, TProcessSessionFactory.Create,
-    ProductVersionForTests, RealPrimaryConfigPath);
+    ProductVersionForTests, RealPrimaryConfigPath, RealWorkerPath);
 end;
 
 procedure TControllerBuildIntegrationTests.TearDown;

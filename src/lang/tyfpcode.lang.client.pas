@@ -62,6 +62,7 @@ type
       const AWorkerPath: string);
     destructor Destroy; override;
     function CurrentVersion(const APath: string): Int64;
+    function HasMirror(const APath: string): Boolean;
     function IsRunning: Boolean;
     function MirrorCount: Integer;
     function OpenDocument(const APath: string; AVersion: Int64;
@@ -216,6 +217,11 @@ begin
   if Index < 0 then
     Exit(0);
   Result := FMirrors[Index].Version;
+end;
+
+function TTyLanguageClient.HasMirror(const APath: string): Boolean;
+begin
+  Result := IndexOfMirror(APath) >= 0;
 end;
 
 function TTyLanguageClient.MirrorCount: Integer;

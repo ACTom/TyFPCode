@@ -215,6 +215,11 @@ begin
   MessageDlg('TyFPCode', AMessage, mtInformation, [mbOK], 0);
 end;
 
+function WorkerPath: string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'tyfpcode-langworker.exe';
+end;
+
 function ShortProductVersion: string;
 var
   Space: Integer;
@@ -511,7 +516,7 @@ begin
   FDialogs := TWorkbenchDialogs.Create(Self);
   FController := TAppController.Create(EditorView, OutputView,
     FDialogs, FToolchains,
-    TProcessSessionFactory.Create, ShortProductVersion, '');
+    TProcessSessionFactory.Create, ShortProductVersion, '', WorkerPath);
 
   FProjectView := TTyProjectView.Create(FProjectMemo);
   RefreshProjectExplorer;
