@@ -66,6 +66,7 @@ type
     FProjectMemo: TTyMemo;
     FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
+    FDialogs: ITyAppDialogs;
     FStatusBar: TTyStatusBar;
     FPollTimer: TTimer;
     FController: TAppController;
@@ -242,6 +243,7 @@ begin
         FJournal.Discard(FController.Documents[Index]);
   FController.Free;
   FController := nil;
+  FDialogs := nil;
   FStartCenterModel.Free;
   FStartCenterModel := nil;
   FStartCenterView.Free;
@@ -506,8 +508,9 @@ begin
   EditorView := TTyEditorView.Create(FCodeEditor);
   OutputView := TTyOutputView.Create(FOutputMemo);
   FToolchains := TFpcToolchainSource.Create(FRegistry, FSettings);
+  FDialogs := TWorkbenchDialogs.Create(Self);
   FController := TAppController.Create(EditorView, OutputView,
-    TWorkbenchDialogs.Create(Self), FToolchains,
+    FDialogs, FToolchains,
     TProcessSessionFactory.Create, ShortProductVersion, '');
 
   FProjectView := TTyProjectView.Create(FProjectMemo);
@@ -569,12 +572,18 @@ begin
 end;
 
 function TMainForm.OpenDocument: Boolean;
+var
+  Path: string;
 begin
-  Result := FController.OpenFile;
-  if Result then
-    AfterDocumentOpened(FController.Document.Path);
-  RefreshDocumentStrip;
-  RefreshCommandState;
+  Result := False;
+  if not FController.CanOpen then
+  begin
+    FDialogs.ReportMessage(AppMessageOpenWhileBusy);
+    Exit;
+  end;
+  if not FDialogs.AskOpenPath(Path) then
+    Exit;
+  Result := OpenDocument(Path);
 end;
 
 function TMainForm.OpenDocument(const APath: string): Boolean;
