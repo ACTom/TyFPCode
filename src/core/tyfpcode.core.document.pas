@@ -23,12 +23,15 @@ type
     function GetModified: Boolean;
     function GetCanSave: Boolean;
     function SerializeText: RawByteString;
+    procedure WriteThrough;
     procedure WriteAtomically(const APath: string;
       const ABytes: RawByteString);
   public
     class function Load(const APath: string): TTyDocument;
+    function ExternallyChanged: Boolean;
     procedure ReplaceText(const AText: UnicodeString);
     procedure Save;
+    procedure SaveOverwritingExternalChanges;
     procedure SaveAs(const APath: string);
     property Path: string read FPath;
     property Text: UnicodeString read FText;
@@ -436,19 +439,62 @@ begin
   end;
 end;
 
-procedure TTyDocument.Save;
+function TTyDocument.ExternallyChanged: Boolean;
+var
+  Stream: TFileStream;
+  OnDisk: RawByteString;
+begin
+  Result := False;
+  if FPath = '' then
+    Exit;
+  if not FileExists(FPath) then
+    Exit(True);
+  try
+    Stream := TFileStream.Create(FPath, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(OnDisk, Stream.Size);
+      if Stream.Size > 0 then
+        Stream.ReadBuffer(OnDisk[1], Stream.Size);
+    finally
+      Stream.Free;
+    end;
+  except
+    Exit(True);
+  end;
+  Result := OnDisk <> FOriginalBytes;
+end;
+
+procedure TTyDocument.WriteThrough;
 var
   BytesToWrite: RawByteString;
+begin
+  BytesToWrite := SerializeText;
+  WriteAtomically(FPath, BytesToWrite);
+  FOriginalBytes := BytesToWrite;
+  FSavedVersion := FVersion;
+end;
+
+procedure TTyDocument.Save;
+begin
+  if not GetCanSave then
+    raise ETyDocumentError.Create('Document is read-only');
+  if not GetModified then
+    Exit;
+  if ExternallyChanged then
+    raise ETyDocumentError.Create(
+      'The file changed on disk since it was opened: ' + FPath);
+
+  WriteThrough;
+end;
+
+procedure TTyDocument.SaveOverwritingExternalChanges;
 begin
   if not GetCanSave then
     raise ETyDocumentError.Create('Document is read-only');
   if not GetModified then
     Exit;
 
-  BytesToWrite := SerializeText;
-  WriteAtomically(FPath, BytesToWrite);
-  FOriginalBytes := BytesToWrite;
-  FSavedVersion := FVersion;
+  WriteThrough;
 end;
 
 procedure TTyDocument.SaveAs(const APath: string);

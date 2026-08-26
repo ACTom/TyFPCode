@@ -182,6 +182,7 @@ type
     procedure OpenDiscardsTheDiagnosticsOfTheFileItReplaces;
     procedure UnsupportedEncodingOpensReadOnlyWithAnExplanation;
     procedure MixedLineEndingsAreExplainedWhenTheFileOpens;
+    procedure SaveRefusesAFileSomeoneElseChangedAndSaysSo;
     procedure BuildRefusesAnUnsupportedEncoding;
     procedure BuildRefusesContentThatCannotBeSaved;
     procedure BuildRefusesWithoutAToolchain;
@@ -2378,6 +2379,25 @@ begin
   AssertTrue('the build surface names the resolved binding: ' +
     FOutputSurface.Rows.Text,
     Pos('Toolchain: fpc-aaaa', FOutputSurface.Rows.Text) > 0);
+end;
+
+procedure TControllerTests.SaveRefusesAFileSomeoneElseChangedAndSaysSo;
+begin
+  WriteSource('contested.pas', 'unit contested;'#13#10);
+  AssertTrue('the file opens',
+    FController.OpenFile(SourcePath('contested.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit contested;'#13#10'edited'#13#10));
+  FController.Poll;
+  WriteSource('contested.pas', 'someone else wrote this'#13#10);
+
+  AssertFalse('Save must refuse', FController.Save);
+  AssertEquals('the user is told exactly once', 1, FDialogs.Messages.Count);
+  AssertTrue('the explanation names the disk: ' + FDialogs.Messages[0],
+    Pos('changed on disk', FDialogs.Messages[0]) > 0);
+  AssertEquals('and the other write survives untouched',
+    'someone else wrote this'#13#10,
+    string(ReadTestFile(SourcePath('contested.pas'))));
+  AssertTrue('the edit is still in hand', FController.Document.Modified);
 end;
 
 initialization

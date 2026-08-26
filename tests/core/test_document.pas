@@ -36,6 +36,9 @@ type
     procedure EditedCrLfTextSavesOneCrLfPerLine;
     procedure EditedTextKeepsTheDocumentsOwnLineEnding;
     procedure EditedMixedTextIsLeftExactlyAsGiven;
+    procedure AFileNobodyElseTouchedIsNotReportedAsChanged;
+    procedure SavingOverAnExternallyChangedFileIsRefused;
+    procedure SaveOverwritingExternalChangesReplacesTheFile;
     procedure EditedCrTextSavesOneCrPerLine;
   end;
 
@@ -799,6 +802,81 @@ begin
     finally
       Document.Free;
     end;
+  end;
+end;
+
+procedure TDocumentTests.AFileNobodyElseTouchedIsNotReportedAsChanged;
+var
+  Document: TTyDocument;
+  PathName: string;
+begin
+  PathName := TempPath('untouched.txt');
+  WriteRawBytes(PathName, RawBytes([Ord('a'), $0D, $0A]));
+  Document := TTyDocument.Load(PathName);
+  try
+    AssertFalse('A freshly loaded file has not changed underneath us',
+      Document.ExternallyChanged);
+    Document.ReplaceText(UnicodeString('b'#13#10));
+    AssertFalse('Editing in the Workbench is not an external change',
+      Document.ExternallyChanged);
+    Document.Save;
+    AssertFalse('Our own Save is not an external change',
+      Document.ExternallyChanged);
+    Document.ReplaceText(UnicodeString('c'#13#10));
+    Document.Save;
+    AssertRawBytesEqual('A second Save still writes',
+      RawBytes([Ord('c'), $0D, $0A]), ReadRawBytes(PathName));
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TDocumentTests.SavingOverAnExternallyChangedFileIsRefused;
+var
+  Document: TTyDocument;
+  Intruder: RawByteString;
+  PathName: string;
+  Failed: Boolean;
+begin
+  PathName := TempPath('external-change.txt');
+  WriteRawBytes(PathName, RawBytes([Ord('a'), $0D, $0A]));
+  Intruder := RawBytes([Ord('x'), Ord('y'), $0D, $0A]);
+  Document := TTyDocument.Load(PathName);
+  try
+    Document.ReplaceText(UnicodeString('workbench'#13#10));
+    WriteRawBytes(PathName, Intruder);
+    AssertTrue('A write by someone else is an external change',
+      Document.ExternallyChanged);
+    Failed := False;
+    try Document.Save; except Failed := True; end;
+    AssertTrue('Save must refuse rather than overwrite it', Failed);
+    AssertRawBytesEqual('The other write must survive', Intruder,
+      ReadRawBytes(PathName));
+    AssertTrue('And the edit is still in hand', Document.Modified);
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TDocumentTests.SaveOverwritingExternalChangesReplacesTheFile;
+var
+  Document: TTyDocument;
+  PathName: string;
+begin
+  PathName := TempPath('external-overwrite.txt');
+  WriteRawBytes(PathName, RawBytes([Ord('a'), $0D, $0A]));
+  Document := TTyDocument.Load(PathName);
+  try
+    Document.ReplaceText(UnicodeString('workbench'#13#10));
+    WriteRawBytes(PathName, RawBytes([Ord('x'), $0D, $0A]));
+    Document.SaveOverwritingExternalChanges;
+    AssertRawBytesEqual('An explicit overwrite writes the Document',
+      RawBytes([Ord('w'), Ord('o'), Ord('r'), Ord('k'), Ord('b'), Ord('e'),
+        Ord('n'), Ord('c'), Ord('h'), $0D, $0A]), ReadRawBytes(PathName));
+    AssertFalse('And the file is no longer changed underneath us',
+      Document.ExternallyChanged);
+  finally
+    Document.Free;
   end;
 end;
 
