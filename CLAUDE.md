@@ -15,7 +15,10 @@ Golden Journey 9: several Documents open at once behind a Document strip, a fold
 its own Toolchain binding, recent files, a restored session, a debounced recovery journal and the
 Recovery Center that reads it, and literal Find/Replace. Its plan is
 `docs/superpowers/plans/2026-08-25-tyfpcode-0.1.2-editor-session.md` (14 tasks) and its durable
-record is `docs/status/0.1.2-progress.md` — rulings 60-69, findings F36-F63.
+record is `docs/status/0.1.2-progress.md` — rulings 60-69, findings F36-F66. Its acceptance record
+is `docs/acceptance/0.1.2.md`, accepted artifact `0.1.2.8`, 316 tests. **Read the finding triage in
+the progress record before starting anything**: nine of those findings were found by driving the
+real window after a green gate, not by the suite.
 
 `0.1.1.x` is **complete**, Golden Journey 1: the Workbench launches into a recoverable Start
 Center, discovers FPC and lazbuild in the background without blocking the UI, registers each
