@@ -211,7 +211,7 @@ end;
 procedure TProcessSessionRunner.Start(const ASpec: TProcessSpec);
 begin
   FSession.Start(ASpec);
-end;
+end;
 procedure TProcessSessionRunner.WriteLine(const AText: string);
 begin
   FSession.WriteLine(AText);
