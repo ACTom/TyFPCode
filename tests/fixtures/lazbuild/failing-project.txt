@@ -1,0 +1,39 @@
+SetPrimaryConfigPath NewValue="D:\work\config" expanded to "D:\work\config"
+Hint: (lazbuild) Primary config path: "D:\work\config"
+Hint: (lazarus) [RunTool] "C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe" "-iWTOTP"
+Hint: (lazarus) [RunTool] "C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe" "-va" "D:\work\config\compilertest.pas", WorkDir="D:\work\config\"
+Hint: [TPCTargetConfigCache.Update] has changed
+Hint: (lazarus) [RunTool] "C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe" "-iWTOTP" "-Px86_64" "-Twin64"
+Hint: (lazarus) [RunTool] "C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe" "-va" "D:\work\config\compilertest.pas" "-Px86_64" "-Twin64", WorkDir="D:\work\config\"
+Hint: [TPCTargetConfigCache.Update] has changed
+Hint: (lazarus) [TBuildManager.SetBuildTarget] Old=x86_64-win64--win32 New=x86_64-win64--win32 Changed: OS/CPU=True LCL=False
+Hint: (lazarus) [TBuildManager.SetBuildTarget] Old=x86_64-win64--win32 New=x86_64-win64--win32 Changed: OS/CPU=True LCL=False
+TProject.DoLoadStateFile Statefile not found: D:\work\demo\generated.compiled
+Hint: (lazarus) Project needs building: No state file for Project
+Info: (lazarus) Execute Title="编译项目，目标：D:\work\demo\generated.exe"
+Info: (lazarus) Working Directory="D:\work\demo\"
+Info: (lazarus) Executable="C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe"
+Info: (lazarus) Param[0]="-MObjFPC"
+Info: (lazarus) Param[1]="-Scghi"
+Info: (lazarus) Param[2]="-O1"
+Info: (lazarus) Param[3]="-g"
+Info: (lazarus) Param[4]="-gl"
+Info: (lazarus) Param[5]="-l"
+Info: (lazarus) Param[6]="-vewnhibq"
+Info: (lazarus) Param[7]="-FuD:\work\demo\"
+Info: (lazarus) Param[8]="-oD:\work\demo\generated.exe"
+Info: (lazarus) Param[9]="generated.lpr"
+Info: (lazarus) Param[10]="-B"
+Hint: (11030) Start of reading config file C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.cfg
+Hint: (11031) End of reading config file C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.cfg
+Free Pascal Compiler version 3.2.2 [2025/11/08] for x86_64
+Copyright (c) 1993-2021 by Florian Klaempfl and others
+(1002) Target OS: Win64 for x64
+(3104) Compiling generated.lpr
+D:\work\demo\generated.lpr(6,3) Error: (5000) Identifier not found "ThisIdentifierDoesNotExist"
+generated.lpr(9) Fatal: (10026) There were 1 errors compiling module, stopping
+Fatal: (1018) Compilation aborted
+Error: C:\lazarus\fpc\3.2.2\bin\x86_64-win64\ppcx64.exe returned an error exitcode
+Error: (lazarus) 编译项目，目标：D:\work\demo\generated.exe: stopped with exit code 1
+Info: (lazarus) [TCompiler.Compile] end
+Error: (lazbuild) Failed compiling of project "D:\work\demo\broken_project.lpi"

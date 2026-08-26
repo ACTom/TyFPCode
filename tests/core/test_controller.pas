@@ -73,6 +73,7 @@ type
     FBindAccepted: Boolean;
     FBoundToolchainId: string;
     FCallCount: Integer;
+    FLazBuildPath: string;
     FToolchain: TFpcToolchain;
     FWorkspaceId: string;
   public
@@ -81,11 +82,13 @@ type
     function BoundToolchainId: string;
     function GetWorkspaceId: string;
     function Locate: TFpcToolchain;
+    function LocateLazBuild: string;
     procedure SetWorkspaceId(const AValue: string);
     procedure MakeInvalid(const AReason: string);
     procedure MakeValid(const AExecutable, AVersion: string);
     procedure RefuseBindings;
     property CallCount: Integer read FCallCount;
+    property LazBuildPath: string read FLazBuildPath write FLazBuildPath;
   end;
 
   TFakeProcessRunner = class(TInterfacedObject, ITyProcessRunner)
@@ -156,6 +159,7 @@ type
     FToolchainsRef: ITyToolchainSource;
     function ArtifactPathFor(const AName: string): string;
     function BuildAndFinish(AExitCode: Integer): Boolean;
+    function CopyCorpusProject: string;
     function OpenBuiltHello: Boolean;
     function DiagnosticLine(const APath: string; ALine, AColumn: Integer;
       const AMessage: string): string;
@@ -187,6 +191,24 @@ type
     procedure BuildPublishesTheExactCommandAndKeepsRawOutput;
     procedure BuildClearsTheOutputAndDiagnosticsOfThePreviousBuild;
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
+    procedure OpeningAProjectExposesIt;
+    procedure OpeningAMalformedProjectReportsAndLeavesNone;
+    procedure BuildWithAProjectSavesEveryModifiedProjectUnit;
+    procedure BuildDoesNotSaveAFileOutsideTheProject;
+    procedure BuildDoesNotStartWhenARequiredSaveFails;
+    procedure BuildWithoutAProjectStillUsesTheDirectPlanner;
+    procedure BuildWithAProjectUsesLazBuild;
+    procedure BuildWithAProjectRefusesWithoutLazBuild;
+    procedure RunIsOfferedForABuiltProjectWithNoDocumentOpen;
+    procedure RunIsRefusedWhileAProjectUnitIsModified;
+    procedure StatusNamesTheProjectAndItsBuildMode;
+    procedure StatusNamesWhatRunWouldLaunch;
+    procedure StatusWithoutAProjectIsUnchanged;
+    procedure ClosingAProjectRemovesItFromTheStatus;
+    procedure StatusNamesTheDefaultModeNotTheFirstOne;
+    procedure DiagnosticInAnotherOpenDocumentActivatesIt;
+    procedure DiagnosticInAnUnopenedUnitOpensIt;
+    procedure DiagnosticNavigationKeepsTheProblemsList;
     procedure PollFeedsOutputBeforeItTransitionsOnExit;
     procedure ArtifactPublishesOnlyOnExitZeroWithAnExistingFile;
     procedure SaveAsWritesTheChosenPathAndFollowsIt;
@@ -229,7 +251,9 @@ type
 const
   FakeCompilerPath = 'C:\fake\fpc.exe';
   FakeCompilerVersion = '3.2.2';
+  FakeLazBuildPath = 'C:\fake\lazbuild.exe';
   ProductVersionForTests = '0.1.0.99';
+  PrimaryConfigPathForTests = 'C:\fake\lazarus-config';
 
 constructor TFakeOutputSurface.Create;
 begin
@@ -350,7 +374,13 @@ constructor TFakeToolchainSource.Create;
 begin
   inherited Create;
   FBindAccepted := True;
+  FLazBuildPath := FakeLazBuildPath;
   MakeValid(FakeCompilerPath, FakeCompilerVersion);
+end;
+
+function TFakeToolchainSource.LocateLazBuild: string;
+begin
+  Result := FLazBuildPath;
 end;
 
 function TFakeToolchainSource.BindToolchain(
@@ -593,7 +623,8 @@ begin
   EditorView := TTyEditorView.Create(FEditorSurfaceRef);
   FOutputView := TTyOutputView.Create(FOutputSurfaceRef);
   FController := TAppController.Create(EditorView, FOutputView, FDialogsRef,
-    FToolchainsRef, FProcessesRef, ProductVersionForTests);
+    FToolchainsRef, FProcessesRef, ProductVersionForTests,
+    PrimaryConfigPathForTests);
 end;
 
 procedure TControllerTests.TearDown;
@@ -1146,14 +1177,344 @@ begin
   AssertEquals('the caret lands on the diagnostic column', 4,
     FEditorSurface.CaretColumn);
 
-  AssertFalse('a diagnostic in another file never moves the caret',
+  FDialogs.Messages.Clear;
+  AssertFalse('a diagnostic in a file that is not on disk never navigates',
     FController.NavigateDiagnostic(ForeignRow));
-  AssertEquals('the caret is unmoved by a foreign diagnostic', 2,
+  AssertEquals('the caret is unmoved by an unreachable diagnostic', 2,
     FEditorSurface.CaretLine);
+  AssertEquals('no document is opened for a file that is not on disk', 1,
+    FController.Documents.Count);
+  AssertEquals('an unreachable diagnostic reports nothing at all', 0,
+    FDialogs.Messages.Count);
+  AssertFalse('clicking it again still reports nothing',
+    FController.NavigateDiagnostic(ForeignRow));
+  AssertEquals('so a list of them cannot cascade dialogs', 0,
+    FDialogs.Messages.Count);
   AssertFalse('a plain output row is not a diagnostic',
     FController.NavigateDiagnostic(PlainRow));
   AssertFalse('a row outside the output is not a diagnostic',
     FController.NavigateDiagnostic(FOutputSurface.Rows.Count + 5));
+end;
+
+function TControllerTests.CopyCorpusProject: string;
+begin
+  Result := SourcePath('build_modes.lpi');
+  CopyTestFile(LpiFixturePath('build_modes.lpi'), Result);
+  CopyTestFile(LpiFixturePath('build_modes.lpr'),
+    SourcePath('build_modes.lpr'));
+  CopyTestFile(LpiFixturePath('helper.pas'), SourcePath('helper.pas'));
+end;
+
+procedure TControllerTests.OpeningAProjectExposesIt;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the project is exposed', Assigned(FController.Project));
+  AssertEquals('the project carries its title', 'build modes',
+    FController.Project.Title);
+  AssertEquals('the project declares two units', 2,
+    FController.Project.UnitCount);
+end;
+
+procedure TControllerTests.OpeningAMalformedProjectReportsAndLeavesNone;
+var
+  Path: string;
+begin
+  Path := WriteSource('broken.lpi', '<CONFIG>'#13#10);
+  FDialogs.Messages.Clear;
+  AssertFalse('a malformed project must not open',
+    FController.OpenProject(Path));
+  AssertFalse('no project is left behind', Assigned(FController.Project));
+  AssertEquals('exactly one message is reported', 1,
+    FDialogs.Messages.Count);
+  AssertTrue('the failure names the file',
+    Pos('broken.lpi', FDialogs.Messages[0]) > 0);
+end;
+
+procedure TControllerTests.BuildWithAProjectSavesEveryModifiedProjectUnit;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the first unit must open',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+  AssertTrue('the second unit must open',
+    FController.OpenFile(FController.Project.Units[1].Path));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+
+  AssertEquals('both units are modified', 2,
+    FController.Documents.ModifiedCount);
+  FToolchains.MakeInvalid('no compiler for this case');
+  FController.Build;
+  AssertEquals('both units were saved before the refusal', 0,
+    FController.Documents.ModifiedCount);
+end;
+
+procedure TControllerTests.BuildDoesNotSaveAFileOutsideTheProject;
+var
+  StrangerPath: string;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('a project unit must open',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+
+  StrangerPath := WriteSource('stranger.pas',
+    'unit stranger;'#13#10'end.'#13#10);
+  AssertTrue('the stranger must open', FController.OpenFile(StrangerPath));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+
+  AssertEquals('two documents are modified', 2,
+    FController.Documents.ModifiedCount);
+  FToolchains.MakeInvalid('no compiler for this case');
+  FController.Build;
+  AssertEquals('only the project unit was saved', 1,
+    FController.Documents.ModifiedCount);
+  AssertTrue('the file outside the project is still unsaved',
+    FController.Documents[
+      FController.Documents.IndexOfPath(StrangerPath)].Modified);
+end;
+
+procedure TControllerTests.BuildDoesNotStartWhenARequiredSaveFails;
+var
+  FirstPath: string;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  FirstPath := FController.Project.Units[0].Path;
+  AssertTrue('the first unit must open', FController.OpenFile(FirstPath));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+
+  AssertEquals('make the project unit unwritable', 0,
+    FileSetAttr(FirstPath, faReadOnly));
+  try
+    AssertFalse('a build must not start when a required save fails',
+      FController.Build);
+    AssertEquals('the controller stays idle', Ord(aosIdle),
+      Ord(FController.OperationState));
+  finally
+    AssertEquals('make the project unit writable again', 0,
+      FileSetAttr(FirstPath, 0));
+  end;
+end;
+
+procedure TControllerTests.BuildWithoutAProjectStillUsesTheDirectPlanner;
+var
+  Path: string;
+begin
+  Path := WriteSource('solo.lpr',
+    'program solo;'#13#10'begin'#13#10'end.'#13#10);
+  AssertTrue('solo.lpr must open', FController.OpenFile(Path));
+  AssertFalse('no project is open', Assigned(FController.Project));
+  AssertTrue('the build starts', FController.Build);
+  AssertTrue('the direct compiler was invoked',
+    Pos('fpc', LowerCase(FProcesses.LastRunner.Spec.Executable)) > 0);
+end;
+
+procedure TControllerTests.BuildWithAProjectUsesLazBuild;
+var
+  Arguments: TProcessArguments;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the build starts', FController.Build);
+  AssertTrue('lazbuild was invoked',
+    Pos('lazbuild', LowerCase(FProcesses.LastRunner.Spec.Executable)) > 0);
+  Arguments := FProcesses.LastRunner.Spec.Arguments;
+  AssertTrue('the project file was passed',
+    Pos('build_modes.lpi', Arguments[High(Arguments)]) > 0);
+  AssertTrue('the primary config path was passed',
+    Pos(PrimaryConfigPathForTests, Arguments[0]) > 0);
+end;
+
+procedure TControllerTests.BuildWithAProjectRefusesWithoutLazBuild;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  FToolchains.LazBuildPath := '';
+  FDialogs.Messages.Clear;
+  AssertFalse('a project build without lazbuild must be refused',
+    FController.Build);
+  AssertTrue('the refusal names lazbuild',
+    Pos('lazbuild', LowerCase(FDialogs.Messages.Text)) > 0);
+end;
+
+procedure TControllerTests.RunIsOfferedForABuiltProjectWithNoDocumentOpen;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertFalse('Run is refused before a build', FController.CanRun);
+  AssertTrue('the build starts', FController.Build);
+  ForceDirectories(ExtractFileDir(FController.ArtifactPath));
+  WriteBytes(FController.ArtifactPath, 'a compiled artifact');
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  AssertEquals('no document is open', 0, FController.Documents.Count);
+  AssertTrue('a built project is runnable with nothing else open',
+    FController.CanRun);
+end;
+
+procedure TControllerTests.RunIsRefusedWhileAProjectUnitIsModified;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the build starts', FController.Build);
+  ForceDirectories(ExtractFileDir(FController.ArtifactPath));
+  WriteBytes(FController.ArtifactPath, 'a compiled artifact');
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  AssertTrue('a built project is runnable', FController.CanRun);
+
+  AssertTrue('a project unit must open',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+  AssertFalse('a modified project unit makes the artifact stale',
+    FController.CanRun);
+  FDialogs.Messages.Clear;
+  AssertFalse('Run says so rather than launching a stale binary',
+    FController.Run);
+  AssertTrue('the refusal names staleness',
+    Pos(AppMessageRunStaleArtifact, FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.StatusNamesTheProjectAndItsBuildMode;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the status names the project',
+    Pos('build modes', FController.StatusText) > 0);
+  AssertTrue('the status names the build mode that will be used',
+    Pos('[Debug]', FController.StatusText) > 0);
+end;
+
+procedure TControllerTests.StatusNamesWhatRunWouldLaunch;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('before a build the status says nothing is built',
+    Pos(AppStatusNothingBuilt, FController.StatusText) > 0);
+end;
+
+procedure TControllerTests.StatusWithoutAProjectIsUnchanged;
+var
+  Path: string;
+begin
+  Path := WriteSource('solo.lpr',
+    'program solo;'#13#10'begin'#13#10'end.'#13#10);
+  AssertTrue('solo.lpr must open', FController.OpenFile(Path));
+  AssertEquals('no project field appears without a project', 0,
+    Pos(AppStatusProjectPrefix, FController.StatusText));
+end;
+
+procedure TControllerTests.ClosingAProjectRemovesItFromTheStatus;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  FController.CloseProject;
+  AssertFalse('no project is open', Assigned(FController.Project));
+  AssertEquals('the project field is gone', 0,
+    Pos(AppStatusProjectPrefix, FController.StatusText));
+end;
+
+procedure TControllerTests.StatusNamesTheDefaultModeNotTheFirstOne;
+var
+  Path: string;
+begin
+  Path := WriteSource('secondary.lpi',
+    '<?xml version="1.0" encoding="UTF-8"?>'#13#10 +
+    '<CONFIG>'#13#10 +
+    '  <ProjectOptions>'#13#10 +
+    '    <General><Title Value="secondary"/></General>'#13#10 +
+    '    <BuildModes Count="2">'#13#10 +
+    '      <Item1 Name="Debug"/>'#13#10 +
+    '      <Item2 Name="Release" Default="True"/>'#13#10 +
+    '    </BuildModes>'#13#10 +
+    '  </ProjectOptions>'#13#10 +
+    '</CONFIG>'#13#10);
+  AssertTrue('the secondary-default project must open',
+    FController.OpenProject(Path));
+  AssertTrue('the status names Release, the declared default',
+    Pos('[Release]', FController.StatusText) > 0);
+end;
+
+procedure TControllerTests.DiagnosticInAnotherOpenDocumentActivatesIt;
+var
+  FirstPath: string;
+  SecondPath: string;
+begin
+  FirstPath := WriteSource('first.pas',
+    'unit first;'#13#10'end.'#13#10);
+  SecondPath := WriteSource('second.pas',
+    'unit second;'#13#10'begin'#13#10'end.'#13#10);
+
+  AssertTrue('first.pas must open', FController.OpenFile(FirstPath));
+  AssertTrue('second.pas must open', FController.OpenFile(SecondPath));
+  AssertTrue('second.pas must be active',
+    SameFileName(SecondPath, FController.Document.Path));
+
+  FOutputView.Clear;
+  FOutputView.DiagnosticsEnabled := True;
+  FOutputView.AppendLine(DiagnosticLine(FirstPath, 1, 6, 'something wrong'));
+
+  AssertTrue('the diagnostic must navigate',
+    FController.NavigateDiagnostic(0));
+  AssertTrue('the named document becomes active',
+    SameFileName(FirstPath, FController.Document.Path));
+end;
+
+procedure TControllerTests.DiagnosticInAnUnopenedUnitOpensIt;
+var
+  ActivePath: string;
+  OtherPath: string;
+begin
+  ActivePath := WriteSource('active.pas',
+    'unit active;'#13#10'end.'#13#10);
+  OtherPath := WriteSource('other.pas',
+    'unit other;'#13#10'begin'#13#10'end.'#13#10);
+
+  AssertTrue('active.pas must open', FController.OpenFile(ActivePath));
+  AssertEquals('exactly one document is open', 1,
+    FController.Documents.Count);
+
+  FOutputView.Clear;
+  FOutputView.DiagnosticsEnabled := True;
+  FOutputView.AppendLine(DiagnosticLine(OtherPath, 2, 1, 'something wrong'));
+
+  AssertTrue('the diagnostic must navigate',
+    FController.NavigateDiagnostic(0));
+  AssertEquals('the unopened unit is now open', 2,
+    FController.Documents.Count);
+  AssertTrue('the unopened unit is active',
+    SameFileName(OtherPath, FController.Document.Path));
+end;
+
+procedure TControllerTests.DiagnosticNavigationKeepsTheProblemsList;
+var
+  ActivePath: string;
+  OtherPath: string;
+  RowsBefore: Integer;
+begin
+  ActivePath := WriteSource('active.pas',
+    'unit active;'#13#10'end.'#13#10);
+  OtherPath := WriteSource('other.pas',
+    'unit other;'#13#10'begin'#13#10'end.'#13#10);
+  AssertTrue('active.pas must open', FController.OpenFile(ActivePath));
+
+  FOutputView.Clear;
+  FOutputView.DiagnosticsEnabled := True;
+  FOutputView.AppendLine(DiagnosticLine(OtherPath, 2, 1, 'first'));
+  FOutputView.AppendLine(DiagnosticLine(OtherPath, 3, 1, 'second'));
+  RowsBefore := FOutputView.RowCount;
+
+  AssertTrue('the first diagnostic navigates',
+    FController.NavigateDiagnostic(0));
+  AssertEquals('navigating must not clear the problems list', RowsBefore,
+    FOutputView.RowCount);
+  AssertTrue('the second diagnostic still navigates',
+    FController.NavigateDiagnostic(1));
+  AssertEquals('the unit is opened once, not twice', 2,
+    FController.Documents.Count);
 end;
 
 procedure TControllerTests.PollFeedsOutputBeforeItTransitionsOnExit;

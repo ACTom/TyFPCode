@@ -1,0 +1,194 @@
+unit test_lazbuildplan;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, fpcunit, testregistry, tyfpcode.build.directfpc,
+  tyfpcode.build.lazbuild, tyfpcode.core.project;
+
+type
+  TLazBuildPlanTests = class(TTestCase)
+  private
+    function BuildProject: TTyProject;
+  published
+    procedure PlanInvokesLazBuildOnTheProjectFile;
+    procedure PlanCarriesThePrimaryConfigPath;
+    procedure PlanOmitsThePrimaryConfigPathWhenThereIsNone;
+    procedure PlanSelectsTheBuildMode;
+    procedure PlanAsksForACleanRebuildOnlyWhenAsked;
+    procedure PlanRunsInTheProjectRoot;
+    procedure PlanNamesTheArtifactTheModeProduces;
+    procedure PlanRendersADisplayCommand;
+  end;
+
+implementation
+
+function TLazBuildPlanTests.BuildProject: TTyProject;
+begin
+  Result := TTyProject.Create('D:\work\demo\demo.lpi', 'D:\work\demo', '');
+  Result.SetTitle('demo');
+  Result.SetTargetPath('D:\work\demo\bin\debug\demo');
+  Result.AddUnit('D:\work\demo\demo.lpr', '', True);
+  Result.AddBuildMode('Debug', True, '');
+  Result.AddBuildMode('Release', False, 'D:\work\demo\bin\release\demo');
+end;
+
+procedure TLazBuildPlanTests.PlanInvokesLazBuildOnTheProjectFile;
+var
+  Plan: TBuildPlan;
+  Project: TTyProject;
+begin
+  Project := BuildProject;
+  try
+    Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
+      'Debug', 'D:\work\config', biBuild);
+    AssertEquals('The executable is lazbuild', 'C:\lazarus\lazbuild.exe',
+      Plan.ProcessSpec.Executable);
+    AssertEquals('The last argument is the project file',
+      'D:\work\demo\demo.lpi',
+      Plan.ProcessSpec.Arguments[High(Plan.ProcessSpec.Arguments)]);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLazBuildPlanTests.PlanCarriesThePrimaryConfigPath;
+var
+  Plan: TBuildPlan;
+  Project: TTyProject;
+begin
+  Project := BuildProject;
+  try
+    Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
+      'Debug', 'D:\work\config', biBuild);
+    AssertEquals('The primary config path is passed as --pcp',
+      '--pcp=D:\work\config', Plan.ProcessSpec.Arguments[0]);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLazBuildPlanTests.PlanOmitsThePrimaryConfigPathWhenThereIsNone;
+var
+  Index: Integer;
+  Plan: TBuildPlan;
+  Project: TTyProject;
+begin
+  Project := BuildProject;
+  try
+    Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
+      'Debug', '', biBuild);
+    AssertEquals('An empty config path drops the argument entirely', 2,
+      Length(Plan.ProcessSpec.Arguments));
+    for Index := 0 to High(Plan.ProcessSpec.Arguments) do
+      AssertEquals('No empty --pcp is ever passed to lazbuild', 0,
+        Pos('--pcp', Plan.ProcessSpec.Arguments[Index]));
+    AssertEquals('The build mode is still first', '--bm=Debug',
+      Plan.ProcessSpec.Arguments[0]);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLazBuildPlanTests.PlanSelectsTheBuildMode;
+var
+  Plan: TBuildPlan;
+  Project: TTyProject;
+begin
+  Project := BuildProject;
+  try
+    Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
+      'Release', 'D:\work\config', biBuild);
+    AssertEquals('The build mode is passed as --bm', '--bm=Release',
+      Plan.ProcessSpec.Arguments[1]);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLazBuildPlanTests.PlanAsksForACleanRebuildOnlyWhenAsked;
+var
+  Plan: TBuildPlan;
+  Project: TTyProject;
+begin
+  Project := BuildProject;
+  try
+    Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
+      'Debug', 'D:\work\config', biBuild);
+    AssertEquals('A plain build passes three arguments', 3,
+      Length(Plan.ProcessSpec.Arguments));
+
+    Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
+      'Debug', 'D:\work\config', biRebuild);
+    AssertEquals('A rebuild passes four', 4,
+      Length(Plan.ProcessSpec.Arguments));
+    AssertEquals('A rebuild asks lazbuild to build all', '-B',
+      Plan.ProcessSpec.Arguments[2]);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLazBuildPlanTests.PlanRunsInTheProjectRoot;
+var
+  Plan: TBuildPlan;
+  Project: TTyProject;
+begin
+  Project := BuildProject;
+  try
+    Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
+      'Debug', 'D:\work\config', biBuild);
+    AssertEquals('lazbuild runs in the project root', 'D:\work\demo',
+      Plan.ProcessSpec.WorkingDirectory);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLazBuildPlanTests.PlanNamesTheArtifactTheModeProduces;
+var
+  Plan: TBuildPlan;
+  Project: TTyProject;
+begin
+  Project := BuildProject;
+  try
+    Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
+      'Release', 'D:\work\config', biBuild);
+    AssertEquals('The Release artifact carries the platform extension',
+      'D:\work\demo\bin\release\demo' + LazBuildArtifactExtension,
+      Plan.ArtifactPath);
+
+    Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
+      'Debug', 'D:\work\config', biBuild);
+    AssertEquals('Debug falls back to the project target',
+      'D:\work\demo\bin\debug\demo' + LazBuildArtifactExtension,
+      Plan.ArtifactPath);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLazBuildPlanTests.PlanRendersADisplayCommand;
+var
+  Plan: TBuildPlan;
+  Project: TTyProject;
+begin
+  Project := BuildProject;
+  try
+    Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
+      'Debug', 'D:\work\config', biBuild);
+    AssertTrue('The display command names lazbuild',
+      Pos('lazbuild', Plan.DisplayCommand) > 0);
+    AssertTrue('The display command names the project',
+      Pos('demo.lpi', Plan.DisplayCommand) > 0);
+  finally
+    Project.Free;
+  end;
+end;
+
+initialization
+  RegisterTest(TLazBuildPlanTests);
+
+end.

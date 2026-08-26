@@ -10,6 +10,16 @@ questions to sections so you do not have to read the spec end to end.
 FPC, navigate a diagnostic, run and stop. Its acceptance record is `docs/acceptance/0.1.0.md`
 and its full history — 47 rulings, findings F1–F32 — is `docs/status/0.1.0-progress.md`.
 
+`0.1.3.x` is **complete and merged**, and is Golden Journey 2: open a real Lazarus `.lpi`
+losslessly, list the files it declares, build it with `lazbuild`, navigate a diagnostic into
+whichever unit produced it, and hand the project file back byte for byte. Its plan is
+`docs/superpowers/plans/2026-08-26-tyfpcode-0.1.3-lazarus-project.md` (14 tasks), its acceptance
+record is `docs/acceptance/0.1.3.md` (accepted artifact `0.1.3.5`, 382 tests), and its durable
+record is `docs/status/0.1.3-progress.md` 鈥?rulings 70-77, findings F67-F79. **Four artifact
+numbers were spent before one was accepted, and `0.1.3.4` was rejected by its own manual pass with
+a green 380-test gate** 鈥?including a defect that made the headline feature unreachable from the
+Open button. Read that record before starting anything.
+
 `0.1.2.x` is **complete and merged** (`033b3ac`), and is the Documents half of
 Golden Journey 9: several Documents open at once behind a Document strip, a folder Workspace with
 its own Toolchain binding, recent files, a restored session, a debounced recovery journal and the
@@ -65,7 +75,9 @@ tools\bootstrap-dependencies.ps1   # resolve and register pinned dependencies
 tools\build.ps1                    # allocate a Build number, then lazbuild the app
 tools\test.ps1                     # lazbuild and run the FPCUnit suite
 tools\prepare-version.ps1          # allocate a Build number only (build.ps1 calls it)
-tools\smoke-0.1.2.ps1              # the whole 0.1.2.x gate; allocates a Build number
+tools\smoke-0.1.3.ps1              # the whole 0.1.3.x gate; allocates a Build number
+tools\roundtrip-0.1.3.ps1          # -Mode Prepare / -Mode Compare: the spec 30.3 no-op round trip
+tools\make-lpi-fixtures.ps1        # regenerate the G0-A .lpi corpus byte for byte
 ```
 
 **Never put `$PSScriptRoot` in a `param()` default.** Under `[CmdletBinding()]`, PowerShell 5.1
@@ -127,7 +139,8 @@ src/core/     document, document store, workspace identity, session, recovery jo
               literal find/replace, toolchain locator + identity/fingerprint, toolchain
               registry, async discovery, capability health, user settings, process session,
               version
-src/build/    compiler diagnostics parser, direct-FPC build planner
+src/build/    compiler diagnostics parser, direct-FPC build planner, lazbuild planner
+src/lazarus/  .lpi reader (original bytes + DOM, never a writer) and its projection into a Project
 src/run/      local run planner (consumed by TAppController.Run since Task 10)
 src/ui/       editor view (ATSynEdit <-> document), output view, Start Center view and
               Recovery Center view (TTyMemo)
@@ -221,8 +234,8 @@ names no other `tyfpcode.*` unit at all; keep it that way.
 **Versioning**
 
 `Major.Minor.Patch.Build`. `config/version.json` owns the first three; the Build
-counter lives in ignored `.state/build-counter.json` (currently 8 on the `0.1.2` line; a
-three-field change resets it, and the next milestone's first build will be `0.1.3.1` once
+counter lives in ignored `.state/build-counter.json` (currently 5 on the `0.1.3` line; a
+three-field change resets it, and the next milestone's first build will be `0.1.4.1` once
 `config/version.json` moves). Build is allocated **before** compiling, so a failed compile
 consumes its number and keeps its log under `build/logs/`. Never hand-edit
 `build/generated/tyfpcode.version.inc`. Full policy: `VERSIONING.md`.
@@ -294,6 +307,10 @@ worth knowing before you write UI code:
   value changed during `0.1.1.x` — every unit it added lives in a directory already listed.
   `0.1.2.x` added seven suites and moved `<Units Count>` from 24 to 32 without touching either
   `OtherUnitFiles` value — every unit it added lives in a directory already listed.
+  **`0.1.3.x` was the first row that had to touch both**, because `src/lazarus/` is a new directory:
+  each project file gained `;../src/lazarus`, and `<Units Count>` moved 32 to 38. Note the entry
+  numbering while you are there — `Count="32"` covers `Unit0`..`Unit31`, so the entry that takes it
+  to 33 is `<Unit32>`.
   **A suite registered in neither `tests/tyfpcode.tests.lpr` nor `tests/tyfpcode.tests.lpi` never
   links, never runs, and the suite still reports green.** Watch the reported test count across a
   task: an unchanged count after adding a suite means it was never registered.
@@ -313,18 +330,29 @@ were constructed from its state directory.
 **Eight command buttons are live.** The form owns a `TAppController` and a
   `TTyStartCenterModel`, and one 50 ms `TTimer` drives both `Poll`s plus the recovery journal.
   Open/Save/Build/Run/Stop/Start Center/Bind Toolchain/Find all delegate. `Run` needs a build that
-  succeeded *and* `Document.Version = BuiltVersion`; `Stop` is offered during a Build as well as
-  a Run, because `aosBuilding` is otherwise left only by an observed exit. The first seven were
-  driven by hand against a real window for `0.1.1.x` and are recorded in
+  succeeded, and then **two different staleness rules**: with no Project open it needs
+  `Document.Version = BuiltVersion`; with a Project open it needs no declared unit to be modified,
+  because the build is of files on disk rather than of the active Document. `Stop` is offered
+  during a Build as well as a Run, because `aosBuilding` is otherwise left only by an observed exit.
+  The first seven were driven by hand against a real window for `0.1.1.x` and are recorded in
   `docs/acceptance/0.1.1.md`.
-  The form constructs exactly one `TATSynEdit` (the Code View) and exactly **three** `TTyMemo`s —
-  Output/Problems, the Start Center and the Recovery Center — which
-  `tests/integration/test_mainform_startcenter.pas` asserts. **One `TATSynEdit` with four
-  Documents open is this increment's standing evidence that G0-B has not quietly been retired.**
+  The form constructs exactly one `TATSynEdit` (the Code View) and exactly **four** `TTyMemo`s —
+  Output/Problems, the Start Center, the Recovery Center and, since `0.1.3.x`, the Project
+  Explorer — which `tests/integration/test_mainform_startcenter.pas` asserts. **One `TATSynEdit`
+  with several Documents open is this increment's standing evidence that G0-B has not quietly been
+  retired; changing that assertion is a Gate 0 event, not a test update.**
 - **Hiding the Start Center belongs to the form, not to the controller.** `TAppController` knows
   nothing about the panel, which is what keeps it headless and drivable by
   `tests/core/test_controller.pas`. Both the Open button and the integration suite go through
   `TMainForm.OpenDocument`.
+- **Both `OpenDocument` overloads must reach the extension branch, and only one of them is
+  tested.** `.lpi` routes to `OpenProject` and everything else to `OpenFile`; that decision lives in
+  the *path* overload. The no-argument overload — what the Open button calls — must therefore ask
+  `FDialogs.AskOpenPath` itself and delegate, **not** call `TAppController.OpenFile`, which asks the
+  dialog on the controller's side of the seam and never returns the path to the form. It did exactly
+  that for the whole of `0.1.3.x` until the manual pass, and every `.lpi` opened through the button
+  became a Document. F77, and F57 before it. The suite drives only the path overload, so nothing but
+  clicking catches this.
 - **A Build that is going to be refused still saves the document first.**
   `tyfpcode.app.controller.pas:558` saves before `:560` resolves the Toolchain. A user with no
   compiler who clicks Build gets their file written and *then* the refusal. Shipped `0.1.0.x`
@@ -371,7 +399,7 @@ The last plan was `docs/superpowers/plans/2026-08-25-tyfpcode-0.1.2-editor-sessi
 14 tasks, executed one at a time under `superpowers:subagent-driven-development`. It has been
 reconciled with what was actually delivered, so its listings compile and its counts are real;
 61 divergences were corrected after the fact, which is itself worth knowing before trusting a plan
-mid-flight. **`0.1.3.x` needs its own dated, version-named plan before any work starts.**
+mid-flight. **`0.1.4.x` needs its own dated, version-named plan before any work starts.**
 TDD is literal: quote the exact command, the exact failure text, and the exact failing
 assertion; distinguish a fixture error from a valid RED; prove a regression test by
 mutation — revert the fix, confirm RED, restore.
@@ -379,6 +407,18 @@ mutation — revert the fix, confirm RED, restore.
 That distinction earns its keep. Task 1's first gate run failed on a broken package link, not
 on the version line the step was testing — a fixture error wearing a RED's clothes. Taking it
 as the RED would have "proved" an assertion that never ran.
+
+**Reach green and commit *before* you mutate.** `git checkout -- <path>` restores the last
+*committed* content, so running it mid-TDD-cycle — before the implementation under test has been
+committed — silently reverts to the previous task's stub and destroys the work. Where a mutation has
+to happen before a commit, undo it with the inverse text edit and grep to confirm the mutation site
+count is zero. F71.
+
+**`lazbuild -B` is not a clean rebuild.** FPC searches the unit output directory automatically, so a
+`.ppu` left in `build/lib/<target>/` by an earlier build links happily even after the search path
+that produced it has been removed. A mutation that is supposed to break the build and does not may
+be masked by exactly that: delete the relevant `.ppu` from `build/lib/` before concluding the
+assertion is dead. Same failure mode as F35, different cause. F76.
 
 **Undo a mutation with `git checkout -- <path>` or `git stash pop`, never by copying a saved
 file back.** `Copy-Item` preserves `LastWriteTime`, so the restored source can be older than the

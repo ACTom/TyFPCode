@@ -22,5 +22,7 @@ begin
   end;
   Application.Initialize;
   Application.CreateForm(TMainForm, MainForm);
+  if (ParamCount = 1) and (Copy(ParamStr(1), 1, 1) <> '-') then
+    MainForm.OpenFromCommandLine(ParamStr(1));
   Application.Run;
 end.

@@ -20,13 +20,18 @@ header, and `CLAUDE.md` all reference these paths, and renaming buys nothing.
 - **`superpowers/plans/2026-08-22-tyfpcode-versioned-delivery-roadmap.md`** — the milestone
   map from `0.1.0.x` to `1.0.0.0`, one row per version line with its user-verifiable outcome
   and required gate.
+- **`superpowers/plans/2026-08-26-tyfpcode-0.1.3-lazarus-project.md`** — 14 tasks, the completed
+  `0.1.3.x` plan: lossless `.lpi` opening, the Project Explorer, and lazbuild.
 - **`superpowers/plans/2026-08-25-tyfpcode-0.1.2-editor-session.md`** — 14 tasks, the plan
   currently being executed.
 - **`superpowers/plans/2026-08-24-tyfpcode-0.1.1-first-launch.md`** — 14 tasks, the completed
   `0.1.1.x` plan.
 - **`superpowers/plans/2026-08-22-tyfpcode-0.1.0-usable-editor.md`** — 11 tasks, the completed
   `0.1.0.x` plan.
-- **`status/0.1.2-progress.md`** — the current milestone. **Start here.**
+- **`status/0.1.3-progress.md`** — the current milestone: rulings 70-77, findings F67-F79.
+  **Start here.**
+- **`status/0.1.2-progress.md`** — the completed `0.1.2.x` milestone: rulings 60-69,
+  findings F36-F66.
 - **`status/0.1.1-progress.md`** — the completed `0.1.1.x` milestone: rulings 48-59, findings
   F33-F36 with dispositions. History, not status.
 - **`status/0.1.0-progress.md`** — the completed `0.1.0.x` milestone: 47 rulings, findings F1-F32

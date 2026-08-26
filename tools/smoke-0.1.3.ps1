@@ -96,7 +96,7 @@ $smokeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('tyfpcode smoke ' + [g
 New-Item -ItemType Directory -Force $smokeRoot | Out-Null
 Push-Location $repoRoot
 try {
-    $progressPath = Join-Path $repoRoot 'docs/status/0.1.2-progress.md'
+    $progressPath = Join-Path $repoRoot 'docs/status/0.1.3-progress.md'
     $recordedTestCount = Get-TyFPCodeRecordedTestCount -ProgressPath $progressPath
     Write-Output "Smoke baseline: the recorded test count is $recordedTestCount."
 
@@ -226,7 +226,7 @@ try {
     Write-Output ''
     Write-Output "Automated smoke passed for $reportedVersion with $reportedTestCount tests."
     Write-Output ''
-    Write-Output 'Manual Golden Journey checklist - record evidence in docs/acceptance/0.1.2.md:'
+    Write-Output 'Manual Golden Journey checklist - record evidence in docs/acceptance/0.1.3.md:'
     Write-Output '   1. the application opens as a TTyForm'
     Write-Output '   2. an .lpr opens in ATSynEdit'
     Write-Output '   3. a supported save preserves encoding and line endings'
@@ -240,7 +240,7 @@ try {
     Write-Output '      exactly one TATSynEdit - the Code View'
     Write-Output '  10. the dependency checkouts retain their pre-existing status'
     Write-Output '  11. NOTICE.md covers every linked work and states the combined-work conclusion'
-    Write-Output '  12. every finding in docs/status/0.1.2-progress.md carries a disposition'
+    Write-Output '  12. every finding in docs/status/0.1.3-progress.md carries a disposition'
     Write-Output '  13. the workbench opens into a Start Center that is visible without any action'
     Write-Output '  14. the Start Center renders only entries that work today, plus Toolchain Health'
     Write-Output '  15. with no compiler reachable at all, the workbench still opens and a .pas file'
@@ -259,6 +259,21 @@ try {
     Write-Output '      unchanged until the user saves'
     Write-Output '  23. a Workspace binding overrides the user-level default and survives a restart'
     Write-Output '  24. opening a file adopts its folder as the Workspace and remembers it as recent'
+    Write-Output '  25. a .lpi opens as a Project and never enters the Document strip'
+    Write-Output '  26. the Project Explorer lists every declared file and marks a missing one'
+    Write-Output '  27. the status bar names the Project and the Build Mode Build will use'
+    Write-Output '  28. Build invokes lazbuild and reports its diagnostics'
+    Write-Output '  29. a diagnostic in a unit that is not open opens it and navigates'
+    Write-Output '  30. a modified project unit is saved before the build starts, and a'
+    Write-Output '      modified file outside the Project is NOT saved by it'
+    Write-Output '  31. a malformed .lpi reports and leaves the Workspace usable'
+    Write-Output '  32. opening a .lpi from the command line works'
+    Write-Output '  33. closing the window three times never crashes'
+    Write-Output ''
+    Write-Output 'Golden Journey 2 no-op round trip (spec 30.3) - drive it with:'
+    Write-Output '  tools\\roundtrip-0.1.3.ps1 -Mode Prepare'
+    Write-Output '  ...open the staged build_modes.lpi, change nothing, Save All, close...'
+    Write-Output '  tools\\roundtrip-0.1.3.ps1 -Mode Compare'
     exit 0
 }
 finally {
