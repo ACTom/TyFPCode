@@ -47,7 +47,8 @@ uses
   test_lang_protocol,
   test_lang_context,
   test_langworker,
-  test_lang_client;
+  test_lang_client,
+  test_outline_view;
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
 

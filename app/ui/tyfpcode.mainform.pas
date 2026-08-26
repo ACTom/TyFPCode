@@ -14,7 +14,7 @@ uses
   tyfpcode.core.find, tyfpcode.core.journal, tyfpcode.core.session,
   tyfpcode.core.settings, tyfpcode.core.toolchainregistry,
   tyfpcode.core.workspace,
-  tyfpcode.ui.projectview, tyfpcode.ui.recoveryview,
+  tyfpcode.ui.outlineview, tyfpcode.ui.projectview, tyfpcode.ui.recoveryview,
   tyfpcode.ui.startcenterview;
 
 type
@@ -66,6 +66,10 @@ type
     FProjectMemo: TTyMemo;
     FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
+    FOutlineHeader: TTyPanel;
+    FOutlineHost: TTyPanel;
+    FOutlineMemo: TTyMemo;
+    FOutlineView: TTyOutlineView;
     FDialogs: ITyAppDialogs;
     FStatusBar: TTyStatusBar;
     FPollTimer: TTimer;
@@ -91,6 +95,8 @@ type
     procedure AfterDocumentOpened(const APath: string);
     procedure AfterProjectOpened(const APath: string);
     procedure RefreshProjectExplorer;
+    procedure RefreshOutline;
+    procedure HandleOutlineActivate(Sender: TObject);
     procedure HandleDocumentButtonClick(Sender: TObject);
     procedure HandleDiscardRecoveryClick(Sender: TObject);
     procedure HandleDismissRecoveryClick(Sender: TObject);
@@ -257,6 +263,8 @@ begin
   FRecoveryView := nil;
   FProjectView.Free;
   FProjectView := nil;
+  FOutlineView.Free;
+  FOutlineView := nil;
   FRecoveryModel.Free;
   FRecoveryModel := nil;
   FJournal.Free;
@@ -378,6 +386,27 @@ begin
   FProjectMemo.Parent := FProjectHost;
   FProjectMemo.Align := alClient;
   FProjectMemo.ReadOnly := True;
+
+  FOutlineHost := TTyPanel.Create(Self);
+  FOutlineHost.Name := 'OutlineHost';
+  FOutlineHost.Caption := '';
+  FOutlineHost.Parent := FProjectHost;
+  FOutlineHost.Align := alBottom;
+  FOutlineHost.Height := 200;
+
+  FOutlineHeader := TTyPanel.Create(Self);
+  FOutlineHeader.Parent := FOutlineHost;
+  FOutlineHeader.Align := alTop;
+  FOutlineHeader.Height := 28;
+  FOutlineHeader.Caption := 'Outline';
+  FOutlineHeader.Alignment := taLeftJustify;
+
+  FOutlineMemo := TTyMemo.Create(Self);
+  FOutlineMemo.Name := 'OutlineMemo';
+  FOutlineMemo.Parent := FOutlineHost;
+  FOutlineMemo.Align := alClient;
+  FOutlineMemo.ReadOnly := True;
+  FOutlineMemo.OnDblClick := @HandleOutlineActivate;
 
   FProjectSplitter := TTySplitter.Create(Self);
   FProjectSplitter.Name := 'ProjectSplitter';
@@ -519,7 +548,9 @@ begin
     TProcessSessionFactory.Create, ShortProductVersion, '', WorkerPath);
 
   FProjectView := TTyProjectView.Create(FProjectMemo);
+  FOutlineView := TTyOutlineView.Create(FOutlineMemo);
   RefreshProjectExplorer;
+  RefreshOutline;
   FStartCenterView := TTyStartCenterView.Create(FStartCenterMemo);
   FStartCenterModel := TTyStartCenterModel.Create(
     TTyToolchainDiscovery.Create(TProcessSessionFactory.Create), FRegistry,
@@ -599,6 +630,7 @@ begin
     if Result then
       AfterProjectOpened(APath);
     RefreshProjectExplorer;
+    RefreshOutline;
     RefreshCommandState;
     Exit;
   end;
@@ -623,6 +655,29 @@ procedure TMainForm.RefreshProjectExplorer;
 begin
   if Assigned(FProjectView) then
     FProjectView.Render(FController.Project);
+end;
+
+procedure TMainForm.RefreshOutline;
+var
+  Reason: string;
+begin
+  if not Assigned(FOutlineView) then
+    Exit;
+  if FController.LanguageAvailable(Reason) then
+    FOutlineView.Render(FController.Outline)
+  else
+    FOutlineView.RenderUnavailable(Reason);
+end;
+
+procedure TMainForm.HandleOutlineActivate(Sender: TObject);
+var
+  Line: Integer;
+begin
+  if not Assigned(FOutlineView) then
+    Exit;
+  Line := FOutlineView.LineForRow(FOutlineMemo.CaretLine);
+  if Line > 0 then
+    FController.NavigateTo(Line, 1);
 end;
 
 procedure TMainForm.AfterProjectOpened(const APath: string);
@@ -892,6 +947,7 @@ procedure TMainForm.Poll;
 begin
   FController.Poll;
   FStartCenterModel.Poll;
+  RefreshOutline;
   if Assigned(FJournal) and Assigned(FController.Document) then
   begin
     FJournal.NoteDocument(FController.Document);
