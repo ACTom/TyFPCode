@@ -37,7 +37,8 @@ uses
   test_recovery,
   test_recovery_view,
   test_find,
-  test_mainform_session;
+  test_mainform_session,
+  test_lpifile;
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
 

@@ -96,7 +96,7 @@ $smokeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('tyfpcode smoke ' + [g
 New-Item -ItemType Directory -Force $smokeRoot | Out-Null
 Push-Location $repoRoot
 try {
-    $progressPath = Join-Path $repoRoot 'docs/status/0.1.2-progress.md'
+    $progressPath = Join-Path $repoRoot 'docs/status/0.1.3-progress.md'
     $recordedTestCount = Get-TyFPCodeRecordedTestCount -ProgressPath $progressPath
     Write-Output "Smoke baseline: the recorded test count is $recordedTestCount."
 
@@ -226,7 +226,7 @@ try {
     Write-Output ''
     Write-Output "Automated smoke passed for $reportedVersion with $reportedTestCount tests."
     Write-Output ''
-    Write-Output 'Manual Golden Journey checklist - record evidence in docs/acceptance/0.1.2.md:'
+    Write-Output 'Manual Golden Journey checklist - record evidence in docs/acceptance/0.1.3.md:'
     Write-Output '   1. the application opens as a TTyForm'
     Write-Output '   2. an .lpr opens in ATSynEdit'
     Write-Output '   3. a supported save preserves encoding and line endings'
@@ -240,7 +240,7 @@ try {
     Write-Output '      exactly one TATSynEdit - the Code View'
     Write-Output '  10. the dependency checkouts retain their pre-existing status'
     Write-Output '  11. NOTICE.md covers every linked work and states the combined-work conclusion'
-    Write-Output '  12. every finding in docs/status/0.1.2-progress.md carries a disposition'
+    Write-Output '  12. every finding in docs/status/0.1.3-progress.md carries a disposition'
     Write-Output '  13. the workbench opens into a Start Center that is visible without any action'
     Write-Output '  14. the Start Center renders only entries that work today, plus Toolchain Health'
     Write-Output '  15. with no compiler reachable at all, the workbench still opens and a .pas file'
