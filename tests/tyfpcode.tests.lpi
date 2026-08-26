@@ -20,7 +20,7 @@
       <Item4><PackageName Value="FCL"/></Item4>
       <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="33">
+    <Units Count="34">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -185,6 +185,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_lpifile"/>
       </Unit32>
+      <Unit33>
+        <Filename Value="core/test_lpiroundtrip.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_lpiroundtrip"/>
+      </Unit33>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

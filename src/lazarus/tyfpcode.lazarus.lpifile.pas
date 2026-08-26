@@ -20,6 +20,7 @@ type
     constructor Create;
     destructor Destroy; override;
     function LoadFromFile(const APath: string): Boolean;
+    function SaveUnchangedTo(const APath: string): Boolean;
     property Document: TXMLDocument read FDocument;
     property ErrorReason: string read FErrorReason;
     property IsValid: Boolean read FValid;
@@ -107,6 +108,36 @@ begin
     FOriginalBytes := '';
     FErrorReason := 'The project file has no root element: ' + FPath;
     Exit(False);
+  end;
+  Result := True;
+end;
+
+function TTyLpiFile.SaveUnchangedTo(const APath: string): Boolean;
+var
+  Stream: TFileStream;
+begin
+  Result := False;
+  if not FValid then
+  begin
+    FErrorReason := 'No project file is loaded, so nothing can be written to '
+      + APath;
+    Exit;
+  end;
+  try
+    Stream := TFileStream.Create(APath, fmCreate);
+    try
+      if Length(FOriginalBytes) > 0 then
+        Stream.WriteBuffer(FOriginalBytes[1], Length(FOriginalBytes));
+    finally
+      Stream.Free;
+    end;
+  except
+    on E: Exception do
+    begin
+      FErrorReason := 'The project file could not be written: ' + APath +
+        ' - ' + E.Message;
+      Exit(False);
+    end;
   end;
   Result := True;
 end;
