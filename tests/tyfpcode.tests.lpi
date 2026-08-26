@@ -20,7 +20,7 @@
       <Item4><PackageName Value="FCL"/></Item4>
       <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="36">
+    <Units Count="37">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -200,6 +200,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_project_view"/>
       </Unit35>
+      <Unit36>
+        <Filename Value="core/test_lazbuildplan.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_lazbuildplan"/>
+      </Unit36>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
