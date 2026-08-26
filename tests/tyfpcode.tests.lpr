@@ -39,7 +39,8 @@ uses
   test_find,
   test_mainform_session,
   test_lpifile,
-  test_lpiroundtrip;
+  test_lpiroundtrip,
+  test_project;
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
 
