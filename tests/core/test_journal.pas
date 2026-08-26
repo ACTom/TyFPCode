@@ -31,6 +31,7 @@ type
     procedure ScanSkipsAFileThatIsNotAJournal;
     procedure AJournalRoundTripsTextOutsideAscii;
     procedure AnEmptiedDocumentStillWritesAJournal;
+    procedure TheJournalRecordsTheDiskBaselineItWasWrittenAgainst;
   end;
 
 implementation
@@ -254,7 +255,8 @@ begin
   WriteTestFile(Folder + 'notes.txt', 'not a journal');
   WriteTestFile(Folder + 'truncated' + JournalFileExtension, 'schema=1');
   WriteTestFile(Folder + 'halfwritten' + JournalFileExtension,
-    'schema=1'#13#10'path=C:\a\x.pas'#13#10'snapshot=1'#13#10'text=zzzz'#13#10);
+    'schema=1'#13#10'path=C:\a\x.pas'#13#10'snapshot=1'#13#10'basesize=1'#13#10 +
+    'basestamp=1'#13#10'text=zzzz'#13#10);
   AssertEquals('none of them is reported as a journal', 0,
     Length(TTyJournalScan.Scan(FState)));
 end;
@@ -309,6 +311,31 @@ begin
   AssertEquals('and its recorded text is empty', 0,
     Length(Entries[0].Text));
 end;
+
+procedure TJournalTests.TheJournalRecordsTheDiskBaselineItWasWrittenAgainst;
+var
+  Entries: TTyJournalEntries;
+  Journal: TTyJournal;
+  Path: string;
+begin
+  Path := WriteSource('first.pas', FirstText);
+  FStore.Open(Path);
+  FStore[0].ReplaceText(UnicodeString(EditedText));
+  Journal := TTyJournal.Create(FState);
+  try
+    Journal.NoteDocument(FStore[0]);
+    Journal.Flush(GetTickCount64 + JournalDebounceMs + 1);
+  finally
+    Journal.Free;
+  end;
+  Entries := TTyJournalScan.Scan(FState);
+  AssertEquals('the journal was written', 1, Length(Entries));
+  AssertEquals('it records the size the file had on disk',
+    Int64(Length(FirstText)), Entries[0].BaseSizeBytes);
+  AssertTrue('and the stamp the file had on disk',
+    Entries[0].BaseStampUnix > 0);
+end;
+
 
 initialization
   RegisterTest(TJournalTests);

@@ -14,10 +14,15 @@ const
   JournalSchemaLine = 'schema=1';
   JournalPathKey = 'path=';
   JournalSnapshotKey = 'snapshot=';
+  JournalBaseSizeKey = 'basesize=';
+  JournalBaseStampKey = 'basestamp=';
   JournalTextKey = 'text=';
+  JournalLineCount = 6;
 
 type
   TTyJournalEntry = record
+    BaseSizeBytes: Int64;
+    BaseStampUnix: Int64;
     DocumentPath: string;
     JournalPath: string;
     SnapshotUnix: Int64;
@@ -52,6 +57,8 @@ type
   end;
 
 function JournalNameForPath(const ADocumentPath: string): string;
+procedure ObserveDiskBaseline(const APath: string;
+  out ASizeBytes, AStampUnix: Int64);
 
 implementation
 
@@ -79,6 +86,23 @@ function JournalNameForPath(const ADocumentPath: string): string;
 begin
   Result := LowerCase(IntToHex(Int64(Fnv1a64(
     LowerCase(ExpandFileName(ADocumentPath)))), 16)) + JournalFileExtension;
+end;
+
+procedure ObserveDiskBaseline(const APath: string;
+  out ASizeBytes, AStampUnix: Int64);
+var
+  Info: TSearchRec;
+begin
+  ASizeBytes := -1;
+  AStampUnix := -1;
+  if FindFirst(APath, faAnyFile, Info) <> 0 then
+    Exit;
+  try
+    ASizeBytes := Info.Size;
+    AStampUnix := DateTimeToUnix(FileDateToDateTime(Info.Time));
+  finally
+    FindClose(Info);
+  end;
 end;
 
 function EncodeJournalText(const AText: UnicodeString): string;
@@ -160,7 +184,8 @@ begin
       try
         try
           Lines.LoadFromFile(Folder + Info.Name);
-          Recognised := (Lines.Count >= 4) and (Lines[0] = JournalSchemaLine);
+          Recognised := (Lines.Count >= JournalLineCount) and
+            (Lines[0] = JournalSchemaLine);
         except
           on E: Exception do
             Recognised := False;
@@ -172,8 +197,12 @@ begin
             Length(Lines[1]));
           Entry.SnapshotUnix := StrToInt64Def(Copy(Lines[2],
             Length(JournalSnapshotKey) + 1, Length(Lines[2])), 0);
-          Recognised := TryDecodeJournalText(Copy(Lines[3],
-            Length(JournalTextKey) + 1, Length(Lines[3])), Entry.Text) and
+          Entry.BaseSizeBytes := StrToInt64Def(Copy(Lines[3],
+            Length(JournalBaseSizeKey) + 1, Length(Lines[3])), -1);
+          Entry.BaseStampUnix := StrToInt64Def(Copy(Lines[4],
+            Length(JournalBaseStampKey) + 1, Length(Lines[4])), -1);
+          Recognised := TryDecodeJournalText(Copy(Lines[5],
+            Length(JournalTextKey) + 1, Length(Lines[5])), Entry.Text) and
             (Entry.DocumentPath <> '') and (Entry.SnapshotUnix > 0);
         end;
       finally
@@ -255,6 +284,7 @@ end;
 
 procedure TTyJournal.WriteEntry(const ADocumentPath, AEncodedText: string);
 var
+  BaseSizeBytes, BaseStampUnix: Int64;
   Lines: TStringList;
   TemporaryPath, Target: string;
 begin
@@ -262,11 +292,14 @@ begin
     RaiseLastOSError;
   Target := JournalPathFor(ADocumentPath);
   TemporaryPath := Target + '.new';
+  ObserveDiskBaseline(ADocumentPath, BaseSizeBytes, BaseStampUnix);
   Lines := TStringList.Create;
   try
     Lines.Add(JournalSchemaLine);
     Lines.Add(JournalPathKey + ADocumentPath);
     Lines.Add(JournalSnapshotKey + IntToStr(DateTimeToUnix(Now)));
+    Lines.Add(JournalBaseSizeKey + IntToStr(BaseSizeBytes));
+    Lines.Add(JournalBaseStampKey + IntToStr(BaseStampUnix));
     Lines.Add(JournalTextKey + AEncodedText);
     if FileExists(TemporaryPath) then
       SysUtils.DeleteFile(TemporaryPath);

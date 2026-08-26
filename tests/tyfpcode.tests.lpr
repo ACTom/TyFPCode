@@ -33,7 +33,8 @@ uses
   test_documentstore,
   test_workspace,
   test_session,
-  test_journal;
+  test_journal,
+  test_recovery;
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
 
