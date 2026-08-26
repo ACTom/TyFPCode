@@ -30,7 +30,7 @@ header, and `CLAUDE.md` all reference these paths, and renaming buys nothing.
   `0.1.1.x` plan.
 - **`superpowers/plans/2026-08-22-tyfpcode-0.1.0-usable-editor.md`** — 11 tasks, the completed
   `0.1.0.x` plan.
-- **`status/0.1.4-progress.md`** — the most recent milestone: rulings 86a-88, findings F80-F96.
+- **`status/0.1.4-progress.md`** — the most recent milestone: rulings 86a-88, findings F80-F97.
   **Start here.**
 - **`status/0.1.3-progress.md`** — the completed `0.1.3.x` milestone: rulings 70-77,
   findings F67-F79.

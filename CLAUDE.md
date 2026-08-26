@@ -16,7 +16,7 @@ references across the Project, and diagnostics from unsaved text, all computed b
 **separate `tyfpcode-langworker.exe` process** that the Workbench restarts if it dies. Its plan is
 `docs/superpowers/plans/2026-08-26-tyfpcode-0.1.4-language-worker.md` (14 tasks), its acceptance
 record is `docs/acceptance/0.1.4.md` (accepted artifact `0.1.4.10`, 452 tests), and its durable
-record is `docs/status/0.1.4-progress.md` — rulings 86a-88, findings F80-F96. **Three artifacts were
+record is `docs/status/0.1.4-progress.md` — rulings 86a-88, findings F80-F97. **Three artifacts were
 rejected by their own manual passes, and `0.1.4.5` was green at 450 tests while not one of the five
 capabilities reached the user** — the mirror that feeds all of them was never sent, because a fresh
 Document's version is `0` and so is an unused cache slot. Read that record before starting anything.
