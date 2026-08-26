@@ -74,11 +74,14 @@ type
     FBoundToolchainId: string;
     FCallCount: Integer;
     FToolchain: TFpcToolchain;
+    FWorkspaceId: string;
   public
     constructor Create;
     function BindToolchain(const AToolchainId: string): Boolean;
     function BoundToolchainId: string;
+    function GetWorkspaceId: string;
     function Locate: TFpcToolchain;
+    procedure SetWorkspaceId(const AValue: string);
     procedure MakeInvalid(const AReason: string);
     procedure MakeValid(const AExecutable, AVersion: string);
     procedure RefuseBindings;
@@ -366,6 +369,16 @@ end;
 procedure TFakeToolchainSource.RefuseBindings;
 begin
   FBindAccepted := False;
+end;
+
+function TFakeToolchainSource.GetWorkspaceId: string;
+begin
+  Result := FWorkspaceId;
+end;
+
+procedure TFakeToolchainSource.SetWorkspaceId(const AValue: string);
+begin
+  FWorkspaceId := AValue;
 end;
 
 function TFakeToolchainSource.Locate: TFpcToolchain;

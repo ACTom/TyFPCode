@@ -14,6 +14,8 @@ const
   UserSettingsDefaultToolchainKey = 'default-toolchain-id';
   UserSettingsWorkspacePrefix = 'workspace.';
   UserSettingsWorkspaceSuffix = '.default-toolchain-id';
+  UserSettingsRecentPrefix = 'recent.';
+  UserSettingsRecentLimit = 10;
   UserSettingsTemporarySuffix = '.new';
 
 type
@@ -24,6 +26,7 @@ type
     FPath: string;
     FRoot: string;
     function GetDefaultToolchainId: string;
+    function GetRecentFiles: TStringList;
     function GetWorkspaceDefaultToolchainId(
       const AWorkspaceId: string): string;
     procedure SetDefaultToolchainId(const AValue: string);
@@ -33,9 +36,11 @@ type
     constructor Create(const ARootDirectory: string);
     destructor Destroy; override;
     function Load: Boolean;
+    procedure NoteRecentFile(const APath: string);
     procedure Save;
     property DefaultToolchainId: string read GetDefaultToolchainId
       write SetDefaultToolchainId;
+    property RecentFiles: TStringList read GetRecentFiles;
     property WorkspaceDefaultToolchainId[const AWorkspaceId: string]:
       string read GetWorkspaceDefaultToolchainId
       write SetWorkspaceDefaultToolchainId;
@@ -107,6 +112,44 @@ begin
   Existing := FEntries.IndexOfName(UserSettingsDefaultToolchainKey);
   if Existing >= 0 then
     FEntries.Delete(Existing);
+end;
+
+function TTyUserSettings.GetRecentFiles: TStringList;
+var
+  I: Integer;
+  Value: string;
+begin
+  Result := TStringList.Create;
+  for I := 0 to UserSettingsRecentLimit - 1 do
+  begin
+    Value := FEntries.Values[UserSettingsRecentPrefix + IntToStr(I)];
+    if Value = '' then
+      Break;
+    Result.Add(Value);
+  end;
+end;
+
+procedure TTyUserSettings.NoteRecentFile(const APath: string);
+var
+  Existing: Integer;
+  I: Integer;
+  Recent: TStringList;
+begin
+  if APath = '' then
+    Exit;
+  Recent := GetRecentFiles;
+  try
+    Existing := Recent.IndexOf(APath);
+    if Existing >= 0 then
+      Recent.Delete(Existing);
+    Recent.Insert(0, APath);
+    while Recent.Count > UserSettingsRecentLimit do
+      Recent.Delete(Recent.Count - 1);
+    for I := 0 to Recent.Count - 1 do
+      FEntries.Values[UserSettingsRecentPrefix + IntToStr(I)] := Recent[I];
+  finally
+    Recent.Free;
+  end;
 end;
 
 function TTyUserSettings.GetWorkspaceDefaultToolchainId(
