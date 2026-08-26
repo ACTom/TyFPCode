@@ -87,6 +87,7 @@ type
     destructor Destroy; override;
     function OpenDocument: Boolean; overload;
     function OpenDocument(const APath: string): Boolean; overload;
+    procedure Poll;
     procedure RefreshDocumentStrip;
     property Controller: TAppController read FController;
     property Settings: TTyUserSettings read FSettings;
@@ -685,6 +686,11 @@ begin
 end;
 
 procedure TMainForm.HandlePollTimer(Sender: TObject);
+begin
+  Poll;
+end;
+
+procedure TMainForm.Poll;
 begin
   FController.Poll;
   FStartCenterModel.Poll;

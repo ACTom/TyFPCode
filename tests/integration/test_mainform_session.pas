@@ -6,7 +6,9 @@ interface
 
 uses
   Classes, SysUtils, Controls, fpcunit, testregistry,
-  tyfpcode.core.settings, tyfpcode.mainform, test_support;
+  tyfpcode.core.document, tyfpcode.core.documentstore,
+  tyfpcode.core.journal, tyfpcode.core.settings, tyfpcode.core.workspace,
+  tyfpcode.mainform, test_support;
 
 type
   TTySessionControlAccess = class(TControl);
@@ -31,6 +33,9 @@ type
     procedure TheRecoveryOverlayIsHiddenWhenNothingWasLeftBehind;
     procedure OpeningAFileNotesItAsRecent;
     procedure TheWorkspaceIsAdoptedOnceAndDoesNotFollowLaterFiles;
+    procedure AnOrphanedJournalRaisesTheRecoveryOverlayOnTheNextLaunch;
+    procedure ASavedSessionReopensItsDocumentsInTheNextWorkbench;
+    procedure TheWorkbenchJournalsADirtyDocumentOnItsPollTick;
   end;
 
 implementation
@@ -134,6 +139,96 @@ begin
     FForm.Workspace.Root);
   AssertEquals('and both documents are open', 2,
     FForm.Controller.Documents.Count);
+end;
+
+procedure TMainFormSessionTests.
+  AnOrphanedJournalRaisesTheRecoveryOverlayOnTheNextLaunch;
+var
+  Journal: TTyJournal;
+  Path: string;
+  Store: TTyDocumentStore;
+  Workspace: TTyWorkspace;
+begin
+  Path := WriteSource('first.pas', 'unit first;');
+  Workspace := TTyWorkspace.Create;
+  Store := TTyDocumentStore.Create;
+  try
+    AssertTrue('the workspace opens for the file',
+      Workspace.OpenForFile(Path));
+    Journal := TTyJournal.Create(Workspace.StateDirectory);
+    try
+      Store.Open(Path);
+      Store[0].ReplaceText(UnicodeString('unit first edited;'));
+      Journal.NoteDocument(Store[0]);
+      Journal.Flush(GetTickCount64 + JournalDebounceMs + 1);
+    finally
+      Journal.Free;
+    end;
+    AssertEquals('the interrupted process left one journal behind', 1,
+      Length(TTyJournalScan.Scan(Workspace.StateDirectory)));
+  finally
+    Store.Free;
+    Workspace.Free;
+  end;
+
+  AssertFalse('the overlay is hidden before a workspace is adopted',
+    ChildNamed('RecoveryHost').Visible);
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  AssertTrue('adopting the workspace raises the recovery overlay',
+    ChildNamed('RecoveryHost').Visible);
+end;
+
+procedure TMainFormSessionTests.
+  ASavedSessionReopensItsDocumentsInTheNextWorkbench;
+var
+  FailedPath, FirstPath, SecondPath, StateDirectory: string;
+begin
+  FirstPath := WriteSource('first.pas', 'unit first;');
+  SecondPath := WriteSource('second.pas', 'unit second;');
+  AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
+  AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
+  AssertEquals('both are open in the first workbench', 2,
+    FForm.Controller.Documents.Count);
+  TTySessionControlAccess(ChildNamed('DocumentButton0')).Click;
+  AssertEquals('switching back to the first makes it active', 0,
+    FForm.Controller.Documents.ActiveIndex);
+  StateDirectory := FForm.Workspace.StateDirectory;
+
+  FForm.Free;
+  FForm := TMainForm.Create(nil);
+
+  AssertEquals('the second workbench starts empty', 0,
+    FForm.Controller.Documents.Count);
+  AssertTrue('opening one of them restores the session',
+    FForm.OpenDocument(FirstPath));
+  AssertEquals('both documents are open again', 2,
+    FForm.Controller.Documents.Count);
+  AssertEquals('and the second one came back with them',
+    ExpandFileName(SecondPath), FForm.Controller.Documents[1].Path);
+  AssertEquals('the restored workspace is the same one', StateDirectory,
+    FForm.Workspace.StateDirectory);
+  AssertEquals('and the document that was active when it closed is active',
+    0, FForm.Controller.Documents.ActiveIndex);
+  AssertEquals('which is the first one', ExpandFileName(FirstPath),
+    FForm.Controller.Document.Path);
+  RemoveTestTree(StateDirectory,
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
+end;
+
+procedure TMainFormSessionTests.TheWorkbenchJournalsADirtyDocumentOnItsPollTick;
+var
+  Path: string;
+begin
+  Path := WriteSource('first.pas', 'unit first;');
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  FForm.Controller.Document.ReplaceText(UnicodeString('unit first edited;'));
+  FForm.Poll;
+  AssertEquals('the debounce holds the first tick back', 0,
+    Length(TTyJournalScan.Scan(FForm.Workspace.StateDirectory)));
+  Sleep(JournalDebounceMs + 100);
+  FForm.Poll;
+  AssertEquals('a later tick writes the journal', 1,
+    Length(TTyJournalScan.Scan(FForm.Workspace.StateDirectory)));
 end;
 
 procedure TMainFormSessionTests.TheFindBarIsHiddenUntilItIsAskedFor;

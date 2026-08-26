@@ -186,6 +186,14 @@ try {
     Assert-TyFPCodeSmoke -Condition ($lockedNames.Count -eq 5) -Message "the dependency lock names $($lockedNames.Count) works; the notice manifest covers 5"
     Write-Output 'Smoke licensing: the notice manifest still covers every locked work.'
 
+    $workspaceRoot = Join-Path (Join-Path $env:LOCALAPPDATA 'tyfpcode') 'workspaces'
+    $workspaceBefore = @(if (Test-Path -LiteralPath $workspaceRoot) { Get-ChildItem -LiteralPath $workspaceRoot -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length } } else { @() })
+    $thirdVersionResult = Invoke-TyFPCodeDetachedProcess -FilePath $applicationPath -WorkDirectory $smokeRoot -Arguments @('--version')
+    Assert-TyFPCodeSmoke -Condition ($thirdVersionResult.ExitCode -eq 0) -Message "--version exited with code $($thirdVersionResult.ExitCode) on its third invocation"
+    $workspaceAfter = @(if (Test-Path -LiteralPath $workspaceRoot) { Get-ChildItem -LiteralPath $workspaceRoot -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length } } else { @() })
+    Assert-TyFPCodeSmoke -Condition (($workspaceBefore -join ';') -eq ($workspaceAfter -join ';')) -Message 'a --version invocation must not write workspace state'
+    Write-Output 'Smoke bootstrap: --version writes no workspace state.'
+
     $helloDirectory = Join-Path $smokeRoot 'hello source'
     New-Item -ItemType Directory -Force $helloDirectory | Out-Null
     $helloSourcePath = Join-Path $helloDirectory 'hello.lpr'
@@ -243,6 +251,14 @@ try {
     Write-Output '      row reports its absence'
     Write-Output '  18. Bind Toolchain records the binding, the status bar names it, and it survives a'
     Write-Output '      restart'
+    Write-Output '  19. several Documents open at once, each switchable from the strip, with the'
+    Write-Output '      dirty marker following the document that is actually dirty'
+    Write-Output '  20. Find shows its bar, finds a literal match, and moves the caret to it'
+    Write-Output '  21. a killed process leaves a Recovery Center row naming the unsaved Document'
+    Write-Output '  22. recovering it fills the editor and leaves it dirty; the file on disk is'
+    Write-Output '      unchanged until the user saves'
+    Write-Output '  23. a Workspace binding overrides the user-level default and survives a restart'
+    Write-Output '  24. opening a file adopts its folder as the Workspace and remembers it as recent'
     exit 0
 }
 finally {
