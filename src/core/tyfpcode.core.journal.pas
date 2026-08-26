@@ -277,7 +277,12 @@ begin
     SetLength(FPendingSince, FPendingPaths.Count);
     SetLength(FPendingTexts, FPendingPaths.Count);
     FPendingSince[Existing] := GetTickCount64;
+    FPendingTexts[Existing] := ADocument.Text;
+    FPendingDirty[Existing] := True;
+    Exit;
   end;
+  if FPendingTexts[Existing] = ADocument.Text then
+    Exit;
   FPendingTexts[Existing] := ADocument.Text;
   FPendingDirty[Existing] := True;
 end;
@@ -325,6 +330,7 @@ begin
       Continue;
     WriteEntry(FPendingPaths[I], EncodeJournalText(FPendingTexts[I]));
     FPendingDirty[I] := False;
+    FPendingSince[I] := ANowTicks;
   end;
 end;
 

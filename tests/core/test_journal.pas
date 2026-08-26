@@ -32,6 +32,8 @@ type
     procedure AJournalRoundTripsTextOutsideAscii;
     procedure AnEmptiedDocumentStillWritesAJournal;
     procedure TheJournalRecordsTheDiskBaselineItWasWrittenAgainst;
+    procedure PollingWithNoNewEditRewritesNothing;
+    procedure AnEditAfterTheDebounceIsWrittenAgain;
   end;
 
 implementation
@@ -334,6 +336,69 @@ begin
     Int64(Length(FirstText)), Entries[0].BaseSizeBytes);
   AssertTrue('and the stamp the file had on disk',
     Entries[0].BaseStampUnix > 0);
+end;
+
+
+procedure TJournalTests.PollingWithNoNewEditRewritesNothing;
+var
+  I: Integer;
+  Journal: TTyJournal;
+  Path, Written: string;
+  Stamp: QWord;
+begin
+  Path := WriteSource('first.pas', FirstText);
+  FStore.Open(Path);
+  FStore[0].ReplaceText(UnicodeString(EditedText));
+  Journal := TTyJournal.Create(FState);
+  try
+    Stamp := GetTickCount64;
+    Journal.NoteDocument(FStore[0]);
+    Journal.Flush(Stamp + JournalDebounceMs + 1);
+    AssertEquals('the debounce writes one journal', 1,
+      Length(TTyJournalScan.Scan(FState)));
+    Written := TTyJournalScan.Scan(FState)[0].JournalPath;
+    AssertTrue('remove it so any rewrite becomes visible',
+      SysUtils.DeleteFile(Written));
+    for I := 1 to 20 do
+    begin
+      Journal.NoteDocument(FStore[0]);
+      Journal.Flush(Stamp + JournalDebounceMs + 1 + QWord(I));
+    end;
+    AssertEquals('a poll tick with no new edit rewrites nothing', 0,
+      Length(TTyJournalScan.Scan(FState)));
+  finally
+    Journal.Free;
+  end;
+end;
+
+procedure TJournalTests.AnEditAfterTheDebounceIsWrittenAgain;
+var
+  Journal: TTyJournal;
+  Path, Written: string;
+  Stamp: QWord;
+begin
+  Path := WriteSource('first.pas', FirstText);
+  FStore.Open(Path);
+  FStore[0].ReplaceText(UnicodeString(EditedText));
+  Journal := TTyJournal.Create(FState);
+  try
+    Stamp := GetTickCount64;
+    Journal.NoteDocument(FStore[0]);
+    Journal.Flush(Stamp + JournalDebounceMs + 1);
+    Written := TTyJournalScan.Scan(FState)[0].JournalPath;
+    AssertTrue('remove the first journal', SysUtils.DeleteFile(Written));
+    FStore[0].ReplaceText(UnicodeString(EditedText) +
+      UnicodeString('{ later }'#13#10));
+    Journal.NoteDocument(FStore[0]);
+    Journal.Flush(Stamp + 2 * JournalDebounceMs + 2);
+    AssertEquals('a real edit past the debounce is written again', 1,
+      Length(TTyJournalScan.Scan(FState)));
+    AssertTrue('and it carries the later text',
+      Pos(UnicodeString('{ later }'),
+      TTyJournalScan.Scan(FState)[0].Text) > 0);
+  finally
+    Journal.Free;
+  end;
 end;
 
 
