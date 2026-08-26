@@ -857,7 +857,7 @@ end;
 procedure TMainForm.HandleCompletionKey(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
-  if (Key = VK_SPACE) and (ssCtrl in Shift) then
+  if (ssCtrl in Shift) and ((Key = VK_SPACE) or (Key = VK_J)) then
   begin
     Key := 0;
     RequestCompletion;
