@@ -212,6 +212,8 @@ begin
 end;
 
 destructor TMainForm.Destroy;
+var
+  Index: Integer;
 begin
   if Assigned(FPollTimer) then
     FPollTimer.Enabled := False;
@@ -221,6 +223,10 @@ begin
     FSession.Capture(FController.Documents);
     FSession.Save;
   end;
+  if Assigned(FJournal) and Assigned(FController) then
+    for Index := 0 to FController.Documents.Count - 1 do
+      if FController.Documents[Index].Modified then
+        FJournal.Discard(FController.Documents[Index]);
   FController.Free;
   FController := nil;
   FStartCenterModel.Free;

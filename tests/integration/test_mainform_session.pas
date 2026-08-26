@@ -48,6 +48,8 @@ type
     procedure RecoveringFromTheOverlayFillsTheDocumentAndLeavesItDirty;
     procedure DiscardingFromTheOverlayLeavesTheFileAlone;
     procedure DismissingTheOverlayKeepsTheJournalForNextTime;
+    procedure AnOrderlyExitDropsTheJournalOfWorkTheUserDiscarded;
+    procedure AnOrderlyExitKeepsAJournalTheUserHasNotActedOn;
   end;
 
 implementation
@@ -459,6 +461,57 @@ begin
     ChildNamed('RecoveryHost').Visible);
   AssertEquals('but decides nothing, so the journal survives', 1,
     Length(TTyJournalScan.Scan(StateDirectory)));
+end;
+
+procedure TMainFormSessionTests.
+  AnOrderlyExitDropsTheJournalOfWorkTheUserDiscarded;
+var
+  FailedPath, Path, StateDirectory: string;
+begin
+  Path := WriteSource('first.pas', 'unit first;');
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  StateDirectory := FForm.Workspace.StateDirectory;
+  FForm.Controller.Document.ReplaceText(UnicodeString('unit first edited;'));
+  FForm.Poll;
+  Sleep(JournalDebounceMs + 100);
+  FForm.Poll;
+  AssertEquals('the unsaved edit is journalled', 1,
+    Length(TTyJournalScan.Scan(StateDirectory)));
+  AssertTrue('and the document is still modified',
+    FForm.Controller.Document.Modified);
+
+  FForm.Free;
+  FForm := nil;
+
+  AssertEquals('an orderly exit takes the journal with it', 0,
+    Length(TTyJournalScan.Scan(StateDirectory)));
+  RemoveTestTree(StateDirectory,
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
+  FForm := TMainForm.Create(nil);
+end;
+
+procedure TMainFormSessionTests.
+  AnOrderlyExitKeepsAJournalTheUserHasNotActedOn;
+var
+  FailedPath, Path, StateDirectory: string;
+begin
+  Path := WriteSource('first.pas', 'unit first;');
+  StateDirectory := WriteOrphanJournal(Path, 'unit first; { unsaved }');
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  AssertTrue('the overlay is up', ChildNamed('RecoveryHost').Visible);
+  TTySessionControlAccess(ChildNamed('DismissRecoveryButton')).Click;
+  FForm.Poll;
+  AssertFalse('the document was left alone',
+    FForm.Controller.Document.Modified);
+
+  FForm.Free;
+  FForm := nil;
+
+  AssertEquals('work the user has not decided about survives the exit', 1,
+    Length(TTyJournalScan.Scan(StateDirectory)));
+  RemoveTestTree(StateDirectory,
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
+  FForm := TMainForm.Create(nil);
 end;
 
 procedure TMainFormSessionTests.TheFindBarIsHiddenUntilItIsAskedFor;
