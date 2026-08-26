@@ -16,11 +16,12 @@ type
     FProcesses: TFakeProcessFactory;
     FProcessesRef: ITyProcessFactory;
     FReceived: TStringList;
+    FReceivedKinds: TStringList;
     FReceivedOutcomes: TStringList;
     function LastWritten: string;
     function SampleContext: TTyAnalysisContext;
     function WrittenCount: Integer;
-    procedure HandleResponse(Sender: TObject;
+    procedure HandleResponse(Sender: TObject; AKind: TTyLangRequestKind;
       const AResponse: TTyLangResponse);
     procedure Reply(ACorrelation: Int64; AOutcome: TTyLangOutcome);
   protected
@@ -31,6 +32,7 @@ type
     procedure TheFirstRequestReachesTheWorker;
     procedure ARequestCarriesAFreshCorrelationId;
     procedure AResponseIsRoutedToItsRequester;
+    procedure AResponseCarriesTheKindThatAskedForIt;
     procedure AResponseForASupersededVersionIsDropped;
     procedure AResponseWithAnUnknownIdIsDiscardedNotDispatched;
     procedure PartialLinesAreBufferedUntilComplete;
@@ -53,6 +55,7 @@ begin
   FProcessesRef := FProcesses;
   FReceived := TStringList.Create;
   FReceivedOutcomes := TStringList.Create;
+  FReceivedKinds := TStringList.Create;
   FClient := TTyLanguageClient.Create(FProcessesRef, FakeWorkerPath);
   FClient.OnResponse := @HandleResponse;
   FClient.SetContext(SampleContext);
@@ -62,6 +65,7 @@ procedure TLangClientTests.TearDown;
 begin
   FClient.Free;
   FClient := nil;
+  FReceivedKinds.Free;
   FReceivedOutcomes.Free;
   FReceived.Free;
   FProcessesRef := nil;
@@ -86,9 +90,10 @@ begin
 end;
 
 procedure TLangClientTests.HandleResponse(Sender: TObject;
-  const AResponse: TTyLangResponse);
+  AKind: TTyLangRequestKind; const AResponse: TTyLangResponse);
 begin
   FReceived.Add(IntToStr(AResponse.Correlation));
+  FReceivedKinds.Add(RequestKindName(AKind));
   FReceivedOutcomes.Add(OutcomeName(AResponse.Outcome));
 end;
 
@@ -164,6 +169,19 @@ begin
   AssertEquals('exactly one response is dispatched', 1, FReceived.Count);
   AssertEquals('and it is the one asked for', IntToStr(Correlation),
     FReceived[0]);
+end;
+
+procedure TLangClientTests.AResponseCarriesTheKindThatAskedForIt;
+var
+  Correlation: Int64;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  Correlation := FClient.RequestAt(lrkOutline, 'C:\fake\unit1.pas', 1, 1,
+    '', '');
+  Reply(Correlation, loOk);
+  AssertEquals('one response is dispatched', 1, FReceivedKinds.Count);
+  AssertEquals('and it knows which request it answers', 'outline',
+    FReceivedKinds[0]);
 end;
 
 procedure TLangClientTests.AResponseForASupersededVersionIsDropped;

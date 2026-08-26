@@ -123,6 +123,8 @@ type
     FLanguageReason: string;
     FLastStopOutcome: TProcessStopOutcome;
     FOperationState: TAppOperationState;
+    FCompletion: TTyLangItems;
+    FCompletionPending: Boolean;
     FOutline: TTyLangItems;
     FOutputView: TTyOutputView;
     FPrimaryConfigPath: string;
@@ -155,6 +157,7 @@ type
       AIsStdErr: Boolean);
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
     procedure HandleLanguageResponse(Sender: TObject;
+      AKind: TTyLangRequestKind;
       const AResponse: TTyLangResponse);
     procedure RebuildAnalysisContext;
     procedure ReleaseRunner;
@@ -177,6 +180,10 @@ type
     function ConfirmClose: Boolean;
     function LanguageAvailable(out AReason: string): Boolean;
     function GoToDefinition(ALine, AColumn: Integer): Boolean;
+    function CompletionPending: Boolean;
+    function TakeCompletion: TTyLangItems;
+    function RequestCompletion(ALine, AColumn: Integer;
+      const APrefix: string): Boolean;
     function RequestOutline: Boolean;
     function RequestReferences(ALine, AColumn: Integer): Boolean;
     function NavigateDiagnostic(ARow: Integer): Boolean;
@@ -531,7 +538,7 @@ begin
 end;
 
 procedure TAppController.HandleLanguageResponse(Sender: TObject;
-  const AResponse: TTyLangResponse);
+  AKind: TTyLangRequestKind; const AResponse: TTyLangResponse);
 var
   Index: Integer;
 begin
@@ -540,11 +547,26 @@ begin
       begin
         if Length(AResponse.Items) = 0 then
           Exit;
-        if AResponse.Items[0].Depth >= 0 then
-          FOutline := AResponse.Items;
-        for Index := 0 to High(AResponse.Items) do
-          if AResponse.Items[Index].Path <> '' then
-            Break;
+        case AKind of
+          lrkOutline: FOutline := AResponse.Items;
+          lrkCompletion:
+            begin
+              FCompletion := AResponse.Items;
+              FCompletionPending := True;
+            end;
+          lrkDefinition:
+            if AResponse.Items[0].Path <> '' then
+              if Assigned(FStore.Active) and
+                (SameFileName(AResponse.Items[0].Path, FStore.Active.Path) or
+                 LoadDocument(AResponse.Items[0].Path)) then
+                FEditorView.NavigateTo(AResponse.Items[0].Line,
+                  AResponse.Items[0].Column);
+          lrkReferences:
+            for Index := 0 to High(AResponse.Items) do
+              FOutputView.AppendLine(Format('%s(%d,%d)',
+                [AResponse.Items[Index].Path, AResponse.Items[Index].Line,
+                 AResponse.Items[Index].Column]));
+        end;
       end;
     loUnknown, loContextIncomplete:
       if AResponse.Reason <> '' then
@@ -567,6 +589,33 @@ begin
   SynchroniseMirrors;
   Result := FLanguage.RequestAt(lrkDefinition, FStore.Active.Path,
     ALine, AColumn, '', '') > 0;
+end;
+
+function TAppController.CompletionPending: Boolean;
+begin
+  Result := FCompletionPending;
+end;
+
+function TAppController.TakeCompletion: TTyLangItems;
+begin
+  Result := FCompletion;
+  FCompletionPending := False;
+end;
+
+function TAppController.RequestCompletion(ALine, AColumn: Integer;
+  const APrefix: string): Boolean;
+var
+  Reason: string;
+begin
+  Result := False;
+  FCompletionPending := False;
+  if not LanguageAvailable(Reason) then
+    Exit;
+  if not Assigned(FStore.Active) then
+    Exit;
+  SynchroniseMirrors;
+  Result := FLanguage.RequestAt(lrkCompletion, FStore.Active.Path,
+    ALine, AColumn, APrefix, '') > 0;
 end;
 
 function TAppController.RequestOutline: Boolean;

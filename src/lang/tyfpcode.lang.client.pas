@@ -15,6 +15,7 @@ const
 
 type
   TTyLangResponseEvent = procedure(Sender: TObject;
+    AKind: TTyLangRequestKind;
     const AResponse: TTyLangResponse) of object;
 
   TTyPendingRequest = record
@@ -391,7 +392,7 @@ begin
     Exit;
   end;
   if Assigned(FOnResponse) then
-    FOnResponse(Self, Response);
+    FOnResponse(Self, Pending.Kind, Response);
 end;
 
 procedure TTyLanguageClient.Poll;
