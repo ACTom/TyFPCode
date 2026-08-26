@@ -259,6 +259,21 @@ try {
     Write-Output '      unchanged until the user saves'
     Write-Output '  23. a Workspace binding overrides the user-level default and survives a restart'
     Write-Output '  24. opening a file adopts its folder as the Workspace and remembers it as recent'
+    Write-Output '  25. a .lpi opens as a Project and never enters the Document strip'
+    Write-Output '  26. the Project Explorer lists every declared file and marks a missing one'
+    Write-Output '  27. the status bar names the Project and the Build Mode Build will use'
+    Write-Output '  28. Build invokes lazbuild and reports its diagnostics'
+    Write-Output '  29. a diagnostic in a unit that is not open opens it and navigates'
+    Write-Output '  30. a modified project unit is saved before the build starts, and a'
+    Write-Output '      modified file outside the Project is NOT saved by it'
+    Write-Output '  31. a malformed .lpi reports and leaves the Workspace usable'
+    Write-Output '  32. opening a .lpi from the command line works'
+    Write-Output '  33. closing the window three times never crashes'
+    Write-Output ''
+    Write-Output 'Golden Journey 2 no-op round trip (spec 30.3) - drive it with:'
+    Write-Output '  tools\\roundtrip-0.1.3.ps1 -Mode Prepare'
+    Write-Output '  ...open the staged build_modes.lpi, change nothing, Save All, close...'
+    Write-Output '  tools\\roundtrip-0.1.3.ps1 -Mode Compare'
     exit 0
 }
 finally {

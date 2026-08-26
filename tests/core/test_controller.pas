@@ -199,6 +199,8 @@ type
     procedure BuildWithoutAProjectStillUsesTheDirectPlanner;
     procedure BuildWithAProjectUsesLazBuild;
     procedure BuildWithAProjectRefusesWithoutLazBuild;
+    procedure RunIsOfferedForABuiltProjectWithNoDocumentOpen;
+    procedure RunIsRefusedWhileAProjectUnitIsModified;
     procedure StatusNamesTheProjectAndItsBuildMode;
     procedure StatusNamesWhatRunWouldLaunch;
     procedure StatusWithoutAProjectIsUnchanged;
@@ -1336,6 +1338,44 @@ begin
     FController.Build);
   AssertTrue('the refusal names lazbuild',
     Pos('lazbuild', LowerCase(FDialogs.Messages.Text)) > 0);
+end;
+
+procedure TControllerTests.RunIsOfferedForABuiltProjectWithNoDocumentOpen;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertFalse('Run is refused before a build', FController.CanRun);
+  AssertTrue('the build starts', FController.Build);
+  ForceDirectories(ExtractFileDir(FController.ArtifactPath));
+  WriteBytes(FController.ArtifactPath, 'a compiled artifact');
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  AssertEquals('no document is open', 0, FController.Documents.Count);
+  AssertTrue('a built project is runnable with nothing else open',
+    FController.CanRun);
+end;
+
+procedure TControllerTests.RunIsRefusedWhileAProjectUnitIsModified;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the build starts', FController.Build);
+  ForceDirectories(ExtractFileDir(FController.ArtifactPath));
+  WriteBytes(FController.ArtifactPath, 'a compiled artifact');
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  AssertTrue('a built project is runnable', FController.CanRun);
+
+  AssertTrue('a project unit must open',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+  AssertFalse('a modified project unit makes the artifact stale',
+    FController.CanRun);
+  FDialogs.Messages.Clear;
+  AssertFalse('Run says so rather than launching a stale binary',
+    FController.Run);
+  AssertTrue('the refusal names staleness',
+    Pos(AppMessageRunStaleArtifact, FDialogs.Messages.Text) > 0);
 end;
 
 procedure TControllerTests.StatusNamesTheProjectAndItsBuildMode;

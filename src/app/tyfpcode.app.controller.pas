@@ -131,6 +131,7 @@ type
     function GetStatusText: string;
     function InterruptedOperation: TAppOperationState;
     function LoadDocument(const APath: string): Boolean;
+    function ModifiedProjectUnitCount: Integer;
     function PlanProjectBuild(out APlan: TBuildPlan): Boolean;
     function ResolveToolchain(out AToolchain: TFpcToolchain): Boolean;
     function SaveAffectedInputs: Boolean;
@@ -402,10 +403,27 @@ begin
     not (FStore.Active.Modified and not FStore.Active.CanSave);
 end;
 
+function TAppController.ModifiedProjectUnitCount: Integer;
+var
+  Index: Integer;
+begin
+  Result := 0;
+  if not Assigned(FProject) then
+    Exit;
+  for Index := 0 to FStore.Count - 1 do
+    if FStore[Index].Modified and
+      (FProject.IndexOfUnitPath(FStore[Index].Path) >= 0) then
+      Inc(Result);
+end;
+
 function TAppController.CanRun: Boolean;
 begin
-  Result := (FOperationState = aosIdle) and GetArtifactAvailable and
-    Assigned(FStore.Active) and (FStore.Active.Version = FBuiltVersion);
+  if (FOperationState <> aosIdle) or not GetArtifactAvailable then
+    Exit(False);
+  if Assigned(FProject) then
+    Exit(ModifiedProjectUnitCount = 0);
+  Result := Assigned(FStore.Active) and
+    (FStore.Active.Version = FBuiltVersion);
 end;
 
 function TAppController.CanStop: Boolean;
@@ -554,12 +572,15 @@ begin
     end;
   end;
   FEditorView.BindDocument(FStore.Active);
-  ForgetArtifact;
-  FBuiltVersion := 0;
-  FLastExitCode := 0;
-  FLastStopOutcome := psoNone;
-  FOutputView.DiagnosticsEnabled := False;
-  FOutputView.Clear;
+  if not Assigned(FProject) then
+  begin
+    ForgetArtifact;
+    FBuiltVersion := 0;
+    FLastExitCode := 0;
+    FLastStopOutcome := psoNone;
+    FOutputView.DiagnosticsEnabled := False;
+    FOutputView.Clear;
+  end;
   if FStore.Active.Encoding = teUnsupported then
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding)
   else if FStore.Active.LineEnding = tleMixed then
@@ -835,12 +856,21 @@ begin
     FDialogs.ReportMessage(AppMessageRunWhileBusy);
     Exit;
   end;
-  if not Assigned(FStore.Active) or not GetArtifactAvailable then
+  if not GetArtifactAvailable or
+    (not Assigned(FProject) and not Assigned(FStore.Active)) then
   begin
     FDialogs.ReportMessage(AppMessageRunNeedsBuild);
     Exit;
   end;
-  if FStore.Active.Version <> FBuiltVersion then
+  if Assigned(FProject) then
+  begin
+    if ModifiedProjectUnitCount > 0 then
+    begin
+      FDialogs.ReportMessage(AppMessageRunStaleArtifact);
+      Exit;
+    end;
+  end
+  else if FStore.Active.Version <> FBuiltVersion then
   begin
     FDialogs.ReportMessage(AppMessageRunStaleArtifact);
     Exit;
@@ -858,8 +888,11 @@ begin
   FOutputView.DiagnosticsEnabled := False;
   FOutputView.Clear;
 
-  Plan := TLocalRunPlanner.Plan(FArtifactPath,
-    ExtractFileDir(FStore.Active.Path));
+  if Assigned(FProject) then
+    Plan := TLocalRunPlanner.Plan(FArtifactPath, FProject.Root)
+  else
+    Plan := TLocalRunPlanner.Plan(FArtifactPath,
+      ExtractFileDir(FStore.Active.Path));
   FOutputView.AppendLine(Plan.DisplayCommand);
 
   if not StartRunner(Plan.ProcessSpec) then
