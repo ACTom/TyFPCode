@@ -706,6 +706,32 @@ begin
     FProjectView.Render(FController.Project);
 end;
 
+function IdentifierPrefixAt(AEditor: TATSynEdit): string;
+var
+  Line: UnicodeString;
+  Caret, Scan: Integer;
+begin
+  Result := '';
+  if AEditor.Carets.Count = 0 then
+    Exit;
+  if (AEditor.Carets[0].PosY < 0) or
+    (AEditor.Carets[0].PosY >= AEditor.Strings.Count) then
+    Exit;
+  Line := AEditor.Strings.Lines[AEditor.Carets[0].PosY];
+  Caret := AEditor.Carets[0].PosX;
+  if Caret > Length(Line) then
+    Caret := Length(Line);
+  Scan := Caret;
+  while (Scan >= 1) and (Scan <= Length(Line)) and
+    (((Line[Scan] >= 'a') and (Line[Scan] <= 'z')) or
+     ((Line[Scan] >= 'A') and (Line[Scan] <= 'Z')) or
+     ((Line[Scan] >= '0') and (Line[Scan] <= '9')) or
+     (Line[Scan] = '_')) do
+    Dec(Scan);
+  if Caret > Scan then
+    Result := string(Copy(Line, Scan + 1, Caret - Scan));
+end;
+
 procedure TMainForm.HandleCompletionCommit(Sender: TObject);
 begin
   CommitCompletion;
@@ -823,7 +849,7 @@ begin
   end;
   if FCodeEditor.Carets.Count = 0 then
     Exit;
-  FCompletionPrefix := '';
+  FCompletionPrefix := IdentifierPrefixAt(FCodeEditor);
   FController.RequestCompletion(FCodeEditor.Carets[0].PosY + 1,
     FCodeEditor.Carets[0].PosX + 1, FCompletionPrefix);
 end;
