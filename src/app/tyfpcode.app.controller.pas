@@ -7,7 +7,8 @@ interface
 uses
   Classes, SysUtils,
   tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
-  tyfpcode.core.document, tyfpcode.core.process, tyfpcode.core.settings,
+  tyfpcode.core.document, tyfpcode.core.documentstore,
+  tyfpcode.core.process, tyfpcode.core.settings,
   tyfpcode.core.toolchain, tyfpcode.core.toolchainregistry,
   tyfpcode.run.local, tyfpcode.ui.editorview, tyfpcode.ui.outputview;
 
@@ -92,7 +93,6 @@ type
     FBuildSucceeded: Boolean;
     FBuiltVersion: QWord;
     FDialogs: ITyAppDialogs;
-    FDocument: TTyDocument;
     FEditorView: TTyEditorView;
     FExitObserved: Boolean;
     FLastExitCode: Integer;
@@ -103,10 +103,12 @@ type
     FProductVersion: string;
     FRunner: ITyProcessRunner;
     FStoppingFrom: TAppOperationState;
+    FStore: TTyDocumentStore;
     FToolchains: ITyToolchainSource;
     FToolchainVersion: string;
     function ApproveDiscardingChanges: Boolean;
     function GetArtifactAvailable: Boolean;
+    function GetDocument: TTyDocument;
     function GetStatusText: string;
     function InterruptedOperation: TAppOperationState;
     function LoadDocument(const APath: string): Boolean;
@@ -126,12 +128,14 @@ type
       const ADialogs: ITyAppDialogs; const AToolchains: ITyToolchainSource;
       const AProcesses: ITyProcessFactory; const AProductVersion: string);
     destructor Destroy; override;
+    function ActivateDocument(AIndex: Integer): Boolean;
     function Build: Boolean;
     function CanBuild: Boolean;
     function CanOpen: Boolean;
     function CanRun: Boolean;
     function CanSave: Boolean;
     function CanStop: Boolean;
+    function CloseDocument(AIndex: Integer): Boolean;
     function ConfirmClose: Boolean;
     function NavigateDiagnostic(ARow: Integer): Boolean;
     function OpenFile: Boolean; overload;
@@ -144,7 +148,8 @@ type
     property ArtifactAvailable: Boolean read GetArtifactAvailable;
     property ArtifactPath: string read FArtifactPath;
     property BuiltVersion: QWord read FBuiltVersion;
-    property Document: TTyDocument read FDocument;
+    property Document: TTyDocument read GetDocument;
+    property Documents: TTyDocumentStore read FStore;
     property LastExitCode: Integer read FLastExitCode;
     property LastStopOutcome: TProcessStopOutcome read FLastStopOutcome;
     property OperationState: TAppOperationState read FOperationState;
@@ -277,6 +282,7 @@ begin
   FProcesses := AProcesses;
   FProductVersion := AProductVersion;
   FOperationState := aosIdle;
+  FStore := TTyDocumentStore.Create;
   ResolveToolchain(Toolchain);
 end;
 
@@ -287,8 +293,8 @@ begin
   FEditorView := nil;
   FOutputView.Free;
   FOutputView := nil;
-  FDocument.Free;
-  FDocument := nil;
+  FStore.Free;
+  FStore := nil;
   FDialogs := nil;
   FToolchains := nil;
   FProcesses := nil;
@@ -311,20 +317,20 @@ end;
 
 function TAppController.CanSave: Boolean;
 begin
-  Result := Assigned(FDocument) and FDocument.Modified and FDocument.CanSave;
+  Result := Assigned(FStore.Active) and FStore.Active.Modified and FStore.Active.CanSave;
 end;
 
 function TAppController.CanBuild: Boolean;
 begin
-  Result := (FOperationState = aosIdle) and Assigned(FDocument) and
-    (FDocument.Encoding <> teUnsupported) and
-    not (FDocument.Modified and not FDocument.CanSave);
+  Result := (FOperationState = aosIdle) and Assigned(FStore.Active) and
+    (FStore.Active.Encoding <> teUnsupported) and
+    not (FStore.Active.Modified and not FStore.Active.CanSave);
 end;
 
 function TAppController.CanRun: Boolean;
 begin
   Result := (FOperationState = aosIdle) and GetArtifactAvailable and
-    Assigned(FDocument) and (FDocument.Version = FBuiltVersion);
+    Assigned(FStore.Active) and (FStore.Active.Version = FBuiltVersion);
 end;
 
 function TAppController.CanStop: Boolean;
@@ -369,10 +375,10 @@ function TAppController.GetStatusText: string;
 var
   DocumentField, ToolchainField: string;
 begin
-  if Assigned(FDocument) then
+  if Assigned(FStore.Active) then
   begin
-    DocumentField := FDocument.Path;
-    if FDocument.Modified then
+    DocumentField := FStore.Active.Path;
+    if FStore.Active.Modified then
       DocumentField := DocumentField + ' *';
   end
   else
@@ -391,9 +397,9 @@ end;
 
 function TAppController.ApproveDiscardingChanges: Boolean;
 begin
-  if not Assigned(FDocument) or not FDocument.Modified then
+  if not Assigned(FStore.Active) or not FStore.Active.Modified then
     Exit(True);
-  case FDialogs.AskUnsavedChanges(FDocument.Path) of
+  case FDialogs.AskUnsavedChanges(FStore.Active.Path) of
     tucSave: Result := Save;
     tucDiscard: Result := True;
   else
@@ -402,17 +408,61 @@ begin
 end;
 
 function TAppController.ConfirmClose: Boolean;
+var
+  Index: Integer;
 begin
-  Result := ApproveDiscardingChanges;
+  Result := False;
+  for Index := 0 to FStore.Count - 1 do
+  begin
+    if not FStore[Index].Modified then
+      Continue;
+    FStore.Activate(Index);
+    FEditorView.BindDocument(FStore.Active);
+    if not ApproveDiscardingChanges then
+      Exit;
+  end;
+  Result := True;
+end;
+
+function TAppController.ActivateDocument(AIndex: Integer): Boolean;
+begin
+  Result := FStore.Activate(AIndex);
+  if Result then
+    FEditorView.BindDocument(FStore.Active);
+end;
+
+function TAppController.CloseDocument(AIndex: Integer): Boolean;
+begin
+  Result := False;
+  if (AIndex < 0) or (AIndex >= FStore.Count) then
+    Exit;
+  if FStore[AIndex].Modified then
+  begin
+    FStore.Activate(AIndex);
+    FEditorView.BindDocument(FStore.Active);
+    if not ApproveDiscardingChanges then
+      Exit;
+  end;
+  Result := FStore.Close(AIndex);
+  if not Result then
+    Exit;
+  if Assigned(FStore.Active) then
+    FEditorView.BindDocument(FStore.Active)
+  else
+    FEditorView.Unbind;
+  ForgetArtifact;
+end;
+
+function TAppController.GetDocument: TTyDocument;
+begin
+  Result := FStore.Active;
 end;
 
 function TAppController.LoadDocument(const APath: string): Boolean;
-var
-  Loaded: TTyDocument;
 begin
   Result := False;
   try
-    Loaded := TTyDocument.Load(APath);
+    FStore.Open(APath);
   except
     on E: Exception do
     begin
@@ -420,18 +470,16 @@ begin
       Exit;
     end;
   end;
-  FEditorView.BindDocument(Loaded);
-  FDocument.Free;
-  FDocument := Loaded;
+  FEditorView.BindDocument(FStore.Active);
   ForgetArtifact;
   FBuiltVersion := 0;
   FLastExitCode := 0;
   FLastStopOutcome := psoNone;
   FOutputView.DiagnosticsEnabled := False;
   FOutputView.Clear;
-  if FDocument.Encoding = teUnsupported then
+  if FStore.Active.Encoding = teUnsupported then
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding)
-  else if FDocument.LineEnding = tleMixed then
+  else if FStore.Active.LineEnding = tleMixed then
     FDialogs.ReportMessage(AppMessageMixedLineEndings);
   Result := True;
 end;
@@ -446,8 +494,6 @@ begin
     FDialogs.ReportMessage(AppMessageOpenWhileBusy);
     Exit;
   end;
-  if not ApproveDiscardingChanges then
-    Exit;
   if not FDialogs.AskOpenPath(Path) then
     Exit;
   Result := LoadDocument(Path);
@@ -461,35 +507,33 @@ begin
     FDialogs.ReportMessage(AppMessageOpenWhileBusy);
     Exit;
   end;
-  if not ApproveDiscardingChanges then
-    Exit;
   Result := LoadDocument(APath);
 end;
 
 function TAppController.Save: Boolean;
 begin
   Result := False;
-  if not Assigned(FDocument) then
+  if not Assigned(FStore.Active) then
   begin
     FDialogs.ReportMessage(AppMessageSaveNeedsDocument);
     Exit;
   end;
-  if FDocument.Encoding = teUnsupported then
+  if FStore.Active.Encoding = teUnsupported then
   begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
   end;
-  if not FDocument.CanSave then
+  if not FStore.Active.CanSave then
   begin
     FDialogs.ReportMessage(AppMessageMixedLineEndings);
     Exit;
   end;
   try
-    FDocument.Save;
+    FStore.Active.Save;
   except
     on E: Exception do
     begin
-      FDialogs.ReportMessage(AppMessageSaveFailed + FDocument.Path + ': ' +
+      FDialogs.ReportMessage(AppMessageSaveFailed + FStore.Active.Path + ': ' +
         E.Message);
       Exit;
     end;
@@ -502,25 +546,25 @@ var
   Path: string;
 begin
   Result := False;
-  if not Assigned(FDocument) then
+  if not Assigned(FStore.Active) then
   begin
     FDialogs.ReportMessage(AppMessageSaveNeedsDocument);
     Exit;
   end;
-  if FDocument.Encoding = teUnsupported then
+  if FStore.Active.Encoding = teUnsupported then
   begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
   end;
-  if not FDocument.CanSave then
+  if not FStore.Active.CanSave then
   begin
     FDialogs.ReportMessage(AppMessageMixedLineEndings);
     Exit;
   end;
-  if not FDialogs.AskSavePath(FDocument.Path, Path) then
+  if not FDialogs.AskSavePath(FStore.Active.Path, Path) then
     Exit;
   try
-    FDocument.SaveAs(Path);
+    FStore.Active.SaveAs(Path);
   except
     on E: Exception do
     begin
@@ -540,7 +584,7 @@ var
   Toolchain: TFpcToolchain;
 begin
   Result := False;
-  if not Assigned(FDocument) then
+  if not Assigned(FStore.Active) then
   begin
     FDialogs.ReportMessage(AppMessageBuildNeedsDocument);
     Exit;
@@ -550,12 +594,12 @@ begin
     FDialogs.ReportMessage(AppMessageBuildWhileBusy);
     Exit;
   end;
-  if FDocument.Encoding = teUnsupported then
+  if FStore.Active.Encoding = teUnsupported then
   begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
   end;
-  if FDocument.Modified and not Save then
+  if FStore.Active.Modified and not Save then
     Exit;
   if not ResolveToolchain(Toolchain) then
   begin
@@ -563,7 +607,7 @@ begin
     Exit;
   end;
 
-  SourceDirectory := ExtractFileDir(FDocument.Path);
+  SourceDirectory := ExtractFileDir(FStore.Active.Path);
   UnitDirectory := IncludeTrailingPathDelimiter(SourceDirectory) +
     UnitOutputFolderName + PathDelim + Toolchain.TargetCpu + '-' +
     Toolchain.TargetOs;
@@ -574,14 +618,14 @@ begin
   end;
 
   ForgetArtifact;
-  FBuiltVersion := FDocument.Version;
+  FBuiltVersion := FStore.Active.Version;
   FLastExitCode := 0;
   FLastStopOutcome := psoNone;
   FExitObserved := False;
   FOutputView.Clear;
   FOutputView.DiagnosticsEnabled := True;
 
-  Plan := TDirectFpcBuildPlanner.Plan(Toolchain.Executable, FDocument.Path,
+  Plan := TDirectFpcBuildPlanner.Plan(Toolchain.Executable, FStore.Active.Path,
     SourceDirectory, UnitDirectory, biRebuild);
   FArtifactPath := Plan.ArtifactPath;
   FOutputView.AppendLine(ToolchainBanner(Toolchain));
@@ -623,12 +667,12 @@ begin
     FDialogs.ReportMessage(AppMessageRunWhileBusy);
     Exit;
   end;
-  if not Assigned(FDocument) or not GetArtifactAvailable then
+  if not Assigned(FStore.Active) or not GetArtifactAvailable then
   begin
     FDialogs.ReportMessage(AppMessageRunNeedsBuild);
     Exit;
   end;
-  if FDocument.Version <> FBuiltVersion then
+  if FStore.Active.Version <> FBuiltVersion then
   begin
     FDialogs.ReportMessage(AppMessageRunStaleArtifact);
     Exit;
@@ -647,7 +691,7 @@ begin
   FOutputView.Clear;
 
   Plan := TLocalRunPlanner.Plan(FArtifactPath,
-    ExtractFileDir(FDocument.Path));
+    ExtractFileDir(FStore.Active.Path));
   FOutputView.AppendLine(Plan.DisplayCommand);
 
   if not StartRunner(Plan.ProcessSpec) then
@@ -761,7 +805,7 @@ var
   DiagnosticPath: string;
 begin
   Result := False;
-  if not Assigned(FDocument) then
+  if not Assigned(FStore.Active) then
     Exit;
   if not FOutputView.TryDiagnosticAt(ARow, Diagnostic) then
     Exit;
@@ -770,9 +814,9 @@ begin
     Exit;
   if not IsRootedPath(DiagnosticPath) then
     DiagnosticPath := IncludeTrailingPathDelimiter(
-      ExtractFileDir(FDocument.Path)) + DiagnosticPath;
+      ExtractFileDir(FStore.Active.Path)) + DiagnosticPath;
   DiagnosticPath := ExpandFileName(DiagnosticPath);
-  if not SameFileName(DiagnosticPath, FDocument.Path) then
+  if not SameFileName(DiagnosticPath, FStore.Active.Path) then
     Exit;
   FEditorView.NavigateTo(Diagnostic.Line, Diagnostic.Column);
   Result := True;
