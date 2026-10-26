@@ -382,10 +382,24 @@ binary ever produced is a debug build.
 
 - [ ] **Step 1: Add a `Release` mode to the application and every worker**
 
-Optimization level 3, smart linking on, debug info off. Do **not** enable symbol
-stripping: under a future dynamic-package host, stripping destroys the package metadata
-the design commits to staying ready for. Record that as the reason in the commit, not in
-a source comment.
+Optimization level 3, smart linking on, `GenerateDebugInfo` false. Do **not** enable
+symbol stripping: under a future dynamic-package host, stripping destroys the package
+metadata the design commits to staying ready for.
+
+Release writes to `build/bin/release/` and `build/lib/<target>/release/`, so a Release
+build never overwrites the Debug binaries the test staging and the gate's presence checks
+expect in `build/bin/`.
+
+**A package cannot vary by build mode.** `$(BuildMode)` resolves inside a `.lpk`, but to
+the constant `default`: `--bm` applies to projects, and a package compiles once with its
+own options. Package units therefore keep `dsDwarf3`. This costs less than it sounds —
+`GenerateDebugInfo False` keeps the linker from emitting any debug info into the Release
+executable whatever the `.ppu` carry — but package code is not compiled at `-O3` in
+Release. Making that mode-aware is deferred to Stage 4, where shipping is the subject.
+
+> Ruling: Release optimises the application and the workers, not the packages — cost if
+> wrong: the shipped binary runs package code unoptimised, which is a performance ceiling
+> rather than a defect, and is reopened at Stage 4.
 
 - [ ] **Step 2: Build both modes**
 
@@ -439,6 +453,15 @@ the documentation-worker self-test, the `.lpi` round trip, the script suites.
 Create `docs/status/current.md` here, carrying at minimum the version line and the
 `Test count: <n>` line the gate parses. Task 8 expands it into the full status document;
 it must exist before the gate can read it.
+
+Two assertions the inherited gate did not make, both earned during Stage 1:
+
+- **Run all three PowerShell suites** — `test-build`, `test-bootstrap`, `test-version`.
+  Task 1 broke `test-version.ps1` and nothing caught it until Task 4a, because those
+  suites are wired into nothing.
+- **Build Release as well as Debug**, with `lazbuild --bm=Release` directly so no Build
+  number is spent, and assert that `build/bin/release/tyfpcode.exe` exists and reports
+  the declared version.
 
 - [ ] **Step 2: Write the gate's own test**
 

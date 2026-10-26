@@ -9,8 +9,36 @@
       </Flags>
       <Title Value="tyfpcode-cli"/>
     </General>
-    <BuildModes Count="1">
+    <BuildModes Count="2">
       <Item1 Name="Debug" Default="True"/>
+      <Item2 Name="Release">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="../build/bin/release/tyfpcode-cli"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="../build/generated"/>
+            <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/cli"/>
+          </SearchPaths>
+          <CodeGeneration>
+            <SmartLinkUnit Value="True"/>
+            <Optimizations>
+              <OptimizationLevel Value="3"/>
+            </Optimizations>
+          </CodeGeneration>
+          <SyntaxOptions>
+            <SyntaxMode Value="ObjFPC"/>
+          </SyntaxOptions>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+              <DebugInfoType Value="dsAuto"/>
+            </Debugging>
+            <LinkSmart Value="True"/>
+          </Linking>
+        </CompilerOptions>
+      </Item2>
     </BuildModes>
     <RequiredPackages Count="1">
       <Item1><PackageName Value="FCL"/></Item1>
