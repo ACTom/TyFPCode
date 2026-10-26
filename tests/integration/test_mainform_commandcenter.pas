@@ -361,8 +361,10 @@ begin
     TObject(FForm.Controller.Project) <> OpenedBefore);
   AssertTrue('the opened project is the staged one',
     SameFileName(FForm.Controller.Project.Path, ProjectPath));
-  AssertEquals('invoking a project opens no document', 0,
+  AssertEquals('invoking a project opens its main unit and nothing else', 1,
     FForm.Controller.Documents.Count);
+  AssertEquals('and the open document is that main unit', 'build_modes.lpr',
+    ExtractFileName(FForm.Controller.Document.Path));
 end;
 
 procedure TMainFormCommandCenterTests.StagedPackageFiltersToOneRow;

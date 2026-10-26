@@ -206,8 +206,10 @@ begin
     '  ThisIdentifierDoesNotExist;'#13#10'end.'#13#10);
   AssertTrue('the copied project must open',
     FController.OpenProject(ProjectPath));
-  AssertEquals('no document is open before the build', 0,
+  AssertEquals('opening the project opens its main unit and nothing else', 1,
     FController.Documents.Count);
+  AssertEquals('and the open document is that main unit',
+    'generated.lpr', ExtractFileName(FController.Document.Path));
   AssertTrue('the project must build', FController.Build);
   AssertTrue('lazbuild exits within the build timeout',
     DriveToIdle(RealBuildTimeoutMs));

@@ -284,6 +284,7 @@ type
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
     procedure OpeningAProjectExposesIt;
     procedure OpeningAProjectOpensItsMainUnit;
+    procedure OpeningAProjectWithNoMainUnitOnDiskOpensNoDocument;
     procedure OpeningAMalformedProjectReportsAndLeavesNone;
     procedure BuildWithAProjectSavesEveryModifiedProjectUnit;
     procedure BuildDoesNotSaveAFileOutsideTheProject;
@@ -1778,6 +1779,20 @@ begin
   AssertTrue('the main unit is open', Assigned(FController.Document));
   AssertTrue('the open document is the main unit',
     SameFileName(FController.Document.Path, MainPath));
+end;
+
+procedure TControllerTests.OpeningAProjectWithNoMainUnitOnDiskOpensNoDocument;
+var
+  ProjectPath: string;
+begin
+  ProjectPath := SourcePath('build_modes.lpi');
+  CopyTestFile(LpiFixturePath('build_modes.lpi'), ProjectPath);
+  CopyTestFile(LpiFixturePath('helper.pas'), SourcePath('helper.pas'));
+  AssertTrue('a project whose main unit is absent still opens',
+    FController.OpenProject(ProjectPath));
+  AssertTrue('the project is exposed', Assigned(FController.Project));
+  AssertEquals('but a main unit that is not on disk opens no document', 0,
+    FController.Documents.Count);
 end;
 
 procedure TControllerTests.OpeningAMalformedProjectReportsAndLeavesNone;

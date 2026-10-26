@@ -5742,7 +5742,7 @@ try {
     Write-Output '      unchanged until the user saves'
     Write-Output '  23. a Workspace binding overrides the user-level default and survives a restart'
     Write-Output '  24. opening a file adopts its folder as the Workspace and remembers it as recent'
-    Write-Output '  25. a .lpi opens as a Project and never enters the Document strip'
+    Write-Output '  25. a .lpi opens as a Project and is not itself a Document; its main unit opens as one'
     Write-Output '  26. the Project Explorer lists every declared file and marks a missing one'
     Write-Output '  27. the status bar names the Project and the Build Mode Build will use'
     Write-Output '  28. Build invokes lazbuild and reports its diagnostics'
