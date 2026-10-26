@@ -44,6 +44,7 @@ type
     FProcesses: ITyProcessFactory;
     FRestarts: Integer;
     FRunner: ITyProcessRunner;
+    FStartFailureReason: string;
     FStarted: Boolean;
     FWorkerPath: string;
     function EnsureRunner: Boolean;
@@ -82,6 +83,7 @@ type
     property OnResponse: TTyLangResponseEvent read FOnResponse
       write FOnResponse;
     property Restarts: Integer read FRestarts;
+    property StartFailureReason: string read FStartFailureReason;
   end;
 
 implementation
@@ -172,7 +174,18 @@ begin
   FRunner := FProcesses.CreateRunner;
   FRunner.SetOnChunk(@HandleChunk);
   FRunner.SetOnExit(@HandleExit);
-  FRunner.Start(SpecForContext);
+  try
+    FRunner.Start(SpecForContext);
+  except
+    on E: Exception do
+    begin
+      FStartFailureReason := E.Message;
+      FRunner := nil;
+      FExited := True;
+      Exit(False);
+    end;
+  end;
+  FStartFailureReason := '';
   if FStarted then
     ResendMirrors;
   FStarted := True;

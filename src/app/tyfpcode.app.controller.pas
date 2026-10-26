@@ -1173,6 +1173,11 @@ begin
     AReason := AppMessageLanguageUnavailable + FLanguageReason;
     Exit(False);
   end;
+  if FLanguage.StartFailureReason <> '' then
+  begin
+    AReason := AppMessageLanguageUnavailable + FLanguage.StartFailureReason;
+    Exit(False);
+  end;
   Result := True;
 end;
 

@@ -7,6 +7,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'lib/TyFPCode.Build.ps1')
 Push-Location $repoRoot
 try {
     $projectPath = Join-Path $repoRoot 'app/tyfpcode.lpi'
@@ -118,6 +119,9 @@ try {
     }
     if ($null -eq $buildExitCode) {
         exit 1
+    }
+    if ($buildExitCode -eq 0) {
+        Copy-TyFPCodeWorkerBinaries -BinDirectory (Join-Path $repoRoot 'build/bin') -DestinationDirectory (Join-Path $repoRoot 'tests') | Out-Null
     }
     exit $buildExitCode
 }

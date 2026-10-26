@@ -4,6 +4,7 @@
 .state/
 /build/
 lib/
+!tools/lib/
 *.compiled
 *.lps
 *.o

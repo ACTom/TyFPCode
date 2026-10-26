@@ -7,6 +7,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'lib/TyFPCode.Build.ps1')
 Push-Location $repoRoot
 try {
     $projectPath = Join-Path $repoRoot 'tests/tyfpcode.tests.lpi'
@@ -35,6 +36,7 @@ try {
     if (-not (Test-Path -LiteralPath $testExecutable -PathType Leaf)) {
         throw "Test preflight failed: compiled test executable is missing: $testExecutable"
     }
+    Copy-TyFPCodeWorkerBinaries -BinDirectory (Join-Path $repoRoot 'build/bin') -DestinationDirectory (Split-Path -Parent $testExecutable) | Out-Null
     & $testExecutable --all --format=plain
     exit $LASTEXITCODE
 }

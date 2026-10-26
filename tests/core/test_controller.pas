@@ -297,6 +297,7 @@ type
     procedure OpeningADocumentMirrorsItToTheWorker;
     procedure EditingADocumentSendsAVersionedChange;
     procedure ClosingAProjectStopsAnalysing;
+    procedure AWorkerThatCannotStartLeavesAnalysisUnavailable;
     procedure RunIsOfferedForABuiltProjectWithMainUnitOpen;
     procedure RunIsRefusedWhileAProjectUnitIsModified;
     procedure StatusNamesTheProjectAndItsBuildMode;
@@ -1991,6 +1992,20 @@ begin
   AssertFalse('closing the project ends analysis',
     FController.LanguageAvailable(Reason));
   AssertEquals('the outline is cleared too', 0, Length(FController.Outline));
+end;
+
+procedure TControllerTests.AWorkerThatCannotStartLeavesAnalysisUnavailable;
+var
+  Reason: string;
+begin
+  FProcesses.FailEveryStart('Could not start process');
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  FController.Poll;
+  AssertFalse('a worker that cannot start leaves analysis unavailable',
+    FController.LanguageAvailable(Reason));
+  AssertTrue('and the reason names the failure',
+    Pos('Could not start process', Reason) > 0);
 end;
 
 procedure TControllerTests.RunIsOfferedForABuiltProjectWithMainUnitOpen;

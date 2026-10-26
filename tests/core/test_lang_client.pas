@@ -48,6 +48,8 @@ type
     procedure RenameRequestCarriesTheNewNameAndScope;
     procedure ClosingADocumentForgetsItsMirror;
     procedure ChangingADocumentAdvancesItsVersion;
+    procedure AWorkerThatCannotStartNamesItsReasonInsteadOfRaising;
+    procedure AWorkerThatStartsClearsAnEarlierStartFailure;
   end;
 
 implementation
@@ -383,6 +385,29 @@ begin
     FClient.CurrentVersion('C:\fake\unit1.pas'));
   AssertTrue('and the change reached the worker',
     Pos('"kind" : "change"', LastWritten) > 0);
+end;
+
+procedure TLangClientTests.AWorkerThatCannotStartNamesItsReasonInsteadOfRaising;
+begin
+  FProcesses.FailEveryStart('Could not start process');
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  AssertFalse('a client whose worker cannot start is not running',
+    FClient.IsRunning);
+  AssertTrue('a failed start names its own reason',
+    Pos('Could not start process', FClient.StartFailureReason) > 0);
+end;
+
+procedure TLangClientTests.AWorkerThatStartsClearsAnEarlierStartFailure;
+begin
+  FProcesses.FailEveryStart('Could not start process');
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  AssertTrue('the first start failed',
+    FClient.StartFailureReason <> '');
+  FProcesses.FailEveryStart('');
+  FClient.OpenDocument('C:\fake\unit1.pas', 2, 'unit unit1; // later');
+  AssertTrue('a later start that succeeds is running', FClient.IsRunning);
+  AssertEquals('and forgets the earlier reason', '',
+    FClient.StartFailureReason);
 end;
 
 initialization
