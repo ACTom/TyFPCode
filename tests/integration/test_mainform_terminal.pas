@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, Controls, StdCtrls, Menus, fpcunit, testregistry,
   ATSynEdit, tyControls.Memo,
-  tyfpcode.mainform;
+  tyfpcode.mainform, test_support;
 
 type
   TMainFormTerminalTests = class(TTestCase)
@@ -43,7 +43,7 @@ function TMainFormTerminalTests.ChildNamed(const AName: string): TControl;
 var
   Found: TComponent;
 begin
-  Found := FForm.FindComponent(AName);
+  Found := FindOwnedComponent(FForm, AName);
   AssertNotNull('the workbench child ' + AName + ' is reachable by name',
     Found);
   AssertTrue('the workbench child ' + AName + ' is a control',
@@ -56,9 +56,7 @@ var
   I: Integer;
 begin
   Result := 0;
-  for I := 0 to FForm.ComponentCount - 1 do
-    if FForm.Components[I] is TATSynEdit then
-      Inc(Result);
+  Result := Result + CountOwnedComponents(FForm, TATSynEdit);
 end;
 
 procedure TMainFormTerminalTests.TheWorkbenchOwnsItsTerminalSurface;

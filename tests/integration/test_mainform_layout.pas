@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, Controls, ExtCtrls, Menus, fpcunit, testregistry,
   tyControls.Menu, tyControls.StatusBar,
-  tyfpcode.mainform;
+  tyfpcode.mainform, test_support;
 
 type
   TMainFormLayoutTests = class(TTestCase)
@@ -53,7 +53,7 @@ function TMainFormLayoutTests.ChildNamed(const AName: string): TControl;
 var
   Found: TComponent;
 begin
-  Found := FForm.FindComponent(AName);
+  Found := FindOwnedComponent(FForm, AName);
   AssertNotNull('the workbench child ' + AName + ' is reachable by name',
     Found);
   AssertTrue('the workbench child ' + AName + ' is a control',

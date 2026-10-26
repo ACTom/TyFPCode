@@ -111,7 +111,7 @@ function TMainFormSessionTests.ChildNamed(const AName: string): TControl;
 var
   Found: TComponent;
 begin
-  Found := FForm.FindComponent(AName);
+  Found := FindOwnedComponent(FForm, AName);
   AssertNotNull('the workbench child ' + AName + ' is reachable by name',
     Found);
   AssertTrue('the workbench child ' + AName + ' is a control',
@@ -123,10 +123,7 @@ function TMainFormSessionTests.CodeEditor: TATSynEdit;
 var
   I: Integer;
 begin
-  Result := nil;
-  for I := 0 to FForm.ComponentCount - 1 do
-    if FForm.Components[I] is TATSynEdit then
-      Exit(TATSynEdit(FForm.Components[I]));
+  Result := TATSynEdit(FindOwnedComponentOfClass(FForm, TATSynEdit));
 end;
 
 function TMainFormSessionTests.WriteOrphanJournal(const APath,

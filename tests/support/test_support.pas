@@ -10,6 +10,12 @@ uses
 const
   TestTreeRemovalDeadlineMs = QWord(2000);
 
+function CountOwnedComponents(AOwner: TComponent;
+  AClass: TComponentClass): Integer;
+function FindOwnedComponent(AOwner: TComponent;
+  const AName: string): TComponent;
+function FindOwnedComponentOfClass(AOwner: TComponent;
+  AClass: TComponentClass): TComponent;
 function CreateTestDirectory(const APrefix: string): string;
 function FixtureSourcePath(const AName: string): string;
 function LazBuildFixturePath(const AName: string): string;
@@ -23,6 +29,58 @@ procedure CopyTestFile(const ASource, ADestination: string);
 procedure WriteTestFile(const APath: string; const ABytes: RawByteString);
 
 implementation
+
+function CountOwnedComponents(AOwner: TComponent;
+  AClass: TComponentClass): Integer;
+var
+  Index: Integer;
+begin
+  Result := 0;
+  if not Assigned(AOwner) then
+    Exit;
+  for Index := 0 to AOwner.ComponentCount - 1 do
+  begin
+    if AOwner.Components[Index] is AClass then
+      Inc(Result);
+    Result := Result + CountOwnedComponents(AOwner.Components[Index], AClass);
+  end;
+end;
+
+function FindOwnedComponent(AOwner: TComponent;
+  const AName: string): TComponent;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  if not Assigned(AOwner) then
+    Exit;
+  for Index := 0 to AOwner.ComponentCount - 1 do
+  begin
+    if SameText(AOwner.Components[Index].Name, AName) then
+      Exit(AOwner.Components[Index]);
+    Result := FindOwnedComponent(AOwner.Components[Index], AName);
+    if Assigned(Result) then
+      Exit;
+  end;
+end;
+
+function FindOwnedComponentOfClass(AOwner: TComponent;
+  AClass: TComponentClass): TComponent;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  if not Assigned(AOwner) then
+    Exit;
+  for Index := 0 to AOwner.ComponentCount - 1 do
+  begin
+    if AOwner.Components[Index] is AClass then
+      Exit(AOwner.Components[Index]);
+    Result := FindOwnedComponentOfClass(AOwner.Components[Index], AClass);
+    if Assigned(Result) then
+      Exit;
+  end;
+end;
 
 const
   TestTreeRetryIntervalMs = 10;

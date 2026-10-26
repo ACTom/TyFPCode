@@ -93,7 +93,7 @@ function TMainFormKeybindingsTests.ChildNamed(const AName: string): TControl;
 var
   Found: TComponent;
 begin
-  Found := FForm.FindComponent(AName);
+  Found := FindOwnedComponent(FForm, AName);
   AssertNotNull('the workbench child ' + AName + ' is reachable by name',
     Found);
   AssertTrue('the workbench child ' + AName + ' is a control',

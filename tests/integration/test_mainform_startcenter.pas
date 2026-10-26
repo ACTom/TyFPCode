@@ -212,7 +212,7 @@ function TMainFormStartCenterTests.ChildNamed(const AName: string): TControl;
 var
   Found: TComponent;
 begin
-  Found := FForm.FindComponent(AName);
+  Found := FindOwnedComponent(FForm, AName);
   AssertNotNull('the workbench child ' + AName + ' is reachable by name',
     Found);
   AssertTrue('the workbench child ' + AName + ' is a control',
@@ -225,9 +225,7 @@ var
   I: Integer;
 begin
   Result := 0;
-  for I := 0 to FForm.ComponentCount - 1 do
-    if FForm.Components[I] is TATSynEdit then
-      Inc(Result);
+  Result := Result + CountOwnedComponents(FForm, TATSynEdit);
 end;
 
 function TMainFormStartCenterTests.WriteSource(const AName,
@@ -307,10 +305,7 @@ var
 begin
   AssertEquals('only one code view stays visible', 1,
     FForm.VisibleEditorCountForTest);
-  Memos := 0;
-  for I := 0 to FForm.ComponentCount - 1 do
-    if FForm.Components[I] is TTyMemo then
-      Inc(Memos);
+  Memos := CountOwnedComponents(FForm, TTyMemo);
   AssertEquals('output, start center, recovery, project, outline, ' +
     'workspace search, rename preview, terminal, tasks, source control, ' +
     'merge, merge result, template, help, explorer, fpdoc, ' +

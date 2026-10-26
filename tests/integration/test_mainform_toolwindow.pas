@@ -430,7 +430,7 @@ function TMainFormToolWindowTests.ChildNamed(const AName: string): TControl;
 var
   Found: TComponent;
 begin
-  Found := FForm.FindComponent(AName);
+  Found := FindOwnedComponent(FForm, AName);
   AssertNotNull('the workbench child ' + AName + ' is reachable by name', Found);
   AssertTrue('the workbench child ' + AName + ' is a control', Found is TControl);
   Result := TControl(Found);
@@ -455,9 +455,7 @@ var
   I: Integer;
 begin
   Result := 0;
-  for I := 0 to FForm.ComponentCount - 1 do
-    if FForm.Components[I] is TTyMemo then
-      Inc(Result);
+  Result := Result + CountOwnedComponents(FForm, TTyMemo);
 end;
 
 function TMainFormToolWindowTests.CountEditors: Integer;
@@ -465,9 +463,7 @@ var
   I: Integer;
 begin
   Result := 0;
-  for I := 0 to FForm.ComponentCount - 1 do
-    if FForm.Components[I] is TATSynEdit then
-      Inc(Result);
+  Result := Result + CountOwnedComponents(FForm, TATSynEdit);
 end;
 
 function TMainFormToolWindowTests.ToolManager: TTyToolWindowManager;
