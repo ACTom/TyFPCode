@@ -12,10 +12,10 @@ that cannot be resolved in the plan layer because they are defects in the spec i
 | SCR-3 | **Applied** 2026-08-24, commit `215a40c` |
 | SCR-4 | **Applied** 2026-08-25, commit `36e3041` |
 | SCR-5 | **Applied** 2026-08-25, commit `36e3041` |
-| SCR-6 | **Pending** |
-| SCR-7 | **Pending** |
+| SCR-6 | **Applied** 2026-10-27, commit `df48040` |
+| SCR-7 | **Applied** 2026-10-27, commit `df48040` |
 
-**SCR-1 to SCR-5 are discharged.** SCR-6 and SCR-7 come from the 2026-10-27 takeover and
+**All seven are now discharged.** SCR-6 and SCR-7 come from the 2026-10-27 takeover and
 are a separate round; they are not part of the 2026-08-23 review.
 
 **The approving decisions.** On 2026-08-24 the customer approved SCR-1 and SCR-3
@@ -31,8 +31,8 @@ changes; reading the spec before editing it reduced them to two, because three w
 already in the spec or belonged to the plan layer. Those three are recorded in the
 design's own "Decided here, requiring no spec change" section rather than filed here —
 an SCR that changes no spec text would make this file useless as a record of what was
-changed. Once SCR-6 and SCR-7 are applied the standing rule resumes, and no further spec
-edit may be made without a new decision recorded here.
+changed. SCR-6 and SCR-7 have been applied, so the standing rule has resumed, and no
+further spec edit may be made without a new decision recorded here.
 
 Each request below gives the exact current text, the proposed replacement, and why. An
 applied request is retained in full rather than deleted: its text is the record of what was
@@ -300,7 +300,7 @@ the missing slice allocation on its own.
 
 ## SCR-6 — §36.7 says what advances `Patch` but never what may not
 
-**Status: pending.** From the 2026-10-27 takeover.
+**Status: applied 2026-10-27, commit `df48040`.** From the 2026-10-27 takeover.
 
 The inherited line spent 387 `Patch` increments after the retracted `1.0.0`, and 108 of
 the 411 progress records state that production was untouched in that row. The last thirty
@@ -325,7 +325,7 @@ would have made the shape of the inherited month visible while it was happening.
 
 ## SCR-7 — tooling platform timing, and dynamic-package readiness as a requirement
 
-**Status: pending.** From the 2026-10-27 takeover. Two unrelated sentences in one
+**Status: applied 2026-10-27, commit `df48040`.** From the 2026-10-27 takeover. Two unrelated sentences in one
 request because both are one-line consequences of the same customer decisions.
 
 **7a — developer tooling crosses platforms before the product does.**
