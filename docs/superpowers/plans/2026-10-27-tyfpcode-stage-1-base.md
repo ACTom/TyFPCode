@@ -532,9 +532,29 @@ Expected: the same total as Task 4 left. A lower number means a suite was not re
 
 - [ ] **Step 3: Collapse the terminal-link corpus mechanically**
 
-Group the 1,098 cases by the shape they assert, not by name. Where several cases differ
-only in a literal that the implementation treats identically, keep one and delete the
-rest. Do not judge which cases matter — collapse duplicates only.
+Group the 1,098 cases by the shape they assert, not by name. **Collapse into a table, do
+not delete.** 801 of them are named `*StaysVerbatim` and each asserts that one
+percent-escape byte value passes through unchanged — which the implementation decides in
+a single `else`, because `DecodePercentSequences` decodes a hard-coded list of eleven
+escapes and leaves everything else alone. 801 tests for one branch. They fall into
+exactly two shapes (406 plain, 395 with a split location), so they become two
+table-driven cases carrying every input and expectation. Nothing is lost, and a failure
+now names the offending input instead of showing one red method among 1,098.
+
+The remaining 297 named cases are distinct shapes and stay as they are.
+
+**The integration suite is measured, not assumed.** 223 of
+`test_mainform_toolwindow.pas`'s 302 methods are named `FileLinkWith*`, which looks like
+the same padding. It is not: normalising every literal and number away still leaves **77
+distinct bodies** among the 223. They are heavyweight cases that build a real form, a
+real terminal provider and a real file each, and collapsing 77 shapes into one loop would
+trade a readable file for a flaky one. They are split out, never collapsed.
+
+> Ruling: collapse the unit-level enumeration, split the integration enumeration —
+> justification: one is 801 cases over a single branch of a pure function, the other is
+> 223 cases over 77 distinct shapes that each drive the LCL and the filesystem — cost if
+> wrong: the split file stays large, which is a readability cost and not a correctness
+> one.
 
 - [ ] **Step 4: Prove the reduced corpus still detects the defect class**
 
