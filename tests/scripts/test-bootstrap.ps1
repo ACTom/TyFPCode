@@ -55,6 +55,18 @@ try {
     $invalidSpec = [pscustomobject]@{ url = $spec.url; revision = ('0' * 40); package = $spec.package }
     Assert-Throws { Resolve-TyFPCodeDependency -Name 'test' -Spec $invalidSpec -Overrides $overrides -RepoRoot $testRoot -Offline } 'revision mismatch'
 
+    $developerWarnings = @()
+    $developerResolved = Resolve-TyFPCodeDependency -Name 'test' -Spec $invalidSpec -Overrides $overrides -RepoRoot $testRoot -Offline -AllowRevisionMismatch -WarningVariable developerWarnings -WarningAction SilentlyContinue
+    Assert-Equal $developerResolved.source 'override' 'Developer mode must still resolve the override'
+    Assert-Equal $developerResolved.revision $revision 'Developer mode must report the revision actually checked out'
+    Assert-Equal $developerWarnings.Count 1 'Developer mode must warn exactly once about the mismatch'
+    $developerWarningText = [string]$developerWarnings[0]
+    if ($developerWarningText -notlike "*$revision*") { throw "The developer-mode warning must name the actual revision: $developerWarningText" }
+    if ($developerWarningText -notlike "*$('0' * 40)*") { throw "The developer-mode warning must name the expected revision: $developerWarningText" }
+
+    $matchingDeveloper = Resolve-TyFPCodeDependency -Name 'test' -Spec $spec -Overrides $overrides -RepoRoot $testRoot -Offline -AllowRevisionMismatch
+    Assert-Equal $matchingDeveloper.revision $revision 'Developer mode on a matching checkout reports the locked revision'
+
     $lockedRoot = Join-Path $testRoot '.deps/locked'
     $lockedRevision = New-TestRepository -Path $lockedRoot -Package 'locked.lpk'
     $lockedSpec = [pscustomobject]@{ url = 'https://example.invalid/locked.git'; revision = $lockedRevision; package = 'locked.lpk' }
@@ -63,6 +75,8 @@ try {
     Assert-Equal $locked.rootPath $lockedRoot 'Locked dependency root must be returned'
 
     Assert-Throws { Resolve-TyFPCodeDependency -Name 'missing' -Spec $lockedSpec -Overrides ([pscustomobject]@{}) -RepoRoot $testRoot -Offline } 'unavailable while offline'
+    Assert-Throws { Resolve-TyFPCodeDependency -Name 'missing' -Spec $lockedSpec -Overrides ([pscustomobject]@{}) -RepoRoot $testRoot -Offline } 'config/dependencies.local.json'
+    Assert-Throws { Resolve-TyFPCodeDependency -Name 'missing' -Spec $lockedSpec -Overrides ([pscustomobject]@{}) -RepoRoot $testRoot -Offline } $lockedSpec.url
     $nestedRoot = Join-Path $testRoot 'nested'
     $nestedRevision = New-TestRepository -Path $nestedRoot -Package 'subdir/fallback.lpk'
     $nestedSpec = [pscustomobject]@{ url = 'https://example.invalid/nested.git'; revision = $nestedRevision; package = 'fallback.lpk' }

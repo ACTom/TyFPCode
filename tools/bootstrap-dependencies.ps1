@@ -2,7 +2,8 @@
 param(
     [string] $LazBuild = 'lazbuild.exe',
     [string] $PrimaryConfigPath,
-    [switch] $Offline
+    [switch] $Offline,
+    [switch] $Dev
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,7 +27,7 @@ $resolvedProperties = [ordered]@{}
 $missing = [System.Collections.Generic.List[string]]::new()
 foreach ($name in 'tycontrols', 'atsynedit', 'bgrabitmap', 'encconv', 'atflatcontrols') {
     try {
-        $resolvedProperties[$name] = Resolve-TyFPCodeDependency -Name $name -Spec $lock.dependencies.$name -Overrides $overrides -RepoRoot $repoRoot -Offline:$Offline
+        $resolvedProperties[$name] = Resolve-TyFPCodeDependency -Name $name -Spec $lock.dependencies.$name -Overrides $overrides -RepoRoot $repoRoot -Offline:$Offline -AllowRevisionMismatch:$Dev
     }
     catch {
         if ($Offline -and $_.Exception.Message -like '*unavailable while offline*') {

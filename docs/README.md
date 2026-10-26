@@ -35,12 +35,34 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\test.ps1 -SkipBootstrap
 ```
 
-`build.ps1` resolves dependencies, allocates a Build number, and compiles the application
-and the eight workers into `build/bin/`. `test.ps1` compiles and runs the FPCUnit suite.
-Three dependencies resolve from developer-local checkouts named in the ignored
-`config/dependencies.local.json`; copy `config/dependencies.local.json.example` and edit
-it. Everything else is cloned into `.deps/` at the revisions
-`config/dependencies.lock.json` pins.
+`build.ps1` resolves dependencies, allocates a Build number, and compiles the three
+packages, the application and the eight workers into `build/bin/`. `test.ps1` compiles
+and runs the FPCUnit suite. `gate.ps1` runs everything: both build modes, the suite, the
+three PowerShell suites, and every architectural assertion.
+
+### Two dependency modes
+
+A **clean clone** needs nothing but network access, FPC and `lazbuild`. Every dependency
+is cloned into `.deps/` at the revision `config/dependencies.lock.json` pins, and that
+pin is always a revision the gate has passed against.
+
+**Developer mode** points a dependency at a live local checkout through the ignored
+`config/dependencies.local.json` — copy `config/dependencies.local.json.example` and edit
+it. TyFPCode is the flagship application for TyControls, so it is meant to be built
+against TyControls `main` rather than a frozen revision: that is how TyControls'
+regressions are found. Pass `-Dev` to `bootstrap-dependencies.ps1` to permit a checkout
+whose revision differs from the lock; it then warns loudly on every build, naming both
+revisions, and never resolves a mismatch silently.
+
+Advancing the TyControls pin in the lock whenever the gate passes against a newer `main`
+is routine work, not a ceremony. **Run `tools/generate-license-manifest.ps1` after
+changing any pin** — the manifest records a fingerprint of the lock, and the gate refuses
+a stale one, because a dependency revision that changed without its licence record being
+refreshed is a compliance defect and `G0-G` has to sign for it.
+
+A gate failure after advancing a pin is the signal this arrangement exists to produce —
+record it in [`status/current.md`](status/current.md) rather than pinning back and
+forgetting.
 
 `tools/build.ps1` burns a Build number on every run. To check only that something still
 compiles, call `lazbuild --pcp=build/lazarus-config --bm=Debug <project>` directly.

@@ -42,7 +42,16 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F105 | `src/app` and `src/ui` depended on each other, so no package boundary could separate them. The cause was three seam interfaces sharing a unit with their LCL implementations. **Fixed** by moving the interfaces and view classes into `src/core`. | Task 4b |
 | F106 | A Lazarus package cannot vary by build mode: `$(BuildMode)` resolves inside a `.lpk`, but to the constant `default`. Package units are therefore compiled once, with `dsDwarf3`. The Release executable still carries no debug info, but package code is not optimised. **Deferred to Stage 4.** | Task 5 |
 | F107 | Moving `tyfpcode.core.version` into `tyfpcode_core` broke version stamping: `lazbuild` does not rebuild a package because an include file it consumes changed, so the application relinked and still reported the previous build's version, git revision and dependency fingerprint. Silent — the binary looked fine. Caught by the gate's own stamp assertion on its first run. **Fixed** by `Clear-TyFPCodeVersionUnitCache`, which removes both the compiled unit and `tyfpcode_core.compiled`; removing only the unit makes `lazbuild` skip the package and the unit then cannot be found at all. Called from `tools/build.ps1` immediately after the version is allocated. | Task 6 |
-| F108 | A large share of the gate's assertions read a **named source file** and match a **token** in it, so any move of a declaration breaks the gate for reasons unrelated to behaviour. Task 4b's seam move broke two. They are cheap to repoint and the assertions remain meaningful, but the coupling is structural: every later refactor pays this tax, and a repointed assertion is no longer evidence that the behaviour survived — only that the token did. **Open**, recorded rather than fixed; narrowing it belongs with whatever replaces these assertions. | Task 6 |
+| F108 | A large share of the gate's assertions read a **named source file** and match a **token** in it, so any move of a declaration breaks the gate for reasons unrelated to behaviour. Task 4b's seam move broke two. The padding mirrored itself: **776 of the gate's assertions existed only to name one padded test method each** (`the <x> case never ran: <MethodName>`), matched against the **runner's output**, so collapsing 801 methods broke 776 assertions at once. They were replaced by two assertions that the collapsed cases ran plus a row-count floor on the tables, because the named cases genuinely no longer exist as separate tests. The coupling is still structural for the rest: every later refactor pays this tax, and an assertion repointed rather than rethought is evidence that a token survived, not that behaviour did. **Open**, recorded rather than fixed. | Tasks 6, 7 |
+
+## What the inherited gate got right
+
+Three of its assertions earned their keep during Stage 1 by catching defects nothing else
+would have: the **version-stamp** assertion caught F107 on its first run; the
+**licence-manifest fingerprint** assertion caught a pin advanced without its licence
+record being refreshed, which is a `G0-G` compliance defect; and the **CodeTools boundary**
+grep still holds the licence line that keeps CodeTools out of `tyfpcode.exe`. They are
+worth keeping when the brittle token assertions of F108 are eventually replaced.
 
 ## Gate 0
 
