@@ -56,3 +56,13 @@ foreach ($name in $packageOrder) {
     if ($LASTEXITCODE -ne 0) { throw "Package link failed: $name" }
 }
 
+$ownPackageOrder = 'tyfpcode_core'
+foreach ($name in $ownPackageOrder) {
+    $ownPackagePath = Join-Path $repoRoot (Join-Path 'packages' ($name + '.lpk'))
+    if (-not (Test-Path -LiteralPath $ownPackagePath -PathType Leaf)) {
+        throw "Own package is missing: $ownPackagePath"
+    }
+    & $LazBuild "--pcp=$PrimaryConfigPath" '--add-package-link' $ownPackagePath
+    if ($LASTEXITCODE -ne 0) { throw "Package link failed: $name" }
+}
+

@@ -272,7 +272,7 @@ git commit -m "test: pin the project-open invariant the design chose"
 
 ---
 
-### Task 4: The source becomes three Lazarus packages
+### Task 4a: The LCL-free source becomes one Lazarus package
 
 Both project files hand-maintain a twenty-entry `OtherUnitFiles` and a `<Units Count>`
 counted by hand. All three packages are **runtime-only**: TyFPCode publishes nothing to
@@ -280,9 +280,9 @@ the Lazarus component palette, so a clean clone needs nothing installed into the
 contributor's IDE before `build` works.
 
 **Files:**
-- Create: `packages/tyfpcode_core.lpk`, `packages/tyfpcode_ui.lpk`, `packages/tyfpcode_app.lpk`
-- Modify: `app/tyfpcode.lpi`, `tests/tyfpcode.tests.lpi`, every `worker/*.lpi`
-- Modify: `tools/bootstrap-dependencies.ps1` (register the three package links)
+- Create: `packages/tyfpcode_core.lpk`
+- Modify: `app/tyfpcode.lpi`, `tests/tyfpcode.tests.lpi`
+- Modify: `tools/bootstrap-dependencies.ps1` (register the package link)
 - Test: `tests/scripts/test-bootstrap.ps1`
 
 **Interfaces:**
@@ -294,6 +294,27 @@ contributor's IDE before `build` works.
   that is what keeps `TAppController` headlessly testable.
 - No package name may equal any unit name (a dynamic-package constraint the design
   commits to staying ready for).
+- **The workers are not touched.** Each `worker/*.lpi` names at most one narrow `src/`
+  directory, and `tyfpcode.langworker.lpi` names only `../src/lang`. Giving a worker
+  `tyfpcode_core` would drag 123 units into it and destroy the isolation that keeps
+  `TTyAnalysisContext` linkable without `src/core` — the reason it is a plain record in
+  its own unit.
+
+**Ruling: Task 4 splits into 4a and 4b — justification: `src/app` and `src/ui` depend on
+each other, so they cannot become two packages until that is broken, and breaking it is a
+refactor with its own test cycle — cost if wrong: 4a ships a half-packaged tree, which is
+still strictly better than the hand-pinned paths it replaces and leaves 4b free to fail
+without reverting it.**
+
+`src/app/tyfpcode.app.controller.pas:33` names `tyfpcode.ui.editorview` and
+`tyfpcode.ui.outputview`; `src/app/tyfpcode.app.startcenter.pas:11` names
+`tyfpcode.ui.startcenterview`. In the other direction six units under `src/ui` name
+`tyfpcode.app.*`. What `src/app` actually uses is three **view classes** — `TTyEditorView`,
+`TTyOutputView`, `TTyStartCenterView` — three references each, and none of the seam
+interfaces. The interfaces themselves (`ITyTextSurface`, `ITyOutputSurface`,
+`ITyStartCenterSurface`) are already free of the LCL and of ATSynEdit in their own
+signatures; only the concrete adapters and one convenience constructor each are not.
+4b moves the seam halves below both layers; 4a does not need it.
 
 - [ ] **Step 1: Write the three `.lpk` files**
 

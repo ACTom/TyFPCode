@@ -13,12 +13,13 @@
     <BuildModes Count="1">
       <Item1 Name="Debug" Default="True"/>
     </BuildModes>
-    <RequiredPackages Count="5">
-      <Item1><PackageName Value="atsynedit_package"/></Item1>
-      <Item2><PackageName Value="tycontrols"/></Item2>
-      <Item3><PackageName Value="LCL"/></Item3>
-      <Item4><PackageName Value="FCL"/></Item4>
-      <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
+    <RequiredPackages Count="6">
+      <Item1><PackageName Value="tyfpcode_core"/></Item1>
+      <Item2><PackageName Value="atsynedit_package"/></Item2>
+      <Item3><PackageName Value="tycontrols"/></Item3>
+      <Item4><PackageName Value="LCL"/></Item4>
+      <Item5><PackageName Value="FCL"/></Item5>
+      <Item6><PackageName Value="fpcunitconsolerunner"/></Item6>
     </RequiredPackages>
     <Units Count="160">
       <Unit0>
@@ -829,7 +830,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="../build/generated"/>
-      <OtherUnitFiles Value="core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;../src/lazarus;../src/lang;../src/term;../src/vcs;../src/create;../src/doc;../src/multiview;../src/design;../src/debug;../src/test;../src/diag;../src/ext;../src/ops;integration;../app/ui;../worker"/>
+      <OtherUnitFiles Value="core;support;../src/app;../src/ui;integration;../app/ui;../worker"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/tests"/>
     </SearchPaths>
     <SyntaxOptions>

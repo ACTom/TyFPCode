@@ -19,10 +19,11 @@
     <BuildModes Count="1">
       <Item1 Name="Debug" Default="True"/>
     </BuildModes>
-    <RequiredPackages Count="3">
-      <Item1><PackageName Value="atsynedit_package"/></Item1>
-      <Item2><PackageName Value="tycontrols"/></Item2>
-      <Item3><PackageName Value="LCL"/></Item3>
+    <RequiredPackages Count="4">
+      <Item1><PackageName Value="tyfpcode_core"/></Item1>
+      <Item2><PackageName Value="atsynedit_package"/></Item2>
+      <Item3><PackageName Value="tycontrols"/></Item3>
+      <Item4><PackageName Value="LCL"/></Item4>
     </RequiredPackages>
     <Units Count="2">
       <Unit0>
@@ -46,7 +47,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="../build/generated"/>
-      <OtherUnitFiles Value="ui;../src/core;../src/build;../src/run;../src/app;../src/ui;../src/lazarus;../src/lang;../src/term;../src/vcs;../src/create;../src/doc;../src/multiview;../src/design;../src/debug;../src/test;../src/diag;../src/ext;../src/ops;../build/generated"/>
+      <OtherUnitFiles Value="ui;../src/app;../src/ui;../build/generated"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)"/>
     </SearchPaths>
     <SyntaxOptions>

@@ -20,6 +20,14 @@ try {
         throw "Test preflight failed: the version include is missing: $versionIncludePath. Run tools/build.ps1 or tools/prepare-version.ps1 once; the suite compiles app/ui/tyfpcode.mainform.pas, which reaches tyfpcode.core.version."
     }
 
+    $workerBinDirectory = Join-Path $repoRoot 'build/bin'
+    foreach ($workerName in (Get-TyFPCodeRequiredWorkerBinaryName)) {
+        $workerBinaryPath = Join-Path $workerBinDirectory $workerName
+        if (-not (Test-Path -LiteralPath $workerBinaryPath -PathType Leaf)) {
+            throw "Test preflight failed: a worker binary is missing: $workerBinaryPath. Run tools/build.ps1 once; the suite drives TMainForm, which resolves its workers beside the running executable."
+        }
+    }
+
     if (-not $SkipBootstrap) {
         & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath (Join-Path $repoRoot 'build/lazarus-config')
         if ($LASTEXITCODE -ne 0) {
@@ -36,7 +44,7 @@ try {
     if (-not (Test-Path -LiteralPath $testExecutable -PathType Leaf)) {
         throw "Test preflight failed: compiled test executable is missing: $testExecutable"
     }
-    Copy-TyFPCodeWorkerBinaries -BinDirectory (Join-Path $repoRoot 'build/bin') -DestinationDirectory (Split-Path -Parent $testExecutable) | Out-Null
+    Copy-TyFPCodeWorkerBinaries -BinDirectory $workerBinDirectory -DestinationDirectory (Split-Path -Parent $testExecutable) | Out-Null
     & $testExecutable --all --format=plain
     exit $LASTEXITCODE
 }

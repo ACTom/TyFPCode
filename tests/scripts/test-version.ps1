@@ -150,9 +150,14 @@ try {
     $entryTools = Join-Path $entryRoot 'tools'
     $entryTests = Join-Path $entryRoot 'tests'
     $entryGenerated = Join-Path $entryRoot 'build/generated'
-    New-Item -ItemType Directory -Force $entryConfig, $entryTools, $entryTests, $entryGenerated | Out-Null
+    $entryToolsLib = Join-Path $entryTools 'lib'
+    $entryBin = Join-Path $entryRoot 'build/bin'
+    New-Item -ItemType Directory -Force $entryConfig, $entryTools, $entryToolsLib, $entryTests, $entryGenerated, $entryBin | Out-Null
+    Set-Content -LiteralPath (Join-Path $entryBin 'tyfpcode-langworker.exe') -Value 'language worker fixture'
+    Set-Content -LiteralPath (Join-Path $entryBin 'tyfpcode-docworker.exe') -Value 'documentation worker fixture'
     Copy-Item -LiteralPath $versionPath -Destination (Join-Path $entryConfig 'version.json')
     Copy-Item -LiteralPath (Join-Path $configDirectory 'dependencies.lock.json') -Destination (Join-Path $entryConfig 'dependencies.lock.json')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/lib/TyFPCode.Build.ps1') -Destination (Join-Path $entryToolsLib 'TyFPCode.Build.ps1')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/test.ps1') -Destination (Join-Path $entryTools 'test.ps1')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/prepare-version.ps1') -Destination (Join-Path $entryTools 'prepare-version.ps1')
     Set-Content -LiteralPath (Join-Path $entryTests 'tyfpcode.tests.lpi') -Encoding utf8 '<PROJECT/>'
@@ -190,7 +195,12 @@ try {
     $buildApp = Join-Path $buildRoot 'app'
     $buildWorker = Join-Path $buildRoot 'worker'
     $buildBin = Join-Path $buildRoot 'bin'
-    New-Item -ItemType Directory -Force $buildConfig, $buildTools, $buildApp, $buildWorker, $buildBin | Out-Null
+    $buildToolsLib = Join-Path $buildTools 'lib'
+    $buildOutputBin = Join-Path $buildRoot 'build/bin'
+    New-Item -ItemType Directory -Force $buildConfig, $buildTools, $buildToolsLib, $buildApp, $buildWorker, $buildBin, $buildOutputBin | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/lib/TyFPCode.Build.ps1') -Destination (Join-Path $buildToolsLib 'TyFPCode.Build.ps1')
+    Set-Content -LiteralPath (Join-Path $buildOutputBin 'tyfpcode-langworker.exe') -Value 'language worker fixture'
+    Set-Content -LiteralPath (Join-Path $buildOutputBin 'tyfpcode-docworker.exe') -Value 'documentation worker fixture'
     Set-Content -LiteralPath (Join-Path $buildConfig 'version.json') -Encoding utf8 '{ "major": 0, "minor": 1, "patch": 0 }'
     Copy-Item -LiteralPath (Join-Path $configDirectory 'dependencies.lock.json') -Destination (Join-Path $buildConfig 'dependencies.lock.json')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/build.ps1') -Destination (Join-Path $buildTools 'build.ps1')
