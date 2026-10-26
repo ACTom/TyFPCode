@@ -9,6 +9,7 @@ Major.Minor.Patch.Build
 - `Major` remains `0` until the first stable release satisfying the approved professional product requirements.
 - While `Major = 0`, `Minor` increases only for a particularly significant capability or architecture change.
 - Ordinary features, compatible improvements, and fixes increase `Patch`.
+- A round that changes no product code does not increase `Patch`. Adding only tests, documents, or build tooling leaves the line where it is and is carried by `Build` alone.
 - `Build` is the monotonically increasing compile count for the current `Major.Minor.Patch` line. A build identity is allocated before compilation, so a failed attempt is not silently reused.
 - Changing Major, Minor, or Patch resets Build to `0`; the first produced binary on that line is normally Build `1`.
 - The initial source baseline is `0.1.0.0`; the first produced application binary is expected to be `0.1.0.1`.

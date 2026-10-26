@@ -436,33 +436,53 @@ is long. The measurement comes first and the decision follows it.
 
 ## Spec changes this design requires
 
-Each is filed in `docs/status/spec-change-requests.md` with its own entry, citing the
-customer decision of 2026-10-27 that authorises spec changes, and marked `applied` with
-date and commit when the edit lands. Approval of this document is that customer decision;
-no further per-SCR approval is sought, and Stage 1 item 2 does not block on one.
+The design originally proposed five. Reading the spec before editing it reduced them to
+**two**: three of the five are already in the spec, or belong to the plan layer. Adding
+spec text that restates existing spec text would be worse than adding none.
 
-- **SCR-6 — opening a Project opens its main unit.** Lazarus and Delphi both do, and the
-  anti-goal forbids being less usable than Lazarus. The invariant "a `.lpi` never enters
-  the Document strip" becomes "a `.lpi` is not *itself* a Document"; its main unit may be
-  opened as one. The two contradicting tests and manual checklist item 25 are updated.
-- **SCR-7 — cross-platform moves from `0.9.0.x` to a `1.0` precondition**, with
-  cross-platform *tooling* pulled forward to the first public release.
-- **SCR-8 — localization is a mechanism before it is a translation.** `resourcestring`
-  is absent from all 78,738 lines of product code, so nothing is translatable today.
-  The spec gains a requirement that user-visible text is declared as `resourcestring`
-  **from the point of authorship**, binding from Stage 1 so the backlog stops growing.
-  The mechanical sweep of existing `src/ui` and `app/ui` strings is Stage 5 work, with
-  the localization it enables. `src/ops/tyfpcode.ops.locale.pas` — 53 lines of hard-coded
-  `if` with a Chinese literal, violating the project's English-only rule — is **deleted
-  in Stage 1**, not grown into the mechanism.
-- **SCR-9 — the versioning rule.** `Build` (`y`) is allocated by every compile and is
-  monotonic. `Patch` (`x`) advances only when product code changed: a capability landed,
-  a defect was fixed, or a release was cut. A round that only adds tests or documents may
-  not advance `x`. The gate checks this mechanically. This rule exists because the
-  inherited line spent 387 patch increments, 108 of them on no production change at all.
-- **SCR-10 — the Extension SDK hook surface is a committed design surface**, wide enough
-  that a ported Lazarus IDE plugin can do what it did, with package activation held
-  behind one contract for a future dynamic-package host.
+Each genuine change is filed in `docs/status/spec-change-requests.md`, citing the
+customer decision of 2026-10-27 that authorises spec changes, and marked `applied` with
+date and commit when the edit lands. Approval of this document is that customer decision.
+
+- **SCR-6 — the version-number policy gains the production-change rule.**
+  `§36.7` and `VERSIONING.md` say `Patch` carries "ordinary features, compatible
+  improvements, and fixes" but never say what may *not* advance it. Both gain: a round
+  that changes no product code may not advance `Patch`; `Build` is allocated by every
+  compile and stays monotonic. The gate checks it mechanically. This rule exists because
+  the inherited line spent 387 patch increments, 108 of them on no production change.
+- **SCR-7 — tooling crosses platforms before the product does, and package activation
+  must admit a dynamic-package host.** Two sentences. `§33` places "Windows x86-64 and
+  one Unix-like Tier-1 platform" in the `0.9.0.x` hardening slice; it gains that the
+  *developer tooling* is cross-platform by the first public release, because contributors
+  arrive during `0.9.x` and the people who can help with the port are the ones who cannot
+  run the build. `§7.3` currently says a future FPC runtime-package implementation "can
+  be adopted behind the same package-host contract"; it is upgraded from a possibility to
+  a requirement — activation is held behind one contract so that adoption needs no caller
+  change.
+
+### Decided here, requiring no spec change
+
+- **Opening a Project opens its main unit.** The spec says nothing about this; the
+  invariant "a `.lpi` never enters the Document strip" exists only in the gate's manual
+  checklist and in `CLAUDE.md`. It becomes "a `.lpi` is not *itself* a Document"; its
+  main unit opens as one. Lazarus and Delphi both do this and the anti-goal forbids being
+  less usable than Lazarus. The two contradicting tests and checklist item 25 are updated
+  in Stage 1.
+- **Localization is already required; the code does not conform.** `§32.15` already
+  mandates that user-visible strings use stable resource IDs and names English and
+  Simplified Chinese as first-class locales. `resourcestring` appears zero times in
+  78,738 lines, so this is a conformance gap, not a spec defect. The rule binds on new
+  code from Stage 1; the sweep of existing `src/ui` and `app/ui` is Stage 5.
+  `src/ops/tyfpcode.ops.locale.pas` — 53 lines of hard-coded `if` carrying a Chinese
+  literal, which `§32.15` forbids twice over — is **deleted in Stage 1**, not grown into
+  the mechanism.
+- **Design-time package installation becomes a release blocker.** `§line 63` already
+  requires it; moving it ahead of `0.2.3.x` is a roadmap decision, which this document
+  is entitled to make.
+- **The Extension SDK hook surface.** `§23` already builds it on the Command, Context,
+  Workspace, Document, Diagnostics, Operation, Project and View contribution contracts.
+  The commitment that it must be wide enough to carry a ported Lazarus IDE plugin is a
+  design criterion recorded here and in S8, not new spec text.
 
 ## Branch and history
 

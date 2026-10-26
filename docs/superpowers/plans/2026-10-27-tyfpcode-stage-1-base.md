@@ -172,38 +172,42 @@ git commit -m "fix: stage the worker binaries beside the test binary"
 
 ---
 
-### Task 2: File SCR-6 to SCR-10 and apply the spec edits
+### Task 2: File SCR-6 and SCR-7 and apply the spec edits
 
-`CLAUDE.md`: "A spec edit that is not recorded there is not approved." Task 3 depends on
-SCR-6 existing. The approving decision is the customer's approval of the design document
-on 2026-10-27; cite it.
+`CLAUDE.md`: "A spec edit that is not recorded there is not approved." The approving
+decision is the customer's approval of the design document on 2026-10-27; cite it.
+
+Only two of the five changes the design first proposed are genuine spec changes — the
+other three are already in the spec or belong to the plan layer, and the design's
+"Decided here, requiring no spec change" section records why. **Do not file those three
+as SCRs**: the SCR file is the record of spec edits, and entries that change nothing
+make it useless.
 
 **Files:**
 - Modify: `docs/status/spec-change-requests.md`
-- Modify: `docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md`
+- Modify: `docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md`, `VERSIONING.md`
 
-- [ ] **Step 1: Add the five entries**
+- [ ] **Step 1: Add the two entries**
 
-Match the existing format exactly: the status table gains five rows, the "approving
+Match the existing format exactly: the status table gains two rows, the "approving
 decisions" paragraph gains the 2026-10-27 decision, and each request gives the exact
-current spec text, the proposed replacement, and why. Content for each is in the design
-document's "Spec changes this design requires" section. Status starts as **pending**.
+current text, the proposed replacement, and why. Status starts as **pending**.
 
-- [ ] **Step 2: Apply the spec edits**
+- [ ] **Step 2: Apply the edits**
 
-SCR-6 changes the Document-strip invariant; SCR-7 moves cross-platform to a `1.0`
-precondition; SCR-8 adds the `resourcestring`-at-authorship requirement; SCR-9 adds the
-versioning rule; SCR-10 commits the Extension SDK hook surface and the single
-package-activation contract. Do not touch anything else in the spec.
+SCR-6 adds the production-change rule to `§36.7` and to `VERSIONING.md`. SCR-7 adds one
+sentence to `§33` (developer tooling is cross-platform by the first public release) and
+upgrades `§7.3`'s "can be adopted behind the same package-host contract" from a
+possibility to a requirement. Do not touch anything else in the spec.
 
 - [ ] **Step 3: Verify**
 
 Run: `grep -c '^## SCR-' docs/status/spec-change-requests.md`
-Expected: `10`.
-Run: `grep -n 'never enters the Document strip' docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md`
-Expected: no match.
+Expected: `7`.
+Run: `grep -n 'changes no product code' VERSIONING.md docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md`
+Expected: one match in each.
 
-- [ ] **Step 4: Mark the five applied, naming this commit, and commit**
+- [ ] **Step 4: Mark both applied, naming this commit, and commit**
 
 ```bash
 git add docs/status/spec-change-requests.md docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md
@@ -217,7 +221,7 @@ git commit -m "docs: apply the takeover spec change requests"
 `tyfpcode.app.controller.pas:5793` opens the project's main unit as a Document.
 `test_controller_build.pas:209` and `test_mainform_commandcenter.pas:364` assert that no
 Document opens; `TMainFormStartCenterTests.OpeningAProjectShowsItsMainUnit` asserts that
-one does and passes. SCR-6 chooses the second. The two tests are not deleted — they are
+one does and passes. The design chooses the second; the spec is silent on it, so this is a plan decision, not an SCR. The two tests are not deleted — they are
 restated as the positive form of the new invariant, so the behaviour stays pinned.
 
 **Files:**
@@ -237,7 +241,7 @@ unit the build later navigates to.
 
 In `tests/core/test_controller.pas`, add `OpeningAProjectWithNoMainUnitOpensNoDocument`:
 a `.lpi` whose declared main unit does not exist on disk opens the Project and leaves
-`Documents.Count` at 0. This is the half of the invariant SCR-6 keeps —
+`Documents.Count` at 0. This is the half of the invariant that decision keeps —
 `OpenProject` already guards with `FileExists`, and nothing pins it.
 
 - [ ] **Step 3: Run the three suites**
@@ -263,7 +267,7 @@ adds. Record that number — later tasks are judged against it.
 
 ```bash
 git add tests/ tools/smoke-0.9.388.ps1
-git commit -m "test: pin the project-open invariant SCR-6 chose"
+git commit -m "test: pin the project-open invariant the design chose"
 ```
 
 ---
