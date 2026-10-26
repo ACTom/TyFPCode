@@ -73,6 +73,8 @@ type
     function CloseDocument(const APath: string): Int64;
     function RequestAt(AKind: TTyLangRequestKind; const APath: string;
       ALine, AColumn: Integer; const APrefix, AScope: string): Int64;
+    function RequestRename(const APath: string; ALine, AColumn: Integer;
+      const ANewName, AScope: string): Int64;
     procedure Poll;
     procedure SetContext(const AContext: TTyAnalysisContext);
     procedure Stop;
@@ -364,6 +366,27 @@ begin
   Request.Line := ALine;
   Request.Column := AColumn;
   Request.Prefix := APrefix;
+  Request.Scope := AScope;
+  Result := Send(Request);
+end;
+
+function TTyLanguageClient.RequestRename(const APath: string;
+  ALine, AColumn: Integer; const ANewName, AScope: string): Int64;
+var
+  Request: TTyLangRequest;
+begin
+  FillChar(Request, SizeOf(Request), 0);
+  Request.Path := '';
+  Request.Prefix := '';
+  Request.Text := '';
+  Request.Scope := '';
+  Request.NewName := '';
+  Request.Kind := lrkRename;
+  Request.Path := ExpandFileName(APath);
+  Request.DocumentVersion := CurrentVersion(APath);
+  Request.Line := ALine;
+  Request.Column := AColumn;
+  Request.NewName := ANewName;
   Request.Scope := AScope;
   Result := Send(Request);
 end;

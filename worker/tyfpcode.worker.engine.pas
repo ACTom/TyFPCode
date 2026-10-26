@@ -34,6 +34,8 @@ type
       var AResponse: TTyLangResponse);
     procedure AnswerReferences(const ARequest: TTyLangRequest;
       var AResponse: TTyLangResponse);
+    procedure AnswerRename(const ARequest: TTyLangRequest;
+      var AResponse: TTyLangResponse);
   public
     constructor Create;
     destructor Destroy; override;
@@ -337,6 +339,44 @@ begin
     AResponse.Outcome := loOk;
 end;
 
+function IdentifierLengthAt(const ASource: string; ALine,
+  AColumn: Integer): Integer;
+var
+  CurrentLine, Index, Start, Stop: Integer;
+
+  function IsIdentifierChar(AChar: Char): Boolean;
+  begin
+    Result := ((AChar >= 'a') and (AChar <= 'z')) or
+      ((AChar >= 'A') and (AChar <= 'Z')) or
+      ((AChar >= '0') and (AChar <= '9')) or (AChar = '_');
+  end;
+
+begin
+  Result := 0;
+  CurrentLine := 1;
+  Index := 1;
+  while (Index <= Length(ASource)) and (CurrentLine < ALine) do
+  begin
+    if ASource[Index] = #10 then
+      Inc(CurrentLine);
+    Inc(Index);
+  end;
+  if CurrentLine <> ALine then
+    Exit;
+  Start := Index + AColumn - 1;
+  if Start > Length(ASource) + 1 then
+    Exit;
+  if Start < 1 then
+    Start := 1;
+  Stop := Start;
+  while (Start > Index) and IsIdentifierChar(ASource[Start - 1]) do
+    Dec(Start);
+  while (Stop <= Length(ASource)) and IsIdentifierChar(ASource[Stop]) do
+    Inc(Stop);
+  if (Start <= Length(ASource)) and IsIdentifierChar(ASource[Start]) then
+    Result := Stop - Start;
+end;
+
 procedure TTyWorkerEngine.AnswerReferences(const ARequest: TTyLangRequest;
   var AResponse: TTyLangResponse);
 var
@@ -422,6 +462,101 @@ begin
   end;
 end;
 
+procedure TTyWorkerEngine.AnswerRename(const ARequest: TTyLangRequest;
+  var AResponse: TTyLangResponse);
+var
+  Buffer: Pointer;
+  Version: Int64;
+  Target: TCodeBuffer;
+  NewX, NewY, NewTopLine, BlockTop, BlockBottom: Integer;
+  Files: TStringList;
+  Positions: TAVLTree;
+  Node: TAVLTreeNode;
+  Position: PCodeXYPosition;
+  Resolved: Boolean;
+  UnresolvedReason: string;
+  IdentLength: Integer;
+begin
+  if not ResolveMirror(ARequest, Buffer, Version, AResponse) then
+    Exit;
+  IdentLength := IdentifierLengthAt(TCodeBuffer(Buffer).Source,
+    ARequest.Line, ARequest.Column);
+  if IdentLength = 0 then
+  begin
+    AResponse.Outcome := loUnknown;
+    AResponse.Reason := WorkerNotAnIdentifier;
+    Exit;
+  end;
+  UnresolvedReason := '';
+  Resolved := CodeToolBoss.FindDeclaration(TCodeBuffer(Buffer),
+    ARequest.Column, ARequest.Line, Target, NewX, NewY, NewTopLine,
+    BlockTop, BlockBottom);
+  if not Resolved then
+  begin
+    UnresolvedReason := CodeToolBoss.ErrorMessage;
+    if UnresolvedReason = '' then
+      UnresolvedReason := WorkerNotAnIdentifier;
+    Target := TCodeBuffer(Buffer);
+    NewX := ARequest.Column;
+    NewY := ARequest.Line;
+  end;
+
+  Files := TStringList.Create;
+  Positions := nil;
+  try
+    Files.Delimiter := AnalysisContextPathSeparator;
+    Files.StrictDelimiter := True;
+    Files.DelimitedText := ARequest.Scope;
+    AResponse.SearchedCount := Files.Count;
+    if Files.Count = 0 then
+    begin
+      AResponse.Outcome := loEmpty;
+      Exit;
+    end;
+    if not CodeToolBoss.FindReferencesInFiles(Files, Target,
+      Point(NewX, NewY), True, Positions) then
+    begin
+      AResponse.Outcome := loUnknown;
+      AResponse.Reason := CodeToolBoss.ErrorMessage;
+      if AResponse.Reason = '' then
+        AResponse.Reason := 'the reference search did not complete';
+      if not Resolved then
+        AResponse.Reason := UnresolvedReason;
+      Exit;
+    end;
+    if Positions = nil then
+    begin
+      if Resolved then
+        AResponse.Outcome := loEmpty
+      else
+      begin
+        AResponse.Outcome := loUnknown;
+        AResponse.Reason := UnresolvedReason;
+      end;
+      Exit;
+    end;
+    Node := Positions.FindLowest;
+    while Node <> nil do
+    begin
+      Position := PCodeXYPosition(Node.Data);
+      AResponse.AddItem(ExtractFileName(Position^.Code.Filename), '',
+        Position^.Code.Filename, Position^.Y, Position^.X, 0);
+      AResponse.Items[High(AResponse.Items)].Length := IdentLength;
+      Node := Positions.FindSuccessor(Node);
+    end;
+    if Resolved or (Length(AResponse.Items) > 0) then
+      AResponse.Outcome := loOk
+    else
+    begin
+      AResponse.Outcome := loUnknown;
+      AResponse.Reason := UnresolvedReason;
+    end;
+  finally
+    Positions.Free;
+    Files.Free;
+  end;
+end;
+
 function TTyWorkerEngine.Handle(
   const ARequest: TTyLangRequest): TTyLangResponse;
 var
@@ -467,6 +602,7 @@ begin
     lrkDiagnostics: AnswerDiagnostics(ARequest, Result);
     lrkOutline: AnswerOutline(ARequest, Result);
     lrkReferences: AnswerReferences(ARequest, Result);
+    lrkRename: AnswerRename(ARequest, Result);
     lrkShutdown: Result.Outcome := loOk;
   else
     Result.Outcome := loProtocolError;

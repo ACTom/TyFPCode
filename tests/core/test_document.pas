@@ -39,6 +39,7 @@ type
     procedure AFileNobodyElseTouchedIsNotReportedAsChanged;
     procedure SavingOverAnExternallyChangedFileIsRefused;
     procedure SaveOverwritingExternalChangesReplacesTheFile;
+    procedure BaseBytesTracksTheJournaledDiskBaseline;
     procedure EditedCrTextSavesOneCrPerLine;
   end;
 
@@ -875,6 +876,35 @@ begin
         Ord('n'), Ord('c'), Ord('h'), $0D, $0A]), ReadRawBytes(PathName));
     AssertFalse('And the file is no longer changed underneath us',
       Document.ExternallyChanged);
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TDocumentTests.BaseBytesTracksTheJournaledDiskBaseline;
+var
+  Document: TTyDocument;
+  Fixture, Overwritten: RawByteString;
+  PathName: string;
+begin
+  PathName := TempPath('base-bytes.txt');
+  Fixture := RawBytes([Ord('a'), $0D, $0A]);
+  Overwritten := RawBytes([Ord('w'), Ord('o'), Ord('r'), Ord('k'),
+    Ord('b'), Ord('e'), Ord('n'), Ord('c'), Ord('h'), $0D, $0A]);
+  WriteRawBytes(PathName, Fixture);
+  Document := TTyDocument.Load(PathName);
+  try
+    AssertRawBytesEqual('Load captures the disk baseline', Fixture,
+      Document.BaseBytes);
+    Document.ReplaceText(UnicodeString('workbench'#13#10));
+    AssertRawBytesEqual('ReplaceText leaves the baseline untouched',
+      Fixture, Document.BaseBytes);
+    WriteRawBytes(PathName, RawBytes([Ord('x'), $0D, $0A]));
+    Document.SaveOverwritingExternalChanges;
+    AssertRawBytesEqual('Overwrite rebaselines to the new disk bytes',
+      Overwritten, Document.BaseBytes);
+    AssertRawBytesEqual('Overwrite writes the document', Overwritten,
+      ReadRawBytes(PathName));
   finally
     Document.Free;
   end;

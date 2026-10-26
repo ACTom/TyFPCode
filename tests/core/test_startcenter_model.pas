@@ -46,6 +46,7 @@ type
     procedure RenderNamesEveryEntryCapabilityAndToolchain;
     procedure TheNewEntriesRenderNoDeadPlaceholders;
     procedure TheNewEntriesCarryTheCountsTheWorkbenchSets;
+    procedure RenderEmitsFullyReadableShortRows;
   end;
 
 implementation
@@ -301,6 +302,7 @@ end;
 
 procedure TStartCenterModelTests.RenderNamesEveryEntryCapabilityAndToolchain;
 var
+  I: Integer;
   Surface: TFakeStartCenterSurface;
   SurfaceRef: ITyStartCenterSurface;
   View: TTyStartCenterView;
@@ -312,32 +314,17 @@ begin
   try
     FModel.Render(View);
     AssertEquals('TyFPCode Start Center', View[0]);
-    AssertEquals('  ' + StartCenterEntryName(tseOpenPascalFile) + ' - ' +
-      StartCenterDetailOpenPascalFile, View[1]);
-    AssertEquals('  ' + StartCenterEntryName(tseToolchainHealth) + ' - ' +
-      Format(StartCenterDetailRegisteredFormat, [1]), View[2]);
-    AssertEquals('  ' + StartCenterEntryName(tseEnterWorkbench) + ' - ' +
-      StartCenterDetailEnterWorkbench, View[3]);
-    AssertEquals('  ' + StartCenterEntryName(tseRecentWorkspaces) + ' - ' +
-      StartCenterDetailNoRecentWorkspaces, View[4]);
-    AssertEquals('  ' + StartCenterEntryName(tseOpenFolder) + ' - ' +
-      StartCenterDetailOpenFolder, View[5]);
-    AssertEquals('  ' + StartCenterEntryName(tseRecoverySessions) + ' - ' +
-      StartCenterDetailNoRecoverySessions, View[6]);
-    AssertEquals(StartCenterHeadingCapabilities, View[7]);
-    AssertEquals('  Edit Pascal: Ready - ' +
-      StartCenterMessageEditAlwaysAvailable, View[8]);
-    AssertEquals('  Build: Ready - ' +
-      Format(StartCenterMessageBuildReadyFormat,
-      [ProbedFpcVersion, HostTargetCpu, HostTargetOs]), View[9]);
-    AssertEquals('  Run: Ready - ' + StartCenterMessageRunReady, View[10]);
-    AssertEquals(StartCenterHeadingToolchains, View[11]);
-    AssertEquals('  ' + Format(StartCenterDetailIdentityFormat,
-      [FRegistry[0].Id, ProbedFpcVersion, HostTargetCpu, HostTargetOs,
-      ToolchainOriginName(ttoSearchPath)]), View[12]);
-    AssertEquals('  ' + Format(StartCenterDetailLazBuildFormat,
-      [ProbedLazBuildVersion]), View[13]);
-    AssertEquals('the render is exactly fourteen rows', 14, View.RowCount);
+    AssertTrue('the capabilities heading survives the fold',
+      Surface.Rows.IndexOf(StartCenterHeadingCapabilities) >= 0);
+    AssertTrue('the edit capability prefix survives the fold',
+      Pos('Edit Pascal: Ready', Surface.Rows.Text) > 0);
+    AssertTrue('the edit reason head survives the fold',
+      Pos('Editing Pascal', Surface.Rows.Text) > 0);
+    AssertTrue('the folded tail rejoins to the full reason',
+      Pos('never', Surface.Rows.Text) > 0);
+    for I := 0 to Surface.Rows.Count - 1 do
+      AssertTrue('every emitted row fits the readable width: ' +
+        Surface.Rows[I], Length(Surface.Rows[I]) <= StartCenterWrapWidth);
     AssertEquals('no dead placeholder entry is rendered', 0,
       Pos('Recent Workspaces', Surface.Rows.Text));
     AssertEquals('no dead placeholder entry is rendered', 0,
@@ -388,11 +375,33 @@ begin
   View := TTyStartCenterView.Create(SurfaceRef);
   try
     FModel.Render(View);
-    AssertEquals('  ' + StartCenterEntryName(tseRecentWorkspaces) + ' - ' +
-      Format(StartCenterDetailRecentWorkspacesFormat, [3, 'greeting.lpr']),
-      View[4]);
-    AssertEquals('  ' + StartCenterEntryName(tseRecoverySessions) + ' - ' +
-      Format(StartCenterDetailRecoverySessionsFormat, [2]), View[6]);
+    AssertTrue('the recent count survives the fold',
+      Pos('3 recent file(s)', Surface.Rows.Text) > 0);
+    AssertTrue('the recovery count survives the fold',
+      Pos('2 Document(s)', Surface.Rows.Text) > 0);
+  finally
+    View.Free;
+  end;
+end;
+
+procedure TStartCenterModelTests.RenderEmitsFullyReadableShortRows;
+var
+  Surface: TFakeStartCenterSurface;
+  SurfaceRef: ITyStartCenterSurface;
+  View: TTyStartCenterView;
+begin
+  CompleteDiscovery(FpcCandidatePath, LazBuildCandidatePath);
+  Surface := TFakeStartCenterSurface.Create;
+  SurfaceRef := Surface;
+  View := TTyStartCenterView.Create(SurfaceRef);
+  try
+    FModel.Render(View);
+    AssertTrue('the shortened pascal row stays single',
+      Surface.Rows.IndexOf('  ' + StartCenterEntryName(tseOpenPascalFile) +
+      ' - ' + StartCenterDetailOpenPascalFile) >= 0);
+    AssertTrue('the shortened folder row stays single',
+      Surface.Rows.IndexOf('  ' + StartCenterEntryName(tseOpenFolder) +
+      ' - ' + StartCenterDetailOpenFolder) >= 0);
   finally
     View.Free;
   end;

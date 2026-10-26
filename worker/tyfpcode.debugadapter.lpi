@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <ProjectOptions>
+    <Version Value="12"/>
+    <General>
+      <Flags>
+        <MainUnitHasCreateFormStatements Value="False"/>
+        <MainUnitHasTitleStatement Value="False"/>
+      </Flags>
+      <Title Value="tyfpcode-debugadapter"/>
+    </General>
+    <BuildModes Count="1">
+      <Item1 Name="Debug" Default="True"/>
+    </BuildModes>
+    <RequiredPackages Count="1">
+      <Item1><PackageName Value="FCL"/></Item1>
+    </RequiredPackages>
+    <Units Count="2">
+      <Unit0>
+        <Filename Value="tyfpcode.debugadapter.lpr"/>
+        <IsPartOfProject Value="True"/>
+      </Unit0>
+      <Unit1>
+        <Filename Value="tyfpcode.debugadapter.engine.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="tyfpcode.debugadapter.engine"/>
+      </Unit1>
+    </Units>
+  </ProjectOptions>
+  <CompilerOptions>
+    <Version Value="11"/>
+    <Target>
+      <Filename Value="../build/bin/tyfpcode-debugadapter"/>
+    </Target>
+    <SearchPaths>
+      <IncludeFiles Value="../build/generated"/>
+      <OtherUnitFiles Value="../src/debug"/>
+      <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/debugadapter"/>
+    </SearchPaths>
+    <SyntaxOptions>
+      <SyntaxMode Value="ObjFPC"/>
+    </SyntaxOptions>
+    <Linking>
+      <Debugging>
+        <DebugInfoType Value="dsDwarf3"/>
+      </Debugging>
+    </Linking>
+  </CompilerOptions>
+</CONFIG>

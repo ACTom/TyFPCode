@@ -1,0 +1,49 @@
+{
+    "schema":  "tyfpcode-license-manifest/v1",
+    "revision":  "0d8e438a9bef24f1e3254e60e2f3cfe9255c572a",
+    "dependencyFingerprint":  "5f0d8e342368a2064d377d8db1d11d62aa9a130d570b849032e74b96c719f0f3",
+    "works":  [
+                  {
+                      "id":  "TyControls",
+                      "url":  "https://github.com/ACTom/TyControls.git",
+                      "revision":  "679cd8eca08a5f7eeef7ed1ff63581a5eefc8533",
+                      "license":  "Modified LGPL-2.1-or-later with static-linking exception"
+                  },
+                  {
+                      "id":  "ATSynEdit",
+                      "url":  "https://github.com/Alexey-T/ATSynEdit.git",
+                      "revision":  "f7d0a98f1c21dbb06b132171cf760db9995028f1",
+                      "license":  "MPL-2.0 or LGPL at recipient choice"
+                  },
+                  {
+                      "id":  "BGRABitmap",
+                      "url":  "https://github.com/bgrabitmap/bgrabitmap.git",
+                      "revision":  "44a65262e214feb89605d4bb555771f1a3f2df29",
+                      "license":  "Modified LGPL-3 with static-linking exception"
+                  },
+                  {
+                      "id":  "EncConv",
+                      "url":  "https://github.com/Alexey-T/EncConv.git",
+                      "revision":  "8caaa6b9838b2587d1d0a007dbc4a728a1306a72",
+                      "license":  "Same as Lazarus"
+                  },
+                  {
+                      "id":  "ATFlatControls",
+                      "url":  "https://github.com/Alexey-T/ATFlatControls.git",
+                      "revision":  "a11815006f884f20625ba3aacedf18ef1f72ecf7",
+                      "license":  "MPL-2.0 or LGPL at recipient choice"
+                  }
+              ],
+    "binaries":  [
+                     "tyfpcode.exe",
+                     "tyfpcode-langworker.exe",
+                     "tyfpcode-docworker.exe",
+                     "tyfpcode-designerhost.exe",
+                     "tyfpcode-debugadapter.exe",
+                     "tyfpcode-testadapter.exe",
+                     "tyfpcode-diagcollector.exe",
+                     "tyfpcode-extdemo.exe",
+                     "tyfpcode-cli.exe"
+                 ],
+    "conclusion":  "combined-work conclusion: GPLv2-or-later TyFPCode Core linking the pinned works under their per-file licenses; process isolation changes no license obligation."
+}

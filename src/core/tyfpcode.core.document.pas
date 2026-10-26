@@ -29,6 +29,7 @@ type
   public
     class function Load(const APath: string): TTyDocument;
     function ExternallyChanged: Boolean;
+    procedure Reload;
     procedure ReplaceText(const AText: UnicodeString);
     procedure Save;
     procedure SaveOverwritingExternalChanges;
@@ -36,6 +37,7 @@ type
     property Path: string read FPath;
     property Text: UnicodeString read FText;
     property Version: QWord read FVersion;
+    property BaseBytes: RawByteString read FOriginalBytes;
     property Modified: Boolean read GetModified;
     property CanSave: Boolean read GetCanSave;
     property Encoding: TTyTextEncoding read FEncoding;
@@ -315,6 +317,48 @@ function TTyDocument.GetCanSave: Boolean;
 begin
   Result := (FEncoding <> teUnsupported) and
     not (GetModified and (FLineEnding = tleMixed));
+end;
+
+procedure TTyDocument.Reload;
+var
+  FreshBytes: RawByteString;
+  Payload: RawByteString;
+  PayloadStart: Integer;
+  Utf8Payload: UTF8String;
+begin
+  if GetModified then
+    raise ETyDocumentError.Create('the document has unsaved changes: ' +
+      FPath);
+  FreshBytes := ReadAllBytes(FPath);
+  FOriginalBytes := FreshBytes;
+  if (Length(FOriginalBytes) >= 3) and
+    (Ord(FOriginalBytes[1]) = $EF) and
+    (Ord(FOriginalBytes[2]) = $BB) and
+    (Ord(FOriginalBytes[3]) = $BF) then
+  begin
+    FEncoding := teUtf8Bom;
+    PayloadStart := 4;
+  end
+  else
+  begin
+    FEncoding := teUtf8;
+    PayloadStart := 1;
+  end;
+  if not IsStrictUtf8(FOriginalBytes, PayloadStart) then
+  begin
+    FEncoding := teUnsupported;
+    FText := '';
+    FLineEnding := tleNone;
+    Inc(FVersion);
+    FSavedVersion := FVersion;
+    Exit;
+  end;
+  Payload := Copy(FOriginalBytes, PayloadStart, MaxInt);
+  Utf8Payload := UTF8String(Payload);
+  FText := UTF8Decode(Utf8Payload);
+  FLineEnding := DetectLineEnding(FText);
+  Inc(FVersion);
+  FSavedVersion := FVersion;
 end;
 
 procedure TTyDocument.ReplaceText(const AText: UnicodeString);

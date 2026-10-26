@@ -1,0 +1,2161 @@
+[CmdletBinding()]
+param(
+    [string]$LazBuild = 'lazbuild.exe',
+    [string]$Fpc = 'fpc.exe',
+    [string]$BuildMode = 'Debug',
+    [switch]$SkipBootstrap
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Assert-TyFPCodeSmoke {
+    param(
+        [Parameter(Mandatory)] [bool]$Condition,
+        [Parameter(Mandatory)] [string]$Message
+    )
+
+    if (-not $Condition) {
+        throw "Smoke assertion failed: $Message"
+    }
+}
+
+function Get-TyFPCodeRecordedTestCount {
+    param(
+        [Parameter(Mandatory)] [string]$ProgressPath
+    )
+
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $ProgressPath -PathType Leaf) -Message "the progress record is missing: $ProgressPath"
+    $recordedCount = -1
+    foreach ($progressLine in (Get-Content -LiteralPath $ProgressPath)) {
+        if ($progressLine -match '^Test count: (\d+)$') {
+            $recordedCount = [int]$Matches[1]
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($recordedCount -ge 0) -Message "the progress record carries no 'Test count: <n>' line: $ProgressPath"
+    return $recordedCount
+}
+
+function Read-TyFPCodeTextFile {
+    param(
+        [Parameter(Mandatory)] [string]$Path
+    )
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        return ''
+    }
+    $fileText = Get-Content -Raw -LiteralPath $Path
+    if ($null -eq $fileText) {
+        return ''
+    }
+    return $fileText
+}
+
+function Invoke-TyFPCodeFixtureCompile {
+    param(
+        [Parameter(Mandatory)] [string]$CompilerPath,
+        [Parameter(Mandatory)] [string]$SourcePath,
+        [Parameter(Mandatory)] [string]$ArtifactDirectory,
+        [Parameter(Mandatory)] [string]$UnitDirectory
+    )
+
+    New-Item -ItemType Directory -Force $UnitDirectory | Out-Null
+    $artifactArgument = '-FE' + $ArtifactDirectory.TrimEnd('\', '/')
+    $unitArgument = '-FU' + $UnitDirectory.TrimEnd('\', '/')
+    $compilerOutput = & $CompilerPath '-B' $artifactArgument $unitArgument $SourcePath
+    $compilerExitCode = $LASTEXITCODE
+    return [pscustomobject]@{
+        ExitCode = $compilerExitCode
+        Text = ($compilerOutput -join [Environment]::NewLine)
+    }
+}
+
+function Invoke-TyFPCodeDetachedProcess {
+    param(
+        [Parameter(Mandatory)] [string]$FilePath,
+        [Parameter(Mandatory)] [string]$WorkDirectory,
+        [string[]]$Arguments = @()
+    )
+
+    $standardOutputPath = Join-Path $WorkDirectory ('stdout-{0}.txt' -f [guid]::NewGuid())
+    $standardErrorPath = Join-Path $WorkDirectory ('stderr-{0}.txt' -f [guid]::NewGuid())
+    if ($Arguments.Count -eq 0) {
+        $childProcess = Start-Process -FilePath $FilePath -NoNewWindow -Wait -PassThru -RedirectStandardOutput $standardOutputPath -RedirectStandardError $standardErrorPath
+    }
+    else {
+        $childProcess = Start-Process -FilePath $FilePath -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $standardOutputPath -RedirectStandardError $standardErrorPath
+    }
+    return [pscustomobject]@{
+        ExitCode = $childProcess.ExitCode
+        Text = (Read-TyFPCodeTextFile -Path $standardOutputPath)
+        ErrorText = (Read-TyFPCodeTextFile -Path $standardErrorPath)
+    }
+}
+
+function Invoke-TyFPCodeGitCommand {
+    param(
+        [Parameter(Mandatory)] [string]$GitExecutable,
+        [Parameter(Mandatory)] [string]$RepositoryDirectory,
+        [Parameter(Mandatory)] [string[]]$GitArguments
+    )
+
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $commandOutput = & $GitExecutable -C $RepositoryDirectory @GitArguments 2>&1
+        $commandExitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
+    return [pscustomobject]@{
+        ExitCode = $commandExitCode
+        Text = ($commandOutput -join [Environment]::NewLine)
+    }
+}
+
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$smokeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('tyfpcode smoke ' + [guid]::NewGuid())
+New-Item -ItemType Directory -Force $smokeRoot | Out-Null
+Push-Location $repoRoot
+try {
+    $progressPath = Join-Path $repoRoot 'docs/status/0.9.1-progress.md'
+    $recordedTestCount = Get-TyFPCodeRecordedTestCount -ProgressPath $progressPath
+    Write-Output "Smoke baseline: the recorded test count is $recordedTestCount."
+
+    $declaredVersionPath = Join-Path $repoRoot 'config/version.json'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $declaredVersionPath -PathType Leaf) -Message "the declared version document is missing: $declaredVersionPath"
+    $declaredVersion = Get-Content -Raw -LiteralPath $declaredVersionPath | ConvertFrom-Json
+    $declaredLine = '{0}.{1}.{2}' -f $declaredVersion.major, $declaredVersion.minor, $declaredVersion.patch
+    Write-Output "Smoke baseline: the declared source version line is $declaredLine."
+    Assert-TyFPCodeSmoke -Condition ($declaredLine -eq '0.9.1') -Message "the declared source version line is $declaredLine, expected 0.9.1"
+
+    $gitLookup = Get-Command 'git.exe' -ErrorAction SilentlyContinue
+    $gitExecutablePath = $null
+    if ($null -ne $gitLookup) {
+        $gitExecutablePath = $gitLookup.Source
+    }
+    Assert-TyFPCodeSmoke -Condition (-not [string]::IsNullOrWhiteSpace($gitExecutablePath)) -Message 'Smoke git 0.4.0: git.exe was not found on PATH, so no fixture-repository suite can run'
+    $gitVersionLines = & $gitExecutablePath --version
+    $gitVersionExitCode = $LASTEXITCODE
+    Assert-TyFPCodeSmoke -Condition ($gitVersionExitCode -eq 0) -Message "Smoke git 0.4.0: git.exe --version exited with code $gitVersionExitCode"
+    $gitVersionText = ($gitVersionLines -join [Environment]::NewLine).Trim()
+    Assert-TyFPCodeSmoke -Condition ($gitVersionText -match '^git version \d+\.\d+') -Message "Smoke git 0.4.0: git.exe reported no version: $gitVersionText"
+    Write-Output "Smoke git: $gitVersionText."
+
+    $powerShellHostPath = (Get-Process -Id $PID).Path
+    Assert-TyFPCodeSmoke -Condition (-not [string]::IsNullOrWhiteSpace($powerShellHostPath)) -Message 'the PowerShell host executable could not be resolved for the tooling suites'
+
+    if (-not $SkipBootstrap) {
+        & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath (Join-Path $repoRoot 'build/lazarus-config')
+        $bootstrapExitCode = $LASTEXITCODE
+        Assert-TyFPCodeSmoke -Condition ($bootstrapExitCode -eq 0) -Message "dependency bootstrap exited with code $bootstrapExitCode"
+    }
+
+    & (Join-Path $repoRoot 'tools/build.ps1') -LazBuild $LazBuild -BuildMode $BuildMode -SkipBootstrap
+    $buildExitCode = $LASTEXITCODE
+    Assert-TyFPCodeSmoke -Condition ($buildExitCode -eq 0) -Message "the application build exited with code $buildExitCode"
+
+    $applicationPath = Join-Path $repoRoot 'build/bin/tyfpcode.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $applicationPath -PathType Leaf) -Message "the application binary is missing: $applicationPath"
+
+    $versionIncludePath = Join-Path $repoRoot 'build/generated/tyfpcode.version.inc'
+    $versionIncludeText = Read-TyFPCodeTextFile -Path $versionIncludePath
+    Assert-TyFPCodeSmoke -Condition ($versionIncludeText -match "TyFPCodeVersion = '([^']+)';") -Message "the generated version include names no version: $versionIncludePath"
+    $allocatedVersion = $Matches[1]
+    Write-Output "Smoke build: the application build allocated $allocatedVersion."
+
+    $testOutput = & (Join-Path $repoRoot 'tools/test.ps1') -LazBuild $LazBuild -BuildMode $BuildMode -SkipBootstrap
+    $testExitCode = $LASTEXITCODE
+    Write-Output $testOutput
+    Assert-TyFPCodeSmoke -Condition ($testExitCode -eq 0) -Message "the FPCUnit suite exited with code $testExitCode"
+
+    $testText = ($testOutput -join [Environment]::NewLine)
+    Assert-TyFPCodeSmoke -Condition ($testText -match 'Number of run tests:\s+(\d+)') -Message 'the FPCUnit suite reported no test count'
+    $reportedTestCount = [int]$Matches[1]
+    Assert-TyFPCodeSmoke -Condition ($testText -match 'Number of errors:\s+(\d+)') -Message 'the FPCUnit suite reported no error count'
+    $reportedErrorCount = [int]$Matches[1]
+    Assert-TyFPCodeSmoke -Condition ($testText -match 'Number of failures:\s+(\d+)') -Message 'the FPCUnit suite reported no failure count'
+    $reportedFailureCount = [int]$Matches[1]
+
+    Assert-TyFPCodeSmoke -Condition ($reportedErrorCount -eq 0) -Message "the FPCUnit suite reported $reportedErrorCount errors"
+    Assert-TyFPCodeSmoke -Condition ($reportedFailureCount -eq 0) -Message "the FPCUnit suite reported $reportedFailureCount failures"
+    Assert-TyFPCodeSmoke -Condition ($reportedTestCount -ge $recordedTestCount) -Message "the FPCUnit suite ran $reportedTestCount tests, below the $recordedTestCount recorded in $progressPath; a shrinking suite means a unit stopped being registered"
+
+    foreach ($toolingSuiteName in @('test-version.ps1', 'test-bootstrap.ps1')) {
+        $toolingSuitePath = Join-Path (Join-Path $repoRoot 'tests/scripts') $toolingSuiteName
+        Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $toolingSuitePath -PathType Leaf) -Message "the tooling suite is missing: $toolingSuitePath"
+        $toolingResult = Invoke-TyFPCodeDetachedProcess -FilePath $powerShellHostPath -WorkDirectory $smokeRoot -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $toolingSuitePath)
+        if ($toolingResult.ExitCode -ne 0) {
+            Write-Output $toolingResult.Text
+            Write-Output $toolingResult.ErrorText
+        }
+        Assert-TyFPCodeSmoke -Condition ($toolingResult.ExitCode -eq 0) -Message "the tooling suite $toolingSuiteName exited with code $($toolingResult.ExitCode)"
+        Write-Output "Smoke tooling: $toolingSuiteName passed."
+    }
+
+    $versionResult = Invoke-TyFPCodeDetachedProcess -FilePath $applicationPath -WorkDirectory $smokeRoot -Arguments @('--version')
+    Assert-TyFPCodeSmoke -Condition ($versionResult.ExitCode -eq 0) -Message "--version exited with code $($versionResult.ExitCode)"
+    $reportedVersionLine = $versionResult.Text.Trim()
+    Assert-TyFPCodeSmoke -Condition ($reportedVersionLine -match '^(\d+)\.(\d+)\.(\d+)\.(\d+)(\s|$)') -Message "--version did not report four numeric fields: $reportedVersionLine"
+    $reportedMajor = $Matches[1]
+    $reportedMinor = $Matches[2]
+    $reportedPatch = $Matches[3]
+    $reportedBuild = $Matches[4]
+    $reportedVersion = "$reportedMajor.$reportedMinor.$reportedPatch.$reportedBuild"
+    Assert-TyFPCodeSmoke -Condition ("$reportedMajor.$reportedMinor.$reportedPatch" -eq $declaredLine) -Message "--version reported $reportedVersion, which is not on the $declaredLine line declared by config/version.json"
+    Assert-TyFPCodeSmoke -Condition ($reportedVersion -eq $allocatedVersion) -Message "--version reported $reportedVersion but this run allocated $allocatedVersion"
+    Write-Output "Smoke version: the delivered binary reports $reportedVersionLine"
+
+    $userDataRoot = Join-Path $env:LOCALAPPDATA 'tyfpcode'
+    $userDataBefore = @(if (Test-Path -LiteralPath $userDataRoot) { Get-ChildItem -LiteralPath $userDataRoot -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length } } else { @() })
+    $secondVersionResult = Invoke-TyFPCodeDetachedProcess -FilePath $applicationPath -WorkDirectory $smokeRoot -Arguments @('--version')
+    Assert-TyFPCodeSmoke -Condition ($secondVersionResult.ExitCode -eq 0) -Message "--version exited with code $($secondVersionResult.ExitCode) on its second invocation"
+    $userDataAfter = @(if (Test-Path -LiteralPath $userDataRoot) { Get-ChildItem -LiteralPath $userDataRoot -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length } } else { @() })
+    Assert-TyFPCodeSmoke -Condition (($userDataBefore -join ';') -eq ($userDataAfter -join ';')) -Message 'a --version invocation must not write user state'
+    Write-Output 'Smoke bootstrap: --version writes no user state.'
+
+    $noticeText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'NOTICE.md')
+    foreach ($linkedWork in @('TyControls', 'ATSynEdit', 'BGRABitmap', 'EncConv', 'ATFlatControls')) {
+        Assert-TyFPCodeSmoke -Condition ($noticeText -match [regex]::Escape($linkedWork)) -Message "the notice manifest does not cover $linkedWork"
+    }
+    $lockedNames = (Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'config/dependencies.lock.json') | ConvertFrom-Json).dependencies.PSObject.Properties.Name
+    Assert-TyFPCodeSmoke -Condition ($lockedNames.Count -eq 5) -Message "the dependency lock names $($lockedNames.Count) works; the notice manifest covers 5"
+    Write-Output 'Smoke licensing: the notice manifest still covers every locked work.'
+
+    $workspaceRoot = Join-Path (Join-Path $env:LOCALAPPDATA 'tyfpcode') 'workspaces'
+    $workspaceBefore = @(if (Test-Path -LiteralPath $workspaceRoot) { Get-ChildItem -LiteralPath $workspaceRoot -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length } } else { @() })
+    $thirdVersionResult = Invoke-TyFPCodeDetachedProcess -FilePath $applicationPath -WorkDirectory $smokeRoot -Arguments @('--version')
+    Assert-TyFPCodeSmoke -Condition ($thirdVersionResult.ExitCode -eq 0) -Message "--version exited with code $($thirdVersionResult.ExitCode) on its third invocation"
+    $workspaceAfter = @(if (Test-Path -LiteralPath $workspaceRoot) { Get-ChildItem -LiteralPath $workspaceRoot -Recurse -File | ForEach-Object { $_.FullName + '|' + $_.Length } } else { @() })
+    Assert-TyFPCodeSmoke -Condition (($workspaceBefore -join ';') -eq ($workspaceAfter -join ';')) -Message 'a --version invocation must not write workspace state'
+    Write-Output 'Smoke bootstrap: --version writes no workspace state.'
+
+    $helloDirectory = Join-Path $smokeRoot 'hello source'
+    New-Item -ItemType Directory -Force $helloDirectory | Out-Null
+    $helloSourcePath = Join-Path $helloDirectory 'hello.lpr'
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tests/fixtures/hello/hello.lpr') -Destination $helloSourcePath
+    $helloCompile = Invoke-TyFPCodeFixtureCompile -CompilerPath $Fpc -SourcePath $helloSourcePath -ArtifactDirectory $helloDirectory -UnitDirectory (Join-Path $helloDirectory 'lib')
+    Assert-TyFPCodeSmoke -Condition ($helloCompile.ExitCode -eq 0) -Message "the hello fixture failed to compile with exit code $($helloCompile.ExitCode): $($helloCompile.Text)"
+    $helloArtifactPath = Join-Path $helloDirectory 'hello.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $helloArtifactPath -PathType Leaf) -Message "the hello fixture produced no artifact: $helloArtifactPath"
+
+    $helloRun = Invoke-TyFPCodeDetachedProcess -FilePath $helloArtifactPath -WorkDirectory $smokeRoot
+    Assert-TyFPCodeSmoke -Condition ($helloRun.ExitCode -eq 0) -Message "the hello program exited with code $($helloRun.ExitCode)"
+    Assert-TyFPCodeSmoke -Condition ($helloRun.Text -match 'TYFPCODE_HELLO') -Message "the hello program produced no output marker: $($helloRun.Text)"
+    Write-Output ('Smoke run: the hello program printed ' + $helloRun.Text.Trim())
+
+    $deployDirectory = Join-Path $smokeRoot 'deployed artifact'
+    New-Item -ItemType Directory -Force $deployDirectory | Out-Null
+    $deployedHelloPath = Join-Path $deployDirectory 'hello.exe'
+    Copy-Item -LiteralPath $helloArtifactPath -Destination $deployedHelloPath
+    $deployedHash = (Get-FileHash -LiteralPath $deployedHelloPath -Algorithm SHA256).Hash
+    $sourceHash = (Get-FileHash -LiteralPath $helloArtifactPath -Algorithm SHA256).Hash
+    Assert-TyFPCodeSmoke -Condition ($deployedHash -eq $sourceHash) -Message 'the local deploy copy is not byte-identical with its source'
+    $deployedRun = Invoke-TyFPCodeDetachedProcess -FilePath $deployedHelloPath -WorkDirectory $smokeRoot
+    Assert-TyFPCodeSmoke -Condition ($deployedRun.ExitCode -eq 0) -Message "the deployed program exited with code $($deployedRun.ExitCode)"
+    Assert-TyFPCodeSmoke -Condition ($deployedRun.Text -match 'TYFPCODE_HELLO') -Message "the deployed program produced no output marker: $($deployedRun.Text)"
+    Write-Output 'Smoke deploy: the local copy lands byte-identical and runs.'
+
+    $brokenDirectory = Join-Path $smokeRoot 'broken source'
+    New-Item -ItemType Directory -Force $brokenDirectory | Out-Null
+    $brokenSourcePath = Join-Path $brokenDirectory 'broken.lpr'
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tests/fixtures/broken/broken.lpr') -Destination $brokenSourcePath
+    $brokenCompile = Invoke-TyFPCodeFixtureCompile -CompilerPath $Fpc -SourcePath $brokenSourcePath -ArtifactDirectory $brokenDirectory -UnitDirectory (Join-Path $brokenDirectory 'lib')
+    Assert-TyFPCodeSmoke -Condition ($brokenCompile.ExitCode -ne 0) -Message 'the broken fixture compiled, so it can carry no diagnostic'
+    Assert-TyFPCodeSmoke -Condition ($brokenCompile.Text -match '(?m)^(\S+\.lpr)\((\d+),(\d+)\)\s+(Fatal|Error):\s*(.+)$') -Message "the broken fixture produced no located diagnostic: $($brokenCompile.Text)"
+    $diagnosticFile = $Matches[1]
+    $diagnosticLine = [int]$Matches[2]
+    $diagnosticColumn = [int]$Matches[3]
+    $diagnosticSeverity = $Matches[4]
+    Assert-TyFPCodeSmoke -Condition ($diagnosticLine -gt 0) -Message "the broken diagnostic names line $diagnosticLine"
+    Assert-TyFPCodeSmoke -Condition ($diagnosticColumn -gt 0) -Message "the broken diagnostic names column $diagnosticColumn"
+    Write-Output "Smoke diagnostic: $diagnosticFile($diagnosticLine,$diagnosticColumn) $diagnosticSeverity"
+
+    $gateRepoRoot = Join-Path $smokeRoot 'gate repository'
+    New-Item -ItemType Directory -Force $gateRepoRoot | Out-Null
+    $gateInit = Invoke-TyFPCodeGitCommand -GitExecutable $gitExecutablePath -RepositoryDirectory $gateRepoRoot -GitArguments @('init', '-b', 'main')
+    Assert-TyFPCodeSmoke -Condition ($gateInit.ExitCode -eq 0) -Message "the gate repository failed to init: $($gateInit.Text)"
+    foreach ($gateConfigPair in @(@('user.email', 'tyfpcode-gate@example.invalid'), @('user.name', 'TyFPCode Gate'), @('commit.gpgsign', 'false'), @('core.autocrlf', 'false'))) {
+        $gateConfig = Invoke-TyFPCodeGitCommand -GitExecutable $gitExecutablePath -RepositoryDirectory $gateRepoRoot -GitArguments @('config', $gateConfigPair[0], $gateConfigPair[1])
+        Assert-TyFPCodeSmoke -Condition ($gateConfig.ExitCode -eq 0) -Message "the gate repository failed to configure $($gateConfigPair[0]): $($gateConfig.Text)"
+    }
+    $gateNotesPath = Join-Path $gateRepoRoot 'notes.txt'
+    $gateBaselineRows = @()
+    for ($gateRow = 1; $gateRow -le 10; $gateRow++) {
+        $gateBaselineRows += ('row ' + $gateRow)
+    }
+    [System.IO.File]::WriteAllText($gateNotesPath, (($gateBaselineRows -join "`n") + "`n"))
+    $gateAdd = Invoke-TyFPCodeGitCommand -GitExecutable $gitExecutablePath -RepositoryDirectory $gateRepoRoot -GitArguments @('add', '-A')
+    Assert-TyFPCodeSmoke -Condition ($gateAdd.ExitCode -eq 0) -Message "the gate repository failed to stage: $($gateAdd.Text)"
+    $gateCommit = Invoke-TyFPCodeGitCommand -GitExecutable $gitExecutablePath -RepositoryDirectory $gateRepoRoot -GitArguments @('commit', '-m', 'gate baseline')
+    Assert-TyFPCodeSmoke -Condition ($gateCommit.ExitCode -eq 0) -Message "the gate repository failed to commit: $($gateCommit.Text)"
+    $gateClean = Invoke-TyFPCodeGitCommand -GitExecutable $gitExecutablePath -RepositoryDirectory $gateRepoRoot -GitArguments @('status', '--porcelain=v1', '-z')
+    Assert-TyFPCodeSmoke -Condition ($gateClean.ExitCode -eq 0) -Message "the gate repository failed to report status: $($gateClean.Text)"
+    Assert-TyFPCodeSmoke -Condition ([string]::IsNullOrWhiteSpace($gateClean.Text)) -Message "the gate repository is not clean after commit: $($gateClean.Text)"
+    Add-Content -LiteralPath $gateNotesPath -Value 'row 11' -Encoding Ascii
+    $gateDirty = Invoke-TyFPCodeGitCommand -GitExecutable $gitExecutablePath -RepositoryDirectory $gateRepoRoot -GitArguments @('status', '--porcelain=v1', '-z')
+    Assert-TyFPCodeSmoke -Condition ($gateDirty.ExitCode -eq 0) -Message "the gate repository failed to report its external edit: $($gateDirty.Text)"
+    Assert-TyFPCodeSmoke -Condition ($gateDirty.Text -match 'notes\.txt') -Message "the external edit is not detected: $($gateDirty.Text)"
+    $gateDiff = Invoke-TyFPCodeGitCommand -GitExecutable $gitExecutablePath -RepositoryDirectory $gateRepoRoot -GitArguments @('diff', '--no-color', '--no-ext-diff')
+    Assert-TyFPCodeSmoke -Condition ($gateDiff.ExitCode -eq 0) -Message "the gate repository failed to diff: $($gateDiff.Text)"
+    Assert-TyFPCodeSmoke -Condition ($gateDiff.Text -match 'notes\.txt') -Message "the external edit has no diff hunk: $($gateDiff.Text)"
+    $gateStage = Invoke-TyFPCodeGitCommand -GitExecutable $gitExecutablePath -RepositoryDirectory $gateRepoRoot -GitArguments @('add', '--', 'notes.txt')
+    Assert-TyFPCodeSmoke -Condition ($gateStage.ExitCode -eq 0) -Message "the gate repository failed to stage its edit: $($gateStage.Text)"
+    $gateCached = Invoke-TyFPCodeGitCommand -GitExecutable $gitExecutablePath -RepositoryDirectory $gateRepoRoot -GitArguments @('diff', '--cached', '--no-color', '--no-ext-diff')
+    Assert-TyFPCodeSmoke -Condition ($gateCached.ExitCode -eq 0) -Message "the gate repository failed to diff its index: $($gateCached.Text)"
+    Assert-TyFPCodeSmoke -Condition ($gateCached.Text -match '\+row 11') -Message "the staged hunk carries no added line: $($gateCached.Text)"
+    $gateSecondCommit = Invoke-TyFPCodeGitCommand -GitExecutable $gitExecutablePath -RepositoryDirectory $gateRepoRoot -GitArguments @('commit', '-m', 'gate second')
+    Assert-TyFPCodeSmoke -Condition ($gateSecondCommit.ExitCode -eq 0) -Message "the gate repository failed to commit its edit: $($gateSecondCommit.Text)"
+    $gateLog = Invoke-TyFPCodeGitCommand -GitExecutable $gitExecutablePath -RepositoryDirectory $gateRepoRoot -GitArguments @('log', '--format=%s', '-n', '1')
+    Assert-TyFPCodeSmoke -Condition ($gateLog.ExitCode -eq 0) -Message "the gate repository failed to read its log: $($gateLog.Text)"
+    Assert-TyFPCodeSmoke -Condition ($gateLog.Text.Trim() -eq 'gate second') -Message "the gate repository committed no second commit: $($gateLog.Text)"
+    Write-Output 'Smoke repository: the fixture status, stage and commit round trip holds.'
+
+    $workerPath = Join-Path $repoRoot 'build/bin/tyfpcode-langworker.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $workerPath -PathType Leaf) -Message "the language worker binary is missing: $workerPath"
+    Write-Output 'Smoke build: the language worker binary is present.'
+
+    $docWorkerPath = Join-Path $repoRoot 'build/bin/tyfpcode-docworker.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $docWorkerPath -PathType Leaf) -Message "the documentation worker binary is missing: $docWorkerPath"
+    Write-Output 'Smoke build: the documentation worker binary is present.'
+
+    $docWorkerSelfTest = Invoke-TyFPCodeDetachedProcess -FilePath $docWorkerPath -WorkDirectory $smokeRoot -Arguments @('--selftest')
+    Assert-TyFPCodeSmoke -Condition ($docWorkerSelfTest.ExitCode -eq 0) -Message "the documentation worker self-test exited with code $($docWorkerSelfTest.ExitCode)"
+    Assert-TyFPCodeSmoke -Condition ($docWorkerSelfTest.Text -match 'tyfpcode-doc 1') -Message "the documentation worker names no protocol line: $($docWorkerSelfTest.Text)"
+    Assert-TyFPCodeSmoke -Condition ($docWorkerSelfTest.Text -match 'codetools linked: FALSE') -Message "the documentation worker must not link CodeTools: $($docWorkerSelfTest.Text)"
+    Write-Output 'Smoke build: the documentation worker names its protocol without CodeTools.'
+
+    $leaks = @()
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+        $productText = Get-Content -Raw -LiteralPath $productFile.FullName
+        if ($productText -match '(?im)^\s*uses\b[\s\S]{0,2000}?\bCodeTool') {
+            $leaks += $productFile.FullName
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($leaks.Count -eq 0) -Message ("CodeTools must stay inside worker/: " + ($leaks -join ', '))
+    Write-Output 'Smoke boundary: no unit under src/ or app/ names CodeTools.'
+
+    $docProtocolLeaks = @()
+    foreach ($protocolFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src/doc') -Filter '*.pas' -File)) {
+        $protocolText = Get-Content -Raw -LiteralPath $protocolFile.FullName
+        if ($protocolText -cmatch '\bCodeTools\b|\bCodeToolBoss\b|\bCodeToolManager\b|\bCodeCache\b|\bFindDeclarationTool\b|\bIdentCompletionTool\b|\bPascalParserTool\b') {
+            $docProtocolLeaks += $protocolFile.FullName
+        }
+    }
+    foreach ($protocolFile in (Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Filter 'tyfpcode.docworker.*' -File)) {
+        $protocolText = Get-Content -Raw -LiteralPath $protocolFile.FullName
+        if ($protocolText -cmatch '\bCodeTools\b|\bCodeToolBoss\b|\bCodeToolManager\b|\bCodeCache\b|\bFindDeclarationTool\b|\bIdentCompletionTool\b|\bPascalParserTool\b') {
+            $docProtocolLeaks += $protocolFile.FullName
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($docProtocolLeaks.Count -eq 0) -Message ("CodeTools must stay off the doc worker protocol side: " + ($docProtocolLeaks -join ', '))
+    Write-Output 'Smoke boundary: the doc worker protocol side names no CodeTools unit.'
+
+    $fpdocParserText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/doc/tyfpcode.doc.fpdoc.pas')
+    Assert-TyFPCodeSmoke -Condition ($fpdocParserText -cnotmatch '\bCodeTools\b') -Message 'the FPDoc parser must stay hand-written text parsing without CodeTools'
+    Write-Output 'Smoke boundary: the FPDoc workflow parses text without CodeTools.'
+
+    $conptyLeaks = @()
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+        $productText = Get-Content -Raw -LiteralPath $productFile.FullName
+        if ($productText -match 'CreatePseudoConsole|ResizePseudoConsole|ClosePseudoConsole') {
+            $conptyLeaks += $productFile.FullName
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($conptyLeaks.Count -eq 0) -Message ("no ConPTY session belongs in the pipe-backed provider row: " + ($conptyLeaks -join ', '))
+    Write-Output 'Smoke terminal: no unit under src/ or app/ names a ConPTY entry point.'
+
+    $sessionUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/term/tyfpcode.term.session.pas')
+    Assert-TyFPCodeSmoke -Condition ($sessionUnitText -match 'TerminalPtyRefusedText') -Message 'the terminal provider names no PTY refusal text'
+    Assert-TyFPCodeSmoke -Condition ($sessionUnitText -match 'pipe-console') -Message 'the terminal provider names no pipe-backed provider kind'
+    Write-Output 'Smoke terminal: the pipe-backed provider contract and its refusal text are present.'
+
+    $processUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/core/tyfpcode.core.process.pas')
+    Assert-TyFPCodeSmoke -Condition ($processUnitText -match 'AssignProcessToJobObject') -Message 'the Job-Object assignment the tree-kill mutation removes is missing'
+    Write-Output 'Smoke process: the Job-Object assignment is present.'
+
+    $providerUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/vcs/tyfpcode.vcs.gitprovider.pas')
+    Assert-TyFPCodeSmoke -Condition ($providerUnitText -match 'generation moved') -Message 'the stage generation check is missing'
+    Assert-TyFPCodeSmoke -Condition ($providerUnitText -match 'has unsaved changes') -Message 'the version-checked commit refusal is missing'
+    Write-Output 'Smoke vcs: the stage generation check and the dirty-commit check are present.'
+
+    $mergeUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/vcs/tyfpcode.vcs.merge.pas')
+    Assert-TyFPCodeSmoke -Condition ($mergeUnitText -match 'still carries conflict markers') -Message 'the LFM marker gate is missing'
+    Write-Output 'Smoke merge: the marker gate is present.'
+
+    foreach ($workspaceCase in @(
+        'TProjectGroupTests',
+        'TPackageTests',
+        'TWorkspaceGraphTests',
+        'TBuildContextTests',
+        'TLaunchProfileTests',
+        'TWorkspaceSearchTests',
+        'TWorkspaceEditTests',
+        'TRenameTests',
+        'TSearchViewTests',
+        'RenameFromAUseListsEveryOccurrenceWithSpans',
+        'RenameFromTheDeclarationListsTheSameOccurrences',
+        'RenameRefusesACaretThatNamesNothing',
+        'StaleVersionRefusesWithoutTouchingAnything',
+        'PreviewListsEveryFileAndSpan',
+        'SwitchingConfigurationRestartsTheWorkerWithNewArguments',
+        'UnresolvedPackageRefusesBuildWhileEditingStaysUsable',
+        'WorkspaceMarksUnresolvedNodesWithRepairText',
+        'SearchWorkspaceFindsAcrossProjectAndPackage',
+        'RenameResponseBuildsAPreviewThatCommits',
+        'OpeningAGroupShowsItsTargetsWithoutOpeningDocuments',
+        'OpeningAPackageShowsItsFilesWithoutOpeningDocuments',
+        'SelectingABuildModeSwitchesTheActiveConfiguration',
+        'ApplyingATargetNamesItInTheStatus')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($workspaceCase)) -Message "the professional-workspace corpus never ran: $workspaceCase"
+    }
+    Write-Output 'Smoke workspace: the group, package, search and rename corpora all ran.'
+
+    foreach ($dailyCase in @(
+        'TProcessTreeTests',
+        'TTerminalSessionTests',
+        'TMainFormTerminalTests',
+        'TTaskTests',
+        'TGitStatusTests',
+        'TGitCommitTests',
+        'TGitOpsTests',
+        'TMergeTests',
+        'TPackageHealthTests',
+        'TDeployTests',
+        'TTerminalViewTests',
+        'TTasksViewTests',
+        'TSourceControlViewTests',
+        'TMergeViewTests',
+        'TProjectHealthRowsTests',
+        'TSnapshotRefreshTests',
+        'TSourceControlStageTests',
+        'TMainFormViewsTests',
+        'TControllerTests',
+        'TLpiRoundTripTests',
+        'TreeKillReapsAGrandchildThatOutlivedItsParent',
+        'TranscriptTailCapsAtTheScrollbackLimit',
+        'PipeProviderRefusesAPtyDemandWithoutSpawning',
+        'OpenWithPtyRequiredRefusesWithoutSpawning',
+        'CycleRefusesNamingTheLoop',
+        'SecretNeverReachesTheSharedFile',
+        'DiscoveryFindsTheNestedRoot',
+        'StagedVersusUnstagedSplitMatchesTheFixture',
+        'HunkStageSplitsTheFixtureChange',
+        'StageRefusesOnMovedGeneration',
+        'CommitWithDirtyOpenDocumentRefusesNamingThePath',
+        'PullFastForwardReloadsCleanDocument',
+        'PullAgainstDirtyDocumentRefusesThroughExternallyChangedPath',
+        'TextResolveCommitsThroughVersionCheckedPath',
+        'LfmWithLeftoverMarkersRefuses',
+        'PasLfmPairGroupsAsOneModule',
+        'CycleNamesTheLoop',
+        'MissingSourceNamesThePath',
+        'LocalCopyLandsByteIdentical',
+        'MissingProviderReportsBuildableButNotRunnableWithoutSpawning',
+        'RenderCapsRowsAtTheViewLimit',
+        'StageSelectedLinesRefusesAReplacementSubset',
+        'TheWorkbenchCountsEveryNewSurfaceByClass',
+        'PollRefreshesCreationAndHelpWithoutStealingFocus',
+        'PollAppliesACompletedRefreshOnALaterTick',
+        'CompletionAppliesTheSnapshotOnALaterPoll')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($dailyCase)) -Message "the daily-engineering corpus never ran: $dailyCase"
+    }
+    Write-Output 'Smoke daily: the process-tree, terminal, task, repository, merge, health, deploy and view corpora all ran.'
+
+    foreach ($creationSuite in @(
+        'TTemplateManifestTests',
+        'TGenerationPlanTests',
+        'TBuiltinTemplatesTests',
+        'TLazarusImportTests',
+        'TSnippetTests',
+        'TSymbolIdTests',
+        'TDocSourcesTests',
+        'THelpFlowTests',
+        'TApiExplorerTests',
+        'TFpdocTests',
+        'TTemplateViewTests',
+        'THelpViewTests',
+        'TApiExplorerViewTests',
+        'TFpdocViewTests',
+        'TMainFormViewsTests')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($creationSuite)) -Message "the creation-and-help corpus never ran: $creationSuite"
+    }
+    Write-Output 'Smoke create: every new suite from test_templatemanifest through the four view suites ran.'
+
+    foreach ($creationCase in @(
+        'SameNameConflictStaysVisible',
+        'LateStepFailureRollsBackToIdenticalBytes',
+        'JournalFollowsTheM15Shape',
+        'WildCorpusImportEmitsAResolvedPlan',
+        'RefusedDescriptorsNeverImportSilently',
+        'ExistingFileConflictRefusesWithoutADecision',
+        'BinaryPassesThroughUndiffedAndNeverDiffedAsText',
+        'ExpansionLandsAsDocumentText',
+        'SandboxRefusalsNameTheMissingCapability',
+        'ScaffoldOutputIsAlwaysAPlan',
+        'CaretOnWorkspaceSymbolResolvesExactIdentity',
+        'OverloadedCandidatesYieldAQualifiedChoice',
+        'UnrelatedSameTextIdentifiersStayDistinct',
+        'PriorityOrderPinsWorkspaceBeforeCachedBeforeNotFetchedBeforeFallback',
+        'OnlineTiersResolveToNotFetchedWithoutFetching',
+        'MismatchWarningSurfacesWhenVersionsDiffer',
+        'LookupResponseIsRoutedWithTheKindThatAsked',
+        'UniqueResultOpensDirectly',
+        'EmptyFallsBackThroughTheChainInOrder',
+        'CandidateAmbiguityNeedsAQualifiedChoice',
+        'DiagnosticStableCodePrefersCodeWithToolchainVersion',
+        'ViewerExecutesNothingHostileContentRendersInert',
+        'WorkspacePackageProjectsToMemberDepth',
+        'MemberCarriesSignatureVisibilityInheritanceAndLinks',
+        'ExplorerBuildsNoSecondParserOrTypeIndex',
+        'SkeletonInsertsInsideTheMatchingModule',
+        'CoverageListsEveryUndocumentedSymbolByQualifiedName',
+        'DiagnoseNamesOrphansDuplicatesAndBrokenLinks',
+        'FormalBuildStreamsOutputAndNamesTheFailingNode',
+        'FpdocWorkflowParsesTextWithoutCodeTools',
+        'TemplateBrowseToCommitThroughController',
+        'F1UniqueOpensDirectlyThroughController',
+        'CatalogListsEveryManifestWithSourceAndState',
+        'PlanPreviewNamesTreeConflictsAndPostActions',
+        'ActiveSnippetNamesItsPlaceholder',
+        'OpenSymbolRendersTitleSourceAndContent',
+        'NodesRenderKindSignatureVisibilityAndDocMark',
+        'CoverageNamesTotalsAndUndocumentedSymbols')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($creationCase)) -Message "the creation-and-help corpus never ran: $creationCase"
+    }
+    Write-Output 'Smoke create: manifest conflicts, plan rollback, Lazarus import, snippet document-only, Symbol-ID resolution, source priority, F1 fallback, explorer projection and FPDoc coverage corpora all ran.'
+
+    $manifestUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/create/tyfpcode.create.manifest.pas')
+    Assert-TyFPCodeSmoke -Condition ($manifestUnitText -match 'HasConflict') -Message 'the manifest conflict check the mutation removes is missing'
+    Write-Output 'Smoke create: the manifest conflict check is present.'
+
+    $planUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/create/tyfpcode.create.plan.pas')
+    Assert-TyFPCodeSmoke -Condition ($planUnitText -match 'rolledback') -Message 'the rollback journal step the mutation removes is missing'
+    Write-Output 'Smoke create: the plan rollback step is present.'
+
+    $snippetUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/create/tyfpcode.create.snippet.pas')
+    Assert-TyFPCodeSmoke -Condition ($snippetUnitText -match 'TTyDocument') -Message 'the snippet session must edit through the Document Platform'
+    Assert-TyFPCodeSmoke -Condition ($snippetUnitText -notmatch 'TATSynEdit') -Message 'the snippet session must never touch an editor control'
+    Write-Output 'Smoke create: the snippet session stays document-only.'
+
+    $symbolUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/doc/tyfpcode.doc.symbolid.pas')
+    Assert-TyFPCodeSmoke -Condition ($symbolUnitText -match 'lrkSymbolIdentity') -Message 'the Symbol-ID worker-query follow-up names no lrkSymbolIdentity arm'
+    Write-Output 'Smoke create: the Symbol-ID resolution follow-up is named.'
+
+    foreach ($multiviewSuite in @(
+        'TMultiViewRegistryTests',
+        'TMultiViewUndoTests',
+        'TMultiViewAdapterTests',
+        'TReconcileTests',
+        'TSplitViewTests',
+        'TReconcileViewTests')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($multiviewSuite)) -Message "the multi-view corpus never ran: $multiviewSuite"
+    }
+    Write-Output 'Smoke multiview: every new suite from test_multiviewregistry through the two view suites ran.'
+
+    foreach ($exitCase in @(
+        'ThreeViewsOverOneDocumentConvergeOnOneVersion',
+        'IndependentCaretSelectionFoldSurvivePeerEdit',
+        'ViewCloseKeepsDocumentAlive',
+        'EditUndoRedoConvergesAllViews',
+        'SavePointSurvivesUndo',
+        'RedoAfterNewEditIsRefused',
+        'PeerRefreshCarriesNoSecondVersionBump',
+        'ThirdViewFoldRoundTripsThroughSideStorage',
+        'FoldClientIndexTwoRaisesLoudly',
+        'IndexTwoIsRejectedLoudly',
+        'CleanRemoteAppliesWithoutMarkers',
+        'OverlappingEditsConflictNamingBothSides',
+        'OverlappingEditRendersTheM17ConflictShape',
+        'MergedResultRendersBaseLocalRemoteWithoutMarkers',
+        'CancelledReconciliationRendersItsIdleLine',
+        'CancelLeavesAllThreeSidesUntouched',
+        'CommitConvergesVersionAndBaseline',
+        'CleanDocumentKeepsExplicitReload',
+        'ConflictCommitRefusesWithoutWriting',
+        'SplitActiveViewKeepsOneDocumentWithThreeViews',
+        'ActiveViewEditConvergesOneVersionWithOneUndoEntry',
+        'CloseActiveViewKeepsDocumentAlive',
+        'DirtyExternalChangeRoutesToReconcilerWithoutPrompt',
+        'SecondAndThirdViewBindThroughTheAdapter',
+        'PeerEditConvergesWithoutStealingFocus',
+        'WorkbenchCaptureKeepsCaretSelectionAndViewport',
+        'WorkbenchApplyRestoresCaretSelectionAndViewport',
+        'BaseBytesTracksTheJournaledDiskBaseline',
+        'FirstEditorTypingAppendsOneUndoEntry',
+        'SaveAfterFirstEditorTypingKeepsHistoryAndClearsModified',
+        'ShippedSecondEditorTypingConvergesOnce',
+        'ShippedDirtyExternalChangeRendersOverlappingEdit',
+        'TheWorkbenchStillConstructsExactlyOneCodeEditor')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($exitCase)) -Message "the G0-B exit corpus never ran: $exitCase"
+    }
+    Write-Output 'Smoke multiview: the convergence, one-Undo, View-close, loud-guard, side-storage, reconciliation and retired-assertion corpora all ran.'
+
+    $registryUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/multiview/tyfpcode.multiview.registry.pas')
+    Assert-TyFPCodeSmoke -Condition ($registryUnitText -match 'CommitText') -Message 'the registry fan-out the mutation removes is missing'
+    Write-Output 'Smoke multiview: the registry fan-out step is present.'
+
+    $undoUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/multiview/tyfpcode.multiview.undo.pas')
+    Assert-TyFPCodeSmoke -Condition ($undoUnitText -match 'SetLength\(FHistory, FCurrent \+ 1\)') -Message 'the Redo-clear the mutation removes is missing'
+    Write-Output 'Smoke multiview: the Undo Redo-clear is present.'
+
+    $adapterUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/multiview/tyfpcode.multiview.adapter.pas')
+    Assert-TyFPCodeSmoke -Condition ($adapterUnitText -match 'ETyMultiViewAdapterError') -Message 'the loud fold-client guard the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($adapterUnitText -match 'CheckFoldClientIndex') -Message 'the fold-client index check the mutation removes is missing'
+    Write-Output 'Smoke multiview: the loud fold-client guard is present.'
+
+    $reconcileUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/multiview/tyfpcode.multiview.reconcile.pas')
+    Assert-TyFPCodeSmoke -Condition ($reconcileUnitText -match 'overlapping-edit') -Message 'the conflict arm the mutation removes is missing'
+    Write-Output 'Smoke multiview: the reconciliation conflict arm is present.'
+
+    $splitUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ui/tyfpcode.ui.splitview.pas')
+    Assert-TyFPCodeSmoke -Condition ($splitUnitText -match 'TTySplitView') -Message 'the split-view presentation is missing'
+    Assert-TyFPCodeSmoke -Condition ($splitUnitText -match 'StoreThirdViewFold') -Message 'the third-view side-storage route the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($splitUnitText -match 'FocusKept') -Message 'the focus-kept presentation check is missing'
+    Write-Output 'Smoke multiview: the split-view presentation routes third-view fold through side storage.'
+
+    $reconcileViewText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ui/tyfpcode.ui.reconcileview.pas')
+    Assert-TyFPCodeSmoke -Condition ($reconcileViewText -match 'overlapping-edit') -Message 'the reconciliation surface names no M17 conflict shape'
+    Write-Output 'Smoke multiview: the reconciliation surface carries the M17 conflict shape.'
+
+    $documentUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/core/tyfpcode.core.document.pas')
+    Assert-TyFPCodeSmoke -Condition ($documentUnitText -match 'BaseBytes') -Message 'the journaled disk baseline accessor is missing'
+    Write-Output 'Smoke multiview: the document exposes its journaled disk baseline.'
+
+    $editorViewText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ui/tyfpcode.ui.editorview.pas')
+    Assert-TyFPCodeSmoke -Condition ($editorViewText -match 'SetOnCommit') -Message 'the first-editor platform commit hook is missing'
+    Write-Output 'Smoke multiview: the first editor commits through platform undo.'
+
+    $mainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    Assert-TyFPCodeSmoke -Condition ($mainFormText -match 'HandleSecondSplitChanged') -Message 'the second split host commit wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($mainFormText -match 'HandleThirdSplitChanged') -Message 'the third split host commit wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($mainFormText -match 'FSecondHost\.SetText') -Message 'the poll still overwrites the second editor instead of its host'
+    Assert-TyFPCodeSmoke -Condition ($mainFormText -match 'FThirdHost\.SetText') -Message 'the poll still overwrites the third editor instead of its host'
+    Assert-TyFPCodeSmoke -Condition ($mainFormText -match 'Document\.BaseBytes') -Message 'the reconciliation still reads its base from live text'
+    Write-Output 'Smoke multiview: the split hosts commit through the platform and reconcile against the baseline.'
+
+    foreach ($layoutSuite in @(
+        'TLayoutModelTests',
+        'TUserSettingsTests',
+        'TMainFormViewsTests')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($layoutSuite)) -Message "the layout corpus never ran: $layoutSuite"
+    }
+    Write-Output 'Smoke layout: the model, settings and views suites all ran.'
+
+    foreach ($layoutCase in @(
+        'SelectingAPageMakesItTheOnlyActivePage',
+        'UnknownPageIdsFallBackToOutput',
+        'CollapseKeepsTheSelection',
+        'SettingsRoundTripPreservesAllFourFields',
+        'LayoutKeysSurviveAReload',
+        'AnUnknownLayoutPageSurvivesTheFile',
+        'CorruptLayoutBooleansReadAsDefaults',
+        'ShelfShowsExactlyOneBottomHost',
+        'ShelfTabsShowEachHost',
+        'ShelfCollapseHidesAllHostsAndRestores',
+        'LeftSidebarCollapseHidesHostAndSplitter',
+        'RightSidebarCollapseHidesBothHosts',
+        'AllFourSidebarCombinationsLeaveCodeHostWithRemainder')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($layoutCase)) -Message "the layout corpus never ran: $layoutCase"
+    }
+    Write-Output 'Smoke layout: the single-active, fallback, collapse and sidebar corpora all ran.'
+
+    foreach ($layoutKeptCase in @(
+        'TheWorkbenchCountsEveryNewSurfaceByClass',
+        'TheWorkbenchStillConstructsExactlyOneCodeEditor',
+        'BaseBytesTracksTheJournaledDiskBaseline',
+        'FirstEditorTypingAppendsOneUndoEntry',
+        'SaveAfterFirstEditorTypingKeepsHistoryAndClearsModified',
+        'ShippedSecondEditorTypingConvergesOnce',
+        'ShippedDirtyExternalChangeRendersOverlappingEdit',
+        'TLpiRoundTripTests')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($layoutKeptCase)) -Message "the kept 0.1.8 corpus never ran: $layoutKeptCase"
+    }
+    Write-Output 'Smoke layout: the 18-memo census, the G0-B exit corpus with its five wiring cases and retired assertions, and the G0-A round trip all still ran.'
+
+    $layoutUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ui/tyfpcode.ui.layout.pas')
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutPageOutput') -Message 'the layout model names no output page id'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutPageTerminal') -Message 'the layout model names no terminal page id'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutPageTasks') -Message 'the layout model names no tasks page id'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutPageSourceControl') -Message 'the layout model names no sourcecontrol page id'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutPageMerge') -Message 'the layout model names no merge page id'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutPageDeploy') -Message 'the layout model names no deploy page id'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutPageTemplate') -Message 'the layout model names no template page id'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutPageHelp') -Message 'the layout model names no help page id'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutPageExplorer') -Message 'the layout model names no explorer page id'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutPageFpdoc') -Message 'the layout model names no fpdoc page id'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'FActivePage := LayoutPageOutput') -Message 'the unknown-page fallback the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutBottomPageKey') -Message 'the layout model names no bottom-page key'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutBottomCollapsedKey') -Message 'the layout model names no bottom-collapsed key'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutLeftCollapsedKey') -Message 'the layout model names no left-collapsed key'
+    Assert-TyFPCodeSmoke -Condition ($layoutUnitText -match 'LayoutRightCollapsedKey') -Message 'the layout model names no right-collapsed key'
+    Write-Output 'Smoke layout: the ten page ids with output fallback and four keys are present.'
+
+    $layoutSettingsText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/core/tyfpcode.core.settings.pas')
+    Assert-TyFPCodeSmoke -Condition ($layoutSettingsText -match 'UserSettingsLayoutBottomPageKey') -Message 'the bottom-page persistence key is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutSettingsText -match 'UserSettingsLayoutBottomCollapsedKey') -Message 'the bottom-collapsed persistence key is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutSettingsText -match 'UserSettingsLayoutLeftCollapsedKey') -Message 'the left-collapsed persistence key is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutSettingsText -match 'UserSettingsLayoutRightCollapsedKey') -Message 'the right-collapsed persistence key is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutSettingsText -match 'UserSettingsLayoutBottomPageDefault') -Message 'the output default the persistence round trip needs is missing'
+    Write-Output 'Smoke layout: the four persisted layout keys with output default are present.'
+
+    $layoutFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'ShelfTabOutput') -Message 'the shelf output tab is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'ShelfTabTerminal') -Message 'the shelf terminal tab is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'ShelfTabTasks') -Message 'the shelf tasks tab is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'ShelfTabSourceControl') -Message 'the shelf source tab is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'ShelfTabMerge') -Message 'the shelf merge tab is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'ShelfTabDeploy') -Message 'the shelf deploy tab is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'ShelfTabTemplate') -Message 'the shelf template tab is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'ShelfTabHelp') -Message 'the shelf help tab is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'ShelfTabExplorer') -Message 'the shelf explorer tab is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'ShelfTabFpdoc') -Message 'the shelf fpdoc tab is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'ShelfCollapseButton') -Message 'the shelf collapse toggle is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'LeftCollapseButton') -Message 'the left collapse toggle is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'RightCollapseButton') -Message 'the right collapse toggle is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'ApplyLayout') -Message 'the poll-tick layout application is missing'
+    Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'StoreLayout') -Message 'the layout persistence write is missing'
+    Write-Output 'Smoke layout: the ten tab buttons, three collapse toggles and poll application are present.'
+
+    $designerHostPath = Join-Path $repoRoot 'build/bin/tyfpcode-designerhost.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $designerHostPath -PathType Leaf) -Message "the designer host binary is missing: $designerHostPath"
+    Write-Output 'Smoke build: the designer host binary is present.'
+
+    $designerSelfTest = Invoke-TyFPCodeDetachedProcess -FilePath $designerHostPath -WorkDirectory $smokeRoot -Arguments @('--selftest')
+    Assert-TyFPCodeSmoke -Condition ($designerSelfTest.ExitCode -eq 0) -Message "the designer host self-test exited with code $($designerSelfTest.ExitCode)"
+    Assert-TyFPCodeSmoke -Condition ($designerSelfTest.Text -match 'DESIGNERHOST-ROUNDTRIP MATCH') -Message "the designer host self-test names no round-trip match: $($designerSelfTest.Text)"
+    Assert-TyFPCodeSmoke -Condition ($designerSelfTest.Text -match 'match=TRUE') -Message "the designer host self-test names no revision match: $($designerSelfTest.Text)"
+    Assert-TyFPCodeSmoke -Condition ($designerSelfTest.Text -match 'class=TTyForm') -Message "the designer host self-test names no TTyForm root: $($designerSelfTest.Text)"
+    Assert-TyFPCodeSmoke -Condition ($designerSelfTest.Text -match 'class=TATButton') -Message "the designer host self-test names no third-party component: $($designerSelfTest.Text)"
+    Write-Output 'Smoke designer: the host self-test proves a real TTyForm round trip with matching revisions.'
+
+    $designerCrashTest = Invoke-TyFPCodeDetachedProcess -FilePath $designerHostPath -WorkDirectory $smokeRoot -Arguments @('--crash')
+    Assert-TyFPCodeSmoke -Condition ($designerCrashTest.ExitCode -ne 0) -Message 'the designer host crash flag exited zero, so it cannot prove recovery'
+    Write-Output 'Smoke designer: the host crash flag exits nonzero.'
+
+    $designerLeaks = @()
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+        $productText = Get-Content -Raw -LiteralPath $productFile.FullName
+        $codeWithoutStrings = $productText -replace "'(''|[^'])*'", ''
+        if ($codeWithoutStrings -match 'ATButtons|TATButton|tyfpcode\.designerhost\.engine') {
+            $designerLeaks += $productFile.FullName
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($designerLeaks.Count -eq 0) -Message ("Designer host units must stay inside worker/: " + ($designerLeaks -join ', '))
+    Write-Output 'Smoke boundary: no unit under src/ or app/ names the designer host engine.'
+
+    $applicationProjectText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    Assert-TyFPCodeSmoke -Condition ($applicationProjectText -match '\.\./src/design') -Message 'the application project does not see src/design'
+    Assert-TyFPCodeSmoke -Condition ($applicationProjectText -notmatch '\.\./worker') -Message 'the application project must never see worker/'
+    Write-Output 'Smoke boundary: the application sees src/design and never worker/.'
+
+    $designProtocolText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/design/tyfpcode.design.protocol.pas')
+    Assert-TyFPCodeSmoke -Condition ($designProtocolText -match 'TyDesignerFrameInlineLimit = 4096') -Message 'the Ruling 116 inline limit is missing'
+    Assert-TyFPCodeSmoke -Condition ($designProtocolText -match 'm19profile/v1') -Message 'the M19 profile key prefix is missing'
+    Assert-TyFPCodeSmoke -Condition ($designProtocolText -match 'stale LfmDocumentVersion') -Message 'the LFM stale check the mutation removes is missing'
+    Write-Output 'Smoke designer: the protocol locks the 4096-byte inline limit, the M19 profile key and the stale check.'
+
+    $designSessionText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/design/tyfpcode.design.session.pas')
+    Assert-TyFPCodeSmoke -Condition ($designSessionText -match 'Inc\(FGeneration\)') -Message 'the Generation bump the mutation removes is missing'
+    Write-Output 'Smoke designer: the session Generation bump is present.'
+
+    $designClientText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/design/tyfpcode.design.client.pas')
+    Assert-TyFPCodeSmoke -Condition ($designClientText -match 'Inc\(FDroppedStale\)') -Message 'the superseded-drop the mutation removes is missing'
+    Write-Output 'Smoke designer: the client superseded-drop is present.'
+
+    $designHostText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'worker/tyfpcode.designerhost.engine.pas')
+    Assert-TyFPCodeSmoke -Condition ($designHostText -match 'BumpRevisions') -Message 'the revision bump the mutation removes is missing'
+    Write-Output 'Smoke designer: the host revision bump is present.'
+
+    foreach ($designerSuite in @(
+        'TDesignerProtocolTests',
+        'TDesignerSessionTests',
+        'TDesignerClientTests',
+        'TDesignerHostTests',
+        'TDesignerTransactionTests',
+        'TDesignerHistoryTests',
+        'TDesignerSelectionTests',
+        'TDesignerCatalogTests',
+        'TDesignerStructureTests',
+        'TDesignerEventPlannerTests',
+        'TDesignerProfileTests',
+        'TDesignerPackageSetTests',
+        'TDesignerProfilesTests',
+        'TPackageHealthTests',
+        'TProjectViewTests')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($designerSuite)) -Message "the designer corpus never ran: $designerSuite"
+    }
+    Write-Output 'Smoke designer: every suite from test_designprotocol through test_designevents ran.'
+
+    foreach ($frameCase in @(
+        'FrameAndSceneCarryMatchingRevisions',
+        'FrameRoundTripsWithRevisions',
+        'SceneRoundTripsWithRevisions',
+        'SelfTestProvesRealRootAndRoundtrip',
+        'DesignViewShowsMatchingRevisionsBesideCode',
+        'LfmLoadsToARealRoot')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($frameCase)) -Message "the Frame/Scene match corpus never ran: $frameCase"
+    }
+    Write-Output 'Smoke designer: the Frame/Scene match corpus ran.'
+
+    foreach ($prepareCase in @(
+        'PrepareCarriesTheBaseVersion',
+        'PrepareRoundTripsWithBaseVersionAndPayload',
+        'StalePrepareRefusesByNameWhileFreshStages',
+        'StalePrepareIsRefusedBeforeSend',
+        'MoveIsAnsweredWithNewBounds',
+        'SetPropIsAnsweredWithNewValue',
+        'SelectIsAnswered',
+        'StaleRequestRefusesByName')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($prepareCase)) -Message "the prepare/commit corpus never ran: $prepareCase"
+    }
+    Write-Output 'Smoke designer: the prepare/commit corpus ran.'
+
+    foreach ($recoveryCase in @(
+        'DesignViewKillRecoversWithLfmUnchanged',
+        'DeathRestartsTheHostWithAGenerationBump',
+        'CrashFlagExitsNonzero',
+        'InvalidLfmKeepsLastValidPreview',
+        'GenerationBumpKeepsSessionIdAndRetiresOldHandles')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($recoveryCase)) -Message "the crash-recovery corpus never ran: $recoveryCase"
+    }
+    Write-Output 'Smoke designer: the crash-recovery corpus ran.'
+
+    foreach ($profileCase in @(
+        'ProfileSwitchKeepsTheSessionId',
+        'RollbackRestoresThePreviousProfile',
+        'ProfileRoundTripsWithM19Key',
+        'ProfileKeyShapeRequiresM19Prefix',
+        'PackageOrderNormalizes',
+        'EmptySetKeepsTheBaseKey',
+        'MalformedKeyRefusesByFieldName',
+        'ChangedSetNeedsRebuildWhileIdenticalDoesNot',
+        'MissingLpkRefusesNamingThePath',
+        'DesignTimeClassReachesCatalogFeedWhileRuntimeDoesNot',
+        'RemovingUnknownNameRefuses',
+        'PairsSortByName',
+        'QueueNeverReusesTheActiveDirectory',
+        'FailedHealthNeverBecomesActive',
+        'LogsNameTheFailingClass',
+        'TwoGenerationsQueueInParallelWithoutSharingADirectory',
+        'ActivationCarriesTheNewKey',
+        'UnhealthyGenerationRefusesBeforeSend',
+        'SessionIdSurvivesActivation',
+        'ReopenReentersLoadingOnTheNewGeneration',
+        'TransientGestureCancelsByNameWhileCommittedStays',
+        'QueuedGenerationNamesTheSwitch',
+        'LocalLpkNamesTheInstall',
+        'ResolvingGenerationReopensMissingFormReady',
+        'SafeModeRendersMinimalKeyWithFailingClassAndLog',
+        'GenerationRowNamesFingerprintClassAndLog',
+        'DevelopmentProfileSelftestsGreen',
+        'ActivePackageRemovalRefusesNamingTheGeneration',
+        'GenerationsListFingerprintWithLogPath')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($profileCase)) -Message "the Profile switch corpus never ran: $profileCase"
+    }
+    Write-Output 'Smoke designer: the Profile switch corpus ran.'
+
+    foreach ($templateCase in @(
+        'TyControlsApplicationValidatesClean',
+        'GeneratedFormLfmLoadsInTask4Host',
+        'NonTyControlsVisualStillRefusesNamingTheHost',
+        'VisualTemplatesAreLiveInThisRow')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($templateCase)) -Message "the template-live corpus never ran: $templateCase"
+    }
+    Write-Output 'Smoke designer: the template-live corpus ran.'
+
+    foreach ($gestureCase in @(
+        'CreateRoundTripsWithClassAndParent',
+        'DeleteRoundTripsWithComponent',
+        'ResizeRoundTripsWithSize',
+        'GestureRoundTripsWithIdAndOperation',
+        'InspectorRoundTripsWithVerb',
+        'OldLineWithoutGestureFieldsStillDecodes',
+        'SelectionRoundTripsWithPrimary',
+        'InspectorSnapshotRoundTripsWithEntries',
+        'StaleCreateRefusesByName')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($gestureCase)) -Message "the gesture-protocol corpus never ran: $gestureCase"
+    }
+    Write-Output 'Smoke designer: the gesture, selection and snapshot protocol corpus ran.'
+
+    foreach ($interactionCase in @(
+        'CreateStreamsANewRealButton',
+        'CreateWithUnknownClassRefusesByName',
+        'ResizePersistsNewBounds',
+        'DeleteRemovesTheNamedComponent',
+        'InspectorCarriesTheCommonAllowlist',
+        'UnknownPropertyRefusesByName')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($interactionCase)) -Message "the host interaction corpus never ran: $interactionCase"
+    }
+    Write-Output 'Smoke designer: the host create, resize, delete and inspector corpus ran.'
+
+    foreach ($eventCase in @(
+        'RenameStreamsTheNewName',
+        'RenameDuplicateRefusesByName',
+        'RenameRootRefusesByName',
+        'EventsListNamesOnClick',
+        'AssignStreamsHandlerAndReloads',
+        'AssignUnknownEventRefusesByName',
+        'MissingClassRefusesNamingTheClass')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($eventCase)) -Message "the host rename/event corpus never ran: $eventCase"
+    }
+    Write-Output 'Smoke designer: the host rename, events, assign and missing-class corpus ran.'
+
+    foreach ($plannerCase in @(
+        'FreshHandlerEditInsertsDeclPlusBody',
+        'DuplicateHandlerGainsDigit',
+        'MissingClassAnchorRefuses',
+        'CandidatesListClickMethodButNotPlainProcedures',
+        'RenameSwapsDeclarationLine',
+        'ReferencedNameRefusesNamingBlocker')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($plannerCase)) -Message "the event-planner corpus never ran: $plannerCase"
+    }
+    Write-Output 'Smoke designer: the handler-name, Pascal-half, candidates and rename-guard corpus ran.'
+
+    foreach ($structureCase in @(
+        'TreeBuildsParentChild',
+        'SearchFindsAcrossNameClassCaption',
+        'SearchEmptyReturnsAll',
+        'RebindDropsDeadNodesAndReparentsOrphans',
+        'DuplicateNameKeepsFirst')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($structureCase)) -Message "the structure corpus never ran: $structureCase"
+    }
+    Write-Output 'Smoke designer: the structure tree, search and rebind corpus ran.'
+
+    foreach ($unresolvedCase in @(
+        'MissingKeepsPreviewPlusNamesTheClass',
+        'ResolveReentersLoading',
+        'TwoFileUndoRestoresBothTexts',
+        'StalePascalHalfRefusesWithNothingWritten')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($unresolvedCase)) -Message "the unresolved plus two-file corpus never ran: $unresolvedCase"
+    }
+    Write-Output 'Smoke designer: the unresolved state, two-file undo and atomic-edit corpus ran.'
+
+    foreach ($eventClientCase in @(
+        'RenameCarriesTheNewName',
+        'EventsAnswerReachesTheCaller',
+        'StaleAssignRefusesBeforeSend',
+        'SupersededEventsAnswerDrops')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($eventClientCase)) -Message "the event-client corpus never ran: $eventClientCase"
+    }
+    Write-Output 'Smoke designer: the rename, events, assign and clear client corpus ran.'
+
+    foreach ($catalogActionCase in @(
+        'UnitAndPackageActionForUnavailableEntry',
+        'MissingClassResolvesToAnAction')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($catalogActionCase)) -Message "the catalog-action corpus never ran: $catalogActionCase"
+    }
+    Write-Output 'Smoke designer: the catalog unit plus package-action corpus ran.'
+
+    foreach ($eventWorkbenchCase in @(
+        'DesignCreateEventCommitsPascalPlusLfmAndNavigates',
+        'DesignStaleEventRefusesWithNothingWritten',
+        'DesignRenameSwapsBothFilesAndUndoesBoth',
+        'DesignMissingClassRendersUnresolvedWithMutationDisabled',
+        'DesignStructureTextNamesTheButton')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($eventWorkbenchCase)) -Message "the event workbench corpus never ran: $eventWorkbenchCase"
+    }
+    Write-Output 'Smoke designer: the event, rename, unresolved and structure workbench corpus ran.'
+
+    foreach ($transactionCase in @(
+        'FreshBaseCommitsAndBumpsTheDocument',
+        'StaleBaseRefusesByName',
+        'InvalidPayloadRefusesWithTheStoreUntouched',
+        'UndoRestoresTheExactBeforeText')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($transactionCase)) -Message "the LFM transaction corpus never ran: $transactionCase"
+    }
+    Write-Output 'Smoke designer: the version-checked LFM transaction corpus ran.'
+
+    foreach ($undoCase in @(
+        'MoveThenUndoThenRedoRestoresExactTexts',
+        'CreatePlusDeleteCarryTheirLabels',
+        'ExternalLfmClearsRedo',
+        'EmptyUndoRefusesByName')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($undoCase)) -Message "the platform undo corpus never ran: $undoCase"
+    }
+    Write-Output 'Smoke designer: the platform undo and redo corpus ran.'
+
+    foreach ($clientInteractionCase in @(
+        'CreateCarriesClassAndParent',
+        'ResizeCarriesSize',
+        'StaleDeleteRefusesBeforeSend',
+        'InspectorAnswerReachesTheCaller',
+        'SupersededGestureUpdateDrops')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($clientInteractionCase)) -Message "the client interaction corpus never ran: $clientInteractionCase"
+    }
+    Write-Output 'Smoke designer: the client create, delete, resize and inspector corpus ran.'
+
+    foreach ($selectionCase in @(
+        'PrimarySurvivesMultiSelect',
+        'EscMovesToTheRoot',
+        'TabCyclesInSceneOrder',
+        'RebindKeepsOnlyLiveNames',
+        'CatalogListsButtonWithDefaultBounds',
+        'UnavailableClassRefusesNamingThePackage',
+        'UnknownClassRefusesByName')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($selectionCase)) -Message "the selection and catalog corpus never ran: $selectionCase"
+    }
+    Write-Output 'Smoke designer: the typed selection and palette catalog corpus ran.'
+
+    foreach ($workbenchCase in @(
+        'DesignCreateCommitsNewButtonAndWritesLfm',
+        'DesignMovePlusUndoRestoresExactBytes',
+        'DesignStaleCommitRefusesByName',
+        'DesignInvalidLfmDisablesMutatingCommands')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($workbenchCase)) -Message "the workbench interaction corpus never ran: $workbenchCase"
+    }
+    Write-Output 'Smoke designer: the workbench create, undo, stale and invalid-guard corpus ran.'
+
+    $designTransactionText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/design/tyfpcode.design.transaction.pas')
+    Assert-TyFPCodeSmoke -Condition ($designTransactionText -match 'stale LfmDocumentVersion') -Message 'the transaction base-version check the mutation removes is missing'
+    Write-Output 'Smoke designer: the transaction stale-base check is present.'
+
+    $designHistoryText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/design/tyfpcode.design.history.pas')
+    Assert-TyFPCodeSmoke -Condition ($designHistoryText -match 'SetLength\(FEntries, FPosition\)') -Message 'the redo-clear the mutation removes is missing'
+    Write-Output 'Smoke designer: the history redo-clear is present.'
+
+    Assert-TyFPCodeSmoke -Condition ($designClientText -match 'StaleRefuses') -Message 'the client pre-send stale check the mutation removes is missing'
+    Write-Output 'Smoke designer: the client pre-send stale check is present.'
+
+    $designMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    Assert-TyFPCodeSmoke -Condition ($designMainFormText -match 'SweepStaleDesignerPending') -Message 'the stale-pending sweep the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($designMainFormText -match 'DesignerCanMutate') -Message 'the invalid-LFM mutate guard is missing'
+    Assert-TyFPCodeSmoke -Condition ($designMainFormText -match 'DesignerUndo') -Message 'the platform undo wiring is missing'
+    Write-Output 'Smoke designer: the stale sweep, mutate guard and undo wiring are present.'
+
+    Assert-TyFPCodeSmoke -Condition ($designProtocolText -match "'create', 'delete', 'resize', 'gesture', 'inspector'") -Message 'the appended Ruling 119 verbs are missing'
+    Write-Output 'Smoke designer: the appended gesture verbs are present.'
+
+    Assert-TyFPCodeSmoke -Condition ($designProtocolText -match "'rename', 'events', 'assignevent'") -Message 'the appended Ruling 122 verbs are missing'
+    Write-Output 'Smoke designer: the appended rename and event verbs are present.'
+
+    Assert-TyFPCodeSmoke -Condition ($designSessionText -match 'dssUnresolved') -Message 'the appended Ruling 122 unresolved state is missing'
+    Write-Output 'Smoke designer: the appended unresolved state is present.'
+
+    $designEventsText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/design/tyfpcode.design.events.pas')
+    Assert-TyFPCodeSmoke -Condition ($designEventsText -match 'ProposeHandlerName') -Message 'the handler-name proposal the mutation removes is missing'
+    Write-Output 'Smoke designer: the event-planner handler proposal is present.'
+
+    $designStructureText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/design/tyfpcode.design.structure.pas')
+    Assert-TyFPCodeSmoke -Condition ($designStructureText -match 'SearchByText') -Message 'the structure search the mutation removes is missing'
+    Write-Output 'Smoke designer: the structure search is present.'
+
+    $designerHostEventText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'worker/tyfpcode.designerhost.engine.pas')
+    Assert-TyFPCodeSmoke -Condition ($designerHostEventText -match 'OnFindMethod') -Message 'the Ruling 124 stub binding is missing'
+    Write-Output 'Smoke designer: the Host stub binding is present.'
+
+    Assert-TyFPCodeSmoke -Condition ($designerHostEventText -match 'missing component class') -Message 'the Ruling 124 missing-class report is missing'
+    Write-Output 'Smoke designer: the Host missing-class report is present.'
+
+    Assert-TyFPCodeSmoke -Condition ($designHistoryText -match 'SecondBeforeText') -Message 'the two-file undo slot the mutation removes is missing'
+    Write-Output 'Smoke designer: the two-file undo slot is present.'
+
+    Assert-TyFPCodeSmoke -Condition ($designTransactionText -match 'CommitEdit') -Message 'the Ruling 123 one-edit commit is missing'
+    Write-Output 'Smoke designer: the one-edit atomic commit is present.'
+
+    Assert-TyFPCodeSmoke -Condition ($designMainFormText -match 'DesignEventButton') -Message 'the event header button is missing'
+    Assert-TyFPCodeSmoke -Condition ($designMainFormText -match 'DesignRenameButton') -Message 'the rename header button is missing'
+    Assert-TyFPCodeSmoke -Condition ($designMainFormText -match 'DesignerCreateEvent') -Message 'the create-event wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($designMainFormText -match 'DesignerRenameComponent') -Message 'the rename wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($designMainFormText -match 'DesignerStructureText') -Message 'the structure text wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($designMainFormText -match 'RenderUnresolved') -Message 'the unresolved rendering is missing'
+    Write-Output 'Smoke designer: the events, rename, structure and unresolved wiring are present.'
+
+    $designerSelfTestText = $designerSelfTest.Text
+    Assert-TyFPCodeSmoke -Condition ($designerSelfTestText -match 'DESIGNERHOST-EVENT assign=MATCH') -Message "the designer host self-test names no event assign match: $designerSelfTestText"
+    Write-Output 'Smoke designer: the host self-test proves assign plus reload round-trip.'
+
+    $designCatalogText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/design/tyfpcode.design.catalog.pas')
+    Assert-TyFPCodeSmoke -Condition ($designCatalogText -match 'TATButton') -Message 'the palette catalog names no button class'
+    Write-Output 'Smoke designer: the palette catalog source is present.'
+
+    $designProfileText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/design/tyfpcode.design.profile.pas')
+    Assert-TyFPCodeSmoke -Condition ($designProfileText -match 'm19profile/v1') -Message 'the Ruling 126 fingerprint prefix is missing'
+    Assert-TyFPCodeSmoke -Condition ($designProfileText -match 'SortedPairs') -Message 'the ordered fingerprint rendering the mutation removes is missing'
+    Write-Output 'Smoke ecosystem: the ordered fingerprint fields are present.'
+
+    $designPackageSetText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/design/tyfpcode.design.packageset.pas')
+    Assert-TyFPCodeSmoke -Condition ($designPackageSetText -match 'IsDesignTime') -Message 'the runtime exclusion the mutation removes is missing'
+    Write-Output 'Smoke ecosystem: the runtime/design-time split is present.'
+
+    $designProfilesText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/design/tyfpcode.design.profiles.pas')
+    Assert-TyFPCodeSmoke -Condition ($designProfilesText -match 'generation-') -Message 'the Ruling 127 side-by-side generation directory is missing'
+    Assert-TyFPCodeSmoke -Condition ($designProfilesText -match 'FActive') -Message 'the Ruling 128 failed-health hold is missing'
+    Write-Output 'Smoke ecosystem: side-by-side generation with failed health never activating is present.'
+
+    Assert-TyFPCodeSmoke -Condition ($designClientText -match 'ActivateGeneration') -Message 'the activation health pre-send check the mutation removes is missing'
+    Write-Output 'Smoke ecosystem: the activation health gate is present.'
+
+    $designSafeViewText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ui/tyfpcode.ui.designerview.pas')
+    Assert-TyFPCodeSmoke -Condition ($designSafeViewText -match 'Minimal profile') -Message 'the safe-mode minimal key line is missing'
+    Assert-TyFPCodeSmoke -Condition ($designSafeViewText -match 'Log: %s') -Message 'the safe-mode log-path line the mutation removes is missing'
+    Write-Output 'Smoke ecosystem: safe-mode diagnostics with log paths are present.'
+
+    $packageHealthText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/core/tyfpcode.core.packagehealth.pas')
+    Assert-TyFPCodeSmoke -Condition ($packageHealthText -match 'GenerationRow') -Message 'the per-generation health row is missing'
+    Assert-TyFPCodeSmoke -Condition ($packageHealthText -match 'TryRemovePackage') -Message 'the active-package removal refusal is missing'
+    Assert-TyFPCodeSmoke -Condition ($packageHealthText -match 'DevelopmentProfileSelftests') -Message 'the development profile proof is missing'
+    Write-Output 'Smoke ecosystem: per-generation health rows with active-package refusal are present.'
+
+    $projectGenerationsText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ui/tyfpcode.ui.projectview.pas')
+    Assert-TyFPCodeSmoke -Condition ($projectGenerationsText -match 'Designer generations') -Message 'the Package Explorer generation section is missing'
+    Write-Output 'Smoke ecosystem: the Package Explorer generation section is present.'
+
+    $debugAdapterPath = Join-Path $repoRoot 'build/bin/tyfpcode-debugadapter.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $debugAdapterPath -PathType Leaf) -Message "the debug adapter binary is missing: $debugAdapterPath"
+    Write-Output 'Smoke build: the debug adapter binary is present.'
+
+    $debugAdapterSelfTest = Invoke-TyFPCodeDetachedProcess -FilePath $debugAdapterPath -WorkDirectory $smokeRoot -Arguments @('--selftest')
+    Assert-TyFPCodeSmoke -Condition ($debugAdapterSelfTest.ExitCode -eq 0) -Message "the debug adapter self-test exited with code $($debugAdapterSelfTest.ExitCode)"
+    Assert-TyFPCodeSmoke -Condition ($debugAdapterSelfTest.Text -match 'tyfpcode-debug 1') -Message "the debug adapter names no protocol line: $($debugAdapterSelfTest.Text)"
+    Assert-TyFPCodeSmoke -Condition ($debugAdapterSelfTest.Text -match 'stub backend linked') -Message "the debug adapter names no stub backend: $($debugAdapterSelfTest.Text)"
+    Write-Output 'Smoke debug: the adapter self-test names its protocol with the stub backend.'
+
+    $debugLeaks = @()
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+        $productText = Get-Content -Raw -LiteralPath $productFile.FullName
+        $codeWithoutStrings = $productText -replace "'(''|[^'])*'", ''
+        if ($codeWithoutStrings -match 'tyfpcode\.debugadapter\.engine|FpDebug|GDBMI|DbgInfo') {
+            $debugLeaks += $productFile.FullName
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($debugLeaks.Count -eq 0) -Message ("Debugger backend units must stay inside worker/: " + ($debugLeaks -join ', '))
+    Write-Output 'Smoke boundary: no unit under src/ or app/ names a debugger backend.'
+
+    $debugApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    Assert-TyFPCodeSmoke -Condition ($debugApplicationText -match '\.\./src/debug') -Message 'the application project does not see src/debug'
+    Assert-TyFPCodeSmoke -Condition ($debugApplicationText -notmatch '\.\./worker') -Message 'the application project must never see worker/'
+    Write-Output 'Smoke boundary: the application sees src/debug and never worker/.'
+
+    $debugProtocolText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/debug/tyfpcode.debug.protocol.pas')
+    Assert-TyFPCodeSmoke -Condition ($debugProtocolText -match 'TyDebugFrameInlineLimit = 4096') -Message 'the Ruling 130 inline limit is missing'
+    Assert-TyFPCodeSmoke -Condition ($debugProtocolText -match 'stale StopEpoch') -Message 'the Stop Epoch stale check the mutation removes is missing'
+    Write-Output 'Smoke debug: the protocol locks the 4096-byte inline limit and the epoch stale check.'
+
+    $debugSessionText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/debug/tyfpcode.debug.session.pas')
+    Assert-TyFPCodeSmoke -Condition ($debugSessionText -match 'Inc\(FStopEpoch\)') -Message 'the Stop Epoch bump the mutation removes is missing'
+    Write-Output 'Smoke debug: the session Stop Epoch bump is present.'
+
+    $debugBreakpointText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/debug/tyfpcode.debug.breakpoints.pas')
+    Assert-TyFPCodeSmoke -Condition ($debugBreakpointText -match 'IndexOfBinding') -Message 'the two-session binding split the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($debugBreakpointText -match 'BreakpointId') -Message 'the breakpoint identity half of the binding split is missing'
+    Assert-TyFPCodeSmoke -Condition ($debugBreakpointText -match 'SessionId') -Message 'the session identity half of the binding split is missing'
+    Write-Output 'Smoke debug: the per-session breakpoint binding split is present.'
+
+    $debugMapText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/debug/tyfpcode.debug.sourcemap.pas')
+    Assert-TyFPCodeSmoke -Condition ($debugMapText -match 'dsmChanged') -Message 'the changed marking the mutation removes is missing'
+    Write-Output 'Smoke debug: the changed-source marking is present.'
+
+    $debugAdapterText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/debug/tyfpcode.debug.adapter.pas')
+    Assert-TyFPCodeSmoke -Condition ($debugAdapterText -match 'before send') -Message 'the capability pre-send check the mutation removes is missing'
+    Write-Output 'Smoke debug: the capability pre-send check is present.'
+
+    $debugHealthText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/debug/tyfpcode.debug.health.pas')
+    Assert-TyFPCodeSmoke -Condition ($debugHealthText -match 'verify-symbols') -Message 'the symbol verification step the mutation removes is missing'
+    Write-Output 'Smoke debug: the launch symbol verification is present.'
+
+    $debugViewText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ui/tyfpcode.ui.debugview.pas')
+    Assert-TyFPCodeSmoke -Condition ($debugViewText -match 'stale StopEpoch') -Message 'the view epoch guard the mutation removes is missing'
+    Write-Output 'Smoke debug: the view epoch guard is present.'
+
+    Assert-TyFPCodeSmoke -Condition ($debugHealthText -match 'no global debugger|no debugger object' -or $debugSessionText -match 'TTyDebugSessionManager') -Message 'the Ruling 129 session manager is missing'
+    Write-Output 'Smoke debug: the session manager owns selection with no global debugger.'
+
+    $debugMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    Assert-TyFPCodeSmoke -Condition ($debugMainFormText -match 'DebugNoteStopped') -Message 'the stopped wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($debugMainFormText -match 'DebugTryAcceptResult') -Message 'the late-result guard wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($debugMainFormText -match 'DebugEvaluate') -Message 'the evaluation refusal wiring is missing'
+    Write-Output 'Smoke debug: the stopped, late-result and evaluation wiring are present.'
+
+    foreach ($debugSuite in @(
+        'TDebugProtocolTests',
+        'TDebugBreakpointsTests',
+        'TDebugSessionTests',
+        'TDebugSourceMapTests',
+        'TDebugAdapterTests',
+        'TDebugHealthTests')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($debugSuite)) -Message "the debug corpus never ran: $debugSuite"
+    }
+    Write-Output 'Smoke debug: every suite from test_debugprotocol through test_debughealth ran.'
+
+    foreach ($debugCase in @(
+        'RequestRoundTripsWithEpochIdentity',
+        'StaleEpochRefusesByName',
+        'UnknownVerbRefusesNamingTheVerb',
+        'LargePayloadRequiresFileReference',
+        'PersistentDefinitionSurvivesBinding',
+        'OneBreakpointBindsDifferentlyInTwoSessions',
+        'EphemeralRunToCursorLeavesNoPersistentEntry',
+        'UnsupportedBindingNamesTheCapability',
+        'WatchDefinitionsPersistWhileValuesStayOut',
+        'StopBumpsEpochAndRetiresOldHandles',
+        'LateResultFromPriorEpochDiscards',
+        'AdapterCrashKeepsEventsWithFateNamed',
+        'SecondSessionNeverRepaintsFirst',
+        'IdenticalHashMapsExactly',
+        'ChangedSourceMarksVisibly',
+        'UnreliableSourceOpensTheSnapshot',
+        'BreakpointAfterChangeStaysPending',
+        'UnsupportedCapabilityRefusesBeforeSend',
+        'StaleEpochAnswerDiscards',
+        'AdapterCrashSurfacesFate',
+        'MissingSymbolsRefuseNamingTheRepair',
+        'IncompatibleAdapterRefusesNamingTheLimitation',
+        'HealthyAdapterSelectsByHealth',
+        'DebugStopRendersLocationPlusStackPlusLocals',
+        'DebugLateEpochNeverRepaints',
+        'DebugConsoleEvaluationWithCallsRefuses')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($debugCase)) -Message "the debug corpus never ran: $debugCase"
+    }
+    Write-Output 'Smoke debug: the protocol, registry, epoch, mapping, adapter, health and projection corpora all ran.'
+
+    $testAdapterPath = Join-Path $repoRoot 'build/bin/tyfpcode-testadapter.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $testAdapterPath -PathType Leaf) -Message "the test adapter binary is missing: $testAdapterPath"
+    Write-Output 'Smoke build: the test adapter binary is present.'
+
+    $testAdapterSelfTest = Invoke-TyFPCodeDetachedProcess -FilePath $testAdapterPath -WorkDirectory $smokeRoot -Arguments @('--selftest')
+    Assert-TyFPCodeSmoke -Condition ($testAdapterSelfTest.ExitCode -eq 0) -Message "the test adapter self-test exited with code $($testAdapterSelfTest.ExitCode)"
+    Assert-TyFPCodeSmoke -Condition ($testAdapterSelfTest.Text -match 'tyfpcode-test 1') -Message "the test adapter names no protocol line: $($testAdapterSelfTest.Text)"
+    Assert-TyFPCodeSmoke -Condition ($testAdapterSelfTest.Text -match 'stub provider linked') -Message "the test adapter names no stub provider: $($testAdapterSelfTest.Text)"
+    Write-Output 'Smoke test: the adapter self-test names its protocol with the stub provider.'
+
+    $testProviderLeaks = @()
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+        $productText = Get-Content -Raw -LiteralPath $productFile.FullName
+        $codeWithoutStrings = $productText -replace "'(''|[^'])*'", ''
+        if ($codeWithoutStrings -match 'tyfpcode\.testadapter\.engine|TyTestBridge|FPCUnit.*Provider|TTestCase.*Provider') {
+            $testProviderLeaks += $productFile.FullName
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($testProviderLeaks.Count -eq 0) -Message ("Test provider units must stay inside worker/: " + ($testProviderLeaks -join ', '))
+    Write-Output 'Smoke boundary: no unit under src/ or app/ names a test provider.'
+
+    $testApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    Assert-TyFPCodeSmoke -Condition ($testApplicationText -match '\.\./src/test') -Message 'the application project does not see src/test'
+    Assert-TyFPCodeSmoke -Condition ($testApplicationText -notmatch '\.\./worker') -Message 'the application project must never see worker/'
+    Write-Output 'Smoke boundary: the application sees src/test and never worker/.'
+
+    $testCatalogText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/test/tyfpcode.test.catalog.pas')
+    Assert-TyFPCodeSmoke -Condition ($testCatalogText -match 'has no variant and was refused') -Message 'the Ruling 132 variant isolation the mutation removes is missing'
+    Write-Output 'Smoke test: the catalog owns identity with variant isolation.'
+
+    $testDiscoveryText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/test/tyfpcode.test.discovery.pas')
+    Assert-TyFPCodeSmoke -Condition ($testDiscoveryText -match 'Provisional := True') -Message 'the Ruling 133 provisional proposal the mutation removes is missing'
+    Write-Output 'Smoke test: static discovery only proposes provisional entries.'
+
+    $testAdapterText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/test/tyfpcode.test.adapter.pas')
+    Assert-TyFPCodeSmoke -Condition ($testAdapterText -match 'before send') -Message 'the Ruling 134 process-seam pre-send check the mutation removes is missing'
+    Write-Output 'Smoke test: the adapter stays behind the process seam.'
+
+    $testRunText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/test/tyfpcode.test.run.pas')
+    Assert-TyFPCodeSmoke -Condition ($testRunText -match 'trsCancelled') -Message 'the run cancellation state the mutation removes is missing'
+    Write-Output 'Smoke test: the run keeps cancellation with retained partials.'
+
+    $testViewText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ui/tyfpcode.ui.testview.pas')
+    Assert-TyFPCodeSmoke -Condition ($testViewText -match 'stale') -Message 'the explorer stale marking the mutation removes is missing'
+    Write-Output 'Smoke test: the explorer marks stale without erasing history.'
+
+    $testDebugLinkText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/test/tyfpcode.test.debuglink.pas')
+    Assert-TyFPCodeSmoke -Condition ($testDebugLinkText -match 'only the suite scope is selectable') -Message 'the honest debug-scope text the mutation removes is missing'
+    Write-Output 'Smoke test: the debug link states its honest scope.'
+
+    $testHistoryText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/test/tyfpcode.test.history.pas')
+    Assert-TyFPCodeSmoke -Condition ($testHistoryText -match 'IsProvenStable') -Message 'the flaky-evidence check the mutation removes is missing'
+    Write-Output 'Smoke test: one pass after retry never proves stable.'
+
+    $testCoverageText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/test/tyfpcode.test.coverage.pas')
+    Assert-TyFPCodeSmoke -Condition ($testCoverageText -match 'without merging') -Message 'the cross-context merge refusal the mutation removes is missing'
+    Write-Output 'Smoke test: coverage refuses cross-context merge.'
+
+    $testMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    Assert-TyFPCodeSmoke -Condition ($testMainFormText -match 'TestNoteRun') -Message 'the test run wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($testMainFormText -match 'TestApplyFilter') -Message 'the test filter wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($testMainFormText -match 'TestNoteSourceChanged') -Message 'the stale-mark wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($testMainFormText -match 'TestDebugLink') -Message 'the debug-link wiring is missing'
+    Write-Output 'Smoke test: the run, filter, stale and debug-link wiring are present.'
+
+    foreach ($testSuite in @(
+        'TTestCatalogTests',
+        'TTestDiscoveryTests',
+        'TTestAdapterTests',
+        'TTestRunTests',
+        'TTestDebugLinkTests',
+        'TTestHistoryTests',
+        'TTestCoverageTests')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($testSuite)) -Message "the test corpus never ran: $testSuite"
+    }
+    Write-Output 'Smoke test: every suite from test_testcatalog through test_testcoverage ran.'
+
+    foreach ($testCase in @(
+        'SameTestUnderTwoContextsKeepsTwoVariants',
+        'ResultOnOneVariantNeverTouchesTheOther',
+        'StableIdLookupFindsByName',
+        'UnknownIdRefusesByName',
+        'StaticProposesProvisionalWithNoResult',
+        'RuntimeConfirmMarksConfirmed',
+        'StaleEntriesAreRemoved',
+        'RenamedMethodCorrectsIdentity',
+        'ListParsesToCatalogEntries',
+        'SelectedRunReturnsOnlySelectedStates',
+        'CrashKeepsCompletedResults',
+        'CancelRetainsCompletedPlusPartial',
+        'FailedOnlyRerunSelectsFailures',
+        'TimeoutMarksTimeoutWithoutLosingPriorPasses',
+        'TestRunRendersGroupedResults',
+        'TestFilterNarrowsByState',
+        'TestStaleMarksAfterEdit',
+        'TestDebugLinkKeepsRunningTestWhileStopped',
+        'LinkKeepsTestWhileStopped',
+        'LargerScopeStatesActualScope',
+        'DebugIntentCarriesTestPlusArtifactPlusScope',
+        'DebugProfileCarriesArtifactAndSelection',
+        'UnlinkClearsLink',
+        'HistoryAccumulatesWithoutErasing',
+        'OnePassAfterRetryNeverProvesStable',
+        'StableHistoryProvesStable',
+        'CoverageBindsToItsRun',
+        'CrossContextMergeRefuses',
+        'SameContextMergeCopies')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($testCase)) -Message "the test corpus never ran: $testCase"
+    }
+    Write-Output 'Smoke test: the catalog, discovery, adapter, run, explorer, debug-link, history and coverage corpora all ran.'
+
+    $diagCollectorPath = Join-Path $repoRoot 'build/bin/tyfpcode-diagcollector.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $diagCollectorPath -PathType Leaf) -Message "the diagnostics collector binary is missing: $diagCollectorPath"
+    Write-Output 'Smoke build: the diagnostics collector binary is present.'
+
+    $diagCollectorSelfTest = Invoke-TyFPCodeDetachedProcess -FilePath $diagCollectorPath -WorkDirectory $smokeRoot -Arguments @('--selftest')
+    Assert-TyFPCodeSmoke -Condition ($diagCollectorSelfTest.ExitCode -eq 0) -Message "the diagnostics collector self-test exited with code $($diagCollectorSelfTest.ExitCode)"
+    Assert-TyFPCodeSmoke -Condition ($diagCollectorSelfTest.Text -match 'tyfpcode-diag 1') -Message "the diagnostics collector names no protocol line: $($diagCollectorSelfTest.Text)"
+    Assert-TyFPCodeSmoke -Condition ($diagCollectorSelfTest.Text -match 'sampling stub linked') -Message "the diagnostics collector names no sampling stub: $($diagCollectorSelfTest.Text)"
+    Write-Output 'Smoke diag: the collector self-test names its protocol with the sampling stub.'
+
+    $diagProviderLeaks = @()
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+        $productText = Get-Content -Raw -LiteralPath $productFile.FullName
+        $codeWithoutStrings = $productText -replace "'(''|[^'])*'", ''
+        if ($codeWithoutStrings -match 'tyfpcode\.diagcollector\.engine|TTyDiagCollectorEngine') {
+            $diagProviderLeaks += $productFile.FullName
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($diagProviderLeaks.Count -eq 0) -Message ("Diagnostics provider units must stay inside worker/: " + ($diagProviderLeaks -join ', '))
+    Write-Output 'Smoke boundary: no unit under src/ or app/ names a diagnostics provider.'
+
+    $diagApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    Assert-TyFPCodeSmoke -Condition ($diagApplicationText -match '\.\./src/diag') -Message 'the application project does not see src/diag'
+    Assert-TyFPCodeSmoke -Condition ($diagApplicationText -notmatch '\.\./worker') -Message 'the application project must never see worker/'
+    Write-Output 'Smoke boundary: the application sees src/diag and never worker/.'
+
+    $diagSessionText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/diag/tyfpcode.diag.session.pas')
+    Assert-TyFPCodeSmoke -Condition ($diagSessionText -match 'StopCollection') -Message 'the Ruling 135 stop distinction is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagSessionText -match 'TerminateProgram') -Message 'the Ruling 135 terminate distinction is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagSessionText -match 'TargetAlive') -Message 'the attach-target liveness the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagSessionText -match 'CollectorFinalized') -Message 'the collector-finalized separation the mutation removes is missing'
+    Write-Output 'Smoke diag: the session keeps stop versus terminate with attach liveness and collector separation.'
+
+    $diagCollectorUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/diag/tyfpcode.diag.collector.pas')
+    Assert-TyFPCodeSmoke -Condition ($diagCollectorUnitText -match 'FMaxBytes') -Message 'the Ruling 137 byte bound the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagCollectorUnitText -match 'FMaxEvents') -Message 'the Ruling 137 event bound is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagCollectorUnitText -match 'DroppedBytes') -Message 'the bounded-drop count is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagCollectorUnitText -match 'ITyProcessFactory') -Message 'the collector process seam is missing'
+    Write-Output 'Smoke diag: the collector seam carries bounded bytes plus events with drop counts.'
+
+    $diagHeapText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/diag/tyfpcode.diag.heaptrc.pas')
+    Assert-TyFPCodeSmoke -Condition ($diagHeapText -match 'ClaimsObjectGraph') -Message 'the Ruling 136 meaning check the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagHeapText -match 'leak-report') -Message 'the leak measurement class is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagHeapText -match 'GrowthBytes') -Message 'the growth separation is missing'
+    Write-Output 'Smoke diag: HeapTrc keeps growth apart from leaks with its own class.'
+
+    $diagSymbolText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/diag/tyfpcode.diag.symbol.pas')
+    Assert-TyFPCodeSmoke -Condition ($diagSymbolText -match 'dlsExact') -Message 'the exact state the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagSymbolText -match 'dlsSourceChanged') -Message 'the changed-source marking is missing'
+    Write-Output 'Smoke diag: symbol mapping keeps exact versus changed with snapshots.'
+
+    $diagImportText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/diag/tyfpcode.diag.import.pas')
+    Assert-TyFPCodeSmoke -Condition ($diagImportText -match 'gprof') -Message 'the gprof provenance is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagImportText -match 'callgrind') -Message 'the callgrind family separation is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagImportText -match 'crash') -Message 'the crash import is missing'
+    Write-Output 'Smoke diag: gprof plus callgrind plus crash imports keep provenance.'
+
+    $diagViewText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ui/tyfpcode.ui.diagview.pas')
+    Assert-TyFPCodeSmoke -Condition ($diagViewText -match 'Loss:') -Message 'the loss row the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagViewText -match 'CollectorLog') -Message 'the collector channel separation is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagViewText -match 'ProgramOutput') -Message 'the program channel separation is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagViewText -match 'AnalysisLog') -Message 'the analysis channel separation is missing'
+    Write-Output 'Smoke diag: the view keeps loss visible with three separate channels.'
+
+    $diagArtifactText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/diag/tyfpcode.diag.artifact.pas')
+    Assert-TyFPCodeSmoke -Condition ($diagArtifactText -match 'metric mismatch') -Message 'the comparison guard the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagArtifactText -match 'redacted') -Message 'the bundle redaction is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagArtifactText -match 'noise warns') -Message 'the noise warning is missing'
+    Write-Output 'Smoke diag: the artifact bundle redacts with guarded noisy comparison.'
+
+    $diagMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    Assert-TyFPCodeSmoke -Condition ($diagMainFormText -match 'DiagRenderSummary') -Message 'the summary wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagMainFormText -match 'DiagRenderLeak') -Message 'the leak wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($diagMainFormText -match 'DiagNoteCollectorLog') -Message 'the collector channel wiring is missing'
+    Write-Output 'Smoke diag: the summary, leak and channel wiring are present.'
+
+    foreach ($diagSuite in @(
+        'TDiagSessionTests',
+        'TDiagProfileTests',
+        'TDiagCollectorTests',
+        'TDiagHeapTrcTests',
+        'TDiagSymbolTests',
+        'TDiagImportTests',
+        'TDiagArtifactTests')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($diagSuite)) -Message "the diagnostics corpus never ran: $diagSuite"
+    }
+    Write-Output 'Smoke diag: every suite from test_diagsession through test_diagartifact ran.'
+
+    foreach ($diagCase in @(
+        'LaunchReachesCompletedWithEventsKept',
+        'AttachStopKeepsTargetAlive',
+        'CollectorCrashKeepsPartialData',
+        'TargetExitNeverImpliesCollectorSuccess',
+        'OverlayDerivesWithoutTouchingProject',
+        'MissingToolRefusesNamingRequirement',
+        'HealthyCollectorSelectsByHealth',
+        'BoundedStorageDropsWithCountsKept',
+        'PausePlusResumeKeepsMarks',
+        'CrashKeepsFinalizedPartials',
+        'LeakGroupsMergeEqualStacks',
+        'InvalidFreeMapsToSourceSpan',
+        'UnfreedBlocksNeverClaimObjectGraph',
+        'IdenticalHashMapsExactly',
+        'ChangedSourceMarksWithSnapshot',
+        'GprofKeepsProvenanceWithoutThreads',
+        'CrashKeepsStacksWithModules',
+        'DiagSummaryRendersFunctionsPlusHotPath',
+        'DiagLeakRendersGroupPlusSourceSpan',
+        'DiagLostEventsRenderVisibly',
+        'ExportKeepsNativeWithInventoryPlusRedaction',
+        'IncompatibleMetricsRefuseNamingMismatch',
+        'NoisyComparisonWarnsWithoutAsserting')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($diagCase)) -Message "the diagnostics corpus never ran: $diagCase"
+    }
+    Write-Output 'Smoke diag: the session, profile, collector, heaptrc, symbol, projection and artifact corpora all ran.'
+
+    $extDemoPath = Join-Path $repoRoot 'build/bin/tyfpcode-extdemo.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $extDemoPath -PathType Leaf) -Message "the extension demo binary is missing: $extDemoPath"
+    Write-Output 'Smoke build: the extension demo binary is present.'
+
+    $extDemoSelfTest = Invoke-TyFPCodeDetachedProcess -FilePath $extDemoPath -WorkDirectory $smokeRoot -Arguments @('--selftest')
+    Assert-TyFPCodeSmoke -Condition ($extDemoSelfTest.ExitCode -eq 0) -Message "the extension demo self-test exited with code $($extDemoSelfTest.ExitCode)"
+    Assert-TyFPCodeSmoke -Condition ($extDemoSelfTest.Text -match 'tyfpcode-ext 1') -Message "the extension demo names no protocol line: $($extDemoSelfTest.Text)"
+    Assert-TyFPCodeSmoke -Condition ($extDemoSelfTest.Text -match 'demo linked') -Message "the extension demo names no demo: $($extDemoSelfTest.Text)"
+    Write-Output 'Smoke ext: the demo self-test names its protocol with the demo.'
+
+    $extBackendLeaks = @()
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+        $productText = Get-Content -Raw -LiteralPath $productFile.FullName
+        $codeWithoutStrings = $productText -replace "'(''|[^'])*'", ''
+        if ($codeWithoutStrings -match 'tyfpcode\.extdemo\.engine|TTyExtDemoEngine') {
+            $extBackendLeaks += $productFile.FullName
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($extBackendLeaks.Count -eq 0) -Message ("Extension backend units must stay inside worker/: " + ($extBackendLeaks -join ', '))
+    Write-Output 'Smoke boundary: no unit under src/ or app/ names an extension backend.'
+
+    $extApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    Assert-TyFPCodeSmoke -Condition ($extApplicationText -match '\.\./src/ext') -Message 'the application project does not see src/ext'
+    Assert-TyFPCodeSmoke -Condition ($extApplicationText -notmatch '\.\./worker') -Message 'the application project must never see worker/'
+    Write-Output 'Smoke boundary: the application sees src/ext and never worker/.'
+
+    $extManifestText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.manifest.pas')
+    Assert-TyFPCodeSmoke -Condition ($extManifestText -match 'unconditional startup') -Message 'the Ruling 138 startup refusal the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($extManifestText -match 'protocol range') -Message 'the protocol range check is missing'
+    Write-Output 'Smoke ext: the manifest refuses startup and checks ranges.'
+
+    $extProtocolText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.protocol.pas')
+    Assert-TyFPCodeSmoke -Condition ($extProtocolText -match 'stale session') -Message 'the Ruling 140 stale discard the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($extProtocolText -match 'protocol major') -Message 'the major negotiation is missing'
+    Assert-TyFPCodeSmoke -Condition ($extProtocolText -match 'lease:') -Message 'the lease grant is missing'
+    Write-Output 'Smoke ext: the protocol negotiates majors with leases and discards stale.'
+
+    $extHostText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.host.pas')
+    Assert-TyFPCodeSmoke -Condition ($extHostText -match 'exsQuarantined') -Message 'the quarantine bound the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($extHostText -match 'ITyProcessFactory') -Message 'the Ruling 139 process seam is missing'
+    Assert-TyFPCodeSmoke -Condition ($extHostText -match 'DocumentsTouched') -Message 'the document-safety proof is missing'
+    Write-Output 'Smoke ext: the host quarantines with the process seam and clean documents.'
+
+    $extCommandText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.command.pas')
+    Assert-TyFPCodeSmoke -Condition ($extCommandText -match 'deadline') -Message 'the async deadline the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($extCommandText -match 'unavailable') -Message 'the unavailable report is missing'
+    Write-Output 'Smoke ext: commands route async with deadlines and unavailable reports.'
+
+    $extSettingsText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.settings.pas')
+    Assert-TyFPCodeSmoke -Condition ($extSettingsText -match 'secret') -Message 'the secret refusal the mutation removes is missing'
+    Write-Output 'Smoke ext: settings refuse secrets by name.'
+
+    $extProviderText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.provider.pas')
+    Assert-TyFPCodeSmoke -Condition ($extProviderText -match 'generation') -Message 'the lease generation routing is missing'
+    Assert-TyFPCodeSmoke -Condition ($extProviderText -match 'discarded') -Message 'the old-generation discard is missing'
+    Write-Output 'Smoke ext: providers route by lease generation with discards.'
+
+    $extViewText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ui/tyfpcode.ui.extview.pas')
+    Assert-TyFPCodeSmoke -Condition ($extViewText -match 'Unavailable:') -Message 'the unavailable placeholder the mutation removes is missing'
+    Write-Output 'Smoke ext: the view keeps the unavailable placeholder visible.'
+
+    $extTrustText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.trust.pas')
+    Assert-TyFPCodeSmoke -Condition ($extTrustText -match 'generation mismatch') -Message 'the update guard the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($extTrustText -match 'health check') -Message 'the rollback health check is missing'
+    Write-Output 'Smoke ext: trust keeps provenance with guarded rollback.'
+
+    $extMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    Assert-TyFPCodeSmoke -Condition ($extMainFormText -match 'ExtRenderList') -Message 'the list wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($extMainFormText -match 'ExtRenderRemote') -Message 'the remote wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($extMainFormText -match 'ExtRenderUnavailable') -Message 'the unavailable wiring is missing'
+    Write-Output 'Smoke ext: the list, remote and unavailable wiring are present.'
+
+    foreach ($extSuite in @(
+        'TExtManifestTests',
+        'TExtProtocolTests',
+        'TExtHostTests',
+        'TExtCommandTests',
+        'TExtSettingsTests',
+        'TExtProviderTests',
+        'TExtTrustTests')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($extSuite)) -Message "the extension corpus never ran: $extSuite"
+    }
+    Write-Output 'Smoke ext: every suite from test_extmanifest through test_exttrust ran.'
+
+    foreach ($extCase in @(
+        'ValidManifestValidatesWithNamespacedCommands',
+        'UnconditionalStartupRefusesByName',
+        'IncompatibleProtocolRangeRefusesNamingRange',
+        'MatchingMajorsNegotiateWithLease',
+        'MismatchedMajorsRefuseNamingMajor',
+        'StaleSessionAnswersDiscard',
+        'LazyActivationFiresOnlyOnItsCommand',
+        'CrashQuarantinesAfterBoundedRestarts',
+        'DisableStopsRouting',
+        'RegisteredCommandInvokesAndRoutes',
+        'UnknownCommandRefusesByName',
+        'CrashedExtensionReportsUnavailable',
+        'DefaultsApplyUnderNamespacedKeys',
+        'MistypedValuesRefuseNamingKey',
+        'SecretEntriesRefuseWithSecretNamed',
+        'RegistrationRoutesByLeaseGeneration',
+        'OldGenerationAnswersDiscard',
+        'ExtListRendersPhase',
+        'ExtRemoteRendersTextPlusCommand',
+        'ExtCrashedRendersUnavailable',
+        'ProvenanceKeepsHashesWithLicenses',
+        'FailedUpdatesKeepOldRouting',
+        'IncompatibleGenerationsRefuseNamingMismatch')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($extCase)) -Message "the extension corpus never ran: $extCase"
+    }
+    Write-Output 'Smoke ext: the manifest, protocol, host, command, settings, projection, provider and trust corpora all ran.'
+
+    $sdkBackendLeaks = @()
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+        $productText = Get-Content -Raw -LiteralPath $productFile.FullName
+        $codeWithoutStrings = $productText -replace "'(''|[^'])*'", ''
+        if ($codeWithoutStrings -match 'tyfpcode\.extdemo\.engine|TTyExtDemoEngine') {
+            $sdkBackendLeaks += $productFile.FullName
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($sdkBackendLeaks.Count -eq 0) -Message ("Extension backend units must stay inside worker/: " + ($sdkBackendLeaks -join ', '))
+    Write-Output 'Smoke boundary: no unit under src/ or app/ names an extension backend.'
+
+    Assert-TyFPCodeSmoke -Condition ($extApplicationText -match '\.\./src/ext') -Message 'the application project does not see src/ext'
+    Assert-TyFPCodeSmoke -Condition ($extApplicationText -notmatch '\.\./worker') -Message 'the application project must never see worker/'
+    Write-Output 'Smoke boundary: the application sees src/ext and never worker/.'
+
+    $sdkWorkerPrograms = @(Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Filter '*sdk*' -File)
+    Assert-TyFPCodeSmoke -Condition ($sdkWorkerPrograms.Count -eq 0) -Message ("no new worker program belongs in this row: " + (($sdkWorkerPrograms | ForEach-Object { $_.Name }) -join ', '))
+    Write-Output 'Smoke boundary: the demo stays the only extension program with no new worker.'
+
+    $sdkTemplateText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.sdktemplate.pas')
+    Assert-TyFPCodeSmoke -Condition ($sdkTemplateText -match 'rolled back') -Message 'the Ruling 141 rollback the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($sdkTemplateText -match 'PlanCount') -Message 'the Ruling 141 staged plan is missing'
+    Write-Output 'Smoke sdk: the template stages a plan with rollback.'
+
+    $sdkBindingsText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.bindings.pas')
+    Assert-TyFPCodeSmoke -Condition ($sdkBindingsText -match 'HELLO') -Message 'the Ruling 142 hello line the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($sdkBindingsText -match 'LEASE') -Message 'the Ruling 142 lease line the mutation removes is missing'
+    Write-Output 'Smoke sdk: bindings emit generated text with hello plus lease.'
+
+    $sdkDevProfileText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.devprofile.pas')
+    Assert-TyFPCodeSmoke -Condition ($sdkDevProfileText -match 'escapes and was refused') -Message 'the Ruling 143 escape refusal the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($sdkDevProfileText -match 'IsWithin') -Message 'the Ruling 143 path-root isolation is missing'
+    Write-Output 'Smoke sdk: the dev profile isolates by path root with escape refusal.'
+
+    $sdkSelfHostText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.selfhost.pas')
+    Assert-TyFPCodeSmoke -Condition ($sdkSelfHostText -match 'is not positive and was refused') -Message 'the pid refusal the mutation removes is missing'
+    Write-Output 'Smoke sdk: self-host descriptors refuse empty demo plus non-positive pid.'
+
+    $sdkInspectorText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.inspector.pas')
+    Assert-TyFPCodeSmoke -Condition ($sdkInspectorText -match '\*\*\*') -Message 'the redaction the mutation removes is missing'
+    Write-Output 'Smoke sdk: the inspector redacts secrets visibly.'
+
+    $sdkMockText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.mockbroker.pas')
+    Assert-TyFPCodeSmoke -Condition ($sdkMockText -match 'HELLO-ACK') -Message 'the deterministic mock hello is missing'
+    Write-Output 'Smoke sdk: the mock broker answers deterministically.'
+
+    $sdkContractText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ext/tyfpcode.ext.contract.pas')
+    Assert-TyFPCodeSmoke -Condition ($sdkContractText -match 'downgrade') -Message 'the contract downgrade check is missing'
+    Assert-TyFPCodeSmoke -Condition ($sdkContractText -match 'warnings only') -Message 'the contract warn-instead-of-proving verdict is missing'
+    Write-Output 'Smoke sdk: the contract warns instead of proving.'
+
+    $sdkViewText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ui/tyfpcode.ui.extsdkview.pas')
+    Assert-TyFPCodeSmoke -Condition ($sdkViewText -match 'SDK scaffold') -Message 'the scaffold projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($sdkViewText -match 'SDK bindings') -Message 'the bindings preview projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($sdkViewText -match 'SDK trace') -Message 'the redacted trace projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($sdkViewText -match 'SDK contract') -Message 'the contract verdict projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($sdkViewText -match '\*\*\*') -Message 'the view redaction the mutation removes is missing'
+    Write-Output 'Smoke sdk: the workbench projections reuse the output host with redaction.'
+
+    $sdkMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    Assert-TyFPCodeSmoke -Condition ($sdkMainFormText -match 'SdkRenderScaffold') -Message 'the scaffold wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($sdkMainFormText -match 'SdkRenderBindings') -Message 'the bindings wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($sdkMainFormText -match 'SdkRenderDevRoots') -Message 'the dev-roots wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($sdkMainFormText -match 'SdkRenderTrace') -Message 'the trace wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($sdkMainFormText -match 'SdkRenderContract') -Message 'the contract wiring is missing'
+    Write-Output 'Smoke sdk: the scaffold, bindings, dev-roots, trace and contract wiring are present.'
+
+    foreach ($sdkSuite in @(
+        'TExtSdkTemplateTests',
+        'TExtBindingsTests',
+        'TExtDevProfileTests',
+        'TExtSelfHostTests',
+        'TExtInspectorTests',
+        'TExtMockBrokerTests',
+        'TExtContractTests',
+        'TMainFormViewsTests')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($sdkSuite)) -Message "the sdk corpus never ran: $sdkSuite"
+    }
+    Write-Output 'Smoke sdk: every suite from test_extsdktemplate through test_extcontract ran.'
+
+    foreach ($sdkCase in @(
+        'ScaffoldStagesThreeFilesWithNamespacedUnit',
+        'CommitWritesStagedFiles',
+        'LateFailureRollsBackToIdenticalBytes',
+        'GeneratedTextNamesUnitPlusHelloPlusLeasePlusCommand',
+        'DeterministicRerunIsByteIdentical',
+        'RootsStayUnderTheDevRoot',
+        'EscapeRefusesByName',
+        'NormalProfileStaysUntouched',
+        'LaunchDescriptorCarriesDemoPlusProfilePlusSession',
+        'AttachDescriptorCarriesPid',
+        'InvalidDescriptorsRefuseByName',
+        'TraceRecordsHelloPlusLease',
+        'SessionFilterNarrows',
+        'SecretsRedactVisibly',
+        'MockAnswersDeterministically',
+        'ContractPassesOnTheMockWithEveryCheckNamed',
+        'DowngradeRefusalNamesTheMajor',
+        'SdkScaffoldRendersPlanRows',
+        'SdkBindingsRenderUnitPreview',
+        'SdkDevRootsRenderUnderRoot',
+        'SdkTraceRendersRedacted',
+        'SdkContractRendersVerdicts')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($sdkCase)) -Message "the sdk corpus never ran: $sdkCase"
+    }
+    Write-Output 'Smoke sdk: the template, bindings, devprofile, selfhost, inspector, mock, contract and projection corpora all ran.'
+
+    $cliPath = Join-Path $repoRoot 'build/bin/tyfpcode-cli.exe'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $cliPath -PathType Leaf) -Message "the cli binary is missing: $cliPath"
+    Write-Output 'Smoke build: the cli binary is present.'
+
+    $cliSelfTest = Invoke-TyFPCodeDetachedProcess -FilePath $cliPath -WorkDirectory $smokeRoot -Arguments @('--selftest')
+    Assert-TyFPCodeSmoke -Condition ($cliSelfTest.ExitCode -eq 0) -Message "the cli self-test exited with code $($cliSelfTest.ExitCode)"
+    Assert-TyFPCodeSmoke -Condition ($cliSelfTest.Text -match 'tyfpcode-cli 1') -Message "the cli names no protocol line: $($cliSelfTest.Text)"
+    Assert-TyFPCodeSmoke -Condition ($cliSelfTest.Text -match 'headless linked') -Message "the cli names no headless proof: $($cliSelfTest.Text)"
+    Write-Output 'Smoke ops: the cli self-test names its protocol headlessly.'
+
+    $cliDoctor = Invoke-TyFPCodeDetachedProcess -FilePath $cliPath -WorkDirectory $smokeRoot -Arguments @('doctor', '--json')
+    Assert-TyFPCodeSmoke -Condition ($cliDoctor.ExitCode -eq 0) -Message "the cli doctor exited with code $($cliDoctor.ExitCode)"
+    Assert-TyFPCodeSmoke -Condition ($cliDoctor.Text -match '"status":"ok"') -Message "the cli doctor names no json ok: $($cliDoctor.Text)"
+    Write-Output 'Smoke ops: the cli doctor answers json headlessly.'
+
+    $cliGates = Invoke-TyFPCodeDetachedProcess -FilePath $cliPath -WorkDirectory $smokeRoot -Arguments @('gates', '--json')
+    Assert-TyFPCodeSmoke -Condition ($cliGates.ExitCode -eq 0) -Message "the cli gates exited with code $($cliGates.ExitCode)"
+    Assert-TyFPCodeSmoke -Condition ($cliGates.Text -match '"v":1') -Message "the cli gates names no versioned envelope: $($cliGates.Text)"
+    Assert-TyFPCodeSmoke -Condition ($cliGates.Text -match '"command":"gates"') -Message "the cli gates names no command: $($cliGates.Text)"
+    Write-Output 'Smoke harden: the cli gates answers json headlessly.'
+
+    $cliLeaks = @()
+    foreach ($cliFile in (Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Filter 'tyfpcode.cli.*' -File | Where-Object { $_.Extension -in @('.pas', '.lpr') })) {
+        $cliText = Get-Content -Raw -LiteralPath $cliFile.FullName
+        $codeWithoutStrings = $cliText -replace "'(''|[^'])*'", ''
+        if ($codeWithoutStrings -match 'Forms|Controls|Graphics|Dialogs|ATSynEdit|tyControls|TTyForm|TATSynEdit') {
+            $cliLeaks += $cliFile.FullName
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($cliLeaks.Count -eq 0) -Message ("CLI must stay headless with no GUI: " + ($cliLeaks -join ', '))
+    Write-Output 'Smoke boundary: the cli links no GUI unit.'
+
+    $opsApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    Assert-TyFPCodeSmoke -Condition ($opsApplicationText -match '\.\./src/ops') -Message 'the application project does not see src/ops'
+    Assert-TyFPCodeSmoke -Condition ($opsApplicationText -notmatch 'tyfpcode\.cli\.engine') -Message 'the application must never link the cli engine'
+    Write-Output 'Smoke boundary: the application sees src/ops and never the cli engine.'
+
+    $cliPrograms = @(Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Filter 'tyfpcode.cli.*' -File)
+    Assert-TyFPCodeSmoke -Condition ($cliPrograms.Count -eq 3) -Message ("the cli ships as exactly lpr plus lpi plus engine: " + ($cliPrograms.Count))
+    Write-Output 'Smoke boundary: tyfpcode-cli is the one new worker program.'
+
+    $opsAssetsText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.assets.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsAssetsText -match 'health check') -Message 'the Ruling 144 health check the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsAssetsText -match 'mismatch') -Message 'the Ruling 144 generation mismatch is missing'
+    Write-Output 'Smoke ops: assets stage plus verify plus atomic with rollback.'
+
+    $opsToolchainsText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.toolchains.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsToolchainsText -match 'repairable') -Message 'the repairable candidate the mutation removes is missing'
+    Write-Output 'Smoke ops: toolchains keep side-by-side identities with repairable candidates.'
+
+    $opsBrokerText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.broker.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsBrokerText -match 'belongs to') -Message 'the Ruling 145 single-owner refusal the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsBrokerText -match 'stale') -Message 'the stale expiry is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsBrokerText -match 'isolated mode') -Message 'the isolated start is missing'
+    Write-Output 'Smoke ops: the broker routes one owner with stale expiry and isolated start.'
+
+    $opsCliText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'worker/tyfpcode.cli.engine.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsCliText -match '\*\*\*') -Message 'the Ruling 146 redaction the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsCliText -match 'was refused') -Message 'the headless refusal is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsCliText -match '"v":1') -Message 'the versioned CLI JSON envelope is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsCliText -match 'no-interactive instead of waiting') -Message 'the non-interactive refusal the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsCliText -match 'was cancelled') -Message 'the cancellation verdict is missing'
+    Write-Output 'Smoke ops: the cli redacts secrets and refuses without dialogs.'
+
+    $opsProfilesText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.profiles.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsProfilesText -match 'IsWithin') -Message 'the temporary isolation the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsProfilesText -match 'migration') -Message 'the transactional migration is missing'
+    Write-Output 'Smoke ops: profiles isolate temporary with transactional migration.'
+
+    $opsSafetyText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.safety.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsSafetyText -match 'recovery snapshots kept') -Message 'the no-dirty-loss shutdown the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsSafetyText -match 'redacted bundle') -Message 'the redacted bundle is missing'
+    Write-Output 'Smoke ops: safety keeps recovery on timeout with redacted bundles.'
+
+    $opsViewText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ui/tyfpcode.ui.opsview.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsViewText -match 'Operations activation') -Message 'the activation projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsViewText -match 'Operations binding') -Message 'the binding projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsViewText -match 'Operations routing') -Message 'the routing projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsViewText -match 'Operations cli') -Message 'the cli projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsViewText -match 'Operations bundle') -Message 'the bundle projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsViewText -match 'Operations intent') -Message 'the intent projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsViewText -match 'Operations bootstrap') -Message 'the bootstrap projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsViewText -match 'Operations shutdown') -Message 'the shutdown projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsViewText -match 'Operations locale') -Message 'the locale projection is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsViewText -match 'Fallback marker') -Message 'the fallback marker the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsViewText -match '\*\*\*') -Message 'the view redaction the mutation removes is missing'
+    Write-Output 'Smoke ops: the workbench projections reuse the output host with redaction.'
+
+    $opsMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderActivation') -Message 'the activation wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderBinding') -Message 'the binding wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderRouting') -Message 'the routing wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderCli') -Message 'the cli wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderBundle') -Message 'the bundle wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderIntent') -Message 'the intent wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderStages') -Message 'the stages wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderShutdown') -Message 'the shutdown wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderLocale') -Message 'the locale wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderGates') -Message 'the gates wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderBudgets') -Message 'the budgets wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderLicense') -Message 'the license wiring is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'FShutdownReport') -Message 'the close-path shutdown report is missing'
+    Write-Output 'Smoke ops: the activation, binding, routing, cli, bundle, intent, stages, shutdown, locale, gates, budgets and license wiring are present.'
+
+    $opsCmdlineText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.cmdline.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsCmdlineText -match 'conflicting switches') -Message 'the Ruling 147 conflict refusal the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsCmdlineText -match "'--'") -Message 'the operand sealing is missing'
+    Write-Output 'Smoke entry: the command line refuses conflicts and seals operands.'
+
+    $opsBootstrapText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.bootstrap.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsBootstrapText -match 'incompatible state was not consumed') -Message 'the migration gate the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsBootstrapText -match 'stage editable ok') -Message 'the editable stage verdict is missing'
+    Write-Output 'Smoke entry: the bootstrap stages to editable behind the migration gate.'
+
+    $opsShutdownText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.shutdown.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsShutdownText -match 'snapshots kept first') -Message 'the persist-before-ask the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsShutdownText -match 'ownership held') -Message 'the timeout ownership hold is missing'
+    Write-Output 'Smoke entry: the shutdown persists before asking and holds ownership on timeout.'
+
+    $opsLocaleText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.locale.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsLocaleText -match 'en fallback') -Message 'the locale fallback the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsLocaleText -match 'needs a Workbench restart') -Message 'the restart impact display is missing'
+    Write-Output 'Smoke entry: the locale resolves stable ids with fallback and restart impact.'
+
+    $opsGatesText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.releasegates.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsGatesText -match 'unknown blocker') -Message 'the unknown-blocker refusal the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsGatesText -match 'host-crash') -Message 'the release blocker list is missing'
+    Write-Output 'Smoke harden: the release gates name every blocker with refusal.'
+
+    $opsBudgetsText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.budgets.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsBudgetsText -match 'decision record') -Message 'the Ruling 150 decision-record rule the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsBudgetsText -match "'soak'") -Message 'the soak budget is missing'
+    Write-Output 'Smoke harden: the budgets pin thresholds behind a decision record.'
+
+    $opsFaultText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.faultinject.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsFaultText -match 'recovery preserved') -Message 'the timeout recovery the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsFaultText -match 'unknown target') -Message 'the unknown-target refusal is missing'
+    Write-Output 'Smoke harden: fault injection keeps recovery with refusal.'
+
+    $opsDisplayText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.display.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsDisplayText -match 'visible rectangle') -Message 'the recovery clamp the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsDisplayText -match 'TyControls;') -Message 'the Ruling G0-D boundary statement is missing'
+    Write-Output 'Smoke harden: the display recovers geometry with the docking boundary.'
+
+    $opsLicenseText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.license.pas')
+    Assert-TyFPCodeSmoke -Condition ($opsLicenseText -match 'ATFlatControls') -Message 'the locked work the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($opsLicenseText -match 'combined-work conclusion') -Message 'the combined-work conclusion is missing'
+    Write-Output 'Smoke harden: the license table names every locked work with its conclusion.'
+
+    Assert-TyFPCodeSmoke -Condition ($opsCliText -match "'gates'") -Message 'the CLI gates answer is missing'
+    Write-Output 'Smoke harden: the CLI answers gates headlessly.'
+
+    $licenseManifestPath = Join-Path $repoRoot 'docs/licenses/manifest.json'
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $licenseManifestPath -PathType Leaf) -Message "the generated license manifest is missing: $licenseManifestPath"
+    $licenseManifest = Get-Content -Raw -LiteralPath $licenseManifestPath | ConvertFrom-Json
+    Assert-TyFPCodeSmoke -Condition ($licenseManifest.schema -eq 'tyfpcode-license-manifest/v1') -Message 'the license manifest names no schema'
+    $lockedManifestIds = @($licenseManifest.works | ForEach-Object { $_.id })
+    foreach ($lockedWork in @('TyControls', 'ATSynEdit', 'BGRABitmap', 'EncConv', 'ATFlatControls')) {
+        Assert-TyFPCodeSmoke -Condition ($lockedManifestIds -contains $lockedWork) -Message "the license manifest does not cover $lockedWork"
+    }
+    foreach ($manifestBinary in @('tyfpcode.exe', 'tyfpcode-langworker.exe', 'tyfpcode-docworker.exe', 'tyfpcode-designerhost.exe', 'tyfpcode-debugadapter.exe', 'tyfpcode-testadapter.exe', 'tyfpcode-diagcollector.exe', 'tyfpcode-extdemo.exe', 'tyfpcode-cli.exe')) {
+        Assert-TyFPCodeSmoke -Condition ($licenseManifest.binaries -contains $manifestBinary) -Message "the license manifest does not cover $manifestBinary"
+    }
+    Assert-TyFPCodeSmoke -Condition ($licenseManifest.conclusion -match 'combined-work conclusion') -Message 'the license manifest carries no combined-work conclusion'
+    $manifestFingerprint = (Get-FileHash -LiteralPath (Join-Path $repoRoot 'config/dependencies.lock.json') -Algorithm SHA256).Hash.ToLowerInvariant()
+    Assert-TyFPCodeSmoke -Condition ($licenseManifest.dependencyFingerprint -eq $manifestFingerprint) -Message 'the license manifest fingerprint is stale against the lock file'
+    Write-Output 'Smoke harden: the generated manifest covers every locked work and binary.'
+
+    foreach ($opsSuite in @(
+        'TOpsAssetsTests',
+        'TOpsToolchainsTests',
+        'TOpsBrokerTests',
+        'TOpsCliTests',
+        'TOpsProfilesTests',
+        'TOpsSafetyTests',
+        'TOpsCmdlineTests',
+        'TOpsBootstrapTests',
+        'TOpsShutdownTests',
+        'TOpsLocaleTests',
+        'TOpsReleaseGatesTests',
+        'TOpsBudgetsTests',
+        'TOpsFaultInjectTests',
+        'TOpsDisplayTests',
+        'TOpsLicenseTests',
+        'TOpsReleaseCheckTests',
+        'TMainFormViewsTests')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($opsSuite)) -Message "the ops corpus never ran: $opsSuite"
+    }
+    Write-Output 'Smoke ops: every suite from test_opsassets through test_opslicense ran.'
+
+    foreach ($opsCase in @(
+        'StagedActivationFlipsAtomically',
+        'FailedHealthKeepsOldRouting',
+        'IncompatibleGenerationRefusesNamingMismatch',
+        'UpdatingOneToolchainCreatesNewIdentity',
+        'ExistingWorkspaceBindingNeverMovesSilently',
+        'FailedDiscoveryStaysRepairable',
+        'RoutingGrantsOneOwnerPerWorkspace',
+        'StaleRegistrationExpiresByName',
+        'BrokerFailureStillStartsIsolated',
+        'DoctorValidatesWithHeadlessProof',
+        'BuildRunsHeadlessly',
+        'UnknownCommandRefusesByName',
+        'SecretsNeverPrint',
+        'ProvenanceResolvesThroughScopes',
+        'TemporaryProfileNeverTouchesNormal',
+        'MigrationFailureKeepsOldState',
+        'PortablePathsStayRelative',
+        'SafeModesNameOmittedCapabilities',
+        'ShutdownWithTimeoutKeepsRecoveryData',
+        'BundlesRedactSecretsVisibly',
+        'OpsActivationRendersAtomicRows',
+        'OpsBindingRendersExplicitToolchain',
+        'OpsRoutingRendersOwner',
+        'OpsCliRendersJsonPlusHuman',
+        'OpsBundleRendersRedactedManifest',
+        'OperandsCarryGotoLineColumnShape',
+        'ConflictingSwitchesRefuseByName',
+        'DoubleDashSealsSwitchesAsOperands',
+        'HelpNamesTheStableSurface',
+        'StagesCompleteInOrderToEditable',
+        'MalformedSettingsQuarantineWithoutBlockingOpen',
+        'MigrationGateRefusesIncompatibleBeforeConsume',
+        'SnapshotsPrecedeDecisions',
+        'TimeoutKeepsRecoveryWithReport',
+        'OwnershipReleasesAfterSave',
+        'ProjectListAnswers',
+        'TemplateInstantiateAnswers',
+        'InteractiveDemandRefusesUnderNoInteractive',
+        'CancelledCommandReportsCancellation',
+        'IdsResolveInBothLocales',
+        'MissingChineseFallsBackToEnglishVisibly',
+        'LogicKeysNeverLocalize',
+        'LocaleSwitchNamesRestartImpact',
+        'OpsIntentRendersOperands',
+        'OpsStagesRenderVerdicts',
+        'OpsShutdownRendersSummary',
+        'OpsLocaleRendersFallbackVisibly',
+        'BlockersListEveryReleaseRow',
+        'CleanStatePassesWithEvidence',
+        'FailingProbeFailsByName',
+        'UnknownBlockerRefuses',
+        'BudgetsListEveryBudgetRow',
+        'MeasurementsRecordWithVerdicts',
+        'SilentThresholdEditsRefuseByName',
+        'UnknownBudgetRefuses',
+        'InjectedCrashKeepsRecovery',
+        'InjectedTimeoutKeepsRecoveryWithReport',
+        'UnknownTargetRefuses',
+        'OffScreenGeometryRecoversVisibly',
+        'VisibleGeometryStaysPut',
+        'UnknownDockingActionRefuses',
+        'KeyboardCoversEveryRegisteredAction',
+        'LockedWorksListEveryPinnedDependency',
+        'ManifestNamesEveryDeliveredBinary',
+        'StaleManifestRefusesByName',
+        'CombinedConclusionNamesCoreLicense',
+        'GatesAnswer',
+        'OpsGatesRenderVerdicts',
+        'OpsBudgetsRenderThresholds',
+        'OpsLicenseRendersConclusion',
+        'RecordsListAllTwentyTwoRows',
+        'BinariesListAllNinePrograms',
+        'ExternalsResolveToPendingWithOwners',
+        'VerdictNamesEveryPendingItem')) {
+        Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($opsCase)) -Message "the ops corpus never ran: $opsCase"
+    }
+    Write-Output 'Smoke ops: the assets, toolchains, broker, cli, profiles, safety, cmdline, bootstrap, shutdown, locale, gates, budgets, fault, display, license and projection corpora all ran.'
+
+    $releaseCheckText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.releasecheck.pas')
+    Assert-TyFPCodeSmoke -Condition ($releaseCheckText -match 'code-complete on Windows') -Message 'the honest release verdict the mutation removes is missing'
+    Assert-TyFPCodeSmoke -Condition ($releaseCheckText -match 'g0g-signoff') -Message 'the sign-off external gate is missing'
+    Assert-TyFPCodeSmoke -Condition ($releaseCheckText -match 'unix-tier1') -Message 'the unix external gate is missing'
+    Assert-TyFPCodeSmoke -Condition ($releaseCheckText -match 'at-lab') -Message 'the access-lab external gate is missing'
+    Assert-TyFPCodeSmoke -Condition ($releaseCheckText -cnotmatch "'passed'") -Message 'an external gate claims passed, violating Ruling 153'
+    Write-Output 'Smoke release: the checklist names code-complete plus every pending external, never claimed.'
+
+    $ledgerText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'docs/licenses/import-ledger.md')
+    Assert-TyFPCodeSmoke -Condition ($ledgerText -match 'Verification method') -Message 'the import ledger names no verification method'
+    Assert-TyFPCodeSmoke -Condition ($ledgerText -match 'Zero-import statement') -Message 'the import ledger carries no zero-import statement'
+    Write-Output 'Smoke ledger: the zero-import ledger exists with its method (Ruling 154 decision record in plan).'
+
+    foreach ($acceptanceId in @('0.1.0', '0.1.1', '0.1.2', '0.1.3', '0.1.4', '0.1.5', '0.1.6', '0.1.7', '0.1.8', '0.1.9', '0.2.0', '0.2.1', '0.2.2', '0.2.3', '0.3.0', '0.3.1', '0.3.2', '0.4.0', '0.4.1', '0.5.0', '0.5.1', '0.9.0')) {
+        Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath (Join-Path $repoRoot ('docs/acceptance/' + $acceptanceId + '.md')) -PathType Leaf) -Message "the acceptance record is missing: $acceptanceId"
+    }
+    Write-Output 'Smoke release: all 22 acceptance records are present.'
+    Write-Output ''
+    Write-Output "Automated smoke passed for $reportedVersion with $reportedTestCount tests."
+    Write-Output ''
+    Write-Output 'Manual Golden Journey checklist - record evidence in docs/acceptance/0.9.1.md:'
+    Write-Output '   1. the application opens as a TTyForm'
+    Write-Output '   2. an .lpr opens in ATSynEdit'
+    Write-Output '   3. a supported save preserves encoding and line endings'
+    Write-Output '   4. a dirty close offers Save, Discard and Cancel, and each behaves'
+    Write-Output '   5. neither the compiler nor the program freezes the user interface'
+    Write-Output '   6. a broken source yields a diagnostic that navigates to its location'
+    Write-Output '   7. a successful source yields a runnable artifact and its output'
+    Write-Output '   8. Stop waits for observed termination, and a child that ignores termination'
+    Write-Output '      produces an explicit deadline-exceeded report rather than a hang'
+    Write-Output '   9. the application depends on no SynEdit and no tycontrols_dt, and constructs'
+    Write-Output '      exactly three TATSynEdit hosts - the split Code Views (G0-B exit:'
+    Write-Output '      the one-editor assertion TheWorkbenchStillConstructsExactlyOneCodeEditor'
+    Write-Output '      retires here by name, now pinning three editors plus three live views)'
+    Write-Output '  10. the dependency checkouts retain their pre-existing status'
+    Write-Output '  11. NOTICE.md covers every linked work and states the combined-work conclusion'
+    Write-Output '  12. every finding in docs/status/0.9.0-progress.md carries a disposition'
+    Write-Output '  13. the workbench opens into a Start Center that is visible without any action'
+    Write-Output '  14. the Start Center renders only entries that work today, plus Toolchain Health'
+    Write-Output '  15. with no compiler reachable at all, the workbench still opens and a .pas file'
+    Write-Output '      opens, reads and edits'
+    Write-Output '  16. discovery runs in the background; the window never freezes and the Toolchain'
+    Write-Output '      Health row updates by itself'
+    Write-Output '  17. removing lazbuild degrades nothing: Build stays Ready and only the lazbuild'
+    Write-Output '      row reports its absence'
+    Write-Output '  18. Bind Toolchain records the binding, the status bar names it, and it survives a'
+    Write-Output '      restart'
+    Write-Output '  19. several Documents open at once, each switchable from the strip, with the'
+    Write-Output '      dirty marker following the document that is actually dirty'
+    Write-Output '  20. Find shows its bar, finds a literal match, and moves the caret to it'
+    Write-Output '  21. a killed process leaves a Recovery Center row naming the unsaved Document'
+    Write-Output '  22. recovering it fills the editor and leaves it dirty; the file on disk is'
+    Write-Output '      unchanged until the user saves'
+    Write-Output '  23. a Workspace binding overrides the user-level default and survives a restart'
+    Write-Output '  24. opening a file adopts its folder as the Workspace and remembers it as recent'
+    Write-Output '  25. a .lpi opens as a Project and never enters the Document strip'
+    Write-Output '  26. the Project Explorer lists every declared file and marks a missing one'
+    Write-Output '  27. the status bar names the Project and the Build Mode Build will use'
+    Write-Output '  28. Build invokes lazbuild and reports its diagnostics'
+    Write-Output '  29. a diagnostic in a unit that is not open opens it and navigates'
+    Write-Output '  30. a modified project unit is saved before the build starts, and a'
+    Write-Output '      modified file outside the Project is NOT saved by it'
+    Write-Output '  31. a malformed .lpi reports and leaves the Workspace usable'
+    Write-Output '  32. opening a .lpi from the command line works'
+    Write-Output '  33. closing the window three times never crashes'
+    Write-Output '  34. the Outline lists the active document''s declarations and follows a'
+    Write-Output '      document switch without being asked'
+    Write-Output '  35. completion opens at the caret on Ctrl+J or Ctrl+Space, offers the scope''s'
+    Write-Output '      own members before inherited ones, and filters by what is already typed'
+    Write-Output '  36. accepting a completion inserts only the part not yet typed, and the key'
+    Write-Output '      that accepted it never reaches the editor'
+    Write-Output '  37. the popup dismisses without inserting anything when focus leaves it'
+    Write-Output '  38. Definition navigates to a declaration in another unit of the Project'
+    Write-Output '  39. References lists every occurrence across the Project, not only the open file'
+    Write-Output '  40. the worker is a separate process, and killing it degrades the language'
+    Write-Output '      features without disturbing the editor'
+    Write-Output '  41. no language request blocks the window; typing stays responsive throughout'
+    Write-Output '  42. a .lpg opens as a group: its targets list with per-target modes,'
+    Write-Output '      and none of them enters the Document strip'
+    Write-Output '  43. a .lpk opens as a package: its files list, a missing file is marked,'
+    Write-Output '      and its required packages list'
+    Write-Output '  44. a required-but-unprovided package appears as an unresolved node with'
+    Write-Output '      repair text, and a workspace build naming it is refused while editing'
+    Write-Output '      stays usable'
+    Write-Output '  45. switching the configuration in the workspace bar restarts the worker'
+    Write-Output '      with the new build mode and keeps every mirror'
+    Write-Output '  46. applying a CPU/OS target names it in the status bar'
+    Write-Output '  47. a named launch profile from the workspace sidecar runs its executable'
+    Write-Output '      with its arguments, and a missing executable is refused with its path'
+    Write-Output '  48. workspace search finds a needle across project units and package files,'
+    Write-Output '      honours the graph scope, and navigates from a result row'
+    Write-Output '  49. rename previews every file and span, commits atomically, refuses a'
+    Write-Output '      stale version with nothing touched, and cancels cleanly'
+    Write-Output '  50. killing the worker mid-row degrades the language features without'
+    Write-Output '      losing edits, and the next request restarts it with every mirror'
+    Write-Output '  51. the terminal opens as a labelled non-PTY console session, resizes,'
+    Write-Output '      tails its transcript at the scrollback cap, and refuses a PTY'
+    Write-Output '      demand with its reason instead of degrading silently'
+    Write-Output '  52. a declared task runs to completion from the Tasks view, and Stop'
+    Write-Output '      settles a runaway through interrupt, graceful close and tree kill'
+    Write-Output '  53. file, hunk and additive-line stage reach the index, and a commit'
+    Write-Output '      with a dirty open document refuses naming the path while an'
+    Write-Output '      unrelated dirty document never blocks the commit'
+    Write-Output '  54. pull fast-forwards and reloads the clean document, and pull'
+    Write-Output '      against a dirty document refuses with both copies intact'
+    Write-Output '  55. a diverged pull resolves as text, a .pas result gates on reparse,'
+    Write-Output '      an .lfm result gates on marker clearance plus syntax, and a'
+    Write-Output '      .pas/.lfm pair groups as one module'
+    Write-Output '  56. package health names the loop, the missing path and both owners'
+    Write-Output '      with repair links, and a healthy graph reports clean'
+    Write-Output '  57. local deploy copies byte-identical and reports its location, and'
+    Write-Output '      a missing provider reports buildable-but-not-runnable before'
+    Write-Output '      spawning anything'
+    Write-Output '  58. a killed task tree reaps the outliving grandchild, Stop covers'
+    Write-Output '      terminal sessions and task runs, and the status names branch,'
+    Write-Output '      ahead/behind, task state and deploy target'
+    Write-Output '  59. the Start Center offers create from Template, and the template'
+    Write-Output '      browser previews tree, diffs, conflicts and Post Actions'
+    Write-Output '  60. a console project and a unit create from a template through'
+    Write-Output '      preview and commit, and a late failure rolls back to'
+    Write-Output '      identical bytes'
+    Write-Output '  61. a snippet expands as document text with tab-stop navigation,'
+    Write-Output '      never writing a file or touching the Project graph'
+    Write-Output '  62. F1 on a workspace symbol opens its help, F1 on an RTL symbol'
+    Write-Output '      opens the cached source, and an unknown symbol falls back'
+    Write-Output '      through declaration, source, inherited members, related API'
+    Write-Output '      and text search in order'
+    Write-Output '  63. the API Explorer projects package, unit, type and member with'
+    Write-Output '      signatures, visibility, inheritance and navigation to a member'
+    Write-Output '  64. FPDoc skeleton inserts at the right node, preview renders the'
+    Write-Output '      active revision, coverage names every undocumented symbol,'
+    Write-Output '      and the formal build names its failing node'
+    Write-Output '  65. Golden Journeys 1-3, 7 and the professional-workspace plus'
+    Write-Output '      daily-engineering loops still pass by hand'
+    Write-Output '  66. one unit splits into three Views, an edit in one converges all'
+    Write-Output '      three on one version with one Undo history, and no refresh'
+    Write-Output '      steals editor focus'
+    Write-Output '  67. closing one View leaves the Document open with the survivors'
+    Write-Output '      still committing exactly once'
+    Write-Output '  68. a dirty Document whose file changed on disk reconciles by'
+    Write-Output '      base/local/remote comparison with the overlapping-edit shape,'
+    Write-Output '      losing neither side'
+    Write-Output '  69. the maximized workbench shows exactly one Results Shelf page behind'
+    Write-Output '      ten tab buttons, every bottom memo one click away, collapse hiding'
+    Write-Output '      all ten and restoring the selection'
+    Write-Output '  70. the left Navigator and the right Search/Rename sidebars collapse and'
+    Write-Output '      restore with their splitters, the Code host keeping the remainder'
+    Write-Output '      in all four combinations with the majority of the client area'
+    Write-Output '  71. the shelf selection plus all three collapsed flags survive a restart'
+    Write-Output '      through the four layout.* settings keys, an unknown page falling'
+    Write-Output '      back to output and corrupt booleans reading as defaults'
+    Write-Output '  72. the 18-memo census still holds with hidden shelf memos addressable,'
+    Write-Output '      the G0-B exit corpus still runs, and G0-D stays open with R1 requested'
+    Write-Output '  73. a TyControls application creates from the template through preview'
+    Write-Output '      and commit, and its form LFM loads in the designer host'
+    Write-Output '  74. opening the generated form shows Code plus Design side by side'
+    Write-Output '      with matching Frame and Scene revisions on the poll tick'
+    Write-Output '  75. a move plus property prepare reaches the host and commits through'
+    Write-Output '      the version-checked document path, a stale prepare refusing'
+    Write-Output '  76. killing the designer host degrades the view with Restart, Previous'
+    Write-Output '      Profile and Safe Mode offers, and recovery keeps the last'
+    Write-Output '      accepted LFM revision with the .lfm bytes unchanged'
+    Write-Output '  77. switching the host Profile needs no IDE restart, rollback'
+    Write-Output '      restores the previous profile, and the SessionId stays stable'
+    Write-Output '  78. Journey 4 opens its first leg: create the TyControls RAD'
+    Write-Output '      application, open its form in the host, see matching revisions,'
+    Write-Output '      prepare a change, kill the host, watch the session recover'
+    Write-Output '  79. Golden Journeys 1-3, 7-9 plus the 0.1.5-0.1.9 loops still pass so'
+    Write-Output '      far as automation plus real-binary launches reach'
+    Write-Output '  80. Journey 4 grows its third leg: invoke the empty OnClick event,'
+    Write-Output '      land on the new method in the Code View with Design still'
+    Write-Output '      visible, rename the button with Pascal plus LFM in one undo,'
+    Write-Output '      open a form with a missing class and see Unresolved instead'
+    Write-Output '      of damage'
+    Write-Output '  81. Journey 4 grows its fourth leg: install a local design-time .lpk'
+    Write-Output '      while the IDE runs, watch only a new Host profile compile, see'
+    Write-Output '      the component in the Palette, place it on a real TTyForm, save,'
+    Write-Output '      build, run; then break the package and watch the rollback keep'
+    Write-Output '      the prior generation alive with the main IDE never restarting'
+    Write-Output '  82. Journey 7 opens its debug leg: launch a built console program'
+    Write-Output '      under the adapter, break on a source line, inspect stack plus'
+    Write-Output '      locals plus watches, continue and terminate'
+    Write-Output '  83. kill the adapter and watch the session fail with fate reported'
+    Write-Output '      and Documents untouched, the main IDE never restarting'
+    Write-Output '  84. Golden Journeys 1-3, 7-9 plus the 0.1.5-0.3.0 loops still pass so'
+    Write-Output '      far as automation plus real-binary launches reach'
+    Write-Output '  85. Journey 7 grows its test leg: discover the workspace FPCUnit'
+    Write-Output '      suite, run all plus selected plus failed, inspect a failure'
+    Write-Output '      with source navigation, debug the selected test with the Debug'
+    Write-Output '      Session linked, keep history plus line coverage'
+    Write-Output '  86. kill the adapter mid-run and watch completed results stay with'
+    Write-Output '      the IDE alive, the main workbench never restarting'
+    Write-Output '  87. Golden Journeys 1-3, 7-9 plus the 0.1.5-0.3.1 loops still pass so'
+    Write-Output '      far as automation plus real-binary launches reach'
+    Write-Output '  88. Journey 7 grows its diagnose leg: profile a built console program'
+    Write-Output '      for CPU plus memory, capture a HeapTrc leak with source'
+    Write-Output '      navigation, import a crash trace with stacks, compare two'
+    Write-Output '      compatible sessions with noise warnings, export a redacted'
+    Write-Output '      bundle; then kill the collector mid-run and watch partial data'
+    Write-Output '      stay with the IDE alive'
+    Write-Output '  89. Golden Journeys 1-3, 7-9 plus the 0.1.5-0.3.2 loops still pass so'
+    Write-Output '      far as automation plus real-binary launches reach'
+    Write-Output '  90. install the demo extension with no native code entering the main'
+    Write-Output '      IDE, invoke its command, render its remote view, answer a'
+    Write-Output '      provider request; then crash it into quarantine and roll an'
+    Write-Output '      update back, with Documents intact and the IDE alive'
+    Write-Output '  91. Golden Journeys 1-3, 7-9 plus the 0.1.5-0.4.0 loops still pass so'
+    Write-Output '      far as automation plus real-binary launches reach'
+    Write-Output '  92. scaffold the demo extension from the SDK template, generate and diff'
+    Write-Output '      its bindings, launch it under the isolated dev profile, inspect'
+    Write-Output '      its redacted RPC trace, run its contract suite against the mock'
+    Write-Output '      broker, and describe launch plus attach, with Documents untouched'
+    Write-Output '      and the main IDE never restarting'
+    Write-Output '  93. Golden Journeys 1-3, 7-9 plus the 0.1.5-0.4.1 loops still pass so'
+    Write-Output '      far as automation plus real-binary launches reach'
+    Write-Output '  94. route two Workspaces through the Broker, bind two Toolchains without'
+    Write-Output '      silent moves, run CLI doctor plus build plus test with JSON, open'
+    Write-Output '      portable plus Temporary Profile plus Safe Modes, migrate with'
+    Write-Output '      rollback, export a redacted bundle, with Documents intact and dirty'
+    Write-Output '      state never lost'
+    Write-Output '  95. Golden Journeys 1-3, 7-9 plus the 0.1.5-0.9.0 loops still pass so'
+    Write-Output '      far as automation plus real-binary launches reach'
+    Write-Output ''
+    Write-Output 'Golden Journey 2 no-op round trip (spec 30.3) - drive it with:'
+    Write-Output '  tools\\roundtrip-lpi.ps1 -Mode Prepare'
+    Write-Output '  ...open the staged build_modes.lpi, change nothing, Save All, close...'
+    Write-Output '  tools\\roundtrip-lpi.ps1 -Mode Compare'
+    exit 0
+}
+finally {
+    Pop-Location
+    if (Test-Path -LiteralPath $smokeRoot) {
+        Remove-Item -Recurse -Force -LiteralPath $smokeRoot
+    }
+}

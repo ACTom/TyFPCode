@@ -5,7 +5,8 @@ unit tyfpcode.build.lazbuild;
 interface
 
 uses
-  Classes, SysUtils, tyfpcode.build.directfpc, tyfpcode.core.project;
+  Classes, SysUtils, tyfpcode.build.directfpc, tyfpcode.core.buildcontext,
+  tyfpcode.core.project;
 
 const
   {$IFDEF WINDOWS}
@@ -19,6 +20,10 @@ type
   public
     class function Plan(const ALazBuildPath: string; AProject: TTyProject;
       const ABuildModeName, APrimaryConfigPath: string;
+      AIntent: TBuildIntent): TBuildPlan; static;
+    class function PlanWithContext(const ALazBuildPath: string;
+      AProject: TTyProject; const AContext: TTyBuildContext;
+      const APrimaryConfigPath: string;
       AIntent: TBuildIntent): TBuildPlan; static;
   end;
 
@@ -60,6 +65,14 @@ begin
     Result.ArtifactPath := ChangeFileExt(Target, LazBuildArtifactExtension);
   Result.UnitOutputPath := '';
   Result.DisplayCommand := FormatProcessCommand(Result.ProcessSpec);
+end;
+
+class function TLazBuildPlanner.PlanWithContext(const ALazBuildPath: string;
+  AProject: TTyProject; const AContext: TTyBuildContext;
+  const APrimaryConfigPath: string; AIntent: TBuildIntent): TBuildPlan;
+begin
+  Result := Plan(ALazBuildPath, AProject, AContext.ConfigurationName,
+    APrimaryConfigPath, AIntent);
 end;
 
 end.

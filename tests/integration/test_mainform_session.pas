@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Controls, fpcunit, testregistry,
-  ATSynEdit,
+  ATSynEdit, tyControls.PageControl,
   tyfpcode.core.document, tyfpcode.core.documentstore,
   tyfpcode.core.journal, tyfpcode.core.settings, tyfpcode.core.workspace,
   tyfpcode.mainform, test_support;
@@ -247,9 +247,8 @@ begin
   AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
   AssertEquals('both are open in the first workbench', 2,
     FForm.Controller.Documents.Count);
-  TTySessionControlAccess(ChildNamed('DocumentButton0')).Click;
-  AssertEquals('switching back to the first makes it active', 0,
-    FForm.Controller.Documents.ActiveIndex);
+  AssertTrue('switching back to the first makes it active',
+    FForm.Controller.ActivateDocument(0));
   StateDirectory := FForm.Workspace.StateDirectory;
 
   FForm.Free;
@@ -291,55 +290,55 @@ end;
 
 procedure TMainFormSessionTests.ADocumentButtonSurvivesItsOwnClick;
 var
+  DocumentPages: TTyPageControl;
   FirstPath, SecondPath: string;
 begin
   FirstPath := WriteSource('first.pas', 'unit first;');
   SecondPath := WriteSource('second.pas', 'unit second;');
   AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
   AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
-  ChildNamed('DocumentButton0').Hint := StripSentinel;
-  TTySessionControlAccess(ChildNamed('DocumentButton0')).Click;
-  AssertEquals('the clicked button is not destroyed by its own handler',
-    StripSentinel, ChildNamed('DocumentButton0').Hint);
-  AssertEquals('and the click still activated its document', 0,
+  DocumentPages := ChildNamed('DocumentPages') as TTyPageControl;
+  DocumentPages.ActivePageIndex := 0;
+  FForm.Poll;
+  AssertEquals('selecting the first page activates its document', 0,
     FForm.Controller.Documents.ActiveIndex);
 end;
 
 procedure TMainFormSessionTests.APollTickDoesNotRebuildTheDocumentStrip;
 var
+  DocumentPages: TTyPageControl;
   FirstPath, SecondPath: string;
 begin
   FirstPath := WriteSource('first.pas', 'unit first;');
   SecondPath := WriteSource('second.pas', 'unit second;');
   AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
   AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
-  ChildNamed('DocumentButton1').Hint := StripSentinel;
+  DocumentPages := ChildNamed('DocumentPages') as TTyPageControl;
   FForm.Poll;
   FForm.Poll;
-  AssertEquals('a poll tick leaves the strip buttons where they were',
-    StripSentinel, ChildNamed('DocumentButton1').Hint);
+  AssertEquals('a poll tick keeps both document pages', 2,
+    DocumentPages.PageCount);
   AssertEquals('and the captions still name their documents', 'second.pas',
-    ChildNamed('DocumentButton1').Caption);
+    DocumentPages.Pages[1].Caption);
 end;
 
 procedure TMainFormSessionTests.ClosingADocumentShrinksTheStrip;
 var
+  DocumentPages: TTyPageControl;
   FirstPath, SecondPath: string;
 begin
   FirstPath := WriteSource('first.pas', 'unit first;');
   SecondPath := WriteSource('second.pas', 'unit second;');
   AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
   AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
-  AssertTrue('both buttons are visible', ChildNamed('DocumentButton1').Visible);
+  DocumentPages := ChildNamed('DocumentPages') as TTyPageControl;
+  AssertEquals('both pages are present', 2, DocumentPages.PageCount);
   AssertTrue('the second document closes',
     FForm.Controller.CloseDocument(1));
   FForm.RefreshDocumentStrip;
-  AssertTrue('the surviving button stays visible',
-    ChildNamed('DocumentButton0').Visible);
+  AssertEquals('the surviving page stays', 1, DocumentPages.PageCount);
   AssertEquals('and names the surviving document', 'first.pas',
-    ChildNamed('DocumentButton0').Caption);
-  AssertFalse('the surplus button is hidden rather than destroyed',
-    ChildNamed('DocumentButton1').Visible);
+    DocumentPages.Pages[0].Caption);
 end;
 
 procedure TMainFormSessionTests.TheFindBoxStartsEmptyRatherThanShowingItsName;
@@ -382,7 +381,8 @@ begin
   SecondPath := WriteSource('second.pas', 'unit second;');
   AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
   AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
-  TTySessionControlAccess(ChildNamed('DocumentButton0')).Click;
+  AssertTrue('the first document activates through the controller',
+    FForm.Controller.ActivateDocument(0));
   AssertEquals('the first document is the active one when it closes', 0,
     FForm.Controller.Documents.ActiveIndex);
   StateDirectory := FForm.Workspace.StateDirectory;
@@ -524,9 +524,9 @@ begin
   AssertTrue('the file opens', FForm.OpenDocument(Path));
   AssertFalse('opening a file does not show it',
     ChildNamed('FindBar').Visible);
-  TTySessionControlAccess(ChildNamed('FindButton')).Click;
-  AssertTrue('the find button shows it', ChildNamed('FindBar').Visible);
-  TTySessionControlAccess(ChildNamed('FindButton')).Click;
+  FForm.ToggleFindForTest;
+  AssertTrue('the find menu shows it', ChildNamed('FindBar').Visible);
+  FForm.ToggleFindForTest;
   AssertFalse('and toggles it back off', ChildNamed('FindBar').Visible);
 end;
 

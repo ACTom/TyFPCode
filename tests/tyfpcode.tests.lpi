@@ -20,7 +20,7 @@
       <Item4><PackageName Value="FCL"/></Item4>
       <Item5><PackageName Value="fpcunitconsolerunner"/></Item5>
     </RequiredPackages>
-    <Units Count="43">
+    <Units Count="160">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -235,6 +235,591 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_outline_view"/>
       </Unit42>
+      <Unit43>
+        <Filename Value="core/test_projectgroup.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_projectgroup"/>
+      </Unit43>
+      <Unit44>
+        <Filename Value="core/test_package.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_package"/>
+      </Unit44>
+      <Unit45>
+        <Filename Value="core/test_workspacegraph.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_workspacegraph"/>
+      </Unit45>
+      <Unit46>
+        <Filename Value="core/test_buildcontext.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_buildcontext"/>
+      </Unit46>
+      <Unit47>
+        <Filename Value="core/test_launchprofile.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_launchprofile"/>
+      </Unit47>
+      <Unit48>
+        <Filename Value="core/test_workspacesearch.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_workspacesearch"/>
+      </Unit48>
+      <Unit49>
+        <Filename Value="core/test_workspaceedit.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_workspaceedit"/>
+      </Unit49>
+      <Unit50>
+        <Filename Value="core/test_rename.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_rename"/>
+      </Unit50>
+      <Unit51>
+        <Filename Value="core/test_search_view.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_search_view"/>
+      </Unit51>
+      <Unit52>
+        <Filename Value="core/test_processtree.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_processtree"/>
+      </Unit52>
+      <Unit53>
+        <Filename Value="core/test_termsession.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_termsession"/>
+      </Unit53>
+      <Unit54>
+        <Filename Value="integration/test_mainform_terminal.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_mainform_terminal"/>
+      </Unit54>
+      <Unit55>
+        <Filename Value="core/test_tasks.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_tasks"/>
+      </Unit55>
+      <Unit56>
+        <Filename Value="core/test_exttoolimport.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_exttoolimport"/>
+      </Unit56>
+      <Unit57>
+        <Filename Value="core/test_gitstatus.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_gitstatus"/>
+      </Unit57>
+      <Unit58>
+        <Filename Value="core/test_gitcommit.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_gitcommit"/>
+      </Unit58>
+      <Unit59>
+        <Filename Value="core/test_gitops.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_gitops"/>
+      </Unit59>
+      <Unit60>
+        <Filename Value="core/test_merge.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_merge"/>
+      </Unit60>
+      <Unit61>
+        <Filename Value="core/test_packagehealth.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_packagehealth"/>
+      </Unit61>
+      <Unit62>
+        <Filename Value="core/test_deploy.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_deploy"/>
+      </Unit62>
+      <Unit63>
+        <Filename Value="core/test_terminal_view.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_terminal_view"/>
+      </Unit63>
+      <Unit64>
+        <Filename Value="core/test_sourcecontrol_view.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_sourcecontrol_view"/>
+      </Unit64>
+      <Unit65>
+        <Filename Value="integration/test_mainform_views.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_mainform_views"/>
+      </Unit65>
+      <Unit66>
+        <Filename Value="core/test_templatemanifest.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_templatemanifest"/>
+      </Unit66>
+      <Unit67>
+        <Filename Value="core/test_generationplan.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_generationplan"/>
+      </Unit67>
+      <Unit68>
+        <Filename Value="core/test_builtintemplates.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_builtintemplates"/>
+      </Unit68>
+      <Unit69>
+        <Filename Value="core/test_lazarusimport.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_lazarusimport"/>
+      </Unit69>
+      <Unit70>
+        <Filename Value="core/test_snippets.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_snippets"/>
+      </Unit70>
+      <Unit71>
+        <Filename Value="core/test_symbolid.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_symbolid"/>
+      </Unit71>
+      <Unit72>
+        <Filename Value="core/test_docsources.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_docsources"/>
+      </Unit72>
+      <Unit73>
+        <Filename Value="core/test_helpflow.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_helpflow"/>
+      </Unit73>
+      <Unit74>
+        <Filename Value="core/test_apiexplorer.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_apiexplorer"/>
+      </Unit74>
+      <Unit75>
+        <Filename Value="core/test_fpdoc.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_fpdoc"/>
+      </Unit75>
+      <Unit76>
+        <Filename Value="core/test_creationhelp_views.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_creationhelp_views"/>
+      </Unit76>
+      <Unit77>
+        <Filename Value="core/test_multiviewregistry.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_multiviewregistry"/>
+      </Unit77>
+      <Unit78>
+        <Filename Value="core/test_reconcile.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_reconcile"/>
+      </Unit78>
+      <Unit79>
+        <Filename Value="core/test_multiviewundo.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_multiviewundo"/>
+      </Unit79>
+      <Unit80>
+        <Filename Value="core/test_multiviewadapter.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_multiviewadapter"/>
+      </Unit80>
+      <Unit81>
+        <Filename Value="core/test_splitview.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_splitview"/>
+      </Unit81>
+      <Unit82>
+        <Filename Value="core/test_reconcileview.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_reconcileview"/>
+      </Unit82>
+      <Unit83>
+        <Filename Value="core/test_layout.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_layout"/>
+      </Unit83>
+      <Unit84>
+        <Filename Value="core/test_designprotocol.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designprotocol"/>
+      </Unit84>
+      <Unit85>
+        <Filename Value="core/test_designclient.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designclient"/>
+      </Unit85>
+      <Unit86>
+        <Filename Value="core/test_designsession.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designsession"/>
+      </Unit86>
+      <Unit87>
+        <Filename Value="core/test_designerhost.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designerhost"/>
+      </Unit87>
+      <Unit88>
+        <Filename Value="core/test_designtransaction.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designtransaction"/>
+      </Unit88>
+      <Unit89>
+        <Filename Value="core/test_designhistory.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designhistory"/>
+      </Unit89>
+      <Unit90>
+        <Filename Value="core/test_designselection.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designselection"/>
+      </Unit90>
+      <Unit91>
+        <Filename Value="core/test_designcatalog.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designcatalog"/>
+      </Unit91>
+      <Unit92>
+        <Filename Value="core/test_designstructure.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designstructure"/>
+      </Unit92>
+      <Unit93>
+        <Filename Value="core/test_designevents.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designevents"/>
+      </Unit93>
+      <Unit94>
+        <Filename Value="core/test_designprofile.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designprofile"/>
+      </Unit94>
+      <Unit95>
+        <Filename Value="core/test_designpackageset.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designpackageset"/>
+      </Unit95>
+      <Unit96>
+        <Filename Value="core/test_designprofiles.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_designprofiles"/>
+      </Unit96>
+      <Unit97>
+        <Filename Value="core/test_debugprotocol.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_debugprotocol"/>
+      </Unit97>
+      <Unit98>
+        <Filename Value="core/test_debugbreakpoints.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_debugbreakpoints"/>
+      </Unit98>
+      <Unit99>
+        <Filename Value="core/test_debugsession.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_debugsession"/>
+      </Unit99>
+      <Unit100>
+        <Filename Value="core/test_debugsourcemap.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_debugsourcemap"/>
+      </Unit100>
+      <Unit101>
+        <Filename Value="core/test_debugadapter.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_debugadapter"/>
+      </Unit101>
+      <Unit102>
+        <Filename Value="core/test_debughealth.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_debughealth"/>
+      </Unit102>
+      <Unit103>
+        <Filename Value="core/test_testcatalog.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_testcatalog"/>
+      </Unit103>
+      <Unit104>
+        <Filename Value="core/test_testdiscovery.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_testdiscovery"/>
+      </Unit104>
+      <Unit105>
+        <Filename Value="core/test_testadapter.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_testadapter"/>
+      </Unit105>
+      <Unit106>
+        <Filename Value="core/test_testrun.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_testrun"/>
+      </Unit106>
+      <Unit107>
+        <Filename Value="core/test_testdebuglink.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_testdebuglink"/>
+      </Unit107>
+      <Unit108>
+        <Filename Value="core/test_testhistory.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_testhistory"/>
+      </Unit108>
+      <Unit109>
+        <Filename Value="core/test_testcoverage.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_testcoverage"/>
+      </Unit109>
+      <Unit110>
+        <Filename Value="core/test_diagsession.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_diagsession"/>
+      </Unit110>
+      <Unit111>
+        <Filename Value="core/test_diagprofile.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_diagprofile"/>
+      </Unit111>
+      <Unit112>
+        <Filename Value="core/test_diagcollector.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_diagcollector"/>
+      </Unit112>
+      <Unit113>
+        <Filename Value="core/test_diagheaptrc.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_diagheaptrc"/>
+      </Unit113>
+      <Unit114>
+        <Filename Value="core/test_diagsymbol.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_diagsymbol"/>
+      </Unit114>
+      <Unit115>
+        <Filename Value="core/test_diagimport.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_diagimport"/>
+      </Unit115>
+      <Unit116>
+        <Filename Value="core/test_diagartifact.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_diagartifact"/>
+      </Unit116>
+      <Unit117>
+        <Filename Value="core/test_extmanifest.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_extmanifest"/>
+      </Unit117>
+      <Unit118>
+        <Filename Value="core/test_extprotocol.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_extprotocol"/>
+      </Unit118>
+      <Unit119>
+        <Filename Value="core/test_exthost.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_exthost"/>
+      </Unit119>
+      <Unit120>
+        <Filename Value="core/test_extcommand.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_extcommand"/>
+      </Unit120>
+      <Unit121>
+        <Filename Value="core/test_extsettings.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_extsettings"/>
+      </Unit121>
+      <Unit122>
+        <Filename Value="core/test_extprovider.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_extprovider"/>
+      </Unit122>
+      <Unit123>
+        <Filename Value="core/test_exttrust.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_exttrust"/>
+      </Unit123>
+      <Unit124>
+        <Filename Value="core/test_extsdktemplate.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_extsdktemplate"/>
+      </Unit124>
+      <Unit125>
+        <Filename Value="core/test_extbindings.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_extbindings"/>
+      </Unit125>
+      <Unit126>
+        <Filename Value="core/test_extdevprofile.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_extdevprofile"/>
+      </Unit126>
+      <Unit127>
+        <Filename Value="core/test_extselfhost.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_extselfhost"/>
+      </Unit127>
+      <Unit128>
+        <Filename Value="core/test_extinspector.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_extinspector"/>
+      </Unit128>
+      <Unit129>
+        <Filename Value="core/test_extmockbroker.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_extmockbroker"/>
+      </Unit129>
+      <Unit130>
+        <Filename Value="core/test_extcontract.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_extcontract"/>
+      </Unit130>
+      <Unit131>
+        <Filename Value="core/test_opsassets.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opsassets"/>
+      </Unit131>
+      <Unit132>
+        <Filename Value="core/test_opstoolchains.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opstoolchains"/>
+      </Unit132>
+      <Unit133>
+        <Filename Value="core/test_opsbroker.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opsbroker"/>
+      </Unit133>
+      <Unit134>
+        <Filename Value="core/test_opscli.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opscli"/>
+      </Unit134>
+      <Unit135>
+        <Filename Value="core/test_opsprofiles.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opsprofiles"/>
+      </Unit135>
+      <Unit136>
+        <Filename Value="core/test_opssafety.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opssafety"/>
+      </Unit136>
+      <Unit137>
+        <Filename Value="core/test_opscmdline.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opscmdline"/>
+      </Unit137>
+      <Unit138>
+        <Filename Value="core/test_opsbootstrap.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opsbootstrap"/>
+      </Unit138>
+      <Unit139>
+        <Filename Value="core/test_opsshutdown.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opsshutdown"/>
+      </Unit139>
+      <Unit140>
+        <Filename Value="core/test_opslocale.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opslocale"/>
+      </Unit140>
+      <Unit141>
+        <Filename Value="core/test_opsreleasegates.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opsreleasegates"/>
+      </Unit141>
+      <Unit142>
+        <Filename Value="core/test_opsbudgets.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opsbudgets"/>
+      </Unit142>
+      <Unit143>
+        <Filename Value="core/test_opsfaultinject.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opsfaultinject"/>
+      </Unit143>
+      <Unit144>
+        <Filename Value="core/test_opsdisplay.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opsdisplay"/>
+      </Unit144>
+      <Unit145>
+        <Filename Value="core/test_opslicense.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opslicense"/>
+      </Unit145>
+      <Unit146>
+        <Filename Value="core/test_opsreleasecheck.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_opsreleasecheck"/>
+      </Unit146>
+      <Unit147>
+        <Filename Value="core/test_commandcenter.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_commandcenter"/>
+      </Unit147>
+      <Unit148>
+        <Filename Value="integration/test_mainform_commandcenter.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_mainform_commandcenter"/>
+      </Unit148>
+      <Unit149>
+        <Filename Value="core/test_operations.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_operations"/>
+      </Unit149>
+      <Unit150>
+        <Filename Value="integration/test_mainform_operations.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_mainform_operations"/>
+      </Unit150>
+      <Unit151>
+        <Filename Value="core/test_notifications.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_notifications"/>
+      </Unit151>
+      <Unit152>
+        <Filename Value="integration/test_mainform_notifications.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_mainform_notifications"/>
+      </Unit152>
+      <Unit153>
+        <Filename Value="core/test_keybindings.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_keybindings"/>
+      </Unit153>
+      <Unit154>
+        <Filename Value="integration/test_mainform_keybindings.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_mainform_keybindings"/>
+      </Unit154>
+      <Unit155>
+        <Filename Value="core/test_presentation.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_presentation"/>
+      </Unit155>
+      <Unit156>
+        <Filename Value="core/test_snippetkeys.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_snippetkeys"/>
+      </Unit156>
+      <Unit157>
+        <Filename Value="integration/test_mainform_toolwindow.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_mainform_toolwindow"/>
+      </Unit157>
+      <Unit158>
+        <Filename Value="core/test_termtabs.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_termtabs"/>
+      </Unit158>
+      <Unit159>
+        <Filename Value="core/test_termlinks.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_termlinks"/>
+      </Unit159>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -244,7 +829,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="../build/generated"/>
-      <OtherUnitFiles Value="core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;../src/lazarus;../src/lang;integration;../app/ui"/>
+      <OtherUnitFiles Value="core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;../src/lazarus;../src/lang;../src/term;../src/vcs;../src/create;../src/doc;../src/multiview;../src/design;../src/debug;../src/test;../src/diag;../src/ext;../src/ops;integration;../app/ui;../worker"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/tests"/>
     </SearchPaths>
     <SyntaxOptions>

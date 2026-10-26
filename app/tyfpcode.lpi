@@ -46,7 +46,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="../build/generated"/>
-      <OtherUnitFiles Value="ui;../src/core;../src/build;../src/run;../src/app;../src/ui;../src/lazarus;../src/lang;../build/generated"/>
+      <OtherUnitFiles Value="ui;../src/core;../src/build;../src/run;../src/app;../src/ui;../src/lazarus;../src/lang;../src/term;../src/vcs;../src/create;../src/doc;../src/multiview;../src/design;../src/debug;../src/test;../src/diag;../src/ext;../src/ops;../build/generated"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)"/>
     </SearchPaths>
     <SyntaxOptions>

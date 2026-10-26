@@ -197,6 +197,13 @@ try {
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/prepare-version.ps1') -Destination (Join-Path $buildTools 'prepare-version.ps1')
     Set-Content -LiteralPath (Join-Path $buildApp 'tyfpcode.lpi') -Encoding utf8 '<PROJECT/>'
     Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.langworker.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.docworker.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.designerhost.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.debugadapter.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.testadapter.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.diagcollector.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.extdemo.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.cli.lpi') -Encoding utf8 '<PROJECT/>'
     $fakeLazBuildSource = Join-Path $buildBin 'fake-lazbuild.pas'
     $fakeLazBuild = Join-Path $buildBin 'fake lazbuild.exe'
     Set-Content -LiteralPath $fakeLazBuildSource -Encoding utf8 @('program fakelazbuild;', 'begin', '  WriteLn(''fake LazBuild output'');', 'end.')

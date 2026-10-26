@@ -13,6 +13,8 @@ const
 function CreateTestDirectory(const APrefix: string): string;
 function FixtureSourcePath(const AName: string): string;
 function LazBuildFixturePath(const AName: string): string;
+function LpgFixturePath(const AName: string): string;
+function LpkFixturePath(const AName: string): string;
 function LpiFixturePath(const AName: string): string;
 function ReadTestFile(const APath: string): RawByteString;
 function RemoveTestTree(const APath: string; ADeadline: QWord;
@@ -108,6 +110,18 @@ function LazBuildFixturePath(const AName: string): string;
 begin
   Result := ExtractFilePath(ParamStr(0)) + 'fixtures' + PathDelim +
     'lazbuild' + PathDelim + AName;
+end;
+
+function LpgFixturePath(const AName: string): string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'fixtures' + PathDelim + 'lpg' +
+    PathDelim + AName;
+end;
+
+function LpkFixturePath(const AName: string): string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'fixtures' + PathDelim + 'lpk' +
+    PathDelim + AName;
 end;
 
 function LpiFixturePath(const AName: string): string;

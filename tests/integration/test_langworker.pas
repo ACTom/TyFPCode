@@ -64,6 +64,9 @@ type
     procedure ReferencesFindsEveryOccurrenceInScope;
     procedure ReferencesAnswersFromTheDeclarationItself;
     procedure ReferencesRefusesACaretThatNamesNothing;
+    procedure RenameFromAUseListsEveryOccurrenceWithSpans;
+    procedure RenameFromTheDeclarationListsTheSameOccurrences;
+    procedure RenameRefusesACaretThatNamesNothing;
     procedure OutlineListsDeclarations;
   end;
 
@@ -248,6 +251,7 @@ begin
   Result.Prefix := '';
   Result.Text := '';
   Result.Scope := '';
+  Result.NewName := '';
   Result.Kind := AKind;
   Result.Correlation := GetTickCount64 and $7FFFFFFF;
   Result.Path := CorpusPath(AName);
@@ -631,6 +635,81 @@ begin
   Request.Column := 3;
   Request.Scope := CorpusPath('refs_target.pas');
   AssertTrue('references must answer', FHarness.Ask(Request, Response));
+  AssertEquals('a caret on begin names no symbol', Ord(loUnknown),
+    Ord(Response.Outcome));
+  AssertTrue('and the worker says why', Response.Reason <> '');
+end;
+
+procedure TLangWorkerTests.RenameFromAUseListsEveryOccurrenceWithSpans;
+var
+  Index: Integer;
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_caller.pas', 1,
+    ReadTestFile(CorpusPath('refs_caller.pas')));
+
+  Request := RequestFor(lrkRename, 'refs_caller.pas', 1);
+  Request.Line := 21;
+  Request.Column := 22;
+  Request.NewName := 'Renamed';
+  Request.Scope := CorpusPath('refs_target.pas') +
+    AnalysisContextPathSeparator + CorpusPath('refs_caller.pas') +
+    AnalysisContextPathSeparator + CorpusPath('refs_second.pas');
+  AssertTrue('rename must answer', FHarness.Ask(Request, Response));
+  AssertEquals('the search succeeds', Ord(loOk), Ord(Response.Outcome));
+  AssertEquals('every occurrence of a qualified method call is found', 4,
+    Length(Response.Items));
+  AssertEquals('and the response states what it searched', 3,
+    Response.SearchedCount);
+  for Index := 0 to High(Response.Items) do
+    AssertTrue('every occurrence carries an exact span',
+      Response.Items[Index].Length > 0);
+end;
+
+procedure TLangWorkerTests.RenameFromTheDeclarationListsTheSameOccurrences;
+var
+  Index: Integer;
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_target.pas', 1,
+    ReadTestFile(CorpusPath('refs_target.pas')));
+
+  Request := RequestFor(lrkRename, 'refs_target.pas', 1);
+  Request.Line := 10;
+  Request.Column := 14;
+  Request.NewName := 'Renamed';
+  Request.Scope := CorpusPath('refs_target.pas') +
+    AnalysisContextPathSeparator + CorpusPath('refs_caller.pas') +
+    AnalysisContextPathSeparator + CorpusPath('refs_second.pas');
+  AssertTrue('rename must answer', FHarness.Ask(Request, Response));
+  AssertEquals('a caret on the declaration is a caret on the symbol',
+    Ord(loOk), Ord(Response.Outcome));
+  AssertEquals('and it finds the same occurrences a usage does', 4,
+    Length(Response.Items));
+  for Index := 0 to High(Response.Items) do
+    AssertTrue('every occurrence carries an exact span',
+      Response.Items[Index].Length > 0);
+end;
+
+procedure TLangWorkerTests.RenameRefusesACaretThatNamesNothing;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_target.pas', 1,
+    ReadTestFile(CorpusPath('refs_target.pas')));
+
+  Request := RequestFor(lrkRename, 'refs_target.pas', 1);
+  Request.Line := 18;
+  Request.Column := 3;
+  Request.NewName := 'Renamed';
+  Request.Scope := CorpusPath('refs_target.pas');
+  AssertTrue('rename must answer', FHarness.Ask(Request, Response));
   AssertEquals('a caret on begin names no symbol', Ord(loUnknown),
     Ord(Response.Outcome));
   AssertTrue('and the worker says why', Response.Reason <> '');

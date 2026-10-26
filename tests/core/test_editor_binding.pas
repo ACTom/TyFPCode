@@ -12,13 +12,16 @@ type
   TFakeTextSurface = class(TInterfacedObject, ITyTextSurface)
   private
     FText: UnicodeString;
+    FSelectedText: UnicodeString;
     FReadOnly: Boolean;
     FOnChange: TNotifyEvent;
     FCaretColumn: Integer;
     FCaretLine: Integer;
   public
     function GetText: UnicodeString;
+    function GetSelectedText: UnicodeString;
     procedure SetText(const AText: UnicodeString);
+    procedure SetSelectedText(const AText: UnicodeString);
     procedure SetReadOnly(AReadOnly: Boolean);
     procedure SetOnChange(AOnChange: TNotifyEvent);
     procedure SetCaretPosition(AColumn, ALine: Integer);
@@ -47,6 +50,8 @@ type
     procedure UnsupportedDocumentIsReadOnly;
     procedure NavigateConvertsCompilerCoordinatesAndClampsNonPositiveValues;
     procedure UnbindPreventsSurfaceChangesFromReachingOldDocument;
+    procedure UndoAdvancesTheVersionSoTheMirrorIsResent;
+    procedure SelectedTextReadsThroughTheSurface;
   end;
 
 implementation
@@ -54,6 +59,16 @@ implementation
 function TFakeTextSurface.GetText: UnicodeString;
 begin
   Result := FText;
+end;
+
+function TFakeTextSurface.GetSelectedText: UnicodeString;
+begin
+  Result := FSelectedText;
+end;
+
+procedure TFakeTextSurface.SetSelectedText(const AText: UnicodeString);
+begin
+  FSelectedText := AText;
 end;
 
 procedure TFakeTextSurface.SetText(const AText: UnicodeString);
@@ -239,6 +254,36 @@ begin
   finally
     Document.Free;
   end;
+end;
+
+procedure TEditorBindingTests.UndoAdvancesTheVersionSoTheMirrorIsResent;
+var
+  Document: TTyDocument;
+begin
+  Document := LoadDocument('undo.txt', UTF8String('old'));
+  try
+    FView.BindDocument(Document);
+    FSurface.SimulateUserEdit(UnicodeString('new'));
+    AssertTrue('an edit advances the version', Document.Version = 1);
+    FSurface.SimulateUserEdit(UnicodeString('old'));
+    AssertTrue('an undo is a further edit through the same push path',
+      Document.Version = 2);
+    AssertTrue('the restored text still counts as modified',
+      Document.Modified);
+    AssertTrue('the mirror sees stale text at the old version',
+      Document.Text = UnicodeString('old'));
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TEditorBindingTests.SelectedTextReadsThroughTheSurface;
+begin
+  FSurface.SetSelectedText(UnicodeString('DbGrid1.DataSource'));
+  AssertTrue('the view exposes the surface selection',
+    FView.SelectedText = UnicodeString('DbGrid1.DataSource'));
+  FSurface.SetSelectedText(UnicodeString(''));
+  AssertTrue('no selection reads empty', FView.SelectedText = UnicodeString(''));
 end;
 
 initialization

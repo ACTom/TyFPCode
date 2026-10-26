@@ -10,6 +10,8 @@ uses
 const
   StartCenterIndent = '  ';
   StartCenterRepairPrefix = '    Repair: ';
+  StartCenterWrapWidth = 60;
+  StartCenterContinuationIndent = '    ';
 
 type
   ITyStartCenterSurface = interface
@@ -27,6 +29,7 @@ type
     function GetRow(AIndex: Integer): string;
     procedure AttachSurface(const ASurface: ITyStartCenterSurface);
     procedure Emit(const AText: string);
+    procedure EmitFolded(const AText: string);
   public
     constructor Create(AMemo: TTyMemo); overload;
     constructor Create(const ASurface: ITyStartCenterSurface); overload;
@@ -134,6 +137,39 @@ begin
   FSurface.AppendRow(AText);
 end;
 
+procedure TTyStartCenterView.EmitFolded(const AText: string);
+var
+  BreakAt, Cursor: Integer;
+  Remainder: string;
+begin
+  if Length(AText) <= StartCenterWrapWidth then
+  begin
+    Emit(AText);
+    Exit;
+  end;
+  Emit(Copy(AText, 1, StartCenterWrapWidth));
+  Remainder := Copy(AText, StartCenterWrapWidth + 1, MaxInt);
+  while Remainder <> '' do
+  begin
+    if Length(StartCenterContinuationIndent + Remainder) <=
+      StartCenterWrapWidth then
+    begin
+      Emit(StartCenterContinuationIndent + Remainder);
+      Exit;
+    end;
+    BreakAt := StartCenterWrapWidth -
+      Length(StartCenterContinuationIndent);
+    Cursor := BreakAt;
+    while (Cursor > 1) and (Remainder[Cursor] <> ' ') do
+      Dec(Cursor);
+    if Cursor <= 1 then
+      Cursor := BreakAt;
+    Emit(StartCenterContinuationIndent +
+      Copy(Remainder, 1, Cursor));
+    Remainder := TrimLeft(Copy(Remainder, Cursor + 1, MaxInt));
+  end;
+end;
+
 procedure TTyStartCenterView.BeginRefresh;
 begin
   FSurface.BeginUpdate;
@@ -153,16 +189,16 @@ end;
 
 procedure TTyStartCenterView.AppendDetail(const AText: string);
 begin
-  Emit(StartCenterIndent + AText);
+  EmitFolded(StartCenterIndent + AText);
 end;
 
 procedure TTyStartCenterView.AppendCapability(
   const AReport: TTyCapabilityReport);
 begin
-  Emit(StartCenterIndent + CapabilityDisplayName(AReport.Capability) + ': ' +
-    CapabilityHealthName(AReport.Health) + ' - ' + AReport.Reason);
+  EmitFolded(StartCenterIndent + CapabilityDisplayName(AReport.Capability) +
+    ': ' + CapabilityHealthName(AReport.Health) + ' - ' + AReport.Reason);
   if AReport.RepairHint <> '' then
-    Emit(StartCenterRepairPrefix + AReport.RepairHint);
+    EmitFolded(StartCenterRepairPrefix + AReport.RepairHint);
 end;
 
 end.

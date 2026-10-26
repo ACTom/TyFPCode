@@ -9,8 +9,11 @@ uses
   tyfpcode.core.document;
 
 type
+  TTyEditorCommit = procedure(const AText: UnicodeString) of object;
+
   ITyTextSurface = interface
     function GetText: UnicodeString;
+    function GetSelectedText: UnicodeString;
     procedure SetText(const AText: UnicodeString);
     procedure SetReadOnly(AReadOnly: Boolean);
     procedure SetOnChange(AOnChange: TNotifyEvent);
@@ -22,6 +25,7 @@ type
     FSurface: ITyTextSurface;
     FDocument: TTyDocument;
     FRefreshing: Boolean;
+    FOnCommit: TTyEditorCommit;
     procedure AttachSurface(const ASurface: ITyTextSurface);
     procedure SurfaceChanged(Sender: TObject);
   public
@@ -31,6 +35,8 @@ type
     procedure BindDocument(ADocument: TTyDocument);
     procedure Unbind;
     procedure NavigateTo(ALine, AColumn: Integer);
+    function SelectedText: UnicodeString;
+    procedure SetOnCommit(AHandler: TTyEditorCommit);
     property Document: TTyDocument read FDocument;
   end;
 
@@ -47,6 +53,7 @@ type
     constructor Create(AEditor: TATSynEdit);
     destructor Destroy; override;
     function GetText: UnicodeString;
+    function GetSelectedText: UnicodeString;
     procedure SetText(const AText: UnicodeString);
     procedure SetReadOnly(AReadOnly: Boolean);
     procedure SetOnChange(AOnChange: TNotifyEvent);
@@ -73,6 +80,11 @@ end;
 function TATSynEditSurface.GetText: UnicodeString;
 begin
   Result := FEditor.Text;
+end;
+
+function TATSynEditSurface.GetSelectedText: UnicodeString;
+begin
+  Result := FEditor.TextSelected;
 end;
 
 procedure TATSynEditSurface.SetText(const AText: UnicodeString);
@@ -185,12 +197,25 @@ begin
   FSurface.SetCaretPosition(SurfaceColumn, SurfaceLine);
 end;
 
+function TTyEditorView.SelectedText: UnicodeString;
+begin
+  Result := FSurface.GetSelectedText;
+end;
+
 procedure TTyEditorView.SurfaceChanged(Sender: TObject);
 begin
   if FRefreshing or not Assigned(FDocument) or
     (FDocument.Encoding = teUnsupported) then
     Exit;
-  FDocument.ReplaceText(FSurface.GetText);
+  if Assigned(FOnCommit) then
+    FOnCommit(FSurface.GetText)
+  else
+    FDocument.ReplaceText(FSurface.GetText);
+end;
+
+procedure TTyEditorView.SetOnCommit(AHandler: TTyEditorCommit);
+begin
+  FOnCommit := AHandler;
 end;
 
 end.

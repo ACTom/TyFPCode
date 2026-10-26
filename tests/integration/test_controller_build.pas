@@ -251,6 +251,8 @@ begin
     FController.LastExitCode <> 0);
   AssertFalse('a failed build publishes no artifact',
     FController.ArtifactAvailable);
+  AssertFalse('a failed build reports no success',
+    FController.LastBuildSucceeded);
   AssertTrue('the published command names the located compiler: ' +
     FOutputSurface.Rows[1], Pos(Toolchain.Executable,
     FOutputSurface.Rows[1]) > 0);
@@ -294,6 +296,8 @@ begin
   AssertEquals('the edited source compiles', 0, FController.LastExitCode);
   AssertTrue('the build publishes an artifact',
     FController.ArtifactAvailable);
+  AssertTrue('a passing build reports success',
+    FController.LastBuildSucceeded);
   AssertTrue('a freshly built document is offered to Run',
     FController.CanRun);
 

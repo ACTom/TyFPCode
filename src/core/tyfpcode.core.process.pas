@@ -17,9 +17,21 @@ const
   ProcessTruncationMarker =
     '[TyFPCode discarded the oldest output to stay within the retention limit]'
     + #10;
+  TreeInterruptDeadlineMs = QWord(1000);
+  TreeGracefulDeadlineMs = QWord(2000);
+  TreeKillDeadlineMs = QWord(3000);
+  TreeSurvivorReasonDeadlineExceeded = 'deadline-exceeded';
+  TreeSurvivorReasonUnverifiable = 'unverifiable';
 
 type
   TProcessArguments = array of string;
+
+  TProcessEnvironmentEntry = record
+    Name: string;
+    Value: string;
+  end;
+
+  TProcessEnvironment = array of TProcessEnvironmentEntry;
 
   TProcessSpec = record
     Executable: string;
@@ -27,6 +39,7 @@ type
     WorkingDirectory: string;
     MaxBufferedBytes: SizeUInt;
     KeepInputOpen: Boolean;
+    Environment: TProcessEnvironment;
   end;
 
   TProcessStopOutcome = (psoNone, psoPending, psoStopped, psoDeadlineExceeded);
@@ -52,28 +65,36 @@ type
     FStopDeadline: QWord;
     FStopOutcome: TProcessStopOutcome;
     function GetRunning: Boolean;
+    function GetOwnedProcessId: DWord;
     function GetStdErrText: UTF8String;
     function GetStdOutText: UTF8String;
     function HasBufferedOutput: Boolean;
     procedure DrainStream(AIsStdErr: Boolean);
-    procedure EscalateStop;
+    procedure EscalateStop; virtual;
     procedure ForceTerminateOwnedChild;
     procedure ObserveExit;
     procedure Retain(var AText: UTF8String; var ATruncated: Boolean;
       const AChunk: UTF8String);
-    procedure TerminateOwnedChild;
   protected
     function ForcedStopDeadlineMs: QWord; virtual;
     function StopRequestDeadlineMs: QWord; virtual;
+    function OwnedProcessHandle: THandle;
+    function OwnedProcessId: DWord;
+    procedure CloseOwnedInput;
     procedure ForceChildTermination; virtual;
     procedure RequestChildTermination; virtual;
+    procedure SetStopOutcome(AValue: TProcessStopOutcome);
+    procedure TerminateOwnedChild;
   public
     destructor Destroy; override;
-    procedure Poll;
-    procedure RequestStop;
-    procedure Start(const ASpec: TProcessSpec);
+    procedure Detach;
+    procedure Poll; virtual;
+    procedure RequestStop; virtual;
+    procedure Start(const ASpec: TProcessSpec); virtual;
     procedure WriteLine(const AText: string);
+    procedure WriteBytes(const AData: UTF8String);
     property ExitCode: Integer read FExitCode;
+    property ProcessId: DWord read GetOwnedProcessId;
     property RetentionLimit: SizeUInt read FMaxBufferedBytes;
     property Running: Boolean read GetRunning;
     property StdErrText: UTF8String read GetStdErrText;
@@ -85,9 +106,83 @@ type
     property OnExit: TProcessExitEvent read FOnExit write FOnExit;
   end;
 
+  TTyTreeStopStage = (tssIdle, tssInterruptSent, tssGracefulCloseSent,
+    tssTreeTerminated, tssReportReady);
+
+  TTyTreeSurvivor = record
+    ProcessId: DWord;
+    Reason: string;
+  end;
+
+  TTyTreeSurvivors = array of TTyTreeSurvivor;
+
+  TTyTreeEscalationReport = record
+    Outcome: TProcessStopOutcome;
+    Survivors: TTyTreeSurvivors;
+  end;
+
+  TTyTreeEscalationLog = array of string;
+
+  TTyProcessTreeSession = class(TProcessSession)
+  private
+    FDescendants: TTyTreeSurvivors;
+    FGracefulDeadlineMs: QWord;
+    FInputOpen: Boolean;
+    FInterruptDeadlineMs: QWord;
+    FJob: THandle;
+    FLog: TTyTreeEscalationLog;
+    FSurvivors: TTyTreeSurvivors;
+    FTreeDeadline: QWord;
+    FTreeDeadlineMs: QWord;
+    FTreeStage: TTyTreeStopStage;
+    function GetEscalationReport: TTyTreeEscalationReport;
+    function GetJobOwned: Boolean;
+    function GetProcessId: DWord;
+    function GetReportText: string;
+    function GetStopSettled: Boolean;
+    procedure AdvanceTreeStop(AChildAlive: Boolean);
+    procedure CloseOwnedJob;
+    procedure CollectTreeSurvivors;
+    procedure CreateOwnedJob(const AExecutable: string);
+    procedure FinishTreeReport;
+    procedure KillProcessById(AProcessId: DWord);
+    procedure RaiseJobFailure(const AAction, AExecutable: string);
+    procedure ShutdownUnownedChild;
+  protected
+    function CheckDescendantAlive(APid: DWord;
+      out AVerifiable: Boolean): Boolean; virtual;
+    procedure EscalateStop; override;
+    procedure LogTreeStage(const AStage: string);
+    procedure RequestInterrupt; virtual;
+    procedure RequestGracefulClose; virtual;
+    procedure TerminateOwnedTree; virtual;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure NoteDescendant(AProcessId: DWord; const AReason: string);
+    procedure Poll; override;
+    procedure RequestStop; override;
+    procedure Start(const ASpec: TProcessSpec); override;
+    property EscalationLog: TTyTreeEscalationLog read FLog;
+    property EscalationReport: TTyTreeEscalationReport
+      read GetEscalationReport;
+    property GracefulDeadlineMs: QWord read FGracefulDeadlineMs
+      write FGracefulDeadlineMs;
+    property InterruptDeadlineMs: QWord read FInterruptDeadlineMs
+      write FInterruptDeadlineMs;
+    property JobOwned: Boolean read GetJobOwned;
+    property ProcessId: DWord read GetProcessId;
+    property ReportText: string read GetReportText;
+    property StopSettled: Boolean read GetStopSettled;
+    property TreeDeadlineMs: QWord read FTreeDeadlineMs
+      write FTreeDeadlineMs;
+  end;
+
   ITyProcessRunner = interface
     function IsRunning: Boolean;
+    function OwnedProcessId: DWord;
     function StopOutcome: TProcessStopOutcome;
+    procedure Detach;
     procedure Poll;
     procedure RequestStop;
     procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
@@ -106,6 +201,9 @@ type
   end;
 
 function FormatProcessCommand(const ASpec: TProcessSpec): string;
+function FormatTreeEscalationReport(
+  const AReport: TTyTreeEscalationReport): string;
+function CheckProcessAlive(APid: DWord): Boolean;
 
 implementation
 
@@ -120,7 +218,9 @@ type
     constructor Create;
     destructor Destroy; override;
     function IsRunning: Boolean;
+    function OwnedProcessId: DWord;
     function StopOutcome: TProcessStopOutcome;
+    procedure Detach;
     procedure Poll;
     procedure RequestStop;
     procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
@@ -130,6 +230,55 @@ type
   end;
 
   ETyProcessError = class(Exception);
+
+{$IFDEF WINDOWS}
+type
+  TTyJobBasicLimits = record
+    PerProcessUserTimeLimit: Int64;
+    PerJobUserTimeLimit: Int64;
+    LimitFlags: DWord;
+    LimitFlagsPad: DWord;
+    MinimumWorkingSetSize: QWord;
+    MaximumWorkingSetSize: QWord;
+    ActiveProcessLimit: DWord;
+    ActiveProcessLimitPad: DWord;
+    Affinity: QWord;
+    PriorityClass: DWord;
+    SchedulingClass: DWord;
+  end;
+
+  TTyJobIoCounters = record
+    ReadOperationCount: QWord;
+    WriteOperationCount: QWord;
+    OtherOperationCount: QWord;
+    ReadTransferCount: QWord;
+    WriteTransferCount: QWord;
+    OtherTransferCount: QWord;
+  end;
+
+  TTyJobExtendedLimits = record
+    Basic: TTyJobBasicLimits;
+    Io: TTyJobIoCounters;
+    ProcessMemoryLimit: QWord;
+    JobMemoryLimit: QWord;
+    PeakProcessMemoryUsed: QWord;
+    PeakJobMemoryUsed: QWord;
+  end;
+
+const
+  TreeJobExtendedLimitClass = DWord(9);
+  TreeJobLimitKillOnJobClose = DWord($2000);
+
+function CreateJobObjectA(lpJobAttributes: Pointer;
+  lpName: PAnsiChar): THandle; external 'kernel32' name 'CreateJobObjectA';
+function SetInformationJobObject(hJob: THandle;
+  JobObjectInformationClass: DWord; lpJobObjectInformation: Pointer;
+  cbJobObjectInformationLength: DWord): BOOL;
+  external 'kernel32' name 'SetInformationJobObject';
+function AssignProcessToJobObject(hJob: THandle;
+  hProcess: THandle): BOOL;
+  external 'kernel32' name 'AssignProcessToJobObject';
+{$ENDIF}
 
 function PipeHasBytes(AStream: TInputPipeStream): Boolean;
 begin
@@ -183,9 +332,19 @@ begin
   Result := FSession.Running;
 end;
 
+function TProcessSessionRunner.OwnedProcessId: DWord;
+begin
+  Result := FSession.ProcessId;
+end;
+
 function TProcessSessionRunner.StopOutcome: TProcessStopOutcome;
 begin
   Result := FSession.StopOutcome;
+end;
+
+procedure TProcessSessionRunner.Detach;
+begin
+  FSession.Detach;
 end;
 
 procedure TProcessSessionRunner.Poll;
@@ -223,6 +382,31 @@ begin
   Result := TProcessSessionRunner.Create;
 end;
 
+function CheckProcessAlive(APid: DWord): Boolean;
+{$IFDEF WINDOWS}
+var
+  ChildExit: DWord;
+  Handle: THandle;
+{$ENDIF}
+begin
+  {$IFNDEF WINDOWS}
+  Result := False;
+  {$ELSE}
+  Result := False;
+  if APid = 0 then
+    Exit;
+  Handle := Windows.OpenProcess(PROCESS_QUERY_INFORMATION, False, APid);
+  if Handle = 0 then
+    Exit;
+  try
+    if Windows.GetExitCodeProcess(Handle, ChildExit) then
+      Result := ChildExit = STILL_ACTIVE;
+  finally
+    Windows.CloseHandle(Handle);
+  end;
+  {$ENDIF}
+end;
+
 function FormatProcessCommand(const ASpec: TProcessSpec): string;
 var
   I: Integer;
@@ -251,6 +435,11 @@ end;
 function TProcessSession.GetRunning: Boolean;
 begin
   Result := Assigned(FProcess) and not FExitObserved;
+end;
+
+function TProcessSession.GetOwnedProcessId: DWord;
+begin
+  Result := OwnedProcessId;
 end;
 
 function TProcessSession.GetStdOutText: UTF8String;
@@ -345,6 +534,33 @@ begin
   FProcess.Terminate(ProcessTerminationExitCode);
 end;
 
+function TProcessSession.OwnedProcessHandle: THandle;
+begin
+  if Assigned(FProcess) then
+    Result := FProcess.ProcessHandle
+  else
+    Result := 0;
+end;
+
+function TProcessSession.OwnedProcessId: DWord;
+begin
+  if Assigned(FProcess) then
+    Result := FProcess.ProcessID
+  else
+    Result := 0;
+end;
+
+procedure TProcessSession.CloseOwnedInput;
+begin
+  if Assigned(FProcess) then
+    FProcess.CloseInput;
+end;
+
+procedure TProcessSession.SetStopOutcome(AValue: TProcessStopOutcome);
+begin
+  FStopOutcome := AValue;
+end;
+
 function TProcessSession.ForcedStopDeadlineMs: QWord;
 begin
   Result := ProcessStopForcedDeadlineMs;
@@ -389,6 +605,16 @@ begin
     FOnExit(Self, FExitCode);
 end;
 
+procedure TProcessSession.Detach;
+begin
+  if not GetRunning then
+    Exit;
+  FreeAndNil(FProcess);
+  FForcedTermination := False;
+  FStopDeadline := 0;
+  FStopOutcome := psoNone;
+end;
+
 procedure TProcessSession.Poll;
 var
   ChildWasRunning: Boolean;
@@ -431,6 +657,37 @@ begin
   if Length(Payload) > 0 then
     FProcess.Input.WriteBuffer(Payload[1], Length(Payload));
 end;
+
+procedure TProcessSession.WriteBytes(const AData: UTF8String);
+begin
+  if not Running then
+    raise ETyProcessError.Create(
+      'No process is running in this session to write to');
+  if Length(AData) > 0 then
+    FProcess.Input.WriteBuffer(AData[1], Length(AData));
+end;
+procedure ApplySpecEnvironment(AProcess: TProcess;
+  const ASpec: TProcessSpec);
+var
+  Merged: TStringList;
+  I: Integer;
+begin
+  if Length(ASpec.Environment) = 0 then
+    Exit;
+  Merged := TStringList.Create;
+  try
+    for I := 1 to GetEnvironmentVariableCount do
+      Merged.Add(string(GetEnvironmentString(I)));
+    for I := 0 to High(ASpec.Environment) do
+      if ASpec.Environment[I].Name <> '' then
+        Merged.Values[ASpec.Environment[I].Name] :=
+          ASpec.Environment[I].Value;
+    AProcess.Environment.Assign(Merged);
+  finally
+    Merged.Free;
+  end;
+end;
+
 procedure TProcessSession.Start(const ASpec: TProcessSpec);
 var
   I: Integer;
@@ -465,6 +722,7 @@ begin
     FProcess.Parameters.Add(ASpec.Arguments[I]);
   if ASpec.WorkingDirectory <> '' then
     FProcess.CurrentDirectory := ASpec.WorkingDirectory;
+  ApplySpecEnvironment(FProcess, ASpec);
   FProcess.PipeBufferSize := Cardinal(ProcessPipeBufferBytes);
   FProcess.Options := [poUsePipes, poNoConsole];
   try
@@ -479,6 +737,368 @@ begin
   end;
   if not ASpec.KeepInputOpen then
     FProcess.CloseInput;
+end;
+
+function FormatTreeEscalationReport(
+  const AReport: TTyTreeEscalationReport): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to High(AReport.Survivors) do
+    Result := Result + 'ORPHAN-PID=' +
+      IntToStr(AReport.Survivors[I].ProcessId) + ' REASON=' +
+      AReport.Survivors[I].Reason + ' SURVIVED=1' + #10;
+end;
+
+constructor TTyProcessTreeSession.Create;
+begin
+  inherited Create;
+  FInterruptDeadlineMs := TreeInterruptDeadlineMs;
+  FGracefulDeadlineMs := TreeGracefulDeadlineMs;
+  FTreeDeadlineMs := TreeKillDeadlineMs;
+  FTreeStage := tssIdle;
+end;
+
+destructor TTyProcessTreeSession.Destroy;
+begin
+  CloseOwnedJob;
+  inherited Destroy;
+end;
+
+function TTyProcessTreeSession.GetEscalationReport: TTyTreeEscalationReport;
+begin
+  Result.Outcome := StopOutcome;
+  Result.Survivors := FSurvivors;
+end;
+
+function TTyProcessTreeSession.GetJobOwned: Boolean;
+begin
+  Result := FJob <> 0;
+end;
+
+function TTyProcessTreeSession.GetProcessId: DWord;
+begin
+  Result := OwnedProcessId;
+end;
+
+function TTyProcessTreeSession.GetReportText: string;
+begin
+  Result := FormatTreeEscalationReport(GetEscalationReport);
+end;
+
+function TTyProcessTreeSession.GetStopSettled: Boolean;
+begin
+  Result := FTreeStage = tssReportReady;
+end;
+
+procedure TTyProcessTreeSession.LogTreeStage(const AStage: string);
+begin
+  SetLength(FLog, Length(FLog) + 1);
+  FLog[High(FLog)] := AStage;
+end;
+
+procedure TTyProcessTreeSession.CloseOwnedJob;
+begin
+  {$IFDEF WINDOWS}
+  if FJob <> 0 then
+  begin
+    Windows.CloseHandle(FJob);
+    FJob := 0;
+  end;
+  {$ELSE}
+  FJob := 0;
+  {$ENDIF}
+end;
+
+procedure TTyProcessTreeSession.RaiseJobFailure(const AAction,
+  AExecutable: string);
+var
+  Code: DWord;
+begin
+  {$IFDEF WINDOWS}
+  Code := Windows.GetLastError;
+  {$ELSE}
+  Code := 0;
+  {$ENDIF}
+  raise ETyProcessError.Create('Could not ' + AAction + ' ' + AExecutable +
+    ' (Win32 ' + IntToStr(Code) + ': ' + SysErrorMessage(LongInt(Code)) + ')');
+end;
+
+procedure TTyProcessTreeSession.ShutdownUnownedChild;
+var
+  ChildHandle: THandle;
+begin
+  if not Running then
+    Exit;
+  ChildHandle := OwnedProcessHandle;
+  TerminateOwnedChild;
+  {$IFDEF WINDOWS}
+  if ChildHandle <> 0 then
+    Windows.WaitForSingleObject(ChildHandle,
+      DWord(ProcessStopForcedDeadlineMs));
+  {$ENDIF}
+end;
+
+procedure TTyProcessTreeSession.CreateOwnedJob(const AExecutable: string);
+{$IFDEF WINDOWS}
+var
+  Limits: TTyJobExtendedLimits;
+{$ENDIF}
+begin
+  {$IFNDEF WINDOWS}
+  FJob := 0;
+  {$ELSE}
+  FJob := CreateJobObjectA(nil, nil);
+  if FJob = 0 then
+    RaiseJobFailure('create the Job Object for', AExecutable);
+  try
+    Limits := Default(TTyJobExtendedLimits);
+    Limits.Basic.LimitFlags := TreeJobLimitKillOnJobClose;
+    if not SetInformationJobObject(FJob, TreeJobExtendedLimitClass,
+      @Limits, SizeOf(Limits)) then
+      RaiseJobFailure('apply Job Object limits to', AExecutable);
+    if not AssignProcessToJobObject(FJob, OwnedProcessHandle) then
+      RaiseJobFailure('assign', AExecutable);
+  except
+    CloseOwnedJob;
+    raise;
+  end;
+  {$ENDIF}
+end;
+
+procedure TTyProcessTreeSession.KillProcessById(AProcessId: DWord);
+{$IFDEF WINDOWS}
+var
+  Handle: THandle;
+{$ENDIF}
+begin
+  if AProcessId = 0 then
+    Exit;
+  {$IFDEF WINDOWS}
+  Handle := Windows.OpenProcess(PROCESS_TERMINATE, False, AProcessId);
+  if Handle = 0 then
+    Exit;
+  try
+    Windows.TerminateProcess(Handle, ProcessTerminationExitCode);
+  finally
+    Windows.CloseHandle(Handle);
+  end;
+  {$ENDIF}
+end;
+
+function TTyProcessTreeSession.CheckDescendantAlive(APid: DWord;
+  out AVerifiable: Boolean): Boolean;
+{$IFDEF WINDOWS}
+var
+  ChildExit: DWord;
+  Handle: THandle;
+{$ENDIF}
+begin
+  {$IFNDEF WINDOWS}
+  AVerifiable := False;
+  Result := True;
+  {$ELSE}
+  AVerifiable := True;
+  Result := False;
+  if APid = 0 then
+    Exit;
+  Handle := Windows.OpenProcess(PROCESS_QUERY_INFORMATION, False, APid);
+  if Handle = 0 then
+  begin
+    if Windows.GetLastError = ERROR_ACCESS_DENIED then
+    begin
+      AVerifiable := False;
+      Result := True;
+    end;
+    Exit;
+  end;
+  try
+    if Windows.GetExitCodeProcess(Handle, ChildExit) then
+      Result := ChildExit = STILL_ACTIVE
+    else
+    begin
+      AVerifiable := False;
+      Result := True;
+    end;
+  finally
+    Windows.CloseHandle(Handle);
+  end;
+  {$ENDIF}
+end;
+
+procedure TTyProcessTreeSession.NoteDescendant(AProcessId: DWord;
+  const AReason: string);
+var
+  I: Integer;
+begin
+  if AProcessId = 0 then
+    Exit;
+  for I := 0 to High(FDescendants) do
+    if FDescendants[I].ProcessId = AProcessId then
+    begin
+      FDescendants[I].Reason := AReason;
+      Exit;
+    end;
+  SetLength(FDescendants, Length(FDescendants) + 1);
+  FDescendants[High(FDescendants)].ProcessId := AProcessId;
+  FDescendants[High(FDescendants)].Reason := AReason;
+end;
+
+procedure TTyProcessTreeSession.RequestInterrupt;
+begin
+  if FInputOpen then
+  begin
+    CloseOwnedInput;
+    FInputOpen := False;
+  end;
+end;
+
+procedure TTyProcessTreeSession.RequestGracefulClose;
+begin
+  if Running then
+    TerminateOwnedChild;
+end;
+
+procedure TTyProcessTreeSession.TerminateOwnedTree;
+begin
+  if Running then
+    TerminateOwnedChild;
+  CloseOwnedJob;
+end;
+
+procedure TTyProcessTreeSession.CollectTreeSurvivors;
+var
+  I: Integer;
+  Survivor: TTyTreeSurvivor;
+  Verifiable: Boolean;
+begin
+  SetLength(FSurvivors, 0);
+  if OwnedProcessId <> 0 then
+  begin
+    if CheckDescendantAlive(OwnedProcessId, Verifiable) then
+    begin
+      Survivor.ProcessId := OwnedProcessId;
+      if Verifiable then
+      begin
+        Survivor.Reason := TreeSurvivorReasonDeadlineExceeded;
+        TerminateOwnedChild;
+      end
+      else
+        Survivor.Reason := TreeSurvivorReasonUnverifiable;
+      SetLength(FSurvivors, Length(FSurvivors) + 1);
+      FSurvivors[High(FSurvivors)] := Survivor;
+    end;
+  end;
+  for I := 0 to High(FDescendants) do
+  begin
+    if not CheckDescendantAlive(FDescendants[I].ProcessId, Verifiable) then
+      Continue;
+    Survivor.ProcessId := FDescendants[I].ProcessId;
+    if Verifiable then
+    begin
+      Survivor.Reason := FDescendants[I].Reason;
+      KillProcessById(FDescendants[I].ProcessId);
+    end
+    else
+      Survivor.Reason := TreeSurvivorReasonUnverifiable;
+    SetLength(FSurvivors, Length(FSurvivors) + 1);
+    FSurvivors[High(FSurvivors)] := Survivor;
+  end;
+end;
+
+procedure TTyProcessTreeSession.FinishTreeReport;
+begin
+  FTreeStage := tssReportReady;
+  CollectTreeSurvivors;
+  if StopOutcome = psoPending then
+  begin
+    if Length(FSurvivors) = 0 then
+      SetStopOutcome(psoStopped)
+    else
+      SetStopOutcome(psoDeadlineExceeded);
+  end;
+end;
+
+procedure TTyProcessTreeSession.AdvanceTreeStop(AChildAlive: Boolean);
+begin
+  if (FTreeStage = tssIdle) or (FTreeStage = tssReportReady) then
+    Exit;
+  if GetTickCount64 < FTreeDeadline then
+    Exit;
+  case FTreeStage of
+    tssInterruptSent:
+      begin
+        if AChildAlive then
+        begin
+          RequestGracefulClose;
+          LogTreeStage('graceful-close');
+        end;
+        FTreeStage := tssGracefulCloseSent;
+        FTreeDeadline := GetTickCount64 + FGracefulDeadlineMs;
+      end;
+    tssGracefulCloseSent:
+      begin
+        TerminateOwnedTree;
+        LogTreeStage('tree-terminate');
+        FTreeStage := tssTreeTerminated;
+        FTreeDeadline := GetTickCount64 + FTreeDeadlineMs;
+      end;
+    tssTreeTerminated:
+      FinishTreeReport;
+  end;
+end;
+
+procedure TTyProcessTreeSession.EscalateStop;
+begin
+  AdvanceTreeStop(True);
+end;
+
+procedure TTyProcessTreeSession.Poll;
+var
+  ChildWasAlive: Boolean;
+begin
+  ChildWasAlive := Running;
+  inherited Poll;
+  if ChildWasAlive then
+    Exit;
+  if (FTreeStage = tssIdle) or (FTreeStage = tssReportReady) then
+    Exit;
+  AdvanceTreeStop(False);
+end;
+
+procedure TTyProcessTreeSession.RequestStop;
+begin
+  if not Running then
+  begin
+    if FTreeStage = tssIdle then
+      FTreeStage := tssReportReady;
+    Exit;
+  end;
+  if StopOutcome <> psoNone then
+    Exit;
+  FTreeStage := tssInterruptSent;
+  FTreeDeadline := GetTickCount64 + FInterruptDeadlineMs;
+  RequestInterrupt;
+  LogTreeStage('interrupt');
+  SetStopOutcome(psoPending);
+end;
+
+procedure TTyProcessTreeSession.Start(const ASpec: TProcessSpec);
+begin
+  inherited Start(ASpec);
+  FInputOpen := ASpec.KeepInputOpen;
+  FTreeStage := tssIdle;
+  SetLength(FDescendants, 0);
+  SetLength(FSurvivors, 0);
+  SetLength(FLog, 0);
+  FTreeDeadline := 0;
+  try
+    CreateOwnedJob(ASpec.Executable);
+  except
+    ShutdownUnownedChild;
+    raise;
+  end;
 end;
 
 end.
