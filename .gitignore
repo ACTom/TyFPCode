@@ -5,6 +5,7 @@
 /build/
 lib/
 !tools/lib/
+/packages/*.pas
 *.compiled
 *.lps
 *.o

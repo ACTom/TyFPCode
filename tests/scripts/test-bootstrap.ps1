@@ -77,7 +77,9 @@ try {
     $bootstrapPackages = Join-Path $bootstrapRoot 'packages'
     $bootstrapConfigPath = Join-Path $bootstrapRoot 'primary config'
     New-Item -ItemType Directory -Force $bootstrapConfig, $bootstrapLib, $bootstrapBin, $bootstrapPackages | Out-Null
-    Set-Content -LiteralPath (Join-Path $bootstrapPackages 'tyfpcode_core.lpk') -Value 'package'
+    foreach ($ownPackageName in 'tyfpcode_core', 'tyfpcode_app', 'tyfpcode_ui') {
+        Set-Content -LiteralPath (Join-Path $bootstrapPackages ($ownPackageName + '.lpk')) -Value 'package'
+    }
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -Destination (Join-Path $bootstrapTools 'bootstrap-dependencies.ps1')
     Copy-Item -LiteralPath $helperPath -Destination (Join-Path $bootstrapLib 'TyFPCode.Dependencies.ps1')
 
@@ -122,16 +124,16 @@ try {
     }
 
     $linkLines = @(Get-Content -LiteralPath $linkLogPath)
-    Assert-Equal $linkLines.Count 24 'Bootstrap must invoke LazBuild six times with three arguments each'
+    Assert-Equal $linkLines.Count 32 'Bootstrap must invoke LazBuild eight times with three arguments each'
     $linkedOrder = @()
-    for ($invocation = 0; $invocation -lt 6; $invocation++) {
+    for ($invocation = 0; $invocation -lt 8; $invocation++) {
         $offset = $invocation * 4
         Assert-Equal $linkLines[$offset] "--pcp=$bootstrapConfigPath" 'Every package link must name the primary config path first'
         Assert-Equal $linkLines[$offset + 1] '--add-package-link' 'The add-package-link switch must be its own argument'
         Assert-Equal $linkLines[$offset + 3] '--' 'Each invocation must end at its separator'
         $linkedOrder += [System.IO.Path]::GetFileNameWithoutExtension($linkLines[$offset + 2])
     }
-    Assert-Equal ($linkedOrder -join ',') 'encconv,bgrabitmap,atflatcontrols,atsynedit,tycontrols,tyfpcode_core' 'Packages must be linked in dependency order, with our own package last'
+    Assert-Equal ($linkedOrder -join ',') 'encconv,bgrabitmap,atflatcontrols,atsynedit,tycontrols,tyfpcode_core,tyfpcode_app,tyfpcode_ui' 'Packages must be linked in dependency order, with our own package last'
 
     $defaultLinkLogPath = Join-Path $bootstrapRoot 'default config link.log'
     $defaultConfigPath = Join-Path $bootstrapRoot 'build/lazarus-config'
@@ -147,7 +149,7 @@ try {
         throw 'Bootstrap invoked with -File must still register package links.'
     }
     $defaultLinkLines = @(Get-Content -LiteralPath $defaultLinkLogPath)
-    Assert-Equal $defaultLinkLines.Count 24 'Bootstrap invoked with -File must register all six package links'
+    Assert-Equal $defaultLinkLines.Count 32 'Bootstrap invoked with -File must register all eight package links'
     Assert-Equal $defaultLinkLines[0] "--pcp=$defaultConfigPath" 'The default primary config path must resolve against the repository root'
 }
 finally {

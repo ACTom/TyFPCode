@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, fpcunit, testregistry, ATSynEdit,
-  tyfpcode.core.document, tyfpcode.ui.editorview, test_support;
+  tyfpcode.core.document, tyfpcode.core.textsurface, tyfpcode.ui.editorview, test_support;
 
 type
   TEditorSurfaceTests = class(TTestCase)
@@ -53,7 +53,7 @@ begin
   FHost := TForm.CreateNew(nil);
   FEditor := TATSynEdit.Create(FHost);
   FEditor.Parent := FHost;
-  FView := TTyEditorView.Create(FEditor);
+  FView := MakeEditorView(FEditor);
 end;
 
 procedure TEditorSurfaceTests.TearDown;

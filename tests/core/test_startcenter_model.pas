@@ -9,7 +9,7 @@ uses
   tyfpcode.app.controller, tyfpcode.app.startcenter, tyfpcode.core.capability,
   tyfpcode.core.discovery, tyfpcode.core.process, tyfpcode.core.settings,
   tyfpcode.core.toolchain, tyfpcode.core.toolchainregistry,
-  tyfpcode.ui.startcenterview,
+  tyfpcode.core.startcentersurface,
   test_discovery, test_startcenter_view, test_support;
 
 type

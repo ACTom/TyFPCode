@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.core.document, tyfpcode.ui.editorview, test_support;
+  tyfpcode.core.document, tyfpcode.core.textsurface, test_support;
 
 type
   TFakeTextSurface = class(TInterfacedObject, ITyTextSurface)

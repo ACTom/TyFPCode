@@ -30,7 +30,7 @@ uses
   tyfpcode.doc.client, tyfpcode.doc.explorer, tyfpcode.doc.fpdoc,
   tyfpcode.doc.help, tyfpcode.doc.protocol, tyfpcode.doc.sources,
   tyfpcode.doc.symbolid,
-  tyfpcode.ui.editorview, tyfpcode.ui.outputview,
+  tyfpcode.core.textsurface, tyfpcode.core.outputsurface,
   tyfpcode.multiview.registry, tyfpcode.multiview.undo,
   tyfpcode.multiview.adapter, tyfpcode.multiview.reconcile;
 

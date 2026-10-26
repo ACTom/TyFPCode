@@ -13,13 +13,15 @@
     <BuildModes Count="1">
       <Item1 Name="Debug" Default="True"/>
     </BuildModes>
-    <RequiredPackages Count="6">
+    <RequiredPackages Count="8">
       <Item1><PackageName Value="tyfpcode_core"/></Item1>
-      <Item2><PackageName Value="atsynedit_package"/></Item2>
-      <Item3><PackageName Value="tycontrols"/></Item3>
-      <Item4><PackageName Value="LCL"/></Item4>
-      <Item5><PackageName Value="FCL"/></Item5>
-      <Item6><PackageName Value="fpcunitconsolerunner"/></Item6>
+      <Item2><PackageName Value="tyfpcode_app"/></Item2>
+      <Item3><PackageName Value="tyfpcode_ui"/></Item3>
+      <Item4><PackageName Value="atsynedit_package"/></Item4>
+      <Item5><PackageName Value="tycontrols"/></Item5>
+      <Item6><PackageName Value="LCL"/></Item6>
+      <Item7><PackageName Value="FCL"/></Item7>
+      <Item8><PackageName Value="fpcunitconsolerunner"/></Item8>
     </RequiredPackages>
     <Units Count="160">
       <Unit0>
@@ -830,7 +832,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="../build/generated"/>
-      <OtherUnitFiles Value="core;support;../src/app;../src/ui;integration;../app/ui;../worker"/>
+      <OtherUnitFiles Value="core;support;integration;../app/ui;../worker"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/tests"/>
     </SearchPaths>
     <SyntaxOptions>

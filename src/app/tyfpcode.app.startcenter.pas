@@ -8,7 +8,7 @@ uses
   Classes, SysUtils,
   tyfpcode.app.controller, tyfpcode.core.capability, tyfpcode.core.discovery,
   tyfpcode.core.toolchain, tyfpcode.core.toolchainregistry,
-  tyfpcode.ui.startcenterview;
+  tyfpcode.core.startcentersurface;
 
 const
   HostTargetCpu = {$I %FPCTARGETCPU%};

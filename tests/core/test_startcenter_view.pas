@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.core.capability, tyfpcode.ui.startcenterview;
+  tyfpcode.core.capability, tyfpcode.core.startcentersurface;
 
 type
   TFakeStartCenterSurface = class(TInterfacedObject, ITyStartCenterSurface)

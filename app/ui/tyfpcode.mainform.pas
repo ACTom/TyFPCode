@@ -48,10 +48,10 @@ uses
   tyfpcode.ui.designerview, tyfpcode.ui.designinspector,
   tyfpcode.ui.debugview, tyfpcode.ui.testview, tyfpcode.ui.diagview,
   tyfpcode.ui.extview, tyfpcode.ui.extsdkview, tyfpcode.ui.opsview, tyfpcode.ui.layout,
-  tyfpcode.ui.outputview, tyfpcode.ui.problems, tyfpcode.ui.quickfix,
+  tyfpcode.core.outputsurface, tyfpcode.ui.outputview, tyfpcode.ui.problems, tyfpcode.ui.quickfix,
   tyfpcode.build.diagnostics,
   tyfpcode.ui.splitview, tyfpcode.ui.reconcileview,
-  tyfpcode.ui.startcenterview, tyfpcode.ui.terminalview,
+  tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalview,
   tyfpcode.ui.commandcenter, tyfpcode.ui.operations,
   tyfpcode.ui.notifications, tyfpcode.ui.keybindings, tyfpcode.ui.toasts,
   tyfpcode.test.debuglink;
@@ -837,7 +837,7 @@ uses
   tyfpcode.create.plan,
   tyfpcode.run.deploy, tyfpcode.term.task, tyfpcode.term.history,
   tyfpcode.term.variables, tyfpcode.term.links,
-  tyfpcode.ui.editorview;
+  tyfpcode.core.textsurface, tyfpcode.ui.editorview;
 
 {$R *.lfm}
 
@@ -2480,8 +2480,8 @@ begin
   FRecoveryModel := TTyRecoveryModel.Create;
   FRecoveryView := TTyRecoveryView.Create(FRecoveryMemo);
 
-  EditorView := TTyEditorView.Create(FCodeEditor);
-  FOutputView := TTyOutputView.Create(FOutputMemo);
+  EditorView := MakeEditorView(FCodeEditor);
+  FOutputView := MakeOutputView(FOutputMemo);
   FProblems := TTyProblemsProjection.Create;
   FQuickFixes := TTyProblemQuickFixRegistry.Create;
   FProblemsFilter := [cdsHint, cdsNote, cdsWarning, cdsError, cdsFatal];
@@ -2686,7 +2686,7 @@ begin
   FThirdCaption := '';
   RefreshProjectExplorer;
   RefreshOutline;
-  FStartCenterView := TTyStartCenterView.Create(FStartCenterMemo);
+  FStartCenterView := MakeStartCenterView(FStartCenterMemo);
   FStartCenterModel := TTyStartCenterModel.Create(
     TTyToolchainDiscovery.Create(TProcessSessionFactory.Create), FRegistry,
     FToolchains);

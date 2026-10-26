@@ -19,11 +19,13 @@
     <BuildModes Count="1">
       <Item1 Name="Debug" Default="True"/>
     </BuildModes>
-    <RequiredPackages Count="4">
+    <RequiredPackages Count="6">
       <Item1><PackageName Value="tyfpcode_core"/></Item1>
-      <Item2><PackageName Value="atsynedit_package"/></Item2>
-      <Item3><PackageName Value="tycontrols"/></Item3>
-      <Item4><PackageName Value="LCL"/></Item4>
+      <Item2><PackageName Value="tyfpcode_app"/></Item2>
+      <Item3><PackageName Value="tyfpcode_ui"/></Item3>
+      <Item4><PackageName Value="atsynedit_package"/></Item4>
+      <Item5><PackageName Value="tycontrols"/></Item5>
+      <Item6><PackageName Value="LCL"/></Item6>
     </RequiredPackages>
     <Units Count="2">
       <Unit0>
@@ -47,7 +49,7 @@
     </Target>
     <SearchPaths>
       <IncludeFiles Value="../build/generated"/>
-      <OtherUnitFiles Value="ui;../src/app;../src/ui;../build/generated"/>
+      <OtherUnitFiles Value="ui;../build/generated"/>
       <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/$(LCLWidgetType)"/>
     </SearchPaths>
     <SyntaxOptions>
