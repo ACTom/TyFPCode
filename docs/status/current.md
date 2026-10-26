@@ -1,0 +1,70 @@
+# TyFPCode — where the work stands
+
+This is the one document that says what is true right now. Everything under
+`docs/archive/` is history.
+
+Version line: `0.9.388`
+Test count: 3912
+
+The gate parses the `Test count:` line above and refuses to pass if the suite reports
+fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
+
+## Stage
+
+The project is in **Stage 1 — a base worth building on**, of the release ladder in
+[`2026-10-27-tyfpcode-takeover-restructure-design.md`](../superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md).
+Its plan is
+[`2026-10-27-tyfpcode-stage-1-base.md`](../superpowers/plans/2026-10-27-tyfpcode-stage-1-base.md).
+
+Stage 1 adds no product features. It ends when a stranger can clone, build, test and
+read the repository, and the suite is green for a reason rather than by accident.
+
+| Stage | Ends when | Judged by |
+| --- | --- | --- |
+| 1 — a base worth building on | a clean clone reaches green with one command | the implementer |
+| 2 — self-hosting | TyFPCode opens, builds, navigates, debugs and relaunches TyFPCode | the implementer |
+| 3 — usability | the progressive-disclosure rule holds across the product | the implementer |
+| 4 — first public release, Windows-only | it is fit to put in front of strangers | **the customer** |
+| 5 — three platforms, then 1.0 | public use stops producing significant reports | **the customer** |
+
+Versions stay `0.9.x.y` throughout stages 1 to 4. `Patch` advances only when product code
+changed (SCR-6); a round that only adds tests or documents is carried by `Build` alone.
+
+## Open findings
+
+| # | Finding | Where |
+| --- | --- | --- |
+| F100 | The language client started its worker unguarded, so a missing worker binary raised into the UI instead of reporting a capability reason. **Fixed** in `tyfpcode.lang.client.pas`; pinned by `AWorkerThatCannotStartNamesItsReasonInsteadOfRaising`. | Task 1 |
+| F101 | Nothing in the repository staged the worker binaries where `TMainForm` resolves them, so a clean checkout lost 34 tests to a stale copy that existed only on the previous machine. **Fixed** in `tools/lib/TyFPCode.Build.ps1`. | Task 1 |
+| F102 | `tools/lib/` was silently gitignored by the `lib/` rule, so a new file there never reached git. **Fixed** by `!tools/lib/`. | Task 1 |
+| F103 | The suite asserted both that opening a `.lpi` opens no Document and that it opens the main unit. Reconciled in favour of the main unit. | Task 3 |
+| F104 | Task 1 broke `tests/scripts/test-version.ps1` and nothing caught it for two tasks, because the three PowerShell suites are wired into nothing. **Fixed**, and the Stage 1 gate now runs all three. | Task 4a |
+| F105 | `src/app` and `src/ui` depended on each other, so no package boundary could separate them. The cause was three seam interfaces sharing a unit with their LCL implementations. **Fixed** by moving the interfaces and view classes into `src/core`. | Task 4b |
+| F106 | A Lazarus package cannot vary by build mode: `$(BuildMode)` resolves inside a `.lpk`, but to the constant `default`. Package units are therefore compiled once, with `dsDwarf3`. The Release executable still carries no debug info, but package code is not optimised. **Deferred to Stage 4.** | Task 5 |
+| F107 | Moving `tyfpcode.core.version` into `tyfpcode_core` broke version stamping: `lazbuild` does not rebuild a package because an include file it consumes changed, so the application relinked and still reported the previous build's version, git revision and dependency fingerprint. Silent — the binary looked fine. Caught by the gate's own stamp assertion on its first run. **Fixed** by `Clear-TyFPCodeVersionUnitCache`, which removes both the compiled unit and `tyfpcode_core.compiled`; removing only the unit makes `lazbuild` skip the package and the unit then cannot be found at all. Called from `tools/build.ps1` immediately after the version is allocated. | Task 6 |
+| F108 | A large share of the gate's assertions read a **named source file** and match a **token** in it, so any move of a declaration breaks the gate for reasons unrelated to behaviour. Task 4b's seam move broke two. They are cheap to repoint and the assertions remain meaningful, but the coupling is structural: every later refactor pays this tax, and a repointed assertion is no longer evidence that the behaviour survived — only that the token did. **Open**, recorded rather than fixed; narrowing it belongs with whatever replaces these assertions. | Task 6 |
+
+## Gate 0
+
+| Item | State |
+| --- | --- |
+| G0-A lossless Lazarus formats | met |
+| G0-B ATSynEdit Document bridge | retired |
+| G0-C decisive Designer Host prototype | exited |
+| G0-D TyControls Workbench prototype | retired |
+| G0-E Language Worker prototype | **conjuncts 4 and 5 open** — cancellable indexing and atomic index-generation replacement. `docs/archive/acceptance/0.1.4.md` records the reason: no index is built. Scoped by what self-hosting needs (design S9). |
+| G0-F process and protocol substrate | met |
+| G0-G licence and distribution compliance | **sign-off pending**, required before the first externally distributed binary — that is, before Stage 4 |
+
+## What this repository inherited
+
+The project changed hands on 2026-10-26. A previous implementer carried it from `0.1.5`
+to `0.9.388` and stopped mid-edit; the working tree arrived without the git history for
+those 406 milestones, without build state, and without dependency configuration. The
+whole tree is one commit, `93f9a63`. Commit citations in the archived records point at a
+history this repository does not contain.
+
+`docs/archive/acceptance/1.0.0.md` is a **retracted** release record. A `1.0.0` was
+declared on 2026-09-15 and withdrawn on customer order the same day because the product
+was not stable and usable. Every one of the 387 patch increments that followed happened
+after that retraction.

@@ -435,11 +435,18 @@ with current content.
 - Test: `tests/scripts/test-gate.ps1`
 
 **Interfaces:**
-- `tools/gate.ps1 -Version <string> [-LazBuild <string>] [-BuildMode <string>] [-SkipBootstrap]`.
+- `tools/gate.ps1 -Version <string> [-LazBuild <string>] [-Fpc <string>] [-BuildMode <string>] [-SkipBootstrap] [-SkipRelease]`.
   With `-Version` omitted it reads the line from `config/version.json`.
 - Produces `Get-TyFPCodeRecordedTestCount -StatusPath <string>` in the build library,
   reading the floor from the single current-status document rather than a per-milestone
-  progress file.
+  progress file. It returns the **last** `Test count: <n>` line and throws
+  `"the status document carries no 'Test count: <n>' line"` when there is none and
+  `"the status document is missing"` when the file is absent.
+
+The gate is derived from `smoke-0.9.388.ps1` by six surgical edits, not rewritten: the
+inherited script carries thousands of behavioural assertions that are the only record of
+what 406 milestones checked, and retyping them would lose that. Only four sites hard-code
+the version, and one line carries the 410-entry acceptance list.
 
 - [ ] **Step 1: Derive `tools/gate.ps1` from `smoke-0.9.388.ps1`**
 

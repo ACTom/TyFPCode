@@ -63,6 +63,7 @@ try {
     }
 
     $version = (& (Join-Path $repoRoot 'tools/prepare-version.ps1')).Trim()
+    Clear-TyFPCodeVersionUnitCache -UnitCacheDirectory (Join-Path $repoRoot 'build/lib') | Out-Null
     $logDirectory = Join-Path $repoRoot 'build/logs'
     New-Item -ItemType Directory -Force $logDirectory | Out-Null
     $logPath = Join-Path 'build/logs' ('build-{0}.log' -f $version)
@@ -70,9 +71,21 @@ try {
     $previousErrorAction = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode app/tyfpcode.lpi 2>&1 |
+        & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode packages/tyfpcode_core.lpk 2>&1 |
             Tee-Object -FilePath $logPath
         $buildExitCode = $LASTEXITCODE
+        foreach ($packageName in 'tyfpcode_app', 'tyfpcode_ui') {
+            if ($buildExitCode -eq 0) {
+                & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode ('packages/' + $packageName + '.lpk') 2>&1 |
+                    Tee-Object -Append -FilePath $logPath
+                $buildExitCode = $LASTEXITCODE
+            }
+        }
+        if ($buildExitCode -eq 0) {
+            & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode app/tyfpcode.lpi 2>&1 |
+                Tee-Object -Append -FilePath $logPath
+            $buildExitCode = $LASTEXITCODE
+        }
         if ($buildExitCode -eq 0) {
             & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode worker/tyfpcode.langworker.lpi 2>&1 |
                 Tee-Object -Append -FilePath $logPath

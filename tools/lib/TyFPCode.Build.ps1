@@ -1,3 +1,42 @@
+function Get-TyFPCodeRecordedTestCount {
+    param(
+        [Parameter(Mandatory)] [string] $StatusPath
+    )
+
+    if (-not (Test-Path -LiteralPath $StatusPath -PathType Leaf)) {
+        throw "the status document is missing: $StatusPath"
+    }
+    $recordedCount = -1
+    foreach ($statusLine in (Get-Content -LiteralPath $StatusPath)) {
+        if ($statusLine -match '^Test count: (\d+)$') {
+            $recordedCount = [int]$Matches[1]
+        }
+    }
+    if ($recordedCount -lt 0) {
+        throw "the status document carries no 'Test count: <n>' line: $StatusPath"
+    }
+    return $recordedCount
+}
+
+function Clear-TyFPCodeVersionUnitCache {
+    param(
+        [Parameter(Mandatory)] [string] $UnitCacheDirectory
+    )
+
+    $removedPaths = @()
+    if (-not (Test-Path -LiteralPath $UnitCacheDirectory -PathType Container)) {
+        return $removedPaths
+    }
+
+    foreach ($stalePattern in 'tyfpcode.core.version.*', 'tyfpcode_core.compiled') {
+        foreach ($staleFile in (Get-ChildItem -LiteralPath $UnitCacheDirectory -Recurse -File -Filter $stalePattern)) {
+            Remove-Item -Force -LiteralPath $staleFile.FullName
+            $removedPaths += $staleFile.FullName
+        }
+    }
+    return $removedPaths
+}
+
 function Get-TyFPCodeRequiredWorkerBinaryName {
     return @('tyfpcode-langworker.exe', 'tyfpcode-docworker.exe')
 }

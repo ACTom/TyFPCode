@@ -47,6 +47,27 @@ try {
     $missingBin = Join-Path $testRoot 'absent bin'
     Assert-Throws { Copy-TyFPCodeWorkerBinaries -BinDirectory $missingBin -DestinationDirectory $destinationDirectory } 'worker binary is missing'
 
+    $unitCache = Join-Path $testRoot 'unit cache'
+    $firstTarget = Join-Path $unitCache 'x86_64-win64/core'
+    $secondTarget = Join-Path $unitCache 'x86_64-win64/release/core'
+    New-Item -ItemType Directory -Force $firstTarget, $secondTarget | Out-Null
+    foreach ($staleDirectory in $firstTarget, $secondTarget) {
+        Set-Content -LiteralPath (Join-Path $staleDirectory 'tyfpcode.core.version.ppu') -Value 'stale'
+        Set-Content -LiteralPath (Join-Path $staleDirectory 'tyfpcode.core.version.o') -Value 'stale'
+        Set-Content -LiteralPath (Join-Path $staleDirectory 'tyfpcode_core.compiled') -Value 'stale'
+        Set-Content -LiteralPath (Join-Path $staleDirectory 'tyfpcode.core.document.ppu') -Value 'keep'
+    }
+
+    $removed = @(Clear-TyFPCodeVersionUnitCache -UnitCacheDirectory $unitCache)
+    Assert-Equal $removed.Count 6 'Every compiled version unit and package state file at any depth must be removed'
+    Assert-Equal (Test-Path -LiteralPath (Join-Path $firstTarget 'tyfpcode.core.version.ppu')) $false 'The stale version unit must be gone'
+    Assert-Equal (Test-Path -LiteralPath (Join-Path $secondTarget 'tyfpcode.core.version.o')) $false 'The stale version object at depth must be gone'
+    Assert-Equal (Test-Path -LiteralPath (Join-Path $firstTarget 'tyfpcode_core.compiled')) $false 'The package state file must be gone, or lazbuild skips the rebuild'
+    Assert-Equal (Test-Path -LiteralPath (Join-Path $firstTarget 'tyfpcode.core.document.ppu')) $true 'Unrelated units must survive'
+
+    $absentCache = Join-Path $testRoot 'absent cache'
+    Assert-Equal (@(Clear-TyFPCodeVersionUnitCache -UnitCacheDirectory $absentCache)).Count 0 'A missing unit cache is not an error'
+
     Write-Output 'test-build: all cases passed.'
 }
 finally {
