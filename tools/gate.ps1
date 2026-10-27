@@ -4128,10 +4128,6 @@ try {
     Assert-TyFPCodeSmoke -Condition ($opsShutdownText -match 'ownership held') -Message 'the timeout ownership hold is missing'
     Write-Output 'Smoke entry: the shutdown persists before asking and holds ownership on timeout.'
 
-    $opsLocaleText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.locale.pas')
-    Assert-TyFPCodeSmoke -Condition ($opsLocaleText -match 'en fallback') -Message 'the locale fallback the mutation removes is missing'
-    Assert-TyFPCodeSmoke -Condition ($opsLocaleText -match 'needs a Workbench restart') -Message 'the restart impact display is missing'
-    Write-Output 'Smoke entry: the locale resolves stable ids with fallback and restart impact.'
 
     $opsGatesText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'src/ops/tyfpcode.ops.releasegates.pas')
     Assert-TyFPCodeSmoke -Condition ($opsGatesText -match 'unknown blocker') -Message 'the unknown-blocker refusal the mutation removes is missing'
@@ -4187,7 +4183,6 @@ try {
         'TOpsCmdlineTests',
         'TOpsBootstrapTests',
         'TOpsShutdownTests',
-        'TOpsLocaleTests',
         'TOpsReleaseGatesTests',
         'TOpsBudgetsTests',
         'TOpsFaultInjectTests',
@@ -4239,10 +4234,6 @@ try {
         'TemplateInstantiateAnswers',
         'InteractiveDemandRefusesUnderNoInteractive',
         'CancelledCommandReportsCancellation',
-        'IdsResolveInBothLocales',
-        'MissingChineseFallsBackToEnglishVisibly',
-        'LogicKeysNeverLocalize',
-        'LocaleSwitchNamesRestartImpact',
         'OpsIntentRendersOperands',
         'OpsStagesRenderVerdicts',
         'OpsShutdownRendersSummary',

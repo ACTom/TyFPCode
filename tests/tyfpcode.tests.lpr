@@ -150,7 +150,6 @@ uses
   test_opscmdline,
   test_opsbootstrap,
   test_opsshutdown,
-  test_opslocale,
   test_opsreleasegates,
   test_opsbudgets,
   test_opsfaultinject,

@@ -16,7 +16,7 @@
     </CompilerOptions>
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
-    <Files Count="133">
+    <Files Count="132">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
         <UnitName Value="tyfpcode.core.buildcontext"/>
@@ -506,49 +506,45 @@
         <UnitName Value="tyfpcode.ops.license"/>
       </Item122>
       <Item123>
-        <Filename Value="..\src\ops\tyfpcode.ops.locale.pas"/>
-        <UnitName Value="tyfpcode.ops.locale"/>
-      </Item123>
-      <Item124>
         <Filename Value="..\src\ops\tyfpcode.ops.profiles.pas"/>
         <UnitName Value="tyfpcode.ops.profiles"/>
-      </Item124>
-      <Item125>
+      </Item123>
+      <Item124>
         <Filename Value="..\src\ops\tyfpcode.ops.releasecheck.pas"/>
         <UnitName Value="tyfpcode.ops.releasecheck"/>
-      </Item125>
-      <Item126>
+      </Item124>
+      <Item125>
         <Filename Value="..\src\ops\tyfpcode.ops.releasegates.pas"/>
         <UnitName Value="tyfpcode.ops.releasegates"/>
-      </Item126>
-      <Item127>
+      </Item125>
+      <Item126>
         <Filename Value="..\src\ops\tyfpcode.ops.safety.pas"/>
         <UnitName Value="tyfpcode.ops.safety"/>
-      </Item127>
-      <Item128>
+      </Item126>
+      <Item127>
         <Filename Value="..\src\ops\tyfpcode.ops.shutdown.pas"/>
         <UnitName Value="tyfpcode.ops.shutdown"/>
-      </Item128>
-      <Item129>
+      </Item127>
+      <Item128>
         <Filename Value="..\src\ops\tyfpcode.ops.toolchains.pas"/>
         <UnitName Value="tyfpcode.ops.toolchains"/>
-      </Item129>
-      <Item130>
+      </Item128>
+      <Item129>
         <Filename Value="..\src\multiview\tyfpcode.multiview.adapter.pas"/>
         <UnitName Value="tyfpcode.multiview.adapter"/>
-      </Item130>
-      <Item131>
+      </Item129>
+      <Item130>
         <Filename Value="..\src\multiview\tyfpcode.multiview.reconcile.pas"/>
         <UnitName Value="tyfpcode.multiview.reconcile"/>
-      </Item131>
-      <Item132>
+      </Item130>
+      <Item131>
         <Filename Value="..\src\multiview\tyfpcode.multiview.registry.pas"/>
         <UnitName Value="tyfpcode.multiview.registry"/>
-      </Item132>
-      <Item133>
+      </Item131>
+      <Item132>
         <Filename Value="..\src\multiview\tyfpcode.multiview.undo.pas"/>
         <UnitName Value="tyfpcode.multiview.undo"/>
-      </Item133>
+      </Item132>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">
