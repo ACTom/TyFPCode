@@ -108,6 +108,15 @@ rebuild of anything inside the Lazarus installation. The three `.lpk` also carri
 the packages it **requires**; that is removed too, because a package states what it needs
 to compile and the projects state the debug format of the binary they produce.
 
+A third contributor to the same failure: `tools/build.ps1` compiled the three packages
+**standalone** before the application, so they were built with their own settings and the
+application with its own, and the two disagreed about debug format. Building the
+application alone linked where the same tree built package-first did not. Those explicit
+package builds are removed — the application and test projects build the packages as
+dependencies, with one consistent setting — and the version stamp still tracks correctly,
+which confirms that `Clear-TyFPCodeVersionUnitCache` was the real fix for F107 and the
+standalone builds added at the same time were redundant.
+
 Two things this cost, both worth writing down:
 
 - An intermediate "fix" — priming the unit cache with `lazbuild -B` on a first build —
