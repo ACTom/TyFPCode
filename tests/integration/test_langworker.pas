@@ -532,7 +532,8 @@ var
 begin
   StartWorker;
   OpenMirror('refs_caller.pas', 1,
-    StringReplace(string(ReadTestFile(CorpusPath('refs_caller.pas'))),
+    StringReplace(AdjustLineBreaks(
+      string(ReadTestFile(CorpusPath('refs_caller.pas')))),
       LineEnding + 'end.' + LineEnding, LineEnding, [rfReplaceAll]));
 
   Request := RequestFor(lrkDiagnostics, 'refs_caller.pas', 1);
