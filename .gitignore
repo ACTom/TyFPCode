@@ -6,6 +6,7 @@
 lib/
 !tools/lib/
 /packages/*.pas
+/packagefiles.xml
 *.compiled
 *.lps
 *.o
