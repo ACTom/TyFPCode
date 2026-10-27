@@ -172,7 +172,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($reportedFailureCount -eq 0) -Message "the FPCUnit suite reported $reportedFailureCount failures"
     Assert-TyFPCodeSmoke -Condition ($reportedTestCount -ge $recordedTestCount) -Message "the FPCUnit suite ran $reportedTestCount tests, below the $recordedTestCount recorded in $progressPath; a shrinking suite means a unit stopped being registered"
 
-    foreach ($toolingSuiteName in @('test-version.ps1', 'test-bootstrap.ps1', 'test-build.ps1')) {
+    foreach ($toolingSuiteName in @('test-version.ps1', 'test-bootstrap.ps1', 'test-build.ps1', 'test-gate.ps1')) {
         $toolingSuitePath = Join-Path (Join-Path $repoRoot 'tests/scripts') $toolingSuiteName
         Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $toolingSuitePath -PathType Leaf) -Message "the tooling suite is missing: $toolingSuitePath"
         $toolingResult = Invoke-TyFPCodeDetachedProcess -FilePath $powerShellHostPath -WorkDirectory $smokeRoot -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $toolingSuitePath)
