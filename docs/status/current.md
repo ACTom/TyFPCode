@@ -70,30 +70,40 @@ the helpers and the frame.
 core suite, which broke the build outright. The test layer now mirrors the product's own
 `src/core` / `src/ui` split for the same reason.
 
-## F111 — a fresh checkout must prime the unit cache
+## F111 — the build required a mutated Lazarus installation
 
-Linking a first build in a pristine clone failed with fifty
-`Undefined symbol: DEBUGSTART_$DYNQUEUE`-shaped errors. The project asks for
-`DebugInfoType dsDwarf3`; the Lazarus installation's own units were built without those
-debug sections, and `lazbuild` reuses them rather than rebuilding, so the linker cannot
-resolve what the dwarf3 sections reference.
+A first build in a pristine clone failed to link with fifty
+`Undefined symbol: DEBUGSTART_$DYNQUEUE`-shaped errors, then — after a partial fix — the
+same against `WSEXTDLGS`, `MASKEDIT`, `INTERFACES`, `WIN32INT`.
 
-Two parts, both fixed:
+The cause: every project asked for `DebugInfoType dsDwarf3`, while the stock Lazarus
+units carry **no debug info at all** (`interfaces.o` in the installation contains zero
+`debug_info` strings). Linking a dwarf3 binary against them leaves the per-unit debug
+section markers unresolved. This checkout built only because months of builds had
+progressively rebuilt parts of `C:\lazarus\lcl\units\` with dwarf3 — **the build
+depended on a mutated Lazarus installation, and a clean machine could not reproduce it.**
 
-- The three `.lpk` carried `dsDwarf3`, copied from the project files they replaced. A
-  package's setting reaches the packages it **requires**, so `tyfpcode_core` imposed it
-  on `LazUtils`. Removed: a package states what it needs to compile, and the application
-  and test projects state the debug format of the binary they produce.
-- That left the same failure against the LCL, which the application requires directly.
-  `tools/build.ps1` now detects an absent `build/lib` and runs one `lazbuild -B` of the
-  application before the normal sequence, so every required package is rebuilt once with
-  the settings actually asked for. Subsequent builds are incremental.
+Fixed by asking for `dsAuto` instead of `dsDwarf3` in the Debug mode of the application,
+the tests and the eight workers. A pristine clone then links on the first try with no
+rebuild of anything inside the Lazarus installation. The three `.lpk` also carried
+`dsDwarf3`, copied from the project files they replaced, and a package's setting reaches
+the packages it **requires**; that is removed too, because a package states what it needs
+to compile and the projects state the debug format of the binary they produce.
 
-**Neither half can appear in a checkout that has already built.** Both appeared on the
-first build in a pristine clone, which is why the stage exit clones rather than cleaning
-in place — cleaning does not touch the units inside the Lazarus installation. The two
-earlier `DEBUGSTART_$...` failures in this checkout, dismissed at the time as transient
-because a retry succeeded, were this defect leaking.
+Two things this cost, both worth writing down:
+
+- An intermediate "fix" — priming the unit cache with `lazbuild -B` on a first build —
+  appeared to work and was committed. It only worked because the failing attempts before
+  it had already converted part of the installation. **Validating a fix against state
+  that earlier failures produced proves nothing**; it was reverted once a genuinely fresh
+  clone rejected it.
+- The two earlier `DEBUGSTART_$...` failures in this checkout were dismissed as transient
+  because a retry succeeded. The retry succeeded for the same reason. They were this
+  defect leaking, and chasing the root cause then would have found it sooner.
+
+The Lazarus installation on this machine has been partly converted by these attempts, so
+"a pristine machine builds this" is proved here only for a pristine **clone**. The
+remaining claim needs another machine, and belongs with Stage 4's contributor on-ramp.
 
 ## F110 — the protected-access helper cannot be shared
 

@@ -68,24 +68,11 @@ try {
     New-Item -ItemType Directory -Force $logDirectory | Out-Null
     $logPath = Join-Path 'build/logs' ('build-{0}.log' -f $version)
 
-    $unitCacheDirectory = Join-Path $repoRoot 'build/lib'
-    $isFirstBuild = -not (Test-Path -LiteralPath $unitCacheDirectory -PathType Container)
-
     $previousErrorAction = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        if ($isFirstBuild) {
-            Write-Output 'First build in this checkout: rebuilding every required package once.'
-            & $LazBuild --pcp=build/lazarus-config -B --bm=$BuildMode app/tyfpcode.lpi 2>&1 |
-                Tee-Object -FilePath $logPath
-            $buildExitCode = $LASTEXITCODE
-            if ($buildExitCode -ne 0) {
-                exit $buildExitCode
-            }
-        }
-
         & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode packages/tyfpcode_core.lpk 2>&1 |
-            Tee-Object -Append:$isFirstBuild -FilePath $logPath
+            Tee-Object -FilePath $logPath
         $buildExitCode = $LASTEXITCODE
         foreach ($packageName in 'tyfpcode_app', 'tyfpcode_ui') {
             if ($buildExitCode -eq 0) {

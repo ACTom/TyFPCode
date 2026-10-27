@@ -74,7 +74,7 @@
     </SyntaxOptions>
     <Linking>
       <Debugging>
-        <DebugInfoType Value="dsDwarf3"/>
+        <DebugInfoType Value="dsAuto"/>
       </Debugging>
     </Linking>
   </CompilerOptions>
