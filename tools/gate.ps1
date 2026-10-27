@@ -4313,7 +4313,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($faceFormText -match 'FRenameMemo\.Parent := FRenameWin') -Message 'the rename memo reparent into the rename window is missing'
     Assert-TyFPCodeSmoke -Condition ($faceFormText -match 'FRenameWin\.Parent := FRightBar') -Message 'the rename window right-bar parenting the removal keeps is missing'
     Assert-TyFPCodeSmoke -Condition ($faceFormText -match 'FProjectMemo\.Parent := FProjectWin') -Message 'the project memo reparent into the project window is missing'
-    Assert-TyFPCodeSmoke -Condition ($faceFormText -match 'FOutlineMemo\.Parent := FOutlineWin') -Message 'the outline memo reparent into the outline window is missing'
+    Assert-TyFPCodeSmoke -Condition ($faceFormText -match 'FOutlineFrame\.Parent := FOutlineWin') -Message 'the outline frame reparent into the outline window is missing'
     Assert-TyFPCodeSmoke -Condition ($faceFormText -match 'FProjectSplitter\.Visible := not FLayout\.LeftCollapsed') -Message 'the project splitter collapse wiring the removal keeps is missing'
     Assert-TyFPCodeSmoke -Condition ($faceFormText -notmatch 'FSearchHost') -Message 'the dead search host panel is still declared'
     Assert-TyFPCodeSmoke -Condition ($faceFormText -notmatch 'FRenameHost') -Message 'the dead rename host panel is still declared'
