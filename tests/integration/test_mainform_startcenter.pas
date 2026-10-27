@@ -10,7 +10,7 @@ uses
   tyfpcode.app.controller, tyfpcode.core.buildcontext, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.core.workspaceedit,
   tyfpcode.ui.problems,
-  test_support;
+  test_support, test_mainform_support;
 
 type
   TTyControlAccess = class(TControl);
@@ -327,7 +327,7 @@ begin
   AssertTrue('the outline window lives in the left bar',
     ChildNamed('OutlineWin').Parent = ChildNamed('LeftBar'));
   AssertTrue('the outline memo lives inside the outline window',
-    ChildNamed('OutlineMemo').Parent = ChildNamed('OutlineWin'));
+    LivesInside(ChildNamed('OutlineMemo'), ChildNamed('OutlineWin')));
   AssertNull('the outline host is gone', FForm.FindComponent('OutlineHost'));
 end;
 

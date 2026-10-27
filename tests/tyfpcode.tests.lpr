@@ -8,6 +8,7 @@ uses
   Classes, SysUtils, Windows, Process,
   consoletestrunner,
   test_support,
+  test_mainform_support,
   test_document,
   test_editor_binding,
   test_editor_surface,

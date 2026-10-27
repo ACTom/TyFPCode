@@ -39,7 +39,7 @@ uses
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview,
   tyfpcode.ui.helpview,
-  tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.projectview,
+  tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
   tyfpcode.ui.renameview, tyfpcode.ui.searchview,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
@@ -171,8 +171,7 @@ type
     FSearchMemo: TTyMemo;
     FSearchView: TTySearchView;
     FLastSearchReport: TTyWorkspaceSearchReport;
-    FOutlineHeader: TTyPanel;
-    FOutlineMemo: TTyMemo;
+    FOutlineFrame: TTyOutlineFrame;
     FOutlineView: TTyOutlineView;
     FCompletionDismiss: Boolean;
     FCompletionHost: TTyPanel;
@@ -1263,7 +1262,6 @@ begin
   FSearchView := nil;
   FRenameView.Free;
   FRenameView := nil;
-  FOutlineView.Free;
   FOutlineView := nil;
   FTemplateView.Free;
   FTemplateView := nil;
@@ -2099,20 +2097,11 @@ begin
   FProjectMemo.ReadOnly := True;
   FProjectMemo.OnDblClick := @HandleProjectActivate;
 
-  FOutlineHeader := TTyPanel.Create(Self);
-  FOutlineHeader.Name := 'OutlineHeader';
-  FOutlineHeader.Parent := Surface;
-  FOutlineHeader.Align := alTop;
-  FOutlineHeader.Height := 28;
-  FOutlineHeader.Caption := 'Outline';
-  FOutlineHeader.Alignment := taLeftJustify;
-
-  FOutlineMemo := TTyMemo.Create(Self);
-  FOutlineMemo.Name := 'OutlineMemo';
-  FOutlineMemo.Parent := Surface;
-  FOutlineMemo.Align := alClient;
-  FOutlineMemo.ReadOnly := True;
-  FOutlineMemo.OnDblClick := @HandleOutlineActivate;
+  FOutlineFrame := TTyOutlineFrame.Create(Self);
+  FOutlineFrame.Name := 'OutlineFrame';
+  FOutlineFrame.Parent := Surface;
+  FOutlineFrame.Align := alClient;
+  FOutlineFrame.OutlineMemo.OnDblClick := @HandleOutlineActivate;
 
   FProjectSplitter := TTySplitter.Create(Self);
   FProjectSplitter.Name := 'ProjectSplitter';
@@ -2638,7 +2627,7 @@ begin
   FCompletionList.OnDblClick := @HandleCompletionCommit;
   FCompletionList.OnExit := @HandleCompletionExit;
 
-  FOutlineView := TTyOutlineView.Create(FOutlineMemo);
+  FOutlineView := FOutlineFrame.View;
   TerminalProfiles := TTyShellProfiles.Detect;
   TerminalIndex := TTyShellProfiles.FindByName(TerminalProfiles,
     TerminalProfileCmd);
@@ -3044,11 +3033,8 @@ begin
   FProjectMemo.BringToFront;
   while FOutlineWin.ControlCount > 0 do
     FOutlineWin.Controls[0].Free;
-  FOutlineHeader.Parent := FOutlineWin;
-  FOutlineHeader.Align := alTop;
-  FOutlineMemo.Parent := FOutlineWin;
-  FOutlineMemo.Align := alClient;
-  FOutlineMemo.BringToFront;
+  FOutlineFrame.Parent := FOutlineWin;
+  FOutlineFrame.Align := alClient;
   while FOutputWin.ControlCount > 0 do
     FOutputWin.Controls[0].Free;
   FOutputHeader.Parent := FOutputWin;
@@ -4893,7 +4879,7 @@ var
 begin
   if not Assigned(FOutlineView) then
     Exit;
-  Line := FOutlineView.LineForRow(FOutlineMemo.CaretLine);
+  Line := FOutlineView.LineForRow(FOutlineFrame.OutlineMemo.CaretLine);
   if Line > 0 then
     FController.NavigateTo(Line, 1);
 end;

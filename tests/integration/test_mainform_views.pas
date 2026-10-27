@@ -13,7 +13,7 @@ uses
   tyfpcode.term.task, tyfpcode.term.tools, tyfpcode.term.variables,
   tyfpcode.ui.layout,
   tyfpcode.vcs.registry, tyfpcode.vcs.snapshot,
-  test_controller, test_support, tyControls.ToolWindows;
+  test_controller, test_support, test_mainform_support, tyControls.ToolWindows;
 
 type
   TTyControlAccess = class(TControl);
@@ -1981,7 +1981,7 @@ begin
   AssertTrue('the outline window lives in the left bar',
     ChildNamed('OutlineWin').Parent = ChildNamed('LeftBar'));
   AssertTrue('the outline memo lives inside the outline window',
-    ChildNamed('OutlineMemo').Parent = ChildNamed('OutlineWin'));
+    LivesInside(ChildNamed('OutlineMemo'), ChildNamed('OutlineWin')));
   AssertTrue('its splitter starts open',
     ChildNamed('ProjectSplitter').Visible);
   ActiveBefore := FForm.ActiveControl;
@@ -2064,7 +2064,7 @@ begin
   AssertTrue('the project window lives in the left bar',
     ChildNamed('ProjectWin').Parent = ChildNamed('LeftBar'));
   AssertTrue('the outline memo lives inside the outline window',
-    ChildNamed('OutlineMemo').Parent = ChildNamed('OutlineWin'));
+    LivesInside(ChildNamed('OutlineMemo'), ChildNamed('OutlineWin')));
   AssertTrue('the outline window lives in the left bar',
     ChildNamed('OutlineWin').Parent = ChildNamed('LeftBar'));
   AssertTrue('the search memo lives inside the search window',

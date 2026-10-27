@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, Controls, ExtCtrls, Menus, fpcunit, testregistry,
   tyControls.Menu, tyControls.StatusBar,
-  tyfpcode.mainform, test_support;
+  tyfpcode.mainform, test_support, test_mainform_support;
 
 type
   TMainFormLayoutTests = class(TTestCase)

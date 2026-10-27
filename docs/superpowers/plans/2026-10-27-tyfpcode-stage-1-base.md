@@ -632,14 +632,35 @@ task converts **exactly one** tool area to prove the pattern and establish the
 headless-drivability idiom; it is not a rewrite.
 
 **Files:**
-- Create: `app/ui/tyfpcode.ui.problemsframe.pas` + `.lfm`
-- Modify: `app/ui/tyfpcode.mainform.pas`
-- Test: `tests/integration/test_mainform_views.pas`
+- Create: `src/ui/tyfpcode.ui.outlineframe.pas` + `.lfm`
+- Create: `tests/integration/test_mainform_support.pas`
+- Modify: `app/ui/tyfpcode.mainform.pas`, `tests/support/test_support.pas`, the ten
+  `tests/integration/test_mainform_*.pas` suites
 
 **Interfaces:**
-- Produces: `TTyProblemsFrame = class(TFrame)` with `procedure Bind(AController: TAppController)`
-  and the same public surface the Problems area exposes on `TMainForm` today, so the
-  existing assertions move rather than change.
+- Produces: `TTyOutlineFrame = class(TFrame)` with published `OutlineHeader: TTyPanel`
+  and `OutlineMemo: TTyMemo` loaded from a real `.lfm`, owning its `TTyOutlineView`.
+- Produces `CountOwnedComponents`, `FindOwnedComponent`, `FindOwnedComponentOfClass` in
+  `test_support` (ownership tree) and `LivesInside` in `test_mainform_support`
+  (parent chain).
+
+**Not Problems — Outline.** `Problems` has 971 references in `tyfpcode.mainform.pas`:
+twenty fields, five combo boxes, a projection and its filters. That is a milestone, not a
+pattern. `Outline` has 53 references, three fields, two methods and fourteen lines of
+control construction, and is a real daily-use tool area.
+
+**The precondition the design missed.** Every integration suite finds controls with
+`FForm.FindComponent` and counts them over `FForm.Components` — both see only what the
+form owns **directly** — and asserts containment with `Child.Parent = ToolWindow`, which
+sees only the **immediate** parent. A frame owns its own controls and sits between them
+and the tool window, so the first conversion breaks 20 count assertions, every lookup of
+a moved control, and 6 containment assertions. Convert the helpers **first** and prove
+them behaviour-preserving on the still-flat tree before any frame exists; otherwise a
+later failure cannot be told apart from a mistake in the frame.
+
+`LivesInside` must not live in `test_support`: it needs `Controls`, and putting the LCL
+there drags a widgetset into every headless core suite and breaks the build. The test
+layer mirrors `src/core` / `src/ui` for the same reason the product does.
 
 - [ ] **Step 1: Create the frame in the Lazarus designer**
 

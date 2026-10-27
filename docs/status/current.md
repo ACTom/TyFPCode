@@ -44,6 +44,32 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F107 | Moving `tyfpcode.core.version` into `tyfpcode_core` broke version stamping: `lazbuild` does not rebuild a package because an include file it consumes changed, so the application relinked and still reported the previous build's version, git revision and dependency fingerprint. Silent — the binary looked fine. Caught by the gate's own stamp assertion on its first run. **Fixed** by `Clear-TyFPCodeVersionUnitCache`, which removes both the compiled unit and `tyfpcode_core.compiled`; removing only the unit makes `lazbuild` skip the package and the unit then cannot be found at all. Called from `tools/build.ps1` immediately after the version is allocated. | Task 6 |
 | F108 | A large share of the gate's assertions read a **named source file** and match a **token** in it, so any move of a declaration breaks the gate for reasons unrelated to behaviour. Task 4b's seam move broke two. The padding mirrored itself: **776 of the gate's assertions existed only to name one padded test method each** (`the <x> case never ran: <MethodName>`), matched against the **runner's output**, so collapsing 801 methods broke 776 assertions at once. They were replaced by two assertions that the collapsed cases ran plus a row-count floor on the tables, because the named cases genuinely no longer exist as separate tests. The coupling is still structural for the rest: every later refactor pays this tax, and an assertion repointed rather than rethought is evidence that a token survived, not that behaviour did. **Open**, recorded rather than fixed. | Tasks 6, 7 |
 
+## F109 — the integration suite assumed a flat Workbench
+
+Not a defect in the product; a defect in what the tests can express. Every integration
+suite found controls with `FForm.FindComponent(name)` and counted them over
+`FForm.Components`, both of which see only components the form **owns directly**, and
+asserted containment with `Child.Parent = ToolWindow`, which sees only the **immediate**
+parent. A designer-authored `TFrame` owns its own controls and sits between them and the
+tool window, so the first tool area converted broke 20 count assertions, every lookup of
+a moved control, and 5 containment assertions.
+
+That is a precondition S3 did not anticipate: **the suite was written against a flat
+ownership and parenting model, and the designer pattern is incompatible with it**. Every
+later conversion would have paid the same price.
+
+Fixed by expressing the claims as they were always meant: `CountOwnedComponents`,
+`FindOwnedComponent` and `FindOwnedComponentOfClass` in `test_support` walk the ownership
+tree, and `LivesInside` in `test_mainform_support` walks the parent chain. The helper
+change was proved behaviour-preserving **before** any frame existed — same 3113 tests,
+same counts, on the still-flat tree — so a later failure could not be confused between
+the helpers and the frame.
+
+`LivesInside` lives in `tests/integration/`, not `test_support`, because it needs
+`Controls`: putting the LCL into `test_support` drags a widgetset into every headless
+core suite, which broke the build outright. The test layer now mirrors the product's own
+`src/core` / `src/ui` split for the same reason.
+
 ## What the inherited gate got right
 
 Three of its assertions earned their keep during Stage 1 by catching defects nothing else

@@ -409,7 +409,7 @@ uses
   tyfpcode.core.workspaceedit,
   tyfpcode.ui.layout, tyfpcode.ui.searchview, tyfpcode.ui.renameview,
   tyfpcode.ui.projectview, tyfpcode.ui.outlineview,
-  test_controller, test_support;
+  test_controller, test_support, test_mainform_support;
 
 procedure TMainFormToolWindowTests.SetUp;
 begin
@@ -22763,12 +22763,12 @@ begin
   OutlineWin := ChildNamed('OutlineWin') as TTyToolWindow;
   OutlineMemo := ChildNamed('OutlineMemo') as TTyMemo;
   AssertTrue('outline memo lives inside outline window',
-    OutlineMemo.Parent = OutlineWin);
+    LivesInside(OutlineMemo, OutlineWin));
   AssertTrue('outline window lives inside left bar',
     OutlineWin.Parent = LeftBar);
   AssertNull('outline host is gone', FForm.FindComponent('OutlineHost'));
   AssertTrue('outline header lives inside outline window',
-    ChildNamed('OutlineHeader').Parent = OutlineWin);
+    LivesInside(ChildNamed('OutlineHeader'), OutlineWin));
   AssertTrue('outline memo is a memo', OutlineMemo is TTyMemo);
 end;
 
@@ -22786,7 +22786,7 @@ begin
     AssertTrue('outline memo stays addressable after render',
       ChildNamed('OutlineMemo') = OutlineMemo);
     AssertTrue('outline memo stays in outline window after render',
-      OutlineMemo.Parent = OutlineWin);
+      LivesInside(OutlineMemo, OutlineWin));
     AssertTrue('render writes its heading; ' + OutlineMemo.Lines.Text,
       Pos(OutlineHeadingEmpty, OutlineMemo.Lines.Text) > 0);
   finally

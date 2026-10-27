@@ -23,7 +23,7 @@
       <Item7><PackageName Value="FCL"/></Item7>
       <Item8><PackageName Value="fpcunitconsolerunner"/></Item8>
     </RequiredPackages>
-    <Units Count="160">
+    <Units Count="161">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -823,6 +823,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_termlinks"/>
       </Unit159>
+      <Unit160>
+        <Filename Value="integration/test_mainform_support.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_mainform_support"/>
+      </Unit160>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
