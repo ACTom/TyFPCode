@@ -38,7 +38,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\test.ps1 -SkipBoot
 `build.ps1` resolves dependencies, allocates a Build number, and compiles the three
 packages, the application and the eight workers into `build/bin/`. `test.ps1` compiles
 and runs the FPCUnit suite. `gate.ps1` runs everything: both build modes, the suite, the
-three PowerShell suites, and every architectural assertion.
+four PowerShell suites, and every architectural assertion.
 
 ### Where the build writes
 
@@ -55,6 +55,14 @@ $env:TYFPCODE_LAZARUS_CONFIG = 'D:\Conf\TyFPCode'
 
 The first build into an empty configuration directory compiles the LCL from source and
 takes a few minutes; later builds are incremental.
+
+**Keep that directory shallow.** FPC 3.2.2's internal linker cannot open an object file
+once its directory and unit name together pass about 240 characters, and it says only
+`Can't open object file`. Packages sit about 50 characters below the configuration
+directory and some unit names are 40 long, so the build refuses a configuration path
+longer than 120 characters before compiling anything. With the default location that
+means a checkout path of at most 99 characters; a deeper checkout builds fine once
+`TYFPCODE_LAZARUS_CONFIG` points somewhere short.
 
 ### Two dependency modes
 

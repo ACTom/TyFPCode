@@ -12,9 +12,11 @@
 > records now live under `docs/archive/`, and the branch is
 > `feature/0.9-takeover-restructure`. The **conventions, traps and house style below are
 > still current and still load-bearing** — those are why this file is kept rather than
-> replaced. Corrections made so far: the source is three Lazarus packages under
-> `packages/`, the gate is the single `tools/gate.ps1`, and `src/app` is enforced
-> LCL-free by `tyfpcode_app.lpk` rather than by convention alone.
+> replaced. Corrected at the end of Stage 1: the source is three Lazarus packages under
+> `packages/`, the gate is the single `tools/gate.ps1` and runs all four script suites,
+> `src/app` is enforced LCL-free by `tyfpcode_app.lpk`, durable state lives in
+> `docs/status/current.md`, and work is planned per stage. Sections that still narrate
+> `0.1.x` milestones are history, not instructions.
 
 
 TyFPCode is a Pascal-first IDE for Free Pascal/Lazarus, written in Object Pascal
@@ -117,14 +119,29 @@ for the whole `0.1.0` line, because `build.ps1` and `test.ps1` always pass `-Pri
 Resolve such defaults in the body instead, after `$repoRoot`. Fixed and regression-tested in
 `tests/scripts/test-bootstrap.ps1`; F33.
 
-The two PowerShell suites under `tests/scripts/` — the only coverage for version
-allocation, atomic writes, and dependency-resolution precedence — are wired into
-nothing. Run them by hand:
+The four PowerShell suites under `tests/scripts/` — the only coverage for version
+allocation, atomic writes, dependency-resolution precedence, the build helpers and the
+gate's own parsing — are run by `tools/gate.ps1`. They are not part of `tools/test.ps1`;
+run them by hand while working on tooling:
 
 ```powershell
 tests\scripts\test-version.ps1
 tests\scripts\test-bootstrap.ps1
+tests\scripts\test-build.ps1
+tests\scripts\test-gate.ps1
 ```
+
+**Developer mode needs bootstrap run first.** With `config/dependencies.local.json`
+pointing at a live TyControls checkout, the checkout's revision differs from the lock and
+plain bootstrap refuses it. Run `tools\bootstrap-dependencies.ps1 -Dev` once, then
+`tools\test.ps1 -SkipBootstrap`; neither `test.ps1` nor `gate.ps1` passes `-Dev` through.
+Stage and release gates run in lock mode, never in developer mode.
+
+**Keep the Lazarus configuration path short.** Every package compiles into the
+configuration directory (`build/lazarus-config`, or `TYFPCODE_LAZARUS_CONFIG`), and FPC
+3.2.2's internal linker cannot open an object file once its directory and unit name pass
+about 240 characters. The helper refuses a configuration path over 120 characters. This
+checkout uses `D:\Conf\TyFPCode`. F114.
 
 ### The shell is Windows PowerShell 5.1 — keep it that way
 
@@ -162,7 +179,14 @@ mean the application itself compiled**.
 
 ## Layout
 
+The units under `src/` are compiled through three runtime-only Lazarus packages in
+`packages/`, regenerated from the tree by `tools/make-packages.ps1`: `tyfpcode_core`
+(every LCL-free directory), `tyfpcode_app` (`src/app`, requires only core, **no LCL**) and
+`tyfpcode_ui` (`src/ui`). A new unit in an existing directory needs a package
+regeneration, not a search-path edit.
+
 ```
+packages/     tyfpcode_core.lpk, tyfpcode_app.lpk, tyfpcode_ui.lpk (generated)
 app/          GUI program: tyfpcode.lpr, ui/tyfpcode.mainform.{pas,lfm}
 src/core/     document, document store, workspace identity, session, recovery journal,
               literal find/replace, toolchain locator + identity/fingerprint, toolchain
@@ -278,9 +302,9 @@ requests are in flight, which the outline refresh guarantees. F90.
 **Versioning**
 
 `Major.Minor.Patch.Build`. `config/version.json` owns the first three; the Build
-counter lives in ignored `.state/build-counter.json` (currently 5 on the `0.1.3` line; a
-three-field change resets it, and the next milestone's first build will be `0.1.4.1` once
-`config/version.json` moves). Build is allocated **before** compiling, so a failed compile
+counter lives in ignored `.state/build-counter.json` (a three-field change resets it).
+`Patch` advances only when product code changed — a round of tests, documents or tooling
+alone is carried by `Build` (SCR-6). Build is allocated **before** compiling, so a failed compile
 consumes its number and keeps its log under `build/logs/`. Never hand-edit
 `build/generated/tyfpcode.version.inc`. Full policy: `VERSIONING.md`.
 
@@ -341,25 +365,15 @@ worth knowing before you write UI code:
 
 ## Traps
 
-- **Both project files pin their own unit search paths, and a new directory is invisible
-  until they are edited.** Task 9 set `app/tyfpcode.lpi` to
-  `ui;../src/core;../src/build;../src/run;../src/app;../src/ui;../build/generated` and
-  `tests/tyfpcode.tests.lpi` to
-  `core;support;../src/core;../src/build;../src/ui;../src/run;../src/app;integration;../app/ui`;
-  the tests project also requires the `tycontrols` package, because `tyfpcode.ui.outputview.pas`
-  and `tyfpcode.ui.startcenterview.pas` both name `tyControls.Memo` in their interfaces. Neither
-  value changed during `0.1.1.x` — every unit it added lives in a directory already listed.
-  `0.1.2.x` added seven suites and moved `<Units Count>` from 24 to 32 without touching either
-  `OtherUnitFiles` value — every unit it added lives in a directory already listed.
-  **`0.1.3.x` was the first row that had to touch both**, because `src/lazarus/` is a new directory:
-  each project file gained `;../src/lazarus`, and `<Units Count>` moved 32 to 38. Note the entry
-  numbering while you are there — `Count="32"` covers `Unit0`..`Unit31`, so the entry that takes it
-  to 33 is `<Unit32>`.
-  `0.1.4.x` added `;../src/lang` to both and `;../worker` to the tests project only — the
-  application must **never** see `worker/`, which is what keeps CodeTools out of `tyfpcode.exe`.
-  **A suite registered in neither `tests/tyfpcode.tests.lpr` nor `tests/tyfpcode.tests.lpi` never
-  links, never runs, and the suite still reports green.** Watch the reported test count across a
-  task: an unchanged count after adding a suite means it was never registered.
+- **Product units reach the projects through the three packages; test units still do not.**
+  A new unit under `src/` needs `tools/make-packages.ps1`, not a search-path edit. The test
+  project still lists its own suites: **a suite registered in neither `tests/tyfpcode.tests.lpr`
+  nor `tests/tyfpcode.tests.lpi` never links, never runs, and the suite still reports green.**
+  Watch the reported test count across a task: an unchanged count after adding a suite means it
+  was never registered. Entry numbering in the `.lpi` is contiguous — `Count="161"` covers
+  `Unit0`..`Unit160` — so removing a suite means renumbering the entries after it. The tests
+  project alone sees `worker/`; the application must **never** see it, which is what keeps
+  CodeTools out of `tyfpcode.exe`.
 - **`TAppController` does not own a Document; it reads the active one through
 `TTyDocumentStore`.** `FStore` replaced `FDocument` in `0.1.2.x`, the `Document` property became a
 getter over `FStore.Active`, and `Documents` exposes the store. **Open adds rather than replaces** —
@@ -443,10 +457,13 @@ were constructed from its state directory.
 
 ## How we work
 
-The last plan was `docs/archive/plans/2026-08-26-tyfpcode-0.1.4-language-worker.md` —
-14 tasks. Its Task 2 is worth reading as a method: it was deliberately placed *before* the feature
-that depends on it, and it overturned a pre-planning conclusion that had been reached with the wrong
-instrument. **`0.1.5.x` needs its own dated, version-named plan before any work starts.**
+Work is planned **per stage** of the release ladder, one plan and one acceptance record each,
+under `docs/superpowers/plans/`. The current plan is named in `docs/status/current.md`; a stage
+needs its own dated plan before any work starts. Trace every commitment in the design into a
+task when writing that plan — Stage 1's plan silently dropped two. The archived
+`2026-08-26-tyfpcode-0.1.4-language-worker.md` is still worth reading as a method: its Task 2 was
+deliberately placed *before* the feature that depends on it, and it overturned a pre-planning
+conclusion that had been reached with the wrong instrument.
 TDD is literal: quote the exact command, the exact failure text, and the exact failing
 assertion; distinguish a fixture error from a valid RED; prove a regression test by
 mutation — revert the fix, confirm RED, restore.
@@ -454,6 +471,12 @@ mutation — revert the fix, confirm RED, restore.
 That distinction earns its keep. Task 1's first gate run failed on a broken package link, not
 on the version line the step was testing — a fixture error wearing a RED's clothes. Taking it
 as the RED would have "proved" an assertion that never ran.
+
+**Run the whole gate after every task that moves code, not only the suite.** The gate still
+carries over a thousand assertions that match tokens in named source files (F108), so a
+refactor the suite accepts can break it. Stage 1's frame conversion did exactly that, and the
+gate stayed red unnoticed until the stage-exit run. `tools/gate.ps1 -SkipRelease` in a checkout
+whose packages are already compiled is the cheap form.
 
 **Reach green and commit *before* you mutate.** `git checkout -- <path>` restores the last
 *committed* content, so running it mid-TDD-cycle — before the implementation under test has been
@@ -480,7 +503,7 @@ writes a BOM, and no file in this repository has one. Four committed files acqui
 before it was caught by scanning `git ls-files` for the `EF BB BF` prefix; every suite stayed
 green throughout.
 
-**Durable state goes in `docs/archive/status/0.1.2-progress.md`, which is tracked.** The
+**Durable state goes in `docs/status/current.md`, which is tracked.** The
 `.superpowers/sdd/` ledger is gitignored working scratch — useful inside a worktree,
 gone if the worktree is deleted. When a task completes, a ruling is made, or a finding
 is deferred, record it in the tracked status file, not only in the ledger. A decision

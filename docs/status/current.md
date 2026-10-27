@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version line: `0.9.388`
-Test count: 3113
+Version line: `0.9.389`
+Test count: 3109
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -39,10 +39,18 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F102 | `tools/lib/` was silently gitignored by the `lib/` rule, so a new file there never reached git. **Fixed** by `!tools/lib/`. | Task 1 |
 | F103 | The suite asserted both that opening a `.lpi` opens no Document and that it opens the main unit. Reconciled in favour of the main unit. | Task 3 |
 | F104 | Task 1 broke `tests/scripts/test-version.ps1` and nothing caught it for two tasks, because the three PowerShell suites are wired into nothing. **Fixed**, and the Stage 1 gate now runs all three. | Task 4a |
-| F105 | `src/app` and `src/ui` depended on each other, so no package boundary could separate them. The cause was three seam interfaces sharing a unit with their LCL implementations. **Fixed** by moving the interfaces and view classes into `src/core`. | Task 4b |
-| F106 | A Lazarus package cannot vary by build mode: `$(BuildMode)` resolves inside a `.lpk`, but to the constant `default`. Package units are therefore compiled once, with `dsDwarf3`. The Release executable still carries no debug info, but package code is not optimised. **Deferred to Stage 4.** | Task 5 |
+| F105 | `src/app` and `src/ui` depended on each other, so no package boundary could separate them. The cause was three seam interfaces sharing a unit with their LCL implementations. **Fixed** by moving the interfaces and view classes into `src/core`. One of the three, the output view, parses compiler diagnostics and so made `src/core` depend on `src/build` for the first time — see F117. | Task 4b |
+| F106 | A Lazarus package cannot vary by build mode: `$(BuildMode)` resolves inside a `.lpk`, but to the constant `default`. Package units are therefore compiled once, with the packages' own settings, which since F111 name no debug format. The Release executable still carries no debug info, but package code is not optimised. **Deferred to Stage 4.** | Task 5 |
 | F107 | Moving `tyfpcode.core.version` into `tyfpcode_core` broke version stamping: `lazbuild` does not rebuild a package because an include file it consumes changed, so the application relinked and still reported the previous build's version, git revision and dependency fingerprint. Silent — the binary looked fine. Caught by the gate's own stamp assertion on its first run. **Fixed** by `Clear-TyFPCodeVersionUnitCache`, which removes both the compiled unit and `tyfpcode_core.compiled`; removing only the unit makes `lazbuild` skip the package and the unit then cannot be found at all. Called from `tools/build.ps1` immediately after the version is allocated. | Task 6 |
 | F108 | A large share of the gate's assertions read a **named source file** and match a **token** in it, so any move of a declaration breaks the gate for reasons unrelated to behaviour. Task 4b's seam move broke two. The padding mirrored itself: **776 of the gate's assertions existed only to name one padded test method each** (`the <x> case never ran: <MethodName>`), matched against the **runner's output**, so collapsing 801 methods broke 776 assertions at once. They were replaced by two assertions that the collapsed cases ran plus a row-count floor on the tables, because the named cases genuinely no longer exist as separate tests. The coupling is still structural for the rest: every later refactor pays this tax, and an assertion repointed rather than rethought is evidence that a token survived, not that behaviour did. **Open**, recorded rather than fixed. | Tasks 6, 7 |
+| F114 | FPC 3.2.2's internal linker cannot open an object file once its directory and unit name together pass about 240 characters, and says only `Can't open object file`. A clone 150 characters deep failed this way on a stranger's-path run. **Fixed** by refusing a Lazarus configuration path over 120 characters before anything compiles; see the section below. | Stage exit |
+| F115 | Task 9's frame conversion broke a gate assertion that matched `FOutlineMemo.Parent := FOutlineWin` in the main form, and the gate stayed red until the stage-exit run, because tasks after it ran the suite rather than the gate. An instance of F108. **Fixed** by pointing the assertion at the frame; the rule to run the whole gate after a code move is now in `CLAUDE.md`. | Task 9, found at stage exit |
+| F116 | `tests/scripts/test-gate.ps1` was added in Task 6 and wired into nothing — F104's defect, recurring in the fix for it. **Fixed**: the gate runs it, and it asserts that it is run. | Task 6, found in review |
+| F117 | The seam move in Task 4b made `src/core` depend on `src/build` for the first time (`tyfpcode.core.outputsurface` names `tyfpcode.build.diagnostics`), where at the baseline the dependency ran only the other way. It compiled because both live in one package. **Fixed** by moving the unit to `src/build` as `tyfpcode.build.outputsurface` — it is the model of build and run output, and parses compiler diagnostics — and pinned by a gate boundary that fails if any unit under `src/core` names a `tyfpcode.*` unit outside `src/core`, proved against the tree before the move. | Task 4b, found in review |
+| F118 | The root `README.md` — the first thing a stranger reads — still described `0.1.4`, told readers to run the deleted `smoke-0.1.4.ps1`, and linked documents that Task 8 had moved into the archive. Task 8 rewrote `docs/README.md` and missed it. **Fixed** by a rewrite. | Task 8, found in review |
+| F119 | The takeover design commits Stage 1 to deleting `src/ops/tyfpcode.ops.locale.pas`; the Stage 1 plan has no task for it, so it was not done. The design's i18n rule ("binds on new code from Stage 1") has no mechanism behind it either: no package enables i18n and `resourcestring` occurs nowhere. **The deletion is done**; the mechanism is a decision for the customer, recorded in the Stage 1 acceptance record. | Plan, found in review |
+| F120 | A stranger's-path gate run on a heavily loaded machine — a second suite, two other Lazarus builds and the customer's own TyControls sessions all running — lost two of the 223 terminal-link integration cases to `EOSError` OS code 5, access denied, on a file the case had just written. The same cases passed on the uncontended run before it, and fixture directories are unique per process, so it is not a name collision; another process briefly holding a fresh file is the likely cause. **Open**: the acceptance run is made on a quiet machine, and the cases should retry the open the way `RemoveTestTree` already retries the delete. | Stage exit |
+| F121 | `AGENTS.md` was a second copy of `CLAUDE.md` under another title, so every correction to one left the other stale. **Fixed** by making it a pointer to `CLAUDE.md`. | Found in review |
 
 ## F109 — the integration suite assumed a flat Workbench
 
@@ -69,6 +77,38 @@ the helpers and the frame.
 `Controls`: putting the LCL into `test_support` drags a widgetset into every headless
 core suite, which broke the build outright. The test layer now mirrors the product's own
 `src/core` / `src/ui` split for the same reason.
+
+## F114 — FPC cannot link from a deep directory
+
+The stage-exit stranger's-path run cloned the repository into a scratch directory 150
+characters deep. Every package compiled; the application then failed to link with
+`Error: Can't open object file: …\atsynedit_package\atsynedit_adapter`, the message itself
+cut at exactly 255 characters. The object files it named were present.
+
+The limit was measured rather than guessed, with a two-unit program compiled into
+directories of increasing depth:
+
+| unit name length | last directory length that links | first that fails |
+| --- | --- | --- |
+| 1 | 236 | 238 |
+| 27 | 217 | 219 |
+| 42 | 198 | 202 |
+
+So the internal linker of FPC 3.2.2 fails once **output directory plus unit name** passes
+roughly 240 characters — below `MAX_PATH`, and without saying why. Under the configuration
+directory every package sits 52 characters deep (`lib\3.2.2-x86_64-win64-win32\atflatcontrols_package\`
+is the deepest) and the longest unit name in the dependency set is 40 characters
+(`tyControls.Dialogs.ImageCollectionEditor`), which puts the hard ceiling for the
+configuration path near 146 characters.
+
+`Get-TyFPCodeLazarusConfigPath` now refuses a path over **120** characters, leaving room for
+longer unit names, and its error names `TYFPCODE_LAZARUS_CONFIG` as the remedy. With the
+default location that allows a checkout up to 99 characters deep. The same clone, moved to
+a 35-character path, built and passed its suite unchanged.
+
+The suites that fixture a temp root carried a full GUID in its name and so tripped the new
+limit themselves; they now use eight hex digits, which still gives a unique directory and
+keeps the fixtures exercising the *default* configuration location rather than relocating it.
 
 ## F113 — the build wrote into directories it does not own
 
