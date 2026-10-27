@@ -12,11 +12,6 @@
         <OtherUnitFiles Value="..\src\ui"/>
         <UnitOutputDirectory Value="..\build\lib\$(TargetCPU)-$(TargetOS)\ui"/>
       </SearchPaths>
-      <Linking>
-        <Debugging>
-          <DebugInfoType Value="dsDwarf3"/>
-        </Debugging>
-      </Linking>
     </CompilerOptions>
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>

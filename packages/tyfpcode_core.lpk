@@ -13,11 +13,6 @@
         <OtherUnitFiles Value="..\src\core;..\src\build;..\src\lazarus;..\src\lang;..\src\run;..\src\term;..\src\vcs;..\src\create;..\src\doc;..\src\design;..\src\debug;..\src\test;..\src\diag;..\src\ext;..\src\ops;..\src\multiview"/>
         <UnitOutputDirectory Value="..\build\lib\$(TargetCPU)-$(TargetOS)\core"/>
       </SearchPaths>
-      <Linking>
-        <Debugging>
-          <DebugInfoType Value="dsDwarf3"/>
-        </Debugging>
-      </Linking>
     </CompilerOptions>
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>

@@ -70,6 +70,21 @@ the helpers and the frame.
 core suite, which broke the build outright. The test layer now mirrors the product's own
 `src/core` / `src/ui` split for the same reason.
 
+## F111 — a package may not dictate the debug format
+
+The three `.lpk` carried `DebugInfoType dsDwarf3`, copied from the project files they
+replaced. A package's setting reaches the packages it requires, so `tyfpcode_core`
+imposed dwarf3 on `LazUtils`, whose units are already built in the Lazarus installation
+with different settings. Linking then failed with
+`Undefined symbol: DEBUGSTART_$DYNQUEUE` and forty-nine more of the same shape.
+
+It never appeared in this checkout, because the units were already built before the
+packages existed and nothing rebuilt them. **It appeared on the very first build in a
+pristine clone** — which is what the clean-clone gate is for, and the reason the stage
+exit runs there rather than in place. Fixed by removing the block: a package states what
+it needs to compile; the application and test projects state the debug format of the
+binary they produce.
+
 ## F110 — the protected-access helper cannot be shared
 
 `TTyControlAccess = class(TControl);` exists so a test can call `TControl`'s protected
