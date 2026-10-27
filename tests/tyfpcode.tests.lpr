@@ -166,7 +166,8 @@ uses
   test_keybindings,
   test_mainform_keybindings,
   test_presentation,
-  test_mainform_toolwindow;
+  test_mainform_toolwindow,
+  test_mainform_terminallinks;
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
 

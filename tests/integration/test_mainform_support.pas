@@ -5,11 +5,54 @@ unit test_mainform_support;
 interface
 
 uses
-  Classes, SysUtils, Controls;
+  Classes, SysUtils, Controls,
+  tyfpcode.core.process, tyfpcode.mainform, tyfpcode.term.session;
+
+type
+  TQueuedTerminalProvider = class(TInterfacedObject, ITyTerminalProvider)
+  private
+    FOutputQueue: UTF8String;
+    FRunning: Boolean;
+    FStarted: Boolean;
+    FStartedDirectory: string;
+  public
+    function ProviderKind: string;
+    function IsTerminalEmulator: Boolean;
+    function SessionLabel: string;
+    function IsRunning: Boolean;
+    function TryGetExitCode(out AExitCode: Integer): Boolean;
+    function TryStart(const AExecutable: string;
+      const AArguments: TProcessArguments;
+      const AWorkingDirectory: string; ACols, ARows: Integer;
+      ARequirePty: Boolean; out AError: string): Boolean;
+    procedure Resize(ACols, ARows: Integer);
+    procedure WriteInput(const AData: UTF8String);
+    function DrainOutput: UTF8String;
+    procedure Stop;
+    procedure QueueOutput(const AText: UTF8String);
+    property StartedDirectory: string read FStartedDirectory;
+  end;
+
+  TQueuedTerminalMainForm = class(TMainForm)
+  protected
+    function CreateTerminalProvider: ITyTerminalProvider; override;
+  public
+    function OpenExternalUrl(const AUrl: string): Boolean; override;
+    procedure ResetBrowserOpenForTest;
+    function BrowserOpenedUrlForTest: string;
+    function BrowserOpenCountForTest: Integer;
+  end;
+
+var
+  QueuedTerminalProviders: array of TQueuedTerminalProvider;
 
 function LivesInside(AControl, AAncestor: TComponent): Boolean;
 
 implementation
+
+var
+  QueuedBrowserOpenedUrl: string;
+  QueuedBrowserOpenCount: Integer;
 
 function LivesInside(AControl, AAncestor: TComponent): Boolean;
 var
@@ -25,6 +68,103 @@ begin
       Exit(True);
     Walker := Walker.Parent;
   end;
+end;
+
+function TQueuedTerminalProvider.ProviderKind: string;
+begin
+  Result := 'queued-test-conpty';
+end;
+
+function TQueuedTerminalProvider.IsTerminalEmulator: Boolean;
+begin
+  Result := True;
+end;
+
+function TQueuedTerminalProvider.SessionLabel: string;
+begin
+  Result := 'queued test session';
+end;
+
+function TQueuedTerminalProvider.IsRunning: Boolean;
+begin
+  Result := FRunning;
+end;
+
+function TQueuedTerminalProvider.TryGetExitCode(
+  out AExitCode: Integer): Boolean;
+begin
+  AExitCode := 0;
+  Result := False;
+end;
+
+function TQueuedTerminalProvider.TryStart(const AExecutable: string;
+  const AArguments: TProcessArguments; const AWorkingDirectory: string;
+  ACols, ARows: Integer; ARequirePty: Boolean;
+  out AError: string): Boolean;
+begin
+  FStarted := True;
+  FRunning := True;
+  FStartedDirectory := AWorkingDirectory;
+  AError := '';
+  Result := True;
+end;
+
+procedure TQueuedTerminalProvider.Resize(ACols, ARows: Integer);
+begin
+end;
+
+procedure TQueuedTerminalProvider.WriteInput(const AData: UTF8String);
+begin
+end;
+
+function TQueuedTerminalProvider.DrainOutput: UTF8String;
+begin
+  Result := FOutputQueue;
+  FOutputQueue := '';
+end;
+
+procedure TQueuedTerminalProvider.Stop;
+begin
+  FRunning := False;
+end;
+
+procedure TQueuedTerminalProvider.QueueOutput(const AText: UTF8String);
+begin
+  FOutputQueue := FOutputQueue + AText;
+end;
+
+function TQueuedTerminalMainForm.CreateTerminalProvider: ITyTerminalProvider;
+var
+  Fresh: TQueuedTerminalProvider;
+begin
+  Fresh := TQueuedTerminalProvider.Create;
+  SetLength(QueuedTerminalProviders, Length(QueuedTerminalProviders) + 1);
+  QueuedTerminalProviders[High(QueuedTerminalProviders)] := Fresh;
+  Result := Fresh;
+end;
+
+function TQueuedTerminalMainForm.OpenExternalUrl(
+  const AUrl: string): Boolean;
+begin
+  Inc(QueuedBrowserOpenCount);
+  QueuedBrowserOpenedUrl := AUrl;
+  Result := True;
+end;
+
+procedure TQueuedTerminalMainForm.ResetBrowserOpenForTest;
+begin
+  QueuedBrowserOpenedUrl := '';
+  QueuedBrowserOpenCount := 0;
+end;
+
+function TQueuedTerminalMainForm.BrowserOpenedUrlForTest: string;
+begin
+  Result := QueuedBrowserOpenedUrl;
+end;
+
+function TQueuedTerminalMainForm.BrowserOpenCountForTest: Integer;
+begin
+  Result := QueuedBrowserOpenCount;
 end;
 
 end.

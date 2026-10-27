@@ -70,6 +70,17 @@ the helpers and the frame.
 core suite, which broke the build outright. The test layer now mirrors the product's own
 `src/core` / `src/ui` split for the same reason.
 
+## F110 — the protected-access helper cannot be shared
+
+`TTyControlAccess = class(TControl);` exists so a test can call `TControl`'s protected
+`Click`. Pascal grants that access only to code **in the same unit as the descendant
+declaration**, so moving the one-line type into a shared unit silently removes the access
+and the compiler reports `identifier idents no member "Click"` at every call site.
+
+It is therefore declared locally in each test unit that needs it, and duplicating it is
+correct Pascal rather than a smell. Recorded because the obvious tidy-up — "this type is
+declared in several units, share it" — is wrong, and will look right to the next reader.
+
 ## What the inherited gate got right
 
 Three of its assertions earned their keep during Stage 1 by catching defects nothing else
