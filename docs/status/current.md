@@ -70,20 +70,30 @@ the helpers and the frame.
 core suite, which broke the build outright. The test layer now mirrors the product's own
 `src/core` / `src/ui` split for the same reason.
 
-## F111 — a package may not dictate the debug format
+## F111 — a fresh checkout must prime the unit cache
 
-The three `.lpk` carried `DebugInfoType dsDwarf3`, copied from the project files they
-replaced. A package's setting reaches the packages it requires, so `tyfpcode_core`
-imposed dwarf3 on `LazUtils`, whose units are already built in the Lazarus installation
-with different settings. Linking then failed with
-`Undefined symbol: DEBUGSTART_$DYNQUEUE` and forty-nine more of the same shape.
+Linking a first build in a pristine clone failed with fifty
+`Undefined symbol: DEBUGSTART_$DYNQUEUE`-shaped errors. The project asks for
+`DebugInfoType dsDwarf3`; the Lazarus installation's own units were built without those
+debug sections, and `lazbuild` reuses them rather than rebuilding, so the linker cannot
+resolve what the dwarf3 sections reference.
 
-It never appeared in this checkout, because the units were already built before the
-packages existed and nothing rebuilt them. **It appeared on the very first build in a
-pristine clone** — which is what the clean-clone gate is for, and the reason the stage
-exit runs there rather than in place. Fixed by removing the block: a package states what
-it needs to compile; the application and test projects state the debug format of the
-binary they produce.
+Two parts, both fixed:
+
+- The three `.lpk` carried `dsDwarf3`, copied from the project files they replaced. A
+  package's setting reaches the packages it **requires**, so `tyfpcode_core` imposed it
+  on `LazUtils`. Removed: a package states what it needs to compile, and the application
+  and test projects state the debug format of the binary they produce.
+- That left the same failure against the LCL, which the application requires directly.
+  `tools/build.ps1` now detects an absent `build/lib` and runs one `lazbuild -B` of the
+  application before the normal sequence, so every required package is rebuilt once with
+  the settings actually asked for. Subsequent builds are incremental.
+
+**Neither half can appear in a checkout that has already built.** Both appeared on the
+first build in a pristine clone, which is why the stage exit clones rather than cleaning
+in place — cleaning does not touch the units inside the Lazarus installation. The two
+earlier `DEBUGSTART_$...` failures in this checkout, dismissed at the time as transient
+because a retry succeeded, were this defect leaking.
 
 ## F110 — the protected-access helper cannot be shared
 
