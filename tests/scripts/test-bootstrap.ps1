@@ -40,7 +40,7 @@ $helperPath = Join-Path $repoRoot 'tools/lib/TyFPCode.Dependencies.ps1'
 if (-not (Test-Path -LiteralPath $helperPath)) { throw 'Missing dependency resolver helper.' }
 . $helperPath
 
-$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tyfpcode-dependencies-test-" + [guid]::NewGuid())
+$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tyfpcode-dependencies-test-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
 try {
     $overrideRoot = Join-Path $testRoot 'override'
     $revision = New-TestRepository -Path $overrideRoot -Package 'packages/test.lpk'

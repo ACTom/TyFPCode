@@ -3,10 +3,17 @@ function Get-TyFPCodeLazarusConfigPath {
         [Parameter(Mandatory)] [string] $RepoRoot
     )
 
+    $maximumLength = 120
     if (-not [string]::IsNullOrWhiteSpace($env:TYFPCODE_LAZARUS_CONFIG)) {
-        return $env:TYFPCODE_LAZARUS_CONFIG
+        $configPath = $env:TYFPCODE_LAZARUS_CONFIG
     }
-    return (Join-Path $RepoRoot 'build/lazarus-config')
+    else {
+        $configPath = Join-Path $RepoRoot 'build/lazarus-config'
+    }
+    if ($configPath.Length -gt $maximumLength) {
+        throw ('The Lazarus configuration path is too deep for FPC 3.2.2 ({0} characters, at most {1}): {2}. Its internal linker cannot open object files whose directory and unit name together exceed about 240 characters. Set TYFPCODE_LAZARUS_CONFIG to a shorter directory, for example D:\Conf\TyFPCode.' -f $configPath.Length, $maximumLength, $configPath)
+    }
+    return $configPath
 }
 
 function Get-TyFPCodeRecordedTestCount {

@@ -47,7 +47,7 @@ function ConvertTo-ProcessArgumentString {
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $prepareVersion = Join-Path $repoRoot 'tools/prepare-version.ps1'
-$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tyfpcode version test " + [guid]::NewGuid())
+$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tyfpcode version test " + [guid]::NewGuid().ToString('N').Substring(0, 8))
 
 try {
     $configDirectory = Join-Path $testRoot 'config'
