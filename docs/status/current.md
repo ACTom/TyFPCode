@@ -70,6 +70,24 @@ the helpers and the frame.
 core suite, which broke the build outright. The test layer now mirrors the product's own
 `src/core` / `src/ui` split for the same reason.
 
+## F112 — the licence fingerprint could never be portable
+
+The licence manifest records a SHA-256 of `config/dependencies.lock.json`, and the gate
+compares it on every run. Under default text handling the same tracked file hashes
+`b43f987a…` in this checkout and `687bc128…` in a fresh clone, because one holds LF and
+the other CRLF. The assertion therefore could not pass anywhere except the machine that
+last generated the manifest — every contributor would have met it on their first gate
+run, and the obvious response, regenerating the manifest, would have broken it for
+everyone else.
+
+Fixed by pinning the file's bytes with `-text` in `.gitattributes`, the mechanism the
+byte-fidelity fixtures already use. The alternative — hashing a canonical parse of the
+JSON rather than the file — is more robust against this whole class and is the better
+answer if a second such fingerprint ever appears.
+
+Found by the pristine-clone gate, and only findable there: in a checkout that generated
+its own manifest the assertion always passes.
+
 ## F111 — the build required a mutated Lazarus installation
 
 A first build in a pristine clone failed to link with fifty
