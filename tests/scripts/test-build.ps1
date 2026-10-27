@@ -68,6 +68,24 @@ try {
     $absentCache = Join-Path $testRoot 'absent cache'
     Assert-Equal (@(Clear-TyFPCodeVersionUnitCache -UnitCacheDirectory $absentCache)).Count 0 'A missing unit cache is not an error'
 
+    $configRepo = Join-Path $testRoot 'config repo'
+    $savedConfigVariable = $env:TYFPCODE_LAZARUS_CONFIG
+    try {
+        Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue
+        Assert-Equal (Get-TyFPCodeLazarusConfigPath -RepoRoot $configRepo) (Join-Path $configRepo 'build/lazarus-config') 'Without the variable the configuration lives inside the checkout'
+
+        $sharedConfig = Join-Path $testRoot 'shared conf/TyFPCode'
+        $env:TYFPCODE_LAZARUS_CONFIG = $sharedConfig
+        Assert-Equal (Get-TyFPCodeLazarusConfigPath -RepoRoot $configRepo) $sharedConfig 'The variable relocates the configuration and every compiled package with it'
+
+        $env:TYFPCODE_LAZARUS_CONFIG = '   '
+        Assert-Equal (Get-TyFPCodeLazarusConfigPath -RepoRoot $configRepo) (Join-Path $configRepo 'build/lazarus-config') 'A blank variable is treated as unset'
+    }
+    finally {
+        if ($null -eq $savedConfigVariable) { Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue }
+        else { $env:TYFPCODE_LAZARUS_CONFIG = $savedConfigVariable }
+    }
+
     Write-Output 'test-build: all cases passed.'
 }
 finally {

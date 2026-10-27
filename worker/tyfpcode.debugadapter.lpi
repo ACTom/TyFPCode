@@ -40,6 +40,9 @@
           </Linking>
         </CompilerOptions>
       </Item2>
+      <SharedMatrixOptions Count="1">
+        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ConfDir)/lib/$(FPCVer)-$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
+      </SharedMatrixOptions>
     </BuildModes>
     <RequiredPackages Count="1">
       <Item1><PackageName Value="FCL"/></Item1>

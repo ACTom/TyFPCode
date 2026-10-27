@@ -96,6 +96,7 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -Destination (Join-Path $bootstrapTools 'bootstrap-dependencies.ps1')
     Copy-Item -LiteralPath $helperPath -Destination (Join-Path $bootstrapLib 'TyFPCode.Dependencies.ps1')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/lib/TyFPCode.Build.ps1') -Destination (Join-Path $bootstrapLib 'TyFPCode.Build.ps1')
 
     $lockEntries = [ordered]@{}
     $overrideEntries = [ordered]@{}
@@ -149,6 +150,8 @@ try {
     }
     Assert-Equal ($linkedOrder -join ',') 'encconv,bgrabitmap,atflatcontrols,atsynedit,tycontrols,tyfpcode_core,tyfpcode_app,tyfpcode_ui' 'Packages must be linked in dependency order, with our own package last'
 
+    $savedLazarusConfig = $env:TYFPCODE_LAZARUS_CONFIG
+    Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue
     $defaultLinkLogPath = Join-Path $bootstrapRoot 'default config link.log'
     $defaultConfigPath = Join-Path $bootstrapRoot 'build/lazarus-config'
     $env:TYFPCODE_FAKE_LAZBUILD_LOG = $defaultLinkLogPath
@@ -159,6 +162,22 @@ try {
     finally {
         Remove-Item Env:\TYFPCODE_FAKE_LAZBUILD_LOG
     }
+
+    $relocatedLinkLogPath = Join-Path $bootstrapRoot 'relocated config link.log'
+    $relocatedConfigPath = Join-Path $testRoot 'shared conf/TyFPCode'
+    $env:TYFPCODE_FAKE_LAZBUILD_LOG = $relocatedLinkLogPath
+    $env:TYFPCODE_LAZARUS_CONFIG = $relocatedConfigPath
+    try {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $bootstrapTools 'bootstrap-dependencies.ps1') -LazBuild $fakeLink -Offline
+        Assert-Equal $LASTEXITCODE 0 'Bootstrap must run with a relocated configuration'
+    }
+    finally {
+        Remove-Item Env:\TYFPCODE_FAKE_LAZBUILD_LOG
+        if ($null -eq $savedLazarusConfig) { Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue }
+        else { $env:TYFPCODE_LAZARUS_CONFIG = $savedLazarusConfig }
+    }
+    $relocatedLinkLines = @(Get-Content -LiteralPath $relocatedLinkLogPath)
+    Assert-Equal $relocatedLinkLines[0] "--pcp=$relocatedConfigPath" 'TYFPCODE_LAZARUS_CONFIG must relocate where package links are registered'
     if (-not (Test-Path -LiteralPath $defaultLinkLogPath)) {
         throw 'Bootstrap invoked with -File must still register package links.'
     }

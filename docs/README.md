@@ -40,6 +40,22 @@ packages, the application and the eight workers into `build/bin/`. `test.ps1` co
 and runs the FPCUnit suite. `gate.ps1` runs everything: both build modes, the suite, the
 three PowerShell suites, and every architectural assertion.
 
+### Where the build writes
+
+The build never writes outside the checkout and one Lazarus configuration directory.
+Every package — the LCL, LazUtils, TyControls, ATSynEdit and TyFPCode's own — is compiled
+into that configuration directory, not into its own source tree, so neither the Lazarus
+installation nor any dependency checkout is modified. The directory is
+`build/lazarus-config` by default; set `TYFPCODE_LAZARUS_CONFIG` to put it elsewhere, for
+example to share already-compiled packages between several clones:
+
+```powershell
+$env:TYFPCODE_LAZARUS_CONFIG = 'D:\Conf\TyFPCode'
+```
+
+The first build into an empty configuration directory compiles the LCL from source and
+takes a few minutes; later builds are incremental.
+
 ### Two dependency modes
 
 A **clean clone** needs nothing but network access, FPC and `lazbuild`. Every dependency

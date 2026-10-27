@@ -101,6 +101,7 @@ function Invoke-TyFPCodeGitCommand {
 }
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$lazarusConfigPath = Get-TyFPCodeLazarusConfigPath -RepoRoot $repoRoot
 $smokeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('tyfpcode smoke ' + [guid]::NewGuid())
 New-Item -ItemType Directory -Force $smokeRoot | Out-Null
 Push-Location $repoRoot
@@ -136,7 +137,7 @@ try {
     Assert-TyFPCodeSmoke -Condition (-not [string]::IsNullOrWhiteSpace($powerShellHostPath)) -Message 'the PowerShell host executable could not be resolved for the tooling suites'
 
     if (-not $SkipBootstrap) {
-        & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath (Join-Path $repoRoot 'build/lazarus-config')
+        & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath $lazarusConfigPath
         $bootstrapExitCode = $LASTEXITCODE
         Assert-TyFPCodeSmoke -Condition ($bootstrapExitCode -eq 0) -Message "dependency bootstrap exited with code $bootstrapExitCode"
     }
@@ -303,7 +304,7 @@ try {
 
     if (-not $SkipRelease) {
         foreach ($releaseProject in @('app/tyfpcode.lpi', 'worker/tyfpcode.langworker.lpi')) {
-            & $LazBuild "--pcp=$(Join-Path $repoRoot 'build/lazarus-config')" '--bm=Release' (Join-Path $repoRoot $releaseProject) | Out-Null
+            & $LazBuild "--pcp=$lazarusConfigPath" '--bm=Release' (Join-Path $repoRoot $releaseProject) | Out-Null
             Assert-TyFPCodeSmoke -Condition ($LASTEXITCODE -eq 0) -Message "the release build failed: $releaseProject"
         }
         $releaseBinary = Join-Path $repoRoot 'build/bin/release/tyfpcode.exe'

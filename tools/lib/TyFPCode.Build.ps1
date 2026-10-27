@@ -1,3 +1,14 @@
+function Get-TyFPCodeLazarusConfigPath {
+    param(
+        [Parameter(Mandatory)] [string] $RepoRoot
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($env:TYFPCODE_LAZARUS_CONFIG)) {
+        return $env:TYFPCODE_LAZARUS_CONFIG
+    }
+    return (Join-Path $RepoRoot 'build/lazarus-config')
+}
+
 function Get-TyFPCodeRecordedTestCount {
     param(
         [Parameter(Mandatory)] [string] $StatusPath

@@ -9,8 +9,9 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'lib/TyFPCode.Build.ps1')
 if ([string]::IsNullOrWhiteSpace($PrimaryConfigPath)) {
-    $PrimaryConfigPath = Join-Path $repoRoot 'build/lazarus-config'
+    $PrimaryConfigPath = Get-TyFPCodeLazarusConfigPath -RepoRoot $repoRoot
 }
 . (Join-Path $PSScriptRoot 'lib/TyFPCode.Dependencies.ps1')
 

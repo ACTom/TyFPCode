@@ -70,6 +70,39 @@ the helpers and the frame.
 core suite, which broke the build outright. The test layer now mirrors the product's own
 `src/core` / `src/ui` split for the same reason.
 
+## F113 — the build wrote into directories it does not own
+
+`lazbuild` compiles every package into **that package's own directory**. Building
+TyFPCode therefore wrote compiled units into the Lazarus installation (145 of the 569
+`.ppu` under `C:\lazarus\lcl\units` were rewritten in one day, leaving `menus.ppu`
+inconsistent enough to raise FPC internal error 200208151) and into every dependency
+checkout — `D:\Projects\ty-controls`, `D:\Projects\atSynedit` and
+`D:\fpcupdeluxe\ccr\bgrabitmap`, which the project's own rules declare read-only inputs.
+This is the root cause underneath F111: a shared, mutable, third-party directory that
+every build wrote to, so the outcome depended on what earlier builds had left there.
+
+Fixed with the mechanism Lazarus provides for exactly this — the project's build-matrix
+`OutDir` override ("override output directory -FU of target"). All ten project files
+carry one option, `Targets="-#project,*"`, sending every package except the project
+itself to `$(ConfDir)/lib/$(FPCVer)-$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)`.
+`$(ConfDir)` is the `--pcp` directory, so the Lazarus configuration and every compiled
+package live together in one directory chosen by one setting: `build/lazarus-config` by
+default, or wherever `TYFPCODE_LAZARUS_CONFIG` points — a directory such as
+`D:\Conf\TyFPCode` shared across clones. The cache is keyed by compiler, target and
+widgetset, not by TyFPCode's version: the compiled LCL does not depend on TyFPCode's
+version, and keying by it would rebuild the LCL on every patch increment.
+
+Proved with a timestamp marker and an empty configuration directory: a full build wrote
+**zero** files under `C:\lazarus`, `atSynedit` and `bgrabitmap`, and **zero** compiled
+artefacts under `ty-controls` (the 38 files that did change there were the author's own
+concurrent commits and source edits, no `.ppu` or `.o` among them). The LCL compiled from
+source into the configuration directory, so the damaged `menus.ppu` was never read.
+
+**Developer mode builds a moving target.** The same proof's first attempt failed inside
+TyControls because its `main` advanced by several commits mid-build. That is the intended
+consequence of building against a library under active repair; it is also why stage and
+release gates resolve dependencies from the **lock**, never from a developer override.
+
 ## F112 — the licence fingerprint could never be portable
 
 The licence manifest records a SHA-256 of `config/dependencies.lock.json`, and the gate

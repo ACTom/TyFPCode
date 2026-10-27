@@ -8,6 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'lib/TyFPCode.Build.ps1')
+$lazarusConfigPath = Get-TyFPCodeLazarusConfigPath -RepoRoot $repoRoot
 Push-Location $repoRoot
 try {
     $projectPath = Join-Path $repoRoot 'tests/tyfpcode.tests.lpi'
@@ -29,13 +30,13 @@ try {
     }
 
     if (-not $SkipBootstrap) {
-        & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath (Join-Path $repoRoot 'build/lazarus-config')
+        & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath $lazarusConfigPath
         if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
         }
     }
 
-    & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode tests/tyfpcode.tests.lpi
+    & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode tests/tyfpcode.tests.lpi
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }

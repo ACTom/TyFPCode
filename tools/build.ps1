@@ -8,6 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'lib/TyFPCode.Build.ps1')
+$lazarusConfigPath = Get-TyFPCodeLazarusConfigPath -RepoRoot $repoRoot
 Push-Location $repoRoot
 try {
     $projectPath = Join-Path $repoRoot 'app/tyfpcode.lpi'
@@ -56,7 +57,7 @@ try {
     }
 
     if (-not $SkipBootstrap) {
-        & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath (Join-Path $repoRoot 'build/lazarus-config')
+        & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath $lazarusConfigPath
         if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
         }
@@ -71,46 +72,46 @@ try {
     $previousErrorAction = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode app/tyfpcode.lpi 2>&1 |
+        & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode app/tyfpcode.lpi 2>&1 |
             Tee-Object -FilePath $logPath
         $buildExitCode = $LASTEXITCODE
         if ($buildExitCode -eq 0) {
-            & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode worker/tyfpcode.langworker.lpi 2>&1 |
+            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.langworker.lpi 2>&1 |
                 Tee-Object -Append -FilePath $logPath
             $buildExitCode = $LASTEXITCODE
         }
         if ($buildExitCode -eq 0) {
-            & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode worker/tyfpcode.docworker.lpi 2>&1 |
+            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.docworker.lpi 2>&1 |
                 Tee-Object -Append -FilePath $logPath
             $buildExitCode = $LASTEXITCODE
         }
         if ($buildExitCode -eq 0) {
-            & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode worker/tyfpcode.designerhost.lpi 2>&1 |
+            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.designerhost.lpi 2>&1 |
                 Tee-Object -Append -FilePath $logPath
             $buildExitCode = $LASTEXITCODE
         }
         if ($buildExitCode -eq 0) {
-            & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode worker/tyfpcode.debugadapter.lpi 2>&1 |
+            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.debugadapter.lpi 2>&1 |
                 Tee-Object -Append -FilePath $logPath
             $buildExitCode = $LASTEXITCODE
         }
         if ($buildExitCode -eq 0) {
-            & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode worker/tyfpcode.testadapter.lpi 2>&1 |
+            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.testadapter.lpi 2>&1 |
                 Tee-Object -Append -FilePath $logPath
             $buildExitCode = $LASTEXITCODE
         }
         if ($buildExitCode -eq 0) {
-            & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode worker/tyfpcode.diagcollector.lpi 2>&1 |
+            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.diagcollector.lpi 2>&1 |
                 Tee-Object -Append -FilePath $logPath
             $buildExitCode = $LASTEXITCODE
         }
         if ($buildExitCode -eq 0) {
-            & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode worker/tyfpcode.extdemo.lpi 2>&1 |
+            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.extdemo.lpi 2>&1 |
                 Tee-Object -Append -FilePath $logPath
             $buildExitCode = $LASTEXITCODE
         }
         if ($buildExitCode -eq 0) {
-            & $LazBuild --pcp=build/lazarus-config --bm=$BuildMode worker/tyfpcode.cli.lpi 2>&1 |
+            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.cli.lpi 2>&1 |
                 Tee-Object -Append -FilePath $logPath
             $buildExitCode = $LASTEXITCODE
         }
