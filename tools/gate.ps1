@@ -339,6 +339,16 @@ try {
     Assert-TyFPCodeSmoke -Condition ($leaks.Count -eq 0) -Message ("CodeTools must stay inside worker/: " + ($leaks -join ', '))
     Write-Output 'Smoke boundary: no unit under src/ or app/ names CodeTools.'
 
+    $layerLeaks = @()
+    foreach ($coreFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src/core') -Filter '*.pas' -File)) {
+        $coreText = Get-Content -Raw -LiteralPath $coreFile.FullName
+        foreach ($layerMatch in [regex]::Matches($coreText, '\btyfpcode\.(?!core\.|version\.inc\b)[a-z]+\.[a-z]+')) {
+            $layerLeaks += ('{0} names {1}' -f $coreFile.Name, $layerMatch.Value)
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($layerLeaks.Count -eq 0) -Message ("src/core must name only src/core units: " + ($layerLeaks -join ', '))
+    Write-Output 'Smoke boundary: no unit under src/core names a layer above it.'
+
     $docProtocolLeaks = @()
     foreach ($protocolFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src/doc') -Filter '*.pas' -File)) {
         $protocolText = Get-Content -Raw -LiteralPath $protocolFile.FullName

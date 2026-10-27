@@ -48,7 +48,7 @@ uses
   tyfpcode.ui.designerview, tyfpcode.ui.designinspector,
   tyfpcode.ui.debugview, tyfpcode.ui.testview, tyfpcode.ui.diagview,
   tyfpcode.ui.extview, tyfpcode.ui.extsdkview, tyfpcode.ui.opsview, tyfpcode.ui.layout,
-  tyfpcode.core.outputsurface, tyfpcode.ui.outputview, tyfpcode.ui.problems, tyfpcode.ui.quickfix,
+  tyfpcode.build.outputsurface, tyfpcode.ui.outputview, tyfpcode.ui.problems, tyfpcode.ui.quickfix,
   tyfpcode.build.diagnostics,
   tyfpcode.ui.splitview, tyfpcode.ui.reconcileview,
   tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalview,

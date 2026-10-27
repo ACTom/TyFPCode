@@ -1,4 +1,4 @@
-unit tyfpcode.core.outputsurface;
+unit tyfpcode.build.outputsurface;
 
 {$mode objfpc}{$H+}
 

@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.app.controller, tyfpcode.core.process, tyfpcode.term.session,
   tyfpcode.term.task, tyfpcode.term.tools, tyfpcode.term.variables, tyfpcode.term.history, tyfpcode.core.textsurface,
-  tyfpcode.core.outputsurface, tyfpcode.ui.terminalview, tyfpcode.ui.tasksview,
+  tyfpcode.build.outputsurface, tyfpcode.ui.terminalview, tyfpcode.ui.tasksview,
   test_controller, test_editor_binding, test_support;
 
 type

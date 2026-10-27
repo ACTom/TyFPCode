@@ -23,7 +23,7 @@ uses
   tyfpcode.term.commandtask, tyfpcode.term.history, tyfpcode.term.variables,
   tyfpcode.term.tools, tyfpcode.term.crashledger,
   tyfpcode.vcs.snapshot, tyfpcode.vcs.registry, tyfpcode.vcs.gitprovider,
-  tyfpcode.core.textsurface, tyfpcode.core.outputsurface,
+  tyfpcode.core.textsurface, tyfpcode.build.outputsurface,
   test_editor_binding, test_support;
 
 type

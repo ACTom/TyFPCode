@@ -5,7 +5,7 @@ unit tyfpcode.ui.outputview;
 interface
 
 uses
-  Classes, SysUtils, tyControls.Memo, tyfpcode.core.outputsurface;
+  Classes, SysUtils, tyControls.Memo, tyfpcode.build.outputsurface;
 
 function MakeOutputView(AMemo: TTyMemo): TTyOutputView;
 function MakeOutputSurface(AMemo: TTyMemo): ITyOutputSurface;

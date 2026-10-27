@@ -9,7 +9,7 @@ uses
   test_editor_binding,
   tyfpcode.app.controller, tyfpcode.core.launchprofile,
   tyfpcode.core.process,
-  tyfpcode.core.textsurface, tyfpcode.core.outputsurface;
+  tyfpcode.core.textsurface, tyfpcode.build.outputsurface;
 
 type
   TLaunchProfileTests = class(TTestCase)
