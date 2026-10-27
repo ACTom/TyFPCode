@@ -503,6 +503,13 @@ writes a BOM, and no file in this repository has one. Four committed files acqui
 before it was caught by scanning `git ls-files` for the `EF BB BF` prefix; every suite stayed
 green throughout.
 
+**Text files are stored with LF; only byte-pinned fixtures carry CRLF.** Git converts on checkout
+when `core.autocrlf=true`, so code that searches text read from disk for `LineEnding` passes
+here and fails on Linux, macOS, or a Windows checkout without autocrlf — normalise with
+`AdjustLineBreaks` first (F122). When checking line endings from Git Bash, count bytes with
+`tr -cd '\r' | wc -c`; `grep -c $'\r'` reports every line as matching and led Stage 1's
+review to a false conclusion before it was caught.
+
 **Durable state goes in `docs/status/current.md`, which is tracked.** The
 `.superpowers/sdd/` ledger is gitignored working scratch — useful inside a worktree,
 gone if the worktree is deleted. When a task completes, a ruling is made, or a finding
