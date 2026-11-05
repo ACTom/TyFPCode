@@ -20,3 +20,4 @@ lib/
 
 # acceptance fixtures build output
 samples/**/lib/
+backup/

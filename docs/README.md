@@ -55,6 +55,10 @@ at `-O2` with smart linking, except `tycontrols`, which stays at `-O1` because `
 error in FPC 3.2.2; see [`tycontrols-requests.md`](tycontrols-requests.md). Both are set by the build
 matrix in each project file, under Project Options, Compiler Options, Additions and Overrides.
 
+**The IDE asks once.** The first compile in each mode shows a confirmation that the project overrides
+the output directory of its packages. That is expected: answer OK and Lazarus remembers it for good,
+for that checkout and mode. The override is what keeps the installation unwritten and the modes apart.
+
 **Keep the checkout shallow.** FPC 3.2.2's internal linker cannot open an object file once its directory
 and unit name together pass about 240 characters, and it says only `Can't open object file`. Packages
 compile about 65 characters below the checkout and some unit names are 40 long, so `tools/build.ps1`

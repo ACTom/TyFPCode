@@ -4,7 +4,7 @@ This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
 Version: declared in the project files, currently `0.9.389.0`
-Test count: 3113
+Test count: 3114
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -60,6 +60,8 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F127 | The project could not be built without its scripts: a fresh clone gave `Broken dependency: tyfpcode_core` under plain `lazbuild`, because every dependency and the generated version include came from PowerShell. The customer asked for Lazarus idiom on the first day, and Stage 1 kept the scripts. **Fixed**: submodules plus `DefaultFilename`, the version in the project files (SCR-8), `.lpg`, and thin wrappers. See `2026-11-05-tyfpcode-lazarus-native.md`. | Customer review |
 | F128 | Debug and Release shared package output, so changing mode rebuilt everything. **Fixed** with a per-mode build matrix: Debug, Release, Debug recompiles only the program file on the way back. | Customer review |
 | F129 | FPC 3.2.2 raises internal error 2012081306 on `tyControls.AdvanceChart.MarkerView.pas(3114)` at `-O2` and above, found the first time package code was actually optimised. `tycontrols` stays at `-O1` in Release; filed in `tycontrols-requests.md`. **Open**. | Release mode |
+| F130 | The placeholder icon stored every size as PNG, which the Windows resource compiler and Explorer accept and the LCL does not: it reads a PNG below 256 pixels as a bitmap header and raises `Bitmap with unknown compression (268435456)`, the bytes of the PNG width. Project Options failed on it, found by the customer in the real IDE. Only the IDE and the LCL showed it; `lazbuild` embeds the file untouched. **Fixed**: bitmaps below 256, PNG at 256, pinned by `TheApplicationIconLoadsInTheLcl`, red before and green after with only the file changed. | Customer, in the IDE |
+| F131 | Opening the project in the IDE showed three things only the IDE reveals. Session state (open tabs, jump history, the active mode) went into the tracked `.lpi`, because Lazarus defaults to that; every project now sets `SessionStorage=InProjectDir`, so it goes to the ignored `.lps`. The IDE also omits fields equal to their default, which `test_version` had assumed were present, and it asked for DWARF 3, which F111 had forbidden only because the stock LCL carries no debug info; the LCL is now compiled here, so every project and package uses it. All ten project files now match what the IDE writes, so opening one produces no diff. | Customer, in the IDE |
 
 ## F109 — the integration suite assumed a flat Workbench
 

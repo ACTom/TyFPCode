@@ -60,7 +60,8 @@ tests/        core, integration, support, fixtures, scripts
 deps/         pinned dependencies
 ```
 
-A new unit under `src/` is added to its package in the IDE. A new test suite must be registered in both
+Project and package files are owned by the IDE and match what it writes; session state goes to the
+ignored `.lps`. A new unit under `src/` is added to its package in the IDE. A new test suite must be registered in both
 `tests/tyfpcode.tests.lpr` and `.lpi`, or it never runs and the suite stays green: watch the test count.
 
 ## Boundaries that are enforced
