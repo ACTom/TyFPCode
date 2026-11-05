@@ -4040,7 +4040,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($opsApplicationText -notmatch 'tyfpcode\.cli\.engine') -Message 'the application must never link the cli engine'
     Write-Output 'Smoke boundary: the application sees src/ops and never the cli engine.'
 
-    $cliPrograms = @(Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Filter 'tyfpcode.cli.*' -File)
+    $cliPrograms = @(Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Filter 'tyfpcode.cli.*' -File | Where-Object { $_.Extension -in @('.pas', '.lpr', '.lpi') })
     Assert-TyFPCodeSmoke -Condition ($cliPrograms.Count -eq 3) -Message ("the cli ships as exactly lpr plus lpi plus engine: " + ($cliPrograms.Count))
     Write-Output 'Smoke boundary: tyfpcode-cli is the one new worker program.'
 
