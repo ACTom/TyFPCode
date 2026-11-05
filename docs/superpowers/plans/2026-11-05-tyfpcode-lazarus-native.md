@@ -69,29 +69,31 @@ Each task ends with the whole gate, per the rule F115 produced.
 | `CLAUDE.md` fit for purpose | 6 |
 | A reasonable directory and code structure | 7; `TMainForm` is split during Stage 2 |
 
-## Evidence so far
+## Evidence
 
-From a fresh `git clone` with `git submodule update --init`, an empty configuration directory and
-nothing from `tools/`, at `2834a93`:
+**The customer opened and ran it in Lazarus on 2026-11-05.** The first look found two things nothing else
+could: the icon failed in Project Options (F130), and the project file picked up session state (F131). The
+customer then required that external packages not be given a location, and with those changes reported
+nothing further.
 
-| Pass | Result | Units compiled | Time |
-| --- | --- | --- | --- |
-| All ten projects, Debug | exit 0 | 1196 | 195 s |
-| All ten projects, Release | exit 0 | 1196 | 181 s |
-| Back to Debug | exit 0 | 10, the program files | 33 s |
-| Back to Release | exit 0 | 10, the program files | 32 s |
+At `28873d0`, from a plain `git clone`, using nothing from `tools/`:
 
-Nothing was written into `C:\lazarus` or `deps/`, and the tree stayed clean. The whole gate then passed
-in the same clone at `4263d49`: 3113 tests with Debug's runtime checks on, the Release build, and
-`--version` carrying the real revision and fingerprint. A copy of the customer's own Lazarus configuration
-also builds the application, against the packages it registers, without writing into them.
+| Situation | Result |
+| --- | --- |
+| Nothing installed | `Broken dependency: atsynedit_package`, which says what to install |
+| A copy of the customer's configuration, no submodules: all ten projects, Debug | exit 0, 1199 units, 197 s |
+| Then Release | exit 0, 1199 units, 175 s |
+| Back to Debug | exit 0, 10 units (the program files), 30 s |
+| Back to Release | exit 0, 10 units (the program files), 28 s |
 
-Turning runtime checks on found one defect, a `Succ` past the end of an enum in a test, and five hashes
-whose overflow is deliberate. `-CR` was tried and dropped: it rejects the protected-access idiom.
+Nothing was written into the Online Package Manager's directory, `C:\lazarus` or the TyControls checkout, and
+the tree stayed clean. The gate then passed in a clean clone with the submodules, at the same commit: 3114 tests
+with Debug's runtime checks on, the Release build, and `--version` carrying the real revision and fingerprint.
 
-**Not yet verified:** opening and compiling in the IDE itself, which the customer does.
+Turning runtime checks on found one defect, a `Succ` past the end of an enum in a test, and five hashes whose
+overflow is deliberate. `-CR` was tried and dropped: it rejects the protected-access idiom.
 
-**Known limit.** `build/<mode>/packages` is shared by the IDE and `tools/`. An IDE whose registered packages
-differ from the submodules, as this machine's do, compiles different sources into the same place, so
-alternating between the two in one checkout recompiles those packages each time. The gate is meant for a
-clean clone, where this does not arise.
+**Known limit.** `build/<mode>/packages` is shared by the IDE and `tools/`. An IDE whose registered packages differ
+from the submodules, as this machine's do, compiles different sources into the same place, so alternating between
+the two in one checkout recompiles those packages each time. The gate is meant for a clean clone, where this does
+not arise.

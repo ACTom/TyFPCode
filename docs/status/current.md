@@ -17,7 +17,8 @@ the release ladder in
 [`2026-10-27-tyfpcode-takeover-restructure-design.md`](../superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md).
 Stage 1's plan is
 [`2026-10-27-tyfpcode-stage-1-base.md`](../superpowers/plans/2026-10-27-tyfpcode-stage-1-base.md).
-Stage 2 needs its own dated plan before any work starts; its first inputs, and three open
+[`2026-11-05-tyfpcode-lazarus-native.md`](../superpowers/plans/2026-11-05-tyfpcode-lazarus-native.md) extended
+it: the project now builds in Lazarus with no script. Stage 2 needs its own dated plan before any work starts; its first inputs, and three open
 customer decisions (D1 tooling, D2 i18n mechanism, D3 suite speed), are in that acceptance record.
 
 | Stage | Ends when | Judged by |
