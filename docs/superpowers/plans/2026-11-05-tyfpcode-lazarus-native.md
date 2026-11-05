@@ -6,7 +6,7 @@ features and comes before the Stage 2 plan.
 **Goal:** a fresh clone opens in the Lazarus IDE and compiles with no custom script. Scripts
 may wrap the projects; they are never required to build them.
 
-**The test that decides it**, run in a fresh `git clone --recursive`, with an empty Lazarus
+**The test that decides it**, run in a fresh `git clone` with `git submodule update --init`, an empty Lazarus
 configuration directory and nothing from `tools/`:
 
 ```text

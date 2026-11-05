@@ -22,8 +22,8 @@ try {
     $version = Get-TyFPCodeProjectVersion -ProjectPath (Join-Path $repoRoot 'app/tyfpcode.lpi')
     $gitRevision = Get-TyFPCodeGitRevision -RepoRoot $repoRoot
     $dependencyFingerprint = Get-TyFPCodeDependencyFingerprint -RepoRoot $repoRoot
-    $env:TYFPCODE_GIT_REVISION = "'$gitRevision'"
-    $env:TYFPCODE_DEPENDENCY_FINGERPRINT = "'$dependencyFingerprint'"
+    $env:TYFPCODE_GIT_REVISION = $gitRevision
+    $env:TYFPCODE_DEPENDENCY_FINGERPRINT = $dependencyFingerprint
 
     $modeDirectory = Join-Path $repoRoot (Join-Path 'build' $BuildMode)
     New-Item -ItemType Directory -Force $modeDirectory | Out-Null

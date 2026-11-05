@@ -11,7 +11,8 @@ to the product spec. History lives in `docs/archive/`; do not treat it as instru
 The Lazarus project files are the build. Nothing in `tools/` is needed to compile.
 
 ```text
-git clone --recursive <url>
+git clone <url>
+git submodule update --init      # not --recursive: BGRABitmap nests repositories nothing uses
 lazbuild --bm=Debug app/tyfpcode.lpi        or open tyfpcode.lpg in the IDE
 ```
 

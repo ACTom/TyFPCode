@@ -31,7 +31,8 @@ FPC 3.2.2, Lazarus 4.4 and git. **The Lazarus project files are the build**: not
 needed to compile.
 
 ```text
-git clone --recursive <url>
+git clone <url>
+git submodule update --init
 lazbuild --bm=Debug app/tyfpcode.lpi       (or open tyfpcode.lpg in the IDE and build all)
 ```
 
@@ -63,7 +64,8 @@ refuses a checkout path over 110 characters. The IDE has no such check.
 
 The five dependencies are submodules under `deps/`, and each submodule pin is a revision the gate has
 passed against. A project names them through `DefaultFilename`, so a clean clone resolves them with
-nothing registered.
+nothing registered. Do not clone with `--recursive`: BGRABitmap carries submodules of its own, fpGUI and
+lape, that nothing here uses, and one ships executables that antivirus software removes.
 
 TyFPCode is the flagship application for TyControls and is meant to be built against TyControls `main`,
 which is how its regressions are found. No project sets `Prefer`, so **a package registered in your own

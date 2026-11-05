@@ -22,7 +22,9 @@ says where the work stands today.
 You need FPC 3.2.2, Lazarus 4.4 and git, on Windows for now.
 
 ```text
-git clone --recursive https://github.com/ACTom/TyFPCode.git
+git clone https://github.com/ACTom/TyFPCode.git
+cd TyFPCode
+git submodule update --init
 ```
 
 Then open `tyfpcode.lpg` in Lazarus and build all, or open `app/tyfpcode.lpi` and press Run. Nothing
