@@ -70,6 +70,7 @@ const
   Fnv1aPrime = QWord($00000100000001B3);
   HexDigits = '0123456789abcdef';
 
+{$PUSH}{$Q-}{$R-}
 function Fnv1a64(const AText: string): QWord;
 var
   I: Integer;
@@ -81,6 +82,7 @@ begin
     Result := Result * Fnv1aPrime;
   end;
 end;
+{$POP}
 
 function JournalNameForPath(const ADocumentPath: string): string;
 begin

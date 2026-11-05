@@ -1036,6 +1036,7 @@ begin
   Result := -1;
 end;
 
+{$PUSH}{$Q-}{$R-}
 function TTyProblemsProjection.StableHash(
   const ADiagnostic: TCompilerDiagnostic): string;
 const
@@ -1066,6 +1067,7 @@ begin
     Result := Result + HexDigits[Integer((QWord(Feed) shr (Nibble * 4))
       and $F)];
 end;
+{$POP}
 
 function TTyProblemsProjection.CollapsedIndex(
   const AFileName: string): Integer;
