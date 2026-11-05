@@ -22,7 +22,7 @@ application hits are not the problems users report. [`tycontrols-requests.md`](t
 is that channel, and it has already produced a terminal renderer and docking controls.
 
 Licence: GPLv2-or-later. CodeTools is named only under `worker/`, and the gate fails the
-build if any unit under `src/` or `app/` names it — that is a licence boundary as much as
+build if any unit under `src/` or `ide/` names it — that is a licence boundary as much as
 an architectural one.
 
 ## Building it
@@ -32,7 +32,7 @@ compile. External packages are named, not located, so install them however you p
 Manager has TyControls, ATSynEdit and BGRABitmap, and ATSynEdit brings EncConv and ATFlatControls.
 
 ```text
-lazbuild --bm=Debug app/tyfpcode.lpi       (or open tyfpcode.lpg in the IDE and build all)
+lazbuild --bm=Debug ide/tyfpcode.lpi       (or open tyfpcode.lpg in the IDE and build all)
 ```
 
 `tyfpcode.lpg` groups the application, the eight workers and the tests. The workers matter: the
@@ -108,8 +108,8 @@ own Lazarus configuration directory to run them against your registered packages
 | Path | What it is | Who may change it |
 | --- | --- | --- |
 | [`status/current.md`](status/current.md) | Where the work stands **now**. | Updated whenever it stops being true. |
-| `superpowers/specs/` | The approved baselines. Customer decision only; every change is recorded in [`status/spec-change-requests.md`](status/spec-change-requests.md). A spec edit not recorded there is not approved. | Customer |
-| `superpowers/plans/` | Implementation plans derived from the specs. | Correctable — plan defects found during execution are fixed in place. |
+| `specs/` | The approved baselines. Customer decision only; every change is recorded in [`status/spec-change-requests.md`](status/spec-change-requests.md). A spec edit not recorded there is not approved. | Customer |
+| `plans/` | Implementation plans derived from the specs. | Correctable — plan defects found during execution are fixed in place. |
 | `archive/` | Per-milestone plans, progress records and acceptance records from `0.1.0` to `0.9.388`. History, not status. | Append only; see [`archive/README.md`](archive/README.md) before trusting anything in it. |
 
 `.superpowers/sdd/` is gitignored working scratch. A decision that lives only there does
@@ -117,13 +117,13 @@ not exist.
 
 ## Current documents
 
-- **[`superpowers/specs/2026-08-21-tyfpcode-product-design.md`](superpowers/specs/2026-08-21-tyfpcode-product-design.md)**
+- **[`specs/2026-08-21-tyfpcode-product-design.md`](specs/2026-08-21-tyfpcode-product-design.md)**
   — 5336 lines, 38 sections. Sections 1–12 are discovery and research; **sections 13–36
   are the normative baseline**. This is what the product *is*.
-- **[`superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md`](superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md)**
+- **[`specs/2026-10-27-tyfpcode-takeover-restructure-design.md`](specs/2026-10-27-tyfpcode-takeover-restructure-design.md)**
   — the takeover design: what was inherited, the release ladder that replaces the old
   roadmap tail, and the structural decisions. This is what happens *next*.
-- **[`superpowers/plans/2026-10-27-tyfpcode-stage-1-base.md`](superpowers/plans/2026-10-27-tyfpcode-stage-1-base.md)**
+- **[`plans/2026-10-27-tyfpcode-stage-1-base.md`](plans/2026-10-27-tyfpcode-stage-1-base.md)**
   — the current plan, ten tasks.
 - **[`status/customer-decisions.md`](status/customer-decisions.md)** — CD-1..CD-3, governing
   licensing and how upstream dependencies may be changed. Read before touching `NOTICE.md`

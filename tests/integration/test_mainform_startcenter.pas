@@ -407,7 +407,7 @@ var
 begin
   Icon := TIcon.Create;
   try
-    Icon.LoadFromFile(RepositoryRoot + 'app' + PathDelim + 'tyfpcode.ico');
+    Icon.LoadFromFile(RepositoryRoot + 'ide' + PathDelim + 'tyfpcode.ico');
     AssertTrue('the icon carries several sizes', Icon.Count >= 4);
     for ImageIndex := 0 to Icon.Count - 1 do
     begin

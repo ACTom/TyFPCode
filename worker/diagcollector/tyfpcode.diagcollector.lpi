@@ -8,7 +8,7 @@
         <MainUnitHasTitleStatement Value="False"/>
       </Flags>
       <SessionStorage Value="InProjectDir"/>
-      <Title Value="tyfpcode-langworker"/>
+      <Title Value="tyfpcode-diagcollector"/>
       <ResourceType Value="res"/>
     </General>
     <VersionInfo>
@@ -16,7 +16,7 @@
       <MinorVersionNr Value="9"/>
       <RevisionNr Value="389"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode language worker" InternalName="tyfpcode-langworker" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-langworker.exe" ProductName="TyFPCode" ProductVersion="0.9.389.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode diagnostics collector" InternalName="tyfpcode-diagcollector" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-diagcollector.exe" ProductName="TyFPCode" ProductVersion="0.9.389.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>
@@ -24,11 +24,10 @@
         <CompilerOptions>
           <Version Value="11"/>
           <Target>
-            <Filename Value="../build/$(BuildMode)/bin/tyfpcode-langworker"/>
+            <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-diagcollector"/>
           </Target>
           <SearchPaths>
-            <OtherUnitFiles Value="../src/lang"/>
-            <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-langworker"/>
+            <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-diagcollector"/>
           </SearchPaths>
           <CodeGeneration>
             <SmartLinkUnit Value="True"/>
@@ -48,7 +47,7 @@
         </CompilerOptions>
       </Item>
       <SharedMatrixOptions Count="5">
-        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ProjPath)../build/$(BuildMode)/packages/$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
+        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ProjPath)../../build/$(BuildMode)/packages/$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
         <Item2 ID="TyFPCodePackageDebugInfo" Targets="-#project,*" Modes="Debug" Value="-gw3 -gl"/>
         <Item3 ID="TyFPCodeOwnPackageChecks" Targets="tyfpcode_*" Modes="Debug" Value="-Cr -Co -Ct"/>
         <Item4 ID="TyFPCodePackageSmartLink" Targets="-#project,*" Modes="Release" Value="-CX"/>
@@ -63,20 +62,16 @@
     </RunParams>
     <RequiredPackages>
       <Item>
-        <PackageName Value="CodeTools"/>
+        <PackageName Value="FCL"/>
       </Item>
     </RequiredPackages>
     <Units>
       <Unit>
-        <Filename Value="tyfpcode.langworker.lpr"/>
+        <Filename Value="tyfpcode.diagcollector.lpr"/>
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
-        <Filename Value="tyfpcode.worker.mirrors.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="tyfpcode.worker.engine.pas"/>
+        <Filename Value="tyfpcode.diagcollector.engine.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
     </Units>
@@ -84,11 +79,10 @@
   <CompilerOptions>
     <Version Value="11"/>
     <Target>
-      <Filename Value="../build/$(BuildMode)/bin/tyfpcode-langworker"/>
+      <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-diagcollector"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="../src/lang"/>
-      <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-langworker"/>
+      <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-diagcollector"/>
     </SearchPaths>
     <CodeGeneration>
       <Checks>

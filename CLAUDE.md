@@ -11,7 +11,7 @@ to the product spec. History lives in `docs/archive/`; do not treat it as instru
 The Lazarus project files are the build. Nothing in `tools/` is needed to compile.
 
 ```text
-lazbuild --bm=Debug app/tyfpcode.lpi        or open tyfpcode.lpg in the IDE
+lazbuild --bm=Debug ide/tyfpcode.lpi        or open tyfpcode.lpg in the IDE
 ```
 
 The Workbench finds its workers beside its own executable and the suite drives it, so build the
@@ -46,17 +46,17 @@ Never edit `deps/` in place; `docs/status/customer-decisions.md` CD-2 says how a
 ## Layout
 
 ```text
-app/          the GUI program; app/ui holds TMainForm
+ide/          the GUI program and TMainForm
 src/core      documents, session, journal, workspace, toolchain, process seams, settings, version
 src/build     diagnostics parser, build planners, output model
 src/lazarus   .lpi/.lpk/.lpg providers (original bytes plus DOM, never a writer)
 src/lang      the language protocol and client
-src/app       TAppController and the models: all policy, no LCL
+src/app       TAppController and the models: all policy, no LCL, not the GUI program
 src/ui        LCL views and designer frames
 src/...       term vcs create doc design debug test diag ext ops run multiview: feature domains
-worker/       eight helper programs and their engines
+worker/<name> eight helper programs, one directory each
 packages/     tyfpcode_core (every LCL-free directory), tyfpcode_app, tyfpcode_ui
-tests/        core, integration, support, fixtures, scripts
+tests/        unit, integration, support, fixtures, scripts
 deps/         pinned dependencies, for the tools and the gate
 ```
 
@@ -145,7 +145,7 @@ Authored text is English, even when the conversation is not.
 ## How we work
 
 - Work is planned per stage of the release ladder in the takeover design, one plan and one acceptance
-  record each, under `docs/superpowers/`. Trace every commitment in the design into a task.
+  record each, under `docs/plans` and `docs/acceptance`. Trace every commitment in the design into a task.
 - TDD is literal: quote the failing assertion, tell a fixture error from a valid RED, and prove a regression
   test by mutation.
 - Durable state goes in `docs/status/current.md`. Record deviations as

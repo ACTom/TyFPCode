@@ -1,7 +1,7 @@
 # Third-party notices
 
 This file is the `0.1.0.x` portion of the notice obligation in section 35.10 of the
-[product design specification](docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md).
+[product design specification](docs/specs/2026-08-21-tyfpcode-product-design.md).
 It lists every separately licensed work that is linked into the delivered binary
 `build/Release/bin/tyfpcode.exe`, together with its upstream, the revision this milestone pins, the
 licence it declares, and where that licence text lives inside the upstream project.
@@ -37,7 +37,7 @@ produces, which is what is delivered.
 | Lazarus LCL, LCLBase, LazUtils and `freetypelaz` | https://gitlab.com/freepascal.org/lazarus/lazarus — Lazarus 4.4 | released IDE 4.4, installed at `C:\lazarus` | Modified LGPL — LGPL-2-or-later with the linking exception, per `<lazarus>/COPYING.txt`. `freetypelaz` declares "Modified LGPL-2 or FreeType License" | `COPYING.modifiedLGPL.txt`, `COPYING.LGPL.txt` and `COPYING.txt` at the Lazarus installation root |
 
 The package closure that produces this list is checkable from the project files rather than
-asserted: `app/tyfpcode.lpi` requires `atsynedit_package`, `tycontrols` and `LCL`;
+asserted: `ide/tyfpcode.lpi` requires `atsynedit_package`, `tycontrols` and `LCL`;
 `atsynedit_package.lpk` requires `BGRABitmapPack`, `encconv_package`, `atflatcontrols_package`,
 `LCL` and `FCL`; `tycontrols.lpk` requires `BGRABitmapPack` and `LCL`; `bgrabitmappack.lpk`
 requires `LCL` and `FCL`; and `lclbase.lpk` requires `freetypelaz` and `chm`. The Lazarus IDE
@@ -59,7 +59,7 @@ licence boundary, and that is not incidental.
 | Free Pascal RTL and FCL | https://www.freepascal.org/ — FPC 3.2.2, x86_64-win64 | released compiler 3.2.2 | LGPL-2.1-or-later with the FPC static-linking exception | `source/rtl/COPYING.FPC`, `source/rtl/COPYING.txt` |
 
 The worker links no LCL, no widgetset, and none of the five pinned dependencies. Its own units are
-`worker/*.pas` and `src/lang/*.pas`.
+`worker/*/*.pas` and `src/lang/*.pas`.
 
 ### Combined-work conclusion for the worker
 
@@ -74,14 +74,14 @@ linking it must be GPL-2-or-later. That is satisfied here because TyFPCode is GP
 already.
 
 The consequence is confined by the process boundary. `tyfpcode.exe` links no CodeTools unit, and
-`tools/smoke-0.1.4.ps1` fails the build if any unit under `src/` or `app/` names one. Should the
+`tools/smoke-0.1.4.ps1` fails the build if any unit under `src/` or `ide/` names one. Should the
 Workbench's licensing ever need to change, that boundary is what keeps the question answerable
 rather than foreclosed.
 ## Bundled material inside a linked work
 
 TyControls carries its own `THIRD-PARTY-NOTICES.md` for the Lucide icon font embedded in
 `source/tyControls.Icons.Lucide.pas`, licensed ISC with an MIT subset. That unit is optional by
-construction and `0.1.0.x` never names it: no source file under `app/` or `src/` mentions
+construction and `0.1.0.x` never names it: no source file under `ide/` or `src/` mentions
 `Lucide`, so the font is not linked into `build/Release/bin/tyfpcode.exe` and its notice is not
 triggered by this release. A later milestone that uses the icon set must carry TyControls'
 notice file forward.

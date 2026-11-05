@@ -2,55 +2,55 @@
 <CONFIG>
   <ProjectGroup FileVersion="2">
     <Targets>
-      <Target FileName="app/tyfpcode.lpi">
+      <Target FileName="ide/tyfpcode.lpi">
         <BuildModes>
           <Mode Name="Debug"/>
           <Mode Name="Release"/>
         </BuildModes>
       </Target>
-      <Target FileName="worker/tyfpcode.langworker.lpi">
+      <Target FileName="worker/langworker/tyfpcode.langworker.lpi">
         <BuildModes>
           <Mode Name="Debug"/>
           <Mode Name="Release"/>
         </BuildModes>
       </Target>
-      <Target FileName="worker/tyfpcode.docworker.lpi">
+      <Target FileName="worker/docworker/tyfpcode.docworker.lpi">
         <BuildModes>
           <Mode Name="Debug"/>
           <Mode Name="Release"/>
         </BuildModes>
       </Target>
-      <Target FileName="worker/tyfpcode.designerhost.lpi">
+      <Target FileName="worker/designerhost/tyfpcode.designerhost.lpi">
         <BuildModes>
           <Mode Name="Debug"/>
           <Mode Name="Release"/>
         </BuildModes>
       </Target>
-      <Target FileName="worker/tyfpcode.debugadapter.lpi">
+      <Target FileName="worker/debugadapter/tyfpcode.debugadapter.lpi">
         <BuildModes>
           <Mode Name="Debug"/>
           <Mode Name="Release"/>
         </BuildModes>
       </Target>
-      <Target FileName="worker/tyfpcode.testadapter.lpi">
+      <Target FileName="worker/testadapter/tyfpcode.testadapter.lpi">
         <BuildModes>
           <Mode Name="Debug"/>
           <Mode Name="Release"/>
         </BuildModes>
       </Target>
-      <Target FileName="worker/tyfpcode.diagcollector.lpi">
+      <Target FileName="worker/diagcollector/tyfpcode.diagcollector.lpi">
         <BuildModes>
           <Mode Name="Debug"/>
           <Mode Name="Release"/>
         </BuildModes>
       </Target>
-      <Target FileName="worker/tyfpcode.extdemo.lpi">
+      <Target FileName="worker/extdemo/tyfpcode.extdemo.lpi">
         <BuildModes>
           <Mode Name="Debug"/>
           <Mode Name="Release"/>
         </BuildModes>
       </Target>
-      <Target FileName="worker/tyfpcode.cli.lpi">
+      <Target FileName="worker/cli/tyfpcode.cli.lpi">
         <BuildModes>
           <Mode Name="Debug"/>
           <Mode Name="Release"/>

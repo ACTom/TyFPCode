@@ -6,7 +6,7 @@ the customer decision that authorises the spec changes filed as SCR-6 through SC
 This document governs the restructure that precedes the next feature work. It does not
 replace `2026-08-21-tyfpcode-product-design.md`, which remains the product baseline for
 what TyFPCode *is*. It replaces the tail of
-`docs/superpowers/plans/2026-08-22-tyfpcode-versioned-delivery-roadmap.md`, which decided
+`docs/plans/2026-08-22-tyfpcode-versioned-delivery-roadmap.md`, which decided
 what order things happen in, and it names the spec changes that follow from the customer
 decisions recorded below.
 
