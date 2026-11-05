@@ -207,9 +207,14 @@ Two things this cost, both worth writing down:
   because a retry succeeded. The retry succeeded for the same reason. They were this
   defect leaking, and chasing the root cause then would have found it sooner.
 
-The Lazarus installation on this machine has been partly converted by these attempts, so
-"a pristine machine builds this" is proved here only for a pristine **clone**. The
-remaining claim needs another machine, and belongs with Stage 4's contributor on-ramp.
+The Lazarus installation on this machine was partly converted by these attempts, and it was
+not reinstalled afterwards. Since F113 that no longer matters to this build, which was checked
+rather than assumed against the `2c54027` gate's compile log: the 9 search paths into the
+installation are source directories holding no `.ppu`, the clone compiled its own 145 LCL units
+from source, and neither binary names the installation's LCL unit directories. From the
+installation the build reads sources, `lazbuild` and FPC with its RTL units, none of which it
+rewrites. "Another machine builds this" is still unproved and belongs with Stage 4's contributor
+on-ramp.
 
 ## F110 — the protected-access helper cannot be shared
 

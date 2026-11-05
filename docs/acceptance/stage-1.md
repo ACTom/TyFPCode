@@ -202,8 +202,9 @@ first day, so they lead Stage 2.
 
 ## Not proved here
 
-- That a pristine **Lazarus installation** builds this tree; proved here only for a pristine
-  clone (F111). Pending the customer's reinstall. As of 2026-11-05 `C:\lazarus` still holds the 145 rewritten
-  LCL units, dated 2026-10-27, so every run recorded here read that installation.
+- That a freshly installed Lazarus builds this tree. `C:\lazarus` was made usable but not
+  reinstalled, and still holds the 145 LCL units rewritten on 2026-10-27. The compile log shows
+  the build reads none of them: it compiles its own LCL from source (F111). What it still reads
+  from the installation is sources, `lazbuild` and FPC with its RTL units.
 - That the build runs on another machine. Stage 4's contributor on-ramp.
 - Behaviour under load: F120's two transient access-denied errors are recorded, not fixed.
