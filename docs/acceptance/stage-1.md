@@ -1,7 +1,7 @@
 # TyFPCode Stage 1 acceptance record — a base worth building on
 
 **Version line:** `0.9.389`. **Branch:** `feature/0.9-takeover-restructure`.
-**Gate passed on:** git `2bbfa50`, artifact `0.9.389.1`, 3109 tests, 0 errors, 0 failures.
+**Gate passed on:** git `2c54027`, artifact `0.9.389.1`, 3110 tests, 0 errors, 0 failures.
 **Accepted:** pending the window pass below.
 **Gate:** `tools/gate.ps1` in a fresh clone with no local dependency configuration, an empty
 Lazarus configuration directory and every dependency at its locked revision.
@@ -41,6 +41,7 @@ marker, of compiled artefacts written anywhere outside the clone.
 | 2 | `926151c` | Moved to a 35-character path. Build and suite green, 3113 tests. Gate failed on one source-token assertion broken since Task 9 (F115). |
 | 3 | `ac4b5fb` | Suite lost two cases to transient access-denied errors on a heavily loaded machine (F120). |
 | 4 | `2bbfa50` | **Exit 0.** Debug build `0.9.389.1`, 3109 tests, 0 errors, 0 failures; the four script suites; the Release build reporting `0.9.389.1`; the `hello` run, the local deploy, the `broken` diagnostic, the CodeTools and `src/core` layering boundaries. |
+| 5 | `2c54027` | **Exit 0**, in a brand-new clone with no `.deps/`: bootstrap cloned all five dependencies from the network at their locked revisions, the path a stranger actually takes. 3110 tests, 0 errors, 0 failures. The audit found zero compiled artefacts outside the clone. |
 
 The audit after run 4: **zero** compiled artefacts under `C:\lazarus`, under
 `D:\Projects\ty-controls` outside its own `.claude` worktrees, under `atSynedit`,
