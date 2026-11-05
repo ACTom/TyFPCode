@@ -72,7 +72,8 @@ ignored `.lps`. A new unit under `src/` is added to its package in the IDE. A ne
   stays headlessly testable. OS units such as `Windows` go in `implementation`.
 - **Nothing waits for a worker.** Requests carry a correlation id and the Document version, are answered
   on the poll tick, and are dropped when superseded. A response carries the kind that asked for it.
-- **One `TATSynEdit` however many Documents are open.** Changing that test is a Gate 0 event.
+- **Three `TATSynEdit` hosts, the split Code Views, however many Documents are open.** Documents share them
+  rather than each owning an editor. Changing that test is a Gate 0 event.
 
 ## Conventions that break things
 
