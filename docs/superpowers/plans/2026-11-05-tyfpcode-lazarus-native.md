@@ -24,11 +24,11 @@ include it builds.
   `build/<mode>/packages`, for the projects and for every package they require, so switching mode
   recompiles nothing. A project-level build matrix carries the package output directory and the
   package options per mode, which also closes F106: Release package code is now optimised.
-- **Dependencies are git submodules under `deps/`.** The gitlink is the pin, so the lock file, the
-  bootstrap script, the local override file and `.deps/` all go. Each project names them through
-  `DefaultFilename`, and `tycontrols` does not set `Prefer`, so a TyControls registered in the
-  developer's IDE wins over the submodule. That keeps building against `main` a local choice while
-  a stranger gets the pinned revision.
+- **External packages are named, not located.** Customer decision, 2026-11-05: most people install from the
+  Online Package Manager and the rest have their own habits, so a project must not dictate a path. Only
+  TyFPCode's own packages carry `DefaultFilename`. The submodules under `deps/` serve the tools, which register
+  them in their own configuration directory so the gate proves one set of revisions. This replaces the first
+  version of this plan, which gave every dependency a `DefaultFilename`.
 - **The version lives in the project files** (`VersionInfo`), and the binary reads it from its own
   resource. `Build` is raised when an artifact is cut, not on each compile, so the Build counter,
   `config/version.json`, `tools/prepare-version.ps1` and the generated include all go. This is

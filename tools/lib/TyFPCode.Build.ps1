@@ -27,7 +27,51 @@ function Assert-TyFPCodeSubmodulesPresent {
 
     $probePath = Join-Path $RepoRoot 'deps/tycontrols/tycontrols.lpk'
     if (-not (Test-Path -LiteralPath $probePath -PathType Leaf)) {
-        throw "The dependencies are not checked out: $probePath is missing. Run: git submodule update --init"
+        throw "The tools build against the pinned dependencies, which are not checked out: $probePath is missing. Run: git submodule update --init"
+    }
+}
+
+function Register-TyFPCodePinnedDependencies {
+    param(
+        [Parameter(Mandatory)] [string] $LazBuild,
+        [Parameter(Mandatory)] [string] $RepoRoot,
+        [Parameter(Mandatory)] [string] $ConfigPath
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($env:TYFPCODE_LAZARUS_CONFIG)) {
+        return
+    }
+    Assert-TyFPCodeSubmodulesPresent -RepoRoot $RepoRoot
+    New-Item -ItemType Directory -Force $ConfigPath | Out-Null
+    $linksPath = Join-Path $ConfigPath 'packagefiles.xml'
+    $registeredLinks = ''
+    if (Test-Path -LiteralPath $linksPath -PathType Leaf) {
+        $registeredLinks = Get-Content -Raw -LiteralPath $linksPath
+    }
+    $pinnedPackages = [ordered]@{
+        encconv_package = 'deps/encconv/encconv/encconv_package.lpk'
+        BGRABitmapPack = 'deps/bgrabitmap/bgrabitmap/bgrabitmappack.lpk'
+        atflatcontrols_package = 'deps/atflatcontrols/atflatcontrols/atflatcontrols_package.lpk'
+        atsynedit_package = 'deps/atsynedit/atsynedit/atsynedit_package.lpk'
+        tycontrols = 'deps/tycontrols/tycontrols.lpk'
+    }
+    foreach ($packageName in $pinnedPackages.Keys) {
+        if ($registeredLinks -match [regex]::Escape('"' + $packageName + '"')) {
+            continue
+        }
+        $packagePath = Join-Path $RepoRoot $pinnedPackages[$packageName]
+        $previousErrorAction = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $LazBuild "--pcp=$ConfigPath" '--add-package-link' $packagePath 2>&1 | Out-Null
+            $linkExitCode = $LASTEXITCODE
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorAction
+        }
+        if ($linkExitCode -ne 0) {
+            throw "Package link failed: $packageName"
+        }
     }
 }
 

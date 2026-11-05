@@ -16,7 +16,7 @@ try {
     if (-not (Test-Path -LiteralPath $projectPath -PathType Leaf)) {
         throw "Test preflight failed: test project is missing: $projectPath"
     }
-    Assert-TyFPCodeSubmodulesPresent -RepoRoot $repoRoot
+    Register-TyFPCodePinnedDependencies -LazBuild $LazBuild -RepoRoot $repoRoot -ConfigPath $lazarusConfigPath
 
     $binDirectory = Join-Path $repoRoot (Join-Path 'build' (Join-Path $BuildMode 'bin'))
     foreach ($relativeProject in (Get-TyFPCodeApplicationProject)) {

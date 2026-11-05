@@ -113,6 +113,7 @@ try {
     $entryLib = Join-Path $entryTools 'lib'
     $entryFakes = Join-Path $entryRoot 'fakes'
     New-Item -ItemType Directory -Force $entryLib, $entryFakes, (Join-Path $entryRoot 'app'), (Join-Path $entryRoot 'worker'), (Join-Path $entryRoot 'deps/tycontrols') | Out-Null
+    Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/lib/TyFPCode.Build.ps1') -Destination (Join-Path $entryLib 'TyFPCode.Build.ps1')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/build.ps1') -Destination (Join-Path $entryTools 'build.ps1')
     Set-Content -LiteralPath (Join-Path $entryRoot 'deps/tycontrols/tycontrols.lpk') -Value '<CONFIG/>'
@@ -135,6 +136,7 @@ try {
         if ($logText -notmatch [regex]::Escape("arg=$relativeProject")) { throw "The build must compile $relativeProject" }
     }
     if ($logText -notmatch 'arg=--bm=Release') { throw 'The build must pass the requested mode' }
+    if ($logText -match 'arg=--add-package-link') { throw 'Registering a pin is not part of the build log' }
     Assert-Equal (Test-Path -LiteralPath (Join-Path $entryRoot 'build/Release/stamp.txt') -PathType Leaf) $true 'A finished build records its stamp'
 
     $failingSource = Join-Path $entryFakes 'failing.pas'
@@ -143,7 +145,9 @@ try {
     & fpc "-o$failingLazBuild" $failingSource | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'The failing LazBuild fixture must compile.' }
 
+    $env:TYFPCODE_LAZARUS_CONFIG = Join-Path $entryRoot 'developer config'
     $failing = Invoke-EntryPoint -WorkDirectory $entryRoot -Script (Join-Path $entryTools 'build.ps1') -Arguments @('-LazBuild', $failingLazBuild)
+    Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue
     Assert-Equal $failing.ExitCode 3 'The build must propagate a failing LazBuild exit code'
     $failingLog = Get-Content -Raw -LiteralPath (Join-Path $entryRoot 'build/logs/build-1.2.3.4-Debug.log')
     if ($failingLog -notmatch 'fake LazBuild diagnostic on stderr') {
@@ -153,6 +157,38 @@ try {
         throw 'The build must stop at the first project that fails.'
     }
     Assert-Equal (Test-Path -LiteralPath (Join-Path $entryRoot 'build/Debug/stamp.txt') -PathType Leaf) $false 'A failed build records no stamp'
+
+    $linkRoot = Join-Path $testRoot 'link fixture'
+    $linkConfig = Join-Path $linkRoot 'config'
+    New-Item -ItemType Directory -Force (Join-Path $linkRoot 'deps/tycontrols') | Out-Null
+    Set-Content -LiteralPath (Join-Path $linkRoot 'deps/tycontrols/tycontrols.lpk') -Value '<CONFIG/>'
+    $recordingSource = Join-Path $entryFakes 'recording.pas'
+    $recordingLazBuild = Join-Path $entryFakes 'recording lazbuild.exe'
+    $recordingLog = Join-Path $linkRoot 'calls.txt'
+    Set-Content -LiteralPath $recordingSource -Value @('program recording;', 'var f: Text; i: Integer;', 'begin', ("  Assign(f, '" + $recordingLog + "');"), '  {$I-} Append(f); {$I+}', '  if IOResult <> 0 then Rewrite(f);', '  for i := 1 to ParamCount do WriteLn(f, ParamStr(i));', '  Close(f);', 'end.')
+    & fpc "-o$recordingLazBuild" $recordingSource | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'The recording LazBuild fixture must compile.' }
+
+    Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue
+    Register-TyFPCodePinnedDependencies -LazBuild $recordingLazBuild -RepoRoot $linkRoot -ConfigPath $linkConfig
+    $callText = Get-Content -Raw -LiteralPath $recordingLog
+    foreach ($pinnedFile in 'encconv_package.lpk', 'bgrabitmappack.lpk', 'atflatcontrols_package.lpk', 'atsynedit_package.lpk', 'tycontrols.lpk') {
+        if ($callText -notmatch [regex]::Escape($pinnedFile)) { throw "The pinned dependency must be registered: $pinnedFile" }
+    }
+    Set-Content -LiteralPath (Join-Path $linkConfig 'packagefiles.xml') -Value '"encconv_package" "BGRABitmapPack" "atflatcontrols_package" "atsynedit_package" "tycontrols"'
+    Remove-Item -LiteralPath $recordingLog
+    Register-TyFPCodePinnedDependencies -LazBuild $recordingLazBuild -RepoRoot $linkRoot -ConfigPath $linkConfig
+    Assert-Equal (Test-Path -LiteralPath $recordingLog) $false 'A pin already registered is not registered again'
+    $savedConfig = $env:TYFPCODE_LAZARUS_CONFIG
+    try {
+        $env:TYFPCODE_LAZARUS_CONFIG = 'D:\a developer config'
+        Register-TyFPCodePinnedDependencies -LazBuild $recordingLazBuild -RepoRoot (Join-Path $testRoot 'no checkout') -ConfigPath $linkConfig
+        Assert-Equal (Test-Path -LiteralPath $recordingLog) $false 'A developer configuration keeps its own packages and needs no submodules'
+    }
+    finally {
+        if ($null -eq $savedConfig) { Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue }
+        else { $env:TYFPCODE_LAZARUS_CONFIG = $savedConfig }
+    }
 
     Write-Output 'test-build: all cases passed.'
 }

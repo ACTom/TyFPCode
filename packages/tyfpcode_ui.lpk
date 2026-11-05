@@ -177,11 +177,9 @@
       </Item3>
       <Item4>
         <PackageName Value="tycontrols"/>
-        <DefaultFilename Value="..\deps\tycontrols\tycontrols.lpk"/>
       </Item4>
       <Item5>
         <PackageName Value="atsynedit_package"/>
-        <DefaultFilename Value="..\deps\atsynedit\atsynedit\atsynedit_package.lpk"/>
       </Item5>
     </RequiredPkgs>
     <UsageOptions>

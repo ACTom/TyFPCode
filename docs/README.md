@@ -27,12 +27,11 @@ an architectural one.
 
 ## Building it
 
-FPC 3.2.2, Lazarus 4.4 and git. **The Lazarus project files are the build**: nothing in `tools/` is
-needed to compile.
+FPC 3.2.2 and Lazarus 4.4. **The Lazarus project files are the build**: nothing in `tools/` is needed to
+compile. External packages are named, not located, so install them however you prefer; the Online Package
+Manager has TyControls, ATSynEdit and BGRABitmap, and ATSynEdit brings EncConv and ATFlatControls.
 
 ```text
-git clone <url>
-git submodule update --init
 lazbuild --bm=Debug app/tyfpcode.lpi       (or open tyfpcode.lpg in the IDE and build all)
 ```
 
@@ -66,17 +65,19 @@ refuses a checkout path over 110 characters. The IDE has no such check.
 
 ### Dependencies
 
-The five dependencies are submodules under `deps/`, and each submodule pin is a revision the gate has
-passed against. A project names them through `DefaultFilename`, so a clean clone resolves them with
-nothing registered. Do not clone with `--recursive`: BGRABitmap carries submodules of its own, fpGUI and
-lape, that nothing here uses, and one ships executables that antivirus software removes.
+Projects name their external packages and say nothing about where they live, which is the Lazarus way:
+whatever your Lazarus has registered is what gets built against. TyFPCode is the flagship application for
+TyControls and is meant to be built against TyControls `main`, which is how its regressions are found, so
+a contributor to both registers their checkout's `tycontrols.lpk`.
 
-TyFPCode is the flagship application for TyControls and is meant to be built against TyControls `main`,
-which is how its regressions are found. No project sets `Prefer`, so **a package registered in your own
-Lazarus wins over the submodule**: open your TyControls checkout's `tycontrols.lpk` once and every build
-in that IDE uses it. A clean clone, and the gate, stay on the pin.
+The submodules under `deps/` serve **the gate**, not the build. `tools/build.ps1` and `tools/test.ps1` use
+their own configuration directory and register the submodules there, so a gate run proves one known set of
+revisions regardless of what is installed. Skip them if you only use the IDE: a plain `git clone` is enough.
+Run `git submodule update --init` before using `tools/`, and do not clone with `--recursive`: BGRABitmap
+carries submodules of its own, fpGUI and lape, that nothing here uses, and one ships executables that
+antivirus software removes.
 
-Advancing the pin is routine: `git -C deps/tycontrols pull`, run the gate, commit. **Run
+Advancing a pin is routine: `git -C deps/tycontrols pull`, run the gate, commit. **Run
 `tools/generate-license-manifest.ps1` after changing any pin**, because the manifest records a fingerprint
 of the pins and the gate refuses a stale one: a dependency revision that changed without its licence
 record being refreshed is a compliance defect, and `G0-G` has to sign for it.
@@ -99,8 +100,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1
 
 `build.ps1` compiles the application and workers and stamps them. `test.ps1` compiles and runs the suite.
 `gate.ps1` runs everything: both modes, the suite, the script suites, and every architectural assertion.
-They use `build/lazarus-config` so they see only what a clean clone sees; set `TYFPCODE_LAZARUS_CONFIG`
-to your own Lazarus configuration directory to run them against your registered packages.
+They use `build/lazarus-config` with only the submodules registered; set `TYFPCODE_LAZARUS_CONFIG` to your
+own Lazarus configuration directory to run them against your registered packages instead.
 
 ## The four kinds of document
 

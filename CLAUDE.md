@@ -11,8 +11,6 @@ to the product spec. History lives in `docs/archive/`; do not treat it as instru
 The Lazarus project files are the build. Nothing in `tools/` is needed to compile.
 
 ```text
-git clone <url>
-git submodule update --init      # not --recursive: BGRABitmap nests repositories nothing uses
 lazbuild --bm=Debug app/tyfpcode.lpi        or open tyfpcode.lpg in the IDE
 ```
 
@@ -38,10 +36,12 @@ matrix in every project file sets this, and it never writes into the Lazarus ins
 The version lives in `VersionInfo` in every `.lpi`, which must all agree; `Build` changes only when an
 Artifact is cut (`VERSIONING.md`). `Patch` advances only when product code changed.
 
-Dependencies are submodules under `deps/`. A package registered in your own Lazarus wins over the
-submodule, which is how TyControls `main` gets built against. After changing a pin, run
-`tools\generate-license-manifest.ps1`. Never edit `deps/` in place; `docs/status/customer-decisions.md`
-CD-2 says how a dependency changes.
+Projects name external packages (TyControls, ATSynEdit and what they need) and never say where they live:
+users install them as they prefer, usually through the Online Package Manager. Only TyFPCode's own three
+packages carry `DefaultFilename`. The submodules under `deps/` exist for the tools, which register them in
+their own configuration directory so the gate proves one set of revisions; run `git submodule update --init`
+before using `tools/`, never `--recursive`. After changing a pin, run `tools\generate-license-manifest.ps1`.
+Never edit `deps/` in place; `docs/status/customer-decisions.md` CD-2 says how a dependency changes.
 
 ## Layout
 
@@ -57,7 +57,7 @@ src/...       term vcs create doc design debug test diag ext ops run multiview: 
 worker/       eight helper programs and their engines
 packages/     tyfpcode_core (every LCL-free directory), tyfpcode_app, tyfpcode_ui
 tests/        core, integration, support, fixtures, scripts
-deps/         pinned dependencies
+deps/         pinned dependencies, for the tools and the gate
 ```
 
 Project and package files are owned by the IDE and match what it writes; session state goes to the

@@ -17,7 +17,7 @@ try {
             throw "Build preflight failed: a project is missing: $relativeProject"
         }
     }
-    Assert-TyFPCodeSubmodulesPresent -RepoRoot $repoRoot
+    Register-TyFPCodePinnedDependencies -LazBuild $LazBuild -RepoRoot $repoRoot -ConfigPath $lazarusConfigPath
 
     $version = Get-TyFPCodeProjectVersion -ProjectPath (Join-Path $repoRoot 'app/tyfpcode.lpi')
     $gitRevision = Get-TyFPCodeGitRevision -RepoRoot $repoRoot

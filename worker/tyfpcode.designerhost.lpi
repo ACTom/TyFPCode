@@ -39,6 +39,7 @@
           <Linking>
             <Debugging>
               <GenerateDebugInfo Value="False"/>
+              <DebugInfoType Value="dsDwarf3"/>
               <UseLineInfoUnit Value="False"/>
               <StripSymbols Value="True"/>
             </Debugging>
@@ -62,16 +63,10 @@
     </RunParams>
     <RequiredPackages>
       <Item>
-        <PackageName Value="BGRABitmapPack"/>
-        <DefaultFilename Value="../deps/bgrabitmap/bgrabitmap/bgrabitmappack.lpk"/>
-      </Item>
-      <Item>
         <PackageName Value="atflatcontrols_package"/>
-        <DefaultFilename Value="../deps/atflatcontrols/atflatcontrols/atflatcontrols_package.lpk"/>
       </Item>
       <Item>
         <PackageName Value="tycontrols"/>
-        <DefaultFilename Value="../deps/tycontrols/tycontrols.lpk"/>
       </Item>
       <Item>
         <PackageName Value="LCL"/>

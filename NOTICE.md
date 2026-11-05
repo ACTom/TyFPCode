@@ -22,9 +22,9 @@ GPL-2-only. The "or later" gives every linked work a second, independent route.
 ## Works linked into `build/Release/bin/tyfpcode.exe`
 
 The five pinned dependencies are git submodules under `deps/`, declared in
-[`.gitmodules`](.gitmodules), and each submodule pin is the revision. A developer may build against
-another checkout by registering it in their own Lazarus; the revisions below describe a binary built
-from a clean clone, which is what is delivered.
+[`.gitmodules`](.gitmodules), and each submodule pin is the revision. Anyone may build against the
+packages registered in their own Lazarus; the revisions below describe the binaries the release tooling
+produces, which is what is delivered.
 
 | Work | Upstream | Pinned revision | Declared licence | Licence text |
 | --- | --- | --- | --- | --- |

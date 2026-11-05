@@ -19,18 +19,15 @@ says where the work stands today.
 
 ## Building
 
-You need FPC 3.2.2, Lazarus 4.4 and git, on Windows for now.
+You need FPC 3.2.2 and Lazarus 4.4, on Windows for now, and these packages in your Lazarus, however you
+prefer to install them; the Online Package Manager has all of them: **TyControls**, **ATSynEdit** and
+**BGRABitmap**, which brings EncConv and ATFlatControls with ATSynEdit.
 
-```text
-git clone https://github.com/ACTom/TyFPCode.git
-cd TyFPCode
-git submodule update --init
-```
-
-Then open `tyfpcode.lpg` in Lazarus and build all, or open `app/tyfpcode.lpi` and press Run. Nothing
-else is needed; the first compile builds the LCL from source and takes a few minutes. Each project
-has a Debug and a Release mode. They keep their own binaries in `build/Debug/bin` and
-`build/Release/bin` and their own compiled units, so switching mode recompiles nothing.
+Then clone, open `tyfpcode.lpg` in Lazarus and build all, or open `app/tyfpcode.lpi` and press Run. The
+first compile builds the LCL from source and takes a few minutes, and Lazarus asks you once per mode to
+confirm that the project overrides its packages' output directories. Each project has a Debug and a
+Release mode. They keep their own binaries in `build/Debug/bin` and `build/Release/bin` and their own
+compiled units, so switching mode recompiles nothing.
 
 Without the IDE, `lazbuild --bm=Release app/tyfpcode.lpi` does the same. `tools/` holds PowerShell
 wrappers for the whole gate; [`docs/README.md`](docs/README.md) explains them. They are never required
