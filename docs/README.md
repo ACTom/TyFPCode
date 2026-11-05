@@ -90,6 +90,14 @@ Artifact is cut; compiling never changes it (SCR-8). `--version` also reports th
 dependency fingerprint, which `tools/build.ps1` passes through the environment; a build made in the IDE
 reports them as `unknown`.
 
+### Translations
+
+English is the source language and Simplified Chinese the first translation (spec 32.15). Strings are
+`resourcestring`, designer captions live in the `.lfm`, and each unit has its own catalog in `languages/`:
+Lazarus regenerates `<unit>.pot` when it compiles, and a translator adds `<unit>.zh_CN.po` beside it. Run with
+`--lang=zh_CN` to see a locale. The window does not follow the system locale yet, because most strings still
+await the Stage 5 sweep and a half-translated window is worse than an English one.
+
 ### The tools
 
 ```powershell

@@ -367,6 +367,18 @@ try {
     Assert-TyFPCodeNothingNames -Roots (Join-Path $repoRoot 'worker/cli') -Pattern '\b(Forms|Controls|Graphics|Dialogs|ATSynEdit|tyControls|TTyForm|TATSynEdit)\b' -Rule 'the CLI stays headless'
     Assert-TyFPCodeNothingNames -Roots $productRoots -Pattern 'CreatePseudoConsole|ResizePseudoConsole|ClosePseudoConsole' -Exempt 'tyfpcode.term.session.pas' -Rule 'ConPTY stays in the terminal session provider'
 
+    $localizedLeaks = @()
+    foreach ($localizedUnit in @('src/ui/tyfpcode.ui.outlineview.pas', 'src/ui/tyfpcode.ui.outlineframe.pas')) {
+        $localizedText = Get-Content -Raw -LiteralPath (Join-Path $repoRoot $localizedUnit)
+        $localizedCode = $localizedText -replace '(?ms)^resourcestring\b.*?^(?=const|type|var|function|procedure|implementation)', ''
+        if ($localizedCode -match "'[^']*[A-Za-z][^']*'") {
+            $localizedLeaks += "$localizedUnit has $($Matches[0])"
+        }
+    }
+    Assert-TyFPCodeSmoke -Condition ($localizedLeaks.Count -eq 0) -Message ("a localized unit carries a literal string; use resourcestring: " + ($localizedLeaks -join ', '))
+    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath (Join-Path $repoRoot 'languages/tyfpcode.ui.outlineview.zh_CN.po') -PathType Leaf) -Message 'the Simplified Chinese catalog is missing'
+    Write-Output 'Smoke boundary: localized units carry no literal strings.'
+
     $licenseManifestPath = Join-Path $repoRoot 'docs/licenses/manifest.json'
     Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $licenseManifestPath -PathType Leaf) -Message "the generated license manifest is missing: $licenseManifestPath"
     $licenseManifest = Get-Content -Raw -LiteralPath $licenseManifestPath | ConvertFrom-Json

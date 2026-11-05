@@ -34,3 +34,4 @@ tests/fixtures/search/** -text whitespace=-trailing-space
 # a CRLF checkout and an LF one, so the fingerprint can never be portable and the gate
 # fails for everyone but the machine that generated it. Pinning the bytes is what makes
 # the manifest mean the same thing in every clone. Recorded as F112.
+*.pot -whitespace

@@ -15,8 +15,8 @@
     </CompilerOptions>
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="390"/>
-    <Files Count="36">
+    <Version Major="0" Minor="9" Release="391"/>
+    <Files Count="37">
       <Item1>
         <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
         <UnitName Value="tyfpcode.ui.apiexplorerview"/>
@@ -161,7 +161,16 @@
         <Filename Value="..\src\ui\tyfpcode.ui.toasts.pas"/>
         <UnitName Value="tyfpcode.ui.toasts"/>
       </Item36>
+      <Item37>
+        <Filename Value="..\src\ui\tyfpcode.ui.language.pas"/>
+        <UnitName Value="tyfpcode.ui.language"/>
+      </Item37>
     </Files>
+    <i18n>
+      <EnableI18N Value="True"/>
+      <OutDir Value="..\languages"/>
+      <EnableI18NForLFM Value="True"/>
+    </i18n>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="5">
       <Item1>

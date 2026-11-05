@@ -7,6 +7,7 @@ uses
   SysUtils,
   Interfaces, Forms,
   tyfpcode.mainform,
+  tyfpcode.ui.language,
   tyfpcode.core.version;
 
 {$R *.res}
@@ -20,9 +21,10 @@ begin
     WriteLn(TyFPCodeFullVersion);
     Halt(0);
   end;
+  ApplyProductLanguage(RequestedLanguage);
   Application.Initialize;
   Application.CreateForm(TMainForm, MainForm);
-  if (ParamCount = 1) and (Copy(ParamStr(1), 1, 1) <> '-') then
-    MainForm.OpenFromCommandLine(ParamStr(1));
+  if (ParamCount >= 1) and (Copy(ParamStr(ParamCount), 1, 1) <> '-') then
+    MainForm.OpenFromCommandLine(ParamStr(ParamCount));
   Application.Run;
 end.
