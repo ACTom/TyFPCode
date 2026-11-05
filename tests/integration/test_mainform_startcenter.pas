@@ -44,6 +44,7 @@ type
     procedure TheOutlineIsItsOwnPanelBelowTheProjectExplorer;
     procedure OpeningAProjectShowsItsMainUnit;
     procedure OpeningAProjectFillsTheProjectExplorer;
+    procedure OpeningAProjectFillsTheOutlineFromTheRealWorker;
     procedure OpeningAGroupShowsItsTargetsWithoutOpeningDocuments;
     procedure OpeningAPackageShowsItsFilesWithoutOpeningDocuments;
     procedure SelectingABuildModeSwitchesTheActiveConfiguration;
@@ -362,6 +363,40 @@ begin
     Pos('build_modes.lpr', Memo.Lines.Text) > 0);
   AssertTrue('the explorer marks the default build mode',
     Pos('Debug', Memo.Lines.Text) > 0);
+end;
+
+procedure TMainFormStartCenterTests.OpeningAProjectFillsTheOutlineFromTheRealWorker;
+var
+  Memo: TTyMemo;
+  Editor: TATSynEdit;
+  Deadline: QWord;
+  Row: Integer;
+  SymbolRow: Integer;
+begin
+  AssertTrue('the corpus project must open',
+    FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
+  AssertTrue('its unit must open',
+    FForm.OpenDocument(LpiFixturePath('helper.pas')));
+  Memo := ChildNamed('OutlineMemo') as TTyMemo;
+  Deadline := GetTickCount64 + 20000;
+  while (Pos('HelperValue', Memo.Lines.Text) = 0) and
+    (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Sleep(20);
+  end;
+  AssertTrue('the real worker must fill the outline: ' + Memo.Lines.Text,
+    Pos('HelperValue', Memo.Lines.Text) > 0);
+  SymbolRow := -1;
+  for Row := 0 to Memo.Lines.Count - 1 do
+    if (SymbolRow < 0) and (Pos('HelperValue', Memo.Lines[Row]) > 0) then
+      SymbolRow := Row;
+  Memo.SetCaret(SymbolRow, 0);
+  Memo.OnDblClick(Memo);
+  Editor := TATSynEdit(FindOwnedComponentOfClass(FForm, TATSynEdit));
+  AssertTrue('activating the row must reach the declaration, caret at ' +
+    IntToStr(Editor.Carets[0].PosY),
+    (Editor.Carets[0].PosY = 6) or (Editor.Carets[0].PosY = 10));
 end;
 
 procedure TMainFormStartCenterTests.OpeningAGroupShowsItsTargetsWithoutOpeningDocuments;
