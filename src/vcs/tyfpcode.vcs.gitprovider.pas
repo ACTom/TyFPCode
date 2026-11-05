@@ -190,9 +190,7 @@ begin
   Session := TTyProcessTreeSession.Create;
   try
     Spec.Executable := FGitExecutable;
-    SetLength(Spec.Arguments, Length(AArguments));
-    for I := 0 to High(AArguments) do
-      Spec.Arguments[I] := AArguments[I];
+    Spec.Arguments := GitSpawnArguments(AArguments);
     Spec.WorkingDirectory := FRoot;
     Spec.MaxBufferedBytes := 0;
     Spec.KeepInputOpen := False;
