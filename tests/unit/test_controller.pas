@@ -125,6 +125,7 @@ type
     function BindToolchain(const AToolchainId: string): Boolean;
     function BoundToolchainId: string;
     function GetWorkspaceId: string;
+    function Known: TFpcToolchain;
     function Locate: TFpcToolchain;
     function LocateLazBuild: string;
     procedure SetWorkspaceId(const AValue: string);
@@ -304,6 +305,8 @@ type
     procedure StatusNamesTheProjectAndItsBuildMode;
     procedure StatusNamesWhatRunWouldLaunch;
     procedure StatusWithoutAProjectIsUnchanged;
+    procedure ConstructingTheControllerProbesNoCompiler;
+    procedure StatusSaysCheckingUntilDiscoveryFinishes;
     procedure ClosingAProjectRemovesItFromTheStatus;
     procedure StatusNamesTheDefaultModeNotTheFirstOne;
     procedure DiagnosticInAnotherOpenDocumentActivatesIt;
@@ -889,6 +892,11 @@ end;
 procedure TFakeToolchainSource.SetWorkspaceId(const AValue: string);
 begin
   FWorkspaceId := AValue;
+end;
+
+function TFakeToolchainSource.Known: TFpcToolchain;
+begin
+  Result := FToolchain;
 end;
 
 function TFakeToolchainSource.Locate: TFpcToolchain;
@@ -3004,6 +3012,7 @@ procedure TControllerTests.
 var
   Status: string;
 begin
+  FController.ToolchainDiscoveryFinished(True);
   Status := FController.StatusText;
   AssertTrue('an empty workbench names the product version: ' + Status,
     Pos(ProductVersionForTests, Status) > 0);
@@ -3408,6 +3417,7 @@ var
   Status: string;
 begin
   FToolchains.MakeValid('C:\toolchains\fpc\fpc.exe', '3.2.2');
+  FController.ToolchainDiscoveryFinished(True);
   Status := FController.StatusText;
   AssertEquals('an unbound status names no toolchain id', 0,
     Pos('fpc-aaaa', Status));
@@ -3417,6 +3427,25 @@ begin
     Status, Pos('fpc-aaaa', Status) > 0);
   AssertTrue('the status still names the compiler version: ' + Status,
     Pos('FPC 3.2.2', Status) > 0);
+end;
+
+procedure TControllerTests.ConstructingTheControllerProbesNoCompiler;
+begin
+  AssertEquals('building the window must not wait on a compiler', 0,
+    FToolchains.CallCount);
+end;
+
+procedure TControllerTests.StatusSaysCheckingUntilDiscoveryFinishes;
+begin
+  AssertTrue('an unfinished search is not reported as a missing compiler: ' +
+    FController.StatusText, Pos('Checking FPC', FController.StatusText) > 0);
+  FController.ToolchainDiscoveryFinished(False);
+  AssertTrue('a finished search with nothing found says so: ' +
+    FController.StatusText, Pos('FPC not found', FController.StatusText) > 0);
+  FToolchains.MakeValid(FakeCompilerPath, '3.2.2');
+  FController.ToolchainDiscoveryFinished(True);
+  AssertTrue('a finished search names the compiler: ' +
+    FController.StatusText, Pos('FPC 3.2.2', FController.StatusText) > 0);
 end;
 
 procedure TControllerTests.BuildOutputNamesTheResolvedToolchain;
@@ -10680,6 +10709,7 @@ var
   Error: string;
   Help: TTyDiagnosticHelp;
 begin
+  FController.ToolchainDiscoveryFinished(True);
   AssertTrue('a stable-code diagnostic explains',
     FController.ExplainDiagnosticLine(
     'refs_target.pas(10,14) Error: (E2003) Undeclared identifier "Foo"',
