@@ -11,13 +11,14 @@ fewer. Keep it current as tasks add or remove suites — it is a floor, not a no
 
 ## Stage
 
-The project is in **Stage 1 — a base worth building on**, of the release ladder in
+**Stage 1 — a base worth building on** is complete and accepted
+([`stage-1.md`](../acceptance/stage-1.md)); the project is now entering **Stage 2 — self-hosting**, of
+the release ladder in
 [`2026-10-27-tyfpcode-takeover-restructure-design.md`](../superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md).
-Its plan is
+Stage 1's plan is
 [`2026-10-27-tyfpcode-stage-1-base.md`](../superpowers/plans/2026-10-27-tyfpcode-stage-1-base.md).
-
-Stage 1 adds no product features. It ends when a stranger can clone, build, test and
-read the repository, and the suite is green for a reason rather than by accident.
+Stage 2 needs its own dated plan before any work starts; its first inputs, and three open
+customer decisions (D1 tooling, D2 i18n mechanism, D3 suite speed), are in that acceptance record.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |

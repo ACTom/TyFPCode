@@ -2,7 +2,7 @@
 
 **Version line:** `0.9.389`. **Branch:** `feature/0.9-takeover-restructure`.
 **Gate passed on:** git `2c54027`, artifact `0.9.389.1`, 3110 tests, 0 errors, 0 failures.
-**Accepted:** pending the window pass below.
+**Accepted:** 2026-11-05, after the customer's window pass below.
 **Gate:** `tools/gate.ps1` in a fresh clone with no local dependency configuration, an empty
 Lazarus configuration directory and every dependency at its locked revision.
 **Plan:** [`2026-10-27-tyfpcode-stage-1-base.md`](../superpowers/plans/2026-10-27-tyfpcode-stage-1-base.md).
@@ -92,7 +92,8 @@ three failed steps are repeated with the corrected premise on `build\bin\tyfpcod
    the same project; a restart does not restore the Project (F124). The Outline says
    `Pascal analysis is unavailable` and why, and the Workbench keeps working. Restore the file.
 
-Stage 1 is accepted when these three hold; the merge to `main` waits for it.
+**Second pass, by the customer, 2026-11-05: all three held.** With step 3 and step 5 of the first
+pass, every item the stage could visibly have changed has now been observed in the real window.
 
 ## Review of the design
 

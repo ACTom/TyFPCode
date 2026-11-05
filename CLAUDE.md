@@ -9,8 +9,7 @@
 >
 > The milestone narratives below describe the project as of `0.1.4`. The tree is at
 > `0.9.388`: 406 further milestones arrived without their git history, the per-milestone
-> records now live under `docs/archive/`, and the branch is
-> `feature/0.9-takeover-restructure`. The **conventions, traps and house style below are
+> records now live under `docs/archive/`, and Stage 1 is merged to `main`. The **conventions, traps and house style below are
 > still current and still load-bearing** — those are why this file is kept rather than
 > replaced. Corrected at the end of Stage 1: the source is three Lazarus packages under
 > `packages/`, the gate is the single `tools/gate.ps1` and runs all four script suites,
