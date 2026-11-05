@@ -16,7 +16,7 @@ const
 type
   TTyLangRequestKind = (lrkUnknown, lrkOpen, lrkChange, lrkClose,
     lrkCompletion, lrkDefinition, lrkOutline, lrkDiagnostics, lrkReferences,
-    lrkShutdown);
+    lrkRename, lrkShutdown);
 
   TTyLangOutcome = (loOk, loEmpty, loUnknown, loContextIncomplete,
     loProtocolError);
@@ -31,6 +31,7 @@ type
     Prefix: string;
     Text: string;
     Scope: string;
+    NewName: string;
     function Encode: string;
   end;
 
@@ -41,6 +42,7 @@ type
     Line: Integer;
     Column: Integer;
     Depth: Integer;
+    Length: Integer;
   end;
 
   TTyLangItems = array of TTyLangItem;
@@ -75,7 +77,7 @@ uses
 const
   RequestKindNames: array[TTyLangRequestKind] of string =
     ('unknown', 'open', 'change', 'close', 'completion', 'definition',
-     'outline', 'diagnostics', 'references', 'shutdown');
+     'outline', 'diagnostics', 'references', 'rename', 'shutdown');
   OutcomeNames: array[TTyLangOutcome] of string =
     ('ok', 'empty', 'unknown', 'context-incomplete', 'protocol-error');
 
@@ -124,6 +126,7 @@ begin
     Document.Add('prefix', Prefix);
     Document.Add('text', Text);
     Document.Add('scope', Scope);
+    Document.Add('newname', NewName);
     Result := Document.AsJSON;
   finally
     Document.Free;
@@ -167,6 +170,7 @@ begin
       Entry.Add('line', Items[Index].Line);
       Entry.Add('column', Items[Index].Column);
       Entry.Add('depth', Items[Index].Depth);
+      Entry.Add('length', Items[Index].Length);
       List.Add(Entry);
     end;
     Document.Add('items', List);
@@ -224,6 +228,7 @@ begin
   ARequest.Prefix := '';
   ARequest.Text := '';
   ARequest.Scope := '';
+  ARequest.NewName := '';
   ARequest.Kind := lrkUnknown;
   if not ParseObject(ALine, Document, AReason) then
     Exit(False);
@@ -237,6 +242,7 @@ begin
     ARequest.Prefix := Document.Get('prefix', '');
     ARequest.Text := Document.Get('text', '');
     ARequest.Scope := Document.Get('scope', '');
+    ARequest.NewName := Document.Get('newname', '');
   finally
     Document.Free;
   end;
@@ -274,6 +280,8 @@ begin
           AResponse.AddItem(Entry.Get('text', ''), Entry.Get('detail', ''),
             Entry.Get('path', ''), Entry.Get('line', 0),
             Entry.Get('column', 0), Entry.Get('depth', 0));
+          AResponse.Items[High(AResponse.Items)].Length :=
+            Entry.Get('length', 0);
         end;
   finally
     Document.Free;

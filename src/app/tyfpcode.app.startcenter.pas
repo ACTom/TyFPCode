@@ -8,7 +8,7 @@ uses
   Classes, SysUtils,
   tyfpcode.app.controller, tyfpcode.core.capability, tyfpcode.core.discovery,
   tyfpcode.core.toolchain, tyfpcode.core.toolchainregistry,
-  tyfpcode.ui.startcenterview;
+  tyfpcode.core.startcentersurface;
 
 const
   HostTargetCpu = {$I %FPCTARGETCPU%};
@@ -17,7 +17,7 @@ const
   StartCenterHeadingCapabilities = 'Capabilities';
   StartCenterHeadingToolchains = 'Toolchains';
   StartCenterDetailOpenPascalFile =
-    'Always available, with or without a Toolchain.';
+    'Always available, no Toolchain needed.';
   StartCenterDetailEnterWorkbench =
     'The Start Center is recoverable and never mandatory.';
   StartCenterDetailDiscoveryIdle = 'Discovery has not started.';
@@ -30,12 +30,16 @@ const
   StartCenterDetailLazBuildMissingFormat = 'lazbuild not found - %s';
   StartCenterDetailNoRecentWorkspaces = 'No Workspace has been opened yet.';
   StartCenterDetailRecentWorkspacesFormat =
-    '%d recent file(s); the newest is %s.';
+    '%d recent file(s), newest %s.';
   StartCenterDetailOpenFolder =
-    'Opening a Pascal file adopts its folder as the Workspace.';
+    'Its folder becomes the Workspace.';
   StartCenterDetailNoRecoverySessions = 'No unsaved work was left behind.';
   StartCenterDetailRecoverySessionsFormat =
     '%d Document(s) from an interrupted session.';
+  StartCenterDetailCreateFromTemplate =
+    'Browse the template catalog and preview a Generation Plan.';
+  StartCenterDetailCreateTyControlsProject =
+    'Creates a TyControls application from the catalog.';
   StartCenterMessageEditAlwaysAvailable =
     'Editing Pascal never depends on a Toolchain.';
   StartCenterMessageDiscoveryRunning =
@@ -72,7 +76,8 @@ const
 type
   TTyStartCenterEntry = (tseOpenPascalFile, tseToolchainHealth,
     tseEnterWorkbench, tseRecentWorkspaces, tseOpenFolder,
-    tseRecoverySessions);
+    tseRecoverySessions, tseCreateFromTemplate,
+    tseCreateTyControlsProject);
 
   TTyStartCenterModel = class
   private
@@ -126,6 +131,8 @@ begin
     tseEnterWorkbench: Result := 'Enter the Workbench';
     tseRecentWorkspaces: Result := 'Recent Files';
     tseOpenFolder: Result := 'Open Folder';
+    tseCreateFromTemplate: Result := 'Create from Template';
+    tseCreateTyControlsProject: Result := 'Create TyControls Project';
   else
     Result := 'Recovery Sessions';
   end;
@@ -301,6 +308,9 @@ begin
         Result := Format(StartCenterDetailRecentWorkspacesFormat,
           [FRecentCount, FRecentNewest]);
     tseOpenFolder: Result := StartCenterDetailOpenFolder;
+    tseCreateFromTemplate: Result := StartCenterDetailCreateFromTemplate;
+    tseCreateTyControlsProject: Result :=
+      StartCenterDetailCreateTyControlsProject;
   else
     if FRecoveryCount = 0 then
       Result := StartCenterDetailNoRecoverySessions

@@ -6,9 +6,24 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.app.controller,
+  tyfpcode.app.controller, tyfpcode.app.startcenter,
+  tyfpcode.build.diagnostics,
+  tyfpcode.core.buildcontext,
   tyfpcode.core.document, tyfpcode.core.process, tyfpcode.core.toolchain,
-  tyfpcode.ui.editorview, tyfpcode.ui.outputview,
+  tyfpcode.core.launchprofile, tyfpcode.core.workspacegraph,
+  tyfpcode.core.workspacesearch,
+  tyfpcode.core.package, tyfpcode.core.packagehealth,
+  tyfpcode.create.builtin, tyfpcode.create.manifest, tyfpcode.create.plan,
+  tyfpcode.doc.explorer, tyfpcode.doc.fpdoc, tyfpcode.doc.help,
+  tyfpcode.doc.sources, tyfpcode.doc.symbolid, tyfpcode.doc.protocol,
+  tyfpcode.lang.protocol,
+  tyfpcode.run.deploy,
+  tyfpcode.multiview.reconcile,
+  tyfpcode.term.session, tyfpcode.term.task,
+  tyfpcode.term.commandtask, tyfpcode.term.history, tyfpcode.term.variables,
+  tyfpcode.term.tools, tyfpcode.term.crashledger,
+  tyfpcode.vcs.snapshot, tyfpcode.vcs.registry, tyfpcode.vcs.gitprovider,
+  tyfpcode.core.textsurface, tyfpcode.build.outputsurface,
   test_editor_binding, test_support;
 
 type
@@ -37,6 +52,10 @@ type
 
   TFakeAppDialogs = class(TInterfacedObject, ITyAppDialogs)
   private
+    FInputAnswers: TStringList;
+    FInputLedger: TStringList;
+    FInputPrompts: Integer;
+    FInputRefused: Boolean;
     FMessages: TStringList;
     FOpenAccepted: Boolean;
     FOpenPath: string;
@@ -45,6 +64,12 @@ type
     FSavePath: string;
     FSavePrompts: Integer;
     FSuggestedSavePath: string;
+    FTrustAnswers: TStringList;
+    FTrustLedger: TStringList;
+    FTrustPrompts: Integer;
+    FShutdownAllowed: Boolean;
+    FShutdownOperations: string;
+    FShutdownPrompts: Integer;
     FUnsavedChoice: TTyUnsavedChoice;
     FUnsavedPath: string;
     FUnsavedPrompts: Integer;
@@ -55,13 +80,32 @@ type
     function AskSavePath(const ASuggestedPath: string;
       out APath: string): Boolean;
     function AskUnsavedChanges(const APath: string): TTyUnsavedChoice;
+    function AskTaskInput(const AInput: TTyTaskInput;
+      const ALastValue: string; out AValue: string): Boolean;
+    function AskTaskTrust(const ATask: TTyTask; const ATargetText: string;
+      out AAllowed: Boolean): Boolean;
+    function AskShutdownWithActiveOperations(
+      const AOperations: string): Boolean;
     procedure ReportMessage(const AMessage: string);
     procedure AcceptOpenPath(const APath: string);
     procedure AcceptSavePath(const APath: string);
+    procedure AnswerTaskInput(const AName, AValue: string);
+    procedure AllowTaskTrust(const AName: string);
+    procedure DenyTaskTrust(const AName: string);
+    procedure CancelTaskTrust(const AName: string);
+    procedure AllowShutdown;
+    procedure DeclineShutdown;
+    procedure RefuseTaskInputs;
+    property InputLedger: TStringList read FInputLedger;
+    property InputPrompts: Integer read FInputPrompts;
     property Messages: TStringList read FMessages;
     property OpenPrompts: Integer read FOpenPrompts;
     property SavePrompts: Integer read FSavePrompts;
     property SuggestedSavePath: string read FSuggestedSavePath;
+    property TrustLedger: TStringList read FTrustLedger;
+    property TrustPrompts: Integer read FTrustPrompts;
+    property ShutdownOperations: string read FShutdownOperations;
+    property ShutdownPrompts: Integer read FShutdownPrompts;
     property UnsavedChoice: TTyUnsavedChoice read FUnsavedChoice
       write FUnsavedChoice;
     property UnsavedPath: string read FUnsavedPath;
@@ -107,12 +151,15 @@ type
     FStartFailure: string;
     FStartCount: Integer;
     FStopRequests: Integer;
+    FDetaches: Integer;
     FWritten: TStringList;
   public
     constructor Create;
     destructor Destroy; override;
     function IsRunning: Boolean;
+    function OwnedProcessId: DWord;
     function StopOutcome: TProcessStopOutcome;
+    procedure Detach;
     procedure Poll;
     procedure RequestStop;
     procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
@@ -128,6 +175,7 @@ type
     property Spec: TProcessSpec read FSpec;
     property StartCount: Integer read FStartCount;
     property StopRequests: Integer read FStopRequests;
+    property Detaches: Integer read FDetaches;
     property Written: TStringList read FWritten;
   end;
 
@@ -136,18 +184,49 @@ type
     FCreatedCount: Integer;
     FLastRunner: TFakeProcessRunner;
     FLastRunnerRef: ITyProcessRunner;
+    FRunners: array of ITyProcessRunner;
     FStartFailure: string;
   public
     destructor Destroy; override;
     function CreateRunner: ITyProcessRunner;
+    function RunnerAt(AIndex: Integer): TFakeProcessRunner;
     procedure FailEveryStart(const AMessage: string);
     property CreatedCount: Integer read FCreatedCount;
     property LastRunner: TFakeProcessRunner read FLastRunner;
   end;
 
+  TFakeTerminalProvider = class(TInterfacedObject, ITyTerminalProvider)
+  private
+    FCols: Integer;
+    FIsRunning: Boolean;
+    FOutput: UTF8String;
+    FRows: Integer;
+    FStarted: Boolean;
+    FStopCalls: Integer;
+    FWorkingDirectory: string;
+  public
+    function ProviderKind: string;
+    function IsTerminalEmulator: Boolean;
+    function SessionLabel: string;
+    function IsRunning: Boolean;
+    function TryGetExitCode(out AExitCode: Integer): Boolean;
+    function TryStart(const AExecutable: string;
+      const AArguments: TProcessArguments;
+      const AWorkingDirectory: string; ACols, ARows: Integer;
+      ARequirePty: Boolean; out AError: string): Boolean;
+    procedure Resize(ACols, ARows: Integer);
+    procedure WriteInput(const AData: UTF8String);
+    function DrainOutput: UTF8String;
+    procedure Stop;
+    procedure QueueOutput(const AText: UTF8String);
+    property Started: Boolean read FStarted;
+    property StopCalls: Integer read FStopCalls;
+  end;
+
   TControllerTests = class(TTestCase)
   private
     FController: TAppController;
+    FCommandParentSeen: string;
     FDialogs: TFakeAppDialogs;
     FDialogsRef: ITyAppDialogs;
     FEditorSurface: TFakeTextSurface;
@@ -163,9 +242,17 @@ type
     function ArtifactPathFor(const AName: string): string;
     function BuildAndFinish(AExitCode: Integer): Boolean;
     function CopyCorpusProject: string;
+    function DemoEffectCommand(const ACommandId, AParentOpId: string;
+      out AError: string): Boolean;
+    function RefusingEffectCommand(const ACommandId, AParentOpId: string;
+      out AError: string): Boolean;
+    function DeployHookArtifact(out ATarget: TTyDeployTarget;
+      out ADeployedFile: string): TTyArtifact;
     function OpenBuiltHello: Boolean;
     function DiagnosticLine(const APath: string; ALine, AColumn: Integer;
       const AMessage: string): string;
+    function DriveRenameAnswer(const ATargetFile: string): Boolean;
+    function LastRequestCorrelation: Int64;
     function ReadSource(const AName: string): string;
     function SourcePath(const AName: string): string;
     function WriteSource(const AName: string;
@@ -182,6 +269,7 @@ type
     procedure OpenDiscardsTheDiagnosticsOfTheFileItReplaces;
     procedure UnsupportedEncodingOpensReadOnlyWithAnExplanation;
     procedure MixedLineEndingsAreExplainedWhenTheFileOpens;
+    procedure SaveRefusesAFileSomeoneElseChangedAndSaysSo;
     procedure BuildRefusesAnUnsupportedEncoding;
     procedure BuildRefusesContentThatCannotBeSaved;
     procedure BuildRefusesWithoutAToolchain;
@@ -195,6 +283,8 @@ type
     procedure BuildClearsTheOutputAndDiagnosticsOfThePreviousBuild;
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
     procedure OpeningAProjectExposesIt;
+    procedure OpeningAProjectOpensItsMainUnit;
+    procedure OpeningAProjectWithNoMainUnitOnDiskOpensNoDocument;
     procedure OpeningAMalformedProjectReportsAndLeavesNone;
     procedure BuildWithAProjectSavesEveryModifiedProjectUnit;
     procedure BuildDoesNotSaveAFileOutsideTheProject;
@@ -208,7 +298,8 @@ type
     procedure OpeningADocumentMirrorsItToTheWorker;
     procedure EditingADocumentSendsAVersionedChange;
     procedure ClosingAProjectStopsAnalysing;
-    procedure RunIsOfferedForABuiltProjectWithNoDocumentOpen;
+    procedure AWorkerThatCannotStartLeavesAnalysisUnavailable;
+    procedure RunIsOfferedForABuiltProjectWithMainUnitOpen;
     procedure RunIsRefusedWhileAProjectUnitIsModified;
     procedure StatusNamesTheProjectAndItsBuildMode;
     procedure StatusNamesWhatRunWouldLaunch;
@@ -218,6 +309,10 @@ type
     procedure DiagnosticInAnotherOpenDocumentActivatesIt;
     procedure DiagnosticInAnUnopenedUnitOpensIt;
     procedure DiagnosticNavigationKeepsTheProblemsList;
+    procedure StoredRecordNavigatesAfterTheOutputRowsAreCleared;
+    procedure StoredRelativeRecordResolvesAgainstTheProjectRoot;
+    procedure StoredRecordWithAnEmptyFileNameRefuses;
+    procedure StoredRecordForAMissingFileRefusesWithoutOpening;
     procedure PollFeedsOutputBeforeItTransitionsOnExit;
     procedure ArtifactPublishesOnlyOnExitZeroWithAnExistingFile;
     procedure SaveAsWritesTheChosenPathAndFollowsIt;
@@ -228,6 +323,24 @@ type
     procedure ClosingOneDocumentLeavesTheOthersOpen;
     procedure ClosingAsksAboutEveryModifiedDocument;
     procedure ClosingSkipsCleanDocumentsAndStillAsksAboutLaterOnes;
+    procedure ActivePlanDeclinedCancelsTheCloseUntouched;
+    procedure ActivePlanAllowedProceedsThroughTheClose;
+    procedure RunningTerminalDeclinedCancelsTheCloseUntouched;
+    procedure RunningTerminalAllowedProceedsThroughTheClose;
+    procedure IdleCloseAfterTerminalStopAsksNoShutdown;
+    procedure RunningBuildDeclinedCancelsTheCloseUntouched;
+    procedure RunningBuildAllowedProceedsThroughTheClose;
+    procedure IdleCloseAfterBuildFinishAsksNoShutdown;
+    procedure RunningTaskDeclinedCancelsTheCloseUntouched;
+    procedure RunningTaskAllowedProceedsThroughTheClose;
+    procedure IdleCloseAfterTaskFinishAsksNoShutdown;
+    procedure IdleCloseAsksAboutNothingButDocuments;
+    procedure ShutdownNamesDetachedGrantOnRunningTask;
+    procedure ShutdownNamesPlainLineForOwnedRunningTask;
+    procedure ShutdownNamesClosePolicyOnRunningTask;
+    procedure ShutdownNamesComposedPolicyAndGrantOnRunningTask;
+    procedure ShutdownSettleDetachesGrantedRunningTask;
+    procedure ShutdownSettleStopsOwnedRunningTask;
     procedure OutputViewJoinsALineSplitAcrossTwoChunks;
     procedure OutputViewKeepsACarriageReturnPairSplitAcrossTwoChunks;
     procedure OutputViewKeepsHalfLinesOfTwoStreamsApart;
@@ -250,6 +363,271 @@ type
     procedure ShutdownOutlastsEscalationWithoutHoldingTheWindow;
     procedure StatusNamesTheBoundToolchainWhenOneIsBound;
     procedure BuildOutputNamesTheResolvedToolchain;
+    procedure OpenGroupListsItsTargetsInTheGraph;
+    procedure OpenPackageListsItsFilesInTheGraph;
+    procedure OpenMalformedGroupReportsAndAddsNothing;
+    procedure SwitchingConfigurationRestartsTheWorkerWithNewArguments;
+    procedure UnresolvedPackageRefusesBuildWhileEditingStaysUsable;
+    procedure StatusNamesStartupConfigurationTargetAndProfile;
+    procedure ActiveContextPrefersOpenProjectOverStartupPath;
+    procedure ActiveContextPrefersActiveConfigurationOverDefault;
+    procedure ActiveContextCarriesProfileName;
+    procedure OpenFileKeepsTargetAndProfile;
+    procedure ProfileChangeKeepsArtifactIdentity;
+    procedure SearchWorkspaceFindsAcrossProjectAndPackage;
+    procedure RenameResponseBuildsAPreviewThatCommits;
+    procedure RenameCancelClearsThePreview;
+    procedure PollStaysInsideTheTickBudget;
+    procedure TerminalOpenRoutesWorkingDirectoryScrollbackAndRunning;
+    procedure TerminalStopCoversOpenSessionThroughEscalation;
+    procedure TerminalFocusLeavesRunTargetUnchanged;
+    procedure UnsafeTerminalProfileRefusesWithZeroTerminals;
+    procedure SafeTerminalProfileOpensAfterUnsafeRefusal;
+    procedure TaskRunToCompletionRoutesTranscriptAndExit;
+    procedure UnknownExecutionTargetRefusesNamingTarget;
+    procedure MixedExecutionTargetsRefuseWithZeroSpawns;
+    procedure RegisteredExecutionTargetRunsNormally;
+    procedure InteractiveTaskOnPtylessTargetRefusesNamingBoth;
+    procedure InteractiveTaskOnPtyTargetRunsNormally;
+    procedure ShellTaskOnShellLessTargetRefusesNamingBoth;
+    procedure ShellTaskOnShellTargetRunsNormally;
+    procedure ExecutableTaskOnShellLessTargetRunsNormally;
+    procedure DetectedTaskStaysASuggestionUntilAccepted;
+    procedure AcceptedDetectedTaskRunsNormally;
+    procedure TaskLaunchCarriesResolvedEnvironment;
+    procedure TaskTargetEnvironmentSuppliesDefaultValue;
+    procedure TaskEnvironmentOverridesTargetSuppliedValue;
+    procedure TaskEmptyTargetEnvironmentLaunchesUnchanged;
+    procedure TaskLaunchDirectoryMapsThroughTargetPrefixPair;
+    procedure TaskLaunchDirectoryWithEmptyMappingLaunchesUnchanged;
+    procedure TaskLaunchDirectoryOutsideMappingPassesThrough;
+    procedure TaskEmptyDirectoryFallsBackToTargetDefault;
+    procedure TaskDeclaredDirectoryOverridesTargetDefault;
+    procedure TaskEmptyTargetDefaultLaunchesEmpty;
+    procedure TaskAbsoluteExecutableMapsThroughTargetPrefixPair;
+    procedure TaskBareExecutableNameLaunchesUnchanged;
+    procedure TaskAbsoluteExecutableWithEmptyMappingLaunchesUnchanged;
+    procedure TaskMappedArgumentLaunchesWithTargetPathWhilePreviewKeepsLocal;
+    procedure TaskBareArgumentLaunchesUnchanged;
+    procedure TaskAbsoluteArgumentWithEmptyMappingLaunchesUnchanged;
+    procedure TaskFpcLineExtractsPositionToProblems;
+    procedure TaskGenericLineStaysUnpositioned;
+    procedure TaskMultilineRoutesParsedRowToOutputSurface;
+    procedure TaskDiagnosticNavigatesStagedFileLineWithZeroSpawns;
+    procedure TaskDiagnosticSecondIndexNavigatesSecondFile;
+    procedure TaskDiagnosticWithoutPositionRefusesWithZeroSpawns;
+    procedure TaskDiagnosticUnknownTaskRefusesWithZeroSpawns;
+    procedure TaskDiagnosticOutOfRangeRefusesWithZeroSpawns;
+    procedure TaskDiagnosticMappedPrefixNavigatesLocalFileWithZeroSpawns;
+    procedure TaskDiagnosticEmptyMappingNavigatesUnchangedWithZeroSpawns;
+    procedure TaskDiagnosticUnmappedPrefixOpensNothingWithZeroSpawns;
+    procedure PreBuildHookRunsBeforeTheCompilerStarts;
+    procedure PreBuildHookFailureRefusesTheBuild;
+    procedure UnknownPreBuildHookRefusesWithZeroRunners;
+    procedure BackgroundPreBuildHookReleasesOnReadyLineWithZeroExits;
+    procedure BackgroundPreBuildHookWithoutLineStartsNothing;
+    procedure DegradedBackgroundPreBuildHookRefusesTheBuild;
+    procedure PreHookDiagnosticRoutesToTheSharedOutput;
+    procedure PostBuildHookRunsAfterCompletion;
+    procedure PostBuildHookFailureReportedButResultStands;
+    procedure PreLaunchHookRunsBeforeTheLauncherStarts;
+    procedure PreLaunchHookFailureRefusesTheRun;
+    procedure UnknownPreLaunchHookRefusesWithZeroRunners;
+    procedure BackgroundPreLaunchHookReleasesOnReadyLineWithZeroExits;
+    procedure PreLaunchDiagnosticRoutesToTheSharedOutput;
+    procedure PostRunHookRunsAfterCompletion;
+    procedure PostRunHookFailureReportedButResultStands;
+    procedure RunProfileRefusedBusyWhileHookPending;
+    procedure ImportedToolsLandInTheListWithEnvironmentCarried;
+    procedure ImportedToolKeepsItsTitleOnLanding;
+    procedure ImportScannerAndMacroReviewsReachTheDialogs;
+    procedure ReviewedImportLeavesPriorToolsUntouched;
+    procedure CleanImportAfterReviewRefusalLands;
+    procedure MalformedImportRefusesWithZeroTools;
+    procedure MissingImportFileRefusesNamingThePath;
+    procedure ImportedToolsPersistAcrossABoundSidecar;
+    procedure DeployPreHookSuccessDeploysTheFile;
+    procedure DeployPreHookFailureRefusesWithNothingDeployed;
+    procedure BackgroundPreDeployHookReleasesOnReadyLineWithZeroExits;
+    procedure UnknownPreDeployHookRefusesWithZeroRunners;
+    procedure PostDeployHookFailureReportedButResultStands;
+    procedure CommandTaskRunsRegisteredCommandWithAncestry;
+    procedure BuildProjectCommandRunsTheRealBuild;
+    procedure CommandCycleThroughPreBuildHookRefusesWithZeroSpawns;
+    procedure UnknownCommandTaskRefusesNamingTheCommand;
+    procedure PlanExecutesDependenciesFirstInOrder;
+    procedure PlanFailFastNamesNodeSkipsTheRest;
+    procedure FailingPlanRunsItsAlwaysRunCleanup;
+    procedure FailingPlanSkipsNormalNodesButRunsCleanup;
+    procedure GreenPlanWithCleanupReportsNothing;
+    procedure FailingPlanRunsItsIndependentBranch;
+    procedure FailingPlanSkipsFlaggedDependents;
+    procedure GreenPlanWithIndependentReportsNothing;
+    procedure PlanStopAbandonsLaterNodesAsCancelled;
+    procedure PlanLaterLaunchFailureNamesTheNode;
+    procedure PlanCommandFailureFailsThePlanNamingTheNode;
+    procedure PlanExecutesCommandNodeInlineAtItsPosition;
+    procedure OverlappingRunTaskRefusesNamingTheRunningPlan;
+    procedure OverlappingRefusalMatchesTheRerunShape;
+    procedure ResourceConflictRefusesBeforeFirstSpawn;
+    procedure UnsupportedTaskRefusesBeforeFirstSpawn;
+    procedure WorkspaceRootStoredAtBindTimeIsExact;
+    procedure UnboundWorkspaceFolderExpandsEmpty;
+    procedure RebindingMovesTheWorkspaceRoot;
+    procedure PlanCompletionRecordsPerNodeLastResults;
+    procedure FailedPlanRecordsFailedOutcomeSkippingTheRest;
+    procedure StoppedPlanRecordsCancelledOutcome;
+    procedure SecretNeverReachesHistory;
+    procedure RefusedNodeRecordsRefusedWithZeroTimes;
+    procedure RerunRefusesWithoutRecordedRun;
+    procedure RerunRefusesWhilePlanActive;
+    procedure RerunReexecutesResolvedPlan;
+    procedure RerunRefusesWhenDefinitionDrifted;
+    procedure RerunRefusesWhenDependencyEdgesDrifted;
+    procedure RunDefaultTaskInGroupExecutesSingleDefault;
+    procedure RunDefaultTaskInGroupRefusesEmptyNamingGroup;
+    procedure RunDefaultTaskInGroupRefusesConflictNamingBoth;
+    procedure GroupMembersListInDeclarationOrder;
+    procedure UnknownGroupListsNothing;
+    procedure DeclaredGroupsListFirstSeenSkippingEmpties;
+    procedure AttachedUserToolRunsWithHistoryAndZeroDialogs;
+    procedure AttachedSharedToolPromptsTrustBeforeSpawning;
+    procedure UnknownToolRefusesNamingItWithZeroSpawns;
+    procedure ToolRunWhilePlanActiveRefusesNamingPlan;
+    procedure DetachedToolRefusesWithDisclaimerAndZeroSpawns;
+    procedure CrashLedgerSeededWithLivePidReportsByNameAndClears;
+    procedure CrashLedgerAllDeadPrunesSilently;
+    procedure CrashLedgerMissingBindsSilently;
+    procedure CrashPlanStartNotesAndPlanEndForgets;
+    procedure TimedOutNodeSummaryNamesTheReadinessCause;
+    procedure LatchSkipsAnEmptyReadinessCause;
+    procedure LatchedCleanupTailKeepsTheReadinessCause;
+    procedure PlainFailureSummaryCarriesNoReadinessCause;
+    procedure DisjointPairSpawnsTogetherWithZeroExits;
+    procedure ParallelPairCompletesWithTwoHistoryEntries;
+    procedure FailingSiblingStopsTheOtherAndSummarizes;
+    procedure EdgedChainStaysSequential;
+    procedure ForkBranchesSpawnTogetherAfterRoot;
+    procedure ForkFailingBranchStopsSiblingAndSummarizes;
+    procedure PreBuildHookSuccessLandsInHistory;
+    procedure PreviewResolvesEffectiveSpecSilently;
+    procedure PreviewRefusesUnknownTokenNamingIt;
+    procedure RunTaskRefusesUnknownTokenNamingIt;
+    procedure RunTaskExecutesExpandedSpec;
+    procedure PreviewHidesSecretValues;
+    procedure PreviewCollectsInputsOnceSilently;
+    procedure InputCancellationRefusesNamingIt;
+    procedure RunExecutesWithCollectedValue;
+    procedure SecondRunReusesRememberedValue;
+    procedure ChoiceViolationRefusesNamingBoth;
+    procedure PreviewHidesPasswordValues;
+    procedure MultiChoiceAnswerExecutesCommaJoined;
+    procedure MultiChoiceOffListMemberRefusesNamingBoth;
+    procedure MultiChoiceSpacedMemberRefuses;
+    procedure OptionalMultiChoiceEmptyResolvesEmpty;
+    procedure PreviewResolvesBuildContextSilently;
+    procedure RunTaskExecutesBuildContextExpansion;
+    procedure PreviewShowsEmptyConfigurationVisibly;
+    procedure PreviewResolvesLiveSelectionSilently;
+    procedure RunTaskExecutesSelectionUtf8Exact;
+    procedure PreviewShowsEmptySelectionVisibly;
+    procedure SharedTaskFirstRunPromptsBeforeSpawning;
+    procedure SharedShellTaskFirstRunNamesTheInteractiveShell;
+    procedure SharedExecutableTaskFirstRunNamesNoShell;
+    procedure SharedShellTaskFirstRunNamesFilesystemScope;
+    procedure SharedExecutableTaskFirstRunNamesFilesystemScope;
+    procedure SharedTaskDeniedFirstRunRefusesWithZeroSpawns;
+    procedure SharedTaskCancelledFirstRunRefusesWithZeroSpawns;
+    procedure CancelledTrustPromptsAgainOnRetry;
+    procedure CancelledTrustLeavesNothingTrusted;
+    procedure SharedTaskSecondRunPromptsNothing;
+    procedure RedefinedExecutableForgetsTrustUntilReprompted;
+    procedure RedefinedGroupKeepsTrust;
+    procedure UserTaskNeverPromptsForTrust;
+    procedure GrantedSidecarLoadSpawnsNothing;
+    procedure AutoRunGateDeniesByDefaultAndAllowsWhenGranted;
+    procedure RedefinedShellLineClearsGrantUntilRegranted;
+    procedure RedefinedGroupKeepsGrant;
+    procedure DeclaredOnOpenLoadSpawnsNothingAndGateDenies;
+    procedure DeclaredOnOpenStillStartsThroughManualRun;
+    procedure DeclaredOnSaveLoadSpawnsNothingAndGateDenies;
+    procedure DeclaredOnSaveStillStartsThroughManualRun;
+    procedure GrantedTaskAutoRunsThroughTheEntry;
+    procedure UngrantedTaskAutoRunRefusesWithZeroSpawns;
+    procedure RedefinedGrantClearedRequiresRegrant;
+    procedure AutoRunWhilePlanActiveRefusesNamingRunningPlan;
+    procedure DeclaredOnSaveTaskRunsThroughTheEntry;
+    procedure SidecarDeclaredOnSaveBindsSilentlyThenRuns;
+    procedure UndeclaredTaskNeverRunsThroughOnSaveEntry;
+    procedure OnSaveEntryWhilePlanActiveRefusesNamingRunningPlan;
+    procedure DebouncedOnSaveTaskRunsFirstTimeThroughEntry;
+    procedure DebouncedOnSaveTaskSkipsSecondEntryWithinWindow;
+    procedure UndebouncedOnSaveTaskRunsEveryEntry;
+    procedure ExpiredDebounceRunsAgainThroughEntry;
+    procedure RestartDeclaredTaskRestartsThroughEntry;
+    procedure QueuedReentryKeepsBusyRefusalNamingPlan;
+    procedure StopWithRestartPendingSettlesWithoutRerun;
+    procedure ManualRunWithoutOnSaveNeverRestarts;
+    procedure CancelPermittedRestartRestartsThroughEntry;
+    procedure RestartWithoutCancelKeepsBusyRefusalNamingPlan;
+    procedure QueuedTaskQueuesSecondEntrySilently;
+    procedure CompletedPlanFiresQueuedRerun;
+    procedure SecondQueuedSaveReplacesTheFirst;
+    procedure SkipReentryKeepsBusyRefusalNamingPlan;
+    procedure MaxDurationStopsOverdueRunOnPollTick;
+    procedure MaxDurationLetsTimelyRunContinue;
+    procedure ZeroMaxDurationNeverStops;
+    procedure ManualRunIgnoresMaxDuration;
+    procedure MaxParallelAboveOneRefusesNamingTask;
+    procedure MaxParallelOneRunsThroughEntry;
+    procedure MaxParallelRefusalStopsSweepNamingLaterTask;
+    procedure ManualRunIgnoresMaxParallel;
+    procedure TrustedQueryMirrorsRunPath;
+    procedure LastResultQueryMirrorsRunHistory;
+    procedure CommitRefusesDirtyDocumentNamingPath;
+    procedure CommitIgnoresUnrelatedDirtyDocument;
+    procedure BeginMergeRoutesSessionAndRefusesNilSnapshot;
+    procedure TaskWithoutEnvironmentLaunchesEmptySpecForInheritance;
+    procedure PullPreflightReloadsCleanDocument;
+    procedure ReloadAdvancesVersionSoMirrorsResync;
+    procedure ResyncStopsAtFirstDirtyLeavingLaterClean;
+    procedure NoProviderDeployReportsBuildableButNotRunnable;
+    procedure StatusNamesBranchAheadBehindTaskAndDeploy;
+    procedure HealthFindingsRoutedAsData;
+    procedure TemplateBrowseToCommitThroughController;
+    procedure ExportBuildAndCommitThroughController;
+    procedure ExportBuildMissingSourceRefusesNamingPath;
+    procedure ExportCommitNilPlanRefusesWritesNothing;
+    procedure ExportPreviewThroughController;
+    procedure ExportPreviewNilPlanPreviewsEmptyWritesNothing;
+    procedure F1UniqueOpensDirectlyThroughController;
+    procedure F1AmbiguousShowsChoiceThenChooseThroughController;
+    procedure F1EmptyFallsBackThroughController;
+    procedure CaretResolveRoutesToSymbolThroughController;
+    procedure ExplorerOpenToMemberThroughController;
+    procedure OutlineResponseFeedsExplorerUnderTheFileUnit;
+    procedure OutlineResponseWithMovedLinesReplacesWithoutDuplicating;
+    procedure OutlineResponseWithNoRequestedPathFeedsNothing;
+    procedure FpdocSkeletonThroughController;
+    procedure WorkerLookupReplyLandsAsViewableContent;
+    procedure WorkerLookupWithoutPrefixedItemsFallsBackVisibly;
+    procedure WorkerLookupAmbiguousRoutesChoiceVisibly;
+    procedure NonLookupKindDropsWithoutOpening;
+    procedure DiagnosticLineExplainsThroughController;
+    procedure FpdocBuildPassesArgumentsAndWorkDir;
+    procedure FpdocBuildRunsOnProcessSeamAlongsideTasks;
+    procedure HelpSessionHasOwnedShutdown;
+    procedure FpdocDocumentHasOwnedShutdown;
+    procedure FpdocBuildHasOwnedShutdown;
+    procedure MergeSessionHasOwnedShutdown;
+    procedure StartCenterCreateEntriesNameCatalogRoute;
+    procedure SplitActiveViewKeepsOneDocumentWithThreeViews;
+    procedure ActiveViewEditConvergesOneVersionWithOneUndoEntry;
+    procedure CloseActiveViewKeepsDocumentAlive;
+    procedure FirstEditorTypingAppendsOneUndoEntry;
+    procedure RefreshActiveEditorPushesDocumentText;
+    procedure SaveAfterFirstEditorTypingKeepsHistoryAndClearsModified;
+    procedure DirtyExternalChangeRoutesToReconcilerWithoutPrompt;
   end;
 
 implementation
@@ -329,13 +707,22 @@ end;
 constructor TFakeAppDialogs.Create;
 begin
   inherited Create;
+  FInputAnswers := TStringList.Create;
+  FInputLedger := TStringList.Create;
   FMessages := TStringList.Create;
+  FTrustAnswers := TStringList.Create;
+  FTrustLedger := TStringList.Create;
+  FShutdownAllowed := True;
   FUnsavedChoice := tucCancel;
 end;
 
 destructor TFakeAppDialogs.Destroy;
 begin
+  FInputAnswers.Free;
+  FInputLedger.Free;
   FMessages.Free;
+  FTrustAnswers.Free;
+  FTrustLedger.Free;
   inherited Destroy;
 end;
 
@@ -373,6 +760,89 @@ begin
   Inc(FUnsavedPrompts);
   FUnsavedPath := APath;
   Result := FUnsavedChoice;
+end;
+
+function TFakeAppDialogs.AskTaskInput(const AInput: TTyTaskInput;
+  const ALastValue: string; out AValue: string): Boolean;
+begin
+  Inc(FInputPrompts);
+  FInputLedger.Add(AInput.Name + '=' + ALastValue);
+  if FInputRefused then
+  begin
+    AValue := '';
+    Exit(False);
+  end;
+  AValue := FInputAnswers.Values[AInput.Name];
+  Result := True;
+end;
+
+function TFakeAppDialogs.AskTaskTrust(const ATask: TTyTask;
+  const ATargetText: string; out AAllowed: Boolean): Boolean;
+var
+  CommandText: string;
+  ShellText: string;
+begin
+  Inc(FTrustPrompts);
+  if ATask.ShellLine <> '' then
+  begin
+    ShellText := 'interactive-shell';
+    CommandText := ATask.ShellLine;
+  end
+  else
+  begin
+    ShellText := 'no-shell';
+    CommandText := ATask.Executable;
+  end;
+  FTrustLedger.Add(ATask.Name + '|' + CommandText + '|' +
+    TaskOriginName(ATask.Origin) + '|' + ATargetText + '|' + ShellText +
+    '|' + ATask.WorkingDirectory);
+  AAllowed := FTrustAnswers.Values[ATask.Name] <> 'deny';
+  if FTrustAnswers.Values[ATask.Name] = 'cancel' then
+    Exit(False);
+  Result := True;
+end;
+
+procedure TFakeAppDialogs.AllowTaskTrust(const AName: string);
+begin
+  FTrustAnswers.Values[AName] := 'allow';
+end;
+
+function TFakeAppDialogs.AskShutdownWithActiveOperations(
+  const AOperations: string): Boolean;
+begin
+  Inc(FShutdownPrompts);
+  FShutdownOperations := AOperations;
+  Result := FShutdownAllowed;
+end;
+
+procedure TFakeAppDialogs.AllowShutdown;
+begin
+  FShutdownAllowed := True;
+end;
+
+procedure TFakeAppDialogs.DeclineShutdown;
+begin
+  FShutdownAllowed := False;
+end;
+
+procedure TFakeAppDialogs.DenyTaskTrust(const AName: string);
+begin
+  FTrustAnswers.Values[AName] := 'deny';
+end;
+
+procedure TFakeAppDialogs.CancelTaskTrust(const AName: string);
+begin
+  FTrustAnswers.Values[AName] := 'cancel';
+end;
+
+procedure TFakeAppDialogs.AnswerTaskInput(const AName, AValue: string);
+begin
+  FInputAnswers.Values[AName] := AValue;
+end;
+
+procedure TFakeAppDialogs.RefuseTaskInputs;
+begin
+  FInputRefused := True;
 end;
 
 procedure TFakeAppDialogs.ReportMessage(const AMessage: string);
@@ -486,6 +956,11 @@ begin
   Result := (FStartCount > 0) and not FExitObserved;
 end;
 
+function TFakeProcessRunner.OwnedProcessId: DWord;
+begin
+  Result := 0;
+end;
+
 function TFakeProcessRunner.StopOutcome: TProcessStopOutcome;
 begin
   if FStopRequests = 0 then
@@ -496,6 +971,12 @@ begin
     Result := psoDeadlineExceeded
   else
     Result := psoPending;
+end;
+
+procedure TFakeProcessRunner.Detach;
+begin
+  Inc(FDetaches);
+  FExitObserved := True;
 end;
 
 procedure TFakeProcessRunner.Poll;
@@ -603,7 +1084,17 @@ begin
   if FStartFailure <> '' then
     FLastRunner.FailNextStart(FStartFailure);
   FLastRunnerRef := FLastRunner;
+  SetLength(FRunners, Length(FRunners) + 1);
+  FRunners[High(FRunners)] := FLastRunnerRef;
   Result := FLastRunnerRef;
+end;
+
+function TFakeProcessFactory.RunnerAt(AIndex: Integer): TFakeProcessRunner;
+begin
+  Result := nil;
+  if (AIndex < 0) or (AIndex > High(FRunners)) then
+    Exit;
+  Result := FRunners[AIndex] as TFakeProcessRunner;
 end;
 
 procedure WriteBytes(const APath: string; const ABytes: RawByteString);
@@ -697,6 +1188,50 @@ function TControllerTests.DiagnosticLine(const APath: string;
 begin
   Result := APath + '(' + IntToStr(ALine) + ',' + IntToStr(AColumn) +
     ') Error: ' + AMessage;
+end;
+
+function TControllerTests.LastRequestCorrelation: Int64;
+var
+  Digits: string;
+  Index: Integer;
+  Line: string;
+begin
+  Result := 0;
+  if not Assigned(FProcesses.LastRunner) then
+    Exit;
+  if FProcesses.LastRunner.Written.Count = 0 then
+    Exit;
+  Line := FProcesses.LastRunner.Written[
+    FProcesses.LastRunner.Written.Count - 1];
+  Index := Pos('"id" : ', Line);
+  if Index = 0 then
+    Exit;
+  Index := Index + Length('"id" : ');
+  Digits := '';
+  while (Index <= Length(Line)) and (Line[Index] in ['0'..'9']) do
+  begin
+    Digits := Digits + Line[Index];
+    Inc(Index);
+  end;
+  Result := StrToInt64Def(Digits, 0);
+end;
+
+function TControllerTests.DriveRenameAnswer(
+  const ATargetFile: string): Boolean;
+var
+  Response: TTyLangResponse;
+begin
+  FillChar(Response, SizeOf(Response), 0);
+  Response.Reason := '';
+  Response.Items := nil;
+  Response.Outcome := loOk;
+  Response.Correlation := LastRequestCorrelation;
+  Response.SearchedCount := 1;
+  Response.AddItem('OldName', '', ATargetFile, 1, 7, 0);
+  Response.Items[0].Length := 7;
+  FProcesses.LastRunner.QueueChunk(UTF8String(Response.Encode + #10));
+  FController.Poll;
+  Result := FController.PendingRenameValid;
 end;
 
 procedure TControllerTests.DrainController;
@@ -1233,6 +1768,33 @@ begin
     FController.Project.UnitCount);
 end;
 
+procedure TControllerTests.OpeningAProjectOpensItsMainUnit;
+var
+  MainPath: string;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  MainPath := FController.Project.MainUnitPath;
+  AssertTrue('the project names a main unit', MainPath <> '');
+  AssertTrue('the main unit is open', Assigned(FController.Document));
+  AssertTrue('the open document is the main unit',
+    SameFileName(FController.Document.Path, MainPath));
+end;
+
+procedure TControllerTests.OpeningAProjectWithNoMainUnitOnDiskOpensNoDocument;
+var
+  ProjectPath: string;
+begin
+  ProjectPath := SourcePath('build_modes.lpi');
+  CopyTestFile(LpiFixturePath('build_modes.lpi'), ProjectPath);
+  CopyTestFile(LpiFixturePath('helper.pas'), SourcePath('helper.pas'));
+  AssertTrue('a project whose main unit is absent still opens',
+    FController.OpenProject(ProjectPath));
+  AssertTrue('the project is exposed', Assigned(FController.Project));
+  AssertEquals('but a main unit that is not on disk opens no document', 0,
+    FController.Documents.Count);
+end;
+
 procedure TControllerTests.OpeningAMalformedProjectReportsAndLeavesNone;
 var
   Path: string;
@@ -1447,7 +2009,21 @@ begin
   AssertEquals('the outline is cleared too', 0, Length(FController.Outline));
 end;
 
-procedure TControllerTests.RunIsOfferedForABuiltProjectWithNoDocumentOpen;
+procedure TControllerTests.AWorkerThatCannotStartLeavesAnalysisUnavailable;
+var
+  Reason: string;
+begin
+  FProcesses.FailEveryStart('Could not start process');
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  FController.Poll;
+  AssertFalse('a worker that cannot start leaves analysis unavailable',
+    FController.LanguageAvailable(Reason));
+  AssertTrue('and the reason names the failure',
+    Pos('Could not start process', Reason) > 0);
+end;
+
+procedure TControllerTests.RunIsOfferedForABuiltProjectWithMainUnitOpen;
 begin
   AssertTrue('the corpus project must open',
     FController.OpenProject(CopyCorpusProject));
@@ -1457,8 +2033,8 @@ begin
   WriteBytes(FController.ArtifactPath, 'a compiled artifact');
   FProcesses.LastRunner.QueueExit(0);
   DrainController;
-  AssertEquals('no document is open', 0, FController.Documents.Count);
-  AssertTrue('a built project is runnable with nothing else open',
+  AssertEquals('the main unit stays open', 1, FController.Documents.Count);
+  AssertTrue('a built project is runnable with its main unit open',
     FController.CanRun);
 end;
 
@@ -1622,6 +2198,103 @@ begin
     FController.NavigateDiagnostic(1));
   AssertEquals('the unit is opened once, not twice', 2,
     FController.Documents.Count);
+end;
+
+procedure TControllerTests.StoredRecordNavigatesAfterTheOutputRowsAreCleared;
+var
+  ActivePath: string;
+  OtherPath: string;
+  Stored: TCompilerDiagnostic;
+begin
+  ActivePath := WriteSource('active.pas',
+    'unit active;'#13#10'end.'#13#10);
+  OtherPath := WriteSource('other.pas',
+    'unit other;'#13#10'begin'#13#10'end.'#13#10);
+  AssertTrue('active.pas must open', FController.OpenFile(ActivePath));
+
+  FOutputView.Clear;
+  FOutputView.DiagnosticsEnabled := True;
+  FOutputView.AppendLine(DiagnosticLine(OtherPath, 2, 3, 'something wrong'));
+  AssertTrue('the diagnostic row must exist',
+    FOutputView.TryDiagnosticAt(0, Stored));
+
+  FOutputView.Clear;
+
+  AssertFalse('the cleared row no longer navigates',
+    FController.NavigateDiagnostic(0));
+  AssertTrue('the stored record still navigates',
+    FController.NavigateDiagnosticRecord(Stored));
+  AssertEquals('the unopened unit is now open', 2,
+    FController.Documents.Count);
+  AssertTrue('the unopened unit is active',
+    SameFileName(OtherPath, FController.Document.Path));
+  AssertEquals('the editor view follows the opened unit',
+    UnicodeString('unit other;'#13#10'begin'#13#10'end.'#13#10),
+    FEditorSurface.Text);
+  AssertEquals('the caret lands on the diagnostic line', 1,
+    FEditorSurface.CaretLine);
+  AssertEquals('the caret lands on the diagnostic column', 2,
+    FEditorSurface.CaretColumn);
+end;
+
+procedure TControllerTests.StoredRelativeRecordResolvesAgainstTheProjectRoot;
+var
+  ActivePath: string;
+  Stored: TCompilerDiagnostic;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  ActivePath := SourcePath('nested' + PathDelim + 'active.pas');
+  ForceDirectories(ExtractFileDir(ActivePath));
+  WriteBytes(ActivePath, 'unit active;'#13#10'end.'#13#10);
+  AssertTrue('the nested unit must open', FController.OpenFile(ActivePath));
+
+  Stored.FileName := 'helper.pas';
+  Stored.Line := 1;
+  Stored.Column := 1;
+
+  AssertTrue('the relative record resolves against the project root',
+    FController.NavigateDiagnosticRecord(Stored));
+  AssertTrue('the project unit is active',
+    SameFileName(SourcePath('helper.pas'), FController.Document.Path));
+end;
+
+procedure TControllerTests.StoredRecordWithAnEmptyFileNameRefuses;
+var
+  Stored: TCompilerDiagnostic;
+begin
+  WriteSource('active.pas', 'unit active;'#13#10'end.'#13#10);
+  AssertTrue('active.pas must open',
+    FController.OpenFile(SourcePath('active.pas')));
+
+  Stored.FileName := '';
+  Stored.Line := 1;
+  Stored.Column := 1;
+
+  AssertFalse('a stored record without a file never navigates',
+    FController.NavigateDiagnosticRecord(Stored));
+  AssertEquals('nothing else is opened', 1, FController.Documents.Count);
+end;
+
+procedure TControllerTests.StoredRecordForAMissingFileRefusesWithoutOpening;
+var
+  Stored: TCompilerDiagnostic;
+begin
+  WriteSource('active.pas', 'unit active;'#13#10'end.'#13#10);
+  AssertTrue('active.pas must open',
+    FController.OpenFile(SourcePath('active.pas')));
+
+  Stored.FileName := SourcePath('missing.pas');
+  Stored.Line := 2;
+  Stored.Column := 1;
+
+  FDialogs.Messages.Clear;
+  AssertFalse('a stored record for a missing file never navigates',
+    FController.NavigateDiagnosticRecord(Stored));
+  AssertEquals('no document is opened for a missing file', 1,
+    FController.Documents.Count);
+  AssertEquals('a missing file reports nothing at all', 0,
+    FDialogs.Messages.Count);
 end;
 
 procedure TControllerTests.PollFeedsOutputBeforeItTransitionsOnExit;
@@ -1830,6 +2503,386 @@ begin
     FDialogs.UnsavedPrompts);
   AssertEquals('and the prompt named it', SourcePath('second.pas'),
     FDialogs.UnsavedPath);
+end;
+
+procedure TControllerTests.ActivePlanDeclinedCancelsTheCloseUntouched;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('deploy', ErrorText));
+  AssertEquals('the first node spawns', 1, FProcesses.CreatedCount);
+  FDialogs.DeclineShutdown;
+  AssertFalse('a declined shutdown cancels the close',
+    FController.ConfirmClose);
+  AssertTrue('the shutdown question named the plan',
+    Pos('deploy', FDialogs.ShutdownOperations) > 0);
+  AssertEquals('a cancelled shutdown asks no document', 0,
+    FDialogs.UnsavedPrompts);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.ActivePlanAllowedProceedsThroughTheClose;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('deploy', ErrorText));
+  AssertEquals('the first node spawns', 1, FProcesses.CreatedCount);
+  FDialogs.AllowShutdown;
+  AssertTrue('an allowed shutdown proceeds through the close',
+    FController.ConfirmClose);
+  AssertEquals('the allowed shutdown asked once', 1,
+    FDialogs.ShutdownPrompts);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.RunningTerminalDeclinedCancelsTheCloseUntouched;
+var
+  Profile: TTyShellProfile;
+  Provider: TFakeTerminalProvider;
+  ProviderRef: ITyTerminalProvider;
+begin
+  Profile := TTyShellProfiles.AutomationProfile('C:\fake\cmd.exe');
+  Provider := TFakeTerminalProvider.Create;
+  ProviderRef := Provider;
+  AssertTrue('the terminal opens',
+    FController.OpenTerminal('term-1', FTempDir, Profile, 80, 24, 4096,
+      ProviderRef));
+  FDialogs.DeclineShutdown;
+  AssertFalse('a declined shutdown cancels the close',
+    FController.ConfirmClose);
+  AssertTrue('the shutdown question names the running terminal',
+    Pos('term-1 terminal', FDialogs.ShutdownOperations) > 0);
+  AssertEquals('the declined shutdown asked once', 1,
+    FDialogs.ShutdownPrompts);
+  AssertEquals('a cancelled shutdown asks no document', 0,
+    FDialogs.UnsavedPrompts);
+end;
+
+procedure TControllerTests.RunningTerminalAllowedProceedsThroughTheClose;
+var
+  Profile: TTyShellProfile;
+  Provider: TFakeTerminalProvider;
+  ProviderRef: ITyTerminalProvider;
+begin
+  Profile := TTyShellProfiles.AutomationProfile('C:\fake\cmd.exe');
+  Provider := TFakeTerminalProvider.Create;
+  ProviderRef := Provider;
+  AssertTrue('the terminal opens',
+    FController.OpenTerminal('term-1', FTempDir, Profile, 80, 24, 4096,
+      ProviderRef));
+  FDialogs.AllowShutdown;
+  AssertTrue('an allowed shutdown proceeds through the close',
+    FController.ConfirmClose);
+  AssertEquals('the allowed shutdown asked once', 1,
+    FDialogs.ShutdownPrompts);
+end;
+
+procedure TControllerTests.IdleCloseAfterTerminalStopAsksNoShutdown;
+var
+  Profile: TTyShellProfile;
+  Provider: TFakeTerminalProvider;
+  ProviderRef: ITyTerminalProvider;
+begin
+  Profile := TTyShellProfiles.AutomationProfile('C:\fake\cmd.exe');
+  Provider := TFakeTerminalProvider.Create;
+  ProviderRef := Provider;
+  AssertTrue('the terminal opens',
+    FController.OpenTerminal('term-1', FTempDir, Profile, 80, 24, 4096,
+      ProviderRef));
+  AssertTrue('stop is offered for the open terminal', FController.CanStop);
+  AssertTrue('the stop is accepted', FController.Stop);
+  AssertTrue('a stopped terminal leaves an idle close',
+    FController.ConfirmClose);
+  AssertEquals('an idle close asks no shutdown question', 0,
+    FDialogs.ShutdownPrompts);
+end;
+
+procedure TControllerTests.RunningBuildDeclinedCancelsTheCloseUntouched;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build starts', FController.Build);
+  FDialogs.DeclineShutdown;
+  AssertFalse('a declined shutdown cancels the close',
+    FController.ConfirmClose);
+  AssertTrue('the shutdown question names the running build',
+    Pos('build or run operation', FDialogs.ShutdownOperations) > 0);
+  AssertEquals('the declined shutdown asked once', 1,
+    FDialogs.ShutdownPrompts);
+  AssertEquals('a cancelled shutdown asks no document', 0,
+    FDialogs.UnsavedPrompts);
+end;
+
+procedure TControllerTests.RunningBuildAllowedProceedsThroughTheClose;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build starts', FController.Build);
+  FDialogs.AllowShutdown;
+  AssertTrue('an allowed shutdown proceeds through the close',
+    FController.ConfirmClose);
+  AssertEquals('the allowed shutdown asked once', 1,
+    FDialogs.ShutdownPrompts);
+end;
+
+procedure TControllerTests.IdleCloseAfterBuildFinishAsksNoShutdown;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build finishes', BuildAndFinish(0));
+  AssertTrue('a finished build leaves an idle close',
+    FController.ConfirmClose);
+  AssertEquals('an idle close asks no shutdown question', 0,
+    FDialogs.ShutdownPrompts);
+end;
+
+procedure TControllerTests.RunningTaskDeclinedCancelsTheCloseUntouched;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'closetask';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the task starts: ' + ErrorText,
+    FController.RunTask('closetask', ErrorText));
+  AssertEquals('the first node spawns', 1, FProcesses.CreatedCount);
+  FDialogs.DeclineShutdown;
+  AssertFalse('a declined shutdown cancels the close',
+    FController.ConfirmClose);
+  AssertTrue('the shutdown question names the running task',
+    Pos('closetask running', FDialogs.ShutdownOperations) > 0);
+  AssertEquals('the declined shutdown asked once', 1,
+    FDialogs.ShutdownPrompts);
+  AssertEquals('a cancelled shutdown asks no document', 0,
+    FDialogs.UnsavedPrompts);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.RunningTaskAllowedProceedsThroughTheClose;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'closetask';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the task starts: ' + ErrorText,
+    FController.RunTask('closetask', ErrorText));
+  AssertEquals('the first node spawns', 1, FProcesses.CreatedCount);
+  FDialogs.AllowShutdown;
+  AssertTrue('an allowed shutdown proceeds through the close',
+    FController.ConfirmClose);
+  AssertEquals('the allowed shutdown asked once', 1,
+    FDialogs.ShutdownPrompts);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.IdleCloseAfterTaskFinishAsksNoShutdown;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'closetask';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the task starts: ' + ErrorText,
+    FController.RunTask('closetask', ErrorText));
+  AssertEquals('the first node spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('a finished task leaves an idle close',
+    FController.ConfirmClose);
+  AssertEquals('an idle close asks no shutdown question', 0,
+    FDialogs.ShutdownPrompts);
+end;
+
+procedure TControllerTests.IdleCloseAsksAboutNothingButDocuments;
+begin
+  WriteSource('first.pas', 'unit first;');
+  AssertTrue('open the file', FController.OpenFile(SourcePath('first.pas')));
+  AssertTrue('a clean idle document closes without a prompt',
+    FController.ConfirmClose);
+  AssertEquals('an idle close asks no shutdown question', 0,
+    FDialogs.ShutdownPrompts);
+end;
+
+procedure TControllerTests.ShutdownNamesDetachedGrantOnRunningTask;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'leaveable';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.AllowDetached := True;
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('leaveable', ErrorText));
+  AssertEquals('the first node spawns', 1, FProcesses.CreatedCount);
+  FDialogs.DeclineShutdown;
+  AssertFalse('a declined shutdown cancels the close',
+    FController.ConfirmClose);
+  AssertTrue('the shutdown question names the running task',
+    Pos('leaveable running', FDialogs.ShutdownOperations) > 0);
+  AssertTrue('the shutdown question names the detached grant',
+    Pos('detached allowed', FDialogs.ShutdownOperations) > 0);
+  AssertEquals('a cancelled shutdown asks no document', 0,
+    FDialogs.UnsavedPrompts);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.ShutdownNamesPlainLineForOwnedRunningTask;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'ownedrun';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('ownedrun', ErrorText));
+  AssertEquals('the first node spawns', 1, FProcesses.CreatedCount);
+  FDialogs.DeclineShutdown;
+  AssertFalse('a declined shutdown cancels the close',
+    FController.ConfirmClose);
+  AssertTrue('the shutdown question names the running task',
+    Pos('ownedrun running', FDialogs.ShutdownOperations) > 0);
+  AssertEquals('an owned run names no detached grant', 0,
+    Pos('detached', FDialogs.ShutdownOperations));
+  AssertEquals('a cancelled shutdown asks no document', 0,
+    FDialogs.UnsavedPrompts);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.ShutdownNamesClosePolicyOnRunningTask;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'closerun';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.ClosePolicy := 'terminate-tree';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('closerun', ErrorText));
+  AssertEquals('the first node spawns', 1, FProcesses.CreatedCount);
+  FDialogs.DeclineShutdown;
+  AssertFalse('a declined shutdown cancels the close',
+    FController.ConfirmClose);
+  AssertTrue('the shutdown question names the running task',
+    Pos('closerun running', FDialogs.ShutdownOperations) > 0);
+  AssertTrue('the shutdown question names the close policy',
+    Pos('close terminate-tree', FDialogs.ShutdownOperations) > 0);
+  AssertEquals('a cancelled shutdown asks no document', 0,
+    FDialogs.UnsavedPrompts);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.ShutdownNamesComposedPolicyAndGrantOnRunningTask;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'bothrun';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.ClosePolicy := 'terminate-tree';
+  Task.AllowDetached := True;
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('bothrun', ErrorText));
+  AssertEquals('the first node spawns', 1, FProcesses.CreatedCount);
+  FDialogs.DeclineShutdown;
+  AssertFalse('a declined shutdown cancels the close',
+    FController.ConfirmClose);
+  AssertTrue('the shutdown question names the composed line',
+    Pos('bothrun running (close terminate-tree) (detached allowed)',
+      FDialogs.ShutdownOperations) > 0);
+  AssertEquals('a cancelled shutdown asks no document', 0,
+    FDialogs.UnsavedPrompts);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.ShutdownSettleDetachesGrantedRunningTask;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'leaveable';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.AllowDetached := True;
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('leaveable', ErrorText));
+  AssertEquals('the first node spawns', 1, FProcesses.CreatedCount);
+  AssertTrue('the granted run is running',
+    FProcesses.LastRunner.IsRunning);
+  FController.Free;
+  FController := nil;
+  AssertEquals('a granted run is detached exactly once', 1,
+    FProcesses.LastRunner.Detaches);
+  AssertEquals('a granted run is never asked to stop', 0,
+    FProcesses.LastRunner.StopRequests);
+end;
+
+procedure TControllerTests.ShutdownSettleStopsOwnedRunningTask;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'ownedrun';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('ownedrun', ErrorText));
+  AssertEquals('the first node spawns', 1, FProcesses.CreatedCount);
+  AssertTrue('the owned run is running',
+    FProcesses.LastRunner.IsRunning);
+  FController.Free;
+  FController := nil;
+  AssertEquals('an owned run is asked to stop exactly once', 1,
+    FProcesses.LastRunner.StopRequests);
+  AssertEquals('an owned run is never detached', 0,
+    FProcesses.LastRunner.Detaches);
 end;
 
 procedure TControllerTests.OutputViewJoinsALineSplitAcrossTwoChunks;
@@ -2378,6 +3431,7598 @@ begin
   AssertTrue('the build surface names the resolved binding: ' +
     FOutputSurface.Rows.Text,
     Pos('Toolchain: fpc-aaaa', FOutputSurface.Rows.Text) > 0);
+end;
+
+procedure TControllerTests.SaveRefusesAFileSomeoneElseChangedAndSaysSo;
+begin
+  WriteSource('contested.pas', 'unit contested;'#13#10);
+  AssertTrue('the file opens',
+    FController.OpenFile(SourcePath('contested.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit contested;'#13#10'edited'#13#10));
+  FController.Poll;
+  WriteSource('contested.pas', 'someone else wrote this'#13#10);
+
+  AssertFalse('Save must refuse', FController.Save);
+  AssertEquals('the user is told exactly once', 1, FDialogs.Messages.Count);
+  AssertTrue('the explanation names the disk: ' + FDialogs.Messages[0],
+    Pos('changed on disk', FDialogs.Messages[0]) > 0);
+  AssertEquals('and the other write survives untouched',
+    'someone else wrote this'#13#10,
+    string(ReadTestFile(SourcePath('contested.pas'))));
+  AssertTrue('the edit is still in hand', FController.Document.Modified);
+end;
+
+procedure TControllerTests.OpenGroupListsItsTargetsInTheGraph;
+begin
+  AssertTrue('the group fixture must open',
+    FController.OpenGroup(LpgFixturePath('group_two.lpg')));
+  AssertEquals('the graph holds the group', 1, FController.Graph.GroupCount);
+  AssertEquals('the group lists two targets', 2,
+    FController.Graph.Groups[0].TargetCount);
+  AssertTrue('the startup project follows the first target',
+    Pos('alpha.lpi', FController.StartupProjectPath) > 0);
+end;
+
+procedure TControllerTests.OpenPackageListsItsFilesInTheGraph;
+begin
+  AssertTrue('the package fixture must open',
+    FController.OpenPackage(LpkFixturePath('minimal.lpk')));
+  AssertEquals('the graph holds the package', 1,
+    FController.Graph.PackageCount);
+  AssertEquals('the package keeps its name', 'TestPkg',
+    FController.Graph.Packages[0].Name);
+  AssertTrue('and its files are listed',
+    FController.Graph.Packages[0].FileCount > 0);
+end;
+
+procedure TControllerTests.OpenMalformedGroupReportsAndAddsNothing;
+var
+  BrokenPath: string;
+begin
+  BrokenPath := WriteSource('broken.lpg', 'this is not xml');
+  AssertFalse('a malformed group must be refused',
+    FController.OpenGroup(BrokenPath));
+  AssertTrue('the refusal names the reason',
+    FDialogs.Messages.Count > 0);
+  AssertEquals('nothing enters the graph', 0,
+    FController.Graph.GroupCount);
+end;
+
+procedure TControllerTests.SwitchingConfigurationRestartsTheWorkerWithNewArguments;
+var
+  Index: Integer;
+  SeenRelease: Boolean;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('a project unit must open',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FController.Poll;
+  AssertEquals('one worker serves the default mode', 1,
+    FProcesses.CreatedCount);
+  FController.SetActiveConfiguration('Release');
+  FController.Poll;
+  AssertEquals('switching configuration restarts the hot worker', 2,
+    FProcesses.CreatedCount);
+  SeenRelease := False;
+  for Index := 0 to High(FProcesses.LastRunner.Spec.Arguments) do
+    if FProcesses.LastRunner.Spec.Arguments[Index] =
+      '--build-mode=Release' then
+      SeenRelease := True;
+  AssertTrue('the restarted worker analyses the Release mode',
+    SeenRelease);
+end;
+
+procedure TControllerTests.UnresolvedPackageRefusesBuildWhileEditingStaysUsable;
+var
+  ProjectPath, UnitPath: string;
+begin
+  UnitPath := WriteSource('plain.pas', 'unit plain;'#13#10'end.'#13#10);
+  ProjectPath := SourcePath('needs_missing.lpi');
+  WriteBytes(ProjectPath,
+    '<?xml version="1.0" encoding="UTF-8"?>'#13#10 +
+    '<CONFIG>'#13#10 +
+    '  <ProjectOptions>'#13#10 +
+    '    <General><Title Value="needs missing"/></General>'#13#10 +
+    '    <RequiredPackages Count="1">'#13#10 +
+    '      <Item1><PackageName Value="MissingPkg"/></Item1>'#13#10 +
+    '    </RequiredPackages>'#13#10 +
+    '    <Units Count="1">'#13#10 +
+    '      <Unit0><Filename Value="plain.pas"/><IsPartOfProject Value="True"/></Unit0>'#13#10 +
+    '    </Units>'#13#10 +
+    '  </ProjectOptions>'#13#10 +
+    '</CONFIG>'#13#10);
+  AssertTrue('the project must open', FController.OpenProject(ProjectPath));
+  AssertTrue('a workspace package must open',
+    FController.OpenPackage(LpkFixturePath('minimal.lpk')));
+  AssertTrue('its unit must open', FController.OpenFile(UnitPath));
+  FEditorSurface.SimulateUserEdit(
+    UnicodeString('unit plain;'#13#10'end.'#13#10'// edited'#13#10));
+  FDialogs.Messages.Clear;
+  AssertFalse('a build naming an unopened package is refused',
+    FController.Build);
+  AssertTrue('the refusal names the missing package: ' +
+    FDialogs.Messages.Text,
+    Pos('MissingPkg', FDialogs.Messages.Text) > 0);
+  AssertTrue('the refusal carries repair text: ' + FDialogs.Messages.Text,
+    Pos('open the providing package', FDialogs.Messages.Text) > 0);
+  AssertTrue('the doomed build still saves first, so no edit is lost',
+    Pos('// edited', ReadSource('plain.pas')) > 0);
+  AssertEquals('the document stays open', 1, FController.Documents.Count);
+  AssertTrue('editing stays usable', FController.CanBuild);
+end;
+
+procedure TControllerTests.StatusNamesStartupConfigurationTargetAndProfile;
+var
+  Target: TTyBuildTarget;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  FController.SetStartupProject(FController.Project.Path);
+  FController.SetActiveConfiguration('Release');
+  Target := Default(TTyBuildTarget);
+  Target.TargetCpu := 'x86_64';
+  Target.TargetOs := 'win64';
+  FController.SetActiveTarget(Target);
+  FController.SetActiveProfile('debug-run');
+  AssertTrue('the status names the startup project',
+    Pos('build_modes.lpi', FController.StatusText) > 0);
+  AssertTrue('the status names the active configuration',
+    Pos('[Release]', FController.StatusText) > 0);
+  AssertTrue('the status names the target',
+    Pos('x86_64-win64', FController.StatusText) > 0);
+  AssertTrue('the status names the profile',
+    Pos('debug-run', FController.StatusText) > 0);
+end;
+
+procedure TControllerTests.ActiveContextPrefersOpenProjectOverStartupPath;
+var
+  Context: TTyBuildContext;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  FController.SetStartupProject(SourcePath('other.lpi'));
+  Context := FController.ActiveBuildContext;
+  AssertEquals('the open project wins over startup',
+    FController.Project.Path, Context.ProjectPath);
+end;
+
+procedure TControllerTests.ActiveContextPrefersActiveConfigurationOverDefault;
+var
+  Context: TTyBuildContext;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  FController.SetActiveConfiguration('Release');
+  Context := FController.ActiveBuildContext;
+  AssertEquals('the active configuration wins', 'Release',
+    Context.ConfigurationName);
+end;
+
+procedure TControllerTests.ActiveContextCarriesProfileName;
+var
+  Context: TTyBuildContext;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  FController.SetActiveProfile('debug-run');
+  Context := FController.ActiveBuildContext;
+  AssertEquals('the profile rides the context', 'debug-run',
+    Context.ProfileName);
+end;
+
+procedure TControllerTests.OpenFileKeepsTargetAndProfile;
+var
+  StrangerPath: string;
+  Target: TTyBuildTarget;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  Target := Default(TTyBuildTarget);
+  Target.TargetCpu := 'x86_64';
+  Target.TargetOs := 'win64';
+  FController.SetActiveTarget(Target);
+  FController.SetActiveProfile('debug-run');
+  StrangerPath := WriteSource('stranger.pas',
+    'unit stranger;'#13#10'end.'#13#10);
+  AssertTrue('the stranger must open', FController.OpenFile(StrangerPath));
+  AssertEquals('the target survives a document switch', 'x86_64',
+    FController.ActiveBuildContext.Target.TargetCpu);
+  AssertEquals('the profile survives a document switch', 'debug-run',
+    FController.ActiveBuildContext.ProfileName);
+end;
+
+procedure TControllerTests.ProfileChangeKeepsArtifactIdentity;
+var
+  Before, After: string;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  Before := FController.ActiveBuildContext.Identity;
+  FController.SetActiveProfile('debug-run');
+  After := FController.ActiveBuildContext.Identity;
+  AssertEquals('a profile switch never re-identifies', Before, After);
+end;
+
+procedure TControllerTests.SearchWorkspaceFindsAcrossProjectAndPackage;
+var
+  FoundPackage, FoundProject: Boolean;
+  Index: Integer;
+  Report: TTyWorkspaceSearchReport;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('a workspace package must open',
+    FController.OpenPackage(LpkFixturePath('minimal.lpk')));
+  Report := FController.SearchWorkspace(UnicodeString('HelperValue'), []);
+  FoundProject := False;
+  for Index := 0 to High(Report.Results) do
+    if Pos('helper.pas', Report.Results[Index].Path) > 0 then
+      FoundProject := True;
+  AssertTrue('a project unit match is found', FoundProject);
+  Report := FController.SearchWorkspace(UnicodeString('UnitOne'), []);
+  FoundPackage := False;
+  for Index := 0 to High(Report.Results) do
+    if Pos('unitone.pas', LowerCase(Report.Results[Index].Path)) > 0 then
+      FoundPackage := True;
+  AssertTrue('a package file match is found', FoundPackage);
+end;
+
+procedure TControllerTests.RenameResponseBuildsAPreviewThatCommits;
+var
+  Reason: string;
+  TargetPath: string;
+begin
+  TargetPath := WriteSource('renametarget.pas', 'const OldName = 1;'#10);
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the target must open', FController.OpenFile(TargetPath));
+  FController.Poll;
+  AssertTrue('the rename request reaches the worker',
+    FController.RequestRename(1, 7, UnicodeString('NewName')));
+  AssertTrue('the worker answer builds a preview',
+    DriveRenameAnswer(TargetPath));
+  AssertEquals('the preview lists one file', 1,
+    Length(FController.PendingRenameEdit.Files));
+  AssertTrue('the previewed edit commits', FController.CommitRename(Reason));
+  AssertEquals('the open file is renamed',
+    UnicodeString('const NewName = 1;'#10), FController.Document.Text);
+  AssertFalse('the preview clears after commit',
+    FController.PendingRenameValid);
+end;
+
+procedure TControllerTests.RenameCancelClearsThePreview;
+var
+  TargetPath: string;
+begin
+  TargetPath := WriteSource('renametarget.pas', 'const OldName = 1;'#10);
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the target must open', FController.OpenFile(TargetPath));
+  FController.Poll;
+  AssertTrue('the rename request reaches the worker',
+    FController.RequestRename(1, 7, UnicodeString('NewName')));
+  AssertTrue('the worker answer builds a preview',
+    DriveRenameAnswer(TargetPath));
+  FController.CancelRename;
+  AssertFalse('the preview clears on cancel',
+    FController.PendingRenameValid);
+  AssertEquals('the file is untouched by a cancelled preview',
+    'const OldName = 1;'#10, ReadSource('renametarget.pas'));
+end;
+
+procedure TControllerTests.PollStaysInsideTheTickBudget;
+var
+  Elapsed: QWord;
+  Guard: Integer;
+  StartedAt: QWord;
+begin
+  StartedAt := GetTickCount64;
+  for Guard := 1 to 100 do
+    FController.Poll;
+  Elapsed := GetTickCount64 - StartedAt;
+  AssertTrue('one hundred idle polls stay far inside the tick budget: ' +
+    IntToStr(Elapsed) + 'ms', Elapsed < 5000);
+end;
+
+function TFakeTerminalProvider.ProviderKind: string;
+begin
+  Result := TerminalPipeProviderKind;
+end;
+
+function TFakeTerminalProvider.IsTerminalEmulator: Boolean;
+begin
+  Result := False;
+end;
+
+function TFakeTerminalProvider.SessionLabel: string;
+begin
+  Result := TerminalPipeSessionLabel;
+end;
+
+function TFakeTerminalProvider.IsRunning: Boolean;
+begin
+  Result := FIsRunning;
+end;
+
+function TFakeTerminalProvider.TryGetExitCode(
+  out AExitCode: Integer): Boolean;
+begin
+  AExitCode := 0;
+  Result := False;
+end;
+
+function TFakeTerminalProvider.TryStart(const AExecutable: string;
+  const AArguments: TProcessArguments;
+  const AWorkingDirectory: string; ACols, ARows: Integer;
+  ARequirePty: Boolean; out AError: string): Boolean;
+begin
+  if ARequirePty then
+  begin
+    AError := TerminalPtyRefusedText;
+    Exit(False);
+  end;
+  FWorkingDirectory := AWorkingDirectory;
+  FCols := ACols;
+  FRows := ARows;
+  FStarted := True;
+  FIsRunning := True;
+  FOutput := '';
+  AError := '';
+  Result := True;
+end;
+
+procedure TFakeTerminalProvider.Resize(ACols, ARows: Integer);
+begin
+  if ACols >= 1 then
+    FCols := ACols;
+  if ARows >= 1 then
+    FRows := ARows;
+end;
+
+procedure TFakeTerminalProvider.WriteInput(const AData: UTF8String);
+begin
+end;
+
+function TFakeTerminalProvider.DrainOutput: UTF8String;
+begin
+  Result := FOutput;
+  FOutput := '';
+end;
+
+procedure TFakeTerminalProvider.Stop;
+begin
+  Inc(FStopCalls);
+  FIsRunning := False;
+end;
+
+procedure TFakeTerminalProvider.QueueOutput(const AText: UTF8String);
+begin
+  FOutput := FOutput + AText;
+end;
+
+procedure TControllerTests.TerminalOpenRoutesWorkingDirectoryScrollbackAndRunning;
+var
+  Profile: TTyShellProfile;
+  Provider: TFakeTerminalProvider;
+  ProviderRef: ITyTerminalProvider;
+  Session: TTyTerminalSession;
+begin
+  Profile := TTyShellProfiles.AutomationProfile('C:\fake\cmd.exe');
+  Provider := TFakeTerminalProvider.Create;
+  ProviderRef := Provider;
+  AssertTrue('the terminal opens',
+    FController.OpenTerminal('term-1', FTempDir, Profile, 80, 24, 4096,
+      ProviderRef));
+  AssertEquals('one terminal is owned', 1, FController.TerminalCount);
+  Session := FController.FindTerminal('term-1');
+  AssertTrue('the session is found', Assigned(Session));
+  AssertEquals('the working directory routes', FTempDir,
+    Session.WorkingDirectory);
+  AssertEquals('the scrollback limit routes', Int64(4096),
+    Int64(Session.ScrollbackLimit));
+  AssertTrue('the session reports running', Session.IsRunning);
+end;
+
+procedure TControllerTests.TerminalStopCoversOpenSessionThroughEscalation;
+var
+  Profile: TTyShellProfile;
+  Provider: TFakeTerminalProvider;
+  ProviderRef: ITyTerminalProvider;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source',
+    FController.OpenFile(SourcePath('hello.lpr')));
+  Profile := TTyShellProfiles.AutomationProfile('C:\fake\cmd.exe');
+  Provider := TFakeTerminalProvider.Create;
+  ProviderRef := Provider;
+  AssertTrue('the terminal opens',
+    FController.OpenTerminal('term-1', FTempDir, Profile, 80, 24, 4096,
+      ProviderRef));
+  AssertTrue('stop is offered for the open terminal', FController.CanStop);
+  AssertTrue('the stop is accepted', FController.Stop);
+  AssertEquals('the provider is asked to stop exactly once', 1,
+    Provider.StopCalls);
+  AssertFalse('the session no longer reports running',
+    FController.FindTerminal('term-1').IsRunning);
+  AssertEquals('the editor content survives the terminal stop',
+    'program hello;'#10'begin'#10'end.',
+    string(FController.Document.Text));
+end;
+
+procedure TControllerTests.TerminalFocusLeavesRunTargetUnchanged;
+var
+  Profile: TTyShellProfile;
+  Provider: TFakeTerminalProvider;
+  ProviderRef: ITyTerminalProvider;
+  Target: TTyBuildTarget;
+begin
+  Target := Default(TTyBuildTarget);
+  Target.TargetCpu := 'x86_64';
+  Target.TargetOs := 'win64';
+  FController.SetActiveTarget(Target);
+  FController.SetActiveProfile('debug-run');
+  Profile := TTyShellProfiles.AutomationProfile('C:\fake\cmd.exe');
+  Provider := TFakeTerminalProvider.Create;
+  ProviderRef := Provider;
+  AssertTrue('the terminal opens',
+    FController.OpenTerminal('term-1', FTempDir, Profile, 80, 24, 0,
+      ProviderRef));
+  AssertEquals('the active profile survives terminal focus', 'debug-run',
+    FController.ActiveProfileName);
+  AssertEquals('the active target survives terminal focus', 'x86_64',
+    FController.ActiveTarget.TargetCpu);
+  AssertTrue('the status still names the profile',
+    Pos('debug-run', FController.StatusText) > 0);
+end;
+
+procedure TControllerTests.UnsafeTerminalProfileRefusesWithZeroTerminals;
+var
+  Profile: TTyShellProfile;
+  Provider: TFakeTerminalProvider;
+  ProviderRef: ITyTerminalProvider;
+  UnsafeExecutable: string;
+begin
+  UnsafeExecutable := IncludeTrailingPathDelimiter(GetTempDir) +
+    'tyfpcode-unsafe-cmd.exe';
+  Profile := TTyShellProfiles.AutomationProfile(UnsafeExecutable);
+  Provider := TFakeTerminalProvider.Create;
+  ProviderRef := Provider;
+  AssertFalse('an unsafe profile stays a suggestion until accepted',
+    FController.OpenTerminal('term-unsafe', FTempDir, Profile, 80, 24, 4096,
+      ProviderRef));
+  AssertEquals('zero terminals are owned', 0, FController.TerminalCount);
+  AssertFalse('nothing spawns', Provider.Started);
+  AssertTrue('the refusal names the executable: ' + FDialogs.Messages.Text,
+    Pos(UnsafeExecutable, FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.SafeTerminalProfileOpensAfterUnsafeRefusal;
+var
+  Profile: TTyShellProfile;
+  Provider: TFakeTerminalProvider;
+  ProviderRef: ITyTerminalProvider;
+  UnsafeExecutable: string;
+begin
+  UnsafeExecutable := IncludeTrailingPathDelimiter(GetTempDir) +
+    'tyfpcode-unsafe-cmd.exe';
+  Profile := TTyShellProfiles.AutomationProfile(UnsafeExecutable);
+  Provider := TFakeTerminalProvider.Create;
+  ProviderRef := Provider;
+  AssertFalse('an unsafe profile stays a suggestion until accepted',
+    FController.OpenTerminal('term-unsafe', FTempDir, Profile, 80, 24, 4096,
+      ProviderRef));
+  Profile := TTyShellProfiles.AutomationProfile('C:\fake\cmd.exe');
+  Provider := TFakeTerminalProvider.Create;
+  ProviderRef := Provider;
+  AssertTrue('a safe profile opens normally',
+    FController.OpenTerminal('term-1', FTempDir, Profile, 80, 24, 4096,
+      ProviderRef));
+  AssertEquals('one terminal is owned', 1, FController.TerminalCount);
+end;
+
+procedure TControllerTests.DetectedTaskStaysASuggestionUntilAccepted;
+var
+  ErrorText: string;
+  Found: TTyTask;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'detected-build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  AssertTrue('a detected task stages as a suggestion',
+    FController.SuggestDetectedTask(Task));
+  AssertEquals('one suggestion is shelved', 1,
+    FController.SuggestedTaskCount);
+  AssertFalse('the suggestion is not runnable yet',
+    FController.TryFindTask('detected-build', Found));
+  AssertFalse('a suggested task stays a suggestion until accepted',
+    FController.RunTask('detected-build', ErrorText));
+  AssertTrue('the refusal names the task: ' + ErrorText,
+    Pos('detected-build', ErrorText) > 0);
+  AssertEquals('nothing spawns for a suggestion', 0,
+    FProcesses.CreatedCount);
+  AssertTrue('the refusal names the task: ' + FDialogs.Messages.Text,
+    Pos('detected-build', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.AcceptedDetectedTaskRunsNormally;
+var
+  ErrorText: string;
+  Found: TTyTask;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'detected-build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  AssertTrue('a detected task stages as a suggestion',
+    FController.SuggestDetectedTask(Task));
+  AssertTrue('accepting the suggestion lands it',
+    FController.AcceptSuggestedTask('detected-build'));
+  AssertEquals('no suggestion remains', 0,
+    FController.SuggestedTaskCount);
+  AssertTrue('the accepted task is runnable',
+    FController.TryFindTask('detected-build', Found));
+  AssertTrue('the accepted run starts',
+    FController.RunTask('detected-build', ErrorText));
+  AssertEquals('the accepted run spawns once', 1,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.UnknownExecutionTargetRefusesNamingTarget;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'remote-x';
+  FController.AddTask(Task);
+  AssertFalse('a task naming an unregistered target stays put',
+    FController.RunTask('build', ErrorText));
+  AssertTrue('the refusal names the target: ' + ErrorText,
+    Pos('remote-x', ErrorText) > 0);
+  AssertEquals('nothing spawns for an unknown target', 0,
+    FProcesses.CreatedCount);
+  AssertTrue('the refusal names the target: ' + FDialogs.Messages.Text,
+    Pos('remote-x', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.MixedExecutionTargetsRefuseWithZeroSpawns;
+var
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target.Id := 'lab';
+  Target.Title := 'Lab machine';
+  AssertTrue('the first target registers',
+    FController.RegisterExecutionTarget(Target));
+  Target.Id := 'remote';
+  Target.Title := 'Remote machine';
+  AssertTrue('the second target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'beta';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'remote';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'alpha';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'lab';
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'beta';
+  FController.AddTask(Task);
+  AssertFalse('a mixed-target plan stays put',
+    FController.RunTask('alpha', ErrorText));
+  AssertTrue('the refusal names the first target: ' + ErrorText,
+    Pos('lab', ErrorText) > 0);
+  AssertTrue('the refusal names the second target: ' + ErrorText,
+    Pos('remote', ErrorText) > 0);
+  AssertEquals('nothing spawns for mixed targets', 0,
+    FProcesses.CreatedCount);
+  AssertTrue('the refusal reaches the dialog: ' + FDialogs.Messages.Text,
+    Pos('lab', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.RegisteredExecutionTargetRunsNormally;
+var
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target.Id := 'lab';
+  Target.Title := 'Lab machine';
+  AssertTrue('the target registers',
+    FController.RegisterExecutionTarget(Target));
+  AssertFalse('duplicate target ids are refused',
+    FController.RegisterExecutionTarget(Target));
+  AssertEquals('one target beyond local is owned', 2,
+    FController.ExecutionTargetCount);
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'lab';
+  FController.AddTask(Task);
+  AssertTrue('the targeted run starts',
+    FController.RunTask('build', ErrorText));
+  AssertEquals('the targeted run spawns once', 1,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.InteractiveTaskOnPtylessTargetRefusesNamingBoth;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'interact';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.RequiresPty := True;
+  FController.AddTask(Task);
+  AssertFalse('an interactive task on a PTY-less target stays put',
+    FController.RunTask('interact', ErrorText));
+  AssertTrue('the refusal names the task: ' + ErrorText,
+    Pos('interact', ErrorText) > 0);
+  AssertTrue('the refusal names the PTY cause: ' + ErrorText,
+    Pos('PTY', ErrorText) > 0);
+  AssertEquals('nothing spawns without a PTY provider', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.InteractiveTaskOnPtyTargetRunsNormally;
+var
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target.Id := 'pty-lab';
+  Target.Title := 'PTY lab';
+  Target.SupportsPty := True;
+  AssertTrue('the PTY target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'interact';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'pty-lab';
+  Task.RequiresPty := True;
+  FController.AddTask(Task);
+  AssertTrue('the interactive run starts',
+    FController.RunTask('interact', ErrorText));
+  AssertEquals('the interactive run spawns once', 1,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.ShellTaskOnShellLessTargetRefusesNamingBoth;
+var
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target.Id := 'bare-lab';
+  Target.Title := 'Bare lab';
+  Target.SupportsShell := False;
+  AssertTrue('the bare target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'shelljob';
+  Task.ShellLine := 'echo hello-shell';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'bare-lab';
+  FController.AddTask(Task);
+  AssertFalse('a shell task on a shell-less target stays put',
+    FController.RunTask('shelljob', ErrorText));
+  AssertTrue('the refusal names the task: ' + ErrorText,
+    Pos('shelljob', ErrorText) > 0);
+  AssertTrue('the refusal names the shell cause: ' + ErrorText,
+    Pos('shell', LowerCase(ErrorText)) > 0);
+  AssertEquals('nothing spawns without shell profiles', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.ShellTaskOnShellTargetRunsNormally;
+var
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target.Id := 'shell-lab';
+  Target.Title := 'Shell lab';
+  Target.SupportsShell := True;
+  AssertTrue('the shell target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'shelljob';
+  Task.ShellLine := 'echo hello-shell';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'shell-lab';
+  FController.AddTask(Task);
+  AssertTrue('the shell run starts',
+    FController.RunTask('shelljob', ErrorText));
+  AssertEquals('the shell run spawns once', 1,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.ExecutableTaskOnShellLessTargetRunsNormally;
+var
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target.Id := 'bare-lab';
+  Target.Title := 'Bare lab';
+  Target.SupportsShell := False;
+  AssertTrue('the bare target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'bare-lab';
+  FController.AddTask(Task);
+  AssertTrue('the executable run starts',
+    FController.RunTask('build', ErrorText));
+  AssertEquals('the executable run spawns once', 1,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.TaskRunToCompletionRoutesTranscriptAndExit;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--check';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('build', ErrorText));
+  FProcesses.LastRunner.QueueChunk('hello-task-line' + #10);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('one run is ledgered', 1, FController.TaskRunCount);
+  AssertTrue('the run observes its exit',
+    FController.TaskRuns[0].ExitObserved);
+  AssertEquals('the exit code arrives', 0,
+    FController.TaskRuns[0].ExitCode);
+  AssertTrue('the transcript routes',
+    Pos('hello-task-line', string(FController.TaskRuns[0].Transcript)) > 0);
+end;
+
+procedure TControllerTests.TaskLaunchCarriesResolvedEnvironment;
+var
+  ErrorText: string;
+  Index: Integer;
+  Seen: Boolean;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Environment, 1);
+  Task.Environment[0].Name := 'BUILD_MODE';
+  Task.Environment[0].Value := 'Debug';
+  Task.Environment[0].Secret := False;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  Seen := False;
+  for Index := 0 to High(FProcesses.LastRunner.Spec.Environment) do
+    if (FProcesses.LastRunner.Spec.Environment[Index].Name = 'BUILD_MODE') and
+      (FProcesses.LastRunner.Spec.Environment[Index].Value = 'Debug') then
+      Seen := True;
+  AssertTrue('the launched spec carries the resolved environment', Seen);
+end;
+
+procedure TControllerTests.TaskTargetEnvironmentSuppliesDefaultValue;
+var
+  ErrorText: string;
+  Index: Integer;
+  Seen: Boolean;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'env-lab';
+  Target.Title := 'Env lab';
+  SetLength(Target.Environment, 1);
+  Target.Environment[0].Name := 'TARGET_DEFAULT';
+  Target.Environment[0].Value := 'from-target';
+  Target.Environment[0].Secret := False;
+  AssertTrue('the env target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'env-lab';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  Seen := False;
+  for Index := 0 to High(FProcesses.LastRunner.Spec.Environment) do
+    if (FProcesses.LastRunner.Spec.Environment[Index].Name =
+      'TARGET_DEFAULT') and
+      (FProcesses.LastRunner.Spec.Environment[Index].Value =
+      'from-target') then
+      Seen := True;
+  AssertTrue('the launched spec carries the target default', Seen);
+end;
+
+procedure TControllerTests.TaskEnvironmentOverridesTargetSuppliedValue;
+var
+  ErrorText: string;
+  HitCount: Integer;
+  Index: Integer;
+  Seen: Boolean;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'env-lab';
+  Target.Title := 'Env lab';
+  SetLength(Target.Environment, 1);
+  Target.Environment[0].Name := 'SHARED_MODE';
+  Target.Environment[0].Value := 'from-target';
+  Target.Environment[0].Secret := False;
+  AssertTrue('the env target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'env-lab';
+  SetLength(Task.Environment, 1);
+  Task.Environment[0].Name := 'SHARED_MODE';
+  Task.Environment[0].Value := 'from-task';
+  Task.Environment[0].Secret := False;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  Seen := False;
+  HitCount := 0;
+  for Index := 0 to High(FProcesses.LastRunner.Spec.Environment) do
+    if FProcesses.LastRunner.Spec.Environment[Index].Name =
+      'SHARED_MODE' then
+    begin
+      Inc(HitCount);
+      Seen := FProcesses.LastRunner.Spec.Environment[Index].Value =
+        'from-task';
+    end;
+  AssertEquals('the shared name launches once', 1, HitCount);
+  AssertTrue('the task value wins over the target default', Seen);
+end;
+
+procedure TControllerTests.TaskEmptyTargetEnvironmentLaunchesUnchanged;
+var
+  ErrorText: string;
+  Index: Integer;
+  Seen: Boolean;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'env-lab';
+  Target.Title := 'Env lab';
+  AssertTrue('the env target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'env-lab';
+  SetLength(Task.Environment, 1);
+  Task.Environment[0].Name := 'OWN_MODE';
+  Task.Environment[0].Value := 'kept';
+  Task.Environment[0].Secret := False;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  Seen := False;
+  for Index := 0 to High(FProcesses.LastRunner.Spec.Environment) do
+    if (FProcesses.LastRunner.Spec.Environment[Index].Name =
+      'OWN_MODE') and
+      (FProcesses.LastRunner.Spec.Environment[Index].Value = 'kept') then
+      Seen := True;
+  AssertTrue('the launched spec keeps the task value', Seen);
+end;
+
+procedure TControllerTests.TaskLaunchDirectoryMapsThroughTargetPrefixPair;
+var
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'path-lab';
+  Target.Title := 'Path lab';
+  Target.TargetPrefix := '/target/build/';
+  Target.LocalPrefix := IncludeTrailingPathDelimiter(FTempDir);
+  AssertTrue('the mapped target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := IncludeTrailingPathDelimiter(FTempDir);
+  Task.TargetId := 'path-lab';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  AssertEquals('the launch directory folds to the target path',
+    '/target/build/', FProcesses.LastRunner.Spec.WorkingDirectory);
+end;
+
+procedure TControllerTests.TaskLaunchDirectoryWithEmptyMappingLaunchesUnchanged;
+var
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'path-lab';
+  Target.Title := 'Path lab';
+  AssertTrue('the unmapped target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'path-lab';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  AssertEquals('the empty mapping launches unchanged', FTempDir,
+    FProcesses.LastRunner.Spec.WorkingDirectory);
+end;
+
+procedure TControllerTests.TaskLaunchDirectoryOutsideMappingPassesThrough;
+var
+  ErrorText: string;
+  OutsideDir: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'path-lab';
+  Target.Title := 'Path lab';
+  Target.TargetPrefix := '/target/build/';
+  Target.LocalPrefix := IncludeTrailingPathDelimiter(FTempDir) + 'inside' +
+    PathDelim;
+  AssertTrue('the mapped target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  OutsideDir := IncludeTrailingPathDelimiter(FTempDir) + 'elsewhere';
+  Task.WorkingDirectory := OutsideDir;
+  Task.TargetId := 'path-lab';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  AssertEquals('the outside directory passes through', OutsideDir,
+    FProcesses.LastRunner.Spec.WorkingDirectory);
+end;
+
+procedure TControllerTests.TaskEmptyDirectoryFallsBackToTargetDefault;
+var
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'dir-lab';
+  Target.Title := 'Dir lab';
+  Target.WorkingDirectory := FTempDir;
+  AssertTrue('the dir target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '';
+  Task.TargetId := 'dir-lab';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  AssertEquals('the empty directory falls back to the target default',
+    FTempDir, FProcesses.LastRunner.Spec.WorkingDirectory);
+end;
+
+procedure TControllerTests.TaskDeclaredDirectoryOverridesTargetDefault;
+var
+  DeclaredDir: string;
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'dir-lab';
+  Target.Title := 'Dir lab';
+  Target.WorkingDirectory := FTempDir;
+  AssertTrue('the dir target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  DeclaredDir := IncludeTrailingPathDelimiter(FTempDir) + 'declared';
+  Task.WorkingDirectory := DeclaredDir;
+  Task.TargetId := 'dir-lab';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  AssertEquals('the declared directory wins over the target default',
+    DeclaredDir, FProcesses.LastRunner.Spec.WorkingDirectory);
+end;
+
+procedure TControllerTests.TaskEmptyTargetDefaultLaunchesEmpty;
+var
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'dir-lab';
+  Target.Title := 'Dir lab';
+  AssertTrue('the dir target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '';
+  Task.TargetId := 'dir-lab';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  AssertEquals('the empty default launches empty', '',
+    FProcesses.LastRunner.Spec.WorkingDirectory);
+end;
+
+procedure TControllerTests.TaskAbsoluteExecutableMapsThroughTargetPrefixPair;
+var
+  ErrorText: string;
+  LocalExe: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'exe-lab';
+  Target.Title := 'Exe lab';
+  Target.TargetPrefix := '/target/build/';
+  Target.LocalPrefix := IncludeTrailingPathDelimiter(FTempDir);
+  AssertTrue('the mapped target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  LocalExe := IncludeTrailingPathDelimiter(FTempDir) + 'tool.exe';
+  Task.Executable := LocalExe;
+  Task.WorkingDirectory := '';
+  Task.TargetId := 'exe-lab';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  AssertEquals('the executable folds to the target path',
+    '/target/build/tool.exe', FProcesses.LastRunner.Spec.Executable);
+end;
+
+procedure TControllerTests.TaskBareExecutableNameLaunchesUnchanged;
+var
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'exe-lab';
+  Target.Title := 'Exe lab';
+  Target.TargetPrefix := '/target/build/';
+  Target.LocalPrefix := IncludeTrailingPathDelimiter(FTempDir);
+  AssertTrue('the mapped target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '';
+  Task.TargetId := 'exe-lab';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  AssertEquals('the bare name launches unchanged', 'task-exe',
+    FProcesses.LastRunner.Spec.Executable);
+end;
+
+procedure TControllerTests.TaskAbsoluteExecutableWithEmptyMappingLaunchesUnchanged;
+var
+  ErrorText: string;
+  LocalExe: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'exe-lab';
+  Target.Title := 'Exe lab';
+  AssertTrue('the unmapped target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  LocalExe := IncludeTrailingPathDelimiter(FTempDir) + 'tool.exe';
+  Task.Executable := LocalExe;
+  Task.WorkingDirectory := '';
+  Task.TargetId := 'exe-lab';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  AssertEquals('the empty mapping launches the absolute path unchanged',
+    LocalExe, FProcesses.LastRunner.Spec.Executable);
+end;
+
+procedure TControllerTests.TaskMappedArgumentLaunchesWithTargetPathWhilePreviewKeepsLocal;
+var
+  ErrorText: string;
+  LocalArg: string;
+  Preview: TTyTaskPreview;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'arg-lab';
+  Target.Title := 'Arg lab';
+  Target.TargetPrefix := '/target/build/';
+  Target.LocalPrefix := IncludeTrailingPathDelimiter(FTempDir);
+  AssertTrue('the mapped target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '';
+  Task.TargetId := 'arg-lab';
+  LocalArg := IncludeTrailingPathDelimiter(FTempDir) + 'input.dat';
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := LocalArg;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  AssertEquals('the argument folds to the target path',
+    '/target/build/input.dat', FProcesses.LastRunner.Spec.Arguments[0]);
+  AssertTrue('the preview resolves',
+    FController.PreviewTaskPlan('deploy', Preview, ErrorText));
+  AssertEquals('the preview values carry the mapped argument',
+    '/target/build/input.dat', Preview.Resolved.Arguments[0]);
+end;
+
+procedure TControllerTests.TaskBareArgumentLaunchesUnchanged;
+var
+  ErrorText: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'arg-lab';
+  Target.Title := 'Arg lab';
+  Target.TargetPrefix := '/target/build/';
+  Target.LocalPrefix := IncludeTrailingPathDelimiter(FTempDir);
+  AssertTrue('the mapped target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '';
+  Task.TargetId := 'arg-lab';
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--pick=fast';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  AssertEquals('the bare argument launches unchanged', '--pick=fast',
+    FProcesses.LastRunner.Spec.Arguments[0]);
+end;
+
+procedure TControllerTests.TaskAbsoluteArgumentWithEmptyMappingLaunchesUnchanged;
+var
+  ErrorText: string;
+  LocalArg: string;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+begin
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'arg-lab';
+  Target.Title := 'Arg lab';
+  AssertTrue('the unmapped target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '';
+  Task.TargetId := 'arg-lab';
+  LocalArg := IncludeTrailingPathDelimiter(FTempDir) + 'input.dat';
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := LocalArg;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  AssertEquals('the empty mapping launches the absolute argument unchanged',
+    LocalArg, FProcesses.LastRunner.Spec.Arguments[0]);
+end;
+
+procedure TControllerTests.TaskFpcLineExtractsPositionToProblems;
+var
+  ErrorText: string;
+  Task: TTyTask;
+  TargetPath: string;
+begin
+  TargetPath := WriteSource('unit1.pas', 'unit unit1;'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(TargetPath));
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Matchers, 1);
+  Task.Matchers[0].Name := 'fpc-error';
+  Task.Matchers[0].Pattern := 'Error: ';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('build', ErrorText));
+  FProcesses.LastRunner.QueueChunk(TargetPath + '(10,5) Error: broke' + #10);
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertEquals('one matcher hit becomes one diagnostic', 1,
+    Length(FController.TaskDiagnostics));
+  AssertTrue('the problems view carries the raw line',
+    FOutputSurface.Rows.IndexOf(TargetPath + '(10,5) Error: broke') >= 0);
+  AssertTrue('the fpc line navigates to its position',
+    FController.NavigateDiagnostic(FOutputSurface.Rows.Count - 1));
+  AssertEquals('the caret lands on the extracted line', 9,
+    FEditorSurface.CaretLine);
+end;
+
+procedure TControllerTests.TaskGenericLineStaysUnpositioned;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Matchers, 1);
+  Task.Matchers[0].Name := 'generic';
+  Task.Matchers[0].Pattern := 'FAILED';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('build', ErrorText));
+  FProcesses.LastRunner.QueueChunk('something FAILED without location' +
+    #10);
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertEquals('one hit becomes one diagnostic', 1,
+    Length(FController.TaskDiagnostics));
+  AssertEquals('the generic hit carries no file', '',
+    FController.TaskDiagnostics[0].FileName);
+  AssertEquals('and no line', 0, FController.TaskDiagnostics[0].Line);
+end;
+
+procedure TControllerTests.TaskMultilineRoutesParsedRowToOutputSurface;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Matchers, 1);
+  Task.Matchers[0].Name := 'multi';
+  Task.Matchers[0].Pattern := '(.+):(\d+):(\d+):\s+(.*)';
+  Task.Matchers[0].MaxLines := 8;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('build', ErrorText));
+  FProcesses.LastRunner.QueueChunk('tool.pas:9:2: build failed' + #10);
+  FProcesses.LastRunner.QueueChunk('first cause' + #10);
+  FProcesses.LastRunner.QueueChunk('' + #10);
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertEquals('one sequence becomes one diagnostic', 1,
+    Length(FController.TaskDiagnostics));
+  AssertEquals('the routed diagnostic parses the file', 'tool.pas',
+    FController.TaskDiagnostics[0].FileName);
+  AssertEquals('the routed diagnostic parses the line', 9,
+    FController.TaskDiagnostics[0].Line);
+  AssertTrue('the start line reaches the output surface',
+    FOutputSurface.Rows.IndexOf('tool.pas:9:2: build failed') >= 0);
+end;
+
+procedure TControllerTests.TaskDiagnosticNavigatesStagedFileLineWithZeroSpawns;
+var
+  ErrorText: string;
+  SpawnsBefore: Integer;
+  TargetPath: string;
+  Task: TTyTask;
+begin
+  TargetPath := WriteSource('tool.pas',
+    'unit tool;'#10'interface'#10'implementation'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(TargetPath));
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Matchers, 1);
+  Task.Matchers[0].Name := 'multi';
+  Task.Matchers[0].Pattern := '(.+):(\d+):(\d+):\s+(.*)';
+  Task.Matchers[0].MaxLines := 8;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('build', ErrorText));
+  FProcesses.LastRunner.QueueChunk('tool.pas:9:2: build failed' + #10);
+  FProcesses.LastRunner.QueueChunk('' + #10);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('one sequence becomes one diagnostic', 1,
+    Length(FController.TaskDiagnostics));
+  SpawnsBefore := FProcesses.CreatedCount;
+  AssertTrue('the staged diagnostic navigates',
+    FController.NavigateTaskDiagnostic('build', 0));
+  AssertEquals('navigation spawns nothing', SpawnsBefore,
+    FProcesses.CreatedCount);
+  AssertEquals('navigation reports no refusal', 0,
+    FDialogs.Messages.Count);
+  AssertEquals('the caret lands on the staged line', 8,
+    FEditorSurface.CaretLine);
+  AssertEquals('the caret lands on the staged column', 1,
+    FEditorSurface.CaretColumn);
+end;
+
+procedure TControllerTests.TaskDiagnosticSecondIndexNavigatesSecondFile;
+var
+  ErrorText: string;
+  OtherPath, ToolPath: string;
+  SpawnsBefore: Integer;
+  Task: TTyTask;
+begin
+  ToolPath := WriteSource('tool.pas',
+    'unit tool;'#10'interface'#10'implementation'#10'end.'#10);
+  OtherPath := WriteSource('other.pas',
+    'unit other;'#10'interface'#10'implementation'#10'end.'#10);
+  AssertTrue('the first unit opens', FController.OpenFile(ToolPath));
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Matchers, 1);
+  Task.Matchers[0].Name := 'multi';
+  Task.Matchers[0].Pattern := '(.+):(\d+):(\d+):\s+(.*)';
+  Task.Matchers[0].MaxLines := 8;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('build', ErrorText));
+  FProcesses.LastRunner.QueueChunk('tool.pas:9:2: first failed' + #10);
+  FProcesses.LastRunner.QueueChunk('' + #10);
+  FProcesses.LastRunner.QueueChunk('other.pas:5:3: second failed' + #10);
+  FProcesses.LastRunner.QueueChunk('' + #10);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('two sequences become two diagnostics', 2,
+    Length(FController.TaskDiagnostics));
+  SpawnsBefore := FProcesses.CreatedCount;
+  AssertTrue('the second diagnostic navigates',
+    FController.NavigateTaskDiagnostic('build', 1));
+  AssertEquals('navigation spawns nothing', SpawnsBefore,
+    FProcesses.CreatedCount);
+  AssertTrue('navigation opens the second file',
+    SameFileName(OtherPath, FController.Documents.Active.Path));
+  AssertEquals('the caret lands on the second line', 4,
+    FEditorSurface.CaretLine);
+  AssertEquals('the caret lands on the second column', 2,
+    FEditorSurface.CaretColumn);
+end;
+
+procedure TControllerTests.TaskDiagnosticWithoutPositionRefusesWithZeroSpawns;
+var
+  ErrorText: string;
+  SpawnsBefore: Integer;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Matchers, 1);
+  Task.Matchers[0].Name := 'generic';
+  Task.Matchers[0].Pattern := 'FAILED';
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('build', ErrorText));
+  FProcesses.LastRunner.QueueChunk('something FAILED without location' +
+    #10);
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertEquals('one hit becomes one diagnostic', 1,
+    Length(FController.TaskDiagnostics));
+  SpawnsBefore := FProcesses.CreatedCount;
+  AssertFalse('a diagnostic without a position refuses',
+    FController.NavigateTaskDiagnostic('build', 0));
+  AssertEquals('the refusal spawns nothing', SpawnsBefore,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.TaskDiagnosticUnknownTaskRefusesWithZeroSpawns;
+begin
+  AssertFalse('navigation without a recorded run refuses',
+    FController.NavigateTaskDiagnostic('ghost-task', 0));
+  AssertTrue('the refusal names the missing record: ' +
+    FDialogs.Messages.Text,
+    Pos('The task has no recorded run: ghost-task',
+      FDialogs.Messages.Text) > 0);
+  AssertEquals('the refusal spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.TaskDiagnosticOutOfRangeRefusesWithZeroSpawns;
+var
+  ErrorText: string;
+  SpawnsBefore: Integer;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Matchers, 1);
+  Task.Matchers[0].Name := 'multi';
+  Task.Matchers[0].Pattern := '(.+):(\d+):(\d+):\s+(.*)';
+  Task.Matchers[0].MaxLines := 8;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('build', ErrorText));
+  FProcesses.LastRunner.QueueChunk('tool.pas:9:2: build failed' + #10);
+  FProcesses.LastRunner.QueueChunk('' + #10);
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertEquals('one sequence becomes one diagnostic', 1,
+    Length(FController.TaskDiagnostics));
+  SpawnsBefore := FProcesses.CreatedCount;
+  AssertFalse('a past-the-end index refuses',
+    FController.NavigateTaskDiagnostic('build', 4));
+  AssertFalse('a negative index refuses',
+    FController.NavigateTaskDiagnostic('build', -1));
+  AssertEquals('the refusals spawn nothing', SpawnsBefore,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.TaskDiagnosticMappedPrefixNavigatesLocalFileWithZeroSpawns;
+var
+  ErrorText: string;
+  SpawnsBefore: Integer;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+  ToolPath: string;
+begin
+  ToolPath := WriteSource('tool.pas',
+    'unit tool;'#10'interface'#10'implementation'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(ToolPath));
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'remote';
+  Target.Title := 'Remote machine';
+  Target.TargetPrefix := '/target/build/';
+  Target.LocalPrefix := IncludeTrailingPathDelimiter(FTempDir);
+  AssertTrue('the mapped target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'remote';
+  SetLength(Task.Matchers, 1);
+  Task.Matchers[0].Name := 'multi';
+  Task.Matchers[0].Pattern := '(.+):(\d+):(\d+):\s+(.*)';
+  Task.Matchers[0].MaxLines := 8;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('build', ErrorText));
+  FProcesses.LastRunner.QueueChunk('/target/build/tool.pas:9:2: remote failed' +
+    #10);
+  FProcesses.LastRunner.QueueChunk('' + #10);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('one sequence becomes one diagnostic', 1,
+    Length(FController.TaskDiagnostics));
+  SpawnsBefore := FProcesses.CreatedCount;
+  AssertTrue('the mapped diagnostic navigates',
+    FController.NavigateTaskDiagnostic('build', 0));
+  AssertEquals('navigation spawns nothing', SpawnsBefore,
+    FProcesses.CreatedCount);
+  AssertEquals('navigation reports no refusal', 0,
+    FDialogs.Messages.Count);
+  AssertTrue('navigation opens the local file',
+    SameFileName(ToolPath, FController.Documents.Active.Path));
+end;
+
+procedure TControllerTests.TaskDiagnosticEmptyMappingNavigatesUnchangedWithZeroSpawns;
+var
+  ErrorText: string;
+  SpawnsBefore: Integer;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+  ToolPath: string;
+begin
+  ToolPath := WriteSource('tool.pas',
+    'unit tool;'#10'interface'#10'implementation'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(ToolPath));
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'remote';
+  Target.Title := 'Remote machine';
+  AssertTrue('the unmapped target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'remote';
+  SetLength(Task.Matchers, 1);
+  Task.Matchers[0].Name := 'multi';
+  Task.Matchers[0].Pattern := '(.+):(\d+):(\d+):\s+(.*)';
+  Task.Matchers[0].MaxLines := 8;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('build', ErrorText));
+  FProcesses.LastRunner.QueueChunk('tool.pas:9:2: local failed' + #10);
+  FProcesses.LastRunner.QueueChunk('' + #10);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('one sequence becomes one diagnostic', 1,
+    Length(FController.TaskDiagnostics));
+  SpawnsBefore := FProcesses.CreatedCount;
+  AssertTrue('the unmapped diagnostic navigates',
+    FController.NavigateTaskDiagnostic('build', 0));
+  AssertEquals('navigation spawns nothing', SpawnsBefore,
+    FProcesses.CreatedCount);
+  AssertEquals('navigation reports no refusal', 0,
+    FDialogs.Messages.Count);
+  AssertTrue('navigation opens the staged file',
+    SameFileName(ToolPath, FController.Documents.Active.Path));
+end;
+
+procedure TControllerTests.TaskDiagnosticUnmappedPrefixOpensNothingWithZeroSpawns;
+var
+  ErrorText: string;
+  SpawnsBefore: Integer;
+  Target: TTyExecutionTarget;
+  Task: TTyTask;
+  ToolPath: string;
+begin
+  ToolPath := WriteSource('tool.pas',
+    'unit tool;'#10'interface'#10'implementation'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(ToolPath));
+  Target := Default(TTyExecutionTarget);
+  Target.Id := 'remote';
+  Target.Title := 'Remote machine';
+  Target.TargetPrefix := '/target/build/';
+  Target.LocalPrefix := IncludeTrailingPathDelimiter(FTempDir);
+  AssertTrue('the mapped target registers',
+    FController.RegisterExecutionTarget(Target));
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.TargetId := 'remote';
+  SetLength(Task.Matchers, 1);
+  Task.Matchers[0].Name := 'multi';
+  Task.Matchers[0].Pattern := '(.+):(\d+):(\d+):\s+(.*)';
+  Task.Matchers[0].MaxLines := 8;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('build', ErrorText));
+  FProcesses.LastRunner.QueueChunk('/elsewhere/tool.pas:9:2: stray failed' +
+    #10);
+  FProcesses.LastRunner.QueueChunk('' + #10);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('one sequence becomes one diagnostic', 1,
+    Length(FController.TaskDiagnostics));
+  SpawnsBefore := FProcesses.CreatedCount;
+  AssertFalse('a diagnostic outside the mapping opens nothing',
+    FController.NavigateTaskDiagnostic('build', 0));
+  AssertEquals('the refusal spawns nothing', SpawnsBefore,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.PreBuildHookRunsBeforeTheCompilerStarts;
+var
+  Hooks: TTyBuildHooks;
+  Task: TTyTask;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Task := Default(TTyTask);
+  Task.Name := 'prep';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PreBuildTask := 'prep';
+  FController.SetBuildHooks(Hooks);
+  AssertTrue('the build starts its pre-hook', FController.Build);
+  AssertEquals('only the hook runner exists', 1, FProcesses.CreatedCount);
+  AssertEquals('the build waits for the hook', Ord(aosIdle),
+    Ord(FController.OperationState));
+  FController.Poll;
+  AssertEquals('a running hook starts no compiler', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('hook success starts the compiler', 2,
+    FProcesses.CreatedCount);
+  AssertEquals('the build is building', Ord(aosBuilding),
+    Ord(FController.OperationState));
+end;
+
+procedure TControllerTests.PreBuildHookFailureRefusesTheBuild;
+var
+  Hooks: TTyBuildHooks;
+  Task: TTyTask;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Task := Default(TTyTask);
+  Task.Name := 'prep';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PreBuildTask := 'prep';
+  FController.SetBuildHooks(Hooks);
+  AssertTrue('the build starts its pre-hook', FController.Build);
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertEquals('a failed hook starts no compiler', 1,
+    FProcesses.CreatedCount);
+  AssertEquals('the operation returns to idle', Ord(aosIdle),
+    Ord(FController.OperationState));
+  AssertFalse('the failed hook fails the build',
+    FController.LastBuildSucceeded);
+  AssertTrue('the refusal names the hook',
+    Pos('prep', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.UnknownPreBuildHookRefusesWithZeroRunners;
+var
+  Hooks: TTyBuildHooks;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PreBuildTask := 'missing';
+  FController.SetBuildHooks(Hooks);
+  AssertFalse('an unknown hook refuses the build', FController.Build);
+  AssertEquals('no runner is created', 0, FProcesses.CreatedCount);
+  AssertTrue('the refusal names the missing task',
+    Pos('missing', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.BackgroundPreBuildHookReleasesOnReadyLineWithZeroExits;
+var
+  Hooks: TTyBuildHooks;
+  Task: TTyTask;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Task := Default(TTyTask);
+  Task.Name := 'serve';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Background := True;
+  Task.Readiness.Pattern := '([^:]+):(\d+):\s+(.*)';
+  FController.AddTask(Task);
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PreBuildTask := 'serve';
+  FController.SetBuildHooks(Hooks);
+  AssertTrue('the build starts its background pre-hook', FController.Build);
+  FProcesses.LastRunner.QueueChunk('server:8080: listening on' + #10);
+  FProcesses.LastRunner.QueueChunk('' + #10);
+  FController.Poll;
+  AssertEquals('the ready line starts the compiler with zero exits', 2,
+    FProcesses.CreatedCount);
+  AssertEquals('the build is building', Ord(aosBuilding),
+    Ord(FController.OperationState));
+end;
+
+procedure TControllerTests.BackgroundPreBuildHookWithoutLineStartsNothing;
+var
+  Hooks: TTyBuildHooks;
+  Task: TTyTask;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Task := Default(TTyTask);
+  Task.Name := 'serve';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Background := True;
+  Task.Readiness.Pattern := '([^:]+):(\d+):\s+(.*)';
+  FController.AddTask(Task);
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PreBuildTask := 'serve';
+  FController.SetBuildHooks(Hooks);
+  AssertTrue('the build starts its background pre-hook', FController.Build);
+  FProcesses.LastRunner.QueueChunk('still starting' + #10);
+  FController.Poll;
+  AssertEquals('a watching hook starts no compiler', 1,
+    FProcesses.CreatedCount);
+  AssertEquals('the build still waits for the hook', Ord(aosIdle),
+    Ord(FController.OperationState));
+end;
+
+procedure TControllerTests.DegradedBackgroundPreBuildHookRefusesTheBuild;
+var
+  Hooks: TTyBuildHooks;
+  Task: TTyTask;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Task := Default(TTyTask);
+  Task.Name := 'serve';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Background := True;
+  Task.Readiness.Pattern := '([^:]+):(\d+):\s+(.*)';
+  Task.Readiness.TimeoutMs := 1;
+  FController.AddTask(Task);
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PreBuildTask := 'serve';
+  FController.SetBuildHooks(Hooks);
+  AssertTrue('the build starts its background pre-hook', FController.Build);
+  Sleep(60);
+  FController.Poll;
+  AssertEquals('a degraded hook starts no compiler', 1,
+    FProcesses.CreatedCount);
+  AssertEquals('the operation returns to idle', Ord(aosIdle),
+    Ord(FController.OperationState));
+  AssertTrue('the refusal names the hook',
+    Pos('serve', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.PreHookDiagnosticRoutesToTheSharedOutput;
+var
+  Hooks: TTyBuildHooks;
+  Task: TTyTask;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Task := Default(TTyTask);
+  Task.Name := 'prep';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Matchers, 1);
+  Task.Matchers[0].Name := 'fpc-error';
+  Task.Matchers[0].Pattern := 'Error: ';
+  FController.AddTask(Task);
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PreBuildTask := 'prep';
+  FController.SetBuildHooks(Hooks);
+  AssertTrue('the build starts its pre-hook', FController.Build);
+  FProcesses.LastRunner.QueueChunk('gen.pas(1,2) Error: boom' + #10);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the hook diagnostic reaches the shared output',
+    FOutputSurface.Rows.IndexOf('gen.pas(1,2) Error: boom') >= 0);
+  AssertEquals('hook success starts the compiler', 2,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.PostBuildHookRunsAfterCompletion;
+var
+  Hooks: TTyBuildHooks;
+  Task: TTyTask;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Task := Default(TTyTask);
+  Task.Name := 'notify';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PostBuildTask := 'notify';
+  FController.SetBuildHooks(Hooks);
+  AssertTrue('the build starts', FController.Build);
+  AssertEquals('only the compiler runs yet', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  AssertTrue('the build succeeded', FController.LastBuildSucceeded);
+  AssertEquals('the post hook starts after completion', 2,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('a clean post hook stays silent',
+    Pos('notify', FDialogs.Messages.Text) = 0);
+end;
+
+procedure TControllerTests.PostBuildHookFailureReportedButResultStands;
+var
+  Hooks: TTyBuildHooks;
+  Task: TTyTask;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Task := Default(TTyTask);
+  Task.Name := 'notify';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PostBuildTask := 'notify';
+  FController.SetBuildHooks(Hooks);
+  AssertTrue('the build starts', FController.Build);
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  AssertTrue('the build succeeded', FController.LastBuildSucceeded);
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertTrue('the post failure names the hook',
+    Pos('notify', FDialogs.Messages.Text) > 0);
+  AssertTrue('the recorded build result stands',
+    FController.LastBuildSucceeded);
+end;
+
+procedure TControllerTests.PreLaunchHookRunsBeforeTheLauncherStarts;
+var
+  Hooks: TTyLaunchHooks;
+  Task: TTyTask;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  Task := Default(TTyTask);
+  Task.Name := 'warm';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyLaunchHooks);
+  Hooks.PreLaunchTask := 'warm';
+  FController.SetLaunchHooks(Hooks);
+  AssertTrue('the run starts its pre-launch hook', FController.Run);
+  AssertEquals('only the hook runner exists', 2, FProcesses.CreatedCount);
+  AssertEquals('the run waits for the hook', Ord(aosIdle),
+    Ord(FController.OperationState));
+  FController.Poll;
+  AssertEquals('a running hook starts no launcher', 2,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('hook success starts the launcher', 3,
+    FProcesses.CreatedCount);
+  AssertEquals('the program is running', Ord(aosRunning),
+    Ord(FController.OperationState));
+end;
+
+procedure TControllerTests.PreLaunchHookFailureRefusesTheRun;
+var
+  Hooks: TTyLaunchHooks;
+  Task: TTyTask;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  Task := Default(TTyTask);
+  Task.Name := 'warm';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyLaunchHooks);
+  Hooks.PreLaunchTask := 'warm';
+  FController.SetLaunchHooks(Hooks);
+  AssertTrue('the run starts its pre-launch hook', FController.Run);
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertEquals('a failed hook starts no launcher', 2,
+    FProcesses.CreatedCount);
+  AssertEquals('the operation returns to idle', Ord(aosIdle),
+    Ord(FController.OperationState));
+  AssertTrue('the refusal names the hook',
+    Pos('warm', FDialogs.Messages.Text) > 0);
+  AssertTrue('the run is offered again after a refused hook',
+    FController.CanRun);
+end;
+
+procedure TControllerTests.UnknownPreLaunchHookRefusesWithZeroRunners;
+var
+  Hooks: TTyLaunchHooks;
+  RunnersBefore: Integer;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  RunnersBefore := FProcesses.CreatedCount;
+  Hooks := Default(TTyLaunchHooks);
+  Hooks.PreLaunchTask := 'missing';
+  FController.SetLaunchHooks(Hooks);
+  AssertFalse('an unknown hook refuses the run', FController.Run);
+  AssertEquals('no runner is created', RunnersBefore,
+    FProcesses.CreatedCount);
+  AssertTrue('the refusal names the missing task',
+    Pos('missing', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.BackgroundPreLaunchHookReleasesOnReadyLineWithZeroExits;
+var
+  Hooks: TTyLaunchHooks;
+  Task: TTyTask;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  Task := Default(TTyTask);
+  Task.Name := 'serve';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Background := True;
+  Task.Readiness.Pattern := '([^:]+):(\d+):\s+(.*)';
+  FController.AddTask(Task);
+  Hooks := Default(TTyLaunchHooks);
+  Hooks.PreLaunchTask := 'serve';
+  FController.SetLaunchHooks(Hooks);
+  AssertTrue('the run starts its background pre-launch hook', FController.Run);
+  FProcesses.LastRunner.QueueChunk('server:8080: listening on' + #10);
+  FProcesses.LastRunner.QueueChunk('' + #10);
+  FController.Poll;
+  AssertEquals('the ready line starts the launcher with zero exits', 3,
+    FProcesses.CreatedCount);
+  AssertEquals('the program is running', Ord(aosRunning),
+    Ord(FController.OperationState));
+end;
+
+procedure TControllerTests.PreLaunchDiagnosticRoutesToTheSharedOutput;
+var
+  Hooks: TTyLaunchHooks;
+  Task: TTyTask;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  Task := Default(TTyTask);
+  Task.Name := 'warm';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Matchers, 1);
+  Task.Matchers[0].Name := 'fpc-error';
+  Task.Matchers[0].Pattern := 'Error: ';
+  FController.AddTask(Task);
+  Hooks := Default(TTyLaunchHooks);
+  Hooks.PreLaunchTask := 'warm';
+  FController.SetLaunchHooks(Hooks);
+  AssertTrue('the run starts its pre-launch hook', FController.Run);
+  FProcesses.LastRunner.QueueChunk('dev.pas(1,2) Error: boom' + #10);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the hook diagnostic reaches the shared output',
+    FOutputSurface.Rows.IndexOf('dev.pas(1,2) Error: boom') >= 0);
+  AssertEquals('hook success starts the launcher', 3,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.PostRunHookRunsAfterCompletion;
+var
+  Hooks: TTyLaunchHooks;
+  Task: TTyTask;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  Task := Default(TTyTask);
+  Task.Name := 'notify';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyLaunchHooks);
+  Hooks.PostRunTask := 'notify';
+  FController.SetLaunchHooks(Hooks);
+  AssertTrue('the run starts', FController.Run);
+  AssertEquals('only the launcher runs yet', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  AssertEquals('the program exit code arrives', 0, FController.LastExitCode);
+  AssertEquals('the post hook starts after completion', 3,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('a clean post hook stays silent',
+    Pos('notify', FDialogs.Messages.Text) = 0);
+end;
+
+procedure TControllerTests.PostRunHookFailureReportedButResultStands;
+var
+  Hooks: TTyLaunchHooks;
+  Task: TTyTask;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  Task := Default(TTyTask);
+  Task.Name := 'notify';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyLaunchHooks);
+  Hooks.PostRunTask := 'notify';
+  FController.SetLaunchHooks(Hooks);
+  AssertTrue('the run starts', FController.Run);
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  AssertEquals('the program exit code arrives', 0, FController.LastExitCode);
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertTrue('the post failure names the hook',
+    Pos('notify', FDialogs.Messages.Text) > 0);
+  AssertEquals('the recorded run result stands', 0, FController.LastExitCode);
+end;
+
+procedure TControllerTests.RunProfileRefusedBusyWhileHookPending;
+var
+  Hooks: TTyLaunchHooks;
+  Profile: TTyLaunchProfile;
+  Task: TTyTask;
+begin
+  AssertTrue('build the hello source', OpenBuiltHello);
+  Task := Default(TTyTask);
+  Task.Name := 'warm';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyLaunchHooks);
+  Hooks.PreLaunchTask := 'warm';
+  FController.SetLaunchHooks(Hooks);
+  AssertTrue('the run starts its pre-launch hook', FController.Run);
+  Profile := Default(TTyLaunchProfile);
+  AssertFalse('a profile launch beside a pending hook refuses',
+    FController.RunProfile(Profile, nil));
+  AssertEquals('no profile runner is created', 2, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.ImportedToolsLandInTheListWithEnvironmentCarried;
+var
+  Document: string;
+  Path: string;
+begin
+  Document := '<?xml version="1.0"?>' + LineEnding +
+    '<CONFIG>' + LineEnding +
+    '  <Count Value="2"/>' + LineEnding +
+    '  <Version Value="3"/>' + LineEnding +
+    '  <Tool1>' + LineEnding +
+    '    <Title><Value Value="greet"/></Title>' + LineEnding +
+    '    <Filename><Value Value="cmd.exe"/></Filename>' + LineEnding +
+    '    <CmdLineParams><Value Value="/c hello"/></CmdLineParams>' + LineEnding +
+    '    <WorkingDirectory><Value Value="C:\work"/></WorkingDirectory>' + LineEnding +
+    '    <EnvironmentOverrides><Item Value="PATH=C:\bin"/><Item Value="A=B=C"/></EnvironmentOverrides>' + LineEnding +
+    '    <ShowConsole><Value Value="True"/></ShowConsole>' + LineEnding +
+    '    <HideWindow><Value Value="True"/></HideWindow>' + LineEnding +
+    '  </Tool1>' + LineEnding +
+    '  <Tool2>' + LineEnding +
+    '    <Title><Value Value="bare"/></Title>' + LineEnding +
+    '    <Filename><Value Value="bare.exe"/></Filename>' + LineEnding +
+    '  </Tool2>' + LineEnding +
+    '</CONFIG>' + LineEnding;
+  Path := WriteSource('exttools.xml', Document);
+  AssertTrue('the compatible document imports',
+    FController.ImportExternalTools(Path));
+  AssertEquals('both tools land in the list', 2,
+    FController.ExternalToolCount);
+  AssertEquals('the first keeps its name', 'greet',
+    FController.ExternalTools[0].Name);
+  AssertEquals('the command maps to the executable', 'cmd.exe',
+    FController.ExternalTools[0].Executable);
+  AssertEquals('the parameters split', 2,
+    Length(FController.ExternalTools[0].Arguments));
+  AssertEquals('the working directory maps', 'C:\work',
+    FController.ExternalTools[0].WorkingDirectory);
+  AssertFalse('a console tool stays owned', FController.ExternalTools[0].Detached);
+  AssertEquals('both environment pairs are carried', 2,
+    Length(FController.ExternalTools[0].Environment));
+  AssertEquals('the pair names its variable', 'PATH',
+    FController.ExternalTools[0].Environment[0].Name);
+  AssertEquals('the pair keeps its value', 'C:\bin',
+    FController.ExternalTools[0].Environment[0].Value);
+  AssertEquals('a value keeps its own equals sign', 'B=C',
+    FController.ExternalTools[0].Environment[1].Value);
+  AssertEquals('the sparse tool keeps its name', 'bare',
+    FController.ExternalTools[1].Name);
+  AssertEquals('a clean import reports nothing', 0, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.ImportedToolKeepsItsTitleOnLanding;
+var
+  Document: string;
+  Path: string;
+begin
+  Document := '<?xml version="1.0"?>' + LineEnding +
+    '<CONFIG>' + LineEnding +
+    '  <Count Value="1"/>' + LineEnding +
+    '  <Version Value="3"/>' + LineEnding +
+    '  <Tool1>' + LineEnding +
+    '    <Title><Value Value="greet"/></Title>' + LineEnding +
+    '    <Filename><Value Value="cmd.exe"/></Filename>' + LineEnding +
+    '    <ShowConsole><Value Value="True"/></ShowConsole>' + LineEnding +
+    '    <HideWindow><Value Value="True"/></HideWindow>' + LineEnding +
+    '  </Tool1>' + LineEnding +
+    '</CONFIG>' + LineEnding;
+  Path := WriteSource('titled.xml', Document);
+  AssertTrue('the titled document imports',
+    FController.ImportExternalTools(Path));
+  AssertEquals('the titled tool lands', 1,
+    FController.ExternalToolCount);
+  AssertEquals('the landed tool keeps its name', 'greet',
+    FController.ExternalTools[0].Name);
+  AssertEquals('the landed tool keeps its title', 'greet',
+    FController.ExternalTools[0].Title);
+  AssertEquals('a clean import reports nothing', 0, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.ImportScannerAndMacroReviewsReachTheDialogs;
+var
+  Document: string;
+  Path: string;
+begin
+  Document := '<?xml version="1.0"?>' + LineEnding +
+    '<CONFIG>' + LineEnding +
+    '  <Count Value="1"/>' + LineEnding +
+    '  <Version Value="3"/>' + LineEnding +
+    '  <Tool1>' + LineEnding +
+    '    <Title><Value Value="scanned"/></Title>' + LineEnding +
+    '    <Filename><Value Value="build.exe"/></Filename>' + LineEnding +
+    '    <CmdLineParams><Value Value="--out $(ProjPath)"/></CmdLineParams>' + LineEnding +
+    '    <Scanners><Item Value="FPC"/><Item Value="SomethingNew"/></Scanners>' + LineEnding +
+    '  </Tool1>' + LineEnding +
+    '</CONFIG>' + LineEnding;
+  Path := WriteSource('reviewed.xml', Document);
+  AssertFalse('a reviewed document stays a suggestion until accepted',
+    FController.ImportExternalTools(Path));
+  AssertEquals('nothing lands from the refusal', 0,
+    FController.ExternalToolCount);
+  AssertTrue('the unknown scanner is reported: ' + FDialogs.Messages.Text,
+    Pos('SomethingNew', FDialogs.Messages.Text) > 0);
+  AssertTrue('the macro reference is reported: ' + FDialogs.Messages.Text,
+    Pos('$(ProjPath)', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.ReviewedImportLeavesPriorToolsUntouched;
+var
+  CleanDocument: string;
+  CleanPath: string;
+  ReviewedDocument: string;
+  ReviewedPath: string;
+begin
+  CleanDocument := '<?xml version="1.0"?>' + LineEnding +
+    '<CONFIG>' + LineEnding +
+    '  <Count Value="1"/>' + LineEnding +
+    '  <Version Value="3"/>' + LineEnding +
+    '  <Tool1>' + LineEnding +
+    '    <Title><Value Value="kept"/></Title>' + LineEnding +
+    '    <Filename><Value Value="kept.exe"/></Filename>' + LineEnding +
+    '    <ShowConsole><Value Value="True"/></ShowConsole>' + LineEnding +
+    '    <HideWindow><Value Value="True"/></HideWindow>' + LineEnding +
+    '  </Tool1>' + LineEnding +
+    '</CONFIG>' + LineEnding;
+  CleanPath := WriteSource('kept.xml', CleanDocument);
+  AssertTrue('the clean document imports',
+    FController.ImportExternalTools(CleanPath));
+  AssertEquals('the clean tool lands', 1, FController.ExternalToolCount);
+  ReviewedDocument := '<?xml version="1.0"?>' + LineEnding +
+    '<CONFIG>' + LineEnding +
+    '  <Count Value="1"/>' + LineEnding +
+    '  <Version Value="3"/>' + LineEnding +
+    '  <Tool1>' + LineEnding +
+    '    <Title><Value Value="scanned"/></Title>' + LineEnding +
+    '    <Filename><Value Value="build.exe"/></Filename>' + LineEnding +
+    '    <Scanners><Item Value="SomethingNew"/></Scanners>' + LineEnding +
+    '  </Tool1>' + LineEnding +
+    '</CONFIG>' + LineEnding;
+  ReviewedPath := WriteSource('reviewed.xml', ReviewedDocument);
+  AssertFalse('a reviewed document stays a suggestion until accepted',
+    FController.ImportExternalTools(ReviewedPath));
+  AssertEquals('the refused import adds nothing', 1,
+    FController.ExternalToolCount);
+  AssertEquals('the prior tool keeps its name', 'kept',
+    FController.ExternalTools[0].Name);
+  AssertTrue('the unknown scanner is reported: ' + FDialogs.Messages.Text,
+    Pos('SomethingNew', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.CleanImportAfterReviewRefusalLands;
+var
+  CleanDocument: string;
+  CleanPath: string;
+  ReviewedDocument: string;
+  ReviewedPath: string;
+begin
+  ReviewedDocument := '<?xml version="1.0"?>' + LineEnding +
+    '<CONFIG>' + LineEnding +
+    '  <Count Value="1"/>' + LineEnding +
+    '  <Version Value="3"/>' + LineEnding +
+    '  <Tool1>' + LineEnding +
+    '    <Title><Value Value="scanned"/></Title>' + LineEnding +
+    '    <Filename><Value Value="build.exe"/></Filename>' + LineEnding +
+    '    <Scanners><Item Value="SomethingNew"/></Scanners>' + LineEnding +
+    '  </Tool1>' + LineEnding +
+    '</CONFIG>' + LineEnding;
+  ReviewedPath := WriteSource('reviewed.xml', ReviewedDocument);
+  AssertFalse('a reviewed document stays a suggestion until accepted',
+    FController.ImportExternalTools(ReviewedPath));
+  AssertEquals('nothing lands from the refusal', 0,
+    FController.ExternalToolCount);
+  CleanDocument := '<?xml version="1.0"?>' + LineEnding +
+    '<CONFIG>' + LineEnding +
+    '  <Count Value="1"/>' + LineEnding +
+    '  <Version Value="3"/>' + LineEnding +
+    '  <Tool1>' + LineEnding +
+    '    <Title><Value Value="scanned"/></Title>' + LineEnding +
+    '    <Filename><Value Value="build.exe"/></Filename>' + LineEnding +
+    '    <Scanners><Item Value="FPC"/></Scanners>' + LineEnding +
+    '  </Tool1>' + LineEnding +
+    '</CONFIG>' + LineEnding;
+  CleanPath := WriteSource('cleaned.xml', CleanDocument);
+  AssertTrue('the cleaned document imports after review',
+    FController.ImportExternalTools(CleanPath));
+  AssertEquals('the accepted tool lands', 1,
+    FController.ExternalToolCount);
+  AssertEquals('the accepted tool keeps its name', 'scanned',
+    FController.ExternalTools[0].Name);
+end;
+
+procedure TControllerTests.MalformedImportRefusesWithZeroTools;
+var
+  Path: string;
+begin
+  Path := WriteSource('broken.xml', 'not xml at all <');
+  AssertFalse('a malformed document must not import',
+    FController.ImportExternalTools(Path));
+  AssertEquals('nothing lands from the refusal', 0,
+    FController.ExternalToolCount);
+  AssertTrue('the refusal is reported', FDialogs.Messages.Count > 0);
+end;
+
+procedure TControllerTests.MissingImportFileRefusesNamingThePath;
+begin
+  AssertFalse('a missing file must not import',
+    FController.ImportExternalTools(SourcePath('absent.xml')));
+  AssertEquals('nothing lands from the refusal', 0,
+    FController.ExternalToolCount);
+  AssertTrue('the refusal names the path: ' + FDialogs.Messages.Text,
+    Pos(SourcePath('absent.xml'), FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.ImportedToolsPersistAcrossABoundSidecar;
+var
+  Dialogs: TFakeAppDialogs;
+  DialogsRef: ITyAppDialogs;
+  Document: string;
+  EditorSurface: TFakeTextSurface;
+  EditorSurfaceRef: ITyTextSurface;
+  EditorView: TTyEditorView;
+  Next: TAppController;
+  OutputSurface: TFakeOutputSurface;
+  OutputSurfaceRef: ITyOutputSurface;
+  OutputView: TTyOutputView;
+  Path: string;
+  Processes: TFakeProcessFactory;
+  ProcessesRef: ITyProcessFactory;
+  Sidecar: string;
+  Toolchains: TFakeToolchainSource;
+  ToolchainsRef: ITyToolchainSource;
+begin
+  Sidecar := SourcePath('.tyfpcode' + PathDelim + 'tasks.json');
+  FController.BindTaskSidecar(Sidecar);
+  AssertEquals('a first run starts with no tools', 0,
+    FController.ExternalToolCount);
+  AssertEquals('a missing sidecar binds silently', 0,
+    FDialogs.Messages.Count);
+  Document := '<?xml version="1.0"?>' + LineEnding +
+    '<CONFIG>' + LineEnding +
+    '  <Count Value="2"/>' + LineEnding +
+    '  <Version Value="3"/>' + LineEnding +
+    '  <Tool1>' + LineEnding +
+    '    <Title><Value Value="greet"/></Title>' + LineEnding +
+    '    <Filename><Value Value="greet.exe"/></Filename>' + LineEnding +
+    '    <CmdLineParams><Value Value="--format plain"/></CmdLineParams>' + LineEnding +
+    '    <WorkingDirectory><Value Value="C:\work"/></WorkingDirectory>' + LineEnding +
+    '    <EnvironmentOverrides><Item Value="PATH=C:\bin"/><Item Value="A=B=C"/></EnvironmentOverrides>' + LineEnding +
+    '    <ShowConsole><Value Value="False"/></ShowConsole>' + LineEnding +
+    '    <HideWindow><Value Value="True"/></HideWindow>' + LineEnding +
+    '  </Tool1>' + LineEnding +
+    '  <Tool2>' + LineEnding +
+    '    <Title><Value Value="bare"/></Title>' + LineEnding +
+    '    <Filename><Value Value="bare.exe"/></Filename>' + LineEnding +
+    '    <ShowConsole><Value Value="True"/></ShowConsole>' + LineEnding +
+    '    <HideWindow><Value Value="True"/></HideWindow>' + LineEnding +
+    '  </Tool2>' + LineEnding +
+    '</CONFIG>' + LineEnding;
+  Path := WriteSource('exttools.xml', Document);
+  AssertTrue('the bound import succeeds',
+    FController.ImportExternalTools(Path));
+  AssertEquals('both tools land in the list', 2,
+    FController.ExternalToolCount);
+  AssertTrue('the bound import stays silent', FDialogs.Messages.Count = 0);
+  EditorSurface := TFakeTextSurface.Create;
+  EditorSurfaceRef := EditorSurface;
+  OutputSurface := TFakeOutputSurface.Create;
+  OutputSurfaceRef := OutputSurface;
+  Dialogs := TFakeAppDialogs.Create;
+  DialogsRef := Dialogs;
+  Toolchains := TFakeToolchainSource.Create;
+  ToolchainsRef := Toolchains;
+  Processes := TFakeProcessFactory.Create;
+  ProcessesRef := Processes;
+  EditorView := TTyEditorView.Create(EditorSurfaceRef);
+  OutputView := TTyOutputView.Create(OutputSurfaceRef);
+  Next := TAppController.Create(EditorView, OutputView, DialogsRef,
+    ToolchainsRef, ProcessesRef, ProductVersionForTests,
+    PrimaryConfigPathForTests, FakeWorkerPathForTests);
+  try
+    Next.BindTaskSidecar(Sidecar);
+    AssertEquals('the reopen restores both tools', 2,
+      Next.ExternalToolCount);
+    AssertEquals('the name survives the reopen', 'greet',
+      Next.ExternalTools[0].Name);
+    AssertEquals('the executable survives the reopen', 'greet.exe',
+      Next.ExternalTools[0].Executable);
+    AssertEquals('the arguments survive the reopen', 2,
+      Length(Next.ExternalTools[0].Arguments));
+    AssertEquals('the working directory survives the reopen', 'C:\work',
+      Next.ExternalTools[0].WorkingDirectory);
+    AssertEquals('the environment survives the reopen', 2,
+      Length(Next.ExternalTools[0].Environment));
+    AssertEquals('the pair names its variable', 'PATH',
+      Next.ExternalTools[0].Environment[0].Name);
+    AssertEquals('the pair keeps its value', 'C:\bin',
+      Next.ExternalTools[0].Environment[0].Value);
+    AssertEquals('a value keeps its own equals sign', 'B=C',
+      Next.ExternalTools[0].Environment[1].Value);
+    AssertTrue('the detached flag survives the reopen',
+      Next.ExternalTools[0].Detached);
+    AssertEquals('the sparse tool survives the reopen', 'bare',
+      Next.ExternalTools[1].Name);
+    AssertFalse('an owned tool stays owned after the reopen',
+      Next.ExternalTools[1].Detached);
+    AssertEquals('the reopen reports nothing', 0, Dialogs.Messages.Count);
+  finally
+    Next.Free;
+  end;
+end;
+
+function TControllerTests.DeployHookArtifact(out ATarget: TTyDeployTarget;
+  out ADeployedFile: string): TTyArtifact;
+var
+  Destination: string;
+  Outputs: array of string;
+  SourceFile: string;
+begin
+  SourceFile := SourcePath('built-app.exe');
+  WriteBytes(SourceFile, 'fake artifact bytes');
+  Destination := IncludeTrailingPathDelimiter(FTempDir) + 'deploy-target';
+  AssertTrue('the hook target directory is made: ' + Destination,
+    ForceDirectories(Destination));
+  ADeployedFile := IncludeTrailingPathDelimiter(Destination) + 'built-app.exe';
+  SetLength(Outputs, 1);
+  Outputs[0] := SourceFile;
+  Result := NewArtifact('artifact-1', akExecutable, '', '', 'win64',
+    SourceFile, Outputs);
+  ATarget := Default(TTyDeployTarget);
+  ATarget.Name := 'local-copy';
+  ATarget.Environment := 'local';
+  ATarget.DestinationDirectory := Destination;
+  ATarget.Platform := 'win64';
+end;
+
+procedure TControllerTests.DeployPreHookSuccessDeploysTheFile;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Provider: IDeployProvider;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Task := Default(TTyTask);
+  Task.Name := 'stage';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'stage';
+  FController.SetDeployHooks(Hooks);
+  Provider := TTyLocalDeployProvider.Create;
+  FController.AddDeployProvider(Provider);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy starts its pre-hook',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertEquals('only the hook runner exists', 1, FProcesses.CreatedCount);
+  AssertFalse('the pipeline waits for the hook',
+    FileExists(DeployedFile));
+  AssertFalse('a second deploy while pending refuses',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertEquals('the refused deploy spawns nothing', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('hook success lands the deployed file: ' + DeployedFile,
+    FileExists(DeployedFile));
+  AssertTrue('the deploy succeeds', FController.LastDeploySucceeded);
+  AssertEquals('the operation names the artifact', 'artifact-1',
+    FController.LastDeployOperation.ArtifactId);
+end;
+
+procedure TControllerTests.DeployPreHookFailureRefusesWithNothingDeployed;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Provider: IDeployProvider;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Task := Default(TTyTask);
+  Task.Name := 'stage';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'stage';
+  FController.SetDeployHooks(Hooks);
+  Provider := TTyLocalDeployProvider.Create;
+  FController.AddDeployProvider(Provider);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy starts its pre-hook',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertEquals('a failed hook deploys nothing', 1,
+    FProcesses.CreatedCount);
+  AssertFalse('no file lands from the refusal',
+    FileExists(DeployedFile));
+  AssertFalse('the failed hook fails the deploy',
+    FController.LastDeploySucceeded);
+  AssertTrue('the refusal names the hook: ' + FDialogs.Messages.Text,
+    Pos('stage', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.BackgroundPreDeployHookReleasesOnReadyLineWithZeroExits;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Provider: IDeployProvider;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Task := Default(TTyTask);
+  Task.Name := 'serve';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Background := True;
+  Task.Readiness.Pattern := '([^:]+):(\d+):\s+(.*)';
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'serve';
+  FController.SetDeployHooks(Hooks);
+  Provider := TTyLocalDeployProvider.Create;
+  FController.AddDeployProvider(Provider);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy starts its background pre-hook',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  FProcesses.LastRunner.QueueChunk('server:8080: listening on' + #10);
+  FProcesses.LastRunner.QueueChunk('' + #10);
+  FController.Poll;
+  AssertTrue('the ready line lands the deployed file: ' + DeployedFile,
+    FileExists(DeployedFile));
+  AssertTrue('the deploy succeeds', FController.LastDeploySucceeded);
+end;
+
+procedure TControllerTests.UnknownPreDeployHookRefusesWithZeroRunners;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Provider: IDeployProvider;
+  Target: TTyDeployTarget;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'missing';
+  FController.SetDeployHooks(Hooks);
+  Provider := TTyLocalDeployProvider.Create;
+  FController.AddDeployProvider(Provider);
+  FController.SetDeployTarget(Target);
+  AssertFalse('an unknown pre hook refuses',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertEquals('no runner is created', 0, FProcesses.CreatedCount);
+  AssertTrue('the refusal names the hook: ' + FDialogs.Messages.Text,
+    Pos('missing', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.PostDeployHookFailureReportedButResultStands;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Provider: IDeployProvider;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Task := Default(TTyTask);
+  Task.Name := 'announce';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PostDeployTask := 'announce';
+  FController.SetDeployHooks(Hooks);
+  Provider := TTyLocalDeployProvider.Create;
+  FController.AddDeployProvider(Provider);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy launches its pipeline before the post hook',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertEquals('the launch plus the post hook start', 2,
+    FProcesses.CreatedCount);
+  AssertEquals('the post hook runs after the launch', 'task-exe',
+    FProcesses.LastRunner.Spec.Executable);
+  AssertTrue('the pipeline already landed the file: ' + DeployedFile,
+    FileExists(DeployedFile));
+  AssertTrue('the deploy waits for the post hook',
+    not FController.LastDeploySucceeded);
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertTrue('the failed post hook keeps the result',
+    FController.LastDeploySucceeded);
+  AssertTrue('the deployed file still stands: ' + DeployedFile,
+    FileExists(DeployedFile));
+  AssertTrue('the failure is reported: ' + FDialogs.Messages.Text,
+    Pos('announce', FDialogs.Messages.Text) > 0);
+end;
+
+function TControllerTests.DemoEffectCommand(const ACommandId,
+  AParentOpId: string; out AError: string): Boolean;
+begin
+  AError := '';
+  FCommandParentSeen := AParentOpId;
+  WriteSource('effect.txt', 'effect-ran:' + AParentOpId);
+  Result := True;
+end;
+
+function TControllerTests.RefusingEffectCommand(const ACommandId,
+  AParentOpId: string; out AError: string): Boolean;
+begin
+  AError := 'the demo effect refused.';
+  Result := False;
+end;
+
+procedure TControllerTests.CommandTaskRunsRegisteredCommandWithAncestry;
+var
+  ErrorText: string;
+  FirstParent: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'announce-effect';
+  Task.Executable := '';
+  Task.Command := 'demo.effect';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FController.RegisterCommandTask('demo.effect', 'Demo effect',
+    @DemoEffectCommand);
+  AssertTrue('a command task executes its command',
+    FController.RunTask('announce-effect', ErrorText));
+  AssertEquals('no process spawns for a command task', 0,
+    FProcesses.CreatedCount);
+  AssertEquals('the command ran with a real effect',
+    'effect-ran:' + FCommandParentSeen, ReadSource('effect.txt'));
+  AssertTrue('the invocation carries ancestry',
+    FCommandParentSeen <> '');
+  AssertEquals('the ledger records the command', 'demo.effect',
+    FController.LastCommandInvocation.CommandId);
+  AssertEquals('the ledger records the ancestry', FCommandParentSeen,
+    FController.LastCommandInvocation.ParentId);
+  FirstParent := FCommandParentSeen;
+  AssertTrue('a second run executes again',
+    FController.RunTask('announce-effect', ErrorText));
+  AssertTrue('each run mints fresh ancestry',
+    (FCommandParentSeen <> '') and (FCommandParentSeen <> FirstParent));
+end;
+
+procedure TControllerTests.BuildProjectCommandRunsTheRealBuild;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Task := Default(TTyTask);
+  Task.Name := 'ship-it';
+  Task.Executable := '';
+  Task.Command := 'build.project';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the build.project command is registered by default',
+    FController.IsCommandTaskRegistered('build.project'));
+  AssertTrue('a command task runs the real build',
+    FController.RunTask('ship-it', ErrorText));
+  AssertEquals('the real build spawns its compiler', 1,
+    FProcesses.CreatedCount);
+  AssertEquals('the build is building', Ord(aosBuilding),
+    Ord(FController.OperationState));
+end;
+
+procedure TControllerTests.CommandCycleThroughPreBuildHookRefusesWithZeroSpawns;
+var
+  ErrorText: string;
+  Hooks: TTyBuildHooks;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'A';
+  Task.Executable := '';
+  Task.Command := 'build.project';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PreBuildTask := 'A';
+  FController.SetBuildHooks(Hooks);
+  AssertFalse('a hook-closed command loop must not run',
+    FController.RunTask('A', ErrorText));
+  AssertTrue('the refusal names the cycle; ' + ErrorText,
+    Pos('cycle', ErrorText) > 0);
+  AssertTrue('the refusal names the looping task; ' + ErrorText,
+    Pos('A', ErrorText) > 0);
+  AssertEquals('nothing spawns for a command cycle', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.UnknownCommandTaskRefusesNamingTheCommand;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'stray';
+  Task.Executable := '';
+  Task.Command := 'missing.cmd';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertFalse('an unregistered command must not run',
+    FController.RunTask('stray', ErrorText));
+  AssertTrue('the refusal names the command; ' + ErrorText,
+    Pos('missing.cmd', ErrorText) > 0);
+  AssertEquals('nothing spawns for an unknown command', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.PlanExecutesDependenciesFirstInOrder;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  AssertEquals('only the first node spawns', 1, FProcesses.CreatedCount);
+  AssertEquals('the dependency runs first', 'compile-exe',
+    FProcesses.LastRunner.Spec.Executable);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the second node spawns next', 2, FProcesses.CreatedCount);
+  AssertEquals('the middle runs second', 'middle-exe',
+    FProcesses.LastRunner.Spec.Executable);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the target spawns last', 3, FProcesses.CreatedCount);
+  AssertEquals('the target runs last', 'ship-exe',
+    FProcesses.LastRunner.Spec.Executable);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the plan runs three nodes', 3, FController.TaskRunCount);
+  AssertEquals('nothing further spawns', 3, FProcesses.CreatedCount);
+  AssertEquals('a green plan reports nothing', 0, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.PlanFailFastNamesNodeSkipsTheRest;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the middle spawns', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(3);
+  FController.Poll;
+  AssertEquals('nothing spawns after the failure', 2,
+    FProcesses.CreatedCount);
+  AssertEquals('only two nodes ran', 2, FController.TaskRunCount);
+  AssertTrue('the summary names the node: ' + FDialogs.Messages.Text,
+    Pos('middle', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the exit: ' + FDialogs.Messages.Text,
+    Pos('3', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the skipped target: ' +
+    FDialogs.Messages.Text,
+    Pos('ship', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.FailingPlanRunsItsAlwaysRunCleanup;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'notify';
+  Task.Executable := 'notify-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.AlwaysRun := True;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('notify', ErrorText));
+  FProcesses.LastRunner.QueueExit(3);
+  FController.Poll;
+  AssertEquals('the cleanup spawns next', 2, FProcesses.CreatedCount);
+  AssertEquals('the cleanup runs second', 'notify-exe',
+    FProcesses.LastRunner.Spec.Executable);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('nothing spawns after the cleanup', 2,
+    FProcesses.CreatedCount);
+  AssertEquals('both nodes ran', 2, FController.TaskRunCount);
+  AssertTrue('the summary still names the failed node: ' +
+    FDialogs.Messages.Text,
+    Pos('compile', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary still names the exit: ' + FDialogs.Messages.Text,
+    Pos('3', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.FailingPlanSkipsNormalNodesButRunsCleanup;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'notify';
+  Task.Executable := 'notify-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.AlwaysRun := True;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('notify', ErrorText));
+  FProcesses.LastRunner.QueueExit(3);
+  FController.Poll;
+  AssertEquals('the cleanup spawns while the middle never does', 2,
+    FProcesses.CreatedCount);
+  AssertEquals('the cleanup runs second', 'notify-exe',
+    FProcesses.LastRunner.Spec.Executable);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('only two nodes ran', 2, FController.TaskRunCount);
+  AssertTrue('the summary names the failed node: ' + FDialogs.Messages.Text,
+    Pos('compile', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the skipped middle: ' +
+    FDialogs.Messages.Text,
+    Pos('middle', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.GreenPlanWithCleanupReportsNothing;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'notify';
+  Task.Executable := 'notify-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.AlwaysRun := True;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('notify', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the cleanup spawns next', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the plan runs two nodes', 2, FController.TaskRunCount);
+  AssertEquals('a green plan reports nothing', 0, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.FailingPlanRunsItsIndependentBranch;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'side';
+  Task.Executable := 'side-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.ContinueIndependent := True;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 2);
+  Task.DependsOn[0] := 'middle';
+  Task.DependsOn[1] := 'side';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  FProcesses.LastRunner.QueueExit(3);
+  FController.Poll;
+  AssertEquals('the branch spawns while the dependent never does', 2,
+    FProcesses.CreatedCount);
+  AssertEquals('the branch runs second', 'side-exe',
+    FProcesses.LastRunner.Spec.Executable);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('only two nodes ran', 2, FController.TaskRunCount);
+  AssertTrue('the summary names the failed node: ' + FDialogs.Messages.Text,
+    Pos('compile', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the exit: ' + FDialogs.Messages.Text,
+    Pos('3', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the skipped dependent: ' +
+    FDialogs.Messages.Text,
+    Pos('middle', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the skipped entry: ' +
+    FDialogs.Messages.Text,
+    Pos('ship', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.FailingPlanSkipsFlaggedDependents;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.ContinueIndependent := True;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  FProcesses.LastRunner.QueueExit(3);
+  FController.Poll;
+  AssertEquals('no branch spawns after the failure', 1,
+    FProcesses.CreatedCount);
+  AssertEquals('only the failed node ran', 1, FController.TaskRunCount);
+  AssertTrue('the summary names the failed node: ' + FDialogs.Messages.Text,
+    Pos('compile', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the exit: ' + FDialogs.Messages.Text,
+    Pos('3', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the skipped dependent: ' +
+    FDialogs.Messages.Text,
+    Pos('middle', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the skipped entry: ' +
+    FDialogs.Messages.Text,
+    Pos('ship', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.GreenPlanWithIndependentReportsNothing;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'side';
+  Task.Executable := 'side-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.ContinueIndependent := True;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('side', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the branch spawns next', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the plan runs two nodes', 2, FController.TaskRunCount);
+  AssertEquals('a green plan reports nothing', 0, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.PlanStopAbandonsLaterNodesAsCancelled;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the middle runs', 2, FProcesses.CreatedCount);
+  AssertTrue('the running plan stops', FController.Stop);
+  FController.Poll;
+  AssertEquals('nothing spawns after the stop', 2,
+    FProcesses.CreatedCount);
+  AssertTrue('the summary names the cancellation: ' +
+    FDialogs.Messages.Text,
+    Pos('cancelled', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the plan: ' + FDialogs.Messages.Text,
+    Pos('ship', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.PlanLaterLaunchFailureNamesTheNode;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the middle spawns', 2, FProcesses.CreatedCount);
+  FProcesses.FailEveryStart('the launcher is gone');
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the earlier nodes stand', 2, FController.TaskRunCount);
+  AssertTrue('the refusal names the node: ' + FDialogs.Messages.Text,
+    Pos('ship', FDialogs.Messages.Text) > 0);
+  AssertTrue('the refusal names the launch failure: ' +
+    FDialogs.Messages.Text,
+    Pos('the launcher is gone', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.PlanCommandFailureFailsThePlanNamingTheNode;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'announce';
+  Task.Executable := '';
+  Task.Command := 'demo.effect';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'announce';
+  FController.AddTask(Task);
+  FController.RegisterCommandTask('demo.effect', 'Demo effect',
+    @RefusingEffectCommand);
+  AssertFalse('a refused command node fails the plan',
+    FController.RunTask('ship', ErrorText));
+  AssertTrue('the refusal names the cause; ' + ErrorText,
+    Pos('the demo effect refused.', ErrorText) > 0);
+  AssertEquals('the target never spawns', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.PlanExecutesCommandNodeInlineAtItsPosition;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'announce';
+  Task.Executable := '';
+  Task.Command := 'demo.effect';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'announce';
+  FController.AddTask(Task);
+  FController.RegisterCommandTask('demo.effect', 'Demo effect',
+    @DemoEffectCommand);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  AssertTrue('the command node executes inline',
+    FileExists(SourcePath('effect.txt')));
+  AssertEquals('only the process target spawns', 1,
+    FProcesses.CreatedCount);
+  AssertEquals('the target runs after its command dep', 'ship-exe',
+    FProcesses.LastRunner.Spec.Executable);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('a command node is no task run', 1, FController.TaskRunCount);
+  AssertEquals('nothing further spawns', 1, FProcesses.CreatedCount);
+  AssertEquals('a green mixed plan reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.OverlappingRunTaskRefusesNamingTheRunningPlan;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'other';
+  Task.Executable := 'other-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Inputs, 1);
+  Task.Inputs[0].Name := 'mode';
+  Task.Inputs[0].Kind := tikText;
+  Task.Inputs[0].Prompt := 'Other mode';
+  Task.Inputs[0].Required := True;
+  FController.AddTask(Task);
+  AssertTrue('the first plan starts', FController.RunTask('ship',
+    ErrorText));
+  AssertEquals('the first node spawns', 1, FProcesses.CreatedCount);
+  AssertFalse('an overlapping plan refuses',
+    FController.RunTask('other', ErrorText));
+  AssertTrue('the refusal names the running plan; ' + ErrorText,
+    Pos('ship', ErrorText) > 0);
+  AssertEquals('the overlap spawns nothing', 1, FProcesses.CreatedCount);
+  AssertEquals('the overlap prompts nothing', 0, FDialogs.InputPrompts);
+  AssertTrue('the refusal is reported',
+    Pos('ship', FDialogs.Messages.Text) > 0);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the first plan still completes', 2,
+    FProcesses.CreatedCount);
+  AssertEquals('a completed first plan reports nothing more', 1,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.OverlappingRefusalMatchesTheRerunShape;
+var
+  OverlapError: string;
+  RerunError: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', OverlapError));
+  AssertFalse('an overlapping plan refuses',
+    FController.RunTask('compile', OverlapError));
+  AssertFalse('a rerun during the same plan refuses',
+    FController.RerunTask('compile', RerunError));
+  AssertEquals('the overlap reuses the rerun shape', RerunError,
+    OverlapError);
+  AssertEquals('the shared shape names the plan',
+    'A task plan is already running: ship.', OverlapError);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.ResourceConflictRefusesBeforeFirstSpawn;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DeclaredResources, 1);
+  Task.DeclaredResources[0] := 'port:8080';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  SetLength(Task.DeclaredResources, 1);
+  Task.DeclaredResources[0] := 'port:8080';
+  FController.AddTask(Task);
+  AssertFalse('a conflicting plan refuses',
+    FController.RunTask('ship', ErrorText));
+  AssertTrue('the refusal names the resource; ' + ErrorText,
+    Pos('port:8080', ErrorText) > 0);
+  AssertTrue('the refusal names the first task; ' + ErrorText,
+    Pos('compile', ErrorText) > 0);
+  AssertTrue('the refusal names the second task; ' + ErrorText,
+    Pos('ship', ErrorText) > 0);
+  AssertEquals('the conflict spawns nothing', 0, FProcesses.CreatedCount);
+  AssertTrue('the refusal is reported',
+    Pos('port:8080', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.UnsupportedTaskRefusesBeforeFirstSpawn;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'ghost';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertFalse('an unsupported plan refuses',
+    FController.RunTask('ghost', ErrorText));
+  AssertTrue('the refusal names the task; ' + ErrorText,
+    Pos('ghost', ErrorText) > 0);
+  AssertTrue('the refusal names the cause; ' + ErrorText,
+    Pos('unsupported', ErrorText) > 0);
+  AssertEquals('the unsupported plan spawns nothing', 0,
+    FProcesses.CreatedCount);
+  AssertTrue('the refusal is reported',
+    Pos('ghost', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.WorkspaceRootStoredAtBindTimeIsExact;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  Sidecar: string;
+  Task: TTyTask;
+begin
+  Sidecar := SourcePath('.tyfpcode' + PathDelim + 'tasks.json');
+  FController.BindTaskSidecar(Sidecar);
+  Task := Default(TTyTask);
+  Task.Name := 'ctx';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '${workspaceFolder}';
+  FController.AddTask(Task);
+  AssertTrue('the preview resolves: ' + ErrorText,
+    FController.PreviewTaskPlan('ctx', Preview, ErrorText));
+  AssertEquals('the stored root is the sidecar directory',
+    IncludeTrailingPathDelimiter(FTempDir) + '.tyfpcode',
+    Preview.WorkingDirectory);
+  AssertEquals('the preview spawns nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.UnboundWorkspaceFolderExpandsEmpty;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'ctx';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '[${workspaceFolder}]';
+  FController.AddTask(Task);
+  AssertTrue('the preview resolves: ' + ErrorText,
+    FController.PreviewTaskPlan('ctx', Preview, ErrorText));
+  AssertEquals('no bound sidecar means no folder', '[]',
+    Preview.WorkingDirectory);
+end;
+
+procedure TControllerTests.RebindingMovesTheWorkspaceRoot;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  Task: TTyTask;
+begin
+  FController.BindTaskSidecar(
+    SourcePath('.tyfpcode' + PathDelim + 'tasks.json'));
+  FController.BindTaskSidecar(SourcePath('other' + PathDelim + 'deep' +
+    PathDelim + 'tasks.json'));
+  Task := Default(TTyTask);
+  Task.Name := 'ctx';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '${workspaceFolder}';
+  FController.AddTask(Task);
+  AssertTrue('the preview resolves: ' + ErrorText,
+    FController.PreviewTaskPlan('ctx', Preview, ErrorText));
+  AssertEquals('the root follows the latest bind',
+    IncludeTrailingPathDelimiter(FTempDir) + 'other' + PathDelim + 'deep',
+    Preview.WorkingDirectory);
+end;
+
+procedure TControllerTests.PlanCompletionRecordsPerNodeLastResults;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('one entry per node', 3, FController.HistoryCount);
+  AssertTrue('the dependency result is found',
+    FController.LastTaskResultFor('compile', Entry));
+  AssertEquals('the dependency exit is kept', 0, Entry.ExitCode);
+  AssertEquals('the dependency outcome is kept', Ord(ttoCompleted),
+    Ord(Entry.Outcome));
+  AssertEquals('the entry carries the plan', 3, Length(Entry.PlanNames));
+  AssertEquals('the plan runs dependencies first', 'compile',
+    Entry.PlanNames[0]);
+  AssertTrue('the entry carries a start time', Entry.StartedAt > 0);
+  AssertTrue('the entry carries ordered times',
+    Entry.FinishedAt >= Entry.StartedAt);
+  AssertTrue('the target result is found',
+    FController.LastTaskResultFor('ship', Entry));
+  AssertEquals('a green plan reports nothing', 0, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.FailedPlanRecordsFailedOutcomeSkippingTheRest;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(3);
+  FController.Poll;
+  AssertEquals('only executed nodes record', 2, FController.HistoryCount);
+  AssertTrue('the failed result is found',
+    FController.LastTaskResultFor('middle', Entry));
+  AssertEquals('the failed exit is kept', 3, Entry.ExitCode);
+  AssertEquals('the failed outcome is kept', Ord(ttoFailed),
+    Ord(Entry.Outcome));
+  AssertFalse('a skipped node records nothing',
+    FController.LastTaskResultFor('ship', Entry));
+end;
+
+procedure TControllerTests.StoppedPlanRecordsCancelledOutcome;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the running plan stops', FController.Stop);
+  FController.Poll;
+  AssertTrue('the stopped result is found',
+    FController.LastTaskResultFor('middle', Entry));
+  AssertEquals('the stopped outcome is kept', Ord(ttoCancelled),
+    Ord(Entry.Outcome));
+  AssertFalse('a cancelled-behind node records nothing',
+    FController.LastTaskResultFor('ship', Entry));
+end;
+
+procedure TControllerTests.SecretNeverReachesHistory;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Seen: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Environment, 1);
+  Task.Environment[0].Name := 'DEPLOY_TOKEN';
+  Task.Environment[0].Value := 'token-secret-77';
+  Task.Environment[0].Secret := True;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('deploy', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('one entry lands', 1, FController.HistoryCount);
+  Entry := FController.HistoryEntry[0];
+  Seen := Entry.TaskName + Entry.PlanNames[0] + IntToStr(Entry.ExitCode);
+  AssertTrue('the secret value reaches no recorded field',
+    Pos('token-secret-77', Seen) = 0);
+end;
+
+procedure TControllerTests.RefusedNodeRecordsRefusedWithZeroTimes;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FProcesses.FailEveryStart('the launcher is gone');
+  AssertFalse('a refused start fails the run',
+    FController.RunTask('build', ErrorText));
+  FProcesses.FailEveryStart('');
+  AssertEquals('the refusal records', 1, FController.HistoryCount);
+  AssertTrue('the refused result is found',
+    FController.LastTaskResultFor('build', Entry));
+  AssertEquals('the refused outcome is kept', Ord(ttoRefused),
+    Ord(Entry.Outcome));
+  AssertEquals('a refused node never started', 0, Entry.StartedAt);
+  AssertEquals('a refused node never finished', 0, Entry.FinishedAt);
+end;
+
+procedure TControllerTests.RerunRefusesWithoutRecordedRun;
+var
+  ErrorText: string;
+begin
+  AssertFalse('a rerun without a record refuses',
+    FController.RerunTask('never', ErrorText));
+  AssertTrue('the refusal names the task; ' + ErrorText,
+    Pos('never', ErrorText) > 0);
+  AssertEquals('nothing spawns for an unrecorded rerun', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.RerunRefusesWhilePlanActive;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  AssertFalse('a rerun during an active plan refuses',
+    FController.RerunTask('compile', ErrorText));
+  AssertTrue('the refusal names the active plan; ' + ErrorText,
+    Pos('ship', ErrorText) > 0);
+  AssertEquals('the active plan keeps its single spawn', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.RerunReexecutesResolvedPlan;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the recorded plan reruns',
+    FController.RerunTask('ship', ErrorText));
+  AssertEquals('the rerun spawns its first node', 4,
+    FProcesses.CreatedCount);
+  AssertEquals('the rerun starts dependencies first', 'compile-exe',
+    FProcesses.LastRunner.Spec.Executable);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('both executions record', 6, FController.HistoryCount);
+  AssertEquals('a green rerun reports nothing', 0, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.RerunRefusesWhenDefinitionDrifted;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'changed-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  AssertTrue('the redefine lands', FController.RedefineTask(Task));
+  AssertFalse('the drifted rerun refuses',
+    FController.RerunTask('ship', ErrorText));
+  AssertTrue('the refusal names the drifted plan: ' + ErrorText,
+    Pos('ship', ErrorText) > 0);
+  AssertEquals('the drifted rerun spawns nothing', 3,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.RerunRefusesWhenDependencyEdgesDrifted;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts', FController.RunTask('ship', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  AssertTrue('the redefine lands', FController.RedefineTask(Task));
+  AssertFalse('the edge-drifted rerun refuses',
+    FController.RerunTask('ship', ErrorText));
+  AssertTrue('the refusal names the drifted plan: ' + ErrorText,
+    Pos('ship', ErrorText) > 0);
+  AssertEquals('the edge-drifted rerun spawns nothing', 3,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.RunDefaultTaskInGroupExecutesSingleDefault;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Group := 'build';
+  Task.DefaultInGroup := True;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'other';
+  Task.Executable := 'other-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Group := 'build';
+  FController.AddTask(Task);
+  AssertTrue('the group default starts',
+    FController.RunDefaultTaskInGroup('build', ErrorText));
+  AssertEquals('the default plan spawns its node', 1,
+    FProcesses.CreatedCount);
+  AssertEquals('the default node runs first', 'compile-exe',
+    FProcesses.LastRunner.Spec.Executable);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('a green group default reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.RunDefaultTaskInGroupRefusesEmptyNamingGroup;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'other';
+  Task.Executable := 'other-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Group := 'other-group';
+  FController.AddTask(Task);
+  AssertFalse('a group without a default refuses',
+    FController.RunDefaultTaskInGroup('build', ErrorText));
+  AssertTrue('the refusal names the group: ' + ErrorText,
+    Pos('build', ErrorText) > 0);
+  AssertEquals('the empty group spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.RunDefaultTaskInGroupRefusesConflictNamingBoth;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'alpha';
+  Task.Executable := 'alpha-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Group := 'build';
+  Task.DefaultInGroup := True;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'beta';
+  Task.Executable := 'beta-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Group := 'build';
+  Task.DefaultInGroup := True;
+  FController.AddTask(Task);
+  AssertFalse('a twice-claimed group refuses',
+    FController.RunDefaultTaskInGroup('build', ErrorText));
+  AssertTrue('the refusal names the group: ' + ErrorText,
+    Pos('build', ErrorText) > 0);
+  AssertTrue('the refusal names the first claimant: ' + ErrorText,
+    Pos('alpha', ErrorText) > 0);
+  AssertTrue('the refusal names the second claimant: ' + ErrorText,
+    Pos('beta', ErrorText) > 0);
+  AssertEquals('the conflict spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.GroupMembersListInDeclarationOrder;
+var
+  Members: TTyTaskArray;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Group := 'build';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'link';
+  Task.Executable := 'link-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Group := 'build';
+  Task.DefaultInGroup := True;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'spec';
+  Task.Executable := 'spec-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Group := 'test';
+  FController.AddTask(Task);
+  Members := FController.TasksInGroup('build');
+  AssertEquals('the named group lists its two members', 2,
+    Length(Members));
+  AssertEquals('members keep declaration order', 'compile',
+    Members[0].Name);
+  AssertEquals('members keep declaration order', 'link',
+    Members[1].Name);
+  AssertTrue('the default flag survives the query',
+    Members[1].DefaultInGroup);
+  AssertEquals('a group query spawns nothing', 0,
+    FProcesses.CreatedCount);
+  AssertEquals('a group query reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.UnknownGroupListsNothing;
+var
+  Members: TTyTaskArray;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Group := 'build';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'plain';
+  Task.Executable := 'plain-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Members := FController.TasksInGroup('ghost-group');
+  AssertEquals('an unknown group lists nothing', 0, Length(Members));
+  Members := FController.TasksInGroup('');
+  AssertEquals('an empty group name lists nothing', 0, Length(Members));
+  AssertEquals('an unknown group query spawns nothing', 0,
+    FProcesses.CreatedCount);
+  AssertEquals('an unknown group query reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.DeclaredGroupsListFirstSeenSkippingEmpties;
+var
+  Counts: TTyTaskCountArray;
+  Groups: TTyTaskNameArray;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Group := 'build';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'plain';
+  Task.Executable := 'plain-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'link';
+  Task.Executable := 'link-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Group := 'build';
+  Task.DefaultInGroup := True;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'spec';
+  Task.Executable := 'spec-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Group := 'test';
+  FController.AddTask(Task);
+  FController.DeclaredTaskGroups(Groups, Counts);
+  AssertEquals('two declared groups skip the empty one', 2,
+    Length(Groups));
+  AssertEquals('groups keep first-seen order', 'build', Groups[0]);
+  AssertEquals('groups keep first-seen order', 'test', Groups[1]);
+  AssertEquals('two groups carry two counts', 2, Length(Counts));
+  AssertEquals('the build group counts its members', 2, Counts[0]);
+  AssertEquals('the test group counts its members', 1, Counts[1]);
+  AssertEquals('a groups query spawns nothing', 0,
+    FProcesses.CreatedCount);
+  AssertEquals('a groups query reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.AttachedUserToolRunsWithHistoryAndZeroDialogs;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Tool: TTyExternalTool;
+begin
+  Tool := Default(TTyExternalTool);
+  Tool.Name := 'linter';
+  Tool.Origin := ttoUser;
+  Tool.Executable := 'linter-exe';
+  Tool.WorkingDirectory := FTempDir;
+  FController.AddExternalTool(Tool);
+  AssertTrue('the attached tool starts: ' + ErrorText,
+    FController.RunExternalTool('linter', ErrorText));
+  AssertEquals('the tool run spawns', 1, FProcesses.CreatedCount);
+  AssertEquals('a user tool prompts nothing', 0, FDialogs.TrustPrompts);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the tool run lands history',
+    FController.LastTaskResultFor('linter', Entry));
+  AssertEquals('the tool exit is kept', 0, Entry.ExitCode);
+  AssertEquals('a tool run reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.AttachedSharedToolPromptsTrustBeforeSpawning;
+var
+  ErrorText: string;
+  Tool: TTyExternalTool;
+begin
+  Tool := Default(TTyExternalTool);
+  Tool.Name := 'shared-linter';
+  Tool.Origin := ttoWorkspace;
+  Tool.Executable := 'linter-exe';
+  Tool.WorkingDirectory := FTempDir;
+  FController.AddExternalTool(Tool);
+  FDialogs.AllowTaskTrust('shared-linter');
+  AssertTrue('the trusted tool starts: ' + ErrorText,
+    FController.RunExternalTool('shared-linter', ErrorText));
+  AssertEquals('the first run prompts once', 1, FDialogs.TrustPrompts);
+  AssertTrue('the prompt names the executable',
+    Pos('linter-exe', FDialogs.TrustLedger.Text) > 0);
+  AssertEquals('the allowed tool spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.UnknownToolRefusesNamingItWithZeroSpawns;
+var
+  ErrorText: string;
+  Tool: TTyExternalTool;
+begin
+  Tool := Default(TTyExternalTool);
+  Tool.Name := 'linter';
+  Tool.Executable := 'linter-exe';
+  Tool.WorkingDirectory := FTempDir;
+  FController.AddExternalTool(Tool);
+  AssertFalse('an unknown tool refuses',
+    FController.RunExternalTool('ghost-tool', ErrorText));
+  AssertTrue('the refusal names the tool: ' + ErrorText,
+    Pos('ghost-tool', ErrorText) > 0);
+  AssertEquals('an unknown tool spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.ToolRunWhilePlanActiveRefusesNamingPlan;
+var
+  ErrorText: string;
+  Task: TTyTask;
+  Tool: TTyExternalTool;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Tool := Default(TTyExternalTool);
+  Tool.Name := 'linter';
+  Tool.Executable := 'linter-exe';
+  Tool.WorkingDirectory := FTempDir;
+  FController.AddExternalTool(Tool);
+  AssertTrue('the manual run starts: ' + ErrorText,
+    FController.RunTask('morning', ErrorText));
+  AssertEquals('the manual run spawns', 1, FProcesses.CreatedCount);
+  AssertFalse('a tool beside an active plan must not start',
+    FController.RunExternalTool('linter', ErrorText));
+  AssertTrue('the refusal names the running plan: ' + ErrorText,
+    Pos('morning', ErrorText) > 0);
+  AssertEquals('the refusal spawns nothing more', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.DetachedToolRefusesWithDisclaimerAndZeroSpawns;
+var
+  ErrorText: string;
+  Tool: TTyExternalTool;
+begin
+  Tool := Default(TTyExternalTool);
+  Tool.Name := 'viewer';
+  Tool.Executable := 'viewer-exe';
+  Tool.WorkingDirectory := FTempDir;
+  Tool.Detached := True;
+  FController.AddExternalTool(Tool);
+  AssertFalse('a detached tool refuses',
+    FController.RunExternalTool('viewer', ErrorText));
+  AssertTrue('the refusal carries the disclaimer: ' + ErrorText,
+    Pos('detached', ErrorText) > 0);
+  AssertEquals('a detached tool spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.CrashLedgerSeededWithLivePidReportsByNameAndClears;
+var
+  Entries: TTyTaskCrashEntries;
+  Ledger: TTyTaskCrashLedger;
+  LedgerPath: string;
+  Sidecar: string;
+begin
+  Sidecar := SourcePath('.tyfpcode' + PathDelim + 'tasks.json');
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(ExtractFileDir(Sidecar)));
+  WriteSource('.tyfpcode' + PathDelim + 'tasks.json',
+    '{"tasks":[]}');
+  LedgerPath := TaskCrashLedgerPath(Sidecar);
+  Ledger := TTyTaskCrashLedger.Create(LedgerPath);
+  try
+    Ledger.NoteRunning('survivor', GetProcessID);
+  finally
+    Ledger.Free;
+  end;
+  FController.BindTaskSidecar(Sidecar);
+  AssertTrue('the seeded ledger reports its survivor: ' +
+    FDialogs.Messages.Text,
+    Pos('survivor', FDialogs.Messages.Text) > 0);
+  AssertTrue('the report names the crash: ' + FDialogs.Messages.Text,
+    Pos('crash', FDialogs.Messages.Text) > 0);
+  Ledger := TTyTaskCrashLedger.Create(LedgerPath);
+  try
+    AssertFalse('the reported ledger loads clean',
+      Ledger.LoadUnclean(Entries));
+  finally
+    Ledger.Free;
+  end;
+  AssertEquals('a reported ledger binds no plan', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.CrashLedgerAllDeadPrunesSilently;
+var
+  Entries: TTyTaskCrashEntries;
+  Ledger: TTyTaskCrashLedger;
+  LedgerPath: string;
+  Sidecar: string;
+begin
+  Sidecar := SourcePath('.tyfpcode' + PathDelim + 'tasks.json');
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(ExtractFileDir(Sidecar)));
+  WriteSource('.tyfpcode' + PathDelim + 'tasks.json',
+    '{"tasks":[]}');
+  LedgerPath := TaskCrashLedgerPath(Sidecar);
+  Ledger := TTyTaskCrashLedger.Create(LedgerPath);
+  try
+    Ledger.NoteRunning('ghost', 1);
+  finally
+    Ledger.Free;
+  end;
+  FController.BindTaskSidecar(Sidecar);
+  AssertEquals('a fully dead ledger reports nothing', 0,
+    FDialogs.Messages.Count);
+  Ledger := TTyTaskCrashLedger.Create(LedgerPath);
+  try
+    AssertFalse('a pruned ledger loads clean',
+      Ledger.LoadUnclean(Entries));
+  finally
+    Ledger.Free;
+  end;
+end;
+
+procedure TControllerTests.CrashLedgerMissingBindsSilently;
+var
+  Sidecar: string;
+begin
+  Sidecar := SourcePath('.tyfpcode' + PathDelim + 'tasks.json');
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(ExtractFileDir(Sidecar)));
+  WriteSource('.tyfpcode' + PathDelim + 'tasks.json',
+    '{"tasks":[]}');
+  FController.BindTaskSidecar(Sidecar);
+  AssertEquals('a missing ledger reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.CrashPlanStartNotesAndPlanEndForgets;
+var
+  Entries: TTyTaskCrashEntries;
+  ErrorText: string;
+  Ledger: TTyTaskCrashLedger;
+  LedgerPath: string;
+  Sidecar: string;
+  Task: TTyTask;
+begin
+  Sidecar := SourcePath('.tyfpcode' + PathDelim + 'tasks.json');
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(ExtractFileDir(Sidecar)));
+  WriteSource('.tyfpcode' + PathDelim + 'tasks.json',
+    '{"tasks":[]}');
+  FController.BindTaskSidecar(Sidecar);
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the manual run starts: ' + ErrorText,
+    FController.RunTask('morning', ErrorText));
+  LedgerPath := TaskCrashLedgerPath(Sidecar);
+  Ledger := TTyTaskCrashLedger.Create(LedgerPath);
+  try
+    AssertTrue('a started plan notes its pid',
+      Ledger.LoadUnclean(Entries));
+    AssertEquals('one plan is noted', 1, Length(Entries));
+    AssertEquals('the noted plan keeps its name', 'morning',
+      Entries[0].Name);
+  finally
+    Ledger.Free;
+  end;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  Ledger := TTyTaskCrashLedger.Create(LedgerPath);
+  try
+    AssertFalse('a finished plan forgets its pid',
+      Ledger.LoadUnclean(Entries));
+  finally
+    Ledger.Free;
+  end;
+end;
+
+procedure TControllerTests.TimedOutNodeSummaryNamesTheReadinessCause;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'serve';
+  Task.Executable := 'serve-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Background := True;
+  Task.Readiness.Pattern := 'ready on ([0-9]+)';
+  Task.Readiness.TimeoutMs := 100;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'serve';
+  FController.AddTask(Task);
+  AssertTrue('the degraded plan latches: ' + ErrorText,
+    FController.RunDegradedTaskForTest('serve', 'timeout', ErrorText));
+  AssertTrue('the summary names the degraded node: ' +
+    FDialogs.Messages.Text,
+    Pos('serve', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the readout: ' +
+    FDialogs.Messages.Text,
+    Pos('exit 0', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the readiness cause: ' +
+    FDialogs.Messages.Text,
+    Pos('(ready timeout)', FDialogs.Messages.Text) > 0);
+  AssertEquals('a latched plan spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.LatchedCleanupTailKeepsTheReadinessCause;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'serve';
+  Task.Executable := 'serve-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Background := True;
+  Task.Readiness.Pattern := 'ready on ([0-9]+)';
+  Task.Readiness.TimeoutMs := 100;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'cleanup';
+  Task.Executable := 'notify-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.AlwaysRun := True;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'serve';
+  FController.AddTask(Task);
+  AssertTrue('the degraded plan latches: ' + ErrorText,
+    FController.RunDegradedTaskForTest('cleanup', 'timeout', ErrorText));
+  AssertTrue('the tail still names the latched fail name: ' +
+    FDialogs.Messages.Text,
+    Pos('cleanup', FDialogs.Messages.Text) > 0);
+  AssertTrue('the tail keeps the readiness cause: ' +
+    FDialogs.Messages.Text,
+    Pos('(ready timeout)', FDialogs.Messages.Text) > 0);
+  AssertEquals('a latched plan spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.LatchSkipsAnEmptyReadinessCause;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'serve';
+  Task.Executable := 'serve-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Background := True;
+  FController.AddTask(Task);
+  AssertFalse('an empty cause latches nothing',
+    FController.RunDegradedTaskForTest('serve', '', ErrorText));
+  AssertTrue('the empty cause names the plan: ' + ErrorText,
+    Pos('serve', ErrorText) > 0);
+  AssertEquals('an empty cause starts no latch', '',
+    FController.FailureLatchForTest);
+end;
+
+procedure TControllerTests.PlainFailureSummaryCarriesNoReadinessCause;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('middle', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the middle spawns', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(3);
+  FController.Poll;
+  AssertTrue('the summary names the degraded node: ' +
+    FDialogs.Messages.Text,
+    Pos('middle', FDialogs.Messages.Text) > 0);
+  AssertEquals('a plain failure names no readiness cause', 0,
+    Pos('ready', FDialogs.Messages.Text));
+end;
+
+procedure TControllerTests.DisjointPairSpawnsTogetherWithZeroExits;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'alpha';
+  Task.Executable := 'alpha-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'beta';
+  Task.Executable := 'beta-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 2);
+  Task.DependsOn[0] := 'alpha';
+  Task.DependsOn[1] := 'beta';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('ship', ErrorText));
+  FController.Poll;
+  AssertEquals('both disjoint siblings spawn together', 2,
+    FProcesses.CreatedCount);
+  AssertEquals('the first sibling keeps plan order', 'alpha-exe',
+    FProcesses.RunnerAt(0).Spec.Executable);
+  AssertEquals('the second sibling keeps plan order', 'beta-exe',
+    FProcesses.RunnerAt(1).Spec.Executable);
+end;
+
+procedure TControllerTests.ParallelPairCompletesWithTwoHistoryEntries;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'alpha';
+  Task.Executable := 'alpha-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'beta';
+  Task.Executable := 'beta-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 2);
+  Task.DependsOn[0] := 'alpha';
+  Task.DependsOn[1] := 'beta';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('ship', ErrorText));
+  FController.Poll;
+  FProcesses.RunnerAt(0).QueueExit(0);
+  FController.Poll;
+  AssertEquals('the dependent waits for both siblings', 2,
+    FProcesses.CreatedCount);
+  FProcesses.RunnerAt(1).QueueExit(0);
+  FController.Poll;
+  AssertEquals('the dependent spawns after the join', 3,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('all three nodes ran', 3, FController.TaskRunCount);
+  AssertTrue('the first sibling lands history',
+    FController.LastTaskResultFor('alpha', Entry));
+  AssertEquals('the first sibling exit is kept', 0, Entry.ExitCode);
+  AssertTrue('the second sibling lands history',
+    FController.LastTaskResultFor('beta', Entry));
+  AssertEquals('the second sibling exit is kept', 0, Entry.ExitCode);
+  AssertTrue('the dependent lands history',
+    FController.LastTaskResultFor('ship', Entry));
+end;
+
+procedure TControllerTests.FailingSiblingStopsTheOtherAndSummarizes;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'alpha';
+  Task.Executable := 'alpha-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'beta';
+  Task.Executable := 'beta-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 2);
+  Task.DependsOn[0] := 'alpha';
+  Task.DependsOn[1] := 'beta';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('ship', ErrorText));
+  FController.Poll;
+  FProcesses.RunnerAt(0).QueueExit(3);
+  FController.Poll;
+  AssertEquals('the failing sibling stops the other', 1,
+    FProcesses.RunnerAt(1).StopRequests);
+  AssertTrue('the summary names the failed node: ' +
+    FDialogs.Messages.Text,
+    Pos('alpha', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the exit: ' + FDialogs.Messages.Text,
+    Pos('3', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the skipped target: ' +
+    FDialogs.Messages.Text,
+    Pos('ship', FDialogs.Messages.Text) > 0);
+  FProcesses.RunnerAt(1).QueueExit(0);
+  FController.Poll;
+  AssertTrue('the stopped sibling lands history',
+    FController.LastTaskResultFor('beta', Entry));
+  AssertEquals('the stopped sibling records cancelled',
+    Ord(ttoCancelled), Ord(Entry.Outcome));
+end;
+
+procedure TControllerTests.EdgedChainStaysSequential;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'compile-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'middle';
+  Task.Executable := 'middle-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'middle';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('ship', ErrorText));
+  FController.Poll;
+  AssertEquals('only the head spawns first', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the middle spawns second', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the ship spawns last', 3, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('all three nodes ran', 3, FController.TaskRunCount);
+end;
+
+procedure TControllerTests.ForkBranchesSpawnTogetherAfterRoot;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'base';
+  Task.Executable := 'base-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'left';
+  Task.Executable := 'left-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'base';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'right';
+  Task.Executable := 'right-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'base';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 2);
+  Task.DependsOn[0] := 'left';
+  Task.DependsOn[1] := 'right';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('ship', ErrorText));
+  FController.Poll;
+  AssertEquals('only the root spawns first', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('both branches spawn together', 3,
+    FProcesses.CreatedCount);
+  AssertEquals('the first branch keeps plan order', 'left-exe',
+    FProcesses.RunnerAt(1).Spec.Executable);
+  AssertEquals('the second branch keeps plan order', 'right-exe',
+    FProcesses.RunnerAt(2).Spec.Executable);
+  FProcesses.RunnerAt(1).QueueExit(0);
+  FController.Poll;
+  AssertEquals('the join waits for both branches', 3,
+    FProcesses.CreatedCount);
+  FProcesses.RunnerAt(2).QueueExit(0);
+  FController.Poll;
+  AssertEquals('the join spawns after both branches', 4,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('all four nodes ran', 4, FController.TaskRunCount);
+  AssertTrue('the root lands history',
+    FController.LastTaskResultFor('base', Entry));
+  AssertEquals('the root exit is kept', 0, Entry.ExitCode);
+  AssertTrue('the first branch lands history',
+    FController.LastTaskResultFor('left', Entry));
+  AssertEquals('the first branch exit is kept', 0, Entry.ExitCode);
+  AssertTrue('the second branch lands history',
+    FController.LastTaskResultFor('right', Entry));
+  AssertEquals('the second branch exit is kept', 0, Entry.ExitCode);
+  AssertTrue('the join lands history',
+    FController.LastTaskResultFor('ship', Entry));
+end;
+
+procedure TControllerTests.ForkFailingBranchStopsSiblingAndSummarizes;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'base';
+  Task.Executable := 'base-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'left';
+  Task.Executable := 'left-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'base';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'right';
+  Task.Executable := 'right-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'base';
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 2);
+  Task.DependsOn[0] := 'left';
+  Task.DependsOn[1] := 'right';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('ship', ErrorText));
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('both branches spawn together', 3,
+    FProcesses.CreatedCount);
+  FProcesses.RunnerAt(1).QueueExit(5);
+  FController.Poll;
+  AssertEquals('the failing branch stops the other', 1,
+    FProcesses.RunnerAt(2).StopRequests);
+  AssertTrue('the summary names the failed branch: ' +
+    FDialogs.Messages.Text,
+    Pos('left', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the exit: ' + FDialogs.Messages.Text,
+    Pos('5', FDialogs.Messages.Text) > 0);
+  AssertTrue('the summary names the skipped join: ' +
+    FDialogs.Messages.Text,
+    Pos('ship', FDialogs.Messages.Text) > 0);
+  FProcesses.RunnerAt(2).QueueExit(0);
+  FController.Poll;
+  AssertEquals('the join never spawns', 3, FProcesses.CreatedCount);
+  AssertTrue('the stopped sibling lands history',
+    FController.LastTaskResultFor('right', Entry));
+  AssertEquals('the stopped sibling records cancelled',
+    Ord(ttoCancelled), Ord(Entry.Outcome));
+end;
+
+procedure TControllerTests.PreBuildHookSuccessLandsInHistory;
+var
+  Entry: TTyTaskHistoryEntry;
+  Hooks: TTyBuildHooks;
+  Task: TTyTask;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Task := Default(TTyTask);
+  Task.Name := 'prep';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PreBuildTask := 'prep';
+  FController.SetBuildHooks(Hooks);
+  AssertTrue('the build starts its pre-hook', FController.Build);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('hook success starts the compiler', 2,
+    FProcesses.CreatedCount);
+  AssertTrue('the hook result is found',
+    FController.LastTaskResultFor('prep', Entry));
+  AssertEquals('the hook exit is kept', 0, Entry.ExitCode);
+  AssertEquals('the hook outcome is kept', Ord(ttoCompleted),
+    Ord(Entry.Outcome));
+end;
+
+procedure TControllerTests.PreviewResolvesEffectiveSpecSilently;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '${workspaceFolder}';
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--dir=${workspaceFolder}';
+  FController.AddTask(Task);
+  AssertTrue('the preview resolves', FController.PreviewTaskPlan('build',
+    Preview, ErrorText));
+  AssertTrue('the preview names the task', Preview.TaskName = 'build');
+  AssertTrue('the directory expands: ' + Preview.WorkingDirectory,
+    Pos('${workspaceFolder}', Preview.WorkingDirectory) = 0);
+  AssertTrue('the argument expands: ' + Preview.Arguments[0],
+    Pos('${workspaceFolder}', Preview.Arguments[0]) = 0);
+  AssertEquals('the preview spawns nothing', 0, FProcesses.CreatedCount);
+  AssertEquals('a preview reports nothing', 0, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.PreviewRefusesUnknownTokenNamingIt;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '${workspacFolder}';
+  FController.AddTask(Task);
+  AssertFalse('the preview refuses',
+    FController.PreviewTaskPlan('build', Preview, ErrorText));
+  AssertTrue('the refusal names the token; ' + ErrorText,
+    Pos('${workspacFolder}', ErrorText) > 0);
+  AssertEquals('a refused preview spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.RunTaskRefusesUnknownTokenNamingIt;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '${workspacFolder}';
+  FController.AddTask(Task);
+  AssertFalse('the expanded run refuses',
+    FController.RunTask('build', ErrorText));
+  AssertTrue('the refusal names the token; ' + ErrorText,
+    Pos('${workspacFolder}', ErrorText) > 0);
+  AssertEquals('a refused expansion spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.RunTaskExecutesExpandedSpec;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := '${workspaceFolder}';
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--dir=${workspaceFolder}';
+  FController.AddTask(Task);
+  AssertTrue('the expanded run starts',
+    FController.RunTask('build', ErrorText));
+  AssertEquals('the expanded executable runs', 'task-exe',
+    FProcesses.LastRunner.Spec.Executable);
+  AssertTrue('the spawned directory expands: ' +
+    FProcesses.LastRunner.Spec.WorkingDirectory,
+    Pos('${workspaceFolder}',
+      FProcesses.LastRunner.Spec.WorkingDirectory) = 0);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('a green expanded run reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.PreviewHidesSecretValues;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  Seen: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Environment, 1);
+  Task.Environment[0].Name := 'DEPLOY_TOKEN';
+  Task.Environment[0].Value := 'token-secret-77';
+  Task.Environment[0].Secret := True;
+  FController.AddTask(Task);
+  AssertTrue('the preview resolves', FController.PreviewTaskPlan('deploy',
+    Preview, ErrorText));
+  Seen := Preview.Executable + Preview.WorkingDirectory +
+    Preview.ArgumentsText;
+  AssertTrue('the secret value reaches no preview string',
+    Pos('token-secret-77', Seen) = 0);
+  AssertTrue('the hidden position stays visible',
+    Pos('DEPLOY_TOKEN', Preview.HiddenSecrets) > 0);
+end;
+
+procedure TControllerTests.PreviewCollectsInputsOnceSilently;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'compile';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Inputs, 1);
+  Task.Inputs[0].Name := 'mode';
+  Task.Inputs[0].Kind := tikText;
+  Task.Inputs[0].Prompt := 'Build mode';
+  Task.Inputs[0].DefaultValue := 'fast';
+  Task.Inputs[0].Required := True;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--mode=${input:mode}';
+  SetLength(Task.Inputs, 1);
+  Task.Inputs[0].Name := 'mode';
+  Task.Inputs[0].Kind := tikText;
+  Task.Inputs[0].Prompt := 'Build mode';
+  Task.Inputs[0].Required := True;
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  FDialogs.AnswerTaskInput('mode', 'fast');
+  AssertTrue('the preview collects', FController.PreviewTaskPlan('ship',
+    Preview, ErrorText));
+  AssertEquals('one shared input prompts once', 1, FDialogs.InputPrompts);
+  AssertTrue('the collected value lands: ' + Preview.ArgumentsText,
+    Pos('fast', Preview.ArgumentsText) > 0);
+  AssertEquals('the preview spawns nothing', 0, FProcesses.CreatedCount);
+  AssertEquals('a collecting preview reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.InputCancellationRefusesNamingIt;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Inputs, 1);
+  Task.Inputs[0].Name := 'mode';
+  Task.Inputs[0].Kind := tikText;
+  Task.Inputs[0].Prompt := 'Deploy mode';
+  Task.Inputs[0].Required := True;
+  FController.AddTask(Task);
+  FDialogs.RefuseTaskInputs;
+  AssertFalse('a cancelled collection refuses',
+    FController.RunTask('deploy', ErrorText));
+  AssertTrue('the refusal names the input; ' + ErrorText,
+    Pos('mode', ErrorText) > 0);
+  AssertEquals('a cancelled collection spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.RunExecutesWithCollectedValue;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--mode=${input:mode}';
+  SetLength(Task.Inputs, 1);
+  Task.Inputs[0].Name := 'mode';
+  Task.Inputs[0].Kind := tikText;
+  Task.Inputs[0].Prompt := 'Deploy mode';
+  Task.Inputs[0].Required := True;
+  FController.AddTask(Task);
+  FDialogs.AnswerTaskInput('mode', 'fast');
+  AssertTrue('the collected run starts',
+    FController.RunTask('deploy', ErrorText));
+  AssertEquals('the collected value executes', '--mode=fast',
+    FProcesses.LastRunner.Spec.Arguments[0]);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('a green collected run reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.SecondRunReusesRememberedValue;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--mode=${input:mode}';
+  SetLength(Task.Inputs, 1);
+  Task.Inputs[0].Name := 'mode';
+  Task.Inputs[0].Kind := tikText;
+  Task.Inputs[0].Prompt := 'Deploy mode';
+  Task.Inputs[0].Required := True;
+  FController.AddTask(Task);
+  FDialogs.AnswerTaskInput('mode', 'fast');
+  AssertTrue('the first run starts',
+    FController.RunTask('deploy', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FDialogs.AnswerTaskInput('mode', 'slow');
+  AssertTrue('the second run starts',
+    FController.RunTask('deploy', ErrorText));
+  AssertEquals('the remembered value skips the prompt', 1,
+    FDialogs.InputPrompts);
+  AssertEquals('the remembered value executes', '--mode=fast',
+    FProcesses.LastRunner.Spec.Arguments[0]);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.ChoiceViolationRefusesNamingBoth;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Inputs, 1);
+  Task.Inputs[0].Name := 'target';
+  Task.Inputs[0].Kind := tikSingleChoice;
+  Task.Inputs[0].Prompt := 'Deploy target';
+  SetLength(Task.Inputs[0].Options, 2);
+  Task.Inputs[0].Options[0] := 'staging';
+  Task.Inputs[0].Options[1] := 'production';
+  Task.Inputs[0].Required := True;
+  FController.AddTask(Task);
+  FDialogs.AnswerTaskInput('target', 'moon');
+  AssertFalse('an off-list choice refuses',
+    FController.RunTask('deploy', ErrorText));
+  AssertTrue('the refusal names the input; ' + ErrorText,
+    Pos('target', ErrorText) > 0);
+  AssertTrue('the refusal names the value; ' + ErrorText,
+    Pos('moon', ErrorText) > 0);
+  AssertEquals('an invalid choice spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.PreviewHidesPasswordValues;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  Seen: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--token=${input:token}';
+  SetLength(Task.Inputs, 1);
+  Task.Inputs[0].Name := 'token';
+  Task.Inputs[0].Kind := tikPassword;
+  Task.Inputs[0].Prompt := 'Deploy token';
+  Task.Inputs[0].Required := True;
+  FController.AddTask(Task);
+  FDialogs.AnswerTaskInput('token', 'token-secret-77');
+  AssertTrue('the preview resolves', FController.PreviewTaskPlan('deploy',
+    Preview, ErrorText));
+  Seen := Preview.Executable + Preview.WorkingDirectory +
+    Preview.ArgumentsText;
+  AssertTrue('the password value reaches no preview string',
+    Pos('token-secret-77', Seen) = 0);
+  AssertTrue('the hidden position stays visible',
+    Pos('${input:token}', Seen) > 0);
+  AssertTrue('the hidden input is listed',
+    Pos('token', Preview.HiddenSecrets) > 0);
+end;
+
+procedure TControllerTests.MultiChoiceAnswerExecutesCommaJoined;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--suites=${input:suites}';
+  SetLength(Task.Inputs, 1);
+  Task.Inputs[0].Name := 'suites';
+  Task.Inputs[0].Kind := tikMultipleChoice;
+  Task.Inputs[0].Prompt := 'Suites to run';
+  SetLength(Task.Inputs[0].Options, 3);
+  Task.Inputs[0].Options[0] := 'fast';
+  Task.Inputs[0].Options[1] := 'slow';
+  Task.Inputs[0].Options[2] := 'flaky';
+  Task.Inputs[0].Required := True;
+  FController.AddTask(Task);
+  FDialogs.AnswerTaskInput('suites', 'fast,flaky');
+  AssertTrue('the multi-member run starts',
+    FController.RunTask('deploy', ErrorText));
+  AssertEquals('the listed members execute joined', '--suites=fast,flaky',
+    FProcesses.LastRunner.Spec.Arguments[0]);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('a green multi run reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.MultiChoiceOffListMemberRefusesNamingBoth;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Inputs, 1);
+  Task.Inputs[0].Name := 'suites';
+  Task.Inputs[0].Kind := tikMultipleChoice;
+  Task.Inputs[0].Prompt := 'Suites to run';
+  SetLength(Task.Inputs[0].Options, 2);
+  Task.Inputs[0].Options[0] := 'fast';
+  Task.Inputs[0].Options[1] := 'slow';
+  Task.Inputs[0].Required := True;
+  FController.AddTask(Task);
+  FDialogs.AnswerTaskInput('suites', 'fast,moon');
+  AssertFalse('an off-list member refuses',
+    FController.RunTask('deploy', ErrorText));
+  AssertTrue('the refusal names the input; ' + ErrorText,
+    Pos('suites', ErrorText) > 0);
+  AssertTrue('the refusal names the value; ' + ErrorText,
+    Pos('fast,moon', ErrorText) > 0);
+  AssertEquals('an invalid multi answer spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.MultiChoiceSpacedMemberRefuses;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Inputs, 1);
+  Task.Inputs[0].Name := 'suites';
+  Task.Inputs[0].Kind := tikMultipleChoice;
+  Task.Inputs[0].Prompt := 'Suites to run';
+  SetLength(Task.Inputs[0].Options, 2);
+  Task.Inputs[0].Options[0] := 'fast';
+  Task.Inputs[0].Options[1] := 'slow';
+  Task.Inputs[0].Required := True;
+  FController.AddTask(Task);
+  FDialogs.AnswerTaskInput('suites', 'fast, slow');
+  AssertFalse('a spaced member refuses without trimming',
+    FController.RunTask('deploy', ErrorText));
+  AssertTrue('the refusal names the input; ' + ErrorText,
+    Pos('suites', ErrorText) > 0);
+  AssertEquals('a spaced member spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.OptionalMultiChoiceEmptyResolvesEmpty;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'deploy';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--suites=${input:suites}!';
+  SetLength(Task.Inputs, 1);
+  Task.Inputs[0].Name := 'suites';
+  Task.Inputs[0].Kind := tikMultipleChoice;
+  Task.Inputs[0].Prompt := 'Suites to run';
+  SetLength(Task.Inputs[0].Options, 2);
+  Task.Inputs[0].Options[0] := 'fast';
+  Task.Inputs[0].Options[1] := 'slow';
+  Task.Inputs[0].Required := False;
+  FController.AddTask(Task);
+  AssertTrue('the preview resolves: ' + ErrorText,
+    FController.PreviewTaskPlan('deploy', Preview, ErrorText));
+  AssertEquals('an unanswered optional multi stays empty', '--suites=!',
+    Preview.Arguments[0]);
+end;
+
+procedure TControllerTests.PreviewResolvesBuildContextSilently;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  SpawnedBefore: Integer;
+  Target: TTyBuildTarget;
+  Task: TTyTask;
+begin
+  AssertTrue('the source opens', OpenBuiltHello);
+  FController.SetActiveConfiguration('Release');
+  Target := Default(TTyBuildTarget);
+  Target.TargetCpu := 'x86_64';
+  Target.TargetOs := 'win64';
+  FController.SetActiveTarget(Target);
+  Task := Default(TTyTask);
+  Task.Name := 'ctx';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Arguments, 4);
+  Task.Arguments[0] := '--config=${configuration}';
+  Task.Arguments[1] := '--target=${target}';
+  Task.Arguments[2] := '--artifact=${buildArtifact}';
+  Task.Arguments[3] := '--fpc=${toolchain:FPC}';
+  FController.AddTask(Task);
+  FDialogs.Messages.Clear;
+  SpawnedBefore := FProcesses.CreatedCount;
+  AssertTrue('the preview resolves: ' + ErrorText,
+    FController.PreviewTaskPlan('ctx', Preview, ErrorText));
+  AssertEquals('the configuration lands', '--config=Release',
+    Preview.Arguments[0]);
+  AssertEquals('the target lands', '--target=x86_64-win64',
+    Preview.Arguments[1]);
+  AssertEquals('the artifact lands',
+    '--artifact=' + FController.ArtifactPath, Preview.Arguments[2]);
+  AssertEquals('the toolchain lands', '--fpc=' + FakeCompilerPath,
+    Preview.Arguments[3]);
+  AssertEquals('the preview spawns nothing', SpawnedBefore,
+    FProcesses.CreatedCount);
+  AssertEquals('a resolving preview reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.RunTaskExecutesBuildContextExpansion;
+var
+  ErrorText: string;
+  Target: TTyBuildTarget;
+  Task: TTyTask;
+begin
+  AssertTrue('the source opens', OpenBuiltHello);
+  FController.SetActiveConfiguration('Release');
+  Target := Default(TTyBuildTarget);
+  Target.TargetCpu := 'x86_64';
+  Target.TargetOs := 'win64';
+  FController.SetActiveTarget(Target);
+  Task := Default(TTyTask);
+  Task.Name := 'ctx';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Arguments, 2);
+  Task.Arguments[0] := '--config=${configuration}';
+  Task.Arguments[1] := '--target=${target}';
+  FController.AddTask(Task);
+  FDialogs.Messages.Clear;
+  AssertTrue('the expanded run starts: ' + ErrorText,
+    FController.RunTask('ctx', ErrorText));
+  AssertEquals('the configuration executes', '--config=Release',
+    FProcesses.LastRunner.Spec.Arguments[0]);
+  AssertEquals('the target executes', '--target=x86_64-win64',
+    FProcesses.LastRunner.Spec.Arguments[1]);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('a green expanded run reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.PreviewShowsEmptyConfigurationVisibly;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'ctx';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--config=${configuration}!';
+  FController.AddTask(Task);
+  AssertTrue('the preview resolves: ' + ErrorText,
+    FController.PreviewTaskPlan('ctx', Preview, ErrorText));
+  AssertEquals('the empty configuration stays visible', '--config=!',
+    Preview.Arguments[0]);
+  AssertEquals('the preview spawns nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.PreviewResolvesLiveSelectionSilently;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  SpawnedBefore: Integer;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'ctx';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--at=${selection}';
+  FController.AddTask(Task);
+  FEditorSurface.SetSelectedText(UnicodeString('DbGrid1.DataSource'));
+  FDialogs.Messages.Clear;
+  SpawnedBefore := FProcesses.CreatedCount;
+  AssertTrue('the preview resolves: ' + ErrorText,
+    FController.PreviewTaskPlan('ctx', Preview, ErrorText));
+  AssertEquals('the live selection lands', '--at=DbGrid1.DataSource',
+    Preview.Arguments[0]);
+  AssertEquals('the preview spawns nothing', SpawnedBefore,
+    FProcesses.CreatedCount);
+  AssertEquals('a resolving preview reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.RunTaskExecutesSelectionUtf8Exact;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'ctx';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--at=${selection}';
+  FController.AddTask(Task);
+  FEditorSurface.SetSelectedText(UnicodeString('DbGrid-') +
+    WideChar($4E2D) + WideChar($6587));
+  AssertTrue('the expanded run starts: ' + ErrorText,
+    FController.RunTask('ctx', ErrorText));
+  AssertEquals('the selection executes utf8 exact',
+    '--at=DbGrid-' + #$E4#$B8#$AD#$E6#$96#$87,
+    FProcesses.LastRunner.Spec.Arguments[0]);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('a green selected run reports nothing', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.PreviewShowsEmptySelectionVisibly;
+var
+  ErrorText: string;
+  Preview: TTyTaskPreview;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'ctx';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.Arguments, 1);
+  Task.Arguments[0] := '--at=${selection}!';
+  FController.AddTask(Task);
+  AssertTrue('the preview resolves: ' + ErrorText,
+    FController.PreviewTaskPlan('ctx', Preview, ErrorText));
+  AssertEquals('the empty selection stays visible', '--at=!',
+    Preview.Arguments[0]);
+  AssertEquals('the preview spawns nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.SharedTaskFirstRunPromptsBeforeSpawning;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'shared';
+  Task.Origin := ttoWorkspace;
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FDialogs.AllowTaskTrust('shared');
+  AssertTrue('the trusted first run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  AssertEquals('the first run prompts once', 1, FDialogs.TrustPrompts);
+  AssertTrue('the prompt names the executable',
+    Pos('task-exe', FDialogs.TrustLedger.Text) > 0);
+  AssertTrue('the prompt names the origin',
+    Pos('workspace', FDialogs.TrustLedger.Text) > 0);
+  AssertEquals('the allowed run spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.SharedShellTaskFirstRunNamesTheInteractiveShell;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'shared';
+  Task.Origin := ttoWorkspace;
+  Task.ShellLine := 'echo hello-shell';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FDialogs.AllowTaskTrust('shared');
+  AssertTrue('the trusted first run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  AssertEquals('the first run prompts once', 1, FDialogs.TrustPrompts);
+  AssertTrue('the prompt names the origin',
+    Pos('workspace', FDialogs.TrustLedger.Text) > 0);
+  AssertTrue('the prompt names the target',
+    Pos('local', FDialogs.TrustLedger.Text) > 0);
+  AssertTrue('the prompt names the interactive shell',
+    Pos('interactive-shell', FDialogs.TrustLedger.Text) > 0);
+  AssertTrue('the prompt names the resolved command',
+    Pos('echo hello-shell', FDialogs.TrustLedger.Text) > 0);
+  AssertEquals('the allowed run spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.SharedExecutableTaskFirstRunNamesNoShell;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'shared';
+  Task.Origin := ttoWorkspace;
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FDialogs.AllowTaskTrust('shared');
+  AssertTrue('the trusted first run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  AssertEquals('the first run prompts once', 1, FDialogs.TrustPrompts);
+  AssertTrue('the prompt names the executable',
+    Pos('task-exe', FDialogs.TrustLedger.Text) > 0);
+  AssertTrue('the prompt names the origin',
+    Pos('workspace', FDialogs.TrustLedger.Text) > 0);
+  AssertTrue('the prompt names no shell',
+    Pos('no-shell', FDialogs.TrustLedger.Text) > 0);
+  AssertTrue('the prompt never claims a shell',
+    Pos('interactive-shell', FDialogs.TrustLedger.Text) = 0);
+  AssertEquals('the allowed run spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.SharedShellTaskFirstRunNamesFilesystemScope;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'shared';
+  Task.Origin := ttoWorkspace;
+  Task.ShellLine := 'echo hello-shell';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FDialogs.AllowTaskTrust('shared');
+  AssertTrue('the trusted first run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  AssertEquals('the first run prompts once', 1, FDialogs.TrustPrompts);
+  AssertTrue('the prompt names the filesystem scope',
+    Pos(FTempDir, FDialogs.TrustLedger.Text) > 0);
+  AssertEquals('the allowed run spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.SharedExecutableTaskFirstRunNamesFilesystemScope;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'shared';
+  Task.Origin := ttoWorkspace;
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FDialogs.AllowTaskTrust('shared');
+  AssertTrue('the trusted first run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  AssertEquals('the first run prompts once', 1, FDialogs.TrustPrompts);
+  AssertTrue('the prompt names the filesystem scope',
+    Pos(FTempDir, FDialogs.TrustLedger.Text) > 0);
+  AssertEquals('the allowed run spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.SharedTaskDeniedFirstRunRefusesWithZeroSpawns;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'shared';
+  Task.Origin := ttoImported;
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FDialogs.DenyTaskTrust('shared');
+  AssertFalse('the denied first run refuses',
+    FController.RunTask('shared', ErrorText));
+  AssertTrue('the refusal names the task; ' + ErrorText,
+    Pos('shared', ErrorText) > 0);
+  AssertEquals('a denied run spawns nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.SharedTaskCancelledFirstRunRefusesWithZeroSpawns;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'shared';
+  Task.Origin := ttoImported;
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FDialogs.CancelTaskTrust('shared');
+  AssertFalse('the cancelled first run refuses',
+    FController.RunTask('shared', ErrorText));
+  AssertTrue('the cancellation names the task; ' + ErrorText,
+    Pos('shared', ErrorText) > 0);
+  AssertTrue('the cancellation reports input cancelled; ' + ErrorText,
+    Pos('cancelled', LowerCase(ErrorText)) > 0);
+  AssertEquals('a cancelled run spawns nothing', 0, FProcesses.CreatedCount);
+  AssertEquals('the cancelled run prompts once', 1, FDialogs.TrustPrompts);
+end;
+
+procedure TControllerTests.CancelledTrustPromptsAgainOnRetry;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'shared';
+  Task.Origin := ttoImported;
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FDialogs.CancelTaskTrust('shared');
+  AssertFalse('the cancelled first run refuses',
+    FController.RunTask('shared', ErrorText));
+  AssertFalse('the cancelled retry still refuses',
+    FController.RunTask('shared', ErrorText));
+  AssertEquals('cancel prompts again on retry', 2, FDialogs.TrustPrompts);
+  AssertEquals('cancelled retries spawn nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.CancelledTrustLeavesNothingTrusted;
+var
+  ErrorText: string;
+  Shared: TTyTask;
+  User: TTyTask;
+begin
+  Shared := Default(TTyTask);
+  Shared.Name := 'shared';
+  Shared.Origin := ttoImported;
+  Shared.Executable := 'task-exe';
+  Shared.WorkingDirectory := FTempDir;
+  User := Default(TTyTask);
+  User.Name := 'mine';
+  User.Origin := ttoUser;
+  User.Executable := 'mine-exe';
+  User.WorkingDirectory := FTempDir;
+  FController.AddTask(Shared);
+  FController.AddTask(User);
+  FDialogs.CancelTaskTrust('shared');
+  AssertFalse('the cancelled run refuses',
+    FController.RunTask('shared', ErrorText));
+  AssertFalse('cancel leaves shared untrusted',
+    FController.IsTaskTrusted(Shared));
+  AssertTrue('user task stays trusted',
+    FController.IsTaskTrusted(User));
+end;
+
+procedure TControllerTests.SharedTaskSecondRunPromptsNothing;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'shared';
+  Task.Origin := ttoExtension;
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FDialogs.AllowTaskTrust('shared');
+  AssertTrue('the first run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the second run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  AssertEquals('trust prompts once across both runs', 1,
+    FDialogs.TrustPrompts);
+  AssertEquals('both runs spawn', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.RedefinedExecutableForgetsTrustUntilReprompted;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'shared';
+  Task.Origin := ttoWorkspace;
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FDialogs.AllowTaskTrust('shared');
+  AssertTrue('the first run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  AssertEquals('the first run prompts once', 1, FDialogs.TrustPrompts);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  Task.Executable := 'other-exe';
+  AssertTrue('the redefine lands', FController.RedefineTask(Task));
+  AssertTrue('the redefined run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  AssertEquals('the material change prompts again', 2,
+    FDialogs.TrustPrompts);
+  AssertTrue('the re-prompt names the new executable',
+    Pos('other-exe', FDialogs.TrustLedger.Text) > 0);
+  AssertEquals('both runs spawn', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.RedefinedGroupKeepsTrust;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'shared';
+  Task.Origin := ttoWorkspace;
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  FDialogs.AllowTaskTrust('shared');
+  AssertTrue('the first run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  AssertEquals('the first run prompts once', 1, FDialogs.TrustPrompts);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  Task.Group := 'build';
+  AssertTrue('the redefine lands', FController.RedefineTask(Task));
+  AssertTrue('the relabeled run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  AssertEquals('the label change prompts nothing', 1,
+    FDialogs.TrustPrompts);
+  AssertEquals('both runs spawn', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.UserTaskNeverPromptsForTrust;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'mine';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the user run starts: ' + ErrorText,
+    FController.RunTask('mine', ErrorText));
+  AssertEquals('a user task prompts nothing', 0, FDialogs.TrustPrompts);
+  AssertEquals('the user run spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.GrantedSidecarLoadSpawnsNothing;
+var
+  Sidecar: string;
+begin
+  Sidecar := SourcePath('.tyfpcode' + PathDelim + 'tasks.json');
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(ExtractFileDir(Sidecar)));
+  WriteSource('.tyfpcode' + PathDelim + 'tasks.json',
+    '{"tasks":[{"name":"nightly","executable":"task-exe",' +
+    '"autoRun":true}]}');
+  FController.BindTaskSidecar(Sidecar);
+  AssertEquals('binding a granted sidecar spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.AutoRunGateDeniesByDefaultAndAllowsWhenGranted;
+var
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'nightly';
+  AssertFalse('an ungranted task cannot auto-run',
+    FController.CanAutoRun(Task));
+  Task.AutoRun := True;
+  AssertTrue('a granted task can auto-run',
+    FController.CanAutoRun(Task));
+  AssertEquals('the gate spawns nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.RedefinedShellLineClearsGrantUntilRegranted;
+var
+  Found: TTyTask;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'nightly';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.AutoRun := True;
+  FController.AddTask(Task);
+  Task.ShellLine := 'format --write';
+  AssertTrue('the redefine lands', FController.RedefineTask(Task));
+  AssertTrue('the redefined task is found',
+    FController.TryFindTask('nightly', Found));
+  AssertFalse('the shell change clears the grant', Found.AutoRun);
+  AssertFalse('the stale grant cannot auto-run',
+    FController.CanAutoRun(Found));
+  AssertEquals('the guard spawns nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.RedefinedGroupKeepsGrant;
+var
+  Found: TTyTask;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'nightly';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.AutoRun := True;
+  FController.AddTask(Task);
+  Task.Group := 'build';
+  AssertTrue('the redefine lands', FController.RedefineTask(Task));
+  AssertTrue('the redefined task is found',
+    FController.TryFindTask('nightly', Found));
+  AssertTrue('the group change keeps the grant', Found.AutoRun);
+  AssertTrue('the kept grant still auto-runs',
+    FController.CanAutoRun(Found));
+  AssertEquals('the guard spawns nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.DeclaredOnOpenLoadSpawnsNothingAndGateDenies;
+var
+  Sidecar: string;
+  Task: TTyTask;
+begin
+  Sidecar := SourcePath('.tyfpcode' + PathDelim + 'tasks.json');
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(ExtractFileDir(Sidecar)));
+  WriteSource('.tyfpcode' + PathDelim + 'tasks.json',
+    '{"tasks":[{"name":"morning","executable":"task-exe",' +
+    '"runOnOpen":true,"autoRun":true}]}');
+  FController.BindTaskSidecar(Sidecar);
+  AssertEquals('binding a declaring sidecar spawns nothing', 0,
+    FProcesses.CreatedCount);
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.OnOpen := True;
+  Task.AutoRun := True;
+  AssertFalse('the open gate denies a declared task',
+    FController.CanRunOnOpen(Task));
+  Task.OnOpen := False;
+  Task.AutoRun := False;
+  AssertFalse('the open gate denies an undeclared task',
+    FController.CanRunOnOpen(Task));
+  AssertEquals('the gate spawns nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.DeclaredOnOpenStillStartsThroughManualRun;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnOpen := True;
+  FController.AddTask(Task);
+  AssertFalse('the open gate denies the declared task',
+    FController.CanRunOnOpen(Task));
+  AssertTrue('the declared task still starts manually: ' + ErrorText,
+    FController.RunTask('morning', ErrorText));
+  AssertEquals('the manual run spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.DeclaredOnSaveLoadSpawnsNothingAndGateDenies;
+var
+  Sidecar: string;
+  Task: TTyTask;
+begin
+  Sidecar := SourcePath('.tyfpcode' + PathDelim + 'tasks.json');
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(ExtractFileDir(Sidecar)));
+  WriteSource('.tyfpcode' + PathDelim + 'tasks.json',
+    '{"tasks":[{"name":"morning","executable":"task-exe",' +
+    '"runOnSave":true,"autoRun":true,"runOnOpen":true}]}');
+  FController.BindTaskSidecar(Sidecar);
+  AssertEquals('binding a declaring sidecar spawns nothing', 0,
+    FProcesses.CreatedCount);
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.OnSave := True;
+  Task.AutoRun := True;
+  Task.OnOpen := True;
+  AssertFalse('the save gate denies a declared task',
+    FController.CanRunOnSave(Task));
+  Task.OnSave := False;
+  Task.AutoRun := False;
+  Task.OnOpen := False;
+  AssertFalse('the save gate denies an undeclared task',
+    FController.CanRunOnSave(Task));
+  AssertEquals('the gate spawns nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.DeclaredOnSaveStillStartsThroughManualRun;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  FController.AddTask(Task);
+  AssertFalse('the save gate denies the declared task',
+    FController.CanRunOnSave(Task));
+  AssertTrue('the declared task still starts manually: ' + ErrorText,
+    FController.RunTask('morning', ErrorText));
+  AssertEquals('the manual run spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.GrantedTaskAutoRunsThroughTheEntry;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'nightly';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.AutoRun := True;
+  FController.AddTask(Task);
+  AssertTrue('the granted task auto-runs: ' + ErrorText,
+    FController.AutoRunTask('nightly', ErrorText));
+  AssertEquals('the auto-run spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.UngrantedTaskAutoRunRefusesWithZeroSpawns;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'nightly';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertFalse('an ungranted task must not auto-run',
+    FController.AutoRunTask('nightly', ErrorText));
+  AssertTrue('the refusal names the task: ' + ErrorText,
+    Pos('nightly', ErrorText) > 0);
+  AssertEquals('the refusal spawns nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.RedefinedGrantClearedRequiresRegrant;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'nightly';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.AutoRun := True;
+  FController.AddTask(Task);
+  Task.ShellLine := 'format --write';
+  AssertTrue('the redefine lands', FController.RedefineTask(Task));
+  AssertFalse('a cleared grant must not auto-run',
+    FController.AutoRunTask('nightly', ErrorText));
+  AssertTrue('the refusal names the task: ' + ErrorText,
+    Pos('nightly', ErrorText) > 0);
+  AssertEquals('the refusal spawns nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.AutoRunWhilePlanActiveRefusesNamingRunningPlan;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task.Name := 'nightly';
+  Task.AutoRun := True;
+  FController.AddTask(Task);
+  AssertTrue('the manual run starts: ' + ErrorText,
+    FController.RunTask('morning', ErrorText));
+  AssertEquals('the manual run spawns', 1, FProcesses.CreatedCount);
+  AssertFalse('an entry beside an active plan must not start',
+    FController.AutoRunTask('nightly', ErrorText));
+  AssertTrue('the refusal names the running plan: ' + ErrorText,
+    Pos('morning', ErrorText) > 0);
+  AssertEquals('the refusal spawns nothing more', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.DeclaredOnSaveTaskRunsThroughTheEntry;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  FController.AddTask(Task);
+  AssertFalse('the save gate still denies the declared task',
+    FController.CanRunOnSave(Task));
+  AssertTrue('the declared task runs through the entry: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the entry spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.SidecarDeclaredOnSaveBindsSilentlyThenRuns;
+var
+  ErrorText: string;
+  Sidecar: string;
+begin
+  Sidecar := SourcePath('.tyfpcode' + PathDelim + 'tasks.json');
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(ExtractFileDir(Sidecar)));
+  WriteSource('.tyfpcode' + PathDelim + 'tasks.json',
+    '{"tasks":[{"name":"morning","executable":"task-exe",' +
+    '"runOnSave":true}]}');
+  FController.BindTaskSidecar(Sidecar);
+  AssertEquals('binding a declaring sidecar spawns nothing', 0,
+    FProcesses.CreatedCount);
+  AssertTrue('the bound declaration runs through the entry: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the entry spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.UndeclaredTaskNeverRunsThroughOnSaveEntry;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'nightly';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the entry with no declared task succeeds: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the entry spawns nothing', 0, FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.OnSaveEntryWhilePlanActiveRefusesNamingRunningPlan;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task.Name := 'nightly';
+  Task.OnSave := True;
+  FController.AddTask(Task);
+  AssertTrue('the manual run starts: ' + ErrorText,
+    FController.RunTask('morning', ErrorText));
+  AssertEquals('the manual run spawns', 1, FProcesses.CreatedCount);
+  AssertFalse('an entry beside an active plan must not start',
+    FController.RunOnSaveTasks(ErrorText));
+  AssertTrue('the refusal names the running plan: ' + ErrorText,
+    Pos('morning', ErrorText) > 0);
+  AssertEquals('the refusal spawns nothing more', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.DebouncedOnSaveTaskRunsFirstTimeThroughEntry;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.DebounceMs := 60000;
+  FController.AddTask(Task);
+  AssertTrue('the windowed task runs the first time: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the first entry spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.DebouncedOnSaveTaskSkipsSecondEntryWithinWindow;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.DebounceMs := 60000;
+  FController.AddTask(Task);
+  AssertTrue('the first entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the first entry spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the second entry inside the window succeeds: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the debounced entry spawns nothing more', 1,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.UndebouncedOnSaveTaskRunsEveryEntry;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  FController.AddTask(Task);
+  AssertTrue('the first entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the first entry spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the second entry runs without a window: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the unwindowed entry spawns again', 2,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.ExpiredDebounceRunsAgainThroughEntry;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.DebounceMs := 50;
+  FController.AddTask(Task);
+  AssertTrue('the first entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the first entry spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  Sleep(150);
+  AssertTrue('the entry after the window runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the expired window spawns again', 2,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.RestartDeclaredTaskRestartsThroughEntry;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.Reentry := torRestart;
+  Task.OnSaveBehavior.CancelRunning := True;
+  FController.AddTask(Task);
+  AssertTrue('the first entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the first entry spawns', 1, FProcesses.CreatedCount);
+  AssertTrue('the second entry restarts: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the restart starts nothing yet', 1,
+    FProcesses.CreatedCount);
+  FController.Poll;
+  AssertEquals('the restart runs again on the poll tick', 2,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.QueuedReentryKeepsBusyRefusalNamingPlan;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task.Name := 'nightly';
+  Task.OnSave := True;
+  Task.OnSaveBehavior.Reentry := torQueue;
+  FController.AddTask(Task);
+  AssertTrue('the manual run starts: ' + ErrorText,
+    FController.RunTask('morning', ErrorText));
+  AssertEquals('the manual run spawns', 1, FProcesses.CreatedCount);
+  AssertFalse('a queued entry beside an active plan must not start',
+    FController.RunOnSaveTasks(ErrorText));
+  AssertTrue('the refusal names the running plan: ' + ErrorText,
+    Pos('morning', ErrorText) > 0);
+  AssertEquals('the refusal spawns nothing more', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.StopWithRestartPendingSettlesWithoutRerun;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.Reentry := torRestart;
+  Task.OnSaveBehavior.CancelRunning := True;
+  FController.AddTask(Task);
+  AssertTrue('the first entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the first entry spawns', 1, FProcesses.CreatedCount);
+  AssertTrue('the second entry restarts: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertTrue('the user stop settles', FController.Stop);
+  FController.Poll;
+  AssertEquals('the user stop reruns nothing', 1,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.ManualRunWithoutOnSaveNeverRestarts;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSaveBehavior.Reentry := torRestart;
+  FController.AddTask(Task);
+  AssertTrue('the manual run starts: ' + ErrorText,
+    FController.RunTask('morning', ErrorText));
+  AssertEquals('the manual run spawns', 1, FProcesses.CreatedCount);
+  AssertFalse('an entry beside a manual plan must not restart it',
+    FController.RunOnSaveTasks(ErrorText));
+  AssertTrue('the refusal names the running plan: ' + ErrorText,
+    Pos('morning', ErrorText) > 0);
+  AssertEquals('the refusal spawns nothing more', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.CancelPermittedRestartRestartsThroughEntry;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'dawn';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.Reentry := torRestart;
+  Task.OnSaveBehavior.CancelRunning := True;
+  FController.AddTask(Task);
+  AssertTrue('the first entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the first entry spawns', 1, FProcesses.CreatedCount);
+  AssertTrue('the permitted second entry restarts: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the restart starts nothing yet', 1,
+    FProcesses.CreatedCount);
+  FController.Poll;
+  AssertEquals('the permitted restart runs again on the poll tick', 2,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.RestartWithoutCancelKeepsBusyRefusalNamingPlan;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.Reentry := torRestart;
+  FController.AddTask(Task);
+  AssertTrue('the first entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the first entry spawns', 1, FProcesses.CreatedCount);
+  AssertFalse('an entry without cancel permission must not restart',
+    FController.RunOnSaveTasks(ErrorText));
+  AssertTrue('the refusal names the running plan: ' + ErrorText,
+    Pos('morning', ErrorText) > 0);
+  AssertEquals('the refusal spawns nothing more', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.QueuedTaskQueuesSecondEntrySilently;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.Reentry := torQueue;
+  FController.AddTask(Task);
+  AssertTrue('the first entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the first entry spawns', 1, FProcesses.CreatedCount);
+  AssertTrue('the second entry queues silently: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the queued entry spawns nothing yet', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the queued rerun starts on the poll tick', 2,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.CompletedPlanFiresQueuedRerun;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.Reentry := torQueue;
+  FController.AddTask(Task);
+  AssertTrue('the first entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the first entry spawns', 1, FProcesses.CreatedCount);
+  AssertTrue('the second entry queues silently: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the green finish fires the queued rerun', 2,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.SecondQueuedSaveReplacesTheFirst;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.Reentry := torQueue;
+  FController.AddTask(Task);
+  AssertTrue('the first entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the first entry spawns', 1, FProcesses.CreatedCount);
+  AssertTrue('the second entry queues: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertTrue('the third entry replaces the queue: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the replaced queue spawns nothing yet', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the replaced queue fires exactly one rerun', 2,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.SkipReentryKeepsBusyRefusalNamingPlan;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  FController.AddTask(Task);
+  AssertTrue('the first entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the first entry spawns', 1, FProcesses.CreatedCount);
+  AssertFalse('a skip entry beside an active plan must not start',
+    FController.RunOnSaveTasks(ErrorText));
+  AssertTrue('the refusal names the running plan: ' + ErrorText,
+    Pos('morning', ErrorText) > 0);
+  AssertEquals('the refusal spawns nothing more', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.MaxDurationStopsOverdueRunOnPollTick;
+var
+  ErrorText: string;
+  Runner: TFakeProcessRunner;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.MaxDurationMs := 50;
+  FController.AddTask(Task);
+  AssertTrue('the entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the entry spawns', 1, FProcesses.CreatedCount);
+  Runner := FProcesses.LastRunner;
+  FDialogs.Messages.Clear;
+  Sleep(150);
+  FController.Poll;
+  AssertEquals('the overdue run is stopped with zero user action', 1,
+    Runner.StopRequests);
+  FController.Poll;
+  AssertEquals('the stopped run spawns no rerun', 1,
+    FProcesses.CreatedCount);
+  AssertEquals('the stop settles as cancelled', 1,
+    FDialogs.Messages.Count);
+  AssertEquals('the cancellation names the plan',
+    AppMessageTaskPlanCancelled + 'morning' + '.',
+    FDialogs.Messages[0]);
+  AssertTrue('the freed slot runs again: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the new entry spawns', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.MaxDurationLetsTimelyRunContinue;
+var
+  ErrorText: string;
+  Runner: TFakeProcessRunner;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.MaxDurationMs := 60000;
+  FController.AddTask(Task);
+  AssertTrue('the entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the entry spawns', 1, FProcesses.CreatedCount);
+  Runner := FProcesses.LastRunner;
+  FController.Poll;
+  AssertEquals('the timely run is never stopped', 0,
+    Runner.StopRequests);
+  Runner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the finished slot runs again: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the new entry spawns', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.ZeroMaxDurationNeverStops;
+var
+  ErrorText: string;
+  Runner: TFakeProcessRunner;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  FController.AddTask(Task);
+  AssertTrue('the entry runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the entry spawns', 1, FProcesses.CreatedCount);
+  Runner := FProcesses.LastRunner;
+  Sleep(150);
+  FController.Poll;
+  AssertEquals('a zero cap never stops', 0, Runner.StopRequests);
+  Runner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.ManualRunIgnoresMaxDuration;
+var
+  ErrorText: string;
+  Runner: TFakeProcessRunner;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.MaxDurationMs := 50;
+  FController.AddTask(Task);
+  AssertTrue('the manual run starts: ' + ErrorText,
+    FController.RunTask('morning', ErrorText));
+  AssertEquals('the manual run spawns', 1, FProcesses.CreatedCount);
+  Runner := FProcesses.LastRunner;
+  Sleep(150);
+  FController.Poll;
+  AssertEquals('a manual run is never watched', 0, Runner.StopRequests);
+  Runner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.MaxParallelAboveOneRefusesNamingTask;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.MaxParallel := 2;
+  FController.AddTask(Task);
+  AssertFalse('a cap the runner cannot host must not start',
+    FController.RunOnSaveTasks(ErrorText));
+  AssertTrue('the refusal names the task: ' + ErrorText,
+    Pos('morning', ErrorText) > 0);
+  AssertTrue('the refusal names the parallelism: ' + ErrorText,
+    Pos('parallelism', ErrorText) > 0);
+  AssertEquals('the refusal spawns nothing', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.MaxParallelOneRunsThroughEntry;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.MaxParallel := 1;
+  FController.AddTask(Task);
+  AssertTrue('a cap of one runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  AssertEquals('the capped entry spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.MaxParallelRefusalStopsSweepNamingLaterTask;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  FController.AddTask(Task);
+  Task.Name := 'nightly';
+  Task.OnSaveBehavior.MaxParallel := 3;
+  FController.AddTask(Task);
+  AssertFalse('a later capped task stops the sweep',
+    FController.RunOnSaveTasks(ErrorText));
+  AssertTrue('the refusal names the later task: ' + ErrorText,
+    Pos('nightly', ErrorText) > 0);
+  AssertEquals('the started task keeps its spawn', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.ManualRunIgnoresMaxParallel;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'morning';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.OnSave := True;
+  Task.OnSaveBehavior.MaxParallel := 3;
+  FController.AddTask(Task);
+  AssertTrue('the manual run starts: ' + ErrorText,
+    FController.RunTask('morning', ErrorText));
+  AssertEquals('the manual run spawns', 1, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.TrustedQueryMirrorsRunPath;
+var
+  ErrorText: string;
+  Granted: TTyTask;
+  Shared: TTyTask;
+  User: TTyTask;
+begin
+  User := Default(TTyTask);
+  User.Name := 'mine';
+  User.Origin := ttoUser;
+  AssertTrue('a user task is trusted without prompting',
+    FController.IsTaskTrusted(User));
+  Shared := Default(TTyTask);
+  Shared.Name := 'shared';
+  Shared.Origin := ttoWorkspace;
+  Shared.Executable := 'task-exe';
+  Shared.WorkingDirectory := FTempDir;
+  AssertFalse('a shared task starts untrusted',
+    FController.IsTaskTrusted(Shared));
+  Granted := Shared;
+  Granted.AutoRun := True;
+  AssertTrue('an auto-run grant is trusted',
+    FController.IsTaskTrusted(Granted));
+  FController.AddTask(Shared);
+  FDialogs.AllowTaskTrust('shared');
+  AssertTrue('the allowed first run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  AssertTrue('an allowed shared task is trusted',
+    FController.IsTaskTrusted(Shared));
+  AssertEquals('the trust query spawns nothing extra', 1,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.LastResultQueryMirrorsRunHistory;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Shared: TTyTask;
+begin
+  Shared := Default(TTyTask);
+  Shared.Name := 'shared';
+  Shared.Origin := ttoWorkspace;
+  Shared.Executable := 'task-exe';
+  Shared.WorkingDirectory := FTempDir;
+  AssertFalse('no last result before the first run',
+    FController.LastTaskResultFor('shared', Entry));
+  FController.AddTask(Shared);
+  FDialogs.AllowTaskTrust('shared');
+  AssertTrue('the allowed first run starts: ' + ErrorText,
+    FController.RunTask('shared', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the finished run leaves a last result',
+    FController.LastTaskResultFor('shared', Entry));
+  AssertEquals('the last result names the exit code', 0, Entry.ExitCode);
+  AssertFalse('an unknown name still has no last result',
+    FController.LastTaskResultFor('never', Entry));
+  AssertEquals('the last-result query spawns nothing extra', 1,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.CommitRefusesDirtyDocumentNamingPath;
+var
+  ErrorText: string;
+  GitExe: string;
+  Paths: TTyPathStateArray;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  WriteSource('notes.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('notes.txt')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('baseline dirty'));
+  GitExe := FileSearch(GitDefaultExecutable,
+    GetEnvironmentVariable('PATH'));
+  AssertTrue('git.exe is required for the staged commit check',
+    GitExe <> '');
+  SetLength(Paths, 1);
+  Paths[0].Path := 'notes.txt';
+  Paths[0].OriginalPath := '';
+  Paths[0].IndexCode := 'M';
+  Paths[0].WorkTreeCode := ' ';
+  Paths[0].Staged := True;
+  Paths[0].Unstaged := False;
+  Paths[0].Untracked := False;
+  Paths[0].Ignored := False;
+  Snapshot := TTyRepositorySnapshot.Create(FTempDir, GitExe, 'head-oid',
+    'main', False, 'index-1', 'scan-1', Paths, nil, nil, 0, 0, '', nil,
+    Now);
+  try
+    AssertFalse('a commit with a dirty staged document refuses',
+      FController.CommitStaged(Snapshot, 'commit the index', ErrorText));
+    AssertTrue('the refusal names the dirty path: ' + ErrorText,
+      Pos(SourcePath('notes.txt'), ErrorText) > 0);
+    AssertTrue('the refusal keeps the index-only text: ' + ErrorText,
+      Pos('the document has unsaved changes: ', ErrorText) = 1);
+    AssertTrue('the refusal is reported',
+      Pos(SourcePath('notes.txt'), FDialogs.Messages.Text) > 0);
+  finally
+    Snapshot.Free;
+  end;
+end;
+
+procedure TControllerTests.CommitIgnoresUnrelatedDirtyDocument;
+var
+  ErrorText: string;
+  GitExe: string;
+  Paths: TTyPathStateArray;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  WriteSource('staged.txt', 'staged baseline');
+  WriteSource('other.txt', 'other baseline');
+  AssertTrue('the staged file opens',
+    FController.OpenFile(SourcePath('staged.txt')));
+  AssertTrue('the unrelated file opens',
+    FController.OpenFile(SourcePath('other.txt')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('other dirty'));
+  GitExe := FileSearch(GitDefaultExecutable,
+    GetEnvironmentVariable('PATH'));
+  AssertTrue('git.exe is required for the staged commit check',
+    GitExe <> '');
+  SetLength(Paths, 1);
+  Paths[0].Path := 'staged.txt';
+  Paths[0].OriginalPath := '';
+  Paths[0].IndexCode := 'M';
+  Paths[0].WorkTreeCode := ' ';
+  Paths[0].Staged := True;
+  Paths[0].Unstaged := False;
+  Paths[0].Untracked := False;
+  Paths[0].Ignored := False;
+  Snapshot := TTyRepositorySnapshot.Create(FTempDir, GitExe, 'head-oid',
+    'main', False, 'index-1', 'scan-1', Paths, nil, nil, 0, 0, '', nil,
+    Now);
+  try
+    AssertFalse('an unrelated dirty document does not block the commit',
+      FController.CommitStaged(Snapshot, 'commit the index', ErrorText));
+    AssertEquals('the refusal is not the dirty-document text', 0,
+      Pos('the document has unsaved changes: ', ErrorText));
+    AssertEquals('the unrelated dirty path is not named', 0,
+      Pos(SourcePath('other.txt'), ErrorText));
+  finally
+    Snapshot.Free;
+  end;
+end;
+
+procedure TControllerTests.BeginMergeRoutesSessionAndRefusesNilSnapshot;
+var
+  ErrorText: string;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  AssertFalse('a merge without a snapshot refuses',
+    FController.BeginMerge(nil, 'notes.txt', 'base', 'ours', 'theirs',
+      ErrorText));
+  AssertTrue('the refusal names the missing snapshot: ' + ErrorText,
+    Pos('no repository snapshot', ErrorText) > 0);
+  AssertEquals('no session is owned after refusal', 0,
+    FController.MergeSessionCount);
+  Snapshot := TTyRepositorySnapshot.Create(FTempDir, '', 'head-oid',
+    'main', False, 'index-1', 'scan-1', nil, nil, nil, 0, 0, '', nil,
+    Now);
+  try
+    AssertTrue('the merge session begins',
+      FController.BeginMerge(Snapshot, 'notes.txt', 'base', 'ours',
+        'theirs', ErrorText));
+    AssertEquals('one session is owned', 1,
+      FController.MergeSessionCount);
+    AssertTrue('the session routes the path',
+      FController.MergeSessions[0].Path = 'notes.txt');
+    AssertFalse('the fresh session carries no result',
+      FController.MergeSessions[0].HasResult);
+  finally
+    Snapshot.Free;
+  end;
+end;
+
+procedure TControllerTests.TaskWithoutEnvironmentLaunchesEmptySpecForInheritance;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'plain';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('plain', ErrorText));
+  AssertEquals('an empty environment stays empty so the child inherits',
+    0, Length(FProcesses.LastRunner.Spec.Environment));
+end;
+
+procedure TControllerTests.PullPreflightReloadsCleanDocument;
+var
+  Document: TTyDocument;
+  ErrorText: string;
+  Provider: TTyGitProvider;
+begin
+  WriteSource('notes.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('notes.txt')));
+  Document := FController.Document;
+  WriteSource('notes.txt', 'pulled bytes');
+  AssertTrue('the clean document sees the external write',
+    Document.ExternallyChanged);
+  Provider := TTyGitProvider.Create(FTempDir, '', FController.Documents);
+  try
+    AssertTrue('the preflight reloads the clean document',
+      FController.ResyncOpenDocuments(Provider, ErrorText));
+  finally
+    Provider.Free;
+  end;
+  AssertFalse('the reloaded document stays clean', Document.Modified);
+  AssertFalse('the reloaded document tracks disk',
+    Document.ExternallyChanged);
+  AssertEquals('the pulled bytes reach memory', 'pulled bytes',
+    string(Document.Text));
+end;
+
+procedure TControllerTests.ReloadAdvancesVersionSoMirrorsResync;
+var
+  After: QWord;
+  Before: QWord;
+begin
+  WriteSource('notes.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('notes.txt')));
+  Before := FController.Document.Version;
+  WriteSource('notes.txt', 'external update');
+  AssertTrue('the clean document sees the external write',
+    FController.Document.ExternallyChanged);
+  FController.Document.Reload;
+  After := FController.Document.Version;
+  AssertTrue('reload advances the version so mirrors resync', After > Before);
+  AssertFalse('the reloaded document stays clean',
+    FController.Document.Modified);
+  AssertEquals('the reloaded text arrives', 'external update',
+    string(FController.Document.Text));
+end;
+
+procedure TControllerTests.ResyncStopsAtFirstDirtyLeavingLaterClean;
+var
+  ErrorText: string;
+  First: TTyDocument;
+  Provider: TTyGitProvider;
+  Second: TTyDocument;
+begin
+  WriteSource('first.txt', 'first baseline');
+  WriteSource('second.txt', 'second baseline');
+  AssertTrue('the first file opens',
+    FController.OpenFile(SourcePath('first.txt')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('first dirty'));
+  AssertTrue('the second file opens',
+    FController.OpenFile(SourcePath('second.txt')));
+  First := FController.Documents[FController.Documents.IndexOfPath(
+    SourcePath('first.txt'))];
+  Second := FController.Documents[FController.Documents.IndexOfPath(
+    SourcePath('second.txt'))];
+  WriteSource('first.txt', 'first pulled');
+  WriteSource('second.txt', 'second pulled');
+  AssertTrue('the dirty document sees the external write',
+    First.ExternallyChanged);
+  AssertTrue('the clean document sees the external write',
+    Second.ExternallyChanged);
+  Provider := TTyGitProvider.Create(FTempDir, '', FController.Documents);
+  try
+    AssertFalse('the resync stops at the first dirty document',
+      FController.ResyncOpenDocuments(Provider, ErrorText));
+  finally
+    Provider.Free;
+  end;
+  AssertTrue('the refusal enters the externally-changed path: ' + ErrorText,
+    Pos('changed on disk', ErrorText) > 0);
+  AssertTrue('the dirty memory copy survives',
+    Pos('first dirty', string(First.Text)) > 0);
+  AssertTrue('the later clean document is left for the next operation',
+    Second.ExternallyChanged);
+  AssertEquals('the later clean text is not yet reloaded', 'second baseline',
+    string(Second.Text));
+end;
+
+procedure TControllerTests.NoProviderDeployReportsBuildableButNotRunnable;
+var
+  Artifact: TTyArtifact;
+  ErrorText: string;
+  Operation: TTyDeployOperation;
+  Outputs: array of string;
+  SourceFile: string;
+  Target: TTyDeployTarget;
+begin
+  SourceFile := WriteSource('app.exe', 'fake artifact bytes');
+  SetLength(Outputs, 1);
+  Outputs[0] := SourceFile;
+  Artifact := NewArtifact('artifact-1', akExecutable, '', '', 'win64',
+    SourceFile, Outputs);
+  Target := Default(TTyDeployTarget);
+  Target.Name := 'remote-run';
+  Target.Environment := 'remote';
+  Target.DestinationDirectory := IncludeTrailingPathDelimiter(FTempDir) +
+    'deploy';
+  Target.Platform := 'win64';
+  FController.SetDeployTarget(Target);
+  AssertFalse('a deploy with no provider refuses',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertTrue('the report names the artifact: ' + ErrorText,
+    Pos('artifact-1', ErrorText) > 0);
+  AssertTrue('the report carries the not-runnable prefix: ' + ErrorText,
+    Pos(DeployNotRunnablePrefix, ErrorText) = 1);
+  AssertEquals('no process spawns for an unrunnable artifact', 0,
+    FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.StatusNamesBranchAheadBehindTaskAndDeploy;
+var
+  ErrorText: string;
+  Status: string;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  FController.SetRepositoryStatus('main', 1, 2);
+  Task := Default(TTyTask);
+  Task.Name := 'build';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the task starts', FController.RunTask('build', ErrorText));
+  Target := Default(TTyDeployTarget);
+  Target.Name := 'local-copy';
+  Target.Environment := 'local';
+  Target.DestinationDirectory := IncludeTrailingPathDelimiter(FTempDir) +
+    'deploy';
+  Target.Platform := '';
+  FController.SetDeployTarget(Target);
+  Status := FController.StatusText;
+  AssertTrue('the status names the branch: ' + Status,
+    Pos('main', Status) > 0);
+  AssertTrue('the status names ahead: ' + Status, Pos('1', Status) > 0);
+  AssertTrue('the status names behind: ' + Status, Pos('2', Status) > 0);
+  AssertTrue('the status names the task: ' + Status,
+    Pos('build', Status) > 0);
+  AssertTrue('the status names the deploy target: ' + Status,
+    Pos('local-copy', Status) > 0);
+end;
+
+procedure TControllerTests.HealthFindingsRoutedAsData;
+var
+  Findings: TTyPackageHealthFindings;
+  Package: TTyPackage;
+begin
+  Package := TTyPackage.Create(IncludeTrailingPathDelimiter(FTempDir) +
+    'missing.lpk', FTempDir, '');
+  Package.SetName('MissingPkg');
+  Package.AddFile(IncludeTrailingPathDelimiter(FTempDir) + 'gone.pas',
+    'GoneUnit', False);
+  FController.Graph.AddPackage(Package);
+  Findings := FController.EvaluatePackageHealth;
+  AssertTrue('the missing source is reported', Length(Findings) > 0);
+  AssertEquals('the routed findings are stored', Length(Findings),
+    Length(FController.HealthFindings));
+  AssertTrue('the finding names the package: ' + Findings[0].Detail,
+    Pos('MissingPkg', Findings[0].Detail) > 0);
+end;
+
+procedure TControllerTests.TemplateBrowseToCommitThroughController;
+var
+  Error: string;
+  Found: TTyTemplateManifestArray;
+  Plan: TTyGenerationPlan;
+  StagingDir, TargetDir: string;
+begin
+  Found := FController.SearchTemplates('console');
+  AssertTrue('the catalog browse finds the console template',
+    Length(Found) > 0);
+  AssertTrue('the console template selects by stable id',
+    FController.SelectTemplate(BuiltinConsoleId, Error));
+  AssertTrue('the project name accepts',
+    FController.SetTemplateInput('ProjectName', 'MyConsole', Error));
+  Plan := FController.BuildCreationPlan(Error);
+  AssertTrue('the creation plan builds: ' + Error, Plan <> nil);
+  try
+    AssertTrue('the console plan is resolved', Plan.IsResolved);
+    AssertTrue('the console plan carries its program', Plan.FileCount >= 3);
+    StagingDir := IncludeTrailingPathDelimiter(FTempDir) + 'staging';
+    TargetDir := IncludeTrailingPathDelimiter(FTempDir) + 'created';
+    AssertTrue('the creation plan commits: ' + Error,
+      FController.CommitCreationPlan(Plan, StagingDir, TargetDir, Error));
+    AssertTrue('the program lands on disk',
+      FileExists(IncludeTrailingPathDelimiter(TargetDir) + 'MyConsole.lpr'));
+    AssertTrue('the post action opens the program',
+      FController.Documents.IndexOfPath(
+      IncludeTrailingPathDelimiter(TargetDir) + 'MyConsole.lpr') >= 0);
+  finally
+    Plan.Free;
+  end;
+end;
+
+procedure TControllerTests.ExportBuildAndCommitThroughController;
+var
+  Binary: RawByteString;
+  Error: string;
+  Plan: TTyGenerationPlan;
+  SourceDir, StagingDir, TargetDir: string;
+begin
+  SourceDir := IncludeTrailingPathDelimiter(FTempDir) + 'export-src';
+  StagingDir := IncludeTrailingPathDelimiter(FTempDir) + 'export-staging';
+  TargetDir := IncludeTrailingPathDelimiter(FTempDir) + 'export-target';
+  AssertTrue('create the export source', ForceDirectories(SourceDir));
+  WriteBytes(IncludeTrailingPathDelimiter(SourceDir) + 'example.lpr',
+    'program example;'#10'begin'#10'end.'#10);
+  WriteBytes(IncludeTrailingPathDelimiter(SourceDir) + 'unit.pas',
+    'unit unit;'#10'interface'#10'implementation'#10'end.'#10);
+  Binary := 'BLOB' + #0 + 'example-tail';
+  WriteBytes(IncludeTrailingPathDelimiter(SourceDir) + 'icon.bmp', Binary);
+  Plan := FController.BuildExportPlan(SourceDir, 'example', '', TargetDir,
+    Error);
+  AssertTrue('the export plan builds: ' + Error, Plan <> nil);
+  try
+    AssertTrue('the export plan is resolved', Plan.IsResolved);
+    AssertTrue('the export plan commits: ' + Error,
+      FController.CommitExportPlan(Plan, StagingDir, TargetDir, Error));
+    AssertTrue('the renamed program lands',
+      FileExists(IncludeTrailingPathDelimiter(TargetDir) +
+      '__ProjName__.lpr'));
+    AssertTrue('no raw project name survives the landed program',
+      Pos('example', ReadTextFile(
+      IncludeTrailingPathDelimiter(TargetDir) +
+      '__ProjName__.lpr')) = 0);
+    AssertTrue('the unit lands',
+      FileExists(IncludeTrailingPathDelimiter(TargetDir) + 'unit.pas'));
+    AssertEquals('the binary lands byte-identical', string(Binary),
+      ReadTextFile(IncludeTrailingPathDelimiter(TargetDir) + 'icon.bmp'));
+  finally
+    Plan.Free;
+  end;
+end;
+
+procedure TControllerTests.ExportBuildMissingSourceRefusesNamingPath;
+var
+  Error: string;
+  Missing: string;
+  Plan: TTyGenerationPlan;
+  TargetDir: string;
+begin
+  Missing := IncludeTrailingPathDelimiter(FTempDir) + 'export-missing';
+  TargetDir := IncludeTrailingPathDelimiter(FTempDir) + 'export-target';
+  Plan := FController.BuildExportPlan(Missing, 'example', '', TargetDir,
+    Error);
+  AssertTrue('a missing export source builds no plan', Plan = nil);
+  AssertTrue('the refusal names the missing rule: ' + Error,
+    Pos('missing', LowerCase(Error)) > 0);
+end;
+
+procedure TControllerTests.ExportCommitNilPlanRefusesWritesNothing;
+var
+  Error: string;
+  StagingDir, TargetDir: string;
+begin
+  StagingDir := IncludeTrailingPathDelimiter(FTempDir) + 'export-staging';
+  TargetDir := IncludeTrailingPathDelimiter(FTempDir) + 'export-target';
+  AssertFalse('a missing export plan fails the commit',
+    FController.CommitExportPlan(nil, StagingDir, TargetDir, Error));
+  AssertTrue('the refusal names the resolved plan rule: ' + Error,
+    Pos('resolved plan', LowerCase(Error)) > 0);
+  AssertFalse('a refused export commit stages nothing',
+    DirectoryExists(StagingDir));
+  AssertFalse('a refused export commit writes nothing',
+    DirectoryExists(TargetDir));
+end;
+
+procedure TControllerTests.ExportPreviewThroughController;
+var
+  Error: string;
+  Plan: TTyGenerationPlan;
+  Preview: TStringList;
+  SourceDir, TargetDir: string;
+begin
+  SourceDir := IncludeTrailingPathDelimiter(FTempDir) + 'export-src';
+  TargetDir := IncludeTrailingPathDelimiter(FTempDir) + 'export-target';
+  AssertTrue('create the export source', ForceDirectories(SourceDir));
+  WriteBytes(IncludeTrailingPathDelimiter(SourceDir) + 'example.lpr',
+    'program example;'#10'begin'#10'end.'#10);
+  Plan := FController.BuildExportPlan(SourceDir, 'example', '', TargetDir,
+    Error);
+  AssertTrue('the export plan builds: ' + Error, Plan <> nil);
+  try
+    Preview := FController.PreviewExportPlan(Plan);
+    try
+      AssertTrue('the preview names the export template',
+        Pos('lazarus-export', Preview.Text) > 0);
+      AssertTrue('the preview names the renamed program',
+        Pos('__ProjName__.lpr', Preview.Text) > 0);
+    finally
+      Preview.Free;
+    end;
+    AssertFalse('previewing writes nothing to the target',
+      DirectoryExists(TargetDir));
+  finally
+    Plan.Free;
+  end;
+end;
+
+procedure TControllerTests.ExportPreviewNilPlanPreviewsEmptyWritesNothing;
+var
+  Preview: TStringList;
+  StagingDir, TargetDir: string;
+begin
+  StagingDir := IncludeTrailingPathDelimiter(FTempDir) + 'export-staging';
+  TargetDir := IncludeTrailingPathDelimiter(FTempDir) + 'export-target';
+  Preview := FController.PreviewExportPlan(nil);
+  try
+    AssertEquals('a missing export plan previews empty', 0, Preview.Count);
+  finally
+    Preview.Free;
+  end;
+  AssertFalse('a missing export preview stages nothing',
+    DirectoryExists(StagingDir));
+  AssertFalse('a missing export preview writes nothing',
+    DirectoryExists(TargetDir));
+end;
+
+procedure TControllerTests.F1UniqueOpensDirectlyThroughController;
+var
+  Error: string;
+  Session: Integer;
+  Source: TTyDocSource;
+  Symbol: TTySymbolId;
+begin
+  Source := NewDocSource('src-workspace', 'D:\work\refs\docs', '1.0.0',
+    dtWorkspace, dfFpdocXml);
+  Session := FController.StartHelpSession;
+  Symbol := Default(TTySymbolId);
+  Symbol.QualifiedPascalName := 'TRefsTarget.Wanted';
+  Symbol.SymbolKind := skProcedure;
+  Symbol.UnitName := 'refs_target';
+  Symbol.PackageId := 'pkg-refs';
+  Symbol.PackageVersion := '1.0.0';
+  Symbol.CompilerVersion := '3.2.2';
+  AssertTrue('content registers for the workspace source',
+    FController.RegisterHelpContent(Session, Source, Symbol.QualifiedPascalName,
+    '<element name="TRefsTarget.Wanted"><short>Does it.</short></element>',
+    Error));
+  AssertTrue('a unique documented source opens',
+    FController.OpenHelpSymbol(Session, Symbol, Error));
+  AssertTrue('the viewer holds an open document',
+    FController.HelpSession(Session).HasActive);
+  AssertFalse('a direct open raises no choice',
+    FController.HelpSession(Session).HasChoice);
+  AssertEquals('the workspace source opens', 'src-workspace',
+    FController.HelpSession(Session).Active.Source.SourceId);
+end;
+
+procedure TControllerTests.F1AmbiguousShowsChoiceThenChooseThroughController;
+var
+  Cached: TTyDocSource;
+  Error: string;
+  Session: Integer;
+  Symbol: TTySymbolId;
+  Workspace: TTyDocSource;
+begin
+  Workspace := NewDocSource('src-workspace', 'D:\work\refs\docs', '1.0.0',
+    dtWorkspace, dfFpdocXml);
+  Cached := NewDocSource('src-rtl-cached', 'C:\lazarus\docs\chm\rtl.chm',
+    '3.2.2', dtCachedOfficial, dfChm);
+  Session := FController.StartHelpSession;
+  Symbol := Default(TTySymbolId);
+  Symbol.QualifiedPascalName := 'TRefsTarget.Wanted';
+  Symbol.SymbolKind := skProcedure;
+  Symbol.UnitName := 'refs_target';
+  Symbol.PackageId := 'pkg-refs';
+  Symbol.PackageVersion := '1.0.0';
+  Symbol.CompilerVersion := '3.2.2';
+  AssertTrue('workspace content registers',
+    FController.RegisterHelpContent(Session, Workspace, Symbol.QualifiedPascalName,
+    'workspace docs', Error));
+  AssertTrue('cached content registers',
+    FController.RegisterHelpContent(Session, Cached, Symbol.QualifiedPascalName,
+    'cached docs', Error));
+  AssertFalse('two documented sources refuse the direct open',
+    FController.OpenHelpSymbol(Session, Symbol, Error));
+  AssertTrue('ambiguity raises a qualified choice',
+    FController.HelpSession(Session).HasChoice);
+  AssertTrue('the choice names the symbol: ' +
+    FController.HelpSession(Session).ChoiceText,
+    Pos('TRefsTarget.Wanted',
+    FController.HelpSession(Session).ChoiceText) > 0);
+  AssertTrue('choosing the workspace source opens',
+    FController.ChooseHelpSource(Session, 'src-workspace', Error));
+  AssertTrue('the viewer opens after the choice',
+    FController.HelpSession(Session).HasActive);
+  AssertEquals('the chosen source opens', 'src-workspace',
+    FController.HelpSession(Session).Active.Source.SourceId);
+end;
+
+procedure TControllerTests.F1EmptyFallsBackThroughController;
+var
+  Error: string;
+  Session: Integer;
+  Symbol: TTySymbolId;
+begin
+  Session := FController.StartHelpSession;
+  Symbol := Default(TTySymbolId);
+  Symbol.QualifiedPascalName := 'TRefsTarget.Wanted';
+  Symbol.SymbolKind := skProcedure;
+  Symbol.UnitName := 'refs_target';
+  Symbol.PackageId := 'pkg-refs';
+  Symbol.PackageVersion := '1.0.0';
+  Symbol.CompilerVersion := '3.2.2';
+  AssertFalse('an undocumented symbol opens nothing directly',
+    FController.OpenHelpSymbol(Session, Symbol, Error));
+  AssertFalse('no viewer opens without documentation',
+    FController.HelpSession(Session).HasActive);
+  AssertTrue('the fallbacks stay ordered',
+    FController.HelpSession(Session).Fallbacks <> []);
+  AssertTrue('the declaration fallback is offered',
+    hfDeclaration in FController.HelpSession(Session).Fallbacks);
+end;
+
+procedure TControllerTests.CaretResolveRoutesToSymbolThroughController;
+var
+  Candidates: TTySymbolIds;
+  Definition: TTyLangResponse;
+  Error: string;
+  Outline: TTyLangItems;
+  Symbol: TTySymbolId;
+begin
+  Definition := Default(TTyLangResponse);
+  Definition.Outcome := loOk;
+  Definition.AddItem('TRefsTarget.Wanted',
+    'public procedure Wanted(AValue: Integer)',
+    SourcePath('refs_target.pas'), 10, 14, 1);
+  Outline := Definition.Items;
+  AssertTrue('a single definition resolves the caret',
+    FController.ResolveHelpSymbol('Wanted', Definition, Outline, Symbol,
+    Error));
+  AssertEquals('the resolved name follows the definition', 'TRefsTarget.Wanted',
+    Symbol.QualifiedPascalName);
+  AssertTrue('candidates route for the same caret',
+    FController.ResolveHelpCandidates('Wanted', Definition, Outline,
+    Candidates, Error));
+  AssertEquals('one candidate resolves', 1, Length(Candidates));
+  Definition.AddItem('TOtherScope.Wanted',
+    'public procedure Wanted(AValue: Integer)',
+    SourcePath('other_unit.pas'), 5, 8, 0);
+  AssertFalse('two definitions need a qualified choice',
+    FController.ResolveHelpSymbol('Wanted', Definition, Outline, Symbol,
+    Error));
+  AssertTrue('the choice names the caret: ' + Error,
+    Pos('Wanted', Error) > 0);
+  AssertFalse('an empty caret resolves nothing',
+    FController.ResolveHelpSymbol('', Definition, Outline, Symbol, Error));
+end;
+
+procedure TControllerTests.ExplorerOpenToMemberThroughController;
+var
+  Error: string;
+  Found: TTyApiNodes;
+  MemberPath: string;
+  Outline: TTyLangItems;
+  Response: TTyLangResponse;
+begin
+  MemberPath := WriteSource('refs_target.pas',
+    'unit refs_target;'#10'interface'#10'implementation'#10'end.'#10);
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('TRefsTarget', 'Type(TObject)', MemberPath, 4, 5, 0);
+  Response.AddItem('TRefsTarget.Wanted',
+    'public procedure Wanted(AValue: Integer)', MemberPath, 10, 14, 1);
+  Outline := Response.Items;
+  FController.ExplorerAddPackage('pkg-refs', '1.0.0', FTempDir);
+  FController.ExplorerAddUnitOutline('pkg-refs', 'refs_target', MemberPath,
+    Outline);
+  Found := FController.ExplorerSearch('Wanted');
+  AssertTrue('search finds the member across units', Length(Found) > 0);
+  AssertTrue('the member opens to its declaration',
+    FController.OpenExplorerMember('TRefsTarget.Wanted', Error));
+  AssertEquals('the declaration file becomes active', MemberPath,
+    FController.Document.Path);
+  AssertEquals('the caret lands on the declaration line', 9,
+    FEditorSurface.CaretLine);
+  AssertEquals('the caret lands on the declaration column', 13,
+    FEditorSurface.CaretColumn);
+end;
+
+procedure TControllerTests.OutlineResponseFeedsExplorerUnderTheFileUnit;
+var
+  Found: TTyApiNodes;
+  MemberPath: string;
+  Response: TTyLangResponse;
+begin
+  MemberPath := WriteSource('feed_target.pas',
+    'unit feed_target;'#10'interface'#10'implementation'#10'end.'#10);
+  AssertTrue('the feed target opens', FController.OpenFile(MemberPath));
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('TFeedTarget', 'Type(TObject)', MemberPath, 4, 5, 0);
+  Response.AddItem('TFeedTarget.Wanted',
+    'public procedure Wanted', MemberPath, 10, 14, 1);
+  FController.SetOutlineForTest(MemberPath, FController.Document.Version,
+    nil);
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  AssertEquals('the outline response lands', 2,
+    Length(FController.Outline));
+  Found := FController.ExplorerSearch('Wanted');
+  AssertEquals('the outline response feeds one member', 1, Length(Found));
+  AssertEquals('TFeedTarget.Wanted', Found[0].QualifiedName);
+end;
+
+procedure TControllerTests.OutlineResponseWithMovedLinesReplacesWithoutDuplicating;
+var
+  Found: TTyApiNodes;
+  MemberPath: string;
+  Response: TTyLangResponse;
+begin
+  MemberPath := WriteSource('feed_target.pas',
+    'unit feed_target;'#10'interface'#10'implementation'#10'end.'#10);
+  AssertTrue('the feed target opens', FController.OpenFile(MemberPath));
+  FController.SetOutlineForTest(MemberPath, FController.Document.Version,
+    nil);
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('TFeedTarget', 'Type(TObject)', MemberPath, 4, 5, 0);
+  Response.AddItem('TFeedTarget.Wanted',
+    'public procedure Wanted', MemberPath, 10, 14, 1);
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('TFeedTarget', 'Type(TObject)', MemberPath, 14, 5, 0);
+  Response.AddItem('TFeedTarget.Wanted',
+    'public procedure Wanted', MemberPath, 20, 14, 1);
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  Found := FController.ExplorerSearch('Wanted');
+  AssertEquals('a moved member answers once', 1, Length(Found));
+  AssertEquals('the moved member carries the new line', 20,
+    Found[0].DeclarationLine);
+end;
+
+procedure TControllerTests.OutlineResponseWithNoRequestedPathFeedsNothing;
+var
+  Found: TTyApiNodes;
+  MemberPath: string;
+  Response: TTyLangResponse;
+begin
+  MemberPath := WriteSource('feed_target.pas',
+    'unit feed_target;'#10'interface'#10'implementation'#10'end.'#10);
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('TFeedTarget', 'Type(TObject)', MemberPath, 4, 5, 0);
+  Response.AddItem('TFeedTarget.Wanted',
+    'public procedure Wanted', MemberPath, 10, 14, 1);
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  Found := FController.ExplorerSearch('Wanted');
+  AssertEquals('a pathless response feeds nothing', 0, Length(Found));
+end;
+
+procedure TControllerTests.FpdocSkeletonThroughController;
+var
+  DocIndex: Integer;
+  Error: string;
+  Node: TTyFpdocNode;
+  Symbol: TTySymbolId;
+  XmlPath: string;
+begin
+  XmlPath := WriteSource('refs_target.xml',
+    '<?xml version="1.0" encoding="utf-8"?>'#10 +
+    '<package name="pkg-refs">'#10 +
+    '  <module name="refs_target">'#10 +
+    '    <element name="TRefsTarget">'#10 +
+    '      <short>The target type.</short>'#10 +
+    '      <descr>Holds it.</descr>'#10 +
+    '    </element>'#10 +
+    '  </module>'#10 +
+    '</package>'#10);
+  DocIndex := FController.OpenFpdocDocument(XmlPath, Error);
+  AssertTrue('the fpdoc document opens: ' + Error, DocIndex >= 0);
+  Symbol := Default(TTySymbolId);
+  Symbol.QualifiedPascalName := 'TRefsTarget.Wanted';
+  Symbol.SymbolKind := skProcedure;
+  Symbol.UnitName := 'refs_target';
+  Symbol.PackageId := 'pkg-refs';
+  Symbol.PackageVersion := '1.0.0';
+  FController.FpdocDocument(DocIndex).RegisterSymbol(Symbol);
+  AssertTrue('the skeleton inserts: ' + Error,
+    FController.FpdocInsertSkeleton(DocIndex, Symbol, Error));
+  AssertTrue('the node maps after the versioned edit',
+    FController.FpdocDocument(DocIndex).FindNode('TRefsTarget.Wanted',
+    Node));
+end;
+
+procedure TControllerTests.WorkerLookupReplyLandsAsViewableContent;
+var
+  Correlation: Int64;
+  Error: string;
+  Reply: TTyDocResponse;
+  Session: Integer;
+  Symbol: TTySymbolId;
+begin
+  Session := FController.StartHelpSession;
+  Symbol := Default(TTySymbolId);
+  Symbol.QualifiedPascalName := 'TRefsTarget.Wanted';
+  Symbol.SymbolKind := skProcedure;
+  Symbol.UnitName := 'refs_target';
+  Symbol.PackageId := 'pkg-refs';
+  Symbol.PackageVersion := '1.0.0';
+  Symbol.CompilerVersion := '3.2.2';
+  AssertTrue('the lookup issues without blocking',
+    FController.RequestHelpLookup(Session, Symbol, Error));
+  AssertFalse('no viewer opens before the worker answers',
+    FController.HelpSession(Session).HasActive);
+  Correlation := LastRequestCorrelation;
+  AssertTrue('the lookup carries a correlation', Correlation > 0);
+  Reply := Default(TTyDocResponse);
+  Reply.Outcome := doOk;
+  Reply.Correlation := Correlation;
+  Reply.Generation := 0;
+  Reply.AddItem(Symbol.QualifiedPascalName, 'documented in src-workspace',
+    '', 0, 0, 0);
+  FProcesses.LastRunner.QueueChunk(UTF8String(Reply.Encode + #10));
+  FController.Poll;
+  AssertTrue('the worker reply lands as viewable content',
+    FController.HelpSession(Session).HasActive);
+  AssertEquals('the reply source opens', 'src-workspace',
+    FController.HelpSession(Session).Active.Source.SourceId);
+end;
+
+procedure TControllerTests.WorkerLookupWithoutPrefixedItemsFallsBackVisibly;
+var
+  Correlation: Int64;
+  Error: string;
+  Reply: TTyDocResponse;
+  Session: Integer;
+  Symbol: TTySymbolId;
+begin
+  Session := FController.StartHelpSession;
+  Symbol := Default(TTySymbolId);
+  Symbol.QualifiedPascalName := 'TRefsTarget.Wanted';
+  Symbol.SymbolKind := skProcedure;
+  Symbol.UnitName := 'refs_target';
+  Symbol.PackageId := 'pkg-refs';
+  Symbol.PackageVersion := '1.0.0';
+  Symbol.CompilerVersion := '3.2.2';
+  AssertTrue('the lookup issues without blocking',
+    FController.RequestHelpLookup(Session, Symbol, Error));
+  Correlation := LastRequestCorrelation;
+  AssertTrue('the lookup carries a correlation', Correlation > 0);
+  Reply := Default(TTyDocResponse);
+  Reply.Outcome := doOk;
+  Reply.Correlation := Correlation;
+  Reply.Generation := 0;
+  Reply.AddItem(Symbol.QualifiedPascalName,
+    'free text without a source prefix', '', 0, 0, 0);
+  FProcesses.LastRunner.QueueChunk(UTF8String(Reply.Encode + #10));
+  FController.Poll;
+  AssertFalse('a prefix-free reply opens no viewer',
+    FController.HelpSession(Session).HasActive);
+  AssertTrue('the reply lands on the fallback chain',
+    FController.HelpSession(Session).Fallbacks <> []);
+  AssertTrue('the fallback is visible on the output: ' +
+    FOutputSurface.Rows.Text,
+    Pos('fallback offers', FOutputSurface.Rows.Text) > 0);
+end;
+
+procedure TControllerTests.WorkerLookupAmbiguousRoutesChoiceVisibly;
+var
+  Correlation: Int64;
+  Error: string;
+  Reply: TTyDocResponse;
+  Session: Integer;
+  Symbol: TTySymbolId;
+begin
+  Session := FController.StartHelpSession;
+  Symbol := Default(TTySymbolId);
+  Symbol.QualifiedPascalName := 'TRefsTarget.Wanted';
+  Symbol.SymbolKind := skProcedure;
+  Symbol.UnitName := 'refs_target';
+  Symbol.PackageId := 'pkg-refs';
+  Symbol.PackageVersion := '1.0.0';
+  Symbol.CompilerVersion := '3.2.2';
+  AssertTrue('the lookup issues without blocking',
+    FController.RequestHelpLookup(Session, Symbol, Error));
+  Correlation := LastRequestCorrelation;
+  AssertTrue('the lookup carries a correlation', Correlation > 0);
+  Reply := Default(TTyDocResponse);
+  Reply.Outcome := doOk;
+  Reply.Correlation := Correlation;
+  Reply.Generation := 0;
+  Reply.AddItem(Symbol.QualifiedPascalName, 'documented in src-workspace',
+    '', 0, 0, 0);
+  Reply.AddItem(Symbol.QualifiedPascalName, 'documented in src-rtl-cached',
+    '', 0, 0, 0);
+  FProcesses.LastRunner.QueueChunk(UTF8String(Reply.Encode + #10));
+  FController.Poll;
+  AssertFalse('two sources open no viewer directly',
+    FController.HelpSession(Session).HasActive);
+  AssertTrue('ambiguity raises a qualified choice',
+    FController.HelpSession(Session).HasChoice);
+  AssertTrue('the choice is visible on the output: ' +
+    FOutputSurface.Rows.Text,
+    Pos('needs a qualified choice', FOutputSurface.Rows.Text) > 0);
+end;
+
+procedure TControllerTests.NonLookupKindDropsWithoutOpening;
+var
+  Correlation: Int64;
+  Error: string;
+  Reply: TTyDocResponse;
+  Session: Integer;
+  Symbol: TTySymbolId;
+begin
+  Session := FController.StartHelpSession;
+  Symbol := Default(TTySymbolId);
+  Symbol.QualifiedPascalName := 'TRefsTarget.Wanted';
+  Symbol.SymbolKind := skProcedure;
+  Symbol.UnitName := 'refs_target';
+  Symbol.PackageId := 'pkg-refs';
+  Symbol.PackageVersion := '1.0.0';
+  Symbol.CompilerVersion := '3.2.2';
+  AssertTrue('the lookup issues without blocking',
+    FController.RequestHelpLookup(Session, Symbol, Error));
+  Correlation := LastRequestCorrelation;
+  AssertTrue('the lookup carries a correlation', Correlation > 0);
+  Reply := Default(TTyDocResponse);
+  Reply.Outcome := doOk;
+  Reply.Correlation := Correlation;
+  Reply.Generation := 0;
+  Reply.AddItem(Symbol.QualifiedPascalName, 'documented in src-workspace',
+    '', 0, 0, 0);
+  FController.HandleDocResponse(nil, drkSearch, Reply);
+  AssertFalse('a mismatched kind opens nothing',
+    FController.HelpSession(Session).HasActive);
+  FController.HandleDocResponse(nil, drkLookup, Reply);
+  AssertTrue('the matching kind still opens after the drop',
+    FController.HelpSession(Session).HasActive);
+  AssertEquals('the reply source opens', 'src-workspace',
+    FController.HelpSession(Session).Active.Source.SourceId);
+end;
+
+procedure TControllerTests.DiagnosticLineExplainsThroughController;
+var
+  Error: string;
+  Help: TTyDiagnosticHelp;
+begin
+  AssertTrue('a stable-code diagnostic explains',
+    FController.ExplainDiagnosticLine(
+    'refs_target.pas(10,14) Error: (E2003) Undeclared identifier "Foo"',
+    Help, Error));
+  AssertEquals('the error stays empty on success', '', Error);
+  AssertTrue('stable-code help is offered', Help.HasHelp);
+  AssertEquals('the stable code carries the basis', Ord(dbStableCode),
+    Ord(Help.Basis));
+  AssertTrue('the basis names the code: ' + Help.BasisDetail,
+    Pos('E2003', Help.BasisDetail) > 0);
+  AssertTrue('the basis names the toolchain: ' + Help.BasisDetail,
+    Pos('3.2.2', Help.BasisDetail) > 0);
+  AssertEquals('the original text is preserved byte-identical',
+    'refs_target.pas(10,14) Error: (E2003) Undeclared identifier "Foo"',
+    Help.OriginalText);
+  AssertFalse('a non-diagnostic line explains nothing',
+    FController.ExplainDiagnosticLine('just some output', Help, Error));
+  AssertTrue('the refusal names the line: ' + Error,
+    Pos('not a compiler diagnostic', Error) > 0);
+end;
+
+procedure TControllerTests.FpdocBuildPassesArgumentsAndWorkDir;
+var
+  BuildIndex: Integer;
+  Error: string;
+begin
+  BuildIndex := FController.StartFpdocBuild('C:\fake\fpdoc.exe',
+    ['--package=pkg-refs', '--output=refs.xhtml'], FTempDir, Error);
+  AssertTrue('the fpdoc build starts: ' + Error, BuildIndex >= 0);
+  AssertEquals('two arguments reach the tool', 2,
+    Length(FProcesses.LastRunner.Spec.Arguments));
+  AssertEquals('the first argument passes through', '--package=pkg-refs',
+    FProcesses.LastRunner.Spec.Arguments[0]);
+  AssertEquals('the second argument passes through', '--output=refs.xhtml',
+    FProcesses.LastRunner.Spec.Arguments[1]);
+  AssertEquals('the working directory passes through', FTempDir,
+    FProcesses.LastRunner.Spec.WorkingDirectory);
+end;
+
+procedure TControllerTests.FpdocBuildRunsOnProcessSeamAlongsideTasks;
+var
+  BuildIndex: Integer;
+  BuildRunner: TFakeProcessRunner;
+  Error: string;
+  Task: TTyTask;
+  TaskRunner: TFakeProcessRunner;
+begin
+  BuildIndex := FController.StartFpdocBuild('C:\fake\fpdoc.exe', [], '',
+    Error);
+  AssertTrue('the fpdoc build starts: ' + Error, BuildIndex >= 0);
+  FController.FpdocBuild(BuildIndex).RegisterNode('TRefsTarget.Wanted');
+  BuildRunner := FProcesses.LastRunner;
+  Task := Default(TTyTask);
+  Task.Name := 'docs';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  AssertTrue('the task starts beside the build',
+    FController.RunTask('docs', Error));
+  TaskRunner := FProcesses.LastRunner;
+  AssertTrue('two runners serve two seams', BuildRunner <> TaskRunner);
+  BuildRunner.QueueChunk(
+    'refs_target.pas(10,14) Error: element "TRefsTarget.Wanted" has no description' +
+    #10);
+  BuildRunner.QueueExit(1);
+  TaskRunner.QueueChunk('hello-task-line' + #10);
+  TaskRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the build observes its exit',
+    FController.FpdocBuild(BuildIndex).ExitObserved);
+  AssertEquals('the build failure names the node', 1,
+    Length(FController.FpdocBuild(BuildIndex).Failures));
+  AssertEquals('the failing node travels with the failure', 'TRefsTarget.Wanted',
+    FController.FpdocBuild(BuildIndex).Failures[0].NodeName);
+  AssertTrue('the task observes its exit beside the build',
+    FController.TaskRuns[FController.TaskRunCount - 1].ExitObserved);
+end;
+
+procedure TControllerTests.HelpSessionHasOwnedShutdown;
+var
+  Session: Integer;
+begin
+  AssertEquals('no help session is owned at start', 0,
+    FController.HelpSessionCount);
+  Session := FController.StartHelpSession;
+  AssertEquals('one help session is owned', 1, FController.HelpSessionCount);
+  FController.CloseHelpSession(Session);
+  AssertEquals('the owned shutdown leaves no session', 0,
+    FController.HelpSessionCount);
+end;
+
+procedure TControllerTests.FpdocDocumentHasOwnedShutdown;
+var
+  DocIndex: Integer;
+  Error: string;
+  XmlPath: string;
+begin
+  XmlPath := WriteSource('owned.xml',
+    '<?xml version="1.0" encoding="utf-8"?>'#10 +
+    '<package name="pkg-refs">'#10 +
+    '  <module name="refs_target">'#10 +
+    '  </module>'#10 +
+    '</package>'#10);
+  DocIndex := FController.OpenFpdocDocument(XmlPath, Error);
+  AssertTrue('the fpdoc document opens: ' + Error, DocIndex >= 0);
+  AssertEquals('one fpdoc document is owned', 1,
+    FController.FpdocDocumentCount);
+  FController.CloseFpdocDocument(DocIndex);
+  AssertEquals('the owned shutdown leaves no document', 0,
+    FController.FpdocDocumentCount);
+end;
+
+procedure TControllerTests.FpdocBuildHasOwnedShutdown;
+var
+  BuildIndex: Integer;
+  Error: string;
+begin
+  BuildIndex := FController.StartFpdocBuild('C:\fake\fpdoc.exe', [], '',
+    Error);
+  AssertTrue('the fpdoc build starts: ' + Error, BuildIndex >= 0);
+  AssertEquals('one fpdoc build is owned', 1, FController.FpdocBuildCount);
+  FController.CloseFpdocBuild(BuildIndex);
+  AssertEquals('the owned shutdown leaves no build', 0,
+    FController.FpdocBuildCount);
+end;
+
+procedure TControllerTests.MergeSessionHasOwnedShutdown;
+var
+  Error: string;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  Snapshot := TTyRepositorySnapshot.Create(FTempDir, '', 'head-oid',
+    'main', False, 'index-1', 'scan-1', nil, nil, nil, 0, 0, '', nil,
+    Now);
+  try
+    AssertTrue('the merge session begins',
+      FController.BeginMerge(Snapshot, 'notes.txt', 'base', 'ours',
+      'theirs', Error));
+    AssertEquals('one merge session is owned', 1,
+      FController.MergeSessionCount);
+    AssertTrue('the owned shutdown closes it',
+      FController.CloseMergeSession(0));
+    AssertEquals('no merge session is orphaned', 0,
+      FController.MergeSessionCount);
+  finally
+    Snapshot.Free;
+  end;
+end;
+
+procedure TControllerTests.StartCenterCreateEntriesNameCatalogRoute;
+var
+  Route: TTyTemplateManifest;
+begin
+  AssertEquals('the template entry names its action', 'Create from Template',
+    StartCenterEntryName(tseCreateFromTemplate));
+  AssertEquals('the first-run entry names its action',
+    'Create TyControls Project',
+    StartCenterEntryName(tseCreateTyControlsProject));
+  Route := FController.TemplateCatalog.FindById(
+    BuiltinVisualApplicationId);
+  AssertTrue('the first-run route exists in the catalog',
+    Assigned(Route));
+  AssertTrue('the visual route is live with a Designer Host',
+    Route.IsAvailable);
+  AssertTrue('no visual refusal remains',
+    Route.UnavailableReason = '');
+end;
+
+procedure TControllerTests.SplitActiveViewKeepsOneDocumentWithThreeViews;
+var
+  FirstId, SecondId, ThirdId: Integer;
+begin
+  WriteSource('multi.pas', 'program multi;'#10'begin'#10'end.'#10);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('multi.pas')));
+  AssertEquals('one document is open', 1, FController.Documents.Count);
+  AssertEquals('opening shows one view', 1, FController.ActiveViewCount);
+  FirstId := FController.ActiveViewId(0);
+  SecondId := FController.SplitActiveView;
+  ThirdId := FController.SplitActiveView;
+  AssertEquals('two splits yield three views', 3, FController.ActiveViewCount);
+  AssertTrue('view ids are distinct',
+    (FirstId <> SecondId) and (SecondId <> ThirdId) and
+    (FirstId <> ThirdId));
+  AssertEquals('splits address views never documents', 1,
+    FController.Documents.Count);
+end;
+
+procedure TControllerTests.ActiveViewEditConvergesOneVersionWithOneUndoEntry;
+var
+  BaseVersion: QWord;
+  FirstId, SecondId, ThirdId: Integer;
+  NewText: UnicodeString;
+begin
+  WriteSource('multi.pas', 'program multi;'#10'begin'#10'end.'#10);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('multi.pas')));
+  FController.SplitActiveView;
+  FController.SplitActiveView;
+  AssertEquals('three views are open', 3, FController.ActiveViewCount);
+  FirstId := FController.ActiveViewId(0);
+  SecondId := FController.ActiveViewId(1);
+  ThirdId := FController.ActiveViewId(2);
+  BaseVersion := FController.Document.Version;
+  NewText := UnicodeString('program multi;'#10'begin'#10'writeln(1);'#10'end.'#10);
+  FController.CommitActiveViewEdit(FirstId, NewText);
+  AssertEquals('one platform edit bumps the version exactly once',
+    BaseVersion + 1, FController.Document.Version);
+  AssertEquals('one platform edit appends one undo entry', 2,
+    FController.ActiveUndoHistoryCount);
+  AssertTrue('the document converges', FController.Document.Text = NewText);
+  AssertTrue('the first view converges',
+    FController.ActiveViewText(FirstId) = NewText);
+  AssertTrue('the second view converges',
+    FController.ActiveViewText(SecondId) = NewText);
+  AssertTrue('the third view converges',
+    FController.ActiveViewText(ThirdId) = NewText);
+  AssertTrue('undo is offered', FController.CanUndoActiveView);
+  AssertFalse('redo is not offered', FController.CanRedoActiveView);
+end;
+
+procedure TControllerTests.CloseActiveViewKeepsDocumentAlive;
+var
+  BaseVersion: QWord;
+  FirstId, SurvivorId: Integer;
+  NextText: UnicodeString;
+begin
+  WriteSource('multi.pas', 'program multi;'#10'begin'#10'end.'#10);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('multi.pas')));
+  FController.SplitActiveView;
+  FController.SplitActiveView;
+  AssertEquals('three views are open', 3, FController.ActiveViewCount);
+  FirstId := FController.ActiveViewId(0);
+  AssertTrue('view close succeeds', FController.CloseActiveView(FirstId));
+  AssertEquals('two views remain', 2, FController.ActiveViewCount);
+  AssertEquals('the document stays open', 1, FController.Documents.Count);
+  AssertNotNull('the document outlives its closed view', FController.Document);
+  SurvivorId := FController.ActiveViewId(0);
+  BaseVersion := FController.Document.Version;
+  NextText := UnicodeString('program multi;'#10'begin'#10'writeln(2);'#10'end.'#10);
+  FController.CommitActiveViewEdit(SurvivorId, NextText);
+  AssertEquals('the surviving view still commits exactly once',
+    BaseVersion + 1, FController.Document.Version);
+  AssertTrue('the surviving view sees its own commit',
+    FController.ActiveViewText(SurvivorId) = NextText);
+end;
+
+procedure TControllerTests.FirstEditorTypingAppendsOneUndoEntry;
+var
+  BaseVersion: QWord;
+  TypedText: UnicodeString;
+begin
+  WriteSource('typed.pas', 'program typed;'#10'begin'#10'end.'#10);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('typed.pas')));
+  AssertEquals('opening shows one undo entry', 1,
+    FController.ActiveUndoHistoryCount);
+  BaseVersion := FController.Document.Version;
+  TypedText := UnicodeString('program typed;'#10'begin'#10'writeln(1);'#10'end.'#10);
+  FEditorSurface.SimulateUserEdit(TypedText);
+  AssertEquals('one first-editor edit bumps the version exactly once',
+    BaseVersion + 1, FController.Document.Version);
+  AssertEquals('one first-editor edit appends one undo entry', 2,
+    FController.ActiveUndoHistoryCount);
+  AssertTrue('the document converges', FController.Document.Text = TypedText);
+  AssertTrue('undo is offered', FController.CanUndoActiveView);
+end;
+
+procedure TControllerTests.RefreshActiveEditorPushesDocumentText;
+var
+  BaseHistory: Integer;
+  BehindText: UnicodeString;
+begin
+  WriteSource('typed.pas', 'program typed;'#10'begin'#10'end.'#10);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('typed.pas')));
+  BaseHistory := FController.ActiveUndoHistoryCount;
+  BehindText := UnicodeString('program typed;'#10'begin'#10'writeln(1);'#10'end.'#10);
+  FController.Document.ReplaceText(BehindText);
+  AssertTrue('the surface lags behind the document',
+    FEditorSurface.Text <> BehindText);
+  FController.RefreshActiveEditor;
+  AssertTrue('the refresh pushes the document text',
+    FEditorSurface.Text = BehindText);
+  AssertEquals('the refresh records no undo entry', BaseHistory,
+    FController.ActiveUndoHistoryCount);
+end;
+
+procedure TControllerTests.SaveAfterFirstEditorTypingKeepsHistoryAndClearsModified;
+var
+  HistoryAfterTyping: Integer;
+  TypedText: UnicodeString;
+begin
+  WriteSource('typed.pas', 'program typed;'#10'begin'#10'end.'#10);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('typed.pas')));
+  TypedText := UnicodeString('program typed;'#10'begin'#10'writeln(1);'#10'end.'#10);
+  FEditorSurface.SimulateUserEdit(TypedText);
+  HistoryAfterTyping := FController.ActiveUndoHistoryCount;
+  AssertEquals('typing appends one undo entry', 2, HistoryAfterTyping);
+  AssertTrue('typing marks the document modified',
+    FController.Document.Modified);
+  AssertTrue('the typed document saves', FController.Save);
+  AssertEquals('saving keeps the undo history', HistoryAfterTyping,
+    FController.ActiveUndoHistoryCount);
+  AssertFalse('saving clears the modified flag',
+    FController.Document.Modified);
+  AssertTrue('undo is still offered after save',
+    FController.CanUndoActiveView);
+end;
+
+procedure TControllerTests.DirtyExternalChangeRoutesToReconcilerWithoutPrompt;
+var
+  BaseBytes, RemoteBytes: RawByteString;
+  ExpectedText: UnicodeString;
+  LocalText: UnicodeString;
+  Outcome: TTyReconcileResult;
+  PromptsBefore: Integer;
+  ViewId: Integer;
+begin
+  BaseBytes := 'one'#10'two'#10'three'#10'four'#10'five'#10;
+  LocalText := UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10);
+  RemoteBytes := 'one'#10'two'#10'three'#10'FOUR'#10'five'#10;
+  ExpectedText := UnicodeString('one'#10'TWO'#10'three'#10'FOUR'#10'five'#10);
+  WriteSource('merge.txt', BaseBytes);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('merge.txt')));
+  ViewId := FController.ActiveViewId(0);
+  FController.CommitActiveViewEdit(ViewId, LocalText);
+  WriteSource('merge.txt', RemoteBytes);
+  AssertTrue('the dirty document sees the external write',
+    FController.Document.ExternallyChanged);
+  AssertTrue('the dirty external change needs reconciliation',
+    FController.ActiveNeedsReconciliation);
+  PromptsBefore := FDialogs.UnsavedPrompts;
+  Outcome := FController.ReconcileActiveDocument(BaseBytes, RemoteBytes);
+  AssertEquals('disjoint edits merge', Ord(rsMerged), Ord(Outcome.Status));
+  AssertTrue('the merge plants no markers',
+    Pos('<<<<<<<', string(Outcome.MergedText)) = 0);
+  FController.CommitActiveReconciliation(Outcome);
+  AssertTrue('commit converges the text',
+    FController.Document.Text = ExpectedText);
+  AssertFalse('commit clears the modified flag', FController.Document.Modified);
+  AssertFalse('commit rebaselines the disk',
+    FController.Document.ExternallyChanged);
+  AssertTrue('commit converges the disk',
+    ReadTestFile(SourcePath('merge.txt')) = RawByteString(ExpectedText));
+  AssertEquals('reconciliation asks no destructive prompt', PromptsBefore,
+    FDialogs.UnsavedPrompts);
 end;
 
 initialization

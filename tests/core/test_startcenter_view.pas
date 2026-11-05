@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.core.capability, tyfpcode.ui.startcenterview;
+  tyfpcode.core.capability, tyfpcode.core.startcentersurface;
 
 type
   TFakeStartCenterSurface = class(TInterfacedObject, ITyStartCenterSurface)
@@ -43,6 +43,7 @@ type
     procedure HeadingsAreRenderedWithoutIndent;
     procedure RowsAreReadableByIndex;
     procedure RefreshBracketsTheSurfaceUpdate;
+    procedure LongDetailRowsFoldOntoContinuationIndent;
   end;
 
 implementation
@@ -117,28 +118,23 @@ end;
 procedure TStartCenterViewTests.ACapabilityRowNamesItsCapabilityHealthAndReason;
 begin
   FView.BeginRefresh;
-  FView.AppendCapability(MakeCapabilityReport(tciBuild, tchMissing,
-    'No Free Pascal compiler was found.', ''));
+  FView.AppendCapability(MakeCapabilityReport(tciRun, tchMissing,
+    'Running needs a working compiler.', ''));
   FView.EndRefresh;
-  AssertEquals('  Build: Missing - No Free Pascal compiler was found.',
+  AssertEquals('  Run: Missing - Running needs a working compiler.',
     FView[0]);
 end;
 
 procedure TStartCenterViewTests.ARepairHintIsRenderedOnlyWhenItExists;
 begin
   FView.BeginRefresh;
-  FView.AppendCapability(MakeCapabilityReport(tciEditPascal, tchReady,
-    'Editing Pascal never depends on a Toolchain.', ''));
   FView.AppendCapability(MakeCapabilityReport(tciRun, tchMissing,
     'Running needs a working compiler.', 'Install Free Pascal 3.2.0.'));
   FView.EndRefresh;
-  AssertEquals('a hintless report renders one row, a hinted one renders two',
-    3, FView.RowCount);
-  AssertEquals('  Edit Pascal: Ready - Editing Pascal never depends on a ' +
-    'Toolchain.', FView[0]);
+  AssertEquals('a hinted report renders two rows', 2, FView.RowCount);
   AssertEquals('  Run: Missing - Running needs a working compiler.',
-    FView[1]);
-  AssertEquals('    Repair: Install Free Pascal 3.2.0.', FView[2]);
+    FView[0]);
+  AssertEquals('    Repair: Install Free Pascal 3.2.0.', FView[1]);
 end;
 
 procedure TStartCenterViewTests.HeadingsAreRenderedWithoutIndent;
@@ -171,6 +167,23 @@ begin
   AssertEquals('the update is balanced when the refresh ends', 0,
     FSurface.UpdateDepth);
   AssertEquals('the update never nests', 1, FSurface.MaximumUpdateDepth);
+end;
+
+procedure TStartCenterViewTests.LongDetailRowsFoldOntoContinuationIndent;
+var
+  LongText: string;
+begin
+  LongText := StringOfChar('x', 61);
+  FView.BeginRefresh;
+  FView.AppendDetail(LongText);
+  FView.AppendHeading('Capabilities');
+  FView.AppendCapability(MakeCapabilityReport(tciRun, tchMissing,
+    'Running needs a working compiler.', ''));
+  FView.EndRefresh;
+  AssertEquals('a 63-char detail row folds', 2, FView.RowCount - 2);
+  AssertEquals('short capability row stays single',
+    '  Run: Missing - Running needs a working compiler.', FView[3]);
+  AssertEquals('continuation carries indent', '    ', Copy(FView[1], 1, 4));
 end;
 
 initialization

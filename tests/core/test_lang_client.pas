@@ -20,6 +20,9 @@ type
     FReceivedOutcomes: TStringList;
     function LastWritten: string;
     function SampleContext: TTyAnalysisContext;
+    function OtherContext: TTyAnalysisContext;
+    function SpecHasArgument(const ASpec: TProcessSpec;
+      const AValue: string): Boolean;
     function WrittenCount: Integer;
     procedure HandleResponse(Sender: TObject; AKind: TTyLangRequestKind;
       const AResponse: TTyLangResponse);
@@ -39,8 +42,14 @@ type
     procedure PollNeverBlocksWhenTheWorkerIsSilent;
     procedure AWorkerThatDiesIsRestartedOnTheNextRequest;
     procedure ARestartedWorkerIsResentEveryOpenMirror;
+    procedure SwitchingContextRestartsTheWorkerWithNewArguments;
+    procedure SameIdentitySetContextDoesNotRestartTheWorker;
+    procedure TwoClientsWithDifferentContextsStartSeparateWorkers;
+    procedure RenameRequestCarriesTheNewNameAndScope;
     procedure ClosingADocumentForgetsItsMirror;
     procedure ChangingADocumentAdvancesItsVersion;
+    procedure AWorkerThatCannotStartNamesItsReasonInsteadOfRaising;
+    procedure AWorkerThatStartsClearsAnEarlierStartFailure;
   end;
 
 implementation
@@ -87,6 +96,24 @@ begin
   Result.IncludePaths := ExtractFileDir(ParamStr(0));
   Result.Defines := '';
   Result.SourceDirectories := ExtractFileDir(ParamStr(0));
+end;
+
+function TLangClientTests.OtherContext: TTyAnalysisContext;
+begin
+  Result := SampleContext;
+  Result.BuildMode := 'Release';
+  Result.ToolchainFingerprint := 'fingerprint-release';
+end;
+
+function TLangClientTests.SpecHasArgument(const ASpec: TProcessSpec;
+  const AValue: string): Boolean;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(ASpec.Arguments) do
+    if Pos(AValue, ASpec.Arguments[Index]) > 0 then
+      Exit(True);
+  Result := False;
 end;
 
 procedure TLangClientTests.HandleResponse(Sender: TObject;
@@ -277,6 +304,67 @@ begin
     Opens);
 end;
 
+procedure TLangClientTests.SwitchingContextRestartsTheWorkerWithNewArguments;
+var
+  DebugSpec: TProcessSpec;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  AssertEquals('one worker is running', 1, FProcesses.CreatedCount);
+  DebugSpec := FProcesses.LastRunner.Spec;
+  AssertTrue('the first worker analyses the Debug mode',
+    SpecHasArgument(DebugSpec, '--build-mode=Debug'));
+
+  FClient.SetContext(OtherContext);
+  FClient.RequestAt(lrkCompletion, 'C:\fake\unit1.pas', 1, 1, '', '');
+  AssertEquals('the switch starts a second worker', 2,
+    FProcesses.CreatedCount);
+  AssertTrue('the second worker analyses the Release mode',
+    SpecHasArgument(FProcesses.LastRunner.Spec, '--build-mode=Release'));
+end;
+
+procedure TLangClientTests.SameIdentitySetContextDoesNotRestartTheWorker;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  AssertEquals('one worker is running', 1, FProcesses.CreatedCount);
+
+  FClient.SetContext(SampleContext);
+  FClient.RequestAt(lrkCompletion, 'C:\fake\unit1.pas', 1, 1, '', '');
+  AssertEquals('an unchanged context keeps its worker', 1,
+    FProcesses.CreatedCount);
+end;
+
+procedure TLangClientTests.TwoClientsWithDifferentContextsStartSeparateWorkers;
+var
+  FirstSpec: TProcessSpec;
+  SecondClient: TTyLanguageClient;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  FirstSpec := FProcesses.LastRunner.Spec;
+
+  SecondClient := TTyLanguageClient.Create(FProcessesRef, FakeWorkerPath);
+  try
+    SecondClient.SetContext(OtherContext);
+    SecondClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+    AssertEquals('two contexts run two workers', 2, FProcesses.CreatedCount);
+    AssertTrue('the first worker keeps the Debug mode',
+      SpecHasArgument(FirstSpec, '--build-mode=Debug'));
+    AssertTrue('the second worker carries the Release mode',
+      SpecHasArgument(FProcesses.LastRunner.Spec, '--build-mode=Release'));
+  finally
+    SecondClient.Free;
+  end;
+end;
+
+procedure TLangClientTests.RenameRequestCarriesTheNewNameAndScope;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  FClient.RequestRename('C:\fake\unit1.pas', 3, 7, 'Renamed', 'C:\fake');
+  AssertTrue('the rename kind reaches the worker',
+    Pos('"kind" : "rename"', LastWritten) > 0);
+  AssertTrue('the new name reaches the worker',
+    Pos('Renamed', LastWritten) > 0);
+end;
+
 procedure TLangClientTests.ClosingADocumentForgetsItsMirror;
 begin
   FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
@@ -297,6 +385,29 @@ begin
     FClient.CurrentVersion('C:\fake\unit1.pas'));
   AssertTrue('and the change reached the worker',
     Pos('"kind" : "change"', LastWritten) > 0);
+end;
+
+procedure TLangClientTests.AWorkerThatCannotStartNamesItsReasonInsteadOfRaising;
+begin
+  FProcesses.FailEveryStart('Could not start process');
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  AssertFalse('a client whose worker cannot start is not running',
+    FClient.IsRunning);
+  AssertTrue('a failed start names its own reason',
+    Pos('Could not start process', FClient.StartFailureReason) > 0);
+end;
+
+procedure TLangClientTests.AWorkerThatStartsClearsAnEarlierStartFailure;
+begin
+  FProcesses.FailEveryStart('Could not start process');
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  AssertTrue('the first start failed',
+    FClient.StartFailureReason <> '');
+  FProcesses.FailEveryStart('');
+  FClient.OpenDocument('C:\fake\unit1.pas', 2, 'unit unit1; // later');
+  AssertTrue('a later start that succeeds is running', FClient.IsRunning);
+  AssertEquals('and forgets the earlier reason', '',
+    FClient.StartFailureReason);
 end;
 
 initialization

@@ -53,7 +53,9 @@ type
   public
     constructor Create(AFactory: TScriptedProcessFactory);
     function IsRunning: Boolean;
+    function OwnedProcessId: DWord;
     function StopOutcome: TProcessStopOutcome;
+    procedure Detach;
     procedure Poll;
     procedure RequestStop;
     procedure SetOnChunk(AOnChunk: TProcessChunkEvent);
@@ -201,6 +203,11 @@ begin
   Result := FRunning;
 end;
 
+function TScriptedProcessRunner.OwnedProcessId: DWord;
+begin
+  Result := 0;
+end;
+
 function TScriptedProcessRunner.StopOutcome: TProcessStopOutcome;
 begin
   Result := FStopOutcome;
@@ -228,6 +235,11 @@ begin
   FFactory.TryResponse(ASpec.Arguments[0], FResponse);
   FDelivered := False;
   FRunning := True;
+end;
+
+procedure TScriptedProcessRunner.Detach;
+begin
+  FRunning := False;
 end;
 
 procedure TScriptedProcessRunner.Poll;

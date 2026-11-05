@@ -21,6 +21,8 @@ type
     procedure TextWithNonAsciiSurvivesEncoding;
     procedure AnEncodedLineNeverContainsARawNewline;
     procedure ItemsRoundTripWithTheirPositions;
+    procedure ItemSpansRoundTripWithTheirLengths;
+    procedure RenameKindRoundTripsWithItsNewName;
     procedure AnUnknownKindNameDecodesToUnknownNotAnError;
   end;
 
@@ -199,6 +201,50 @@ begin
   AssertEquals('the second path survives', 'D:\work\b.pas',
     Decoded.Items[1].Path);
   AssertEquals('its depth survives', 1, Decoded.Items[1].Depth);
+end;
+
+procedure TLangProtocolTests.ItemSpansRoundTripWithTheirLengths;
+var
+  Decoded, Response: TTyLangResponse;
+  Reason: string;
+begin
+  FillChar(Response, SizeOf(Response), 0);
+  Response.Outcome := loOk;
+  Response.AddItem('Wanted', 'function', 'D:\work\a.pas', 10, 14, 0);
+  Response.Items[0].Length := 6;
+  Response.AddItem('Other', 'variable', 'D:\work\b.pas', 22, 3, 0);
+  Response.Items[1].Length := 5;
+
+  AssertTrue('a response with spans decodes',
+    DecodeResponse(Response.Encode, Decoded, Reason));
+  AssertEquals('both items survive', 2, Length(Decoded.Items));
+  AssertEquals('the first span length survives', 6,
+    Decoded.Items[0].Length);
+  AssertEquals('the second span length survives', 5,
+    Decoded.Items[1].Length);
+end;
+
+procedure TLangProtocolTests.RenameKindRoundTripsWithItsNewName;
+var
+  Decoded, Request: TTyLangRequest;
+  Reason: string;
+begin
+  FillChar(Request, SizeOf(Request), 0);
+  Request.Kind := lrkRename;
+  Request.Correlation := 77;
+  Request.Path := 'D:\work\demo\unit1.pas';
+  Request.DocumentVersion := 4;
+  Request.Line := 9;
+  Request.Column := 11;
+  Request.NewName := 'Renamed';
+
+  AssertTrue('a rename request decodes',
+    DecodeRequest(Request.Encode, Decoded, Reason));
+  AssertEquals('the rename kind survives', Ord(lrkRename),
+    Ord(Decoded.Kind));
+  AssertEquals('the new name survives', 'Renamed', Decoded.NewName);
+  AssertEquals('the caret line survives', 9, Decoded.Line);
+  AssertEquals('the caret column survives', 11, Decoded.Column);
 end;
 
 procedure TLangProtocolTests.AnUnknownKindNameDecodesToUnknownNotAnError;

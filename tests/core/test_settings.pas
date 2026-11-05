@@ -33,6 +33,11 @@ type
     procedure RecentFilesAreOrderedMostRecentFirst;
     procedure ReNotingAPathMovesItToTheFrontWithoutDuplicating;
     procedure RecentFilesAreCappedAtTheLimit;
+    procedure LayoutKeysSurviveAReload;
+    procedure AnUnknownLayoutPageSurvivesTheFile;
+    procedure CorruptLayoutBooleansReadAsDefaults;
+    procedure ToolWindowLayoutDefaultsEmpty;
+    procedure ToolWindowLayoutRoundTripsOpaqueString;
   end;
 
 implementation
@@ -313,6 +318,108 @@ begin
   end;
 end;
 
+procedure TUserSettingsTests.LayoutKeysSurviveAReload;
+var
+  Reloaded: TTyUserSettings;
+begin
+  FSettings.Load;
+  AssertEquals('the bottom page defaults to output',
+    UserSettingsLayoutBottomPageDefault, FSettings.LayoutBottomPage);
+  AssertFalse('the shelf defaults to visible',
+    FSettings.LayoutBottomCollapsed);
+  AssertFalse('the navigator defaults to open',
+    FSettings.LayoutLeftCollapsed);
+  AssertFalse('the side search defaults to open',
+    FSettings.LayoutRightCollapsed);
+  FSettings.LayoutBottomPage := 'terminal';
+  FSettings.LayoutBottomCollapsed := True;
+  FSettings.LayoutLeftCollapsed := True;
+  FSettings.LayoutRightCollapsed := False;
+  FSettings.Save;
+  Reloaded := TTyUserSettings.Create(FRoot);
+  try
+    AssertTrue('the document reloads', Reloaded.Load);
+    AssertEquals('the bottom page survives a reload', 'terminal',
+      Reloaded.LayoutBottomPage);
+    AssertTrue('the bottom collapsed flag survives a reload',
+      Reloaded.LayoutBottomCollapsed);
+    AssertTrue('the left collapsed flag survives a reload',
+      Reloaded.LayoutLeftCollapsed);
+    AssertFalse('an open sidebar survives a reload',
+      Reloaded.LayoutRightCollapsed);
+  finally
+    Reloaded.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.AnUnknownLayoutPageSurvivesTheFile;
+var
+  Reloaded: TTyUserSettings;
+begin
+  WriteTestFile(IncludeTrailingPathDelimiter(FRoot) + UserSettingsFileName,
+    'schema=1'#13#10'layout.bottom-page=from-the-future'#13#10);
+  AssertTrue('the document loads', FSettings.Load);
+  AssertEquals('the unknown page is stored without validation',
+    'from-the-future', FSettings.LayoutBottomPage);
+  FSettings.Save;
+  AssertTrue('the unknown page survives a save cycle',
+    Pos('layout.bottom-page=from-the-future', ReadDocument) > 0);
+  Reloaded := TTyUserSettings.Create(FRoot);
+  try
+    AssertTrue('the document reloads', Reloaded.Load);
+    AssertEquals('the unknown page survives a reload', 'from-the-future',
+      Reloaded.LayoutBottomPage);
+  finally
+    Reloaded.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.CorruptLayoutBooleansReadAsDefaults;
+begin
+  WriteTestFile(IncludeTrailingPathDelimiter(FRoot) + UserSettingsFileName,
+    'schema=1'#13#10'layout.bottom-collapsed=maybe'#13#10 +
+    'layout.left-collapsed=True'#13#10'layout.right-collapsed='#13#10);
+  AssertTrue('the document loads', FSettings.Load);
+  AssertFalse('a corrupt bottom flag reads as visible',
+    FSettings.LayoutBottomCollapsed);
+  AssertFalse('an uppercase True reads as default',
+    FSettings.LayoutLeftCollapsed);
+  AssertFalse('an empty flag reads as default',
+    FSettings.LayoutRightCollapsed);
+  WriteTestFile(IncludeTrailingPathDelimiter(FRoot) + UserSettingsFileName,
+    'schema=1'#13#10'layout.bottom-collapsed=true'#13#10 +
+    'layout.left-collapsed=0'#13#10'layout.right-collapsed=false'#13#10);
+  AssertTrue('the document reloads', FSettings.Load);
+  AssertTrue('lowercase true reads as collapsed',
+    FSettings.LayoutBottomCollapsed);
+  AssertFalse('zero reads as open', FSettings.LayoutLeftCollapsed);
+  AssertFalse('lowercase false reads as open',
+    FSettings.LayoutRightCollapsed);
+end;
+
+procedure TUserSettingsTests.ToolWindowLayoutDefaultsEmpty;
+begin
+  FSettings.Load;
+  AssertEquals('a fresh tool window layout is empty', '',
+    FSettings.ToolWindowLayout);
+end;
+
+procedure TUserSettingsTests.ToolWindowLayoutRoundTripsOpaqueString;
+var
+  Reloaded: TTyUserSettings;
+begin
+  FSettings.Load;
+  FSettings.ToolWindowLayout := 'TYTOOLLAYOUT/1|bar=bottom|a=b|c';
+  FSettings.Save;
+  Reloaded := TTyUserSettings.Create(FRoot);
+  try
+    AssertTrue('the document reloads', Reloaded.Load);
+    AssertEquals('the tool window layout survives a reload',
+      'TYTOOLLAYOUT/1|bar=bottom|a=b|c', Reloaded.ToolWindowLayout);
+  finally
+    Reloaded.Free;
+  end;
+end;
 
 initialization
   RegisterTest(TUserSettingsTests);

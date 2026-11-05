@@ -17,6 +17,12 @@ const
   UserSettingsRecentPrefix = 'recent.';
   UserSettingsRecentLimit = 10;
   UserSettingsTemporarySuffix = '.new';
+  UserSettingsLayoutBottomPageKey = 'layout.bottom-page';
+  UserSettingsLayoutBottomCollapsedKey = 'layout.bottom-collapsed';
+  UserSettingsLayoutLeftCollapsedKey = 'layout.left-collapsed';
+  UserSettingsLayoutRightCollapsedKey = 'layout.right-collapsed';
+  UserSettingsLayoutToolWindowKey = 'layout.toolwindow';
+  UserSettingsLayoutBottomPageDefault = 'output';
 
 type
   TTyUserSettings = class
@@ -29,6 +35,18 @@ type
     function GetRecentFiles: TStringList;
     function GetWorkspaceDefaultToolchainId(
       const AWorkspaceId: string): string;
+    function GetLayoutBottomPage: string;
+    function GetLayoutBottomCollapsed: Boolean;
+    function GetLayoutLeftCollapsed: Boolean;
+    function GetLayoutRightCollapsed: Boolean;
+    function GetToolWindowLayout: string;
+    function LayoutCollapsedValue(const AKey: string): Boolean;
+    procedure SetLayoutBottomPage(const AValue: string);
+    procedure SetLayoutBottomCollapsed(AValue: Boolean);
+    procedure SetLayoutLeftCollapsed(AValue: Boolean);
+    procedure SetLayoutRightCollapsed(AValue: Boolean);
+    procedure SetToolWindowLayout(const AValue: string);
+    procedure StoreLayoutCollapsed(const AKey: string; AValue: Boolean);
     procedure SetDefaultToolchainId(const AValue: string);
     procedure SetWorkspaceDefaultToolchainId(const AWorkspaceId,
       AValue: string);
@@ -40,6 +58,16 @@ type
     procedure Save;
     property DefaultToolchainId: string read GetDefaultToolchainId
       write SetDefaultToolchainId;
+    property LayoutBottomPage: string read GetLayoutBottomPage
+      write SetLayoutBottomPage;
+    property LayoutBottomCollapsed: Boolean read GetLayoutBottomCollapsed
+      write SetLayoutBottomCollapsed;
+    property LayoutLeftCollapsed: Boolean read GetLayoutLeftCollapsed
+      write SetLayoutLeftCollapsed;
+    property LayoutRightCollapsed: Boolean read GetLayoutRightCollapsed
+      write SetLayoutRightCollapsed;
+    property ToolWindowLayout: string read GetToolWindowLayout
+      write SetToolWindowLayout;
     property RecentFiles: TStringList read GetRecentFiles;
     property WorkspaceDefaultToolchainId[const AWorkspaceId: string]:
       string read GetWorkspaceDefaultToolchainId
@@ -177,6 +205,93 @@ begin
     Exit;
   end;
   Existing := FEntries.IndexOfName(Key);
+  if Existing >= 0 then
+    FEntries.Delete(Existing);
+end;
+
+function TTyUserSettings.GetLayoutBottomPage: string;
+begin
+  Result := FEntries.Values[UserSettingsLayoutBottomPageKey];
+  if Result = '' then
+    Result := UserSettingsLayoutBottomPageDefault;
+end;
+
+procedure TTyUserSettings.SetLayoutBottomPage(const AValue: string);
+var
+  Existing: Integer;
+begin
+  if AValue <> '' then
+  begin
+    FEntries.Values[UserSettingsLayoutBottomPageKey] := AValue;
+    Exit;
+  end;
+  Existing := FEntries.IndexOfName(UserSettingsLayoutBottomPageKey);
+  if Existing >= 0 then
+    FEntries.Delete(Existing);
+end;
+
+function TTyUserSettings.LayoutCollapsedValue(const AKey: string): Boolean;
+var
+  Raw: string;
+begin
+  Raw := FEntries.Values[AKey];
+  Result := (Raw = '1') or (Raw = 'true');
+end;
+
+procedure TTyUserSettings.StoreLayoutCollapsed(const AKey: string;
+  AValue: Boolean);
+begin
+  if AValue then
+    FEntries.Values[AKey] := '1'
+  else
+    FEntries.Values[AKey] := '0';
+end;
+
+function TTyUserSettings.GetLayoutBottomCollapsed: Boolean;
+begin
+  Result := LayoutCollapsedValue(UserSettingsLayoutBottomCollapsedKey);
+end;
+
+procedure TTyUserSettings.SetLayoutBottomCollapsed(AValue: Boolean);
+begin
+  StoreLayoutCollapsed(UserSettingsLayoutBottomCollapsedKey, AValue);
+end;
+
+function TTyUserSettings.GetLayoutLeftCollapsed: Boolean;
+begin
+  Result := LayoutCollapsedValue(UserSettingsLayoutLeftCollapsedKey);
+end;
+
+procedure TTyUserSettings.SetLayoutLeftCollapsed(AValue: Boolean);
+begin
+  StoreLayoutCollapsed(UserSettingsLayoutLeftCollapsedKey, AValue);
+end;
+
+function TTyUserSettings.GetLayoutRightCollapsed: Boolean;
+begin
+  Result := LayoutCollapsedValue(UserSettingsLayoutRightCollapsedKey);
+end;
+
+procedure TTyUserSettings.SetLayoutRightCollapsed(AValue: Boolean);
+begin
+  StoreLayoutCollapsed(UserSettingsLayoutRightCollapsedKey, AValue);
+end;
+
+function TTyUserSettings.GetToolWindowLayout: string;
+begin
+  Result := FEntries.Values[UserSettingsLayoutToolWindowKey];
+end;
+
+procedure TTyUserSettings.SetToolWindowLayout(const AValue: string);
+var
+  Existing: Integer;
+begin
+  if AValue <> '' then
+  begin
+    FEntries.Values[UserSettingsLayoutToolWindowKey] := AValue;
+    Exit;
+  end;
+  Existing := FEntries.IndexOfName(UserSettingsLayoutToolWindowKey);
   if Existing >= 0 then
     FEntries.Delete(Existing);
 end;

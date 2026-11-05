@@ -1,38 +1,44 @@
 # TyFPCode
 
-TyFPCode is a Free Pascal development environment built as usable vertical releases. Its first milestone, `0.1.0.x`, is delivered and deliberately simple: open one Free Pascal source file, edit it, build it with the real toolchain, and run the result. `0.1.4.x` is delivered: Pascal outline, completion, go-to-definition, find references and live diagnostics, computed by CodeTools in an isolated Language Worker process that never makes the caret wait.
+TyFPCode is a Pascal-first IDE for Free Pascal and Lazarus, written in Object Pascal against
+the LCL. Language analysis, the form designer, debugging and extensions run in separate
+processes, so a crash takes down a child rather than the IDE, and a window layout is stored
+as meaning rather than as a control hierarchy, so it cannot be scrambled.
 
-The [product design specification](docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md) defines the product boundaries. The [versioned delivery roadmap](docs/superpowers/plans/2026-08-22-tyfpcode-versioned-delivery-roadmap.md) records the planned milestones. The visual Designer begins on the `0.2.x` line, not `0.1.x`.
+It is also the flagship application for [TyControls](https://github.com/ACTom/TyControls):
+problems a real IDE meets are fed back into that library.
 
-The [document index](docs/README.md) explains how to navigate the specification. The [0.1.4 progress record](docs/status/0.1.4-progress.md) states which rulings govern the latest milestone and how every finding was disposed of; the [0.1.3](docs/status/0.1.3-progress.md), [0.1.2](docs/status/0.1.2-progress.md), [0.1.1](docs/status/0.1.1-progress.md) and [0.1.0](docs/status/0.1.0-progress.md) progress records are the completed history of the earlier milestones. [`NOTICE.md`](NOTICE.md) lists every third-party work linked into the delivered binary and states the combined-work conclusion. The [0.1.4 acceptance record](docs/acceptance/0.1.4.md) holds the latest milestone's evidence and is explicit about which items are automated and which were observed by a person at the running window; the [0.1.3](docs/acceptance/0.1.3.md), [0.1.2](docs/acceptance/0.1.2.md), [0.1.1](docs/acceptance/0.1.1.md) and [0.1.0](docs/acceptance/0.1.0.md) acceptance records are the earlier milestones'.
+## Status
 
-## Commands
+Pre-release, Windows only, version line `0.9.x`. The project is working through the release
+ladder in
+[`docs/superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md`](docs/superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md):
+first a base worth building on, then an IDE that builds and debugs itself, then usability,
+and only then a first public release. [`docs/status/current.md`](docs/status/current.md)
+says where the work stands today.
 
-From the repository root, use Windows PowerShell 5.1:
+## Building
 
-```powershell
-tools\bootstrap-dependencies.ps1
-tools\build.ps1
-tools\test.ps1
-tools\smoke-0.1.4.ps1
-```
-
-The bootstrap command prepares checkout-local dependencies. Build products, compiler intermediates, and local dependency state are generated artifacts and are excluded by `.gitignore`, as is the machine-local dependency configuration a developer copies from `config/dependencies.local.json.example`; source version metadata remains tracked in `config/version.json`.
-
-Every command runs on Windows PowerShell 5.1 and none requires PowerShell 7. Scripts are invoked as `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\<script>.ps1`.
-
-The smoke command is the `0.1.4.x` acceptance gate. It bootstraps dependencies, builds the application, runs the FPCUnit suite and both tooling suites, checks the four-field version the binary reports against `config/version.json`, asserts that `--version` writes neither user settings nor Workspace state and that the notice manifest still covers every locked work, compiles and runs the `hello` fixture, requires the `broken` fixture to produce a located diagnostic, requires the Language Worker binary to be present, and fails the build if any unit under `src/` or `app/` names CodeTools. It refuses to pass if the suite reports fewer tests than the count recorded in the progress record:
-
-```powershell
-tools\smoke-0.1.4.ps1 -LazBuild C:\lazarus\lazbuild.exe -Fpc C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe
-```
-
-Each smoke run allocates a Build number, because it performs a real application build. The tooling suites are not part of `tools\test.ps1` and can also be invoked directly:
+Requirements: Windows, Windows PowerShell 5.1, FPC 3.2.2, Lazarus 4.4 with `lazbuild`, git,
+and network access to GitHub for the first build.
 
 ```powershell
-tests\scripts\test-version.ps1
-tests\scripts\test-bootstrap.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\test.ps1 -SkipBootstrap
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1
 ```
+
+`build.ps1` clones the pinned dependencies into `.deps/`, allocates a build number and
+compiles the IDE and its workers into `build/bin/`. `test.ps1` runs the FPCUnit suite.
+`gate.ps1` is the whole acceptance gate. The build never writes into the Lazarus
+installation; [`docs/README.md`](docs/README.md) explains where it does write, how to keep
+that path short enough for FPC, and how to build against a live TyControls checkout.
+
+## Documents
+
+Start at [`docs/README.md`](docs/README.md). The product specification is
+[`docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md`](docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md).
+Records from the `0.1.0` to `0.9.388` milestones are under [`docs/archive/`](docs/archive/README.md).
 
 ## License
 

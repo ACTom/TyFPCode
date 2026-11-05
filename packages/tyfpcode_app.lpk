@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Package Version="5">
+    <PathDelim Value="\"/>
+    <Name Value="tyfpcode_app"/>
+    <Type Value="RunTimeOnly"/>
+    <Author Value="TyFPCode"/>
+    <CompilerOptions>
+      <Version Value="11"/>
+      <PathDelim Value="\"/>
+      <SearchPaths>
+        <OtherUnitFiles Value="..\src\app"/>
+        <UnitOutputDirectory Value="..\build\lib\$(TargetCPU)-$(TargetOS)\app"/>
+      </SearchPaths>
+    </CompilerOptions>
+    <Description Value="TyFPCode orchestration. Requires no widgetset, so it stays headlessly testable."/>
+    <License Value="GPL-2.0-or-later"/>
+    <Files Count="8">
+      <Item1>
+        <Filename Value="..\src\app\tyfpcode.app.commandcenter.pas"/>
+        <UnitName Value="tyfpcode.app.commandcenter"/>
+      </Item1>
+      <Item2>
+        <Filename Value="..\src\app\tyfpcode.app.controller.pas"/>
+        <UnitName Value="tyfpcode.app.controller"/>
+      </Item2>
+      <Item3>
+        <Filename Value="..\src\app\tyfpcode.app.keybindings.pas"/>
+        <UnitName Value="tyfpcode.app.keybindings"/>
+      </Item3>
+      <Item4>
+        <Filename Value="..\src\app\tyfpcode.app.notifications.pas"/>
+        <UnitName Value="tyfpcode.app.notifications"/>
+      </Item4>
+      <Item5>
+        <Filename Value="..\src\app\tyfpcode.app.operations.pas"/>
+        <UnitName Value="tyfpcode.app.operations"/>
+      </Item5>
+      <Item6>
+        <Filename Value="..\src\app\tyfpcode.app.presentation.pas"/>
+        <UnitName Value="tyfpcode.app.presentation"/>
+      </Item6>
+      <Item7>
+        <Filename Value="..\src\app\tyfpcode.app.recovery.pas"/>
+        <UnitName Value="tyfpcode.app.recovery"/>
+      </Item7>
+      <Item8>
+        <Filename Value="..\src\app\tyfpcode.app.startcenter.pas"/>
+        <UnitName Value="tyfpcode.app.startcenter"/>
+      </Item8>
+    </Files>
+    <CompatibilityMode Value="True"/>
+    <RequiredPkgs Count="1">
+      <Item1>
+        <PackageName Value="tyfpcode_core"/>
+      </Item1>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)"/>
+    </UsageOptions>
+    <PublishOptions>
+      <Version Value="2"/>
+    </PublishOptions>
+  </Package>
+</CONFIG>

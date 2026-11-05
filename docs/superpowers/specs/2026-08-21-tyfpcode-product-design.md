@@ -212,7 +212,7 @@ Repository inspected: `D:\fpcupdeluxe\lazarus`
 - FPC source contains dormant `.pcp/.ppl` package compiler work, but the inspected current target configuration does not enable usable runtime package support.
 - A local minimal package compilation probe failed with `Dynamic packages not supported for target OS`.
 - A plain DLL is not equivalent to a Delphi BPL because separate RTL/VMT/global state prevents safe arbitrary Pascal object sharing unless the RTL and framework are themselves organized as compatible runtime packages.
-- Consequently, static Designer Host rebuilding is the current feasible design; a future FPC runtime-package implementation can be adopted behind the same package-host contract if it becomes production ready.
+- Consequently, static Designer Host rebuilding is the current feasible design. Package activation is therefore required to sit behind one package-host contract, with no caller aware of which implementation is active, so that a future FPC runtime-package implementation can be adopted without changing any caller. Readiness for that adoption is a design requirement, not a possibility noted in passing.
 
 ### 7.4 ATSynEdit
 
@@ -4101,6 +4101,8 @@ No new large capability platform enters this slice. Work covers at least Windows
 
 `tyfpcode-cli` is placed here deliberately and does not contradict this slice's own rule against a new large capability platform: it is a headless *surface* over capabilities the earlier slices already deliver, not a new capability. It sits in this slice because the operations it exposes — installation, update, rollback, schema migration, environment diagnosis — are this slice's own subject matter.
 
+The developer tooling — build, test, dependency bootstrap, and gate — is cross-platform by the first externally distributed release, ahead of the product itself. Contributors arrive while the product is still single-platform, and the people best placed to help with the port are the ones who cannot otherwise run the build.
+
 Hardening may cut or defer non-core breadth. It cannot lower data integrity, lossless Lazarus compatibility, real component rendering, or Designer Host isolation gates.
 
 ### 31.12 Post-1.0 expansion
@@ -5306,6 +5308,7 @@ Major.Minor.Patch.Build
 - `Major` remains `0` until the first stable release satisfying the approved professional product requirements.
 - While `Major = 0`, `Minor` increases only for a particularly significant capability or architecture change.
 - Ordinary features, compatible improvements, and fixes increase `Patch`.
+- A round that changes no product code does not increase `Patch`. Adding only tests, documents, or build tooling leaves the line where it is and is carried by `Build` alone.
 - `Build` is the monotonically increasing compile count for the current `Major.Minor.Patch` line. A build identity is allocated before compilation, so a failed attempt is not silently reused.
 - Changing Major, Minor, or Patch resets Build to `0`; the first produced binary on that line is normally Build `1`.
 - The initial source baseline is `0.1.0.0`; the first produced application binary is expected to be `0.1.0.1`.

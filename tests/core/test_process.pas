@@ -5,15 +5,27 @@ unit test_process;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, Windows, fpcunit, testregistry,
   tyfpcode.core.process;
 
+const
+  DetachKillWaitMs = QWord(5000);
+
 type
+  TDetachProbeSession = class(TProcessSession)
+  public
+    function OwnedPid: DWord;
+  end;
+
   TProcessSessionTests = class(TTestCase)
   private
     FTempDir: string;
     function CaptureStartFailure(const ASpec: TProcessSpec): string;
     function EmptySpec: TProcessSpec;
+    function SleeperSpec: TProcessSpec;
+    function PidIsAlive(APid: DWord): Boolean;
+    procedure KillPid(APid: DWord);
+    function WaitForPidDeath(APid: DWord): Boolean;
   protected
     procedure SetUp; override;
   published
@@ -21,9 +33,18 @@ type
     procedure StartRejectsASpecWithoutAnExecutable;
     procedure StartReportsAnExecutableThatCannotBeLaunched;
     procedure CommandTextQuotesOnlyEntriesContainingSpaces;
+    procedure IdleDetachChangesNothing;
+    procedure DetachReleasesARunningChildWithoutTerminatingIt;
+    procedure AliveProcessAnswersTrue;
+    procedure DeadProcessAnswersFalse;
   end;
 
 implementation
+
+function TDetachProbeSession.OwnedPid: DWord;
+begin
+  Result := OwnedProcessId;
+end;
 
 procedure TProcessSessionTests.SetUp;
 begin
@@ -122,6 +143,150 @@ begin
   AssertEquals('presentation quotes spaced entries only',
     '"C:\ty tools\fpc.exe" -B "-FEC:\ty out\artifacts" C:\src\main.lpr',
     FormatProcessCommand(Spec));
+end;
+
+function TProcessSessionTests.SleeperSpec: TProcessSpec;
+begin
+  Result.Executable := ParamStr(0);
+  SetLength(Result.Arguments, 1);
+  Result.Arguments[0] := '--ty-tree-sleeper';
+  Result.WorkingDirectory := '';
+  Result.MaxBufferedBytes := 0;
+  Result.KeepInputOpen := False;
+end;
+
+function TProcessSessionTests.PidIsAlive(APid: DWord): Boolean;
+var
+  ExitCode: DWord;
+  Handle: THandle;
+begin
+  Result := False;
+  if APid = 0 then
+    Exit;
+  Handle := Windows.OpenProcess(PROCESS_QUERY_INFORMATION, False, APid);
+  if Handle = 0 then
+    Exit;
+  try
+    Result := Windows.GetExitCodeProcess(Handle, ExitCode) and
+      (ExitCode = STILL_ACTIVE);
+  finally
+    Windows.CloseHandle(Handle);
+  end;
+end;
+
+procedure TProcessSessionTests.KillPid(APid: DWord);
+var
+  Handle: THandle;
+begin
+  if APid = 0 then
+    Exit;
+  Handle := Windows.OpenProcess(PROCESS_TERMINATE, False, APid);
+  if Handle = 0 then
+    Exit;
+  try
+    Windows.TerminateProcess(Handle, 99);
+  finally
+    Windows.CloseHandle(Handle);
+  end;
+end;
+
+function TProcessSessionTests.WaitForPidDeath(APid: DWord): Boolean;
+var
+  Deadline: QWord;
+begin
+  Deadline := GetTickCount64 + DetachKillWaitMs;
+  repeat
+    if not PidIsAlive(APid) then
+      Exit(True);
+    Sleep(50);
+  until GetTickCount64 >= Deadline;
+  Result := not PidIsAlive(APid);
+end;
+
+procedure TProcessSessionTests.IdleDetachChangesNothing;
+var
+  Session: TProcessSession;
+begin
+  Session := TProcessSession.Create;
+  try
+    Session.Detach;
+    Session.Detach;
+    AssertFalse('detaching an idle session starts nothing',
+      Session.Running);
+    AssertEquals('an idle detach records no stop', Ord(psoNone),
+      Ord(Session.StopOutcome));
+  finally
+    Session.Free;
+  end;
+end;
+
+procedure TProcessSessionTests.DetachReleasesARunningChildWithoutTerminatingIt;
+var
+  ChildPid: DWord;
+  Session: TDetachProbeSession;
+begin
+  Session := TDetachProbeSession.Create;
+  try
+    Session.Start(SleeperSpec);
+    AssertTrue('the sleeper is running', Session.Running);
+    ChildPid := Session.OwnedPid;
+    AssertTrue('the sleeper owns a process', ChildPid <> 0);
+    Session.Detach;
+    AssertFalse('a detached session owns no process', Session.Running);
+    AssertEquals('a detached session records no stop', Ord(psoNone),
+      Ord(Session.StopOutcome));
+    AssertTrue('detaching never terminates the child',
+      PidIsAlive(ChildPid));
+  finally
+    Session.Free;
+  end;
+  try
+    AssertTrue('the child outlives the freed session',
+      PidIsAlive(ChildPid));
+  finally
+    KillPid(ChildPid);
+    AssertTrue('the helper is reaped', WaitForPidDeath(ChildPid));
+  end;
+end;
+
+procedure TProcessSessionTests.AliveProcessAnswersTrue;
+var
+  ChildPid: DWord;
+  Session: TDetachProbeSession;
+begin
+  AssertTrue('the own process is alive', CheckProcessAlive(GetProcessID));
+  Session := TDetachProbeSession.Create;
+  try
+    Session.Start(SleeperSpec);
+    AssertTrue('the sleeper is running', Session.Running);
+    ChildPid := Session.OwnedPid;
+    AssertTrue('the sleeper owns a process', ChildPid <> 0);
+    AssertTrue('a running child verifies alive',
+      CheckProcessAlive(ChildPid));
+  finally
+    Session.Free;
+  end;
+end;
+
+procedure TProcessSessionTests.DeadProcessAnswersFalse;
+var
+  ChildPid: DWord;
+  Session: TDetachProbeSession;
+begin
+  AssertFalse('pid zero never verifies alive', CheckProcessAlive(0));
+  AssertFalse('pid one never verifies alive', CheckProcessAlive(1));
+  Session := TDetachProbeSession.Create;
+  try
+    Session.Start(SleeperSpec);
+    ChildPid := Session.OwnedPid;
+    AssertTrue('the sleeper owns a process', ChildPid <> 0);
+  finally
+    Session.Free;
+  end;
+  KillPid(ChildPid);
+  AssertTrue('the helper is reaped', WaitForPidDeath(ChildPid));
+  AssertFalse('a reaped child verifies dead',
+    CheckProcessAlive(ChildPid));
 end;
 
 initialization

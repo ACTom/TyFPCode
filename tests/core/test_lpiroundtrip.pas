@@ -23,6 +23,8 @@ type
     procedure BuildModesSurviveUnchanged;
     procedure LineFeedWithoutFinalNewlineSurvivesUnchanged;
     procedure ByteOrderMarkSurvivesUnchanged;
+    procedure ModernListsSurviveUnchanged;
+    procedure CountOnParentSurvivesUnchanged;
   end;
 
 implementation
@@ -96,6 +98,16 @@ end;
 procedure TLpiRoundTripTests.ByteOrderMarkSurvivesUnchanged;
 begin
   AssertTrue(RoundTrip('utf8_bom.lpi'));
+end;
+
+procedure TLpiRoundTripTests.ModernListsSurviveUnchanged;
+begin
+  AssertTrue(RoundTrip('modern_lists.lpi'));
+end;
+
+procedure TLpiRoundTripTests.CountOnParentSurvivesUnchanged;
+begin
+  AssertTrue(RoundTrip('count_on_parent.lpi'));
 end;
 
 initialization

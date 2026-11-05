@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Package Version="4">
+    <Name Value="TestPkg"/>
+    <Type Value="RunTime"/>
+    <Files Count="3">
+      <Item1>
+        <Filename Value="unitone.pas"/>
+        <UnitName Value="UnitOne"/>
+      </Item1>
+      <Item2>
+        <Filename Value="unittwo.pas"/>
+        <UnitName Value="UnitTwo"/>
+      </Item2>
+      <Item3>
+        <Filename Value="missingunit.pas"/>
+        <UnitName Value="MissingUnit"/>
+      </Item3>
+    </Files>
+    <RequiredPkgs Count="2">
+      <Item1>
+        <PackageName Value="LazUtils"/>
+      </Item1>
+      <Item2>
+        <PackageName Value="FCL"/>
+      </Item2>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)"/>
+    </UsageOptions>
+  </Package>
+</CONFIG>

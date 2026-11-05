@@ -12,14 +12,27 @@ that cannot be resolved in the plan layer because they are defects in the spec i
 | SCR-3 | **Applied** 2026-08-24, commit `215a40c` |
 | SCR-4 | **Applied** 2026-08-25, commit `36e3041` |
 | SCR-5 | **Applied** 2026-08-25, commit `36e3041` |
+| SCR-6 | **Applied** 2026-10-27, commit `df48040` |
+| SCR-7 | **Applied** 2026-10-27, commit `df48040` |
 
-**All five are now discharged.**
+**All seven are now discharged.** SCR-6 and SCR-7 come from the 2026-10-27 takeover and
+are a separate round; they are not part of the 2026-08-23 review.
 
 **The approving decisions.** On 2026-08-24 the customer approved SCR-1 and SCR-3
 specifically, and only those two, as a named exception to the standing rule that the spec is not
 edited during implementation. **On 2026-08-25 the customer approved the remaining three** — SCR-2,
-SCR-4 and SCR-5 — in the same terms. All five have now been applied; the standing rule resumes,
-and no further spec edit may be made without a new decision recorded here.
+SCR-4 and SCR-5 — in the same terms.
+
+**On 2026-10-27 the customer approved
+[`2026-10-27-tyfpcode-takeover-restructure-design.md`](../superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md),
+and that approval is itself the decision authorising the spec changes that design names.**
+It authorises SCR-6 and SCR-7 and nothing beyond them. That design first proposed five
+changes; reading the spec before editing it reduced them to two, because three were
+already in the spec or belonged to the plan layer. Those three are recorded in the
+design's own "Decided here, requiring no spec change" section rather than filed here —
+an SCR that changes no spec text would make this file useless as a record of what was
+changed. SCR-6 and SCR-7 have been applied, so the standing rule has resumed, and no
+further spec edit may be made without a new decision recorded here.
 
 Each request below gives the exact current text, the proposed replacement, and why. An
 applied request is retained in full rather than deleted: its text is the record of what was
@@ -282,6 +295,73 @@ version line, which is what the roadmap completion rule tests against.
 the two documents agree on which slice builds each. This is bookkeeping, not a design
 decision — but §36.1 scopes §36's authority to delivery *order* only, so it cannot supply
 the missing slice allocation on its own.
+
+---
+
+## SCR-6 — §36.7 says what advances `Patch` but never what may not
+
+**Status: applied 2026-10-27, commit `df48040`.** From the 2026-10-27 takeover.
+
+The inherited line spent 387 `Patch` increments after the retracted `1.0.0`, and 108 of
+the 411 progress records state that production was untouched in that row. The last thirty
+or so added terminal-link assertions to `tests/core/test_termlinks.pas` while
+`src/term/tyfpcode.term.links.pas` stayed byte-identical. None of that broke the stated
+policy, because the policy never said it was forbidden.
+
+**Current text**, §36.7 and the matching bullet in `VERSIONING.md`:
+
+> - Ordinary features, compatible improvements, and fixes increase `Patch`.
+
+**Requested.** Add one bullet after it in both documents:
+
+> - A round that changes no product code does not increase `Patch`. Adding only tests,
+>   documents, or build tooling leaves the line where it is and is carried by `Build`
+>   alone.
+
+This is mechanically checkable, and the Stage 1 gate checks it. It is the one rule that
+would have made the shape of the inherited month visible while it was happening.
+
+---
+
+## SCR-7 — tooling platform timing, and dynamic-package readiness as a requirement
+
+**Status: applied 2026-10-27, commit `df48040`.** From the 2026-10-27 takeover. Two unrelated sentences in one
+request because both are one-line consequences of the same customer decisions.
+
+**7a — developer tooling crosses platforms before the product does.**
+§31.11 places "at least Windows x86-64 and one Unix-like Tier-1 platform" in the 1.0
+hardening slice. The customer accepted a Windows-only *product* for the first public
+release but requires three platforms at 1.0. Between those two points contributors
+arrive, and all 416 tooling files are Windows PowerShell, so a contributor on Linux
+cannot run the build — which is exactly the group best placed to help with the port.
+
+**Requested.** Add to §31.11, before the "Hardening may cut or defer" paragraph:
+
+> The developer tooling — build, test, dependency bootstrap, and gate — is cross-platform
+> by the first externally distributed release, ahead of the product itself. Contributors
+> arrive while the product is still single-platform, and the people best placed to help
+> with the port are the ones who cannot otherwise run the build.
+
+**7b — the package-host contract becomes a requirement, not a note.**
+§7.3 records a real probe (`Dynamic packages not supported for target OS`) and concludes
+that static Designer Host rebuilding is the feasible design today. The customer expects
+`getlazarus.org/dynamic` — currently a GitLab fork branch of FPC and Lazarus, with no
+upstream-merge claim on its own page — to reach FPC. Preparing for it costs nothing now
+and is expensive to retrofit.
+
+**Current text**, §7.3 final bullet:
+
+> - Consequently, static Designer Host rebuilding is the current feasible design; a future
+>   FPC runtime-package implementation can be adopted behind the same package-host
+>   contract if it becomes production ready.
+
+**Requested.** Replace with:
+
+> - Consequently, static Designer Host rebuilding is the current feasible design. Package
+>   activation is therefore required to sit behind one package-host contract, with no
+>   caller aware of which implementation is active, so that a future FPC runtime-package
+>   implementation can be adopted without changing any caller. Readiness for that adoption
+>   is a design requirement, not a possibility noted in passing.
 
 ---
 

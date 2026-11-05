@@ -9,8 +9,40 @@
       </Flags>
       <Title Value="tyfpcode-langworker"/>
     </General>
-    <BuildModes Count="1">
+    <BuildModes Count="2">
       <Item1 Name="Debug" Default="True"/>
+      <Item2 Name="Release">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="../build/bin/release/tyfpcode-langworker"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="../build/generated"/>
+            <OtherUnitFiles Value="../src/lang"/>
+            <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/release/worker"/>
+          </SearchPaths>
+          <CodeGeneration>
+            <SmartLinkUnit Value="True"/>
+            <Optimizations>
+              <OptimizationLevel Value="3"/>
+            </Optimizations>
+          </CodeGeneration>
+          <SyntaxOptions>
+            <SyntaxMode Value="ObjFPC"/>
+          </SyntaxOptions>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+              <DebugInfoType Value="dsAuto"/>
+            </Debugging>
+            <LinkSmart Value="True"/>
+          </Linking>
+        </CompilerOptions>
+      </Item2>
+      <SharedMatrixOptions Count="1">
+        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ConfDir)/lib/$(FPCVer)-$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
+      </SharedMatrixOptions>
     </BuildModes>
     <RequiredPackages Count="1">
       <Item1><PackageName Value="CodeTools"/></Item1>
@@ -47,7 +79,7 @@
     </SyntaxOptions>
     <Linking>
       <Debugging>
-        <DebugInfoType Value="dsDwarf3"/>
+        <DebugInfoType Value="dsAuto"/>
       </Debugging>
     </Linking>
   </CompilerOptions>

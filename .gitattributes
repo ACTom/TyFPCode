@@ -16,3 +16,22 @@ samples/acceptance/bom_crlf.lpr -text whitespace=-trailing-space
 # green, because it would be comparing the mangled file against itself. Same reasoning as the
 # acceptance pair above; recorded as F67 in docs/status/0.1.3-progress.md.
 tests/fixtures/lpi/** -text whitespace=-trailing-space
+
+# The 0.1.5 corpora extend that rule to Project Groups and Packages.
+# tests/core/test_projectgroup.pas and tests/core/test_package.pas compare
+# OriginalBytes against the fixture as it sits on disk, and license_crlf.lpk exists
+# to carry CRLF at all. core.autocrlf is true on the development machine, so without
+# -text git stores them LF-normalised and a checkout where autocrlf is off hands the
+# byte-fidelity tests a file nobody wrote. The workspace-search corpus is pinned for
+# the same reason: the offsets it is searched for move with the line ending. Same
+# reasoning as the G0-A block above; recorded as F67.
+tests/fixtures/lpg/** -text whitespace=-trailing-space
+tests/fixtures/lpk/** -text whitespace=-trailing-space
+tests/fixtures/search/** -text whitespace=-trailing-space
+
+# The licence manifest records a SHA-256 of this file, and the gate compares it on
+# every run. With the default text handling the same tracked file hashes differently in
+# a CRLF checkout and an LF one, so the fingerprint can never be portable and the gate
+# fails for everyone but the machine that generated it. Pinning the bytes is what makes
+# the manifest mean the same thing in every clone. Recorded as F112.
+config/dependencies.lock.json -text

@@ -5,8 +5,9 @@ unit tyfpcode.lang.contextbuilder;
 interface
 
 uses
-  Classes, SysUtils, tyfpcode.core.project, tyfpcode.core.toolchain,
-  tyfpcode.lang.context;
+  Classes, SysUtils, tyfpcode.core.buildcontext, tyfpcode.core.package,
+  tyfpcode.core.project, tyfpcode.core.toolchain,
+  tyfpcode.core.workspacegraph, tyfpcode.lang.context;
 
 type
   TTyAnalysisContextBuilder = class
@@ -18,6 +19,11 @@ type
       const AToolchain: TFpcToolchain;
       const ABuildMode, AFpcSourceDirectory,
       ALazarusDirectory: string): TTyAnalysisContext; static; overload;
+    class function FromProjectWithContext(AProject: TTyProject;
+      const AToolchain: TFpcToolchain;
+      const ABuildContext: TTyBuildContext; AGraph: TTyWorkspaceGraph;
+      const AFpcSourceDirectory,
+      ALazarusDirectory: string): TTyAnalysisContext; static;
   end;
 
 implementation
@@ -94,6 +100,36 @@ begin
     if not ContainsPath(Result.SourceDirectories, Directory) then
       Result.SourceDirectories := JoinedWith(Result.SourceDirectories,
         Directory);
+  end;
+end;
+
+class function TTyAnalysisContextBuilder.FromProjectWithContext(
+  AProject: TTyProject; const AToolchain: TFpcToolchain;
+  const ABuildContext: TTyBuildContext; AGraph: TTyWorkspaceGraph;
+  const AFpcSourceDirectory,
+  ALazarusDirectory: string): TTyAnalysisContext;
+var
+  Index: Integer;
+  Package: TTyPackage;
+begin
+  Result := FromProject(AProject, AToolchain,
+    ABuildContext.ConfigurationName, AFpcSourceDirectory,
+    ALazarusDirectory);
+  Result.ToolchainFingerprint := ABuildContext.ToolchainFingerprint;
+  if ABuildContext.Target.TargetCpu <> '' then
+    Result.TargetCpu := ABuildContext.Target.TargetCpu;
+  if ABuildContext.Target.TargetOs <> '' then
+    Result.TargetOs := ABuildContext.Target.TargetOs;
+  if not Assigned(AGraph) or not Assigned(AProject) then
+    Exit;
+  for Index := 0 to AProject.PackageCount - 1 do
+  begin
+    Package := AGraph.FindPackage(AProject.Packages[Index]);
+    if not Assigned(Package) then
+      Continue;
+    if not ContainsPath(Result.SourceDirectories, Package.Root) then
+      Result.SourceDirectories := JoinedWith(Result.SourceDirectories,
+        Package.Root);
   end;
 end;
 

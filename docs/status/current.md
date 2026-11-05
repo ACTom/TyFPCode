@@ -1,0 +1,257 @@
+# TyFPCode — where the work stands
+
+This is the one document that says what is true right now. Everything under
+`docs/archive/` is history.
+
+Version line: `0.9.389`
+Test count: 3110
+
+The gate parses the `Test count:` line above and refuses to pass if the suite reports
+fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
+
+## Stage
+
+**Stage 1 — a base worth building on** is complete and accepted
+([`stage-1.md`](../acceptance/stage-1.md)); the project is now entering **Stage 2 — self-hosting**, of
+the release ladder in
+[`2026-10-27-tyfpcode-takeover-restructure-design.md`](../superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md).
+Stage 1's plan is
+[`2026-10-27-tyfpcode-stage-1-base.md`](../superpowers/plans/2026-10-27-tyfpcode-stage-1-base.md).
+Stage 2 needs its own dated plan before any work starts; its first inputs, and three open
+customer decisions (D1 tooling, D2 i18n mechanism, D3 suite speed), are in that acceptance record.
+
+| Stage | Ends when | Judged by |
+| --- | --- | --- |
+| 1 — a base worth building on | a clean clone reaches green with one command | the implementer |
+| 2 — self-hosting | TyFPCode opens, builds, navigates, debugs and relaunches TyFPCode | the implementer |
+| 3 — usability | the progressive-disclosure rule holds across the product | the implementer |
+| 4 — first public release, Windows-only | it is fit to put in front of strangers | **the customer** |
+| 5 — three platforms, then 1.0 | public use stops producing significant reports | **the customer** |
+
+Versions stay `0.9.x.y` throughout stages 1 to 4. `Patch` advances only when product code
+changed (SCR-6); a round that only adds tests or documents is carried by `Build` alone.
+
+## Open findings
+
+| # | Finding | Where |
+| --- | --- | --- |
+| F100 | The language client started its worker unguarded, so a missing worker binary raised into the UI instead of reporting a capability reason. **Fixed** in `tyfpcode.lang.client.pas`; pinned by `AWorkerThatCannotStartNamesItsReasonInsteadOfRaising`. | Task 1 |
+| F101 | Nothing in the repository staged the worker binaries where `TMainForm` resolves them, so a clean checkout lost 34 tests to a stale copy that existed only on the previous machine. **Fixed** in `tools/lib/TyFPCode.Build.ps1`. | Task 1 |
+| F102 | `tools/lib/` was silently gitignored by the `lib/` rule, so a new file there never reached git. **Fixed** by `!tools/lib/`. | Task 1 |
+| F103 | The suite asserted both that opening a `.lpi` opens no Document and that it opens the main unit. Reconciled in favour of the main unit. | Task 3 |
+| F104 | Task 1 broke `tests/scripts/test-version.ps1` and nothing caught it for two tasks, because the three PowerShell suites are wired into nothing. **Fixed**, and the Stage 1 gate now runs all three. | Task 4a |
+| F105 | `src/app` and `src/ui` depended on each other, so no package boundary could separate them. The cause was three seam interfaces sharing a unit with their LCL implementations. **Fixed** by moving the interfaces and view classes into `src/core`. One of the three, the output view, parses compiler diagnostics and so made `src/core` depend on `src/build` for the first time — see F117. | Task 4b |
+| F106 | A Lazarus package cannot vary by build mode: `$(BuildMode)` resolves inside a `.lpk`, but to the constant `default`. Package units are therefore compiled once, with the packages' own settings, which since F111 name no debug format. The Release executable still carries no debug info, but package code is not optimised. **Deferred to Stage 4.** | Task 5 |
+| F107 | Moving `tyfpcode.core.version` into `tyfpcode_core` broke version stamping: `lazbuild` does not rebuild a package because an include file it consumes changed, so the application relinked and still reported the previous build's version, git revision and dependency fingerprint. Silent — the binary looked fine. Caught by the gate's own stamp assertion on its first run. **Fixed** by `Clear-TyFPCodeVersionUnitCache`, which removes both the compiled unit and `tyfpcode_core.compiled`; removing only the unit makes `lazbuild` skip the package and the unit then cannot be found at all. Called from `tools/build.ps1` immediately after the version is allocated. | Task 6 |
+| F108 | A large share of the gate's assertions read a **named source file** and match a **token** in it, so any move of a declaration breaks the gate for reasons unrelated to behaviour. Task 4b's seam move broke two. The padding mirrored itself: **776 of the gate's assertions existed only to name one padded test method each** (`the <x> case never ran: <MethodName>`), matched against the **runner's output**, so collapsing 801 methods broke 776 assertions at once. They were replaced by two assertions that the collapsed cases ran plus a row-count floor on the tables, because the named cases genuinely no longer exist as separate tests. The coupling is still structural for the rest: every later refactor pays this tax, and an assertion repointed rather than rethought is evidence that a token survived, not that behaviour did. **Open**, recorded rather than fixed. | Tasks 6, 7 |
+| F114 | FPC 3.2.2's internal linker cannot open an object file once its directory and unit name together pass about 240 characters, and says only `Can't open object file`. A clone 150 characters deep failed this way on a stranger's-path run. **Fixed** by refusing a Lazarus configuration path over 120 characters before anything compiles; see the section below. | Stage exit |
+| F115 | Task 9's frame conversion broke a gate assertion that matched `FOutlineMemo.Parent := FOutlineWin` in the main form, and the gate stayed red until the stage-exit run, because tasks after it ran the suite rather than the gate. An instance of F108. **Fixed** by pointing the assertion at the frame; the rule to run the whole gate after a code move is now in `CLAUDE.md`. | Task 9, found at stage exit |
+| F116 | `tests/scripts/test-gate.ps1` was added in Task 6 and wired into nothing — F104's defect, recurring in the fix for it. **Fixed**: the gate runs it, and it asserts that it is run. | Task 6, found in review |
+| F117 | The seam move in Task 4b made `src/core` depend on `src/build` for the first time (`tyfpcode.core.outputsurface` names `tyfpcode.build.diagnostics`), where at the baseline the dependency ran only the other way. It compiled because both live in one package. **Fixed** by moving the unit to `src/build` as `tyfpcode.build.outputsurface` — it is the model of build and run output, and parses compiler diagnostics — and pinned by a gate boundary that fails if any unit under `src/core` names a `tyfpcode.*` unit outside `src/core`, proved against the tree before the move. | Task 4b, found in review |
+| F118 | The root `README.md` — the first thing a stranger reads — still described `0.1.4`, told readers to run the deleted `smoke-0.1.4.ps1`, and linked documents that Task 8 had moved into the archive. Task 8 rewrote `docs/README.md` and missed it. **Fixed** by a rewrite. | Task 8, found in review |
+| F119 | The takeover design commits Stage 1 to deleting `src/ops/tyfpcode.ops.locale.pas`; the Stage 1 plan has no task for it, so it was not done. The design's i18n rule ("binds on new code from Stage 1") has no mechanism behind it either: no package enables i18n and `resourcestring` occurs nowhere. **The deletion is done**; the mechanism is a decision for the customer, recorded in the Stage 1 acceptance record. | Plan, found in review |
+| F120 | A stranger's-path gate run on a heavily loaded machine — a second suite, two other Lazarus builds and the customer's own TyControls sessions all running — lost two of the 223 terminal-link integration cases to `EOSError` OS code 5, access denied, on a file the case had just written. The same cases passed on the uncontended run before it, and fixture directories are unique per process, so it is not a name collision; another process briefly holding a fresh file is the likely cause. **Open**: the acceptance run is made on a quiet machine, and the cases should retry the open the way `RemoveTestTree` already retries the delete. | Stage exit |
+| F121 | `AGENTS.md` was a second copy of `CLAUDE.md` under another title, so every correction to one left the other stale. **Fixed** by making it a pointer to `CLAUDE.md`. | Found in review |
+| F122 | `DiagnosticsReportASyntaxErrorFromTheMirror` injected its syntax error by deleting `LineEnding + 'end.' + LineEnding` from a corpus file read from disk. Text files are stored with LF, so the test passed only where git converts them to CRLF on checkout: a Windows checkout with `core.autocrlf=false` failed it, and so would every Linux or macOS checkout. Found by the plan's Review Focus item 3, which no task had tested. **Fixed** by normalising the text with `AdjustLineBreaks` first; red before and green after in the same `autocrlf=false` clone. | Review Focus, found at stage exit |
+| F123 | The first window pass followed a checklist that opened a lone `.pas`, and steps 1, 2 and 4 failed. `TAppController.LanguageAvailable` refuses Pascal analysis without a Project, unchanged since the baseline, so the premise was wrong, not the frame. It exposed a real gap: `test_langworker` drives the worker directly and the form tests feed the Outline staged responses, so nothing covered `.lpi` to real worker to Outline to navigation, the shape of the `0.1.4.5` defect. **Fixed** by `OpeningAProjectFillsTheOutlineFromTheRealWorker`, proved by two mutations (unwired double-click: access violation; no outline request: `nothing to show`), and by a run with the worker binary moved aside, which reports `Pascal analysis is unavailable: Could not start process ...`. | Found by the window pass |
+| F124 | The session restores Documents and never a Project: `tyfpcode.core.session` does not name one. After a restart the main unit's tab is back and the Outline says `Open a Lazarus project before using Pascal navigation.` Inherited. **Open**, a Stage 2 item: self-hosting restarts constantly. | Found by the window pass |
+| F125 | A lone Pascal file gets no Outline, completion, definition or references. Lazarus offers those without a project, so this sits under the anti-goal. The refusal text is also cut off by the narrow panel, and every tool window repeats its own title in a second header (`Outline` over `Outline`). Inherited. **Open**: the first for Stage 2, the rest for Stage 3. | Found by the window pass |
+| F126 | The README, the documents index and the Stage 1 plan said Lazarus 4.8; `lazbuild --version` on the only machine that has ever built this says 4.4. **Fixed**: 4.4 is what the evidence covers. | Found by the window pass |
+
+## F109 — the integration suite assumed a flat Workbench
+
+Not a defect in the product; a defect in what the tests can express. Every integration
+suite found controls with `FForm.FindComponent(name)` and counted them over
+`FForm.Components`, both of which see only components the form **owns directly**, and
+asserted containment with `Child.Parent = ToolWindow`, which sees only the **immediate**
+parent. A designer-authored `TFrame` owns its own controls and sits between them and the
+tool window, so the first tool area converted broke 20 count assertions, every lookup of
+a moved control, and 5 containment assertions.
+
+That is a precondition S3 did not anticipate: **the suite was written against a flat
+ownership and parenting model, and the designer pattern is incompatible with it**. Every
+later conversion would have paid the same price.
+
+Fixed by expressing the claims as they were always meant: `CountOwnedComponents`,
+`FindOwnedComponent` and `FindOwnedComponentOfClass` in `test_support` walk the ownership
+tree, and `LivesInside` in `test_mainform_support` walks the parent chain. The helper
+change was proved behaviour-preserving **before** any frame existed — same 3113 tests,
+same counts, on the still-flat tree — so a later failure could not be confused between
+the helpers and the frame.
+
+`LivesInside` lives in `tests/integration/`, not `test_support`, because it needs
+`Controls`: putting the LCL into `test_support` drags a widgetset into every headless
+core suite, which broke the build outright. The test layer now mirrors the product's own
+`src/core` / `src/ui` split for the same reason.
+
+## F114 — FPC cannot link from a deep directory
+
+The stage-exit stranger's-path run cloned the repository into a scratch directory 150
+characters deep. Every package compiled; the application then failed to link with
+`Error: Can't open object file: …\atsynedit_package\atsynedit_adapter`, the message itself
+cut at exactly 255 characters. The object files it named were present.
+
+The limit was measured rather than guessed, with a two-unit program compiled into
+directories of increasing depth:
+
+| unit name length | last directory length that links | first that fails |
+| --- | --- | --- |
+| 1 | 236 | 238 |
+| 27 | 217 | 219 |
+| 42 | 198 | 202 |
+
+So the internal linker of FPC 3.2.2 fails once **output directory plus unit name** passes
+roughly 240 characters — below `MAX_PATH`, and without saying why. Under the configuration
+directory every package sits 52 characters deep (`lib\3.2.2-x86_64-win64-win32\atflatcontrols_package\`
+is the deepest) and the longest unit name in the dependency set is 40 characters
+(`tyControls.Dialogs.ImageCollectionEditor`), which puts the hard ceiling for the
+configuration path near 146 characters.
+
+`Get-TyFPCodeLazarusConfigPath` now refuses a path over **120** characters, leaving room for
+longer unit names, and its error names `TYFPCODE_LAZARUS_CONFIG` as the remedy. With the
+default location that allows a checkout up to 99 characters deep. The same clone, moved to
+a 35-character path, built and passed its suite unchanged.
+
+The suites that fixture a temp root carried a full GUID in its name and so tripped the new
+limit themselves; they now use eight hex digits, which still gives a unique directory and
+keeps the fixtures exercising the *default* configuration location rather than relocating it.
+
+## F113 — the build wrote into directories it does not own
+
+`lazbuild` compiles every package into **that package's own directory**. Building
+TyFPCode therefore wrote compiled units into the Lazarus installation (145 of the 569
+`.ppu` under `C:\lazarus\lcl\units` were rewritten in one day, leaving `menus.ppu`
+inconsistent enough to raise FPC internal error 200208151) and into every dependency
+checkout — `D:\Projects\ty-controls`, `D:\Projects\atSynedit` and
+`D:\fpcupdeluxe\ccr\bgrabitmap`, which the project's own rules declare read-only inputs.
+This is the root cause underneath F111: a shared, mutable, third-party directory that
+every build wrote to, so the outcome depended on what earlier builds had left there.
+
+Fixed with the mechanism Lazarus provides for exactly this — the project's build-matrix
+`OutDir` override ("override output directory -FU of target"). All ten project files
+carry one option, `Targets="-#project,*"`, sending every package except the project
+itself to `$(ConfDir)/lib/$(FPCVer)-$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)`.
+`$(ConfDir)` is the `--pcp` directory, so the Lazarus configuration and every compiled
+package live together in one directory chosen by one setting: `build/lazarus-config` by
+default, or wherever `TYFPCODE_LAZARUS_CONFIG` points — a directory such as
+`D:\Conf\TyFPCode` shared across clones. The cache is keyed by compiler, target and
+widgetset, not by TyFPCode's version: the compiled LCL does not depend on TyFPCode's
+version, and keying by it would rebuild the LCL on every patch increment.
+
+Proved with a timestamp marker and an empty configuration directory: a full build wrote
+**zero** files under `C:\lazarus`, `atSynedit` and `bgrabitmap`, and **zero** compiled
+artefacts under `ty-controls` (the 38 files that did change there were the author's own
+concurrent commits and source edits, no `.ppu` or `.o` among them). The LCL compiled from
+source into the configuration directory, so the damaged `menus.ppu` was never read.
+
+**Developer mode builds a moving target.** The same proof's first attempt failed inside
+TyControls because its `main` advanced by several commits mid-build. That is the intended
+consequence of building against a library under active repair; it is also why stage and
+release gates resolve dependencies from the **lock**, never from a developer override.
+
+## F112 — the licence fingerprint could never be portable
+
+The licence manifest records a SHA-256 of `config/dependencies.lock.json`, and the gate
+compares it on every run. Under default text handling the same tracked file hashes
+`b43f987a…` in this checkout and `687bc128…` in a fresh clone, because one holds LF and
+the other CRLF. The assertion therefore could not pass anywhere except the machine that
+last generated the manifest — every contributor would have met it on their first gate
+run, and the obvious response, regenerating the manifest, would have broken it for
+everyone else.
+
+Fixed by pinning the file's bytes with `-text` in `.gitattributes`, the mechanism the
+byte-fidelity fixtures already use. The alternative — hashing a canonical parse of the
+JSON rather than the file — is more robust against this whole class and is the better
+answer if a second such fingerprint ever appears.
+
+Found by the pristine-clone gate, and only findable there: in a checkout that generated
+its own manifest the assertion always passes.
+
+## F111 — the build required a mutated Lazarus installation
+
+A first build in a pristine clone failed to link with fifty
+`Undefined symbol: DEBUGSTART_$DYNQUEUE`-shaped errors, then — after a partial fix — the
+same against `WSEXTDLGS`, `MASKEDIT`, `INTERFACES`, `WIN32INT`.
+
+The cause: every project asked for `DebugInfoType dsDwarf3`, while the stock Lazarus
+units carry **no debug info at all** (`interfaces.o` in the installation contains zero
+`debug_info` strings). Linking a dwarf3 binary against them leaves the per-unit debug
+section markers unresolved. This checkout built only because months of builds had
+progressively rebuilt parts of `C:\lazarus\lcl\units\` with dwarf3 — **the build
+depended on a mutated Lazarus installation, and a clean machine could not reproduce it.**
+
+Fixed by asking for `dsAuto` instead of `dsDwarf3` in the Debug mode of the application,
+the tests and the eight workers. A pristine clone then links on the first try with no
+rebuild of anything inside the Lazarus installation. The three `.lpk` also carried
+`dsDwarf3`, copied from the project files they replaced, and a package's setting reaches
+the packages it **requires**; that is removed too, because a package states what it needs
+to compile and the projects state the debug format of the binary they produce.
+
+A third contributor to the same failure: `tools/build.ps1` compiled the three packages
+**standalone** before the application, so they were built with their own settings and the
+application with its own, and the two disagreed about debug format. Building the
+application alone linked where the same tree built package-first did not. Those explicit
+package builds are removed — the application and test projects build the packages as
+dependencies, with one consistent setting — and the version stamp still tracks correctly,
+which confirms that `Clear-TyFPCodeVersionUnitCache` was the real fix for F107 and the
+standalone builds added at the same time were redundant.
+
+Two things this cost, both worth writing down:
+
+- An intermediate "fix" — priming the unit cache with `lazbuild -B` on a first build —
+  appeared to work and was committed. It only worked because the failing attempts before
+  it had already converted part of the installation. **Validating a fix against state
+  that earlier failures produced proves nothing**; it was reverted once a genuinely fresh
+  clone rejected it.
+- The two earlier `DEBUGSTART_$...` failures in this checkout were dismissed as transient
+  because a retry succeeded. The retry succeeded for the same reason. They were this
+  defect leaking, and chasing the root cause then would have found it sooner.
+
+The Lazarus installation on this machine has been partly converted by these attempts, so
+"a pristine machine builds this" is proved here only for a pristine **clone**. The
+remaining claim needs another machine, and belongs with Stage 4's contributor on-ramp.
+
+## F110 — the protected-access helper cannot be shared
+
+`TTyControlAccess = class(TControl);` exists so a test can call `TControl`'s protected
+`Click`. Pascal grants that access only to code **in the same unit as the descendant
+declaration**, so moving the one-line type into a shared unit silently removes the access
+and the compiler reports `identifier idents no member "Click"` at every call site.
+
+It is therefore declared locally in each test unit that needs it, and duplicating it is
+correct Pascal rather than a smell. Recorded because the obvious tidy-up — "this type is
+declared in several units, share it" — is wrong, and will look right to the next reader.
+
+## What the inherited gate got right
+
+Three of its assertions earned their keep during Stage 1 by catching defects nothing else
+would have: the **version-stamp** assertion caught F107 on its first run; the
+**licence-manifest fingerprint** assertion caught a pin advanced without its licence
+record being refreshed, which is a `G0-G` compliance defect; and the **CodeTools boundary**
+grep still holds the licence line that keeps CodeTools out of `tyfpcode.exe`. They are
+worth keeping when the brittle token assertions of F108 are eventually replaced.
+
+## Gate 0
+
+| Item | State |
+| --- | --- |
+| G0-A lossless Lazarus formats | met |
+| G0-B ATSynEdit Document bridge | retired |
+| G0-C decisive Designer Host prototype | exited |
+| G0-D TyControls Workbench prototype | retired |
+| G0-E Language Worker prototype | **conjuncts 4 and 5 open** — cancellable indexing and atomic index-generation replacement. `docs/archive/acceptance/0.1.4.md` records the reason: no index is built. Scoped by what self-hosting needs (design S9). |
+| G0-F process and protocol substrate | met |
+| G0-G licence and distribution compliance | **sign-off pending**, required before the first externally distributed binary — that is, before Stage 4 |
+
+## What this repository inherited
+
+The project changed hands on 2026-10-26. A previous implementer carried it from `0.1.5`
+to `0.9.388` and stopped mid-edit; the working tree arrived without the git history for
+those 406 milestones, without build state, and without dependency configuration. The
+whole tree is one commit, `93f9a63`. Commit citations in the archived records point at a
+history this repository does not contain.
+
+`docs/archive/acceptance/1.0.0.md` is a **retracted** release record. A `1.0.0` was
+declared on 2026-09-15 and withdrawn on customer order the same day because the product
+was not stable and usable. Every one of the 387 patch increments that followed happened
+after that retraction.

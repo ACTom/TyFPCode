@@ -32,6 +32,7 @@ type
     SourceDirectories: string;
     FpcSourceDirectory: string;
     LazarusDirectory: string;
+    ToolchainFingerprint: string;
     function Identity: string;
     function IsComplete(out AReason: string): Boolean;
   end;
@@ -44,7 +45,7 @@ begin
     CompilerVersion + '|' + TargetCpu + '-' + TargetOs + '|' + BuildMode +
     '|' + LowerCase(UnitPaths) + '|' + LowerCase(IncludePaths) + '|' +
     Defines + '|' + LowerCase(FpcSourceDirectory) + '|' +
-    LowerCase(LazarusDirectory);
+    LowerCase(LazarusDirectory) + '|' + ToolchainFingerprint;
 end;
 
 function TTyAnalysisContext.IsComplete(out AReason: string): Boolean;

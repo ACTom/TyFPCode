@@ -1,53 +1,123 @@
-# Documents
+# TyFPCode documents
 
-Four kinds of document, and they are not interchangeable.
+**Start at [`status/current.md`](status/current.md).** It says what is true right now:
+the version line, the test floor, which stage the work is in, and what is still open.
+
+## What TyFPCode is
+
+A Pascal-first IDE for Free Pascal and Lazarus, written in Object Pascal against the LCL.
+It exists for two reasons at once.
+
+The first is an IDE its author will use every day. Lazarus is unstable — one bad library
+and the IDE will not start — its split-window UI is awkward, its docking solutions lose
+the layout, and it has stayed at the Delphi 6/7 shape while Delphi moved on. TyFPCode
+answers the first two structurally: language analysis, the form designer, debugging and
+extensions all run in **separate processes**, so a crash takes down a child and not the
+Workbench; and a layout is persisted as a logical graph of stable Contribution IDs rather
+than as a control hierarchy, so it cannot be scrambled by a resize.
+
+The second is that TyFPCode is the flagship application for
+[TyControls](https://github.com/ACTom/TyControls), by the same author. Problems a real
+application hits are not the problems users report. [`tycontrols-requests.md`](tycontrols-requests.md)
+is that channel, and it has already produced a terminal renderer and docking controls.
+
+Licence: GPLv2-or-later. CodeTools is named only under `worker/`, and the gate fails the
+build if any unit under `src/` or `app/` names it — that is a licence boundary as much as
+an architectural one.
+
+## Building it
+
+Windows, Windows PowerShell 5.1, FPC 3.2.2, Lazarus 4.4. `pwsh` is not required and must
+not become required.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\test.ps1 -SkipBootstrap
+```
+
+`build.ps1` resolves dependencies, allocates a Build number, and compiles the three
+packages, the application and the eight workers into `build/bin/`. `test.ps1` compiles
+and runs the FPCUnit suite. `gate.ps1` runs everything: both build modes, the suite, the
+four PowerShell suites, and every architectural assertion.
+
+### Where the build writes
+
+The build never writes outside the checkout and one Lazarus configuration directory.
+Every package — the LCL, LazUtils, TyControls, ATSynEdit and TyFPCode's own — is compiled
+into that configuration directory, not into its own source tree, so neither the Lazarus
+installation nor any dependency checkout is modified. The directory is
+`build/lazarus-config` by default; set `TYFPCODE_LAZARUS_CONFIG` to put it elsewhere, for
+example to share already-compiled packages between several clones:
+
+```powershell
+$env:TYFPCODE_LAZARUS_CONFIG = 'D:\Conf\TyFPCode'
+```
+
+The first build into an empty configuration directory compiles the LCL from source and
+takes a few minutes; later builds are incremental.
+
+**Keep that directory shallow.** FPC 3.2.2's internal linker cannot open an object file
+once its directory and unit name together pass about 240 characters, and it says only
+`Can't open object file`. Packages sit about 50 characters below the configuration
+directory and some unit names are 40 long, so the build refuses a configuration path
+longer than 120 characters before compiling anything. With the default location that
+means a checkout path of at most 99 characters; a deeper checkout builds fine once
+`TYFPCODE_LAZARUS_CONFIG` points somewhere short.
+
+### Two dependency modes
+
+A **clean clone** needs nothing but network access, FPC and `lazbuild`. Every dependency
+is cloned into `.deps/` at the revision `config/dependencies.lock.json` pins, and that
+pin is always a revision the gate has passed against.
+
+**Developer mode** points a dependency at a live local checkout through the ignored
+`config/dependencies.local.json` — copy `config/dependencies.local.json.example` and edit
+it. TyFPCode is the flagship application for TyControls, so it is meant to be built
+against TyControls `main` rather than a frozen revision: that is how TyControls'
+regressions are found. Pass `-Dev` to `bootstrap-dependencies.ps1` to permit a checkout
+whose revision differs from the lock; it then warns loudly on every build, naming both
+revisions, and never resolves a mismatch silently.
+
+Advancing the TyControls pin in the lock whenever the gate passes against a newer `main`
+is routine work, not a ceremony. **Run `tools/generate-license-manifest.ps1` after
+changing any pin** — the manifest records a fingerprint of the lock, and the gate refuses
+a stale one, because a dependency revision that changed without its licence record being
+refreshed is a compliance defect and `G0-G` has to sign for it.
+
+A gate failure after advancing a pin is the signal this arrangement exists to produce —
+record it in [`status/current.md`](status/current.md) rather than pinning back and
+forgetting.
+
+`tools/build.ps1` burns a Build number on every run. To check only that something still
+compiles, call `lazbuild --pcp=build/lazarus-config --bm=Debug <project>` directly.
+
+## The four kinds of document
 
 | Path | What it is | Who may change it |
 | --- | --- | --- |
-| `superpowers/specs/` | The approved product-design baseline. | Customer decision only. Do not edit while implementing. |
-| `superpowers/plans/` | Implementation plans derived from the spec. | Correctable — plan defects found during execution should be fixed in place. |
-| `status/` | Durable record of where the work actually stands. | Updated at every task boundary, ruling, and deferred finding. |
-| *(worktree)* `.superpowers/sdd/` | Per-task briefs, reports, and review diffs. **Gitignored.** | Working scratch. Lost with the worktree — never the sole home of a decision. |
+| [`status/current.md`](status/current.md) | Where the work stands **now**. | Updated whenever it stops being true. |
+| `superpowers/specs/` | The approved baselines. Customer decision only; every change is recorded in [`status/spec-change-requests.md`](status/spec-change-requests.md). A spec edit not recorded there is not approved. | Customer |
+| `superpowers/plans/` | Implementation plans derived from the specs. | Correctable — plan defects found during execution are fixed in place. |
+| `archive/` | Per-milestone plans, progress records and acceptance records from `0.1.0` to `0.9.388`. History, not status. | Append only; see [`archive/README.md`](archive/README.md) before trusting anything in it. |
 
-The `superpowers/` directory name comes from the workflow plugin that generated
-those documents. It stays: the roadmap, the repository README, the ledger
-header, and `CLAUDE.md` all reference these paths, and renaming buys nothing.
+`.superpowers/sdd/` is gitignored working scratch. A decision that lives only there does
+not exist.
 
 ## Current documents
 
-- **`superpowers/specs/2026-08-21-tyfpcode-product-design.md`** — 5336 lines, 38 sections.
-  Sections 1–12 are discovery and research; **sections 13–36 are the normative baseline**.
-- **`superpowers/plans/2026-08-22-tyfpcode-versioned-delivery-roadmap.md`** — the milestone
-  map from `0.1.0.x` to `1.0.0.0`, one row per version line with its user-verifiable outcome
-  and required gate.
-- **`superpowers/plans/2026-08-26-tyfpcode-0.1.4-language-worker.md`** — 14 tasks, the completed
-  `0.1.4.x` plan: the isolated Language Worker and the five interactive capabilities.
-- **`superpowers/plans/2026-08-26-tyfpcode-0.1.3-lazarus-project.md`** — 14 tasks, the completed
-  `0.1.3.x` plan: lossless `.lpi` opening, the Project Explorer, and lazbuild.
-- **`superpowers/plans/2026-08-25-tyfpcode-0.1.2-editor-session.md`** — 14 tasks, the completed
-  `0.1.2.x` plan.
-- **`superpowers/plans/2026-08-24-tyfpcode-0.1.1-first-launch.md`** — 14 tasks, the completed
-  `0.1.1.x` plan.
-- **`superpowers/plans/2026-08-22-tyfpcode-0.1.0-usable-editor.md`** — 11 tasks, the completed
-  `0.1.0.x` plan.
-- **`status/0.1.4-progress.md`** — the most recent milestone: rulings 86a-88, findings F80-F97.
-  **Start here.**
-- **`status/0.1.3-progress.md`** — the completed `0.1.3.x` milestone: rulings 70-77,
-  findings F67-F79.
-- **`status/0.1.2-progress.md`** — the completed `0.1.2.x` milestone: rulings 60-69,
-  findings F36-F66.
-- **`status/0.1.1-progress.md`** — the completed `0.1.1.x` milestone: rulings 48-59, findings
-  F33-F36 with dispositions. History, not status.
-- **`status/0.1.0-progress.md`** — the completed `0.1.0.x` milestone: 47 rulings, findings F1-F32
-  with dispositions. History, not status.
-- **`status/customer-decisions.md`** — the customer decisions CD-1..CD-3 that govern licensing
-  and how upstream dependencies may be changed. Read before touching `NOTICE.md` or a
-  dependency pin.
-- **`status/2026-08-23-spec-plan-review.md`** — the 2026-08-23 review of spec, roadmap, and
-  plan; 13 findings. Its line citations are pre-fix — see the banner at the top.
-- **`status/spec-change-requests.md`** — five spec defects (SCR-1..SCR-5) that could not be
-  fixed in the plan layer. **All five are applied**; the file retains each request in full,
-  because its text is the record of what changed and why.
+- **[`superpowers/specs/2026-08-21-tyfpcode-product-design.md`](superpowers/specs/2026-08-21-tyfpcode-product-design.md)**
+  — 5336 lines, 38 sections. Sections 1–12 are discovery and research; **sections 13–36
+  are the normative baseline**. This is what the product *is*.
+- **[`superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md`](superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md)**
+  — the takeover design: what was inherited, the release ladder that replaces the old
+  roadmap tail, and the structural decisions. This is what happens *next*.
+- **[`superpowers/plans/2026-10-27-tyfpcode-stage-1-base.md`](superpowers/plans/2026-10-27-tyfpcode-stage-1-base.md)**
+  — the current plan, ten tasks.
+- **[`status/customer-decisions.md`](status/customer-decisions.md)** — CD-1..CD-3, governing
+  licensing and how upstream dependencies may be changed. Read before touching `NOTICE.md`
+  or a dependency pin.
+- **[`status/spec-change-requests.md`](status/spec-change-requests.md)** — SCR-1..SCR-7, all
+  applied. Each retains its full text, because that text is the record of what changed.
 
 ## Reading the spec without reading the spec
 
@@ -57,11 +127,11 @@ blockquote is the contract the section is judged against; read it first and go u
 body only if you need the reasoning. What varies is the heading above it: §23–§36 use
 `### N.x Invariant`, §18/§20/§21/§22 use a compound heading (`### 21.15 Initial scope and
 invariant`), and §16/§17/§19 sit under an ordinary topic heading
-(`### 16.9 Eventing boundary`). Grep for `^> ` rather than for the word "Invariant", and take the **last** hit in a section
-rather than the first: 23 blockquotes cover 21 sections, because §24.1 (product stance) and
-§31.19 (north-star metric) each carry an extra, non-invariant one. §13, §14, §15 and §28A
-have no blockquote at all — read those in full; the whole §28 invariant sits in §28B's
-`### 28.22 Invariant`.
+(`### 16.9 Eventing boundary`). Grep for `^> ` rather than for the word "Invariant", and
+take the **last** hit in a section rather than the first: 23 blockquotes cover 21
+sections, because §24.1 (product stance) and §31.19 (north-star metric) each carry an
+extra, non-invariant one. §13, §14, §15 and §28A have no blockquote at all — read those in
+full; the whole §28 invariant sits in §28B's `### 28.22 Invariant`.
 
 Non-promises are less systematic. Only §19.13 (`Deliberate initial exclusions`) and §33.13
 (`Explicitly deferred product areas`) carry a dedicated list; elsewhere they sit in a
@@ -120,10 +190,14 @@ Match what is there: `## N. Title` / `### N.M Title` in sentence case, section n
 other sections cite, ASCII diagrams in unlabeled ```` ```text ```` fences, backticks on every
 path and identifier, evidence attributed to an inspected file or an executable probe
 (§12 defines a Fact as verified from code, documentation, or a probe — unattributed claims
-violate the document's own discipline). English only; no first or second person; no emoji.
+violate the document's own discipline). English only, including when the conversation that
+produced the document was not; no first or second person; no emoji.
 
-Before starting a milestone beyond `0.1.0.x`, write one dated, version-named plan —
-`superpowers/plans/YYYY-MM-DD-tyfpcode-0.1.4-language-worker.md` — following the
-requirements in the roadmap's "Increment plan policy" section. It must name the exact
-previous runnable version, every file it creates or modifies, and which later capability is
-deliberately absent so the milestone cannot expand silently.
+Record a deviation in the form the project already uses:
+`Ruling: <decision> — <justification> — cost if wrong: <consequence>.` The "cost if wrong"
+clause is not decoration; it is what makes the deviation reviewable.
+
+**One plan and one acceptance record per stage**, not per version. The per-milestone
+triple — a plan, a progress record and an acceptance record for every patch increment —
+produced 1,234 documents for 406 milestones, a quarter of which changed no product code.
+That convention is retired; `archive/` is where it went.

@@ -6,7 +6,9 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, test_support,
-  tyfpcode.core.project, tyfpcode.core.toolchain, tyfpcode.lang.context,
+  tyfpcode.core.buildcontext, tyfpcode.core.package,
+  tyfpcode.core.project, tyfpcode.core.toolchain, tyfpcode.core.workspacegraph,
+  tyfpcode.lang.context,
   tyfpcode.lang.contextbuilder,
   tyfpcode.lazarus.lpiprovider;
 
@@ -15,6 +17,7 @@ type
   private
     function OpenCorpusProject: TTyProject;
     function SampleToolchain: TFpcToolchain;
+    function ReleaseBuildContext: TTyBuildContext;
   published
     procedure ContextCarriesEveryProjectedPath;
     procedure ContextCarriesEveryProjectedDefine;
@@ -22,6 +25,9 @@ type
     procedure ContextListsEverySourceDirectoryExactlyOnce;
     procedure ContextIdentityChangesWithTheBuildMode;
     procedure ContextIdentityChangesWithADefine;
+    procedure ContextIdentityChangesWithTheToolchain;
+    procedure FromProjectWithContextNamesTheConfigurationAndFingerprint;
+    procedure FromProjectWithContextThreadsRequiredPackageRoots;
     procedure ContextWithoutACompilerIsIncomplete;
     procedure ContextWithoutAProjectIsIncomplete;
     procedure ContextWhoseRootIsGoneIsIncomplete;
@@ -45,6 +51,15 @@ begin
   Result.TargetCpu := 'x86_64';
   Result.TargetOs := 'win64';
   Result.ErrorReason := '';
+end;
+
+function TLangContextTests.ReleaseBuildContext: TTyBuildContext;
+begin
+  Result.ProjectPath := 'C:\fake\demo.lpi';
+  Result.ConfigurationName := 'Release';
+  Result.Target := Default(TTyBuildTarget);
+  Result.ToolchainId := 'tc-first';
+  Result.ToolchainFingerprint := 'fingerprint-first';
 end;
 
 procedure TLangContextTests.ContextCarriesEveryProjectedPath;
@@ -168,6 +183,78 @@ begin
     AssertTrue('a different define set is a different context',
       Plain.Identity <> Extra.Identity);
   finally
+    Project.Free;
+  end;
+end;
+
+procedure TLangContextTests.ContextIdentityChangesWithTheToolchain;
+var
+  First, Second: TTyAnalysisContext;
+  Project: TTyProject;
+begin
+  Project := OpenCorpusProject;
+  try
+    First := TTyAnalysisContextBuilder.FromProject(Project,
+      SampleToolchain, 'Debug');
+    First.ToolchainFingerprint := 'fingerprint-first';
+    Second := First;
+    Second.ToolchainFingerprint := 'fingerprint-second';
+    AssertTrue('two toolchains are two contexts',
+      First.Identity <> Second.Identity);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLangContextTests.FromProjectWithContextNamesTheConfigurationAndFingerprint;
+var
+  BuildContext: TTyBuildContext;
+  Context: TTyAnalysisContext;
+  Project: TTyProject;
+begin
+  Project := OpenCorpusProject;
+  try
+    BuildContext := ReleaseBuildContext;
+    Context := TTyAnalysisContextBuilder.FromProjectWithContext(Project,
+      SampleToolchain, BuildContext, nil, '', '');
+    AssertEquals('the configuration names the build mode', 'Release',
+      Context.BuildMode);
+    AssertEquals('the fingerprint reaches the context', 'fingerprint-first',
+      Context.ToolchainFingerprint);
+    AssertEquals('the compiler still comes from the toolchain',
+      'C:\fake\fpc.exe', Context.CompilerPath);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLangContextTests.FromProjectWithContextThreadsRequiredPackageRoots;
+var
+  BuildContext: TTyBuildContext;
+  Context: TTyAnalysisContext;
+  Graph: TTyWorkspaceGraph;
+  Package: TTyPackage;
+  PackageRoot: string;
+  Project: TTyProject;
+begin
+  PackageRoot := ExtractFileDir(ParamStr(0));
+  Project := TTyProject.Create('D:' + PathDelim + 'fake' + PathDelim +
+    'demo.lpi', 'D:' + PathDelim + 'fake', '');
+  Package := TTyPackage.Create(IncludeTrailingPathDelimiter(PackageRoot) +
+    'testpkg.lpk', PackageRoot, '');
+  Package.SetName('TestPkg');
+  Graph := TTyWorkspaceGraph.Create;
+  try
+    Project.AddPackage('TestPkg');
+    Project.AddPackage('GonePkg');
+    Graph.AddPackage(Package);
+    BuildContext := ReleaseBuildContext;
+    Context := TTyAnalysisContextBuilder.FromProjectWithContext(Project,
+      SampleToolchain, BuildContext, Graph, '', '');
+    AssertTrue('a required package root joins the source scope',
+      Pos(PackageRoot, Context.SourceDirectories) > 0);
+  finally
+    Graph.Free;
     Project.Free;
   end;
 end;

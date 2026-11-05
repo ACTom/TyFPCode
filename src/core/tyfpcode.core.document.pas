@@ -23,16 +23,21 @@ type
     function GetModified: Boolean;
     function GetCanSave: Boolean;
     function SerializeText: RawByteString;
+    procedure WriteThrough;
     procedure WriteAtomically(const APath: string;
       const ABytes: RawByteString);
   public
     class function Load(const APath: string): TTyDocument;
+    function ExternallyChanged: Boolean;
+    procedure Reload;
     procedure ReplaceText(const AText: UnicodeString);
     procedure Save;
+    procedure SaveOverwritingExternalChanges;
     procedure SaveAs(const APath: string);
     property Path: string read FPath;
     property Text: UnicodeString read FText;
     property Version: QWord read FVersion;
+    property BaseBytes: RawByteString read FOriginalBytes;
     property Modified: Boolean read GetModified;
     property CanSave: Boolean read GetCanSave;
     property Encoding: TTyTextEncoding read FEncoding;
@@ -314,6 +319,48 @@ begin
     not (GetModified and (FLineEnding = tleMixed));
 end;
 
+procedure TTyDocument.Reload;
+var
+  FreshBytes: RawByteString;
+  Payload: RawByteString;
+  PayloadStart: Integer;
+  Utf8Payload: UTF8String;
+begin
+  if GetModified then
+    raise ETyDocumentError.Create('the document has unsaved changes: ' +
+      FPath);
+  FreshBytes := ReadAllBytes(FPath);
+  FOriginalBytes := FreshBytes;
+  if (Length(FOriginalBytes) >= 3) and
+    (Ord(FOriginalBytes[1]) = $EF) and
+    (Ord(FOriginalBytes[2]) = $BB) and
+    (Ord(FOriginalBytes[3]) = $BF) then
+  begin
+    FEncoding := teUtf8Bom;
+    PayloadStart := 4;
+  end
+  else
+  begin
+    FEncoding := teUtf8;
+    PayloadStart := 1;
+  end;
+  if not IsStrictUtf8(FOriginalBytes, PayloadStart) then
+  begin
+    FEncoding := teUnsupported;
+    FText := '';
+    FLineEnding := tleNone;
+    Inc(FVersion);
+    FSavedVersion := FVersion;
+    Exit;
+  end;
+  Payload := Copy(FOriginalBytes, PayloadStart, MaxInt);
+  Utf8Payload := UTF8String(Payload);
+  FText := UTF8Decode(Utf8Payload);
+  FLineEnding := DetectLineEnding(FText);
+  Inc(FVersion);
+  FSavedVersion := FVersion;
+end;
+
 procedure TTyDocument.ReplaceText(const AText: UnicodeString);
 begin
   if FEncoding = teUnsupported then
@@ -436,19 +483,62 @@ begin
   end;
 end;
 
-procedure TTyDocument.Save;
+function TTyDocument.ExternallyChanged: Boolean;
+var
+  Stream: TFileStream;
+  OnDisk: RawByteString;
+begin
+  Result := False;
+  if FPath = '' then
+    Exit;
+  if not FileExists(FPath) then
+    Exit(True);
+  try
+    Stream := TFileStream.Create(FPath, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(OnDisk, Stream.Size);
+      if Stream.Size > 0 then
+        Stream.ReadBuffer(OnDisk[1], Stream.Size);
+    finally
+      Stream.Free;
+    end;
+  except
+    Exit(True);
+  end;
+  Result := OnDisk <> FOriginalBytes;
+end;
+
+procedure TTyDocument.WriteThrough;
 var
   BytesToWrite: RawByteString;
+begin
+  BytesToWrite := SerializeText;
+  WriteAtomically(FPath, BytesToWrite);
+  FOriginalBytes := BytesToWrite;
+  FSavedVersion := FVersion;
+end;
+
+procedure TTyDocument.Save;
+begin
+  if not GetCanSave then
+    raise ETyDocumentError.Create('Document is read-only');
+  if not GetModified then
+    Exit;
+  if ExternallyChanged then
+    raise ETyDocumentError.Create(
+      'The file changed on disk since it was opened: ' + FPath);
+
+  WriteThrough;
+end;
+
+procedure TTyDocument.SaveOverwritingExternalChanges;
 begin
   if not GetCanSave then
     raise ETyDocumentError.Create('Document is read-only');
   if not GetModified then
     Exit;
 
-  BytesToWrite := SerializeText;
-  WriteAtomically(FPath, BytesToWrite);
-  FOriginalBytes := BytesToWrite;
-  FSavedVersion := FVersion;
+  WriteThrough;
 end;
 
 procedure TTyDocument.SaveAs(const APath: string);

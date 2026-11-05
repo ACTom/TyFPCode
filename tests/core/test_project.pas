@@ -23,6 +23,9 @@ type
     procedure ProjectionReadsUnitPathsAndDefines;
     procedure ProjectionReadsTheDefaultTargetPath;
     procedure ProjectionReadsPerModeTargetPaths;
+    procedure ProjectionReadsAUnitListThatDeclaresNoCount;
+    procedure ProjectionReadsModesAndPackagesThatDeclareNoCount;
+    procedure ProjectionReadsIndexedItemsWhenTheContainerDeclaresNoCount;
   end;
 
 implementation
@@ -297,6 +300,68 @@ begin
     AssertEquals('An unknown mode falls back to the project target',
       Project.TargetPathForMode('Debug'),
       Project.TargetPathForMode('NoSuchMode'));
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TProjectTests.ProjectionReadsAUnitListThatDeclaresNoCount;
+var
+  ErrorReason: string;
+  Project: TTyProject;
+begin
+  AssertTrue('modern_lists.lpi must project',
+    TTyLpiProvider.TryOpen(LpiFixturePath('modern_lists.lpi'), Project,
+      ErrorReason));
+  try
+    AssertEquals('A Units element with no Count still declares its units', 2,
+      Project.UnitCount);
+    AssertEquals('The first unit is the program', 'build_modes.lpr',
+      ExtractFileName(Project.Units[0].Path));
+    AssertEquals('The second unit carries its declared unit name', 'helper',
+      Project.Units[1].UnitName);
+    AssertEquals('And the main unit is found', 'build_modes.lpr',
+      ExtractFileName(Project.MainUnitPath));
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TProjectTests.ProjectionReadsModesAndPackagesThatDeclareNoCount;
+var
+  ErrorReason: string;
+  Project: TTyProject;
+begin
+  AssertTrue('modern_lists.lpi must project',
+    TTyLpiProvider.TryOpen(LpiFixturePath('modern_lists.lpi'), Project,
+      ErrorReason));
+  try
+    AssertEquals('Both build modes are read', 2, Project.BuildModeCount);
+    AssertEquals('The first is the default', 'Default',
+      Project.DefaultBuildModeName);
+    AssertEquals('Both required packages are read', 2, Project.PackageCount);
+    AssertEquals('The first package keeps its name', 'LCL',
+      Project.Packages[0]);
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TProjectTests.ProjectionReadsIndexedItemsWhenTheContainerDeclaresNoCount;
+var
+  ErrorReason: string;
+  Project: TTyProject;
+begin
+  AssertTrue('count_on_parent.lpi must project',
+    TTyLpiProvider.TryOpen(LpiFixturePath('count_on_parent.lpi'), Project,
+      ErrorReason));
+  try
+    AssertEquals('A numbered item survives a container with no Count', 1,
+      Project.BuildModeCount);
+    AssertEquals('And it is the default', 'default',
+      Project.DefaultBuildModeName);
+    AssertEquals('A counted list beside it still reads', 1,
+      Project.PackageCount);
   finally
     Project.Free;
   end;

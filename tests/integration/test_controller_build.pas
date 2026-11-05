@@ -7,8 +7,8 @@ interface
 uses
   Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.app.controller, tyfpcode.build.diagnostics,
-  tyfpcode.core.process, tyfpcode.core.toolchain, tyfpcode.ui.editorview,
-  tyfpcode.ui.outputview,
+  tyfpcode.core.process, tyfpcode.core.toolchain, tyfpcode.core.textsurface,
+  tyfpcode.build.outputsurface,
   test_controller, test_editor_binding, test_support;
 
 type
@@ -206,8 +206,10 @@ begin
     '  ThisIdentifierDoesNotExist;'#13#10'end.'#13#10);
   AssertTrue('the copied project must open',
     FController.OpenProject(ProjectPath));
-  AssertEquals('no document is open before the build', 0,
+  AssertEquals('opening the project opens its main unit and nothing else', 1,
     FController.Documents.Count);
+  AssertEquals('and the open document is that main unit',
+    'generated.lpr', ExtractFileName(FController.Document.Path));
   AssertTrue('the project must build', FController.Build);
   AssertTrue('lazbuild exits within the build timeout',
     DriveToIdle(RealBuildTimeoutMs));
@@ -251,6 +253,8 @@ begin
     FController.LastExitCode <> 0);
   AssertFalse('a failed build publishes no artifact',
     FController.ArtifactAvailable);
+  AssertFalse('a failed build reports no success',
+    FController.LastBuildSucceeded);
   AssertTrue('the published command names the located compiler: ' +
     FOutputSurface.Rows[1], Pos(Toolchain.Executable,
     FOutputSurface.Rows[1]) > 0);
@@ -294,6 +298,8 @@ begin
   AssertEquals('the edited source compiles', 0, FController.LastExitCode);
   AssertTrue('the build publishes an artifact',
     FController.ArtifactAvailable);
+  AssertTrue('a passing build reports success',
+    FController.LastBuildSucceeded);
   AssertTrue('a freshly built document is offered to Run',
     FController.CanRun);
 

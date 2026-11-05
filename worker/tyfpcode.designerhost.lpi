@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <ProjectOptions>
+    <Version Value="12"/>
+    <General>
+      <Flags>
+        <MainUnitHasCreateFormStatements Value="False"/>
+        <MainUnitHasTitleStatement Value="False"/>
+      </Flags>
+      <Title Value="tyfpcode-designerhost"/>
+    </General>
+    <BuildModes Count="2">
+      <Item1 Name="Debug" Default="True"/>
+      <Item2 Name="Release">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="../build/bin/release/tyfpcode-designerhost"/>
+          </Target>
+          <SearchPaths>
+            <IncludeFiles Value="../build/generated"/>
+            <OtherUnitFiles Value="../src/design"/>
+            <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/designerhost"/>
+          </SearchPaths>
+          <CodeGeneration>
+            <SmartLinkUnit Value="True"/>
+            <Optimizations>
+              <OptimizationLevel Value="3"/>
+            </Optimizations>
+          </CodeGeneration>
+          <SyntaxOptions>
+            <SyntaxMode Value="ObjFPC"/>
+          </SyntaxOptions>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+              <DebugInfoType Value="dsAuto"/>
+            </Debugging>
+            <LinkSmart Value="True"/>
+          </Linking>
+        </CompilerOptions>
+      </Item2>
+      <SharedMatrixOptions Count="1">
+        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ConfDir)/lib/$(FPCVer)-$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
+      </SharedMatrixOptions>
+    </BuildModes>
+    <RequiredPackages Count="4">
+      <Item1><PackageName Value="atflatcontrols_package"/></Item1>
+      <Item2><PackageName Value="tycontrols"/></Item2>
+      <Item3><PackageName Value="LCL"/></Item3>
+      <Item4><PackageName Value="FCL"/></Item4>
+    </RequiredPackages>
+    <Units Count="2">
+      <Unit0>
+        <Filename Value="tyfpcode.designerhost.lpr"/>
+        <IsPartOfProject Value="True"/>
+      </Unit0>
+      <Unit1>
+        <Filename Value="tyfpcode.designerhost.engine.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="tyfpcode.designerhost.engine"/>
+      </Unit1>
+    </Units>
+  </ProjectOptions>
+  <CompilerOptions>
+    <Version Value="11"/>
+    <Target>
+      <Filename Value="../build/bin/tyfpcode-designerhost"/>
+    </Target>
+    <SearchPaths>
+      <IncludeFiles Value="../build/generated"/>
+      <OtherUnitFiles Value="../src/design"/>
+      <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/designerhost"/>
+    </SearchPaths>
+    <SyntaxOptions>
+      <SyntaxMode Value="ObjFPC"/>
+    </SyntaxOptions>
+    <Linking>
+      <Debugging>
+        <DebugInfoType Value="dsAuto"/>
+      </Debugging>
+    </Linking>
+  </CompilerOptions>
+</CONFIG>

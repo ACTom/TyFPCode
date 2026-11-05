@@ -47,7 +47,7 @@ function ConvertTo-ProcessArgumentString {
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $prepareVersion = Join-Path $repoRoot 'tools/prepare-version.ps1'
-$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tyfpcode version test " + [guid]::NewGuid())
+$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tyfpcode version test " + [guid]::NewGuid().ToString('N').Substring(0, 8))
 
 try {
     $configDirectory = Join-Path $testRoot 'config'
@@ -150,9 +150,14 @@ try {
     $entryTools = Join-Path $entryRoot 'tools'
     $entryTests = Join-Path $entryRoot 'tests'
     $entryGenerated = Join-Path $entryRoot 'build/generated'
-    New-Item -ItemType Directory -Force $entryConfig, $entryTools, $entryTests, $entryGenerated | Out-Null
+    $entryToolsLib = Join-Path $entryTools 'lib'
+    $entryBin = Join-Path $entryRoot 'build/bin'
+    New-Item -ItemType Directory -Force $entryConfig, $entryTools, $entryToolsLib, $entryTests, $entryGenerated, $entryBin | Out-Null
+    Set-Content -LiteralPath (Join-Path $entryBin 'tyfpcode-langworker.exe') -Value 'language worker fixture'
+    Set-Content -LiteralPath (Join-Path $entryBin 'tyfpcode-docworker.exe') -Value 'documentation worker fixture'
     Copy-Item -LiteralPath $versionPath -Destination (Join-Path $entryConfig 'version.json')
     Copy-Item -LiteralPath (Join-Path $configDirectory 'dependencies.lock.json') -Destination (Join-Path $entryConfig 'dependencies.lock.json')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/lib/TyFPCode.Build.ps1') -Destination (Join-Path $entryToolsLib 'TyFPCode.Build.ps1')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/test.ps1') -Destination (Join-Path $entryTools 'test.ps1')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/prepare-version.ps1') -Destination (Join-Path $entryTools 'prepare-version.ps1')
     Set-Content -LiteralPath (Join-Path $entryTests 'tyfpcode.tests.lpi') -Encoding utf8 '<PROJECT/>'
@@ -190,13 +195,25 @@ try {
     $buildApp = Join-Path $buildRoot 'app'
     $buildWorker = Join-Path $buildRoot 'worker'
     $buildBin = Join-Path $buildRoot 'bin'
-    New-Item -ItemType Directory -Force $buildConfig, $buildTools, $buildApp, $buildWorker, $buildBin | Out-Null
+    $buildToolsLib = Join-Path $buildTools 'lib'
+    $buildOutputBin = Join-Path $buildRoot 'build/bin'
+    New-Item -ItemType Directory -Force $buildConfig, $buildTools, $buildToolsLib, $buildApp, $buildWorker, $buildBin, $buildOutputBin | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/lib/TyFPCode.Build.ps1') -Destination (Join-Path $buildToolsLib 'TyFPCode.Build.ps1')
+    Set-Content -LiteralPath (Join-Path $buildOutputBin 'tyfpcode-langworker.exe') -Value 'language worker fixture'
+    Set-Content -LiteralPath (Join-Path $buildOutputBin 'tyfpcode-docworker.exe') -Value 'documentation worker fixture'
     Set-Content -LiteralPath (Join-Path $buildConfig 'version.json') -Encoding utf8 '{ "major": 0, "minor": 1, "patch": 0 }'
     Copy-Item -LiteralPath (Join-Path $configDirectory 'dependencies.lock.json') -Destination (Join-Path $buildConfig 'dependencies.lock.json')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/build.ps1') -Destination (Join-Path $buildTools 'build.ps1')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/prepare-version.ps1') -Destination (Join-Path $buildTools 'prepare-version.ps1')
     Set-Content -LiteralPath (Join-Path $buildApp 'tyfpcode.lpi') -Encoding utf8 '<PROJECT/>'
     Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.langworker.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.docworker.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.designerhost.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.debugadapter.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.testadapter.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.diagcollector.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.extdemo.lpi') -Encoding utf8 '<PROJECT/>'
+    Set-Content -LiteralPath (Join-Path $buildWorker 'tyfpcode.cli.lpi') -Encoding utf8 '<PROJECT/>'
     $fakeLazBuildSource = Join-Path $buildBin 'fake-lazbuild.pas'
     $fakeLazBuild = Join-Path $buildBin 'fake lazbuild.exe'
     Set-Content -LiteralPath $fakeLazBuildSource -Encoding utf8 @('program fakelazbuild;', 'begin', '  WriteLn(''fake LazBuild output'');', 'end.')

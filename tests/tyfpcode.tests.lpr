@@ -5,9 +5,10 @@ program TyFPCodeTests;
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
   Interfaces,
-  Classes, SysUtils, Windows,
+  Classes, SysUtils, Windows, Process,
   consoletestrunner,
   test_support,
+  test_mainform_support,
   test_document,
   test_editor_binding,
   test_editor_surface,
@@ -20,6 +21,7 @@ uses
   test_controller_build,
   test_mainform_layout,
   test_process_factory,
+  test_processtree,
   test_capability,
   test_toolchain_identity,
   test_toolchain_registry,
@@ -48,9 +50,193 @@ uses
   test_lang_context,
   test_langworker,
   test_lang_client,
-  test_outline_view;
+  test_outline_view,
+  test_projectgroup,
+  test_package,
+  test_workspacegraph,
+  test_buildcontext,
+  test_launchprofile,
+  test_workspacesearch,
+  test_workspaceedit,
+  test_rename,
+  test_search_view,
+  test_termsession,
+  test_termtabs,
+  test_termlinks,
+  test_mainform_terminal,
+  test_tasks,
+  test_exttoolimport,
+  test_gitstatus,
+  test_gitcommit,
+  test_gitops,
+  test_merge,
+  test_packagehealth,
+  test_deploy,
+  test_terminal_view,
+  test_sourcecontrol_view,
+  test_mainform_views,
+  test_templatemanifest,
+  test_generationplan,
+  test_builtintemplates,
+  test_lazarusimport,
+  test_snippets,
+  test_snippetkeys,
+  test_symbolid,
+  test_docsources,
+  test_helpflow,
+  test_apiexplorer,
+  test_fpdoc,
+  test_creationhelp_views,
+  test_multiviewregistry,
+  test_reconcile,
+  test_multiviewundo,
+  test_multiviewadapter,
+  test_splitview,
+  test_reconcileview,
+  test_layout,
+  test_designprotocol,
+  test_designclient,
+  test_designsession,
+  test_designerhost,
+  test_designtransaction,
+  test_designhistory,
+  test_designselection,
+  test_designcatalog,
+  test_designstructure,
+  test_designevents,
+  test_designprofile,
+  test_designpackageset,
+  test_designprofiles,
+  test_debugprotocol,
+  test_debugbreakpoints,
+  test_debugsession,
+  test_debugsourcemap,
+  test_debugadapter,
+  test_debughealth,
+  test_testcatalog,
+  test_testdiscovery,
+  test_testadapter,
+  test_testrun,
+  test_testdebuglink,
+  test_testhistory,
+  test_testcoverage,
+  test_diagsession,
+  test_diagprofile,
+  test_diagcollector,
+  test_diagheaptrc,
+  test_diagsymbol,
+  test_diagimport,
+  test_diagartifact,
+  test_extmanifest,
+  test_extprotocol,
+  test_exthost,
+  test_extcommand,
+  test_extsettings,
+  test_extprovider,
+  test_exttrust,
+  test_extsdktemplate,
+  test_extbindings,
+  test_extdevprofile,
+  test_extselfhost,
+  test_extinspector,
+  test_extmockbroker,
+  test_extcontract,
+  test_opsassets,
+  test_opstoolchains,
+  test_opsbroker,
+  test_opscli,
+  test_opsprofiles,
+  test_opssafety,
+  test_opscmdline,
+  test_opsbootstrap,
+  test_opsshutdown,
+  test_opsreleasegates,
+  test_opsbudgets,
+  test_opsfaultinject,
+  test_opsdisplay,
+  test_opslicense,
+  test_opsreleasecheck,
+  test_commandcenter,
+  test_mainform_commandcenter,
+  test_operations,
+  test_mainform_operations,
+  test_notifications,
+  test_mainform_notifications,
+  test_keybindings,
+  test_mainform_keybindings,
+  test_presentation,
+  test_mainform_toolwindow,
+  test_mainform_terminallinks;
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
+
+procedure WriteTreeHelperPid(const APidFileName: string; APid: DWord);
+var
+  PidFile: TextFile;
+begin
+  AssignFile(PidFile, APidFileName);
+  Rewrite(PidFile);
+  try
+    WriteLn(PidFile, APid);
+  finally
+    CloseFile(PidFile);
+  end;
+end;
+
+procedure RunTreeFlood(AByteCount: LongInt);
+var
+  Block: string;
+  Remaining: LongInt;
+begin
+  Block := StringOfChar('F', 65536);
+  Remaining := AByteCount;
+  while Remaining > 0 do
+  begin
+    if Remaining >= Length(Block) then
+    begin
+      Write(Block);
+      Dec(Remaining, Length(Block));
+    end
+    else
+    begin
+      Write(Copy(Block, 1, Remaining));
+      Remaining := 0;
+    end;
+    Flush(Output);
+  end;
+end;
+
+function TryRunAsTreeHelper: Boolean;
+var
+  Worker: TProcess;
+begin
+  Result := False;
+  if ParamCount < 1 then
+    Exit;
+  if (ParamStr(1) <> '--ty-tree-mid') and
+    (ParamStr(1) <> '--ty-tree-sleeper') and
+    (ParamStr(1) <> '--ty-tree-flood') then
+    Exit;
+  Result := True;
+  if ParamStr(1) = '--ty-tree-sleeper' then
+  begin
+    Sleep(60000);
+    Halt(0);
+  end;
+  if ParamStr(1) = '--ty-tree-flood' then
+  begin
+    RunTreeFlood(StrToIntDef(ParamStr(2), 0));
+    Halt(0);
+  end;
+  Sleep(StrToIntDef(ParamStr(3), 1500));
+  Worker := TProcess.Create(nil);
+  Worker.Executable := ParamStr(0);
+  Worker.Parameters.Add('--ty-tree-sleeper');
+  Worker.Options := [poUsePipes, poNoConsole];
+  Worker.Execute;
+  WriteTreeHelperPid(ParamStr(2), Worker.ProcessID);
+  Halt(0);
+end;
 
 function FakeFpcValue(const AExecutableName, AParameter: string): string;
 var
@@ -131,6 +317,8 @@ var
   Runner: TTestRunner;
 
 begin
+  if TryRunAsTreeHelper then
+    Halt(0);
   if TryRunAsFakeFpc then
     Halt(0);
   Runner := TTestRunner.Create(nil);

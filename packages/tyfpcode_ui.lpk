@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Package Version="5">
+    <PathDelim Value="\"/>
+    <Name Value="tyfpcode_ui"/>
+    <Type Value="RunTimeOnly"/>
+    <Author Value="TyFPCode"/>
+    <CompilerOptions>
+      <Version Value="11"/>
+      <PathDelim Value="\"/>
+      <SearchPaths>
+        <OtherUnitFiles Value="..\src\ui"/>
+        <UnitOutputDirectory Value="..\build\lib\$(TargetCPU)-$(TargetOS)\ui"/>
+      </SearchPaths>
+    </CompilerOptions>
+    <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
+    <License Value="GPL-2.0-or-later"/>
+    <Files Count="36">
+      <Item1>
+        <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
+        <UnitName Value="tyfpcode.ui.apiexplorerview"/>
+      </Item1>
+      <Item2>
+        <Filename Value="..\src\ui\tyfpcode.ui.commandcenter.pas"/>
+        <UnitName Value="tyfpcode.ui.commandcenter"/>
+      </Item2>
+      <Item3>
+        <Filename Value="..\src\ui\tyfpcode.ui.debugview.pas"/>
+        <UnitName Value="tyfpcode.ui.debugview"/>
+      </Item3>
+      <Item4>
+        <Filename Value="..\src\ui\tyfpcode.ui.designerview.pas"/>
+        <UnitName Value="tyfpcode.ui.designerview"/>
+      </Item4>
+      <Item5>
+        <Filename Value="..\src\ui\tyfpcode.ui.designinspector.pas"/>
+        <UnitName Value="tyfpcode.ui.designinspector"/>
+      </Item5>
+      <Item6>
+        <Filename Value="..\src\ui\tyfpcode.ui.diagview.pas"/>
+        <UnitName Value="tyfpcode.ui.diagview"/>
+      </Item6>
+      <Item7>
+        <Filename Value="..\src\ui\tyfpcode.ui.editorview.pas"/>
+        <UnitName Value="tyfpcode.ui.editorview"/>
+      </Item7>
+      <Item8>
+        <Filename Value="..\src\ui\tyfpcode.ui.extsdkview.pas"/>
+        <UnitName Value="tyfpcode.ui.extsdkview"/>
+      </Item8>
+      <Item9>
+        <Filename Value="..\src\ui\tyfpcode.ui.extview.pas"/>
+        <UnitName Value="tyfpcode.ui.extview"/>
+      </Item9>
+      <Item10>
+        <Filename Value="..\src\ui\tyfpcode.ui.fpdocview.pas"/>
+        <UnitName Value="tyfpcode.ui.fpdocview"/>
+      </Item10>
+      <Item11>
+        <Filename Value="..\src\ui\tyfpcode.ui.helpview.pas"/>
+        <UnitName Value="tyfpcode.ui.helpview"/>
+      </Item11>
+      <Item12>
+        <Filename Value="..\src\ui\tyfpcode.ui.keybindings.pas"/>
+        <UnitName Value="tyfpcode.ui.keybindings"/>
+      </Item12>
+      <Item13>
+        <Filename Value="..\src\ui\tyfpcode.ui.layout.pas"/>
+        <UnitName Value="tyfpcode.ui.layout"/>
+      </Item13>
+      <Item14>
+        <Filename Value="..\src\ui\tyfpcode.ui.mergeview.pas"/>
+        <UnitName Value="tyfpcode.ui.mergeview"/>
+      </Item14>
+      <Item15>
+        <Filename Value="..\src\ui\tyfpcode.ui.notifications.pas"/>
+        <UnitName Value="tyfpcode.ui.notifications"/>
+      </Item15>
+      <Item16>
+        <Filename Value="..\src\ui\tyfpcode.ui.operations.pas"/>
+        <UnitName Value="tyfpcode.ui.operations"/>
+      </Item16>
+      <Item17>
+        <Filename Value="..\src\ui\tyfpcode.ui.opsview.pas"/>
+        <UnitName Value="tyfpcode.ui.opsview"/>
+      </Item17>
+      <Item18>
+        <Filename Value="..\src\ui\tyfpcode.ui.outlineframe.pas"/>
+        <UnitName Value="tyfpcode.ui.outlineframe"/>
+      </Item18>
+      <Item19>
+        <Filename Value="..\src\ui\tyfpcode.ui.outlineview.pas"/>
+        <UnitName Value="tyfpcode.ui.outlineview"/>
+      </Item19>
+      <Item20>
+        <Filename Value="..\src\ui\tyfpcode.ui.outputview.pas"/>
+        <UnitName Value="tyfpcode.ui.outputview"/>
+      </Item20>
+      <Item21>
+        <Filename Value="..\src\ui\tyfpcode.ui.problems.pas"/>
+        <UnitName Value="tyfpcode.ui.problems"/>
+      </Item21>
+      <Item22>
+        <Filename Value="..\src\ui\tyfpcode.ui.projectview.pas"/>
+        <UnitName Value="tyfpcode.ui.projectview"/>
+      </Item22>
+      <Item23>
+        <Filename Value="..\src\ui\tyfpcode.ui.quickfix.pas"/>
+        <UnitName Value="tyfpcode.ui.quickfix"/>
+      </Item23>
+      <Item24>
+        <Filename Value="..\src\ui\tyfpcode.ui.reconcileview.pas"/>
+        <UnitName Value="tyfpcode.ui.reconcileview"/>
+      </Item24>
+      <Item25>
+        <Filename Value="..\src\ui\tyfpcode.ui.recoveryview.pas"/>
+        <UnitName Value="tyfpcode.ui.recoveryview"/>
+      </Item25>
+      <Item26>
+        <Filename Value="..\src\ui\tyfpcode.ui.renameview.pas"/>
+        <UnitName Value="tyfpcode.ui.renameview"/>
+      </Item26>
+      <Item27>
+        <Filename Value="..\src\ui\tyfpcode.ui.searchview.pas"/>
+        <UnitName Value="tyfpcode.ui.searchview"/>
+      </Item27>
+      <Item28>
+        <Filename Value="..\src\ui\tyfpcode.ui.snippetkeys.pas"/>
+        <UnitName Value="tyfpcode.ui.snippetkeys"/>
+      </Item28>
+      <Item29>
+        <Filename Value="..\src\ui\tyfpcode.ui.sourcecontrolview.pas"/>
+        <UnitName Value="tyfpcode.ui.sourcecontrolview"/>
+      </Item29>
+      <Item30>
+        <Filename Value="..\src\ui\tyfpcode.ui.splitview.pas"/>
+        <UnitName Value="tyfpcode.ui.splitview"/>
+      </Item30>
+      <Item31>
+        <Filename Value="..\src\ui\tyfpcode.ui.startcenterview.pas"/>
+        <UnitName Value="tyfpcode.ui.startcenterview"/>
+      </Item31>
+      <Item32>
+        <Filename Value="..\src\ui\tyfpcode.ui.tasksview.pas"/>
+        <UnitName Value="tyfpcode.ui.tasksview"/>
+      </Item32>
+      <Item33>
+        <Filename Value="..\src\ui\tyfpcode.ui.templateview.pas"/>
+        <UnitName Value="tyfpcode.ui.templateview"/>
+      </Item33>
+      <Item34>
+        <Filename Value="..\src\ui\tyfpcode.ui.terminalview.pas"/>
+        <UnitName Value="tyfpcode.ui.terminalview"/>
+      </Item34>
+      <Item35>
+        <Filename Value="..\src\ui\tyfpcode.ui.testview.pas"/>
+        <UnitName Value="tyfpcode.ui.testview"/>
+      </Item35>
+      <Item36>
+        <Filename Value="..\src\ui\tyfpcode.ui.toasts.pas"/>
+        <UnitName Value="tyfpcode.ui.toasts"/>
+      </Item36>
+    </Files>
+    <CompatibilityMode Value="True"/>
+    <RequiredPkgs Count="5">
+      <Item1>
+        <PackageName Value="tyfpcode_core"/>
+      </Item1>
+      <Item2>
+        <PackageName Value="tyfpcode_app"/>
+      </Item2>
+      <Item3>
+        <PackageName Value="LCL"/>
+      </Item3>
+      <Item4>
+        <PackageName Value="tycontrols"/>
+      </Item4>
+      <Item5>
+        <PackageName Value="atsynedit_package"/>
+      </Item5>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)"/>
+    </UsageOptions>
+    <PublishOptions>
+      <Version Value="2"/>
+    </PublishOptions>
+  </Package>
+</CONFIG>

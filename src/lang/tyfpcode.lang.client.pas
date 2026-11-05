@@ -44,6 +44,7 @@ type
     FProcesses: ITyProcessFactory;
     FRestarts: Integer;
     FRunner: ITyProcessRunner;
+    FStartFailureReason: string;
     FStarted: Boolean;
     FWorkerPath: string;
     function EnsureRunner: Boolean;
@@ -73,6 +74,8 @@ type
     function CloseDocument(const APath: string): Int64;
     function RequestAt(AKind: TTyLangRequestKind; const APath: string;
       ALine, AColumn: Integer; const APrefix, AScope: string): Int64;
+    function RequestRename(const APath: string; ALine, AColumn: Integer;
+      const ANewName, AScope: string): Int64;
     procedure Poll;
     procedure SetContext(const AContext: TTyAnalysisContext);
     procedure Stop;
@@ -80,6 +83,7 @@ type
     property OnResponse: TTyLangResponseEvent read FOnResponse
       write FOnResponse;
     property Restarts: Integer read FRestarts;
+    property StartFailureReason: string read FStartFailureReason;
   end;
 
 implementation
@@ -170,7 +174,18 @@ begin
   FRunner := FProcesses.CreateRunner;
   FRunner.SetOnChunk(@HandleChunk);
   FRunner.SetOnExit(@HandleExit);
-  FRunner.Start(SpecForContext);
+  try
+    FRunner.Start(SpecForContext);
+  except
+    on E: Exception do
+    begin
+      FStartFailureReason := E.Message;
+      FRunner := nil;
+      FExited := True;
+      Exit(False);
+    end;
+  end;
+  FStartFailureReason := '';
   if FStarted then
     ResendMirrors;
   FStarted := True;
@@ -364,6 +379,27 @@ begin
   Request.Line := ALine;
   Request.Column := AColumn;
   Request.Prefix := APrefix;
+  Request.Scope := AScope;
+  Result := Send(Request);
+end;
+
+function TTyLanguageClient.RequestRename(const APath: string;
+  ALine, AColumn: Integer; const ANewName, AScope: string): Int64;
+var
+  Request: TTyLangRequest;
+begin
+  FillChar(Request, SizeOf(Request), 0);
+  Request.Path := '';
+  Request.Prefix := '';
+  Request.Text := '';
+  Request.Scope := '';
+  Request.NewName := '';
+  Request.Kind := lrkRename;
+  Request.Path := ExpandFileName(APath);
+  Request.DocumentVersion := CurrentVersion(APath);
+  Request.Line := ALine;
+  Request.Column := AColumn;
+  Request.NewName := ANewName;
   Request.Scope := AScope;
   Result := Send(Request);
 end;

@@ -15,7 +15,9 @@ function Test-TyFPCodeDependencyRoot {
     param(
         [Parameter(Mandatory)] [string] $Name,
         [Parameter(Mandatory)] $Spec,
-        [Parameter(Mandatory)] [string] $RootPath
+        [Parameter(Mandatory)] [string] $RootPath,
+        [switch] $AllowRevisionMismatch,
+        [ref] $ResolvedRevision
     )
 
     if (-not (Test-Path -LiteralPath $RootPath -PathType Container)) {
@@ -23,8 +25,14 @@ function Test-TyFPCodeDependencyRoot {
     }
 
     $actualRevision = Get-TyFPCodeDependencyRevision -RootPath $RootPath -Name $Name
+    if ($null -ne $ResolvedRevision) {
+        $ResolvedRevision.Value = $actualRevision
+    }
     if ($actualRevision -ine $Spec.revision) {
-        throw "Dependency '$Name' revision mismatch at '$RootPath'. Expected '$($Spec.revision)', got '$actualRevision'."
+        if (-not $AllowRevisionMismatch) {
+            throw "Dependency '$Name' revision mismatch at '$RootPath'. Expected '$($Spec.revision)', got '$actualRevision'."
+        }
+        Write-Warning "Dependency '$Name' revision mismatch at '$RootPath'. Expected '$($Spec.revision)', got '$actualRevision'. Developer mode is building against the checkout, not the lock."
     }
 
     $packagePath = Join-Path $RootPath $Spec.package
@@ -51,19 +59,21 @@ function Resolve-TyFPCodeDependency {
         [Parameter(Mandatory)] $Spec,
         $Overrides,
         [Parameter(Mandatory)] [string] $RepoRoot,
-        [switch] $Offline
+        [switch] $Offline,
+        [switch] $AllowRevisionMismatch
     )
 
     $overrideProperty = if ($null -ne $Overrides) { $Overrides.PSObject.Properties[$Name] } else { $null }
     if ($null -ne $overrideProperty -and -not [string]::IsNullOrWhiteSpace([string]$overrideProperty.Value)) {
         $overrideRoot = [string]$overrideProperty.Value
-        $packagePath = Test-TyFPCodeDependencyRoot -Name $Name -Spec $Spec -RootPath $overrideRoot
+        $checkedOutRevision = $Spec.revision
+        $packagePath = Test-TyFPCodeDependencyRoot -Name $Name -Spec $Spec -RootPath $overrideRoot -AllowRevisionMismatch:$AllowRevisionMismatch -ResolvedRevision ([ref]$checkedOutRevision)
         return [pscustomobject]@{
             id = $Name
             source = 'override'
             rootPath = $overrideRoot
             packagePath = $packagePath
-            revision = $Spec.revision
+            revision = $checkedOutRevision
         }
     }
 
@@ -80,7 +90,7 @@ function Resolve-TyFPCodeDependency {
     }
 
     if ($Offline) {
-        throw "Dependency '$Name' unavailable while offline. Expected locked directory: $lockedRoot"
+        throw "Dependency '$Name' unavailable while offline. Expected locked directory: $lockedRoot. Either allow the clone from $($Spec.url), or point '$Name' at a local checkout in config/dependencies.local.json."
     }
 
     New-Item -ItemType Directory -Force (Split-Path -Parent $lockedRoot) | Out-Null
