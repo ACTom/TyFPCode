@@ -131,8 +131,8 @@ not exist.
 - **[`specs/2026-10-27-tyfpcode-takeover-restructure-design.md`](specs/2026-10-27-tyfpcode-takeover-restructure-design.md)**
   — the takeover design: what was inherited, the release ladder that replaces the old
   roadmap tail, and the structural decisions. This is what happens *next*.
-- **[`plans/2026-10-27-tyfpcode-stage-1-base.md`](plans/2026-10-27-tyfpcode-stage-1-base.md)**
-  — the current plan, ten tasks.
+- **[`plans/2026-11-06-tyfpcode-stage-2-self-hosting.md`](plans/2026-11-06-tyfpcode-stage-2-self-hosting.md)**
+  — the current plan.
 - **[`status/customer-decisions.md`](status/customer-decisions.md)** — CD-1..CD-3, governing
   licensing and how upstream dependencies may be changed. Read before touching `NOTICE.md`
   or a dependency pin.
