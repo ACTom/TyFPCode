@@ -3,7 +3,7 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.389.0`
+Version: declared in the project files, currently `0.9.390.0`
 Test count: 3114
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
@@ -64,6 +64,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F130 | The placeholder icon stored every size as PNG, which the Windows resource compiler and Explorer accept and the LCL does not: it reads a PNG below 256 pixels as a bitmap header and raises `Bitmap with unknown compression (268435456)`, the bytes of the PNG width. Project Options failed on it, found by the customer in the real IDE. Only the IDE and the LCL showed it; `lazbuild` embeds the file untouched. **Fixed**: bitmaps below 256, PNG at 256, pinned by `TheApplicationIconLoadsInTheLcl`, red before and green after with only the file changed. | Customer, in the IDE |
 | F131 | Opening the project in the IDE showed three things only the IDE reveals. Session state (open tabs, jump history, the active mode) went into the tracked `.lpi`, because Lazarus defaults to that; every project now sets `SessionStorage=InProjectDir`, so it goes to the ignored `.lps`. The IDE also omits fields equal to their default, which `test_version` had assumed were present, and it asked for DWARF 3, which F111 had forbidden only because the stock LCL carries no debug info; the LCL is now compiled here, so every project and package uses it. All ten project files now match what the IDE writes, so opening one produces no diff. | Customer, in the IDE |
 | F132 | The directory layout confused its readers. `app/` held the GUI program and `src/app` the headless controller; `worker/` held eight programs in one flat directory; `tests/core` tested every layer; `docs/superpowers` named a tool; `samples/` was referenced by nothing. **Fixed**: `ide/`, `worker/<name>/`, `tests/unit`, `docs/plans` and `docs/specs`, and `samples/` is gone. Not done: `tyfpcode_core` still holds sixteen directories, because a package boundary should follow a need, such as the Extension SDK's, rather than a guess; and `TMainForm` is split during Stage 2. | Customer review |
+| F133 | Every background `git` query ran without `--no-optional-locks`. `git status` and `git diff` refresh the index when they can and hold `.git/index.lock` to do it, so a refresh killed on close left the lock behind, after which every git command in that repository fails until someone deletes it. It happened twice in this project's own checkouts during this work, each time after the suite ran, and was first taken for leftovers from a killed build. Nothing in the suite looked at it. **Fixed**: all three places that start git go through `GitSpawnArguments`; pinned by the snapshot refresh tests, and the gate run after the fix left no lock. Read-only queries no longer write to the user's repository at all. | Found during the layout move |
 
 ## F109 — the integration suite assumed a flat Workbench
 
