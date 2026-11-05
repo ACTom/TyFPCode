@@ -68,3 +68,30 @@ Each task ends with the whole gate, per the rule F115 produced.
 | Switching mode does not recompile everything | 1, verified in 5 |
 | `CLAUDE.md` fit for purpose | 6 |
 | A reasonable directory and code structure | 7; `TMainForm` is split during Stage 2 |
+
+## Evidence so far
+
+From a fresh `git clone` with `git submodule update --init`, an empty configuration directory and
+nothing from `tools/`, at `2834a93`:
+
+| Pass | Result | Units compiled | Time |
+| --- | --- | --- | --- |
+| All ten projects, Debug | exit 0 | 1196 | 195 s |
+| All ten projects, Release | exit 0 | 1196 | 181 s |
+| Back to Debug | exit 0 | 10, the program files | 33 s |
+| Back to Release | exit 0 | 10, the program files | 32 s |
+
+Nothing was written into `C:\lazarus` or `deps/`, and the tree stayed clean. The whole gate then passed
+in the same clone at `4263d49`: 3113 tests with Debug's runtime checks on, the Release build, and
+`--version` carrying the real revision and fingerprint. A copy of the customer's own Lazarus configuration
+also builds the application, against the packages it registers, without writing into them.
+
+Turning runtime checks on found one defect, a `Succ` past the end of an enum in a test, and five hashes
+whose overflow is deliberate. `-CR` was tried and dropped: it rejects the protected-access idiom.
+
+**Not yet verified:** opening and compiling in the IDE itself, which the customer does.
+
+**Known limit.** `build/<mode>/packages` is shared by the IDE and `tools/`. An IDE whose registered packages
+differ from the submodules, as this machine's do, compiles different sources into the same place, so
+alternating between the two in one checkout recompiles those packages each time. The gate is meant for a
+clean clone, where this does not arise.
