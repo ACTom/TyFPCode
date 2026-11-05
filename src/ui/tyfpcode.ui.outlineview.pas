@@ -7,10 +7,12 @@ interface
 uses
   Classes, SysUtils, tyControls.Memo, tyfpcode.lang.protocol;
 
-const
+resourcestring
   OutlineHeadingFormat = 'Outline - %d symbols';
   OutlineHeadingEmpty = 'Outline - nothing to show.';
   OutlineHeadingUnavailable = 'Outline - ';
+
+const
   OutlineRowIndent = '  ';
 
 type

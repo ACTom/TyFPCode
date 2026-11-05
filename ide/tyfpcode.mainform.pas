@@ -186,6 +186,7 @@ type
     FTerminalTranscript: UTF8String;
     FTerminalView: TTyTerminalView;
     FTerminalWasOpen: Boolean;
+    FToolchainAnnounced: Boolean;
     FTerminalTabs: TTyTerminalTabList;
     FTerminalNewButton: TTySpeedButton;
     FTerminalCloseButton: TTySpeedButton;
@@ -388,6 +389,7 @@ type
     procedure ShowStartCenter(AVisible: Boolean);
     procedure HandleBuildClick(Sender: TObject);
     procedure AdoptWorkspaceFor(const APath: string);
+    procedure AnnounceDiscoveredToolchain;
     procedure AfterDocumentOpened(const APath: string);
     procedure AfterProjectOpened(const APath: string);
     procedure AfterGroupOpened(const APath: string);
@@ -832,6 +834,7 @@ implementation
 uses
   SysUtils, Dialogs, LCLIntf, tyControls.Terminal,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth,
+  tyfpcode.core.toolchain,
   tyfpcode.core.version,
   tyfpcode.create.plan,
   tyfpcode.run.deploy, tyfpcode.term.task, tyfpcode.term.history,
@@ -4968,6 +4971,16 @@ begin
   finally
     FDocumentPagesBusy := False;
   end;
+end;
+
+procedure TMainForm.AnnounceDiscoveredToolchain;
+var
+  Identity: TFpcToolchainIdentity;
+begin
+  if FToolchainAnnounced or (FStartCenterModel.Phase <> tdpComplete) then
+    Exit;
+  FToolchainAnnounced := True;
+  FController.ToolchainDiscoveryFinished(FRegistry.TryFirstValid(Identity));
 end;
 
 procedure TMainForm.AdoptWorkspaceFor(const APath: string);
@@ -10703,6 +10716,7 @@ begin
   PreviousState := FController.OperationState;
   FController.Poll;
   FStartCenterModel.Poll;
+  AnnounceDiscoveredToolchain;
   ApplyLayout;
   RefreshOutline;
   RefreshSplitViews;

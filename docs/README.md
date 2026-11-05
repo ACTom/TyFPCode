@@ -90,6 +90,14 @@ Artifact is cut; compiling never changes it (SCR-8). `--version` also reports th
 dependency fingerprint, which `tools/build.ps1` passes through the environment; a build made in the IDE
 reports them as `unknown`.
 
+### Translations
+
+English is the source language and Simplified Chinese the first translation (spec 32.15). Strings are
+`resourcestring`, designer captions live in the `.lfm`, and each unit has its own catalog in `languages/`:
+Lazarus regenerates `<unit>.pot` when it compiles, and a translator adds `<unit>.zh_CN.po` beside it. Run with
+`--lang=zh_CN` to see a locale. The window does not follow the system locale yet, because most strings still
+await the Stage 5 sweep and a half-translated window is worse than an English one.
+
 ### The tools
 
 ```powershell
@@ -123,8 +131,8 @@ not exist.
 - **[`specs/2026-10-27-tyfpcode-takeover-restructure-design.md`](specs/2026-10-27-tyfpcode-takeover-restructure-design.md)**
   — the takeover design: what was inherited, the release ladder that replaces the old
   roadmap tail, and the structural decisions. This is what happens *next*.
-- **[`plans/2026-10-27-tyfpcode-stage-1-base.md`](plans/2026-10-27-tyfpcode-stage-1-base.md)**
-  — the current plan, ten tasks.
+- **[`plans/2026-11-06-tyfpcode-stage-2-self-hosting.md`](plans/2026-11-06-tyfpcode-stage-2-self-hosting.md)**
+  — the current plan.
 - **[`status/customer-decisions.md`](status/customer-decisions.md)** — CD-1..CD-3, governing
   licensing and how upstream dependencies may be changed. Read before touching `NOTICE.md`
   or a dependency pin.

@@ -10,6 +10,7 @@ uses
   tyfpcode.app.controller, tyfpcode.core.buildcontext, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.core.workspaceedit,
   tyfpcode.ui.problems,
+  tyfpcode.ui.language, tyfpcode.ui.outlineframe, tyfpcode.ui.outlineview,
   test_support, test_mainform_support;
 
 type
@@ -46,6 +47,7 @@ type
     procedure OpeningAProjectFillsTheProjectExplorer;
     procedure OpeningAProjectFillsTheOutlineFromTheRealWorker;
     procedure TheApplicationIconLoadsInTheLcl;
+    procedure TheOutlineSpeaksChineseWhenAsked;
     procedure OpeningAGroupShowsItsTargetsWithoutOpeningDocuments;
     procedure OpeningAPackageShowsItsFilesWithoutOpeningDocuments;
     procedure SelectingABuildModeSwitchesTheActiveConfiguration;
@@ -398,6 +400,37 @@ begin
   AssertTrue('activating the row must reach the declaration, caret at ' +
     IntToStr(Editor.Carets[0].PosY),
     (Editor.Carets[0].PosY = 6) or (Editor.Carets[0].PosY = 10));
+end;
+
+procedure TMainFormStartCenterTests.TheOutlineSpeaksChineseWhenAsked;
+const
+  EnglishHeading = 'Outline - nothing to show.';
+  ChineseHeading = #$E5#$A4#$A7#$E7#$BA#$B2#$20#$2D#$20#$E6#$B2#$A1#$E6#$9C#$89#$E5#$8F#$AF#$E6#$98#$BE#$E7#$A4#$BA#$E7#$9A#$84#$E5#$86#$85#$E5#$AE#$B9#$E3#$80#$82;
+var
+  Frame: TTyOutlineFrame;
+begin
+  AssertEquals('English is the source language', EnglishHeading,
+    OutlineHeadingEmpty);
+  AssertTrue('the Chinese catalogs load from ' + ProductLanguageDirectory,
+    ApplyProductLanguage('zh_CN'));
+  try
+    AssertEquals('a resource string follows the language', ChineseHeading,
+      OutlineHeadingEmpty);
+    Frame := TTyOutlineFrame.Create(nil);
+    try
+      AssertTrue('a designer-authored caption follows the language: ' +
+        Frame.OutlineHeader.Caption, Frame.OutlineHeader.Caption <> 'Outline');
+    finally
+      Frame.Free;
+    end;
+  finally
+    RestoreProductLanguage;
+  end;
+  AssertEquals('restoring brings English back', EnglishHeading,
+    OutlineHeadingEmpty);
+  AssertFalse('an unknown locale applies nothing',
+    ApplyProductLanguage('xx_XX'));
+  RestoreProductLanguage;
 end;
 
 procedure TMainFormStartCenterTests.TheApplicationIconLoadsInTheLcl;

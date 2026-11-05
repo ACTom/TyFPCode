@@ -25,9 +25,7 @@ tests\scripts\test-build.ps1           # also test-gate.ps1; the gate runs both
 ```
 
 Invoke scripts as `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <script>`. The shell is
-Windows PowerShell 5.1; `pwsh` is not installed and must not become a dependency. Run the whole gate
-after any task that moves code: it still matches tokens in named source files (F108), so a refactor
-the suite accepts can break it.
+Windows PowerShell 5.1; `pwsh` is not installed and must not become a dependency.
 
 Output goes under `build/<Debug|Release>/`, in `bin`, `lib/<cpu>-<os>/<project>` and
 `packages/<cpu>-<os>-<ws>/<package>`. Each mode owns its own, so switching recompiles nothing. The build
@@ -57,6 +55,7 @@ src/...       term vcs create doc design debug test diag ext ops run multiview: 
 worker/<name> eight helper programs, one directory each
 packages/     tyfpcode_core (every LCL-free directory), tyfpcode_app, tyfpcode_ui
 tests/        unit, integration, support, fixtures, scripts
+languages/    translation catalogs
 deps/         pinned dependencies, for the tools and the gate
 ```
 
@@ -72,7 +71,8 @@ ignored `.lps`. A new unit under `src/` is added to its package in the IDE. A ne
   stays headlessly testable. OS units such as `Windows` go in `implementation`.
 - **Nothing waits for a worker.** Requests carry a correlation id and the Document version, are answered
   on the poll tick, and are dropped when superseded. A response carries the kind that asked for it.
-- **One `TATSynEdit` however many Documents are open.** Changing that test is a Gate 0 event.
+- **Three `TATSynEdit` hosts, the split Code Views, however many Documents are open.** Documents share them
+  rather than each owning an editor. Changing that test is a Gate 0 event.
 
 ## Conventions that break things
 
@@ -84,7 +84,11 @@ ignored `.lps`. A new unit under `src/` is added to its package in the IDE. A ne
 - Record fields are bare and public; class fields are `F`-prefixed and private. `{$mode objfpc}{$H+}` is
   on line 3. Interface `uses` stay minimal.
 - New windows, dialogs and tool views are designer-authored frames with a real `.lfm`.
-- User-visible strings use stable resource IDs (spec 32.15); the mechanism is still to come.
+- User-visible strings in new code are `resourcestring`, and designer captions live in the `.lfm`; the unit
+  name plus identifier is the stable resource ID (spec 32.15). Catalogs are per unit in `languages/`, as
+  `<unit>.<locale>.po`. Existing strings move during Stage 5; a unit that has moved joins the list in the
+  gate that refuses literals. `--lang=zh_CN` applies a locale; the system locale is not followed yet, because
+  a half-translated window is worse than an English one.
 
 ## House style
 
@@ -133,6 +137,8 @@ Authored text is English, even when the conversation is not.
   240 characters. Keep checkouts short.
 - `lazbuild` output here is Chinese-locale; FPC's diagnostics are not. Do not parse lazbuild's prose.
 - Check a binary with `--version` before judging it.
+- FPCUnit's per-suite `Time:` overstates badly; add up the case times, or measure the wall clock, before
+  drawing conclusions about what is slow.
 
 **In the shell**
 

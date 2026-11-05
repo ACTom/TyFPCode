@@ -14,9 +14,9 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="390"/>
+      <RevisionNr Value="391"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode diagnostics collector" InternalName="tyfpcode-diagcollector" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-diagcollector.exe" ProductName="TyFPCode" ProductVersion="0.9.390.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode diagnostics collector" InternalName="tyfpcode-diagcollector" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-diagcollector.exe" ProductName="TyFPCode" ProductVersion="0.9.391.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>

@@ -59,6 +59,16 @@ try {
     if ($gateText -notmatch [regex]::Escape('-BuildMode Release')) {
         throw 'The gate must build the release mode.'
     }
+    if ($gateText -match 'Read-TyFPCodeTextFile') {
+        throw 'The gate must judge behaviour, not read a source file for a token (F108).'
+    }
+    $gateLineCount = @(Get-Content -LiteralPath $gatePath).Count
+    if ($gateLineCount -gt 500) {
+        throw "The gate has grown to $gateLineCount lines; it must stay short enough to read."
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'docs/acceptance/manual-checklist.md') -PathType Leaf)) {
+        throw 'The manual checklist must stay beside the acceptance records.'
+    }
     if ($gateText -notmatch [regex]::Escape('docs/status/current.md')) {
         throw 'The gate must read its floor from the current-status document.'
     }

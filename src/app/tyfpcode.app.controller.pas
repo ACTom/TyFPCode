@@ -136,6 +136,7 @@ const
     'This project declares no files to build.';
   AppMessageUnresolvedPackage =
     'The project needs a package that is not open: ';
+  ToolchainNotYetKnownText = 'The toolchain is not known yet';
   AppMessageLanguageNeedsProject =
     'Open a Lazarus project before using Pascal navigation.';
   AppMessageLanguageUnavailable =
@@ -188,6 +189,7 @@ type
     function BindToolchain(const AToolchainId: string): Boolean;
     function BoundToolchainId: string;
     function GetWorkspaceId: string;
+    function Known: TFpcToolchain;
     function Locate: TFpcToolchain;
     function LocateLazBuild: string;
     procedure SetWorkspaceId(const AValue: string);
@@ -208,6 +210,7 @@ type
     function BindToolchain(const AToolchainId: string): Boolean;
     function BoundToolchainId: string;
     function GetWorkspaceId: string;
+    function Known: TFpcToolchain;
     function Locate: TFpcToolchain;
     function LocateLazBuild: string;
     procedure SetWorkspaceId(const AValue: string);
@@ -319,6 +322,7 @@ type
     FLastDeploySucceeded: Boolean;
     FTerminals: array of TTyTerminalSession;
     FToolchains: ITyToolchainSource;
+    FToolchainSettled: Boolean;
     FToolchainVersion: string;
     FTaskWorkspaceRoot: string;
     function ApproveDiscardingChanges: Boolean;
@@ -691,6 +695,7 @@ type
     property OperationState: TAppOperationState read FOperationState;
     property Project: TTyProject read FProject;
     property StatusText: string read GetStatusText;
+    procedure ToolchainDiscoveryFinished(AFound: Boolean);
     property ToolchainVersion: string read FToolchainVersion;
     property TerminalCount: Integer read GetTerminalCount;
     property Terminals[AIndex: Integer]: TTyTerminalSession read GetTerminal;
@@ -810,7 +815,7 @@ begin
   FWorkspaceId := AValue;
 end;
 
-function TFpcToolchainSource.Locate: TFpcToolchain;
+function TFpcToolchainSource.Known: TFpcToolchain;
 var
   Identity: TFpcToolchainIdentity;
 begin
@@ -824,6 +829,15 @@ begin
   end;
   if FResolved then
     Exit(FCached);
+  Result := Default(TFpcToolchain);
+  Result.ErrorReason := ToolchainNotYetKnownText;
+end;
+
+function TFpcToolchainSource.Locate: TFpcToolchain;
+begin
+  Result := Known;
+  if Result.IsValid then
+    Exit;
   Result := TFpcToolchainLocator.Find;
   if Result.IsValid then
   begin
@@ -896,8 +910,6 @@ constructor TAppController.Create(AEditorView: TTyEditorView;
   AOutputView: TTyOutputView; const ADialogs: ITyAppDialogs;
   const AToolchains: ITyToolchainSource; const AProcesses: ITyProcessFactory;
   const AProductVersion, APrimaryConfigPath, AWorkerPath: string);
-var
-  Toolchain: TFpcToolchain;
 begin
   inherited Create;
   if not Assigned(AEditorView) then
@@ -950,7 +962,6 @@ begin
   FDocClient.OnResponse := @HandleDocResponse;
   FDocRestartsSeen := FDocClient.Restarts;
   FExplorer := TTyApiExplorer.Create;
-  ResolveToolchain(Toolchain);
 end;
 
 destructor TAppController.Destroy;
@@ -1016,10 +1027,20 @@ begin
   inherited Destroy;
 end;
 
+procedure TAppController.ToolchainDiscoveryFinished(AFound: Boolean);
+var
+  Toolchain: TFpcToolchain;
+begin
+  FToolchainSettled := True;
+  if AFound then
+    ResolveToolchain(Toolchain);
+end;
+
 function TAppController.ResolveToolchain(
   out AToolchain: TFpcToolchain): Boolean;
 begin
   AToolchain := FToolchains.Locate;
+  FToolchainSettled := True;
   Result := AToolchain.IsValid;
   if Result then
     FToolchainVersion := AToolchain.Version;
@@ -1087,7 +1108,7 @@ begin
   Result.Target := FActiveTarget;
   Result.ToolchainId := FToolchains.BoundToolchainId;
   Result.ProfileName := FActiveProfileName;
-  Toolchain := FToolchains.Locate;
+  Toolchain := FToolchains.Known;
   if Toolchain.IsValid then
     Result.ToolchainFingerprint := Toolchain.Version
   else
@@ -1565,10 +1586,12 @@ begin
   end
   else
     DocumentField := 'No file open';
-  if FToolchainVersion = '' then
+  if FToolchainVersion <> '' then
+    ToolchainField := 'FPC ' + FToolchainVersion
+  else if FToolchainSettled then
     ToolchainField := 'FPC not found'
   else
-    ToolchainField := 'FPC ' + FToolchainVersion;
+    ToolchainField := 'Checking FPC';
   if FToolchains.BoundToolchainId <> '' then
     ToolchainField := ToolchainField + ' (' + FToolchains.BoundToolchainId +
       ')';
