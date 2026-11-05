@@ -10,8 +10,8 @@ may wrap the projects; they are never required to build them.
 configuration directory and nothing from `tools/`:
 
 ```text
-lazbuild --pcp=<empty> --bm=Debug   app/tyfpcode.lpi   (and every other project)
-lazbuild --pcp=<empty> --bm=Release app/tyfpcode.lpi
+lazbuild --pcp=<empty> --bm=Debug   ide/tyfpcode.lpi   (and every other project)
+lazbuild --pcp=<empty> --bm=Release ide/tyfpcode.lpi
 ```
 
 Evidence for the plan, from a probe on 2026-11-05: at `main`, this fails at once with

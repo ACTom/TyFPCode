@@ -44,7 +44,7 @@ anti-tivoization terms are stronger than GPLv2's. That is a policy consequence, 
 because `CLAUDE.md`'s house style forbids comments in Pascal sources. The grant therefore lives
 only in `LICENSE`, `NOTICE.md` and `README.md`. A single file copied out of the repository carries
 no notice with it. Standard practice would add a header to every unit; doing so would break the
-zero-comments convention across every file in `src/` and `app/`. Recorded here rather than
+zero-comments convention across every file in `src/` and `ide/`. Recorded here rather than
 resolved — it is a real if minor weakness and the next person to consider per-file headers should
 know it was seen and left.
 

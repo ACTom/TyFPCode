@@ -5,8 +5,8 @@
 **Accepted:** 2026-11-05, after the customer's window pass below.
 **Gate:** `tools/gate.ps1` in a fresh clone with no local dependency configuration, an empty
 Lazarus configuration directory and every dependency at its locked revision.
-**Plan:** [`2026-10-27-tyfpcode-stage-1-base.md`](../superpowers/plans/2026-10-27-tyfpcode-stage-1-base.md).
-**Design:** [`2026-10-27-tyfpcode-takeover-restructure-design.md`](../superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md).
+**Plan:** [`2026-10-27-tyfpcode-stage-1-base.md`](../plans/2026-10-27-tyfpcode-stage-1-base.md).
+**Design:** [`2026-10-27-tyfpcode-takeover-restructure-design.md`](../specs/2026-10-27-tyfpcode-takeover-restructure-design.md).
 
 Stage 1 adds no product features. It is judged by the implementer, and this record is
 also the stage's review of its own design and execution, made at the customer's request

@@ -109,7 +109,7 @@ try {
     $recordedTestCount = Get-TyFPCodeRecordedTestCount -StatusPath $progressPath
     Write-Output "Smoke baseline: the recorded test count is $recordedTestCount."
 
-    $declaredVersion = Get-TyFPCodeProjectVersion -ProjectPath (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    $declaredVersion = Get-TyFPCodeProjectVersion -ProjectPath (Join-Path $repoRoot 'ide/tyfpcode.lpi')
     Write-Output "Smoke baseline: the application project declares $declaredVersion."
     if ([string]::IsNullOrWhiteSpace($Version)) {
         $Version = $declaredVersion
@@ -314,14 +314,14 @@ try {
     Write-Output 'Smoke build: the documentation worker names its protocol without CodeTools.'
 
     $leaks = @()
-    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'ide') -Recurse -Filter '*.pas' -File)) {
         $productText = Get-Content -Raw -LiteralPath $productFile.FullName
         if ($productText -match '(?im)^\s*uses\b[\s\S]{0,2000}?\bCodeTool') {
             $leaks += $productFile.FullName
         }
     }
     Assert-TyFPCodeSmoke -Condition ($leaks.Count -eq 0) -Message ("CodeTools must stay inside worker/: " + ($leaks -join ', '))
-    Write-Output 'Smoke boundary: no unit under src/ or app/ names CodeTools.'
+    Write-Output 'Smoke boundary: no unit under src/ or ide/ names CodeTools.'
 
     $layerLeaks = @()
     foreach ($coreFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src/core') -Filter '*.pas' -File)) {
@@ -340,7 +340,7 @@ try {
             $docProtocolLeaks += $protocolFile.FullName
         }
     }
-    foreach ($protocolFile in (Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Filter 'tyfpcode.docworker.*' -File)) {
+    foreach ($protocolFile in (Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Recurse -Filter 'tyfpcode.docworker.*' -File)) {
         $protocolText = Get-Content -Raw -LiteralPath $protocolFile.FullName
         if ($protocolText -cmatch '\bCodeTools\b|\bCodeToolBoss\b|\bCodeToolManager\b|\bCodeCache\b|\bFindDeclarationTool\b|\bIdentCompletionTool\b|\bPascalParserTool\b') {
             $docProtocolLeaks += $protocolFile.FullName
@@ -354,7 +354,7 @@ try {
     Write-Output 'Smoke boundary: the FPDoc workflow parses text without CodeTools.'
 
     $conptyLeaks = @()
-    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'ide') -Recurse -Filter '*.pas' -File)) {
         if ($productFile.FullName -like '*tyfpcode.term.session.pas') {
             continue
         }
@@ -378,7 +378,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($sessionUnitText -match 'CreateProcessW') -Message 'the conpty child spawns through no wide spawn call'
     Write-Output 'Smoke terminal: the pipe-backed provider contract plus the conpty provider row are present.'
 
-    $mainformText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $mainformText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($mainformText -match 'CreateTerminalProvider') -Message 'the terminal provider factory is missing'
     Assert-TyFPCodeSmoke -Condition ($mainformText -match 'TTyConPtyProvider\.Create') -Message 'the window terminal session is not created on the conpty provider'
     Assert-TyFPCodeSmoke -Condition ($mainformText -match 'FTerminalSession\.Open\(True') -Message 'the window terminal button does not demand a PTY open'
@@ -553,7 +553,7 @@ try {
     foreach ($collapsedCorpusCase in @('EveryPercentEscapeStaysVerbatim', 'EveryLocatedPercentEscapeStaysVerbatim')) {
         Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape($collapsedCorpusCase)) -Message "the collapsed verbatim corpus never ran: $collapsedCorpusCase"
     }
-    $verbatimUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'tests/core/test_termlinks.pas')
+    $verbatimUnitText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'tests/unit/test_termlinks.pas')
     $verbatimRowCount = ([regex]::Matches($verbatimUnitText, '\(Input: ')).Count
     Assert-TyFPCodeSmoke -Condition ($verbatimRowCount -ge 801) -Message "the verbatim corpus has shrunk: $verbatimRowCount rows, at least 801 expected"
     Write-Output "Smoke corpus: the collapsed verbatim corpus ran and carries $verbatimRowCount rows."
@@ -996,7 +996,7 @@ try {
     }
     Write-Output 'Smoke workspace: the group, package, search and rename corpora all ran.'
 
-    $contextFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $contextFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($contextFormText -match 'StartupCombo') -Message 'the startup selector the startup-fill mutation removes is missing'
     Assert-TyFPCodeSmoke -Condition ($contextFormText -match 'ToolchainCombo') -Message 'the toolchain selector is missing'
     Assert-TyFPCodeSmoke -Condition ($contextFormText -match 'ProfileCombo') -Message 'the profile selector is missing'
@@ -2853,7 +2853,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($snippetCatalogText -match 'Register') -Message 'the snippet register composition the fill cases drive is missing'
     Assert-TyFPCodeSmoke -Condition ($snippetCatalogText -match 'StoreBody') -Message 'the snippet body fill the fill cases drive is missing'
     Assert-TyFPCodeSmoke -Condition ($snippetCatalogText -match 'FContexts') -Message 'the snippet context set the fill cases keep is missing'
-    $snippetMainformText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $snippetMainformText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($snippetMainformText -match 'tyfpcode.ui.snippetkeys') -Message 'the snippet keys unit the editor hookup needs is missing'
     Assert-TyFPCodeSmoke -Condition ($snippetMainformText -match 'HandleCodeEditorKey') -Message 'the code editor key handler the hookup needs is missing'
     Assert-TyFPCodeSmoke -Condition ($snippetMainformText -match 'FCodeEditor.OnKeyDown') -Message 'the code editor key assignment the hookup needs is missing'
@@ -2872,7 +2872,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape('ExportCommitButtonIsWired')) -Message 'the export window commit case never ran: ExportCommitButtonIsWired'
     Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape('ExportCommitWithOpenProjectLandsRenamedFileWithZeroDialogs')) -Message 'the export window commit case never ran: ExportCommitWithOpenProjectLandsRenamedFileWithZeroDialogs'
     Assert-TyFPCodeSmoke -Condition ($testText -match [regex]::Escape('ExportCommitWithNoProjectKeepsCatalogWithZeroDialogs')) -Message 'the export window no-project commit case never ran: ExportCommitWithNoProjectKeepsCatalogWithZeroDialogs'
-    $exportFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $exportFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($exportFormText -match 'ExportCommitButton') -Message 'the export commit button the window cases drive is missing'
     Assert-TyFPCodeSmoke -Condition ($exportFormText -match 'HandleExportCommitClick') -Message 'the export commit handler the window cases drive is missing'
     Assert-TyFPCodeSmoke -Condition ($exportFormText -match 'CommitExportPlan') -Message 'the export commit seam the window commit drives is missing'
@@ -2972,7 +2972,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($editorViewText -match 'function TTyEditorView\.SelectedText') -Message 'the view selection seam the live cases drive is missing'
     Write-Output 'Smoke tasks: the live selection seam is present on the surface and the view.'
 
-    $mainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $mainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($mainFormText -match 'HandleSecondSplitChanged') -Message 'the second split host commit wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($mainFormText -match 'HandleThirdSplitChanged') -Message 'the third split host commit wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($mainFormText -match 'FSecondHost\.SetText') -Message 'the poll still overwrites the second editor instead of its host'
@@ -3045,7 +3045,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($layoutSettingsText -match 'UserSettingsLayoutBottomPageDefault') -Message 'the output default the persistence round trip needs is missing'
     Write-Output 'Smoke layout: the four persisted layout keys with output default are present.'
 
-    $layoutFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $layoutFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'OutputWin') -Message 'the bottom output window is missing'
     Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'TerminalWin') -Message 'the bottom terminal window is missing'
     Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'TasksWin') -Message 'the bottom tasks window is missing'
@@ -3082,7 +3082,7 @@ try {
     Write-Output 'Smoke designer: the host crash flag exits nonzero.'
 
     $designerLeaks = @()
-    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'ide') -Recurse -Filter '*.pas' -File)) {
         $productText = Get-Content -Raw -LiteralPath $productFile.FullName
         $codeWithoutStrings = $productText -replace "'(''|[^'])*'", ''
         if ($codeWithoutStrings -match 'ATButtons|TATButton|tyfpcode\.designerhost\.engine') {
@@ -3090,9 +3090,9 @@ try {
         }
     }
     Assert-TyFPCodeSmoke -Condition ($designerLeaks.Count -eq 0) -Message ("Designer host units must stay inside worker/: " + ($designerLeaks -join ', '))
-    Write-Output 'Smoke boundary: no unit under src/ or app/ names the designer host engine.'
+    Write-Output 'Smoke boundary: no unit under src/ or ide/ names the designer host engine.'
 
-    $applicationProjectText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    $applicationProjectText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.lpi')
     Assert-TyFPCodeSmoke -Condition ($applicationProjectText -match 'tyfpcode_core') -Message 'the application project does not require tyfpcode_core'
     Assert-TyFPCodeSmoke -Condition ($applicationProjectText -notmatch '\.\./worker') -Message 'the application project must never see worker/'
     Write-Output 'Smoke boundary: the application sees src/design and never worker/.'
@@ -3111,7 +3111,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($designClientText -match 'Inc\(FDroppedStale\)') -Message 'the superseded-drop the mutation removes is missing'
     Write-Output 'Smoke designer: the client superseded-drop is present.'
 
-    $designHostText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'worker/tyfpcode.designerhost.engine.pas')
+    $designHostText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'worker/designerhost/tyfpcode.designerhost.engine.pas')
     Assert-TyFPCodeSmoke -Condition ($designHostText -match 'BumpRevisions') -Message 'the revision bump the mutation removes is missing'
     Write-Output 'Smoke designer: the host revision bump is present.'
 
@@ -3365,7 +3365,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($designClientText -match 'StaleRefuses') -Message 'the client pre-send stale check the mutation removes is missing'
     Write-Output 'Smoke designer: the client pre-send stale check is present.'
 
-    $designMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $designMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($designMainFormText -match 'SweepStaleDesignerPending') -Message 'the stale-pending sweep the mutation removes is missing'
     Assert-TyFPCodeSmoke -Condition ($designMainFormText -match 'DesignerCanMutate') -Message 'the invalid-LFM mutate guard is missing'
     Assert-TyFPCodeSmoke -Condition ($designMainFormText -match 'DesignerUndo') -Message 'the platform undo wiring is missing'
@@ -3388,7 +3388,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($designStructureText -match 'SearchByText') -Message 'the structure search the mutation removes is missing'
     Write-Output 'Smoke designer: the structure search is present.'
 
-    $designerHostEventText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'worker/tyfpcode.designerhost.engine.pas')
+    $designerHostEventText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'worker/designerhost/tyfpcode.designerhost.engine.pas')
     Assert-TyFPCodeSmoke -Condition ($designerHostEventText -match 'OnFindMethod') -Message 'the Ruling 124 stub binding is missing'
     Write-Output 'Smoke designer: the Host stub binding is present.'
 
@@ -3460,7 +3460,7 @@ try {
     Write-Output 'Smoke debug: the adapter self-test names its protocol with the stub backend.'
 
     $debugLeaks = @()
-    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'ide') -Recurse -Filter '*.pas' -File)) {
         $productText = Get-Content -Raw -LiteralPath $productFile.FullName
         $codeWithoutStrings = $productText -replace "'(''|[^'])*'", ''
         if ($codeWithoutStrings -match 'tyfpcode\.debugadapter\.engine|FpDebug|GDBMI|DbgInfo') {
@@ -3468,9 +3468,9 @@ try {
         }
     }
     Assert-TyFPCodeSmoke -Condition ($debugLeaks.Count -eq 0) -Message ("Debugger backend units must stay inside worker/: " + ($debugLeaks -join ', '))
-    Write-Output 'Smoke boundary: no unit under src/ or app/ names a debugger backend.'
+    Write-Output 'Smoke boundary: no unit under src/ or ide/ names a debugger backend.'
 
-    $debugApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    $debugApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.lpi')
     Assert-TyFPCodeSmoke -Condition ($debugApplicationText -match 'tyfpcode_core') -Message 'the application project does not require tyfpcode_core'
     Assert-TyFPCodeSmoke -Condition ($debugApplicationText -notmatch '\.\./worker') -Message 'the application project must never see worker/'
     Write-Output 'Smoke boundary: the application sees src/debug and never worker/.'
@@ -3509,7 +3509,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($debugHealthText -match 'no global debugger|no debugger object' -or $debugSessionText -match 'TTyDebugSessionManager') -Message 'the Ruling 129 session manager is missing'
     Write-Output 'Smoke debug: the session manager owns selection with no global debugger.'
 
-    $debugMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $debugMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($debugMainFormText -match 'DebugNoteStopped') -Message 'the stopped wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($debugMainFormText -match 'DebugTryAcceptResult') -Message 'the late-result guard wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($debugMainFormText -match 'DebugEvaluate') -Message 'the evaluation refusal wiring is missing'
@@ -3568,7 +3568,7 @@ try {
     Write-Output 'Smoke test: the adapter self-test names its protocol with the stub provider.'
 
     $testProviderLeaks = @()
-    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'ide') -Recurse -Filter '*.pas' -File)) {
         $productText = Get-Content -Raw -LiteralPath $productFile.FullName
         $codeWithoutStrings = $productText -replace "'(''|[^'])*'", ''
         if ($codeWithoutStrings -match 'tyfpcode\.testadapter\.engine|TyTestBridge|FPCUnit.*Provider|TTestCase.*Provider') {
@@ -3576,9 +3576,9 @@ try {
         }
     }
     Assert-TyFPCodeSmoke -Condition ($testProviderLeaks.Count -eq 0) -Message ("Test provider units must stay inside worker/: " + ($testProviderLeaks -join ', '))
-    Write-Output 'Smoke boundary: no unit under src/ or app/ names a test provider.'
+    Write-Output 'Smoke boundary: no unit under src/ or ide/ names a test provider.'
 
-    $testApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    $testApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.lpi')
     Assert-TyFPCodeSmoke -Condition ($testApplicationText -match 'tyfpcode_core') -Message 'the application project does not require tyfpcode_core'
     Assert-TyFPCodeSmoke -Condition ($testApplicationText -notmatch '\.\./worker') -Message 'the application project must never see worker/'
     Write-Output 'Smoke boundary: the application sees src/test and never worker/.'
@@ -3615,7 +3615,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($testCoverageText -match 'without merging') -Message 'the cross-context merge refusal the mutation removes is missing'
     Write-Output 'Smoke test: coverage refuses cross-context merge.'
 
-    $testMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $testMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($testMainFormText -match 'TestNoteRun') -Message 'the test run wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($testMainFormText -match 'TestApplyFilter') -Message 'the test filter wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($testMainFormText -match 'TestNoteSourceChanged') -Message 'the stale-mark wiring is missing'
@@ -3679,7 +3679,7 @@ try {
     Write-Output 'Smoke diag: the collector self-test names its protocol with the sampling stub.'
 
     $diagProviderLeaks = @()
-    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'ide') -Recurse -Filter '*.pas' -File)) {
         $productText = Get-Content -Raw -LiteralPath $productFile.FullName
         $codeWithoutStrings = $productText -replace "'(''|[^'])*'", ''
         if ($codeWithoutStrings -match 'tyfpcode\.diagcollector\.engine|TTyDiagCollectorEngine') {
@@ -3687,9 +3687,9 @@ try {
         }
     }
     Assert-TyFPCodeSmoke -Condition ($diagProviderLeaks.Count -eq 0) -Message ("Diagnostics provider units must stay inside worker/: " + ($diagProviderLeaks -join ', '))
-    Write-Output 'Smoke boundary: no unit under src/ or app/ names a diagnostics provider.'
+    Write-Output 'Smoke boundary: no unit under src/ or ide/ names a diagnostics provider.'
 
-    $diagApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    $diagApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.lpi')
     Assert-TyFPCodeSmoke -Condition ($diagApplicationText -match 'tyfpcode_core') -Message 'the application project does not require tyfpcode_core'
     Assert-TyFPCodeSmoke -Condition ($diagApplicationText -notmatch '\.\./worker') -Message 'the application project must never see worker/'
     Write-Output 'Smoke boundary: the application sees src/diag and never worker/.'
@@ -3738,7 +3738,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($diagArtifactText -match 'noise warns') -Message 'the noise warning is missing'
     Write-Output 'Smoke diag: the artifact bundle redacts with guarded noisy comparison.'
 
-    $diagMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $diagMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($diagMainFormText -match 'DiagRenderSummary') -Message 'the summary wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($diagMainFormText -match 'DiagRenderLeak') -Message 'the leak wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($diagMainFormText -match 'DiagNoteCollectorLog') -Message 'the collector channel wiring is missing'
@@ -3795,7 +3795,7 @@ try {
     Write-Output 'Smoke ext: the demo self-test names its protocol with the demo.'
 
     $extBackendLeaks = @()
-    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'ide') -Recurse -Filter '*.pas' -File)) {
         $productText = Get-Content -Raw -LiteralPath $productFile.FullName
         $codeWithoutStrings = $productText -replace "'(''|[^'])*'", ''
         if ($codeWithoutStrings -match 'tyfpcode\.extdemo\.engine|TTyExtDemoEngine') {
@@ -3803,9 +3803,9 @@ try {
         }
     }
     Assert-TyFPCodeSmoke -Condition ($extBackendLeaks.Count -eq 0) -Message ("Extension backend units must stay inside worker/: " + ($extBackendLeaks -join ', '))
-    Write-Output 'Smoke boundary: no unit under src/ or app/ names an extension backend.'
+    Write-Output 'Smoke boundary: no unit under src/ or ide/ names an extension backend.'
 
-    $extApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    $extApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.lpi')
     Assert-TyFPCodeSmoke -Condition ($extApplicationText -match 'tyfpcode_core') -Message 'the application project does not require tyfpcode_core'
     Assert-TyFPCodeSmoke -Condition ($extApplicationText -notmatch '\.\./worker') -Message 'the application project must never see worker/'
     Write-Output 'Smoke boundary: the application sees src/ext and never worker/.'
@@ -3850,7 +3850,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($extTrustText -match 'health check') -Message 'the rollback health check is missing'
     Write-Output 'Smoke ext: trust keeps provenance with guarded rollback.'
 
-    $extMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $extMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($extMainFormText -match 'ExtRenderList') -Message 'the list wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($extMainFormText -match 'ExtRenderRemote') -Message 'the remote wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($extMainFormText -match 'ExtRenderUnavailable') -Message 'the unavailable wiring is missing'
@@ -3897,7 +3897,7 @@ try {
     Write-Output 'Smoke ext: the manifest, protocol, host, command, settings, projection, provider and trust corpora all ran.'
 
     $sdkBackendLeaks = @()
-    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'app') -Recurse -Filter '*.pas' -File)) {
+    foreach ($productFile in (Get-ChildItem -Path (Join-Path $repoRoot 'src'), (Join-Path $repoRoot 'ide') -Recurse -Filter '*.pas' -File)) {
         $productText = Get-Content -Raw -LiteralPath $productFile.FullName
         $codeWithoutStrings = $productText -replace "'(''|[^'])*'", ''
         if ($codeWithoutStrings -match 'tyfpcode\.extdemo\.engine|TTyExtDemoEngine') {
@@ -3905,13 +3905,13 @@ try {
         }
     }
     Assert-TyFPCodeSmoke -Condition ($sdkBackendLeaks.Count -eq 0) -Message ("Extension backend units must stay inside worker/: " + ($sdkBackendLeaks -join ', '))
-    Write-Output 'Smoke boundary: no unit under src/ or app/ names an extension backend.'
+    Write-Output 'Smoke boundary: no unit under src/ or ide/ names an extension backend.'
 
     Assert-TyFPCodeSmoke -Condition ($extApplicationText -match 'tyfpcode_core') -Message 'the application project does not require tyfpcode_core'
     Assert-TyFPCodeSmoke -Condition ($extApplicationText -notmatch '\.\./worker') -Message 'the application project must never see worker/'
     Write-Output 'Smoke boundary: the application sees src/ext and never worker/.'
 
-    $sdkWorkerPrograms = @(Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Filter '*sdk*' -File)
+    $sdkWorkerPrograms = @(Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Recurse -Filter '*sdk*' -File)
     Assert-TyFPCodeSmoke -Condition ($sdkWorkerPrograms.Count -eq 0) -Message ("no new worker program belongs in this row: " + (($sdkWorkerPrograms | ForEach-Object { $_.Name }) -join ', '))
     Write-Output 'Smoke boundary: the demo stays the only extension program with no new worker.'
 
@@ -3955,7 +3955,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($sdkViewText -match '\*\*\*') -Message 'the view redaction the mutation removes is missing'
     Write-Output 'Smoke sdk: the workbench projections reuse the output host with redaction.'
 
-    $sdkMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $sdkMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($sdkMainFormText -match 'SdkRenderScaffold') -Message 'the scaffold wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($sdkMainFormText -match 'SdkRenderBindings') -Message 'the bindings wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($sdkMainFormText -match 'SdkRenderDevRoots') -Message 'the dev-roots wiring is missing'
@@ -4025,7 +4025,7 @@ try {
     Write-Output 'Smoke harden: the cli gates answers json headlessly.'
 
     $cliLeaks = @()
-    foreach ($cliFile in (Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Filter 'tyfpcode.cli.*' -File | Where-Object { $_.Extension -in @('.pas', '.lpr') })) {
+    foreach ($cliFile in (Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Recurse -Filter 'tyfpcode.cli.*' -File | Where-Object { $_.Extension -in @('.pas', '.lpr') })) {
         $cliText = Get-Content -Raw -LiteralPath $cliFile.FullName
         $codeWithoutStrings = $cliText -replace "'(''|[^'])*'", ''
         if ($codeWithoutStrings -match 'Forms|Controls|Graphics|Dialogs|ATSynEdit|tyControls|TTyForm|TATSynEdit') {
@@ -4035,12 +4035,12 @@ try {
     Assert-TyFPCodeSmoke -Condition ($cliLeaks.Count -eq 0) -Message ("CLI must stay headless with no GUI: " + ($cliLeaks -join ', '))
     Write-Output 'Smoke boundary: the cli links no GUI unit.'
 
-    $opsApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    $opsApplicationText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.lpi')
     Assert-TyFPCodeSmoke -Condition ($opsApplicationText -match 'tyfpcode_core') -Message 'the application project does not require tyfpcode_core'
     Assert-TyFPCodeSmoke -Condition ($opsApplicationText -notmatch 'tyfpcode\.cli\.engine') -Message 'the application must never link the cli engine'
     Write-Output 'Smoke boundary: the application sees src/ops and never the cli engine.'
 
-    $cliPrograms = @(Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Filter 'tyfpcode.cli.*' -File | Where-Object { $_.Extension -in @('.pas', '.lpr', '.lpi') })
+    $cliPrograms = @(Get-ChildItem -Path (Join-Path $repoRoot 'worker') -Recurse -Filter 'tyfpcode.cli.*' -File | Where-Object { $_.Extension -in @('.pas', '.lpr', '.lpi') })
     Assert-TyFPCodeSmoke -Condition ($cliPrograms.Count -eq 3) -Message ("the cli ships as exactly lpr plus lpi plus engine: " + ($cliPrograms.Count))
     Write-Output 'Smoke boundary: tyfpcode-cli is the one new worker program.'
 
@@ -4059,7 +4059,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($opsBrokerText -match 'isolated mode') -Message 'the isolated start is missing'
     Write-Output 'Smoke ops: the broker routes one owner with stale expiry and isolated start.'
 
-    $opsCliText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'worker/tyfpcode.cli.engine.pas')
+    $opsCliText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'worker/cli/tyfpcode.cli.engine.pas')
     Assert-TyFPCodeSmoke -Condition ($opsCliText -match '\*\*\*') -Message 'the Ruling 146 redaction the mutation removes is missing'
     Assert-TyFPCodeSmoke -Condition ($opsCliText -match 'was refused') -Message 'the headless refusal is missing'
     Assert-TyFPCodeSmoke -Condition ($opsCliText -match '"v":1') -Message 'the versioned CLI JSON envelope is missing'
@@ -4091,7 +4091,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($opsViewText -match '\*\*\*') -Message 'the view redaction the mutation removes is missing'
     Write-Output 'Smoke ops: the workbench projections reuse the output host with redaction.'
 
-    $opsMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $opsMainFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderActivation') -Message 'the activation wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderBinding') -Message 'the binding wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($opsMainFormText -match 'OpsRenderRouting') -Message 'the routing wiring is missing'
@@ -4279,7 +4279,7 @@ try {
     }
     Write-Output 'Smoke rows: the fold plus shortened-source corpora ran.'
 
-    $faceFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $faceFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($faceFormText -match 'OptUnprintedVisible := False') -Message 'the unprinted-marks hide the mutation removes is missing'
     Assert-TyFPCodeSmoke -Condition ($faceFormText -match 'FMenuBar\.Parent := AppTitleBar') -Message 'the titlebar menu the rearrange lands is missing'
     Assert-TyFPCodeSmoke -Condition ($faceFormText -match 'FAppIcon\.Parent := AppTitleBar') -Message 'the titlebar program icon the rearrange lands is missing'
@@ -4384,7 +4384,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($centerViewText -match 'TTyCommandCenterView') -Message 'the overlay view is missing'
     Write-Output 'Smoke center: the overlay projection renders ranked rows.'
 
-    $centerFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $centerFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($centerFormText -match 'RegisterCenterCommands') -Message 'the shipped command wiring the mutation removes is missing'
     Assert-TyFPCodeSmoke -Condition ($centerFormText -match 'OpenCommandCenter') -Message 'the overlay open wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($centerFormText -match 'workbench\.build') -Message 'the build command registration the mutation removes is missing'
@@ -4743,7 +4743,7 @@ try {
     Write-Output 'Smoke operations: the overlay projection renders active rows.'
     Write-Output 'Smoke operations: the overlay projection renders hierarchy with aggregate.'
 
-    $operationFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $operationFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($operationFormText -match 'OpenOperations') -Message 'the overlay open wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($operationFormText -match 'CloseOperations') -Message 'the dismiss-only close the mutation removes is missing'
     Assert-TyFPCodeSmoke -Condition ($operationFormText -match 'RequestCancel\(Chosen\.Id\)') -Message 'the cancel-through-stop wiring the mutation removes is missing'
@@ -4823,7 +4823,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($toastViewText -match 'TTyToastView') -Message 'the toast view is missing'
     Write-Output 'Smoke presentation: the toast projection renders transient rows.'
 
-    $presentationFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $presentationFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($presentationFormText -match 'ToastsList') -Message 'the toasts list surface is missing'
     Assert-TyFPCodeSmoke -Condition ($presentationFormText -match 'RenderToasts') -Message 'the toast rendering the mutation removes is missing'
     Assert-TyFPCodeSmoke -Condition ($presentationFormText -match 'RevealFailedBuildShelf') -Message 'the failed-build reveal the mutation removes is missing'
@@ -4847,7 +4847,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($notificationViewText -match 'TTyNotificationView') -Message 'the overlay view is missing'
     Write-Output 'Smoke notifications: the overlay projection renders coalesced rows.'
 
-    $notificationFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $notificationFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($notificationFormText -match 'OpenNotifications') -Message 'the overlay open wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($notificationFormText -match 'CloseNotifications') -Message 'the dismiss-only close the mutation removes is missing'
     Assert-TyFPCodeSmoke -Condition ($notificationFormText -match 'FNotifications\.Acknowledge\(Chosen\.Id\)') -Message 'the acknowledge-through-invoke wiring the mutation removes is missing'
@@ -4899,7 +4899,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($keybindingViewText -match 'TTyKeybindingView') -Message 'the viewer is missing'
     Write-Output 'Smoke keybindings: the viewer projection renders commands plus conflicts.'
 
-    $keybindingFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'app/ui/tyfpcode.mainform.pas')
+    $keybindingFormText = Read-TyFPCodeTextFile -Path (Join-Path $repoRoot 'ide/tyfpcode.mainform.pas')
     Assert-TyFPCodeSmoke -Condition ($keybindingFormText -match 'OpenKeybindings') -Message 'the viewer open wiring is missing'
     Assert-TyFPCodeSmoke -Condition ($keybindingFormText -match 'CloseKeybindings') -Message 'the dismiss-only close the mutation removes is missing'
     Assert-TyFPCodeSmoke -Condition ($keybindingFormText -match 'RegisterKeybindingDefaults') -Message 'the default chords the mutation removes are missing'

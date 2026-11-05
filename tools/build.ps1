@@ -19,7 +19,7 @@ try {
     }
     Register-TyFPCodePinnedDependencies -LazBuild $LazBuild -RepoRoot $repoRoot -ConfigPath $lazarusConfigPath
 
-    $version = Get-TyFPCodeProjectVersion -ProjectPath (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    $version = Get-TyFPCodeProjectVersion -ProjectPath (Join-Path $repoRoot 'ide/tyfpcode.lpi')
     $gitRevision = Get-TyFPCodeGitRevision -RepoRoot $repoRoot
     $dependencyFingerprint = Get-TyFPCodeDependencyFingerprint -RepoRoot $repoRoot
     $env:TYFPCODE_GIT_REVISION = $gitRevision

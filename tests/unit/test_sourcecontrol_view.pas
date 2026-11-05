@@ -767,7 +767,11 @@ begin
   Runner := FFactory.LastRunner;
   AssertNotNull('a runner is scheduled for the refresh step', Runner);
   Args := Runner.Spec.Arguments;
-  AssertTrue('the refresh step names git', Length(Args) > 0);
+  AssertTrue('the refresh step names git', Length(Args) > 1);
+  AssertEquals('a background refresh must never hold the index lock, or ' +
+    'closing the Workbench can leave it behind', '--no-optional-locks',
+    Args[0]);
+  Args := Copy(Args, 1, Length(Args) - 1);
   if Args[0] = 'status' then
     Runner.QueueChunk(' M edited.txt'#0'?? new.txt'#0)
   else if Args[0] = 'rev-parse' then

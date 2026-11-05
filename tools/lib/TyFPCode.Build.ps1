@@ -181,14 +181,14 @@ function Clear-TyFPCodeVersionUnitCache {
 
 function Get-TyFPCodeApplicationProject {
     return @(
-        'app/tyfpcode.lpi',
-        'worker/tyfpcode.langworker.lpi',
-        'worker/tyfpcode.docworker.lpi',
-        'worker/tyfpcode.designerhost.lpi',
-        'worker/tyfpcode.debugadapter.lpi',
-        'worker/tyfpcode.testadapter.lpi',
-        'worker/tyfpcode.diagcollector.lpi',
-        'worker/tyfpcode.extdemo.lpi',
-        'worker/tyfpcode.cli.lpi'
+        'ide/tyfpcode.lpi',
+        'worker/langworker/tyfpcode.langworker.lpi',
+        'worker/docworker/tyfpcode.docworker.lpi',
+        'worker/designerhost/tyfpcode.designerhost.lpi',
+        'worker/debugadapter/tyfpcode.debugadapter.lpi',
+        'worker/testadapter/tyfpcode.testadapter.lpi',
+        'worker/diagcollector/tyfpcode.diagcollector.lpi',
+        'worker/extdemo/tyfpcode.extdemo.lpi',
+        'worker/cli/tyfpcode.cli.lpi'
     )
 }

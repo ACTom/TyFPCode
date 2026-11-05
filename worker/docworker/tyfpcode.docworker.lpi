@@ -8,15 +8,15 @@
         <MainUnitHasTitleStatement Value="False"/>
       </Flags>
       <SessionStorage Value="InProjectDir"/>
-      <Title Value="tyfpcode-diagcollector"/>
+      <Title Value="tyfpcode-docworker"/>
       <ResourceType Value="res"/>
     </General>
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="389"/>
+      <RevisionNr Value="390"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode diagnostics collector" InternalName="tyfpcode-diagcollector" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-diagcollector.exe" ProductName="TyFPCode" ProductVersion="0.9.389.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode documentation worker" InternalName="tyfpcode-docworker" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-docworker.exe" ProductName="TyFPCode" ProductVersion="0.9.390.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>
@@ -24,10 +24,11 @@
         <CompilerOptions>
           <Version Value="11"/>
           <Target>
-            <Filename Value="../build/$(BuildMode)/bin/tyfpcode-diagcollector"/>
+            <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-docworker"/>
           </Target>
           <SearchPaths>
-            <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-diagcollector"/>
+            <OtherUnitFiles Value="../../src/doc"/>
+            <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-docworker"/>
           </SearchPaths>
           <CodeGeneration>
             <SmartLinkUnit Value="True"/>
@@ -47,7 +48,7 @@
         </CompilerOptions>
       </Item>
       <SharedMatrixOptions Count="5">
-        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ProjPath)../build/$(BuildMode)/packages/$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
+        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ProjPath)../../build/$(BuildMode)/packages/$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
         <Item2 ID="TyFPCodePackageDebugInfo" Targets="-#project,*" Modes="Debug" Value="-gw3 -gl"/>
         <Item3 ID="TyFPCodeOwnPackageChecks" Targets="tyfpcode_*" Modes="Debug" Value="-Cr -Co -Ct"/>
         <Item4 ID="TyFPCodePackageSmartLink" Targets="-#project,*" Modes="Release" Value="-CX"/>
@@ -67,11 +68,11 @@
     </RequiredPackages>
     <Units>
       <Unit>
-        <Filename Value="tyfpcode.diagcollector.lpr"/>
+        <Filename Value="tyfpcode.docworker.lpr"/>
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
-        <Filename Value="tyfpcode.diagcollector.engine.pas"/>
+        <Filename Value="tyfpcode.docworker.engine.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
     </Units>
@@ -79,10 +80,11 @@
   <CompilerOptions>
     <Version Value="11"/>
     <Target>
-      <Filename Value="../build/$(BuildMode)/bin/tyfpcode-diagcollector"/>
+      <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-docworker"/>
     </Target>
     <SearchPaths>
-      <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-diagcollector"/>
+      <OtherUnitFiles Value="../../src/doc"/>
+      <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-docworker"/>
     </SearchPaths>
     <CodeGeneration>
       <Checks>

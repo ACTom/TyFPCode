@@ -25,7 +25,7 @@ edited during implementation. **On 2026-08-25 the customer approved the remainin
 SCR-4 and SCR-5 — in the same terms.
 
 **On 2026-10-27 the customer approved
-[`2026-10-27-tyfpcode-takeover-restructure-design.md`](../superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md),
+[`2026-10-27-tyfpcode-takeover-restructure-design.md`](../specs/2026-10-27-tyfpcode-takeover-restructure-design.md),
 and that approval is itself the decision authorising the spec changes that design names.**
 It authorises SCR-6 and SCR-7 and nothing beyond them. That design first proposed five
 changes; reading the spec before editing it reduced them to two, because three were

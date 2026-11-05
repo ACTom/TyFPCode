@@ -297,6 +297,7 @@ end;
 
 procedure TTySnapshotRefresh.StartStep;
 var
+  Arguments: TProcessArguments;
   I: Integer;
   Spec: TProcessSpec;
 begin
@@ -307,9 +308,10 @@ begin
   FStepStartedTick := GetTickCount64;
   FStepCommand := GitDefaultExecutable;
   Spec.Executable := FGitExecutable;
-  Spec.Arguments := StepArguments;
-  for I := 0 to High(Spec.Arguments) do
-    FStepCommand := FStepCommand + ' ' + Spec.Arguments[I];
+  Arguments := StepArguments;
+  Spec.Arguments := GitSpawnArguments(Arguments);
+  for I := 0 to High(Arguments) do
+    FStepCommand := FStepCommand + ' ' + Arguments[I];
   Spec.WorkingDirectory := FRoot;
   Spec.MaxBufferedBytes := 0;
   Spec.KeepInputOpen := False;

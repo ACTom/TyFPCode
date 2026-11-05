@@ -60,21 +60,29 @@ procedure TVersionTests.EveryProjectFileDeclaresTheSameVersion;
 var
   Expected: string;
   Search: TSearchRec;
+  Checked: Integer;
 begin
-  Expected := ProjectVersion(RepositoryRoot + 'app' + PathDelim +
+  Checked := 0;
+  Expected := ProjectVersion(RepositoryRoot + 'ide' + PathDelim +
     'tyfpcode.lpi');
   AssertEquals('the test project follows the application', Expected,
     ProjectVersion(TestsDirectory + 'tyfpcode.tests.lpi'));
-  if FindFirst(RepositoryRoot + 'worker' + PathDelim + '*.lpi', faAnyFile,
+  if FindFirst(RepositoryRoot + 'worker' + PathDelim + '*', faDirectory,
     Search) = 0 then
     try
       repeat
-        AssertEquals(Search.Name + ' follows the application', Expected,
-          ProjectVersion(RepositoryRoot + 'worker' + PathDelim + Search.Name));
+        if (Search.Name <> '.') and (Search.Name <> '..') then
+        begin
+          Inc(Checked);
+          AssertEquals(Search.Name + ' follows the application', Expected,
+            ProjectVersion(RepositoryRoot + 'worker' + PathDelim + Search.Name +
+            PathDelim + 'tyfpcode.' + Search.Name + '.lpi'));
+        end;
       until FindNext(Search) <> 0;
     finally
       FindClose(Search);
     end;
+  AssertEquals('all eight workers were checked', 8, Checked);
 end;
 
 procedure TVersionTests.TheFullVersionNamesItsRevisionAndDependencies;

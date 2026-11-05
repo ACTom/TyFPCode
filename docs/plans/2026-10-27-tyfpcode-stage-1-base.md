@@ -16,7 +16,7 @@ inherited suite already reports as two failures.
 **Tech Stack:** Object Pascal (FPC 3.2.2, `{$mode objfpc}{$H+}`), Lazarus 4.4 / `lazbuild`,
 FPCUnit, Windows PowerShell 5.1.
 
-**Spec:** `docs/superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md`
+**Spec:** `docs/specs/2026-10-27-tyfpcode-takeover-restructure-design.md`
 
 ## Global Constraints
 
@@ -185,7 +185,7 @@ make it useless.
 
 **Files:**
 - Modify: `docs/status/spec-change-requests.md`
-- Modify: `docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md`, `VERSIONING.md`
+- Modify: `docs/specs/2026-08-21-tyfpcode-product-design.md`, `VERSIONING.md`
 
 - [ ] **Step 1: Add the two entries**
 
@@ -204,13 +204,13 @@ possibility to a requirement. Do not touch anything else in the spec.
 
 Run: `grep -c '^## SCR-' docs/status/spec-change-requests.md`
 Expected: `7`.
-Run: `grep -n 'changes no product code' VERSIONING.md docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md`
+Run: `grep -n 'changes no product code' VERSIONING.md docs/specs/2026-08-21-tyfpcode-product-design.md`
 Expected: one match in each.
 
 - [ ] **Step 4: Mark both applied, naming this commit, and commit**
 
 ```bash
-git add docs/status/spec-change-requests.md docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md
+git add docs/status/spec-change-requests.md docs/specs/2026-08-21-tyfpcode-product-design.md
 git commit -m "docs: apply the takeover spec change requests"
 ```
 
@@ -582,7 +582,7 @@ no code. `docs/README.md` still sends a new reader to `status/0.1.4-progress.md`
 **Files:**
 - Create: `docs/archive/README.md`
 - Modify: `docs/status/current.md` (created in Task 6)
-- Move: `docs/acceptance/*`, `docs/status/*-progress.md`, `docs/superpowers/plans/2026-*`
+- Move: `docs/acceptance/*`, `docs/status/*-progress.md`, `docs/plans/2026-*`
   into `docs/archive/`, except this plan and the two current specs
 - Modify: `docs/README.md`
 
@@ -590,7 +590,7 @@ no code. `docs/README.md` still sends a new reader to `status/0.1.4-progress.md`
 
 `git mv` so the history follows. Keep `docs/status/customer-decisions.md`,
 `docs/status/spec-change-requests.md`, `docs/tycontrols-requests.md` and
-`docs/superpowers/specs/` where they are.
+`docs/specs/` where they are.
 
 - [ ] **Step 2: Write `docs/archive/README.md`**
 

@@ -112,13 +112,15 @@ try {
     $entryTools = Join-Path $entryRoot 'tools'
     $entryLib = Join-Path $entryTools 'lib'
     $entryFakes = Join-Path $entryRoot 'fakes'
-    New-Item -ItemType Directory -Force $entryLib, $entryFakes, (Join-Path $entryRoot 'app'), (Join-Path $entryRoot 'worker'), (Join-Path $entryRoot 'deps/tycontrols') | Out-Null
+    New-Item -ItemType Directory -Force $entryLib, $entryFakes, (Join-Path $entryRoot 'deps/tycontrols') | Out-Null
     Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/lib/TyFPCode.Build.ps1') -Destination (Join-Path $entryLib 'TyFPCode.Build.ps1')
     Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/build.ps1') -Destination (Join-Path $entryTools 'build.ps1')
     Set-Content -LiteralPath (Join-Path $entryRoot 'deps/tycontrols/tycontrols.lpk') -Value '<CONFIG/>'
     foreach ($relativeProject in (Get-TyFPCodeApplicationProject)) {
-        Copy-Item -LiteralPath $versionedProject -Destination (Join-Path $entryRoot $relativeProject)
+        $entryProject = Join-Path $entryRoot $relativeProject
+        New-Item -ItemType Directory -Force (Split-Path -Parent $entryProject) | Out-Null
+        Copy-Item -LiteralPath $versionedProject -Destination $entryProject
     }
 
     $fakeSource = Join-Path $entryFakes 'fake.pas'

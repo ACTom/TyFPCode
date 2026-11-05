@@ -8,15 +8,15 @@
         <MainUnitHasTitleStatement Value="False"/>
       </Flags>
       <SessionStorage Value="InProjectDir"/>
-      <Title Value="tyfpcode-debugadapter"/>
+      <Title Value="tyfpcode-designerhost"/>
       <ResourceType Value="res"/>
     </General>
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="389"/>
+      <RevisionNr Value="390"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode debug adapter" InternalName="tyfpcode-debugadapter" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-debugadapter.exe" ProductName="TyFPCode" ProductVersion="0.9.389.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode designer host" InternalName="tyfpcode-designerhost" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-designerhost.exe" ProductName="TyFPCode" ProductVersion="0.9.390.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>
@@ -24,11 +24,11 @@
         <CompilerOptions>
           <Version Value="11"/>
           <Target>
-            <Filename Value="../build/$(BuildMode)/bin/tyfpcode-debugadapter"/>
+            <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-designerhost"/>
           </Target>
           <SearchPaths>
-            <OtherUnitFiles Value="../src/debug"/>
-            <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-debugadapter"/>
+            <OtherUnitFiles Value="../../src/design"/>
+            <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-designerhost"/>
           </SearchPaths>
           <CodeGeneration>
             <SmartLinkUnit Value="True"/>
@@ -48,7 +48,7 @@
         </CompilerOptions>
       </Item>
       <SharedMatrixOptions Count="5">
-        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ProjPath)../build/$(BuildMode)/packages/$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
+        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ProjPath)../../build/$(BuildMode)/packages/$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
         <Item2 ID="TyFPCodePackageDebugInfo" Targets="-#project,*" Modes="Debug" Value="-gw3 -gl"/>
         <Item3 ID="TyFPCodeOwnPackageChecks" Targets="tyfpcode_*" Modes="Debug" Value="-Cr -Co -Ct"/>
         <Item4 ID="TyFPCodePackageSmartLink" Targets="-#project,*" Modes="Release" Value="-CX"/>
@@ -63,16 +63,25 @@
     </RunParams>
     <RequiredPackages>
       <Item>
+        <PackageName Value="atflatcontrols_package"/>
+      </Item>
+      <Item>
+        <PackageName Value="tycontrols"/>
+      </Item>
+      <Item>
+        <PackageName Value="LCL"/>
+      </Item>
+      <Item>
         <PackageName Value="FCL"/>
       </Item>
     </RequiredPackages>
     <Units>
       <Unit>
-        <Filename Value="tyfpcode.debugadapter.lpr"/>
+        <Filename Value="tyfpcode.designerhost.lpr"/>
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
-        <Filename Value="tyfpcode.debugadapter.engine.pas"/>
+        <Filename Value="tyfpcode.designerhost.engine.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
     </Units>
@@ -80,11 +89,11 @@
   <CompilerOptions>
     <Version Value="11"/>
     <Target>
-      <Filename Value="../build/$(BuildMode)/bin/tyfpcode-debugadapter"/>
+      <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-designerhost"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="../src/debug"/>
-      <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-debugadapter"/>
+      <OtherUnitFiles Value="../../src/design"/>
+      <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-designerhost"/>
     </SearchPaths>
     <CodeGeneration>
       <Checks>

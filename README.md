@@ -12,7 +12,7 @@ problems a real IDE meets are fed back into that library.
 
 Pre-release, Windows only, version line `0.9.x`. The project is working through the release
 ladder in
-[`docs/superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md`](docs/superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md):
+[`docs/specs/2026-10-27-tyfpcode-takeover-restructure-design.md`](docs/specs/2026-10-27-tyfpcode-takeover-restructure-design.md):
 first a base worth building on, then an IDE that builds and debugs itself, then usability,
 and only then a first public release. [`docs/status/current.md`](docs/status/current.md)
 says where the work stands today.
@@ -23,20 +23,20 @@ You need FPC 3.2.2 and Lazarus 4.4, on Windows for now, and these packages in yo
 prefer to install them; the Online Package Manager has all of them: **TyControls**, **ATSynEdit** and
 **BGRABitmap**, which brings EncConv and ATFlatControls with ATSynEdit.
 
-Then clone, open `tyfpcode.lpg` in Lazarus and build all, or open `app/tyfpcode.lpi` and press Run. The
+Then clone, open `tyfpcode.lpg` in Lazarus and build all, or open `ide/tyfpcode.lpi` and press Run. The
 first compile builds the LCL from source and takes a few minutes, and Lazarus asks you once per mode to
 confirm that the project overrides its packages' output directories. Each project has a Debug and a
 Release mode. They keep their own binaries in `build/Debug/bin` and `build/Release/bin` and their own
 compiled units, so switching mode recompiles nothing.
 
-Without the IDE, `lazbuild --bm=Release app/tyfpcode.lpi` does the same. `tools/` holds PowerShell
+Without the IDE, `lazbuild --bm=Release ide/tyfpcode.lpi` does the same. `tools/` holds PowerShell
 wrappers for the whole gate; [`docs/README.md`](docs/README.md) explains them. They are never required
 to build.
 
 ## Documents
 
 Start at [`docs/README.md`](docs/README.md). The product specification is
-[`docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md`](docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md).
+[`docs/specs/2026-08-21-tyfpcode-product-design.md`](docs/specs/2026-08-21-tyfpcode-product-design.md).
 Records from the `0.1.0` to `0.9.388` milestones are under [`docs/archive/`](docs/archive/README.md).
 
 ## License
@@ -54,4 +54,4 @@ their linking exception.
 
 The Pascal sources carry no per-file licence headers, because the house style admits no comments
 in Pascal sources. The grant above is therefore the authoritative statement for every file in
-`src/`, `app/` and `tests/`.
+`src/`, `ide/` and `tests/`.

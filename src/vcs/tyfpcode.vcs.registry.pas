@@ -14,6 +14,8 @@ const
   GitMissingText =
     'git.exe was not found, so repository status is unavailable';
 
+function GitSpawnArguments(const AArguments: array of string): TProcessArguments;
+
 type
   TTyGitRepository = class
   private
@@ -85,6 +87,16 @@ begin
     Result := '';
 end;
 
+function GitSpawnArguments(const AArguments: array of string): TProcessArguments;
+var
+  Index: Integer;
+begin
+  SetLength(Result, Length(AArguments) + 1);
+  Result[0] := '--no-optional-locks';
+  for Index := 0 to High(AArguments) do
+    Result[Index + 1] := AArguments[Index];
+end;
+
 function RunGitOnce(const AGitExecutable, ARoot: string;
   const AArguments: array of string; out AOutput: UTF8String;
   out AError: string): Boolean;
@@ -103,9 +115,7 @@ begin
   Session := TTyProcessTreeSession.Create;
   try
     Spec.Executable := AGitExecutable;
-    SetLength(Spec.Arguments, Length(AArguments));
-    for I := 0 to High(AArguments) do
-      Spec.Arguments[I] := AArguments[I];
+    Spec.Arguments := GitSpawnArguments(AArguments);
     Spec.WorkingDirectory := ARoot;
     Spec.MaxBufferedBytes := 0;
     Spec.KeepInputOpen := False;
