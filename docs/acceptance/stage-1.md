@@ -77,24 +77,21 @@ coverage, and each was checked by a script rather than by reading:
 
 ## Window pass
 
-**Not yet performed.** The implementer's desktop-control tooling admits only applications
-that were in the Start menu when the session began, so it could not drive a freshly built
-`tyfpcode.exe`. The integration suite drives `TMainForm` in-process, but that is exactly the
-evidence `CLAUDE.md` says a green gate is not. Stage 1 changed three things a person can
-see, and the pass covers those, on `build\bin\tyfpcode.exe` reporting `0.9.389.1`:
+**First pass, on `0.9.389.1`, by the customer:** steps 3 and 5 of the original five held; steps
+1, 2 and 4 did not, because the checklist was wrong. It opened a lone `.pas`, and Pascal analysis
+has always required a Project (F123). The defect that pass exposed, an end-to-end path nothing
+tested, is now pinned by `OpeningAProjectFillsTheOutlineFromTheRealWorker`, which also shows the
+frame works. That is still the in-process evidence `CLAUDE.md` says a green gate is not, so the
+three failed steps are repeated with the corrected premise on `build\bin\tyfpcode.exe`:
 
-1. Open `src\core\tyfpcode.core.document.pas`. The Outline tool window lists its types and
-   methods (the Outline is now a designer-authored frame).
-2. Double-click an Outline entry. The editor moves to that declaration.
-3. Open `tests\fixtures\broken\broken.lpr` (or any unit with an error) and Build. The Output
-   shows the compiler run and the diagnostic is listed; double-clicking it navigates to the
-   line (the output model moved from `src/core` to `src/build`).
-4. Rename `build\bin\tyfpcode-langworker.exe` aside, restart, and open a unit. The Outline
-   says the language capability is unavailable and why, and the Workbench keeps working
-   (F100). Restore the file afterwards.
-5. Close the Workbench. It exits without an error dialog.
+1. Open `tests\fixtures\lpi\build_modes.lpi`, then `tests\fixtures\lpi\helper.pas`. The Outline
+   lists `HelperValue` under `Outline - n symbols`.
+2. Double-click the `HelperValue` row. The editor moves to its declaration.
+3. Close the Workbench, rename `build\bin\tyfpcode-langworker.exe` aside, start it again and open
+   the same project; a restart does not restore the Project (F124). The Outline says
+   `Pascal analysis is unavailable` and why, and the Workbench keeps working. Restore the file.
 
-Stage 1 is accepted when these five hold; the merge to `main` waits for it.
+Stage 1 is accepted when these three hold; the merge to `main` waits for it.
 
 ## Review of the design
 
@@ -179,6 +176,10 @@ and absent for the user — and it means the version line overstates what a user
 Stage 2's method, "what breaks when you try", is the right one; this list is where trying
 should start.
 
+The window pass added two to that list: a restart restores Documents but not the Project (F124),
+and a lone file gets no Pascal navigation at all (F125). Self-hosting will meet both on its
+first day, so they lead Stage 2.
+
 ## Decisions for the customer
 
 - **D1 — tooling.** Replace the PowerShell tooling with Pascal scripts run by `instantfpc`,
@@ -200,6 +201,7 @@ should start.
 ## Not proved here
 
 - That a pristine **Lazarus installation** builds this tree; proved here only for a pristine
-  clone (F111). Pending the customer's reinstall.
+  clone (F111). Pending the customer's reinstall. As of 2026-11-05 `C:\lazarus` still holds the 145 rewritten
+  LCL units, dated 2026-10-27, so every run recorded here read that installation.
 - That the build runs on another machine. Stage 4's contributor on-ramp.
 - Behaviour under load: F120's two transient access-denied errors are recorded, not fixed.

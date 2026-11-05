@@ -27,7 +27,7 @@ an architectural one.
 
 ## Building it
 
-Windows, Windows PowerShell 5.1, FPC 3.2.2, Lazarus 4.8. `pwsh` is not required and must
+Windows, Windows PowerShell 5.1, FPC 3.2.2, Lazarus 4.4. `pwsh` is not required and must
 not become required.
 
 ```powershell

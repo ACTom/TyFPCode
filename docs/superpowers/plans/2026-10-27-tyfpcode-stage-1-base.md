@@ -13,7 +13,7 @@ one tool area proves the designer-authored frame pattern. Nothing here changes w
 product does, with one deliberate exception: Task 3 reconciles a contradiction the
 inherited suite already reports as two failures.
 
-**Tech Stack:** Object Pascal (FPC 3.2.2, `{$mode objfpc}{$H+}`), Lazarus 4.8 / `lazbuild`,
+**Tech Stack:** Object Pascal (FPC 3.2.2, `{$mode objfpc}{$H+}`), Lazarus 4.4 / `lazbuild`,
 FPCUnit, Windows PowerShell 5.1.
 
 **Spec:** `docs/superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md`

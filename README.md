@@ -19,7 +19,7 @@ says where the work stands today.
 
 ## Building
 
-Requirements: Windows, Windows PowerShell 5.1, FPC 3.2.2, Lazarus 4.8 with `lazbuild`, git,
+Requirements: Windows, Windows PowerShell 5.1, FPC 3.2.2, Lazarus 4.4 with `lazbuild`, git,
 and network access to GitHub for the first build.
 
 ```powershell
