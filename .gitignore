@@ -1,12 +1,9 @@
 .worktrees/
 .superpowers/
-.deps/
-.state/
 /build/
 lib/
 !tools/lib/
 /packages/*.pas
-/packagefiles.xml
 *.compiled
 *.lps
 *.o
@@ -20,7 +17,7 @@ lib/
 *.so
 *.dylib
 *.bak
-config/dependencies.local.json
 
 # acceptance fixtures build output
 samples/**/lib/
+backup/

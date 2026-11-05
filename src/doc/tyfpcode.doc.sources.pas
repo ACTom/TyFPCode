@@ -221,6 +221,7 @@ begin
     '" does not match the requested version "' + AWantedVersion + '".';
 end;
 
+{$PUSH}{$Q-}{$R-}
 function ContentHashOf(const AContent: string): string;
 const
   OffsetBasis: QWord = 14695981039346656037;
@@ -237,6 +238,7 @@ begin
   end;
   Result := LowerCase(IntToHex(Hash, 16));
 end;
+{$POP}
 
 function FindToken(const AText, AToken: string; AFrom: Integer): Integer;
 var

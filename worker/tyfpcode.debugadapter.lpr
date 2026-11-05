@@ -6,6 +6,8 @@ uses
   SysUtils, Classes,
   tyfpcode.debug.protocol, tyfpcode.debugadapter.engine;
 
+{$R *.res}
+
 function ArgumentValue(const AName: string): string;
 var
   Index: Integer;

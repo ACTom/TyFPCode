@@ -1,7 +1,7 @@
 {
     "schema":  "tyfpcode-license-manifest/v1",
-    "revision":  "16002bb65cc0d011a6b432483a4ddf4cc0a4218b",
-    "dependencyFingerprint":  "b43f987adb3d81314050df4d70885c1580e11d858a8caa6147f3af0c31046bc9",
+    "revision":  "cea1e112b612692fae979ff6a9d81291e9a62eb7",
+    "dependencyFingerprint":  "218242cd0d80ec132e583bf361f300a9f640d4af2be54674365f91b57675e3fd",
     "works":  [
                   {
                       "id":  "TyControls",

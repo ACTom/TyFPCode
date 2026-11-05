@@ -17,6 +17,8 @@ function FindOwnedComponent(AOwner: TComponent;
 function FindOwnedComponentOfClass(AOwner: TComponent;
   AClass: TComponentClass): TComponent;
 function CreateTestDirectory(const APrefix: string): string;
+function RepositoryRoot: string;
+function TestsDirectory: string;
 function FixtureSourcePath(const AName: string): string;
 function LazBuildFixturePath(const AName: string): string;
 function LpgFixturePath(const AName: string): string;
@@ -158,33 +160,55 @@ begin
     raise EInOutError.Create('Could not create the test directory ' + Result);
 end;
 
+function RepositoryRoot: string;
+var
+  Candidate: string;
+  Parent: string;
+begin
+  Candidate := ExtractFilePath(ExpandFileName(ParamStr(0)));
+  while not DirectoryExists(Candidate + 'tests' + PathDelim + 'fixtures') do
+  begin
+    Parent := ExtractFilePath(ExcludeTrailingPathDelimiter(Candidate));
+    if Parent = Candidate then
+      raise Exception.Create('the repository root was not found above ' +
+        ParamStr(0));
+    Candidate := Parent;
+  end;
+  Result := Candidate;
+end;
+
+function TestsDirectory: string;
+begin
+  Result := RepositoryRoot + 'tests' + PathDelim;
+end;
+
 function FixtureSourcePath(const AName: string): string;
 begin
-  Result := ExtractFilePath(ParamStr(0)) + 'fixtures' + PathDelim + AName +
+  Result := TestsDirectory + 'fixtures' + PathDelim + AName +
     PathDelim + AName + '.lpr';
 end;
 
 function LazBuildFixturePath(const AName: string): string;
 begin
-  Result := ExtractFilePath(ParamStr(0)) + 'fixtures' + PathDelim +
+  Result := TestsDirectory + 'fixtures' + PathDelim +
     'lazbuild' + PathDelim + AName;
 end;
 
 function LpgFixturePath(const AName: string): string;
 begin
-  Result := ExtractFilePath(ParamStr(0)) + 'fixtures' + PathDelim + 'lpg' +
+  Result := TestsDirectory + 'fixtures' + PathDelim + 'lpg' +
     PathDelim + AName;
 end;
 
 function LpkFixturePath(const AName: string): string;
 begin
-  Result := ExtractFilePath(ParamStr(0)) + 'fixtures' + PathDelim + 'lpk' +
+  Result := TestsDirectory + 'fixtures' + PathDelim + 'lpk' +
     PathDelim + AName;
 end;
 
 function LpiFixturePath(const AName: string): string;
 begin
-  Result := ExtractFilePath(ParamStr(0)) + 'fixtures' + PathDelim + 'lpi' +
+  Result := TestsDirectory + 'fixtures' + PathDelim + 'lpi' +
     PathDelim + AName;
 end;
 

@@ -83,8 +83,7 @@ const
 
 function WorkerBinaryPath: string;
 begin
-  Result := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..' + PathDelim +
-    'build' + PathDelim + 'bin' + PathDelim + WorkerBinaryName);
+  Result := ExtractFilePath(ParamStr(0)) + WorkerBinaryName;
 end;
 
 constructor TTyWorkerHarness.Create;
@@ -200,7 +199,7 @@ end;
 procedure TLangWorkerTests.SetUp;
 begin
   inherited SetUp;
-  FRoot := ExpandFileName(ExtractFilePath(ParamStr(0)) + 'fixtures' +
+  FRoot := ExpandFileName(TestsDirectory + 'fixtures' +
     PathDelim + 'lang' + PathDelim + 'refs');
   FHarness := TTyWorkerHarness.Create;
 end;

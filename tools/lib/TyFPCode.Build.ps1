@@ -3,17 +3,76 @@ function Get-TyFPCodeLazarusConfigPath {
         [Parameter(Mandatory)] [string] $RepoRoot
     )
 
-    $maximumLength = 120
     if (-not [string]::IsNullOrWhiteSpace($env:TYFPCODE_LAZARUS_CONFIG)) {
-        $configPath = $env:TYFPCODE_LAZARUS_CONFIG
+        return $env:TYFPCODE_LAZARUS_CONFIG
     }
-    else {
-        $configPath = Join-Path $RepoRoot 'build/lazarus-config'
+    return (Join-Path $RepoRoot 'build/lazarus-config')
+}
+
+function Assert-TyFPCodeCheckoutDepth {
+    param(
+        [Parameter(Mandatory)] [string] $RepoRoot
+    )
+
+    $maximumLength = 110
+    if ($RepoRoot.Length -gt $maximumLength) {
+        throw ('The checkout path is too deep for FPC 3.2.2 ({0} characters, at most {1}): {2}. Its internal linker cannot open object files whose directory and unit name together exceed about 240 characters, and packages compile about 65 characters below the checkout. Clone somewhere shorter.' -f $RepoRoot.Length, $maximumLength, $RepoRoot)
     }
-    if ($configPath.Length -gt $maximumLength) {
-        throw ('The Lazarus configuration path is too deep for FPC 3.2.2 ({0} characters, at most {1}): {2}. Its internal linker cannot open object files whose directory and unit name together exceed about 240 characters. Set TYFPCODE_LAZARUS_CONFIG to a shorter directory, for example D:\Conf\TyFPCode.' -f $configPath.Length, $maximumLength, $configPath)
+}
+
+function Assert-TyFPCodeSubmodulesPresent {
+    param(
+        [Parameter(Mandatory)] [string] $RepoRoot
+    )
+
+    $probePath = Join-Path $RepoRoot 'deps/tycontrols/tycontrols.lpk'
+    if (-not (Test-Path -LiteralPath $probePath -PathType Leaf)) {
+        throw "The tools build against the pinned dependencies, which are not checked out: $probePath is missing. Run: git submodule update --init"
     }
-    return $configPath
+}
+
+function Register-TyFPCodePinnedDependencies {
+    param(
+        [Parameter(Mandatory)] [string] $LazBuild,
+        [Parameter(Mandatory)] [string] $RepoRoot,
+        [Parameter(Mandatory)] [string] $ConfigPath
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($env:TYFPCODE_LAZARUS_CONFIG)) {
+        return
+    }
+    Assert-TyFPCodeSubmodulesPresent -RepoRoot $RepoRoot
+    New-Item -ItemType Directory -Force $ConfigPath | Out-Null
+    $linksPath = Join-Path $ConfigPath 'packagefiles.xml'
+    $registeredLinks = ''
+    if (Test-Path -LiteralPath $linksPath -PathType Leaf) {
+        $registeredLinks = Get-Content -Raw -LiteralPath $linksPath
+    }
+    $pinnedPackages = [ordered]@{
+        encconv_package = 'deps/encconv/encconv/encconv_package.lpk'
+        BGRABitmapPack = 'deps/bgrabitmap/bgrabitmap/bgrabitmappack.lpk'
+        atflatcontrols_package = 'deps/atflatcontrols/atflatcontrols/atflatcontrols_package.lpk'
+        atsynedit_package = 'deps/atsynedit/atsynedit/atsynedit_package.lpk'
+        tycontrols = 'deps/tycontrols/tycontrols.lpk'
+    }
+    foreach ($packageName in $pinnedPackages.Keys) {
+        if ($registeredLinks -match [regex]::Escape('"' + $packageName + '"')) {
+            continue
+        }
+        $packagePath = Join-Path $RepoRoot $pinnedPackages[$packageName]
+        $previousErrorAction = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            & $LazBuild "--pcp=$ConfigPath" '--add-package-link' $packagePath 2>&1 | Out-Null
+            $linkExitCode = $LASTEXITCODE
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorAction
+        }
+        if ($linkExitCode -ne 0) {
+            throw "Package link failed: $packageName"
+        }
+    }
 }
 
 function Get-TyFPCodeRecordedTestCount {
@@ -26,7 +85,7 @@ function Get-TyFPCodeRecordedTestCount {
     }
     $recordedCount = -1
     foreach ($statusLine in (Get-Content -LiteralPath $StatusPath)) {
-        if ($statusLine -match '^Test count: (\d+)$') {
+        if ($statusLine -match '^Test count:\s*(\d+)\s*$') {
             $recordedCount = [int]$Matches[1]
         }
     }
@@ -34,6 +93,71 @@ function Get-TyFPCodeRecordedTestCount {
         throw "the status document carries no 'Test count: <n>' line: $StatusPath"
     }
     return $recordedCount
+}
+
+function Get-TyFPCodeProjectVersion {
+    param(
+        [Parameter(Mandatory)] [string] $ProjectPath
+    )
+
+    if (-not (Test-Path -LiteralPath $ProjectPath -PathType Leaf)) {
+        throw "the project file is missing: $ProjectPath"
+    }
+    [xml]$projectDocument = Get-Content -Raw -LiteralPath $ProjectPath
+    $versionInfo = $projectDocument.CONFIG.ProjectOptions.VersionInfo
+    if ($null -eq $versionInfo) {
+        throw "the project file declares no version: $ProjectPath"
+    }
+    $fields = foreach ($fieldName in 'MajorVersionNr', 'MinorVersionNr', 'RevisionNr', 'BuildNr') {
+        $fieldNode = $versionInfo.SelectSingleNode($fieldName)
+        if ($null -eq $fieldNode) { '0' } else { $fieldNode.GetAttribute('Value') }
+    }
+    return ($fields -join '.')
+}
+
+function Get-TyFPCodeGitRevision {
+    param(
+        [Parameter(Mandatory)] [string] $RepoRoot
+    )
+
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $revision = & git -C $RepoRoot rev-parse HEAD 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            return ''
+        }
+        return ([string]$revision).Trim()
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
+}
+
+function Get-TyFPCodeDependencyFingerprint {
+    param(
+        [Parameter(Mandatory)] [string] $RepoRoot
+    )
+
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $pinLines = & git -C $RepoRoot ls-tree HEAD deps/ 2>$null
+        if (($LASTEXITCODE -ne 0) -or ($null -eq $pinLines)) {
+            return ''
+        }
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
+    $pinBytes = [System.Text.Encoding]::UTF8.GetBytes(($pinLines -join "`n"))
+    $hasher = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return (($hasher.ComputeHash($pinBytes) | ForEach-Object { $_.ToString('x2') }) -join '')
+    }
+    finally {
+        $hasher.Dispose()
+    }
 }
 
 function Clear-TyFPCodeVersionUnitCache {
@@ -55,35 +179,16 @@ function Clear-TyFPCodeVersionUnitCache {
     return $removedPaths
 }
 
-function Get-TyFPCodeRequiredWorkerBinaryName {
-    return @('tyfpcode-langworker.exe', 'tyfpcode-docworker.exe')
-}
-
-function Copy-TyFPCodeWorkerBinaries {
-    param(
-        [Parameter(Mandatory)] [string] $BinDirectory,
-        [Parameter(Mandatory)] [string] $DestinationDirectory
+function Get-TyFPCodeApplicationProject {
+    return @(
+        'app/tyfpcode.lpi',
+        'worker/tyfpcode.langworker.lpi',
+        'worker/tyfpcode.docworker.lpi',
+        'worker/tyfpcode.designerhost.lpi',
+        'worker/tyfpcode.debugadapter.lpi',
+        'worker/tyfpcode.testadapter.lpi',
+        'worker/tyfpcode.diagcollector.lpi',
+        'worker/tyfpcode.extdemo.lpi',
+        'worker/tyfpcode.cli.lpi'
     )
-
-    $requiredNames = Get-TyFPCodeRequiredWorkerBinaryName
-    $sourcePaths = [ordered]@{}
-    foreach ($requiredName in $requiredNames) {
-        $sourcePath = Join-Path $BinDirectory $requiredName
-        if (-not (Test-Path -LiteralPath $sourcePath -PathType Leaf)) {
-            throw "worker binary is missing: $sourcePath"
-        }
-        $sourcePaths[$requiredName] = $sourcePath
-    }
-
-    if (-not (Test-Path -LiteralPath $DestinationDirectory -PathType Container)) {
-        New-Item -ItemType Directory -Force $DestinationDirectory | Out-Null
-    }
-
-    $copiedNames = @()
-    foreach ($requiredName in $requiredNames) {
-        $destinationPath = Join-Path $DestinationDirectory $requiredName
-        Copy-Item -LiteralPath $sourcePaths[$requiredName] -Destination $destinationPath -Force
-        $copiedNames += $requiredName
-    }
-    return $copiedNames
 }

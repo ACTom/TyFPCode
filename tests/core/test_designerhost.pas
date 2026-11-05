@@ -47,14 +47,16 @@ type
 
 implementation
 
+uses
+  test_support;
+
 const
   BaseProfileKey = 'm19profile/v1|os=win64|cpu=x86_64|widgetset=win32|fpc=3.2.2|lazarus=4.8|pkgs=tycontrols@9bb358fd62488a14aefbf9c4bad59e2f12e45ed4|opts=-MObjFPC -Scghi -O1 -gw3 -gl -l -vewnhibq -dLCL -dLCLwin32';
   HostReplyTimeoutMs = QWord(30000);
 
 function TDesignerHostTests.DesignerHostBinaryPath: string;
 begin
-  Result := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..' + PathDelim +
-    'build' + PathDelim + 'bin' + PathDelim + 'tyfpcode-designerhost.exe');
+  Result := ExtractFilePath(ParamStr(0)) + 'tyfpcode-designerhost.exe';
 end;
 
 function TDesignerHostTests.M19Lfm: string;

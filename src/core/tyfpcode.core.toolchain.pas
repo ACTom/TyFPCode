@@ -254,6 +254,7 @@ begin
   Result := (Id <> '') and (Fingerprint <> '') and Compiler.IsValid;
 end;
 
+{$PUSH}{$Q-}{$R-}
 function Fnv1a64(const AText: string): QWord;
 var
   I: Integer;
@@ -265,6 +266,7 @@ begin
     Result := Result * Fnv1aPrime;
   end;
 end;
+{$POP}
 
 function VersionField(const AValue: string; AIndex: Integer): Int64;
 var

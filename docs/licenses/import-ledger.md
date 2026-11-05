@@ -3,7 +3,7 @@
 Zero-import statement: no Lazarus IDE source file has been imported into
 this repository in any row from 0.1.0 through 1.0.0. Reuse stays at the
 dependency level through the five pinned works named in
-config/dependencies.lock.json, each consumed as a linked package, never
+.gitmodules, each consumed as a linked package, never
 as copied source.
 
 Verification method: the 1.0.0 gate asserts this file exists and names

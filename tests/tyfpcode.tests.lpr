@@ -8,6 +8,7 @@ uses
   Classes, SysUtils, Windows, Process,
   consoletestrunner,
   test_support,
+  test_version,
   test_mainform_support,
   test_document,
   test_editor_binding,
@@ -167,6 +168,8 @@ uses
   test_presentation,
   test_mainform_toolwindow,
   test_mainform_terminallinks;
+
+{$R *.res}
 const
   FakeFpcMarkerFileName = 'tyfpcode-fake-fpc.marker';
 

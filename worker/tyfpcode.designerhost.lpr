@@ -6,6 +6,8 @@ uses
   Interfaces, Forms, SysUtils, Classes,
   tyfpcode.design.protocol, tyfpcode.designerhost.engine;
 
+{$R *.res}
+
 function HasFlag(const AName: string): Boolean;
 var
   Index: Integer;

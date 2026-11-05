@@ -5308,13 +5308,14 @@ Major.Minor.Patch.Build
 - `Major` remains `0` until the first stable release satisfying the approved professional product requirements.
 - While `Major = 0`, `Minor` increases only for a particularly significant capability or architecture change.
 - Ordinary features, compatible improvements, and fixes increase `Patch`.
-- A round that changes no product code does not increase `Patch`. Adding only tests, documents, or build tooling leaves the line where it is and is carried by `Build` alone.
-- `Build` is the monotonically increasing compile count for the current `Major.Minor.Patch` line. A build identity is allocated before compilation, so a failed attempt is not silently reused.
-- Changing Major, Minor, or Patch resets Build to `0`; the first produced binary on that line is normally Build `1`.
-- The initial source baseline is `0.1.0.0`; the first produced application binary is expected to be `0.1.0.1`.
+- A round that changes no product code does not increase `Patch`. Adding only tests, documents, or build tooling leaves the version where it is.
+- The four fields are declared in the Lazarus project files, which are their only source.
+- `Build` identifies a cut Artifact. It is raised in the project files when an Artifact is cut and is `0` until then; compiling does not change it, and an ordinary development build therefore reports Build `0`.
+- Changing Major, Minor, or Patch resets Build to `0`.
+- The initial source baseline is `0.1.0.0`.
 - The first complete stable release is `1.0.0.0`.
 
-Local builds may maintain a checkout-local counter, while official builds use a persistent release counter. Every binary also records its Git revision and dependency fingerprints so equal local Build fields cannot be mistaken for identical Artifacts.
+Release tooling records the Git revision and dependency fingerprints in every binary it produces. A build made directly in the IDE reports them as `unknown`, so it cannot be mistaken for a cut Artifact.
 
 ### 36.8 Versioned milestone policy
 

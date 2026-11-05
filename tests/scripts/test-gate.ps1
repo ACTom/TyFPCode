@@ -51,12 +51,12 @@ try {
     if ($gateText -match '0\.9\.388') {
         throw 'The gate must carry no hard-coded version line.'
     }
-    foreach ($requiredSuite in 'test-version.ps1', 'test-bootstrap.ps1', 'test-build.ps1', 'test-gate.ps1') {
+    foreach ($requiredSuite in 'test-build.ps1', 'test-gate.ps1') {
         if ($gateText -notmatch [regex]::Escape($requiredSuite)) {
             throw "The gate must run the script suite: $requiredSuite"
         }
     }
-    if ($gateText -notmatch [regex]::Escape("'--bm=Release'")) {
+    if ($gateText -notmatch [regex]::Escape('-BuildMode Release')) {
         throw 'The gate must build the release mode.'
     }
     if ($gateText -notmatch [regex]::Escape('docs/status/current.md')) {

@@ -300,7 +300,7 @@ begin
   AssertEquals('unresolved names itself', 'Unresolved',
     DesignerSessionStateName(dssUnresolved));
   for First := Low(TTyDesignerSessionState) to
-    High(TTyDesignerSessionState) do
+    Pred(High(TTyDesignerSessionState)) do
     for Second := Succ(First) to High(TTyDesignerSessionState) do
       AssertTrue('every state name is distinct',
         DesignerSessionStateName(First) <>

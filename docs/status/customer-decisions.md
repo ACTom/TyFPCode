@@ -93,7 +93,7 @@ silently drops it would remove one of the two paths. Any fork of a modified-LGPL
 
 **Mechanical consequences in this repository, to be applied when the first fork happens.**
 
-1. `config/dependencies.lock.json` — the `url` and `revision` move to the fork.
+1. `.gitmodules` and the submodule pin under `deps/` — the `url` and `revision` move to the fork.
 2. `NOTICE.md` — the upstream row gains the fork's URL, and the "modifies none of these
    libraries" sentence must be rewritten for the works that are forked.
 3. `CLAUDE.md` — the read-only-inputs rule gains the fork exception.

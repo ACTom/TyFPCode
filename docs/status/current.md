@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version line: `0.9.389`
-Test count: 3110
+Version: declared in the project files, currently `0.9.389.0`
+Test count: 3114
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -17,7 +17,8 @@ the release ladder in
 [`2026-10-27-tyfpcode-takeover-restructure-design.md`](../superpowers/specs/2026-10-27-tyfpcode-takeover-restructure-design.md).
 Stage 1's plan is
 [`2026-10-27-tyfpcode-stage-1-base.md`](../superpowers/plans/2026-10-27-tyfpcode-stage-1-base.md).
-Stage 2 needs its own dated plan before any work starts; its first inputs, and three open
+[`2026-11-05-tyfpcode-lazarus-native.md`](../superpowers/plans/2026-11-05-tyfpcode-lazarus-native.md) extended
+it: the project now builds in Lazarus with no script. Stage 2 needs its own dated plan before any work starts; its first inputs, and three open
 customer decisions (D1 tooling, D2 i18n mechanism, D3 suite speed), are in that acceptance record.
 
 | Stage | Ends when | Judged by |
@@ -41,7 +42,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F103 | The suite asserted both that opening a `.lpi` opens no Document and that it opens the main unit. Reconciled in favour of the main unit. | Task 3 |
 | F104 | Task 1 broke `tests/scripts/test-version.ps1` and nothing caught it for two tasks, because the three PowerShell suites are wired into nothing. **Fixed**, and the Stage 1 gate now runs all three. | Task 4a |
 | F105 | `src/app` and `src/ui` depended on each other, so no package boundary could separate them. The cause was three seam interfaces sharing a unit with their LCL implementations. **Fixed** by moving the interfaces and view classes into `src/core`. One of the three, the output view, parses compiler diagnostics and so made `src/core` depend on `src/build` for the first time — see F117. | Task 4b |
-| F106 | A Lazarus package cannot vary by build mode: `$(BuildMode)` resolves inside a `.lpk`, but to the constant `default`. Package units are therefore compiled once, with the packages' own settings, which since F111 name no debug format. The Release executable still carries no debug info, but package code is not optimised. **Deferred to Stage 4.** | Task 5 |
+| F106 | A Lazarus package cannot vary by build mode: `$(BuildMode)` resolves inside a `.lpk`, but to the constant `default`. **Fixed** from the other side: the project's build matrix does see the mode, and sets each package's output directory and options per mode. Release package code is now optimised. | Task 5 |
 | F107 | Moving `tyfpcode.core.version` into `tyfpcode_core` broke version stamping: `lazbuild` does not rebuild a package because an include file it consumes changed, so the application relinked and still reported the previous build's version, git revision and dependency fingerprint. Silent — the binary looked fine. Caught by the gate's own stamp assertion on its first run. **Fixed** by `Clear-TyFPCodeVersionUnitCache`, which removes both the compiled unit and `tyfpcode_core.compiled`; removing only the unit makes `lazbuild` skip the package and the unit then cannot be found at all. Called from `tools/build.ps1` immediately after the version is allocated. | Task 6 |
 | F108 | A large share of the gate's assertions read a **named source file** and match a **token** in it, so any move of a declaration breaks the gate for reasons unrelated to behaviour. Task 4b's seam move broke two. The padding mirrored itself: **776 of the gate's assertions existed only to name one padded test method each** (`the <x> case never ran: <MethodName>`), matched against the **runner's output**, so collapsing 801 methods broke 776 assertions at once. They were replaced by two assertions that the collapsed cases ran plus a row-count floor on the tables, because the named cases genuinely no longer exist as separate tests. The coupling is still structural for the rest: every later refactor pays this tax, and an assertion repointed rather than rethought is evidence that a token survived, not that behaviour did. **Open**, recorded rather than fixed. | Tasks 6, 7 |
 | F114 | FPC 3.2.2's internal linker cannot open an object file once its directory and unit name together pass about 240 characters, and says only `Can't open object file`. A clone 150 characters deep failed this way on a stranger's-path run. **Fixed** by refusing a Lazarus configuration path over 120 characters before anything compiles; see the section below. | Stage exit |
@@ -57,6 +58,11 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F124 | The session restores Documents and never a Project: `tyfpcode.core.session` does not name one. After a restart the main unit's tab is back and the Outline says `Open a Lazarus project before using Pascal navigation.` Inherited. **Open**, a Stage 2 item: self-hosting restarts constantly. | Found by the window pass |
 | F125 | A lone Pascal file gets no Outline, completion, definition or references. Lazarus offers those without a project, so this sits under the anti-goal. The refusal text is also cut off by the narrow panel, and every tool window repeats its own title in a second header (`Outline` over `Outline`). Inherited. **Open**: the first for Stage 2, the rest for Stage 3. | Found by the window pass |
 | F126 | The README, the documents index and the Stage 1 plan said Lazarus 4.8; `lazbuild --version` on the only machine that has ever built this says 4.4. **Fixed**: 4.4 is what the evidence covers. | Found by the window pass |
+| F127 | The project could not be built without its scripts: a fresh clone gave `Broken dependency: tyfpcode_core` under plain `lazbuild`, because every dependency and the generated version include came from PowerShell. The customer asked for Lazarus idiom on the first day, and Stage 1 kept the scripts. **Fixed**: own packages through `DefaultFilename`, external ones by name, the version in the project files (SCR-8), `.lpg`, and thin wrappers. See `2026-11-05-tyfpcode-lazarus-native.md`. | Customer review |
+| F128 | Debug and Release shared package output, so changing mode rebuilt everything. **Fixed** with a per-mode build matrix: Debug, Release, Debug recompiles only the program file on the way back. | Customer review |
+| F129 | FPC 3.2.2 raises internal error 2012081306 on `tyControls.AdvanceChart.MarkerView.pas(3114)` at `-O2` and above, found the first time package code was actually optimised. `tycontrols` stays at `-O1` in Release; filed in `tycontrols-requests.md`. **Open**. | Release mode |
+| F130 | The placeholder icon stored every size as PNG, which the Windows resource compiler and Explorer accept and the LCL does not: it reads a PNG below 256 pixels as a bitmap header and raises `Bitmap with unknown compression (268435456)`, the bytes of the PNG width. Project Options failed on it, found by the customer in the real IDE. Only the IDE and the LCL showed it; `lazbuild` embeds the file untouched. **Fixed**: bitmaps below 256, PNG at 256, pinned by `TheApplicationIconLoadsInTheLcl`, red before and green after with only the file changed. | Customer, in the IDE |
+| F131 | Opening the project in the IDE showed three things only the IDE reveals. Session state (open tabs, jump history, the active mode) went into the tracked `.lpi`, because Lazarus defaults to that; every project now sets `SessionStorage=InProjectDir`, so it goes to the ignored `.lps`. The IDE also omits fields equal to their default, which `test_version` had assumed were present, and it asked for DWARF 3, which F111 had forbidden only because the stock LCL carries no debug info; the LCL is now compiled here, so every project and package uses it. All ten project files now match what the IDE writes, so opening one produces no diff. | Customer, in the IDE |
 
 ## F109 — the integration suite assumed a flat Workbench
 
@@ -151,7 +157,7 @@ release gates resolve dependencies from the **lock**, never from a developer ove
 
 ## F112 — the licence fingerprint could never be portable
 
-The licence manifest records a SHA-256 of `config/dependencies.lock.json`, and the gate
+The licence manifest recorded a SHA-256 of `config/dependencies.lock.json` (since retired for the submodule pins), and the gate
 compares it on every run. Under default text handling the same tracked file hashes
 `b43f987a…` in this checkout and `687bc128…` in a fresh clone, because one holds LF and
 the other CRLF. The assertion therefore could not pass anywhere except the machine that

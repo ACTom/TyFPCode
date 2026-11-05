@@ -41,6 +41,7 @@ const
   Fnv1aOffsetBasis = QWord($CBF29CE484222325);
   Fnv1aPrime = QWord($00000100000001B3);
 
+{$PUSH}{$Q-}{$R-}
 function Fnv1a64(const AText: string): QWord;
 var
   I: Integer;
@@ -52,6 +53,7 @@ begin
     Result := Result * Fnv1aPrime;
   end;
 end;
+{$POP}
 
 function WorkspaceIdForRoot(const ARoot: string): string;
 var

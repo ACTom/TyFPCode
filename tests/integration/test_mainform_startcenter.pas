@@ -5,7 +5,7 @@ unit test_mainform_startcenter;
 interface
 
 uses
-  Classes, SysUtils, Controls, StdCtrls, Menus, fpcunit, testregistry,
+  Classes, SysUtils, Controls, Graphics, StdCtrls, Menus, fpcunit, testregistry,
   ATSynEdit, tyControls.Memo, tyControls.PageControl,
   tyfpcode.app.controller, tyfpcode.core.buildcontext, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.core.workspaceedit,
@@ -45,6 +45,7 @@ type
     procedure OpeningAProjectShowsItsMainUnit;
     procedure OpeningAProjectFillsTheProjectExplorer;
     procedure OpeningAProjectFillsTheOutlineFromTheRealWorker;
+    procedure TheApplicationIconLoadsInTheLcl;
     procedure OpeningAGroupShowsItsTargetsWithoutOpeningDocuments;
     procedure OpeningAPackageShowsItsFilesWithoutOpeningDocuments;
     procedure SelectingABuildModeSwitchesTheActiveConfiguration;
@@ -397,6 +398,26 @@ begin
   AssertTrue('activating the row must reach the declaration, caret at ' +
     IntToStr(Editor.Carets[0].PosY),
     (Editor.Carets[0].PosY = 6) or (Editor.Carets[0].PosY = 10));
+end;
+
+procedure TMainFormStartCenterTests.TheApplicationIconLoadsInTheLcl;
+var
+  Icon: TIcon;
+  ImageIndex: Integer;
+begin
+  Icon := TIcon.Create;
+  try
+    Icon.LoadFromFile(RepositoryRoot + 'app' + PathDelim + 'tyfpcode.ico');
+    AssertTrue('the icon carries several sizes', Icon.Count >= 4);
+    for ImageIndex := 0 to Icon.Count - 1 do
+    begin
+      Icon.Current := ImageIndex;
+      AssertTrue('every size has a width', Icon.Width > 0);
+      AssertTrue('every size decodes to a handle', Icon.Handle <> 0);
+    end;
+  finally
+    Icon.Free;
+  end;
 end;
 
 procedure TMainFormStartCenterTests.OpeningAGroupShowsItsTargetsWithoutOpeningDocuments;
