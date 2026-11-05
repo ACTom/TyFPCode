@@ -50,6 +50,9 @@ type
 
 implementation
 
+uses
+  test_support;
+
 const
   DeclPath = 'D:\work\refs\refs_target.pas';
   OtherPath = 'D:\work\other\other_unit.pas';
@@ -178,8 +181,7 @@ end;
 
 function TApiExplorerTests.ExplorerSourcePath: string;
 begin
-  Result := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..' +
-    PathDelim + 'src' + PathDelim + 'doc' + PathDelim +
+  Result := ExpandFileName(RepositoryRoot + 'src' + PathDelim + 'doc' + PathDelim +
     'tyfpcode.doc.explorer.pas');
 end;
 

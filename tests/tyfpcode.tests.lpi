@@ -10,23 +10,102 @@
       <Title Value="TyFPCodeTests"/>
       <ResourceType Value="res"/>
     </General>
-    <BuildModes Count="1">
+    <VersionInfo>
+      <UseVersionInfo Value="True"/>
+      <MajorVersionNr Value="0"/>
+      <MinorVersionNr Value="9"/>
+      <RevisionNr Value="389"/>
+      <BuildNr Value="0"/>
+      <Language Value="0409"/>
+      <CharSet Value="04B0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode test suite" InternalName="tyfpcode.tests" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode.tests.exe" ProductName="TyFPCode" ProductVersion="0.9.389.0"/>
+    </VersionInfo>
+    <BuildModes Count="2">
       <Item1 Name="Debug" Default="True"/>
-      <SharedMatrixOptions Count="1">
-        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ConfDir)/lib/$(FPCVer)-$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
+      <Item2 Name="Release">
+        <CompilerOptions>
+          <Version Value="11"/>
+          <Target>
+            <Filename Value="../build/$(BuildMode)/bin/tyfpcode.tests"/>
+          </Target>
+          <SearchPaths>
+            <OtherUnitFiles Value="core;support;integration;../app/ui;../worker"/>
+            <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode.tests"/>
+          </SearchPaths>
+          <Parsing>
+            <SyntaxOptions>
+              <SyntaxMode Value="ObjFPC"/>
+            </SyntaxOptions>
+          </Parsing>
+          <CodeGeneration>
+            <SmartLinkUnit Value="True"/>
+            <Optimizations>
+              <OptimizationLevel Value="3"/>
+            </Optimizations>
+          </CodeGeneration>
+          <Linking>
+            <Debugging>
+              <GenerateDebugInfo Value="False"/>
+              <DebugInfoType Value="dsAuto"/>
+              <UseLineInfoUnit Value="False"/>
+              <StripSymbols Value="True"/>
+            </Debugging>
+            <LinkSmart Value="True"/>
+          </Linking>
+        </CompilerOptions>
+      </Item2>
+      <SharedMatrixOptions Count="5">
+        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ProjPath)../build/$(BuildMode)/packages/$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
+        <Item2 ID="TyFPCodePackageDebugInfo" Targets="-#project,*" Modes="Debug" Type="Custom" Value="-gl"/>
+        <Item3 ID="TyFPCodeOwnPackageChecks" Targets="tyfpcode_*" Modes="Debug" Type="Custom" Value="-Cr -Co -Ct"/>
+        <Item4 ID="TyFPCodePackageSmartLink" Targets="-#project,*" Modes="Release" Type="Custom" Value="-CX"/>
+        <Item5 ID="TyFPCodePackageOptimize" Targets="-#project,-tycontrols,*" Modes="Release" Type="Custom" Value="-O2"/>
       </SharedMatrixOptions>
     </BuildModes>
-    <RequiredPackages Count="8">
-      <Item1><PackageName Value="tyfpcode_core"/></Item1>
-      <Item2><PackageName Value="tyfpcode_app"/></Item2>
-      <Item3><PackageName Value="tyfpcode_ui"/></Item3>
-      <Item4><PackageName Value="atsynedit_package"/></Item4>
-      <Item5><PackageName Value="tycontrols"/></Item5>
-      <Item6><PackageName Value="LCL"/></Item6>
-      <Item7><PackageName Value="FCL"/></Item7>
-      <Item8><PackageName Value="fpcunitconsolerunner"/></Item8>
+    <RequiredPackages Count="11">
+      <Item1>
+        <PackageName Value="BGRABitmapPack"/>
+        <DefaultFilename Value="../deps/bgrabitmap/bgrabitmap/bgrabitmappack.lpk"/>
+      </Item1>
+      <Item2>
+        <PackageName Value="encconv_package"/>
+        <DefaultFilename Value="../deps/encconv/encconv/encconv_package.lpk"/>
+      </Item2>
+      <Item3>
+        <PackageName Value="atflatcontrols_package"/>
+        <DefaultFilename Value="../deps/atflatcontrols/atflatcontrols/atflatcontrols_package.lpk"/>
+      </Item3>
+      <Item4>
+        <PackageName Value="atsynedit_package"/>
+        <DefaultFilename Value="../deps/atsynedit/atsynedit/atsynedit_package.lpk"/>
+      </Item4>
+      <Item5>
+        <PackageName Value="tycontrols"/>
+        <DefaultFilename Value="../deps/tycontrols/tycontrols.lpk"/>
+      </Item5>
+      <Item6>
+        <PackageName Value="tyfpcode_core"/>
+        <DefaultFilename Value="../packages/tyfpcode_core.lpk"/>
+      </Item6>
+      <Item7>
+        <PackageName Value="tyfpcode_app"/>
+        <DefaultFilename Value="../packages/tyfpcode_app.lpk"/>
+      </Item7>
+      <Item8>
+        <PackageName Value="tyfpcode_ui"/>
+        <DefaultFilename Value="../packages/tyfpcode_ui.lpk"/>
+      </Item8>
+      <Item9>
+        <PackageName Value="LCL"/>
+      </Item9>
+      <Item10>
+        <PackageName Value="FCL"/>
+      </Item10>
+      <Item11>
+        <PackageName Value="fpcunitconsolerunner"/>
+      </Item11>
     </RequiredPackages>
-    <Units Count="161">
+    <Units Count="162">
       <Unit0>
         <Filename Value="tyfpcode.tests.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -831,21 +910,34 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="test_mainform_terminallinks"/>
       </Unit160>
+      <Unit161>
+        <Filename Value="core/test_version.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="test_version"/>
+      </Unit161>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
     <Version Value="11"/>
     <Target>
-      <Filename Value="tyfpcode.tests"/>
+      <Filename Value="../build/$(BuildMode)/bin/tyfpcode.tests"/>
     </Target>
     <SearchPaths>
-      <IncludeFiles Value="../build/generated"/>
       <OtherUnitFiles Value="core;support;integration;../app/ui;../worker"/>
-      <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/tests"/>
+      <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode.tests"/>
     </SearchPaths>
-    <SyntaxOptions>
-      <SyntaxMode Value="ObjFPC"/>
-    </SyntaxOptions>
+    <Parsing>
+      <SyntaxOptions>
+        <SyntaxMode Value="ObjFPC"/>
+      </SyntaxOptions>
+    </Parsing>
+    <CodeGeneration>
+      <Checks>
+        <RangeChecks Value="True"/>
+        <OverflowChecks Value="True"/>
+        <StackChecks Value="True"/>
+      </Checks>
+    </CodeGeneration>
     <Linking>
       <Debugging>
         <DebugInfoType Value="dsAuto"/>

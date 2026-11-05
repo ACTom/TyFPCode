@@ -6,6 +6,8 @@ uses
   SysUtils, Classes,
   tyfpcode.cli.engine;
 
+{$R *.res}
+
 var
   Engine: TTyCliEngine;
   Human, Json: string;

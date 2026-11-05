@@ -159,8 +159,7 @@ end;
 
 function TFpdocTests.FpdocSourcePath: string;
 begin
-  Result := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..' +
-    PathDelim + 'src' + PathDelim + 'doc' + PathDelim +
+  Result := ExpandFileName(RepositoryRoot + 'src' + PathDelim + 'doc' + PathDelim +
     'tyfpcode.doc.fpdoc.pas');
 end;
 

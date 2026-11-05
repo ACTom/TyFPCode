@@ -4,7 +4,7 @@ Owner of this file: TyFPCode. Each row is a request to the TyControls
 maintainer, grounded in one normative spec section. Status values:
 `requested` (filed here, not yet acknowledged), `accepted` (maintainer
 agreed, link the TyControls change), `delivered` (usable from a pinned
-TyControls revision named in `config/dependencies.lock.json`).
+TyControls revision pinned by the `deps/tycontrols` submodule).
 
 The split below is normative spec, not a suggestion: generic presentation
 controls live in TyControls as a reusable UI library; IDE architecture
@@ -54,6 +54,15 @@ TyFPCode and is never requested here. Reference: product spec 24.6.
 - Unblocks: terminal graduating from readable console output to a real
   terminal view; no milestone claims it before this control exists.
 - Status: `requested`.
+
+## Compiler defect met in TyControls
+
+`source/tyControls.AdvanceChart.MarkerView.pas(3114,10)` at revision `34903c0b` raises
+`Fatal: Internal error 2012081306` in FPC 3.2.2 at `-O2` and above; `-O1` compiles it. Switching off
+register variables, stack frames, the peephole optimiser, uncertain optimisations or tail recursion
+individually does not help. TyFPCode's Release mode therefore keeps `tycontrols` at the package's own
+`-O1` while optimising every other package at `-O2`. Status: `requested`: a TyControls consumer who
+builds at `-O2` cannot compile this unit.
 
 ## Non-requests (staying in TyFPCode, listed so they are not filed twice)
 

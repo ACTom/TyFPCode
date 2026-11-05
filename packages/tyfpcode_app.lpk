@@ -4,7 +4,7 @@
     <PathDelim Value="\"/>
     <Name Value="tyfpcode_app"/>
     <Type Value="RunTimeOnly"/>
-    <Author Value="TyFPCode"/>
+    <Author Value="TyFPCode contributors"/>
     <CompilerOptions>
       <Version Value="11"/>
       <PathDelim Value="\"/>
@@ -15,6 +15,7 @@
     </CompilerOptions>
     <Description Value="TyFPCode orchestration. Requires no widgetset, so it stays headlessly testable."/>
     <License Value="GPL-2.0-or-later"/>
+    <Version Major="0" Minor="9" Release="389"/>
     <Files Count="8">
       <Item1>
         <Filename Value="..\src\app\tyfpcode.app.commandcenter.pas"/>
@@ -53,6 +54,7 @@
     <RequiredPkgs Count="1">
       <Item1>
         <PackageName Value="tyfpcode_core"/>
+        <DefaultFilename Value="tyfpcode_core.lpk"/>
       </Item1>
     </RequiredPkgs>
     <UsageOptions>

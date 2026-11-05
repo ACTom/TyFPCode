@@ -4,7 +4,7 @@
     <PathDelim Value="\"/>
     <Name Value="tyfpcode_ui"/>
     <Type Value="RunTimeOnly"/>
-    <Author Value="TyFPCode"/>
+    <Author Value="TyFPCode contributors"/>
     <CompilerOptions>
       <Version Value="11"/>
       <PathDelim Value="\"/>
@@ -15,6 +15,7 @@
     </CompilerOptions>
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>
+    <Version Major="0" Minor="9" Release="389"/>
     <Files Count="36">
       <Item1>
         <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
@@ -165,18 +166,22 @@
     <RequiredPkgs Count="5">
       <Item1>
         <PackageName Value="tyfpcode_core"/>
+        <DefaultFilename Value="tyfpcode_core.lpk"/>
       </Item1>
       <Item2>
         <PackageName Value="tyfpcode_app"/>
+        <DefaultFilename Value="tyfpcode_app.lpk"/>
       </Item2>
       <Item3>
         <PackageName Value="LCL"/>
       </Item3>
       <Item4>
         <PackageName Value="tycontrols"/>
+        <DefaultFilename Value="..\deps\tycontrols\tycontrols.lpk"/>
       </Item4>
       <Item5>
         <PackageName Value="atsynedit_package"/>
+        <DefaultFilename Value="..\deps\atsynedit\atsynedit\atsynedit_package.lpk"/>
       </Item5>
     </RequiredPkgs>
     <UsageOptions>

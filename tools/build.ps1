@@ -1,119 +1,60 @@
 [CmdletBinding()]
 param(
     [string]$LazBuild = 'lazbuild.exe',
-    [string]$BuildMode = 'Debug',
-    [switch]$SkipBootstrap
+    [ValidateSet('Debug', 'Release')]
+    [string]$BuildMode = 'Debug'
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'lib/TyFPCode.Build.ps1')
+Assert-TyFPCodeCheckoutDepth -RepoRoot $repoRoot
 $lazarusConfigPath = Get-TyFPCodeLazarusConfigPath -RepoRoot $repoRoot
 Push-Location $repoRoot
 try {
-    $projectPath = Join-Path $repoRoot 'app/tyfpcode.lpi'
-    if (-not (Test-Path -LiteralPath $projectPath -PathType Leaf)) {
-        throw "Build preflight failed: application project is missing: $projectPath"
-    }
-
-    $workerProjectPath = Join-Path $repoRoot 'worker/tyfpcode.langworker.lpi'
-    if (-not (Test-Path -LiteralPath $workerProjectPath -PathType Leaf)) {
-        throw "Build preflight failed: language worker project is missing: $workerProjectPath"
-    }
-
-    $docWorkerProjectPath = Join-Path $repoRoot 'worker/tyfpcode.docworker.lpi'
-    if (-not (Test-Path -LiteralPath $docWorkerProjectPath -PathType Leaf)) {
-        throw "Build preflight failed: documentation worker project is missing: $docWorkerProjectPath"
-    }
-
-    $designerHostProjectPath = Join-Path $repoRoot 'worker/tyfpcode.designerhost.lpi'
-    if (-not (Test-Path -LiteralPath $designerHostProjectPath -PathType Leaf)) {
-        throw "Build preflight failed: designer host project is missing: $designerHostProjectPath"
-    }
-
-    $debugAdapterProjectPath = Join-Path $repoRoot 'worker/tyfpcode.debugadapter.lpi'
-    if (-not (Test-Path -LiteralPath $debugAdapterProjectPath -PathType Leaf)) {
-        throw "Build preflight failed: debug adapter project is missing: $debugAdapterProjectPath"
-    }
-
-    $testAdapterProjectPath = Join-Path $repoRoot 'worker/tyfpcode.testadapter.lpi'
-    if (-not (Test-Path -LiteralPath $testAdapterProjectPath -PathType Leaf)) {
-        throw "Build preflight failed: test adapter project is missing: $testAdapterProjectPath"
-    }
-
-    $diagCollectorProjectPath = Join-Path $repoRoot 'worker/tyfpcode.diagcollector.lpi'
-    if (-not (Test-Path -LiteralPath $diagCollectorProjectPath -PathType Leaf)) {
-        throw "Build preflight failed: diagnostics collector project is missing: $diagCollectorProjectPath"
-    }
-
-    $extDemoProjectPath = Join-Path $repoRoot 'worker/tyfpcode.extdemo.lpi'
-    if (-not (Test-Path -LiteralPath $extDemoProjectPath -PathType Leaf)) {
-        throw "Build preflight failed: extension demo project is missing: $extDemoProjectPath"
-    }
-
-    $cliProjectPath = Join-Path $repoRoot 'worker/tyfpcode.cli.lpi'
-    if (-not (Test-Path -LiteralPath $cliProjectPath -PathType Leaf)) {
-        throw "Build preflight failed: cli project is missing: $cliProjectPath"
-    }
-
-    if (-not $SkipBootstrap) {
-        & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath $lazarusConfigPath
-        if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
+    foreach ($relativeProject in (Get-TyFPCodeApplicationProject)) {
+        if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $relativeProject) -PathType Leaf)) {
+            throw "Build preflight failed: a project is missing: $relativeProject"
         }
     }
+    Assert-TyFPCodeSubmodulesPresent -RepoRoot $repoRoot
 
-    $version = (& (Join-Path $repoRoot 'tools/prepare-version.ps1')).Trim()
-    Clear-TyFPCodeVersionUnitCache -UnitCacheDirectory (Join-Path $repoRoot 'build/lib') | Out-Null
+    $version = Get-TyFPCodeProjectVersion -ProjectPath (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    $gitRevision = Get-TyFPCodeGitRevision -RepoRoot $repoRoot
+    $dependencyFingerprint = Get-TyFPCodeDependencyFingerprint -RepoRoot $repoRoot
+    $env:TYFPCODE_GIT_REVISION = "'$gitRevision'"
+    $env:TYFPCODE_DEPENDENCY_FINGERPRINT = "'$dependencyFingerprint'"
+
+    $modeDirectory = Join-Path $repoRoot (Join-Path 'build' $BuildMode)
+    New-Item -ItemType Directory -Force $modeDirectory | Out-Null
+    $stampPath = Join-Path $modeDirectory 'stamp.txt'
+    $stampText = "$version $gitRevision $dependencyFingerprint"
+    $previousStamp = ''
+    if (Test-Path -LiteralPath $stampPath -PathType Leaf) {
+        $previousStamp = (Get-Content -Raw -LiteralPath $stampPath).Trim()
+    }
+    if ($previousStamp -ne $stampText) {
+        Clear-TyFPCodeVersionUnitCache -UnitCacheDirectory (Join-Path $modeDirectory 'packages') | Out-Null
+    }
+
     $logDirectory = Join-Path $repoRoot 'build/logs'
     New-Item -ItemType Directory -Force $logDirectory | Out-Null
-    $logPath = Join-Path 'build/logs' ('build-{0}.log' -f $version)
+    $logPath = Join-Path $logDirectory ('build-{0}-{1}.log' -f $version, $BuildMode)
+    if (Test-Path -LiteralPath $logPath -PathType Leaf) {
+        Remove-Item -Force -LiteralPath $logPath
+    }
 
+    $buildExitCode = 0
     $previousErrorAction = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
-        & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode app/tyfpcode.lpi 2>&1 |
-            Tee-Object -FilePath $logPath
-        $buildExitCode = $LASTEXITCODE
-        if ($buildExitCode -eq 0) {
-            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.langworker.lpi 2>&1 |
+        foreach ($relativeProject in (Get-TyFPCodeApplicationProject)) {
+            & $LazBuild "--pcp=$lazarusConfigPath" "--bm=$BuildMode" $relativeProject 2>&1 |
                 Tee-Object -Append -FilePath $logPath
             $buildExitCode = $LASTEXITCODE
-        }
-        if ($buildExitCode -eq 0) {
-            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.docworker.lpi 2>&1 |
-                Tee-Object -Append -FilePath $logPath
-            $buildExitCode = $LASTEXITCODE
-        }
-        if ($buildExitCode -eq 0) {
-            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.designerhost.lpi 2>&1 |
-                Tee-Object -Append -FilePath $logPath
-            $buildExitCode = $LASTEXITCODE
-        }
-        if ($buildExitCode -eq 0) {
-            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.debugadapter.lpi 2>&1 |
-                Tee-Object -Append -FilePath $logPath
-            $buildExitCode = $LASTEXITCODE
-        }
-        if ($buildExitCode -eq 0) {
-            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.testadapter.lpi 2>&1 |
-                Tee-Object -Append -FilePath $logPath
-            $buildExitCode = $LASTEXITCODE
-        }
-        if ($buildExitCode -eq 0) {
-            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.diagcollector.lpi 2>&1 |
-                Tee-Object -Append -FilePath $logPath
-            $buildExitCode = $LASTEXITCODE
-        }
-        if ($buildExitCode -eq 0) {
-            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.extdemo.lpi 2>&1 |
-                Tee-Object -Append -FilePath $logPath
-            $buildExitCode = $LASTEXITCODE
-        }
-        if ($buildExitCode -eq 0) {
-            & $LazBuild "--pcp=$lazarusConfigPath" --bm=$BuildMode worker/tyfpcode.cli.lpi 2>&1 |
-                Tee-Object -Append -FilePath $logPath
-            $buildExitCode = $LASTEXITCODE
+            if ($buildExitCode -ne 0) {
+                break
+            }
         }
     }
     finally {
@@ -123,7 +64,7 @@ try {
         exit 1
     }
     if ($buildExitCode -eq 0) {
-        Copy-TyFPCodeWorkerBinaries -BinDirectory (Join-Path $repoRoot 'build/bin') -DestinationDirectory (Join-Path $repoRoot 'tests') | Out-Null
+        [System.IO.File]::WriteAllText($stampPath, $stampText)
     }
     exit $buildExitCode
 }

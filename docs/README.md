@@ -27,69 +27,74 @@ an architectural one.
 
 ## Building it
 
-Windows, Windows PowerShell 5.1, FPC 3.2.2, Lazarus 4.4. `pwsh` is not required and must
-not become required.
+FPC 3.2.2, Lazarus 4.4 and git. **The Lazarus project files are the build**: nothing in `tools/` is
+needed to compile.
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\test.ps1 -SkipBootstrap
+```text
+git clone --recursive <url>
+lazbuild --bm=Debug app/tyfpcode.lpi       (or open tyfpcode.lpg in the IDE and build all)
 ```
 
-`build.ps1` resolves dependencies, allocates a Build number, and compiles the three
-packages, the application and the eight workers into `build/bin/`. `test.ps1` compiles
-and runs the FPCUnit suite. `gate.ps1` runs everything: both build modes, the suite, the
-four PowerShell suites, and every architectural assertion.
+`tyfpcode.lpg` groups the application, the eight workers and the tests. The workers matter: the
+Workbench finds them beside its own executable, so language features need them built.
 
-### Where the build writes
+### Build modes and where the output goes
 
-The build never writes outside the checkout and one Lazarus configuration directory.
-Every package — the LCL, LazUtils, TyControls, ATSynEdit and TyFPCode's own — is compiled
-into that configuration directory, not into its own source tree, so neither the Lazarus
-installation nor any dependency checkout is modified. The directory is
-`build/lazarus-config` by default; set `TYFPCODE_LAZARUS_CONFIG` to put it elsewhere, for
-example to share already-compiled packages between several clones:
+Every project has a Debug and a Release mode, and each mode owns everything it produces:
 
-```powershell
-$env:TYFPCODE_LAZARUS_CONFIG = 'D:\Conf\TyFPCode'
+```text
+build/<mode>/bin/                                   executables, including the tests
+build/<mode>/lib/<cpu>-<os>/<project>/              the project's own compiled units
+build/<mode>/packages/<cpu>-<os>-<ws>/<package>/    every package, the LCL included
 ```
 
-The first build into an empty configuration directory compiles the LCL from source and
-takes a few minutes; later builds are incremental.
+Switching mode therefore recompiles nothing, and the Lazarus installation and the submodules are never
+written to. Debug compiles TyFPCode's own code with range, overflow and stack checks. Release compiles
+at `-O2` with smart linking, except `tycontrols`, which stays at `-O1` because `-O2` raises an internal
+error in FPC 3.2.2; see [`tycontrols-requests.md`](tycontrols-requests.md). Both are set by the build
+matrix in each project file, under Project Options, Compiler Options, Additions and Overrides.
 
-**Keep that directory shallow.** FPC 3.2.2's internal linker cannot open an object file
-once its directory and unit name together pass about 240 characters, and it says only
-`Can't open object file`. Packages sit about 50 characters below the configuration
-directory and some unit names are 40 long, so the build refuses a configuration path
-longer than 120 characters before compiling anything. With the default location that
-means a checkout path of at most 99 characters; a deeper checkout builds fine once
-`TYFPCODE_LAZARUS_CONFIG` points somewhere short.
+**Keep the checkout shallow.** FPC 3.2.2's internal linker cannot open an object file once its directory
+and unit name together pass about 240 characters, and it says only `Can't open object file`. Packages
+compile about 65 characters below the checkout and some unit names are 40 long, so `tools/build.ps1`
+refuses a checkout path over 110 characters. The IDE has no such check.
 
-### Two dependency modes
+### Dependencies
 
-A **clean clone** needs nothing but network access, FPC and `lazbuild`. Every dependency
-is cloned into `.deps/` at the revision `config/dependencies.lock.json` pins, and that
-pin is always a revision the gate has passed against.
+The five dependencies are submodules under `deps/`, and each submodule pin is a revision the gate has
+passed against. A project names them through `DefaultFilename`, so a clean clone resolves them with
+nothing registered.
 
-**Developer mode** points a dependency at a live local checkout through the ignored
-`config/dependencies.local.json` — copy `config/dependencies.local.json.example` and edit
-it. TyFPCode is the flagship application for TyControls, so it is meant to be built
-against TyControls `main` rather than a frozen revision: that is how TyControls'
-regressions are found. Pass `-Dev` to `bootstrap-dependencies.ps1` to permit a checkout
-whose revision differs from the lock; it then warns loudly on every build, naming both
-revisions, and never resolves a mismatch silently.
+TyFPCode is the flagship application for TyControls and is meant to be built against TyControls `main`,
+which is how its regressions are found. No project sets `Prefer`, so **a package registered in your own
+Lazarus wins over the submodule**: open your TyControls checkout's `tycontrols.lpk` once and every build
+in that IDE uses it. A clean clone, and the gate, stay on the pin.
 
-Advancing the TyControls pin in the lock whenever the gate passes against a newer `main`
-is routine work, not a ceremony. **Run `tools/generate-license-manifest.ps1` after
-changing any pin** — the manifest records a fingerprint of the lock, and the gate refuses
-a stale one, because a dependency revision that changed without its licence record being
-refreshed is a compliance defect and `G0-G` has to sign for it.
+Advancing the pin is routine: `git -C deps/tycontrols pull`, run the gate, commit. **Run
+`tools/generate-license-manifest.ps1` after changing any pin**, because the manifest records a fingerprint
+of the pins and the gate refuses a stale one: a dependency revision that changed without its licence
+record being refreshed is a compliance defect, and `G0-G` has to sign for it.
 
-A gate failure after advancing a pin is the signal this arrangement exists to produce —
-record it in [`status/current.md`](status/current.md) rather than pinning back and
-forgetting.
+### The version
 
-`tools/build.ps1` burns a Build number on every run. To check only that something still
-compiles, call `lazbuild --pcp=build/lazarus-config --bm=Debug <project>` directly.
+The four fields live in `VersionInfo` in each project file, and every project must declare the same
+version, which the suite asserts. The binary reads it from its own resource. `Build` is raised when an
+Artifact is cut; compiling never changes it (SCR-8). `--version` also reports the Git revision and
+dependency fingerprint, which `tools/build.ps1` passes through the environment; a build made in the IDE
+reports them as `unknown`.
+
+### The tools
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 [-BuildMode Release]
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\test.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1
+```
+
+`build.ps1` compiles the application and workers and stamps them. `test.ps1` compiles and runs the suite.
+`gate.ps1` runs everything: both modes, the suite, the script suites, and every architectural assertion.
+They use `build/lazarus-config` so they see only what a clean clone sees; set `TYFPCODE_LAZARUS_CONFIG`
+to your own Lazarus configuration directory to run them against your registered packages.
 
 ## The four kinds of document
 

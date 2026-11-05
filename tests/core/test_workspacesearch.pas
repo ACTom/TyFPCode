@@ -28,9 +28,12 @@ type
 
 implementation
 
+uses
+  test_support;
+
 function TWorkspaceSearchTests.FixturePath(const AName: string): string;
 begin
-  Result := ExtractFilePath(ParamStr(0)) + 'fixtures' + PathDelim +
+  Result := TestsDirectory + 'fixtures' + PathDelim +
     'search' + PathDelim + AName;
 end;
 

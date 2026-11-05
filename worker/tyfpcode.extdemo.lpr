@@ -6,6 +6,8 @@ uses
   SysUtils, Classes,
   tyfpcode.extdemo.engine;
 
+{$R *.res}
+
 procedure Respond(const AResponse: string);
 begin
   if AResponse = '' then

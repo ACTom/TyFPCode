@@ -8,44 +8,64 @@
         <MainUnitHasTitleStatement Value="False"/>
       </Flags>
       <Title Value="tyfpcode-docworker"/>
+      <ResourceType Value="res"/>
     </General>
+    <VersionInfo>
+      <UseVersionInfo Value="True"/>
+      <MajorVersionNr Value="0"/>
+      <MinorVersionNr Value="9"/>
+      <RevisionNr Value="389"/>
+      <BuildNr Value="0"/>
+      <Language Value="0409"/>
+      <CharSet Value="04B0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode documentation worker" InternalName="tyfpcode-docworker" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-docworker.exe" ProductName="TyFPCode" ProductVersion="0.9.389.0"/>
+    </VersionInfo>
     <BuildModes Count="2">
       <Item1 Name="Debug" Default="True"/>
       <Item2 Name="Release">
         <CompilerOptions>
           <Version Value="11"/>
           <Target>
-            <Filename Value="../build/bin/release/tyfpcode-docworker"/>
+            <Filename Value="../build/$(BuildMode)/bin/tyfpcode-docworker"/>
           </Target>
           <SearchPaths>
-            <IncludeFiles Value="../build/generated"/>
             <OtherUnitFiles Value="../src/doc"/>
-            <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/docworker"/>
+            <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-docworker"/>
           </SearchPaths>
+          <Parsing>
+            <SyntaxOptions>
+              <SyntaxMode Value="ObjFPC"/>
+            </SyntaxOptions>
+          </Parsing>
           <CodeGeneration>
             <SmartLinkUnit Value="True"/>
             <Optimizations>
               <OptimizationLevel Value="3"/>
             </Optimizations>
           </CodeGeneration>
-          <SyntaxOptions>
-            <SyntaxMode Value="ObjFPC"/>
-          </SyntaxOptions>
           <Linking>
             <Debugging>
               <GenerateDebugInfo Value="False"/>
               <DebugInfoType Value="dsAuto"/>
+              <UseLineInfoUnit Value="False"/>
+              <StripSymbols Value="True"/>
             </Debugging>
             <LinkSmart Value="True"/>
           </Linking>
         </CompilerOptions>
       </Item2>
-      <SharedMatrixOptions Count="1">
-        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ConfDir)/lib/$(FPCVer)-$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
+      <SharedMatrixOptions Count="5">
+        <Item1 ID="TyFPCodePackageOutput" Targets="-#project,*" Modes="Debug,Release" Type="OutDir" Value="$(ProjPath)../build/$(BuildMode)/packages/$(TargetCPU)-$(TargetOS)-$(LCLWidgetType)/$(PkgName)"/>
+        <Item2 ID="TyFPCodePackageDebugInfo" Targets="-#project,*" Modes="Debug" Type="Custom" Value="-gl"/>
+        <Item3 ID="TyFPCodeOwnPackageChecks" Targets="tyfpcode_*" Modes="Debug" Type="Custom" Value="-Cr -Co -Ct"/>
+        <Item4 ID="TyFPCodePackageSmartLink" Targets="-#project,*" Modes="Release" Type="Custom" Value="-CX"/>
+        <Item5 ID="TyFPCodePackageOptimize" Targets="-#project,-tycontrols,*" Modes="Release" Type="Custom" Value="-O2"/>
       </SharedMatrixOptions>
     </BuildModes>
     <RequiredPackages Count="1">
-      <Item1><PackageName Value="FCL"/></Item1>
+      <Item1>
+        <PackageName Value="FCL"/>
+      </Item1>
     </RequiredPackages>
     <Units Count="2">
       <Unit0>
@@ -62,16 +82,24 @@
   <CompilerOptions>
     <Version Value="11"/>
     <Target>
-      <Filename Value="../build/bin/tyfpcode-docworker"/>
+      <Filename Value="../build/$(BuildMode)/bin/tyfpcode-docworker"/>
     </Target>
     <SearchPaths>
-      <IncludeFiles Value="../build/generated"/>
       <OtherUnitFiles Value="../src/doc"/>
-      <UnitOutputDirectory Value="../build/lib/$(TargetCPU)-$(TargetOS)/docworker"/>
+      <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-docworker"/>
     </SearchPaths>
-    <SyntaxOptions>
-      <SyntaxMode Value="ObjFPC"/>
-    </SyntaxOptions>
+    <Parsing>
+      <SyntaxOptions>
+        <SyntaxMode Value="ObjFPC"/>
+      </SyntaxOptions>
+    </Parsing>
+    <CodeGeneration>
+      <Checks>
+        <RangeChecks Value="True"/>
+        <OverflowChecks Value="True"/>
+        <StackChecks Value="True"/>
+      </Checks>
+    </CodeGeneration>
     <Linking>
       <Debugging>
         <DebugInfoType Value="dsAuto"/>

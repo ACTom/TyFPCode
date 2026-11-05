@@ -4,18 +4,18 @@
     <PathDelim Value="\"/>
     <Name Value="tyfpcode_core"/>
     <Type Value="RunTimeOnly"/>
-    <Author Value="TyFPCode"/>
+    <Author Value="TyFPCode contributors"/>
     <CompilerOptions>
       <Version Value="11"/>
       <PathDelim Value="\"/>
       <SearchPaths>
-        <IncludeFiles Value="..\build\generated"/>
         <OtherUnitFiles Value="..\src\core;..\src\build;..\src\lazarus;..\src\lang;..\src\run;..\src\term;..\src\vcs;..\src\create;..\src\doc;..\src\design;..\src\debug;..\src\test;..\src\diag;..\src\ext;..\src\ops;..\src\multiview"/>
         <UnitOutputDirectory Value="..\build\lib\$(TargetCPU)-$(TargetOS)\core"/>
       </SearchPaths>
     </CompilerOptions>
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
+    <Version Major="0" Minor="9" Release="389"/>
     <Files Count="132">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>

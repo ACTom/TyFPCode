@@ -14,38 +14,66 @@ function Assert-Throws {
     throw "Expected error containing '$Contains'."
 }
 
+function ConvertTo-ProcessArgumentString {
+    param([Parameter(Mandatory)] [string[]]$Arguments)
+
+    $quotedArguments = foreach ($argument in $Arguments) {
+        if ($argument.Length -gt 0 -and $argument -notmatch '[\s"]') {
+            $argument
+        }
+        else {
+            $escapedQuotes = [regex]::Replace($argument, '(\\*)"', '$1$1\"')
+            $escapedTrailingBackslashes = [regex]::Replace($escapedQuotes, '(\\+)$', '$1$1')
+            '"' + $escapedTrailingBackslashes + '"'
+        }
+    }
+    return ($quotedArguments -join ' ')
+}
+
+function Invoke-EntryPoint {
+    param([string]$WorkDirectory, [string]$Script, [string[]]$Arguments)
+
+    $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+    $startInfo.FileName = (Get-Process -Id $PID).Path
+    $startInfo.WorkingDirectory = $WorkDirectory
+    $startInfo.UseShellExecute = $false
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    $startInfo.Arguments = ConvertTo-ProcessArgumentString -Arguments (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $Script) + $Arguments)
+    $process = [System.Diagnostics.Process]::Start($startInfo)
+    $errorTask = $process.StandardError.ReadToEndAsync()
+    $outputText = $process.StandardOutput.ReadToEnd()
+    $process.WaitForExit()
+    return [pscustomobject]@{ ExitCode = $process.ExitCode; Text = $outputText + $errorTask.Result }
+}
+
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$helperPath = Join-Path $repoRoot 'tools/lib/TyFPCode.Build.ps1'
-if (Test-Path -LiteralPath $helperPath) { . $helperPath }
+. (Join-Path $repoRoot 'tools/lib/TyFPCode.Build.ps1')
 
-$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tyfpcode build test " + [guid]::NewGuid())
+$testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("tyfpcode build test " + [guid]::NewGuid().ToString('N').Substring(0, 8))
 try {
-    $binDirectory = Join-Path $testRoot 'bin directory'
-    $destinationDirectory = Join-Path $testRoot 'destination directory'
-    New-Item -ItemType Directory -Force $binDirectory, $destinationDirectory | Out-Null
-    Set-Content -LiteralPath (Join-Path $binDirectory 'tyfpcode-langworker.exe') -Value 'language worker one'
-    Set-Content -LiteralPath (Join-Path $binDirectory 'tyfpcode-docworker.exe') -Value 'documentation worker one'
+    $configRepo = 'C:\checkout with spaces\TyFPCode'
+    $savedConfigVariable = $env:TYFPCODE_LAZARUS_CONFIG
+    try {
+        Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue
+        Assert-Equal (Get-TyFPCodeLazarusConfigPath -RepoRoot $configRepo) (Join-Path $configRepo 'build/lazarus-config') 'Without the variable the configuration lives inside the checkout'
 
-    $copied = @(Copy-TyFPCodeWorkerBinaries -BinDirectory $binDirectory -DestinationDirectory $destinationDirectory)
-    Assert-Equal $copied.Count 2 'Both required worker binaries must be copied'
-    Assert-Equal (Test-Path -LiteralPath (Join-Path $destinationDirectory 'tyfpcode-langworker.exe')) $true 'The language worker must arrive beside the test binary'
-    Assert-Equal (Test-Path -LiteralPath (Join-Path $destinationDirectory 'tyfpcode-docworker.exe')) $true 'The documentation worker must arrive beside the test binary'
+        $sharedConfig = 'D:\Conf with spaces\TyFPCode'
+        $env:TYFPCODE_LAZARUS_CONFIG = $sharedConfig
+        Assert-Equal (Get-TyFPCodeLazarusConfigPath -RepoRoot $configRepo) $sharedConfig 'The variable relocates the configuration'
 
-    $incompleteBin = Join-Path $testRoot 'incomplete bin'
-    New-Item -ItemType Directory -Force $incompleteBin | Out-Null
-    Set-Content -LiteralPath (Join-Path $incompleteBin 'tyfpcode-langworker.exe') -Value 'language worker one'
-    Assert-Throws { Copy-TyFPCodeWorkerBinaries -BinDirectory $incompleteBin -DestinationDirectory $destinationDirectory } 'worker binary is missing'
+        $env:TYFPCODE_LAZARUS_CONFIG = '   '
+        Assert-Equal (Get-TyFPCodeLazarusConfigPath -RepoRoot $configRepo) (Join-Path $configRepo 'build/lazarus-config') 'A blank variable is treated as unset'
+    }
+    finally {
+        if ($null -eq $savedConfigVariable) { Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue }
+        else { $env:TYFPCODE_LAZARUS_CONFIG = $savedConfigVariable }
+    }
 
-    $staleDestination = Join-Path $testRoot 'stale destination'
-    New-Item -ItemType Directory -Force $staleDestination | Out-Null
-    Set-Content -LiteralPath (Join-Path $staleDestination 'tyfpcode-langworker.exe') -Value 'language worker zero'
-    Set-Content -LiteralPath (Join-Path $staleDestination 'tyfpcode-docworker.exe') -Value 'documentation worker zero'
-    Copy-TyFPCodeWorkerBinaries -BinDirectory $binDirectory -DestinationDirectory $staleDestination | Out-Null
-    $refreshed = (Get-Content -Raw -LiteralPath (Join-Path $staleDestination 'tyfpcode-langworker.exe')).Trim()
-    Assert-Equal $refreshed 'language worker one' 'A stale copy must be overwritten by the freshly built binary'
+    Assert-TyFPCodeCheckoutDepth -RepoRoot ('C:\' + ('r' * 107))
+    Assert-Throws { Assert-TyFPCodeCheckoutDepth -RepoRoot ('C:\' + ('r' * 108)) } 'too deep for FPC'
 
-    $missingBin = Join-Path $testRoot 'absent bin'
-    Assert-Throws { Copy-TyFPCodeWorkerBinaries -BinDirectory $missingBin -DestinationDirectory $destinationDirectory } 'worker binary is missing'
+    Assert-Throws { Assert-TyFPCodeSubmodulesPresent -RepoRoot (Join-Path $testRoot 'no checkout') } 'git submodule update --init'
 
     $unitCache = Join-Path $testRoot 'unit cache'
     $firstTarget = Join-Path $unitCache 'x86_64-win64/core'
@@ -57,46 +85,74 @@ try {
         Set-Content -LiteralPath (Join-Path $staleDirectory 'tyfpcode_core.compiled') -Value 'stale'
         Set-Content -LiteralPath (Join-Path $staleDirectory 'tyfpcode.core.document.ppu') -Value 'keep'
     }
-
     $removed = @(Clear-TyFPCodeVersionUnitCache -UnitCacheDirectory $unitCache)
     Assert-Equal $removed.Count 6 'Every compiled version unit and package state file at any depth must be removed'
-    Assert-Equal (Test-Path -LiteralPath (Join-Path $firstTarget 'tyfpcode.core.version.ppu')) $false 'The stale version unit must be gone'
-    Assert-Equal (Test-Path -LiteralPath (Join-Path $secondTarget 'tyfpcode.core.version.o')) $false 'The stale version object at depth must be gone'
-    Assert-Equal (Test-Path -LiteralPath (Join-Path $firstTarget 'tyfpcode_core.compiled')) $false 'The package state file must be gone, or lazbuild skips the rebuild'
     Assert-Equal (Test-Path -LiteralPath (Join-Path $firstTarget 'tyfpcode.core.document.ppu')) $true 'Unrelated units must survive'
+    Assert-Equal (@(Clear-TyFPCodeVersionUnitCache -UnitCacheDirectory (Join-Path $testRoot 'absent cache'))).Count 0 'A missing unit cache is not an error'
 
-    $absentCache = Join-Path $testRoot 'absent cache'
-    Assert-Equal (@(Clear-TyFPCodeVersionUnitCache -UnitCacheDirectory $absentCache)).Count 0 'A missing unit cache is not an error'
+    $statusPath = Join-Path $testRoot 'current.md'
+    Set-Content -LiteralPath $statusPath -Value @('Test count: 7', '', 'Test count: 11')
+    Assert-Equal (Get-TyFPCodeRecordedTestCount -StatusPath $statusPath) 11 'The last Test count line is the floor'
 
-    $configRepo = 'C:\checkout with spaces\TyFPCode'
-    $savedConfigVariable = $env:TYFPCODE_LAZARUS_CONFIG
-    try {
-        Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue
-        Assert-Equal (Get-TyFPCodeLazarusConfigPath -RepoRoot $configRepo) (Join-Path $configRepo 'build/lazarus-config') 'Without the variable the configuration lives inside the checkout'
+    $projectRoot = Join-Path $testRoot 'project files'
+    New-Item -ItemType Directory -Force $projectRoot | Out-Null
+    $versionedProject = Join-Path $projectRoot 'versioned.lpi'
+    Set-Content -LiteralPath $versionedProject -Value '<CONFIG><ProjectOptions><VersionInfo><UseVersionInfo Value="True"/><MajorVersionNr Value="1"/><MinorVersionNr Value="2"/><RevisionNr Value="3"/><BuildNr Value="4"/></VersionInfo></ProjectOptions></CONFIG>'
+    Assert-Equal (Get-TyFPCodeProjectVersion -ProjectPath $versionedProject) '1.2.3.4' 'The project file is the source of the version'
+    $sparseProject = Join-Path $projectRoot 'sparse.lpi'
+    Set-Content -LiteralPath $sparseProject -Value '<CONFIG><ProjectOptions><VersionInfo><MinorVersionNr Value="9"/></VersionInfo></ProjectOptions></CONFIG>'
+    Assert-Equal (Get-TyFPCodeProjectVersion -ProjectPath $sparseProject) '0.9.0.0' 'An absent field is zero, which is how the IDE omits it'
+    $versionlessProject = Join-Path $projectRoot 'versionless.lpi'
+    Set-Content -LiteralPath $versionlessProject -Value '<CONFIG><ProjectOptions/></CONFIG>'
+    Assert-Throws { Get-TyFPCodeProjectVersion -ProjectPath $versionlessProject } 'declares no version'
 
-        $sharedConfig = 'D:\Conf with spaces\TyFPCode'
-        $env:TYFPCODE_LAZARUS_CONFIG = $sharedConfig
-        Assert-Equal (Get-TyFPCodeLazarusConfigPath -RepoRoot $configRepo) $sharedConfig 'The variable relocates the configuration and every compiled package with it'
+    Assert-Equal (Get-TyFPCodeDependencyFingerprint -RepoRoot $repoRoot).Length 64 'The dependency fingerprint is a SHA-256 of the submodule pins'
 
-        $env:TYFPCODE_LAZARUS_CONFIG = '   '
-        Assert-Equal (Get-TyFPCodeLazarusConfigPath -RepoRoot $configRepo) (Join-Path $configRepo 'build/lazarus-config') 'A blank variable is treated as unset'
-
-        Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue
-        $deepestFittingRepo = 'C:\' + ('r' * 96)
-        Assert-Equal (Get-TyFPCodeLazarusConfigPath -RepoRoot $deepestFittingRepo).Length 120 'A configuration path of exactly 120 characters is accepted'
-        $tooDeepRepo = 'C:\' + ('r' * 97)
-        Assert-Throws { Get-TyFPCodeLazarusConfigPath -RepoRoot $tooDeepRepo } 'too deep for FPC'
-        Assert-Throws { Get-TyFPCodeLazarusConfigPath -RepoRoot $tooDeepRepo } 'TYFPCODE_LAZARUS_CONFIG'
-
-        $env:TYFPCODE_LAZARUS_CONFIG = 'D:\' + ('c' * 117)
-        Assert-Equal (Get-TyFPCodeLazarusConfigPath -RepoRoot $tooDeepRepo).Length 120 'A short relocated configuration rescues a deep checkout'
-        $env:TYFPCODE_LAZARUS_CONFIG = 'D:\' + ('c' * 118)
-        Assert-Throws { Get-TyFPCodeLazarusConfigPath -RepoRoot $configRepo } 'too deep for FPC'
+    $entryRoot = Join-Path $testRoot 'entry point'
+    $entryTools = Join-Path $entryRoot 'tools'
+    $entryLib = Join-Path $entryTools 'lib'
+    $entryFakes = Join-Path $entryRoot 'fakes'
+    New-Item -ItemType Directory -Force $entryLib, $entryFakes, (Join-Path $entryRoot 'app'), (Join-Path $entryRoot 'worker'), (Join-Path $entryRoot 'deps/tycontrols') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/lib/TyFPCode.Build.ps1') -Destination (Join-Path $entryLib 'TyFPCode.Build.ps1')
+    Copy-Item -LiteralPath (Join-Path $repoRoot 'tools/build.ps1') -Destination (Join-Path $entryTools 'build.ps1')
+    Set-Content -LiteralPath (Join-Path $entryRoot 'deps/tycontrols/tycontrols.lpk') -Value '<CONFIG/>'
+    foreach ($relativeProject in (Get-TyFPCodeApplicationProject)) {
+        Copy-Item -LiteralPath $versionedProject -Destination (Join-Path $entryRoot $relativeProject)
     }
-    finally {
-        if ($null -eq $savedConfigVariable) { Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue }
-        else { $env:TYFPCODE_LAZARUS_CONFIG = $savedConfigVariable }
+
+    $fakeSource = Join-Path $entryFakes 'fake.pas'
+    $fakeLazBuild = Join-Path $entryFakes 'fake lazbuild.exe'
+    Set-Content -LiteralPath $fakeSource -Value @('program fake;', 'var i: Integer;', 'begin', '  WriteLn(''fake LazBuild output'');', '  for i := 1 to ParamCount do WriteLn(''arg='', ParamStr(i));', 'end.')
+    & fpc "-o$fakeLazBuild" $fakeSource | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'The fake LazBuild fixture must compile.' }
+
+    $passing = Invoke-EntryPoint -WorkDirectory $entryRoot -Script (Join-Path $entryTools 'build.ps1') -Arguments @('-LazBuild', $fakeLazBuild, '-BuildMode', 'Release')
+    Assert-Equal $passing.ExitCode 0 "The build entry point must reach LazBuild: $($passing.Text)"
+    $logPath = Join-Path $entryRoot 'build/logs/build-1.2.3.4-Release.log'
+    Assert-Equal (Test-Path -LiteralPath $logPath -PathType Leaf) $true 'The build names its log after the version and the mode'
+    $logText = Get-Content -Raw -LiteralPath $logPath
+    foreach ($relativeProject in (Get-TyFPCodeApplicationProject)) {
+        if ($logText -notmatch [regex]::Escape("arg=$relativeProject")) { throw "The build must compile $relativeProject" }
     }
+    if ($logText -notmatch 'arg=--bm=Release') { throw 'The build must pass the requested mode' }
+    Assert-Equal (Test-Path -LiteralPath (Join-Path $entryRoot 'build/Release/stamp.txt') -PathType Leaf) $true 'A finished build records its stamp'
+
+    $failingSource = Join-Path $entryFakes 'failing.pas'
+    $failingLazBuild = Join-Path $entryFakes 'failing lazbuild.exe'
+    Set-Content -LiteralPath $failingSource -Value @('program failing;', 'begin', '  WriteLn(StdErr, ''fake LazBuild diagnostic on stderr'');', '  Halt(3);', 'end.')
+    & fpc "-o$failingLazBuild" $failingSource | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'The failing LazBuild fixture must compile.' }
+
+    $failing = Invoke-EntryPoint -WorkDirectory $entryRoot -Script (Join-Path $entryTools 'build.ps1') -Arguments @('-LazBuild', $failingLazBuild)
+    Assert-Equal $failing.ExitCode 3 'The build must propagate a failing LazBuild exit code'
+    $failingLog = Get-Content -Raw -LiteralPath (Join-Path $entryRoot 'build/logs/build-1.2.3.4-Debug.log')
+    if ($failingLog -notmatch 'fake LazBuild diagnostic on stderr') {
+        throw 'The build log must retain what a failing LazBuild wrote to standard error.'
+    }
+    if ($failingLog -match 'worker') {
+        throw 'The build must stop at the first project that fails.'
+    }
+    Assert-Equal (Test-Path -LiteralPath (Join-Path $entryRoot 'build/Debug/stamp.txt') -PathType Leaf) $false 'A failed build records no stamp'
 
     Write-Output 'test-build: all cases passed.'
 }

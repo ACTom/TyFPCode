@@ -51,14 +51,12 @@ const
 
 function RealWorkerPath: string;
 begin
-  Result := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..' + PathDelim +
-    'build' + PathDelim + 'bin' + PathDelim + 'tyfpcode-langworker.exe');
+  Result := ExtractFilePath(ParamStr(0)) + 'tyfpcode-langworker.exe';
 end;
 
 function RealPrimaryConfigPath: string;
 begin
-  Result := ExpandFileName(ExtractFilePath(ParamStr(0)) +
-    '..' + PathDelim + 'build' + PathDelim + 'lazarus-config');
+  Result := RepositoryRoot + 'build' + PathDelim + 'lazarus-config';
 end;
 
 procedure TControllerBuildIntegrationTests.SetUp;

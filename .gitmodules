@@ -1,0 +1,15 @@
+[submodule "deps/tycontrols"]
+	path = deps/tycontrols
+	url = https://github.com/ACTom/TyControls.git
+[submodule "deps/atsynedit"]
+	path = deps/atsynedit
+	url = https://github.com/Alexey-T/ATSynEdit.git
+[submodule "deps/bgrabitmap"]
+	path = deps/bgrabitmap
+	url = https://github.com/bgrabitmap/bgrabitmap.git
+[submodule "deps/encconv"]
+	path = deps/encconv
+	url = https://github.com/Alexey-T/EncConv.git
+[submodule "deps/atflatcontrols"]
+	path = deps/atflatcontrols
+	url = https://github.com/Alexey-T/ATFlatControls.git

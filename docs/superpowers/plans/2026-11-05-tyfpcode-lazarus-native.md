@@ -1,0 +1,70 @@
+# TyFPCode — a project Lazarus can open and build
+
+Date: 2026-11-05. Customer decision of the same date. Extends Stage 1; it adds no product
+features and comes before the Stage 2 plan.
+
+**Goal:** a fresh clone opens in the Lazarus IDE and compiles with no custom script. Scripts
+may wrap the projects; they are never required to build them.
+
+**The test that decides it**, run in a fresh `git clone --recursive`, with an empty Lazarus
+configuration directory and nothing from `tools/`:
+
+```text
+lazbuild --pcp=<empty> --bm=Debug   app/tyfpcode.lpi   (and every other project)
+lazbuild --pcp=<empty> --bm=Release app/tyfpcode.lpi
+```
+
+Evidence for the plan, from a probe on 2026-11-05: at `main`, this fails at once with
+`Broken dependency: tyfpcode_core`; with `DefaultFilename` on each dependency and a version
+include it builds.
+
+## Decisions
+
+- **Debug and Release are isolated.** Each mode owns `build/<mode>/bin`, `build/<mode>/lib` and
+  `build/<mode>/packages`, for the projects and for every package they require, so switching mode
+  recompiles nothing. A project-level build matrix carries the package output directory and the
+  package options per mode, which also closes F106: Release package code is now optimised.
+- **Dependencies are git submodules under `deps/`.** The gitlink is the pin, so the lock file, the
+  bootstrap script, the local override file and `.deps/` all go. Each project names them through
+  `DefaultFilename`, and `tycontrols` does not set `Prefer`, so a TyControls registered in the
+  developer's IDE wins over the submodule. That keeps building against `main` a local choice while
+  a stranger gets the pinned revision.
+- **The version lives in the project files** (`VersionInfo`), and the binary reads it from its own
+  resource. `Build` is raised when an artifact is cut, not on each compile, so the Build counter,
+  `config/version.json`, `tools/prepare-version.ps1` and the generated include all go. This is
+  SCR-8.
+- **Git revision and dependency fingerprint arrive through the environment.** `{$I %VAR%}` compiles
+  to an empty string when the variable is unset, so a plain IDE build reports `unknown` and needs
+  no generated file; release tooling sets the variables.
+- **Projects and packages are owned by the IDE.** `tools/make-packages.ps1` goes. A `.lpg` groups
+  the application, the workers and the tests. The test binary moves beside the workers in
+  `build/<mode>/bin`, so it finds them with no copy step.
+
+## Tasks, in order
+
+1. **Project files.** Both modes in all ten projects, per-mode output, package matrix, complete
+   metadata, `DefaultFilename` on every dependency, no pinned widgetset. Packages gain version,
+   author and dependency paths. A placeholder icon until the customer supplies one.
+2. **Version.** Read from the resource; drop the generated include and the counter. SCR-8 applied.
+3. **Tests.** Resolve fixtures independent of the binary's directory; drop the worker copy.
+4. **Tooling.** `build.ps1`, `test.ps1` and `gate.ps1` become thin wrappers over `lazbuild`.
+   Retire the scripts and suites whose subject is gone. Licence manifest fingerprints the submodule
+   pins. The depth guard moves from the configuration path to the checkout path.
+5. **Verification.** The test above; Debug, Release, Debug recompiles nothing; the gate; the real
+   IDE, opened and compiled by hand, and the customer's confirmation.
+6. **`CLAUDE.md`** rewritten around what is now true: about 100 lines.
+7. **Directory cleanup**, on the evidence in the 2026-11-05 review: `app/`, `src/app`, `src/ui` and
+   `app/ui` naming; `worker/` per program; `tests/core`; `docs/superpowers`; `samples`.
+
+Each task ends with the whole gate, per the rule F115 produced.
+
+## Commitments traced from the customer's request
+
+| Request | Task |
+| --- | --- |
+| Opens and compiles in Lazarus with no custom script | 1, 2, 3, verified in 5 |
+| Icon, version number and project options in the `.lpi` | 1, 2 |
+| Debug and Release with separate intermediate and output directories | 1, verified in 5 |
+| Switching mode does not recompile everything | 1, verified in 5 |
+| `CLAUDE.md` fit for purpose | 6 |
+| A reasonable directory and code structure | 7; `TMainForm` is split during Stage 2 |

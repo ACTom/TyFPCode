@@ -14,8 +14,9 @@ that cannot be resolved in the plan layer because they are defects in the spec i
 | SCR-5 | **Applied** 2026-08-25, commit `36e3041` |
 | SCR-6 | **Applied** 2026-10-27, commit `df48040` |
 | SCR-7 | **Applied** 2026-10-27, commit `df48040` |
+| SCR-8 | **Applied** 2026-11-05, in the commit that moved the version into the project files |
 
-**All seven are now discharged.** SCR-6 and SCR-7 come from the 2026-10-27 takeover and
+**All eight are now discharged.** SCR-6 and SCR-7 come from the 2026-10-27 takeover and
 are a separate round; they are not part of the 2026-08-23 review.
 
 **The approving decisions.** On 2026-08-24 the customer approved SCR-1 and SCR-3
@@ -372,3 +373,42 @@ ownership, the §16 kernel shape, the TyRemote rendering backend, the §25.15/§
 pair, §36.5-versus-§36.8 ordering, the 0.9.0.x Minor bump, missing-component behaviour, and
 TyControls/ATSynEdit patch governance. In each case the documents already answer the
 objection, usually in §35 or §36. They are listed here so the same ground is not re-covered.
+
+---
+
+## SCR-8 — `Build` is cut, not counted, and the project file owns the version
+
+**Status: applied 2026-11-05.** The customer required that the project open and compile in
+Lazarus with no custom script and that the version number live in the `.lpi`, and approved
+recording an IDE build as Build `0`, with a number assigned only when an artifact is cut.
+
+A per-compile counter cannot survive that requirement. It needs a script before every compile, and
+it is what made a generated include mandatory, which is half of why a fresh clone could not build.
+The alternative, the IDE's own auto-increment, rewrites a tracked `.lpi` on every compile.
+
+**Current text**, §36.7 and `VERSIONING.md`:
+
+> - `Build` is the monotonically increasing compile count for the current
+>   `Major.Minor.Patch` line. A build identity is allocated before compilation, so a failed
+>   attempt is not silently reused.
+> - Changing Major, Minor, or Patch resets Build to `0`; the first produced binary on that line
+>   is normally Build `1`.
+
+> Local builds may maintain a checkout-local counter, while official builds use a persistent
+> release counter. Every binary also records its Git revision and dependency fingerprints so
+> equal local Build fields cannot be mistaken for identical Artifacts.
+
+**Requested.**
+
+> - The four fields are declared in the Lazarus project files, which are their only source.
+> - `Build` identifies a cut Artifact. It is raised in the project files when an Artifact is cut
+>   and is `0` until then; compiling does not change it, and an ordinary development build
+>   therefore reports Build `0`.
+> - Changing Major, Minor, or Patch resets Build to `0`.
+
+> Release tooling records the Git revision and dependency fingerprints in every binary it
+> produces. A build made directly in the IDE reports them as `unknown`, so it cannot be mistaken
+> for a cut Artifact.
+
+The `Patch` rule from SCR-6 is unchanged except that "carried by `Build` alone" becomes "leaves the
+version where it is".

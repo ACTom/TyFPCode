@@ -6,6 +6,8 @@ uses
   SysUtils, Classes,
   tyfpcode.doc.protocol, tyfpcode.docworker.engine;
 
+{$R *.res}
+
 procedure Respond(const AResponse: TTyDocResponse);
 begin
   Write(AResponse.Encode);

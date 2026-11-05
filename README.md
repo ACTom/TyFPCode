@@ -19,20 +19,20 @@ says where the work stands today.
 
 ## Building
 
-Requirements: Windows, Windows PowerShell 5.1, FPC 3.2.2, Lazarus 4.4 with `lazbuild`, git,
-and network access to GitHub for the first build.
+You need FPC 3.2.2, Lazarus 4.4 and git, on Windows for now.
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\test.ps1 -SkipBootstrap
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\gate.ps1
+```text
+git clone --recursive https://github.com/ACTom/TyFPCode.git
 ```
 
-`build.ps1` clones the pinned dependencies into `.deps/`, allocates a build number and
-compiles the IDE and its workers into `build/bin/`. `test.ps1` runs the FPCUnit suite.
-`gate.ps1` is the whole acceptance gate. The build never writes into the Lazarus
-installation; [`docs/README.md`](docs/README.md) explains where it does write, how to keep
-that path short enough for FPC, and how to build against a live TyControls checkout.
+Then open `tyfpcode.lpg` in Lazarus and build all, or open `app/tyfpcode.lpi` and press Run. Nothing
+else is needed; the first compile builds the LCL from source and takes a few minutes. Each project
+has a Debug and a Release mode. They keep their own binaries in `build/Debug/bin` and
+`build/Release/bin` and their own compiled units, so switching mode recompiles nothing.
+
+Without the IDE, `lazbuild --bm=Release app/tyfpcode.lpi` does the same. `tools/` holds PowerShell
+wrappers for the whole gate; [`docs/README.md`](docs/README.md) explains them. They are never required
+to build.
 
 ## Documents
 

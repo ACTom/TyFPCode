@@ -6,6 +6,8 @@ uses
   SysUtils, Classes, CodeToolManager,
   tyfpcode.lang.context, tyfpcode.lang.protocol, tyfpcode.worker.engine;
 
+{$R *.res}
+
 function ArgumentValue(const AName: string): string;
 var
   Index: Integer;

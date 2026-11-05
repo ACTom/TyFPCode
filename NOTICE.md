@@ -3,7 +3,7 @@
 This file is the `0.1.0.x` portion of the notice obligation in section 35.10 of the
 [product design specification](docs/superpowers/specs/2026-08-21-tyfpcode-product-design.md).
 It lists every separately licensed work that is linked into the delivered binary
-`build/bin/tyfpcode.exe`, together with its upstream, the revision this milestone pins, the
+`build/Release/bin/tyfpcode.exe`, together with its upstream, the revision this milestone pins, the
 licence it declares, and where that licence text lives inside the upstream project.
 
 `0.1.0.x` imports no Lazarus source into this repository. The per-file import ledger required
@@ -19,13 +19,12 @@ below are LGPL **3**-based; under a version-2-only grant they would be reachable
 their linking exception, because LGPL-3 converts to GPL-3 and GPL-3 is incompatible with
 GPL-2-only. The "or later" gives every linked work a second, independent route.
 
-## Works linked into `build/bin/tyfpcode.exe`
+## Works linked into `build/Release/bin/tyfpcode.exe`
 
-The five pinned dependencies are declared in [`config/dependencies.lock.json`](config/dependencies.lock.json)
-and resolved by `tools/bootstrap-dependencies.ps1`, which verifies each revision. A developer
-may point a dependency at a local checkout through the ignored `config/dependencies.local.json`;
-the revision is verified either way, so the revisions below describe the delivered binary
-regardless of where the sources were read from.
+The five pinned dependencies are git submodules under `deps/`, declared in
+[`.gitmodules`](.gitmodules), and each submodule pin is the revision. A developer may build against
+another checkout by registering it in their own Lazarus; the revisions below describe a binary built
+from a clean clone, which is what is delivered.
 
 | Work | Upstream | Pinned revision | Declared licence | Licence text |
 | --- | --- | --- | --- | --- |
@@ -46,7 +45,7 @@ itself, which is GPLv2, is not linked into `tyfpcode.exe` — only the LCL and i
 packages are. **CodeTools, which is also GPLv2, is linked into the second delivered binary**; see
 the section below.
 
-## Works linked into `build/bin/tyfpcode-langworker.exe`
+## Works linked into `build/Release/bin/tyfpcode-langworker.exe`
 
 Since `0.1.4.x` the product delivers a second binary: the Pascal Language Worker. It exists so that
 CodeTools runs in its own process, which keeps a parser crash away from unsaved documents
@@ -64,7 +63,7 @@ The worker links no LCL, no widgetset, and none of the five pinned dependencies.
 
 ### Combined-work conclusion for the worker
 
-`build/bin/tyfpcode-langworker.exe` is distributed under the **GNU General Public License, version 2
+`build/Release/bin/tyfpcode-langworker.exe` is distributed under the **GNU General Public License, version 2
 or later** — the same terms as `tyfpcode.exe`.
 
 **CodeTools differs from every other work this product links, and the difference is worth stating
@@ -83,13 +82,13 @@ rather than foreclosed.
 TyControls carries its own `THIRD-PARTY-NOTICES.md` for the Lucide icon font embedded in
 `source/tyControls.Icons.Lucide.pas`, licensed ISC with an MIT subset. That unit is optional by
 construction and `0.1.0.x` never names it: no source file under `app/` or `src/` mentions
-`Lucide`, so the font is not linked into `build/bin/tyfpcode.exe` and its notice is not
+`Lucide`, so the font is not linked into `build/Release/bin/tyfpcode.exe` and its notice is not
 triggered by this release. A later milestone that uses the icon set must carry TyControls'
 notice file forward.
 
 ## Combined-work conclusion
 
-`build/bin/tyfpcode.exe` is a single statically linked executable that combines TyFPCode's own
+`build/Release/bin/tyfpcode.exe` is a single statically linked executable that combines TyFPCode's own
 source with all of the works listed above, and TyFPCode distributes that executable under the
 GNU General Public License, **version 2 or later**. Each linked work permits this, and since
 CD-1 most of them permit it twice over — once through their linking exception and once through

@@ -4,7 +4,6 @@ param(
     [string]$LazBuild = 'lazbuild.exe',
     [string]$Fpc = 'fpc.exe',
     [string]$BuildMode = 'Debug',
-    [switch]$SkipBootstrap,
     [switch]$SkipRelease
 )
 
@@ -101,7 +100,7 @@ function Invoke-TyFPCodeGitCommand {
 }
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$lazarusConfigPath = Get-TyFPCodeLazarusConfigPath -RepoRoot $repoRoot
+Assert-TyFPCodeCheckoutDepth -RepoRoot $repoRoot
 $smokeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('tyfpcode smoke ' + [guid]::NewGuid())
 New-Item -ItemType Directory -Force $smokeRoot | Out-Null
 Push-Location $repoRoot
@@ -110,15 +109,12 @@ try {
     $recordedTestCount = Get-TyFPCodeRecordedTestCount -StatusPath $progressPath
     Write-Output "Smoke baseline: the recorded test count is $recordedTestCount."
 
-    $declaredVersionPath = Join-Path $repoRoot 'config/version.json'
-    Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $declaredVersionPath -PathType Leaf) -Message "the declared version document is missing: $declaredVersionPath"
-    $declaredVersion = Get-Content -Raw -LiteralPath $declaredVersionPath | ConvertFrom-Json
-    $declaredLine = '{0}.{1}.{2}' -f $declaredVersion.major, $declaredVersion.minor, $declaredVersion.patch
-    Write-Output "Smoke baseline: the declared source version line is $declaredLine."
+    $declaredVersion = Get-TyFPCodeProjectVersion -ProjectPath (Join-Path $repoRoot 'app/tyfpcode.lpi')
+    Write-Output "Smoke baseline: the application project declares $declaredVersion."
     if ([string]::IsNullOrWhiteSpace($Version)) {
-        $Version = $declaredLine
+        $Version = $declaredVersion
     }
-    Assert-TyFPCodeSmoke -Condition ($declaredLine -eq $Version) -Message "the declared source version line is $declaredLine, expected $Version"
+    Assert-TyFPCodeSmoke -Condition ($declaredVersion -eq $Version) -Message "the application project declares $declaredVersion, expected $Version"
 
     $gitLookup = Get-Command 'git.exe' -ErrorAction SilentlyContinue
     $gitExecutablePath = $null
@@ -136,26 +132,17 @@ try {
     $powerShellHostPath = (Get-Process -Id $PID).Path
     Assert-TyFPCodeSmoke -Condition (-not [string]::IsNullOrWhiteSpace($powerShellHostPath)) -Message 'the PowerShell host executable could not be resolved for the tooling suites'
 
-    if (-not $SkipBootstrap) {
-        & (Join-Path $repoRoot 'tools/bootstrap-dependencies.ps1') -LazBuild $LazBuild -PrimaryConfigPath $lazarusConfigPath
-        $bootstrapExitCode = $LASTEXITCODE
-        Assert-TyFPCodeSmoke -Condition ($bootstrapExitCode -eq 0) -Message "dependency bootstrap exited with code $bootstrapExitCode"
-    }
+    Assert-TyFPCodeSubmodulesPresent -RepoRoot $repoRoot
+    $binDirectory = Join-Path $repoRoot (Join-Path 'build' (Join-Path $BuildMode 'bin'))
 
-    & (Join-Path $repoRoot 'tools/build.ps1') -LazBuild $LazBuild -BuildMode $BuildMode -SkipBootstrap
+    & (Join-Path $repoRoot 'tools/build.ps1') -LazBuild $LazBuild -BuildMode $BuildMode
     $buildExitCode = $LASTEXITCODE
     Assert-TyFPCodeSmoke -Condition ($buildExitCode -eq 0) -Message "the application build exited with code $buildExitCode"
 
-    $applicationPath = Join-Path $repoRoot 'build/bin/tyfpcode.exe'
+    $applicationPath = Join-Path $binDirectory 'tyfpcode.exe'
     Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $applicationPath -PathType Leaf) -Message "the application binary is missing: $applicationPath"
 
-    $versionIncludePath = Join-Path $repoRoot 'build/generated/tyfpcode.version.inc'
-    $versionIncludeText = Read-TyFPCodeTextFile -Path $versionIncludePath
-    Assert-TyFPCodeSmoke -Condition ($versionIncludeText -match "TyFPCodeVersion = '([^']+)';") -Message "the generated version include names no version: $versionIncludePath"
-    $allocatedVersion = $Matches[1]
-    Write-Output "Smoke build: the application build allocated $allocatedVersion."
-
-    $testOutput = & (Join-Path $repoRoot 'tools/test.ps1') -LazBuild $LazBuild -BuildMode $BuildMode -SkipBootstrap
+    $testOutput = & (Join-Path $repoRoot 'tools/test.ps1') -LazBuild $LazBuild -BuildMode $BuildMode
     $testExitCode = $LASTEXITCODE
     Write-Output $testOutput
     Assert-TyFPCodeSmoke -Condition ($testExitCode -eq 0) -Message "the FPCUnit suite exited with code $testExitCode"
@@ -172,7 +159,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($reportedFailureCount -eq 0) -Message "the FPCUnit suite reported $reportedFailureCount failures"
     Assert-TyFPCodeSmoke -Condition ($reportedTestCount -ge $recordedTestCount) -Message "the FPCUnit suite ran $reportedTestCount tests, below the $recordedTestCount recorded in $progressPath; a shrinking suite means a unit stopped being registered"
 
-    foreach ($toolingSuiteName in @('test-version.ps1', 'test-bootstrap.ps1', 'test-build.ps1', 'test-gate.ps1')) {
+    foreach ($toolingSuiteName in @('test-build.ps1', 'test-gate.ps1')) {
         $toolingSuitePath = Join-Path (Join-Path $repoRoot 'tests/scripts') $toolingSuiteName
         Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $toolingSuitePath -PathType Leaf) -Message "the tooling suite is missing: $toolingSuitePath"
         $toolingResult = Invoke-TyFPCodeDetachedProcess -FilePath $powerShellHostPath -WorkDirectory $smokeRoot -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $toolingSuitePath)
@@ -188,13 +175,12 @@ try {
     Assert-TyFPCodeSmoke -Condition ($versionResult.ExitCode -eq 0) -Message "--version exited with code $($versionResult.ExitCode)"
     $reportedVersionLine = $versionResult.Text.Trim()
     Assert-TyFPCodeSmoke -Condition ($reportedVersionLine -match '^(\d+)\.(\d+)\.(\d+)\.(\d+)(\s|$)') -Message "--version did not report four numeric fields: $reportedVersionLine"
-    $reportedMajor = $Matches[1]
-    $reportedMinor = $Matches[2]
-    $reportedPatch = $Matches[3]
-    $reportedBuild = $Matches[4]
-    $reportedVersion = "$reportedMajor.$reportedMinor.$reportedPatch.$reportedBuild"
-    Assert-TyFPCodeSmoke -Condition ("$reportedMajor.$reportedMinor.$reportedPatch" -eq $declaredLine) -Message "--version reported $reportedVersion, which is not on the $declaredLine line declared by config/version.json"
-    Assert-TyFPCodeSmoke -Condition ($reportedVersion -eq $allocatedVersion) -Message "--version reported $reportedVersion but this run allocated $allocatedVersion"
+    $reportedVersion = '{0}.{1}.{2}.{3}' -f $Matches[1], $Matches[2], $Matches[3], $Matches[4]
+    Assert-TyFPCodeSmoke -Condition ($reportedVersion -eq $declaredVersion) -Message "--version reported $reportedVersion, which is not what the project declares: $declaredVersion"
+    $expectedRevision = Get-TyFPCodeGitRevision -RepoRoot $repoRoot
+    Assert-TyFPCodeSmoke -Condition ($reportedVersionLine -match [regex]::Escape("git $expectedRevision")) -Message "--version reported $reportedVersionLine, which does not carry the revision $expectedRevision"
+    $expectedFingerprint = Get-TyFPCodeDependencyFingerprint -RepoRoot $repoRoot
+    Assert-TyFPCodeSmoke -Condition ($reportedVersionLine -match [regex]::Escape("dependencies $expectedFingerprint")) -Message "--version reported $reportedVersionLine, which does not carry the fingerprint $expectedFingerprint"
     Write-Output "Smoke version: the delivered binary reports $reportedVersionLine"
 
     $userDataRoot = Join-Path $env:LOCALAPPDATA 'tyfpcode'
@@ -209,8 +195,8 @@ try {
     foreach ($linkedWork in @('TyControls', 'ATSynEdit', 'BGRABitmap', 'EncConv', 'ATFlatControls')) {
         Assert-TyFPCodeSmoke -Condition ($noticeText -match [regex]::Escape($linkedWork)) -Message "the notice manifest does not cover $linkedWork"
     }
-    $lockedNames = (Get-Content -Raw -LiteralPath (Join-Path $repoRoot 'config/dependencies.lock.json') | ConvertFrom-Json).dependencies.PSObject.Properties.Name
-    Assert-TyFPCodeSmoke -Condition ($lockedNames.Count -eq 5) -Message "the dependency lock names $($lockedNames.Count) works; the notice manifest covers 5"
+    $pinnedWorks = @(Get-Content -LiteralPath (Join-Path $repoRoot '.gitmodules') | Where-Object { $_ -match '^\[submodule ' })
+    Assert-TyFPCodeSmoke -Condition ($pinnedWorks.Count -eq 5) -Message "the repository pins $($pinnedWorks.Count) works; the notice manifest covers 5"
     Write-Output 'Smoke licensing: the notice manifest still covers every locked work.'
 
     $workspaceRoot = Join-Path (Join-Path $env:LOCALAPPDATA 'tyfpcode') 'workspaces'
@@ -303,11 +289,9 @@ try {
     Write-Output 'Smoke repository: the fixture status, stage and commit round trip holds.'
 
     if (-not $SkipRelease) {
-        foreach ($releaseProject in @('app/tyfpcode.lpi', 'worker/tyfpcode.langworker.lpi')) {
-            & $LazBuild "--pcp=$lazarusConfigPath" '--bm=Release' (Join-Path $repoRoot $releaseProject) | Out-Null
-            Assert-TyFPCodeSmoke -Condition ($LASTEXITCODE -eq 0) -Message "the release build failed: $releaseProject"
-        }
-        $releaseBinary = Join-Path $repoRoot 'build/bin/release/tyfpcode.exe'
+        & (Join-Path $repoRoot 'tools/build.ps1') -LazBuild $LazBuild -BuildMode Release | Out-Null
+        Assert-TyFPCodeSmoke -Condition ($LASTEXITCODE -eq 0) -Message "the release build exited with code $LASTEXITCODE"
+        $releaseBinary = Join-Path $repoRoot 'build/Release/bin/tyfpcode.exe'
         Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $releaseBinary -PathType Leaf) -Message "the release binary is missing: $releaseBinary"
         $releaseStamp = Invoke-TyFPCodeDetachedProcess -FilePath $releaseBinary -WorkDirectory $smokeRoot -Arguments @('--version')
         Assert-TyFPCodeSmoke -Condition ($releaseStamp.ExitCode -eq 0) -Message "the release binary failed to report its version: $($releaseStamp.ExitCode)"
@@ -315,11 +299,11 @@ try {
         Write-Output 'Smoke build: the release binary builds and reports the declared version.'
     }
 
-    $workerPath = Join-Path $repoRoot 'build/bin/tyfpcode-langworker.exe'
+    $workerPath = Join-Path $binDirectory 'tyfpcode-langworker.exe'
     Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $workerPath -PathType Leaf) -Message "the language worker binary is missing: $workerPath"
     Write-Output 'Smoke build: the language worker binary is present.'
 
-    $docWorkerPath = Join-Path $repoRoot 'build/bin/tyfpcode-docworker.exe'
+    $docWorkerPath = Join-Path $binDirectory 'tyfpcode-docworker.exe'
     Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $docWorkerPath -PathType Leaf) -Message "the documentation worker binary is missing: $docWorkerPath"
     Write-Output 'Smoke build: the documentation worker binary is present.'
 
@@ -3081,7 +3065,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($layoutFormText -match 'StoreLayout') -Message 'the layout persistence write is missing'
     Write-Output 'Smoke layout: the ten bottom windows, bar selection, bar collapse handlers and poll application are present.'
 
-    $designerHostPath = Join-Path $repoRoot 'build/bin/tyfpcode-designerhost.exe'
+    $designerHostPath = Join-Path $binDirectory 'tyfpcode-designerhost.exe'
     Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $designerHostPath -PathType Leaf) -Message "the designer host binary is missing: $designerHostPath"
     Write-Output 'Smoke build: the designer host binary is present.'
 
@@ -3465,7 +3449,7 @@ try {
     Assert-TyFPCodeSmoke -Condition ($projectGenerationsText -match 'Designer generations') -Message 'the Package Explorer generation section is missing'
     Write-Output 'Smoke ecosystem: the Package Explorer generation section is present.'
 
-    $debugAdapterPath = Join-Path $repoRoot 'build/bin/tyfpcode-debugadapter.exe'
+    $debugAdapterPath = Join-Path $binDirectory 'tyfpcode-debugadapter.exe'
     Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $debugAdapterPath -PathType Leaf) -Message "the debug adapter binary is missing: $debugAdapterPath"
     Write-Output 'Smoke build: the debug adapter binary is present.'
 
@@ -3573,7 +3557,7 @@ try {
     }
     Write-Output 'Smoke debug: the protocol, registry, epoch, mapping, adapter, health and projection corpora all ran.'
 
-    $testAdapterPath = Join-Path $repoRoot 'build/bin/tyfpcode-testadapter.exe'
+    $testAdapterPath = Join-Path $binDirectory 'tyfpcode-testadapter.exe'
     Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $testAdapterPath -PathType Leaf) -Message "the test adapter binary is missing: $testAdapterPath"
     Write-Output 'Smoke build: the test adapter binary is present.'
 
@@ -3684,7 +3668,7 @@ try {
     }
     Write-Output 'Smoke test: the catalog, discovery, adapter, run, explorer, debug-link, history and coverage corpora all ran.'
 
-    $diagCollectorPath = Join-Path $repoRoot 'build/bin/tyfpcode-diagcollector.exe'
+    $diagCollectorPath = Join-Path $binDirectory 'tyfpcode-diagcollector.exe'
     Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $diagCollectorPath -PathType Leaf) -Message "the diagnostics collector binary is missing: $diagCollectorPath"
     Write-Output 'Smoke build: the diagnostics collector binary is present.'
 
@@ -3800,7 +3784,7 @@ try {
     }
     Write-Output 'Smoke diag: the session, profile, collector, heaptrc, symbol, projection and artifact corpora all ran.'
 
-    $extDemoPath = Join-Path $repoRoot 'build/bin/tyfpcode-extdemo.exe'
+    $extDemoPath = Join-Path $binDirectory 'tyfpcode-extdemo.exe'
     Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $extDemoPath -PathType Leaf) -Message "the extension demo binary is missing: $extDemoPath"
     Write-Output 'Smoke build: the extension demo binary is present.'
 
@@ -4019,7 +4003,7 @@ try {
     }
     Write-Output 'Smoke sdk: the template, bindings, devprofile, selfhost, inspector, mock, contract and projection corpora all ran.'
 
-    $cliPath = Join-Path $repoRoot 'build/bin/tyfpcode-cli.exe'
+    $cliPath = Join-Path $binDirectory 'tyfpcode-cli.exe'
     Assert-TyFPCodeSmoke -Condition (Test-Path -LiteralPath $cliPath -PathType Leaf) -Message "the cli binary is missing: $cliPath"
     Write-Output 'Smoke build: the cli binary is present.'
 
@@ -4179,8 +4163,8 @@ try {
         Assert-TyFPCodeSmoke -Condition ($licenseManifest.binaries -contains $manifestBinary) -Message "the license manifest does not cover $manifestBinary"
     }
     Assert-TyFPCodeSmoke -Condition ($licenseManifest.conclusion -match 'combined-work conclusion') -Message 'the license manifest carries no combined-work conclusion'
-    $manifestFingerprint = (Get-FileHash -LiteralPath (Join-Path $repoRoot 'config/dependencies.lock.json') -Algorithm SHA256).Hash.ToLowerInvariant()
-    Assert-TyFPCodeSmoke -Condition ($licenseManifest.dependencyFingerprint -eq $manifestFingerprint) -Message 'the license manifest fingerprint is stale against the lock file'
+    $manifestFingerprint = Get-TyFPCodeDependencyFingerprint -RepoRoot $repoRoot
+    Assert-TyFPCodeSmoke -Condition ($licenseManifest.dependencyFingerprint -eq $manifestFingerprint) -Message 'the license manifest fingerprint is stale against the submodule pins; run tools/generate-license-manifest.ps1'
     Write-Output 'Smoke harden: the generated manifest covers every locked work and binary.'
 
     foreach ($opsSuite in @(

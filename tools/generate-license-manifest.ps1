@@ -1,13 +1,9 @@
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'lib/TyFPCode.Build.ps1')
 Push-Location $repoRoot
 try {
-    $lockPath = Join-Path $repoRoot 'config/dependencies.lock.json'
-    if (-not (Test-Path -LiteralPath $lockPath -PathType Leaf)) {
-        throw "Dependency lock file is missing: $lockPath"
-    }
-    $lockDocument = Get-Content -Raw -LiteralPath $lockPath | ConvertFrom-Json
     $displayNames = [ordered]@{
         tycontrols = 'TyControls'
         atsynedit = 'ATSynEdit'
@@ -23,15 +19,20 @@ try {
         atflatcontrols = 'MPL-2.0 or LGPL at recipient choice'
     }
     $works = @()
-    foreach ($workProperty in $lockDocument.dependencies.PSObject.Properties) {
-        $workId = $workProperty.Name
-        if (-not $displayNames.Contains($workId)) {
-            throw "The lock names an unexpected work: $workId"
+    foreach ($workId in $displayNames.Keys) {
+        $submodulePath = "deps/$workId"
+        $url = & git -C $repoRoot config -f .gitmodules --get "submodule.$submodulePath.url"
+        if ($LASTEXITCODE -ne 0) {
+            throw "The repository does not pin the work: $submodulePath"
+        }
+        $pinLine = & git -C $repoRoot ls-tree HEAD $submodulePath
+        if (($LASTEXITCODE -ne 0) -or ([string]::IsNullOrWhiteSpace($pinLine))) {
+            throw "The submodule is not committed: $submodulePath"
         }
         $works += [ordered]@{
             id = $displayNames[$workId]
-            url = $workProperty.Value.url
-            revision = $workProperty.Value.revision
+            url = ([string]$url).Trim()
+            revision = (([string]$pinLine).Trim() -split '\s+')[2]
             license = $licenseLabels[$workId]
         }
     }
@@ -46,7 +47,7 @@ try {
         'tyfpcode-extdemo.exe',
         'tyfpcode-cli.exe'
     )
-    $dependencyFingerprint = (Get-FileHash -LiteralPath $lockPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $dependencyFingerprint = Get-TyFPCodeDependencyFingerprint -RepoRoot $repoRoot
     $gitRevision = 'unknown'
     $gitOutput = & git -C $repoRoot rev-parse HEAD 2>$null
     if ($LASTEXITCODE -eq 0) {
