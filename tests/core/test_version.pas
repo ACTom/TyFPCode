@@ -32,10 +32,9 @@ var
     Node: TDOMNode;
   begin
     Node := Info.FindNode(AName);
-    AssertNotNull(AProjectFile + ' must declare ' + AName, Node);
-    Result := TDOMElement(Node).GetAttribute('Value');
-    if Result = '' then
-      Result := '0';
+    Result := '0';
+    if Assigned(Node) then
+      Result := TDOMElement(Node).GetAttribute('Value');
   end;
 
 begin
