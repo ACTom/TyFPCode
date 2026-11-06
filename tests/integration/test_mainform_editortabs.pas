@@ -66,6 +66,7 @@ type
     procedure SplitEditorShowsTheSecondCodeView;
     procedure WelcomeHasNoEditorToolbar;
     procedure SplitViewsStayHiddenUnderWelcome;
+    procedure TheThirdViewDisablesSplitAndSaysWhy;
   end;
 
 implementation
@@ -579,6 +580,22 @@ begin
   Split.Click;
   AssertEquals('refreshing the views under Welcome shows none of them', 0,
     FForm.VisibleEditorCountForTest);
+end;
+
+procedure TMainFormEditorTabsTests.TheThirdViewDisablesSplitAndSaysWhy;
+var
+  Split: TTySpeedButton;
+begin
+  FForm.OpenDocument(MakeUnit('a.pas'));
+  Split := FindOwnedComponent(FForm, 'SplitEditorButton') as TTySpeedButton;
+  Split.Click;
+  FForm.Poll;
+  AssertTrue('a second view leaves room for a third', Split.Enabled);
+  Split.Click;
+  FForm.Poll;
+  AssertEquals('three views', 3, FForm.VisibleEditorCountForTest);
+  AssertFalse('the third view disables the split', Split.Enabled);
+  AssertEquals('and the hint says why', SplitEditorLimitHint, Split.Hint);
 end;
 
 initialization

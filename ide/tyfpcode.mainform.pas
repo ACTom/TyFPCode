@@ -884,6 +884,9 @@ type
 var
   MainForm: TMainForm;
 
+resourcestring
+  SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
+
 implementation
 
 uses
@@ -5470,7 +5473,7 @@ end;
 
 procedure TMainForm.ShowActiveTabBody;
 var
-  WelcomeActive, ModuleActive: Boolean;
+  WelcomeActive, ModuleActive, SplitAtLimit: Boolean;
 begin
   if not Assigned(FWelcomeFrame) then
     Exit;
@@ -5488,6 +5491,16 @@ begin
     (FEditorTabs[FEditorTabs.Active].Kind = etkModule);
   if FEditorToolbar.Visible <> ((FEditorTabs.Active >= 0) and not WelcomeActive) then
     FEditorToolbar.Visible := (FEditorTabs.Active >= 0) and not WelcomeActive;
+  SplitAtLimit := Assigned(FController.Document) and
+    (FController.ActiveViewCount >= 3);
+  if FSplitEditorButton.Enabled = SplitAtLimit then
+  begin
+    FSplitEditorButton.Enabled := not SplitAtLimit;
+    if SplitAtLimit then
+      FSplitEditorButton.Hint := SplitEditorLimitHint
+    else
+      FSplitEditorButton.Hint := SplitEditorHint;
+  end;
   if FModuleBar.Visible <> ModuleActive then
   begin
     FModuleBar.Visible := ModuleActive;
