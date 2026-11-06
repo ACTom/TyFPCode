@@ -39,6 +39,7 @@ uses
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
   tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
+  tyfpcode.ui.welcomeframe,
   tyfpcode.ui.helpview,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
@@ -255,8 +256,8 @@ type
     FController: TAppController;
     FRegistry: TTyToolchainRegistry;
     FSettings: TTyUserSettings;
-    FStartCenterHost: TTyPanel;
-    FStartCenterMemo: TTyMemo;
+    FWelcomeFrame: TTyWelcomeFrame;
+    FSyncedDocumentPath: string;
     FStartCenterModel: TTyStartCenterModel;
     FStartCenterRevision: QWord;
     FStartCenterView: TTyStartCenterView;
@@ -391,6 +392,8 @@ type
     procedure HandleStartCenterClick(Sender: TObject);
     procedure RefreshStartCenter;
     procedure ShowStartCenter(AVisible: Boolean);
+    procedure HandleWelcomeTemplateClick(Sender: TObject);
+    procedure HandleWelcomeOpenRecent(Sender: TObject; const APath: string);
     procedure HandleBuildClick(Sender: TObject);
     procedure AdoptWorkspaceFor(const APath: string);
     procedure AnnounceDiscoveredToolchain;
@@ -437,6 +440,7 @@ type
     procedure HandleTabMenuCopyPath(Sender: TObject);
     procedure SyncEditorTabs;
     function TabModified(AIndex: Integer): Boolean;
+    procedure ShowActiveTabBody;
     function CloseTabList(const AIndices: TTyIntegerArray): Boolean;
     procedure HandleDocumentPageChanging(Sender: TObject;
       ANewIndex: Integer; var AllowChange: Boolean);
@@ -757,6 +761,7 @@ type
     procedure CloseSavedTabs;
     procedure ActivateTab(AIndex: Integer);
     property EditorTabs: TTyEditorTabs read FEditorTabs;
+    property WelcomeFrame: TTyWelcomeFrame read FWelcomeFrame;
     procedure InstallDesignerTestHost(
       const AFactory: ITyProcessFactory;
       const AHostPath, ASessionId, AProfileKey: string);
@@ -1454,7 +1459,7 @@ begin
   FMainMenu.Items.Add(RunTop);
   ViewTop := TMenuItem.Create(FMainMenu);
   ViewTop.Caption := '&View';
-  ViewTop.Add(NewMenuLeaf('Start Center', @HandleStartCenterClick));
+  ViewTop.Add(NewMenuLeaf('Welcome', @HandleStartCenterClick));
   ViewTop.Add(NewMenuLeaf('Bind Toolchain', @HandleBindToolchainClick));
   ViewTop.Add(NewMenuLeaf('Move Left', @HandleMoveWindowLeftClick));
   ViewTop.Add(NewMenuLeaf('Move Right', @HandleMoveWindowRightClick));
@@ -2456,21 +2461,14 @@ begin
   FReconcileMemo.WordWrap := False;
   FReconcileMemo.ScrollBars := ssAutoBoth;
 
-  FStartCenterHost := TTyPanel.Create(Self);
-  FStartCenterHost.Name := 'StartCenterHost';
-  FStartCenterHost.Caption := '';
-  FStartCenterHost.Parent := FCodeHost;
-  FStartCenterHost.Align := alClient;
-
-
-  FStartCenterMemo := TTyMemo.Create(Self);
-  FStartCenterMemo.Parent := FStartCenterHost;
-  FStartCenterMemo.Align := alClient;
-  FStartCenterMemo.Font.Name := 'Consolas';
-  FStartCenterMemo.Font.Size := 10;
-  FStartCenterMemo.ReadOnly := True;
-  FStartCenterMemo.WordWrap := False;
-  FStartCenterMemo.ScrollBars := ssAutoBoth;
+  FWelcomeFrame := TTyWelcomeFrame.Create(Self);
+  FWelcomeFrame.Name := 'WelcomeFrame';
+  FWelcomeFrame.Parent := FCodeHost;
+  FWelcomeFrame.Align := alClient;
+  FWelcomeFrame.Visible := False;
+  FWelcomeFrame.OnOpenFile := @HandleOpenClick;
+  FWelcomeFrame.OnNewFromTemplate := @HandleWelcomeTemplateClick;
+  FWelcomeFrame.OnOpenRecent := @HandleWelcomeOpenRecent;
 
   FFindBar := TTyPanel.Create(Self);
   FFindBar.Name := 'FindBar';
@@ -2757,7 +2755,8 @@ begin
   FThirdCaption := '';
   RefreshProjectExplorer;
   RefreshOutline;
-  FStartCenterView := MakeStartCenterView(FStartCenterMemo);
+  FStartCenterView := TTyStartCenterView.Create(
+    MakeWelcomeHealthSurface(FWelcomeFrame, StartCenterHeadingTitle));
   FStartCenterModel := TTyStartCenterModel.Create(
     TTyToolchainDiscovery.Create(TProcessSessionFactory.Create), FRegistry,
     FToolchains);
@@ -2765,6 +2764,7 @@ begin
   FStartCenterRevision := High(QWord);
   ShowStartCenter(True);
   RefreshStartCenter;
+  RefreshRecentFiles;
 
   FTasksRunButton.OnClick := @HandleTasksRunClick;
   FTasksRerunButton.OnClick := @HandleTasksRerunClick;
@@ -5183,8 +5183,12 @@ begin
   begin
     Path := FController.Documents[Index].Path;
     if FEditorTabs.IndexOfPath(Path) < 0 then
+    begin
       FEditorTabs.OpenFile(Path, (Index = FController.Documents.ActiveIndex) and
         (FController.LastOpenReason = orNavigation));
+      if FEditorTabs.IndexOfKind(etkWelcome) >= 0 then
+        FEditorTabs.Close(FEditorTabs.IndexOfKind(etkWelcome));
+    end;
   end;
   for TabIndex := FEditorTabs.Count - 1 downto 0 do
   begin
@@ -5199,8 +5203,10 @@ begin
   for TabIndex := 0 to FEditorTabs.Count - 1 do
     if FEditorTabs[TabIndex].Preview and TabModified(TabIndex) then
       FEditorTabs.Promote(TabIndex);
-  if Assigned(FController.Document) then
+  if Assigned(FController.Document) and
+    not SameFileName(FController.Document.Path, FSyncedDocumentPath) then
   begin
+    FSyncedDocumentPath := FController.Document.Path;
     TabIndex := FEditorTabs.IndexOfPath(FController.Document.Path);
     if TabIndex >= 0 then
     begin
@@ -5242,6 +5248,8 @@ begin
   if not Assigned(FDocumentTabs) or not Assigned(FController) then
     Exit;
   SyncEditorTabs;
+  if FEditorTabs.Count = 0 then
+    FEditorTabs.OpenWelcome;
   Captions := TStringList.Create;
   FDocumentTabsBusy := True;
   try
@@ -5256,6 +5264,30 @@ begin
   finally
     FDocumentTabsBusy := False;
     Captions.Free;
+  end;
+  ShowActiveTabBody;
+end;
+
+procedure TMainForm.ShowActiveTabBody;
+var
+  WelcomeActive: Boolean;
+begin
+  if not Assigned(FWelcomeFrame) then
+    Exit;
+  WelcomeActive := (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkWelcome);
+  if FWelcomeFrame.Visible <> WelcomeActive then
+  begin
+    FWelcomeFrame.Visible := WelcomeActive;
+    if WelcomeActive then
+      FWelcomeFrame.BringToFront;
+  end;
+  if FCodeEditor.Visible = WelcomeActive then
+    FCodeEditor.Visible := not WelcomeActive;
+  if WelcomeActive then
+  begin
+    FSecondEditor.Visible := False;
+    FThirdEditor.Visible := False;
   end;
 end;
 
@@ -5440,6 +5472,8 @@ begin
     else
       FStartCenterModel.SetRecentFiles(Recent.Count,
         ExtractFileName(Recent[0]));
+    if Assigned(FWelcomeFrame) then
+      FWelcomeFrame.ShowRecent(Recent);
   finally
     Recent.Free;
   end;
@@ -5535,7 +5569,19 @@ end;
 
 procedure TMainForm.ShowStartCenter(AVisible: Boolean);
 begin
-  FStartCenterHost.Visible := AVisible;
+  if AVisible then
+    ActivateTab(FEditorTabs.OpenWelcome);
+end;
+
+procedure TMainForm.HandleWelcomeTemplateClick(Sender: TObject);
+begin
+  SelectBottomPage(LayoutPageTemplate);
+end;
+
+procedure TMainForm.HandleWelcomeOpenRecent(Sender: TObject;
+  const APath: string);
+begin
+  OpenDocument(APath);
 end;
 
 procedure TMainForm.RefreshStartCenter;
@@ -5548,7 +5594,11 @@ end;
 
 procedure TMainForm.HandleStartCenterClick(Sender: TObject);
 begin
-  ShowStartCenter(not FStartCenterHost.Visible);
+  if (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkWelcome) then
+    CloseTab(FEditorTabs.Active)
+  else
+    ShowStartCenter(True);
   RefreshCommandState;
 end;
 

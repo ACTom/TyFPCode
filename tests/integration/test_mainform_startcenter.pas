@@ -162,7 +162,7 @@ type
 implementation
 
 const
-  StartCenterHostName = 'StartCenterHost';
+  StartCenterHostName = 'WelcomeFrame';
   StartCenterButtonName = 'StartCenterButton';
 
 procedure TMainFormStartCenterTests.SnapshotUserSettings;
@@ -251,7 +251,7 @@ begin
     ChildNamed(StartCenterHostName).Caption);
   MainMenu := FForm.FindComponent('MainMenu') as TMainMenu;
   AssertNotNull('the workbench menu is reachable', MainMenu);
-  AssertEquals('the view menu keeps a start center leaf', 'Start Center',
+  AssertEquals('the view menu keeps a welcome leaf', 'Welcome',
     MainMenu.Items[4].Items[0].Caption);
 end;
 
@@ -309,14 +309,14 @@ var
   I: Integer;
   Memos: Integer;
 begin
-  AssertEquals('only one code view stays visible', 1,
+  AssertEquals('Welcome hides the code views at launch', 0,
     FForm.VisibleEditorCountForTest);
   Memos := CountOwnedComponents(FForm, TTyMemo);
-  AssertEquals('output, start center, recovery, project, outline, ' +
+  AssertEquals('output, recovery, project, outline, ' +
     'workspace search, rename preview, terminal, tasks, source control, ' +
     'merge, merge result, template, help, explorer, fpdoc, ' +
     'reconciliation, design and problems are TyControls memos',
-    18, Memos);
+    17, Memos);
 end;
 
 procedure TMainFormStartCenterTests.TheProjectExplorerIsItsOwnLeftPanel;

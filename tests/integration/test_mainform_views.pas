@@ -329,10 +329,10 @@ begin
       Inc(NamedEdits);
   AssertEquals('the workbench constructs three ATSynEdit code views', 3,
     CountControls(TATSynEdit));
-  AssertEquals('output, problems, start center, recovery, project, outline, ' +
+  AssertEquals('output, problems, recovery, project, outline, ' +
     'workspace search, rename preview, terminal, tasks, source control, ' +
     'merge, merge result, template, help, explorer, fpdoc, ' +
-    'reconciliation and design are TyControls memos', 18,
+    'reconciliation and design are TyControls memos', 17,
     CountControls(TTyMemo));
   AssertEquals('find, workspace search, rename, profile, target cpu, ' +
     'target os, terminal rename, task name, deploy ' +
@@ -1796,7 +1796,7 @@ begin
     ChildNamed('FpdocMemo').Parent = ChildNamed('FpdocWin'));
   AssertNull('the shelf button row is gone',
     FForm.FindComponent('ShelfBar'));
-  AssertEquals('hidden shelf memos stay components', 18,
+  AssertEquals('hidden shelf memos stay components', 17,
     CountControls(TTyMemo));
   ActiveBefore := FForm.ActiveControl;
   FForm.Poll;
@@ -1916,7 +1916,7 @@ begin
     AssertEquals('the selection reaches settings', ShelfPageId(I),
       FForm.Settings.LayoutBottomPage);
   end;
-  AssertEquals('hidden shelf memos stay components', 18,
+  AssertEquals('hidden shelf memos stay components', 17,
     CountControls(TTyMemo));
 end;
 
@@ -1942,7 +1942,7 @@ begin
     ChildNamed('FpdocMemo') is TTyMemo);
   AssertTrue('a collapsed problems memo stays addressable',
     ChildNamed('ProblemsMemo') is TTyMemo);
-  AssertEquals('hidden shelf memos stay components', 18,
+  AssertEquals('hidden shelf memos stay components', 17,
     CountControls(TTyMemo));
   AssertTrue('the collapse reaches settings',
     FForm.Settings.LayoutBottomCollapsed);
@@ -2113,7 +2113,7 @@ begin
   AssertNull('the rename host is gone', FForm.FindComponent('RenameHost'));
   AssertTrue('the code host stays visible with both restored',
     ChildNamed('CodeHost').Visible);
-  AssertEquals('hidden side memos stay components', 18,
+  AssertEquals('hidden side memos stay components', 17,
     CountControls(TTyMemo));
 end;
 

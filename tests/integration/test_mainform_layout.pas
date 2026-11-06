@@ -217,7 +217,7 @@ begin
   AssertEquals('build offers build', 'Build', LeafCaption(2, 0));
   AssertEquals('run offers run', 'Run', LeafCaption(3, 0));
   AssertEquals('run offers stop', 'Stop', LeafCaption(3, 1));
-  AssertEquals('view offers start center', 'Start Center', LeafCaption(4, 0));
+  AssertEquals('view offers welcome', 'Welcome', LeafCaption(4, 0));
   AssertEquals('view offers move left', 'Move Left', LeafCaption(4, 2));
   AssertEquals('view offers move right', 'Move Right', LeafCaption(4, 3));
   AssertEquals('terminal offers terminal', 'Terminal', LeafCaption(5, 0));

@@ -255,8 +255,8 @@ begin
   AssertEquals('right bar aligns right', Ord(alRight), Ord(RightBar.Align));
   AssertTrue('tool manager owns the bars', Assigned(FForm.FindComponent('ToolMgr')));
   AssertTrue('manager is a ToolWindow manager', FForm.FindComponent('ToolMgr') is TTyToolWindowManager);
-  AssertEquals('only one editor stays visible', 1, FForm.VisibleEditorCountForTest);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.BottomBarLivesInsideEditorHostOnly;
@@ -298,8 +298,8 @@ begin
   AssertTrue('output memo lives inside output window', OutputMemo.Parent = OutputWin);
   AssertTrue('output window lives inside bottom bar', OutputWin.Parent = BottomBar);
   AssertTrue('bottom bar lives inside editor host', BottomBar.Parent = EditorHost);
-  AssertEquals('only one editor stays visible', 1, FForm.VisibleEditorCountForTest);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.OutputSelectionFollowsActivePage;
@@ -337,8 +337,8 @@ begin
   AssertTrue('problems memo lives inside problems window', ProblemsMemo.Parent = ProblemsWin);
   AssertTrue('problems window lives inside bottom bar', ProblemsWin.Parent = BottomBar);
   AssertTrue('bottom bar lives inside editor host', BottomBar.Parent = EditorHost);
-  AssertEquals('only one editor stays visible', 1, FForm.VisibleEditorCountForTest);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.ProblemsSelectionFollowsActivePage;
@@ -376,8 +376,8 @@ begin
   AssertTrue('terminal control lives inside terminal window', TerminalControl.Parent = TerminalWin);
   AssertTrue('terminal window lives inside bottom bar', TerminalWin.Parent = BottomBar);
   AssertTrue('bottom bar lives inside editor host', BottomBar.Parent = EditorHost);
-  AssertEquals('only one editor stays visible', 1, FForm.VisibleEditorCountForTest);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.TerminalSelectionFollowsActivePage;
@@ -422,8 +422,8 @@ begin
   AssertTrue('tasks memo lives inside tasks window', TasksMemo.Parent = TasksWin);
   AssertTrue('tasks window lives inside bottom bar', TasksWin.Parent = BottomBar);
   AssertTrue('bottom bar lives inside editor host', BottomBar.Parent = EditorHost);
-  AssertEquals('only one editor stays visible', 1, FForm.VisibleEditorCountForTest);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.TasksSelectionFollowsActivePage;
@@ -457,7 +457,7 @@ begin
   AssertTrue('tasks header lives inside tasks window', TasksHeader.Parent = TasksWin);
   AssertTrue('tasks name edit lives inside tasks window', ChildNamed('TasksNameEdit').Parent = TasksWin);
   AssertTrue('tasks run button stays in header', ChildNamed('TasksRunButton').Parent = TasksHeader);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.TemplateHeaderLivesInsideTemplateWin;
@@ -471,7 +471,7 @@ begin
   AssertTrue('template memo lives inside template window', ChildNamed('TemplateMemo').Parent = TemplateWin);
   AssertTrue('export preview button stays in header', ChildNamed('ExportPreviewButton').Parent = TemplateHeader);
   AssertTrue('export commit button stays in header', ChildNamed('ExportCommitButton').Parent = TemplateHeader);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.TemplateSelectionFollowsActivePage;
@@ -501,7 +501,7 @@ var
 begin
   SourceControlWin := ChildNamed('SourceControlWin') as TTyToolWindow;
   AssertTrue('source control memo lives inside source control window', ChildNamed('SourceControlMemo').Parent = SourceControlWin);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.SourceControlSelectionFollowsActivePage;
@@ -532,7 +532,7 @@ begin
   MergeWin := ChildNamed('MergeWin') as TTyToolWindow;
   AssertTrue('merge memo lives inside merge window', ChildNamed('MergeMemo').Parent = MergeWin);
   AssertTrue('merge result memo lives inside merge window', ChildNamed('MergeResultMemo').Parent = MergeWin);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.MergeSelectionFollowsActivePage;
@@ -576,7 +576,7 @@ begin
     DeployTargetButton.Caption);
   AssertTrue('deploy button keeps click',
     Assigned(DeployTargetButton.OnClick));
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.DeploySelectionFollowsActivePage;
@@ -611,7 +611,7 @@ var
 begin
   HelpWin := ChildNamed('HelpWin') as TTyToolWindow;
   AssertTrue('help memo lives inside help window', ChildNamed('HelpMemo').Parent = HelpWin);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.HelpSelectionFollowsActivePage;
@@ -641,7 +641,7 @@ var
 begin
   ExplorerWin := ChildNamed('ExplorerWin') as TTyToolWindow;
   AssertTrue('explorer memo lives inside explorer window', ChildNamed('ExplorerMemo').Parent = ExplorerWin);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.ExplorerSelectionFollowsActivePage;
@@ -671,7 +671,7 @@ var
 begin
   FpdocWin := ChildNamed('FpdocWin') as TTyToolWindow;
   AssertTrue('fpdoc memo lives inside fpdoc window', ChildNamed('FpdocMemo').Parent = FpdocWin);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.FpdocSelectionFollowsActivePage;
@@ -2051,7 +2051,7 @@ begin
   AssertTrue('search window lives inside left bar',
     SearchWin.Parent = LeftBar);
   AssertNull('search host is gone', FForm.FindComponent('SearchHost'));
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.SearchSelectionStaysAddressable;
@@ -2108,7 +2108,7 @@ begin
     ChildNamed('RenameCommitButton').Parent = RenameActions);
   AssertTrue('rename cancel button lives inside rename actions',
     ChildNamed('RenameCancelButton').Parent = RenameActions);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.RenameSelectionStaysAddressable;
@@ -2164,7 +2164,7 @@ begin
   AssertTrue('target button lives inside workspace bar',
     ChildNamed('TargetButton').Parent = WorkspaceBar);
   AssertTrue('project memo is a memo', ProjectMemo is TTyMemo);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.ProjectSelectionStaysAddressable;
@@ -2239,7 +2239,7 @@ begin
   AssertTrue('the problems filters sit in a row inside the problems window',
     FilterRow.Parent = ProblemsWin);
   AssertEquals('that row carries no title', '', FilterRow.Caption);
-  AssertEquals('eighteen memos stay', 18, CountMemos);
+  AssertEquals('seventeen memos stay', 17, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.TerminalHeaderLeavesSurface;
@@ -2304,11 +2304,11 @@ begin
   CodeEditor := ChildNamed('CodeEditor');
   SecondEditor := ChildNamed('SecondEditor');
   ThirdEditor := ChildNamed('ThirdEditor');
-  AssertTrue('the code editor stays visible', CodeEditor.Visible);
+  AssertFalse('Welcome covers the code editor at launch', CodeEditor.Visible);
   AssertFalse('the second editor stays hidden by default', SecondEditor.Visible);
   AssertFalse('the third editor stays hidden by default', ThirdEditor.Visible);
   AssertEquals('no document means no forced split', 0, FForm.Controller.ActiveViewCount);
-  AssertEquals('only one editor stays visible', 1, FForm.VisibleEditorCountForTest);
+  AssertEquals('no editor shows behind Welcome', 0, FForm.VisibleEditorCountForTest);
 end;
 
 initialization

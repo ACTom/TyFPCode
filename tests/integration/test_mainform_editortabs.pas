@@ -8,6 +8,7 @@ uses
   Classes, SysUtils, Controls, LCLType, fpcunit, testregistry,
   tyControls.TabSet, tyfpcode.app.controller, tyfpcode.app.editortabs,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
+  tyfpcode.app.startcenter, tyfpcode.ui.welcomeframe, Menus, ATSynEdit,
   test_support, test_mainform_support, test_controller;
 
 type
@@ -23,6 +24,8 @@ type
     function MakeUnit(const AName: string): string;
     procedure Press(AKey: Word; AShift: TShiftState);
     procedure StartClean;
+    function WelcomeShowing: Boolean;
+    procedure DropWelcome;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -35,6 +38,11 @@ type
     procedure CloseOthersKeepsOneTab;
     procedure AnUnsavedTabShowsTheDot;
     procedure TheStripIs35High;
+    procedure WelcomeOpensWhenNothingElseIs;
+    procedure ClosingTheLastTabShowsWelcome;
+    procedure ARecentFileOpensFromWelcome;
+    procedure TheHealthCardShowsTheCapabilities;
+    procedure ViewWelcomeReopensIt;
   end;
 
 implementation
@@ -97,6 +105,7 @@ end;
 procedure TMainFormEditorTabsTests.OpeningTwoFilesShowsTwoTabs;
 begin
   AssertTrue('a opens', FForm.OpenDocument(MakeUnit('a.pas')));
+  DropWelcome;
   AssertTrue('b opens', FForm.OpenDocument(MakeUnit('b.pas')));
   AssertEquals('two tabs', 2, Strip.Tabs.Count);
   AssertEquals('named by file', 'a.pas', Strip.Tabs[0]);
@@ -110,6 +119,7 @@ var
 begin
   A := MakeUnit('a.pas');
   FForm.OpenDocument(A);
+  DropWelcome;
   FForm.OpenDocument(MakeUnit('b.pas'));
   Strip.TabIndex := 0;
   FForm.Poll;
@@ -120,6 +130,7 @@ end;
 procedure TMainFormEditorTabsTests.CancelAtTheSavePromptKeepsTheTab;
 begin
   FForm.OpenDocument(MakeUnit('a.pas'));
+  DropWelcome;
   FForm.Controller.Document.ReplaceText(UnicodeString('unit a;'#13#10'changed'));
   FDialogs.UnsavedChoice := tucCancel;
   AssertFalse('cancel refuses the close', FForm.CloseTab(0));
@@ -155,6 +166,7 @@ var
 begin
   A := MakeUnit('a.pas');
   FForm.OpenDocument(A);
+  DropWelcome;
   FForm.OpenDocument(MakeUnit('b.pas'));
   FForm.OpenDocument(MakeUnit('c.pas'));
   Press(VK_TAB, [ssCtrl]);
@@ -169,6 +181,7 @@ end;
 procedure TMainFormEditorTabsTests.CloseOthersKeepsOneTab;
 begin
   FForm.OpenDocument(MakeUnit('a.pas'));
+  DropWelcome;
   FForm.OpenDocument(MakeUnit('b.pas'));
   FForm.OpenDocument(MakeUnit('c.pas'));
   FForm.CloseOtherTabs(1);
@@ -181,6 +194,7 @@ end;
 procedure TMainFormEditorTabsTests.AnUnsavedTabShowsTheDot;
 begin
   FForm.OpenDocument(MakeUnit('a.pas'));
+  DropWelcome;
   FForm.Controller.Document.ReplaceText(UnicodeString('unit a;'#13#10'changed'));
   FForm.RefreshDocumentStrip;
   AssertEquals('an unsaved tab starts with a dot',
@@ -190,6 +204,74 @@ end;
 procedure TMainFormEditorTabsTests.TheStripIs35High;
 begin
   AssertEquals('35 high at 96 DPI', 35, FForm.ScaleFormTo96(Strip.Height));
+end;
+
+procedure TMainFormEditorTabsTests.DropWelcome;
+begin
+  if FForm.EditorTabs.IndexOfKind(etkWelcome) >= 0 then
+    AssertTrue('Welcome closes beside an open file',
+      FForm.CloseTab(FForm.EditorTabs.IndexOfKind(etkWelcome)));
+end;
+
+function TMainFormEditorTabsTests.WelcomeShowing: Boolean;
+begin
+  Result := FForm.WelcomeFrame.Visible and
+    not (FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit).Visible;
+end;
+
+procedure TMainFormEditorTabsTests.WelcomeOpensWhenNothingElseIs;
+begin
+  AssertTrue('with nothing open, Welcome shows instead of an editor',
+    WelcomeShowing);
+  AssertEquals('as a tab of its own', 'Welcome', Strip.Tabs[Strip.TabIndex]);
+end;
+
+procedure TMainFormEditorTabsTests.ClosingTheLastTabShowsWelcome;
+var
+  Index: Integer;
+begin
+  FForm.OpenDocument(MakeUnit('a.pas'));
+  AssertFalse('a file hides Welcome', WelcomeShowing);
+  Index := FForm.EditorTabs.IndexOfPath(FRoot + 'a.pas');
+  FForm.CloseOtherTabs(Index);
+  AssertEquals('only the file is left', 1, Strip.Tabs.Count);
+  AssertTrue('the file closes', FForm.CloseTab(0));
+  AssertTrue('closing the last tab shows Welcome', WelcomeShowing);
+end;
+
+procedure TMainFormEditorTabsTests.ARecentFileOpensFromWelcome;
+var
+  A: string;
+begin
+  A := MakeUnit('a.pas');
+  FForm.OpenDocument(A);
+  AssertTrue('a closes', FForm.CloseTab(FForm.EditorTabs.IndexOfPath(A)));
+  AssertTrue('Welcome lists a recent file', FForm.WelcomeFrame.RecentCount > 0);
+  FForm.WelcomeFrame.OpenRecentForTest(0);
+  AssertTrue('the most recent file opens again',
+    FForm.EditorTabs.IndexOfPath(A) >= 0);
+  AssertFalse('and takes Welcome''s place', WelcomeShowing);
+end;
+
+procedure TMainFormEditorTabsTests.TheHealthCardShowsTheCapabilities;
+begin
+  FForm.Poll;
+  AssertTrue('the health card lists the capabilities',
+    FForm.WelcomeFrame.HealthRows.IndexOf(StartCenterHeadingCapabilities) >= 0);
+  AssertTrue('without repeating the old start center title',
+    FForm.WelcomeFrame.HealthRows.IndexOf(StartCenterHeadingTitle) < 0);
+end;
+
+procedure TMainFormEditorTabsTests.ViewWelcomeReopensIt;
+var
+  Menu: TMainMenu;
+begin
+  FForm.OpenDocument(MakeUnit('a.pas'));
+  FForm.CloseTab(FForm.EditorTabs.IndexOfKind(etkWelcome));
+  AssertEquals('Welcome is gone', -1, FForm.EditorTabs.IndexOfKind(etkWelcome));
+  Menu := FForm.FindComponent('MainMenu') as TMainMenu;
+  Menu.Items.Find('&View').Find('Welcome').Click;
+  AssertTrue('View > Welcome brings it back', WelcomeShowing);
 end;
 
 initialization
