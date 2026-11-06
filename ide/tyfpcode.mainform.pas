@@ -38,7 +38,7 @@ uses
   tyfpcode.multiview.registry, tyfpcode.multiview.reconcile,
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
-  tyfpcode.ui.highlight,
+  tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
   tyfpcode.ui.helpview,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
@@ -83,8 +83,11 @@ type
     procedure ToggleRightBarButtonClick(Sender: TObject);
   private
     FCodeHost: TTyPanel;
-    FDocumentPages: TTyPageControl;
-    FDocumentPagesBusy: Boolean;
+    FDocumentTabs: TTyTabSet;
+    FDocumentTabsBusy: Boolean;
+    FEditorTabs: TTyEditorTabs;
+    FDocumentTabMenu: TTyPopupMenu;
+    FContextTab: Integer;
     FTerminalPages: TTyPageControl;
     FTerminalPagesBusy: Boolean;
     FFindBar: TTyPanel;
@@ -424,6 +427,17 @@ type
     procedure HandleTargetClick(Sender: TObject);
     procedure HandleRunProfileClick(Sender: TObject);
     procedure RefreshWorkspaceSelectors;
+    procedure HandleDocumentTabChange(Sender: TObject);
+    procedure HandleDocumentTabMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure HandleTabMenuClose(Sender: TObject);
+    procedure HandleTabMenuCloseOthers(Sender: TObject);
+    procedure HandleTabMenuCloseRight(Sender: TObject);
+    procedure HandleTabMenuCloseSaved(Sender: TObject);
+    procedure HandleTabMenuCopyPath(Sender: TObject);
+    procedure SyncEditorTabs;
+    function TabModified(AIndex: Integer): Boolean;
+    function CloseTabList(const AIndices: TTyIntegerArray): Boolean;
     procedure HandleDocumentPageChanging(Sender: TObject;
       ANewIndex: Integer; var AllowChange: Boolean);
     procedure HandleDocumentPageClose(Sender: TObject; AIndex: Integer;
@@ -736,6 +750,13 @@ type
     procedure OpenFromCommandLine(const APath: string);
     procedure Poll;
     procedure RefreshDocumentStrip;
+    function CloseTab(AIndex: Integer): Boolean;
+    procedure CloseActiveTab;
+    procedure CloseOtherTabs(AIndex: Integer);
+    procedure CloseTabsToTheRight(AIndex: Integer);
+    procedure CloseSavedTabs;
+    procedure ActivateTab(AIndex: Integer);
+    property EditorTabs: TTyEditorTabs read FEditorTabs;
     procedure InstallDesignerTestHost(
       const AFactory: ITyProcessFactory;
       const AHostPath, ASessionId, AProfileKey: string);
@@ -846,7 +867,7 @@ var
 implementation
 
 uses
-  SysUtils, Dialogs, LCLIntf, LazUTF8, tyControls.Terminal, tyfpcode.core.lexer,
+  SysUtils, Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyfpcode.core.lexer,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth,
   tyfpcode.core.toolchain,
   tyfpcode.core.version,
@@ -860,6 +881,11 @@ uses
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
   StatusItemEllipsis = '…';
+  TabMenuCloseCaption = 'Close';
+  TabMenuCloseOthersCaption = 'Close Others';
+  TabMenuCloseRightCaption = 'Close to the Right';
+  TabMenuCloseSavedCaption = 'Close Saved';
+  TabMenuCopyPathCaption = 'Copy Path';
   CommandCenterCaptionFormat = 'Search %s';
   CommandCenterCaptionEmpty = 'Search';
 
@@ -1381,6 +1407,7 @@ begin
   FWorkspace.Free;
   FWorkspace := nil;
   inherited Destroy;
+  FreeAndNil(FEditorTabs);
 end;
 
 function TMainForm.NewMenuLeaf(const ACaption: string;
@@ -2346,18 +2373,28 @@ begin
   FCodeHost.Align := alClient;
 
 
-  FDocumentPages := TTyPageControl.Create(Self);
-  FDocumentPages.Name := 'DocumentPages';
-  FDocumentPages.Parent := FCodeHost;
-  FDocumentPages.Align := alTop;
-  FDocumentPages.Height := 26;
-  FDocumentPages.Top := 0;
-  FDocumentPages.TabHeight := 24;
-  FDocumentPages.TabsClosable := True;
-  FDocumentPages.OnTabClose := @HandleDocumentPageClose;
-  FDocumentPages.OnChanging := @HandleDocumentPageChanging;
-  FDocumentPages.OnReorder := @HandleDocumentPageReorder;
-  FDocumentPages.Visible := False;
+  FEditorTabs := TTyEditorTabs.Create;
+  FContextTab := -1;
+  FDocumentTabs := TTyTabSet.Create(Self);
+  FDocumentTabs.Name := 'DocumentTabs';
+  FDocumentTabs.Parent := FCodeHost;
+  FDocumentTabs.Align := alTop;
+  FDocumentTabs.TabHeight := 35;
+  FDocumentTabs.Height := Scale96ToForm(35);
+  FDocumentTabs.Top := 0;
+  FDocumentTabs.TabsClosable := True;
+  FDocumentTabs.OnTabClose := @HandleDocumentPageClose;
+  FDocumentTabs.OnChange := @HandleDocumentTabChange;
+  FDocumentTabs.OnReorder := @HandleDocumentPageReorder;
+  FDocumentTabs.OnMouseUp := @HandleDocumentTabMouseUp;
+  FDocumentTabs.Visible := False;
+  FDocumentTabMenu := TTyPopupMenu.Create(Self);
+  FDocumentTabMenu.Name := 'DocumentTabMenu';
+  FDocumentTabMenu.Items.Add(NewMenuLeaf(TabMenuCloseCaption, @HandleTabMenuClose));
+  FDocumentTabMenu.Items.Add(NewMenuLeaf(TabMenuCloseOthersCaption, @HandleTabMenuCloseOthers));
+  FDocumentTabMenu.Items.Add(NewMenuLeaf(TabMenuCloseRightCaption, @HandleTabMenuCloseRight));
+  FDocumentTabMenu.Items.Add(NewMenuLeaf(TabMenuCloseSavedCaption, @HandleTabMenuCloseSaved));
+  FDocumentTabMenu.Items.Add(NewMenuLeaf(TabMenuCopyPathCaption, @HandleTabMenuCopyPath));
 
   FCodeEditor := TATSynEdit.Create(Self);
   FCodeEditor.Name := 'CodeEditor';
@@ -4975,6 +5012,23 @@ begin
     OpenCommandCenter;
     Exit;
   end;
+  if (Key = VK_F4) and (Shift = [ssCtrl]) then
+  begin
+    Key := 0;
+    CloseActiveTab;
+    Exit;
+  end;
+  if (Key = VK_TAB) and ((Shift = [ssCtrl]) or (Shift = [ssCtrl, ssShift])) and
+    (FEditorTabs.Count > 0) then
+  begin
+    Key := 0;
+    if Shift = [ssCtrl] then
+      ActivateTab((FEditorTabs.Active + 1) mod FEditorTabs.Count)
+    else
+      ActivateTab((FEditorTabs.Active + FEditorTabs.Count - 1) mod
+        FEditorTabs.Count);
+    Exit;
+  end;
   if (ssCtrl in Shift) and ((Key = VK_SPACE) or (Key = VK_J)) then
   begin
     Key := 0;
@@ -5119,37 +5173,228 @@ begin
   TryAutoOpenDesigner(APath);
 end;
 
+procedure TMainForm.SyncEditorTabs;
+var
+  Index, TabIndex: Integer;
+  Tab: TTyEditorTab;
+  Path: string;
+begin
+  for Index := 0 to FController.Documents.Count - 1 do
+  begin
+    Path := FController.Documents[Index].Path;
+    if FEditorTabs.IndexOfPath(Path) < 0 then
+      FEditorTabs.OpenFile(Path, (Index = FController.Documents.ActiveIndex) and
+        (FController.LastOpenReason = orNavigation));
+  end;
+  for TabIndex := FEditorTabs.Count - 1 downto 0 do
+  begin
+    Tab := FEditorTabs[TabIndex];
+    if Tab.Kind = etkWelcome then
+      Continue;
+    if (FController.Documents.IndexOfPath(Tab.Path) < 0) and
+      ((Tab.FormPath = '') or
+      (FController.Documents.IndexOfPath(Tab.FormPath) < 0)) then
+      FEditorTabs.Close(TabIndex);
+  end;
+  for TabIndex := 0 to FEditorTabs.Count - 1 do
+    if FEditorTabs[TabIndex].Preview and TabModified(TabIndex) then
+      FEditorTabs.Promote(TabIndex);
+  if Assigned(FController.Document) then
+  begin
+    TabIndex := FEditorTabs.IndexOfPath(FController.Document.Path);
+    if TabIndex >= 0 then
+    begin
+      if FEditorTabs.Active <> TabIndex then
+        FEditorTabs.Active := TabIndex;
+      if FEditorTabs[TabIndex].Kind = etkModule then
+      begin
+        if SameFileName(FController.Document.Path, FEditorTabs[TabIndex].FormPath) then
+          FEditorTabs.SetView(TabIndex, mvLfm)
+        else
+          FEditorTabs.SetView(TabIndex, mvCode);
+      end;
+    end;
+  end;
+end;
+
+function TMainForm.TabModified(AIndex: Integer): Boolean;
+var
+  Tab: TTyEditorTab;
+  DocumentIndex: Integer;
+begin
+  Result := False;
+  Tab := FEditorTabs[AIndex];
+  DocumentIndex := FController.Documents.IndexOfPath(Tab.Path);
+  if (DocumentIndex >= 0) and FController.Documents[DocumentIndex].Modified then
+    Exit(True);
+  if Tab.FormPath <> '' then
+  begin
+    DocumentIndex := FController.Documents.IndexOfPath(Tab.FormPath);
+    Result := (DocumentIndex >= 0) and FController.Documents[DocumentIndex].Modified;
+  end;
+end;
+
 procedure TMainForm.RefreshDocumentStrip;
 var
-  ButtonCaption: string;
-  I: Integer;
-  Page: TTyTabSheet;
+  Captions: TStringList;
+  Index: Integer;
 begin
-  if not Assigned(FDocumentPages) then
+  if not Assigned(FDocumentTabs) or not Assigned(FController) then
     Exit;
-  FDocumentPagesBusy := True;
+  SyncEditorTabs;
+  Captions := TStringList.Create;
+  FDocumentTabsBusy := True;
   try
-    while FDocumentPages.PageCount < FController.Documents.Count do
-    begin
-      Page := FDocumentPages.AddPage('');
-      Page.Name := 'DocumentPage' + IntToStr(FDocumentPages.PageCount - 1);
-    end;
-    while FDocumentPages.PageCount > FController.Documents.Count do
-      FDocumentPages.RemovePage(FDocumentPages.PageCount - 1);
-    for I := 0 to FController.Documents.Count - 1 do
-    begin
-      ButtonCaption := ExtractFileName(FController.Documents[I].Path);
-      if FController.Documents[I].Modified then
-        ButtonCaption := '*' + ButtonCaption;
-      FDocumentPages.Pages[I].Caption := ButtonCaption;
-    end;
-    if (FController.Documents.ActiveIndex >= 0) and
-      (FController.Documents.ActiveIndex < FDocumentPages.PageCount) then
-      FDocumentPages.ActivePageIndex := FController.Documents.ActiveIndex;
-    FDocumentPages.Visible := FController.Documents.Count > 0;
+    for Index := 0 to FEditorTabs.Count - 1 do
+      Captions.Add(FEditorTabs.Caption(Index, TabModified(Index)));
+    if FDocumentTabs.Tabs.Text <> Captions.Text then
+      FDocumentTabs.Tabs.Assign(Captions);
+    if FDocumentTabs.TabIndex <> FEditorTabs.Active then
+      FDocumentTabs.TabIndex := FEditorTabs.Active;
+    if FDocumentTabs.Visible <> (FEditorTabs.Count > 0) then
+      FDocumentTabs.Visible := FEditorTabs.Count > 0;
   finally
-    FDocumentPagesBusy := False;
+    FDocumentTabsBusy := False;
+    Captions.Free;
   end;
+end;
+
+procedure TMainForm.ActivateTab(AIndex: Integer);
+var
+  Path: string;
+begin
+  if (AIndex < 0) or (AIndex >= FEditorTabs.Count) then
+    Exit;
+  FEditorTabs.Active := AIndex;
+  Path := FEditorTabs.ShownPath(AIndex);
+  if (Path <> '') and (FController.Documents.IndexOfPath(Path) >= 0) then
+    FController.ActivateDocument(FController.Documents.IndexOfPath(Path));
+  RefreshDocumentStrip;
+  RefreshCommandState;
+end;
+
+function TMainForm.CloseTab(AIndex: Integer): Boolean;
+var
+  Tab: TTyEditorTab;
+  DocumentIndex: Integer;
+begin
+  Result := False;
+  if (AIndex < 0) or (AIndex >= FEditorTabs.Count) then
+    Exit;
+  Tab := FEditorTabs[AIndex];
+  if Tab.FormPath <> '' then
+  begin
+    DocumentIndex := FController.Documents.IndexOfPath(Tab.FormPath);
+    if (DocumentIndex >= 0) and not FController.CloseDocument(DocumentIndex) then
+    begin
+      RefreshDocumentStrip;
+      Exit;
+    end;
+  end;
+  if Tab.Path <> '' then
+  begin
+    DocumentIndex := FController.Documents.IndexOfPath(Tab.Path);
+    if (DocumentIndex >= 0) and not FController.CloseDocument(DocumentIndex) then
+    begin
+      RefreshDocumentStrip;
+      Exit;
+    end;
+  end;
+  if (AIndex < FEditorTabs.Count) and (FEditorTabs[AIndex].Kind = Tab.Kind) and
+    SameFileName(FEditorTabs[AIndex].Path, Tab.Path) then
+    FEditorTabs.Close(AIndex);
+  RefreshDocumentStrip;
+  RefreshCommandState;
+  Result := True;
+end;
+
+function TMainForm.CloseTabList(const AIndices: TTyIntegerArray): Boolean;
+var
+  Index: Integer;
+begin
+  Result := True;
+  for Index in AIndices do
+    if not CloseTab(Index) then
+      Exit(False);
+end;
+
+procedure TMainForm.CloseActiveTab;
+begin
+  CloseTab(FEditorTabs.Active);
+end;
+
+procedure TMainForm.CloseOtherTabs(AIndex: Integer);
+begin
+  CloseTabList(FEditorTabs.CloseOthers(AIndex));
+end;
+
+procedure TMainForm.CloseTabsToTheRight(AIndex: Integer);
+begin
+  CloseTabList(FEditorTabs.CloseToTheRight(AIndex));
+end;
+
+procedure TMainForm.CloseSavedTabs;
+var
+  Saved: TTyIntegerArray;
+  Index: Integer;
+begin
+  Saved := nil;
+  for Index := FEditorTabs.Count - 1 downto 0 do
+    if (FEditorTabs[Index].Kind <> etkWelcome) and not TabModified(Index) then
+    begin
+      SetLength(Saved, Length(Saved) + 1);
+      Saved[High(Saved)] := Index;
+    end;
+  CloseTabList(Saved);
+end;
+
+procedure TMainForm.HandleDocumentTabChange(Sender: TObject);
+begin
+  if FDocumentTabsBusy then
+    Exit;
+  ActivateTab(FDocumentTabs.TabIndex);
+end;
+
+procedure TMainForm.HandleDocumentTabMouseUp(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  Point: TPoint;
+begin
+  if Button <> mbRight then
+    Exit;
+  FContextTab := FDocumentTabs.IndexOfTabAt(X, Y);
+  if FContextTab < 0 then
+    Exit;
+  Point := FDocumentTabs.ClientToScreen(Classes.Point(X, Y));
+  FDocumentTabMenu.PopUp(Point.X, Point.Y);
+end;
+
+procedure TMainForm.HandleTabMenuClose(Sender: TObject);
+begin
+  CloseTab(FContextTab);
+end;
+
+procedure TMainForm.HandleTabMenuCloseOthers(Sender: TObject);
+begin
+  if FContextTab >= 0 then
+    CloseOtherTabs(FContextTab);
+end;
+
+procedure TMainForm.HandleTabMenuCloseRight(Sender: TObject);
+begin
+  if FContextTab >= 0 then
+    CloseTabsToTheRight(FContextTab);
+end;
+
+procedure TMainForm.HandleTabMenuCloseSaved(Sender: TObject);
+begin
+  CloseSavedTabs;
+end;
+
+procedure TMainForm.HandleTabMenuCopyPath(Sender: TObject);
+begin
+  if (FContextTab >= 0) and (FContextTab < FEditorTabs.Count) then
+    Clipboard.AsText := FEditorTabs.ShownPath(FContextTab);
 end;
 
 procedure TMainForm.AnnounceDiscoveredToolchain;
@@ -5490,49 +5735,27 @@ end;
 procedure TMainForm.HandleDocumentPageChanging(Sender: TObject;
   ANewIndex: Integer; var AllowChange: Boolean);
 begin
-  if FDocumentPagesBusy then
-    Exit;
-  if not Assigned(FController) then
-    Exit;
-  if (ANewIndex < 0) or (ANewIndex >= FController.Documents.Count) then
-    Exit;
-  AllowChange := FController.ActivateDocument(ANewIndex);
-  RefreshDocumentStrip;
-  RefreshCommandState;
 end;
 
 procedure TMainForm.HandleDocumentPageClose(Sender: TObject;
   AIndex: Integer; var AllowClose: Boolean);
 begin
-  if FDocumentPagesBusy then
+  AllowClose := False;
+  if FDocumentTabsBusy then
     Exit;
-  if not Assigned(FController) then
-    Exit;
-  if (AIndex < 0) or (AIndex >= FController.Documents.Count) then
-    Exit;
-  AllowClose := FController.CloseDocument(AIndex);
-  if AllowClose then
-  begin
-    RefreshDocumentStrip;
-    RefreshCommandState;
-  end;
+  CloseTab(AIndex);
 end;
 
 procedure TMainForm.HandleDocumentPageReorder(Sender: TObject;
   AFromIndex, AToIndex: Integer);
 begin
-  if FDocumentPagesBusy then
+  if FDocumentTabsBusy then
     Exit;
-  if not Assigned(FController) then
+  if (AFromIndex < 0) or (AFromIndex >= FEditorTabs.Count) or
+    (AToIndex < 0) or (AToIndex >= FEditorTabs.Count) then
     Exit;
-  if (AFromIndex < 0) or (AFromIndex >= FController.Documents.Count) then
-    Exit;
-  if (AToIndex < 0) or (AToIndex >= FController.Documents.Count) then
-    Exit;
-  if AFromIndex = AToIndex then
-    Exit;
-  FController.ActivateDocument(AToIndex);
-  RefreshDocumentStrip;
+  FEditorTabs.Move(AFromIndex, AToIndex);
+  ActivateTab(AToIndex);
 end;
 
 procedure TMainForm.HandleTerminalPageChanging(Sender: TObject;

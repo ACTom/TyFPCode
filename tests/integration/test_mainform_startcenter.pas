@@ -5,6 +5,7 @@ unit test_mainform_startcenter;
 interface
 
 uses
+  tyControls.TabSet,
   tyControls.Edit, tyControls.ComboBox,
   Classes, SysUtils, Controls, Graphics, StdCtrls, Menus, fpcunit, testregistry,
   ATSynEdit, tyControls.Memo, tyControls.PageControl,
@@ -338,7 +339,7 @@ end;
 
 procedure TMainFormStartCenterTests.OpeningAProjectShowsItsMainUnit;
 var
-  DocumentPages: TTyPageControl;
+  DocumentPages: TTyTabSet;
 begin
   AssertTrue('the start center is up at launch',
     ChildNamed(StartCenterHostName).Visible);
@@ -348,8 +349,8 @@ begin
     ChildNamed(StartCenterHostName).Visible);
   AssertTrue('the controller holds the project',
     Assigned(FForm.Controller.Project));
-  DocumentPages := ChildNamed('DocumentPages') as TTyPageControl;
-  AssertEquals('a project opens its main unit', 1, DocumentPages.PageCount);
+  DocumentPages := ChildNamed('DocumentTabs') as TTyTabSet;
+  AssertEquals('a project opens its main unit', 1, DocumentPages.Tabs.Count);
   AssertTrue('a project shows the document tabs',
     DocumentPages.Visible);
 end;
@@ -2961,7 +2962,7 @@ end;
 
 procedure TMainFormStartCenterTests.TheDocumentStripShowsOneButtonPerOpenDocument;
 var
-  DocumentPages: TTyPageControl;
+  DocumentPages: TTyTabSet;
   FirstPath, SecondPath: string;
 begin
   FirstPath := WriteSource('first.lpr',
@@ -2970,19 +2971,19 @@ begin
     'program second;'#13#10'begin'#13#10'end.'#13#10);
   AssertTrue('the first opens', FForm.OpenDocument(FirstPath));
   AssertTrue('the second opens', FForm.OpenDocument(SecondPath));
-  DocumentPages := ChildNamed('DocumentPages') as TTyPageControl;
-  AssertEquals('the tabs show both documents', 2, DocumentPages.PageCount);
+  DocumentPages := ChildNamed('DocumentTabs') as TTyTabSet;
+  AssertEquals('the tabs show both documents', 2, DocumentPages.Tabs.Count);
   AssertEquals('the tabs keep open order first', 'first.lpr',
-    DocumentPages.Pages[0].Caption);
+    DocumentPages.Tabs[0]);
   AssertEquals('in the order they were opened', 'second.lpr',
-    DocumentPages.Pages[1].Caption);
+    DocumentPages.Tabs[1]);
   AssertTrue('the tabs stay visible once a document is open',
     DocumentPages.Visible);
 end;
 
 procedure TMainFormStartCenterTests.ClickingADocumentButtonActivatesThatDocument;
 var
-  DocumentPages: TTyPageControl;
+  DocumentPages: TTyTabSet;
   FirstPath, SecondPath: string;
 begin
   FirstPath := WriteSource('first.lpr',
@@ -2993,8 +2994,8 @@ begin
   AssertTrue('the second opens', FForm.OpenDocument(SecondPath));
   AssertEquals('the second is active', ExpandFileName(SecondPath),
     FForm.Controller.Document.Path);
-  DocumentPages := ChildNamed('DocumentPages') as TTyPageControl;
-  DocumentPages.ActivePageIndex := 0;
+  DocumentPages := ChildNamed('DocumentTabs') as TTyTabSet;
+  DocumentPages.TabIndex := 0;
   FForm.Poll;
   AssertEquals('selecting the first tab activates it', ExpandFileName(FirstPath),
     FForm.Controller.Document.Path);
@@ -3020,20 +3021,20 @@ end;
 
 procedure TMainFormStartCenterTests.ADocumentButtonMarksItsDirtyState;
 var
-  DocumentPages: TTyPageControl;
+  DocumentPages: TTyTabSet;
   Path: string;
 begin
   Path := WriteSource('first.lpr',
     'program first;'#13#10'begin'#13#10'end.'#13#10);
   AssertTrue('the document opens', FForm.OpenDocument(Path));
-  DocumentPages := ChildNamed('DocumentPages') as TTyPageControl;
+  DocumentPages := ChildNamed('DocumentTabs') as TTyTabSet;
   AssertEquals('a clean document has no marker', 'first.lpr',
-    DocumentPages.Pages[0].Caption);
+    DocumentPages.Tabs[0]);
   FForm.Controller.Document.ReplaceText(
     UnicodeString('program first;'#13#10'begin'#13#10'end.'#13#10#13#10));
   FForm.RefreshDocumentStrip;
-  AssertEquals('a modified document is marked', '*first.lpr',
-    DocumentPages.Pages[0].Caption);
+  AssertEquals('a modified document is marked', UTF8Encode(WideChar($25CF)) + ' first.lpr',
+    DocumentPages.Tabs[0]);
 end;
 
 

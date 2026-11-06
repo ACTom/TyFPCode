@@ -5,6 +5,7 @@ unit test_mainform_views;
 interface
 
 uses
+  tyControls.TabSet,
   tyControls.Edit, tyControls.ListBox,
   Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
   ATSynEdit, tyControls.Button, tyControls.Memo, tyControls.PageControl,
@@ -447,16 +448,16 @@ end;
 
 procedure TMainFormViewsTests.BarsContainEveryCaption;
 var
-  DocumentPages: TTyPageControl;
+  DocumentPages: TTyTabSet;
   TerminalPages: TTyPageControl;
 begin
-  DocumentPages := ChildNamed('DocumentPages') as TTyPageControl;
+  DocumentPages := ChildNamed('DocumentTabs') as TTyTabSet;
   TerminalPages := ChildNamed('TerminalPages') as TTyPageControl;
   AssertTrue('the document tabs are a page control',
     Assigned(DocumentPages));
   AssertTrue('the document tabs close', DocumentPages.TabsClosable);
   AssertTrue('the document tabs veto',
-    Assigned(DocumentPages.OnChanging));
+    Assigned(DocumentPages.OnChange));
   AssertTrue('the document tabs reorder',
     Assigned(DocumentPages.OnReorder));
   AssertTrue('the terminal tabs are a page control',
