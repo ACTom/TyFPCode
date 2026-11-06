@@ -4,7 +4,7 @@
 **Plan:** [`2026-11-06-tyfpcode-workbench-shell-phase-1.md`](../plans/2026-11-06-tyfpcode-workbench-shell-phase-1.md).
 **Design:** [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md), with SCR-11.
 **Gate:** `tools/gate.ps1` passed at git `8fbdedd`, 0.9.392.0, 2956 tests, 0 errors, 0 failures.
-**Window check:** pending the customer.
+**Window check:** passed by the customer on 2026-11-06. **Accepted** 2026-11-06.
 
 ## What the phase promised, and what it delivered
 
@@ -45,10 +45,10 @@ report.
 
 ## Window check
 
-To be filled in by the customer:
+Passed by the customer on 2026-11-06:
 
-- [ ] Dark by default; View › Theme switches to Light and back without a restart.
-- [ ] No title appears twice anywhere.
-- [ ] The right side bar is hidden until a tool window is dragged there; the drag survives a restart.
-- [ ] Title bar, icon strip and status bar at 100 % and at 150 % scaling.
-- [ ] Ctrl+B, Ctrl+Shift+J and Ctrl+Shift+P from the editor.
+- [x] Dark by default; View › Theme switches to Light and back without a restart.
+- [x] No title appears twice anywhere.
+- [x] The right side bar is hidden until a tool window is dragged there; the drag survives a restart.
+- [x] Title bar, icon strip and status bar at 100 % and at 150 % scaling.
+- [x] Ctrl+B, Ctrl+Shift+J and Ctrl+Shift+P from the editor.
