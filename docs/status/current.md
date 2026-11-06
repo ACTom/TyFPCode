@@ -21,6 +21,10 @@ Stage 1's plan is
 it: the project now builds in Lazarus with no script. Stage 2's plan is [`2026-11-06-tyfpcode-stage-2-self-hosting.md`](../plans/2026-11-06-tyfpcode-stage-2-self-hosting.md).
 Decisions D1 to D3 from the Stage 1 acceptance record were taken on 2026-11-06 and are done: F135, F136 and F134.
 
+**Stage 2 is paused.** On 2026-11-06 the customer rejected the window itself, so the workbench shell is
+rebuilt first: [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md),
+awaiting approval with SCR-11. Stage 2 resumes when its four phases have merged.
+
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
 | 1 — a base worth building on | a clean clone reaches green with one command | the implementer |

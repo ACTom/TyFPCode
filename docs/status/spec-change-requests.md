@@ -15,6 +15,7 @@ that cannot be resolved in the plan layer because they are defects in the spec i
 | SCR-6 | **Applied** 2026-10-27, commit `df48040` |
 | SCR-7 | **Applied** 2026-10-27, commit `df48040` |
 | SCR-8 | **Applied** 2026-11-05, in the commit that moved the version into the project files |
+| SCR-11 | **Proposed** 2026-11-06, with the workbench shell design; SCR-9 and SCR-10 are skipped because the takeover design cites them for changes never made |
 
 **All eight are now discharged.** SCR-6 and SCR-7 come from the 2026-10-27 takeover and
 are a separate round; they are not part of the 2026-08-23 review.
@@ -412,3 +413,70 @@ The alternative, the IDE's own auto-increment, rewrites a tracked `.lpi` on ever
 
 The `Patch` rule from SCR-6 is unchanged except that "carried by `Build` alone" becomes "leaves the
 version where it is".
+
+---
+
+## SCR-11 — the workbench follows VS Code, with project groups and the designer
+
+**Status: proposed 2026-11-06.** On 2026-11-06 the customer rejected the running window and directed that
+the workbench be laid out like VS Code, keeping project groups (Delphi) and the form designer (Lazarus),
+with tool windows on the left and in the panel by default and movable to the right. The decisions are in
+[`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md);
+approving that design applies this request.
+
+**Current text**, §24.1:
+
+> The Workbench is a professional hybrid rather than either a classic RAD desktop copied unchanged or a VS
+> Code shell with a form designer attached.
+
+> The default preserves the discoverability and spatial stability of a desktop IDE while adding complete
+> docking, multi-window document groups, contextual work modes, and a unified Command Center. A Ribbon is
+> available as a possible optional layout/contribution but is not the default; the default uses a compact
+> menu, Command Center, and one-row Context Bar to preserve vertical space for code and designers.
+
+**Requested.**
+
+> The Workbench takes VS Code's layout and conventions, which most of its users already know, and adds
+> what Pascal developers rely on and VS Code lacks: project groups as in Delphi's Project Manager, and the
+> form designer as one Module tab with Code, Design and LFM views. It is not a VS Code clone: Lazarus
+> behaviour wins where the two differ on Pascal work, such as F12 between code and form.
+
+> The default uses a title bar with menu and Command Center, an Activity Bar, a side bar, a tabbed editor
+> area, a panel and a status bar. A Ribbon is available as a possible optional layout/contribution but is
+> not the default.
+
+**Current text**, §24.2: the diagram's second row, `Context Bar`, and the `Context Sidebar` column.
+
+**Requested.** The diagram in the design's "The layout" section replaces §24.2's. The right side bar
+starts empty and receives views the user moves there or a work mode reveals; Design mode reveals
+Components and Object Inspector there.
+
+**Current text**, §24.8, second paragraph:
+
+> The right Context Sidebar initially hosts Object Inspector, Component Palette, Structure,
+> Properties/Events, and contextual help/diagnostics.
+
+**Requested.**
+
+> The right side bar starts empty. Design mode reveals Object Inspector, Component Palette and Structure
+> there, and the user may move any side view to either side.
+
+**Current text**, §24.9, second paragraph:
+
+> The Context Bar always exposes the effective Startup Project, Configuration, Target, Toolchain, and
+> Launch Profile in compact selectors.
+
+**Requested.**
+
+> The status bar always shows the effective Startup Project, Configuration, Target, Toolchain and Launch
+> Profile, as items that open the Command Center to change them.
+
+**Current text**, line 3772 in §30:
+
+> Context Bar continuously exposes effective Startup Project, Configuration, Target, Toolchain, and Launch
+> Profile.
+
+**Requested.** "Context Bar" becomes "The status bar"; the rest of the sentence stands.
+
+The rest of §24.8 and §24.9, and all of §24.3 to §24.7 and §24.10, stand: the four surface kinds, the logical layout
+graph, work modes, preview tabs and RAD Modules are what the design builds on.
