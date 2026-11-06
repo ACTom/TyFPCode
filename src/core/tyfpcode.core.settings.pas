@@ -23,6 +23,7 @@ const
   UserSettingsLayoutRightCollapsedKey = 'layout.right-collapsed';
   UserSettingsLayoutToolWindowKey = 'layout.toolwindow';
   UserSettingsLayoutBottomPageDefault = 'output';
+  UserSettingsThemeKey = 'appearance.theme';
 
 type
   TTyUserSettings = class
@@ -40,12 +41,14 @@ type
     function GetLayoutLeftCollapsed: Boolean;
     function GetLayoutRightCollapsed: Boolean;
     function GetToolWindowLayout: string;
+    function GetTheme: string;
     function LayoutCollapsedValue(const AKey: string): Boolean;
     procedure SetLayoutBottomPage(const AValue: string);
     procedure SetLayoutBottomCollapsed(AValue: Boolean);
     procedure SetLayoutLeftCollapsed(AValue: Boolean);
     procedure SetLayoutRightCollapsed(AValue: Boolean);
     procedure SetToolWindowLayout(const AValue: string);
+    procedure SetTheme(const AValue: string);
     procedure StoreLayoutCollapsed(const AKey: string; AValue: Boolean);
     procedure SetDefaultToolchainId(const AValue: string);
     procedure SetWorkspaceDefaultToolchainId(const AWorkspaceId,
@@ -68,6 +71,7 @@ type
       write SetLayoutRightCollapsed;
     property ToolWindowLayout: string read GetToolWindowLayout
       write SetToolWindowLayout;
+    property Theme: string read GetTheme write SetTheme;
     property RecentFiles: TStringList read GetRecentFiles;
     property WorkspaceDefaultToolchainId[const AWorkspaceId: string]:
       string read GetWorkspaceDefaultToolchainId
@@ -275,6 +279,25 @@ end;
 procedure TTyUserSettings.SetLayoutRightCollapsed(AValue: Boolean);
 begin
   StoreLayoutCollapsed(UserSettingsLayoutRightCollapsedKey, AValue);
+end;
+
+function TTyUserSettings.GetTheme: string;
+begin
+  Result := FEntries.Values[UserSettingsThemeKey];
+end;
+
+procedure TTyUserSettings.SetTheme(const AValue: string);
+var
+  Existing: Integer;
+begin
+  if AValue <> '' then
+  begin
+    FEntries.Values[UserSettingsThemeKey] := AValue;
+    Exit;
+  end;
+  Existing := FEntries.IndexOfName(UserSettingsThemeKey);
+  if Existing >= 0 then
+    FEntries.Delete(Existing);
 end;
 
 function TTyUserSettings.GetToolWindowLayout: string;

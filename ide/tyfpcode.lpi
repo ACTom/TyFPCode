@@ -15,6 +15,10 @@
         <DpiAware Value="True/PM_V2"/>
       </XPManifest>
       <Icon Value="0"/>
+      <Resources Count="2">
+        <Resource_0 FileName="themes/tyfpcode-dark.tycss" Type="RCDATA" ResourceName="TYFPCODE_THEME_DARK"/>
+        <Resource_1 FileName="themes/tyfpcode-light.tycss" Type="RCDATA" ResourceName="TYFPCODE_THEME_LIGHT"/>
+      </Resources>
     </General>
     <VersionInfo>
       <UseVersionInfo Value="True"/>

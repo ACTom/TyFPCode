@@ -9,6 +9,8 @@ uses
   consoletestrunner,
   test_support,
   test_version,
+  test_theme,
+  tyfpcode.ui.theme,
   test_mainform_support,
   test_document,
   test_editor_binding,
@@ -327,6 +329,7 @@ begin
   Runner := TTestRunner.Create(nil);
   try
     Runner.Initialize;
+    ApplyProductTheme(ptDark);
     Runner.Run;
   finally
     Runner.Free;

@@ -1,0 +1,1789 @@
+/* TyControls — Light theme */
+:root {
+  /* ── SEED ── 7 colors + 1 metric */
+  --accent: #3B82F6; --surface: #FFFFFF; --on-surface: #1F2937;
+  --border: #D1D5DB; --danger: #EF4444; --radius: 6px;
+  /* The two STATUS seeds (added for TTyAlert/TTyNotification, 2026-07-17). They are seeds, not
+     derivations: no hue-shift of --accent or --danger produces a credible green/amber, and a
+     control must never invent a colour. There is deliberately no --info seed — in this vocabulary
+     (as in Ant's) "info" IS the brand colour, so --info aliases --accent below. */
+  --success: #22C55E; --warning: #F59E0B;
+
+  /* ── MAP: directional darken/lighten the body inlines ── */
+  --surface-hover:            darken(--surface, 4%);
+  --surface-active:           darken(--surface, 10%);
+  --surface-chrome:           darken(--surface, 6%);
+  /* The fill of the chrome BARS (tool bar, status bar, scroll track), split out from
+     --surface-chrome so a skin can sit them flush on the surface WITHOUT writing a rule for
+     those typeKeys. That matters: any rule a skin writes for a typeKey suppresses the whole
+     base layer for it (see UserHasTypeKey), so a skin that set only `background` on
+     TyStatusBar silently lost its colour/border/font too — an invisible status bar. Retuning
+     one token has no such cliff. Defaults to --surface-chrome, so nothing moves by itself. */
+  --chrome-bar-bg:            var(--surface-chrome);
+  /* 斑马纹的隔行底色。比 chrome 淡得多 —— 它是让长表读起来更顺的辅助,不是分区。 */
+  --surface-alt:              darken(--surface, 3%);
+  /* 评分星的金色。评分是少数几个有约定俗成颜色的元素,但仍走 token —— 皮肤能改。 */
+  --rating-star:              #F59E0B;
+  --surface-sunk:             darken(--surface, 8%);
+  --surface-track:            darken(--surface, 10%);
+  --surface-listitem-hover:   darken(--surface, 5%);
+  --surface-tab-rest:         darken(--surface, 5%);
+  --surface-tab-hover:        darken(--surface, 2%);
+  --surface-toggle-off:       darken(--surface, 18%);
+  --surface-toggle-off-hover: darken(--surface, 22%);
+  --surface-caption-hover:    darken(--surface, 12%);
+  --surface-caption-active:   darken(--surface, 20%);
+  --border-hover:             darken(--border, 10%);
+  --scroll-handle-hover:      darken(--border, 15%);
+  --accent-hover:  lighten(--accent, 8%);   --accent-active: darken(--accent, 8%);
+  --danger-hover:  lighten(--danger, 8%);   --danger-active: darken(--danger, 8%);
+  --danger-press-close: darken(--danger, 10%);
+
+  /* ── ALIAS: semantic ── */
+  --focus-ring:       var(--accent);
+  --selection:        alpha(var(--accent), 0.30);
+  --muted:            alpha(var(--on-surface), 0.5);
+  --overlay-hover:    alpha(var(--on-surface), 0.12);
+  --disabled-opacity: 0.5;
+  --form-bg:          var(--surface-hover);   /* TyForm bg */
+  --titlebar-bg:      var(--surface-chrome);  /* TyTitleBar bg */
+  --input-bg:         var(--surface);         /* Edit/Check/Radio/Combo/List/Spin/Memo bg */
+  /* The frame of those same field wells, split out of --border (which also draws dividers,
+     grid lines and panel frames) so a skin can give the fields its own edit's frame with one
+     token instead of a rule per control -- a rule would drop the base layer for that key. */
+  --input-border:     var(--border);
+  /* The data grid's body. Its own token, not --input-bg: dark modes raise the field wells above
+     the surface and the grid has always sat on the surface itself, so a skin that wants a
+     field-white grid says so here. */
+  --grid-bg:          var(--surface);
+  --scroll-handle:    var(--border);          /* resting scroll thumb/handle */
+  --input-border-hover: var(--border-hover);  /* neutral inputs hover border */
+  /* on-* declared here but WIRED only in the §3 bug-fix commit */
+  --on-accent:        on(var(--accent));      /* light -> #FFFFFF (== current literal) */
+  --on-danger:        on(var(--danger));      /* light -> #FFFFFF */
+  --on-success:       on(var(--success));     /* the status seeds get the same on() pairing */
+  --on-warning:       on(var(--warning));     /* amber is light -> on() picks a DARK ink here */
+  --info:             var(--accent);          /* "info" is the brand colour, not a seed of its own */
+  --on-info:          var(--on-accent);
+
+  /* 工具窗口(IDE 侧栏/底栏)。底色只引用皮肤已经定义好的 surface / chrome 令牌,
+     绝不在这里自己写 darken(--surface, ...) —— 那会绕过白底皮肤自定义的 chrome 值。 */
+  --toolwindow-bg:                  var(--surface);
+  --toolwindow-header-bg:           var(--toolwindow-bg);
+  --toolwindow-ink:                 var(--on-surface);
+  --toolwindow-caption-ink:         var(--on-surface);
+  --toolwindow-tab-ink:             var(--muted);
+  --toolwindow-tab-ink-selected:    var(--on-surface);
+  --toolwindow-indicator-color:     var(--accent);
+  --toolwindow-strip-bg:            var(--chrome-bar-bg);
+  --toolwindow-strip-ink:           var(--muted);
+  --toolwindow-strip-ink-selected:  var(--on-surface);
+  --toolwindow-strip-indicator-color: var(--accent);
+  --toolwindow-edge-color:          var(--border);
+  --toolwindow-edge-color-hover:    var(--accent);
+  --toolwindow-drop-color:          var(--accent);
+  --toolwindow-badge-bg:            var(--accent);
+  --toolwindow-badge-ink:           var(--on-accent);
+  --toolwindow-dropzone-bg:         alpha(var(--toolwindow-drop-color), 0.10);
+  --toolwindow-dropzone-bg-hover:   alpha(var(--toolwindow-drop-color), 0.22);
+  --toolwindow-overlay-hover:       var(--overlay-hover);
+  --toolwindow-overlay-active:      alpha(var(--on-surface), 0.20);
+
+  /* 终端(TTyTerminalView)。底色只引用皮肤已经定义好的 surface 令牌。16 色每个只写一处,
+     用三参数 on():底色亮(Rec.601 亮度 > 0.5)取第二个,暗取第三个。暗底是 xterm.js 的
+     Tango 原值;亮底那套由 tools/terminal-oracle/light-palette.js 用 xterm.js 自己的
+     ensureContrastRatio 把同一色相压暗到对白底 4.5:1(0、7、8、15 不动),那个脚本的
+     --check 守着这里的数。字体族两个令牌只给控件用 RawVar 读(font-family 不求值 var()),
+     monospace / monospace-wide 由控件换成平台字体;不要在规则里 var() 引用它们。
+     字号没有自己的令牌:长度的 var() 只解一层(令牌的值再是 var() 就成了字面串),规则直接
+     写 var(--font-size-base),跟着密度走;皮肤要单调终端字号就写 TyTerminal 的 font-size。 */
+  --terminal-bg:                    var(--surface);
+  --terminal-fg:                    var(--on-surface);
+  --terminal-cursor:                var(--on-surface);
+  --terminal-cursor-ink:            var(--terminal-bg);
+  --terminal-selection-bg:          alpha(var(--accent), 0.35);
+  --terminal-selection-bg-inactive: alpha(var(--on-surface), 0.3);
+  --terminal-link:                  var(--accent);
+  --terminal-ansi-0:  on(var(--terminal-bg), #2e3436, #2e3436);
+  --terminal-ansi-1:  on(var(--terminal-bg), #cc0000, #cc0000);
+  --terminal-ansi-2:  on(var(--terminal-bg), #3f7c04, #4e9a06);
+  --terminal-ansi-3:  on(var(--terminal-bg), #8e7400, #c4a000);
+  --terminal-ansi-4:  on(var(--terminal-bg), #3465a4, #3465a4);
+  --terminal-ansi-5:  on(var(--terminal-bg), #75507b, #75507b);
+  --terminal-ansi-6:  on(var(--terminal-bg), #047a7c, #06989a);
+  --terminal-ansi-7:  on(var(--terminal-bg), #d3d7cf, #d3d7cf);
+  --terminal-ansi-8:  on(var(--terminal-bg), #555753, #555753);
+  --terminal-ansi-9:  on(var(--terminal-bg), #d72424, #ef2929);
+  --terminal-ansi-10: on(var(--terminal-bg), #50831c, #8ae234);
+  --terminal-ansi-11: on(var(--terminal-bg), #756d24, #fce94f);
+  --terminal-ansi-12: on(var(--terminal-bg), #517396, #729fcf);
+  --terminal-ansi-13: on(var(--terminal-bg), #8b6687, #ad7fa8);
+  --terminal-ansi-14: on(var(--terminal-bg), #1c8383, #34e2e2);
+  --terminal-ansi-15: on(var(--terminal-bg), #eeeeec, #eeeeec);
+  --terminal-font-family:           monospace;
+  --terminal-font-family-wide:      monospace-wide;
+
+  /* ── COMPONENT: scalars ── */
+  --input-border-width: 1px;
+  --radius-sm: 3px; --radius-pill: 8px; --radius-round: 12px; --radius-scroll: 4px;
+  /* 贴边内嵌滚动条(列表框、备忘录、网格、列表视图、树、滚动框自己的条)的滑道圆角。
+     0 = 方角:条是宿主边上的一条带,内容侧圆了会在两端露出宿主底色的缺口。想要圆滑道的
+     皮肤写非零值,接受两端的缺口。独立摆放的条和滑块仍用 --radius-scroll。
+     值必须等于代码里的 TyScrollBarEmbeddedRadiusDef。 */
+  --radius-scroll-embedded: 0px;
+  --font-size-base: 9px; --font-size-title: 9px;
+  /* Tool-bar 1px rules — TTyToolSeparator's inset line and the tbsDropDown split divider —
+     when the variant's border-color resolves FULLY transparent. That is the `ghost` case a
+     flat bar (the default) hands every tool, and a rule drawn in it is drawn in nothing; the
+     control then falls back to the resolved TEXT colour dimmed by this alpha (0..255), and 0
+     suppresses the rule entirely. Deliberately NOT in the geometry block below: it is a
+     chrome scalar, not a length, so the density packs must not sweep it up.
+
+     The value must equal TyToolRuleGhostAlpha, the default TyToolRuleInk documents — the
+     token was plumbed before it was declared, so declaring it with any other number would
+     retune every default flat bar with no control-code change. Pinned by
+     test.themes.TestToolRuleAlphaTokenMatchesTheControlDefault.
+
+     ONE value serves BOTH modes, and that is measured, not assumed. The fallback ink is the
+     mode's own text colour and the ground is the mode's own chrome, so the pair swaps
+     together: across the 12 built-ins whose ghost ink is --on-surface the composite lands
+     36-50 luma off the bar face in light AND 36-50 in dark. The four skins that come in thin
+     (office 29->9, macos 24->12, aero 21->15, ubuntu 25->18) are not a MODE problem — their
+     ghost ink is a mid-luma accent they do not lift for dark — and a per-mode global alpha
+     big enough to rescue office (~161) would take the base theme's dark hairline from 40 to
+     128, three times a real border. Those four retune THIS token in their own @mode dark
+     instead; that is what having it in the theme layer buys. Full numbers and the reasoning
+     are in docs/controls/toolbar.md; the sweep is
+     test.modecoherence.TestToolRuleFallbackIsVisibleInBothModes. */
+  --tool-rule-alpha: 50;
+
+  /* ── 尺寸令牌(密度尺度第一期)───────────────────────────────────────
+     经典密度 = 今天的实际值,一个都不动。现代密度由 density-modern.tycss
+     覆盖这些名字 —— 它只碰令牌,不碰规则、也不碰颜色,所以对 15 个皮肤
+     一视同仁。
+
+     这里**刻意没有** --space-* 数字尺度:经典侧有 5px 9px / 4px 10px /
+     0px 14px 这些历史随手值,强推 4 的倍数会让经典漂移 1px,而
+     「经典逐字节不变」正是整轮迁移的守卫。尺度只在现代侧存在。 */
+
+  /* 字号。经典三档全是 9px —— 这种扁平本身就是 Win32 时代的特征,
+     字号层级是 Web 时代才有的东西。 */
+  --font-size-sm: 9px;
+
+  /* 内边距:按**角色**命名,不按尺度命名(见上)。41 条规则归并成 19 个角色。
+     值全部取自今天各规则的字面量。 */
+  --pad-none:            0px;
+  --pad-tight:           2px;
+  --pad-control:         4px;
+  --pad-field:           4px 9px;   /* 文本字段:9 + 1px 边框 = 文字离外框 10,和下拉箭头离右框一样(#103) */
+  --pad-tooltip:         5px 9px;
+  --pad-button:          6px;
+  --pad-container:       8px;
+  --pad-card:            12px;
+  --pad-empty:           16px;
+  --pad-cell:            0px 6px;
+  --pad-chip:            0px 8px;
+  --pad-badge:           0px 4px;
+  --pad-breadcrumb:      2px 4px;
+  --pad-breadcrumb-item: 0px 4px;
+  --pad-groupbox:        4px 12px;
+  --pad-datetime:        4px 6px;
+  --pad-segmented:       4px 10px;
+  --pad-alert:           8px 12px;
+  --pad-notification:    12px 14px;
+  --pad-group-header:    0px 14px;
+
+  /* 控件高与图标槽。值取自各控件今天的 published default:
+     DefaultRowHeight=22、Header.Height=22、ItemHeight=24、TyDlgEditH=30、
+     TyCheckBoxBox/TyAlertIconSize=16。第 3 期把 Pascal 侧的常量迁过来时用。 */
+  --control-height: 30px;
+  --row-height:     22px;
+  --header-height:  22px;
+  --item-height:    24px;
+  --icon-size:      16px;
+
+  /* -- size tokens: control geometry (density phase 3) --
+     classic value == each control's Pascal constant today; the modern
+     density pack overrides these names. Runtime geometry is not in the
+     golden, so the guard is value==constant + full suite green. */
+  --advchart-label-margin: 8px;
+  --advchart-minor-tick-length: 3px;
+  --advchart-name-gap: 15px;
+  --advchart-single-tick-length: 6px;
+  --advchart-tick-length: 5px;
+  --advchart-axispointer-margin: 3px;
+  --advchart-tooltip-gap: 20px;
+  --advchart-tooltip-gutter: 20px;
+  --advchart-tooltip-marker: 10px;
+  --advchart-tooltip-marker-gap: 6px;
+  --alert-close-gap: 8px;
+  --alert-close-size: 14px;
+  --alert-icon-gap: 8px;
+  --alert-icon-size: 16px;
+  --alert-text-gap: 2px;
+  --backstage-back-height: 48px;
+  --backstage-icon-size: 18px;
+  --backstage-icon-x: 14px;
+  --backstage-row-height: 42px;
+  --backstage-sidebar-width: 190px;
+  --backstage-text-inset: 40px;
+  --balloon-arrow-size: 8px;
+  --badge-dot-size: 8px;
+  --badge-inset: 2px;
+  --breadcrumb-separator-gap: 2px;
+  --breadcrumb-separator-size: 14px;
+  --caption-button-width: 46px;
+  --card-actions-height: 44px;
+  --card-header-height: 36px;
+  --cascader-column-width: 120px;
+  --cascader-expand-gap: 4px;
+  --cascader-expand-size: 12px;
+  --cascader-row-height: 24px;
+  --chart-tooltip-gap: 10px;
+  --chart-tooltip-swatch: 8px;
+  --chart-tooltip-swatch-gap: 5px;
+  --checkbox-gap: 6px;
+  --checkbox-size: 16px;
+  --dialog-edit-width: 320px;
+  --dialog-padding: 16px;
+  --drop-arrow-width: 18px;
+  --empty-action-height: 32px;
+  --empty-gap: 8px;
+  --empty-image-size: 48px;
+  --expander-header-height: 26px;
+  --field-button-width: 18px;
+  --gallery-arrow-width: 18px;
+  --gallery-cell-width: 56px;
+  --gallery-glyph-pad: 4px;
+  --gallery-grid-cell-height: 44px;
+  --glyph-button-gap: 6px;
+  --grid-comment-mark-size: 7px;
+  --header-control-height: 26px;
+  --header-section-width: 100px;
+  --listgroup-chevron-size: 14px;
+  --listgroup-header-height: 26px;
+  --listgroup-icon-gap: 6px;
+  --listgroup-icon-size: 16px;
+  --listgroup-item-height: 24px;
+  --listgroup-item-indent: 16px;
+  --listgroup-item-inset: 6px;
+  --listview-cell-padding: 3px;
+  --listview-check-size: 14px;
+  --listview-group-header-height: 22px;
+  --listview-hgap: 10px;
+  --listview-icon-gap: 2px;
+  --listview-icon-label-width: 88px;
+  --listview-label-height: 16px;
+  --listview-large-icon-size: 48px;
+  --listview-small-icon-size: 16px;
+  --listview-small-label-width: 150px;
+  --listview-text-margin: 4px;
+  --listview-tile-label-width: 150px;
+  --listview-vgap: 8px;
+  --memo-tab-size: 8;
+  --menu-arrow-slot: 16px;
+  --menu-check-slot: 18px;
+  --menu-separator-height: 7px;
+  --menu-shortcut-gap: 24px;
+  --notification-close-size: 14px;
+  --notification-gap: 8px;
+  --notification-icon-size: 24px;
+  --notification-margin: 16px;
+  --notification-stack-gap: 8px;
+  --notification-width: 340px;
+  --pagination-gap: 4px;
+  --pagination-glyph-size: 12px;
+  --popover-arrow-size: 8px;
+  /* 浮层动画的毫秒数，不带单位(同 --scrollbar-auto-hide)。和代码里的兜底值相同，
+     写出来是为了让 StyleOverride 编辑器能补全。 */
+  --popover-hide-duration: 100;
+  --popover-move-distance: 8px;
+  --popover-offset: 4px;
+  --popover-show-duration: 150;
+  --popover-title-gap: 6px;
+  --qat-height: 26px;
+  --qat-width: 120px;
+  --ribbon-appmenu-height: 26px;
+  --ribbon-appmenu-width: 64px;
+  --ribbon-caption-band-height: 18px;
+  /* 滚动条的自动淡出延时，单位毫秒。-1 = 永不淡出（出厂值，和代码里的
+     TyScrollBarAutoHideDef 一致）；0 = 停手即淡出；N = 空闲 N 毫秒后淡出。
+     这里写出来不是为了改行为——代码里的 Def 已经是 -1——而是为了让它成为
+     tycss 词汇的一员：StyleOverride 编辑器的补全走 TyCatalogTokens，而那份
+     目录是从本文件生成的。平台上真用遮盖式滚动条的那六个皮肤
+     （win11/macos/fluent/material3/adwaita/ubuntu）各自把它调成 1200；其余的
+     不写，继承这里的 -1。 */
+  --scrollbar-auto-hide: -1;
+  --scrollbar-size: 12px;
+  --segmented-pad: 2px;
+  --steps-connector-gap: 8px;
+  --steps-connector-length: 32px;
+  --steps-gap: 8px;
+  --steps-marker-size: 24px;
+  --tab-arrow-band: 16px;
+  --tab-close-size: 14px;
+  --tab-gap: 6px;
+  --tab-margin: 6px;
+  --tab-min-width: 48px;
+  --tab-padding: 12px;
+  --tag-close-size: 14px;
+  --tag-gap: 4px;
+  --terminal-cursor-width: 1px;
+  --terminal-pad: 4px;
+  --terminal-underline-width: 1px;
+  --titlebar-icon-gap: 6px;
+  --titlebar-icon-size: 16px;
+  --titlebar-padding: 8px;
+  --toolwindow-button-size: 22px;
+  --toolwindow-content-min: 120px;
+  --toolwindow-drop-size: 2px;
+  --toolwindow-edge-size: 4px;
+  --toolwindow-glyph-size: 16px;
+  --toolwindow-header-gap: 4px;
+  --toolwindow-header-height: 26px;
+  --toolwindow-header-pad: 6px;
+  --toolwindow-indicator-size: 2px;
+  --toolwindow-strip-indicator-size: 2px;
+  --toolwindow-strip-item-size: 36px;
+  --toolwindow-strip-size: 36px;
+  --toolwindow-tab-area-min: 50px;
+  --toolwindow-tab-pad: 10px;
+  --track-remove-distance: 24px;
+  --transfer-arrow-margin: 3px;
+  --transfer-arrow-size: 12px;
+  --transfer-button-gap: 6px;
+  --transfer-button-height: 26px;
+  --transfer-button-width: 32px;
+  --transfer-rail-width: 56px;
+  --transfer-title-height: 26px;
+  --treeselect-drop-height: 220px;
+  --treeview-expander: chevron;
+  --treeview-icon-gap: 2px;
+  --treeview-lines: guides;
+  --treeview-lines-style: solid;
+  --treeview-margin: 4px;
+  --font-weight-normal: 400; --font-weight-bold: 700;
+  --on-titlebar: var(--on-surface);   /* ink for controls hosted on the title bar */
+}
+
+/* Window/form backdrop — a soft off-white behind the white controls. */
+TyForm { background: var(--form-bg); }
+
+TyButton, TySpeedButton, TyGlyphContainerButton, TyRibbonAppMenu, TyButtonGroup, TyUpDown {
+  background: var(--surface);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-button);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-normal);
+}
+TyButton:hover, TySpeedButton:hover, TyGlyphContainerButton:hover, TyRibbonAppMenu:hover, TyButtonGroup:hover, TyUpDown:hover    { background: var(--surface-hover); border-color: var(--input-border-hover); }
+TyButton:focus, TySpeedButton:focus, TyGlyphContainerButton:focus, TyRibbonAppMenu:focus, TyButtonGroup:focus, TyUpDown:focus    { border-color: var(--accent); outline: 2px var(--focus-ring); }
+TyButton:active, TySpeedButton:active, TyGlyphContainerButton:active, TyRibbonAppMenu:active, TyButtonGroup:active, TyUpDown:active   { background: var(--surface-active); }TyButton:disabled, TySpeedButton:disabled, TyGlyphContainerButton:disabled, TyRibbonAppMenu:disabled, TyButtonGroup:disabled, TyUpDown:disabled { opacity: var(--disabled-opacity); }
+TyButton.primary, TySpeedButton.primary, TyGlyphContainerButton.primary, TyRibbonAppMenu.primary, TyButtonGroup.primary, TyUpDown.primary  { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }TyButton.primary:hover, TySpeedButton.primary:hover, TyGlyphContainerButton.primary:hover, TyRibbonAppMenu.primary:hover, TyButtonGroup.primary:hover, TyUpDown.primary:hover    { background: var(--accent-hover); }TyButton.primary:active, TySpeedButton.primary:active, TyGlyphContainerButton.primary:active, TyRibbonAppMenu.primary:active, TyButtonGroup.primary:active, TyUpDown.primary:active   { background: var(--accent-active); }
+TyButton.danger, TySpeedButton.danger, TyGlyphContainerButton.danger, TyRibbonAppMenu.danger, TyButtonGroup.danger, TyUpDown.danger   { background: var(--danger); color: var(--on-danger); border-color: var(--danger); }TyButton.danger:hover, TySpeedButton.danger:hover, TyGlyphContainerButton.danger:hover, TyRibbonAppMenu.danger:hover, TyButtonGroup.danger:hover, TyUpDown.danger:hover     { background: var(--danger-hover); }TyButton.danger:active, TySpeedButton.danger:active, TyGlyphContainerButton.danger:active, TyRibbonAppMenu.danger:active, TyButtonGroup.danger:active, TyUpDown.danger:active    { background: var(--danger-active); }
+/* Ghost (VS Code 风格): 平时透明,仅 hover/active/选中显示底色与边框。透明用 alpha(...,0)
+   保持纯色,使现有 hover 背景 alpha 淡入有效;边框透明但保留宽度,避免 hover 尺寸跳动。 */
+TyButton.ghost, TySpeedButton.ghost, TyGlyphContainerButton.ghost, TyRibbonAppMenu.ghost, TyButtonGroup.ghost, TyUpDown.ghost {
+  background: alpha(var(--surface-hover), 0);
+  color: var(--on-surface);
+  border-color: alpha(var(--border), 0);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-button);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-normal);
+}TyButton.ghost:hover, TySpeedButton.ghost:hover, TyGlyphContainerButton.ghost:hover, TyRibbonAppMenu.ghost:hover, TyButtonGroup.ghost:hover, TyUpDown.ghost:hover    { background: var(--surface-hover); border-color: var(--input-border-hover); }TyButton.ghost:active, TySpeedButton.ghost:active, TyGlyphContainerButton.ghost:active, TyRibbonAppMenu.ghost:active, TyButtonGroup.ghost:active, TyUpDown.ghost:active   { background: var(--surface-active); }TyButton.ghost:selected, TySpeedButton.ghost:selected, TyGlyphContainerButton.ghost:selected, TyRibbonAppMenu.ghost:selected, TyButtonGroup.ghost:selected, TyUpDown.ghost:selected { background: var(--surface-active); border-color: var(--accent); }TyButton.ghost:focus, TySpeedButton.ghost:focus, TyGlyphContainerButton.ghost:focus, TyRibbonAppMenu.ghost:focus, TyButtonGroup.ghost:focus, TyUpDown.ghost:focus    { outline: 2px var(--focus-ring); }TyButton.ghost:disabled, TySpeedButton.ghost:disabled, TyGlyphContainerButton.ghost:disabled, TyRibbonAppMenu.ghost:disabled, TyButtonGroup.ghost:disabled, TyUpDown.ghost:disabled { opacity: var(--disabled-opacity); }
+
+TyLabel, TyHtmlLabel, TyLinkLabel, TyShadowLabel, TyGlowLabel, TyDivider, TyCharImage {
+  background: alpha(#FFFFFF, 0);
+  color: var(--on-surface);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-normal);
+}
+TyLabel:disabled, TyHtmlLabel:disabled, TyLinkLabel:disabled, TyShadowLabel:disabled, TyGlowLabel:disabled, TyDivider:disabled, TyCharImage:disabled { opacity: var(--disabled-opacity); }
+
+TyEdit {
+  background: var(--input-bg);
+  color: var(--on-surface);
+  border-color: var(--input-border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-field);
+  font-size: var(--font-size-base);
+}
+TyEdit:hover    { border-color: var(--input-border-hover); }
+TyEdit:focus    { border-color: var(--accent); outline: 2px var(--focus-ring); }
+TyEdit:disabled { opacity: var(--disabled-opacity); }
+
+/* An edit EMBEDDED in another control's field. The editable combo box puts a real TTyEdit over
+   its text zone, and that editor was drawing its OWN field frame INSIDE the combo's -- two
+   rounded borders, with the drop chevron squeezed into the gap between them. The host already
+   drew the field (background, border, radius) and owns the focus ring; the embedded editor
+   carries the text and the caret only. No padding either: the host already inset the editor by
+   its own, and a second inset left a 26px combo a 10px text zone -- shorter than one line, so
+   the descenders of g, y, p and q were cut off.
+   The BACKGROUND is deliberately left to the base rule rather than set transparent: this is a
+   windowed control, and a transparent windowed control erases to its parent's LCL Color, not to
+   the field its host painted. */
+TyEdit.embedded         { border-width: 0; border-radius: 0; padding: 0; }
+TyEdit.embedded:hover   { border-color: transparent; }
+TyEdit.embedded:focus   { border-color: transparent; outline: 0px transparent; }
+
+TyCheckBox {
+  background: var(--input-bg);
+  color: var(--on-surface);
+  border-color: var(--input-border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius-sm);
+  padding: var(--pad-control);
+}
+TyCheckBox:hover    { border-color: var(--accent); }
+TyCheckBox:active   { background: var(--accent); color: var(--on-accent); }
+TyCheckBox:focus    { outline: 2px var(--focus-ring); }
+TyCheckBox:disabled { opacity: var(--disabled-opacity); }
+
+TyRadioButton {
+  background: var(--input-bg);
+  color: var(--on-surface);
+  border-color: var(--input-border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius-pill);
+  padding: var(--pad-control);
+}
+TyRadioButton:hover    { border-color: var(--accent); }
+TyRadioButton:active   { background: var(--accent); color: var(--on-accent); }
+TyRadioButton:focus { outline: 2px var(--focus-ring); }
+TyRadioButton:disabled { opacity: var(--disabled-opacity); }
+
+/* TyScrollBox (the scrolling WELL, which conventionally sinks where a panel lifts) and
+   TyExPanel (a collapsible card) used to render as plain panels because they returned
+   'TyPanel'. Same values, three separable names. TTyScrollPanel and TTyPaintPanel are
+   deliberately NOT here: they add no chrome of their own and keep inheriting. */
+TyPanel, TyScrollBox, TyExPanel, TyChart, TyAdvChart, TyCalculator, TyBevel, TySizeBox, TyControlBar, TyCoolBar, TyColorGrid, TyShape, TyStarShape, TyArrow, TyImageView, TyImage, TyPreviewBox, TyListGroupPanel {
+  background: var(--surface);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-container);
+}
+/* The scrolling containers' VIEWPORT (TTyScrollContent — the windowed child that clips the
+   scrolled content inside TTyScrollBox / TTyScrollPanel). Background only, ON PURPOSE: the
+   frame belongs to the box around it, and a second frame here would land exactly where the
+   content is meant to run under — so this is TyScrollBox's surface, alone, under its own key.
+   This rule EXISTING AT ALL is the fix, not its value. TTyScrollContent.Paint fills its
+   resolved background and nothing else, guarded by `if tpBackground in S.Present`; no layer
+   defined this key, so the guard was always False and the viewport painted NOTHING — leaving
+   whatever the widgetset erased the window with. TTyForm.ApplyChromeTheme re-seeds that erase
+   colour only for SOLID form backgrounds, so on a gradient-form skin (aero) it stays a stale
+   light grey: in dark mode the viewport surfaced as a LIGHT patch lining every scroll well.
+   Solid on purpose too: the viewport is a real window compositing over that erase colour, so
+   a translucent value here would blend with garbage rather than with the page.
+   test.modecoherence sweeps this key in BOTH modes and holds it to an opacity floor
+   (cMustPaintKeys) — for a paint-nothing-else control, "absent" IS the bug, and the sweep's
+   transparent-skip lenience would otherwise wave it straight through. */
+TyScrollContent { background: var(--surface); }
+/* The collapsible panel's HEADER BAND — caption + chevron ink, and the band's own hover.
+   Only `color` is declared, and it is TyPanel's colour, so the caption and caret draw
+   exactly as they did when they read the panel's own style. Background is left out ON
+   PURPOSE: the band tint is opt-in in the painter (declare one and the band fills; say
+   nothing and the panel's single surface shows through un-reblended, which is what
+   happens today). font-size / font-weight are likewise omitted so the caption keeps
+   following the control's font, as TyPanel declares neither.
+   ':hover' on this key is the new axis — the control has tracked band hover all along
+   but had no name to repaint through. */
+TyExPanelHeader { color: var(--on-surface); }
+
+TyComboBox {
+  background: var(--input-bg);
+  color: var(--on-surface);
+  border-color: var(--input-border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-field);
+  font-size: var(--font-size-base);
+}
+TyComboBox:hover    { border-color: var(--input-border-hover); }
+TyComboBox:focus    { border-color: var(--accent); outline: 2px var(--focus-ring); }
+TyComboBox:disabled { opacity: var(--disabled-opacity); }
+
+TyScrollBar {
+  background: var(--chrome-bar-bg);
+  color: var(--scroll-handle);
+  border-radius: var(--radius-scroll);
+}
+TyScrollBar:hover  { color: var(--scroll-handle-hover); }
+TyScrollBar:active { color: var(--accent); }
+TyScrollBar:focus  { outline: 2px var(--focus-ring); }
+TyScrollBar:disabled { opacity: var(--disabled-opacity); }
+
+TyTitleBar, TyRibbonQuickAccess {
+  background: var(--titlebar-bg);
+  color: var(--on-surface);
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+}
+
+TyCaptionButton {
+  background: alpha(#FFFFFF, 0);
+  color: var(--on-surface);
+  border-radius: 0px;
+}
+TyCaptionButton:hover  { background: var(--surface-caption-hover); }
+TyCaptionButton:active { background: var(--surface-caption-active); }
+TyCaptionButton.close:hover  { background: var(--danger); color: var(--on-danger); }
+TyCaptionButton.close:active { background: var(--danger-press-close); color: var(--on-danger); }
+TyCaptionButton.min:hover    { background: var(--surface-caption-hover); }
+TyCaptionButton.max:hover    { background: var(--surface-caption-hover); }
+
+/* ── v1.1 controls ─────────────────────────────────────────────────────── */
+
+/* TTyValueListEditor is a PROPERTY GRID that happens to be built on the list box, so it
+   gets its own frame + row keys (the other five list-box subclasses keep sharing these
+   two — they really are lists of strings). Its remaining parts — TyValueListEditorKey,
+   -Value, -Expander, -Divider — are deliberately left undefined; see the note at the end
+   of this file. */
+TyListBox, TyValueListEditor, TyRibbonGallery {
+  background: var(--input-bg);
+  color: var(--on-surface);
+  border-color: var(--input-border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-tight);
+}
+TyListBox:hover, TyValueListEditor:hover, TyRibbonGallery:hover   { border-color: var(--input-border-hover); }
+TyListBox:focus, TyValueListEditor:focus, TyRibbonGallery:focus   { border-color: var(--accent); outline: 2px var(--focus-ring); }
+TyListBox:disabled, TyValueListEditor:disabled, TyRibbonGallery:disabled { opacity: var(--disabled-opacity); }
+
+TyListItem, TyValueListEditorRow {
+  background: alpha(#000000, 0);
+  color: var(--on-surface);
+  border-radius: var(--radius);
+  padding: var(--pad-control);
+}
+TyListItem:hover, TyValueListEditorRow:hover  { background: var(--surface-listitem-hover); }
+TyListItem:active, TyValueListEditorRow:active { background: var(--accent); color: var(--on-accent); border-radius: 0; }
+/* A heading row of the value list editor (TTyValueRow.Heading: the property grid's categories),
+   hung on TyValueListEditorRow. Only its REST look is read here -- the band, the ink, the
+   weight; hovered or selected it is drawn as the row's :hover / :active, so the selection reads
+   the same on a heading as on any other row in every skin. The band is a wash of the ink, so it
+   stands out from whatever ground the skin gives the list, light or dark. */
+TyValueListEditorGroup { background: alpha(var(--on-surface), 0.08); color: var(--on-surface); font-weight: var(--font-weight-bold); }
+
+TyProgressBar {
+  background: var(--surface-sunk);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+}
+TyProgressBar:disabled { opacity: var(--disabled-opacity); }
+
+TyProgressFill {
+  background: var(--accent);
+  border-radius: var(--radius);
+}
+
+/* --- Instrument family -----------------------------------------------------
+   Fourteen unrelated controls used to HARDCODE 'TyGauge' as their own type key, so a
+   skin could not tell a star rating from an analogue clock. Each now owns its key and
+   they share ONE rule block as a selector list: identical resolved values today, a
+   separable hook from today on. Override just TyRating (or just TyRatingStar) in a skin
+   and nothing else in the family moves.
+   The four selectors after TyHSColorPicker are SUB-PARTS that read the face, not the
+   fill: TyMeterTick + TyAnalogClockHand take `color`, TyGearDialTeeth takes `background`.
+   They are resolved with an empty state set, which is why they are absent from the
+   :disabled rule below. TyColorArea is the colour dialog's HSV square / hue bar — the
+   key existed in code since v1 but no theme had ever defined it. */
+TyGauge, TyMeter, TyLevelMeter, TyDial, TyGearDial, TyAnalogClock, TyCircularProgress,
+TyActivityIndicator, TyActivityBar, TyGearActivityIndicator, TySparkline, TyRating,
+TyLColorPicker, TyHSColorPicker, TyMeterTick, TyAnalogClockHand, TyGearDialTeeth, TyColorArea {
+  background: var(--surface-sunk);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+}
+TyGauge:disabled, TyMeter:disabled, TyLevelMeter:disabled, TyDial:disabled, TyGearDial:disabled,
+TyAnalogClock:disabled, TyCircularProgress:disabled, TyActivityIndicator:disabled,
+TyActivityBar:disabled, TyGearActivityIndicator:disabled, TySparkline:disabled,
+TyRating:disabled, TyLColorPicker:disabled, TyHSColorPicker:disabled { opacity: var(--disabled-opacity); }
+
+/* The lit part of each instrument. Same story: one accent rule, thirteen reachable
+   names. TyRatingStar takes no :hover rule on purpose — with none it falls back to this
+   block, exactly as the stars painted before; a skin that WANTS a hover tint adds
+   'TyRatingStar:hover' and that is the newly-opened axis. */
+TyGaugeFill, TyMeterNeedle, TyLevelMeterFill, TyLevelMeterPeak, TyDialPointer,
+TyGearDialPointer, TyAnalogClockSecondHand, TyCircularProgressFill, TyActivityIndicatorFill,
+TyActivityBarFill, TyGearActivityIndicatorFill, TySparklineFill, TySparklineDot, TyRatingStar {
+  background: var(--accent);
+  border-radius: var(--radius);
+}
+
+/* Themed tooltip surface (TTyHintWindow — replaces the native LCL hint). */
+TyHint {
+  background: var(--surface);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius-sm);
+  padding: var(--pad-tooltip);
+  font-size: var(--font-size-base);
+}
+
+/* Ribbon (Phase-3): the command band surface + the labelled group box. */
+TyRibbon, TyRibbonBackstage {
+  background: var(--surface);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: 0;
+  font-size: var(--font-size-base);
+}
+TyRibbonGroup {
+  background: alpha(#FFFFFF, 0);
+  color: var(--muted);
+  border-color: var(--border);
+  border-width: 1px;
+  font-size: var(--font-size-base);
+}
+
+
+TyToggleSwitch {
+  background: var(--surface-toggle-off);
+  color: var(--on-surface);
+  border-radius: var(--radius-round);
+}
+TyToggleSwitch:hover    { background: var(--surface-toggle-off-hover); }
+TyToggleSwitch:active   { background: var(--accent); }
+TyToggleSwitch:focus { outline: 2px var(--focus-ring); }
+TyToggleSwitch:disabled { opacity: var(--disabled-opacity); }
+
+TyTrackBar {
+  /* NO background -- deliberately. The control INHERITS whatever surface it sits on, the same
+     way TyGridPanelCell does: leave the property unset and TyFillParentBg hands it the parent's
+     painted slice (gradient, photo, whatever), instead of plating over it.
+     It used to fill its whole client rect with --surface-track. Two complaints came out of that
+     single line: the bar read as a darker SLAB on every theme (and as a neutral grey slab on
+     aero, whose surface is cold blue), and the tick marks -- drawn inside that same rect -- sat
+     ON the track rather than beside it, because there WAS no track, only the control. The
+     recess now lives on TyTrackGroove below, which is what --surface-track was always for. */
+  /* The ShowValue readout's ink. Without it TextColor resolves to the unset default
+     $00000000 -- alpha 0 -- so ShowValue reserved the strip, shortened the track and then
+     painted the number in a fully transparent colour. It has never been visible in any
+     theme, which is why the trackbar example hand-rolled a readout out of a separate
+     label instead of using the one the control already has. */
+  color: var(--on-surface);
+  padding: var(--pad-none);
+}
+/* The groove: a thin recessed band the thumb rides in, centred in whatever height is left
+   after the tick bands are reserved. Rounded to its own half-thickness, which is what every
+   platform draws and what --radius-sm was never going to give a 4px band. */
+TyTrackGroove {
+  background: var(--surface-track);
+  border-radius: var(--radius-round);
+}
+/* LCL's selection range (SelStart..SelEnd): the groove filled between two values, under the
+   thumb, in the accent the thumb uses. */
+TyTrackSelection {
+  background: var(--accent);
+  border-radius: var(--radius-round);
+}
+/* A stretch of groove between two thumbs of TTyMultiTrackBar, resolved with the StyleClass of
+   its Segments item. The plain key paints nothing -- a segment without a class shows the
+   groove -- and the three classes below are what a status scale (fine / getting there / too
+   much) needs; a theme adds its own the same way. */
+TyTrackSegment {
+  border-radius: var(--radius-round);
+}
+TyTrackSegment.success { background: var(--success); }
+TyTrackSegment.warning { background: var(--warning); }
+TyTrackSegment.danger  { background: var(--danger); }
+TyTrackBar:focus    { outline: 2px var(--focus-ring); }
+TyTrackBar:disabled { opacity: var(--disabled-opacity); }
+
+TyTrackThumb {
+  background: var(--accent);
+  border-radius: var(--radius-pill);
+}
+TyTrackThumb:hover  { background: var(--accent-hover); }
+TyTrackThumb:active { background: var(--accent-active); }
+/* The thumb the arrow keys move, while the bar has the focus: a ring inside the thumb, in the
+   ink that sits on the accent. --focus-ring is the accent itself and would vanish on an
+   accent thumb; on a multi-thumb bar this ring is how Tab shows which thumb it is on. */
+TyTrackThumb:focus  { outline: 2px var(--on-accent); outline-offset: 2px; }
+/* A thumb of TTyMultiTrackBar dragged off the track far enough to be removed when it is
+   released (AllowUserThumbs; --track-remove-distance above says how far): faded, as a part
+   that is about to go. A class, not a state -- the cascade knows a fixed set of states --
+   added to whatever class the thumb has, so a theme can fade .big and .removing apart. */
+TyTrackThumb.removing { opacity: var(--disabled-opacity); }
+/* A colour stop of TTyGradientTrackBar is filled with the stop's own colour, so a white stop
+   on a light surface, or a black one on a dark surface, would vanish into what is around it.
+   An edge in the surface's ink keeps every stop in sight. Like .removing, a class the bar adds
+   to the stop's own. */
+TyTrackThumb.stop { border-width: 1px; border-color: var(--on-surface); }
+
+/* Hyperlink ink for TTyLinkLabel. Its own key rather than a borrowed accent fill: a theme
+   that restyles gauges must not repaint every link, and a theme that wants a different link
+   colour must not have to repaint gauges. */
+TyLinkLabelLink { color: var(--accent); }
+
+
+/* TTyToolGroupPanel is a ribbon-style command cluster, not a form group box; it gets its
+   own name so a skin can flatten the cluster without flattening every group box. Caption
+   PLACEMENT stays TTyGroupBox's top band — this key changes ink and chrome, not layout. */
+TyGroupBox, TyToolGroupPanel {
+  padding: var(--pad-groupbox);
+  background: alpha(#FFFFFF, 0);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+}
+
+/* ── v1.2 controls ─────────────────────────────────────────────────────── */
+
+TyTabControl, TyTabSet {
+  background: var(--surface);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+}
+TyTabControl:hover, TyTabSet:hover  { border-color: var(--input-border-hover); }
+TyTabControl:focus, TyTabSet:focus  { border-color: var(--accent); outline: 2px var(--focus-ring); }
+TyTabControl:disabled, TyTabSet:disabled { opacity: var(--disabled-opacity); }
+
+/* TTyPageControl mirrors TyTabControl (the tab container); TyTabSheet is the page
+   body inside the frame — opaque surface fill only (no border) so it never leaves
+   transparent pixels for the OS window backdrop to show through. */
+TyPageControl {
+  background: var(--surface);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+}
+TyPageControl:hover  { border-color: var(--input-border-hover); }
+TyPageControl:focus  { border-color: var(--accent); outline: 2px var(--focus-ring); }
+TyPageControl:disabled { opacity: var(--disabled-opacity); }
+TyTabSheet {
+  background: var(--surface);
+}
+
+TyTab {
+  background: var(--surface-tab-rest);
+  color: var(--on-surface);
+  padding: var(--pad-control);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+TyTab:hover  { background: var(--surface-tab-hover); }
+TyTab:active { background: var(--surface); color: var(--accent); }
+
+/* ── v1.9 controls ─────────────────────────────────────────────────────── */
+
+TySpinEdit {
+  background: var(--input-bg);
+  color: var(--on-surface);
+  border-color: var(--input-border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-field);
+  font-size: var(--font-size-base);
+}
+TySpinEdit:hover    { border-color: var(--input-border-hover); }
+TySpinEdit:focus    { border-color: var(--accent); outline: 2px var(--focus-ring); }
+TySpinEdit:disabled { opacity: var(--disabled-opacity); }
+
+TyMemo {
+  background: var(--input-bg);
+  color: var(--on-surface);
+  border-color: var(--input-border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-control);
+  font-size: var(--font-size-base);
+}
+TyMemo:hover    { border-color: var(--input-border-hover); }
+TyMemo:focus    { border-color: var(--accent); outline: 2px var(--focus-ring); }
+TyMemo:disabled { opacity: var(--disabled-opacity); }
+
+/* 终端。默认无边框,所以没有 :focus 规则;选区前景不写(spec §11「写了才用」)。 */
+TyTerminal {
+  background: var(--terminal-bg);
+  color: var(--terminal-fg);
+  font-size: var(--font-size-base);
+  padding: var(--terminal-pad);
+}
+TyTerminal:disabled { opacity: var(--disabled-opacity); }
+TyTerminalCursor { background: var(--terminal-cursor); color: var(--terminal-cursor-ink); }
+TyTerminalSelection { background: var(--terminal-selection-bg-inactive); }
+TyTerminalSelection:focus { background: var(--terminal-selection-bg); }
+TyTerminalAnsi0 { color: var(--terminal-ansi-0); }
+TyTerminalAnsi1 { color: var(--terminal-ansi-1); }
+TyTerminalAnsi2 { color: var(--terminal-ansi-2); }
+TyTerminalAnsi3 { color: var(--terminal-ansi-3); }
+TyTerminalAnsi4 { color: var(--terminal-ansi-4); }
+TyTerminalAnsi5 { color: var(--terminal-ansi-5); }
+TyTerminalAnsi6 { color: var(--terminal-ansi-6); }
+TyTerminalAnsi7 { color: var(--terminal-ansi-7); }
+TyTerminalAnsi8 { color: var(--terminal-ansi-8); }
+TyTerminalAnsi9 { color: var(--terminal-ansi-9); }
+TyTerminalAnsi10 { color: var(--terminal-ansi-10); }
+TyTerminalAnsi11 { color: var(--terminal-ansi-11); }
+TyTerminalAnsi12 { color: var(--terminal-ansi-12); }
+TyTerminalAnsi13 { color: var(--terminal-ansi-13); }
+TyTerminalAnsi14 { color: var(--terminal-ansi-14); }
+TyTerminalAnsi15 { color: var(--terminal-ansi-15); }
+TyTerminalLink { color: var(--terminal-link); }
+TyTerminalPreedit { background: var(--terminal-bg); color: var(--terminal-fg); border-color: var(--accent); }
+
+TyTextSelection { background: var(--selection); }
+TyTextHint      { color: var(--muted); }
+TyTabClose      { background: var(--overlay-hover); border-radius: var(--radius); }
+
+TyScrollThumb { background: var(--scroll-handle); border-radius: var(--radius-scroll); }
+TyScrollThumb:hover  { background: var(--scroll-handle-hover); }
+TyScrollThumb:active { background: var(--accent); }
+TyToggleKnob  { background: #FFFFFF; border-radius: var(--radius-round); }
+
+/* 数字角标 (TTyButton badge): 默认 accent 蓝胶囊;padding 上下0、左右4 留横向呼吸。 */
+TyBadge {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: var(--radius-round);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-bold);
+  padding: var(--pad-badge);
+}
+
+/* ── Menu system ───────────────────────────────────────────────────────── */
+
+/* The top application-menu bar (TTyMenuBar surface). */
+TyMenuBar {
+  background: alpha(#FFFFFF, 0);
+  color: var(--on-surface);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-normal);
+  padding: var(--pad-tight);
+}
+
+/* The dropdown/context popup surface (TTyMenuView, the rendered popup body).
+   TyMenuPopup mirrors it for the popup-host selector named in the spec. */
+TyMenuView {
+  background: var(--surface);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-control);
+}
+TyMenuPopup {
+  background: var(--surface);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-control);
+}
+
+/* A single menu row / bar cell. The base border-color is the separator-line ink. */
+TyMenuItem {
+  background: alpha(#FFFFFF, 0);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-radius: var(--radius-sm);
+  padding: var(--pad-control);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-normal);
+}
+TyMenuItem:hover    { background: var(--surface-hover); }
+TyMenuItem:active   { background: var(--accent); color: var(--on-accent); }
+TyMenuItem:disabled { color: var(--muted); }
+
+/* ── Lightweight trio ──────────────────────────────────────────────────── */
+
+TySplitter {
+  background: none;
+  color: var(--muted);
+}
+TySplitter:hover {
+  background: var(--surface-hover);
+  color: var(--accent);
+}
+
+TyStatusBar {
+  background: var(--chrome-bar-bg);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-normal);
+}
+
+/* The separator needs BOTH declarations from this block: `border-color` draws its rule and
+   `background` is what keeps it seamless with the bar behind it. Sharing the block is what
+   makes that automatic; owning the name is what lets a skin dot/fade/hide just the rule. */
+TyToolBar, TyToolSeparator {
+  background: var(--chrome-bar-bg);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+}
+
+/* The data-aware navigator's strip takes the tool bar's look through its type key chain, all
+   but the band itself: no frame and no fill, so the row of buttons sits on whatever surface it
+   is placed on. The buttons keep their own look (TyDBNavigatorButton > TyButton). Only the
+   width goes -- the bar's border-color still reaches the strip, so a StyleOverride
+   'border-width: 1px' on one navigator brings its frame back. A rule in the base layer, so
+   every theme that does not name the key (the whole built-in pack) inherits it. */
+TyDBNavigator {
+  background: transparent;
+  border-width: 0;
+}
+
+/* ── Calendar + DateTimePicker ─────────────────────────────────────────── */
+
+TyCalendar { background: var(--input-bg); color: var(--on-surface); border-color: var(--input-border); border-width: var(--input-border-width); border-radius: var(--radius); padding: var(--pad-button); font-size: var(--font-size-base); }
+TyCalendarTitle { color: var(--on-surface); font-weight: var(--font-weight-bold); font-size: var(--font-size-title); }
+TyCalendarTitle:hover { color: var(--accent); }
+TyCalendarWeekday { color: var(--muted); font-size: var(--font-size-base); }
+TyCalendarCell { background: none; color: var(--on-surface); border-radius: var(--radius-sm); }
+TyCalendarCell:hover { background: var(--surface-hover); }
+TyCalendarCell:selected { background: var(--accent); color: var(--on-accent); }
+TyCalendarCell:disabled { color: var(--muted); }
+TyDateTimePicker { background: var(--input-bg); color: var(--on-surface); border-color: var(--input-border); border-width: var(--input-border-width); border-radius: var(--radius); padding: var(--pad-field); font-size: var(--font-size-base); }
+TyDateTimePicker:hover { border-color: var(--input-border-hover); }
+TyDateTimePicker:focus { border-color: var(--accent); outline: 2px var(--focus-ring); }
+TyDateTimePicker:disabled { opacity: var(--disabled-opacity); }
+TyDateTimeButton { background: var(--surface-chrome); color: var(--on-surface); }
+TyDateTimeButton:hover { background: var(--surface-hover); color: var(--accent); }
+
+/* ── TreeView + ListView ───────────────────────────────────────────────── */
+/* TTyListView used to wear the tree's clothes entirely — frame, rows, header, checkbox —
+   and worse, its column-header band and its collapsible GROUP band resolved the SAME
+   'TyTreeHeader' literal, so the two could never be styled apart. Both now have names
+   (TyListViewHeader / TyListViewGroupHeader) and share this one rule, so today they still
+   look the same and a skin can finally separate them.
+   TyListViewLine and TyListViewMarquee are deliberately left undefined; see the note at
+   the end of this file. */
+
+TyTreeView, TyListView { background: var(--input-bg); color: var(--on-surface); border-color: var(--input-border); border-width: var(--input-border-width); border-radius: var(--radius); padding: var(--pad-tight); font-size: var(--font-size-base); }
+TyTreeNode, TyListViewItem { background: none; color: var(--on-surface); }
+TyTreeNode:hover, TyListViewItem:hover { background: var(--surface-hover); }
+TyTreeNode:selected, TyListViewItem:selected { background: var(--accent); color: var(--on-accent); }
+TyTreeNode:disabled, TyListViewItem:disabled { color: var(--muted); }
+TyTreeHeader, TyListViewHeader, TyListViewGroupHeader, TyHeaderControl { background: var(--surface-chrome); border-color: var(--border); border-width: var(--input-border-width); color: var(--on-surface); font-size: var(--font-size-base); font-weight: var(--font-weight-bold); }
+TyTreeHeaderSection, TyListViewHeaderSection { background: none; color: var(--on-surface); border-color: var(--border); }
+TyTreeHeaderSection:hover, TyListViewHeaderSection:hover { background: var(--surface-hover); }
+TyTreeHeaderSection:selected, TyListViewHeaderSection:selected { background: var(--surface-active); }
+
+/* --- 数据网格 TTyGrid ------------------------------------------------------
+   基层给全套键,新皮肤即使一条网格规则都不写也能正常显示(基层垫在每个主题之下)。
+   网格自成一套 typeKey,不借用树/列表的键 —— 借来的键在外观主题层够不着。 */
+TyGrid { background: var(--grid-bg); color: var(--on-surface); border-color: var(--input-border); border-width: var(--input-border-width); border-radius: var(--radius-sm); font-size: var(--font-size-base); }
+/* 正文单元格。resting 透明,让网格表面透出来;选中/悬停才上色。 */
+TyGridCell { background: none; color: var(--on-surface); padding: var(--pad-cell); }
+TyGridCell:hover    { background: var(--surface-hover); }
+TyGridCell:selected { background: var(--accent); color: var(--on-accent); }
+/* 失焦时的选区(HideSelectionWhenInactive)。给它**自己的键**,不写成
+   TyGridCell:selected:disabled —— 语法每个选择器只认一个 :state,
+   链式伪状态解析不了(而且借别的键会让外观层够不着,见 TyGridActiveCell)。 */
+TyGridCellSelectedInactive { background: alpha(var(--accent), 0.35); color: var(--on-surface); }
+/* 焦点格(光标所在)。整行选中模式下,不区分就看不出光标在哪一格。 */
+TyGridActiveCell { background: var(--surface-active); color: var(--on-surface); }
+/* 选区盖在"用户显式指定了底色"的格上时用这一层(逐格色/行色/条件着色)。
+   不透明的选区色会把用户自己标的颜色整块抹掉,而光标总落在刚上色的那一格上。 */
+TyGridCellMarked { background: alpha(--accent, 0.42); }
+/* 选区外框 + 填充柄。外框给"这块是选中的"一条边界线索(底色只给面);
+   柄画在右下角,拖它把选区的值往下铺。
+   color 是**柄的描边色** —— 柄与选区底色同为 accent,不描边就等于没画。 */
+TyGridSelectionFrame { border-color: var(--accent); border-width: 1px; background: var(--accent); color: var(--surface); }
+/* 斑马纹。自己的 typeKey 而不是 TyGridCell:alternate:加伪类要动共享的状态枚举与
+   CSS 解析器,会波及每一个控件;而网格的各部件本来就各有各的键。 */
+TyGridCellAlt { background: var(--surface-alt); }
+/* 冻结区(固定行列)与行头槽:比正文略重,读者一眼能分出"这块不滚动"。 */
+TyGridFixed     { background: var(--surface-chrome); color: var(--on-surface); border-color: var(--border); }
+TyGridIndicator { background: var(--surface-chrome); color: var(--muted); border-color: var(--border); }
+/* 列头带 —— 与树表头同族的观感,但用自己的键。 */
+TyGridHeader        { background: var(--surface-chrome); color: var(--on-surface); border-color: var(--border); border-width: var(--input-border-width); font-size: var(--font-size-base); font-weight: var(--font-weight-bold); }
+TyGridHeaderSection { background: none; color: var(--on-surface); border-color: var(--border); }
+TyGridHeaderSection:hover    { background: var(--surface-hover); }
+TyGridHeaderSection:selected { background: var(--surface-active); }
+/* 按下态("列头按下去"的观感)。这条规则以前不存在,于是按下的列头解析回 base 的
+   `background: none` —— 与静止态一模一样,看不出被按下。与其发布一个控件不照办的标志,
+   不如先把缝补上;这条规则补的就是那个缝,控件侧的 goHeaderPushedLook 随后接上。
+   取值走 --surface-active(darken(--surface,10%))—— 本库"按下"一律用它
+   (见 TyButton:active),不新造硬编码值。它比列头带自己的 --surface-chrome
+   (darken 6%)更深,所以按下的那一段在带子上读得出来。
+   只写在**基层**这一份:--surface-active 是派生式,各模式的 seed 自己会换,dark 下无需再写一条。
+   与 :selected 同值是有意的:两者都是"这一段正被使用",而真正的差别是相对 base
+   的 `none` —— 按下去现在有底色了。tests/test.themes 的 golden 第 2 号状态槽
+   (STATES[2] = [tysActive])把这条钉住。 */
+TyGridHeaderSection:active   { background: var(--surface-active); }
+/* 分组表头带(横跨若干列的上层标题)。自己的键 —— 与叶子列头分开配才有意义。 */
+TyGridHeaderGroup { background: var(--surface-active); color: var(--on-surface); border-color: var(--border); }
+/* 内嵌筛选行。它是"能打字的地方",所以底色跟表面走、边框跟输入框走 ——
+   与列头带(chrome 色)刻意区分开,否则用户看不出它可以输入。 */
+TyGridFilterRow { background: var(--surface); color: var(--on-surface); border-color: var(--border); border-width: var(--input-border-width); font-size: var(--font-size-base); }
+/* Group band (TTyStringGrid grouping) and summary/footer band. Both keys have been
+   resolved by the code since grouping landed, but NO theme ever defined them, so they
+   fell through to an empty style: no band fill at all, and the ink borrowed the grid
+   frame's colour. These two rules SAY that out loud instead of leaving it to a silent
+   fallback, and they say it in tokens so a skin can change it.
+   `background: none` is the current appearance, deliberately: giving either band the
+   conventional chrome tint would be an appearance change, and this pass is a pure
+   themability refactor. A skin wanting the tint writes `background: var(--surface-chrome)`.
+   Font is left undeclared on purpose (same as TyGridCell) so the bands keep following the
+   grid's own font; both keys DO read font-name/-size/-weight if a skin declares them.
+   TyGridSummaryRow deliberately has no border-color: RenderFooter never reads one, so a
+   declaration here would be dead. A footer hairline needs a code change first. */
+TyGridGroupRow   { background: none; color: var(--on-surface); }
+TyGridSummaryRow { background: none; color: var(--on-surface); }
+/* 格线与选区。格线单独成键,皮肤想去掉格子只需把它设成透明。 */
+TyGridLine      { background: var(--border); }
+/* 单元格图形。各自成键,不借复选框/进度条的键 —— 借来的键在外观层够不着,
+   而且改它会波及那些控件。状态只由单元格自身决定,不掺网格的瞬时状态。 */
+TyGridCheckBox           { background: var(--input-bg); border-color: var(--input-border); border-width: var(--input-border-width); border-radius: var(--radius-sm); color: var(--on-surface); }
+TyGridCheckBox:selected  { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+TyGridHyperlink          { color: var(--accent); }
+TyGridCommentMark        { color: var(--warning); }
+TyGridProgress           { background: var(--surface-chrome); border-radius: var(--radius-sm); }
+TyGridProgressFill       { background: var(--accent); }
+TyGridRating             { color: var(--rating-star); }
+TyGridRatingEmpty        { color: var(--border); }
+/* 按钮单元格。三态用自己的键 —— 借 TyButton 的键会让"改网格里的按钮"波及全库按钮。 */
+TyGridButton          { background: var(--surface-chrome); color: var(--on-surface); border-color: var(--border); border-width: var(--input-border-width); border-radius: var(--radius-sm); }
+TyGridButton:hover    { background: var(--surface-hover); }
+TyGridButton:active   { background: var(--surface-active); }
+TyGridSelection { background: var(--selection); border-color: var(--accent); }
+TyTreeCheckBox, TyListViewCheckBox { background: var(--input-bg); color: var(--on-surface); border-color: var(--input-border); border-width: var(--input-border-width); border-radius: var(--radius-sm); }
+TyTreeCheckBox:active, TyListViewCheckBox:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+TyTreeCheckBox:disabled, TyListViewCheckBox:disabled { color: var(--muted); }
+
+/* ── Card + Tag (Ant Design-gap batch 1) ───────────────────────────────── */
+
+/* One themed surface for the whole card; the header/actions strips are bands drawn
+   on it, so they carry only their separator (border-*) and the title's ink. A flat,
+   modern card: hairline border, no header band — the separator alone splits it. */
+TyCard {
+  background: var(--surface);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-card);
+}
+TyCard:hover { border-color: var(--border-hover); }
+TyCard:disabled { opacity: var(--disabled-opacity); }
+/* No background => a transparent title band over the card's own surface. */
+TyCardHeader {
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-bold);
+}
+TyCardActions { border-color: var(--border); border-width: var(--input-border-width); }
+
+/* Neutral tag = a faint on-surface wash; the variants are StyleClasses, and these two
+   land on seeds the palette already has (a 'success'/'warning' tag would need a new
+   seed colour + its on() pairing first). */
+TyTag {
+  background: var(--overlay-hover);
+  color: var(--on-surface);
+  border-radius: var(--radius-round);
+  font-size: var(--font-size-base);
+  padding: var(--pad-chip);
+}
+TyTag.accent { background: var(--accent); color: var(--on-accent); }
+TyTag.danger { background: var(--danger); color: var(--on-danger); }
+TyTag:disabled { opacity: var(--disabled-opacity); }
+
+TyTagClose       { color: var(--muted); }
+TyTagClose:hover { background: var(--overlay-hover); color: var(--on-surface); border-radius: var(--radius-sm); }
+
+/* ── Alert + Notification + Empty + Segmented (Ant Design-gap batch 1) ──── */
+
+/* The inline alert bar. The four variant names are a HARD contract: TTyAlert.AlertType maps
+   onto them and draws their icons. A Bootstrap-style tinted banner (pale wash, mid-tint border,
+   deep semantic ink) rather than AntD's coloured-icon/neutral-text look — the icon shares the
+   bar's `color`, so one ink has to serve both. error rides the EXISTING --danger seed; info is
+   --accent (info IS the brand colour here); only success/warning needed new seeds. */
+TyAlert {
+  background: var(--surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  color: var(--on-surface);
+  font-size: var(--font-size-base);
+  padding: var(--pad-alert);
+}
+TyAlert.info    { background: alpha(var(--accent), 0.10);  border-color: alpha(var(--accent), 0.35);  color: var(--accent); }
+TyAlert.success { background: alpha(var(--success), 0.10); border-color: alpha(var(--success), 0.35); color: var(--success); }
+TyAlert.warning { background: alpha(var(--warning), 0.10); border-color: alpha(var(--warning), 0.35); color: var(--warning); }
+TyAlert.error   { background: alpha(var(--danger), 0.10);  border-color: alpha(var(--danger), 0.35);  color: var(--danger); }
+TyAlert:disabled { opacity: var(--disabled-opacity); }
+
+TyAlertClose       { color: var(--muted); }
+TyAlertClose:hover { background: var(--overlay-hover); color: var(--on-surface); border-radius: var(--radius-sm); }
+
+/* The corner toast. Shaped like TyCard (its nearest kin: a titled surface) so the two agree.
+   The variant's `color` is the MARK's ink; the card's own `color` inks title + message. */
+TyNotification {
+  background: var(--surface);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-notification);
+  font-size: var(--font-size-base);
+}
+TyNotification:hover   { border-color: var(--border-hover); }
+TyNotification.info    { color: var(--accent); }
+TyNotification.success { color: var(--success); }
+TyNotification.warning { color: var(--warning); }
+TyNotification.error   { color: var(--danger); }
+
+TyNotificationClose       { color: var(--muted); }
+TyNotificationClose:hover { background: var(--overlay-hover); color: var(--on-surface); border-radius: var(--radius-sm); }
+
+/* The empty-state placeholder: transparent, because it lies ON the empty list's own surface. */
+TyEmpty {
+  background: alpha(#FFFFFF, 0);
+  color: var(--muted);
+  font-size: var(--font-size-base);
+  padding: var(--pad-empty);
+}
+TyEmpty:disabled { opacity: var(--disabled-opacity); }
+/* The picture gets its own ink: it must sit far lighter than the message, and one rule
+   cannot carry two inks. */
+TyEmptyImage { color: var(--border); }
+
+/* The segmented control: a groove holding a lifted thumb. The item radius is deliberately
+   SMALLER than the track's, which is what reads as "chip sitting in a slot". */
+TySegmented {
+  background: var(--overlay-hover);
+  color: var(--on-surface);
+  border-radius: var(--radius);
+  font-size: var(--font-size-base);
+}
+TySegmented:focus    { outline: 2px var(--focus-ring); }
+TySegmented:disabled { opacity: var(--disabled-opacity); }
+
+TySegmentedItem          { color: var(--muted); border-radius: var(--radius-sm);
+                           padding: var(--pad-segmented); font-size: var(--font-size-base); }
+TySegmentedItem:hover    { background: var(--overlay-hover); color: var(--on-surface); }
+TySegmentedItem:selected { background: var(--surface); color: var(--on-surface); }
+TySegmentedItem:disabled { color: var(--muted); }
+
+/* ── Pagination + Steps + Breadcrumb + Transfer + TreeSelect + Cascader + Popover ─────── */
+/* (Ant Design-gap batches 2 & 3. Each control paints NOTHING without its surface key, so
+   these live here in the base: every theme inherits them and can then restyle any of them.) */
+
+/* Pagination: a transparent strip of cells — the page numbers are the chrome, not a bar. */
+TyPagination         { background: alpha(#FFFFFF, 0); color: var(--on-surface); font-size: var(--font-size-base); }
+TyPagination:disabled { opacity: var(--disabled-opacity); }
+TyPaginationItem          { background: alpha(#FFFFFF, 0); color: var(--on-surface);
+                            border-color: var(--border); border-width: var(--input-border-width);
+                            border-radius: var(--radius-sm); font-size: var(--font-size-base); padding: var(--pad-cell); }
+TyPaginationItem:hover    { border-color: var(--accent); color: var(--accent); }
+TyPaginationItem:selected { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+TyPaginationItem:disabled { color: var(--muted); border-color: var(--border); }
+
+/* Steps: markers on a rail. The done/current/waiting reading is carried by the item states. */
+TySteps         { background: alpha(#FFFFFF, 0); color: var(--on-surface); font-size: var(--font-size-base); }
+TySteps:disabled { opacity: var(--disabled-opacity); }
+/* The step's status IS its state (TyStepStates): done => :normal, current => :selected,
+   waiting => :disabled. So the RESTING rule is the DONE look — an accent ring with an accent
+   check — not a neutral one. Getting that backwards (a muted resting rule) makes done and
+   waiting identical but for the glyph, which is the whole information the rail exists to carry. */
+TyStepsItem          { background: var(--surface); color: var(--accent);
+                       border-color: var(--accent); border-width: var(--input-border-width);
+                       border-radius: var(--radius-round); font-size: var(--font-size-base); }
+TyStepsItem:selected { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+TyStepsItem:hover    { border-color: var(--accent-hover); }
+TyStepsItem:disabled { background: var(--surface-track); color: var(--muted); border-color: var(--border); }
+/* The connector is a plain filled line: it reads ONLY `background` and draws no text, so it
+   deliberately declares no `color` — a colour here would be dead, and (since it would have to
+   match the fill to be right) the lint would flag the pair as low-contrast text.
+   It takes the states of the step it LEADS TO, so these three rules are what make the trail
+   light up exactly as far as you have walked. */
+TyStepsConnector          { background: var(--accent); }   /* into a done step: already walked */
+TyStepsConnector:selected { background: var(--accent); }   /* into the current step */
+TyStepsConnector:disabled { background: var(--border); }   /* not walked yet */
+
+/* Breadcrumb: a transparent trail; the mark takes the BAR's ink (it has no key of its own). */
+TyBreadcrumb         { background: alpha(#FFFFFF, 0); color: var(--muted); font-size: var(--font-size-base); padding: var(--pad-breadcrumb); }
+TyBreadcrumb:disabled { opacity: var(--disabled-opacity); }
+TyBreadcrumbItem          { color: var(--accent); font-size: var(--font-size-base); padding: var(--pad-breadcrumb-item); }
+TyBreadcrumbItem:hover    { color: var(--accent-hover); }
+/* The last crumb IS the current location: not a link, so it reads as plain ink. */
+TyBreadcrumbItem:selected { color: var(--on-surface); }
+TyBreadcrumbItem:disabled { color: var(--muted); }
+
+/* Transfer: a frame around two list panes and the move rail. The panes/arrows reuse
+   TyListBox / TyButton, which every theme already dresses. */
+TyTransfer {
+  background: alpha(#FFFFFF, 0);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  font-size: var(--font-size-base);
+  padding: var(--pad-none);
+}
+TyTransfer:disabled { opacity: var(--disabled-opacity); }
+TyTransferTitle { background: var(--surface-chrome); color: var(--on-surface);
+                  border-color: var(--border); border-width: var(--input-border-width);
+                  font-size: var(--font-size-title); font-weight: var(--font-weight-bold); padding: var(--pad-chip); }
+
+/* TTyTreeSelect deliberately has NO key of its own: GetStyleTypeKey returns 'TyComboBox',
+   because it IS a combo field — one every theme already dresses, with no key a skin could
+   forget. Its popup is a real TyTreeView and is themed by that key. So there is nothing to
+   declare here; a `TyTreeSelect { … }` rule would be dead CSS that never resolves. Same
+   reasoning as TTyTransfer's move arrows keeping TTyButton's key. */
+
+/* Cascader: the field + its multi-column panel. */
+TyCascader {
+  background: var(--input-bg);
+  color: var(--on-surface);
+  border-color: var(--input-border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-field);
+  font-size: var(--font-size-base);
+}
+TyCascader:hover    { border-color: var(--input-border-hover); }
+TyCascader:focus    { border-color: var(--accent); outline: 2px var(--focus-ring); }
+TyCascader:disabled { opacity: var(--disabled-opacity); }
+TyCascaderPanel { background: var(--surface); color: var(--on-surface);
+                  border-color: var(--border); border-width: var(--input-border-width);
+                  border-radius: var(--radius); }
+TyCascaderItem          { background: alpha(#FFFFFF, 0); color: var(--on-surface);
+                          font-size: var(--font-size-base); padding: var(--pad-chip); }
+TyCascaderItem:hover    { background: var(--surface-listitem-hover); }
+TyCascaderItem:selected { background: var(--accent); color: var(--on-accent); }
+TyCascaderItem:disabled { color: var(--muted); }
+
+/* Popover: a floating surface that HOSTS controls (that is the gap it fills — Hint/BalloonHint
+   can only carry text). The arrow is cut from this same surface, so it needs no key. */
+TyPopover {
+  background: var(--surface);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius);
+  padding: var(--pad-container);
+  font-size: var(--font-size-base);
+}
+TyPopoverTitle { color: var(--on-surface); font-size: var(--font-size-title);
+                 font-weight: var(--font-weight-bold); }
+
+/* Chart: the chart's own chrome resolves TyPanel; the hover tooltip and the eight series
+   slots are the keys it owns. The tooltip reads exactly like TyHint because that is what it
+   is — a hint — only painted inside the chart instead of in an OS window. The chart
+   paints NO box without this key (no background = nothing to draw on), so it lives here in
+   the base for every theme to inherit and then restyle. A skin wanting the box to float can
+   add `shadow:` — the control honours it; the base layer stays flat like the rest of light. */
+TyChartTooltip {
+  background: var(--surface);
+  color: var(--on-surface);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius-sm);
+  padding: var(--pad-tooltip);
+  font-size: var(--font-size-base);
+}
+
+/* The series palette. A series with no explicit Color rides slot (index mod 8), and each slot
+   is a KEY so a skin can retint the data itself — previously these eight hues were a const
+   array in the control and no theme could reach them. The values are the Tableau-10 hues the
+   code carried, so the base layer draws exactly what it always drew; a skin overrides only the
+   slots it cares about. Pie slices use the same slots. `background` is the ink (a series is a
+   filled shape); the control keeps its own const as a last-resort fallback. */
+TyChartSeries1 { background: #4E79A7; }   /* blue   */
+TyChartSeries2 { background: #F28E2B; }   /* orange */
+TyChartSeries3 { background: #E15759; }   /* red    */
+TyChartSeries4 { background: #76B7B2; }   /* teal   */
+TyChartSeries5 { background: #59A14F; }   /* green  */
+TyChartSeries6 { background: #EDC948; }   /* yellow */
+TyChartSeries7 { background: #B07AA1; }   /* purple */
+TyChartSeries8 { background: #FF9DA7; }   /* pink   */
+
+/* AdvChart: the series palette, DERIVED.
+
+   Item 18 asks for a derived ramp and this is what that buys: a skin that
+   restyles --accent gets a matching chart for nothing, and one that restyles
+   neither still gets a legible one. The eight TyChartSeries* keys above are the
+   OLD chart's, and they are eight literals -- exactly what makes a chart look
+   pasted on top of a theme instead of drawn in it.
+
+   The ramp walks away from --accent in both directions rather than around a
+   hue circle, because a hue rotation has no idea what the theme's accent is for
+   and lands on colours a brand would not have chosen. Slot 1 IS the accent, so
+   a single-series chart is drawn in the theme's own colour.
+
+   Eight slots, cycled by (index mod 8), matching the old chart so nothing has
+   to learn a second rule. */
+TyAdvChartSeries1 { background: var(--accent); }
+TyAdvChartSeries2 { background: mix(var(--accent), var(--on-surface), 35%); }
+TyAdvChartSeries3 { background: lighten(var(--accent), 22%); }
+TyAdvChartSeries4 { background: darken(var(--accent), 18%); }
+TyAdvChartSeries5 { background: mix(var(--accent), var(--surface), 40%); }
+TyAdvChartSeries6 { background: mix(var(--accent), var(--on-surface), 65%); }
+TyAdvChartSeries7 { background: lighten(var(--accent), 38%); }
+TyAdvChartSeries8 { background: darken(var(--accent), 34%); }
+TyAdvChartSeries9 { background: mix(var(--accent), var(--on-surface), 15%); }
+
+/* AdvChart: the axis domain. Eight keys and four metrics, and the COUNT is part
+   of the design -- twelve things can be checked by eye across seventeen themes
+   and sixty-four cannot, so this is the smallest set that still lets a skin
+   restyle an axis without touching the control.
+
+   Every colour DERIVES from a semantic token the theme already defines. A skin
+   that restyled --border or --on-surface gets a matching axis for nothing, and
+   one that restyled neither still gets a legible one. Not a literal anywhere:
+   a hardcoded grey is exactly what makes a chart look pasted on top of a dark
+   theme rather than drawn in it.
+
+   These are NEW keys, so every existing skin inherits them from this base layer
+   untouched -- which is the only reason a change this wide is safe to make in
+   one pass. A skin that later writes any rule for one of them replaces the
+   whole key, variants included; that is this library's rule and it is why the
+   set is small enough to re-check. */
+TyAdvChartAxisLine  { border-color: var(--border); border-width: 1px; }
+TyAdvChartAxisTick  { border-color: var(--border); border-width: 1px; }
+/* Muted, not full ink: an axis label is a reference, not content. --muted is
+   already alpha over --on-surface, so it follows a dark theme by itself. */
+TyAdvChartAxisLabel { color: var(--muted); font-size: var(--font-size-base); }
+TyAdvChartAxisName  { color: var(--on-surface); font-size: var(--font-size-base); }
+/* The heavier label a TIME axis gives its coarse ticks -- the `Mar` in a run
+   of day numbers. Upstream carries it as a rich-text style on the time axis'
+   own defaults; here it is a key of its own so a skin can make the level
+   marker darker, or larger, or nothing special at all. */
+TyAdvChartAxisLabelPrimary { color: var(--muted); font-size: var(--font-size-base);
+                             font-weight: var(--font-weight-bold); }
+/* Alpha over --border, NEVER over --surface. On an image theme a translucent
+   surface reads as a bright halo instead of a faint line -- this library has
+   shipped that bug once already. */
+TyAdvChartSplitLine { border-color: alpha(var(--border), 0.6); border-width: 1px; }
+/* The alternating band. Alpha over the ink rather than a grey, so it darkens a
+   light theme and lightens a dark one from the same declaration. */
+TyAdvChartSplitArea { background: alpha(var(--on-surface), 0.04); }
+TyAdvChartMinorTick { border-color: alpha(var(--border), 0.4); border-width: 1px; }
+TyAdvChartMinorSplitLine { border-color: alpha(var(--border), 0.35); border-width: 1px; }
+/* The ring a pie draws when it has no data at all. Upstream hard-codes
+   lightgray; alpha over the ink instead, so it stays faint on either mode. */
+TyAdvChartEmptyCircle { background: alpha(var(--on-surface), 0.10); }
+/* showBackground: the strip behind a bar, the height of the plot. Upstream
+   writes rgba(180,180,180,0.2) into the series default, which is a pale grey
+   band across a dark skin; alpha over the ink darkens one and lightens the
+   other from the same declaration. */
+TyAdvChartBarBackground { background: alpha(var(--on-surface), 0.10); }
+/* A TREE'S NODES AND EDGES. Upstream names the colours in the series'
+   defaults -- lightsteelblue for a node, a light grey for an edge -- and a
+   tree takes no palette slot; here they are keys, so a skin gives its trees
+   its own accent and its own line ink. */
+TyAdvChartTreeNode { background: alpha(var(--accent), 0.55); }
+TyAdvChartTreeEdge { border-color: var(--border); border-width: 1px; }
+/* A TREEMAP'S LABELS AND ITS BREADCRUMB. Upstream writes the label white --
+   a fixed ink over palette fills, which do not change with the mode, so
+   neither does this -- and draws the breadcrumb as a pale chip with
+   secondary text: here the chip is alpha over the ink and the text muted,
+   so a dark skin gets a dark chip. */
+TyAdvChartTreemapLabel { color: #FFFFFF; font-size: var(--font-size-base); }
+TyAdvChartBreadcrumb { background: alpha(var(--on-surface), 0.08); color: var(--muted); font-size: var(--font-size-base); }
+/* A hovered breadcrumb item. Upstream lifts it to the page's own ground
+   (tokens.color.background); the words keep their colour. */
+TyAdvChartBreadcrumb:hover { background: var(--surface); color: var(--muted); font-size: var(--font-size-base); }
+/* A SANKEY'S LINKS. Upstream fills them a mid grey at 0.2 opacity; here the
+   grey is the ink's own muted tone, so a dark skin's links stay grey on
+   its ground. */
+TyAdvChartSankeyLink { background: var(--muted); }
+/* The chart's own title and subtitle. Upstream draws them at 18/bold and
+   12/regular; the sizes come from the type scale here so a dense skin gets a
+   proportionate title instead of an 18px one on 11px axis labels. */
+TyAdvChartTitle { color: var(--on-surface); font-size: var(--font-size-title); font-weight: 700; }
+TyAdvChartSubtitle { color: var(--muted); font-size: var(--font-size-base); }
+/* A label OUTSIDE its mark: the theme's own ink, not anything derived from the
+   thing it names. Upstream picks #333 or #ccc by mode; this is the same idea
+   said in the theme's vocabulary. */
+TyAdvChartLabel { color: var(--on-surface); font-size: var(--font-size-base); }
+/* A label INSIDE its mark is a three-band table, not a light/dark pair, and the
+   order reads backwards until you see why: on a mid-dark fill you want maximum
+   contrast, but on a nearly black one the brightest ink glares and the dimmer
+   one is easier to read. Band 1 is therefore LIGHTER than band 2.
+     band 0 -- a light mark, so dark ink
+     band 1 -- a mid mark, so the brightest ink
+     band 2 -- a dark mark, so a softer light ink
+   FIXED VALUES, NOT THE SURFACE PAIR: the band is chosen by the MARK's fill,
+   which does not change with the mode -- so the ink must not either, or a
+   dark skin puts light ink on a light bar. Upstream's #333, #eee, #ccc. */
+TyAdvChartLabelOnLight { color: #333333; }
+TyAdvChartLabelOnMid   { color: #EEEEEE; }
+TyAdvChartLabelOnDark  { color: #CCCCCC; }
+/* The legend. Upstream inks the words with tokens.color.secondary and greys a
+   deselected item with tokens.color.disabled. This vocabulary has no disabled
+   INK token -- only a disabled OPACITY -- so a switched-off item is the chart's
+   own ink faded far enough to read as off on either mode. The frame is drawn
+   only when the option asks for one, so the last two are dormant on almost
+   every chart. */
+TyAdvChartLegend { color: var(--muted); font-size: var(--font-size-base); }
+TyAdvChartLegendInactive { color: alpha(var(--on-surface), 0.25); }
+TyAdvChartLegendBorder { border-color: var(--border); border-width: 1px; }
+TyAdvChartLegendBackground { background: var(--surface); }
+/* The legend's selector buttons (All / Inv) and the scrolling legend's pager.
+   Upstream draws a button as tertiary ink in a pale rounded frame that turns
+   the lighter quaternary ink under the pointer, the page arrows in its accent
+   with a pale accent for one that cannot go further, and the page count in
+   the tertiary ink. Here the ink is the chart's muted one (fainter when
+   hovered), the frame the border, and the arrows the skin's own accent. */
+TyAdvChartLegendSelector { color: var(--muted); border-color: var(--border); font-size: var(--font-size-base); }
+TyAdvChartLegendSelector:hover { color: alpha(var(--on-surface), 0.35); border-color: var(--border); font-size: var(--font-size-base); }
+TyAdvChartLegendPageIcon { color: var(--accent); }
+TyAdvChartLegendPageIconInactive { color: alpha(var(--accent), 0.25); }
+TyAdvChartLegendPageText { color: var(--muted); font-size: var(--font-size-base); }
+/* A visualMap's own picture. Upstream inks its texts with tokens.color.
+   secondary, the bar's inactive stretch and the frame with a pale grey, the
+   handles' rims white and the box transparent. The inactive stretch is the
+   chart's own ink faded, like a switched-off legend item; the rim is the
+   surface, so a handle reads as cut out of whatever it sits on. The frame is
+   drawn only when the option gives it a width. */
+TyAdvChartVisualMap { color: var(--muted); font-size: var(--font-size-base); }
+TyAdvChartVisualMapInactive { color: alpha(var(--on-surface), 0.2); }
+TyAdvChartVisualMapBorder { border-color: var(--border); }
+TyAdvChartVisualMapBackground { background: transparent; }
+TyAdvChartVisualMapHandle { border-color: var(--surface); }
+/* A slider dataZoom. Upstream tints the whole component from its accent: a
+   pale frame, the window filled with the accent at a fifth, handles white
+   with a pale rim, the brush's move bar the accent at half with a white
+   grip, and the data shadow grey outside the window and bluer inside it.
+   Here the accent is the skin's own, the grey is the ink faded, and white
+   is the surface. The labels beside the handles take the muted ink. */
+TyAdvChartDataZoom { color: var(--muted); font-size: var(--font-size-base); }
+TyAdvChartDataZoomBorder { border-color: var(--border); }
+TyAdvChartDataZoomBackground { background: transparent; }
+TyAdvChartDataZoomFiller { background: alpha(var(--accent), 0.2); }
+TyAdvChartDataZoomHandle { background: var(--surface); border-color: alpha(var(--accent), 0.35); }
+TyAdvChartDataZoomMoveHandle { background: alpha(var(--accent), 0.5); color: var(--surface); }
+TyAdvChartDataZoomShadow { background: alpha(var(--on-surface), 0.06); border-color: alpha(var(--on-surface), 0.3); }
+TyAdvChartDataZoomShadowSelected { background: alpha(var(--accent), 0.12); border-color: alpha(var(--accent), 0.55); }
+/* Under the pointer (or while a handle is dragged) a handle's rim darkens
+   and the move bar firms up; a brush across the body is the accent faded. */
+TyAdvChartDataZoomHandle:hover { background: var(--surface); border-color: alpha(var(--accent), 0.55); }
+TyAdvChartDataZoomMoveHandle:hover { background: alpha(var(--accent), 0.8); color: var(--surface); }
+TyAdvChartDataZoomBrush { background: alpha(var(--accent), 0.3); }
+/* The toolbox. Upstream draws its icons as hairline outlines in the accent,
+   a deeper accent under the pointer, and the title that appears below the
+   icon takes that same deeper ink; the bar itself has no ground and no
+   frame unless the option asks. The rectangle a zoom drag sweeps out is the
+   accent faded right down. */
+TyAdvChartToolbox { border-color: var(--accent); font-size: var(--font-size-base); }
+TyAdvChartToolbox:hover { border-color: darken(var(--accent), 25%); }
+TyAdvChartToolboxBackground { background: transparent; }
+TyAdvChartToolboxBorder { border-color: var(--border); }
+TyAdvChartToolboxBrush { background: alpha(var(--accent), 0.15); }
+/* The brush component's covers. Upstream lays a pale tint over what it
+   selects and rims it in a light grey; here the ink faded right down and
+   the skin's own border colour. */
+TyAdvChartBrush { background: alpha(var(--on-surface), 0.06); border-color: var(--border); }
+/* The timeline. Upstream builds the whole slider from its accent in steps:
+   the axis line palest, the passed part of it a little deeper, the ticks
+   deeper again and a passed tick deeper still, the checkpoint and the
+   buttons the accent itself; under the pointer a tick, a button and a label
+   take a darker accent. The labels are the muted ink; an empty symbol's
+   inside is the surface. */
+TyAdvChartTimeline { border-color: alpha(var(--accent), 0.2); background: var(--surface); }
+TyAdvChartTimelineProgress { border-color: alpha(var(--accent), 0.45); background: alpha(var(--accent), 0.65); }
+TyAdvChartTimelineItem { background: alpha(var(--accent), 0.3); }
+TyAdvChartTimelineItem:hover { background: darken(var(--accent), 10%); border-color: darken(var(--accent), 10%); }
+TyAdvChartTimelineCheckpoint { background: var(--accent); border-color: var(--accent); }
+TyAdvChartTimelineControl { background: var(--accent); border-color: var(--accent); }
+TyAdvChartTimelineControl:hover { background: darken(var(--accent), 25%); border-color: darken(var(--accent), 25%); }
+TyAdvChartTimelineLabel { color: var(--muted); font-size: var(--font-size-base); }
+TyAdvChartTimelineLabel:hover { color: darken(var(--accent), 10%); }
+/* What a brush leaves out. Upstream greys the items outside every cover in a
+   light neutral; here the skin's border colour, which is that neutral. */
+TyAdvChartBrushOut { color: var(--border); }
+/* A parallel axis' area select: the band a drag along the axis leaves.
+   Upstream fills and rims it in one light blue at 30% opacity (the opacity
+   is the chart's, not the skin's); here the accent halfway to the surface. */
+TyAdvChartParallelSelect { background: mix(var(--accent), var(--surface), 50%); border-color: mix(var(--accent), var(--surface), 50%); }
+/* A thumbnail's box: the small copy of a graph in its corner. Upstream fills
+   it with the option's backgroundColor, else its neutral00 token, and rims
+   it in its border token; here the skin's surface and border. An author's
+   itemStyle colours win. */
+TyAdvChartThumbnail { background: var(--surface); border-color: var(--border); }
+/* The window over the copy, where the canvas looks. Upstream fills it with
+   neutral30 and rims it with neutral40 (the 0.3 opacity is the option's);
+   here the skin's border, rimmed a step toward the ink. */
+TyAdvChartThumbnailWindow { background: var(--border); border-color: mix(var(--on-surface), var(--border), 25%); }
+/* An axis break's area: the zigzag band where a stretch of the axis is cut
+   out, over the series. Upstream fills it white at 60% and rims it in its
+   border grey, dashed; here the skin's surface at 60% and its border, so a
+   dark skin's breaks are dark. The dash is the option's (3, 3 by default). */
+TyAdvChartBreakArea { background: alpha(var(--surface), 0.6); border-color: var(--border); border-width: 1px; }
+/* A geo component's map. Upstream fills a region with its backgroundTint
+   token (a pale blue-grey at half), rims it in its border grey at half a
+   pixel and, when the option shows them, writes the region names in its
+   tertiary ink. Here a tenth of the accent in the surface, so a dark
+   skin's map is a dark one, the skin's border, and the muted ink. The
+   half-pixel rim is the option's. */
+TyAdvChartGeoArea { background: mix(var(--accent), var(--surface), 90%); border-color: var(--border); }
+TyAdvChartGeoLabel { color: var(--muted); font-size: var(--font-size-base); }
+/* A map series' regions. Upstream fills them with its background token (a
+   near-white blue, lighter than a geo component's tint) and rims them in
+   the same border grey; here a twentieth of the accent in the surface, a
+   shade lighter than a geo's, and the skin's border. */
+TyAdvChartMapArea { background: mix(var(--accent), var(--surface), 95%); border-color: var(--border); }
+/* A hovered or selected region and its name. Upstream fills it with its
+   highlight token (a warm yellow at 80%) and writes the name in its primary
+   ink; here a third of the accent in the surface and the skin's own text
+   colour, so the region stands out in any skin. */
+TyAdvChartGeoArea:hover { background: mix(var(--accent), var(--surface), 65%); border-color: var(--border); }
+TyAdvChartGeoLabel:hover { color: var(--on-surface); font-size: var(--font-size-base); }
+/* A decal's symbols, where the decal names no colour of its own -- the aria
+   decals that tell the series apart without their colours. Upstream draws
+   them rgba(0, 0, 0, 0.2): the readable ink of the surface at 20%, which on
+   the light skin's white is exactly that, and white at 20% on a dark one.
+   An `empty*` symbol in the pattern is a hollow over the background:
+   upstream's neutral00 (#fff), the surface here -- exactly that on the
+   light skin, and no white hole on a dark one. */
+TyAdvChartDecal { color: alpha(on(var(--surface)), 0.2); background: var(--surface); }
+/* The item the keyboard holds. Upstream has no keyboard, so this is the
+   library's own focus ring, drawn around the mark: the skin's focus ring, at
+   the width the other controls draw theirs. The offset follows the library's
+   ring convention (a positive one insets the ring), so a negative one sets it
+   off the mark. */
+TyAdvChartFocusItem { outline: 2px var(--focus-ring); outline-offset: -3px; }
+/* The hover tooltip. TWO keys, because upstream's whole typographic hierarchy
+   inside the box is one weight difference -- the name at 400 and the value at
+   900, in the same grey -- and one style set cannot say two weights. Said here
+   in this vocabulary's own terms instead: the name is the muted ink a label
+   takes, the value is full ink and bold.
+
+   The chart paints NO box without a background on the first key (no surface =
+   nothing to draw on), which is the same rule TyChartTooltip follows, and it
+   is why both live in the base layer for every theme to inherit. A skin
+   wanting the box to float adds `shadow:`; the base stays flat like the rest
+   of light. The BORDER here is only the fallback -- an item tooltip tints its
+   border with the colour of the datum under the pointer, which is what makes
+   an ECharts tooltip look attached to the thing it describes. */
+TyAdvChartTooltip {
+  background: var(--surface);
+  color: var(--muted);
+  border-color: var(--border);
+  border-width: var(--input-border-width);
+  border-radius: var(--radius-sm);
+  padding: var(--pad-tooltip);
+  font-size: var(--font-size-base);
+}
+TyAdvChartTooltipValue {
+  color: var(--on-surface);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-bold);
+}
+/* The axis pointer: the line that follows the cursor along an axis, the band
+   a `shadow` draws instead, and the label at the axis end.
+
+   The line reads like a split line and not like an axis line -- it is a
+   reading aid over the plot, not a piece of the frame -- so it takes the same
+   --border it does. The BAND is alpha over the ink for the reason every other
+   band in this chart is: it darkens a light theme and lightens a dark one from
+   one declaration, where upstream's literal rgba grey does neither.
+
+   The LABEL is the one piece here that is meant to stand out: upstream inks it
+   white on an indigo chip, which is a colour this vocabulary already has a
+   name for. Accent, therefore -- so a re-skinned chart labels its pointer in
+   the skin's own colour instead of ECharts'. */
+/* A candlestick's two directions. NOT "positive and negative" however they are
+   usually described: both compare a datum against ITSELF -- close above open
+   against open above close -- and either can happen in a rising market.
+
+   Upstream writes #eb5454 and #47b262, which is the East Asian convention
+   (red up, green down) and the opposite of the North American one. This
+   library has a --success and a --danger already and they carry exactly the
+   right meaning in either convention, so a theme that wants the other way
+   round swaps two lines here instead of restyling a chart. */
+/* A GAUGE'S READING: the headline number under the needle, and the only thing
+   in this vocabulary that had no donor. The chart's own title key is bold but
+   is sized off the title scale -- a gauge's reading is the picture, not a
+   heading over it -- and every label key is base size. Upstream writes 30px
+   and a literal here is the right place for a literal: a skin that wants a
+   quieter dial changes this one line. The gauge's name caption takes
+   TyAdvChartLabel, its scale takes TyAdvChartAxisLabel, its major ticks take
+   TyAdvChartAxisTick and its minor ones TyAdvChartMinorTick, so this is the
+   only key the whole series added. */
+TyAdvChartGaugeDetail { color: var(--on-surface); font-size: 30px;
+                        font-weight: var(--font-weight-bold); }
+TyAdvChartCandleUp { background: var(--danger); }
+TyAdvChartCandleDown { background: var(--success); }
+TyAdvChartAxisPointer { border-color: var(--border); border-width: 1px; }
+TyAdvChartAxisPointerShadow { background: alpha(var(--on-surface), 0.10); }
+TyAdvChartAxisPointerLabel {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-radius: var(--radius-sm);
+  padding: 5px 7px;
+  font-size: var(--font-size-base);
+}
+/* The loading effect (showLoading): the mask over the chart, its words, and
+   the turning arc. Upstream writes a white mask at 0.8, its darkest neutral
+   for the words and the first palette colour for the arc -- on a light skin
+   exactly this, and on a dark one a mask of its own surface instead of a
+   white sheet over a dark chart. The arc's width and radius are geometry the
+   cfg sets (5 and 10 by default); only its colour is the skin's. */
+TyAdvChartLoading { background: alpha(var(--surface), 0.8); color: var(--on-surface);
+                    font-size: var(--font-size-base); }
+TyAdvChartLoadingSpinner { border-color: var(--accent); }
+
+/* ── ListGroupPanel (navigation accordion; own keys, not the tree column header's) ────── */
+/* A modern sider: group rows carry NO fill (just muted ink + a right chevron; the OPEN group
+   turns accent), and a selected item is a SOFT, INSET, ROUNDED pill — never the old full-bleed
+   saturated bar. TTyListGroupPanel insets and rounds the pill in code; the colour/radius here.
+   These are their OWN keys so a theme can restyle the sider without touching TreeView/ListView
+   column headers, which is what TyTreeHeaderSection (the borrowed key) would have wrecked. */
+TyListGroupHeader          { color: var(--muted); font-size: var(--font-size-base); font-weight: var(--font-weight-bold); padding: var(--pad-group-header); }
+TyListGroupHeader:hover    { color: var(--on-surface); }
+TyListGroupHeader:selected { color: var(--accent); }   /* the group is OPEN */
+TyListGroupItem          { color: var(--on-surface); border-radius: var(--radius); font-size: var(--font-size-base); padding: var(--pad-group-header); }
+TyListGroupItem:hover    { background: var(--surface-hover); }
+TyListGroupItem:active   { background: var(--selection); color: var(--accent); }   /* selected: soft accent pill */
+TyListGroupItem:disabled { color: var(--muted); }
+
+/* ── ToolWindow (IDE 侧栏 / 底栏) ──────────────────────────────────────── */
+/* 容器键写全整套属性 —— 皮肤只要给某个 typeKey 写了基础规则(无 variant、无 state),
+   基础层这一整个键(含 variant)就被压掉,所以容器不能只写半套;只带墨色的子部件
+   故意不写 background,好让绘制代码回落到容器的表面。 */
+TyToolWindowBar    { background: var(--toolwindow-bg); color: var(--toolwindow-ink);
+                     font-size: var(--font-size-base); }
+TyToolWindowBar:disabled { opacity: var(--disabled-opacity); }
+TyToolWindow       { background: var(--toolwindow-bg); color: var(--toolwindow-ink);
+                     font-size: var(--font-size-base); }
+TyToolWindow:disabled { opacity: var(--disabled-opacity); }
+/* 图标条要有自己的界线: 有四个内置皮肤把 --chrome-bar-bg 调成了 --surface,
+   只靠底色的话条子在那四个皮肤上整个看不见。写法照 TyStatusBar / TyToolBar。 */
+TyToolWindowStrip  { background: var(--toolwindow-strip-bg); color: var(--toolwindow-strip-ink);
+                     border-color: var(--border); border-width: var(--input-border-width); }
+TyToolWindowStripItem          { color: var(--toolwindow-strip-ink); }
+TyToolWindowStripItem:hover    { background: var(--toolwindow-overlay-hover); color: var(--toolwindow-strip-ink-selected); }
+TyToolWindowStripItem:selected { color: var(--toolwindow-strip-ink-selected); }
+TyToolWindowStripItem:active   { background: var(--toolwindow-overlay-active); }
+TyToolWindowStripItem:disabled { color: var(--muted); }
+TyToolWindowStripIndicator     { background: var(--toolwindow-strip-indicator-color); }
+/* 边缘区平时不单独填色(底色同内容区),只在靠编辑区那一侧画一条细线 —— 写法照 TyStatusBar
+   的顶线:border-color 是线色、border-width 是粗细。悬停和拉宽中整块填色,那条线收掉。 */
+TyToolWindowEdge        { border-color: var(--toolwindow-edge-color); border-width: var(--input-border-width); }
+TyToolWindowEdge:hover  { background: var(--toolwindow-edge-color-hover); border-width: 0; }
+TyToolWindowEdge:active { background: var(--toolwindow-edge-color-hover); border-width: 0; }
+/* 可选的底线(spec §12):皮肤给这里写 border-color + border-width 就画;基础主题不设。
+   标题行的内距由代码读 --toolwindow-header-pad,不走 padding。 */
+TyToolWindowHeader      { background: var(--toolwindow-header-bg); color: var(--toolwindow-caption-ink);
+                          font-size: var(--font-size-base); }
+TyToolWindowActions     { background: var(--toolwindow-header-bg); }
+TyToolWindowTabRow      { background: var(--toolwindow-header-bg); }
+/* 标签的内距由代码读 --toolwindow-tab-pad,不走 padding。禁用时(栏或它的父控件被禁用)
+   选中的那一个也按禁用墨色画,:disabled 排在 :selected 后面(同图标条)。 */
+TyToolWindowTab          { color: var(--toolwindow-tab-ink); }
+TyToolWindowTab:hover    { color: var(--toolwindow-tab-ink-selected); }
+TyToolWindowTab:selected { color: var(--toolwindow-tab-ink-selected); }
+TyToolWindowTab:disabled { color: var(--muted); }
+TyToolWindowTabIndicator { background: var(--toolwindow-indicator-color); }
+TyToolWindowOverflow          { color: var(--toolwindow-tab-ink); }
+TyToolWindowOverflow:hover    { background: var(--toolwindow-overlay-hover); color: var(--toolwindow-tab-ink-selected); }
+TyToolWindowOverflow:active   { background: var(--toolwindow-overlay-active); }
+TyToolWindowOverflow:disabled { color: var(--muted); }
+TyToolWindowButton          { color: var(--toolwindow-tab-ink); }
+TyToolWindowButton:hover    { background: var(--toolwindow-overlay-hover); color: var(--toolwindow-tab-ink-selected); }
+TyToolWindowButton:active   { background: var(--toolwindow-overlay-active); }
+TyToolWindowButton:disabled { color: var(--muted); }
+/* 标签行的竖分隔线是「线」:border-color 是线色、border-width 是线宽(同边缘区的写法);
+   槽宽 = 2 × --toolwindow-header-gap + 线宽,由代码算。 */
+TyToolWindowSeparator     { border-color: var(--border); border-width: 1px; }
+TyToolWindowDropIndicator { background: var(--toolwindow-drop-color); }
+TyToolWindowNote          { color: var(--muted); font-size: var(--font-size-base); }
+/* 工具窗口的角标(图标右上角、标签标题后面的胶囊)。写法照 TyBadge,默认值也是那套通用 token;
+   自己一个键,皮肤调 --toolwindow-badge-* 或直接写这个键。尺寸 token 共用 --badge-*。 */
+TyToolWindowBadge { background: var(--toolwindow-badge-bg); color: var(--toolwindow-badge-ink);
+                    border-radius: var(--radius-round); font-size: var(--font-size-base);
+                    font-weight: var(--font-weight-bold); padding: var(--pad-badge); }
+/* 隐藏侧栏的放置预览(拖动时出现)。底色带透明度:预览是不透明的子窗口,代码先铺栏的底色再叠
+   这一层。:hover = 指针在里面、它是此刻的目标。 */
+TyToolWindowDropZone       { background: var(--toolwindow-dropzone-bg); color: var(--toolwindow-ink);
+                             border-color: var(--toolwindow-drop-color);
+                             border-width: var(--input-border-width); }
+TyToolWindowDropZone:hover { background: var(--toolwindow-dropzone-bg-hover); }
+
+/* ── Keys the CODE resolves that this file deliberately does NOT define ─────────────────
+   Not drift — each of these is an OPT-IN hook whose painter has an explicit fallback, and
+   in every case the fallback is STATE-DEPENDENT, so declaring a fixed value here would
+   move pixels rather than preserve them. A skin may declare any of them; the base layer
+   stays silent so the fallback keeps winning by default.
+
+     TyListViewLine        background -> else the list view frame's border-color
+     TyListViewMarquee     background -> else TyListViewItem:selected's background
+     TyValueListEditorKey       color -> else the ROW's colour for the row's current state
+     TyValueListEditorValue     color -> else the same
+     TyValueListEditorExpander  color -> else the same
+     TyValueListEditorDivider   background -> else the row's colour at alpha 0x28
+
+   The row-derived four are the sharp edge: on a selected row the fallback ink is
+   --on-accent, so a flat `color: var(--on-surface)` here would turn a selected property
+   row's key text unreadable. A skin that wants them must declare the :active/:hover
+   variants too.
+
+   Also undefined ON PURPOSE and NOT part of this list: TyGridPanel and TyGridPanelCell
+   (the layout grid and its cells are scaffolding, not surfaces — both stay transparent so
+   the gutters and the cells alike take the colour of whatever the grid sits on, gradient
+   included; their Paint falls back to TyFillParentBg. tests/test.gridpanel.pas asserts no
+   theme gives EITHER of them a background, and that a theme which defines one still gets
+   it) and TyFormSurface.
+
+   TyGridPanelCell is NOT the data grid's TyGridCell, which IS defined above: the layout
+   cell used to answer to that name, which both leaked the data cell's rules onto it and
+   left it unreachable from the theme layer. */
+
+/* Controls hosted ON the title bar. A skin that paints the bar in a strong colour leaves an
+   ordinary button's surface-tuned ink nearly invisible there; the control appends the
+   'on-titlebar' variant automatically (TyStyleClassFor), so this is the only place a theme
+   has to say what belongs on its own bar. Composed with whatever class the host set, so a
+   ghost button on a title bar stays a ghost button and only its ink moves. */
+TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,
+TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,
+TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,
+TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
+  color: var(--on-titlebar);
+}
+
+/* #118: a disabled control reads as disabled. A container and its aliases grey their
+   ink (an opacity would leave each windowed child filled with the undimmed colour behind
+   it, and the children dim themselves); surfaces the control draws itself dim. */
+TyPanel:disabled, TyScrollBox:disabled, TyExPanel:disabled, TyChart:disabled, TyCalculator:disabled, TyBevel:disabled, TySizeBox:disabled, TyControlBar:disabled, TyCoolBar:disabled, TyColorGrid:disabled, TyShape:disabled, TyStarShape:disabled, TyArrow:disabled, TyImageView:disabled, TyImage:disabled, TyPreviewBox:disabled, TyListGroupPanel:disabled, TyGroupBox:disabled, TyToolGroupPanel:disabled, TyExPanelHeader:disabled, TyStatusBar:disabled, TyTreeHeaderSection:disabled, TyListViewHeaderSection:disabled { color: var(--muted); }
+TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
+
+/* TyFPCode — light workbench, after VS Code's Light Modern */
+:root {
+  --accent:          #005FB8;
+  --surface:         #FFFFFF;
+  --on-surface:      #3B3B3B;
+  --border:          #E5E5E5;
+  --surface-chrome:  #F8F8F8;
+  --titlebar-bg:     #F8F8F8;
+
+  --toolwindow-strip-size:      48px;
+  --toolwindow-strip-item-size: 48px;
+  --toolwindow-header-height:   35px;
+  --row-height:                 22px;
+
+  --code-bg:             #FFFFFF;
+  --code-ink:            #3B3B3B;
+  --code-selection-bg:   #ADD6FF;
+  --code-selection-ink:  #000000;
+  --code-gutter-bg:      #FFFFFF;
+  --code-gutter-ink:     #6E7681;
+  --code-current-line-bg: #F5F5F5;
+  --code-caret:          #000000;
+}

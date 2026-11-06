@@ -8,6 +8,7 @@ uses
   Interfaces, Forms,
   tyfpcode.mainform,
   tyfpcode.ui.language,
+  tyfpcode.ui.theme,
   tyfpcode.core.version;
 
 {$R *.res}
@@ -23,6 +24,7 @@ begin
   end;
   ApplyProductLanguage(RequestedLanguage);
   Application.Initialize;
+  ApplyProductTheme(StoredProductTheme);
   Application.CreateForm(TMainForm, MainForm);
   if (ParamCount >= 1) and (Copy(ParamStr(ParamCount), 1, 1) <> '-') then
     MainForm.OpenFromCommandLine(ParamStr(ParamCount));
