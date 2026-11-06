@@ -1,6 +1,6 @@
 # TyFPCode workbench shell — design
 
-Status: drafted 2026-11-06 for customer review. Approving this document is the decision that authorises
+Status: approved by the customer on 2026-11-06. The approval is the decision that authorises
 SCR-11 (`docs/status/spec-change-requests.md`) and nothing beyond it. The number skips 9 and 10
 because the takeover design cites both for changes that were never made (its erratum is in
 `docs/acceptance/stage-1.md`).

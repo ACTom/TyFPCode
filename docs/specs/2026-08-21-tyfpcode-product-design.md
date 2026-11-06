@@ -1561,11 +1561,11 @@ The Extension Platform invariant is:
 
 ### 24.1 Product direction
 
-The Workbench is a professional hybrid rather than either a classic RAD desktop copied unchanged or a VS Code shell with a form designer attached. Its product stance is:
+The Workbench takes VS Code's layout and conventions, which most of its users already know, and adds what Pascal developers rely on and VS Code lacks: project groups as in Delphi's Project Manager, and the form designer as one Module tab with Code, Design and LFM views. It is not a VS Code clone: Lazarus behaviour wins where the two differ on Pascal work, such as F12 between code and form. Its product stance is:
 
 > A Workspace-centric, document-first, RAD-aware professional Pascal workbench.
 
-The default preserves the discoverability and spatial stability of a desktop IDE while adding complete docking, multi-window document groups, contextual work modes, and a unified Command Center. A Ribbon is available as a possible optional layout/contribution but is not the default; the default uses a compact menu, Command Center, and one-row Context Bar to preserve vertical space for code and designers.
+The default uses a title bar with menu and Command Center, an Activity Bar, a side bar, a tabbed editor area, a panel and a status bar. A Ribbon is available as a possible optional layout/contribution but is not the default.
 
 The Workbench consumes Kernel and capability contracts. It does not become the owner of Workspace, Document, Build, Debug, Designer, or extension state.
 
@@ -1574,26 +1574,25 @@ The Workbench consumes Kernel and capability contracts. It does not become the o
 The default layout is:
 
 ```text
-+- Title / Command Center --------------------------------------------+
-| Menu | Search everything...                | Layout | Operations | ...|
-+- Context Bar -------------------------------------------------------+
-| Startup Project | Config | Target | Toolchain | Run/Debug Profile  |
-+------+--------------+---------------------------+-------------------+
-| Cap. | Navigator    | Document Workbench        | Context Sidebar   |
-| Rail |              | +- Group ----------------+ |                   |
-|      | Workspace    | | Code / Design / Diff   | | Inspector         |
-|      | Search       | |                        | | Components        |
-|      | Git          | +------------------------+ | Structure         |
-|      | Tests        | | Results Shelf          | |                   |
-|      | Packages     | | Problems/Output/Term   | |                   |
-+------+--------------+---------------------------+-------------------+
-| Status: branch | errors | operations | language | line/col | EOL    |
-+---------------------------------------------------------------------+
++- Title bar -----------------------------------------------------------------+
+| [Ty] File Edit Build Run View Help   [ Search everything... ]  [][][]  - o x |
++--+-------------+-------------------------------------------+---+-------------+
+|A |  Side bar   |  tab  tab* [tab]  tab              [|] ...| R |  Right side |
+|c |  EXPLORER   |  ide > mainform.pas > TMainForm > Poll    | i |  bar        |
+|t |  > section  |                                           | g |  (empty by  |
+|i |  > section  |  editor, designer, welcome, rich text...  | h |  default;   |
+|v |             |                                           | t |  Components |
+|i |             +-------------------------------------------+   |  and        |
+|t |             | Problems 2  Output  Terminal  [filter][x] |   |  Inspector  |
+|y |             | panel content                             |   |  in Design) |
++--+-------------+-------------------------------------------+---+-------------+
+| main  x1 !1  tyfpcode . Debug . x86_64-win64  FPC 3.2.2 | Ln 4, Col 6  UTF-8 |
++------------------------------------------------------------------------------+
 ```
 
 This is a recoverable default, not a fixed product screenshot. Major regions can be resized, hidden, pinned, auto-hidden, floated, or moved to another Window. Narrow displays may collapse side regions without altering their logical placement.
 
-The main title area contains product/window identity, the Command Center, layout and Operation access, and window controls. The Context Bar presents execution context and high-frequency commands. Customizable command bars may use band layout but third-party packages do not automatically obtain permanent toolbar space merely by registering commands.
+The main title area contains product/window identity, the Command Center, layout and Operation access, and window controls. The status bar presents execution context; high-frequency commands are in the menu and the Command Center. Customizable command bars may use band layout but third-party packages do not automatically obtain permanent toolbar space merely by registering commands.
 
 ### 24.3 Four Workbench surface kinds
 
@@ -1674,7 +1673,7 @@ This retains the useful Delphi unit/designer relationship while supporting simul
 
 The left Navigator initially provides Workspace Explorer, Physical Files/Logical Projects projection, Open Editors, Structure/Outline, Dependencies/References, and Favorites. The adjacent Capability Rail selects larger work areas such as Search, Source Control, Tests, and Packages instead of forcing every capability into the project tree.
 
-The right Context Sidebar initially hosts Object Inspector, Component Palette, Structure, Properties/Events, and contextual help/diagnostics. Views can be docked elsewhere, and the Inspector can pin its target so incidental editor focus changes do not discard a component investigation.
+The right side bar starts empty. Design mode reveals Object Inspector, Component Palette and Structure there, and the user may move any side view to either side. Views can be docked elsewhere, and the Inspector can pin its target so incidental editor focus changes do not discard a component investigation.
 
 Component Palette is search-first and supports categories, favorites, recent controls, package provenance, and compatibility/health state, while retaining drag/drop and double-click creation.
 
@@ -1682,7 +1681,7 @@ Component Palette is search-first and supports categories, favorites, recent con
 
 Selection Service publishes typed, versioned selections and their provenance. Inspector providers choose applicable projections; they do not poll controls or infer semantic selection from keyboard focus.
 
-### 24.9 Command Center and execution Context Bar
+### 24.9 Command Center and execution context
 
 Command Center federates providers for commands, open/recent/Workspace files, current and Workspace symbols, Projects, Forms, components, tests, settings, templates/New Item, packages, help, and layouts. It ranks by typed query, active Context, recency, and explicit category without hiding disabled commands or their reason.
 
@@ -1690,7 +1689,7 @@ Query prefixes may accelerate expert use, but ordinary text search remains usefu
 
 The design extends the context-sensitive breadth of Delphi IDE Insight rather than merely copying a command palette: <https://docwiki.embarcadero.com/RADStudio/Florence/en/IDE_Insight>.
 
-The Context Bar always exposes the effective Startup Project, Configuration, Target, Toolchain, and Launch Profile in compact selectors. Current/active editor content never implicitly changes Build or Run targets. When only one choice exists the selector can collapse, but its effective value remains inspectable.
+The status bar always shows the effective Startup Project, Configuration, Target, Toolchain and Launch Profile, as items that open the Command Center to change them. Current/active editor content never implicitly changes Build or Run targets. When only one choice exists the selector can collapse, but its effective value remains inspectable.
 
 ### 24.10 Results Shelf and Operation Center
 
@@ -3769,7 +3768,7 @@ Quick Open / Navigate
 
 The Workspace becomes editable before complete indexing. ATSynEdit input does not wait for Language Service. Completion, navigation, diagnostics, and refactoring use explicit Analysis Context. Current editor focus never changes Startup Project implicitly.
 
-Context Bar continuously exposes effective Startup Project, Configuration, Target, Toolchain, and Launch Profile. Build failure publishes Problems and structured output without cascading modal dialogs. Build commands, exact tool invocations, Artifacts, timing, and diagnostics remain inspectable in Operation history. F5 always runs the visible Launch Profile.
+The status bar continuously exposes effective Startup Project, Configuration, Target, Toolchain, and Launch Profile. Build failure publishes Problems and structured output without cascading modal dialogs. Build commands, exact tool invocations, Artifacts, timing, and diagnostics remain inspectable in Operation history. F5 always runs the visible Launch Profile.
 
 Terminal, Output, Problems, and domain results remain semantically distinct. Generation, formatting, Quick Fixes, and Refactoring use versioned Document Transactions with preview, conflict detection, and Undo.
 

@@ -15,7 +15,7 @@ that cannot be resolved in the plan layer because they are defects in the spec i
 | SCR-6 | **Applied** 2026-10-27, commit `df48040` |
 | SCR-7 | **Applied** 2026-10-27, commit `df48040` |
 | SCR-8 | **Applied** 2026-11-05, in the commit that moved the version into the project files |
-| SCR-11 | **Proposed** 2026-11-06, with the workbench shell design; SCR-9 and SCR-10 are skipped because the takeover design cites them for changes never made |
+| SCR-11 | **Applied** 2026-11-06, in the commit that approved the workbench shell design; SCR-9 and SCR-10 are skipped because the takeover design cites them for changes never made |
 
 **All eight are now discharged.** SCR-6 and SCR-7 come from the 2026-10-27 takeover and
 are a separate round; they are not part of the 2026-08-23 review.
@@ -418,7 +418,7 @@ version where it is".
 
 ## SCR-11 — the workbench follows VS Code, with project groups and the designer
 
-**Status: proposed 2026-11-06.** On 2026-11-06 the customer rejected the running window and directed that
+**Status: applied 2026-11-06.** The customer approved the design on 2026-11-06. On 2026-11-06 the customer rejected the running window and directed that
 the workbench be laid out like VS Code, keeping project groups (Delphi) and the form designer (Lazarus),
 with tool windows on the left and in the panel by default and movable to the right. The decisions are in
 [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md);
@@ -477,6 +477,11 @@ Components and Object Inspector there.
 > Profile.
 
 **Requested.** "Context Bar" becomes "The status bar"; the rest of the sentence stands.
+
+Two sentences the request did not quote changed with it, because they name the Context Bar: in §24.2,
+"The Context Bar presents execution context and high-frequency commands" became "The status bar presents
+execution context; high-frequency commands are in the menu and the Command Center", and §24.9's heading
+lost "Context Bar". No other mention of the Context Bar remains in the spec.
 
 The rest of §24.8 and §24.9, and all of §24.3 to §24.7 and §24.10, stand: the four surface kinds, the logical layout
 graph, work modes, preview tabs and RAD Modules are what the design builds on.

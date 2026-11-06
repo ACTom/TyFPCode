@@ -23,7 +23,9 @@ Decisions D1 to D3 from the Stage 1 acceptance record were taken on 2026-11-06 a
 
 **Stage 2 is paused.** On 2026-11-06 the customer rejected the window itself, so the workbench shell is
 rebuilt first: [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md),
-awaiting approval with SCR-11. Stage 2 resumes when its four phases have merged.
+approved with SCR-11 on 2026-11-06. Phase 1's plan is
+[`2026-11-06-tyfpcode-workbench-shell-phase-1.md`](../plans/2026-11-06-tyfpcode-workbench-shell-phase-1.md).
+Stage 2 resumes when the four phases have merged.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
