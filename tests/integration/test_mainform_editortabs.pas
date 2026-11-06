@@ -50,6 +50,8 @@ type
     procedure TheOpenFileLinkAsksOnTheNextTick;
     procedure TheHealthCardShowsTheCapabilities;
     procedure ViewWelcomeReopensIt;
+    procedure OpeningTheActiveFileFromWelcomeShowsIt;
+    procedure NavigatingUnderWelcomeShowsTheFile;
     procedure AUnitWithAFormShowsTheSwitcher;
     procedure APlainUnitHidesTheSwitcher;
     procedure ChoosingLfmShowsTheFormText;
@@ -328,6 +330,37 @@ begin
   Menu := FForm.FindComponent('MainMenu') as TMainMenu;
   Menu.Items.Find('&View').Find('Welcome').Click;
   AssertTrue('View > Welcome brings it back', WelcomeShowing);
+end;
+
+procedure TMainFormEditorTabsTests.OpeningTheActiveFileFromWelcomeShowsIt;
+var
+  A: string;
+  Menu: TMainMenu;
+begin
+  A := MakeUnit('a.pas');
+  FForm.OpenDocument(A);
+  Menu := FForm.FindComponent('MainMenu') as TMainMenu;
+  Menu.Items.Find('&View').Find('Welcome').Click;
+  FForm.Poll;
+  AssertTrue('Welcome stays over the open file across a poll', WelcomeShowing);
+  AssertTrue('the file opens again', FForm.OpenDocument(A));
+  FForm.Poll;
+  AssertFalse('opening the file that is already active shows it',
+    WelcomeShowing);
+end;
+
+procedure TMainFormEditorTabsTests.NavigatingUnderWelcomeShowsTheFile;
+var
+  Menu: TMainMenu;
+begin
+  FForm.OpenDocument(MakeUnit('a.pas'));
+  Menu := FForm.FindComponent('MainMenu') as TMainMenu;
+  Menu.Items.Find('&View').Find('Welcome').Click;
+  FForm.Poll;
+  AssertTrue('Welcome shows', WelcomeShowing);
+  AssertTrue('a navigation lands in the file', FForm.Controller.NavigateTo(1, 1));
+  FForm.Poll;
+  AssertFalse('and shows it', WelcomeShowing);
 end;
 
 function TMainFormEditorTabsTests.ModuleSwitch: TTySegmented;

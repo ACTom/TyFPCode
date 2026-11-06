@@ -266,6 +266,7 @@ type
     FCrumbKey: string;
     FModuleSwitch: TTySegmented;
     FSyncedDocumentPath: string;
+    FSyncedFocusRevision: QWord;
     FStartCenterModel: TTyStartCenterModel;
     FStartCenterRevision: QWord;
     FStartCenterView: TTyStartCenterView;
@@ -5276,9 +5277,11 @@ begin
     if FEditorTabs[TabIndex].Preview and TabModified(TabIndex) then
       FEditorTabs.Promote(TabIndex);
   if Assigned(FController.Document) and
-    not SameFileName(FController.Document.Path, FSyncedDocumentPath) then
+    (not SameFileName(FController.Document.Path, FSyncedDocumentPath) or
+    (FController.FocusRevision <> FSyncedFocusRevision)) then
   begin
     FSyncedDocumentPath := FController.Document.Path;
+    FSyncedFocusRevision := FController.FocusRevision;
     TabIndex := FEditorTabs.IndexOfPath(FController.Document.Path);
     if TabIndex >= 0 then
     begin

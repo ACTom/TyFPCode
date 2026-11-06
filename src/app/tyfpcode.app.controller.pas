@@ -224,6 +224,7 @@ type
   TAppController = class
   private
     FLastOpenReason: TTyOpenReason;
+    FFocusRevision: QWord;
     FActiveConfiguration: string;
     FActiveProfileName: string;
     FActiveTarget: TTyBuildTarget;
@@ -334,6 +335,7 @@ type
     function FindViewGraph(ADocument: TTyDocument;
       out AIndex: Integer): Boolean;
     function RequireViewGraph(ADocument: TTyDocument): Integer;
+    procedure NavigateEditorTo(ALine, AColumn: Integer);
     procedure DropViewGraph(ADocument: TTyDocument);
     procedure FreeViewGraphs;
     procedure HandleEditorCommit(const AText: UnicodeString);
@@ -696,6 +698,7 @@ type
     property Document: TTyDocument read GetDocument;
     property Documents: TTyDocumentStore read FStore;
     property LastOpenReason: TTyOpenReason read FLastOpenReason;
+    property FocusRevision: QWord read FFocusRevision;
     property LastBuildSucceeded: Boolean read FBuildSucceeded;
     property LastExitCode: Integer read FLastExitCode;
     property LastStopOutcome: TProcessStopOutcome read FLastStopOutcome;
@@ -1330,7 +1333,7 @@ begin
               if Assigned(FStore.Active) and
                 (SameFileName(AResponse.Items[0].Path, FStore.Active.Path) or
                  LoadDocumentForNavigation(AResponse.Items[0].Path)) then
-                FEditorView.NavigateTo(AResponse.Items[0].Line,
+                NavigateEditorTo(AResponse.Items[0].Line,
                   AResponse.Items[0].Column);
           lrkReferences:
             for Index := 0 to High(AResponse.Items) do
@@ -1857,7 +1860,16 @@ function TAppController.ActivateDocument(AIndex: Integer): Boolean;
 begin
   Result := FStore.Activate(AIndex);
   if Result then
+  begin
     FEditorView.BindDocument(FStore.Active);
+    Inc(FFocusRevision);
+  end;
+end;
+
+procedure TAppController.NavigateEditorTo(ALine, AColumn: Integer);
+begin
+  FEditorView.NavigateTo(ALine, AColumn);
+  Inc(FFocusRevision);
 end;
 
 function TAppController.CloseDocument(AIndex: Integer): Boolean;
@@ -2908,7 +2920,7 @@ begin
     AError := AppMessageOpenFailed + Path;
     Exit(False);
   end;
-  FEditorView.NavigateTo(Node.DeclarationLine, Node.DeclarationColumn);
+  NavigateEditorTo(Node.DeclarationLine, Node.DeclarationColumn);
   AError := '';
   Result := True;
 end;
@@ -5640,6 +5652,7 @@ begin
     end;
   end;
   FEditorView.BindDocument(FStore.Active);
+  Inc(FFocusRevision);
   RequireViewGraph(FStore.Active);
   if not Assigned(FProject) then
   begin
@@ -6294,7 +6307,7 @@ function TAppController.NavigateTo(ALine, AColumn: Integer): Boolean;
 begin
   Result := Assigned(FStore.Active);
   if Result then
-    FEditorView.NavigateTo(ALine, AColumn);
+    NavigateEditorTo(ALine, AColumn);
 end;
 
 function TAppController.NavigateDiagnostic(ARow: Integer): Boolean;
@@ -6339,7 +6352,7 @@ begin
     if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
       Exit;
   end;
-  FEditorView.NavigateTo(Diagnostic.Line, Diagnostic.Column);
+  NavigateEditorTo(Diagnostic.Line, Diagnostic.Column);
   Result := True;
 end;
 
@@ -6383,7 +6396,7 @@ begin
     if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
       Exit;
   end;
-  FEditorView.NavigateTo(ADiagnostic.Line, ADiagnostic.Column);
+  NavigateEditorTo(ADiagnostic.Line, ADiagnostic.Column);
   Result := True;
 end;
 
@@ -6446,7 +6459,7 @@ begin
     if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
       Exit;
   end;
-  FEditorView.NavigateTo(Diagnostic.Line, Diagnostic.Column);
+  NavigateEditorTo(Diagnostic.Line, Diagnostic.Column);
   Result := True;
 end;
 
