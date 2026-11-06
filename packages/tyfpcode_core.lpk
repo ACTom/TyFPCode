@@ -15,7 +15,7 @@
     </CompilerOptions>
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="393"/>
+    <Version Major="0" Minor="9" Release="394"/>
     <Files Count="150">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
