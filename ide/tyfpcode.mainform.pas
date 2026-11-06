@@ -345,6 +345,7 @@ type
     FToastsHost: TTyPanel;
     FToastsList: TTyListBox;
     FToastsShown: TTyToasts;
+    FToastDismissIndex: Integer;
     FKeybindings: TTyKeybindingRegistry;
     FKeybindingView: TTyKeybindingView;
     FKeybindingsHost: TTyPanel;
@@ -639,6 +640,8 @@ type
     procedure ShippedCommandIds(out ACommandIds: TTyShippedCommands);
     procedure HandleCenterEditChange(Sender: TObject);
     procedure HandleCenterInvoke(Sender: TObject);
+    procedure HandleToastClick(Sender: TObject);
+    procedure RefreshToasts;
     procedure HandleCenterKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
   protected
@@ -2747,6 +2750,9 @@ begin
   FToastsList.Parent := FToastsHost;
   FToastsList.Align := alClient;
 
+  FToastsList.OnClick := @HandleToastClick;
+  FToastDismissIndex := -1;
+
   FToasts := TTyToastCenter.Create;
   FToastView := TTyToastView.Create(
     TTyListBoxToastSurface.Create(FToastsList));
@@ -3747,6 +3753,29 @@ end;
 procedure TMainForm.CloseCommandCenter;
 begin
   FCenterHost.Visible := False;
+end;
+
+procedure TMainForm.HandleToastClick(Sender: TObject);
+begin
+  FToastDismissIndex := FToastsList.ItemIndex;
+  if FToastDismissIndex < 0 then
+    FToastDismissIndex := 0;
+end;
+
+procedure TMainForm.RefreshToasts;
+var
+  Before: Integer;
+begin
+  Before := Length(FToastsShown);
+  if FToastDismissIndex >= 0 then
+  begin
+    FToasts.Dismiss(FToastDismissIndex);
+    FToastDismissIndex := -1;
+  end;
+  FToasts.ClearExpired(GetTickCount64);
+  if (Length(FToasts.ListToasts) <> Before) or
+    (FToastsHost.Visible <> (Length(FToasts.ListToasts) > 0)) then
+    RenderToasts;
 end;
 
 procedure TMainForm.FilterCommandCenter(const AQuery: string);
@@ -11524,6 +11553,7 @@ begin
   RefreshProblems;
   RefreshStartCenter;
   RefreshWelcomePage;
+  RefreshToasts;
   RefreshDocumentStrip;
   RefreshCommandState;
   NoteControllerTransition(PreviousState, FController.OperationState,

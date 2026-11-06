@@ -45,6 +45,8 @@ type
     procedure StoppedRunTransitionToastsOnceWithoutRow;
     procedure FailedBuildTransitionRevealsOutputWithoutFocusAndPostsNoToast;
     procedure StatusSuffixNamesCountsAfterFailureAndMatchesControllerWhenQuiet;
+    procedure AToastLeavesByItselfAfterItsTimeout;
+    procedure ClickingAToastDismissesItOnTheNextTick;
   end;
 
 implementation
@@ -278,6 +280,35 @@ begin
     Ord(opsCancelled), Ord(Finished.State));
   AssertEquals('the stopped build posts nothing', 0,
     FForm.Notifications.ActiveCount);
+end;
+
+procedure TMainFormNotificationsTests.AToastLeavesByItselfAfterItsTimeout;
+begin
+  FForm.Toasts.PostToast('Build succeeded: demo.lpi',
+    GetTickCount64 - ToastTimeoutMs + 300);
+  FForm.Poll;
+  AssertTrue('the poll tick shows the toast', ChildNamed('ToastsHost').Visible);
+  Sleep(400);
+  FForm.Poll;
+  AssertFalse('and takes it away once it has timed out',
+    ChildNamed('ToastsHost').Visible);
+end;
+
+procedure TMainFormNotificationsTests.ClickingAToastDismissesItOnTheNextTick;
+var
+  List: TTyListBox;
+begin
+  FForm.StageBuildOperationForTest('demo.lpi');
+  FForm.NoteControllerTransition(aosBuilding, aosIdle, True, 0, False);
+  AssertTrue('the build toast shows', ChildNamed('ToastsHost').Visible);
+  List := ChildNamed('ToastsList') as TTyListBox;
+  AssertTrue('a toast can be clicked', Assigned(List.OnClick));
+  List.ItemIndex := 0;
+  List.OnClick(List);
+  AssertTrue('nothing hides inside the click', ChildNamed('ToastsHost').Visible);
+  FForm.Poll;
+  AssertFalse('the poll tick dismisses it', ChildNamed('ToastsHost').Visible);
+  AssertEquals('and it is gone', 0, Length(FForm.Toasts.ListToasts));
 end;
 
 procedure TMainFormNotificationsTests.SuccessfulBuildTransitionToastsOnceWithoutReveal;
