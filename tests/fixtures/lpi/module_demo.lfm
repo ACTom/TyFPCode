@@ -1,0 +1,7 @@
+object ModuleDemoForm: TModuleDemoForm
+  Left = 200
+  Height = 240
+  Top = 120
+  Width = 320
+  Caption = 'Module demo'
+end

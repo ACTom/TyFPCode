@@ -9,6 +9,7 @@ uses
   tyControls.TabSet, tyfpcode.app.controller, tyfpcode.app.editortabs,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.app.startcenter, tyfpcode.ui.welcomeframe, Menus, ATSynEdit,
+  tyControls.Segmented,
   test_support, test_mainform_support, test_controller;
 
 type
@@ -26,6 +27,8 @@ type
     procedure StartClean;
     function WelcomeShowing: Boolean;
     procedure DropWelcome;
+    function ModuleSwitch: TTySegmented;
+    function CopyModule: string;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -43,6 +46,12 @@ type
     procedure ARecentFileOpensFromWelcome;
     procedure TheHealthCardShowsTheCapabilities;
     procedure ViewWelcomeReopensIt;
+    procedure AUnitWithAFormShowsTheSwitcher;
+    procedure APlainUnitHidesTheSwitcher;
+    procedure ChoosingLfmShowsTheFormText;
+    procedure F12TogglesCodeAndLfm;
+    procedure AnLfmEditSurvivesSwitchingBack;
+    procedure ClosingTheModulePromptsForAnUnsavedLfm;
   end;
 
 implementation
@@ -272,6 +281,81 @@ begin
   Menu := FForm.FindComponent('MainMenu') as TMainMenu;
   Menu.Items.Find('&View').Find('Welcome').Click;
   AssertTrue('View > Welcome brings it back', WelcomeShowing);
+end;
+
+function TMainFormEditorTabsTests.ModuleSwitch: TTySegmented;
+begin
+  Result := FindOwnedComponent(FForm, 'ModuleSwitch') as TTySegmented;
+  AssertNotNull('the module switch exists', Result);
+end;
+
+function TMainFormEditorTabsTests.CopyModule: string;
+begin
+  CopyTestFile(LpiFixturePath('module_demo.pas'), FRoot + 'module_demo.pas');
+  CopyTestFile(LpiFixturePath('module_demo.lfm'), FRoot + 'module_demo.lfm');
+  Result := FRoot + 'module_demo.pas';
+end;
+
+procedure TMainFormEditorTabsTests.AUnitWithAFormShowsTheSwitcher;
+begin
+  AssertTrue('the unit opens', FForm.OpenDocument(CopyModule));
+  AssertTrue('a unit with a form shows the switch', ModuleSwitch.Visible);
+  AssertEquals('it offers code first', 'Code', ModuleSwitch.Items[0]);
+  AssertEquals('then the form text', 'LFM', ModuleSwitch.Items[1]);
+  AssertEquals('and starts on code', 0, ModuleSwitch.ItemIndex);
+  AssertEquals('the module is one tab', 1, Strip.Tabs.Count);
+end;
+
+procedure TMainFormEditorTabsTests.APlainUnitHidesTheSwitcher;
+begin
+  FForm.OpenDocument(MakeUnit('plain.pas'));
+  AssertFalse('a unit without a form hides the switch', ModuleSwitch.Visible);
+end;
+
+procedure TMainFormEditorTabsTests.ChoosingLfmShowsTheFormText;
+begin
+  FForm.OpenDocument(CopyModule);
+  ModuleSwitch.ItemIndex := 1;
+  AssertTrue('the form text is the active document',
+    SameFileName(FRoot + 'module_demo.lfm', FForm.Controller.Document.Path));
+  AssertTrue('and the editor shows it', Pos('object ModuleDemoForm',
+    (FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit).Text) > 0);
+  AssertEquals('still one tab', 1, Strip.Tabs.Count);
+end;
+
+procedure TMainFormEditorTabsTests.F12TogglesCodeAndLfm;
+begin
+  FForm.OpenDocument(CopyModule);
+  Press(VK_F12, []);
+  AssertTrue('F12 shows the form text',
+    SameFileName(FRoot + 'module_demo.lfm', FForm.Controller.Document.Path));
+  Press(VK_F12, []);
+  AssertTrue('F12 again shows the code',
+    SameFileName(FRoot + 'module_demo.pas', FForm.Controller.Document.Path));
+end;
+
+procedure TMainFormEditorTabsTests.AnLfmEditSurvivesSwitchingBack;
+begin
+  FForm.OpenDocument(CopyModule);
+  ModuleSwitch.ItemIndex := 1;
+  FForm.Controller.Document.ReplaceText(UnicodeString('object Edited: TForm'#13#10'end'#13#10));
+  ModuleSwitch.ItemIndex := 0;
+  ModuleSwitch.ItemIndex := 1;
+  AssertTrue('the form edit is still there',
+    Pos('Edited', UTF8Encode(FForm.Controller.Document.Text)) > 0);
+  AssertEquals('and the module tab shows it is unsaved',
+    UTF8Encode(WideChar($25CF)) + ' module_demo.pas', Strip.Tabs[0]);
+end;
+
+procedure TMainFormEditorTabsTests.ClosingTheModulePromptsForAnUnsavedLfm;
+begin
+  FForm.OpenDocument(CopyModule);
+  ModuleSwitch.ItemIndex := 1;
+  FForm.Controller.Document.ReplaceText(UnicodeString('object Edited: TForm'#13#10'end'#13#10));
+  FDialogs.UnsavedChoice := tucCancel;
+  AssertFalse('cancel at the form''s prompt keeps the module', FForm.CloseTab(0));
+  AssertEquals('the tab stays', 1, Strip.Tabs.Count);
+  FDialogs.UnsavedChoice := tucDiscard;
 end;
 
 initialization

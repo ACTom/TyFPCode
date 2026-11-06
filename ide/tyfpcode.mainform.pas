@@ -39,7 +39,7 @@ uses
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
   tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
-  tyfpcode.ui.welcomeframe,
+  tyfpcode.ui.welcomeframe, tyControls.Segmented,
   tyfpcode.ui.helpview,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
@@ -257,6 +257,8 @@ type
     FRegistry: TTyToolchainRegistry;
     FSettings: TTyUserSettings;
     FWelcomeFrame: TTyWelcomeFrame;
+    FModuleBar: TTyPanel;
+    FModuleSwitch: TTySegmented;
     FSyncedDocumentPath: string;
     FStartCenterModel: TTyStartCenterModel;
     FStartCenterRevision: QWord;
@@ -441,6 +443,8 @@ type
     procedure SyncEditorTabs;
     function TabModified(AIndex: Integer): Boolean;
     procedure ShowActiveTabBody;
+    procedure HandleModuleSwitchChange(Sender: TObject);
+    procedure ShowModuleView(AView: TTyModuleView);
     function CloseTabList(const AIndices: TTyIntegerArray): Boolean;
     procedure HandleDocumentPageChanging(Sender: TObject;
       ANewIndex: Integer; var AllowChange: Boolean);
@@ -887,6 +891,8 @@ resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
   StatusItemEllipsis = '…';
   TabMenuCloseCaption = 'Close';
+  ModuleViewCodeCaption = 'Code';
+  ModuleViewLfmCaption = 'LFM';
   TabMenuCloseOthersCaption = 'Close Others';
   TabMenuCloseRightCaption = 'Close to the Right';
   TabMenuCloseSavedCaption = 'Close Saved';
@@ -2461,6 +2467,24 @@ begin
   FReconcileMemo.WordWrap := False;
   FReconcileMemo.ScrollBars := ssAutoBoth;
 
+  FModuleBar := TTyPanel.Create(Self);
+  FModuleBar.Name := 'ModuleBar';
+  FModuleBar.Caption := '';
+  FModuleBar.Parent := FCodeHost;
+  FModuleBar.Align := alBottom;
+  FModuleBar.Height := Scale96ToForm(30);
+  FModuleBar.Visible := False;
+  FModuleSwitch := TTySegmented.Create(Self);
+  FModuleSwitch.Name := 'ModuleSwitch';
+  FModuleSwitch.Parent := FModuleBar;
+  FModuleSwitch.Align := alLeft;
+  FModuleSwitch.Width := Scale96ToForm(128);
+  FModuleSwitch.BorderSpacing.Around := Scale96ToForm(3);
+  FModuleSwitch.Items.Add(ModuleViewCodeCaption);
+  FModuleSwitch.Items.Add(ModuleViewLfmCaption);
+  FModuleSwitch.ItemIndex := 0;
+  FModuleSwitch.OnChange := @HandleModuleSwitchChange;
+  FModuleSwitch.Visible := False;
   FWelcomeFrame := TTyWelcomeFrame.Create(Self);
   FWelcomeFrame.Name := 'WelcomeFrame';
   FWelcomeFrame.Parent := FCodeHost;
@@ -5012,6 +5036,16 @@ begin
     OpenCommandCenter;
     Exit;
   end;
+  if (Key = VK_F12) and (Shift = []) and (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkModule) then
+  begin
+    Key := 0;
+    if FEditorTabs[FEditorTabs.Active].View = mvCode then
+      ShowModuleView(mvLfm)
+    else
+      ShowModuleView(mvCode);
+    Exit;
+  end;
   if (Key = VK_F4) and (Shift = [ssCtrl]) then
   begin
     Key := 0;
@@ -5268,9 +5302,40 @@ begin
   ShowActiveTabBody;
 end;
 
+procedure TMainForm.HandleModuleSwitchChange(Sender: TObject);
+begin
+  if FDocumentTabsBusy then
+    Exit;
+  ShowModuleView(TTyModuleView(FModuleSwitch.ItemIndex));
+end;
+
+procedure TMainForm.ShowModuleView(AView: TTyModuleView);
+var
+  Index: Integer;
+  Path: string;
+begin
+  Index := FEditorTabs.Active;
+  if (Index < 0) or (FEditorTabs[Index].Kind <> etkModule) then
+    Exit;
+  if AView = mvLfm then
+    Path := FEditorTabs[Index].FormPath
+  else
+    Path := FEditorTabs[Index].Path;
+  if (FController.Documents.IndexOfPath(Path) < 0) and
+    not FController.OpenFile(Path) then
+  begin
+    RefreshDocumentStrip;
+    Exit;
+  end;
+  FController.ActivateDocument(FController.Documents.IndexOfPath(Path));
+  FEditorTabs.SetView(Index, AView);
+  RefreshDocumentStrip;
+  RefreshCommandState;
+end;
+
 procedure TMainForm.ShowActiveTabBody;
 var
-  WelcomeActive: Boolean;
+  WelcomeActive, ModuleActive: Boolean;
 begin
   if not Assigned(FWelcomeFrame) then
     Exit;
@@ -5284,6 +5349,23 @@ begin
   end;
   if FCodeEditor.Visible = WelcomeActive then
     FCodeEditor.Visible := not WelcomeActive;
+  ModuleActive := (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkModule);
+  if FModuleBar.Visible <> ModuleActive then
+  begin
+    FModuleBar.Visible := ModuleActive;
+    FModuleSwitch.Visible := ModuleActive;
+  end;
+  if ModuleActive and
+    (FModuleSwitch.ItemIndex <> Ord(FEditorTabs[FEditorTabs.Active].View)) then
+  begin
+    FDocumentTabsBusy := True;
+    try
+      FModuleSwitch.ItemIndex := Ord(FEditorTabs[FEditorTabs.Active].View);
+    finally
+      FDocumentTabsBusy := False;
+    end;
+  end;
   if WelcomeActive then
   begin
     FSecondEditor.Visible := False;
