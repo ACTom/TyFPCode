@@ -29,6 +29,7 @@ type
     procedure ScriptEndsAtItsClosingTagEvenInAString;
     procedure AnEmbeddedCommentCarriesOverLines;
     procedure AnHtmlCommentCarriesOverLines;
+    procedure AnAttributeValueCarriesOverLines;
   end;
 
 implementation
@@ -257,6 +258,22 @@ begin
     TokenText('b --> <p>', Tokens, 1));
   AssertTrue('a tag follows', KindAt(Tokens, 7) = tkTag);
   AssertEquals('back to text', 0, After);
+end;
+
+procedure TWebLexerTests.AnAttributeValueCarriesOverLines;
+var
+  State, After: Integer;
+  Tokens: TTyTokens;
+begin
+  Lex('a.html', '<div class="a', 0, State);
+  AssertTrue('an open value carries over', State <> 0);
+  Tokens := Lex('a.html', 'b" id=x>text', State, After);
+  AssertEquals('the value ends at its quote', 'b"',
+    TokenText('b" id=x>text', Tokens, 1));
+  AssertTrue('as a string', KindAt(Tokens, 1) = tkString);
+  AssertTrue('the next attribute', KindAt(Tokens, 4) = tkAttribute);
+  AssertTrue('text after the tag', KindAt(Tokens, 9) = tkText);
+  AssertEquals('the tag is closed', 0, After);
 end;
 
 initialization

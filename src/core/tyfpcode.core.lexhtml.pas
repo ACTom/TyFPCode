@@ -30,6 +30,9 @@ const
   HtmlModeScript = 6;
   HtmlModeMask = 15;
   HtmlInnerShift = 4;
+  HtmlQuoteNone = 0;
+  HtmlQuoteDouble = 1;
+  HtmlQuoteSingle = 2;
 
 function TTyHtmlLexer.Name: string;
 begin
@@ -120,10 +123,32 @@ var
     end;
   end;
 
-  procedure ReadInTag;
-  var
-    Quote: WideChar;
+  procedure ReadQuotedValue(AQuote: WideChar; AFrom: Integer);
   begin
+    Start := Pos;
+    Pos := AFrom;
+    while (Pos <= Len) and (ALine[Pos] <> AQuote) do
+      Inc(Pos);
+    if Pos <= Len then
+    begin
+      Inc(Pos);
+      Inner := HtmlQuoteNone;
+    end
+    else if AQuote = '"' then
+      Inner := HtmlQuoteDouble
+    else
+      Inner := HtmlQuoteSingle;
+    Builder.Add(tkString, Start, Pos - Start);
+  end;
+
+  procedure ReadInTag;
+  begin
+    case Inner of
+      HtmlQuoteDouble: ReadQuotedValue('"', Pos);
+      HtmlQuoteSingle: ReadQuotedValue('''', Pos);
+    end;
+    if Inner <> HtmlQuoteNone then
+      Exit;
     while Pos <= Len do
     begin
       Start := Pos;
@@ -149,15 +174,7 @@ var
         Exit;
       end
       else if (ALine[Pos] = '"') or (ALine[Pos] = '''') then
-      begin
-        Quote := ALine[Pos];
-        Inc(Pos);
-        while (Pos <= Len) and (ALine[Pos] <> Quote) do
-          Inc(Pos);
-        if Pos <= Len then
-          Inc(Pos);
-        Builder.Add(tkString, Start, Pos - Start);
-      end
+        ReadQuotedValue(ALine[Pos], Pos + 1)
       else if ALine[Pos] = '=' then
       begin
         Inc(Pos);
@@ -205,6 +222,7 @@ var
       Mode := HtmlModeScriptTag
     else
       Mode := HtmlModeTag;
+    Inner := HtmlQuoteNone;
     ReadInTag;
   end;
 
@@ -271,7 +289,7 @@ begin
       Builder.Add(tkText, Start, Pos - Start);
     end;
   end;
-  if (Mode <> HtmlModeStyle) and (Mode <> HtmlModeScript) then
+  if (Mode = HtmlModeText) or (Mode = HtmlModeComment) then
     Inner := 0;
   AStateOut := Mode or (Inner shl HtmlInnerShift);
   Result := Builder.Done;
