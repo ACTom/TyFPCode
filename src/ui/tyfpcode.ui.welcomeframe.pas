@@ -11,6 +11,8 @@ uses
 type
   TTyWelcomeOpenEvent = procedure(Sender: TObject; const APath: string) of object;
 
+  TTyWelcomeAction = (waNone, waOpenFile, waNewFromTemplate, waOpenRecent);
+
   TTyWelcomeFrame = class(TFrame)
     WelcomeBody: TTyPanel;
     StartCard: TTyCard;
@@ -29,6 +31,8 @@ type
     FOnOpenFile: TNotifyEvent;
     FOnNewFromTemplate: TNotifyEvent;
     FOnOpenRecent: TTyWelcomeOpenEvent;
+    FPendingAction: TTyWelcomeAction;
+    FPendingPath: string;
     procedure RecentLinkClick(Sender: TObject);
   public
     constructor Create(AOwner: TComponent); override;
@@ -37,6 +41,8 @@ type
     procedure ShowHealth(const ARows: TStrings);
     function RecentCount: Integer;
     procedure OpenRecentForTest(AIndex: Integer);
+    procedure RunPendingAction;
+    property PendingAction: TTyWelcomeAction read FPendingAction;
     property HealthRows: TStringList read FHealthRows;
     property OnOpenFile: TNotifyEvent read FOnOpenFile write FOnOpenFile;
     property OnNewFromTemplate: TNotifyEvent read FOnNewFromTemplate
@@ -133,14 +139,12 @@ end;
 
 procedure TTyWelcomeFrame.OpenFileLinkClick(Sender: TObject);
 begin
-  if Assigned(FOnOpenFile) then
-    FOnOpenFile(Self);
+  FPendingAction := waOpenFile;
 end;
 
 procedure TTyWelcomeFrame.NewFromTemplateLinkClick(Sender: TObject);
 begin
-  if Assigned(FOnNewFromTemplate) then
-    FOnNewFromTemplate(Self);
+  FPendingAction := waNewFromTemplate;
 end;
 
 procedure TTyWelcomeFrame.RecentLinkClick(Sender: TObject);
@@ -148,8 +152,32 @@ var
   Index: Integer;
 begin
   Index := FRecentLinks.IndexOf(Sender);
-  if (Index >= 0) and Assigned(FOnOpenRecent) then
-    FOnOpenRecent(Self, FRecentPaths[Index]);
+  if Index < 0 then
+    Exit;
+  FPendingPath := FRecentPaths[Index];
+  FPendingAction := waOpenRecent;
+end;
+
+procedure TTyWelcomeFrame.RunPendingAction;
+var
+  Pending: TTyWelcomeAction;
+  Path: string;
+begin
+  Pending := FPendingAction;
+  Path := FPendingPath;
+  FPendingAction := waNone;
+  FPendingPath := '';
+  case Pending of
+    waOpenFile:
+      if Assigned(FOnOpenFile) then
+        FOnOpenFile(Self);
+    waNewFromTemplate:
+      if Assigned(FOnNewFromTemplate) then
+        FOnNewFromTemplate(Self);
+    waOpenRecent:
+      if Assigned(FOnOpenRecent) then
+        FOnOpenRecent(Self, Path);
+  end;
 end;
 
 procedure TTyWelcomeFrame.ShowRecent(AFiles: TStrings);

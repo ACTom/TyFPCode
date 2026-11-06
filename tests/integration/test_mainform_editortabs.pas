@@ -46,6 +46,8 @@ type
     procedure WelcomeOpensWhenNothingElseIs;
     procedure ClosingTheLastTabShowsWelcome;
     procedure ARecentFileOpensFromWelcome;
+    procedure ARecentLinkOpensItsFileOnTheNextTick;
+    procedure TheOpenFileLinkAsksOnTheNextTick;
     procedure TheHealthCardShowsTheCapabilities;
     procedure ViewWelcomeReopensIt;
     procedure AUnitWithAFormShowsTheSwitcher;
@@ -263,9 +265,48 @@ begin
   AssertTrue('a closes', FForm.CloseTab(FForm.EditorTabs.IndexOfPath(A)));
   AssertTrue('Welcome lists a recent file', FForm.WelcomeFrame.RecentCount > 0);
   FForm.WelcomeFrame.OpenRecentForTest(0);
+  FForm.Poll;
   AssertTrue('the most recent file opens again',
     FForm.EditorTabs.IndexOfPath(A) >= 0);
   AssertFalse('and takes Welcome''s place', WelcomeShowing);
+end;
+
+procedure TMainFormEditorTabsTests.ARecentLinkOpensItsFileOnTheNextTick;
+var
+  A, B: string;
+  Links: Integer;
+begin
+  A := MakeUnit('a.pas');
+  B := MakeUnit('b.pas');
+  FForm.OpenDocument(A);
+  FForm.OpenDocument(B);
+  StartClean;
+  AssertTrue('Welcome shows', WelcomeShowing);
+  Links := FForm.WelcomeFrame.RecentCount;
+  AssertTrue('both files are recent', Links >= 2);
+  FForm.WelcomeFrame.OpenRecentForTest(1);
+  AssertEquals('nothing opens inside the link''s own click', -1,
+    FForm.EditorTabs.IndexOfPath(A));
+  AssertEquals('so the links are not rebuilt under it', Links,
+    FForm.WelcomeFrame.RecentCount);
+  FForm.Poll;
+  AssertTrue('the poll tick opens the older file',
+    FForm.EditorTabs.IndexOfPath(A) >= 0);
+  AssertFalse('in Welcome''s place', WelcomeShowing);
+end;
+
+procedure TMainFormEditorTabsTests.TheOpenFileLinkAsksOnTheNextTick;
+var
+  A: string;
+begin
+  A := MakeUnit('a.pas');
+  FDialogs.AcceptOpenPath(A);
+  FForm.WelcomeFrame.OpenFileLinkClick(FForm.WelcomeFrame.OpenFileLink);
+  AssertEquals('the link''s own click asks nothing', 0, FDialogs.OpenPrompts);
+  AssertTrue('and Welcome stays', WelcomeShowing);
+  FForm.Poll;
+  AssertEquals('the poll tick asks for the file', 1, FDialogs.OpenPrompts);
+  AssertTrue('and opens it', FForm.EditorTabs.IndexOfPath(A) >= 0);
 end;
 
 procedure TMainFormEditorTabsTests.TheHealthCardShowsTheCapabilities;

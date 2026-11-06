@@ -11391,6 +11391,8 @@ var
 begin
   PreviousState := FController.OperationState;
   FController.Poll;
+  if Assigned(FWelcomeFrame) then
+    FWelcomeFrame.RunPendingAction;
   FStartCenterModel.Poll;
   AnnounceDiscoveredToolchain;
   ApplyLayout;
