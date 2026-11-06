@@ -93,7 +93,9 @@ more) sit in `TTyToolWindowActions` on the caption row. A window that holds seve
 **sections**, the way VS Code's Explorer holds Folders and Outline: each section has a header with its
 name, a chevron and its own actions, collapsed sections shrink to their header, and expanded ones share the
 height with draggable boundaries. `TTyExPanel` cannot do this (no actions on its header, a click anywhere
-collapses it, no shared height), so a section container is needed; where it comes from is open question A.
+collapses it, no shared height). The customer has asked TyControls for both, as a compatible extension of
+`TTyExPanel` and a container that stacks them (request R3 in `docs/tycontrols-requests.md`). Until R3 is
+delivered, Explorer and Outline stay two tool windows.
 One side shows one window at a time, which is how `TTyToolWindowBar` works.
 
 The icon strip takes keyboard commands of its own, as in VS Code: Ctrl+Shift+E Explorer, Ctrl+Shift+F
@@ -120,8 +122,8 @@ in the places this design gives them:
 | Extensions | installed and SDK | whatever real feature stands behind `Ext*` |
 | Components, Object Inspector | on the right, revealed by Design | Stage 3's designer |
 
-Settings and Keybindings are reached from the File menu and the Command Center, not from a gear at the
-foot of the activity bar: the strip holds only tool windows.
+Settings and Keybindings are reached from the File menu and the Command Center, and from a gear at the foot
+of the activity bar once the strip can hold command items (request R5).
 
 ### Project groups
 
@@ -190,7 +192,7 @@ The bottom `TTyToolWindowBar`: the tab row is the only title, and the selected t
 | Debug Console | debugger output and evaluation | new, with Stage 2's debugger |
 | Refactor Preview | shown while a rename or refactoring is pending | right side Rename window |
 
-The panel tabs cannot be dragged to a side bar; TyControls does not support it (its documentation §13).
+Panel tabs stay in the panel; nothing in this design moves them to a side bar.
 
 ### Status bar
 
@@ -253,9 +255,9 @@ Lazarus build works without copying files.
   HTML viewer, Help, FPDoc and API Explorer. The exception list is in the gate and only shrinks.
 - Tests stop reading memo lines. They assert through the surface interface or the control's items.
 - What TyControls lacks goes to its maintainer through `docs/tycontrols-requests.md`, never patched under
-  `deps/`. Known so far: the section container (question A), an unsaved marker and a preview style on tabs,
-  `TTyRichMemo`, feeding `TTyPropertyGrid` from a remote object, dragging panel tabs to a side, command
-  items such as a settings gear on the icon strip, and keyboard navigation of the strip.
+  `deps/`. Filed on 2026-11-06: R3 sections, R4 tab states, R5 command items and keyboard on the icon
+  strip, R6 a property grid fed from rows, R7 rich text. Each says what this work does until it lands, so no
+  phase waits on one.
 
 ## Order
 
@@ -270,13 +272,6 @@ Each phase merges on its own, green, after a window check by the customer.
 3. **Structured views.** Explorer and Outline trees, Projects window, Problems, Search, Source Control.
 4. **Overlays and the rest.** Command Center, completion, inline rename with Refactor Preview, notifications,
    the terminal, the remaining views.
-
-## Open question for the customer
-
-**A. The section container and the other TyControls gaps.** The side bar needs a container of collapsible
-sections with header actions and shared, resizable height. TyControls has none. Either TyControls adds it,
-with the other gaps listed under Constraints, or TyFPCode composes it in `src/ui` from `TTyPanel`,
-`TTySpeedButton` and `TTySplitter` and replaces it when TyControls has one.
 
 ## Left to the builder
 
