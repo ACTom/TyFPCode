@@ -4,7 +4,7 @@ This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
 Version: declared in the project files, currently `0.9.392.0`
-Test count: 2953
+Test count: 2956
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -23,7 +23,8 @@ Decisions D1 to D3 from the Stage 1 acceptance record were taken on 2026-11-06 a
 
 **Stage 2 is paused.** On 2026-11-06 the customer rejected the window itself, so the workbench shell is
 rebuilt first: [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md),
-approved with SCR-11 on 2026-11-06. Phase 1's plan is
+approved with SCR-11 on 2026-11-06. Phase 1 is built and gated and awaits the customer's window check
+([`workbench-shell-phase-1.md`](../acceptance/workbench-shell-phase-1.md)); its plan is
 [`2026-11-06-tyfpcode-workbench-shell-phase-1.md`](../plans/2026-11-06-tyfpcode-workbench-shell-phase-1.md).
 Stage 2 resumes when the four phases have merged.
 
