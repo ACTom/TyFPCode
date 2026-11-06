@@ -59,6 +59,7 @@ type
     procedure ARecentPathWithAnAmpersandOpens;
     procedure SwitchingTheThemeRecoloursWelcome;
     procedure AForeignLinkDoesNothing;
+    procedure ColumnsHoldTheirSectionsAfterAResize;
     procedure ViewWelcomeReopensIt;
     procedure OpeningTheActiveFileFromWelcomeShowsIt;
     procedure NavigatingUnderWelcomeShowsTheFile;
@@ -434,6 +435,24 @@ begin
   finally
     FForm.SelectTheme(ptDark);
   end;
+end;
+
+procedure TMainFormEditorTabsTests.ColumnsHoldTheirSectionsAfterAResize;
+var
+  Right: TControl;
+  Toolchain: TTyHtmlLabel;
+begin
+  FForm.Poll;
+  Right := FForm.WelcomeFrame.FindComponent('RightColumn') as TControl;
+  Toolchain := WelcomeLabel('ToolchainLabel');
+  Toolchain.Height := Right.Height + 200;
+  AssertTrue('a section tells the page when its bounds change',
+    Assigned(Toolchain.OnChangeBounds));
+  Toolchain.OnChangeBounds(Toolchain);
+  AssertTrue('a section that grows when it re-wraps grows its column: ' +
+    IntToStr(Right.Height) + ' < ' + IntToStr(Toolchain.Height +
+    WelcomeLabel('ShortcutsLabel').Height),
+    Right.Height >= Toolchain.Height + WelcomeLabel('ShortcutsLabel').Height);
 end;
 
 procedure TMainFormEditorTabsTests.AForeignLinkDoesNothing;

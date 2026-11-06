@@ -24,6 +24,7 @@ type
     ShortcutsLabel: TTyHtmlLabel;
     procedure WelcomeBodyResize(Sender: TObject);
     procedure WelcomeLinkClick(Sender: TObject; const AHref: string);
+    procedure SectionResize(Sender: TObject);
   private
     FRecentPaths: TStringList;
     FHealthRows: TStringList;
@@ -32,6 +33,7 @@ type
     FOnOpenRecent: TTyWelcomeOpenEvent;
     FPendingAction: TTyWelcomeAction;
     FPendingPath: string;
+    FLayingOut: Boolean;
     function ColumnHeight(AColumn: TTyPanel): Integer;
     procedure LayoutPage;
   public
@@ -230,36 +232,54 @@ end;
 
 procedure TTyWelcomeFrame.LayoutPage;
 var
-  Available, ContentWidth, ColumnWidth, ColumnsTop, Bottom: Integer;
+  ContentWidth, ColumnWidth, ColumnsTop, Bottom: Integer;
+  TwoColumns: Boolean;
 begin
-  Available := WelcomeBody.ClientWidth - Scale96ToForm(WelcomeContentSide) * 2;
-  ContentWidth := Available;
-  if ContentWidth > Scale96ToForm(WelcomeContentMaxWidth) then
-    ContentWidth := Scale96ToForm(WelcomeContentMaxWidth);
-  if ContentWidth < Scale96ToForm(160) then
-    ContentWidth := Scale96ToForm(160);
-  ColumnsTop := HeaderLabel.Top + HeaderLabel.Height +
-    Scale96ToForm(WelcomeSectionGap);
-  if ContentWidth >= Scale96ToForm(WelcomeTwoColumnMinWidth) then
-  begin
-    ColumnWidth := (ContentWidth - Scale96ToForm(WelcomeColumnGap)) div 2;
+  if FLayingOut then
+    Exit;
+  FLayingOut := True;
+  try
+    ContentWidth := WelcomeBody.ClientWidth - Scale96ToForm(WelcomeContentSide) * 2;
+    if ContentWidth > Scale96ToForm(WelcomeContentMaxWidth) then
+      ContentWidth := Scale96ToForm(WelcomeContentMaxWidth);
+    if ContentWidth < Scale96ToForm(160) then
+      ContentWidth := Scale96ToForm(160);
+    TwoColumns := ContentWidth >= Scale96ToForm(WelcomeTwoColumnMinWidth);
+    if TwoColumns then
+      ColumnWidth := (ContentWidth - Scale96ToForm(WelcomeColumnGap)) div 2
+    else
+      ColumnWidth := ContentWidth;
+    ContentPanel.SetBounds((WelcomeBody.ClientWidth - ContentWidth) div 2,
+      Scale96ToForm(WelcomeContentTop), ContentWidth, ContentPanel.Height);
+    LeftColumn.Width := ColumnWidth;
+    RightColumn.Width := ColumnWidth;
+    ColumnsTop := HeaderLabel.Top + HeaderLabel.Height +
+      Scale96ToForm(WelcomeSectionGap);
     LeftColumn.SetBounds(0, ColumnsTop, ColumnWidth, ColumnHeight(LeftColumn));
-    RightColumn.SetBounds(ContentWidth - ColumnWidth, ColumnsTop, ColumnWidth,
-      ColumnHeight(RightColumn));
-    Bottom := LeftColumn.Height;
-    if RightColumn.Height > Bottom then
-      Bottom := RightColumn.Height;
-    Bottom := ColumnsTop + Bottom;
-  end
-  else
-  begin
-    LeftColumn.SetBounds(0, ColumnsTop, ContentWidth, ColumnHeight(LeftColumn));
-    RightColumn.SetBounds(0, LeftColumn.Top + LeftColumn.Height +
-      Scale96ToForm(WelcomeSectionGap), ContentWidth, ColumnHeight(RightColumn));
-    Bottom := RightColumn.Top + RightColumn.Height;
+    if TwoColumns then
+    begin
+      RightColumn.SetBounds(ContentWidth - ColumnWidth, ColumnsTop, ColumnWidth,
+        ColumnHeight(RightColumn));
+      Bottom := LeftColumn.Height;
+      if RightColumn.Height > Bottom then
+        Bottom := RightColumn.Height;
+      Bottom := ColumnsTop + Bottom;
+    end
+    else
+    begin
+      RightColumn.SetBounds(0, LeftColumn.Top + LeftColumn.Height +
+        Scale96ToForm(WelcomeSectionGap), ColumnWidth, ColumnHeight(RightColumn));
+      Bottom := RightColumn.Top + RightColumn.Height;
+    end;
+    ContentPanel.Height := Bottom;
+  finally
+    FLayingOut := False;
   end;
-  ContentPanel.SetBounds((WelcomeBody.ClientWidth - ContentWidth) div 2,
-    Scale96ToForm(WelcomeContentTop), ContentWidth, Bottom);
+end;
+
+procedure TTyWelcomeFrame.SectionResize(Sender: TObject);
+begin
+  LayoutPage;
 end;
 
 procedure TTyWelcomeFrame.WelcomeBodyResize(Sender: TObject);
