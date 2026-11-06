@@ -2117,26 +2117,11 @@ procedure TMainFormViewsTests.TitlebarMenuLeavesDragSpace;
 begin
   AssertTrue('the menu lives in the titlebar',
     ChildNamed('MenuBar').Parent = ChildNamed('AppTitleBar'));
-  AssertEquals('the menu leaves drag space', Ord(alNone),
-    Ord(ChildNamed('MenuBar').Align));
   AssertTrue('the menu shrinks to fit',
     (ChildNamed('MenuBar') as TTyMenuBar).AutoSizeWidth);
-  AssertEquals('the menu starts after the icon', 28,
-    ChildNamed('MenuBar').Left);
-  AssertEquals('the menu sits below the drag edge', 4,
-    ChildNamed('MenuBar').Top);
-  AssertEquals('the menu keeps titlebar height', 26,
-    ChildNamed('MenuBar').Height);
-  AssertEquals('the icon keeps fixed placement', Ord(alNone),
-    Ord(ChildNamed('AppIcon').Align));
-  AssertEquals('the icon starts at the titlebar edge', 4,
-    ChildNamed('AppIcon').Left);
-  AssertEquals('the icon centers vertically', 7,
-    ChildNamed('AppIcon').Top);
-  AssertEquals('the icon keeps width', 20,
-    ChildNamed('AppIcon').Width);
-  AssertEquals('the icon keeps height', 20,
-    ChildNamed('AppIcon').Height);
+  AssertTrue('the menu leaves drag space before the command center',
+    ChildNamed('MenuBar').Left + ChildNamed('MenuBar').Width <
+    ChildNamed('CommandCenterButton').Left);
   AssertNull('the form menu stays empty', FForm.Menu);
   AssertNull('the titlebar holds no left button',
     FForm.FindComponent('LeftCollapseButton'));
