@@ -37,7 +37,7 @@ uses
   tyfpcode.vcs.snapshotrefresh,
   tyfpcode.multiview.registry, tyfpcode.multiview.reconcile,
   tyfpcode.multiview.adapter,
-  tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview,
+  tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
   tyfpcode.ui.helpview,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
@@ -363,6 +363,8 @@ type
     FTerminalLastLinkOpen: string;
     FTerminalLastLinkLocation: string;
     FMenuBar: TTyMenuBar;
+    FThemeDarkItem: TMenuItem;
+    FThemeLightItem: TMenuItem;
     FMainMenu: TMainMenu;
     FAppIcon: TImage;
     function NewMenuLeaf(const ACaption: string;
@@ -494,6 +496,10 @@ type
     procedure HandleMoveWindowLeftClick(Sender: TObject);
     procedure HandleMoveWindowRightClick(Sender: TObject);
     procedure HandleResetLayoutClick(Sender: TObject);
+    procedure HandleThemeDarkClick(Sender: TObject);
+    procedure HandleThemeLightClick(Sender: TObject);
+    procedure ApplyEditorThemes;
+    procedure ShowActiveThemeInMenu;
     procedure MoveActiveBottomWindow(ADelta: Integer);
     procedure HandleTerminalInputKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
@@ -600,6 +606,7 @@ type
     destructor Destroy; override;
     procedure OpenCommandCenter;
     procedure CloseCommandCenter;
+    procedure SelectTheme(ATheme: TTyProductTheme);
     procedure FilterCommandCenter(const AQuery: string);
     procedure OpenOperations;
     procedure CloseOperations;
@@ -1368,6 +1375,7 @@ var
   BuildTop: TMenuItem;
   RunTop: TMenuItem;
   ViewTop: TMenuItem;
+  ThemeTop: TMenuItem;
   TerminalTop: TMenuItem;
   HelpTop: TMenuItem;
 begin
@@ -1401,6 +1409,18 @@ begin
   ViewTop.Add(NewMenuLeaf('Move Left', @HandleMoveWindowLeftClick));
   ViewTop.Add(NewMenuLeaf('Move Right', @HandleMoveWindowRightClick));
   ViewTop.Add(NewMenuLeaf('Reset Layout', @HandleResetLayoutClick));
+  ThemeTop := TMenuItem.Create(FMainMenu);
+  ThemeTop.Caption := 'Theme';
+  FThemeDarkItem := NewMenuLeaf('Dark', @HandleThemeDarkClick);
+  FThemeDarkItem.RadioItem := True;
+  FThemeDarkItem.GroupIndex := 1;
+  ThemeTop.Add(FThemeDarkItem);
+  FThemeLightItem := NewMenuLeaf('Light', @HandleThemeLightClick);
+  FThemeLightItem.RadioItem := True;
+  FThemeLightItem.GroupIndex := 1;
+  ThemeTop.Add(FThemeLightItem);
+  ViewTop.Add(ThemeTop);
+  ShowActiveThemeInMenu;
   FMainMenu.Items.Add(ViewTop);
   TerminalTop := TMenuItem.Create(FMainMenu);
   TerminalTop.Caption := '&Terminal';
@@ -2341,6 +2361,7 @@ begin
   FCodeEditor.OnKeyDown := @HandleCodeEditorKey;
   FSecondEditor.OnKeyDown := @HandleCodeEditorKey;
   FThirdEditor.OnKeyDown := @HandleCodeEditorKey;
+  ApplyEditorThemes;
   FSnippetCatalog := TTySnippetCatalog.Create;
   SeedDefaultSnippets(FSnippetCatalog);
   FSnippetKeys := TTySnippetKeyAdapter.Create(FSnippetCatalog);
@@ -5530,6 +5551,38 @@ end;
 procedure TMainForm.HandleMoveWindowRightClick(Sender: TObject);
 begin
   MoveActiveBottomWindow(1);
+end;
+
+procedure TMainForm.HandleThemeDarkClick(Sender: TObject);
+begin
+  SelectTheme(ptDark);
+end;
+
+procedure TMainForm.HandleThemeLightClick(Sender: TObject);
+begin
+  SelectTheme(ptLight);
+end;
+
+procedure TMainForm.ApplyEditorThemes;
+begin
+  ApplyEditorTheme(FCodeEditor);
+  ApplyEditorTheme(FSecondEditor);
+  ApplyEditorTheme(FThirdEditor);
+end;
+
+procedure TMainForm.ShowActiveThemeInMenu;
+begin
+  FThemeDarkItem.Checked := ActiveProductTheme = ptDark;
+  FThemeLightItem.Checked := ActiveProductTheme = ptLight;
+end;
+
+procedure TMainForm.SelectTheme(ATheme: TTyProductTheme);
+begin
+  ApplyProductTheme(ATheme);
+  ApplyEditorThemes;
+  ShowActiveThemeInMenu;
+  if Assigned(FSettings) then
+    FSettings.Theme := ProductThemeName(ATheme);
 end;
 
 procedure TMainForm.HandleResetLayoutClick(Sender: TObject);

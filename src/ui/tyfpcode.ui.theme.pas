@@ -5,7 +5,7 @@ unit tyfpcode.ui.theme;
 interface
 
 uses
-  Classes, SysUtils;
+  Classes, SysUtils, Graphics, ATSynEdit;
 
 type
   TTyProductTheme = (ptDark, ptLight);
@@ -15,6 +15,8 @@ function ProductThemeName(ATheme: TTyProductTheme): string;
 procedure ApplyProductTheme(ATheme: TTyProductTheme);
 function ActiveProductTheme: TTyProductTheme;
 function StoredProductTheme: TTyProductTheme;
+function ThemeTokenColor(const AName: string): TColor;
+procedure ApplyEditorTheme(AEditor: TATSynEdit);
 
 implementation
 
@@ -65,6 +67,32 @@ end;
 function ActiveProductTheme: TTyProductTheme;
 begin
   Result := CurrentTheme;
+end;
+
+function ThemeTokenColor(const AName: string): TColor;
+var
+  Value: string;
+  Rgb: Longint;
+begin
+  Value := Trim(TyDefaultController.Model.ResolveToken(AName));
+  if (Length(Value) <> 7) or (Value[1] <> '#') or
+    not TryStrToInt('$' + Copy(Value, 2, 6), Rgb) then
+    raise EConvertError.CreateFmt('Theme token %s is not a #RRGGBB colour: "%s"',
+      [AName, Value]);
+  Result := RGBToColor((Rgb shr 16) and $FF, (Rgb shr 8) and $FF, Rgb and $FF);
+end;
+
+procedure ApplyEditorTheme(AEditor: TATSynEdit);
+begin
+  AEditor.Colors.TextBG := ThemeTokenColor('--code-bg');
+  AEditor.Colors.TextFont := ThemeTokenColor('--code-ink');
+  AEditor.Colors.TextSelBG := ThemeTokenColor('--code-selection-bg');
+  AEditor.Colors.TextSelFont := ThemeTokenColor('--code-selection-ink');
+  AEditor.Colors.GutterBG := ThemeTokenColor('--code-gutter-bg');
+  AEditor.Colors.GutterFont := ThemeTokenColor('--code-gutter-ink');
+  AEditor.Colors.CurrentLineBG := ThemeTokenColor('--code-current-line-bg');
+  AEditor.Colors.Caret := ThemeTokenColor('--code-caret');
+  AEditor.Invalidate;
 end;
 
 function StoredProductTheme: TTyProductTheme;

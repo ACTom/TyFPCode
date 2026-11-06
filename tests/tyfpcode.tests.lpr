@@ -23,6 +23,7 @@ uses
   test_controller,
   test_controller_build,
   test_mainform_layout,
+  test_mainform_shell,
   test_process_factory,
   test_processtree,
   test_capability,
