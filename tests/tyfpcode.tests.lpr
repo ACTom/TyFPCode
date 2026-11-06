@@ -9,6 +9,8 @@ uses
   consoletestrunner,
   test_support,
   test_version,
+  test_lexpascal,
+  test_lexer,
   test_theme,
   tyfpcode.ui.theme,
   test_mainform_support,

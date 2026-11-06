@@ -16,7 +16,7 @@
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="392"/>
-    <Files Count="132">
+    <Files Count="134">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
         <UnitName Value="tyfpcode.core.buildcontext"/>
@@ -545,6 +545,14 @@
         <Filename Value="..\src\multiview\tyfpcode.multiview.undo.pas"/>
         <UnitName Value="tyfpcode.multiview.undo"/>
       </Item132>
+      <Item133>
+        <Filename Value="..\src\core\tyfpcode.core.lexer.pas"/>
+        <UnitName Value="tyfpcode.core.lexer"/>
+      </Item133>
+      <Item134>
+        <Filename Value="..\src\core\tyfpcode.core.lexpascal.pas"/>
+        <UnitName Value="tyfpcode.core.lexpascal"/>
+      </Item134>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">
