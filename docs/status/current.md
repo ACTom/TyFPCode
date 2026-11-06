@@ -26,8 +26,10 @@ rebuilt first: [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-1
 approved with SCR-11 on 2026-11-06. Phase 1 (theme and shell) is accepted
 ([`workbench-shell-phase-1.md`](../acceptance/workbench-shell-phase-1.md)); its plan is
 [`2026-11-06-tyfpcode-workbench-shell-phase-1.md`](../plans/2026-11-06-tyfpcode-workbench-shell-phase-1.md).
-Phase 2 (the editor area) is built and awaits acceptance; it is planned in
+Phase 2 (the editor area) is accepted
+([`workbench-shell-phase-2.md`](../acceptance/workbench-shell-phase-2.md)); its plan is
 [`2026-11-06-tyfpcode-workbench-shell-phase-2.md`](../plans/2026-11-06-tyfpcode-workbench-shell-phase-2.md).
+Phase 3 (structured views) is next.
 Stage 2 resumes when the four phases have merged.
 
 | Stage | Ends when | Judged by |
@@ -78,7 +80,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F135 | The gate was 5,200 lines: 1,164 assertions matching text in named source files, 1,002 confirming that a named test ran, and about 150 that judged behaviour. It broke on every refactor (F108, F115) while proving little that the suite's floor did not. **Fixed**: under 400 lines that build both modes, run the suite and script suites, run every program's self-test, and check boundaries, the version stamp and the licence manifest. The manual checklist moved to `docs/acceptance/manual-checklist.md`. F108 is closed by this. | Decision D1 |
 | F136 | The design's i18n rule had no mechanism behind it (F119). **Fixed**: `resourcestring` plus per-unit catalogs in `languages/`, loaded by `tyfpcode.ui.language`, proved on the Outline in Simplified Chinese, and the gate refuses a literal in a unit that has moved. The window does not follow the system locale until the Stage 5 sweep. | Decision D2 |
 | F137 | Integration tests share state through the test program's own data directory (`%LOCALAPPDATA%\tyfpcode.tests`): a test that opens a file in `%TEMP%` adopts `%TEMP%` as its workspace and restores whatever session an earlier test left there, eleven stale Documents in one run. The developer's real IDE data is untouched. Tests that care now close or activate what they check. **Open**: each test should start from an empty session. | Workbench shell phase 2 |
-| F138 | Opening a file whose folder restores a session made the session's remembered Document active instead of the file just opened. **Fixed**: the opened file stays active; `OpeningAFileThatRestoresASessionKeepsThatFileActive`. An inherited test asserted the old behaviour as a side remark; its editor-consistency check stays. Awaiting the customer's confirmation. | Workbench shell phase 2 |
+| F138 | Opening a file whose folder restores a session made the session's remembered Document active instead of the file just opened. **Fixed**: the opened file stays active; `OpeningAFileThatRestoresASessionKeepsThatFileActive`. An inherited test asserted the old behaviour as a side remark; its editor-consistency check stays. Confirmed by the customer on 2026-11-06. | Workbench shell phase 2 |
 
 ## F109 — the integration suite assumed a flat Workbench
 

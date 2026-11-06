@@ -5,7 +5,7 @@
 **Design:** [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md), "Editor area", with the
 customer's amendment to "Syntax colour".
 **Gate:** `tools/gate.ps1` passed at git `a6ad1d8`, 0.9.393.0, 3051 tests, 0 errors, 0 failures.
-**Window check:** awaiting the customer.
+**Window check:** passed by the customer on 2026-11-06. **Accepted** 2026-11-06.
 
 ## What the phase promised, and what it delivered
 
@@ -34,7 +34,7 @@ customer's amendment to "Syntax colour".
 - **F137, open.** Tests share state through the test program's own data directory: a new form restores
   the previous test's session, so the active Document is not always the one the test just opened. The
   developer's real IDE data is not touched. Tests that depend on the active Document now activate it.
-- **F138, fixed, awaiting the customer.** Opening a file whose folder restores a session used to make the
+- **F138, fixed, confirmed by the customer.** Opening a file whose folder restores a session used to make the
   session's remembered file active instead of the one just opened. The opened file now stays active.
 
 ## Review
@@ -62,15 +62,17 @@ listed in the final report.
 
 ## Window check
 
-Awaiting the customer:
+Passed by the customer on 2026-11-06:
 
-- [ ] Opening files gives tabs; a definition jump opens a preview tab (italic) that the next jump replaces,
+- [x] Opening files gives tabs; a definition jump opens a preview tab (italic) that the next jump replaces,
   and editing it pins it.
-- [ ] Closing an unsaved tab asks; Cancel keeps it. Close Others and Close to the Right from the tab menu.
-- [ ] Welcome at launch; it closes when a file opens and comes back when the last tab closes.
-- [ ] A unit with a form opens as one tab; Code | LFM and F12 switch, and an edit in the LFM survives.
-- [ ] Colour in Pascal, LFM, `.lpi`, JSON and Markdown, in the dark and the light theme.
-- [ ] The breadcrumb follows the caret and jumps on click; Split Editor adds a view, and is disabled at
+- [x] Closing an unsaved tab asks; Cancel keeps it. Close Others and Close to the Right from the tab menu.
+- [x] Welcome at launch; it closes when a file opens and comes back when the last tab closes.
+- [x] A unit with a form opens as one tab; Code | LFM and F12 switch, and an edit in the LFM survives.
+- [x] Colour in Pascal, LFM, `.lpi`, JSON and Markdown, in the dark and the light theme.
+- [x] The breadcrumb follows the caret and jumps on click; Split Editor adds a view, and is disabled at
   three.
-- [ ] After clicking a tab, typing goes into the editor; Ctrl+Tab moves between tabs from inside the editor.
-- [ ] Clicking a Recent entry on Welcome other than the first opens it without an error.
+- [x] After clicking a tab, typing goes into the editor; Ctrl+Tab moves between tabs from inside the editor.
+- [x] Clicking a Recent entry on Welcome other than the first opens it without an error.
+
+The customer also confirmed F138 and Ctrl+Shift+J for the panel, which leaves Ctrl+J to completion.
