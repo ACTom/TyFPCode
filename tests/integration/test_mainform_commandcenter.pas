@@ -5,7 +5,7 @@ unit test_mainform_commandcenter;
 interface
 
 uses
-  tyControls.ListBox,
+  tyControls.ListBox, tyControls.Edit, LCLType,
   Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
   tyfpcode.core.settings, tyfpcode.doc.help, tyfpcode.doc.sources,
   tyfpcode.doc.symbolid, tyfpcode.lang.protocol, tyfpcode.mainform,
@@ -33,6 +33,9 @@ type
     procedure TypedQueryFiltersToMatchingCommands;
     procedure InvokingStartCenterRunsItsButtonHandler;
     procedure DismissingLeavesDocumentsUntouched;
+    procedure TheTitleButtonClosesAnOpenCommandCenter;
+    procedure LeavingTheCommandCenterClosesIt;
+    procedure EscapeFromAnywhereClosesTheCommandCenter;
     procedure WorkspaceFileFiltersToOneRow;
     procedure InvokingWorkspaceFileOpensTheDocument;
     procedure ProjectUnitFiltersThroughTheProject;
@@ -191,6 +194,39 @@ begin
     ChildNamed('CommandCenterHost').Visible);
   AssertEquals('no document opened as a side effect', 0,
     FForm.Controller.Documents.Count);
+end;
+
+procedure TMainFormCommandCenterTests.TheTitleButtonClosesAnOpenCommandCenter;
+begin
+  FForm.CommandCenterButton.Click;
+  AssertTrue('the button opens it', ChildNamed('CommandCenterHost').Visible);
+  FForm.CommandCenterButton.Click;
+  AssertFalse('and closes it again', ChildNamed('CommandCenterHost').Visible);
+end;
+
+procedure TMainFormCommandCenterTests.LeavingTheCommandCenterClosesIt;
+var
+  Edit: TTyEdit;
+begin
+  FForm.OpenCommandCenter;
+  Edit := ChildNamed('CommandCenterEdit') as TTyEdit;
+  AssertTrue('the query notices focus', Assigned(Edit.OnEnter));
+  Edit.OnEnter(Edit);
+  FForm.Poll;
+  AssertFalse('focus elsewhere closes it on the poll tick',
+    ChildNamed('CommandCenterHost').Visible);
+end;
+
+procedure TMainFormCommandCenterTests.EscapeFromAnywhereClosesTheCommandCenter;
+var
+  Key: Word;
+begin
+  FForm.OpenCommandCenter;
+  Key := VK_ESCAPE;
+  FForm.OnKeyDown(FForm, Key, []);
+  AssertEquals('the form takes Escape', 0, Key);
+  AssertFalse('and closes the command center',
+    ChildNamed('CommandCenterHost').Visible);
 end;
 
 procedure TMainFormCommandCenterTests.WorkspaceFileFiltersToOneRow;

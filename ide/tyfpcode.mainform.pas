@@ -346,6 +346,7 @@ type
     FToastsList: TTyListBox;
     FToastsShown: TTyToasts;
     FToastDismissIndex: Integer;
+    FCenterHadFocus: Boolean;
     FKeybindings: TTyKeybindingRegistry;
     FKeybindingView: TTyKeybindingView;
     FKeybindingsHost: TTyPanel;
@@ -641,7 +642,9 @@ type
     procedure HandleCenterEditChange(Sender: TObject);
     procedure HandleCenterInvoke(Sender: TObject);
     procedure HandleToastClick(Sender: TObject);
+    procedure HandleCenterEnter(Sender: TObject);
     procedure RefreshToasts;
+    procedure RefreshCommandCenterFocus;
     procedure HandleCenterKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
   protected
@@ -1618,7 +1621,10 @@ end;
 
 procedure TMainForm.CommandCenterButtonClick(Sender: TObject);
 begin
-  OpenCommandCenter;
+  if FCenterHost.Visible then
+    CloseCommandCenter
+  else
+    OpenCommandCenter;
 end;
 
 procedure TMainForm.ToggleSideBarButtonClick(Sender: TObject);
@@ -2675,6 +2681,7 @@ begin
   FCenterEdit.Align := alTop;
   FCenterEdit.OnChange := @HandleCenterEditChange;
   FCenterEdit.OnKeyDown := @HandleCenterKey;
+  FCenterEdit.OnEnter := @HandleCenterEnter;
 
   FCenterList := TTyListBox.Create(Self);
   FCenterList.Name := 'CommandCenterList';
@@ -2683,6 +2690,7 @@ begin
   FCenterList.Align := alClient;
   FCenterList.OnDblClick := @HandleCenterInvoke;
   FCenterList.OnKeyDown := @HandleCenterKey;
+  FCenterList.OnEnter := @HandleCenterEnter;
 
   FCenterRegistry := TTyCommandRegistry.Create;
   FCenterEngine := TTyCommandCenter.Create(FCenterRegistry);
@@ -3746,13 +3754,35 @@ begin
   SyncCenterEnablement;
   FCenterEdit.Text := '';
   RenderCenter('');
+  FCenterHadFocus := False;
   FCenterHost.Visible := True;
   FCenterHost.BringToFront;
+  if FCenterEdit.CanSetFocus then
+    FCenterEdit.SetFocus;
 end;
 
 procedure TMainForm.CloseCommandCenter;
 begin
+  FCenterHadFocus := False;
   FCenterHost.Visible := False;
+end;
+
+procedure TMainForm.HandleCenterEnter(Sender: TObject);
+begin
+  FCenterHadFocus := True;
+end;
+
+procedure TMainForm.RefreshCommandCenterFocus;
+var
+  Holder: TWinControl;
+begin
+  if not FCenterHost.Visible or not FCenterHadFocus then
+    Exit;
+  Holder := Screen.ActiveControl;
+  if Assigned(Holder) and ((Holder = FCenterHost) or
+    FCenterHost.ContainsControl(Holder)) then
+    Exit;
+  CloseCommandCenter;
 end;
 
 procedure TMainForm.HandleToastClick(Sender: TObject);
@@ -5094,6 +5124,12 @@ end;
 procedure TMainForm.HandleCompletionKey(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
+  if (Key = VK_ESCAPE) and (Shift = []) and FCenterHost.Visible then
+  begin
+    Key := 0;
+    CloseCommandCenter;
+    Exit;
+  end;
   if (Key = VK_B) and (Shift = [ssCtrl]) then
   begin
     Key := 0;
@@ -11554,6 +11590,7 @@ begin
   RefreshStartCenter;
   RefreshWelcomePage;
   RefreshToasts;
+  RefreshCommandCenterFocus;
   RefreshDocumentStrip;
   RefreshCommandState;
   NoteControllerTransition(PreviousState, FController.OperationState,
