@@ -8,7 +8,8 @@ uses
   Classes, SysUtils, Controls, Graphics, Menus, ExtCtrls, LCLType, fpcunit,
   testregistry, ATSynEdit, tyControls.Form, tyControls.Button,
   tyControls.GlyphButtons, tyControls.ToolWindows,
-  tyControls.ToolWindows.Manager, tyControls.Memo, tyfpcode.core.settings,
+  tyControls.ToolWindows.Manager, tyControls.Memo, tyControls.StatusBar,
+  tyControls.ComboBox, tyfpcode.core.settings, tyfpcode.app.controller,
   tyfpcode.mainform, tyfpcode.ui.theme, test_support,
   test_mainform_support;
 
@@ -46,6 +47,9 @@ type
     procedure SearchIsOnTheLeftAndRefactorPreviewInThePanel;
     procedure ALayoutSavedBeforeTheShellIsIgnored;
     procedure AWindowMovedRightStaysRightAfterRestart;
+    procedure TheStatusBarShowsItemsNotOneString;
+    procedure TheBuildContextItemNamesProjectAndMode;
+    procedure ALongProjectNameLeavesTheRightItemsVisible;
   end;
 
 implementation
@@ -370,6 +374,91 @@ begin
     Second.Free;
   end;
   FForm := TQueuedTerminalMainForm.Create(nil);
+end;
+
+function StatusBarOf(AForm: TMainForm): TTyStatusBar;
+begin
+  Result := AForm.FindComponent('StatusBarControl') as TTyStatusBar;
+end;
+
+function PanelHolding(ABar: TTyStatusBar; const AText: string): Integer;
+var
+  Index: Integer;
+begin
+  Result := -1;
+  for Index := 0 to ABar.Panels.Count - 1 do
+    if ABar.Panels[Index].Text = AText then
+      Exit(Index);
+end;
+
+procedure TMainFormShellTests.TheStatusBarShowsItemsNotOneString;
+var
+  StatusBar: TTyStatusBar;
+begin
+  StatusBar := StatusBarOf(FForm);
+  FForm.Poll;
+  AssertFalse('the status bar is made of panels', StatusBar.SimplePanel);
+  AssertTrue('the toolchain is one panel of its own: ' +
+    FForm.StatusItemText(siToolchain),
+    PanelHolding(StatusBar, FForm.StatusItemText(siToolchain)) >= 0);
+  AssertTrue('the version is one panel of its own',
+    PanelHolding(StatusBar, FForm.StatusItemText(siVersion)) >= 0);
+  AssertEquals('the status bar is 22 high at 96 DPI', 22,
+    FForm.ScaleFormTo96(StatusBar.Height));
+end;
+
+procedure TMainFormShellTests.TheBuildContextItemNamesProjectAndMode;
+var
+  Combo: TTyComboBox;
+begin
+  AssertTrue('the project opens',
+    FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
+  Combo := Named('ConfigCombo') as TTyComboBox;
+  Combo.ItemIndex := Combo.Items.IndexOf('Release');
+  Combo.OnChange(Combo);
+  FForm.Poll;
+  AssertTrue('the build context names the project: ' +
+    FForm.StatusItemText(siBuildContext),
+    Pos('build modes', FForm.StatusItemText(siBuildContext)) = 1);
+  AssertTrue('and the mode: ' + FForm.StatusItemText(siBuildContext),
+    Pos('Release', FForm.StatusItemText(siBuildContext)) > 0);
+  AssertTrue('the status bar shows it',
+    PanelHolding(StatusBarOf(FForm), FForm.StatusItemText(siBuildContext)) >= 0);
+end;
+
+procedure TMainFormShellTests.ALongProjectNameLeavesTheRightItemsVisible;
+var
+  Directory, Text: string;
+  StatusBar: TTyStatusBar;
+  Index, Used: Integer;
+begin
+  Directory := CreateTestDirectory('tyfpcode-longname-');
+  Text := ReadTestFile(LpiFixturePath('build_modes.lpi'));
+  Text := StringReplace(Text, '<Title Value="build modes"/>',
+    '<Title Value="' + StringOfChar('w', 200) + '"/>', []);
+  WriteTestFile(Directory + 'build_modes.lpi', Text);
+  CopyTestFile(LpiFixturePath('build_modes.lpr'), Directory + 'build_modes.lpr');
+  CopyTestFile(LpiFixturePath('helper.pas'), Directory + 'helper.pas');
+  FForm.Width := 1000;
+  AssertTrue('the long-named project opens',
+    FForm.OpenDocument(Directory + 'build_modes.lpi'));
+  FForm.Poll;
+  StatusBar := StatusBarOf(FForm);
+  AssertTrue('the long name reaches the build context',
+    Pos(StringOfChar('w', 200), FForm.StatusItemText(siBuildContext)) = 1);
+  Used := 0;
+  for Index := 0 to StatusBar.Panels.Count - 1 do
+  begin
+    if StatusBar.Panels[Index].Text = FForm.StatusItemText(siBuildContext) then
+      AssertTrue('the long build context is capped: ' +
+        IntToStr(StatusBar.Panels[Index].Width),
+        StatusBar.Panels[Index].Width <= 280);
+    if StatusBar.Panels[Index].Width > 0 then
+      Inc(Used, StatusBar.Panels[Index].Width);
+  end;
+  AssertTrue(Format('the fixed panels fit the window: %d of %d',
+    [Used, FForm.ScaleFormTo96(FForm.ClientWidth)]),
+    Used <= FForm.ScaleFormTo96(FForm.ClientWidth));
 end;
 
 initialization

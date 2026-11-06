@@ -244,6 +244,10 @@ type
     FLayout: TTyLayoutModel;
     FDialogs: ITyAppDialogs;
     FStatusBar: TTyStatusBar;
+    FStatusText: string;
+    FStatusProblems: string;
+    FStatusActivity: string;
+    FStatusPanelItems: array of TTyStatusItem;
     FPollTimer: TTimer;
     FController: TAppController;
     FRegistry: TTyToolchainRegistry;
@@ -495,6 +499,7 @@ type
     procedure ShowActiveThemeInMenu;
     procedure ShowRightBarToggle;
     procedure RefreshCommandCenterCaption;
+    procedure RefreshStatusItems;
     procedure MoveActiveBottomWindow(ADelta: Integer);
     procedure HandleTerminalInputKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
@@ -646,6 +651,7 @@ type
     procedure OpenTerminalTabInForTest(const ADir: string);
     procedure SetTerminalRenameTextForTest(const AText: string);
     function StatusTextForTest: string;
+    function StatusItemText(AItem: TTyStatusItem): string;
     procedure HandleProfileSelectForTest(const AName: string);
     procedure StageOutputLineForTest(const ALine: string);
     procedure StageOutputLineWithProducerForTest(const ALine,
@@ -836,7 +842,7 @@ var
 implementation
 
 uses
-  SysUtils, Dialogs, LCLIntf, tyControls.Terminal,
+  SysUtils, Dialogs, LCLIntf, LazUTF8, tyControls.Terminal,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth,
   tyfpcode.core.toolchain,
   tyfpcode.core.version,
@@ -848,8 +854,18 @@ uses
 {$R *.lfm}
 
 resourcestring
+  StatusCaretFormat = 'Ln %d, Col %d';
   CommandCenterCaptionFormat = 'Search %s';
   CommandCenterCaptionEmpty = 'Search';
+
+function StripStatusSeparator(const AText: string): string;
+begin
+  Result := AText;
+  while Pos(PresentationStatusSeparator, Result) = 1 do
+    Delete(Result, 1, Length(PresentationStatusSeparator));
+  Result := StringReplace(Result, PresentationStatusSeparator, ', ',
+    [rfReplaceAll]);
+end;
 
 type
   TTyListBoxCenterSurface = class(TInterfacedObject, ITyCommandCenterSurface)
@@ -1699,8 +1715,9 @@ begin
   FStatusBar.Parent := Surface;
   FStatusBar.Top := Surface.ClientHeight - FStatusBar.Height;
   FStatusBar.Align := alBottom;
-  FStatusBar.SimplePanel := True;
-  FStatusBar.SimpleText := 'Ready';
+  FStatusBar.SimplePanel := False;
+  FStatusBar.SizeGrip := False;
+  FStatusBar.Height := Scale96ToForm(22);
 
 
   FOutputMemo := TTyMemo.Create(Self);
@@ -3238,12 +3255,18 @@ begin
     end;
   end
   else
+  begin
+    Errors := FProblems.FilteredCount([cdsError, cdsFatal]);
+    Warnings := FProblems.FilteredCount([cdsWarning]);
     Status := FController.StatusText + StatusProjectionText(
       FNotifications.ActiveCount, FOperations.ActiveCount) +
-      ProblemsStatusText(FProblems.FilteredCount([cdsError, cdsFatal]),
-      FProblems.FilteredCount([cdsWarning]));
-  if FStatusBar.SimpleText <> Status then
-    FStatusBar.SimpleText := Status;
+      ProblemsStatusText(Errors, Warnings);
+  end;
+  FStatusText := Status;
+  FStatusProblems := StripStatusSeparator(ProblemsStatusText(Errors, Warnings));
+  FStatusActivity := StripStatusSeparator(StatusProjectionText(
+    FNotifications.ActiveCount, FOperations.ActiveCount));
+  RefreshStatusItems;
   SyncCenterEnablement;
 end;
 
@@ -3854,7 +3877,113 @@ end;
 
 function TMainForm.StatusTextForTest: string;
 begin
-  Result := FStatusBar.SimpleText;
+  Result := FStatusText;
+end;
+
+function TMainForm.StatusItemText(AItem: TTyStatusItem): string;
+begin
+  case AItem of
+    siProblems:
+      Result := FStatusProblems;
+    siOperations:
+      begin
+        Result := FController.StatusItemText(siOperations);
+        if (Result <> '') and (FStatusActivity <> '') then
+          Result := Result + ', ' + FStatusActivity
+        else if FStatusActivity <> '' then
+          Result := FStatusActivity;
+      end;
+    siCaret:
+      begin
+        Result := '';
+        if (FController.StatusItemText(siLanguage) <> '') and
+          (FCodeEditor.Carets.Count > 0) then
+          Result := Format(StatusCaretFormat, [FCodeEditor.Carets[0].PosY + 1,
+            FCodeEditor.Carets[0].PosX + 1]);
+      end;
+  else
+    Result := FController.StatusItemText(AItem);
+  end;
+end;
+
+procedure TMainForm.RefreshStatusItems;
+const
+  LeftItems: array[0..5] of TTyStatusItem = (siBranch, siProblems,
+    siOperations, siBuildContext, siLaunch, siToolchain);
+  RightItems: array[0..4] of TTyStatusItem = (siCaret, siEncoding,
+    siLineEnding, siLanguage, siVersion);
+  StatusItemPadding = 18;
+  StatusItemCharWidth = 7;
+  StatusItemMaxWidth = 280;
+var
+  Texts: TStringList;
+  Items: array of TTyStatusItem;
+  Index: Integer;
+  Panel: TTyStatusPanel;
+  Shown: string;
+
+  procedure Take(AItem: TTyStatusItem);
+  var
+    Value: string;
+  begin
+    Value := StatusItemText(AItem);
+    if Value = '' then
+      Exit;
+    SetLength(Items, Length(Items) + 1);
+    Items[High(Items)] := AItem;
+    Texts.Add(Value);
+  end;
+
+  function WidthFor(const AText: string): Integer;
+  begin
+    Result := UTF8Length(AText) * StatusItemCharWidth + StatusItemPadding;
+    if Result > StatusItemMaxWidth then
+      Result := StatusItemMaxWidth;
+  end;
+
+var
+  Item: TTyStatusItem;
+  LeftCount: Integer;
+  Same: Boolean;
+begin
+  Texts := TStringList.Create;
+  try
+    Items := nil;
+    for Item in LeftItems do
+      Take(Item);
+    LeftCount := Length(Items);
+    for Item in RightItems do
+      Take(Item);
+    Same := (Length(Items) = Length(FStatusPanelItems)) and
+      (FStatusBar.Panels.Count = Length(Items) + 1);
+    if Same then
+      for Index := 0 to High(Items) do
+        Same := Same and (Items[Index] = FStatusPanelItems[Index]);
+    if not Same then
+    begin
+      FStatusBar.Panels.Clear;
+      for Index := 0 to Length(Items) do
+        FStatusBar.Panels.Add;
+      FStatusPanelItems := Copy(Items);
+    end;
+    for Index := 0 to High(Items) do
+    begin
+      if Index < LeftCount then
+        Panel := FStatusBar.Panels[Index]
+      else
+        Panel := FStatusBar.Panels[Index + 1];
+      Shown := Texts[Index];
+      if Panel.Text <> Shown then
+        Panel.Text := Shown;
+      if Panel.Width <> WidthFor(Shown) then
+        Panel.Width := WidthFor(Shown);
+    end;
+    Panel := FStatusBar.Panels[LeftCount];
+    Panel.Text := '';
+    Panel.Width := 0;
+  finally
+    Texts.Free;
+  end;
 end;
 
 function TMainForm.StageRunOperationForTest(const AContext: string): string;

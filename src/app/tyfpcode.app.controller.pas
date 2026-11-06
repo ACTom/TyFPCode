@@ -146,6 +146,9 @@ const
 
 type
   TAppOperationState = (aosIdle, aosBuilding, aosRunning, aosStopping);
+  TTyStatusItem = (siBranch, siProblems, siOperations, siBuildContext,
+    siLaunch, siToolchain, siCaret, siEncoding, siLineEnding, siLanguage,
+    siVersion);
 
   TTyBuildHookPhase = (bhpNone, bhpPreBuild, bhpPostBuild, bhpPreLaunch,
     bhpPostRun, bhpPreDeploy, bhpPostDeploy);
@@ -348,6 +351,7 @@ type
       out AIndex: Integer): Boolean;
     function FindHelpSessionIndex(ASession: TTyHelpSession): Integer;
     function GetStatusText: string;
+    function ToolchainStatusText: string;
     function GetTaskRun(AIndex: Integer): TTyTaskRun;
     function GetTaskRunCount: Integer;
     function GetExecutionTargetCount: Integer;
@@ -695,6 +699,7 @@ type
     property OperationState: TAppOperationState read FOperationState;
     property Project: TTyProject read FProject;
     property StatusText: string read GetStatusText;
+    function StatusItemText(AItem: TTyStatusItem): string;
     procedure ToolchainDiscoveryFinished(AFound: Boolean);
     property ToolchainVersion: string read FToolchainVersion;
     property TerminalCount: Integer read GetTerminalCount;
@@ -739,6 +744,19 @@ uses
 const
   ControllerShutdownPollMs = 10;
   StatusFieldSeparator = '  |  ';
+  StatusItemSeparator = ' · ';
+
+resourcestring
+  StatusBranchSyncFormat = '%s ↑%d ↓%d';
+  StatusEncodingUtf8 = 'UTF-8';
+  StatusEncodingUtf8Bom = 'UTF-8 with BOM';
+  StatusLineEndingMixed = 'Mixed';
+  StatusLanguagePascal = 'Pascal';
+  StatusLanguageForm = 'Lazarus Form';
+  StatusLanguageProject = 'Lazarus Project';
+  StatusLanguagePlainText = 'Plain Text';
+
+const
   UnitOutputFolderName = 'lib';
   DocLookupPrefix = 'documented in ';
 
@@ -1574,6 +1592,88 @@ begin
     ' - ' + AToolchain.Executable;
 end;
 
+function TAppController.ToolchainStatusText: string;
+begin
+  if FToolchainVersion <> '' then
+    Result := 'FPC ' + FToolchainVersion
+  else if FToolchainSettled then
+    Result := 'FPC not found'
+  else
+    Result := 'Checking FPC';
+end;
+
+function TAppController.StatusItemText(AItem: TTyStatusItem): string;
+var
+  Extension: string;
+begin
+  Result := '';
+  case AItem of
+    siBranch:
+      if FRepositoryBranch <> '' then
+      begin
+        Result := FRepositoryBranch;
+        if (FRepositoryAhead > 0) or (FRepositoryBehind > 0) then
+          Result := Format(StatusBranchSyncFormat,
+            [FRepositoryBranch, FRepositoryAhead, FRepositoryBehind]);
+      end;
+    siOperations:
+      if FOperationState <> aosIdle then
+        Result := OperationName(FOperationState);
+    siBuildContext:
+      if Assigned(FProject) then
+      begin
+        if FActiveConfiguration <> '' then
+          Result := FProject.Title + StatusItemSeparator + FActiveConfiguration
+        else
+          Result := FProject.Title + StatusItemSeparator +
+            FProject.DefaultBuildModeName;
+        if FActiveTarget.HasDetails then
+          Result := Result + StatusItemSeparator + FActiveTarget.TargetCpu +
+            '-' + FActiveTarget.TargetOs;
+      end;
+    siLaunch:
+      if FStartupProjectPath <> '' then
+      begin
+        Result := ExtractFileName(FStartupProjectPath);
+        if FActiveProfileName <> '' then
+          Result := Result + StatusItemSeparator + FActiveProfileName;
+      end;
+    siToolchain:
+      Result := ToolchainStatusText;
+    siEncoding:
+      if Assigned(FStore.Active) then
+        case FStore.Active.Encoding of
+          teUtf8: Result := StatusEncodingUtf8;
+          teUtf8Bom: Result := StatusEncodingUtf8Bom;
+        end;
+    siLineEnding:
+      if Assigned(FStore.Active) then
+        case FStore.Active.LineEnding of
+          tleLf: Result := 'LF';
+          tleCrLf: Result := 'CRLF';
+          tleCr: Result := 'CR';
+          tleMixed: Result := StatusLineEndingMixed;
+        end;
+    siLanguage:
+      if Assigned(FStore.Active) then
+      begin
+        Extension := LowerCase(ExtractFileExt(FStore.Active.Path));
+        if (Extension = '.pas') or (Extension = '.pp') or
+          (Extension = '.lpr') or (Extension = '.inc') or (Extension = '.dpr') then
+          Result := StatusLanguagePascal
+        else if Extension = '.lfm' then
+          Result := StatusLanguageForm
+        else if (Extension = '.lpi') or (Extension = '.lpk') or
+          (Extension = '.lpg') then
+          Result := StatusLanguageProject
+        else
+          Result := StatusLanguagePlainText;
+      end;
+    siVersion:
+      Result := 'TyFPCode ' + FProductVersion;
+  end;
+end;
+
 function TAppController.GetStatusText: string;
 var
   ConfigurationName, DocumentField, ToolchainField: string;
@@ -1586,12 +1686,7 @@ begin
   end
   else
     DocumentField := 'No file open';
-  if FToolchainVersion <> '' then
-    ToolchainField := 'FPC ' + FToolchainVersion
-  else if FToolchainSettled then
-    ToolchainField := 'FPC not found'
-  else
-    ToolchainField := 'Checking FPC';
+  ToolchainField := ToolchainStatusText;
   if FToolchains.BoundToolchainId <> '' then
     ToolchainField := ToolchainField + ' (' + FToolchains.BoundToolchainId +
       ')';
