@@ -7,6 +7,7 @@ object TyWelcomeFrame: TTyWelcomeFrame
   ClientWidth = 640
   TabOrder = 0
   object WelcomeBody: TTyScrollBox
+    StyleClass = 'plain'
     Left = 0
     Height = 480
     Top = 0
@@ -15,6 +16,7 @@ object TyWelcomeFrame: TTyWelcomeFrame
     TabOrder = 0
     OnResize = WelcomeBodyResize
     object ContentPanel: TTyPanel
+      StyleClass = 'plain'
       Left = 24
       Height = 400
       Top = 32
@@ -32,6 +34,7 @@ object TyWelcomeFrame: TTyWelcomeFrame
         OnChangeBounds = SectionResize
       end
       object LeftColumn: TTyPanel
+        StyleClass = 'plain'
         Left = 0
         Height = 300
         Top = 76
@@ -61,6 +64,7 @@ object TyWelcomeFrame: TTyWelcomeFrame
         end
       end
       object RightColumn: TTyPanel
+        StyleClass = 'plain'
         Left = 312
         Height = 300
         Top = 76

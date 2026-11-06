@@ -11,7 +11,7 @@ uses
   tyfpcode.app.startcenter, tyfpcode.ui.welcomeframe, Menus, ATSynEdit,
   tyControls.Segmented, tyControls.Breadcrumb, tyControls.GlyphButtons,
   tyControls.HtmlLabel, tyControls.Card, tyfpcode.core.capability,
-  tyfpcode.ui.theme,
+  tyfpcode.ui.theme, tyControls.Base,
   test_support, test_mainform_support, test_controller;
 
 type
@@ -60,6 +60,7 @@ type
     procedure SwitchingTheThemeRecoloursWelcome;
     procedure AForeignLinkDoesNothing;
     procedure ColumnsHoldTheirSectionsAfterAResize;
+    procedure WelcomeContainersDrawNoFrame;
     procedure ViewWelcomeReopensIt;
     procedure OpeningTheActiveFileFromWelcomeShowsIt;
     procedure NavigatingUnderWelcomeShowsTheFile;
@@ -78,6 +79,9 @@ type
   end;
 
 implementation
+
+type
+  TTyStyleAccess = class(TTyCustomControl);
 
 procedure TMainFormEditorTabsTests.SetUp;
 begin
@@ -453,6 +457,25 @@ begin
     IntToStr(Right.Height) + ' < ' + IntToStr(Toolchain.Height +
     WelcomeLabel('ShortcutsLabel').Height),
     Right.Height >= Toolchain.Height + WelcomeLabel('ShortcutsLabel').Height);
+end;
+
+procedure TMainFormEditorTabsTests.WelcomeContainersDrawNoFrame;
+const
+  Names: array[0..3] of string = ('WelcomeBody', 'ContentPanel', 'LeftColumn',
+    'RightColumn');
+var
+  Index: Integer;
+  Container: TTyCustomControl;
+begin
+  for Index := 0 to High(Names) do
+  begin
+    Container := FForm.WelcomeFrame.FindComponent(Names[Index]) as TTyCustomControl;
+    AssertNotNull(Names[Index] + ' exists', Container);
+    AssertEquals(Names[Index] + ' draws no frame', 0,
+      TTyStyleAccess(Container).CurrentStyle.BorderWidth);
+    AssertEquals(Names[Index] + ' adds no padding', 0,
+      TTyStyleAccess(Container).CurrentStyle.Padding.Left);
+  end;
 end;
 
 procedure TMainFormEditorTabsTests.AForeignLinkDoesNothing;
