@@ -26,6 +26,8 @@ rebuilt first: [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-1
 approved with SCR-11 on 2026-11-06. Phase 1 (theme and shell) is accepted
 ([`workbench-shell-phase-1.md`](../acceptance/workbench-shell-phase-1.md)); its plan is
 [`2026-11-06-tyfpcode-workbench-shell-phase-1.md`](../plans/2026-11-06-tyfpcode-workbench-shell-phase-1.md).
+Phase 2 (the editor area) is planned in
+[`2026-11-06-tyfpcode-workbench-shell-phase-2.md`](../plans/2026-11-06-tyfpcode-workbench-shell-phase-2.md).
 Stage 2 resumes when the four phases have merged.
 
 | Stage | Ends when | Judged by |
