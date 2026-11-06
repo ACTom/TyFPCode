@@ -28,6 +28,11 @@ type
     procedure NumbersInEveryBase;
     procedure NonAsciiTextKeepsCharacterIndices;
     procedure AnEmptyLineKeepsItsState;
+    procedure BracesNestAsInObjFpc;
+    procedure NestingCarriesOverLines;
+    procedure ParenCommentsNestToo;
+    procedure OneKindDoesNotNestInTheOther;
+    procedure DelphiModeDoesNotNest;
   end;
 
 implementation
@@ -197,6 +202,68 @@ begin
   Tokens := Lex('', State, After);
   AssertEquals('an empty line has no tokens', 0, Length(Tokens));
   AssertEquals('and passes its state on', State, After);
+end;
+
+procedure TPascalLexerTests.BracesNestAsInObjFpc;
+var
+  State: Integer;
+  Tokens: TTyTokens;
+begin
+  Tokens := Lex('{ a { b } c } x', 0, State);
+  AssertTrue('the text after the inner brace is still comment',
+    KindAt(Tokens, 11) = tkComment);
+  AssertTrue('code follows the outer brace', KindAt(Tokens, 15) = tkIdentifier);
+  AssertEquals('and the line ends in code', 0, State);
+end;
+
+procedure TPascalLexerTests.NestingCarriesOverLines;
+var
+  State, After: Integer;
+  Tokens: TTyTokens;
+begin
+  Lex('{ a { b', 0, State);
+  Tokens := Lex('} c } x', State, After);
+  AssertTrue('one brace closes only the inner comment',
+    KindAt(Tokens, 3) = tkComment);
+  AssertTrue('the second closes the outer', KindAt(Tokens, 7) = tkIdentifier);
+  AssertEquals('back to code', 0, After);
+end;
+
+procedure TPascalLexerTests.ParenCommentsNestToo;
+var
+  State: Integer;
+  Tokens: TTyTokens;
+begin
+  Tokens := Lex('(* a (* b *) c *) x', 0, State);
+  AssertTrue('the inner star-paren closes only the inner comment',
+    KindAt(Tokens, 14) = tkComment);
+  AssertTrue('code follows the outer', KindAt(Tokens, 19) = tkIdentifier);
+  AssertEquals('and the line ends in code', 0, State);
+end;
+
+procedure TPascalLexerTests.OneKindDoesNotNestInTheOther;
+var
+  State: Integer;
+  Tokens: TTyTokens;
+begin
+  Tokens := Lex('{ a (* b } x', 0, State);
+  AssertTrue('a star-paren inside braces opens nothing',
+    KindAt(Tokens, 12) = tkIdentifier);
+  AssertEquals('so the line ends in code', 0, State);
+end;
+
+procedure TPascalLexerTests.DelphiModeDoesNotNest;
+var
+  State, After, Last: Integer;
+  Tokens: TTyTokens;
+begin
+  Lex('{$mode delphi}', 0, State);
+  Tokens := Lex('{ a { b } c', State, After);
+  AssertTrue('in Delphi mode the first brace closes the comment',
+    KindAt(Tokens, 11) = tkIdentifier);
+  Lex('{$MODE ObjFPC}', After, State);
+  Lex('{ a { b } c', State, Last);
+  AssertTrue('ObjFPC mode nests again', Last <> State);
 end;
 
 initialization

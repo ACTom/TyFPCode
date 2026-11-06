@@ -25,6 +25,9 @@ const
   PascalStateParenComment = 2;
   PascalStateBraceDirective = 3;
   PascalStateParenDirective = 4;
+  PascalStateKindMask = 7;
+  PascalStateFlatComments = 8;
+  PascalStateDepthShift = 4;
 
   PascalKeywordText = ' abstract and array as asm begin case class const ' +
     'constructor destructor dispinterface div do downto else end except ' +
@@ -35,6 +38,29 @@ const
     'raise record reintroduce repeat resourcestring set shl shr specialize ' +
     'static strict then threadvar to try type unit until uses var virtual ' +
     'while with xor ';
+
+procedure ApplyModeDirective(const ADirective: UnicodeString;
+  var AFlat: Boolean);
+var
+  Text, Word: string;
+  Index: Integer;
+begin
+  Text := LowerCase(UTF8Encode(ADirective));
+  if (Copy(Text, 1, 6) <> '{$mode') and (Copy(Text, 1, 7) <> '(*$mode') then
+    Exit;
+  Index := System.Pos('mode', Text) + 4;
+  if (Index <= Length(Text)) and (Text[Index] in ['a'..'z']) then
+    Exit;
+  while (Index <= Length(Text)) and (Text[Index] = ' ') do
+    Inc(Index);
+  Word := '';
+  while (Index <= Length(Text)) and (Text[Index] in ['a'..'z', '0'..'9', '_']) do
+  begin
+    Word := Word + Text[Index];
+    Inc(Index);
+  end;
+  AFlat := (Word <> 'objfpc') and (Word <> 'fpc');
+end;
 
 function IsPascalKeyword(const AWord: UnicodeString): Boolean;
 begin
@@ -52,7 +78,8 @@ function TTyPascalLexer.Tokenize(const ALine: UnicodeString; AStateIn: Integer;
 var
   Builder: TTyTokenBuilder;
   Len, Pos, Start: Integer;
-  State: Integer;
+  State, Depth: Integer;
+  Flat: Boolean;
 
   function At(AIndex: Integer): WideChar;
   begin
@@ -62,30 +89,73 @@ var
       Result := #0;
   end;
 
-  procedure ReadUntilBrace(AKind: TTyTokenKind);
+  procedure FinishDirective;
+  begin
+    ApplyModeDirective(Copy(ALine, Start, Pos - Start), Flat);
+  end;
+
+  procedure ReadBrace(AKind: TTyTokenKind; ASkip: Integer);
+  var
+    Nests: Boolean;
   begin
     Start := Pos;
-    while (Pos <= Len) and (ALine[Pos] <> '}') do
+    Inc(Pos, ASkip);
+    Nests := (AKind = tkComment) and not Flat;
+    while Pos <= Len do
+    begin
+      if Nests and (ALine[Pos] = '{') then
+        Inc(Depth)
+      else if ALine[Pos] = '}' then
+      begin
+        if Depth = 0 then
+          Break;
+        Dec(Depth);
+      end;
       Inc(Pos);
+    end;
     if Pos <= Len then
     begin
       Inc(Pos);
       State := PascalStateCode;
     end;
     Builder.Add(AKind, Start, Pos - Start);
+    if (State = PascalStateCode) and (AKind = tkDirective) then
+      FinishDirective;
   end;
 
-  procedure ReadUntilStarParen(AKind: TTyTokenKind);
+  procedure ReadStarParen(AKind: TTyTokenKind; ASkip: Integer);
+  var
+    Nests: Boolean;
   begin
     Start := Pos;
-    while (Pos <= Len) and not ((ALine[Pos] = '*') and (At(Pos + 1) = ')')) do
+    Inc(Pos, ASkip);
+    Nests := (AKind = tkComment) and not Flat;
+    while Pos <= Len do
+    begin
+      if Nests and (ALine[Pos] = '(') and (At(Pos + 1) = '*') then
+      begin
+        Inc(Depth);
+        Inc(Pos, 2);
+        Continue;
+      end;
+      if (ALine[Pos] = '*') and (At(Pos + 1) = ')') then
+      begin
+        if Depth = 0 then
+          Break;
+        Dec(Depth);
+        Inc(Pos, 2);
+        Continue;
+      end;
       Inc(Pos);
+    end;
     if Pos <= Len then
     begin
       Inc(Pos, 2);
       State := PascalStateCode;
     end;
     Builder.Add(AKind, Start, Pos - Start);
+    if (State = PascalStateCode) and (AKind = tkDirective) then
+      FinishDirective;
   end;
 
   procedure ReadString;
@@ -189,12 +259,14 @@ begin
   Builder := Default(TTyTokenBuilder);
   Len := Length(ALine);
   Pos := 1;
-  State := AStateIn;
+  State := AStateIn and PascalStateKindMask;
+  Flat := (AStateIn and PascalStateFlatComments) <> 0;
+  Depth := AStateIn shr PascalStateDepthShift;
   case State of
-    PascalStateBraceComment: ReadUntilBrace(tkComment);
-    PascalStateBraceDirective: ReadUntilBrace(tkDirective);
-    PascalStateParenComment: ReadUntilStarParen(tkComment);
-    PascalStateParenDirective: ReadUntilStarParen(tkDirective);
+    PascalStateBraceComment: ReadBrace(tkComment, 0);
+    PascalStateBraceDirective: ReadBrace(tkDirective, 0);
+    PascalStateParenComment: ReadStarParen(tkComment, 0);
+    PascalStateParenDirective: ReadStarParen(tkDirective, 0);
   end;
   while Pos <= Len do
   begin
@@ -212,49 +284,30 @@ begin
     end
     else if ALine[Pos] = '{' then
     begin
+      Depth := 0;
       if At(Pos + 1) = '$' then
       begin
         State := PascalStateBraceDirective;
-        ReadUntilBrace(tkDirective);
+        ReadBrace(tkDirective, 1);
       end
       else
       begin
         State := PascalStateBraceComment;
-        ReadUntilBrace(tkComment);
+        ReadBrace(tkComment, 1);
       end;
     end
     else if (ALine[Pos] = '(') and (At(Pos + 1) = '*') then
     begin
-      Inc(Pos, 2);
-      if At(Pos) = '$' then
+      Depth := 0;
+      if At(Pos + 2) = '$' then
       begin
         State := PascalStateParenDirective;
-        Dec(Pos, 2);
-        Start := Pos;
-        Inc(Pos, 2);
-        while (Pos <= Len) and not ((ALine[Pos] = '*') and (At(Pos + 1) = ')')) do
-          Inc(Pos);
-        if Pos <= Len then
-        begin
-          Inc(Pos, 2);
-          State := PascalStateCode;
-        end;
-        Builder.Add(tkDirective, Start, Pos - Start);
+        ReadStarParen(tkDirective, 2);
       end
       else
       begin
         State := PascalStateParenComment;
-        Dec(Pos, 2);
-        Start := Pos;
-        Inc(Pos, 2);
-        while (Pos <= Len) and not ((ALine[Pos] = '*') and (At(Pos + 1) = ')')) do
-          Inc(Pos);
-        if Pos <= Len then
-        begin
-          Inc(Pos, 2);
-          State := PascalStateCode;
-        end;
-        Builder.Add(tkComment, Start, Pos - Start);
+        ReadStarParen(tkComment, 2);
       end;
     end
     else if (ALine[Pos] = '''') or ((ALine[Pos] = '#') and
@@ -293,7 +346,10 @@ begin
       Builder.Add(tkText, Start, 1);
     end;
   end;
-  AStateOut := State;
+  if State = PascalStateCode then
+    Depth := 0;
+  AStateOut := State or (Ord(Flat) * PascalStateFlatComments) or
+    (Depth shl PascalStateDepthShift);
   Result := Builder.Done;
 end;
 
