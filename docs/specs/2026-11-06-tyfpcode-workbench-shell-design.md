@@ -158,7 +158,7 @@ read-only, changed on disk. Selecting a tab asks its kind to show itself in the 
 | --- | --- | --- | --- |
 | Code | a Pascal or text Document | the three shared `TATSynEdit` hosts, unchanged | yes |
 | Module | a `.pas` with its `.lfm`: Code, Design, LFM | the Code kind plus the Designer view | the switcher with Code and LFM; Design joins in Stage 3 |
-| Welcome | recent work, open, create, toolchain health, recovery | `TTyCard`, `TTyLinkLabel`, `TTyEmpty` | yes |
+| Welcome | recent work, open, create, toolchain health, shortcuts | an HTML page, shown in `TTyHtmlLabel`s until the HTML kind has a viewer | yes |
 | Settings, Keybindings | searchable settings Documents (spec §24.11) | `TTyPropertyGrid` or lists | the kind; content later |
 | Merge | a three-way merge | existing merge view | moved from the panel |
 | Rich text | a rich document | `TTyRichMemo` when TyControls adds it | the kind only |
@@ -179,6 +179,15 @@ edits or pins it (spec §24.6). Tabs close with a button or middle click, reorde
 menu: Close, Close Others, Close to the Right, Close Saved, Pin, Copy Path, Reveal in Explorer.
 
 The Welcome tab opens when nothing else is open and can be closed; Help › Welcome reopens it.
+
+**Welcome is an HTML page, not a form of labels.** The customer ruled on 2026-11-06 that Welcome is the reason
+TyFPCode wants an HTML viewer, and that until one is chosen `TTyHtmlLabel` stands in. So the page is produced
+as HTML from the Start Center's model (version, recent files, capability reports, the toolchain), with
+colours from the theme, and the Welcome frame only shows it: a header, then Start and Recent on the left and
+Toolchain and Shortcuts on the right, as VS Code lays out its own. `TTyHtmlLabel` draws inline markup only
+(bold, italic, colour, size, links, line breaks), so each section is one label and the frame does the columns.
+When the HTML kind gets a viewer, the same producer feeds it one document and the frame's columns go. Links
+use `tyfpcode:` addresses and act on the next poll tick, never inside their own click.
 
 ### Panel
 
@@ -238,7 +247,10 @@ in the panel, something transient is an overlay.
 - **Syntax colour.** Our own line lexers, one per file format, chosen by extension and attached through
   ATSynEdit's highlight adapter; no new dependency. The customer ruled on 2026-11-06 that the common formats
   are coloured, not only Pascal: Pascal, Lazarus forms, XML (the Lazarus project files among them), JSON,
-  INI, Markdown, gettext catalogs, shell, batch and PowerShell. Others stay plain until asked for. Semantic
+  INI, Markdown, gettext catalogs, shell, batch and PowerShell; and on 2026-11-06 again, the web formats too:
+  CSS (TyControls' `.tycss` among them), JavaScript and TypeScript, and HTML with the CSS and JavaScript it
+  embeds; with YAML, SQL, C and C++, diff and patch, and `Makefile.fpc` and TOML as INI. Others stay plain
+  until asked for. Semantic
   colour from the language worker can later sit on top of Pascal's.
 
 The theme files ship inside the executable as project resources (the `.lpi` resource list), so a plain
