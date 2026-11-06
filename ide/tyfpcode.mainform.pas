@@ -7,7 +7,7 @@ interface
 uses
   Classes, Forms, Controls, ExtCtrls, StdCtrls, Graphics, Menus, LCLType,
   tyControls.Form, tyControls.Panel, tyControls.Button, tyControls.GlyphButtons,
-  tyControls.Menu,
+  tyControls.Menu, tyControls.Edit, tyControls.ComboBox, tyControls.ListBox,
   tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
   tyControls.ToolWindows, tyControls.ToolWindows.Manager,
   tyControls.Icons.Lucide, tyControls.PageControl, tyControls.TabSheet,
@@ -88,7 +88,7 @@ type
     FTerminalPagesBusy: Boolean;
     FFindBar: TTyPanel;
     FFindColumn: Integer;
-    FFindEdit: TEdit;
+    FFindEdit: TTyEdit;
     FFindLine: Integer;
     FFindNeedle: string;
     FFindNextButton: TTyButton;
@@ -125,17 +125,17 @@ type
     FProblems: TTyProblemsProjection;
     FQuickFixes: TTyProblemQuickFixRegistry;
     FProblemsFilter: TCompilerDiagnosticSeverities;
-    FProblemsFilterCombo: TComboBox;
+    FProblemsFilterCombo: TTyComboBox;
     FProblemsProjectOnly: Boolean;
-    FProblemsScopeCombo: TComboBox;
+    FProblemsScopeCombo: TTyComboBox;
     FProblemsBuildContextOnly: Boolean;
-    FProblemsContextCombo: TComboBox;
+    FProblemsContextCombo: TTyComboBox;
     FProblemsProducerOnly: Boolean;
     FProblemsProducerName: string;
-    FProblemsProducerCombo: TComboBox;
+    FProblemsProducerCombo: TTyComboBox;
     FProblemsLifecycleOnly: Boolean;
     FProblemsLifecycleName: string;
-    FProblemsLifecycleCombo: TComboBox;
+    FProblemsLifecycleCombo: TTyComboBox;
     FProblemsHeader: TTyPanel;
     FProblemsMemo: TTyMemo;
     FMultilineAccumulator: TBoundedMultilineMatcher;
@@ -148,14 +148,14 @@ type
     FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
     FWorkspaceBar: TTyPanel;
-    FConfigCombo: TComboBox;
-    FStartupCombo: TComboBox;
-    FToolchainCombo: TComboBox;
-    FProfileCombo: TComboBox;
-    FProfileEdit: TEdit;
+    FConfigCombo: TTyComboBox;
+    FStartupCombo: TTyComboBox;
+    FToolchainCombo: TTyComboBox;
+    FProfileCombo: TTyComboBox;
+    FProfileEdit: TTyEdit;
     FRunProfileButton: TTyButton;
-    FTargetCpuEdit: TEdit;
-    FTargetOsEdit: TEdit;
+    FTargetCpuEdit: TTyEdit;
+    FTargetOsEdit: TTyEdit;
     FTargetButton: TTyButton;
     FRefreshingWorkspace: Boolean;
     FRenameActions: TTyPanel;
@@ -163,13 +163,13 @@ type
     FRenameButton: TTyButton;
     FRenameCancelButton: TTyButton;
     FRenameCommitButton: TTyButton;
-    FRenameEdit: TEdit;
+    FRenameEdit: TTyEdit;
     FRenameMemo: TTyMemo;
     FRenameRevision: QWord;
     FRenameView: TTyRenameView;
     FSearchBar: TTyPanel;
     FSearchButton: TTyButton;
-    FSearchEdit: TEdit;
+    FSearchEdit: TTyEdit;
     FSearchMemo: TTyMemo;
     FSearchView: TTySearchView;
     FLastSearchReport: TTyWorkspaceSearchReport;
@@ -177,11 +177,11 @@ type
     FOutlineView: TTyOutlineView;
     FCompletionDismiss: Boolean;
     FCompletionHost: TTyPanel;
-    FCompletionList: TListBox;
+    FCompletionList: TTyListBox;
     FCompletionPrefix: string;
     FSnippetCatalog: TTySnippetCatalog;
     FSnippetKeys: TTySnippetKeyAdapter;
-    FTerminalInput: TEdit;
+    FTerminalInput: TTyEdit;
     FTerminalMemo: TTyMemo;
     FTerminalSession: TTyTerminalSession;
     FTerminalTranscript: UTF8String;
@@ -191,11 +191,11 @@ type
     FTerminalTabs: TTyTerminalTabList;
     FTerminalNewButton: TTySpeedButton;
     FTerminalCloseButton: TTySpeedButton;
-    FTerminalRenameEdit: TEdit;
+    FTerminalRenameEdit: TTyEdit;
     FTerminalRenameButton: TTySpeedButton;
     FTasksHeader: TTyPanel;
     FTasksMemo: TTyMemo;
-    FTasksNameEdit: TEdit;
+    FTasksNameEdit: TTyEdit;
     FTasksRunButton: TTyButton;
     FTasksRerunButton: TTyButton;
     FTasksOutputButton: TTyButton;
@@ -224,7 +224,7 @@ type
     FMergeRenderedText: string;
     FMergeResultText: string;
     FMergeSessionRendered: TTyMergeSession;
-    FDeployTargetEdit: TEdit;
+    FDeployTargetEdit: TTyEdit;
     FDeployTargetButton: TTyButton;
     FTemplateHeader: TTyPanel;
     FExportPreviewButton: TTyButton;
@@ -304,13 +304,13 @@ type
     FCenterEngine: TTyCommandCenter;
     FCenterView: TTyCommandCenterView;
     FCenterHost: TTyPanel;
-    FCenterEdit: TEdit;
-    FCenterList: TListBox;
+    FCenterEdit: TTyEdit;
+    FCenterList: TTyListBox;
     FCenterItems: TTyCenterItems;
     FOperations: TTyOperationCenter;
     FOperationView: TTyOperationView;
     FOperationsHost: TTyPanel;
-    FOperationsList: TListBox;
+    FOperationsList: TTyListBox;
     FOperationsShown: TTyOperations;
     FNotifications: TTyNotificationCenter;
     FNotificationView: TTyNotificationView;
@@ -318,17 +318,17 @@ type
     FOpenOperationId: string;
     FOpenOperationKind: TAppOperationState;
     FNotificationsHost: TTyPanel;
-    FNotificationsList: TListBox;
+    FNotificationsList: TTyListBox;
     FNotificationsShown: TTyNotifications;
     FToasts: TTyToastCenter;
     FToastView: TTyToastView;
     FToastsHost: TTyPanel;
-    FToastsList: TListBox;
+    FToastsList: TTyListBox;
     FToastsShown: TTyToasts;
     FKeybindings: TTyKeybindingRegistry;
     FKeybindingView: TTyKeybindingView;
     FKeybindingsHost: TTyPanel;
-    FKeybindingsList: TListBox;
+    FKeybindingsList: TTyListBox;
     FLeftBar: TTyToolWindowBar;
     FRightBar: TTyToolWindowBar;
     FEditorHost: TTyPanel;
@@ -854,18 +854,18 @@ resourcestring
 type
   TTyListBoxCenterSurface = class(TInterfacedObject, ITyCommandCenterSurface)
   private
-    FList: TListBox;
+    FList: TTyListBox;
   public
-    constructor Create(AList: TListBox);
+    constructor Create(AList: TTyListBox);
     procedure ClearChoices;
     procedure AppendChoice(const AText: string);
   end;
 
   TTyListBoxOperationSurface = class(TInterfacedObject, ITyOperationSurface)
   private
-    FList: TListBox;
+    FList: TTyListBox;
   public
-    constructor Create(AList: TListBox);
+    constructor Create(AList: TTyListBox);
     procedure ClearChoices;
     procedure AppendChoice(const AText: string);
   end;
@@ -873,18 +873,18 @@ type
   TTyListBoxNotificationSurface = class(TInterfacedObject,
     ITyNotificationSurface)
   private
-    FList: TListBox;
+    FList: TTyListBox;
   public
-    constructor Create(AList: TListBox);
+    constructor Create(AList: TTyListBox);
     procedure ClearChoices;
     procedure AppendChoice(const AText: string);
   end;
 
   TTyListBoxToastSurface = class(TInterfacedObject, ITyToastSurface)
   private
-    FList: TListBox;
+    FList: TTyListBox;
   public
-    constructor Create(AList: TListBox);
+    constructor Create(AList: TTyListBox);
     procedure ClearChoices;
     procedure AppendChoice(const AText: string);
   end;
@@ -892,14 +892,14 @@ type
   TTyListBoxKeybindingSurface = class(TInterfacedObject,
     ITyKeybindingSurface)
   private
-    FList: TListBox;
+    FList: TTyListBox;
   public
-    constructor Create(AList: TListBox);
+    constructor Create(AList: TTyListBox);
     procedure ClearChoices;
     procedure AppendChoice(const AText: string);
   end;
 
-constructor TTyListBoxCenterSurface.Create(AList: TListBox);
+constructor TTyListBoxCenterSurface.Create(AList: TTyListBox);
 begin
   inherited Create;
   FList := AList;
@@ -915,7 +915,7 @@ begin
   FList.Items.Add(AText);
 end;
 
-constructor TTyListBoxOperationSurface.Create(AList: TListBox);
+constructor TTyListBoxOperationSurface.Create(AList: TTyListBox);
 begin
   inherited Create;
   FList := AList;
@@ -931,7 +931,7 @@ begin
   FList.Items.Add(AText);
 end;
 
-constructor TTyListBoxNotificationSurface.Create(AList: TListBox);
+constructor TTyListBoxNotificationSurface.Create(AList: TTyListBox);
 begin
   inherited Create;
   FList := AList;
@@ -947,7 +947,7 @@ begin
   FList.Items.Add(AText);
 end;
 
-constructor TTyListBoxToastSurface.Create(AList: TListBox);
+constructor TTyListBoxToastSurface.Create(AList: TTyListBox);
 begin
   inherited Create;
   FList := AList;
@@ -963,7 +963,7 @@ begin
   FList.Items.Add(AText);
 end;
 
-constructor TTyListBoxKeybindingSurface.Create(AList: TListBox);
+constructor TTyListBoxKeybindingSurface.Create(AList: TTyListBox);
 begin
   inherited Create;
   FList := AList;
@@ -1721,7 +1721,7 @@ begin
   FProblemsHeader.Caption := '';
   FProblemsHeader.Alignment := taLeftJustify;
 
-  FProblemsFilterCombo := TComboBox.Create(Self);
+  FProblemsFilterCombo := TTyComboBox.Create(Self);
   FProblemsFilterCombo.Name := 'ProblemsFilterCombo';
   FProblemsFilterCombo.Parent := FProblemsHeader;
   FProblemsFilterCombo.Align := alRight;
@@ -1733,7 +1733,7 @@ begin
   FProblemsFilterCombo.ItemIndex := 0;
   FProblemsFilterCombo.OnChange := @HandleProblemsFilterChange;
 
-  FProblemsScopeCombo := TComboBox.Create(Self);
+  FProblemsScopeCombo := TTyComboBox.Create(Self);
   FProblemsScopeCombo.Name := 'ProblemsScopeCombo';
   FProblemsScopeCombo.Parent := FProblemsHeader;
   FProblemsScopeCombo.Align := alRight;
@@ -1744,7 +1744,7 @@ begin
   FProblemsScopeCombo.ItemIndex := 0;
   FProblemsScopeCombo.OnChange := @HandleProblemsScopeChange;
 
-  FProblemsContextCombo := TComboBox.Create(Self);
+  FProblemsContextCombo := TTyComboBox.Create(Self);
   FProblemsContextCombo.Name := 'ProblemsContextCombo';
   FProblemsContextCombo.Parent := FProblemsHeader;
   FProblemsContextCombo.Align := alRight;
@@ -1755,7 +1755,7 @@ begin
   FProblemsContextCombo.ItemIndex := 0;
   FProblemsContextCombo.OnChange := @HandleProblemsContextChange;
 
-  FProblemsProducerCombo := TComboBox.Create(Self);
+  FProblemsProducerCombo := TTyComboBox.Create(Self);
   FProblemsProducerCombo.Name := 'ProblemsProducerCombo';
   FProblemsProducerCombo.Parent := FProblemsHeader;
   FProblemsProducerCombo.Align := alRight;
@@ -1766,7 +1766,7 @@ begin
   FProblemsProducerCombo.ItemIndex := 0;
   FProblemsProducerCombo.OnChange := @HandleProblemsProducerChange;
 
-  FProblemsLifecycleCombo := TComboBox.Create(Self);
+  FProblemsLifecycleCombo := TTyComboBox.Create(Self);
   FProblemsLifecycleCombo.Name := 'ProblemsLifecycleCombo';
   FProblemsLifecycleCombo.Parent := FProblemsHeader;
   FProblemsLifecycleCombo.Align := alRight;
@@ -1798,7 +1798,7 @@ begin
   FOutputSplitter.MinSize := 120;
 
 
-  FTerminalInput := TEdit.Create(Self);
+  FTerminalInput := TTyEdit.Create(Self);
   FTerminalInput.Name := 'TerminalInput';
   FTerminalInput.Text := '';
   FTerminalInput.Parent := Surface;
@@ -1823,7 +1823,7 @@ begin
   FTasksHeader.Caption := '';
   FTasksHeader.Alignment := taLeftJustify;
 
-  FTasksNameEdit := TEdit.Create(Self);
+  FTasksNameEdit := TTyEdit.Create(Self);
   FTasksNameEdit.Name := 'TasksNameEdit';
   FTasksNameEdit.Text := '';
   FTasksNameEdit.Parent := Surface;
@@ -1962,7 +1962,7 @@ begin
   FMergeMemo.WordWrap := False;
   FMergeMemo.ScrollBars := ssAutoBoth;
 
-  FDeployTargetEdit := TEdit.Create(Self);
+  FDeployTargetEdit := TTyEdit.Create(Self);
   FDeployTargetEdit.Name := 'DeployTargetEdit';
   FDeployTargetEdit.Text := '';
   FDeployTargetEdit.Parent := Surface;
@@ -2046,35 +2046,35 @@ begin
   FWorkspaceBar.Align := alTop;
   FWorkspaceBar.Height := 92;
 
-  FConfigCombo := TComboBox.Create(Self);
+  FConfigCombo := TTyComboBox.Create(Self);
   FConfigCombo.Name := 'ConfigCombo';
   FConfigCombo.Parent := FWorkspaceBar;
   FConfigCombo.SetBounds(8, 4, 140, 24);
   FConfigCombo.Style := csDropDownList;
   FConfigCombo.OnChange := @HandleConfigChange;
 
-  FStartupCombo := TComboBox.Create(Self);
+  FStartupCombo := TTyComboBox.Create(Self);
   FStartupCombo.Name := 'StartupCombo';
   FStartupCombo.Parent := FWorkspaceBar;
   FStartupCombo.SetBounds(152, 4, 140, 24);
   FStartupCombo.Style := csDropDownList;
   FStartupCombo.OnChange := @HandleStartupChange;
 
-  FToolchainCombo := TComboBox.Create(Self);
+  FToolchainCombo := TTyComboBox.Create(Self);
   FToolchainCombo.Name := 'ToolchainCombo';
   FToolchainCombo.Parent := FWorkspaceBar;
   FToolchainCombo.SetBounds(296, 4, 140, 24);
   FToolchainCombo.Style := csDropDownList;
   FToolchainCombo.OnChange := @HandleToolchainChange;
 
-  FProfileCombo := TComboBox.Create(Self);
+  FProfileCombo := TTyComboBox.Create(Self);
   FProfileCombo.Name := 'ProfileCombo';
   FProfileCombo.Parent := FWorkspaceBar;
   FProfileCombo.SetBounds(296, 32, 140, 24);
   FProfileCombo.Style := csDropDownList;
   FProfileCombo.OnChange := @HandleProfileChange;
 
-  FProfileEdit := TEdit.Create(Self);
+  FProfileEdit := TTyEdit.Create(Self);
   FProfileEdit.Name := 'ProfileEdit';
   FProfileEdit.Text := '';
   FProfileEdit.Parent := FWorkspaceBar;
@@ -2086,13 +2086,13 @@ begin
   FRunProfileButton.Parent := FWorkspaceBar;
   FRunProfileButton.SetBounds(152, 31, 80, 26);
 
-  FTargetCpuEdit := TEdit.Create(Self);
+  FTargetCpuEdit := TTyEdit.Create(Self);
   FTargetCpuEdit.Name := 'TargetCpuEdit';
   FTargetCpuEdit.Text := '';
   FTargetCpuEdit.Parent := FWorkspaceBar;
   FTargetCpuEdit.SetBounds(8, 60, 64, 24);
 
-  FTargetOsEdit := TEdit.Create(Self);
+  FTargetOsEdit := TTyEdit.Create(Self);
   FTargetOsEdit.Name := 'TargetOsEdit';
   FTargetOsEdit.Text := '';
   FTargetOsEdit.Parent := FWorkspaceBar;
@@ -2132,7 +2132,7 @@ begin
   FSearchBar.Height := 32;
   FSearchBar.Align := alTop;
 
-  FSearchEdit := TEdit.Create(Self);
+  FSearchEdit := TTyEdit.Create(Self);
   FSearchEdit.Name := 'SearchEdit';
   FSearchEdit.Text := '';
   FSearchEdit.Parent := FSearchBar;
@@ -2163,7 +2163,7 @@ begin
   FRenameBar.Height := 32;
   FRenameBar.Align := alTop;
 
-  FRenameEdit := TEdit.Create(Self);
+  FRenameEdit := TTyEdit.Create(Self);
   FRenameEdit.Name := 'RenameEdit';
   FRenameEdit.Text := '';
   FRenameEdit.Parent := FRenameBar;
@@ -2375,7 +2375,7 @@ begin
   FFindBar.Align := alTop;
   FFindBar.Visible := False;
 
-  FFindEdit := TEdit.Create(Self);
+  FFindEdit := TTyEdit.Create(Self);
   FFindEdit.Name := 'FindEdit';
   FFindEdit.Text := '';
   FFindEdit.Parent := FFindBar;
@@ -2476,7 +2476,7 @@ begin
   FCompletionHost.Height := 160;
   FCompletionHost.Visible := False;
 
-  FCompletionList := TListBox.Create(Self);
+  FCompletionList := TTyListBox.Create(Self);
   FCompletionList.Name := 'CompletionList';
   FCompletionList.Parent := FCompletionHost;
   FCompletionList.Align := alClient;
@@ -2490,7 +2490,7 @@ begin
   FCenterHost.Height := 280;
   FCenterHost.Visible := False;
 
-  FCenterEdit := TEdit.Create(Self);
+  FCenterEdit := TTyEdit.Create(Self);
   FCenterEdit.Name := 'CommandCenterEdit';
   FCenterEdit.Caption := '';
   FCenterEdit.Parent := FCenterHost;
@@ -2498,7 +2498,7 @@ begin
   FCenterEdit.OnChange := @HandleCenterEditChange;
   FCenterEdit.OnKeyDown := @HandleCenterKey;
 
-  FCenterList := TListBox.Create(Self);
+  FCenterList := TTyListBox.Create(Self);
   FCenterList.Name := 'CommandCenterList';
   FCenterList.Caption := '';
   FCenterList.Parent := FCenterHost;
@@ -2521,7 +2521,7 @@ begin
   FOperationsHost.Height := 280;
   FOperationsHost.Visible := False;
 
-  FOperationsList := TListBox.Create(Self);
+  FOperationsList := TTyListBox.Create(Self);
   FOperationsList.Name := 'OperationsList';
   FOperationsList.Caption := '';
   FOperationsList.Parent := FOperationsHost;
@@ -2542,7 +2542,7 @@ begin
   FNotificationsHost.Height := 280;
   FNotificationsHost.Visible := False;
 
-  FNotificationsList := TListBox.Create(Self);
+  FNotificationsList := TTyListBox.Create(Self);
   FNotificationsList.Name := 'NotificationsList';
   FNotificationsList.Caption := '';
   FNotificationsList.Parent := FNotificationsHost;
@@ -2566,7 +2566,7 @@ begin
   FToastsHost.Height := 120;
   FToastsHost.Visible := False;
 
-  FToastsList := TListBox.Create(Self);
+  FToastsList := TTyListBox.Create(Self);
   FToastsList.Name := 'ToastsList';
   FToastsList.Caption := '';
   FToastsList.Parent := FToastsHost;
@@ -2585,7 +2585,7 @@ begin
   FKeybindingsHost.Height := 280;
   FKeybindingsHost.Visible := False;
 
-  FKeybindingsList := TListBox.Create(Self);
+  FKeybindingsList := TTyListBox.Create(Self);
   FKeybindingsList.Name := 'KeybindingsList';
   FKeybindingsList.Caption := '';
   FKeybindingsList.Parent := FKeybindingsHost;
@@ -2857,7 +2857,7 @@ begin
   FTerminalCloseButton.Constraints.MinWidth := 24;
   FTerminalCloseButton.Constraints.MinHeight := 22;
   FTerminalCloseButton.OnClick := @HandleTerminalCloseTabClick;
-  FTerminalRenameEdit := TEdit.Create(Self);
+  FTerminalRenameEdit := TTyEdit.Create(Self);
   FTerminalRenameEdit.Name := 'TerminalRenameEdit';
   FTerminalRenameEdit.Text := '';
   FTerminalRenameEdit.Parent := ActionsHost;

@@ -192,3 +192,26 @@ function Get-TyFPCodeApplicationProject {
         'worker/cli/tyfpcode.cli.lpi'
     )
 }
+
+function Find-TyFPCodeNativeControl {
+    param(
+        [Parameter(Mandatory)] [string[]] $Roots
+    )
+
+    $nativeNames = 'TEdit|TComboBox|TListBox|TMemo|TButton|TBitBtn|TSpeedButton|TPanel|TLabel|TImage|TCheckBox|TRadioButton|TSplitter|TPageControl|TTabSheet|TTreeView|TListView|TStatusBar|TToolBar|TScrollBox|TGroupBox|TProgressBar|TShape|TBevel'
+    $findings = @()
+    foreach ($sourceFile in (Get-ChildItem -LiteralPath $Roots -Recurse -File | Where-Object { $_.Extension -in @('.pas', '.lpr', '.lfm') })) {
+        $text = Get-Content -Raw -LiteralPath $sourceFile.FullName
+        if ($sourceFile.Extension -eq '.lfm') {
+            $pattern = "(?m)^\s*(object|inherited)\s+\w+\s*:\s*($nativeNames)\b"
+        }
+        else {
+            $text = $text -replace "'(''|[^'])*'", ''
+            $pattern = "\b($nativeNames)\b"
+        }
+        foreach ($match in [regex]::Matches($text, $pattern)) {
+            $findings += "$($sourceFile.FullName): $($match.Value.Trim())"
+        }
+    }
+    return $findings
+}

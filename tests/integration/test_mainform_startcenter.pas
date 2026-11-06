@@ -5,6 +5,7 @@ unit test_mainform_startcenter;
 interface
 
 uses
+  tyControls.Edit, tyControls.ComboBox,
   Classes, SysUtils, Controls, Graphics, StdCtrls, Menus, fpcunit, testregistry,
   ATSynEdit, tyControls.Memo, tyControls.PageControl,
   tyfpcode.app.controller, tyfpcode.core.buildcontext, tyfpcode.core.settings, tyfpcode.mainform,
@@ -488,12 +489,12 @@ end;
 
 procedure TMainFormStartCenterTests.SelectingABuildModeSwitchesTheActiveConfiguration;
 var
-  Combo: TComboBox;
+  Combo: TTyComboBox;
   ReleaseIndex: Integer;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
-  Combo := ChildNamed('ConfigCombo') as TComboBox;
+  Combo := ChildNamed('ConfigCombo') as TTyComboBox;
   ReleaseIndex := Combo.Items.IndexOf('Release');
   AssertTrue('the workspace bar lists the Release mode', ReleaseIndex > 0);
   Combo.ItemIndex := ReleaseIndex;
@@ -509,8 +510,8 @@ procedure TMainFormStartCenterTests.ApplyingATargetNamesItInTheStatus;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
-  (ChildNamed('TargetCpuEdit') as TEdit).Text := 'x86_64';
-  (ChildNamed('TargetOsEdit') as TEdit).Text := 'win64';
+  (ChildNamed('TargetCpuEdit') as TTyEdit).Text := 'x86_64';
+  (ChildNamed('TargetOsEdit') as TTyEdit).Text := 'win64';
   TTyControlAccess(ChildNamed('TargetButton')).Click;
   AssertEquals('the CPU follows the workspace bar', 'x86_64',
     FForm.Controller.ActiveTarget.TargetCpu);
@@ -522,11 +523,11 @@ end;
 
 procedure TMainFormStartCenterTests.TheStartupComboListsGroupTargetsWithTheFirstSelected;
 var
-  Combo: TComboBox;
+  Combo: TTyComboBox;
 begin
   AssertTrue('the group fixture must open',
     FForm.OpenDocument(LpgFixturePath('group_two.lpg')));
-  Combo := ChildNamed('StartupCombo') as TComboBox;
+  Combo := ChildNamed('StartupCombo') as TTyComboBox;
   AssertTrue('the workspace bar lists the alpha target',
     Combo.Items.IndexOf(ExpandFileName(LpgFixturePath('alpha.lpi'))) >= 0);
   AssertTrue('the workspace bar lists the beta target',
@@ -575,10 +576,10 @@ end;
 procedure TMainFormStartCenterTests.TheToolchainComboNamesTheBoundIdWhileOneChoiceStaysInspectable;
 var
   BoundId: string;
-  Combo: TComboBox;
+  Combo: TTyComboBox;
 begin
   BoundId := FForm.Controller.ActiveBuildContext.ToolchainId;
-  Combo := ChildNamed('ToolchainCombo') as TComboBox;
+  Combo := ChildNamed('ToolchainCombo') as TTyComboBox;
   if BoundId <> '' then
     AssertTrue('the workspace bar names the bound toolchain',
       Pos(BoundId, Combo.Items.Text) > 0)
@@ -759,10 +760,10 @@ end;
 procedure TMainFormStartCenterTests.TheProblemsScopeStaysDisabledWithNoProject;
 var
   Memo: TTyMemo;
-  Scope: TComboBox;
+  Scope: TTyComboBox;
 begin
   AssertFalse('no project is open at launch', Assigned(FForm.Controller.Project));
-  Scope := ChildNamed('ProblemsScopeCombo') as TComboBox;
+  Scope := ChildNamed('ProblemsScopeCombo') as TTyComboBox;
   AssertFalse('the scope stays disabled with no project', Scope.Enabled);
   AssertEquals('the scope rests at all files', 0, Scope.ItemIndex);
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
@@ -776,14 +777,14 @@ var
   InProject: string;
   Memo: TTyMemo;
   Output: TTyMemo;
-  Scope: TComboBox;
+  Scope: TTyComboBox;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
   AssertTrue('the controller holds the project',
     Assigned(FForm.Controller.Project));
   FForm.Poll;
-  Scope := ChildNamed('ProblemsScopeCombo') as TComboBox;
+  Scope := ChildNamed('ProblemsScopeCombo') as TTyComboBox;
   AssertTrue('the scope enables while a project is open', Scope.Enabled);
   InProject := FForm.Controller.Project.Units[0].Path;
   FForm.StageOutputLineForTest(InProject + '(2,1) Error: First failure');
@@ -820,7 +821,7 @@ end;
 
 procedure TMainFormStartCenterTests.TheContextScopeNarrowsToCurrentConfiguration;
 var
-  Combo: TComboBox;
+  Combo: TTyComboBox;
   Memo: TTyMemo;
   Output: TTyMemo;
   ReleaseIndex: Integer;
@@ -828,7 +829,7 @@ begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
   FForm.StageOutputLineForTest('ctxalpha.pas(2,1) Error: First failure');
-  Combo := ChildNamed('ConfigCombo') as TComboBox;
+  Combo := ChildNamed('ConfigCombo') as TTyComboBox;
   ReleaseIndex := Combo.Items.IndexOf('Release');
   AssertTrue('the workspace bar lists the Release mode', ReleaseIndex > 0);
   Combo.ItemIndex := ReleaseIndex;
@@ -849,7 +850,7 @@ end;
 
 procedure TMainFormStartCenterTests.ContextPlusProjectScopeCompose;
 var
-  Combo: TComboBox;
+  Combo: TTyComboBox;
   InProject: string;
   Memo: TTyMemo;
   ReleaseIndex: Integer;
@@ -858,7 +859,7 @@ begin
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
   InProject := FForm.Controller.Project.Units[0].Path;
   FForm.StageOutputLineForTest(InProject + '(2,1) Error: First failure');
-  Combo := ChildNamed('ConfigCombo') as TComboBox;
+  Combo := ChildNamed('ConfigCombo') as TTyComboBox;
   ReleaseIndex := Combo.Items.IndexOf('Release');
   AssertTrue('the workspace bar lists the Release mode', ReleaseIndex > 0);
   Combo.ItemIndex := ReleaseIndex;
@@ -881,13 +882,13 @@ end;
 
 procedure TMainFormStartCenterTests.TheStatusNamesInContextTotalsUnderContextScope;
 var
-  Combo: TComboBox;
+  Combo: TTyComboBox;
   ReleaseIndex: Integer;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
   FForm.StageOutputLineForTest('ctxalpha.pas(2,1) Error: First failure');
-  Combo := ChildNamed('ConfigCombo') as TComboBox;
+  Combo := ChildNamed('ConfigCombo') as TTyComboBox;
   ReleaseIndex := Combo.Items.IndexOf('Release');
   AssertTrue('the workspace bar lists the Release mode', ReleaseIndex > 0);
   Combo.ItemIndex := ReleaseIndex;

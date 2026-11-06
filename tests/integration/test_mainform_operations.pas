@@ -5,6 +5,7 @@ unit test_mainform_operations;
 interface
 
 uses
+  tyControls.ListBox,
   Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
   tyfpcode.app.operations, tyfpcode.core.settings, tyfpcode.mainform,
   test_support;
@@ -98,11 +99,11 @@ end;
 
 procedure TMainFormOperationsTests.TheOverlayListsTheStartedBuild;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.StartOperationForTest('build', 'Build project', 'demo.lpi');
   FForm.OpenOperations;
-  List := ChildNamed('OperationsList') as TListBox;
+  List := ChildNamed('OperationsList') as TTyListBox;
   AssertEquals('the started build lists', 1, List.Items.Count);
   AssertTrue('the build row survives',
     Pos('Build project', List.Items.Text) > 0);
@@ -113,11 +114,11 @@ end;
 procedure TMainFormOperationsTests.InvokingStopRequestsCancelThroughTheButton;
 var
   Found: TTyOperation;
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.StartOperationForTest('build', 'Build project', 'demo.lpi');
   FForm.OpenOperations;
-  List := ChildNamed('OperationsList') as TListBox;
+  List := ChildNamed('OperationsList') as TTyListBox;
   AssertEquals('the started build lists', 1, List.Items.Count);
   List.ItemIndex := 0;
   FForm.InvokeOperationsForTest;
@@ -146,7 +147,7 @@ var
   ChildRow: string;
   FirstChild: string;
   Index: Integer;
-  List: TListBox;
+  List: TTyListBox;
   ParentId: string;
   ParentRow: string;
   SecondChild: string;
@@ -161,7 +162,7 @@ begin
   FForm.Operations.UpdateProgress(SecondChild, 10);
   FForm.Operations.AppendChannelEvent(SecondChild, 'fpc', 'linking');
   FForm.OpenOperations;
-  List := ChildNamed('OperationsList') as TListBox;
+  List := ChildNamed('OperationsList') as TTyListBox;
   AssertEquals('parent plus two children list', 3, List.Items.Count);
   ParentRow := List.Items[0];
   AssertTrue('the parent shows the derived aggregate',
@@ -185,7 +186,7 @@ var
   ChildId: string;
   Found: TTyOperation;
   Index: Integer;
-  List: TListBox;
+  List: TTyListBox;
   ParentId: string;
 begin
   FForm.StartOperationForTest('build', 'Build project', 'demo.lpi');
@@ -193,7 +194,7 @@ begin
   ChildId := FForm.Operations.StartChildOperation(ParentId, 'compile',
     'Compile packages', 'demo.lpi', 1);
   FForm.OpenOperations;
-  List := ChildNamed('OperationsList') as TListBox;
+  List := ChildNamed('OperationsList') as TTyListBox;
   Index := -1;
   for ChildAt := 0 to List.Items.Count - 1 do
     if Pos('Compile packages', List.Items[ChildAt]) > 0 then

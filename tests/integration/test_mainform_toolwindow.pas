@@ -5,6 +5,7 @@ unit test_mainform_toolwindow;
 interface
 
 uses
+  tyControls.Edit,
   Classes, SysUtils, Controls, fpcunit, testregistry,
   ATSynEdit, tyControls.Memo,
   tyControls.ToolWindows.Manager, tyfpcode.core.process,
@@ -561,11 +562,11 @@ end;
 procedure TMainFormToolWindowTests.DeployControlsLiveInsideDeployWin;
 var
   DeployWin: TTyToolWindow;
-  DeployTargetEdit: TEdit;
+  DeployTargetEdit: TTyEdit;
   DeployTargetButton: TTyButton;
 begin
   DeployWin := ChildNamed('DeployWin') as TTyToolWindow;
-  DeployTargetEdit := ChildNamed('DeployTargetEdit') as TEdit;
+  DeployTargetEdit := ChildNamed('DeployTargetEdit') as TTyEdit;
   DeployTargetButton := ChildNamed('DeployTargetButton') as TTyButton;
   AssertTrue('deploy edit lives inside deploy window',
     DeployTargetEdit.Parent = DeployWin);
@@ -583,13 +584,13 @@ var
   BottomBar: TTyToolWindowBar;
   OutputWin: TTyToolWindow;
   DeployWin: TTyToolWindow;
-  DeployTargetEdit: TEdit;
+  DeployTargetEdit: TTyEdit;
   DeployTargetButton: TTyButton;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
   DeployWin := ChildNamed('DeployWin') as TTyToolWindow;
-  DeployTargetEdit := ChildNamed('DeployTargetEdit') as TEdit;
+  DeployTargetEdit := ChildNamed('DeployTargetEdit') as TTyEdit;
   DeployTargetButton := ChildNamed('DeployTargetButton') as TTyButton;
   BottomBar.ActiveWindow := OutputWin;
   FForm.StageShelfForTest(LayoutPageOutput, False);

@@ -5,6 +5,7 @@ unit test_mainform_commandcenter;
 interface
 
 uses
+  tyControls.ListBox,
   Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
   tyfpcode.core.settings, tyfpcode.doc.help, tyfpcode.doc.sources,
   tyfpcode.doc.symbolid, tyfpcode.lang.protocol, tyfpcode.mainform,
@@ -143,10 +144,10 @@ end;
 
 procedure TMainFormCommandCenterTests.TheOverlayListsEveryShippedCommand;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertTrue('every shipped command lists', List.Items.Count >= 12);
   AssertTrue('the overlay is visible',
     ChildNamed('CommandCenterHost').Visible);
@@ -154,11 +155,11 @@ end;
 
 procedure TMainFormCommandCenterTests.TypedQueryFiltersToMatchingCommands;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
   FForm.FilterCommandCenter('workbench.build');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the build command matches', 1, List.Items.Count);
   AssertTrue('the build row survives',
     Pos('workbench.build', List.Items.Text) > 0);
@@ -167,13 +168,13 @@ end;
 procedure TMainFormCommandCenterTests.InvokingStartCenterRunsItsButtonHandler;
 var
   Host: TControl;
-  List: TListBox;
+  List: TTyListBox;
 begin
   Host := ChildNamed('StartCenterHost');
   AssertTrue('the start center is up at launch', Host.Visible);
   FForm.OpenCommandCenter;
   FForm.FilterCommandCenter('workbench.startcenter');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the start center matches', 1, List.Items.Count);
   List.ItemIndex := 0;
   TTyControlAccess(List).DblClick;
@@ -194,13 +195,13 @@ end;
 
 procedure TMainFormCommandCenterTests.WorkspaceFileFiltersToOneRow;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   WriteTestFile(IncludeTrailingPathDelimiter(FRoot) +
     'cmdcenter-file-probe.pas', 'program Probe;');
   AssertTrue('the workspace opens', FForm.Workspace.OpenFolder(FRoot));
   FForm.FilterCommandCenter('cmdcenter-file-probe');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the workspace file matches', 1, List.Items.Count);
   AssertTrue('the workspace file row survives',
     Pos('cmdcenter-file-probe', List.Items.Text) > 0);
@@ -208,13 +209,13 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingWorkspaceFileOpensTheDocument;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   WriteTestFile(IncludeTrailingPathDelimiter(FRoot) +
     'cmdcenter-file-probe.pas', 'program Probe;');
   AssertTrue('the workspace opens', FForm.Workspace.OpenFolder(FRoot));
   FForm.FilterCommandCenter('cmdcenter-file-probe');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the workspace file matches', 1, List.Items.Count);
   List.ItemIndex := 0;
   TTyControlAccess(List).DblClick;
@@ -226,7 +227,7 @@ end;
 
 procedure TMainFormCommandCenterTests.ProjectUnitFiltersThroughTheProject;
 var
-  List: TListBox;
+  List: TTyListBox;
   ProjectPath: string;
 begin
   CopyTestFile(LpiFixturePath('build_modes.lpi'),
@@ -239,7 +240,7 @@ begin
   AssertTrue('the corpus project must open',
     FForm.Controller.OpenProject(ProjectPath));
   FForm.FilterCommandCenter('helper.pas');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the project unit matches', 1, List.Items.Count);
   AssertTrue('the project file row survives',
     Pos('helper.pas', List.Items.Text) > 0);
@@ -260,7 +261,7 @@ end;
 
 procedure TMainFormCommandCenterTests.StagedSymbolFiltersToOneRow;
 var
-  List: TListBox;
+  List: TTyListBox;
   Staged: TTyLangItems;
   TargetPath: string;
 begin
@@ -273,7 +274,7 @@ begin
   FForm.Controller.SetOutlineForTest(TargetPath,
     FForm.Controller.Document.Version, Staged);
   FForm.FilterCommandCenter('dosaveprobe');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged symbol matches', 1, List.Items.Count);
   AssertTrue('the symbol row survives',
     Pos('DoSaveProbe', List.Items.Text) > 0);
@@ -281,7 +282,7 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingSymbolOpensTheDocumentAndDismisses;
 var
-  List: TListBox;
+  List: TTyListBox;
   Staged: TTyLangItems;
   TargetPath: string;
 begin
@@ -291,7 +292,7 @@ begin
   Staged[0] := NewStagedOutlineItem('DoSaveProbe', TargetPath, 12, 1);
   FForm.Controller.SetOutlineForTest(TargetPath, 1, Staged);
   FForm.FilterCommandCenter('dosaveprobe');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged symbol matches', 1, List.Items.Count);
   List.ItemIndex := 0;
   TTyControlAccess(List).DblClick;
@@ -303,17 +304,17 @@ end;
 
 procedure TMainFormCommandCenterTests.EmptyOutlineListsNoSymbolRows;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('no symbol rows without an outline', 0,
     Pos('Document symbol', List.Items.Text));
 end;
 
 procedure TMainFormCommandCenterTests.StagedProjectFiltersToOneRow;
 var
-  List: TListBox;
+  List: TTyListBox;
   ProjectPath: string;
 begin
   CopyTestFile(LpiFixturePath('build_modes.lpi'),
@@ -326,7 +327,7 @@ begin
   AssertTrue('the corpus project must open',
     FForm.Controller.OpenProject(ProjectPath));
   FForm.FilterCommandCenter('build_modes.lpi');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged project matches', 1, List.Items.Count);
   AssertTrue('the project row survives',
     Pos('build_modes.lpi', List.Items.Text) > 0);
@@ -334,7 +335,7 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingProjectOpensThroughTheProjectPathAndDismisses;
 var
-  List: TListBox;
+  List: TTyListBox;
   OpenedBefore: TObject;
   ProjectPath: string;
 begin
@@ -349,7 +350,7 @@ begin
     FForm.Controller.OpenProject(ProjectPath));
   OpenedBefore := FForm.Controller.Project;
   FForm.FilterCommandCenter('build_modes.lpi');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged project matches', 1, List.Items.Count);
   List.ItemIndex := 0;
   TTyControlAccess(List).DblClick;
@@ -369,12 +370,12 @@ end;
 
 procedure TMainFormCommandCenterTests.StagedPackageFiltersToOneRow;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   AssertTrue('the package fixture must open',
     FForm.Controller.OpenPackage(LpkFixturePath('minimal.lpk')));
   FForm.FilterCommandCenter('minimal.lpk');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged package matches', 1, List.Items.Count);
   AssertTrue('the package row survives',
     Pos('minimal.lpk', List.Items.Text) > 0);
@@ -382,10 +383,10 @@ end;
 
 procedure TMainFormCommandCenterTests.EmptyGraphListsNoProjectOrPackageRows;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('no project rows without an open graph', 0,
     Pos('Project: ', List.Items.Text));
   AssertEquals('no package rows without an open graph', 0,
@@ -394,10 +395,10 @@ end;
 
 procedure TMainFormCommandCenterTests.StagedTemplateFiltersToOneRow;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.FilterCommandCenter('console');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the catalog template matches', 1, List.Items.Count);
   AssertTrue('the template row survives',
     Pos('Console Project', List.Items.Text) > 0);
@@ -406,11 +407,11 @@ end;
 procedure TMainFormCommandCenterTests.InvokingTemplateSelectsThroughTheTemplatePathAndDismisses;
 var
   Error: string;
-  List: TListBox;
+  List: TTyListBox;
   Plan: TTyGenerationPlan;
 begin
   FForm.FilterCommandCenter('console');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the catalog template matches', 1, List.Items.Count);
   List.ItemIndex := 0;
   TTyControlAccess(List).DblClick;
@@ -425,7 +426,7 @@ procedure TMainFormCommandCenterTests.StagedApiMemberFiltersToOneRow;
 var
   ApiRows: Integer;
   Found: TTyApiNodes;
-  List: TListBox;
+  List: TTyListBox;
   Row: Integer;
   Staged: TTyLangItems;
   TargetPath: string;
@@ -442,7 +443,7 @@ begin
   Found := FForm.Controller.ExplorerSearch('wantedprobe');
   AssertEquals('the staged outline registers one member', 1, Length(Found));
   FForm.FilterCommandCenter('wantedprobe');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   ApiRows := 0;
   for Row := 0 to List.Items.Count - 1 do
     if Pos('API member: ', List.Items[Row]) = 1 then
@@ -455,7 +456,7 @@ end;
 procedure TMainFormCommandCenterTests.InvokingApiMemberOpensTheDocumentAndDismisses;
 var
   ApiRows: Integer;
-  List: TListBox;
+  List: TTyListBox;
   Row: Integer;
   Staged: TTyLangItems;
   TargetPath: string;
@@ -470,7 +471,7 @@ begin
   FForm.Controller.ExplorerAddPackage('pkg-apiprobe', '1.0.0', FRoot);
   FForm.Controller.ExplorerAddUnitOutline('pkg-apiprobe', 'api_target', TargetPath, Staged);
   FForm.FilterCommandCenter('wantedprobe');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   ApiRows := 0;
   for Row := 0 to List.Items.Count - 1 do
     if Pos('API member: ', List.Items[Row]) = 1 then
@@ -486,11 +487,11 @@ end;
 
 procedure TMainFormCommandCenterTests.EmptyCatalogsListNoTemplateOrApiRows;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.Controller.TemplateCatalog.Clear;
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('no template rows without a registered catalog', 0,
     Pos('Template: ', List.Items.Text));
   AssertEquals('no API rows without staged members', 0,
@@ -499,7 +500,7 @@ end;
 
 procedure TMainFormCommandCenterTests.StagedWorkspaceSymbolFiltersToOneWorkspaceRow;
 var
-  List: TListBox;
+  List: TTyListBox;
   Row: Integer;
   Staged: TTyLangItems;
   TargetPath: string;
@@ -515,7 +516,7 @@ begin
   FForm.Controller.ExplorerAddPackage('pkg-apiprobe', '1.0.0', FRoot);
   FForm.Controller.ExplorerAddUnitOutline('pkg-apiprobe', 'api_target', TargetPath, Staged);
   FForm.FilterCommandCenter('wantedprobe');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   WorkspaceRows := 0;
   for Row := 0 to List.Items.Count - 1 do
     if Pos('Workspace symbol: ', List.Items[Row]) = 1 then
@@ -527,7 +528,7 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingWorkspaceSymbolOpensTheDocumentAndDismisses;
 var
-  List: TListBox;
+  List: TTyListBox;
   Row: Integer;
   Staged: TTyLangItems;
   TargetPath: string;
@@ -542,7 +543,7 @@ begin
   FForm.Controller.ExplorerAddPackage('pkg-apiprobe', '1.0.0', FRoot);
   FForm.Controller.ExplorerAddUnitOutline('pkg-apiprobe', 'api_target', TargetPath, Staged);
   FForm.FilterCommandCenter('wantedprobe');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   List.ItemIndex := -1;
   for Row := 0 to List.Items.Count - 1 do
     if Pos('Workspace symbol: ', List.Items[Row]) = 1 then
@@ -557,7 +558,7 @@ end;
 
 procedure TMainFormCommandCenterTests.UnitNameQueryMatchesWorkspaceRow;
 var
-  List: TListBox;
+  List: TTyListBox;
   Staged: TTyLangItems;
   TargetPath: string;
 begin
@@ -571,17 +572,17 @@ begin
   FForm.Controller.ExplorerAddPackage('pkg-apiprobe', '1.0.0', FRoot);
   FForm.Controller.ExplorerAddUnitOutline('pkg-apiprobe', 'api_target', TargetPath, Staged);
   FForm.FilterCommandCenter('api_target');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertTrue('the workspace row survives a unit-name query',
     Pos('Workspace symbol: TApiProbe.WantedProbe', List.Items.Text) > 0);
 end;
 
 procedure TMainFormCommandCenterTests.EmptyExplorerListsNoWorkspaceRows;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('no workspace rows without staged nodes', 0,
     Pos('Workspace symbol: ', List.Items.Text));
 end;
@@ -589,7 +590,7 @@ end;
 procedure TMainFormCommandCenterTests.PrefixFiltersOverlayToOneWorkspaceRow;
 var
   ApiRows: Integer;
-  List: TListBox;
+  List: TTyListBox;
   Row: Integer;
   Staged: TTyLangItems;
   TargetPath: string;
@@ -605,7 +606,7 @@ begin
   FForm.Controller.ExplorerAddPackage('pkg-apiprobe', '1.0.0', FRoot);
   FForm.Controller.ExplorerAddUnitOutline('pkg-apiprobe', 'api_target', TargetPath, Staged);
   FForm.FilterCommandCenter('ws:wantedprobe');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   WorkspaceRows := 0;
   ApiRows := 0;
   for Row := 0 to List.Items.Count - 1 do
@@ -621,7 +622,7 @@ end;
 
 procedure TMainFormCommandCenterTests.UnknownPrefixStillFindsOnOverlay;
 var
-  List: TListBox;
+  List: TTyListBox;
   Staged: TTyLangItems;
   TargetPath: string;
 begin
@@ -635,14 +636,14 @@ begin
   FForm.Controller.ExplorerAddPackage('pkg-apiprobe', '1.0.0', FRoot);
   FForm.Controller.ExplorerAddUnitOutline('pkg-apiprobe', 'api_target', TargetPath, Staged);
   FForm.FilterCommandCenter('zz:wantedprobe');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertTrue('an unknown prefix still finds the row',
     Pos('Workspace symbol: TApiProbe.WantedProbe', List.Items.Text) > 0);
 end;
 
 procedure TMainFormCommandCenterTests.OutlineResponseFeedsOneWorkspaceRow;
 var
-  List: TListBox;
+  List: TTyListBox;
   Response: TTyLangResponse;
   Row: Integer;
   TargetPath: string;
@@ -660,7 +661,7 @@ begin
     FForm.Controller.Document.Version, nil);
   FForm.Controller.HandleLanguageResponse(nil, lrkOutline, Response);
   FForm.FilterCommandCenter('wantedprobe');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   WorkspaceRows := 0;
   for Row := 0 to List.Items.Count - 1 do
     if Pos('Workspace symbol: ', List.Items[Row]) = 1 then
@@ -671,7 +672,7 @@ end;
 
 procedure TMainFormCommandCenterTests.RefeedWithMovedLineKeepsOneWorkspaceRow;
 var
-  List: TListBox;
+  List: TTyListBox;
   Response: TTyLangResponse;
   Row: Integer;
   TargetPath: string;
@@ -695,7 +696,7 @@ begin
     'public procedure WantedProbe;', TargetPath, 20, 14, 1);
   FForm.Controller.HandleLanguageResponse(nil, lrkOutline, Response);
   FForm.FilterCommandCenter('wantedprobe');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   WorkspaceRows := 0;
   for Row := 0 to List.Items.Count - 1 do
     if Pos('Workspace symbol: ', List.Items[Row]) = 1 then
@@ -712,12 +713,12 @@ const
 
 procedure TMainFormCommandCenterTests.StagedFormFiltersToOneRow;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.StageDesignerSceneForTest('MainForm', 'TTyForm',
     CenterDesignerScenePayload);
   FForm.FilterCommandCenter('mainform');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged form matches', 1, List.Items.Count);
   AssertTrue('the form row survives',
     Pos('MainForm', List.Items.Text) > 0);
@@ -725,12 +726,12 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingFormSelectsThroughTheSelectionPathAndDismisses;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.StageDesignerSceneForTest('MainForm', 'TTyForm',
     CenterDesignerScenePayload);
   FForm.FilterCommandCenter('mainform');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged form matches', 1, List.Items.Count);
   List.ItemIndex := 0;
   TTyControlAccess(List).DblClick;
@@ -742,12 +743,12 @@ end;
 
 procedure TMainFormCommandCenterTests.StagedComponentFiltersToOneRowByClassName;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.StageDesignerSceneForTest('MainForm', 'TTyForm',
     CenterDesignerScenePayload);
   FForm.FilterCommandCenter('tatbutton');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged component matches', 1, List.Items.Count);
   AssertTrue('the component row survives',
     Pos('SaveButton', List.Items.Text) > 0);
@@ -755,12 +756,12 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingComponentSelectsAndDismisses;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.StageDesignerSceneForTest('MainForm', 'TTyForm',
     CenterDesignerScenePayload);
   FForm.FilterCommandCenter('savebutton');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged component matches', 1, List.Items.Count);
   List.ItemIndex := 0;
   TTyControlAccess(List).DblClick;
@@ -772,10 +773,10 @@ end;
 
 procedure TMainFormCommandCenterTests.EmptyStructureListsNoFormOrComponentRows;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('no form rows without a staged scene', 0,
     Pos('Form: ', List.Items.Text));
   AssertEquals('no component rows without a staged scene', 0,
@@ -784,10 +785,10 @@ end;
 
 procedure TMainFormCommandCenterTests.FpdocFiltersToOneLayoutRow;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.FilterCommandCenter('fpdoc');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the fpdoc layout matches', 1, List.Items.Count);
   AssertTrue('the layout row survives',
     Pos('Fpdoc', List.Items.Text) > 0);
@@ -795,10 +796,10 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingLayoutSelectsThePageThroughTheTabPathAndDismisses;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.FilterCommandCenter('fpdoc');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the fpdoc layout matches', 1, List.Items.Count);
   List.ItemIndex := 0;
   TTyControlAccess(List).DblClick;
@@ -810,10 +811,10 @@ end;
 
 procedure TMainFormCommandCenterTests.SourceCaptionFiltersToOneLayoutRow;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.FilterCommandCenter('source');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the source layout matches', 1, List.Items.Count);
   AssertTrue('the layout row survives',
     Pos('Source', List.Items.Text) > 0);
@@ -821,22 +822,22 @@ end;
 
 procedure TMainFormCommandCenterTests.EmptyQueryListsLayoutRows;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertTrue('layout rows list on an empty query',
     Pos('Layout: ', List.Items.Text) > 0);
 end;
 
 procedure TMainFormCommandCenterTests.StagedRunFiltersToOneTestRow;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   AssertTrue('the run stages through the shipped path',
     FForm.TestNoteRun('TCenterTests', 'TCenterTests.WantedTestRun=passed'));
   FForm.FilterCommandCenter('wantedtestrun');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged run matches', 1, List.Items.Count);
   AssertTrue('the test row survives',
     Pos('TCenterTests.WantedTestRun', List.Items.Text) > 0);
@@ -844,7 +845,7 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingTestRevealsTheOutputPageAndDismisses;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   AssertTrue('the run stages through the shipped path',
     FForm.TestNoteRun('TCenterTests', 'TCenterTests.WantedTestRun=passed'));
@@ -852,7 +853,7 @@ begin
   AssertEquals('the shelf starts away from the output page', 'terminal',
     FForm.ShelfPageForTest);
   FForm.FilterCommandCenter('wantedtestrun');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged run matches', 1, List.Items.Count);
   List.ItemIndex := 0;
   TTyControlAccess(List).DblClick;
@@ -864,14 +865,14 @@ end;
 
 procedure TMainFormCommandCenterTests.StateQueryMatchesTestRowByResultState;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   AssertTrue('the passing run stages through the shipped path',
     FForm.TestNoteRun('TCenterTests', 'TCenterTests.SteadyRun=passed'));
   AssertTrue('the failing run stages through the shipped path',
     FForm.TestNoteRun('TCenterTests', 'TCenterTests.BrokenRun=failed'));
   FForm.FilterCommandCenter('failed');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the failed run matches', 1, List.Items.Count);
   AssertTrue('the failed row survives',
     Pos('TCenterTests.BrokenRun', List.Items.Text) > 0);
@@ -879,10 +880,10 @@ end;
 
 procedure TMainFormCommandCenterTests.EmptyRunListShowsNoTestRows;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('no test rows without a noted run', 0,
     Pos('Test: ', List.Items.Text));
 end;
@@ -916,11 +917,11 @@ end;
 
 procedure TMainFormCommandCenterTests.OpenedHelpFiltersToOneRow;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   CenterHelpSession(FForm, Self);
   FForm.FilterCommandCenter('wanteddoc');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the opened help document matches', 1, List.Items.Count);
   AssertTrue('the help row survives',
     Pos('TCenterTarget.WantedDoc', List.Items.Text) > 0);
@@ -928,14 +929,14 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingHelpRevealsTheHelpPageAndDismisses;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   CenterHelpSession(FForm, Self);
   FForm.StageShelfForTest('terminal', False);
   AssertEquals('the shelf starts away from the help page', 'terminal',
     FForm.ShelfPageForTest);
   FForm.FilterCommandCenter('wanteddoc');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the opened help document matches', 1, List.Items.Count);
   List.ItemIndex := 0;
   TTyControlAccess(List).DblClick;
@@ -947,11 +948,11 @@ end;
 
 procedure TMainFormCommandCenterTests.SourceIdQueryMatchesHelpRow;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   CenterHelpSession(FForm, Self);
   FForm.FilterCommandCenter('src-workspace');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the workspace help document matches', 1,
     List.Items.Count);
   AssertTrue('the help row survives',
@@ -960,21 +961,21 @@ end;
 
 procedure TMainFormCommandCenterTests.NoOpenedHelpShowsNoHelpRows;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('no help rows without an opened document', 0,
     Pos('Help: ', List.Items.Text));
 end;
 
 procedure TMainFormCommandCenterTests.StagedSettingsFilterToOneSettingRow;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.Settings.Save;
   FForm.FilterCommandCenter('bottom-page');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged setting matches', 1, List.Items.Count);
   AssertTrue('the setting row survives',
     Pos('layout.bottom-page', List.Items.Text) > 0);
@@ -982,11 +983,11 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingSettingOpensTheSettingsDocumentAndDismisses;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.Settings.Save;
   FForm.FilterCommandCenter('bottom-page');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged setting matches', 1, List.Items.Count);
   List.ItemIndex := 0;
   TTyControlAccess(List).DblClick;
@@ -1000,23 +1001,23 @@ end;
 
 procedure TMainFormCommandCenterTests.GroupQueryMatchesSettingRow;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.Settings.Save;
   FForm.FilterCommandCenter('toolchain');
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertTrue('the toolchain setting row survives',
     Pos('Setting: default-toolchain-id (toolchain)', List.Items.Text) > 0);
 end;
 
 procedure TMainFormCommandCenterTests.EmptyQueryListsSettingRows;
 var
-  List: TListBox;
+  List: TTyListBox;
   Row: Integer;
   SettingRows: Integer;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TListBox;
+  List := ChildNamed('CommandCenterList') as TTyListBox;
   SettingRows := 0;
   for Row := 0 to List.Items.Count - 1 do
     if Pos('Setting: ', List.Items[Row]) = 1 then

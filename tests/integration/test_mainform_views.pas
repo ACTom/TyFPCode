@@ -5,6 +5,7 @@ unit test_mainform_views;
 interface
 
 uses
+  tyControls.Edit, tyControls.ListBox,
   Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
   ATSynEdit, tyControls.Button, tyControls.Memo, tyControls.PageControl,
   tyfpcode.core.process, tyfpcode.core.settings, tyfpcode.app.controller,
@@ -317,7 +318,14 @@ begin
 end;
 
 procedure TMainFormViewsTests.TheWorkbenchCountsEveryNewSurfaceByClass;
+var
+  Index, NamedEdits: Integer;
 begin
+  NamedEdits := 0;
+  for Index := 0 to FForm.ComponentCount - 1 do
+    if (FForm.Components[Index] is TTyEdit) and
+      (FForm.Components[Index].Name <> '') then
+      Inc(NamedEdits);
   AssertEquals('the workbench constructs three ATSynEdit code views', 3,
     CountControls(TATSynEdit));
   AssertEquals('output, problems, start center, recovery, project, outline, ' +
@@ -327,20 +335,20 @@ begin
     CountControls(TTyMemo));
   AssertEquals('find, workspace search, rename, profile, target cpu, ' +
     'target os, terminal rename, task name, deploy ' +
-    'target and command center are edits', 10,
-    CountControls(TEdit));
+    'target and command center are edits; a combo box''s own inner edit is ' +
+    'unnamed and not counted', 10, NamedEdits);
   AssertTrue('the operations list is a list box',
-    ChildNamed('OperationsList') is TListBox);
+    ChildNamed('OperationsList') is TTyListBox);
   AssertTrue('the notifications list is a list box',
-    ChildNamed('NotificationsList') is TListBox);
+    ChildNamed('NotificationsList') is TTyListBox);
   AssertTrue('the keybindings list is a list box',
-    ChildNamed('KeybindingsList') is TListBox);
+    ChildNamed('KeybindingsList') is TTyListBox);
   AssertTrue('the tasks transcript is a TyControls memo',
     ChildNamed('TasksMemo') is TTyMemo);
   AssertTrue('the task name is an edit',
-    ChildNamed('TasksNameEdit') is TEdit);
+    ChildNamed('TasksNameEdit') is TTyEdit);
   AssertTrue('the terminal rename is an edit',
-    ChildNamed('TerminalRenameEdit') is TEdit);
+    ChildNamed('TerminalRenameEdit') is TTyEdit);
   AssertTrue('the task run keeps its own caption', Assigned(
     ChildNamed('TasksRunButton')));
   AssertTrue('the task stop keeps its own caption', Assigned(
@@ -352,7 +360,7 @@ begin
   AssertTrue('the merge result is a TyControls memo',
     ChildNamed('MergeResultMemo') is TTyMemo);
   AssertTrue('the deploy target is an edit',
-    ChildNamed('DeployTargetEdit') is TEdit);
+    ChildNamed('DeployTargetEdit') is TTyEdit);
   AssertTrue('the deploy target keeps its own button', Assigned(
     ChildNamed('DeployTargetButton')));
   AssertTrue('the template browser is a TyControls memo',
@@ -538,7 +546,7 @@ end;
 
 procedure TMainFormViewsTests.DeployPickerRoutesItsTarget;
 begin
-  (ChildNamed('DeployTargetEdit') as TEdit).Text := 'lab';
+  (ChildNamed('DeployTargetEdit') as TTyEdit).Text := 'lab';
   TTyControlAccess(ChildNamed('DeployTargetButton')).Click;
   AssertEquals('the picker routes its target name', 'lab',
     FForm.Controller.DeployTarget.Name);
@@ -593,7 +601,7 @@ begin
     Assigned(TTyButton(ChildNamed('TasksRunButton')).OnClick));
   AssertTrue('the task stop button is wired',
     Assigned(TTyButton(ChildNamed('TasksStopButton')).OnClick));
-  (ChildNamed('TasksNameEdit') as TEdit).Text := '';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := '';
   TTyControlAccess(ChildNamed('TasksRunButton')).Click;
   AssertEquals('an empty task name starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -610,7 +618,7 @@ end;
 
 procedure TMainFormViewsTests.TasksRerunWithEmptyNameStartsNoRun;
 begin
-  (ChildNamed('TasksNameEdit') as TEdit).Text := '';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := '';
   TTyControlAccess(ChildNamed('TasksRerunButton')).Click;
   AssertEquals('an empty task name starts no rerun', 0,
     FForm.Controller.TaskRunCount);
@@ -624,7 +632,7 @@ begin
   Dialogs := TFakeAppDialogs.Create;
   DialogsRef := Dialogs;
   FForm.SetDialogsForTest(DialogsRef);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'ghost-task';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'ghost-task';
   TTyControlAccess(ChildNamed('TasksRerunButton')).Click;
   AssertEquals('an unrecorded rerun starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -658,7 +666,7 @@ end;
 
 procedure TMainFormViewsTests.TasksOutputWithEmptyNameStartsNoRun;
 begin
-  (ChildNamed('TasksNameEdit') as TEdit).Text := '';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := '';
   TTyControlAccess(ChildNamed('TasksOutputButton')).Click;
   AssertEquals('an empty task name starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -672,7 +680,7 @@ begin
   Dialogs := TFakeAppDialogs.Create;
   DialogsRef := Dialogs;
   FForm.SetDialogsForTest(DialogsRef);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'ghost-task';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'ghost-task';
   TTyControlAccess(ChildNamed('TasksOutputButton')).Click;
   AssertEquals('an unknown output reveals no run', 0,
     FForm.Controller.TaskRunCount);
@@ -695,7 +703,7 @@ begin
   Dialogs := TFakeAppDialogs.Create;
   DialogsRef := Dialogs;
   FForm.SetDialogsForTest(DialogsRef);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'ghost-task';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'ghost-task';
   TTyControlAccess(ChildNamed('TasksNavigateButton')).Click;
   AssertEquals('an unknown navigation starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -740,7 +748,7 @@ begin
   end;
   AssertEquals('one fixture run is ledgered', 1,
     FForm.Controller.TaskRunCount);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'diag-nav';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'diag-nav';
   TTyControlAccess(ChildNamed('TasksOutputButton')).Click;
   AssertTrue('the output names the staged line',
     Pos('tool.pas:9:2: build failed',
@@ -768,7 +776,7 @@ end;
 
 procedure TMainFormViewsTests.TasksTrustWithEmptyNameStartsNoRun;
 begin
-  (ChildNamed('TasksNameEdit') as TEdit).Text := '';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := '';
   TTyControlAccess(ChildNamed('TasksTrustButton')).Click;
   AssertEquals('an empty task name starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -782,7 +790,7 @@ begin
   Task.Name := 'review-me';
   Task.Executable := 'task-exe';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'review-me';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'review-me';
   TTyControlAccess(ChildNamed('TasksTrustButton')).Click;
   AssertEquals('a trust review starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -802,7 +810,7 @@ begin
   Dialogs := TFakeAppDialogs.Create;
   DialogsRef := Dialogs;
   FForm.SetDialogsForTest(DialogsRef);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'ghost-task';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'ghost-task';
   TTyControlAccess(ChildNamed('TasksTrustButton')).Click;
   AssertEquals('an unknown trust review starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -819,7 +827,7 @@ end;
 
 procedure TMainFormViewsTests.TasksPreviewWithEmptyNameStartsNoRun;
 begin
-  (ChildNamed('TasksNameEdit') as TEdit).Text := '';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := '';
   TTyControlAccess(ChildNamed('TasksPreviewButton')).Click;
   AssertEquals('an empty task name starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -841,7 +849,7 @@ begin
   Task.Environment[0].Secret := False;
   Task.TargetId := 'local-test';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'preview-me';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'preview-me';
   TTyControlAccess(ChildNamed('TasksPreviewButton')).Click;
   AssertEquals('a preview starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -877,7 +885,7 @@ begin
   Task.Environment[0].Value := 'preview-value';
   Task.Environment[0].Secret := False;
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'preview-values';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'preview-values';
   TTyControlAccess(ChildNamed('TasksPreviewButton')).Click;
   AssertEquals('a values preview starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -897,7 +905,7 @@ begin
   Dialogs := TFakeAppDialogs.Create;
   DialogsRef := Dialogs;
   FForm.SetDialogsForTest(DialogsRef);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'ghost-task';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'ghost-task';
   TTyControlAccess(ChildNamed('TasksPreviewButton')).Click;
   AssertEquals('an unknown preview starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -914,7 +922,7 @@ end;
 
 procedure TMainFormViewsTests.TasksConfigureWithEmptyNameStartsNoRun;
 begin
-  (ChildNamed('TasksNameEdit') as TEdit).Text := '';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := '';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('an empty task name starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -928,7 +936,7 @@ begin
   Dialogs := TFakeAppDialogs.Create;
   DialogsRef := Dialogs;
   FForm.SetDialogsForTest(DialogsRef);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'ghost-task';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'ghost-task';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('an unknown configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -948,7 +956,7 @@ begin
   Task.Arguments[0] := '--check';
   Task.WorkingDirectory := 'C:\work';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-me';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-me';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -974,7 +982,7 @@ begin
   Task.Matchers[1].Name := 'generic';
   Task.Matchers[1].Pattern := 'MAGIC-PATTERN-ZZZ-2';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-matchers';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-matchers';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a matchers configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -997,7 +1005,7 @@ begin
   Task.Readiness.Pattern := 'ready';
   Task.Readiness.TimeoutMs := 5000;
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-readiness';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-readiness';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a readiness configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1021,7 +1029,7 @@ begin
   Task.Inputs[1].Name := 'mode';
   Task.Inputs[1].Kind := tikSingleChoice;
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-inputs';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-inputs';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('an inputs configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1046,7 +1054,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.RequiresPty := True;
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-terminal';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-terminal';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a terminal configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1065,7 +1073,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.AutoRun := True;
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-autorun';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-autorun';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('an auto-run configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1084,7 +1092,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.OnOpen := True;
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-onopen';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-onopen';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('an on-open configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1103,7 +1111,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.OnSave := True;
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-onsave';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-onsave';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('an on-save configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1126,7 +1134,7 @@ begin
   Task.OnSaveBehavior.MaxDurationMs := 2000;
   Task.OnSaveBehavior.CancelRunning := True;
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-behavior';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-behavior';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a behavior configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1162,7 +1170,7 @@ begin
   Task.Environment[1].Value := 'MAGIC-SECRET-ZZZ';
   Task.Environment[1].Secret := True;
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-environment';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-environment';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('an environment configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1184,7 +1192,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.TargetId := 'lab';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-target';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-target';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a target configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1205,7 +1213,7 @@ begin
   Task.DependsOn[0] := 'build';
   Task.DependsOn[1] := 'lint';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-depends';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-depends';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a depends configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1225,7 +1233,7 @@ begin
   Task.Origin := ttoWorkspace;
   Task.Group := 'team';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-provenance';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-provenance';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a provenance configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1244,7 +1252,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.Description := 'Rebuild the index before lunch.';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-description';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-description';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a description configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1263,7 +1271,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.ContextExpression := 'workspaceHasFolder';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-context';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-context';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a context configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1281,7 +1289,7 @@ begin
   Task.Executable := 'task-exe';
   Task.WorkingDirectory := 'C:\work';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-type';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-type';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a type configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1300,7 +1308,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.DependencyOrder := 'sequential';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-order';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-order';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('an order configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1319,7 +1327,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.PresentationPolicy := 'reveal-never';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-presentation';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-presentation';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a presentation configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1338,7 +1346,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.CancellationPolicy := 'terminate-tree';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-cancellation';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-cancellation';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a cancellation configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1357,7 +1365,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.RestartPolicy := 'retry-once';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-restart';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-restart';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a restart configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1378,7 +1386,7 @@ begin
   Task.DeclaredResources[0] := 'port:8080';
   Task.DeclaredResources[1] := 'gpu:0';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-resources';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-resources';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a resources configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1397,7 +1405,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.Group := 'build';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-group';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-group';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a group configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1416,7 +1424,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.Background := True;
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-background';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-background';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a background configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1435,7 +1443,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.LabelText := 'Build all';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-label';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-label';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a label configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1453,7 +1461,7 @@ begin
   Task.Executable := 'task-exe';
   Task.WorkingDirectory := 'C:\work';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-id';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-id';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('an id configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1472,7 +1480,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.ClosePolicy := 'terminate-tree';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-close';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-close';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a close configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1491,7 +1499,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.AllowDetached := True;
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'configure-detached';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'configure-detached';
   TTyControlAccess(ChildNamed('TasksConfigureButton')).Click;
   AssertEquals('a detached configure starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1599,7 +1607,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Task.Group := 'build';
   FForm.Controller.AddTask(Task);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := '';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := '';
   TTyControlAccess(ChildNamed('TasksGroupButton')).Click;
   AssertEquals('a group listing starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1619,7 +1627,7 @@ begin
   Dialogs := TFakeAppDialogs.Create;
   DialogsRef := Dialogs;
   FForm.SetDialogsForTest(DialogsRef);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'ghost-group';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'ghost-group';
   TTyControlAccess(ChildNamed('TasksGroupButton')).Click;
   AssertEquals('an unknown group starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1636,7 +1644,7 @@ end;
 
 procedure TMainFormViewsTests.TasksRunToolWithEmptyNameStartsNoRun;
 begin
-  (ChildNamed('TasksNameEdit') as TEdit).Text := '';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := '';
   TTyControlAccess(ChildNamed('TasksRunToolButton')).Click;
   AssertEquals('an empty tool name starts no run', 0,
     FForm.Controller.TaskRunCount);
@@ -1650,7 +1658,7 @@ begin
   Dialogs := TFakeAppDialogs.Create;
   DialogsRef := Dialogs;
   FForm.SetDialogsForTest(DialogsRef);
-  (ChildNamed('TasksNameEdit') as TEdit).Text := 'ghost-tool';
+  (ChildNamed('TasksNameEdit') as TTyEdit).Text := 'ghost-tool';
   TTyControlAccess(ChildNamed('TasksRunToolButton')).Click;
   AssertEquals('an unknown tool starts no run', 0,
     FForm.Controller.TaskRunCount);

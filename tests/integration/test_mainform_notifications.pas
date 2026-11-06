@@ -5,6 +5,7 @@ unit test_mainform_notifications;
 interface
 
 uses
+  tyControls.ListBox,
   Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
   tyControls.ToolWindows,
   tyfpcode.app.controller, tyfpcode.app.notifications,
@@ -111,14 +112,14 @@ end;
 
 procedure TMainFormNotificationsTests.TheOverlayListsThePostedNotification;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.PostNotificationForTest(ntDecision, 'Save before build',
     'demo.lpi', 'build');
   FForm.PostNotificationForTest(ntDecision, 'Save before build',
     'demo.lpi', 'build');
   FForm.OpenNotifications;
-  List := ChildNamed('NotificationsList') as TListBox;
+  List := ChildNamed('NotificationsList') as TTyListBox;
   AssertEquals('the repeats coalesce to one row', 1, List.Items.Count);
   AssertTrue('the kind lists',
     Pos('Decision', List.Items.Text) > 0);
@@ -130,12 +131,12 @@ end;
 
 procedure TMainFormNotificationsTests.InvokingAcknowledgesThroughTheButton;
 var
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.PostNotificationForTest(ntAlert, 'Toolchain updated',
     'fpc 3.2.2', 'toolchain');
   FForm.OpenNotifications;
-  List := ChildNamed('NotificationsList') as TListBox;
+  List := ChildNamed('NotificationsList') as TTyListBox;
   AssertEquals('the posted notification lists', 1, List.Items.Count);
   List.ItemIndex := 0;
   FForm.InvokeNotificationsForTest;
@@ -282,7 +283,7 @@ end;
 procedure TMainFormNotificationsTests.SuccessfulBuildTransitionToastsOnceWithoutReveal;
 var
   ActiveBefore: TControl;
-  List: TListBox;
+  List: TTyListBox;
   OperationId: string;
 begin
   FForm.StageShelfForTest('terminal', True);
@@ -293,7 +294,7 @@ begin
     FForm.Notifications.ActiveCount);
   AssertEquals('the successful build toasts once', 1,
     Length(FForm.Toasts.ListToasts));
-  List := ChildNamed('ToastsList') as TListBox;
+  List := ChildNamed('ToastsList') as TTyListBox;
   AssertEquals('the toast lists once', 1, List.Items.Count);
   AssertTrue('the toast names the context',
     Pos('demo.lpi', List.Items.Text) > 0);
@@ -308,7 +309,7 @@ end;
 procedure TMainFormNotificationsTests.StoppedRunTransitionToastsOnceWithoutRow;
 var
   Finished: TTyOperation;
-  List: TListBox;
+  List: TTyListBox;
   OperationId: string;
 begin
   OperationId := FForm.StageRunOperationForTest('demo');
@@ -321,7 +322,7 @@ begin
     FForm.Notifications.ActiveCount);
   AssertEquals('the stopped run toasts once', 1,
     Length(FForm.Toasts.ListToasts));
-  List := ChildNamed('ToastsList') as TListBox;
+  List := ChildNamed('ToastsList') as TTyListBox;
   AssertEquals('the toast lists once', 1, List.Items.Count);
   AssertTrue('the toast names the context',
     Pos('demo', List.Items.Text) > 0);
