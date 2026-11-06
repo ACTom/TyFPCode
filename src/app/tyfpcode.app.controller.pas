@@ -146,6 +146,7 @@ const
 
 type
   TAppOperationState = (aosIdle, aosBuilding, aosRunning, aosStopping);
+  TTyOpenReason = (orUser, orNavigation);
   TTyStatusItem = (siBranch, siProblems, siOperations, siBuildContext,
     siLaunch, siToolchain, siCaret, siEncoding, siLineEnding, siLanguage,
     siVersion);
@@ -222,6 +223,7 @@ type
 
   TAppController = class
   private
+    FLastOpenReason: TTyOpenReason;
     FActiveConfiguration: string;
     FActiveProfileName: string;
     FActiveTarget: TTyBuildTarget;
@@ -384,6 +386,7 @@ type
     function FindSuggestedIndex(const AName: string): Integer;
     function InterruptedOperation: TAppOperationState;
     function LoadDocument(const APath: string): Boolean;
+    function LoadDocumentForNavigation(const APath: string): Boolean;
     function LanguageScope: string;
     function ModifiedProjectUnitCount: Integer;
     function PlanProjectBuild(out APlan: TBuildPlan): Boolean;
@@ -692,6 +695,7 @@ type
     property BuiltVersion: QWord read FBuiltVersion;
     property Document: TTyDocument read GetDocument;
     property Documents: TTyDocumentStore read FStore;
+    property LastOpenReason: TTyOpenReason read FLastOpenReason;
     property LastBuildSucceeded: Boolean read FBuildSucceeded;
     property LastExitCode: Integer read FLastExitCode;
     property LastStopOutcome: TProcessStopOutcome read FLastStopOutcome;
@@ -1324,7 +1328,7 @@ begin
             if AResponse.Items[0].Path <> '' then
               if Assigned(FStore.Active) and
                 (SameFileName(AResponse.Items[0].Path, FStore.Active.Path) or
-                 LoadDocument(AResponse.Items[0].Path)) then
+                 LoadDocumentForNavigation(AResponse.Items[0].Path)) then
                 FEditorView.NavigateTo(AResponse.Items[0].Line,
                   AResponse.Items[0].Column);
           lrkReferences:
@@ -2898,7 +2902,7 @@ begin
     AError := 'There is no API member "' + AQualifiedName + '".';
     Exit(False);
   end;
-  if not LoadDocument(Path) then
+  if not LoadDocumentForNavigation(Path) then
   begin
     AError := AppMessageOpenFailed + Path;
     Exit(False);
@@ -5614,6 +5618,12 @@ begin
   Result := True;
 end;
 
+function TAppController.LoadDocumentForNavigation(const APath: string): Boolean;
+begin
+  FLastOpenReason := orNavigation;
+  Result := LoadDocument(APath);
+end;
+
 function TAppController.LoadDocument(const APath: string): Boolean;
 begin
   Result := False;
@@ -5661,6 +5671,7 @@ end;
 
 function TAppController.OpenFile(const APath: string): Boolean;
 begin
+  FLastOpenReason := orUser;
   Result := False;
   if not CanOpen then
   begin

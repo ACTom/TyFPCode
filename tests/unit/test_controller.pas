@@ -308,6 +308,7 @@ type
     procedure ConstructingTheControllerProbesNoCompiler;
     procedure StatusSaysCheckingUntilDiscoveryFinishes;
     procedure TheToolchainItemSaysCheckingUntilDiscoveryFinishes;
+    procedure ADefinitionJumpOpensForNavigation;
     procedure ClosingAProjectRemovesItFromTheStatus;
     procedure StatusNamesTheDefaultModeNotTheFirstOne;
     procedure DiagnosticInAnotherOpenDocumentActivatesIt;
@@ -3462,6 +3463,27 @@ begin
     FController.StatusItemText(siToolchain));
   AssertEquals('with no project there is no build context', '',
     FController.StatusItemText(siBuildContext));
+end;
+
+procedure TControllerTests.ADefinitionJumpOpensForNavigation;
+var
+  Here, There: string;
+  Response: TTyLangResponse;
+begin
+  Here := WriteSource('here.pas', 'unit here;'#13#10'end.'#13#10);
+  There := WriteSource('there.pas', 'unit there;'#13#10'end.'#13#10);
+  AssertTrue('here opens', FController.OpenFile(Here));
+  AssertTrue('a file the user opens is opened by the user',
+    FController.LastOpenReason = orUser);
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('There', '', There, 1, 1, 0);
+  FController.HandleLanguageResponse(nil, lrkDefinition, Response);
+  AssertTrue('the jump opened there', SameFileName(There,
+    FController.Document.Path));
+  AssertTrue('and says it was navigation', FController.LastOpenReason = orNavigation);
+  AssertTrue('here opens again', FController.OpenFile(Here));
+  AssertTrue('which is the user again', FController.LastOpenReason = orUser);
 end;
 
 procedure TControllerTests.BuildOutputNamesTheResolvedToolchain;
