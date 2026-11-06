@@ -31,6 +31,7 @@ type
     function CopyModule: string;
     function Crumbs: TTyBreadcrumb;
     function OpenWithOutline: string;
+    procedure JumpTo(const APath: string);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -39,6 +40,8 @@ type
     procedure ClickingATabActivatesItsDocument;
     procedure CancelAtTheSavePromptKeepsTheTab;
     procedure ADefinitionJumpOpensAPreviewThatTypingPromotes;
+    procedure ASecondJumpReplacesThePreview;
+    procedure OpeningAPreviewedFilePinsIt;
     procedure CtrlF4ClosesAndCtrlTabMoves;
     procedure CloseOthersKeepsOneTab;
     procedure AnUnsavedTabShowsTheDot;
@@ -177,6 +180,51 @@ begin
   FForm.Controller.Document.ReplaceText(UnicodeString('unit there;'#13#10'typed'));
   FForm.Poll;
   AssertFalse('typing promotes it', FForm.EditorTabs[Index].Preview);
+end;
+
+procedure TMainFormEditorTabsTests.JumpTo(const APath: string);
+var
+  Response: TTyLangResponse;
+begin
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('Target', '', APath, 1, 1, 0);
+  FForm.Controller.HandleLanguageResponse(nil, lrkDefinition, Response);
+  FForm.Poll;
+end;
+
+procedure TMainFormEditorTabsTests.ASecondJumpReplacesThePreview;
+var
+  There, Third: string;
+begin
+  FForm.OpenDocument(MakeUnit('here.pas'));
+  There := MakeUnit('there.pas');
+  Third := MakeUnit('third.pas');
+  JumpTo(There);
+  JumpTo(Third);
+  FForm.Poll;
+  AssertEquals('the first preview has no tab', -1,
+    FForm.EditorTabs.IndexOfPath(There));
+  AssertEquals('nor an open document', -1,
+    FForm.Controller.Documents.IndexOfPath(There));
+  AssertTrue('the second jump is the preview',
+    FForm.EditorTabs[FForm.EditorTabs.IndexOfPath(Third)].Preview);
+  AssertEquals('beside the file the user opened', 2, Strip.Tabs.Count);
+end;
+
+procedure TMainFormEditorTabsTests.OpeningAPreviewedFilePinsIt;
+var
+  There: string;
+begin
+  FForm.OpenDocument(MakeUnit('here.pas'));
+  There := MakeUnit('there.pas');
+  JumpTo(There);
+  AssertTrue('the jump previews',
+    FForm.EditorTabs[FForm.EditorTabs.IndexOfPath(There)].Preview);
+  AssertTrue('the user opens it', FForm.OpenDocument(There));
+  FForm.Poll;
+  AssertFalse('which pins it',
+    FForm.EditorTabs[FForm.EditorTabs.IndexOfPath(There)].Preview);
 end;
 
 procedure TMainFormEditorTabsTests.CtrlF4ClosesAndCtrlTabMoves;

@@ -4562,7 +4562,12 @@ begin
   end;
   Result := FController.OpenFile(APath);
   if Result then
+  begin
     AfterDocumentOpened(APath);
+    if (FEditorTabs.IndexOfPath(APath) >= 0) and
+      FEditorTabs[FEditorTabs.IndexOfPath(APath)].Preview then
+      FEditorTabs.Promote(FEditorTabs.IndexOfPath(APath));
+  end;
   RefreshDocumentStrip;
   RefreshCommandState;
 end;
@@ -5251,17 +5256,40 @@ var
   Index, TabIndex: Integer;
   Tab: TTyEditorTab;
   Path: string;
+  AsPreview: Boolean;
+  Displaced: TStringList;
 begin
-  for Index := 0 to FController.Documents.Count - 1 do
-  begin
-    Path := FController.Documents[Index].Path;
-    if FEditorTabs.IndexOfPath(Path) < 0 then
+  for TabIndex := 0 to FEditorTabs.Count - 1 do
+    if FEditorTabs[TabIndex].Preview and TabModified(TabIndex) then
+      FEditorTabs.Promote(TabIndex);
+  Displaced := TStringList.Create;
+  try
+    for Index := 0 to FController.Documents.Count - 1 do
     begin
-      FEditorTabs.OpenFile(Path, (Index = FController.Documents.ActiveIndex) and
-        (FController.LastOpenReason = orNavigation));
+      Path := FController.Documents[Index].Path;
+      if FEditorTabs.IndexOfPath(Path) >= 0 then
+        Continue;
+      AsPreview := (Index = FController.Documents.ActiveIndex) and
+        (FController.LastOpenReason = orNavigation);
+      if AsPreview then
+        for TabIndex := 0 to FEditorTabs.Count - 1 do
+          if FEditorTabs[TabIndex].Preview then
+          begin
+            Displaced.Add(FEditorTabs[TabIndex].Path);
+            if FEditorTabs[TabIndex].FormPath <> '' then
+              Displaced.Add(FEditorTabs[TabIndex].FormPath);
+          end;
+      FEditorTabs.OpenFile(Path, AsPreview);
       if FEditorTabs.IndexOfKind(etkWelcome) >= 0 then
         FEditorTabs.Close(FEditorTabs.IndexOfKind(etkWelcome));
     end;
+    for Index := 0 to Displaced.Count - 1 do
+      if (FEditorTabs.IndexOfPath(Displaced[Index]) < 0) and
+        (FController.Documents.IndexOfPath(Displaced[Index]) >= 0) then
+        FController.CloseDocument(
+          FController.Documents.IndexOfPath(Displaced[Index]));
+  finally
+    Displaced.Free;
   end;
   for TabIndex := FEditorTabs.Count - 1 downto 0 do
   begin
@@ -5273,9 +5301,6 @@ begin
       (FController.Documents.IndexOfPath(Tab.FormPath) < 0)) then
       FEditorTabs.Close(TabIndex);
   end;
-  for TabIndex := 0 to FEditorTabs.Count - 1 do
-    if FEditorTabs[TabIndex].Preview and TabModified(TabIndex) then
-      FEditorTabs.Promote(TabIndex);
   if Assigned(FController.Document) and
     (not SameFileName(FController.Document.Path, FSyncedDocumentPath) or
     (FController.FocusRevision <> FSyncedFocusRevision)) then
