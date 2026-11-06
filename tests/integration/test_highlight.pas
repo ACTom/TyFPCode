@@ -30,6 +30,7 @@ type
     procedure APascalFileIsColouredInTheWindow;
     procedure AnUnknownFileIsNotColoured;
     procedure SwitchingThemeRecoloursKeywords;
+    procedure InsertedAndDeletedLinesTakeTheirThemeColours;
   end;
 
 implementation
@@ -117,6 +118,25 @@ begin
   AssertTrue('the parts stay within the limit', Count <= cMaxLineParts);
   AssertEquals('and still reach the end of the line', Length(Line),
     Parts[Count - 1].Offset + Parts[Count - 1].Len);
+end;
+
+procedure THighlightTests.InsertedAndDeletedLinesTakeTheirThemeColours;
+var
+  Diff: TTyLexerHighlighter;
+begin
+  FEditor.AdapterForHilite := nil;
+  Diff := TTyLexerHighlighter.Create(nil, LineLexerForFile('a.diff'));
+  try
+    FEditor.AdapterForHilite := Diff;
+    FEditor.Text := '+added'#10'-removed';
+    AssertEquals('an added line takes the inserted colour',
+      ThemeTokenColor('--code-inserted'), PartsOf(0)[0].ColorFont);
+    AssertEquals('a removed line takes the deleted colour',
+      ThemeTokenColor('--code-deleted'), PartsOf(1)[0].ColorFont);
+  finally
+    FEditor.AdapterForHilite := nil;
+    Diff.Free;
+  end;
 end;
 
 procedure ShowOnly(AForm: TMainForm; const APath: string);

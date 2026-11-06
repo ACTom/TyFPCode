@@ -11,7 +11,7 @@ uses
 type
   TTyTokenKind = (tkText, tkKeyword, tkIdentifier, tkNumber, tkString, tkComment,
     tkDirective, tkSymbol, tkTag, tkAttribute, tkKey, tkHeading, tkEmphasis,
-    tkLink, tkCode, tkVariable);
+    tkLink, tkCode, tkVariable, tkInserted, tkDeleted);
 
   TTyToken = record
     Kind: TTyTokenKind;

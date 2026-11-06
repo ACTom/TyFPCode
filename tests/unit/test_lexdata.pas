@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, tyfpcode.core.lexer,
-  tyfpcode.core.lexyaml, tyfpcode.core.lexsql, test_lexer;
+  tyfpcode.core.lexyaml, tyfpcode.core.lexsql, tyfpcode.core.lexc,
+  tyfpcode.core.lexdiff, tyfpcode.core.lexini, test_lexer;
 
 type
   TDataLexerTests = class(TTestCase)
@@ -19,6 +20,10 @@ type
     procedure SqlKeywordsAreCaseInsensitive;
     procedure ASqlStringDoublesItsQuote;
     procedure ASqlBlockCommentCarriesOverLines;
+    procedure CPreprocessorContinuesAfterABackslash;
+    procedure CKeywordsStringsAndComments;
+    procedure DiffLinesByTheirFirstCharacter;
+    procedure MakefileFpcAndTomlAreIni;
   end;
 
 implementation
@@ -99,6 +104,56 @@ begin
     TokenText('b */ from', Tokens, 1));
   AssertTrue('a keyword follows', KindAt(Tokens, 6) = tkKeyword);
   AssertEquals('back to code', 0, After);
+end;
+
+procedure TDataLexerTests.CPreprocessorContinuesAfterABackslash;
+var
+  First, Second: Integer;
+  Tokens: TTyTokens;
+begin
+  AssertEquals('.h is C', 'C/C++', LineLexerForFile('a.h').Name);
+  AssertEquals('.hpp is C++', 'C/C++', LineLexerForFile('a.hpp').Name);
+  Tokens := Lex('a.h', '#define X(a) \', 0, First);
+  AssertTrue('a directive', KindAt(Tokens, 1) = tkDirective);
+  AssertTrue('that goes on', First <> 0);
+  Tokens := Lex('a.h', '  (a + 1)', First, Second);
+  AssertTrue('the next line is still the directive', KindAt(Tokens, 3) = tkDirective);
+  AssertEquals('and it ends there', 0, Second);
+end;
+
+procedure TDataLexerTests.CKeywordsStringsAndComments;
+var
+  State: Integer;
+  Tokens: TTyTokens;
+begin
+  Tokens := Lex('a.c', 'int x = 0x1Fu; /* c', 0, State);
+  AssertTrue('a keyword', KindAt(Tokens, 1) = tkKeyword);
+  AssertTrue('a number with its suffix', KindAt(Tokens, 9) = tkNumber);
+  AssertEquals('all of it', '0x1Fu', TokenText('int x = 0x1Fu; /* c', Tokens, 9));
+  AssertTrue('a comment', KindAt(Tokens, 16) = tkComment);
+  AssertTrue('that carries over', State <> 0);
+  Tokens := Lex('a.c', 's = "a\"b";', 0, State);
+  AssertEquals('an escaped quote stays in the string', '"a\"b"',
+    TokenText('s = "a\"b";', Tokens, 5));
+end;
+
+procedure TDataLexerTests.DiffLinesByTheirFirstCharacter;
+var
+  State: Integer;
+begin
+  AssertEquals('.patch is a diff', 'Diff', LineLexerForFile('a.patch').Name);
+  AssertTrue('a file header', KindAt(Lex('a.diff', '+++ b/a.pas', 0, State), 1) = tkHeading);
+  AssertTrue('a hunk', KindAt(Lex('a.diff', '@@ -1 +1 @@', 0, State), 1) = tkDirective);
+  AssertTrue('an added line', KindAt(Lex('a.diff', '+x', 0, State), 1) = tkInserted);
+  AssertTrue('a removed line', KindAt(Lex('a.diff', '-y', 0, State), 1) = tkDeleted);
+  AssertTrue('a context line', KindAt(Lex('a.diff', ' z', 0, State), 2) = tkText);
+  AssertTrue('the command line', KindAt(Lex('a.diff', 'diff --git a b', 0, State), 1) = tkKeyword);
+end;
+
+procedure TDataLexerTests.MakefileFpcAndTomlAreIni;
+begin
+  AssertEquals('Makefile.fpc is INI', 'INI', LineLexerForFile('Makefile.fpc').Name);
+  AssertEquals('TOML is INI', 'INI', LineLexerForFile('a.toml').Name);
 end;
 
 initialization

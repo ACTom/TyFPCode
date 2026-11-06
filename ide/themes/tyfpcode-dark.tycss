@@ -613,4 +613,6 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
   --code-link:           #3794FF;
   --code-inline-code:    #CE9178;
   --code-variable:       #9CDCFE;
+  --code-inserted:       #81B88B;
+  --code-deleted:        #C74E39;
 }
