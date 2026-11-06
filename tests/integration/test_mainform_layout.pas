@@ -153,13 +153,19 @@ begin
 end;
 
 procedure TMainFormLayoutTests.NamingForTestsPaintsNoCaption;
+var
+  StatusBar: TTyStatusBar;
+  Index: Integer;
 begin
   AssertEquals('naming a workbench child for tests must not caption it',
     StatusBarName + '=[] ' + OutputSplitterName + '=[]', CaptionsReported);
-  AssertTrue('the status bar still reports its own text, not its name: ' +
-    (ChildNamed(StatusBarName) as TTyStatusBar).SimpleText,
-    ((ChildNamed(StatusBarName) as TTyStatusBar).SimpleText <> '') and
-    ((ChildNamed(StatusBarName) as TTyStatusBar).SimpleText <> StatusBarName));
+  FForm.Poll;
+  StatusBar := ChildNamed(StatusBarName) as TTyStatusBar;
+  AssertTrue('the status bar reports items of its own',
+    StatusBar.Panels.Count > 0);
+  for Index := 0 to StatusBar.Panels.Count - 1 do
+    AssertTrue('no status item shows the bar''s name',
+      StatusBar.Panels[Index].Text <> StatusBarName);
 end;
 
 procedure TMainFormLayoutTests.MenuBarLivesInsideTheTitleBarZone;
