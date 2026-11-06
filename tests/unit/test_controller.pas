@@ -309,6 +309,7 @@ type
     procedure StatusSaysCheckingUntilDiscoveryFinishes;
     procedure TheToolchainItemSaysCheckingUntilDiscoveryFinishes;
     procedure ADefinitionJumpOpensForNavigation;
+    procedure AnOpenFromTheDialogAfterAJumpIsTheUsers;
     procedure ClosingAProjectRemovesItFromTheStatus;
     procedure StatusNamesTheDefaultModeNotTheFirstOne;
     procedure DiagnosticInAnotherOpenDocumentActivatesIt;
@@ -2180,6 +2181,8 @@ begin
     FController.Documents.Count);
   AssertTrue('the unopened unit is active',
     SameFileName(OtherPath, FController.Document.Path));
+  AssertTrue('and was opened by navigation',
+    FController.LastOpenReason = orNavigation);
 end;
 
 procedure TControllerTests.DiagnosticNavigationKeepsTheProblemsList;
@@ -3484,6 +3487,25 @@ begin
   AssertTrue('and says it was navigation', FController.LastOpenReason = orNavigation);
   AssertTrue('here opens again', FController.OpenFile(Here));
   AssertTrue('which is the user again', FController.LastOpenReason = orUser);
+end;
+
+procedure TControllerTests.AnOpenFromTheDialogAfterAJumpIsTheUsers;
+var
+  Here, There, Other: string;
+  Response: TTyLangResponse;
+begin
+  Here := WriteSource('here.pas', 'unit here;'#13#10'end.'#13#10);
+  There := WriteSource('there.pas', 'unit there;'#13#10'end.'#13#10);
+  Other := WriteSource('other.pas', 'unit other;'#13#10'end.'#13#10);
+  AssertTrue('here opens', FController.OpenFile(Here));
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('There', '', There, 1, 1, 0);
+  FController.HandleLanguageResponse(nil, lrkDefinition, Response);
+  AssertTrue('the jump was navigation', FController.LastOpenReason = orNavigation);
+  FDialogs.AcceptOpenPath(Other);
+  AssertTrue('other opens from the dialog', FController.OpenFile);
+  AssertTrue('which the user asked for', FController.LastOpenReason = orUser);
 end;
 
 procedure TControllerTests.BuildOutputNamesTheResolvedToolchain;

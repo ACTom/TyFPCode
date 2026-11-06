@@ -5621,13 +5621,15 @@ end;
 
 function TAppController.LoadDocumentForNavigation(const APath: string): Boolean;
 begin
-  FLastOpenReason := orNavigation;
   Result := LoadDocument(APath);
+  if Result then
+    FLastOpenReason := orNavigation;
 end;
 
 function TAppController.LoadDocument(const APath: string): Boolean;
 begin
   Result := False;
+  FLastOpenReason := orUser;
   try
     FStore.Open(APath);
   except
@@ -5672,7 +5674,6 @@ end;
 
 function TAppController.OpenFile(const APath: string): Boolean;
 begin
-  FLastOpenReason := orUser;
   Result := False;
   if not CanOpen then
   begin
@@ -6334,6 +6335,7 @@ begin
         Exit;
       end;
     end;
+    FLastOpenReason := orNavigation;
     if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
       Exit;
   end;
@@ -6377,6 +6379,7 @@ begin
         Exit;
       end;
     end;
+    FLastOpenReason := orNavigation;
     if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
       Exit;
   end;
@@ -6439,6 +6442,7 @@ begin
         Exit;
       end;
     end;
+    FLastOpenReason := orNavigation;
     if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
       Exit;
   end;
