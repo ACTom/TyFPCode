@@ -9,4 +9,3 @@ msgstr "没有可显示的内容。"
 #, object-pascal-format
 msgid "%d symbols"
 msgstr "%d 个符号"
-
