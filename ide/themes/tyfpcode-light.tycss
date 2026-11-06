@@ -1786,4 +1786,8 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
   --code-gutter-ink:     #6E7681;
   --code-current-line-bg: #F5F5F5;
   --code-caret:          #000000;
+  --code-gutter-caret-bg: #F5F5F5;
+  --code-gutter-fold-bg:  #FFFFFF;
+  --code-gutter-separator: #E5E5E5;
+  --code-border:         #E5E5E5;
 }

@@ -70,9 +70,11 @@ end;
 
 procedure TThemeTests.TheEditorColoursAreTheThemes;
 const
-  EditorTokens: array[0..7] of string = ('--code-bg', '--code-ink',
+  EditorTokens: array[0..11] of string = ('--code-bg', '--code-ink',
     '--code-selection-bg', '--code-selection-ink', '--code-gutter-bg',
-    '--code-gutter-ink', '--code-current-line-bg', '--code-caret');
+    '--code-gutter-ink', '--code-current-line-bg', '--code-caret',
+    '--code-gutter-caret-bg', '--code-gutter-fold-bg',
+    '--code-gutter-separator', '--code-border');
 var
   Theme: TTyProductTheme;
   Token: string;

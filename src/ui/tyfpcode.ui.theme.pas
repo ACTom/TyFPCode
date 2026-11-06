@@ -92,6 +92,14 @@ begin
   AEditor.Colors.GutterFont := ThemeTokenColor('--code-gutter-ink');
   AEditor.Colors.CurrentLineBG := ThemeTokenColor('--code-current-line-bg');
   AEditor.Colors.Caret := ThemeTokenColor('--code-caret');
+  AEditor.Colors.GutterCaretBG := ThemeTokenColor('--code-gutter-caret-bg');
+  AEditor.Colors.GutterCaretFont := ThemeTokenColor('--code-ink');
+  AEditor.Colors.GutterFoldBG := ThemeTokenColor('--code-gutter-fold-bg');
+  AEditor.Colors.GutterFoldLine := ThemeTokenColor('--code-gutter-ink');
+  AEditor.Colors.GutterSeparatorBG := ThemeTokenColor('--code-gutter-separator');
+  AEditor.Colors.RulerBG := ThemeTokenColor('--code-gutter-bg');
+  AEditor.Colors.RulerFont := ThemeTokenColor('--code-gutter-ink');
+  AEditor.Colors.BorderLine := ThemeTokenColor('--code-border');
   AEditor.Invalidate;
 end;
 
