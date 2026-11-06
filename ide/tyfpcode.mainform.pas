@@ -39,7 +39,8 @@ uses
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
   tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
-  tyfpcode.ui.welcomeframe, tyControls.Segmented, tyControls.Breadcrumb,
+  tyfpcode.ui.welcomeframe, tyfpcode.app.welcomepage, tyfpcode.core.capability,
+  tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
   tyfpcode.ui.helpview,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.projectview,
@@ -269,6 +270,8 @@ type
     FSyncedFocusRevision: QWord;
     FStartCenterModel: TTyStartCenterModel;
     FStartCenterRevision: QWord;
+    FWelcomeRecent: array of string;
+    FWelcomeKey: string;
     FStartCenterView: TTyStartCenterView;
     FDesignHost: TTyPanel;
     FDesignActions: TTyPanel;
@@ -400,6 +403,7 @@ type
     procedure HandleBindToolchainClick(Sender: TObject);
     procedure HandleStartCenterClick(Sender: TObject);
     procedure RefreshStartCenter;
+    procedure RefreshWelcomePage;
     procedure ShowStartCenter(AVisible: Boolean);
     procedure HandleWelcomeTemplateClick(Sender: TObject);
     procedure HandleWelcomeOpenRecent(Sender: TObject; const APath: string);
@@ -5704,6 +5708,7 @@ end;
 procedure TMainForm.RefreshRecentFiles;
 var
   Recent: TStringList;
+  Index: Integer;
 begin
   Recent := FSettings.RecentFiles;
   try
@@ -5712,11 +5717,13 @@ begin
     else
       FStartCenterModel.SetRecentFiles(Recent.Count,
         ExtractFileName(Recent[0]));
-    if Assigned(FWelcomeFrame) then
-      FWelcomeFrame.ShowRecent(Recent);
+    SetLength(FWelcomeRecent, Recent.Count);
+    for Index := 0 to Recent.Count - 1 do
+      FWelcomeRecent[Index] := Recent[Index];
   finally
     Recent.Free;
   end;
+  RefreshWelcomePage;
 end;
 
 procedure TMainForm.RefreshRecovery;
@@ -5830,6 +5837,45 @@ begin
     Exit;
   FStartCenterRevision := FStartCenterModel.Revision;
   FStartCenterModel.Render(FStartCenterView);
+end;
+
+function ThemeTokenHex(const AName: string): string;
+var
+  Colour: TColor;
+begin
+  Colour := ThemeTokenColor(AName);
+  Result := Format('#%.2X%.2X%.2X', [Red(Colour), Green(Colour), Blue(Colour)]);
+end;
+
+procedure TMainForm.RefreshWelcomePage;
+var
+  Facts: TTyWelcomeFacts;
+  Palette: TTyWelcomePalette;
+  Capability: TTyCapabilityId;
+  Key: string;
+  Index: Integer;
+begin
+  if not Assigned(FWelcomeFrame) or not Assigned(FStartCenterModel) then
+    Exit;
+  Key := IntToStr(FStartCenterModel.Revision) + '|' +
+    ProductThemeName(ActiveProductTheme);
+  for Index := 0 to High(FWelcomeRecent) do
+    Key := Key + '|' + FWelcomeRecent[Index];
+  if Key = FWelcomeKey then
+    Exit;
+  FWelcomeKey := Key;
+  Facts := Default(TTyWelcomeFacts);
+  Facts.Version := TyFPCodeVersion;
+  Facts.RecentPaths := Copy(FWelcomeRecent, 0, Length(FWelcomeRecent));
+  for Capability := Low(TTyCapabilityId) to High(TTyCapabilityId) do
+    Facts.Capabilities[Capability] :=
+      FStartCenterModel.CapabilityReportFor(Capability);
+  Facts.ToolchainDetail := FStartCenterModel.EntryDetail(tseToolchainHealth);
+  Palette.Muted := ThemeTokenHex('--welcome-muted');
+  Palette.Ready := ThemeTokenHex('--welcome-ready');
+  Palette.Warning := ThemeTokenHex('--welcome-warning');
+  Palette.Error := ThemeTokenHex('--welcome-error');
+  FWelcomeFrame.ShowPage(BuildWelcomePage(Facts, Palette), FWelcomeRecent);
 end;
 
 procedure TMainForm.HandleStartCenterClick(Sender: TObject);
@@ -6246,6 +6292,7 @@ begin
   ApplyProductTheme(ATheme);
   ApplyEditorThemes;
   ShowActiveThemeInMenu;
+  RefreshWelcomePage;
   if Assigned(FSettings) then
   begin
     FSettings.Theme := ProductThemeName(ATheme);
@@ -11476,6 +11523,7 @@ begin
   end;
   RefreshProblems;
   RefreshStartCenter;
+  RefreshWelcomePage;
   RefreshDocumentStrip;
   RefreshCommandState;
   NoteControllerTransition(PreviousState, FController.OperationState,

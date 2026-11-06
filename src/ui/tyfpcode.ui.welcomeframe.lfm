@@ -6,85 +6,83 @@ object TyWelcomeFrame: TTyWelcomeFrame
   ClientHeight = 480
   ClientWidth = 640
   TabOrder = 0
-  object WelcomeBody: TTyPanel
+  object WelcomeBody: TTyScrollBox
     Left = 0
     Height = 480
     Top = 0
     Width = 640
     Align = alClient
-    BorderSpacing.InnerBorder = 24
-    Caption = ''
     TabOrder = 0
-    object StartCard: TTyCard
+    OnResize = WelcomeBodyResize
+    object ContentPanel: TTyPanel
       Left = 24
-      Height = 104
-      Top = 24
+      Height = 400
+      Top = 32
       Width = 592
-      Align = alTop
-      BorderSpacing.Bottom = 16
-      Title = 'Start'
+      Caption = ''
       TabOrder = 0
-      object OpenFileLink: TTyLinkLabel
-        Left = 12
-        Height = 24
-        Top = 40
-        Width = 568
-        Align = alTop
-        BorderSpacing.Left = 12
-        BorderSpacing.Right = 12
-        Caption = 'Open File...'
-        OnClick = OpenFileLinkClick
+      object HeaderLabel: TTyHtmlLabel
+        Left = 0
+        Height = 56
+        Top = 0
+        Width = 592
+        Anchors = [akTop, akLeft, akRight]
+        AutoSize = True
+        OnLinkClick = WelcomeLinkClick
       end
-      object NewFromTemplateLink: TTyLinkLabel
-        Left = 12
-        Height = 24
-        Top = 64
-        Width = 568
-        Align = alTop
-        BorderSpacing.Left = 12
-        BorderSpacing.Right = 12
-        Caption = 'New from Template...'
-        OnClick = NewFromTemplateLinkClick
-      end
-    end
-    object RecentCard: TTyCard
-      Left = 24
-      Height = 120
-      Top = 144
-      Width = 592
-      Align = alTop
-      BorderSpacing.Bottom = 16
-      Title = 'Recent'
-      TabOrder = 1
-      object NoRecentLabel: TTyLabel
-        Left = 12
-        Height = 24
-        Top = 40
-        Width = 568
-        Align = alTop
-        BorderSpacing.Left = 12
-        BorderSpacing.Right = 12
-        Caption = 'Files you open appear here.'
-      end
-    end
-    object HealthCard: TTyCard
-      Left = 24
-      Height = 192
-      Top = 280
-      Width = 592
-      Align = alClient
-      Title = 'Health'
-      TabOrder = 2
-      object HealthLabel: TTyLabel
-        Left = 12
-        Height = 140
-        Top = 40
-        Width = 568
-        Align = alClient
-        BorderSpacing.Left = 12
-        BorderSpacing.Right = 12
+      object LeftColumn: TTyPanel
+        Left = 0
+        Height = 300
+        Top = 76
+        Width = 280
         Caption = ''
-        WordWrap = True
+        TabOrder = 1
+        object StartLabel: TTyHtmlLabel
+          Left = 0
+          Height = 72
+          Top = 0
+          Width = 280
+          Align = alTop
+          AutoSize = True
+          BorderSpacing.Bottom = 20
+          OnLinkClick = WelcomeLinkClick
+        end
+        object RecentLabel: TTyHtmlLabel
+          Left = 0
+          Height = 200
+          Top = 92
+          Width = 280
+          Align = alTop
+          AutoSize = True
+          OnLinkClick = WelcomeLinkClick
+        end
+      end
+      object RightColumn: TTyPanel
+        Left = 312
+        Height = 300
+        Top = 76
+        Width = 280
+        Caption = ''
+        TabOrder = 2
+        object ToolchainLabel: TTyHtmlLabel
+          Left = 0
+          Height = 120
+          Top = 0
+          Width = 280
+          Align = alTop
+          AutoSize = True
+          BorderSpacing.Bottom = 20
+          OnLinkClick = WelcomeLinkClick
+        end
+        object ShortcutsLabel: TTyHtmlLabel
+          Left = 0
+          Height = 120
+          Top = 140
+          Width = 280
+          Align = alTop
+          AutoSize = True
+          OnLinkClick = WelcomeLinkClick
+        end
       end
     end
   end

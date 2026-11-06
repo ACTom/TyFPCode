@@ -615,4 +615,9 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
   --code-variable:       #9CDCFE;
   --code-inserted:       #81B88B;
   --code-deleted:        #C74E39;
+
+  --welcome-muted:       #9D9D9D;
+  --welcome-ready:       #89D185;
+  --welcome-warning:     #CCA700;
+  --welcome-error:       #F14C4C;
 }

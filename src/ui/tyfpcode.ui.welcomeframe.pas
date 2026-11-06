@@ -5,27 +5,26 @@ unit tyfpcode.ui.welcomeframe;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, tyControls.Panel, tyControls.Card,
-  tyControls.LinkLabel, tyControls.TyLabel, tyfpcode.core.startcentersurface;
+  Classes, SysUtils, Forms, Controls, tyControls.Panel, tyControls.ScrollBox,
+  tyControls.HtmlLabel, tyfpcode.core.startcentersurface,
+  tyfpcode.app.welcomepage;
 
 type
   TTyWelcomeOpenEvent = procedure(Sender: TObject; const APath: string) of object;
 
-  TTyWelcomeAction = (waNone, waOpenFile, waNewFromTemplate, waOpenRecent);
-
   TTyWelcomeFrame = class(TFrame)
-    WelcomeBody: TTyPanel;
-    StartCard: TTyCard;
-    OpenFileLink: TTyLinkLabel;
-    NewFromTemplateLink: TTyLinkLabel;
-    RecentCard: TTyCard;
-    NoRecentLabel: TTyLabel;
-    HealthCard: TTyCard;
-    HealthLabel: TTyLabel;
-    procedure OpenFileLinkClick(Sender: TObject);
-    procedure NewFromTemplateLinkClick(Sender: TObject);
+    WelcomeBody: TTyScrollBox;
+    ContentPanel: TTyPanel;
+    HeaderLabel: TTyHtmlLabel;
+    LeftColumn: TTyPanel;
+    StartLabel: TTyHtmlLabel;
+    RecentLabel: TTyHtmlLabel;
+    RightColumn: TTyPanel;
+    ToolchainLabel: TTyHtmlLabel;
+    ShortcutsLabel: TTyHtmlLabel;
+    procedure WelcomeBodyResize(Sender: TObject);
+    procedure WelcomeLinkClick(Sender: TObject; const AHref: string);
   private
-    FRecentLinks: TList;
     FRecentPaths: TStringList;
     FHealthRows: TStringList;
     FOnOpenFile: TNotifyEvent;
@@ -33,13 +32,16 @@ type
     FOnOpenRecent: TTyWelcomeOpenEvent;
     FPendingAction: TTyWelcomeAction;
     FPendingPath: string;
-    procedure RecentLinkClick(Sender: TObject);
+    function ColumnHeight(AColumn: TTyPanel): Integer;
+    procedure LayoutPage;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    procedure ShowRecent(AFiles: TStrings);
+    procedure ShowPage(const ASections: TTyWelcomeSections;
+      const ARecentPaths: array of string);
     procedure ShowHealth(const ARows: TStrings);
     function RecentCount: Integer;
+    procedure ClickLinkForTest(const AHref: string);
     procedure OpenRecentForTest(AIndex: Integer);
     procedure RunPendingAction;
     property PendingAction: TTyWelcomeAction read FPendingAction;
@@ -59,8 +61,12 @@ implementation
 {$R *.lfm}
 
 const
-  WelcomeRecentLimit = 10;
-  WelcomeRecentRowHeight = 24;
+  WelcomeContentMaxWidth = 960;
+  WelcomeContentTop = 32;
+  WelcomeContentSide = 24;
+  WelcomeColumnGap = 32;
+  WelcomeSectionGap = 20;
+  WelcomeTwoColumnMinWidth = 640;
 
 type
   TTyWelcomeHealthSurface = class(TInterfacedObject, ITyStartCenterSurface)
@@ -124,38 +130,41 @@ end;
 constructor TTyWelcomeFrame.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FRecentLinks := TList.Create;
   FRecentPaths := TStringList.Create;
   FHealthRows := TStringList.Create;
 end;
 
 destructor TTyWelcomeFrame.Destroy;
 begin
-  FRecentLinks.Free;
   FRecentPaths.Free;
   FHealthRows.Free;
   inherited Destroy;
 end;
 
-procedure TTyWelcomeFrame.OpenFileLinkClick(Sender: TObject);
-begin
-  FPendingAction := waOpenFile;
-end;
-
-procedure TTyWelcomeFrame.NewFromTemplateLinkClick(Sender: TObject);
-begin
-  FPendingAction := waNewFromTemplate;
-end;
-
-procedure TTyWelcomeFrame.RecentLinkClick(Sender: TObject);
+procedure TTyWelcomeFrame.WelcomeLinkClick(Sender: TObject; const AHref: string);
 var
+  Requested: TTyWelcomeAction;
   Index: Integer;
 begin
-  Index := FRecentLinks.IndexOf(Sender);
-  if Index < 0 then
+  if not ParseWelcomeLink(AHref, Requested, Index) then
     Exit;
-  FPendingPath := FRecentPaths[Index];
-  FPendingAction := waOpenRecent;
+  if Requested = waOpenRecent then
+  begin
+    if Index >= FRecentPaths.Count then
+      Exit;
+    FPendingPath := FRecentPaths[Index];
+  end;
+  FPendingAction := Requested;
+end;
+
+procedure TTyWelcomeFrame.ClickLinkForTest(const AHref: string);
+begin
+  WelcomeLinkClick(RecentLabel, AHref);
+end;
+
+procedure TTyWelcomeFrame.OpenRecentForTest(AIndex: Integer);
+begin
+  ClickLinkForTest('tyfpcode:recent:' + IntToStr(AIndex));
 end;
 
 procedure TTyWelcomeFrame.RunPendingAction;
@@ -180,49 +189,25 @@ begin
   end;
 end;
 
-procedure TTyWelcomeFrame.ShowRecent(AFiles: TStrings);
+procedure TTyWelcomeFrame.ShowPage(const ASections: TTyWelcomeSections;
+  const ARecentPaths: array of string);
 var
   Index: Integer;
-  Link: TTyLinkLabel;
 begin
-  if Assigned(AFiles) and (AFiles.Count > 0) and
-    FRecentPaths.Equals(AFiles) then
-    Exit;
-  for Index := 0 to FRecentLinks.Count - 1 do
-    TObject(FRecentLinks[Index]).Free;
-  FRecentLinks.Clear;
   FRecentPaths.Clear;
-  if Assigned(AFiles) then
-    for Index := 0 to AFiles.Count - 1 do
-    begin
-      if FRecentPaths.Count = WelcomeRecentLimit then
-        Break;
-      FRecentPaths.Add(AFiles[Index]);
-      Link := TTyLinkLabel.Create(Self);
-      Link.Parent := RecentCard;
-      Link.Align := alTop;
-      Link.Top := RecentCard.ClientHeight + Index;
-      Link.BorderSpacing.Left := 12;
-      Link.BorderSpacing.Right := 12;
-      Link.Height := WelcomeRecentRowHeight;
-      Link.Caption := ExtractFileName(AFiles[Index]) + '  ' +
-        ExtractFileDir(AFiles[Index]);
-      Link.Hint := AFiles[Index];
-      Link.ShowHint := True;
-      Link.OnClick := @RecentLinkClick;
-      FRecentLinks.Add(Link);
-    end;
-  NoRecentLabel.Visible := FRecentPaths.Count = 0;
-  RecentCard.Height := Scale96ToForm(48) +
-    Scale96ToForm(WelcomeRecentRowHeight) * (FRecentPaths.Count + 1);
+  for Index := 0 to High(ARecentPaths) do
+    FRecentPaths.Add(ARecentPaths[Index]);
+  HeaderLabel.Html := ASections.Header;
+  StartLabel.Html := ASections.Start;
+  RecentLabel.Html := ASections.Recent;
+  ToolchainLabel.Html := ASections.Toolchain;
+  ShortcutsLabel.Html := ASections.Shortcuts;
+  LayoutPage;
 end;
 
 procedure TTyWelcomeFrame.ShowHealth(const ARows: TStrings);
 begin
-  if FHealthRows.Equals(ARows) then
-    Exit;
   FHealthRows.Assign(ARows);
-  HealthLabel.Caption := TrimRight(FHealthRows.Text);
 end;
 
 function TTyWelcomeFrame.RecentCount: Integer;
@@ -230,9 +215,56 @@ begin
   Result := FRecentPaths.Count;
 end;
 
-procedure TTyWelcomeFrame.OpenRecentForTest(AIndex: Integer);
+function TTyWelcomeFrame.ColumnHeight(AColumn: TTyPanel): Integer;
+var
+  Index: Integer;
+  Child: TControl;
 begin
-  RecentLinkClick(TObject(FRecentLinks[AIndex]));
+  Result := 0;
+  for Index := 0 to AColumn.ControlCount - 1 do
+  begin
+    Child := AColumn.Controls[Index];
+    Result := Result + Child.Height + Child.BorderSpacing.Bottom;
+  end;
+end;
+
+procedure TTyWelcomeFrame.LayoutPage;
+var
+  Available, ContentWidth, ColumnWidth, ColumnsTop, Bottom: Integer;
+begin
+  Available := WelcomeBody.ClientWidth - Scale96ToForm(WelcomeContentSide) * 2;
+  ContentWidth := Available;
+  if ContentWidth > Scale96ToForm(WelcomeContentMaxWidth) then
+    ContentWidth := Scale96ToForm(WelcomeContentMaxWidth);
+  if ContentWidth < Scale96ToForm(160) then
+    ContentWidth := Scale96ToForm(160);
+  ColumnsTop := HeaderLabel.Top + HeaderLabel.Height +
+    Scale96ToForm(WelcomeSectionGap);
+  if ContentWidth >= Scale96ToForm(WelcomeTwoColumnMinWidth) then
+  begin
+    ColumnWidth := (ContentWidth - Scale96ToForm(WelcomeColumnGap)) div 2;
+    LeftColumn.SetBounds(0, ColumnsTop, ColumnWidth, ColumnHeight(LeftColumn));
+    RightColumn.SetBounds(ContentWidth - ColumnWidth, ColumnsTop, ColumnWidth,
+      ColumnHeight(RightColumn));
+    Bottom := LeftColumn.Height;
+    if RightColumn.Height > Bottom then
+      Bottom := RightColumn.Height;
+    Bottom := ColumnsTop + Bottom;
+  end
+  else
+  begin
+    LeftColumn.SetBounds(0, ColumnsTop, ContentWidth, ColumnHeight(LeftColumn));
+    RightColumn.SetBounds(0, LeftColumn.Top + LeftColumn.Height +
+      Scale96ToForm(WelcomeSectionGap), ContentWidth, ColumnHeight(RightColumn));
+    Bottom := RightColumn.Top + RightColumn.Height;
+  end;
+  ContentPanel.SetBounds((WelcomeBody.ClientWidth - ContentWidth) div 2,
+    Scale96ToForm(WelcomeContentTop), ContentWidth, Bottom);
+end;
+
+procedure TTyWelcomeFrame.WelcomeBodyResize(Sender: TObject);
+begin
+  LayoutPage;
 end;
 
 end.

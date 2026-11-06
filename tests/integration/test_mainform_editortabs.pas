@@ -10,6 +10,8 @@ uses
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.app.startcenter, tyfpcode.ui.welcomeframe, Menus, ATSynEdit,
   tyControls.Segmented, tyControls.Breadcrumb, tyControls.GlyphButtons,
+  tyControls.HtmlLabel, tyControls.Card, tyfpcode.core.capability,
+  tyfpcode.ui.theme,
   test_support, test_mainform_support, test_controller;
 
 type
@@ -31,6 +33,7 @@ type
     function CopyModule: string;
     function Crumbs: TTyBreadcrumb;
     function OpenWithOutline: string;
+    function WelcomeLabel(const AName: string): TTyHtmlLabel;
     procedure JumpTo(const APath: string);
   protected
     procedure SetUp; override;
@@ -51,7 +54,11 @@ type
     procedure ARecentFileOpensFromWelcome;
     procedure ARecentLinkOpensItsFileOnTheNextTick;
     procedure TheOpenFileLinkAsksOnTheNextTick;
-    procedure TheHealthCardShowsTheCapabilities;
+    procedure TheToolchainSectionNamesEachCapability;
+    procedure WelcomeIsDrawnByHtmlLabels;
+    procedure ARecentPathWithAnAmpersandOpens;
+    procedure SwitchingTheThemeRecoloursWelcome;
+    procedure AForeignLinkDoesNothing;
     procedure ViewWelcomeReopensIt;
     procedure OpeningTheActiveFileFromWelcomeShowsIt;
     procedure NavigatingUnderWelcomeShowsTheFile;
@@ -353,7 +360,7 @@ var
 begin
   A := MakeUnit('a.pas');
   FDialogs.AcceptOpenPath(A);
-  FForm.WelcomeFrame.OpenFileLinkClick(FForm.WelcomeFrame.OpenFileLink);
+  FForm.WelcomeFrame.ClickLinkForTest('tyfpcode:open-file');
   AssertEquals('the link''s own click asks nothing', 0, FDialogs.OpenPrompts);
   AssertTrue('and Welcome stays', WelcomeShowing);
   FForm.Poll;
@@ -361,13 +368,83 @@ begin
   AssertTrue('and opens it', FForm.EditorTabs.IndexOfPath(A) >= 0);
 end;
 
-procedure TMainFormEditorTabsTests.TheHealthCardShowsTheCapabilities;
+function TMainFormEditorTabsTests.WelcomeLabel(const AName: string): TTyHtmlLabel;
+begin
+  Result := FForm.WelcomeFrame.FindComponent(AName) as TTyHtmlLabel;
+  AssertNotNull(AName + ' exists', Result);
+end;
+
+procedure TMainFormEditorTabsTests.TheToolchainSectionNamesEachCapability;
+var
+  Capability: TTyCapabilityId;
 begin
   FForm.Poll;
-  AssertTrue('the health card lists the capabilities',
-    FForm.WelcomeFrame.HealthRows.IndexOf(StartCenterHeadingCapabilities) >= 0);
-  AssertTrue('without repeating the old start center title',
-    FForm.WelcomeFrame.HealthRows.IndexOf(StartCenterHeadingTitle) < 0);
+  for Capability := Low(TTyCapabilityId) to High(TTyCapabilityId) do
+    AssertTrue('the toolchain section names ' + CapabilityDisplayName(Capability),
+      Pos(CapabilityDisplayName(Capability),
+      WelcomeLabel('ToolchainLabel').Html) > 0);
+end;
+
+procedure TMainFormEditorTabsTests.WelcomeIsDrawnByHtmlLabels;
+const
+  Names: array[0..4] of string = ('HeaderLabel', 'StartLabel', 'RecentLabel',
+    'ToolchainLabel', 'ShortcutsLabel');
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(Names) do
+    AssertTrue(Names[Index] + ' is an HTML label',
+      FForm.WelcomeFrame.FindComponent(Names[Index]) is TTyHtmlLabel);
+  for Index := 0 to FForm.WelcomeFrame.ComponentCount - 1 do
+    AssertFalse('Welcome has no cards',
+      FForm.WelcomeFrame.Components[Index] is TTyCard);
+end;
+
+procedure TMainFormEditorTabsTests.ARecentPathWithAnAmpersandOpens;
+var
+  Folder, Path: string;
+begin
+  Folder := FRoot + 'a&b' + PathDelim;
+  AssertTrue('the folder exists', ForceDirectories(Folder));
+  Path := Folder + 'amp.pas';
+  WriteTestFile(Path, 'unit amp;'#13#10'end.'#13#10);
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  StartClean;
+  FForm.Poll;
+  AssertTrue('Welcome shows the folder escaped',
+    Pos('a&amp;b', WelcomeLabel('RecentLabel').Html) > 0);
+  FForm.WelcomeFrame.ClickLinkForTest('tyfpcode:recent:0');
+  AssertEquals('nothing opens inside the click', -1,
+    FForm.EditorTabs.IndexOfPath(Path));
+  FForm.Poll;
+  AssertTrue('the poll tick opens that exact file',
+    FForm.EditorTabs.IndexOfPath(Path) >= 0);
+end;
+
+procedure TMainFormEditorTabsTests.SwitchingTheThemeRecoloursWelcome;
+begin
+  try
+    FForm.SelectTheme(ptDark);
+    FForm.Poll;
+    AssertTrue('the dark ready colour',
+      Pos('#89D185', WelcomeLabel('ToolchainLabel').Html) > 0);
+    FForm.SelectTheme(ptLight);
+    AssertTrue('the light ready colour at once',
+      Pos('#388A34', WelcomeLabel('ToolchainLabel').Html) > 0);
+  finally
+    FForm.SelectTheme(ptDark);
+  end;
+end;
+
+procedure TMainFormEditorTabsTests.AForeignLinkDoesNothing;
+var
+  Count: Integer;
+begin
+  Count := FForm.Controller.Documents.Count;
+  FForm.WelcomeFrame.ClickLinkForTest('http://example.com');
+  FForm.Poll;
+  AssertEquals('a link that is not ours opens nothing', Count,
+    FForm.Controller.Documents.Count);
 end;
 
 procedure TMainFormEditorTabsTests.ViewWelcomeReopensIt;
