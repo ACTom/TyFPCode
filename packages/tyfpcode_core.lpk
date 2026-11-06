@@ -16,7 +16,7 @@
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="392"/>
-    <Files Count="138">
+    <Files Count="143">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
         <UnitName Value="tyfpcode.core.buildcontext"/>
@@ -569,6 +569,26 @@
         <Filename Value="..\src\core\tyfpcode.core.lexpo.pas"/>
         <UnitName Value="tyfpcode.core.lexpo"/>
       </Item138>
+      <Item139>
+        <Filename Value="..\src\core\tyfpcode.core.lexjson.pas"/>
+        <UnitName Value="tyfpcode.core.lexjson"/>
+      </Item139>
+      <Item140>
+        <Filename Value="..\src\core\tyfpcode.core.lexmarkdown.pas"/>
+        <UnitName Value="tyfpcode.core.lexmarkdown"/>
+      </Item140>
+      <Item141>
+        <Filename Value="..\src\core\tyfpcode.core.lexshell.pas"/>
+        <UnitName Value="tyfpcode.core.lexshell"/>
+      </Item141>
+      <Item142>
+        <Filename Value="..\src\core\tyfpcode.core.lexbatch.pas"/>
+        <UnitName Value="tyfpcode.core.lexbatch"/>
+      </Item142>
+      <Item143>
+        <Filename Value="..\src\core\tyfpcode.core.lexpowershell.pas"/>
+        <UnitName Value="tyfpcode.core.lexpowershell"/>
+      </Item143>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">
