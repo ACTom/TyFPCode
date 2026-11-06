@@ -16,7 +16,7 @@
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="393"/>
-    <Files Count="144">
+    <Files Count="145">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
         <UnitName Value="tyfpcode.core.buildcontext"/>
@@ -593,6 +593,10 @@
         <Filename Value="..\src\core\tyfpcode.core.lexcss.pas"/>
         <UnitName Value="tyfpcode.core.lexcss"/>
       </Item144>
+      <Item145>
+        <Filename Value="..\src\core\tyfpcode.core.lexjs.pas"/>
+        <UnitName Value="tyfpcode.core.lexjs"/>
+      </Item145>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

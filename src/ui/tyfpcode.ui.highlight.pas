@@ -37,7 +37,8 @@ uses
   tyfpcode.ui.theme, tyfpcode.core.lexpascal, tyfpcode.core.lexlfm,
   tyfpcode.core.lexxml, tyfpcode.core.lexini, tyfpcode.core.lexpo,
   tyfpcode.core.lexjson, tyfpcode.core.lexmarkdown, tyfpcode.core.lexshell,
-  tyfpcode.core.lexbatch, tyfpcode.core.lexpowershell, tyfpcode.core.lexcss;
+  tyfpcode.core.lexbatch, tyfpcode.core.lexpowershell, tyfpcode.core.lexcss,
+  tyfpcode.core.lexjs;
 
 const
   TokenColourNames: array[TTyTokenKind] of string = ('--code-ink',
