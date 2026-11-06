@@ -38,6 +38,7 @@ uses
   tyfpcode.multiview.registry, tyfpcode.multiview.reconcile,
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
+  tyfpcode.ui.highlight,
   tyfpcode.ui.helpview,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
@@ -361,6 +362,8 @@ type
     FTerminalLastLinkLocation: string;
     FMenuBar: TTyMenuBar;
     FThemeDarkItem: TMenuItem;
+    FHighlighters: array[0..2] of TTyLexerHighlighter;
+    FHighlightedPath: string;
     FThemeLightItem: TMenuItem;
     FMainMenu: TMainMenu;
     function NewMenuLeaf(const ACaption: string;
@@ -497,6 +500,8 @@ type
     procedure ApplyEditorThemes;
     procedure ShowActiveThemeInMenu;
     procedure ShowRightBarToggle;
+    procedure RefreshHighlighters;
+    procedure DropHighlighters;
     procedure RefreshCommandCenterCaption;
     procedure RefreshStatusItems;
     procedure MoveActiveBottomWindow(ADelta: Integer);
@@ -841,7 +846,7 @@ var
 implementation
 
 uses
-  SysUtils, Dialogs, LCLIntf, LazUTF8, tyControls.Terminal,
+  SysUtils, Dialogs, LCLIntf, LazUTF8, tyControls.Terminal, tyfpcode.core.lexer,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth,
   tyfpcode.core.toolchain,
   tyfpcode.core.version,
@@ -1257,6 +1262,7 @@ var
 begin
   if Assigned(FPollTimer) then
     FPollTimer.Enabled := False;
+  DropHighlighters;
   if Assigned(FSession) and Assigned(FController) then
   begin
     FSession.Capture(FController.Documents);
@@ -1484,6 +1490,51 @@ procedure TMainForm.HandleToolWindowMoved(Sender: TObject; AWindow: TTyCustomToo
 begin
   StoreLayout;
   ShowRightBarToggle;
+end;
+
+procedure TMainForm.DropHighlighters;
+var
+  Index: Integer;
+  Editors: array[0..2] of TATSynEdit;
+begin
+  Editors[0] := FCodeEditor;
+  Editors[1] := FSecondEditor;
+  Editors[2] := FThirdEditor;
+  for Index := 0 to 2 do
+  begin
+    if Assigned(Editors[Index]) then
+      Editors[Index].AdapterForHilite := nil;
+    FreeAndNil(FHighlighters[Index]);
+  end;
+  FHighlightedPath := '';
+end;
+
+procedure TMainForm.RefreshHighlighters;
+var
+  Index: Integer;
+  Path: string;
+  Lexer: TTyLineLexer;
+  Editors: array[0..2] of TATSynEdit;
+begin
+  Path := '';
+  if Assigned(FController) and Assigned(FController.Document) then
+    Path := FController.Document.Path;
+  if SameFileName(Path, FHighlightedPath) then
+    Exit;
+  DropHighlighters;
+  FHighlightedPath := Path;
+  Lexer := LineLexerForFile(Path);
+  if (Path = '') or not Assigned(Lexer) then
+    Exit;
+  Editors[0] := FCodeEditor;
+  Editors[1] := FSecondEditor;
+  Editors[2] := FThirdEditor;
+  for Index := 0 to 2 do
+  begin
+    FHighlighters[Index] := TTyLexerHighlighter.Create(nil, Lexer);
+    Editors[Index].AdapterForHilite := FHighlighters[Index];
+    Editors[Index].Invalidate;
+  end;
 end;
 
 procedure TMainForm.ShowRightBarToggle;
@@ -3125,6 +3176,7 @@ var
   Warnings: Integer;
 begin
   RefreshCommandCenterCaption;
+  RefreshHighlighters;
   FRenameCommitButton.Enabled := FController.PendingRenameValid;
   FRenameCancelButton.Enabled := FController.PendingRenameValid;
   if Assigned(FProblemsScopeCombo) then
@@ -5663,7 +5715,12 @@ begin
 end;
 
 procedure TMainForm.ApplyEditorThemes;
+var
+  Index: Integer;
 begin
+  for Index := 0 to 2 do
+    if Assigned(FHighlighters[Index]) then
+      FHighlighters[Index].RefreshColours;
   ApplyEditorTheme(FCodeEditor);
   ApplyEditorTheme(FSecondEditor);
   ApplyEditorTheme(FThirdEditor);

@@ -1790,4 +1790,17 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
   --code-gutter-fold-bg:  #FFFFFF;
   --code-gutter-separator: #E5E5E5;
   --code-border:         #E5E5E5;
+  --code-keyword:        #0000FF;
+  --code-string:         #A31515;
+  --code-number:         #098658;
+  --code-comment:        #008000;
+  --code-directive:      #AF00DB;
+  --code-tag:            #800000;
+  --code-attribute:      #E50000;
+  --code-key:            #0451A5;
+  --code-heading:        #0000FF;
+  --code-emphasis:       #3B3B3B;
+  --code-link:           #005FB8;
+  --code-inline-code:    #A31515;
+  --code-variable:       #001080;
 }

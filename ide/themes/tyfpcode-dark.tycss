@@ -600,4 +600,17 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
   --code-gutter-fold-bg:  #1F1F1F;
   --code-gutter-separator: #2B2B2B;
   --code-border:         #2B2B2B;
+  --code-keyword:        #569CD6;
+  --code-string:         #CE9178;
+  --code-number:         #B5CEA8;
+  --code-comment:        #6A9955;
+  --code-directive:      #C586C0;
+  --code-tag:            #569CD6;
+  --code-attribute:      #9CDCFE;
+  --code-key:            #9CDCFE;
+  --code-heading:        #569CD6;
+  --code-emphasis:       #CCCCCC;
+  --code-link:           #3794FF;
+  --code-inline-code:    #CE9178;
+  --code-variable:       #9CDCFE;
 }
