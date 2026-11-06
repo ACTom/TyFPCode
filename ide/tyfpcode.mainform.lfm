@@ -20,11 +20,63 @@ object MainForm: TMainForm
     TabOrder = 0
     object AppTitleBar: TTyTitleBar
       Left = 0
-      Height = 34
+      Height = 35
       Top = 0
       Width = 1100
       Align = alTop
-      Caption = 'TyFPCode'
+      ShowIcon = True
+      object CommandCenterButton: TTyButton
+        AnchorSideLeft.Control = AppTitleBar
+        AnchorSideLeft.Side = asrCenter
+        AnchorSideTop.Control = AppTitleBar
+        AnchorSideTop.Side = asrCenter
+        Left = 390
+        Height = 24
+        Top = 5
+        Width = 320
+        Caption = 'Search'
+        StyleClass = 'ghost'
+        OnClick = CommandCenterButtonClick
+      end
+      object ToggleSideBarButton: TTySpeedButton
+        Left = 920
+        Height = 35
+        Top = 0
+        Width = 30
+        Align = alRight
+        GlyphName = 'panel-left'
+        ShowCaption = False
+        StyleClass = 'ghost'
+        Hint = 'Toggle Side Bar (Ctrl+B)'
+        ShowHint = True
+        OnClick = ToggleSideBarButtonClick
+      end
+      object TogglePanelButton: TTySpeedButton
+        Left = 950
+        Height = 35
+        Top = 0
+        Width = 30
+        Align = alRight
+        GlyphName = 'panel-bottom'
+        ShowCaption = False
+        StyleClass = 'ghost'
+        Hint = 'Toggle Panel (Ctrl+Shift+J)'
+        ShowHint = True
+        OnClick = TogglePanelButtonClick
+      end
+      object ToggleRightBarButton: TTySpeedButton
+        Left = 980
+        Height = 35
+        Top = 0
+        Width = 30
+        Align = alRight
+        GlyphName = 'panel-right'
+        ShowCaption = False
+        StyleClass = 'ghost'
+        Hint = 'Toggle Right Side Bar (Ctrl+Alt+B)'
+        ShowHint = True
+        OnClick = ToggleRightBarButtonClick
+      end
     end
   end
 end

@@ -69,9 +69,17 @@ type
 
   TMainForm = class(TTyForm)
     AppTitleBar: TTyTitleBar;
+    CommandCenterButton: TTyButton;
+    ToggleSideBarButton: TTySpeedButton;
+    TogglePanelButton: TTySpeedButton;
+    ToggleRightBarButton: TTySpeedButton;
     Surface: TTyFormSurface;
+    procedure CommandCenterButtonClick(Sender: TObject);
     procedure FormCloseQuery(Sender: TObject; var CanClose: Boolean);
     procedure FormCreate(Sender: TObject);
+    procedure ToggleSideBarButtonClick(Sender: TObject);
+    procedure TogglePanelButtonClick(Sender: TObject);
+    procedure ToggleRightBarButtonClick(Sender: TObject);
   private
     FCodeHost: TTyPanel;
     FCodeHeader: TTyPanel;
@@ -366,7 +374,6 @@ type
     FThemeDarkItem: TMenuItem;
     FThemeLightItem: TMenuItem;
     FMainMenu: TMainMenu;
-    FAppIcon: TImage;
     function NewMenuLeaf(const ACaption: string;
       AHandler: TNotifyEvent): TMenuItem;
     procedure BuildWorkbenchMenu;
@@ -500,6 +507,8 @@ type
     procedure HandleThemeLightClick(Sender: TObject);
     procedure ApplyEditorThemes;
     procedure ShowActiveThemeInMenu;
+    procedure ShowRightBarToggle;
+    procedure RefreshCommandCenterCaption;
     procedure MoveActiveBottomWindow(ADelta: Integer);
     procedure HandleTerminalInputKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
@@ -607,6 +616,9 @@ type
     procedure OpenCommandCenter;
     procedure CloseCommandCenter;
     procedure SelectTheme(ATheme: TTyProductTheme);
+    procedure ToggleSideBar;
+    procedure TogglePanel;
+    procedure ToggleRightBar;
     procedure FilterCommandCenter(const AQuery: string);
     procedure OpenOperations;
     procedure CloseOperations;
@@ -849,6 +861,10 @@ uses
   tyfpcode.core.textsurface, tyfpcode.ui.editorview;
 
 {$R *.lfm}
+
+resourcestring
+  CommandCenterCaptionFormat = 'Search %s';
+  CommandCenterCaptionEmpty = 'Search';
 
 type
   TTyListBoxCenterSurface = class(TInterfacedObject, ITyCommandCenterSurface)
@@ -1429,24 +1445,14 @@ begin
   HelpTop := TMenuItem.Create(FMainMenu);
   HelpTop.Caption := '&Help';
   FMainMenu.Items.Add(HelpTop);
-  FAppIcon := TImage.Create(Self);
-  FAppIcon.Name := 'AppIcon';
-  FAppIcon.Parent := AppTitleBar;
-  FAppIcon.Align := alNone;
-  FAppIcon.Left := 4;
-  FAppIcon.Top := 7;
-  FAppIcon.Width := 20;
-  FAppIcon.Height := 20;
-  FAppIcon.Picture.Icon.Assign(Application.Icon);
-  FAppIcon.Visible := True;
+  ToggleSideBarButton.IconFont := TyLucideFont;
+  TogglePanelButton.IconFont := TyLucideFont;
+  ToggleRightBarButton.IconFont := TyLucideFont;
   FMenuBar := TTyMenuBar.Create(Self);
   FMenuBar.Name := 'MenuBar';
   FMenuBar.Menu := FMainMenu;
   FMenuBar.Parent := AppTitleBar;
-  FMenuBar.Align := alNone;
-  FMenuBar.Left := 28;
-  FMenuBar.Top := 4;
-  FMenuBar.Height := 26;
+  FMenuBar.Align := alLeft;
   FMenuBar.AutoSizeWidth := True;
   MenuBar := FMenuBar;
   {$IFNDEF DARWIN}
@@ -1475,6 +1481,60 @@ procedure TMainForm.HandleToolWindowMoved(Sender: TObject; AWindow: TTyCustomToo
   ASourceBar: TTyCustomToolWindowBar; AOldIndex: Integer);
 begin
   StoreLayout;
+  ShowRightBarToggle;
+end;
+
+procedure TMainForm.ShowRightBarToggle;
+begin
+  if Assigned(FRightBar) then
+    ToggleRightBarButton.Visible := FRightBar.WindowCount > 0;
+end;
+
+procedure TMainForm.RefreshCommandCenterCaption;
+var
+  Wanted: string;
+begin
+  Wanted := CommandCenterCaptionEmpty;
+  if Assigned(FWorkspace) and (FWorkspace.Root <> '') then
+    Wanted := Format(CommandCenterCaptionFormat,
+      [ExtractFileName(ExcludeTrailingPathDelimiter(FWorkspace.Root))]);
+  if CommandCenterButton.Caption <> Wanted then
+    CommandCenterButton.Caption := Wanted;
+end;
+
+procedure TMainForm.CommandCenterButtonClick(Sender: TObject);
+begin
+  OpenCommandCenter;
+end;
+
+procedure TMainForm.ToggleSideBarButtonClick(Sender: TObject);
+begin
+  ToggleSideBar;
+end;
+
+procedure TMainForm.TogglePanelButtonClick(Sender: TObject);
+begin
+  TogglePanel;
+end;
+
+procedure TMainForm.ToggleRightBarButtonClick(Sender: TObject);
+begin
+  ToggleRightBar;
+end;
+
+procedure TMainForm.ToggleSideBar;
+begin
+  FLeftBar.Collapsed := not FLeftBar.Collapsed;
+end;
+
+procedure TMainForm.TogglePanel;
+begin
+  FBottomBar.Collapsed := not FBottomBar.Collapsed;
+end;
+
+procedure TMainForm.ToggleRightBar;
+begin
+  FRightBar.Collapsed := not FRightBar.Collapsed;
 end;
 
 procedure TMainForm.ApplyLayout;
@@ -3136,6 +3196,7 @@ begin
   if Assigned(FToolMgr) and Assigned(FSettings) and (FSettings.ToolWindowLayout <> '') then
     FToolMgr.LoadLayoutFromString(FSettings.ToolWindowLayout);
   ApplyLayout;
+  ShowRightBarToggle;
   FToolWindowsLoading := False;
 
   RefreshCommandState;
@@ -3173,6 +3234,7 @@ var
   Units: TStringList;
   Warnings: Integer;
 begin
+  RefreshCommandCenterCaption;
   FRenameCommitButton.Enabled := FController.PendingRenameValid;
   FRenameCancelButton.Enabled := FController.PendingRenameValid;
   if Assigned(FProblemsScopeCombo) then
@@ -4817,6 +4879,24 @@ end;
 procedure TMainForm.HandleCompletionKey(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
+  if (Key = VK_B) and (Shift = [ssCtrl]) then
+  begin
+    Key := 0;
+    ToggleSideBar;
+    Exit;
+  end;
+  if (Key = VK_B) and (Shift = [ssCtrl, ssAlt]) then
+  begin
+    Key := 0;
+    ToggleRightBar;
+    Exit;
+  end;
+  if (Key = VK_J) and (Shift = [ssCtrl, ssShift]) then
+  begin
+    Key := 0;
+    TogglePanel;
+    Exit;
+  end;
   if (ssCtrl in Shift) and ((Key = VK_SPACE) or (Key = VK_J)) then
   begin
     Key := 0;
