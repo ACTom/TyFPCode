@@ -5442,6 +5442,7 @@ end;
 procedure TMainForm.AdoptWorkspaceFor(const APath: string);
 var
   Dropped: TStringList;
+  OpenedPath: string;
 begin
   if FWorkspace.IsOpen then
     Exit;
@@ -5451,13 +5452,19 @@ begin
   FSession := TTySession.Create(FWorkspace.StateDirectory);
   FSession.Load;
   FJournal := TTyJournal.Create(FWorkspace.StateDirectory);
+  OpenedPath := '';
+  if Assigned(FController.Document) then
+    OpenedPath := FController.Document.Path;
   Dropped := TStringList.Create;
   try
     FSession.Restore(FController.Documents, Dropped);
   finally
     Dropped.Free;
   end;
-  FController.ActivateDocument(FController.Documents.ActiveIndex);
+  if (OpenedPath <> '') and (FController.Documents.IndexOfPath(OpenedPath) >= 0) then
+    FController.ActivateDocument(FController.Documents.IndexOfPath(OpenedPath))
+  else
+    FController.ActivateDocument(FController.Documents.ActiveIndex);
   RefreshRecovery;
 end;
 

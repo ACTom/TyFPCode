@@ -39,6 +39,7 @@ type
     procedure TheWorkspaceIsAdoptedOnceAndDoesNotFollowLaterFiles;
     procedure AnOrphanedJournalRaisesTheRecoveryOverlayOnTheNextLaunch;
     procedure ASavedSessionReopensItsDocumentsInTheNextWorkbench;
+    procedure OpeningAFileThatRestoresASessionKeepsThatFileActive;
     procedure TheWorkbenchJournalsADirtyDocumentOnItsPollTick;
     procedure ADocumentButtonSurvivesItsOwnClick;
     procedure APollTickDoesNotRebuildTheDocumentStrip;
@@ -58,6 +59,25 @@ implementation
 const
   StripSentinel = 'strip-instance-sentinel';
 
+
+procedure TMainFormSessionTests.OpeningAFileThatRestoresASessionKeepsThatFileActive;
+var
+  FirstPath, SecondPath: string;
+begin
+  FirstPath := WriteSource('first.pas', 'unit first;');
+  SecondPath := WriteSource('second.pas', 'unit second;');
+  AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
+  AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
+  AssertTrue('the first is left active',
+    FForm.Controller.ActivateDocument(0));
+  FForm.Free;
+  FForm := TMainForm.Create(nil);
+  AssertTrue('opening the second restores the session',
+    FForm.OpenDocument(SecondPath));
+  AssertEquals('both documents are back', 2, FForm.Controller.Documents.Count);
+  AssertEquals('and the file just opened is the active one',
+    ExpandFileName(SecondPath), FForm.Controller.Document.Path);
+end;
 
 procedure TMainFormSessionTests.SnapshotUserSettings;
 begin
@@ -392,8 +412,8 @@ begin
     FForm.OpenDocument(SecondPath));
   AssertEquals('the session restored both documents', 2,
     FForm.Controller.Documents.Count);
-  AssertEquals('and made the remembered one active',
-    ExpandFileName(FirstPath), FForm.Controller.Document.Path);
+  AssertEquals('and kept the file just opened active',
+    ExpandFileName(SecondPath), FForm.Controller.Document.Path);
   AssertNotNull('the workbench has a code editor', CodeEditor);
   AssertTrue('the code view shows the document every command acts on',
     CodeEditor.Text = FForm.Controller.Document.Text);
