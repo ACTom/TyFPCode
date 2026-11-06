@@ -907,6 +907,7 @@ resourcestring
   TabMenuCloseCaption = 'Close';
   ModuleViewCodeCaption = 'Code';
   SplitEditorHint = 'Split Editor';
+  ViewWelcomeCaption = 'Welcome';
   ModuleViewLfmCaption = 'LFM';
   TabMenuCloseOthersCaption = 'Close Others';
   TabMenuCloseRightCaption = 'Close to the Right';
@@ -1480,7 +1481,7 @@ begin
   FMainMenu.Items.Add(RunTop);
   ViewTop := TMenuItem.Create(FMainMenu);
   ViewTop.Caption := '&View';
-  ViewTop.Add(NewMenuLeaf('Welcome', @HandleStartCenterClick));
+  ViewTop.Add(NewMenuLeaf(ViewWelcomeCaption, @HandleStartCenterClick));
   ViewTop.Add(NewMenuLeaf('Bind Toolchain', @HandleBindToolchainClick));
   ViewTop.Add(NewMenuLeaf('Move Left', @HandleMoveWindowLeftClick));
   ViewTop.Add(NewMenuLeaf('Move Right', @HandleMoveWindowRightClick));
@@ -5833,11 +5834,7 @@ end;
 
 procedure TMainForm.HandleStartCenterClick(Sender: TObject);
 begin
-  if (FEditorTabs.Active >= 0) and
-    (FEditorTabs[FEditorTabs.Active].Kind = etkWelcome) then
-    CloseTab(FEditorTabs.Active)
-  else
-    ShowStartCenter(True);
+  ShowStartCenter(True);
   RefreshCommandState;
 end;
 

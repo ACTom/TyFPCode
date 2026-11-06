@@ -279,7 +279,7 @@ begin
   AssertTrue('the start center is recoverable',
     ChildNamed(StartCenterHostName).Visible);
   FForm.ToggleStartCenterForTest;
-  AssertFalse('the start center toggles back off',
+  AssertTrue('invoking Welcome again keeps it showing, as it opens or activates',
     ChildNamed(StartCenterHostName).Visible);
 end;
 
