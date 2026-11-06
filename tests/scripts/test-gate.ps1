@@ -47,6 +47,34 @@ try {
     $absentPath = Join-Path $statusDirectory 'absent.md'
     Assert-Throws { Get-TyFPCodeRecordedTestCount -StatusPath $absentPath } 'is missing'
 
+    $controlDirectory = Join-Path $testRoot 'control sources'
+    New-Item -ItemType Directory -Force $controlDirectory | Out-Null
+    Set-Content -LiteralPath (Join-Path $controlDirectory 'native view.pas') -Value @(
+        'unit nativeview;',
+        'implementation',
+        'procedure Build; begin FEdit := TEdit.Create(nil); Caption := ''a TListBox in a string''; end;',
+        'end.')
+    Set-Content -LiteralPath (Join-Path $controlDirectory 'themed view.pas') -Value @(
+        'unit themedview;',
+        'implementation',
+        'procedure Build; begin FEdit := TTyEdit.Create(nil); FList := TTyListBox.Create(nil); end;',
+        'end.')
+    Set-Content -LiteralPath (Join-Path $controlDirectory 'native frame.lfm') -Value @(
+        'object NativeFrame: TFrame',
+        '  object Filter: TComboBox',
+        '  end',
+        '  object Themed: TTyComboBox',
+        '  end',
+        'end')
+    $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText((Join-Path $controlDirectory 'unicode view.pas'),
+        "unit unicodeview;`r`nimplementation`r`nconst`r`n  Ellipsis = '$([char]0x2026)';`r`n  Hidden = 'TMemo inside a string';`r`nend.`r`n", $utf8WithoutBom)
+    $nativeFindings = @(Find-TyFPCodeNativeControl -Roots $controlDirectory)
+    Assert-Equal (@($nativeFindings | Where-Object { $_ -like '*unicode view.pas*' }).Count) 0 'A UTF-8 source with a non-ASCII literal keeps its strings paired, so a control name inside a later string is not found'
+    Assert-Equal $nativeFindings.Count 2 'A native control in code and one in a form file are found, and nothing else'
+    Assert-Equal (@($nativeFindings | Where-Object { $_ -like '*native view.pas: TEdit' }).Count) 1 'TEdit in code is found, a name inside a string is not'
+    Assert-Equal (@($nativeFindings | Where-Object { $_ -like '*native frame.lfm: object Filter: TComboBox' }).Count) 1 'A TComboBox object in a form file is found'
+
     $gateText = Get-Content -Raw -LiteralPath $gatePath
     if ($gateText -match '0\.9\.388') {
         throw 'The gate must carry no hard-coded version line.'

@@ -307,6 +307,7 @@ type
     procedure StatusWithoutAProjectIsUnchanged;
     procedure ConstructingTheControllerProbesNoCompiler;
     procedure StatusSaysCheckingUntilDiscoveryFinishes;
+    procedure TheToolchainItemSaysCheckingUntilDiscoveryFinishes;
     procedure ClosingAProjectRemovesItFromTheStatus;
     procedure StatusNamesTheDefaultModeNotTheFirstOne;
     procedure DiagnosticInAnotherOpenDocumentActivatesIt;
@@ -3446,6 +3447,21 @@ begin
   FController.ToolchainDiscoveryFinished(True);
   AssertTrue('a finished search names the compiler: ' +
     FController.StatusText, Pos('FPC 3.2.2', FController.StatusText) > 0);
+end;
+
+procedure TControllerTests.TheToolchainItemSaysCheckingUntilDiscoveryFinishes;
+begin
+  AssertEquals('an unfinished search is reported as checking', 'Checking FPC',
+    FController.StatusItemText(siToolchain));
+  FController.ToolchainDiscoveryFinished(False);
+  AssertEquals('a finished search with nothing found says so', 'FPC not found',
+    FController.StatusItemText(siToolchain));
+  FToolchains.MakeValid(FakeCompilerPath, '3.2.2');
+  FController.ToolchainDiscoveryFinished(True);
+  AssertEquals('a finished search names the compiler', 'FPC 3.2.2',
+    FController.StatusItemText(siToolchain));
+  AssertEquals('with no project there is no build context', '',
+    FController.StatusItemText(siBuildContext));
 end;
 
 procedure TControllerTests.BuildOutputNamesTheResolvedToolchain;

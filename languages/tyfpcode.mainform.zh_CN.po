@@ -1,0 +1,6 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: tmainform.togglesidebarbutton.hint
+msgid "Toggle Side Bar (Ctrl+B)"
+msgstr "切换侧栏 (Ctrl+B)"

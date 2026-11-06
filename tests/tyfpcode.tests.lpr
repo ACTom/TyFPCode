@@ -9,6 +9,8 @@ uses
   consoletestrunner,
   test_support,
   test_version,
+  test_theme,
+  tyfpcode.ui.theme,
   test_mainform_support,
   test_document,
   test_editor_binding,
@@ -21,6 +23,7 @@ uses
   test_controller,
   test_controller_build,
   test_mainform_layout,
+  test_mainform_shell,
   test_process_factory,
   test_processtree,
   test_capability,
@@ -327,6 +330,7 @@ begin
   Runner := TTestRunner.Create(nil);
   try
     Runner.Initialize;
+    ApplyProductTheme(ptDark);
     Runner.Run;
   finally
     Runner.Free;

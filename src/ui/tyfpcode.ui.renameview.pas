@@ -8,8 +8,8 @@ uses
   Classes, SysUtils, tyControls.Memo, tyfpcode.core.workspaceedit;
 
 const
-  RenameHeadingFormat = 'Rename preview - %s';
-  RenameHeadingEmpty = 'Rename preview - no pending rename.';
+  RenameHeadingFormat = '%s';
+  RenameHeadingEmpty = 'No pending rename.';
   RenameNoOccurrence = 'No occurrences.';
   RenameFileFormat = '%s - base version %d';
   RenameSpanFormat = '  "%s" -> "%s" at offset %d';

@@ -10,13 +10,17 @@
       <SessionStorage Value="InProjectDir"/>
       <Title Value="TyFPCodeTests"/>
       <ResourceType Value="res"/>
+      <Resources Count="2">
+        <Resource_0 FileName="../ide/themes/tyfpcode-dark.tycss" Type="RCDATA" ResourceName="TYFPCODE_THEME_DARK"/>
+        <Resource_1 FileName="../ide/themes/tyfpcode-light.tycss" Type="RCDATA" ResourceName="TYFPCODE_THEME_LIGHT"/>
+      </Resources>
     </General>
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="391"/>
+      <RevisionNr Value="392"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode test suite" InternalName="tyfpcode.tests" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode.tests.exe" ProductName="TyFPCode" ProductVersion="0.9.391.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode test suite" InternalName="tyfpcode.tests" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode.tests.exe" ProductName="TyFPCode" ProductVersion="0.9.392.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>
@@ -737,6 +741,14 @@
       </Unit>
       <Unit>
         <Filename Value="unit/test_version.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_theme.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_mainform_shell.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
     </Units>

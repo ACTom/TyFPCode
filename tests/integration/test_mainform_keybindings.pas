@@ -5,6 +5,7 @@ unit test_mainform_keybindings;
 interface
 
 uses
+  tyControls.ListBox,
   Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
   tyfpcode.app.keybindings, tyfpcode.core.settings, tyfpcode.mainform,
   test_support;
@@ -104,10 +105,10 @@ end;
 procedure TMainFormKeybindingsTests.TheOverlayListsEveryShippedCommand;
 var
   I: Integer;
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.OpenKeybindings;
-  List := ChildNamed('KeybindingsList') as TListBox;
+  List := ChildNamed('KeybindingsList') as TTyListBox;
   AssertEquals('every shipped command lists', 12, List.Items.Count);
   for I := 0 to High(ShippedCommandIds) do
     AssertTrue('the shipped command lists: ' + ShippedCommandIds[I],
@@ -125,7 +126,7 @@ end;
 procedure TMainFormKeybindingsTests.SeededConflictSurfacesRowPlusMovesEffectiveBinding;
 var
   Found: TTyKeybinding;
-  List: TListBox;
+  List: TTyListBox;
 begin
   FForm.RegisterKeybindingForTest('workbench.open', 'Ctrl+Shift+O', '',
     '', 10, 'user');
@@ -137,7 +138,7 @@ begin
   AssertEquals('the seeded record moves the effective binding',
     'Ctrl+Shift+O', Found.Chord);
   FForm.OpenKeybindings;
-  List := ChildNamed('KeybindingsList') as TListBox;
+  List := ChildNamed('KeybindingsList') as TTyListBox;
   AssertEquals('twelve commands plus one conflict list', 13,
     List.Items.Count);
   AssertTrue('the conflict row names the winner',

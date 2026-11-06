@@ -8,9 +8,9 @@ uses
   Classes, SysUtils, tyControls.Memo, tyfpcode.lang.protocol;
 
 resourcestring
-  OutlineHeadingFormat = 'Outline - %d symbols';
-  OutlineHeadingEmpty = 'Outline - nothing to show.';
-  OutlineHeadingUnavailable = 'Outline - ';
+  OutlineHeadingFormat = '%d symbols';
+  OutlineHeadingEmpty = 'Nothing to show.';
+  OutlineHeadingUnavailable = '';
 
 const
   OutlineRowIndent = '  ';

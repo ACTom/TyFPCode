@@ -8,8 +8,8 @@ uses
   Classes, SysUtils, tyControls.Memo, tyfpcode.doc.explorer;
 
 const
-  ApiExplorerViewEmpty = 'API Explorer - no symbol graph is loaded.';
-  ApiExplorerViewHeadingFormat = 'API Explorer - %d nodes.';
+  ApiExplorerViewEmpty = 'No symbol graph is loaded.';
+  ApiExplorerViewHeadingFormat = '%d nodes.';
   ApiExplorerViewMaxRows = 200;
 
 type

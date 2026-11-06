@@ -38,6 +38,7 @@ type
     procedure CorruptLayoutBooleansReadAsDefaults;
     procedure ToolWindowLayoutDefaultsEmpty;
     procedure ToolWindowLayoutRoundTripsOpaqueString;
+    procedure TheStoredThemeSurvivesARestart;
   end;
 
 implementation
@@ -121,6 +122,23 @@ begin
     AssertTrue('a written document reloads', Reloaded.Load);
     AssertEquals('the binding survives a reload', SampleToolchainId,
       Reloaded.DefaultToolchainId);
+  finally
+    Reloaded.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.TheStoredThemeSurvivesARestart;
+var
+  Reloaded: TTyUserSettings;
+begin
+  FSettings.Load;
+  AssertEquals('no theme is stored by default', '', FSettings.Theme);
+  FSettings.Theme := 'light';
+  FSettings.Save;
+  Reloaded := TTyUserSettings.Create(FRoot);
+  try
+    AssertTrue('a written document reloads', Reloaded.Load);
+    AssertEquals('the theme survives a restart', 'light', Reloaded.Theme);
   finally
     Reloaded.Free;
   end;

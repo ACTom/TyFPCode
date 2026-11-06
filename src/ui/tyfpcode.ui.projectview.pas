@@ -11,8 +11,8 @@ uses
   tyfpcode.core.workspacegraph;
 
 const
-  ProjectHeadingFormat = 'Project - %s';
-  ProjectHeadingNoProject = 'Project - no project is open.';
+  ProjectHeadingFormat = '%s';
+  ProjectHeadingNoProject = 'No project is open.';
   ProjectSectionUnits = 'Files';
   ProjectSectionPackages = 'Required packages';
   ProjectSectionBuildModes = 'Build modes';

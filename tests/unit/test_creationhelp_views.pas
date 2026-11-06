@@ -292,7 +292,7 @@ begin
     View.RenderCatalog(Catalog);
     AssertEquals('an empty catalog renders one row', 1, View.RowCount);
     AssertEquals('the empty row names the catalog state',
-      'Templates - no template is registered.', View.Rows[0]);
+      'No template is registered.', View.Rows[0]);
   finally
     View.Free;
     Catalog.Free;
@@ -502,7 +502,7 @@ begin
     View.RenderSession(nil);
     AssertEquals('a missing session renders one row', 1, View.RowCount);
     AssertEquals('the idle row names the missing session',
-      'Help - no help session is open.', View.Rows[0]);
+      'No help session is open.', View.Rows[0]);
   finally
     View.Free;
   end;
@@ -688,7 +688,7 @@ begin
     View.RenderNodes(Nodes);
     AssertEquals('no nodes render one row', 1, View.RowCount);
     AssertEquals('the idle row names the empty graph',
-      'API Explorer - no symbol graph is loaded.', View.Rows[0]);
+      'No symbol graph is loaded.', View.Rows[0]);
   finally
     View.Free;
   end;
@@ -760,7 +760,7 @@ begin
     View.RenderEmpty;
     AssertEquals('an empty view renders one row', 1, View.RowCount);
     AssertEquals('the idle row names the empty document',
-      'FPDoc - no FPDoc document is open.', View.Rows[0]);
+      'No FPDoc document is open.', View.Rows[0]);
   finally
     View.Free;
   end;
@@ -827,7 +827,7 @@ begin
     View.RenderPreview('TRefsTarget.Wanted', '');
     AssertEquals('an empty preview renders one row', 1, View.RowCount);
     AssertEquals('the idle row names the missing preview',
-      'FPDoc - no preview for that node.', View.Rows[0]);
+      'No preview for that node.', View.Rows[0]);
   finally
     View.Free;
   end;

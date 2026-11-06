@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Controls, ExtCtrls, Menus, fpcunit, testregistry,
-  tyControls.Menu, tyControls.StatusBar,
+  tyControls.Menu, tyControls.StatusBar, tyControls.Form,
   tyfpcode.mainform, test_support, test_mainform_support;
 
 type
@@ -42,7 +42,6 @@ const
   CommandBarName = 'CommandBar';
   MenuBarName = 'MenuBar';
   MainMenuName = 'MainMenu';
-  AppIconName = 'AppIcon';
   StatusBarName = 'StatusBarControl';
   OutputHostName = 'OutputHost';
   OutputWinName = 'OutputWin';
@@ -154,13 +153,19 @@ begin
 end;
 
 procedure TMainFormLayoutTests.NamingForTestsPaintsNoCaption;
+var
+  StatusBar: TTyStatusBar;
+  Index: Integer;
 begin
   AssertEquals('naming a workbench child for tests must not caption it',
     StatusBarName + '=[] ' + OutputSplitterName + '=[]', CaptionsReported);
-  AssertTrue('the status bar still reports its own text, not its name: ' +
-    (ChildNamed(StatusBarName) as TTyStatusBar).SimpleText,
-    ((ChildNamed(StatusBarName) as TTyStatusBar).SimpleText <> '') and
-    ((ChildNamed(StatusBarName) as TTyStatusBar).SimpleText <> StatusBarName));
+  FForm.Poll;
+  StatusBar := ChildNamed(StatusBarName) as TTyStatusBar;
+  AssertTrue('the status bar reports items of its own',
+    StatusBar.Panels.Count > 0);
+  for Index := 0 to StatusBar.Panels.Count - 1 do
+    AssertTrue('no status item shows the bar''s name',
+      StatusBar.Panels[Index].Text <> StatusBarName);
 end;
 
 procedure TMainFormLayoutTests.MenuBarLivesInsideTheTitleBarZone;
@@ -174,33 +179,19 @@ begin
     Bar.Menu = MainMenuNamed);
   AssertTrue('the form dispatches shortcuts through the menu bar',
     FForm.MenuBar = Bar);
-  AssertEquals('the menu bar keeps fixed placement', Ord(alNone),
-    Ord(Bar.Align));
-  AssertEquals('the menu bar starts after the icon', 28, Bar.Left);
-  AssertEquals('the menu bar sits below the drag edge', 4, Bar.Top);
-  AssertEquals('the menu bar keeps titlebar height', 26, Bar.Height);
+  AssertEquals('the menu bar follows the icon in the title bar band',
+    Ord(alLeft), Ord(Bar.Align));
   AssertNull('the form menu stays empty', FForm.Menu);
 end;
 
 procedure TMainFormLayoutTests.TitleBarShowsTheProgramIcon;
 var
-  Icon: TControl;
+  TitleBar: TTyTitleBar;
 begin
-  Icon := ChildNamed(AppIconName);
-  AssertTrue('the program icon is a TImage', Icon is TImage);
-  AssertTrue('the program icon lives in the title bar zone',
-    Icon.Parent = ChildNamed(TitleBarName));
-  AssertTrue('the program icon is shown',
-    Icon.Visible and (Icon.Width > 0) and (Icon.Height > 0));
-  AssertNotNull('the program icon carries a picture',
-    (Icon as TImage).Picture.Graphic);
-  AssertEquals('the program icon keeps fixed placement', Ord(alNone),
-    Ord(Icon.Align));
-  AssertEquals('the program icon starts at the titlebar edge', 4,
-    Icon.Left);
-  AssertEquals('the program icon centers vertically', 7, Icon.Top);
-  AssertEquals('the program icon keeps width', 20, Icon.Width);
-  AssertEquals('the program icon keeps height', 20, Icon.Height);
+  TitleBar := ChildNamed(TitleBarName) as TTyTitleBar;
+  AssertTrue('the title bar draws the program icon', TitleBar.ShowIcon);
+  AssertFalse('the title bar carries no icon of its own, so it draws the program''s',
+    Assigned(TitleBar.Icon) and not TitleBar.Icon.Empty);
 end;
 
 procedure TMainFormLayoutTests.NoToolbarRemainsOnTop;

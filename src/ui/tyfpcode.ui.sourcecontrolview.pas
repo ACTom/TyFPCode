@@ -9,10 +9,10 @@ uses
   tyfpcode.vcs.gitprovider;
 
 const
-  SourceControlHeadingFormat = 'Source control - %s ahead %d behind %d';
+  SourceControlHeadingFormat = '%s ahead %d behind %d';
   SourceControlHeadingDetachedFormat =
-    'Source control - detached ahead %d behind %d';
-  SourceControlHeadingEmpty = 'Source control - no repository is open.';
+    'Detached ahead %d behind %d';
+  SourceControlHeadingEmpty = 'No repository is open.';
   SourceControlLineSelectionRefusedPrefix =
     'line selection stages only additive hunks, ' +
     'stage the whole hunk instead: ';

@@ -9,8 +9,8 @@ uses
   tyfpcode.create.plan, tyfpcode.create.snippet;
 
 const
-  TemplateViewEmptyCatalog = 'Templates - no template is registered.';
-  TemplateViewHeadingFormat = 'Templates - %d available.';
+  TemplateViewEmptyCatalog = 'No template is registered.';
+  TemplateViewHeadingFormat = '%d available.';
   TemplateViewNoPlan = 'No plan preview: select a template and build a plan.';
   TemplateViewNoSnippet = 'Snippet - no active session.';
 

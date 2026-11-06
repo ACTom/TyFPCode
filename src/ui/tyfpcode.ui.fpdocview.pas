@@ -8,9 +8,9 @@ uses
   Classes, SysUtils, tyControls.Memo, tyfpcode.doc.fpdoc;
 
 const
-  FpdocViewEmpty = 'FPDoc - no FPDoc document is open.';
-  FpdocViewNoCoverage = 'FPDoc - no coverage for that unit.';
-  FpdocViewNoPreview = 'FPDoc - no preview for that node.';
+  FpdocViewEmpty = 'No FPDoc document is open.';
+  FpdocViewNoCoverage = 'No coverage for that unit.';
+  FpdocViewNoPreview = 'No preview for that node.';
 
 type
   ITyFpdocSurface = interface

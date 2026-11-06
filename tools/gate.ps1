@@ -41,7 +41,7 @@ function Get-TyFPCodeCodeWithoutStrings {
         [Parameter(Mandatory)] [string]$Path
     )
 
-    return ((Get-Content -Raw -LiteralPath $Path) -replace "'(''|[^'])*'", '')
+    return ((Get-Content -Raw -Encoding UTF8 -LiteralPath $Path) -replace "'(''|[^'])*'", '')
 }
 
 function Assert-TyFPCodeNothingNames {
@@ -366,10 +366,13 @@ try {
     Assert-TyFPCodeNothingNames -Roots $productRoots -Pattern 'tyfpcode\.extdemo\.engine|TTyExtDemoEngine' -Rule 'extension backends stay inside worker/'
     Assert-TyFPCodeNothingNames -Roots (Join-Path $repoRoot 'worker/cli') -Pattern '\b(Forms|Controls|Graphics|Dialogs|ATSynEdit|tyControls|TTyForm|TATSynEdit)\b' -Rule 'the CLI stays headless'
     Assert-TyFPCodeNothingNames -Roots $productRoots -Pattern 'CreatePseudoConsole|ResizePseudoConsole|ClosePseudoConsole' -Exempt 'tyfpcode.term.session.pas' -Rule 'ConPTY stays in the terminal session provider'
+    $nativeControls = @(Find-TyFPCodeNativeControl -Roots @((Join-Path $repoRoot 'ide'), (Join-Path $repoRoot 'src/ui')))
+    Assert-TyFPCodeSmoke -Condition ($nativeControls.Count -eq 0) -Message ('the window uses TyControls, never native LCL controls: ' + ($nativeControls -join ', '))
+    Write-Output 'Smoke boundary: the window uses TyControls, never native LCL controls.'
 
     $localizedLeaks = @()
     foreach ($localizedUnit in @('src/ui/tyfpcode.ui.outlineview.pas', 'src/ui/tyfpcode.ui.outlineframe.pas')) {
-        $localizedText = Get-Content -Raw -LiteralPath (Join-Path $repoRoot $localizedUnit)
+        $localizedText = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repoRoot $localizedUnit)
         $localizedCode = $localizedText -replace '(?ms)^resourcestring\b.*?^(?=const|type|var|function|procedure|implementation)', ''
         if ($localizedCode -match "'[^']*[A-Za-z][^']*'") {
             $localizedLeaks += "$localizedUnit has $($Matches[0])"
