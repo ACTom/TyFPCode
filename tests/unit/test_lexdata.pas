@@ -24,6 +24,7 @@ type
     procedure CKeywordsStringsAndComments;
     procedure DiffLinesByTheirFirstCharacter;
     procedure MakefileFpcAndTomlAreIni;
+    procedure LinesInsideAHunkAreNeverHeaders;
   end;
 
 implementation
@@ -154,6 +155,23 @@ procedure TDataLexerTests.MakefileFpcAndTomlAreIni;
 begin
   AssertEquals('Makefile.fpc is INI', 'INI', LineLexerForFile('Makefile.fpc').Name);
   AssertEquals('TOML is INI', 'INI', LineLexerForFile('a.toml').Name);
+end;
+
+procedure TDataLexerTests.LinesInsideAHunkAreNeverHeaders;
+var
+  Hunk, First, Second, Third: Integer;
+begin
+  Lex('a.diff', '@@ -1,2 +1,1 @@', 0, Hunk);
+  AssertTrue('a hunk carries over', Hunk <> 0);
+  AssertTrue('a removed SQL comment is a removal',
+    KindAt(Lex('a.diff', '--- old comment', Hunk, First), 1) = tkDeleted);
+  AssertTrue('so is a removed YAML marker',
+    KindAt(Lex('a.diff', '----', First, Second), 1) = tkDeleted);
+  AssertTrue('an added line', KindAt(Lex('a.diff', '+++x', Second, Third), 1) =
+    tkInserted);
+  AssertEquals('the hunk ends with its counts', 0, Third);
+  AssertTrue('after it a file header is a header again',
+    KindAt(Lex('a.diff', '--- a/next.pas', Third, First), 1) = tkHeading);
 end;
 
 initialization
