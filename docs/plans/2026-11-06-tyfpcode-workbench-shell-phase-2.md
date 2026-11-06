@@ -5,13 +5,13 @@
 > tracking.
 
 **Goal:** The editor area becomes a tab strip whose tabs can hold different kinds of content: Welcome, code,
-and a Pascal unit with its form; code is coloured; navigation opens preview tabs; a breadcrumb shows where
-the caret is.
+and a Pascal unit with its form; Pascal and the other common file formats are coloured; navigation opens
+preview tabs; a breadcrumb shows where the caret is.
 
 **Architecture:** A pure tab model in `src/app` owns the tabs and their kinds and reconciles with the
 controller's open Documents, which stay the one authority for content. The form draws that model in a
-`TTyTabSet` and shows the active tab's body: the Welcome frame or the shared code editors. A Pascal tokenizer
-in `src/core` feeds an ATSynEdit highlight adapter in `src/ui`.
+`TTyTabSet` and shows the active tab's body: the Welcome frame or the shared code editors. A small line lexer
+per file format in `src/core`, chosen by file extension, feeds one ATSynEdit highlight adapter in `src/ui`.
 
 **Tech Stack:** FPC 3.2.2, Lazarus 4.4, LCL, TyControls, ATSynEdit, FPCUnit.
 
@@ -34,107 +34,192 @@ in `src/core` feeds an ATSynEdit highlight adapter in `src/ui`.
   because Lazarus uses it for word completion.
 - Until TyControls request R4 lands, an unsaved tab's caption starts with `● ` and a preview tab looks
   like any other; nothing else waits on R4.
-- Syntax colour is a Pascal tokenizer of our own; other file types stay plain (design, "Look").
+- Syntax colour is our own: line lexers in `src/core`, one per format, no new dependency. The customer
+  ruled on 2026-11-06 that the common formats are coloured, not only Pascal; the design's "Look" is amended
+  to match. The formats are those in Task 3 and Task 4; anything else stays plain until it is asked for.
 - Nothing in `deps/` changes. Commits single-line, no trailers, `git diff --check` first; the gate and the
   customer's window check before merge.
 
 ## Review Focus
 
 1. **Closing a tab whose Document is unsaved**: the existing save prompt appears; Cancel keeps the tab and
-   the Document. Pinned in Task 4.
+   the Document. Pinned in Task 6.
 2. **A preview tab that the user edits** is promoted and survives the next navigation, which opens a new
-   preview instead of replacing the edited one. Pinned in Task 3.
+   preview instead of replacing the edited one. Pinned in Task 5.
 3. **A comment or string that spans lines** (`{ … }`, `(* … *)`, a `'` left open) colours every line it
-   covers, and editing it recolours the lines after it. Pinned in Tasks 1 and 2.
+   covers, and editing it recolours the lines after it; the same holds for XML comments and CDATA.
+   Pinned in Tasks 1 to 3.
 4. **A Module whose `.lfm` was edited**: switching back to Code keeps the edit, and closing the Module tab
-   prompts for the `.lfm` as well. Pinned in Task 6.
+   prompts for the `.lfm` as well. Pinned in Task 8.
 5. **Closing the last tab** shows Welcome rather than an empty editor that still accepts typing. Pinned in
-   Task 5.
+   Task 7.
 
 ---
 
-### Task 1: A Pascal tokenizer
+### Task 1: The line lexer framework and Pascal
 
 **Files:**
-- Create: `src/core/tyfpcode.core.pascallexer.pas` (add to `packages/tyfpcode_core.lpk` in the IDE)
-- Test: `tests/unit/test_pascallexer.pas`, registered in `tests/tyfpcode.tests.lpr` and `.lpi`
+- Create: `src/core/tyfpcode.core.lexer.pas` (types and the registry) and `src/core/tyfpcode.core.lexpascal.pas`
+  (add both to `packages/tyfpcode_core.lpk` in the IDE)
+- Test: `tests/unit/test_lexer.pas`, `tests/unit/test_lexpascal.pas`, registered in `tests/tyfpcode.tests.lpr`
+  and `.lpi`
 
 **Interfaces:**
-- Produces:
+- Produces in `tyfpcode.core.lexer`:
   ```pascal
   type
-    TTyPascalTokenKind = (ptkText, ptkKeyword, ptkIdentifier, ptkNumber, ptkString,
-      ptkComment, ptkDirective, ptkSymbol);
-    TTyPascalLexState = (plsCode, plsBraceComment, plsParenComment, plsBraceDirective);
-    TTyPascalToken = record
-      Kind: TTyPascalTokenKind;
+    TTyTokenKind = (tkText, tkKeyword, tkIdentifier, tkNumber, tkString, tkComment,
+      tkDirective, tkSymbol, tkTag, tkAttribute, tkKey, tkHeading, tkEmphasis,
+      tkLink, tkCode, tkVariable);
+    TTyToken = record
+      Kind: TTyTokenKind;
       Start: Integer;   { 1-based character index in the line }
       Length: Integer;  { in characters }
     end;
-    TTyPascalTokens = array of TTyPascalToken;
-  function TokenizePascalLine(const ALine: UnicodeString; AStateIn: TTyPascalLexState;
-    out AStateOut: TTyPascalLexState): TTyPascalTokens;
-  function IsPascalKeyword(const AWord: UnicodeString): Boolean;
+    TTyTokens = array of TTyToken;
+    TTyLineLexer = class
+    public
+      function Name: string; virtual; abstract;
+      function Tokenize(const ALine: UnicodeString; AStateIn: Integer;
+        out AStateOut: Integer): TTyTokens; virtual; abstract;
+    end;
+  procedure RegisterLineLexer(ALexer: TTyLineLexer; const AExtensions: array of string);
+  function LineLexerForFile(const APath: string): TTyLineLexer;  { nil when no format claims it }
   ```
+  The state is an `Integer` each lexer defines for itself; `0` always means "start of a file". Registered
+  lexers are owned by the registry and freed at finalization. Extensions match case-insensitively.
+- Produces in `tyfpcode.core.lexpascal`: `TTyPascalLexer`, registered for `.pas .pp .p .lpr .dpr .inc`.
 
-Keywords are the Free Pascal reserved words in `{$mode objfpc}` plus the Delphi-mode ones Lazarus colours
+Pascal: keywords are Free Pascal's reserved words for `{$mode objfpc}` plus the modifiers Lazarus colours
 (`property`, `published`, `override`, `virtual`, `abstract`, `out`, `on`, …), case-insensitive. `//` runs to
-the end of the line; `{$` and `(*$` start a directive; a string is `'…'` with `''` inside; `#13`, `#$0D` are
-strings. An unterminated `'` ends at the end of the line and leaves the state `plsCode`, as FPC does.
-Tokens cover the line without gaps or overlaps.
+the end of the line; `{$` and `(*$` start a directive; a string is `'…'` with `''` inside; `#13` and `#$0D`
+are strings. An unterminated `'` ends at the end of the line and returns to code, as FPC does. Identifiers
+are ASCII, as FPC requires; other characters are text.
+
+Every lexer, in every task, keeps one rule: its tokens tile the line exactly, with no gaps or overlaps.
 
 - [ ] **Step 1: Write the failing tests**
-  - `KeywordsAreCaseInsensitive`: `Begin`, `END`, `procedure` are keywords; `beginner` is an identifier.
-  - `ALineIsCoveredWithoutGapsOrOverlaps`: for `x := 'a''b' + 12; // done` the token starts and lengths
-    tile the line exactly.
-  - `ABraceCommentCarriesOverLines`: `a { b` ends in `plsBraceComment`; the next line `c } d` starts with a
-    comment token up to `}` and returns to `plsCode`.
-  - `AParenCommentCarriesOverLines`, `ADirectiveIsNotAComment` (`{$mode objfpc}` is `ptkDirective`).
-  - `AnUnterminatedStringEndsAtTheLineEnd`: `s := 'abc` gives a string to the end and `plsCode` after.
-  - `CharacterLiteralsAreStrings`: `#13#$0A` is one string token.
-  - `NonAsciiIdentifiersKeepCharacterIndices`: in `Größe := 1;` the `:=` starts at character 7.
-- [ ] **Step 2: Run; compile fails on the missing unit.**
+  - Framework: `LexersAreChosenByExtension` (`a.PAS` gets Pascal, `a.txt` gets nil), `TheStartStateIsZero`.
+  - Pascal: `KeywordsAreCaseInsensitive` (`Begin`, `END`, `procedure` keywords; `beginner` an identifier),
+    `ALineIsTiledExactly` (`x := 'a''b' + 12; // done`), `ABraceCommentCarriesOverLines` (`a { b` then
+    `c } d`: the second line starts with a comment token up to `}` and returns to code),
+    `AParenCommentCarriesOverLines`, `ADirectiveIsNotAComment` (`{$mode objfpc}` is `tkDirective`),
+    `AnUnterminatedStringEndsAtTheLineEnd`, `CharacterLiteralsAreStrings` (`#13#$0A` is one string),
+    `NonAsciiTextKeepsCharacterIndices` (in `s := 'Größe'; x := 1;` the second `:=` starts at character 18).
+- [ ] **Step 2: Run; compile fails on the missing units.**
 - [ ] **Step 3: Implement.** One pass over the characters; no regular expressions.
 - [ ] **Step 4: Run the suite; green.**
-- [ ] **Step 5: Commit** `feat: tokenize pascal lines`
+- [ ] **Step 5: Commit** `feat: lex pascal lines through a lexer registry`
 
 ---
 
-### Task 2: Pascal colour in the editors
+### Task 2: Colour in the editors
 
 **Files:**
-- Create: `src/ui/tyfpcode.ui.pascalhighlight.pas` (add to `packages/tyfpcode_ui.lpk`)
+- Create: `src/ui/tyfpcode.ui.highlight.pas` (add to `packages/tyfpcode_ui.lpk`)
 - Modify: `ide/themes/tyfpcode-dark.tycss`, `ide/themes/tyfpcode-light.tycss`, `ide/tyfpcode.mainform.pas`
-- Test: `tests/integration/test_pascalhighlight.pas`, registered in both test project files
+- Test: `tests/integration/test_highlight.pas`, registered in both test project files
 
 **Interfaces:**
 - Consumes: Task 1; `ThemeTokenColor` from `tyfpcode.ui.theme`.
-- Produces: `TTyPascalHighlighter = class(TATAdapterHilite)` with `procedure RefreshColours;` (re-reads the
-  theme). Overrides `OnEditorCalcHilite` and `OnEditorChangeEx`; caches each line's starting
-  `TTyPascalLexState` and drops the cache from the first changed line down.
-- Theme tokens added to both themes: `--code-keyword`, `--code-string`, `--code-number`, `--code-comment`,
-  `--code-directive`. Dark after VS Code Dark Modern (`#569CD6`, `#CE9178`, `#B5CEA8`, `#6A9955`, `#C586C0`);
-  light after Light Modern (`#0000FF`, `#A31515`, `#098658`, `#008000`, `#AF00DB`). Keywords are also bold.
+- Produces: `TTyLexerHighlighter = class(TATAdapterHilite)` created with a `TTyLineLexer`, with
+  `procedure RefreshColours;`. It overrides `OnEditorCalcHilite` and `OnEditorChangeEx`, caches each line's
+  starting state, and drops the cache from the first changed line down.
+- Theme tokens added to both themes, one per token kind that has a colour: `--code-keyword`, `--code-string`,
+  `--code-number`, `--code-comment`, `--code-directive`, `--code-tag`, `--code-attribute`, `--code-key`,
+  `--code-heading`, `--code-emphasis`, `--code-link`, `--code-inline-code`, `--code-variable`. Dark after VS
+  Code Dark Modern (keyword `#569CD6`, string `#CE9178`, number `#B5CEA8`, comment `#6A9955`, directive
+  `#C586C0`, tag `#569CD6`, attribute `#9CDCFE`, key `#9CDCFE`, heading `#569CD6`, emphasis `#CCCCCC`, link
+  `#3794FF`, inline code `#CE9178`, variable `#9CDCFE`); light after Light Modern (`#0000FF`, `#A31515`,
+  `#098658`, `#008000`, `#AF00DB`, `#800000`, `#E50000`, `#0451A5`, `#0000FF`, `#3B3B3B`, `#005FB8`,
+  `#A31515`, `#001080`). Keywords and headings are bold, emphasis italic.
 
-The form attaches one highlighter to each editor while it shows a Pascal Document (`.pas`, `.pp`, `.p`,
-`.lpr`, `.dpr`, `.inc`) and detaches it for any other file. `SelectTheme` calls `RefreshColours`.
+The form attaches a highlighter to each editor for the Document it shows when `LineLexerForFile` returns a
+lexer, and detaches it otherwise. `SelectTheme` calls `RefreshColours`.
 
 - [ ] **Step 1: Write the failing tests**
-  - `ABeginIsColouredAsAKeyword`: an editor showing `begin x := 1; end;` with the highlighter attached;
-    calling `OnEditorCalcHilite` for line 0 yields a part at offset 0, length 5, `ColorFont` =
+  - `ABeginIsColouredAsAKeyword`: an editor showing `begin x := 1; end;` with a Pascal highlighter attached;
+    `OnEditorCalcHilite` for line 0 yields a part at offset 0, length 5, `ColorFont` =
     `ThemeTokenColor('--code-keyword')`.
   - `EditingAnOpeningBraceRecolorsTheLinesBelow`: three lines `a`, `b`, `c`; insert `{` at the start of
-    line 0 through the editor's strings; line 2's first part is now the comment colour.
-  - `ATextFileIsNotColoured`: opening a `.txt` Document leaves `AdapterForHilite` nil.
-  - `SwitchingThemeRecoloursKeywords`: after `SelectTheme(ptLight)` the keyword part uses the light colour.
+    line 0 through the editor's strings; line 2's first part is now the comment colour (Review Focus 3).
+  - `AnUnknownFileIsNotColoured`: opening a `.txt` Document leaves `AdapterForHilite` nil.
+  - `SwitchingThemeRecoloursKeywords`.
+  - `ALongLineStaysWithinTheAdapterLimit`: a 5,000-character line of alternating tokens produces at most
+    ATSynEdit's `cMaxLineParts` parts, the rest merged into the last.
 - [ ] **Step 2: Run; they fail.**
 - [ ] **Step 3: Implement the adapter, the tokens and the attachment.**
 - [ ] **Step 4: Run the suite; green.**
-- [ ] **Step 5: Commit** `feat: colour pascal in the editors`
+- [ ] **Step 5: Commit** `feat: colour files in the editors from their lexer`
 
 ---
 
-### Task 3: The editor tab model
+### Task 3: Lexers for the Lazarus formats
+
+**Files:**
+- Create in `src/core` (each added to `tyfpcode_core.lpk`): `tyfpcode.core.lexlfm.pas`,
+  `tyfpcode.core.lexxml.pas`, `tyfpcode.core.lexini.pas`, `tyfpcode.core.lexpo.pas`
+- Test: `tests/unit/test_lexformats.pas`, registered in both test project files
+
+**Interfaces:**
+- Consumes: Task 1's types and `RegisterLineLexer`.
+- Produces, with the extensions each registers:
+  - `TTyLfmLexer` — `.lfm .dfm`. `object`/`inherited`/`inline`/`end`/`item` keywords,
+    property names `tkKey`, strings, numbers, `#nn` characters, and `{ … }` binary blocks as `tkString`
+    across lines.
+  - `TTyXmlLexer` — `.xml .lpi .lpk .lpg .lps .xsd .svg .manifest`. Tag names `tkTag`, attribute names
+    `tkAttribute`, quoted values `tkString`, `<!-- … -->` comments and `<![CDATA[ … ]]>` across lines,
+    `<?xml … ?>` as `tkDirective`, entities `&…;` as `tkKeyword`.
+  - `TTyIniLexer` — `.ini .cfg .conf .desktop .editorconfig`. `[section]` `tkHeading`, `key` `tkKey`, the
+    value `tkString`, `;` and `#` comments.
+  - `TTyPoLexer` — `.po .pot`. `msgid`/`msgstr`/`msgctxt`/`msgid_plural` keywords, strings with escapes,
+    `#` comments, `#,` flags as `tkDirective`.
+
+- [ ] **Step 1: Write the failing tests**, one group per lexer, each with a tiling check and its
+  multi-line case: `AnXmlCommentCarriesOverLines`, `CdataCarriesOverLines` (Review Focus 3),
+  `AnLfmBinaryBlockCarriesOverLines`, `AnLpiFileIsXml`, `AnIniSectionIsAHeading`,
+  `APoFlagIsADirective`.
+- [ ] **Step 2: Run; they fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run the suite; green.**
+- [ ] **Step 5: Commit** `feat: colour the lazarus project and form formats`
+
+---
+
+### Task 4: Lexers for the common formats
+
+**Files:**
+- Create in `src/core` (each added to `tyfpcode_core.lpk`): `tyfpcode.core.lexjson.pas`,
+  `tyfpcode.core.lexmarkdown.pas`, `tyfpcode.core.lexshell.pas`, `tyfpcode.core.lexbatch.pas`,
+  `tyfpcode.core.lexpowershell.pas`
+- Test: `tests/unit/test_lexformats.pas`
+
+**Interfaces:**
+- Consumes: Task 1.
+- Produces, with their extensions:
+  - `TTyJsonLexer` — `.json .jsonc`. Object keys `tkKey`, string values `tkString`, numbers, `true false
+    null` keywords; `//` and `/* … */` comments are accepted, since JSONC files exist.
+  - `TTyMarkdownLexer` — `.md .markdown`. `#` headings, `*`/`_` emphasis, `` ` `` inline code, fenced code
+    blocks across lines as `tkCode`, `[text](url)` links, `>` quotes as `tkComment`.
+  - `TTyShellLexer` — `.sh .bash`. Keywords (`if then else fi for do done case esac function`), `$name` and
+    `${…}` variables, single- and double-quoted strings, `#` comments.
+  - `TTyBatchLexer` — `.bat .cmd`. Keywords case-insensitive (`echo if else for goto call set rem exit`),
+    `%name%` and `%1` variables, `rem` and `::` comments, labels `:name` as `tkHeading`.
+  - `TTyPowerShellLexer` — `.ps1 .psm1 .psd1`. Keywords case-insensitive, `$name` variables, strings with
+    here-strings `@' … '@` and `@" … "@` across lines, `#` and `<# … #>` comments across lines, cmdlet
+    names `Verb-Noun` as `tkIdentifier`.
+
+- [ ] **Step 1: Write the failing tests**, one group per lexer with a tiling check and its multi-line case:
+  `AJsonKeyIsNotAValue`, `AFencedCodeBlockCarriesOverLines`, `AShellVariableInsideDoubleQuotes`,
+  `ABatchLabelIsAHeading`, `APowerShellHereStringCarriesOverLines`, `APowerShellBlockCommentCarriesOverLines`.
+- [ ] **Step 2: Run; they fail.**
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run the suite; green.**
+- [ ] **Step 5: Commit** `feat: colour json, markdown and script files`
+
+---
+
+### Task 5: The editor tab model
 
 **Files:**
 - Create: `src/app/tyfpcode.app.editortabs.pas` (add to `packages/tyfpcode_app.lpk`)
@@ -200,14 +285,14 @@ Rules the model holds, whatever the form does:
 
 ---
 
-### Task 4: The tab strip
+### Task 6: The tab strip
 
 **Files:**
 - Modify: `ide/tyfpcode.mainform.pas`; tests that use `DocumentPages` or `TTyPageControl` for documents
 - Test: `tests/integration/test_mainform_editortabs.pas` (new suite, registered in both test project files)
 
 **Interfaces:**
-- Consumes: Task 3.
+- Consumes: Task 5.
 - Produces: `DocumentTabs: TTyTabSet` (named component replacing `DocumentPages`), the form's
   `EditorTabs: TTyEditorTabs` (read-only property for tests), `TMainForm.CloseActiveTab`,
   `TMainForm.ActivateTab(AIndex: Integer)`.
@@ -235,7 +320,7 @@ Saved and Copy Path. Ctrl+F4 closes, Ctrl+Tab and Ctrl+Shift+Tab move. The strip
 
 ---
 
-### Task 5: Welcome as a tab
+### Task 7: Welcome as a tab
 
 **Files:**
 - Create: `src/ui/tyfpcode.ui.welcomeframe.pas` and `.lfm` (designer-authored; add to `tyfpcode_ui.lpk`)
@@ -269,14 +354,14 @@ tab closes.
 
 ---
 
-### Task 6: The Module switcher
+### Task 8: The Module switcher
 
 **Files:**
 - Modify: `ide/tyfpcode.mainform.pas`, `ide/tyfpcode.mainform.lfm` (the switcher row)
 - Test: `tests/integration/test_mainform_editortabs.pas`
 
 **Interfaces:**
-- Consumes: Task 3 `SetView`, Task 4 `ActivateTab`.
+- Consumes: Task 5 `SetView`, Task 6 `ActivateTab`.
 - Produces: `ModuleSwitch: TTySegmented` in a bottom row of the editor area, items `Code` and `LFM`
   (`.lfm` captions), visible only while a Module tab is active.
 
@@ -297,7 +382,7 @@ prompt.
 
 ---
 
-### Task 7: The breadcrumb and the editor toolbar
+### Task 9: The breadcrumb and the editor toolbar
 
 **Files:**
 - Create: `src/app/tyfpcode.app.breadcrumb.pas` (add to `tyfpcode_app.lpk`)
@@ -329,7 +414,7 @@ prompt.
 
 ---
 
-### Task 8: Acceptance
+### Task 10: Acceptance
 
 **Files:**
 - Create: `docs/acceptance/workbench-shell-phase-2.md`

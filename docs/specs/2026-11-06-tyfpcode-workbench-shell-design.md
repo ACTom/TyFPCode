@@ -235,11 +235,11 @@ in the panel, something transient is an overlay.
 - **Icons.** Lucide through the existing `TTyLucideImageList`, which matches VS Code's line icons; file icons
   by kind.
 - **Type.** The system UI font for the shell; Consolas for code.
-- **Syntax colour.** ATSynEdit at this pin has no lexer; its EControl adapter is a separate package. **This
-  design's call**: a Pascal tokenizer of our own, LCL-free and tested in `tyfpcode_core`, attached through
-  ATSynEdit's highlight adapter. Pascal is the product's language and a tokenizer is small; it adds no
-  dependency, and semantic colour from the language worker can later sit on top. Other file types stay plain
-  until a need appears. If the customer prefers EControl, it enters as a dependency under CD-2.
+- **Syntax colour.** Our own line lexers, one per file format, chosen by extension and attached through
+  ATSynEdit's highlight adapter; no new dependency. The customer ruled on 2026-11-06 that the common formats
+  are coloured, not only Pascal: Pascal, Lazarus forms, XML (the Lazarus project files among them), JSON,
+  INI, Markdown, gettext catalogs, shell, batch and PowerShell. Others stay plain until asked for. Semantic
+  colour from the language worker can later sit on top of Pascal's.
 
 The theme files ship inside the executable as project resources (the `.lpi` resource list), so a plain
 Lazarus build works without copying files.
