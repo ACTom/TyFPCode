@@ -65,6 +65,7 @@ type
     procedure ClickingASymbolCrumbMovesTheCaret;
     procedure SplitEditorShowsTheSecondCodeView;
     procedure WelcomeHasNoEditorToolbar;
+    procedure SplitViewsStayHiddenUnderWelcome;
   end;
 
 implementation
@@ -559,6 +560,25 @@ begin
   AssertTrue('Welcome shows', WelcomeShowing);
   AssertFalse('the breadcrumb row is hidden on Welcome',
     (FindOwnedComponent(FForm, 'EditorToolbar') as TControl).Visible);
+end;
+
+procedure TMainFormEditorTabsTests.SplitViewsStayHiddenUnderWelcome;
+var
+  Split: TTySpeedButton;
+  Menu: TMainMenu;
+begin
+  FForm.OpenDocument(MakeUnit('a.pas'));
+  Split := FindOwnedComponent(FForm, 'SplitEditorButton') as TTySpeedButton;
+  Split.Click;
+  FForm.Poll;
+  AssertEquals('the split shows two views', 2, FForm.VisibleEditorCountForTest);
+  Menu := FForm.FindComponent('MainMenu') as TMainMenu;
+  Menu.Items.Find('&View').Find('Welcome').Click;
+  FForm.Poll;
+  AssertTrue('Welcome shows', WelcomeShowing);
+  Split.Click;
+  AssertEquals('refreshing the views under Welcome shows none of them', 0,
+    FForm.VisibleEditorCountForTest);
 end;
 
 initialization
