@@ -2038,17 +2038,17 @@ end;
 
 procedure TMainFormToolWindowTests.SearchMemoLivesInsideSearchWin;
 var
-  RightBar: TTyToolWindowBar;
+  LeftBar: TTyToolWindowBar;
   SearchWin: TTyToolWindow;
   SearchMemo: TTyMemo;
 begin
-  RightBar := ChildNamed('RightBar') as TTyToolWindowBar;
+  LeftBar := ChildNamed('LeftBar') as TTyToolWindowBar;
   SearchWin := ChildNamed('SearchWin') as TTyToolWindow;
   SearchMemo := ChildNamed('SearchMemo') as TTyMemo;
   AssertTrue('search memo lives inside search window',
     SearchMemo.Parent = SearchWin);
-  AssertTrue('search window lives inside right bar',
-    SearchWin.Parent = RightBar);
+  AssertTrue('search window lives inside left bar',
+    SearchWin.Parent = LeftBar);
   AssertNull('search host is gone', FForm.FindComponent('SearchHost'));
   AssertEquals('eighteen memos stay', 18, CountMemos);
 end;
@@ -2079,21 +2079,21 @@ end;
 
 procedure TMainFormToolWindowTests.RenameMemoLivesInsideRenameWin;
 var
-  RightBar: TTyToolWindowBar;
+  BottomBar: TTyToolWindowBar;
   RenameWin: TTyToolWindow;
   RenameMemo: TTyMemo;
   RenameBar: TControl;
   RenameActions: TControl;
 begin
-  RightBar := ChildNamed('RightBar') as TTyToolWindowBar;
+  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   RenameWin := ChildNamed('RenameWin') as TTyToolWindow;
   RenameMemo := ChildNamed('RenameMemo') as TTyMemo;
   RenameBar := ChildNamed('RenameBar');
   RenameActions := ChildNamed('RenameActions');
   AssertTrue('rename memo lives inside rename window',
     RenameMemo.Parent = RenameWin);
-  AssertTrue('rename window lives inside right bar',
-    RenameWin.Parent = RightBar);
+  AssertTrue('rename window lives inside the panel',
+    RenameWin.Parent = BottomBar);
   AssertNull('rename host is gone', FForm.FindComponent('RenameHost'));
   AssertTrue('rename bar lives inside rename window',
     RenameBar.Parent = RenameWin);

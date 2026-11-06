@@ -7,7 +7,8 @@ interface
 uses
   Classes, SysUtils, Controls, Graphics, Menus, ExtCtrls, LCLType, fpcunit,
   testregistry, ATSynEdit, tyControls.Form, tyControls.Button,
-  tyControls.GlyphButtons, tyControls.ToolWindows, tyControls.Memo,
+  tyControls.GlyphButtons, tyControls.ToolWindows,
+  tyControls.ToolWindows.Manager, tyControls.Memo, tyfpcode.core.settings,
   tyfpcode.mainform, tyfpcode.ui.theme, test_support,
   test_mainform_support;
 
@@ -15,11 +16,16 @@ type
   TMainFormShellTests = class(TTestCase)
   private
     FForm: TMainForm;
+    FSettingsPath: string;
+    FSettingsExisted: Boolean;
+    FSettingsSnapshot: RawByteString;
     function Editor(const AName: string): TATSynEdit;
     function ThemeItem(const ACaption: string): TMenuItem;
     function Named(const AName: string): TComponent;
     function Bar(const AName: string): TTyToolWindowBar;
     procedure PressCtrl(AKey: Word; AShift: TShiftState);
+    function Manager(AForm: TMainForm): TTyToolWindowManager;
+    function WindowIn(AForm: TMainForm; const AName: string): TTyToolWindow;
     procedure CollectRepeats(AControl: TControl; const ATitle: string;
       AFound: TStrings);
   protected
@@ -36,6 +42,10 @@ type
     procedure TheRightToggleShowsOnlyWithARightWindow;
     procedure NoViewRepeatsItsContainersTitle;
     procedure TheEditorAreaHasNoTitle;
+    procedure TheRightSideBarStartsEmptyAndHidden;
+    procedure SearchIsOnTheLeftAndRefactorPreviewInThePanel;
+    procedure ALayoutSavedBeforeTheShellIsIgnored;
+    procedure AWindowMovedRightStaysRightAfterRestart;
   end;
 
 implementation
@@ -47,13 +57,25 @@ const
 procedure TMainFormShellTests.SetUp;
 begin
   inherited SetUp;
+  FSettingsPath := TyFPCodeUserDataDirectory + UserSettingsFileName;
+  FSettingsExisted := FileExists(FSettingsPath);
+  FSettingsSnapshot := '';
+  if FSettingsExisted then
+    FSettingsSnapshot := ReadTestFile(FSettingsPath);
   FForm := TQueuedTerminalMainForm.Create(nil);
 end;
 
 procedure TMainFormShellTests.TearDown;
 begin
-  FForm.SelectTheme(ptDark);
+  if Assigned(FForm) then
+    FForm.SelectTheme(ptDark)
+  else
+    ApplyProductTheme(ptDark);
   FreeAndNil(FForm);
+  if FSettingsExisted then
+    WriteTestFile(FSettingsPath, FSettingsSnapshot)
+  else if FileExists(FSettingsPath) then
+    SysUtils.DeleteFile(FSettingsPath);
   inherited TearDown;
 end;
 
@@ -275,6 +297,79 @@ begin
   finally
     Found.Free;
   end;
+end;
+
+function TMainFormShellTests.Manager(AForm: TMainForm): TTyToolWindowManager;
+begin
+  Result := AForm.FindComponent('ToolMgr') as TTyToolWindowManager;
+  AssertNotNull('the tool window manager exists', Result);
+end;
+
+function TMainFormShellTests.WindowIn(AForm: TMainForm;
+  const AName: string): TTyToolWindow;
+begin
+  Result := AForm.FindComponent(AName) as TTyToolWindow;
+  AssertNotNull(AName + ' exists', Result);
+end;
+
+procedure TMainFormShellTests.TheRightSideBarStartsEmptyAndHidden;
+begin
+  AssertEquals('the right bar holds no window', 0, Bar('RightBar').WindowCount);
+  AssertTrue('an empty right bar hides itself', Bar('RightBar').HideWhenEmpty);
+  AssertFalse('so its toggle hides too',
+    (Named('ToggleRightBarButton') as TControl).Visible);
+end;
+
+procedure TMainFormShellTests.SearchIsOnTheLeftAndRefactorPreviewInThePanel;
+begin
+  AssertTrue('Search is on the left',
+    WindowIn(FForm, 'SearchWin').Parent = Bar('LeftBar'));
+  AssertTrue('the rename preview is in the panel',
+    WindowIn(FForm, 'RenameWin').Parent = Bar('BottomBar'));
+  AssertEquals('and is called Refactor Preview', 'Refactor Preview',
+    WindowIn(FForm, 'RenameWin').Caption);
+end;
+
+procedure TMainFormShellTests.ALayoutSavedBeforeTheShellIsIgnored;
+var
+  OldLayout: string;
+  Second: TMainForm;
+begin
+  AssertTrue('Outline can be moved right', Manager(FForm).MoveWindow(
+    WindowIn(FForm, 'OutlineWin'), Bar('RightBar')));
+  OldLayout := Manager(FForm).SaveLayoutToString;
+  FreeAndNil(FForm);
+  WriteTestFile(FSettingsPath, 'schema=1'#13#10'layout.toolwindow=' +
+    OldLayout + #13#10);
+  Second := TQueuedTerminalMainForm.Create(nil);
+  try
+    AssertTrue('a layout saved under the old key does not move Outline right',
+      WindowIn(Second, 'OutlineWin').Parent =
+      Second.FindComponent('LeftBar'));
+  finally
+    Second.Free;
+  end;
+  FForm := TQueuedTerminalMainForm.Create(nil);
+end;
+
+procedure TMainFormShellTests.AWindowMovedRightStaysRightAfterRestart;
+var
+  Second: TMainForm;
+begin
+  AssertTrue('Outline can be moved right', Manager(FForm).MoveWindow(
+    WindowIn(FForm, 'OutlineWin'), Bar('RightBar')));
+  FreeAndNil(FForm);
+  Second := TQueuedTerminalMainForm.Create(nil);
+  try
+    AssertTrue('Outline is still on the right after a restart',
+      WindowIn(Second, 'OutlineWin').Parent =
+      Second.FindComponent('RightBar'));
+    AssertTrue('so the right toggle shows',
+      (Second.FindComponent('ToggleRightBarButton') as TControl).Visible);
+  finally
+    Second.Free;
+  end;
+  FForm := TQueuedTerminalMainForm.Create(nil);
 end;
 
 initialization
