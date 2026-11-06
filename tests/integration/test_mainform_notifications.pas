@@ -357,14 +357,17 @@ procedure TMainFormNotificationsTests.StatusSuffixNamesCountsAfterFailureAndMatc
 var
   OperationId: string;
 begin
-  AssertEquals('quiet status equals the controller text',
-    FForm.Controller.StatusText, FForm.StatusTextForTest);
+  AssertEquals('a quiet window shows no activity item', '',
+    FForm.StatusItemText(siOperations));
   OperationId := FForm.StageBuildOperationForTest('demo.lpi');
   FForm.NoteControllerTransition(aosBuilding, aosIdle, False, 1, False);
-  AssertTrue('the suffix names the notification',
+  AssertTrue('the activity item names the notification: ' +
+    FForm.StatusItemText(siOperations),
+    Pos('1 notification', FForm.StatusItemText(siOperations)) > 0);
+  AssertTrue('and the status bar shows it: ' + FForm.StatusTextForTest,
     Pos('1 notification', FForm.StatusTextForTest) > 0);
-  AssertTrue('the suffix keeps the controller text',
-    Pos(FForm.Controller.StatusText, FForm.StatusTextForTest) = 1);
+  AssertTrue('the toolchain item stays beside it',
+    Pos(FForm.StatusItemText(siToolchain), FForm.StatusTextForTest) > 0);
 end;
 
 initialization

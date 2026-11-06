@@ -99,7 +99,8 @@ delivered, Explorer and Outline stay two tool windows.
 One side shows one window at a time, which is how `TTyToolWindowBar` works.
 
 The icon strip takes keyboard commands of its own, as in VS Code: Ctrl+Shift+E Explorer, Ctrl+Shift+F
-Search, Ctrl+Shift+G Source Control, Ctrl+B toggles the side bar, Ctrl+J the panel, because
+Search, Ctrl+Shift+G Source Control, Ctrl+B toggles the side bar, Ctrl+Shift+J the panel (Ctrl+J stays
+completion in the editor, as in Lazarus), Ctrl+Shift+P opens the Command Center, because
 `TTyToolWindowBar` has no keyboard navigation of the strip.
 
 Default activity bar, top to bottom:

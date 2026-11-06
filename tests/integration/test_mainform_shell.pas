@@ -50,6 +50,9 @@ type
     procedure TheStatusBarShowsItemsNotOneString;
     procedure TheBuildContextItemNamesProjectAndMode;
     procedure ALongProjectNameLeavesTheRightItemsVisible;
+    procedure TheChosenThemeSurvivesARestart;
+    procedure CtrlShiftPOpensTheCommandCenter;
+    procedure AFullStatusBarFitsTheWindow;
   end;
 
 implementation
@@ -145,8 +148,14 @@ begin
   end;
   FForm.SelectTheme(ptDark);
   for Name in EditorNames do
+  begin
     AssertEquals(Name + ' takes the dark background', DarkBackground,
       Editor(Name).Colors.TextBG);
+    AssertEquals(Name + ' has no light band on the caret line''s gutter',
+      TColor($282828), Editor(Name).Colors.GutterCaretBG);
+    AssertEquals(Name + ' has no light fold band', DarkBackground,
+      Editor(Name).Colors.GutterFoldBG);
+  end;
 end;
 
 procedure TMainFormShellTests.TheThemeMenuShowsTheActiveTheme;
@@ -459,6 +468,58 @@ begin
   AssertTrue(Format('the fixed panels fit the window: %d of %d',
     [Used, FForm.ScaleFormTo96(FForm.ClientWidth)]),
     Used <= FForm.ScaleFormTo96(FForm.ClientWidth));
+end;
+
+procedure TMainFormShellTests.TheChosenThemeSurvivesARestart;
+begin
+  FForm.SelectTheme(ptLight);
+  FreeAndNil(FForm);
+  AssertTrue('the light theme is what the next start applies',
+    StoredProductTheme = ptLight);
+  FForm := TQueuedTerminalMainForm.Create(nil);
+end;
+
+procedure TMainFormShellTests.CtrlShiftPOpensTheCommandCenter;
+begin
+  AssertFalse('the command center starts closed',
+    (Named('CommandCenterHost') as TControl).Visible);
+  PressCtrl(VK_P, [ssCtrl, ssShift]);
+  AssertTrue('Ctrl+Shift+P opens the command center',
+    (Named('CommandCenterHost') as TControl).Visible);
+end;
+
+procedure TMainFormShellTests.AFullStatusBarFitsTheWindow;
+var
+  Directory, Text: string;
+  StatusBar: TTyStatusBar;
+  Index, Used: Integer;
+begin
+  Directory := CreateTestDirectory('tyfpcode-fullstatus-');
+  Text := ReadTestFile(LpiFixturePath('build_modes.lpi'));
+  Text := StringReplace(Text, '<Title Value="build modes"/>',
+    '<Title Value="' + StringOfChar('w', 200) + '"/>', []);
+  WriteTestFile(Directory + 'build_modes.lpi', Text);
+  CopyTestFile(LpiFixturePath('build_modes.lpr'), Directory + 'build_modes.lpr');
+  CopyTestFile(LpiFixturePath('helper.pas'), Directory + 'helper.pas');
+  FForm.Width := 800;
+  AssertTrue('the long-named project opens',
+    FForm.OpenDocument(Directory + 'build_modes.lpi'));
+  AssertTrue('a unit opens', FForm.OpenDocument(Directory + 'helper.pas'));
+  FForm.StageOutputLineForTest('helper.pas(2,1) Error: First failure');
+  FForm.StageOutputLineForTest('helper.pas(5,3) Warning: Second warning');
+  FForm.Poll;
+  AssertTrue('the caret item shows', FForm.StatusItemText(siCaret) <> '');
+  AssertTrue('the problems item shows', FForm.StatusItemText(siProblems) <> '');
+  StatusBar := StatusBarOf(FForm);
+  Used := 0;
+  for Index := 0 to StatusBar.Panels.Count - 1 do
+    if StatusBar.Panels[Index].Width > 0 then
+      Inc(Used, StatusBar.Panels[Index].Width);
+  AssertTrue(Format('every item fits an 800 wide window: %d of %d',
+    [Used, FForm.ScaleFormTo96(FForm.ClientWidth)]),
+    Used <= FForm.ScaleFormTo96(FForm.ClientWidth));
+  AssertTrue('the caret item keeps its whole text',
+    PanelHolding(StatusBar, FForm.StatusItemText(siCaret)) >= 0);
 end;
 
 initialization

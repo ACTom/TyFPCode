@@ -244,7 +244,6 @@ type
     FLayout: TTyLayoutModel;
     FDialogs: ITyAppDialogs;
     FStatusBar: TTyStatusBar;
-    FStatusText: string;
     FStatusProblems: string;
     FStatusActivity: string;
     FStatusPanelItems: array of TTyStatusItem;
@@ -855,6 +854,7 @@ uses
 
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
+  StatusItemEllipsis = '…';
   CommandCenterCaptionFormat = 'Search %s';
   CommandCenterCaptionEmpty = 'Search';
 
@@ -1437,6 +1437,7 @@ begin
   FThemeLightItem.GroupIndex := 1;
   ThemeTop.Add(FThemeLightItem);
   ViewTop.Add(ThemeTop);
+  ViewTop.Add(NewMenuLeaf('Command Center', @CommandCenterButtonClick));
   ShowActiveThemeInMenu;
   FMainMenu.Items.Add(ViewTop);
   TerminalTop := TMenuItem.Create(FMainMenu);
@@ -3120,7 +3121,6 @@ var
   BuildToolchainFingerprint: string;
   BuildWidgetSet: string;
   Errors: Integer;
-  Status: string;
   Units: TStringList;
   Warnings: Integer;
 begin
@@ -3154,9 +3154,6 @@ begin
           BuildTargetCpu, BuildTargetOs, BuildWidgetSet, BuildSubTarget,
           BuildToolchainFingerprint, BuildProfileName, BuildProducer,
           BuildLifetime, Errors, Warnings);
-        Status := FController.StatusText + StatusProjectionText(
-          FNotifications.ActiveCount, FOperations.ActiveCount) +
-          ProblemsStatusText(Errors, Warnings);
       finally
         Units.Free;
       end;
@@ -3168,9 +3165,6 @@ begin
         BuildTargetCpu, BuildTargetOs, BuildWidgetSet, BuildSubTarget,
         BuildToolchainFingerprint, BuildProfileName, BuildProducer,
         BuildLifetime, Errors, Warnings);
-      Status := FController.StatusText + StatusProjectionText(
-        FNotifications.ActiveCount, FOperations.ActiveCount) +
-        ProblemsStatusText(Errors, Warnings);
     end;
   end
   else if ProblemsProducerActive then
@@ -3189,9 +3183,6 @@ begin
           BuildTargetCpu, BuildTargetOs, BuildWidgetSet, BuildSubTarget,
           BuildToolchainFingerprint, BuildProfileName, BuildProducer,
           Errors, Warnings);
-        Status := FController.StatusText + StatusProjectionText(
-          FNotifications.ActiveCount, FOperations.ActiveCount) +
-          ProblemsStatusText(Errors, Warnings);
       finally
         Units.Free;
       end;
@@ -3203,9 +3194,6 @@ begin
         BuildTargetCpu, BuildTargetOs, BuildWidgetSet, BuildSubTarget,
         BuildToolchainFingerprint, BuildProfileName, BuildProducer,
         Errors, Warnings);
-      Status := FController.StatusText + StatusProjectionText(
-        FNotifications.ActiveCount, FOperations.ActiveCount) +
-        ProblemsStatusText(Errors, Warnings);
     end;
   end
   else if ProblemsBuildContextActive then
@@ -3222,9 +3210,6 @@ begin
           cdsError, cdsFatal], Units, BuildProjectPath, BuildConfiguration,
           BuildTargetCpu, BuildTargetOs, BuildWidgetSet, BuildSubTarget,
           BuildToolchainFingerprint, BuildProfileName, Errors, Warnings);
-        Status := FController.StatusText + StatusProjectionText(
-          FNotifications.ActiveCount, FOperations.ActiveCount) +
-          ProblemsStatusText(Errors, Warnings);
       finally
         Units.Free;
       end;
@@ -3235,9 +3220,6 @@ begin
         cdsError, cdsFatal], nil, BuildProjectPath, BuildConfiguration,
         BuildTargetCpu, BuildTargetOs, BuildWidgetSet, BuildSubTarget,
         BuildToolchainFingerprint, BuildProfileName, Errors, Warnings);
-      Status := FController.StatusText + StatusProjectionText(
-        FNotifications.ActiveCount, FOperations.ActiveCount) +
-        ProblemsStatusText(Errors, Warnings);
     end;
   end
   else if ProblemsScopeActive then
@@ -3247,9 +3229,6 @@ begin
       CollectProblemsProjectUnits(Units);
       FProblems.ProblemTotals([cdsHint, cdsNote, cdsWarning, cdsError,
         cdsFatal], Units, Errors, Warnings);
-      Status := FController.StatusText + StatusProjectionText(
-        FNotifications.ActiveCount, FOperations.ActiveCount) +
-        ProblemsStatusText(Errors, Warnings);
     finally
       Units.Free;
     end;
@@ -3258,11 +3237,7 @@ begin
   begin
     Errors := FProblems.FilteredCount([cdsError, cdsFatal]);
     Warnings := FProblems.FilteredCount([cdsWarning]);
-    Status := FController.StatusText + StatusProjectionText(
-      FNotifications.ActiveCount, FOperations.ActiveCount) +
-      ProblemsStatusText(Errors, Warnings);
   end;
-  FStatusText := Status;
   FStatusProblems := StripStatusSeparator(ProblemsStatusText(Errors, Warnings));
   FStatusActivity := StripStatusSeparator(StatusProjectionText(
     FNotifications.ActiveCount, FOperations.ActiveCount));
@@ -3876,8 +3851,17 @@ begin
 end;
 
 function TMainForm.StatusTextForTest: string;
+var
+  Index: Integer;
 begin
-  Result := FStatusText;
+  Result := '';
+  for Index := 0 to FStatusBar.Panels.Count - 1 do
+    if FStatusBar.Panels[Index].Text <> '' then
+    begin
+      if Result <> '' then
+        Result := Result + PresentationStatusSeparator;
+      Result := Result + FStatusBar.Panels[Index].Text;
+    end;
 end;
 
 function TMainForm.StatusItemText(AItem: TTyStatusItem): string;
@@ -3915,12 +3899,12 @@ const
   StatusItemPadding = 18;
   StatusItemCharWidth = 7;
   StatusItemMaxWidth = 280;
+  StatusItemMinWidth = 48;
+  StatusBarEdges = 24;
 var
   Texts: TStringList;
   Items: array of TTyStatusItem;
-  Index: Integer;
-  Panel: TTyStatusPanel;
-  Shown: string;
+  Widths: array of Integer;
 
   procedure Take(AItem: TTyStatusItem);
   var
@@ -3934,16 +3918,29 @@ var
     Texts.Add(Value);
   end;
 
-  function WidthFor(const AText: string): Integer;
+  function NaturalWidth(const AText: string): Integer;
   begin
     Result := UTF8Length(AText) * StatusItemCharWidth + StatusItemPadding;
-    if Result > StatusItemMaxWidth then
-      Result := StatusItemMaxWidth;
+  end;
+
+  function Fitted(const AText: string; AWidth: Integer): string;
+  var
+    Room: Integer;
+  begin
+    Result := AText;
+    if NaturalWidth(AText) <= AWidth then
+      Exit;
+    Room := (AWidth - StatusItemPadding) div StatusItemCharWidth - 1;
+    if Room < 1 then
+      Room := 1;
+    Result := UTF8Copy(AText, 1, Room) + StatusItemEllipsis;
   end;
 
 var
   Item: TTyStatusItem;
-  LeftCount: Integer;
+  LeftCount, Index, Budget, LeftTotal, Cap: Integer;
+  Panel: TTyStatusPanel;
+  Shown: string;
   Same: Boolean;
 begin
   Texts := TStringList.Create;
@@ -3954,6 +3951,27 @@ begin
     LeftCount := Length(Items);
     for Item in RightItems do
       Take(Item);
+    SetLength(Widths, Length(Items));
+    Budget := ScaleFormTo96(ClientWidth) - StatusBarEdges;
+    for Index := 0 to High(Items) do
+    begin
+      Widths[Index] := NaturalWidth(Texts[Index]);
+      if Widths[Index] > StatusItemMaxWidth then
+        Widths[Index] := StatusItemMaxWidth;
+      if Index >= LeftCount then
+        Dec(Budget, Widths[Index]);
+    end;
+    Cap := StatusItemMaxWidth;
+    repeat
+      LeftTotal := 0;
+      for Index := 0 to LeftCount - 1 do
+      begin
+        if Widths[Index] > Cap then
+          Widths[Index] := Cap;
+        Inc(LeftTotal, Widths[Index]);
+      end;
+      Dec(Cap, 8);
+    until (LeftTotal <= Budget) or (Cap < StatusItemMinWidth);
     Same := (Length(Items) = Length(FStatusPanelItems)) and
       (FStatusBar.Panels.Count = Length(Items) + 1);
     if Same then
@@ -3972,11 +3990,11 @@ begin
         Panel := FStatusBar.Panels[Index]
       else
         Panel := FStatusBar.Panels[Index + 1];
-      Shown := Texts[Index];
+      Shown := Fitted(Texts[Index], Widths[Index]);
       if Panel.Text <> Shown then
         Panel.Text := Shown;
-      if Panel.Width <> WidthFor(Shown) then
-        Panel.Width := WidthFor(Shown);
+      if Panel.Width <> Widths[Index] then
+        Panel.Width := Widths[Index];
     end;
     Panel := FStatusBar.Panels[LeftCount];
     Panel.Text := '';
@@ -4899,6 +4917,12 @@ begin
     TogglePanel;
     Exit;
   end;
+  if (Key = VK_P) and (Shift = [ssCtrl, ssShift]) then
+  begin
+    Key := 0;
+    OpenCommandCenter;
+    Exit;
+  end;
   if (ssCtrl in Shift) and ((Key = VK_SPACE) or (Key = VK_J)) then
   begin
     Key := 0;
@@ -5657,7 +5681,10 @@ begin
   ApplyEditorThemes;
   ShowActiveThemeInMenu;
   if Assigned(FSettings) then
+  begin
     FSettings.Theme := ProductThemeName(ATheme);
+    FSettings.Save;
+  end;
 end;
 
 procedure TMainForm.HandleResetLayoutClick(Sender: TObject);
