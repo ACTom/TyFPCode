@@ -201,7 +201,7 @@ function Find-TyFPCodeNativeControl {
     $nativeNames = 'TEdit|TComboBox|TListBox|TMemo|TButton|TBitBtn|TSpeedButton|TPanel|TLabel|TImage|TCheckBox|TRadioButton|TSplitter|TPageControl|TTabSheet|TTreeView|TListView|TStatusBar|TToolBar|TScrollBox|TGroupBox|TProgressBar|TShape|TBevel'
     $findings = @()
     foreach ($sourceFile in (Get-ChildItem -LiteralPath $Roots -Recurse -File | Where-Object { $_.Extension -in @('.pas', '.lpr', '.lfm') })) {
-        $text = Get-Content -Raw -LiteralPath $sourceFile.FullName
+        $text = Get-Content -Raw -Encoding UTF8 -LiteralPath $sourceFile.FullName
         if ($sourceFile.Extension -eq '.lfm') {
             $pattern = "(?m)^\s*(object|inherited)\s+\w+\s*:\s*($nativeNames)\b"
         }

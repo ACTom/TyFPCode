@@ -41,7 +41,7 @@ function Get-TyFPCodeCodeWithoutStrings {
         [Parameter(Mandatory)] [string]$Path
     )
 
-    return ((Get-Content -Raw -LiteralPath $Path) -replace "'(''|[^'])*'", '')
+    return ((Get-Content -Raw -Encoding UTF8 -LiteralPath $Path) -replace "'(''|[^'])*'", '')
 }
 
 function Assert-TyFPCodeNothingNames {
@@ -372,7 +372,7 @@ try {
 
     $localizedLeaks = @()
     foreach ($localizedUnit in @('src/ui/tyfpcode.ui.outlineview.pas', 'src/ui/tyfpcode.ui.outlineframe.pas')) {
-        $localizedText = Get-Content -Raw -LiteralPath (Join-Path $repoRoot $localizedUnit)
+        $localizedText = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $repoRoot $localizedUnit)
         $localizedCode = $localizedText -replace '(?ms)^resourcestring\b.*?^(?=const|type|var|function|procedure|implementation)', ''
         if ($localizedCode -match "'[^']*[A-Za-z][^']*'") {
             $localizedLeaks += "$localizedUnit has $($Matches[0])"
