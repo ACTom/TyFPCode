@@ -86,7 +86,7 @@ end;
 
 procedure TMainFormTerminalTests.TheWorkbenchStillConstructsExactlyOneCodeEditor;
 begin
-  AssertEquals('only one code view stays visible', 1,
+  AssertEquals('Welcome hides the code views at launch', 0,
     FForm.VisibleEditorCountForTest);
 end;
 

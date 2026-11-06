@@ -5,6 +5,7 @@ unit test_mainform_session;
 interface
 
 uses
+  tyControls.TabSet,
   Classes, SysUtils, Controls, fpcunit, testregistry,
   ATSynEdit, tyControls.PageControl,
   tyfpcode.core.document, tyfpcode.core.documentstore,
@@ -38,6 +39,7 @@ type
     procedure TheWorkspaceIsAdoptedOnceAndDoesNotFollowLaterFiles;
     procedure AnOrphanedJournalRaisesTheRecoveryOverlayOnTheNextLaunch;
     procedure ASavedSessionReopensItsDocumentsInTheNextWorkbench;
+    procedure OpeningAFileThatRestoresASessionKeepsThatFileActive;
     procedure TheWorkbenchJournalsADirtyDocumentOnItsPollTick;
     procedure ADocumentButtonSurvivesItsOwnClick;
     procedure APollTickDoesNotRebuildTheDocumentStrip;
@@ -57,6 +59,25 @@ implementation
 const
   StripSentinel = 'strip-instance-sentinel';
 
+
+procedure TMainFormSessionTests.OpeningAFileThatRestoresASessionKeepsThatFileActive;
+var
+  FirstPath, SecondPath: string;
+begin
+  FirstPath := WriteSource('first.pas', 'unit first;');
+  SecondPath := WriteSource('second.pas', 'unit second;');
+  AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
+  AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
+  AssertTrue('the first is left active',
+    FForm.Controller.ActivateDocument(0));
+  FForm.Free;
+  FForm := TMainForm.Create(nil);
+  AssertTrue('opening the second restores the session',
+    FForm.OpenDocument(SecondPath));
+  AssertEquals('both documents are back', 2, FForm.Controller.Documents.Count);
+  AssertEquals('and the file just opened is the active one',
+    ExpandFileName(SecondPath), FForm.Controller.Document.Path);
+end;
 
 procedure TMainFormSessionTests.SnapshotUserSettings;
 begin
@@ -287,15 +308,15 @@ end;
 
 procedure TMainFormSessionTests.ADocumentButtonSurvivesItsOwnClick;
 var
-  DocumentPages: TTyPageControl;
+  DocumentPages: TTyTabSet;
   FirstPath, SecondPath: string;
 begin
   FirstPath := WriteSource('first.pas', 'unit first;');
   SecondPath := WriteSource('second.pas', 'unit second;');
   AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
   AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
-  DocumentPages := ChildNamed('DocumentPages') as TTyPageControl;
-  DocumentPages.ActivePageIndex := 0;
+  DocumentPages := ChildNamed('DocumentTabs') as TTyTabSet;
+  DocumentPages.TabIndex := 0;
   FForm.Poll;
   AssertEquals('selecting the first page activates its document', 0,
     FForm.Controller.Documents.ActiveIndex);
@@ -303,39 +324,39 @@ end;
 
 procedure TMainFormSessionTests.APollTickDoesNotRebuildTheDocumentStrip;
 var
-  DocumentPages: TTyPageControl;
+  DocumentPages: TTyTabSet;
   FirstPath, SecondPath: string;
 begin
   FirstPath := WriteSource('first.pas', 'unit first;');
   SecondPath := WriteSource('second.pas', 'unit second;');
   AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
   AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
-  DocumentPages := ChildNamed('DocumentPages') as TTyPageControl;
+  DocumentPages := ChildNamed('DocumentTabs') as TTyTabSet;
   FForm.Poll;
   FForm.Poll;
   AssertEquals('a poll tick keeps both document pages', 2,
-    DocumentPages.PageCount);
+    DocumentPages.Tabs.Count);
   AssertEquals('and the captions still name their documents', 'second.pas',
-    DocumentPages.Pages[1].Caption);
+    DocumentPages.Tabs[1]);
 end;
 
 procedure TMainFormSessionTests.ClosingADocumentShrinksTheStrip;
 var
-  DocumentPages: TTyPageControl;
+  DocumentPages: TTyTabSet;
   FirstPath, SecondPath: string;
 begin
   FirstPath := WriteSource('first.pas', 'unit first;');
   SecondPath := WriteSource('second.pas', 'unit second;');
   AssertTrue('the first file opens', FForm.OpenDocument(FirstPath));
   AssertTrue('the second file opens', FForm.OpenDocument(SecondPath));
-  DocumentPages := ChildNamed('DocumentPages') as TTyPageControl;
-  AssertEquals('both pages are present', 2, DocumentPages.PageCount);
+  DocumentPages := ChildNamed('DocumentTabs') as TTyTabSet;
+  AssertEquals('both pages are present', 2, DocumentPages.Tabs.Count);
   AssertTrue('the second document closes',
     FForm.Controller.CloseDocument(1));
   FForm.RefreshDocumentStrip;
-  AssertEquals('the surviving page stays', 1, DocumentPages.PageCount);
+  AssertEquals('the surviving page stays', 1, DocumentPages.Tabs.Count);
   AssertEquals('and names the surviving document', 'first.pas',
-    DocumentPages.Pages[0].Caption);
+    DocumentPages.Tabs[0]);
 end;
 
 procedure TMainFormSessionTests.TheFindBoxStartsEmptyRatherThanShowingItsName;
@@ -391,8 +412,8 @@ begin
     FForm.OpenDocument(SecondPath));
   AssertEquals('the session restored both documents', 2,
     FForm.Controller.Documents.Count);
-  AssertEquals('and made the remembered one active',
-    ExpandFileName(FirstPath), FForm.Controller.Document.Path);
+  AssertEquals('and kept the file just opened active',
+    ExpandFileName(SecondPath), FForm.Controller.Document.Path);
   AssertNotNull('the workbench has a code editor', CodeEditor);
   AssertTrue('the code view shows the document every command acts on',
     CodeEditor.Text = FForm.Controller.Document.Text);

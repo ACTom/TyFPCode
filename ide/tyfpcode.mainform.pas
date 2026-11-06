@@ -38,6 +38,9 @@ uses
   tyfpcode.multiview.registry, tyfpcode.multiview.reconcile,
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
+  tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
+  tyfpcode.ui.welcomeframe, tyControls.Segmented, tyControls.Breadcrumb,
+  tyfpcode.app.breadcrumb,
   tyfpcode.ui.helpview,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
@@ -82,8 +85,11 @@ type
     procedure ToggleRightBarButtonClick(Sender: TObject);
   private
     FCodeHost: TTyPanel;
-    FDocumentPages: TTyPageControl;
-    FDocumentPagesBusy: Boolean;
+    FDocumentTabs: TTyTabSet;
+    FDocumentTabsBusy: Boolean;
+    FEditorTabs: TTyEditorTabs;
+    FDocumentTabMenu: TTyPopupMenu;
+    FContextTab: Integer;
     FTerminalPages: TTyPageControl;
     FTerminalPagesBusy: Boolean;
     FFindBar: TTyPanel;
@@ -251,8 +257,16 @@ type
     FController: TAppController;
     FRegistry: TTyToolchainRegistry;
     FSettings: TTyUserSettings;
-    FStartCenterHost: TTyPanel;
-    FStartCenterMemo: TTyMemo;
+    FWelcomeFrame: TTyWelcomeFrame;
+    FModuleBar: TTyPanel;
+    FEditorToolbar: TTyPanel;
+    FCodeBreadcrumb: TTyBreadcrumb;
+    FSplitEditorButton: TTySpeedButton;
+    FCrumbChain: TTyLangItems;
+    FCrumbKey: string;
+    FModuleSwitch: TTySegmented;
+    FSyncedDocumentPath: string;
+    FSyncedFocusRevision: QWord;
     FStartCenterModel: TTyStartCenterModel;
     FStartCenterRevision: QWord;
     FStartCenterView: TTyStartCenterView;
@@ -361,6 +375,8 @@ type
     FTerminalLastLinkLocation: string;
     FMenuBar: TTyMenuBar;
     FThemeDarkItem: TMenuItem;
+    FHighlighters: array[0..2] of TTyLexerHighlighter;
+    FHighlightedPath: string;
     FThemeLightItem: TMenuItem;
     FMainMenu: TMainMenu;
     function NewMenuLeaf(const ACaption: string;
@@ -385,6 +401,8 @@ type
     procedure HandleStartCenterClick(Sender: TObject);
     procedure RefreshStartCenter;
     procedure ShowStartCenter(AVisible: Boolean);
+    procedure HandleWelcomeTemplateClick(Sender: TObject);
+    procedure HandleWelcomeOpenRecent(Sender: TObject; const APath: string);
     procedure HandleBuildClick(Sender: TObject);
     procedure AdoptWorkspaceFor(const APath: string);
     procedure AnnounceDiscoveredToolchain;
@@ -421,6 +439,24 @@ type
     procedure HandleTargetClick(Sender: TObject);
     procedure HandleRunProfileClick(Sender: TObject);
     procedure RefreshWorkspaceSelectors;
+    procedure HandleDocumentTabChange(Sender: TObject);
+    procedure HandleDocumentTabMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure HandleTabMenuClose(Sender: TObject);
+    procedure HandleTabMenuCloseOthers(Sender: TObject);
+    procedure HandleTabMenuCloseRight(Sender: TObject);
+    procedure HandleTabMenuCloseSaved(Sender: TObject);
+    procedure HandleTabMenuCopyPath(Sender: TObject);
+    procedure SyncEditorTabs;
+    function TabModified(AIndex: Integer): Boolean;
+    procedure ShowActiveTabBody;
+    function WelcomeTabActive: Boolean;
+    procedure HandleModuleSwitchChange(Sender: TObject);
+    procedure HandleCrumbClick(Sender: TObject; AIndex: Integer);
+    procedure HandleSplitEditorClick(Sender: TObject);
+    procedure RefreshBreadcrumb;
+    procedure ShowModuleView(AView: TTyModuleView);
+    function CloseTabList(const AIndices: TTyIntegerArray): Boolean;
     procedure HandleDocumentPageChanging(Sender: TObject;
       ANewIndex: Integer; var AllowChange: Boolean);
     procedure HandleDocumentPageClose(Sender: TObject; AIndex: Integer;
@@ -497,6 +533,8 @@ type
     procedure ApplyEditorThemes;
     procedure ShowActiveThemeInMenu;
     procedure ShowRightBarToggle;
+    procedure RefreshHighlighters;
+    procedure DropHighlighters;
     procedure RefreshCommandCenterCaption;
     procedure RefreshStatusItems;
     procedure MoveActiveBottomWindow(ADelta: Integer);
@@ -731,6 +769,14 @@ type
     procedure OpenFromCommandLine(const APath: string);
     procedure Poll;
     procedure RefreshDocumentStrip;
+    function CloseTab(AIndex: Integer): Boolean;
+    procedure CloseActiveTab;
+    procedure CloseOtherTabs(AIndex: Integer);
+    procedure CloseTabsToTheRight(AIndex: Integer);
+    procedure CloseSavedTabs;
+    procedure ActivateTab(AIndex: Integer);
+    property EditorTabs: TTyEditorTabs read FEditorTabs;
+    property WelcomeFrame: TTyWelcomeFrame read FWelcomeFrame;
     procedure InstallDesignerTestHost(
       const AFactory: ITyProcessFactory;
       const AHostPath, ASessionId, AProfileKey: string);
@@ -838,10 +884,13 @@ type
 var
   MainForm: TMainForm;
 
+resourcestring
+  SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
+
 implementation
 
 uses
-  SysUtils, Dialogs, LCLIntf, LazUTF8, tyControls.Terminal,
+  SysUtils, Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyfpcode.core.lexer,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth,
   tyfpcode.core.toolchain,
   tyfpcode.core.version,
@@ -855,6 +904,15 @@ uses
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
   StatusItemEllipsis = '…';
+  TabMenuCloseCaption = 'Close';
+  ModuleViewCodeCaption = 'Code';
+  SplitEditorHint = 'Split Editor';
+  ViewWelcomeCaption = 'Welcome';
+  ModuleViewLfmCaption = 'LFM';
+  TabMenuCloseOthersCaption = 'Close Others';
+  TabMenuCloseRightCaption = 'Close to the Right';
+  TabMenuCloseSavedCaption = 'Close Saved';
+  TabMenuCopyPathCaption = 'Copy Path';
   CommandCenterCaptionFormat = 'Search %s';
   CommandCenterCaptionEmpty = 'Search';
 
@@ -1257,6 +1315,7 @@ var
 begin
   if Assigned(FPollTimer) then
     FPollTimer.Enabled := False;
+  DropHighlighters;
   if Assigned(FSession) and Assigned(FController) then
   begin
     FSession.Capture(FController.Documents);
@@ -1375,6 +1434,7 @@ begin
   FWorkspace.Free;
   FWorkspace := nil;
   inherited Destroy;
+  FreeAndNil(FEditorTabs);
 end;
 
 function TMainForm.NewMenuLeaf(const ACaption: string;
@@ -1421,7 +1481,7 @@ begin
   FMainMenu.Items.Add(RunTop);
   ViewTop := TMenuItem.Create(FMainMenu);
   ViewTop.Caption := '&View';
-  ViewTop.Add(NewMenuLeaf('Start Center', @HandleStartCenterClick));
+  ViewTop.Add(NewMenuLeaf(ViewWelcomeCaption, @HandleStartCenterClick));
   ViewTop.Add(NewMenuLeaf('Bind Toolchain', @HandleBindToolchainClick));
   ViewTop.Add(NewMenuLeaf('Move Left', @HandleMoveWindowLeftClick));
   ViewTop.Add(NewMenuLeaf('Move Right', @HandleMoveWindowRightClick));
@@ -1484,6 +1544,51 @@ procedure TMainForm.HandleToolWindowMoved(Sender: TObject; AWindow: TTyCustomToo
 begin
   StoreLayout;
   ShowRightBarToggle;
+end;
+
+procedure TMainForm.DropHighlighters;
+var
+  Index: Integer;
+  Editors: array[0..2] of TATSynEdit;
+begin
+  Editors[0] := FCodeEditor;
+  Editors[1] := FSecondEditor;
+  Editors[2] := FThirdEditor;
+  for Index := 0 to 2 do
+  begin
+    if Assigned(Editors[Index]) then
+      Editors[Index].AdapterForHilite := nil;
+    FreeAndNil(FHighlighters[Index]);
+  end;
+  FHighlightedPath := '';
+end;
+
+procedure TMainForm.RefreshHighlighters;
+var
+  Index: Integer;
+  Path: string;
+  Lexer: TTyLineLexer;
+  Editors: array[0..2] of TATSynEdit;
+begin
+  Path := '';
+  if Assigned(FController) and Assigned(FController.Document) then
+    Path := FController.Document.Path;
+  if SameFileName(Path, FHighlightedPath) then
+    Exit;
+  DropHighlighters;
+  FHighlightedPath := Path;
+  Lexer := LineLexerForFile(Path);
+  if (Path = '') or not Assigned(Lexer) then
+    Exit;
+  Editors[0] := FCodeEditor;
+  Editors[1] := FSecondEditor;
+  Editors[2] := FThirdEditor;
+  for Index := 0 to 2 do
+  begin
+    FHighlighters[Index] := TTyLexerHighlighter.Create(nil, Lexer);
+    Editors[Index].AdapterForHilite := FHighlighters[Index];
+    Editors[Index].Invalidate;
+  end;
 end;
 
 procedure TMainForm.ShowRightBarToggle;
@@ -2295,18 +2400,55 @@ begin
   FCodeHost.Align := alClient;
 
 
-  FDocumentPages := TTyPageControl.Create(Self);
-  FDocumentPages.Name := 'DocumentPages';
-  FDocumentPages.Parent := FCodeHost;
-  FDocumentPages.Align := alTop;
-  FDocumentPages.Height := 26;
-  FDocumentPages.Top := 0;
-  FDocumentPages.TabHeight := 24;
-  FDocumentPages.TabsClosable := True;
-  FDocumentPages.OnTabClose := @HandleDocumentPageClose;
-  FDocumentPages.OnChanging := @HandleDocumentPageChanging;
-  FDocumentPages.OnReorder := @HandleDocumentPageReorder;
-  FDocumentPages.Visible := False;
+  FEditorTabs := TTyEditorTabs.Create;
+  FContextTab := -1;
+  FDocumentTabs := TTyTabSet.Create(Self);
+  FDocumentTabs.Name := 'DocumentTabs';
+  FDocumentTabs.Parent := FCodeHost;
+  FDocumentTabs.Align := alTop;
+  FDocumentTabs.TabHeight := 35;
+  FDocumentTabs.Height := Scale96ToForm(35);
+  FDocumentTabs.Top := 0;
+  FDocumentTabs.TabsClosable := True;
+  FDocumentTabs.OnTabClose := @HandleDocumentPageClose;
+  FDocumentTabs.OnChange := @HandleDocumentTabChange;
+  FDocumentTabs.OnReorder := @HandleDocumentPageReorder;
+  FDocumentTabs.OnMouseUp := @HandleDocumentTabMouseUp;
+  FDocumentTabs.Visible := False;
+  FEditorToolbar := TTyPanel.Create(Self);
+  FEditorToolbar.Name := 'EditorToolbar';
+  FEditorToolbar.Caption := '';
+  FEditorToolbar.Parent := FCodeHost;
+  FEditorToolbar.Align := alTop;
+  FEditorToolbar.Top := FDocumentTabs.Top + FDocumentTabs.Height;
+  FEditorToolbar.Height := Scale96ToForm(24);
+  FEditorToolbar.Visible := False;
+  FSplitEditorButton := TTySpeedButton.Create(Self);
+  FSplitEditorButton.Name := 'SplitEditorButton';
+  FSplitEditorButton.Caption := '';
+  FSplitEditorButton.Parent := FEditorToolbar;
+  FSplitEditorButton.Align := alRight;
+  FSplitEditorButton.Width := Scale96ToForm(28);
+  FSplitEditorButton.StyleClass := 'ghost';
+  FSplitEditorButton.IconFont := TyLucideFont;
+  FSplitEditorButton.GlyphName := 'columns-2';
+  FSplitEditorButton.ShowCaption := False;
+  FSplitEditorButton.Hint := SplitEditorHint;
+  FSplitEditorButton.ShowHint := True;
+  FSplitEditorButton.OnClick := @HandleSplitEditorClick;
+  FCodeBreadcrumb := TTyBreadcrumb.Create(Self);
+  FCodeBreadcrumb.Name := 'CodeBreadcrumb';
+  FCodeBreadcrumb.Parent := FEditorToolbar;
+  FCodeBreadcrumb.Align := alClient;
+  FCodeBreadcrumb.BorderSpacing.Left := Scale96ToForm(8);
+  FCodeBreadcrumb.OnCrumbClick := @HandleCrumbClick;
+  FDocumentTabMenu := TTyPopupMenu.Create(Self);
+  FDocumentTabMenu.Name := 'DocumentTabMenu';
+  FDocumentTabMenu.Items.Add(NewMenuLeaf(TabMenuCloseCaption, @HandleTabMenuClose));
+  FDocumentTabMenu.Items.Add(NewMenuLeaf(TabMenuCloseOthersCaption, @HandleTabMenuCloseOthers));
+  FDocumentTabMenu.Items.Add(NewMenuLeaf(TabMenuCloseRightCaption, @HandleTabMenuCloseRight));
+  FDocumentTabMenu.Items.Add(NewMenuLeaf(TabMenuCloseSavedCaption, @HandleTabMenuCloseSaved));
+  FDocumentTabMenu.Items.Add(NewMenuLeaf(TabMenuCopyPathCaption, @HandleTabMenuCopyPath));
 
   FCodeEditor := TATSynEdit.Create(Self);
   FCodeEditor.Name := 'CodeEditor';
@@ -2368,21 +2510,32 @@ begin
   FReconcileMemo.WordWrap := False;
   FReconcileMemo.ScrollBars := ssAutoBoth;
 
-  FStartCenterHost := TTyPanel.Create(Self);
-  FStartCenterHost.Name := 'StartCenterHost';
-  FStartCenterHost.Caption := '';
-  FStartCenterHost.Parent := FCodeHost;
-  FStartCenterHost.Align := alClient;
-
-
-  FStartCenterMemo := TTyMemo.Create(Self);
-  FStartCenterMemo.Parent := FStartCenterHost;
-  FStartCenterMemo.Align := alClient;
-  FStartCenterMemo.Font.Name := 'Consolas';
-  FStartCenterMemo.Font.Size := 10;
-  FStartCenterMemo.ReadOnly := True;
-  FStartCenterMemo.WordWrap := False;
-  FStartCenterMemo.ScrollBars := ssAutoBoth;
+  FModuleBar := TTyPanel.Create(Self);
+  FModuleBar.Name := 'ModuleBar';
+  FModuleBar.Caption := '';
+  FModuleBar.Parent := FCodeHost;
+  FModuleBar.Align := alBottom;
+  FModuleBar.Height := Scale96ToForm(30);
+  FModuleBar.Visible := False;
+  FModuleSwitch := TTySegmented.Create(Self);
+  FModuleSwitch.Name := 'ModuleSwitch';
+  FModuleSwitch.Parent := FModuleBar;
+  FModuleSwitch.Align := alLeft;
+  FModuleSwitch.Width := Scale96ToForm(128);
+  FModuleSwitch.BorderSpacing.Around := Scale96ToForm(3);
+  FModuleSwitch.Items.Add(ModuleViewCodeCaption);
+  FModuleSwitch.Items.Add(ModuleViewLfmCaption);
+  FModuleSwitch.ItemIndex := 0;
+  FModuleSwitch.OnChange := @HandleModuleSwitchChange;
+  FModuleSwitch.Visible := False;
+  FWelcomeFrame := TTyWelcomeFrame.Create(Self);
+  FWelcomeFrame.Name := 'WelcomeFrame';
+  FWelcomeFrame.Parent := FCodeHost;
+  FWelcomeFrame.Align := alClient;
+  FWelcomeFrame.Visible := False;
+  FWelcomeFrame.OnOpenFile := @HandleOpenClick;
+  FWelcomeFrame.OnNewFromTemplate := @HandleWelcomeTemplateClick;
+  FWelcomeFrame.OnOpenRecent := @HandleWelcomeOpenRecent;
 
   FFindBar := TTyPanel.Create(Self);
   FFindBar.Name := 'FindBar';
@@ -2669,7 +2822,8 @@ begin
   FThirdCaption := '';
   RefreshProjectExplorer;
   RefreshOutline;
-  FStartCenterView := MakeStartCenterView(FStartCenterMemo);
+  FStartCenterView := TTyStartCenterView.Create(
+    MakeWelcomeHealthSurface(FWelcomeFrame, StartCenterHeadingTitle));
   FStartCenterModel := TTyStartCenterModel.Create(
     TTyToolchainDiscovery.Create(TProcessSessionFactory.Create), FRegistry,
     FToolchains);
@@ -2677,6 +2831,7 @@ begin
   FStartCenterRevision := High(QWord);
   ShowStartCenter(True);
   RefreshStartCenter;
+  RefreshRecentFiles;
 
   FTasksRunButton.OnClick := @HandleTasksRunClick;
   FTasksRerunButton.OnClick := @HandleTasksRerunClick;
@@ -3125,6 +3280,8 @@ var
   Warnings: Integer;
 begin
   RefreshCommandCenterCaption;
+  RefreshHighlighters;
+  RefreshBreadcrumb;
   FRenameCommitButton.Enabled := FController.PendingRenameValid;
   FRenameCancelButton.Enabled := FController.PendingRenameValid;
   if Assigned(FProblemsScopeCombo) then
@@ -4410,7 +4567,12 @@ begin
   end;
   Result := FController.OpenFile(APath);
   if Result then
+  begin
     AfterDocumentOpened(APath);
+    if (FEditorTabs.IndexOfPath(APath) >= 0) and
+      FEditorTabs[FEditorTabs.IndexOfPath(APath)].Preview then
+      FEditorTabs.Promote(FEditorTabs.IndexOfPath(APath));
+  end;
   RefreshDocumentStrip;
   RefreshCommandState;
 end;
@@ -4923,6 +5085,33 @@ begin
     OpenCommandCenter;
     Exit;
   end;
+  if (Key = VK_F12) and (Shift = []) and (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkModule) then
+  begin
+    Key := 0;
+    if FEditorTabs[FEditorTabs.Active].View = mvCode then
+      ShowModuleView(mvLfm)
+    else
+      ShowModuleView(mvCode);
+    Exit;
+  end;
+  if (Key = VK_F4) and (Shift = [ssCtrl]) then
+  begin
+    Key := 0;
+    CloseActiveTab;
+    Exit;
+  end;
+  if (Key = VK_TAB) and ((Shift = [ssCtrl]) or (Shift = [ssCtrl, ssShift])) and
+    (FEditorTabs.Count > 0) then
+  begin
+    Key := 0;
+    if Shift = [ssCtrl] then
+      ActivateTab((FEditorTabs.Active + 1) mod FEditorTabs.Count)
+    else
+      ActivateTab((FEditorTabs.Active + FEditorTabs.Count - 1) mod
+        FEditorTabs.Count);
+    Exit;
+  end;
   if (ssCtrl in Shift) and ((Key = VK_SPACE) or (Key = VK_J)) then
   begin
     Key := 0;
@@ -5067,37 +5256,410 @@ begin
   TryAutoOpenDesigner(APath);
 end;
 
+procedure TMainForm.SyncEditorTabs;
+var
+  Index, TabIndex: Integer;
+  Tab: TTyEditorTab;
+  Path: string;
+  AsPreview: Boolean;
+  Displaced: TStringList;
+begin
+  for TabIndex := 0 to FEditorTabs.Count - 1 do
+    if FEditorTabs[TabIndex].Preview and TabModified(TabIndex) then
+      FEditorTabs.Promote(TabIndex);
+  Displaced := TStringList.Create;
+  try
+    for Index := 0 to FController.Documents.Count - 1 do
+    begin
+      Path := FController.Documents[Index].Path;
+      if FEditorTabs.IndexOfPath(Path) >= 0 then
+        Continue;
+      AsPreview := (Index = FController.Documents.ActiveIndex) and
+        (FController.LastOpenReason = orNavigation);
+      if AsPreview then
+        for TabIndex := 0 to FEditorTabs.Count - 1 do
+          if FEditorTabs[TabIndex].Preview then
+          begin
+            Displaced.Add(FEditorTabs[TabIndex].Path);
+            if FEditorTabs[TabIndex].FormPath <> '' then
+              Displaced.Add(FEditorTabs[TabIndex].FormPath);
+          end;
+      FEditorTabs.OpenFile(Path, AsPreview);
+      if FEditorTabs.IndexOfKind(etkWelcome) >= 0 then
+        FEditorTabs.Close(FEditorTabs.IndexOfKind(etkWelcome));
+    end;
+    for Index := 0 to Displaced.Count - 1 do
+      if (FEditorTabs.IndexOfPath(Displaced[Index]) < 0) and
+        (FController.Documents.IndexOfPath(Displaced[Index]) >= 0) then
+        FController.CloseDocument(
+          FController.Documents.IndexOfPath(Displaced[Index]));
+  finally
+    Displaced.Free;
+  end;
+  for TabIndex := FEditorTabs.Count - 1 downto 0 do
+  begin
+    Tab := FEditorTabs[TabIndex];
+    if Tab.Kind = etkWelcome then
+      Continue;
+    if (FController.Documents.IndexOfPath(Tab.Path) < 0) and
+      ((Tab.FormPath = '') or
+      (FController.Documents.IndexOfPath(Tab.FormPath) < 0)) then
+      FEditorTabs.Close(TabIndex);
+  end;
+  if Assigned(FController.Document) and
+    (not SameFileName(FController.Document.Path, FSyncedDocumentPath) or
+    (FController.FocusRevision <> FSyncedFocusRevision)) then
+  begin
+    FSyncedDocumentPath := FController.Document.Path;
+    FSyncedFocusRevision := FController.FocusRevision;
+    TabIndex := FEditorTabs.IndexOfPath(FController.Document.Path);
+    if TabIndex >= 0 then
+    begin
+      if FEditorTabs.Active <> TabIndex then
+        FEditorTabs.Active := TabIndex;
+      if FEditorTabs[TabIndex].Kind = etkModule then
+      begin
+        if SameFileName(FController.Document.Path, FEditorTabs[TabIndex].FormPath) then
+          FEditorTabs.SetView(TabIndex, mvLfm)
+        else
+          FEditorTabs.SetView(TabIndex, mvCode);
+      end;
+    end;
+  end;
+end;
+
+function TMainForm.TabModified(AIndex: Integer): Boolean;
+var
+  Tab: TTyEditorTab;
+  DocumentIndex: Integer;
+begin
+  Result := False;
+  Tab := FEditorTabs[AIndex];
+  DocumentIndex := FController.Documents.IndexOfPath(Tab.Path);
+  if (DocumentIndex >= 0) and FController.Documents[DocumentIndex].Modified then
+    Exit(True);
+  if Tab.FormPath <> '' then
+  begin
+    DocumentIndex := FController.Documents.IndexOfPath(Tab.FormPath);
+    Result := (DocumentIndex >= 0) and FController.Documents[DocumentIndex].Modified;
+  end;
+end;
+
 procedure TMainForm.RefreshDocumentStrip;
 var
-  ButtonCaption: string;
-  I: Integer;
-  Page: TTyTabSheet;
+  Captions: TStringList;
+  Index: Integer;
 begin
-  if not Assigned(FDocumentPages) then
+  if not Assigned(FDocumentTabs) or not Assigned(FController) then
     Exit;
-  FDocumentPagesBusy := True;
+  SyncEditorTabs;
+  if FEditorTabs.Count = 0 then
+    FEditorTabs.OpenWelcome;
+  Captions := TStringList.Create;
+  FDocumentTabsBusy := True;
   try
-    while FDocumentPages.PageCount < FController.Documents.Count do
-    begin
-      Page := FDocumentPages.AddPage('');
-      Page.Name := 'DocumentPage' + IntToStr(FDocumentPages.PageCount - 1);
-    end;
-    while FDocumentPages.PageCount > FController.Documents.Count do
-      FDocumentPages.RemovePage(FDocumentPages.PageCount - 1);
-    for I := 0 to FController.Documents.Count - 1 do
-    begin
-      ButtonCaption := ExtractFileName(FController.Documents[I].Path);
-      if FController.Documents[I].Modified then
-        ButtonCaption := '*' + ButtonCaption;
-      FDocumentPages.Pages[I].Caption := ButtonCaption;
-    end;
-    if (FController.Documents.ActiveIndex >= 0) and
-      (FController.Documents.ActiveIndex < FDocumentPages.PageCount) then
-      FDocumentPages.ActivePageIndex := FController.Documents.ActiveIndex;
-    FDocumentPages.Visible := FController.Documents.Count > 0;
+    for Index := 0 to FEditorTabs.Count - 1 do
+      Captions.Add(FEditorTabs.Caption(Index, TabModified(Index)));
+    if FDocumentTabs.Tabs.Text <> Captions.Text then
+      FDocumentTabs.Tabs.Assign(Captions);
+    if FDocumentTabs.TabIndex <> FEditorTabs.Active then
+      FDocumentTabs.TabIndex := FEditorTabs.Active;
+    if FDocumentTabs.Visible <> (FEditorTabs.Count > 0) then
+      FDocumentTabs.Visible := FEditorTabs.Count > 0;
   finally
-    FDocumentPagesBusy := False;
+    FDocumentTabsBusy := False;
+    Captions.Free;
   end;
+  ShowActiveTabBody;
+end;
+
+procedure TMainForm.RefreshBreadcrumb;
+var
+  Path, Key, Folder: string;
+  Line: Integer;
+  Crumbs: TStringList;
+  Item: TTyLangItem;
+begin
+  if not Assigned(FCodeBreadcrumb) then
+    Exit;
+  Path := '';
+  Line := 0;
+  if Assigned(FController.Document) then
+  begin
+    Path := FController.Document.Path;
+    if FCodeEditor.Carets.Count > 0 then
+      Line := FCodeEditor.Carets[0].PosY + 1;
+  end;
+  Key := Path + '|' + IntToStr(Line) + '|' + FController.OutlineForPath + '|' +
+    IntToStr(Length(FController.Outline));
+  if Key = FCrumbKey then
+    Exit;
+  FCrumbKey := Key;
+  FCrumbChain := nil;
+  if (Path <> '') and SameFileName(Path, FController.OutlineForPath) then
+    FCrumbChain := BreadcrumbAt(FController.Outline, Line);
+  Crumbs := TStringList.Create;
+  try
+    if Path <> '' then
+    begin
+      Folder := ExtractFileName(ExcludeTrailingPathDelimiter(ExtractFileDir(Path)));
+      Crumbs.Add(Folder);
+      Crumbs.Add(ExtractFileName(Path));
+      for Item in FCrumbChain do
+        Crumbs.Add(Item.Text);
+    end;
+    if FCodeBreadcrumb.Items.Text <> Crumbs.Text then
+      FCodeBreadcrumb.Items.Assign(Crumbs);
+  finally
+    Crumbs.Free;
+  end;
+end;
+
+procedure TMainForm.HandleCrumbClick(Sender: TObject; AIndex: Integer);
+begin
+  if (AIndex < 2) or (AIndex - 2 > High(FCrumbChain)) then
+    Exit;
+  FController.NavigateTo(FCrumbChain[AIndex - 2].Line,
+    FCrumbChain[AIndex - 2].Column);
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleSplitEditorClick(Sender: TObject);
+begin
+  if not Assigned(FController.Document) then
+    Exit;
+  if FController.ActiveViewCount >= 3 then
+    Exit;
+  FController.SplitActiveView;
+  RefreshSplitViews;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleModuleSwitchChange(Sender: TObject);
+begin
+  if FDocumentTabsBusy then
+    Exit;
+  ShowModuleView(TTyModuleView(FModuleSwitch.ItemIndex));
+end;
+
+procedure TMainForm.ShowModuleView(AView: TTyModuleView);
+var
+  Index: Integer;
+  Path: string;
+begin
+  Index := FEditorTabs.Active;
+  if (Index < 0) or (FEditorTabs[Index].Kind <> etkModule) then
+    Exit;
+  if AView = mvLfm then
+    Path := FEditorTabs[Index].FormPath
+  else
+    Path := FEditorTabs[Index].Path;
+  if (FController.Documents.IndexOfPath(Path) < 0) and
+    not FController.OpenFile(Path) then
+  begin
+    RefreshDocumentStrip;
+    Exit;
+  end;
+  FController.ActivateDocument(FController.Documents.IndexOfPath(Path));
+  FEditorTabs.SetView(Index, AView);
+  RefreshDocumentStrip;
+  RefreshCommandState;
+end;
+
+function TMainForm.WelcomeTabActive: Boolean;
+begin
+  Result := Assigned(FEditorTabs) and (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkWelcome);
+end;
+
+procedure TMainForm.ShowActiveTabBody;
+var
+  WelcomeActive, ModuleActive, SplitAtLimit: Boolean;
+begin
+  if not Assigned(FWelcomeFrame) then
+    Exit;
+  WelcomeActive := (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkWelcome);
+  if FWelcomeFrame.Visible <> WelcomeActive then
+  begin
+    FWelcomeFrame.Visible := WelcomeActive;
+    if WelcomeActive then
+      FWelcomeFrame.BringToFront;
+  end;
+  if FCodeEditor.Visible = WelcomeActive then
+    FCodeEditor.Visible := not WelcomeActive;
+  ModuleActive := (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkModule);
+  if FEditorToolbar.Visible <> ((FEditorTabs.Active >= 0) and not WelcomeActive) then
+    FEditorToolbar.Visible := (FEditorTabs.Active >= 0) and not WelcomeActive;
+  SplitAtLimit := Assigned(FController.Document) and
+    (FController.ActiveViewCount >= 3);
+  if FSplitEditorButton.Enabled = SplitAtLimit then
+  begin
+    FSplitEditorButton.Enabled := not SplitAtLimit;
+    if SplitAtLimit then
+      FSplitEditorButton.Hint := SplitEditorLimitHint
+    else
+      FSplitEditorButton.Hint := SplitEditorHint;
+  end;
+  if FModuleBar.Visible <> ModuleActive then
+  begin
+    FModuleBar.Visible := ModuleActive;
+    FModuleSwitch.Visible := ModuleActive;
+  end;
+  if ModuleActive and
+    (FModuleSwitch.ItemIndex <> Ord(FEditorTabs[FEditorTabs.Active].View)) then
+  begin
+    FDocumentTabsBusy := True;
+    try
+      FModuleSwitch.ItemIndex := Ord(FEditorTabs[FEditorTabs.Active].View);
+    finally
+      FDocumentTabsBusy := False;
+    end;
+  end;
+  if WelcomeActive then
+  begin
+    FSecondEditor.Visible := False;
+    FThirdEditor.Visible := False;
+  end;
+end;
+
+procedure TMainForm.ActivateTab(AIndex: Integer);
+var
+  Path: string;
+begin
+  if (AIndex < 0) or (AIndex >= FEditorTabs.Count) then
+    Exit;
+  FEditorTabs.Active := AIndex;
+  Path := FEditorTabs.ShownPath(AIndex);
+  if (Path <> '') and (FController.Documents.IndexOfPath(Path) >= 0) then
+    FController.ActivateDocument(FController.Documents.IndexOfPath(Path));
+  RefreshDocumentStrip;
+  RefreshCommandState;
+end;
+
+function TMainForm.CloseTab(AIndex: Integer): Boolean;
+var
+  Tab: TTyEditorTab;
+  DocumentIndex: Integer;
+begin
+  Result := False;
+  if (AIndex < 0) or (AIndex >= FEditorTabs.Count) then
+    Exit;
+  Tab := FEditorTabs[AIndex];
+  if Tab.FormPath <> '' then
+  begin
+    DocumentIndex := FController.Documents.IndexOfPath(Tab.FormPath);
+    if (DocumentIndex >= 0) and not FController.CloseDocument(DocumentIndex) then
+    begin
+      RefreshDocumentStrip;
+      Exit;
+    end;
+  end;
+  if Tab.Path <> '' then
+  begin
+    DocumentIndex := FController.Documents.IndexOfPath(Tab.Path);
+    if (DocumentIndex >= 0) and not FController.CloseDocument(DocumentIndex) then
+    begin
+      RefreshDocumentStrip;
+      Exit;
+    end;
+  end;
+  if (AIndex < FEditorTabs.Count) and (FEditorTabs[AIndex].Kind = Tab.Kind) and
+    SameFileName(FEditorTabs[AIndex].Path, Tab.Path) then
+    FEditorTabs.Close(AIndex);
+  RefreshDocumentStrip;
+  RefreshCommandState;
+  Result := True;
+end;
+
+function TMainForm.CloseTabList(const AIndices: TTyIntegerArray): Boolean;
+var
+  Index: Integer;
+begin
+  Result := True;
+  for Index in AIndices do
+    if not CloseTab(Index) then
+      Exit(False);
+end;
+
+procedure TMainForm.CloseActiveTab;
+begin
+  CloseTab(FEditorTabs.Active);
+end;
+
+procedure TMainForm.CloseOtherTabs(AIndex: Integer);
+begin
+  CloseTabList(FEditorTabs.CloseOthers(AIndex));
+end;
+
+procedure TMainForm.CloseTabsToTheRight(AIndex: Integer);
+begin
+  CloseTabList(FEditorTabs.CloseToTheRight(AIndex));
+end;
+
+procedure TMainForm.CloseSavedTabs;
+var
+  Saved: TTyIntegerArray;
+  Index: Integer;
+begin
+  Saved := nil;
+  for Index := FEditorTabs.Count - 1 downto 0 do
+    if (FEditorTabs[Index].Kind <> etkWelcome) and not TabModified(Index) then
+    begin
+      SetLength(Saved, Length(Saved) + 1);
+      Saved[High(Saved)] := Index;
+    end;
+  CloseTabList(Saved);
+end;
+
+procedure TMainForm.HandleDocumentTabChange(Sender: TObject);
+begin
+  if FDocumentTabsBusy then
+    Exit;
+  ActivateTab(FDocumentTabs.TabIndex);
+end;
+
+procedure TMainForm.HandleDocumentTabMouseUp(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  Point: TPoint;
+begin
+  if Button <> mbRight then
+    Exit;
+  FContextTab := FDocumentTabs.IndexOfTabAt(X, Y);
+  if FContextTab < 0 then
+    Exit;
+  Point := FDocumentTabs.ClientToScreen(Classes.Point(X, Y));
+  FDocumentTabMenu.PopUp(Point.X, Point.Y);
+end;
+
+procedure TMainForm.HandleTabMenuClose(Sender: TObject);
+begin
+  CloseTab(FContextTab);
+end;
+
+procedure TMainForm.HandleTabMenuCloseOthers(Sender: TObject);
+begin
+  if FContextTab >= 0 then
+    CloseOtherTabs(FContextTab);
+end;
+
+procedure TMainForm.HandleTabMenuCloseRight(Sender: TObject);
+begin
+  if FContextTab >= 0 then
+    CloseTabsToTheRight(FContextTab);
+end;
+
+procedure TMainForm.HandleTabMenuCloseSaved(Sender: TObject);
+begin
+  CloseSavedTabs;
+end;
+
+procedure TMainForm.HandleTabMenuCopyPath(Sender: TObject);
+begin
+  if (FContextTab >= 0) and (FContextTab < FEditorTabs.Count) then
+    Clipboard.AsText := FEditorTabs.ShownPath(FContextTab);
 end;
 
 procedure TMainForm.AnnounceDiscoveredToolchain;
@@ -5113,6 +5675,7 @@ end;
 procedure TMainForm.AdoptWorkspaceFor(const APath: string);
 var
   Dropped: TStringList;
+  OpenedPath: string;
 begin
   if FWorkspace.IsOpen then
     Exit;
@@ -5122,13 +5685,19 @@ begin
   FSession := TTySession.Create(FWorkspace.StateDirectory);
   FSession.Load;
   FJournal := TTyJournal.Create(FWorkspace.StateDirectory);
+  OpenedPath := '';
+  if Assigned(FController.Document) then
+    OpenedPath := FController.Document.Path;
   Dropped := TStringList.Create;
   try
     FSession.Restore(FController.Documents, Dropped);
   finally
     Dropped.Free;
   end;
-  FController.ActivateDocument(FController.Documents.ActiveIndex);
+  if (OpenedPath <> '') and (FController.Documents.IndexOfPath(OpenedPath) >= 0) then
+    FController.ActivateDocument(FController.Documents.IndexOfPath(OpenedPath))
+  else
+    FController.ActivateDocument(FController.Documents.ActiveIndex);
   RefreshRecovery;
 end;
 
@@ -5143,6 +5712,8 @@ begin
     else
       FStartCenterModel.SetRecentFiles(Recent.Count,
         ExtractFileName(Recent[0]));
+    if Assigned(FWelcomeFrame) then
+      FWelcomeFrame.ShowRecent(Recent);
   finally
     Recent.Free;
   end;
@@ -5238,7 +5809,19 @@ end;
 
 procedure TMainForm.ShowStartCenter(AVisible: Boolean);
 begin
-  FStartCenterHost.Visible := AVisible;
+  if AVisible then
+    ActivateTab(FEditorTabs.OpenWelcome);
+end;
+
+procedure TMainForm.HandleWelcomeTemplateClick(Sender: TObject);
+begin
+  SelectBottomPage(LayoutPageTemplate);
+end;
+
+procedure TMainForm.HandleWelcomeOpenRecent(Sender: TObject;
+  const APath: string);
+begin
+  OpenDocument(APath);
 end;
 
 procedure TMainForm.RefreshStartCenter;
@@ -5251,7 +5834,7 @@ end;
 
 procedure TMainForm.HandleStartCenterClick(Sender: TObject);
 begin
-  ShowStartCenter(not FStartCenterHost.Visible);
+  ShowStartCenter(True);
   RefreshCommandState;
 end;
 
@@ -5438,49 +6021,27 @@ end;
 procedure TMainForm.HandleDocumentPageChanging(Sender: TObject;
   ANewIndex: Integer; var AllowChange: Boolean);
 begin
-  if FDocumentPagesBusy then
-    Exit;
-  if not Assigned(FController) then
-    Exit;
-  if (ANewIndex < 0) or (ANewIndex >= FController.Documents.Count) then
-    Exit;
-  AllowChange := FController.ActivateDocument(ANewIndex);
-  RefreshDocumentStrip;
-  RefreshCommandState;
 end;
 
 procedure TMainForm.HandleDocumentPageClose(Sender: TObject;
   AIndex: Integer; var AllowClose: Boolean);
 begin
-  if FDocumentPagesBusy then
+  AllowClose := False;
+  if FDocumentTabsBusy then
     Exit;
-  if not Assigned(FController) then
-    Exit;
-  if (AIndex < 0) or (AIndex >= FController.Documents.Count) then
-    Exit;
-  AllowClose := FController.CloseDocument(AIndex);
-  if AllowClose then
-  begin
-    RefreshDocumentStrip;
-    RefreshCommandState;
-  end;
+  CloseTab(AIndex);
 end;
 
 procedure TMainForm.HandleDocumentPageReorder(Sender: TObject;
   AFromIndex, AToIndex: Integer);
 begin
-  if FDocumentPagesBusy then
+  if FDocumentTabsBusy then
     Exit;
-  if not Assigned(FController) then
+  if (AFromIndex < 0) or (AFromIndex >= FEditorTabs.Count) or
+    (AToIndex < 0) or (AToIndex >= FEditorTabs.Count) then
     Exit;
-  if (AFromIndex < 0) or (AFromIndex >= FController.Documents.Count) then
-    Exit;
-  if (AToIndex < 0) or (AToIndex >= FController.Documents.Count) then
-    Exit;
-  if AFromIndex = AToIndex then
-    Exit;
-  FController.ActivateDocument(AToIndex);
-  RefreshDocumentStrip;
+  FEditorTabs.Move(AFromIndex, AToIndex);
+  ActivateTab(AToIndex);
 end;
 
 procedure TMainForm.HandleTerminalPageChanging(Sender: TObject;
@@ -5663,7 +6224,12 @@ begin
 end;
 
 procedure TMainForm.ApplyEditorThemes;
+var
+  Index: Integer;
 begin
+  for Index := 0 to 2 do
+    if Assigned(FHighlighters[Index]) then
+      FHighlighters[Index].RefreshColours;
   ApplyEditorTheme(FCodeEditor);
   ApplyEditorTheme(FSecondEditor);
   ApplyEditorTheme(FThirdEditor);
@@ -9354,7 +9920,7 @@ begin
       FSecondEditor.Focused);
     TTySplitView.CheckFoldClientIndex(1);
     FSecondCaption := string(WantedText);
-    FSecondEditor.Visible := True;
+    FSecondEditor.Visible := not WelcomeTabActive;
   end
   else
   begin
@@ -9375,7 +9941,7 @@ begin
         FController.ActiveAdapterForPoll.SideFold(
           FController.ActiveViewId(2)));
     FThirdCaption := string(WantedText);
-    FThirdEditor.Visible := True;
+    FThirdEditor.Visible := not WelcomeTabActive;
   end
   else
   begin
@@ -10870,6 +11436,8 @@ var
 begin
   PreviousState := FController.OperationState;
   FController.Poll;
+  if Assigned(FWelcomeFrame) then
+    FWelcomeFrame.RunPendingAction;
   FStartCenterModel.Poll;
   AnnounceDiscoveredToolchain;
   ApplyLayout;

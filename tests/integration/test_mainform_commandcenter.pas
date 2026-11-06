@@ -170,7 +170,7 @@ var
   Host: TControl;
   List: TTyListBox;
 begin
-  Host := ChildNamed('StartCenterHost');
+  Host := ChildNamed('WelcomeFrame');
   AssertTrue('the start center is up at launch', Host.Visible);
   FForm.OpenCommandCenter;
   FForm.FilterCommandCenter('workbench.startcenter');
@@ -178,7 +178,7 @@ begin
   AssertEquals('only the start center matches', 1, List.Items.Count);
   List.ItemIndex := 0;
   TTyControlAccess(List).DblClick;
-  AssertFalse('invoking toggles the start center off', Host.Visible);
+  AssertTrue('with nothing else open, Welcome stays', Host.Visible);
   AssertFalse('the overlay dismisses after invoke',
     ChildNamed('CommandCenterHost').Visible);
 end;

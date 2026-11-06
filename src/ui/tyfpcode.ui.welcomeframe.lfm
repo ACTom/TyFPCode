@@ -1,0 +1,91 @@
+object TyWelcomeFrame: TTyWelcomeFrame
+  Left = 0
+  Height = 480
+  Top = 0
+  Width = 640
+  ClientHeight = 480
+  ClientWidth = 640
+  TabOrder = 0
+  object WelcomeBody: TTyPanel
+    Left = 0
+    Height = 480
+    Top = 0
+    Width = 640
+    Align = alClient
+    BorderSpacing.InnerBorder = 24
+    Caption = ''
+    TabOrder = 0
+    object StartCard: TTyCard
+      Left = 24
+      Height = 104
+      Top = 24
+      Width = 592
+      Align = alTop
+      BorderSpacing.Bottom = 16
+      Title = 'Start'
+      TabOrder = 0
+      object OpenFileLink: TTyLinkLabel
+        Left = 12
+        Height = 24
+        Top = 40
+        Width = 568
+        Align = alTop
+        BorderSpacing.Left = 12
+        BorderSpacing.Right = 12
+        Caption = 'Open File...'
+        OnClick = OpenFileLinkClick
+      end
+      object NewFromTemplateLink: TTyLinkLabel
+        Left = 12
+        Height = 24
+        Top = 64
+        Width = 568
+        Align = alTop
+        BorderSpacing.Left = 12
+        BorderSpacing.Right = 12
+        Caption = 'New from Template...'
+        OnClick = NewFromTemplateLinkClick
+      end
+    end
+    object RecentCard: TTyCard
+      Left = 24
+      Height = 120
+      Top = 144
+      Width = 592
+      Align = alTop
+      BorderSpacing.Bottom = 16
+      Title = 'Recent'
+      TabOrder = 1
+      object NoRecentLabel: TTyLabel
+        Left = 12
+        Height = 24
+        Top = 40
+        Width = 568
+        Align = alTop
+        BorderSpacing.Left = 12
+        BorderSpacing.Right = 12
+        Caption = 'Files you open appear here.'
+      end
+    end
+    object HealthCard: TTyCard
+      Left = 24
+      Height = 192
+      Top = 280
+      Width = 592
+      Align = alClient
+      Title = 'Health'
+      TabOrder = 2
+      object HealthLabel: TTyLabel
+        Left = 12
+        Height = 140
+        Top = 40
+        Width = 568
+        Align = alClient
+        BorderSpacing.Left = 12
+        BorderSpacing.Right = 12
+        Caption = ''
+        WordWrap = True
+      end
+    end
+  end
+end

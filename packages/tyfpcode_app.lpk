@@ -15,8 +15,8 @@
     </CompilerOptions>
     <Description Value="TyFPCode orchestration. Requires no widgetset, so it stays headlessly testable."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="392"/>
-    <Files Count="8">
+    <Version Major="0" Minor="9" Release="393"/>
+    <Files Count="10">
       <Item1>
         <Filename Value="..\src\app\tyfpcode.app.commandcenter.pas"/>
         <UnitName Value="tyfpcode.app.commandcenter"/>
@@ -49,6 +49,14 @@
         <Filename Value="..\src\app\tyfpcode.app.startcenter.pas"/>
         <UnitName Value="tyfpcode.app.startcenter"/>
       </Item8>
+      <Item9>
+        <Filename Value="..\src\app\tyfpcode.app.editortabs.pas"/>
+        <UnitName Value="tyfpcode.app.editortabs"/>
+      </Item9>
+      <Item10>
+        <Filename Value="..\src\app\tyfpcode.app.breadcrumb.pas"/>
+        <UnitName Value="tyfpcode.app.breadcrumb"/>
+      </Item10>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="1">
