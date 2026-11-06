@@ -5,12 +5,11 @@ unit tyfpcode.ui.outlineframe;
 interface
 
 uses
-  Classes, SysUtils, Forms, tyControls.Memo, tyControls.Panel,
+  Classes, SysUtils, Forms, tyControls.Memo,
   tyfpcode.ui.outlineview;
 
 type
   TTyOutlineFrame = class(TFrame)
-    OutlineHeader: TTyPanel;
     OutlineMemo: TTyMemo;
   private
     FView: TTyOutlineView;

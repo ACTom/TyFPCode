@@ -9,8 +9,8 @@ uses
   tyfpcode.term.tools, tyfpcode.term.history, tyfpcode.term.variables;
 
 const
-  TasksHeadingFormat = 'Tasks - %d runs (%d active)';
-  TasksHeadingEmpty = 'Tasks - no task has run.';
+  TasksHeadingFormat = '%d runs (%d active)';
+  TasksHeadingEmpty = 'No task has run.';
   TasksStateRunning = 'running';
   TasksStateIdle = 'idle';
   TasksStateReady = 'ready';

@@ -404,10 +404,11 @@ end;
 
 procedure TMainFormStartCenterTests.TheOutlineSpeaksChineseWhenAsked;
 const
-  EnglishHeading = 'Outline - nothing to show.';
-  ChineseHeading = #$E5#$A4#$A7#$E7#$BA#$B2#$20#$2D#$20#$E6#$B2#$A1#$E6#$9C#$89#$E5#$8F#$AF#$E6#$98#$BE#$E7#$A4#$BA#$E7#$9A#$84#$E5#$86#$85#$E5#$AE#$B9#$E3#$80#$82;
+  EnglishHeading = 'Nothing to show.';
+  ChineseHeading = #$E6#$B2#$A1#$E6#$9C#$89#$E5#$8F#$AF#$E6#$98#$BE#$E7#$A4#$BA#$E7#$9A#$84#$E5#$86#$85#$E5#$AE#$B9#$E3#$80#$82;
+  EnglishHint = 'Toggle Side Bar (Ctrl+B)';
 var
-  Frame: TTyOutlineFrame;
+  Translated: TMainForm;
 begin
   AssertEquals('English is the source language', EnglishHeading,
     OutlineHeadingEmpty);
@@ -416,12 +417,14 @@ begin
   try
     AssertEquals('a resource string follows the language', ChineseHeading,
       OutlineHeadingEmpty);
-    Frame := TTyOutlineFrame.Create(nil);
+    Translated := TQueuedTerminalMainForm.Create(nil);
     try
-      AssertTrue('a designer-authored caption follows the language: ' +
-        Frame.OutlineHeader.Caption, Frame.OutlineHeader.Caption <> 'Outline');
+      AssertTrue('a designer-authored hint follows the language: ' +
+        Translated.ToggleSideBarButton.Hint,
+        (Translated.ToggleSideBarButton.Hint <> '') and
+        (Translated.ToggleSideBarButton.Hint <> EnglishHint));
     finally
-      Frame.Free;
+      Translated.Free;
     end;
   finally
     RestoreProductLanguage;
@@ -3012,8 +3015,6 @@ begin
     FForm.Controller.Documents.Count);
   AssertEquals('only one code view stays visible', 1,
     FForm.VisibleEditorCountForTest);
-  AssertTrue('the compact header keeps its override',
-    Pos('padding', FForm.CompactRadiusTextForTest) > 0);
 end;
 
 procedure TMainFormStartCenterTests.ADocumentButtonMarksItsDirtyState;

@@ -8,8 +8,8 @@ uses
   Classes, SysUtils, tyControls.Memo, tyfpcode.vcs.merge;
 
 const
-  MergeHeadingFormat = 'Merge - %s';
-  MergeHeadingEmpty = 'Merge - no conflict is open.';
+  MergeHeadingFormat = '%s';
+  MergeHeadingEmpty = 'No conflict is open.';
   MergeSectionBase = 'Base';
   MergeSectionOurs = 'Ours';
   MergeSectionTheirs = 'Theirs';

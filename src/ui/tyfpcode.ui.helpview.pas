@@ -9,8 +9,8 @@ uses
   tyfpcode.doc.sources;
 
 const
-  HelpViewNoSession = 'Help - no help session is open.';
-  HelpViewHeadingPrefix = 'Help - ';
+  HelpViewNoSession = 'No help session is open.';
+  HelpViewHeadingPrefix = '';
 
 type
   ITyHelpSurface = interface

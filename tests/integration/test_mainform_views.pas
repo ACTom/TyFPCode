@@ -380,16 +380,17 @@ begin
   FForm.Poll;
   TemplateText := (ChildNamed('TemplateMemo') as TTyMemo).Lines.Text;
   AssertTrue('the template memo lists the builtin catalog',
-    Pos('Templates - ', TemplateText) > 0);
+    (Pos(' available.', TemplateText) > 0) or
+    (Pos('No template is registered.', TemplateText) > 0));
   HelpText := (ChildNamed('HelpMemo') as TTyMemo).Lines.Text;
   AssertTrue('the help memo explains its empty state',
-    Pos('no help session is open', HelpText) > 0);
+    Pos('No help session is open', HelpText) > 0);
   ExplorerText := (ChildNamed('ExplorerMemo') as TTyMemo).Lines.Text;
   AssertTrue('the explorer memo explains its empty state',
-    Pos('no symbol graph is loaded', ExplorerText) > 0);
+    Pos('No symbol graph is loaded', ExplorerText) > 0);
   FpdocText := (ChildNamed('FpdocMemo') as TTyMemo).Lines.Text;
   AssertTrue('the fpdoc memo explains its empty state',
-    Pos('no FPDoc document is open', FpdocText) > 0);
+    Pos('No FPDoc document is open', FpdocText) > 0);
   FForm.Poll;
   AssertEquals('an idle poll rewrites no template row', TemplateText,
     (ChildNamed('TemplateMemo') as TTyMemo).Lines.Text);
@@ -475,10 +476,10 @@ begin
     Pos('main', SourceText) > 0);
   TasksText := (ChildNamed('TasksMemo') as TTyMemo).Lines.Text;
   AssertTrue('the tasks memo explains its empty state',
-    Pos('no task has run', TasksText) > 0);
+    Pos('No task has run', TasksText) > 0);
   MergeText := (ChildNamed('MergeMemo') as TTyMemo).Lines.Text;
   AssertTrue('the merge memo explains its empty state',
-    Pos('no conflict is open', MergeText) > 0);
+    Pos('No conflict is open', MergeText) > 0);
   FForm.Poll;
   AssertEquals('an idle poll rewrites no source control row', SourceText,
     (ChildNamed('SourceControlMemo') as TTyMemo).Lines.Text);
@@ -518,7 +519,7 @@ begin
   FForm.Poll;
   MemoText := (ChildNamed('SourceControlMemo') as TTyMemo).Lines.Text;
   AssertTrue('the first tick renders the empty state without waiting',
-    Pos('no repository is open', MemoText) > 0);
+    Pos('No repository is open', MemoText) > 0);
   Guard := 0;
   while Pos('main', MemoText) = 0 do
   begin
@@ -1776,18 +1777,12 @@ begin
   AssertTrue('the deploy button lives in the deploy window',
     ChildNamed('DeployTargetButton').Parent = ChildNamed('DeployWin'));
   AssertNull('the help host is gone', FForm.FindComponent('HelpHost'));
-  AssertTrue('the help header lives in the help window',
-    ChildNamed('HelpHeader').Parent = ChildNamed('HelpWin'));
   AssertTrue('the help memo lives in the help window',
     ChildNamed('HelpMemo').Parent = ChildNamed('HelpWin'));
   AssertNull('the explorer host is gone', FForm.FindComponent('ExplorerHost'));
-  AssertTrue('the explorer header lives in the explorer window',
-    ChildNamed('ExplorerHeader').Parent = ChildNamed('ExplorerWin'));
   AssertTrue('the explorer memo lives in the explorer window',
     ChildNamed('ExplorerMemo').Parent = ChildNamed('ExplorerWin'));
   AssertNull('the fpdoc host is gone', FForm.FindComponent('FpdocHost'));
-  AssertTrue('the fpdoc header lives in the fpdoc window',
-    ChildNamed('FpdocHeader').Parent = ChildNamed('FpdocWin'));
   AssertTrue('the fpdoc memo lives in the fpdoc window',
     ChildNamed('FpdocMemo').Parent = ChildNamed('FpdocWin'));
   AssertNull('the shelf button row is gone',
@@ -3233,7 +3228,8 @@ begin
   MemoText := (ChildNamed('TemplateMemo') as TTyMemo).Lines.Text;
   AssertEquals('a missing project keeps the catalog', BeforeText, MemoText);
   AssertTrue('a missing project keeps the catalog rows: ' + MemoText,
-    Pos('Templates - ', MemoText) > 0);
+    (Pos(' available.', MemoText) > 0) or
+    (Pos('No template is registered.', MemoText) > 0));
   AssertEquals('a missing project pops no dialog', 0, Dialogs.Messages.Count);
 end;
 
@@ -3309,7 +3305,8 @@ begin
   MemoText := (ChildNamed('TemplateMemo') as TTyMemo).Lines.Text;
   AssertEquals('a missing project keeps the catalog', BeforeText, MemoText);
   AssertTrue('a missing project keeps the catalog rows: ' + MemoText,
-    Pos('Templates - ', MemoText) > 0);
+    (Pos(' available.', MemoText) > 0) or
+    (Pos('No template is registered.', MemoText) > 0));
   AssertEquals('a missing project pops no dialog', 0, Dialogs.Messages.Count);
   AssertFalse('a missing project writes no target',
     DirectoryExists(TargetDir));

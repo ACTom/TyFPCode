@@ -6,23 +6,13 @@ object TyOutlineFrame: TTyOutlineFrame
   ClientHeight = 240
   ClientWidth = 280
   TabOrder = 0
-  object OutlineHeader: TTyPanel
-    Left = 0
-    Height = 28
-    Top = 0
-    Width = 280
-    Align = alTop
-    Alignment = taLeftJustify
-    Caption = 'Outline'
-    TabOrder = 0
-  end
   object OutlineMemo: TTyMemo
     Left = 0
-    Height = 212
-    Top = 28
+    Height = 240
+    Top = 0
     Width = 280
     Align = alClient
     ReadOnly = True
-    TabOrder = 1
+    TabOrder = 0
   end
 end

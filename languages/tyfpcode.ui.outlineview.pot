@@ -2,15 +2,11 @@ msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8"
 
 #: tyfpcode.ui.outlineview.outlineheadingempty
-msgid "Outline - nothing to show."
+msgid "Nothing to show."
 msgstr ""
 
 #: tyfpcode.ui.outlineview.outlineheadingformat
 #, object-pascal-format
-msgid "Outline - %d symbols"
-msgstr ""
-
-#: tyfpcode.ui.outlineview.outlineheadingunavailable
-msgid "Outline - "
+msgid "%d symbols"
 msgstr ""
 

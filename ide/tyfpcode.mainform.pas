@@ -82,7 +82,6 @@ type
     procedure ToggleRightBarButtonClick(Sender: TObject);
   private
     FCodeHost: TTyPanel;
-    FCodeHeader: TTyPanel;
     FDocumentPages: TTyPageControl;
     FDocumentPagesBusy: Boolean;
     FTerminalPages: TTyPageControl;
@@ -118,11 +117,9 @@ type
     FSplitKey: string;
     FSplitViewsLive: Boolean;
     FReconcileHost: TTyPanel;
-    FReconcileHeader: TTyPanel;
     FReconcileMemo: TTyMemo;
     FReconcileView: TTyReconcileView;
     FReconcileKey: string;
-    FOutputHeader: TTyPanel;
     FOutputMemo: TTyMemo;
     FOutputView: TTyOutputView;
     FProblems: TTyProblemsProjection;
@@ -147,7 +144,6 @@ type
     FProblemsBuiltRows: Integer;
     FProblemsMemoSignature: string;
     FOutputSplitter: TTySplitter;
-    FProjectHeader: TTyPanel;
     FProjectMemo: TTyMemo;
     FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
@@ -168,14 +164,12 @@ type
     FRenameCancelButton: TTyButton;
     FRenameCommitButton: TTyButton;
     FRenameEdit: TEdit;
-    FRenameHeader: TTyPanel;
     FRenameMemo: TTyMemo;
     FRenameRevision: QWord;
     FRenameView: TTyRenameView;
     FSearchBar: TTyPanel;
     FSearchButton: TTyButton;
     FSearchEdit: TEdit;
-    FSearchHeader: TTyPanel;
     FSearchMemo: TTyMemo;
     FSearchView: TTySearchView;
     FLastSearchReport: TTyWorkspaceSearchReport;
@@ -187,7 +181,6 @@ type
     FCompletionPrefix: string;
     FSnippetCatalog: TTySnippetCatalog;
     FSnippetKeys: TTySnippetKeyAdapter;
-    FTerminalHeader: TTyPanel;
     FTerminalInput: TEdit;
     FTerminalMemo: TTyMemo;
     FTerminalSession: TTyTerminalSession;
@@ -218,14 +211,12 @@ type
     FTasksStopButton: TTyButton;
     FTasksView: TTyTasksView;
     FTasksKey: string;
-    FSourceControlHeader: TTyPanel;
     FSourceControlMemo: TTyMemo;
     FSourceControlView: TTySourceControlView;
     FSourceSnapshot: TTyRepositorySnapshot;
     FSourceKey: string;
     FSourceRefresh: TTySnapshotRefresh;
     FSourceRefreshDoneTick: QWord;
-    FMergeHeader: TTyPanel;
     FMergeMemo: TTyMemo;
     FMergeResultMemo: TTyMemo;
     FMergeView: TTyMergeView;
@@ -241,15 +232,12 @@ type
     FTemplateMemo: TTyMemo;
     FTemplateView: TTyTemplateView;
     FTemplateKey: string;
-    FHelpHeader: TTyPanel;
     FHelpMemo: TTyMemo;
     FHelpView: TTyHelpView;
     FHelpKey: string;
-    FExplorerHeader: TTyPanel;
     FExplorerMemo: TTyMemo;
     FExplorerView: TTyApiExplorerView;
     FExplorerKey: string;
-    FFpdocHeader: TTyPanel;
     FFpdocMemo: TTyMemo;
     FFpdocView: TTyFpdocView;
     FFpdocKey: string;
@@ -260,14 +248,12 @@ type
     FController: TAppController;
     FRegistry: TTyToolchainRegistry;
     FSettings: TTyUserSettings;
-    FStartCenterHeader: TTyPanel;
     FStartCenterHost: TTyPanel;
     FStartCenterMemo: TTyMemo;
     FStartCenterModel: TTyStartCenterModel;
     FStartCenterRevision: QWord;
     FStartCenterView: TTyStartCenterView;
     FDesignHost: TTyPanel;
-    FDesignHeader: TTyPanel;
     FDesignActions: TTyPanel;
     FDesignRestartButton: TTyButton;
     FDesignPreviousButton: TTyButton;
@@ -641,7 +627,6 @@ type
     procedure ToggleStartCenterForTest;
     procedure ToggleFindForTest;
     function VisibleEditorCountForTest: Integer;
-    function CompactRadiusTextForTest: string;
     procedure SelectBottomPageForTest(const APageId: string);
     procedure WriteTerminalOutputForTest(const AData: RawByteString);
     function TerminalControlTextForTest: string;
@@ -1717,12 +1702,6 @@ begin
   FStatusBar.SimplePanel := True;
   FStatusBar.SimpleText := 'Ready';
 
-  FOutputHeader := TTyPanel.Create(Self);
-  FOutputHeader.Parent := Surface;
-  FOutputHeader.Align := alTop;
-  FOutputHeader.Height := 28;
-  FOutputHeader.Caption := 'Output';
-  FOutputHeader.Alignment := taLeftJustify;
 
   FOutputMemo := TTyMemo.Create(Self);
   FOutputMemo.Name := 'OutputMemo';
@@ -1739,7 +1718,7 @@ begin
   FProblemsHeader.Parent := Surface;
   FProblemsHeader.Align := alTop;
   FProblemsHeader.Height := 28;
-  FProblemsHeader.Caption := 'Problems';
+  FProblemsHeader.Caption := '';
   FProblemsHeader.Alignment := taLeftJustify;
 
   FProblemsFilterCombo := TComboBox.Create(Self);
@@ -1818,12 +1797,6 @@ begin
   FOutputSplitter.Align := alBottom;
   FOutputSplitter.MinSize := 120;
 
-  FTerminalHeader := TTyPanel.Create(Self);
-  FTerminalHeader.Parent := Surface;
-  FTerminalHeader.Align := alTop;
-  FTerminalHeader.Height := 28;
-  FTerminalHeader.Caption := 'Terminal (non-PTY console session)';
-  FTerminalHeader.Alignment := taLeftJustify;
 
   FTerminalInput := TEdit.Create(Self);
   FTerminalInput.Name := 'TerminalInput';
@@ -1847,7 +1820,7 @@ begin
   FTasksHeader.Parent := Surface;
   FTasksHeader.Align := alTop;
   FTasksHeader.Height := 28;
-  FTasksHeader.Caption := 'Tasks';
+  FTasksHeader.Caption := '';
   FTasksHeader.Alignment := taLeftJustify;
 
   FTasksNameEdit := TEdit.Create(Self);
@@ -1956,13 +1929,6 @@ begin
   FTasksMemo.WordWrap := False;
   FTasksMemo.ScrollBars := ssAutoBoth;
 
-  FSourceControlHeader := TTyPanel.Create(Self);
-  FSourceControlHeader.Name := 'SourceControlHeader';
-  FSourceControlHeader.Parent := Surface;
-  FSourceControlHeader.Align := alTop;
-  FSourceControlHeader.Height := 28;
-  FSourceControlHeader.Caption := 'Source Control';
-  FSourceControlHeader.Alignment := taLeftJustify;
 
   FSourceControlMemo := TTyMemo.Create(Self);
   FSourceControlMemo.Name := 'SourceControlMemo';
@@ -1974,13 +1940,6 @@ begin
   FSourceControlMemo.WordWrap := False;
   FSourceControlMemo.ScrollBars := ssAutoBoth;
 
-  FMergeHeader := TTyPanel.Create(Self);
-  FMergeHeader.Name := 'MergeHeader';
-  FMergeHeader.Parent := Surface;
-  FMergeHeader.Align := alTop;
-  FMergeHeader.Height := 28;
-  FMergeHeader.Caption := 'Merge';
-  FMergeHeader.Alignment := taLeftJustify;
 
   FMergeResultMemo := TTyMemo.Create(Self);
   FMergeResultMemo.Name := 'MergeResultMemo';
@@ -2019,7 +1978,7 @@ begin
   FTemplateHeader.Parent := Surface;
   FTemplateHeader.Align := alTop;
   FTemplateHeader.Height := 28;
-  FTemplateHeader.Caption := 'Templates';
+  FTemplateHeader.Caption := '';
   FTemplateHeader.Alignment := taLeftJustify;
 
   FExportPreviewButton := TTyButton.Create(Self);
@@ -2046,13 +2005,6 @@ begin
   FTemplateMemo.WordWrap := False;
   FTemplateMemo.ScrollBars := ssAutoBoth;
 
-  FHelpHeader := TTyPanel.Create(Self);
-  FHelpHeader.Name := 'HelpHeader';
-  FHelpHeader.Parent := Surface;
-  FHelpHeader.Align := alTop;
-  FHelpHeader.Height := 28;
-  FHelpHeader.Caption := 'Help';
-  FHelpHeader.Alignment := taLeftJustify;
 
   FHelpMemo := TTyMemo.Create(Self);
   FHelpMemo.Name := 'HelpMemo';
@@ -2064,13 +2016,6 @@ begin
   FHelpMemo.WordWrap := False;
   FHelpMemo.ScrollBars := ssAutoBoth;
 
-  FExplorerHeader := TTyPanel.Create(Self);
-  FExplorerHeader.Name := 'ExplorerHeader';
-  FExplorerHeader.Parent := Surface;
-  FExplorerHeader.Align := alTop;
-  FExplorerHeader.Height := 28;
-  FExplorerHeader.Caption := 'API Explorer';
-  FExplorerHeader.Alignment := taLeftJustify;
 
   FExplorerMemo := TTyMemo.Create(Self);
   FExplorerMemo.Name := 'ExplorerMemo';
@@ -2082,13 +2027,6 @@ begin
   FExplorerMemo.WordWrap := False;
   FExplorerMemo.ScrollBars := ssAutoBoth;
 
-  FFpdocHeader := TTyPanel.Create(Self);
-  FFpdocHeader.Name := 'FpdocHeader';
-  FFpdocHeader.Parent := Surface;
-  FFpdocHeader.Align := alTop;
-  FFpdocHeader.Height := 28;
-  FFpdocHeader.Caption := 'FPDoc';
-  FFpdocHeader.Alignment := taLeftJustify;
 
   FFpdocMemo := TTyMemo.Create(Self);
   FFpdocMemo.Name := 'FpdocMemo';
@@ -2100,13 +2038,6 @@ begin
   FFpdocMemo.WordWrap := False;
   FFpdocMemo.ScrollBars := ssAutoBoth;
 
-  FProjectHeader := TTyPanel.Create(Self);
-  FProjectHeader.Name := 'ProjectHeader';
-  FProjectHeader.Parent := Surface;
-  FProjectHeader.Align := alTop;
-  FProjectHeader.Height := 28;
-  FProjectHeader.Caption := 'Project';
-  FProjectHeader.Alignment := taLeftJustify;
 
   FWorkspaceBar := TTyPanel.Create(Self);
   FWorkspaceBar.Name := 'WorkspaceBar';
@@ -2193,12 +2124,6 @@ begin
   FProjectSplitter.Align := alLeft;
   FProjectSplitter.MinSize := 120;
 
-  FSearchHeader := TTyPanel.Create(Self);
-  FSearchHeader.Parent := Surface;
-  FSearchHeader.Align := alTop;
-  FSearchHeader.Height := 28;
-  FSearchHeader.Caption := 'Workspace Search';
-  FSearchHeader.Alignment := taLeftJustify;
 
   FSearchBar := TTyPanel.Create(Self);
   FSearchBar.Name := 'SearchBar';
@@ -2230,12 +2155,6 @@ begin
   FSearchMemo.ScrollBars := ssAutoBoth;
   FSearchMemo.OnDblClick := @HandleSearchActivate;
 
-  FRenameHeader := TTyPanel.Create(Self);
-  FRenameHeader.Parent := Surface;
-  FRenameHeader.Align := alTop;
-  FRenameHeader.Height := 28;
-  FRenameHeader.Caption := 'Rename Preview';
-  FRenameHeader.Alignment := taLeftJustify;
 
   FRenameBar := TTyPanel.Create(Self);
   FRenameBar.Name := 'RenameBar';
@@ -2293,13 +2212,6 @@ begin
   FDesignHost.Width := 380;
   FDesignHost.Visible := False;
 
-  FDesignHeader := TTyPanel.Create(Self);
-  FDesignHeader.Name := 'DesignHeader';
-  FDesignHeader.Parent := FDesignHost;
-  FDesignHeader.Align := alTop;
-  FDesignHeader.Height := 28;
-  FDesignHeader.Caption := 'Design';
-  FDesignHeader.Alignment := taLeftJustify;
 
   FDesignActions := TTyPanel.Create(Self);
   FDesignActions.Name := 'DesignActions';
@@ -2364,20 +2276,13 @@ begin
   FCodeHost.Parent := Surface;
   FCodeHost.Align := alClient;
 
-  FCodeHeader := TTyPanel.Create(Self);
-  FCodeHeader.Parent := FCodeHost;
-  FCodeHeader.Align := alTop;
-  FCodeHeader.Height := 24;
-  FCodeHeader.Caption := 'Code';
-  FCodeHeader.Alignment := taLeftJustify;
-  FCodeHeader.StyleOverride := 'padding: 2px 8px;';
 
   FDocumentPages := TTyPageControl.Create(Self);
   FDocumentPages.Name := 'DocumentPages';
   FDocumentPages.Parent := FCodeHost;
   FDocumentPages.Align := alTop;
   FDocumentPages.Height := 26;
-  FDocumentPages.Top := FCodeHeader.Height;
+  FDocumentPages.Top := 0;
   FDocumentPages.TabHeight := 24;
   FDocumentPages.TabsClosable := True;
   FDocumentPages.OnTabClose := @HandleDocumentPageClose;
@@ -2434,12 +2339,6 @@ begin
   FReconcileHost.Height := 140;
   FReconcileHost.Visible := False;
 
-  FReconcileHeader := TTyPanel.Create(Self);
-  FReconcileHeader.Parent := FReconcileHost;
-  FReconcileHeader.Align := alTop;
-  FReconcileHeader.Height := 24;
-  FReconcileHeader.Caption := 'Reconciliation';
-  FReconcileHeader.Alignment := taLeftJustify;
 
   FReconcileMemo := TTyMemo.Create(Self);
   FReconcileMemo.Name := 'ReconcileMemo';
@@ -2457,13 +2356,6 @@ begin
   FStartCenterHost.Parent := FCodeHost;
   FStartCenterHost.Align := alClient;
 
-  FStartCenterHeader := TTyPanel.Create(Self);
-  FStartCenterHeader.Parent := FStartCenterHost;
-  FStartCenterHeader.Caption := 'Start Center';
-  FStartCenterHeader.Alignment := taLeftJustify;
-  FStartCenterHeader.Height := 28;
-  FStartCenterHeader.Top := 0;
-  FStartCenterHeader.Align := alTop;
 
   FStartCenterMemo := TTyMemo.Create(Self);
   FStartCenterMemo.Parent := FStartCenterHost;
@@ -2479,7 +2371,7 @@ begin
   FFindBar.Caption := '';
   FFindBar.Parent := FCodeHost;
   FFindBar.Height := 28;
-  FFindBar.Top := FCodeHeader.Height + 26;
+  FFindBar.Top := 26;
   FFindBar.Align := alTop;
   FFindBar.Visible := False;
 
@@ -3083,13 +2975,10 @@ begin
     FTerminalSession.SessionLabel + ')' + TerminalViewClosedSuffix + #13#10));
   FTerminalView.Free;
   FTerminalView := nil;
-  FreeAndNil(FTerminalHeader);
   FreeAndNil(FTerminalInput);
   FreeAndNil(FTerminalMemo);
   while FSearchWin.ControlCount > 0 do
     FSearchWin.Controls[0].Free;
-  FSearchHeader.Parent := FSearchWin;
-  FSearchHeader.Align := alTop;
   FSearchBar.Parent := FSearchWin;
   FSearchBar.Align := alTop;
   FSearchMemo.Parent := FSearchWin;
@@ -3097,8 +2986,6 @@ begin
   FSearchMemo.BringToFront;
   while FRenameWin.ControlCount > 0 do
     FRenameWin.Controls[0].Free;
-  FRenameHeader.Parent := FRenameWin;
-  FRenameHeader.Align := alTop;
   FRenameBar.Parent := FRenameWin;
   FRenameBar.Align := alTop;
   FRenameMemo.Parent := FRenameWin;
@@ -3108,8 +2995,6 @@ begin
   FRenameActions.Align := alBottom;
   while FProjectWin.ControlCount > 0 do
     FProjectWin.Controls[0].Free;
-  FProjectHeader.Parent := FProjectWin;
-  FProjectHeader.Align := alTop;
   FWorkspaceBar.Parent := FProjectWin;
   FWorkspaceBar.Align := alTop;
   FProjectMemo.Parent := FProjectWin;
@@ -3121,8 +3006,6 @@ begin
   FOutlineFrame.Align := alClient;
   while FOutputWin.ControlCount > 0 do
     FOutputWin.Controls[0].Free;
-  FOutputHeader.Parent := FOutputWin;
-  FOutputHeader.Align := alTop;
   FOutputMemo.Parent := FOutputWin;
   FOutputMemo.Align := alClient;
   FOutputMemo.BringToFront;
@@ -3151,15 +3034,11 @@ begin
   FTemplateMemo.BringToFront;
   while FSourceControlWin.ControlCount > 0 do
     FSourceControlWin.Controls[0].Free;
-  FSourceControlHeader.Parent := FSourceControlWin;
-  FSourceControlHeader.Align := alTop;
   FSourceControlMemo.Parent := FSourceControlWin;
   FSourceControlMemo.Align := alClient;
   FSourceControlMemo.BringToFront;
   while FMergeWin.ControlCount > 0 do
     FMergeWin.Controls[0].Free;
-  FMergeHeader.Parent := FMergeWin;
-  FMergeHeader.Align := alTop;
   FMergeMemo.Parent := FMergeWin;
   FMergeMemo.Align := alClient;
   FMergeMemo.BringToFront;
@@ -3171,22 +3050,16 @@ begin
   FDeployTargetButton.Parent := FDeployWin;
   while FHelpWin.ControlCount > 0 do
     FHelpWin.Controls[0].Free;
-  FHelpHeader.Parent := FHelpWin;
-  FHelpHeader.Align := alTop;
   FHelpMemo.Parent := FHelpWin;
   FHelpMemo.Align := alClient;
   FHelpMemo.BringToFront;
   while FExplorerWin.ControlCount > 0 do
     FExplorerWin.Controls[0].Free;
-  FExplorerHeader.Parent := FExplorerWin;
-  FExplorerHeader.Align := alTop;
   FExplorerMemo.Parent := FExplorerWin;
   FExplorerMemo.Align := alClient;
   FExplorerMemo.BringToFront;
   while FFpdocWin.ControlCount > 0 do
     FFpdocWin.Controls[0].Free;
-  FFpdocHeader.Parent := FFpdocWin;
-  FFpdocHeader.Align := alTop;
   FFpdocMemo.Parent := FFpdocWin;
   FFpdocMemo.Align := alClient;
   FFpdocMemo.BringToFront;
@@ -5550,13 +5423,6 @@ begin
     Inc(Result);
   if Assigned(FThirdEditor) and FThirdEditor.Visible then
     Inc(Result);
-end;
-
-function TMainForm.CompactRadiusTextForTest: string;
-begin
-  Result := '';
-  if Assigned(FCodeHeader) then
-    Result := FCodeHeader.StyleOverride;
 end;
 
 procedure TMainForm.SelectBottomPageForTest(const APageId: string);

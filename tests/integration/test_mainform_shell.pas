@@ -7,7 +7,8 @@ interface
 uses
   Classes, SysUtils, Controls, Graphics, Menus, ExtCtrls, LCLType, fpcunit,
   testregistry, ATSynEdit, tyControls.Form, tyControls.Button,
-  tyControls.GlyphButtons, tyControls.ToolWindows, tyfpcode.mainform, tyfpcode.ui.theme, test_support,
+  tyControls.GlyphButtons, tyControls.ToolWindows, tyControls.Memo,
+  tyfpcode.mainform, tyfpcode.ui.theme, test_support,
   test_mainform_support;
 
 type
@@ -19,6 +20,8 @@ type
     function Named(const AName: string): TComponent;
     function Bar(const AName: string): TTyToolWindowBar;
     procedure PressCtrl(AKey: Word; AShift: TShiftState);
+    procedure CollectRepeats(AControl: TControl; const ATitle: string;
+      AFound: TStrings);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -31,6 +34,8 @@ type
     procedure LayoutTogglesCollapseAndRestore;
     procedure ShortcutsToggleTheBarsFromTheKeyboard;
     procedure TheRightToggleShowsOnlyWithARightWindow;
+    procedure NoViewRepeatsItsContainersTitle;
+    procedure TheEditorAreaHasNoTitle;
   end;
 
 implementation
@@ -198,6 +203,78 @@ begin
   AssertEquals('the right toggle shows exactly when the right bar has a window',
     Bar('RightBar').WindowCount > 0,
     (Named('ToggleRightBarButton') as TControl).Visible);
+end;
+
+function SaysTitle(const AText, ATitle: string): Boolean;
+var
+  Next: Char;
+begin
+  Result := False;
+  if (ATitle = '') or (Length(AText) < Length(ATitle)) then
+    Exit;
+  if not SameText(Copy(AText, 1, Length(ATitle)), ATitle) then
+    Exit;
+  if Length(AText) = Length(ATitle) then
+    Exit(True);
+  Next := AText[Length(ATitle) + 1];
+  Result := Next in [' ', '-', ':'];
+end;
+
+procedure TMainFormShellTests.CollectRepeats(AControl: TControl;
+  const ATitle: string; AFound: TStrings);
+var
+  Index: Integer;
+  Memo: TTyMemo;
+begin
+  if SameText(AControl.Caption, ATitle) and not (AControl is TTyButton) and
+    not (AControl is TTySpeedButton) then
+    AFound.Add(AControl.Name + ' is captioned ' + AControl.Caption);
+  if AControl is TTyMemo then
+  begin
+    Memo := TTyMemo(AControl);
+    if (Memo.Lines.Count > 0) and SaysTitle(Trim(Memo.Lines[0]), ATitle) then
+      AFound.Add(Memo.Name + ' opens with ' + Memo.Lines[0]);
+  end;
+  if AControl is TWinControl then
+    for Index := 0 to TWinControl(AControl).ControlCount - 1 do
+      CollectRepeats(TWinControl(AControl).Controls[Index], ATitle, AFound);
+end;
+
+procedure TMainFormShellTests.NoViewRepeatsItsContainersTitle;
+var
+  Found: TStringList;
+  Index, Child: Integer;
+  Window: TTyToolWindow;
+begin
+  Found := TStringList.Create;
+  try
+    for Index := 0 to FForm.ComponentCount - 1 do
+      if FForm.Components[Index] is TTyToolWindow then
+      begin
+        Window := TTyToolWindow(FForm.Components[Index]);
+        for Child := 0 to Window.ControlCount - 1 do
+          CollectRepeats(Window.Controls[Child], Window.Caption, Found);
+        if Found.Count > 0 then
+          Fail(Window.Caption + ' says its title again: ' + Found.CommaText);
+      end;
+  finally
+    Found.Free;
+  end;
+end;
+
+procedure TMainFormShellTests.TheEditorAreaHasNoTitle;
+var
+  Found: TStringList;
+begin
+  Found := TStringList.Create;
+  try
+    CollectRepeats(Named('EditorHost') as TControl, 'Code', Found);
+    CollectRepeats(Named('EditorHost') as TControl, 'Start Center', Found);
+    AssertEquals('the editor area carries no title: ' + Found.CommaText, 0,
+      Found.Count);
+  finally
+    Found.Free;
+  end;
 end;
 
 initialization

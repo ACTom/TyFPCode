@@ -8,8 +8,8 @@ uses
   Classes, SysUtils, tyControls.Memo, tyfpcode.core.workspacesearch;
 
 const
-  SearchHeadingFormat = 'Workspace search - %s';
-  SearchHeadingEmpty = 'Workspace search - no needle.';
+  SearchHeadingFormat = '%s';
+  SearchHeadingEmpty = 'No search term.';
   SearchNoMatch = 'No matches.';
   SearchRowFormat = '%s(%d,%d)';
 
