@@ -39,7 +39,8 @@ uses
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
   tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
-  tyfpcode.ui.welcomeframe, tyControls.Segmented,
+  tyfpcode.ui.welcomeframe, tyControls.Segmented, tyControls.Breadcrumb,
+  tyfpcode.app.breadcrumb,
   tyfpcode.ui.helpview,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
@@ -258,6 +259,11 @@ type
     FSettings: TTyUserSettings;
     FWelcomeFrame: TTyWelcomeFrame;
     FModuleBar: TTyPanel;
+    FEditorToolbar: TTyPanel;
+    FCodeBreadcrumb: TTyBreadcrumb;
+    FSplitEditorButton: TTySpeedButton;
+    FCrumbChain: TTyLangItems;
+    FCrumbKey: string;
     FModuleSwitch: TTySegmented;
     FSyncedDocumentPath: string;
     FStartCenterModel: TTyStartCenterModel;
@@ -444,6 +450,9 @@ type
     function TabModified(AIndex: Integer): Boolean;
     procedure ShowActiveTabBody;
     procedure HandleModuleSwitchChange(Sender: TObject);
+    procedure HandleCrumbClick(Sender: TObject; AIndex: Integer);
+    procedure HandleSplitEditorClick(Sender: TObject);
+    procedure RefreshBreadcrumb;
     procedure ShowModuleView(AView: TTyModuleView);
     function CloseTabList(const AIndices: TTyIntegerArray): Boolean;
     procedure HandleDocumentPageChanging(Sender: TObject;
@@ -892,6 +901,7 @@ resourcestring
   StatusItemEllipsis = '…';
   TabMenuCloseCaption = 'Close';
   ModuleViewCodeCaption = 'Code';
+  SplitEditorHint = 'Split Editor';
   ModuleViewLfmCaption = 'LFM';
   TabMenuCloseOthersCaption = 'Close Others';
   TabMenuCloseRightCaption = 'Close to the Right';
@@ -2399,6 +2409,33 @@ begin
   FDocumentTabs.OnReorder := @HandleDocumentPageReorder;
   FDocumentTabs.OnMouseUp := @HandleDocumentTabMouseUp;
   FDocumentTabs.Visible := False;
+  FEditorToolbar := TTyPanel.Create(Self);
+  FEditorToolbar.Name := 'EditorToolbar';
+  FEditorToolbar.Caption := '';
+  FEditorToolbar.Parent := FCodeHost;
+  FEditorToolbar.Align := alTop;
+  FEditorToolbar.Top := FDocumentTabs.Top + FDocumentTabs.Height;
+  FEditorToolbar.Height := Scale96ToForm(24);
+  FEditorToolbar.Visible := False;
+  FSplitEditorButton := TTySpeedButton.Create(Self);
+  FSplitEditorButton.Name := 'SplitEditorButton';
+  FSplitEditorButton.Caption := '';
+  FSplitEditorButton.Parent := FEditorToolbar;
+  FSplitEditorButton.Align := alRight;
+  FSplitEditorButton.Width := Scale96ToForm(28);
+  FSplitEditorButton.StyleClass := 'ghost';
+  FSplitEditorButton.IconFont := TyLucideFont;
+  FSplitEditorButton.GlyphName := 'columns-2';
+  FSplitEditorButton.ShowCaption := False;
+  FSplitEditorButton.Hint := SplitEditorHint;
+  FSplitEditorButton.ShowHint := True;
+  FSplitEditorButton.OnClick := @HandleSplitEditorClick;
+  FCodeBreadcrumb := TTyBreadcrumb.Create(Self);
+  FCodeBreadcrumb.Name := 'CodeBreadcrumb';
+  FCodeBreadcrumb.Parent := FEditorToolbar;
+  FCodeBreadcrumb.Align := alClient;
+  FCodeBreadcrumb.BorderSpacing.Left := Scale96ToForm(8);
+  FCodeBreadcrumb.OnCrumbClick := @HandleCrumbClick;
   FDocumentTabMenu := TTyPopupMenu.Create(Self);
   FDocumentTabMenu.Name := 'DocumentTabMenu';
   FDocumentTabMenu.Items.Add(NewMenuLeaf(TabMenuCloseCaption, @HandleTabMenuClose));
@@ -3238,6 +3275,7 @@ var
 begin
   RefreshCommandCenterCaption;
   RefreshHighlighters;
+  RefreshBreadcrumb;
   FRenameCommitButton.Enabled := FController.PendingRenameValid;
   FRenameCancelButton.Enabled := FController.PendingRenameValid;
   if Assigned(FProblemsScopeCombo) then
@@ -5302,6 +5340,68 @@ begin
   ShowActiveTabBody;
 end;
 
+procedure TMainForm.RefreshBreadcrumb;
+var
+  Path, Key, Folder: string;
+  Line: Integer;
+  Crumbs: TStringList;
+  Item: TTyLangItem;
+begin
+  if not Assigned(FCodeBreadcrumb) then
+    Exit;
+  Path := '';
+  Line := 0;
+  if Assigned(FController.Document) then
+  begin
+    Path := FController.Document.Path;
+    if FCodeEditor.Carets.Count > 0 then
+      Line := FCodeEditor.Carets[0].PosY + 1;
+  end;
+  Key := Path + '|' + IntToStr(Line) + '|' + FController.OutlineForPath + '|' +
+    IntToStr(Length(FController.Outline));
+  if Key = FCrumbKey then
+    Exit;
+  FCrumbKey := Key;
+  FCrumbChain := nil;
+  if (Path <> '') and SameFileName(Path, FController.OutlineForPath) then
+    FCrumbChain := BreadcrumbAt(FController.Outline, Line);
+  Crumbs := TStringList.Create;
+  try
+    if Path <> '' then
+    begin
+      Folder := ExtractFileName(ExcludeTrailingPathDelimiter(ExtractFileDir(Path)));
+      Crumbs.Add(Folder);
+      Crumbs.Add(ExtractFileName(Path));
+      for Item in FCrumbChain do
+        Crumbs.Add(Item.Text);
+    end;
+    if FCodeBreadcrumb.Items.Text <> Crumbs.Text then
+      FCodeBreadcrumb.Items.Assign(Crumbs);
+  finally
+    Crumbs.Free;
+  end;
+end;
+
+procedure TMainForm.HandleCrumbClick(Sender: TObject; AIndex: Integer);
+begin
+  if (AIndex < 2) or (AIndex - 2 > High(FCrumbChain)) then
+    Exit;
+  FController.NavigateTo(FCrumbChain[AIndex - 2].Line,
+    FCrumbChain[AIndex - 2].Column);
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleSplitEditorClick(Sender: TObject);
+begin
+  if not Assigned(FController.Document) then
+    Exit;
+  if FController.ActiveViewCount >= 3 then
+    Exit;
+  FController.SplitActiveView;
+  RefreshSplitViews;
+  RefreshCommandState;
+end;
+
 procedure TMainForm.HandleModuleSwitchChange(Sender: TObject);
 begin
   if FDocumentTabsBusy then
@@ -5351,6 +5451,8 @@ begin
     FCodeEditor.Visible := not WelcomeActive;
   ModuleActive := (FEditorTabs.Active >= 0) and
     (FEditorTabs[FEditorTabs.Active].Kind = etkModule);
+  if FEditorToolbar.Visible <> ((FEditorTabs.Active >= 0) and not WelcomeActive) then
+    FEditorToolbar.Visible := (FEditorTabs.Active >= 0) and not WelcomeActive;
   if FModuleBar.Visible <> ModuleActive then
   begin
     FModuleBar.Visible := ModuleActive;

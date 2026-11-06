@@ -9,7 +9,7 @@ uses
   tyControls.TabSet, tyfpcode.app.controller, tyfpcode.app.editortabs,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.app.startcenter, tyfpcode.ui.welcomeframe, Menus, ATSynEdit,
-  tyControls.Segmented,
+  tyControls.Segmented, tyControls.Breadcrumb, tyControls.GlyphButtons,
   test_support, test_mainform_support, test_controller;
 
 type
@@ -29,6 +29,8 @@ type
     procedure DropWelcome;
     function ModuleSwitch: TTySegmented;
     function CopyModule: string;
+    function Crumbs: TTyBreadcrumb;
+    function OpenWithOutline: string;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -52,6 +54,10 @@ type
     procedure F12TogglesCodeAndLfm;
     procedure AnLfmEditSurvivesSwitchingBack;
     procedure ClosingTheModulePromptsForAnUnsavedLfm;
+    procedure TheBreadcrumbNamesTheFileAndTheSymbol;
+    procedure ClickingASymbolCrumbMovesTheCaret;
+    procedure SplitEditorShowsTheSecondCodeView;
+    procedure WelcomeHasNoEditorToolbar;
   end;
 
 implementation
@@ -356,6 +362,81 @@ begin
   AssertFalse('cancel at the form''s prompt keeps the module', FForm.CloseTab(0));
   AssertEquals('the tab stays', 1, Strip.Tabs.Count);
   FDialogs.UnsavedChoice := tucDiscard;
+end;
+
+function TMainFormEditorTabsTests.Crumbs: TTyBreadcrumb;
+begin
+  Result := FindOwnedComponent(FForm, 'CodeBreadcrumb') as TTyBreadcrumb;
+  AssertNotNull('the breadcrumb exists', Result);
+end;
+
+function TMainFormEditorTabsTests.OpenWithOutline: string;
+var
+  Items: TTyLangItems;
+  Text: string;
+  Line: Integer;
+begin
+  Text := '';
+  for Line := 1 to 30 do
+    Text := Text + 'line' + IntToStr(Line) + #13#10;
+  Result := FRoot + 'outlined.pas';
+  WriteTestFile(Result, Text);
+  AssertTrue('the unit opens', FForm.OpenDocument(Result));
+  Items := nil;
+  SetLength(Items, 2);
+  Items[0] := Default(TTyLangItem);
+  Items[0].Text := 'TMainForm';
+  Items[0].Line := 5;
+  Items[0].Column := 1;
+  Items[1] := Default(TTyLangItem);
+  Items[1].Text := 'Poll';
+  Items[1].Line := 10;
+  Items[1].Column := 3;
+  Items[1].Depth := 1;
+  FForm.Controller.SetOutlineForTest(FForm.Controller.Document.Path,
+    FForm.Controller.Document.Version, Items);
+end;
+
+procedure TMainFormEditorTabsTests.TheBreadcrumbNamesTheFileAndTheSymbol;
+var
+  Editor: TATSynEdit;
+begin
+  OpenWithOutline;
+  Editor := FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit;
+  Editor.DoCaretSingle(0, 14);
+  FForm.Poll;
+  AssertEquals('folder, file, class and method', 4, Crumbs.Items.Count);
+  AssertEquals('the file', 'outlined.pas', Crumbs.Items[1]);
+  AssertEquals('the class', 'TMainForm', Crumbs.Items[2]);
+  AssertEquals('the method', 'Poll', Crumbs.Items[3]);
+end;
+
+procedure TMainFormEditorTabsTests.ClickingASymbolCrumbMovesTheCaret;
+var
+  Editor: TATSynEdit;
+begin
+  OpenWithOutline;
+  Editor := FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit;
+  Editor.DoCaretSingle(0, 14);
+  FForm.Poll;
+  Crumbs.OnCrumbClick(Crumbs, 2);
+  AssertEquals('the caret moves to the class line', 4, Editor.Carets[0].PosY);
+end;
+
+procedure TMainFormEditorTabsTests.SplitEditorShowsTheSecondCodeView;
+begin
+  FForm.OpenDocument(MakeUnit('a.pas'));
+  AssertEquals('one code view', 1, FForm.VisibleEditorCountForTest);
+  (FindOwnedComponent(FForm, 'SplitEditorButton') as TTySpeedButton).Click;
+  FForm.Poll;
+  AssertEquals('the split shows a second view', 2, FForm.VisibleEditorCountForTest);
+end;
+
+procedure TMainFormEditorTabsTests.WelcomeHasNoEditorToolbar;
+begin
+  AssertTrue('Welcome shows', WelcomeShowing);
+  AssertFalse('the breadcrumb row is hidden on Welcome',
+    (FindOwnedComponent(FForm, 'EditorToolbar') as TControl).Visible);
 end;
 
 initialization

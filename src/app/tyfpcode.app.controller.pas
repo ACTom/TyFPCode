@@ -700,6 +700,7 @@ type
     property LastExitCode: Integer read FLastExitCode;
     property LastStopOutcome: TProcessStopOutcome read FLastStopOutcome;
     property Outline: TTyLangItems read FOutline;
+    property OutlineForPath: string read FOutlineForPath;
     property OperationState: TAppOperationState read FOperationState;
     property Project: TTyProject read FProject;
     property StatusText: string read GetStatusText;
