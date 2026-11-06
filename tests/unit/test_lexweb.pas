@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, tyfpcode.core.lexer,
-  tyfpcode.core.lexcss, tyfpcode.core.lexjs, test_lexer;
+  tyfpcode.core.lexcss, tyfpcode.core.lexjs, tyfpcode.core.lexhtml, test_lexer;
 
 type
   TWebLexerTests = class(TTestCase)
@@ -24,6 +24,11 @@ type
     procedure ARegexIsOneString;
     procedure ATemplateLiteralCarriesOverLines;
     procedure AScriptBlockCommentCarriesOverLines;
+    procedure HtmlTagsAttributesAndEntities;
+    procedure StyleContentIsCss;
+    procedure ScriptEndsAtItsClosingTagEvenInAString;
+    procedure AnEmbeddedCommentCarriesOverLines;
+    procedure AnHtmlCommentCarriesOverLines;
   end;
 
 implementation
@@ -178,6 +183,80 @@ begin
     TokenText('b */ return', Tokens, 1));
   AssertTrue('a keyword follows', KindAt(Tokens, 6) = tkKeyword);
   AssertEquals('back to code', 0, After);
+end;
+
+procedure TWebLexerTests.HtmlTagsAttributesAndEntities;
+var
+  State: Integer;
+  Tokens: TTyTokens;
+begin
+  AssertEquals('.htm is HTML', 'HTML', LineLexerForFile('a.htm').Name);
+  Tokens := Lex('a.html', '<a href="x">T&amp;C</a>', 0, State);
+  AssertTrue('the tag', KindAt(Tokens, 1) = tkTag);
+  AssertTrue('an attribute', KindAt(Tokens, 4) = tkAttribute);
+  AssertTrue('its value', KindAt(Tokens, 9) = tkString);
+  AssertTrue('an entity', KindAt(Tokens, 14) = tkVariable);
+  AssertTrue('the closing tag', KindAt(Tokens, 20) = tkTag);
+  AssertEquals('and the line ends in text', 0, State);
+end;
+
+procedure TWebLexerTests.StyleContentIsCss;
+var
+  State: Integer;
+  Tokens: TTyTokens;
+const
+  Line = '<style>p { color: red }</style> x';
+begin
+  Tokens := Lex('a.html', Line, 0, State);
+  AssertTrue('the selector inside is CSS', KindAt(Tokens, 8) = tkTag);
+  AssertTrue('and so is the property', KindAt(Tokens, 12) = tkKey);
+  AssertTrue('the closing tag is a tag', KindAt(Tokens, 24) = tkTag);
+  AssertTrue('text follows it', KindAt(Tokens, 33) = tkText);
+  AssertEquals('back to text', 0, State);
+end;
+
+procedure TWebLexerTests.ScriptEndsAtItsClosingTagEvenInAString;
+var
+  State: Integer;
+  Tokens: TTyTokens;
+begin
+  Tokens := Lex('a.html', '<script>s = "</script>";', 0, State);
+  AssertTrue('the closing tag ends the script, string or not',
+    KindAt(Tokens, 14) = tkTag);
+  Tokens := Lex('a.html', '<script>s = "</div>";</script>', 0, State);
+  AssertTrue('other markup in a script string stays script',
+    KindAt(Tokens, 14) = tkString);
+  AssertEquals('the script closes', 0, State);
+end;
+
+procedure TWebLexerTests.AnEmbeddedCommentCarriesOverLines;
+var
+  First, Second, Third: Integer;
+  Tokens: TTyTokens;
+begin
+  Lex('a.html', '<style>/* a', 0, First);
+  AssertTrue('an open CSS comment carries over', First <> 0);
+  Tokens := Lex('a.html', 'b */ p {}', First, Second);
+  AssertEquals('the comment ends at its close', 'b */',
+    TokenText('b */ p {}', Tokens, 1));
+  AssertTrue('CSS follows it', KindAt(Tokens, 6) = tkTag);
+  Tokens := Lex('a.html', '</style><p>', Second, Third);
+  AssertTrue('the closing tag', KindAt(Tokens, 1) = tkTag);
+  AssertEquals('leaves HTML as it was', 0, Third);
+end;
+
+procedure TWebLexerTests.AnHtmlCommentCarriesOverLines;
+var
+  State, After: Integer;
+  Tokens: TTyTokens;
+begin
+  Lex('a.html', 'x <!-- a', 0, State);
+  AssertTrue('an open comment carries over', State <> 0);
+  Tokens := Lex('a.html', 'b --> <p>', State, After);
+  AssertEquals('the comment ends at its close', 'b -->',
+    TokenText('b --> <p>', Tokens, 1));
+  AssertTrue('a tag follows', KindAt(Tokens, 7) = tkTag);
+  AssertEquals('back to text', 0, After);
 end;
 
 initialization

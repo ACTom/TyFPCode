@@ -32,6 +32,8 @@ type
     Tokens: TTyTokens;
     Count: Integer;
     procedure Add(AKind: TTyTokenKind; AStart, ALength: Integer);
+    procedure AddLexed(ALexer: TTyLineLexer; const ALine: UnicodeString;
+      AFrom, ALength, AStateIn: Integer; out AStateOut: Integer);
     function Done: TTyTokens;
   end;
 
@@ -74,6 +76,21 @@ function TTyTokenBuilder.Done: TTyTokens;
 begin
   SetLength(Tokens, Count);
   Result := Tokens;
+end;
+
+procedure TTyTokenBuilder.AddLexed(ALexer: TTyLineLexer;
+  const ALine: UnicodeString; AFrom, ALength, AStateIn: Integer;
+  out AStateOut: Integer);
+var
+  Slice: TTyTokens;
+  Index: Integer;
+begin
+  AStateOut := AStateIn;
+  if ALength <= 0 then
+    Exit;
+  Slice := ALexer.Tokenize(Copy(ALine, AFrom, ALength), AStateIn, AStateOut);
+  for Index := 0 to High(Slice) do
+    Add(Slice[Index].Kind, Slice[Index].Start + AFrom - 1, Slice[Index].Length);
 end;
 
 procedure RegisterLineLexer(ALexer: TTyLineLexer;
