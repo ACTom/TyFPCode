@@ -122,6 +122,15 @@ TyFPCode and is never requested here. Reference: product spec 24.6.
   delivered class.
 - Status: `accepted`.
 
+## R8: a notification placed in a window's corner
+
+- Spec: 24.9 (notifications). Design: "Notifications: `TTyNotification` toasts".
+- `TTyNotification` stacks its cards in a corner of the screen's work area. An IDE that is not maximised
+  then shows "Build succeeded" far from its own window; VS Code places its toasts in the window. Wanted: an
+  optional owner form whose client area is used instead of the work area, keeping today's behaviour when
+  none is set. `SlotRectIn` already takes the area as a parameter, so the rule itself is ready.
+- Status: `requested`.
+
 ## Compiler defect met in TyControls
 
 `source/tyControls.AdvanceChart.MarkerView.pas(3114,10)` at revision `34903c0b` raises
