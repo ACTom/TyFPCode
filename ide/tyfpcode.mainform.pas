@@ -6,6 +6,7 @@ interface
 
 uses
   Classes, Forms, Controls, ExtCtrls, StdCtrls, Graphics, Menus, LCLType,
+  tyControls.Notification, tyControls.Alert,
   tyControls.Form, tyControls.Panel, tyControls.Button, tyControls.GlyphButtons,
   tyControls.Menu, tyControls.Edit, tyControls.ComboBox, tyControls.ListBox,
   tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
@@ -39,7 +40,8 @@ uses
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
   tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
-  tyfpcode.ui.welcomeframe, tyControls.Segmented, tyControls.Breadcrumb,
+  tyfpcode.ui.welcomeframe, tyfpcode.app.welcomepage, tyfpcode.core.capability,
+  tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
   tyfpcode.ui.helpview,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.projectview,
@@ -56,7 +58,7 @@ uses
   tyfpcode.ui.splitview, tyfpcode.ui.reconcileview,
   tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalview,
   tyfpcode.ui.commandcenter, tyfpcode.ui.operations,
-  tyfpcode.ui.notifications, tyfpcode.ui.keybindings, tyfpcode.ui.toasts,
+  tyfpcode.ui.notifications, tyfpcode.ui.keybindings,
   tyfpcode.test.debuglink;
 
 type
@@ -269,6 +271,8 @@ type
     FSyncedFocusRevision: QWord;
     FStartCenterModel: TTyStartCenterModel;
     FStartCenterRevision: QWord;
+    FWelcomeRecent: array of string;
+    FWelcomeKey: string;
     FStartCenterView: TTyStartCenterView;
     FDesignHost: TTyPanel;
     FDesignActions: TTyPanel;
@@ -338,10 +342,9 @@ type
     FNotificationsList: TTyListBox;
     FNotificationsShown: TTyNotifications;
     FToasts: TTyToastCenter;
-    FToastView: TTyToastView;
-    FToastsHost: TTyPanel;
-    FToastsList: TTyListBox;
-    FToastsShown: TTyToasts;
+    FToastCards: TList;
+    FClosedToasts: TList;
+    FCenterHadFocus: Boolean;
     FKeybindings: TTyKeybindingRegistry;
     FKeybindingView: TTyKeybindingView;
     FKeybindingsHost: TTyPanel;
@@ -400,6 +403,7 @@ type
     procedure HandleBindToolchainClick(Sender: TObject);
     procedure HandleStartCenterClick(Sender: TObject);
     procedure RefreshStartCenter;
+    procedure RefreshWelcomePage;
     procedure ShowStartCenter(AVisible: Boolean);
     procedure HandleWelcomeTemplateClick(Sender: TObject);
     procedure HandleWelcomeOpenRecent(Sender: TObject; const APath: string);
@@ -627,7 +631,9 @@ type
     procedure RenderNotifications;
     procedure HandleNotificationsInvoke(Sender: TObject);
     function OperationContextText: string;
-    procedure RenderToasts;
+    procedure ShowToast(const ATitle, AContext: string;
+      AType: TTyNotificationType);
+    function GetToastCard(AIndex: Integer): tyControls.Notification.TTyNotification;
     procedure RevealFailedBuildShelf;
     procedure HandleNotificationsKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
@@ -635,6 +641,10 @@ type
     procedure ShippedCommandIds(out ACommandIds: TTyShippedCommands);
     procedure HandleCenterEditChange(Sender: TObject);
     procedure HandleCenterInvoke(Sender: TObject);
+    procedure HandleToastClosed(Sender: TObject);
+    procedure HandleCenterEnter(Sender: TObject);
+    procedure RefreshToasts;
+    procedure RefreshCommandCenterFocus;
     procedure HandleCenterKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
   protected
@@ -660,6 +670,9 @@ type
     procedure InvokeNotificationsForTest;
     property Notifications: TTyNotificationCenter read FNotifications;
     property Toasts: TTyToastCenter read FToasts;
+    function ToastCardCount: Integer;
+    property ToastCards[AIndex: Integer]: tyControls.Notification.TTyNotification
+      read GetToastCard;
     function ShelfPageForTest: string;
     function ShelfCollapsedForTest: Boolean;
     procedure StageShelfForTest(const APageId: string; ACollapsed: Boolean);
@@ -907,6 +920,10 @@ resourcestring
   TabMenuCloseCaption = 'Close';
   ModuleViewCodeCaption = 'Code';
   SplitEditorHint = 'Split Editor';
+  ToastBuildCancelled = 'Build cancelled';
+  ToastBuildSucceeded = 'Build succeeded';
+  ToastRunCancelled = 'Run cancelled';
+  ToastRunFinished = 'Run finished';
   ViewWelcomeCaption = 'Welcome';
   ModuleViewLfmCaption = 'LFM';
   TabMenuCloseOthersCaption = 'Close Others';
@@ -946,15 +963,6 @@ type
 
   TTyListBoxNotificationSurface = class(TInterfacedObject,
     ITyNotificationSurface)
-  private
-    FList: TTyListBox;
-  public
-    constructor Create(AList: TTyListBox);
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
-  end;
-
-  TTyListBoxToastSurface = class(TInterfacedObject, ITyToastSurface)
   private
     FList: TTyListBox;
   public
@@ -1017,22 +1025,6 @@ begin
 end;
 
 procedure TTyListBoxNotificationSurface.AppendChoice(const AText: string);
-begin
-  FList.Items.Add(AText);
-end;
-
-constructor TTyListBoxToastSurface.Create(AList: TTyListBox);
-begin
-  inherited Create;
-  FList := AList;
-end;
-
-procedure TTyListBoxToastSurface.ClearChoices;
-begin
-  FList.Items.Clear;
-end;
-
-procedure TTyListBoxToastSurface.AppendChoice(const AText: string);
 begin
   FList.Items.Add(AText);
 end;
@@ -1400,8 +1392,10 @@ begin
   FNotificationView := nil;
   FNotificationProducer.Free;
   FNotificationProducer := nil;
-  FToastView.Free;
-  FToastView := nil;
+  FToastCards.Free;
+  FToastCards := nil;
+  FClosedToasts.Free;
+  FClosedToasts := nil;
   FToasts.Free;
   FToasts := nil;
   FNotifications.Free;
@@ -1611,7 +1605,10 @@ end;
 
 procedure TMainForm.CommandCenterButtonClick(Sender: TObject);
 begin
-  OpenCommandCenter;
+  if FCenterHost.Visible then
+    CloseCommandCenter
+  else
+    OpenCommandCenter;
 end;
 
 procedure TMainForm.ToggleSideBarButtonClick(Sender: TObject);
@@ -2668,6 +2665,7 @@ begin
   FCenterEdit.Align := alTop;
   FCenterEdit.OnChange := @HandleCenterEditChange;
   FCenterEdit.OnKeyDown := @HandleCenterKey;
+  FCenterEdit.OnEnter := @HandleCenterEnter;
 
   FCenterList := TTyListBox.Create(Self);
   FCenterList.Name := 'CommandCenterList';
@@ -2676,6 +2674,7 @@ begin
   FCenterList.Align := alClient;
   FCenterList.OnDblClick := @HandleCenterInvoke;
   FCenterList.OnKeyDown := @HandleCenterKey;
+  FCenterList.OnEnter := @HandleCenterEnter;
 
   FCenterRegistry := TTyCommandRegistry.Create;
   FCenterEngine := TTyCommandCenter.Create(FCenterRegistry);
@@ -2728,24 +2727,9 @@ begin
   FOpenOperationId := '';
   FOpenOperationKind := aosIdle;
 
-  FToastsHost := TTyPanel.Create(Self);
-  FToastsHost.Name := 'ToastsHost';
-  FToastsHost.Caption := '';
-  FToastsHost.Parent := FCodeHost;
-  FToastsHost.Align := alNone;
-  FToastsHost.Width := 420;
-  FToastsHost.Height := 120;
-  FToastsHost.Visible := False;
-
-  FToastsList := TTyListBox.Create(Self);
-  FToastsList.Name := 'ToastsList';
-  FToastsList.Caption := '';
-  FToastsList.Parent := FToastsHost;
-  FToastsList.Align := alClient;
-
   FToasts := TTyToastCenter.Create;
-  FToastView := TTyToastView.Create(
-    TTyListBoxToastSurface.Create(FToastsList));
+  FToastCards := TList.Create;
+  FClosedToasts := TList.Create;
 
   FKeybindingsHost := TTyPanel.Create(Self);
   FKeybindingsHost.Name := 'KeybindingsHost';
@@ -3736,13 +3720,66 @@ begin
   SyncCenterEnablement;
   FCenterEdit.Text := '';
   RenderCenter('');
+  FCenterHadFocus := False;
   FCenterHost.Visible := True;
   FCenterHost.BringToFront;
+  if FCenterEdit.CanSetFocus then
+    FCenterEdit.SetFocus;
 end;
 
 procedure TMainForm.CloseCommandCenter;
 begin
+  FCenterHadFocus := False;
   FCenterHost.Visible := False;
+end;
+
+procedure TMainForm.HandleCenterEnter(Sender: TObject);
+begin
+  FCenterHadFocus := True;
+end;
+
+procedure TMainForm.RefreshCommandCenterFocus;
+var
+  Holder: TWinControl;
+begin
+  if not FCenterHost.Visible or not FCenterHadFocus then
+    Exit;
+  Holder := Screen.ActiveControl;
+  if Assigned(Holder) and ((Holder = FCenterHost) or
+    FCenterHost.ContainsControl(Holder)) then
+    Exit;
+  CloseCommandCenter;
+end;
+
+procedure TMainForm.HandleToastClosed(Sender: TObject);
+begin
+  if FClosedToasts.IndexOf(Sender) < 0 then
+    FClosedToasts.Add(Sender);
+end;
+
+procedure TMainForm.RefreshToasts;
+var
+  Index: Integer;
+  Card: TObject;
+begin
+  FToasts.ClearExpired(GetTickCount64);
+  for Index := 0 to FClosedToasts.Count - 1 do
+  begin
+    Card := TObject(FClosedToasts[Index]);
+    FToastCards.Remove(Card);
+    Card.Free;
+  end;
+  FClosedToasts.Clear;
+end;
+
+function TMainForm.ToastCardCount: Integer;
+begin
+  Result := FToastCards.Count;
+end;
+
+function TMainForm.GetToastCard(AIndex: Integer): tyControls.Notification.TTyNotification;
+begin
+  Result := tyControls.Notification.TTyNotification(FToastCards[AIndex]);
 end;
 
 procedure TMainForm.FilterCommandCenter(const AQuery: string);
@@ -4168,15 +4205,21 @@ begin
   Result := FOpenOperationId;
 end;
 
-procedure TMainForm.RenderToasts;
+procedure TMainForm.ShowToast(const ATitle, AContext: string;
+  AType: TTyNotificationType);
+var
+  Card: tyControls.Notification.TTyNotification;
 begin
-  FToastsShown := FToasts.ListToasts;
-  FToasts.ClearExpired(GetTickCount64);
-  FToastsShown := FToasts.ListToasts;
-  FToastView.Render(FToasts);
-  FToastsHost.Visible := Length(FToastsShown) > 0;
-  if FToastsList.Items.Count > 0 then
-    FToastsList.ItemIndex := 0;
+  FToasts.PostToast(ATitle + ': ' + AContext, GetTickCount64);
+  Card := tyControls.Notification.TTyNotification.Create(Self);
+  Card.Title := ATitle;
+  Card.Message := AContext;
+  Card.NotificationType := AType;
+  Card.Position := npBottomRight;
+  Card.OnClose := @HandleToastClosed;
+  FToastCards.Add(Card);
+  if Visible then
+    Card.Show;
 end;
 
 procedure TMainForm.RevealFailedBuildShelf;
@@ -4220,16 +4263,12 @@ begin
     if AStopped then
     begin
       FOperations.FinishOperation(FOpenOperationId, opsCancelled, Detail);
-      FToasts.PostToast('Build cancelled: ' + Started.Context,
-        GetTickCount64);
-      RenderToasts;
+      ShowToast(ToastBuildCancelled, Started.Context, atWarning);
     end
     else if ABuildSucceeded then
     begin
       FOperations.FinishOperation(FOpenOperationId, opsSucceeded, Detail);
-      FToasts.PostToast('Build succeeded: ' + Started.Context,
-        GetTickCount64);
-      RenderToasts;
+      ShowToast(ToastBuildSucceeded, Started.Context, atSuccess);
     end
     else
     begin
@@ -4242,9 +4281,7 @@ begin
   else if AStopped then
   begin
     FOperations.FinishOperation(FOpenOperationId, opsCancelled, Detail);
-    FToasts.PostToast('Run cancelled: ' + Started.Context,
-      GetTickCount64);
-    RenderToasts;
+    ShowToast(ToastRunCancelled, Started.Context, atWarning);
   end
   else if AExitCode <> 0 then
   begin
@@ -4256,9 +4293,7 @@ begin
   else
   begin
     FOperations.FinishOperation(FOpenOperationId, opsSucceeded, Detail);
-    FToasts.PostToast('Run finished: ' + Started.Context,
-      GetTickCount64);
-    RenderToasts;
+    ShowToast(ToastRunFinished, Started.Context, atInfo);
   end;
   FOpenOperationId := '';
   FOpenOperationKind := aosIdle;
@@ -5061,6 +5096,12 @@ end;
 procedure TMainForm.HandleCompletionKey(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
+  if (Key = VK_ESCAPE) and (Shift = []) and FCenterHost.Visible then
+  begin
+    Key := 0;
+    CloseCommandCenter;
+    Exit;
+  end;
   if (Key = VK_B) and (Shift = [ssCtrl]) then
   begin
     Key := 0;
@@ -5704,6 +5745,7 @@ end;
 procedure TMainForm.RefreshRecentFiles;
 var
   Recent: TStringList;
+  Index: Integer;
 begin
   Recent := FSettings.RecentFiles;
   try
@@ -5712,11 +5754,13 @@ begin
     else
       FStartCenterModel.SetRecentFiles(Recent.Count,
         ExtractFileName(Recent[0]));
-    if Assigned(FWelcomeFrame) then
-      FWelcomeFrame.ShowRecent(Recent);
+    SetLength(FWelcomeRecent, Recent.Count);
+    for Index := 0 to Recent.Count - 1 do
+      FWelcomeRecent[Index] := Recent[Index];
   finally
     Recent.Free;
   end;
+  RefreshWelcomePage;
 end;
 
 procedure TMainForm.RefreshRecovery;
@@ -5830,6 +5874,45 @@ begin
     Exit;
   FStartCenterRevision := FStartCenterModel.Revision;
   FStartCenterModel.Render(FStartCenterView);
+end;
+
+function ThemeTokenHex(const AName: string): string;
+var
+  Colour: TColor;
+begin
+  Colour := ThemeTokenColor(AName);
+  Result := Format('#%.2X%.2X%.2X', [Red(Colour), Green(Colour), Blue(Colour)]);
+end;
+
+procedure TMainForm.RefreshWelcomePage;
+var
+  Facts: TTyWelcomeFacts;
+  Palette: TTyWelcomePalette;
+  Capability: TTyCapabilityId;
+  Key: string;
+  Index: Integer;
+begin
+  if not Assigned(FWelcomeFrame) or not Assigned(FStartCenterModel) then
+    Exit;
+  Key := IntToStr(FStartCenterModel.Revision) + '|' +
+    ProductThemeName(ActiveProductTheme);
+  for Index := 0 to High(FWelcomeRecent) do
+    Key := Key + '|' + FWelcomeRecent[Index];
+  if Key = FWelcomeKey then
+    Exit;
+  FWelcomeKey := Key;
+  Facts := Default(TTyWelcomeFacts);
+  Facts.Version := TyFPCodeVersion;
+  Facts.RecentPaths := Copy(FWelcomeRecent, 0, Length(FWelcomeRecent));
+  for Capability := Low(TTyCapabilityId) to High(TTyCapabilityId) do
+    Facts.Capabilities[Capability] :=
+      FStartCenterModel.CapabilityReportFor(Capability);
+  Facts.ToolchainDetail := FStartCenterModel.EntryDetail(tseToolchainHealth);
+  Palette.Muted := ThemeTokenHex('--welcome-muted');
+  Palette.Ready := ThemeTokenHex('--welcome-ready');
+  Palette.Warning := ThemeTokenHex('--welcome-warning');
+  Palette.Error := ThemeTokenHex('--welcome-error');
+  FWelcomeFrame.ShowPage(BuildWelcomePage(Facts, Palette), FWelcomeRecent);
 end;
 
 procedure TMainForm.HandleStartCenterClick(Sender: TObject);
@@ -6246,6 +6329,7 @@ begin
   ApplyProductTheme(ATheme);
   ApplyEditorThemes;
   ShowActiveThemeInMenu;
+  RefreshWelcomePage;
   if Assigned(FSettings) then
   begin
     FSettings.Theme := ProductThemeName(ATheme);
@@ -11476,6 +11560,9 @@ begin
   end;
   RefreshProblems;
   RefreshStartCenter;
+  RefreshWelcomePage;
+  RefreshToasts;
+  RefreshCommandCenterFocus;
   RefreshDocumentStrip;
   RefreshCommandState;
   NoteControllerTransition(PreviousState, FController.OperationState,

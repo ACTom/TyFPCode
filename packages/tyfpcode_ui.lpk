@@ -15,8 +15,8 @@
     </CompilerOptions>
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="393"/>
-    <Files Count="40">
+    <Version Major="0" Minor="9" Release="394"/>
+    <Files Count="39">
       <Item1>
         <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
         <UnitName Value="tyfpcode.ui.apiexplorerview"/>
@@ -158,25 +158,21 @@
         <UnitName Value="tyfpcode.ui.testview"/>
       </Item35>
       <Item36>
-        <Filename Value="..\src\ui\tyfpcode.ui.toasts.pas"/>
-        <UnitName Value="tyfpcode.ui.toasts"/>
-      </Item36>
-      <Item37>
         <Filename Value="..\src\ui\tyfpcode.ui.language.pas"/>
         <UnitName Value="tyfpcode.ui.language"/>
-      </Item37>
-      <Item38>
+      </Item36>
+      <Item37>
         <Filename Value="..\src\ui\tyfpcode.ui.theme.pas"/>
         <UnitName Value="tyfpcode.ui.theme"/>
-      </Item38>
-      <Item39>
+      </Item37>
+      <Item38>
         <Filename Value="..\src\ui\tyfpcode.ui.highlight.pas"/>
         <UnitName Value="tyfpcode.ui.highlight"/>
-      </Item39>
-      <Item40>
+      </Item38>
+      <Item39>
         <Filename Value="..\src\ui\tyfpcode.ui.welcomeframe.pas"/>
         <UnitName Value="tyfpcode.ui.welcomeframe"/>
-      </Item40>
+      </Item39>
     </Files>
     <i18n>
       <EnableI18N Value="True"/>

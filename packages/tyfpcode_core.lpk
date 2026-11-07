@@ -15,8 +15,8 @@
     </CompilerOptions>
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="393"/>
-    <Files Count="143">
+    <Version Major="0" Minor="9" Release="394"/>
+    <Files Count="150">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
         <UnitName Value="tyfpcode.core.buildcontext"/>
@@ -589,6 +589,34 @@
         <Filename Value="..\src\core\tyfpcode.core.lexpowershell.pas"/>
         <UnitName Value="tyfpcode.core.lexpowershell"/>
       </Item143>
+      <Item144>
+        <Filename Value="..\src\core\tyfpcode.core.lexcss.pas"/>
+        <UnitName Value="tyfpcode.core.lexcss"/>
+      </Item144>
+      <Item145>
+        <Filename Value="..\src\core\tyfpcode.core.lexjs.pas"/>
+        <UnitName Value="tyfpcode.core.lexjs"/>
+      </Item145>
+      <Item146>
+        <Filename Value="..\src\core\tyfpcode.core.lexhtml.pas"/>
+        <UnitName Value="tyfpcode.core.lexhtml"/>
+      </Item146>
+      <Item147>
+        <Filename Value="..\src\core\tyfpcode.core.lexyaml.pas"/>
+        <UnitName Value="tyfpcode.core.lexyaml"/>
+      </Item147>
+      <Item148>
+        <Filename Value="..\src\core\tyfpcode.core.lexsql.pas"/>
+        <UnitName Value="tyfpcode.core.lexsql"/>
+      </Item148>
+      <Item149>
+        <Filename Value="..\src\core\tyfpcode.core.lexc.pas"/>
+        <UnitName Value="tyfpcode.core.lexc"/>
+      </Item149>
+      <Item150>
+        <Filename Value="..\src\core\tyfpcode.core.lexdiff.pas"/>
+        <UnitName Value="tyfpcode.core.lexdiff"/>
+      </Item150>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

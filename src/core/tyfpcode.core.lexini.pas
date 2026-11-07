@@ -69,5 +69,5 @@ end;
 
 initialization
   RegisterLineLexer(TTyIniLexer.Create, ['.ini', '.cfg', '.conf', '.desktop',
-    '.editorconfig']);
+    '.editorconfig', '.fpc', '.toml']);
 end.

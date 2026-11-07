@@ -1803,4 +1803,13 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
   --code-link:           #005FB8;
   --code-inline-code:    #A31515;
   --code-variable:       #001080;
+  --code-inserted:       #587C0C;
+  --code-deleted:        #AD0707;
+
+  --welcome-muted:       #6E6E6E;
+  --welcome-ready:       #388A34;
+  --welcome-warning:     #BF8803;
+  --welcome-error:       #E51400;
 }
+
+TyPanel.plain, TyScrollBox.plain { border-width: 0; border-radius: 0; padding: 0; }

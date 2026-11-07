@@ -37,14 +37,17 @@ uses
   tyfpcode.ui.theme, tyfpcode.core.lexpascal, tyfpcode.core.lexlfm,
   tyfpcode.core.lexxml, tyfpcode.core.lexini, tyfpcode.core.lexpo,
   tyfpcode.core.lexjson, tyfpcode.core.lexmarkdown, tyfpcode.core.lexshell,
-  tyfpcode.core.lexbatch, tyfpcode.core.lexpowershell;
+  tyfpcode.core.lexbatch, tyfpcode.core.lexpowershell, tyfpcode.core.lexcss,
+  tyfpcode.core.lexjs, tyfpcode.core.lexhtml, tyfpcode.core.lexyaml,
+  tyfpcode.core.lexsql, tyfpcode.core.lexc, tyfpcode.core.lexdiff;
 
 const
   TokenColourNames: array[TTyTokenKind] of string = ('--code-ink',
     '--code-keyword', '--code-ink', '--code-number', '--code-string',
     '--code-comment', '--code-directive', '--code-ink', '--code-tag',
     '--code-attribute', '--code-key', '--code-heading', '--code-emphasis',
-    '--code-link', '--code-inline-code', '--code-variable');
+    '--code-link', '--code-inline-code', '--code-variable', '--code-inserted',
+    '--code-deleted');
 
 constructor TTyLexerHighlighter.Create(AOwner: TComponent; ALexer: TTyLineLexer);
 begin

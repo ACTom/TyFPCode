@@ -131,6 +131,8 @@ Authored text is English, even when the conversation is not.
 
 - `lazbuild -B` is not a clean rebuild: the unit output directory is searched, so a stale `.ppu` still links.
   Delete it before concluding a mutation failed to redden.
+- A change to an `.lfm` alone does not recompile its unit, so the old form still loads: touch the `.pas`
+  before judging an `.lfm` edit.
 - A restored file older than its `.ppu` is not recompiled, so undo a mutation with `git checkout`, never
   `Copy-Item`. Commit before mutating, because `git checkout` restores the last commit.
 - FPC 3.2.2's linker fails with a bare `Can't open object file` once directory plus unit name pass about

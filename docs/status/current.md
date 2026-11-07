@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.393.0`
-Test count: 3051
+Version: declared in the project files, currently `0.9.394.0`
+Test count: 3095
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -29,6 +29,9 @@ approved with SCR-11 on 2026-11-06. Phase 1 (theme and shell) is accepted
 Phase 2 (the editor area) is accepted
 ([`workbench-shell-phase-2.md`](../acceptance/workbench-shell-phase-2.md)); its plan is
 [`2026-11-06-tyfpcode-workbench-shell-phase-2.md`](../plans/2026-11-06-tyfpcode-workbench-shell-phase-2.md).
+Welcome as an HTML page and the web and data formats, which the customer asked for after phase 2, are
+accepted ([`welcome-and-formats.md`](../acceptance/welcome-and-formats.md)); their plan is
+[`2026-11-06-tyfpcode-welcome-and-formats.md`](../plans/2026-11-06-tyfpcode-welcome-and-formats.md).
 Phase 3 (structured views) is next.
 Stage 2 resumes when the four phases have merged.
 

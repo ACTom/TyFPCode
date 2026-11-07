@@ -10,8 +10,8 @@ uses
   tyControls.ToolWindows,
   tyfpcode.app.controller, tyfpcode.app.notifications,
   tyfpcode.app.operations, tyfpcode.app.presentation,
-  tyfpcode.core.settings, tyfpcode.mainform,
-  test_support;
+  tyfpcode.core.settings, tyfpcode.mainform, tyControls.Notification,
+  tyControls.Alert, test_support;
 
 type
   TTyControlAccess = class(TControl);
@@ -45,6 +45,8 @@ type
     procedure StoppedRunTransitionToastsOnceWithoutRow;
     procedure FailedBuildTransitionRevealsOutputWithoutFocusAndPostsNoToast;
     procedure StatusSuffixNamesCountsAfterFailureAndMatchesControllerWhenQuiet;
+    procedure AToastIsACornerCardThatClosesItself;
+    procedure AClosedToastIsReleasedOnTheNextTick;
   end;
 
 implementation
@@ -280,10 +282,36 @@ begin
     FForm.Notifications.ActiveCount);
 end;
 
+procedure TMainFormNotificationsTests.AToastIsACornerCardThatClosesItself;
+var
+  Card: TTyNotification;
+begin
+  FForm.StageBuildOperationForTest('demo.lpi');
+  FForm.NoteControllerTransition(aosBuilding, aosIdle, True, 0, False);
+  AssertEquals('the build toasts one card', 1, FForm.ToastCardCount);
+  Card := FForm.ToastCards[0];
+  AssertTrue('it times out by itself', Card.Duration > 0);
+  AssertTrue('and can be closed early', Card.Closable);
+  AssertTrue('in the bottom right corner', Card.Position = npBottomRight);
+end;
+
+procedure TMainFormNotificationsTests.AClosedToastIsReleasedOnTheNextTick;
+var
+  Card: TTyNotification;
+begin
+  FForm.StageBuildOperationForTest('demo.lpi');
+  FForm.NoteControllerTransition(aosBuilding, aosIdle, True, 0, False);
+  Card := FForm.ToastCards[0];
+  AssertTrue('the form hears the card close', Assigned(Card.OnClose));
+  Card.OnClose(Card);
+  AssertEquals('nothing is freed inside the close', 1, FForm.ToastCardCount);
+  FForm.Poll;
+  AssertEquals('the poll tick releases it', 0, FForm.ToastCardCount);
+end;
+
 procedure TMainFormNotificationsTests.SuccessfulBuildTransitionToastsOnceWithoutReveal;
 var
   ActiveBefore: TControl;
-  List: TTyListBox;
   OperationId: string;
 begin
   FForm.StageShelfForTest('terminal', True);
@@ -294,10 +322,10 @@ begin
     FForm.Notifications.ActiveCount);
   AssertEquals('the successful build toasts once', 1,
     Length(FForm.Toasts.ListToasts));
-  List := ChildNamed('ToastsList') as TTyListBox;
-  AssertEquals('the toast lists once', 1, List.Items.Count);
-  AssertTrue('the toast names the context',
-    Pos('demo.lpi', List.Items.Text) > 0);
+  AssertEquals('the toast is one card', 1, FForm.ToastCardCount);
+  AssertTrue('the card names the context',
+    Pos('demo.lpi', FForm.ToastCards[0].Message) > 0);
+  AssertTrue('as a success', FForm.ToastCards[0].NotificationType = atSuccess);
   AssertEquals('the successful build leaves the shelf page', 'terminal',
     FForm.ShelfPageForTest);
   AssertTrue('the successful build leaves the shelf collapsed',
@@ -309,7 +337,6 @@ end;
 procedure TMainFormNotificationsTests.StoppedRunTransitionToastsOnceWithoutRow;
 var
   Finished: TTyOperation;
-  List: TTyListBox;
   OperationId: string;
 begin
   OperationId := FForm.StageRunOperationForTest('demo');
@@ -322,10 +349,9 @@ begin
     FForm.Notifications.ActiveCount);
   AssertEquals('the stopped run toasts once', 1,
     Length(FForm.Toasts.ListToasts));
-  List := ChildNamed('ToastsList') as TTyListBox;
-  AssertEquals('the toast lists once', 1, List.Items.Count);
-  AssertTrue('the toast names the context',
-    Pos('demo', List.Items.Text) > 0);
+  AssertEquals('the toast is one card', 1, FForm.ToastCardCount);
+  AssertTrue('the card names the context',
+    Pos('demo', FForm.ToastCards[0].Message) > 0);
 end;
 
 procedure TMainFormNotificationsTests.FailedBuildTransitionRevealsOutputWithoutFocusAndPostsNoToast;
@@ -341,6 +367,7 @@ begin
     FForm.Notifications.ActiveCount);
   AssertEquals('the failed build posts no toast', 0,
     Length(FForm.Toasts.ListToasts));
+  AssertEquals('and shows no card', 0, FForm.ToastCardCount);
   AssertEquals('the failed build selects the output page', 'output',
     FForm.ShelfPageForTest);
   AssertFalse('the failed build expands the shelf',
