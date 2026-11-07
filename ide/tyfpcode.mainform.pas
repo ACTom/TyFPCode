@@ -6,6 +6,7 @@ interface
 
 uses
   Classes, Forms, Controls, ExtCtrls, StdCtrls, Graphics, Menus, LCLType,
+  tyControls.Notification, tyControls.Alert,
   tyControls.Form, tyControls.Panel, tyControls.Button, tyControls.GlyphButtons,
   tyControls.Menu, tyControls.Edit, tyControls.ComboBox, tyControls.ListBox,
   tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
@@ -57,7 +58,7 @@ uses
   tyfpcode.ui.splitview, tyfpcode.ui.reconcileview,
   tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalview,
   tyfpcode.ui.commandcenter, tyfpcode.ui.operations,
-  tyfpcode.ui.notifications, tyfpcode.ui.keybindings, tyfpcode.ui.toasts,
+  tyfpcode.ui.notifications, tyfpcode.ui.keybindings,
   tyfpcode.test.debuglink;
 
 type
@@ -341,11 +342,8 @@ type
     FNotificationsList: TTyListBox;
     FNotificationsShown: TTyNotifications;
     FToasts: TTyToastCenter;
-    FToastView: TTyToastView;
-    FToastsHost: TTyPanel;
-    FToastsList: TTyListBox;
-    FToastsShown: TTyToasts;
-    FToastDismissIndex: Integer;
+    FToastCards: TList;
+    FClosedToasts: TList;
     FCenterHadFocus: Boolean;
     FKeybindings: TTyKeybindingRegistry;
     FKeybindingView: TTyKeybindingView;
@@ -633,7 +631,9 @@ type
     procedure RenderNotifications;
     procedure HandleNotificationsInvoke(Sender: TObject);
     function OperationContextText: string;
-    procedure RenderToasts;
+    procedure ShowToast(const ATitle, AContext: string;
+      AType: TTyNotificationType);
+    function GetToastCard(AIndex: Integer): tyControls.Notification.TTyNotification;
     procedure RevealFailedBuildShelf;
     procedure HandleNotificationsKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
@@ -641,7 +641,7 @@ type
     procedure ShippedCommandIds(out ACommandIds: TTyShippedCommands);
     procedure HandleCenterEditChange(Sender: TObject);
     procedure HandleCenterInvoke(Sender: TObject);
-    procedure HandleToastClick(Sender: TObject);
+    procedure HandleToastClosed(Sender: TObject);
     procedure HandleCenterEnter(Sender: TObject);
     procedure RefreshToasts;
     procedure RefreshCommandCenterFocus;
@@ -670,6 +670,9 @@ type
     procedure InvokeNotificationsForTest;
     property Notifications: TTyNotificationCenter read FNotifications;
     property Toasts: TTyToastCenter read FToasts;
+    function ToastCardCount: Integer;
+    property ToastCards[AIndex: Integer]: tyControls.Notification.TTyNotification
+      read GetToastCard;
     function ShelfPageForTest: string;
     function ShelfCollapsedForTest: Boolean;
     procedure StageShelfForTest(const APageId: string; ACollapsed: Boolean);
@@ -917,6 +920,10 @@ resourcestring
   TabMenuCloseCaption = 'Close';
   ModuleViewCodeCaption = 'Code';
   SplitEditorHint = 'Split Editor';
+  ToastBuildCancelled = 'Build cancelled';
+  ToastBuildSucceeded = 'Build succeeded';
+  ToastRunCancelled = 'Run cancelled';
+  ToastRunFinished = 'Run finished';
   ViewWelcomeCaption = 'Welcome';
   ModuleViewLfmCaption = 'LFM';
   TabMenuCloseOthersCaption = 'Close Others';
@@ -956,15 +963,6 @@ type
 
   TTyListBoxNotificationSurface = class(TInterfacedObject,
     ITyNotificationSurface)
-  private
-    FList: TTyListBox;
-  public
-    constructor Create(AList: TTyListBox);
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
-  end;
-
-  TTyListBoxToastSurface = class(TInterfacedObject, ITyToastSurface)
   private
     FList: TTyListBox;
   public
@@ -1027,22 +1025,6 @@ begin
 end;
 
 procedure TTyListBoxNotificationSurface.AppendChoice(const AText: string);
-begin
-  FList.Items.Add(AText);
-end;
-
-constructor TTyListBoxToastSurface.Create(AList: TTyListBox);
-begin
-  inherited Create;
-  FList := AList;
-end;
-
-procedure TTyListBoxToastSurface.ClearChoices;
-begin
-  FList.Items.Clear;
-end;
-
-procedure TTyListBoxToastSurface.AppendChoice(const AText: string);
 begin
   FList.Items.Add(AText);
 end;
@@ -1410,8 +1392,10 @@ begin
   FNotificationView := nil;
   FNotificationProducer.Free;
   FNotificationProducer := nil;
-  FToastView.Free;
-  FToastView := nil;
+  FToastCards.Free;
+  FToastCards := nil;
+  FClosedToasts.Free;
+  FClosedToasts := nil;
   FToasts.Free;
   FToasts := nil;
   FNotifications.Free;
@@ -2743,27 +2727,9 @@ begin
   FOpenOperationId := '';
   FOpenOperationKind := aosIdle;
 
-  FToastsHost := TTyPanel.Create(Self);
-  FToastsHost.Name := 'ToastsHost';
-  FToastsHost.Caption := '';
-  FToastsHost.Parent := FCodeHost;
-  FToastsHost.Align := alNone;
-  FToastsHost.Width := 420;
-  FToastsHost.Height := 120;
-  FToastsHost.Visible := False;
-
-  FToastsList := TTyListBox.Create(Self);
-  FToastsList.Name := 'ToastsList';
-  FToastsList.Caption := '';
-  FToastsList.Parent := FToastsHost;
-  FToastsList.Align := alClient;
-
-  FToastsList.OnClick := @HandleToastClick;
-  FToastDismissIndex := -1;
-
   FToasts := TTyToastCenter.Create;
-  FToastView := TTyToastView.Create(
-    TTyListBoxToastSurface.Create(FToastsList));
+  FToastCards := TList.Create;
+  FClosedToasts := TList.Create;
 
   FKeybindingsHost := TTyPanel.Create(Self);
   FKeybindingsHost.Name := 'KeybindingsHost';
@@ -3785,27 +3751,35 @@ begin
   CloseCommandCenter;
 end;
 
-procedure TMainForm.HandleToastClick(Sender: TObject);
+procedure TMainForm.HandleToastClosed(Sender: TObject);
 begin
-  FToastDismissIndex := FToastsList.ItemIndex;
-  if FToastDismissIndex < 0 then
-    FToastDismissIndex := 0;
+  if FClosedToasts.IndexOf(Sender) < 0 then
+    FClosedToasts.Add(Sender);
 end;
 
 procedure TMainForm.RefreshToasts;
 var
-  Before: Integer;
+  Index: Integer;
+  Card: TObject;
 begin
-  Before := Length(FToastsShown);
-  if FToastDismissIndex >= 0 then
-  begin
-    FToasts.Dismiss(FToastDismissIndex);
-    FToastDismissIndex := -1;
-  end;
   FToasts.ClearExpired(GetTickCount64);
-  if (Length(FToasts.ListToasts) <> Before) or
-    (FToastsHost.Visible <> (Length(FToasts.ListToasts) > 0)) then
-    RenderToasts;
+  for Index := 0 to FClosedToasts.Count - 1 do
+  begin
+    Card := TObject(FClosedToasts[Index]);
+    FToastCards.Remove(Card);
+    Card.Free;
+  end;
+  FClosedToasts.Clear;
+end;
+
+function TMainForm.ToastCardCount: Integer;
+begin
+  Result := FToastCards.Count;
+end;
+
+function TMainForm.GetToastCard(AIndex: Integer): tyControls.Notification.TTyNotification;
+begin
+  Result := tyControls.Notification.TTyNotification(FToastCards[AIndex]);
 end;
 
 procedure TMainForm.FilterCommandCenter(const AQuery: string);
@@ -4231,15 +4205,21 @@ begin
   Result := FOpenOperationId;
 end;
 
-procedure TMainForm.RenderToasts;
+procedure TMainForm.ShowToast(const ATitle, AContext: string;
+  AType: TTyNotificationType);
+var
+  Card: tyControls.Notification.TTyNotification;
 begin
-  FToastsShown := FToasts.ListToasts;
-  FToasts.ClearExpired(GetTickCount64);
-  FToastsShown := FToasts.ListToasts;
-  FToastView.Render(FToasts);
-  FToastsHost.Visible := Length(FToastsShown) > 0;
-  if FToastsList.Items.Count > 0 then
-    FToastsList.ItemIndex := 0;
+  FToasts.PostToast(ATitle + ': ' + AContext, GetTickCount64);
+  Card := tyControls.Notification.TTyNotification.Create(Self);
+  Card.Title := ATitle;
+  Card.Message := AContext;
+  Card.NotificationType := AType;
+  Card.Position := npBottomRight;
+  Card.OnClose := @HandleToastClosed;
+  FToastCards.Add(Card);
+  if Visible then
+    Card.Show;
 end;
 
 procedure TMainForm.RevealFailedBuildShelf;
@@ -4283,16 +4263,12 @@ begin
     if AStopped then
     begin
       FOperations.FinishOperation(FOpenOperationId, opsCancelled, Detail);
-      FToasts.PostToast('Build cancelled: ' + Started.Context,
-        GetTickCount64);
-      RenderToasts;
+      ShowToast(ToastBuildCancelled, Started.Context, atWarning);
     end
     else if ABuildSucceeded then
     begin
       FOperations.FinishOperation(FOpenOperationId, opsSucceeded, Detail);
-      FToasts.PostToast('Build succeeded: ' + Started.Context,
-        GetTickCount64);
-      RenderToasts;
+      ShowToast(ToastBuildSucceeded, Started.Context, atSuccess);
     end
     else
     begin
@@ -4305,9 +4281,7 @@ begin
   else if AStopped then
   begin
     FOperations.FinishOperation(FOpenOperationId, opsCancelled, Detail);
-    FToasts.PostToast('Run cancelled: ' + Started.Context,
-      GetTickCount64);
-    RenderToasts;
+    ShowToast(ToastRunCancelled, Started.Context, atWarning);
   end
   else if AExitCode <> 0 then
   begin
@@ -4319,9 +4293,7 @@ begin
   else
   begin
     FOperations.FinishOperation(FOpenOperationId, opsSucceeded, Detail);
-    FToasts.PostToast('Run finished: ' + Started.Context,
-      GetTickCount64);
-    RenderToasts;
+    ShowToast(ToastRunFinished, Started.Context, atInfo);
   end;
   FOpenOperationId := '';
   FOpenOperationKind := aosIdle;

@@ -26,7 +26,6 @@ type
   public
     procedure PostToast(const AText: string; ANowTick: QWord);
     procedure ClearExpired(ANowTick: QWord);
-    procedure Dismiss(AIndex: Integer);
     function ListToasts: TTyToasts;
   end;
 
@@ -68,17 +67,6 @@ begin
       Kept[High(Kept)] := FItems[I];
     end;
   FItems := Kept;
-end;
-
-procedure TTyToastCenter.Dismiss(AIndex: Integer);
-var
-  I: Integer;
-begin
-  if (AIndex < 0) or (AIndex > High(FItems)) then
-    Exit;
-  for I := AIndex + 1 to High(FItems) do
-    FItems[I - 1] := FItems[I];
-  SetLength(FItems, Length(FItems) - 1);
 end;
 
 function TTyToastCenter.ListToasts: TTyToasts;

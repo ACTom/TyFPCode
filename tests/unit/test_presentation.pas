@@ -17,7 +17,6 @@ type
     procedure TearDown; override;
   published
     procedure ToastsCapAtFiveKeepingNewest;
-    procedure DismissRemovesOneToast;
     procedure ExpiryDropsOnlyStaleEntries;
     procedure ShelfRevealsOnlyOnFailedBuild;
     procedure StatusStaysEmptyWhenQuiet;
@@ -55,21 +54,6 @@ begin
   AssertEquals('toasts cap at the bound', ToastLimit, Length(Listed));
   AssertEquals('the oldest drops first', 'Toast 3', Listed[0].Text);
   AssertEquals('the newest stays last', 'Toast 7', Listed[High(Listed)].Text);
-end;
-
-procedure TPresentationTests.DismissRemovesOneToast;
-var
-  Listed: TTyToasts;
-begin
-  FCenter.PostToast('first', 1000);
-  FCenter.PostToast('second', 1000);
-  FCenter.Dismiss(0);
-  Listed := FCenter.ListToasts;
-  AssertEquals('one toast is left', 1, Length(Listed));
-  AssertEquals('the other one', 'second', Listed[0].Text);
-  FCenter.Dismiss(5);
-  AssertEquals('an index past the end dismisses nothing', 1,
-    Length(FCenter.ListToasts));
 end;
 
 procedure TPresentationTests.ExpiryDropsOnlyStaleEntries;
