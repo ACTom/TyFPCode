@@ -8,7 +8,7 @@ uses
   tyControls.TabSet,
   tyControls.Edit, tyControls.ComboBox,
   Classes, SysUtils, Controls, Graphics, StdCtrls, Menus, fpcunit, testregistry,
-  ATSynEdit, tyControls.Memo, tyControls.PageControl,
+  ATSynEdit, tyControls.Memo, tyControls.PageControl, tyControls.TreeView,
   tyfpcode.app.controller, tyfpcode.core.buildcontext, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.core.workspaceedit,
   tyfpcode.ui.problems,
@@ -329,8 +329,8 @@ procedure TMainFormStartCenterTests.TheOutlineIsItsOwnPanelBelowTheProjectExplor
 begin
   AssertTrue('the outline window lives in the left bar',
     ChildNamed('OutlineWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the outline memo lives inside the outline window',
-    LivesInside(ChildNamed('OutlineMemo'), ChildNamed('OutlineWin')));
+  AssertTrue('the outline tree lives inside the outline window',
+    LivesInside(ChildNamed('OutlineTree'), ChildNamed('OutlineWin')));
   AssertNull('the outline host is gone', FForm.FindComponent('OutlineHost'));
 end;
 
@@ -369,32 +369,47 @@ end;
 
 procedure TMainFormStartCenterTests.OpeningAProjectFillsTheOutlineFromTheRealWorker;
 var
-  Memo: TTyMemo;
+  Tree: TTyTreeView;
   Editor: TATSynEdit;
   Deadline: QWord;
-  Row: Integer;
-  SymbolRow: Integer;
+  Symbol: TTyTreeNodeItem;
+
+  function FindSymbol: TTyTreeNodeItem;
+  var
+    Index: Integer;
+  begin
+    Result := nil;
+    for Index := 0 to Tree.Items.Count - 1 do
+      if Pos('HelperValue', Tree.Items[Index].Text) > 0 then
+        Exit(Tree.Items[Index]);
+  end;
+
+  function ShownText: string;
+  var
+    Index: Integer;
+  begin
+    Result := '';
+    for Index := 0 to Tree.Items.Count - 1 do
+      Result := Result + Tree.Items[Index].Text + '|';
+  end;
+
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
   AssertTrue('its unit must open',
     FForm.OpenDocument(LpiFixturePath('helper.pas')));
-  Memo := ChildNamed('OutlineMemo') as TTyMemo;
+  Tree := ChildNamed('OutlineTree') as TTyTreeView;
   Deadline := GetTickCount64 + 20000;
-  while (Pos('HelperValue', Memo.Lines.Text) = 0) and
-    (GetTickCount64 < Deadline) do
+  while (FindSymbol = nil) and (GetTickCount64 < Deadline) do
   begin
     FForm.Poll;
     Sleep(20);
   end;
-  AssertTrue('the real worker must fill the outline: ' + Memo.Lines.Text,
-    Pos('HelperValue', Memo.Lines.Text) > 0);
-  SymbolRow := -1;
-  for Row := 0 to Memo.Lines.Count - 1 do
-    if (SymbolRow < 0) and (Pos('HelperValue', Memo.Lines[Row]) > 0) then
-      SymbolRow := Row;
-  Memo.SetCaret(SymbolRow, 0);
-  Memo.OnDblClick(Memo);
+  Symbol := FindSymbol;
+  AssertTrue('the real worker must fill the outline: ' + ShownText,
+    Symbol <> nil);
+  Tree.Selected := Symbol.Node;
+  Tree.OnNodeDblClick(Tree, Symbol.Node);
   Editor := TATSynEdit(FindOwnedComponentOfClass(FForm, TATSynEdit));
   AssertTrue('activating the row must reach the declaration, caret at ' +
     IntToStr(Editor.Carets[0].PosY),

@@ -1981,8 +1981,8 @@ begin
     ChildNamed('ProjectMemo').Parent = ChildNamed('ProjectWin'));
   AssertTrue('the outline window lives in the left bar',
     ChildNamed('OutlineWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the outline memo lives inside the outline window',
-    LivesInside(ChildNamed('OutlineMemo'), ChildNamed('OutlineWin')));
+  AssertTrue('the outline tree lives inside the outline window',
+    LivesInside(ChildNamed('OutlineTree'), ChildNamed('OutlineWin')));
   AssertTrue('its splitter starts open',
     ChildNamed('ProjectSplitter').Visible);
   ActiveBefore := FForm.ActiveControl;
@@ -2064,8 +2064,8 @@ begin
     ChildNamed('ProjectMemo').Parent = ChildNamed('ProjectWin'));
   AssertTrue('the project window lives in the left bar',
     ChildNamed('ProjectWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the outline memo lives inside the outline window',
-    LivesInside(ChildNamed('OutlineMemo'), ChildNamed('OutlineWin')));
+  AssertTrue('the outline tree lives inside the outline window',
+    LivesInside(ChildNamed('OutlineTree'), ChildNamed('OutlineWin')));
   AssertTrue('the outline window lives in the left bar',
     ChildNamed('OutlineWin').Parent = ChildNamed('LeftBar'));
   AssertTrue('the search memo lives inside the search window',

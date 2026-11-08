@@ -5,99 +5,33 @@ unit tyfpcode.ui.outlineview;
 interface
 
 uses
-  Classes, SysUtils, tyControls.Memo, tyfpcode.lang.protocol;
+  Classes, SysUtils, tyfpcode.core.treesurface, tyfpcode.lang.protocol;
 
 resourcestring
-  OutlineHeadingFormat = '%d symbols';
   OutlineHeadingEmpty = 'Nothing to show.';
-  OutlineHeadingUnavailable = '';
-
-const
-  OutlineRowIndent = '  ';
 
 type
-  ITyOutlineSurface = interface
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-  end;
-
   TTyOutlineView = class
   private
-    FLines: array of Integer;
-    FRowCount: Integer;
-    FRows: array of string;
-    FSurface: ITyOutlineSurface;
-    function GetLine(AIndex: Integer): Integer;
-    function GetRow(AIndex: Integer): string;
-    procedure AttachSurface(const ASurface: ITyOutlineSurface);
-    procedure Emit(const AText: string; ALine: Integer);
+    FItems: TTyLangItems;
+    FNodeItems: array of Integer;
+    FSurface: ITyTreeSurface;
+    procedure Note(ANode: TTyTreeNodeId; AItem: Integer);
   public
-    constructor Create(AMemo: TTyMemo); overload;
-    constructor Create(const ASurface: ITyOutlineSurface); overload;
+    constructor Create(const ASurface: ITyTreeSurface);
     destructor Destroy; override;
-    function LineForRow(ARow: Integer): Integer;
     procedure Render(const AItems: TTyLangItems);
     procedure RenderUnavailable(const AReason: string);
-    property Lines[AIndex: Integer]: Integer read GetLine;
-    property RowCount: Integer read FRowCount;
-    property Rows[AIndex: Integer]: string read GetRow; default;
+    function TryItemForNode(ANode: TTyTreeNodeId;
+      out AItem: TTyLangItem): Boolean;
   end;
 
 implementation
 
-type
-  TTyMemoOutlineSurface = class(TInterfacedObject, ITyOutlineSurface)
-  private
-    FMemo: TTyMemo;
-  public
-    constructor Create(AMemo: TTyMemo);
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-  end;
-
-constructor TTyMemoOutlineSurface.Create(AMemo: TTyMemo);
+constructor TTyOutlineView.Create(const ASurface: ITyTreeSurface);
 begin
   inherited Create;
-  FMemo := AMemo;
-end;
-
-procedure TTyMemoOutlineSurface.AppendRow(const AText: string);
-begin
-  FMemo.Lines.Add(AText);
-end;
-
-procedure TTyMemoOutlineSurface.BeginUpdate;
-begin
-  FMemo.Lines.BeginUpdate;
-end;
-
-procedure TTyMemoOutlineSurface.Clear;
-begin
-  FMemo.Lines.Clear;
-end;
-
-procedure TTyMemoOutlineSurface.EndUpdate;
-begin
-  FMemo.Lines.EndUpdate;
-end;
-
-constructor TTyOutlineView.Create(AMemo: TTyMemo);
-var
-  Surface: ITyOutlineSurface;
-begin
-  inherited Create;
-  Surface := TTyMemoOutlineSurface.Create(AMemo);
-  AttachSurface(Surface);
-end;
-
-constructor TTyOutlineView.Create(const ASurface: ITyOutlineSurface);
-begin
-  inherited Create;
-  AttachSurface(ASurface);
+  FSurface := ASurface;
 end;
 
 destructor TTyOutlineView.Destroy;
@@ -106,58 +40,70 @@ begin
   inherited Destroy;
 end;
 
-procedure TTyOutlineView.AttachSurface(const ASurface: ITyOutlineSurface);
+function OutlineIcon(const AItem: TTyLangItem; AHasMembers: Boolean): string;
 begin
-  FSurface := ASurface;
-end;
-
-function TTyOutlineView.GetRow(AIndex: Integer): string;
-begin
-  Result := FRows[AIndex];
-end;
-
-function TTyOutlineView.GetLine(AIndex: Integer): Integer;
-begin
-  Result := FLines[AIndex];
-end;
-
-function TTyOutlineView.LineForRow(ARow: Integer): Integer;
-begin
-  Result := 0;
-  if (ARow < 0) or (ARow >= FRowCount) then
-    Exit;
-  Result := FLines[ARow];
-end;
-
-procedure TTyOutlineView.Emit(const AText: string; ALine: Integer);
-begin
-  if FRowCount = Length(FRows) then
+  if SameText(AItem.Detail, 'Type') then
   begin
-    SetLength(FRows, FRowCount + 16);
-    SetLength(FLines, FRowCount + 16);
-  end;
-  FRows[FRowCount] := AText;
-  FLines[FRowCount] := ALine;
-  Inc(FRowCount);
-  FSurface.AppendRow(AText);
+    if AHasMembers then
+      Result := 'box'
+    else
+      Result := 'type';
+  end
+  else if SameText(AItem.Detail, 'Procedure') then
+    Result := 'square-function'
+  else if SameText(AItem.Detail, 'Property') then
+    Result := 'wrench'
+  else if SameText(AItem.Detail, 'Var') or SameText(AItem.Detail, 'Const') then
+    Result := 'variable'
+  else
+    Result := 'circle-dot';
+end;
+
+procedure TTyOutlineView.Note(ANode: TTyTreeNodeId; AItem: Integer);
+begin
+  if ANode >= Length(FNodeItems) then
+    SetLength(FNodeItems, ANode + 1);
+  FNodeItems[ANode] := AItem;
 end;
 
 procedure TTyOutlineView.Render(const AItems: TTyLangItems);
 var
-  Index: Integer;
+  Index, Top: Integer;
+  Stack: array of Integer;
+  Nodes: array of TTyTreeNodeId;
+  Parent, Node: TTyTreeNodeId;
+  HasMembers: Boolean;
 begin
-  FRowCount := 0;
+  FItems := Copy(AItems, 0, Length(AItems));
+  FNodeItems := nil;
   FSurface.BeginUpdate;
   try
     FSurface.Clear;
-    if Length(AItems) = 0 then
+    if Length(FItems) = 0 then
     begin
-      Emit(OutlineHeadingEmpty, 0);
+      Note(FSurface.AddNode(TyNoTreeNode, OutlineHeadingEmpty, '', False), -1);
       Exit;
     end;
-    Emit(Format(OutlineHeadingFormat, [Length(AItems)]), 0);
-    for Index := 0 to High(AItems) do
-      Emit(OutlineRowIndent + AItems[Index].Text, AItems[Index].Line);
+    SetLength(Stack, Length(FItems));
+    SetLength(Nodes, Length(FItems));
+    Top := -1;
+    for Index := 0 to High(FItems) do
+    begin
+      while (Top >= 0) and (FItems[Stack[Top]].Depth >= FItems[Index].Depth) do
+        Dec(Top);
+      if Top >= 0 then
+        Parent := Nodes[Stack[Top]]
+      else
+        Parent := TyNoTreeNode;
+      HasMembers := (Index < High(FItems)) and
+        (FItems[Index + 1].Depth > FItems[Index].Depth);
+      Node := FSurface.AddNode(Parent, FItems[Index].Text,
+        OutlineIcon(FItems[Index], HasMembers), True);
+      Nodes[Index] := Node;
+      Note(Node, Index);
+      Inc(Top);
+      Stack[Top] := Index;
+    end;
   finally
     FSurface.EndUpdate;
   end;
@@ -165,14 +111,25 @@ end;
 
 procedure TTyOutlineView.RenderUnavailable(const AReason: string);
 begin
-  FRowCount := 0;
+  FItems := nil;
+  FNodeItems := nil;
   FSurface.BeginUpdate;
   try
     FSurface.Clear;
-    Emit(OutlineHeadingUnavailable + AReason, 0);
+    Note(FSurface.AddNode(TyNoTreeNode, AReason, 'info', False), -1);
   finally
     FSurface.EndUpdate;
   end;
+end;
+
+function TTyOutlineView.TryItemForNode(ANode: TTyTreeNodeId;
+  out AItem: TTyLangItem): Boolean;
+begin
+  AItem := Default(TTyLangItem);
+  Result := (ANode >= 0) and (ANode < Length(FNodeItems)) and
+    (FNodeItems[ANode] >= 0) and (FNodeItems[ANode] <= High(FItems));
+  if Result then
+    AItem := FItems[FNodeItems[ANode]];
 end;
 
 end.

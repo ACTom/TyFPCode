@@ -5,17 +5,21 @@ unit tyfpcode.ui.outlineframe;
 interface
 
 uses
-  Classes, SysUtils, Forms, tyControls.Memo,
-  tyfpcode.ui.outlineview;
+  Classes, SysUtils, Forms, tyControls.TreeView, tyfpcode.core.treesurface,
+  tyfpcode.lang.protocol, tyfpcode.ui.treesurface, tyfpcode.ui.outlineview;
 
 type
   TTyOutlineFrame = class(TFrame)
-    OutlineMemo: TTyMemo;
+    OutlineTree: TTyTreeView;
   private
+    FSurface: TTyTreeViewSurface;
+    FSurfaceRef: ITyTreeSurface;
     FView: TTyOutlineView;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    function TryItemAt(ANode: PTyTreeNode; out AItem: TTyLangItem): Boolean;
+    property Surface: TTyTreeViewSurface read FSurface;
     property View: TTyOutlineView read FView;
   end;
 
@@ -26,14 +30,25 @@ implementation
 constructor TTyOutlineFrame.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FView := TTyOutlineView.Create(OutlineMemo);
+  FSurface := TTyTreeViewSurface.Create(OutlineTree);
+  FSurfaceRef := FSurface;
+  FView := TTyOutlineView.Create(FSurfaceRef);
 end;
 
 destructor TTyOutlineFrame.Destroy;
 begin
   FView.Free;
   FView := nil;
+  FSurface.Detach;
+  FSurface := nil;
+  FSurfaceRef := nil;
   inherited Destroy;
+end;
+
+function TTyOutlineFrame.TryItemAt(ANode: PTyTreeNode;
+  out AItem: TTyLangItem): Boolean;
+begin
+  Result := FView.TryItemForNode(FSurface.NodeOf(ANode), AItem);
 end;
 
 end.

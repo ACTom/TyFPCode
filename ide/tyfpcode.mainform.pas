@@ -10,7 +10,7 @@ uses
   tyControls.Form, tyControls.Panel, tyControls.Button, tyControls.GlyphButtons,
   tyControls.Menu, tyControls.Edit, tyControls.ComboBox, tyControls.ListBox,
   tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
-  tyControls.ToolWindows, tyControls.ToolWindows.Manager,
+  tyControls.ToolWindows, tyControls.ToolWindows.Manager, tyControls.TreeView,
   tyControls.Icons.Lucide, tyControls.PageControl, tyControls.TabSheet,
   ATSynEdit, ATSynEdit_Carets, ATStringProc,
   tyfpcode.app.controller, tyfpcode.lang.protocol, tyfpcode.app.recovery,
@@ -183,6 +183,7 @@ type
     FLastSearchReport: TTyWorkspaceSearchReport;
     FOutlineFrame: TTyOutlineFrame;
     FOutlineView: TTyOutlineView;
+    FOutlineKey: string;
     FCompletionDismiss: Boolean;
     FCompletionHost: TTyPanel;
     FCompletionList: TTyListBox;
@@ -416,7 +417,8 @@ type
     procedure AfterPackageOpened(const APath: string);
     procedure RefreshProjectExplorer;
     procedure RefreshOutline;
-    procedure HandleOutlineActivate(Sender: TObject);
+    procedure HandleOutlineActivate(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
     procedure HandleProjectActivate(Sender: TObject);
     procedure HandleCompletionKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
@@ -2235,7 +2237,7 @@ begin
   FOutlineFrame.Name := 'OutlineFrame';
   FOutlineFrame.Parent := Surface;
   FOutlineFrame.Align := alClient;
-  FOutlineFrame.OutlineMemo.OnDblClick := @HandleOutlineActivate;
+  FOutlineFrame.OutlineTree.OnNodeDblClick := @HandleOutlineActivate;
 
   FProjectSplitter := TTySplitter.Create(Self);
   FProjectSplitter.Name := 'ProjectSplitter';
@@ -5223,25 +5225,37 @@ end;
 
 procedure TMainForm.RefreshOutline;
 var
-  Reason: string;
+  Reason, Key: string;
+  Available: Boolean;
 begin
   if not Assigned(FOutlineView) then
     Exit;
-  if FController.LanguageAvailable(Reason) then
+  Available := FController.LanguageAvailable(Reason);
+  Key := IntToStr(FController.OutlineRevision) + '|' +
+    BoolToStr(Available, True) + '|' + Reason;
+  if Key = FOutlineKey then
+    Exit;
+  FOutlineKey := Key;
+  if Available then
     FOutlineView.Render(FController.Outline)
   else
     FOutlineView.RenderUnavailable(Reason);
 end;
 
-procedure TMainForm.HandleOutlineActivate(Sender: TObject);
+procedure TMainForm.HandleOutlineActivate(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
 var
-  Line: Integer;
+  Item: TTyLangItem;
+  Column: Integer;
 begin
-  if not Assigned(FOutlineView) then
+  if not Assigned(FOutlineFrame) then
     Exit;
-  Line := FOutlineView.LineForRow(FOutlineFrame.OutlineMemo.CaretLine);
-  if Line > 0 then
-    FController.NavigateTo(Line, 1);
+  if not FOutlineFrame.TryItemAt(Node, Item) or (Item.Line <= 0) then
+    Exit;
+  Column := Item.Column;
+  if Column < 1 then
+    Column := 1;
+  FController.NavigateTo(Item.Line, Column);
 end;
 
 procedure TMainForm.HandleProjectActivate(Sender: TObject);

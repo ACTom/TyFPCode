@@ -264,6 +264,7 @@ type
     FOutline: TTyLangItems;
     FOutlineForPath: string;
     FOutlineForVersion: QWord;
+    FOutlineRevision: QWord;
     FOutputView: TTyOutputView;
     FPendingRename: TTyWorkspaceEdit;
     FPendingRenameName: UnicodeString;
@@ -704,6 +705,7 @@ type
     property LastStopOutcome: TProcessStopOutcome read FLastStopOutcome;
     property Outline: TTyLangItems read FOutline;
     property OutlineForPath: string read FOutlineForPath;
+    property OutlineRevision: QWord read FOutlineRevision;
     property OperationState: TAppOperationState read FOperationState;
     property Project: TTyProject read FProject;
     property StatusText: string read GetStatusText;
@@ -1265,6 +1267,7 @@ begin
     begin
       FOutlineForPath := '';
       SetLength(FOutline, 0);
+      Inc(FOutlineRevision);
     end;
     Exit;
   end;
@@ -1321,6 +1324,7 @@ begin
           lrkOutline:
             begin
               FOutline := AResponse.Items;
+              Inc(FOutlineRevision);
               FeedExplorerFromOutline(AResponse.Items);
             end;
           lrkCompletion:
@@ -1437,6 +1441,7 @@ begin
   FOutlineForPath := APath;
   FOutlineForVersion := AVersion;
   FOutline := Copy(AItems, 0, Length(AItems));
+  Inc(FOutlineRevision);
 end;
 
 procedure TAppController.FeedExplorerFromOutline(
@@ -5986,6 +5991,7 @@ begin
   FreeAndNil(FProject);
   ForgetArtifact;
   SetLength(FOutline, 0);
+  Inc(FOutlineRevision);
   RebuildAnalysisContext;
 end;
 

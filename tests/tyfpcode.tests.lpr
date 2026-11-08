@@ -8,6 +8,8 @@ uses
   Classes, SysUtils, Windows, Process,
   consoletestrunner,
   test_support,
+  test_tree_support,
+  test_mainform_structured,
   test_version,
   test_welcomepage,
   test_lexdata,

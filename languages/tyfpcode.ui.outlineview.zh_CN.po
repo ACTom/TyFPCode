@@ -4,8 +4,3 @@ msgstr "Content-Type: text/plain; charset=UTF-8"
 #: tyfpcode.ui.outlineview.outlineheadingempty
 msgid "Nothing to show."
 msgstr "没有可显示的内容。"
-
-#: tyfpcode.ui.outlineview.outlineheadingformat
-#, object-pascal-format
-msgid "%d symbols"
-msgstr "%d 个符号"

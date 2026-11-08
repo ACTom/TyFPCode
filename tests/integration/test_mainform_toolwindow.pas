@@ -104,7 +104,7 @@ type
     procedure RenameSelectionStaysAddressable;
     procedure ProjectMemoLivesInsideProjectWin;
     procedure ProjectSelectionStaysAddressable;
-    procedure OutlineMemoLivesInsideOutlineWin;
+    procedure OutlineTreeLivesInsideOutlineWin;
     procedure OutlineSelectionStaysAddressable;
     procedure ProblemsFiltersLiveInsideProblemsWin;
     procedure TerminalHeaderLeavesSurface;
@@ -152,7 +152,8 @@ uses
   tyfpcode.core.workspacesearch,
   tyfpcode.core.workspaceedit,
   tyfpcode.ui.layout, tyfpcode.ui.searchview, tyfpcode.ui.renameview,
-  tyfpcode.ui.projectview, tyfpcode.ui.outlineview,
+  tyfpcode.ui.projectview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe,
+  tyControls.TreeView,
   test_controller, test_support, test_mainform_support;
 
 procedure TMainFormToolWindowTests.SetUp;
@@ -2189,43 +2190,40 @@ begin
   end;
 end;
 
-procedure TMainFormToolWindowTests.OutlineMemoLivesInsideOutlineWin;
+procedure TMainFormToolWindowTests.OutlineTreeLivesInsideOutlineWin;
 var
   LeftBar: TTyToolWindowBar;
   OutlineWin: TTyToolWindow;
-  OutlineMemo: TTyMemo;
+  OutlineTree: TControl;
 begin
   LeftBar := ChildNamed('LeftBar') as TTyToolWindowBar;
   OutlineWin := ChildNamed('OutlineWin') as TTyToolWindow;
-  OutlineMemo := ChildNamed('OutlineMemo') as TTyMemo;
-  AssertTrue('outline memo lives inside outline window',
-    LivesInside(OutlineMemo, OutlineWin));
+  OutlineTree := ChildNamed('OutlineTree');
+  AssertTrue('outline tree lives inside outline window',
+    LivesInside(OutlineTree, OutlineWin));
   AssertTrue('outline window lives inside left bar',
     OutlineWin.Parent = LeftBar);
   AssertNull('outline host is gone', FForm.FindComponent('OutlineHost'));
-  AssertTrue('outline memo is a memo', OutlineMemo is TTyMemo);
+  AssertTrue('outline tree is a TyControls tree', OutlineTree is TTyTreeView);
 end;
 
 procedure TMainFormToolWindowTests.OutlineSelectionStaysAddressable;
 var
   OutlineWin: TTyToolWindow;
-  OutlineMemo: TTyMemo;
-  OutlineView: TTyOutlineView;
+  OutlineTree: TTyTreeView;
+  OutlineFrame: TTyOutlineFrame;
 begin
   OutlineWin := ChildNamed('OutlineWin') as TTyToolWindow;
-  OutlineMemo := ChildNamed('OutlineMemo') as TTyMemo;
-  OutlineView := TTyOutlineView.Create(OutlineMemo);
-  try
-    OutlineView.Render(nil);
-    AssertTrue('outline memo stays addressable after render',
-      ChildNamed('OutlineMemo') = OutlineMemo);
-    AssertTrue('outline memo stays in outline window after render',
-      LivesInside(OutlineMemo, OutlineWin));
-    AssertTrue('render writes its heading; ' + OutlineMemo.Lines.Text,
-      Pos(OutlineHeadingEmpty, OutlineMemo.Lines.Text) > 0);
-  finally
-    OutlineView.Free;
-  end;
+  OutlineTree := ChildNamed('OutlineTree') as TTyTreeView;
+  OutlineFrame := ChildNamed('OutlineFrame') as TTyOutlineFrame;
+  OutlineFrame.View.Render(nil);
+  AssertTrue('outline tree stays addressable after render',
+    ChildNamed('OutlineTree') = OutlineTree);
+  AssertTrue('outline tree stays in outline window after render',
+    LivesInside(OutlineTree, OutlineWin));
+  AssertTrue('render shows its empty state',
+    (OutlineTree.Items.Count = 1) and
+    (OutlineTree.Items[0].Text = OutlineHeadingEmpty));
 end;
 
 procedure TMainFormToolWindowTests.ProblemsFiltersLiveInsideProblemsWin;
