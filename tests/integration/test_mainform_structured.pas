@@ -13,7 +13,7 @@ uses
   tyfpcode.core.process, tyfpcode.vcs.registry,
   tyControls.Memo, tyControls.Button, Menus, tyControls.CheckBox,
   tyControls.Popover, tyfpcode.ui.problemsframe, tyfpcode.core.treesurface,
-  tyfpcode.ui.projectsframe, tyfpcode.ui.projectview,
+  tyfpcode.ui.projectsframe, tyfpcode.ui.projectview, tyfpcode.vcs.snapshot,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   test_support, test_mainform_support, test_controller;
 
@@ -89,6 +89,7 @@ type
     procedure TheMenuOffersWhatAppliesToTheNode;
     procedure DoubleClickingAFileOpensIt;
     procedure BuildAllIsOnTheCaptionRow;
+    procedure ANewUntrackedFileAppears;
     procedure OpenOnAPackageOpensItsFile;
     procedure ALoneProjectBesideAGroupIsShown;
   end;
@@ -1030,6 +1031,46 @@ begin
     FForm.Controller.Document.Path));
   AssertEquals('and the package is not loaded twice', 1,
     FForm.Controller.Graph.PackageCount);
+end;
+
+procedure TMainFormStructuredTests.ANewUntrackedFileAppears;
+var
+  Paths: TTyPathStateArray;
+  Diffs: TTyDiffFileArray;
+  Conflicts: TTyConflictStageArray;
+  First, Second: TTyRepositorySnapshot;
+begin
+  SetLength(Paths, 1);
+  Paths[0] := Default(TTyPathState);
+  Paths[0].Path := 'edited.txt';
+  Paths[0].WorkTreeCode := 'M';
+  Paths[0].Unstaged := True;
+  Diffs := nil;
+  Conflicts := nil;
+  First := TTyRepositorySnapshot.Create(FRoot, '', 'abc', 'main', False,
+    'idx-1', 'scan-1', Paths, Diffs, Diffs, 0, 0, '', Conflicts, Now);
+  SetLength(Paths, 2);
+  Paths[1] := Default(TTyPathState);
+  Paths[1].Path := 'fresh.txt';
+  Paths[1].IndexCode := '?';
+  Paths[1].WorkTreeCode := '?';
+  Paths[1].Untracked := True;
+  Second := TTyRepositorySnapshot.Create(FRoot, '', 'abc', 'main', False,
+    'idx-1', 'scan-1', Paths, Diffs, Diffs, 0, 0, '', Conflicts, Now);
+  try
+    FForm.NoteSourceSnapshot(First);
+    FForm.Poll;
+    AssertNotNull('the edited file shows',
+      GroupItem(SourceControlGroupChanges, 'edited.txt'));
+    FForm.NoteSourceSnapshot(Second);
+    FForm.Poll;
+    AssertNotNull('a new untracked file shows although the index did not move',
+      GroupItem(SourceControlGroupChanges, 'fresh.txt'));
+  finally
+    FForm.NoteSourceSnapshot(nil);
+    First.Free;
+    Second.Free;
+  end;
 end;
 
 initialization

@@ -6699,6 +6699,26 @@ begin
   end;
 end;
 
+{$PUSH}{$Q-}{$R-}
+function SnapshotPathsDigest(ASnapshot: TTyRepositorySnapshot): string;
+var
+  Index, Position: Integer;
+  Hash: LongWord;
+  Entry: UTF8String;
+begin
+  Hash := 2166136261;
+  for Index := 0 to High(ASnapshot.Paths) do
+  begin
+    Entry := ASnapshot.Paths[Index].Path + ASnapshot.Paths[Index].IndexCode +
+      ASnapshot.Paths[Index].WorkTreeCode;
+    for Position := 1 to Length(Entry) do
+      Hash := (Hash xor Ord(Entry[Position])) * 16777619;
+    Hash := (Hash xor 10) * 16777619;
+  end;
+  Result := IntToStr(Length(ASnapshot.Paths)) + ':' + IntToHex(Hash, 8);
+end;
+{$POP}
+
 function TMainForm.SourceRevisionKey(
   ASnapshot: TTyRepositorySnapshot): string;
 begin
@@ -6706,7 +6726,8 @@ begin
     Exit('none');
   Result := string(ASnapshot.Branch) + '|' +
     ASnapshot.IndexGeneration + '|' + ASnapshot.ScanGeneration + '|' +
-    IntToStr(ASnapshot.Ahead) + '|' + IntToStr(ASnapshot.Behind);
+    IntToStr(ASnapshot.Ahead) + '|' + IntToStr(ASnapshot.Behind) + '|' +
+    SnapshotPathsDigest(ASnapshot);
 end;
 
 procedure TMainForm.UpdateSourceRefresh;
