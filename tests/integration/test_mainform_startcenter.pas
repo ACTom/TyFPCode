@@ -312,11 +312,8 @@ begin
   AssertEquals('Welcome hides the code views at launch', 0,
     FForm.VisibleEditorCountForTest);
   Memos := CountOwnedComponents(FForm, TTyMemo);
-  AssertEquals('output, recovery, project, outline, ' +
-    'workspace search, rename preview, terminal, tasks, source control, ' +
-    'merge, merge result, template, help, explorer, fpdoc, ' +
-    'reconciliation, design and problems are TyControls memos',
-    17, Memos);
+  AssertEquals('the views still written as text are TyControls memos',
+    ExpectedMemoCount, Memos);
 end;
 
 procedure TMainFormStartCenterTests.TheProjectExplorerIsItsOwnLeftPanel;
