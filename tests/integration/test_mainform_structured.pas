@@ -93,6 +93,9 @@ type
 
 implementation
 
+const
+  StructuredTreeRemovalDeadlineMs = QWord(10000);
+
 procedure TMainFormStructuredTests.SetUp;
 begin
   inherited SetUp;
@@ -126,7 +129,7 @@ begin
   if FRoot <> '' then
   begin
     Removed := RemoveTestTree(FRoot,
-      GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
+      GetTickCount64 + StructuredTreeRemovalDeadlineMs, FailedPath);
     FRoot := '';
     AssertTrue('the structured views test tree is removed: ' + FailedPath,
       Removed);
