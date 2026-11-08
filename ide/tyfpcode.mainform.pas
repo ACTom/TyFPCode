@@ -178,6 +178,7 @@ type
     FOutlineFrame: TTyOutlineFrame;
     FFilesFrame: TTyExplorerFrame;
     FFilesFolder: string;
+    FSeenBuildSteps: QWord;
     FOutlineView: TTyOutlineView;
     FOutlineKey: string;
     FCompletionDismiss: Boolean;
@@ -5475,7 +5476,10 @@ end;
 procedure TMainForm.HandleProjectsBuildAll(Sender: TObject);
 begin
   if FController.BuildAll then
+  begin
+    FSeenBuildSteps := FController.BuildStepsStarted;
     NoteBuildStarted;
+  end;
   RefreshCommandState;
 end;
 
@@ -11424,6 +11428,12 @@ begin
   ApplyLayout;
   RefreshOutline;
   RefreshFilesFolder;
+  if FController.BuildStepsStarted <> FSeenBuildSteps then
+  begin
+    FSeenBuildSteps := FController.BuildStepsStarted;
+    if FController.OperationState = aosBuilding then
+      NoteBuildStarted;
+  end;
   RefreshSplitViews;
   RefreshReconciliation;
   RefreshDesigner;

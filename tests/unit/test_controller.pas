@@ -322,6 +322,7 @@ type
     procedure BuildAllBuildsEveryProject;
     procedure TheStatusNamesActiveAndStartup;
     procedure ALoneProjectIsActiveAndStartup;
+    procedure BuildAllCountsTheStepsItStarts;
     procedure OpeningAGroupMemberActivatesIt;
     procedure ReopeningAGroupAddsNothing;
     procedure AReopenedGroupRetriesAMissingTarget;
@@ -3889,6 +3890,21 @@ begin
   AssertTrue('and opens again',
     FController.OpenPackage(LpkFixturePath('minimal.lpk')));
   AssertEquals('the graph holds it once', 1, FController.Graph.PackageCount);
+end;
+
+procedure TControllerTests.BuildAllCountsTheStepsItStarts;
+var
+  Before: QWord;
+begin
+  WriteGroup;
+  Before := FController.BuildStepsStarted;
+  AssertTrue('Build All starts', FController.BuildAll);
+  AssertEquals('its first step counts', Before + 1,
+    FController.BuildStepsStarted);
+  FinishLastBuild(0);
+  FController.Poll;
+  AssertEquals('so does the second, started on the poll tick', Before + 2,
+    FController.BuildStepsStarted);
 end;
 
 procedure TControllerTests.OpenGroupListsItsTargetsInTheGraph;

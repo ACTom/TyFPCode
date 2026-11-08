@@ -298,6 +298,7 @@ type
     FBuildAllQueue: array of string;
     FBuildAllNext: Integer;
     FBuildAllInFlight: Boolean;
+    FBuildStepsStarted: QWord;
     FTaskDiagnostics: TTyTaskDiagnosticArray;
     FTaskGraph: TTyTaskGraph;
     FTaskRouted: array of Integer;
@@ -572,6 +573,7 @@ type
       AIntent: TBuildIntent): Boolean;
     function BuildAll: Boolean;
     function BuildAllRemaining: Integer;
+    function BuildStepsStarted: QWord;
     function ActiveProjectPath: string;
     function OpenPackage(const APath: string): Boolean;
     function ActiveBuildContext: TTyBuildContext;
@@ -6300,7 +6302,10 @@ begin
   Path := FBuildAllQueue[FBuildAllNext];
   Inc(FBuildAllNext);
   if BuildProject(Path, biBuild) then
-    FBuildAllInFlight := True
+  begin
+    FBuildAllInFlight := True;
+    Inc(FBuildStepsStarted);
+  end
   else
   begin
     FBuildAllQueue := nil;
@@ -6372,6 +6377,11 @@ begin
   end;
   FGraph.ExtractProject(FProject);
   FreeAndNil(FProject);
+end;
+
+function TAppController.BuildStepsStarted: QWord;
+begin
+  Result := FBuildStepsStarted;
 end;
 
 function TAppController.BuildAllRemaining: Integer;
