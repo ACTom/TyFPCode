@@ -89,6 +89,7 @@ type
     procedure TheMenuOffersWhatAppliesToTheNode;
     procedure DoubleClickingAFileOpensIt;
     procedure BuildAllIsOnTheCaptionRow;
+    procedure ALoneProjectBesideAGroupIsShown;
   end;
 
 implementation
@@ -994,6 +995,19 @@ begin
   AssertTrue('it acts', Assigned(TTySpeedButton(Child('ProjectsBuildAllButton')).OnClick));
   AssertTrue('so does Collapse All',
     Assigned((Child('ProjectsCollapseAllButton') as TTySpeedButton).OnClick));
+end;
+
+procedure TMainFormStructuredTests.ALoneProjectBesideAGroupIsShown;
+begin
+  OpenTwoProjectGroup;
+  WriteGroupProject('extra');
+  AssertTrue('a project outside the group opens',
+    FForm.OpenDocument(FRoot + 'extra' + PathDelim + 'extra.lpi'));
+  FForm.Poll;
+  AssertEquals('it is shown, as the active project',
+    'extra.lpi' + ProjectActiveSuffix, ProjectNode('extra.lpi').Text);
+  AssertEquals('and the group''s first project is still loaded', 'app.lpi',
+    ProjectNode('app.lpi').Text);
 end;
 
 initialization

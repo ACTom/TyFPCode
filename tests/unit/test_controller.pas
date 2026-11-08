@@ -322,6 +322,10 @@ type
     procedure BuildAllBuildsEveryProject;
     procedure TheStatusNamesActiveAndStartup;
     procedure ALoneProjectIsActiveAndStartup;
+    procedure OpeningAGroupMemberActivatesIt;
+    procedure ReopeningAGroupAddsNothing;
+    procedure AReopenedGroupRetriesAMissingTarget;
+    procedure OpeningAPackageTwiceAddsItOnce;
     procedure AGroupProjectThatNeedsLclStillBuilds;
     procedure ConstructingTheControllerProbesNoCompiler;
     procedure StatusSaysCheckingUntilDiscoveryFinishes;
@@ -3832,6 +3836,59 @@ begin
   AssertTrue('a project that needs an installed package builds: ' +
     FDialogs.Messages.Text, FController.Build);
   AssertTrue('through lazbuild', Pos('gui.lpi', LastLazBuildArguments) > 0);
+end;
+
+procedure TControllerTests.OpeningAGroupMemberActivatesIt;
+var
+  Tool: string;
+begin
+  WriteGroup;
+  Tool := SourcePath('tool' + PathDelim + 'tool.lpi');
+  AssertTrue('a member opens', FController.OpenProject(Tool));
+  AssertTrue('it becomes active', SameFileName(Tool, FController.ActiveProjectPath));
+  AssertTrue('and startup', SameFileName(Tool, FController.StartupProjectPath));
+  AssertEquals('no project is loaded twice or lost', 2,
+    FController.Graph.ProjectCount);
+  AssertEquals('the first member still loads', '',
+    FController.GroupTargetProblem(SourcePath('app' + PathDelim + 'app.lpi')));
+  AssertTrue('and can still be activated',
+    FController.SetActiveProject(SourcePath('app' + PathDelim + 'app.lpi')));
+end;
+
+procedure TControllerTests.ReopeningAGroupAddsNothing;
+var
+  Group: string;
+begin
+  Group := WriteGroup;
+  AssertTrue('the group opens again', FController.OpenGroup(Group));
+  AssertEquals('one group', 1, FController.Graph.GroupCount);
+  AssertEquals('two projects', 2, FController.Graph.ProjectCount);
+  AssertEquals('one package', 1, FController.Graph.PackageCount);
+end;
+
+procedure TControllerTests.AReopenedGroupRetriesAMissingTarget;
+var
+  Group: string;
+begin
+  Group := WriteGroup;
+  AssertTrue('the target is missing at first',
+    FController.GroupTargetProblem(SourcePath('gone.lpi')) <> '');
+  WriteBytes(SourcePath('gone.lpi'), '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectOptions><General><Title Value="back"/></General>' +
+    '</ProjectOptions></CONFIG>'#10);
+  AssertTrue('the group opens again', FController.OpenGroup(Group));
+  AssertEquals('the target that came back has no problem', '',
+    FController.GroupTargetProblem(SourcePath('gone.lpi')));
+  AssertEquals('and loads', 3, FController.Graph.ProjectCount);
+end;
+
+procedure TControllerTests.OpeningAPackageTwiceAddsItOnce;
+begin
+  AssertTrue('the package opens',
+    FController.OpenPackage(LpkFixturePath('minimal.lpk')));
+  AssertTrue('and opens again',
+    FController.OpenPackage(LpkFixturePath('minimal.lpk')));
+  AssertEquals('the graph holds it once', 1, FController.Graph.PackageCount);
 end;
 
 procedure TControllerTests.OpenGroupListsItsTargetsInTheGraph;

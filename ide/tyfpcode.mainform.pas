@@ -5317,6 +5317,7 @@ function TMainForm.ProjectFacts: TTyProjectGroupFacts;
 var
   Graph: TTyWorkspaceGraph;
   Group, Target, Count: Integer;
+  Listed: Boolean;
 begin
   Result := Default(TTyProjectGroupFacts);
   Graph := FController.Graph;
@@ -5339,6 +5340,20 @@ begin
     SetLength(Result.Targets, 1);
     Result.Targets[0].Path := FController.Project.Path;
     Result.Targets[0].Problem := '';
+  end;
+  if Assigned(FController.Project) and (Graph.GroupCount > 0) then
+  begin
+    Listed := False;
+    for Target := 0 to High(Result.Targets) do
+      Listed := Listed or SameFileName(Result.Targets[Target].Path,
+        FController.Project.Path);
+    if not Listed then
+    begin
+      Count := Length(Result.Targets);
+      SetLength(Result.Targets, Count + 1);
+      Result.Targets[Count].Path := FController.Project.Path;
+      Result.Targets[Count].Problem := '';
+    end;
   end;
   Result.ActivePath := FController.ActiveProjectPath;
   Result.StartupPath := FController.StartupProjectPath;
