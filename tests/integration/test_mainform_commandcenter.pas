@@ -66,7 +66,7 @@ type
     procedure EmptyStructureListsNoFormOrComponentRows;
     procedure FpdocFiltersToOneLayoutRow;
     procedure InvokingLayoutSelectsThePageThroughTheTabPathAndDismisses;
-    procedure SourceCaptionFiltersToOneLayoutRow;
+    procedure MergeCaptionFiltersToOneLayoutRow;
     procedure EmptyQueryListsLayoutRows;
     procedure StagedRunFiltersToOneTestRow;
     procedure InvokingTestRevealsTheOutputPageAndDismisses;
@@ -845,15 +845,15 @@ begin
     ChildNamed('CommandCenterHost').Visible);
 end;
 
-procedure TMainFormCommandCenterTests.SourceCaptionFiltersToOneLayoutRow;
+procedure TMainFormCommandCenterTests.MergeCaptionFiltersToOneLayoutRow;
 var
   List: TTyListBox;
 begin
-  FForm.FilterCommandCenter('source');
+  FForm.FilterCommandCenter('merge');
   List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the source layout matches', 1, List.Items.Count);
+  AssertEquals('only the merge layout matches', 1, List.Items.Count);
   AssertTrue('the layout row survives',
-    Pos('Source', List.Items.Text) > 0);
+    Pos('Merge', List.Items.Text) > 0);
 end;
 
 procedure TMainFormCommandCenterTests.EmptyQueryListsLayoutRows;

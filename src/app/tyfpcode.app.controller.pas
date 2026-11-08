@@ -579,6 +579,10 @@ type
       out AEntry: TTyTaskHistoryEntry): Boolean;
     function CommitStaged(const ASnapshot: TTyRepositorySnapshot;
       const AMessage: UnicodeString; out AError: string): Boolean;
+    function StagePath(const ASnapshot: TTyRepositorySnapshot;
+      const APath: UTF8String; out AError: string): Boolean;
+    function UnstagePath(const ASnapshot: TTyRepositorySnapshot;
+      const APath: UTF8String; out AError: string): Boolean;
     function PullRepository(const ASnapshot: TTyRepositorySnapshot;
       out AError: string): Boolean;
     function ResyncOpenDocuments(AProvider: TTyGitProvider;
@@ -5429,6 +5433,52 @@ begin
     ASnapshot.GitExecutable, FStore);
   try
     Result := Provider.Commit(ASnapshot, AMessage, AError);
+    if not Result then
+      FDialogs.ReportMessage(AError);
+  finally
+    Provider.Free;
+  end;
+end;
+
+function TAppController.StagePath(const ASnapshot: TTyRepositorySnapshot;
+  const APath: UTF8String; out AError: string): Boolean;
+var
+  Provider: TTyGitProvider;
+begin
+  Result := False;
+  if not Assigned(ASnapshot) then
+  begin
+    AError := 'no repository snapshot was supplied';
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  Provider := TTyGitProvider.Create(ASnapshot.Root,
+    ASnapshot.GitExecutable, FStore);
+  try
+    Result := Provider.Stage(ASnapshot, StageFileSelection(APath), AError);
+    if not Result then
+      FDialogs.ReportMessage(AError);
+  finally
+    Provider.Free;
+  end;
+end;
+
+function TAppController.UnstagePath(const ASnapshot: TTyRepositorySnapshot;
+  const APath: UTF8String; out AError: string): Boolean;
+var
+  Provider: TTyGitProvider;
+begin
+  Result := False;
+  if not Assigned(ASnapshot) then
+  begin
+    AError := 'no repository snapshot was supplied';
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  Provider := TTyGitProvider.Create(ASnapshot.Root,
+    ASnapshot.GitExecutable, FStore);
+  try
+    Result := Provider.Unstage(ASnapshot, StageFileSelection(APath), AError);
     if not Result then
       FDialogs.ReportMessage(AError);
   finally

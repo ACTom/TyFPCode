@@ -48,7 +48,7 @@ type
     procedure TemplateHeaderLivesInsideTemplateWin;
     procedure TemplateSelectionFollowsActivePage;
     procedure SourceControlViewLivesInsideSourceControlWin;
-    procedure SourceControlSelectionFollowsActivePage;
+    procedure SourceControlIsNoLongerAPanelPage;
     procedure MergeViewLivesInsideMergeWin;
     procedure MergeSelectionFollowsActivePage;
     procedure DeployControlsLiveInsideDeployWin;
@@ -501,29 +501,27 @@ var
   SourceControlWin: TTyToolWindow;
 begin
   SourceControlWin := ChildNamed('SourceControlWin') as TTyToolWindow;
-  AssertTrue('source control memo lives inside source control window', ChildNamed('SourceControlMemo').Parent = SourceControlWin);
+  AssertTrue('source control changes live inside source control window',
+    LivesInside(ChildNamed('ChangesTree'), SourceControlWin));
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
-procedure TMainFormToolWindowTests.SourceControlSelectionFollowsActivePage;
+procedure TMainFormToolWindowTests.SourceControlIsNoLongerAPanelPage;
 var
   BottomBar: TTyToolWindowBar;
   OutputWin: TTyToolWindow;
   SourceControlWin: TTyToolWindow;
-  SourceControlMemo: TTyMemo;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
   SourceControlWin := ChildNamed('SourceControlWin') as TTyToolWindow;
-  SourceControlMemo := ChildNamed('SourceControlMemo') as TTyMemo;
   BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('source control memo stays in source control window', SourceControlMemo.Parent = SourceControlWin);
-  FForm.StageShelfForTest(LayoutPageSourceControl, False);
-  AssertEquals('active page is sourcecontrol', LayoutPageSourceControl, FForm.ShelfPageForTest);
-  AssertTrue('sourcecontrol selects sourcecontrol window', BottomBar.ActiveWindow = SourceControlWin);
+  FForm.StageShelfForTest('sourcecontrol', False);
+  AssertEquals('a saved source control page falls back to output',
+    LayoutPageOutput, FForm.ShelfPageForTest);
+  AssertTrue('the panel keeps output', BottomBar.ActiveWindow = OutputWin);
+  AssertTrue('source control lives on the left',
+    SourceControlWin.Parent = ChildNamed('LeftBar'));
 end;
 
 procedure TMainFormToolWindowTests.MergeViewLivesInsideMergeWin;

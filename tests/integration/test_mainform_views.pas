@@ -52,6 +52,7 @@ type
       const APayload: string);
     function ShelfHostName(AIndex: Integer): string;
     function ShelfPageId(AIndex: Integer): string;
+    function SourceTreeText: string;
     function VisibleShelfHostCount: Integer;
     function VisibleShelfHostName: string;
     procedure RestoreUserSettings;
@@ -364,8 +365,8 @@ begin
     ChildNamed('TasksRunButton')));
   AssertTrue('the task stop keeps its own caption', Assigned(
     ChildNamed('TasksStopButton')));
-  AssertTrue('the source control transcript is a TyControls memo',
-    ChildNamed('SourceControlMemo') is TTyMemo);
+  AssertTrue('the source control changes are a TyControls tree',
+    ChildNamed('ChangesTree') is TTyTreeView);
   AssertTrue('the merge transcript is a TyControls memo',
     ChildNamed('MergeMemo') is TTyMemo);
   AssertTrue('the merge result is a TyControls memo',
@@ -488,11 +489,9 @@ begin
   FForm.NoteSourceSnapshot(FSnapshot);
   ActiveBefore := FForm.ActiveControl;
   FForm.Poll;
-  SourceText := (ChildNamed('SourceControlMemo') as TTyMemo).Lines.Text;
-  AssertTrue('the polled snapshot reaches the source control memo',
+  SourceText := SourceTreeText;
+  AssertTrue('the polled snapshot reaches the source control tree',
     Pos('edited.txt', SourceText) > 0);
-  AssertTrue('the branch reaches the source control memo',
-    Pos('main', SourceText) > 0);
   TasksText := (ChildNamed('TasksMemo') as TTyMemo).Lines.Text;
   AssertTrue('the tasks memo explains its empty state',
     Pos('No task has run', TasksText) > 0);
@@ -501,7 +500,7 @@ begin
     Pos('No conflict is open', MergeText) > 0);
   FForm.Poll;
   AssertEquals('an idle poll rewrites no source control row', SourceText,
-    (ChildNamed('SourceControlMemo') as TTyMemo).Lines.Text);
+    SourceTreeText);
   AssertEquals('an idle poll rewrites no tasks row', TasksText,
     (ChildNamed('TasksMemo') as TTyMemo).Lines.Text);
   AssertEquals('an idle poll rewrites no merge row', MergeText,
@@ -536,18 +535,18 @@ begin
   AssertTrue('the fixture opens', FForm.OpenDocument(SourcePath));
   ActiveBefore := FForm.ActiveControl;
   FForm.Poll;
-  MemoText := (ChildNamed('SourceControlMemo') as TTyMemo).Lines.Text;
+  MemoText := SourceTreeText;
   AssertTrue('the first tick renders the empty state without waiting',
     Pos('No repository is open', MemoText) > 0);
   Guard := 0;
-  while Pos('main', MemoText) = 0 do
+  while Pos('work.pas', MemoText) = 0 do
   begin
     if Guard >= 400 then
-      Fail('the background refresh never reaches the memo');
+      Fail('the background refresh never reaches the tree');
     Inc(Guard);
     Sleep(20);
     FForm.Poll;
-    MemoText := (ChildNamed('SourceControlMemo') as TTyMemo).Lines.Text;
+    MemoText := SourceTreeText;
   end;
   AssertTrue('the completed refresh lists the worktree file',
     Pos('work.pas', MemoText) > 0);
@@ -1703,15 +1702,25 @@ begin
     1: Result := LayoutPageProblems;
     2: Result := LayoutPageTerminal;
     3: Result := LayoutPageTasks;
-    4: Result := LayoutPageSourceControl;
-    5: Result := LayoutPageMerge;
-    6: Result := LayoutPageDeploy;
-    7: Result := LayoutPageTemplate;
-    8: Result := LayoutPageHelp;
-    9: Result := LayoutPageExplorer;
+    4: Result := LayoutPageMerge;
+    5: Result := LayoutPageDeploy;
+    6: Result := LayoutPageTemplate;
+    7: Result := LayoutPageHelp;
+    8: Result := LayoutPageExplorer;
   else
     Result := LayoutPageFpdoc;
   end;
+end;
+
+function TMainFormViewsTests.SourceTreeText: string;
+var
+  Tree: TTyTreeView;
+  Index: Integer;
+begin
+  Tree := ChildNamed('ChangesTree') as TTyTreeView;
+  Result := '';
+  for Index := 0 to Tree.Items.Count - 1 do
+    Result := Result + Tree.Items[Index].Text + '|';
 end;
 
 function TMainFormViewsTests.VisibleShelfHostCount: Integer;
@@ -1783,8 +1792,10 @@ begin
     ChildNamed('TemplateMemo').Parent = ChildNamed('TemplateWin'));
   AssertNull('the source control host is gone',
     FForm.FindComponent('SourceControlHost'));
-  AssertTrue('the source control memo lives in the source control window',
-    ChildNamed('SourceControlMemo').Parent = ChildNamed('SourceControlWin'));
+  AssertTrue('the source control changes live in the source control window',
+    LivesInside(ChildNamed('ChangesTree'), ChildNamed('SourceControlWin')));
+  AssertTrue('which is on the left',
+    ChildNamed('SourceControlWin').Parent = ChildNamed('LeftBar'));
   AssertNull('the merge host is gone', FForm.FindComponent('MergeHost'));
   AssertTrue('the merge memo lives in the merge window',
     ChildNamed('MergeMemo').Parent = ChildNamed('MergeWin'));
@@ -1824,7 +1835,7 @@ var
   I: Integer;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  for I := 0 to 10 do
+  for I := 0 to 9 do
   begin
     FForm.SelectBottomPageForTest(ShelfPageId(I));
     if I = 0 then
@@ -1861,22 +1872,13 @@ begin
     end
     else if I = 4 then
     begin
-      AssertNull('the source control host is gone',
-        FForm.FindComponent('SourceControlHost'));
-      AssertEquals('selecting source control leaves no old host visible', 0,
-        VisibleShelfHostCount);
-      AssertTrue('selecting source control selects the source control window',
-        BottomBar.ActiveWindow = (ChildNamed('SourceControlWin') as TTyToolWindow));
-    end
-    else if I = 5 then
-    begin
       AssertNull('the merge host is gone', FForm.FindComponent('MergeHost'));
       AssertEquals('selecting merge leaves no old host visible', 0,
         VisibleShelfHostCount);
       AssertTrue('selecting merge selects the merge window',
         BottomBar.ActiveWindow = (ChildNamed('MergeWin') as TTyToolWindow));
     end
-    else if I = 6 then
+    else if I = 5 then
     begin
       AssertNull('the deploy host is gone', FForm.FindComponent('DeployHost'));
       AssertEquals('selecting deploy leaves no old host visible', 0,
@@ -1884,7 +1886,7 @@ begin
       AssertTrue('selecting deploy selects the deploy window',
         BottomBar.ActiveWindow = (ChildNamed('DeployWin') as TTyToolWindow));
     end
-    else if I = 7 then
+    else if I = 6 then
     begin
       AssertNull('the template host is gone', FForm.FindComponent('TemplateHost'));
       AssertEquals('selecting template leaves no old host visible', 0,
@@ -1892,7 +1894,7 @@ begin
       AssertTrue('selecting template selects the template window',
         BottomBar.ActiveWindow = (ChildNamed('TemplateWin') as TTyToolWindow));
     end
-    else if I = 8 then
+    else if I = 7 then
     begin
       AssertNull('the help host is gone', FForm.FindComponent('HelpHost'));
       AssertEquals('selecting help leaves no old host visible', 0,
@@ -1900,7 +1902,7 @@ begin
       AssertTrue('selecting help selects the help window',
         BottomBar.ActiveWindow = (ChildNamed('HelpWin') as TTyToolWindow));
     end
-    else if I = 9 then
+    else if I = 8 then
     begin
       AssertNull('the explorer host is gone', FForm.FindComponent('ExplorerHost'));
       AssertEquals('selecting explorer leaves no old host visible', 0,
@@ -1908,7 +1910,7 @@ begin
       AssertTrue('selecting explorer selects the explorer window',
         BottomBar.ActiveWindow = (ChildNamed('ExplorerWin') as TTyToolWindow));
     end
-    else if I = 10 then
+    else if I = 9 then
     begin
       AssertNull('the fpdoc host is gone', FForm.FindComponent('FpdocHost'));
       AssertEquals('selecting fpdoc leaves no old host visible', 0,

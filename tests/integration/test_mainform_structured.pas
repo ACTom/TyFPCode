@@ -9,6 +9,9 @@ uses
   LCLType, tyControls.TreeView, tyControls.ToolWindows, tyControls.FileSystem,
   tyControls.ShellTreeView, tyControls.GlyphButtons, tyfpcode.app.controller,
   tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe, tyControls.Edit,
+  tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.sourcecontrolview,
+  tyfpcode.core.process, tyfpcode.vcs.registry,
+  tyControls.Memo, tyControls.Button, Menus,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   test_support, test_mainform_support, test_controller;
 
@@ -34,6 +37,13 @@ type
     procedure SearchFor(const ANeedle: string);
     function HitsUnder(const AFileName: string): Integer;
     function HitItem(const APrefix: string): TTyTreeNodeItem;
+    function RunGit(const ADirectory: string;
+      const AArguments: array of string): string;
+    function MakeRepository: string;
+    function Changes: TTySourceControlFrame;
+    function GroupItem(const AGroup, AFile: string): TTyTreeNodeItem;
+    procedure WaitForGroup(const AGroup, AFile: string);
+    procedure StageFromTheMenu(const AFile: string);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -53,6 +63,11 @@ type
     procedure ActivatingAHitNavigates;
     procedure AHitPastTheEndOfAnEditedDocumentStillLands;
     procedure CtrlShiftFFocusesTheQuery;
+    procedure SourceControlIsOnTheLeft;
+    procedure StagingFromTheMenuMovesTheFile;
+    procedure UnstagingFromTheMenuMovesItBack;
+    procedure CommitCommitsWhatIsStaged;
+    procedure CtrlShiftGShowsSourceControl;
   end;
 
 implementation
@@ -254,6 +269,127 @@ begin
       Exit(Tree.Items[Index]);
   Result := nil;
   Fail('a hit starts with ' + APrefix);
+end;
+
+function TMainFormStructuredTests.RunGit(const ADirectory: string;
+  const AArguments: array of string): string;
+var
+  Deadline: QWord;
+  Full: TProcessArguments;
+  I: Integer;
+  Session: TTyProcessTreeSession;
+  Spec: TProcessSpec;
+begin
+  SetLength(Full, Length(AArguments) + 2);
+  Full[0] := '-c';
+  Full[1] := 'core.autocrlf=false';
+  for I := 0 to High(AArguments) do
+    Full[2 + I] := AArguments[I];
+  Spec.Executable := FileSearch(GitDefaultExecutable,
+    SysUtils.GetEnvironmentVariable('PATH'));
+  AssertTrue('git.exe is required for the source control tests',
+    Spec.Executable <> '');
+  Spec.Arguments := Full;
+  Spec.WorkingDirectory := ADirectory;
+  Spec.MaxBufferedBytes := 0;
+  Spec.KeepInputOpen := False;
+  Session := TTyProcessTreeSession.Create;
+  try
+    Session.Start(Spec);
+    Deadline := GetTickCount64 + QWord(15000);
+    while Session.Running do
+    begin
+      Session.Poll;
+      if Session.Running then
+      begin
+        if GetTickCount64 >= Deadline then
+          Fail('git timed out in ' + ADirectory);
+        Sleep(5);
+      end;
+    end;
+    Session.Poll;
+    AssertEquals('git succeeds in ' + ADirectory, 0, Session.ExitCode);
+    Result := Trim(string(Session.StdOutText));
+  finally
+    Session.Free;
+  end;
+end;
+
+function TMainFormStructuredTests.MakeRepository: string;
+begin
+  Result := FRoot + 'repo' + PathDelim;
+  ForceDirectories(Result);
+  WriteTestFile(Result + 'a.txt', 'one'#10);
+  WriteTestFile(Result + 'b.txt', 'two'#10);
+  RunGit(Result, ['init', '-b', 'main']);
+  RunGit(Result, ['config', 'user.email', 'tyfpcode@example.invalid']);
+  RunGit(Result, ['config', 'user.name', 'TyFPCode Fixture']);
+  RunGit(Result, ['config', 'commit.gpgsign', 'false']);
+  RunGit(Result, ['config', 'core.autocrlf', 'false']);
+  RunGit(Result, ['add', '-A']);
+  RunGit(Result, ['commit', '-m', 'baseline']);
+  WriteTestFile(Result + 'a.txt', 'one changed'#10);
+  WriteTestFile(Result + 'c.txt', 'new'#10);
+  AssertTrue('a file in the repository opens',
+    FForm.OpenDocument(Result + 'b.txt'));
+end;
+
+function TMainFormStructuredTests.Changes: TTySourceControlFrame;
+begin
+  Result := Child('SourceControlFrame') as TTySourceControlFrame;
+end;
+
+function TMainFormStructuredTests.GroupItem(const AGroup,
+  AFile: string): TTyTreeNodeItem;
+var
+  Tree: TTyTreeView;
+  Index, Entry: Integer;
+begin
+  Result := nil;
+  Tree := Changes.ChangesTree;
+  for Index := 0 to Tree.Items.Count - 1 do
+    if (Tree.Items[Index].Parent = nil) and
+      (Tree.Items[Index].Text = AGroup) then
+      for Entry := 0 to Tree.Items[Index].Count - 1 do
+        if Pos(AFile + '  ', Tree.Items[Index].Items(Entry).Text) = 1 then
+          Exit(Tree.Items[Index].Items(Entry));
+end;
+
+procedure TMainFormStructuredTests.WaitForGroup(const AGroup, AFile: string);
+var
+  Deadline: QWord;
+
+  function ChangesText: string;
+  var
+    Index: Integer;
+  begin
+    Result := '';
+    for Index := 0 to Changes.ChangesTree.Items.Count - 1 do
+      Result := Result + Changes.ChangesTree.Items[Index].Text + '|';
+  end;
+
+begin
+  Deadline := GetTickCount64 + 20000;
+  while (GroupItem(AGroup, AFile) = nil) and (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Sleep(20);
+  end;
+  AssertNotNull(AFile + ' shows under ' + AGroup + ': ' + ChangesText,
+    GroupItem(AGroup, AFile));
+end;
+
+procedure TMainFormStructuredTests.StageFromTheMenu(const AFile: string);
+var
+  Item: TTyTreeNodeItem;
+begin
+  WaitForGroup(SourceControlGroupChanges, AFile);
+  Item := GroupItem(SourceControlGroupChanges, AFile);
+  Changes.ChangesTree.Selected := Item.Node;
+  Changes.ChangesMenu.OnPopup(Changes.ChangesMenu);
+  AssertTrue('an unstaged file offers Stage', Changes.StageItem.Visible);
+  AssertFalse('and not Unstage', Changes.UnstageItem.Visible);
+  Changes.StageItem.Click;
 end;
 
 procedure TMainFormStructuredTests.OutlineIsATree;
@@ -485,6 +621,78 @@ begin
   AssertTrue('on Search', LeftBar.ActiveWindow = Child('SearchWin'));
   AssertEquals('the one-line selection becomes the query', 'Foo',
     Search.QueryEdit.Text);
+end;
+
+procedure TMainFormStructuredTests.SourceControlIsOnTheLeft;
+begin
+  AssertTrue('Source Control is on the left',
+    TControl(Child('SourceControlWin')).Parent = Child('LeftBar'));
+  AssertTrue('its changes are a tree', Child('ChangesTree') is TTyTreeView);
+  AssertTrue('with a message box', Child('MessageMemo') is TTyMemo);
+  AssertTrue('and a commit button', Child('CommitButton') is TTyButton);
+  AssertTrue('all in the window',
+    LivesInside(Child('ChangesTree'), Child('SourceControlWin')));
+  AssertNull('no source control memo is left',
+    FindOwnedComponent(FForm, 'SourceControlMemo'));
+end;
+
+procedure TMainFormStructuredTests.StagingFromTheMenuMovesTheFile;
+var
+  Repo: string;
+begin
+  Repo := MakeRepository;
+  WaitForGroup(SourceControlGroupChanges, 'c.txt');
+  StageFromTheMenu('a.txt');
+  AssertEquals('git has it staged', 'a.txt',
+    RunGit(Repo, ['diff', '--cached', '--name-only']));
+  WaitForGroup(SourceControlGroupStaged, 'a.txt');
+end;
+
+procedure TMainFormStructuredTests.UnstagingFromTheMenuMovesItBack;
+var
+  Repo: string;
+  Item: TTyTreeNodeItem;
+begin
+  Repo := MakeRepository;
+  StageFromTheMenu('a.txt');
+  WaitForGroup(SourceControlGroupStaged, 'a.txt');
+  Item := GroupItem(SourceControlGroupStaged, 'a.txt');
+  Changes.ChangesTree.Selected := Item.Node;
+  Changes.ChangesMenu.OnPopup(Changes.ChangesMenu);
+  AssertTrue('a staged file offers Unstage', Changes.UnstageItem.Visible);
+  AssertFalse('and not Stage', Changes.StageItem.Visible);
+  Changes.UnstageItem.Click;
+  AssertEquals('git has nothing staged', '',
+    RunGit(Repo, ['diff', '--cached', '--name-only']));
+end;
+
+procedure TMainFormStructuredTests.CommitCommitsWhatIsStaged;
+var
+  Repo: string;
+begin
+  Repo := MakeRepository;
+  StageFromTheMenu('a.txt');
+  WaitForGroup(SourceControlGroupStaged, 'a.txt');
+  Changes.MessageMemo.Text := 'tree commit';
+  Changes.CommitButton.Click;
+  AssertEquals('the commit carries the message', 'tree commit',
+    RunGit(Repo, ['log', '-1', '--format=%s']));
+  AssertEquals('and what was staged', 'a.txt',
+    RunGit(Repo, ['show', '--name-only', '--format=', 'HEAD']));
+  AssertEquals('the message box is cleared', '',
+    Trim(Changes.MessageMemo.Text));
+end;
+
+procedure TMainFormStructuredTests.CtrlShiftGShowsSourceControl;
+var
+  LeftBar: TTyToolWindowBar;
+begin
+  LeftBar := Child('LeftBar') as TTyToolWindowBar;
+  LeftBar.Collapsed := True;
+  Press(VK_G, [ssCtrl, ssShift]);
+  AssertFalse('the side bar opens', LeftBar.Collapsed);
+  AssertTrue('on Source Control',
+    LeftBar.ActiveWindow = Child('SourceControlWin'));
 end;
 
 initialization

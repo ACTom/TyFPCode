@@ -1,0 +1,26 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: tyfpcode.ui.sourcecontrolview.sourcecontrolgroupchanges
+msgid "Changes"
+msgstr ""
+
+#: tyfpcode.ui.sourcecontrolview.sourcecontrolgroupmerge
+msgid "Merge Changes"
+msgstr ""
+
+#: tyfpcode.ui.sourcecontrolview.sourcecontrolgroupstaged
+msgid "Staged Changes"
+msgstr ""
+
+#: tyfpcode.ui.sourcecontrolview.sourcecontrolheadingempty
+msgid "No repository is open."
+msgstr ""
+
+#: tyfpcode.ui.sourcecontrolview.sourcecontrollineselectionrefusedprefix
+msgid "line selection stages only additive hunks, stage the whole hunk instead: "
+msgstr ""
+
+#: tyfpcode.ui.sourcecontrolview.sourcecontrolnochanges
+msgid "There are no changes."
+msgstr ""

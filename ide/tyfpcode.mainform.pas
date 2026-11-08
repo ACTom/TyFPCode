@@ -45,6 +45,7 @@ uses
   tyfpcode.app.breadcrumb,
   tyfpcode.ui.helpview,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
+  tyfpcode.ui.sourcecontrolframe,
   tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
   tyfpcode.ui.renameview, tyfpcode.ui.searchview,
@@ -220,7 +221,7 @@ type
     FTasksStopButton: TTyButton;
     FTasksView: TTyTasksView;
     FTasksKey: string;
-    FSourceControlMemo: TTyMemo;
+    FSourceControlFrame: TTySourceControlFrame;
     FSourceControlView: TTySourceControlView;
     FSourceSnapshot: TTyRepositorySnapshot;
     FSourceKey: string;
@@ -579,6 +580,13 @@ type
     procedure HandleExportCommitClick(Sender: TObject);
     procedure RefreshTasks;
     procedure RefreshSourceControl;
+    function CurrentSourceSnapshot: TTyRepositorySnapshot;
+    procedure RequestSourceRefresh;
+    procedure HandleSourceControlOpen(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure HandleSourceControlStage(Sender: TObject);
+    procedure HandleSourceControlUnstage(Sender: TObject);
+    procedure HandleSourceControlCommit(Sender: TObject);
     procedure RefreshMerge;
     function TemplateRevisionKey: string;
     function HelpRevisionKey: string;
@@ -1367,7 +1375,6 @@ begin
   FTerminalView := nil;
   FTasksView.Free;
   FTasksView := nil;
-  FSourceControlView.Free;
   FSourceControlView := nil;
   FSourceRefresh.Free;
   FSourceRefresh := nil;
@@ -1676,9 +1683,6 @@ begin
   if Assigned(FBottomBar) and Assigned(FTasksWin) then
     if (FLayout.ActivePage = LayoutPageTasks) and not BottomHidden then
       FBottomBar.ActiveWindow := FTasksWin;
-  if Assigned(FBottomBar) and Assigned(FSourceControlWin) then
-    if (FLayout.ActivePage = LayoutPageSourceControl) and not BottomHidden then
-      FBottomBar.ActiveWindow := FSourceControlWin;
   if Assigned(FBottomBar) and Assigned(FMergeWin) then
     if (FLayout.ActivePage = LayoutPageMerge) and not BottomHidden then
       FBottomBar.ActiveWindow := FMergeWin;
@@ -1711,8 +1715,6 @@ begin
     Exit(FTerminalWin);
   if APageId = LayoutPageTasks then
     Exit(FTasksWin);
-  if APageId = LayoutPageSourceControl then
-    Exit(FSourceControlWin);
   if APageId = LayoutPageMerge then
     Exit(FMergeWin);
   if APageId = LayoutPageDeploy then
@@ -1753,8 +1755,6 @@ begin
     Exit(LayoutPageTerminal);
   if AWindow = FTasksWin then
     Exit(LayoutPageTasks);
-  if AWindow = FSourceControlWin then
-    Exit(LayoutPageSourceControl);
   if AWindow = FMergeWin then
     Exit(LayoutPageMerge);
   if AWindow = FDeployWin then
@@ -2061,15 +2061,14 @@ begin
   FTasksMemo.ScrollBars := ssAutoBoth;
 
 
-  FSourceControlMemo := TTyMemo.Create(Self);
-  FSourceControlMemo.Name := 'SourceControlMemo';
-  FSourceControlMemo.Parent := Surface;
-  FSourceControlMemo.Align := alClient;
-  FSourceControlMemo.Font.Name := 'Consolas';
-  FSourceControlMemo.Font.Size := 10;
-  FSourceControlMemo.ReadOnly := True;
-  FSourceControlMemo.WordWrap := False;
-  FSourceControlMemo.ScrollBars := ssAutoBoth;
+  FSourceControlFrame := TTySourceControlFrame.Create(Self);
+  FSourceControlFrame.Name := 'SourceControlFrame';
+  FSourceControlFrame.Parent := Surface;
+  FSourceControlFrame.Align := alClient;
+  FSourceControlFrame.ChangesTree.OnNodeDblClick := @HandleSourceControlOpen;
+  FSourceControlFrame.StageItem.OnClick := @HandleSourceControlStage;
+  FSourceControlFrame.UnstageItem.OnClick := @HandleSourceControlUnstage;
+  FSourceControlFrame.CommitButton.OnClick := @HandleSourceControlCommit;
 
 
   FMergeResultMemo := TTyMemo.Create(Self);
@@ -2770,7 +2769,7 @@ begin
   FTasksView := TTyTasksView.Create(FTasksMemo);
   FTasksView.Render([]);
   FTasksKey := TasksRevisionKey;
-  FSourceControlView := TTySourceControlView.Create(FSourceControlMemo);
+  FSourceControlView := FSourceControlFrame.View;
   FSourceControlView.Render(nil);
   FSourceKey := SourceRevisionKey(nil);
   FTemplateView := TTyTemplateView.Create(FTemplateMemo);
@@ -2966,6 +2965,13 @@ begin
   Placeholder.Caption := '';
   Placeholder.Parent := FSearchWin;
   Placeholder.Align := alClient;
+  FSourceControlWin := TTyToolWindow.Create(Self);
+  FSourceControlWin.Name := 'SourceControlWin';
+  FSourceControlWin.Caption := 'Source Control';
+  FSourceControlWin.ImageName := 'git-branch';
+  FSourceControlWin.Parent := FLeftBar;
+  FSourceControlFrame.Parent := FSourceControlWin;
+  FSourceControlFrame.Align := alClient;
   FOutputWin := TTyToolWindow.Create(Self);
   FOutputWin.Name := 'OutputWin';
   FOutputWin.Caption := 'Output';
@@ -3072,15 +3078,6 @@ begin
   Placeholder := TTyPanel.Create(Self);
   Placeholder.Caption := '';
   Placeholder.Parent := FTemplateWin;
-  Placeholder.Align := alClient;
-  FSourceControlWin := TTyToolWindow.Create(Self);
-  FSourceControlWin.Name := 'SourceControlWin';
-  FSourceControlWin.Caption := 'Source Control';
-  FSourceControlWin.ImageName := 'git-branch';
-  FSourceControlWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FSourceControlWin;
   Placeholder.Align := alClient;
   FMergeWin := TTyToolWindow.Create(Self);
   FMergeWin.Name := 'MergeWin';
@@ -3204,11 +3201,6 @@ begin
   FTemplateMemo.Parent := FTemplateWin;
   FTemplateMemo.Align := alClient;
   FTemplateMemo.BringToFront;
-  while FSourceControlWin.ControlCount > 0 do
-    FSourceControlWin.Controls[0].Free;
-  FSourceControlMemo.Parent := FSourceControlWin;
-  FSourceControlMemo.Align := alClient;
-  FSourceControlMemo.BringToFront;
   while FMergeWin.ControlCount > 0 do
     FMergeWin.Controls[0].Free;
   FMergeMemo.Parent := FMergeWin;
@@ -3622,7 +3614,7 @@ begin
       DesignerNames.Free;
     end;
   end;
-  SetLength(LayoutPages, 11);
+  SetLength(LayoutPages, 10);
   LayoutPages[0].Caption := 'Output';
   LayoutPages[0].PageId := LayoutPageOutput;
   LayoutPages[1].Caption := 'Problems';
@@ -3631,20 +3623,18 @@ begin
   LayoutPages[2].PageId := LayoutPageTerminal;
   LayoutPages[3].Caption := 'Tasks';
   LayoutPages[3].PageId := LayoutPageTasks;
-  LayoutPages[4].Caption := 'Source';
-  LayoutPages[4].PageId := LayoutPageSourceControl;
-  LayoutPages[5].Caption := 'Merge';
-  LayoutPages[5].PageId := LayoutPageMerge;
-  LayoutPages[6].Caption := 'Deploy';
-  LayoutPages[6].PageId := LayoutPageDeploy;
-  LayoutPages[7].Caption := 'Template';
-  LayoutPages[7].PageId := LayoutPageTemplate;
-  LayoutPages[8].Caption := 'Help';
-  LayoutPages[8].PageId := LayoutPageHelp;
-  LayoutPages[9].Caption := 'Explorer';
-  LayoutPages[9].PageId := LayoutPageExplorer;
-  LayoutPages[10].Caption := 'Fpdoc';
-  LayoutPages[10].PageId := LayoutPageFpdoc;
+  LayoutPages[4].Caption := 'Merge';
+  LayoutPages[4].PageId := LayoutPageMerge;
+  LayoutPages[5].Caption := 'Deploy';
+  LayoutPages[5].PageId := LayoutPageDeploy;
+  LayoutPages[6].Caption := 'Template';
+  LayoutPages[6].PageId := LayoutPageTemplate;
+  LayoutPages[7].Caption := 'Help';
+  LayoutPages[7].PageId := LayoutPageHelp;
+  LayoutPages[8].Caption := 'Explorer';
+  LayoutPages[8].PageId := LayoutPageExplorer;
+  LayoutPages[9].Caption := 'Fpdoc';
+  LayoutPages[9].PageId := LayoutPageFpdoc;
   SetLength(TestRuns, 0);
   if Assigned(FTestView) then
     for I := 0 to FTestView.EntryCount - 1 do
@@ -5151,6 +5141,12 @@ begin
   begin
     Key := 0;
     RevealSearch;
+    Exit;
+  end;
+  if (Key = VK_G) and (Shift = [ssCtrl, ssShift]) then
+  begin
+    Key := 0;
+    RevealSideWindow(FSourceControlWin, FSourceControlFrame.MessageMemo);
     Exit;
   end;
   if (Key = VK_E) and (Shift = [ssCtrl, ssShift]) then
@@ -6939,6 +6935,78 @@ begin
   FTasksView.Render(Runs, Trusted, LastFound, Last);
 end;
 
+function TMainForm.CurrentSourceSnapshot: TTyRepositorySnapshot;
+begin
+  if Assigned(FSourceSnapshot) then
+    Result := FSourceSnapshot
+  else if Assigned(FSourceRefresh) then
+    Result := FSourceRefresh.Snapshot
+  else
+    Result := nil;
+end;
+
+procedure TMainForm.RequestSourceRefresh;
+begin
+  FSourceRefreshDoneTick := 0;
+  if Assigned(FSourceRefresh) and (FSourceRefresh.Phase <> srpRunning) then
+    FSourceRefresh.Start;
+end;
+
+procedure TMainForm.HandleSourceControlOpen(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+var
+  Path: string;
+  Staged: Boolean;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  Snapshot := CurrentSourceSnapshot;
+  if not Assigned(Snapshot) or
+    not FSourceControlFrame.TryPathAt(Node, Path, Staged) then
+    Exit;
+  Path := IncludeTrailingPathDelimiter(Snapshot.Root) +
+    StringReplace(Path, '/', PathDelim, [rfReplaceAll]);
+  if FileExists(Path) then
+    OpenDocument(Path);
+end;
+
+procedure TMainForm.HandleSourceControlStage(Sender: TObject);
+var
+  Path, ErrorText: string;
+  Staged: Boolean;
+begin
+  if not FSourceControlFrame.TrySelected(Path, Staged) or Staged then
+    Exit;
+  if FController.StagePath(CurrentSourceSnapshot, UTF8String(Path),
+    ErrorText) then
+    RequestSourceRefresh;
+end;
+
+procedure TMainForm.HandleSourceControlUnstage(Sender: TObject);
+var
+  Path, ErrorText: string;
+  Staged: Boolean;
+begin
+  if not FSourceControlFrame.TrySelected(Path, Staged) or not Staged then
+    Exit;
+  if FController.UnstagePath(CurrentSourceSnapshot, UTF8String(Path),
+    ErrorText) then
+    RequestSourceRefresh;
+end;
+
+procedure TMainForm.HandleSourceControlCommit(Sender: TObject);
+var
+  ErrorText: string;
+begin
+  if Trim(FSourceControlFrame.MessageMemo.Text) = '' then
+    Exit;
+  if FController.CommitStaged(CurrentSourceSnapshot,
+    UnicodeString(FSourceControlFrame.MessageMemo.Text), ErrorText) then
+  begin
+    FSourceControlFrame.MessageMemo.Clear;
+    RequestSourceRefresh;
+  end;
+end;
+
 procedure TMainForm.RefreshSourceControl;
 var
   Key: string;
@@ -6946,16 +7014,9 @@ var
 begin
   if not Assigned(FSourceControlView) then
     Exit;
-  if Assigned(FSourceSnapshot) then
-    Snapshot := FSourceSnapshot
-  else
-  begin
+  if not Assigned(FSourceSnapshot) then
     UpdateSourceRefresh;
-    if Assigned(FSourceRefresh) then
-      Snapshot := FSourceRefresh.Snapshot
-    else
-      Snapshot := nil;
-  end;
+  Snapshot := CurrentSourceSnapshot;
   Key := SourceRevisionKey(Snapshot);
   if Key = FSourceKey then
     Exit;
