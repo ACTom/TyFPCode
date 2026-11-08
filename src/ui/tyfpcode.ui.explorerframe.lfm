@@ -1,0 +1,31 @@
+object TyExplorerFrame: TTyExplorerFrame
+  Left = 0
+  Height = 240
+  Top = 0
+  Width = 280
+  ClientHeight = 240
+  ClientWidth = 280
+  TabOrder = 0
+  object FilesEmptyLabel: TTyLabel
+    Left = 8
+    Height = 40
+    Top = 8
+    Width = 264
+    Align = alTop
+    BorderSpacing.Around = 8
+    Caption = 'Open a file or a project to browse its folder.'
+    WordWrap = True
+  end
+  object FilesTree: TTyShellTreeView
+    Left = 0
+    Height = 184
+    Top = 56
+    Width = 280
+    Align = alClient
+    FileSortType = fstFoldersFirst
+    ObjectTypes = [fotFolders, fotFiles]
+    TabOrder = 0
+    ToggleOnDblClick = False
+    Visible = False
+  end
+end

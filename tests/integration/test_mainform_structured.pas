@@ -6,7 +6,9 @@ interface
 
 uses
   Classes, SysUtils, Controls, fpcunit, testregistry, ATSynEdit,
-  tyControls.TreeView, tyControls.ToolWindows, tyfpcode.app.controller,
+  LCLType, tyControls.TreeView, tyControls.ToolWindows, tyControls.FileSystem,
+  tyControls.ShellTreeView, tyControls.GlyphButtons, tyfpcode.app.controller,
+  tyfpcode.ui.explorerframe,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   test_support, test_mainform_support, test_controller;
 
@@ -23,6 +25,10 @@ type
     function Editor: TATSynEdit;
     function OpenWithOutline: string;
     function TreeItem(ATree: TTyTreeView; const AText: string): TTyTreeNodeItem;
+    function MakeWorkspace: string;
+    function Files: TTyExplorerFrame;
+    function RootChildren: string;
+    procedure Press(AKey: Word; AShift: TShiftState);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -30,6 +36,12 @@ type
     procedure OutlineIsATree;
     procedure DoubleClickingAnOutlineNodeMovesTheCaret;
     procedure APollKeepsTheOutlineSelection;
+    procedure ExplorerShowsTheWorkspaceFolder;
+    procedure VersionControlFoldersAreHidden;
+    procedure OpeningFromExplorerPinsTheTab;
+    procedure CtrlShiftEShowsExplorer;
+    procedure ExplorerWithoutAFolderShowsNoDrives;
+    procedure ExplorerHasARefreshAction;
   end;
 
 implementation
@@ -130,6 +142,50 @@ begin
   Fail('the tree ' + ATree.Name + ' shows ' + AText);
 end;
 
+function TMainFormStructuredTests.MakeWorkspace: string;
+begin
+  Result := FRoot + 'ws' + PathDelim;
+  ForceDirectories(Result);
+  WriteTestFile(Result + 'a.pas', 'unit a;'#13#10'end.'#13#10);
+  ForceDirectories(Result + 'sub');
+  WriteTestFile(Result + 'sub' + PathDelim + 'b.pas',
+    'unit b;'#13#10'end.'#13#10);
+  ForceDirectories(Result + '.git');
+  WriteTestFile(Result + '.git' + PathDelim + 'config', '[core]'#13#10);
+  AssertTrue('a file in the folder opens',
+    FForm.OpenDocument(Result + 'a.pas'));
+  FForm.Poll;
+end;
+
+function TMainFormStructuredTests.Files: TTyExplorerFrame;
+begin
+  Result := Child('FilesFrame') as TTyExplorerFrame;
+end;
+
+function TMainFormStructuredTests.RootChildren: string;
+var
+  Tree: TTyShellTreeView;
+  Node: PTyTreeNode;
+begin
+  Tree := Files.FilesTree;
+  Result := '';
+  Node := Tree.GetFirstChild(Tree.GetFirst);
+  while Node <> nil do
+  begin
+    Result := Result + Tree.NodeText[Node] + '|';
+    Node := Tree.GetNextSibling(Node);
+  end;
+end;
+
+procedure TMainFormStructuredTests.Press(AKey: Word; AShift: TShiftState);
+var
+  Key: Word;
+begin
+  Key := AKey;
+  FForm.OnKeyDown(FForm, Key, AShift);
+  AssertEquals('the shortcut is consumed', 0, Key);
+end;
+
 procedure TMainFormStructuredTests.OutlineIsATree;
 var
   Tree: TComponent;
@@ -172,6 +228,106 @@ begin
   AssertTrue('an unchanged outline is not rebuilt under the selection',
     (Tree.Selected <> nil) and (Tree.NodeItem[Tree.Selected] <> nil) and
     (Tree.NodeItem[Tree.Selected].Text = 'Poll'));
+end;
+
+procedure TMainFormStructuredTests.ExplorerShowsTheWorkspaceFolder;
+var
+  Folder: string;
+  Win: TTyToolWindow;
+begin
+  Folder := MakeWorkspace;
+  Win := Child('FilesWin') as TTyToolWindow;
+  AssertEquals('the window is called Explorer', 'Explorer', Win.Caption);
+  AssertEquals('with the files icon', 'files', Win.ImageName);
+  AssertTrue('it is on the left', Win.Parent = Child('LeftBar'));
+  AssertTrue('the explorer frame lives in it', LivesInside(Files, Win));
+  AssertTrue('its root is the workspace folder: ' + Files.FilesTree.Root,
+    SameFileName(ExcludeTrailingPathDelimiter(Folder), Files.FilesTree.Root));
+  AssertTrue('the tree is shown', Files.FilesTree.Visible);
+  AssertTrue('the root lists the file: ' + RootChildren,
+    Pos('a.pas|', RootChildren) > 0);
+  AssertTrue('and the folder: ' + RootChildren, Pos('sub|', RootChildren) > 0);
+end;
+
+procedure TMainFormStructuredTests.VersionControlFoldersAreHidden;
+const
+  VersionControlFolders: array[0..2] of string = ('.git', '.svn', '.hg');
+var
+  Entry: TTyFsEntry;
+  CanAdd: Boolean;
+  Name: string;
+begin
+  MakeWorkspace;
+  AssertTrue('the tree vetoes entries', Assigned(Files.FilesTree.OnAddItem));
+  for Name in VersionControlFolders do
+  begin
+    Entry := Default(TTyFsEntry);
+    Entry.Name := Name;
+    Entry.IsDir := True;
+    CanAdd := True;
+    Files.FilesTree.OnAddItem(Files.FilesTree, FRoot, Entry, CanAdd);
+    AssertFalse(Name + ' is refused', CanAdd);
+  end;
+  Entry := Default(TTyFsEntry);
+  Entry.Name := 'sub';
+  Entry.IsDir := True;
+  CanAdd := True;
+  Files.FilesTree.OnAddItem(Files.FilesTree, FRoot, Entry, CanAdd);
+  AssertTrue('an ordinary folder is accepted', CanAdd);
+  AssertEquals('the workspace root never lists .git: ' + RootChildren, 0,
+    Pos('.git|', RootChildren));
+end;
+
+procedure TMainFormStructuredTests.OpeningFromExplorerPinsTheTab;
+var
+  Folder, Target: string;
+  Index: Integer;
+begin
+  Folder := MakeWorkspace;
+  Target := Folder + 'sub' + PathDelim + 'b.pas';
+  AssertTrue('the file can be selected in the tree',
+    Files.FilesTree.SelectPath(Target));
+  Files.OpenSelectedForTest;
+  FForm.Poll;
+  Index := FForm.EditorTabs.IndexOfPath(Target);
+  AssertTrue('opening from Explorer gives a tab', Index >= 0);
+  AssertFalse('a pinned one, not a preview', FForm.EditorTabs[Index].Preview);
+  AssertTrue('and its Document is active',
+    SameFileName(Target, FForm.Controller.Document.Path));
+end;
+
+procedure TMainFormStructuredTests.CtrlShiftEShowsExplorer;
+var
+  LeftBar: TTyToolWindowBar;
+begin
+  LeftBar := Child('LeftBar') as TTyToolWindowBar;
+  LeftBar.ActiveWindow := Child('OutlineWin') as TTyToolWindow;
+  LeftBar.Collapsed := True;
+  Press(VK_E, [ssCtrl, ssShift]);
+  AssertFalse('the side bar opens', LeftBar.Collapsed);
+  AssertTrue('on Explorer', LeftBar.ActiveWindow = Child('FilesWin'));
+end;
+
+procedure TMainFormStructuredTests.ExplorerWithoutAFolderShowsNoDrives;
+begin
+  AssertFalse('no folder, no tree of drives', Files.FilesTree.Visible);
+  AssertTrue('a hint says what to do instead',
+    (Child('FilesEmptyLabel') as TControl).Visible);
+end;
+
+procedure TMainFormStructuredTests.ExplorerHasARefreshAction;
+var
+  Button: TComponent;
+begin
+  Button := Child('ExplorerRefreshButton');
+  AssertTrue('the refresh action is a button', Button is TTySpeedButton);
+  AssertTrue('on Explorer''s caption row',
+    LivesInside(Button, Child('FilesWin')));
+  MakeWorkspace;
+  WriteTestFile(FRoot + 'ws' + PathDelim + 'c.pas', 'unit c;'#13#10'end.'#13#10);
+  TTySpeedButton(Button).Click;
+  AssertTrue('a refresh shows a new file: ' + RootChildren,
+    Pos('c.pas|', RootChildren) > 0);
 end;
 
 initialization

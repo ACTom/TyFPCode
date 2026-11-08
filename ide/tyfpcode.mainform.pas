@@ -44,7 +44,8 @@ uses
   tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
   tyfpcode.ui.helpview,
-  tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.projectview,
+  tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe,
+  tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
   tyfpcode.ui.renameview, tyfpcode.ui.searchview,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
@@ -182,6 +183,8 @@ type
     FSearchView: TTySearchView;
     FLastSearchReport: TTyWorkspaceSearchReport;
     FOutlineFrame: TTyOutlineFrame;
+    FFilesFrame: TTyExplorerFrame;
+    FFilesFolder: string;
     FOutlineView: TTyOutlineView;
     FOutlineKey: string;
     FCompletionDismiss: Boolean;
@@ -360,6 +363,7 @@ type
     FToolImages: TTyLucideImageList;
     FProjectWin: TTyToolWindow;
     FOutlineWin: TTyToolWindow;
+    FFilesWin: TTyToolWindow;
     FSearchWin: TTyToolWindow;
     FRenameWin: TTyToolWindow;
     FOutputWin: TTyToolWindow;
@@ -417,6 +421,10 @@ type
     procedure AfterPackageOpened(const APath: string);
     procedure RefreshProjectExplorer;
     procedure RefreshOutline;
+    procedure RefreshFilesFolder;
+    procedure HandleFilesOpen(Sender: TObject; const APath: string);
+    procedure HandleFilesRefreshClick(Sender: TObject);
+    procedure RevealSideWindow(AWindow: TTyToolWindow; AFocus: TWinControl);
     procedure HandleOutlineActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
     procedure HandleProjectActivate(Sender: TObject);
@@ -926,6 +934,8 @@ resourcestring
   ToastBuildSucceeded = 'Build succeeded';
   ToastRunCancelled = 'Run cancelled';
   ToastRunFinished = 'Run finished';
+  FilesWindowCaption = 'Explorer';
+  FilesRefreshHint = 'Refresh Explorer';
   ViewWelcomeCaption = 'Welcome';
   ModuleViewLfmCaption = 'LFM';
   TabMenuCloseOthersCaption = 'Close Others';
@@ -1805,6 +1815,7 @@ end;
 procedure TMainForm.FormCreate(Sender: TObject);
 var
   ActionsHost: TTyCustomToolWindowActions;
+  FilesRefreshButton: TTySpeedButton;
   EditorView: TTyEditorView;
   TerminalIndex: Integer;
   TerminalProfile: TTyShellProfile;
@@ -2238,6 +2249,12 @@ begin
   FOutlineFrame.Parent := Surface;
   FOutlineFrame.Align := alClient;
   FOutlineFrame.OutlineTree.OnNodeDblClick := @HandleOutlineActivate;
+
+  FFilesFrame := TTyExplorerFrame.Create(Self);
+  FFilesFrame.Name := 'FilesFrame';
+  FFilesFrame.Parent := Surface;
+  FFilesFrame.Align := alClient;
+  FFilesFrame.OnOpenFile := @HandleFilesOpen;
 
   FProjectSplitter := TTySplitter.Create(Self);
   FProjectSplitter.Name := 'ProjectSplitter';
@@ -2866,6 +2883,7 @@ begin
   FToolImages.Names.BeginUpdate;
   try
     FToolImages.Names.Add('folder');
+    FToolImages.Names.Add('files');
     FToolImages.Names.Add('list-tree');
     FToolImages.Names.Add('search');
     FToolImages.Names.Add('square-pen');
@@ -2923,15 +2941,30 @@ begin
   FBottomBar.ActiveIndex := 0;
   FBottomBar.Manager := FToolMgr;
   FBottomBar.OnChange := @HandleBottomBarChange;
-  FProjectWin := TTyToolWindow.Create(Self);
-  FProjectWin.Name := 'ProjectWin';
-  FProjectWin.Caption := 'Project';
-  FProjectWin.ImageName := 'folder';
-  FProjectWin.Parent := FLeftBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FProjectWin;
-  Placeholder.Align := alClient;
+  FFilesWin := TTyToolWindow.Create(Self);
+  FFilesWin.Name := 'FilesWin';
+  FFilesWin.Caption := FilesWindowCaption;
+  FFilesWin.ImageName := 'files';
+  FFilesWin.Parent := FLeftBar;
+  ActionsHost := FFilesWin.EnsureActions;
+  FilesRefreshButton := TTySpeedButton.Create(Self);
+  FilesRefreshButton.Name := 'ExplorerRefreshButton';
+  FilesRefreshButton.Caption := '';
+  FilesRefreshButton.Parent := ActionsHost;
+  FilesRefreshButton.Width := 24;
+  FilesRefreshButton.Height := 22;
+  FilesRefreshButton.StyleClass := 'ghost';
+  FilesRefreshButton.IconFont := TyLucideFont;
+  FilesRefreshButton.GlyphName := 'refresh-cw';
+  FilesRefreshButton.ShowCaption := False;
+  FilesRefreshButton.Hint := FilesRefreshHint;
+  FilesRefreshButton.ShowHint := True;
+  FilesRefreshButton.AutoSize := False;
+  FilesRefreshButton.Constraints.MinWidth := 24;
+  FilesRefreshButton.Constraints.MinHeight := 22;
+  FilesRefreshButton.OnClick := @HandleFilesRefreshClick;
+  FFilesFrame.Parent := FFilesWin;
+  FFilesFrame.Align := alClient;
   FOutlineWin := TTyToolWindow.Create(Self);
   FOutlineWin.Name := 'OutlineWin';
   FOutlineWin.Caption := 'Outline';
@@ -2940,6 +2973,15 @@ begin
   Placeholder := TTyPanel.Create(Self);
   Placeholder.Caption := '';
   Placeholder.Parent := FOutlineWin;
+  Placeholder.Align := alClient;
+  FProjectWin := TTyToolWindow.Create(Self);
+  FProjectWin.Name := 'ProjectWin';
+  FProjectWin.Caption := 'Project';
+  FProjectWin.ImageName := 'folder';
+  FProjectWin.Parent := FLeftBar;
+  Placeholder := TTyPanel.Create(Self);
+  Placeholder.Caption := '';
+  Placeholder.Parent := FProjectWin;
   Placeholder.Align := alClient;
   FSearchWin := TTyToolWindow.Create(Self);
   FSearchWin.Name := 'SearchWin';
@@ -5122,6 +5164,12 @@ begin
     TogglePanel;
     Exit;
   end;
+  if (Key = VK_E) and (Shift = [ssCtrl, ssShift]) then
+  begin
+    Key := 0;
+    RevealSideWindow(FFilesWin, FFilesFrame.FilesTree);
+    Exit;
+  end;
   if (Key = VK_P) and (Shift = [ssCtrl, ssShift]) then
   begin
     Key := 0;
@@ -5240,6 +5288,43 @@ begin
     FOutlineView.Render(FController.Outline)
   else
     FOutlineView.RenderUnavailable(Reason);
+end;
+
+procedure TMainForm.RefreshFilesFolder;
+begin
+  if not Assigned(FFilesFrame) or not Assigned(FWorkspace) then
+    Exit;
+  if FWorkspace.Root = FFilesFolder then
+    Exit;
+  FFilesFolder := FWorkspace.Root;
+  FFilesFrame.ShowFolder(FFilesFolder);
+end;
+
+procedure TMainForm.HandleFilesOpen(Sender: TObject; const APath: string);
+begin
+  OpenDocument(APath);
+end;
+
+procedure TMainForm.HandleFilesRefreshClick(Sender: TObject);
+begin
+  FFilesFrame.RefreshFolder;
+end;
+
+procedure TMainForm.RevealSideWindow(AWindow: TTyToolWindow;
+  AFocus: TWinControl);
+var
+  Bar: TTyToolWindowBar;
+begin
+  if not Assigned(AWindow) then
+    Exit;
+  if AWindow.Parent is TTyToolWindowBar then
+  begin
+    Bar := TTyToolWindowBar(AWindow.Parent);
+    Bar.ActiveWindow := AWindow;
+    Bar.Collapsed := False;
+  end;
+  if Assigned(AFocus) and AFocus.CanFocus then
+    AFocus.SetFocus;
 end;
 
 procedure TMainForm.HandleOutlineActivate(Sender: TTyCustomTreeView;
@@ -11540,6 +11625,7 @@ begin
   AnnounceDiscoveredToolchain;
   ApplyLayout;
   RefreshOutline;
+  RefreshFilesFolder;
   RefreshSplitViews;
   RefreshReconciliation;
   RefreshDesigner;
