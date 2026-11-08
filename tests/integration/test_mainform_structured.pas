@@ -89,6 +89,7 @@ type
     procedure TheMenuOffersWhatAppliesToTheNode;
     procedure DoubleClickingAFileOpensIt;
     procedure BuildAllIsOnTheCaptionRow;
+    procedure OpenOnAPackageOpensItsFile;
     procedure ALoneProjectBesideAGroupIsShown;
   end;
 
@@ -474,11 +475,17 @@ function TMainFormStructuredTests.OpenTwoProjectGroup: string;
 begin
   WriteGroupProject('app');
   WriteGroupProject('tool');
+  ForceDirectories(FRoot + 'lib');
+  CopyTestFile(LpkFixturePath('minimal.lpk'), FRoot + 'lib' + PathDelim +
+    'minimal.lpk');
+  CopyTestFile(LpkFixturePath('unitone.pas'), FRoot + 'lib' + PathDelim +
+    'unitone.pas');
   Result := FRoot + 'work.lpg';
   WriteTestFile(Result, '<?xml version="1.0" encoding="UTF-8"?>'#10 +
     '<CONFIG><ProjectGroup FileVersion="2"><Targets>' +
     '<Target FileName="app' + PathDelim + 'app.lpi"/>' +
     '<Target FileName="tool' + PathDelim + 'tool.lpi"/>' +
+    '<Target FileName="lib' + PathDelim + 'minimal.lpk"/>' +
     '<Target FileName="gone.lpi"/>' +
     '</Targets></ProjectGroup></CONFIG>'#10);
   AssertTrue('the group opens', FForm.OpenDocument(Result));
@@ -1008,6 +1015,21 @@ begin
     'extra.lpi' + ProjectActiveSuffix, ProjectNode('extra.lpi').Text);
   AssertEquals('and the group''s first project is still loaded', 'app.lpi',
     ProjectNode('app.lpi').Text);
+end;
+
+procedure TMainFormStructuredTests.OpenOnAPackageOpensItsFile;
+begin
+  OpenTwoProjectGroup;
+  Projects.ProjectsTree.Selected := ProjectNode('TestPkg').Node;
+  Projects.ProjectMenu.OnPopup(Projects.ProjectMenu);
+  AssertTrue('a package offers Open', Projects.OpenItem.Visible);
+  Projects.OpenItem.Click;
+  FForm.Poll;
+  AssertTrue('its file opens as a Document',
+    SameFileName(FRoot + 'lib' + PathDelim + 'minimal.lpk',
+    FForm.Controller.Document.Path));
+  AssertEquals('and the package is not loaded twice', 1,
+    FForm.Controller.Graph.PackageCount);
 end;
 
 initialization

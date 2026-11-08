@@ -5384,8 +5384,16 @@ begin
       OpenDocument(Project.MainUnitPath);
     Exit;
   end;
-  if FileExists(APath) then
-    OpenDocument(APath);
+  if not FileExists(APath) then
+    Exit;
+  if AKind in [pnkPackage, pnkRequiredPackage] then
+  begin
+    if FController.OpenFile(APath) then
+      RefreshDocumentStrip;
+    RefreshCommandState;
+    Exit;
+  end;
+  OpenDocument(APath);
 end;
 
 procedure TMainForm.HandleProjectNodeOpen(Sender: TTyCustomTreeView;
