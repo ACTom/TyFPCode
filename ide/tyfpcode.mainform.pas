@@ -3885,8 +3885,8 @@ end;
 function TMainForm.OperationContextText: string;
 begin
   Result := '';
-  if Assigned(FController.Project) then
-    Result := FController.Project.Path
+  if Assigned(FController.BuildContextProject) then
+    Result := FController.BuildContextProject.Path
   else if Assigned(FController.Document) then
     Result := FController.Document.Path;
 end;
@@ -7669,10 +7669,10 @@ begin
   AList.Clear;
   if not Assigned(FController) then
     Exit;
-  if not Assigned(FController.Project) then
+  if not Assigned(FController.BuildContextProject) then
     Exit;
-  for Index := 0 to FController.Project.UnitCount - 1 do
-    AList.Add(FController.Project.Units[Index].Path);
+  for Index := 0 to FController.BuildContextProject.UnitCount - 1 do
+    AList.Add(FController.BuildContextProject.Units[Index].Path);
 end;
 
 function TMainForm.ProblemsFilterNow: TTyProblemsFilter;

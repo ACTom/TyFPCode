@@ -322,6 +322,7 @@ type
     procedure BuildAllBuildsEveryProject;
     procedure TheStatusNamesActiveAndStartup;
     procedure ALoneProjectIsActiveAndStartup;
+    procedure ABuildOfAnotherProjectCarriesItsContext;
     procedure BuildAllCountsTheStepsItStarts;
     procedure OpeningAGroupMemberActivatesIt;
     procedure ReopeningAGroupAddsNothing;
@@ -3905,6 +3906,22 @@ begin
   FController.Poll;
   AssertEquals('so does the second, started on the poll tick', Before + 2,
     FController.BuildStepsStarted);
+end;
+
+procedure TControllerTests.ABuildOfAnotherProjectCarriesItsContext;
+var
+  Tool: string;
+begin
+  WriteGroup;
+  Tool := SourcePath('tool' + PathDelim + 'tool.lpi');
+  AssertTrue('the tool builds', FController.BuildProject(Tool, biBuild));
+  AssertTrue('while it builds, the build context is the tool''s: ' +
+    FController.ActiveBuildContext.ProjectPath,
+    SameFileName(Tool, FController.ActiveBuildContext.ProjectPath));
+  FinishLastBuild(0);
+  AssertTrue('afterwards it is the active project''s again',
+    SameFileName(SourcePath('app' + PathDelim + 'app.lpi'),
+    FController.ActiveBuildContext.ProjectPath));
 end;
 
 procedure TControllerTests.OpenGroupListsItsTargetsInTheGraph;

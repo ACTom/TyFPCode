@@ -298,6 +298,7 @@ type
     FBuildAllQueue: array of string;
     FBuildAllNext: Integer;
     FBuildAllInFlight: Boolean;
+    FBuildingConfiguration: string;
     FBuildStepsStarted: QWord;
     FTaskDiagnostics: TTyTaskDiagnosticArray;
     FTaskGraph: TTyTaskGraph;
@@ -573,6 +574,7 @@ type
       AIntent: TBuildIntent): Boolean;
     function BuildAll: Boolean;
     function BuildAllRemaining: Integer;
+    function BuildContextProject: TTyProject;
     function BuildStepsStarted: QWord;
     function ActiveProjectPath: string;
     function OpenPackage(const APath: string): Boolean;
@@ -1178,6 +1180,12 @@ begin
     Result.ConfigurationName := FActiveConfiguration
   else if Assigned(FProject) then
     Result.ConfigurationName := FProject.DefaultBuildModeName;
+  if ((FOperationState = aosBuilding) or (FHookPhase = bhpPreBuild)) and
+    (FBuildingProjectPath <> '') then
+  begin
+    Result.ProjectPath := FBuildingProjectPath;
+    Result.ConfigurationName := FBuildingConfiguration;
+  end;
   Result.Target := FActiveTarget;
   Result.ToolchainId := FToolchains.BoundToolchainId;
   Result.ProfileName := FActiveProfileName;
@@ -5929,6 +5937,7 @@ begin
     BuildMode := FProject.DefaultBuildModeName;
   APlan := TLazBuildPlanner.Plan(LazBuildPath, FProject,
     BuildMode, FPrimaryConfigPath, FBuildIntent);
+  FBuildingConfiguration := BuildMode;
   Result := True;
 end;
 
@@ -6382,6 +6391,13 @@ end;
 function TAppController.BuildStepsStarted: QWord;
 begin
   Result := FBuildStepsStarted;
+end;
+
+function TAppController.BuildContextProject: TTyProject;
+begin
+  Result := FindLoadedProject(ActiveBuildContext.ProjectPath);
+  if not Assigned(Result) then
+    Result := FProject;
 end;
 
 function TAppController.BuildAllRemaining: Integer;
