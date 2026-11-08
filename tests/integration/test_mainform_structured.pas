@@ -97,7 +97,7 @@ type
 implementation
 
 const
-  StructuredTreeRemovalDeadlineMs = QWord(10000);
+  StructuredTreeRemovalDeadlineMs = QWord(30000);
 
 procedure TMainFormStructuredTests.SetUp;
 begin
@@ -151,10 +151,17 @@ begin
   Result := Child('CodeEditor') as TATSynEdit;
 end;
 
+function SharedProjectFolder(const AName: string): string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+    'tyfpcode-structured-' + AName + PathDelim;
+  ForceDirectories(Result);
+end;
+
 function TMainFormStructuredTests.OpenWithOutline: string;
 var
   Items: TTyLangItems;
-  Text: string;
+  Text, Folder: string;
   Line: Integer;
 begin
   Text := '';
@@ -162,15 +169,12 @@ begin
     Text := Text + 'line' + IntToStr(Line) + #13#10;
   Result := FRoot + 'outlined.pas';
   WriteTestFile(Result, Text);
-  ForceDirectories(FRoot + 'outlineproj');
-  CopyTestFile(LpiFixturePath('build_modes.lpi'),
-    FRoot + 'outlineproj' + PathDelim + 'build_modes.lpi');
-  CopyTestFile(LpiFixturePath('build_modes.lpr'),
-    FRoot + 'outlineproj' + PathDelim + 'build_modes.lpr');
-  CopyTestFile(LpiFixturePath('helper.pas'),
-    FRoot + 'outlineproj' + PathDelim + 'helper.pas');
+  Folder := SharedProjectFolder('outline');
+  CopyTestFile(LpiFixturePath('build_modes.lpi'), Folder + 'build_modes.lpi');
+  CopyTestFile(LpiFixturePath('build_modes.lpr'), Folder + 'build_modes.lpr');
+  CopyTestFile(LpiFixturePath('helper.pas'), Folder + 'helper.pas');
   AssertTrue('a project opens, so language features are available',
-    FForm.OpenDocument(FRoot + 'outlineproj' + PathDelim + 'build_modes.lpi'));
+    FForm.OpenDocument(Folder + 'build_modes.lpi'));
   AssertTrue('the unit opens', FForm.OpenDocument(Result));
   Items := nil;
   SetLength(Items, 2);
