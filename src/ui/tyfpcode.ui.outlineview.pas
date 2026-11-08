@@ -5,7 +5,8 @@ unit tyfpcode.ui.outlineview;
 interface
 
 uses
-  Classes, SysUtils, tyfpcode.core.treesurface, tyfpcode.lang.protocol;
+  Classes, SysUtils, tyfpcode.core.treesurface, tyfpcode.lang.protocol,
+  tyfpcode.ui.outlineicons;
 
 resourcestring
   OutlineHeadingEmpty = 'Nothing to show.';
@@ -38,25 +39,6 @@ destructor TTyOutlineView.Destroy;
 begin
   FSurface := nil;
   inherited Destroy;
-end;
-
-function OutlineIcon(const AItem: TTyLangItem; AHasMembers: Boolean): string;
-begin
-  if SameText(AItem.Detail, 'Type') then
-  begin
-    if AHasMembers then
-      Result := 'box'
-    else
-      Result := 'type';
-  end
-  else if SameText(AItem.Detail, 'Procedure') then
-    Result := 'square-function'
-  else if SameText(AItem.Detail, 'Property') then
-    Result := 'wrench'
-  else if SameText(AItem.Detail, 'Var') or SameText(AItem.Detail, 'Const') then
-    Result := 'variable'
-  else
-    Result := 'circle-dot';
 end;
 
 procedure TTyOutlineView.Note(ANode: TTyTreeNodeId; AItem: Integer);
@@ -98,7 +80,7 @@ begin
       HasMembers := (Index < High(FItems)) and
         (FItems[Index + 1].Depth > FItems[Index].Depth);
       Node := FSurface.AddNode(Parent, FItems[Index].Text,
-        OutlineIcon(FItems[Index], HasMembers), True);
+        OutlineIconName(FItems[Index].Detail, HasMembers), True);
       Nodes[Index] := Node;
       Note(Node, Index);
       Inc(Top);
@@ -116,7 +98,7 @@ begin
   FSurface.BeginUpdate;
   try
     FSurface.Clear;
-    Note(FSurface.AddNode(TyNoTreeNode, AReason, 'info', False), -1);
+    Note(FSurface.AddNode(TyNoTreeNode, AReason, OutlineReasonIcon, False), -1);
   finally
     FSurface.EndUpdate;
   end;
