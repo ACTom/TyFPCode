@@ -37,7 +37,7 @@ type
     procedure TerminalControlIsTyControlsView;
     procedure OutputMemoLivesInsideOutputWin;
     procedure OutputSelectionFollowsActivePage;
-    procedure ProblemsMemoLivesInsideProblemsWin;
+    procedure ProblemsTreeLivesInsideProblemsWin;
     procedure ProblemsSelectionFollowsActivePage;
     procedure TerminalControlLivesInsideTerminalWin;
     procedure TerminalSelectionFollowsActivePage;
@@ -324,18 +324,17 @@ begin
   AssertTrue('output selects output window', BottomBar.ActiveWindow = OutputWin);
 end;
 
-procedure TMainFormToolWindowTests.ProblemsMemoLivesInsideProblemsWin;
+procedure TMainFormToolWindowTests.ProblemsTreeLivesInsideProblemsWin;
 var
   EditorHost: TControl;
   BottomBar: TTyToolWindowBar;
   ProblemsWin: TTyToolWindow;
-  ProblemsMemo: TTyMemo;
 begin
   EditorHost := ChildNamed('EditorHost');
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   ProblemsWin := ChildNamed('ProblemsWin') as TTyToolWindow;
-  ProblemsMemo := ChildNamed('ProblemsMemo') as TTyMemo;
-  AssertTrue('problems memo lives inside problems window', ProblemsMemo.Parent = ProblemsWin);
+  AssertTrue('problems tree lives inside problems window',
+    LivesInside(ChildNamed('ProblemsTree'), ProblemsWin));
   AssertTrue('problems window lives inside bottom bar', ProblemsWin.Parent = BottomBar);
   AssertTrue('bottom bar lives inside editor host', BottomBar.Parent = EditorHost);
   AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
@@ -347,17 +346,18 @@ var
   BottomBar: TTyToolWindowBar;
   OutputWin: TTyToolWindow;
   ProblemsWin: TTyToolWindow;
-  ProblemsMemo: TTyMemo;
+  ProblemsTree: TControl;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
   ProblemsWin := ChildNamed('ProblemsWin') as TTyToolWindow;
-  ProblemsMemo := ChildNamed('ProblemsMemo') as TTyMemo;
+  ProblemsTree := ChildNamed('ProblemsTree');
   BottomBar.ActiveWindow := OutputWin;
   FForm.StageShelfForTest(LayoutPageOutput, False);
   AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
   AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('problems memo stays in problems window', ProblemsMemo.Parent = ProblemsWin);
+  AssertTrue('problems tree stays in problems window',
+    LivesInside(ProblemsTree, ProblemsWin));
   FForm.StageShelfForTest(LayoutPageProblems, False);
   AssertEquals('active page is problems', LayoutPageProblems, FForm.ShelfPageForTest);
   AssertTrue('problems selects problems window', BottomBar.ActiveWindow = ProblemsWin);
@@ -2225,9 +2225,9 @@ var
 begin
   ProblemsWin := ChildNamed('ProblemsWin') as TTyToolWindow;
   AssertNull('no panel repeats the Problems title', FindPanelByCaption('Problems'));
-  FilterRow := ChildNamed('ProblemsFilterCombo').Parent;
-  AssertTrue('the problems filters sit in a row inside the problems window',
-    FilterRow.Parent = ProblemsWin);
+  FilterRow := ChildNamed('FilterEdit').Parent;
+  AssertTrue('the problems filters sit on the problems window''s action row',
+    LivesInside(FilterRow, ProblemsWin));
   AssertEquals('that row carries no title', '', FilterRow.Caption);
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;

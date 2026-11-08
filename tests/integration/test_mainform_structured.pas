@@ -11,7 +11,8 @@ uses
   tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe, tyControls.Edit,
   tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.sourcecontrolview,
   tyfpcode.core.process, tyfpcode.vcs.registry,
-  tyControls.Memo, tyControls.Button, Menus,
+  tyControls.Memo, tyControls.Button, Menus, tyControls.CheckBox,
+  tyControls.Popover, tyfpcode.ui.problemsframe, tyfpcode.core.treesurface,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   test_support, test_mainform_support, test_controller;
 
@@ -44,6 +45,9 @@ type
     function GroupItem(const AGroup, AFile: string): TTyTreeNodeItem;
     procedure WaitForGroup(const AGroup, AFile: string);
     procedure StageFromTheMenu(const AFile: string);
+    function Problems: TTyProblemsFrame;
+    function ProblemsShown: string;
+    procedure StageTwoProblemFiles(out AFirst, ASecond: string);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -68,6 +72,12 @@ type
     procedure UnstagingFromTheMenuMovesItBack;
     procedure CommitCommitsWhatIsStaged;
     procedure CtrlShiftGShowsSourceControl;
+    procedure ProblemsIsATreeWithFilters;
+    procedure RowActivationStillNavigates;
+    procedure DoubleClickingAProblemNavigates;
+    procedure TheChevronCollapsesTheModelGroup;
+    procedure ThePopoverFiltersErrors;
+    procedure TheFilterBoxNarrowsByText;
   end;
 
 implementation
@@ -392,6 +402,38 @@ begin
   Changes.StageItem.Click;
 end;
 
+function TMainFormStructuredTests.Problems: TTyProblemsFrame;
+begin
+  Result := Child('ProblemsFrame') as TTyProblemsFrame;
+end;
+
+function TMainFormStructuredTests.ProblemsShown: string;
+var
+  Tree: TTyTreeView;
+  Index: Integer;
+begin
+  Tree := Problems.ProblemsTree;
+  Result := '';
+  for Index := 0 to Tree.Items.Count - 1 do
+    if (Tree.Items[Index].Parent = nil) or Tree.Items[Index].Parent.Expanded then
+      Result := Result + Tree.Items[Index].Text + '|';
+end;
+
+procedure TMainFormStructuredTests.StageTwoProblemFiles(out AFirst,
+  ASecond: string);
+begin
+  AFirst := FRoot + 'probalpha.pas';
+  ASecond := FRoot + 'probbeta.pas';
+  WriteTestFile(AFirst,
+    'unit probalpha;'#13#10'interface'#13#10'implementation'#13#10'end.'#13#10);
+  WriteTestFile(ASecond,
+    'unit probbeta;'#13#10'interface'#13#10'implementation'#13#10'end.'#13#10);
+  AssertTrue('the first opens', FForm.OpenDocument(AFirst));
+  FForm.StageOutputLineForTest('Free Pascal Compiler version 3.2.2');
+  FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
+  FForm.StageOutputLineForTest('probbeta.pas(3,4) Warning: Second warning');
+end;
+
 procedure TMainFormStructuredTests.OutlineIsATree;
 var
   Tree: TComponent;
@@ -693,6 +735,109 @@ begin
   AssertFalse('the side bar opens', LeftBar.Collapsed);
   AssertTrue('on Source Control',
     LeftBar.ActiveWindow = Child('SourceControlWin'));
+end;
+
+procedure TMainFormStructuredTests.ProblemsIsATreeWithFilters;
+const
+  GoneCombos: array[0..4] of string = ('ProblemsFilterCombo',
+    'ProblemsScopeCombo', 'ProblemsContextCombo', 'ProblemsProducerCombo',
+    'ProblemsLifecycleCombo');
+var
+  Name: string;
+begin
+  AssertTrue('problems are a tree', Child('ProblemsTree') is TTyTreeView);
+  AssertTrue('in the Problems window',
+    LivesInside(Child('ProblemsTree'), Child('ProblemsWin')));
+  AssertTrue('a filter box', Child('FilterEdit') is TTyEdit);
+  AssertTrue('and a filter button', Child('FilterButton') is TTySpeedButton);
+  AssertTrue('both on the Problems window',
+    LivesInside(Child('FilterEdit'), Child('ProblemsWin')));
+  AssertTrue('the button opens a popover',
+    Problems.FilterPopover.Content = Problems.FilterOptions);
+  AssertTrue('which holds the error check box',
+    LivesInside(Problems.ErrorsCheck, Problems.FilterOptions));
+  for Name in GoneCombos do
+    AssertNull(Name + ' is gone', FindOwnedComponent(FForm, Name));
+  AssertNull('no problems memo is left', FindOwnedComponent(FForm, 'ProblemsMemo'));
+end;
+
+procedure TMainFormStructuredTests.RowActivationStillNavigates;
+var
+  First, Second: string;
+begin
+  StageTwoProblemFiles(First, Second);
+  AssertEquals('two headers and two entries',
+    4, Problems.View.RowCount);
+  FForm.ActivateProblemsRowForTest(3);
+  AssertTrue('row 3 opens the second file',
+    SameFileName(Second, FForm.Controller.Document.Path));
+  AssertEquals('row 3 is the selected node', 3,
+    Problems.View.RowForNode(Problems.Surface.SelectedNode));
+end;
+
+procedure TMainFormStructuredTests.DoubleClickingAProblemNavigates;
+var
+  First, Second: string;
+  Item: TTyTreeNodeItem;
+begin
+  StageTwoProblemFiles(First, Second);
+  Item := Problems.Surface.NodeForTest(Problems.View.NodeForRow(3));
+  Problems.ProblemsTree.Selected := Item.Node;
+  Problems.ProblemsTree.OnNodeDblClick(Problems.ProblemsTree, Item.Node);
+  AssertTrue('the second file opens',
+    SameFileName(Second, FForm.Controller.Document.Path));
+  AssertEquals('at the warning''s line', 2, Editor.Carets[0].PosY);
+end;
+
+procedure TMainFormStructuredTests.TheChevronCollapsesTheModelGroup;
+var
+  First, Second: string;
+  Header: TTyTreeNodeId;
+begin
+  StageTwoProblemFiles(First, Second);
+  Header := Problems.View.NodeForRow(0);
+  AssertTrue('the chevron reports to the window',
+    Assigned(Problems.Surface.OnNodeExpandChanged));
+  Problems.Surface.OnNodeExpandChanged(Header, False);
+  FForm.Poll;
+  AssertEquals('the model holds the group collapsed', 3,
+    Problems.View.RowCount);
+  AssertEquals('so its entry is no longer a row: ' + ProblemsShown, 0,
+    Pos('First failure', ProblemsShown));
+  Problems.Surface.OnNodeExpandChanged(Problems.View.NodeForRow(0), True);
+  FForm.Poll;
+  AssertEquals('opening it brings the entry back', 4, Problems.View.RowCount);
+end;
+
+procedure TMainFormStructuredTests.ThePopoverFiltersErrors;
+var
+  First, Second: string;
+begin
+  StageTwoProblemFiles(First, Second);
+  Problems.WarningsCheck.Checked := False;
+  Problems.NotesCheck.Checked := False;
+  AssertTrue('only errors stay: ' + ProblemsShown,
+    (Pos('First failure', ProblemsShown) > 0) and
+    (Pos('Second warning', ProblemsShown) = 0));
+  Problems.WarningsCheck.Checked := True;
+  AssertTrue('the warning comes back: ' + ProblemsShown,
+    Pos('Second warning', ProblemsShown) > 0);
+end;
+
+procedure TMainFormStructuredTests.TheFilterBoxNarrowsByText;
+var
+  First, Second: string;
+begin
+  StageTwoProblemFiles(First, Second);
+  Problems.FilterEdit.Text := 'second';
+  FForm.Poll;
+  AssertTrue('the matching entry stays: ' + ProblemsShown,
+    Pos('Second warning', ProblemsShown) > 0);
+  AssertEquals('the other file goes: ' + ProblemsShown, 0,
+    Pos('probalpha.pas', ProblemsShown));
+  FForm.ActivateProblemsRowForTest(3);
+  AssertTrue('a row kept by the filter still navigates',
+    SameFileName(Second, FForm.Controller.Document.Path));
 end;
 
 initialization

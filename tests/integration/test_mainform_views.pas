@@ -347,8 +347,8 @@ begin
     ExpectedMemoCount, CountControls(TTyMemo));
   AssertEquals('find, workspace search, rename, profile, target cpu, ' +
     'target os, terminal rename, task name, deploy ' +
-    'target and command center are edits; a combo box''s own inner edit is ' +
-    'unnamed and not counted', 10, NamedEdits);
+    'target, command center and the problems filter are edits; a combo ' +
+    'box''s own inner edit is unnamed and not counted', 11, NamedEdits);
   AssertTrue('the operations list is a list box',
     ChildNamed('OperationsList') is TTyListBox);
   AssertTrue('the notifications list is a list box',
@@ -1779,8 +1779,8 @@ begin
     ChildNamed('OutputMemo').Parent = ChildNamed('OutputWin'));
   AssertNull('the output host is gone', FForm.FindComponent('OutputHost'));
   AssertNull('the problems host is gone', FForm.FindComponent('ProblemsHost'));
-  AssertTrue('the problems memo lives in the problems window',
-    ChildNamed('ProblemsMemo').Parent = ChildNamed('ProblemsWin'));
+  AssertTrue('the problems tree lives in the problems window',
+    LivesInside(ChildNamed('ProblemsTree'), ChildNamed('ProblemsWin')));
   AssertNull('the terminal host is gone', FForm.FindComponent('TerminalHost'));
   AssertTrue('the terminal control lives in the terminal window',
     ChildNamed('TerminalControl').Parent = ChildNamed('TerminalWin'));
@@ -1952,8 +1952,8 @@ begin
     ChildNamed('OutputMemo') is TTyMemo);
   AssertTrue('a collapsed fpdoc memo stays addressable',
     ChildNamed('FpdocMemo') is TTyMemo);
-  AssertTrue('a collapsed problems memo stays addressable',
-    ChildNamed('ProblemsMemo') is TTyMemo);
+  AssertTrue('a collapsed problems tree stays addressable',
+    ChildNamed('ProblemsTree') is TTyTreeView);
   AssertEquals('hidden shelf memos stay components', ExpectedMemoCount,
     CountControls(TTyMemo));
   AssertTrue('the collapse reaches settings',

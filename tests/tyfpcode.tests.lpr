@@ -9,6 +9,7 @@ uses
   consoletestrunner,
   test_support,
   test_tree_support,
+  test_problems_view,
   test_mainform_structured,
   test_version,
   test_welcomepage,
