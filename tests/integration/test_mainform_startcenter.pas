@@ -532,8 +532,9 @@ begin
     Pos('alpha.lpi', Memo.Lines.Text) > 0);
   AssertEquals('a group does not enter the document strip', 0,
     FForm.Controller.Documents.Count);
-  AssertFalse('no project was opened',
-    Assigned(FForm.Controller.Project));
+  AssertTrue('its first project target is the active project',
+    Assigned(FForm.Controller.Project) and
+    (Pos('alpha.lpi', FForm.Controller.ActiveProjectPath) > 0));
 end;
 
 procedure TMainFormStartCenterTests.OpeningAPackageShowsItsFilesWithoutOpeningDocuments;

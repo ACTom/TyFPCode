@@ -48,6 +48,9 @@ const
     'An operation is already running; wait for it to finish.';
   AppMessageRunNeedsBuild =
     'Build the current source successfully before running it.';
+  AppMessageRunNeedsStartupBuild = 'Startup project: ';
+  AppMessageGroupTargetMissing = 'The group lists a file that does not exist: ';
+  AppMessageProjectNotLoaded = 'This project is not loaded: ';
   AppMessageRunStaleArtifact =
     'The source has changed since the last successful build; build it again ' +
     'before running it.';
@@ -286,6 +289,15 @@ type
     FViewGraphs: array of TTyViewGraph;
     FReconciler: TTyReconciler;
     FStartupProjectPath: string;
+    FGroupProblemPaths: array of string;
+    FGroupProblemReasons: array of string;
+    FArtifactProjects: array of string;
+    FArtifactFiles: array of string;
+    FBuildIntent: TBuildIntent;
+    FBuildingProjectPath: string;
+    FBuildAllQueue: array of string;
+    FBuildAllNext: Integer;
+    FBuildAllInFlight: Boolean;
     FTaskDiagnostics: TTyTaskDiagnosticArray;
     FTaskGraph: TTyTaskGraph;
     FTaskRouted: array of Integer;
@@ -340,6 +352,13 @@ type
     procedure DropViewGraph(ADocument: TTyDocument);
     procedure FreeViewGraphs;
     procedure HandleEditorCommit(const AText: UnicodeString);
+    procedure NoteGroupProblem(const APath, AReason: string);
+    function FindLoadedProject(const APath: string): TTyProject;
+    function RecordedArtifact(const AProjectPath: string): string;
+    procedure RecordArtifact(const AProjectPath, AArtifact: string);
+    function ModifiedUnitCountOf(AProject: TTyProject): Integer;
+    function RunTargetPath: string;
+    procedure ContinueBuildAll;
     function GetArtifactAvailable: Boolean;
     function GetDocument: TTyDocument;
     function GetFpdocBuildCount: Integer;
@@ -542,6 +561,13 @@ type
     function OpenFile(const APath: string): Boolean; overload;
     function OpenProject(const APath: string): Boolean;
     function OpenGroup(const APath: string): Boolean;
+    function GroupTargetProblem(const APath: string): string;
+    function SetActiveProject(const APath: string): Boolean;
+    function BuildProject(const AProjectPath: string;
+      AIntent: TBuildIntent): Boolean;
+    function BuildAll: Boolean;
+    function BuildAllRemaining: Integer;
+    function ActiveProjectPath: string;
     function OpenPackage(const APath: string): Boolean;
     function ActiveBuildContext: TTyBuildContext;
     function UnresolvedPackageForProject: string;
@@ -1560,11 +1586,20 @@ begin
 end;
 
 function TAppController.CanRun: Boolean;
+var
+  TargetPath, Artifact: string;
 begin
-  if (FOperationState <> aosIdle) or not GetArtifactAvailable then
+  if FOperationState <> aosIdle then
     Exit(False);
-  if Assigned(FProject) then
-    Exit(ModifiedProjectUnitCount = 0);
+  TargetPath := RunTargetPath;
+  if TargetPath <> '' then
+  begin
+    Artifact := RecordedArtifact(TargetPath);
+    Exit((Artifact <> '') and FileExists(Artifact) and
+      (ModifiedUnitCountOf(FindLoadedProject(TargetPath)) = 0));
+  end;
+  if not GetArtifactAvailable then
+    Exit(False);
   Result := Assigned(FStore.Active) and
     (FStore.Active.Version = FBuiltVersion);
 end;
@@ -5881,7 +5916,7 @@ begin
   else
     BuildMode := FProject.DefaultBuildModeName;
   APlan := TLazBuildPlanner.Plan(LazBuildPath, FProject,
-    BuildMode, FPrimaryConfigPath, biBuild);
+    BuildMode, FPrimaryConfigPath, FBuildIntent);
   Result := True;
 end;
 
@@ -5953,6 +5988,10 @@ begin
   FOutputView.DiagnosticsEnabled := True;
 
   FArtifactPath := Plan.ArtifactPath;
+  if Assigned(FProject) then
+    FBuildingProjectPath := FProject.Path
+  else
+    FBuildingProjectPath := '';
   FOutputView.AppendLine(ToolchainBanner(Toolchain));
 
   Hooks := FTaskStore.BuildHooks;
@@ -5994,8 +6033,7 @@ begin
   FreeAndNil(FProject);
   FProject := Opened;
   FGraph.AddProject(Opened);
-  if FStartupProjectPath = '' then
-    FStartupProjectPath := FProject.Path;
+  FStartupProjectPath := FProject.Path;
   MainPath := FProject.MainUnitPath;
   if (MainPath <> '') and FileExists(MainPath) then
     LoadDocument(MainPath);
@@ -6006,8 +6044,11 @@ end;
 
 function TAppController.OpenGroup(const APath: string): Boolean;
 var
-  ErrorReason: string;
+  ErrorReason, TargetPath: string;
   Group: TTyProjectGroup;
+  Index: Integer;
+  First, Loaded: TTyProject;
+  Package: TTyPackage;
 begin
   Result := TTyLpgProvider.TryOpen(APath, Group, ErrorReason);
   if not Result then
@@ -6016,9 +6057,239 @@ begin
     Exit;
   end;
   FGraph.AddGroup(Group);
-  if (FStartupProjectPath = '') and (Group.TargetCount > 0) then
+  First := nil;
+  for Index := 0 to Group.TargetCount - 1 do
+  begin
+    TargetPath := Group.Targets[Index].Path;
+    if not FileExists(TargetPath) then
+    begin
+      NoteGroupProblem(TargetPath, AppMessageGroupTargetMissing + TargetPath);
+      Continue;
+    end;
+    if SameText(ExtractFileExt(TargetPath), '.lpk') then
+    begin
+      if TTyLpkProvider.TryOpen(TargetPath, Package, ErrorReason) then
+        FGraph.AddPackage(Package)
+      else
+        NoteGroupProblem(TargetPath, ErrorReason);
+    end
+    else if TTyLpiProvider.TryOpen(TargetPath, Loaded, ErrorReason) then
+    begin
+      FGraph.AddProject(Loaded);
+      if not Assigned(First) then
+        First := Loaded;
+    end
+    else
+      NoteGroupProblem(TargetPath, ErrorReason);
+  end;
+  if Assigned(First) then
+  begin
+    if Assigned(FProject) then
+    begin
+      FGraph.ExtractProject(FProject);
+      FreeAndNil(FProject);
+    end;
+    FProject := First;
+    FActiveConfiguration := '';
+    FStartupProjectPath := First.Path;
+    ForgetArtifact;
+    RebuildAnalysisContext;
+    SynchroniseMirrors;
+  end
+  else if (FStartupProjectPath = '') and (Group.TargetCount > 0) then
     FStartupProjectPath := Group.Targets[0].Path;
   Result := True;
+end;
+
+function SameProjectPath(const ALeft, ARight: string): Boolean;
+begin
+  Result := (ALeft <> '') and (ARight <> '') and
+    SameFileName(ExpandFileName(ALeft), ExpandFileName(ARight));
+end;
+
+procedure TAppController.NoteGroupProblem(const APath, AReason: string);
+begin
+  SetLength(FGroupProblemPaths, Length(FGroupProblemPaths) + 1);
+  SetLength(FGroupProblemReasons, Length(FGroupProblemReasons) + 1);
+  FGroupProblemPaths[High(FGroupProblemPaths)] := APath;
+  FGroupProblemReasons[High(FGroupProblemReasons)] := AReason;
+end;
+
+function TAppController.GroupTargetProblem(const APath: string): string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  for Index := High(FGroupProblemPaths) downto 0 do
+    if SameProjectPath(FGroupProblemPaths[Index], APath) then
+      Exit(FGroupProblemReasons[Index]);
+end;
+
+function TAppController.FindLoadedProject(const APath: string): TTyProject;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  if Assigned(FProject) and SameProjectPath(FProject.Path, APath) then
+    Exit(FProject);
+  for Index := 0 to FGraph.ProjectCount - 1 do
+    if SameProjectPath(FGraph.Projects[Index].Path, APath) then
+      Exit(FGraph.Projects[Index]);
+end;
+
+function TAppController.RecordedArtifact(const AProjectPath: string): string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  for Index := 0 to High(FArtifactProjects) do
+    if SameProjectPath(FArtifactProjects[Index], AProjectPath) then
+      Exit(FArtifactFiles[Index]);
+end;
+
+procedure TAppController.RecordArtifact(const AProjectPath, AArtifact: string);
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FArtifactProjects) do
+    if SameProjectPath(FArtifactProjects[Index], AProjectPath) then
+    begin
+      FArtifactFiles[Index] := AArtifact;
+      Exit;
+    end;
+  SetLength(FArtifactProjects, Length(FArtifactProjects) + 1);
+  SetLength(FArtifactFiles, Length(FArtifactFiles) + 1);
+  FArtifactProjects[High(FArtifactProjects)] := AProjectPath;
+  FArtifactFiles[High(FArtifactFiles)] := AArtifact;
+end;
+
+function TAppController.ModifiedUnitCountOf(AProject: TTyProject): Integer;
+var
+  Index: Integer;
+begin
+  Result := 0;
+  if not Assigned(AProject) then
+    Exit;
+  for Index := 0 to FStore.Count - 1 do
+    if FStore[Index].Modified and
+      (AProject.IndexOfUnitPath(FStore[Index].Path) >= 0) then
+      Inc(Result);
+end;
+
+function TAppController.RunTargetPath: string;
+begin
+  Result := FStartupProjectPath;
+  if (Result = '') and Assigned(FProject) then
+    Result := FProject.Path;
+end;
+
+function TAppController.SetActiveProject(const APath: string): Boolean;
+var
+  Target: TTyProject;
+begin
+  Target := FindLoadedProject(APath);
+  Result := Assigned(Target);
+  if not Result or (Target = FProject) then
+    Exit;
+  FProject := Target;
+  FActiveConfiguration := '';
+  RebuildAnalysisContext;
+  SynchroniseMirrors;
+end;
+
+function TAppController.BuildProject(const AProjectPath: string;
+  AIntent: TBuildIntent): Boolean;
+var
+  Target, Saved: TTyProject;
+  SavedConfiguration: string;
+begin
+  Result := False;
+  Target := FindLoadedProject(AProjectPath);
+  if not Assigned(Target) then
+  begin
+    FDialogs.ReportMessage(AppMessageProjectNotLoaded + AProjectPath);
+    Exit;
+  end;
+  Saved := FProject;
+  SavedConfiguration := FActiveConfiguration;
+  FProject := Target;
+  if Target <> Saved then
+    FActiveConfiguration := '';
+  FBuildIntent := AIntent;
+  try
+    Result := Build;
+  finally
+    FProject := Saved;
+    FActiveConfiguration := SavedConfiguration;
+    FBuildIntent := biBuild;
+  end;
+end;
+
+function TAppController.BuildAll: Boolean;
+var
+  Group, Target: Integer;
+  Path: string;
+begin
+  FBuildAllQueue := nil;
+  FBuildAllNext := 0;
+  FBuildAllInFlight := False;
+  for Group := 0 to FGraph.GroupCount - 1 do
+    for Target := 0 to FGraph.Groups[Group].TargetCount - 1 do
+    begin
+      Path := FGraph.Groups[Group].Targets[Target].Path;
+      if Assigned(FindLoadedProject(Path)) then
+      begin
+        SetLength(FBuildAllQueue, Length(FBuildAllQueue) + 1);
+        FBuildAllQueue[High(FBuildAllQueue)] := Path;
+      end;
+    end;
+  if (Length(FBuildAllQueue) = 0) and Assigned(FProject) then
+  begin
+    SetLength(FBuildAllQueue, 1);
+    FBuildAllQueue[0] := FProject.Path;
+  end;
+  Result := Length(FBuildAllQueue) > 0;
+  if Result then
+  begin
+    ContinueBuildAll;
+    Result := FBuildAllInFlight;
+  end;
+end;
+
+procedure TAppController.ContinueBuildAll;
+var
+  Path: string;
+begin
+  FBuildAllInFlight := False;
+  if FBuildAllNext >= Length(FBuildAllQueue) then
+  begin
+    FBuildAllQueue := nil;
+    FBuildAllNext := 0;
+    Exit;
+  end;
+  Path := FBuildAllQueue[FBuildAllNext];
+  Inc(FBuildAllNext);
+  if BuildProject(Path, biBuild) then
+    FBuildAllInFlight := True
+  else
+  begin
+    FBuildAllQueue := nil;
+    FBuildAllNext := 0;
+  end;
+end;
+
+function TAppController.BuildAllRemaining: Integer;
+begin
+  Result := Length(FBuildAllQueue) - FBuildAllNext;
+  if FBuildAllInFlight then
+    Inc(Result);
+end;
+
+function TAppController.ActiveProjectPath: string;
+begin
+  Result := '';
+  if Assigned(FProject) then
+    Result := FProject.Path;
 end;
 
 function TAppController.OpenPackage(const APath: string): Boolean;
@@ -6072,6 +6343,8 @@ var
   HookRun: TTyTaskRun;
   Hooks: TTyLaunchHooks;
   Plan: TRunPlan;
+  TargetPath, Artifact, RunRoot: string;
+  Target: TTyProject;
 begin
   Result := False;
   if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) then
@@ -6079,30 +6352,53 @@ begin
     FDialogs.ReportMessage(AppMessageRunWhileBusy);
     Exit;
   end;
-  if not GetArtifactAvailable or
-    (not Assigned(FProject) and not Assigned(FStore.Active)) then
+  TargetPath := RunTargetPath;
+  if TargetPath <> '' then
   begin
-    FDialogs.ReportMessage(AppMessageRunNeedsBuild);
-    Exit;
-  end;
-  if Assigned(FProject) then
-  begin
-    if ModifiedProjectUnitCount > 0 then
+    Artifact := RecordedArtifact(TargetPath);
+    Target := FindLoadedProject(TargetPath);
+    if Artifact = '' then
+    begin
+      FDialogs.ReportMessage(AppMessageRunNeedsBuild + ' ' +
+        AppMessageRunNeedsStartupBuild + ExtractFileName(TargetPath));
+      Exit;
+    end;
+    if ModifiedUnitCountOf(Target) > 0 then
     begin
       FDialogs.ReportMessage(AppMessageRunStaleArtifact);
       Exit;
     end;
+    if not FileExists(Artifact) then
+    begin
+      RecordArtifact(TargetPath, '');
+      FDialogs.ReportMessage(AppMessageRunArtifactMissing + Artifact);
+      Exit;
+    end;
+    if Assigned(Target) then
+      RunRoot := Target.Root
+    else
+      RunRoot := ExtractFileDir(TargetPath);
   end
-  else if FStore.Active.Version <> FBuiltVersion then
+  else
   begin
-    FDialogs.ReportMessage(AppMessageRunStaleArtifact);
-    Exit;
-  end;
-  if not FileExists(FArtifactPath) then
-  begin
-    FArtifactPublished := False;
-    FDialogs.ReportMessage(AppMessageRunArtifactMissing + FArtifactPath);
-    Exit;
+    if not GetArtifactAvailable or not Assigned(FStore.Active) then
+    begin
+      FDialogs.ReportMessage(AppMessageRunNeedsBuild);
+      Exit;
+    end;
+    if FStore.Active.Version <> FBuiltVersion then
+    begin
+      FDialogs.ReportMessage(AppMessageRunStaleArtifact);
+      Exit;
+    end;
+    if not FileExists(FArtifactPath) then
+    begin
+      FArtifactPublished := False;
+      FDialogs.ReportMessage(AppMessageRunArtifactMissing + FArtifactPath);
+      Exit;
+    end;
+    Artifact := FArtifactPath;
+    RunRoot := ExtractFileDir(FStore.Active.Path);
   end;
 
   FLastExitCode := 0;
@@ -6111,11 +6407,7 @@ begin
   FOutputView.DiagnosticsEnabled := False;
   FOutputView.Clear;
 
-  if Assigned(FProject) then
-    Plan := TLocalRunPlanner.Plan(FArtifactPath, FProject.Root)
-  else
-    Plan := TLocalRunPlanner.Plan(FArtifactPath,
-      ExtractFileDir(FStore.Active.Path));
+  Plan := TLocalRunPlanner.Plan(Artifact, RunRoot);
 
   Hooks := FTaskStore.LaunchHooks;
   FPendingPostRun := Hooks.PostRunTask;
@@ -6276,6 +6568,13 @@ begin
   begin
     FBuildSucceeded := FLastExitCode = 0;
     FArtifactPublished := (FArtifactPath <> '') and FileExists(FArtifactPath);
+    if FBuildingProjectPath <> '' then
+    begin
+      if FBuildSucceeded and FArtifactPublished then
+        RecordArtifact(FBuildingProjectPath, FArtifactPath)
+      else
+        RecordArtifact(FBuildingProjectPath, '');
+    end;
   end;
   FOutputView.AppendLine(CompletionText(InterruptedOperation, FLastExitCode));
   FOperationState := aosIdle;
@@ -6351,6 +6650,18 @@ begin
   PollFpdocBuilds;
   PollTerminals;
   PollTaskRuns;
+  if FBuildAllInFlight and (FOperationState = aosIdle) and
+    (FHookPhase = bhpNone) then
+  begin
+    if FBuildSucceeded then
+      ContinueBuildAll
+    else
+    begin
+      FBuildAllInFlight := False;
+      FBuildAllQueue := nil;
+      FBuildAllNext := 0;
+    end;
+  end;
   if not Assigned(FRunner) then
     Exit;
   FRunner.Poll;
