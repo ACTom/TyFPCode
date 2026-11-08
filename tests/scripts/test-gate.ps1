@@ -75,7 +75,46 @@ try {
     Assert-Equal (@($nativeFindings | Where-Object { $_ -like '*native view.pas: TEdit' }).Count) 1 'TEdit in code is found, a name inside a string is not'
     Assert-Equal (@($nativeFindings | Where-Object { $_ -like '*native frame.lfm: object Filter: TComboBox' }).Count) 1 'A TComboBox object in a form file is found'
 
+    $memoDirectory = Join-Path $testRoot 'memo sources'
+    New-Item -ItemType Directory -Force $memoDirectory | Out-Null
+    Set-Content -LiteralPath (Join-Path $memoDirectory 'stray view.pas') -Value @(
+        'unit strayview;',
+        'implementation',
+        'procedure Build;',
+        'begin',
+        '  FStray := TTyMemo.Create(Self);',
+        '  FStray.Name := ''StrayMemo'';',
+        '  FLabel.Caption := ''FWords := TTyMemo.Create(nil)'';',
+        'end;',
+        'end.')
+    Set-Content -LiteralPath (Join-Path $memoDirectory 'other frame.lfm') -Value @(
+        'object OtherFrame: TFrame',
+        '  object OtherMemo: TTyMemo',
+        '  end',
+        '  object OtherTree: TTyTreeView',
+        '  end',
+        'end')
+    Set-Content -LiteralPath (Join-Path $memoDirectory 'output view.pas') -Value @(
+        'unit outputview;',
+        'implementation',
+        'procedure Build;',
+        'begin',
+        '  FOutput := TTyMemo.Create(Self);',
+        '  FOutput.Name := ''OutputMemo'';',
+        'end;',
+        'end.')
+    $allMemos = @(Find-TyFPCodeMemoView -Roots $memoDirectory)
+    Assert-Equal $allMemos.Count 3 'A memo created in code, one declared in a form file and an allowed one are all found, and nothing inside a string'
+    Assert-Equal (@($allMemos | Where-Object { $_ -eq 'StrayMemo' }).Count) 1 'A memo created in code is found by the name it is given'
+    Assert-Equal (@($allMemos | Where-Object { $_ -eq 'OtherMemo' }).Count) 1 'A memo declared in a form file is found'
+    $strayMemos = @(Find-TyFPCodeMemoView -Roots $memoDirectory -Exceptions @('OutputMemo'))
+    Assert-Equal $strayMemos.Count 2 'A memo on the exception list is not reported'
+    Assert-Equal (@($strayMemos | Where-Object { $_ -eq 'OutputMemo' }).Count) 0 'OutputMemo is allowed'
+
     $gateText = Get-Content -Raw -LiteralPath $gatePath
+    if ($gateText -notmatch [regex]::Escape('A view writes into a memo outside the exception list: ')) {
+        throw 'The gate must refuse a view that writes into a memo.'
+    }
     if ($gateText -match '0\.9\.388') {
         throw 'The gate must carry no hard-coded version line.'
     }
