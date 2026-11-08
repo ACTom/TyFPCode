@@ -1,0 +1,21 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: tyfpcode.ui.searchview.searchfileformat
+#, object-pascal-format
+msgid "%s  %s"
+msgstr ""
+
+#: tyfpcode.ui.searchview.searchheadingempty
+msgid "Type a search term and press Enter."
+msgstr ""
+
+#: tyfpcode.ui.searchview.searchhitformat
+#, object-pascal-format
+msgid "%d: %s"
+msgstr ""
+
+#: tyfpcode.ui.searchview.searchnothingfoundformat
+#, object-pascal-format
+msgid "No results for \"%s\"."
+msgstr ""

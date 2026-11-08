@@ -1,0 +1,73 @@
+object TySearchFrame: TTySearchFrame
+  Left = 0
+  Height = 300
+  Top = 0
+  Width = 280
+  ClientHeight = 300
+  ClientWidth = 280
+  TabOrder = 0
+  object QueryPanel: TTyPanel
+    Left = 0
+    Height = 32
+    Top = 0
+    Width = 280
+    Align = alTop
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 0
+    object WordButton: TTySpeedButton
+      Left = 252
+      Height = 24
+      Top = 4
+      Width = 24
+      Align = alRight
+      AllowAllUp = True
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 4
+      BorderSpacing.Bottom = 4
+      Caption = ''
+      GlyphName = 'whole-word'
+      GroupIndex = 2
+      Hint = 'Match Whole Word'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object CaseButton: TTySpeedButton
+      Left = 224
+      Height = 24
+      Top = 4
+      Width = 24
+      Align = alRight
+      AllowAllUp = True
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 4
+      BorderSpacing.Bottom = 4
+      Caption = ''
+      GlyphName = 'case-sensitive'
+      GroupIndex = 1
+      Hint = 'Match Case'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object QueryEdit: TTyEdit
+      Left = 4
+      Height = 24
+      Top = 4
+      Width = 216
+      Align = alClient
+      BorderSpacing.Around = 4
+      TabOrder = 0
+      TextHint = 'Search'
+    end
+  end
+  object ResultsTree: TTyTreeView
+    Left = 0
+    Height = 268
+    Top = 32
+    Width = 280
+    Align = alClient
+    TabOrder = 1
+  end
+end

@@ -536,6 +536,8 @@ type
     function NavigateTaskDiagnostic(const ATaskName: string;
       ADiagnosticIndex: Integer): Boolean;
     function NavigateTo(ALine, AColumn: Integer): Boolean;
+    function NavigateToLocation(const APath: string;
+      ALine, AColumn: Integer): Boolean;
     function OpenFile: Boolean; overload;
     function OpenFile(const APath: string): Boolean; overload;
     function OpenProject(const APath: string): Boolean;
@@ -6314,6 +6316,49 @@ begin
   Result := Assigned(FStore.Active);
   if Result then
     NavigateEditorTo(ALine, AColumn);
+end;
+
+function TextLineCount(const AText: UnicodeString): Integer;
+var
+  Index: Integer;
+begin
+  Result := 1;
+  Index := 1;
+  while Index <= Length(AText) do
+  begin
+    if AText[Index] = #13 then
+    begin
+      Inc(Result);
+      if (Index < Length(AText)) and (AText[Index + 1] = #10) then
+        Inc(Index);
+    end
+    else if AText[Index] = #10 then
+      Inc(Result);
+    Inc(Index);
+  end;
+end;
+
+function TAppController.NavigateToLocation(const APath: string;
+  ALine, AColumn: Integer): Boolean;
+var
+  Line, LastLine: Integer;
+begin
+  Result := False;
+  if APath = '' then
+    Exit;
+  if not (Assigned(FStore.Active) and SameFileName(FStore.Active.Path, APath)) then
+    if not LoadDocumentForNavigation(APath) then
+      Exit;
+  if not Assigned(FStore.Active) then
+    Exit;
+  LastLine := TextLineCount(FStore.Active.Text);
+  Line := ALine;
+  if Line > LastLine then
+    Line := LastLine;
+  if Line < 1 then
+    Line := 1;
+  NavigateEditorTo(Line, AColumn);
+  Result := True;
 end;
 
 function TAppController.NavigateDiagnostic(ARow: Integer): Boolean;

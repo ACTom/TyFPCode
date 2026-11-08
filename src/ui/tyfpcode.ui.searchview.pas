@@ -5,93 +5,39 @@ unit tyfpcode.ui.searchview;
 interface
 
 uses
-  Classes, SysUtils, tyControls.Memo, tyfpcode.core.workspacesearch;
+  Classes, SysUtils, tyfpcode.core.treesurface, tyfpcode.core.workspacesearch;
 
-const
-  SearchHeadingFormat = '%s';
-  SearchHeadingEmpty = 'No search term.';
-  SearchNoMatch = 'No matches.';
-  SearchRowFormat = '%s(%d,%d)';
+resourcestring
+  SearchHeadingEmpty = 'Type a search term and press Enter.';
+  SearchNothingFoundFormat = 'No results for "%s".';
+  SearchFileFormat = '%s  %s';
+  SearchHitFormat = '%d: %s';
 
 type
-  ITySearchSurface = interface
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-  end;
-
   TTySearchView = class
   private
-    FRowCount: Integer;
-    FRows: array of string;
-    FSurface: ITySearchSurface;
-    function GetRow(AIndex: Integer): string;
-    procedure AttachSurface(const ASurface: ITySearchSurface);
-    procedure Emit(const AText: string);
+    FHits: array of Integer;
+    FNodeCount: Integer;
+    FReport: TTyWorkspaceSearchReport;
+    FSurface: ITyTreeSurface;
+    procedure Note(ANode: TTyTreeNodeId; AHit: Integer);
+    procedure RenderMessage(const AText: string);
   public
-    constructor Create(AMemo: TTyMemo); overload;
-    constructor Create(const ASurface: ITySearchSurface); overload;
+    constructor Create(const ASurface: ITyTreeSurface);
     destructor Destroy; override;
     procedure Render(const AReport: TTyWorkspaceSearchReport;
       const ANeedle: UnicodeString);
-    property RowCount: Integer read FRowCount;
-    property Rows[AIndex: Integer]: string read GetRow; default;
+    procedure RenderNothingFound(const ANeedle: UnicodeString);
+    function TryHitForNode(ANode: TTyTreeNodeId; out APath: string;
+      out ALine, AColumn: Integer): Boolean;
   end;
 
 implementation
 
-type
-  TTyMemoSearchSurface = class(TInterfacedObject, ITySearchSurface)
-  private
-    FMemo: TTyMemo;
-  public
-    constructor Create(AMemo: TTyMemo);
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-  end;
-
-constructor TTyMemoSearchSurface.Create(AMemo: TTyMemo);
+constructor TTySearchView.Create(const ASurface: ITyTreeSurface);
 begin
   inherited Create;
-  FMemo := AMemo;
-end;
-
-procedure TTyMemoSearchSurface.AppendRow(const AText: string);
-begin
-  FMemo.Lines.Add(AText);
-end;
-
-procedure TTyMemoSearchSurface.BeginUpdate;
-begin
-  FMemo.Lines.BeginUpdate;
-end;
-
-procedure TTyMemoSearchSurface.Clear;
-begin
-  FMemo.Lines.Clear;
-end;
-
-procedure TTyMemoSearchSurface.EndUpdate;
-begin
-  FMemo.Lines.EndUpdate;
-end;
-
-constructor TTySearchView.Create(AMemo: TTyMemo);
-var
-  Surface: ITySearchSurface;
-begin
-  inherited Create;
-  Surface := TTyMemoSearchSurface.Create(AMemo);
-  AttachSurface(Surface);
-end;
-
-constructor TTySearchView.Create(const ASurface: ITySearchSurface);
-begin
-  inherited Create;
-  AttachSurface(ASurface);
+  FSurface := ASurface;
 end;
 
 destructor TTySearchView.Destroy;
@@ -100,48 +46,98 @@ begin
   inherited Destroy;
 end;
 
-procedure TTySearchView.AttachSurface(const ASurface: ITySearchSurface);
+procedure TTySearchView.Note(ANode: TTyTreeNodeId; AHit: Integer);
 begin
-  FSurface := ASurface;
+  if ANode >= Length(FHits) then
+    SetLength(FHits, ANode * 2 + 16);
+  FHits[ANode] := AHit;
+  if ANode >= FNodeCount then
+    FNodeCount := ANode + 1;
 end;
 
-function TTySearchView.GetRow(AIndex: Integer): string;
+procedure TTySearchView.RenderMessage(const AText: string);
 begin
-  Result := FRows[AIndex];
-end;
-
-procedure TTySearchView.Emit(const AText: string);
-begin
-  if FRowCount = Length(FRows) then
-    SetLength(FRows, FRowCount + 8);
-  FRows[FRowCount] := AText;
-  Inc(FRowCount);
-  FSurface.AppendRow(AText);
+  FReport := Default(TTyWorkspaceSearchReport);
+  FHits := nil;
+  FNodeCount := 0;
+  FSurface.BeginUpdate;
+  try
+    FSurface.Clear;
+    Note(FSurface.AddNode(TyNoTreeNode, AText, 'info', False), -1);
+  finally
+    FSurface.EndUpdate;
+  end;
 end;
 
 procedure TTySearchView.Render(const AReport: TTyWorkspaceSearchReport;
   const ANeedle: UnicodeString);
 var
   Index: Integer;
+  FileNode, Node: TTyTreeNodeId;
+  CurrentPath: string;
 begin
-  FRowCount := 0;
+  if ANeedle = '' then
+  begin
+    RenderMessage(SearchHeadingEmpty);
+    Exit;
+  end;
+  if Length(AReport.Results) = 0 then
+  begin
+    RenderNothingFound(ANeedle);
+    Exit;
+  end;
+  FReport := AReport;
+  FHits := nil;
+  FNodeCount := 0;
   FSurface.BeginUpdate;
   try
     FSurface.Clear;
-    if ANeedle = '' then
+    FileNode := TyNoTreeNode;
+    CurrentPath := '';
+    for Index := 0 to High(FReport.Results) do
     begin
-      Emit(SearchHeadingEmpty);
-      Exit;
+      if (FileNode = TyNoTreeNode) or
+        not SameFileName(CurrentPath, FReport.Results[Index].Path) then
+      begin
+        CurrentPath := FReport.Results[Index].Path;
+        FileNode := FSurface.AddNode(TyNoTreeNode, Format(SearchFileFormat,
+          [ExtractFileName(CurrentPath), ExtractFileDir(CurrentPath)]),
+          'file-code', True);
+        Note(FileNode, -1);
+      end;
+      Node := FSurface.AddNode(FileNode, Format(SearchHitFormat,
+        [FReport.Results[Index].Line,
+        string(FReport.Results[Index].Preview)]), '', False);
+      Note(Node, Index);
     end;
-    Emit(Format(SearchHeadingFormat, [string(ANeedle)]));
-    if Length(AReport.Results) = 0 then
-      Emit(SearchNoMatch);
-    for Index := 0 to High(AReport.Results) do
-      Emit(Format(SearchRowFormat, [AReport.Results[Index].Path,
-        AReport.Results[Index].Line, AReport.Results[Index].Column]));
   finally
     FSurface.EndUpdate;
   end;
+end;
+
+procedure TTySearchView.RenderNothingFound(const ANeedle: UnicodeString);
+begin
+  RenderMessage(Format(SearchNothingFoundFormat, [string(ANeedle)]));
+end;
+
+function TTySearchView.TryHitForNode(ANode: TTyTreeNodeId; out APath: string;
+  out ALine, AColumn: Integer): Boolean;
+var
+  Hit: Integer;
+begin
+  APath := '';
+  ALine := 0;
+  AColumn := 0;
+  Result := False;
+  if (ANode < 0) or (ANode >= FNodeCount) then
+    Exit;
+  Hit := FHits[ANode];
+  if (Hit < 0) or (Hit > High(FReport.Results)) then
+    Exit;
+  APath := FReport.Results[Hit].Path;
+  ALine := FReport.Results[Hit].Line;
+  AColumn := FReport.Results[Hit].Column;
+  Result := True;
 end;
 
 end.

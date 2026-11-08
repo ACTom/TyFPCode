@@ -98,7 +98,7 @@ type
     procedure Osc8HyperlinkReportsIt;
     procedure UrlCtrlClickOpensBrowserTarget;
     procedure FileLinkCtrlClickOpensTheDocument;
-    procedure SearchMemoLivesInsideSearchWin;
+    procedure SearchTreeLivesInsideSearchWin;
     procedure SearchSelectionStaysAddressable;
     procedure RenameMemoLivesInsideRenameWin;
     procedure RenameSelectionStaysAddressable;
@@ -153,7 +153,7 @@ uses
   tyfpcode.core.workspaceedit,
   tyfpcode.ui.layout, tyfpcode.ui.searchview, tyfpcode.ui.renameview,
   tyfpcode.ui.projectview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe,
-  tyControls.TreeView,
+  tyfpcode.ui.searchframe, tyControls.TreeView,
   test_controller, test_support, test_mainform_support;
 
 procedure TMainFormToolWindowTests.SetUp;
@@ -2038,17 +2038,15 @@ begin
   end;
 end;
 
-procedure TMainFormToolWindowTests.SearchMemoLivesInsideSearchWin;
+procedure TMainFormToolWindowTests.SearchTreeLivesInsideSearchWin;
 var
   LeftBar: TTyToolWindowBar;
   SearchWin: TTyToolWindow;
-  SearchMemo: TTyMemo;
 begin
   LeftBar := ChildNamed('LeftBar') as TTyToolWindowBar;
   SearchWin := ChildNamed('SearchWin') as TTyToolWindow;
-  SearchMemo := ChildNamed('SearchMemo') as TTyMemo;
-  AssertTrue('search memo lives inside search window',
-    SearchMemo.Parent = SearchWin);
+  AssertTrue('search results live inside search window',
+    LivesInside(ChildNamed('ResultsTree'), SearchWin));
   AssertTrue('search window lives inside left bar',
     SearchWin.Parent = LeftBar);
   AssertNull('search host is gone', FForm.FindComponent('SearchHost'));
@@ -2058,25 +2056,21 @@ end;
 procedure TMainFormToolWindowTests.SearchSelectionStaysAddressable;
 var
   SearchWin: TTyToolWindow;
-  SearchMemo: TTyMemo;
-  SearchView: TTySearchView;
+  ResultsTree: TTyTreeView;
   Report: TTyWorkspaceSearchReport;
 begin
   SearchWin := ChildNamed('SearchWin') as TTyToolWindow;
-  SearchMemo := ChildNamed('SearchMemo') as TTyMemo;
+  ResultsTree := ChildNamed('ResultsTree') as TTyTreeView;
   Report := Default(TTyWorkspaceSearchReport);
-  SearchView := TTySearchView.Create(SearchMemo);
-  try
-    SearchView.Render(Report, '0303-search');
-    AssertTrue('search memo stays addressable after render',
-      ChildNamed('SearchMemo') = SearchMemo);
-    AssertTrue('search memo stays in search window after render',
-      SearchMemo.Parent = SearchWin);
-    AssertTrue('render writes its heading; ' + SearchMemo.Lines.Text,
-      Pos('0303-search', SearchMemo.Lines.Text) > 0);
-  finally
-    SearchView.Free;
-  end;
+  (ChildNamed('SearchFrame') as TTySearchFrame).View.Render(Report,
+    '0303-search');
+  AssertTrue('search results stay addressable after render',
+    ChildNamed('ResultsTree') = ResultsTree);
+  AssertTrue('search results stay in search window after render',
+    LivesInside(ResultsTree, SearchWin));
+  AssertTrue('render names the needle',
+    (ResultsTree.Items.Count = 1) and
+    (Pos('0303-search', ResultsTree.Items[0].Text) > 0));
 end;
 
 procedure TMainFormToolWindowTests.RenameMemoLivesInsideRenameWin;

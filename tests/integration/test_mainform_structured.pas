@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, Controls, fpcunit, testregistry, ATSynEdit,
   LCLType, tyControls.TreeView, tyControls.ToolWindows, tyControls.FileSystem,
   tyControls.ShellTreeView, tyControls.GlyphButtons, tyfpcode.app.controller,
-  tyfpcode.ui.explorerframe,
+  tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe, tyControls.Edit,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   test_support, test_mainform_support, test_controller;
 
@@ -29,6 +29,11 @@ type
     function Files: TTyExplorerFrame;
     function RootChildren: string;
     procedure Press(AKey: Word; AShift: TShiftState);
+    function OpenSearchProject: string;
+    function Search: TTySearchFrame;
+    procedure SearchFor(const ANeedle: string);
+    function HitsUnder(const AFileName: string): Integer;
+    function HitItem(const APrefix: string): TTyTreeNodeItem;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -42,6 +47,12 @@ type
     procedure CtrlShiftEShowsExplorer;
     procedure ExplorerWithoutAFolderShowsNoDrives;
     procedure ExplorerHasARefreshAction;
+    procedure SearchIsATreeWithOptions;
+    procedure EnterInTheQuerySearches;
+    procedure TheCaseButtonNarrowsTheSearch;
+    procedure ActivatingAHitNavigates;
+    procedure AHitPastTheEndOfAnEditedDocumentStillLands;
+    procedure CtrlShiftFFocusesTheQuery;
   end;
 
 implementation
@@ -186,6 +197,65 @@ begin
   AssertEquals('the shortcut is consumed', 0, Key);
 end;
 
+function TMainFormStructuredTests.OpenSearchProject: string;
+var
+  Folder: string;
+begin
+  Folder := FRoot + 'proj' + PathDelim;
+  ForceDirectories(Folder);
+  CopyTestFile(LpiFixturePath('build_modes.lpi'), Folder + 'build_modes.lpi');
+  CopyTestFile(LpiFixturePath('build_modes.lpr'), Folder + 'build_modes.lpr');
+  WriteTestFile(Folder + 'helper.pas', 'unit helper;'#13#10'interface'#13#10 +
+    'const'#13#10'  Foo = 1;'#13#10'  Bar = foo;'#13#10'implementation'#13#10 +
+    'end.'#13#10);
+  AssertTrue('the search project opens',
+    FForm.OpenDocument(Folder + 'build_modes.lpi'));
+  Result := Folder + 'helper.pas';
+end;
+
+function TMainFormStructuredTests.Search: TTySearchFrame;
+begin
+  Result := Child('SearchFrame') as TTySearchFrame;
+end;
+
+procedure TMainFormStructuredTests.SearchFor(const ANeedle: string);
+var
+  Key: Word;
+begin
+  Search.QueryEdit.Text := ANeedle;
+  AssertTrue('the query answers keys', Assigned(Search.QueryEdit.OnKeyDown));
+  Key := VK_RETURN;
+  Search.QueryEdit.OnKeyDown(Search.QueryEdit, Key, []);
+  AssertEquals('Enter is taken by the query', 0, Key);
+end;
+
+function TMainFormStructuredTests.HitsUnder(const AFileName: string): Integer;
+var
+  Tree: TTyTreeView;
+  Index: Integer;
+begin
+  Tree := Search.ResultsTree;
+  Result := 0;
+  for Index := 0 to Tree.Items.Count - 1 do
+    if (Tree.Items[Index].Parent = nil) and
+      (Pos(AFileName, Tree.Items[Index].Text) = 1) then
+      Exit(Tree.Items[Index].Count);
+end;
+
+function TMainFormStructuredTests.HitItem(const APrefix: string): TTyTreeNodeItem;
+var
+  Tree: TTyTreeView;
+  Index: Integer;
+begin
+  Tree := Search.ResultsTree;
+  for Index := 0 to Tree.Items.Count - 1 do
+    if (Tree.Items[Index].Parent <> nil) and
+      (Pos(APrefix, Tree.Items[Index].Text) = 1) then
+      Exit(Tree.Items[Index]);
+  Result := nil;
+  Fail('a hit starts with ' + APrefix);
+end;
+
 procedure TMainFormStructuredTests.OutlineIsATree;
 var
   Tree: TComponent;
@@ -328,6 +398,93 @@ begin
   TTySpeedButton(Button).Click;
   AssertTrue('a refresh shows a new file: ' + RootChildren,
     Pos('c.pas|', RootChildren) > 0);
+end;
+
+procedure TMainFormStructuredTests.SearchIsATreeWithOptions;
+begin
+  AssertTrue('the query is a TyControls edit', Child('QueryEdit') is TTyEdit);
+  AssertTrue('case is a toggle', Child('CaseButton') is TTySpeedButton);
+  AssertTrue('whole word is a toggle', Child('WordButton') is TTySpeedButton);
+  AssertTrue('results are a tree', Child('ResultsTree') is TTyTreeView);
+  AssertTrue('in the Search window',
+    LivesInside(Child('ResultsTree'), Child('SearchWin')));
+  AssertNull('no search memo is left', FindOwnedComponent(FForm, 'SearchMemo'));
+end;
+
+procedure TMainFormStructuredTests.EnterInTheQuerySearches;
+begin
+  OpenSearchProject;
+  SearchFor('Foo');
+  AssertEquals('both spellings are found without the case option', 2,
+    HitsUnder('helper.pas'));
+end;
+
+procedure TMainFormStructuredTests.TheCaseButtonNarrowsTheSearch;
+begin
+  OpenSearchProject;
+  Search.CaseButton.Down := True;
+  SearchFor('Foo');
+  AssertEquals('only the exact case is found', 1, HitsUnder('helper.pas'));
+  Search.CaseButton.Down := False;
+  Search.WordButton.Down := True;
+  SearchFor('Fo');
+  AssertEquals('a part of a word is not a whole word', 0,
+    HitsUnder('helper.pas'));
+end;
+
+procedure TMainFormStructuredTests.ActivatingAHitNavigates;
+var
+  Item: TTyTreeNodeItem;
+  Target: string;
+  Index: Integer;
+begin
+  Target := OpenSearchProject;
+  SearchFor('Foo');
+  Item := HitItem('5:');
+  Search.ResultsTree.OnNodeDblClick(Search.ResultsTree, Item.Node);
+  FForm.Poll;
+  AssertTrue('the hit''s file is active',
+    SameFileName(Target, FForm.Controller.Document.Path));
+  AssertEquals('on the hit''s line', 4, Editor.Carets[0].PosY);
+  Index := FForm.EditorTabs.IndexOfPath(Target);
+  AssertTrue('in a tab', Index >= 0);
+  AssertTrue('a navigation opens a preview', FForm.EditorTabs[Index].Preview);
+end;
+
+procedure TMainFormStructuredTests.AHitPastTheEndOfAnEditedDocumentStillLands;
+var
+  Item: TTyTreeNodeItem;
+  Target: string;
+begin
+  Target := OpenSearchProject;
+  SearchFor('Foo');
+  AssertTrue('the unit opens', FForm.OpenDocument(Target));
+  FForm.Controller.Document.ReplaceText(
+    UnicodeString('unit helper;'#13#10'interface'));
+  FForm.Poll;
+  Item := HitItem('5:');
+  Search.ResultsTree.OnNodeDblClick(Search.ResultsTree, Item.Node);
+  FForm.Poll;
+  AssertEquals('the caret lands on the last line there is', 1,
+    Editor.Carets[0].PosY);
+end;
+
+procedure TMainFormStructuredTests.CtrlShiftFFocusesTheQuery;
+var
+  LeftBar: TTyToolWindowBar;
+  Target: string;
+begin
+  Target := OpenSearchProject;
+  AssertTrue('the unit opens', FForm.OpenDocument(Target));
+  FForm.Poll;
+  Editor.DoCaretSingle(5, 3, 2, 3);
+  LeftBar := Child('LeftBar') as TTyToolWindowBar;
+  LeftBar.Collapsed := True;
+  Press(VK_F, [ssCtrl, ssShift]);
+  AssertFalse('the side bar opens', LeftBar.Collapsed);
+  AssertTrue('on Search', LeftBar.ActiveWindow = Child('SearchWin'));
+  AssertEquals('the one-line selection becomes the query', 'Foo',
+    Search.QueryEdit.Text);
 end;
 
 initialization

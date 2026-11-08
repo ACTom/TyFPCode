@@ -44,7 +44,7 @@ uses
   tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
   tyfpcode.ui.helpview,
-  tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe,
+  tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
   tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
   tyfpcode.ui.renameview, tyfpcode.ui.searchview,
@@ -176,10 +176,7 @@ type
     FRenameMemo: TTyMemo;
     FRenameRevision: QWord;
     FRenameView: TTyRenameView;
-    FSearchBar: TTyPanel;
-    FSearchButton: TTyButton;
-    FSearchEdit: TTyEdit;
-    FSearchMemo: TTyMemo;
+    FSearchFrame: TTySearchFrame;
     FSearchView: TTySearchView;
     FLastSearchReport: TTyWorkspaceSearchReport;
     FOutlineFrame: TTyOutlineFrame;
@@ -442,7 +439,9 @@ type
     procedure HandleDefinitionClick(Sender: TObject);
     procedure HandleReferencesClick(Sender: TObject);
     procedure HandleSearchClick(Sender: TObject);
-    procedure HandleSearchActivate(Sender: TObject);
+    procedure HandleSearchActivate(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure RevealSearch;
     procedure HandleRenamePreviewClick(Sender: TObject);
     procedure HandleCommitRenameClick(Sender: TObject);
     procedure HandleCancelRenameClick(Sender: TObject);
@@ -1348,7 +1347,6 @@ begin
   FRecoveryView := nil;
   FProjectView.Free;
   FProjectView := nil;
-  FSearchView.Free;
   FSearchView := nil;
   FRenameView.Free;
   FRenameView := nil;
@@ -2264,35 +2262,11 @@ begin
   FProjectSplitter.MinSize := 120;
 
 
-  FSearchBar := TTyPanel.Create(Self);
-  FSearchBar.Name := 'SearchBar';
-  FSearchBar.Caption := '';
-  FSearchBar.Parent := Surface;
-  FSearchBar.Height := 32;
-  FSearchBar.Align := alTop;
-
-  FSearchEdit := TTyEdit.Create(Self);
-  FSearchEdit.Name := 'SearchEdit';
-  FSearchEdit.Text := '';
-  FSearchEdit.Parent := FSearchBar;
-  FSearchEdit.SetBounds(8, 4, 164, 24);
-
-  FSearchButton := TTyButton.Create(Self);
-  FSearchButton.Name := 'SearchButton';
-  FSearchButton.Caption := 'Search';
-  FSearchButton.Parent := FSearchBar;
-  FSearchButton.SetBounds(180, 3, 84, 26);
-
-  FSearchMemo := TTyMemo.Create(Self);
-  FSearchMemo.Name := 'SearchMemo';
-  FSearchMemo.Parent := Surface;
-  FSearchMemo.Align := alClient;
-  FSearchMemo.Font.Name := 'Consolas';
-  FSearchMemo.Font.Size := 10;
-  FSearchMemo.ReadOnly := True;
-  FSearchMemo.WordWrap := False;
-  FSearchMemo.ScrollBars := ssAutoBoth;
-  FSearchMemo.OnDblClick := @HandleSearchActivate;
+  FSearchFrame := TTySearchFrame.Create(Self);
+  FSearchFrame.Name := 'SearchFrame';
+  FSearchFrame.Parent := Surface;
+  FSearchFrame.Align := alClient;
+  FSearchFrame.ResultsTree.OnNodeDblClick := @HandleSearchActivate;
 
 
   FRenameBar := TTyPanel.Create(Self);
@@ -2651,7 +2625,7 @@ begin
     TProcessSessionFactory.Create, ShortProductVersion, '', WorkerPath);
 
   FProjectView := TTyProjectView.Create(FProjectMemo);
-  FSearchView := TTySearchView.Create(FSearchMemo);
+  FSearchView := FSearchFrame.View;
   FRenameView := TTyRenameView.Create(FRenameMemo);
   FRenameView.RenderEmpty;
   FCompletionHost := TTyPanel.Create(Self);
@@ -2852,7 +2826,7 @@ begin
   FExportPreviewButton.OnClick := @HandleExportPreviewClick;
   FExportCommitButton.OnClick := @HandleExportCommitClick;
   FFindNextButton.OnClick := @HandleFindNextClick;
-  FSearchButton.OnClick := @HandleSearchClick;
+  FSearchFrame.OnSearch := @HandleSearchClick;
   FRenameButton.OnClick := @HandleRenamePreviewClick;
   FRenameCommitButton.OnClick := @HandleCommitRenameClick;
   FRenameCancelButton.OnClick := @HandleCancelRenameClick;
@@ -3180,11 +3154,8 @@ begin
   FreeAndNil(FTerminalMemo);
   while FSearchWin.ControlCount > 0 do
     FSearchWin.Controls[0].Free;
-  FSearchBar.Parent := FSearchWin;
-  FSearchBar.Align := alTop;
-  FSearchMemo.Parent := FSearchWin;
-  FSearchMemo.Align := alClient;
-  FSearchMemo.BringToFront;
+  FSearchFrame.Parent := FSearchWin;
+  FSearchFrame.Align := alClient;
   while FRenameWin.ControlCount > 0 do
     FRenameWin.Controls[0].Free;
   FRenameBar.Parent := FRenameWin;
@@ -4891,26 +4862,38 @@ end;
 procedure TMainForm.HandleSearchClick(Sender: TObject);
 begin
   FLastSearchReport := FController.SearchWorkspace(
-    UnicodeString(FSearchEdit.Text), []);
-  FSearchView.Render(FLastSearchReport, UnicodeString(FSearchEdit.Text));
+    UnicodeString(FSearchFrame.QueryEdit.Text), FSearchFrame.Options);
+  FSearchView.Render(FLastSearchReport,
+    UnicodeString(FSearchFrame.QueryEdit.Text));
 end;
 
-procedure TMainForm.HandleSearchActivate(Sender: TObject);
+procedure TMainForm.HandleSearchActivate(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
 var
-  Index: Integer;
+  Path: string;
+  Line, Column: Integer;
 begin
-  Index := FSearchMemo.CaretLine - 1;
-  if (Index < 0) or (Index >= Length(FLastSearchReport.Results)) then
+  if not FSearchFrame.TryHitAt(Node, Path, Line, Column) then
     Exit;
-  if Assigned(FController.Document) and SameFileName(
-    FLastSearchReport.Results[Index].Path, FController.Document.Path) then
-    FController.NavigateTo(FLastSearchReport.Results[Index].Line,
-      FLastSearchReport.Results[Index].Column)
-  else if OpenDocument(FLastSearchReport.Results[Index].Path) then
-    FController.NavigateTo(FLastSearchReport.Results[Index].Line,
-      FLastSearchReport.Results[Index].Column);
+  if not FController.NavigateToLocation(Path, Line, Column) then
+    Exit;
+  RefreshDocumentStrip;
   if FCodeEditor.CanSetFocus then
     FCodeEditor.SetFocus;
+end;
+
+procedure TMainForm.RevealSearch;
+var
+  Selected: string;
+begin
+  Selected := '';
+  if FCodeEditor.Visible and (FCodeEditor.Carets.Count > 0) then
+    Selected := UTF8Encode(FCodeEditor.TextSelected);
+  if (Selected <> '') and (Pos(#10, Selected) = 0) and
+    (Pos(#13, Selected) = 0) then
+    FSearchFrame.QueryEdit.Text := Selected;
+  RevealSideWindow(FSearchWin, FSearchFrame.QueryEdit);
+  FSearchFrame.QueryEdit.SelectAll;
 end;
 
 procedure TMainForm.HandleRenamePreviewClick(Sender: TObject);
@@ -5164,6 +5147,12 @@ begin
     TogglePanel;
     Exit;
   end;
+  if (Key = VK_F) and (Shift = [ssCtrl, ssShift]) then
+  begin
+    Key := 0;
+    RevealSearch;
+    Exit;
+  end;
   if (Key = VK_E) and (Shift = [ssCtrl, ssShift]) then
   begin
     Key := 0;
@@ -5323,7 +5312,7 @@ begin
     Bar.ActiveWindow := AWindow;
     Bar.Collapsed := False;
   end;
-  if Assigned(AFocus) and AFocus.CanFocus then
+  if Assigned(AFocus) and AFocus.CanSetFocus then
     AFocus.SetFocus;
 end;
 

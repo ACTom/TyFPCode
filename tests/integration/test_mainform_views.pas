@@ -15,7 +15,8 @@ uses
   tyfpcode.term.task, tyfpcode.term.tools, tyfpcode.term.variables,
   tyfpcode.ui.layout,
   tyfpcode.vcs.registry, tyfpcode.vcs.snapshot,
-  test_controller, test_support, test_mainform_support, tyControls.ToolWindows;
+  test_controller, test_support, test_mainform_support, tyControls.ToolWindows,
+  tyControls.TreeView, Forms;
 
 type
   TTyControlAccess = class(TControl);
@@ -320,13 +321,25 @@ end;
 
 procedure TMainFormViewsTests.TheWorkbenchCountsEveryNewSurfaceByClass;
 var
-  Index, NamedEdits: Integer;
+  NamedEdits: Integer;
+
+  procedure CountNamedEdits(AOwner: TComponent);
+  var
+    Index: Integer;
+  begin
+    for Index := 0 to AOwner.ComponentCount - 1 do
+    begin
+      if (AOwner.Components[Index] is TTyEdit) and
+        (AOwner.Components[Index].Name <> '') then
+        Inc(NamedEdits);
+      if AOwner.Components[Index] is TFrame then
+        CountNamedEdits(AOwner.Components[Index]);
+    end;
+  end;
+
 begin
   NamedEdits := 0;
-  for Index := 0 to FForm.ComponentCount - 1 do
-    if (FForm.Components[Index] is TTyEdit) and
-      (FForm.Components[Index].Name <> '') then
-      Inc(NamedEdits);
+  CountNamedEdits(FForm);
   AssertEquals('the workbench constructs three ATSynEdit code views', 3,
     CountControls(TATSynEdit));
   AssertEquals('the views still written as text are TyControls memos',
@@ -2019,8 +2032,8 @@ var
 begin
   AssertNull('the search host is gone', FForm.FindComponent('SearchHost'));
   AssertNull('the rename host is gone', FForm.FindComponent('RenameHost'));
-  AssertTrue('the search memo lives inside the search window',
-    ChildNamed('SearchMemo').Parent = ChildNamed('SearchWin'));
+  AssertTrue('the search results live inside the search window',
+    LivesInside(ChildNamed('ResultsTree'), ChildNamed('SearchWin')));
   AssertTrue('the search window lives in the left bar',
     ChildNamed('SearchWin').Parent = ChildNamed('LeftBar'));
   AssertTrue('the rename memo lives inside the rename window',
@@ -2035,8 +2048,8 @@ begin
     ChildNamed('CodeHost').Visible);
   AssertEquals('the code host keeps the remainder', Ord(alClient),
     Ord(ChildNamed('CodeHost').Align));
-  AssertTrue('the hidden search memo stays addressable',
-    ChildNamed('SearchMemo') is TTyMemo);
+  AssertTrue('the hidden search results stay addressable',
+    ChildNamed('ResultsTree') is TTyTreeView);
   AssertTrue('the hidden rename memo stays addressable',
     ChildNamed('RenameMemo') is TTyMemo);
   AssertTrue('the collapse reaches settings',
@@ -2068,8 +2081,8 @@ begin
     LivesInside(ChildNamed('OutlineTree'), ChildNamed('OutlineWin')));
   AssertTrue('the outline window lives in the left bar',
     ChildNamed('OutlineWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the search memo lives inside the search window',
-    ChildNamed('SearchMemo').Parent = ChildNamed('SearchWin'));
+  AssertTrue('the search results live inside the search window',
+    LivesInside(ChildNamed('ResultsTree'), ChildNamed('SearchWin')));
   AssertTrue('the search window lives in the left bar',
     ChildNamed('SearchWin').Parent = ChildNamed('LeftBar'));
   AssertTrue('the rename memo lives inside the rename window',

@@ -5,166 +5,143 @@ unit test_search_view;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.core.workspacesearch, tyfpcode.ui.searchview;
+  Classes, SysUtils, fpcunit, testregistry, tyfpcode.core.treesurface,
+  tyfpcode.core.workspacesearch, tyfpcode.ui.searchview, test_tree_support;
 
 type
-  TFakeSearchSurface = class(TInterfacedObject, ITySearchSurface)
-  private
-    FRows: TStringList;
-  public
-    constructor Create;
-    destructor Destroy; override;
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-    property Rows: TStringList read FRows;
-  end;
-
   TSearchViewTests = class(TTestCase)
   private
-    function TwoFileReport: TTyWorkspaceSearchReport;
+    FSurface: TRecordingTreeSurface;
+    FSurfaceRef: ITyTreeSurface;
+    FView: TTySearchView;
+    function ThreeHitReport: TTyWorkspaceSearchReport;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
   published
-    procedure RenderListsEveryMatchWithItsPosition;
-    procedure RenderOfNoMatchesSaysSo;
-    procedure RenderOfAnEmptyNeedleSaysSo;
-    procedure RowsAreReadableWithoutASurface;
+    procedure HitsGroupUnderTheirFile;
+    procedure AHitNodeLeadsToItsLocation;
+    procedure AFileNodeLeadsNowhere;
+    procedure NothingFoundSaysTheNeedle;
+    procedure AnEmptyNeedleSaysSo;
+    procedure RenderBracketsOneUpdate;
   end;
 
 implementation
 
-constructor TFakeSearchSurface.Create;
-begin
-  inherited Create;
-  FRows := TStringList.Create;
-end;
-
-destructor TFakeSearchSurface.Destroy;
-begin
-  FRows.Free;
-  inherited Destroy;
-end;
-
-procedure TFakeSearchSurface.AppendRow(const AText: string);
-begin
-  FRows.Add(AText);
-end;
-
-procedure TFakeSearchSurface.BeginUpdate;
-begin
-end;
-
-procedure TFakeSearchSurface.Clear;
-begin
-  FRows.Clear;
-end;
-
-procedure TFakeSearchSurface.EndUpdate;
-begin
-end;
-
-function TSearchViewTests.TwoFileReport: TTyWorkspaceSearchReport;
+function TSearchViewTests.ThreeHitReport: TTyWorkspaceSearchReport;
 begin
   Result := Default(TTyWorkspaceSearchReport);
   SetLength(Result.Files, 2);
   Result.Files[0] := 'D:\work\demo\alpha.pas';
   Result.Files[1] := 'D:\work\demo\beta.pas';
-  SetLength(Result.Results, 2);
+  SetLength(Result.Results, 3);
   Result.Results[0].Path := 'D:\work\demo\alpha.pas';
   Result.Results[0].Line := 3;
   Result.Results[0].Column := 7;
-  Result.Results[0].Length := 5;
-  Result.Results[1].Path := 'D:\work\demo\beta.pas';
-  Result.Results[1].Line := 11;
+  Result.Results[0].Length := 6;
+  Result.Results[0].Preview := 'Wanted := 1;';
+  Result.Results[1].Path := 'D:\work\demo\alpha.pas';
+  Result.Results[1].Line := 9;
   Result.Results[1].Column := 2;
-  Result.Results[1].Length := 5;
+  Result.Results[1].Length := 6;
+  Result.Results[1].Preview := 'Wanted := 2;';
+  Result.Results[2].Path := 'D:\work\demo\beta.pas';
+  Result.Results[2].Line := 11;
+  Result.Results[2].Column := 2;
+  Result.Results[2].Length := 6;
+  Result.Results[2].Preview := 'Use(Wanted);';
 end;
 
-procedure TSearchViewTests.RenderListsEveryMatchWithItsPosition;
-var
-  Surface: TFakeSearchSurface;
-  SurfaceRef: ITySearchSurface;
-  View: TTySearchView;
+procedure TSearchViewTests.SetUp;
 begin
-  Surface := TFakeSearchSurface.Create;
-  SurfaceRef := Surface;
-  View := TTySearchView.Create(SurfaceRef);
-  try
-    View.Render(TwoFileReport, 'Wanted');
-    AssertEquals('The heading names the needle',
-      Format(SearchHeadingFormat, ['Wanted']), Surface.Rows[0]);
-    AssertTrue('The first file match is listed',
-      Surface.Rows.IndexOf('D:\work\demo\alpha.pas(3,7)') > 0);
-    AssertTrue('The second file match is listed',
-      Surface.Rows.IndexOf('D:\work\demo\beta.pas(11,2)') > 0);
-  finally
-    View.Free;
-  end;
+  FSurface := TRecordingTreeSurface.Create;
+  FSurfaceRef := FSurface;
+  FView := TTySearchView.Create(FSurfaceRef);
 end;
 
-procedure TSearchViewTests.RenderOfNoMatchesSaysSo;
-var
-  Report: TTyWorkspaceSearchReport;
-  Surface: TFakeSearchSurface;
-  SurfaceRef: ITySearchSurface;
-  View: TTySearchView;
+procedure TSearchViewTests.TearDown;
 begin
-  Report := Default(TTyWorkspaceSearchReport);
-  Surface := TFakeSearchSurface.Create;
-  SurfaceRef := Surface;
-  View := TTySearchView.Create(SurfaceRef);
-  try
-    View.Render(Report, 'Missing');
-    AssertTrue('An empty result says so',
-      Surface.Rows.IndexOf(SearchNoMatch) > 0);
-  finally
-    View.Free;
-  end;
+  FView.Free;
+  FView := nil;
+  FSurfaceRef := nil;
+  FSurface := nil;
 end;
 
-procedure TSearchViewTests.RenderOfAnEmptyNeedleSaysSo;
+procedure TSearchViewTests.HitsGroupUnderTheirFile;
 var
-  Report: TTyWorkspaceSearchReport;
-  Surface: TFakeSearchSurface;
-  SurfaceRef: ITySearchSurface;
-  View: TTySearchView;
+  Files, Hits: TTyTreeNodeIds;
 begin
-  Report := Default(TTyWorkspaceSearchReport);
-  Surface := TFakeSearchSurface.Create;
-  SurfaceRef := Surface;
-  View := TTySearchView.Create(SurfaceRef);
-  try
-    View.Render(Report, '');
-    AssertEquals('Exactly one row explains the empty needle', 1,
-      Surface.Rows.Count);
-    AssertEquals('The empty needle names itself', SearchHeadingEmpty,
-      Surface.Rows[0]);
-  finally
-    View.Free;
-  end;
+  FView.Render(ThreeHitReport, 'Wanted');
+  Files := FSurface.ChildrenOf(TyNoTreeNode);
+  AssertEquals('one node per file with hits', 2, Length(Files));
+  AssertTrue('a file reads name then folder: ' + FSurface.TextOf(Files[0]),
+    Pos('alpha.pas', FSurface.TextOf(Files[0])) = 1);
+  AssertTrue('and names its folder',
+    Pos('D:\work\demo', FSurface.TextOf(Files[0])) > 0);
+  AssertTrue('a file node is expanded', FSurface.ExpandedOf(Files[0]));
+  Hits := FSurface.ChildrenOf(Files[0]);
+  AssertEquals('alpha holds its two hits', 2, Length(Hits));
+  AssertEquals('a hit reads line then preview', '3: Wanted := 1;',
+    FSurface.TextOf(Hits[0]));
+  AssertEquals('beta holds one', 1, Length(FSurface.ChildrenOf(Files[1])));
 end;
 
-procedure TSearchViewTests.RowsAreReadableWithoutASurface;
+procedure TSearchViewTests.AHitNodeLeadsToItsLocation;
 var
-  Surface: TFakeSearchSurface;
-  SurfaceRef: ITySearchSurface;
-  View: TTySearchView;
+  Path: string;
+  Line, Column: Integer;
 begin
-  Surface := TFakeSearchSurface.Create;
-  SurfaceRef := Surface;
-  View := TTySearchView.Create(SurfaceRef);
-  try
-    View.Render(TwoFileReport, 'Wanted');
-    AssertEquals('The view keeps what it rendered', Surface.Rows.Count,
-      View.RowCount);
-    AssertEquals('Row zero matches the surface', Surface.Rows[0], View[0]);
-  finally
-    View.Free;
-  end;
+  FView.Render(ThreeHitReport, 'Wanted');
+  AssertTrue('a hit leads somewhere', FView.TryHitForNode(
+    FSurface.FindText('11: Use(Wanted);'), Path, Line, Column));
+  AssertEquals('to its file', 'D:\work\demo\beta.pas', Path);
+  AssertEquals('its line', 11, Line);
+  AssertEquals('its column', 2, Column);
+end;
+
+procedure TSearchViewTests.AFileNodeLeadsNowhere;
+var
+  Path: string;
+  Line, Column: Integer;
+begin
+  FView.Render(ThreeHitReport, 'Wanted');
+  AssertFalse('a file node is not a hit', FView.TryHitForNode(
+    FSurface.ChildrenOf(TyNoTreeNode)[0], Path, Line, Column));
+  AssertFalse('no node is not a hit', FView.TryHitForNode(TyNoTreeNode,
+    Path, Line, Column));
+  AssertFalse('nor is one past the end', FView.TryHitForNode(FSurface.Count,
+    Path, Line, Column));
+end;
+
+procedure TSearchViewTests.NothingFoundSaysTheNeedle;
+var
+  Path: string;
+  Line, Column: Integer;
+begin
+  FView.Render(Default(TTyWorkspaceSearchReport), 'Missing');
+  AssertEquals('one node says nothing was found', 1, FSurface.Count);
+  AssertEquals('naming the needle',
+    Format(SearchNothingFoundFormat, ['Missing']), FSurface.TextOf(0));
+  AssertFalse('and it leads nowhere', FView.TryHitForNode(0, Path, Line,
+    Column));
+end;
+
+procedure TSearchViewTests.AnEmptyNeedleSaysSo;
+begin
+  FView.Render(ThreeHitReport, '');
+  AssertEquals('one node', 1, FSurface.Count);
+  AssertEquals('asks for a term', SearchHeadingEmpty, FSurface.TextOf(0));
+end;
+
+procedure TSearchViewTests.RenderBracketsOneUpdate;
+begin
+  FView.Render(ThreeHitReport, 'Wanted');
+  FView.RenderNothingFound('x');
+  AssertEquals('each render is one update', 2, FSurface.UpdateCount);
+  AssertEquals('and closed', 0, FSurface.UpdateDepth);
 end;
 
 initialization
   RegisterTest(TSearchViewTests);
-
 end.
