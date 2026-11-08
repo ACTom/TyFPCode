@@ -159,8 +159,15 @@ begin
     Text := Text + 'line' + IntToStr(Line) + #13#10;
   Result := FRoot + 'outlined.pas';
   WriteTestFile(Result, Text);
+  ForceDirectories(FRoot + 'outlineproj');
+  CopyTestFile(LpiFixturePath('build_modes.lpi'),
+    FRoot + 'outlineproj' + PathDelim + 'build_modes.lpi');
+  CopyTestFile(LpiFixturePath('build_modes.lpr'),
+    FRoot + 'outlineproj' + PathDelim + 'build_modes.lpr');
+  CopyTestFile(LpiFixturePath('helper.pas'),
+    FRoot + 'outlineproj' + PathDelim + 'helper.pas');
   AssertTrue('a project opens, so language features are available',
-    FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
+    FForm.OpenDocument(FRoot + 'outlineproj' + PathDelim + 'build_modes.lpi'));
   AssertTrue('the unit opens', FForm.OpenDocument(Result));
   Items := nil;
   SetLength(Items, 2);
