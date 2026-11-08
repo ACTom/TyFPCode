@@ -298,6 +298,7 @@ type
     FBuildAllQueue: array of string;
     FBuildAllNext: Integer;
     FBuildAllInFlight: Boolean;
+    FAnalysisProjectPath: string;
     FBuildingConfiguration: string;
     FBuildStepsStarted: QWord;
     FTaskDiagnostics: TTyTaskDiagnosticArray;
@@ -361,6 +362,7 @@ type
     function ModifiedUnitCountOf(AProject: TTyProject): Integer;
     function RunTargetPath: string;
     procedure ContinueBuildAll;
+    function AnalysisProject: TTyProject;
     function IsGroupTarget(const APath: string): Boolean;
     procedure ClearGroupProblem(const APath: string);
     function FindLoadedPackage(const APath: string): TTyPackage;
@@ -1243,6 +1245,7 @@ end;
 
 procedure TAppController.RebuildAnalysisContext;
 var
+  Owner: TTyProject;
   BuildContext: TTyBuildContext;
   Context: TTyAnalysisContext;
   Toolchain: TFpcToolchain;
@@ -1250,8 +1253,18 @@ begin
   if not Assigned(FLanguage) then
     Exit;
   Toolchain := FToolchains.Locate;
+  Owner := AnalysisProject;
+  if Assigned(Owner) then
+    FAnalysisProjectPath := Owner.Path
+  else
+    FAnalysisProjectPath := '';
   BuildContext := ActiveBuildContext;
-  Context := TTyAnalysisContextBuilder.FromProjectWithContext(FProject,
+  if Assigned(Owner) and (Owner <> FProject) then
+  begin
+    BuildContext.ProjectPath := Owner.Path;
+    BuildContext.ConfigurationName := Owner.DefaultBuildModeName;
+  end;
+  Context := TTyAnalysisContextBuilder.FromProjectWithContext(Owner,
     Toolchain, BuildContext, FGraph,
     DerivedFpcSourceDirectory(Toolchain.Executable),
     DerivedLazarusDirectory(FToolchains.LocateLazBuild));
@@ -6400,6 +6413,21 @@ begin
     Result := FProject;
 end;
 
+function TAppController.AnalysisProject: TTyProject;
+var
+  Index: Integer;
+begin
+  Result := FProject;
+  if not Assigned(FStore.Active) then
+    Exit;
+  if Assigned(FProject) and
+    (FProject.IndexOfUnitPath(FStore.Active.Path) >= 0) then
+    Exit;
+  for Index := 0 to FGraph.ProjectCount - 1 do
+    if FGraph.Projects[Index].IndexOfUnitPath(FStore.Active.Path) >= 0 then
+      Exit(FGraph.Projects[Index]);
+end;
+
 function TAppController.BuildAllRemaining: Integer;
 begin
   Result := Length(FBuildAllQueue) - FBuildAllNext;
@@ -6766,6 +6794,9 @@ procedure TAppController.Poll;
 begin
   if Assigned(FLanguage) then
   begin
+    if Assigned(AnalysisProject) and
+      not SameProjectPath(AnalysisProject.Path, FAnalysisProjectPath) then
+      RebuildAnalysisContext;
     SynchroniseMirrors;
     RefreshOutlineIfStale;
     FLanguage.Poll;

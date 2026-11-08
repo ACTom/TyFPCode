@@ -322,6 +322,7 @@ type
     procedure BuildAllBuildsEveryProject;
     procedure TheStatusNamesActiveAndStartup;
     procedure ALoneProjectIsActiveAndStartup;
+    procedure AnalysisFollowsTheProjectThatOwnsTheDocument;
     procedure ABuildOfAnotherProjectCarriesItsContext;
     procedure BuildAllCountsTheStepsItStarts;
     procedure OpeningAGroupMemberActivatesIt;
@@ -3922,6 +3923,27 @@ begin
   AssertTrue('afterwards it is the active project''s again',
     SameFileName(SourcePath('app' + PathDelim + 'app.lpi'),
     FController.ActiveBuildContext.ProjectPath));
+end;
+
+procedure TControllerTests.AnalysisFollowsTheProjectThatOwnsTheDocument;
+var
+  Index: Integer;
+  SeenTool: Boolean;
+begin
+  WriteGroup;
+  AssertTrue('a unit of the tool opens',
+    FController.OpenFile(SourcePath('tool' + PathDelim + 'tool.lpr')));
+  FController.Poll;
+  FController.Poll;
+  SeenTool := False;
+  for Index := 0 to High(FProcesses.LastRunner.Spec.Arguments) do
+    if Pos('--project=', FProcesses.LastRunner.Spec.Arguments[Index]) = 1 then
+      SeenTool := Pos('tool.lpi', FProcesses.LastRunner.Spec.Arguments[Index]) > 0;
+  AssertTrue('the worker analyses the tool, which owns the unit, though the app is active',
+    SeenTool);
+  AssertTrue('the app stays active',
+    SameFileName(SourcePath('app' + PathDelim + 'app.lpi'),
+    FController.ActiveProjectPath));
 end;
 
 procedure TControllerTests.OpenGroupListsItsTargetsInTheGraph;
