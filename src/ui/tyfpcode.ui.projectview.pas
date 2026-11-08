@@ -250,6 +250,19 @@ begin
   Add(Node, AProblem, '', False, pnkProblem, '');
 end;
 
+function FactsListPackage(const AFacts: TTyProjectGroupFacts;
+  const AName: string): Boolean;
+var
+  Index: Integer;
+begin
+  Result := False;
+  for Index := 0 to High(AFacts.Targets) do
+    if SameText(ExtractFileExt(AFacts.Targets[Index].Path), '.lpk') and
+      SameText(ChangeFileExt(ExtractFileName(AFacts.Targets[Index].Path), ''),
+      AName) then
+      Exit(True);
+end;
+
 function DesignerGenerationHealthName(
   AHealth: TTyDesignerGenerationHealthView): string;
 begin
@@ -323,16 +336,21 @@ begin
         if not Listed then
           AddPackage(TyNoTreeNode, FGraph.Packages[Other]);
       end;
-    if Assigned(FGraph) and (FGraph.UnresolvedPackageCount > 0) then
-    begin
-      Section := Add(TyNoTreeNode, WorkspaceSectionUnresolved,
-        'package-x', True, pnkSection, '');
+    Section := TyNoTreeNode;
+    if Assigned(FGraph) then
       for Index := 0 to FGraph.UnresolvedPackageCount - 1 do
+      begin
+        if not FactsListPackage(AFacts,
+          FGraph.UnresolvedPackages[Index].Name) then
+          Continue;
+        if Section = TyNoTreeNode then
+          Section := Add(TyNoTreeNode, WorkspaceSectionUnresolved,
+            'package-x', True, pnkSection, '');
         Add(Section, FGraph.UnresolvedPackages[Index].Name +
           WorkspaceRequestedBy +
           ExtractFileName(FGraph.UnresolvedPackages[Index].RequestedBy) +
           WorkspaceRepairSuffix, 'triangle-alert', False, pnkProblem, '');
-    end;
+      end;
     if Length(AFindings) > 0 then
     begin
       Section := Add(TyNoTreeNode, ProjectHealthSection, 'triangle-alert',

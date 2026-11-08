@@ -243,7 +243,8 @@ type
     function ArtifactPathFor(const AName: string): string;
     function BuildAndFinish(AExitCode: Integer): Boolean;
     function CopyCorpusProject: string;
-    function WriteGroupProject(const AFolder, ATitle: string): string;
+    function WriteGroupProject(const AFolder, ATitle: string;
+      const ARequires: string = ''): string;
     function WriteGroup: string;
     function LazBuildRunCount: Integer;
     function LastLazBuildArguments: string;
@@ -321,6 +322,7 @@ type
     procedure BuildAllBuildsEveryProject;
     procedure TheStatusNamesActiveAndStartup;
     procedure ALoneProjectIsActiveAndStartup;
+    procedure AGroupProjectThatNeedsLclStillBuilds;
     procedure ConstructingTheControllerProbesNoCompiler;
     procedure StatusSaysCheckingUntilDiscoveryFinishes;
     procedure TheToolchainItemSaysCheckingUntilDiscoveryFinishes;
@@ -3558,13 +3560,20 @@ begin
 end;
 
 function TControllerTests.WriteGroupProject(const AFolder,
-  ATitle: string): string;
+  ATitle: string; const ARequires: string): string;
+var
+  Requires: string;
 begin
   ForceDirectories(SourcePath(AFolder));
   Result := SourcePath(AFolder + PathDelim + AFolder + '.lpi');
+  Requires := '';
+  if ARequires <> '' then
+    Requires := '<RequiredPackages Count="1"><Item1><PackageName Value="' +
+      ARequires + '"/></Item1></RequiredPackages>';
   WriteBytes(Result, '<?xml version="1.0" encoding="UTF-8"?>'#10 +
     '<CONFIG><ProjectOptions><Version Value="12"/><General><Title Value="' +
-    ATitle + '"/></General><BuildModes Count="1"><Item1 Name="Default" ' +
+    ATitle + '"/></General>' + Requires +
+    '<BuildModes Count="1"><Item1 Name="Default" ' +
     'Default="True"/></BuildModes><Units Count="1"><Unit0><Filename Value="' +
     AFolder + '.lpr"/><IsPartOfProject Value="True"/></Unit0></Units>' +
     '</ProjectOptions><CompilerOptions><Version Value="11"/><Target>' +
@@ -3805,6 +3814,26 @@ begin
   AssertTrue('and startup', SameFileName(Second, FController.StartupProjectPath));
 end;
 
+procedure TControllerTests.AGroupProjectThatNeedsLclStillBuilds;
+var
+  Group: string;
+begin
+  WriteGroupProject('gui', 'gui title', 'LCL');
+  Group := WriteSource('gui.lpg', '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectGroup FileVersion="2"><Targets>' +
+    '<Target FileName="gui' + PathDelim + 'gui.lpi"/>' +
+    '<Target FileName="lib' + PathDelim + 'minimal.lpk"/>' +
+    '</Targets></ProjectGroup></CONFIG>'#10);
+  ForceDirectories(SourcePath('lib'));
+  CopyTestFile(LpkFixturePath('minimal.lpk'),
+    SourcePath('lib' + PathDelim + 'minimal.lpk'));
+  AssertTrue('the group opens', FController.OpenGroup(Group));
+  FDialogs.Messages.Clear;
+  AssertTrue('a project that needs an installed package builds: ' +
+    FDialogs.Messages.Text, FController.Build);
+  AssertTrue('through lazbuild', Pos('gui.lpi', LastLazBuildArguments) > 0);
+end;
+
 procedure TControllerTests.OpenGroupListsItsTargetsInTheGraph;
 begin
   AssertTrue('the group fixture must open',
@@ -3885,9 +3914,13 @@ begin
     '    </Units>'#13#10 +
     '  </ProjectOptions>'#13#10 +
     '</CONFIG>'#13#10);
-  AssertTrue('the project must open', FController.OpenProject(ProjectPath));
-  AssertTrue('a workspace package must open',
-    FController.OpenPackage(LpkFixturePath('minimal.lpk')));
+  WriteSource('needs.lpg', '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectGroup FileVersion="2"><Targets>' +
+    '<Target FileName="needs_missing.lpi"/>' +
+    '<Target FileName="MissingPkg.lpk"/>' +
+    '</Targets></ProjectGroup></CONFIG>'#10);
+  AssertTrue('the group naming the package must open',
+    FController.OpenGroup(SourcePath('needs.lpg')));
   AssertTrue('its unit must open', FController.OpenFile(UnitPath));
   FEditorSurface.SimulateUserEdit(
     UnicodeString('unit plain;'#13#10'end.'#13#10'// edited'#13#10));

@@ -359,6 +359,7 @@ type
     function ModifiedUnitCountOf(AProject: TTyProject): Integer;
     function RunTargetPath: string;
     procedure ContinueBuildAll;
+    function GroupListsPackage(const AName: string): Boolean;
     function GetArtifactAvailable: Boolean;
     function GetDocument: TTyDocument;
     function GetFpdocBuildCount: Integer;
@@ -1182,10 +1183,9 @@ begin
   Result := '';
   if not Assigned(FProject) or not Assigned(FGraph) then
     Exit;
-  if (FGraph.GroupCount = 0) and (FGraph.PackageCount = 0) then
-    Exit;
   for Index := 0 to FProject.PackageCount - 1 do
-    if not Assigned(FGraph.FindPackage(FProject.Packages[Index])) then
+    if not Assigned(FGraph.FindPackage(FProject.Packages[Index])) and
+      GroupListsPackage(FProject.Packages[Index]) then
       Exit(FProject.Packages[Index]);
 end;
 
@@ -6276,6 +6276,22 @@ begin
     FBuildAllQueue := nil;
     FBuildAllNext := 0;
   end;
+end;
+
+function TAppController.GroupListsPackage(const AName: string): Boolean;
+var
+  Group, Target: Integer;
+  Path: string;
+begin
+  Result := False;
+  for Group := 0 to FGraph.GroupCount - 1 do
+    for Target := 0 to FGraph.Groups[Group].TargetCount - 1 do
+    begin
+      Path := FGraph.Groups[Group].Targets[Target].Path;
+      if SameText(ExtractFileExt(Path), '.lpk') and
+        SameText(ChangeFileExt(ExtractFileName(Path), ''), AName) then
+        Exit(True);
+    end;
 end;
 
 function TAppController.BuildAllRemaining: Integer;

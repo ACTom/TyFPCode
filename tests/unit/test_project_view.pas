@@ -316,13 +316,19 @@ begin
   FGraph.AddPackage(Package);
   Project := AddProject('demo');
   Project.AddPackage('GonePkg');
-  FView.Render(Facts('', ['D:\work\demo\demo.lpi']), FGraph);
+  FView.Render(Facts('D:\work\work.lpg', ['D:\work\demo\demo.lpi',
+    'D:\work\gone\GonePkg.lpk']), FGraph);
   Section := FSurface.FindText(WorkspaceSectionUnresolved);
   AssertTrue('the unresolved section is listed', Section <> TyNoTreeNode);
   AssertTrue('as a root', FSurface.ParentOf(Section) = TyNoTreeNode);
-  AssertTrue('the node carries repair text',
+  AssertTrue('a package the group lists but cannot load carries repair text',
     FSurface.FindText('GonePkg requested by demo.lpi' +
     WorkspaceRepairSuffix) <> TyNoTreeNode);
+  AssertEquals('a package the workspace does not provide, such as LCL, is ' +
+    'left to lazbuild', TyNoTreeNode, FSurface.FindText('LCL requested by demo.lpi' +
+    WorkspaceRepairSuffix));
+  AssertEquals('so it is the only entry', 1,
+    Length(FSurface.ChildrenOf(Section)));
 end;
 
 procedure TProjectViewTests.GenerationsListFingerprintWithLogPath;
