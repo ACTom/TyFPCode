@@ -9,7 +9,7 @@ uses
   tyfpcode.core.process, tyfpcode.mainform, tyfpcode.term.session;
 
 const
-  ExpectedMemoCount = 14;
+  ExpectedMemoCount = 13;
 
 type
   TQueuedTerminalProvider = class(TInterfacedObject, ITyTerminalProvider)

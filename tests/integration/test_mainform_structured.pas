@@ -13,6 +13,7 @@ uses
   tyfpcode.core.process, tyfpcode.vcs.registry,
   tyControls.Memo, tyControls.Button, Menus, tyControls.CheckBox,
   tyControls.Popover, tyfpcode.ui.problemsframe, tyfpcode.core.treesurface,
+  tyfpcode.ui.projectsframe, tyfpcode.ui.projectview,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   test_support, test_mainform_support, test_controller;
 
@@ -48,6 +49,10 @@ type
     function Problems: TTyProblemsFrame;
     function ProblemsShown: string;
     procedure StageTwoProblemFiles(out AFirst, ASecond: string);
+    function WriteGroupProject(const AFolder: string): string;
+    function OpenTwoProjectGroup: string;
+    function Projects: TTyProjectsFrame;
+    function ProjectNode(const APrefix: string): TTyTreeNodeItem;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -78,6 +83,12 @@ type
     procedure TheChevronCollapsesTheModelGroup;
     procedure ThePopoverFiltersErrors;
     procedure TheFilterBoxNarrowsByText;
+    procedure ProjectsIsATree;
+    procedure TheMenuActivatesAProject;
+    procedure TheMenuSetsTheStartup;
+    procedure TheMenuOffersWhatAppliesToTheNode;
+    procedure DoubleClickingAFileOpensIt;
+    procedure BuildAllIsOnTheCaptionRow;
   end;
 
 implementation
@@ -432,6 +443,53 @@ begin
   FForm.StageOutputLineForTest('Free Pascal Compiler version 3.2.2');
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
   FForm.StageOutputLineForTest('probbeta.pas(3,4) Warning: Second warning');
+end;
+
+function TMainFormStructuredTests.WriteGroupProject(const AFolder: string): string;
+begin
+  ForceDirectories(FRoot + AFolder);
+  Result := FRoot + AFolder + PathDelim + AFolder + '.lpi';
+  WriteTestFile(Result, '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectOptions><Version Value="12"/><General><Title Value="' +
+    AFolder + '"/></General><BuildModes Count="1"><Item1 Name="Default" ' +
+    'Default="True"/></BuildModes><Units Count="1"><Unit0><Filename Value="' +
+    AFolder + '.lpr"/><IsPartOfProject Value="True"/></Unit0></Units>' +
+    '</ProjectOptions></CONFIG>'#10);
+  WriteTestFile(FRoot + AFolder + PathDelim + AFolder + '.lpr',
+    'program ' + AFolder + ';'#10'begin'#10'end.'#10);
+end;
+
+function TMainFormStructuredTests.OpenTwoProjectGroup: string;
+begin
+  WriteGroupProject('app');
+  WriteGroupProject('tool');
+  Result := FRoot + 'work.lpg';
+  WriteTestFile(Result, '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectGroup FileVersion="2"><Targets>' +
+    '<Target FileName="app' + PathDelim + 'app.lpi"/>' +
+    '<Target FileName="tool' + PathDelim + 'tool.lpi"/>' +
+    '<Target FileName="gone.lpi"/>' +
+    '</Targets></ProjectGroup></CONFIG>'#10);
+  AssertTrue('the group opens', FForm.OpenDocument(Result));
+  FForm.Poll;
+end;
+
+function TMainFormStructuredTests.Projects: TTyProjectsFrame;
+begin
+  Result := Child('ProjectsFrame') as TTyProjectsFrame;
+end;
+
+function TMainFormStructuredTests.ProjectNode(const APrefix: string): TTyTreeNodeItem;
+var
+  Tree: TTyTreeView;
+  Index: Integer;
+begin
+  Tree := Projects.ProjectsTree;
+  for Index := 0 to Tree.Items.Count - 1 do
+    if Pos(APrefix, Tree.Items[Index].Text) = 1 then
+      Exit(Tree.Items[Index]);
+  Result := nil;
+  Fail('the Projects tree shows ' + APrefix);
 end;
 
 procedure TMainFormStructuredTests.OutlineIsATree;
@@ -838,6 +896,94 @@ begin
   FForm.ActivateProblemsRowForTest(3);
   AssertTrue('a row kept by the filter still navigates',
     SameFileName(Second, FForm.Controller.Document.Path));
+end;
+
+procedure TMainFormStructuredTests.ProjectsIsATree;
+begin
+  AssertTrue('the projects are a tree', Child('ProjectsTree') is TTyTreeView);
+  AssertTrue('in the Projects window',
+    LivesInside(Child('ProjectsTree'), Child('ProjectWin')));
+  AssertEquals('which is called Projects', 'Projects',
+    TTyToolWindow(Child('ProjectWin')).Caption);
+  AssertNull('no project memo is left', FindOwnedComponent(FForm, 'ProjectMemo'));
+  AssertTrue('the workspace selectors stay in the window',
+    LivesInside(Child('WorkspaceBar'), Child('ProjectWin')));
+end;
+
+procedure TMainFormStructuredTests.TheMenuActivatesAProject;
+begin
+  OpenTwoProjectGroup;
+  AssertTrue('the first project starts active',
+    Pos('app.lpi' + ProjectActiveSuffix, ProjectNode('app.lpi').Text) = 1);
+  Projects.ProjectsTree.Selected := ProjectNode('tool.lpi').Node;
+  Projects.ProjectMenu.OnPopup(Projects.ProjectMenu);
+  AssertTrue('a project offers Activate', Projects.ActivateItem.Visible);
+  Projects.ActivateItem.Click;
+  FForm.Poll;
+  AssertTrue('the tool is the active project',
+    Pos('tool.lpi', FForm.Controller.ActiveProjectPath) > 0);
+  AssertEquals('and the tree says so', 'tool.lpi' + ProjectActiveSuffix,
+    ProjectNode('tool.lpi').Text);
+  AssertTrue('the startup project stays the app',
+    Pos('app.lpi', FForm.Controller.StartupProjectPath) > 0);
+end;
+
+procedure TMainFormStructuredTests.TheMenuSetsTheStartup;
+begin
+  OpenTwoProjectGroup;
+  Projects.ProjectsTree.Selected := ProjectNode('tool.lpi').Node;
+  Projects.ProjectMenu.OnPopup(Projects.ProjectMenu);
+  Projects.StartupItem.Click;
+  FForm.Poll;
+  AssertTrue('the tool is the startup project',
+    Pos('tool.lpi', FForm.Controller.StartupProjectPath) > 0);
+  AssertEquals('it carries the run marker', 'play',
+    ProjectNode('tool.lpi').ImageName);
+  AssertTrue('the active project stays the app',
+    Pos('app.lpi', FForm.Controller.ActiveProjectPath) > 0);
+end;
+
+procedure TMainFormStructuredTests.TheMenuOffersWhatAppliesToTheNode;
+begin
+  OpenTwoProjectGroup;
+  Projects.ProjectsTree.Selected := ProjectNode('app.lpi').Node;
+  Projects.ProjectMenu.OnPopup(Projects.ProjectMenu);
+  AssertTrue('a project offers Set as Startup', Projects.StartupItem.Visible);
+  AssertTrue('Compile', Projects.CompileItem.Visible);
+  AssertTrue('Build', Projects.BuildItem.Visible);
+  AssertTrue('and Open', Projects.OpenItem.Visible);
+  Projects.ProjectsTree.Selected := ProjectNode('tool.lpr').Node;
+  Projects.ProjectMenu.OnPopup(Projects.ProjectMenu);
+  AssertTrue('a file offers Open', Projects.OpenItem.Visible);
+  AssertFalse('but not Activate', Projects.ActivateItem.Visible);
+  AssertFalse('nor Build', Projects.BuildItem.Visible);
+  Projects.ProjectsTree.Selected := ProjectNode('gone.lpi').Node;
+  Projects.ProjectMenu.OnPopup(Projects.ProjectMenu);
+  AssertFalse('a broken target offers nothing to open', Projects.OpenItem.Visible);
+  AssertFalse('nor to build', Projects.CompileItem.Visible);
+end;
+
+procedure TMainFormStructuredTests.DoubleClickingAFileOpensIt;
+var
+  Item: TTyTreeNodeItem;
+begin
+  OpenTwoProjectGroup;
+  Item := ProjectNode('tool.lpr');
+  Projects.ProjectsTree.Selected := Item.Node;
+  Projects.ProjectsTree.OnNodeDblClick(Projects.ProjectsTree, Item.Node);
+  FForm.Poll;
+  AssertTrue('the file opens', SameFileName(FRoot + 'tool' + PathDelim +
+    'tool.lpr', FForm.Controller.Document.Path));
+end;
+
+procedure TMainFormStructuredTests.BuildAllIsOnTheCaptionRow;
+begin
+  AssertTrue('Build All is a button', Child('ProjectsBuildAllButton') is TTySpeedButton);
+  AssertTrue('on the Projects caption row',
+    LivesInside(Child('ProjectsBuildAllButton'), Child('ProjectWin')));
+  AssertTrue('it acts', Assigned(TTySpeedButton(Child('ProjectsBuildAllButton')).OnClick));
+  AssertTrue('so does Collapse All',
+    Assigned((Child('ProjectsCollapseAllButton') as TTySpeedButton).OnClick));
 end;
 
 initialization

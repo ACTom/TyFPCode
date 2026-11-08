@@ -39,6 +39,7 @@ type
     FSettingsPath: string;
     FSettingsSnapshot: RawByteString;
     function ProblemsRows: TProblemsRows;
+    function ProjectsText: string;
     function ChildNamed(const AName: string): TControl;
     function CountEditors: Integer;
     function WriteSource(const AName, AText: string): string;
@@ -234,6 +235,17 @@ begin
   Result := FLines;
 end;
 
+function TMainFormStartCenterTests.ProjectsText: string;
+var
+  Tree: TTyTreeView;
+  Index: Integer;
+begin
+  Tree := ChildNamed('ProjectsTree') as TTyTreeView;
+  Result := '';
+  for Index := 0 to Tree.Items.Count - 1 do
+    Result := Result + Tree.Items[Index].Text + LineEnding;
+end;
+
 function TMainFormStartCenterTests.ProblemsRows: TProblemsRows;
 begin
   if not Assigned(FProblemsRows) then
@@ -371,8 +383,8 @@ procedure TMainFormStartCenterTests.TheProjectExplorerIsItsOwnLeftPanel;
 begin
   AssertTrue('the project window lives in the left bar',
     ChildNamed('ProjectWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the project memo lives inside the project window',
-    ChildNamed('ProjectMemo').Parent = ChildNamed('ProjectWin'));
+  AssertTrue('the projects tree lives inside the project window',
+    LivesInside(ChildNamed('ProjectsTree'), ChildNamed('ProjectWin')));
   AssertNull('the project host is gone', FForm.FindComponent('ProjectHost'));
 end;
 
@@ -404,18 +416,15 @@ begin
 end;
 
 procedure TMainFormStartCenterTests.OpeningAProjectFillsTheProjectExplorer;
-var
-  Memo: TTyMemo;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
-  Memo := ChildNamed('ProjectMemo') as TTyMemo;
-  AssertTrue('the explorer names the project',
-    Pos('build modes', Memo.Lines.Text) > 0);
+  AssertTrue('the explorer names the project file',
+    Pos('build_modes.lpi', ProjectsText) > 0);
   AssertTrue('the explorer lists a declared file',
-    Pos('build_modes.lpr', Memo.Lines.Text) > 0);
+    Pos('build_modes.lpr', ProjectsText) > 0);
   AssertTrue('the explorer marks the default build mode',
-    Pos('Debug', Memo.Lines.Text) > 0);
+    Pos('Debug', ProjectsText) > 0);
 end;
 
 procedure TMainFormStartCenterTests.OpeningAProjectFillsTheOutlineFromTheRealWorker;
@@ -522,14 +531,11 @@ begin
 end;
 
 procedure TMainFormStartCenterTests.OpeningAGroupShowsItsTargetsWithoutOpeningDocuments;
-var
-  Memo: TTyMemo;
 begin
   AssertTrue('the group fixture must open',
     FForm.OpenDocument(LpgFixturePath('group_two.lpg')));
-  Memo := ChildNamed('ProjectMemo') as TTyMemo;
   AssertTrue('the explorer names a group target',
-    Pos('alpha.lpi', Memo.Lines.Text) > 0);
+    Pos('alpha.lpi', ProjectsText) > 0);
   AssertEquals('a group does not enter the document strip', 0,
     FForm.Controller.Documents.Count);
   AssertTrue('its first project target is the active project',
@@ -538,16 +544,13 @@ begin
 end;
 
 procedure TMainFormStartCenterTests.OpeningAPackageShowsItsFilesWithoutOpeningDocuments;
-var
-  Memo: TTyMemo;
 begin
   AssertTrue('the package fixture must open',
     FForm.OpenDocument(LpkFixturePath('minimal.lpk')));
-  Memo := ChildNamed('ProjectMemo') as TTyMemo;
   AssertTrue('the explorer names the package',
-    Pos('TestPkg', Memo.Lines.Text) > 0);
+    Pos('TestPkg', ProjectsText) > 0);
   AssertTrue('the explorer lists a package file',
-    Pos('unitone.pas', Memo.Lines.Text) > 0);
+    Pos('unitone.pas', ProjectsText) > 0);
   AssertEquals('a package does not enter the document strip', 0,
     FForm.Controller.Documents.Count);
 end;

@@ -1,0 +1,68 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: tyfpcode.ui.projectview.projectactivesuffix
+msgid " (active)"
+msgstr ""
+
+#: tyfpcode.ui.projectview.projectdefaultsuffix
+msgid " - default"
+msgstr ""
+
+#: tyfpcode.ui.projectview.projectgenerationrowformat
+#, object-pascal-format
+msgid "%s %s: %s log %s"
+msgstr ""
+
+#: tyfpcode.ui.projectview.projectgenerationsection
+msgid "Designer Generations"
+msgstr ""
+
+#: tyfpcode.ui.projectview.projectgroupofone
+msgid "Project Group"
+msgstr ""
+
+#: tyfpcode.ui.projectview.projectheadingnoproject
+msgid "No project is open."
+msgstr ""
+
+#: tyfpcode.ui.projectview.projecthealthrowformat
+#, object-pascal-format
+msgid "%s %s: %s -> %s"
+msgstr ""
+
+#: tyfpcode.ui.projectview.projecthealthsection
+msgid "Package Health"
+msgstr ""
+
+#: tyfpcode.ui.projectview.projectmissingsuffix
+msgid " - missing"
+msgstr ""
+
+#: tyfpcode.ui.projectview.projectnotloaded
+msgid "This target is not loaded."
+msgstr ""
+
+#: tyfpcode.ui.projectview.projectsectionbuildmodes
+msgid "Build Modes"
+msgstr ""
+
+#: tyfpcode.ui.projectview.projectsectionpackages
+msgid "Required Packages"
+msgstr ""
+
+#: tyfpcode.ui.projectview.projectsectionunits
+msgid "Files"
+msgstr ""
+
+#: tyfpcode.ui.projectview.workspacerepairsuffix
+msgid " - unresolved, open the providing package"
+msgstr ""
+
+#: tyfpcode.ui.projectview.workspacerequestedby
+msgid " requested by "
+msgstr ""
+
+#: tyfpcode.ui.projectview.workspacesectionunresolved
+msgid "Unresolved Packages"
+msgstr ""

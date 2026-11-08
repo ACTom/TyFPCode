@@ -46,7 +46,7 @@ uses
   tyfpcode.ui.helpview,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
   tyfpcode.ui.problemsframe, tyfpcode.ui.problemsview, tyfpcode.core.treesurface,
-  tyfpcode.ui.sourcecontrolframe,
+  tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
   tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
   tyfpcode.ui.renameview, tyfpcode.ui.searchview,
@@ -149,7 +149,7 @@ type
     FProblemsBuiltRows: Integer;
     FProblemsSignature: string;
     FOutputSplitter: TTySplitter;
-    FProjectMemo: TTyMemo;
+    FProjectsFrame: TTyProjectsFrame;
     FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
     FWorkspaceBar: TTyPanel;
@@ -420,7 +420,20 @@ type
     procedure RevealSideWindow(AWindow: TTyToolWindow; AFocus: TWinControl);
     procedure HandleOutlineActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
-    procedure HandleProjectActivate(Sender: TObject);
+    procedure HandleProjectNodeOpen(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure HandleProjectsActivate(Sender: TObject);
+    procedure HandleProjectsStartup(Sender: TObject);
+    procedure HandleProjectsCompile(Sender: TObject);
+    procedure HandleProjectsBuild(Sender: TObject);
+    procedure HandleProjectsOpen(Sender: TObject);
+    procedure HandleProjectsBuildAll(Sender: TObject);
+    procedure HandleProjectsCollapseAll(Sender: TObject);
+    procedure NoteBuildStarted;
+    function ProjectFacts: TTyProjectGroupFacts;
+    function GraphProject(const APath: string): TTyProject;
+    procedure OpenProjectNodePath(AKind: TTyProjectNodeKind;
+      const APath: string);
     procedure HandleCompletionKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
     procedure HandleCodeEditorKey(Sender: TObject; var Key: Word;
@@ -916,7 +929,8 @@ implementation
 
 uses
   SysUtils, Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyfpcode.core.lexer,
-  tyfpcode.core.discovery, tyfpcode.core.packagehealth,
+  tyfpcode.core.discovery, tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
+  tyfpcode.build.directfpc,
   tyfpcode.core.toolchain,
   tyfpcode.core.version,
   tyfpcode.create.plan,
@@ -937,6 +951,9 @@ resourcestring
   ToastRunCancelled = 'Run cancelled';
   ToastRunFinished = 'Run finished';
   FilesWindowCaption = 'Explorer';
+  ProjectsWindowCaption = 'Projects';
+  ProjectsBuildAllHint = 'Build All';
+  ProjectsCollapseAllHint = 'Collapse All';
   FilesRefreshHint = 'Refresh Explorer';
   ViewWelcomeCaption = 'Welcome';
   ModuleViewLfmCaption = 'LFM';
@@ -1348,7 +1365,6 @@ begin
   FStartCenterView := nil;
   FRecoveryView.Free;
   FRecoveryView := nil;
-  FProjectView.Free;
   FProjectView := nil;
   FSearchView := nil;
   FRenameView.Free;
@@ -1809,6 +1825,8 @@ procedure TMainForm.FormCreate(Sender: TObject);
 var
   ActionsHost: TTyCustomToolWindowActions;
   FilesRefreshButton: TTySpeedButton;
+  ProjectsBuildAllButton: TTySpeedButton;
+  ProjectsCollapseButton: TTySpeedButton;
   EditorView: TTyEditorView;
   TerminalIndex: Integer;
   TerminalProfile: TTyShellProfile;
@@ -2163,12 +2181,16 @@ begin
   FTargetButton.Parent := FWorkspaceBar;
   FTargetButton.SetBounds(152, 59, 80, 26);
 
-  FProjectMemo := TTyMemo.Create(Self);
-  FProjectMemo.Name := 'ProjectMemo';
-  FProjectMemo.Parent := Surface;
-  FProjectMemo.Align := alClient;
-  FProjectMemo.ReadOnly := True;
-  FProjectMemo.OnDblClick := @HandleProjectActivate;
+  FProjectsFrame := TTyProjectsFrame.Create(Self);
+  FProjectsFrame.Name := 'ProjectsFrame';
+  FProjectsFrame.Parent := Surface;
+  FProjectsFrame.Align := alClient;
+  FProjectsFrame.ProjectsTree.OnNodeDblClick := @HandleProjectNodeOpen;
+  FProjectsFrame.ActivateItem.OnClick := @HandleProjectsActivate;
+  FProjectsFrame.StartupItem.OnClick := @HandleProjectsStartup;
+  FProjectsFrame.CompileItem.OnClick := @HandleProjectsCompile;
+  FProjectsFrame.BuildItem.OnClick := @HandleProjectsBuild;
+  FProjectsFrame.OpenItem.OnClick := @HandleProjectsOpen;
 
   FOutlineFrame := TTyOutlineFrame.Create(Self);
   FOutlineFrame.Name := 'OutlineFrame';
@@ -2552,7 +2574,7 @@ begin
     FDialogs, FToolchains,
     TProcessSessionFactory.Create, ShortProductVersion, '', WorkerPath);
 
-  FProjectView := TTyProjectView.Create(FProjectMemo);
+  FProjectView := FProjectsFrame.View;
   FSearchView := FSearchFrame.View;
   FRenameView := TTyRenameView.Create(FRenameMemo);
   FRenameView.RenderEmpty;
@@ -2878,7 +2900,7 @@ begin
   Placeholder.Align := alClient;
   FProjectWin := TTyToolWindow.Create(Self);
   FProjectWin.Name := 'ProjectWin';
-  FProjectWin.Caption := 'Project';
+  FProjectWin.Caption := ProjectsWindowCaption;
   FProjectWin.ImageName := 'folder';
   FProjectWin.Parent := FLeftBar;
   Placeholder := TTyPanel.Create(Self);
@@ -3094,10 +3116,42 @@ begin
   while FProjectWin.ControlCount > 0 do
     FProjectWin.Controls[0].Free;
   FWorkspaceBar.Parent := FProjectWin;
-  FWorkspaceBar.Align := alTop;
-  FProjectMemo.Parent := FProjectWin;
-  FProjectMemo.Align := alClient;
-  FProjectMemo.BringToFront;
+  FWorkspaceBar.Align := alBottom;
+  FProjectsFrame.Parent := FProjectWin;
+  FProjectsFrame.Align := alClient;
+  ActionsHost := FProjectWin.EnsureActions;
+  ProjectsBuildAllButton := TTySpeedButton.Create(Self);
+  ProjectsBuildAllButton.Name := 'ProjectsBuildAllButton';
+  ProjectsBuildAllButton.Caption := '';
+  ProjectsBuildAllButton.Parent := ActionsHost;
+  ProjectsBuildAllButton.Width := 24;
+  ProjectsBuildAllButton.Height := 22;
+  ProjectsBuildAllButton.StyleClass := 'ghost';
+  ProjectsBuildAllButton.IconFont := TyLucideFont;
+  ProjectsBuildAllButton.GlyphName := 'hammer';
+  ProjectsBuildAllButton.ShowCaption := False;
+  ProjectsBuildAllButton.Hint := ProjectsBuildAllHint;
+  ProjectsBuildAllButton.ShowHint := True;
+  ProjectsBuildAllButton.AutoSize := False;
+  ProjectsBuildAllButton.Constraints.MinWidth := 24;
+  ProjectsBuildAllButton.Constraints.MinHeight := 22;
+  ProjectsBuildAllButton.OnClick := @HandleProjectsBuildAll;
+  ProjectsCollapseButton := TTySpeedButton.Create(Self);
+  ProjectsCollapseButton.Name := 'ProjectsCollapseAllButton';
+  ProjectsCollapseButton.Caption := '';
+  ProjectsCollapseButton.Parent := ActionsHost;
+  ProjectsCollapseButton.Width := 24;
+  ProjectsCollapseButton.Height := 22;
+  ProjectsCollapseButton.StyleClass := 'ghost';
+  ProjectsCollapseButton.IconFont := TyLucideFont;
+  ProjectsCollapseButton.GlyphName := 'chevrons-down-up';
+  ProjectsCollapseButton.ShowCaption := False;
+  ProjectsCollapseButton.Hint := ProjectsCollapseAllHint;
+  ProjectsCollapseButton.ShowHint := True;
+  ProjectsCollapseButton.AutoSize := False;
+  ProjectsCollapseButton.Constraints.MinWidth := 24;
+  ProjectsCollapseButton.Constraints.MinHeight := 22;
+  ProjectsCollapseButton.OnClick := @HandleProjectsCollapseAll;
   while FOutlineWin.ControlCount > 0 do
     FOutlineWin.Controls[0].Free;
   FOutlineFrame.Parent := FOutlineWin;
@@ -4572,8 +4626,8 @@ begin
   begin
     Findings := FController.EvaluatePackageHealth;
     SetLength(Generations, 0);
-    FProjectView.RenderWorkspaceWithGenerations(FController.Project,
-      FController.Graph, Findings, Generations);
+    FProjectView.Render(ProjectFacts, FController.Graph, Findings,
+      Generations);
   end;
   RefreshWorkspaceSelectors;
 end;
@@ -5259,15 +5313,152 @@ begin
   FController.NavigateTo(Item.Line, Column);
 end;
 
-procedure TMainForm.HandleProjectActivate(Sender: TObject);
+function TMainForm.ProjectFacts: TTyProjectGroupFacts;
 var
-  UnitPath: string;
+  Graph: TTyWorkspaceGraph;
+  Group, Target, Count: Integer;
 begin
-  if not Assigned(FProjectView) or not Assigned(FProjectMemo) then
+  Result := Default(TTyProjectGroupFacts);
+  Graph := FController.Graph;
+  if Graph.GroupCount > 0 then
+  begin
+    Result.GroupPath := Graph.Groups[0].Path;
+    Count := 0;
+    for Group := 0 to Graph.GroupCount - 1 do
+      for Target := 0 to Graph.Groups[Group].TargetCount - 1 do
+      begin
+        SetLength(Result.Targets, Count + 1);
+        Result.Targets[Count].Path := Graph.Groups[Group].Targets[Target].Path;
+        Result.Targets[Count].Problem :=
+          FController.GroupTargetProblem(Result.Targets[Count].Path);
+        Inc(Count);
+      end;
+  end
+  else if Assigned(FController.Project) then
+  begin
+    SetLength(Result.Targets, 1);
+    Result.Targets[0].Path := FController.Project.Path;
+    Result.Targets[0].Problem := '';
+  end;
+  Result.ActivePath := FController.ActiveProjectPath;
+  Result.StartupPath := FController.StartupProjectPath;
+end;
+
+function TMainForm.GraphProject(const APath: string): TTyProject;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  for Index := 0 to FController.Graph.ProjectCount - 1 do
+    if SameFileName(FController.Graph.Projects[Index].Path, APath) then
+      Exit(FController.Graph.Projects[Index]);
+end;
+
+procedure TMainForm.OpenProjectNodePath(AKind: TTyProjectNodeKind;
+  const APath: string);
+var
+  Project: TTyProject;
+begin
+  if APath = '' then
     Exit;
-  if not FProjectView.TryPathForRow(FProjectMemo.CaretLine, UnitPath) then
+  if AKind = pnkProject then
+  begin
+    Project := GraphProject(APath);
+    if Assigned(Project) and (Project.MainUnitPath <> '') and
+      FileExists(Project.MainUnitPath) then
+      OpenDocument(Project.MainUnitPath);
     Exit;
-  OpenDocument(UnitPath);
+  end;
+  if FileExists(APath) then
+    OpenDocument(APath);
+end;
+
+procedure TMainForm.HandleProjectNodeOpen(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+var
+  Kind: TTyProjectNodeKind;
+  Path: string;
+begin
+  if FProjectsFrame.TryNodeAt(Node, Kind, Path) and (Kind = pnkFile) then
+    OpenProjectNodePath(Kind, Path);
+end;
+
+procedure TMainForm.HandleProjectsActivate(Sender: TObject);
+var
+  Kind: TTyProjectNodeKind;
+  Path: string;
+begin
+  if FProjectsFrame.TrySelected(Kind, Path) and (Kind = pnkProject) and
+    FController.SetActiveProject(Path) then
+  begin
+    RefreshProjectExplorer;
+    RefreshCommandState;
+  end;
+end;
+
+procedure TMainForm.HandleProjectsStartup(Sender: TObject);
+var
+  Kind: TTyProjectNodeKind;
+  Path: string;
+begin
+  if not FProjectsFrame.TrySelected(Kind, Path) or (Kind <> pnkProject) then
+    Exit;
+  FController.SetStartupProject(Path);
+  RefreshProjectExplorer;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.NoteBuildStarted;
+begin
+  if (FOpenOperationKind = aosBuilding) and (FOpenOperationId <> '') then
+    FProblems.RetireOperation(FOpenOperationId);
+  FOpenOperationKind := aosBuilding;
+  FOpenOperationId := FOperations.StartOperation('build', 'Build',
+    OperationContextText);
+  RenderOperations;
+end;
+
+procedure TMainForm.HandleProjectsCompile(Sender: TObject);
+var
+  Kind: TTyProjectNodeKind;
+  Path: string;
+begin
+  if FProjectsFrame.TrySelected(Kind, Path) and (Kind = pnkProject) and
+    FController.BuildProject(Path, biBuild) then
+    NoteBuildStarted;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleProjectsBuild(Sender: TObject);
+var
+  Kind: TTyProjectNodeKind;
+  Path: string;
+begin
+  if FProjectsFrame.TrySelected(Kind, Path) and (Kind = pnkProject) and
+    FController.BuildProject(Path, biRebuild) then
+    NoteBuildStarted;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleProjectsOpen(Sender: TObject);
+var
+  Kind: TTyProjectNodeKind;
+  Path: string;
+begin
+  if FProjectsFrame.TrySelected(Kind, Path) then
+    OpenProjectNodePath(Kind, Path);
+end;
+
+procedure TMainForm.HandleProjectsBuildAll(Sender: TObject);
+begin
+  if FController.BuildAll then
+    NoteBuildStarted;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleProjectsCollapseAll(Sender: TObject);
+begin
+  FProjectsFrame.ProjectsTree.FullCollapse;
 end;
 
 procedure TMainForm.AfterProjectOpened(const APath: string);
@@ -5960,14 +6151,7 @@ end;
 procedure TMainForm.HandleBuildClick(Sender: TObject);
 begin
   if FController.Build then
-  begin
-    if (FOpenOperationKind = aosBuilding) and (FOpenOperationId <> '') then
-      FProblems.RetireOperation(FOpenOperationId);
-    FOpenOperationKind := aosBuilding;
-    FOpenOperationId := FOperations.StartOperation('build', 'Build',
-      OperationContextText);
-    RenderOperations;
-  end;
+    NoteBuildStarted;
   RefreshCommandState;
 end;
 

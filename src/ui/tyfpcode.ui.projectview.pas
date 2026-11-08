@@ -5,29 +5,26 @@ unit tyfpcode.ui.projectview;
 interface
 
 uses
-  Classes, SysUtils, tyControls.Memo, tyfpcode.core.project,
-  tyfpcode.core.projectgroup, tyfpcode.core.package,
-  tyfpcode.core.packagehealth,
-  tyfpcode.core.workspacegraph;
+  Classes, SysUtils, tyfpcode.core.project, tyfpcode.core.package,
+  tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
+  tyfpcode.core.treesurface;
 
-const
-  ProjectHeadingFormat = '%s';
+resourcestring
   ProjectHeadingNoProject = 'No project is open.';
+  ProjectGroupOfOne = 'Project Group';
   ProjectSectionUnits = 'Files';
-  ProjectSectionPackages = 'Required packages';
-  ProjectSectionBuildModes = 'Build modes';
-  ProjectRowIndent = '  ';
+  ProjectSectionPackages = 'Required Packages';
+  ProjectSectionBuildModes = 'Build Modes';
   ProjectMissingSuffix = ' - missing';
-  ProjectHealthSection = 'Package health';
-  ProjectHealthCleanRow = '  All packages are healthy.';
-  ProjectHealthRowFormat = '  %s %s: %s -> %s';
-  ProjectGenerationSection = 'Designer generations';
-  ProjectGenerationRowFormat = '  %s %s: %s log %s';
   ProjectDefaultSuffix = ' - default';
-  WorkspaceGroupFormat = 'Group - %s';
-  WorkspacePackageFormat = 'Package - %s';
-  WorkspaceSectionUnresolved = 'Unresolved packages';
-  WorkspaceRequiresPrefix = 'requires ';
+  ProjectActiveSuffix = ' (active)';
+  ProjectNotLoaded = 'This target is not loaded.';
+  ProjectHealthSection = 'Package Health';
+  ProjectHealthRowFormat = '%s %s: %s -> %s';
+  ProjectGenerationSection = 'Designer Generations';
+  ProjectGenerationRowFormat = '%s %s: %s log %s';
+  WorkspaceSectionUnresolved = 'Unresolved Packages';
+  WorkspaceRequestedBy = ' requested by ';
   WorkspaceRepairSuffix = ' - unresolved, open the providing package';
 
 type
@@ -44,103 +41,56 @@ type
 
   TTyDesignerGenerationRows = array of TTyDesignerGenerationRow;
 
-  ITyProjectSurface = interface
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
+  TTyProjectTarget = record
+    Path: string;
+    Problem: string;
   end;
+
+  TTyProjectGroupFacts = record
+    GroupPath: string;
+    Targets: array of TTyProjectTarget;
+    ActivePath, StartupPath: string;
+  end;
+
+  TTyProjectNodeKind = (pnkGroup, pnkProject, pnkPackage, pnkBuildMode,
+    pnkFile, pnkRequiredPackage, pnkSection, pnkProblem);
 
   TTyProjectView = class
   private
-    FRowCount: Integer;
-    FRows: array of string;
+    FGraph: TTyWorkspaceGraph;
+    FKinds: array of TTyProjectNodeKind;
+    FNodeCount: Integer;
     FPaths: array of string;
-    FSurface: ITyProjectSurface;
-    function GetRow(AIndex: Integer): string;
-    function GetPath(AIndex: Integer): string;
-    procedure AttachSurface(const ASurface: ITyProjectSurface);
-    procedure Emit(const AText: string); overload;
-    procedure Emit(const AText, APath: string); overload;
-    procedure EmitHealth(const AFindings: TTyPackageHealthFindings);
-    procedure EmitGenerations(const AGenerations: TTyDesignerGenerationRows);
-    procedure EmitProject(AProject: TTyProject);
-    procedure EmitWorkspace(AGraph: TTyWorkspaceGraph);
-    procedure EmitWorkspaceContent(AProject: TTyProject;
-      AGraph: TTyWorkspaceGraph);
+    FSurface: ITyTreeSurface;
+    function Add(AParent: TTyTreeNodeId; const AText, AIcon: string;
+      AExpanded: Boolean; AKind: TTyProjectNodeKind;
+      const APath: string): TTyTreeNodeId;
+    function FindProject(const APath: string): TTyProject;
+    function FindPackageFile(const APath: string): TTyPackage;
+    procedure AddRequired(AParent: TTyTreeNodeId; const AName: string);
+    procedure AddProject(AParent: TTyTreeNodeId; AProject: TTyProject;
+      const AFacts: TTyProjectGroupFacts);
+    procedure AddPackage(AParent: TTyTreeNodeId; APackage: TTyPackage);
+    procedure AddProblem(AParent: TTyTreeNodeId; const APath,
+      AProblem: string);
   public
-    constructor Create(AMemo: TTyMemo); overload;
-    constructor Create(const ASurface: ITyProjectSurface); overload;
+    constructor Create(const ASurface: ITyTreeSurface);
     destructor Destroy; override;
-    procedure Render(AProject: TTyProject);
-    procedure RenderWorkspace(AProject: TTyProject;
-      AGraph: TTyWorkspaceGraph);
-    procedure RenderWorkspaceWithHealth(AProject: TTyProject;
-      AGraph: TTyWorkspaceGraph;
-      const AFindings: TTyPackageHealthFindings);
-    procedure RenderWorkspaceWithGenerations(AProject: TTyProject;
-      AGraph: TTyWorkspaceGraph;
-      const AFindings: TTyPackageHealthFindings;
-      const AGenerations: TTyDesignerGenerationRows);
-    property RowCount: Integer read FRowCount;
-    property Rows[AIndex: Integer]: string read GetRow; default;
-    property Paths[AIndex: Integer]: string read GetPath;
-    function TryPathForRow(ARow: Integer; out APath: string): Boolean;
+    procedure Render(const AFacts: TTyProjectGroupFacts;
+      AGraph: TTyWorkspaceGraph); overload;
+    procedure Render(const AFacts: TTyProjectGroupFacts;
+      AGraph: TTyWorkspaceGraph; const AFindings: TTyPackageHealthFindings;
+      const AGenerations: TTyDesignerGenerationRows); overload;
+    function NodeKind(ANode: TTyTreeNodeId): TTyProjectNodeKind;
+    function TryPathForNode(ANode: TTyTreeNodeId; out APath: string): Boolean;
   end;
 
 implementation
 
-type
-  TTyMemoProjectSurface = class(TInterfacedObject, ITyProjectSurface)
-  private
-    FMemo: TTyMemo;
-  public
-    constructor Create(AMemo: TTyMemo);
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-  end;
-
-constructor TTyMemoProjectSurface.Create(AMemo: TTyMemo);
+constructor TTyProjectView.Create(const ASurface: ITyTreeSurface);
 begin
   inherited Create;
-  FMemo := AMemo;
-end;
-
-procedure TTyMemoProjectSurface.AppendRow(const AText: string);
-begin
-  FMemo.Lines.Add(AText);
-end;
-
-procedure TTyMemoProjectSurface.BeginUpdate;
-begin
-  FMemo.Lines.BeginUpdate;
-end;
-
-procedure TTyMemoProjectSurface.Clear;
-begin
-  FMemo.Lines.Clear;
-end;
-
-procedure TTyMemoProjectSurface.EndUpdate;
-begin
-  FMemo.Lines.EndUpdate;
-end;
-
-constructor TTyProjectView.Create(AMemo: TTyMemo);
-var
-  Surface: ITyProjectSurface;
-begin
-  inherited Create;
-  Surface := TTyMemoProjectSurface.Create(AMemo);
-  AttachSurface(Surface);
-end;
-
-constructor TTyProjectView.Create(const ASurface: ITyProjectSurface);
-begin
-  inherited Create;
-  AttachSurface(ASurface);
+  FSurface := ASurface;
 end;
 
 destructor TTyProjectView.Destroy;
@@ -149,89 +99,155 @@ begin
   inherited Destroy;
 end;
 
-procedure TTyProjectView.AttachSurface(const ASurface: ITyProjectSurface);
+function SamePath(const ALeft, ARight: string): Boolean;
 begin
-  FSurface := ASurface;
+  Result := (ALeft <> '') and (ARight <> '') and
+    SameFileName(ExpandFileName(ALeft), ExpandFileName(ARight));
 end;
 
-function TTyProjectView.GetRow(AIndex: Integer): string;
+function TTyProjectView.Add(AParent: TTyTreeNodeId; const AText,
+  AIcon: string; AExpanded: Boolean; AKind: TTyProjectNodeKind;
+  const APath: string): TTyTreeNodeId;
 begin
-  Result := FRows[AIndex];
-end;
-
-function TTyProjectView.GetPath(AIndex: Integer): string;
-begin
-  Result := '';
-  if (AIndex >= 0) and (AIndex < Length(FPaths)) then
-    Result := FPaths[AIndex];
-end;
-
-function TTyProjectView.TryPathForRow(ARow: Integer; out APath: string): Boolean;
-begin
-  APath := GetPath(ARow);
-  Result := APath <> '';
-end;
-
-procedure TTyProjectView.Emit(const AText: string);
-begin
-  Emit(AText, '');
-end;
-
-procedure TTyProjectView.Emit(const AText, APath: string);
-begin
-  if FRowCount = Length(FRows) then
+  Result := FSurface.AddNode(AParent, AText, AIcon, AExpanded);
+  if Result >= Length(FKinds) then
   begin
-    SetLength(FRows, FRowCount + 8);
-    SetLength(FPaths, FRowCount + 8);
+    SetLength(FKinds, Result * 2 + 16);
+    SetLength(FPaths, Result * 2 + 16);
   end;
-  FRows[FRowCount] := AText;
-  FPaths[FRowCount] := APath;
-  Inc(FRowCount);
-  FSurface.AppendRow(AText);
+  FKinds[Result] := AKind;
+  FPaths[Result] := APath;
+  if Result >= FNodeCount then
+    FNodeCount := Result + 1;
 end;
 
-procedure TTyProjectView.Render(AProject: TTyProject);
+function TTyProjectView.FindProject(const APath: string): TTyProject;
+var
+  Index: Integer;
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
-  try
-    FSurface.Clear;
-    if not Assigned(AProject) then
+  Result := nil;
+  if not Assigned(FGraph) then
+    Exit;
+  for Index := 0 to FGraph.ProjectCount - 1 do
+    if SamePath(FGraph.Projects[Index].Path, APath) then
+      Exit(FGraph.Projects[Index]);
+end;
+
+function TTyProjectView.FindPackageFile(const APath: string): TTyPackage;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  if not Assigned(FGraph) then
+    Exit;
+  for Index := 0 to FGraph.PackageCount - 1 do
+    if SamePath(FGraph.Packages[Index].Path, APath) then
+      Exit(FGraph.Packages[Index]);
+end;
+
+procedure TTyProjectView.AddRequired(AParent: TTyTreeNodeId;
+  const AName: string);
+var
+  Provider: TTyPackage;
+  Path: string;
+begin
+  Path := '';
+  if Assigned(FGraph) then
+  begin
+    Provider := FGraph.FindPackage(AName);
+    if Assigned(Provider) then
+      Path := Provider.Path;
+  end;
+  Add(AParent, AName, 'package', False, pnkRequiredPackage, Path);
+end;
+
+procedure TTyProjectView.AddProject(AParent: TTyTreeNodeId;
+  AProject: TTyProject; const AFacts: TTyProjectGroupFacts);
+var
+  Node, Section: TTyTreeNodeId;
+  Index: Integer;
+  Text, Icon, Suffix: string;
+begin
+  Text := ExtractFileName(AProject.Path);
+  if SamePath(AProject.Path, AFacts.ActivePath) then
+    Text := Text + ProjectActiveSuffix;
+  if SamePath(AProject.Path, AFacts.StartupPath) then
+    Icon := 'play'
+  else
+    Icon := 'app-window';
+  Node := Add(AParent, Text, Icon, True, pnkProject, AProject.Path);
+  if AProject.BuildModeCount > 0 then
+  begin
+    Section := Add(Node, ProjectSectionBuildModes, 'sliders-horizontal',
+      False, pnkSection, '');
+    for Index := 0 to AProject.BuildModeCount - 1 do
     begin
-      Emit(ProjectHeadingNoProject);
-      Exit;
+      Suffix := '';
+      if AProject.BuildModes[Index].IsDefault then
+        Suffix := ProjectDefaultSuffix;
+      Add(Section, AProject.BuildModes[Index].Name + Suffix, '', False,
+        pnkBuildMode, '');
     end;
-    EmitProject(AProject);
-  finally
-    FSurface.EndUpdate;
+  end;
+  if AProject.UnitCount > 0 then
+  begin
+    Section := Add(Node, ProjectSectionUnits, 'files', False, pnkSection, '');
+    for Index := 0 to AProject.UnitCount - 1 do
+    begin
+      Suffix := '';
+      if not AProject.Units[Index].FileExists then
+        Suffix := ProjectMissingSuffix;
+      Add(Section, ExtractFileName(AProject.Units[Index].Path) + Suffix,
+        'file-code', False, pnkFile, AProject.Units[Index].Path);
+    end;
+  end;
+  if AProject.PackageCount > 0 then
+  begin
+    Section := Add(Node, ProjectSectionPackages, 'boxes', False, pnkSection,
+      '');
+    for Index := 0 to AProject.PackageCount - 1 do
+      AddRequired(Section, AProject.Packages[Index]);
   end;
 end;
 
-procedure TTyProjectView.RenderWorkspace(AProject: TTyProject;
-  AGraph: TTyWorkspaceGraph);
+procedure TTyProjectView.AddPackage(AParent: TTyTreeNodeId;
+  APackage: TTyPackage);
+var
+  Node, Section: TTyTreeNodeId;
+  Index: Integer;
+  Suffix: string;
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
-  try
-    FSurface.Clear;
-    EmitWorkspaceContent(AProject, AGraph);
-  finally
-    FSurface.EndUpdate;
+  Node := Add(AParent, APackage.Name, 'package', True, pnkPackage,
+    APackage.Path);
+  if APackage.FileCount > 0 then
+  begin
+    Section := Add(Node, ProjectSectionUnits, 'files', False, pnkSection, '');
+    for Index := 0 to APackage.FileCount - 1 do
+    begin
+      Suffix := '';
+      if not APackage.Files[Index].FileExists then
+        Suffix := ProjectMissingSuffix;
+      Add(Section, ExtractFileName(APackage.Files[Index].Path) + Suffix,
+        'file-code', False, pnkFile, APackage.Files[Index].Path);
+    end;
+  end;
+  if APackage.RequiredCount > 0 then
+  begin
+    Section := Add(Node, ProjectSectionPackages, 'boxes', False, pnkSection,
+      '');
+    for Index := 0 to APackage.RequiredCount - 1 do
+      AddRequired(Section, APackage.Required[Index]);
   end;
 end;
 
-procedure TTyProjectView.RenderWorkspaceWithHealth(AProject: TTyProject;
-  AGraph: TTyWorkspaceGraph; const AFindings: TTyPackageHealthFindings);
+procedure TTyProjectView.AddProblem(AParent: TTyTreeNodeId; const APath,
+  AProblem: string);
+var
+  Node: TTyTreeNodeId;
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
-  try
-    FSurface.Clear;
-    EmitWorkspaceContent(AProject, AGraph);
-    EmitHealth(AFindings);
-  finally
-    FSurface.EndUpdate;
-  end;
+  Node := Add(AParent, ExtractFileName(APath), 'triangle-alert', True,
+    pnkProblem, '');
+  Add(Node, AProblem, '', False, pnkProblem, '');
 end;
 
 function DesignerGenerationHealthName(
@@ -244,172 +260,123 @@ begin
   end;
 end;
 
-procedure TTyProjectView.EmitGenerations(
-  const AGenerations: TTyDesignerGenerationRows);
-var
-  Index: Integer;
+procedure TTyProjectView.Render(const AFacts: TTyProjectGroupFacts;
+  AGraph: TTyWorkspaceGraph);
 begin
-  Emit(ProjectGenerationSection);
-  for Index := 0 to High(AGenerations) do
-    Emit(Format(ProjectGenerationRowFormat,
-      [DesignerGenerationHealthName(AGenerations[Index].Health),
-      AGenerations[Index].Fingerprint, AGenerations[Index].Reason,
-      AGenerations[Index].LogPath]));
+  Render(AFacts, AGraph, nil, nil);
 end;
 
-procedure TTyProjectView.RenderWorkspaceWithGenerations(AProject: TTyProject;
+procedure TTyProjectView.Render(const AFacts: TTyProjectGroupFacts;
   AGraph: TTyWorkspaceGraph; const AFindings: TTyPackageHealthFindings;
   const AGenerations: TTyDesignerGenerationRows);
+var
+  Group, Section: TTyTreeNodeId;
+  Index, Other: Integer;
+  Project: TTyProject;
+  Package: TTyPackage;
+  Listed: Boolean;
+  GroupText: string;
 begin
-  FRowCount := 0;
+  FGraph := AGraph;
+  FKinds := nil;
+  FPaths := nil;
+  FNodeCount := 0;
   FSurface.BeginUpdate;
   try
     FSurface.Clear;
-    EmitWorkspaceContent(AProject, AGraph);
-    EmitHealth(AFindings);
-    EmitGenerations(AGenerations);
+    if Length(AFacts.Targets) > 0 then
+    begin
+      if AFacts.GroupPath <> '' then
+        GroupText := ExtractFileName(AFacts.GroupPath)
+      else
+        GroupText := ProjectGroupOfOne;
+      Group := Add(TyNoTreeNode, GroupText, 'layers', True, pnkGroup,
+        AFacts.GroupPath);
+      for Index := 0 to High(AFacts.Targets) do
+      begin
+        if AFacts.Targets[Index].Problem <> '' then
+        begin
+          AddProblem(Group, AFacts.Targets[Index].Path,
+            AFacts.Targets[Index].Problem);
+          Continue;
+        end;
+        Project := FindProject(AFacts.Targets[Index].Path);
+        if Assigned(Project) then
+        begin
+          AddProject(Group, Project, AFacts);
+          Continue;
+        end;
+        Package := FindPackageFile(AFacts.Targets[Index].Path);
+        if Assigned(Package) then
+          AddPackage(Group, Package)
+        else
+          AddProblem(Group, AFacts.Targets[Index].Path, ProjectNotLoaded);
+      end;
+    end;
+    if Assigned(FGraph) then
+      for Other := 0 to FGraph.PackageCount - 1 do
+      begin
+        Listed := False;
+        for Index := 0 to High(AFacts.Targets) do
+          Listed := Listed or SamePath(AFacts.Targets[Index].Path,
+            FGraph.Packages[Other].Path);
+        if not Listed then
+          AddPackage(TyNoTreeNode, FGraph.Packages[Other]);
+      end;
+    if Assigned(FGraph) and (FGraph.UnresolvedPackageCount > 0) then
+    begin
+      Section := Add(TyNoTreeNode, WorkspaceSectionUnresolved,
+        'package-x', True, pnkSection, '');
+      for Index := 0 to FGraph.UnresolvedPackageCount - 1 do
+        Add(Section, FGraph.UnresolvedPackages[Index].Name +
+          WorkspaceRequestedBy +
+          ExtractFileName(FGraph.UnresolvedPackages[Index].RequestedBy) +
+          WorkspaceRepairSuffix, 'triangle-alert', False, pnkProblem, '');
+    end;
+    if Length(AFindings) > 0 then
+    begin
+      Section := Add(TyNoTreeNode, ProjectHealthSection, 'triangle-alert',
+        True, pnkSection, '');
+      for Index := 0 to High(AFindings) do
+        Add(Section, Format(ProjectHealthRowFormat,
+          [PackageHealthKindName(AFindings[Index].Kind),
+          AFindings[Index].PackageName, AFindings[Index].Detail,
+          AFindings[Index].RepairAction]), 'triangle-alert', False,
+          pnkProblem, AFindings[Index].PackagePath);
+    end;
+    if Length(AGenerations) > 0 then
+    begin
+      Section := Add(TyNoTreeNode, ProjectGenerationSection, 'layers', True,
+        pnkSection, '');
+      for Index := 0 to High(AGenerations) do
+        Add(Section, Format(ProjectGenerationRowFormat,
+          [DesignerGenerationHealthName(AGenerations[Index].Health),
+          AGenerations[Index].Fingerprint, AGenerations[Index].Reason,
+          AGenerations[Index].LogPath]), '', False, pnkProblem,
+          AGenerations[Index].LogPath);
+    end;
+    if FNodeCount = 0 then
+      Add(TyNoTreeNode, ProjectHeadingNoProject, 'info', False, pnkSection,
+        '');
   finally
     FSurface.EndUpdate;
   end;
 end;
 
-procedure TTyProjectView.EmitWorkspaceContent(AProject: TTyProject;
-  AGraph: TTyWorkspaceGraph);
-var
-  WorkspaceEmpty: Boolean;
+function TTyProjectView.NodeKind(ANode: TTyTreeNodeId): TTyProjectNodeKind;
 begin
-  WorkspaceEmpty := not Assigned(AGraph) or
-    ((AGraph.GroupCount = 0) and (AGraph.ProjectCount = 0) and
-     (AGraph.PackageCount = 0) and
-     (AGraph.UnresolvedPackageCount = 0));
-  if not Assigned(AProject) and WorkspaceEmpty then
-  begin
-    Emit(ProjectHeadingNoProject);
-    Exit;
-  end;
-  if Assigned(AProject) then
-    EmitProject(AProject)
-  else
-    Emit(ProjectHeadingNoProject);
-  if not WorkspaceEmpty then
-    EmitWorkspace(AGraph);
+  if (ANode < 0) or (ANode >= FNodeCount) then
+    Exit(pnkSection);
+  Result := FKinds[ANode];
 end;
 
-procedure TTyProjectView.EmitHealth(
-  const AFindings: TTyPackageHealthFindings);
-var
-  Index: Integer;
+function TTyProjectView.TryPathForNode(ANode: TTyTreeNodeId;
+  out APath: string): Boolean;
 begin
-  Emit(ProjectHealthSection);
-  if Length(AFindings) = 0 then
-  begin
-    Emit(ProjectHealthCleanRow);
-    Exit;
-  end;
-  for Index := 0 to High(AFindings) do
-    Emit(Format(ProjectHealthRowFormat,
-      [PackageHealthKindName(AFindings[Index].Kind),
-      AFindings[Index].PackageName, AFindings[Index].Detail,
-      AFindings[Index].RepairAction]));
-end;
-
-procedure TTyProjectView.EmitProject(AProject: TTyProject);
-var
-  Index: Integer;
-  Suffix: string;
-begin
-  Emit(Format(ProjectHeadingFormat, [AProject.Title]));
-
-  if AProject.UnitCount > 0 then
-  begin
-    Emit(ProjectSectionUnits);
-    for Index := 0 to AProject.UnitCount - 1 do
-    begin
-      Suffix := '';
-      if not AProject.Units[Index].FileExists then
-        Suffix := ProjectMissingSuffix;
-      Emit(ProjectRowIndent + ExtractFileName(AProject.Units[Index].Path) +
-        Suffix, AProject.Units[Index].Path);
-    end;
-  end;
-
-  if AProject.BuildModeCount > 0 then
-  begin
-    Emit(ProjectSectionBuildModes);
-    for Index := 0 to AProject.BuildModeCount - 1 do
-    begin
-      Suffix := '';
-      if AProject.BuildModes[Index].IsDefault then
-        Suffix := ProjectDefaultSuffix;
-      Emit(ProjectRowIndent + AProject.BuildModes[Index].Name + Suffix);
-    end;
-  end;
-
-  if AProject.PackageCount > 0 then
-  begin
-    Emit(ProjectSectionPackages);
-    for Index := 0 to AProject.PackageCount - 1 do
-      Emit(ProjectRowIndent + AProject.Packages[Index]);
-  end;
-end;
-
-procedure TTyProjectView.EmitWorkspace(AGraph: TTyWorkspaceGraph);
-var
-  FileIndex, GroupIndex, Index, ModeIndex: Integer;
-  Modes, Suffix: string;
-begin
-  for GroupIndex := 0 to AGraph.GroupCount - 1 do
-  begin
-    Emit(Format(WorkspaceGroupFormat,
-      [ExtractFileName(AGraph.Groups[GroupIndex].Path)]));
-    for Index := 0 to AGraph.Groups[GroupIndex].TargetCount - 1 do
-    begin
-      Suffix := '';
-      if not AGraph.Groups[GroupIndex].Targets[Index].FileExists then
-        Suffix := ProjectMissingSuffix;
-      Modes := '';
-      for ModeIndex := 0 to
-        High(AGraph.Groups[GroupIndex].Targets[Index].BuildModes) do
-      begin
-        if Modes <> '' then
-          Modes := Modes + ', ';
-        Modes := Modes +
-          AGraph.Groups[GroupIndex].Targets[Index].BuildModes[ModeIndex];
-      end;
-      if Modes <> '' then
-        Suffix := Suffix + ' [' + Modes + ']';
-      Emit(ProjectRowIndent +
-        ExtractFileName(AGraph.Groups[GroupIndex].Targets[Index].Path) +
-        Suffix, AGraph.Groups[GroupIndex].Targets[Index].Path);
-    end;
-  end;
-
-  for Index := 0 to AGraph.PackageCount - 1 do
-  begin
-    Emit(Format(WorkspacePackageFormat, [AGraph.Packages[Index].Name]));
-    for FileIndex := 0 to AGraph.Packages[Index].FileCount - 1 do
-    begin
-      Suffix := '';
-      if not AGraph.Packages[Index].Files[FileIndex].FileExists then
-        Suffix := ProjectMissingSuffix;
-      Emit(ProjectRowIndent +
-        ExtractFileName(AGraph.Packages[Index].Files[FileIndex].Path) +
-        Suffix, AGraph.Packages[Index].Files[FileIndex].Path);
-    end;
-    for FileIndex := 0 to AGraph.Packages[Index].RequiredCount - 1 do
-      Emit(ProjectRowIndent + WorkspaceRequiresPrefix +
-        AGraph.Packages[Index].Required[FileIndex]);
-  end;
-
-  if AGraph.UnresolvedPackageCount > 0 then
-  begin
-    Emit(WorkspaceSectionUnresolved);
-    for Index := 0 to AGraph.UnresolvedPackageCount - 1 do
-      Emit(ProjectRowIndent + AGraph.UnresolvedPackages[Index].Name +
-        ' requested by ' +
-        ExtractFileName(AGraph.UnresolvedPackages[Index].RequestedBy) +
-        WorkspaceRepairSuffix);
-  end;
+  APath := '';
+  if (ANode >= 0) and (ANode < FNodeCount) then
+    APath := FPaths[ANode];
+  Result := APath <> '';
 end;
 
 end.

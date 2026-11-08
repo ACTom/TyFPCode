@@ -32,23 +32,6 @@ type
     property Rows: TStringList read FRows;
   end;
 
-  TFakeHealthSurface = class(TInterfacedObject, ITyProjectSurface)
-  private
-    FBeginCount: Integer;
-    FEndCount: Integer;
-    FRows: TStringList;
-  public
-    constructor Create;
-    destructor Destroy; override;
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-    property BeginCount: Integer read FBeginCount;
-    property EndCount: Integer read FEndCount;
-    property Rows: TStringList read FRows;
-  end;
-
   TSourceControlViewTests = class(TTestCase)
   private
     function InsertionHunk: TTyDiffHunk;
@@ -82,9 +65,10 @@ type
   private
     function DemoProject: TTyProject;
     function MissingSourceFinding: TTyPackageHealthFindings;
+    function DemoFacts: TTyProjectGroupFacts;
   published
     procedure HealthRowsNameThePackageAndItsRepair;
-    procedure HealthRowsReportACleanGraph;
+    procedure ACleanGraphAddsNoHealthSection;
     procedure HealthRenderBracketsASingleUpdate;
   end;
 
@@ -166,38 +150,6 @@ end;
 
 procedure TFakeMergeSurface.EndUpdate;
 begin
-end;
-
-constructor TFakeHealthSurface.Create;
-begin
-  inherited Create;
-  FRows := TStringList.Create;
-end;
-
-destructor TFakeHealthSurface.Destroy;
-begin
-  FRows.Free;
-  inherited Destroy;
-end;
-
-procedure TFakeHealthSurface.AppendRow(const AText: string);
-begin
-  FRows.Add(AText);
-end;
-
-procedure TFakeHealthSurface.BeginUpdate;
-begin
-  Inc(FBeginCount);
-end;
-
-procedure TFakeHealthSurface.Clear;
-begin
-  FRows.Clear;
-end;
-
-procedure TFakeHealthSurface.EndUpdate;
-begin
-  Inc(FEndCount);
 end;
 
 function MakeDiffLine(AKind: Char; const AText: string): TTyDiffLine;
@@ -641,85 +593,87 @@ begin
   Result := Findings;
 end;
 
+function TProjectHealthRowsTests.DemoFacts: TTyProjectGroupFacts;
+begin
+  Result := Default(TTyProjectGroupFacts);
+  SetLength(Result.Targets, 1);
+  Result.Targets[0].Path := 'D:\work\demo\demo.lpi';
+end;
+
 procedure TProjectHealthRowsTests.HealthRowsNameThePackageAndItsRepair;
 var
   Graph: TTyWorkspaceGraph;
-  Project: TTyProject;
-  Surface: TFakeHealthSurface;
-  SurfaceRef: ITyProjectSurface;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
   View: TTyProjectView;
+  Section: TTyTreeNodeId;
+  Row: string;
 begin
-  Project := DemoProject;
   Graph := TTyWorkspaceGraph.Create;
-  Surface := TFakeHealthSurface.Create;
+  Graph.AddProject(DemoProject);
+  Surface := TRecordingTreeSurface.Create;
   SurfaceRef := Surface;
   View := TTyProjectView.Create(SurfaceRef);
   try
-    View.RenderWorkspaceWithHealth(Project, Graph,
-      MissingSourceFinding);
-    AssertTrue('the health section is shown',
-      Surface.Rows.IndexOf(ProjectHealthSection) >= 0);
-    AssertTrue('the finding names its package',
-      Pos('Alpha', Surface.Rows[Surface.Rows.Count - 1]) > 0);
+    View.Render(DemoFacts, Graph, MissingSourceFinding, nil);
+    Section := Surface.FindText(ProjectHealthSection);
+    AssertTrue('the health section is shown', Section <> TyNoTreeNode);
+    Row := Surface.TextOf(Surface.ChildrenOf(Section)[0]);
+    AssertTrue('the finding names its package', Pos('Alpha', Row) > 0);
     AssertTrue('the finding links its repair action',
-      Pos('Restore the file', Surface.Rows[Surface.Rows.Count - 1]) > 0);
+      Pos('Restore the file', Row) > 0);
+    AssertEquals('with a warning', 'triangle-alert',
+      Surface.IconOf(Surface.ChildrenOf(Section)[0]));
   finally
     View.Free;
     Graph.Free;
-    Project.Free;
   end;
 end;
 
-procedure TProjectHealthRowsTests.HealthRowsReportACleanGraph;
+procedure TProjectHealthRowsTests.ACleanGraphAddsNoHealthSection;
 var
-  Findings: TTyPackageHealthFindings;
   Graph: TTyWorkspaceGraph;
-  Project: TTyProject;
-  Surface: TFakeHealthSurface;
-  SurfaceRef: ITyProjectSurface;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
   View: TTyProjectView;
 begin
-  SetLength(Findings, 0);
-  Project := DemoProject;
   Graph := TTyWorkspaceGraph.Create;
-  Surface := TFakeHealthSurface.Create;
+  Graph.AddProject(DemoProject);
+  Surface := TRecordingTreeSurface.Create;
   SurfaceRef := Surface;
   View := TTyProjectView.Create(SurfaceRef);
   try
-    View.RenderWorkspaceWithHealth(Project, Graph, Findings);
-    AssertTrue('a clean graph says so',
-      Surface.Rows.IndexOf(ProjectHealthCleanRow) >= 0);
+    View.Render(DemoFacts, Graph, nil, nil);
+    AssertEquals('a clean graph adds no section', TyNoTreeNode,
+      Surface.FindText(ProjectHealthSection));
+    AssertEquals('only the group is at the root', 1,
+      Length(Surface.ChildrenOf(TyNoTreeNode)));
   finally
     View.Free;
     Graph.Free;
-    Project.Free;
   end;
 end;
 
 procedure TProjectHealthRowsTests.HealthRenderBracketsASingleUpdate;
 var
   Graph: TTyWorkspaceGraph;
-  Project: TTyProject;
-  Surface: TFakeHealthSurface;
-  SurfaceRef: ITyProjectSurface;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
   View: TTyProjectView;
 begin
-  Project := DemoProject;
   Graph := TTyWorkspaceGraph.Create;
-  Surface := TFakeHealthSurface.Create;
+  Graph.AddProject(DemoProject);
+  Surface := TRecordingTreeSurface.Create;
   SurfaceRef := Surface;
   View := TTyProjectView.Create(SurfaceRef);
   try
-    View.RenderWorkspaceWithHealth(Project, Graph,
-      MissingSourceFinding);
-    AssertEquals('one logical render begins a single update', 1,
-      Surface.BeginCount);
-    AssertEquals('one logical render ends a single update', 1,
-      Surface.EndCount);
+    View.Render(DemoFacts, Graph, MissingSourceFinding, nil);
+    AssertEquals('one logical render is a single update', 1,
+      Surface.UpdateCount);
+    AssertEquals('and it is closed', 0, Surface.UpdateDepth);
   finally
     View.Free;
     Graph.Free;
-    Project.Free;
   end;
 end;
 

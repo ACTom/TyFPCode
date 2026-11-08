@@ -6,357 +6,323 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, tyfpcode.core.project,
-  tyfpcode.core.projectgroup, tyfpcode.core.package,
-  tyfpcode.core.workspacegraph, tyfpcode.lazarus.lpgprovider,
-  tyfpcode.lazarus.lpkprovider, tyfpcode.ui.projectview, test_support;
+  tyfpcode.core.package, tyfpcode.core.workspacegraph,
+  tyfpcode.core.packagehealth, tyfpcode.core.treesurface,
+  tyfpcode.lazarus.lpkprovider, tyfpcode.ui.projectview, test_tree_support,
+  test_support;
 
 type
-  TFakeProjectSurface = class(TInterfacedObject, ITyProjectSurface)
-  private
-    FBeginCount: Integer;
-    FEndCount: Integer;
-    FRows: TStringList;
-  public
-    constructor Create;
-    destructor Destroy; override;
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-    property BeginCount: Integer read FBeginCount;
-    property EndCount: Integer read FEndCount;
-    property Rows: TStringList read FRows;
-  end;
-
   TProjectViewTests = class(TTestCase)
   private
-    function BuildProject: TTyProject;
+    FGraph: TTyWorkspaceGraph;
+    FSurface: TRecordingTreeSurface;
+    FSurfaceRef: ITyTreeSurface;
+    FView: TTyProjectView;
+    function AddProject(const AName: string): TTyProject;
+    function Facts(const AGroupPath: string;
+      const APaths: array of string): TTyProjectGroupFacts;
+    function ChildNamed(AParent: TTyTreeNodeId;
+      const APrefix: string): TTyTreeNodeId;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
   published
-    procedure RenderShowsTitleUnitsAndPackages;
-    procedure RenderMarksAMissingUnit;
-    procedure UnitRowsCarryTheirFilePaths;
-    procedure RenderOfNoProjectSaysSo;
-    procedure RenderBracketsEveryUpdate;
-    procedure RowsAreReadableWithoutASurface;
-    procedure WorkspaceListsGroupTargetsWithTheirModes;
-    procedure WorkspaceListsPackageFilesAndRequires;
-    procedure WorkspaceMarksUnresolvedNodesWithRepairText;
-    procedure WorkspaceOfNothingSaysSo;
+    procedure TheGroupHoldsItsTargetsInOrder;
+    procedure AProjectHasModesFilesAndPackages;
+    procedure ActiveAndStartupAreMarked;
+    procedure ABrokenTargetShowsItsReason;
+    procedure ALoneProjectIsAGroupOfOne;
+    procedure AMissingFileIsMarked;
+    procedure FileNodesLeadToTheirPaths;
+    procedure ARequiredPackageLeadsToItsPackage;
+    procedure NothingOpenSaysSo;
+    procedure RenderBracketsOneUpdate;
+    procedure APackageListsItsFilesAndRequires;
+    procedure UnresolvedPackagesCarryRepairText;
     procedure GenerationsListFingerprintWithLogPath;
   end;
 
 implementation
 
-constructor TFakeProjectSurface.Create;
+procedure TProjectViewTests.SetUp;
 begin
-  inherited Create;
-  FRows := TStringList.Create;
+  FGraph := TTyWorkspaceGraph.Create;
+  FSurface := TRecordingTreeSurface.Create;
+  FSurfaceRef := FSurface;
+  FView := TTyProjectView.Create(FSurfaceRef);
 end;
 
-destructor TFakeProjectSurface.Destroy;
+procedure TProjectViewTests.TearDown;
 begin
-  FRows.Free;
-  inherited Destroy;
+  FView.Free;
+  FView := nil;
+  FSurfaceRef := nil;
+  FSurface := nil;
+  FGraph.Free;
+  FGraph := nil;
 end;
 
-procedure TFakeProjectSurface.AppendRow(const AText: string);
+function TProjectViewTests.AddProject(const AName: string): TTyProject;
 begin
-  FRows.Add(AText);
-end;
-
-procedure TFakeProjectSurface.BeginUpdate;
-begin
-  Inc(FBeginCount);
-end;
-
-procedure TFakeProjectSurface.Clear;
-begin
-  FRows.Clear;
-end;
-
-procedure TFakeProjectSurface.EndUpdate;
-begin
-  Inc(FEndCount);
-end;
-
-function TProjectViewTests.BuildProject: TTyProject;
-begin
-  Result := TTyProject.Create('D:\work\demo\demo.lpi', 'D:\work\demo', '');
-  Result.SetTitle('demo');
-  Result.AddUnit('D:\work\demo\demo.lpr', '', True);
-  Result.AddUnit('D:\work\demo\helper.pas', 'helper', True);
+  Result := TTyProject.Create('D:\work\' + AName + '\' + AName + '.lpi',
+    'D:\work\' + AName, '');
+  Result.SetTitle(AName + ' title');
+  Result.AddUnit('D:\work\' + AName + '\' + AName + '.lpr', '', True);
+  Result.AddUnit('D:\work\' + AName + '\helper.pas', 'helper', True);
   Result.AddBuildMode('Debug', True, '');
+  Result.AddBuildMode('Release', False, '');
   Result.AddPackage('LCL');
+  FGraph.AddProject(Result);
 end;
 
-procedure TProjectViewTests.RenderShowsTitleUnitsAndPackages;
+function TProjectViewTests.Facts(const AGroupPath: string;
+  const APaths: array of string): TTyProjectGroupFacts;
 var
-  Project: TTyProject;
-  Surface: TFakeProjectSurface;
-  SurfaceRef: ITyProjectSurface;
-  View: TTyProjectView;
-begin
-  Surface := TFakeProjectSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyProjectView.Create(SurfaceRef);
-  Project := BuildProject;
-  try
-    View.Render(Project);
-    AssertEquals('The heading names the project',
-      Format(ProjectHeadingFormat, ['demo']), Surface.Rows[0]);
-    AssertTrue('A declared unit is shown by its file name',
-      Surface.Rows.IndexOf(ProjectRowIndent + 'demo.lpr') > 0);
-    AssertTrue('A package is shown',
-      Surface.Rows.IndexOf(ProjectRowIndent + 'LCL') > 0);
-    AssertTrue('The default build mode is marked',
-      Surface.Rows.IndexOf(ProjectRowIndent + 'Debug' +
-        ProjectDefaultSuffix) > 0);
-  finally
-    Project.Free;
-    View.Free;
-  end;
-end;
-
-procedure TProjectViewTests.RenderMarksAMissingUnit;
-var
-  Project: TTyProject;
-  Surface: TFakeProjectSurface;
-  SurfaceRef: ITyProjectSurface;
-  View: TTyProjectView;
-begin
-  Surface := TFakeProjectSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyProjectView.Create(SurfaceRef);
-  Project := TTyProject.Create('D:\work\gap\gap.lpi', 'D:\work\gap', '');
-  try
-    Project.SetTitle('gap');
-    Project.AddUnit('D:\work\gap\absent.pas', '', False);
-    View.Render(Project);
-    AssertTrue('A missing unit is marked, not hidden',
-      Surface.Rows.IndexOf(ProjectRowIndent + 'absent.pas' +
-        ProjectMissingSuffix) > 0);
-  finally
-    Project.Free;
-    View.Free;
-  end;
-end;
-
-procedure TProjectViewTests.UnitRowsCarryTheirFilePaths;
-var
-  Found: Boolean;
   Index: Integer;
+begin
+  Result := Default(TTyProjectGroupFacts);
+  Result.GroupPath := AGroupPath;
+  SetLength(Result.Targets, Length(APaths));
+  for Index := 0 to High(APaths) do
+  begin
+    Result.Targets[Index].Path := APaths[Index];
+    Result.Targets[Index].Problem := '';
+  end;
+end;
+
+function TProjectViewTests.ChildNamed(AParent: TTyTreeNodeId;
+  const APrefix: string): TTyTreeNodeId;
+var
+  Children: TTyTreeNodeIds;
+  Index: Integer;
+begin
+  Children := FSurface.ChildrenOf(AParent);
+  for Index := 0 to High(Children) do
+    if Pos(APrefix, FSurface.TextOf(Children[Index])) = 1 then
+      Exit(Children[Index]);
+  Result := TyNoTreeNode;
+  Fail('a child of node ' + IntToStr(AParent) + ' starts with ' + APrefix);
+end;
+
+procedure TProjectViewTests.TheGroupHoldsItsTargetsInOrder;
+var
+  Roots, Targets: TTyTreeNodeIds;
+begin
+  AddProject('app');
+  AddProject('tool');
+  FView.Render(Facts('D:\work\work.lpg', ['D:\work\tool\tool.lpi',
+    'D:\work\app\app.lpi']), FGraph);
+  Roots := FSurface.ChildrenOf(TyNoTreeNode);
+  AssertTrue('the group comes first', FView.NodeKind(Roots[0]) = pnkGroup);
+  AssertTrue('and only once', (Length(Roots) = 1) or
+    (FView.NodeKind(Roots[1]) <> pnkGroup));
+  AssertEquals('named by its file', 'work.lpg', FSurface.TextOf(Roots[0]));
+  AssertTrue('a group node', FView.NodeKind(Roots[0]) = pnkGroup);
+  AssertTrue('the group is expanded', FSurface.ExpandedOf(Roots[0]));
+  Targets := FSurface.ChildrenOf(Roots[0]);
+  AssertEquals('two targets', 2, Length(Targets));
+  AssertTrue('in group order', Pos('tool.lpi', FSurface.TextOf(Targets[0])) = 1);
+  AssertTrue('then the app', Pos('app.lpi', FSurface.TextOf(Targets[1])) = 1);
+  AssertTrue('a project node', FView.NodeKind(Targets[0]) = pnkProject);
+end;
+
+procedure TProjectViewTests.AProjectHasModesFilesAndPackages;
+var
+  Project, Modes, Files, Packages: TTyTreeNodeId;
+begin
+  AddProject('app');
+  FView.Render(Facts('', ['D:\work\app\app.lpi']), FGraph);
+  Project := FSurface.ChildrenOf(FSurface.ChildrenOf(TyNoTreeNode)[0])[0];
+  Modes := ChildNamed(Project, ProjectSectionBuildModes);
+  Files := ChildNamed(Project, ProjectSectionUnits);
+  Packages := ChildNamed(Project, ProjectSectionPackages);
+  AssertEquals('build modes come first', Modes,
+    FSurface.ChildrenOf(Project)[0]);
+  AssertEquals('both modes are listed', 2, Length(FSurface.ChildrenOf(Modes)));
+  AssertEquals('the default mode is marked', 'Debug' + ProjectDefaultSuffix,
+    FSurface.TextOf(FSurface.ChildrenOf(Modes)[0]));
+  AssertTrue('a mode node', FView.NodeKind(FSurface.ChildrenOf(Modes)[0]) =
+    pnkBuildMode);
+  AssertEquals('both files are listed', 2, Length(FSurface.ChildrenOf(Files)));
+  AssertEquals('by file name', 'app.lpr',
+    FSurface.TextOf(FSurface.ChildrenOf(Files)[0]));
+  AssertEquals('the package is listed', 'LCL',
+    FSurface.TextOf(FSurface.ChildrenOf(Packages)[0]));
+  AssertTrue('a required package node',
+    FView.NodeKind(FSurface.ChildrenOf(Packages)[0]) = pnkRequiredPackage);
+  AssertTrue('a section node', FView.NodeKind(Files) = pnkSection);
+end;
+
+procedure TProjectViewTests.ActiveAndStartupAreMarked;
+var
+  Targets: TTyTreeNodeIds;
+  Shown: TTyProjectGroupFacts;
+begin
+  AddProject('app');
+  AddProject('tool');
+  Shown := Facts('D:\work\work.lpg', ['D:\work\app\app.lpi',
+    'D:\work\tool\tool.lpi']);
+  Shown.ActivePath := 'D:\work\tool\tool.lpi';
+  Shown.StartupPath := 'D:\work\app\app.lpi';
+  FView.Render(Shown, FGraph);
+  Targets := FSurface.ChildrenOf(FSurface.ChildrenOf(TyNoTreeNode)[0]);
+  AssertEquals('the active project says so', 'tool.lpi' + ProjectActiveSuffix,
+    FSurface.TextOf(Targets[1]));
+  AssertEquals('the startup project does not', 'app.lpi',
+    FSurface.TextOf(Targets[0]));
+  AssertEquals('the startup project carries the run marker', 'play',
+    FSurface.IconOf(Targets[0]));
+  AssertTrue('the active one does not',
+    FSurface.IconOf(Targets[1]) <> 'play');
+end;
+
+procedure TProjectViewTests.ABrokenTargetShowsItsReason;
+var
+  Shown: TTyProjectGroupFacts;
+  Targets, Children: TTyTreeNodeIds;
+begin
+  AddProject('app');
+  Shown := Facts('D:\work\work.lpg', ['D:\work\gone.lpi',
+    'D:\work\app\app.lpi']);
+  Shown.Targets[0].Problem := 'The group lists a file that does not exist';
+  FView.Render(Shown, FGraph);
+  Targets := FSurface.ChildrenOf(FSurface.ChildrenOf(TyNoTreeNode)[0]);
+  AssertEquals('the broken target is still shown', 2, Length(Targets));
+  AssertEquals('with a warning', 'triangle-alert', FSurface.IconOf(Targets[0]));
+  AssertTrue('as a problem', FView.NodeKind(Targets[0]) = pnkProblem);
+  Children := FSurface.ChildrenOf(Targets[0]);
+  AssertEquals('its reason is its only child', 1, Length(Children));
+  AssertEquals('the reason', 'The group lists a file that does not exist',
+    FSurface.TextOf(Children[0]));
+  AssertTrue('the rest of the group still shows',
+    FView.NodeKind(Targets[1]) = pnkProject);
+end;
+
+procedure TProjectViewTests.ALoneProjectIsAGroupOfOne;
+var
+  Roots: TTyTreeNodeIds;
+begin
+  AddProject('app');
+  FView.Render(Facts('', ['D:\work\app\app.lpi']), FGraph);
+  Roots := FSurface.ChildrenOf(TyNoTreeNode);
+  AssertTrue('the group comes first', FView.NodeKind(Roots[0]) = pnkGroup);
+  AssertEquals('a group of one', ProjectGroupOfOne, FSurface.TextOf(Roots[0]));
+  AssertEquals('holding the project', 1,
+    Length(FSurface.ChildrenOf(Roots[0])));
+end;
+
+procedure TProjectViewTests.AMissingFileIsMarked;
+var
   Project: TTyProject;
-  Surface: TFakeProjectSurface;
-  SurfaceRef: ITyProjectSurface;
-  UnitPath: string;
-  View: TTyProjectView;
+  Files: TTyTreeNodeId;
 begin
-  Surface := TFakeProjectSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyProjectView.Create(SurfaceRef);
-  Project := BuildProject;
-  try
-    View.Render(Project);
-    Found := False;
-    for Index := 0 to View.RowCount - 1 do
-      if View.TryPathForRow(Index, UnitPath) and
-        SameFileName(UnitPath, 'D:\work\demo\helper.pas') then
-        Found := True;
-    AssertTrue('a unit row resolves to its file path', Found);
-  finally
-    Project.Free;
-    View.Free;
-  end;
+  Project := AddProject('gap');
+  Project.AddUnit('D:\work\gap\absent.pas', '', False);
+  FView.Render(Facts('', ['D:\work\gap\gap.lpi']), FGraph);
+  Files := ChildNamed(FSurface.ChildrenOf(FSurface.ChildrenOf(
+    TyNoTreeNode)[0])[0], ProjectSectionUnits);
+  AssertTrue('a missing file is marked, not hidden',
+    FSurface.FindText('absent.pas' + ProjectMissingSuffix) <> TyNoTreeNode);
+  AssertEquals('under Files', Files, FSurface.ParentOf(
+    FSurface.FindText('absent.pas' + ProjectMissingSuffix)));
 end;
 
-procedure TProjectViewTests.RenderOfNoProjectSaysSo;
+procedure TProjectViewTests.FileNodesLeadToTheirPaths;
 var
-  Surface: TFakeProjectSurface;
-  SurfaceRef: ITyProjectSurface;
-  View: TTyProjectView;
+  Path: string;
 begin
-  Surface := TFakeProjectSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyProjectView.Create(SurfaceRef);
-  try
-    View.Render(nil);
-    AssertEquals('Exactly one row explains the empty state', 1,
-      Surface.Rows.Count);
-    AssertEquals('The empty state names itself', ProjectHeadingNoProject,
-      Surface.Rows[0]);
-  finally
-    View.Free;
-  end;
+  AddProject('app');
+  FView.Render(Facts('', ['D:\work\app\app.lpi']), FGraph);
+  AssertTrue('a file leads to its path',
+    FView.TryPathForNode(FSurface.FindText('helper.pas'), Path));
+  AssertEquals('the path', 'D:\work\app\helper.pas', Path);
+  AssertTrue('a file node', FView.NodeKind(FSurface.FindText('helper.pas')) =
+    pnkFile);
+  AssertTrue('a project leads to its file',
+    FView.TryPathForNode(FSurface.FindText('app.lpi'), Path));
+  AssertEquals('the project path', 'D:\work\app\app.lpi', Path);
+  AssertFalse('a section leads nowhere',
+    FView.TryPathForNode(FSurface.FindText(ProjectSectionUnits), Path));
+  AssertFalse('nor does no node', FView.TryPathForNode(TyNoTreeNode, Path));
 end;
 
-procedure TProjectViewTests.RenderBracketsEveryUpdate;
+procedure TProjectViewTests.ARequiredPackageLeadsToItsPackage;
 var
-  Project: TTyProject;
-  Surface: TFakeProjectSurface;
-  SurfaceRef: ITyProjectSurface;
-  View: TTyProjectView;
-begin
-  Surface := TFakeProjectSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyProjectView.Create(SurfaceRef);
-  Project := BuildProject;
-  try
-    View.Render(Project);
-    View.Render(nil);
-    AssertEquals('Every render begins an update', 2, Surface.BeginCount);
-    AssertEquals('Every render ends its update', 2, Surface.EndCount);
-  finally
-    Project.Free;
-    View.Free;
-  end;
-end;
-
-procedure TProjectViewTests.RowsAreReadableWithoutASurface;
-var
-  Project: TTyProject;
-  Surface: TFakeProjectSurface;
-  SurfaceRef: ITyProjectSurface;
-  View: TTyProjectView;
-begin
-  Surface := TFakeProjectSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyProjectView.Create(SurfaceRef);
-  Project := BuildProject;
-  try
-    View.Render(Project);
-    AssertEquals('The view keeps what it rendered', Surface.Rows.Count,
-      View.RowCount);
-    AssertEquals('Row zero matches the surface', Surface.Rows[0], View[0]);
-  finally
-    Project.Free;
-    View.Free;
-  end;
-end;
-
-function OpenGroupFixture(out AGroup: TTyProjectGroup): Boolean;
-var
-  ErrorReason: string;
-begin
-  Result := TTyLpgProvider.TryOpen(LpgFixturePath('group_two.lpg'), AGroup,
-    ErrorReason);
-end;
-
-function OpenPackageFixture(out APackage: TTyPackage): Boolean;
-var
-  ErrorReason: string;
-begin
-  Result := TTyLpkProvider.TryOpen(LpkFixturePath('minimal.lpk'), APackage,
-    ErrorReason);
-end;
-
-procedure TProjectViewTests.WorkspaceListsGroupTargetsWithTheirModes;
-var
-  Graph: TTyWorkspaceGraph;
-  Group: TTyProjectGroup;
-  Surface: TFakeProjectSurface;
-  SurfaceRef: ITyProjectSurface;
-  View: TTyProjectView;
-begin
-  AssertTrue('group_two.lpg must open', OpenGroupFixture(Group));
-  Graph := TTyWorkspaceGraph.Create;
-  Surface := TFakeProjectSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyProjectView.Create(SurfaceRef);
-  try
-    Graph.AddGroup(Group);
-    View.RenderWorkspace(nil, Graph);
-    AssertTrue('the group is listed',
-      Surface.Rows.IndexOf('Group - group_two.lpg') >= 0);
-    AssertTrue('the first target is listed with its modes',
-      Surface.Rows.IndexOf('  alpha.lpi [Default, Release]') >= 0);
-    AssertTrue('the second target is listed with its mode',
-      Surface.Rows.IndexOf('  beta.lpi [Debug]') >= 0);
-  finally
-    View.Free;
-    Graph.Free;
-  end;
-end;
-
-procedure TProjectViewTests.WorkspaceListsPackageFilesAndRequires;
-var
-  Graph: TTyWorkspaceGraph;
   Package: TTyPackage;
-  Surface: TFakeProjectSurface;
-  SurfaceRef: ITyProjectSurface;
-  View: TTyProjectView;
+  Reason, Path: string;
+  Required: TTyTreeNodeId;
 begin
-  AssertTrue('minimal.lpk must open', OpenPackageFixture(Package));
-  Graph := TTyWorkspaceGraph.Create;
-  Surface := TFakeProjectSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyProjectView.Create(SurfaceRef);
-  try
-    Graph.AddPackage(Package);
-    View.RenderWorkspace(nil, Graph);
-    AssertTrue('the package is listed',
-      Surface.Rows.IndexOf('Package - TestPkg') >= 0);
-    AssertTrue('a package file is listed',
-      Surface.Rows.IndexOf('  unitone.pas') >= 0);
-    AssertTrue('a missing package file is marked',
-      Surface.Rows.IndexOf('  missingunit.pas - missing') >= 0);
-    AssertTrue('a required package is listed',
-      Surface.Rows.IndexOf('  requires LazUtils') >= 0);
-  finally
-    View.Free;
-    Graph.Free;
-  end;
+  AssertTrue('minimal.lpk must open',
+    TTyLpkProvider.TryOpen(LpkFixturePath('minimal.lpk'), Package, Reason));
+  FGraph.AddPackage(Package);
+  AddProject('app').AddPackage('TestPkg');
+  FView.Render(Facts('', ['D:\work\app\app.lpi']), FGraph);
+  Required := FSurface.FindText('TestPkg');
+  AssertTrue('a resolved package leads to its file',
+    FView.TryPathForNode(Required, Path));
+  AssertTrue('the package file', SameFileName(Package.Path, Path));
+  AssertFalse('an unresolved one leads nowhere',
+    FView.TryPathForNode(FSurface.FindText('LCL'), Path));
 end;
 
-procedure TProjectViewTests.WorkspaceMarksUnresolvedNodesWithRepairText;
+procedure TProjectViewTests.NothingOpenSaysSo;
+begin
+  FView.Render(Default(TTyProjectGroupFacts), FGraph);
+  AssertEquals('one node explains', 1, FSurface.Count);
+  AssertEquals('nothing is open', ProjectHeadingNoProject, FSurface.TextOf(0));
+end;
+
+procedure TProjectViewTests.RenderBracketsOneUpdate;
+begin
+  AddProject('app');
+  FView.Render(Facts('', ['D:\work\app\app.lpi']), FGraph);
+  FView.Render(Default(TTyProjectGroupFacts), FGraph);
+  AssertEquals('each render is one update', 2, FSurface.UpdateCount);
+  AssertEquals('and closed', 0, FSurface.UpdateDepth);
+end;
+
+procedure TProjectViewTests.APackageListsItsFilesAndRequires;
 var
-  Graph: TTyWorkspaceGraph;
+  Package: TTyPackage;
+  Reason: string;
+  Node, Files, Required: TTyTreeNodeId;
+begin
+  AssertTrue('minimal.lpk must open',
+    TTyLpkProvider.TryOpen(LpkFixturePath('minimal.lpk'), Package, Reason));
+  FGraph.AddPackage(Package);
+  FView.Render(Facts('', [Package.Path]), FGraph);
+  Node := FSurface.ChildrenOf(FSurface.ChildrenOf(TyNoTreeNode)[0])[0];
+  AssertTrue('the package is a package node', FView.NodeKind(Node) = pnkPackage);
+  AssertEquals('named by its name', 'TestPkg', FSurface.TextOf(Node));
+  Files := ChildNamed(Node, ProjectSectionUnits);
+  AssertTrue('a package file is listed',
+    ChildNamed(Files, 'unitone.pas') <> TyNoTreeNode);
+  AssertTrue('a missing package file is marked',
+    ChildNamed(Files, 'missingunit.pas' + ProjectMissingSuffix) <> TyNoTreeNode);
+  Required := ChildNamed(Node, ProjectSectionPackages);
+  AssertTrue('a required package is listed',
+    ChildNamed(Required, 'LazUtils') <> TyNoTreeNode);
+end;
+
+procedure TProjectViewTests.UnresolvedPackagesCarryRepairText;
+var
   Project: TTyProject;
-  Surface: TFakeProjectSurface;
-  SurfaceRef: ITyProjectSurface;
-  View: TTyProjectView;
+  Section: TTyTreeNodeId;
+  Package: TTyPackage;
+  Reason: string;
 begin
-  Project := TTyProject.Create('D:\work\demo\demo.lpi', 'D:\work\demo', '');
-  Project.SetTitle('demo');
+  AssertTrue('minimal.lpk must open',
+    TTyLpkProvider.TryOpen(LpkFixturePath('minimal.lpk'), Package, Reason));
+  FGraph.AddPackage(Package);
+  Project := AddProject('demo');
   Project.AddPackage('GonePkg');
-  Graph := TTyWorkspaceGraph.Create;
-  Surface := TFakeProjectSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyProjectView.Create(SurfaceRef);
-  try
-    Graph.AddProject(Project);
-    View.RenderWorkspace(nil, Graph);
-    AssertTrue('the unresolved section is listed',
-      Surface.Rows.IndexOf('Unresolved packages') >= 0);
-    AssertTrue('the unresolved node carries repair text',
-      Surface.Rows.IndexOf(
-        '  GonePkg requested by demo.lpi - unresolved, open the providing package') >= 0);
-  finally
-    View.Free;
-    Graph.Free;
-  end;
-end;
-
-procedure TProjectViewTests.WorkspaceOfNothingSaysSo;
-var
-  Graph: TTyWorkspaceGraph;
-  Surface: TFakeProjectSurface;
-  SurfaceRef: ITyProjectSurface;
-  View: TTyProjectView;
-begin
-  Graph := TTyWorkspaceGraph.Create;
-  Surface := TFakeProjectSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyProjectView.Create(SurfaceRef);
-  try
-    View.RenderWorkspace(nil, Graph);
-    AssertEquals('Exactly one row explains the empty workspace', 1,
-      Surface.Rows.Count);
-    AssertEquals('The empty workspace names itself', ProjectHeadingNoProject,
-      Surface.Rows[0]);
-  finally
-    View.Free;
-    Graph.Free;
-  end;
+  FView.Render(Facts('', ['D:\work\demo\demo.lpi']), FGraph);
+  Section := FSurface.FindText(WorkspaceSectionUnresolved);
+  AssertTrue('the unresolved section is listed', Section <> TyNoTreeNode);
+  AssertTrue('as a root', FSurface.ParentOf(Section) = TyNoTreeNode);
+  AssertTrue('the node carries repair text',
+    FSurface.FindText('GonePkg requested by demo.lpi' +
+    WorkspaceRepairSuffix) <> TyNoTreeNode);
 end;
 
 procedure TProjectViewTests.GenerationsListFingerprintWithLogPath;
@@ -364,38 +330,24 @@ const
   GenerationFingerprint = 'm19profile/v1|os=win64|cpu=x86_64|widgetset=win32|fpc=3.2.2|lazarus=4.8|pkgs=chart@rev1|opts=-O1';
 var
   Generations: TTyDesignerGenerationRows;
-  Graph: TTyWorkspaceGraph;
-  Surface: TFakeProjectSurface;
-  SurfaceRef: ITyProjectSurface;
-  View: TTyProjectView;
+  Section: TTyTreeNodeId;
+  Row: string;
 begin
-  Graph := TTyWorkspaceGraph.Create;
-  Surface := TFakeProjectSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyProjectView.Create(SurfaceRef);
-  try
-    SetLength(Generations, 1);
-    Generations[0].Fingerprint := GenerationFingerprint;
-    Generations[0].OutputDirectory := 'D:\fake\generation-1';
-    Generations[0].LogPath := 'D:\fake\generation-1\generation.log';
-    Generations[0].Health := dghFailedView;
-    Generations[0].Reason := 'the class "TChartWidget" was not registered';
-    View.RenderWorkspaceWithGenerations(nil, Graph, nil, Generations);
-    AssertTrue('the generation section is listed',
-      Surface.Rows.IndexOf('Designer generations') >= 0);
-    AssertTrue('the fingerprint is listed',
-      Pos(GenerationFingerprint, Surface.Rows.Text) > 0);
-    AssertTrue('the failing class is listed',
-      Pos('TChartWidget', Surface.Rows.Text) > 0);
-    AssertTrue('the log path is listed',
-      Pos('generation.log', Surface.Rows.Text) > 0);
-  finally
-    View.Free;
-    Graph.Free;
-  end;
+  SetLength(Generations, 1);
+  Generations[0].Fingerprint := GenerationFingerprint;
+  Generations[0].OutputDirectory := 'D:\fake\generation-1';
+  Generations[0].LogPath := 'D:\fake\generation-1\generation.log';
+  Generations[0].Health := dghFailedView;
+  Generations[0].Reason := 'the class "TChartWidget" was not registered';
+  FView.Render(Default(TTyProjectGroupFacts), FGraph, nil, Generations);
+  Section := FSurface.FindText(ProjectGenerationSection);
+  AssertTrue('the generation section is listed', Section <> TyNoTreeNode);
+  Row := FSurface.TextOf(FSurface.ChildrenOf(Section)[0]);
+  AssertTrue('the fingerprint is listed', Pos(GenerationFingerprint, Row) > 0);
+  AssertTrue('the failing class is listed', Pos('TChartWidget', Row) > 0);
+  AssertTrue('the log path is listed', Pos('generation.log', Row) > 0);
 end;
 
 initialization
   RegisterTest(TProjectViewTests);
-
 end.

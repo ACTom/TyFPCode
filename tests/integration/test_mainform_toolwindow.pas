@@ -102,7 +102,7 @@ type
     procedure SearchSelectionStaysAddressable;
     procedure RenameMemoLivesInsideRenameWin;
     procedure RenameSelectionStaysAddressable;
-    procedure ProjectMemoLivesInsideProjectWin;
+    procedure ProjectsTreeLivesInsideProjectWin;
     procedure ProjectSelectionStaysAddressable;
     procedure OutlineTreeLivesInsideOutlineWin;
     procedure OutlineSelectionStaysAddressable;
@@ -153,7 +153,7 @@ uses
   tyfpcode.core.workspaceedit,
   tyfpcode.ui.layout, tyfpcode.ui.searchview, tyfpcode.ui.renameview,
   tyfpcode.ui.projectview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe,
-  tyfpcode.ui.searchframe, tyControls.TreeView,
+  tyfpcode.ui.searchframe, tyfpcode.ui.projectsframe, tyControls.TreeView,
   test_controller, test_support, test_mainform_support;
 
 procedure TMainFormToolWindowTests.SetUp;
@@ -2132,19 +2132,17 @@ begin
   end;
 end;
 
-procedure TMainFormToolWindowTests.ProjectMemoLivesInsideProjectWin;
+procedure TMainFormToolWindowTests.ProjectsTreeLivesInsideProjectWin;
 var
   LeftBar: TTyToolWindowBar;
   ProjectWin: TTyToolWindow;
-  ProjectMemo: TTyMemo;
   WorkspaceBar: TControl;
 begin
   LeftBar := ChildNamed('LeftBar') as TTyToolWindowBar;
   ProjectWin := ChildNamed('ProjectWin') as TTyToolWindow;
-  ProjectMemo := ChildNamed('ProjectMemo') as TTyMemo;
   WorkspaceBar := ChildNamed('WorkspaceBar');
-  AssertTrue('project memo lives inside project window',
-    ProjectMemo.Parent = ProjectWin);
+  AssertTrue('projects tree lives inside project window',
+    LivesInside(ChildNamed('ProjectsTree'), ProjectWin));
   AssertTrue('project window lives inside left bar',
     ProjectWin.Parent = LeftBar);
   AssertNull('project host is gone', FForm.FindComponent('ProjectHost'));
@@ -2156,30 +2154,28 @@ begin
     ChildNamed('RunProfileButton').Parent = WorkspaceBar);
   AssertTrue('target button lives inside workspace bar',
     ChildNamed('TargetButton').Parent = WorkspaceBar);
-  AssertTrue('project memo is a memo', ProjectMemo is TTyMemo);
+  AssertTrue('projects tree is a TyControls tree',
+    ChildNamed('ProjectsTree') is TTyTreeView);
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.ProjectSelectionStaysAddressable;
 var
   ProjectWin: TTyToolWindow;
-  ProjectMemo: TTyMemo;
-  ProjectView: TTyProjectView;
+  ProjectsTree: TTyTreeView;
+  Empty: TTyProjectGroupFacts;
 begin
   ProjectWin := ChildNamed('ProjectWin') as TTyToolWindow;
-  ProjectMemo := ChildNamed('ProjectMemo') as TTyMemo;
-  ProjectView := TTyProjectView.Create(ProjectMemo);
-  try
-    ProjectView.RenderWorkspace(nil, nil);
-    AssertTrue('project memo stays addressable after render',
-      ChildNamed('ProjectMemo') = ProjectMemo);
-    AssertTrue('project memo stays in project window after render',
-      ProjectMemo.Parent = ProjectWin);
-    AssertTrue('render writes its heading; ' + ProjectMemo.Lines.Text,
-      Pos(ProjectHeadingNoProject, ProjectMemo.Lines.Text) > 0);
-  finally
-    ProjectView.Free;
-  end;
+  ProjectsTree := ChildNamed('ProjectsTree') as TTyTreeView;
+  Empty := Default(TTyProjectGroupFacts);
+  (ChildNamed('ProjectsFrame') as TTyProjectsFrame).View.Render(Empty, nil);
+  AssertTrue('projects tree stays addressable after render',
+    ChildNamed('ProjectsTree') = ProjectsTree);
+  AssertTrue('projects tree stays in project window after render',
+    LivesInside(ProjectsTree, ProjectWin));
+  AssertTrue('render says nothing is open',
+    (ProjectsTree.Items.Count = 1) and
+    (ProjectsTree.Items[0].Text = ProjectHeadingNoProject));
 end;
 
 procedure TMainFormToolWindowTests.OutlineTreeLivesInsideOutlineWin;

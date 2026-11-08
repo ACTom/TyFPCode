@@ -1992,8 +1992,8 @@ begin
   AssertNull('the outline host is gone', FForm.FindComponent('OutlineHost'));
   AssertTrue('the project window lives in the left bar',
     ChildNamed('ProjectWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the project memo lives inside the project window',
-    ChildNamed('ProjectMemo').Parent = ChildNamed('ProjectWin'));
+  AssertTrue('the projects tree lives inside the project window',
+    LivesInside(ChildNamed('ProjectsTree'), ChildNamed('ProjectWin')));
   AssertTrue('the outline window lives in the left bar',
     ChildNamed('OutlineWin').Parent = ChildNamed('LeftBar'));
   AssertTrue('the outline tree lives inside the outline window',
@@ -2010,8 +2010,8 @@ begin
     ChildNamed('CodeHost').Visible);
   AssertEquals('the code host keeps the remainder', Ord(alClient),
     Ord(ChildNamed('CodeHost').Align));
-  AssertTrue('the hidden project memo stays addressable',
-    ChildNamed('ProjectMemo') is TTyMemo);
+  AssertTrue('the hidden projects tree stays addressable',
+    ChildNamed('ProjectsTree') is TTyTreeView);
   AssertTrue('the collapse reaches settings',
     FForm.Settings.LayoutLeftCollapsed);
   FForm.Poll;
@@ -2075,8 +2075,8 @@ begin
   AssertNull('the outline host is gone', FForm.FindComponent('OutlineHost'));
   AssertNull('the search host is gone', FForm.FindComponent('SearchHost'));
   AssertNull('the rename host is gone', FForm.FindComponent('RenameHost'));
-  AssertTrue('the project memo lives inside the project window',
-    ChildNamed('ProjectMemo').Parent = ChildNamed('ProjectWin'));
+  AssertTrue('the projects tree lives inside the project window',
+    LivesInside(ChildNamed('ProjectsTree'), ChildNamed('ProjectWin')));
   AssertTrue('the project window lives in the left bar',
     ChildNamed('ProjectWin').Parent = ChildNamed('LeftBar'));
   AssertTrue('the outline tree lives inside the outline window',
@@ -2102,8 +2102,8 @@ begin
   AssertNull('the rename host is gone', FForm.FindComponent('RenameHost'));
   AssertTrue('the code host stays visible with left collapsed',
     ChildNamed('CodeHost').Visible);
-  AssertTrue('the hidden project memo stays addressable',
-    ChildNamed('ProjectMemo') is TTyMemo);
+  AssertTrue('the hidden projects tree stays addressable',
+    ChildNamed('ProjectsTree') is TTyTreeView);
   (ChildNamed('RightBar') as TTyToolWindowBar).Collapsed := True;
   AssertNull('the project host is gone', FForm.FindComponent('ProjectHost'));
   AssertNull('the outline host is gone', FForm.FindComponent('OutlineHost'));
