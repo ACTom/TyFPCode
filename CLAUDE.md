@@ -1,164 +1,169 @@
 # TyFPCode
 
-A Pascal-first IDE for Free Pascal and Lazarus, written in Object Pascal against the LCL.
+一个以 Pascal 为先的 Free Pascal 与 Lazarus IDE，用 Object Pascal 基于 LCL 编写。
 
-Read [`docs/status/current.md`](docs/status/current.md) first: it says what is true now, the
-findings still open and which stage the work is in. [`docs/README.md`](docs/README.md) maps questions
-to the product spec. History lives in `docs/archive/`; do not treat it as instructions.
+先读 [`docs/status/current.md`](docs/status/current.md)：它说明当前的事实、仍未关闭的发现（finding）以及工作处于哪个阶段。
+[`docs/README.md`](docs/README.md) 把问题映射到产品规格（spec）的章节。
+历史记录在 `docs/archive/`，不要把它当作指令。
 
-## Build and test
+## 项目目标
 
-The Lazarus project files are the build. Nothing in `tools/` is needed to compile.
+本项目的主要目标是检验 TyControls 控件的易用性、稳定性和性能，找出 TyControls 在真实项目中可能存在的问题。
+因此要尽可能多地使用 TyControls 中不同的控件。
+
+- 新增或改动任何窗口、对话框、视图之前，先到 `deps/tycontrols/docs/controls/` 找合适的控件；有几个都合适时，优先选本项目还没用过的那个。
+- 不要悄悄换成原生 LCL 控件来绕开 TyControls 的问题：先把问题记进 [`docs/tycontrols-requests.md`](docs/tycontrols-requests.md)，写清复现步骤、期望和实际表现（性能问题附测量数据），再决定变通办法。
+  `deps/` 不在本仓库里修改，依赖如何变更见 CD-2。
+
+## 上下文压缩之后
+
+每次会话上下文被压缩之后，继续工作之前，先用 Read 完整重读本文件，再读取本项目的记忆：Claude Code 自动记忆目录中的 `MEMORY.md` 索引及其列出的每个文件。
+压缩摘要不能代替这两者。
+本机被忽略的 `.claude/settings.local.json` 里有一个匹配 `compact` 的 `SessionStart` hook，会在压缩后提示这一点并打印记忆内容；没有这个 hook 时，规则同样适用。
+
+## 构建与测试
+
+Lazarus 的工程文件就是构建本身，编译不需要 `tools/` 里的任何东西。
 
 ```text
-lazbuild --bm=Debug ide/tyfpcode.lpi        or open tyfpcode.lpg in the IDE
+lazbuild --bm=Debug ide/tyfpcode.lpi        或在 IDE 中打开 tyfpcode.lpg
 ```
 
-The Workbench finds its workers beside its own executable and the suite drives it, so build the
-application and workers before the tests.
+Workbench 在它自己的可执行文件旁边寻找 worker，测试套件也会驱动它，所以运行测试之前先构建应用程序和 worker。
 
 ```powershell
-tools\build.ps1 [-BuildMode Release]   # all nine programs, stamped with revision and fingerprint
-tools\test.ps1                         # compile and run the FPCUnit suite
-tools\gate.ps1                         # both modes, the suite, the script suites, every boundary
-tests\scripts\test-build.ps1           # also test-gate.ps1; the gate runs both
+tools\build.ps1 [-BuildMode Release]   # 全部九个程序，盖上修订号和指纹
+tools\test.ps1                         # 编译并运行 FPCUnit 测试套件
+tools\gate.ps1                         # 两种模式、测试套件、脚本套件、每一条边界
+tests\scripts\test-build.ps1           # 另有 test-gate.ps1；gate 会运行这两个
 ```
 
-Invoke scripts as `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <script>`. The shell is
-Windows PowerShell 5.1; `pwsh` is not installed and must not become a dependency.
+脚本的调用方式是 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File <script>`。
+shell 是 Windows PowerShell 5.1；没有安装 `pwsh`，也不能让它成为依赖。
 
-Output goes under `build/<Debug|Release>/`, in `bin`, `lib/<cpu>-<os>/<project>` and
-`packages/<cpu>-<os>-<ws>/<package>`. Each mode owns its own, so switching recompiles nothing. The build
-matrix in every project file sets this, and it never writes into the Lazarus installation or `deps/`.
+输出位于 `build/<Debug|Release>/` 下的 `bin`、`lib/<cpu>-<os>/<project>` 和 `packages/<cpu>-<os>-<ws>/<package>`。
+每种模式各有自己的目录，所以切换模式不会引起重新编译。
+这由每个工程文件里的构建矩阵设定，它从不写入 Lazarus 安装目录或 `deps/`。
 
-The version lives in `VersionInfo` in every `.lpi`, which must all agree; `Build` changes only when an
-Artifact is cut (`VERSIONING.md`). `Patch` advances only when product code changed.
+版本号位于每个 `.lpi` 的 `VersionInfo` 中，所有 `.lpi` 必须一致；`Build` 只在切出 Artifact 时改变（`VERSIONING.md`）。
+`Patch` 只在产品代码变化时递增。
 
-Projects name external packages (TyControls, ATSynEdit and what they need) and never say where they live:
-users install them as they prefer, usually through the Online Package Manager. Only TyFPCode's own three
-packages carry `DefaultFilename`. The submodules under `deps/` exist for the tools, which register them in
-their own configuration directory so the gate proves one set of revisions; run `git submodule update --init`
-before using `tools/`, never `--recursive`. After changing a pin, run `tools\generate-license-manifest.ps1`.
-Never edit `deps/` in place; `docs/status/customer-decisions.md` CD-2 says how a dependency changes.
+工程只写出外部包的名字（TyControls、ATSynEdit 及其依赖），从不写它们的位置：用户按自己的习惯安装，通常通过 Online Package Manager。
+只有 TyFPCode 自己的三个包带 `DefaultFilename`。
+`deps/` 下的子模块是给工具用的，工具把它们注册在自己的配置目录里，好让 gate 证明的是同一组修订版本；使用 `tools/` 之前运行 `git submodule update --init`，不要加 `--recursive`。
+改动固定版本（pin）之后，运行 `tools\generate-license-manifest.ps1`。
+不要原地修改 `deps/`；依赖如何变更见 `docs/status/customer-decisions.md` 的 CD-2。
 
-## Layout
+## 目录结构
 
 ```text
-ide/          the GUI program and TMainForm
-src/core      documents, session, journal, workspace, toolchain, process seams, settings, version
-src/build     diagnostics parser, build planners, output model
-src/lazarus   .lpi/.lpk/.lpg providers (original bytes plus DOM, never a writer)
-src/lang      the language protocol and client
-src/app       TAppController and the models: all policy, no LCL, not the GUI program
-src/ui        LCL views and designer frames
-src/...       term vcs create doc design debug test diag ext ops run multiview: feature domains
-worker/<name> eight helper programs, one directory each
-packages/     tyfpcode_core (every LCL-free directory), tyfpcode_app, tyfpcode_ui
-tests/        unit, integration, support, fixtures, scripts
-languages/    translation catalogs
-deps/         pinned dependencies, for the tools and the gate
+ide/          GUI 程序和 TMainForm
+src/core      文档、会话、日志（journal）、工作区、工具链、进程接缝、设置、版本
+src/build     诊断解析器、构建规划器、输出模型
+src/lazarus   .lpi/.lpk/.lpg 提供者（原始字节加 DOM，从不写回）
+src/lang      语言协议与客户端
+src/app       TAppController 和各模型：全部策略，无 LCL，不属于 GUI 程序
+src/ui        LCL 视图和设计器 frame
+src/...       term vcs create doc design debug test diag ext ops run multiview：各功能领域
+worker/<name> 八个辅助程序，每个一个目录
+packages/     tyfpcode_core（所有不依赖 LCL 的目录）、tyfpcode_app、tyfpcode_ui
+tests/        unit、integration、support、fixtures、scripts
+languages/    翻译目录（catalog）
+deps/         固定版本的依赖，供工具和 gate 使用
 ```
 
-Project and package files are owned by the IDE and match what it writes; session state goes to the
-ignored `.lps`. A new unit under `src/` is added to its package in the IDE. A new test suite must be registered in both
-`tests/tyfpcode.tests.lpr` and `.lpi`, or it never runs and the suite stays green: watch the test count.
+工程文件和包文件归 IDE 所有，内容与 IDE 写出的一致；会话状态写进被忽略的 `.lps`。
+`src/` 下的新单元要在 IDE 里加入它所属的包。
+新的测试套件必须同时注册在 `tests/tyfpcode.tests.lpr` 和 `.lpi` 中，否则它永远不会运行，而套件依然是绿的：留意测试数量。
 
-## Boundaries that are enforced
+## 强制执行的边界
 
-- **CodeTools appears only under `worker/`.** It is plain GPL with no linking exception, so this is a
-  licence boundary as well as an architectural one. The application project never sees `worker/`.
-- **`src/core` names only `src/core`.** `tyfpcode_app` does not require the LCL, so `TAppController`
-  stays headlessly testable. OS units such as `Windows` go in `implementation`.
-- **Nothing waits for a worker.** Requests carry a correlation id and the Document version, are answered
-  on the poll tick, and are dropped when superseded. A response carries the kind that asked for it.
-- **Three `TATSynEdit` hosts, the split Code Views, however many Documents are open.** Documents share them
-  rather than each owning an editor. Changing that test is a Gate 0 event.
+- **CodeTools 只出现在 `worker/` 下。** 它是纯 GPL，没有链接例外，所以这既是架构边界，也是许可证边界。
+  应用程序工程从不看到 `worker/`。
+- **`src/core` 只引用 `src/core`。** `tyfpcode_app` 不依赖 LCL，所以 `TAppController` 可以无界面测试。
+  `Windows` 之类的操作系统单元放在 `implementation` 部分。
+- **不等待任何 worker。** 请求带关联 id 和 Document 版本，在轮询 tick 上得到应答，被取代时丢弃。
+  响应带有发出请求的那个类型（kind）。
+- **三个 `TATSynEdit` 宿主、分屏的 Code View，不论打开多少个 Document。** 各 Document 共享它们，而不是各自拥有一个编辑器。
+  改动这条测试属于 Gate 0 事件。
 
-## Conventions that break things
+## 会搞坏东西的约定
 
-- Test methods must be `published`; FPCUnit finds them by RTTI, and a `public` one silently stops running.
-- Append to enums, never insert: declaration order is a persisted-data contract nothing tests.
-- Exception and error text is contractual, in Pascal and in PowerShell `throw`: tests and scripts match it.
-- Stateful resources raise; query and parse units return typed results and never raise. Do not mix them.
-- Unit name equals filename, `tyfpcode.<layer>.<thing>`, except the main form, `tyfpcode.mainform`.
-- Record fields are bare and public; class fields are `F`-prefixed and private. `{$mode objfpc}{$H+}` is
-  on line 3. Interface `uses` stay minimal.
-- New windows, dialogs and tool views are designer-authored frames with a real `.lfm`.
-- User-visible strings in new code are `resourcestring`, and designer captions live in the `.lfm`; the unit
-  name plus identifier is the stable resource ID (spec 32.15). Catalogs are per unit in `languages/`, as
-  `<unit>.<locale>.po`. Existing strings move during Stage 5; a unit that has moved joins the list in the
-  gate that refuses literals. `--lang=zh_CN` applies a locale; the system locale is not followed yet, because
-  a half-translated window is worse than an English one.
+- 测试方法必须是 `published`；FPCUnit 通过 RTTI 找到它们，`public` 的方法会悄无声息地不再运行。
+- 枚举只能追加，不能插入：声明顺序是持久化数据的契约，而没有任何测试覆盖它。
+- 异常和错误文本是契约，Pascal 中如此，PowerShell 的 `throw` 也如此：测试和脚本会匹配这些文本。
+- 有状态的资源抛异常；查询和解析单元返回类型化的结果，从不抛异常。两者不要混用。
+- 单元名等于文件名，`tyfpcode.<layer>.<thing>`，主窗体 `tyfpcode.mainform` 除外。
+- 记录（record）字段不加前缀且公开；类字段以 `F` 为前缀且私有。
+  `{$mode objfpc}{$H+}` 在第 3 行。interface 部分的 `uses` 保持最少。
+- 新的窗口、对话框和工具视图都是用设计器创作的 frame，带真实的 `.lfm`。
+- 新代码中用户可见的字符串是 `resourcestring`，设计器上的标题放在 `.lfm` 里；单元名加标识符就是稳定的资源 ID（spec 32.15）。
+  翻译目录按单元放在 `languages/`，命名为 `<unit>.<locale>.po`。
+  已有字符串在 Stage 5 迁移；迁移完成的单元加入 gate 中拒绝字面量的那份列表。
+  `--lang=zh_CN` 应用一种语言区域；暂不跟随系统语言区域，因为翻译了一半的窗口比英文窗口更糟。
 
-## House style
+## 代码风格
 
-Pascal sources contain no comments: put intent in identifiers, assertion messages and exception strings.
-`Ty` infix on product types, `A`-prefixed parameters, unprefixed PascalCase locals, two-space indent, about
-80 columns. Tests use real resources, and doubles are hand-written and few; no mocking framework.
+Pascal 源码不含注释：把意图放进标识符、断言消息和异常字符串。
+产品类型用 `Ty` 中缀，参数以 `A` 为前缀，局部变量用不带前缀的 PascalCase，两空格缩进，大约 80 列。
+测试使用真实资源，测试替身手写且少；不用 mock 框架。
 
-PowerShell: `$ErrorActionPreference = 'Stop'` in every entry point, `Join-Path` and `-LiteralPath` always
-(paths with spaces are asserted), full cmdlet names, full-word camelCase locals, `Verb-TyFPCodeNoun` for
-shared functions, hand-rolled `Assert-Equal`/`Assert-Throws`, never Pester.
+PowerShell：每个入口点都设 `$ErrorActionPreference = 'Stop'`，始终使用 `Join-Path` 和 `-LiteralPath`（含空格的路径有断言覆盖），cmdlet 写全名，局部变量用完整单词的 camelCase，共享函数命名为 `Verb-TyFPCodeNoun`，手写 `Assert-Equal`/`Assert-Throws`，从不用 Pester。
 
-Authored text is English, even when the conversation is not.
+撰写的文本用英文，即使对话不是英文：代码、标识符、资源字符串的源文本、提交信息、`docs/` 下的文档都是如此。
+例外：本文件和 `AGENTS.md` 按客户要求用中文；`languages/` 中的译文按各自的语言区域书写。
 
-## Traps
+## 陷阱
 
-**In the window**
+**在窗口中**
 
-- A green suite is not evidence the product works: drive the real window before accepting anything. It
-  has repeatedly found what the suite could not.
-- Never free a control, or hide its parent, from inside its own event; the LCL returns into it. Defer to
-  the poll tick. `Click` in a test does not run that path.
-- A named control with no caption shows its own name.
-- `TMainForm.OpenDocument` has a path overload the tests drive and a no-argument overload the button drives.
-  Both must reach the `.lpi` branch.
-- `TMainForm.Destroy` order matters: stop the timer, save the session before freeing the controller, and
-  free the Workspace last. Getting it wrong is an intermittent crash on exit.
-- A Build that will be refused still saves the Document first. Pascal analysis needs a Project.
+- 测试套件全绿并不证明产品可用：接受任何东西之前，先实际操作真实窗口。它一再发现套件发现不了的问题。
+- 不要在控件自己的事件里释放它，或隐藏它的父控件；LCL 还会返回到这个控件里。推迟到轮询 tick 再做。
+  测试里的 `Click` 不会走这条路径。
+- 有名字但没有标题的控件会显示它自己的名字。
+- `TMainForm.OpenDocument` 有一个测试驱动的带路径重载，和一个按钮驱动的无参数重载。两者都必须走到 `.lpi` 分支。
+- `TMainForm.Destroy` 的顺序很重要：先停计时器，在释放控制器之前保存会话，最后释放 Workspace。
+  弄错了就是退出时偶发的崩溃。
+- 将被拒绝的 Build 仍然先保存 Document。Pascal 分析需要一个 Project。
 
-**In the tests**
+**在测试中**
 
-- `tests/tyfpcode.tests.lpr` impersonates a fake FPC when `TYFPCODE_FAKE_FPC_LOG` is set. `TYFPCODE_FPC`
-  and `TYFPCODE_LAZBUILD` are read before `PATH`; suites that use them restore them.
-- Protected access through a local descendant (`TTyControlAccess = class(TControl)`) only works in the unit
-  that declares it. It looks like duplication and is not.
-- Text files are stored with LF, and only byte-pinned fixtures carry CRLF. Code that searches text read from
-  disk for `LineEnding` fails without `core.autocrlf=true`: normalise with `AdjustLineBreaks`.
-- Runtime checks are on in Debug: deliberate overflow, such as a hash, needs `{$PUSH}{$Q-}{$R-}`.
+- 设置了 `TYFPCODE_FAKE_FPC_LOG` 时，`tests/tyfpcode.tests.lpr` 会扮演一个假的 FPC。
+  `TYFPCODE_FPC` 和 `TYFPCODE_LAZBUILD` 先于 `PATH` 被读取；使用它们的套件会恢复它们。
+- 通过本地子类访问 protected 成员（`TTyControlAccess = class(TControl)`）只在声明它的单元里有效。
+  它看起来像重复代码，其实不是。
+- 文本文件以 LF 存储，只有按字节固定的 fixture 带 CRLF。
+  在从磁盘读入的文本里搜索 `LineEnding` 的代码，没有 `core.autocrlf=true` 时会失败：用 `AdjustLineBreaks` 规范化。
+- Debug 模式开启了运行时检查：有意的溢出（例如哈希）需要 `{$PUSH}{$Q-}{$R-}`。
 
-**In the compiler**
+**在编译器中**
 
-- `lazbuild -B` is not a clean rebuild: the unit output directory is searched, so a stale `.ppu` still links.
-  Delete it before concluding a mutation failed to redden.
-- A change to an `.lfm` alone does not recompile its unit, so the old form still loads: touch the `.pas`
-  before judging an `.lfm` edit.
-- A restored file older than its `.ppu` is not recompiled, so undo a mutation with `git checkout`, never
-  `Copy-Item`. Commit before mutating, because `git checkout` restores the last commit.
-- FPC 3.2.2's linker fails with a bare `Can't open object file` once directory plus unit name pass about
-  240 characters. Keep checkouts short.
-- `lazbuild` output here is Chinese-locale; FPC's diagnostics are not. Do not parse lazbuild's prose.
-- Check a binary with `--version` before judging it.
-- FPCUnit's per-suite `Time:` overstates badly; add up the case times, or measure the wall clock, before
-  drawing conclusions about what is slow.
+- `lazbuild -B` 不是干净重建：它会搜索单元输出目录，所以过期的 `.ppu` 仍会被链接。
+  在断定某个变异（mutation）没能让测试变红之前，先删掉它。
+- 只改 `.lfm` 不会重新编译它的单元，加载的仍是旧窗体：判断 `.lfm` 的改动之前，先 touch 对应的 `.pas`。
+- 比 `.ppu` 更旧的恢复文件不会被重新编译，所以撤销变异要用 `git checkout`，不要用 `Copy-Item`。
+  变异之前先提交，因为 `git checkout` 恢复的是最后一次提交。
+- 一旦目录加单元名超过大约 240 个字符，FPC 3.2.2 的链接器就会只报一句 `Can't open object file` 而失败。检出路径要短。
+- 这里的 `lazbuild` 输出是中文区域设置的；FPC 的诊断不是。不要解析 lazbuild 的说明文字。
+- 判断一个二进制文件之前，先用 `--version` 检查它。
+- FPCUnit 每个套件的 `Time:` 严重偏高；在下结论说什么慢之前，把各用例的时间加起来，或者测量实际耗时。
 
-**In the shell**
+**在 shell 中**
 
-- A native command through `2>&1 |` under `$ErrorActionPreference = 'Stop'` aborts PowerShell 5.1 on the first
-  stderr line. Drop to `Continue` around it and capture `$LASTEXITCODE` first.
-- Never put `$PSScriptRoot` in a `param()` default. `Set-Content -Encoding utf8` writes a BOM, and no file here
-  has one. `.NET` Core-only APIs do not exist on 5.1.
-- From Git Bash, count line endings with `tr -cd '\r' | wc -c`; `grep -c $'\r'` matches every line.
+- 在 `$ErrorActionPreference = 'Stop'` 下，原生命令经过 `2>&1 |` 时，PowerShell 5.1 会在 stderr 的第一行就中止。
+  在它前后切到 `Continue`，并先捕获 `$LASTEXITCODE`。
+- 不要把 `$PSScriptRoot` 放进 `param()` 的默认值。`Set-Content -Encoding utf8` 会写入 BOM，而这里没有任何文件带 BOM。
+  `.NET` Core 独有的 API 在 5.1 上不存在。
+- 在 Git Bash 里用 `tr -cd '\r' | wc -c` 统计行尾；`grep -c $'\r'` 会匹配每一行。
 
-## How we work
+## 工作方式
 
-- Work is planned per stage of the release ladder in the takeover design, one plan and one acceptance
-  record each, under `docs/plans` and `docs/acceptance`. Trace every commitment in the design into a task.
-- TDD is literal: quote the failing assertion, tell a fixture error from a valid RED, and prove a regression
-  test by mutation.
-- Durable state goes in `docs/status/current.md`. Record deviations as
-  `Ruling: <decision> — <justification> — cost if wrong: <consequence>.`
-- The spec changes only by customer decision, recorded in `docs/status/spec-change-requests.md`.
-- A milestone lives on a `feature/` branch and merges to `main` with `--no-ff` once its acceptance is signed.
-- Commits are single-line Conventional Commits, lowercase imperative, no body. **Zero trailers: never add
-  `Co-Authored-By`.** Run `git diff --check` first; each review finding gets its own narrow commit.
+- 工作按 takeover design 中发布阶梯的阶段来规划，每个阶段一份计划和一份验收记录，放在 `docs/plans` 和 `docs/acceptance` 下。
+  把设计中的每一项承诺都追踪到一个任务。
+- TDD 是字面意义上的：引用失败的断言，分清 fixture 错误和有效的 RED，并用变异证明回归测试有效。
+- 持久的状态写进 `docs/status/current.md`。
+  偏离按 `Ruling: <decision> — <justification> — cost if wrong: <consequence>.` 的格式记录。
+- spec 只能由客户决定修改，记录在 `docs/status/spec-change-requests.md`。
+- 一个里程碑在 `feature/` 分支上进行，验收签字后以 `--no-ff` 合并到 `main`。
+- 提交信息是单行的 Conventional Commits，小写祈使句，没有正文。**零 trailer：永远不要加 `Co-Authored-By`。**
+  先运行 `git diff --check`；每条评审发现各自一个窄提交。

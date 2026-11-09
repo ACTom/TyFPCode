@@ -1,8 +1,7 @@
-# TyFPCode — working notes for coding agents
+# TyFPCode：给编码代理的工作说明
 
-The working notes for every coding agent live in [`CLAUDE.md`](CLAUDE.md). Read that file in
-full before changing anything: its conventions, traps and house style are load-bearing, and
-[`docs/status/current.md`](docs/status/current.md) says what is true now.
+所有编码代理的工作说明都在 [`CLAUDE.md`](CLAUDE.md) 里。
+改动任何东西之前，先完整读一遍：其中的项目目标、约定、陷阱和代码风格都是承重的，[`docs/status/current.md`](docs/status/current.md) 说明当前的事实。
+每次上下文被压缩之后，继续之前再完整读一遍。
 
-This file used to be a second copy of those notes under another title. Two copies drift, so
-there is now one.
+这个文件过去是同一份说明换了标题的第二个副本。两份副本会逐渐走样，所以现在只有一份。
