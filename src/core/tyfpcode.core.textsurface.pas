@@ -40,6 +40,17 @@ type
 
 implementation
 
+function WithLfLines(const AText: UnicodeString): UnicodeString;
+begin
+  Result := UnicodeStringReplace(UnicodeStringReplace(AText, #13#10, #10,
+    [rfReplaceAll]), #13, #10, [rfReplaceAll]);
+end;
+
+function HoldSameLines(const AFirst, ASecond: UnicodeString): Boolean;
+begin
+  Result := WithLfLines(AFirst) = WithLfLines(ASecond);
+end;
+
 constructor TTyEditorView.Create(const ASurface: ITyTextSurface);
 begin
   inherited Create;
@@ -68,6 +79,8 @@ begin
 end;
 
 procedure TTyEditorView.BindDocument(ADocument: TTyDocument);
+var
+  SameDocument: Boolean;
 begin
   if not Assigned(ADocument) then
   begin
@@ -75,11 +88,12 @@ begin
     Exit;
   end;
 
+  SameDocument := FDocument = ADocument;
   FDocument := ADocument;
   FRefreshing := True;
   try
     FSurface.SetReadOnly(False);
-    if FSurface.GetText <> FDocument.Text then
+    if not (SameDocument and HoldSameLines(FSurface.GetText, FDocument.Text)) then
       FSurface.SetText(FDocument.Text);
     FSurface.SetReadOnly(FDocument.Encoding = teUnsupported);
   finally

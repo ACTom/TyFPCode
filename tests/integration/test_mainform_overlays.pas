@@ -134,7 +134,7 @@ begin
   AssertTrue('a project opens, so language features are available',
     FForm.OpenDocument(Folder + 'build_modes.lpi'));
   Path := FRoot + 'typed.pas';
-  WriteTestFile(Path, 'unit typed;'#10 + APrefix + #10'end.'#10);
+  WriteTestFile(Path, 'unit typed;'#13#10 + APrefix + #13#10'end.'#13#10);
   AssertTrue('the unit opens', FForm.OpenDocument(Path));
   Editor.DoCaretSingle(Length(APrefix), 1);
 end;
