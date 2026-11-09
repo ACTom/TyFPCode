@@ -383,8 +383,6 @@ begin
     ChildNamed('ExplorerMemo') is TTyMemo);
   AssertTrue('the FPDoc editor is a TyControls memo',
     ChildNamed('FpdocMemo') is TTyMemo);
-  AssertTrue('the reconciliation surface is a TyControls memo',
-    ChildNamed('ReconcileMemo') is TTyMemo);
   AssertTrue('the second code view keeps its own name',
     Assigned(ChildNamed('SecondEditor')));
   AssertTrue('the third code view keeps its own name',

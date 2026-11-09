@@ -235,6 +235,21 @@ TyFPCode and is never requested here. Reference: product spec 24.6.
 - Until then: TyFPCode reads `CurrentStyle` through a local subclass declared in the unit that draws the bell.
 - Status: `requested`.
 
+## R15: `TTyAlert` has no place for actions
+
+- Design: "Overlays", a bar above the editor that offers Reload, Merge and Keep Mine.
+- `TTyAlert` is a graphic control, so it cannot parent a button, and it draws its message across its whole width.
+  The bar's choices therefore have to be sibling `TTyButton`s beside it.
+  - Steps: put a `TTyAlert` in a frame and try to give it a `Reload` and a `Keep Mine` button.
+  - Expected: an optional actions area on the alert (a slot for buttons at its right edge, or an `Actions`
+    collection of captions with an `OnAction` event), so the alert can size its message around them.
+  - Actual: the host aligns `alClient` for the alert and `alRight` for each button; a button that is hidden
+    gives its width back to the message, but a long message under `alClient` is only cut by the buttons, never
+    wrapped, and the host must know every button's width.
+- Until then: `TTyChangeBarFrame` keeps `ChangeAlert` at `alClient` with `MergeButton`, `ReloadButton` and
+  `KeepButton` at `alRight`.
+- Status: `requested`.
+
 ## Compiler defect met in TyControls
 
 `source/tyControls.AdvanceChart.MarkerView.pas(3114,10)` at revision `34903c0b` raises

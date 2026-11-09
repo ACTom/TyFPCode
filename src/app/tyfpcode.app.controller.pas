@@ -32,7 +32,8 @@ uses
   tyfpcode.doc.symbolid,
   tyfpcode.core.textsurface, tyfpcode.build.outputsurface,
   tyfpcode.multiview.registry, tyfpcode.multiview.undo,
-  tyfpcode.multiview.adapter, tyfpcode.multiview.reconcile;
+  tyfpcode.multiview.adapter, tyfpcode.multiview.reconcile,
+  tyfpcode.app.externalchange;
 
 const
   ControllerShutdownMarginMs = QWord(500);
@@ -76,6 +77,13 @@ const
     'not edit.';
   AppMessageSaveNeedsDocument =
     'Open a Pascal source file before saving.';
+  AppMessageExternalNeedsDocument =
+    'Open a file before reloading or merging it.';
+  AppMessageReloadFailed = 'The file could not be reloaded: ';
+  AppMessageMergeUnreadable = 'The file on disk could not be read: ';
+  AppMessageMergeOverlaps =
+    'Your edits overlap the changes on disk, so they cannot be merged: line ';
+  AppMessageMergeFailed = 'The merge could not be saved: ';
   AppMessageToolchainMissing =
     'No usable FPC compiler was found: ';
   AppMessageUnitDirectoryFailed =
@@ -293,6 +301,17 @@ type
     FStore: TTyDocumentStore;
     FViewGraphs: array of TTyViewGraph;
     FReconciler: TTyReconciler;
+    FWatchBytes: RawByteString;
+    FWatchChange: TTyExternalChange;
+    FWatchModified: Boolean;
+    FWatchPath: string;
+    FWatchReads: Integer;
+    FWatchStamp: TTyDiskStamp;
+    FWatchValid: Boolean;
+    FWatchVersion: QWord;
+    FKeptPath: string;
+    FKeptStamp: TTyDiskStamp;
+    FKeptValid: Boolean;
     FStartupProjectPath: string;
     FGroupProblemPaths: array of string;
     FGroupProblemReasons: array of string;
@@ -358,6 +377,7 @@ type
     function RequireViewGraph(ADocument: TTyDocument): Integer;
     procedure NavigateEditorTo(ALine, AColumn: Integer);
     procedure DropViewGraph(ADocument: TTyDocument);
+    function KeepIsCurrent(ADocument: TTyDocument): Boolean;
     procedure FreeViewGraphs;
     procedure HandleEditorCommit(const AText: UnicodeString);
     procedure NoteGroupProblem(const APath, AReason: string);
@@ -546,6 +566,11 @@ type
       const ARemoteBytes: RawByteString): TTyReconcileResult;
     procedure CommitActiveReconciliation(const AResult: TTyReconcileResult);
     function CancelActiveReconciliation: TTyReconcileResult;
+    function ActiveExternalChange: TTyExternalChange;
+    function ReloadActiveDocument(out AError: string): Boolean;
+    procedure KeepActiveDocument;
+    function MergeActiveExternalChange(out AError: string): Boolean;
+    function ExternalChangeReadCountForTest: Integer;
     function LanguageAvailable(out AReason: string): Boolean;
     function GoToDefinition(ALine, AColumn: Integer): Boolean;
     function CompletionPending: Boolean;
@@ -2210,6 +2235,169 @@ end;
 function TAppController.CancelActiveReconciliation: TTyReconcileResult;
 begin
   Result := FReconciler.Cancel;
+end;
+
+function TAppController.KeepIsCurrent(ADocument: TTyDocument): Boolean;
+begin
+  Result := FKeptValid and Assigned(ADocument) and
+    SameFileName(FKeptPath, ADocument.Path) and
+    not DiskStampChanged(FKeptStamp, ReadDiskStamp(ADocument.Path));
+end;
+
+function TAppController.ActiveExternalChange: TTyExternalChange;
+var
+  Subject: TTyDocument;
+  Fresh: Boolean;
+  Outcome: TTyReconcileResult;
+  Stamp: TTyDiskStamp;
+begin
+  Result := NoExternalChange;
+  Subject := FStore.Active;
+  if not Assigned(Subject) or (Subject.Path = '') then
+    Exit;
+  Stamp := ReadDiskStamp(Subject.Path);
+  if FKeptValid and SameFileName(FKeptPath, Subject.Path) and
+    not DiskStampChanged(FKeptStamp, Stamp) then
+    Exit;
+  Fresh := not FWatchValid or not SameFileName(FWatchPath, Subject.Path) or
+    DiskStampChanged(FWatchStamp, Stamp);
+  if not Fresh and (FWatchVersion = Subject.Version) and
+    (FWatchModified = Subject.Modified) then
+    Exit(FWatchChange);
+  if Fresh and Stamp.Exists then
+  begin
+    Inc(FWatchReads);
+    if not TryReadDiskBytes(Subject.Path, FWatchBytes) then
+    begin
+      FWatchValid := False;
+      Exit;
+    end;
+  end;
+  if not Stamp.Exists then
+    Result.Kind := eckDeleted
+  else if FWatchBytes = Subject.BaseBytes then
+    Result.Kind := eckNone
+  else if not Subject.Modified then
+    Result.Kind := eckChanged
+  else
+  begin
+    Outcome := FReconciler.Reconcile(Subject, Subject.BaseBytes,
+      FWatchBytes);
+    if Outcome.Status = rsMerged then
+      Result.Kind := eckMergeable
+    else
+    begin
+      Result.Kind := eckConflict;
+      if Length(Outcome.Hunks) > 0 then
+        Result.ConflictLine := Outcome.Hunks[0].Line;
+    end;
+  end;
+  if Result.Kind <> eckNone then
+    Result.Path := Subject.Path;
+  FWatchPath := Subject.Path;
+  FWatchStamp := Stamp;
+  FWatchVersion := Subject.Version;
+  FWatchModified := Subject.Modified;
+  FWatchChange := Result;
+  FWatchValid := True;
+end;
+
+function TAppController.ReloadActiveDocument(out AError: string): Boolean;
+var
+  Subject: TTyDocument;
+  GraphIndex, ViewCount, Extra: Integer;
+begin
+  AError := '';
+  Result := False;
+  Subject := FStore.Active;
+  if not Assigned(Subject) then
+  begin
+    AError := AppMessageExternalNeedsDocument;
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  ViewCount := 1;
+  if FindViewGraph(Subject, GraphIndex) then
+    ViewCount := Length(FViewGraphs[GraphIndex].ViewIds);
+  try
+    Subject.DiscardAndReload;
+  except
+    on E: Exception do
+    begin
+      AError := AppMessageReloadFailed + Subject.Path + ': ' + E.Message;
+      FDialogs.ReportMessage(AError);
+      Exit;
+    end;
+  end;
+  DropViewGraph(Subject);
+  RequireViewGraph(Subject);
+  for Extra := 2 to ViewCount do
+    SplitActiveView;
+  FKeptValid := False;
+  RefreshActiveEditor;
+  Result := True;
+end;
+
+procedure TAppController.KeepActiveDocument;
+begin
+  if not Assigned(FStore.Active) or (FStore.Active.Path = '') then
+    Exit;
+  FKeptPath := FStore.Active.Path;
+  if FWatchValid and SameFileName(FWatchPath, FKeptPath) then
+    FKeptStamp := FWatchStamp
+  else
+    FKeptStamp := ReadDiskStamp(FKeptPath);
+  FKeptValid := True;
+end;
+
+function TAppController.MergeActiveExternalChange(
+  out AError: string): Boolean;
+var
+  DiskBytes: RawByteString;
+  Subject: TTyDocument;
+  Outcome: TTyReconcileResult;
+begin
+  AError := '';
+  Result := False;
+  Subject := FStore.Active;
+  if not Assigned(Subject) then
+  begin
+    AError := AppMessageExternalNeedsDocument;
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  if not TryReadDiskBytes(Subject.Path, DiskBytes) then
+  begin
+    AError := AppMessageMergeUnreadable + Subject.Path;
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  Outcome := FReconciler.Reconcile(Subject, Subject.BaseBytes, DiskBytes);
+  if Outcome.Status <> rsMerged then
+  begin
+    AError := AppMessageMergeOverlaps;
+    if Length(Outcome.Hunks) > 0 then
+      AError := AError + IntToStr(Outcome.Hunks[0].Line);
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  try
+    CommitActiveReconciliation(Outcome);
+  except
+    on E: Exception do
+    begin
+      AError := AppMessageMergeFailed + Subject.Path + ': ' + E.Message;
+      FDialogs.ReportMessage(AError);
+      Exit;
+    end;
+  end;
+  FKeptValid := False;
+  Result := True;
+end;
+
+function TAppController.ExternalChangeReadCountForTest: Integer;
+begin
+  Result := FWatchReads;
 end;
 
 function TAppController.GetDocument: TTyDocument;
@@ -5881,7 +6069,10 @@ begin
     Exit;
   end;
   try
-    FStore.Active.Save;
+    if KeepIsCurrent(FStore.Active) then
+      FStore.Active.SaveOverwritingExternalChanges
+    else
+      FStore.Active.Save;
   except
     on E: Exception do
     begin

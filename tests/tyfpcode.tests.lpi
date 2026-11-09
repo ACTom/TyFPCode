@@ -424,10 +424,6 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
-        <Filename Value="unit/test_reconcileview.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
         <Filename Value="unit/test_layout.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>

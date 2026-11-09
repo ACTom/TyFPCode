@@ -106,8 +106,8 @@
         <UnitName Value="tyfpcode.ui.quickfix"/>
       </Item22>
       <Item23>
-        <Filename Value="..\src\ui\tyfpcode.ui.reconcileview.pas"/>
-        <UnitName Value="tyfpcode.ui.reconcileview"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.changebarframe.pas"/>
+        <UnitName Value="tyfpcode.ui.changebarframe"/>
       </Item23>
       <Item24>
         <Filename Value="..\src\ui\tyfpcode.ui.recoveryview.pas"/>

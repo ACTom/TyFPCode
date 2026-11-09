@@ -114,7 +114,6 @@ uses
   test_multiviewundo,
   test_multiviewadapter,
   test_splitview,
-  test_reconcileview,
   test_layout,
   test_designprotocol,
   test_designclient,

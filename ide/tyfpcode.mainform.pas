@@ -37,7 +37,7 @@ uses
   tyfpcode.term.tools,
   tyfpcode.vcs.merge, tyfpcode.vcs.snapshot,
   tyfpcode.vcs.snapshotrefresh,
-  tyfpcode.multiview.registry, tyfpcode.multiview.reconcile,
+  tyfpcode.multiview.registry,
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
   tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
@@ -62,7 +62,8 @@ uses
   tyfpcode.ui.extview, tyfpcode.ui.extsdkview, tyfpcode.ui.opsview, tyfpcode.ui.layout,
   tyfpcode.build.outputsurface, tyfpcode.ui.outputview, tyfpcode.ui.problems, tyfpcode.ui.quickfix,
   tyfpcode.build.diagnostics,
-  tyfpcode.ui.splitview, tyfpcode.ui.reconcileview,
+  tyfpcode.ui.splitview, tyfpcode.ui.changebarframe,
+  tyfpcode.app.externalchange,
   tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalview,
   tyfpcode.ui.operations,
   tyfpcode.ui.notificationsframe,
@@ -73,6 +74,8 @@ type
   TTyShippedCommands = array[0..18] of string;
 
   TTyRenameStep = (rsNone, rsApply, rsPreview, rsCancel);
+
+  TTyChangeStep = (cbsNone, cbsMerge, cbsReload, cbsKeep);
 
   TTyDesignerPendingCommit = record
     Correlation: Int64;
@@ -134,10 +137,6 @@ type
     FThirdCaption: string;
     FSplitKey: string;
     FSplitViewsLive: Boolean;
-    FReconcileHost: TTyPanel;
-    FReconcileMemo: TTyMemo;
-    FReconcileView: TTyReconcileView;
-    FReconcileKey: string;
     FOutputMemo: TTyMemo;
     FOutputView: TTyOutputView;
     FProblems: TTyProblemsProjection;
@@ -169,6 +168,10 @@ type
     FRenameTextPath: string;
     FRenameText: UnicodeString;
     FRenameWanted: TTyRenameStep;
+    FChangeBar: TTyChangeBarFrame;
+    FChangeShown: TTyExternalChange;
+    FChangeShownModified: Boolean;
+    FChangeWanted: TTyChangeStep;
     FRefactorPreviewDropWanted: Boolean;
     FRefactorPreviewFrame: TTyRefactorPreviewFrame;
     FRefactorPreviewWin: TTyToolWindow;
@@ -469,6 +472,11 @@ type
     procedure HandleRenameShow(Sender: TObject);
     procedure HandleRenameHide(Sender: TObject);
     procedure RunPendingRename;
+    procedure HandleChangeMergeRequest(Sender: TObject);
+    procedure HandleChangeReloadRequest(Sender: TObject);
+    procedure HandleChangeKeepRequest(Sender: TObject);
+    procedure RunPendingChange;
+    procedure RefreshChangeBar;
     procedure NoteRenameAnswer;
     procedure CloseRenameBox;
     procedure OpenRefactorPreview;
@@ -651,8 +659,6 @@ type
     procedure RefreshCommandState;
     procedure RefreshSplitViews;
     function SplitRevisionKey: string;
-    function ReconcileRevisionKey: string;
-    procedure RefreshReconciliation;
     function DesignerRevisionKey: string;
     function DesignerWanted: Boolean;
     function ResolvedDesignerHostPath: string;
@@ -1267,40 +1273,6 @@ begin
   Result := ExtractFilePath(ParamStr(0)) + 'tyfpcode-langworker.exe';
 end;
 
-function DecodeReconcileSide(const ABytes: RawByteString): UnicodeString;
-var
-  Payload: RawByteString;
-  ReadIndex, WriteIndex: Integer;
-begin
-  Payload := ABytes;
-  if (Length(Payload) >= 3) and (Ord(Payload[1]) = $EF) and
-    (Ord(Payload[2]) = $BB) and (Ord(Payload[3]) = $BF) then
-    Payload := Copy(Payload, 4, MaxInt);
-  Result := UTF8Decode(UTF8String(Payload));
-  if Length(Result) = 0 then
-    Exit;
-  ReadIndex := 1;
-  WriteIndex := 1;
-  while ReadIndex <= Length(Result) do
-  begin
-    if Result[ReadIndex] = #13 then
-    begin
-      Result[WriteIndex] := #10;
-      Inc(WriteIndex);
-      Inc(ReadIndex);
-      if (ReadIndex <= Length(Result)) and (Result[ReadIndex] = #10) then
-        Inc(ReadIndex);
-    end
-    else
-    begin
-      Result[WriteIndex] := Result[ReadIndex];
-      Inc(WriteIndex);
-      Inc(ReadIndex);
-    end;
-  end;
-  SetLength(Result, WriteIndex - 1);
-end;
-
 function ShortProductVersion: string;
 var
   Space: Integer;
@@ -1402,8 +1374,6 @@ begin
   FSourceRefresh := nil;
   FMergeView.Free;
   FMergeView := nil;
-  FReconcileView.Free;
-  FReconcileView := nil;
   FreeDesigner;
   FDebugView.Free;
   FDebugView := nil;
@@ -2358,25 +2328,15 @@ begin
   SeedDefaultSnippets(FSnippetCatalog);
   FSnippetKeys := TTySnippetKeyAdapter.Create(FSnippetCatalog);
 
-  FReconcileHost := TTyPanel.Create(Self);
-  FReconcileHost.Name := 'ReconcileHost';
-  FReconcileHost.Caption := '';
-  FReconcileHost.Parent := FCodeHost;
-  FReconcileHost.Align := alBottom;
-  FReconcileHost.Height := 140;
-  FReconcileHost.Visible := False;
-
-
-  FReconcileMemo := TTyMemo.Create(Self);
-  FReconcileMemo.Name := 'ReconcileMemo';
-  FReconcileMemo.Parent := FReconcileHost;
-  FReconcileMemo.Align := alClient;
-  FReconcileMemo.Font.Name := 'Consolas';
-  FReconcileMemo.Font.Size := 10;
-  FReconcileMemo.ReadOnly := True;
-  FReconcileMemo.WordWrap := False;
-  FReconcileMemo.ScrollBars := ssAutoBoth;
-
+  FChangeBar := TTyChangeBarFrame.Create(Self);
+  FChangeBar.Name := 'ChangeBar';
+  FChangeBar.Visible := False;
+  FChangeBar.Parent := FCodeHost;
+  FChangeBar.Align := alTop;
+  FChangeBar.Top := FEditorToolbar.Top + FEditorToolbar.Height;
+  FChangeBar.OnMergeRequest := @HandleChangeMergeRequest;
+  FChangeBar.OnReloadRequest := @HandleChangeReloadRequest;
+  FChangeBar.OnKeepRequest := @HandleChangeKeepRequest;
   FModuleBar := TTyPanel.Create(Self);
   FModuleBar.Name := 'ModuleBar';
   FModuleBar.Caption := '';
@@ -2629,8 +2589,6 @@ begin
   FMergeRenderedText := '';
   FMergeRenderedCount := 0;
   FMergeResultText := FMergeResultMemo.Lines.Text;
-  FReconcileView := TTyReconcileView.Create(FReconcileMemo);
-  FReconcileKey := ReconcileRevisionKey;
   FSplitKey := SplitRevisionKey;
   FSplitViewsLive := False;
   FSecondCaption := '';
@@ -5302,6 +5260,78 @@ begin
   finally
     FRenameClosing := False;
   end;
+end;
+
+procedure TMainForm.HandleChangeMergeRequest(Sender: TObject);
+begin
+  FChangeWanted := cbsMerge;
+end;
+
+procedure TMainForm.HandleChangeReloadRequest(Sender: TObject);
+begin
+  FChangeWanted := cbsReload;
+end;
+
+procedure TMainForm.HandleChangeKeepRequest(Sender: TObject);
+begin
+  FChangeWanted := cbsKeep;
+end;
+
+procedure TMainForm.RunPendingChange;
+var
+  ErrorText: string;
+  Step: TTyChangeStep;
+begin
+  Step := FChangeWanted;
+  FChangeWanted := cbsNone;
+  case Step of
+    cbsMerge:
+      FController.MergeActiveExternalChange(ErrorText);
+    cbsReload:
+      FController.ReloadActiveDocument(ErrorText);
+    cbsKeep:
+      FController.KeepActiveDocument;
+  else
+    Exit;
+  end;
+  RefreshChangeBar;
+end;
+
+procedure TMainForm.RefreshChangeBar;
+var
+  Change: TTyExternalChange;
+  Modified: Boolean;
+begin
+  if not Assigned(FChangeBar) then
+    Exit;
+  Change := NoExternalChange;
+  if Assigned(FController.Document) and (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind in [etkCode, etkModule]) then
+    Change := FController.ActiveExternalChange;
+  if Change.Kind = eckNone then
+  begin
+    if FChangeBar.Visible then
+    begin
+      if FChangeBar.ContainsControl(ActiveControl) and
+        FCodeEditor.CanSetFocus then
+        FCodeEditor.SetFocus;
+      FChangeBar.Visible := False;
+    end;
+    FChangeShown := Change;
+    Exit;
+  end;
+  Modified := FController.Document.Modified;
+  if not FChangeBar.Visible or (Change.Kind <> FChangeShown.Kind) or
+    (Change.Path <> FChangeShown.Path) or
+    (Change.ConflictLine <> FChangeShown.ConflictLine) or
+    (Modified <> FChangeShownModified) then
+  begin
+    FChangeBar.ShowChange(Change, Modified);
+    FChangeShown := Change;
+    FChangeShownModified := Modified;
+  end;
+  if not FChangeBar.Visible then
+    FChangeBar.Visible := True;
 end;
 
 procedure TMainForm.RunPendingRename;
@@ -10376,17 +10406,6 @@ begin
     IntToStr(FController.ActiveViewCount);
 end;
 
-function TMainForm.ReconcileRevisionKey: string;
-begin
-  if not Assigned(FController.Document) then
-    Exit('none');
-  if FController.ActiveNeedsReconciliation then
-    Exit(FController.Document.Path + '|reconcile|' +
-      IntToStr(QWord(FController.Document.Version)));
-  Result := FController.Document.Path + '|clean|' +
-    IntToStr(QWord(FController.Document.Version));
-end;
-
 procedure TMainForm.BindSplitHost(ASurface: ITySplitHostSurface);
 var
   SecondHost: TTySplitHost;
@@ -10509,50 +10528,6 @@ begin
   if FocusedBefore and not (FCodeEditor.Focused or FSecondEditor.Focused or
     FThirdEditor.Focused) and FCodeEditor.CanSetFocus then
     FCodeEditor.SetFocus;
-end;
-
-procedure TMainForm.RefreshReconciliation;
-var
-  DecodedBase: UnicodeString;
-  DecodedRemote: UnicodeString;
-  Key: string;
-  Outcome: TTyReconcileResult;
-  RemoteBytes: RawByteString;
-  Stream: TFileStream;
-begin
-  if not Assigned(FReconcileView) then
-    Exit;
-  Key := ReconcileRevisionKey;
-  if Key = FReconcileKey then
-    Exit;
-  FReconcileKey := Key;
-  if not Assigned(FController.Document) then
-  begin
-    FReconcileHost.Visible := False;
-    Exit;
-  end;
-  if not FController.ActiveNeedsReconciliation then
-  begin
-    FReconcileHost.Visible := False;
-    Exit;
-  end;
-  RemoteBytes := '';
-  Stream := TFileStream.Create(FController.Document.Path,
-    fmOpenRead or fmShareDenyNone);
-  try
-    SetLength(RemoteBytes, Stream.Size);
-    if Stream.Size > 0 then
-      Stream.ReadBuffer(RemoteBytes[1], Stream.Size);
-  finally
-    Stream.Free;
-  end;
-  Outcome := FController.ReconcileActiveDocument(
-    FController.Document.BaseBytes, RemoteBytes);
-  DecodedBase := DecodeReconcileSide(FController.Document.BaseBytes);
-  DecodedRemote := DecodeReconcileSide(RemoteBytes);
-  FReconcileView.Render(Outcome, DecodedBase, FController.Document.Text,
-    DecodedRemote);
-  FReconcileHost.Visible := True;
 end;
 
 procedure TMainForm.HandlePollTimer(Sender: TObject);
@@ -11991,6 +11966,7 @@ begin
   PreviousState := FController.OperationState;
   FController.Poll;
   RunPendingRename;
+  RunPendingChange;
   if Assigned(FWelcomeFrame) then
     FWelcomeFrame.RunPendingAction;
   FStartCenterModel.Poll;
@@ -12005,7 +11981,7 @@ begin
       NoteBuildStarted;
   end;
   RefreshSplitViews;
-  RefreshReconciliation;
+  RefreshChangeBar;
   RefreshDesigner;
   RefreshTerminal;
   RefreshTasks;

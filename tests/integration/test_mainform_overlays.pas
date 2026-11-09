@@ -11,6 +11,8 @@ uses
   tyControls.ActivityIndicator, tyControls.ToolWindows, tyControls.Popover,
   tyControls.TyLabel, tyControls.TreeView, tyControls.GlyphButtons,
   tyControls.Memo, tyControls.AdvancedListBox, tyfpcode.ui.notificationsframe,
+  tyfpcode.ui.changebarframe, tyfpcode.app.externalchange, tyControls.Alert,
+  tyControls.Button, tyControls.TabSet,
   tyfpcode.app.controller, tyfpcode.app.operations, tyfpcode.app.notifications, tyfpcode.ui.layout,
   tyfpcode.app.quickpick, tyfpcode.core.process,
   tyfpcode.core.settings, tyfpcode.lang.protocol, tyfpcode.mainform,
@@ -62,6 +64,10 @@ type
     function NotificationsWindow: TCustomForm;
     function BellPanelIndex: Integer;
     function BellX: Integer;
+    function ChangeBar: TTyChangeBarFrame;
+    function OpenChangeUnit(const AName, AText: string): string;
+    procedure WriteBehind(const APath, AText: string);
+    procedure ClickAndPoll(AButton: TTyButton);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -120,6 +126,16 @@ type
     procedure AClickOnTheBellThatClosesTheListDoesNotReopenIt;
     procedure TheBellAndTheIndicatorLandOnTheirOwnPanels;
     procedure ShowNotificationsIsACommand;
+    procedure TheBarAppearsAboveTheEditor;
+    procedure ReloadFromTheBarLoadsTheDiskText;
+    procedure TheBarFollowsTheActiveTab;
+    procedure NoReconcileMemoRemains;
+    procedure AMergeableChangeOffersMerge;
+    procedure AConflictOffersNoMergeAndNamesTheLine;
+    procedure ADeletedFileOffersOnlyKeepMine;
+    procedure KeepMineFromTheBarHidesItUntilTheFileChanges;
+    procedure MergeFromTheBarSavesBothSides;
+    procedure AnIdlePollLeavesTheBarAlone;
   end;
 
 implementation
@@ -1543,6 +1559,229 @@ begin
   AssertTrue('the command opens the list', FForm.NotificationsShowing);
   AssertEquals('it lists the notification', 1,
     Length(FForm.NotificationTitlesForTest));
+end;
+
+function TMainFormOverlaysTests.ChangeBar: TTyChangeBarFrame;
+begin
+  Result := Child('ChangeBar') as TTyChangeBarFrame;
+end;
+
+function TMainFormOverlaysTests.OpenChangeUnit(const AName,
+  AText: string): string;
+begin
+  Result := FRoot + AName;
+  WriteTestFile(Result, AText);
+  AssertTrue('the unit opens', FForm.OpenDocument(Result));
+  FForm.Poll;
+  AssertFalse('an untouched file shows no bar', ChangeBar.Visible);
+end;
+
+procedure TMainFormOverlaysTests.WriteBehind(const APath, AText: string);
+begin
+  WriteTestFile(APath, AText);
+end;
+
+procedure TMainFormOverlaysTests.ClickAndPoll(AButton: TTyButton);
+begin
+  AssertTrue('the button shows', AButton.Visible);
+  AButton.Click;
+  FForm.Poll;
+end;
+
+procedure TMainFormOverlaysTests.TheBarAppearsAboveTheEditor;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('changed.pas', 'unit changed;'#10'end.'#10);
+  WriteBehind(Path, 'unit changed;'#10'{ new }'#10'end.'#10);
+  FForm.Poll;
+  AssertTrue('the bar shows', ChangeBar.Visible);
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  FForm.Poll;
+  AssertTrue('above the editor: ' + IntToStr(ChangeBar.Top) + ' and ' +
+    IntToStr(Editor.Top),
+    ChangeBar.Top < Editor.Top);
+  AssertEquals('it is 32 high', 32, ChangeBar.Height);
+  AssertTrue('a clean document can be reloaded',
+    ChangeBar.ReloadButton.Visible);
+  AssertEquals('with a plain caption', 'Reload', ChangeBar.ReloadButton.Caption);
+  AssertFalse('and not merged', ChangeBar.MergeButton.Visible);
+  AssertTrue('and kept', ChangeBar.KeepButton.Visible);
+  AssertEquals('it warns', Ord(atWarning), Ord(ChangeBar.ChangeAlert.AlertType));
+  AssertEquals('it names the file', 'changed.pas changed on disk.',
+    ChangeBar.ChangeAlert.Message);
+end;
+
+procedure TMainFormOverlaysTests.ReloadFromTheBarLoadsTheDiskText;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('changed.pas', 'unit changed;'#10'end.'#10);
+  WriteBehind(Path, 'unit changed;'#10'{ new }'#10'end.'#10);
+  FForm.Poll;
+  ClickAndPoll(ChangeBar.ReloadButton);
+  AssertEquals('the editor shows the disk text', '{ new }',
+    string(Editor.Strings.Lines[1]));
+  AssertFalse('the bar goes', ChangeBar.Visible);
+  AssertFalse('the document is clean', FForm.Controller.Document.Modified);
+end;
+
+procedure TMainFormOverlaysTests.TheBarFollowsTheActiveTab;
+var
+  First, Second: string;
+  Strip: TTyTabSet;
+begin
+  First := OpenChangeUnit('first.pas', 'unit first;'#10'end.'#10);
+  Second := OpenChangeUnit('second.pas', 'unit second;'#10'end.'#10);
+  Strip := Child('DocumentTabs') as TTyTabSet;
+  AssertEquals('the second tab is active', 1, Strip.TabIndex);
+  WriteBehind(First, 'unit first;'#10'{ new }'#10'end.'#10);
+  FForm.Poll;
+  AssertFalse('a change behind another tab shows no bar', ChangeBar.Visible);
+  Strip.TabIndex := 0;
+  FForm.Poll;
+  AssertTrue('its own tab shows the bar', ChangeBar.Visible);
+  Strip.TabIndex := 1;
+  FForm.Poll;
+  AssertFalse('leaving the tab hides the bar', ChangeBar.Visible);
+  Strip.TabIndex := 0;
+  FForm.Poll;
+  AssertTrue('coming back shows it again', ChangeBar.Visible);
+  FForm.EditorTabs.OpenWelcome;
+  FForm.RefreshDocumentStrip;
+  FForm.Poll;
+  AssertFalse('the Welcome tab shows no bar', ChangeBar.Visible);
+end;
+
+procedure TMainFormOverlaysTests.NoReconcileMemoRemains;
+begin
+  AssertNull('the reconcile memo is gone',
+    FindOwnedComponent(FForm, 'ReconcileMemo'));
+  AssertNull('and its host', FindOwnedComponent(FForm, 'ReconcileHost'));
+  AssertEquals('the memos', ExpectedMemoCount,
+    CountOwnedComponents(FForm, TTyMemo));
+end;
+
+procedure TMainFormOverlaysTests.AMergeableChangeOffersMerge;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('merge.pas',
+    'one'#10'two'#10'three'#10'four'#10'five'#10);
+  FForm.Controller.CommitActiveViewEdit(FForm.Controller.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
+  WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
+  FForm.Poll;
+  AssertTrue('the bar shows', ChangeBar.Visible);
+  AssertTrue('merge is offered', ChangeBar.MergeButton.Visible);
+  AssertTrue('reload is offered', ChangeBar.ReloadButton.Visible);
+  AssertEquals('reload says it discards', 'Discard and Reload',
+    ChangeBar.ReloadButton.Caption);
+  AssertTrue('keep is offered', ChangeBar.KeepButton.Visible);
+  ChangeBar.Width := 640;
+  ChangeBar.ReAlign;
+  AssertTrue('the buttons run Merge, Reload, Keep from the left: ' +
+    IntToStr(ChangeBar.MergeButton.Left) + ', ' +
+    IntToStr(ChangeBar.ReloadButton.Left) + ', ' +
+    IntToStr(ChangeBar.KeepButton.Left),
+    (ChangeBar.MergeButton.Left < ChangeBar.ReloadButton.Left) and
+    (ChangeBar.ReloadButton.Left < ChangeBar.KeepButton.Left));
+  AssertTrue('the message keeps room beside them',
+    ChangeBar.ChangeAlert.Width > 0);
+  AssertEquals('it warns', Ord(atWarning), Ord(ChangeBar.ChangeAlert.AlertType));
+  AssertEquals('it says the edits do not overlap',
+    'merge.pas changed on disk. Your edits do not overlap the changes.',
+    ChangeBar.ChangeAlert.Message);
+end;
+
+procedure TMainFormOverlaysTests.AConflictOffersNoMergeAndNamesTheLine;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('clash.pas', 'one'#10'two'#10'three'#10);
+  FForm.Controller.CommitActiveViewEdit(FForm.Controller.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10));
+  WriteBehind(Path, 'one'#10'DEUX!'#10'three'#10);
+  FForm.Poll;
+  AssertTrue('the bar shows', ChangeBar.Visible);
+  AssertFalse('merge is not offered', ChangeBar.MergeButton.Visible);
+  AssertTrue('reload is offered', ChangeBar.ReloadButton.Visible);
+  AssertEquals('reload says it discards', 'Discard and Reload',
+    ChangeBar.ReloadButton.Caption);
+  AssertEquals('it is an error', Ord(atError),
+    Ord(ChangeBar.ChangeAlert.AlertType));
+  AssertEquals('it names the line',
+    'clash.pas changed on disk and conflicts with your edits at line 2.',
+    ChangeBar.ChangeAlert.Message);
+end;
+
+procedure TMainFormOverlaysTests.ADeletedFileOffersOnlyKeepMine;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('gone.pas', 'unit gone;'#10'end.'#10);
+  AssertTrue('the file goes', SysUtils.DeleteFile(Path));
+  FForm.Poll;
+  AssertTrue('the bar shows', ChangeBar.Visible);
+  AssertFalse('there is nothing to reload', ChangeBar.ReloadButton.Visible);
+  AssertFalse('or merge', ChangeBar.MergeButton.Visible);
+  AssertTrue('keep is offered', ChangeBar.KeepButton.Visible);
+  AssertEquals('it is an error', Ord(atError),
+    Ord(ChangeBar.ChangeAlert.AlertType));
+  AssertEquals('it says so', 'gone.pas was deleted on disk.',
+    ChangeBar.ChangeAlert.Message);
+end;
+
+procedure TMainFormOverlaysTests.KeepMineFromTheBarHidesItUntilTheFileChanges;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('kept.pas', 'unit kept;'#10'end.'#10);
+  WriteBehind(Path, 'unit kept;'#10'{ one }'#10'end.'#10);
+  FForm.Poll;
+  ClickAndPoll(ChangeBar.KeepButton);
+  AssertFalse('keeping hides the bar', ChangeBar.Visible);
+  FForm.Poll;
+  AssertFalse('it stays hidden', ChangeBar.Visible);
+  WriteBehind(Path, 'unit kept;'#10'{ one and two }'#10'end.'#10);
+  FForm.Poll;
+  AssertTrue('a new change shows it again', ChangeBar.Visible);
+end;
+
+procedure TMainFormOverlaysTests.MergeFromTheBarSavesBothSides;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('merge.pas',
+    'one'#10'two'#10'three'#10'four'#10'five'#10);
+  FForm.Controller.CommitActiveViewEdit(FForm.Controller.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
+  WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
+  FForm.Poll;
+  ClickAndPoll(ChangeBar.MergeButton);
+  AssertFalse('the bar goes', ChangeBar.Visible);
+  AssertTrue('both sides are on disk',
+    ReadTestFile(Path) = 'one'#10'TWO'#10'three'#10'FOUR'#10'five'#10);
+  AssertEquals('the editor shows both', 'FOUR', string(Editor.Strings.Lines[3]));
+end;
+
+procedure TMainFormOverlaysTests.AnIdlePollLeavesTheBarAlone;
+var
+  Path: string;
+  Reads: Integer;
+begin
+  Path := OpenChangeUnit('idle.pas', 'unit idle;'#10'end.'#10);
+  WriteBehind(Path, 'unit idle;'#10'{ new }'#10'end.'#10);
+  FForm.Poll;
+  Reads := FForm.Controller.ExternalChangeReadCountForTest;
+  FForm.Poll;
+  FForm.Poll;
+  AssertTrue('the bar stays', ChangeBar.Visible);
+  AssertEquals('and the disk is not read again', Reads,
+    FForm.Controller.ExternalChangeReadCountForTest);
 end;
 
 initialization
