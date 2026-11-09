@@ -78,22 +78,22 @@ end;
 
 procedure TPresentationTests.StatusStaysEmptyWhenQuiet;
 begin
-  AssertEquals('no counts means no suffix', '',
-    StatusProjectionText(0, 0));
+  AssertEquals('no operations means no suffix', '',
+    StatusProjectionText(0));
 end;
 
 procedure TPresentationTests.StatusNamesCountsWithSingularForms;
 begin
   AssertEquals('singular counts read naturally',
-    '  |  1 notification  |  1 operation',
-    StatusProjectionText(1, 1));
+    '  |  1 operation',
+    StatusProjectionText(1));
 end;
 
 procedure TPresentationTests.StatusNamesCountsWithPluralForms;
 begin
   AssertEquals('plural counts read naturally',
-    '  |  2 notifications  |  3 operations',
-    StatusProjectionText(2, 3));
+    '  |  3 operations',
+    StatusProjectionText(3));
 end;
 
 procedure TPresentationTests.ProblemsStatusStaysEmptyWhenClean;

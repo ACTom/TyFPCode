@@ -5,8 +5,10 @@ unit test_notifications;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.app.notifications;
+  Classes, SysUtils, fpcunit, testregistry, LCLType,
+  tyControls.AdvancedListBox, tyControls.Icons.Lucide,
+  tyfpcode.app.notifications, tyfpcode.core.listsurface,
+  tyfpcode.ui.notifications, tyfpcode.ui.advlistsurface, test_list_support;
 
 type
   TNotificationCenterTests = class(TTestCase)
@@ -39,6 +41,40 @@ type
     procedure FailedRunsCoalesceWithOccurrences;
     procedure CleanRunPostsNothing;
     procedure StoppedRunPostsNothing;
+  end;
+
+  TNotificationViewTests = class(TTestCase)
+  private
+    FCenter: TTyNotificationCenter;
+    FSurface: TRecordingListSurface;
+    FSurfaceRef: ITyListSurface;
+    FView: TTyNotificationView;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure ActiveNotificationsComeFirst;
+    procedure RepeatsShowTheirCount;
+    procedure AcknowledgedRowsAreDimmed;
+    procedure KindPicksTheIcon;
+  end;
+
+  TAdvancedListBoxSurfaceTests = class(TTestCase)
+  private
+    FList: TTyAdvancedListBox;
+    FActivated: TTyListRowId;
+    FSurface: TTyAdvancedListBoxSurface;
+    FSurfaceRef: ITyListSurface;
+    procedure HandleActivate(ARow: TTyListRowId);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure RowsKeepTheirTitleSubtitleAndIcon;
+    procedure ADisabledRowShowsTheDoneIcon;
+    procedure EnterActivatesTheSelectedRow;
+    procedure ADoubleClickActivatesTheSelectedRow;
+    procedure SelectionMovesAndStaysInRange;
   end;
 
 implementation
@@ -260,8 +296,195 @@ begin
   AssertEquals('no notification remains', 0, FCenter.ActiveCount);
 end;
 
+procedure TNotificationViewTests.SetUp;
+begin
+  inherited SetUp;
+  FCenter := TTyNotificationCenter.Create;
+  FSurface := TRecordingListSurface.Create;
+  FSurfaceRef := FSurface;
+  FView := TTyNotificationView.Create(FSurfaceRef);
+end;
+
+procedure TNotificationViewTests.TearDown;
+begin
+  FView.Free;
+  FView := nil;
+  FSurfaceRef := nil;
+  FSurface := nil;
+  FCenter.Free;
+  FCenter := nil;
+  inherited TearDown;
+end;
+
+procedure TNotificationViewTests.ActiveNotificationsComeFirst;
+var
+  FirstId: string;
+begin
+  FirstId := FCenter.Notify(ntDecision, 'First decision', 'one', 'build');
+  FCenter.Acknowledge(FirstId);
+  FCenter.Notify(ntAlert, 'Second alert', 'two', 'toolchain');
+  FView.Render(FCenter);
+  AssertEquals('both notifications list', 2, FSurface.Count);
+  AssertEquals('the active row lists first', 'Second alert',
+    FSurface.TextOf(0, 0));
+  AssertEquals('the detail is the second text', 'two',
+    FSurface.TextOf(0, 1));
+  AssertEquals('the acknowledged row lists last', 'First decision',
+    FSurface.TextOf(1, 0));
+end;
+
+procedure TNotificationViewTests.RepeatsShowTheirCount;
+begin
+  FCenter.Notify(ntBackgroundOutcome, 'Build finished', 'errors: 1', 'build');
+  FView.Render(FCenter);
+  AssertEquals('a single occurrence shows no count', 'Build finished',
+    FSurface.TextOf(0, 0));
+  FCenter.Notify(ntBackgroundOutcome, 'Build finished', 'errors: 2', 'build');
+  FCenter.Notify(ntBackgroundOutcome, 'Build finished', 'errors: 3', 'build');
+  FView.Render(FCenter);
+  AssertEquals('repeats coalesce to one row', 1, FSurface.Count);
+  AssertEquals('the repeats show their count', 'Build finished (x3)',
+    FSurface.TextOf(0, 0));
+  AssertEquals('the detail follows the latest', 'errors: 3',
+    FSurface.TextOf(0, 1));
+end;
+
+procedure TNotificationViewTests.AcknowledgedRowsAreDimmed;
+var
+  PostedId: string;
+begin
+  PostedId := FCenter.Notify(ntAlert, 'Toolchain updated', 'fpc', 'toolchain');
+  FCenter.Notify(ntDecision, 'Save before build', 'demo.lpi', 'build');
+  FCenter.Acknowledge(PostedId);
+  FView.Render(FCenter);
+  AssertTrue('the active row is enabled', FSurface.EnabledOf(0));
+  AssertFalse('the acknowledged row is dimmed', FSurface.EnabledOf(1));
+end;
+
+procedure TNotificationViewTests.KindPicksTheIcon;
+var
+  Kind: TTyNotificationKind;
+  Icons: array[TTyNotificationKind] of string;
+  Other: TTyNotificationKind;
+begin
+  for Kind := Low(TTyNotificationKind) to High(TTyNotificationKind) do
+    FCenter.Notify(Kind, 'Title ' + IntToStr(Ord(Kind)), '', 'test');
+  FView.Render(FCenter);
+  AssertEquals('every kind lists', Ord(High(TTyNotificationKind)) + 1,
+    FSurface.Count);
+  for Kind := Low(TTyNotificationKind) to High(TTyNotificationKind) do
+  begin
+    Icons[Kind] := FSurface.IconOf(Ord(Kind));
+    AssertTrue('the icon is a Lucide glyph: ' + Icons[Kind],
+      TyLucideCodepoint(Icons[Kind]) <> 0);
+  end;
+  for Kind := Low(TTyNotificationKind) to High(TTyNotificationKind) do
+    for Other := Low(TTyNotificationKind) to High(TTyNotificationKind) do
+      if Other <> Kind then
+        AssertTrue('kinds have their own icons: ' + Icons[Kind],
+          Icons[Kind] <> Icons[Other]);
+end;
+
+procedure TAdvancedListBoxSurfaceTests.SetUp;
+begin
+  inherited SetUp;
+  FActivated := TyNoListRow;
+  FList := TTyAdvancedListBox.Create(nil);
+  FSurface := TTyAdvancedListBoxSurface.Create(FList);
+  FSurfaceRef := FSurface;
+  FSurface.OnRowActivate := @HandleActivate;
+end;
+
+procedure TAdvancedListBoxSurfaceTests.TearDown;
+begin
+  FSurface.Detach;
+  FSurface := nil;
+  FSurfaceRef := nil;
+  FList.Free;
+  FList := nil;
+  inherited TearDown;
+end;
+
+procedure TAdvancedListBoxSurfaceTests.HandleActivate(ARow: TTyListRowId);
+begin
+  FActivated := ARow;
+end;
+
+procedure TAdvancedListBoxSurfaceTests.RowsKeepTheirTitleSubtitleAndIcon;
+var
+  Row: TTyListRowId;
+begin
+  FSurfaceRef.BeginUpdate;
+  FSurfaceRef.Clear;
+  Row := FSurfaceRef.AddRow(['Build failed', 'errors: 2'], 'circle-alert',
+    True);
+  FSurfaceRef.AddRow(['Plain'], '', True);
+  FSurfaceRef.EndUpdate;
+  AssertEquals('the first row has id zero', 0, Row);
+  AssertEquals('both rows list', 2, FList.Items.Count);
+  AssertEquals('text 0 is the title', 'Build failed', FList.TitleOf(0));
+  AssertEquals('text 1 is the subtitle', 'errors: 2', FList.SubtitleOf(0));
+  AssertEquals('the icon is named', 'circle-alert', FSurface.IconNameOf(0));
+  AssertEquals('a row without a subtitle has none', '', FList.SubtitleOf(1));
+  AssertEquals('a row without an icon has none', -1, FList.ImageIndexOf(1));
+  AssertTrue('the list draws from the Lucide image list',
+    FList.Images is TTyLucideImageList);
+end;
+
+procedure TAdvancedListBoxSurfaceTests.ADisabledRowShowsTheDoneIcon;
+begin
+  FSurfaceRef.AddRow(['Seen', 'old'], 'circle-alert', False);
+  FSurfaceRef.AddRow(['New', 'fresh'], 'circle-alert', True);
+  AssertEquals('a disabled row shows the done icon', 'check',
+    FSurface.IconNameOf(0));
+  AssertEquals('an enabled row keeps its icon', 'circle-alert',
+    FSurface.IconNameOf(1));
+end;
+
+procedure TAdvancedListBoxSurfaceTests.EnterActivatesTheSelectedRow;
+var
+  Key: Word;
+begin
+  FSurfaceRef.AddRow(['One', ''], '', True);
+  FSurfaceRef.AddRow(['Two', ''], '', True);
+  FSurfaceRef.SelectRow(1);
+  Key := VK_RETURN;
+  FList.OnKeyDown(FList, Key, []);
+  AssertEquals('Enter activates the selected row', 1, FActivated);
+  AssertEquals('the key is consumed', 0, Key);
+end;
+
+procedure TAdvancedListBoxSurfaceTests.ADoubleClickActivatesTheSelectedRow;
+begin
+  FSurfaceRef.AddRow(['One', ''], '', True);
+  FSurfaceRef.AddRow(['Two', ''], '', True);
+  FSurfaceRef.SelectRow(0);
+  FList.OnDblClick(FList);
+  AssertEquals('a double click activates the selected row', 0, FActivated);
+end;
+
+procedure TAdvancedListBoxSurfaceTests.SelectionMovesAndStaysInRange;
+begin
+  AssertEquals('an empty list selects nothing', TyNoListRow,
+    FSurfaceRef.SelectedRow);
+  FSurfaceRef.AddRow(['One', ''], '', True);
+  FSurfaceRef.AddRow(['Two', ''], '', True);
+  FSurfaceRef.MoveSelection(1);
+  AssertEquals('the first move selects the first row', 0,
+    FSurfaceRef.SelectedRow);
+  FSurfaceRef.MoveSelection(5);
+  AssertEquals('a move clamps to the last row', 1, FSurfaceRef.SelectedRow);
+  FSurfaceRef.MoveSelection(-5);
+  AssertEquals('a move clamps to the first row', 0, FSurfaceRef.SelectedRow);
+  FSurfaceRef.SelectRow(TyNoListRow);
+  AssertEquals('selecting no row clears it', TyNoListRow,
+    FSurfaceRef.SelectedRow);
+end;
+
 initialization
   RegisterTest(TNotificationCenterTests);
   RegisterTest(TNotificationProducerTests);
+  RegisterTest(TNotificationViewTests);
+  RegisterTest(TAdvancedListBoxSurfaceTests);
 
 end.

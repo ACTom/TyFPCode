@@ -6,7 +6,7 @@ interface
 
 uses
   tyControls.TabSet,
-  tyControls.Edit, tyControls.ListBox, tyControls.ListView,
+  tyControls.Edit, tyControls.AdvancedListBox, tyControls.ListView,
   Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
   ATSynEdit, tyControls.Button, tyControls.Memo, tyControls.PageControl,
   tyfpcode.core.process, tyfpcode.core.settings, tyfpcode.app.controller,
@@ -351,8 +351,8 @@ begin
     NamedEdits);
   AssertTrue('the operations and keybindings list in the quick pick''s ' +
     'list view', ChildNamed('ResultsList') is TTyListView);
-  AssertTrue('the notifications list is a list box',
-    ChildNamed('NotificationsList') is TTyListBox);
+  AssertTrue('the notifications list is an advanced list box',
+    ChildNamed('NotificationsList') is TTyAdvancedListBox);
   AssertTrue('the quick pick query is an edit',
     FindOwnedComponent(ChildNamed('QuickPickFrame'), 'QueryEdit') is TTyEdit);
   AssertTrue('the tasks transcript is a TyControls memo',

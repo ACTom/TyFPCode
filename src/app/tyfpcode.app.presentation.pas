@@ -30,8 +30,7 @@ type
   end;
 
 function ShelfRevealForTransition(AFailedBuild: Boolean): Boolean;
-function StatusProjectionText(AActiveNotifications,
-  AActiveOperations: Integer): string;
+function StatusProjectionText(AActiveOperations: Integer): string;
 function ProblemsStatusText(AErrors, AWarnings: Integer): string;
 
 implementation
@@ -88,13 +87,11 @@ begin
     Result := IntToStr(ACount) + ' ' + APlural;
 end;
 
-function StatusProjectionText(AActiveNotifications,
-  AActiveOperations: Integer): string;
+function StatusProjectionText(AActiveOperations: Integer): string;
 begin
-  if (AActiveNotifications = 0) and (AActiveOperations = 0) then
+  if AActiveOperations = 0 then
     Exit('');
-  Result := PresentationStatusSeparator + StatusCountText(AActiveNotifications,
-    'notification', 'notifications') + PresentationStatusSeparator +
+  Result := PresentationStatusSeparator +
     StatusCountText(AActiveOperations, 'operation', 'operations');
 end;
 

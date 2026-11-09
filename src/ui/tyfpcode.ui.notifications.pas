@@ -6,48 +6,42 @@ interface
 
 uses
   Classes, SysUtils,
-  tyfpcode.app.notifications;
+  tyfpcode.app.notifications, tyfpcode.core.listsurface;
 
 type
-  ITyNotificationSurface = interface
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
-  end;
-
   TTyNotificationView = class
   private
-    FSurface: ITyNotificationSurface;
+    FSurface: ITyListSurface;
   public
-    constructor Create(const ASurface: ITyNotificationSurface);
+    constructor Create(const ASurface: ITyListSurface);
     destructor Destroy; override;
     procedure Render(const ACenter: TTyNotificationCenter);
   end;
 
-function NotificationRowText(const ANotification: TTyNotification): string;
+function NotificationRowTitle(const ANotification: TTyNotification): string;
+function NotificationKindIcon(AKind: TTyNotificationKind): string;
 
 implementation
 
-function NotificationKindText(const AKind: TTyNotificationKind): string;
+function NotificationKindIcon(AKind: TTyNotificationKind): string;
 begin
   case AKind of
-    ntDecision: Result := 'Decision';
-    ntSecurityRisk: Result := 'Security';
-    ntDataLossRisk: Result := 'Data loss';
-    ntBackgroundOutcome: Result := 'Background';
-    ntAlert: Result := 'Alert';
+    ntDecision: Result := 'circle-help';
+    ntSecurityRisk: Result := 'shield-alert';
+    ntDataLossRisk: Result := 'triangle-alert';
+    ntBackgroundOutcome: Result := 'info';
+    ntAlert: Result := 'circle-alert';
   end;
 end;
 
-function NotificationRowText(const ANotification: TTyNotification): string;
+function NotificationRowTitle(const ANotification: TTyNotification): string;
 begin
-  Result := NotificationKindText(ANotification.Kind) + ': ' +
-    ANotification.Title + ' (' + ANotification.Id + ') x' +
-    IntToStr(ANotification.Occurrences);
-  if ANotification.Detail <> '' then
-    Result := Result + ' - ' + ANotification.Detail;
+  Result := ANotification.Title;
+  if ANotification.Occurrences > 1 then
+    Result := Result + ' (x' + IntToStr(ANotification.Occurrences) + ')';
 end;
 
-constructor TTyNotificationView.Create(const ASurface: ITyNotificationSurface);
+constructor TTyNotificationView.Create(const ASurface: ITyListSurface);
 begin
   inherited Create;
   FSurface := ASurface;
@@ -65,9 +59,15 @@ var
   Listed: TTyNotifications;
 begin
   Listed := ACenter.ListNotifications;
-  FSurface.ClearChoices;
-  for I := 0 to High(Listed) do
-    FSurface.AppendChoice(NotificationRowText(Listed[I]));
+  FSurface.BeginUpdate;
+  try
+    FSurface.Clear;
+    for I := 0 to High(Listed) do
+      FSurface.AddRow([NotificationRowTitle(Listed[I]), Listed[I].Detail],
+        NotificationKindIcon(Listed[I].Kind), not Listed[I].Acknowledged);
+  finally
+    FSurface.EndUpdate;
+  end;
 end;
 
 end.

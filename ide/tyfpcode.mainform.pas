@@ -65,11 +65,12 @@ uses
   tyfpcode.ui.splitview, tyfpcode.ui.reconcileview,
   tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalview,
   tyfpcode.ui.operations,
-  tyfpcode.ui.notifications, tyfpcode.ui.keybindings,
+  tyfpcode.ui.notificationsframe,
+  tyfpcode.ui.keybindings, tyControls.Painter, BGRABitmap,
   tyfpcode.test.debuglink;
 
 type
-  TTyShippedCommands = array[0..17] of string;
+  TTyShippedCommands = array[0..18] of string;
 
   TTyRenameStep = (rsNone, rsApply, rsPreview, rsCancel);
 
@@ -341,12 +342,14 @@ type
     FTitleBoxPressClosedIt: Boolean;
     FOperations: TTyOperationCenter;
     FNotifications: TTyNotificationCenter;
-    FNotificationView: TTyNotificationView;
     FNotificationProducer: TTyNotificationProducer;
     FOpenOperationId: string;
     FOpenOperationKind: TAppOperationState;
-    FNotificationsHost: TTyPanel;
-    FNotificationsList: TTyListBox;
+    FNotificationsFrame: TTyNotificationsFrame;
+    FNotificationsPopover: TTyPopover;
+    FNotificationsClosing: Boolean;
+    FNotificationsClosedItself: Boolean;
+    FStatusPressBellClosedIt: Boolean;
     FNotificationsShown: TTyNotifications;
     FToasts: TTyToastCenter;
     FToastCards: TList;
@@ -487,6 +490,11 @@ type
     procedure ClickStatusItem(AItem: TTyStatusItem);
     procedure PositionStatusIndicator;
     function StatusPanelRect(AIndex: Integer): TRect;
+    function PanelOfItem(AItem: TTyStatusItem): Integer;
+    function ItemOfPanel(APanel: Integer; out AItem: TTyStatusItem): Boolean;
+    procedure HandleStatusBarDrawPanel(AStatusBar: TTyCustomStatusBar;
+      APanel: TTyStatusPanel; APainter: TTyPainter; const ARect: TRect);
+    function BellIconName: string;
     function LoadedProjectPaths(AIncludeStartup: Boolean): TStringArray;
     function LaunchProfileNames: TStringArray;
     function ToolchainIds: TStringArray;
@@ -698,14 +706,15 @@ type
     procedure HandleQuickPickShow(Sender: TObject);
     procedure HandleQuickPickHide(Sender: TObject);
     procedure RenderNotifications;
-    procedure HandleNotificationsInvoke(Sender: TObject);
+    procedure HandleNotificationsRowActivate(ARow: TTyListRowId);
+    procedure HandleNotificationsClear(Sender: TObject);
+    procedure HandleNotificationsShow(Sender: TObject);
+    procedure HandleNotificationsHide(Sender: TObject);
     function OperationContextText: string;
     procedure ShowToast(const ATitle, AContext: string;
       AType: TTyNotificationType);
     function GetToastCard(AIndex: Integer): tyControls.Notification.TTyNotification;
     procedure RevealFailedBuildShelf;
-    procedure HandleNotificationsKey(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
     procedure RegisterKeybindingDefaults;
     procedure ShippedCommandIds(out ACommandIds: TTyShippedCommands);
     procedure HandleToastClosed(Sender: TObject);
@@ -739,9 +748,14 @@ type
     property Operations: TTyOperationCenter read FOperations;
     procedure OpenNotifications;
     procedure CloseNotifications;
+    procedure ToggleNotifications;
+    function NotificationsShowing: Boolean;
+    function NotificationTitlesForTest: TStringArray;
+    function NotificationDetailsForTest: TStringArray;
+    function NotificationIconsForTest: TStringArray;
+    function BellIconForTest: string;
     procedure PostNotificationForTest(AKind: TTyNotificationKind;
       const ATitle, ADetail, ASource: string);
-    procedure InvokeNotificationsForTest;
     property Notifications: TTyNotificationCenter read FNotifications;
     property Toasts: TTyToastCenter read FToasts;
     function ToastCardCount: Integer;
@@ -996,6 +1010,7 @@ resourcestring
   CommandTitleLaunch = 'Change Startup Project or Profile...';
   CommandTitleToolchain = 'Change Toolchain...';
   CommandTitleOperations = 'Show Running Operations';
+  CommandTitleNotifications = 'Show Notifications';
   RunProfileNeedsWorkspace =
     'Open a project or file before running a launch profile.';
   RunProfileNeedsProfile =
@@ -1037,30 +1052,22 @@ begin
 end;
 
 type
-  TTyListBoxNotificationSurface = class(TInterfacedObject,
-    ITyNotificationSurface)
-  private
-    FList: TTyListBox;
+  TTyStatusBarInk = class(TTyStatusBar)
   public
-    constructor Create(AList: TTyListBox);
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
+    procedure ReadInk(out AColor: TTyColor; out AFontName: string;
+      out AWeight, ASize: Integer);
   end;
 
-constructor TTyListBoxNotificationSurface.Create(AList: TTyListBox);
+procedure TTyStatusBarInk.ReadInk(out AColor: TTyColor; out AFontName: string;
+  out AWeight, ASize: Integer);
+var
+  Style: TTyStyleSet;
 begin
-  inherited Create;
-  FList := AList;
-end;
-
-procedure TTyListBoxNotificationSurface.ClearChoices;
-begin
-  FList.Items.Clear;
-end;
-
-procedure TTyListBoxNotificationSurface.AppendChoice(const AText: string);
-begin
-  FList.Items.Add(AText);
+  Style := CurrentStyle;
+  AColor := Style.TextColor;
+  AFontName := Style.FontName;
+  AWeight := Style.FontWeight;
+  ASize := ResolveFontSize(Style);
 end;
 
 function DesignerWorkbenchMissingClass(const ALfmText: string;
@@ -1335,6 +1342,11 @@ begin
     FRenamePopover.OnHide := nil;
     FRenamePopover.Hide;
   end;
+  if Assigned(FNotificationsPopover) then
+  begin
+    FNotificationsPopover.OnHide := nil;
+    FNotificationsPopover.Hide;
+  end;
   DropHighlighters;
   if Assigned(FSession) and Assigned(FController) then
   begin
@@ -1411,8 +1423,6 @@ begin
   FDesignView := nil;
   FOperations.Free;
   FOperations := nil;
-  FNotificationView.Free;
-  FNotificationView := nil;
   FNotificationProducer.Free;
   FNotificationProducer := nil;
   FToastCards.Free;
@@ -1865,6 +1875,7 @@ begin
   FStatusBar.Height := Scale96ToForm(22);
   FStatusBar.OnMouseDown := @HandleStatusBarMouseDown;
   FStatusBar.OnMouseUp := @HandleStatusBarMouseUp;
+  FStatusBar.OnDrawPanel := @HandleStatusBarDrawPanel;
   FStatusIndicator := TTyActivityIndicator.Create(Self);
   FStatusIndicator.Name := 'StatusIndicator';
   FStatusIndicator.Parent := FStatusBar;
@@ -2544,26 +2555,23 @@ begin
 
   FOperations := TTyOperationCenter.Create;
 
-  FNotificationsHost := TTyPanel.Create(Self);
-  FNotificationsHost.Name := 'NotificationsHost';
-  FNotificationsHost.Caption := '';
-  FNotificationsHost.Parent := FCodeHost;
-  FNotificationsHost.Align := alNone;
-  FNotificationsHost.Width := 420;
-  FNotificationsHost.Height := 280;
-  FNotificationsHost.Visible := False;
-
-  FNotificationsList := TTyListBox.Create(Self);
-  FNotificationsList.Name := 'NotificationsList';
-  FNotificationsList.Caption := '';
-  FNotificationsList.Parent := FNotificationsHost;
-  FNotificationsList.Align := alClient;
-  FNotificationsList.OnDblClick := @HandleNotificationsInvoke;
-  FNotificationsList.OnKeyDown := @HandleNotificationsKey;
-
   FNotifications := TTyNotificationCenter.Create;
-  FNotificationView := TTyNotificationView.Create(
-    TTyListBoxNotificationSurface.Create(FNotificationsList));
+  FNotificationsFrame := TTyNotificationsFrame.Create(Self);
+  FNotificationsFrame.Name := 'NotificationsFrame';
+  FNotificationsFrame.Visible := False;
+  FNotificationsFrame.Parent := Surface;
+  FNotificationsFrame.OnRowActivate := @HandleNotificationsRowActivate;
+  FNotificationsFrame.OnClearRequest := @HandleNotificationsClear;
+  FNotificationsPopover := TTyPopover.Create(Self);
+  FNotificationsPopover.Name := 'NotificationsPopover';
+  FNotificationsPopover.ShowArrow := True;
+  FNotificationsPopover.Placement := ppTopRight;
+  FNotificationsPopover.AnimationsEnabled := False;
+  FNotificationsPopover.CloseOnEscape := True;
+  FNotificationsPopover.CloseOnClickOutside := True;
+  FNotificationsPopover.Content := FNotificationsFrame;
+  FNotificationsPopover.OnShow := @HandleNotificationsShow;
+  FNotificationsPopover.OnHide := @HandleNotificationsHide;
   FNotificationProducer := TTyNotificationProducer.Create(FNotifications);
   FOpenOperationId := '';
   FOpenOperationKind := aosIdle;
@@ -3226,7 +3234,7 @@ begin
   end;
   FStatusProblems := StripStatusSeparator(ProblemsStatusText(Errors, Warnings));
   FStatusActivity := StripStatusSeparator(StatusProjectionText(
-    FNotifications.ActiveCount, FOperations.ActiveCount));
+    FOperations.ActiveCount));
   RefreshStatusItems;
   SyncCenterEnablement;
 end;
@@ -3261,6 +3269,8 @@ begin
     CommandTitleToolchain, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.operations',
     CommandTitleOperations, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.notifications',
+    CommandTitleNotifications, 'Workbench');
 end;
 
 procedure TMainForm.SyncCenterEnablement;
@@ -3320,6 +3330,7 @@ begin
   FCenterRegistry.SetEnabled('workbench.launch', True, '');
   FCenterRegistry.SetEnabled('workbench.toolchain', True, '');
   FCenterRegistry.SetEnabled('workbench.operations', True, '');
+  FCenterRegistry.SetEnabled('workbench.notifications', True, '');
 end;
 
 procedure TMainForm.QueryCenter(const AQuery: string);
@@ -3703,6 +3714,7 @@ end;
 procedure TMainForm.RunPendingQuickPick;
 begin
   FQuickPickClosedItself := False;
+  FNotificationsClosedItself := False;
   if FQuickPickCloseWanted then
     CloseQuickPick
   else if FQuickPickInvokeWanted then
@@ -3873,32 +3885,120 @@ end;
 procedure TMainForm.RenderNotifications;
 begin
   FNotificationsShown := FNotifications.ListNotifications;
-  FNotificationView.Render(FNotifications);
-  if FNotificationsList.Items.Count > 0 then
-    FNotificationsList.ItemIndex := 0;
+  FNotificationsFrame.Render(FNotifications);
 end;
 
 procedure TMainForm.OpenNotifications;
+var
+  Cell: TRect;
+  Origin: TPoint;
 begin
+  if NotificationsShowing then
+    Exit;
+  FNotificationsClosedItself := False;
+  if PanelOfItem(siNotifications) < 0 then
+    RefreshStatusItems;
   RenderNotifications;
-  FNotificationsHost.Visible := True;
-  FNotificationsHost.BringToFront;
+  Cell := StatusPanelRect(PanelOfItem(siNotifications));
+  Origin := FStatusBar.ClientToScreen(Point(0, 0));
+  FNotificationsPopover.ShowAt(Rect(Origin.X + Cell.Left, Origin.Y,
+    Origin.X + Cell.Right, Origin.Y + FStatusBar.Height));
 end;
 
 procedure TMainForm.CloseNotifications;
 begin
-  FNotificationsHost.Visible := False;
+  FNotificationsClosing := True;
+  try
+    FNotificationsPopover.Hide;
+  finally
+    FNotificationsClosing := False;
+  end;
+end;
+
+procedure TMainForm.ToggleNotifications;
+begin
+  if NotificationsShowing then
+    CloseNotifications
+  else
+    OpenNotifications;
+end;
+
+function TMainForm.NotificationsShowing: Boolean;
+begin
+  Result := Assigned(FNotificationsPopover) and FNotificationsPopover.Showing;
+end;
+
+function TMainForm.NotificationTitlesForTest: TStringArray;
+var
+  Index: Integer;
+begin
+  SetLength(Result, FNotificationsFrame.NotificationsList.Items.Count);
+  for Index := 0 to High(Result) do
+    Result[Index] := FNotificationsFrame.NotificationsList.TitleOf(Index);
+end;
+
+function TMainForm.NotificationDetailsForTest: TStringArray;
+var
+  Index: Integer;
+begin
+  SetLength(Result, FNotificationsFrame.NotificationsList.Items.Count);
+  for Index := 0 to High(Result) do
+    Result[Index] := FNotificationsFrame.NotificationsList.SubtitleOf(Index);
+end;
+
+function TMainForm.NotificationIconsForTest: TStringArray;
+var
+  Index: Integer;
+begin
+  SetLength(Result, FNotificationsFrame.NotificationsList.Items.Count);
+  for Index := 0 to High(Result) do
+    Result[Index] := FNotificationsFrame.Surface.IconNameOf(Index);
+end;
+
+function TMainForm.BellIconForTest: string;
+begin
+  Result := BellIconName;
+end;
+
+procedure TMainForm.HandleNotificationsShow(Sender: TObject);
+begin
+  if FNotificationsFrame.NotificationsList.CanSetFocus then
+    FNotificationsFrame.NotificationsList.SetFocus;
+end;
+
+procedure TMainForm.HandleNotificationsHide(Sender: TObject);
+begin
+  FNotificationsClosedItself := not FNotificationsClosing;
+  if FCodeEditor.CanFocus then
+    ActiveControl := FCodeEditor;
+end;
+
+procedure TMainForm.HandleNotificationsRowActivate(ARow: TTyListRowId);
+begin
+  if (ARow < 0) or (ARow > High(FNotificationsShown)) then
+    Exit;
+  FNotifications.Acknowledge(FNotificationsShown[ARow].Id);
+  RenderNotifications;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleNotificationsClear(Sender: TObject);
+var
+  Index: Integer;
+  Listed: TTyNotifications;
+begin
+  Listed := FNotifications.ListNotifications;
+  for Index := 0 to High(Listed) do
+    if not Listed[Index].Acknowledged then
+      FNotifications.Acknowledge(Listed[Index].Id);
+  RenderNotifications;
+  RefreshCommandState;
 end;
 
 procedure TMainForm.PostNotificationForTest(AKind: TTyNotificationKind;
   const ATitle, ADetail, ASource: string);
 begin
   FNotifications.Notify(AKind, ATitle, ADetail, ASource);
-end;
-
-procedure TMainForm.InvokeNotificationsForTest;
-begin
-  HandleNotificationsInvoke(Self);
 end;
 
 function TMainForm.OperationContextText: string;
@@ -4081,6 +4181,12 @@ begin
         else if FStatusActivity <> '' then
           Result := FStatusActivity;
       end;
+    siNotifications:
+      begin
+        Result := '';
+        if FNotifications.ActiveCount > 0 then
+          Result := IntToStr(FNotifications.ActiveCount);
+      end;
     siCaret:
       begin
         Result := '';
@@ -4098,8 +4204,9 @@ procedure TMainForm.RefreshStatusItems;
 const
   LeftItems: array[0..5] of TTyStatusItem = (siBranch, siProblems,
     siOperations, siBuildContext, siLaunch, siToolchain);
-  RightItems: array[0..4] of TTyStatusItem = (siCaret, siEncoding,
-    siLineEnding, siLanguage, siVersion);
+  RightItems: array[0..5] of TTyStatusItem = (siCaret, siEncoding,
+    siLineEnding, siLanguage, siVersion, siNotifications);
+  StatusBellIconWidth = 30;
   StatusItemPadding = 18;
   StatusItemCharWidth = 7;
   StatusItemMaxWidth = 280;
@@ -4115,7 +4222,7 @@ var
     Value: string;
   begin
     Value := StatusItemText(AItem);
-    if Value = '' then
+    if (Value = '') and (AItem <> siNotifications) then
       Exit;
     if (AItem = siOperations) and (FOperations.ActiveCount > 0) then
       Value := StatusOperationsIndent + Value;
@@ -4127,6 +4234,14 @@ var
   function NaturalWidth(const AText: string): Integer;
   begin
     Result := UTF8Length(AText) * StatusItemCharWidth + StatusItemPadding;
+  end;
+
+  function ItemWidth(AItem: TTyStatusItem; const AText: string): Integer;
+  begin
+    if AItem = siNotifications then
+      Result := UTF8Length(AText) * StatusItemCharWidth + StatusBellIconWidth
+    else
+      Result := NaturalWidth(AText);
   end;
 
   function Fitted(const AText: string; AWidth: Integer): string;
@@ -4161,7 +4276,7 @@ begin
     Budget := ScaleFormTo96(ClientWidth) - StatusBarEdges;
     for Index := 0 to High(Items) do
     begin
-      Widths[Index] := NaturalWidth(Texts[Index]);
+      Widths[Index] := ItemWidth(Items[Index], Texts[Index]);
       if Widths[Index] > StatusItemMaxWidth then
         Widths[Index] := StatusItemMaxWidth;
       if Index >= LeftCount then
@@ -4196,7 +4311,13 @@ begin
         Panel := FStatusBar.Panels[Index]
       else
         Panel := FStatusBar.Panels[Index + 1];
-      Shown := Fitted(Texts[Index], Widths[Index]);
+      if Items[Index] = siNotifications then
+      begin
+        Shown := Texts[Index];
+        Panel.Style := psOwnerDraw;
+      end
+      else
+        Shown := Fitted(Texts[Index], Widths[Index]);
       if Panel.Text <> Shown then
         Panel.Text := Shown;
       if Panel.Width <> Widths[Index] then
@@ -4238,30 +4359,31 @@ begin
   FStatusPressClosedIt := FQuickPickClosedItself;
   FStatusPressList := FQuickPickList;
   FQuickPickClosedItself := False;
+  FStatusPressBellClosedIt := FNotificationsClosedItself;
+  FNotificationsClosedItself := False;
 end;
 
 procedure TMainForm.HandleStatusBarMouseUp(Sender: TObject;
   Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 var
-  Index: Integer;
+  Item: TTyStatusItem;
   Opens: TTyQuickPickList;
-  PressClosedIt: Boolean;
+  PressClosedBell, PressClosedIt: Boolean;
 begin
   PressClosedIt := FStatusPressClosedIt;
   FStatusPressClosedIt := False;
+  PressClosedBell := FStatusPressBellClosedIt;
+  FStatusPressBellClosedIt := False;
   if Button <> mbLeft then
     Exit;
-  Index := FStatusBar.PanelAtPos(X, Y);
-  if Index = FStatusLeftCount then
+  if not ItemOfPanel(FStatusBar.PanelAtPos(X, Y), Item) then
     Exit;
-  if Index > FStatusLeftCount then
-    Dec(Index);
-  if (Index < 0) or (Index >= Length(FStatusPanelItems)) then
-    Exit;
-  if PressClosedIt and StatusItemOpensList(FStatusPanelItems[Index], Opens) and
+  if PressClosedIt and StatusItemOpensList(Item, Opens) and
     (Opens = FStatusPressList) then
     Exit;
-  ClickStatusItem(FStatusPanelItems[Index]);
+  if PressClosedBell and (Item = siNotifications) then
+    Exit;
+  ClickStatusItem(Item);
 end;
 
 procedure TMainForm.HandleStatusIndicatorMouseUp(Sender: TObject;
@@ -4293,6 +4415,8 @@ begin
       SelectBottomPage(LayoutPageProblems);
     siBranch:
       RevealSideWindow(FSourceControlWin, FSourceControlFrame.MessageMemo);
+    siNotifications:
+      ToggleNotifications;
   end;
 end;
 
@@ -4313,6 +4437,75 @@ begin
     Result := Rects[AIndex];
 end;
 
+function TMainForm.PanelOfItem(AItem: TTyStatusItem): Integer;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FStatusPanelItems) do
+    if FStatusPanelItems[Index] = AItem then
+    begin
+      if Index < FStatusLeftCount then
+        Result := Index
+      else
+        Result := Index + 1;
+      Exit;
+    end;
+  Result := -1;
+end;
+
+function TMainForm.ItemOfPanel(APanel: Integer;
+  out AItem: TTyStatusItem): Boolean;
+begin
+  AItem := siBranch;
+  Result := False;
+  if (APanel < 0) or (APanel = FStatusLeftCount) then
+    Exit;
+  if APanel > FStatusLeftCount then
+    Dec(APanel);
+  if APanel >= Length(FStatusPanelItems) then
+    Exit;
+  AItem := FStatusPanelItems[APanel];
+  Result := True;
+end;
+
+function TMainForm.BellIconName: string;
+begin
+  if FNotifications.ActiveCount > 0 then
+    Result := 'bell-dot'
+  else
+    Result := 'bell';
+end;
+
+procedure TMainForm.HandleStatusBarDrawPanel(AStatusBar: TTyCustomStatusBar;
+  APanel: TTyStatusPanel; APainter: TTyPainter; const ARect: TRect);
+var
+  FontName: string;
+  Glyph: TBGRABitmap;
+  IconRect: TRect;
+  Ink: TTyColor;
+  Side, TextLeft, Weight, FontSize: Integer;
+begin
+  if APanel.Index <> PanelOfItem(siNotifications) then
+    Exit;
+  TTyStatusBarInk(FStatusBar).ReadInk(Ink, FontName, Weight, FontSize);
+  Side := APainter.Scale(14);
+  IconRect := Rect(ARect.Left + APainter.Scale(6),
+    ARect.Top + ((ARect.Bottom - ARect.Top) - Side) div 2,
+    ARect.Left + APainter.Scale(6) + Side,
+    ARect.Top + ((ARect.Bottom - ARect.Top) - Side) div 2 + Side);
+  Glyph := TyLucideFont.RenderGlyph(BellIconName, APainter.Dev(Side), Ink);
+  try
+    APainter.DrawGlyphBitmap(IconRect, Glyph);
+  finally
+    Glyph.Free;
+  end;
+  TextLeft := IconRect.Right + APainter.Scale(4);
+  if APanel.Text <> '' then
+    APainter.DrawText(Rect(TextLeft, ARect.Top, ARect.Right, ARect.Bottom),
+      APanel.Text, FontName, FontSize, Weight, Ink, taLeftJustify, tlCenter,
+      False);
+end;
+
 procedure TMainForm.PositionStatusIndicator;
 var
   Index, Side: Integer;
@@ -4320,9 +4513,7 @@ var
 begin
   if not Assigned(FStatusIndicator) then
     Exit;
-  Index := High(FStatusPanelItems);
-  while (Index >= 0) and (FStatusPanelItems[Index] <> siOperations) do
-    Dec(Index);
+  Index := PanelOfItem(siOperations);
   if (Index < 0) or (FOperations.ActiveCount = 0) then
   begin
     FStatusIndicator.Active := False;
@@ -4594,37 +4785,6 @@ begin
   RefreshCommandState;
 end;
 
-procedure TMainForm.HandleNotificationsInvoke(Sender: TObject);
-var
-  Chosen: TTyNotification;
-begin
-  if not FNotificationsHost.Visible then
-    Exit;
-  if (FNotificationsList.ItemIndex < 0) or
-    (FNotificationsList.ItemIndex > High(FNotificationsShown)) then
-    Exit;
-  Chosen := FNotificationsShown[FNotificationsList.ItemIndex];
-  FNotifications.Acknowledge(Chosen.Id);
-  CloseNotifications;
-end;
-
-procedure TMainForm.HandleNotificationsKey(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
-begin
-  if not FNotificationsHost.Visible then
-    Exit;
-  if Key = VK_ESCAPE then
-  begin
-    Key := 0;
-    CloseNotifications;
-  end
-  else if Key = VK_RETURN then
-  begin
-    Key := 0;
-    HandleNotificationsInvoke(Self);
-  end;
-end;
-
 procedure TMainForm.RegisterKeybindingDefaults;
 begin
   FKeybindings.RegisterBinding('workbench.open', 'Ctrl+O', 'editor', '',
@@ -4664,6 +4824,7 @@ begin
   ACommandIds[15] := 'workbench.toolchain';
   ACommandIds[16] := 'workbench.operations';
   ACommandIds[17] := 'workbench.rename';
+  ACommandIds[18] := 'workbench.notifications';
 end;
 
 procedure TMainForm.OpenKeybindings;
@@ -4715,7 +4876,9 @@ begin
   else if AId = 'workbench.operations' then
     OpenQuickPick(qplOperations)
   else if AId = 'workbench.rename' then
-    StartRename;
+    StartRename
+  else if AId = 'workbench.notifications' then
+    ToggleNotifications;
 end;
 
 procedure TMainForm.RunCenterItem(const AChosen: TTyCenterItem);

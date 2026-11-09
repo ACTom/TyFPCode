@@ -152,7 +152,7 @@ type
   TTyOpenReason = (orUser, orNavigation);
   TTyStatusItem = (siBranch, siProblems, siOperations, siBuildContext,
     siLaunch, siToolchain, siCaret, siEncoding, siLineEnding, siLanguage,
-    siVersion);
+    siVersion, siNotifications);
 
   TTyBuildHookPhase = (bhpNone, bhpPreBuild, bhpPostBuild, bhpPreLaunch,
     bhpPostRun, bhpPreDeploy, bhpPostDeploy);
@@ -1795,6 +1795,8 @@ begin
       end;
     siVersion:
       Result := 'TyFPCode ' + FProductVersion;
+    siNotifications:
+      Result := '';
   end;
 end;
 

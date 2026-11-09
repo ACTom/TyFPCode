@@ -5,9 +5,9 @@ unit test_mainform_notifications;
 interface
 
 uses
-  tyControls.ListBox,
-  Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
-  tyControls.ToolWindows,
+  tyControls.AdvancedListBox, tyControls.StatusBar,
+  Classes, SysUtils, Controls, Forms, StdCtrls, LCLType, fpcunit, testregistry,
+  tyControls.ToolWindows, tyfpcode.ui.notificationsframe,
   tyfpcode.app.controller, tyfpcode.app.notifications,
   tyfpcode.app.operations, tyfpcode.app.presentation,
   tyfpcode.core.settings, tyfpcode.mainform, tyControls.Notification,
@@ -24,15 +24,17 @@ type
     FSettingsPath: string;
     FSettingsSnapshot: RawByteString;
     function ChildNamed(const AName: string): TControl;
+    function Frame: TTyNotificationsFrame;
+    procedure ClickTheBell;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
   published
-    procedure TheOverlayListsThePostedNotification;
-    procedure InvokingAcknowledgesThroughTheButton;
-    procedure DismissingKeepsTheNotificationAlive;
+    procedure TheBellOpensTheNotificationList;
+    procedure InvokingARowAcknowledgesIt;
+    procedure ClearAcknowledgesEveryActiveRow;
     procedure FailedBuildTransitionFinishesAndNotifiesOnce;
     procedure SuccessfulBuildTransitionStaysQuiet;
     procedure RepeatedBuildFailuresCoalesce;
@@ -112,54 +114,93 @@ begin
   Result := TControl(Found);
 end;
 
-procedure TMainFormNotificationsTests.TheOverlayListsThePostedNotification;
+function TMainFormNotificationsTests.Frame: TTyNotificationsFrame;
+begin
+  Result := ChildNamed('NotificationsFrame') as TTyNotificationsFrame;
+end;
+
+procedure TMainFormNotificationsTests.ClickTheBell;
 var
-  List: TTyListBox;
+  Bar: TTyStatusBar;
+  Panel, X: Integer;
+begin
+  FForm.Poll;
+  Bar := ChildNamed('StatusBarControl') as TTyStatusBar;
+  Bar.Width := Bar.Parent.ClientWidth;
+  Panel := Bar.Panels.Count - 1;
+  for X := 0 to Bar.ClientWidth - 1 do
+    if Bar.PanelAtPos(X, Bar.Height div 2) = Panel then
+    begin
+      Bar.OnMouseUp(Bar, mbLeft, [], X, Bar.Height div 2);
+      Exit;
+    end;
+  Fail('no point of the status bar is in the bell panel');
+end;
+
+procedure TMainFormNotificationsTests.TheBellOpensTheNotificationList;
+var
+  Details, Titles: TStringArray;
 begin
   FForm.PostNotificationForTest(ntDecision, 'Save before build',
     'demo.lpi', 'build');
   FForm.PostNotificationForTest(ntDecision, 'Save before build',
     'demo.lpi', 'build');
-  FForm.OpenNotifications;
-  List := ChildNamed('NotificationsList') as TTyListBox;
-  AssertEquals('the repeats coalesce to one row', 1, List.Items.Count);
-  AssertTrue('the kind lists',
-    Pos('Decision', List.Items.Text) > 0);
-  AssertTrue('the coalesced count lists',
-    Pos('x2', List.Items.Text) > 0);
-  AssertTrue('the overlay is visible',
-    ChildNamed('NotificationsHost').Visible);
+  AssertFalse('the list starts closed', FForm.NotificationsShowing);
+  ClickTheBell;
+  AssertTrue('a click on the bell opens the list', FForm.NotificationsShowing);
+  Titles := FForm.NotificationTitlesForTest;
+  Details := FForm.NotificationDetailsForTest;
+  AssertEquals('the repeats coalesce to one row', 1, Length(Titles));
+  AssertEquals('the title lists with its count', 'Save before build (x2)',
+    Titles[0]);
+  AssertEquals('the detail lists', 'demo.lpi', Details[0]);
+  AssertTrue('the list is a TyControls advanced list box',
+    Frame.NotificationsList is TTyAdvancedListBox);
+  AssertTrue('it is a window of its own',
+    GetParentForm(Frame.NotificationsList) <> FForm);
+  ClickTheBell;
+  AssertFalse('a second click closes it', FForm.NotificationsShowing);
+  AssertEquals('closing keeps the notification', 1,
+    FForm.Notifications.ActiveCount);
 end;
 
-procedure TMainFormNotificationsTests.InvokingAcknowledgesThroughTheButton;
+procedure TMainFormNotificationsTests.InvokingARowAcknowledgesIt;
 var
-  List: TTyListBox;
+  Icons: TStringArray;
+  Key: Word;
 begin
   FForm.PostNotificationForTest(ntAlert, 'Toolchain updated',
     'fpc 3.2.2', 'toolchain');
   FForm.OpenNotifications;
-  List := ChildNamed('NotificationsList') as TTyListBox;
-  AssertEquals('the posted notification lists', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  FForm.InvokeNotificationsForTest;
+  AssertEquals('the posted notification lists', 1,
+    Length(FForm.NotificationTitlesForTest));
+  Frame.NotificationsList.ItemIndex := 0;
+  Key := VK_RETURN;
+  Frame.NotificationsList.OnKeyDown(Frame.NotificationsList, Key, []);
   AssertEquals('invoking acknowledges the row', 0,
     FForm.Notifications.ActiveCount);
   AssertEquals('the row retires to recent', 1,
     FForm.Notifications.RecentCount);
-  AssertTrue('the overlay dismisses after invoke',
-    not ChildNamed('NotificationsHost').Visible);
+  AssertTrue('the list stays open', FForm.NotificationsShowing);
+  Icons := FForm.NotificationIconsForTest;
+  AssertEquals('the acknowledged row stays listed', 1, Length(Icons));
+  AssertEquals('and shows as done', 'check', Icons[0]);
 end;
 
-procedure TMainFormNotificationsTests.DismissingKeepsTheNotificationAlive;
+procedure TMainFormNotificationsTests.ClearAcknowledgesEveryActiveRow;
 begin
-  FForm.PostNotificationForTest(ntBackgroundOutcome, 'Build finished',
-    'errors: 1', 'build');
+  FForm.PostNotificationForTest(ntAlert, 'Toolchain updated', 'fpc', 'a');
+  FForm.PostNotificationForTest(ntDecision, 'Save before build', 'demo', 'b');
+  FForm.PostNotificationForTest(ntDataLossRisk, 'Unsaved work', 'a.pas', 'c');
   FForm.OpenNotifications;
-  FForm.CloseNotifications;
-  AssertFalse('the overlay dismisses',
-    ChildNamed('NotificationsHost').Visible);
-  AssertEquals('the notification survives the dismiss', 1,
+  AssertEquals('three rows list', 3, Length(FForm.NotificationTitlesForTest));
+  Frame.ClearButton.Click;
+  AssertEquals('clear acknowledges every active row', 0,
     FForm.Notifications.ActiveCount);
+  AssertEquals('all three retire to recent', 3,
+    FForm.Notifications.RecentCount);
+  AssertEquals('they stay listed', 3, Length(FForm.NotificationTitlesForTest));
+  AssertTrue('the list stays open', FForm.NotificationsShowing);
 end;
 
 procedure TMainFormNotificationsTests.FailedBuildTransitionFinishesAndNotifiesOnce;
@@ -382,17 +423,25 @@ end;
 
 procedure TMainFormNotificationsTests.StatusSuffixNamesCountsAfterFailureAndMatchesControllerWhenQuiet;
 var
+  Bar: TTyStatusBar;
   OperationId: string;
 begin
+  Bar := ChildNamed('StatusBarControl') as TTyStatusBar;
   AssertEquals('a quiet window shows no activity item', '',
     FForm.StatusItemText(siOperations));
+  AssertEquals('a quiet bell shows no count', '',
+    FForm.StatusItemText(siNotifications));
+  AssertEquals('a quiet bell is a bell', 'bell', FForm.BellIconForTest);
   OperationId := FForm.StageBuildOperationForTest('demo.lpi');
   FForm.NoteControllerTransition(aosBuilding, aosIdle, False, 1, False);
-  AssertTrue('the activity item names the notification: ' +
-    FForm.StatusItemText(siOperations),
-    Pos('1 notification', FForm.StatusItemText(siOperations)) > 0);
-  AssertTrue('and the status bar shows it: ' + FForm.StatusTextForTest,
-    Pos('1 notification', FForm.StatusTextForTest) > 0);
+  AssertEquals('the bell counts the notification', '1',
+    FForm.StatusItemText(siNotifications));
+  AssertEquals('an active notification makes it a dotted bell', 'bell-dot',
+    FForm.BellIconForTest);
+  AssertEquals('the bell is the rightmost panel and shows the count', '1',
+    Bar.Panels[Bar.Panels.Count - 1].Text);
+  AssertEquals('the count has left the activity item', '',
+    FForm.StatusItemText(siOperations));
   AssertTrue('the toolchain item stays beside it',
     Pos(FForm.StatusItemText(siToolchain), FForm.StatusTextForTest) > 0);
 end;

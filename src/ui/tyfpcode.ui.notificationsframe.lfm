@@ -1,0 +1,29 @@
+object TyNotificationsFrame: TTyNotificationsFrame
+  Left = 0
+  Height = 320
+  Top = 0
+  Width = 380
+  ClientHeight = 320
+  ClientWidth = 380
+  TabOrder = 0
+  object NotificationsList: TTyAdvancedListBox
+    Left = 0
+    Height = 284
+    Top = 0
+    Width = 380
+    Align = alClient
+    TabOrder = 0
+  end
+  object ClearButton: TTySpeedButton
+    Left = 0
+    Height = 32
+    Top = 288
+    Width = 380
+    Align = alBottom
+    BorderSpacing.Top = 4
+    Caption = 'Clear All'
+    GlyphName = 'check-check'
+    StyleClass = 'ghost'
+    TabOrder = 1
+  end
+end

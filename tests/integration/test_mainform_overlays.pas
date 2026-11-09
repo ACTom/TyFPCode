@@ -10,7 +10,7 @@ uses
   tyControls.ListView, tyControls.Edit, tyControls.StatusBar,
   tyControls.ActivityIndicator, tyControls.ToolWindows, tyControls.Popover,
   tyControls.TyLabel, tyControls.TreeView, tyControls.GlyphButtons,
-  tyControls.Memo,
+  tyControls.Memo, tyControls.AdvancedListBox, tyfpcode.ui.notificationsframe,
   tyfpcode.app.controller, tyfpcode.app.operations, tyfpcode.app.notifications, tyfpcode.ui.layout,
   tyfpcode.app.quickpick, tyfpcode.core.process,
   tyfpcode.core.settings, tyfpcode.lang.protocol, tyfpcode.mainform,
@@ -59,6 +59,9 @@ type
     procedure StageRename(ACorrelation: Int64);
     procedure AnswerRename(ACorrelation: Int64);
     procedure OpenRefactorPreview;
+    function NotificationsWindow: TCustomForm;
+    function BellPanelIndex: Integer;
+    function BellX: Integer;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -112,6 +115,11 @@ type
     procedure ARefusalWithoutAReasonStillSaysSo;
     procedure ARefusedCommitKeepsTheBoxWithItsReason;
     procedure EnterWithAnUnchangedNameClosesTheBox;
+    procedure TheBellShowsTheActiveCount;
+    procedure NoNotificationsHostRemains;
+    procedure AClickOnTheBellThatClosesTheListDoesNotReopenIt;
+    procedure TheBellAndTheIndicatorLandOnTheirOwnPanels;
+    procedure ShowNotificationsIsACommand;
   end;
 
 implementation
@@ -848,10 +856,9 @@ begin
   FForm.PostNotificationForTest(ntDecision, 'Save before build', 'a.pas',
     'test');
   FForm.Poll;
-  AssertTrue('a notification alone gives the item text: ' +
-    FForm.StatusItemText(siOperations),
-    FForm.StatusItemText(siOperations) <> '');
-  AssertFalse('but spins nothing', Indicator.Visible or Indicator.Active);
+  AssertEquals('a notification alone gives the activity item no text', '',
+    FForm.StatusItemText(siOperations));
+  AssertFalse('and spins nothing', Indicator.Visible or Indicator.Active);
   Id := FForm.Operations.StartOperation('build', 'Build', 'demo');
   FForm.Poll;
   AssertTrue('an operation shows it', Indicator.Visible);
@@ -1399,6 +1406,143 @@ begin
     FForm.Controller.PendingRenameReason);
   AssertEquals('the box still says the rename was refused',
     'The rename was refused.', StatusLabel.Caption);
+end;
+
+function TMainFormOverlaysTests.NotificationsWindow: TCustomForm;
+var
+  Frame: TTyNotificationsFrame;
+begin
+  AssertTrue('the notification list is showing', FForm.NotificationsShowing);
+  Frame := Child('NotificationsFrame') as TTyNotificationsFrame;
+  Result := GetParentForm(Frame.NotificationsList);
+  AssertTrue('the notification list is a window of its own',
+    Assigned(Result) and (Result <> FForm));
+end;
+
+function TMainFormOverlaysTests.BellPanelIndex: Integer;
+begin
+  Result := (Child('StatusBarControl') as TTyStatusBar).Panels.Count - 1;
+end;
+
+function TMainFormOverlaysTests.BellX: Integer;
+var
+  Bar: TTyStatusBar;
+begin
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  FForm.Poll;
+  Bar.Width := Bar.Parent.ClientWidth;
+  for Result := 0 to Bar.ClientWidth - 1 do
+    if Bar.PanelAtPos(Result, Bar.Height div 2) = BellPanelIndex then
+      Exit;
+  Fail('no point of the status bar is in the bell panel');
+end;
+
+procedure TMainFormOverlaysTests.TheBellShowsTheActiveCount;
+var
+  Bar: TTyStatusBar;
+  FirstId: string;
+begin
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  FForm.Poll;
+  AssertEquals('a quiet bell shows no count', '',
+    Bar.Panels[BellPanelIndex].Text);
+  AssertEquals('and is a plain bell', 'bell', FForm.BellIconForTest);
+  AssertTrue('the bell is drawn by the application',
+    Bar.Panels[BellPanelIndex].Style = psOwnerDraw);
+  FirstId := FForm.Notifications.Notify(ntAlert, 'One', 'a', 'test');
+  FForm.Notifications.Notify(ntDecision, 'Two', 'b', 'test');
+  FForm.Poll;
+  AssertEquals('two active notifications count two', '2',
+    Bar.Panels[BellPanelIndex].Text);
+  AssertEquals('and the bell has a dot', 'bell-dot', FForm.BellIconForTest);
+  FForm.Notifications.Acknowledge(FirstId);
+  FForm.Poll;
+  AssertEquals('an acknowledged one stops counting', '1',
+    Bar.Panels[BellPanelIndex].Text);
+  AssertEquals('one still has the dot', 'bell-dot', FForm.BellIconForTest);
+  FForm.Notifications.Acknowledge(
+    FForm.Notifications.ListNotifications[0].Id);
+  FForm.Poll;
+  AssertEquals('none left shows no count', '',
+    Bar.Panels[BellPanelIndex].Text);
+  AssertEquals('and the dot goes', 'bell', FForm.BellIconForTest);
+end;
+
+procedure TMainFormOverlaysTests.NoNotificationsHostRemains;
+begin
+  AssertNull('the old host panel is gone',
+    FForm.FindComponent('NotificationsHost'));
+  AssertTrue('the list is an advanced list box in the notifications frame',
+    Child('NotificationsList') is TTyAdvancedListBox);
+  AssertTrue('and it is not on the code host',
+    (Child('NotificationsList') as TTyAdvancedListBox).Parent <>
+      Child('CodeHost'));
+end;
+
+procedure TMainFormOverlaysTests.AClickOnTheBellThatClosesTheListDoesNotReopenIt;
+var
+  Bar: TTyStatusBar;
+  X, Y: Integer;
+begin
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Y := Bar.Height div 2;
+  FForm.Notifications.Notify(ntAlert, 'One', 'a', 'test');
+  FForm.Poll;
+  X := BellX;
+  Bar.OnMouseDown(Bar, mbLeft, [], X, Y);
+  Bar.OnMouseUp(Bar, mbLeft, [], X, Y);
+  AssertTrue('a click on the bell opens the list', FForm.NotificationsShowing);
+  NotificationsWindow.Perform(CM_DEACTIVATE, 0, 0);
+  AssertFalse('losing activation closes it', FForm.NotificationsShowing);
+  Bar.OnMouseDown(Bar, mbLeft, [], X, Y);
+  Bar.OnMouseUp(Bar, mbLeft, [], X, Y);
+  AssertFalse('the press that closed it does not reopen it',
+    FForm.NotificationsShowing);
+  Bar.OnMouseDown(Bar, mbLeft, [], X, Y);
+  Bar.OnMouseUp(Bar, mbLeft, [], X, Y);
+  AssertTrue('the next click opens it', FForm.NotificationsShowing);
+end;
+
+procedure TMainFormOverlaysTests.TheBellAndTheIndicatorLandOnTheirOwnPanels;
+var
+  Bar: TTyStatusBar;
+  Indicator: TTyActivityIndicator;
+  Panel, X, Y: Integer;
+begin
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Indicator := Child('StatusIndicator') as TTyActivityIndicator;
+  Y := Bar.Height div 2;
+  FForm.Notifications.Notify(ntAlert, 'One', 'a', 'test');
+  FForm.Operations.StartOperation('build', 'Build', 'demo');
+  FForm.Poll;
+  AssertTrue('the indicator shows', Indicator.Visible);
+  X := Indicator.Left + Indicator.Width div 2;
+  Panel := Bar.PanelAtPos(X, Y);
+  AssertTrue('the indicator sits on a panel', Panel >= 0);
+  AssertTrue('and it is the operations panel: ' + Bar.Panels[Panel].Text,
+    Pos('operation', Bar.Panels[Panel].Text) > 0);
+  AssertTrue('the bell is to the right of it', BellPanelIndex > Panel);
+  AssertEquals('the bell panel holds the count', '1',
+    Bar.Panels[BellPanelIndex].Text);
+  Bar.OnMouseUp(Bar, mbLeft, [], BellX, Y);
+  AssertTrue('a click on the bell opens the notifications and no other list',
+    FForm.NotificationsShowing and not FForm.QuickPickShowing);
+  FForm.CloseNotifications;
+  Bar.OnMouseUp(Bar, mbLeft, [], X, Y);
+  AssertTrue('a click on the operations panel opens the operations list',
+    FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
+  AssertFalse('and not the notifications', FForm.NotificationsShowing);
+end;
+
+procedure TMainFormOverlaysTests.ShowNotificationsIsACommand;
+begin
+  FForm.Notifications.Notify(ntAlert, 'One', 'a', 'test');
+  FForm.OpenQuickPick(qplCommands);
+  FForm.InvokeQuickPickItemForTest('workbench.notifications');
+  FForm.Poll;
+  AssertTrue('the command opens the list', FForm.NotificationsShowing);
+  AssertEquals('it lists the notification', 1,
+    Length(FForm.NotificationTitlesForTest));
 end;
 
 initialization

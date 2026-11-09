@@ -204,6 +204,37 @@ TyFPCode and is never requested here. Reference: product spec 24.6.
   next poll tick, and the quick pick (Task A2) hands it back to its query on mouse-up.
 - Status: `requested`.
 
+## R13: `TTyAdvancedListBox` has no per-row disabled look
+
+- Spec: 16.7 (notifications). Design: "Overlays", the bell opens a list of notifications; an acknowledged
+  notification stays listed but dimmed.
+- `TTyCustomAdvancedListBox` paints every row the same way (`PaintItemContent` at `34903c0b`). The base list
+  lets a descendant mark a row through the protected virtual `ItemStatesFor`, and `TTyCheckListBox` uses it to
+  add `tysDisabled` for a row its `ItemEnabled[]` turns off, but the rich-row box offers neither `ItemEnabled`
+  nor a public hook, and a descendant cannot be used from a designer-authored `.lfm` without being installed.
+  - Steps: `AddItem('Build failed', 'errors: 1', 0)` twice in a `TTyAdvancedListBox`; look for a way to show
+    the second row as unavailable.
+  - Expected: an `ItemEnabled[AIndex]` (or `AddItem` flag) that draws the row with the `tysDisabled` style, as
+    `TTyCheckListBox` does for its rows.
+  - Actual: every row looks the same.
+- Until then: `TTyAdvancedListBoxSurface` draws a disabled row with the `check` icon in place of its own, so an
+  acknowledged notification reads as done.
+- Status: `requested`.
+
+## R14: a status bar owner-draw handler is not given the bar's ink
+
+- Spec: 16.7 (notifications). Design: "Status bar", the bell is drawn in its panel.
+- `OnDrawPanel` hands over the cell rectangle and a painter (`TTyDrawPanelEvent`), but not the text colour,
+  font name or size the bar resolved for its own panels (`S.TextColor`, `S.FontName`, `fs` in
+  `TTyCustomStatusBar.RenderTo`). `CurrentStyle` is protected.
+  - Steps: a `TTyStatusPanel` with `Style = psOwnerDraw` whose handler draws text and a Lucide glyph in the
+    colour the other panels use.
+  - Expected: the resolved style passed to the handler, or a public `PanelStyle`/`CurrentStyle`.
+  - Actual: the handler must reach `CurrentStyle` through a local subclass of `TTyStatusBar` to match the other
+    panels, and would otherwise draw in a colour that ignores the theme.
+- Until then: TyFPCode reads `CurrentStyle` through a local subclass declared in the unit that draws the bell.
+- Status: `requested`.
+
 ## Compiler defect met in TyControls
 
 `source/tyControls.AdvanceChart.MarkerView.pas(3114,10)` at revision `34903c0b` raises
