@@ -417,9 +417,15 @@ begin
 end;
 
 procedure TMainFormShellTests.TheBuildContextItemNamesProjectAndMode;
+var
+  Directory: string;
 begin
+  Directory := CreateTestDirectory('tyfpcode-buildcontext-');
+  CopyTestFile(LpiFixturePath('build_modes.lpi'), Directory + 'build_modes.lpi');
+  CopyTestFile(LpiFixturePath('build_modes.lpr'), Directory + 'build_modes.lpr');
+  CopyTestFile(LpiFixturePath('helper.pas'), Directory + 'helper.pas');
   AssertTrue('the project opens',
-    FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
+    FForm.OpenDocument(Directory + 'build_modes.lpi'));
   FForm.OpenQuickPick(qplBuildContext);
   FForm.InvokeQuickPickItemForTest('mode:Release');
   FForm.Poll;
