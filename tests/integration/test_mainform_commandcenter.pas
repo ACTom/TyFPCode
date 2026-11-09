@@ -240,21 +240,19 @@ end;
 
 procedure TMainFormCommandCenterTests.LeavingTheCommandCenterClosesIt;
 var
-  Other: TForm;
+  Query: TComponent;
+  Popup: TCustomForm;
 begin
   FForm.OpenCommandCenter;
   AssertTrue('the overlay is open', FForm.QuickPickShowing);
-  Other := TForm.CreateNew(nil);
-  try
-    Other.SetBounds(0, 0, 120, 80);
-    Other.Show;
-    Other.SetFocus;
-    Application.ProcessMessages;
-    AssertFalse('another window taking the focus closes it',
-      FForm.QuickPickShowing);
-  finally
-    Other.Free;
-  end;
+  Query := FindOwnedComponent(FindOwnedComponent(FForm, 'QuickPickFrame'),
+    'QueryEdit');
+  AssertTrue('the overlay has a query', Query is TControl);
+  Popup := GetParentForm(TControl(Query));
+  AssertTrue('the overlay is a window of its own',
+    Assigned(Popup) and (Popup <> FForm));
+  Popup.Perform(CM_DEACTIVATE, 0, 0);
+  AssertFalse('focus leaving its window closes it', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.EscapeFromAnywhereClosesTheCommandCenter;

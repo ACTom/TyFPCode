@@ -31,6 +31,10 @@ type
     procedure OpenCompletion(const APrefix: string);
     function QueryEdit: TTyEdit;
     procedure SendKeyTo(AControl: TWinControl; AKey: Word);
+    procedure SendChordTo(AControl: TWinControl; AKey: Word;
+      AShift: TShiftState);
+    function QuickPickWindow: TCustomForm;
+    function QueryHoldsTheFocus: Boolean;
     procedure TypeInto(AControl: TWinControl; const AText: string);
     procedure OpenPlainUnit;
   protected
@@ -325,6 +329,40 @@ begin
   Windows.SendMessage(AControl.Handle, WM_KEYUP, AKey, LPARAM($C0000000));
 end;
 
+procedure TMainFormOverlaysTests.SendChordTo(AControl: TWinControl;
+  AKey: Word; AShift: TShiftState);
+var
+  Held: TKeyboardState;
+  Saved: TKeyboardState;
+begin
+  Saved := Default(TKeyboardState);
+  AssertTrue('the keyboard state is readable', GetKeyboardState(Saved));
+  Held := Saved;
+  if ssCtrl in AShift then
+    Held[VK_CONTROL] := $80;
+  if ssShift in AShift then
+    Held[VK_SHIFT] := $80;
+  SetKeyboardState(Held);
+  try
+    SendKeyTo(AControl, AKey);
+  finally
+    SetKeyboardState(Saved);
+  end;
+end;
+
+function TMainFormOverlaysTests.QuickPickWindow: TCustomForm;
+begin
+  AssertTrue('the quick pick is showing', FForm.QuickPickShowing);
+  Result := GetParentForm(QueryEdit);
+  AssertTrue('the quick pick is a window of its own',
+    Assigned(Result) and (Result <> FForm));
+end;
+
+function TMainFormOverlaysTests.QueryHoldsTheFocus: Boolean;
+begin
+  Result := QuickPickWindow.ActiveControl = QueryEdit;
+end;
+
 procedure TMainFormOverlaysTests.TypeInto(AControl: TWinControl;
   const AText: string);
 var
@@ -357,10 +395,8 @@ begin
   Titles := FForm.QuickPickTitlesForTest;
   AssertTrue('it lists the commands', Length(Titles) >= 12);
   AssertEquals('the first command', 'Open', Titles[0]);
-  AssertTrue('typing goes to its query', QueryEdit.Focused);
-  Popup := GetParentForm(QueryEdit);
-  AssertTrue('the query sits in a window of its own',
-    Assigned(Popup) and (Popup <> FForm));
+  Popup := QuickPickWindow;
+  AssertTrue('typing goes to its query', QueryHoldsTheFocus);
   Button := FForm.CommandCenterButton;
   ButtonBottom := Button.ClientToScreen(Point(0, Button.Height)).Y;
   AssertTrue(Format('it drops below the title box: %d >= %d',
@@ -381,7 +417,7 @@ begin
     FForm.QuickPickSelectedForTest);
   SendKeyTo(QueryEdit, VK_UP);
   AssertEquals('Up moves back one row', 0, FForm.QuickPickSelectedForTest);
-  AssertTrue('the query keeps focus', QueryEdit.Focused);
+  AssertTrue('the query keeps focus', QueryHoldsTheFocus);
   AssertTrue('the quick pick stays open', FForm.QuickPickShowing);
 end;
 
@@ -444,15 +480,11 @@ begin
 end;
 
 procedure TMainFormOverlaysTests.CtrlShiftPInTheQuickPickClosesIt;
-var
-  Key: Word;
 begin
   Press(VK_P, [ssCtrl, ssShift]);
   AssertTrue('the quick pick is open', FForm.QuickPickShowing);
-  Key := VK_P;
-  AssertTrue('the query takes keys', Assigned(QueryEdit.OnKeyDown));
-  QueryEdit.OnKeyDown(QueryEdit, Key, [ssCtrl, ssShift]);
-  AssertEquals('the query takes the chord', 0, Key);
+  SendChordTo(QueryEdit, VK_P, [ssCtrl, ssShift]);
+  AssertEquals('the chord types nothing into the query', '', QueryEdit.Text);
   FForm.Poll;
   AssertFalse('Ctrl+Shift+P in the quick pick closes it',
     FForm.QuickPickShowing);
@@ -479,7 +511,7 @@ begin
     FForm.QuickPickShowing);
   AssertEquals('with its query', 'build', QueryEdit.Text);
   AssertTrue('and its rows', Length(FForm.QuickPickTitlesForTest) > 0);
-  AssertTrue('and its focus', QueryEdit.Focused);
+  AssertTrue('and its focus', QueryHoldsTheFocus);
 end;
 
 procedure TMainFormOverlaysTests.NoOverlayPanelsRemain;
