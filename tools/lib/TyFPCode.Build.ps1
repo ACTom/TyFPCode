@@ -215,3 +215,33 @@ function Find-TyFPCodeNativeControl {
     }
     return $findings
 }
+
+function Find-TyFPCodeMemoView {
+    param(
+        [Parameter(Mandatory)] [string[]] $Roots,
+        [string[]] $Exceptions = @()
+    )
+
+    $names = @()
+    foreach ($sourceFile in (Get-ChildItem -LiteralPath $Roots -Recurse -File | Where-Object { $_.Extension -in @('.pas', '.lpr', '.lfm') })) {
+        $text = Get-Content -Raw -Encoding UTF8 -LiteralPath $sourceFile.FullName
+        if ($sourceFile.Extension -eq '.lfm') {
+            foreach ($match in [regex]::Matches($text, '(?m)^\s*(object|inherited)\s+(\w+)\s*:\s*TTyMemo\b')) {
+                $names += $match.Groups[2].Value
+            }
+            continue
+        }
+        $code = $text -replace "'(''|[^'])*'", "''"
+        foreach ($match in [regex]::Matches($code, '(\w+)\s*:=\s*TTyMemo\.Create\b')) {
+            $variable = $match.Groups[1].Value
+            $named = [regex]::Match($text, '\b' + [regex]::Escape($variable) + "\.Name\s*:=\s*'(\w+)'")
+            if ($named.Success) {
+                $names += $named.Groups[1].Value
+            }
+            else {
+                $names += $variable
+            }
+        }
+    }
+    return @($names | Where-Object { $_ -notin $Exceptions } | Sort-Object -Unique)
+}

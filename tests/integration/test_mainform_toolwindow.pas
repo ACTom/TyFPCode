@@ -37,7 +37,7 @@ type
     procedure TerminalControlIsTyControlsView;
     procedure OutputMemoLivesInsideOutputWin;
     procedure OutputSelectionFollowsActivePage;
-    procedure ProblemsMemoLivesInsideProblemsWin;
+    procedure ProblemsTreeLivesInsideProblemsWin;
     procedure ProblemsSelectionFollowsActivePage;
     procedure TerminalControlLivesInsideTerminalWin;
     procedure TerminalSelectionFollowsActivePage;
@@ -48,7 +48,7 @@ type
     procedure TemplateHeaderLivesInsideTemplateWin;
     procedure TemplateSelectionFollowsActivePage;
     procedure SourceControlViewLivesInsideSourceControlWin;
-    procedure SourceControlSelectionFollowsActivePage;
+    procedure SourceControlIsNoLongerAPanelPage;
     procedure MergeViewLivesInsideMergeWin;
     procedure MergeSelectionFollowsActivePage;
     procedure DeployControlsLiveInsideDeployWin;
@@ -98,13 +98,13 @@ type
     procedure Osc8HyperlinkReportsIt;
     procedure UrlCtrlClickOpensBrowserTarget;
     procedure FileLinkCtrlClickOpensTheDocument;
-    procedure SearchMemoLivesInsideSearchWin;
+    procedure SearchTreeLivesInsideSearchWin;
     procedure SearchSelectionStaysAddressable;
     procedure RenameMemoLivesInsideRenameWin;
     procedure RenameSelectionStaysAddressable;
-    procedure ProjectMemoLivesInsideProjectWin;
+    procedure ProjectsTreeLivesInsideProjectWin;
     procedure ProjectSelectionStaysAddressable;
-    procedure OutlineMemoLivesInsideOutlineWin;
+    procedure OutlineTreeLivesInsideOutlineWin;
     procedure OutlineSelectionStaysAddressable;
     procedure ProblemsFiltersLiveInsideProblemsWin;
     procedure TerminalHeaderLeavesSurface;
@@ -152,7 +152,8 @@ uses
   tyfpcode.core.workspacesearch,
   tyfpcode.core.workspaceedit,
   tyfpcode.ui.layout, tyfpcode.ui.searchview, tyfpcode.ui.renameview,
-  tyfpcode.ui.projectview, tyfpcode.ui.outlineview,
+  tyfpcode.ui.projectview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe,
+  tyfpcode.ui.searchframe, tyfpcode.ui.projectsframe, tyControls.TreeView,
   test_controller, test_support, test_mainform_support;
 
 procedure TMainFormToolWindowTests.SetUp;
@@ -256,7 +257,7 @@ begin
   AssertTrue('tool manager owns the bars', Assigned(FForm.FindComponent('ToolMgr')));
   AssertTrue('manager is a ToolWindow manager', FForm.FindComponent('ToolMgr') is TTyToolWindowManager);
   AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.BottomBarLivesInsideEditorHostOnly;
@@ -299,7 +300,7 @@ begin
   AssertTrue('output window lives inside bottom bar', OutputWin.Parent = BottomBar);
   AssertTrue('bottom bar lives inside editor host', BottomBar.Parent = EditorHost);
   AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.OutputSelectionFollowsActivePage;
@@ -323,22 +324,21 @@ begin
   AssertTrue('output selects output window', BottomBar.ActiveWindow = OutputWin);
 end;
 
-procedure TMainFormToolWindowTests.ProblemsMemoLivesInsideProblemsWin;
+procedure TMainFormToolWindowTests.ProblemsTreeLivesInsideProblemsWin;
 var
   EditorHost: TControl;
   BottomBar: TTyToolWindowBar;
   ProblemsWin: TTyToolWindow;
-  ProblemsMemo: TTyMemo;
 begin
   EditorHost := ChildNamed('EditorHost');
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   ProblemsWin := ChildNamed('ProblemsWin') as TTyToolWindow;
-  ProblemsMemo := ChildNamed('ProblemsMemo') as TTyMemo;
-  AssertTrue('problems memo lives inside problems window', ProblemsMemo.Parent = ProblemsWin);
+  AssertTrue('problems tree lives inside problems window',
+    LivesInside(ChildNamed('ProblemsTree'), ProblemsWin));
   AssertTrue('problems window lives inside bottom bar', ProblemsWin.Parent = BottomBar);
   AssertTrue('bottom bar lives inside editor host', BottomBar.Parent = EditorHost);
   AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.ProblemsSelectionFollowsActivePage;
@@ -346,17 +346,18 @@ var
   BottomBar: TTyToolWindowBar;
   OutputWin: TTyToolWindow;
   ProblemsWin: TTyToolWindow;
-  ProblemsMemo: TTyMemo;
+  ProblemsTree: TControl;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
   ProblemsWin := ChildNamed('ProblemsWin') as TTyToolWindow;
-  ProblemsMemo := ChildNamed('ProblemsMemo') as TTyMemo;
+  ProblemsTree := ChildNamed('ProblemsTree');
   BottomBar.ActiveWindow := OutputWin;
   FForm.StageShelfForTest(LayoutPageOutput, False);
   AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
   AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('problems memo stays in problems window', ProblemsMemo.Parent = ProblemsWin);
+  AssertTrue('problems tree stays in problems window',
+    LivesInside(ProblemsTree, ProblemsWin));
   FForm.StageShelfForTest(LayoutPageProblems, False);
   AssertEquals('active page is problems', LayoutPageProblems, FForm.ShelfPageForTest);
   AssertTrue('problems selects problems window', BottomBar.ActiveWindow = ProblemsWin);
@@ -377,7 +378,7 @@ begin
   AssertTrue('terminal window lives inside bottom bar', TerminalWin.Parent = BottomBar);
   AssertTrue('bottom bar lives inside editor host', BottomBar.Parent = EditorHost);
   AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.TerminalSelectionFollowsActivePage;
@@ -423,7 +424,7 @@ begin
   AssertTrue('tasks window lives inside bottom bar', TasksWin.Parent = BottomBar);
   AssertTrue('bottom bar lives inside editor host', BottomBar.Parent = EditorHost);
   AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.TasksSelectionFollowsActivePage;
@@ -457,7 +458,7 @@ begin
   AssertTrue('tasks header lives inside tasks window', TasksHeader.Parent = TasksWin);
   AssertTrue('tasks name edit lives inside tasks window', ChildNamed('TasksNameEdit').Parent = TasksWin);
   AssertTrue('tasks run button stays in header', ChildNamed('TasksRunButton').Parent = TasksHeader);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.TemplateHeaderLivesInsideTemplateWin;
@@ -471,7 +472,7 @@ begin
   AssertTrue('template memo lives inside template window', ChildNamed('TemplateMemo').Parent = TemplateWin);
   AssertTrue('export preview button stays in header', ChildNamed('ExportPreviewButton').Parent = TemplateHeader);
   AssertTrue('export commit button stays in header', ChildNamed('ExportCommitButton').Parent = TemplateHeader);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.TemplateSelectionFollowsActivePage;
@@ -500,29 +501,27 @@ var
   SourceControlWin: TTyToolWindow;
 begin
   SourceControlWin := ChildNamed('SourceControlWin') as TTyToolWindow;
-  AssertTrue('source control memo lives inside source control window', ChildNamed('SourceControlMemo').Parent = SourceControlWin);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertTrue('source control changes live inside source control window',
+    LivesInside(ChildNamed('ChangesTree'), SourceControlWin));
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
-procedure TMainFormToolWindowTests.SourceControlSelectionFollowsActivePage;
+procedure TMainFormToolWindowTests.SourceControlIsNoLongerAPanelPage;
 var
   BottomBar: TTyToolWindowBar;
   OutputWin: TTyToolWindow;
   SourceControlWin: TTyToolWindow;
-  SourceControlMemo: TTyMemo;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
   SourceControlWin := ChildNamed('SourceControlWin') as TTyToolWindow;
-  SourceControlMemo := ChildNamed('SourceControlMemo') as TTyMemo;
   BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('source control memo stays in source control window', SourceControlMemo.Parent = SourceControlWin);
-  FForm.StageShelfForTest(LayoutPageSourceControl, False);
-  AssertEquals('active page is sourcecontrol', LayoutPageSourceControl, FForm.ShelfPageForTest);
-  AssertTrue('sourcecontrol selects sourcecontrol window', BottomBar.ActiveWindow = SourceControlWin);
+  FForm.StageShelfForTest('sourcecontrol', False);
+  AssertEquals('a saved source control page falls back to output',
+    LayoutPageOutput, FForm.ShelfPageForTest);
+  AssertTrue('the panel keeps output', BottomBar.ActiveWindow = OutputWin);
+  AssertTrue('source control lives on the left',
+    SourceControlWin.Parent = ChildNamed('LeftBar'));
 end;
 
 procedure TMainFormToolWindowTests.MergeViewLivesInsideMergeWin;
@@ -532,7 +531,7 @@ begin
   MergeWin := ChildNamed('MergeWin') as TTyToolWindow;
   AssertTrue('merge memo lives inside merge window', ChildNamed('MergeMemo').Parent = MergeWin);
   AssertTrue('merge result memo lives inside merge window', ChildNamed('MergeResultMemo').Parent = MergeWin);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.MergeSelectionFollowsActivePage;
@@ -576,7 +575,7 @@ begin
     DeployTargetButton.Caption);
   AssertTrue('deploy button keeps click',
     Assigned(DeployTargetButton.OnClick));
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.DeploySelectionFollowsActivePage;
@@ -611,7 +610,7 @@ var
 begin
   HelpWin := ChildNamed('HelpWin') as TTyToolWindow;
   AssertTrue('help memo lives inside help window', ChildNamed('HelpMemo').Parent = HelpWin);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.HelpSelectionFollowsActivePage;
@@ -641,7 +640,7 @@ var
 begin
   ExplorerWin := ChildNamed('ExplorerWin') as TTyToolWindow;
   AssertTrue('explorer memo lives inside explorer window', ChildNamed('ExplorerMemo').Parent = ExplorerWin);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.ExplorerSelectionFollowsActivePage;
@@ -671,7 +670,7 @@ var
 begin
   FpdocWin := ChildNamed('FpdocWin') as TTyToolWindow;
   AssertTrue('fpdoc memo lives inside fpdoc window', ChildNamed('FpdocMemo').Parent = FpdocWin);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.FpdocSelectionFollowsActivePage;
@@ -2037,45 +2036,39 @@ begin
   end;
 end;
 
-procedure TMainFormToolWindowTests.SearchMemoLivesInsideSearchWin;
+procedure TMainFormToolWindowTests.SearchTreeLivesInsideSearchWin;
 var
   LeftBar: TTyToolWindowBar;
   SearchWin: TTyToolWindow;
-  SearchMemo: TTyMemo;
 begin
   LeftBar := ChildNamed('LeftBar') as TTyToolWindowBar;
   SearchWin := ChildNamed('SearchWin') as TTyToolWindow;
-  SearchMemo := ChildNamed('SearchMemo') as TTyMemo;
-  AssertTrue('search memo lives inside search window',
-    SearchMemo.Parent = SearchWin);
+  AssertTrue('search results live inside search window',
+    LivesInside(ChildNamed('ResultsTree'), SearchWin));
   AssertTrue('search window lives inside left bar',
     SearchWin.Parent = LeftBar);
   AssertNull('search host is gone', FForm.FindComponent('SearchHost'));
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.SearchSelectionStaysAddressable;
 var
   SearchWin: TTyToolWindow;
-  SearchMemo: TTyMemo;
-  SearchView: TTySearchView;
+  ResultsTree: TTyTreeView;
   Report: TTyWorkspaceSearchReport;
 begin
   SearchWin := ChildNamed('SearchWin') as TTyToolWindow;
-  SearchMemo := ChildNamed('SearchMemo') as TTyMemo;
+  ResultsTree := ChildNamed('ResultsTree') as TTyTreeView;
   Report := Default(TTyWorkspaceSearchReport);
-  SearchView := TTySearchView.Create(SearchMemo);
-  try
-    SearchView.Render(Report, '0303-search');
-    AssertTrue('search memo stays addressable after render',
-      ChildNamed('SearchMemo') = SearchMemo);
-    AssertTrue('search memo stays in search window after render',
-      SearchMemo.Parent = SearchWin);
-    AssertTrue('render writes its heading; ' + SearchMemo.Lines.Text,
-      Pos('0303-search', SearchMemo.Lines.Text) > 0);
-  finally
-    SearchView.Free;
-  end;
+  (ChildNamed('SearchFrame') as TTySearchFrame).View.Render(Report,
+    '0303-search');
+  AssertTrue('search results stay addressable after render',
+    ChildNamed('ResultsTree') = ResultsTree);
+  AssertTrue('search results stay in search window after render',
+    LivesInside(ResultsTree, SearchWin));
+  AssertTrue('render names the needle',
+    (ResultsTree.Items.Count = 1) and
+    (Pos('0303-search', ResultsTree.Items[0].Text) > 0));
 end;
 
 procedure TMainFormToolWindowTests.RenameMemoLivesInsideRenameWin;
@@ -2108,7 +2101,7 @@ begin
     ChildNamed('RenameCommitButton').Parent = RenameActions);
   AssertTrue('rename cancel button lives inside rename actions',
     ChildNamed('RenameCancelButton').Parent = RenameActions);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.RenameSelectionStaysAddressable;
@@ -2139,19 +2132,17 @@ begin
   end;
 end;
 
-procedure TMainFormToolWindowTests.ProjectMemoLivesInsideProjectWin;
+procedure TMainFormToolWindowTests.ProjectsTreeLivesInsideProjectWin;
 var
   LeftBar: TTyToolWindowBar;
   ProjectWin: TTyToolWindow;
-  ProjectMemo: TTyMemo;
   WorkspaceBar: TControl;
 begin
   LeftBar := ChildNamed('LeftBar') as TTyToolWindowBar;
   ProjectWin := ChildNamed('ProjectWin') as TTyToolWindow;
-  ProjectMemo := ChildNamed('ProjectMemo') as TTyMemo;
   WorkspaceBar := ChildNamed('WorkspaceBar');
-  AssertTrue('project memo lives inside project window',
-    ProjectMemo.Parent = ProjectWin);
+  AssertTrue('projects tree lives inside project window',
+    LivesInside(ChildNamed('ProjectsTree'), ProjectWin));
   AssertTrue('project window lives inside left bar',
     ProjectWin.Parent = LeftBar);
   AssertNull('project host is gone', FForm.FindComponent('ProjectHost'));
@@ -2163,69 +2154,64 @@ begin
     ChildNamed('RunProfileButton').Parent = WorkspaceBar);
   AssertTrue('target button lives inside workspace bar',
     ChildNamed('TargetButton').Parent = WorkspaceBar);
-  AssertTrue('project memo is a memo', ProjectMemo is TTyMemo);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertTrue('projects tree is a TyControls tree',
+    ChildNamed('ProjectsTree') is TTyTreeView);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.ProjectSelectionStaysAddressable;
 var
   ProjectWin: TTyToolWindow;
-  ProjectMemo: TTyMemo;
-  ProjectView: TTyProjectView;
+  ProjectsTree: TTyTreeView;
+  Empty: TTyProjectGroupFacts;
 begin
   ProjectWin := ChildNamed('ProjectWin') as TTyToolWindow;
-  ProjectMemo := ChildNamed('ProjectMemo') as TTyMemo;
-  ProjectView := TTyProjectView.Create(ProjectMemo);
-  try
-    ProjectView.RenderWorkspace(nil, nil);
-    AssertTrue('project memo stays addressable after render',
-      ChildNamed('ProjectMemo') = ProjectMemo);
-    AssertTrue('project memo stays in project window after render',
-      ProjectMemo.Parent = ProjectWin);
-    AssertTrue('render writes its heading; ' + ProjectMemo.Lines.Text,
-      Pos(ProjectHeadingNoProject, ProjectMemo.Lines.Text) > 0);
-  finally
-    ProjectView.Free;
-  end;
+  ProjectsTree := ChildNamed('ProjectsTree') as TTyTreeView;
+  Empty := Default(TTyProjectGroupFacts);
+  (ChildNamed('ProjectsFrame') as TTyProjectsFrame).View.Render(Empty, nil);
+  AssertTrue('projects tree stays addressable after render',
+    ChildNamed('ProjectsTree') = ProjectsTree);
+  AssertTrue('projects tree stays in project window after render',
+    LivesInside(ProjectsTree, ProjectWin));
+  AssertTrue('render says nothing is open',
+    (ProjectsTree.Items.Count = 1) and
+    (ProjectsTree.Items[0].Text = ProjectHeadingNoProject));
 end;
 
-procedure TMainFormToolWindowTests.OutlineMemoLivesInsideOutlineWin;
+procedure TMainFormToolWindowTests.OutlineTreeLivesInsideOutlineWin;
 var
   LeftBar: TTyToolWindowBar;
   OutlineWin: TTyToolWindow;
-  OutlineMemo: TTyMemo;
+  OutlineTree: TControl;
 begin
   LeftBar := ChildNamed('LeftBar') as TTyToolWindowBar;
   OutlineWin := ChildNamed('OutlineWin') as TTyToolWindow;
-  OutlineMemo := ChildNamed('OutlineMemo') as TTyMemo;
-  AssertTrue('outline memo lives inside outline window',
-    LivesInside(OutlineMemo, OutlineWin));
+  OutlineTree := ChildNamed('OutlineTree');
+  AssertTrue('outline tree lives inside outline window',
+    LivesInside(OutlineTree, OutlineWin));
   AssertTrue('outline window lives inside left bar',
     OutlineWin.Parent = LeftBar);
   AssertNull('outline host is gone', FForm.FindComponent('OutlineHost'));
-  AssertTrue('outline memo is a memo', OutlineMemo is TTyMemo);
+  AssertTrue('outline tree is a TyControls tree', OutlineTree is TTyTreeView);
 end;
 
 procedure TMainFormToolWindowTests.OutlineSelectionStaysAddressable;
 var
   OutlineWin: TTyToolWindow;
-  OutlineMemo: TTyMemo;
-  OutlineView: TTyOutlineView;
+  OutlineTree: TTyTreeView;
+  OutlineFrame: TTyOutlineFrame;
 begin
   OutlineWin := ChildNamed('OutlineWin') as TTyToolWindow;
-  OutlineMemo := ChildNamed('OutlineMemo') as TTyMemo;
-  OutlineView := TTyOutlineView.Create(OutlineMemo);
-  try
-    OutlineView.Render(nil);
-    AssertTrue('outline memo stays addressable after render',
-      ChildNamed('OutlineMemo') = OutlineMemo);
-    AssertTrue('outline memo stays in outline window after render',
-      LivesInside(OutlineMemo, OutlineWin));
-    AssertTrue('render writes its heading; ' + OutlineMemo.Lines.Text,
-      Pos(OutlineHeadingEmpty, OutlineMemo.Lines.Text) > 0);
-  finally
-    OutlineView.Free;
-  end;
+  OutlineTree := ChildNamed('OutlineTree') as TTyTreeView;
+  OutlineFrame := ChildNamed('OutlineFrame') as TTyOutlineFrame;
+  OutlineFrame.View.Render(nil);
+  AssertTrue('outline tree stays addressable after render',
+    ChildNamed('OutlineTree') = OutlineTree);
+  AssertTrue('outline tree stays in outline window after render',
+    LivesInside(OutlineTree, OutlineWin));
+  AssertTrue('render shows its empty state',
+    (OutlineTree.Items.Count = 1) and
+    (OutlineTree.Items[0].Text = OutlineHeadingEmpty));
 end;
 
 procedure TMainFormToolWindowTests.ProblemsFiltersLiveInsideProblemsWin;
@@ -2235,11 +2221,11 @@ var
 begin
   ProblemsWin := ChildNamed('ProblemsWin') as TTyToolWindow;
   AssertNull('no panel repeats the Problems title', FindPanelByCaption('Problems'));
-  FilterRow := ChildNamed('ProblemsFilterCombo').Parent;
-  AssertTrue('the problems filters sit in a row inside the problems window',
-    FilterRow.Parent = ProblemsWin);
+  FilterRow := ChildNamed('FilterEdit').Parent;
+  AssertTrue('the problems filters sit on the problems window''s action row',
+    LivesInside(FilterRow, ProblemsWin));
   AssertEquals('that row carries no title', '', FilterRow.Caption);
-  AssertEquals('seventeen memos stay', 17, CountMemos);
+  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
 procedure TMainFormToolWindowTests.TerminalHeaderLeavesSurface;

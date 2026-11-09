@@ -15,8 +15,8 @@
     </CompilerOptions>
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="394"/>
-    <Files Count="39">
+    <Version Major="0" Minor="9" Release="395"/>
+    <Files Count="47">
       <Item1>
         <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
         <UnitName Value="tyfpcode.ui.apiexplorerview"/>
@@ -173,6 +173,38 @@
         <Filename Value="..\src\ui\tyfpcode.ui.welcomeframe.pas"/>
         <UnitName Value="tyfpcode.ui.welcomeframe"/>
       </Item39>
+      <Item40>
+        <Filename Value="..\src\ui\tyfpcode.ui.treesurface.pas"/>
+        <UnitName Value="tyfpcode.ui.treesurface"/>
+      </Item40>
+      <Item41>
+        <Filename Value="..\src\ui\tyfpcode.ui.explorerframe.pas"/>
+        <UnitName Value="tyfpcode.ui.explorerframe"/>
+      </Item41>
+      <Item42>
+        <Filename Value="..\src\ui\tyfpcode.ui.searchframe.pas"/>
+        <UnitName Value="tyfpcode.ui.searchframe"/>
+      </Item42>
+      <Item43>
+        <Filename Value="..\src\ui\tyfpcode.ui.sourcecontrolframe.pas"/>
+        <UnitName Value="tyfpcode.ui.sourcecontrolframe"/>
+      </Item43>
+      <Item44>
+        <Filename Value="..\src\ui\tyfpcode.ui.problemsview.pas"/>
+        <UnitName Value="tyfpcode.ui.problemsview"/>
+      </Item44>
+      <Item45>
+        <Filename Value="..\src\ui\tyfpcode.ui.problemsframe.pas"/>
+        <UnitName Value="tyfpcode.ui.problemsframe"/>
+      </Item45>
+      <Item46>
+        <Filename Value="..\src\ui\tyfpcode.ui.projectsframe.pas"/>
+        <UnitName Value="tyfpcode.ui.projectsframe"/>
+      </Item46>
+      <Item47>
+        <Filename Value="..\src\ui\tyfpcode.ui.outlineicons.pas"/>
+        <UnitName Value="tyfpcode.ui.outlineicons"/>
+      </Item47>
     </Files>
     <i18n>
       <EnableI18N Value="True"/>

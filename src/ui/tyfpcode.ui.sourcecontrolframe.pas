@@ -1,0 +1,80 @@
+unit tyfpcode.ui.sourcecontrolframe;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, Forms, Controls, Menus, tyControls.TreeView,
+  tyControls.Memo, tyControls.Button, tyControls.Menu,
+  tyfpcode.core.treesurface, tyfpcode.ui.treesurface,
+  tyfpcode.ui.sourcecontrolview;
+
+type
+  TTySourceControlFrame = class(TFrame)
+    MessageMemo: TTyMemo;
+    CommitButton: TTyButton;
+    ChangesTree: TTyTreeView;
+    ChangesMenu: TTyPopupMenu;
+    StageItem: TMenuItem;
+    UnstageItem: TMenuItem;
+  private
+    FSurface: TTyTreeViewSurface;
+    FSurfaceRef: ITyTreeSurface;
+    FView: TTySourceControlView;
+    procedure HandleMenuPopup(Sender: TObject);
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    function TrySelected(out APath: string; out AStaged: Boolean): Boolean;
+    function TryPathAt(ANode: PTyTreeNode; out APath: string;
+      out AStaged: Boolean): Boolean;
+    property View: TTySourceControlView read FView;
+  end;
+
+implementation
+
+{$R *.lfm}
+
+constructor TTySourceControlFrame.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  FSurface := TTyTreeViewSurface.Create(ChangesTree);
+  FSurfaceRef := FSurface;
+  FView := TTySourceControlView.Create(FSurfaceRef);
+  ChangesMenu.OnPopup := @HandleMenuPopup;
+end;
+
+destructor TTySourceControlFrame.Destroy;
+begin
+  FView.Free;
+  FView := nil;
+  FSurface.Detach;
+  FSurface := nil;
+  FSurfaceRef := nil;
+  inherited Destroy;
+end;
+
+function TTySourceControlFrame.TryPathAt(ANode: PTyTreeNode;
+  out APath: string; out AStaged: Boolean): Boolean;
+begin
+  Result := FView.TryPathForNode(FSurface.NodeOf(ANode), APath, AStaged);
+end;
+
+function TTySourceControlFrame.TrySelected(out APath: string;
+  out AStaged: Boolean): Boolean;
+begin
+  Result := TryPathAt(ChangesTree.Selected, APath, AStaged);
+end;
+
+procedure TTySourceControlFrame.HandleMenuPopup(Sender: TObject);
+var
+  Path: string;
+  Staged, Found: Boolean;
+begin
+  Found := TrySelected(Path, Staged);
+  StageItem.Visible := Found and not Staged;
+  UnstageItem.Visible := Found and Staged;
+end;
+
+end.

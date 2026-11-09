@@ -8,7 +8,8 @@ uses
   tyControls.TabSet,
   tyControls.Edit, tyControls.ComboBox,
   Classes, SysUtils, Controls, Graphics, StdCtrls, Menus, fpcunit, testregistry,
-  ATSynEdit, tyControls.Memo, tyControls.PageControl,
+  ATSynEdit, tyControls.Memo, tyControls.PageControl, tyControls.TreeView,
+  tyControls.CheckBox,
   tyfpcode.app.controller, tyfpcode.core.buildcontext, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.core.workspaceedit,
   tyfpcode.ui.problems,
@@ -18,13 +19,27 @@ uses
 type
   TTyControlAccess = class(TControl);
 
+  TProblemsRows = class
+  private
+    FLines: TStringList;
+    FTree: TTyTreeView;
+    function GetLines: TStrings;
+  public
+    constructor Create(ATree: TTyTreeView);
+    destructor Destroy; override;
+    property Lines: TStrings read GetLines;
+  end;
+
   TMainFormStartCenterTests = class(TTestCase)
   private
     FForm: TMainForm;
+    FProblemsRows: TProblemsRows;
     FRoot: string;
     FSettingsExisted: Boolean;
     FSettingsPath: string;
     FSettingsSnapshot: RawByteString;
+    function ProblemsRows: TProblemsRows;
+    function ProjectsText: string;
     function ChildNamed(const AName: string): TControl;
     function CountEditors: Integer;
     function WriteSource(const AName, AText: string): string;
@@ -192,12 +207,60 @@ begin
   FForm := TMainForm.Create(nil);
 end;
 
+constructor TProblemsRows.Create(ATree: TTyTreeView);
+begin
+  inherited Create;
+  FTree := ATree;
+  FLines := TStringList.Create;
+end;
+
+destructor TProblemsRows.Destroy;
+begin
+  FLines.Free;
+  inherited Destroy;
+end;
+
+function TProblemsRows.GetLines: TStrings;
+var
+  Index: Integer;
+  Item: TTyTreeNodeItem;
+begin
+  FLines.Clear;
+  for Index := 0 to FTree.Items.Count - 1 do
+  begin
+    Item := FTree.Items[Index];
+    if (Item.Parent = nil) or Item.Parent.Expanded then
+      FLines.Add(Item.Text);
+  end;
+  Result := FLines;
+end;
+
+function TMainFormStartCenterTests.ProjectsText: string;
+var
+  Tree: TTyTreeView;
+  Index: Integer;
+begin
+  Tree := ChildNamed('ProjectsTree') as TTyTreeView;
+  Result := '';
+  for Index := 0 to Tree.Items.Count - 1 do
+    Result := Result + Tree.Items[Index].Text + LineEnding;
+end;
+
+function TMainFormStartCenterTests.ProblemsRows: TProblemsRows;
+begin
+  if not Assigned(FProblemsRows) then
+    FProblemsRows := TProblemsRows.Create(
+      ChildNamed('ProblemsTree') as TTyTreeView);
+  Result := FProblemsRows;
+end;
+
 procedure TMainFormStartCenterTests.TearDown;
 var
   FailedPath: string;
   Removed: Boolean;
   StateDirectory: string;
 begin
+  FreeAndNil(FProblemsRows);
   StateDirectory := '';
   if Assigned(FForm) and FForm.Workspace.IsOpen then
     StateDirectory := FForm.Workspace.StateDirectory;
@@ -312,19 +375,16 @@ begin
   AssertEquals('Welcome hides the code views at launch', 0,
     FForm.VisibleEditorCountForTest);
   Memos := CountOwnedComponents(FForm, TTyMemo);
-  AssertEquals('output, recovery, project, outline, ' +
-    'workspace search, rename preview, terminal, tasks, source control, ' +
-    'merge, merge result, template, help, explorer, fpdoc, ' +
-    'reconciliation, design and problems are TyControls memos',
-    17, Memos);
+  AssertEquals('the views still written as text are TyControls memos',
+    ExpectedMemoCount, Memos);
 end;
 
 procedure TMainFormStartCenterTests.TheProjectExplorerIsItsOwnLeftPanel;
 begin
   AssertTrue('the project window lives in the left bar',
     ChildNamed('ProjectWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the project memo lives inside the project window',
-    ChildNamed('ProjectMemo').Parent = ChildNamed('ProjectWin'));
+  AssertTrue('the projects tree lives inside the project window',
+    LivesInside(ChildNamed('ProjectsTree'), ChildNamed('ProjectWin')));
   AssertNull('the project host is gone', FForm.FindComponent('ProjectHost'));
 end;
 
@@ -332,8 +392,8 @@ procedure TMainFormStartCenterTests.TheOutlineIsItsOwnPanelBelowTheProjectExplor
 begin
   AssertTrue('the outline window lives in the left bar',
     ChildNamed('OutlineWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the outline memo lives inside the outline window',
-    LivesInside(ChildNamed('OutlineMemo'), ChildNamed('OutlineWin')));
+  AssertTrue('the outline tree lives inside the outline window',
+    LivesInside(ChildNamed('OutlineTree'), ChildNamed('OutlineWin')));
   AssertNull('the outline host is gone', FForm.FindComponent('OutlineHost'));
 end;
 
@@ -356,48 +416,60 @@ begin
 end;
 
 procedure TMainFormStartCenterTests.OpeningAProjectFillsTheProjectExplorer;
-var
-  Memo: TTyMemo;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
-  Memo := ChildNamed('ProjectMemo') as TTyMemo;
-  AssertTrue('the explorer names the project',
-    Pos('build modes', Memo.Lines.Text) > 0);
+  AssertTrue('the explorer names the project file',
+    Pos('build_modes.lpi', ProjectsText) > 0);
   AssertTrue('the explorer lists a declared file',
-    Pos('build_modes.lpr', Memo.Lines.Text) > 0);
+    Pos('build_modes.lpr', ProjectsText) > 0);
   AssertTrue('the explorer marks the default build mode',
-    Pos('Debug', Memo.Lines.Text) > 0);
+    Pos('Debug', ProjectsText) > 0);
 end;
 
 procedure TMainFormStartCenterTests.OpeningAProjectFillsTheOutlineFromTheRealWorker;
 var
-  Memo: TTyMemo;
+  Tree: TTyTreeView;
   Editor: TATSynEdit;
   Deadline: QWord;
-  Row: Integer;
-  SymbolRow: Integer;
+  Symbol: TTyTreeNodeItem;
+
+  function FindSymbol: TTyTreeNodeItem;
+  var
+    Index: Integer;
+  begin
+    Result := nil;
+    for Index := 0 to Tree.Items.Count - 1 do
+      if Pos('HelperValue', Tree.Items[Index].Text) > 0 then
+        Exit(Tree.Items[Index]);
+  end;
+
+  function ShownText: string;
+  var
+    Index: Integer;
+  begin
+    Result := '';
+    for Index := 0 to Tree.Items.Count - 1 do
+      Result := Result + Tree.Items[Index].Text + '|';
+  end;
+
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
   AssertTrue('its unit must open',
     FForm.OpenDocument(LpiFixturePath('helper.pas')));
-  Memo := ChildNamed('OutlineMemo') as TTyMemo;
+  Tree := ChildNamed('OutlineTree') as TTyTreeView;
   Deadline := GetTickCount64 + 20000;
-  while (Pos('HelperValue', Memo.Lines.Text) = 0) and
-    (GetTickCount64 < Deadline) do
+  while (FindSymbol = nil) and (GetTickCount64 < Deadline) do
   begin
     FForm.Poll;
     Sleep(20);
   end;
-  AssertTrue('the real worker must fill the outline: ' + Memo.Lines.Text,
-    Pos('HelperValue', Memo.Lines.Text) > 0);
-  SymbolRow := -1;
-  for Row := 0 to Memo.Lines.Count - 1 do
-    if (SymbolRow < 0) and (Pos('HelperValue', Memo.Lines[Row]) > 0) then
-      SymbolRow := Row;
-  Memo.SetCaret(SymbolRow, 0);
-  Memo.OnDblClick(Memo);
+  Symbol := FindSymbol;
+  AssertTrue('the real worker must fill the outline: ' + ShownText,
+    Symbol <> nil);
+  Tree.Selected := Symbol.Node;
+  Tree.OnNodeDblClick(Tree, Symbol.Node);
   Editor := TATSynEdit(FindOwnedComponentOfClass(FForm, TATSynEdit));
   AssertTrue('activating the row must reach the declaration, caret at ' +
     IntToStr(Editor.Carets[0].PosY),
@@ -459,31 +531,26 @@ begin
 end;
 
 procedure TMainFormStartCenterTests.OpeningAGroupShowsItsTargetsWithoutOpeningDocuments;
-var
-  Memo: TTyMemo;
 begin
   AssertTrue('the group fixture must open',
     FForm.OpenDocument(LpgFixturePath('group_two.lpg')));
-  Memo := ChildNamed('ProjectMemo') as TTyMemo;
   AssertTrue('the explorer names a group target',
-    Pos('alpha.lpi', Memo.Lines.Text) > 0);
+    Pos('alpha.lpi', ProjectsText) > 0);
   AssertEquals('a group does not enter the document strip', 0,
     FForm.Controller.Documents.Count);
-  AssertFalse('no project was opened',
-    Assigned(FForm.Controller.Project));
+  AssertTrue('its first project target is the active project',
+    Assigned(FForm.Controller.Project) and
+    (Pos('alpha.lpi', FForm.Controller.ActiveProjectPath) > 0));
 end;
 
 procedure TMainFormStartCenterTests.OpeningAPackageShowsItsFilesWithoutOpeningDocuments;
-var
-  Memo: TTyMemo;
 begin
   AssertTrue('the package fixture must open',
     FForm.OpenDocument(LpkFixturePath('minimal.lpk')));
-  Memo := ChildNamed('ProjectMemo') as TTyMemo;
   AssertTrue('the explorer names the package',
-    Pos('TestPkg', Memo.Lines.Text) > 0);
+    Pos('TestPkg', ProjectsText) > 0);
   AssertTrue('the explorer lists a package file',
-    Pos('unitone.pas', Memo.Lines.Text) > 0);
+    Pos('unitone.pas', ProjectsText) > 0);
   AssertEquals('a package does not enter the document strip', 0,
     FForm.Controller.Documents.Count);
 end;
@@ -618,18 +685,16 @@ begin
 end;
 
 procedure TMainFormStartCenterTests.TheShelfOwnsAProblemsTab;
-var
-  Memo: TTyMemo;
 begin
   AssertEquals('the problems window keeps its own caption', 'Problems',
     ChildNamed('ProblemsWin').Caption);
   AssertTrue('the problems window lives in the bottom bar',
     ChildNamed('ProblemsWin').Parent = ChildNamed('BottomBar'));
-  AssertTrue('the problems memo lives in the problems window',
-    ChildNamed('ProblemsMemo').Parent = ChildNamed('ProblemsWin'));
+  AssertTrue('the problems tree lives in the problems window',
+    LivesInside(ChildNamed('ProblemsTree'), ChildNamed('ProblemsWin')));
   AssertNull('ProblemsHost is gone', FForm.FindComponent('ProblemsHost'));
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
-  AssertTrue('the problems list is read-only', Memo.ReadOnly);
+  AssertTrue('the problems list is a TyControls tree',
+    ChildNamed('ProblemsTree') is TTyTreeView);
 end;
 
 procedure TMainFormStartCenterTests.AFailingBuildRevealsProblemsWhileSuccessNeverFocuses;
@@ -667,13 +732,13 @@ end;
 
 procedure TMainFormStartCenterTests.TheProblemsFilterNarrowsTheListToErrors;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
   FForm.StageOutputLineForTest('probgamma.pas(1,1) Hint: Third hint');
   FForm.SelectProblemsFilterForTest(1);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the errors filter lists one header plus one row', 2,
     Memo.Lines.Count);
   AssertTrue('the error row survives the filter',
@@ -711,12 +776,12 @@ end;
 
 procedure TMainFormStartCenterTests.TheProblemsListGroupsEntriesUnderFileHeaders;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
   FForm.StageOutputLineForTest('probalpha.pas(7,1) Warning: Third warning');
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('two groups render five memo lines', 5, Memo.Lines.Count);
   AssertEquals('the first file owns the first header', 'probalpha.pas (2)',
     Memo.Lines[0]);
@@ -760,39 +825,39 @@ end;
 
 procedure TMainFormStartCenterTests.TheProblemsScopeStaysDisabledWithNoProject;
 var
-  Memo: TTyMemo;
-  Scope: TTyComboBox;
+  Memo: TProblemsRows;
+  Scope: TTyCheckBox;
 begin
   AssertFalse('no project is open at launch', Assigned(FForm.Controller.Project));
-  Scope := ChildNamed('ProblemsScopeCombo') as TTyComboBox;
+  Scope := ChildNamed('ProjectCheck') as TTyCheckBox;
   AssertFalse('the scope stays disabled with no project', Scope.Enabled);
-  AssertEquals('the scope rests at all files', 0, Scope.ItemIndex);
+  AssertFalse('the scope rests at all files', Scope.Checked);
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the unscoped list keeps both groups', 4, Memo.Lines.Count);
 end;
 
 procedure TMainFormStartCenterTests.OpeningAProjectNarrowsProblemsToProjectFiles;
 var
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   Output: TTyMemo;
-  Scope: TTyComboBox;
+  Scope: TTyCheckBox;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
   AssertTrue('the controller holds the project',
     Assigned(FForm.Controller.Project));
   FForm.Poll;
-  Scope := ChildNamed('ProblemsScopeCombo') as TTyComboBox;
+  Scope := ChildNamed('ProjectCheck') as TTyCheckBox;
   AssertTrue('the scope enables while a project is open', Scope.Enabled);
   InProject := FForm.Controller.Project.Units[0].Path;
   FForm.StageOutputLineForTest(InProject + '(2,1) Error: First failure');
   FForm.StageOutputLineForTest('outsider.pas(5,3) Warning: Second warning');
   FForm.SelectProblemsScopeForTest(1);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the scoped list keeps one header plus one row', 2,
     Memo.Lines.Count);
   AssertTrue('the in-project row survives the scope',
@@ -823,7 +888,7 @@ end;
 procedure TMainFormStartCenterTests.TheContextScopeNarrowsToCurrentConfiguration;
 var
   Combo: TTyComboBox;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   Output: TTyMemo;
   ReleaseIndex: Integer;
 begin
@@ -838,7 +903,7 @@ begin
   FForm.StageOutputLineForTest('ctxbeta.pas(5,3) Warning: Second warning');
   FForm.SelectProblemsContextForTest(1);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the context list keeps one header plus one row', 2,
     Memo.Lines.Count);
   AssertTrue('the current-context row survives',
@@ -853,7 +918,7 @@ procedure TMainFormStartCenterTests.ContextPlusProjectScopeCompose;
 var
   Combo: TTyComboBox;
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   ReleaseIndex: Integer;
 begin
   AssertTrue('the corpus project must open',
@@ -870,7 +935,7 @@ begin
   FForm.SelectProblemsScopeForTest(1);
   FForm.SelectProblemsContextForTest(1);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('both scopes keep one header plus one row', 2,
     Memo.Lines.Count);
   AssertTrue('the in-project in-context row survives',
@@ -906,7 +971,7 @@ end;
 procedure TMainFormStartCenterTests.TheFullContextScopeNarrowsOnTargetSwitch;
 var
   FirstTarget: TTyBuildTarget;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   Output: TTyMemo;
   SecondTarget: TTyBuildTarget;
 begin
@@ -925,7 +990,7 @@ begin
   FForm.StageOutputLineForTest('fullbeta.pas(5,3) Warning: Second warning');
   FForm.SelectProblemsContextForTest(1);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the full context list keeps one header plus one row', 2,
     Memo.Lines.Count);
   AssertTrue('the current-target row survives',
@@ -939,7 +1004,7 @@ end;
 procedure TMainFormStartCenterTests.FullContextPlusProjectScopePlusProfileCompose;
 var
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   Target: TTyBuildTarget;
 begin
   AssertTrue('the corpus project must open',
@@ -957,7 +1022,7 @@ begin
   FForm.SelectProblemsScopeForTest(1);
   FForm.SelectProblemsContextForTest(1);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('all three scopes keep one header plus one row', 2,
     Memo.Lines.Count);
   AssertTrue('the in-project in-context in-profile row survives',
@@ -997,7 +1062,7 @@ end;
 
 procedure TMainFormStartCenterTests.TheProducerScopeNarrowsToFpcRows;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   Output: TTyMemo;
 begin
   AssertTrue('the corpus project must open',
@@ -1007,7 +1072,7 @@ begin
     'prodbeta.pas(5,3) Warning: Second warning', 'Designer');
   FForm.SelectProblemsProducerForTest(1);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the producer list keeps one header plus one row', 2,
     Memo.Lines.Count);
   AssertTrue('the FPC row survives',
@@ -1021,7 +1086,7 @@ end;
 procedure TMainFormStartCenterTests.ProducerPlusProjectScopePlusContextCompose;
 var
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
@@ -1034,7 +1099,7 @@ begin
   FForm.SelectProblemsContextForTest(1);
   FForm.SelectProblemsProducerForTest(1);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('all four scopes keep one header plus one row', 2,
     Memo.Lines.Count);
   AssertTrue('the in-project in-context FPC row survives',
@@ -1062,7 +1127,7 @@ end;
 
 procedure TMainFormStartCenterTests.TheLifecycleScopeNarrowsToBuildRows;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   Output: TTyMemo;
 begin
   AssertTrue('the corpus project must open',
@@ -1072,7 +1137,7 @@ begin
     'lifebeta.pas(5,3) Warning: Second warning', 'Live');
   FForm.SelectProblemsLifecycleForTest(1);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the lifecycle list keeps one header plus one row', 2,
     Memo.Lines.Count);
   AssertTrue('the Build row survives',
@@ -1086,7 +1151,7 @@ end;
 procedure TMainFormStartCenterTests.LifecyclePlusScopesCompose;
 var
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
@@ -1100,7 +1165,7 @@ begin
   FForm.SelectProblemsProducerForTest(1);
   FForm.SelectProblemsLifecycleForTest(1);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('all five scopes keep one header plus one row', 2,
     Memo.Lines.Count);
   AssertTrue('the in-project in-context FPC Build row survives',
@@ -1129,7 +1194,7 @@ end;
 procedure TMainFormStartCenterTests.ActivatingAHeaderCollapsesAndReexpandsItsGroup;
 var
   FirstPath, SecondPath: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   Output: TTyMemo;
 begin
   FirstPath := WriteSource('probalpha.pas',
@@ -1140,7 +1205,7 @@ begin
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
   FForm.StageOutputLineForTest('probalpha.pas(7,1) Warning: Third warning');
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('two groups render five memo lines', 5, Memo.Lines.Count);
   FForm.ActivateProblemsRowForTest(0);
   AssertEquals('collapsing hides the entries', 3, Memo.Lines.Count);
@@ -1160,7 +1225,7 @@ end;
 procedure TMainFormStartCenterTests.CollapsedGroupComposesWithProjectScope;
 var
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   Output: TTyMemo;
 begin
   AssertTrue('the corpus project must open',
@@ -1171,7 +1236,7 @@ begin
   FForm.StageOutputLineForTest(InProject + '(7,1) Warning: Third warning');
   FForm.SelectProblemsScopeForTest(1);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the scoped list keeps one header plus two rows', 3,
     Memo.Lines.Count);
   FForm.ActivateProblemsRowForTest(0);
@@ -1209,7 +1274,7 @@ procedure TMainFormStartCenterTests.BatchIdentitySurvivesCollapseAndToggleBack;
 var
   BetaIdentity: Integer;
   FirstIdentity: Integer;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
@@ -1221,7 +1286,7 @@ begin
   AssertEquals('a header owns no identity', 0,
     FForm.ProblemsBatchIdentityForTest(0));
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing hides the alpha entries', 3, Memo.Lines.Count);
   AssertEquals('the beta entry keeps its identity at its new row',
     BetaIdentity, FForm.ProblemsBatchIdentityForTest(2));
@@ -1249,7 +1314,7 @@ end;
 procedure TMainFormStartCenterTests.BatchIdentityComposesWithProjectScope;
 var
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
@@ -1264,7 +1329,7 @@ begin
   AssertEquals('the second in-project entry owns the third identity', 3,
     FForm.ProblemsBatchIdentityForTest(2));
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing leaves only the scoped header', 1,
     Memo.Lines.Count);
   FForm.ActivateProblemsRowForTest(0);
@@ -1278,7 +1343,7 @@ procedure TMainFormStartCenterTests.StableIdentitySurvivesCollapseAndToggleBack;
 var
   BetaValue: string;
   FirstValue: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
@@ -1293,7 +1358,7 @@ begin
   AssertEquals('a header owns no stable value', '',
     FForm.ProblemsStableIdentityForTest(0));
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing hides the alpha entries', 3, Memo.Lines.Count);
   AssertEquals('the beta entry keeps its stable value at its new row',
     BetaValue, FForm.ProblemsStableIdentityForTest(2));
@@ -1322,7 +1387,7 @@ procedure TMainFormStartCenterTests.StableIdentityComposesWithProjectScope;
 var
   FirstValue: string;
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   ThirdValue: string;
 begin
   AssertTrue('the corpus project must open',
@@ -1342,7 +1407,7 @@ begin
   AssertTrue('two in-project entries own distinct stable values',
     FirstValue <> ThirdValue);
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing leaves only the scoped header', 1,
     Memo.Lines.Count);
   FForm.ActivateProblemsRowForTest(0);
@@ -1356,7 +1421,7 @@ procedure TMainFormStartCenterTests.CodeSurvivesCollapseAndToggleBack;
 var
   BetaCode: string;
   FirstCode: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: (5000) First failure');
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
@@ -1368,7 +1433,7 @@ begin
   AssertEquals('a header owns no code', '',
     FForm.ProblemsCodeForTest(0));
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing hides the alpha entries', 3, Memo.Lines.Count);
   AssertEquals('the beta entry keeps its empty code at its new row',
     BetaCode, FForm.ProblemsCodeForTest(2));
@@ -1398,7 +1463,7 @@ procedure TMainFormStartCenterTests.CodeComposesWithProjectScope;
 var
   FirstCode: string;
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   ThirdCode: string;
 begin
   AssertTrue('the corpus project must open',
@@ -1416,7 +1481,7 @@ begin
   AssertEquals('the second in-project entry owns its code', '2001',
     ThirdCode);
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing leaves only the scoped header', 1,
     Memo.Lines.Count);
   FForm.ActivateProblemsRowForTest(0);
@@ -1429,7 +1494,7 @@ end;
 procedure TMainFormStartCenterTests.OperationSurvivesCollapseAndToggleBack;
 var
   FirstOperation: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithOperationForTest(
     'probalpha.pas(2,1) Error: First failure', 'op-41');
@@ -1442,7 +1507,7 @@ begin
   AssertEquals('a header owns no operation', '',
     FForm.ProblemsOperationForTest(0));
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing hides the alpha entries', 3, Memo.Lines.Count);
   AssertEquals('the beta entry keeps its empty owner at its new row', '',
     FForm.ProblemsOperationForTest(2));
@@ -1475,7 +1540,7 @@ procedure TMainFormStartCenterTests.OperationComposesWithProjectScope;
 var
   FirstOperation: string;
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   ThirdOperation: string;
 begin
   AssertTrue('the corpus project must open',
@@ -1495,7 +1560,7 @@ begin
   AssertEquals('the second in-project entry owns its operation', 'op-42',
     ThirdOperation);
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing leaves only the scoped header', 1,
     Memo.Lines.Count);
   FForm.ActivateProblemsRowForTest(0);
@@ -1509,7 +1574,7 @@ procedure TMainFormStartCenterTests.RangeEndSurvivesCollapseAndToggleBack;
 var
   FirstEndColumn: Integer;
   FirstEndLine: Integer;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
@@ -1523,7 +1588,7 @@ begin
   AssertEquals('a header owns no range end', 0,
     FForm.ProblemsEndColumnForTest(0));
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing hides the alpha entries', 3, Memo.Lines.Count);
   AssertEquals('the beta entry keeps its range end at its new row', 5,
     FForm.ProblemsEndLineForTest(2));
@@ -1565,7 +1630,7 @@ var
   FirstEndColumn: Integer;
   FirstEndLine: Integer;
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   ThirdEndColumn: Integer;
   ThirdEndLine: Integer;
 begin
@@ -1590,7 +1655,7 @@ begin
   AssertEquals('the second in-project entry ends where it starts', 1,
     ThirdEndColumn);
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing leaves only the scoped header', 1,
     Memo.Lines.Count);
   FForm.ActivateProblemsRowForTest(0);
@@ -1607,7 +1672,7 @@ end;
 procedure TMainFormStartCenterTests.RelatedSurvivesCollapseAndToggleBack;
 var
   First: TTyRelatedLocation;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   Second: TTyRelatedLocation;
   Third: TTyRelatedLocation;
   Found: TTyRelatedLocation;
@@ -1645,7 +1710,7 @@ begin
   Found := FForm.ProblemsRelatedLocationForTest(0, 0);
   AssertEquals('a header owns no note file', '', Found.FileName);
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing hides the alpha entries', 3, Memo.Lines.Count);
   AssertEquals('the beta entry keeps zero notes at its new row', 0,
     FForm.ProblemsRelatedCountForTest(2));
@@ -1703,7 +1768,7 @@ procedure TMainFormStartCenterTests.RelatedComposesWithProjectScope;
 var
   First: TTyRelatedLocation;
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   Third: TTyRelatedLocation;
   Found: TTyRelatedLocation;
 begin
@@ -1740,7 +1805,7 @@ begin
   AssertEquals('the third note survives the scope', 'relthree.pas',
     Found.FileName);
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing leaves only the scoped header', 1,
     Memo.Lines.Count);
   FForm.ActivateProblemsRowForTest(0);
@@ -1753,7 +1818,7 @@ end;
 
 procedure TMainFormStartCenterTests.TagsSurvivesCollapseAndToggleBack;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithTagsForTest(
     'probalpha.pas(2,1) Error: First failure', ['unused', 'slow']);
@@ -1771,7 +1836,7 @@ begin
   AssertFalse('a header owns no membership',
     FForm.ProblemsHasTagForTest(0, 'unused'));
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing hides the alpha entries', 3, Memo.Lines.Count);
   AssertEquals('the beta entry keeps zero tags at its new row', 0,
     FForm.ProblemsTagCountForTest(2));
@@ -1811,7 +1876,7 @@ end;
 procedure TMainFormStartCenterTests.TagsComposesWithProjectScope;
 var
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
@@ -1832,7 +1897,7 @@ begin
   AssertTrue('the third tag survives the scope',
     FForm.ProblemsHasTagForTest(2, 'slow'));
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing leaves only the scoped header', 1,
     Memo.Lines.Count);
   FForm.ActivateProblemsRowForTest(0);
@@ -1844,7 +1909,7 @@ end;
 
 procedure TMainFormStartCenterTests.FixesSurvivesCollapseAndToggleBack;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithFixesForTest(
     'probalpha.pas(2,1) Error: First failure', ['add uses', 'qualify name']);
@@ -1862,7 +1927,7 @@ begin
   AssertFalse('a header owns no membership',
     FForm.ProblemsHasFixForTest(0, 'add uses'));
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing hides the alpha entries', 3, Memo.Lines.Count);
   AssertEquals('the beta entry keeps zero fixes at its new row', 0,
     FForm.ProblemsFixCountForTest(2));
@@ -1902,7 +1967,7 @@ end;
 procedure TMainFormStartCenterTests.FixesComposesWithProjectScope;
 var
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
@@ -1923,7 +1988,7 @@ begin
   AssertTrue('the third fix survives the scope',
     FForm.ProblemsHasFixForTest(2, 'qualify name'));
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing leaves only the scoped header', 1,
     Memo.Lines.Count);
   FForm.ActivateProblemsRowForTest(0);
@@ -1936,7 +2001,7 @@ end;
 procedure TMainFormStartCenterTests.LiveSessionSurvivesCollapseAndToggleBack;
 var
   FirstSession: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithLiveSessionForTest(
     'probalpha.pas(2,1) Error: First failure', 'live-doc-7');
@@ -1949,7 +2014,7 @@ begin
   AssertEquals('a header owns no live session', '',
     FForm.ProblemsLiveSessionForTest(0));
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing hides the alpha entries', 3, Memo.Lines.Count);
   AssertEquals('the beta entry keeps its empty session at its new row', '',
     FForm.ProblemsLiveSessionForTest(2));
@@ -1982,7 +2047,7 @@ procedure TMainFormStartCenterTests.LiveSessionComposesWithProjectScope;
 var
   FirstSession: string;
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   ThirdSession: string;
 begin
   AssertTrue('the corpus project must open',
@@ -2002,7 +2067,7 @@ begin
   AssertEquals('the second in-project entry owns its live session', 'live-batch-3',
     ThirdSession);
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing leaves only the scoped header', 1,
     Memo.Lines.Count);
   FForm.ActivateProblemsRowForTest(0);
@@ -2158,7 +2223,7 @@ end;
 
 procedure TMainFormStartCenterTests.RetirementKeepsOtherOperationPlusLegacyRow;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithOperationForTest(
     'probalpha.pas(2,1) Error: First failure', 'op-41');
@@ -2167,7 +2232,7 @@ begin
     'probgamma.pas(7,1) Warning: Third warning', 'op-42');
   AssertEquals('retiring op-41 removes one row', 1,
     FForm.RetireProblemsOperationForTest('op-41'));
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('two survivors keep one header plus one row each', 4,
     Memo.Lines.Count);
   AssertEquals('the legacy beta row survives first', '',
@@ -2178,7 +2243,7 @@ end;
 
 procedure TMainFormStartCenterTests.RetirementEmptyAndUnknownChangeNothing;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithOperationForTest(
     'probalpha.pas(2,1) Error: First failure', 'op-41');
@@ -2187,7 +2252,7 @@ begin
     FForm.RetireProblemsOperationForTest(''));
   AssertEquals('retiring unknown removes nothing', 0,
     FForm.RetireProblemsOperationForTest('unknown-9'));
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('both groups stay whole', 4, Memo.Lines.Count);
   AssertEquals('op-41 stays staged', 'op-41',
     FForm.ProblemsOperationForTest(1));
@@ -2195,7 +2260,7 @@ end;
 
 procedure TMainFormStartCenterTests.RetirementComposesWithCollapseAndToggleBack;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithOperationForTest(
     'probalpha.pas(2,1) Error: First failure', 'op-41');
@@ -2203,7 +2268,7 @@ begin
     'probalpha.pas(7,1) Warning: Third warning', 'op-42');
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing hides the alpha entries', 3, Memo.Lines.Count);
   AssertEquals('retiring op-42 removes one row', 1,
     FForm.RetireProblemsOperationForTest('op-42'));
@@ -2218,7 +2283,7 @@ end;
 procedure TMainFormStartCenterTests.RetirementComposesWithProjectScope;
 var
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
@@ -2232,7 +2297,7 @@ begin
   FForm.Poll;
   AssertEquals('retiring op-41 removes one staged row', 1,
     FForm.RetireProblemsOperationForTest('op-41'));
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the scoped list keeps one header plus one row', 2,
     Memo.Lines.Count);
   AssertEquals('the op-42 row survives the scope', 'op-42',
@@ -2241,7 +2306,7 @@ end;
 
 procedure TMainFormStartCenterTests.OwnerGenerationRetirementKeepsOtherGenerationPlusOtherOwnerPlusLegacyPlusLive;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithOperationForTest(
     'probalpha.pas(2,1) Error: First failure', 'op-41');
@@ -2255,7 +2320,7 @@ begin
   AssertEquals('retiring op generation 41 removes one row', 1,
     FForm.RetireProblemsOwnerGenerationForTest('op', 41));
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('four survivors keep one header plus one row each', 8,
     Memo.Lines.Count);
   AssertEquals('the op-42 alpha row survives first', 'op-42',
@@ -2270,7 +2335,7 @@ end;
 
 procedure TMainFormStartCenterTests.OwnerGenerationRetirementEmptyAndUnknownChangeNothing;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithOperationForTest(
     'probalpha.pas(2,1) Error: First failure', 'op-41');
@@ -2280,7 +2345,7 @@ begin
   AssertEquals('retiring unknown pair removes nothing', 0,
     FForm.RetireProblemsOwnerGenerationForTest('unknown', 9));
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('both groups stay whole', 4, Memo.Lines.Count);
   AssertEquals('op-41 stays staged', 'op-41',
     FForm.ProblemsOperationForTest(1));
@@ -2288,7 +2353,7 @@ end;
 
 procedure TMainFormStartCenterTests.OwnerGenerationRetirementComposesWithCollapseAndToggleBack;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithOperationForTest(
     'probalpha.pas(2,1) Error: First failure', 'op-41');
@@ -2296,7 +2361,7 @@ begin
     'probalpha.pas(7,1) Warning: Third warning', 'op-42');
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing hides the alpha entries', 3, Memo.Lines.Count);
   AssertEquals('retiring op generation 42 removes one row', 1,
     FForm.RetireProblemsOwnerGenerationForTest('op', 42));
@@ -2312,7 +2377,7 @@ end;
 procedure TMainFormStartCenterTests.OwnerGenerationRetirementComposesWithProjectScope;
 var
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
@@ -2327,7 +2392,7 @@ begin
   AssertEquals('retiring op generation 41 removes one staged row', 1,
     FForm.RetireProblemsOwnerGenerationForTest('op', 41));
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the scoped list keeps one header plus one row', 2,
     Memo.Lines.Count);
   AssertEquals('the op-42 row survives the scope', 'op-42',
@@ -2339,7 +2404,7 @@ var
   DummyPath: string;
   LocalPath: string;
   LocalPrefix: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   DummyPath := WriteSource('mapdummy.pas',
     'unit mapdummy;'#13#10'interface'#13#10'implementation'#13#10'end.'#13#10);
@@ -2352,7 +2417,7 @@ begin
     '/target/build/maplocal.pas(2,1) Error: First failure');
   FForm.StageOutputLineForTest('/other/outside.pas(5,3) Warning: Second warning');
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('mapped plus unmapped keep two groups', 4, Memo.Lines.Count);
   AssertTrue('the mapped row groups under the local name',
     Pos(LocalPath, Memo.Lines.Text) > 0);
@@ -2367,7 +2432,7 @@ end;
 
 procedure TMainFormStartCenterTests.TargetMappingEmptyStagesEverythingUnchanged;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.SetProblemsTargetMappingForTest('', 'D:/local/build/');
   FForm.StageOutputLineForTest(
@@ -2376,7 +2441,7 @@ begin
   FForm.StageOutputLineForTest(
     '/target/build/beta.pas(5,3) Warning: Second warning');
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('empty mappings keep two groups', 4, Memo.Lines.Count);
   AssertTrue('the first row keeps its target name',
     Pos('/target/build/alpha.pas', Memo.Lines.Text) > 0);
@@ -2388,7 +2453,7 @@ end;
 
 procedure TMainFormStartCenterTests.TargetMappingClearRestoresIdentityWithoutRewritingHistory;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.SetProblemsTargetMappingForTest('/target/build/', 'D:/local/build/');
   FForm.StageOutputLineForTest(
@@ -2397,7 +2462,7 @@ begin
   FForm.StageOutputLineForTest(
     '/target/build/delta.pas(5,1) Warning: Fourth warning');
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('mapped plus later target keep two groups', 4,
     Memo.Lines.Count);
   AssertTrue('the first row stays local after clear',
@@ -2414,7 +2479,7 @@ procedure TMainFormStartCenterTests.TargetMappingComposesWithProjectScope;
 var
   InProject: string;
   LocalDir: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
@@ -2427,7 +2492,7 @@ begin
   FForm.StageOutputLineForTest('outsider.pas(5,3) Warning: Second warning');
   FForm.SelectProblemsScopeForTest(1);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the scoped list keeps one header plus one row', 2,
     Memo.Lines.Count);
   AssertTrue('the mapped in-project row survives the scope',
@@ -2441,7 +2506,7 @@ var
   DummyPath: string;
   MainPath: string;
   MakePath: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   DummyPath := WriteSource('colondummy.pas',
     'unit colondummy;'#13#10'interface'#13#10'implementation'#13#10'end.'#13#10);
@@ -2452,7 +2517,7 @@ begin
   FForm.StageOutputLineForTest(MakePath + ':3: recipe failed');
   FForm.StageOutputLineForTest('colonfpc.pas(5,3) Error: FPC failure');
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('mixed colon plus FPC keep three groups', 6, Memo.Lines.Count);
   AssertTrue('the GCC row groups under its file',
     Pos('colonmain.c', Memo.Lines.Text) > 0);
@@ -2465,14 +2530,14 @@ end;
 
 procedure TMainFormStartCenterTests.ColonSeveritiesFilterToErrors;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineForTest('filtera.c:1:1: warning: shadowing');
   FForm.StageOutputLineForTest('filterb.c:2:2: error: bad token');
   FForm.StageOutputLineForTest('filtermake:3: recipe failed');
   FForm.SelectProblemsFilterForTest(1);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the errors filter keeps two groups', 4, Memo.Lines.Count);
   AssertFalse('the warning row leaves the list',
     Pos('filtera.c', Memo.Lines.Text) > 0);
@@ -2484,7 +2549,7 @@ end;
 
 procedure TMainFormStartCenterTests.ColonTargetMappingMapsGccRow;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.SetProblemsTargetMappingForTest('/target/build/', 'D:/local/build/');
   FForm.StageOutputLineForTest(
@@ -2493,7 +2558,7 @@ begin
     'util.c:1:2: bogus: unknown severity');
   FForm.StageOutputLineForTest('Free Pascal Compiler version 3.2.2');
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('one mapped GCC group stages', 2, Memo.Lines.Count);
   AssertTrue('the mapped GCC row groups local',
     Pos('D:/local/build/colonmapped.c', Memo.Lines.Text) > 0);
@@ -2508,7 +2573,7 @@ procedure TMainFormStartCenterTests.GenericMixedStagesGroupAndNavigate;
 var
   DummyPath: string;
   GenericPath: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   DummyPath := WriteSource('genericdummy.pas',
     'unit genericdummy;'#13#10'interface'#13#10'implementation'#13#10'end.'#13#10);
@@ -2519,7 +2584,7 @@ begin
   FForm.StageGenericLineForTest('(.+):(\d+):(\d+):\s+(.*)',
     GenericPath + ':2:1: custom failure');
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('mixed FPC plus generic keep two groups', 4,
     Memo.Lines.Count);
   AssertTrue('the generic row groups under its file',
@@ -2531,14 +2596,14 @@ end;
 
 procedure TMainFormStartCenterTests.GenericInvalidPatternStagesNothingWhileFpcSurvives;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineForTest('survivorfpc.pas(2,1) Error: FPC failure');
   FForm.StageGenericLineForTest('([{)', 'tool.pas:9:2: custom failure');
   FForm.StageGenericLineForTest('([^:]+):(\d+):(\d+):\s+(.*)',
     'nothing matches here');
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('only the FPC group stages', 2, Memo.Lines.Count);
   AssertTrue('the FPC row survives the bad patterns',
     Pos('survivorfpc.pas', Memo.Lines.Text) > 0);
@@ -2548,13 +2613,13 @@ end;
 
 procedure TMainFormStartCenterTests.GenericTargetMappingMapsGenericRow;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.SetProblemsTargetMappingForTest('/target/build/', 'D:/local/build/');
   FForm.StageGenericLineForTest('([^:]+):(\d+):(\d+):\s+(.*)',
     '/target/build/genmapped.pas:4:2: mapped failure');
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('one mapped generic group stages', 2, Memo.Lines.Count);
   AssertTrue('the mapped generic row groups local',
     Pos('D:/local/build/genmapped.pas (1)', Memo.Lines.Text) > 0);
@@ -2565,7 +2630,7 @@ procedure TMainFormStartCenterTests.MultilineMixedStagesGroupAndNavigate;
 var
   DummyPath: string;
   MultiPath: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   DummyPath := WriteSource('multidummy.pas',
     'unit multidummy;'#13#10'interface'#13#10'implementation'#13#10'end.'#13#10);
@@ -2581,7 +2646,7 @@ begin
     'second cause', 8);
   FForm.StageMultilineLineForTest('(.+):(\d+):(\d+):\s+(.*)', '', 8);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('mixed FPC plus multiline keep two groups', 4,
     Memo.Lines.Count);
   AssertTrue('the multiline row groups under its file',
@@ -2595,7 +2660,7 @@ end;
 
 procedure TMainFormStartCenterTests.MultilineBoundPlusFlushComposeTwoRows;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageMultilineLineForTest('([^:]+):(\d+):(\d+):\s+(.*)',
     'boundone.pas:9:2: first failure', 2);
@@ -2608,7 +2673,7 @@ begin
   AssertTrue('the explicit flush completes the second row',
     FForm.FlushMultilineForTest);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('bound plus flushed rows keep two groups', 4,
     Memo.Lines.Count);
   AssertTrue('the bound row joins its continuation',
@@ -2619,7 +2684,7 @@ end;
 
 procedure TMainFormStartCenterTests.MultilineInvalidPatternStagesNothingWhileFpcSurvives;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineForTest('survivorfpc.pas(2,1) Error: FPC failure');
   FForm.StageMultilineLineForTest('([{)',
@@ -2629,7 +2694,7 @@ begin
   FForm.StageMultilineLineForTest('([^:]+):(\d+):(\d+):\s+(.*)',
     'nothing matches here', 8);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('only the FPC group stages', 2, Memo.Lines.Count);
   AssertTrue('the FPC row survives the bad patterns',
     Pos('survivorfpc.pas', Memo.Lines.Text) > 0);
@@ -2641,7 +2706,7 @@ procedure TMainFormStartCenterTests.HeapTrcMixedStagesGroupAndNavigate;
 var
   DummyPath: string;
   LeakPath: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   DummyPath := WriteSource('heapdummy.pas',
     'unit heapdummy;'#13#10'interface'#13#10'implementation'#13#10'end.'#13#10);
@@ -2652,7 +2717,7 @@ begin
   FForm.StageOutputLineForTest(
     '  $00401A2E  main,  line 2 of ' + LeakPath);
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('mixed FPC plus frame keep two groups', 4, Memo.Lines.Count);
   AssertTrue('the frame row groups under its file',
     Pos(LeakPath, Memo.Lines.Text) > 0);
@@ -2663,18 +2728,18 @@ end;
 
 procedure TMainFormStartCenterTests.HeapTrcWarningsFilterKeepsWhileErrorsDrops;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineForTest('filterfpc.pas(2,1) Error: FPC failure');
   FForm.StageOutputLineForTest(
     '  $00401A2E  main,  line 9 of filterleak.pas');
   FForm.SelectProblemsFilterForTest(1);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the errors filter keeps one group', 2, Memo.Lines.Count);
   AssertFalse('the frame leaves the errors list',
     Pos('filterleak.pas', Memo.Lines.Text) > 0);
   FForm.SelectProblemsFilterForTest(2);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the warnings filter keeps one group', 2, Memo.Lines.Count);
   AssertTrue('the frame survives the warnings filter',
     Pos('filterleak.pas', Memo.Lines.Text) > 0);
@@ -2684,19 +2749,19 @@ end;
 
 procedure TMainFormStartCenterTests.HeapTrcRejectsStageNothingAndMappingComposes;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineForTest('  $0040163B');
   FForm.StageOutputLineForTest('Call trace for block $0040A080 size 12');
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('address-only plus header stage nothing', 0,
     Memo.Lines.Count);
   FForm.SetProblemsTargetMappingForTest('/target/build/', 'D:/local/build/');
   FForm.StageOutputLineForTest(
     '  $00401A2E  main,  line 4 of /target/build/heapmapped.pas');
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('one mapped frame group stages', 2, Memo.Lines.Count);
   AssertTrue('the mapped frame groups local',
     Pos('D:/local/build/heapmapped.pas (1)', Memo.Lines.Text) > 0);
@@ -2705,7 +2770,7 @@ end;
 
 procedure TMainFormStartCenterTests.RestageRebuildReplacesOnlyNamedBatchKeepingOthers;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithOperationForTest(
     'probalpha.pas(2,1) Error: First failure', 'op-41');
@@ -2715,7 +2780,7 @@ begin
   AssertEquals('restaging op-41 retires one row', 1,
     FForm.RestageProblemsOperationForTest('op-41',
     ['probdelta.pas(1,1) Error: Fourth failure']));
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('two survivors plus one fresh row keep three groups', 6,
     Memo.Lines.Count);
   AssertEquals('the legacy beta row survives first', '',
@@ -2728,7 +2793,7 @@ end;
 
 procedure TMainFormStartCenterTests.RestageEmptyChangesNothing;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithOperationForTest(
     'probalpha.pas(2,1) Error: First failure', 'op-41');
@@ -2736,7 +2801,7 @@ begin
   AssertEquals('restaging empty changes nothing', 0,
     FForm.RestageProblemsOperationForTest('',
     ['probdelta.pas(1,1) Error: Fourth failure']));
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('both groups stay whole', 4, Memo.Lines.Count);
   AssertEquals('op-41 stays staged', 'op-41',
     FForm.ProblemsOperationForTest(1));
@@ -2744,7 +2809,7 @@ end;
 
 procedure TMainFormStartCenterTests.RestageUnknownStagesFreshWhileRetiringNothing;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithOperationForTest(
     'probalpha.pas(2,1) Error: First failure', 'op-41');
@@ -2752,7 +2817,7 @@ begin
   AssertEquals('restaging unknown retires nothing', 0,
     FForm.RestageProblemsOperationForTest('unknown-9',
     ['probdelta.pas(1,1) Error: Fourth failure']));
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the fresh row stages beside both groups', 6,
     Memo.Lines.Count);
   AssertEquals('op-41 stays staged', 'op-41',
@@ -2763,7 +2828,7 @@ end;
 
 procedure TMainFormStartCenterTests.RestageComposesWithCollapseAndToggleBack;
 var
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   FForm.StageOutputLineWithOperationForTest(
     'probalpha.pas(2,1) Error: First failure', 'op-41');
@@ -2771,7 +2836,7 @@ begin
     'probalpha.pas(7,1) Warning: Third warning', 'op-42');
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
   FForm.ActivateProblemsRowForTest(0);
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('collapsing hides the alpha entries', 3, Memo.Lines.Count);
   AssertEquals('restaging op-42 retires one row', 1,
     FForm.RestageProblemsOperationForTest('op-42',
@@ -2789,7 +2854,7 @@ procedure TMainFormStartCenterTests.RestageComposesWithProjectScope;
 var
   FreshLine: string;
   InProject: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
@@ -2803,7 +2868,7 @@ begin
   AssertEquals('restaging op-41 retires one staged row', 1,
     FForm.RestageProblemsOperationForTest('op-41', [FreshLine]));
   FForm.Poll;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the scoped list keeps one header plus one row', 2,
     Memo.Lines.Count);
   AssertEquals('the fresh op-41 row survives the scope', 'op-41',
@@ -2852,7 +2917,7 @@ end;
 procedure TMainFormStartCenterTests.RetiringBoundOperationKeepsLegacyRows;
 var
   BoundOperation: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   BoundOperation := FForm.StageBuildOperationForTest('demo.lpi');
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
@@ -2860,7 +2925,7 @@ begin
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
   AssertEquals('retiring the bound operation removes one row', 1,
     FForm.RetireProblemsOperationForTest(BoundOperation));
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the legacy row survives the retire', 2, Memo.Lines.Count);
   AssertEquals('the survivor keeps the legacy empty owner', '',
     FForm.ProblemsOperationForTest(1));
@@ -2869,7 +2934,7 @@ end;
 procedure TMainFormStartCenterTests.SecondBuildOperationRetiresOnlyFirstBuildBatch;
 var
   FirstBuild: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
   SecondBuild: string;
 begin
   FForm.StageOutputLineForTest('probbeta.pas(5,3) Warning: Second warning');
@@ -2881,7 +2946,7 @@ begin
     'probdelta.pas(1,1) Hint: Fourth hint', 'live-doc-7');
   SecondBuild := FForm.StageBuildOperationForTest('demo.lpi');
   FForm.StageOutputLineForTest('probepsilon.pas(9,1) Error: Fifth failure');
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('legacy plus other plus live plus fresh keep four groups', 8,
     Memo.Lines.Count);
   AssertEquals('the legacy beta row survives first', '',
@@ -2899,14 +2964,14 @@ end;
 procedure TMainFormStartCenterTests.RunClearKeepsBuildBatchWithResynchronisedRows;
 var
   BoundOperation: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   BoundOperation := FForm.StageBuildOperationForTest('demo.lpi');
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
   FForm.NoteControllerTransition(aosBuilding, aosIdle, True, 0, False);
   FForm.StageRunOperationForTest('demo.lpi');
   FForm.ClearOutputForTest;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('the build batch survives the run clear', 2,
     Memo.Lines.Count);
   AssertEquals('the survivor keeps its build operation', BoundOperation,
@@ -2921,7 +2986,7 @@ end;
 procedure TMainFormStartCenterTests.ClearOutputKeepsEveryBatch;
 var
   BoundOperation: string;
-  Memo: TTyMemo;
+  Memo: TProblemsRows;
 begin
   BoundOperation := FForm.StageBuildOperationForTest('demo.lpi');
   FForm.StageOutputLineForTest('probalpha.pas(2,1) Error: First failure');
@@ -2932,7 +2997,7 @@ begin
   FForm.StageOutputLineWithLiveSessionForTest(
     'probdelta.pas(1,1) Hint: Fourth hint', 'live-doc-7');
   FForm.ClearOutputForTest;
-  Memo := ChildNamed('ProblemsMemo') as TTyMemo;
+  Memo := ProblemsRows;
   AssertEquals('every batch survives the clear', 8, Memo.Lines.Count);
   AssertEquals('the build alpha row survives first', BoundOperation,
     FForm.ProblemsOperationForTest(1));

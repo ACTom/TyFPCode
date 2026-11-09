@@ -8,6 +8,9 @@ uses
   Classes, SysUtils, Controls,
   tyfpcode.core.process, tyfpcode.mainform, tyfpcode.term.session;
 
+const
+  ExpectedMemoCount = 13;
+
 type
   TQueuedTerminalProvider = class(TInterfacedObject, ITyTerminalProvider)
   private

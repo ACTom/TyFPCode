@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.app.controller, tyfpcode.app.startcenter,
-  tyfpcode.build.diagnostics,
+  tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
   tyfpcode.core.buildcontext,
   tyfpcode.core.document, tyfpcode.core.process, tyfpcode.core.toolchain,
   tyfpcode.core.launchprofile, tyfpcode.core.workspacegraph,
@@ -243,6 +243,12 @@ type
     function ArtifactPathFor(const AName: string): string;
     function BuildAndFinish(AExitCode: Integer): Boolean;
     function CopyCorpusProject: string;
+    function WriteGroupProject(const AFolder, ATitle: string;
+      const ARequires: string = ''): string;
+    function WriteGroup: string;
+    function LazBuildRunCount: Integer;
+    function LastLazBuildArguments: string;
+    procedure FinishLastBuild(AExitCode: Integer);
     function DemoEffectCommand(const ACommandId, AParentOpId: string;
       out AError: string): Boolean;
     function RefusingEffectCommand(const ACommandId, AParentOpId: string;
@@ -305,6 +311,25 @@ type
     procedure StatusNamesTheProjectAndItsBuildMode;
     procedure StatusNamesWhatRunWouldLaunch;
     procedure StatusWithoutAProjectIsUnchanged;
+    procedure AGroupLoadsItsProjectsAndPackages;
+    procedure AMissingTargetKeepsItsReason;
+    procedure ActivatingDoesNotChangeTheStartup;
+    procedure BuildActsOnTheActiveProject;
+    procedure RunLaunchesTheStartupProjectsBuild;
+    procedure RunWithoutAStartupBuildSaysSo;
+    procedure BuildProjectLeavesTheActiveOne;
+    procedure BuildAllRunsInGroupOrderAndStopsAtAFailure;
+    procedure BuildAllBuildsEveryProject;
+    procedure TheStatusNamesActiveAndStartup;
+    procedure ALoneProjectIsActiveAndStartup;
+    procedure AnalysisFollowsTheProjectThatOwnsTheDocument;
+    procedure ABuildOfAnotherProjectCarriesItsContext;
+    procedure BuildAllCountsTheStepsItStarts;
+    procedure OpeningAGroupMemberActivatesIt;
+    procedure ReopeningAGroupAddsNothing;
+    procedure AReopenedGroupRetriesAMissingTarget;
+    procedure OpeningAPackageTwiceAddsItOnce;
+    procedure AGroupProjectThatNeedsLclStillBuilds;
     procedure ConstructingTheControllerProbesNoCompiler;
     procedure StatusSaysCheckingUntilDiscoveryFinishes;
     procedure TheToolchainItemSaysCheckingUntilDiscoveryFinishes;
@@ -3541,6 +3566,386 @@ begin
   AssertTrue('the edit is still in hand', FController.Document.Modified);
 end;
 
+function TControllerTests.WriteGroupProject(const AFolder,
+  ATitle: string; const ARequires: string): string;
+var
+  Requires: string;
+begin
+  ForceDirectories(SourcePath(AFolder));
+  Result := SourcePath(AFolder + PathDelim + AFolder + '.lpi');
+  Requires := '';
+  if ARequires <> '' then
+    Requires := '<RequiredPackages Count="1"><Item1><PackageName Value="' +
+      ARequires + '"/></Item1></RequiredPackages>';
+  WriteBytes(Result, '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectOptions><Version Value="12"/><General><Title Value="' +
+    ATitle + '"/></General>' + Requires +
+    '<BuildModes Count="1"><Item1 Name="Default" ' +
+    'Default="True"/></BuildModes><Units Count="1"><Unit0><Filename Value="' +
+    AFolder + '.lpr"/><IsPartOfProject Value="True"/></Unit0></Units>' +
+    '</ProjectOptions><CompilerOptions><Version Value="11"/><Target>' +
+    '<Filename Value="bin/' + AFolder + '"/></Target></CompilerOptions>' +
+    '</CONFIG>'#10);
+  WriteBytes(SourcePath(AFolder + PathDelim + AFolder + '.lpr'),
+    'program ' + AFolder + ';'#10'begin'#10'end.'#10);
+end;
+
+function TControllerTests.WriteGroup: string;
+begin
+  WriteGroupProject('app', 'app title');
+  WriteGroupProject('tool', 'tool title');
+  ForceDirectories(SourcePath('lib'));
+  CopyTestFile(LpkFixturePath('minimal.lpk'),
+    SourcePath('lib' + PathDelim + 'minimal.lpk'));
+  CopyTestFile(LpkFixturePath('unitone.pas'),
+    SourcePath('lib' + PathDelim + 'unitone.pas'));
+  WriteBytes(SourcePath('broken.lpi'), 'this is not xml');
+  Result := WriteSource('work.lpg', '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectGroup FileVersion="2"><Targets>' +
+    '<Target FileName="app' + PathDelim + 'app.lpi"/>' +
+    '<Target FileName="lib' + PathDelim + 'minimal.lpk"/>' +
+    '<Target FileName="tool' + PathDelim + 'tool.lpi"/>' +
+    '<Target FileName="gone.lpi"/>' +
+    '<Target FileName="broken.lpi"/>' +
+    '</Targets></ProjectGroup></CONFIG>'#10);
+  AssertTrue('the group opens', FController.OpenGroup(Result));
+end;
+
+function TControllerTests.LazBuildRunCount: Integer;
+var
+  Index: Integer;
+begin
+  Result := 0;
+  for Index := 0 to FProcesses.CreatedCount - 1 do
+    if Pos('lazbuild', LowerCase(FProcesses.RunnerAt(Index).Spec.Executable)) > 0 then
+      Inc(Result);
+end;
+
+function TControllerTests.LastLazBuildArguments: string;
+var
+  Index, Argument: Integer;
+begin
+  Result := '';
+  for Index := FProcesses.CreatedCount - 1 downto 0 do
+    if Pos('lazbuild', LowerCase(FProcesses.RunnerAt(Index).Spec.Executable)) > 0 then
+    begin
+      for Argument := 0 to High(FProcesses.RunnerAt(Index).Spec.Arguments) do
+        Result := Result + FProcesses.RunnerAt(Index).Spec.Arguments[Argument] + ' ';
+      Exit;
+    end;
+end;
+
+procedure TControllerTests.FinishLastBuild(AExitCode: Integer);
+begin
+  if AExitCode = 0 then
+  begin
+    ForceDirectories(ExtractFileDir(FController.ArtifactPath));
+    WriteBytes(FController.ArtifactPath, 'a compiled artifact');
+  end;
+  FProcesses.LastRunner.QueueExit(AExitCode);
+  DrainController;
+end;
+
+procedure TControllerTests.AGroupLoadsItsProjectsAndPackages;
+begin
+  WriteGroup;
+  AssertEquals('both projects load', 2, FController.Graph.ProjectCount);
+  AssertEquals('the package loads', 1, FController.Graph.PackageCount);
+  AssertTrue('the first project is active',
+    SameFileName(SourcePath('app' + PathDelim + 'app.lpi'),
+    FController.ActiveProjectPath));
+  AssertTrue('and is the project', FController.Project.Title = 'app title');
+  AssertTrue('and is the startup project',
+    SameFileName(SourcePath('app' + PathDelim + 'app.lpi'),
+    FController.StartupProjectPath));
+end;
+
+procedure TControllerTests.AMissingTargetKeepsItsReason;
+begin
+  WriteGroup;
+  AssertTrue('a missing target says why: ' +
+    FController.GroupTargetProblem(SourcePath('gone.lpi')),
+    Pos('gone.lpi', FController.GroupTargetProblem(SourcePath('gone.lpi'))) > 0);
+  AssertTrue('a target that does not parse says why',
+    FController.GroupTargetProblem(SourcePath('broken.lpi')) <> '');
+  AssertEquals('a target that loaded has no problem', '',
+    FController.GroupTargetProblem(SourcePath('app' + PathDelim + 'app.lpi')));
+  AssertEquals('the rest of the group still loads', 2,
+    FController.Graph.ProjectCount);
+end;
+
+procedure TControllerTests.ActivatingDoesNotChangeTheStartup;
+var
+  Tool: string;
+begin
+  WriteGroup;
+  Tool := SourcePath('tool' + PathDelim + 'tool.lpi');
+  AssertTrue('a loaded project activates', FController.SetActiveProject(Tool));
+  AssertTrue('it is the active project',
+    SameFileName(Tool, FController.ActiveProjectPath));
+  AssertEquals('and the project', 'tool title', FController.Project.Title);
+  AssertTrue('the startup project stays',
+    SameFileName(SourcePath('app' + PathDelim + 'app.lpi'),
+    FController.StartupProjectPath));
+  AssertFalse('a project that is not loaded does not activate',
+    FController.SetActiveProject(SourcePath('gone.lpi')));
+  AssertTrue('and the active one stays',
+    SameFileName(Tool, FController.ActiveProjectPath));
+end;
+
+procedure TControllerTests.BuildActsOnTheActiveProject;
+begin
+  WriteGroup;
+  FController.SetActiveProject(SourcePath('tool' + PathDelim + 'tool.lpi'));
+  AssertTrue('the build starts', FController.Build);
+  AssertTrue('lazbuild builds the active project: ' + LastLazBuildArguments,
+    Pos('tool.lpi', LastLazBuildArguments) > 0);
+end;
+
+procedure TControllerTests.RunLaunchesTheStartupProjectsBuild;
+var
+  AppArtifact: string;
+begin
+  WriteGroup;
+  AssertTrue('the startup project builds',
+    FController.BuildProject(SourcePath('app' + PathDelim + 'app.lpi'), biBuild));
+  AppArtifact := FController.ArtifactPath;
+  FinishLastBuild(0);
+  FController.SetActiveProject(SourcePath('tool' + PathDelim + 'tool.lpi'));
+  AssertTrue('the active project builds', FController.Build);
+  FinishLastBuild(0);
+  AssertTrue('the active project''s build is the last one',
+    Pos('tool', FController.ArtifactPath) > 0);
+  AssertTrue('Run is offered', FController.CanRun);
+  AssertTrue('Run starts', FController.Run);
+  AssertTrue('Run launches the startup project''s artifact: ' +
+    FProcesses.LastRunner.Spec.Executable,
+    SameFileName(AppArtifact, FProcesses.LastRunner.Spec.Executable));
+  AssertTrue('from the startup project''s folder',
+    SameFileName(ExcludeTrailingPathDelimiter(SourcePath('app')),
+    ExcludeTrailingPathDelimiter(FProcesses.LastRunner.Spec.WorkingDirectory)));
+end;
+
+procedure TControllerTests.RunWithoutAStartupBuildSaysSo;
+begin
+  WriteGroup;
+  FController.SetActiveProject(SourcePath('tool' + PathDelim + 'tool.lpi'));
+  AssertTrue('the active project builds', FController.Build);
+  FinishLastBuild(0);
+  AssertFalse('Run is not offered', FController.CanRun);
+  FDialogs.Messages.Clear;
+  AssertFalse('Run refuses', FController.Run);
+  AssertTrue('it says a build is needed',
+    Pos(AppMessageRunNeedsBuild, FDialogs.Messages.Text) > 0);
+  AssertTrue('naming the startup project: ' + FDialogs.Messages.Text,
+    Pos('app.lpi', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.BuildProjectLeavesTheActiveOne;
+begin
+  WriteGroup;
+  AssertTrue('another project builds', FController.BuildProject(
+    SourcePath('tool' + PathDelim + 'tool.lpi'), biRebuild));
+  AssertTrue('it is the one built: ' + LastLazBuildArguments,
+    Pos('tool.lpi', LastLazBuildArguments) > 0);
+  AssertTrue('as a full build', Pos('-B ', LastLazBuildArguments) > 0);
+  AssertTrue('the active project stays',
+    SameFileName(SourcePath('app' + PathDelim + 'app.lpi'),
+    FController.ActiveProjectPath));
+  FinishLastBuild(0);
+  AssertTrue('a compile leaves out -B', FController.BuildProject(
+    SourcePath('app' + PathDelim + 'app.lpi'), biBuild));
+  AssertEquals('no -B', 0, Pos('-B ', LastLazBuildArguments));
+  FinishLastBuild(0);
+  FDialogs.Messages.Clear;
+  AssertFalse('a project that is not loaded does not build',
+    FController.BuildProject(SourcePath('gone.lpi'), biBuild));
+  AssertTrue('and says so', Pos('gone.lpi', FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.BuildAllRunsInGroupOrderAndStopsAtAFailure;
+begin
+  WriteGroup;
+  AssertTrue('Build All starts', FController.BuildAll);
+  AssertTrue('the first project builds first: ' + LastLazBuildArguments,
+    Pos('app.lpi', LastLazBuildArguments) > 0);
+  AssertEquals('two builds remain, the running one included', 2,
+    FController.BuildAllRemaining);
+  FinishLastBuild(1);
+  FController.Poll;
+  AssertEquals('a failure stops Build All', 1, LazBuildRunCount);
+  AssertEquals('nothing remains', 0, FController.BuildAllRemaining);
+end;
+
+procedure TControllerTests.BuildAllBuildsEveryProject;
+begin
+  WriteGroup;
+  AssertTrue('Build All starts', FController.BuildAll);
+  FinishLastBuild(0);
+  FController.Poll;
+  AssertEquals('the second project builds next', 2, LazBuildRunCount);
+  AssertTrue('it is the tool: ' + LastLazBuildArguments,
+    Pos('tool.lpi', LastLazBuildArguments) > 0);
+  AssertEquals('one build remains', 1, FController.BuildAllRemaining);
+  FinishLastBuild(0);
+  FController.Poll;
+  AssertEquals('then Build All is done', 0, FController.BuildAllRemaining);
+  AssertEquals('after two builds', 2, LazBuildRunCount);
+  AssertTrue('the active project never changed',
+    SameFileName(SourcePath('app' + PathDelim + 'app.lpi'),
+    FController.ActiveProjectPath));
+end;
+
+procedure TControllerTests.TheStatusNamesActiveAndStartup;
+begin
+  WriteGroup;
+  FController.SetActiveProject(SourcePath('tool' + PathDelim + 'tool.lpi'));
+  AssertTrue('the build context names the active project: ' +
+    FController.StatusItemText(siBuildContext),
+    Pos('tool title', FController.StatusItemText(siBuildContext)) > 0);
+  AssertTrue('the launch names the startup project: ' +
+    FController.StatusItemText(siLaunch),
+    Pos('app.lpi', FController.StatusItemText(siLaunch)) > 0);
+end;
+
+procedure TControllerTests.ALoneProjectIsActiveAndStartup;
+var
+  First, Second: string;
+begin
+  First := WriteGroupProject('app', 'app title');
+  Second := WriteGroupProject('tool', 'tool title');
+  AssertTrue('the first opens', FController.OpenProject(First));
+  AssertTrue('the second opens', FController.OpenProject(Second));
+  AssertTrue('the last one opened is active',
+    SameFileName(Second, FController.ActiveProjectPath));
+  AssertTrue('and startup', SameFileName(Second, FController.StartupProjectPath));
+end;
+
+procedure TControllerTests.AGroupProjectThatNeedsLclStillBuilds;
+var
+  Group: string;
+begin
+  WriteGroupProject('gui', 'gui title', 'LCL');
+  Group := WriteSource('gui.lpg', '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectGroup FileVersion="2"><Targets>' +
+    '<Target FileName="gui' + PathDelim + 'gui.lpi"/>' +
+    '<Target FileName="lib' + PathDelim + 'minimal.lpk"/>' +
+    '</Targets></ProjectGroup></CONFIG>'#10);
+  ForceDirectories(SourcePath('lib'));
+  CopyTestFile(LpkFixturePath('minimal.lpk'),
+    SourcePath('lib' + PathDelim + 'minimal.lpk'));
+  AssertTrue('the group opens', FController.OpenGroup(Group));
+  FDialogs.Messages.Clear;
+  AssertTrue('a project that needs an installed package builds: ' +
+    FDialogs.Messages.Text, FController.Build);
+  AssertTrue('through lazbuild', Pos('gui.lpi', LastLazBuildArguments) > 0);
+end;
+
+procedure TControllerTests.OpeningAGroupMemberActivatesIt;
+var
+  Tool: string;
+begin
+  WriteGroup;
+  Tool := SourcePath('tool' + PathDelim + 'tool.lpi');
+  AssertTrue('a member opens', FController.OpenProject(Tool));
+  AssertTrue('it becomes active', SameFileName(Tool, FController.ActiveProjectPath));
+  AssertTrue('and startup', SameFileName(Tool, FController.StartupProjectPath));
+  AssertEquals('no project is loaded twice or lost', 2,
+    FController.Graph.ProjectCount);
+  AssertEquals('the first member still loads', '',
+    FController.GroupTargetProblem(SourcePath('app' + PathDelim + 'app.lpi')));
+  AssertTrue('and can still be activated',
+    FController.SetActiveProject(SourcePath('app' + PathDelim + 'app.lpi')));
+end;
+
+procedure TControllerTests.ReopeningAGroupAddsNothing;
+var
+  Group: string;
+begin
+  Group := WriteGroup;
+  AssertTrue('the group opens again', FController.OpenGroup(Group));
+  AssertEquals('one group', 1, FController.Graph.GroupCount);
+  AssertEquals('two projects', 2, FController.Graph.ProjectCount);
+  AssertEquals('one package', 1, FController.Graph.PackageCount);
+end;
+
+procedure TControllerTests.AReopenedGroupRetriesAMissingTarget;
+var
+  Group: string;
+begin
+  Group := WriteGroup;
+  AssertTrue('the target is missing at first',
+    FController.GroupTargetProblem(SourcePath('gone.lpi')) <> '');
+  WriteBytes(SourcePath('gone.lpi'), '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectOptions><General><Title Value="back"/></General>' +
+    '</ProjectOptions></CONFIG>'#10);
+  AssertTrue('the group opens again', FController.OpenGroup(Group));
+  AssertEquals('the target that came back has no problem', '',
+    FController.GroupTargetProblem(SourcePath('gone.lpi')));
+  AssertEquals('and loads', 3, FController.Graph.ProjectCount);
+end;
+
+procedure TControllerTests.OpeningAPackageTwiceAddsItOnce;
+begin
+  AssertTrue('the package opens',
+    FController.OpenPackage(LpkFixturePath('minimal.lpk')));
+  AssertTrue('and opens again',
+    FController.OpenPackage(LpkFixturePath('minimal.lpk')));
+  AssertEquals('the graph holds it once', 1, FController.Graph.PackageCount);
+end;
+
+procedure TControllerTests.BuildAllCountsTheStepsItStarts;
+var
+  Before: QWord;
+begin
+  WriteGroup;
+  Before := FController.BuildStepsStarted;
+  AssertTrue('Build All starts', FController.BuildAll);
+  AssertEquals('its first step counts', Before + 1,
+    FController.BuildStepsStarted);
+  FinishLastBuild(0);
+  FController.Poll;
+  AssertEquals('so does the second, started on the poll tick', Before + 2,
+    FController.BuildStepsStarted);
+end;
+
+procedure TControllerTests.ABuildOfAnotherProjectCarriesItsContext;
+var
+  Tool: string;
+begin
+  WriteGroup;
+  Tool := SourcePath('tool' + PathDelim + 'tool.lpi');
+  AssertTrue('the tool builds', FController.BuildProject(Tool, biBuild));
+  AssertTrue('while it builds, the build context is the tool''s: ' +
+    FController.ActiveBuildContext.ProjectPath,
+    SameFileName(Tool, FController.ActiveBuildContext.ProjectPath));
+  FinishLastBuild(0);
+  AssertTrue('afterwards it is the active project''s again',
+    SameFileName(SourcePath('app' + PathDelim + 'app.lpi'),
+    FController.ActiveBuildContext.ProjectPath));
+end;
+
+procedure TControllerTests.AnalysisFollowsTheProjectThatOwnsTheDocument;
+var
+  Index: Integer;
+  SeenTool: Boolean;
+begin
+  WriteGroup;
+  AssertTrue('a unit of the tool opens',
+    FController.OpenFile(SourcePath('tool' + PathDelim + 'tool.lpr')));
+  FController.Poll;
+  FController.Poll;
+  SeenTool := False;
+  for Index := 0 to High(FProcesses.LastRunner.Spec.Arguments) do
+    if Pos('--project=', FProcesses.LastRunner.Spec.Arguments[Index]) = 1 then
+      SeenTool := Pos('tool.lpi', FProcesses.LastRunner.Spec.Arguments[Index]) > 0;
+  AssertTrue('the worker analyses the tool, which owns the unit, though the app is active',
+    SeenTool);
+  AssertTrue('the app stays active',
+    SameFileName(SourcePath('app' + PathDelim + 'app.lpi'),
+    FController.ActiveProjectPath));
+end;
+
 procedure TControllerTests.OpenGroupListsItsTargetsInTheGraph;
 begin
   AssertTrue('the group fixture must open',
@@ -3621,9 +4026,13 @@ begin
     '    </Units>'#13#10 +
     '  </ProjectOptions>'#13#10 +
     '</CONFIG>'#13#10);
-  AssertTrue('the project must open', FController.OpenProject(ProjectPath));
-  AssertTrue('a workspace package must open',
-    FController.OpenPackage(LpkFixturePath('minimal.lpk')));
+  WriteSource('needs.lpg', '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectGroup FileVersion="2"><Targets>' +
+    '<Target FileName="needs_missing.lpi"/>' +
+    '<Target FileName="MissingPkg.lpk"/>' +
+    '</Targets></ProjectGroup></CONFIG>'#10);
+  AssertTrue('the group naming the package must open',
+    FController.OpenGroup(SourcePath('needs.lpg')));
   AssertTrue('its unit must open', FController.OpenFile(UnitPath));
   FEditorSurface.SimulateUserEdit(
     UnicodeString('unit plain;'#13#10'end.'#13#10'// edited'#13#10));

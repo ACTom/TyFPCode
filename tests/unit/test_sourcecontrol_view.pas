@@ -13,29 +13,11 @@ uses
   tyfpcode.vcs.snapshot, tyfpcode.vcs.gitprovider, tyfpcode.vcs.merge,
   tyfpcode.vcs.registry, tyfpcode.vcs.snapshotrefresh,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.mergeview,
-  tyfpcode.ui.projectview,
-  test_controller, test_support;
+  tyfpcode.ui.projectview, tyfpcode.core.treesurface,
+  test_controller, test_support, test_tree_support;
 
 type
   TTyIntegerArray = array of Integer;
-
-  TFakeSourceControlSurface = class(TInterfacedObject,
-    ITySourceControlSurface)
-  private
-    FBeginCount: Integer;
-    FEndCount: Integer;
-    FRows: TStringList;
-  public
-    constructor Create;
-    destructor Destroy; override;
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-    property BeginCount: Integer read FBeginCount;
-    property EndCount: Integer read FEndCount;
-    property Rows: TStringList read FRows;
-  end;
 
   TFakeMergeSurface = class(TInterfacedObject, ITyMergeSurface)
   private
@@ -50,36 +32,21 @@ type
     property Rows: TStringList read FRows;
   end;
 
-  TFakeHealthSurface = class(TInterfacedObject, ITyProjectSurface)
-  private
-    FBeginCount: Integer;
-    FEndCount: Integer;
-    FRows: TStringList;
-  public
-    constructor Create;
-    destructor Destroy; override;
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-    property BeginCount: Integer read FBeginCount;
-    property EndCount: Integer read FEndCount;
-    property Rows: TStringList read FRows;
-  end;
-
   TSourceControlViewTests = class(TTestCase)
   private
     function InsertionHunk: TTyDiffHunk;
     function ReplacementHunk: TTyDiffHunk;
     function DemoSnapshot: TTyRepositorySnapshot;
+    function Rendered(ASnapshot: TTyRepositorySnapshot;
+      out AView: TTySourceControlView): TRecordingTreeSurface;
   published
-    procedure RenderGroupsStagedUnstagedAndUntracked;
-    procedure RenderNamesBranchAheadAndBehind;
+    procedure ChangesGroupByStagedUnstagedAndConflict;
+    procedure AnEmptyGroupIsLeftOut;
+    procedure AFileShowsItsStatusLetter;
+    procedure ANodeLeadsToItsPathAndSide;
     procedure RenderOfNoRepositorySaysSo;
+    procedure ACleanRepositorySaysSo;
     procedure LineSelectionAllowsOnlyAdditiveHunks;
-    procedure RenderMarksReplacementHunksAsHunkOnly;
-    procedure RenderNamesADetachedHead;
-    procedure RowsAreReadableWithoutASurface;
   end;
 
   TMergeViewTests = class(TTestCase)
@@ -98,9 +65,10 @@ type
   private
     function DemoProject: TTyProject;
     function MissingSourceFinding: TTyPackageHealthFindings;
+    function DemoFacts: TTyProjectGroupFacts;
   published
     procedure HealthRowsNameThePackageAndItsRepair;
-    procedure HealthRowsReportACleanGraph;
+    procedure ACleanGraphAddsNoHealthSection;
     procedure HealthRenderBracketsASingleUpdate;
   end;
 
@@ -154,38 +122,6 @@ type
 
 implementation
 
-constructor TFakeSourceControlSurface.Create;
-begin
-  inherited Create;
-  FRows := TStringList.Create;
-end;
-
-destructor TFakeSourceControlSurface.Destroy;
-begin
-  FRows.Free;
-  inherited Destroy;
-end;
-
-procedure TFakeSourceControlSurface.AppendRow(const AText: string);
-begin
-  FRows.Add(AText);
-end;
-
-procedure TFakeSourceControlSurface.BeginUpdate;
-begin
-  Inc(FBeginCount);
-end;
-
-procedure TFakeSourceControlSurface.Clear;
-begin
-  FRows.Clear;
-end;
-
-procedure TFakeSourceControlSurface.EndUpdate;
-begin
-  Inc(FEndCount);
-end;
-
 constructor TFakeMergeSurface.Create;
 begin
   inherited Create;
@@ -214,38 +150,6 @@ end;
 
 procedure TFakeMergeSurface.EndUpdate;
 begin
-end;
-
-constructor TFakeHealthSurface.Create;
-begin
-  inherited Create;
-  FRows := TStringList.Create;
-end;
-
-destructor TFakeHealthSurface.Destroy;
-begin
-  FRows.Free;
-  inherited Destroy;
-end;
-
-procedure TFakeHealthSurface.AppendRow(const AText: string);
-begin
-  FRows.Add(AText);
-end;
-
-procedure TFakeHealthSurface.BeginUpdate;
-begin
-  Inc(FBeginCount);
-end;
-
-procedure TFakeHealthSurface.Clear;
-begin
-  FRows.Clear;
-end;
-
-procedure TFakeHealthSurface.EndUpdate;
-begin
-  Inc(FEndCount);
 end;
 
 function MakeDiffLine(AKind: Char; const AText: string): TTyDiffLine;
@@ -311,60 +215,163 @@ begin
   SetLength(DiffFiles[0].Hunks, 2);
   DiffFiles[0].Hunks[0] := InsertionHunk;
   DiffFiles[0].Hunks[1] := ReplacementHunk;
+  SetLength(Paths, 5);
+  Paths[3] := Default(TTyPathState);
+  Paths[3].Path := 'src/both.pas';
+  Paths[3].IndexCode := 'A';
+  Paths[3].WorkTreeCode := 'M';
+  Paths[3].Staged := True;
+  Paths[3].Unstaged := True;
+  Paths[4] := Default(TTyPathState);
+  Paths[4].Path := 'clash.txt';
+  Paths[4].IndexCode := 'U';
+  Paths[4].WorkTreeCode := 'U';
+  Paths[4].Staged := True;
+  Paths[4].Unstaged := True;
   SetLength(EmptyStaged, 0);
-  SetLength(EmptyConflicts, 0);
+  SetLength(EmptyConflicts, 1);
+  EmptyConflicts[0].Path := 'clash.txt';
+  EmptyConflicts[0].IndexCode := 'U';
+  EmptyConflicts[0].WorkTreeCode := 'U';
   Result := TTyRepositorySnapshot.Create('D:\fake-repo', '', 'abc123',
     'main', False, 'idx-1', 'scan-1', Paths, DiffFiles, EmptyStaged, 2, 1,
     '', EmptyConflicts, Now);
 end;
 
-procedure TSourceControlViewTests.RenderGroupsStagedUnstagedAndUntracked;
+function TSourceControlViewTests.Rendered(ASnapshot: TTyRepositorySnapshot;
+  out AView: TTySourceControlView): TRecordingTreeSurface;
+begin
+  Result := TRecordingTreeSurface.Create;
+  AView := TTySourceControlView.Create(Result);
+  AView.Render(ASnapshot);
+end;
+
+procedure TSourceControlViewTests.ChangesGroupByStagedUnstagedAndConflict;
 var
   Snapshot: TTyRepositorySnapshot;
-  Surface: TFakeSourceControlSurface;
-  SurfaceRef: ITySourceControlSurface;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
   View: TTySourceControlView;
+  Groups: TTyTreeNodeIds;
 begin
   Snapshot := DemoSnapshot;
-  Surface := TFakeSourceControlSurface.Create;
+  Surface := Rendered(Snapshot, View);
   SurfaceRef := Surface;
-  View := TTySourceControlView.Create(SurfaceRef);
   try
-    View.Render(Snapshot);
-    AssertTrue('the staged section is shown',
-      Surface.Rows.IndexOf(SourceControlSectionStaged) >= 0);
-    AssertTrue('the staged path is listed',
-      Surface.Rows.IndexOf(SourceControlRowIndent + 'staged.txt') >= 0);
-    AssertTrue('the unstaged section is shown',
-      Surface.Rows.IndexOf(SourceControlSectionUnstaged) >= 0);
-    AssertTrue('the unstaged path is listed',
-      Surface.Rows.IndexOf(SourceControlRowIndent + 'edited.txt') >= 0);
-    AssertTrue('the untracked section is shown',
-      Surface.Rows.IndexOf(SourceControlSectionUntracked) >= 0);
-    AssertTrue('the untracked path is listed',
-      Surface.Rows.IndexOf(SourceControlRowIndent + 'new.txt') >= 0);
+    Groups := Surface.ChildrenOf(TyNoTreeNode);
+    AssertEquals('three groups', 3, Length(Groups));
+    AssertEquals('staged first', SourceControlGroupStaged,
+      Surface.TextOf(Groups[0]));
+    AssertEquals('then changes', SourceControlGroupChanges,
+      Surface.TextOf(Groups[1]));
+    AssertEquals('then merge changes', SourceControlGroupMerge,
+      Surface.TextOf(Groups[2]));
+    AssertTrue('groups are expanded', Surface.ExpandedOf(Groups[0]));
+    AssertEquals('staged holds staged.txt and src/both.pas', 2,
+      Length(Surface.ChildrenOf(Groups[0])));
+    AssertEquals('changes hold edited, new and both', 3,
+      Length(Surface.ChildrenOf(Groups[1])));
+    AssertEquals('merge changes hold the conflict alone', 1,
+      Length(Surface.ChildrenOf(Groups[2])));
+    AssertTrue('the conflict is named there',
+      Pos('clash.txt', Surface.TextOf(Surface.ChildrenOf(Groups[2])[0])) = 1);
   finally
     View.Free;
     Snapshot.Free;
   end;
 end;
 
-procedure TSourceControlViewTests.RenderNamesBranchAheadAndBehind;
+procedure TSourceControlViewTests.AnEmptyGroupIsLeftOut;
 var
   Snapshot: TTyRepositorySnapshot;
-  Surface: TFakeSourceControlSurface;
-  SurfaceRef: ITySourceControlSurface;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
   View: TTySourceControlView;
+  Paths: TTyPathStateArray;
+  Diffs: TTyDiffFileArray;
+  Conflicts: TTyConflictStageArray;
+begin
+  SetLength(Paths, 1);
+  Paths[0] := Default(TTyPathState);
+  Paths[0].Path := 'edited.txt';
+  Paths[0].IndexCode := ' ';
+  Paths[0].WorkTreeCode := 'M';
+  Paths[0].Unstaged := True;
+  Diffs := nil;
+  Conflicts := nil;
+  Snapshot := TTyRepositorySnapshot.Create('D:\fake-repo', '', 'abc123',
+    'main', False, 'idx-1', 'scan-1', Paths, Diffs, Diffs, 0, 0, '',
+    Conflicts, Now);
+  Surface := Rendered(Snapshot, View);
+  SurfaceRef := Surface;
+  try
+    AssertEquals('only the group with entries is shown', 1,
+      Length(Surface.ChildrenOf(TyNoTreeNode)));
+    AssertEquals('and it is Changes', SourceControlGroupChanges,
+      Surface.TextOf(Surface.ChildrenOf(TyNoTreeNode)[0]));
+  finally
+    View.Free;
+    Snapshot.Free;
+  end;
+end;
+
+procedure TSourceControlViewTests.AFileShowsItsStatusLetter;
+var
+  Snapshot: TTyRepositorySnapshot;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
+  View: TTySourceControlView;
+  Groups: TTyTreeNodeIds;
 begin
   Snapshot := DemoSnapshot;
-  Surface := TFakeSourceControlSurface.Create;
+  Surface := Rendered(Snapshot, View);
   SurfaceRef := Surface;
-  View := TTySourceControlView.Create(SurfaceRef);
   try
-    View.Render(Snapshot);
-    AssertEquals('the heading names the branch and its distance',
-      Format(SourceControlHeadingFormat, ['main', 2, 1]),
-      Surface.Rows[0]);
+    Groups := Surface.ChildrenOf(TyNoTreeNode);
+    AssertEquals('a staged file shows its index letter', 'staged.txt  M',
+      Surface.TextOf(Surface.ChildrenOf(Groups[0])[0]));
+    AssertEquals('a file in a folder names the folder', 'both.pas  src  A',
+      Surface.TextOf(Surface.ChildrenOf(Groups[0])[1]));
+    AssertEquals('an untracked file shows U', 'new.txt  U',
+      Surface.TextOf(Surface.ChildrenOf(Groups[1])[1]));
+    AssertEquals('a conflict shows C', 'clash.txt  C',
+      Surface.TextOf(Surface.ChildrenOf(Groups[2])[0]));
+    AssertTrue('an added file and a modified one look different',
+      Surface.IconOf(Surface.ChildrenOf(Groups[0])[0]) <>
+      Surface.IconOf(Surface.ChildrenOf(Groups[0])[1]));
+  finally
+    View.Free;
+    Snapshot.Free;
+  end;
+end;
+
+procedure TSourceControlViewTests.ANodeLeadsToItsPathAndSide;
+var
+  Snapshot: TTyRepositorySnapshot;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
+  View: TTySourceControlView;
+  Groups: TTyTreeNodeIds;
+  Path: string;
+  Staged: Boolean;
+begin
+  Snapshot := DemoSnapshot;
+  Surface := Rendered(Snapshot, View);
+  SurfaceRef := Surface;
+  try
+    Groups := Surface.ChildrenOf(TyNoTreeNode);
+    AssertTrue('a staged file leads to its path', View.TryPathForNode(
+      Surface.ChildrenOf(Groups[0])[1], Path, Staged));
+    AssertEquals('the repository path', 'src/both.pas', Path);
+    AssertTrue('on the staged side', Staged);
+    AssertTrue('the same file under Changes', View.TryPathForNode(
+      Surface.ChildrenOf(Groups[1])[2], Path, Staged));
+    AssertEquals('is the same path', 'src/both.pas', Path);
+    AssertFalse('on the unstaged side', Staged);
+    AssertFalse('a group leads nowhere', View.TryPathForNode(Groups[0],
+      Path, Staged));
+    AssertFalse('nor does no node', View.TryPathForNode(TyNoTreeNode,
+      Path, Staged));
   finally
     View.Free;
     Snapshot.Free;
@@ -373,21 +380,45 @@ end;
 
 procedure TSourceControlViewTests.RenderOfNoRepositorySaysSo;
 var
-  Surface: TFakeSourceControlSurface;
-  SurfaceRef: ITySourceControlSurface;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
   View: TTySourceControlView;
 begin
-  Surface := TFakeSourceControlSurface.Create;
+  Surface := Rendered(nil, View);
   SurfaceRef := Surface;
-  View := TTySourceControlView.Create(SurfaceRef);
   try
-    View.Render(nil);
-    AssertEquals('exactly one row explains the empty state', 1,
-      Surface.Rows.Count);
-    AssertEquals('the empty state names itself',
-      SourceControlHeadingEmpty, Surface.Rows[0]);
+    AssertEquals('one node explains', 1, Surface.Count);
+    AssertEquals('there is no repository', SourceControlHeadingEmpty,
+      Surface.TextOf(0));
   finally
     View.Free;
+  end;
+end;
+
+procedure TSourceControlViewTests.ACleanRepositorySaysSo;
+var
+  Snapshot: TTyRepositorySnapshot;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
+  View: TTySourceControlView;
+  Paths: TTyPathStateArray;
+  Diffs: TTyDiffFileArray;
+  Conflicts: TTyConflictStageArray;
+begin
+  Paths := nil;
+  Diffs := nil;
+  Conflicts := nil;
+  Snapshot := TTyRepositorySnapshot.Create('D:\fake-repo', '', 'abc123',
+    'main', False, 'idx-1', 'scan-1', Paths, Diffs, Diffs, 0, 0, '',
+    Conflicts, Now);
+  Surface := Rendered(Snapshot, View);
+  SurfaceRef := Surface;
+  try
+    AssertEquals('one node explains', 1, Surface.Count);
+    AssertEquals('nothing changed', SourceControlNoChanges, Surface.TextOf(0));
+  finally
+    View.Free;
+    Snapshot.Free;
   end;
 end;
 
@@ -397,92 +428,6 @@ begin
     TTySourceControlView.LineSelectionAllowed(InsertionHunk));
   AssertFalse('a replacement hunk stages as a hunk only',
     TTySourceControlView.LineSelectionAllowed(ReplacementHunk));
-end;
-
-procedure TSourceControlViewTests.RenderMarksReplacementHunksAsHunkOnly;
-var
-  Found: Boolean;
-  Index: Integer;
-  Snapshot: TTyRepositorySnapshot;
-  Surface: TFakeSourceControlSurface;
-  SurfaceRef: ITySourceControlSurface;
-  View: TTySourceControlView;
-begin
-  Snapshot := DemoSnapshot;
-  Surface := TFakeSourceControlSurface.Create;
-  SurfaceRef := Surface;
-  View := TTySourceControlView.Create(SurfaceRef);
-  try
-    View.Render(Snapshot);
-    Found := False;
-    for Index := 0 to Surface.Rows.Count - 1 do
-      if (Pos('hunk 1', Surface.Rows[Index]) > 0) and
-        (Pos(SourceControlHunkOnlySuffix, Surface.Rows[Index]) > 0) then
-        Found := True;
-    AssertTrue('the replacement hunk is marked as hunk only', Found);
-    Found := False;
-    for Index := 0 to Surface.Rows.Count - 1 do
-      if (Pos('hunk 0', Surface.Rows[Index]) > 0) and
-        (Pos(SourceControlLinesSelectableSuffix,
-          Surface.Rows[Index]) > 0) then
-        Found := True;
-    AssertTrue('the insertion hunk stays line selectable', Found);
-  finally
-    View.Free;
-    Snapshot.Free;
-  end;
-end;
-
-procedure TSourceControlViewTests.RenderNamesADetachedHead;
-var
-  EmptyConflicts: TTyConflictStageArray;
-  EmptyDiffs: TTyDiffFileArray;
-  EmptyPaths: TTyPathStateArray;
-  Snapshot: TTyRepositorySnapshot;
-  Surface: TFakeSourceControlSurface;
-  SurfaceRef: ITySourceControlSurface;
-  View: TTySourceControlView;
-begin
-  SetLength(EmptyPaths, 0);
-  SetLength(EmptyDiffs, 0);
-  SetLength(EmptyConflicts, 0);
-  Snapshot := TTyRepositorySnapshot.Create('D:\fake-repo', '', 'abc123',
-    '', True, 'idx-1', 'scan-1', EmptyPaths, EmptyDiffs, EmptyDiffs, 0, 3,
-    '', EmptyConflicts, Now);
-  Surface := TFakeSourceControlSurface.Create;
-  SurfaceRef := Surface;
-  View := TTySourceControlView.Create(SurfaceRef);
-  try
-    View.Render(Snapshot);
-    AssertEquals('a detached head names its distance',
-      Format(SourceControlHeadingDetachedFormat, [0, 3]),
-      Surface.Rows[0]);
-  finally
-    View.Free;
-    Snapshot.Free;
-  end;
-end;
-
-procedure TSourceControlViewTests.RowsAreReadableWithoutASurface;
-var
-  Snapshot: TTyRepositorySnapshot;
-  Surface: TFakeSourceControlSurface;
-  SurfaceRef: ITySourceControlSurface;
-  View: TTySourceControlView;
-begin
-  Snapshot := DemoSnapshot;
-  Surface := TFakeSourceControlSurface.Create;
-  SurfaceRef := Surface;
-  View := TTySourceControlView.Create(SurfaceRef);
-  try
-    View.Render(Snapshot);
-    AssertEquals('the view keeps what it rendered', Surface.Rows.Count,
-      View.RowCount);
-    AssertEquals('row zero matches the surface', Surface.Rows[0], View[0]);
-  finally
-    View.Free;
-    Snapshot.Free;
-  end;
 end;
 
 function TMergeViewTests.DemoSnapshot: TTyRepositorySnapshot;
@@ -648,85 +593,87 @@ begin
   Result := Findings;
 end;
 
+function TProjectHealthRowsTests.DemoFacts: TTyProjectGroupFacts;
+begin
+  Result := Default(TTyProjectGroupFacts);
+  SetLength(Result.Targets, 1);
+  Result.Targets[0].Path := 'D:\work\demo\demo.lpi';
+end;
+
 procedure TProjectHealthRowsTests.HealthRowsNameThePackageAndItsRepair;
 var
   Graph: TTyWorkspaceGraph;
-  Project: TTyProject;
-  Surface: TFakeHealthSurface;
-  SurfaceRef: ITyProjectSurface;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
   View: TTyProjectView;
+  Section: TTyTreeNodeId;
+  Row: string;
 begin
-  Project := DemoProject;
   Graph := TTyWorkspaceGraph.Create;
-  Surface := TFakeHealthSurface.Create;
+  Graph.AddProject(DemoProject);
+  Surface := TRecordingTreeSurface.Create;
   SurfaceRef := Surface;
   View := TTyProjectView.Create(SurfaceRef);
   try
-    View.RenderWorkspaceWithHealth(Project, Graph,
-      MissingSourceFinding);
-    AssertTrue('the health section is shown',
-      Surface.Rows.IndexOf(ProjectHealthSection) >= 0);
-    AssertTrue('the finding names its package',
-      Pos('Alpha', Surface.Rows[Surface.Rows.Count - 1]) > 0);
+    View.Render(DemoFacts, Graph, MissingSourceFinding, nil);
+    Section := Surface.FindText(ProjectHealthSection);
+    AssertTrue('the health section is shown', Section <> TyNoTreeNode);
+    Row := Surface.TextOf(Surface.ChildrenOf(Section)[0]);
+    AssertTrue('the finding names its package', Pos('Alpha', Row) > 0);
     AssertTrue('the finding links its repair action',
-      Pos('Restore the file', Surface.Rows[Surface.Rows.Count - 1]) > 0);
+      Pos('Restore the file', Row) > 0);
+    AssertEquals('with a warning', 'triangle-alert',
+      Surface.IconOf(Surface.ChildrenOf(Section)[0]));
   finally
     View.Free;
     Graph.Free;
-    Project.Free;
   end;
 end;
 
-procedure TProjectHealthRowsTests.HealthRowsReportACleanGraph;
+procedure TProjectHealthRowsTests.ACleanGraphAddsNoHealthSection;
 var
-  Findings: TTyPackageHealthFindings;
   Graph: TTyWorkspaceGraph;
-  Project: TTyProject;
-  Surface: TFakeHealthSurface;
-  SurfaceRef: ITyProjectSurface;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
   View: TTyProjectView;
 begin
-  SetLength(Findings, 0);
-  Project := DemoProject;
   Graph := TTyWorkspaceGraph.Create;
-  Surface := TFakeHealthSurface.Create;
+  Graph.AddProject(DemoProject);
+  Surface := TRecordingTreeSurface.Create;
   SurfaceRef := Surface;
   View := TTyProjectView.Create(SurfaceRef);
   try
-    View.RenderWorkspaceWithHealth(Project, Graph, Findings);
-    AssertTrue('a clean graph says so',
-      Surface.Rows.IndexOf(ProjectHealthCleanRow) >= 0);
+    View.Render(DemoFacts, Graph, nil, nil);
+    AssertEquals('a clean graph adds no section', TyNoTreeNode,
+      Surface.FindText(ProjectHealthSection));
+    AssertEquals('only the group is at the root', 1,
+      Length(Surface.ChildrenOf(TyNoTreeNode)));
   finally
     View.Free;
     Graph.Free;
-    Project.Free;
   end;
 end;
 
 procedure TProjectHealthRowsTests.HealthRenderBracketsASingleUpdate;
 var
   Graph: TTyWorkspaceGraph;
-  Project: TTyProject;
-  Surface: TFakeHealthSurface;
-  SurfaceRef: ITyProjectSurface;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
   View: TTyProjectView;
 begin
-  Project := DemoProject;
   Graph := TTyWorkspaceGraph.Create;
-  Surface := TFakeHealthSurface.Create;
+  Graph.AddProject(DemoProject);
+  Surface := TRecordingTreeSurface.Create;
   SurfaceRef := Surface;
   View := TTyProjectView.Create(SurfaceRef);
   try
-    View.RenderWorkspaceWithHealth(Project, Graph,
-      MissingSourceFinding);
-    AssertEquals('one logical render begins a single update', 1,
-      Surface.BeginCount);
-    AssertEquals('one logical render ends a single update', 1,
-      Surface.EndCount);
+    View.Render(DemoFacts, Graph, MissingSourceFinding, nil);
+    AssertEquals('one logical render is a single update', 1,
+      Surface.UpdateCount);
+    AssertEquals('and it is closed', 0, Surface.UpdateDepth);
   finally
     View.Free;
     Graph.Free;
-    Project.Free;
   end;
 end;
 
@@ -1072,8 +1019,8 @@ var
   FileIndex, HunkIndex, LineIndex: Integer;
   LineIndexes: array of Integer;
   Snapshot: TTyRepositorySnapshot;
-  Surface: TFakeSourceControlSurface;
-  SurfaceRef: ITySourceControlSurface;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
   View: TTySourceControlView;
 begin
   WriteTestFile(NotesFileName,
@@ -1088,7 +1035,7 @@ begin
   AssertTrue('the replacement hunk is found', HunkIndex >= 0);
   SetLength(LineIndexes, 1);
   LineIndexes[0] := LineIndex;
-  Surface := TFakeSourceControlSurface.Create;
+  Surface := TRecordingTreeSurface.Create;
   SurfaceRef := Surface;
   View := TTySourceControlView.Create(SurfaceRef);
   try
@@ -1110,8 +1057,8 @@ var
   LineIndexes: array of Integer;
   Snapshot: TTyRepositorySnapshot;
   Staged: TTyRepositorySnapshot;
-  Surface: TFakeSourceControlSurface;
-  SurfaceRef: ITySourceControlSurface;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
   View: TTySourceControlView;
 begin
   WriteTestFile(NotesFileName,
@@ -1129,7 +1076,7 @@ begin
     Snapshot.DiffFiles[0].Hunks[HunkIndex]);
   AssertEquals('both inserted lines are selected', 2,
     Length(LineIndexes));
-  Surface := TFakeSourceControlSurface.Create;
+  Surface := TRecordingTreeSurface.Create;
   SurfaceRef := Surface;
   View := TTySourceControlView.Create(SurfaceRef);
   try

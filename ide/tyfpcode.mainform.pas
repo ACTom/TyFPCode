@@ -10,7 +10,7 @@ uses
   tyControls.Form, tyControls.Panel, tyControls.Button, tyControls.GlyphButtons,
   tyControls.Menu, tyControls.Edit, tyControls.ComboBox, tyControls.ListBox,
   tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
-  tyControls.ToolWindows, tyControls.ToolWindows.Manager,
+  tyControls.ToolWindows, tyControls.ToolWindows.Manager, tyControls.TreeView,
   tyControls.Icons.Lucide, tyControls.PageControl, tyControls.TabSheet,
   ATSynEdit, ATSynEdit_Carets, ATStringProc,
   tyfpcode.app.controller, tyfpcode.lang.protocol, tyfpcode.app.recovery,
@@ -44,7 +44,10 @@ uses
   tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
   tyfpcode.ui.helpview,
-  tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.projectview,
+  tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
+  tyfpcode.ui.problemsframe, tyfpcode.ui.problemsview, tyfpcode.core.treesurface,
+  tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
+  tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
   tyfpcode.ui.renameview, tyfpcode.ui.searchview,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
@@ -133,26 +136,20 @@ type
     FProblems: TTyProblemsProjection;
     FQuickFixes: TTyProblemQuickFixRegistry;
     FProblemsFilter: TCompilerDiagnosticSeverities;
-    FProblemsFilterCombo: TTyComboBox;
     FProblemsProjectOnly: Boolean;
-    FProblemsScopeCombo: TTyComboBox;
     FProblemsBuildContextOnly: Boolean;
-    FProblemsContextCombo: TTyComboBox;
     FProblemsProducerOnly: Boolean;
     FProblemsProducerName: string;
-    FProblemsProducerCombo: TTyComboBox;
     FProblemsLifecycleOnly: Boolean;
     FProblemsLifecycleName: string;
-    FProblemsLifecycleCombo: TTyComboBox;
-    FProblemsHeader: TTyPanel;
-    FProblemsMemo: TTyMemo;
+    FProblemsFrame: TTyProblemsFrame;
     FMultilineAccumulator: TBoundedMultilineMatcher;
     FMultilinePattern: string;
     FMultilineBound: Integer;
     FProblemsBuiltRows: Integer;
-    FProblemsMemoSignature: string;
+    FProblemsSignature: string;
     FOutputSplitter: TTySplitter;
-    FProjectMemo: TTyMemo;
+    FProjectsFrame: TTyProjectsFrame;
     FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
     FWorkspaceBar: TTyPanel;
@@ -175,14 +172,15 @@ type
     FRenameMemo: TTyMemo;
     FRenameRevision: QWord;
     FRenameView: TTyRenameView;
-    FSearchBar: TTyPanel;
-    FSearchButton: TTyButton;
-    FSearchEdit: TTyEdit;
-    FSearchMemo: TTyMemo;
+    FSearchFrame: TTySearchFrame;
     FSearchView: TTySearchView;
     FLastSearchReport: TTyWorkspaceSearchReport;
     FOutlineFrame: TTyOutlineFrame;
+    FFilesFrame: TTyExplorerFrame;
+    FFilesFolder: string;
+    FSeenBuildSteps: QWord;
     FOutlineView: TTyOutlineView;
+    FOutlineKey: string;
     FCompletionDismiss: Boolean;
     FCompletionHost: TTyPanel;
     FCompletionList: TTyListBox;
@@ -219,7 +217,7 @@ type
     FTasksStopButton: TTyButton;
     FTasksView: TTyTasksView;
     FTasksKey: string;
-    FSourceControlMemo: TTyMemo;
+    FSourceControlFrame: TTySourceControlFrame;
     FSourceControlView: TTySourceControlView;
     FSourceSnapshot: TTyRepositorySnapshot;
     FSourceKey: string;
@@ -359,6 +357,7 @@ type
     FToolImages: TTyLucideImageList;
     FProjectWin: TTyToolWindow;
     FOutlineWin: TTyToolWindow;
+    FFilesWin: TTyToolWindow;
     FSearchWin: TTyToolWindow;
     FRenameWin: TTyToolWindow;
     FOutputWin: TTyToolWindow;
@@ -416,8 +415,26 @@ type
     procedure AfterPackageOpened(const APath: string);
     procedure RefreshProjectExplorer;
     procedure RefreshOutline;
-    procedure HandleOutlineActivate(Sender: TObject);
-    procedure HandleProjectActivate(Sender: TObject);
+    procedure RefreshFilesFolder;
+    procedure HandleFilesOpen(Sender: TObject; const APath: string);
+    procedure HandleFilesRefreshClick(Sender: TObject);
+    procedure RevealSideWindow(AWindow: TTyToolWindow; AFocus: TWinControl);
+    procedure HandleOutlineActivate(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure HandleProjectNodeOpen(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure HandleProjectsActivate(Sender: TObject);
+    procedure HandleProjectsStartup(Sender: TObject);
+    procedure HandleProjectsCompile(Sender: TObject);
+    procedure HandleProjectsBuild(Sender: TObject);
+    procedure HandleProjectsOpen(Sender: TObject);
+    procedure HandleProjectsBuildAll(Sender: TObject);
+    procedure HandleProjectsCollapseAll(Sender: TObject);
+    procedure NoteBuildStarted;
+    function ProjectFacts: TTyProjectGroupFacts;
+    function GraphProject(const APath: string): TTyProject;
+    procedure OpenProjectNodePath(AKind: TTyProjectNodeKind;
+      const APath: string);
     procedure HandleCompletionKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
     procedure HandleCodeEditorKey(Sender: TObject; var Key: Word;
@@ -432,7 +449,9 @@ type
     procedure HandleDefinitionClick(Sender: TObject);
     procedure HandleReferencesClick(Sender: TObject);
     procedure HandleSearchClick(Sender: TObject);
-    procedure HandleSearchActivate(Sender: TObject);
+    procedure HandleSearchActivate(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure RevealSearch;
     procedure HandleRenamePreviewClick(Sender: TObject);
     procedure HandleCommitRenameClick(Sender: TObject);
     procedure HandleCancelRenameClick(Sender: TObject);
@@ -482,12 +501,12 @@ type
     procedure RefreshRecovery;
     procedure HandleOpenClick(Sender: TObject);
     procedure HandleOutputActivate(Sender: TObject);
-    procedure HandleProblemsActivate(Sender: TObject);
+    procedure ActivateProblemsRow(ARow: Integer);
+    procedure HandleProblemsNodeActivate(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure HandleProblemsExpand(ANode: TTyTreeNodeId; AExpanded: Boolean);
     procedure HandleProblemsFilterChange(Sender: TObject);
-    procedure HandleProblemsScopeChange(Sender: TObject);
-    procedure HandleProblemsContextChange(Sender: TObject);
-    procedure HandleProblemsProducerChange(Sender: TObject);
-    procedure HandleProblemsLifecycleChange(Sender: TObject);
+    function ProblemsFilterNow: TTyProblemsFilter;
     function ProblemsScopeActive: Boolean;
     function ProblemsBuildContextActive: Boolean;
     function ProblemsProducerActive: Boolean;
@@ -570,6 +589,13 @@ type
     procedure HandleExportCommitClick(Sender: TObject);
     procedure RefreshTasks;
     procedure RefreshSourceControl;
+    function CurrentSourceSnapshot: TTyRepositorySnapshot;
+    procedure RequestSourceRefresh;
+    procedure HandleSourceControlOpen(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure HandleSourceControlStage(Sender: TObject);
+    procedure HandleSourceControlUnstage(Sender: TObject);
+    procedure HandleSourceControlCommit(Sender: TObject);
     procedure RefreshMerge;
     function TemplateRevisionKey: string;
     function HelpRevisionKey: string;
@@ -904,7 +930,8 @@ implementation
 
 uses
   SysUtils, Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyfpcode.core.lexer,
-  tyfpcode.core.discovery, tyfpcode.core.packagehealth,
+  tyfpcode.core.discovery, tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
+  tyfpcode.build.directfpc,
   tyfpcode.core.toolchain,
   tyfpcode.core.version,
   tyfpcode.create.plan,
@@ -924,6 +951,11 @@ resourcestring
   ToastBuildSucceeded = 'Build succeeded';
   ToastRunCancelled = 'Run cancelled';
   ToastRunFinished = 'Run finished';
+  FilesWindowCaption = 'Explorer';
+  ProjectsWindowCaption = 'Projects';
+  ProjectsBuildAllHint = 'Build All';
+  ProjectsCollapseAllHint = 'Collapse All';
+  FilesRefreshHint = 'Refresh Explorer';
   ViewWelcomeCaption = 'Welcome';
   ModuleViewLfmCaption = 'LFM';
   TabMenuCloseOthersCaption = 'Close Others';
@@ -1334,9 +1366,7 @@ begin
   FStartCenterView := nil;
   FRecoveryView.Free;
   FRecoveryView := nil;
-  FProjectView.Free;
   FProjectView := nil;
-  FSearchView.Free;
   FSearchView := nil;
   FRenameView.Free;
   FRenameView := nil;
@@ -1357,7 +1387,6 @@ begin
   FTerminalView := nil;
   FTasksView.Free;
   FTasksView := nil;
-  FSourceControlView.Free;
   FSourceControlView := nil;
   FSourceRefresh.Free;
   FSourceRefresh := nil;
@@ -1666,9 +1695,6 @@ begin
   if Assigned(FBottomBar) and Assigned(FTasksWin) then
     if (FLayout.ActivePage = LayoutPageTasks) and not BottomHidden then
       FBottomBar.ActiveWindow := FTasksWin;
-  if Assigned(FBottomBar) and Assigned(FSourceControlWin) then
-    if (FLayout.ActivePage = LayoutPageSourceControl) and not BottomHidden then
-      FBottomBar.ActiveWindow := FSourceControlWin;
   if Assigned(FBottomBar) and Assigned(FMergeWin) then
     if (FLayout.ActivePage = LayoutPageMerge) and not BottomHidden then
       FBottomBar.ActiveWindow := FMergeWin;
@@ -1701,8 +1727,6 @@ begin
     Exit(FTerminalWin);
   if APageId = LayoutPageTasks then
     Exit(FTasksWin);
-  if APageId = LayoutPageSourceControl then
-    Exit(FSourceControlWin);
   if APageId = LayoutPageMerge then
     Exit(FMergeWin);
   if APageId = LayoutPageDeploy then
@@ -1743,8 +1767,6 @@ begin
     Exit(LayoutPageTerminal);
   if AWindow = FTasksWin then
     Exit(LayoutPageTasks);
-  if AWindow = FSourceControlWin then
-    Exit(LayoutPageSourceControl);
   if AWindow = FMergeWin then
     Exit(LayoutPageMerge);
   if AWindow = FDeployWin then
@@ -1803,6 +1825,9 @@ end;
 procedure TMainForm.FormCreate(Sender: TObject);
 var
   ActionsHost: TTyCustomToolWindowActions;
+  FilesRefreshButton: TTySpeedButton;
+  ProjectsBuildAllButton: TTySpeedButton;
+  ProjectsCollapseButton: TTySpeedButton;
   EditorView: TTyEditorView;
   TerminalIndex: Integer;
   TerminalProfile: TTyShellProfile;
@@ -1834,79 +1859,13 @@ begin
   FOutputMemo.ScrollBars := ssAutoBoth;
   FOutputMemo.OnDblClick := @HandleOutputActivate;
 
-  FProblemsHeader := TTyPanel.Create(Self);
-  FProblemsHeader.Parent := Surface;
-  FProblemsHeader.Align := alTop;
-  FProblemsHeader.Height := 28;
-  FProblemsHeader.Caption := '';
-  FProblemsHeader.Alignment := taLeftJustify;
-
-  FProblemsFilterCombo := TTyComboBox.Create(Self);
-  FProblemsFilterCombo.Name := 'ProblemsFilterCombo';
-  FProblemsFilterCombo.Parent := FProblemsHeader;
-  FProblemsFilterCombo.Align := alRight;
-  FProblemsFilterCombo.Width := 120;
-  FProblemsFilterCombo.Style := csDropDownList;
-  FProblemsFilterCombo.Items.Add('All');
-  FProblemsFilterCombo.Items.Add('Errors');
-  FProblemsFilterCombo.Items.Add('Warnings');
-  FProblemsFilterCombo.ItemIndex := 0;
-  FProblemsFilterCombo.OnChange := @HandleProblemsFilterChange;
-
-  FProblemsScopeCombo := TTyComboBox.Create(Self);
-  FProblemsScopeCombo.Name := 'ProblemsScopeCombo';
-  FProblemsScopeCombo.Parent := FProblemsHeader;
-  FProblemsScopeCombo.Align := alRight;
-  FProblemsScopeCombo.Width := 120;
-  FProblemsScopeCombo.Style := csDropDownList;
-  FProblemsScopeCombo.Items.Add('All files');
-  FProblemsScopeCombo.Items.Add('Project files');
-  FProblemsScopeCombo.ItemIndex := 0;
-  FProblemsScopeCombo.OnChange := @HandleProblemsScopeChange;
-
-  FProblemsContextCombo := TTyComboBox.Create(Self);
-  FProblemsContextCombo.Name := 'ProblemsContextCombo';
-  FProblemsContextCombo.Parent := FProblemsHeader;
-  FProblemsContextCombo.Align := alRight;
-  FProblemsContextCombo.Width := 120;
-  FProblemsContextCombo.Style := csDropDownList;
-  FProblemsContextCombo.Items.Add('All contexts');
-  FProblemsContextCombo.Items.Add('Current context');
-  FProblemsContextCombo.ItemIndex := 0;
-  FProblemsContextCombo.OnChange := @HandleProblemsContextChange;
-
-  FProblemsProducerCombo := TTyComboBox.Create(Self);
-  FProblemsProducerCombo.Name := 'ProblemsProducerCombo';
-  FProblemsProducerCombo.Parent := FProblemsHeader;
-  FProblemsProducerCombo.Align := alRight;
-  FProblemsProducerCombo.Width := 120;
-  FProblemsProducerCombo.Style := csDropDownList;
-  FProblemsProducerCombo.Items.Add('All producers');
-  FProblemsProducerCombo.Items.Add('FPC');
-  FProblemsProducerCombo.ItemIndex := 0;
-  FProblemsProducerCombo.OnChange := @HandleProblemsProducerChange;
-
-  FProblemsLifecycleCombo := TTyComboBox.Create(Self);
-  FProblemsLifecycleCombo.Name := 'ProblemsLifecycleCombo';
-  FProblemsLifecycleCombo.Parent := FProblemsHeader;
-  FProblemsLifecycleCombo.Align := alRight;
-  FProblemsLifecycleCombo.Width := 120;
-  FProblemsLifecycleCombo.Style := csDropDownList;
-  FProblemsLifecycleCombo.Items.Add('All lifetimes');
-  FProblemsLifecycleCombo.Items.Add('Build');
-  FProblemsLifecycleCombo.ItemIndex := 0;
-  FProblemsLifecycleCombo.OnChange := @HandleProblemsLifecycleChange;
-
-  FProblemsMemo := TTyMemo.Create(Self);
-  FProblemsMemo.Name := 'ProblemsMemo';
-  FProblemsMemo.Parent := Surface;
-  FProblemsMemo.Align := alClient;
-  FProblemsMemo.Font.Name := 'Consolas';
-  FProblemsMemo.Font.Size := 10;
-  FProblemsMemo.ReadOnly := True;
-  FProblemsMemo.WordWrap := False;
-  FProblemsMemo.ScrollBars := ssAutoBoth;
-  FProblemsMemo.OnDblClick := @HandleProblemsActivate;
+  FProblemsFrame := TTyProblemsFrame.Create(Self);
+  FProblemsFrame.Name := 'ProblemsFrame';
+  FProblemsFrame.Parent := Surface;
+  FProblemsFrame.Align := alClient;
+  FProblemsFrame.ProblemsTree.OnNodeDblClick := @HandleProblemsNodeActivate;
+  FProblemsFrame.Surface.OnNodeExpandChanged := @HandleProblemsExpand;
+  FProblemsFrame.OnFilterChange := @HandleProblemsFilterChange;
 
   FOutputSplitter := TTySplitter.Create(Self);
   FOutputSplitter.Name := 'OutputSplitter';
@@ -2050,15 +2009,14 @@ begin
   FTasksMemo.ScrollBars := ssAutoBoth;
 
 
-  FSourceControlMemo := TTyMemo.Create(Self);
-  FSourceControlMemo.Name := 'SourceControlMemo';
-  FSourceControlMemo.Parent := Surface;
-  FSourceControlMemo.Align := alClient;
-  FSourceControlMemo.Font.Name := 'Consolas';
-  FSourceControlMemo.Font.Size := 10;
-  FSourceControlMemo.ReadOnly := True;
-  FSourceControlMemo.WordWrap := False;
-  FSourceControlMemo.ScrollBars := ssAutoBoth;
+  FSourceControlFrame := TTySourceControlFrame.Create(Self);
+  FSourceControlFrame.Name := 'SourceControlFrame';
+  FSourceControlFrame.Parent := Surface;
+  FSourceControlFrame.Align := alClient;
+  FSourceControlFrame.ChangesTree.OnNodeDblClick := @HandleSourceControlOpen;
+  FSourceControlFrame.StageItem.OnClick := @HandleSourceControlStage;
+  FSourceControlFrame.UnstageItem.OnClick := @HandleSourceControlUnstage;
+  FSourceControlFrame.CommitButton.OnClick := @HandleSourceControlCommit;
 
 
   FMergeResultMemo := TTyMemo.Create(Self);
@@ -2224,18 +2182,28 @@ begin
   FTargetButton.Parent := FWorkspaceBar;
   FTargetButton.SetBounds(152, 59, 80, 26);
 
-  FProjectMemo := TTyMemo.Create(Self);
-  FProjectMemo.Name := 'ProjectMemo';
-  FProjectMemo.Parent := Surface;
-  FProjectMemo.Align := alClient;
-  FProjectMemo.ReadOnly := True;
-  FProjectMemo.OnDblClick := @HandleProjectActivate;
+  FProjectsFrame := TTyProjectsFrame.Create(Self);
+  FProjectsFrame.Name := 'ProjectsFrame';
+  FProjectsFrame.Parent := Surface;
+  FProjectsFrame.Align := alClient;
+  FProjectsFrame.ProjectsTree.OnNodeDblClick := @HandleProjectNodeOpen;
+  FProjectsFrame.ActivateItem.OnClick := @HandleProjectsActivate;
+  FProjectsFrame.StartupItem.OnClick := @HandleProjectsStartup;
+  FProjectsFrame.CompileItem.OnClick := @HandleProjectsCompile;
+  FProjectsFrame.BuildItem.OnClick := @HandleProjectsBuild;
+  FProjectsFrame.OpenItem.OnClick := @HandleProjectsOpen;
 
   FOutlineFrame := TTyOutlineFrame.Create(Self);
   FOutlineFrame.Name := 'OutlineFrame';
   FOutlineFrame.Parent := Surface;
   FOutlineFrame.Align := alClient;
-  FOutlineFrame.OutlineMemo.OnDblClick := @HandleOutlineActivate;
+  FOutlineFrame.OutlineTree.OnNodeDblClick := @HandleOutlineActivate;
+
+  FFilesFrame := TTyExplorerFrame.Create(Self);
+  FFilesFrame.Name := 'FilesFrame';
+  FFilesFrame.Parent := Surface;
+  FFilesFrame.Align := alClient;
+  FFilesFrame.OnOpenFile := @HandleFilesOpen;
 
   FProjectSplitter := TTySplitter.Create(Self);
   FProjectSplitter.Name := 'ProjectSplitter';
@@ -2245,35 +2213,11 @@ begin
   FProjectSplitter.MinSize := 120;
 
 
-  FSearchBar := TTyPanel.Create(Self);
-  FSearchBar.Name := 'SearchBar';
-  FSearchBar.Caption := '';
-  FSearchBar.Parent := Surface;
-  FSearchBar.Height := 32;
-  FSearchBar.Align := alTop;
-
-  FSearchEdit := TTyEdit.Create(Self);
-  FSearchEdit.Name := 'SearchEdit';
-  FSearchEdit.Text := '';
-  FSearchEdit.Parent := FSearchBar;
-  FSearchEdit.SetBounds(8, 4, 164, 24);
-
-  FSearchButton := TTyButton.Create(Self);
-  FSearchButton.Name := 'SearchButton';
-  FSearchButton.Caption := 'Search';
-  FSearchButton.Parent := FSearchBar;
-  FSearchButton.SetBounds(180, 3, 84, 26);
-
-  FSearchMemo := TTyMemo.Create(Self);
-  FSearchMemo.Name := 'SearchMemo';
-  FSearchMemo.Parent := Surface;
-  FSearchMemo.Align := alClient;
-  FSearchMemo.Font.Name := 'Consolas';
-  FSearchMemo.Font.Size := 10;
-  FSearchMemo.ReadOnly := True;
-  FSearchMemo.WordWrap := False;
-  FSearchMemo.ScrollBars := ssAutoBoth;
-  FSearchMemo.OnDblClick := @HandleSearchActivate;
+  FSearchFrame := TTySearchFrame.Create(Self);
+  FSearchFrame.Name := 'SearchFrame';
+  FSearchFrame.Parent := Surface;
+  FSearchFrame.Align := alClient;
+  FSearchFrame.ResultsTree.OnNodeDblClick := @HandleSearchActivate;
 
 
   FRenameBar := TTyPanel.Create(Self);
@@ -2631,8 +2575,8 @@ begin
     FDialogs, FToolchains,
     TProcessSessionFactory.Create, ShortProductVersion, '', WorkerPath);
 
-  FProjectView := TTyProjectView.Create(FProjectMemo);
-  FSearchView := TTySearchView.Create(FSearchMemo);
+  FProjectView := FProjectsFrame.View;
+  FSearchView := FSearchFrame.View;
   FRenameView := TTyRenameView.Create(FRenameMemo);
   FRenameView.RenderEmpty;
   FCompletionHost := TTyPanel.Create(Self);
@@ -2777,7 +2721,7 @@ begin
   FTasksView := TTyTasksView.Create(FTasksMemo);
   FTasksView.Render([]);
   FTasksKey := TasksRevisionKey;
-  FSourceControlView := TTySourceControlView.Create(FSourceControlMemo);
+  FSourceControlView := FSourceControlFrame.View;
   FSourceControlView.Render(nil);
   FSourceKey := SourceRevisionKey(nil);
   FTemplateView := TTyTemplateView.Create(FTemplateMemo);
@@ -2833,7 +2777,7 @@ begin
   FExportPreviewButton.OnClick := @HandleExportPreviewClick;
   FExportCommitButton.OnClick := @HandleExportCommitClick;
   FFindNextButton.OnClick := @HandleFindNextClick;
-  FSearchButton.OnClick := @HandleSearchClick;
+  FSearchFrame.OnSearch := @HandleSearchClick;
   FRenameButton.OnClick := @HandleRenamePreviewClick;
   FRenameCommitButton.OnClick := @HandleCommitRenameClick;
   FRenameCancelButton.OnClick := @HandleCancelRenameClick;
@@ -2864,6 +2808,7 @@ begin
   FToolImages.Names.BeginUpdate;
   try
     FToolImages.Names.Add('folder');
+    FToolImages.Names.Add('files');
     FToolImages.Names.Add('list-tree');
     FToolImages.Names.Add('search');
     FToolImages.Names.Add('square-pen');
@@ -2921,15 +2866,30 @@ begin
   FBottomBar.ActiveIndex := 0;
   FBottomBar.Manager := FToolMgr;
   FBottomBar.OnChange := @HandleBottomBarChange;
-  FProjectWin := TTyToolWindow.Create(Self);
-  FProjectWin.Name := 'ProjectWin';
-  FProjectWin.Caption := 'Project';
-  FProjectWin.ImageName := 'folder';
-  FProjectWin.Parent := FLeftBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FProjectWin;
-  Placeholder.Align := alClient;
+  FFilesWin := TTyToolWindow.Create(Self);
+  FFilesWin.Name := 'FilesWin';
+  FFilesWin.Caption := FilesWindowCaption;
+  FFilesWin.ImageName := 'files';
+  FFilesWin.Parent := FLeftBar;
+  ActionsHost := FFilesWin.EnsureActions;
+  FilesRefreshButton := TTySpeedButton.Create(Self);
+  FilesRefreshButton.Name := 'ExplorerRefreshButton';
+  FilesRefreshButton.Caption := '';
+  FilesRefreshButton.Parent := ActionsHost;
+  FilesRefreshButton.Width := 24;
+  FilesRefreshButton.Height := 22;
+  FilesRefreshButton.StyleClass := 'ghost';
+  FilesRefreshButton.IconFont := TyLucideFont;
+  FilesRefreshButton.GlyphName := 'refresh-cw';
+  FilesRefreshButton.ShowCaption := False;
+  FilesRefreshButton.Hint := FilesRefreshHint;
+  FilesRefreshButton.ShowHint := True;
+  FilesRefreshButton.AutoSize := False;
+  FilesRefreshButton.Constraints.MinWidth := 24;
+  FilesRefreshButton.Constraints.MinHeight := 22;
+  FilesRefreshButton.OnClick := @HandleFilesRefreshClick;
+  FFilesFrame.Parent := FFilesWin;
+  FFilesFrame.Align := alClient;
   FOutlineWin := TTyToolWindow.Create(Self);
   FOutlineWin.Name := 'OutlineWin';
   FOutlineWin.Caption := 'Outline';
@@ -2938,6 +2898,15 @@ begin
   Placeholder := TTyPanel.Create(Self);
   Placeholder.Caption := '';
   Placeholder.Parent := FOutlineWin;
+  Placeholder.Align := alClient;
+  FProjectWin := TTyToolWindow.Create(Self);
+  FProjectWin.Name := 'ProjectWin';
+  FProjectWin.Caption := ProjectsWindowCaption;
+  FProjectWin.ImageName := 'folder';
+  FProjectWin.Parent := FLeftBar;
+  Placeholder := TTyPanel.Create(Self);
+  Placeholder.Caption := '';
+  Placeholder.Parent := FProjectWin;
   Placeholder.Align := alClient;
   FSearchWin := TTyToolWindow.Create(Self);
   FSearchWin.Name := 'SearchWin';
@@ -2948,6 +2917,13 @@ begin
   Placeholder.Caption := '';
   Placeholder.Parent := FSearchWin;
   Placeholder.Align := alClient;
+  FSourceControlWin := TTyToolWindow.Create(Self);
+  FSourceControlWin.Name := 'SourceControlWin';
+  FSourceControlWin.Caption := 'Source Control';
+  FSourceControlWin.ImageName := 'git-branch';
+  FSourceControlWin.Parent := FLeftBar;
+  FSourceControlFrame.Parent := FSourceControlWin;
+  FSourceControlFrame.Align := alClient;
   FOutputWin := TTyToolWindow.Create(Self);
   FOutputWin.Name := 'OutputWin';
   FOutputWin.Caption := 'Output';
@@ -3055,15 +3031,6 @@ begin
   Placeholder.Caption := '';
   Placeholder.Parent := FTemplateWin;
   Placeholder.Align := alClient;
-  FSourceControlWin := TTyToolWindow.Create(Self);
-  FSourceControlWin.Name := 'SourceControlWin';
-  FSourceControlWin.Caption := 'Source Control';
-  FSourceControlWin.ImageName := 'git-branch';
-  FSourceControlWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FSourceControlWin;
-  Placeholder.Align := alClient;
   FMergeWin := TTyToolWindow.Create(Self);
   FMergeWin.Name := 'MergeWin';
   FMergeWin.Caption := 'Merge';
@@ -3136,11 +3103,8 @@ begin
   FreeAndNil(FTerminalMemo);
   while FSearchWin.ControlCount > 0 do
     FSearchWin.Controls[0].Free;
-  FSearchBar.Parent := FSearchWin;
-  FSearchBar.Align := alTop;
-  FSearchMemo.Parent := FSearchWin;
-  FSearchMemo.Align := alClient;
-  FSearchMemo.BringToFront;
+  FSearchFrame.Parent := FSearchWin;
+  FSearchFrame.Align := alClient;
   while FRenameWin.ControlCount > 0 do
     FRenameWin.Controls[0].Free;
   FRenameBar.Parent := FRenameWin;
@@ -3153,10 +3117,42 @@ begin
   while FProjectWin.ControlCount > 0 do
     FProjectWin.Controls[0].Free;
   FWorkspaceBar.Parent := FProjectWin;
-  FWorkspaceBar.Align := alTop;
-  FProjectMemo.Parent := FProjectWin;
-  FProjectMemo.Align := alClient;
-  FProjectMemo.BringToFront;
+  FWorkspaceBar.Align := alBottom;
+  FProjectsFrame.Parent := FProjectWin;
+  FProjectsFrame.Align := alClient;
+  ActionsHost := FProjectWin.EnsureActions;
+  ProjectsBuildAllButton := TTySpeedButton.Create(Self);
+  ProjectsBuildAllButton.Name := 'ProjectsBuildAllButton';
+  ProjectsBuildAllButton.Caption := '';
+  ProjectsBuildAllButton.Parent := ActionsHost;
+  ProjectsBuildAllButton.Width := 24;
+  ProjectsBuildAllButton.Height := 22;
+  ProjectsBuildAllButton.StyleClass := 'ghost';
+  ProjectsBuildAllButton.IconFont := TyLucideFont;
+  ProjectsBuildAllButton.GlyphName := 'hammer';
+  ProjectsBuildAllButton.ShowCaption := False;
+  ProjectsBuildAllButton.Hint := ProjectsBuildAllHint;
+  ProjectsBuildAllButton.ShowHint := True;
+  ProjectsBuildAllButton.AutoSize := False;
+  ProjectsBuildAllButton.Constraints.MinWidth := 24;
+  ProjectsBuildAllButton.Constraints.MinHeight := 22;
+  ProjectsBuildAllButton.OnClick := @HandleProjectsBuildAll;
+  ProjectsCollapseButton := TTySpeedButton.Create(Self);
+  ProjectsCollapseButton.Name := 'ProjectsCollapseAllButton';
+  ProjectsCollapseButton.Caption := '';
+  ProjectsCollapseButton.Parent := ActionsHost;
+  ProjectsCollapseButton.Width := 24;
+  ProjectsCollapseButton.Height := 22;
+  ProjectsCollapseButton.StyleClass := 'ghost';
+  ProjectsCollapseButton.IconFont := TyLucideFont;
+  ProjectsCollapseButton.GlyphName := 'chevrons-down-up';
+  ProjectsCollapseButton.ShowCaption := False;
+  ProjectsCollapseButton.Hint := ProjectsCollapseAllHint;
+  ProjectsCollapseButton.ShowHint := True;
+  ProjectsCollapseButton.AutoSize := False;
+  ProjectsCollapseButton.Constraints.MinWidth := 24;
+  ProjectsCollapseButton.Constraints.MinHeight := 22;
+  ProjectsCollapseButton.OnClick := @HandleProjectsCollapseAll;
   while FOutlineWin.ControlCount > 0 do
     FOutlineWin.Controls[0].Free;
   FOutlineFrame.Parent := FOutlineWin;
@@ -3168,11 +3164,12 @@ begin
   FOutputMemo.BringToFront;
   while FProblemsWin.ControlCount > 0 do
     FProblemsWin.Controls[0].Free;
-  FProblemsHeader.Parent := FProblemsWin;
-  FProblemsHeader.Align := alTop;
-  FProblemsMemo.Parent := FProblemsWin;
-  FProblemsMemo.Align := alClient;
-  FProblemsMemo.BringToFront;
+  FProblemsFrame.Parent := FProblemsWin;
+  FProblemsFrame.Align := alClient;
+  FProblemsFrame.FilterBar.Parent := FProblemsWin.EnsureActions;
+  FProblemsFrame.FilterBar.Align := alNone;
+  FProblemsFrame.FilterBar.Width := 220;
+  FProblemsFrame.FilterBar.Height := 22;
   while FTasksWin.ControlCount > 0 do
     FTasksWin.Controls[0].Free;
   FTasksHeader.Parent := FTasksWin;
@@ -3189,11 +3186,6 @@ begin
   FTemplateMemo.Parent := FTemplateWin;
   FTemplateMemo.Align := alClient;
   FTemplateMemo.BringToFront;
-  while FSourceControlWin.ControlCount > 0 do
-    FSourceControlWin.Controls[0].Free;
-  FSourceControlMemo.Parent := FSourceControlWin;
-  FSourceControlMemo.Align := alClient;
-  FSourceControlMemo.BringToFront;
   while FMergeWin.ControlCount > 0 do
     FMergeWin.Controls[0].Free;
   FMergeMemo.Parent := FMergeWin;
@@ -3268,14 +3260,15 @@ begin
   RefreshBreadcrumb;
   FRenameCommitButton.Enabled := FController.PendingRenameValid;
   FRenameCancelButton.Enabled := FController.PendingRenameValid;
-  if Assigned(FProblemsScopeCombo) then
+  if Assigned(FProblemsFrame) then
   begin
-    FProblemsScopeCombo.Enabled := Assigned(FController) and
+    FProblemsFrame.ProjectCheck.Enabled := Assigned(FController) and
       Assigned(FController.Project);
-    if not FProblemsScopeCombo.Enabled then
+    if not FProblemsFrame.ProjectCheck.Enabled then
     begin
-      FProblemsScopeCombo.ItemIndex := 0;
       FProblemsProjectOnly := False;
+      if FProblemsFrame.ProjectCheck.Checked then
+        FProblemsFrame.ChooseOption(FProblemsFrame.ProjectCheck, False);
     end;
   end;
   if ProblemsLifecycleActive then
@@ -3607,7 +3600,7 @@ begin
       DesignerNames.Free;
     end;
   end;
-  SetLength(LayoutPages, 11);
+  SetLength(LayoutPages, 10);
   LayoutPages[0].Caption := 'Output';
   LayoutPages[0].PageId := LayoutPageOutput;
   LayoutPages[1].Caption := 'Problems';
@@ -3616,20 +3609,18 @@ begin
   LayoutPages[2].PageId := LayoutPageTerminal;
   LayoutPages[3].Caption := 'Tasks';
   LayoutPages[3].PageId := LayoutPageTasks;
-  LayoutPages[4].Caption := 'Source';
-  LayoutPages[4].PageId := LayoutPageSourceControl;
-  LayoutPages[5].Caption := 'Merge';
-  LayoutPages[5].PageId := LayoutPageMerge;
-  LayoutPages[6].Caption := 'Deploy';
-  LayoutPages[6].PageId := LayoutPageDeploy;
-  LayoutPages[7].Caption := 'Template';
-  LayoutPages[7].PageId := LayoutPageTemplate;
-  LayoutPages[8].Caption := 'Help';
-  LayoutPages[8].PageId := LayoutPageHelp;
-  LayoutPages[9].Caption := 'Explorer';
-  LayoutPages[9].PageId := LayoutPageExplorer;
-  LayoutPages[10].Caption := 'Fpdoc';
-  LayoutPages[10].PageId := LayoutPageFpdoc;
+  LayoutPages[4].Caption := 'Merge';
+  LayoutPages[4].PageId := LayoutPageMerge;
+  LayoutPages[5].Caption := 'Deploy';
+  LayoutPages[5].PageId := LayoutPageDeploy;
+  LayoutPages[6].Caption := 'Template';
+  LayoutPages[6].PageId := LayoutPageTemplate;
+  LayoutPages[7].Caption := 'Help';
+  LayoutPages[7].PageId := LayoutPageHelp;
+  LayoutPages[8].Caption := 'Explorer';
+  LayoutPages[8].PageId := LayoutPageExplorer;
+  LayoutPages[9].Caption := 'Fpdoc';
+  LayoutPages[9].PageId := LayoutPageFpdoc;
   SetLength(TestRuns, 0);
   if Assigned(FTestView) then
     for I := 0 to FTestView.EntryCount - 1 do
@@ -3894,8 +3885,8 @@ end;
 function TMainForm.OperationContextText: string;
 begin
   Result := '';
-  if Assigned(FController.Project) then
-    Result := FController.Project.Path
+  if Assigned(FController.BuildContextProject) then
+    Result := FController.BuildContextProject.Path
   else if Assigned(FController.Document) then
     Result := FController.Document.Path;
 end;
@@ -4636,8 +4627,8 @@ begin
   begin
     Findings := FController.EvaluatePackageHealth;
     SetLength(Generations, 0);
-    FProjectView.RenderWorkspaceWithGenerations(FController.Project,
-      FController.Graph, Findings, Generations);
+    FProjectView.Render(ProjectFacts, FController.Graph, Findings,
+      Generations);
   end;
   RefreshWorkspaceSelectors;
 end;
@@ -4847,26 +4838,38 @@ end;
 procedure TMainForm.HandleSearchClick(Sender: TObject);
 begin
   FLastSearchReport := FController.SearchWorkspace(
-    UnicodeString(FSearchEdit.Text), []);
-  FSearchView.Render(FLastSearchReport, UnicodeString(FSearchEdit.Text));
+    UnicodeString(FSearchFrame.QueryEdit.Text), FSearchFrame.Options);
+  FSearchView.Render(FLastSearchReport,
+    UnicodeString(FSearchFrame.QueryEdit.Text));
 end;
 
-procedure TMainForm.HandleSearchActivate(Sender: TObject);
+procedure TMainForm.HandleSearchActivate(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
 var
-  Index: Integer;
+  Path: string;
+  Line, Column: Integer;
 begin
-  Index := FSearchMemo.CaretLine - 1;
-  if (Index < 0) or (Index >= Length(FLastSearchReport.Results)) then
+  if not FSearchFrame.TryHitAt(Node, Path, Line, Column) then
     Exit;
-  if Assigned(FController.Document) and SameFileName(
-    FLastSearchReport.Results[Index].Path, FController.Document.Path) then
-    FController.NavigateTo(FLastSearchReport.Results[Index].Line,
-      FLastSearchReport.Results[Index].Column)
-  else if OpenDocument(FLastSearchReport.Results[Index].Path) then
-    FController.NavigateTo(FLastSearchReport.Results[Index].Line,
-      FLastSearchReport.Results[Index].Column);
+  if not FController.NavigateToLocation(Path, Line, Column) then
+    Exit;
+  RefreshDocumentStrip;
   if FCodeEditor.CanSetFocus then
     FCodeEditor.SetFocus;
+end;
+
+procedure TMainForm.RevealSearch;
+var
+  Selected: string;
+begin
+  Selected := '';
+  if FCodeEditor.Visible and (FCodeEditor.Carets.Count > 0) then
+    Selected := UTF8Encode(FCodeEditor.TextSelected);
+  if (Selected <> '') and (Pos(#10, Selected) = 0) and
+    (Pos(#13, Selected) = 0) then
+    FSearchFrame.QueryEdit.Text := Selected;
+  RevealSideWindow(FSearchWin, FSearchFrame.QueryEdit);
+  FSearchFrame.QueryEdit.SelectAll;
 end;
 
 procedure TMainForm.HandleRenamePreviewClick(Sender: TObject);
@@ -5120,6 +5123,24 @@ begin
     TogglePanel;
     Exit;
   end;
+  if (Key = VK_F) and (Shift = [ssCtrl, ssShift]) then
+  begin
+    Key := 0;
+    RevealSearch;
+    Exit;
+  end;
+  if (Key = VK_G) and (Shift = [ssCtrl, ssShift]) then
+  begin
+    Key := 0;
+    RevealSideWindow(FSourceControlWin, FSourceControlFrame.MessageMemo);
+    Exit;
+  end;
+  if (Key = VK_E) and (Shift = [ssCtrl, ssShift]) then
+  begin
+    Key := 0;
+    RevealSideWindow(FFilesWin, FFilesFrame.FilesTree);
+    Exit;
+  end;
   if (Key = VK_P) and (Shift = [ssCtrl, ssShift]) then
   begin
     Key := 0;
@@ -5223,36 +5244,248 @@ end;
 
 procedure TMainForm.RefreshOutline;
 var
-  Reason: string;
+  Reason, Key: string;
+  Available: Boolean;
 begin
   if not Assigned(FOutlineView) then
     Exit;
-  if FController.LanguageAvailable(Reason) then
+  Available := FController.LanguageAvailable(Reason);
+  Key := IntToStr(FController.OutlineRevision) + '|' +
+    BoolToStr(Available, True) + '|' + Reason;
+  if Key = FOutlineKey then
+    Exit;
+  FOutlineKey := Key;
+  if Available then
     FOutlineView.Render(FController.Outline)
   else
     FOutlineView.RenderUnavailable(Reason);
 end;
 
-procedure TMainForm.HandleOutlineActivate(Sender: TObject);
-var
-  Line: Integer;
+procedure TMainForm.RefreshFilesFolder;
 begin
-  if not Assigned(FOutlineView) then
+  if not Assigned(FFilesFrame) or not Assigned(FWorkspace) then
     Exit;
-  Line := FOutlineView.LineForRow(FOutlineFrame.OutlineMemo.CaretLine);
-  if Line > 0 then
-    FController.NavigateTo(Line, 1);
+  if FWorkspace.Root = FFilesFolder then
+    Exit;
+  FFilesFolder := FWorkspace.Root;
+  FFilesFrame.ShowFolder(FFilesFolder);
 end;
 
-procedure TMainForm.HandleProjectActivate(Sender: TObject);
-var
-  UnitPath: string;
+procedure TMainForm.HandleFilesOpen(Sender: TObject; const APath: string);
 begin
-  if not Assigned(FProjectView) or not Assigned(FProjectMemo) then
+  OpenDocument(APath);
+end;
+
+procedure TMainForm.HandleFilesRefreshClick(Sender: TObject);
+begin
+  FFilesFrame.RefreshFolder;
+end;
+
+procedure TMainForm.RevealSideWindow(AWindow: TTyToolWindow;
+  AFocus: TWinControl);
+var
+  Bar: TTyToolWindowBar;
+begin
+  if not Assigned(AWindow) then
     Exit;
-  if not FProjectView.TryPathForRow(FProjectMemo.CaretLine, UnitPath) then
+  if AWindow.Parent is TTyToolWindowBar then
+  begin
+    Bar := TTyToolWindowBar(AWindow.Parent);
+    Bar.ActiveWindow := AWindow;
+    Bar.Collapsed := False;
+  end;
+  if Assigned(AFocus) and AFocus.CanSetFocus then
+    AFocus.SetFocus;
+end;
+
+procedure TMainForm.HandleOutlineActivate(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+var
+  Item: TTyLangItem;
+  Column: Integer;
+begin
+  if not Assigned(FOutlineFrame) then
     Exit;
-  OpenDocument(UnitPath);
+  if not FOutlineFrame.TryItemAt(Node, Item) or (Item.Line <= 0) then
+    Exit;
+  Column := Item.Column;
+  if Column < 1 then
+    Column := 1;
+  FController.NavigateTo(Item.Line, Column);
+end;
+
+function TMainForm.ProjectFacts: TTyProjectGroupFacts;
+var
+  Graph: TTyWorkspaceGraph;
+  Group, Target, Count: Integer;
+  Listed: Boolean;
+begin
+  Result := Default(TTyProjectGroupFacts);
+  Graph := FController.Graph;
+  if Graph.GroupCount > 0 then
+  begin
+    Result.GroupPath := Graph.Groups[0].Path;
+    Count := 0;
+    for Group := 0 to Graph.GroupCount - 1 do
+      for Target := 0 to Graph.Groups[Group].TargetCount - 1 do
+      begin
+        SetLength(Result.Targets, Count + 1);
+        Result.Targets[Count].Path := Graph.Groups[Group].Targets[Target].Path;
+        Result.Targets[Count].Problem :=
+          FController.GroupTargetProblem(Result.Targets[Count].Path);
+        Inc(Count);
+      end;
+  end
+  else if Assigned(FController.Project) then
+  begin
+    SetLength(Result.Targets, 1);
+    Result.Targets[0].Path := FController.Project.Path;
+    Result.Targets[0].Problem := '';
+  end;
+  if Assigned(FController.Project) and (Graph.GroupCount > 0) then
+  begin
+    Listed := False;
+    for Target := 0 to High(Result.Targets) do
+      Listed := Listed or SameFileName(Result.Targets[Target].Path,
+        FController.Project.Path);
+    if not Listed then
+    begin
+      Count := Length(Result.Targets);
+      SetLength(Result.Targets, Count + 1);
+      Result.Targets[Count].Path := FController.Project.Path;
+      Result.Targets[Count].Problem := '';
+    end;
+  end;
+  Result.ActivePath := FController.ActiveProjectPath;
+  Result.StartupPath := FController.StartupProjectPath;
+end;
+
+function TMainForm.GraphProject(const APath: string): TTyProject;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  for Index := 0 to FController.Graph.ProjectCount - 1 do
+    if SameFileName(FController.Graph.Projects[Index].Path, APath) then
+      Exit(FController.Graph.Projects[Index]);
+end;
+
+procedure TMainForm.OpenProjectNodePath(AKind: TTyProjectNodeKind;
+  const APath: string);
+var
+  Project: TTyProject;
+begin
+  if APath = '' then
+    Exit;
+  if AKind = pnkProject then
+  begin
+    Project := GraphProject(APath);
+    if Assigned(Project) and (Project.MainUnitPath <> '') and
+      FileExists(Project.MainUnitPath) then
+      OpenDocument(Project.MainUnitPath);
+    Exit;
+  end;
+  if not FileExists(APath) then
+    Exit;
+  if AKind in [pnkPackage, pnkRequiredPackage] then
+  begin
+    if FController.OpenFile(APath) then
+      RefreshDocumentStrip;
+    RefreshCommandState;
+    Exit;
+  end;
+  OpenDocument(APath);
+end;
+
+procedure TMainForm.HandleProjectNodeOpen(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+var
+  Kind: TTyProjectNodeKind;
+  Path: string;
+begin
+  if FProjectsFrame.TryNodeAt(Node, Kind, Path) and (Kind = pnkFile) then
+    OpenProjectNodePath(Kind, Path);
+end;
+
+procedure TMainForm.HandleProjectsActivate(Sender: TObject);
+var
+  Kind: TTyProjectNodeKind;
+  Path: string;
+begin
+  if FProjectsFrame.TrySelected(Kind, Path) and (Kind = pnkProject) and
+    FController.SetActiveProject(Path) then
+  begin
+    RefreshProjectExplorer;
+    RefreshCommandState;
+  end;
+end;
+
+procedure TMainForm.HandleProjectsStartup(Sender: TObject);
+var
+  Kind: TTyProjectNodeKind;
+  Path: string;
+begin
+  if not FProjectsFrame.TrySelected(Kind, Path) or (Kind <> pnkProject) then
+    Exit;
+  FController.SetStartupProject(Path);
+  RefreshProjectExplorer;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.NoteBuildStarted;
+begin
+  if (FOpenOperationKind = aosBuilding) and (FOpenOperationId <> '') then
+    FProblems.RetireOperation(FOpenOperationId);
+  FOpenOperationKind := aosBuilding;
+  FOpenOperationId := FOperations.StartOperation('build', 'Build',
+    OperationContextText);
+  RenderOperations;
+end;
+
+procedure TMainForm.HandleProjectsCompile(Sender: TObject);
+var
+  Kind: TTyProjectNodeKind;
+  Path: string;
+begin
+  if FProjectsFrame.TrySelected(Kind, Path) and (Kind = pnkProject) and
+    FController.BuildProject(Path, biBuild) then
+    NoteBuildStarted;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleProjectsBuild(Sender: TObject);
+var
+  Kind: TTyProjectNodeKind;
+  Path: string;
+begin
+  if FProjectsFrame.TrySelected(Kind, Path) and (Kind = pnkProject) and
+    FController.BuildProject(Path, biRebuild) then
+    NoteBuildStarted;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleProjectsOpen(Sender: TObject);
+var
+  Kind: TTyProjectNodeKind;
+  Path: string;
+begin
+  if FProjectsFrame.TrySelected(Kind, Path) then
+    OpenProjectNodePath(Kind, Path);
+end;
+
+procedure TMainForm.HandleProjectsBuildAll(Sender: TObject);
+begin
+  if FController.BuildAll then
+  begin
+    FSeenBuildSteps := FController.BuildStepsStarted;
+    NoteBuildStarted;
+  end;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleProjectsCollapseAll(Sender: TObject);
+begin
+  FProjectsFrame.ProjectsTree.FullCollapse;
 end;
 
 procedure TMainForm.AfterProjectOpened(const APath: string);
@@ -5945,14 +6178,7 @@ end;
 procedure TMainForm.HandleBuildClick(Sender: TObject);
 begin
   if FController.Build then
-  begin
-    if (FOpenOperationKind = aosBuilding) and (FOpenOperationId <> '') then
-      FProblems.RetireOperation(FOpenOperationId);
-    FOpenOperationKind := aosBuilding;
-    FOpenOperationId := FOperations.StartOperation('build', 'Build',
-      OperationContextText);
-    RenderOperations;
-  end;
+    NoteBuildStarted;
   RefreshCommandState;
 end;
 
@@ -6473,6 +6699,26 @@ begin
   end;
 end;
 
+{$PUSH}{$Q-}{$R-}
+function SnapshotPathsDigest(ASnapshot: TTyRepositorySnapshot): string;
+var
+  Index, Position: Integer;
+  Hash: LongWord;
+  Entry: UTF8String;
+begin
+  Hash := 2166136261;
+  for Index := 0 to High(ASnapshot.Paths) do
+  begin
+    Entry := ASnapshot.Paths[Index].Path + ASnapshot.Paths[Index].IndexCode +
+      ASnapshot.Paths[Index].WorkTreeCode;
+    for Position := 1 to Length(Entry) do
+      Hash := (Hash xor Ord(Entry[Position])) * 16777619;
+    Hash := (Hash xor 10) * 16777619;
+  end;
+  Result := IntToStr(Length(ASnapshot.Paths)) + ':' + IntToHex(Hash, 8);
+end;
+{$POP}
+
 function TMainForm.SourceRevisionKey(
   ASnapshot: TTyRepositorySnapshot): string;
 begin
@@ -6480,7 +6726,8 @@ begin
     Exit('none');
   Result := string(ASnapshot.Branch) + '|' +
     ASnapshot.IndexGeneration + '|' + ASnapshot.ScanGeneration + '|' +
-    IntToStr(ASnapshot.Ahead) + '|' + IntToStr(ASnapshot.Behind);
+    IntToStr(ASnapshot.Ahead) + '|' + IntToStr(ASnapshot.Behind) + '|' +
+    SnapshotPathsDigest(ASnapshot);
 end;
 
 procedure TMainForm.UpdateSourceRefresh;
@@ -6851,6 +7098,78 @@ begin
   FTasksView.Render(Runs, Trusted, LastFound, Last);
 end;
 
+function TMainForm.CurrentSourceSnapshot: TTyRepositorySnapshot;
+begin
+  if Assigned(FSourceSnapshot) then
+    Result := FSourceSnapshot
+  else if Assigned(FSourceRefresh) then
+    Result := FSourceRefresh.Snapshot
+  else
+    Result := nil;
+end;
+
+procedure TMainForm.RequestSourceRefresh;
+begin
+  FSourceRefreshDoneTick := 0;
+  if Assigned(FSourceRefresh) and (FSourceRefresh.Phase <> srpRunning) then
+    FSourceRefresh.Start;
+end;
+
+procedure TMainForm.HandleSourceControlOpen(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+var
+  Path: string;
+  Staged: Boolean;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  Snapshot := CurrentSourceSnapshot;
+  if not Assigned(Snapshot) or
+    not FSourceControlFrame.TryPathAt(Node, Path, Staged) then
+    Exit;
+  Path := IncludeTrailingPathDelimiter(Snapshot.Root) +
+    StringReplace(Path, '/', PathDelim, [rfReplaceAll]);
+  if FileExists(Path) then
+    OpenDocument(Path);
+end;
+
+procedure TMainForm.HandleSourceControlStage(Sender: TObject);
+var
+  Path, ErrorText: string;
+  Staged: Boolean;
+begin
+  if not FSourceControlFrame.TrySelected(Path, Staged) or Staged then
+    Exit;
+  if FController.StagePath(CurrentSourceSnapshot, UTF8String(Path),
+    ErrorText) then
+    RequestSourceRefresh;
+end;
+
+procedure TMainForm.HandleSourceControlUnstage(Sender: TObject);
+var
+  Path, ErrorText: string;
+  Staged: Boolean;
+begin
+  if not FSourceControlFrame.TrySelected(Path, Staged) or not Staged then
+    Exit;
+  if FController.UnstagePath(CurrentSourceSnapshot, UTF8String(Path),
+    ErrorText) then
+    RequestSourceRefresh;
+end;
+
+procedure TMainForm.HandleSourceControlCommit(Sender: TObject);
+var
+  ErrorText: string;
+begin
+  if Trim(FSourceControlFrame.MessageMemo.Text) = '' then
+    Exit;
+  if FController.CommitStaged(CurrentSourceSnapshot,
+    UnicodeString(FSourceControlFrame.MessageMemo.Text), ErrorText) then
+  begin
+    FSourceControlFrame.MessageMemo.Clear;
+    RequestSourceRefresh;
+  end;
+end;
+
 procedure TMainForm.RefreshSourceControl;
 var
   Key: string;
@@ -6858,16 +7177,9 @@ var
 begin
   if not Assigned(FSourceControlView) then
     Exit;
-  if Assigned(FSourceSnapshot) then
-    Snapshot := FSourceSnapshot
-  else
-  begin
+  if not Assigned(FSourceSnapshot) then
     UpdateSourceRefresh;
-    if Assigned(FSourceRefresh) then
-      Snapshot := FSourceRefresh.Snapshot
-    else
-      Snapshot := nil;
-  end;
+  Snapshot := CurrentSourceSnapshot;
   Key := SourceRevisionKey(Snapshot);
   if Key = FSourceKey then
     Exit;
@@ -7081,7 +7393,26 @@ begin
     FCodeEditor.SetFocus;
 end;
 
-procedure TMainForm.HandleProblemsActivate(Sender: TObject);
+procedure TMainForm.HandleProblemsNodeActivate(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+begin
+  ActivateProblemsRow(FProblemsFrame.RowAt(Node));
+end;
+
+procedure TMainForm.HandleProblemsExpand(ANode: TTyTreeNodeId;
+  AExpanded: Boolean);
+var
+  GroupFile: string;
+begin
+  GroupFile := FProblemsFrame.View.GroupFileForNode(ANode);
+  if (GroupFile = '') or not Assigned(FProblems) then
+    Exit;
+  if FProblems.IsGroupCollapsed(GroupFile) = AExpanded then
+    FProblems.ToggleGroupCollapsed(GroupFile);
+  FProblemsSignature := '';
+end;
+
+procedure TMainForm.ActivateProblemsRow(ARow: Integer);
 var
   BuildConfiguration: string;
   BuildLifetime: string;
@@ -7099,9 +7430,9 @@ var
   Row: Integer;
   Units: TStringList;
 begin
-  if not Assigned(FProblems) then
+  if not Assigned(FProblems) or (ARow < 0) then
     Exit;
-  Row := FProblemsMemo.CaretLine;
+  Row := ARow;
   BuildProducer := FProblemsProducerName;
   BuildLifetime := FProblemsLifecycleName;
   if ProblemsLifecycleActive then
@@ -7288,7 +7619,7 @@ begin
     end
     else
       FProblems.ToggleMemoHeader(Row, FProblemsFilter);
-    RefreshProblems;
+    FProblemsSignature := '';
     Exit;
   end;
   if FController.NavigateDiagnosticRecord(Diagnostic) and
@@ -7359,74 +7690,59 @@ begin
   AList.Clear;
   if not Assigned(FController) then
     Exit;
-  if not Assigned(FController.Project) then
+  if not Assigned(FController.BuildContextProject) then
     Exit;
-  for Index := 0 to FController.Project.UnitCount - 1 do
-    AList.Add(FController.Project.Units[Index].Path);
+  for Index := 0 to FController.BuildContextProject.UnitCount - 1 do
+    AList.Add(FController.BuildContextProject.Units[Index].Path);
+end;
+
+function TMainForm.ProblemsFilterNow: TTyProblemsFilter;
+begin
+  Result := Default(TTyProblemsFilter);
+  Result.Severities := FProblemsFilter;
+  Result.ProjectOnly := ProblemsScopeActive;
+  Result.BuildContextOnly := FProblemsBuildContextOnly;
+  Result.ProducerOnly := FProblemsProducerOnly;
+  Result.LifecycleOnly := FProblemsLifecycleOnly;
+  Result.ProducerName := FProblemsProducerName;
+  Result.LifecycleName := FProblemsLifecycleName;
+  if Assigned(FProblemsFrame) then
+    Result.Text := FProblemsFrame.FilterEdit.Text;
 end;
 
 procedure TMainForm.HandleProblemsFilterChange(Sender: TObject);
+var
+  Chosen: TTyProblemsFilter;
 begin
-  if not Assigned(FProblemsFilterCombo) then
+  if not Assigned(FProblemsFrame) then
     Exit;
-  case FProblemsFilterCombo.ItemIndex of
-    1: FProblemsFilter := [cdsError, cdsFatal];
-    2: FProblemsFilter := [cdsWarning];
-  else
-    FProblemsFilter := [cdsHint, cdsNote, cdsWarning, cdsError, cdsFatal];
-  end;
+  Chosen := FProblemsFrame.Filter;
+  FProblemsFilter := Chosen.Severities;
+  FProblemsProjectOnly := Chosen.ProjectOnly;
+  FProblemsBuildContextOnly := Chosen.BuildContextOnly;
+  FProblemsProducerOnly := Chosen.ProducerOnly;
+  FProblemsProducerName := Chosen.ProducerName;
+  FProblemsLifecycleOnly := Chosen.LifecycleOnly;
+  FProblemsLifecycleName := Chosen.LifecycleName;
   RefreshProblems;
   RefreshCommandState;
 end;
 
-procedure TMainForm.HandleProblemsScopeChange(Sender: TObject);
+function SeverityKey(const ASeverities: TCompilerDiagnosticSeverities): string;
+var
+  Severity: TCompilerDiagnosticSeverity;
 begin
-  if not Assigned(FProblemsScopeCombo) then
-    Exit;
-  FProblemsProjectOnly := FProblemsScopeCombo.ItemIndex = 1;
-  RefreshProblems;
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleProblemsContextChange(Sender: TObject);
-begin
-  if not Assigned(FProblemsContextCombo) then
-    Exit;
-  FProblemsBuildContextOnly := FProblemsContextCombo.ItemIndex = 1;
-  RefreshProblems;
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleProblemsProducerChange(Sender: TObject);
-begin
-  if not Assigned(FProblemsProducerCombo) then
-    Exit;
-  FProblemsProducerOnly := FProblemsProducerCombo.ItemIndex = 1;
-  if FProblemsProducerCombo.ItemIndex = 1 then
-    FProblemsProducerName := FProblemsProducerCombo.Items[
-      FProblemsProducerCombo.ItemIndex]
-  else
-    FProblemsProducerName := 'FPC';
-  RefreshProblems;
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleProblemsLifecycleChange(Sender: TObject);
-begin
-  if not Assigned(FProblemsLifecycleCombo) then
-    Exit;
-  FProblemsLifecycleOnly := FProblemsLifecycleCombo.ItemIndex = 1;
-  if FProblemsLifecycleCombo.ItemIndex = 1 then
-    FProblemsLifecycleName := FProblemsLifecycleCombo.Items[
-      FProblemsLifecycleCombo.ItemIndex]
-  else
-    FProblemsLifecycleName := 'Build';
-  RefreshProblems;
-  RefreshCommandState;
+  Result := '';
+  for Severity := Low(TCompilerDiagnosticSeverity) to
+    High(TCompilerDiagnosticSeverity) do
+    if Severity in ASeverities then
+      Result := Result + IntToStr(Ord(Severity));
 end;
 
 procedure TMainForm.RefreshProblems;
 var
+  Context: TTyProblemsContext;
+  Filter: TTyProblemsFilter;
   BuildConfiguration: string;
   BuildLifetime: string;
   BuildProducer: string;
@@ -7438,22 +7754,14 @@ var
   BuildToolchainFingerprint: string;
   BuildWidgetSet: string;
   Cleared: Boolean;
-  ContextScoped: Boolean;
   Diagnostic: TCompilerDiagnostic;
-  Entry: Integer;
-  Group: Integer;
-  GroupFile: string;
   Index: Integer;
-  LifecycleScoped: Boolean;
-  LineTotal: Integer;
-  ProducerScoped: Boolean;
-  Scoped: Boolean;
   Signature: string;
   StagingOperation: string;
   Units: TStringList;
 begin
   if not Assigned(FOutputView) or not Assigned(FProblems) or
-    not Assigned(FProblemsMemo) then
+    not Assigned(FProblemsFrame) then
     Exit;
   Cleared := FOutputView.RowCount < FProblemsBuiltRows;
   if Cleared then
@@ -7484,410 +7792,27 @@ begin
   Units := TStringList.Create;
   try
     CollectProblemsProjectUnits(Units);
-    Scoped := ProblemsScopeActive;
-    ContextScoped := ProblemsBuildContextActive;
-    ProducerScoped := ProblemsProducerActive;
-    LifecycleScoped := ProblemsLifecycleActive;
-    LineTotal := 0;
-    if LifecycleScoped then
-    begin
-      if Scoped then
-        for Group := 0 to FProblems.GroupCountInLifecycle(
-          FProblemsFilter, Units, BuildProjectPath,
-          BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-          BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-          BuildProfileName, BuildProducer, BuildLifetime) - 1 do
-        begin
-          LineTotal := LineTotal + 1;
-          GroupFile := FProblems.GroupFileNameInLifecycle(Group,
-            FProblemsFilter, Units, BuildProjectPath,
-            BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-            BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-            BuildProfileName, BuildProducer, BuildLifetime);
-          if not FProblems.IsGroupCollapsed(GroupFile) then
-            LineTotal := LineTotal +
-              FProblems.GroupEntryCountInLifecycle(Group, FProblemsFilter,
-              Units, BuildProjectPath, BuildConfiguration, BuildTargetCpu,
-              BuildTargetOs, BuildWidgetSet, BuildSubTarget,
-              BuildToolchainFingerprint, BuildProfileName, BuildProducer,
-              BuildLifetime);
-        end
-      else
-        for Group := 0 to FProblems.GroupCountInLifecycle(
-          FProblemsFilter, nil, BuildProjectPath,
-          BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-          BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-          BuildProfileName, BuildProducer, BuildLifetime) - 1 do
-        begin
-          LineTotal := LineTotal + 1;
-          GroupFile := FProblems.GroupFileNameInLifecycle(Group,
-            FProblemsFilter, nil, BuildProjectPath,
-            BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-            BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-            BuildProfileName, BuildProducer, BuildLifetime);
-          if not FProblems.IsGroupCollapsed(GroupFile) then
-            LineTotal := LineTotal +
-              FProblems.GroupEntryCountInLifecycle(Group, FProblemsFilter,
-              nil, BuildProjectPath, BuildConfiguration, BuildTargetCpu,
-              BuildTargetOs, BuildWidgetSet, BuildSubTarget,
-              BuildToolchainFingerprint, BuildProfileName, BuildProducer,
-              BuildLifetime);
-        end;
-    end
-    else if ProducerScoped then
-    begin
-      if Scoped then
-        for Group := 0 to FProblems.GroupCountInProducer(
-          FProblemsFilter, Units, BuildProjectPath,
-          BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-          BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-          BuildProfileName, BuildProducer) - 1 do
-        begin
-          LineTotal := LineTotal + 1;
-          GroupFile := FProblems.GroupFileNameInProducer(Group,
-            FProblemsFilter, Units, BuildProjectPath,
-            BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-            BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-            BuildProfileName, BuildProducer);
-          if not FProblems.IsGroupCollapsed(GroupFile) then
-            LineTotal := LineTotal +
-              FProblems.GroupEntryCountInProducer(Group, FProblemsFilter,
-              Units, BuildProjectPath, BuildConfiguration, BuildTargetCpu,
-              BuildTargetOs, BuildWidgetSet, BuildSubTarget,
-              BuildToolchainFingerprint, BuildProfileName, BuildProducer);
-        end
-      else
-        for Group := 0 to FProblems.GroupCountInProducer(
-          FProblemsFilter, nil, BuildProjectPath,
-          BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-          BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-          BuildProfileName, BuildProducer) - 1 do
-        begin
-          LineTotal := LineTotal + 1;
-          GroupFile := FProblems.GroupFileNameInProducer(Group,
-            FProblemsFilter, nil, BuildProjectPath,
-            BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-            BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-            BuildProfileName, BuildProducer);
-          if not FProblems.IsGroupCollapsed(GroupFile) then
-            LineTotal := LineTotal +
-              FProblems.GroupEntryCountInProducer(Group, FProblemsFilter,
-              nil, BuildProjectPath, BuildConfiguration, BuildTargetCpu,
-              BuildTargetOs, BuildWidgetSet, BuildSubTarget,
-              BuildToolchainFingerprint, BuildProfileName, BuildProducer);
-        end;
-    end
-    else if ContextScoped then
-    begin
-      if Scoped then
-        for Group := 0 to FProblems.GroupCountInFullContext(
-          FProblemsFilter, Units, BuildProjectPath,
-          BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-          BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-          BuildProfileName) - 1 do
-        begin
-          LineTotal := LineTotal + 1;
-          GroupFile := FProblems.GroupFileNameInFullContext(Group,
-            FProblemsFilter, Units, BuildProjectPath,
-            BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-            BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-            BuildProfileName);
-          if not FProblems.IsGroupCollapsed(GroupFile) then
-            LineTotal := LineTotal +
-              FProblems.GroupEntryCountInFullContext(Group, FProblemsFilter,
-              Units, BuildProjectPath, BuildConfiguration, BuildTargetCpu,
-              BuildTargetOs, BuildWidgetSet, BuildSubTarget,
-              BuildToolchainFingerprint, BuildProfileName);
-        end
-      else
-        for Group := 0 to FProblems.GroupCountInFullContext(
-          FProblemsFilter, nil, BuildProjectPath,
-          BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-          BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-          BuildProfileName) - 1 do
-        begin
-          LineTotal := LineTotal + 1;
-          GroupFile := FProblems.GroupFileNameInFullContext(Group,
-            FProblemsFilter, nil, BuildProjectPath,
-            BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-            BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-            BuildProfileName);
-          if not FProblems.IsGroupCollapsed(GroupFile) then
-            LineTotal := LineTotal +
-              FProblems.GroupEntryCountInFullContext(Group, FProblemsFilter,
-              nil, BuildProjectPath, BuildConfiguration, BuildTargetCpu,
-              BuildTargetOs, BuildWidgetSet, BuildSubTarget,
-              BuildToolchainFingerprint, BuildProfileName);
-        end;
-    end
-    else if Scoped then
-    begin
-      for Group := 0 to FProblems.GroupCountInProject(FProblemsFilter,
-        Units) - 1 do
-      begin
-        LineTotal := LineTotal + 1;
-        GroupFile := FProblems.GroupFileNameInProject(Group,
-          FProblemsFilter, Units);
-        if not FProblems.IsGroupCollapsed(GroupFile) then
-          LineTotal := LineTotal +
-            FProblems.GroupEntryCountInProject(Group, FProblemsFilter,
-            Units);
-      end;
-    end
-    else
-      for Group := 0 to FProblems.GroupCount(FProblemsFilter) - 1 do
-      begin
-        LineTotal := LineTotal + 1;
-        GroupFile := FProblems.GroupFileName(Group, FProblemsFilter);
-        if not FProblems.IsGroupCollapsed(GroupFile) then
-          LineTotal := LineTotal + FProblems.GroupEntryCount(Group,
-            FProblemsFilter);
-      end;
-    Signature := IntToStr(LineTotal) + '|' +
-      IntToStr(FProblemsFilterCombo.ItemIndex) + '.' +
-      IntToStr(FProblemsScopeCombo.ItemIndex) + '.' +
-      IntToStr(FProblemsContextCombo.ItemIndex) + '.' +
-      IntToStr(FProblemsProducerCombo.ItemIndex) + '.' +
-      IntToStr(FProblemsLifecycleCombo.ItemIndex) + '|' +
-      IntToStr(Ord(Scoped)) + IntToStr(Ord(ContextScoped)) +
-      IntToStr(Ord(ProducerScoped)) + IntToStr(Ord(LifecycleScoped));
-    if (not Cleared) and (FProblemsMemo.Lines.Count = LineTotal) and
-      (FProblemsMemoSignature = Signature) then
+    Context := Default(TTyProblemsContext);
+    Context.ProjectUnits := Units;
+    Context.ProjectPath := BuildProjectPath;
+    Context.ConfigurationName := BuildConfiguration;
+    Context.TargetCpu := BuildTargetCpu;
+    Context.TargetOs := BuildTargetOs;
+    Context.WidgetSet := BuildWidgetSet;
+    Context.SubTarget := BuildSubTarget;
+    Context.ToolchainFingerprint := BuildToolchainFingerprint;
+    Context.ProfileName := BuildProfileName;
+    Filter := ProblemsFilterNow;
+    Signature := IntToStr(FProblemsFrame.View.RowTotal(FProblems, Filter,
+      Context)) + '|' + SeverityKey(Filter.Severities) + '|' +
+      BoolToStr(Filter.ProjectOnly, True) +
+      BoolToStr(Filter.BuildContextOnly, True) +
+      BoolToStr(Filter.ProducerOnly, True) +
+      BoolToStr(Filter.LifecycleOnly, True) + '|' + Filter.Text;
+    if (not Cleared) and (FProblemsSignature = Signature) then
       Exit;
-    FProblemsMemoSignature := Signature;
-    FProblemsMemo.Lines.BeginUpdate;
-    try
-      FProblemsMemo.Lines.Clear;
-      if LifecycleScoped then
-      begin
-        if Scoped then
-          for Group := 0 to FProblems.GroupCountInLifecycle(
-            FProblemsFilter, Units, BuildProjectPath,
-            BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-            BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-            BuildProfileName, BuildProducer, BuildLifetime) - 1 do
-          begin
-            FProblemsMemo.Lines.Add(
-              FProblems.GroupHeaderTextInLifecycle(Group, FProblemsFilter,
-              Units, BuildProjectPath, BuildConfiguration, BuildTargetCpu,
-              BuildTargetOs, BuildWidgetSet, BuildSubTarget,
-              BuildToolchainFingerprint, BuildProfileName, BuildProducer,
-              BuildLifetime));
-            GroupFile := FProblems.GroupFileNameInLifecycle(Group,
-              FProblemsFilter, Units, BuildProjectPath,
-              BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-              BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-              BuildProfileName, BuildProducer, BuildLifetime);
-            if FProblems.IsGroupCollapsed(GroupFile) then
-              Continue;
-            for Entry := 0 to FProblems.GroupEntryCountInLifecycle(Group,
-              FProblemsFilter, Units, BuildProjectPath,
-              BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-              BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-              BuildProfileName, BuildProducer, BuildLifetime) - 1 do
-              FProblemsMemo.Lines.Add(
-                FProblems.GroupedRowTextInLifecycle(Group, Entry,
-                FProblemsFilter, Units, BuildProjectPath,
-                BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-                BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-                BuildProfileName, BuildProducer, BuildLifetime));
-          end
-        else
-          for Group := 0 to FProblems.GroupCountInLifecycle(
-            FProblemsFilter, nil, BuildProjectPath,
-            BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-            BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-            BuildProfileName, BuildProducer, BuildLifetime) - 1 do
-          begin
-            FProblemsMemo.Lines.Add(
-              FProblems.GroupHeaderTextInLifecycle(Group, FProblemsFilter,
-              nil, BuildProjectPath, BuildConfiguration, BuildTargetCpu,
-              BuildTargetOs, BuildWidgetSet, BuildSubTarget,
-              BuildToolchainFingerprint, BuildProfileName, BuildProducer,
-              BuildLifetime));
-            GroupFile := FProblems.GroupFileNameInLifecycle(Group,
-              FProblemsFilter, nil, BuildProjectPath,
-              BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-              BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-              BuildProfileName, BuildProducer, BuildLifetime);
-            if FProblems.IsGroupCollapsed(GroupFile) then
-              Continue;
-            for Entry := 0 to FProblems.GroupEntryCountInLifecycle(Group,
-              FProblemsFilter, nil, BuildProjectPath,
-              BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-              BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-              BuildProfileName, BuildProducer, BuildLifetime) - 1 do
-              FProblemsMemo.Lines.Add(
-                FProblems.GroupedRowTextInLifecycle(Group, Entry,
-                FProblemsFilter, nil, BuildProjectPath,
-                BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-                BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-                BuildProfileName, BuildProducer, BuildLifetime));
-          end;
-      end
-      else if ProducerScoped then
-      begin
-        if Scoped then
-          for Group := 0 to FProblems.GroupCountInProducer(
-            FProblemsFilter, Units, BuildProjectPath,
-            BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-            BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-            BuildProfileName, BuildProducer) - 1 do
-          begin
-            FProblemsMemo.Lines.Add(
-              FProblems.GroupHeaderTextInProducer(Group, FProblemsFilter,
-              Units, BuildProjectPath, BuildConfiguration, BuildTargetCpu,
-              BuildTargetOs, BuildWidgetSet, BuildSubTarget,
-              BuildToolchainFingerprint, BuildProfileName, BuildProducer));
-            GroupFile := FProblems.GroupFileNameInProducer(Group,
-              FProblemsFilter, Units, BuildProjectPath,
-              BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-              BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-              BuildProfileName, BuildProducer);
-            if FProblems.IsGroupCollapsed(GroupFile) then
-              Continue;
-            for Entry := 0 to FProblems.GroupEntryCountInProducer(Group,
-              FProblemsFilter, Units, BuildProjectPath,
-              BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-              BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-              BuildProfileName, BuildProducer) - 1 do
-              FProblemsMemo.Lines.Add(
-                FProblems.GroupedRowTextInProducer(Group, Entry,
-                FProblemsFilter, Units, BuildProjectPath,
-                BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-                BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-                BuildProfileName, BuildProducer));
-          end
-        else
-          for Group := 0 to FProblems.GroupCountInProducer(
-            FProblemsFilter, nil, BuildProjectPath,
-            BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-            BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-            BuildProfileName, BuildProducer) - 1 do
-          begin
-            FProblemsMemo.Lines.Add(
-              FProblems.GroupHeaderTextInProducer(Group, FProblemsFilter,
-              nil, BuildProjectPath, BuildConfiguration, BuildTargetCpu,
-              BuildTargetOs, BuildWidgetSet, BuildSubTarget,
-              BuildToolchainFingerprint, BuildProfileName, BuildProducer));
-            GroupFile := FProblems.GroupFileNameInProducer(Group,
-              FProblemsFilter, nil, BuildProjectPath,
-              BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-              BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-              BuildProfileName, BuildProducer);
-            if FProblems.IsGroupCollapsed(GroupFile) then
-              Continue;
-            for Entry := 0 to FProblems.GroupEntryCountInProducer(Group,
-              FProblemsFilter, nil, BuildProjectPath,
-              BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-              BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-              BuildProfileName, BuildProducer) - 1 do
-              FProblemsMemo.Lines.Add(
-                FProblems.GroupedRowTextInProducer(Group, Entry,
-                FProblemsFilter, nil, BuildProjectPath,
-                BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-                BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-                BuildProfileName, BuildProducer));
-          end;
-      end
-      else if ContextScoped then
-      begin
-        if Scoped then
-          for Group := 0 to FProblems.GroupCountInFullContext(
-            FProblemsFilter, Units, BuildProjectPath,
-            BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-            BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-            BuildProfileName) - 1 do
-          begin
-            FProblemsMemo.Lines.Add(
-              FProblems.GroupHeaderTextInFullContext(Group, FProblemsFilter,
-              Units, BuildProjectPath, BuildConfiguration, BuildTargetCpu,
-              BuildTargetOs, BuildWidgetSet, BuildSubTarget,
-              BuildToolchainFingerprint, BuildProfileName));
-            GroupFile := FProblems.GroupFileNameInFullContext(Group,
-              FProblemsFilter, Units, BuildProjectPath,
-              BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-              BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-              BuildProfileName);
-            if FProblems.IsGroupCollapsed(GroupFile) then
-              Continue;
-            for Entry := 0 to FProblems.GroupEntryCountInFullContext(Group,
-              FProblemsFilter, Units, BuildProjectPath,
-              BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-              BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-              BuildProfileName) - 1 do
-              FProblemsMemo.Lines.Add(
-                FProblems.GroupedRowTextInFullContext(Group, Entry,
-                FProblemsFilter, Units, BuildProjectPath,
-                BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-                BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-                BuildProfileName));
-          end
-        else
-          for Group := 0 to FProblems.GroupCountInFullContext(
-            FProblemsFilter, nil, BuildProjectPath,
-            BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-            BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-            BuildProfileName) - 1 do
-          begin
-            FProblemsMemo.Lines.Add(
-              FProblems.GroupHeaderTextInFullContext(Group, FProblemsFilter,
-              nil, BuildProjectPath, BuildConfiguration, BuildTargetCpu,
-              BuildTargetOs, BuildWidgetSet, BuildSubTarget,
-              BuildToolchainFingerprint, BuildProfileName));
-            GroupFile := FProblems.GroupFileNameInFullContext(Group,
-              FProblemsFilter, nil, BuildProjectPath,
-              BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-              BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-              BuildProfileName);
-            if FProblems.IsGroupCollapsed(GroupFile) then
-              Continue;
-            for Entry := 0 to FProblems.GroupEntryCountInFullContext(Group,
-              FProblemsFilter, nil, BuildProjectPath,
-              BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-              BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-              BuildProfileName) - 1 do
-              FProblemsMemo.Lines.Add(
-                FProblems.GroupedRowTextInFullContext(Group, Entry,
-                FProblemsFilter, nil, BuildProjectPath,
-                BuildConfiguration, BuildTargetCpu, BuildTargetOs,
-                BuildWidgetSet, BuildSubTarget, BuildToolchainFingerprint,
-                BuildProfileName));
-          end;
-      end
-      else if Scoped then
-      begin
-        for Group := 0 to FProblems.GroupCountInProject(FProblemsFilter,
-          Units) - 1 do
-        begin
-          FProblemsMemo.Lines.Add(FProblems.GroupHeaderTextInProject(Group,
-            FProblemsFilter, Units));
-          GroupFile := FProblems.GroupFileNameInProject(Group,
-            FProblemsFilter, Units);
-          if FProblems.IsGroupCollapsed(GroupFile) then
-            Continue;
-          for Entry := 0 to FProblems.GroupEntryCountInProject(Group,
-            FProblemsFilter, Units) - 1 do
-            FProblemsMemo.Lines.Add(FProblems.GroupedRowTextInProject(Group,
-              Entry, FProblemsFilter, Units));
-        end;
-      end
-      else
-        for Group := 0 to FProblems.GroupCount(FProblemsFilter) - 1 do
-        begin
-          FProblemsMemo.Lines.Add(FProblems.GroupHeaderText(Group,
-            FProblemsFilter));
-          GroupFile := FProblems.GroupFileName(Group, FProblemsFilter);
-          if FProblems.IsGroupCollapsed(GroupFile) then
-            Continue;
-          for Entry := 0 to FProblems.GroupEntryCount(Group,
-            FProblemsFilter) - 1 do
-            FProblemsMemo.Lines.Add(FProblems.GroupedRowText(Group, Entry,
-              FProblemsFilter));
-        end;
-    finally
-      FProblemsMemo.Lines.EndUpdate;
-    end;
+    FProblemsSignature := Signature;
+    FProblemsFrame.View.Render(FProblems, Filter, Context);
   finally
     Units.Free;
   end;
@@ -8242,8 +8167,10 @@ end;
 
 procedure TMainForm.ActivateProblemsRowForTest(ARow: Integer);
 begin
-  FProblemsMemo.SetCaret(ARow, 0);
-  HandleProblemsActivate(nil);
+  FProblemsFrame.Surface.SelectNode(FProblemsFrame.View.NodeForRow(ARow));
+  ActivateProblemsRow(FProblemsFrame.View.RowForNode(
+    FProblemsFrame.Surface.SelectedNode));
+  RefreshProblems;
 end;
 
 function TMainForm.ProblemsBatchIdentityForTest(ARow: Integer): Integer;
@@ -9870,32 +9797,27 @@ end;
 
 procedure TMainForm.SelectProblemsFilterForTest(AIndex: Integer);
 begin
-  FProblemsFilterCombo.ItemIndex := AIndex;
-  HandleProblemsFilterChange(nil);
+  FProblemsFrame.ChooseSeverities(AIndex);
 end;
 
 procedure TMainForm.SelectProblemsScopeForTest(AIndex: Integer);
 begin
-  FProblemsScopeCombo.ItemIndex := AIndex;
-  HandleProblemsScopeChange(nil);
+  FProblemsFrame.ChooseOption(FProblemsFrame.ProjectCheck, AIndex = 1);
 end;
 
 procedure TMainForm.SelectProblemsContextForTest(AIndex: Integer);
 begin
-  FProblemsContextCombo.ItemIndex := AIndex;
-  HandleProblemsContextChange(nil);
+  FProblemsFrame.ChooseOption(FProblemsFrame.ContextCheck, AIndex = 1);
 end;
 
 procedure TMainForm.SelectProblemsProducerForTest(AIndex: Integer);
 begin
-  FProblemsProducerCombo.ItemIndex := AIndex;
-  HandleProblemsProducerChange(nil);
+  FProblemsFrame.ChooseOption(FProblemsFrame.ProducerCheck, AIndex = 1);
 end;
 
 procedure TMainForm.SelectProblemsLifecycleForTest(AIndex: Integer);
 begin
-  FProblemsLifecycleCombo.ItemIndex := AIndex;
-  HandleProblemsLifecycleChange(nil);
+  FProblemsFrame.ChooseOption(FProblemsFrame.LifecycleCheck, AIndex = 1);
 end;
 
 function TMainForm.SplitRevisionKey: string;
@@ -11526,6 +11448,13 @@ begin
   AnnounceDiscoveredToolchain;
   ApplyLayout;
   RefreshOutline;
+  RefreshFilesFolder;
+  if FController.BuildStepsStarted <> FSeenBuildSteps then
+  begin
+    FSeenBuildSteps := FController.BuildStepsStarted;
+    if FController.OperationState = aosBuilding then
+      NoteBuildStarted;
+  end;
   RefreshSplitViews;
   RefreshReconciliation;
   RefreshDesigner;

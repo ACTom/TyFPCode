@@ -5,47 +5,37 @@ unit tyfpcode.ui.sourcecontrolview;
 interface
 
 uses
-  Classes, SysUtils, tyControls.Memo, tyfpcode.vcs.snapshot,
+  Classes, SysUtils, tyfpcode.core.treesurface, tyfpcode.vcs.snapshot,
   tyfpcode.vcs.gitprovider;
 
-const
-  SourceControlHeadingFormat = '%s ahead %d behind %d';
-  SourceControlHeadingDetachedFormat =
-    'Detached ahead %d behind %d';
+resourcestring
   SourceControlHeadingEmpty = 'No repository is open.';
+  SourceControlNoChanges = 'There are no changes.';
+  SourceControlGroupStaged = 'Staged Changes';
+  SourceControlGroupChanges = 'Changes';
+  SourceControlGroupMerge = 'Merge Changes';
   SourceControlLineSelectionRefusedPrefix =
     'line selection stages only additive hunks, ' +
     'stage the whole hunk instead: ';
-  SourceControlSectionStaged = 'Staged';
-  SourceControlSectionUnstaged = 'Unstaged';
-  SourceControlSectionUntracked = 'Untracked';
-  SourceControlSectionHunks = 'Hunks';
-  SourceControlHunkFormat = '%s hunk %d: %d additions, %d deletions';
-  SourceControlHunkOnlySuffix = ' (stage as hunk only)';
-  SourceControlLinesSelectableSuffix = ' (lines selectable)';
-  SourceControlRowIndent = '  ';
 
 type
-  ITySourceControlSurface = interface
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
+  TTySourceControlEntry = record
+    Path: string;
+    Staged: Boolean;
   end;
 
   TTySourceControlView = class
   private
-    FRowCount: Integer;
-    FRows: array of string;
-    FSurface: ITySourceControlSurface;
-    function GetRow(AIndex: Integer): string;
-    procedure AttachSurface(const ASurface: ITySourceControlSurface);
-    procedure Emit(const AText: string);
-    procedure EmitGroups(const ASnapshot: TTyRepositorySnapshot);
-    procedure EmitHunks(const ASnapshot: TTyRepositorySnapshot);
+    FEntries: array of TTySourceControlEntry;
+    FNodes: array of Integer;
+    FNodeCount: Integer;
+    FSurface: ITyTreeSurface;
+    procedure Note(ANode: TTyTreeNodeId; AEntry: Integer);
+    procedure AddFile(AGroup: TTyTreeNodeId; const APath: UTF8String;
+      ALetter: Char; AStaged: Boolean);
+    procedure RenderMessage(const AText: string);
   public
-    constructor Create(AMemo: TTyMemo); overload;
-    constructor Create(const ASurface: ITySourceControlSurface); overload;
+    constructor Create(const ASurface: ITyTreeSurface);
     destructor Destroy; override;
     class function LineSelectionAllowed(
       const AHunk: TTyDiffHunk): Boolean;
@@ -54,65 +44,16 @@ type
       AHunkIndex: Integer; const ALineIndexes: array of Integer;
       AProvider: TTyGitProvider; out AError: string): Boolean;
     procedure Render(const ASnapshot: TTyRepositorySnapshot);
-    property RowCount: Integer read FRowCount;
-    property Rows[AIndex: Integer]: string read GetRow; default;
+    function TryPathForNode(ANode: TTyTreeNodeId; out APath: string;
+      out AStaged: Boolean): Boolean;
   end;
 
 implementation
 
-type
-  TTyMemoSourceControlSurface = class(TInterfacedObject,
-    ITySourceControlSurface)
-  private
-    FMemo: TTyMemo;
-  public
-    constructor Create(AMemo: TTyMemo);
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-  end;
-
-constructor TTyMemoSourceControlSurface.Create(AMemo: TTyMemo);
+constructor TTySourceControlView.Create(const ASurface: ITyTreeSurface);
 begin
   inherited Create;
-  FMemo := AMemo;
-end;
-
-procedure TTyMemoSourceControlSurface.AppendRow(const AText: string);
-begin
-  FMemo.Lines.Add(AText);
-end;
-
-procedure TTyMemoSourceControlSurface.BeginUpdate;
-begin
-  FMemo.Lines.BeginUpdate;
-end;
-
-procedure TTyMemoSourceControlSurface.Clear;
-begin
-  FMemo.Lines.Clear;
-end;
-
-procedure TTyMemoSourceControlSurface.EndUpdate;
-begin
-  FMemo.Lines.EndUpdate;
-end;
-
-constructor TTySourceControlView.Create(AMemo: TTyMemo);
-var
-  Surface: ITySourceControlSurface;
-begin
-  inherited Create;
-  Surface := TTyMemoSourceControlSurface.Create(AMemo);
-  AttachSurface(Surface);
-end;
-
-constructor TTySourceControlView.Create(
-  const ASurface: ITySourceControlSurface);
-begin
-  inherited Create;
-  AttachSurface(ASurface);
+  FSurface := ASurface;
 end;
 
 destructor TTySourceControlView.Destroy;
@@ -121,24 +62,53 @@ begin
   inherited Destroy;
 end;
 
-procedure TTySourceControlView.AttachSurface(
-  const ASurface: ITySourceControlSurface);
+procedure TTySourceControlView.Note(ANode: TTyTreeNodeId; AEntry: Integer);
 begin
-  FSurface := ASurface;
+  if ANode >= Length(FNodes) then
+    SetLength(FNodes, ANode * 2 + 16);
+  FNodes[ANode] := AEntry;
+  if ANode >= FNodeCount then
+    FNodeCount := ANode + 1;
 end;
 
-function TTySourceControlView.GetRow(AIndex: Integer): string;
+function StatusIcon(ALetter: Char): string;
 begin
-  Result := FRows[AIndex];
+  case ALetter of
+    'A': Result := 'file-plus';
+    'D': Result := 'file-minus';
+    'R': Result := 'file-symlink';
+    'U': Result := 'file-question';
+    'C': Result := 'file-warning';
+  else
+    Result := 'file-pen';
+  end;
 end;
 
-procedure TTySourceControlView.Emit(const AText: string);
+procedure TTySourceControlView.AddFile(AGroup: TTyTreeNodeId;
+  const APath: UTF8String; ALetter: Char; AStaged: Boolean);
+var
+  Path, Name, Folder, Text: string;
+  Slash: Integer;
 begin
-  if FRowCount = Length(FRows) then
-    SetLength(FRows, FRowCount + 16);
-  FRows[FRowCount] := AText;
-  Inc(FRowCount);
-  FSurface.AppendRow(AText);
+  Path := string(APath);
+  Slash := LastDelimiter('/', Path);
+  Name := Copy(Path, Slash + 1, MaxInt);
+  Folder := Copy(Path, 1, Slash - 1);
+  if Folder = '' then
+    Text := Name + '  ' + ALetter
+  else
+    Text := Name + '  ' + Folder + '  ' + ALetter;
+  SetLength(FEntries, Length(FEntries) + 1);
+  FEntries[High(FEntries)].Path := Path;
+  FEntries[High(FEntries)].Staged := AStaged;
+  Note(FSurface.AddNode(AGroup, Text, StatusIcon(ALetter), False),
+    High(FEntries));
+end;
+
+procedure TTySourceControlView.RenderMessage(const AText: string);
+begin
+  FSurface.Clear;
+  Note(FSurface.AddNode(TyNoTreeNode, AText, 'info', False), -1);
 end;
 
 class function TTySourceControlView.LineSelectionAllowed(
@@ -200,81 +170,112 @@ begin
     StageLineSelection(APath, AHunkIndex, ALineIndexes), AError);
 end;
 
-procedure TTySourceControlView.EmitGroups(
-  const ASnapshot: TTyRepositorySnapshot);
+function IsConflicted(const ASnapshot: TTyRepositorySnapshot;
+  const APath: UTF8String): Boolean;
 var
   Index: Integer;
 begin
-  Emit(SourceControlSectionStaged);
-  for Index := 0 to High(ASnapshot.Paths) do
-    if ASnapshot.Paths[Index].Staged then
-      Emit(SourceControlRowIndent + string(ASnapshot.Paths[Index].Path));
-  Emit(SourceControlSectionUnstaged);
-  for Index := 0 to High(ASnapshot.Paths) do
-    if ASnapshot.Paths[Index].Unstaged then
-      Emit(SourceControlRowIndent + string(ASnapshot.Paths[Index].Path));
-  Emit(SourceControlSectionUntracked);
-  for Index := 0 to High(ASnapshot.Paths) do
-    if ASnapshot.Paths[Index].Untracked then
-      Emit(SourceControlRowIndent + string(ASnapshot.Paths[Index].Path));
+  for Index := 0 to High(ASnapshot.ConflictStages) do
+    if ASnapshot.ConflictStages[Index].Path = APath then
+      Exit(True);
+  Result := False;
 end;
 
-procedure TTySourceControlView.EmitHunks(
-  const ASnapshot: TTyRepositorySnapshot);
+function ChangeLetter(ACode: Char): Char;
+begin
+  if (ACode = ' ') or (ACode = #0) then
+    Result := 'M'
+  else
+    Result := ACode;
+end;
+
+procedure TTySourceControlView.Render(const ASnapshot: TTyRepositorySnapshot);
 var
-  Additions, Deletions, FileIndex, HunkIndex, LineIndex: Integer;
-  Suffix: string;
+  Index: Integer;
+  Group: TTyTreeNodeId;
+  HasStaged, HasChanges: Boolean;
 begin
-  Emit(SourceControlSectionHunks);
-  for FileIndex := 0 to High(ASnapshot.DiffFiles) do
-    for HunkIndex := 0 to High(ASnapshot.DiffFiles[FileIndex].Hunks) do
-    begin
-      Additions := 0;
-      Deletions := 0;
-      for LineIndex := 0 to
-        High(ASnapshot.DiffFiles[FileIndex].Hunks[HunkIndex].Lines) do
-      begin
-        if ASnapshot.DiffFiles[FileIndex].Hunks[HunkIndex].Lines[
-          LineIndex].Kind = '+' then
-          Inc(Additions);
-        if ASnapshot.DiffFiles[FileIndex].Hunks[HunkIndex].Lines[
-          LineIndex].Kind = '-' then
-          Inc(Deletions);
-      end;
-      if LineSelectionAllowed(
-        ASnapshot.DiffFiles[FileIndex].Hunks[HunkIndex]) then
-        Suffix := SourceControlLinesSelectableSuffix
-      else
-        Suffix := SourceControlHunkOnlySuffix;
-      Emit(SourceControlRowIndent + Format(SourceControlHunkFormat,
-        [string(ASnapshot.DiffFiles[FileIndex].Path), HunkIndex,
-        Additions, Deletions]) + Suffix);
-    end;
-end;
-
-procedure TTySourceControlView.Render(
-  const ASnapshot: TTyRepositorySnapshot);
-begin
-  FRowCount := 0;
+  FEntries := nil;
+  FNodes := nil;
+  FNodeCount := 0;
   FSurface.BeginUpdate;
   try
-    FSurface.Clear;
     if not Assigned(ASnapshot) then
     begin
-      Emit(SourceControlHeadingEmpty);
+      RenderMessage(SourceControlHeadingEmpty);
       Exit;
     end;
-    if ASnapshot.Detached or (ASnapshot.Branch = '') then
-      Emit(Format(SourceControlHeadingDetachedFormat,
-        [ASnapshot.Ahead, ASnapshot.Behind]))
-    else
-      Emit(Format(SourceControlHeadingFormat,
-        [string(ASnapshot.Branch), ASnapshot.Ahead, ASnapshot.Behind]));
-    EmitGroups(ASnapshot);
-    EmitHunks(ASnapshot);
+    FSurface.Clear;
+    HasStaged := False;
+    HasChanges := False;
+    for Index := 0 to High(ASnapshot.Paths) do
+      if not IsConflicted(ASnapshot, ASnapshot.Paths[Index].Path) then
+      begin
+        HasStaged := HasStaged or ASnapshot.Paths[Index].Staged;
+        HasChanges := HasChanges or ASnapshot.Paths[Index].Unstaged or
+          ASnapshot.Paths[Index].Untracked;
+      end;
+    if not HasStaged and not HasChanges and
+      (Length(ASnapshot.ConflictStages) = 0) then
+    begin
+      RenderMessage(SourceControlNoChanges);
+      Exit;
+    end;
+    if HasStaged then
+    begin
+      Group := FSurface.AddNode(TyNoTreeNode, SourceControlGroupStaged, '',
+        True);
+      Note(Group, -1);
+      for Index := 0 to High(ASnapshot.Paths) do
+        if ASnapshot.Paths[Index].Staged and
+          not IsConflicted(ASnapshot, ASnapshot.Paths[Index].Path) then
+          AddFile(Group, ASnapshot.Paths[Index].Path,
+            ChangeLetter(ASnapshot.Paths[Index].IndexCode), True);
+    end;
+    if HasChanges then
+    begin
+      Group := FSurface.AddNode(TyNoTreeNode, SourceControlGroupChanges, '',
+        True);
+      Note(Group, -1);
+      for Index := 0 to High(ASnapshot.Paths) do
+        if not IsConflicted(ASnapshot, ASnapshot.Paths[Index].Path) then
+        begin
+          if ASnapshot.Paths[Index].Untracked then
+            AddFile(Group, ASnapshot.Paths[Index].Path, 'U', False)
+          else if ASnapshot.Paths[Index].Unstaged then
+            AddFile(Group, ASnapshot.Paths[Index].Path,
+              ChangeLetter(ASnapshot.Paths[Index].WorkTreeCode), False);
+        end;
+    end;
+    if Length(ASnapshot.ConflictStages) > 0 then
+    begin
+      Group := FSurface.AddNode(TyNoTreeNode, SourceControlGroupMerge, '',
+        True);
+      Note(Group, -1);
+      for Index := 0 to High(ASnapshot.ConflictStages) do
+        AddFile(Group, ASnapshot.ConflictStages[Index].Path, 'C', False);
+    end;
   finally
     FSurface.EndUpdate;
   end;
+end;
+
+function TTySourceControlView.TryPathForNode(ANode: TTyTreeNodeId;
+  out APath: string; out AStaged: Boolean): Boolean;
+var
+  Entry: Integer;
+begin
+  APath := '';
+  AStaged := False;
+  Result := False;
+  if (ANode < 0) or (ANode >= FNodeCount) then
+    Exit;
+  Entry := FNodes[ANode];
+  if (Entry < 0) or (Entry > High(FEntries)) then
+    Exit;
+  APath := FEntries[Entry].Path;
+  AStaged := FEntries[Entry].Staged;
+  Result := True;
 end;
 
 end.

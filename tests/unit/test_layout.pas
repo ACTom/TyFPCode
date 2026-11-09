@@ -38,8 +38,8 @@ begin
     AssertTrue('terminal is known',
       TTyLayoutModel.IsKnownPage(LayoutPageTerminal));
     AssertTrue('tasks is known', TTyLayoutModel.IsKnownPage(LayoutPageTasks));
-    AssertTrue('sourcecontrol is known',
-      TTyLayoutModel.IsKnownPage(LayoutPageSourceControl));
+    AssertFalse('sourcecontrol is a side window, not a panel page',
+      TTyLayoutModel.IsKnownPage('sourcecontrol'));
     AssertTrue('merge is known', TTyLayoutModel.IsKnownPage(LayoutPageMerge));
     AssertTrue('deploy is known',
       TTyLayoutModel.IsKnownPage(LayoutPageDeploy));

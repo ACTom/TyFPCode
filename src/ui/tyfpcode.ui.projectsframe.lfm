@@ -1,0 +1,38 @@
+object TyProjectsFrame: TTyProjectsFrame
+  Left = 0
+  Height = 300
+  Top = 0
+  Width = 280
+  ClientHeight = 300
+  ClientWidth = 280
+  TabOrder = 0
+  object ProjectsTree: TTyTreeView
+    Left = 0
+    Height = 300
+    Top = 0
+    Width = 280
+    Align = alClient
+    PopupMenu = ProjectMenu
+    RightClickSelect = True
+    TabOrder = 0
+  end
+  object ProjectMenu: TTyPopupMenu
+    Left = 40
+    Top = 60
+    object ActivateItem: TMenuItem
+      Caption = 'Activate'
+    end
+    object StartupItem: TMenuItem
+      Caption = 'Set as Startup'
+    end
+    object CompileItem: TMenuItem
+      Caption = 'Compile'
+    end
+    object BuildItem: TMenuItem
+      Caption = 'Build'
+    end
+    object OpenItem: TMenuItem
+      Caption = 'Open'
+    end
+  end
+end

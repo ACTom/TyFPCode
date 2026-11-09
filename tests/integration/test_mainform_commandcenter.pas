@@ -66,7 +66,7 @@ type
     procedure EmptyStructureListsNoFormOrComponentRows;
     procedure FpdocFiltersToOneLayoutRow;
     procedure InvokingLayoutSelectsThePageThroughTheTabPathAndDismisses;
-    procedure SourceCaptionFiltersToOneLayoutRow;
+    procedure MergeCaptionFiltersToOneLayoutRow;
     procedure EmptyQueryListsLayoutRows;
     procedure StagedRunFiltersToOneTestRow;
     procedure InvokingTestRevealsTheOutputPageAndDismisses;
@@ -385,6 +385,8 @@ begin
   AssertTrue('the corpus project must open',
     FForm.Controller.OpenProject(ProjectPath));
   OpenedBefore := FForm.Controller.Project;
+  while FForm.Controller.Documents.Count > 0 do
+    FForm.Controller.CloseDocument(0);
   FForm.FilterCommandCenter('build_modes.lpi');
   List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('only the staged project matches', 1, List.Items.Count);
@@ -394,8 +396,10 @@ begin
     ChildNamed('CommandCenterHost').Visible);
   AssertNotNull('invoking opens through the project path',
     FForm.Controller.Project);
-  AssertTrue('invoking re-opens through the project path',
-    TObject(FForm.Controller.Project) <> OpenedBefore);
+  AssertTrue('invoking re-opens through the project path, reusing the loaded project',
+    TObject(FForm.Controller.Project) = OpenedBefore);
+  AssertEquals('which is not loaded twice', 1,
+    FForm.Controller.Graph.ProjectCount);
   AssertTrue('the opened project is the staged one',
     SameFileName(FForm.Controller.Project.Path, ProjectPath));
   AssertEquals('invoking a project opens its main unit and nothing else', 1,
@@ -845,15 +849,15 @@ begin
     ChildNamed('CommandCenterHost').Visible);
 end;
 
-procedure TMainFormCommandCenterTests.SourceCaptionFiltersToOneLayoutRow;
+procedure TMainFormCommandCenterTests.MergeCaptionFiltersToOneLayoutRow;
 var
   List: TTyListBox;
 begin
-  FForm.FilterCommandCenter('source');
+  FForm.FilterCommandCenter('merge');
   List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the source layout matches', 1, List.Items.Count);
+  AssertEquals('only the merge layout matches', 1, List.Items.Count);
   AssertTrue('the layout row survives',
-    Pos('Source', List.Items.Text) > 0);
+    Pos('Merge', List.Items.Text) > 0);
 end;
 
 procedure TMainFormCommandCenterTests.EmptyQueryListsLayoutRows;

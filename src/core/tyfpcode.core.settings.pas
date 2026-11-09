@@ -21,7 +21,7 @@ const
   UserSettingsLayoutBottomCollapsedKey = 'layout.bottom-collapsed';
   UserSettingsLayoutLeftCollapsedKey = 'layout.left-collapsed';
   UserSettingsLayoutRightCollapsedKey = 'layout.right-collapsed';
-  UserSettingsLayoutToolWindowKey = 'layout.shell.v1';
+  UserSettingsLayoutToolWindowKey = 'layout.shell.v2';
   UserSettingsLayoutBottomPageDefault = 'output';
   UserSettingsThemeKey = 'appearance.theme';
 

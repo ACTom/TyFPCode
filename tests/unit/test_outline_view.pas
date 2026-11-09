@@ -6,208 +6,157 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, tyfpcode.lang.protocol,
-  tyfpcode.ui.outlineview;
+  tyfpcode.core.treesurface, tyfpcode.ui.outlineview, test_tree_support;
 
 type
-  TFakeOutlineSurface = class(TInterfacedObject, ITyOutlineSurface)
-  private
-    FBeginCount: Integer;
-    FEndCount: Integer;
-    FRows: TStringList;
-  public
-    constructor Create;
-    destructor Destroy; override;
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-    property BeginCount: Integer read FBeginCount;
-    property EndCount: Integer read FEndCount;
-    property Rows: TStringList read FRows;
-  end;
-
   TOutlineViewTests = class(TTestCase)
   private
+    FSurface: TRecordingTreeSurface;
+    FSurfaceRef: ITyTreeSurface;
+    FView: TTyOutlineView;
     function SampleItems: TTyLangItems;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
   published
-    procedure RenderListsEverySymbol;
+    procedure ItemsNestByDepth;
+    procedure RenderBracketsOneUpdate;
+    procedure ANodeLeadsToItsItem;
+    procedure AnUnavailableOutlineSaysWhy;
+    procedure IconsFollowTheKind;
     procedure RenderOfNothingSaysSo;
-    procedure RenderKeepsEachSymbolsLine;
-    procedure RenderBracketsEveryUpdate;
-    procedure AnUnavailableOutlineStatesItsReason;
-    procedure LineForARowOutsideTheListIsZero;
+    procedure ADeeperFirstItemStillHasARoot;
   end;
 
 implementation
-
-constructor TFakeOutlineSurface.Create;
-begin
-  inherited Create;
-  FRows := TStringList.Create;
-end;
-
-destructor TFakeOutlineSurface.Destroy;
-begin
-  FRows.Free;
-  inherited Destroy;
-end;
-
-procedure TFakeOutlineSurface.AppendRow(const AText: string);
-begin
-  FRows.Add(AText);
-end;
-
-procedure TFakeOutlineSurface.BeginUpdate;
-begin
-  Inc(FBeginCount);
-end;
-
-procedure TFakeOutlineSurface.Clear;
-begin
-  FRows.Clear;
-end;
-
-procedure TFakeOutlineSurface.EndUpdate;
-begin
-  Inc(FEndCount);
-end;
 
 function TOutlineViewTests.SampleItems: TTyLangItems;
 begin
   SetLength(Result, 3);
   Result[0].Text := 'TRefsTarget';
+  Result[0].Detail := 'Type';
   Result[0].Line := 8;
+  Result[0].Depth := 0;
   Result[1].Text := 'Wanted';
+  Result[1].Detail := 'Property';
   Result[1].Line := 10;
+  Result[1].Depth := 1;
   Result[2].Text := 'PlainWanted';
+  Result[2].Detail := 'Procedure';
   Result[2].Line := 13;
+  Result[2].Depth := 0;
 end;
 
-procedure TOutlineViewTests.RenderListsEverySymbol;
-var
-  Surface: TFakeOutlineSurface;
-  SurfaceRef: ITyOutlineSurface;
-  View: TTyOutlineView;
+procedure TOutlineViewTests.SetUp;
 begin
-  Surface := TFakeOutlineSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyOutlineView.Create(SurfaceRef);
-  try
-    View.Render(SampleItems);
-    AssertEquals('a heading plus three symbols', 4, Surface.Rows.Count);
-    AssertEquals('the heading counts them',
-      Format(OutlineHeadingFormat, [3]), Surface.Rows[0]);
-    AssertTrue('the first symbol is listed',
-      Surface.Rows.IndexOf(OutlineRowIndent + 'TRefsTarget') > 0);
-    AssertTrue('the last symbol is listed',
-      Surface.Rows.IndexOf(OutlineRowIndent + 'PlainWanted') > 0);
-  finally
-    View.Free;
-  end;
+  FSurface := TRecordingTreeSurface.Create;
+  FSurfaceRef := FSurface;
+  FView := TTyOutlineView.Create(FSurfaceRef);
+end;
+
+procedure TOutlineViewTests.TearDown;
+begin
+  FView.Free;
+  FView := nil;
+  FSurfaceRef := nil;
+  FSurface := nil;
+end;
+
+procedure TOutlineViewTests.ItemsNestByDepth;
+var
+  Roots, Children: TTyTreeNodeIds;
+begin
+  FView.Render(SampleItems);
+  AssertEquals('one node per item', 3, FSurface.Count);
+  Roots := FSurface.ChildrenOf(TyNoTreeNode);
+  AssertEquals('the class and the procedure are roots', 2, Length(Roots));
+  AssertEquals('the class first', 'TRefsTarget', FSurface.TextOf(Roots[0]));
+  AssertEquals('the procedure second', 'PlainWanted',
+    FSurface.TextOf(Roots[1]));
+  Children := FSurface.ChildrenOf(Roots[0]);
+  AssertEquals('the property sits under the class', 1, Length(Children));
+  AssertEquals('it is the property', 'Wanted', FSurface.TextOf(Children[0]));
+  AssertTrue('the class is expanded', FSurface.ExpandedOf(Roots[0]));
+end;
+
+procedure TOutlineViewTests.RenderBracketsOneUpdate;
+begin
+  FView.Render(SampleItems);
+  AssertEquals('a render is one update', 1, FSurface.UpdateCount);
+  AssertEquals('and it is closed', 0, FSurface.UpdateDepth);
+  FView.RenderUnavailable('no project');
+  AssertEquals('so is an unavailable outline', 2, FSurface.UpdateCount);
+  AssertEquals('closed again', 0, FSurface.UpdateDepth);
+end;
+
+procedure TOutlineViewTests.ANodeLeadsToItsItem;
+var
+  Item: TTyLangItem;
+  Node: TTyTreeNodeId;
+begin
+  FView.Render(SampleItems);
+  Node := FSurface.FindText('Wanted');
+  AssertTrue('the property node leads to an item',
+    FView.TryItemForNode(Node, Item));
+  AssertEquals('on the property''s line', 10, Item.Line);
+  AssertFalse('no node leads nowhere',
+    FView.TryItemForNode(TyNoTreeNode, Item));
+  AssertFalse('nor does a node past the end',
+    FView.TryItemForNode(FSurface.Count, Item));
+end;
+
+procedure TOutlineViewTests.AnUnavailableOutlineSaysWhy;
+var
+  Item: TTyLangItem;
+begin
+  FView.Render(SampleItems);
+  FView.RenderUnavailable('no project is open');
+  AssertEquals('one node carries the reason', 1, FSurface.Count);
+  AssertTrue('it is the reason given',
+    Pos('no project is open', FSurface.TextOf(0)) > 0);
+  AssertFalse('and it leads nowhere', FView.TryItemForNode(0, Item));
+end;
+
+procedure TOutlineViewTests.IconsFollowTheKind;
+begin
+  FView.Render(SampleItems);
+  AssertTrue('the class has an icon',
+    FSurface.IconOf(FSurface.FindText('TRefsTarget')) <> '');
+  AssertTrue('the procedure has an icon',
+    FSurface.IconOf(FSurface.FindText('PlainWanted')) <> '');
+  AssertTrue('a class and a procedure look different',
+    FSurface.IconOf(FSurface.FindText('TRefsTarget')) <>
+    FSurface.IconOf(FSurface.FindText('PlainWanted')));
+  AssertTrue('a property looks different from a procedure',
+    FSurface.IconOf(FSurface.FindText('Wanted')) <>
+    FSurface.IconOf(FSurface.FindText('PlainWanted')));
 end;
 
 procedure TOutlineViewTests.RenderOfNothingSaysSo;
 var
   Empty: TTyLangItems;
-  Surface: TFakeOutlineSurface;
-  SurfaceRef: ITyOutlineSurface;
-  View: TTyOutlineView;
+  Item: TTyLangItem;
 begin
-  Surface := TFakeOutlineSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyOutlineView.Create(SurfaceRef);
-  try
-    SetLength(Empty, 0);
-    View.Render(Empty);
-    AssertEquals('exactly one row explains the empty state', 1,
-      Surface.Rows.Count);
-    AssertEquals('and it names itself', OutlineHeadingEmpty,
-      Surface.Rows[0]);
-  finally
-    View.Free;
-  end;
+  Empty := nil;
+  FView.Render(Empty);
+  AssertEquals('exactly one node explains the empty state', 1,
+    FSurface.Count);
+  AssertEquals('and it says so', OutlineHeadingEmpty, FSurface.TextOf(0));
+  AssertFalse('it leads nowhere', FView.TryItemForNode(0, Item));
 end;
 
-procedure TOutlineViewTests.RenderKeepsEachSymbolsLine;
+procedure TOutlineViewTests.ADeeperFirstItemStillHasARoot;
 var
-  Surface: TFakeOutlineSurface;
-  SurfaceRef: ITyOutlineSurface;
-  View: TTyOutlineView;
+  Items: TTyLangItems;
 begin
-  Surface := TFakeOutlineSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyOutlineView.Create(SurfaceRef);
-  try
-    View.Render(SampleItems);
-    AssertEquals('the heading navigates nowhere', 0, View.LineForRow(0));
-    AssertEquals('the first symbol keeps its line', 8, View.LineForRow(1));
-    AssertEquals('the second keeps its line', 10, View.LineForRow(2));
-    AssertEquals('the third keeps its line', 13, View.LineForRow(3));
-  finally
-    View.Free;
-  end;
-end;
-
-procedure TOutlineViewTests.RenderBracketsEveryUpdate;
-var
-  Empty: TTyLangItems;
-  Surface: TFakeOutlineSurface;
-  SurfaceRef: ITyOutlineSurface;
-  View: TTyOutlineView;
-begin
-  Surface := TFakeOutlineSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyOutlineView.Create(SurfaceRef);
-  try
-    SetLength(Empty, 0);
-    View.Render(SampleItems);
-    View.Render(Empty);
-    View.RenderUnavailable('no project');
-    AssertEquals('every render begins an update', 3, Surface.BeginCount);
-    AssertEquals('and every one ends it', 3, Surface.EndCount);
-  finally
-    View.Free;
-  end;
-end;
-
-procedure TOutlineViewTests.AnUnavailableOutlineStatesItsReason;
-var
-  Surface: TFakeOutlineSurface;
-  SurfaceRef: ITyOutlineSurface;
-  View: TTyOutlineView;
-begin
-  Surface := TFakeOutlineSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyOutlineView.Create(SurfaceRef);
-  try
-    View.RenderUnavailable('no project is open');
-    AssertEquals('one row carries the reason', 1, Surface.Rows.Count);
-    AssertTrue('and it is the reason given',
-      Pos('no project is open', Surface.Rows[0]) > 0);
-  finally
-    View.Free;
-  end;
-end;
-
-procedure TOutlineViewTests.LineForARowOutsideTheListIsZero;
-var
-  Surface: TFakeOutlineSurface;
-  SurfaceRef: ITyOutlineSurface;
-  View: TTyOutlineView;
-begin
-  Surface := TFakeOutlineSurface.Create;
-  SurfaceRef := Surface;
-  View := TTyOutlineView.Create(SurfaceRef);
-  try
-    View.Render(SampleItems);
-    AssertEquals('a negative row navigates nowhere', 0, View.LineForRow(-1));
-    AssertEquals('nor does one past the end', 0, View.LineForRow(99));
-  finally
-    View.Free;
-  end;
+  Items := SampleItems;
+  Items[0].Depth := 2;
+  FView.Render(Items);
+  AssertEquals('an item with no shallower predecessor is a root',
+    TyNoTreeNode, FSurface.ParentOf(0));
+  AssertEquals('every item is still shown', 3, FSurface.Count);
 end;
 
 initialization
   RegisterTest(TOutlineViewTests);
-
 end.

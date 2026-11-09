@@ -16,6 +16,7 @@ type
     Column: Integer;
     Length: Integer;
     DocumentVersion: QWord;
+    Preview: UnicodeString;
   end;
 
   TTyWorkspaceSearchResults = array of TTyWorkspaceSearchResult;
@@ -35,6 +36,59 @@ type
   end;
 
 implementation
+
+const
+  SearchPreviewLimit = 200;
+
+type
+  TTySearchLineStarts = array of Integer;
+
+procedure IndexLines(const AText: UnicodeString;
+  out AStarts: TTySearchLineStarts);
+var
+  Index, Count: Integer;
+begin
+  AStarts := nil;
+  SetLength(AStarts, 16);
+  AStarts[0] := 1;
+  Count := 1;
+  Index := 1;
+  while Index <= System.Length(AText) do
+  begin
+    if (AText[Index] = #13) or (AText[Index] = #10) then
+    begin
+      if (AText[Index] = #13) and (Index < System.Length(AText)) and
+        (AText[Index + 1] = #10) then
+        Inc(Index);
+      if Count = System.Length(AStarts) then
+        SetLength(AStarts, Count * 2);
+      AStarts[Count] := Index + 1;
+      Inc(Count);
+    end;
+    Inc(Index);
+  end;
+  SetLength(AStarts, Count);
+end;
+
+function LinePreview(const AText: UnicodeString;
+  const AStarts: TTySearchLineStarts; ALine: Integer): UnicodeString;
+var
+  First, Stop: Integer;
+begin
+  Result := '';
+  if (ALine < 1) or (ALine > System.Length(AStarts)) then
+    Exit;
+  First := AStarts[ALine - 1];
+  Stop := First;
+  while (Stop <= System.Length(AText)) and (AText[Stop] <> #13) and
+    (AText[Stop] <> #10) do
+    Inc(Stop);
+  while (First < Stop) and ((AText[First] = ' ') or (AText[First] = #9)) do
+    Inc(First);
+  Result := Copy(AText, First, Stop - First);
+  if System.Length(Result) > SearchPreviewLimit then
+    SetLength(Result, SearchPreviewLimit);
+end;
 
 procedure CollectFile(var AFiles: TTyWorkspaceSearchFiles;
   const APath: string);
@@ -96,6 +150,7 @@ var
   Index: Integer;
   LastEnd: Integer;
   Line: Integer;
+  LineStarts: TTySearchLineStarts;
   Match: TTyFindMatch;
   Project: Integer;
   Text: UnicodeString;
@@ -123,6 +178,7 @@ begin
       if not TryOpenText(Files[Index], AStore, Text, Version) then
         Continue;
       Finder.Text := Text;
+      LineStarts := nil;
       Line := 1;
       Column := 1;
       LastEnd := 0;
@@ -136,6 +192,10 @@ begin
         Result.Results[High(Result.Results)].Column := Match.Column;
         Result.Results[High(Result.Results)].Length := Match.Length;
         Result.Results[High(Result.Results)].DocumentVersion := Version;
+        if LineStarts = nil then
+          IndexLines(Text, LineStarts);
+        Result.Results[High(Result.Results)].Preview :=
+          LinePreview(Text, LineStarts, Match.Line);
         LastEnd := Match.Offset + Match.Length;
         Line := Match.Line;
         Column := Match.Column + Match.Length;

@@ -24,6 +24,8 @@ type
     procedure SearchReportsTheSearchedScopeWithoutDuplicates;
     procedure SearchReadsOpenDocumentsAtTheirVersion;
     procedure AnEmptyNeedleFindsNothing;
+    procedure AHitCarriesItsLinePreview;
+    procedure ALongLinePreviewStopsAtTwoHundredCharacters;
   end;
 
 implementation
@@ -203,6 +205,54 @@ begin
         SeesMemory := True;
     AssertFalse('the on-disk text is not searched for an open document',
       SeesMemory);
+  finally
+    Store.Free;
+    Graph.Free;
+  end;
+end;
+
+procedure TWorkspaceSearchTests.AHitCarriesItsLinePreview;
+var
+  Graph: TTyWorkspaceGraph;
+  Store: TTyDocumentStore;
+  Report: TTyWorkspaceSearchReport;
+  DocumentIndex: Integer;
+begin
+  Graph := TTyWorkspaceGraph.Create;
+  Store := TTyDocumentStore.Create;
+  try
+    Graph.AddProject(SearchProject);
+    DocumentIndex := Store.Open(FixturePath('alpha.pas'));
+    Store.Documents[DocumentIndex].ReplaceText(
+      'unit Alpha;'#13#10#9'  Wanted := 1;  '#13#10'end.'#13#10);
+    Report := SearchResults('Wanted', Graph, Store);
+    AssertEquals('one hit', 1, Length(Report.Results));
+    AssertEquals('the preview is its line without leading blanks',
+      'Wanted := 1;  ', string(Report.Results[0].Preview));
+  finally
+    Store.Free;
+    Graph.Free;
+  end;
+end;
+
+procedure TWorkspaceSearchTests.ALongLinePreviewStopsAtTwoHundredCharacters;
+var
+  Graph: TTyWorkspaceGraph;
+  Store: TTyDocumentStore;
+  Report: TTyWorkspaceSearchReport;
+  DocumentIndex: Integer;
+begin
+  Graph := TTyWorkspaceGraph.Create;
+  Store := TTyDocumentStore.Create;
+  try
+    Graph.AddProject(SearchProject);
+    DocumentIndex := Store.Open(FixturePath('alpha.pas'));
+    Store.Documents[DocumentIndex].ReplaceText(UnicodeString(
+      'unit Alpha;'#10'Wanted' + StringOfChar('x', 500) + #10'end.'));
+    Report := SearchResults('Wanted', Graph, Store);
+    AssertEquals('one hit', 1, Length(Report.Results));
+    AssertEquals('the preview is cut at 200 characters', 200,
+      Length(Report.Results[0].Preview));
   finally
     Store.Free;
     Graph.Free;

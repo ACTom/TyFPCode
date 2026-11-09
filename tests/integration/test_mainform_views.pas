@@ -15,7 +15,8 @@ uses
   tyfpcode.term.task, tyfpcode.term.tools, tyfpcode.term.variables,
   tyfpcode.ui.layout,
   tyfpcode.vcs.registry, tyfpcode.vcs.snapshot,
-  test_controller, test_support, test_mainform_support, tyControls.ToolWindows;
+  test_controller, test_support, test_mainform_support, tyControls.ToolWindows,
+  tyControls.TreeView, Forms;
 
 type
   TTyControlAccess = class(TControl);
@@ -51,6 +52,7 @@ type
       const APayload: string);
     function ShelfHostName(AIndex: Integer): string;
     function ShelfPageId(AIndex: Integer): string;
+    function SourceTreeText: string;
     function VisibleShelfHostCount: Integer;
     function VisibleShelfHostName: string;
     procedure RestoreUserSettings;
@@ -320,24 +322,33 @@ end;
 
 procedure TMainFormViewsTests.TheWorkbenchCountsEveryNewSurfaceByClass;
 var
-  Index, NamedEdits: Integer;
+  NamedEdits: Integer;
+
+  procedure CountNamedEdits(AOwner: TComponent);
+  var
+    Index: Integer;
+  begin
+    for Index := 0 to AOwner.ComponentCount - 1 do
+    begin
+      if (AOwner.Components[Index] is TTyEdit) and
+        (AOwner.Components[Index].Name <> '') then
+        Inc(NamedEdits);
+      if AOwner.Components[Index] is TFrame then
+        CountNamedEdits(AOwner.Components[Index]);
+    end;
+  end;
+
 begin
   NamedEdits := 0;
-  for Index := 0 to FForm.ComponentCount - 1 do
-    if (FForm.Components[Index] is TTyEdit) and
-      (FForm.Components[Index].Name <> '') then
-      Inc(NamedEdits);
+  CountNamedEdits(FForm);
   AssertEquals('the workbench constructs three ATSynEdit code views', 3,
     CountControls(TATSynEdit));
-  AssertEquals('output, problems, recovery, project, outline, ' +
-    'workspace search, rename preview, terminal, tasks, source control, ' +
-    'merge, merge result, template, help, explorer, fpdoc, ' +
-    'reconciliation and design are TyControls memos', 17,
-    CountControls(TTyMemo));
+  AssertEquals('the views still written as text are TyControls memos',
+    ExpectedMemoCount, CountControls(TTyMemo));
   AssertEquals('find, workspace search, rename, profile, target cpu, ' +
     'target os, terminal rename, task name, deploy ' +
-    'target and command center are edits; a combo box''s own inner edit is ' +
-    'unnamed and not counted', 10, NamedEdits);
+    'target, command center and the problems filter are edits; a combo ' +
+    'box''s own inner edit is unnamed and not counted', 11, NamedEdits);
   AssertTrue('the operations list is a list box',
     ChildNamed('OperationsList') is TTyListBox);
   AssertTrue('the notifications list is a list box',
@@ -354,8 +365,8 @@ begin
     ChildNamed('TasksRunButton')));
   AssertTrue('the task stop keeps its own caption', Assigned(
     ChildNamed('TasksStopButton')));
-  AssertTrue('the source control transcript is a TyControls memo',
-    ChildNamed('SourceControlMemo') is TTyMemo);
+  AssertTrue('the source control changes are a TyControls tree',
+    ChildNamed('ChangesTree') is TTyTreeView);
   AssertTrue('the merge transcript is a TyControls memo',
     ChildNamed('MergeMemo') is TTyMemo);
   AssertTrue('the merge result is a TyControls memo',
@@ -478,11 +489,9 @@ begin
   FForm.NoteSourceSnapshot(FSnapshot);
   ActiveBefore := FForm.ActiveControl;
   FForm.Poll;
-  SourceText := (ChildNamed('SourceControlMemo') as TTyMemo).Lines.Text;
-  AssertTrue('the polled snapshot reaches the source control memo',
+  SourceText := SourceTreeText;
+  AssertTrue('the polled snapshot reaches the source control tree',
     Pos('edited.txt', SourceText) > 0);
-  AssertTrue('the branch reaches the source control memo',
-    Pos('main', SourceText) > 0);
   TasksText := (ChildNamed('TasksMemo') as TTyMemo).Lines.Text;
   AssertTrue('the tasks memo explains its empty state',
     Pos('No task has run', TasksText) > 0);
@@ -491,7 +500,7 @@ begin
     Pos('No conflict is open', MergeText) > 0);
   FForm.Poll;
   AssertEquals('an idle poll rewrites no source control row', SourceText,
-    (ChildNamed('SourceControlMemo') as TTyMemo).Lines.Text);
+    SourceTreeText);
   AssertEquals('an idle poll rewrites no tasks row', TasksText,
     (ChildNamed('TasksMemo') as TTyMemo).Lines.Text);
   AssertEquals('an idle poll rewrites no merge row', MergeText,
@@ -526,18 +535,18 @@ begin
   AssertTrue('the fixture opens', FForm.OpenDocument(SourcePath));
   ActiveBefore := FForm.ActiveControl;
   FForm.Poll;
-  MemoText := (ChildNamed('SourceControlMemo') as TTyMemo).Lines.Text;
+  MemoText := SourceTreeText;
   AssertTrue('the first tick renders the empty state without waiting',
     Pos('No repository is open', MemoText) > 0);
   Guard := 0;
-  while Pos('main', MemoText) = 0 do
+  while Pos('work.pas', MemoText) = 0 do
   begin
     if Guard >= 400 then
-      Fail('the background refresh never reaches the memo');
+      Fail('the background refresh never reaches the tree');
     Inc(Guard);
     Sleep(20);
     FForm.Poll;
-    MemoText := (ChildNamed('SourceControlMemo') as TTyMemo).Lines.Text;
+    MemoText := SourceTreeText;
   end;
   AssertTrue('the completed refresh lists the worktree file',
     Pos('work.pas', MemoText) > 0);
@@ -1693,15 +1702,25 @@ begin
     1: Result := LayoutPageProblems;
     2: Result := LayoutPageTerminal;
     3: Result := LayoutPageTasks;
-    4: Result := LayoutPageSourceControl;
-    5: Result := LayoutPageMerge;
-    6: Result := LayoutPageDeploy;
-    7: Result := LayoutPageTemplate;
-    8: Result := LayoutPageHelp;
-    9: Result := LayoutPageExplorer;
+    4: Result := LayoutPageMerge;
+    5: Result := LayoutPageDeploy;
+    6: Result := LayoutPageTemplate;
+    7: Result := LayoutPageHelp;
+    8: Result := LayoutPageExplorer;
   else
     Result := LayoutPageFpdoc;
   end;
+end;
+
+function TMainFormViewsTests.SourceTreeText: string;
+var
+  Tree: TTyTreeView;
+  Index: Integer;
+begin
+  Tree := ChildNamed('ChangesTree') as TTyTreeView;
+  Result := '';
+  for Index := 0 to Tree.Items.Count - 1 do
+    Result := Result + Tree.Items[Index].Text + '|';
 end;
 
 function TMainFormViewsTests.VisibleShelfHostCount: Integer;
@@ -1760,8 +1779,8 @@ begin
     ChildNamed('OutputMemo').Parent = ChildNamed('OutputWin'));
   AssertNull('the output host is gone', FForm.FindComponent('OutputHost'));
   AssertNull('the problems host is gone', FForm.FindComponent('ProblemsHost'));
-  AssertTrue('the problems memo lives in the problems window',
-    ChildNamed('ProblemsMemo').Parent = ChildNamed('ProblemsWin'));
+  AssertTrue('the problems tree lives in the problems window',
+    LivesInside(ChildNamed('ProblemsTree'), ChildNamed('ProblemsWin')));
   AssertNull('the terminal host is gone', FForm.FindComponent('TerminalHost'));
   AssertTrue('the terminal control lives in the terminal window',
     ChildNamed('TerminalControl').Parent = ChildNamed('TerminalWin'));
@@ -1773,8 +1792,10 @@ begin
     ChildNamed('TemplateMemo').Parent = ChildNamed('TemplateWin'));
   AssertNull('the source control host is gone',
     FForm.FindComponent('SourceControlHost'));
-  AssertTrue('the source control memo lives in the source control window',
-    ChildNamed('SourceControlMemo').Parent = ChildNamed('SourceControlWin'));
+  AssertTrue('the source control changes live in the source control window',
+    LivesInside(ChildNamed('ChangesTree'), ChildNamed('SourceControlWin')));
+  AssertTrue('which is on the left',
+    ChildNamed('SourceControlWin').Parent = ChildNamed('LeftBar'));
   AssertNull('the merge host is gone', FForm.FindComponent('MergeHost'));
   AssertTrue('the merge memo lives in the merge window',
     ChildNamed('MergeMemo').Parent = ChildNamed('MergeWin'));
@@ -1796,7 +1817,7 @@ begin
     ChildNamed('FpdocMemo').Parent = ChildNamed('FpdocWin'));
   AssertNull('the shelf button row is gone',
     FForm.FindComponent('ShelfBar'));
-  AssertEquals('hidden shelf memos stay components', 17,
+  AssertEquals('hidden shelf memos stay components', ExpectedMemoCount,
     CountControls(TTyMemo));
   ActiveBefore := FForm.ActiveControl;
   FForm.Poll;
@@ -1814,7 +1835,7 @@ var
   I: Integer;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  for I := 0 to 10 do
+  for I := 0 to 9 do
   begin
     FForm.SelectBottomPageForTest(ShelfPageId(I));
     if I = 0 then
@@ -1851,22 +1872,13 @@ begin
     end
     else if I = 4 then
     begin
-      AssertNull('the source control host is gone',
-        FForm.FindComponent('SourceControlHost'));
-      AssertEquals('selecting source control leaves no old host visible', 0,
-        VisibleShelfHostCount);
-      AssertTrue('selecting source control selects the source control window',
-        BottomBar.ActiveWindow = (ChildNamed('SourceControlWin') as TTyToolWindow));
-    end
-    else if I = 5 then
-    begin
       AssertNull('the merge host is gone', FForm.FindComponent('MergeHost'));
       AssertEquals('selecting merge leaves no old host visible', 0,
         VisibleShelfHostCount);
       AssertTrue('selecting merge selects the merge window',
         BottomBar.ActiveWindow = (ChildNamed('MergeWin') as TTyToolWindow));
     end
-    else if I = 6 then
+    else if I = 5 then
     begin
       AssertNull('the deploy host is gone', FForm.FindComponent('DeployHost'));
       AssertEquals('selecting deploy leaves no old host visible', 0,
@@ -1874,7 +1886,7 @@ begin
       AssertTrue('selecting deploy selects the deploy window',
         BottomBar.ActiveWindow = (ChildNamed('DeployWin') as TTyToolWindow));
     end
-    else if I = 7 then
+    else if I = 6 then
     begin
       AssertNull('the template host is gone', FForm.FindComponent('TemplateHost'));
       AssertEquals('selecting template leaves no old host visible', 0,
@@ -1882,7 +1894,7 @@ begin
       AssertTrue('selecting template selects the template window',
         BottomBar.ActiveWindow = (ChildNamed('TemplateWin') as TTyToolWindow));
     end
-    else if I = 8 then
+    else if I = 7 then
     begin
       AssertNull('the help host is gone', FForm.FindComponent('HelpHost'));
       AssertEquals('selecting help leaves no old host visible', 0,
@@ -1890,7 +1902,7 @@ begin
       AssertTrue('selecting help selects the help window',
         BottomBar.ActiveWindow = (ChildNamed('HelpWin') as TTyToolWindow));
     end
-    else if I = 9 then
+    else if I = 8 then
     begin
       AssertNull('the explorer host is gone', FForm.FindComponent('ExplorerHost'));
       AssertEquals('selecting explorer leaves no old host visible', 0,
@@ -1898,7 +1910,7 @@ begin
       AssertTrue('selecting explorer selects the explorer window',
         BottomBar.ActiveWindow = (ChildNamed('ExplorerWin') as TTyToolWindow));
     end
-    else if I = 10 then
+    else if I = 9 then
     begin
       AssertNull('the fpdoc host is gone', FForm.FindComponent('FpdocHost'));
       AssertEquals('selecting fpdoc leaves no old host visible', 0,
@@ -1916,7 +1928,7 @@ begin
     AssertEquals('the selection reaches settings', ShelfPageId(I),
       FForm.Settings.LayoutBottomPage);
   end;
-  AssertEquals('hidden shelf memos stay components', 17,
+  AssertEquals('hidden shelf memos stay components', ExpectedMemoCount,
     CountControls(TTyMemo));
 end;
 
@@ -1940,9 +1952,9 @@ begin
     ChildNamed('OutputMemo') is TTyMemo);
   AssertTrue('a collapsed fpdoc memo stays addressable',
     ChildNamed('FpdocMemo') is TTyMemo);
-  AssertTrue('a collapsed problems memo stays addressable',
-    ChildNamed('ProblemsMemo') is TTyMemo);
-  AssertEquals('hidden shelf memos stay components', 17,
+  AssertTrue('a collapsed problems tree stays addressable',
+    ChildNamed('ProblemsTree') is TTyTreeView);
+  AssertEquals('hidden shelf memos stay components', ExpectedMemoCount,
     CountControls(TTyMemo));
   AssertTrue('the collapse reaches settings',
     FForm.Settings.LayoutBottomCollapsed);
@@ -1980,12 +1992,12 @@ begin
   AssertNull('the outline host is gone', FForm.FindComponent('OutlineHost'));
   AssertTrue('the project window lives in the left bar',
     ChildNamed('ProjectWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the project memo lives inside the project window',
-    ChildNamed('ProjectMemo').Parent = ChildNamed('ProjectWin'));
+  AssertTrue('the projects tree lives inside the project window',
+    LivesInside(ChildNamed('ProjectsTree'), ChildNamed('ProjectWin')));
   AssertTrue('the outline window lives in the left bar',
     ChildNamed('OutlineWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the outline memo lives inside the outline window',
-    LivesInside(ChildNamed('OutlineMemo'), ChildNamed('OutlineWin')));
+  AssertTrue('the outline tree lives inside the outline window',
+    LivesInside(ChildNamed('OutlineTree'), ChildNamed('OutlineWin')));
   AssertTrue('its splitter starts open',
     ChildNamed('ProjectSplitter').Visible);
   ActiveBefore := FForm.ActiveControl;
@@ -1998,8 +2010,8 @@ begin
     ChildNamed('CodeHost').Visible);
   AssertEquals('the code host keeps the remainder', Ord(alClient),
     Ord(ChildNamed('CodeHost').Align));
-  AssertTrue('the hidden project memo stays addressable',
-    ChildNamed('ProjectMemo') is TTyMemo);
+  AssertTrue('the hidden projects tree stays addressable',
+    ChildNamed('ProjectsTree') is TTyTreeView);
   AssertTrue('the collapse reaches settings',
     FForm.Settings.LayoutLeftCollapsed);
   FForm.Poll;
@@ -2022,8 +2034,8 @@ var
 begin
   AssertNull('the search host is gone', FForm.FindComponent('SearchHost'));
   AssertNull('the rename host is gone', FForm.FindComponent('RenameHost'));
-  AssertTrue('the search memo lives inside the search window',
-    ChildNamed('SearchMemo').Parent = ChildNamed('SearchWin'));
+  AssertTrue('the search results live inside the search window',
+    LivesInside(ChildNamed('ResultsTree'), ChildNamed('SearchWin')));
   AssertTrue('the search window lives in the left bar',
     ChildNamed('SearchWin').Parent = ChildNamed('LeftBar'));
   AssertTrue('the rename memo lives inside the rename window',
@@ -2038,8 +2050,8 @@ begin
     ChildNamed('CodeHost').Visible);
   AssertEquals('the code host keeps the remainder', Ord(alClient),
     Ord(ChildNamed('CodeHost').Align));
-  AssertTrue('the hidden search memo stays addressable',
-    ChildNamed('SearchMemo') is TTyMemo);
+  AssertTrue('the hidden search results stay addressable',
+    ChildNamed('ResultsTree') is TTyTreeView);
   AssertTrue('the hidden rename memo stays addressable',
     ChildNamed('RenameMemo') is TTyMemo);
   AssertTrue('the collapse reaches settings',
@@ -2063,16 +2075,16 @@ begin
   AssertNull('the outline host is gone', FForm.FindComponent('OutlineHost'));
   AssertNull('the search host is gone', FForm.FindComponent('SearchHost'));
   AssertNull('the rename host is gone', FForm.FindComponent('RenameHost'));
-  AssertTrue('the project memo lives inside the project window',
-    ChildNamed('ProjectMemo').Parent = ChildNamed('ProjectWin'));
+  AssertTrue('the projects tree lives inside the project window',
+    LivesInside(ChildNamed('ProjectsTree'), ChildNamed('ProjectWin')));
   AssertTrue('the project window lives in the left bar',
     ChildNamed('ProjectWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the outline memo lives inside the outline window',
-    LivesInside(ChildNamed('OutlineMemo'), ChildNamed('OutlineWin')));
+  AssertTrue('the outline tree lives inside the outline window',
+    LivesInside(ChildNamed('OutlineTree'), ChildNamed('OutlineWin')));
   AssertTrue('the outline window lives in the left bar',
     ChildNamed('OutlineWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the search memo lives inside the search window',
-    ChildNamed('SearchMemo').Parent = ChildNamed('SearchWin'));
+  AssertTrue('the search results live inside the search window',
+    LivesInside(ChildNamed('ResultsTree'), ChildNamed('SearchWin')));
   AssertTrue('the search window lives in the left bar',
     ChildNamed('SearchWin').Parent = ChildNamed('LeftBar'));
   AssertTrue('the rename memo lives inside the rename window',
@@ -2090,8 +2102,8 @@ begin
   AssertNull('the rename host is gone', FForm.FindComponent('RenameHost'));
   AssertTrue('the code host stays visible with left collapsed',
     ChildNamed('CodeHost').Visible);
-  AssertTrue('the hidden project memo stays addressable',
-    ChildNamed('ProjectMemo') is TTyMemo);
+  AssertTrue('the hidden projects tree stays addressable',
+    ChildNamed('ProjectsTree') is TTyTreeView);
   (ChildNamed('RightBar') as TTyToolWindowBar).Collapsed := True;
   AssertNull('the project host is gone', FForm.FindComponent('ProjectHost'));
   AssertNull('the outline host is gone', FForm.FindComponent('OutlineHost'));
@@ -2113,7 +2125,7 @@ begin
   AssertNull('the rename host is gone', FForm.FindComponent('RenameHost'));
   AssertTrue('the code host stays visible with both restored',
     ChildNamed('CodeHost').Visible);
-  AssertEquals('hidden side memos stay components', 17,
+  AssertEquals('hidden side memos stay components', ExpectedMemoCount,
     CountControls(TTyMemo));
 end;
 

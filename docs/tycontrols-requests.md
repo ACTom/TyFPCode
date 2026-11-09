@@ -131,6 +131,16 @@ TyFPCode and is never requested here. Reference: product spec 24.6.
   none is set. `SlotRectIn` already takes the area as a parameter, so the rule itself is ready.
 - Status: `requested`.
 
+## R9: a font style for one node of `TTyTreeView`
+
+- Spec: 14.3 (active and startup projects). Design: "Project groups", the active project is bold.
+- `TTyTreeNodeItem` has text, icon, check state and expansion, but no way to draw one node bold or italic
+  while its siblings stay regular; in virtual mode no paint event lets the caller change the font per node.
+  Wanted: a per-item font style (at least bold), streamed like `ImageName`, or an `OnGetNodeFont` event in
+  both item and virtual modes. Until it lands, the active project's caption ends with ` (active)` and the
+  startup project carries the `play` icon.
+- Status: `requested`.
+
 ## Compiler defect met in TyControls
 
 `source/tyControls.AdvanceChart.MarkerView.pas(3114,10)` at revision `34903c0b` raises
