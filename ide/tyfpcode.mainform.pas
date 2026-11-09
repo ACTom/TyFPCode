@@ -10,6 +10,7 @@ uses
   tyControls.Form, tyControls.Panel, tyControls.Button, tyControls.GlyphButtons,
   tyControls.Menu, tyControls.Edit, tyControls.ComboBox, tyControls.ListBox,
   tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
+  tyControls.ActivityIndicator, tyControls.Types,
   tyControls.ToolWindows, tyControls.ToolWindows.Manager, tyControls.TreeView,
   tyControls.Icons.Lucide, tyControls.PageControl, tyControls.TabSheet,
   ATSynEdit, ATSynEdit_Carets, ATStringProc,
@@ -67,7 +68,7 @@ uses
   tyfpcode.test.debuglink;
 
 type
-  TTyShippedCommands = array[0..11] of string;
+  TTyShippedCommands = array[0..16] of string;
 
   TTyDesignerPendingCommit = record
     Correlation: Int64;
@@ -154,17 +155,6 @@ type
     FProjectsFrame: TTyProjectsFrame;
     FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
-    FWorkspaceBar: TTyPanel;
-    FConfigCombo: TTyComboBox;
-    FStartupCombo: TTyComboBox;
-    FToolchainCombo: TTyComboBox;
-    FProfileCombo: TTyComboBox;
-    FProfileEdit: TTyEdit;
-    FRunProfileButton: TTyButton;
-    FTargetCpuEdit: TTyEdit;
-    FTargetOsEdit: TTyEdit;
-    FTargetButton: TTyButton;
-    FRefreshingWorkspace: Boolean;
     FRenameActions: TTyPanel;
     FRenameBar: TTyPanel;
     FRenameButton: TTyButton;
@@ -260,6 +250,10 @@ type
     FStatusProblems: string;
     FStatusActivity: string;
     FStatusPanelItems: array of TTyStatusItem;
+    FStatusIndicator: TTyActivityIndicator;
+    FStatusPressClosedIt: Boolean;
+    FStatusLeftCount: Integer;
+    FStatusPressList: TTyQuickPickList;
     FPollTimer: TTimer;
     FController: TAppController;
     FRegistry: TTyToolchainRegistry;
@@ -462,13 +456,21 @@ type
     procedure HandleRenamePreviewClick(Sender: TObject);
     procedure HandleCommitRenameClick(Sender: TObject);
     procedure HandleCancelRenameClick(Sender: TObject);
-    procedure HandleConfigChange(Sender: TObject);
-    procedure HandleStartupChange(Sender: TObject);
-    procedure HandleToolchainChange(Sender: TObject);
-    procedure HandleProfileChange(Sender: TObject);
-    procedure HandleTargetClick(Sender: TObject);
-    procedure HandleRunProfileClick(Sender: TObject);
-    procedure RefreshWorkspaceSelectors;
+    procedure HandleStatusBarMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure HandleStatusBarMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure HandleStatusIndicatorMouseUp(Sender: TObject;
+      Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure ClickStatusItem(AItem: TTyStatusItem);
+    procedure PositionStatusIndicator;
+    function StatusPanelRect(AIndex: Integer): TRect;
+    function LoadedProjectPaths(AIncludeStartup: Boolean): TStringArray;
+    function LaunchProfileNames: TStringArray;
+    function ToolchainIds: TStringArray;
+    function BuildModeNames: TStringArray;
+    procedure ApplyPickedContext(const AId: string);
+    procedure RunActiveProfile;
     procedure HandleDocumentTabChange(Sender: TObject);
     procedure HandleDocumentTabMouseUp(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
@@ -706,6 +708,8 @@ type
     function QuickPickTitlesForTest: TStringArray;
     function QuickPickDetailsForTest: TStringArray;
     function QuickPickSelectedForTest: Integer;
+    function QuickPickListForTest: TTyQuickPickList;
+    procedure ClickStatusItemForTest(AItem: TTyStatusItem);
     procedure InvokeQuickPickItemForTest(const AId: string);
     procedure StartOperationForTest(const AKind, ATitle, AContext: string);
     property Operations: TTyOperationCenter read FOperations;
@@ -748,7 +752,6 @@ type
     procedure SetTerminalRenameTextForTest(const AText: string);
     function StatusTextForTest: string;
     function StatusItemText(AItem: TTyStatusItem): string;
-    procedure HandleProfileSelectForTest(const AName: string);
     procedure StageOutputLineForTest(const ALine: string);
     procedure StageOutputLineWithProducerForTest(const ALine,
       AProducer: string);
@@ -963,6 +966,17 @@ const
 
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
+  StatusOperationsIndent = '     ';
+  CommandTitleRunProfile = 'Run Active Profile';
+  CommandTitleBuildContext = 'Change Build Context...';
+  CommandTitleLaunch = 'Change Startup Project or Profile...';
+  CommandTitleToolchain = 'Change Toolchain...';
+  CommandTitleOperations = 'Show Running Operations';
+  RunProfileNeedsWorkspace =
+    'Open a project or file before running a launch profile.';
+  RunProfileNeedsProfile =
+    'Choose a launch profile before running one.';
+  RunProfileUnknown = 'No launch profile names %s in %s';
   StatusItemEllipsis = '…';
   TabMenuCloseCaption = 'Close';
   ModuleViewCodeCaption = 'Code';
@@ -1811,6 +1825,16 @@ begin
   FStatusBar.SimplePanel := False;
   FStatusBar.SizeGrip := False;
   FStatusBar.Height := Scale96ToForm(22);
+  FStatusBar.OnMouseDown := @HandleStatusBarMouseDown;
+  FStatusBar.OnMouseUp := @HandleStatusBarMouseUp;
+  FStatusIndicator := TTyActivityIndicator.Create(Self);
+  FStatusIndicator.Name := 'StatusIndicator';
+  FStatusIndicator.Parent := FStatusBar;
+  FStatusIndicator.Thickness := 2;
+  FStatusIndicator.Active := False;
+  FStatusIndicator.Visible := False;
+  FStatusIndicator.SetBounds(0, 0, Scale96ToForm(14), Scale96ToForm(14));
+  FStatusIndicator.OnMouseUp := @HandleStatusIndicatorMouseUp;
 
 
   FOutputMemo := TTyMemo.Create(Self);
@@ -2081,71 +2105,6 @@ begin
   FFpdocMemo.WordWrap := False;
   FFpdocMemo.ScrollBars := ssAutoBoth;
 
-
-  FWorkspaceBar := TTyPanel.Create(Self);
-  FWorkspaceBar.Name := 'WorkspaceBar';
-  FWorkspaceBar.Caption := '';
-  FWorkspaceBar.Parent := Surface;
-  FWorkspaceBar.Align := alTop;
-  FWorkspaceBar.Height := 92;
-
-  FConfigCombo := TTyComboBox.Create(Self);
-  FConfigCombo.Name := 'ConfigCombo';
-  FConfigCombo.Parent := FWorkspaceBar;
-  FConfigCombo.SetBounds(8, 4, 140, 24);
-  FConfigCombo.Style := csDropDownList;
-  FConfigCombo.OnChange := @HandleConfigChange;
-
-  FStartupCombo := TTyComboBox.Create(Self);
-  FStartupCombo.Name := 'StartupCombo';
-  FStartupCombo.Parent := FWorkspaceBar;
-  FStartupCombo.SetBounds(152, 4, 140, 24);
-  FStartupCombo.Style := csDropDownList;
-  FStartupCombo.OnChange := @HandleStartupChange;
-
-  FToolchainCombo := TTyComboBox.Create(Self);
-  FToolchainCombo.Name := 'ToolchainCombo';
-  FToolchainCombo.Parent := FWorkspaceBar;
-  FToolchainCombo.SetBounds(296, 4, 140, 24);
-  FToolchainCombo.Style := csDropDownList;
-  FToolchainCombo.OnChange := @HandleToolchainChange;
-
-  FProfileCombo := TTyComboBox.Create(Self);
-  FProfileCombo.Name := 'ProfileCombo';
-  FProfileCombo.Parent := FWorkspaceBar;
-  FProfileCombo.SetBounds(296, 32, 140, 24);
-  FProfileCombo.Style := csDropDownList;
-  FProfileCombo.OnChange := @HandleProfileChange;
-
-  FProfileEdit := TTyEdit.Create(Self);
-  FProfileEdit.Name := 'ProfileEdit';
-  FProfileEdit.Text := '';
-  FProfileEdit.Parent := FWorkspaceBar;
-  FProfileEdit.SetBounds(8, 32, 136, 24);
-
-  FRunProfileButton := TTyButton.Create(Self);
-  FRunProfileButton.Name := 'RunProfileButton';
-  FRunProfileButton.Caption := 'Run Profile';
-  FRunProfileButton.Parent := FWorkspaceBar;
-  FRunProfileButton.SetBounds(152, 31, 80, 26);
-
-  FTargetCpuEdit := TTyEdit.Create(Self);
-  FTargetCpuEdit.Name := 'TargetCpuEdit';
-  FTargetCpuEdit.Text := '';
-  FTargetCpuEdit.Parent := FWorkspaceBar;
-  FTargetCpuEdit.SetBounds(8, 60, 64, 24);
-
-  FTargetOsEdit := TTyEdit.Create(Self);
-  FTargetOsEdit.Name := 'TargetOsEdit';
-  FTargetOsEdit.Text := '';
-  FTargetOsEdit.Parent := FWorkspaceBar;
-  FTargetOsEdit.SetBounds(80, 60, 64, 24);
-
-  FTargetButton := TTyButton.Create(Self);
-  FTargetButton.Name := 'TargetButton';
-  FTargetButton.Caption := 'Target';
-  FTargetButton.Parent := FWorkspaceBar;
-  FTargetButton.SetBounds(152, 59, 80, 26);
 
   FProjectsFrame := TTyProjectsFrame.Create(Self);
   FProjectsFrame.Name := 'ProjectsFrame';
@@ -2696,8 +2655,6 @@ begin
   FRenameButton.OnClick := @HandleRenamePreviewClick;
   FRenameCommitButton.OnClick := @HandleCommitRenameClick;
   FRenameCancelButton.OnClick := @HandleCancelRenameClick;
-  FTargetButton.OnClick := @HandleTargetClick;
-  FRunProfileButton.OnClick := @HandleRunProfileClick;
   FRecoverButton.OnClick := @HandleRecoverClick;
   FDesignRestartButton.OnClick := @HandleDesignRestartClick;
   FDesignPreviousButton.OnClick := @HandleDesignPreviousClick;
@@ -3031,8 +2988,6 @@ begin
   FRenameActions.Align := alBottom;
   while FProjectWin.ControlCount > 0 do
     FProjectWin.Controls[0].Free;
-  FWorkspaceBar.Parent := FProjectWin;
-  FWorkspaceBar.Align := alBottom;
   FProjectsFrame.Parent := FProjectWin;
   FProjectsFrame.Align := alClient;
   ActionsHost := FProjectWin.EnsureActions;
@@ -3312,6 +3267,16 @@ begin
   FCenterRegistry.RegisterCommand('workbench.references', 'References',
     'Edit');
   FCenterRegistry.RegisterCommand('workbench.terminal', 'Terminal', 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.runprofile',
+    CommandTitleRunProfile, 'Build');
+  FCenterRegistry.RegisterCommand('workbench.buildcontext',
+    CommandTitleBuildContext, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.launch',
+    CommandTitleLaunch, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.toolchain',
+    CommandTitleToolchain, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.operations',
+    CommandTitleOperations, 'Workbench');
 end;
 
 procedure TMainForm.SyncCenterEnablement;
@@ -3365,6 +3330,11 @@ begin
   FCenterRegistry.SetEnabled('workbench.definition', True, '');
   FCenterRegistry.SetEnabled('workbench.references', True, '');
   FCenterRegistry.SetEnabled('workbench.terminal', True, '');
+  FCenterRegistry.SetEnabled('workbench.runprofile', True, '');
+  FCenterRegistry.SetEnabled('workbench.buildcontext', True, '');
+  FCenterRegistry.SetEnabled('workbench.launch', True, '');
+  FCenterRegistry.SetEnabled('workbench.toolchain', True, '');
+  FCenterRegistry.SetEnabled('workbench.operations', True, '');
 end;
 
 procedure TMainForm.QueryCenter(const AQuery: string);
@@ -3640,6 +3610,17 @@ begin
         QueryCenter('');
         Result := QuickOpenPickItems(FCenterItems);
       end;
+    qplBuildContext:
+      Result := BuildContextPickItems(LoadedProjectPaths(False),
+        FController.ActiveProjectPath, BuildModeNames,
+        FController.ActiveConfiguration, FController.ActiveTarget, '');
+    qplLaunch:
+      Result := LaunchPickItems(LoadedProjectPaths(True),
+        FController.StartupProjectPath, LaunchProfileNames,
+        FController.ActiveProfileName);
+    qplToolchain:
+      Result := ToolchainPickItems(ToolchainIds,
+        FController.ActiveBuildContext.ToolchainId);
     qplOperations:
       Result := OperationPickItems(FOperations);
     qplKeybindings:
@@ -3693,8 +3674,15 @@ begin
     FQuickPickFrame.View.Render(CenterPickItems(FCenterItems));
   end
   else
+  begin
+    if FQuickPickList = qplBuildContext then
+      FQuickPickItems := BuildContextPickItems(LoadedProjectPaths(False),
+        FController.ActiveProjectPath, BuildModeNames,
+        FController.ActiveConfiguration, FController.ActiveTarget,
+        Trim(FQuickPickFrame.QueryEdit.Text));
     FQuickPickFrame.View.Render(FilterPickItems(FQuickPickItems,
-      FQuickPickFrame.QueryEdit.Text));
+      Trim(FQuickPickFrame.QueryEdit.Text)));
+  end;
 end;
 
 procedure TMainForm.HandleQuickPickQueryChange(Sender: TObject);
@@ -3764,6 +3752,11 @@ begin
         CloseQuickPick;
         FOperations.RequestCancel(Chosen.Id);
       end;
+    qplBuildContext, qplLaunch, qplToolchain:
+      begin
+        CloseQuickPick;
+        ApplyPickedContext(Chosen.Id);
+      end;
   else
     CloseQuickPick;
   end;
@@ -3802,6 +3795,16 @@ end;
 function TMainForm.QuickPickSelectedForTest: Integer;
 begin
   Result := FQuickPickFrame.Surface.SelectedRow;
+end;
+
+function TMainForm.QuickPickListForTest: TTyQuickPickList;
+begin
+  Result := FQuickPickList;
+end;
+
+procedure TMainForm.ClickStatusItemForTest(AItem: TTyStatusItem);
+begin
+  ClickStatusItem(AItem);
 end;
 
 procedure TMainForm.InvokeQuickPickItemForTest(const AId: string);
@@ -4129,6 +4132,8 @@ var
     Value := StatusItemText(AItem);
     if Value = '' then
       Exit;
+    if (AItem = siOperations) and (FOperations.ActiveCount > 0) then
+      Value := StatusOperationsIndent + Value;
     SetLength(Items, Length(Items) + 1);
     Items[High(Items)] := AItem;
     Texts.Add(Value);
@@ -4215,9 +4220,283 @@ begin
     Panel := FStatusBar.Panels[LeftCount];
     Panel.Text := '';
     Panel.Width := 0;
+    FStatusLeftCount := LeftCount;
+    PositionStatusIndicator;
   finally
     Texts.Free;
   end;
+end;
+
+function StatusItemOpensList(AItem: TTyStatusItem;
+  out AList: TTyQuickPickList): Boolean;
+begin
+  Result := True;
+  case AItem of
+    siBuildContext:
+      AList := qplBuildContext;
+    siLaunch:
+      AList := qplLaunch;
+    siToolchain:
+      AList := qplToolchain;
+    siOperations:
+      AList := qplOperations;
+  else
+    Result := False;
+  end;
+end;
+
+procedure TMainForm.HandleStatusBarMouseDown(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button <> mbLeft then
+    Exit;
+  FStatusPressClosedIt := FQuickPickClosedItself;
+  FStatusPressList := FQuickPickList;
+  FQuickPickClosedItself := False;
+end;
+
+procedure TMainForm.HandleStatusBarMouseUp(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  Index: Integer;
+  Opens: TTyQuickPickList;
+  PressClosedIt: Boolean;
+begin
+  PressClosedIt := FStatusPressClosedIt;
+  FStatusPressClosedIt := False;
+  if Button <> mbLeft then
+    Exit;
+  Index := FStatusBar.PanelAtPos(X, Y);
+  if Index = FStatusLeftCount then
+    Exit;
+  if Index > FStatusLeftCount then
+    Dec(Index);
+  if (Index < 0) or (Index >= Length(FStatusPanelItems)) then
+    Exit;
+  if PressClosedIt and StatusItemOpensList(FStatusPanelItems[Index], Opens) and
+    (Opens = FStatusPressList) then
+    Exit;
+  ClickStatusItem(FStatusPanelItems[Index]);
+end;
+
+procedure TMainForm.HandleStatusIndicatorMouseUp(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button = mbLeft then
+    ClickStatusItem(siOperations);
+end;
+
+procedure TMainForm.ClickStatusItem(AItem: TTyStatusItem);
+begin
+  case AItem of
+    siBuildContext:
+      OpenQuickPick(qplBuildContext);
+    siLaunch:
+      OpenQuickPick(qplLaunch);
+    siToolchain:
+      OpenQuickPick(qplToolchain);
+    siOperations:
+      OpenQuickPick(qplOperations);
+    siProblems:
+      SelectBottomPage(LayoutPageProblems);
+    siBranch:
+      RevealSideWindow(FSourceControlWin, FSourceControlFrame.MessageMemo);
+  end;
+end;
+
+function TMainForm.StatusPanelRect(AIndex: Integer): TRect;
+var
+  Index, PPI: Integer;
+  Rects: TTyRectArray;
+  Widths: array of Integer;
+begin
+  PPI := FStatusBar.Font.PixelsPerInch;
+  SetLength(Widths, FStatusBar.Panels.Count);
+  for Index := 0 to High(Widths) do
+    Widths[Index] := MulDiv(FStatusBar.Panels[Index].Width, PPI, 96);
+  Rects := TyStatusPanelRects(Widths, FStatusBar.ClientWidth,
+    MulDiv(6, PPI, 96));
+  Result := Rect(0, 0, 0, 0);
+  if (AIndex >= 0) and (AIndex <= High(Rects)) then
+    Result := Rects[AIndex];
+end;
+
+procedure TMainForm.PositionStatusIndicator;
+var
+  Index, Side: Integer;
+  Cell: TRect;
+begin
+  if not Assigned(FStatusIndicator) then
+    Exit;
+  Index := High(FStatusPanelItems);
+  while (Index >= 0) and (FStatusPanelItems[Index] <> siOperations) do
+    Dec(Index);
+  if (Index < 0) or (FOperations.ActiveCount = 0) then
+  begin
+    FStatusIndicator.Active := False;
+    FStatusIndicator.Visible := False;
+    Exit;
+  end;
+  Cell := StatusPanelRect(Index);
+  Side := Scale96ToForm(14);
+  FStatusIndicator.SetBounds(Cell.Left + Scale96ToForm(2),
+    (FStatusBar.ClientHeight - Side) div 2, Side, Side);
+  FStatusIndicator.Visible := True;
+  FStatusIndicator.Active := True;
+end;
+
+function TMainForm.LoadedProjectPaths(AIncludeStartup: Boolean): TStringArray;
+var
+  GroupIndex, Index: Integer;
+
+  procedure Add(const APath: string);
+  var
+    Known: Integer;
+  begin
+    if APath = '' then
+      Exit;
+    for Known := 0 to High(Result) do
+      if Result[Known] = APath then
+        Exit;
+    SetLength(Result, Length(Result) + 1);
+    Result[High(Result)] := APath;
+  end;
+
+begin
+  Result := nil;
+  for GroupIndex := 0 to FController.Graph.GroupCount - 1 do
+    for Index := 0 to FController.Graph.Groups[GroupIndex].TargetCount - 1 do
+      Add(FController.Graph.Groups[GroupIndex].Targets[Index].Path);
+  if Assigned(FController.Project) then
+    Add(FController.Project.Path);
+  if AIncludeStartup then
+    Add(FController.StartupProjectPath);
+end;
+
+function TMainForm.LaunchProfileNames: TStringArray;
+var
+  Index: Integer;
+  Reason: string;
+  Store: TTyLaunchProfileStore;
+begin
+  Result := nil;
+  if not FWorkspace.IsOpen then
+    Exit;
+  Store := TTyLaunchProfileStore.Create(
+    LaunchProfileSidecarPath(FWorkspace.Root));
+  try
+    if Store.Load(Reason) then
+    begin
+      SetLength(Result, Store.Count);
+      for Index := 0 to Store.Count - 1 do
+        Result[Index] := Store.Profiles[Index].Name;
+    end;
+  finally
+    Store.Free;
+  end;
+end;
+
+function TMainForm.ToolchainIds: TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  if not Assigned(FStartCenterModel) then
+    Exit;
+  SetLength(Result, FStartCenterModel.Registry.Count);
+  for Index := 0 to High(Result) do
+    Result[Index] := FStartCenterModel.Registry[Index].Id;
+end;
+
+function TMainForm.BuildModeNames: TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  if not Assigned(FController.Project) then
+    Exit;
+  SetLength(Result, FController.Project.BuildModeCount);
+  for Index := 0 to High(Result) do
+    Result[Index] := FController.Project.BuildModes[Index].Name;
+end;
+
+procedure TMainForm.ApplyPickedContext(const AId: string);
+var
+  Rest: string;
+  Target: TTyBuildTarget;
+  Dash: Integer;
+
+  function Takes(const APrefix: string): Boolean;
+  begin
+    Result := Copy(AId, 1, Length(APrefix)) = APrefix;
+    if Result then
+      Rest := Copy(AId, Length(APrefix) + 1, Length(AId));
+  end;
+
+begin
+  if Takes('project:') then
+    FController.SetActiveProject(Rest)
+  else if Takes('mode:') then
+    FController.SetActiveConfiguration(Rest)
+  else if Takes('target:') then
+  begin
+    Target := Default(TTyBuildTarget);
+    Dash := Pos('-', Rest);
+    if Dash > 0 then
+    begin
+      Target.TargetCpu := Copy(Rest, 1, Dash - 1);
+      Target.TargetOs := Copy(Rest, Dash + 1, Length(Rest));
+    end;
+    FController.SetActiveTarget(Target);
+  end
+  else if Takes('startup:') then
+    FController.SetStartupProject(Rest)
+  else if Takes('profile:') then
+    FController.SetActiveProfile(Rest)
+  else if Takes('toolchain:') then
+  begin
+    if Assigned(FStartCenterModel) then
+      FStartCenterModel.BindDefaultToolchain(Rest);
+  end;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.RunActiveProfile;
+var
+  Profile: TTyLaunchProfile;
+  ProfileName, Reason: string;
+  Store: TTyLaunchProfileStore;
+begin
+  if not FWorkspace.IsOpen then
+  begin
+    FDialogs.ReportMessage(RunProfileNeedsWorkspace);
+    Exit;
+  end;
+  ProfileName := FController.ActiveProfileName;
+  if ProfileName = '' then
+  begin
+    FDialogs.ReportMessage(RunProfileNeedsProfile);
+    Exit;
+  end;
+  Store := TTyLaunchProfileStore.Create(
+    LaunchProfileSidecarPath(FWorkspace.Root));
+  try
+    if not Store.Load(Reason) then
+    begin
+      FDialogs.ReportMessage(Reason);
+      Exit;
+    end;
+    if not Store.TryFind(ProfileName, Profile) then
+    begin
+      FDialogs.ReportMessage(Format(RunProfileUnknown,
+        [ProfileName, Store.Path]));
+      Exit;
+    end;
+    FController.RunProfile(Profile, FController.Graph);
+  finally
+    Store.Free;
+  end;
+  RefreshCommandState;
 end;
 
 function TMainForm.StageRunOperationForTest(const AContext: string): string;
@@ -4385,6 +4664,11 @@ begin
   ACommandIds[9] := 'workbench.definition';
   ACommandIds[10] := 'workbench.references';
   ACommandIds[11] := 'workbench.terminal';
+  ACommandIds[12] := 'workbench.runprofile';
+  ACommandIds[13] := 'workbench.buildcontext';
+  ACommandIds[14] := 'workbench.launch';
+  ACommandIds[15] := 'workbench.toolchain';
+  ACommandIds[16] := 'workbench.operations';
 end;
 
 procedure TMainForm.OpenKeybindings;
@@ -4424,7 +4708,17 @@ begin
   else if AId = 'workbench.references' then
     HandleReferencesClick(Self)
   else if AId = 'workbench.terminal' then
-    HandleTerminalClick(Self);
+    HandleTerminalClick(Self)
+  else if AId = 'workbench.runprofile' then
+    RunActiveProfile
+  else if AId = 'workbench.buildcontext' then
+    OpenQuickPick(qplBuildContext)
+  else if AId = 'workbench.launch' then
+    OpenQuickPick(qplLaunch)
+  else if AId = 'workbench.toolchain' then
+    OpenQuickPick(qplToolchain)
+  else if AId = 'workbench.operations' then
+    OpenQuickPick(qplOperations);
 end;
 
 procedure TMainForm.RunCenterItem(const AChosen: TTyCenterItem);
@@ -4548,138 +4842,6 @@ begin
     SetLength(Generations, 0);
     FProjectView.Render(ProjectFacts, FController.Graph, Findings,
       Generations);
-  end;
-  RefreshWorkspaceSelectors;
-end;
-
-procedure TMainForm.RefreshWorkspaceSelectors;
-var
-  GroupIndex, Index, ProfileIndex, StartupIndex: Integer;
-  ProfileName, Reason: string;
-  StartupPath: string;
-  Store: TTyLaunchProfileStore;
-begin
-  if not Assigned(FConfigCombo) then
-    Exit;
-  if not Assigned(FStartupCombo) then
-    Exit;
-  if not Assigned(FToolchainCombo) then
-    Exit;
-  if not Assigned(FProfileCombo) then
-    Exit;
-  FRefreshingWorkspace := True;
-  try
-    FConfigCombo.Items.BeginUpdate;
-    try
-      FConfigCombo.Items.Clear;
-      FConfigCombo.Items.Add('(Project default)');
-      if Assigned(FController.Project) then
-        for Index := 0 to FController.Project.BuildModeCount - 1 do
-          FConfigCombo.Items.Add(FController.Project.BuildModes[Index].Name);
-    finally
-      FConfigCombo.Items.EndUpdate;
-    end;
-    FConfigCombo.ItemIndex := 0;
-    if Assigned(FController.Project) and
-      (FController.ActiveConfiguration <> '') then
-      for Index := 0 to FController.Project.BuildModeCount - 1 do
-        if FController.Project.BuildModes[Index].Name =
-          FController.ActiveConfiguration then
-          FConfigCombo.ItemIndex := Index + 1;
-    FConfigCombo.Enabled := Assigned(FController.Project) and
-      (FController.Project.BuildModeCount > 0);
-    FStartupCombo.Items.BeginUpdate;
-    try
-      FStartupCombo.Items.Clear;
-      for GroupIndex := 0 to FController.Graph.GroupCount - 1 do
-        for Index := 0 to
-          FController.Graph.Groups[GroupIndex].TargetCount - 1 do
-          FStartupCombo.Items.Add(
-            FController.Graph.Groups[GroupIndex].Targets[Index].Path);
-      if Assigned(FController.Project) then
-        FStartupCombo.Items.Add(FController.Project.Path);
-      if FController.StartupProjectPath <> '' then
-      begin
-        StartupIndex := FStartupCombo.Items.IndexOf(
-          FController.StartupProjectPath);
-        if StartupIndex < 0 then
-        begin
-          FStartupCombo.Items.Add(FController.StartupProjectPath);
-          StartupIndex := FStartupCombo.Items.Count - 1;
-        end;
-      end
-      else
-        StartupIndex := -1;
-    finally
-      FStartupCombo.Items.EndUpdate;
-    end;
-    StartupPath := FController.StartupProjectPath;
-    if StartupPath = '' then
-      StartupPath := FController.ActiveBuildContext.ProjectPath;
-    FStartupCombo.ItemIndex :=
-      FStartupCombo.Items.IndexOf(StartupPath);
-    FStartupCombo.Enabled := FStartupCombo.Items.Count > 1;
-    FToolchainCombo.Items.BeginUpdate;
-    try
-      FToolchainCombo.Items.Clear;
-      if Assigned(FStartCenterModel) then
-        for Index := 0 to FStartCenterModel.Registry.Count - 1 do
-          FToolchainCombo.Items.Add(FStartCenterModel.Registry[Index].Id);
-      if FController.ActiveBuildContext.ToolchainId <> '' then
-      begin
-        StartupIndex := FToolchainCombo.Items.IndexOf(
-          FController.ActiveBuildContext.ToolchainId);
-        if StartupIndex < 0 then
-        begin
-          FToolchainCombo.Items.Add(
-            FController.ActiveBuildContext.ToolchainId);
-          StartupIndex := FToolchainCombo.Items.Count - 1;
-        end;
-      end;
-    finally
-      FToolchainCombo.Items.EndUpdate;
-    end;
-    FToolchainCombo.ItemIndex := FToolchainCombo.Items.IndexOf(
-      FController.ActiveBuildContext.ToolchainId);
-    FToolchainCombo.Enabled := FToolchainCombo.Items.Count > 1;
-    FProfileCombo.Items.BeginUpdate;
-    try
-      FProfileCombo.Items.Clear;
-      if FWorkspace.IsOpen then
-      begin
-        Store := TTyLaunchProfileStore.Create(
-          LaunchProfileSidecarPath(FWorkspace.Root));
-        try
-          if Store.Load(Reason) then
-            for Index := 0 to Store.Count - 1 do
-              FProfileCombo.Items.Add(Store.Profiles[Index].Name);
-        finally
-          Store.Free;
-        end;
-      end;
-      if FController.ActiveProfileName <> '' then
-      begin
-        ProfileIndex := FProfileCombo.Items.IndexOf(
-          FController.ActiveProfileName);
-        if ProfileIndex < 0 then
-        begin
-          FProfileCombo.Items.Add(FController.ActiveProfileName);
-          ProfileIndex := FProfileCombo.Items.Count - 1;
-        end;
-      end;
-    finally
-      FProfileCombo.Items.EndUpdate;
-    end;
-    if FController.ActiveProfileName <> '' then
-    begin
-      ProfileName := FController.ActiveProfileName;
-      FProfileCombo.ItemIndex := FProfileCombo.Items.IndexOf(ProfileName);
-    end
-    else
-      FProfileCombo.ItemIndex := -1;
-    FProfileCombo.Enabled := FProfileCombo.Items.Count > 1;
-  finally
-    FRefreshingWorkspace := False;
   end;
 end;
 
@@ -4873,117 +5035,6 @@ procedure TMainForm.HandleCancelRenameClick(Sender: TObject);
 begin
   FController.CancelRename;
   FRenameView.RenderEmpty;
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleConfigChange(Sender: TObject);
-begin
-  if FRefreshingWorkspace then
-    Exit;
-  if not Assigned(FConfigCombo) then
-    Exit;
-  if FConfigCombo.ItemIndex <= 0 then
-    FController.SetActiveConfiguration('')
-  else
-    FController.SetActiveConfiguration(
-      FConfigCombo.Items[FConfigCombo.ItemIndex]);
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleStartupChange(Sender: TObject);
-begin
-  if FRefreshingWorkspace then
-    Exit;
-  if not Assigned(FStartupCombo) then
-    Exit;
-  if (FStartupCombo.ItemIndex < 0) or
-    (FStartupCombo.ItemIndex >= FStartupCombo.Items.Count) then
-    Exit;
-  FController.SetStartupProject(
-    FStartupCombo.Items[FStartupCombo.ItemIndex]);
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleToolchainChange(Sender: TObject);
-begin
-  if FRefreshingWorkspace then
-    Exit;
-  if not Assigned(FToolchainCombo) then
-    Exit;
-  if not Assigned(FStartCenterModel) then
-    Exit;
-  if (FToolchainCombo.ItemIndex < 0) or
-    (FToolchainCombo.ItemIndex >= FToolchainCombo.Items.Count) then
-    Exit;
-  FStartCenterModel.BindDefaultToolchain(
-    FToolchainCombo.Items[FToolchainCombo.ItemIndex]);
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleProfileChange(Sender: TObject);
-begin
-  if FRefreshingWorkspace then
-    Exit;
-  if not Assigned(FProfileCombo) then
-    Exit;
-  if (FProfileCombo.ItemIndex < 0) or
-    (FProfileCombo.ItemIndex >= FProfileCombo.Items.Count) then
-    Exit;
-  FController.SetActiveProfile(
-    FProfileCombo.Items[FProfileCombo.ItemIndex]);
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleProfileSelectForTest(const AName: string);
-begin
-  FController.SetActiveProfile(AName);
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleTargetClick(Sender: TObject);
-var
-  Target: TTyBuildTarget;
-begin
-  Target := Default(TTyBuildTarget);
-  Target.TargetCpu := Trim(FTargetCpuEdit.Text);
-  Target.TargetOs := Trim(FTargetOsEdit.Text);
-  FController.SetActiveTarget(Target);
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleRunProfileClick(Sender: TObject);
-var
-  Profile: TTyLaunchProfile;
-  ProfileName, Reason: string;
-  Store: TTyLaunchProfileStore;
-begin
-  if not FWorkspace.IsOpen then
-  begin
-    FDialogs.ReportMessage(
-      'Open a project or file before running a launch profile.');
-    Exit;
-  end;
-  ProfileName := Trim(FProfileEdit.Text);
-  Store := TTyLaunchProfileStore.Create(
-    LaunchProfileSidecarPath(FWorkspace.Root));
-  try
-    if not Store.Load(Reason) then
-    begin
-      FDialogs.ReportMessage(Reason);
-      Exit;
-    end;
-    if not Store.TryFind(ProfileName, Profile) then
-    begin
-      FDialogs.ReportMessage(
-        'No launch profile names ' + ProfileName +
-        ' in ' + Store.Path);
-      Exit;
-    end;
-    FController.SetActiveProfile(Profile.Name);
-    FController.RunProfile(Profile, FController.Graph);
-  finally
-    Store.Free;
-  end;
   RefreshCommandState;
 end;
 

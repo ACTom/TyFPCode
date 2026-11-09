@@ -32,11 +32,13 @@ type
 implementation
 
 const
-  ShippedCommandIds: array[0..11] of string = (
+  ShippedCommandIds: array[0..16] of string = (
     'workbench.open', 'workbench.save', 'workbench.build',
     'workbench.run', 'workbench.stop', 'workbench.startcenter',
     'workbench.bindtoolchain', 'workbench.find', 'workbench.complete',
-    'workbench.definition', 'workbench.references', 'workbench.terminal');
+    'workbench.definition', 'workbench.references', 'workbench.terminal',
+    'workbench.runprofile', 'workbench.buildcontext', 'workbench.launch',
+    'workbench.toolchain', 'workbench.operations');
 
 procedure TMainFormKeybindingsTests.SnapshotUserSettings;
 begin
@@ -103,7 +105,7 @@ var
   I: Integer;
 begin
   FForm.OpenKeybindings;
-  AssertEquals('every shipped command lists', 12,
+  AssertEquals('every shipped command lists', 17,
     Length(FForm.QuickPickTitlesForTest));
   for I := 0 to High(ShippedCommandIds) do
     AssertTrue('the shipped command lists: ' + ShippedCommandIds[I],
@@ -128,7 +130,7 @@ begin
   AssertEquals('the seeded record moves the effective binding',
     'Ctrl+Shift+O', Found.Chord);
   FForm.OpenKeybindings;
-  AssertEquals('twelve commands plus one conflict list', 13,
+  AssertEquals('seventeen commands plus one conflict list', 18,
     Length(FForm.QuickPickTitlesForTest));
   AssertTrue('the conflict row names the winner',
     Pos('workbench.quickopen', RowsText) > 0);

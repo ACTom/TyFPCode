@@ -2136,24 +2136,16 @@ procedure TMainFormToolWindowTests.ProjectsTreeLivesInsideProjectWin;
 var
   LeftBar: TTyToolWindowBar;
   ProjectWin: TTyToolWindow;
-  WorkspaceBar: TControl;
 begin
   LeftBar := ChildNamed('LeftBar') as TTyToolWindowBar;
   ProjectWin := ChildNamed('ProjectWin') as TTyToolWindow;
-  WorkspaceBar := ChildNamed('WorkspaceBar');
   AssertTrue('projects tree lives inside project window',
     LivesInside(ChildNamed('ProjectsTree'), ProjectWin));
   AssertTrue('project window lives inside left bar',
     ProjectWin.Parent = LeftBar);
   AssertNull('project host is gone', FForm.FindComponent('ProjectHost'));
-  AssertTrue('workspace bar lives inside project window',
-    WorkspaceBar.Parent = ProjectWin);
-  AssertTrue('config combo lives inside workspace bar',
-    ChildNamed('ConfigCombo').Parent = WorkspaceBar);
-  AssertTrue('run profile button lives inside workspace bar',
-    ChildNamed('RunProfileButton').Parent = WorkspaceBar);
-  AssertTrue('target button lives inside workspace bar',
-    ChildNamed('TargetButton').Parent = WorkspaceBar);
+  AssertNull('the workspace bar is gone',
+    FForm.FindComponent('WorkspaceBar'));
   AssertTrue('projects tree is a TyControls tree',
     ChildNamed('ProjectsTree') is TTyTreeView);
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);

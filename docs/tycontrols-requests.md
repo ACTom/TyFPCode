@@ -141,6 +141,28 @@ TyFPCode and is never requested here. Reference: product spec 24.6.
   startup project carries the `play` icon.
 - Status: `requested`.
 
+## R10: a click on a panel of `TTyStatusBar`, its rectangle, and a control in it
+
+- Spec: 24.9 (execution context in the status bar). Design: "Status bar", the items are clickable and the operations item carries a
+  spinner at its left edge.
+- `TTyStatusBar` reports no panel click and offers no public panel rectangle, and a panel cannot host a
+  control. A host that wants clickable items and an indicator inside a panel has to
+  - read `OnMouseUp` and ask `PanelAtPos(X, Y)` which panel it was, and
+  - rebuild the panel's rectangle with `TyStatusPanelRects(widths, ClientWidth, padding)` using
+    `MulDiv(6, PixelsPerInch, 96)`, which is `CStatusBarPadX`, a constant private to the unit
+    (`source/tyControls.StatusBar.pas`, `implementation` section), so the host copies the number and drifts
+    when the bar's padding changes.
+  - Steps: put three panels in a `TTyStatusBar`; try to run code when the second is clicked, and to place a
+    `TTyActivityIndicator` at the second panel's left edge.
+  - Expected: an `OnPanelClick(Sender, AIndex)` (LCL's `TStatusBar` has `OnPanelClick` too), a public
+    `PanelRect(AIndex)` in client coordinates, and either a control placed in a panel or a `psOwnerDraw`
+    panel that can host a child.
+  - Actual: none of the three; the host duplicates the padding and maps the click itself.
+- Until then: TyFPCode reads `OnMouseUp` and `PanelAtPos`, keeps its own list of the item behind each panel,
+  and places the indicator from `TyStatusPanelRects` with the copied padding. On Windows the bottom few
+  pixels of the bar and the size grip go to the operating system, so a click there never arrives.
+- Status: `requested`.
+
 ## R11: a popover that spares a click on the control that toggles it
 
 - Spec: 24.9 (Command Center). Design: "Title bar", the Command Center box is a button that opens the
@@ -163,6 +185,23 @@ TyFPCode and is never requested here. Reference: product spec 24.6.
   closed on the very press it is handling.
 - Until then: TyFPCode's `OnHide` notes that the popover closed itself, a press on the title box that
   begins before the next poll tick takes the note, and that press's click does nothing.
+- Status: `requested`.
+
+## R12: `TTyListView` takes keyboard focus on any mouse click
+
+- Spec: 25.8 (completion), 24.9 (Command Center). Design: "Overlays", completion sits beside the caret and the quick
+  pick keeps typing in its query.
+- `TTyCustomListView.MouseDown` calls `SetFocus` whenever `CanFocus` is true
+  (`source/tyControls.ListView.pas` lines 3965-3975 at `34903c0b`). `TabStop = False` does not stop it, so
+  a list that is only a picker beside an editor takes the caret's focus on the first click, and typing
+  then goes to the list.
+  - Steps: a `TTyListView` with `TabStop = False` next to an edit or an editor; click a row.
+  - Expected: with `TabStop = False` (or a `FocusOnClick` flag, as `TTyButton`-like controls offer) the
+    click selects the row and leaves the focus where it was.
+  - Actual: the list becomes the focused control, the edit loses the caret, and the next key goes to the
+    list.
+- Until then: TyFPCode returns the focus by hand. Completion (Task A1) hands it back to the editor on the
+  next poll tick, and the quick pick (Task A2) hands it back to its query on mouse-up.
 - Status: `requested`.
 
 ## Compiler defect met in TyControls

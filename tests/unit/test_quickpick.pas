@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, tyfpcode.app.commandcenter,
-  tyfpcode.app.quickpick, tyfpcode.core.listsurface,
+  tyfpcode.app.quickpick, tyfpcode.core.buildcontext, tyfpcode.core.listsurface,
   tyfpcode.ui.quickpickview, test_list_support;
 
 type
@@ -16,12 +16,17 @@ type
       ACategory: string): TTyCenterItem;
     function PickItem(const AId, ATitle, ADetail: string;
       AEnabled, ACurrent: Boolean): TTyPickItem;
+    function IndexOfId(const AItems: TTyPickItems; const AId: string): Integer;
   published
     procedure CenterItemsKeepTheirOrder;
     procedure ADisabledItemCarriesItsReason;
     procedure QuickOpenKeepsOnlyFiles;
     procedure TheFilterIgnoresCase;
     procedure TheCurrentItemIsSelected;
+    procedure ContextItemsListProjectsModesAndTargets;
+    procedure ATypedTargetIsOffered;
+    procedure LaunchItemsListStartupAndProfiles;
+    procedure ToolchainItemsMarkTheBoundOne;
   end;
 
 implementation
@@ -46,6 +51,15 @@ begin
   Result.Detail := ADetail;
   Result.Enabled := AEnabled;
   Result.Current := ACurrent;
+end;
+
+function TQuickPickTests.IndexOfId(const AItems: TTyPickItems;
+  const AId: string): Integer;
+begin
+  for Result := 0 to High(AItems) do
+    if AItems[Result].Id = AId then
+      Exit;
+  Result := -1;
 end;
 
 procedure TQuickPickTests.CenterItemsKeepTheirOrder;
@@ -192,6 +206,108 @@ begin
     View.Free;
     SurfaceRef := nil;
   end;
+end;
+
+procedure TQuickPickTests.ContextItemsListProjectsModesAndTargets;
+var
+  Items: TTyPickItems;
+  Target: TTyBuildTarget;
+begin
+  Target := Default(TTyBuildTarget);
+  Items := BuildContextPickItems(['C:\w\alpha.lpi', 'C:\w\beta.lpi'],
+    'C:\w\beta.lpi', ['Debug', 'Release'], 'Release', Target, '');
+  AssertTrue('the first project lists', IndexOfId(Items, 'project:C:\w\alpha.lpi') >= 0);
+  AssertEquals('the second project is current', True,
+    Items[IndexOfId(Items, 'project:C:\w\beta.lpi')].Current);
+  AssertEquals('the first project is not', False,
+    Items[IndexOfId(Items, 'project:C:\w\alpha.lpi')].Current);
+  AssertEquals('a project reads Activate', 'Activate',
+    Items[IndexOfId(Items, 'project:C:\w\alpha.lpi')].Detail);
+  AssertEquals('a project is titled by its file', 'alpha.lpi',
+    Items[IndexOfId(Items, 'project:C:\w\alpha.lpi')].Title);
+  AssertTrue('the project default mode lists', IndexOfId(Items, 'mode:') >= 0);
+  AssertEquals('the default mode is not current while a mode is', False,
+    Items[IndexOfId(Items, 'mode:')].Current);
+  AssertEquals('the debug mode lists', 'Build mode',
+    Items[IndexOfId(Items, 'mode:Debug')].Detail);
+  AssertEquals('the active mode is current', True,
+    Items[IndexOfId(Items, 'mode:Release')].Current);
+  AssertEquals('the default target is current without one', True,
+    Items[IndexOfId(Items, 'target:')].Current);
+  AssertEquals('a target reads Target', 'Target',
+    Items[IndexOfId(Items, 'target:x86_64-win64')].Detail);
+  AssertTrue('every offered target lists',
+    (IndexOfId(Items, 'target:i386-win32') >= 0) and
+    (IndexOfId(Items, 'target:x86_64-linux') >= 0) and
+    (IndexOfId(Items, 'target:i386-linux') >= 0) and
+    (IndexOfId(Items, 'target:aarch64-linux') >= 0) and
+    (IndexOfId(Items, 'target:arm-linux') >= 0) and
+    (IndexOfId(Items, 'target:x86_64-darwin') >= 0) and
+    (IndexOfId(Items, 'target:aarch64-darwin') >= 0));
+  Target.TargetCpu := 'i386';
+  Target.TargetOs := 'linux';
+  Items := BuildContextPickItems([], '', [], '', Target, '');
+  AssertEquals('the active target is current', True,
+    Items[IndexOfId(Items, 'target:i386-linux')].Current);
+  AssertEquals('so the default is not', False,
+    Items[IndexOfId(Items, 'target:')].Current);
+  Items := BuildContextPickItems([], '', ['Debug'], '', Target, '');
+  AssertEquals('with no mode active the default mode is current', True,
+    Items[IndexOfId(Items, 'mode:')].Current);
+end;
+
+procedure TQuickPickTests.ATypedTargetIsOffered;
+var
+  Items: TTyPickItems;
+  Target: TTyBuildTarget;
+begin
+  Target := Default(TTyBuildTarget);
+  Items := BuildContextPickItems([], '', [], '', Target, 'riscv64-linux');
+  AssertTrue('the typed target lists',
+    IndexOfId(Items, 'target:riscv64-linux') >= 0);
+  AssertEquals('under Target', 'Target',
+    Items[IndexOfId(Items, 'target:riscv64-linux')].Detail);
+  Items := BuildContextPickItems([], '', [], '', Target, 'hello');
+  AssertEquals('a word adds nothing', 10, Length(Items));
+  Items := BuildContextPickItems([], '', [], '', Target, 'i386-linux');
+  AssertEquals('a listed target is not offered twice', 10, Length(Items));
+  Items := BuildContextPickItems([], '', [], '', Target, 'a-b-c');
+  AssertEquals('three parts add nothing', 10, Length(Items));
+  Items := BuildContextPickItems([], '', [], '', Target, '-linux');
+  AssertEquals('a missing cpu adds nothing', 10, Length(Items));
+end;
+
+procedure TQuickPickTests.LaunchItemsListStartupAndProfiles;
+var
+  Items: TTyPickItems;
+begin
+  Items := LaunchPickItems(['C:\w\alpha.lpi', 'C:\w\beta.lpi'],
+    'C:\w\alpha.lpi', ['debug-run', 'release-run'], 'release-run');
+  AssertEquals('two projects and two profiles', 4, Length(Items));
+  AssertEquals('startup:C:\w\alpha.lpi', Items[0].Id);
+  AssertEquals('Startup project', Items[0].Detail);
+  AssertEquals('the startup project is current', True, Items[0].Current);
+  AssertEquals('the other is not', False, Items[1].Current);
+  AssertEquals('profile:debug-run', Items[2].Id);
+  AssertEquals('Launch profile', Items[2].Detail);
+  AssertEquals('the active profile is current', True, Items[3].Current);
+  AssertEquals('the other profile is not', False, Items[2].Current);
+end;
+
+procedure TQuickPickTests.ToolchainItemsMarkTheBoundOne;
+var
+  Items: TTyPickItems;
+begin
+  Items := ToolchainPickItems(['fpc-3.2.2', 'fpc-3.2.0'], 'fpc-3.2.0');
+  AssertEquals('two toolchains', 2, Length(Items));
+  AssertEquals('toolchain:fpc-3.2.2', Items[0].Id);
+  AssertEquals('Toolchain', Items[0].Detail);
+  AssertEquals('the bound one is current', True, Items[1].Current);
+  AssertEquals('the other is not', False, Items[0].Current);
+  Items := ToolchainPickItems(['fpc-3.2.2'], 'gone');
+  AssertEquals('a bound id the registry lacks stays inspectable', 2,
+    Length(Items));
+  AssertEquals('and current', True, Items[1].Current);
 end;
 
 initialization

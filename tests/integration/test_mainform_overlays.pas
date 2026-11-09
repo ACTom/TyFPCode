@@ -7,7 +7,9 @@ interface
 uses
   Windows, Classes, SysUtils, Controls, Forms, fpcunit, testregistry,
   ATSynEdit, ATSynEdit_Commands, LCLType,
-  tyControls.ListView, tyControls.Edit, tyfpcode.app.controller,
+  tyControls.ListView, tyControls.Edit, tyControls.StatusBar,
+  tyControls.ActivityIndicator, tyControls.ToolWindows,
+  tyfpcode.app.controller, tyfpcode.app.operations, tyfpcode.ui.layout,
   tyfpcode.app.quickpick, tyfpcode.core.process,
   tyfpcode.core.settings, tyfpcode.lang.protocol, tyfpcode.mainform,
   test_support, test_mainform_support, test_controller;
@@ -40,6 +42,9 @@ type
     function QueryHoldsTheFocus: Boolean;
     procedure TypeInto(AControl: TWinControl; const AText: string);
     procedure OpenPlainUnit;
+    function StatusPanelOf(const AText: string): Integer;
+    procedure ClickStatusPanel(const AText: string);
+    procedure OpenBuildModes;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -66,6 +71,18 @@ type
     procedure NoOverlayPanelsRemain;
     procedure AClickOnTheTitleBoxThatClosesItDoesNotReopenIt;
     procedure AClickOnARowKeepsTypingInTheQuery;
+    procedure ClickingTheBuildContextOpensItsList;
+    procedure ChoosingAModeFromTheListSwitchesIt;
+    procedure ChoosingATargetFromTheListSetsIt;
+    procedure ChoosingAProjectFromTheListActivatesIt;
+    procedure ClickingProblemsShowsTheProblemsPanel;
+    procedure ClickingTheBranchShowsSourceControl;
+    procedure ClickingTheLaunchItemOpensItsList;
+    procedure ClickingTheToolchainOpensItsList;
+    procedure TheIndicatorSpinsOnlyWhileAnOperationRuns;
+    procedure TheProjectsWindowHasNoSelectors;
+    procedure EveryStatusListHasACommand;
+    procedure RunActiveProfileNeedsAnActiveProfile;
   end;
 
 implementation
@@ -600,6 +617,222 @@ begin
   FForm.Poll;
   AssertFalse('Ctrl+Shift+P closes it after the click',
     FForm.QuickPickShowing);
+end;
+
+function TMainFormOverlaysTests.StatusPanelOf(const AText: string): Integer;
+var
+  Bar: TTyStatusBar;
+begin
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  for Result := 0 to Bar.Panels.Count - 1 do
+    if Bar.Panels[Result].Text = AText then
+      Exit;
+  Result := -1;
+end;
+
+procedure TMainFormOverlaysTests.ClickStatusPanel(const AText: string);
+var
+  Bar: TTyStatusBar;
+  Panel, X: Integer;
+begin
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Panel := StatusPanelOf(AText);
+  AssertTrue('a panel holds ' + AText, Panel >= 0);
+  for X := 0 to Bar.ClientWidth - 1 do
+    if Bar.PanelAtPos(X, Bar.Height div 2) = Panel then
+    begin
+      Bar.OnMouseUp(Bar, mbLeft, [], X, Bar.Height div 2);
+      Exit;
+    end;
+  Fail('no point of the status bar is in the panel ' + AText);
+end;
+
+procedure TMainFormOverlaysTests.OpenBuildModes;
+begin
+  AssertTrue('the project opens',
+    FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
+  FForm.Poll;
+end;
+
+procedure TMainFormOverlaysTests.ClickingTheBuildContextOpensItsList;
+var
+  Details, Titles: TStringArray;
+begin
+  OpenBuildModes;
+  AssertFalse('the quick pick starts closed', FForm.QuickPickShowing);
+  ClickStatusPanel(FForm.StatusItemText(siBuildContext));
+  AssertTrue('the click opens a list', FForm.QuickPickShowing);
+  AssertTrue('it is the build context list',
+    FForm.QuickPickListForTest = qplBuildContext);
+  Titles := FForm.QuickPickTitlesForTest;
+  Details := FForm.QuickPickDetailsForTest;
+  AssertTrue('it lists the project and a mode',
+    (Length(Titles) > 3) and (Titles[0] = 'build_modes.lpi'));
+  AssertEquals('the project reads Activate', 'Activate', Details[0]);
+  AssertEquals('the active project is the selected row', 'build_modes.lpi',
+    Titles[FForm.QuickPickSelectedForTest]);
+  AssertEquals('the default mode follows the project', '(Project default)',
+    Titles[1]);
+  AssertEquals('then the modes', 'Debug', Titles[2]);
+end;
+
+procedure TMainFormOverlaysTests.ChoosingAModeFromTheListSwitchesIt;
+begin
+  OpenBuildModes;
+  ClickStatusPanel(FForm.StatusItemText(siBuildContext));
+  FForm.InvokeQuickPickItemForTest('mode:Release');
+  FForm.Poll;
+  AssertFalse('choosing closes the list', FForm.QuickPickShowing);
+  AssertEquals('the configuration follows', 'Release',
+    FForm.Controller.ActiveConfiguration);
+  AssertTrue('the status item names Release: ' +
+    FForm.StatusItemText(siBuildContext),
+    Pos('Release', FForm.StatusItemText(siBuildContext)) > 0);
+  AssertTrue('and the bar shows it',
+    StatusPanelOf(FForm.StatusItemText(siBuildContext)) >= 0);
+end;
+
+procedure TMainFormOverlaysTests.ChoosingATargetFromTheListSetsIt;
+begin
+  OpenBuildModes;
+  FForm.OpenQuickPick(qplBuildContext);
+  FForm.InvokeQuickPickItemForTest('target:x86_64-win64');
+  AssertEquals('the cpu', 'x86_64', FForm.Controller.ActiveTarget.TargetCpu);
+  AssertEquals('the os', 'win64', FForm.Controller.ActiveTarget.TargetOs);
+  FForm.OpenQuickPick(qplBuildContext);
+  FForm.InvokeQuickPickItemForTest('target:');
+  AssertFalse('the default clears the target',
+    FForm.Controller.ActiveTarget.HasDetails);
+end;
+
+procedure TMainFormOverlaysTests.ChoosingAProjectFromTheListActivatesIt;
+begin
+  AssertTrue('the group opens',
+    FForm.OpenDocument(LpgFixturePath('group_two.lpg')));
+  FForm.OpenQuickPick(qplBuildContext);
+  FForm.InvokeQuickPickItemForTest('project:' +
+    ExpandFileName(LpgFixturePath('beta.lpi')));
+  AssertTrue('the second project is active',
+    Pos('beta.lpi', FForm.Controller.ActiveProjectPath) > 0);
+end;
+
+procedure TMainFormOverlaysTests.ClickingProblemsShowsTheProblemsPanel;
+begin
+  OpenBuildModes;
+  FForm.SelectBottomPageForTest(LayoutPageOutput);
+  FForm.StageOutputLineForTest('helper.pas(2,1) Error: First failure');
+  FForm.Poll;
+  AssertTrue('the output page shows first',
+    FForm.ShelfPageForTest = LayoutPageOutput);
+  AssertTrue('the problems item is on the bar',
+    FForm.StatusItemText(siProblems) <> '');
+  ClickStatusPanel(FForm.StatusItemText(siProblems));
+  AssertEquals('Problems is the shelf page', LayoutPageProblems,
+    FForm.ShelfPageForTest);
+  AssertFalse('no list opens', FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.ClickingTheBranchShowsSourceControl;
+begin
+  (Child('LeftBar') as TTyToolWindowBar).ActiveWindow :=
+    Child('ProjectWin') as TTyToolWindow;
+  FForm.ClickStatusItemForTest(siBranch);
+  AssertTrue('Source Control is the left bar page',
+    (Child('LeftBar') as TTyToolWindowBar).ActiveWindow =
+    Child('SourceControlWin'));
+  AssertFalse('no list opens', FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.ClickingTheLaunchItemOpensItsList;
+begin
+  AssertTrue('the group opens',
+    FForm.OpenDocument(LpgFixturePath('group_two.lpg')));
+  FForm.Poll;
+  ClickStatusPanel(FForm.StatusItemText(siLaunch));
+  AssertTrue('the launch list opens',
+    FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplLaunch));
+  AssertEquals('the startup project is the current row',
+    'alpha.lpi', FForm.QuickPickTitlesForTest[FForm.QuickPickSelectedForTest]);
+  FForm.InvokeQuickPickItemForTest('startup:' +
+    ExpandFileName(LpgFixturePath('beta.lpi')));
+  AssertEquals('the startup project follows',
+    ExpandFileName(LpgFixturePath('beta.lpi')),
+    FForm.Controller.StartupProjectPath);
+end;
+
+procedure TMainFormOverlaysTests.ClickingTheToolchainOpensItsList;
+begin
+  FForm.Poll;
+  ClickStatusPanel(FForm.StatusItemText(siToolchain));
+  AssertTrue('the toolchain list opens',
+    FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplToolchain));
+end;
+
+procedure TMainFormOverlaysTests.TheIndicatorSpinsOnlyWhileAnOperationRuns;
+var
+  Id: string;
+  Indicator: TTyActivityIndicator;
+begin
+  Indicator := Child('StatusIndicator') as TTyActivityIndicator;
+  AssertTrue('it lives on the status bar',
+    Indicator.Parent = Child('StatusBarControl'));
+  AssertEquals('14 wide', 14, FForm.ScaleFormTo96(Indicator.Width));
+  AssertEquals('14 tall', 14, FForm.ScaleFormTo96(Indicator.Height));
+  FForm.Poll;
+  AssertFalse('idle, it is hidden', Indicator.Visible);
+  AssertFalse('and still', Indicator.Active);
+  Id := FForm.Operations.StartOperation('build', 'Build', 'demo');
+  FForm.Poll;
+  AssertTrue('an operation shows it', Indicator.Visible);
+  AssertTrue('and spins it', Indicator.Active);
+  AssertTrue('inside the status bar', Indicator.Left >= 0);
+  FForm.Operations.FinishOperation(Id, opsSucceeded, 'done');
+  FForm.Poll;
+  AssertFalse('a finished operation hides it', Indicator.Visible);
+  AssertFalse('and stops it', Indicator.Active);
+end;
+
+procedure TMainFormOverlaysTests.TheProjectsWindowHasNoSelectors;
+const
+  Gone: array[0..9] of string = ('WorkspaceBar', 'ConfigCombo',
+    'StartupCombo', 'ToolchainCombo', 'ProfileCombo', 'ProfileEdit',
+    'RunProfileButton', 'TargetCpuEdit', 'TargetOsEdit', 'TargetButton');
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(Gone) do
+    AssertNull(Gone[Index] + ' is gone',
+      FindOwnedComponent(FForm, Gone[Index]));
+end;
+
+procedure TMainFormOverlaysTests.EveryStatusListHasACommand;
+const
+  Commands: array[0..3] of string = ('workbench.buildcontext',
+    'workbench.launch', 'workbench.toolchain', 'workbench.operations');
+  Lists: array[0..3] of TTyQuickPickList = (qplBuildContext, qplLaunch,
+    qplToolchain, qplOperations);
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(Commands) do
+  begin
+    FForm.OpenQuickPick(qplCommands);
+    FForm.InvokeQuickPickItemForTest(Commands[Index]);
+    FForm.Poll;
+    AssertTrue(Commands[Index] + ' opens a list', FForm.QuickPickShowing);
+    AssertTrue(Commands[Index] + ' opens its own list',
+      FForm.QuickPickListForTest = Lists[Index]);
+    FForm.CloseQuickPick;
+  end;
+end;
+
+procedure TMainFormOverlaysTests.RunActiveProfileNeedsAnActiveProfile;
+begin
+  FForm.OpenQuickPick(qplCommands);
+  FForm.InvokeQuickPickItemForTest('workbench.runprofile');
+  AssertEquals('nothing starts without a profile', 0,
+    Ord(FForm.Controller.OperationState));
+  AssertEquals('the user is told why', 1, FDialogs.Messages.Count);
 end;
 
 initialization

@@ -10,7 +10,7 @@ uses
   Classes, SysUtils, Controls, Graphics, StdCtrls, Menus, fpcunit, testregistry,
   ATSynEdit, tyControls.Memo, tyControls.PageControl, tyControls.TreeView,
   tyControls.CheckBox,
-  tyfpcode.app.controller, tyfpcode.core.buildcontext, tyfpcode.core.settings, tyfpcode.mainform,
+  tyfpcode.app.controller, tyfpcode.app.quickpick, tyfpcode.core.buildcontext, tyfpcode.core.launchprofile, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.core.workspaceedit,
   tyfpcode.ui.problems,
   tyfpcode.ui.language, tyfpcode.ui.outlineframe, tyfpcode.ui.outlineview,
@@ -69,10 +69,10 @@ type
     procedure OpeningAPackageShowsItsFilesWithoutOpeningDocuments;
     procedure SelectingABuildModeSwitchesTheActiveConfiguration;
     procedure ApplyingATargetNamesItInTheStatus;
-    procedure TheStartupComboListsGroupTargetsWithTheFirstSelected;
+    procedure TheLaunchListShowsGroupTargetsWithTheFirstSelected;
     procedure SwitchingDocumentsKeepsTheActiveTargetAndProfile;
     procedure SelectingAProfileNeverStartsAProcess;
-    procedure TheToolchainComboNamesTheBoundIdWhileOneChoiceStaysInspectable;
+    procedure TheToolchainListNamesTheBoundIdWhileOneChoiceStaysInspectable;
     procedure TheShelfOwnsAProblemsTab;
     procedure AFailingBuildRevealsProblemsWhileSuccessNeverFocuses;
     procedure ActivatingTheSecondProblemsRowOpensTheSecondDiagnosticFile;
@@ -556,19 +556,12 @@ begin
 end;
 
 procedure TMainFormStartCenterTests.SelectingABuildModeSwitchesTheActiveConfiguration;
-var
-  Combo: TTyComboBox;
-  ReleaseIndex: Integer;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
-  Combo := ChildNamed('ConfigCombo') as TTyComboBox;
-  ReleaseIndex := Combo.Items.IndexOf('Release');
-  AssertTrue('the workspace bar lists the Release mode', ReleaseIndex > 0);
-  Combo.ItemIndex := ReleaseIndex;
-  AssertTrue('the workspace bar answers its change', Assigned(Combo.OnChange));
-  Combo.OnChange(Combo);
-  AssertEquals('the configuration follows the workspace bar', 'Release',
+  FForm.OpenQuickPick(qplBuildContext);
+  FForm.InvokeQuickPickItemForTest('mode:Release');
+  AssertEquals('the configuration follows the build context list', 'Release',
     FForm.Controller.ActiveConfiguration);
   AssertTrue('the status names the switched mode',
     Pos('[Release]', FForm.Controller.StatusText) > 0);
@@ -578,31 +571,32 @@ procedure TMainFormStartCenterTests.ApplyingATargetNamesItInTheStatus;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
-  (ChildNamed('TargetCpuEdit') as TTyEdit).Text := 'x86_64';
-  (ChildNamed('TargetOsEdit') as TTyEdit).Text := 'win64';
-  TTyControlAccess(ChildNamed('TargetButton')).Click;
-  AssertEquals('the CPU follows the workspace bar', 'x86_64',
+  FForm.OpenQuickPick(qplBuildContext);
+  FForm.InvokeQuickPickItemForTest('target:x86_64-win64');
+  AssertEquals('the CPU follows the build context list', 'x86_64',
     FForm.Controller.ActiveTarget.TargetCpu);
-  AssertEquals('the OS follows the workspace bar', 'win64',
+  AssertEquals('the OS follows the build context list', 'win64',
     FForm.Controller.ActiveTarget.TargetOs);
   AssertTrue('the status names the applied target',
     Pos('x86_64-win64', FForm.Controller.StatusText) > 0);
 end;
 
-procedure TMainFormStartCenterTests.TheStartupComboListsGroupTargetsWithTheFirstSelected;
+procedure TMainFormStartCenterTests.TheLaunchListShowsGroupTargetsWithTheFirstSelected;
 var
-  Combo: TTyComboBox;
+  Alpha, Beta: string;
+  Titles: TStringArray;
 begin
   AssertTrue('the group fixture must open',
     FForm.OpenDocument(LpgFixturePath('group_two.lpg')));
-  Combo := ChildNamed('StartupCombo') as TTyComboBox;
-  AssertTrue('the workspace bar lists the alpha target',
-    Combo.Items.IndexOf(ExpandFileName(LpgFixturePath('alpha.lpi'))) >= 0);
-  AssertTrue('the workspace bar lists the beta target',
-    Combo.Items.IndexOf(ExpandFileName(LpgFixturePath('beta.lpi'))) >= 0);
-  AssertEquals('the first group target is selected',
-    ExpandFileName(LpgFixturePath('alpha.lpi')),
-    Combo.Items[Combo.ItemIndex]);
+  Alpha := ExpandFileName(LpgFixturePath('alpha.lpi'));
+  Beta := ExpandFileName(LpgFixturePath('beta.lpi'));
+  FForm.OpenQuickPick(qplLaunch);
+  Titles := FForm.QuickPickTitlesForTest;
+  AssertEquals('the launch list lists both targets', 2, Length(Titles));
+  AssertEquals('the alpha target lists', 'alpha.lpi', Titles[0]);
+  AssertEquals('the beta target lists', 'beta.lpi', Titles[1]);
+  AssertEquals('the first group target is selected', 0,
+    FForm.QuickPickSelectedForTest);
   AssertEquals('the startup path follows the first target',
     ExpandFileName(LpgFixturePath('alpha.lpi')),
     FForm.Controller.StartupProjectPath);
@@ -633,29 +627,50 @@ begin
 end;
 
 procedure TMainFormStartCenterTests.SelectingAProfileNeverStartsAProcess;
+var
+  Profile: TTyLaunchProfile;
+  Reason: string;
+  Store: TTyLaunchProfileStore;
 begin
-  FForm.HandleProfileSelectForTest('debug-run');
+  ForceDirectories(IncludeTrailingPathDelimiter(FRoot) + '.tyfpcode');
+  Store := TTyLaunchProfileStore.Create(LaunchProfileSidecarPath(FRoot));
+  try
+    Profile := Default(TTyLaunchProfile);
+    Profile.Name := 'debug-run';
+    Store.Add(Profile);
+    AssertTrue('the sidecar saves', Store.Save(Reason));
+  finally
+    Store.Free;
+  end;
+  AssertTrue('a file in the workspace opens', FForm.OpenDocument(
+    WriteSource('armed.pas', 'unit armed;'#13#10'interface'#13#10 +
+      'implementation'#13#10'end.'#13#10)));
+  FForm.OpenQuickPick(qplLaunch);
+  FForm.InvokeQuickPickItemForTest('profile:debug-run');
   AssertEquals('selecting a profile only arms the context', 'debug-run',
     FForm.Controller.ActiveProfileName);
   AssertEquals('no build or run starts from the selector', 0,
     Ord(FForm.Controller.OperationState));
 end;
 
-procedure TMainFormStartCenterTests.TheToolchainComboNamesTheBoundIdWhileOneChoiceStaysInspectable;
+procedure TMainFormStartCenterTests.TheToolchainListNamesTheBoundIdWhileOneChoiceStaysInspectable;
 var
   BoundId: string;
-  Combo: TTyComboBox;
+  Titles: TStringArray;
 begin
   BoundId := FForm.Controller.ActiveBuildContext.ToolchainId;
-  Combo := ChildNamed('ToolchainCombo') as TTyComboBox;
+  FForm.OpenQuickPick(qplToolchain);
+  Titles := FForm.QuickPickTitlesForTest;
   if BoundId <> '' then
-    AssertTrue('the workspace bar names the bound toolchain',
-      Pos(BoundId, Combo.Items.Text) > 0)
+  begin
+    AssertTrue('the toolchain list names the bound toolchain',
+      Length(Titles) > 0);
+    AssertEquals('and selects it', BoundId,
+      Titles[FForm.QuickPickSelectedForTest]);
+  end
   else
-    AssertEquals('with no binding the toolchain combo stays empty', 0,
-      Combo.Items.Count);
-  AssertTrue('a single choice collapses but stays inspectable',
-    (not Combo.Enabled) or (Combo.Items.Count > 1));
+    AssertEquals('with no binding the toolchain list stays empty', 0,
+      Length(Titles));
   if BoundId <> '' then
     AssertTrue('the status still names the effective toolchain',
       Pos(BoundId, FForm.Controller.StatusText) > 0);
@@ -887,19 +902,14 @@ end;
 
 procedure TMainFormStartCenterTests.TheContextScopeNarrowsToCurrentConfiguration;
 var
-  Combo: TTyComboBox;
   Memo: TProblemsRows;
   Output: TTyMemo;
-  ReleaseIndex: Integer;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
   FForm.StageOutputLineForTest('ctxalpha.pas(2,1) Error: First failure');
-  Combo := ChildNamed('ConfigCombo') as TTyComboBox;
-  ReleaseIndex := Combo.Items.IndexOf('Release');
-  AssertTrue('the workspace bar lists the Release mode', ReleaseIndex > 0);
-  Combo.ItemIndex := ReleaseIndex;
-  Combo.OnChange(Combo);
+  FForm.OpenQuickPick(qplBuildContext);
+  FForm.InvokeQuickPickItemForTest('mode:Release');
   FForm.StageOutputLineForTest('ctxbeta.pas(5,3) Warning: Second warning');
   FForm.SelectProblemsContextForTest(1);
   FForm.Poll;
@@ -916,20 +926,15 @@ end;
 
 procedure TMainFormStartCenterTests.ContextPlusProjectScopeCompose;
 var
-  Combo: TTyComboBox;
   InProject: string;
   Memo: TProblemsRows;
-  ReleaseIndex: Integer;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
   InProject := FForm.Controller.Project.Units[0].Path;
   FForm.StageOutputLineForTest(InProject + '(2,1) Error: First failure');
-  Combo := ChildNamed('ConfigCombo') as TTyComboBox;
-  ReleaseIndex := Combo.Items.IndexOf('Release');
-  AssertTrue('the workspace bar lists the Release mode', ReleaseIndex > 0);
-  Combo.ItemIndex := ReleaseIndex;
-  Combo.OnChange(Combo);
+  FForm.OpenQuickPick(qplBuildContext);
+  FForm.InvokeQuickPickItemForTest('mode:Release');
   FForm.StageOutputLineForTest(InProject + '(5,3) Warning: Second warning');
   FForm.StageOutputLineForTest('outsider.pas(7,1) Warning: Third warning');
   FForm.SelectProblemsScopeForTest(1);
@@ -947,18 +952,12 @@ begin
 end;
 
 procedure TMainFormStartCenterTests.TheStatusNamesInContextTotalsUnderContextScope;
-var
-  Combo: TTyComboBox;
-  ReleaseIndex: Integer;
 begin
   AssertTrue('the corpus project must open',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
   FForm.StageOutputLineForTest('ctxalpha.pas(2,1) Error: First failure');
-  Combo := ChildNamed('ConfigCombo') as TTyComboBox;
-  ReleaseIndex := Combo.Items.IndexOf('Release');
-  AssertTrue('the workspace bar lists the Release mode', ReleaseIndex > 0);
-  Combo.ItemIndex := ReleaseIndex;
-  Combo.OnChange(Combo);
+  FForm.OpenQuickPick(qplBuildContext);
+  FForm.InvokeQuickPickItemForTest('mode:Release');
   FForm.StageOutputLineForTest('ctxbeta.pas(5,3) Warning: Second warning');
   FForm.SelectProblemsContextForTest(1);
   FForm.Poll;

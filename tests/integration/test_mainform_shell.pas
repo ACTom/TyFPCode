@@ -9,7 +9,7 @@ uses
   testregistry, ATSynEdit, tyControls.Form, tyControls.Button,
   tyControls.GlyphButtons, tyControls.ToolWindows,
   tyControls.ToolWindows.Manager, tyControls.Memo, tyControls.StatusBar,
-  tyControls.ComboBox, tyfpcode.core.settings, tyfpcode.app.controller,
+  tyControls.ComboBox, tyfpcode.core.settings, tyfpcode.app.controller, tyfpcode.app.quickpick,
   tyfpcode.mainform, tyfpcode.ui.theme, test_support,
   test_mainform_support;
 
@@ -417,14 +417,11 @@ begin
 end;
 
 procedure TMainFormShellTests.TheBuildContextItemNamesProjectAndMode;
-var
-  Combo: TTyComboBox;
 begin
   AssertTrue('the project opens',
     FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
-  Combo := Named('ConfigCombo') as TTyComboBox;
-  Combo.ItemIndex := Combo.Items.IndexOf('Release');
-  Combo.OnChange(Combo);
+  FForm.OpenQuickPick(qplBuildContext);
+  FForm.InvokeQuickPickItemForTest('mode:Release');
   FForm.Poll;
   AssertTrue('the build context names the project: ' +
     FForm.StatusItemText(siBuildContext),
