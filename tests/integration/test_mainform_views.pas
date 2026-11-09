@@ -345,10 +345,10 @@ begin
     CountControls(TATSynEdit));
   AssertEquals('the views still written as text are TyControls memos',
     ExpectedMemoCount, CountControls(TTyMemo));
-  AssertEquals('find, workspace search, rename, profile, target cpu, ' +
-    'target os, terminal rename, task name, deploy ' +
-    'target, quick pick query and the problems filter are edits; a combo ' +
-    'box''s own inner edit is unnamed and not counted', 11, NamedEdits);
+  AssertEquals('find, workspace search, rename, terminal rename, task ' +
+    'name, deploy target, quick pick query and the problems filter are ' +
+    'edits; a combo box''s own inner edit is unnamed and not counted', 8,
+    NamedEdits);
   AssertTrue('the operations and keybindings list in the quick pick''s ' +
     'list view', ChildNamed('ResultsList') is TTyListView);
   AssertTrue('the notifications list is a list box',

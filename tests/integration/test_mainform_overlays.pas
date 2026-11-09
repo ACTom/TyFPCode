@@ -9,7 +9,7 @@ uses
   ATSynEdit, ATSynEdit_Commands, LCLType,
   tyControls.ListView, tyControls.Edit, tyControls.StatusBar,
   tyControls.ActivityIndicator, tyControls.ToolWindows,
-  tyfpcode.app.controller, tyfpcode.app.operations, tyfpcode.ui.layout,
+  tyfpcode.app.controller, tyfpcode.app.operations, tyfpcode.app.notifications, tyfpcode.ui.layout,
   tyfpcode.app.quickpick, tyfpcode.core.process,
   tyfpcode.core.settings, tyfpcode.lang.protocol, tyfpcode.mainform,
   test_support, test_mainform_support, test_controller;
@@ -781,6 +781,13 @@ begin
   FForm.Poll;
   AssertFalse('idle, it is hidden', Indicator.Visible);
   AssertFalse('and still', Indicator.Active);
+  FForm.PostNotificationForTest(ntDecision, 'Save before build', 'a.pas',
+    'test');
+  FForm.Poll;
+  AssertTrue('a notification alone gives the item text: ' +
+    FForm.StatusItemText(siOperations),
+    FForm.StatusItemText(siOperations) <> '');
+  AssertFalse('but spins nothing', Indicator.Visible or Indicator.Active);
   Id := FForm.Operations.StartOperation('build', 'Build', 'demo');
   FForm.Poll;
   AssertTrue('an operation shows it', Indicator.Visible);

@@ -202,8 +202,11 @@ procedure TMainFormCommandCenterTests.TypedQueryFiltersToMatchingCommands;
 begin
   FForm.OpenCommandCenter;
   FForm.FilterCommandCenter('workbench.build');
-  AssertEquals('only the build command matches', 1, RowCount);
+  AssertEquals('the build command and the build context command match', 2,
+    RowCount);
   AssertTrue('the build row survives', HasTitle('Build'));
+  AssertTrue('so does the build context row',
+    HasTitle('Change Build Context...'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingStartCenterRunsItsButtonHandler;
