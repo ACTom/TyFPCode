@@ -115,6 +115,13 @@ const
   RenameSourceLine = 'const OldName = 1; Twice = OldName;';
   RenamedSourceLine = 'const NewName = 1; Twice = NewName;';
 
+function OverlaysProjectFolder(const AName: string): string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+    'tyfpcode-overlays-' + AName + PathDelim;
+  ForceDirectories(Result);
+end;
+
 procedure TMainFormOverlaysTests.SetUp;
 begin
   inherited SetUp;
@@ -946,10 +953,16 @@ end;
 
 procedure TMainFormOverlaysTests.OpenRenameUnit;
 var
-  Path: string;
+  Folder, Path: string;
 begin
-  OpenBuildModes;
-  Path := FRoot + 'modes' + PathDelim + 'renamed.pas';
+  Folder := OverlaysProjectFolder('rename');
+  CopyTestFile(LpiFixturePath('build_modes.lpi'), Folder + 'build_modes.lpi');
+  CopyTestFile(LpiFixturePath('build_modes.lpr'), Folder + 'build_modes.lpr');
+  CopyTestFile(LpiFixturePath('helper.pas'), Folder + 'helper.pas');
+  AssertTrue('a project opens, so language features are available',
+    FForm.OpenDocument(Folder + 'build_modes.lpi'));
+  FForm.Poll;
+  Path := FRoot + 'renamed.pas';
   WriteTestFile(Path, 'unit renamed;'#10 + RenameSourceLine + #10'end.'#10);
   AssertTrue('the unit opens', FForm.OpenDocument(Path));
   AssertEquals('the editor shows it', RenameSourceLine, RenamedLine);
