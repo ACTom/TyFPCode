@@ -106,6 +106,7 @@ type
     procedure ARefusedRenameKeepsTheBoxWithItsReason;
     procedure EscapeCancelsTheRename;
     procedure NoRenameWindowOrMemoRemains;
+    procedure ARefactorPreviewStaysOutOfTheStoredLayout;
   end;
 
 implementation
@@ -1236,6 +1237,42 @@ begin
     FindOwnedComponent(FForm, 'RefactorPreviewWin'));
   AssertEquals('the memos', ExpectedMemoCount,
     CountOwnedComponents(FForm, TTyMemo));
+end;
+
+procedure TMainFormOverlaysTests.ARefactorPreviewStaysOutOfTheStoredLayout;
+var
+  Bar, SecondBar: TTyToolWindowBar;
+  DefaultPages: Integer;
+  Second: TMainForm;
+begin
+  Bar := Child('BottomBar') as TTyToolWindowBar;
+  DefaultPages := Bar.WindowCount;
+  OpenRefactorPreview;
+  AssertEquals('the preview adds a page', DefaultPages + 1, Bar.WindowCount);
+  Bar.ActiveWindow := Child('OutputWin') as TTyToolWindow;
+  AssertEquals('a layout stored while it is open names no Refactor Preview',
+    0, Pos('RefactorPreviewWin', FForm.Settings.ToolWindowLayout));
+  (Child('DiscardRenameButton') as TTySpeedButton).Click;
+  FForm.Poll;
+  AssertTrue('closing it stores the layout: ' +
+    FForm.Settings.ToolWindowLayout,
+    Pos('bottomActive=OutputWin', FForm.Settings.ToolWindowLayout) > 0);
+  AssertEquals('without it', 0,
+    Pos('RefactorPreviewWin', FForm.Settings.ToolWindowLayout));
+  FreeAndNil(FForm);
+  Second := TQueuedTerminalMainForm.Create(nil);
+  try
+    SecondBar := FindOwnedComponent(Second, 'BottomBar') as TTyToolWindowBar;
+    AssertEquals('the default panel pages come back', DefaultPages,
+      SecondBar.WindowCount);
+    AssertTrue('Output among them',
+      (FindOwnedComponent(Second, 'OutputWin') as TControl).Parent =
+      SecondBar);
+    AssertNull('and no Refactor Preview',
+      FindOwnedComponent(Second, 'RefactorPreviewWin'));
+  finally
+    Second.Free;
+  end;
 end;
 
 initialization

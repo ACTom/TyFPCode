@@ -1549,7 +1549,7 @@ begin
   FSettings.LayoutBottomCollapsed := FLayout.BottomCollapsed;
   FSettings.LayoutLeftCollapsed := FLayout.LeftCollapsed;
   FSettings.LayoutRightCollapsed := FLayout.RightCollapsed;
-  if Assigned(FToolMgr) then
+  if Assigned(FToolMgr) and not Assigned(FRefactorPreviewWin) then
     FSettings.ToolWindowLayout := FToolMgr.SaveLayoutToString;
   FSettings.Save;
 end;
@@ -5279,6 +5279,7 @@ begin
     FBottomBarBusy := False;
   end;
   ApplyLayout;
+  StoreLayout;
 end;
 
 procedure TMainForm.HandleApplyRenameClick(Sender: TObject);
