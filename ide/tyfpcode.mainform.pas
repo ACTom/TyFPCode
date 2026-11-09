@@ -1834,6 +1834,7 @@ begin
   FStatusIndicator.Active := False;
   FStatusIndicator.Visible := False;
   FStatusIndicator.SetBounds(0, 0, Scale96ToForm(14), Scale96ToForm(14));
+  FStatusIndicator.OnMouseDown := @HandleStatusBarMouseDown;
   FStatusIndicator.OnMouseUp := @HandleStatusIndicatorMouseUp;
 
 
@@ -4281,9 +4282,16 @@ end;
 
 procedure TMainForm.HandleStatusIndicatorMouseUp(Sender: TObject;
   Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  PressClosedIt: Boolean;
 begin
-  if Button = mbLeft then
-    ClickStatusItem(siOperations);
+  PressClosedIt := FStatusPressClosedIt;
+  FStatusPressClosedIt := False;
+  if Button <> mbLeft then
+    Exit;
+  if PressClosedIt and (FStatusPressList = qplOperations) then
+    Exit;
+  ClickStatusItem(siOperations);
 end;
 
 procedure TMainForm.ClickStatusItem(AItem: TTyStatusItem);

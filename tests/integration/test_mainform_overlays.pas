@@ -45,6 +45,8 @@ type
     function StatusPanelOf(const AText: string): Integer;
     procedure ClickStatusPanel(const AText: string);
     procedure OpenBuildModes;
+    function OpenGroupCopy: string;
+    function PanelX(const AText: string): Integer;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -83,6 +85,8 @@ type
     procedure TheProjectsWindowHasNoSelectors;
     procedure EveryStatusListHasACommand;
     procedure RunActiveProfileNeedsAnActiveProfile;
+    procedure AStatusPressThatClosesItsListDoesNotReopenIt;
+    procedure AClickOnTheIndicatorThatClosesTheListDoesNotReopenIt;
   end;
 
 implementation
@@ -630,28 +634,53 @@ begin
   Result := -1;
 end;
 
-procedure TMainFormOverlaysTests.ClickStatusPanel(const AText: string);
+function TMainFormOverlaysTests.PanelX(const AText: string): Integer;
 var
   Bar: TTyStatusBar;
-  Panel, X: Integer;
+  Panel: Integer;
 begin
   Bar := Child('StatusBarControl') as TTyStatusBar;
   Panel := StatusPanelOf(AText);
   AssertTrue('a panel holds ' + AText, Panel >= 0);
-  for X := 0 to Bar.ClientWidth - 1 do
-    if Bar.PanelAtPos(X, Bar.Height div 2) = Panel then
-    begin
-      Bar.OnMouseUp(Bar, mbLeft, [], X, Bar.Height div 2);
+  for Result := 0 to Bar.ClientWidth - 1 do
+    if Bar.PanelAtPos(Result, Bar.Height div 2) = Panel then
       Exit;
-    end;
   Fail('no point of the status bar is in the panel ' + AText);
 end;
 
-procedure TMainFormOverlaysTests.OpenBuildModes;
+procedure TMainFormOverlaysTests.ClickStatusPanel(const AText: string);
+var
+  Bar: TTyStatusBar;
 begin
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Bar.OnMouseUp(Bar, mbLeft, [], PanelX(AText), Bar.Height div 2);
+end;
+
+procedure TMainFormOverlaysTests.OpenBuildModes;
+var
+  Folder: string;
+begin
+  Folder := FRoot + 'modes' + PathDelim;
+  ForceDirectories(Folder);
+  CopyTestFile(LpiFixturePath('build_modes.lpi'), Folder + 'build_modes.lpi');
+  CopyTestFile(LpiFixturePath('build_modes.lpr'), Folder + 'build_modes.lpr');
+  CopyTestFile(LpiFixturePath('helper.pas'), Folder + 'helper.pas');
   AssertTrue('the project opens',
-    FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
+    FForm.OpenDocument(Folder + 'build_modes.lpi'));
   FForm.Poll;
+end;
+
+function TMainFormOverlaysTests.OpenGroupCopy: string;
+const
+  Names: array[0..2] of string = ('group_two.lpg', 'alpha.lpi', 'beta.lpi');
+var
+  Index: Integer;
+begin
+  Result := FRoot + 'group' + PathDelim;
+  ForceDirectories(Result);
+  for Index := 0 to High(Names) do
+    CopyTestFile(LpgFixturePath(Names[Index]), Result + Names[Index]);
+  AssertTrue('the group opens', FForm.OpenDocument(Result + 'group_two.lpg'));
 end;
 
 procedure TMainFormOverlaysTests.ClickingTheBuildContextOpensItsList;
@@ -706,12 +735,13 @@ begin
 end;
 
 procedure TMainFormOverlaysTests.ChoosingAProjectFromTheListActivatesIt;
+var
+  Folder: string;
 begin
-  AssertTrue('the group opens',
-    FForm.OpenDocument(LpgFixturePath('group_two.lpg')));
+  Folder := OpenGroupCopy;
   FForm.OpenQuickPick(qplBuildContext);
   FForm.InvokeQuickPickItemForTest('project:' +
-    ExpandFileName(LpgFixturePath('beta.lpi')));
+    ExpandFileName(Folder + 'beta.lpi'));
   AssertTrue('the second project is active',
     Pos('beta.lpi', FForm.Controller.ActiveProjectPath) > 0);
 end;
@@ -744,9 +774,10 @@ begin
 end;
 
 procedure TMainFormOverlaysTests.ClickingTheLaunchItemOpensItsList;
+var
+  Folder: string;
 begin
-  AssertTrue('the group opens',
-    FForm.OpenDocument(LpgFixturePath('group_two.lpg')));
+  Folder := OpenGroupCopy;
   FForm.Poll;
   ClickStatusPanel(FForm.StatusItemText(siLaunch));
   AssertTrue('the launch list opens',
@@ -754,9 +785,9 @@ begin
   AssertEquals('the startup project is the current row',
     'alpha.lpi', FForm.QuickPickTitlesForTest[FForm.QuickPickSelectedForTest]);
   FForm.InvokeQuickPickItemForTest('startup:' +
-    ExpandFileName(LpgFixturePath('beta.lpi')));
+    ExpandFileName(Folder + 'beta.lpi'));
   AssertEquals('the startup project follows',
-    ExpandFileName(LpgFixturePath('beta.lpi')),
+    ExpandFileName(Folder + 'beta.lpi'),
     FForm.Controller.StartupProjectPath);
 end;
 
@@ -840,6 +871,56 @@ begin
   AssertEquals('nothing starts without a profile', 0,
     Ord(FForm.Controller.OperationState));
   AssertEquals('the user is told why', 1, FDialogs.Messages.Count);
+end;
+
+procedure TMainFormOverlaysTests.AStatusPressThatClosesItsListDoesNotReopenIt;
+var
+  Bar: TTyStatusBar;
+  ContextText, LaunchText: string;
+  Y: Integer;
+begin
+  OpenBuildModes;
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Y := Bar.Height div 2;
+  ContextText := FForm.StatusItemText(siBuildContext);
+  LaunchText := FForm.StatusItemText(siLaunch);
+  ClickStatusPanel(ContextText);
+  AssertTrue('the list opens', FForm.QuickPickShowing);
+  TakeActivationAway;
+  AssertFalse('losing activation closes it', FForm.QuickPickShowing);
+  Bar.OnMouseDown(Bar, mbLeft, [], PanelX(ContextText), Y);
+  Bar.OnMouseUp(Bar, mbLeft, [], PanelX(ContextText), Y);
+  AssertFalse('the press that closed it does not reopen it',
+    FForm.QuickPickShowing);
+  ClickStatusPanel(ContextText);
+  AssertTrue('the next click opens it', FForm.QuickPickShowing);
+  TakeActivationAway;
+  Bar.OnMouseDown(Bar, mbLeft, [], PanelX(LaunchText), Y);
+  Bar.OnMouseUp(Bar, mbLeft, [], PanelX(LaunchText), Y);
+  AssertTrue('a press on another item opens that item''s list',
+    FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplLaunch));
+end;
+
+procedure TMainFormOverlaysTests.AClickOnTheIndicatorThatClosesTheListDoesNotReopenIt;
+var
+  Indicator: TTyActivityIndicator;
+begin
+  Indicator := Child('StatusIndicator') as TTyActivityIndicator;
+  FForm.Operations.StartOperation('build', 'Build', 'demo');
+  FForm.Poll;
+  AssertTrue('the indicator shows', Indicator.Visible);
+  Indicator.OnMouseUp(Indicator, mbLeft, [], 2, 2);
+  AssertTrue('a click on it opens the operations list',
+    FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
+  TakeActivationAway;
+  AssertFalse('losing activation closes it', FForm.QuickPickShowing);
+  Indicator.OnMouseDown(Indicator, mbLeft, [], 2, 2);
+  Indicator.OnMouseUp(Indicator, mbLeft, [], 2, 2);
+  AssertFalse('the press that closed it does not reopen it',
+    FForm.QuickPickShowing);
+  Indicator.OnMouseDown(Indicator, mbLeft, [], 2, 2);
+  Indicator.OnMouseUp(Indicator, mbLeft, [], 2, 2);
+  AssertTrue('the next click opens it', FForm.QuickPickShowing);
 end;
 
 initialization
