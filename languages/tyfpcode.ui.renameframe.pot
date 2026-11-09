@@ -5,3 +5,7 @@ msgstr "Content-Type: text/plain; charset=UTF-8"
 msgid "Finding occurrences..."
 msgstr ""
 
+#: tyfpcode.ui.renameframe.renamerefusedwithoutreason
+msgid "The rename was refused."
+msgstr ""
+

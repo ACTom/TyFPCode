@@ -40,6 +40,7 @@ uses
 
 resourcestring
   RenameFindingOccurrences = 'Finding occurrences...';
+  RenameRefusedWithoutReason = 'The rename was refused.';
 
 constructor TTyRenameFrame.Create(AOwner: TComponent);
 begin
@@ -61,7 +62,10 @@ end;
 
 procedure TTyRenameFrame.ShowReason(const AReason: string);
 begin
-  StatusLabel.Caption := AReason;
+  if AReason = '' then
+    StatusLabel.Caption := RenameRefusedWithoutReason
+  else
+    StatusLabel.Caption := AReason;
 end;
 
 procedure TTyRenameFrame.HandleNameKeyDown(Sender: TObject; var Key: Word;

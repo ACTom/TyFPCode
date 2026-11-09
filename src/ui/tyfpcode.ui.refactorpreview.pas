@@ -9,7 +9,8 @@ uses
 
 resourcestring
   RefactorPreviewFileFormat = '%s  %s  %d';
-  RefactorPreviewSpanFormat = '%d: %s -> %s';
+  RefactorPreviewSpanFormat = '%s: %s -> %s';
+  RefactorPreviewUnknownLine = '?';
   RefactorPreviewNothingFormat = 'No occurrences to rename to %s.';
 
 type
@@ -20,10 +21,11 @@ type
   private
     FEdit: TTyWorkspaceEdit;
     FFiles: array of Integer;
+    FLines: array of Integer;
     FNodeCount: Integer;
     FSpans: array of Integer;
     FSurface: ITyTreeSurface;
-    procedure Note(ANode: TTyTreeNodeId; AFile, ASpan: Integer);
+    procedure Note(ANode: TTyTreeNodeId; AFile, ASpan, ALine: Integer);
   public
     constructor Create(const ASurface: ITyTreeSurface);
     destructor Destroy; override;
@@ -51,15 +53,17 @@ begin
 end;
 
 procedure TTyRefactorPreviewView.Note(ANode: TTyTreeNodeId;
-  AFile, ASpan: Integer);
+  AFile, ASpan, ALine: Integer);
 begin
   if ANode >= Length(FFiles) then
   begin
     SetLength(FFiles, ANode * 2 + 16);
     SetLength(FSpans, ANode * 2 + 16);
+    SetLength(FLines, ANode * 2 + 16);
   end;
   FFiles[ANode] := AFile;
   FSpans[ANode] := ASpan;
+  FLines[ANode] := ALine;
   if ANode >= FNodeCount then
     FNodeCount := ANode + 1;
 end;
@@ -67,13 +71,14 @@ end;
 procedure TTyRefactorPreviewView.Render(const AEdit: TTyWorkspaceEdit;
   const ANewName: UnicodeString; ALineOf: TTyOffsetLineFunc);
 var
-  FileIndex, SpanIndex: Integer;
+  FileIndex, Line, SpanIndex: Integer;
   FileNode: TTyTreeNodeId;
-  Path: string;
+  LineText, Path: string;
   Span: TTyWorkspaceSpanEdit;
 begin
   FEdit := AEdit;
   FFiles := nil;
+  FLines := nil;
   FSpans := nil;
   FNodeCount := 0;
   FSurface.BeginUpdate;
@@ -81,7 +86,7 @@ begin
     FSurface.Clear;
     if Length(FEdit.Files) = 0 then
       Note(FSurface.AddNode(TyNoTreeNode, Format(RefactorPreviewNothingFormat,
-        [string(ANewName)]), 'info', False), -1, -1);
+        [string(ANewName)]), 'info', False), -1, -1, 0);
     for FileIndex := 0 to High(FEdit.Files) do
     begin
       Path := FEdit.Files[FileIndex].Path;
@@ -89,13 +94,18 @@ begin
         Format(RefactorPreviewFileFormat, [ExtractFileName(Path),
         ExtractFileDir(Path), Length(FEdit.Files[FileIndex].Spans)]),
         'file-code', True);
-      Note(FileNode, FileIndex, -1);
+      Note(FileNode, FileIndex, -1, 0);
       for SpanIndex := 0 to High(FEdit.Files[FileIndex].Spans) do
       begin
         Span := FEdit.Files[FileIndex].Spans[SpanIndex];
+        Line := ALineOf(Path, Span.Offset);
+        if Line >= 1 then
+          LineText := IntToStr(Line)
+        else
+          LineText := RefactorPreviewUnknownLine;
         Note(FSurface.AddNode(FileNode, Format(RefactorPreviewSpanFormat,
-          [ALineOf(Path, Span.Offset), string(Span.ExpectedText),
-          string(Span.Replacement)]), '', False), FileIndex, SpanIndex);
+          [LineText, string(Span.ExpectedText), string(Span.Replacement)]),
+          '', False), FileIndex, SpanIndex, Line);
       end;
     end;
   finally
@@ -111,7 +121,7 @@ begin
   APath := '';
   AOffset := 0;
   Result := False;
-  if (ANode < 0) or (ANode >= FNodeCount) then
+  if (ANode < 0) or (ANode >= FNodeCount) or (FLines[ANode] < 1) then
     Exit;
   FileIndex := FFiles[ANode];
   SpanIndex := FSpans[ANode];

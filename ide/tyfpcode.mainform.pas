@@ -475,7 +475,8 @@ type
     procedure HandleDiscardRenameClick(Sender: TObject);
     procedure HandleRefactorPreviewActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
-    function RenameTextOf(const APath: string): UnicodeString;
+    function TryRenameTextOf(const APath: string;
+      out AText: UnicodeString): Boolean;
     function RenameLineOf(const APath: string; AOffset: Integer): Integer;
     procedure HandleStatusBarMouseDown(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
@@ -5307,12 +5308,15 @@ procedure TMainForm.HandleRefactorPreviewActivate(Sender: TTyCustomTreeView;
 var
   Column, Line, Offset: Integer;
   Path: string;
+  SourceText: UnicodeString;
 begin
   if not Assigned(FRefactorPreviewFrame) then
     Exit;
   if not FRefactorPreviewFrame.TryLocationAt(Node, Path, Offset) then
     Exit;
-  OffsetLineColumn(RenameTextOf(Path), Offset, Line, Column);
+  if not TryRenameTextOf(Path, SourceText) then
+    Exit;
+  OffsetLineColumn(SourceText, Offset, Line, Column);
   if not FController.NavigateToLocation(Path, Line, Column) then
     Exit;
   RefreshDocumentStrip;
@@ -5320,38 +5324,55 @@ begin
     FCodeEditor.SetFocus;
 end;
 
-function TMainForm.RenameTextOf(const APath: string): UnicodeString;
+function TMainForm.TryRenameTextOf(const APath: string;
+  out AText: UnicodeString): Boolean;
 var
   Document: TTyDocument;
   Stored: Integer;
 begin
+  AText := '';
+  Result := True;
   Stored := FController.Documents.IndexOfPath(APath);
   if Stored >= 0 then
-    Exit(FController.Documents[Stored].Text);
+  begin
+    AText := FController.Documents[Stored].Text;
+    Exit;
+  end;
   if (FRenameTextPath <> '') and SameFileName(FRenameTextPath, APath) then
-    Exit(FRenameText);
-  Result := '';
+  begin
+    AText := FRenameText;
+    Exit;
+  end;
+  Result := False;
+  if not FileExists(APath) then
+    Exit;
   try
     Document := TTyDocument.Load(APath);
-    try
-      Result := Document.Text;
-    finally
-      Document.Free;
-    end;
   except
     on E: Exception do
-      Result := '';
+      Exit;
+  end;
+  try
+    if Document.Encoding = teUnsupported then
+      Exit;
+    AText := Document.Text;
+  finally
+    Document.Free;
   end;
   FRenameTextPath := APath;
-  FRenameText := Result;
+  FRenameText := AText;
+  Result := True;
 end;
 
 function TMainForm.RenameLineOf(const APath: string;
   AOffset: Integer): Integer;
 var
   Column: Integer;
+  SourceText: UnicodeString;
 begin
-  OffsetLineColumn(RenameTextOf(APath), AOffset, Result, Column);
+  Result := 0;
+  if TryRenameTextOf(APath, SourceText) then
+    OffsetLineColumn(SourceText, AOffset, Result, Column);
 end;
 
 procedure TMainForm.HideCompletion;

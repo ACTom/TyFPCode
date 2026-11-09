@@ -33,6 +33,7 @@ type
     procedure ThePreviewGroupsSpansByFile;
     procedure ASpanShowsItsLineAndBothNames;
     procedure ASpanNodeLeadsToItsLocation;
+    procedure ASpanOfAnUnreadableFileHasNoLine;
   end;
 
 implementation
@@ -40,6 +41,7 @@ implementation
 const
   PreviewAlphaPath = 'D:\work\demo\alpha.pas';
   PreviewBetaPath = 'D:\work\demo\beta.pas';
+  PreviewUnreadablePath = 'D:\work\demo\gone.pas';
   PreviewAlphaText = 'unit alpha;'#10'const OldName = 1;'#10 +
     'var X: Integer = OldName;'#10;
 
@@ -72,6 +74,8 @@ var
   Text: string;
 begin
   FAskedPaths.Add(APath);
+  if APath = PreviewUnreadablePath then
+    Exit(0);
   if APath = PreviewAlphaPath then
     Text := PreviewAlphaText
   else if FileExists(APath) then
@@ -414,6 +418,40 @@ begin
       View.TryLocationForNode(Alpha, Path, Offset));
     AssertFalse('nor does a node that is not there',
       View.TryLocationForNode(Surface.Count, Path, Offset));
+  finally
+    View.Free;
+    SurfaceRef := nil;
+  end;
+end;
+
+procedure TRenameTests.ASpanOfAnUnreadableFileHasNoLine;
+var
+  Edit: TTyWorkspaceEdit;
+  Offset: Integer;
+  Path: string;
+  Spans: TTyTreeNodeIds;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
+  View: TTyRefactorPreviewView;
+begin
+  Edit := TwoFileEdit;
+  Edit.Files[1].Path := PreviewUnreadablePath;
+  Surface := TRecordingTreeSurface.Create;
+  SurfaceRef := Surface;
+  View := TTyRefactorPreviewView.Create(SurfaceRef);
+  try
+    View.Render(Edit, 'NewName', @LineOf);
+    AssertEquals('both files render', 2,
+      Length(Surface.ChildrenOf(TyNoTreeNode)));
+    Spans := Surface.ChildrenOf(Surface.ChildrenOf(TyNoTreeNode)[1]);
+    AssertEquals('the unreadable file keeps its span', 1, Length(Spans));
+    AssertEquals('which shows no line', '?: OldName -> NewName',
+      Surface.TextOf(Spans[0]));
+    AssertFalse('and leads nowhere',
+      View.TryLocationForNode(Spans[0], Path, Offset));
+    AssertTrue('a readable span still leads to its location',
+      View.TryLocationForNode(Surface.ChildrenOf(
+        Surface.ChildrenOf(TyNoTreeNode)[0])[0], Path, Offset));
   finally
     View.Free;
     SurfaceRef := nil;

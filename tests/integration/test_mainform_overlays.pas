@@ -108,6 +108,8 @@ type
     procedure NoRenameWindowOrMemoRemains;
     procedure ARefactorPreviewStaysOutOfTheStoredLayout;
     procedure ARefusedApplyReportsAndClosesThePreview;
+    procedure ASpanInAMissingFileShowsNoLineAndLeadsNowhere;
+    procedure ARefusalWithoutAReasonStillSaysSo;
     procedure ARefusedCommitKeepsTheBoxWithItsReason;
     procedure EnterWithAnUnchangedNameClosesTheBox;
   end;
@@ -1342,6 +1344,61 @@ begin
   FForm.Poll;
   AssertNull('the window goes on the poll tick',
     FindOwnedComponent(FForm, 'RefactorPreviewWin'));
+end;
+
+procedure TMainFormOverlaysTests.ASpanInAMissingFileShowsNoLineAndLeadsNowhere;
+var
+  Missing, Path: string;
+  Response: TTyLangResponse;
+  Tree: TTyTreeView;
+begin
+  OpenRenameUnit;
+  Missing := FRoot + 'missing.pas';
+  WriteTestFile(Missing, 'const OldName = 2;'#10);
+  RenameTo('NewName', [ssShift]);
+  Path := FForm.Controller.Document.Path;
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.Correlation := FForm.Controller.RenameRequestCorrelation;
+  Response.SearchedCount := 2;
+  Response.AddItem('OldName', '', Path, 2, 7, 0);
+  Response.Items[0].Length := 7;
+  Response.AddItem('OldName', '', Missing, 1, 7, 0);
+  Response.Items[1].Length := 7;
+  FForm.Controller.HandleLanguageResponse(nil, lrkRename, Response);
+  AssertTrue('the answer builds an edit', FForm.Controller.PendingRenameValid);
+  AssertTrue('the second file goes before the preview shows',
+    SysUtils.DeleteFile(Missing));
+  FForm.Poll;
+  Tree := Child('RefactorPreviewTree') as TTyTreeView;
+  AssertEquals('two files and their spans', 4, Tree.Items.Count);
+  AssertEquals('a span of the missing file shows no line',
+    '?: OldName -> NewName', Tree.Items[3].Text);
+  Editor.DoCaretSingle(0, 0);
+  Tree.OnNodeDblClick(Tree, Tree.Items[3].Node);
+  AssertEquals('a double-click on it goes nowhere', Path,
+    FForm.Controller.Document.Path);
+  AssertEquals('and leaves the caret', 0, Editor.Carets[0].PosY);
+  AssertEquals('where it was', 0, Editor.Carets[0].PosX);
+end;
+
+procedure TMainFormOverlaysTests.ARefusalWithoutAReasonStillSaysSo;
+begin
+  OpenRenameUnit;
+  Press(VK_F2, []);
+  AssertTrue('F2 opens the rename box', RenamePopover.Showing);
+  TypeInto(NameEdit, 'NewName');
+  while FForm.Controller.Documents.Count > 0 do
+    AssertTrue('a document closes',
+      FForm.Controller.CloseDocument(FForm.Controller.Documents.Count - 1));
+  SendKeyTo(NameEdit, VK_RETURN);
+  FForm.Poll;
+  AssertFalse('without a Document nothing is asked',
+    FForm.Controller.RenameRequestPending);
+  AssertEquals('the controller gives no reason', '',
+    FForm.Controller.PendingRenameReason);
+  AssertEquals('the box still says the rename was refused',
+    'The rename was refused.', StatusLabel.Caption);
 end;
 
 initialization

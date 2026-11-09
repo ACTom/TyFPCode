@@ -13,6 +13,10 @@ msgstr ""
 
 #: tyfpcode.ui.refactorpreview.refactorpreviewspanformat
 #, object-pascal-format
-msgid "%d: %s -> %s"
+msgid "%s: %s -> %s"
+msgstr ""
+
+#: tyfpcode.ui.refactorpreview.refactorpreviewunknownline
+msgid "?"
 msgstr ""
 
