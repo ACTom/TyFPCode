@@ -336,7 +336,8 @@ type
     FQuickPickInvokeWanted: Boolean;
     FQuickPickCloseWanted: Boolean;
     FQuickPickClosing: Boolean;
-    FQuickPickTitleDismissTick: QWord;
+    FQuickPickClosedItself: Boolean;
+    FTitleBoxPressClosedIt: Boolean;
     FOperations: TTyOperationCenter;
     FNotifications: TTyNotificationCenter;
     FNotificationView: TTyNotificationView;
@@ -663,7 +664,10 @@ type
     procedure RunCenterCommand(const AId: string);
     procedure RunCenterItem(const AChosen: TTyCenterItem);
     procedure RunPendingQuickPick;
-    procedure NoteQuickPickDismissedOverTitleBox;
+    procedure HandleTitleBoxMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure HandleTitleBoxMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
     procedure HandleQuickPickQueryChange(Sender: TObject);
     procedure HandleQuickPickInvokeRequest(Sender: TObject);
     procedure HandleQuickPickCloseRequest(Sender: TObject);
@@ -956,7 +960,6 @@ const
   CompletionListHeight = 200;
   CompletionCaretGap = 18;
   CompletionPageRows = 8;
-  QuickPickTitleClickMs = 500;
 
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
@@ -1577,16 +1580,29 @@ begin
 end;
 
 procedure TMainForm.CommandCenterButtonClick(Sender: TObject);
-var
-  ThisClickClosedIt: Boolean;
 begin
-  ThisClickClosedIt := (FQuickPickTitleDismissTick <> 0) and
-    (GetTickCount64 - FQuickPickTitleDismissTick <= QuickPickTitleClickMs);
-  FQuickPickTitleDismissTick := 0;
+  if FTitleBoxPressClosedIt then
+    Exit;
   if QuickPickShowing then
     CloseQuickPick
-  else if not ThisClickClosedIt then
+  else
     OpenCommandCenter;
+end;
+
+procedure TMainForm.HandleTitleBoxMouseDown(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button <> mbLeft then
+    Exit;
+  FTitleBoxPressClosedIt := FQuickPickClosedItself;
+  FQuickPickClosedItself := False;
+end;
+
+procedure TMainForm.HandleTitleBoxMouseUp(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button = mbLeft then
+    FTitleBoxPressClosedIt := False;
 end;
 
 procedure TMainForm.ToggleSideBarButtonClick(Sender: TObject);
@@ -2555,6 +2571,8 @@ begin
   FQuickPick.Content := FQuickPickFrame;
   FQuickPick.OnShow := @HandleQuickPickShow;
   FQuickPick.OnHide := @HandleQuickPickHide;
+  CommandCenterButton.OnMouseDown := @HandleTitleBoxMouseDown;
+  CommandCenterButton.OnMouseUp := @HandleTitleBoxMouseUp;
 
   FCenterRegistry := TTyCommandRegistry.Create;
   FCenterEngine := TTyCommandCenter.Create(FCenterRegistry);
@@ -3638,6 +3656,7 @@ var
 begin
   FQuickPickInvokeWanted := False;
   FQuickPickCloseWanted := False;
+  FQuickPickClosedItself := False;
   FQuickPickList := AList;
   FQuickPickFrame.Prepare(AList);
   FQuickPickItems := QuickPickSourceItems(AList);
@@ -3699,29 +3718,18 @@ begin
     FQuickPickFrame.QueryEdit.SetFocus;
 end;
 
-procedure TMainForm.NoteQuickPickDismissedOverTitleBox;
-var
-  MousePoint: TPoint;
-begin
-  FQuickPickTitleDismissTick := 0;
-  if FQuickPickClosing then
-    Exit;
-  MousePoint := CommandCenterButton.ScreenToClient(Mouse.CursorPos);
-  if PtInRect(CommandCenterButton.ClientRect, MousePoint) then
-    FQuickPickTitleDismissTick := GetTickCount64;
-end;
-
 procedure TMainForm.HandleQuickPickHide(Sender: TObject);
 begin
   FQuickPickInvokeWanted := False;
   FQuickPickCloseWanted := False;
-  NoteQuickPickDismissedOverTitleBox;
+  FQuickPickClosedItself := not FQuickPickClosing;
   if FCodeEditor.CanFocus then
     ActiveControl := FCodeEditor;
 end;
 
 procedure TMainForm.RunPendingQuickPick;
 begin
+  FQuickPickClosedItself := False;
   if FQuickPickCloseWanted then
     CloseQuickPick
   else if FQuickPickInvokeWanted then

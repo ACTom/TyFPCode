@@ -35,6 +35,7 @@ type
     procedure SendChordTo(AControl: TWinControl; AKey: Word;
       AShift: TShiftState);
     procedure ClickAt(AControl: TWinControl; X, Y: Integer);
+    procedure TakeActivationAway;
     function QuickPickWindow: TCustomForm;
     function QueryHoldsTheFocus: Boolean;
     procedure TypeInto(AControl: TWinControl; const AText: string);
@@ -63,6 +64,7 @@ type
     procedure TheTitleBoxClosesAnOpenQuickPick;
     procedure ThePollTickLeavesItOpen;
     procedure NoOverlayPanelsRemain;
+    procedure AClickOnTheTitleBoxThatClosesItDoesNotReopenIt;
     procedure AClickOnARowKeepsTypingInTheQuery;
   end;
 
@@ -367,6 +369,11 @@ begin
   FLastClickTick := GetTickCount64;
 end;
 
+procedure TMainFormOverlaysTests.TakeActivationAway;
+begin
+  QuickPickWindow.Perform(CM_DEACTIVATE, 0, 0);
+end;
+
 function TMainFormOverlaysTests.QuickPickWindow: TCustomForm;
 begin
   AssertTrue('the quick pick is showing', FForm.QuickPickShowing);
@@ -547,6 +554,28 @@ begin
     'KeybindingsList'));
   AssertTrue('the quick pick lists in a list view',
     Child('ResultsList') is TTyListView);
+end;
+
+procedure TMainFormOverlaysTests.AClickOnTheTitleBoxThatClosesItDoesNotReopenIt;
+var
+  Button: TWinControl;
+begin
+  Button := FForm.CommandCenterButton;
+  FForm.OpenCommandCenter;
+  TakeActivationAway;
+  AssertFalse('losing activation closes the quick pick',
+    FForm.QuickPickShowing);
+  ClickAt(Button, Button.Width div 4, Button.Height div 2);
+  AssertFalse('the press that took activation away does not reopen it',
+    FForm.QuickPickShowing);
+  ClickAt(Button, Button.Width div 2, Button.Height div 2);
+  AssertTrue('the next click on the title box opens it',
+    FForm.QuickPickShowing);
+  TakeActivationAway;
+  FForm.Poll;
+  ClickAt(Button, 3 * Button.Width div 4, Button.Height div 2);
+  AssertTrue('a click after the poll tick is a click of its own',
+    FForm.QuickPickShowing);
 end;
 
 procedure TMainFormOverlaysTests.AClickOnARowKeepsTypingInTheQuery;
