@@ -1094,6 +1094,7 @@ end;
 procedure TMainFormOverlaysTests.ShiftEnterOpensRefactorPreview;
 var
   Bar: TTyToolWindowBar;
+  Frame: TControl;
   Tree: TTyTreeView;
   Win: TTyToolWindow;
 begin
@@ -1111,7 +1112,12 @@ begin
     (Child('ApplyRenameButton') as TControl).Parent = Win.Actions);
   AssertTrue('so does Discard',
     (Child('DiscardRenameButton') as TControl).Parent = Win.Actions);
+  Frame := Child('RefactorPreviewFrame') as TControl;
+  AssertEquals('the preview is a designed frame', 'TTyRefactorPreviewFrame',
+    Frame.ClassName);
+  AssertTrue('inside the window', Frame.Parent = Win);
   Tree := Child('RefactorPreviewTree') as TTyTreeView;
+  AssertTrue('the tree lives in the frame', Tree.Parent = Frame);
   AssertEquals('one file and its two spans', 3, Tree.Items.Count);
   AssertEquals('the span reads its line and both names',
     '2: OldName -> NewName', Tree.Items[1].Text);
@@ -1144,6 +1150,8 @@ begin
     FindOwnedComponent(FForm, 'RefactorPreviewWin'));
   AssertNull('nor its buttons',
     FindOwnedComponent(FForm, 'ApplyRenameButton'));
+  AssertNull('nor its frame',
+    FindOwnedComponent(FForm, 'RefactorPreviewFrame'));
   AssertNull('nor its tree',
     FindOwnedComponent(FForm, 'RefactorPreviewTree'));
   AssertTrue('the panel shows another page',

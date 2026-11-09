@@ -53,7 +53,7 @@ uses
   tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
   tyfpcode.ui.renameframe, tyfpcode.ui.refactorpreview,
-  tyfpcode.ui.treesurface, tyfpcode.ui.searchview,
+  tyfpcode.ui.refactorpreviewframe, tyfpcode.ui.searchview,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
   tyfpcode.ui.templateview,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
@@ -169,9 +169,7 @@ type
     FRenameText: UnicodeString;
     FRenameWanted: TTyRenameStep;
     FRefactorPreviewDropWanted: Boolean;
-    FRefactorPreviewSurface: TTyTreeViewSurface;
-    FRefactorPreviewSurfaceRef: ITyTreeSurface;
-    FRefactorPreviewView: TTyRefactorPreviewView;
+    FRefactorPreviewFrame: TTyRefactorPreviewFrame;
     FRefactorPreviewWin: TTyToolWindow;
     FSearchFrame: TTySearchFrame;
     FSearchView: TTySearchView;
@@ -1365,11 +1363,6 @@ begin
   FRecoveryView := nil;
   FProjectView := nil;
   FSearchView := nil;
-  FreeAndNil(FRefactorPreviewView);
-  if Assigned(FRefactorPreviewSurface) then
-    FRefactorPreviewSurface.Detach;
-  FRefactorPreviewSurface := nil;
-  FRefactorPreviewSurfaceRef := nil;
   FCompletionView.Free;
   FCompletionView := nil;
   FCompletionSurfaceRef := nil;
@@ -5231,8 +5224,6 @@ var
     Button.OnClick := AHandler;
   end;
 
-var
-  Tree: TTyTreeView;
 begin
   FRefactorPreviewDropWanted := False;
   if not Assigned(FRefactorPreviewWin) then
@@ -5247,18 +5238,16 @@ begin
       @HandleApplyRenameClick);
     AddAction('DiscardRenameButton', DiscardRenameCaption, 'x',
       @HandleDiscardRenameClick);
-    Tree := TTyTreeView.Create(FRefactorPreviewWin);
-    Tree.Name := 'RefactorPreviewTree';
-    Tree.Parent := FRefactorPreviewWin;
-    Tree.Align := alClient;
-    Tree.OnNodeDblClick := @HandleRefactorPreviewActivate;
-    FRefactorPreviewSurface := TTyTreeViewSurface.Create(Tree);
-    FRefactorPreviewSurfaceRef := FRefactorPreviewSurface;
-    FRefactorPreviewView := TTyRefactorPreviewView.Create(
-      FRefactorPreviewSurfaceRef);
+    FRefactorPreviewFrame := TTyRefactorPreviewFrame.Create(
+      FRefactorPreviewWin);
+    FRefactorPreviewFrame.Name := 'RefactorPreviewFrame';
+    FRefactorPreviewFrame.Parent := FRefactorPreviewWin;
+    FRefactorPreviewFrame.Align := alClient;
+    FRefactorPreviewFrame.RefactorPreviewTree.OnNodeDblClick :=
+      @HandleRefactorPreviewActivate;
   end;
   FRenameTextPath := '';
-  FRefactorPreviewView.Render(FController.PendingRenameEdit,
+  FRefactorPreviewFrame.View.Render(FController.PendingRenameEdit,
     FController.PendingRenameName, @RenameLineOf);
   FBottomBar.ActiveWindow := FRefactorPreviewWin;
   FBottomBar.Collapsed := False;
@@ -5278,10 +5267,7 @@ var
 begin
   if not Assigned(FRefactorPreviewWin) then
     Exit;
-  FreeAndNil(FRefactorPreviewView);
-  FRefactorPreviewSurface.Detach;
-  FRefactorPreviewSurface := nil;
-  FRefactorPreviewSurfaceRef := nil;
+  FRefactorPreviewFrame := nil;
   FRenameTextPath := '';
   Window := FRefactorPreviewWin;
   FRefactorPreviewWin := nil;
@@ -5321,10 +5307,9 @@ var
   Column, Line, Offset: Integer;
   Path: string;
 begin
-  if not Assigned(FRefactorPreviewView) then
+  if not Assigned(FRefactorPreviewFrame) then
     Exit;
-  if not FRefactorPreviewView.TryLocationForNode(
-    FRefactorPreviewSurface.NodeOf(Node), Path, Offset) then
+  if not FRefactorPreviewFrame.TryLocationAt(Node, Path, Offset) then
     Exit;
   OffsetLineColumn(RenameTextOf(Path), Offset, Line, Column);
   if not FController.NavigateToLocation(Path, Line, Column) then
