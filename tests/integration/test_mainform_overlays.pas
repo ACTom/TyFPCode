@@ -107,6 +107,7 @@ type
     procedure EscapeCancelsTheRename;
     procedure NoRenameWindowOrMemoRemains;
     procedure ARefactorPreviewStaysOutOfTheStoredLayout;
+    procedure ARefusedCommitKeepsTheBoxWithItsReason;
     procedure EnterWithAnUnchangedNameClosesTheBox;
   end;
 
@@ -1292,6 +1293,31 @@ begin
     FindOwnedComponent(FForm, 'RefactorPreviewWin'));
   AssertEquals('the text is as it was', RenameSourceLine, RenamedLine);
   AssertTrue('focus returns to the editor', FForm.ActiveControl = Editor);
+end;
+
+procedure TMainFormOverlaysTests.ARefusedCommitKeepsTheBoxWithItsReason;
+var
+  Edited: UnicodeString;
+begin
+  OpenRenameUnit;
+  RenameTo('NewName', []);
+  AssertTrue('Enter asks for the occurrences',
+    FForm.Controller.RenameRequestPending);
+  StageRename(FForm.Controller.RenameRequestCorrelation);
+  AssertTrue('the answer builds an edit',
+    FForm.Controller.PendingRenameValid);
+  Edited := UnicodeString('unit renamed;'#10 + RenameSourceLine +
+    ' '#10'end.'#10);
+  FForm.Controller.Document.ReplaceText(Edited);
+  FForm.Poll;
+  AssertTrue('a refused commit keeps the box', RenamePopover.Showing);
+  AssertEquals('with the reason of the commit',
+    'The file changed since the edit was computed: ' +
+    FForm.Controller.Document.Path, StatusLabel.Caption);
+  AssertEquals('and nothing is applied', Edited,
+    FForm.Controller.Document.Text);
+  AssertNull('nor previewed',
+    FindOwnedComponent(FForm, 'RefactorPreviewWin'));
 end;
 
 initialization
