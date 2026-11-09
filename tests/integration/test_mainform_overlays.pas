@@ -21,6 +21,7 @@ type
     FSettingsPath: string;
     FSettingsExisted: Boolean;
     FSettingsSnapshot: RawByteString;
+    FLastClickTick: QWord;
     function Child(const AName: string): TComponent;
     function Editor: TATSynEdit;
     function TypedLineText: string;
@@ -33,6 +34,7 @@ type
     procedure SendKeyTo(AControl: TWinControl; AKey: Word);
     procedure SendChordTo(AControl: TWinControl; AKey: Word;
       AShift: TShiftState);
+    procedure ClickAt(AControl: TWinControl; X, Y: Integer);
     function QuickPickWindow: TCustomForm;
     function QueryHoldsTheFocus: Boolean;
     procedure TypeInto(AControl: TWinControl; const AText: string);
@@ -61,6 +63,7 @@ type
     procedure TheTitleBoxClosesAnOpenQuickPick;
     procedure ThePollTickLeavesItOpen;
     procedure NoOverlayPanelsRemain;
+    procedure AClickOnARowKeepsTypingInTheQuery;
   end;
 
 implementation
@@ -350,6 +353,20 @@ begin
   end;
 end;
 
+procedure TMainFormOverlaysTests.ClickAt(AControl: TWinControl; X, Y: Integer);
+var
+  Since: QWord;
+  Where: LPARAM;
+begin
+  Since := GetTickCount64 - FLastClickTick;
+  if Since <= 2 * GetDoubleClickTime then
+    Sleep(2 * GetDoubleClickTime - Since);
+  Where := LPARAM((Y shl 16) or (X and $FFFF));
+  Windows.SendMessage(AControl.Handle, WM_LBUTTONDOWN, MK_LBUTTON, Where);
+  Windows.SendMessage(AControl.Handle, WM_LBUTTONUP, 0, Where);
+  FLastClickTick := GetTickCount64;
+end;
+
 function TMainFormOverlaysTests.QuickPickWindow: TCustomForm;
 begin
   AssertTrue('the quick pick is showing', FForm.QuickPickShowing);
@@ -530,6 +547,30 @@ begin
     'KeybindingsList'));
   AssertTrue('the quick pick lists in a list view',
     Child('ResultsList') is TTyListView);
+end;
+
+procedure TMainFormOverlaysTests.AClickOnARowKeepsTypingInTheQuery;
+var
+  List: TTyListView;
+  Popup: TCustomForm;
+  RowY: Integer;
+begin
+  FForm.OpenCommandCenter;
+  Popup := QuickPickWindow;
+  List := Child('ResultsList') as TTyListView;
+  RowY := 0;
+  while (RowY < List.ClientHeight) and (List.GetItemAt(40, RowY) <> 2) do
+    Inc(RowY);
+  AssertTrue('the third row is on screen', RowY < List.ClientHeight);
+  ClickAt(List, 40, RowY);
+  AssertEquals('the click selects the row', 2, FForm.QuickPickSelectedForTest);
+  AssertTrue('focus goes back to the query', QueryHoldsTheFocus);
+  TypeInto(Popup.ActiveControl, 'b');
+  AssertEquals('a typed character lands in the query', 'b', QueryEdit.Text);
+  SendChordTo(Popup.ActiveControl, VK_P, [ssCtrl, ssShift]);
+  FForm.Poll;
+  AssertFalse('Ctrl+Shift+P closes it after the click',
+    FForm.QuickPickShowing);
 end;
 
 initialization
