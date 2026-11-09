@@ -411,6 +411,8 @@ type
     procedure SearchWorkspaceFindsAcrossProjectAndPackage;
     procedure RenameResponseBuildsAPreviewThatCommits;
     procedure RenameCancelClearsThePreview;
+    procedure AnAnswerAfterCancelIsDropped;
+    procedure ACommitAgainstAnEditedDocumentRefusesWithItsReason;
     procedure PollStaysInsideTheTickBudget;
     procedure TerminalOpenRoutesWorkingDirectoryScrollbackAndRunning;
     procedure TerminalStopCoversOpenSessionThroughEscalation;
@@ -4258,6 +4260,57 @@ begin
   AssertFalse('the preview clears on cancel',
     FController.PendingRenameValid);
   AssertEquals('the file is untouched by a cancelled preview',
+    'const OldName = 1;'#10, ReadSource('renametarget.pas'));
+end;
+
+procedure TControllerTests.AnAnswerAfterCancelIsDropped;
+var
+  Revision: QWord;
+  TargetPath: string;
+begin
+  TargetPath := WriteSource('renametarget.pas', 'const OldName = 1;'#10);
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the target must open', FController.OpenFile(TargetPath));
+  FController.Poll;
+  AssertTrue('the rename request reaches the worker',
+    FController.RequestRename(1, 7, UnicodeString('NewName')));
+  AssertTrue('the request waits for its answer',
+    FController.RenameRequestPending);
+  Revision := FController.PendingRenameRevision;
+  FController.CancelRename;
+  AssertFalse('cancel ends the wait', FController.RenameRequestPending);
+  AssertFalse('an answer to a cancelled request builds no preview',
+    DriveRenameAnswer(TargetPath));
+  AssertEquals('so nothing is shown', Revision,
+    FController.PendingRenameRevision);
+  AssertEquals('and no reason either', '', FController.PendingRenameReason);
+  AssertEquals('and nothing is applied',
+    UnicodeString('const OldName = 1;'#10), FController.Document.Text);
+end;
+
+procedure TControllerTests.ACommitAgainstAnEditedDocumentRefusesWithItsReason;
+var
+  Reason: string;
+  TargetPath: string;
+begin
+  TargetPath := WriteSource('renametarget.pas', 'const OldName = 1;'#10);
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the target must open', FController.OpenFile(TargetPath));
+  FController.Poll;
+  AssertTrue('the rename request reaches the worker',
+    FController.RequestRename(1, 7, UnicodeString('NewName')));
+  AssertTrue('the worker answer builds a preview',
+    DriveRenameAnswer(TargetPath));
+  FEditorSurface.SimulateUserEdit(UnicodeString('const OldName = 2;'#10));
+  AssertFalse('a commit after the document changed refuses',
+    FController.CommitRename(Reason));
+  AssertEquals('with the reason the edit gives',
+    'The file changed since the edit was computed: ' + TargetPath, Reason);
+  AssertEquals('and nothing is applied',
+    UnicodeString('const OldName = 2;'#10), FController.Document.Text);
+  AssertEquals('the file on disk is untouched',
     'const OldName = 1;'#10, ReadSource('renametarget.pas'));
 end;
 

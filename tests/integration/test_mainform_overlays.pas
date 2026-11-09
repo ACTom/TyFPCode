@@ -8,7 +8,9 @@ uses
   Windows, Classes, SysUtils, Controls, Forms, fpcunit, testregistry,
   ATSynEdit, ATSynEdit_Commands, LCLType,
   tyControls.ListView, tyControls.Edit, tyControls.StatusBar,
-  tyControls.ActivityIndicator, tyControls.ToolWindows,
+  tyControls.ActivityIndicator, tyControls.ToolWindows, tyControls.Popover,
+  tyControls.TyLabel, tyControls.TreeView, tyControls.GlyphButtons,
+  tyControls.Memo,
   tyfpcode.app.controller, tyfpcode.app.operations, tyfpcode.app.notifications, tyfpcode.ui.layout,
   tyfpcode.app.quickpick, tyfpcode.core.process,
   tyfpcode.core.settings, tyfpcode.lang.protocol, tyfpcode.mainform,
@@ -47,6 +49,16 @@ type
     procedure OpenBuildModes;
     function OpenGroupCopy: string;
     function PanelX(const AText: string): Integer;
+    procedure OpenRenameUnit;
+    function RenamePopover: TTyPopover;
+    function NameEdit: TTyEdit;
+    function StatusLabel: TTyLabel;
+    function RenameWindow: TCustomForm;
+    function RenamedLine: string;
+    procedure RenameTo(const AName: string; AShift: TShiftState);
+    procedure StageRename(ACorrelation: Int64);
+    procedure AnswerRename(ACorrelation: Int64);
+    procedure OpenRefactorPreview;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -87,12 +99,21 @@ type
     procedure RunActiveProfileNeedsAnActiveProfile;
     procedure AStatusPressThatClosesItsListDoesNotReopenIt;
     procedure AClickOnTheIndicatorThatClosesTheListDoesNotReopenIt;
+    procedure F2OpensTheRenameBoxAtTheIdentifier;
+    procedure EnterAppliesARenameThatNeedsNoReview;
+    procedure ShiftEnterOpensRefactorPreview;
+    procedure ApplyFromThePreviewCommitsAndClosesIt;
+    procedure ARefusedRenameKeepsTheBoxWithItsReason;
+    procedure EscapeCancelsTheRename;
+    procedure NoRenameWindowOrMemoRemains;
   end;
 
 implementation
 
 const
   OverlaysTreeRemovalDeadlineMs = QWord(30000);
+  RenameSourceLine = 'const OldName = 1; Twice = OldName;';
+  RenamedSourceLine = 'const NewName = 1; Twice = NewName;';
 
 procedure TMainFormOverlaysTests.SetUp;
 begin
@@ -921,6 +942,280 @@ begin
   Indicator.OnMouseDown(Indicator, mbLeft, [], 2, 2);
   Indicator.OnMouseUp(Indicator, mbLeft, [], 2, 2);
   AssertTrue('the next click opens it', FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.OpenRenameUnit;
+var
+  Path: string;
+begin
+  OpenBuildModes;
+  Path := FRoot + 'modes' + PathDelim + 'renamed.pas';
+  WriteTestFile(Path, 'unit renamed;'#10 + RenameSourceLine + #10'end.'#10);
+  AssertTrue('the unit opens', FForm.OpenDocument(Path));
+  AssertEquals('the editor shows it', RenameSourceLine, RenamedLine);
+  Editor.DoCaretSingle(9, 1);
+  FForm.ActiveControl := Editor;
+end;
+
+function TMainFormOverlaysTests.RenamePopover: TTyPopover;
+begin
+  Result := Child('RenamePopover') as TTyPopover;
+end;
+
+function TMainFormOverlaysTests.NameEdit: TTyEdit;
+var
+  Found: TComponent;
+begin
+  Found := FindOwnedComponent(Child('RenameFrame'), 'NameEdit');
+  AssertTrue('the rename box has a name edit', Found is TTyEdit);
+  Result := TTyEdit(Found);
+end;
+
+function TMainFormOverlaysTests.StatusLabel: TTyLabel;
+var
+  Found: TComponent;
+begin
+  Found := FindOwnedComponent(Child('RenameFrame'), 'StatusLabel');
+  AssertTrue('the rename box has a status label', Found is TTyLabel);
+  Result := TTyLabel(Found);
+end;
+
+function TMainFormOverlaysTests.RenameWindow: TCustomForm;
+begin
+  AssertTrue('the rename box is showing', RenamePopover.Showing);
+  Result := GetParentForm(NameEdit);
+  AssertTrue('the rename box is a window of its own',
+    Assigned(Result) and (Result <> FForm));
+end;
+
+function TMainFormOverlaysTests.RenamedLine: string;
+begin
+  Result := string(Editor.Strings.Lines[1]);
+end;
+
+procedure TMainFormOverlaysTests.RenameTo(const AName: string;
+  AShift: TShiftState);
+begin
+  Press(VK_F2, []);
+  AssertTrue('F2 opens the rename box', RenamePopover.Showing);
+  TypeInto(NameEdit, AName);
+  AssertEquals('typing replaces the selected name', AName, NameEdit.Text);
+  if AShift = [] then
+    SendKeyTo(NameEdit, VK_RETURN)
+  else
+    SendChordTo(NameEdit, VK_RETURN, AShift);
+  FForm.Poll;
+end;
+
+procedure TMainFormOverlaysTests.StageRename(ACorrelation: Int64);
+var
+  Path: string;
+  Response: TTyLangResponse;
+begin
+  Path := FForm.Controller.Document.Path;
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.Correlation := ACorrelation;
+  Response.SearchedCount := 1;
+  Response.AddItem('OldName', '', Path, 2, 7, 0);
+  Response.Items[0].Length := 7;
+  Response.AddItem('OldName', '', Path, 2, 28, 0);
+  Response.Items[1].Length := 7;
+  FForm.Controller.HandleLanguageResponse(nil, lrkRename, Response);
+end;
+
+procedure TMainFormOverlaysTests.AnswerRename(ACorrelation: Int64);
+begin
+  StageRename(ACorrelation);
+  FForm.Poll;
+end;
+
+procedure TMainFormOverlaysTests.OpenRefactorPreview;
+begin
+  OpenRenameUnit;
+  RenameTo('NewName', [ssShift]);
+  AssertTrue('Shift+Enter asks for the occurrences',
+    FForm.Controller.RenameRequestPending);
+  AnswerRename(FForm.Controller.RenameRequestCorrelation);
+end;
+
+procedure TMainFormOverlaysTests.F2OpensTheRenameBoxAtTheIdentifier;
+begin
+  OpenRenameUnit;
+  Editor.DoCaretSingle(15, 1);
+  Press(VK_F2, []);
+  AssertFalse('F2 away from an identifier does nothing',
+    RenamePopover.Showing);
+  Editor.DoCaretSingle(9, 1);
+  Press(VK_F2, []);
+  AssertTrue('F2 on an identifier shows the rename box',
+    RenamePopover.Showing);
+  AssertEquals('it holds the identifier under the caret', 'OldName',
+    NameEdit.Text);
+  AssertEquals('all of it selected', 'OldName', NameEdit.SelText);
+  AssertTrue('typing goes to the name',
+    RenameWindow.ActiveControl = NameEdit);
+  AssertEquals('it says how to finish',
+    'Enter to rename, Shift+Enter to preview', StatusLabel.Caption);
+  AssertFalse('nothing is asked yet', FForm.Controller.RenameRequestPending);
+end;
+
+procedure TMainFormOverlaysTests.EnterAppliesARenameThatNeedsNoReview;
+begin
+  OpenRenameUnit;
+  RenameTo('NewName', []);
+  AssertTrue('Enter asks for the occurrences',
+    FForm.Controller.RenameRequestPending);
+  AssertEquals('and says so', 'Finding occurrences...', StatusLabel.Caption);
+  AssertTrue('the box waits for the answer', RenamePopover.Showing);
+  AnswerRename(FForm.Controller.RenameRequestCorrelation);
+  AssertEquals('both occurrences change', RenamedSourceLine, RenamedLine);
+  AssertEquals('in the document too',
+    UnicodeString('unit renamed;'#10 + RenamedSourceLine + #10'end.'#10),
+    FForm.Controller.Document.Text);
+  AssertFalse('the box closes', RenamePopover.Showing);
+  AssertNull('no Refactor Preview window exists',
+    FindOwnedComponent(FForm, 'RefactorPreviewWin'));
+  AssertFalse('nothing is left pending', FForm.Controller.PendingRenameValid);
+end;
+
+procedure TMainFormOverlaysTests.ShiftEnterOpensRefactorPreview;
+var
+  Bar: TTyToolWindowBar;
+  Tree: TTyTreeView;
+  Win: TTyToolWindow;
+begin
+  OpenRefactorPreview;
+  AssertFalse('the box closes', RenamePopover.Showing);
+  Win := Child('RefactorPreviewWin') as TTyToolWindow;
+  Bar := Child('BottomBar') as TTyToolWindowBar;
+  AssertTrue('the preview is in the panel', Win.Parent = Bar);
+  AssertTrue('and is the active page', Bar.ActiveWindow = Win);
+  AssertFalse('the panel shows', Bar.Collapsed);
+  AssertEquals('it is called Refactor Preview', 'Refactor Preview',
+    Win.Caption);
+  AssertEquals('nothing changes before Apply', RenameSourceLine, RenamedLine);
+  AssertTrue('Apply sits on its caption row',
+    (Child('ApplyRenameButton') as TControl).Parent = Win.Actions);
+  AssertTrue('so does Discard',
+    (Child('DiscardRenameButton') as TControl).Parent = Win.Actions);
+  Tree := Child('RefactorPreviewTree') as TTyTreeView;
+  AssertEquals('one file and its two spans', 3, Tree.Items.Count);
+  AssertEquals('the span reads its line and both names',
+    '2: OldName -> NewName', Tree.Items[1].Text);
+  FForm.Poll;
+  AssertTrue('a poll leaves the preview active', Bar.ActiveWindow = Win);
+  Editor.DoCaretSingle(0, 0);
+  Tree.OnNodeDblClick(Tree, Tree.Items[2].Node);
+  AssertEquals('a double-clicked span leads to its line', 1,
+    Editor.Carets[0].PosY);
+  AssertEquals('and its column', 27, Editor.Carets[0].PosX);
+  AssertTrue('the preview stays for Apply', Bar.ActiveWindow = Win);
+  (Child('DiscardRenameButton') as TTySpeedButton).Click;
+  AssertFalse('Discard cancels the rename',
+    FForm.Controller.PendingRenameValid);
+  FForm.Poll;
+  AssertNull('the window goes on the poll tick',
+    FindOwnedComponent(FForm, 'RefactorPreviewWin'));
+  AssertEquals('and nothing changed', RenameSourceLine, RenamedLine);
+end;
+
+procedure TMainFormOverlaysTests.ApplyFromThePreviewCommitsAndClosesIt;
+begin
+  OpenRefactorPreview;
+  (Child('ApplyRenameButton') as TTySpeedButton).Click;
+  AssertEquals('Apply commits', RenamedSourceLine, RenamedLine);
+  AssertNotNull('the window outlives its own click',
+    FindOwnedComponent(FForm, 'RefactorPreviewWin'));
+  FForm.Poll;
+  AssertNull('after a poll, no Refactor Preview window exists',
+    FindOwnedComponent(FForm, 'RefactorPreviewWin'));
+  AssertNull('nor its buttons',
+    FindOwnedComponent(FForm, 'ApplyRenameButton'));
+  AssertNull('nor its tree',
+    FindOwnedComponent(FForm, 'RefactorPreviewTree'));
+  AssertTrue('the panel shows another page',
+    Assigned((Child('BottomBar') as TTyToolWindowBar).ActiveWindow));
+end;
+
+procedure TMainFormOverlaysTests.ARefusedRenameKeepsTheBoxWithItsReason;
+var
+  Response: TTyLangResponse;
+begin
+  OpenRenameUnit;
+  RenameTo('1x', []);
+  AssertTrue('the box stays', RenamePopover.Showing);
+  AssertFalse('nothing is asked', FForm.Controller.RenameRequestPending);
+  AssertEquals('the controller gives its reason',
+    'The replacement is not a valid Pascal identifier',
+    FForm.Controller.PendingRenameReason);
+  AssertEquals('and the box shows it', FForm.Controller.PendingRenameReason,
+    StatusLabel.Caption);
+  NameEdit.SelectAll;
+  TypeInto(NameEdit, 'NewName');
+  SendKeyTo(NameEdit, VK_RETURN);
+  FForm.Poll;
+  AssertTrue('a valid name is asked for',
+    FForm.Controller.RenameRequestPending);
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loUnknown;
+  Response.Correlation := FForm.Controller.RenameRequestCorrelation;
+  Response.Reason := 'the caret names nothing';
+  FForm.Controller.HandleLanguageResponse(nil, lrkRename, Response);
+  FForm.Poll;
+  AssertTrue('a refused answer keeps the box', RenamePopover.Showing);
+  AssertEquals('with the reason of the answer', 'the caret names nothing',
+    StatusLabel.Caption);
+  AssertEquals('and nothing changes', RenameSourceLine, RenamedLine);
+end;
+
+procedure TMainFormOverlaysTests.EscapeCancelsTheRename;
+var
+  Escaped: Int64;
+  Revision: QWord;
+begin
+  OpenRenameUnit;
+  RenameTo('NewName', []);
+  Escaped := FForm.Controller.RenameRequestCorrelation;
+  AssertTrue('Enter asks for the occurrences', Escaped > 0);
+  SendKeyTo(NameEdit, VK_ESCAPE);
+  FForm.Poll;
+  AssertFalse('Escape closes the box', RenamePopover.Showing);
+  AssertFalse('and cancels the rename', FForm.Controller.RenameRequestPending);
+  AssertTrue('focus returns to the editor', FForm.ActiveControl = Editor);
+  AnswerRename(Escaped);
+  AssertEquals('a late answer changes nothing', RenameSourceLine, RenamedLine);
+  AssertNull('and opens nothing',
+    FindOwnedComponent(FForm, 'RefactorPreviewWin'));
+  RenameTo('Other', []);
+  AssertTrue('the next rename waits: ' + StatusLabel.Caption,
+    FForm.Controller.RenameRequestPending);
+  Revision := FForm.Controller.PendingRenameRevision;
+  StageRename(Escaped);
+  AssertTrue('the escaped answer is not taken for the next one',
+    FForm.Controller.RenameRequestPending);
+  AssertEquals('so it shows nothing', Revision,
+    FForm.Controller.PendingRenameRevision);
+  RenameWindow.Perform(CM_DEACTIVATE, 0, 0);
+  AssertFalse('a click outside closes the box', RenamePopover.Showing);
+  AssertFalse('and cancels the rename', FForm.Controller.RenameRequestPending);
+end;
+
+procedure TMainFormOverlaysTests.NoRenameWindowOrMemoRemains;
+const
+  Gone: array[0..7] of string = ('RenameWin', 'RenameMemo', 'RenameBar',
+    'RenameEdit', 'RenameButton', 'RenameActions', 'RenameCommitButton',
+    'RenameCancelButton');
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(Gone) do
+    AssertNull(Gone[Index] + ' is gone',
+      FindOwnedComponent(FForm, Gone[Index]));
+  AssertNull('Refactor Preview exists only while a preview is pending',
+    FindOwnedComponent(FForm, 'RefactorPreviewWin'));
+  AssertEquals('the memos', ExpectedMemoCount,
+    CountOwnedComponents(FForm, TTyMemo));
 end;
 
 initialization

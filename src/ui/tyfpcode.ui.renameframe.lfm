@@ -1,0 +1,28 @@
+object TyRenameFrame: TTyRenameFrame
+  Left = 0
+  Height = 64
+  Top = 0
+  Width = 320
+  ClientHeight = 64
+  ClientWidth = 320
+  TabOrder = 0
+  object NameEdit: TTyEdit
+    Left = 0
+    Height = 28
+    Top = 0
+    Width = 320
+    Align = alTop
+    TabOrder = 0
+  end
+  object StatusLabel: TTyLabel
+    Left = 0
+    Height = 32
+    Top = 32
+    Width = 320
+    Align = alClient
+    BorderSpacing.Top = 4
+    Caption = 'Enter to rename, Shift+Enter to preview'
+    Layout = tlTop
+    WordWrap = True
+  end
+end

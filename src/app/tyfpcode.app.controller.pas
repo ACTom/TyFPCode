@@ -277,6 +277,8 @@ type
     FPendingRenameReason: string;
     FPendingRenameRevision: QWord;
     FPendingRenameValid: Boolean;
+    FRenameCorrelation: Int64;
+    FRenameRequestPending: Boolean;
     FPrimaryConfigPath: string;
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
@@ -740,6 +742,8 @@ type
     property PendingRenameName: UnicodeString read FPendingRenameName;
     property PendingRenameRevision: QWord read FPendingRenameRevision;
     property PendingRenameValid: Boolean read FPendingRenameValid;
+    property RenameRequestCorrelation: Int64 read FRenameCorrelation;
+    property RenameRequestPending: Boolean read FRenameRequestPending;
     property StartupProjectPath: string read FStartupProjectPath;
     property ArtifactAvailable: Boolean read GetArtifactAvailable;
     property ArtifactPath: string read FArtifactPath;
@@ -1378,16 +1382,14 @@ procedure TAppController.HandleLanguageResponse(Sender: TObject;
 var
   Index: Integer;
 begin
+  if AKind = lrkRename then
+  begin
+    NoteRenameResponse(AResponse);
+    Exit;
+  end;
   case AResponse.Outcome of
     loOk:
       begin
-        if AKind = lrkRename then
-        begin
-          NoteRenameResponse(AResponse);
-          if not FPendingRenameValid then
-            FOutputView.AppendLine(FPendingRenameReason);
-          Exit;
-        end;
         if Length(AResponse.Items) = 0 then
           Exit;
         case AKind of
@@ -1421,8 +1423,6 @@ begin
       end;
     loUnknown, loContextIncomplete:
       begin
-        if AKind = lrkRename then
-          NoteRenameResponse(AResponse);
         if AResponse.Reason <> '' then
           FOutputView.AppendLine(AResponse.Reason);
       end;
@@ -1435,6 +1435,10 @@ var
   Edit: TTyWorkspaceEdit;
   Reason: string;
 begin
+  if not FRenameRequestPending or
+    (AResponse.Correlation <> FRenameCorrelation) then
+    Exit;
+  FRenameRequestPending := False;
   Inc(FPendingRenameRevision);
   FPendingRenameValid := TTyRenameEditBuilder.BuildEdit(AResponse,
     FPendingRenameName, FStore, Edit, Reason);
@@ -1447,6 +1451,8 @@ begin
   begin
     FPendingRename := Default(TTyWorkspaceEdit);
     FPendingRenameReason := Reason;
+    if Reason <> '' then
+      FOutputView.AppendLine(Reason);
   end;
 end;
 
@@ -1574,25 +1580,27 @@ var
   Reason: string;
 begin
   Result := False;
+  CancelRename;
+  if not TTyRenameEditBuilder.ValidNewName(ANewName) then
+  begin
+    FPendingRenameReason := 'The replacement is not a valid Pascal identifier';
+    Exit;
+  end;
   if not LanguageAvailable(Reason) then
   begin
-    FDialogs.ReportMessage(Reason);
+    FPendingRenameReason := Reason;
     Exit;
   end;
   if not Assigned(FStore.Active) then
     Exit;
-  if not TTyRenameEditBuilder.ValidNewName(ANewName) then
-  begin
-    FDialogs.ReportMessage(
-      'The replacement is not a valid Pascal identifier');
-    Exit;
-  end;
   SynchroniseMirrors;
   FPendingRenameName := ANewName;
-  Result := FLanguage.RequestRename(FStore.Active.Path, ALine, AColumn,
-    ANewName, LanguageScope) > 0;
+  FRenameCorrelation := FLanguage.RequestRename(FStore.Active.Path, ALine,
+    AColumn, ANewName, LanguageScope);
+  Result := FRenameCorrelation > 0;
+  FRenameRequestPending := Result;
   if not Result then
-    FDialogs.ReportMessage(AppMessageLanguageUnavailable + FLanguageReason);
+    FPendingRenameReason := AppMessageLanguageUnavailable + FLanguageReason;
 end;
 
 function TAppController.CommitRename(out AReason: string): Boolean;
@@ -1613,8 +1621,10 @@ begin
   finally
     Transaction.Free;
   end;
-  if Result then
-    CancelRename;
+  if not Result then
+    Exit;
+  CancelRename;
+  RefreshActiveEditor;
 end;
 
 procedure TAppController.CancelRename;
@@ -1623,6 +1633,7 @@ begin
   FPendingRenameName := '';
   FPendingRenameReason := '';
   FPendingRenameValid := False;
+  FRenameRequestPending := False;
 end;
 
 function TAppController.SearchWorkspace(const ANeedle: UnicodeString;

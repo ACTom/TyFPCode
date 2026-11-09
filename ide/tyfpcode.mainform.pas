@@ -52,7 +52,8 @@ uses
   tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
   tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
-  tyfpcode.ui.renameview, tyfpcode.ui.searchview,
+  tyfpcode.ui.renameframe, tyfpcode.ui.refactorpreview,
+  tyfpcode.ui.treesurface, tyfpcode.ui.searchview,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
   tyfpcode.ui.templateview,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
@@ -68,7 +69,9 @@ uses
   tyfpcode.test.debuglink;
 
 type
-  TTyShippedCommands = array[0..16] of string;
+  TTyShippedCommands = array[0..17] of string;
+
+  TTyRenameStep = (rsNone, rsApply, rsPreview, rsCancel);
 
   TTyDesignerPendingCommit = record
     Correlation: Int64;
@@ -155,15 +158,21 @@ type
     FProjectsFrame: TTyProjectsFrame;
     FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
-    FRenameActions: TTyPanel;
-    FRenameBar: TTyPanel;
-    FRenameButton: TTyButton;
-    FRenameCancelButton: TTyButton;
-    FRenameCommitButton: TTyButton;
-    FRenameEdit: TTyEdit;
-    FRenameMemo: TTyMemo;
-    FRenameRevision: QWord;
-    FRenameView: TTyRenameView;
+    FRenameAwaiting: TTyRenameStep;
+    FRenameClosing: Boolean;
+    FRenameColumn: Integer;
+    FRenameFrame: TTyRenameFrame;
+    FRenameLine: Integer;
+    FRenameOldName: string;
+    FRenamePopover: TTyPopover;
+    FRenameTextPath: string;
+    FRenameText: UnicodeString;
+    FRenameWanted: TTyRenameStep;
+    FRefactorPreviewDropWanted: Boolean;
+    FRefactorPreviewSurface: TTyTreeViewSurface;
+    FRefactorPreviewSurfaceRef: ITyTreeSurface;
+    FRefactorPreviewView: TTyRefactorPreviewView;
+    FRefactorPreviewWin: TTyToolWindow;
     FSearchFrame: TTySearchFrame;
     FSearchView: TTySearchView;
     FLastSearchReport: TTyWorkspaceSearchReport;
@@ -357,7 +366,6 @@ type
     FOutlineWin: TTyToolWindow;
     FFilesWin: TTyToolWindow;
     FSearchWin: TTyToolWindow;
-    FRenameWin: TTyToolWindow;
     FOutputWin: TTyToolWindow;
     FProblemsWin: TTyToolWindow;
     FTerminalWin: TTyToolWindow;
@@ -453,9 +461,24 @@ type
     procedure HandleSearchActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
     procedure RevealSearch;
-    procedure HandleRenamePreviewClick(Sender: TObject);
-    procedure HandleCommitRenameClick(Sender: TObject);
-    procedure HandleCancelRenameClick(Sender: TObject);
+    procedure HandleRenameClick(Sender: TObject);
+    procedure HandleRenameApplyRequest(Sender: TObject);
+    procedure HandleRenamePreviewRequest(Sender: TObject);
+    procedure HandleRenameCancelRequest(Sender: TObject);
+    procedure HandleRenameShow(Sender: TObject);
+    procedure HandleRenameHide(Sender: TObject);
+    procedure RunPendingRename;
+    procedure NoteRenameAnswer;
+    procedure CloseRenameBox;
+    procedure OpenRefactorPreview;
+    procedure DiscardRefactorPreview;
+    procedure FreeRefactorPreview;
+    procedure HandleApplyRenameClick(Sender: TObject);
+    procedure HandleDiscardRenameClick(Sender: TObject);
+    procedure HandleRefactorPreviewActivate(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    function RenameTextOf(const APath: string): UnicodeString;
+    function RenameLineOf(const APath: string; AOffset: Integer): Integer;
     procedure HandleStatusBarMouseDown(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
     procedure HandleStatusBarMouseUp(Sender: TObject; Button: TMouseButton;
@@ -705,6 +728,8 @@ type
     procedure OpenQuickPick(AList: TTyQuickPickList);
     procedure CloseQuickPick;
     function QuickPickShowing: Boolean;
+    procedure StartRename;
+    function RenameBoxShowing: Boolean;
     function QuickPickTitlesForTest: TStringArray;
     function QuickPickDetailsForTest: TStringArray;
     function QuickPickSelectedForTest: Integer;
@@ -997,6 +1022,10 @@ resourcestring
   TabMenuCloseSavedCaption = 'Close Saved';
   TabMenuCopyPathCaption = 'Copy Path';
   CommandCenterCaptionFormat = 'Search %s';
+  CommandTitleRenameSymbol = 'Rename Symbol';
+  RefactorPreviewCaption = 'Refactor Preview';
+  ApplyRenameCaption = 'Apply';
+  DiscardRenameCaption = 'Discard';
   CommandCenterCaptionEmpty = 'Search';
 
 function StripStatusSeparator(const AText: string): string;
@@ -1302,6 +1331,11 @@ begin
     FQuickPick.OnHide := nil;
     FQuickPick.Hide;
   end;
+  if Assigned(FRenamePopover) then
+  begin
+    FRenamePopover.OnHide := nil;
+    FRenamePopover.Hide;
+  end;
   DropHighlighters;
   if Assigned(FSession) and Assigned(FController) then
   begin
@@ -1331,8 +1365,11 @@ begin
   FRecoveryView := nil;
   FProjectView := nil;
   FSearchView := nil;
-  FRenameView.Free;
-  FRenameView := nil;
+  FreeAndNil(FRefactorPreviewView);
+  if Assigned(FRefactorPreviewSurface) then
+    FRefactorPreviewSurface.Detach;
+  FRefactorPreviewSurface := nil;
+  FRefactorPreviewSurfaceRef := nil;
   FCompletionView.Free;
   FCompletionView := nil;
   FCompletionSurfaceRef := nil;
@@ -1453,6 +1490,7 @@ begin
   EditTop.Add(NewMenuLeaf('Complete', @HandleCompleteClick));
   EditTop.Add(NewMenuLeaf('Definition', @HandleDefinitionClick));
   EditTop.Add(NewMenuLeaf('References', @HandleReferencesClick));
+  EditTop.Add(NewMenuLeaf(CommandTitleRenameSymbol, @HandleRenameClick));
   FMainMenu.Items.Add(EditTop);
   BuildTop := TMenuItem.Create(FMainMenu);
   BuildTop.Caption := '&Build';
@@ -1660,6 +1698,9 @@ begin
   FProjectSplitter.Visible := not FLayout.LeftCollapsed;
   if Assigned(FCodeHost) then
     FCodeHost.Align := alClient;
+  if Assigned(FRefactorPreviewWin) and
+    (FBottomBar.ActiveWindow = FRefactorPreviewWin) then
+    Exit;
   FBottomBarBusy := True;
   try
   if Assigned(FBottomBar) and Assigned(FOutputWin) then
@@ -1770,6 +1811,9 @@ begin
   if not Assigned(FLayout) then
     Exit;
   if not Assigned(FBottomBar) then
+    Exit;
+  if Assigned(FRefactorPreviewWin) and
+    (FBottomBar.ActiveWindow = FRefactorPreviewWin) then
     Exit;
   FLayout.SelectPage(PageIdForBottomWindow(FBottomBar.ActiveWindow));
   StoreLayout;
@@ -2145,54 +2189,6 @@ begin
   FSearchFrame.ResultsTree.OnNodeDblClick := @HandleSearchActivate;
 
 
-  FRenameBar := TTyPanel.Create(Self);
-  FRenameBar.Name := 'RenameBar';
-  FRenameBar.Caption := '';
-  FRenameBar.Parent := Surface;
-  FRenameBar.Height := 32;
-  FRenameBar.Align := alTop;
-
-  FRenameEdit := TTyEdit.Create(Self);
-  FRenameEdit.Name := 'RenameEdit';
-  FRenameEdit.Text := '';
-  FRenameEdit.Parent := FRenameBar;
-  FRenameEdit.SetBounds(8, 4, 164, 24);
-
-  FRenameButton := TTyButton.Create(Self);
-  FRenameButton.Name := 'RenameButton';
-  FRenameButton.Caption := 'Preview';
-  FRenameButton.Parent := FRenameBar;
-  FRenameButton.SetBounds(180, 3, 84, 26);
-
-  FRenameActions := TTyPanel.Create(Self);
-  FRenameActions.Name := 'RenameActions';
-  FRenameActions.Caption := '';
-  FRenameActions.Parent := Surface;
-  FRenameActions.Height := 36;
-  FRenameActions.Align := alBottom;
-
-  FRenameCommitButton := TTyButton.Create(Self);
-  FRenameCommitButton.Name := 'RenameCommitButton';
-  FRenameCommitButton.Caption := 'Commit';
-  FRenameCommitButton.Parent := FRenameActions;
-  FRenameCommitButton.SetBounds(8, 5, 96, 26);
-
-  FRenameCancelButton := TTyButton.Create(Self);
-  FRenameCancelButton.Name := 'RenameCancelButton';
-  FRenameCancelButton.Caption := 'Cancel';
-  FRenameCancelButton.Parent := FRenameActions;
-  FRenameCancelButton.SetBounds(112, 5, 96, 26);
-
-  FRenameMemo := TTyMemo.Create(Self);
-  FRenameMemo.Name := 'RenameMemo';
-  FRenameMemo.Parent := Surface;
-  FRenameMemo.Align := alClient;
-  FRenameMemo.Font.Name := 'Consolas';
-  FRenameMemo.Font.Size := 10;
-  FRenameMemo.ReadOnly := True;
-  FRenameMemo.WordWrap := False;
-  FRenameMemo.ScrollBars := ssAutoBoth;
-
   FDesignHost := TTyPanel.Create(Self);
   FDesignHost.Name := 'DesignHost';
   FDesignHost.Caption := '';
@@ -2502,8 +2498,6 @@ begin
 
   FProjectView := FProjectsFrame.View;
   FSearchView := FSearchFrame.View;
-  FRenameView := TTyRenameView.Create(FRenameMemo);
-  FRenameView.RenderEmpty;
   FCompletionList := TTyListView.Create(Self);
   FCompletionList.Name := 'CompletionList';
   FCompletionList.Parent := FCodeHost;
@@ -2531,6 +2525,22 @@ begin
   FQuickPick.Content := FQuickPickFrame;
   FQuickPick.OnShow := @HandleQuickPickShow;
   FQuickPick.OnHide := @HandleQuickPickHide;
+  FRenameFrame := TTyRenameFrame.Create(Self);
+  FRenameFrame.Name := 'RenameFrame';
+  FRenameFrame.Visible := False;
+  FRenameFrame.Parent := Surface;
+  FRenameFrame.OnApplyRequest := @HandleRenameApplyRequest;
+  FRenameFrame.OnPreviewRequest := @HandleRenamePreviewRequest;
+  FRenameFrame.OnCancelRequest := @HandleRenameCancelRequest;
+  FRenamePopover := TTyPopover.Create(Self);
+  FRenamePopover.Name := 'RenamePopover';
+  FRenamePopover.CloseOnEscape := False;
+  FRenamePopover.ShowArrow := True;
+  FRenamePopover.Placement := ppBottomLeft;
+  FRenamePopover.AnimationsEnabled := False;
+  FRenamePopover.Content := FRenameFrame;
+  FRenamePopover.OnShow := @HandleRenameShow;
+  FRenamePopover.OnHide := @HandleRenameHide;
   CommandCenterButton.OnMouseDown := @HandleTitleBoxMouseDown;
   CommandCenterButton.OnMouseUp := @HandleTitleBoxMouseUp;
 
@@ -2653,9 +2663,6 @@ begin
   FExportCommitButton.OnClick := @HandleExportCommitClick;
   FFindNextButton.OnClick := @HandleFindNextClick;
   FSearchFrame.OnSearch := @HandleSearchClick;
-  FRenameButton.OnClick := @HandleRenamePreviewClick;
-  FRenameCommitButton.OnClick := @HandleCommitRenameClick;
-  FRenameCancelButton.OnClick := @HandleCancelRenameClick;
   FRecoverButton.OnClick := @HandleRecoverClick;
   FDesignRestartButton.OnClick := @HandleDesignRestartClick;
   FDesignPreviousButton.OnClick := @HandleDesignPreviousClick;
@@ -2949,15 +2956,6 @@ begin
   Placeholder.Caption := '';
   Placeholder.Parent := FFpdocWin;
   Placeholder.Align := alClient;
-  FRenameWin := TTyToolWindow.Create(Self);
-  FRenameWin.Name := 'RenameWin';
-  FRenameWin.Caption := 'Refactor Preview';
-  FRenameWin.ImageName := 'square-pen';
-  FRenameWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FRenameWin;
-  Placeholder.Align := alClient;
   FTerminalControl := tyControls.Terminal.TTyTerminalView.Create(Self);
   FTerminalControl.Name := 'TerminalControl';
   FTerminalControl.Parent := FTerminalWin;
@@ -2978,15 +2976,6 @@ begin
     FSearchWin.Controls[0].Free;
   FSearchFrame.Parent := FSearchWin;
   FSearchFrame.Align := alClient;
-  while FRenameWin.ControlCount > 0 do
-    FRenameWin.Controls[0].Free;
-  FRenameBar.Parent := FRenameWin;
-  FRenameBar.Align := alTop;
-  FRenameMemo.Parent := FRenameWin;
-  FRenameMemo.Align := alClient;
-  FRenameMemo.BringToFront;
-  FRenameActions.Parent := FRenameWin;
-  FRenameActions.Align := alBottom;
   while FProjectWin.ControlCount > 0 do
     FProjectWin.Controls[0].Free;
   FProjectsFrame.Parent := FProjectWin;
@@ -3129,8 +3118,6 @@ begin
   RefreshCommandCenterCaption;
   RefreshHighlighters;
   RefreshBreadcrumb;
-  FRenameCommitButton.Enabled := FController.PendingRenameValid;
-  FRenameCancelButton.Enabled := FController.PendingRenameValid;
   if Assigned(FProblemsFrame) then
   begin
     FProblemsFrame.ProjectCheck.Enabled := Assigned(FController) and
@@ -3267,6 +3254,8 @@ begin
     'Edit');
   FCenterRegistry.RegisterCommand('workbench.references', 'References',
     'Edit');
+  FCenterRegistry.RegisterCommand('workbench.rename',
+    CommandTitleRenameSymbol, 'Edit');
   FCenterRegistry.RegisterCommand('workbench.terminal', 'Terminal', 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.runprofile',
     CommandTitleRunProfile, 'Build');
@@ -3330,6 +3319,7 @@ begin
   FCenterRegistry.SetEnabled('workbench.complete', True, '');
   FCenterRegistry.SetEnabled('workbench.definition', True, '');
   FCenterRegistry.SetEnabled('workbench.references', True, '');
+  FCenterRegistry.SetEnabled('workbench.rename', True, '');
   FCenterRegistry.SetEnabled('workbench.terminal', True, '');
   FCenterRegistry.SetEnabled('workbench.runprofile', True, '');
   FCenterRegistry.SetEnabled('workbench.buildcontext', True, '');
@@ -4656,6 +4646,8 @@ begin
     0, 'default');
   FKeybindings.RegisterBinding('workbench.complete', 'Ctrl+Space',
     'editor', '', 0, 'default');
+  FKeybindings.RegisterBinding('workbench.rename', 'F2', 'editor', '', 0,
+    'default');
 end;
 
 procedure TMainForm.ShippedCommandIds(out ACommandIds: TTyShippedCommands);
@@ -4677,6 +4669,7 @@ begin
   ACommandIds[14] := 'workbench.launch';
   ACommandIds[15] := 'workbench.toolchain';
   ACommandIds[16] := 'workbench.operations';
+  ACommandIds[17] := 'workbench.rename';
 end;
 
 procedure TMainForm.OpenKeybindings;
@@ -4726,7 +4719,9 @@ begin
   else if AId = 'workbench.toolchain' then
     OpenQuickPick(qplToolchain)
   else if AId = 'workbench.operations' then
-    OpenQuickPick(qplOperations);
+    OpenQuickPick(qplOperations)
+  else if AId = 'workbench.rename' then
+    StartRename;
 end;
 
 procedure TMainForm.RunCenterItem(const AChosen: TTyCenterItem);
@@ -4853,6 +4848,13 @@ begin
   end;
 end;
 
+function IsIdentifierPart(AChar: WideChar): Boolean;
+begin
+  Result := ((AChar >= 'a') and (AChar <= 'z')) or
+    ((AChar >= 'A') and (AChar <= 'Z')) or
+    ((AChar >= '0') and (AChar <= '9')) or (AChar = '_');
+end;
+
 function IdentifierPrefixAt(AEditor: TATSynEdit): string;
 var
   Line: UnicodeString;
@@ -4870,13 +4872,60 @@ begin
     Caret := Length(Line);
   Scan := Caret;
   while (Scan >= 1) and (Scan <= Length(Line)) and
-    (((Line[Scan] >= 'a') and (Line[Scan] <= 'z')) or
-     ((Line[Scan] >= 'A') and (Line[Scan] <= 'Z')) or
-     ((Line[Scan] >= '0') and (Line[Scan] <= '9')) or
-     (Line[Scan] = '_')) do
+    IsIdentifierPart(Line[Scan]) do
     Dec(Scan);
   if Caret > Scan then
     Result := string(Copy(Line, Scan + 1, Caret - Scan));
+end;
+
+function IdentifierSpanAt(AEditor: TATSynEdit;
+  out AStart, AFinish: Integer): Boolean;
+var
+  Caret: Integer;
+  Line: UnicodeString;
+begin
+  Result := False;
+  AStart := 0;
+  AFinish := 0;
+  if AEditor.Carets.Count = 0 then
+    Exit;
+  if (AEditor.Carets[0].PosY < 0) or
+    (AEditor.Carets[0].PosY >= AEditor.Strings.Count) then
+    Exit;
+  Line := AEditor.Strings.Lines[AEditor.Carets[0].PosY];
+  Caret := AEditor.Carets[0].PosX;
+  if Caret > Length(Line) then
+    Caret := Length(Line);
+  if Caret < 0 then
+    Caret := 0;
+  AStart := Caret;
+  while (AStart > 0) and IsIdentifierPart(Line[AStart]) do
+    Dec(AStart);
+  AFinish := Caret;
+  while (AFinish < Length(Line)) and IsIdentifierPart(Line[AFinish + 1]) do
+    Inc(AFinish);
+  Result := (AFinish > AStart) and
+    not ((Line[AStart + 1] >= '0') and (Line[AStart + 1] <= '9'));
+end;
+
+procedure OffsetLineColumn(const AText: UnicodeString; AOffset: Integer;
+  out ALine, AColumn: Integer);
+var
+  Index, LineStart: Integer;
+begin
+  ALine := 1;
+  LineStart := 0;
+  for Index := 1 to AOffset - 1 do
+  begin
+    if Index > Length(AText) then
+      Break;
+    if AText[Index] = #10 then
+    begin
+      Inc(ALine);
+      LineStart := Index;
+    end;
+  end;
+  AColumn := AOffset - LineStart;
 end;
 
 procedure TMainForm.HandleCompletionActivate(ARow: TTyListRowId);
@@ -5010,40 +5059,313 @@ begin
   FSearchFrame.QueryEdit.SelectAll;
 end;
 
-procedure TMainForm.HandleRenamePreviewClick(Sender: TObject);
-var
-  Reason: string;
+procedure TMainForm.HandleRenameClick(Sender: TObject);
 begin
-  if not FController.LanguageAvailable(Reason) then
-  begin
-    FOutputMemo.Lines.Add(Reason);
-    Exit;
-  end;
-  if FCodeEditor.Carets.Count = 0 then
-    Exit;
-  FController.RequestRename(FCodeEditor.Carets[0].PosY + 1,
-    FCodeEditor.Carets[0].PosX + 1, UnicodeString(FRenameEdit.Text));
+  StartRename;
 end;
 
-procedure TMainForm.HandleCommitRenameClick(Sender: TObject);
+function TMainForm.RenameBoxShowing: Boolean;
+begin
+  Result := Assigned(FRenamePopover) and FRenamePopover.Showing;
+end;
+
+procedure TMainForm.StartRename;
+var
+  Finish, Row, Start: Integer;
+  First, Last: TATPoint;
+  Anchor: TPoint;
+begin
+  if RenameBoxShowing then
+    Exit;
+  if not Assigned(FController.Document) or not FCodeEditor.Visible then
+    Exit;
+  if not IdentifierSpanAt(FCodeEditor, Start, Finish) then
+    Exit;
+  Row := FCodeEditor.Carets[0].PosY;
+  DiscardRefactorPreview;
+  FRenameWanted := rsNone;
+  FRenameAwaiting := rsNone;
+  FRenameOldName := string(Copy(FCodeEditor.Strings.Lines[Row], Start + 1,
+    Finish - Start));
+  FRenameLine := Row + 1;
+  FRenameColumn := Start + 1;
+  FRenameFrame.Prepare(FRenameOldName);
+  First := FCodeEditor.CaretPosToClientPos(Point(Start, Row));
+  Last := FCodeEditor.CaretPosToClientPos(Point(Finish, Row));
+  if (First.Y < 0) or (Last.Y < 0) then
+  begin
+    First := Default(TATPoint);
+    Last := Default(TATPoint);
+  end;
+  Anchor := FCodeEditor.ClientToScreen(Point(Integer(First.X),
+    Integer(First.Y)));
+  FRenamePopover.ShowAt(Rect(Anchor.X, Anchor.Y,
+    Anchor.X + Integer(Last.X - First.X),
+    Anchor.Y + FCodeEditor.TextCharSize.Y));
+end;
+
+procedure TMainForm.HandleRenameApplyRequest(Sender: TObject);
+begin
+  FRenameWanted := rsApply;
+end;
+
+procedure TMainForm.HandleRenamePreviewRequest(Sender: TObject);
+begin
+  FRenameWanted := rsPreview;
+end;
+
+procedure TMainForm.HandleRenameCancelRequest(Sender: TObject);
+begin
+  FRenameWanted := rsCancel;
+end;
+
+procedure TMainForm.HandleRenameShow(Sender: TObject);
+begin
+  if FRenameFrame.NameEdit.CanSetFocus then
+    FRenameFrame.NameEdit.SetFocus;
+  FRenameFrame.NameEdit.SelectAll;
+end;
+
+procedure TMainForm.HandleRenameHide(Sender: TObject);
+begin
+  FRenameWanted := rsNone;
+  FRenameAwaiting := rsNone;
+  if not FRenameClosing then
+    FController.CancelRename;
+  if FCodeEditor.CanFocus then
+    ActiveControl := FCodeEditor;
+end;
+
+procedure TMainForm.CloseRenameBox;
+begin
+  FRenameWanted := rsNone;
+  FRenameClosing := True;
+  try
+    FRenamePopover.Hide;
+  finally
+    FRenameClosing := False;
+  end;
+end;
+
+procedure TMainForm.RunPendingRename;
+var
+  NewName: string;
+  Step: TTyRenameStep;
+begin
+  if FRefactorPreviewDropWanted then
+  begin
+    FRefactorPreviewDropWanted := False;
+    FreeRefactorPreview;
+  end;
+  Step := FRenameWanted;
+  FRenameWanted := rsNone;
+  if (Step = rsNone) or not RenameBoxShowing then
+    Exit;
+  NewName := Trim(FRenameFrame.NameEdit.Text);
+  if (Step = rsCancel) or (NewName = FRenameOldName) then
+  begin
+    CloseRenameBox;
+    FController.CancelRename;
+    Exit;
+  end;
+  if not FController.RequestRename(FRenameLine, FRenameColumn,
+    UnicodeString(NewName)) then
+  begin
+    FRenameAwaiting := rsNone;
+    FRenameFrame.ShowReason(FController.PendingRenameReason);
+    Exit;
+  end;
+  FRenameAwaiting := Step;
+  FRenameFrame.ShowFinding;
+end;
+
+procedure TMainForm.NoteRenameAnswer;
 var
   Reason: string;
+  Step: TTyRenameStep;
 begin
+  if (FRenameAwaiting = rsNone) or FController.RenameRequestPending then
+    Exit;
+  Step := FRenameAwaiting;
+  FRenameAwaiting := rsNone;
+  if not FController.PendingRenameValid then
+  begin
+    FRenameFrame.ShowReason(FController.PendingRenameReason);
+    Exit;
+  end;
+  if Step = rsPreview then
+  begin
+    CloseRenameBox;
+    OpenRefactorPreview;
+    Exit;
+  end;
   if not FController.CommitRename(Reason) then
-    FDialogs.ReportMessage(Reason)
-  else
   begin
-    FRenameView.RenderEmpty;
-    RefreshDocumentStrip;
-    RefreshCommandState;
+    FRenameFrame.ShowReason(Reason);
+    Exit;
   end;
+  CloseRenameBox;
+  RefreshDocumentStrip;
 end;
 
-procedure TMainForm.HandleCancelRenameClick(Sender: TObject);
+procedure TMainForm.OpenRefactorPreview;
+var
+  ActionsHost: TWinControl;
+
+  procedure AddAction(const AName, ACaption, AGlyph: string;
+    AHandler: TNotifyEvent);
+  var
+    Button: TTySpeedButton;
+  begin
+    Button := TTySpeedButton.Create(FRefactorPreviewWin);
+    Button.Name := AName;
+    Button.Caption := ACaption;
+    Button.Parent := ActionsHost;
+    Button.Width := 76;
+    Button.Height := 22;
+    Button.StyleClass := 'ghost';
+    Button.IconFont := TyLucideFont;
+    Button.GlyphName := AGlyph;
+    Button.AutoSize := False;
+    Button.Constraints.MinHeight := 22;
+    Button.OnClick := AHandler;
+  end;
+
+var
+  Tree: TTyTreeView;
 begin
+  FRefactorPreviewDropWanted := False;
+  if not Assigned(FRefactorPreviewWin) then
+  begin
+    FRefactorPreviewWin := TTyToolWindow.Create(Self);
+    FRefactorPreviewWin.Name := 'RefactorPreviewWin';
+    FRefactorPreviewWin.Caption := RefactorPreviewCaption;
+    FRefactorPreviewWin.ImageName := 'square-pen';
+    FRefactorPreviewWin.Parent := FBottomBar;
+    ActionsHost := FRefactorPreviewWin.EnsureActions;
+    AddAction('ApplyRenameButton', ApplyRenameCaption, 'check',
+      @HandleApplyRenameClick);
+    AddAction('DiscardRenameButton', DiscardRenameCaption, 'x',
+      @HandleDiscardRenameClick);
+    Tree := TTyTreeView.Create(FRefactorPreviewWin);
+    Tree.Name := 'RefactorPreviewTree';
+    Tree.Parent := FRefactorPreviewWin;
+    Tree.Align := alClient;
+    Tree.OnNodeDblClick := @HandleRefactorPreviewActivate;
+    FRefactorPreviewSurface := TTyTreeViewSurface.Create(Tree);
+    FRefactorPreviewSurfaceRef := FRefactorPreviewSurface;
+    FRefactorPreviewView := TTyRefactorPreviewView.Create(
+      FRefactorPreviewSurfaceRef);
+  end;
+  FRenameTextPath := '';
+  FRefactorPreviewView.Render(FController.PendingRenameEdit,
+    FController.PendingRenameName, @RenameLineOf);
+  FBottomBar.ActiveWindow := FRefactorPreviewWin;
+  FBottomBar.Collapsed := False;
+end;
+
+procedure TMainForm.DiscardRefactorPreview;
+begin
+  if not Assigned(FRefactorPreviewWin) then
+    Exit;
   FController.CancelRename;
-  FRenameView.RenderEmpty;
-  RefreshCommandState;
+  FRefactorPreviewDropWanted := True;
+end;
+
+procedure TMainForm.FreeRefactorPreview;
+var
+  Window: TTyToolWindow;
+begin
+  if not Assigned(FRefactorPreviewWin) then
+    Exit;
+  FreeAndNil(FRefactorPreviewView);
+  FRefactorPreviewSurface.Detach;
+  FRefactorPreviewSurface := nil;
+  FRefactorPreviewSurfaceRef := nil;
+  FRenameTextPath := '';
+  Window := FRefactorPreviewWin;
+  FRefactorPreviewWin := nil;
+  FBottomBarBusy := True;
+  try
+    Window.Actions.Free;
+    Window.Free;
+  finally
+    FBottomBarBusy := False;
+  end;
+  ApplyLayout;
+end;
+
+procedure TMainForm.HandleApplyRenameClick(Sender: TObject);
+var
+  Reason: string;
+begin
+  FRefactorPreviewDropWanted := True;
+  if FController.CommitRename(Reason) then
+  begin
+    RefreshDocumentStrip;
+    Exit;
+  end;
+  FController.CancelRename;
+  FDialogs.ReportMessage(Reason);
+end;
+
+procedure TMainForm.HandleDiscardRenameClick(Sender: TObject);
+begin
+  FRefactorPreviewDropWanted := True;
+  FController.CancelRename;
+end;
+
+procedure TMainForm.HandleRefactorPreviewActivate(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+var
+  Column, Line, Offset: Integer;
+  Path: string;
+begin
+  if not Assigned(FRefactorPreviewView) then
+    Exit;
+  if not FRefactorPreviewView.TryLocationForNode(
+    FRefactorPreviewSurface.NodeOf(Node), Path, Offset) then
+    Exit;
+  OffsetLineColumn(RenameTextOf(Path), Offset, Line, Column);
+  if not FController.NavigateToLocation(Path, Line, Column) then
+    Exit;
+  RefreshDocumentStrip;
+  if FCodeEditor.CanSetFocus then
+    FCodeEditor.SetFocus;
+end;
+
+function TMainForm.RenameTextOf(const APath: string): UnicodeString;
+var
+  Document: TTyDocument;
+  Stored: Integer;
+begin
+  Stored := FController.Documents.IndexOfPath(APath);
+  if Stored >= 0 then
+    Exit(FController.Documents[Stored].Text);
+  if (FRenameTextPath <> '') and SameFileName(FRenameTextPath, APath) then
+    Exit(FRenameText);
+  Result := '';
+  try
+    Document := TTyDocument.Load(APath);
+    try
+      Result := Document.Text;
+    finally
+      Document.Free;
+    end;
+  except
+    on E: Exception do
+      Result := '';
+  end;
+  FRenameTextPath := APath;
+  FRenameText := Result;
+end;
+
+function TMainForm.RenameLineOf(const APath: string;
+  AOffset: Integer): Integer;
+var
+  Column: Integer;
+begin
+  OffsetLineColumn(RenameTextOf(APath), AOffset, Result, Column);
 end;
 
 procedure TMainForm.HideCompletion;
@@ -5217,6 +5539,12 @@ begin
   begin
     Key := 0;
     RequestCompletion;
+    Exit;
+  end;
+  if (Key = VK_F2) and (Shift = []) and (ActiveControl = FCodeEditor) then
+  begin
+    Key := 0;
+    StartRename;
     Exit;
   end;
   if (Key = VK_ESCAPE) and (Shift = []) and not CompletionOpen then
@@ -11492,6 +11820,7 @@ begin
   RunPendingQuickPick;
   PreviousState := FController.OperationState;
   FController.Poll;
+  RunPendingRename;
   if Assigned(FWelcomeFrame) then
     FWelcomeFrame.RunPendingAction;
   FStartCenterModel.Poll;
@@ -11516,13 +11845,7 @@ begin
   RefreshHelp;
   RefreshExplorer;
   RefreshFpdoc;
-  if FController.PendingRenameRevision <> FRenameRevision then
-  begin
-    FRenameRevision := FController.PendingRenameRevision;
-    if FController.PendingRenameValid then
-      FRenameView.Render(FController.PendingRenameEdit,
-        FController.PendingRenameName);
-  end;
+  NoteRenameAnswer;
   if FCompletionDismiss then
   begin
     FCompletionDismiss := False;

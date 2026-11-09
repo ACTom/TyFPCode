@@ -44,7 +44,7 @@ type
     procedure NoViewRepeatsItsContainersTitle;
     procedure TheEditorAreaHasNoTitle;
     procedure TheRightSideBarStartsEmptyAndHidden;
-    procedure SearchIsOnTheLeftAndRefactorPreviewInThePanel;
+    procedure SearchIsOnTheLeftAndRefactorPreviewIsTransient;
     procedure ALayoutSavedBeforeTheShellIsIgnored;
     procedure AWindowMovedRightStaysRightAfterRestart;
     procedure TheStatusBarShowsItemsNotOneString;
@@ -333,14 +333,15 @@ begin
     (Named('ToggleRightBarButton') as TControl).Visible);
 end;
 
-procedure TMainFormShellTests.SearchIsOnTheLeftAndRefactorPreviewInThePanel;
+procedure TMainFormShellTests.SearchIsOnTheLeftAndRefactorPreviewIsTransient;
 begin
   AssertTrue('Search is on the left',
     WindowIn(FForm, 'SearchWin').Parent = Bar('LeftBar'));
-  AssertTrue('the rename preview is in the panel',
-    WindowIn(FForm, 'RenameWin').Parent = Bar('BottomBar'));
-  AssertEquals('and is called Refactor Preview', 'Refactor Preview',
-    WindowIn(FForm, 'RenameWin').Caption);
+  AssertNull('the old rename window is gone', FForm.FindComponent('RenameWin'));
+  AssertNull('Refactor Preview opens only with a pending preview',
+    FForm.FindComponent('RefactorPreviewWin'));
+  AssertTrue('the panel holds Output',
+    WindowIn(FForm, 'OutputWin').Parent = Bar('BottomBar'));
 end;
 
 procedure TMainFormShellTests.ALayoutSavedBeforeTheShellIsIgnored;

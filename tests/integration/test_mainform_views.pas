@@ -2038,10 +2038,9 @@ begin
     LivesInside(ChildNamed('ResultsTree'), ChildNamed('SearchWin')));
   AssertTrue('the search window lives in the left bar',
     ChildNamed('SearchWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the rename memo lives inside the rename window',
-    ChildNamed('RenameMemo').Parent = ChildNamed('RenameWin'));
-  AssertTrue('the rename window lives in the panel',
-    ChildNamed('RenameWin').Parent = ChildNamed('BottomBar'));
+  AssertNull('the rename window is gone', FForm.FindComponent('RenameWin'));
+  AssertTrue('the rename box waits outside the bars',
+    ChildNamed('RenameFrame').Parent = ChildNamed('Surface'));
   ActiveBefore := FForm.ActiveControl;
   (ChildNamed('RightBar') as TTyToolWindowBar).Collapsed := True;
   AssertNull('the search host is gone', FForm.FindComponent('SearchHost'));
@@ -2052,8 +2051,7 @@ begin
     Ord(ChildNamed('CodeHost').Align));
   AssertTrue('the hidden search results stay addressable',
     ChildNamed('ResultsTree') is TTyTreeView);
-  AssertTrue('the hidden rename memo stays addressable',
-    ChildNamed('RenameMemo') is TTyMemo);
+  AssertNull('no rename memo is left', FForm.FindComponent('RenameMemo'));
   AssertTrue('the collapse reaches settings',
     FForm.Settings.LayoutRightCollapsed);
   FForm.Poll;
@@ -2087,10 +2085,9 @@ begin
     LivesInside(ChildNamed('ResultsTree'), ChildNamed('SearchWin')));
   AssertTrue('the search window lives in the left bar',
     ChildNamed('SearchWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the rename memo lives inside the rename window',
-    ChildNamed('RenameMemo').Parent = ChildNamed('RenameWin'));
-  AssertTrue('the rename window lives in the panel',
-    ChildNamed('RenameWin').Parent = ChildNamed('BottomBar'));
+  AssertNull('the rename window is gone', FForm.FindComponent('RenameWin'));
+  AssertTrue('the rename box waits outside the bars',
+    ChildNamed('RenameFrame').Parent = ChildNamed('Surface'));
   AssertTrue('the code host stays visible with both open',
     ChildNamed('CodeHost').Visible);
   AssertEquals('the code host keeps the remainder', Ord(alClient),
