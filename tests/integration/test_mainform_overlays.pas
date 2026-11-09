@@ -107,6 +107,7 @@ type
     procedure EscapeCancelsTheRename;
     procedure NoRenameWindowOrMemoRemains;
     procedure ARefactorPreviewStaysOutOfTheStoredLayout;
+    procedure ARefusedApplyReportsAndClosesThePreview;
     procedure ARefusedCommitKeepsTheBoxWithItsReason;
     procedure EnterWithAnUnchangedNameClosesTheBox;
   end;
@@ -1317,6 +1318,29 @@ begin
   AssertEquals('and nothing is applied', Edited,
     FForm.Controller.Document.Text);
   AssertNull('nor previewed',
+    FindOwnedComponent(FForm, 'RefactorPreviewWin'));
+end;
+
+procedure TMainFormOverlaysTests.ARefusedApplyReportsAndClosesThePreview;
+var
+  Edited: UnicodeString;
+begin
+  OpenRefactorPreview;
+  AssertNotNull('the preview is open',
+    FindOwnedComponent(FForm, 'RefactorPreviewWin'));
+  Edited := UnicodeString('unit renamed;'#10 + RenameSourceLine +
+    ' '#10'end.'#10);
+  FForm.Controller.Document.ReplaceText(Edited);
+  FDialogs.Messages.Clear;
+  (Child('ApplyRenameButton') as TTySpeedButton).Click;
+  AssertEquals('the refusal is reported once', 1, FDialogs.Messages.Count);
+  AssertEquals('with the reason of the commit',
+    'The file changed since the edit was computed: ' +
+    FForm.Controller.Document.Path, FDialogs.Messages[0]);
+  AssertFalse('the rename is cancelled', FForm.Controller.PendingRenameValid);
+  AssertEquals('nothing is applied', Edited, FForm.Controller.Document.Text);
+  FForm.Poll;
+  AssertNull('the window goes on the poll tick',
     FindOwnedComponent(FForm, 'RefactorPreviewWin'));
 end;
 
