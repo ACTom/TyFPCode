@@ -141,6 +141,30 @@ TyFPCode and is never requested here. Reference: product spec 24.6.
   startup project carries the `play` icon.
 - Status: `requested`.
 
+## R11: a popover that spares a click on the control that toggles it
+
+- Spec: 24.9 (Command Center). Design: "Title bar", the Command Center box is a button that opens the
+  Command Center overlay; "Overlays", the quick pick drops from it.
+- `CloseOnClickOutside` hides the popover from its window's `OnDeactivate` (`TTyPopoverWindow.DoDeactivate`,
+  `source/tyControls.Popover.pas` lines 1149-1154 at `34903c0b`). A click on the button that toggles the
+  popover is also a click outside: the popover's window loses focus before the button sees the press, so
+  when the button's `OnClick` runs, `Showing` is already `False` and the toggle shows the popover again.
+  - Steps: a `TTyPopover` with `CloseOnClickOutside = True`, shown below a button whose `OnClick` is
+    `if Popover.Showing then Popover.Hide else Popover.ShowAt(<the button's screen rect>)`; click the button,
+    then click it again while the popover shows.
+  - Expected: the second click closes it and it stays closed, as VS Code's title-bar Command Center does.
+  - Actual: the popover closes on the deactivation and the same click opens it again. Reproduced in
+    TyFPCode's test runner with the sequence the window goes through: the popover's window gets
+    `CM_DEACTIVATE` (what LCL sends a form when focus moves to another form), then the button gets
+    `WM_LBUTTONDOWN` and `WM_LBUTTONUP`. With TyFPCode's workaround removed the quick pick is open again
+    afterwards (`AClickOnTheTitleBoxThatClosesItDoesNotReopenIt`). Not reproduced with a physical mouse.
+- Wanted: a way to say which controls' clicks are not outside (by default `Target`), or the reason for the
+  last hide (click outside, Escape, `Hide`) passed to `OnHide`, so a toggle can tell that the popover
+  closed on the very press it is handling.
+- Until then: TyFPCode's `OnHide` notes that the popover closed itself, a press on the title box that
+  begins before the next poll tick takes the note, and that press's click does nothing.
+- Status: `requested`.
+
 ## Compiler defect met in TyControls
 
 `source/tyControls.AdvanceChart.MarkerView.pas(3114,10)` at revision `34903c0b` raises
