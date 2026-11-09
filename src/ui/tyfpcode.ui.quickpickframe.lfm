@@ -1,0 +1,35 @@
+object TyQuickPickFrame: TTyQuickPickFrame
+  Left = 0
+  Height = 302
+  Top = 0
+  Width = 600
+  ClientHeight = 302
+  ClientWidth = 600
+  TabOrder = 0
+  object QueryEdit: TTyEdit
+    Left = 0
+    Height = 28
+    Top = 0
+    Width = 600
+    Align = alTop
+    TabOrder = 0
+  end
+  object ResultsList: TTyListView
+    Left = 0
+    Height = 270
+    Top = 32
+    Width = 600
+    Align = alClient
+    BorderSpacing.Top = 4
+    RowHeight = 22
+    TabStop = False
+    Header.Columns = <
+      item
+        Width = 360
+      end
+      item
+        Width = 240
+      end>
+    TabOrder = 1
+  end
+end

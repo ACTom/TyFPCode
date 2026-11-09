@@ -6,29 +6,20 @@ interface
 
 uses
   Classes, SysUtils,
-  tyfpcode.app.keybindings;
-
-type
-  ITyKeybindingSurface = interface
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
-  end;
-
-  TTyKeybindingView = class
-  private
-    FSurface: ITyKeybindingSurface;
-  public
-    constructor Create(const ASurface: ITyKeybindingSurface);
-    destructor Destroy; override;
-    procedure Render(const ARegistry: TTyKeybindingRegistry;
-      const ACommandIds: array of string);
-  end;
+  tyfpcode.app.keybindings, tyfpcode.app.quickpick;
 
 function KeybindingCommandRow(const ACommandId: string;
   const ABinding: TTyKeybinding; AHasBinding: Boolean): string;
 function KeybindingConflictRow(const AConflict: TTyConflict): string;
+function KeybindingPickItems(ARegistry: TTyKeybindingRegistry;
+  const ACommandIds: array of string): TTyPickItems;
 
 implementation
+
+const
+  KeybindingIcon = 'keyboard';
+  KeybindingConflictIcon = 'triangle-alert';
+  KeybindingConflictIdPrefix = 'conflict:';
 
 function BindingChord(const ABinding: TTyKeybinding;
   AHasBinding: Boolean): string;
@@ -51,37 +42,42 @@ begin
     ' shadows ' + AConflict.LoserId;
 end;
 
-constructor TTyKeybindingView.Create(const ASurface: ITyKeybindingSurface);
-begin
-  inherited Create;
-  FSurface := ASurface;
-end;
-
-destructor TTyKeybindingView.Destroy;
-begin
-  FSurface := nil;
-  inherited Destroy;
-end;
-
-procedure TTyKeybindingView.Render(const ARegistry: TTyKeybindingRegistry;
-  const ACommandIds: array of string);
+function KeybindingPickItems(ARegistry: TTyKeybindingRegistry;
+  const ACommandIds: array of string): TTyPickItems;
 var
   Binding: TTyKeybinding;
   Conflicts: TTyConflicts;
   HasBinding: Boolean;
-  I: Integer;
+  Index: Integer;
+  Row: Integer;
 begin
-  FSurface.ClearChoices;
-  for I := 0 to High(ACommandIds) do
-  begin
-    HasBinding := ARegistry.TryEffectiveBinding(ACommandIds[I], '', '',
-      Binding);
-    FSurface.AppendChoice(KeybindingCommandRow(ACommandIds[I], Binding,
-      HasBinding));
-  end;
   Conflicts := ARegistry.ListConflicts;
-  for I := 0 to High(Conflicts) do
-    FSurface.AppendChoice(KeybindingConflictRow(Conflicts[I]));
+  Result := nil;
+  SetLength(Result, Length(ACommandIds) + Length(Conflicts));
+  Row := 0;
+  for Index := 0 to High(ACommandIds) do
+  begin
+    HasBinding := ARegistry.TryEffectiveBinding(ACommandIds[Index], '', '',
+      Binding);
+    Result[Row] := Default(TTyPickItem);
+    Result[Row].Id := ACommandIds[Index];
+    Result[Row].Title := KeybindingCommandRow(ACommandIds[Index], Binding,
+      HasBinding);
+    Result[Row].Icon := KeybindingIcon;
+    Result[Row].Enabled := True;
+    Result[Row].Tag := Index;
+    Inc(Row);
+  end;
+  for Index := 0 to High(Conflicts) do
+  begin
+    Result[Row] := Default(TTyPickItem);
+    Result[Row].Id := KeybindingConflictIdPrefix + Conflicts[Index].Chord;
+    Result[Row].Title := KeybindingConflictRow(Conflicts[Index]);
+    Result[Row].Icon := KeybindingConflictIcon;
+    Result[Row].Enabled := True;
+    Result[Row].Tag := Index;
+    Inc(Row);
+  end;
 end;
 
 end.

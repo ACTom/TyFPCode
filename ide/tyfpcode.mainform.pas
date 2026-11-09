@@ -45,6 +45,7 @@ uses
   tyfpcode.app.breadcrumb,
   tyfpcode.ui.helpview, tyControls.ListView, tyfpcode.core.listsurface,
   tyfpcode.ui.listsurface, tyfpcode.ui.completionview,
+  tyControls.Popover, tyfpcode.app.quickpick, tyfpcode.ui.quickpickframe,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
   tyfpcode.ui.problemsframe, tyfpcode.ui.problemsview, tyfpcode.core.treesurface,
   tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
@@ -61,7 +62,7 @@ uses
   tyfpcode.build.diagnostics,
   tyfpcode.ui.splitview, tyfpcode.ui.reconcileview,
   tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalview,
-  tyfpcode.ui.commandcenter, tyfpcode.ui.operations,
+  tyfpcode.ui.operations,
   tyfpcode.ui.notifications, tyfpcode.ui.keybindings,
   tyfpcode.test.debuglink;
 
@@ -327,16 +328,16 @@ type
     FToolchains: ITyToolchainSource;
     FCenterRegistry: TTyCommandRegistry;
     FCenterEngine: TTyCommandCenter;
-    FCenterView: TTyCommandCenterView;
-    FCenterHost: TTyPanel;
-    FCenterEdit: TTyEdit;
-    FCenterList: TTyListBox;
     FCenterItems: TTyCenterItems;
+    FQuickPick: TTyPopover;
+    FQuickPickFrame: TTyQuickPickFrame;
+    FQuickPickList: TTyQuickPickList;
+    FQuickPickItems: TTyPickItems;
+    FQuickPickInvokeWanted: Boolean;
+    FQuickPickCloseWanted: Boolean;
+    FQuickPickClosing: Boolean;
+    FQuickPickTitleDismissTick: QWord;
     FOperations: TTyOperationCenter;
-    FOperationView: TTyOperationView;
-    FOperationsHost: TTyPanel;
-    FOperationsList: TTyListBox;
-    FOperationsShown: TTyOperations;
     FNotifications: TTyNotificationCenter;
     FNotificationView: TTyNotificationView;
     FNotificationProducer: TTyNotificationProducer;
@@ -348,11 +349,7 @@ type
     FToasts: TTyToastCenter;
     FToastCards: TList;
     FClosedToasts: TList;
-    FCenterHadFocus: Boolean;
     FKeybindings: TTyKeybindingRegistry;
-    FKeybindingView: TTyKeybindingView;
-    FKeybindingsHost: TTyPanel;
-    FKeybindingsList: TTyListBox;
     FLeftBar: TTyToolWindowBar;
     FRightBar: TTyToolWindowBar;
     FEditorHost: TTyPanel;
@@ -658,11 +655,20 @@ type
     procedure ReleaseSplitHosts;
     procedure RegisterCenterCommands;
     procedure SyncCenterEnablement;
-    procedure RenderCenter(const AQuery: string);
+    procedure QueryCenter(const AQuery: string);
     procedure RenderOperations;
-    procedure HandleOperationsInvoke(Sender: TObject);
-    procedure HandleOperationsKey(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
+    procedure RenderQuickPick;
+    function QuickPickSourceItems(AList: TTyQuickPickList): TTyPickItems;
+    procedure InvokeQuickPickSelection;
+    procedure RunCenterCommand(const AId: string);
+    procedure RunCenterItem(const AChosen: TTyCenterItem);
+    procedure RunPendingQuickPick;
+    procedure NoteQuickPickDismissedOverTitleBox;
+    procedure HandleQuickPickQueryChange(Sender: TObject);
+    procedure HandleQuickPickInvokeRequest(Sender: TObject);
+    procedure HandleQuickPickCloseRequest(Sender: TObject);
+    procedure HandleQuickPickShow(Sender: TObject);
+    procedure HandleQuickPickHide(Sender: TObject);
     procedure RenderNotifications;
     procedure HandleNotificationsInvoke(Sender: TObject);
     function OperationContextText: string;
@@ -674,14 +680,8 @@ type
       Shift: TShiftState);
     procedure RegisterKeybindingDefaults;
     procedure ShippedCommandIds(out ACommandIds: TTyShippedCommands);
-    procedure HandleCenterEditChange(Sender: TObject);
-    procedure HandleCenterInvoke(Sender: TObject);
     procedure HandleToastClosed(Sender: TObject);
-    procedure HandleCenterEnter(Sender: TObject);
     procedure RefreshToasts;
-    procedure RefreshCommandCenterFocus;
-    procedure HandleCenterKey(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
   protected
     function CreateTerminalProvider: ITyTerminalProvider; virtual;
   public
@@ -694,11 +694,16 @@ type
     procedure ToggleRightBar;
     procedure FilterCommandCenter(const AQuery: string);
     procedure OpenOperations;
-    procedure CloseOperations;
     function CompletionRowsForTest: TStringArray;
     function CompletionSelectedForTest: Integer;
+    procedure OpenQuickPick(AList: TTyQuickPickList);
+    procedure CloseQuickPick;
+    function QuickPickShowing: Boolean;
+    function QuickPickTitlesForTest: TStringArray;
+    function QuickPickDetailsForTest: TStringArray;
+    function QuickPickSelectedForTest: Integer;
+    procedure InvokeQuickPickItemForTest(const AId: string);
     procedure StartOperationForTest(const AKind, ATitle, AContext: string);
-    procedure InvokeOperationsForTest;
     property Operations: TTyOperationCenter read FOperations;
     procedure OpenNotifications;
     procedure CloseNotifications;
@@ -804,14 +809,8 @@ type
     procedure NoteControllerTransition(APrevious, ACurrent: TAppOperationState;
       ABuildSucceeded: Boolean; AExitCode: Integer; AStopped: Boolean);
     procedure OpenKeybindings;
-    procedure CloseKeybindings;
-    procedure RenderKeybindings;
-    procedure HandleKeybindingsInvoke(Sender: TObject);
-    procedure HandleKeybindingsKey(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
     procedure RegisterKeybindingForTest(const ACommandId, AChord, AWhen,
       APlatform: string; APriority: Integer; const ASource: string);
-    procedure InvokeKeybindingsForTest;
     property Keybindings: TTyKeybindingRegistry read FKeybindings;
     procedure NoteSourceSnapshot(const ASnapshot: TTyRepositorySnapshot);
     function OpenDocument: Boolean; overload;
@@ -957,6 +956,7 @@ const
   CompletionListHeight = 200;
   CompletionCaretGap = 18;
   CompletionPageRows = 8;
+  QuickPickTitleClickMs = 500;
 
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
@@ -992,24 +992,6 @@ begin
 end;
 
 type
-  TTyListBoxCenterSurface = class(TInterfacedObject, ITyCommandCenterSurface)
-  private
-    FList: TTyListBox;
-  public
-    constructor Create(AList: TTyListBox);
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
-  end;
-
-  TTyListBoxOperationSurface = class(TInterfacedObject, ITyOperationSurface)
-  private
-    FList: TTyListBox;
-  public
-    constructor Create(AList: TTyListBox);
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
-  end;
-
   TTyListBoxNotificationSurface = class(TInterfacedObject,
     ITyNotificationSurface)
   private
@@ -1019,48 +1001,6 @@ type
     procedure ClearChoices;
     procedure AppendChoice(const AText: string);
   end;
-
-  TTyListBoxKeybindingSurface = class(TInterfacedObject,
-    ITyKeybindingSurface)
-  private
-    FList: TTyListBox;
-  public
-    constructor Create(AList: TTyListBox);
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
-  end;
-
-constructor TTyListBoxCenterSurface.Create(AList: TTyListBox);
-begin
-  inherited Create;
-  FList := AList;
-end;
-
-procedure TTyListBoxCenterSurface.ClearChoices;
-begin
-  FList.Items.Clear;
-end;
-
-procedure TTyListBoxCenterSurface.AppendChoice(const AText: string);
-begin
-  FList.Items.Add(AText);
-end;
-
-constructor TTyListBoxOperationSurface.Create(AList: TTyListBox);
-begin
-  inherited Create;
-  FList := AList;
-end;
-
-procedure TTyListBoxOperationSurface.ClearChoices;
-begin
-  FList.Items.Clear;
-end;
-
-procedure TTyListBoxOperationSurface.AppendChoice(const AText: string);
-begin
-  FList.Items.Add(AText);
-end;
 
 constructor TTyListBoxNotificationSurface.Create(AList: TTyListBox);
 begin
@@ -1074,22 +1014,6 @@ begin
 end;
 
 procedure TTyListBoxNotificationSurface.AppendChoice(const AText: string);
-begin
-  FList.Items.Add(AText);
-end;
-
-constructor TTyListBoxKeybindingSurface.Create(AList: TTyListBox);
-begin
-  inherited Create;
-  FList := AList;
-end;
-
-procedure TTyListBoxKeybindingSurface.ClearChoices;
-begin
-  FList.Items.Clear;
-end;
-
-procedure TTyListBoxKeybindingSurface.AppendChoice(const AText: string);
 begin
   FList.Items.Add(AText);
 end;
@@ -1356,6 +1280,11 @@ var
 begin
   if Assigned(FPollTimer) then
     FPollTimer.Enabled := False;
+  if Assigned(FQuickPick) then
+  begin
+    FQuickPick.OnHide := nil;
+    FQuickPick.Hide;
+  end;
   DropHighlighters;
   if Assigned(FSession) and Assigned(FController) then
   begin
@@ -1432,10 +1361,6 @@ begin
   FTestDebugLink := nil;
   FDesignView.Free;
   FDesignView := nil;
-  FCenterView.Free;
-  FCenterView := nil;
-  FOperationView.Free;
-  FOperationView := nil;
   FOperations.Free;
   FOperations := nil;
   FNotificationView.Free;
@@ -1450,8 +1375,6 @@ begin
   FToasts := nil;
   FNotifications.Free;
   FNotifications := nil;
-  FKeybindingView.Free;
-  FKeybindingView := nil;
   FKeybindings.Free;
   FKeybindings := nil;
   FCenterEngine.Free;
@@ -1654,10 +1577,15 @@ begin
 end;
 
 procedure TMainForm.CommandCenterButtonClick(Sender: TObject);
+var
+  ThisClickClosedIt: Boolean;
 begin
-  if FCenterHost.Visible then
-    CloseCommandCenter
-  else
+  ThisClickClosedIt := (FQuickPickTitleDismissTick <> 0) and
+    (GetTickCount64 - FQuickPickTitleDismissTick <= QuickPickTitleClickMs);
+  FQuickPickTitleDismissTick := 0;
+  if QuickPickShowing then
+    CloseQuickPick
+  else if not ThisClickClosedIt then
     OpenCommandCenter;
 end;
 
@@ -2611,59 +2539,28 @@ begin
   FCompletionSurfaceRef := FCompletionSurface;
   FCompletionView := TTyCompletionView.Create(FCompletionSurfaceRef);
 
-  FCenterHost := TTyPanel.Create(Self);
-  FCenterHost.Name := 'CommandCenterHost';
-  FCenterHost.Caption := '';
-  FCenterHost.Parent := FCodeHost;
-  FCenterHost.Align := alNone;
-  FCenterHost.Width := 420;
-  FCenterHost.Height := 280;
-  FCenterHost.Visible := False;
-
-  FCenterEdit := TTyEdit.Create(Self);
-  FCenterEdit.Name := 'CommandCenterEdit';
-  FCenterEdit.Caption := '';
-  FCenterEdit.Parent := FCenterHost;
-  FCenterEdit.Align := alTop;
-  FCenterEdit.OnChange := @HandleCenterEditChange;
-  FCenterEdit.OnKeyDown := @HandleCenterKey;
-  FCenterEdit.OnEnter := @HandleCenterEnter;
-
-  FCenterList := TTyListBox.Create(Self);
-  FCenterList.Name := 'CommandCenterList';
-  FCenterList.Caption := '';
-  FCenterList.Parent := FCenterHost;
-  FCenterList.Align := alClient;
-  FCenterList.OnDblClick := @HandleCenterInvoke;
-  FCenterList.OnKeyDown := @HandleCenterKey;
-  FCenterList.OnEnter := @HandleCenterEnter;
+  FQuickPickFrame := TTyQuickPickFrame.Create(Self);
+  FQuickPickFrame.Name := 'QuickPickFrame';
+  FQuickPickFrame.Visible := False;
+  FQuickPickFrame.Parent := Surface;
+  FQuickPickFrame.OnQueryChange := @HandleQuickPickQueryChange;
+  FQuickPickFrame.OnInvokeRequest := @HandleQuickPickInvokeRequest;
+  FQuickPickFrame.OnCloseRequest := @HandleQuickPickCloseRequest;
+  FQuickPick := TTyPopover.Create(Self);
+  FQuickPick.Name := 'QuickPickPopover';
+  FQuickPick.ShowArrow := False;
+  FQuickPick.AnimationsEnabled := False;
+  FQuickPick.CloseOnEscape := True;
+  FQuickPick.CloseOnClickOutside := True;
+  FQuickPick.Content := FQuickPickFrame;
+  FQuickPick.OnShow := @HandleQuickPickShow;
+  FQuickPick.OnHide := @HandleQuickPickHide;
 
   FCenterRegistry := TTyCommandRegistry.Create;
   FCenterEngine := TTyCommandCenter.Create(FCenterRegistry);
-  FCenterView := TTyCommandCenterView.Create(
-    TTyListBoxCenterSurface.Create(FCenterList));
   RegisterCenterCommands;
 
-  FOperationsHost := TTyPanel.Create(Self);
-  FOperationsHost.Name := 'OperationsHost';
-  FOperationsHost.Caption := '';
-  FOperationsHost.Parent := FCodeHost;
-  FOperationsHost.Align := alNone;
-  FOperationsHost.Width := 420;
-  FOperationsHost.Height := 280;
-  FOperationsHost.Visible := False;
-
-  FOperationsList := TTyListBox.Create(Self);
-  FOperationsList.Name := 'OperationsList';
-  FOperationsList.Caption := '';
-  FOperationsList.Parent := FOperationsHost;
-  FOperationsList.Align := alClient;
-  FOperationsList.OnDblClick := @HandleOperationsInvoke;
-  FOperationsList.OnKeyDown := @HandleOperationsKey;
-
   FOperations := TTyOperationCenter.Create;
-  FOperationView := TTyOperationView.Create(
-    TTyListBoxOperationSurface.Create(FOperationsList));
 
   FNotificationsHost := TTyPanel.Create(Self);
   FNotificationsHost.Name := 'NotificationsHost';
@@ -2693,26 +2590,7 @@ begin
   FToastCards := TList.Create;
   FClosedToasts := TList.Create;
 
-  FKeybindingsHost := TTyPanel.Create(Self);
-  FKeybindingsHost.Name := 'KeybindingsHost';
-  FKeybindingsHost.Caption := '';
-  FKeybindingsHost.Parent := FCodeHost;
-  FKeybindingsHost.Align := alNone;
-  FKeybindingsHost.Width := 420;
-  FKeybindingsHost.Height := 280;
-  FKeybindingsHost.Visible := False;
-
-  FKeybindingsList := TTyListBox.Create(Self);
-  FKeybindingsList.Name := 'KeybindingsList';
-  FKeybindingsList.Caption := '';
-  FKeybindingsList.Parent := FKeybindingsHost;
-  FKeybindingsList.Align := alClient;
-  FKeybindingsList.OnDblClick := @HandleKeybindingsInvoke;
-  FKeybindingsList.OnKeyDown := @HandleKeybindingsKey;
-
   FKeybindings := TTyKeybindingRegistry.Create;
-  FKeybindingView := TTyKeybindingView.Create(
-    TTyListBoxKeybindingSurface.Create(FKeybindingsList));
   RegisterKeybindingDefaults;
 
   KeyPreview := True;
@@ -3471,7 +3349,7 @@ begin
   FCenterRegistry.SetEnabled('workbench.terminal', True, '');
 end;
 
-procedure TMainForm.RenderCenter(const AQuery: string);
+procedure TMainForm.QueryCenter(const AQuery: string);
 var
   ApiEntries: TTyCenterCatalogEntries;
   ApiNodes: TTyApiNodes;
@@ -3720,45 +3598,211 @@ begin
     WorkspaceFiles, Symbols, GraphProjects, GraphPackages, CatalogTemplates,
     ApiEntries, DesignerForms, DesignerComponents, LayoutPages, TestRuns,
     HelpDocuments, SettingEntries, WorkspaceSymbols);
-  FCenterView.Render(FCenterItems);
-  if FCenterList.Items.Count > 0 then
-    FCenterList.ItemIndex := 0;
 end;
 
 procedure TMainForm.OpenCommandCenter;
 begin
-  SyncCenterEnablement;
-  FCenterEdit.Text := '';
-  RenderCenter('');
-  FCenterHadFocus := False;
-  FCenterHost.Visible := True;
-  FCenterHost.BringToFront;
-  if FCenterEdit.CanSetFocus then
-    FCenterEdit.SetFocus;
+  OpenQuickPick(qplCommands);
 end;
 
 procedure TMainForm.CloseCommandCenter;
 begin
-  FCenterHadFocus := False;
-  FCenterHost.Visible := False;
+  CloseQuickPick;
 end;
 
-procedure TMainForm.HandleCenterEnter(Sender: TObject);
-begin
-  FCenterHadFocus := True;
-end;
-
-procedure TMainForm.RefreshCommandCenterFocus;
+function TMainForm.QuickPickSourceItems(
+  AList: TTyQuickPickList): TTyPickItems;
 var
-  Holder: TWinControl;
+  CommandIds: TTyShippedCommands;
 begin
-  if not FCenterHost.Visible or not FCenterHadFocus then
+  Result := nil;
+  case AList of
+    qplQuickOpen:
+      begin
+        QueryCenter('');
+        Result := QuickOpenPickItems(FCenterItems);
+      end;
+    qplOperations:
+      Result := OperationPickItems(FOperations);
+    qplKeybindings:
+      begin
+        ShippedCommandIds(CommandIds);
+        Result := KeybindingPickItems(FKeybindings, CommandIds);
+      end;
+  end;
+end;
+
+procedure TMainForm.OpenQuickPick(AList: TTyQuickPickList);
+var
+  Anchor: TPoint;
+begin
+  FQuickPickInvokeWanted := False;
+  FQuickPickCloseWanted := False;
+  FQuickPickList := AList;
+  FQuickPickFrame.Prepare(AList);
+  FQuickPickItems := QuickPickSourceItems(AList);
+  RenderQuickPick;
+  Anchor := CommandCenterButton.ClientToScreen(Point(0, 0));
+  FQuickPick.ShowAt(Rect(Anchor.X, Anchor.Y,
+    Anchor.X + CommandCenterButton.Width,
+    Anchor.Y + CommandCenterButton.Height));
+end;
+
+procedure TMainForm.CloseQuickPick;
+begin
+  FQuickPickInvokeWanted := False;
+  FQuickPickCloseWanted := False;
+  FQuickPickClosing := True;
+  try
+    FQuickPick.Hide;
+  finally
+    FQuickPickClosing := False;
+  end;
+end;
+
+function TMainForm.QuickPickShowing: Boolean;
+begin
+  Result := Assigned(FQuickPick) and FQuickPick.Showing;
+end;
+
+procedure TMainForm.RenderQuickPick;
+begin
+  if FQuickPickList = qplCommands then
+  begin
+    SyncCenterEnablement;
+    QueryCenter(FQuickPickFrame.QueryEdit.Text);
+    FQuickPickFrame.View.Render(CenterPickItems(FCenterItems));
+  end
+  else
+    FQuickPickFrame.View.Render(FilterPickItems(FQuickPickItems,
+      FQuickPickFrame.QueryEdit.Text));
+end;
+
+procedure TMainForm.HandleQuickPickQueryChange(Sender: TObject);
+begin
+  RenderQuickPick;
+end;
+
+procedure TMainForm.HandleQuickPickInvokeRequest(Sender: TObject);
+begin
+  FQuickPickInvokeWanted := True;
+end;
+
+procedure TMainForm.HandleQuickPickCloseRequest(Sender: TObject);
+begin
+  FQuickPickCloseWanted := True;
+end;
+
+procedure TMainForm.HandleQuickPickShow(Sender: TObject);
+begin
+  if FQuickPickFrame.QueryEdit.CanSetFocus then
+    FQuickPickFrame.QueryEdit.SetFocus;
+end;
+
+procedure TMainForm.NoteQuickPickDismissedOverTitleBox;
+var
+  MousePoint: TPoint;
+begin
+  FQuickPickTitleDismissTick := 0;
+  if FQuickPickClosing then
     Exit;
-  Holder := Screen.ActiveControl;
-  if Assigned(Holder) and ((Holder = FCenterHost) or
-    FCenterHost.ContainsControl(Holder)) then
+  MousePoint := CommandCenterButton.ScreenToClient(Mouse.CursorPos);
+  if PtInRect(CommandCenterButton.ClientRect, MousePoint) then
+    FQuickPickTitleDismissTick := GetTickCount64;
+end;
+
+procedure TMainForm.HandleQuickPickHide(Sender: TObject);
+begin
+  FQuickPickInvokeWanted := False;
+  FQuickPickCloseWanted := False;
+  NoteQuickPickDismissedOverTitleBox;
+  if FCodeEditor.CanFocus then
+    ActiveControl := FCodeEditor;
+end;
+
+procedure TMainForm.RunPendingQuickPick;
+begin
+  if FQuickPickCloseWanted then
+    CloseQuickPick
+  else if FQuickPickInvokeWanted then
+  begin
+    FQuickPickInvokeWanted := False;
+    InvokeQuickPickSelection;
+  end;
+end;
+
+procedure TMainForm.InvokeQuickPickSelection;
+var
+  Center: TTyCenterItem;
+  Chosen: TTyPickItem;
+begin
+  if not QuickPickShowing then
     Exit;
-  CloseCommandCenter;
+  if not FQuickPickFrame.View.TrySelected(Chosen) then
+    Exit;
+  if not Chosen.Enabled then
+    Exit;
+  case FQuickPickList of
+    qplCommands, qplQuickOpen:
+      begin
+        if (Chosen.Tag < 0) or (Chosen.Tag > High(FCenterItems)) then
+          Exit;
+        Center := FCenterItems[Chosen.Tag];
+        CloseQuickPick;
+        RunCenterItem(Center);
+      end;
+    qplOperations:
+      begin
+        CloseQuickPick;
+        FOperations.RequestCancel(Chosen.Id);
+      end;
+  else
+    CloseQuickPick;
+  end;
+end;
+
+function TMainForm.QuickPickTitlesForTest: TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  if not QuickPickShowing then
+    Exit;
+  SetLength(Result, FQuickPickFrame.ResultsList.Items.Count);
+  for Index := 0 to FQuickPickFrame.ResultsList.Items.Count - 1 do
+    Result[Index] := FQuickPickFrame.ResultsList.Items[Index].Caption;
+end;
+
+function TMainForm.QuickPickDetailsForTest: TStringArray;
+var
+  Index: Integer;
+  Item: TTyListItem;
+begin
+  Result := nil;
+  if not QuickPickShowing then
+    Exit;
+  SetLength(Result, FQuickPickFrame.ResultsList.Items.Count);
+  for Index := 0 to FQuickPickFrame.ResultsList.Items.Count - 1 do
+  begin
+    Item := FQuickPickFrame.ResultsList.Items[Index];
+    Result[Index] := '';
+    if Item.SubItems.Count > 0 then
+      Result[Index] := Item.SubItems[0];
+  end;
+end;
+
+function TMainForm.QuickPickSelectedForTest: Integer;
+begin
+  Result := FQuickPickFrame.Surface.SelectedRow;
+end;
+
+procedure TMainForm.InvokeQuickPickItemForTest(const AId: string);
+begin
+  if not QuickPickShowing then
+    raise Exception.Create('The quick pick is not showing.');
+  if not FQuickPickFrame.View.TrySelectId(AId) then
+    raise Exception.CreateFmt('No quick pick item has the id %s.', [AId]);
+  InvokeQuickPickSelection;
 end;
 
 procedure TMainForm.HandleToastClosed(Sender: TObject);
@@ -3793,81 +3837,41 @@ begin
 end;
 
 procedure TMainForm.FilterCommandCenter(const AQuery: string);
+var
+  Opened: Boolean;
 begin
-  SyncCenterEnablement;
-  RenderCenter(AQuery);
-  if not FCenterHost.Visible then
-  begin
-    FCenterHost.Visible := True;
-    FCenterHost.BringToFront;
-  end;
-end;
-
-procedure TMainForm.HandleCenterEditChange(Sender: TObject);
-begin
-  RenderCenter(FCenterEdit.Text);
+  Opened := not QuickPickShowing or (FQuickPickList <> qplCommands);
+  if Opened then
+    OpenQuickPick(qplCommands);
+  if FQuickPickFrame.QueryEdit.Text <> AQuery then
+    FQuickPickFrame.QueryEdit.Text := AQuery
+  else if not Opened then
+    RenderQuickPick;
 end;
 
 procedure TMainForm.RenderOperations;
+var
+  Chosen: TTyPickItem;
+  HadChoice: Boolean;
 begin
-  FOperationsShown := FOperations.ListOperations;
-  FOperationView.Render(FOperations);
-  if FOperationsList.Items.Count > 0 then
-    FOperationsList.ItemIndex := 0;
+  if not QuickPickShowing or (FQuickPickList <> qplOperations) then
+    Exit;
+  HadChoice := FQuickPickFrame.View.TrySelected(Chosen);
+  FQuickPickItems := OperationPickItems(FOperations);
+  RenderQuickPick;
+  if HadChoice then
+    FQuickPickFrame.View.TrySelectId(Chosen.Id);
 end;
 
 procedure TMainForm.OpenOperations;
 begin
-  RenderOperations;
-  FOperationsHost.Visible := True;
-  FOperationsHost.BringToFront;
-end;
-
-procedure TMainForm.CloseOperations;
-begin
-  FOperationsHost.Visible := False;
+  OpenQuickPick(qplOperations);
 end;
 
 procedure TMainForm.StartOperationForTest(const AKind, ATitle,
   AContext: string);
 begin
   FOperations.StartOperation(AKind, ATitle, AContext);
-end;
-
-procedure TMainForm.InvokeOperationsForTest;
-begin
-  HandleOperationsInvoke(Self);
-end;
-
-procedure TMainForm.HandleOperationsInvoke(Sender: TObject);
-var
-  Chosen: TTyOperation;
-begin
-  if not FOperationsHost.Visible then
-    Exit;
-  if (FOperationsList.ItemIndex < 0) or
-    (FOperationsList.ItemIndex > High(FOperationsShown)) then
-    Exit;
-  Chosen := FOperationsShown[FOperationsList.ItemIndex];
-  FOperations.RequestCancel(Chosen.Id);
-  CloseOperations;
-end;
-
-procedure TMainForm.HandleOperationsKey(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
-begin
-  if not FOperationsHost.Visible then
-    Exit;
-  if Key = VK_ESCAPE then
-  begin
-    Key := 0;
-    CloseOperations;
-  end
-  else if Key = VK_RETURN then
-  begin
-    Key := 0;
-    HandleOperationsInvoke(Self);
-  end;
 end;
 
 procedure TMainForm.RenderNotifications;
@@ -4375,26 +4379,9 @@ begin
   ACommandIds[11] := 'workbench.terminal';
 end;
 
-procedure TMainForm.RenderKeybindings;
-var
-  CommandIds: TTyShippedCommands;
-begin
-  ShippedCommandIds(CommandIds);
-  FKeybindingView.Render(FKeybindings, CommandIds);
-  if FKeybindingsList.Items.Count > 0 then
-    FKeybindingsList.ItemIndex := 0;
-end;
-
 procedure TMainForm.OpenKeybindings;
 begin
-  RenderKeybindings;
-  FKeybindingsHost.Visible := True;
-  FKeybindingsHost.BringToFront;
-end;
-
-procedure TMainForm.CloseKeybindings;
-begin
-  FKeybindingsHost.Visible := False;
+  OpenQuickPick(qplKeybindings);
 end;
 
 procedure TMainForm.RegisterKeybindingForTest(const ACommandId, AChord,
@@ -4404,163 +4391,68 @@ begin
     APriority, ASource);
 end;
 
-procedure TMainForm.InvokeKeybindingsForTest;
+procedure TMainForm.RunCenterCommand(const AId: string);
 begin
-  HandleKeybindingsInvoke(Self);
+  if AId = 'workbench.open' then
+    HandleOpenClick(Self)
+  else if AId = 'workbench.save' then
+    HandleSaveClick(Self)
+  else if AId = 'workbench.build' then
+    HandleBuildClick(Self)
+  else if AId = 'workbench.run' then
+    HandleRunClick(Self)
+  else if AId = 'workbench.stop' then
+    HandleStopClick(Self)
+  else if AId = 'workbench.startcenter' then
+    HandleStartCenterClick(Self)
+  else if AId = 'workbench.bindtoolchain' then
+    HandleBindToolchainClick(Self)
+  else if AId = 'workbench.find' then
+    HandleFindClick(Self)
+  else if AId = 'workbench.complete' then
+    HandleCompleteClick(Self)
+  else if AId = 'workbench.definition' then
+    HandleDefinitionClick(Self)
+  else if AId = 'workbench.references' then
+    HandleReferencesClick(Self)
+  else if AId = 'workbench.terminal' then
+    HandleTerminalClick(Self);
 end;
 
-procedure TMainForm.HandleKeybindingsInvoke(Sender: TObject);
-begin
-  if not FKeybindingsHost.Visible then
-    Exit;
-  RenderKeybindings;
-  CloseKeybindings;
-end;
-
-procedure TMainForm.HandleKeybindingsKey(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
-begin
-  if not FKeybindingsHost.Visible then
-    Exit;
-  if Key = VK_ESCAPE then
-  begin
-    Key := 0;
-    CloseKeybindings;
-  end
-  else if Key = VK_RETURN then
-  begin
-    Key := 0;
-    HandleKeybindingsInvoke(Self);
-  end;
-end;
-
-procedure TMainForm.HandleCenterInvoke(Sender: TObject);
+procedure TMainForm.RunCenterItem(const AChosen: TTyCenterItem);
 var
-  Chosen: TTyCenterItem;
   DesignerNode: TTyDesignerStructureNode;
   ExplorerError: string;
   TemplateError: string;
 begin
-  if not FCenterHost.Visible then
-    Exit;
-  if (FCenterList.ItemIndex < 0) or
-    (FCenterList.ItemIndex > High(FCenterItems)) then
-    Exit;
-  Chosen := FCenterItems[FCenterList.ItemIndex];
-  if not Chosen.Enabled then
-    Exit;
-  if Chosen.Kind = cikDocumentSymbol then
-  begin
-    OpenDocument(Chosen.Id);
-    FController.NavigateTo(Chosen.Line, Chosen.Column);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if (Chosen.Kind = cikProject) or (Chosen.Kind = cikPackage) then
-  begin
-    OpenDocument(Chosen.Id);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikTemplate then
-  begin
-    FController.SelectTemplate(Chosen.Id, TemplateError);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikApiMember then
-  begin
-    FController.OpenExplorerMember(Chosen.Id, ExplorerError);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikWorkspaceSymbol then
-  begin
-    FController.OpenExplorerMember(Chosen.Title, ExplorerError);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if (Chosen.Kind = cikForm) or (Chosen.Kind = cikComponent) then
-  begin
-    if Assigned(FDesignerSelection) and Assigned(FDesignerStructure) and
-      FDesignerStructure.FindByName(Chosen.Id, DesignerNode) then
-      FDesignerSelection.SetSingle(Chosen.Id, 'center');
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikLayout then
-  begin
-    SelectBottomPage(Chosen.Id);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikTest then
-  begin
-    SelectBottomPage(LayoutPageOutput);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikHelp then
-  begin
-    SelectBottomPage(LayoutPageHelp);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikSetting then
-  begin
-    OpenDocument(FSettings.Path);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind <> cikCommand then
-  begin
-    OpenDocument(Chosen.Id);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Id = 'workbench.open' then
-    HandleOpenClick(Self)
-  else if Chosen.Id = 'workbench.save' then
-    HandleSaveClick(Self)
-  else if Chosen.Id = 'workbench.build' then
-    HandleBuildClick(Self)
-  else if Chosen.Id = 'workbench.run' then
-    HandleRunClick(Self)
-  else if Chosen.Id = 'workbench.stop' then
-    HandleStopClick(Self)
-  else if Chosen.Id = 'workbench.startcenter' then
-    HandleStartCenterClick(Self)
-  else if Chosen.Id = 'workbench.bindtoolchain' then
-    HandleBindToolchainClick(Self)
-  else if Chosen.Id = 'workbench.find' then
-    HandleFindClick(Self)
-  else if Chosen.Id = 'workbench.complete' then
-    HandleCompleteClick(Self)
-  else if Chosen.Id = 'workbench.definition' then
-    HandleDefinitionClick(Self)
-  else if Chosen.Id = 'workbench.references' then
-    HandleReferencesClick(Self)
-  else if Chosen.Id = 'workbench.terminal' then
-    HandleTerminalClick(Self)
+  case AChosen.Kind of
+    cikCommand:
+      RunCenterCommand(AChosen.Id);
+    cikDocumentSymbol:
+      begin
+        OpenDocument(AChosen.Id);
+        FController.NavigateTo(AChosen.Line, AChosen.Column);
+      end;
+    cikTemplate:
+      FController.SelectTemplate(AChosen.Id, TemplateError);
+    cikApiMember:
+      FController.OpenExplorerMember(AChosen.Id, ExplorerError);
+    cikWorkspaceSymbol:
+      FController.OpenExplorerMember(AChosen.Title, ExplorerError);
+    cikForm, cikComponent:
+      if Assigned(FDesignerSelection) and Assigned(FDesignerStructure) and
+        FDesignerStructure.FindByName(AChosen.Id, DesignerNode) then
+        FDesignerSelection.SetSingle(AChosen.Id, 'center');
+    cikLayout:
+      SelectBottomPage(AChosen.Id);
+    cikTest:
+      SelectBottomPage(LayoutPageOutput);
+    cikHelp:
+      SelectBottomPage(LayoutPageHelp);
+    cikSetting:
+      OpenDocument(FSettings.Path);
   else
-    Exit;
-  CloseCommandCenter;
-end;
-
-procedure TMainForm.HandleCenterKey(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
-begin
-  if not FCenterHost.Visible then
-    Exit;
-  if Key = VK_ESCAPE then
-  begin
-    Key := 0;
-    CloseCommandCenter;
-  end
-  else if Key = VK_RETURN then
-  begin
-    Key := 0;
-    HandleCenterInvoke(Self);
+    OpenDocument(AChosen.Id);
   end;
 end;
 
@@ -5173,10 +5065,10 @@ end;
 procedure TMainForm.HandleCompletionKey(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
-  if (Key = VK_ESCAPE) and (Shift = []) and FCenterHost.Visible then
+  if (Key = VK_ESCAPE) and (Shift = []) and QuickPickShowing then
   begin
     Key := 0;
-    CloseCommandCenter;
+    CloseQuickPick;
     Exit;
   end;
   if (Key = VK_B) and (Shift = [ssCtrl]) then
@@ -5218,7 +5110,13 @@ begin
   if (Key = VK_P) and (Shift = [ssCtrl, ssShift]) then
   begin
     Key := 0;
-    OpenCommandCenter;
+    OpenQuickPick(qplCommands);
+    Exit;
+  end;
+  if (Key = VK_P) and (Shift = [ssCtrl]) then
+  begin
+    Key := 0;
+    OpenQuickPick(qplQuickOpen);
     Exit;
   end;
   if (Key = VK_F12) and (Shift = []) and (FEditorTabs.Active >= 0) and
@@ -11524,6 +11422,7 @@ procedure TMainForm.Poll;
 var
   PreviousState: TAppOperationState;
 begin
+  RunPendingQuickPick;
   PreviousState := FController.OperationState;
   FController.Poll;
   if Assigned(FWelcomeFrame) then
@@ -11581,7 +11480,6 @@ begin
   RefreshStartCenter;
   RefreshWelcomePage;
   RefreshToasts;
-  RefreshCommandCenterFocus;
   RefreshDocumentStrip;
   RefreshCommandState;
   NoteControllerTransition(PreviousState, FController.OperationState,

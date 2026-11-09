@@ -6,7 +6,7 @@ interface
 
 uses
   tyControls.TabSet,
-  tyControls.Edit, tyControls.ListBox,
+  tyControls.Edit, tyControls.ListBox, tyControls.ListView,
   Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
   ATSynEdit, tyControls.Button, tyControls.Memo, tyControls.PageControl,
   tyfpcode.core.process, tyfpcode.core.settings, tyfpcode.app.controller,
@@ -347,14 +347,14 @@ begin
     ExpectedMemoCount, CountControls(TTyMemo));
   AssertEquals('find, workspace search, rename, profile, target cpu, ' +
     'target os, terminal rename, task name, deploy ' +
-    'target, command center and the problems filter are edits; a combo ' +
+    'target, quick pick query and the problems filter are edits; a combo ' +
     'box''s own inner edit is unnamed and not counted', 11, NamedEdits);
-  AssertTrue('the operations list is a list box',
-    ChildNamed('OperationsList') is TTyListBox);
+  AssertTrue('the operations and keybindings list in the quick pick''s ' +
+    'list view', ChildNamed('ResultsList') is TTyListView);
   AssertTrue('the notifications list is a list box',
     ChildNamed('NotificationsList') is TTyListBox);
-  AssertTrue('the keybindings list is a list box',
-    ChildNamed('KeybindingsList') is TTyListBox);
+  AssertTrue('the quick pick query is an edit',
+    FindOwnedComponent(ChildNamed('QuickPickFrame'), 'QueryEdit') is TTyEdit);
   AssertTrue('the tasks transcript is a TyControls memo',
     ChildNamed('TasksMemo') is TTyMemo);
   AssertTrue('the task name is an edit',

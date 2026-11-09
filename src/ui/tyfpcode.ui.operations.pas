@@ -6,30 +6,18 @@ interface
 
 uses
   Classes, SysUtils,
-  tyfpcode.app.operations;
-
-type
-  ITyOperationSurface = interface
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
-  end;
-
-  TTyOperationView = class
-  private
-    FSurface: ITyOperationSurface;
-    function DepthOf(const ACenter: TTyOperationCenter;
-      const AId: string): Integer;
-  public
-    constructor Create(const ASurface: ITyOperationSurface);
-    destructor Destroy; override;
-    procedure Render(const ACenter: TTyOperationCenter);
-  end;
+  tyfpcode.app.operations, tyfpcode.app.quickpick;
 
 function OperationRowText(const AOperation: TTyOperation): string;
 function OperationDisplayText(const AOperation: TTyOperation; ADepth,
   AAggregateProgress, AChannelCount: Integer): string;
+function OperationPickItems(ACenter: TTyOperationCenter): TTyPickItems;
 
 implementation
+
+const
+  OperationStateIcons: array[TTyOperationState] of string = ('clock',
+    'loader', 'circle-check', 'circle-x', 'ban');
 
 function OperationStateText(const AState: TTyOperationState): string;
 begin
@@ -67,23 +55,10 @@ begin
     Result := Result + ' [' + IntToStr(AChannelCount) + ' events]';
 end;
 
-constructor TTyOperationView.Create(const ASurface: ITyOperationSurface);
-begin
-  inherited Create;
-  FSurface := ASurface;
-end;
-
-destructor TTyOperationView.Destroy;
-begin
-  FSurface := nil;
-  inherited Destroy;
-end;
-
-function TTyOperationView.DepthOf(const ACenter: TTyOperationCenter;
+function OperationDepth(ACenter: TTyOperationCenter;
   const AId: string): Integer;
 var
   Current: TTyOperation;
-  Found: Boolean;
   NextId: string;
   Steps: Integer;
 begin
@@ -92,8 +67,7 @@ begin
   Steps := 0;
   while Steps < 64 do
   begin
-    Found := ACenter.TryFind(NextId, Current);
-    if Found = False then
+    if not ACenter.TryFind(NextId, Current) then
       Exit;
     if Current.ParentId = '' then
       Exit;
@@ -103,21 +77,26 @@ begin
   end;
 end;
 
-procedure TTyOperationView.Render(const ACenter: TTyOperationCenter);
+function OperationPickItems(ACenter: TTyOperationCenter): TTyPickItems;
 var
-  Aggregate: Integer;
-  ChannelCount: Integer;
-  I: Integer;
+  Index: Integer;
   Listed: TTyOperations;
 begin
   Listed := ACenter.ListOperations;
-  FSurface.ClearChoices;
-  for I := 0 to High(Listed) do
+  Result := nil;
+  SetLength(Result, Length(Listed));
+  for Index := 0 to High(Listed) do
   begin
-    Aggregate := ACenter.AggregateProgress(Listed[I].Id);
-    ChannelCount := Length(ACenter.ListChannelEvents(Listed[I].Id));
-    FSurface.AppendChoice(OperationDisplayText(Listed[I],
-      DepthOf(ACenter, Listed[I].Id), Aggregate, ChannelCount));
+    Result[Index] := Default(TTyPickItem);
+    Result[Index].Id := Listed[Index].Id;
+    Result[Index].Title := OperationDisplayText(Listed[Index],
+      OperationDepth(ACenter, Listed[Index].Id),
+      ACenter.AggregateProgress(Listed[Index].Id),
+      Length(ACenter.ListChannelEvents(Listed[Index].Id)));
+    Result[Index].Detail := Listed[Index].Context;
+    Result[Index].Icon := OperationStateIcons[Listed[Index].State];
+    Result[Index].Enabled := True;
+    Result[Index].Tag := Index;
   end;
 end;
 

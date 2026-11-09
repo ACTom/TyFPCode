@@ -179,11 +179,11 @@ end;
 
 procedure TMainFormShellTests.TheCommandCenterButtonOpensTheCommandCenter;
 begin
-  AssertFalse('the command center starts closed',
-    (Named('CommandCenterHost') as TControl).Visible);
+  AssertFalse('the command center starts closed', FForm.QuickPickShowing);
   (Named('CommandCenterButton') as TTyButton).Click;
-  AssertTrue('the button opens the command center',
-    (Named('CommandCenterHost') as TControl).Visible);
+  AssertTrue('the button opens the command center', FForm.QuickPickShowing);
+  AssertTrue('which lists the commands',
+    Length(FForm.QuickPickTitlesForTest) >= 12);
 end;
 
 procedure TMainFormShellTests.TheCommandCenterButtonSitsInTheTitleBar;
@@ -481,11 +481,11 @@ end;
 
 procedure TMainFormShellTests.CtrlShiftPOpensTheCommandCenter;
 begin
-  AssertFalse('the command center starts closed',
-    (Named('CommandCenterHost') as TControl).Visible);
+  AssertFalse('the command center starts closed', FForm.QuickPickShowing);
   PressCtrl(VK_P, [ssCtrl, ssShift]);
-  AssertTrue('Ctrl+Shift+P opens the command center',
-    (Named('CommandCenterHost') as TControl).Visible);
+  AssertTrue('Ctrl+Shift+P opens the command center', FForm.QuickPickShowing);
+  AssertTrue('which lists the commands',
+    Length(FForm.QuickPickTitlesForTest) >= 12);
 end;
 
 procedure TMainFormShellTests.AFullStatusBarFitsTheWindow;

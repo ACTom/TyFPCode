@@ -16,7 +16,7 @@
     <Description Value="TyFPCode orchestration. Requires no widgetset, so it stays headlessly testable."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="395"/>
-    <Files Count="11">
+    <Files Count="12">
       <Item1>
         <Filename Value="..\src\app\tyfpcode.app.commandcenter.pas"/>
         <UnitName Value="tyfpcode.app.commandcenter"/>
@@ -61,6 +61,10 @@
         <Filename Value="..\src\app\tyfpcode.app.welcomepage.pas"/>
         <UnitName Value="tyfpcode.app.welcomepage"/>
       </Item11>
+      <Item12>
+        <Filename Value="..\src\app\tyfpcode.app.quickpick.pas"/>
+        <UnitName Value="tyfpcode.app.quickpick"/>
+      </Item12>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="1">

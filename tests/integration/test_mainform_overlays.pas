@@ -5,9 +5,10 @@ unit test_mainform_overlays;
 interface
 
 uses
-  Classes, SysUtils, Controls, fpcunit, testregistry, ATSynEdit,
-  ATSynEdit_Commands, LCLType,
-  tyControls.ListView, tyfpcode.app.controller, tyfpcode.core.process,
+  Windows, Classes, SysUtils, Controls, Forms, fpcunit, testregistry,
+  ATSynEdit, ATSynEdit_Commands, LCLType,
+  tyControls.ListView, tyControls.Edit, tyfpcode.app.controller,
+  tyfpcode.app.quickpick, tyfpcode.core.process,
   tyfpcode.core.settings, tyfpcode.lang.protocol, tyfpcode.mainform,
   test_support, test_mainform_support, test_controller;
 
@@ -28,6 +29,10 @@ type
     procedure OpenUnitWithPrefix(const APrefix: string);
     procedure Answer;
     procedure OpenCompletion(const APrefix: string);
+    function QueryEdit: TTyEdit;
+    procedure SendKeyTo(AControl: TWinControl; AKey: Word);
+    procedure TypeInto(AControl: TWinControl; const AText: string);
+    procedure OpenPlainUnit;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -43,6 +48,15 @@ type
     procedure LeavingTheLineClosesTheList;
     procedure AnotherCharacterClosesTheList;
     procedure TypingPastTheLastMatchClosesTheList;
+    procedure TheCommandCenterDropsFromTheTitleBar;
+    procedure DownMovesTheSelectionFromTheQuery;
+    procedure EnterRunsTheSelectedCommand;
+    procedure CtrlPOpensQuickOpen;
+    procedure EscapeReturnsFocusToTheEditor;
+    procedure CtrlShiftPInTheQuickPickClosesIt;
+    procedure TheTitleBoxClosesAnOpenQuickPick;
+    procedure ThePollTickLeavesItOpen;
+    procedure NoOverlayPanelsRemain;
   end;
 
 implementation
@@ -293,6 +307,197 @@ begin
   AssertEquals('no row matches Fz', 0, Length(FForm.CompletionRowsForTest));
   AssertFalse('so the list is closed',
     (Child('CompletionList') as TTyListView).Visible);
+end;
+
+function TMainFormOverlaysTests.QueryEdit: TTyEdit;
+var
+  Found: TComponent;
+begin
+  Found := FindOwnedComponent(Child('QuickPickFrame'), 'QueryEdit');
+  AssertTrue('the quick pick has a query edit', Found is TTyEdit);
+  Result := TTyEdit(Found);
+end;
+
+procedure TMainFormOverlaysTests.SendKeyTo(AControl: TWinControl;
+  AKey: Word);
+begin
+  Windows.SendMessage(AControl.Handle, WM_KEYDOWN, AKey, 0);
+  Windows.SendMessage(AControl.Handle, WM_KEYUP, AKey, LPARAM($C0000000));
+end;
+
+procedure TMainFormOverlaysTests.TypeInto(AControl: TWinControl;
+  const AText: string);
+var
+  Index: Integer;
+begin
+  for Index := 1 to Length(AText) do
+    Windows.SendMessage(AControl.Handle, WM_CHAR, Ord(AText[Index]), 0);
+end;
+
+procedure TMainFormOverlaysTests.OpenPlainUnit;
+var
+  Path: string;
+begin
+  Path := FRoot + 'plain.pas';
+  WriteTestFile(Path, 'unit plain;'#13#10'end.'#13#10);
+  AssertTrue('the unit opens', FForm.OpenDocument(Path));
+  AssertTrue('the editor shows it', Editor.CanFocus);
+end;
+
+procedure TMainFormOverlaysTests.TheCommandCenterDropsFromTheTitleBar;
+var
+  Button: TControl;
+  ButtonBottom: Integer;
+  Popup: TCustomForm;
+  Titles: TStringArray;
+begin
+  AssertFalse('the quick pick starts closed', FForm.QuickPickShowing);
+  Press(VK_P, [ssCtrl, ssShift]);
+  AssertTrue('Ctrl+Shift+P shows the quick pick', FForm.QuickPickShowing);
+  Titles := FForm.QuickPickTitlesForTest;
+  AssertTrue('it lists the commands', Length(Titles) >= 12);
+  AssertEquals('the first command', 'Open', Titles[0]);
+  AssertTrue('typing goes to its query', QueryEdit.Focused);
+  Popup := GetParentForm(QueryEdit);
+  AssertTrue('the query sits in a window of its own',
+    Assigned(Popup) and (Popup <> FForm));
+  Button := FForm.CommandCenterButton;
+  ButtonBottom := Button.ClientToScreen(Point(0, Button.Height)).Y;
+  AssertTrue(Format('it drops below the title box: %d >= %d',
+    [Popup.Top, ButtonBottom]), Popup.Top >= ButtonBottom);
+end;
+
+procedure TMainFormOverlaysTests.DownMovesTheSelectionFromTheQuery;
+begin
+  FForm.OpenCommandCenter;
+  AssertEquals('the first enabled command is selected', 0,
+    FForm.QuickPickSelectedForTest);
+  SendKeyTo(QueryEdit, VK_DOWN);
+  AssertEquals('Down moves one row', 1, FForm.QuickPickSelectedForTest);
+  SendKeyTo(QueryEdit, VK_NEXT);
+  AssertEquals('PgDn moves eleven rows', 12, FForm.QuickPickSelectedForTest);
+  SendKeyTo(QueryEdit, VK_PRIOR);
+  AssertEquals('PgUp moves back eleven rows', 1,
+    FForm.QuickPickSelectedForTest);
+  SendKeyTo(QueryEdit, VK_UP);
+  AssertEquals('Up moves back one row', 0, FForm.QuickPickSelectedForTest);
+  AssertTrue('the query keeps focus', QueryEdit.Focused);
+  AssertTrue('the quick pick stays open', FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.EnterRunsTheSelectedCommand;
+var
+  FindBar: TControl;
+  Titles: TStringArray;
+begin
+  FindBar := Child('FindBar') as TControl;
+  AssertFalse('the find bar starts hidden', FindBar.Visible);
+  FForm.OpenCommandCenter;
+  TypeInto(QueryEdit, 'workbench.find');
+  AssertEquals('what was typed is the query', 'workbench.find',
+    QueryEdit.Text);
+  Titles := FForm.QuickPickTitlesForTest;
+  AssertEquals('typing narrows the list', 1, Length(Titles));
+  AssertEquals('to Find', 'Find', Titles[0]);
+  SendKeyTo(QueryEdit, VK_RETURN);
+  FForm.Poll;
+  AssertTrue('Enter runs Find', FindBar.Visible);
+  AssertFalse('and closes the quick pick', FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.CtrlPOpensQuickOpen;
+var
+  Details: TStringArray;
+  Index: Integer;
+  Titles: TStringArray;
+begin
+  OpenPlainUnit;
+  Press(VK_P, [ssCtrl]);
+  AssertTrue('Ctrl+P shows the quick pick', FForm.QuickPickShowing);
+  Titles := FForm.QuickPickTitlesForTest;
+  Details := FForm.QuickPickDetailsForTest;
+  AssertTrue('the open unit lists', Length(Titles) >= 1);
+  for Index := 0 to High(Details) do
+    AssertTrue('only files list: ' + Titles[Index] + ' ' + Details[Index],
+      (Pos('Document', Details[Index]) = 1) or
+      (Pos('Recent', Details[Index]) = 1) or
+      (Pos('Project file', Details[Index]) = 1) or
+      (Pos('Workspace file', Details[Index]) = 1));
+  TypeInto(QueryEdit, 'PLAIN.PAS');
+  Titles := FForm.QuickPickTitlesForTest;
+  AssertTrue('typing filters the files', Length(Titles) >= 1);
+  for Index := 0 to High(Titles) do
+    AssertTrue('each row names the unit: ' + Titles[Index],
+      Pos('plain.pas', LowerCase(Titles[Index])) > 0);
+end;
+
+procedure TMainFormOverlaysTests.EscapeReturnsFocusToTheEditor;
+begin
+  OpenPlainUnit;
+  FForm.ActiveControl := FForm.CommandCenterButton;
+  Press(VK_P, [ssCtrl, ssShift]);
+  AssertTrue('the quick pick is open', FForm.QuickPickShowing);
+  SendKeyTo(QueryEdit, VK_ESCAPE);
+  AssertFalse('Escape closes it', FForm.QuickPickShowing);
+  AssertTrue('and focus returns to the editor',
+    FForm.ActiveControl = Editor);
+end;
+
+procedure TMainFormOverlaysTests.CtrlShiftPInTheQuickPickClosesIt;
+var
+  Key: Word;
+begin
+  Press(VK_P, [ssCtrl, ssShift]);
+  AssertTrue('the quick pick is open', FForm.QuickPickShowing);
+  Key := VK_P;
+  AssertTrue('the query takes keys', Assigned(QueryEdit.OnKeyDown));
+  QueryEdit.OnKeyDown(QueryEdit, Key, [ssCtrl, ssShift]);
+  AssertEquals('the query takes the chord', 0, Key);
+  FForm.Poll;
+  AssertFalse('Ctrl+Shift+P in the quick pick closes it',
+    FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.TheTitleBoxClosesAnOpenQuickPick;
+begin
+  FForm.CommandCenterButton.Click;
+  AssertTrue('the title box opens the quick pick', FForm.QuickPickShowing);
+  FForm.CommandCenterButton.Click;
+  AssertFalse('and closes it again', FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.ThePollTickLeavesItOpen;
+var
+  Tick: Integer;
+begin
+  OpenPlainUnit;
+  FForm.OpenCommandCenter;
+  TypeInto(QueryEdit, 'build');
+  for Tick := 1 to 3 do
+    FForm.Poll;
+  AssertTrue('the poll tick leaves the quick pick open',
+    FForm.QuickPickShowing);
+  AssertEquals('with its query', 'build', QueryEdit.Text);
+  AssertTrue('and its rows', Length(FForm.QuickPickTitlesForTest) > 0);
+  AssertTrue('and its focus', QueryEdit.Focused);
+end;
+
+procedure TMainFormOverlaysTests.NoOverlayPanelsRemain;
+begin
+  AssertNull('no command center panel', FindOwnedComponent(FForm,
+    'CommandCenterHost'));
+  AssertNull('no operations panel', FindOwnedComponent(FForm,
+    'OperationsHost'));
+  AssertNull('no keybindings panel', FindOwnedComponent(FForm,
+    'KeybindingsHost'));
+  AssertNull('no command center list box', FindOwnedComponent(FForm,
+    'CommandCenterList'));
+  AssertNull('no operations list box', FindOwnedComponent(FForm,
+    'OperationsList'));
+  AssertNull('no keybindings list box', FindOwnedComponent(FForm,
+    'KeybindingsList'));
+  AssertTrue('the quick pick lists in a list view',
+    Child('ResultsList') is TTyListView);
 end;
 
 initialization

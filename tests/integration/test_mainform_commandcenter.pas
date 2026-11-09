@@ -5,16 +5,14 @@ unit test_mainform_commandcenter;
 interface
 
 uses
-  tyControls.ListBox, tyControls.Edit, LCLType,
-  Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
+  LCLType,
+  Classes, SysUtils, Controls, Forms, fpcunit, testregistry,
   tyfpcode.core.settings, tyfpcode.doc.help, tyfpcode.doc.sources,
   tyfpcode.doc.symbolid, tyfpcode.lang.protocol, tyfpcode.mainform,
-  tyfpcode.create.plan, tyfpcode.doc.explorer,
+  tyfpcode.create.plan, tyfpcode.create.manifest, tyfpcode.doc.explorer,
   test_support;
 
 type
-  TTyControlAccess = class(TControl);
-
   TMainFormCommandCenterTests = class(TTestCase)
   private
     FForm: TMainForm;
@@ -22,7 +20,11 @@ type
     FSettingsExisted: Boolean;
     FSettingsPath: string;
     FSettingsSnapshot: RawByteString;
-    function ChildNamed(const AName: string): TControl;
+    function RowCount: Integer;
+    function RowsText: string;
+    function KindRows(const ACategory: string): Integer;
+    function HasTitle(const ATitle: string): Boolean;
+    function TemplateIdNamed(const ADisplayName: string): string;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
   protected
@@ -133,65 +135,97 @@ begin
     Removed);
 end;
 
-function TMainFormCommandCenterTests.ChildNamed(const AName: string): TControl;
-var
-  Found: TComponent;
+function TMainFormCommandCenterTests.RowCount: Integer;
 begin
-  Found := FindOwnedComponent(FForm, AName);
-  AssertNotNull('the workbench child ' + AName + ' is reachable by name',
-    Found);
-  AssertTrue('the workbench child ' + AName + ' is a control',
-    Found is TControl);
-  Result := TControl(Found);
+  Result := Length(FForm.QuickPickTitlesForTest);
+end;
+
+function TMainFormCommandCenterTests.RowsText: string;
+var
+  Details: TStringArray;
+  Index: Integer;
+  Titles: TStringArray;
+begin
+  Titles := FForm.QuickPickTitlesForTest;
+  Details := FForm.QuickPickDetailsForTest;
+  Result := '';
+  for Index := 0 to High(Titles) do
+    Result := Result + Titles[Index] + ' | ' + Details[Index] + LineEnding;
+end;
+
+function TMainFormCommandCenterTests.KindRows(
+  const ACategory: string): Integer;
+var
+  Details: TStringArray;
+  Index: Integer;
+begin
+  Details := FForm.QuickPickDetailsForTest;
+  Result := 0;
+  for Index := 0 to High(Details) do
+    if Pos(ACategory, Details[Index]) = 1 then
+      Inc(Result);
+end;
+
+function TMainFormCommandCenterTests.HasTitle(const ATitle: string): Boolean;
+var
+  Index: Integer;
+  Titles: TStringArray;
+begin
+  Titles := FForm.QuickPickTitlesForTest;
+  for Index := 0 to High(Titles) do
+    if Titles[Index] = ATitle then
+      Exit(True);
+  Result := False;
+end;
+
+function TMainFormCommandCenterTests.TemplateIdNamed(
+  const ADisplayName: string): string;
+var
+  Index: Integer;
+begin
+  for Index := 0 to FForm.Controller.TemplateCatalog.Count - 1 do
+    if FForm.Controller.TemplateCatalog.Manifests[Index].DisplayName =
+      ADisplayName then
+      Exit(FForm.Controller.TemplateCatalog.Manifests[Index].TemplateId);
+  Fail('the catalog has no template named ' + ADisplayName);
+  Result := '';
 end;
 
 procedure TMainFormCommandCenterTests.TheOverlayListsEveryShippedCommand;
-var
-  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertTrue('every shipped command lists', List.Items.Count >= 12);
-  AssertTrue('the overlay is visible',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertTrue('every shipped command lists', RowCount >= 12);
+  AssertTrue('the overlay is visible', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.TypedQueryFiltersToMatchingCommands;
-var
-  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
   FForm.FilterCommandCenter('workbench.build');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the build command matches', 1, List.Items.Count);
-  AssertTrue('the build row survives',
-    Pos('workbench.build', List.Items.Text) > 0);
+  AssertEquals('only the build command matches', 1, RowCount);
+  AssertTrue('the build row survives', HasTitle('Build'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingStartCenterRunsItsButtonHandler;
 var
-  Host: TControl;
-  List: TTyListBox;
+  Host: TComponent;
 begin
-  Host := ChildNamed('WelcomeFrame');
-  AssertTrue('the start center is up at launch', Host.Visible);
+  Host := FindOwnedComponent(FForm, 'WelcomeFrame');
+  AssertTrue('the welcome frame is a control', Host is TControl);
+  AssertTrue('the start center is up at launch', TControl(Host).Visible);
   FForm.OpenCommandCenter;
   FForm.FilterCommandCenter('workbench.startcenter');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the start center matches', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  TTyControlAccess(List).DblClick;
-  AssertTrue('with nothing else open, Welcome stays', Host.Visible);
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertEquals('only the start center matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest('workbench.startcenter');
+  AssertTrue('with nothing else open, Welcome stays', TControl(Host).Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.DismissingLeavesDocumentsUntouched;
 begin
   FForm.OpenCommandCenter;
   FForm.CloseCommandCenter;
-  AssertFalse('the overlay dismisses',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('the overlay dismisses', FForm.QuickPickShowing);
   AssertEquals('no document opened as a side effect', 0,
     FForm.Controller.Documents.Count);
 end;
@@ -199,22 +233,28 @@ end;
 procedure TMainFormCommandCenterTests.TheTitleButtonClosesAnOpenCommandCenter;
 begin
   FForm.CommandCenterButton.Click;
-  AssertTrue('the button opens it', ChildNamed('CommandCenterHost').Visible);
+  AssertTrue('the button opens it', FForm.QuickPickShowing);
   FForm.CommandCenterButton.Click;
-  AssertFalse('and closes it again', ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('and closes it again', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.LeavingTheCommandCenterClosesIt;
 var
-  Edit: TTyEdit;
+  Other: TForm;
 begin
   FForm.OpenCommandCenter;
-  Edit := ChildNamed('CommandCenterEdit') as TTyEdit;
-  AssertTrue('the query notices focus', Assigned(Edit.OnEnter));
-  Edit.OnEnter(Edit);
-  FForm.Poll;
-  AssertFalse('focus elsewhere closes it on the poll tick',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertTrue('the overlay is open', FForm.QuickPickShowing);
+  Other := TForm.CreateNew(nil);
+  try
+    Other.SetBounds(0, 0, 120, 80);
+    Other.Show;
+    Other.SetFocus;
+    Application.ProcessMessages;
+    AssertFalse('another window taking the focus closes it',
+      FForm.QuickPickShowing);
+  finally
+    Other.Free;
+  end;
 end;
 
 procedure TMainFormCommandCenterTests.EscapeFromAnywhereClosesTheCommandCenter;
@@ -225,45 +265,38 @@ begin
   Key := VK_ESCAPE;
   FForm.OnKeyDown(FForm, Key, []);
   AssertEquals('the form takes Escape', 0, Key);
-  AssertFalse('and closes the command center',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('and closes the command center', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.WorkspaceFileFiltersToOneRow;
-var
-  List: TTyListBox;
 begin
   WriteTestFile(IncludeTrailingPathDelimiter(FRoot) +
     'cmdcenter-file-probe.pas', 'program Probe;');
   AssertTrue('the workspace opens', FForm.Workspace.OpenFolder(FRoot));
   FForm.FilterCommandCenter('cmdcenter-file-probe');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the workspace file matches', 1, List.Items.Count);
+  AssertEquals('only the workspace file matches', 1, RowCount);
   AssertTrue('the workspace file row survives',
-    Pos('cmdcenter-file-probe', List.Items.Text) > 0);
+    Pos('cmdcenter-file-probe', RowsText) > 0);
+  AssertEquals('it is a workspace file', 1, KindRows('Workspace file'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingWorkspaceFileOpensTheDocument;
-var
-  List: TTyListBox;
 begin
   WriteTestFile(IncludeTrailingPathDelimiter(FRoot) +
     'cmdcenter-file-probe.pas', 'program Probe;');
   AssertTrue('the workspace opens', FForm.Workspace.OpenFolder(FRoot));
   FForm.FilterCommandCenter('cmdcenter-file-probe');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the workspace file matches', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  TTyControlAccess(List).DblClick;
+  AssertEquals('only the workspace file matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest(
+    IncludeTrailingPathDelimiter(FForm.Workspace.Root) +
+    'cmdcenter-file-probe.pas');
   AssertEquals('invoking opens the file as a document', 1,
     FForm.Controller.Documents.Count);
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.ProjectUnitFiltersThroughTheProject;
 var
-  List: TTyListBox;
   ProjectPath: string;
 begin
   CopyTestFile(LpiFixturePath('build_modes.lpi'),
@@ -276,10 +309,9 @@ begin
   AssertTrue('the corpus project must open',
     FForm.Controller.OpenProject(ProjectPath));
   FForm.FilterCommandCenter('helper.pas');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the project unit matches', 1, List.Items.Count);
-  AssertTrue('the project file row survives',
-    Pos('helper.pas', List.Items.Text) > 0);
+  AssertEquals('only the project unit matches', 1, RowCount);
+  AssertTrue('the project file row survives', Pos('helper.pas', RowsText) > 0);
+  AssertEquals('it is a project file', 1, KindRows('Project file'));
 end;
 
 function NewStagedOutlineItem(const AName, APath: string; ALine,
@@ -297,7 +329,6 @@ end;
 
 procedure TMainFormCommandCenterTests.StagedSymbolFiltersToOneRow;
 var
-  List: TTyListBox;
   Staged: TTyLangItems;
   TargetPath: string;
 begin
@@ -310,15 +341,14 @@ begin
   FForm.Controller.SetOutlineForTest(TargetPath,
     FForm.Controller.Document.Version, Staged);
   FForm.FilterCommandCenter('dosaveprobe');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged symbol matches', 1, List.Items.Count);
-  AssertTrue('the symbol row survives',
-    Pos('DoSaveProbe', List.Items.Text) > 0);
+  AssertEquals('only the staged symbol matches', 1, RowCount);
+  AssertTrue('the symbol row survives', HasTitle('DoSaveProbe'));
+  AssertEquals('the symbol row names its line', 'Document symbol:12',
+    FForm.QuickPickDetailsForTest[0]);
 end;
 
 procedure TMainFormCommandCenterTests.InvokingSymbolOpensTheDocumentAndDismisses;
 var
-  List: TTyListBox;
   Staged: TTyLangItems;
   TargetPath: string;
 begin
@@ -328,29 +358,22 @@ begin
   Staged[0] := NewStagedOutlineItem('DoSaveProbe', TargetPath, 12, 1);
   FForm.Controller.SetOutlineForTest(TargetPath, 1, Staged);
   FForm.FilterCommandCenter('dosaveprobe');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged symbol matches', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  TTyControlAccess(List).DblClick;
+  AssertEquals('only the staged symbol matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest(TargetPath);
   AssertEquals('invoking opens the file as a document', 1,
     FForm.Controller.Documents.Count);
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.EmptyOutlineListsNoSymbolRows;
-var
-  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('no symbol rows without an outline', 0,
-    Pos('Document symbol', List.Items.Text));
+    KindRows('Document symbol'));
 end;
 
 procedure TMainFormCommandCenterTests.StagedProjectFiltersToOneRow;
 var
-  List: TTyListBox;
   ProjectPath: string;
 begin
   CopyTestFile(LpiFixturePath('build_modes.lpi'),
@@ -363,15 +386,13 @@ begin
   AssertTrue('the corpus project must open',
     FForm.Controller.OpenProject(ProjectPath));
   FForm.FilterCommandCenter('build_modes.lpi');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged project matches', 1, List.Items.Count);
-  AssertTrue('the project row survives',
-    Pos('build_modes.lpi', List.Items.Text) > 0);
+  AssertEquals('only the staged project matches', 1, RowCount);
+  AssertTrue('the project row survives', Pos('build_modes.lpi', RowsText) > 0);
+  AssertEquals('it is a project', 1, KindRows('Project'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingProjectOpensThroughTheProjectPathAndDismisses;
 var
-  List: TTyListBox;
   OpenedBefore: TObject;
   ProjectPath: string;
 begin
@@ -388,12 +409,9 @@ begin
   while FForm.Controller.Documents.Count > 0 do
     FForm.Controller.CloseDocument(0);
   FForm.FilterCommandCenter('build_modes.lpi');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged project matches', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  TTyControlAccess(List).DblClick;
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertEquals('only the staged project matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest(FForm.Controller.Graph.Projects[0].Path);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
   AssertNotNull('invoking opens through the project path',
     FForm.Controller.Project);
   AssertTrue('invoking re-opens through the project path, reusing the loaded project',
@@ -409,54 +427,41 @@ begin
 end;
 
 procedure TMainFormCommandCenterTests.StagedPackageFiltersToOneRow;
-var
-  List: TTyListBox;
 begin
   AssertTrue('the package fixture must open',
     FForm.Controller.OpenPackage(LpkFixturePath('minimal.lpk')));
   FForm.FilterCommandCenter('minimal.lpk');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged package matches', 1, List.Items.Count);
-  AssertTrue('the package row survives',
-    Pos('minimal.lpk', List.Items.Text) > 0);
+  AssertEquals('only the staged package matches', 1, RowCount);
+  AssertTrue('the package row survives', Pos('minimal.lpk', RowsText) > 0);
+  AssertEquals('it is a package', 1, KindRows('Package'));
 end;
 
 procedure TMainFormCommandCenterTests.EmptyGraphListsNoProjectOrPackageRows;
-var
-  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('no project rows without an open graph', 0,
-    Pos('Project: ', List.Items.Text));
+    KindRows('Project'));
   AssertEquals('no package rows without an open graph', 0,
-    Pos('Package: ', List.Items.Text));
+    KindRows('Package'));
 end;
 
 procedure TMainFormCommandCenterTests.StagedTemplateFiltersToOneRow;
-var
-  List: TTyListBox;
 begin
   FForm.FilterCommandCenter('console');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the catalog template matches', 1, List.Items.Count);
-  AssertTrue('the template row survives',
-    Pos('Console Project', List.Items.Text) > 0);
+  AssertEquals('only the catalog template matches', 1, RowCount);
+  AssertTrue('the template row survives', HasTitle('Console Project'));
+  AssertEquals('it is a template', 1, KindRows('Template'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingTemplateSelectsThroughTheTemplatePathAndDismisses;
 var
   Error: string;
-  List: TTyListBox;
   Plan: TTyGenerationPlan;
 begin
   FForm.FilterCommandCenter('console');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the catalog template matches', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  TTyControlAccess(List).DblClick;
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertEquals('only the catalog template matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest(TemplateIdNamed('Console Project'));
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
   Plan := FForm.Controller.BuildCreationPlan(Error);
   AssertNotNull('invoking selects through the template path', Plan);
   Plan.Free;
@@ -464,10 +469,7 @@ end;
 
 procedure TMainFormCommandCenterTests.StagedApiMemberFiltersToOneRow;
 var
-  ApiRows: Integer;
   Found: TTyApiNodes;
-  List: TTyListBox;
-  Row: Integer;
   Staged: TTyLangItems;
   TargetPath: string;
 begin
@@ -483,21 +485,14 @@ begin
   Found := FForm.Controller.ExplorerSearch('wantedprobe');
   AssertEquals('the staged outline registers one member', 1, Length(Found));
   FForm.FilterCommandCenter('wantedprobe');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  ApiRows := 0;
-  for Row := 0 to List.Items.Count - 1 do
-    if Pos('API member: ', List.Items[Row]) = 1 then
-      Inc(ApiRows);
-  AssertEquals('only the staged API member matches', 1, ApiRows);
+  AssertEquals('only the staged API member matches', 1,
+    KindRows('API member'));
   AssertTrue('the API member row survives',
-    Pos('TApiProbe.WantedProbe', List.Items.Text) > 0);
+    HasTitle('TApiProbe.WantedProbe'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingApiMemberOpensTheDocumentAndDismisses;
 var
-  ApiRows: Integer;
-  List: TTyListBox;
-  Row: Integer;
   Staged: TTyLangItems;
   TargetPath: string;
 begin
@@ -511,40 +506,28 @@ begin
   FForm.Controller.ExplorerAddPackage('pkg-apiprobe', '1.0.0', FRoot);
   FForm.Controller.ExplorerAddUnitOutline('pkg-apiprobe', 'api_target', TargetPath, Staged);
   FForm.FilterCommandCenter('wantedprobe');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  ApiRows := 0;
-  for Row := 0 to List.Items.Count - 1 do
-    if Pos('API member: ', List.Items[Row]) = 1 then
-      Inc(ApiRows);
-  AssertEquals('only the staged API member matches', 1, ApiRows);
-  List.ItemIndex := 0;
-  TTyControlAccess(List).DblClick;
+  AssertEquals('only the staged API member matches', 1,
+    KindRows('API member'));
+  FForm.InvokeQuickPickItemForTest('TApiProbe.WantedProbe');
   AssertEquals('invoking opens the file as a document', 1,
     FForm.Controller.Documents.Count);
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.EmptyCatalogsListNoTemplateOrApiRows;
-var
-  List: TTyListBox;
 begin
   FForm.Controller.TemplateCatalog.Clear;
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('no template rows without a registered catalog', 0,
-    Pos('Template: ', List.Items.Text));
+    KindRows('Template'));
   AssertEquals('no API rows without staged members', 0,
-    Pos('API member', List.Items.Text));
+    KindRows('API member'));
 end;
 
 procedure TMainFormCommandCenterTests.StagedWorkspaceSymbolFiltersToOneWorkspaceRow;
 var
-  List: TTyListBox;
-  Row: Integer;
   Staged: TTyLangItems;
   TargetPath: string;
-  WorkspaceRows: Integer;
 begin
   TargetPath := IncludeTrailingPathDelimiter(FRoot) + 'api_target.pas';
   WriteTestFile(TargetPath, 'unit api_target;');
@@ -556,20 +539,14 @@ begin
   FForm.Controller.ExplorerAddPackage('pkg-apiprobe', '1.0.0', FRoot);
   FForm.Controller.ExplorerAddUnitOutline('pkg-apiprobe', 'api_target', TargetPath, Staged);
   FForm.FilterCommandCenter('wantedprobe');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  WorkspaceRows := 0;
-  for Row := 0 to List.Items.Count - 1 do
-    if Pos('Workspace symbol: ', List.Items[Row]) = 1 then
-      Inc(WorkspaceRows);
-  AssertEquals('only the staged workspace symbol matches', 1, WorkspaceRows);
+  AssertEquals('only the staged workspace symbol matches', 1,
+    KindRows('Workspace symbol'));
   AssertTrue('the workspace row survives',
-    Pos('TApiProbe.WantedProbe', List.Items.Text) > 0);
+    HasTitle('TApiProbe.WantedProbe'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingWorkspaceSymbolOpensTheDocumentAndDismisses;
 var
-  List: TTyListBox;
-  Row: Integer;
   Staged: TTyLangItems;
   TargetPath: string;
 begin
@@ -583,22 +560,16 @@ begin
   FForm.Controller.ExplorerAddPackage('pkg-apiprobe', '1.0.0', FRoot);
   FForm.Controller.ExplorerAddUnitOutline('pkg-apiprobe', 'api_target', TargetPath, Staged);
   FForm.FilterCommandCenter('wantedprobe');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  List.ItemIndex := -1;
-  for Row := 0 to List.Items.Count - 1 do
-    if Pos('Workspace symbol: ', List.Items[Row]) = 1 then
-      List.ItemIndex := Row;
-  AssertTrue('the workspace row is selectable', List.ItemIndex >= 0);
-  TTyControlAccess(List).DblClick;
+  AssertEquals('the workspace row is listed', 1,
+    KindRows('Workspace symbol'));
+  FForm.InvokeQuickPickItemForTest(TargetPath);
   AssertEquals('invoking opens the file as a document', 1,
     FForm.Controller.Documents.Count);
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.UnitNameQueryMatchesWorkspaceRow;
 var
-  List: TTyListBox;
   Staged: TTyLangItems;
   TargetPath: string;
 begin
@@ -612,29 +583,21 @@ begin
   FForm.Controller.ExplorerAddPackage('pkg-apiprobe', '1.0.0', FRoot);
   FForm.Controller.ExplorerAddUnitOutline('pkg-apiprobe', 'api_target', TargetPath, Staged);
   FForm.FilterCommandCenter('api_target');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertTrue('the workspace row survives a unit-name query',
-    Pos('Workspace symbol: TApiProbe.WantedProbe', List.Items.Text) > 0);
+    Pos('TApiProbe.WantedProbe | Workspace symbol', RowsText) > 0);
 end;
 
 procedure TMainFormCommandCenterTests.EmptyExplorerListsNoWorkspaceRows;
-var
-  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('no workspace rows without staged nodes', 0,
-    Pos('Workspace symbol: ', List.Items.Text));
+    KindRows('Workspace symbol'));
 end;
 
 procedure TMainFormCommandCenterTests.PrefixFiltersOverlayToOneWorkspaceRow;
 var
-  ApiRows: Integer;
-  List: TTyListBox;
-  Row: Integer;
   Staged: TTyLangItems;
   TargetPath: string;
-  WorkspaceRows: Integer;
 begin
   TargetPath := IncludeTrailingPathDelimiter(FRoot) + 'api_target.pas';
   WriteTestFile(TargetPath, 'unit api_target;');
@@ -646,23 +609,13 @@ begin
   FForm.Controller.ExplorerAddPackage('pkg-apiprobe', '1.0.0', FRoot);
   FForm.Controller.ExplorerAddUnitOutline('pkg-apiprobe', 'api_target', TargetPath, Staged);
   FForm.FilterCommandCenter('ws:wantedprobe');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  WorkspaceRows := 0;
-  ApiRows := 0;
-  for Row := 0 to List.Items.Count - 1 do
-  begin
-    if Pos('Workspace symbol: ', List.Items[Row]) = 1 then
-      Inc(WorkspaceRows);
-    if Pos('API member: ', List.Items[Row]) = 1 then
-      Inc(ApiRows);
-  end;
-  AssertEquals('the prefix keeps one workspace row', 1, WorkspaceRows);
-  AssertEquals('the prefix keeps API rows out', 0, ApiRows);
+  AssertEquals('the prefix keeps one workspace row', 1,
+    KindRows('Workspace symbol'));
+  AssertEquals('the prefix keeps API rows out', 0, KindRows('API member'));
 end;
 
 procedure TMainFormCommandCenterTests.UnknownPrefixStillFindsOnOverlay;
 var
-  List: TTyListBox;
   Staged: TTyLangItems;
   TargetPath: string;
 begin
@@ -676,18 +629,14 @@ begin
   FForm.Controller.ExplorerAddPackage('pkg-apiprobe', '1.0.0', FRoot);
   FForm.Controller.ExplorerAddUnitOutline('pkg-apiprobe', 'api_target', TargetPath, Staged);
   FForm.FilterCommandCenter('zz:wantedprobe');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertTrue('an unknown prefix still finds the row',
-    Pos('Workspace symbol: TApiProbe.WantedProbe', List.Items.Text) > 0);
+    Pos('TApiProbe.WantedProbe | Workspace symbol', RowsText) > 0);
 end;
 
 procedure TMainFormCommandCenterTests.OutlineResponseFeedsOneWorkspaceRow;
 var
-  List: TTyListBox;
   Response: TTyLangResponse;
-  Row: Integer;
   TargetPath: string;
-  WorkspaceRows: Integer;
 begin
   TargetPath := IncludeTrailingPathDelimiter(FRoot) + 'fed_target.pas';
   WriteTestFile(TargetPath, 'unit fed_target;');
@@ -701,22 +650,14 @@ begin
     FForm.Controller.Document.Version, nil);
   FForm.Controller.HandleLanguageResponse(nil, lrkOutline, Response);
   FForm.FilterCommandCenter('wantedprobe');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  WorkspaceRows := 0;
-  for Row := 0 to List.Items.Count - 1 do
-    if Pos('Workspace symbol: ', List.Items[Row]) = 1 then
-      Inc(WorkspaceRows);
   AssertEquals('the fed outline answers one workspace row', 1,
-    WorkspaceRows);
+    KindRows('Workspace symbol'));
 end;
 
 procedure TMainFormCommandCenterTests.RefeedWithMovedLineKeepsOneWorkspaceRow;
 var
-  List: TTyListBox;
   Response: TTyLangResponse;
-  Row: Integer;
   TargetPath: string;
-  WorkspaceRows: Integer;
 begin
   TargetPath := IncludeTrailingPathDelimiter(FRoot) + 'fed_target.pas';
   WriteTestFile(TargetPath, 'unit fed_target;');
@@ -736,14 +677,10 @@ begin
     'public procedure WantedProbe;', TargetPath, 20, 14, 1);
   FForm.Controller.HandleLanguageResponse(nil, lrkOutline, Response);
   FForm.FilterCommandCenter('wantedprobe');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  WorkspaceRows := 0;
-  for Row := 0 to List.Items.Count - 1 do
-    if Pos('Workspace symbol: ', List.Items[Row]) = 1 then
-      Inc(WorkspaceRows);
-  AssertEquals('a moved member still answers once', 1, WorkspaceRows);
+  AssertEquals('a moved member still answers once', 1,
+    KindRows('Workspace symbol'));
   AssertTrue('the row carries the new line',
-    Pos('fed_target.pas:20', List.Items.Text) > 0);
+    Pos('Workspace symbol:20', RowsText) > 0);
 end;
 
 const
@@ -752,140 +689,100 @@ const
     '"caption":"Save"}]}';
 
 procedure TMainFormCommandCenterTests.StagedFormFiltersToOneRow;
-var
-  List: TTyListBox;
 begin
   FForm.StageDesignerSceneForTest('MainForm', 'TTyForm',
     CenterDesignerScenePayload);
   FForm.FilterCommandCenter('mainform');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged form matches', 1, List.Items.Count);
-  AssertTrue('the form row survives',
-    Pos('MainForm', List.Items.Text) > 0);
+  AssertEquals('only the staged form matches', 1, RowCount);
+  AssertTrue('the form row survives', HasTitle('MainForm'));
+  AssertEquals('it is a form with its class', 1, KindRows('Form (TTyForm)'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingFormSelectsThroughTheSelectionPathAndDismisses;
-var
-  List: TTyListBox;
 begin
   FForm.StageDesignerSceneForTest('MainForm', 'TTyForm',
     CenterDesignerScenePayload);
   FForm.FilterCommandCenter('mainform');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged form matches', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  TTyControlAccess(List).DblClick;
+  AssertEquals('only the staged form matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest('MainForm');
   AssertEquals('invoking selects through the selection path', 'MainForm',
     FForm.DesignerSelectedPrimary);
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.StagedComponentFiltersToOneRowByClassName;
-var
-  List: TTyListBox;
 begin
   FForm.StageDesignerSceneForTest('MainForm', 'TTyForm',
     CenterDesignerScenePayload);
   FForm.FilterCommandCenter('tatbutton');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged component matches', 1, List.Items.Count);
-  AssertTrue('the component row survives',
-    Pos('SaveButton', List.Items.Text) > 0);
+  AssertEquals('only the staged component matches', 1, RowCount);
+  AssertTrue('the component row survives', HasTitle('SaveButton'));
+  AssertEquals('it is a component with its class', 1,
+    KindRows('Component (TATButton)'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingComponentSelectsAndDismisses;
-var
-  List: TTyListBox;
 begin
   FForm.StageDesignerSceneForTest('MainForm', 'TTyForm',
     CenterDesignerScenePayload);
   FForm.FilterCommandCenter('savebutton');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged component matches', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  TTyControlAccess(List).DblClick;
+  AssertEquals('only the staged component matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest('SaveButton');
   AssertEquals('invoking selects through the selection path', 'SaveButton',
     FForm.DesignerSelectedPrimary);
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.EmptyStructureListsNoFormOrComponentRows;
-var
-  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('no form rows without a staged scene', 0,
-    Pos('Form: ', List.Items.Text));
+  AssertEquals('no form rows without a staged scene', 0, KindRows('Form'));
   AssertEquals('no component rows without a staged scene', 0,
-    Pos('Component: ', List.Items.Text));
+    KindRows('Component'));
 end;
 
 procedure TMainFormCommandCenterTests.FpdocFiltersToOneLayoutRow;
-var
-  List: TTyListBox;
 begin
   FForm.FilterCommandCenter('fpdoc');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the fpdoc layout matches', 1, List.Items.Count);
-  AssertTrue('the layout row survives',
-    Pos('Fpdoc', List.Items.Text) > 0);
+  AssertEquals('only the fpdoc layout matches', 1, RowCount);
+  AssertTrue('the layout row survives', HasTitle('Fpdoc'));
+  AssertEquals('it is a layout', 1, KindRows('Layout'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingLayoutSelectsThePageThroughTheTabPathAndDismisses;
-var
-  List: TTyListBox;
 begin
   FForm.FilterCommandCenter('fpdoc');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the fpdoc layout matches', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  TTyControlAccess(List).DblClick;
+  AssertEquals('only the fpdoc layout matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest('fpdoc');
   AssertEquals('invoking selects through the tab path', 'fpdoc',
     FForm.ShelfPageForTest);
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.MergeCaptionFiltersToOneLayoutRow;
-var
-  List: TTyListBox;
 begin
   FForm.FilterCommandCenter('merge');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the merge layout matches', 1, List.Items.Count);
-  AssertTrue('the layout row survives',
-    Pos('Merge', List.Items.Text) > 0);
+  AssertEquals('only the merge layout matches', 1, RowCount);
+  AssertTrue('the layout row survives', HasTitle('Merge'));
 end;
 
 procedure TMainFormCommandCenterTests.EmptyQueryListsLayoutRows;
-var
-  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertTrue('layout rows list on an empty query',
-    Pos('Layout: ', List.Items.Text) > 0);
+  AssertTrue('layout rows list on an empty query', KindRows('Layout') > 0);
 end;
 
 procedure TMainFormCommandCenterTests.StagedRunFiltersToOneTestRow;
-var
-  List: TTyListBox;
 begin
   AssertTrue('the run stages through the shipped path',
     FForm.TestNoteRun('TCenterTests', 'TCenterTests.WantedTestRun=passed'));
   FForm.FilterCommandCenter('wantedtestrun');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged run matches', 1, List.Items.Count);
-  AssertTrue('the test row survives',
-    Pos('TCenterTests.WantedTestRun', List.Items.Text) > 0);
+  AssertEquals('only the staged run matches', 1, RowCount);
+  AssertTrue('the test row survives', HasTitle('TCenterTests.WantedTestRun'));
+  AssertEquals('it is a test with its state', 1, KindRows('Test (passed)'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingTestRevealsTheOutputPageAndDismisses;
-var
-  List: TTyListBox;
 begin
   AssertTrue('the run stages through the shipped path',
     FForm.TestNoteRun('TCenterTests', 'TCenterTests.WantedTestRun=passed'));
@@ -893,39 +790,29 @@ begin
   AssertEquals('the shelf starts away from the output page', 'terminal',
     FForm.ShelfPageForTest);
   FForm.FilterCommandCenter('wantedtestrun');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged run matches', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  TTyControlAccess(List).DblClick;
+  AssertEquals('only the staged run matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest(
+    'TCenterTests|TCenterTests.WantedTestRun=passed');
   AssertEquals('invoking reveals through the tab path', 'output',
     FForm.ShelfPageForTest);
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.StateQueryMatchesTestRowByResultState;
-var
-  List: TTyListBox;
 begin
   AssertTrue('the passing run stages through the shipped path',
     FForm.TestNoteRun('TCenterTests', 'TCenterTests.SteadyRun=passed'));
   AssertTrue('the failing run stages through the shipped path',
     FForm.TestNoteRun('TCenterTests', 'TCenterTests.BrokenRun=failed'));
   FForm.FilterCommandCenter('failed');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the failed run matches', 1, List.Items.Count);
-  AssertTrue('the failed row survives',
-    Pos('TCenterTests.BrokenRun', List.Items.Text) > 0);
+  AssertEquals('only the failed run matches', 1, RowCount);
+  AssertTrue('the failed row survives', HasTitle('TCenterTests.BrokenRun'));
 end;
 
 procedure TMainFormCommandCenterTests.EmptyRunListShowsNoTestRows;
-var
-  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('no test rows without a noted run', 0,
-    Pos('Test: ', List.Items.Text));
+  AssertEquals('no test rows without a noted run', 0, KindRows('Test'));
 end;
 
 function CenterHelpSession(AForm: TMainForm; ACase: TTestCase): Integer;
@@ -956,113 +843,81 @@ begin
 end;
 
 procedure TMainFormCommandCenterTests.OpenedHelpFiltersToOneRow;
-var
-  List: TTyListBox;
 begin
   CenterHelpSession(FForm, Self);
   FForm.FilterCommandCenter('wanteddoc');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the opened help document matches', 1, List.Items.Count);
-  AssertTrue('the help row survives',
-    Pos('TCenterTarget.WantedDoc', List.Items.Text) > 0);
+  AssertEquals('only the opened help document matches', 1, RowCount);
+  AssertTrue('the help row survives', HasTitle('TCenterTarget.WantedDoc'));
+  AssertEquals('it is help with its source', 1,
+    KindRows('Help (src-workspace)'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingHelpRevealsTheHelpPageAndDismisses;
 var
-  List: TTyListBox;
+  Session: Integer;
 begin
-  CenterHelpSession(FForm, Self);
+  Session := CenterHelpSession(FForm, Self);
   FForm.StageShelfForTest('terminal', False);
   AssertEquals('the shelf starts away from the help page', 'terminal',
     FForm.ShelfPageForTest);
   FForm.FilterCommandCenter('wanteddoc');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the opened help document matches', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  TTyControlAccess(List).DblClick;
+  AssertEquals('only the opened help document matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest('help:' + IntToStr(Session) +
+    '|TCenterTarget.WantedDoc');
   AssertEquals('invoking reveals through the tab path', 'help',
     FForm.ShelfPageForTest);
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.SourceIdQueryMatchesHelpRow;
-var
-  List: TTyListBox;
 begin
   CenterHelpSession(FForm, Self);
   FForm.FilterCommandCenter('src-workspace');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the workspace help document matches', 1,
-    List.Items.Count);
-  AssertTrue('the help row survives',
-    Pos('TCenterTarget.WantedDoc', List.Items.Text) > 0);
+  AssertEquals('only the workspace help document matches', 1, RowCount);
+  AssertTrue('the help row survives', HasTitle('TCenterTarget.WantedDoc'));
 end;
 
 procedure TMainFormCommandCenterTests.NoOpenedHelpShowsNoHelpRows;
-var
-  List: TTyListBox;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertEquals('no help rows without an opened document', 0,
-    Pos('Help: ', List.Items.Text));
+    KindRows('Help'));
 end;
 
 procedure TMainFormCommandCenterTests.StagedSettingsFilterToOneSettingRow;
-var
-  List: TTyListBox;
 begin
   FForm.Settings.Save;
   FForm.FilterCommandCenter('bottom-page');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged setting matches', 1, List.Items.Count);
-  AssertTrue('the setting row survives',
-    Pos('layout.bottom-page', List.Items.Text) > 0);
+  AssertEquals('only the staged setting matches', 1, RowCount);
+  AssertTrue('the setting row survives', HasTitle('layout.bottom-page'));
 end;
 
 procedure TMainFormCommandCenterTests.InvokingSettingOpensTheSettingsDocumentAndDismisses;
-var
-  List: TTyListBox;
 begin
   FForm.Settings.Save;
   FForm.FilterCommandCenter('bottom-page');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  AssertEquals('only the staged setting matches', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  TTyControlAccess(List).DblClick;
+  AssertEquals('only the staged setting matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest('setting:' +
+    UserSettingsLayoutBottomPageKey);
   AssertEquals('invoking opens the settings document', 1,
     FForm.Controller.Documents.Count);
   AssertEquals('the opened document is the settings document',
     FForm.Settings.Path, FForm.Controller.Document.Path);
-  AssertFalse('the overlay dismisses after invoke',
-    ChildNamed('CommandCenterHost').Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.GroupQueryMatchesSettingRow;
-var
-  List: TTyListBox;
 begin
   FForm.Settings.Save;
   FForm.FilterCommandCenter('toolchain');
-  List := ChildNamed('CommandCenterList') as TTyListBox;
   AssertTrue('the toolchain setting row survives',
-    Pos('Setting: default-toolchain-id (toolchain)', List.Items.Text) > 0);
+    Pos('default-toolchain-id | Setting (toolchain)', RowsText) > 0);
 end;
 
 procedure TMainFormCommandCenterTests.EmptyQueryListsSettingRows;
-var
-  List: TTyListBox;
-  Row: Integer;
-  SettingRows: Integer;
 begin
   FForm.OpenCommandCenter;
-  List := ChildNamed('CommandCenterList') as TTyListBox;
-  SettingRows := 0;
-  for Row := 0 to List.Items.Count - 1 do
-    if Pos('Setting: ', List.Items[Row]) = 1 then
-      Inc(SettingRows);
-  AssertEquals('the static settings catalog lists', 5, SettingRows);
+  AssertEquals('the static settings catalog lists', 5, KindRows('Setting'));
 end;
 
 initialization

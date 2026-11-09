@@ -5,14 +5,11 @@ unit test_mainform_operations;
 interface
 
 uses
-  tyControls.ListBox,
-  Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
+  Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.app.operations, tyfpcode.core.settings, tyfpcode.mainform,
   test_support;
 
 type
-  TTyControlAccess = class(TControl);
-
   TMainFormOperationsTests = class(TTestCase)
   private
     FForm: TMainForm;
@@ -20,7 +17,7 @@ type
     FSettingsExisted: Boolean;
     FSettingsPath: string;
     FSettingsSnapshot: RawByteString;
-    function ChildNamed(const AName: string): TControl;
+    function RowsText: string;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
   protected
@@ -85,59 +82,53 @@ begin
     Removed);
 end;
 
-function TMainFormOperationsTests.ChildNamed(const AName: string): TControl;
+function TMainFormOperationsTests.RowsText: string;
 var
-  Found: TComponent;
+  Index: Integer;
+  Titles: TStringArray;
 begin
-  Found := FindOwnedComponent(FForm, AName);
-  AssertNotNull('the workbench child ' + AName + ' is reachable by name',
-    Found);
-  AssertTrue('the workbench child ' + AName + ' is a control',
-    Found is TControl);
-  Result := TControl(Found);
+  Titles := FForm.QuickPickTitlesForTest;
+  Result := '';
+  for Index := 0 to High(Titles) do
+    Result := Result + Titles[Index] + LineEnding;
 end;
 
 procedure TMainFormOperationsTests.TheOverlayListsTheStartedBuild;
-var
-  List: TTyListBox;
 begin
   FForm.StartOperationForTest('build', 'Build project', 'demo.lpi');
   FForm.OpenOperations;
-  List := ChildNamed('OperationsList') as TTyListBox;
-  AssertEquals('the started build lists', 1, List.Items.Count);
-  AssertTrue('the build row survives',
-    Pos('Build project', List.Items.Text) > 0);
-  AssertTrue('the overlay is visible',
-    ChildNamed('OperationsHost').Visible);
+  AssertEquals('the started build lists', 1,
+    Length(FForm.QuickPickTitlesForTest));
+  AssertTrue('the build row survives', Pos('Build project', RowsText) > 0);
+  AssertEquals('its context is the detail', 'demo.lpi',
+    FForm.QuickPickDetailsForTest[0]);
+  AssertTrue('the overlay is visible', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormOperationsTests.InvokingStopRequestsCancelThroughTheButton;
 var
   Found: TTyOperation;
-  List: TTyListBox;
+  OperationId: string;
 begin
   FForm.StartOperationForTest('build', 'Build project', 'demo.lpi');
   FForm.OpenOperations;
-  List := ChildNamed('OperationsList') as TTyListBox;
-  AssertEquals('the started build lists', 1, List.Items.Count);
-  List.ItemIndex := 0;
-  FForm.InvokeOperationsForTest;
+  AssertEquals('the started build lists', 1,
+    Length(FForm.QuickPickTitlesForTest));
+  OperationId := FForm.Operations.ListOperations[0].Id;
+  FForm.InvokeQuickPickItemForTest(OperationId);
   AssertTrue('the started operation is found',
-    FForm.Operations.TryFind(
-      FForm.Operations.ListOperations[0].Id, Found));
+    FForm.Operations.TryFind(OperationId, Found));
   AssertTrue('invoking requests cancel through the stop path',
     Found.CancelRequested);
-  AssertTrue('the overlay dismisses after invoke',
-    not ChildNamed('OperationsHost').Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormOperationsTests.DismissingKeepsTheOperationAlive;
 begin
   FForm.StartOperationForTest('build', 'Build project', 'demo.lpi');
   FForm.OpenOperations;
-  FForm.CloseOperations;
-  AssertFalse('the overlay dismisses',
-    ChildNamed('OperationsHost').Visible);
+  FForm.CloseQuickPick;
+  AssertFalse('the overlay dismisses', FForm.QuickPickShowing);
   AssertEquals('the operation survives the dismiss', 1,
     FForm.Operations.ActiveCount);
 end;
@@ -147,10 +138,10 @@ var
   ChildRow: string;
   FirstChild: string;
   Index: Integer;
-  List: TTyListBox;
   ParentId: string;
   ParentRow: string;
   SecondChild: string;
+  Titles: TStringArray;
 begin
   FForm.StartOperationForTest('build', 'Build project', 'demo.lpi');
   ParentId := FForm.Operations.ListOperations[0].Id;
@@ -162,31 +153,27 @@ begin
   FForm.Operations.UpdateProgress(SecondChild, 10);
   FForm.Operations.AppendChannelEvent(SecondChild, 'fpc', 'linking');
   FForm.OpenOperations;
-  List := ChildNamed('OperationsList') as TTyListBox;
-  AssertEquals('parent plus two children list', 3, List.Items.Count);
-  ParentRow := List.Items[0];
+  Titles := FForm.QuickPickTitlesForTest;
+  AssertEquals('parent plus two children list', 3, Length(Titles));
+  ParentRow := Titles[0];
   AssertTrue('the parent shows the derived aggregate',
     Pos('62%%', ParentRow) > 0);
   AssertFalse('the parent is not indented',
     (Length(ParentRow) > 0) and (ParentRow[1] = ' '));
   ChildRow := '';
-  for Index := 0 to List.Items.Count - 1 do
-    if Pos('Compile packages', List.Items[Index]) > 0 then
-      ChildRow := List.Items[Index];
+  for Index := 0 to High(Titles) do
+    if Pos('Compile packages', Titles[Index]) > 0 then
+      ChildRow := Titles[Index];
   AssertTrue('the child row lists', ChildRow <> '');
   AssertTrue('the child row is indented',
     (Length(ChildRow) >= 2) and (Copy(ChildRow, 1, 2) = '  '));
-  AssertTrue('the channel count lists',
-    Pos('[1 events]', List.Items.Text) > 0);
+  AssertTrue('the channel count lists', Pos('[1 events]', RowsText) > 0);
 end;
 
 procedure TMainFormOperationsTests.InvokingChildRequestsCancelKeepsParentActive;
 var
-  ChildAt: Integer;
   ChildId: string;
   Found: TTyOperation;
-  Index: Integer;
-  List: TTyListBox;
   ParentId: string;
 begin
   FForm.StartOperationForTest('build', 'Build project', 'demo.lpi');
@@ -194,22 +181,15 @@ begin
   ChildId := FForm.Operations.StartChildOperation(ParentId, 'compile',
     'Compile packages', 'demo.lpi', 1);
   FForm.OpenOperations;
-  List := ChildNamed('OperationsList') as TTyListBox;
-  Index := -1;
-  for ChildAt := 0 to List.Items.Count - 1 do
-    if Pos('Compile packages', List.Items[ChildAt]) > 0 then
-      Index := ChildAt;
-  AssertTrue('the child row lists', Index >= 0);
-  List.ItemIndex := Index;
-  FForm.InvokeOperationsForTest;
+  AssertTrue('the child row lists', Pos('Compile packages', RowsText) > 0);
+  FForm.InvokeQuickPickItemForTest(ChildId);
   AssertTrue('the child is found', FForm.Operations.TryFind(ChildId, Found));
   AssertTrue('invoking requests cancel on the child',
     Found.CancelRequested);
   AssertTrue('the parent stays active',
     FForm.Operations.TryFind(ParentId, Found));
   AssertEquals(Ord(opsRunning), Ord(Found.State));
-  AssertTrue('the overlay dismisses after invoke',
-    not ChildNamed('OperationsHost').Visible);
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 initialization
