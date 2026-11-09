@@ -79,7 +79,8 @@ begin
   FRefreshing := True;
   try
     FSurface.SetReadOnly(False);
-    FSurface.SetText(FDocument.Text);
+    if FSurface.GetText <> FDocument.Text then
+      FSurface.SetText(FDocument.Text);
     FSurface.SetReadOnly(FDocument.Encoding = teUnsupported);
   finally
     FRefreshing := False;

@@ -16,7 +16,7 @@
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="395"/>
-    <Files Count="47">
+    <Files Count="49">
       <Item1>
         <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
         <UnitName Value="tyfpcode.ui.apiexplorerview"/>
@@ -205,6 +205,14 @@
         <Filename Value="..\src\ui\tyfpcode.ui.outlineicons.pas"/>
         <UnitName Value="tyfpcode.ui.outlineicons"/>
       </Item47>
+      <Item48>
+        <Filename Value="..\src\ui\tyfpcode.ui.listsurface.pas"/>
+        <UnitName Value="tyfpcode.ui.listsurface"/>
+      </Item48>
+      <Item49>
+        <Filename Value="..\src\ui\tyfpcode.ui.completionview.pas"/>
+        <UnitName Value="tyfpcode.ui.completionview"/>
+      </Item49>
     </Files>
     <i18n>
       <EnableI18N Value="True"/>

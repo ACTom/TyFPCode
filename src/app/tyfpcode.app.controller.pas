@@ -264,6 +264,10 @@ type
     FOperationState: TAppOperationState;
     FCompletion: TTyLangItems;
     FCompletionPending: Boolean;
+    FCompletionAsked: Boolean;
+    FCompletionAskedLine: Integer;
+    FCompletionAskedVersion: QWord;
+    FCaretLine: Integer;
     FOutline: TTyLangItems;
     FOutlineForPath: string;
     FOutlineForVersion: QWord;
@@ -545,6 +549,8 @@ type
     function GoToDefinition(ALine, AColumn: Integer): Boolean;
     function CompletionPending: Boolean;
     function TakeCompletion: TTyLangItems;
+    procedure CancelCompletion;
+    procedure NoteCaretLine(ALine: Integer);
     function RequestCompletion(ALine, AColumn: Integer;
       const APrefix: string): Boolean;
     function RequestOutline: Boolean;
@@ -1393,7 +1399,11 @@ begin
               FeedExplorerFromOutline(AResponse.Items);
             end;
           lrkCompletion:
+            if FCompletionAsked and Assigned(FStore.Active) and
+              (FStore.Active.Version = FCompletionAskedVersion) and
+              (FCaretLine = FCompletionAskedLine) then
             begin
+              FCompletionAsked := False;
               FCompletion := AResponse.Items;
               FCompletionPending := True;
             end;
@@ -1470,6 +1480,21 @@ begin
   FCompletionPending := False;
 end;
 
+procedure TAppController.CancelCompletion;
+begin
+  FCompletionAsked := False;
+  FCompletionPending := False;
+  FCompletion := nil;
+end;
+
+procedure TAppController.NoteCaretLine(ALine: Integer);
+begin
+  FCaretLine := ALine;
+  if (FCompletionAsked or FCompletionPending) and
+    (ALine <> FCompletionAskedLine) then
+    CancelCompletion;
+end;
+
 function TAppController.RequestCompletion(ALine, AColumn: Integer;
   const APrefix: string): Boolean;
 var
@@ -1477,9 +1502,14 @@ var
 begin
   Result := False;
   FCompletionPending := False;
-  if not LanguageAvailable(Reason) then
-    Exit;
+  FCompletionAsked := False;
   if not Assigned(FStore.Active) then
+    Exit;
+  FCompletionAsked := True;
+  FCompletionAskedLine := ALine;
+  FCompletionAskedVersion := FStore.Active.Version;
+  FCaretLine := ALine;
+  if not LanguageAvailable(Reason) then
     Exit;
   SynchroniseMirrors;
   Result := FLanguage.RequestAt(lrkCompletion, FStore.Active.Path,

@@ -5,7 +5,7 @@ unit tyfpcode.mainform;
 interface
 
 uses
-  Classes, Forms, Controls, ExtCtrls, StdCtrls, Graphics, Menus, LCLType,
+  Classes, SysUtils, Forms, Controls, ExtCtrls, StdCtrls, Graphics, Menus, LCLType,
   tyControls.Notification, tyControls.Alert,
   tyControls.Form, tyControls.Panel, tyControls.Button, tyControls.GlyphButtons,
   tyControls.Menu, tyControls.Edit, tyControls.ComboBox, tyControls.ListBox,
@@ -43,7 +43,8 @@ uses
   tyfpcode.ui.welcomeframe, tyfpcode.app.welcomepage, tyfpcode.core.capability,
   tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
-  tyfpcode.ui.helpview,
+  tyfpcode.ui.helpview, tyControls.ListView, tyfpcode.core.listsurface,
+  tyfpcode.ui.listsurface, tyfpcode.ui.completionview,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
   tyfpcode.ui.problemsframe, tyfpcode.ui.problemsview, tyfpcode.core.treesurface,
   tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
@@ -182,9 +183,14 @@ type
     FOutlineView: TTyOutlineView;
     FOutlineKey: string;
     FCompletionDismiss: Boolean;
-    FCompletionHost: TTyPanel;
-    FCompletionList: TTyListBox;
+    FCompletionItems: TTyLangItems;
+    FCompletionLine: Integer;
+    FCompletionList: TTyListView;
     FCompletionPrefix: string;
+    FCompletionStart: Integer;
+    FCompletionSurface: TTyListViewSurface;
+    FCompletionSurfaceRef: ITyListSurface;
+    FCompletionView: TTyCompletionView;
     FSnippetCatalog: TTySnippetCatalog;
     FSnippetKeys: TTySnippetKeyAdapter;
     FTerminalInput: TTyEdit;
@@ -444,8 +450,11 @@ type
     procedure HideCompletion;
     procedure RequestCompletion;
     procedure HandleCompleteClick(Sender: TObject);
-    procedure HandleCompletionCommit(Sender: TObject);
-    procedure HandleCompletionExit(Sender: TObject);
+    procedure HandleCompletionActivate(ARow: TTyListRowId);
+    procedure HandleCompletionEditorExit(Sender: TObject);
+    procedure HandleCodeCaretChange(Sender: TObject);
+    procedure UpdateCompletionAtCaret;
+    function CompletionOpen: Boolean;
     procedure HandleDefinitionClick(Sender: TObject);
     procedure HandleReferencesClick(Sender: TObject);
     procedure HandleSearchClick(Sender: TObject);
@@ -686,6 +695,8 @@ type
     procedure FilterCommandCenter(const AQuery: string);
     procedure OpenOperations;
     procedure CloseOperations;
+    function CompletionRowsForTest: TStringArray;
+    function CompletionSelectedForTest: Integer;
     procedure StartOperationForTest(const AKind, ATitle, AContext: string);
     procedure InvokeOperationsForTest;
     property Operations: TTyOperationCenter read FOperations;
@@ -929,7 +940,7 @@ resourcestring
 implementation
 
 uses
-  SysUtils, Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyfpcode.core.lexer,
+  Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyfpcode.core.lexer,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
   tyfpcode.build.directfpc,
   tyfpcode.core.toolchain,
@@ -940,6 +951,12 @@ uses
   tyfpcode.core.textsurface, tyfpcode.ui.editorview;
 
 {$R *.lfm}
+
+const
+  CompletionListWidth = 360;
+  CompletionListHeight = 200;
+  CompletionCaretGap = 18;
+  CompletionPageRows = 8;
 
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
@@ -1370,6 +1387,10 @@ begin
   FSearchView := nil;
   FRenameView.Free;
   FRenameView := nil;
+  FCompletionView.Free;
+  FCompletionView := nil;
+  FCompletionSurfaceRef := nil;
+  FCompletionSurface := nil;
   FOutlineView := nil;
   FTemplateView.Free;
   FTemplateView := nil;
@@ -2579,19 +2600,16 @@ begin
   FSearchView := FSearchFrame.View;
   FRenameView := TTyRenameView.Create(FRenameMemo);
   FRenameView.RenderEmpty;
-  FCompletionHost := TTyPanel.Create(Self);
-  FCompletionHost.Name := 'CompletionHost';
-  FCompletionHost.Caption := '';
-  FCompletionHost.Parent := FCodeHost;
-  FCompletionHost.Align := alNone;
-  FCompletionHost.Width := 260;
-  FCompletionHost.Height := 160;
-  FCompletionHost.Visible := False;
-
-  FCompletionList := TTyListBox.Create(Self);
+  FCompletionList := TTyListView.Create(Self);
   FCompletionList.Name := 'CompletionList';
-  FCompletionList.Parent := FCompletionHost;
-  FCompletionList.Align := alClient;
+  FCompletionList.Parent := FCodeHost;
+  FCompletionList.Align := alNone;
+  FCompletionList.SetBounds(0, 0, CompletionListWidth, CompletionListHeight);
+  FCompletionList.TabStop := False;
+  FCompletionList.Visible := False;
+  FCompletionSurface := TTyListViewSurface.Create(FCompletionList);
+  FCompletionSurfaceRef := FCompletionSurface;
+  FCompletionView := TTyCompletionView.Create(FCompletionSurfaceRef);
 
   FCenterHost := TTyPanel.Create(Self);
   FCenterHost.Name := 'CommandCenterHost';
@@ -2699,8 +2717,9 @@ begin
 
   KeyPreview := True;
   OnKeyDown := @HandleCompletionKey;
-  FCompletionList.OnDblClick := @HandleCompletionCommit;
-  FCompletionList.OnExit := @HandleCompletionExit;
+  FCompletionSurface.OnRowActivate := @HandleCompletionActivate;
+  FCodeEditor.OnExit := @HandleCompletionEditorExit;
+  FCodeEditor.OnChangeCaretPos := @HandleCodeCaretChange;
 
   FOutlineView := FOutlineFrame.View;
   TerminalProfiles := TTyShellProfiles.Detect;
@@ -4790,14 +4809,63 @@ begin
     Result := string(Copy(Line, Scan + 1, Caret - Scan));
 end;
 
-procedure TMainForm.HandleCompletionCommit(Sender: TObject);
+procedure TMainForm.HandleCompletionActivate(ARow: TTyListRowId);
 begin
+  FCompletionSurface.SelectRow(ARow);
   CommitCompletion;
 end;
 
-procedure TMainForm.HandleCompletionExit(Sender: TObject);
+procedure TMainForm.HandleCompletionEditorExit(Sender: TObject);
 begin
   FCompletionDismiss := True;
+end;
+
+function TMainForm.CompletionOpen: Boolean;
+begin
+  Result := Assigned(FCompletionList) and FCompletionList.Visible;
+end;
+
+procedure TMainForm.HandleCodeCaretChange(Sender: TObject);
+begin
+  if FCodeEditor.Carets.Count = 0 then
+    Exit;
+  FController.NoteCaretLine(FCodeEditor.Carets[0].PosY + 1);
+  if CompletionOpen then
+    UpdateCompletionAtCaret;
+end;
+
+procedure TMainForm.UpdateCompletionAtCaret;
+var
+  Prefix: string;
+begin
+  Prefix := IdentifierPrefixAt(FCodeEditor);
+  if (FCodeEditor.Carets.Count = 0) or
+    (FCodeEditor.Carets[0].PosY + 1 <> FCompletionLine) or
+    (FCodeEditor.Carets[0].PosX - Length(Prefix) <> FCompletionStart) then
+  begin
+    HideCompletion;
+    Exit;
+  end;
+  FCompletionPrefix := Prefix;
+  if FCompletionView.Render(FCompletionItems, Prefix) = 0 then
+    HideCompletion;
+end;
+
+function TMainForm.CompletionRowsForTest: TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  if not CompletionOpen then
+    Exit;
+  SetLength(Result, FCompletionList.Items.Count);
+  for Index := 0 to FCompletionList.Items.Count - 1 do
+    Result[Index] := FCompletionList.Items[Index].Caption;
+end;
+
+function TMainForm.CompletionSelectedForTest: Integer;
+begin
+  Result := FCompletionSurface.SelectedRow;
 end;
 
 procedure TMainForm.HandleCompleteClick(Sender: TObject);
@@ -5021,63 +5089,67 @@ end;
 
 procedure TMainForm.HideCompletion;
 begin
-  if not Assigned(FCompletionHost) then
+  if not Assigned(FCompletionList) then
     Exit;
-  FCompletionHost.Visible := False;
+  FCompletionList.Visible := False;
   FCompletionPrefix := '';
+  FCompletionItems := nil;
   FCompletionDismiss := False;
-  if FCodeEditor.CanSetFocus then
-    FCodeEditor.SetFocus;
+  FController.CancelCompletion;
 end;
 
 procedure TMainForm.ShowCompletion(const AItems: TTyLangItems);
 var
   Anchor: TATPoint;
-  Index: Integer;
+  Prefix: string;
 begin
-  if not Assigned(FCompletionHost) then
+  if not Assigned(FCompletionList) then
     Exit;
-  FCompletionList.Items.BeginUpdate;
-  try
-    FCompletionList.Items.Clear;
-    for Index := 0 to High(AItems) do
-      FCompletionList.Items.Add(AItems[Index].Text);
-  finally
-    FCompletionList.Items.EndUpdate;
-  end;
-  if FCompletionList.Items.Count = 0 then
+  if FCodeEditor.Carets.Count = 0 then
   begin
     HideCompletion;
     Exit;
   end;
-  FCompletionList.ItemIndex := 0;
-  if FCodeEditor.Carets.Count > 0 then
+  Prefix := IdentifierPrefixAt(FCodeEditor);
+  if (FCodeEditor.Carets[0].PosY + 1 <> FCompletionLine) or
+    (FCodeEditor.Carets[0].PosX - Length(Prefix) <> FCompletionStart) then
   begin
-    Anchor := FCodeEditor.CaretPosToClientPos(
-      Point(FCodeEditor.Carets[0].PosX, FCodeEditor.Carets[0].PosY));
-    FCompletionHost.Left := FCodeEditor.Left + Anchor.X;
-    FCompletionHost.Top := FCodeEditor.Top + Anchor.Y + 18;
+    HideCompletion;
+    Exit;
   end;
-  FCompletionHost.Visible := True;
-  FCompletionHost.BringToFront;
-  if FCompletionList.CanSetFocus then
-    FCompletionList.SetFocus;
+  FCompletionItems := Copy(AItems, 0, Length(AItems));
+  FCompletionPrefix := Prefix;
+  if FCompletionView.Render(FCompletionItems, Prefix) = 0 then
+  begin
+    HideCompletion;
+    Exit;
+  end;
+  Anchor := FCodeEditor.CaretPosToClientPos(
+    Point(FCodeEditor.Carets[0].PosX, FCodeEditor.Carets[0].PosY));
+  FCompletionList.Left := FCodeEditor.Left + Anchor.X;
+  if FCompletionList.Left + FCompletionList.Width > FCodeHost.ClientWidth then
+    FCompletionList.Left := FCodeHost.ClientWidth - FCompletionList.Width;
+  if FCompletionList.Left < 0 then
+    FCompletionList.Left := 0;
+  FCompletionList.Top := FCodeEditor.Top + Anchor.Y + CompletionCaretGap;
+  FCompletionList.Visible := True;
+  FCompletionList.BringToFront;
 end;
 
 procedure TMainForm.CommitCompletion;
 var
-  Chosen: string;
+  Chosen, Prefix: string;
 begin
-  if not Assigned(FCompletionHost) or not FCompletionHost.Visible then
+  if not CompletionOpen then
     Exit;
-  if FCompletionList.ItemIndex < 0 then
+  if not FCompletionView.TrySelectedText(Chosen) then
     Exit;
-  Chosen := FCompletionList.Items[FCompletionList.ItemIndex];
-  if Length(Chosen) > Length(FCompletionPrefix) then
+  Prefix := FCompletionPrefix;
+  HideCompletion;
+  if Length(Chosen) > Length(Prefix) then
     FCodeEditor.TextInsertAtCarets(
-      UnicodeString(Copy(Chosen, Length(FCompletionPrefix) + 1,
-        Length(Chosen))), False, False, False);
-  FCompletionDismiss := True;
+      UnicodeString(Copy(Chosen, Length(Prefix) + 1, Length(Chosen))),
+      False, False, False);
 end;
 
 procedure TMainForm.RequestCompletion;
@@ -5092,7 +5164,9 @@ begin
   if FCodeEditor.Carets.Count = 0 then
     Exit;
   FCompletionPrefix := IdentifierPrefixAt(FCodeEditor);
-  FController.RequestCompletion(FCodeEditor.Carets[0].PosY + 1,
+  FCompletionLine := FCodeEditor.Carets[0].PosY + 1;
+  FCompletionStart := FCodeEditor.Carets[0].PosX - Length(FCompletionPrefix);
+  FController.RequestCompletion(FCompletionLine,
     FCodeEditor.Carets[0].PosX + 1, FCompletionPrefix);
 end;
 
@@ -5180,25 +5254,35 @@ begin
     RequestCompletion;
     Exit;
   end;
-  if not Assigned(FCompletionHost) or not FCompletionHost.Visible then
+  if (Key = VK_ESCAPE) and (Shift = []) and not CompletionOpen then
+    FController.CancelCompletion;
+  if not CompletionOpen then
     Exit;
   case Key of
     VK_ESCAPE:
       begin
         Key := 0;
-        FCompletionDismiss := True;
+        HideCompletion;
       end;
     VK_UP:
       begin
         Key := 0;
-        if FCompletionList.ItemIndex > 0 then
-          FCompletionList.ItemIndex := FCompletionList.ItemIndex - 1;
+        FCompletionSurface.MoveSelection(-1);
       end;
     VK_DOWN:
       begin
         Key := 0;
-        if FCompletionList.ItemIndex < FCompletionList.Items.Count - 1 then
-          FCompletionList.ItemIndex := FCompletionList.ItemIndex + 1;
+        FCompletionSurface.MoveSelection(1);
+      end;
+    VK_PRIOR:
+      begin
+        Key := 0;
+        FCompletionSurface.MoveSelection(-CompletionPageRows);
+      end;
+    VK_NEXT:
+      begin
+        Key := 0;
+        FCompletionSurface.MoveSelection(CompletionPageRows);
       end;
     VK_RETURN, VK_TAB:
       begin
@@ -11474,7 +11558,13 @@ begin
         FController.PendingRenameName);
   end;
   if FCompletionDismiss then
-    HideCompletion
+  begin
+    FCompletionDismiss := False;
+    if FCompletionList.Focused then
+      FCodeEditor.SetFocus
+    else
+      HideCompletion;
+  end
   else if FController.CompletionPending then
     ShowCompletion(FController.TakeCompletion);
   if Assigned(FJournal) and Assigned(FController.Document) then

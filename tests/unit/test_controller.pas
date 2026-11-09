@@ -334,6 +334,9 @@ type
     procedure StatusSaysCheckingUntilDiscoveryFinishes;
     procedure TheToolchainItemSaysCheckingUntilDiscoveryFinishes;
     procedure ADefinitionJumpOpensForNavigation;
+    procedure ACompletionForAnOlderVersionIsDropped;
+    procedure ACompletionFromAnotherLineIsDropped;
+    procedure ACompletionForTheCurrentTextIsKept;
     procedure AnOpenFromTheDialogAfterAJumpIsTheUsers;
     procedure ClosingAProjectRemovesItFromTheStatus;
     procedure StatusNamesTheDefaultModeNotTheFirstOne;
@@ -3491,6 +3494,55 @@ begin
     FController.StatusItemText(siToolchain));
   AssertEquals('with no project there is no build context', '',
     FController.StatusItemText(siBuildContext));
+end;
+
+procedure TControllerTests.ACompletionForTheCurrentTextIsKept;
+var
+  Path: string;
+  Response: TTyLangResponse;
+begin
+  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(Path));
+  FController.RequestCompletion(2, 1, 'e');
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('end', '', '', 0, 0, 0);
+  FController.HandleLanguageResponse(nil, lrkCompletion, Response);
+  AssertTrue('the answer is pending', FController.CompletionPending);
+  AssertEquals('and whole', 1, Length(FController.TakeCompletion));
+end;
+
+procedure TControllerTests.ACompletionForAnOlderVersionIsDropped;
+var
+  Path: string;
+  Response: TTyLangResponse;
+begin
+  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(Path));
+  FController.RequestCompletion(2, 1, 'e');
+  FController.Document.ReplaceText(UnicodeString('unit here;'#10'end;'#10));
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('end', '', '', 0, 0, 0);
+  FController.HandleLanguageResponse(nil, lrkCompletion, Response);
+  AssertFalse('the edit made the answer stale', FController.CompletionPending);
+  AssertEquals('so nothing is taken', 0, Length(FController.TakeCompletion));
+end;
+
+procedure TControllerTests.ACompletionFromAnotherLineIsDropped;
+var
+  Path: string;
+  Response: TTyLangResponse;
+begin
+  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(Path));
+  FController.RequestCompletion(2, 1, 'e');
+  FController.NoteCaretLine(1);
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('end', '', '', 0, 0, 0);
+  FController.HandleLanguageResponse(nil, lrkCompletion, Response);
+  AssertFalse('the caret left the line', FController.CompletionPending);
 end;
 
 procedure TControllerTests.ADefinitionJumpOpensForNavigation;

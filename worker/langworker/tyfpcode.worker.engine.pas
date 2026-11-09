@@ -194,6 +194,7 @@ var
   Version: Int64;
   Index, Shown: Integer;
   Item: TIdentifierListItem;
+  Kind: string;
 begin
   if not ResolveMirror(ARequest, Buffer, Version, AResponse) then
     Exit;
@@ -217,7 +218,10 @@ begin
   for Index := 0 to Shown - 1 do
   begin
     Item := CodeToolBoss.IdentifierList.FilteredItems[Index];
-    AResponse.AddItem(Item.Identifier, '', '', 0, 0, 0);
+    Kind := '';
+    if Item.GetDesc <> ctnNone then
+      Kind := NodeDescriptionAsString(Item.GetDesc);
+    AResponse.AddItem(Item.Identifier, Kind, '', 0, 0, 0);
   end;
   if Length(AResponse.Items) = 0 then
     AResponse.Outcome := loEmpty

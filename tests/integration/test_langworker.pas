@@ -57,6 +57,7 @@ type
     procedure AMalformedLineIsAProtocolErrorNotACrash;
     procedure TheWorkerNeverWritesTheFileItAnalyses;
     procedure CompletionFiltersByPrefix;
+    procedure CompletionItemsCarryTheirKind;
     procedure DefinitionResolvesThroughTheMirror;
     procedure DiagnosticsReportASyntaxErrorFromTheMirror;
     procedure DiagnosticsOnValidSourceAreEmptyNotUnknown;
@@ -502,6 +503,39 @@ begin
     Length(Narrow.Items) < Length(Broad.Items));
   AssertEquals('and what survives starts with it', 'Wanted',
     Narrow.Items[0].Text);
+end;
+
+procedure TLangWorkerTests.CompletionItemsCarryTheirKind;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+  Source: string;
+  Index: Integer;
+  ThingKind, ValueKind: string;
+begin
+  StartWorker;
+  Source := string(ReadTestFile(CorpusPath('refs_caller.pas')));
+  Source := StringReplace(Source, 'function CallPlain: Integer;',
+    'procedure DoThing;' + LineEnding + 'var DoValue: Integer;' + LineEnding +
+    'function CallPlain: Integer;', []);
+  OpenMirror('refs_caller.pas', 1, Source);
+
+  Request := RequestFor(lrkCompletion, 'refs_caller.pas', 1);
+  Request.Line := 22;
+  Request.Column := 22;
+  Request.Prefix := 'Do';
+  AssertTrue('completion must answer', FHarness.Ask(Request, Response));
+  ThingKind := '?';
+  ValueKind := '?';
+  for Index := 0 to High(Response.Items) do
+  begin
+    if Response.Items[Index].Text = 'DoThing' then
+      ThingKind := Response.Items[Index].Detail;
+    if Response.Items[Index].Text = 'DoValue' then
+      ValueKind := Response.Items[Index].Detail;
+  end;
+  AssertEquals('a procedure says so', 'Procedure', ThingKind);
+  AssertEquals('a variable says so', 'Var', ValueKind);
 end;
 
 procedure TLangWorkerTests.DefinitionResolvesThroughTheMirror;
