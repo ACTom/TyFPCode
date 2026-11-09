@@ -267,7 +267,6 @@ type
     FCompletionAsked: Boolean;
     FCompletionAskedLine: Integer;
     FCompletionAskedVersion: QWord;
-    FCaretLine: Integer;
     FOutline: TTyLangItems;
     FOutlineForPath: string;
     FOutlineForVersion: QWord;
@@ -1400,8 +1399,7 @@ begin
             end;
           lrkCompletion:
             if FCompletionAsked and Assigned(FStore.Active) and
-              (FStore.Active.Version = FCompletionAskedVersion) and
-              (FCaretLine = FCompletionAskedLine) then
+              (FStore.Active.Version = FCompletionAskedVersion) then
             begin
               FCompletionAsked := False;
               FCompletion := AResponse.Items;
@@ -1489,7 +1487,6 @@ end;
 
 procedure TAppController.NoteCaretLine(ALine: Integer);
 begin
-  FCaretLine := ALine;
   if (FCompletionAsked or FCompletionPending) and
     (ALine <> FCompletionAskedLine) then
     CancelCompletion;
@@ -1508,7 +1505,6 @@ begin
   FCompletionAsked := True;
   FCompletionAskedLine := ALine;
   FCompletionAskedVersion := FStore.Active.Version;
-  FCaretLine := ALine;
   if not LanguageAvailable(Reason) then
     Exit;
   SynchroniseMirrors;
