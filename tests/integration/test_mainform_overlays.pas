@@ -688,8 +688,7 @@ procedure TMainFormOverlaysTests.OpenBuildModes;
 var
   Folder: string;
 begin
-  Folder := FRoot + 'modes' + PathDelim;
-  ForceDirectories(Folder);
+  Folder := OverlaysProjectFolder('modes');
   CopyTestFile(LpiFixturePath('build_modes.lpi'), Folder + 'build_modes.lpi');
   CopyTestFile(LpiFixturePath('build_modes.lpr'), Folder + 'build_modes.lpr');
   CopyTestFile(LpiFixturePath('helper.pas'), Folder + 'helper.pas');
