@@ -107,6 +107,7 @@ type
     procedure EscapeCancelsTheRename;
     procedure NoRenameWindowOrMemoRemains;
     procedure ARefactorPreviewStaysOutOfTheStoredLayout;
+    procedure EnterWithAnUnchangedNameClosesTheBox;
   end;
 
 implementation
@@ -1273,6 +1274,24 @@ begin
   finally
     Second.Free;
   end;
+end;
+
+procedure TMainFormOverlaysTests.EnterWithAnUnchangedNameClosesTheBox;
+begin
+  OpenRenameUnit;
+  Press(VK_F2, []);
+  AssertTrue('F2 opens the rename box', RenamePopover.Showing);
+  AssertEquals('with the name as it is', 'OldName', NameEdit.Text);
+  SendKeyTo(NameEdit, VK_RETURN);
+  FForm.Poll;
+  AssertFalse('Enter with the same name closes the box',
+    RenamePopover.Showing);
+  AssertFalse('without asking for occurrences',
+    FForm.Controller.RenameRequestPending);
+  AssertNull('or opening a preview',
+    FindOwnedComponent(FForm, 'RefactorPreviewWin'));
+  AssertEquals('the text is as it was', RenameSourceLine, RenamedLine);
+  AssertTrue('focus returns to the editor', FForm.ActiveControl = Editor);
 end;
 
 initialization
