@@ -5,7 +5,7 @@ program TyFPCodeTests;
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
   Interfaces,
-  Classes, SysUtils, Windows, Process,
+  Classes, SysUtils, Windows, Process, Forms,
   consoletestrunner,
   test_support,
   test_tree_support,
@@ -344,6 +344,7 @@ begin
     Halt(0);
   if TryRunAsFakeFpc then
     Halt(0);
+  Forms.Application.Initialize;
   Runner := TTestRunner.Create(nil);
   try
     Runner.Initialize;
