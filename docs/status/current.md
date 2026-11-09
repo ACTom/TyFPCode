@@ -32,8 +32,10 @@ Phase 2 (the editor area) is accepted
 Welcome as an HTML page and the web and data formats, which the customer asked for after phase 2, are
 accepted ([`welcome-and-formats.md`](../acceptance/welcome-and-formats.md)); their plan is
 [`2026-11-06-tyfpcode-welcome-and-formats.md`](../plans/2026-11-06-tyfpcode-welcome-and-formats.md).
-Phase 3 (structured views) is built and awaits acceptance; its plan is
+Phase 3 (structured views) is accepted
+([`workbench-shell-phase-3.md`](../acceptance/workbench-shell-phase-3.md)); its plan is
 [`2026-11-08-tyfpcode-workbench-shell-phase-3.md`](../plans/2026-11-08-tyfpcode-workbench-shell-phase-3.md).
+Phase 4 (overlays and the rest) is next.
 Stage 2 resumes when the four phases have merged.
 
 | Stage | Ends when | Judged by |

@@ -5,7 +5,7 @@
 **Design:** [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md),
 "Activity bar and side bars", "Project groups" and "Panel".
 **Gate:** `tools/gate.ps1` passed at git `ed6aa4f`, 0.9.395.0, 3162 tests, 0 errors, 0 failures.
-**Window check:** awaiting the customer.
+**Window check:** passed by the customer on 2026-11-09. **Accepted** 2026-11-09.
 
 ## What the phase promised, and what it delivered
 
@@ -84,16 +84,16 @@ The minor findings are deferred and listed in the final report to the customer.
 
 ## Window check
 
-To be done by the customer, in both themes:
+Passed by the customer on 2026-11-09, in both themes:
 
-- [ ] Explorer on this repository: folders open on demand, no `.git`, a file opens as a pinned tab,
+- [x] Explorer on this repository: folders open on demand, no `.git`, a file opens as a pinned tab,
   Ctrl+Shift+E.
-- [ ] Outline of `ide/tyfpcode.mainform.pas` with `ide/tyfpcode.lpi` open: nested, with icons; a
+- [x] Outline of `ide/tyfpcode.mainform.pas` with `ide/tyfpcode.lpi` open: nested, with icons; a
   double-click jumps.
-- [ ] `tyfpcode.lpg` in Projects: Activate another project, Set as Startup, Compile, Build All, and F5 runs
+- [x] `tyfpcode.lpg` in Projects: Activate another project, Set as Startup, Compile, Build All, and F5 runs
   the startup project.
-- [ ] Search with Match Case and Match Whole Word; Ctrl+Shift+F with a word selected.
-- [ ] Staging, unstaging and committing in a scratch repository (`git config core.autocrlf false` first,
+- [x] Search with Match Case and Match Whole Word; Ctrl+Shift+F with a word selected.
+- [x] Staging, unstaging and committing in a scratch repository (`git config core.autocrlf false` first,
   F139); Ctrl+Shift+G.
-- [ ] Problems after a failing build: the filter box, the popover and a collapsed group.
-- [ ] Ctrl+Shift+E, F and G pressed with the editor focused.
+- [x] Problems after a failing build: the filter box, the popover and a collapsed group.
+- [x] Ctrl+Shift+E, F and G pressed with the editor focused.
