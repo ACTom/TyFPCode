@@ -855,6 +855,7 @@ type
     procedure SelectProblemsContextForTest(AIndex: Integer);
     procedure SelectProblemsProducerForTest(AIndex: Integer);
     procedure SelectProblemsLifecycleForTest(AIndex: Integer);
+    procedure PointTabMenuAtForTest(AIndex: Integer);
     function StageBuildOperationForTest(const AContext: string): string;
     function StageRunOperationForTest(const AContext: string): string;
     procedure NoteControllerTransition(APrevious, ACurrent: TAppOperationState;
@@ -6468,10 +6469,20 @@ begin
   CloseSavedTabs;
 end;
 
-procedure TMainForm.HandleTabMenuCopyPath(Sender: TObject);
+procedure TMainForm.PointTabMenuAtForTest(AIndex: Integer);
 begin
-  if (FContextTab >= 0) and (FContextTab < FEditorTabs.Count) then
-    Clipboard.AsText := FEditorTabs.ShownPath(FContextTab);
+  FContextTab := AIndex;
+end;
+
+procedure TMainForm.HandleTabMenuCopyPath(Sender: TObject);
+var
+  Path: string;
+begin
+  if (FContextTab < 0) or (FContextTab >= FEditorTabs.Count) then
+    Exit;
+  Path := FEditorTabs.FilePath(FContextTab);
+  if Path <> '' then
+    Clipboard.AsText := Path;
 end;
 
 procedure TMainForm.AnnounceDiscoveredToolchain;

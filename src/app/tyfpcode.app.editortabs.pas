@@ -55,6 +55,7 @@ type
     function IndexOfFlow(const AId: string): Integer;
     function Caption(AIndex: Integer; AModified: Boolean): string;
     function ShownPath(AIndex: Integer): string;
+    function FilePath(AIndex: Integer): string;
     property Count: Integer read GetCount;
     property Active: Integer read FActive write SetActive;
     property Tabs[AIndex: Integer]: TTyEditorTab read GetTab; default;
@@ -440,6 +441,15 @@ begin
     Result := FTabs[AIndex].FormPath
   else
     Result := FTabs[AIndex].Path;
+end;
+
+function TTyEditorTabs.FilePath(AIndex: Integer): string;
+begin
+  CheckIndex(AIndex);
+  if FTabs[AIndex].Kind = etkMerge then
+    Result := FTabs[AIndex].Path
+  else
+    Result := ShownPath(AIndex);
 end;
 
 function TTyEditorTabs.Caption(AIndex: Integer; AModified: Boolean): string;

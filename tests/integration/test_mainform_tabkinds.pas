@@ -5,7 +5,7 @@ unit test_mainform_tabkinds;
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, Menus, fpcunit, testregistry,
+  Classes, SysUtils, Types, Controls, Menus, Clipbrd, fpcunit, testregistry,
   tyControls.TabSet, tyControls.ToolWindows, tyControls.TreeView,
   tyControls.Memo, tyControls.Button, tyControls.ListGroupPanel,
   tyControls.Steps, tyControls.Alert, tyControls.Empty,
@@ -49,6 +49,7 @@ type
     procedure StageCrLfConflict(const AFile: string);
     procedure OpenMergeFromMenu(const AFile: string);
     procedure PressAccept;
+    procedure CopyPathOfTab(AIndex: Integer);
     function Git(const AArguments: array of string): string;
   protected
     procedure SetUp; override;
@@ -79,6 +80,7 @@ type
     procedure SwitchingMergeTabsKeepsEachResult;
     procedure MergeHasNoPanelWindow;
     procedure ASplitStaysHiddenUnderTextAndFlowTabs;
+    procedure CopyPathCopiesOnlyARealFile;
   end;
 
   TMainFormFlowTabsTests = class(TTestCase)
@@ -844,6 +846,43 @@ begin
   FForm.Poll;
   AssertEquals('the split comes back with the code tab', 2,
     FForm.VisibleEditorCountForTest);
+end;
+
+procedure TMainFormTabKindsTests.CopyPathOfTab(AIndex: Integer);
+var
+  Menu: TPopupMenu;
+  Item: TMenuItem;
+begin
+  Menu := FForm.FindComponent('DocumentTabMenu') as TPopupMenu;
+  AssertNotNull('the strip has a context menu', Menu);
+  Item := Menu.Items.Find('Copy Path');
+  AssertNotNull('the tab menu offers Copy Path', Item);
+  FForm.PointTabMenuAtForTest(AIndex);
+  Item.Click;
+end;
+
+procedure TMainFormTabKindsTests.CopyPathCopiesOnlyARealFile;
+const
+  UserText = 'text the user copied';
+var
+  Saved: string;
+begin
+  Saved := Clipboard.AsText;
+  try
+    Clipboard.AsText := UserText;
+    ChooseViewMenu('API Explorer');
+    CopyPathOfTab(FForm.EditorTabs.IndexOfText('api-explorer'));
+    AssertEquals('a tab with no file leaves the clipboard alone', UserText,
+      Clipboard.AsText);
+    StageConflicts(['merge.txt']);
+    OpenMergeFromMenu('merge.txt');
+    CopyPathOfTab(FForm.EditorTabs.Active);
+    AssertTrue('a merge tab copies its file''s full path: ' +
+      Clipboard.AsText, SameFileName(IncludeTrailingPathDelimiter(
+      ConflictRoot) + 'merge.txt', Clipboard.AsText));
+  finally
+    Clipboard.AsText := Saved;
+  end;
 end;
 
 var
