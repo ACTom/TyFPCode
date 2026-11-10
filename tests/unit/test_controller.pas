@@ -629,7 +629,7 @@ type
     procedure PullPreflightReloadsCleanDocument;
     procedure ReloadAdvancesVersionSoMirrorsResync;
     procedure ResyncStopsAtFirstDirtyLeavingLaterClean;
-    procedure NoProviderDeployReportsBuildableButNotRunnable;
+    procedure AnEnvironmentNoProviderServesIsNotRunnable;
     procedure TheLocalProviderIsRegistered;
     procedure LastArtifactFollowsTheProjectsBuild;
     procedure DeployRunningFollowsThePreHook;
@@ -10776,7 +10776,7 @@ begin
     string(Second.Text));
 end;
 
-procedure TControllerTests.NoProviderDeployReportsBuildableButNotRunnable;
+procedure TControllerTests.AnEnvironmentNoProviderServesIsNotRunnable;
 var
   Artifact: TTyArtifact;
   ErrorText: string;
@@ -10797,7 +10797,7 @@ begin
     'deploy';
   Target.Platform := 'win64';
   FController.SetDeployTarget(Target);
-  AssertFalse('a deploy with no provider refuses',
+  AssertFalse('a deploy to an environment no provider serves refuses',
     FController.DeployArtifact(Artifact, Operation, ErrorText));
   AssertTrue('the report names the artifact: ' + ErrorText,
     Pos('artifact-1', ErrorText) > 0);
