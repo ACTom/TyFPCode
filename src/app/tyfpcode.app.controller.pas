@@ -77,6 +77,8 @@ const
     'not edit.';
   AppMessageSaveNeedsDocument =
     'Open a Pascal source file before saving.';
+
+resourcestring
   AppMessageExternalNeedsDocument =
     'Open a file before reloading or merging it.';
   AppMessageReloadFailed = 'The file could not be reloaded: ';
@@ -84,6 +86,10 @@ const
   AppMessageMergeOverlaps =
     'Your edits overlap the changes on disk, so they cannot be merged: line ';
   AppMessageMergeFailed = 'The merge could not be saved: ';
+  AppMessageRenameInvalidName =
+    'The replacement is not a valid Pascal identifier';
+
+const
   AppMessageToolchainMissing =
     'No usable FPC compiler was found: ';
   AppMessageUnitDirectoryFailed =
@@ -1602,7 +1608,7 @@ begin
   CancelRename;
   if not TTyRenameEditBuilder.ValidNewName(ANewName) then
   begin
-    FPendingRenameReason := 'The replacement is not a valid Pascal identifier';
+    FPendingRenameReason := AppMessageRenameInvalidName;
     Exit;
   end;
   if not LanguageAvailable(Reason) then

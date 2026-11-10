@@ -683,6 +683,7 @@ type
     procedure KeepMineOnADeletedCleanFileWritesItBack;
     procedure KeepMineOnADeletedEditedFileWritesItBack;
     procedure ARecreatedFileMovesTheChangeOffDeleted;
+    procedure ExternalChangeRefusalsSayWhy;
     procedure AMergeSavedUnderAnUnchangedStampLeavesNothingToAsk;
     procedure AProductSaveUnderAnUnchangedStampIsNotAChange;
   end;
@@ -12009,6 +12010,52 @@ begin
   WriteSource('edited.txt', 'one'#10'two'#10'three'#10);
   AssertEquals('edited is mergeable once the file is back',
     Ord(eckMergeable), Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.ExternalChangeRefusalsSayWhy;
+var
+  ErrorText, Path: string;
+begin
+  AssertFalse('a reload needs a document',
+    FController.ReloadActiveDocument(ErrorText));
+  AssertEquals('and says so', 'Open a file before reloading or merging it.',
+    ErrorText);
+  AssertFalse('a merge needs a document',
+    FController.MergeActiveExternalChange(ErrorText));
+  AssertEquals('and says so', 'Open a file before reloading or merging it.',
+    ErrorText);
+  Path := WriteSource('clash.txt', 'one'#10'two'#10'three'#10);
+  AssertTrue('the file opens', FController.OpenFile(Path));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10));
+  WriteSource('clash.txt', 'one'#10'DEUX!'#10'three'#10);
+  AssertFalse('a conflict does not merge',
+    FController.MergeActiveExternalChange(ErrorText));
+  AssertEquals('and names its line',
+    'Your edits overlap the changes on disk, so they cannot be merged: ' +
+    'line 2', ErrorText);
+  WriteSource('clash.txt', 'one'#10'two'#10'THREE'#10);
+  AssertEquals('the file can be held read-only', 0,
+    FileSetAttr(Path, faReadOnly));
+  try
+    AssertFalse('a merge that cannot be saved is refused',
+      FController.MergeActiveExternalChange(ErrorText));
+  finally
+    FileSetAttr(Path, 0);
+  end;
+  AssertEquals('and names the file',
+    'The merge could not be saved: ' + Path + ': ',
+    Copy(ErrorText, 1, Length('The merge could not be saved: ' + Path + ': ')));
+  AssertTrue('the file is removed', DeleteFile(Path));
+  AssertFalse('a merge of a missing file is refused',
+    FController.MergeActiveExternalChange(ErrorText));
+  AssertEquals('and names the file', 'The file on disk could not be read: ' +
+    Path, ErrorText);
+  AssertFalse('a reload of a missing file is refused',
+    FController.ReloadActiveDocument(ErrorText));
+  AssertEquals('and names the file', 'The file could not be reloaded: ' +
+    Path + ': ', Copy(ErrorText, 1,
+    Length('The file could not be reloaded: ' + Path + ': ')));
 end;
 
 procedure TControllerTests.AMergeSavedUnderAnUnchangedStampLeavesNothingToAsk;
