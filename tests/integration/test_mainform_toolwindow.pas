@@ -9,6 +9,7 @@ uses
   Classes, SysUtils, Controls, fpcunit, testregistry,
   ATSynEdit, tyControls.Memo,
   tyControls.ToolWindows.Manager, tyfpcode.core.process,
+  tyfpcode.build.outputsurface, tyfpcode.build.outputchannels,
   tyfpcode.core.settings,
   tyfpcode.mainform, tyfpcode.term.session;
 
@@ -1500,6 +1501,7 @@ end;
 procedure TMainFormToolWindowTests.CtrlClickOnDetectedUrlReportsIt;
 var
   QueuedForm: TQueuedTerminalMainForm;
+  Workbench: TTyOutputView;
   View: tyControls.Terminal.TTyTerminalView;
   BufferLines: TStringList;
   UrlCol: Integer;
@@ -1507,7 +1509,6 @@ var
   ScanRow: Integer;
   ClickX: Integer;
   ClickY: Integer;
-  OutputMemo: TTyMemo;
   Report: string;
 begin
   SetLength(QueuedTerminalProviders, 0);
@@ -1545,11 +1546,14 @@ begin
       Pos('https://example.com', Report) > 0);
     AssertTrue('the report names the url kind; ' + Report,
       Pos('Link url:', Report) > 0);
-    OutputMemo := QueuedForm.FindComponent('OutputMemo') as TTyMemo;
-    AssertNotNull('the output memo is reachable', OutputMemo);
-    AssertTrue('the output surface carries the report; ' +
-      OutputMemo.Lines.Text,
-      Pos('https://example.com', OutputMemo.Lines.Text) > 0);
+    Workbench := QueuedForm.Controller.OutputChannels.View(tocWorkbench);
+    AssertEquals('the workbench channel carries the report', 1,
+      Workbench.RowCount);
+    AssertTrue('the workbench channel row names the url; ' +
+      Workbench.RowText(0), Pos('https://example.com',
+        Workbench.RowText(0)) > 0);
+    AssertEquals('the report does not take the view', Ord(tocBuild),
+      Ord(QueuedForm.Controller.OutputChannels.Shown));
   finally
     QueuedForm.Free;
     SetLength(QueuedTerminalProviders, 0);
@@ -1695,6 +1699,7 @@ end;
 procedure TMainFormToolWindowTests.Osc8HyperlinkReportsIt;
 var
   QueuedForm: TQueuedTerminalMainForm;
+  Workbench: TTyOutputView;
   View: tyControls.Terminal.TTyTerminalView;
   BufferLines: TStringList;
   LinkCol: Integer;
@@ -1702,7 +1707,6 @@ var
   ScanRow: Integer;
   ClickX: Integer;
   ClickY: Integer;
-  OutputMemo: TTyMemo;
   Report: string;
 begin
   SetLength(QueuedTerminalProviders, 0);
@@ -1741,11 +1745,14 @@ begin
       Pos('https://example.org', Report) > 0);
     AssertTrue('the report names the url kind; ' + Report,
       Pos('Link url:', Report) > 0);
-    OutputMemo := QueuedForm.FindComponent('OutputMemo') as TTyMemo;
-    AssertNotNull('the output memo is reachable', OutputMemo);
-    AssertTrue('the output surface carries the report; ' +
-      OutputMemo.Lines.Text,
-      Pos('https://example.org', OutputMemo.Lines.Text) > 0);
+    Workbench := QueuedForm.Controller.OutputChannels.View(tocWorkbench);
+    AssertEquals('the workbench channel carries the report', 1,
+      Workbench.RowCount);
+    AssertTrue('the workbench channel row names the url; ' +
+      Workbench.RowText(0), Pos('https://example.org',
+        Workbench.RowText(0)) > 0);
+    AssertEquals('the report does not take the view', Ord(tocBuild),
+      Ord(QueuedForm.Controller.OutputChannels.Shown));
   finally
     QueuedForm.Free;
     SetLength(QueuedTerminalProviders, 0);
