@@ -5080,6 +5080,8 @@ end;
 
 procedure TMainForm.HandleCodeCaretChange(Sender: TObject);
 begin
+  if not Assigned(FController) then
+    Exit;
   if FCodeEditor.Carets.Count = 0 then
     Exit;
   FController.NoteCaretLine(FCodeEditor.Carets[0].PosY + 1);
