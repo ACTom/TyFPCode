@@ -334,6 +334,7 @@ type
     FTaskGraph: TTyTaskGraph;
     FTaskChannels: array of TTyOutputChannel;
     FTaskRouted: array of Integer;
+    FTaskShows: array of Boolean;
     FTaskRuns: array of TTyTaskRun;
     FTaskStore: TTyTaskStore;
     FTasksError: string;
@@ -344,6 +345,7 @@ type
     FPendingPlanRun: TTyTaskRun;
     FPendingPlanName: string;
     FPendingPlanParallel: Boolean;
+    FPendingPlanShows: Boolean;
     FPlanStarted: array of Integer;
     FPlanRecordedAt: array of Integer;
     FPendingPlanStopped: Boolean;
@@ -495,7 +497,10 @@ type
     function FrozenPlanMatches(const AName: string;
       const APlan: TTyTaskArray): Boolean;
     function StartResolvedPlan(const AName: string;
-      const Plan: TTyTaskArray; out AError: string): Boolean;
+      const Plan: TTyTaskArray; AShows: Boolean; out AError: string): Boolean;
+    function StartNamedPlan(const AName: string; AShows: Boolean;
+      out AError: string): Boolean;
+    function FirstLineTakesTheView(AIndex: Integer): Boolean;
     procedure ClearPendingRestart;
     procedure AdvanceTaskPlan;
     procedure AdvanceParallelPlan;
@@ -1136,6 +1141,7 @@ begin
     FTaskRuns[Index].Free;
   SetLength(FTaskRuns, 0);
   SetLength(FTaskRouted, 0);
+  SetLength(FTaskShows, 0);
   SetLength(FTaskChannels, 0);
   SetLength(FTaskDiagnostics, 0);
   for Index := 0 to High(FMergeSessions) do
@@ -3652,6 +3658,8 @@ begin
   FTaskRuns[High(FTaskRuns)] := ARun;
   SetLength(FTaskRouted, Length(FTaskRouted) + 1);
   FTaskRouted[High(FTaskRouted)] := 0;
+  SetLength(FTaskShows, Length(FTaskShows) + 1);
+  FTaskShows[High(FTaskShows)] := True;
   SetLength(FTaskChannels, Length(FTaskChannels) + 1);
   FTaskChannels[High(FTaskChannels)] := AChannel;
   SetLength(FTaskRecorded, Length(FTaskRecorded) + 1);
@@ -4204,7 +4212,7 @@ begin
 end;
 
 function TAppController.StartResolvedPlan(const AName: string;
-  const Plan: TTyTaskArray; out AError: string): Boolean;
+  const Plan: TTyTaskArray; AShows: Boolean; out AError: string): Boolean;
 var
   NodeAt: Integer;
   NodeTarget: string;
@@ -4257,6 +4265,7 @@ begin
   FPendingPlanRun := nil;
   FPendingPlanName := AName;
   FPendingPlanParallel := PlanAllowsParallel(Plan);
+  FPendingPlanShows := AShows;
   FPendingPlanStopped := False;
   FPendingPlanFailed := False;
   FPendingPlanFailName := '';
@@ -4272,6 +4281,12 @@ begin
 end;
 
 function TAppController.RunTask(const AName: string;
+  out AError: string): Boolean;
+begin
+  Result := StartNamedPlan(AName, True, AError);
+end;
+
+function TAppController.StartNamedPlan(const AName: string; AShows: Boolean;
   out AError: string): Boolean;
 var
   Plan: TTyTaskArray;
@@ -4303,7 +4318,7 @@ begin
     FDialogs.ReportMessage(AError);
     Exit;
   end;
-  Result := StartResolvedPlan(AName, Plan, AError);
+  Result := StartResolvedPlan(AName, Plan, AShows, AError);
 end;
 
 function TAppController.RunDefaultTaskInGroup(const AGroup: string;
@@ -4337,7 +4352,7 @@ begin
     FDialogs.ReportMessage(AError);
     Exit;
   end;
-  Result := StartResolvedPlan(DefaultTask.Name, Plan, AError);
+  Result := StartResolvedPlan(DefaultTask.Name, Plan, True, AError);
 end;
 
 function TAppController.RunExternalTool(const AName: string;
@@ -4375,7 +4390,7 @@ begin
   end;
   SetLength(Plan, 1);
   Plan[0] := ToolAsTask(FExternalTools[FoundAt]);
-  Result := StartResolvedPlan(AName, Plan, AError);
+  Result := StartResolvedPlan(AName, Plan, True, AError);
 end;
 
 procedure TAppController.AbandonTaskPlan;
@@ -4386,6 +4401,7 @@ begin
   FPendingPlanRun := nil;
   FPendingPlanName := '';
   FPendingPlanParallel := False;
+  FPendingPlanShows := False;
   FPendingPlanStopped := False;
   FPendingPlanFailed := False;
   FPendingPlanFailName := '';
@@ -4739,6 +4755,8 @@ begin
     FTaskRuns[High(FTaskRuns)] := TaskRun;
     SetLength(FTaskRouted, Length(FTaskRouted) + 1);
     FTaskRouted[High(FTaskRouted)] := 0;
+    SetLength(FTaskShows, Length(FTaskShows) + 1);
+    FTaskShows[High(FTaskShows)] := False;
     SetLength(FTaskChannels, Length(FTaskChannels) + 1);
     FTaskChannels[High(FTaskChannels)] := tocBuild;
     SetLength(FTaskRecorded, Length(FTaskRecorded) + 1);
@@ -4785,7 +4803,7 @@ begin
         Dummy := FPendingRestart;
         AbandonTaskPlan;
         ClearPendingRestart;
-        if not RunTask(Dummy, Skipped) then
+        if not StartNamedPlan(Dummy, False, Skipped) then
           Exit;
         NoteOnSaveRun(Dummy);
         Exit;
@@ -4864,7 +4882,7 @@ begin
       Dummy := FPendingRestart;
       AbandonTaskPlan;
       ClearPendingRestart;
-      if not RunTask(Dummy, Skipped) then
+      if not StartNamedPlan(Dummy, False, Skipped) then
         Exit;
       NoteOnSaveRun(Dummy);
       Exit;
@@ -4935,6 +4953,8 @@ begin
     FTaskRuns[High(FTaskRuns)] := TaskRun;
     SetLength(FTaskRouted, Length(FTaskRouted) + 1);
     FTaskRouted[High(FTaskRouted)] := 0;
+    SetLength(FTaskShows, Length(FTaskShows) + 1);
+    FTaskShows[High(FTaskShows)] := False;
     SetLength(FTaskChannels, Length(FTaskChannels) + 1);
     FTaskChannels[High(FTaskChannels)] := tocBuild;
     SetLength(FTaskRecorded, Length(FTaskRecorded) + 1);
@@ -4977,7 +4997,7 @@ begin
       Dummy := FPendingRestart;
       AbandonTaskPlan;
       ClearPendingRestart;
-      if not RunTask(Dummy, Skipped) then
+      if not StartNamedPlan(Dummy, False, Skipped) then
         Exit;
       NoteOnSaveRun(Dummy);
       Exit;
@@ -5058,7 +5078,7 @@ begin
     Dummy := FPendingRestart;
     AbandonTaskPlan;
     ClearPendingRestart;
-    if not RunTask(Dummy, Skipped) then
+    if not StartNamedPlan(Dummy, False, Skipped) then
       Exit;
     NoteOnSaveRun(Dummy);
     Exit;
@@ -5297,7 +5317,7 @@ begin
     FDialogs.ReportMessage(AError);
     Exit;
   end;
-  Result := StartResolvedPlan(AName, FLastPlan, AError);
+  Result := StartResolvedPlan(AName, FLastPlan, True, AError);
 end;
 
 function TAppController.RunDegradedTaskForTest(const AName: string;
@@ -5378,7 +5398,7 @@ begin
     FDialogs.ReportMessage(AError);
     Exit;
   end;
-  Result := RunTask(AName, AError);
+  Result := StartNamedPlan(AName, False, AError);
 end;
 
 function TAppController.RunOnSaveTasks(out AError: string): Boolean;
@@ -5412,7 +5432,7 @@ begin
       end;
       if OnSaveDebounced(FTaskGraph[Index]) then
         Continue;
-      if not RunTask(FTaskGraph[Index].Name, AError) then
+      if not StartNamedPlan(FTaskGraph[Index].Name, False, AError) then
         Exit(False);
       NoteOnSaveRun(FTaskGraph[Index].Name);
     end;
@@ -5903,7 +5923,7 @@ begin
     Routed := FTaskRouted[Index];
     while Routed < Length(Fresh) do
     begin
-      if Routed = 0 then
+      if (Routed = 0) and FirstLineTakesTheView(Index) then
         WriteCommandLine(FTaskChannels[Index], Fresh[Routed].RawLine)
       else
         WriteQuietLine(FTaskChannels[Index], Fresh[Routed].RawLine);
@@ -5913,6 +5933,16 @@ begin
     end;
     FTaskRouted[Index] := Routed;
   end;
+end;
+
+function TAppController.FirstLineTakesTheView(AIndex: Integer): Boolean;
+begin
+  if FTaskShows[AIndex] then
+    Exit(True);
+  Result := FPendingPlanShows and
+    (FindPendingPlanIndex(FTaskRuns[AIndex].Task.Name) >= 0);
+  if Result then
+    FPendingPlanShows := False;
 end;
 
 procedure TAppController.PollTerminals;

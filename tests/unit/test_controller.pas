@@ -267,6 +267,9 @@ type
     function WriteSource(const AName: string;
       const ABytes: RawByteString): string;
     procedure DrainController;
+    function BuildChannelHolds(const AText: string): Boolean;
+    function AddFailingTask(const AName: string;
+      const ADependsOn: array of string; AOnSave: Boolean): TTyTask;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -522,6 +525,8 @@ type
     procedure StopTaskStopsOnlyThatRun;
     procedure StopTaskOnAWaitingRootStopsItsPlan;
     procedure StopTaskOnAWaitingStepStopsItsSequence;
+    procedure AnOnSaveRunLeavesTheShownChannelAlone;
+    procedure AUserPlanShowsBuildOnceAtItsFirstLine;
     procedure PlanCompletionRecordsPerNodeLastResults;
     procedure FailedPlanRecordsFailedOutcomeSkippingTheRest;
     procedure StoppedPlanRecordsCancelledOutcome;
@@ -12926,6 +12931,85 @@ begin
   AssertEquals('ship never started', 1, FProcesses.CreatedCount);
   AssertEquals('the sequence settles as cancelled',
     AppMessageTaskPlanCancelled + 'ship' + '.', FDialogs.Messages[0]);
+end;
+function TControllerTests.BuildChannelHolds(const AText: string): Boolean;
+var
+  Index: Integer;
+  View: TTyOutputView;
+begin
+  Result := False;
+  View := FController.OutputChannels.View(tocBuild);
+  for Index := 0 to View.RowCount - 1 do
+    if View.RowText(Index) = AText then
+      Exit(True);
+end;
+
+function TControllerTests.AddFailingTask(const AName: string;
+  const ADependsOn: array of string; AOnSave: Boolean): TTyTask;
+var
+  Index: Integer;
+begin
+  Result := Default(TTyTask);
+  Result.Name := AName;
+  Result.Executable := 'task-exe';
+  Result.WorkingDirectory := FTempDir;
+  Result.OnSave := AOnSave;
+  SetLength(Result.Matchers, 1);
+  Result.Matchers[0].Name := 'generic';
+  Result.Matchers[0].Pattern := 'FAILED';
+  SetLength(Result.DependsOn, Length(ADependsOn));
+  for Index := 0 to High(ADependsOn) do
+    Result.DependsOn[Index] := ADependsOn[Index];
+  FController.AddTask(Result);
+end;
+
+procedure TControllerTests.AnOnSaveRunLeavesTheShownChannelAlone;
+var
+  ErrorText: string;
+begin
+  AddFailingTask('lint', [], True);
+  FController.OutputChannels.Show(tocRun);
+  AssertTrue('the on-save task runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  FProcesses.LastRunner.QueueChunk('lint FAILED here' + #10);
+  FController.Poll;
+  AssertTrue('the on-save line is in Build',
+    BuildChannelHolds('lint FAILED here'));
+  AssertEquals('an on-save run does not take the view', Ord(tocRun),
+    Ord(FController.OutputChannels.Shown));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.AUserPlanShowsBuildOnceAtItsFirstLine;
+var
+  ErrorText: string;
+begin
+  AddFailingTask('compile', [], False);
+  AddFailingTask('ship', ['compile'], False);
+  FController.OutputChannels.Show(tocRun);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('ship', ErrorText));
+  AssertEquals('only its first step runs', 1, FProcesses.CreatedCount);
+  FController.Poll;
+  AssertEquals('a plan with no line yet leaves the view', Ord(tocRun),
+    Ord(FController.OutputChannels.Shown));
+  FProcesses.LastRunner.QueueChunk('compile FAILED once' + #10);
+  FController.Poll;
+  AssertEquals('the plan shows Build at its first line', Ord(tocBuild),
+    Ord(FController.OutputChannels.Shown));
+  FController.OutputChannels.Show(tocRun);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the next step starts', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueChunk('ship FAILED once' + #10);
+  FController.Poll;
+  AssertTrue('the next step''s line is in Build',
+    BuildChannelHolds('ship FAILED once'));
+  AssertEquals('the next step does not take the view', Ord(tocRun),
+    Ord(FController.OutputChannels.Shown));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
 end;
 
 initialization
