@@ -5759,7 +5759,8 @@ begin
         FEditorTabs.Count);
     Exit;
   end;
-  if (ssCtrl in Shift) and ((Key = VK_SPACE) or (Key = VK_J)) then
+  if (ssCtrl in Shift) and ((Key = VK_SPACE) or (Key = VK_J)) and
+    (ActiveControl = FCodeEditor) then
   begin
     Key := 0;
     RequestCompletion;

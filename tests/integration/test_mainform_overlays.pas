@@ -84,6 +84,7 @@ type
     procedure AnAnswerAfterTheTextChangedShowsNothing;
     procedure AnAnswerAfterEscapeShowsNothing;
     procedure AnAnswerForAnotherDocumentShowsNothing;
+    procedure CtrlSpaceInTheSearchBoxIsLeftToIt;
     procedure LeavingTheLineClosesTheList;
     procedure AnotherCharacterClosesTheList;
     procedure TypingPastTheLastMatchClosesTheList;
@@ -258,6 +259,7 @@ begin
   WriteTestFile(Path, 'unit typed;'#13#10 + APrefix + #13#10'end.'#13#10);
   AssertTrue('the unit opens', FForm.OpenDocument(Path));
   Editor.DoCaretSingle(Length(APrefix), 1);
+  FForm.ActiveControl := Editor;
 end;
 
 procedure TMainFormOverlaysTests.Answer;
@@ -408,6 +410,23 @@ begin
   Answer;
   AssertEquals('the answer for the first unit shows nothing in the second',
     0, Length(FForm.CompletionRowsForTest));
+end;
+
+procedure TMainFormOverlaysTests.CtrlSpaceInTheSearchBoxIsLeftToIt;
+var
+  Key: Word;
+begin
+  OpenUnitWithPrefix('F');
+  FForm.ActiveControl := FindOwnedComponent(Child('SearchFrame'),
+    'QueryEdit') as TWinControl;
+  Key := VK_SPACE;
+  FForm.OnKeyDown(FForm, Key, [ssCtrl]);
+  AssertEquals('Ctrl+Space is left to the search box', VK_SPACE, Key);
+  Key := VK_J;
+  FForm.OnKeyDown(FForm, Key, [ssCtrl]);
+  AssertEquals('and so is Ctrl+J', VK_J, Key);
+  Answer;
+  AssertEquals('no list shows', 0, Length(FForm.CompletionRowsForTest));
 end;
 
 procedure TMainFormOverlaysTests.LeavingTheLineClosesTheList;
