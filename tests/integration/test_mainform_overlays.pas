@@ -83,6 +83,7 @@ type
     procedure UpAndDownMoveTheSelection;
     procedure AnAnswerAfterTheTextChangedShowsNothing;
     procedure AnAnswerAfterEscapeShowsNothing;
+    procedure AnAnswerForAnotherDocumentShowsNothing;
     procedure LeavingTheLineClosesTheList;
     procedure AnotherCharacterClosesTheList;
     procedure TypingPastTheLastMatchClosesTheList;
@@ -389,6 +390,24 @@ begin
   Answer;
   AssertEquals('an answer the user dismissed shows nothing', 0,
     Length(FForm.CompletionRowsForTest));
+end;
+
+procedure TMainFormOverlaysTests.AnAnswerForAnotherDocumentShowsNothing;
+var
+  Other: string;
+begin
+  OpenUnitWithPrefix('F');
+  Press(VK_SPACE, [ssCtrl]);
+  Other := FRoot + 'other.pas';
+  WriteTestFile(Other, 'unit other;'#13#10'F'#13#10'end.'#13#10);
+  AssertTrue('another unit opens', FForm.OpenDocument(Other));
+  Editor.DoCaretSingle(1, 1);
+  Editor.OnChangeCaretPos(Editor);
+  AssertTrue('it stands at the version the request was made at',
+    FForm.Controller.Document.Version = 0);
+  Answer;
+  AssertEquals('the answer for the first unit shows nothing in the second',
+    0, Length(FForm.CompletionRowsForTest));
 end;
 
 procedure TMainFormOverlaysTests.LeavingTheLineClosesTheList;

@@ -281,6 +281,8 @@ type
     FCompletionAsked: Boolean;
     FCompletionAskedLine: Integer;
     FCompletionAskedVersion: QWord;
+    FCompletionAskedDocument: TTyDocument;
+    FCompletionAskedPath: string;
     FOutline: TTyLangItems;
     FOutlineForPath: string;
     FOutlineForVersion: QWord;
@@ -1426,6 +1428,8 @@ begin
             end;
           lrkCompletion:
             if FCompletionAsked and Assigned(FStore.Active) and
+              (FStore.Active = FCompletionAskedDocument) and
+              SameFileName(FStore.Active.Path, FCompletionAskedPath) and
               (FStore.Active.Version = FCompletionAskedVersion) then
             begin
               FCompletionAsked := False;
@@ -1512,6 +1516,7 @@ end;
 procedure TAppController.CancelCompletion;
 begin
   FCompletionAsked := False;
+  FCompletionAskedDocument := nil;
   FCompletionPending := False;
   FCompletion := nil;
 end;
@@ -1536,6 +1541,8 @@ begin
   FCompletionAsked := True;
   FCompletionAskedLine := ALine;
   FCompletionAskedVersion := FStore.Active.Version;
+  FCompletionAskedDocument := FStore.Active;
+  FCompletionAskedPath := FStore.Active.Path;
   if not LanguageAvailable(Reason) then
     Exit;
   SynchroniseMirrors;
