@@ -5,10 +5,11 @@ unit test_mainform_tabkinds;
 interface
 
 uses
-  Classes, SysUtils, Controls, Menus, fpcunit, testregistry,
+  Classes, SysUtils, Types, Controls, Menus, fpcunit, testregistry,
   tyControls.TabSet, tyControls.ToolWindows, tyControls.TreeView,
   tyControls.Memo, tyControls.Button, tyControls.ListGroupPanel,
-  tyControls.Steps, tyControls.Alert, tyControls.Empty, ATSynEdit,
+  tyControls.Steps, tyControls.Alert, tyControls.Empty,
+  tyControls.GlyphButtons, ATSynEdit,
   tyfpcode.app.controller, tyfpcode.app.editortabs,
   tyfpcode.create.manifest, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.ui.tabbody, tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow,
@@ -30,6 +31,10 @@ type
     FSettingsPath: string;
     FSettingsExisted: Boolean;
     FSettingsSnapshot: RawByteString;
+    FSecondEditorFlips: Integer;
+    procedure CountSecondEditorFlip(Sender: TObject);
+    procedure PollTwiceKeepingTheSplitHidden(const AKind: string;
+      AFrame: TControl);
     function Strip: TTyTabSet;
     function ExplorerFrame: TControl;
     function ExplorerMemo: TControl;
@@ -73,6 +78,7 @@ type
     procedure ClosingAnUneditedMergeTabDoesNotAsk;
     procedure SwitchingMergeTabsKeepsEachResult;
     procedure MergeHasNoPanelWindow;
+    procedure ASplitStaysHiddenUnderTextAndFlowTabs;
   end;
 
   TMainFormFlowTabsTests = class(TTestCase)
@@ -782,6 +788,62 @@ begin
   FForm.StageShelfForTest('merge', False);
   AssertEquals('a saved merge page falls back to output', 'output',
     FForm.ShelfPageForTest);
+end;
+
+procedure TMainFormTabKindsTests.CountSecondEditorFlip(Sender: TObject);
+begin
+  Inc(FSecondEditorFlips);
+end;
+
+procedure TMainFormTabKindsTests.PollTwiceKeepingTheSplitHidden(
+  const AKind: string; AFrame: TControl);
+var
+  Second: TControl;
+  Bounds: TRect;
+begin
+  Second := FindOwnedComponent(FForm, 'SecondEditor') as TControl;
+  AssertTrue(AKind + ' shows its frame', AFrame.Visible);
+  AssertFalse('the split view gives way to ' + AKind, Second.Visible);
+  Bounds := AFrame.BoundsRect;
+  FSecondEditorFlips := 0;
+  Second.AddHandlerOnVisibleChanged(@CountSecondEditorFlip);
+  try
+    FForm.Poll;
+    AssertTrue(AKind + ' keeps its bounds over a poll',
+      EqualRect(Bounds, AFrame.BoundsRect));
+    FForm.Poll;
+  finally
+    Second.RemoveHandlerOnVisibleChanged(@CountSecondEditorFlip);
+  end;
+  AssertEquals('the split view does not flip on a poll under ' + AKind, 0,
+    FSecondEditorFlips);
+  AssertFalse('the split view stays hidden under ' + AKind, Second.Visible);
+  AssertTrue(AKind + ' keeps its bounds over two polls',
+    EqualRect(Bounds, AFrame.BoundsRect));
+end;
+
+procedure TMainFormTabKindsTests.ASplitStaysHiddenUnderTextAndFlowTabs;
+var
+  Menu: TMainMenu;
+begin
+  FForm.OpenDocument(MakeUnit('a.pas'));
+  (FindOwnedComponent(FForm, 'SplitEditorButton') as TTySpeedButton).Click;
+  FForm.Poll;
+  AssertEquals('the split shows two views', 2,
+    FForm.VisibleEditorCountForTest);
+  ChooseViewMenu('API Explorer');
+  PollTwiceKeepingTheSplitHidden('API Explorer', ExplorerFrame);
+  Menu := FForm.FindComponent('MainMenu') as TMainMenu;
+  Menu.Items.Find('&File').Find('New Item...').Click;
+  FForm.Poll;
+  AssertTrue('New Item opened a flow tab',
+    FForm.EditorTabs[FForm.EditorTabs.Active].Kind = etkFlow);
+  PollTwiceKeepingTheSplitHidden('New Item',
+    FindOwnedComponent(FForm, 'NewItemFlowFrame') as TControl);
+  FForm.ActivateTab(FForm.EditorTabs.IndexOfPath(FRoot + 'a.pas'));
+  FForm.Poll;
+  AssertEquals('the split comes back with the code tab', 2,
+    FForm.VisibleEditorCountForTest);
 end;
 
 var

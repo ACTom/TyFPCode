@@ -502,7 +502,7 @@ type
     procedure ShowActiveTabBody;
     procedure HideCodeBody;
     procedure BuildTabBodies;
-    function WelcomeTabActive: Boolean;
+    function ActiveTabShowsCode: Boolean;
     procedure HandleModuleSwitchChange(Sender: TObject);
     procedure HandleCrumbClick(Sender: TObject; AIndex: Integer);
     procedure HandleSplitEditorClick(Sender: TObject);
@@ -6070,10 +6070,10 @@ begin
   RefreshCommandState;
 end;
 
-function TMainForm.WelcomeTabActive: Boolean;
+function TMainForm.ActiveTabShowsCode: Boolean;
 begin
-  Result := Assigned(FEditorTabs) and (FEditorTabs.Active >= 0) and
-    (FEditorTabs[FEditorTabs.Active].Kind = etkWelcome);
+  Result := not Assigned(FEditorTabs) or (FEditorTabs.Active < 0) or
+    (FEditorTabs[FEditorTabs.Active].Kind in [etkCode, etkModule]);
 end;
 
 type
@@ -10656,7 +10656,7 @@ begin
       FSecondEditor.Focused);
     TTySplitView.CheckFoldClientIndex(1);
     FSecondCaption := string(WantedText);
-    FSecondEditor.Visible := not WelcomeTabActive;
+    FSecondEditor.Visible := ActiveTabShowsCode;
   end
   else
   begin
@@ -10677,7 +10677,7 @@ begin
         FController.ActiveAdapterForPoll.SideFold(
           FController.ActiveViewId(2)));
     FThirdCaption := string(WantedText);
-    FThirdEditor.Visible := not WelcomeTabActive;
+    FThirdEditor.Visible := ActiveTabShowsCode;
   end
   else
   begin
