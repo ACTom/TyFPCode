@@ -5615,6 +5615,7 @@ end;
 procedure TMainForm.ShowCompletion(const AItems: TTyLangItems);
 var
   Anchor: TATPoint;
+  CaretTop, ListTop: Integer;
   Prefix: string;
 begin
   if not Assigned(FCompletionList) then
@@ -5645,7 +5646,15 @@ begin
     FCompletionList.Left := FCodeHost.ClientWidth - FCompletionList.Width;
   if FCompletionList.Left < 0 then
     FCompletionList.Left := 0;
-  FCompletionList.Top := FCodeEditor.Top + Anchor.Y + CompletionCaretGap;
+  CaretTop := FCodeEditor.Top + Anchor.Y;
+  ListTop := CaretTop + CompletionCaretGap;
+  if ListTop + FCompletionList.Height > FCodeHost.ClientHeight then
+    ListTop := CaretTop - FCompletionList.Height;
+  if ListTop + FCompletionList.Height > FCodeHost.ClientHeight then
+    ListTop := FCodeHost.ClientHeight - FCompletionList.Height;
+  if ListTop < 0 then
+    ListTop := 0;
+  FCompletionList.Top := ListTop;
   FCompletionList.Visible := True;
   FCompletionList.BringToFront;
 end;

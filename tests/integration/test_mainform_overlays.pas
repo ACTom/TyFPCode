@@ -83,6 +83,7 @@ type
     procedure EscapeClosesAndKeepsTheText;
     procedure TheEditorKeepsFocusWhileTheListIsOpen;
     procedure ADoubleClickedRowInsertsAndRefocusesTheEditor;
+    procedure NearTheBottomTheListOpensAboveTheCaret;
     procedure UpAndDownMoveTheSelection;
     procedure AnAnswerAfterTheTextChangedShowsNothing;
     procedure AnAnswerAfterEscapeShowsNothing;
@@ -378,6 +379,44 @@ begin
   AssertFalse('the list closes', List.Visible);
   AssertTrue('and the editor is the active control',
     FForm.ActiveControl = Editor);
+end;
+
+procedure TMainFormOverlaysTests.NearTheBottomTheListOpensAboveTheCaret;
+var
+  Body, Path: string;
+  CaretTop, Index, Line: Integer;
+  Host: TWinControl;
+  List: TTyListView;
+begin
+  ShowForm;
+  OpenUnitWithPrefix('F');
+  Body := 'unit tall;'#13#10;
+  for Index := 1 to 200 do
+    Body := Body + 'F'#13#10;
+  Path := FRoot + 'tall.pas';
+  WriteTestFile(Path, Body + 'end.'#13#10);
+  AssertTrue('the tall unit opens', FForm.OpenDocument(Path));
+  FForm.Poll;
+  Application.ProcessMessages;
+  Line := Editor.GetVisibleLines - 2;
+  AssertTrue('the editor shows a screen of lines', Line > 10);
+  Editor.DoCaretSingle(1, Line);
+  FForm.ActiveControl := Editor;
+  Press(VK_SPACE, [ssCtrl]);
+  Answer;
+  List := Child('CompletionList') as TTyListView;
+  Host := Child('CodeHost') as TWinControl;
+  AssertTrue('the list is open', List.Visible);
+  CaretTop := Editor.Top + Editor.CaretPosToClientPos(Point(1, Line)).Y;
+  AssertTrue(Format('there is no room below the caret: %d + %d > %d',
+    [CaretTop, List.Height, Host.ClientHeight]),
+    CaretTop + List.Height > Host.ClientHeight);
+  AssertTrue(Format('the list ends inside the host: %d + %d <= %d',
+    [List.Top, List.Height, Host.ClientHeight]),
+    List.Top + List.Height <= Host.ClientHeight);
+  AssertTrue(Format('it opens above the caret line: %d + %d <= %d',
+    [List.Top, List.Height, CaretTop]), List.Top + List.Height <= CaretTop);
+  AssertTrue('and starts inside the host', List.Top >= 0);
 end;
 
 procedure TMainFormOverlaysTests.UpAndDownMoveTheSelection;
