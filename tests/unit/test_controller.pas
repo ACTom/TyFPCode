@@ -12624,7 +12624,12 @@ end;
 procedure TControllerTests.ABrokenTasksFileKeepsItsReasonWithoutADialog;
 var
   ErrorText: string;
+  Task: TTyTask;
 begin
+  Task := Default(TTyTask);
+  Task.Name := 'left-over';
+  Task.Executable := 'task-exe';
+  FController.AddTask(Task);
   AssertTrue('the sidecar directory is made',
     ForceDirectories(SourcePath('.tyfpcode')));
   WriteSource('.tyfpcode' + PathDelim + 'tasks.json', '{"tasks": [');
@@ -12633,7 +12638,8 @@ begin
   AssertTrue('the reason is returned', ErrorText <> '');
   AssertEquals('the controller keeps the same reason', ErrorText,
     FController.TasksError);
-  AssertEquals('no task is declared', 0, FController.DeclaredTaskCount);
+  AssertEquals('an earlier workspace''s tasks are gone', 0,
+    FController.DeclaredTaskCount);
   AssertEquals('the recording dialogs saw no message', 0,
     FDialogs.Messages.Count);
 end;
