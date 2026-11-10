@@ -89,6 +89,12 @@ resourcestring
   AppMessageMergeFailed = 'The merge could not be saved: ';
   AppMessageRenameInvalidName =
     'The replacement is not a valid Pascal identifier';
+  AppMessageDeployNoProject = 'Open a project to deploy its build.';
+  AppMessageDeployNoBuild =
+    'The startup project has no recorded build. Build it, then deploy.';
+  AppMessageDeployOverwritesBuild =
+    'The destination would overwrite the build output: ';
+  AppOutputDeployPrefix = 'Deploy: ';
 
 const
   AppMessageToolchainMissing =
@@ -115,11 +121,6 @@ const
     'The post-deploy hook failed: ';
   AppMessageDeployWhileBusy =
     'A deploy is already running.';
-  AppMessageDeployNoProject = 'Open a project to deploy its build.';
-  AppMessageDeployNoBuild =
-    'The startup project has no recorded build. Build it, then deploy.';
-  AppMessageDeployOverwritesBuild =
-    'The destination would overwrite the build output: ';
   AppMessageCommandBuildRefused =
     'The build.project command refused the build.';
   CommandBuildProjectId = 'build.project';
@@ -3604,7 +3605,7 @@ end;
 procedure TAppController.NoteDeployProblem(const AReason: string);
 begin
   FLastDeployError := AReason;
-  WriteCommandLine(tocBuild, 'Deploy: ' + AReason);
+  WriteCommandLine(tocBuild, AppOutputDeployPrefix + AReason);
 end;
 
 function TAppController.StartHookRun(const ATaskName, AUnknownMessage: string;

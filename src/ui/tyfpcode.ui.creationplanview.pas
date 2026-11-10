@@ -14,6 +14,9 @@ resourcestring
   PlanViewThenNode = 'Then';
   TemplateCategoryProjects = 'Projects';
   TemplateCategoryItems = 'Items';
+  PlanViewGraphEditFormat = 'graph-edit %s %s';
+  PlanViewDependencyFormat = 'dependency %s %s';
+  PlanViewPostActionFormat = 'post-action %s %s';
 
 const
   PlanViewFileIcon = 'file-plus';
@@ -227,15 +230,17 @@ begin
       Then_ := FSurface.AddNode(TyNoTreeNode, PlanViewThenNode,
         PlanViewThenIcon, True);
       for Slot := 0 to APlan.GraphEditCount - 1 do
-        FSurface.AddNode(Then_, 'graph-edit ' + APlan.GraphEdits[Slot].RelPath +
-          ' ' + APlan.GraphEdits[Slot].UnitName, PlanViewActionIcon, False);
+        FSurface.AddNode(Then_, Format(PlanViewGraphEditFormat,
+          [APlan.GraphEdits[Slot].RelPath, APlan.GraphEdits[Slot].UnitName]),
+          PlanViewActionIcon, False);
       for Slot := 0 to APlan.DependencyCount - 1 do
-        FSurface.AddNode(Then_, 'dependency ' +
-          APlan.Dependencies[Slot].PackageId + ' ' +
-          APlan.Dependencies[Slot].Version, PlanViewActionIcon, False);
+        FSurface.AddNode(Then_, Format(PlanViewDependencyFormat,
+          [APlan.Dependencies[Slot].PackageId,
+          APlan.Dependencies[Slot].Version]), PlanViewActionIcon, False);
       for Slot := 0 to APlan.PostActionCount - 1 do
-        FSurface.AddNode(Then_, 'post-action ' + APlan.PostActions[Slot].Kind +
-          ' ' + APlan.PostActions[Slot].Target, PlanViewActionIcon, False);
+        FSurface.AddNode(Then_, Format(PlanViewPostActionFormat,
+          [APlan.PostActions[Slot].Kind, APlan.PostActions[Slot].Target]),
+          PlanViewActionIcon, False);
     end;
   finally
     FSurface.EndUpdate;

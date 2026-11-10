@@ -18,6 +18,7 @@ const
   RecoveryMessageIdentical =
     'This work is already saved; the journal outlived a clean save.';
 
+resourcestring
   RecoveryDeltaMoreFormat = '%d unsaved lines more';
   RecoveryDeltaFewerFormat = '%d unsaved lines fewer';
   RecoveryDeltaSame = 'same line count';
