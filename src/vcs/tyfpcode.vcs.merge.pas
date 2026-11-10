@@ -46,6 +46,7 @@ type
       const ASnapshot: TTyRepositorySnapshot; const APath: UTF8String;
       const ABase, AOurs, ATheirs: UTF8String);
     function UpdateResult(const AText: UTF8String): Boolean;
+    procedure StartFromConflictedFile;
     function Resolve(const AMessage: UnicodeString;
       out AError: string): Boolean;
     function ResolveAndStage(out AError: string): Boolean;
@@ -606,6 +607,28 @@ begin
   FResult := AText;
   FHasResult := True;
   Result := True;
+end;
+
+procedure TTyMergeSession.StartFromConflictedFile;
+var
+  Raw: RawByteString;
+  Stream: TFileStream;
+begin
+  Raw := FOurs;
+  try
+    Stream := TFileStream.Create(FullPath, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(Raw, Stream.Size);
+      if Stream.Size > 0 then
+        Stream.ReadBuffer(Raw[1], Stream.Size);
+    finally
+      Stream.Free;
+    end;
+  except
+    on E: Exception do
+      Raw := FOurs;
+  end;
+  UpdateResult(UTF8String(Raw));
 end;
 
 function TTyMergeSession.AbsoluteForResult(out AAbsolute: string;

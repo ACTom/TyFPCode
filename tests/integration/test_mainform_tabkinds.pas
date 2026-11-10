@@ -55,6 +55,8 @@ type
     procedure AConflictOpensInAMergeTab;
     procedure ADoubleClickOnAConflictOpensTheSameTab;
     procedure AFileWithoutAConflictOffersNoMergeEditor;
+    procedure AMergeTabOpensWithTheConflictedText;
+    procedure AcceptingTheUntouchedResultIsRefused;
     procedure AcceptingStagesTheResultAndClosesTheTab;
     procedure ARefusedAcceptKeepsTheTabOpen;
     procedure ClosingAMergeTabEndsItsSession;
@@ -427,6 +429,43 @@ begin
   end;
 end;
 
+procedure TMainFormTabKindsTests.AMergeTabOpensWithTheConflictedText;
+var
+  Shown: string;
+begin
+  StageConflicts(['merge.txt']);
+  OpenMergeFromMenu('merge.txt');
+  Shown := (FindOwnedComponent(FForm, 'MergeResultMemo') as TTyMemo).Lines.Text;
+  AssertTrue('the result starts with the markers: ' + Shown,
+    Pos('<<<<<<<', Shown) > 0);
+  AssertTrue('and our side', Pos('ours', Shown) > 0);
+  AssertTrue('and their side', Pos('theirs', Shown) > 0);
+  AssertTrue('the session holds it too',
+    FForm.Controller.MergeSessions[0].HasResult);
+  AssertTrue('the session text is the file on disk',
+    string(FForm.Controller.MergeSessions[0].ResultText) =
+    string(ReadTestFile(ConflictRoot + PathDelim + 'merge.txt')));
+end;
+
+procedure TMainFormTabKindsTests.AcceptingTheUntouchedResultIsRefused;
+var
+  Before: RawByteString;
+begin
+  StageConflicts(['merge.txt']);
+  OpenMergeFromMenu('merge.txt');
+  Before := ReadTestFile(ConflictRoot + PathDelim + 'merge.txt');
+  PressAccept;
+  FForm.Poll;
+  AssertTrue('the tab stays', FForm.EditorTabs.IndexOfKind(etkMerge) >= 0);
+  AssertEquals('the session stays', 1, FForm.Controller.MergeSessionCount);
+  AssertTrue('the refusal names the markers: ' + FDialogs.Messages.Text,
+    Pos('conflict markers', FDialogs.Messages.Text) > 0);
+  AssertTrue('the file is still unmerged', Git(['diff', '--name-only',
+    '--diff-filter=U']) <> '');
+  AssertTrue('the file on disk is untouched',
+    ReadTestFile(ConflictRoot + PathDelim + 'merge.txt') = Before);
+end;
+
 procedure TMainFormTabKindsTests.AcceptingStagesTheResultAndClosesTheTab;
 var
   Head: string;
@@ -505,7 +544,10 @@ begin
   Memo.Lines.Text := 'edit for a';
   OpenMergeFromMenu('b.txt');
   AssertEquals('two sessions run', 2, FForm.Controller.MergeSessionCount);
-  AssertEquals('the second tab starts empty', '', Trim(Memo.Lines.Text));
+  AssertTrue('the second tab starts from its own conflict',
+    Pos('<<<<<<<', Memo.Lines.Text) > 0);
+  AssertTrue('and not from the first edit',
+    Pos('edit for a', Memo.Lines.Text) = 0);
   Memo.Lines.Text := 'edit for b';
   First := FForm.EditorTabs.IndexOfMerge(ConflictRoot + PathDelim + 'a.txt');
   Second := FForm.EditorTabs.IndexOfMerge(ConflictRoot + PathDelim + 'b.txt');

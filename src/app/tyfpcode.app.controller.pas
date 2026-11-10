@@ -5964,6 +5964,7 @@ begin
   if not BeginMerge(ASnapshot, APath, Base, Ours, Theirs, AError) then
     Exit;
   AIndex := High(FMergeSessions);
+  FMergeSessions[AIndex].StartFromConflictedFile;
   Result := True;
 end;
 
