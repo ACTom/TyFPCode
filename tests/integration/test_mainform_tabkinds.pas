@@ -37,6 +37,7 @@ type
     function ConflictItem(const AFile: string): TTyTreeNodeItem;
     function ConflictRoot: string;
     procedure StageConflicts(const AFiles: array of string);
+    procedure StageCrLfConflict(const AFile: string);
     procedure OpenMergeFromMenu(const AFile: string);
     procedure PressAccept;
     function Git(const AArguments: array of string): string;
@@ -58,6 +59,8 @@ type
     procedure AMergeTabOpensWithTheConflictedText;
     procedure AcceptingTheUntouchedResultIsRefused;
     procedure AcceptingStagesTheResultAndClosesTheTab;
+    procedure AcceptingKeepsTheFilesLineEndings;
+    procedure AcceptingKeepsACrLfFilesLineEndings;
     procedure ARefusedAcceptKeepsTheTabOpen;
     procedure ClosingAMergeTabEndsItsSession;
     procedure CloseSavedKeepsAnEditedMergeTab;
@@ -207,6 +210,25 @@ begin
   FForm.Poll;
   AssertNotNull('the conflict is listed under Merge Changes',
     ConflictItem(AFiles[0]));
+end;
+
+procedure TMainFormTabKindsTests.StageCrLfConflict(const AFile: string);
+var
+  ErrorText: string;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  BuildTestConflictRepo(ConflictRoot, [AFile],
+    'one'#13#10'base'#13#10'three'#13#10, 'one'#13#10'ours'#13#10'three'#13#10,
+    'one'#13#10'theirs'#13#10'three'#13#10);
+  FRepository := TTyGitRepository.Create(ConflictRoot,
+    FileSearch(GitDefaultExecutable, GetEnvironmentVariable('PATH')));
+  Snapshot := FRepository.Refresh(ErrorText);
+  AssertTrue('the conflict snapshot loads: ' + ErrorText,
+    Assigned(Snapshot));
+  FForm.NoteSourceSnapshot(Snapshot);
+  FForm.Poll;
+  AssertNotNull('the conflict is listed under Merge Changes',
+    ConflictItem(AFile));
 end;
 
 procedure TMainFormTabKindsTests.OpenMergeFromMenu(const AFile: string);
@@ -494,6 +516,39 @@ begin
   AssertEquals('the session is gone', 0, FForm.Controller.MergeSessionCount);
   AssertFalse('the merge frame is hidden', MergeFrame.Visible);
   AssertEquals('no message was reported', '', FDialogs.Messages.Text);
+end;
+
+procedure TMainFormTabKindsTests.AcceptingKeepsTheFilesLineEndings;
+var
+  Written: string;
+begin
+  StageConflicts(['merge.txt']);
+  OpenMergeFromMenu('merge.txt');
+  (FindOwnedComponent(FForm, 'MergeResultMemo') as TTyMemo).Lines.Text :=
+    'one'#10'resolved'#10'three'#10;
+  PressAccept;
+  AssertEquals('accept was not refused', '', FDialogs.Messages.Text);
+  Written := string(ReadTestFile(ConflictRoot + PathDelim + 'merge.txt'));
+  AssertTrue('the result reached disk: ' + Written,
+    Pos('resolved', Written) > 0);
+  AssertEquals('an LF file keeps no CR byte', 0, Pos(#13, Written));
+  AssertEquals('and its exact text', 'one'#10'resolved'#10'three'#10,
+    Written);
+end;
+
+procedure TMainFormTabKindsTests.AcceptingKeepsACrLfFilesLineEndings;
+var
+  Written: string;
+begin
+  StageCrLfConflict('merge.txt');
+  OpenMergeFromMenu('merge.txt');
+  (FindOwnedComponent(FForm, 'MergeResultMemo') as TTyMemo).Lines.Text :=
+    'one'#10'resolved'#10'three'#10;
+  PressAccept;
+  AssertEquals('accept was not refused', '', FDialogs.Messages.Text);
+  Written := string(ReadTestFile(ConflictRoot + PathDelim + 'merge.txt'));
+  AssertEquals('a CRLF file stays CRLF',
+    'one'#13#10'resolved'#13#10'three'#13#10, Written);
 end;
 
 procedure TMainFormTabKindsTests.ARefusedAcceptKeepsTheTabOpen;
