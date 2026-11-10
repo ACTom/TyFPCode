@@ -250,6 +250,27 @@ TyFPCode and is never requested here. Reference: product spec 24.6.
   `KeepButton` at `alRight`.
 - Status: `requested`.
 
+## R16: `TTyNotification` takes activation when it shows
+
+- Spec: 24.9 (notifications). Design: "Overlays", a popover stays open until the user closes it; "Notifications:
+  `TTyNotification` toasts".
+- `TTyCustomNotification.Show` shows its card with `FWin.Show` (`source/tyControls.Notification.pas` line 1013
+  at `34903c0b`). `TTyNotificationWindow` is a plain `TForm` (line 178) whose constructor (lines 598-607) sets
+  `bsNone`, `fsStayOnTop` and `stNever` but nothing that refuses activation, and it overrides no
+  `CreateParams`. On Win32, `TCustomForm.Show` shows a `wsNormal` form with `ShowWindow(Handle, SW_SHOWNORMAL)`
+  (`lcl/include/customform.inc` lines 19-20 and 2302-2306, `lcl/interfaces/win32/win32wsforms.pp` lines 764
+  and 777-778), and `SW_SHOWNORMAL` activates the window. The toast's own class comment says a toast must sit
+  still while the user is busy elsewhere, which its window does not do.
+  - Steps: open a `TTyPopover` (it hides when it loses activation) or give an edit the focus in a form; call
+    `Show` on a `TTyNotification`.
+  - Expected: the card appears without taking activation (`SW_SHOWNOACTIVATE`, `WS_EX_NOACTIVATE`, or
+    `SetWindowPos` with `SWP_NOACTIVATE`); the popover stays open and the edit keeps the keyboard.
+  - Actual: `Screen.ActiveForm` becomes the `TTyNotificationWindow`; an open popover deactivates and closes, and
+    a form whose edit held the keyboard loses it until the user clicks back.
+- Until then: TyFPCode holds a toast while its quick pick, rename box or bell list is showing and shows it on
+  the first poll tick after the popover closed. A toast still takes activation from the main window.
+- Status: `requested`.
+
 ## Compiler defect met in TyControls
 
 `source/tyControls.AdvanceChart.MarkerView.pas(3114,10)` at revision `34903c0b` raises
