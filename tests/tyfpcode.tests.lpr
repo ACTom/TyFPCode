@@ -15,6 +15,8 @@ uses
   test_mainform_overlays,
   test_completion_view,
   test_quickpick,
+  test_outputchannels,
+  test_mainform_output,
   test_version,
   test_welcomepage,
   test_lexdata,

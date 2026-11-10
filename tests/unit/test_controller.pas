@@ -24,6 +24,7 @@ uses
   tyfpcode.term.tools, tyfpcode.term.crashledger,
   tyfpcode.vcs.snapshot, tyfpcode.vcs.registry, tyfpcode.vcs.gitprovider,
   tyfpcode.core.textsurface, tyfpcode.build.outputsurface,
+  tyfpcode.build.outputchannels,
   test_editor_binding, test_support;
 
 type
@@ -234,6 +235,7 @@ type
     FEditorSurfaceRef: ITyTextSurface;
     FOutputSurface: TFakeOutputSurface;
     FOutputSurfaceRef: ITyOutputSurface;
+    FOutputChannels: TTyOutputChannels;
     FOutputView: TTyOutputView;
     FProcesses: TFakeProcessFactory;
     FProcessesRef: ITyProcessFactory;
@@ -287,6 +289,10 @@ type
     procedure BuildIsRefusedWhileAnotherBuildRuns;
     procedure BuildRecordsTheDocumentVersionItCompiled;
     procedure BuildPublishesTheExactCommandAndKeepsRawOutput;
+    procedure ABuildWritesToTheBuildChannelAndShowsIt;
+    procedure ARunLeavesTheBuildChannelsRows;
+    procedure AReferencesAnswerShowsTheLanguageChannel;
+    procedure NavigateDiagnosticReadsTheShownChannel;
     procedure BuildClearsTheOutputAndDiagnosticsOfThePreviousBuild;
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
     procedure OpeningAProjectExposesIt;
@@ -1229,8 +1235,9 @@ begin
   FProcessesRef := FProcesses;
 
   EditorView := TTyEditorView.Create(FEditorSurfaceRef);
-  FOutputView := TTyOutputView.Create(FOutputSurfaceRef);
-  FController := TAppController.Create(EditorView, FOutputView, FDialogsRef,
+  FOutputChannels := TTyOutputChannels.Create(FOutputSurfaceRef);
+  FOutputView := FOutputChannels.View(tocBuild);
+  FController := TAppController.Create(EditorView, FOutputChannels, FDialogsRef,
     FToolchainsRef, FProcessesRef, ProductVersionForTests,
     PrimaryConfigPathForTests, FakeWorkerPathForTests);
 end;
@@ -1771,6 +1778,105 @@ begin
   AssertEquals('a carriage return never becomes its own row',
     'Compiling hello.lpr',
     FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+end;
+
+procedure TControllerTests.ABuildWritesToTheBuildChannelAndShowsIt;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  FController.OutputChannels.Show(tocLanguage);
+
+  AssertTrue('the build starts', FController.Build);
+  FProcesses.LastRunner.QueueChunk(UTF8String('Compiling hello.lpr'#13#10));
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+
+  AssertEquals('the build shows its channel', Ord(tocBuild),
+    Ord(FController.OutputChannels.Shown));
+  AssertTrue('the build rows are in the build channel',
+    FController.OutputChannels.View(tocBuild).RowCount >= 3);
+  AssertEquals('the build output reached the surface',
+    FController.OutputChannels.View(tocBuild).RowCount,
+    FOutputSurface.Rows.Count);
+  AssertEquals('the run channel stays empty', 0,
+    FController.OutputChannels.View(tocRun).RowCount);
+  AssertEquals('the language channel stays empty', 0,
+    FController.OutputChannels.View(tocLanguage).RowCount);
+end;
+
+procedure TControllerTests.ARunLeavesTheBuildChannelsRows;
+var
+  BuildRows: Integer;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  WriteBytes(ArtifactPathFor('hello.lpr'), 'stand-in artifact');
+  AssertTrue('the build starts', FController.Build);
+  FProcesses.LastRunner.QueueChunk(UTF8String(
+    DiagnosticLine(SourcePath('hello.lpr'), 3, 5, 'Identifier not found') +
+    #13#10));
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  BuildRows := FController.OutputChannels.View(tocBuild).RowCount;
+  AssertTrue('the build wrote rows', BuildRows >= 3);
+
+  AssertTrue('the run starts', FController.Run);
+  FProcesses.LastRunner.QueueChunk(UTF8String('printed by the program'#13#10));
+  FController.Poll;
+
+  AssertEquals('the run shows its channel', Ord(tocRun),
+    Ord(FController.OutputChannels.Shown));
+  AssertEquals('the build rows survive the run', BuildRows,
+    FController.OutputChannels.View(tocBuild).RowCount);
+  AssertEquals('the run rows are the run channel''s', 2,
+    FController.OutputChannels.View(tocRun).RowCount);
+  AssertEquals('the program line is in the run channel',
+    'printed by the program',
+    FController.OutputChannels.View(tocRun).RowText(1));
+end;
+
+procedure TControllerTests.AReferencesAnswerShowsTheLanguageChannel;
+var
+  Response: TTyLangResponse;
+begin
+  AssertTrue('the unit opens', FController.OpenFile(
+    WriteSource('here.pas', 'unit here;'#10'end.'#10)));
+  FOutputView.AppendLine('a build row');
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('', '', 'C:\there.pas', 3, 4, 0);
+
+  FController.HandleLanguageResponse(nil, lrkReferences, Response);
+
+  AssertEquals('the answer shows the language channel', Ord(tocLanguage),
+    Ord(FController.OutputChannels.Shown));
+  AssertEquals('the reference is a language row', 'C:\there.pas(3,4)',
+    FController.OutputChannels.View(tocLanguage).RowText(0));
+  AssertEquals('the surface shows the reference', 1,
+    FOutputSurface.Rows.Count);
+  AssertEquals('the build channel keeps its row', 1,
+    FOutputView.RowCount);
+end;
+
+procedure TControllerTests.NavigateDiagnosticReadsTheShownChannel;
+var
+  Path: string;
+begin
+  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(Path));
+  FOutputView.DiagnosticsEnabled := True;
+  FOutputView.AppendLine(DiagnosticLine(Path, 1, 6, 'something wrong'));
+  FController.OutputChannels.View(tocRun).AppendLine('program output');
+  AssertTrue('the build row navigates while build is shown',
+    FController.NavigateDiagnostic(0));
+
+  FController.OutputChannels.Show(tocRun);
+
+  AssertFalse('row 0 of the run channel never navigates',
+    FController.NavigateDiagnostic(0));
+  FController.OutputChannels.Show(tocBuild);
+  AssertTrue('the build row navigates again',
+    FController.NavigateDiagnostic(0));
 end;
 
 procedure TControllerTests.BuildClearsTheOutputAndDiagnosticsOfThePreviousBuild;
@@ -6332,7 +6438,7 @@ var
   Next: TAppController;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Path: string;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
@@ -6383,8 +6489,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Next := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Next := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, ProductVersionForTests,
     PrimaryConfigPathForTests, FakeWorkerPathForTests);
   try

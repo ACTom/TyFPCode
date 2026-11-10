@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.app.controller, tyfpcode.build.diagnostics,
   tyfpcode.core.process, tyfpcode.core.toolchain, tyfpcode.core.textsurface,
-  tyfpcode.build.outputsurface,
+  tyfpcode.build.outputsurface, tyfpcode.build.outputchannels,
   test_controller, test_editor_binding, test_support;
 
 type
@@ -21,6 +21,7 @@ type
     FEditorSurfaceRef: ITyTextSurface;
     FOutputSurface: TFakeOutputSurface;
     FOutputSurfaceRef: ITyOutputSurface;
+    FOutputChannels: TTyOutputChannels;
     FOutputView: TTyOutputView;
     FRoot: string;
     function DriveToIdle(ATimeoutMs: QWord): Boolean;
@@ -71,9 +72,10 @@ begin
   FDialogs := TFakeAppDialogs.Create;
   FDialogsRef := FDialogs;
 
-  FOutputView := TTyOutputView.Create(FOutputSurfaceRef);
+  FOutputChannels := TTyOutputChannels.Create(FOutputSurfaceRef);
+  FOutputView := FOutputChannels.View(tocBuild);
   FController := TAppController.Create(
-    TTyEditorView.Create(FEditorSurfaceRef), FOutputView, FDialogsRef,
+    TTyEditorView.Create(FEditorSurfaceRef), FOutputChannels, FDialogsRef,
     TFpcToolchainSource.Create, TProcessSessionFactory.Create,
     ProductVersionForTests, RealPrimaryConfigPath, RealWorkerPath);
 end;

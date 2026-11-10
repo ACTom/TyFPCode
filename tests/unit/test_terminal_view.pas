@@ -9,6 +9,7 @@ uses
   tyfpcode.app.controller, tyfpcode.core.process, tyfpcode.term.session,
   tyfpcode.term.task, tyfpcode.term.tools, tyfpcode.term.variables, tyfpcode.term.history, tyfpcode.core.textsurface,
   tyControls.Icons.Lucide, tyfpcode.build.outputsurface,
+  tyfpcode.build.outputchannels,
   tyfpcode.core.listsurface,
   tyfpcode.core.treesurface, tyfpcode.ui.tasksview,
   test_controller, test_editor_binding, test_list_support, test_support,
@@ -1286,7 +1287,7 @@ var
   Other: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Removed: Boolean;
@@ -1310,8 +1311,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -1486,7 +1487,7 @@ var
   ErrorText: string;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Preview: TTyTaskPreview;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
@@ -1508,8 +1509,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -1622,7 +1623,7 @@ var
   ErrorText: string;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Preview: TTyTaskPreview;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
@@ -1644,8 +1645,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -1749,7 +1750,7 @@ var
   ErrorText: string;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Preview: TTyTaskPreview;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
@@ -1771,8 +1772,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -1939,7 +1940,7 @@ var
   ErrorText: string;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Preview: TTyTaskPreview;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
@@ -1961,8 +1962,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -2115,7 +2116,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -2136,8 +2137,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -2229,7 +2230,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -2250,8 +2251,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -2427,7 +2428,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -2448,8 +2449,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -2617,7 +2618,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -2638,8 +2639,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -2731,7 +2732,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -2752,8 +2753,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -2842,7 +2843,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -2863,8 +2864,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -2953,7 +2954,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -2974,8 +2975,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -3064,7 +3065,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -3085,8 +3086,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -3340,7 +3341,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -3361,8 +3362,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -3505,7 +3506,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -3526,8 +3527,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -3650,7 +3651,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -3671,8 +3672,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -3793,7 +3794,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -3814,8 +3815,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -3936,7 +3937,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -3957,8 +3958,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -4049,7 +4050,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -4070,8 +4071,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -4162,7 +4163,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -4183,8 +4184,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -4295,7 +4296,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -4316,8 +4317,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -4406,7 +4407,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -4427,8 +4428,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -4517,7 +4518,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -4538,8 +4539,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -4628,7 +4629,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -4649,8 +4650,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -4739,7 +4740,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -4760,8 +4761,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -4852,7 +4853,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -4873,8 +4874,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -4963,7 +4964,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -4984,8 +4985,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -5070,7 +5071,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -5091,8 +5092,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -5179,7 +5180,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -5200,8 +5201,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -5286,7 +5287,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -5307,8 +5308,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -5391,7 +5392,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -5412,8 +5413,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -5498,7 +5499,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -5519,8 +5520,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -5606,7 +5607,7 @@ var
   Found: TTyTask;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -5627,8 +5628,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -5801,7 +5802,7 @@ var
   Launch: TTyLaunchHooks;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -5821,8 +5822,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
@@ -6501,7 +6502,7 @@ var
   Index: Integer;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
@@ -6523,8 +6524,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Controller := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Controller := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, '0.1.0.99', 'C:\fake\lazarus-config',
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;

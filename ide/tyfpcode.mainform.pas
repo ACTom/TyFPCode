@@ -60,7 +60,8 @@ uses
   tyfpcode.ui.designerview, tyfpcode.ui.designinspector,
   tyfpcode.ui.debugview, tyfpcode.ui.testview, tyfpcode.ui.diagview,
   tyfpcode.ui.extview, tyfpcode.ui.extsdkview, tyfpcode.ui.opsview, tyfpcode.ui.layout,
-  tyfpcode.build.outputsurface, tyfpcode.ui.outputview, tyfpcode.ui.problems, tyfpcode.ui.quickfix,
+  tyfpcode.build.outputsurface, tyfpcode.build.outputchannels,
+  tyfpcode.ui.outputview, tyfpcode.ui.problems, tyfpcode.ui.quickfix,
   tyfpcode.build.diagnostics,
   tyfpcode.ui.splitview, tyfpcode.ui.changebarframe,
   tyfpcode.app.externalchange,
@@ -134,6 +135,9 @@ type
     FSplitViewsLive: Boolean;
     FOutputMemo: TTyMemo;
     FOutputView: TTyOutputView;
+    FOutputChannels: TTyOutputChannels;
+    FOutputChannelCombo: TTyComboBox;
+    FSyncingOutputChannel: Boolean;
     FProblems: TTyProblemsProjection;
     FQuickFixes: TTyProblemQuickFixRegistry;
     FProblemsFilter: TCompilerDiagnosticSeverities;
@@ -527,6 +531,10 @@ type
     procedure RefreshRecovery;
     procedure HandleOpenClick(Sender: TObject);
     procedure HandleOutputActivate(Sender: TObject);
+    procedure HandleOutputChannelChange(Sender: TObject);
+    procedure HandleOutputShownChange(Sender: TObject);
+    procedure NoteWorkbenchOutput(const ALine: string);
+    procedure ShowLanguageReason(const AReason: string);
     procedure ActivateProblemsRow(ARow: Integer);
     procedure HandleProblemsNodeActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
@@ -788,6 +796,7 @@ type
     function StatusTextForTest: string;
     function StatusItemText(AItem: TTyStatusItem): string;
     procedure StageOutputLineForTest(const ALine: string);
+    function OutputTextForTest: string;
     procedure StageOutputLineWithProducerForTest(const ALine,
       AProducer: string);
     procedure StageOutputLineWithLifecycleForTest(const ALine,
@@ -967,6 +976,7 @@ type
     property DesignerLfmVersion: Int64 read FDesignerLfmVersion;
     property DesignerLastValidLfm: string read GetDesignerLastValidLfm;
     property Controller: TAppController read FController;
+    property OutputChannelCombo: TTyComboBox read FOutputChannelCombo;
     property Settings: TTyUserSettings read FSettings;
     property TerminalOpen: Boolean read GetTerminalOpen;
     property Workspace: TTyWorkspace read FWorkspace;
@@ -1374,6 +1384,7 @@ begin
   FController.Free;
   FController := nil;
   FOutputView := nil;
+  FOutputChannels := nil;
   FProblems.Free;
   FProblems := nil;
   FMultilineAccumulator.Free;
@@ -1820,6 +1831,7 @@ var
   ProjectsBuildAllButton: TTySpeedButton;
   ProjectsCollapseButton: TTySpeedButton;
   EditorView: TTyEditorView;
+  OutputChannel: TTyOutputChannel;
   TerminalIndex: Integer;
   TerminalProfile: TTyShellProfile;
   TerminalProfiles: TTyShellProfileArray;
@@ -2203,7 +2215,9 @@ begin
   FRecoveryModel := TTyRecoveryModel.Create;
 
   EditorView := MakeEditorView(FCodeEditor);
-  FOutputView := MakeOutputView(FOutputMemo);
+  FOutputChannels := TTyOutputChannels.Create(
+    MakeOutputSurface(FOutputMemo));
+  FOutputView := FOutputChannels.View(tocBuild);
   FProblems := TTyProblemsProjection.Create;
   FQuickFixes := TTyProblemQuickFixRegistry.Create;
   FProblemsFilter := [cdsHint, cdsNote, cdsWarning, cdsError, cdsFatal];
@@ -2216,7 +2230,7 @@ begin
   FProblemsBuiltRows := 0;
   FToolchains := TFpcToolchainSource.Create(FRegistry, FSettings);
   FDialogs := TWorkbenchDialogs.Create(Self);
-  FController := TAppController.Create(EditorView, FOutputView,
+  FController := TAppController.Create(EditorView, FOutputChannels,
     FDialogs, FToolchains,
     TProcessSessionFactory.Create, ShortProductVersion, '', WorkerPath);
 
@@ -2672,6 +2686,15 @@ begin
   FOutputMemo.Parent := FOutputWin;
   FOutputMemo.Align := alClient;
   FOutputMemo.BringToFront;
+  FOutputChannelCombo := TTyComboBox.Create(Self);
+  FOutputChannelCombo.Name := 'OutputChannelCombo';
+  FOutputChannelCombo.Parent := FOutputWin.EnsureActions;
+  FOutputChannelCombo.Width := Scale96ToForm(130);
+  for OutputChannel := Low(TTyOutputChannel) to High(TTyOutputChannel) do
+    FOutputChannelCombo.Items.Add(OutputChannelCaption(OutputChannel));
+  FOutputChannelCombo.ItemIndex := Ord(FOutputChannels.Shown);
+  FOutputChannelCombo.OnChange := @HandleOutputChannelChange;
+  FOutputChannels.OnShownChange := @HandleOutputShownChange;
   while FProblemsWin.ControlCount > 0 do
     FProblemsWin.Controls[0].Free;
   FProblemsFrame.Parent := FProblemsWin;
@@ -4635,7 +4658,7 @@ procedure TMainForm.OpenFromCommandLine(const APath: string);
 begin
   if not FileExists(APath) then
   begin
-    FOutputMemo.Lines.Add(Format(MainFormCommandLineMissingFormat, [APath]));
+    NoteWorkbenchOutput(Format(MainFormCommandLineMissingFormat, [APath]));
     Exit;
   end;
   OpenDocument(ExpandFileName(APath));
@@ -4817,7 +4840,7 @@ var
 begin
   if not FController.LanguageAvailable(Reason) then
   begin
-    FOutputMemo.Lines.Add(Reason);
+    ShowLanguageReason(Reason);
     Exit;
   end;
   if FCodeEditor.Carets.Count = 0 then
@@ -4832,7 +4855,7 @@ var
 begin
   if not FController.LanguageAvailable(Reason) then
   begin
-    FOutputMemo.Lines.Add(Reason);
+    ShowLanguageReason(Reason);
     Exit;
   end;
   if FCodeEditor.Carets.Count = 0 then
@@ -5352,7 +5375,7 @@ var
 begin
   if not FController.LanguageAvailable(Reason) then
   begin
-    FOutputMemo.Lines.Add(Reason);
+    ShowLanguageReason(Reason);
     Exit;
   end;
   if FCodeEditor.Carets.Count = 0 then
@@ -6902,7 +6925,7 @@ begin
     Exit;
   if not FTerminalSession.Open(True, ErrorText) then
   begin
-    FOutputMemo.Lines.Add(ErrorText);
+    NoteWorkbenchOutput(ErrorText);
     PushTerminalOutput(RawByteString(ErrorText + #13#10));
   end;
   RefreshTerminal;
@@ -6998,7 +7021,7 @@ begin
   if not FTerminalSession.IsOpen then
     if not FTerminalSession.Open(True, ErrorText) then
     begin
-      FOutputMemo.Lines.Add(ErrorText);
+      NoteWorkbenchOutput(ErrorText);
       PushTerminalOutput(RawByteString(ErrorText + #13#10));
     end;
   RefreshTerminal;
@@ -7289,10 +7312,7 @@ begin
   Kind := ClassifyTerminalLink(AUri);
   Report := FormatTerminalLinkReport(AUri, Kind);
   FTerminalLastLinkReport := Report;
-  if Assigned(FOutputView) then
-    FOutputView.AppendLine(Report)
-  else if Assigned(FOutputMemo) then
-    FOutputMemo.Lines.Add(Report);
+  NoteWorkbenchOutput(Report);
   if not TryResolveTerminalLinkOpen(AUri, Target, Kind) then
     Exit;
   FTerminalLastLinkOpen := Target;
@@ -8069,6 +8089,39 @@ begin
   end;
 end;
 
+procedure TMainForm.HandleOutputChannelChange(Sender: TObject);
+begin
+  if FSyncingOutputChannel or not Assigned(FOutputChannels) then
+    Exit;
+  if FOutputChannelCombo.ItemIndex < 0 then
+    Exit;
+  FOutputChannels.Show(TTyOutputChannel(FOutputChannelCombo.ItemIndex));
+end;
+
+procedure TMainForm.HandleOutputShownChange(Sender: TObject);
+begin
+  if not Assigned(FOutputChannelCombo) then
+    Exit;
+  FSyncingOutputChannel := True;
+  try
+    FOutputChannelCombo.ItemIndex := Ord(FOutputChannels.Shown);
+  finally
+    FSyncingOutputChannel := False;
+  end;
+end;
+
+procedure TMainForm.NoteWorkbenchOutput(const ALine: string);
+begin
+  if Assigned(FOutputChannels) then
+    FOutputChannels.View(tocWorkbench).AppendLine(ALine);
+end;
+
+procedure TMainForm.ShowLanguageReason(const AReason: string);
+begin
+  FOutputChannels.Show(tocLanguage);
+  FOutputChannels.View(tocLanguage).AppendLine(AReason);
+end;
+
 procedure TMainForm.HandleOutputActivate(Sender: TObject);
 begin
   if FController.NavigateDiagnostic(FOutputMemo.CaretLine) and
@@ -8499,6 +8552,11 @@ begin
   finally
     Units.Free;
   end;
+end;
+
+function TMainForm.OutputTextForTest: string;
+begin
+  Result := FOutputMemo.Lines.Text;
 end;
 
 procedure TMainForm.StageOutputLineForTest(const ALine: string);

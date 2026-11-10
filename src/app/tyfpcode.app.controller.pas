@@ -31,6 +31,7 @@ uses
   tyfpcode.doc.help, tyfpcode.doc.protocol, tyfpcode.doc.sources,
   tyfpcode.doc.symbolid,
   tyfpcode.core.textsurface, tyfpcode.build.outputsurface,
+  tyfpcode.build.outputchannels,
   tyfpcode.multiview.registry, tyfpcode.multiview.undo,
   tyfpcode.multiview.adapter, tyfpcode.multiview.reconcile,
   tyfpcode.app.externalchange;
@@ -292,7 +293,7 @@ type
     FOutlineForPath: string;
     FOutlineForVersion: QWord;
     FOutlineRevision: QWord;
-    FOutputView: TTyOutputView;
+    FOutputChannels: TTyOutputChannels;
     FPendingRename: TTyWorkspaceEdit;
     FPendingRenameName: UnicodeString;
     FPendingRenameReason: string;
@@ -330,6 +331,7 @@ type
     FBuildStepsStarted: QWord;
     FTaskDiagnostics: TTyTaskDiagnosticArray;
     FTaskGraph: TTyTaskGraph;
+    FTaskChannels: array of TTyOutputChannel;
     FTaskRouted: array of Integer;
     FTaskRuns: array of TTyTaskRun;
     FTaskStore: TTyTaskStore;
@@ -465,7 +467,13 @@ type
     function TaskIsRunning: Boolean;
     function TerminalIsRunning: Boolean;
     function ToolchainBanner(const AToolchain: TFpcToolchain): string;
-    function StartRunner(const ASpec: TProcessSpec): Boolean;
+    function StartRunner(const ASpec: TProcessSpec;
+      AChannel: TTyOutputChannel): Boolean;
+    function OperationChannel: TTyOutputChannel;
+    procedure WriteCommandLine(AChannel: TTyOutputChannel;
+      const AText: string);
+    procedure WriteQuietLine(AChannel: TTyOutputChannel;
+      const AText: string);
     procedure AbandonOperation;
     procedure CheckBuildHook;
     procedure CheckLaunchHook;
@@ -475,7 +483,8 @@ type
     procedure NoteHookStart(AReport: Boolean; const AReason: string);
     procedure NoteDeployProblem(const AReason: string);
     function StartHookRun(const ATaskName, AUnknownMessage: string;
-      out ARun: TTyTaskRun; AReport: Boolean = True): Boolean;
+      out ARun: TTyTaskRun; AReport: Boolean = True;
+      AChannel: TTyOutputChannel = tocBuild): Boolean;
     procedure AbandonTaskPlan;
     function CrashLedgerPath: string;
     procedure NoteCrashPlan(const APlanName: string; AProcessId: DWord);
@@ -547,8 +556,9 @@ type
     procedure RefreshOutlineIfStale;
     procedure SynchroniseMirrors;
   public
-    constructor Create(AEditorView: TTyEditorView; AOutputView: TTyOutputView;
-      const ADialogs: ITyAppDialogs; const AToolchains: ITyToolchainSource;
+    constructor Create(AEditorView: TTyEditorView;
+      AOutputChannels: TTyOutputChannels; const ADialogs: ITyAppDialogs;
+      const AToolchains: ITyToolchainSource;
       const AProcesses: ITyProcessFactory;
       const AProductVersion, APrimaryConfigPath, AWorkerPath: string);
     destructor Destroy; override;
@@ -811,6 +821,7 @@ type
     property OutlineForPath: string read FOutlineForPath;
     property OutlineRevision: QWord read FOutlineRevision;
     property OperationState: TAppOperationState read FOperationState;
+    property OutputChannels: TTyOutputChannels read FOutputChannels;
     property Project: TTyProject read FProject;
     property StatusText: string read GetStatusText;
     function StatusItemText(AItem: TTyStatusItem): string;
@@ -1050,15 +1061,15 @@ begin
 end;
 
 constructor TAppController.Create(AEditorView: TTyEditorView;
-  AOutputView: TTyOutputView; const ADialogs: ITyAppDialogs;
+  AOutputChannels: TTyOutputChannels; const ADialogs: ITyAppDialogs;
   const AToolchains: ITyToolchainSource; const AProcesses: ITyProcessFactory;
   const AProductVersion, APrimaryConfigPath, AWorkerPath: string);
 begin
   inherited Create;
   if not Assigned(AEditorView) then
     raise EArgumentNilException.Create('Editor view must be assigned');
-  if not Assigned(AOutputView) then
-    raise EArgumentNilException.Create('Output view must be assigned');
+  if not Assigned(AOutputChannels) then
+    raise EArgumentNilException.Create('Output channels must be assigned');
   if not Assigned(ADialogs) then
     raise EArgumentNilException.Create('Dialogs must be assigned');
   if not Assigned(AToolchains) then
@@ -1067,7 +1078,7 @@ begin
     raise EArgumentNilException.Create('Process factory must be assigned');
   FEditorView := AEditorView;
   FEditorView.SetOnCommit(@HandleEditorCommit);
-  FOutputView := AOutputView;
+  FOutputChannels := AOutputChannels;
   FDialogs := ADialogs;
   FToolchains := AToolchains;
   FProcesses := AProcesses;
@@ -1122,6 +1133,7 @@ begin
     FTaskRuns[Index].Free;
   SetLength(FTaskRuns, 0);
   SetLength(FTaskRouted, 0);
+  SetLength(FTaskChannels, 0);
   SetLength(FTaskDiagnostics, 0);
   for Index := 0 to High(FMergeSessions) do
     FMergeSessions[Index].Free;
@@ -1153,8 +1165,8 @@ begin
   FreeAndNil(FGraph);
   FEditorView.Free;
   FEditorView := nil;
-  FOutputView.Free;
-  FOutputView := nil;
+  FOutputChannels.Free;
+  FOutputChannels := nil;
   FreeAndNil(FHealth);
   FreeAndNil(FArtifactRegistry);
   FreeAndNil(FTaskGraph);
@@ -1480,7 +1492,7 @@ begin
                   AResponse.Items[0].Column);
           lrkReferences:
             for Index := 0 to High(AResponse.Items) do
-              FOutputView.AppendLine(Format('%s(%d,%d)',
+              WriteCommandLine(tocLanguage, Format('%s(%d,%d)',
                 [AResponse.Items[Index].Path, AResponse.Items[Index].Line,
                  AResponse.Items[Index].Column]));
         end;
@@ -1488,7 +1500,10 @@ begin
     loUnknown, loContextIncomplete:
       begin
         if AResponse.Reason <> '' then
-          FOutputView.AppendLine(AResponse.Reason);
+          if AKind in [lrkDefinition, lrkReferences] then
+            WriteCommandLine(tocLanguage, AResponse.Reason)
+          else
+            WriteQuietLine(tocLanguage, AResponse.Reason);
       end;
   end;
 end;
@@ -1516,7 +1531,7 @@ begin
     FPendingRename := Default(TTyWorkspaceEdit);
     FPendingRenameReason := Reason;
     if Reason <> '' then
-      FOutputView.AppendLine(Reason);
+      WriteCommandLine(tocLanguage, Reason);
   end;
 end;
 
@@ -1754,6 +1769,27 @@ end;
 function TAppController.GetArtifactAvailable: Boolean;
 begin
   Result := FBuildSucceeded and FArtifactPublished;
+end;
+
+function TAppController.OperationChannel: TTyOutputChannel;
+begin
+  if InterruptedOperation = aosRunning then
+    Result := tocRun
+  else
+    Result := tocBuild;
+end;
+
+procedure TAppController.WriteCommandLine(AChannel: TTyOutputChannel;
+  const AText: string);
+begin
+  FOutputChannels.Show(AChannel);
+  FOutputChannels.View(AChannel).AppendLine(AText);
+end;
+
+procedure TAppController.WriteQuietLine(AChannel: TTyOutputChannel;
+  const AText: string);
+begin
+  FOutputChannels.View(AChannel).AppendLine(AText);
 end;
 
 function TAppController.InterruptedOperation: TAppOperationState;
@@ -2829,7 +2865,7 @@ begin
   if Session.OpenSymbol(Pending.Symbol, FDocChain, Dummy) then
     Exit;
   if Dummy <> '' then
-    FOutputView.AppendLine(Dummy);
+    WriteCommandLine(tocDocumentation, Dummy);
 end;
 
 function TAppController.ExplainDiagnosticLine(const ARawLine: string;
@@ -3566,11 +3602,12 @@ end;
 procedure TAppController.NoteDeployProblem(const AReason: string);
 begin
   FLastDeployError := AReason;
-  FOutputView.AppendLine('Deploy: ' + AReason);
+  WriteCommandLine(tocBuild, 'Deploy: ' + AReason);
 end;
 
 function TAppController.StartHookRun(const ATaskName, AUnknownMessage: string;
-  out ARun: TTyTaskRun; AReport: Boolean): Boolean;
+  out ARun: TTyTaskRun; AReport: Boolean;
+  AChannel: TTyOutputChannel): Boolean;
 var
   ErrorText: string;
   Plan: TTyTaskArray;
@@ -3612,9 +3649,11 @@ begin
   FTaskRuns[High(FTaskRuns)] := ARun;
   SetLength(FTaskRouted, Length(FTaskRouted) + 1);
   FTaskRouted[High(FTaskRouted)] := 0;
+  SetLength(FTaskChannels, Length(FTaskChannels) + 1);
+  FTaskChannels[High(FTaskChannels)] := AChannel;
   SetLength(FTaskRecorded, Length(FTaskRecorded) + 1);
   FTaskRecorded[High(FTaskRecorded)] := False;
-  FOutputView.DiagnosticsEnabled := True;
+  FOutputChannels.View(tocBuild).DiagnosticsEnabled := True;
   Result := True;
 end;
 
@@ -3632,10 +3671,10 @@ begin
     begin
       if FHookRun.Readiness = rsReady then
       begin
-        FOutputView.AppendLine(FPendingBuildPlan.DisplayCommand);
+        WriteQuietLine(tocBuild, FPendingBuildPlan.DisplayCommand);
         FHookPhase := bhpNone;
         FHookRun := nil;
-        if not StartRunner(FPendingBuildPlan.ProcessSpec) then
+        if not StartRunner(FPendingBuildPlan.ProcessSpec, tocBuild) then
           Exit;
         FOperationState := aosBuilding;
       end
@@ -3654,10 +3693,10 @@ begin
       Exit;
     if FHookRun.ExitCode = 0 then
     begin
-      FOutputView.AppendLine(FPendingBuildPlan.DisplayCommand);
+      WriteQuietLine(tocBuild, FPendingBuildPlan.DisplayCommand);
       FHookPhase := bhpNone;
       FHookRun := nil;
-      if not StartRunner(FPendingBuildPlan.ProcessSpec) then
+      if not StartRunner(FPendingBuildPlan.ProcessSpec, tocBuild) then
         Exit;
       FOperationState := aosBuilding;
     end
@@ -3689,7 +3728,7 @@ var
 begin
   if FPendingPostHook = '' then
     Exit;
-  FOutputView.AppendLine('Post-build hook: ' + FPendingPostHook);
+  WriteQuietLine(tocBuild, 'Post-build hook: ' + FPendingPostHook);
   if not StartHookRun(FPendingPostHook, AppMessageBuildHookUnknown,
     HookRun) then
     Exit;
@@ -3711,11 +3750,10 @@ begin
     begin
       if FHookRun.Readiness = rsReady then
       begin
-        FOutputView.AppendLine(FPendingRunPlan.DisplayCommand);
-        FOutputView.DiagnosticsEnabled := False;
+        WriteQuietLine(tocRun, FPendingRunPlan.DisplayCommand);
         FHookPhase := bhpNone;
         FHookRun := nil;
-        if not StartRunner(FPendingRunPlan.ProcessSpec) then
+        if not StartRunner(FPendingRunPlan.ProcessSpec, tocRun) then
           Exit;
         FOperationState := aosRunning;
       end
@@ -3734,11 +3772,10 @@ begin
       Exit;
     if FHookRun.ExitCode = 0 then
     begin
-      FOutputView.AppendLine(FPendingRunPlan.DisplayCommand);
-      FOutputView.DiagnosticsEnabled := False;
+      WriteQuietLine(tocRun, FPendingRunPlan.DisplayCommand);
       FHookPhase := bhpNone;
       FHookRun := nil;
-      if not StartRunner(FPendingRunPlan.ProcessSpec) then
+      if not StartRunner(FPendingRunPlan.ProcessSpec, tocRun) then
         Exit;
       FOperationState := aosRunning;
     end
@@ -3770,9 +3807,9 @@ var
 begin
   if FPendingPostRun = '' then
     Exit;
-  FOutputView.AppendLine('Post-run hook: ' + FPendingPostRun);
+  WriteQuietLine(tocRun, 'Post-run hook: ' + FPendingPostRun);
   if not StartHookRun(FPendingPostRun, AppMessageLaunchHookUnknown,
-    HookRun) then
+    HookRun, True, tocRun) then
     Exit;
   FHookPhase := bhpPostRun;
   FHookRun := HookRun;
@@ -3957,7 +3994,7 @@ var
 begin
   if FPendingPostDeploy = '' then
     Exit;
-  FOutputView.AppendLine('Post-deploy hook: ' + FPendingPostDeploy);
+  WriteQuietLine(tocBuild, 'Post-deploy hook: ' + FPendingPostDeploy);
   if not StartHookRun(FPendingPostDeploy, AppMessageDeployHookUnknown,
     HookRun, False) then
   begin
@@ -4684,11 +4721,13 @@ begin
     FTaskRuns[High(FTaskRuns)] := TaskRun;
     SetLength(FTaskRouted, Length(FTaskRouted) + 1);
     FTaskRouted[High(FTaskRouted)] := 0;
+    SetLength(FTaskChannels, Length(FTaskChannels) + 1);
+    FTaskChannels[High(FTaskChannels)] := tocBuild;
     SetLength(FTaskRecorded, Length(FTaskRecorded) + 1);
     FTaskRecorded[High(FTaskRecorded)] := False;
     SetLength(FPlanStarted, Length(FPlanStarted) + 1);
     FPlanStarted[High(FPlanStarted)] := At;
-    FOutputView.DiagnosticsEnabled := True;
+    FOutputChannels.View(tocBuild).DiagnosticsEnabled := True;
     FPendingPlanRun := TaskRun;
     NoteCrashPlan(FPendingPlanName, TaskRun.OwnedProcessId);
   end;
@@ -4874,9 +4913,11 @@ begin
     FTaskRuns[High(FTaskRuns)] := TaskRun;
     SetLength(FTaskRouted, Length(FTaskRouted) + 1);
     FTaskRouted[High(FTaskRouted)] := 0;
+    SetLength(FTaskChannels, Length(FTaskChannels) + 1);
+    FTaskChannels[High(FTaskChannels)] := tocBuild;
     SetLength(FTaskRecorded, Length(FTaskRecorded) + 1);
     FTaskRecorded[High(FTaskRecorded)] := False;
-    FOutputView.DiagnosticsEnabled := True;
+    FOutputChannels.View(tocBuild).DiagnosticsEnabled := True;
     FPendingPlanRun := TaskRun;
     NoteCrashPlan(FPendingPlanName, TaskRun.OwnedProcessId);
     Exit;
@@ -5839,7 +5880,10 @@ begin
     Routed := FTaskRouted[Index];
     while Routed < Length(Fresh) do
     begin
-      FOutputView.AppendLine(Fresh[Routed].RawLine);
+      if Routed = 0 then
+        WriteCommandLine(FTaskChannels[Index], Fresh[Routed].RawLine)
+      else
+        WriteQuietLine(FTaskChannels[Index], Fresh[Routed].RawLine);
       SetLength(FTaskDiagnostics, Length(FTaskDiagnostics) + 1);
       FTaskDiagnostics[High(FTaskDiagnostics)] := Fresh[Routed];
       Inc(Routed);
@@ -6027,7 +6071,7 @@ begin
       NoteDeployProblem(AError);
       Exit;
     end;
-    FOutputView.AppendLine('Pre-deploy hook: ' + Hooks.PreDeployTask);
+    WriteCommandLine(tocBuild, 'Pre-deploy hook: ' + Hooks.PreDeployTask);
     FPendingDeployArtifact := AArtifact;
     FPendingDeployTarget := FDeployTarget;
     FPendingPostDeploy := Hooks.PostDeployTask;
@@ -6194,8 +6238,8 @@ begin
     FBuiltVersion := 0;
     FLastExitCode := 0;
     FLastStopOutcome := psoNone;
-    FOutputView.DiagnosticsEnabled := False;
-    FOutputView.Clear;
+    FOutputChannels.View(tocBuild).DiagnosticsEnabled := False;
+    FOutputChannels.View(tocBuild).Clear;
   end;
   if FStore.Active.Encoding = teUnsupported then
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding)
@@ -6430,15 +6474,15 @@ begin
   FLastExitCode := 0;
   FLastStopOutcome := psoNone;
   FExitObserved := False;
-  FOutputView.Clear;
-  FOutputView.DiagnosticsEnabled := True;
+  FOutputChannels.View(tocBuild).Clear;
+  FOutputChannels.View(tocBuild).DiagnosticsEnabled := True;
 
   FArtifactPath := Plan.ArtifactPath;
   if Assigned(FProject) then
     FBuildingProjectPath := FProject.Path
   else
     FBuildingProjectPath := '';
-  FOutputView.AppendLine(ToolchainBanner(Toolchain));
+  WriteCommandLine(tocBuild, ToolchainBanner(Toolchain));
 
   Hooks := FTaskStore.BuildHooks;
   FPendingPostHook := Hooks.PostBuildTask;
@@ -6447,16 +6491,16 @@ begin
     if not StartHookRun(Hooks.PreBuildTask, AppMessageBuildHookUnknown,
       HookRun) then
       Exit;
-    FOutputView.AppendLine('Pre-build hook: ' + Hooks.PreBuildTask);
+    WriteQuietLine(tocBuild, 'Pre-build hook: ' + Hooks.PreBuildTask);
     FPendingBuildPlan := Plan;
     FHookPhase := bhpPreBuild;
     FHookRun := HookRun;
     Result := True;
     Exit;
   end;
-  FOutputView.AppendLine(Plan.DisplayCommand);
+  WriteQuietLine(tocBuild, Plan.DisplayCommand);
 
-  if not StartRunner(Plan.ProcessSpec) then
+  if not StartRunner(Plan.ProcessSpec, tocBuild) then
     Exit;
   FOperationState := aosBuilding;
   Result := True;
@@ -6882,7 +6926,8 @@ begin
   RebuildAnalysisContext;
 end;
 
-function TAppController.StartRunner(const ASpec: TProcessSpec): Boolean;
+function TAppController.StartRunner(const ASpec: TProcessSpec;
+  AChannel: TTyOutputChannel): Boolean;
 begin
   Result := False;
   FRunner := FProcesses.CreateRunner;
@@ -6894,7 +6939,7 @@ begin
     on E: Exception do
     begin
       ReleaseRunner;
-      FOutputView.AppendLine(E.Message);
+      WriteQuietLine(AChannel, E.Message);
       FDialogs.ReportMessage(E.Message);
       Exit;
     end;
@@ -6968,8 +7013,7 @@ begin
   FLastExitCode := 0;
   FLastStopOutcome := psoNone;
   FExitObserved := False;
-  FOutputView.DiagnosticsEnabled := False;
-  FOutputView.Clear;
+  FOutputChannels.View(tocRun).Clear;
 
   Plan := TLocalRunPlanner.Plan(Artifact, RunRoot);
 
@@ -6978,18 +7022,18 @@ begin
   if Hooks.PreLaunchTask <> '' then
   begin
     if not StartHookRun(Hooks.PreLaunchTask, AppMessageLaunchHookUnknown,
-      HookRun) then
+      HookRun, True, tocRun) then
       Exit;
-    FOutputView.AppendLine('Pre-launch hook: ' + Hooks.PreLaunchTask);
+    WriteCommandLine(tocRun, 'Pre-launch hook: ' + Hooks.PreLaunchTask);
     FPendingRunPlan := Plan;
     FHookPhase := bhpPreLaunch;
     FHookRun := HookRun;
     Result := True;
     Exit;
   end;
-  FOutputView.AppendLine(Plan.DisplayCommand);
+  WriteCommandLine(tocRun, Plan.DisplayCommand);
 
-  if not StartRunner(Plan.ProcessSpec) then
+  if not StartRunner(Plan.ProcessSpec, tocRun) then
     Exit;
   FOperationState := aosRunning;
   Result := True;
@@ -7050,14 +7094,13 @@ begin
   FLastExitCode := 0;
   FLastStopOutcome := psoNone;
   FExitObserved := False;
-  FOutputView.DiagnosticsEnabled := False;
-  FOutputView.Clear;
+  FOutputChannels.View(tocRun).Clear;
 
   Plan := TLocalRunPlanner.PlanCommand(Candidate, AProfile.Arguments,
     WorkDir);
-  FOutputView.AppendLine(Plan.DisplayCommand);
+  WriteCommandLine(tocRun, Plan.DisplayCommand);
 
-  if not StartRunner(Plan.ProcessSpec) then
+  if not StartRunner(Plan.ProcessSpec, tocRun) then
     Exit;
   FOperationState := aosRunning;
   Result := True;
@@ -7106,9 +7149,11 @@ begin
   if AText = ProcessTruncationMarker then
     Exit;
   if AIsStdErr then
-    FOutputView.AppendText(AText, tooStandardError)
+    FOutputChannels.View(OperationChannel).AppendText(AText,
+      tooStandardError)
   else
-    FOutputView.AppendText(AText, tooStandardOutput);
+    FOutputChannels.View(OperationChannel).AppendText(AText,
+      tooStandardOutput);
 end;
 
 procedure TAppController.HandleExit(Sender: TObject; AExitCode: Integer);
@@ -7125,7 +7170,7 @@ begin
   FExitObserved := False;
   if Assigned(FRunner) then
     FLastStopOutcome := FRunner.StopOutcome;
-  FOutputView.Flush;
+  FOutputChannels.View(OperationChannel).Flush;
   FinishedBuild := InterruptedOperation = aosBuilding;
   FinishedRun := InterruptedOperation = aosRunning;
   if FinishedBuild then
@@ -7140,7 +7185,8 @@ begin
         RecordArtifact(FBuildingProjectPath, '');
     end;
   end;
-  FOutputView.AppendLine(CompletionText(InterruptedOperation, FLastExitCode));
+  WriteQuietLine(OperationChannel,
+    CompletionText(InterruptedOperation, FLastExitCode));
   FOperationState := aosIdle;
   ReleaseRunner;
   if FinishedBuild then
@@ -7153,8 +7199,8 @@ procedure TAppController.AbandonOperation;
 begin
   FExitObserved := False;
   FLastStopOutcome := psoDeadlineExceeded;
-  FOutputView.Flush;
-  FOutputView.AppendLine(AbandonmentText(InterruptedOperation));
+  FOutputChannels.View(OperationChannel).Flush;
+  WriteQuietLine(OperationChannel, AbandonmentText(InterruptedOperation));
   FOperationState := aosIdle;
   ReleaseRunner;
   FDialogs.ReportMessage(AppMessageStopDeadlineExceeded);
@@ -7297,7 +7343,8 @@ begin
   Result := False;
   if not Assigned(FStore.Active) and not Assigned(FProject) then
     Exit;
-  if not FOutputView.TryDiagnosticAt(ARow, Diagnostic) then
+  if not FOutputChannels.View(FOutputChannels.Shown).TryDiagnosticAt(ARow,
+    Diagnostic) then
     Exit;
   DiagnosticPath := Diagnostic.FileName;
   if DiagnosticPath = '' then
