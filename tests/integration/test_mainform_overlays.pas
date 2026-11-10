@@ -1697,7 +1697,7 @@ begin
   Saved := FForm.KeyPreview;
   FForm.KeyPreview := False;
   try
-    SendChordTo(Terminal, VK_P, [ssCtrl, ssShift]);
+    SendChordTo(Terminal, VK_B, [ssCtrl]);
     AssertEquals('the terminal sent a passed chord to no shell', '',
       string(FDataSink));
     SendChordTo(Terminal, VK_C, [ssCtrl]);
