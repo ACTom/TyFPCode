@@ -142,6 +142,7 @@ type
     procedure NoTasksShowsTheEmptyState;
     procedure RunFromTheMenuRunsTheSelectedTask;
     procedure SelectingATaskShowsItsDefinition;
+    procedure APolledRefreshKeepsThePickedTaskSelected;
     procedure StopFromTheMenuStopsOnlyThePickedTask;
     procedure ShelfShowsExactlyOneBottomHost;
     procedure ShelfTabsShowEachHost;
@@ -1851,6 +1852,37 @@ begin
   end;
   AssertFalse('the stopped task is no longer running',
     StoppedRun.Running);
+end;
+
+procedure TMainFormViewsTests.APolledRefreshKeepsThePickedTaskSelected;
+var
+  ErrorText: string;
+  List: TTyListView;
+  SidecarPath: string;
+begin
+  FRoot := CreateTestDirectory('tyfpcode views refresh pick ');
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(IncludeTrailingPathDelimiter(FRoot) + '.tyfpcode'));
+  SidecarPath := IncludeTrailingPathDelimiter(FRoot) + '.tyfpcode' +
+    PathDelim + 'tasks.json';
+  WriteTestFile(SidecarPath,
+    '{"tasks":[{"name":"first","executable":"task-exe"},' +
+    '{"name":"second","executable":"task-exe"}]}');
+  AssertTrue('the tasks bind',
+    FForm.Controller.BindWorkspaceTasks(FRoot, ErrorText));
+  FForm.SelectTaskForTest('second');
+  List := ChildNamed('TasksList') as TTyListView;
+  AssertEquals('second is selected', 1, List.ItemIndex);
+  WriteTestFile(SidecarPath,
+    '{"tasks":[{"name":"zero","executable":"task-exe"},' +
+    '{"name":"first","executable":"task-exe"},' +
+    '{"name":"second","executable":"task-exe"}]}');
+  AssertTrue('the changed tasks bind',
+    FForm.Controller.BindWorkspaceTasks(FRoot, ErrorText));
+  FForm.Poll;
+  AssertEquals('the new task is listed', 3, List.Items.Count);
+  AssertEquals('the refresh keeps second selected, not its old row', 2,
+    List.ItemIndex);
 end;
 
 function TMainFormViewsTests.ShelfHostName(AIndex: Integer): string;
