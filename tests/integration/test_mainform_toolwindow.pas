@@ -1572,7 +1572,6 @@ var
   ScanRow: Integer;
   ClickX: Integer;
   ClickY: Integer;
-  OutputMemo: TTyMemo;
 begin
   SetLength(QueuedTerminalProviders, 0);
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
@@ -1617,11 +1616,8 @@ begin
     TTyControlAccess(View).MouseUp(mbLeft, [ssCtrl], ClickX, ClickY);
     AssertEquals('a ctrl click without a link reports nothing', '',
       QueuedForm.TerminalLastLinkReportForTest);
-    OutputMemo := QueuedForm.FindComponent('OutputMemo') as TTyMemo;
-    AssertNotNull('the output memo is reachable', OutputMemo);
-    AssertFalse('the output surface carries no link report; ' +
-      OutputMemo.Lines.Text,
-      Pos('Link url:', OutputMemo.Lines.Text) > 0);
+    AssertEquals('the workbench channel carries no link report', 0,
+      QueuedForm.Controller.OutputChannels.View(tocWorkbench).RowCount);
   finally
     QueuedForm.Free;
     SetLength(QueuedTerminalProviders, 0);
@@ -1642,7 +1638,6 @@ var
   DownY: Integer;
   UpX: Integer;
   UpY: Integer;
-  OutputMemo: TTyMemo;
 begin
   SetLength(QueuedTerminalProviders, 0);
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
@@ -1685,11 +1680,8 @@ begin
     AssertEquals('a press elsewhere reports nothing', '',
       QueuedForm.TerminalLastLinkReportForTest);
     AssertFalse('a split press selects nothing', View.HasSelection);
-    OutputMemo := QueuedForm.FindComponent('OutputMemo') as TTyMemo;
-    AssertNotNull('the output memo is reachable', OutputMemo);
-    AssertFalse('the output surface carries no link report; ' +
-      OutputMemo.Lines.Text,
-      Pos('Link url:', OutputMemo.Lines.Text) > 0);
+    AssertEquals('the workbench channel carries no link report', 0,
+      QueuedForm.Controller.OutputChannels.View(tocWorkbench).RowCount);
   finally
     QueuedForm.Free;
     SetLength(QueuedTerminalProviders, 0);
