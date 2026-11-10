@@ -136,6 +136,7 @@ type
     procedure KeepMineFromTheBarHidesItUntilTheFileChanges;
     procedure MergeFromTheBarSavesBothSides;
     procedure AnIdlePollLeavesTheBarAlone;
+    procedure AReopenedFileShowsNoStaleBar;
   end;
 
 implementation
@@ -1782,6 +1783,21 @@ begin
   AssertTrue('the bar stays', ChangeBar.Visible);
   AssertEquals('and the disk is not read again', Reads,
     FForm.Controller.ExternalChangeReadCountForTest);
+end;
+
+procedure TMainFormOverlaysTests.AReopenedFileShowsNoStaleBar;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('reopen.pas', 'unit reopen;'#10'end.'#10);
+  WriteBehind(Path, 'unit reopen;'#10'{ new }'#10'end.'#10);
+  FForm.Poll;
+  AssertTrue('the bar shows', ChangeBar.Visible);
+  AssertTrue('the tab closes', FForm.CloseTab(0));
+  FForm.Poll;
+  AssertTrue('the file opens again', FForm.OpenDocument(Path));
+  FForm.Poll;
+  AssertFalse('a freshly loaded file shows no bar', ChangeBar.Visible);
 end;
 
 initialization

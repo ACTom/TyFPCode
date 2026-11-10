@@ -301,17 +301,7 @@ type
     FStore: TTyDocumentStore;
     FViewGraphs: array of TTyViewGraph;
     FReconciler: TTyReconciler;
-    FWatchBytes: RawByteString;
-    FWatchChange: TTyExternalChange;
-    FWatchModified: Boolean;
-    FWatchPath: string;
-    FWatchReads: Integer;
-    FWatchStamp: TTyDiskStamp;
-    FWatchValid: Boolean;
-    FWatchVersion: QWord;
-    FKeptPath: string;
-    FKeptStamp: TTyDiskStamp;
-    FKeptValid: Boolean;
+    FWatcher: TTyExternalChangeWatcher;
     FStartupProjectPath: string;
     FGroupProblemPaths: array of string;
     FGroupProblemReasons: array of string;
@@ -1047,6 +1037,7 @@ begin
   FOperationState := aosIdle;
   FStore := TTyDocumentStore.Create;
   FReconciler := TTyReconciler.Create;
+  FWatcher := TTyExternalChangeWatcher.Create;
   FGraph := TTyWorkspaceGraph.Create;
   FTaskGraph := TTyTaskGraph.Create;
   FTaskStore := TTyTaskStore.Create('');
@@ -1129,6 +1120,7 @@ begin
   FreeAndNil(FHistory);
   FreeAndNil(FRepositories);
   FreeViewGraphs;
+  FreeAndNil(FWatcher);
   FreeAndNil(FReconciler);
   FStore.Free;
   FStore := nil;
@@ -2031,6 +2023,7 @@ begin
   end;
   Closing := FStore[AIndex];
   DropViewGraph(Closing);
+  FWatcher.Forget(Closing);
   Result := FStore.Close(AIndex);
   if not Result then
     Exit;
@@ -2239,67 +2232,12 @@ end;
 
 function TAppController.KeepIsCurrent(ADocument: TTyDocument): Boolean;
 begin
-  Result := FKeptValid and Assigned(ADocument) and
-    SameFileName(FKeptPath, ADocument.Path) and
-    not DiskStampChanged(FKeptStamp, ReadDiskStamp(ADocument.Path));
+  Result := FWatcher.KeepIsCurrent(ADocument);
 end;
 
 function TAppController.ActiveExternalChange: TTyExternalChange;
-var
-  Subject: TTyDocument;
-  Fresh: Boolean;
-  Outcome: TTyReconcileResult;
-  Stamp: TTyDiskStamp;
 begin
-  Result := NoExternalChange;
-  Subject := FStore.Active;
-  if not Assigned(Subject) or (Subject.Path = '') then
-    Exit;
-  Stamp := ReadDiskStamp(Subject.Path);
-  if FKeptValid and SameFileName(FKeptPath, Subject.Path) and
-    not DiskStampChanged(FKeptStamp, Stamp) then
-    Exit;
-  Fresh := not FWatchValid or not SameFileName(FWatchPath, Subject.Path) or
-    DiskStampChanged(FWatchStamp, Stamp);
-  if not Fresh and (FWatchVersion = Subject.Version) and
-    (FWatchModified = Subject.Modified) then
-    Exit(FWatchChange);
-  if Fresh and Stamp.Exists then
-  begin
-    Inc(FWatchReads);
-    if not TryReadDiskBytes(Subject.Path, FWatchBytes) then
-    begin
-      FWatchValid := False;
-      Exit;
-    end;
-  end;
-  if not Stamp.Exists then
-    Result.Kind := eckDeleted
-  else if FWatchBytes = Subject.BaseBytes then
-    Result.Kind := eckNone
-  else if not Subject.Modified then
-    Result.Kind := eckChanged
-  else
-  begin
-    Outcome := FReconciler.Reconcile(Subject, Subject.BaseBytes,
-      FWatchBytes);
-    if Outcome.Status = rsMerged then
-      Result.Kind := eckMergeable
-    else
-    begin
-      Result.Kind := eckConflict;
-      if Length(Outcome.Hunks) > 0 then
-        Result.ConflictLine := Outcome.Hunks[0].Line;
-    end;
-  end;
-  if Result.Kind <> eckNone then
-    Result.Path := Subject.Path;
-  FWatchPath := Subject.Path;
-  FWatchStamp := Stamp;
-  FWatchVersion := Subject.Version;
-  FWatchModified := Subject.Modified;
-  FWatchChange := Result;
-  FWatchValid := True;
+  Result := FWatcher.Check(FStore.Active);
 end;
 
 function TAppController.ReloadActiveDocument(out AError: string): Boolean;
@@ -2333,21 +2271,14 @@ begin
   RequireViewGraph(Subject);
   for Extra := 2 to ViewCount do
     SplitActiveView;
-  FKeptValid := False;
+  FWatcher.ForgetKeep(Subject);
   RefreshActiveEditor;
   Result := True;
 end;
 
 procedure TAppController.KeepActiveDocument;
 begin
-  if not Assigned(FStore.Active) or (FStore.Active.Path = '') then
-    Exit;
-  FKeptPath := FStore.Active.Path;
-  if FWatchValid and SameFileName(FWatchPath, FKeptPath) then
-    FKeptStamp := FWatchStamp
-  else
-    FKeptStamp := ReadDiskStamp(FKeptPath);
-  FKeptValid := True;
+  FWatcher.Keep(FStore.Active);
 end;
 
 function TAppController.MergeActiveExternalChange(
@@ -2391,13 +2322,13 @@ begin
       Exit;
     end;
   end;
-  FKeptValid := False;
+  FWatcher.ForgetKeep(Subject);
   Result := True;
 end;
 
 function TAppController.ExternalChangeReadCountForTest: Integer;
 begin
-  Result := FWatchReads;
+  Result := FWatcher.ReadCount;
 end;
 
 function TAppController.GetDocument: TTyDocument;

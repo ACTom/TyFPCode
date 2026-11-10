@@ -677,6 +677,9 @@ type
     procedure DiscardAndReloadDropsMyEdits;
     procedure TheDiskIsReadOnlyWhenTheStampChanges;
     procedure AMergeOverAConflictIsRefusedWithItsLine;
+    procedure AReopenedDocumentDoesNotInheritAStaleChange;
+    procedure KeepOnOneFileSurvivesVisitingAnother;
+    procedure AKeepOnAnotherFileLeavesMineAlone;
   end;
 
 implementation
@@ -11866,6 +11869,66 @@ begin
   AssertTrue('the refusal names the line', Pos('line 2', ErrorText) > 0);
   AssertTrue('their text is still on disk',
     ReadTestFile(SourcePath('clash.txt')) = 'one'#10'DEUX!'#10'three'#10);
+end;
+
+procedure TControllerTests.AReopenedDocumentDoesNotInheritAStaleChange;
+begin
+  WriteSource('notes.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('notes.txt')));
+  WriteSource('notes.txt', 'pulled bytes');
+  AssertEquals('the change shows', Ord(eckChanged),
+    Ord(FController.ActiveExternalChange.Kind));
+  AssertTrue('the document closes', FController.CloseDocument(0));
+  AssertTrue('the file opens again',
+    FController.OpenFile(SourcePath('notes.txt')));
+  AssertEquals('a freshly loaded document has no change', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.KeepOnOneFileSurvivesVisitingAnother;
+begin
+  WriteSource('a.txt', 'baseline a');
+  WriteSource('b.txt', 'baseline b');
+  AssertTrue('a opens', FController.OpenFile(SourcePath('a.txt')));
+  WriteSource('a.txt', 'a changed on disk');
+  AssertEquals('a shows its change', Ord(eckChanged),
+    Ord(FController.ActiveExternalChange.Kind));
+  FController.KeepActiveDocument;
+  AssertTrue('b opens', FController.OpenFile(SourcePath('b.txt')));
+  WriteSource('b.txt', 'b changed on disk');
+  AssertEquals('b shows its change', Ord(eckChanged),
+    Ord(FController.ActiveExternalChange.Kind));
+  AssertTrue('a is active again', FController.ActivateDocument(
+    FController.Documents.IndexOfPath(SourcePath('a.txt'))));
+  AssertEquals('a stays kept', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+  WriteSource('a.txt', 'a changed on disk once more');
+  AssertEquals('a changing again shows it', Ord(eckChanged),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.AKeepOnAnotherFileLeavesMineAlone;
+begin
+  WriteSource('a.txt', 'baseline a');
+  WriteSource('b.txt', 'baseline b');
+  AssertTrue('a opens', FController.OpenFile(SourcePath('a.txt')));
+  WriteSource('a.txt', 'a changed on disk');
+  FController.ActiveExternalChange;
+  FController.KeepActiveDocument;
+  AssertTrue('b opens', FController.OpenFile(SourcePath('b.txt')));
+  WriteSource('b.txt', 'b changed on disk');
+  FController.ActiveExternalChange;
+  FController.KeepActiveDocument;
+  AssertEquals('b is kept', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+  AssertTrue('a is active again', FController.ActivateDocument(
+    FController.Documents.IndexOfPath(SourcePath('a.txt'))));
+  AssertEquals('a is still kept', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+  AssertTrue('b is active again', FController.ActivateDocument(
+    FController.Documents.IndexOfPath(SourcePath('b.txt'))));
+  AssertEquals('and so is b', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
 end;
 
 initialization
