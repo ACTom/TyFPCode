@@ -48,8 +48,8 @@ type
     procedure SourceControlViewLivesInsideSourceControlWin;
     procedure SourceControlIsNoLongerAPanelPage;
     procedure MergeViewLivesInsideTheMergeTab;
-    procedure DeployControlsLiveInsideDeployWin;
-    procedure DeploySelectionFollowsActivePage;
+    procedure DeployControlsLiveInsideTheDeployFlow;
+    procedure ADeployPageSelectionFallsBackToOutput;
     procedure ToolWindowLayoutPersistsAcrossRestart;
     procedure ToolWindowLayoutResetRestoresDefault;
     procedure ToolWindowIconsResolveInSharedManagerList;
@@ -498,50 +498,38 @@ begin
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
-procedure TMainFormToolWindowTests.DeployControlsLiveInsideDeployWin;
+procedure TMainFormToolWindowTests.DeployControlsLiveInsideTheDeployFlow;
 var
-  DeployWin: TTyToolWindow;
-  DeployTargetEdit: TTyEdit;
-  DeployTargetButton: TTyButton;
+  Frame: TControl;
 begin
-  DeployWin := ChildNamed('DeployWin') as TTyToolWindow;
-  DeployTargetEdit := ChildNamed('DeployTargetEdit') as TTyEdit;
-  DeployTargetButton := ChildNamed('DeployTargetButton') as TTyButton;
-  AssertTrue('deploy edit lives inside deploy window',
-    DeployTargetEdit.Parent = DeployWin);
-  AssertTrue('deploy button lives inside deploy window',
-    DeployTargetButton.Parent = DeployWin);
-  AssertEquals('deploy button shows caption', 'Set Target',
-    DeployTargetButton.Caption);
-  AssertTrue('deploy button keeps click',
-    Assigned(DeployTargetButton.OnClick));
+  Frame := ChildNamed('DeployFlowFrame');
+  AssertTrue('the deploy flow lives in the editor area, not the panel',
+    LivesInside(Frame, ChildNamed('EditorHost')) and
+    not LivesInside(Frame, ChildNamed('BottomBar')));
+  AssertTrue('the target name edit lives in the flow',
+    LivesInside(FindOwnedComponent(Frame, 'TargetNameEdit'), Frame));
+  AssertTrue('the destination edit lives in the flow',
+    LivesInside(FindOwnedComponent(Frame, 'DestinationEdit'), Frame));
+  AssertTrue('the destination browse button lives in the flow',
+    LivesInside(FindOwnedComponent(Frame, 'BrowseButton'), Frame));
+  AssertNull('there is no deploy window',
+    FindOwnedComponent(FForm, 'DeployWin'));
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
-procedure TMainFormToolWindowTests.DeploySelectionFollowsActivePage;
+procedure TMainFormToolWindowTests.ADeployPageSelectionFallsBackToOutput;
 var
   BottomBar: TTyToolWindowBar;
   OutputWin: TTyToolWindow;
-  DeployWin: TTyToolWindow;
-  DeployTargetEdit: TTyEdit;
-  DeployTargetButton: TTyButton;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
-  DeployWin := ChildNamed('DeployWin') as TTyToolWindow;
-  DeployTargetEdit := ChildNamed('DeployTargetEdit') as TTyEdit;
-  DeployTargetButton := ChildNamed('DeployTargetButton') as TTyButton;
   BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('deploy edit stays in deploy window',
-    DeployTargetEdit.Parent = DeployWin);
-  AssertTrue('deploy button stays in deploy window',
-    DeployTargetButton.Parent = DeployWin);
-  FForm.StageShelfForTest(LayoutPageDeploy, False);
-  AssertEquals('active page is deploy', LayoutPageDeploy, FForm.ShelfPageForTest);
-  AssertTrue('deploy selects deploy window', BottomBar.ActiveWindow = DeployWin);
+  FForm.StageShelfForTest('deploy', False);
+  AssertEquals('a deploy page is no page', LayoutPageOutput,
+    FForm.ShelfPageForTest);
+  AssertTrue('the output window stays selected',
+    BottomBar.ActiveWindow = OutputWin);
 end;
 
 procedure TMainFormToolWindowTests.ToolWindowLayoutPersistsAcrossRestart;
@@ -617,10 +605,10 @@ end;
 
 procedure TMainFormToolWindowTests.ToolWindowIconsResolveInSharedManagerList;
 const
-  WindowNames: array[0..8] of string = (
+  WindowNames: array[0..7] of string = (
     'ProjectWin', 'OutlineWin', 'SearchWin', 'OutputWin',
     'ProblemsWin', 'TerminalWin', 'TasksWin',
-    'SourceControlWin', 'DeployWin');
+    'SourceControlWin');
 var
   Bar: TTyToolWindowBar;
   Win: TTyToolWindow;

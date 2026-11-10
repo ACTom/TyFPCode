@@ -55,7 +55,7 @@ uses
   tyfpcode.ui.renameframe, tyfpcode.ui.refactorpreview,
   tyfpcode.ui.refactorpreviewframe, tyfpcode.ui.searchview,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
-  tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow,
+  tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow, tyfpcode.ui.deployflow,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
   tyfpcode.ui.designerview, tyfpcode.ui.designinspector,
   tyfpcode.ui.debugview, tyfpcode.ui.testview, tyfpcode.ui.diagview,
@@ -71,7 +71,7 @@ uses
   tyfpcode.test.debuglink;
 
 type
-  TTyShippedCommands = array[0..19] of string;
+  TTyShippedCommands = array[0..20] of string;
 
   TTyRenameStep = (rsNone, rsApply, rsPreview, rsCancel);
 
@@ -234,8 +234,7 @@ type
     FNewItemFrame: TTyNewItemFlowFrame;
     FExportFrame: TTyExportFlowFrame;
     FMergeClosePath: string;
-    FDeployTargetEdit: TTyEdit;
-    FDeployTargetButton: TTyButton;
+    FDeployFrame: TTyDeployFlowFrame;
     FExplorerFrame: TTyApiExplorerFrame;
     FExplorerView: TTyApiExplorerView;
     FExplorerKey: string;
@@ -363,7 +362,6 @@ type
     FTerminalWin: TTyToolWindow;
     FTasksWin: TTyToolWindow;
     FSourceControlWin: TTyToolWindow;
-    FDeployWin: TTyToolWindow;
     FTerminalControl: TControl;
     FTerminalLastLinkReport: string;
     FTerminalLastLinkOpen: string;
@@ -400,6 +398,8 @@ type
     procedure HandleExportFlowClick(Sender: TObject);
     procedure OpenNewItem(const ATemplateId: string);
     procedure OpenExportFlow;
+    procedure HandleDeployFlowClick(Sender: TObject);
+    procedure OpenDeployFlow;
     function FlowStagingRoot: string;
     function FlowDefaultFolder: string;
     procedure CloseFinishedFlow(const AId: string; AFinished: Boolean);
@@ -628,7 +628,6 @@ type
     procedure HandleTasksGroupClick(Sender: TObject);
     procedure HandleTasksRunToolClick(Sender: TObject);
     procedure HandleTasksStopClick(Sender: TObject);
-    procedure HandleDeployTargetClick(Sender: TObject);
     procedure RefreshTasks;
     procedure RefreshSourceControl;
     function CurrentSourceSnapshot: TTyRepositorySnapshot;
@@ -1075,6 +1074,8 @@ resourcestring
   FileNewItemCaption = 'New Item...';
   FileExportLazarusCaption = 'Export as Lazarus Template...';
   CommandTitleNewItem = 'New Item';
+  CommandTitleDeploy = 'Deploy';
+  RunDeployCaption = 'Deploy...';
   FileSettingsCaption = 'Settings';
   SettingsSaveFailed = 'The settings file could not be written: %s';
   SettingsOpenFailed = 'The settings file could not be opened: %s';
@@ -1515,6 +1516,7 @@ begin
   RunTop.Caption := '&Run';
   RunTop.Add(NewMenuLeaf('Run', @HandleRunClick));
   RunTop.Add(NewMenuLeaf('Stop', @HandleStopClick));
+  RunTop.Add(NewMenuLeaf(RunDeployCaption, @HandleDeployFlowClick));
   FMainMenu.Items.Add(RunTop);
   ViewTop := TMenuItem.Create(FMainMenu);
   ViewTop.Caption := '&View';
@@ -1731,9 +1733,6 @@ begin
   if Assigned(FBottomBar) and Assigned(FTasksWin) then
     if (FLayout.ActivePage = LayoutPageTasks) and not BottomHidden then
       FBottomBar.ActiveWindow := FTasksWin;
-  if Assigned(FBottomBar) and Assigned(FDeployWin) then
-    if (FLayout.ActivePage = LayoutPageDeploy) and not BottomHidden then
-      FBottomBar.ActiveWindow := FDeployWin;
   finally
     FBottomBarBusy := False;
   end;
@@ -1748,8 +1747,6 @@ begin
     Exit(FTerminalWin);
   if APageId = LayoutPageTasks then
     Exit(FTasksWin);
-  if APageId = LayoutPageDeploy then
-    Exit(FDeployWin);
   Result := FOutputWin;
 end;
 
@@ -1778,8 +1775,6 @@ begin
     Exit(LayoutPageTerminal);
   if AWindow = FTasksWin then
     Exit(LayoutPageTasks);
-  if AWindow = FDeployWin then
-    Exit(LayoutPageDeploy);
   Result := LayoutPageOutput;
 end;
 
@@ -2019,18 +2014,6 @@ begin
   FSourceControlFrame.CommitButton.OnClick := @HandleSourceControlCommit;
   FSourceControlFrame.OpenMergeItem.OnClick := @HandleSourceControlOpenMerge;
 
-
-  FDeployTargetEdit := TTyEdit.Create(Self);
-  FDeployTargetEdit.Name := 'DeployTargetEdit';
-  FDeployTargetEdit.Text := '';
-  FDeployTargetEdit.Parent := Surface;
-  FDeployTargetEdit.SetBounds(8, 6, 200, 24);
-
-  FDeployTargetButton := TTyButton.Create(Self);
-  FDeployTargetButton.Name := 'DeployTargetButton';
-  FDeployTargetButton.Caption := 'Set Target';
-  FDeployTargetButton.Parent := Surface;
-  FDeployTargetButton.SetBounds(216, 5, 96, 26);
 
   FProjectsFrame := TTyProjectsFrame.Create(Self);
   FProjectsFrame.Name := 'ProjectsFrame';
@@ -2290,6 +2273,11 @@ begin
   FExportFrame.Parent := FCodeHost;
   FExportFrame.Align := alClient;
   FExportFrame.Visible := False;
+  FDeployFrame := TTyDeployFlowFrame.Create(Self);
+  FDeployFrame.Name := 'DeployFlowFrame';
+  FDeployFrame.Parent := FCodeHost;
+  FDeployFrame.Align := alClient;
+  FDeployFrame.Visible := False;
   BuildTabBodies;
 
   FFindBar := TTyPanel.Create(Self);
@@ -2530,7 +2518,6 @@ begin
   FTasksToolsButton.OnClick := @HandleTasksToolsClick;
   FTasksGroupButton.OnClick := @HandleTasksGroupClick;
   FTasksRunToolButton.OnClick := @HandleTasksRunToolClick;  FTasksStopButton.OnClick := @HandleTasksStopClick;
-  FDeployTargetButton.OnClick := @HandleDeployTargetClick;
   FFindNextButton.OnClick := @HandleFindNextClick;
   FSearchFrame.OnSearch := @HandleSearchClick;
   FRecoverButton.OnClick := @HandleRecoverClick;
@@ -2567,7 +2554,6 @@ begin
     FToolImages.Names.Add('square-terminal');
     FToolImages.Names.Add('list-checks');
     FToolImages.Names.Add('git-branch');
-    FToolImages.Names.Add('cloud-upload');
   finally
     FToolImages.Names.EndUpdate;
   end;
@@ -2767,15 +2753,6 @@ begin
   Placeholder.Caption := '';
   Placeholder.Parent := FTasksWin;
   Placeholder.Align := alClient;
-  FDeployWin := TTyToolWindow.Create(Self);
-  FDeployWin.Name := 'DeployWin';
-  FDeployWin.Caption := 'Deploy';
-  FDeployWin.ImageName := 'cloud-upload';
-  FDeployWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FDeployWin;
-  Placeholder.Align := alClient;
   FTerminalControl := tyControls.Terminal.TTyTerminalView.Create(Self);
   FTerminalControl.Name := 'TerminalControl';
   FTerminalControl.Parent := FTerminalWin;
@@ -2866,10 +2843,6 @@ begin
   FTasksMemo.Parent := FTasksWin;
   FTasksMemo.Align := alClient;
   FTasksMemo.BringToFront;
-  while FDeployWin.ControlCount > 0 do
-    FDeployWin.Controls[0].Free;
-  FDeployTargetEdit.Parent := FDeployWin;
-  FDeployTargetButton.Parent := FDeployWin;
   ApplyLayout;
   if Assigned(FToolMgr) then
     FToolMgr.CaptureDefaultLayout;
@@ -3070,6 +3043,8 @@ begin
     CommandTitleNotifications, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.newitem',
     CommandTitleNewItem, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.deploy',
+    CommandTitleDeploy, 'Workbench');
 end;
 
 procedure TMainForm.SyncCenterEnablement;
@@ -3131,6 +3106,7 @@ begin
   FCenterRegistry.SetEnabled('workbench.operations', True, '');
   FCenterRegistry.SetEnabled('workbench.notifications', True, '');
   FCenterRegistry.SetEnabled('workbench.newitem', True, '');
+  FCenterRegistry.SetEnabled('workbench.deploy', True, '');
 end;
 
 procedure TMainForm.QueryCenter(const AQuery: string);
@@ -3278,7 +3254,7 @@ begin
       DesignerNames.Free;
     end;
   end;
-  SetLength(LayoutPages, 6);
+  SetLength(LayoutPages, 5);
   LayoutPages[0].Caption := 'Output';
   LayoutPages[0].PageId := LayoutPageOutput;
   LayoutPages[1].Caption := 'Problems';
@@ -3287,10 +3263,8 @@ begin
   LayoutPages[2].PageId := LayoutPageTerminal;
   LayoutPages[3].Caption := 'Tasks';
   LayoutPages[3].PageId := LayoutPageTasks;
-  LayoutPages[4].Caption := 'Deploy';
-  LayoutPages[4].PageId := LayoutPageDeploy;
-  LayoutPages[5].Caption := 'Explorer';
-  LayoutPages[5].PageId := ApiExplorerTabId;
+  LayoutPages[4].Caption := 'Explorer';
+  LayoutPages[4].PageId := ApiExplorerTabId;
   SetLength(TestRuns, 0);
   if Assigned(FTestView) then
     for I := 0 to FTestView.EntryCount - 1 do
@@ -4649,6 +4623,7 @@ begin
   ACommandIds[17] := 'workbench.rename';
   ACommandIds[18] := 'workbench.notifications';
   ACommandIds[19] := 'workbench.newitem';
+  ACommandIds[20] := 'workbench.deploy';
 end;
 
 procedure TMainForm.OpenKeybindings;
@@ -4704,7 +4679,9 @@ begin
   else if AId = 'workbench.notifications' then
     ToggleNotifications
   else if AId = 'workbench.newitem' then
-    OpenNewItem('');
+    OpenNewItem('')
+  else if AId = 'workbench.deploy' then
+    OpenDeployFlow;
 end;
 
 procedure TMainForm.RunCenterItem(const AChosen: TTyCenterItem);
@@ -6432,6 +6409,7 @@ begin
   FlowBody := TMainFormTextBody.Create(Self, FlowTabNoBody);
   FlowBody.AddFrame(NewItemTabId, FNewItemFrame);
   FlowBody.AddFrame(ExportFlowTabId, FExportFrame);
+  FlowBody.AddFrame(DeployFlowTabId, FDeployFrame);
   FTabBodies.Register(etkWelcome, TMainFormWelcomeBody.Create(Self));
   FTabBodies.Register(etkCode, TMainFormCodeBody.Create(Self));
   FTabBodies.Register(etkModule, TMainFormModuleBody.Create(Self));
@@ -6829,6 +6807,19 @@ begin
   ActivateTab(FEditorTabs.OpenFlow(ExportFlowTabId, ExportFlowTabTitle));
 end;
 
+procedure TMainForm.HandleDeployFlowClick(Sender: TObject);
+begin
+  OpenDeployFlow;
+end;
+
+procedure TMainForm.OpenDeployFlow;
+begin
+  FDeployFrame.Bind(FController);
+  if FEditorTabs.IndexOfFlow(DeployFlowTabId) < 0 then
+    FDeployFrame.Reset;
+  ActivateTab(FEditorTabs.OpenFlow(DeployFlowTabId, DeployFlowTabTitle));
+end;
+
 procedure TMainForm.CloseFinishedFlow(const AId: string; AFinished: Boolean);
 var
   Index: Integer;
@@ -6847,6 +6838,8 @@ procedure TMainForm.RefreshFlows;
 begin
   CloseFinishedFlow(NewItemTabId, FNewItemFrame.Finished);
   CloseFinishedFlow(ExportFlowTabId, FExportFrame.Finished);
+  FDeployFrame.Refresh;
+  CloseFinishedFlow(DeployFlowTabId, FDeployFrame.Finished);
 end;
 
 procedure TMainForm.HandleWelcomeOpenRecent(Sender: TObject;
@@ -7752,16 +7745,6 @@ procedure TMainForm.SetDialogsForTest(const ADialogs: ITyAppDialogs);
 begin
   FDialogs := ADialogs;
   FController.SetDialogsForTest(ADialogs);
-end;
-
-procedure TMainForm.HandleDeployTargetClick(Sender: TObject);
-var
-  Target: TTyDeployTarget;
-begin
-  Target := Default(TTyDeployTarget);
-  Target.Name := Trim(FDeployTargetEdit.Text);
-  FController.SetDeployTarget(Target);
-  RefreshCommandState;
 end;
 
 procedure TMainForm.RefreshTasks;

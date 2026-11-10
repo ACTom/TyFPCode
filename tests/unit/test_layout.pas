@@ -42,8 +42,8 @@ begin
       TTyLayoutModel.IsKnownPage('sourcecontrol'));
     AssertFalse('merge is a tab, not a panel page',
       TTyLayoutModel.IsKnownPage('merge'));
-    AssertTrue('deploy is known',
-      TTyLayoutModel.IsKnownPage(LayoutPageDeploy));
+    AssertFalse('deploy is a flow tab, not a panel page',
+      TTyLayoutModel.IsKnownPage('deploy'));
     AssertFalse('templates are a flow tab, not a panel page',
       TTyLayoutModel.IsKnownPage('template'));
     AssertFalse('help has no panel page',
@@ -144,7 +144,7 @@ begin
   try
     Model := TTyLayoutModel.Create;
     try
-      Model.SelectPage(LayoutPageDeploy);
+      Model.SelectPage(LayoutPageTasks);
       Model.ToggleBottom;
       Model.SetLeftCollapsed(True);
       Model.SetRightCollapsed(True);
@@ -155,7 +155,7 @@ begin
     Loaded := TTyLayoutModel.Create;
     try
       Loaded.LoadFromSettings(Entries);
-      AssertEquals('the page survives a settings round trip', LayoutPageDeploy,
+      AssertEquals('the page survives a settings round trip', LayoutPageTasks,
         Loaded.ActivePage);
       AssertTrue('bottom collapsed survives', Loaded.BottomCollapsed);
       AssertTrue('left collapsed survives', Loaded.LeftCollapsed);

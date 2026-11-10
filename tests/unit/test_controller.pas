@@ -630,6 +630,11 @@ type
     procedure ReloadAdvancesVersionSoMirrorsResync;
     procedure ResyncStopsAtFirstDirtyLeavingLaterClean;
     procedure NoProviderDeployReportsBuildableButNotRunnable;
+    procedure TheLocalProviderIsRegistered;
+    procedure LastArtifactFollowsTheProjectsBuild;
+    procedure DeployRunningFollowsThePreHook;
+    procedure AFailedPreHookKeepsItsReason;
+    procedure AFailedDeployKeepsItsReason;
     procedure StatusNamesBranchAheadBehindTaskAndDeploy;
     procedure HealthFindingsRoutedAsData;
     procedure TemplateBrowseToCommitThroughController;
@@ -10781,6 +10786,152 @@ begin
     Pos(DeployNotRunnablePrefix, ErrorText) = 1);
   AssertEquals('no process spawns for an unrunnable artifact', 0,
     FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.TheLocalProviderIsRegistered;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  FController.SetDeployTarget(Target);
+  AssertTrue('a new controller deploys to a local folder: ' + ErrorText,
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertTrue('the file lands: ' + DeployedFile, FileExists(DeployedFile));
+  AssertTrue('the deploy succeeds', FController.LastDeploySucceeded);
+  AssertEquals('no reason is kept', '', FController.LastDeployError);
+end;
+
+procedure TControllerTests.LastArtifactFollowsTheProjectsBuild;
+var
+  Artifact: TTyArtifact;
+  AppPath, ToolPath: string;
+begin
+  WriteGroup;
+  AppPath := SourcePath('app' + PathDelim + 'app.lpi');
+  ToolPath := SourcePath('tool' + PathDelim + 'tool.lpi');
+  AssertFalse('nothing is built yet',
+    FController.LastArtifact(AppPath, Artifact));
+  AssertTrue('the app builds',
+    FController.BuildProject(AppPath, biBuild));
+  FinishLastBuild(0);
+  AssertTrue('the app has a recorded build',
+    FController.LastArtifact(AppPath, Artifact));
+  AssertTrue('the primary output is the built file: ' + Artifact.PrimaryOutput,
+    SameFileName(FController.ArtifactPath, Artifact.PrimaryOutput));
+  AssertTrue('the artifact names its project',
+    SameFileName(AppPath, Artifact.ProjectPath));
+  AssertEquals('the output list holds the primary output', 1,
+    Length(Artifact.OutputPaths));
+  AssertFalse('another project has none',
+    FController.LastArtifact(ToolPath, Artifact));
+  AssertTrue('the tool builds',
+    FController.BuildProject(ToolPath, biBuild));
+  FinishLastBuild(1);
+  AssertFalse('a failed build records none',
+    FController.LastArtifact(ToolPath, Artifact));
+  AssertTrue('the app''s build stands',
+    FController.LastArtifact(AppPath, Artifact));
+  AssertTrue('the app builds again',
+    FController.BuildProject(AppPath, biBuild));
+  FinishLastBuild(1);
+  AssertFalse('a failed rebuild clears the record',
+    FController.LastArtifact(AppPath, Artifact));
+  AssertTrue('the app builds once more',
+    FController.BuildProject(AppPath, biBuild));
+  FinishLastBuild(0);
+  SysUtils.DeleteFile(FController.ArtifactPath);
+  AssertFalse('a deleted file is no build',
+    FController.LastArtifact(AppPath, Artifact));
+end;
+
+procedure TControllerTests.DeployRunningFollowsThePreHook;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Task := Default(TTyTask);
+  Task.Name := 'stage';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'stage';
+  FController.SetDeployHooks(Hooks);
+  FController.SetDeployTarget(Target);
+  AssertFalse('nothing runs before a deploy', FController.DeployRunning);
+  AssertTrue('the deploy starts its pre-hook',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertTrue('the deploy is running while the hook runs',
+    FController.DeployRunning);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertFalse('the deploy has finished', FController.DeployRunning);
+  AssertTrue('and succeeded', FController.LastDeploySucceeded);
+end;
+
+procedure TControllerTests.AFailedPreHookKeepsItsReason;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Task := Default(TTyTask);
+  Task.Name := 'stage';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'stage';
+  FController.SetDeployHooks(Hooks);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy starts its pre-hook',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  FProcesses.LastRunner.QueueExit(3);
+  FController.Poll;
+  AssertFalse('the deploy has finished', FController.DeployRunning);
+  AssertFalse('and failed', FController.LastDeploySucceeded);
+  AssertTrue('the reason names the hook: ' + FController.LastDeployError,
+    Pos('stage', FController.LastDeployError) > 0);
+  AssertTrue('the reason names the exit code: ' + FController.LastDeployError,
+    Pos('3', FController.LastDeployError) > 0);
+end;
+
+procedure TControllerTests.AFailedDeployKeepsItsReason;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Target.DestinationDirectory := '';
+  FController.SetDeployTarget(Target);
+  AssertFalse('a deploy without a destination refuses',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertEquals('the reason is kept', ErrorText, FController.LastDeployError);
+  AssertTrue('the reason is not empty', ErrorText <> '');
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the next deploy succeeds',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertEquals('a success clears the reason', '',
+    FController.LastDeployError);
 end;
 
 procedure TControllerTests.StatusNamesBranchAheadBehindTaskAndDeploy;

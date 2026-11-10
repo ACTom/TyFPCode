@@ -742,10 +742,10 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingLayoutSelectsThePageThroughTheTabPathAndDismisses;
 begin
-  FForm.FilterCommandCenter('deploy');
-  AssertEquals('only the deploy layout matches', 1, RowCount);
-  FForm.InvokeQuickPickItemForTest('deploy');
-  AssertEquals('invoking selects through the tab path', 'deploy',
+  FForm.FilterCommandCenter('problems');
+  AssertEquals('only the problems layout matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest('problems');
+  AssertEquals('invoking selects through the tab path', 'problems',
     FForm.ShelfPageForTest);
   AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;

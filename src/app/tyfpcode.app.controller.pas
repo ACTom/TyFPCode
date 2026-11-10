@@ -364,6 +364,7 @@ type
     FPendingPostDeploy: string;
     FLastDeployOperation: TTyDeployOperation;
     FLastDeploySucceeded: Boolean;
+    FLastDeployError: string;
     FTerminals: array of TTyTerminalSession;
     FToolchains: ITyToolchainSource;
     FToolchainSettled: Boolean;
@@ -383,7 +384,6 @@ type
     function RecordedArtifact(const AProjectPath: string): string;
     procedure RecordArtifact(const AProjectPath, AArtifact: string);
     function ModifiedUnitCountOf(AProject: TTyProject): Integer;
-    function RunTargetPath: string;
     procedure ContinueBuildAll;
     function AnalysisProject: TTyProject;
     function IsGroupTarget(const APath: string): Boolean;
@@ -417,6 +417,7 @@ type
     function GetBuildHooks: TTyBuildHooks;
     function GetLaunchHooks: TTyLaunchHooks;
     function GetDeployHooks: TTyDeployHooks;
+    function GetDeployRunning: Boolean;
     function GetDebugHooks: TTyDebugHooks;
     function GetTaskStatusText: string;
     function HasActiveOperations: Boolean;
@@ -657,6 +658,10 @@ type
     function EvaluatePackageHealth: TTyPackageHealthFindings;
     function DeployArtifact(const AArtifact: TTyArtifact;
       out AOperation: TTyDeployOperation; out AError: string): Boolean;
+    function LastArtifact(const AProjectPath: string;
+      out AArtifact: TTyArtifact): Boolean;
+    function RunTargetPath: string;
+    procedure RecordArtifactForTest(const AProjectPath, AArtifact: string);
     function BeginMerge(const ASnapshot: TTyRepositorySnapshot;
       const APath, ABase, AOurs, ATheirs: UTF8String;
       out AError: string): Boolean;
@@ -806,6 +811,8 @@ type
     property TaskDiagnostics: TTyTaskDiagnosticArray read FTaskDiagnostics;
     property TaskStatusText: string read GetTaskStatusText;
     property LastDeploySucceeded: Boolean read FLastDeploySucceeded;
+    property LastDeployError: string read FLastDeployError;
+    property DeployRunning: Boolean read GetDeployRunning;
     property LastDeployOperation: TTyDeployOperation read FLastDeployOperation;
     property ExternalToolCount: Integer read GetExternalToolCount;
     property ExternalTools[AIndex: Integer]: TTyExternalTool
@@ -1064,6 +1071,7 @@ begin
   FRepositories := TTyRepositoryRegistry.Create('');
   FHealth := TTyPackageHealth.Create;
   FArtifactRegistry := TTyArtifactRegistry.Create;
+  AddDeployProvider(TTyLocalDeployProvider.Create);
   FDeployTarget := Default(TTyDeployTarget);
   FActiveTarget := Default(TTyBuildTarget);
   FCatalog := TTyTemplateCatalog.Create;
@@ -3785,6 +3793,7 @@ begin
         if not RunPendingDeployPipeline(ErrorText) then
         begin
           FDialogs.ReportMessage(ErrorText);
+          FLastDeployError := ErrorText;
           Exit;
         end;
         StartPostDeployHook;
@@ -3795,6 +3804,7 @@ begin
         ErrorText := AppMessageDeployHookFailed + FHookRun.Task.Name +
           ' (ready ' + FHookRun.ReadinessNote + ')';
         FDialogs.ReportMessage(ErrorText);
+        FLastDeployError := ErrorText;
         FLastDeploySucceeded := False;
         FHookPhase := bhpNone;
         FHookRun := nil;
@@ -3810,6 +3820,7 @@ begin
       if not RunPendingDeployPipeline(ErrorText) then
       begin
         FDialogs.ReportMessage(ErrorText);
+        FLastDeployError := ErrorText;
         Exit;
       end;
       StartPostDeployHook;
@@ -3819,6 +3830,7 @@ begin
       ErrorText := AppMessageDeployHookFailed + FHookRun.Task.Name +
         ' (exit ' + IntToStr(FHookRun.ExitCode) + ')';
       FDialogs.ReportMessage(ErrorText);
+      FLastDeployError := ErrorText;
       FLastDeploySucceeded := False;
       FHookPhase := bhpNone;
       FHookRun := nil;
@@ -3832,6 +3844,7 @@ begin
       ErrorText := AppMessagePostDeployHookFailed + FHookRun.Task.Name +
         ' (exit ' + IntToStr(FHookRun.ExitCode) + ')';
       FDialogs.ReportMessage(ErrorText);
+      FLastDeployError := ErrorText;
     end;
     FHookPhase := bhpNone;
     FHookRun := nil;
@@ -4993,6 +5006,34 @@ begin
   Result := FTaskStore.DeployHooks;
 end;
 
+function TAppController.GetDeployRunning: Boolean;
+begin
+  Result := FHookPhase in [bhpPreDeploy, bhpPostDeploy];
+end;
+
+function TAppController.LastArtifact(const AProjectPath: string;
+  out AArtifact: TTyArtifact): Boolean;
+var
+  Built: string;
+  Outputs: array of string;
+begin
+  AArtifact := Default(TTyArtifact);
+  Result := False;
+  Built := RecordedArtifact(AProjectPath);
+  if (Built = '') or not FileExists(Built) then
+    Exit;
+  Outputs := [Built];
+  AArtifact := NewArtifact(ExtractFileName(Built), akExecutable,
+    AProjectPath, '', '', Built, Outputs);
+  Result := True;
+end;
+
+procedure TAppController.RecordArtifactForTest(const AProjectPath,
+  AArtifact: string);
+begin
+  RecordArtifact(AProjectPath, AArtifact);
+end;
+
 function TAppController.GetDebugHooks: TTyDebugHooks;
 begin
   Result := FTaskStore.DebugHooks;
@@ -5816,6 +5857,8 @@ begin
     FDialogs.ReportMessage(AError);
     Exit;
   end;
+  FLastDeploySucceeded := False;
+  FLastDeployError := '';
   Hooks := FTaskStore.DeployHooks;
   if Hooks.PreDeployTask <> '' then
   begin
@@ -5823,6 +5866,7 @@ begin
       HookRun) then
     begin
       AError := AppMessageDeployHookUnknown + Hooks.PreDeployTask;
+      FLastDeployError := AError;
       Exit;
     end;
     FOutputView.AppendLine('Pre-deploy hook: ' + Hooks.PreDeployTask);
@@ -5837,6 +5881,7 @@ begin
   if not RunDeployPipeline(AArtifact, FDeployTarget, AOperation, AError) then
   begin
     FDialogs.ReportMessage(AError);
+    FLastDeployError := AError;
     Exit;
   end;
   FLastDeployOperation := AOperation;

@@ -220,6 +220,7 @@ begin
   AssertEquals('build offers build', 'Build', LeafCaption(2, 0));
   AssertEquals('run offers run', 'Run', LeafCaption(3, 0));
   AssertEquals('run offers stop', 'Stop', LeafCaption(3, 1));
+  AssertEquals('run offers deploy', 'Deploy...', LeafCaption(3, 2));
   AssertEquals('file offers settings', 'Settings', LeafCaption(0, 4));
   AssertEquals('help offers welcome', 'Welcome', LeafCaption(6, 0));
   AssertEquals('view offers move left', 'Move Left', LeafCaption(4, 1));
@@ -232,6 +233,7 @@ begin
   AssertTrue('build stays wired', LeafClickAssigned(2, 0));
   AssertTrue('run stays wired', LeafClickAssigned(3, 0));
   AssertTrue('stop stays wired', LeafClickAssigned(3, 1));
+  AssertTrue('deploy is wired', LeafClickAssigned(3, 2));
   AssertTrue('move left stays wired', LeafClickAssigned(4, 1));
   AssertTrue('move right stays wired', LeafClickAssigned(4, 2));
 end;

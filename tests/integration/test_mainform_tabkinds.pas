@@ -8,10 +8,11 @@ uses
   Classes, SysUtils, Controls, Menus, fpcunit, testregistry,
   tyControls.TabSet, tyControls.ToolWindows, tyControls.TreeView,
   tyControls.Memo, tyControls.Button, tyControls.ListGroupPanel,
-  tyControls.Steps, ATSynEdit,
+  tyControls.Steps, tyControls.Alert, tyControls.Empty, ATSynEdit,
   tyfpcode.app.controller, tyfpcode.app.editortabs,
   tyfpcode.create.manifest, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.ui.tabbody, tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow,
+  tyfpcode.ui.deployflow, tyfpcode.run.deploy, tyfpcode.term.task,
   tyfpcode.ui.sourcecontrolframe,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.mergeframe,
   tyfpcode.vcs.snapshot, tyfpcode.vcs.registry,
@@ -80,11 +81,16 @@ type
     FForm: TMainForm;
     FRoot: string;
     FSavedBrowse: TTyBrowseFolderFunc;
+    FSavedDeployBrowse: TTyBrowseFolderFunc;
     FSettingsExisted: Boolean;
     FSettingsPath: string;
     FSettingsSnapshot: RawByteString;
     function ExportFrame: TTyExportFlowFrame;
     function NewItemFrame: TTyNewItemFlowFrame;
+    function DeployFrame: TTyDeployFlowFrame;
+    function OpenDeployProject(AWithBuild: Boolean): string;
+    procedure PollDeployDone(AFrame: TTyDeployFlowFrame);
+    procedure ToDeployReview(const ADestination: string);
     function TreeText(ATree: TTyTreeView): string;
     function TreeIconOf(ATree: TTyTreeView; const AText: string): string;
     function TargetDir: string;
@@ -94,6 +100,7 @@ type
     procedure ToPreview(const AProjectName: string);
     procedure OpenExportProject;
     procedure Press(AButton: TTyButton);
+    procedure StageDeployHook(const AExitCode: string);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -115,6 +122,15 @@ type
     procedure ExportWithoutAProjectWritesNothing;
     procedure AFlowTabWithoutABodyIsRefused;
     procedure TemplatesHaveNoPanelWindow;
+    procedure DeployCopiesTheStartupBuildToTheFolder;
+    procedure DeployWithoutABuildSaysSo;
+    procedure DeployWithoutAProjectSaysSo;
+    procedure DeployNeedsANameAndADestination;
+    procedure TheDeployFolderDialogFillsTheDestination;
+    procedure EveryEntryOpensTheSameDeployTab;
+    procedure ADeployWaitsForItsPreHookOnThePollTick;
+    procedure AFailedPreHookIsShownInTheFlow;
+    procedure DeployHasNoPanelWindow;
   end;
 
 implementation
@@ -385,7 +401,8 @@ var
   Bar: TTyToolWindowBar;
 begin
   FreeAndNil(FForm);
-  for Page in ['help', 'fpdoc', 'explorer', 'merge', 'template'] do
+  for Page in ['help', 'fpdoc', 'explorer', 'merge', 'template',
+    'deploy'] do
   begin
     Saved := TTyUserSettings.Create(TyFPCodeUserDataDirectory);
     try
@@ -789,10 +806,12 @@ begin
   FRoot := IncludeTrailingPathDelimiter(
     CreateTestDirectory('tyfpcode-flowtabs-'));
   FSavedBrowse := BrowseNewItemFolder;
+  FSavedDeployBrowse := BrowseDeployFolder;
   BrowseAnswer := '';
   BrowseCalls := 0;
   BrowseStart := '';
   BrowseNewItemFolder := @AnswerFolderDialog;
+  BrowseDeployFolder := @AnswerFolderDialog;
   FForm := TQueuedTerminalMainForm.Create(nil);
   FDialogs := TFakeAppDialogs.Create;
   FForm.SetDialogsForTest(FDialogs);
@@ -806,6 +825,7 @@ var
   FailedPath: string;
 begin
   BrowseNewItemFolder := FSavedBrowse;
+  BrowseDeployFolder := FSavedDeployBrowse;
   FreeAndNil(FForm);
   AssertTrue('the test tree is removed: ' + FailedPath,
     RemoveTestTree(ExcludeTrailingPathDelimiter(FRoot),
@@ -1331,6 +1351,322 @@ begin
     AssertTrue('no layout row opens a template page: ' + Name,
       Name <> 'Template');
 end;
+
+
+function TMainFormFlowTabsTests.DeployFrame: TTyDeployFlowFrame;
+begin
+  Result := FindOwnedComponent(FForm, 'DeployFlowFrame') as
+    TTyDeployFlowFrame;
+  AssertNotNull('the Deploy frame exists', Result);
+end;
+
+function TMainFormFlowTabsTests.OpenDeployProject(
+  AWithBuild: Boolean): string;
+var
+  LpiPath, ProjectRoot, Runnable: string;
+begin
+  ProjectRoot := FRoot + 'deploy-src';
+  AssertTrue('create the deploy project root', ForceDirectories(ProjectRoot));
+  WriteTestFile(IncludeTrailingPathDelimiter(ProjectRoot) + 'example.lpr',
+    'program example;'#10'begin'#10'end.'#10);
+  LpiPath := IncludeTrailingPathDelimiter(ProjectRoot) + 'example.lpi';
+  WriteTestFile(LpiPath,
+    '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG>'#10 +
+    '  <ProjectOptions>'#10 +
+    '    <Version Value="12"/>'#10 +
+    '    <General>'#10 +
+    '      <Title Value="example"/>'#10 +
+    '    </General>'#10 +
+    '    <Units Count="1">'#10 +
+    '      <Unit0><Filename Value="example.lpr"/><IsPartOfProject Value="True"/></Unit0>'#10 +
+    '    </Units>'#10 +
+    '  </ProjectOptions>'#10 +
+    '</CONFIG>'#10);
+  AssertTrue('the deploy fixture opens', FForm.OpenDocument(LpiPath));
+  Result := IncludeTrailingPathDelimiter(ProjectRoot) + 'bin' +
+    PathDelim + 'example.exe';
+  if not AWithBuild then
+    Exit;
+  Runnable := GetEnvironmentVariable('SystemRoot') + PathDelim +
+    'System32' + PathDelim + 'hostname.exe';
+  AssertTrue('a small real program stands in for the build: ' + Runnable,
+    FileExists(Runnable));
+  AssertTrue('create the output folder',
+    ForceDirectories(ExtractFileDir(Result)));
+  CopyTestFile(Runnable, Result);
+  FForm.Controller.RecordArtifactForTest(FForm.Controller.Project.Path,
+    Result);
+end;
+
+procedure TMainFormFlowTabsTests.PollDeployDone(AFrame: TTyDeployFlowFrame);
+var
+  Deadline: QWord;
+begin
+  Deadline := GetTickCount64 + 20000;
+  while AFrame.Waiting and (GetTickCount64 < Deadline) do
+  begin
+    Sleep(20);
+    FForm.Poll;
+  end;
+  AssertFalse('the deploy has settled before the deadline', AFrame.Waiting);
+end;
+
+procedure TMainFormFlowTabsTests.ToDeployReview(const ADestination: string);
+var
+  Frame: TTyDeployFlowFrame;
+begin
+  ChooseFromMenu('&Run', 'Deploy...');
+  Frame := DeployFrame;
+  Frame.TargetNameEdit.Text := 'lab';
+  Frame.DestinationEdit.Text := ADestination;
+  Press(Frame.NextButton);
+  AssertEquals('Next reviews the build', 1, Frame.FlowSteps.StepIndex);
+end;
+
+procedure TMainFormFlowTabsTests.StageDeployHook(const AExitCode: string);
+var
+  Hooks: TTyDeployHooks;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'stage';
+  Task.Executable := GetEnvironmentVariable('SystemRoot') + PathDelim +
+    'System32' + PathDelim + 'cmd.exe';
+  SetLength(Task.Arguments, 3);
+  Task.Arguments[0] := '/c';
+  Task.Arguments[1] := 'exit';
+  Task.Arguments[2] := AExitCode;
+  Task.WorkingDirectory := FRoot;
+  FForm.Controller.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'stage';
+  FForm.Controller.SetDeployHooks(Hooks);
+end;
+
+procedure TMainFormFlowTabsTests.DeployCopiesTheStartupBuildToTheFolder;
+var
+  Built, Destination: string;
+  Frame: TTyDeployFlowFrame;
+begin
+  Built := OpenDeployProject(True);
+  Destination := FRoot + 'deployed';
+  ChooseFromMenu('&Run', 'Deploy...');
+  Frame := DeployFrame;
+  AssertTrue('the active tab is the deploy flow',
+    FForm.EditorTabs[FForm.EditorTabs.Active].Id = 'deploy');
+  AssertEquals('the tab is called Deploy', 'Deploy',
+    FForm.EditorTabs[FForm.EditorTabs.Active].Title);
+  AssertEquals('there are three steps', 3, Frame.FlowSteps.Items.Count);
+  AssertEquals('it starts on the target', 0, Frame.FlowSteps.StepIndex);
+  Frame.TargetNameEdit.Text := 'lab';
+  Frame.DestinationEdit.Text := Destination;
+  Press(Frame.NextButton);
+  AssertEquals('Next reviews the build', 1, Frame.FlowSteps.StepIndex);
+  AssertTrue('the review lists the project: ' + TreeText(Frame.ReviewTree),
+    Pos('example.lpi|', TreeText(Frame.ReviewTree)) = 1);
+  AssertTrue('and the primary output: ' + TreeText(Frame.ReviewTree),
+    Pos(Built, TreeText(Frame.ReviewTree)) > 0);
+  AssertTrue('and the destination: ' + Frame.ReviewDestinationLabel.Caption,
+    Pos(Destination, Frame.ReviewDestinationLabel.Caption) > 0);
+  AssertFalse('the empty state is hidden', Frame.ReviewEmpty.Visible);
+  AssertEquals('the button now says Deploy', 'Deploy',
+    Frame.NextButton.Caption);
+  AssertTrue('Deploy is enabled', Frame.NextButton.Enabled);
+  AssertFalse('nothing is copied before Deploy',
+    FileExists(Destination + PathDelim + 'example.exe'));
+  Press(Frame.NextButton);
+  PollDeployDone(Frame);
+  AssertEquals('the outcome is on the Deploy step', 2,
+    Frame.FlowSteps.StepIndex);
+  AssertTrue('the build lands in the folder',
+    FileExists(Destination + PathDelim + 'example.exe'));
+  AssertTrue('the outcome is shown', Frame.OutcomeAlert.Visible);
+  AssertTrue('as a success', Frame.OutcomeAlert.AlertType = atSuccess);
+  AssertTrue('naming where it went: ' + Frame.OutcomeAlert.Description,
+    Pos(Destination, Frame.OutcomeAlert.Description) > 0);
+  AssertEquals('the target name is kept', 'lab',
+    FForm.Controller.DeployTarget.Name);
+  AssertEquals('the destination is kept', Destination,
+    FForm.Controller.DeployTarget.DestinationDirectory);
+  AssertEquals('the button now says Done', 'Done', Frame.NextButton.Caption);
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  Press(Frame.NextButton);
+  AssertTrue('Done finishes the flow', Frame.Finished);
+  FForm.Poll;
+  AssertEquals('the poll tick closes the tab', -1,
+    FForm.EditorTabs.IndexOfFlow('deploy'));
+end;
+
+procedure TMainFormFlowTabsTests.DeployWithoutABuildSaysSo;
+var
+  Destination: string;
+  Frame: TTyDeployFlowFrame;
+begin
+  OpenDeployProject(False);
+  Destination := FRoot + 'deployed';
+  ToDeployReview(Destination);
+  Frame := DeployFrame;
+  AssertTrue('the empty state shows', Frame.ReviewEmpty.Visible);
+  AssertFalse('the tree is hidden', Frame.ReviewTree.Visible);
+  AssertTrue('it says there is no build: ' + Frame.ReviewEmpty.Description,
+    Pos('no recorded build', Frame.ReviewEmpty.Description) > 0);
+  AssertFalse('Deploy is disabled', Frame.NextButton.Enabled);
+  Press(Frame.NextButton);
+  AssertEquals('pressing it does nothing', 1, Frame.FlowSteps.StepIndex);
+  AssertFalse('nothing is written', DirectoryExists(Destination));
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  Press(Frame.BackButton);
+  AssertEquals('Back returns to the target', 0, Frame.FlowSteps.StepIndex);
+end;
+
+procedure TMainFormFlowTabsTests.DeployWithoutAProjectSaysSo;
+var
+  Frame: TTyDeployFlowFrame;
+begin
+  ToDeployReview(FRoot + 'deployed');
+  Frame := DeployFrame;
+  AssertTrue('the empty state shows', Frame.ReviewEmpty.Visible);
+  AssertTrue('it asks for a project: ' + Frame.ReviewEmpty.Description,
+    Pos('Open a project', Frame.ReviewEmpty.Description) = 1);
+  AssertFalse('Deploy is disabled', Frame.NextButton.Enabled);
+end;
+
+procedure TMainFormFlowTabsTests.DeployNeedsANameAndADestination;
+var
+  Frame: TTyDeployFlowFrame;
+begin
+  OpenDeployProject(True);
+  ChooseFromMenu('&Run', 'Deploy...');
+  Frame := DeployFrame;
+  Frame.TargetNameEdit.Text := '  ';
+  Frame.DestinationEdit.Text := FRoot + 'deployed';
+  Press(Frame.NextButton);
+  AssertEquals('a blank name stays on the target', 0,
+    Frame.FlowSteps.StepIndex);
+  AssertTrue('and says so: ' + Frame.MessageLabel.Caption,
+    Pos('Name the deploy target', Frame.MessageLabel.Caption) = 1);
+  Frame.TargetNameEdit.Text := 'lab';
+  Frame.DestinationEdit.Text := ' ';
+  Press(Frame.NextButton);
+  AssertEquals('a blank destination stays on the target', 0,
+    Frame.FlowSteps.StepIndex);
+  AssertTrue('and says so: ' + Frame.MessageLabel.Caption,
+    Pos('Choose the destination', Frame.MessageLabel.Caption) = 1);
+  AssertEquals('the controller target is untouched', '',
+    FForm.Controller.DeployTarget.Name);
+end;
+
+procedure TMainFormFlowTabsTests.TheDeployFolderDialogFillsTheDestination;
+var
+  Frame: TTyDeployFlowFrame;
+begin
+  ChooseFromMenu('&Run', 'Deploy...');
+  Frame := DeployFrame;
+  Frame.DestinationEdit.Text := FRoot + 'old';
+  BrowseAnswer := FRoot + 'chosen';
+  Press(Frame.BrowseButton);
+  AssertEquals('the dialog is asked once', 1, BrowseCalls);
+  AssertEquals('it starts at the current destination', FRoot + 'old',
+    BrowseStart);
+  AssertEquals('the answer fills the destination', FRoot + 'chosen',
+    Frame.DestinationEdit.Text);
+  BrowseAnswer := '';
+  Press(Frame.BrowseButton);
+  AssertEquals('a cancelled dialog changes nothing', FRoot + 'chosen',
+    Frame.DestinationEdit.Text);
+end;
+
+procedure TMainFormFlowTabsTests.EveryEntryOpensTheSameDeployTab;
+var
+  Index: Integer;
+begin
+  ChooseFromMenu('&Run', 'Deploy...');
+  Index := FForm.EditorTabs.IndexOfFlow('deploy');
+  AssertTrue('the menu opens the flow', Index >= 0);
+  DeployFrame.TargetNameEdit.Text := 'kept while open';
+  FForm.FilterCommandCenter('deploy');
+  FForm.InvokeQuickPickItemForTest('workbench.deploy');
+  AssertEquals('the command shows the same tab', Index,
+    FForm.EditorTabs.IndexOfFlow('deploy'));
+  AssertEquals('an open flow keeps what was typed', 'kept while open',
+    DeployFrame.TargetNameEdit.Text);
+  AssertTrue('the tab closes', FForm.CloseTab(Index));
+  ChooseFromMenu('&Run', 'Deploy...');
+  AssertEquals('a reopened flow starts again', 'local-copy',
+    DeployFrame.TargetNameEdit.Text);
+end;
+
+procedure TMainFormFlowTabsTests.ADeployWaitsForItsPreHookOnThePollTick;
+var
+  Destination: string;
+  Frame: TTyDeployFlowFrame;
+begin
+  OpenDeployProject(True);
+  Destination := FRoot + 'deployed';
+  StageDeployHook('0');
+  ToDeployReview(Destination);
+  Frame := DeployFrame;
+  Press(Frame.NextButton);
+  AssertEquals('the Deploy step is shown', 2, Frame.FlowSteps.StepIndex);
+  AssertTrue('the flow waits for the hook', Frame.Waiting);
+  AssertTrue('the gear turns', Frame.DeployGear.Active);
+  AssertTrue('the step says it is deploying: ' +
+    Frame.DeployStatusLabel.Caption,
+    Pos('Deploying', Frame.DeployStatusLabel.Caption) = 1);
+  AssertFalse('no outcome is shown yet', Frame.OutcomeAlert.Visible);
+  AssertFalse('Done waits', Frame.NextButton.Enabled);
+  AssertFalse('Back waits', Frame.BackButton.Enabled);
+  AssertFalse('the pipeline waits for the hook',
+    FileExists(Destination + PathDelim + 'example.exe'));
+  PollDeployDone(Frame);
+  AssertFalse('the gear stops', Frame.DeployGear.Active);
+  AssertTrue('the outcome is shown', Frame.OutcomeAlert.Visible);
+  AssertTrue('as a success', Frame.OutcomeAlert.AlertType = atSuccess);
+  AssertTrue('the build lands after the hook',
+    FileExists(Destination + PathDelim + 'example.exe'));
+  AssertTrue('Done is offered', Frame.NextButton.Enabled);
+end;
+
+procedure TMainFormFlowTabsTests.AFailedPreHookIsShownInTheFlow;
+var
+  Destination: string;
+  Frame: TTyDeployFlowFrame;
+begin
+  OpenDeployProject(True);
+  Destination := FRoot + 'deployed';
+  StageDeployHook('3');
+  ToDeployReview(Destination);
+  Frame := DeployFrame;
+  Press(Frame.NextButton);
+  PollDeployDone(Frame);
+  AssertTrue('the outcome is shown', Frame.OutcomeAlert.Visible);
+  AssertTrue('as an error', Frame.OutcomeAlert.AlertType = atError);
+  AssertTrue('with the reason: ' + Frame.OutcomeAlert.Description,
+    Pos('stage', Frame.OutcomeAlert.Description) > 0);
+  AssertFalse('nothing is deployed',
+    FileExists(Destination + PathDelim + 'example.exe'));
+  AssertTrue('Back is offered for another try', Frame.BackButton.Enabled);
+  AssertEquals('the controller also reported it', 1, FDialogs.Messages.Count);
+end;
+
+procedure TMainFormFlowTabsTests.DeployHasNoPanelWindow;
+var
+  Name: string;
+  Rows: TStringArray;
+begin
+  for Name in ['DeployWin', 'DeployTargetEdit', 'DeployTargetButton',
+    'DeployHost'] do
+    AssertNull(Name + ' is gone', FindOwnedComponent(FForm, Name));
+  FForm.StageShelfForTest('deploy', False);
+  AssertEquals('a saved deploy page falls back to output', 'output',
+    FForm.ShelfPageForTest);
+  FForm.FilterCommandCenter('deploy');
+  Rows := FForm.QuickPickTitlesForTest;
+  AssertEquals('only the command matches', 1, Length(Rows));
+  AssertEquals('and it is the Deploy command', 'Deploy', Rows[0]);
+end;
+
 
 initialization
   RegisterTest(TMainFormTabKindsTests);

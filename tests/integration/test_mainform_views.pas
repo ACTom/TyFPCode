@@ -340,9 +340,9 @@ begin
   AssertEquals('the views still written as text are TyControls memos',
     ExpectedMemoCount, CountControls(TTyMemo));
   AssertEquals('find, workspace search, rename, terminal rename, task ' +
-    'name, deploy target, quick pick query, the problems filter and the ' +
-    'new item target folder are edits; a combo box''s own inner edit is ' +
-    'unnamed and not counted', 9, NamedEdits);
+    'name, deploy target name, deploy destination, quick pick query, the ' +
+    'problems filter and the new item target folder are edits; a combo ' +
+    'box''s own inner edit is unnamed and not counted', 10, NamedEdits);
   AssertTrue('the operations and keybindings list in the quick pick''s ' +
     'list view', ChildNamed('ResultsList') is TTyListView);
   AssertTrue('the notifications list is an advanced list box',
@@ -365,10 +365,10 @@ begin
     ChildNamed('MergeMemo') is TTyMemo);
   AssertTrue('the merge result is a TyControls memo',
     ChildNamed('MergeResultMemo') is TTyMemo);
-  AssertTrue('the deploy target is an edit',
-    ChildNamed('DeployTargetEdit') is TTyEdit);
-  AssertTrue('the deploy target keeps its own button', Assigned(
-    ChildNamed('DeployTargetButton')));
+  AssertTrue('the deploy target name is an edit',
+    ChildNamed('TargetNameEdit') is TTyEdit);
+  AssertTrue('the deploy destination is an edit',
+    ChildNamed('DestinationEdit') is TTyEdit);
   AssertTrue('the API explorer is a TyControls memo',
     ChildNamed('ExplorerMemo') is TTyMemo);
   AssertTrue('the second code view keeps its own name',
@@ -526,10 +526,17 @@ end;
 
 procedure TMainFormViewsTests.DeployPickerRoutesItsTarget;
 begin
-  (ChildNamed('DeployTargetEdit') as TTyEdit).Text := 'lab';
-  TTyControlAccess(ChildNamed('DeployTargetButton')).Click;
-  AssertEquals('the picker routes its target name', 'lab',
+  FForm.FilterCommandCenter('deploy');
+  FForm.InvokeQuickPickItemForTest('workbench.deploy');
+  (ChildNamed('TargetNameEdit') as TTyEdit).Text := 'lab';
+  (ChildNamed('DestinationEdit') as TTyEdit).Text := 'deployed';
+  TTyControlAccess(FindOwnedComponent(
+    FindOwnedComponent(FForm, 'DeployFlowFrame'), 'NextButton') as
+    TControl).Click;
+  AssertEquals('the flow routes its target name', 'lab',
     FForm.Controller.DeployTarget.Name);
+  AssertEquals('and its destination', 'deployed',
+    FForm.Controller.DeployTarget.DestinationDirectory);
   AssertTrue('the status names the picked target',
     Pos('Deploy: lab', FForm.Controller.StatusText) > 0);
 end;
@@ -1673,7 +1680,6 @@ begin
     1: Result := LayoutPageProblems;
     2: Result := LayoutPageTerminal;
     3: Result := LayoutPageTasks;
-    4: Result := LayoutPageDeploy;
   else
     Result := LayoutPageOutput;
   end;
@@ -1767,10 +1773,10 @@ begin
   AssertTrue('the merge result memo lives in the editor area',
     LivesInside(ChildNamed('MergeResultMemo'), ChildNamed('EditorHost')));
   AssertNull('the deploy host is gone', FForm.FindComponent('DeployHost'));
-  AssertTrue('the deploy edit lives in the deploy window',
-    ChildNamed('DeployTargetEdit').Parent = ChildNamed('DeployWin'));
-  AssertTrue('the deploy button lives in the deploy window',
-    ChildNamed('DeployTargetButton').Parent = ChildNamed('DeployWin'));
+  AssertNull('the deploy window is gone', FForm.FindComponent('DeployWin'));
+  AssertTrue('the deploy flow lives in the editor area, not the panel',
+    LivesInside(ChildNamed('DeployFlowFrame'), ChildNamed('EditorHost')) and
+    not LivesInside(ChildNamed('DeployFlowFrame'), ChildNamed('BottomBar')));
   AssertNull('the explorer host is gone', FForm.FindComponent('ExplorerHost'));
   AssertTrue('the explorer memo lives in the editor area, not the panel',
     LivesInside(ChildNamed('ExplorerMemo'), ChildNamed('EditorHost')) and
@@ -1795,7 +1801,7 @@ var
   I: Integer;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  for I := 0 to 4 do
+  for I := 0 to 3 do
   begin
     FForm.SelectBottomPageForTest(ShelfPageId(I));
     if I = 0 then
@@ -1829,14 +1835,6 @@ begin
         VisibleShelfHostCount);
       AssertTrue('selecting tasks selects the tasks window',
         BottomBar.ActiveWindow = (ChildNamed('TasksWin') as TTyToolWindow));
-    end
-    else if I = 4 then
-    begin
-      AssertNull('the deploy host is gone', FForm.FindComponent('DeployHost'));
-      AssertEquals('selecting deploy leaves no old host visible', 0,
-        VisibleShelfHostCount);
-      AssertTrue('selecting deploy selects the deploy window',
-        BottomBar.ActiveWindow = (ChildNamed('DeployWin') as TTyToolWindow));
     end
     else
     begin
