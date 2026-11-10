@@ -142,6 +142,7 @@ type
     procedure NoTasksShowsTheEmptyState;
     procedure RunFromTheMenuRunsTheSelectedTask;
     procedure SelectingATaskShowsItsDefinition;
+    procedure GroupMenuShowsTheGroupOfThePickedTask;
     procedure RunToolMenuRunsTheDeclaredTool;
     procedure ReloadTasksReadsTheTasksFileAgain;
     procedure APolledRefreshKeepsThePickedTaskSelected;
@@ -1949,6 +1950,33 @@ begin
     Sleep(20);
     FForm.Poll;
   end;
+end;
+
+procedure TMainFormViewsTests.GroupMenuShowsTheGroupOfThePickedTask;
+var
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Executable := 'task-exe';
+  Task.Name := 'compile';
+  Task.Group := 'build';
+  FForm.Controller.AddTask(Task);
+  Task.Name := 'link';
+  FForm.Controller.AddTask(Task);
+  Task.Name := 'lint';
+  Task.Group := 'check';
+  FForm.Controller.AddTask(Task);
+  FForm.SelectTaskForTest('link');
+  FForm.TaskMenuItemForTest('GroupItem').Click;
+  AssertEquals('showing a group starts no run', 0,
+    FForm.Controller.TaskRunCount);
+  AssertTrue('the heading names the picked task''s group: ' +
+    FForm.TasksDetailsTextForTest,
+    Pos('Group - build (2 tasks)', FForm.TasksDetailsTextForTest) > 0);
+  AssertTrue('the group lists its members',
+    Pos('compile', FForm.TasksDetailsTextForTest) > 0);
+  AssertEquals('and no member of another group', 0,
+    Pos('lint', FForm.TasksDetailsTextForTest));
 end;
 
 function TMainFormViewsTests.ShelfHostName(AIndex: Integer): string;
