@@ -7,7 +7,7 @@ interface
 uses
   tyControls.TabSet,
   tyControls.Edit, tyControls.AdvancedListBox, tyControls.ListView,
-  Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
+  Classes, SysUtils, Controls, StdCtrls, Menus, fpcunit, testregistry,
   ATSynEdit, tyControls.Button, tyControls.Memo, tyControls.PageControl,
   tyfpcode.core.process, tyfpcode.core.settings, tyfpcode.app.controller,
   tyfpcode.mainform,
@@ -142,6 +142,7 @@ type
     procedure NoTasksShowsTheEmptyState;
     procedure RunFromTheMenuRunsTheSelectedTask;
     procedure SelectingATaskShowsItsDefinition;
+    procedure RunToolMenuRunsTheDeclaredTool;
     procedure ReloadTasksReadsTheTasksFileAgain;
     procedure APolledRefreshKeepsThePickedTaskSelected;
     procedure StopFromTheMenuStopsOnlyThePickedTask;
@@ -1914,6 +1915,40 @@ begin
   FForm.Poll;
   AssertEquals('Reload Tasks reads the file again', 2,
     Length(FForm.TaskRowsForTest));
+end;
+
+procedure TMainFormViewsTests.RunToolMenuRunsTheDeclaredTool;
+var
+  Guard: Integer;
+  Item: TMenuItem;
+  Tool: TTyExternalTool;
+begin
+  FRoot := CreateTestDirectory('tyfpcode views run tool ');
+  Tool := Default(TTyExternalTool);
+  Tool.Name := 'tool-a';
+  Tool.Executable := GetEnvironmentVariable('SystemRoot') + PathDelim +
+    'System32' + PathDelim + 'cmd.exe';
+  Tool.Arguments := ['/c', 'exit', '0'];
+  Tool.WorkingDirectory := FRoot;
+  FForm.Controller.AddExternalTool(Tool);
+  FForm.SelectTaskForTest('');
+  Item := FForm.TaskMenuItemForTest('RunToolItem');
+  AssertEquals('the run tool menu lists the declared tool', 1, Item.Count);
+  AssertEquals('the entry is named for the tool', 'tool-a',
+    Item.Items[0].Caption);
+  Item.Items[0].Click;
+  AssertEquals('the entry starts the tool', 1, FForm.Controller.TaskRunCount);
+  AssertEquals('the run is the declared tool', 'tool-a',
+    FForm.Controller.TaskRuns[0].Task.Name);
+  Guard := 0;
+  while not FForm.Controller.TaskRuns[0].ExitObserved do
+  begin
+    if Guard >= 400 then
+      Fail('the tool never exits');
+    Inc(Guard);
+    Sleep(20);
+    FForm.Poll;
+  end;
 end;
 
 function TMainFormViewsTests.ShelfHostName(AIndex: Integer): string;
