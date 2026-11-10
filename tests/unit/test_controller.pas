@@ -520,6 +520,8 @@ type
     procedure ABrokenTasksFileKeepsItsReasonWithoutADialog;
     procedure NoTasksFileMeansNoTasks;
     procedure StopTaskStopsOnlyThatRun;
+    procedure StopTaskOnAWaitingRootStopsItsPlan;
+    procedure StopTaskOnAWaitingStepStopsItsSequence;
     procedure PlanCompletionRecordsPerNodeLastResults;
     procedure FailedPlanRecordsFailedOutcomeSkippingTheRest;
     procedure StoppedPlanRecordsCancelledOutcome;
@@ -12851,6 +12853,80 @@ begin
   FController.Poll;
 end;
 
+procedure TControllerTests.StopTaskOnAWaitingRootStopsItsPlan;
+var
+  Alpha, Beta: TFakeProcessRunner;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Name := 'alpha';
+  Task.Arguments := ['--alpha'];
+  FController.AddTask(Task);
+  Task.Name := 'beta';
+  Task.Arguments := ['--beta'];
+  FController.AddTask(Task);
+  Task.Name := 'both';
+  Task.Arguments := ['--both'];
+  SetLength(Task.DependsOn, 2);
+  Task.DependsOn[0] := 'alpha';
+  Task.DependsOn[1] := 'beta';
+  FController.AddTask(Task);
+  AssertTrue('the parallel plan starts: ' + ErrorText,
+    FController.RunTask('both', ErrorText));
+  AssertEquals('both leaves run at once', 2, FProcesses.CreatedCount);
+  Alpha := FProcesses.RunnerAt(0);
+  Beta := FProcesses.RunnerAt(1);
+  FDialogs.Messages.Clear;
+  AssertTrue('stopping the waiting root stops its plan',
+    FController.StopTask('both'));
+  AssertEquals('alpha was asked to stop', 1, Alpha.StopRequests);
+  AssertEquals('beta was asked to stop', 1, Beta.StopRequests);
+  Alpha.QueueExit(ProcessTerminationExitCode);
+  Beta.QueueExit(ProcessTerminationExitCode);
+  FController.Poll;
+  FController.Poll;
+  FController.Poll;
+  AssertEquals('both never started', 2, FProcesses.CreatedCount);
+  AssertEquals('the stop settles as one message', 1, FDialogs.Messages.Count);
+  AssertEquals('the plan settles as cancelled',
+    AppMessageTaskPlanCancelled + 'both' + '.', FDialogs.Messages[0]);
+  AssertFalse('a task outside any plan still stops nothing',
+    FController.StopTask('alpha'));
+end;
+procedure TControllerTests.StopTaskOnAWaitingStepStopsItsSequence;
+var
+  Compile: TFakeProcessRunner;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Name := 'compile';
+  Task.Arguments := ['--compile'];
+  FController.AddTask(Task);
+  Task.Name := 'ship';
+  Task.Arguments := ['--ship'];
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  AssertTrue('the sequence starts: ' + ErrorText,
+    FController.RunTask('ship', ErrorText));
+  AssertEquals('only its first step runs', 1, FProcesses.CreatedCount);
+  Compile := FProcesses.RunnerAt(0);
+  FDialogs.Messages.Clear;
+  AssertTrue('stopping the waiting step stops its sequence',
+    FController.StopTask('ship'));
+  AssertEquals('compile was asked to stop', 1, Compile.StopRequests);
+  FController.Poll;
+  FController.Poll;
+  AssertEquals('ship never started', 1, FProcesses.CreatedCount);
+  AssertEquals('the sequence settles as cancelled',
+    AppMessageTaskPlanCancelled + 'ship' + '.', FDialogs.Messages[0]);
+end;
 
 initialization
   RegisterTest(TControllerTests);

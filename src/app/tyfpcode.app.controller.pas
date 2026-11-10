@@ -512,6 +512,7 @@ type
     procedure RefreshParallelRunPointer;
     function LatchedFailureText: string;
     function FindPendingPlanIndex(const AName: string): Integer;
+    function PendingPlanWillRun(const AName: string): Boolean;
     function PendingPlanDependsOn(AIndex: Integer;
       const AName: string): Boolean;
     function PlanNodeRunsAfterFailure(AIndex: Integer;
@@ -3890,11 +3891,14 @@ end;
 function TAppController.StopTask(const AName: string): Boolean;
 var
   Index: Integer;
+  WholePlan: Boolean;
 begin
   Result := False;
+  WholePlan := PendingPlanWillRun(AName);
   for Index := 0 to High(FTaskRuns) do
     if FTaskRuns[Index].Running and
-      SameText(FTaskRuns[Index].Task.Name, AName) then
+      (SameText(FTaskRuns[Index].Task.Name, AName) or (WholePlan and
+      (FindPendingPlanIndex(FTaskRuns[Index].Task.Name) >= 0))) then
     begin
       FTaskRuns[Index].RequestStop;
       Result := True;
@@ -4506,6 +4510,18 @@ begin
       Result := Index;
       Exit;
     end;
+end;
+
+function TAppController.PendingPlanWillRun(const AName: string): Boolean;
+var
+  At: Integer;
+begin
+  At := FindPendingPlanIndex(AName);
+  if At < 0 then
+    Exit(False);
+  if FPendingPlanParallel then
+    Exit(not PlanNodeStarted(At));
+  Result := At > FPendingPlanAt;
 end;
 
 function TAppController.PendingPlanDependsOn(AIndex: Integer;
