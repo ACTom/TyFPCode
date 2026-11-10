@@ -639,6 +639,8 @@ type
     procedure ADeployWhileBusyIsRefusedQuietly;
     procedure StartupArtifactSaysWhyItHasNone;
     procedure TheDeployTargetDefaultsToLocal;
+    procedure ARelativeDestinationResolvesAgainstTheProject;
+    procedure ADestinationThatWouldOverwriteTheBuildIsRefused;
     procedure APipelineFailureAfterThePreHookIsQuiet;
     procedure APostHookFailureIsKeptBesideTheSuccess;
     procedure StatusNamesBranchAheadBehindTaskAndDeploy;
@@ -11064,6 +11066,64 @@ begin
   FController.SetDeployTarget(Target);
   AssertEquals('a declared environment is kept', 'remote',
     FController.DeployTarget.Environment);
+end;
+
+procedure TControllerTests.ARelativeDestinationResolvesAgainstTheProject;
+var
+  Artifact: TTyArtifact;
+  Reason, Resolved: string;
+begin
+  WriteGroup;
+  AssertTrue('the startup project builds', FController.BuildProject(
+    SourcePath('app' + PathDelim + 'app.lpi'), biBuild));
+  FinishLastBuild(0);
+  AssertTrue('its build is found',
+    FController.StartupArtifact(Artifact, Reason));
+  AssertTrue('a relative destination is accepted: ' + Reason,
+    FController.CheckDeployDestination(Artifact, 'out', Resolved, Reason));
+  AssertTrue('it lands under the project folder: ' + Resolved,
+    SameFileName(SourcePath('app' + PathDelim + 'out'), Resolved));
+  AssertTrue('an absolute destination stays as it is: ' + Reason,
+    FController.CheckDeployDestination(Artifact, SourcePath('elsewhere'),
+    Resolved, Reason));
+  AssertTrue('and is returned: ' + Resolved,
+    SameFileName(SourcePath('elsewhere'), Resolved));
+end;
+
+procedure TControllerTests.ADestinationThatWouldOverwriteTheBuildIsRefused;
+var
+  Artifact: TTyArtifact;
+  Inside: TTyArtifact;
+  Reason, Resolved: string;
+begin
+  WriteGroup;
+  AssertTrue('the startup project builds', FController.BuildProject(
+    SourcePath('app' + PathDelim + 'app.lpi'), biBuild));
+  FinishLastBuild(0);
+  AssertTrue('its build is found',
+    FController.StartupArtifact(Artifact, Reason));
+  AssertFalse('the build folder is refused',
+    FController.CheckDeployDestination(Artifact,
+    ExtractFileDir(Artifact.PrimaryOutput), Resolved, Reason));
+  AssertTrue('the reason names the file: ' + Reason,
+    Pos(AppMessageDeployOverwritesBuild + Artifact.PrimaryOutput, Reason) = 1);
+  AssertFalse('the same folder as a relative path is refused too',
+    FController.CheckDeployDestination(Artifact, 'bin', Resolved, Reason));
+  AssertFalse('with a trailing separator as well',
+    FController.CheckDeployDestination(Artifact,
+    IncludeTrailingPathDelimiter(ExtractFileDir(Artifact.PrimaryOutput)),
+    Resolved, Reason));
+  AssertEquals('the build is untouched', 'a compiled artifact',
+    string(ReadTestFile(Artifact.PrimaryOutput)));
+  Inside := NewArtifact('tree', akDeployableDirectory, '', '', '',
+    SourcePath('tree'), [SourcePath('tree')]);
+  ForceDirectories(SourcePath('tree'));
+  AssertFalse('a destination inside a directory artifact is refused',
+    FController.CheckDeployDestination(Inside,
+    SourcePath('tree' + PathDelim + 'copy'), Resolved, Reason));
+  AssertTrue('another folder is fine: ' + Reason,
+    FController.CheckDeployDestination(Artifact, SourcePath('out'),
+    Resolved, Reason));
 end;
 
 procedure TControllerTests.APipelineFailureAfterThePreHookIsQuiet;

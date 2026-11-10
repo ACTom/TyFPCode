@@ -671,6 +671,8 @@ type
       out AArtifact: TTyArtifact): Boolean;
     function StartupArtifact(out AArtifact: TTyArtifact;
       out AReason: string): Boolean;
+    function CheckDeployDestination(const AArtifact: TTyArtifact;
+      const ADestination: string; out AResolved, AReason: string): Boolean;
     procedure RecordArtifactForTest(const AProjectPath, AArtifact: string);
     function BeginMerge(const ASnapshot: TTyRepositorySnapshot;
       const APath, ABase, AOurs, ATheirs: UTF8String;
@@ -5068,6 +5070,40 @@ begin
   Result := LastArtifact(ProjectPath, AArtifact);
   if not Result then
     AReason := AppMessageDeployNoBuild;
+end;
+
+function TAppController.CheckDeployDestination(const AArtifact: TTyArtifact;
+  const ADestination: string; out AResolved, AReason: string): Boolean;
+var
+  Absolute: Boolean;
+  Deployed, Primary, SourceDirectory: string;
+begin
+  Result := False;
+  AReason := '';
+  Absolute := (ADestination <> '') and
+    ((ExtractFileDrive(ADestination) <> '') or
+    (ADestination[1] in ['/', '\']));
+  if Absolute or (AArtifact.ProjectPath = '') then
+    AResolved := ExpandFileName(ADestination)
+  else
+    AResolved := ExpandFileName(ExtractFilePath(
+      ExpandFileName(AArtifact.ProjectPath)) + ADestination);
+  AResolved := ExcludeTrailingPathDelimiter(AResolved);
+  Primary := ExcludeTrailingPathDelimiter(AArtifact.PrimaryOutput);
+  if Primary = '' then
+    Exit(True);
+  Deployed := IncludeTrailingPathDelimiter(AResolved) +
+    ExtractFileName(Primary);
+  SourceDirectory := IncludeTrailingPathDelimiter(ExpandFileName(Primary));
+  if SameProjectPath(Deployed, Primary) or
+    (DirectoryExists(Primary) and not FileExists(Primary) and
+    (Pos(LowerCase(SourceDirectory),
+    LowerCase(IncludeTrailingPathDelimiter(AResolved))) = 1)) then
+  begin
+    AReason := AppMessageDeployOverwritesBuild + AArtifact.PrimaryOutput;
+    Exit;
+  end;
+  Result := True;
 end;
 
 procedure TAppController.RecordArtifactForTest(const AProjectPath,

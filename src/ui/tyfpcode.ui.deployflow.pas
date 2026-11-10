@@ -208,16 +208,28 @@ end;
 
 procedure TTyDeployFlowFrame.EnterReview;
 var
+  Destination, Reason, Resolved: string;
   Target: TTyDeployTarget;
-  Reason: string;
 begin
+  Destination := Trim(DestinationEdit.Text);
+  FHasBuild := FController.StartupArtifact(FArtifact, Reason);
+  if FHasBuild then
+  begin
+    if FController.CheckDeployDestination(FArtifact, Destination, Resolved,
+      Reason) then
+      Destination := Resolved
+    else
+    begin
+      FHasBuild := False;
+      Destination := '';
+    end;
+  end;
   Target := Default(TTyDeployTarget);
   Target.Name := Trim(TargetNameEdit.Text);
-  Target.DestinationDirectory := Trim(DestinationEdit.Text);
+  Target.DestinationDirectory := Destination;
   FController.SetDeployTarget(Target);
   ReviewDestinationLabel.Caption := Format(DeployFlowDestinationFormat,
-    [Target.DestinationDirectory]);
-  FHasBuild := FController.StartupArtifact(FArtifact, Reason);
+    [Destination]);
   if not FHasBuild then
     ReviewEmpty.Description := Reason;
   ReviewEmpty.Visible := not FHasBuild;

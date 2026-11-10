@@ -126,6 +126,8 @@ type
     procedure DeployWithoutABuildSaysSo;
     procedure DeployWithoutAProjectSaysSo;
     procedure DeployNeedsANameAndADestination;
+    procedure DeployToTheBuildFolderIsRefused;
+    procedure DeployToARelativeFolderLandsUnderTheProject;
     procedure TheDeployFolderDialogFillsTheDestination;
     procedure EveryEntryOpensTheSameDeployTab;
     procedure ADeployWaitsForItsPreHookOnThePollTick;
@@ -1551,6 +1553,46 @@ begin
     Pos('Choose the destination', Frame.MessageLabel.Caption) = 1);
   AssertEquals('the controller target is untouched', '',
     FForm.Controller.DeployTarget.Name);
+end;
+
+procedure TMainFormFlowTabsTests.DeployToTheBuildFolderIsRefused;
+var
+  Built: string;
+  Frame: TTyDeployFlowFrame;
+begin
+  Built := OpenDeployProject(True);
+  ToDeployReview(ExtractFileDir(Built));
+  Frame := DeployFrame;
+  AssertTrue('the empty state shows', Frame.ReviewEmpty.Visible);
+  AssertFalse('the tree is hidden', Frame.ReviewTree.Visible);
+  AssertTrue('it says why: ' + Frame.ReviewEmpty.Description,
+    Pos('would overwrite the build output', Frame.ReviewEmpty.Description) > 0);
+  AssertFalse('Deploy is disabled', Frame.NextButton.Enabled);
+  Press(Frame.NextButton);
+  AssertEquals('pressing it does nothing', 1, Frame.FlowSteps.StepIndex);
+  AssertEquals('the build is untouched', 'built bytes',
+    string(ReadTestFile(Built)));
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+end;
+
+procedure TMainFormFlowTabsTests.DeployToARelativeFolderLandsUnderTheProject;
+var
+  Expected: string;
+  Frame: TTyDeployFlowFrame;
+begin
+  OpenDeployProject(True);
+  Expected := FRoot + 'deploy-src' + PathDelim + 'shipped';
+  ToDeployReview('shipped');
+  Frame := DeployFrame;
+  AssertTrue('the review shows the resolved folder: ' +
+    Frame.ReviewDestinationLabel.Caption,
+    Pos(Expected, Frame.ReviewDestinationLabel.Caption) > 0);
+  Press(Frame.NextButton);
+  PollDeployDone(Frame);
+  AssertTrue('the build lands under the project folder',
+    FileExists(Expected + PathDelim + 'example.exe'));
+  AssertEquals('the controller keeps the resolved folder', Expected,
+    FForm.Controller.DeployTarget.DestinationDirectory);
 end;
 
 procedure TMainFormFlowTabsTests.TheDeployFolderDialogFillsTheDestination;
