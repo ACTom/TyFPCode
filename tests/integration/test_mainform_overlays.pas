@@ -71,6 +71,8 @@ type
     function OpenChangeUnit(const AName, AText: string): string;
     procedure WriteBehind(const APath, AText: string);
     procedure ClickAndPoll(AButton: TTyButton);
+    procedure ShowForm;
+    procedure DoubleClickAt(AControl: TWinControl; X, Y: Integer);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -80,6 +82,7 @@ type
     procedure EnterInsertsTheSelectedItem;
     procedure EscapeClosesAndKeepsTheText;
     procedure TheEditorKeepsFocusWhileTheListIsOpen;
+    procedure ADoubleClickedRowInsertsAndRefocusesTheEditor;
     procedure UpAndDownMoveTheSelection;
     procedure AnAnswerAfterTheTextChangedShowsNothing;
     procedure AnAnswerAfterEscapeShowsNothing;
@@ -341,8 +344,10 @@ var
   Before: TWinControl;
   List: TTyListView;
 begin
+  ShowForm;
   OpenUnitWithPrefix('F');
   Before := FForm.ActiveControl;
+  AssertTrue('the editor is the active control', Before = Editor);
   Press(VK_SPACE, [ssCtrl]);
   Answer;
   List := Child('CompletionList') as TTyListView;
@@ -350,6 +355,29 @@ begin
   AssertFalse('the list does not take the tab stop', List.TabStop);
   AssertFalse('the list does not hold focus', List.Focused);
   AssertTrue('the active control is unchanged', FForm.ActiveControl = Before);
+end;
+
+procedure TMainFormOverlaysTests.ADoubleClickedRowInsertsAndRefocusesTheEditor;
+var
+  List: TTyListView;
+  RowY: Integer;
+begin
+  ShowForm;
+  OpenCompletion('F');
+  List := Child('CompletionList') as TTyListView;
+  AssertTrue('the list is open', List.Visible);
+  RowY := 0;
+  while (RowY < List.ClientHeight) and (List.GetItemAt(40, RowY) <> 1) do
+    Inc(RowY);
+  AssertTrue('the second row is on screen', RowY < List.ClientHeight);
+  DoubleClickAt(List, 40, RowY);
+  AssertTrue('the list outlives its own activation', List.Visible);
+  FForm.Poll;
+  AssertEquals('the double-clicked row completes the word', 'FooBar',
+    TypedLineText);
+  AssertFalse('the list closes', List.Visible);
+  AssertTrue('and the editor is the active control',
+    FForm.ActiveControl = Editor);
 end;
 
 procedure TMainFormOverlaysTests.UpAndDownMoveTheSelection;
@@ -502,6 +530,32 @@ begin
   Windows.SendMessage(AControl.Handle, WM_LBUTTONDOWN, MK_LBUTTON, Where);
   Windows.SendMessage(AControl.Handle, WM_LBUTTONUP, 0, Where);
   FLastClickTick := GetTickCount64;
+end;
+
+procedure TMainFormOverlaysTests.DoubleClickAt(AControl: TWinControl;
+  X, Y: Integer);
+var
+  Since: QWord;
+  Where: LPARAM;
+begin
+  Since := GetTickCount64 - FLastClickTick;
+  if Since <= 2 * GetDoubleClickTime then
+    Sleep(2 * GetDoubleClickTime - Since);
+  Where := LPARAM((Y shl 16) or (X and $FFFF));
+  Windows.SendMessage(AControl.Handle, WM_LBUTTONDOWN, MK_LBUTTON, Where);
+  Windows.SendMessage(AControl.Handle, WM_LBUTTONUP, 0, Where);
+  Windows.SendMessage(AControl.Handle, WM_LBUTTONDBLCLK, MK_LBUTTON, Where);
+  Windows.SendMessage(AControl.Handle, WM_LBUTTONUP, 0, Where);
+  FLastClickTick := GetTickCount64;
+end;
+
+procedure TMainFormOverlaysTests.ShowForm;
+begin
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  FForm.Poll;
 end;
 
 procedure TMainFormOverlaysTests.TakeActivationAway;

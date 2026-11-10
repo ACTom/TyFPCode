@@ -185,6 +185,7 @@ type
     FOutlineView: TTyOutlineView;
     FOutlineKey: string;
     FCompletionDismiss: Boolean;
+    FCompletionActivated: Boolean;
     FCompletionItems: TTyLangItems;
     FCompletionLine: Integer;
     FCompletionList: TTyListView;
@@ -448,6 +449,7 @@ type
     procedure HandleCodeEditorKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
     procedure CommitCompletion;
+    procedure RunPendingCompletion;
     procedure ShowCompletion(const AItems: TTyLangItems);
     procedure HideCompletion;
     procedure RequestCompletion;
@@ -5065,6 +5067,16 @@ end;
 procedure TMainForm.HandleCompletionActivate(ARow: TTyListRowId);
 begin
   FCompletionSurface.SelectRow(ARow);
+  FCompletionActivated := True;
+end;
+
+procedure TMainForm.RunPendingCompletion;
+begin
+  FCompletionActivated := False;
+  FCompletionDismiss := False;
+  if ((ActiveControl = nil) or (ActiveControl = FCompletionList)) and
+    FCodeEditor.CanSetFocus then
+    FCodeEditor.SetFocus;
   CommitCompletion;
 end;
 
@@ -12008,7 +12020,9 @@ begin
   RefreshExplorer;
   RefreshFpdoc;
   NoteRenameAnswer;
-  if FCompletionDismiss then
+  if FCompletionActivated then
+    RunPendingCompletion
+  else if FCompletionDismiss then
   begin
     FCompletionDismiss := False;
     if FCompletionList.Focused then
