@@ -314,8 +314,8 @@ begin
     ChildNamed(StartCenterHostName).Caption);
   MainMenu := FForm.FindComponent('MainMenu') as TMainMenu;
   AssertNotNull('the workbench menu is reachable', MainMenu);
-  AssertEquals('the view menu keeps a welcome leaf', 'Welcome',
-    MainMenu.Items[4].Items[0].Caption);
+  AssertEquals('the help menu keeps a welcome leaf', 'Welcome',
+    MainMenu.Items[6].Items[0].Caption);
 end;
 
 procedure TMainFormStartCenterTests.OpeningAPascalFileHidesTheStartCenter;

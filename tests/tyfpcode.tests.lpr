@@ -188,7 +188,8 @@ uses
   test_mainform_keybindings,
   test_presentation,
   test_mainform_toolwindow,
-  test_mainform_terminallinks;
+  test_mainform_terminallinks,
+  test_tabbodies;
 
 {$R *.res}
 const

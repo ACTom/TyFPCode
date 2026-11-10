@@ -66,7 +66,7 @@ uses
   tyfpcode.app.externalchange,
   tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalkeys,
   tyfpcode.ui.operations,
-  tyfpcode.ui.notificationsframe,
+  tyfpcode.ui.notificationsframe, tyfpcode.ui.tabbody,
   tyfpcode.ui.keybindings, tyControls.Painter, BGRABitmap,
   tyfpcode.test.debuglink;
 
@@ -269,6 +269,7 @@ type
     FRegistry: TTyToolchainRegistry;
     FSettings: TTyUserSettings;
     FWelcomeFrame: TTyWelcomeFrame;
+    FTabBodies: TTyTabBodies;
     FModuleBar: TTyPanel;
     FEditorToolbar: TTyPanel;
     FCodeBreadcrumb: TTyBreadcrumb;
@@ -413,6 +414,7 @@ type
     function GetDesignerLastValidLfm: string;
     procedure HandleBindToolchainClick(Sender: TObject);
     procedure HandleStartCenterClick(Sender: TObject);
+    procedure HandleSettingsClick(Sender: TObject);
     procedure RefreshStartCenter;
     procedure RefreshWelcomePage;
     procedure ShowStartCenter(AVisible: Boolean);
@@ -523,6 +525,7 @@ type
     procedure SyncEditorTabs;
     function TabModified(AIndex: Integer): Boolean;
     procedure ShowActiveTabBody;
+    procedure BuildTabBodies;
     function WelcomeTabActive: Boolean;
     procedure HandleModuleSwitchChange(Sender: TObject);
     procedure HandleCrumbClick(Sender: TObject; AIndex: Integer);
@@ -1076,7 +1079,8 @@ resourcestring
   ProjectsBuildAllHint = 'Build All';
   ProjectsCollapseAllHint = 'Collapse All';
   FilesRefreshHint = 'Refresh Explorer';
-  ViewWelcomeCaption = 'Welcome';
+  HelpWelcomeCaption = 'Welcome';
+  FileSettingsCaption = 'Settings';
   ModuleViewLfmCaption = 'LFM';
   TabMenuCloseOthersCaption = 'Close Others';
   TabMenuCloseRightCaption = 'Close to the Right';
@@ -1360,6 +1364,8 @@ begin
     FNotificationsPopover.OnHide := nil;
     FNotificationsPopover.Hide;
   end;
+  FTabBodies.Free;
+  FTabBodies := nil;
   DropHighlighters;
   if Assigned(FSession) and Assigned(FController) then
   begin
@@ -1498,6 +1504,7 @@ begin
   FileTop.Caption := '&File';
   FileTop.Add(NewMenuLeaf('Open', @HandleOpenClick));
   FileTop.Add(NewMenuLeaf('Save', @HandleSaveClick));
+  FileTop.Add(NewMenuLeaf(FileSettingsCaption, @HandleSettingsClick));
   FMainMenu.Items.Add(FileTop);
   EditTop := TMenuItem.Create(FMainMenu);
   EditTop.Caption := '&Edit';
@@ -1518,7 +1525,6 @@ begin
   FMainMenu.Items.Add(RunTop);
   ViewTop := TMenuItem.Create(FMainMenu);
   ViewTop.Caption := '&View';
-  ViewTop.Add(NewMenuLeaf(ViewWelcomeCaption, @HandleStartCenterClick));
   ViewTop.Add(NewMenuLeaf('Bind Toolchain', @HandleBindToolchainClick));
   ViewTop.Add(NewMenuLeaf('Move Left', @HandleMoveWindowLeftClick));
   ViewTop.Add(NewMenuLeaf('Move Right', @HandleMoveWindowRightClick));
@@ -1543,6 +1549,7 @@ begin
   FMainMenu.Items.Add(TerminalTop);
   HelpTop := TMenuItem.Create(FMainMenu);
   HelpTop.Caption := '&Help';
+  HelpTop.Add(NewMenuLeaf(HelpWelcomeCaption, @HandleStartCenterClick));
   FMainMenu.Items.Add(HelpTop);
   ToggleSideBarButton.IconFont := TyLucideFont;
   TogglePanelButton.IconFont := TyLucideFont;
@@ -2388,6 +2395,7 @@ begin
   FWelcomeFrame.OnOpenFile := @HandleOpenClick;
   FWelcomeFrame.OnNewFromTemplate := @HandleWelcomeTemplateClick;
   FWelcomeFrame.OnOpenRecent := @HandleWelcomeOpenRecent;
+  BuildTabBodies;
 
   FFindBar := TTyPanel.Create(Self);
   FFindBar.Name := 'FindBar';
@@ -6430,26 +6438,124 @@ begin
     (FEditorTabs[FEditorTabs.Active].Kind = etkWelcome);
 end;
 
+type
+  TMainFormWelcomeBody = class(TInterfacedObject, ITyTabBody)
+  private
+    FForm: TMainForm;
+  public
+    constructor Create(AForm: TMainForm);
+    procedure ShowTab(const ATab: TTyEditorTab);
+    procedure HideBody;
+  end;
+
+  TMainFormCodeBody = class(TInterfacedObject, ITyTabBody)
+  private
+    FForm: TMainForm;
+  public
+    constructor Create(AForm: TMainForm);
+    procedure ShowTab(const ATab: TTyEditorTab); virtual;
+    procedure HideBody; virtual;
+  end;
+
+  TMainFormModuleBody = class(TMainFormCodeBody)
+  public
+    procedure ShowTab(const ATab: TTyEditorTab); override;
+    procedure HideBody; override;
+  end;
+
+constructor TMainFormWelcomeBody.Create(AForm: TMainForm);
+begin
+  inherited Create;
+  FForm := AForm;
+end;
+
+procedure TMainFormWelcomeBody.ShowTab(const ATab: TTyEditorTab);
+begin
+  if not FForm.FWelcomeFrame.Visible then
+  begin
+    FForm.FWelcomeFrame.Visible := True;
+    FForm.FWelcomeFrame.BringToFront;
+  end;
+  if FForm.FCodeEditor.Visible then
+    FForm.FCodeEditor.Visible := False;
+  if FForm.FEditorToolbar.Visible then
+    FForm.FEditorToolbar.Visible := False;
+  FForm.FSecondEditor.Visible := False;
+  FForm.FThirdEditor.Visible := False;
+end;
+
+procedure TMainFormWelcomeBody.HideBody;
+begin
+  FForm.FWelcomeFrame.Visible := False;
+end;
+
+constructor TMainFormCodeBody.Create(AForm: TMainForm);
+begin
+  inherited Create;
+  FForm := AForm;
+end;
+
+procedure TMainFormCodeBody.ShowTab(const ATab: TTyEditorTab);
+begin
+  if not FForm.FCodeEditor.Visible then
+    FForm.FCodeEditor.Visible := True;
+  if not FForm.FEditorToolbar.Visible then
+    FForm.FEditorToolbar.Visible := True;
+end;
+
+procedure TMainFormCodeBody.HideBody;
+begin
+  if FForm.FEditorToolbar.Visible then
+    FForm.FEditorToolbar.Visible := False;
+end;
+
+procedure TMainFormModuleBody.ShowTab(const ATab: TTyEditorTab);
+begin
+  inherited ShowTab(ATab);
+  if not FForm.FModuleBar.Visible then
+  begin
+    FForm.FModuleBar.Visible := True;
+    FForm.FModuleSwitch.Visible := True;
+  end;
+  if FForm.FModuleSwitch.ItemIndex <> Ord(ATab.View) then
+  begin
+    FForm.FDocumentTabsBusy := True;
+    try
+      FForm.FModuleSwitch.ItemIndex := Ord(ATab.View);
+    finally
+      FForm.FDocumentTabsBusy := False;
+    end;
+  end;
+end;
+
+procedure TMainFormModuleBody.HideBody;
+begin
+  FForm.FModuleBar.Visible := False;
+  FForm.FModuleSwitch.Visible := False;
+  inherited HideBody;
+end;
+
+procedure TMainForm.BuildTabBodies;
+begin
+  FTabBodies := TTyTabBodies.Create;
+  FTabBodies.Register(etkWelcome, TMainFormWelcomeBody.Create(Self));
+  FTabBodies.Register(etkCode, TMainFormCodeBody.Create(Self));
+  FTabBodies.Register(etkModule, TMainFormModuleBody.Create(Self));
+end;
+
 procedure TMainForm.ShowActiveTabBody;
 var
-  WelcomeActive, ModuleActive, SplitAtLimit: Boolean;
+  SplitAtLimit: Boolean;
 begin
-  if not Assigned(FWelcomeFrame) then
+  if not Assigned(FTabBodies) then
     Exit;
-  WelcomeActive := (FEditorTabs.Active >= 0) and
-    (FEditorTabs[FEditorTabs.Active].Kind = etkWelcome);
-  if FWelcomeFrame.Visible <> WelcomeActive then
+  if FEditorTabs.Active >= 0 then
+    FTabBodies.Show(FEditorTabs[FEditorTabs.Active])
+  else
   begin
-    FWelcomeFrame.Visible := WelcomeActive;
-    if WelcomeActive then
-      FWelcomeFrame.BringToFront;
+    FTabBodies.HideAll;
+    FCodeEditor.Visible := True;
   end;
-  if FCodeEditor.Visible = WelcomeActive then
-    FCodeEditor.Visible := not WelcomeActive;
-  ModuleActive := (FEditorTabs.Active >= 0) and
-    (FEditorTabs[FEditorTabs.Active].Kind = etkModule);
-  if FEditorToolbar.Visible <> ((FEditorTabs.Active >= 0) and not WelcomeActive) then
-    FEditorToolbar.Visible := (FEditorTabs.Active >= 0) and not WelcomeActive;
   SplitAtLimit := Assigned(FController.Document) and
     (FController.ActiveViewCount >= 3);
   if FSplitEditorButton.Enabled = SplitAtLimit then
@@ -6459,26 +6565,6 @@ begin
       FSplitEditorButton.Hint := SplitEditorLimitHint
     else
       FSplitEditorButton.Hint := SplitEditorHint;
-  end;
-  if FModuleBar.Visible <> ModuleActive then
-  begin
-    FModuleBar.Visible := ModuleActive;
-    FModuleSwitch.Visible := ModuleActive;
-  end;
-  if ModuleActive and
-    (FModuleSwitch.ItemIndex <> Ord(FEditorTabs[FEditorTabs.Active].View)) then
-  begin
-    FDocumentTabsBusy := True;
-    try
-      FModuleSwitch.ItemIndex := Ord(FEditorTabs[FEditorTabs.Active].View);
-    finally
-      FDocumentTabsBusy := False;
-    end;
-  end;
-  if WelcomeActive then
-  begin
-    FSecondEditor.Visible := False;
-    FThirdEditor.Visible := False;
   end;
 end;
 
@@ -6830,6 +6916,11 @@ begin
   Palette.Warning := ThemeTokenHex('--welcome-warning');
   Palette.Error := ThemeTokenHex('--welcome-error');
   FWelcomeFrame.ShowPage(BuildWelcomePage(Facts, Palette), FWelcomeRecent);
+end;
+
+procedure TMainForm.HandleSettingsClick(Sender: TObject);
+begin
+  OpenDocument(FSettings.Path);
 end;
 
 procedure TMainForm.HandleStartCenterClick(Sender: TObject);

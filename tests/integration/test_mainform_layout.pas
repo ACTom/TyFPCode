@@ -217,17 +217,18 @@ begin
   AssertEquals('build offers build', 'Build', LeafCaption(2, 0));
   AssertEquals('run offers run', 'Run', LeafCaption(3, 0));
   AssertEquals('run offers stop', 'Stop', LeafCaption(3, 1));
-  AssertEquals('view offers welcome', 'Welcome', LeafCaption(4, 0));
-  AssertEquals('view offers move left', 'Move Left', LeafCaption(4, 2));
-  AssertEquals('view offers move right', 'Move Right', LeafCaption(4, 3));
+  AssertEquals('file offers settings', 'Settings', LeafCaption(0, 2));
+  AssertEquals('help offers welcome', 'Welcome', LeafCaption(6, 0));
+  AssertEquals('view offers move left', 'Move Left', LeafCaption(4, 1));
+  AssertEquals('view offers move right', 'Move Right', LeafCaption(4, 2));
   AssertEquals('terminal offers terminal', 'Terminal', LeafCaption(5, 0));
   AssertTrue('open stays wired', LeafClickAssigned(0, 0));
   AssertTrue('save stays wired', LeafClickAssigned(0, 1));
   AssertTrue('build stays wired', LeafClickAssigned(2, 0));
   AssertTrue('run stays wired', LeafClickAssigned(3, 0));
   AssertTrue('stop stays wired', LeafClickAssigned(3, 1));
-  AssertTrue('move left stays wired', LeafClickAssigned(4, 2));
-  AssertTrue('move right stays wired', LeafClickAssigned(4, 3));
+  AssertTrue('move left stays wired', LeafClickAssigned(4, 1));
+  AssertTrue('move right stays wired', LeafClickAssigned(4, 2));
 end;
 
 initialization

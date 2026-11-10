@@ -61,7 +61,8 @@ type
     procedure AForeignLinkDoesNothing;
     procedure ColumnsHoldTheirSectionsAfterAResize;
     procedure WelcomeContainersDrawNoFrame;
-    procedure ViewWelcomeReopensIt;
+    procedure HelpWelcomeReopensTheWelcomeTab;
+    procedure FileSettingsOpensTheSettingsFile;
     procedure OpeningTheActiveFileFromWelcomeShowsIt;
     procedure NavigatingUnderWelcomeShowsTheFile;
     procedure AUnitWithAFormShowsTheSwitcher;
@@ -489,7 +490,7 @@ begin
     FForm.Controller.Documents.Count);
 end;
 
-procedure TMainFormEditorTabsTests.ViewWelcomeReopensIt;
+procedure TMainFormEditorTabsTests.HelpWelcomeReopensTheWelcomeTab;
 var
   Menu: TMainMenu;
 begin
@@ -497,8 +498,26 @@ begin
   FForm.CloseTab(FForm.EditorTabs.IndexOfKind(etkWelcome));
   AssertEquals('Welcome is gone', -1, FForm.EditorTabs.IndexOfKind(etkWelcome));
   Menu := FForm.FindComponent('MainMenu') as TMainMenu;
-  Menu.Items.Find('&View').Find('Welcome').Click;
-  AssertTrue('View > Welcome brings it back', WelcomeShowing);
+  Menu.Items.Find('&Help').Find('Welcome').Click;
+  AssertTrue('Help > Welcome brings it back', WelcomeShowing);
+  AssertNull('Welcome has left the View menu',
+    Menu.Items.Find('&View').Find('Welcome'));
+end;
+
+procedure TMainFormEditorTabsTests.FileSettingsOpensTheSettingsFile;
+var
+  Menu: TMainMenu;
+  Index: Integer;
+begin
+  FForm.Settings.Save;
+  Menu := FForm.FindComponent('MainMenu') as TMainMenu;
+  Menu.Items.Find('&File').Find('Settings').Click;
+  FForm.Poll;
+  Index := FForm.EditorTabs.IndexOfPath(FForm.Settings.Path);
+  AssertTrue('File > Settings opens the settings file as a tab', Index >= 0);
+  AssertTrue('as a Code tab', FForm.EditorTabs[Index].Kind = etkCode);
+  AssertEquals('and shows it', Index, FForm.EditorTabs.Active);
+  AssertFalse('so Welcome is not over it', WelcomeShowing);
 end;
 
 procedure TMainFormEditorTabsTests.OpeningTheActiveFileFromWelcomeShowsIt;
@@ -509,7 +528,7 @@ begin
   A := MakeUnit('a.pas');
   FForm.OpenDocument(A);
   Menu := FForm.FindComponent('MainMenu') as TMainMenu;
-  Menu.Items.Find('&View').Find('Welcome').Click;
+  Menu.Items.Find('&Help').Find('Welcome').Click;
   FForm.Poll;
   AssertTrue('Welcome stays over the open file across a poll', WelcomeShowing);
   AssertTrue('the file opens again', FForm.OpenDocument(A));
@@ -524,7 +543,7 @@ var
 begin
   FForm.OpenDocument(MakeUnit('a.pas'));
   Menu := FForm.FindComponent('MainMenu') as TMainMenu;
-  Menu.Items.Find('&View').Find('Welcome').Click;
+  Menu.Items.Find('&Help').Find('Welcome').Click;
   FForm.Poll;
   AssertTrue('Welcome shows', WelcomeShowing);
   AssertTrue('a navigation lands in the file', FForm.Controller.NavigateTo(1, 1));
@@ -693,7 +712,7 @@ begin
   FForm.Poll;
   AssertEquals('the split shows two views', 2, FForm.VisibleEditorCountForTest);
   Menu := FForm.FindComponent('MainMenu') as TMainMenu;
-  Menu.Items.Find('&View').Find('Welcome').Click;
+  Menu.Items.Find('&Help').Find('Welcome').Click;
   FForm.Poll;
   AssertTrue('Welcome shows', WelcomeShowing);
   Split.Click;
