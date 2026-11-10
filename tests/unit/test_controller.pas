@@ -510,6 +510,10 @@ type
     procedure WorkspaceRootStoredAtBindTimeIsExact;
     procedure UnboundWorkspaceFolderExpandsEmpty;
     procedure RebindingMovesTheWorkspaceRoot;
+    procedure TheWorkspaceTasksFileIsBound;
+    procedure ABrokenTasksFileKeepsItsReasonWithoutADialog;
+    procedure NoTasksFileMeansNoTasks;
+    procedure StopTaskStopsOnlyThatRun;
     procedure PlanCompletionRecordsPerNodeLastResults;
     procedure FailedPlanRecordsFailedOutcomeSkippingTheRest;
     procedure StoppedPlanRecordsCancelledOutcome;
@@ -12597,6 +12601,100 @@ begin
   AssertEquals('our own save is no change', Ord(eckNone),
     Ord(FController.ActiveExternalChange.Kind));
 end;
+procedure TControllerTests.TheWorkspaceTasksFileIsBound;
+var
+  ErrorText: string;
+begin
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(SourcePath('.tyfpcode')));
+  WriteSource('.tyfpcode' + PathDelim + 'tasks.json',
+    '{"tasks":[{"name":"hello","executable":"task-exe"}]}');
+  AssertTrue('the workspace tasks bind',
+    FController.BindWorkspaceTasks(FTempDir, ErrorText));
+  AssertEquals('a clean bind keeps no reason', '', ErrorText);
+  AssertEquals('the controller keeps no reason', '', FController.TasksError);
+  AssertEquals('the declared task is listed', 1,
+    FController.DeclaredTaskCount);
+  AssertEquals('the declared task is the file''s', 'hello',
+    FController.DeclaredTasks[0].Name);
+  AssertEquals('binding spawns nothing', 0, FProcesses.CreatedCount);
+  AssertEquals('binding shows no dialog', 0, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.ABrokenTasksFileKeepsItsReasonWithoutADialog;
+var
+  ErrorText: string;
+begin
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(SourcePath('.tyfpcode')));
+  WriteSource('.tyfpcode' + PathDelim + 'tasks.json', '{"tasks": [');
+  AssertFalse('a broken file does not bind',
+    FController.BindWorkspaceTasks(FTempDir, ErrorText));
+  AssertTrue('the reason is returned', ErrorText <> '');
+  AssertEquals('the controller keeps the same reason', ErrorText,
+    FController.TasksError);
+  AssertEquals('no task is declared', 0, FController.DeclaredTaskCount);
+  AssertEquals('the recording dialogs saw no message', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.NoTasksFileMeansNoTasks;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'left-over';
+  Task.Executable := 'task-exe';
+  FController.AddTask(Task);
+  AssertTrue('a workspace with no file binds',
+    FController.BindWorkspaceTasks(FTempDir, ErrorText));
+  AssertEquals('no reason is kept', '', ErrorText);
+  AssertEquals('the controller keeps no reason', '', FController.TasksError);
+  AssertEquals('an earlier workspace''s tasks are gone', 0,
+    FController.DeclaredTaskCount);
+  AssertEquals('no dialog is shown', 0, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.StopTaskStopsOnlyThatRun;
+var
+  Alpha, Beta: TFakeProcessRunner;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Name := 'alpha';
+  Task.Arguments := ['--alpha'];
+  FController.AddTask(Task);
+  Task.Name := 'beta';
+  Task.Arguments := ['--beta'];
+  FController.AddTask(Task);
+  Task.Name := 'both';
+  Task.Arguments := ['--both'];
+  SetLength(Task.DependsOn, 2);
+  Task.DependsOn[0] := 'alpha';
+  Task.DependsOn[1] := 'beta';
+  FController.AddTask(Task);
+  AssertTrue('the parallel plan starts: ' + ErrorText,
+    FController.RunTask('both', ErrorText));
+  AssertEquals('both leaves run at once', 2, FProcesses.CreatedCount);
+  Alpha := FProcesses.RunnerAt(0);
+  Beta := FProcesses.RunnerAt(1);
+  AssertEquals('the first run is alpha', '--alpha', Alpha.Spec.Arguments[0]);
+  AssertEquals('the second run is beta', '--beta', Beta.Spec.Arguments[0]);
+  AssertTrue('alpha is stopped', FController.StopTask('alpha'));
+  AssertEquals('alpha was asked to stop', 1, Alpha.StopRequests);
+  AssertEquals('beta was not asked to stop', 0, Beta.StopRequests);
+  AssertFalse('a name with no run stops nothing',
+    FController.StopTask('ghost'));
+  Alpha.QueueExit(ProcessTerminationExitCode);
+  Beta.QueueExit(0);
+  FController.Poll;
+  FController.Poll;
+end;
+
 
 initialization
   RegisterTest(TControllerTests);

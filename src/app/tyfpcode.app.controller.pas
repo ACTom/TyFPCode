@@ -333,6 +333,7 @@ type
     FTaskRouted: array of Integer;
     FTaskRuns: array of TTyTaskRun;
     FTaskStore: TTyTaskStore;
+    FTasksError: string;
     FCommands: TTyCommandTaskProvider;
     FTaskRunSequence: Integer;
     FPendingPlan: TTyTaskArray;
@@ -417,6 +418,11 @@ type
     function ToolchainStatusText: string;
     function GetTaskRun(AIndex: Integer): TTyTaskRun;
     function GetTaskRunCount: Integer;
+    function LoadTaskSidecar(const APath: string;
+      out AError: string): Boolean;
+    procedure ClearTaskDeclarations;
+    function GetDeclaredTaskCount: Integer;
+    function GetDeclaredTask(AIndex: Integer): TTyTask;
     function GetExecutionTargetCount: Integer;
     function GetSuggestedTaskCount: Integer;
     function GetHistoryCount: Integer;
@@ -757,6 +763,9 @@ type
     function LastCommandInvocation: TTyCommandInvocation;
     function CommandInvocationCount: Integer;
     procedure BindTaskSidecar(const APath: string);
+    function BindWorkspaceTasks(const AWorkspaceRoot: string;
+      out AError: string): Boolean;
+    function StopTask(const AName: string): Boolean;
     function GetExternalTool(AIndex: Integer): TTyExternalTool;
     function GetExternalToolCount: Integer;
     function ImportExternalTools(const APath: string): Boolean;
@@ -813,6 +822,9 @@ type
     property ExecutionTargetCount: Integer read GetExecutionTargetCount;
     property SuggestedTaskCount: Integer read GetSuggestedTaskCount;
     property TaskRuns[AIndex: Integer]: TTyTaskRun read GetTaskRun;
+    property DeclaredTaskCount: Integer read GetDeclaredTaskCount;
+    property DeclaredTasks[AIndex: Integer]: TTyTask read GetDeclaredTask;
+    property TasksError: string read FTasksError;
     property HistoryCount: Integer read GetHistoryCount;
     property HistoryEntry[AIndex: Integer]: TTyTaskHistoryEntry
       read GetHistoryEntry;
@@ -3772,19 +3784,17 @@ begin
   FExternalTools[High(FExternalTools)] := ATool;
 end;
 
-procedure TAppController.BindTaskSidecar(const APath: string);
+function TAppController.LoadTaskSidecar(const APath: string;
+  out AError: string): Boolean;
 var
-  ErrorText: string;
   Fresh: TTyTaskStore;
   Index: Integer;
 begin
+  Result := False;
   Fresh := TTyTaskStore.Create(APath);
   try
-    if not Fresh.Load(ErrorText) then
-    begin
-      FDialogs.ReportMessage(ErrorText);
+    if not Fresh.Load(AError) then
       Exit;
-    end;
     FreeAndNil(FTaskStore);
     FTaskStore := Fresh;
     Fresh := nil;
@@ -3795,10 +3805,78 @@ begin
     SetLength(FExternalTools, 0);
     for Index := 0 to FTaskStore.ExternalToolCount - 1 do
       AddExternalTool(FTaskStore.ExternalTools[Index]);
-    ReportCrashedTaskRuns;
+    Result := True;
   finally
     Fresh.Free;
   end;
+end;
+
+procedure TAppController.BindTaskSidecar(const APath: string);
+var
+  ErrorText: string;
+begin
+  if not LoadTaskSidecar(APath, ErrorText) then
+  begin
+    FDialogs.ReportMessage(ErrorText);
+    Exit;
+  end;
+  ReportCrashedTaskRuns;
+end;
+
+procedure TAppController.ClearTaskDeclarations;
+begin
+  FreeAndNil(FTaskStore);
+  FTaskStore := TTyTaskStore.Create('');
+  FTaskGraph.Clear;
+  SetLength(FExternalTools, 0);
+end;
+
+function TAppController.BindWorkspaceTasks(const AWorkspaceRoot: string;
+  out AError: string): Boolean;
+var
+  Declared: Boolean;
+  Path: string;
+begin
+  AError := '';
+  Path := TaskSidecarPath(AWorkspaceRoot);
+  Declared := FileExists(Path);
+  Result := True;
+  if Declared then
+    Result := LoadTaskSidecar(Path, AError);
+  if not (Declared and Result) then
+    ClearTaskDeclarations;
+  FTaskWorkspaceRoot := ExcludeTrailingPathDelimiter(AWorkspaceRoot);
+  FTasksError := AError;
+end;
+
+function TAppController.StopTask(const AName: string): Boolean;
+var
+  Index: Integer;
+begin
+  Result := False;
+  for Index := 0 to High(FTaskRuns) do
+    if FTaskRuns[Index].Running and
+      SameText(FTaskRuns[Index].Task.Name, AName) then
+    begin
+      FTaskRuns[Index].RequestStop;
+      Result := True;
+    end;
+  if Result and (Length(FPendingPlan) > 0) and
+    (FindPendingPlanIndex(AName) >= 0) then
+  begin
+    FPendingPlanStopped := True;
+    ClearPendingRestart;
+  end;
+end;
+
+function TAppController.GetDeclaredTaskCount: Integer;
+begin
+  Result := FTaskGraph.Count;
+end;
+
+function TAppController.GetDeclaredTask(AIndex: Integer): TTyTask;
+begin
+  Result := FTaskGraph.Tasks[AIndex];
 end;
 
 procedure TAppController.CheckDeployHook;

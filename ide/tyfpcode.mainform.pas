@@ -55,6 +55,7 @@ uses
   tyfpcode.ui.renameframe, tyfpcode.ui.refactorpreview,
   tyfpcode.ui.refactorpreviewframe, tyfpcode.ui.searchview,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
+  tyfpcode.ui.tasksframe,
   tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow, tyfpcode.ui.deployflow,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
   tyfpcode.ui.designerview, tyfpcode.ui.designinspector,
@@ -206,24 +207,10 @@ type
     FTerminalCloseButton: TTySpeedButton;
     FTerminalRenameEdit: TTyEdit;
     FTerminalRenameButton: TTySpeedButton;
-    FTasksHeader: TTyPanel;
-    FTasksMemo: TTyMemo;
-    FTasksNameEdit: TTyEdit;
-    FTasksRunButton: TTyButton;
-    FTasksRerunButton: TTyButton;
-    FTasksOutputButton: TTyButton;
-    FTasksConfigureButton: TTyButton;
-    FTasksNavigateButton: TTyButton;
-    FTasksTrustButton: TTyButton;
-    FTasksPreviewButton: TTyButton;
-    FTasksHistoryButton: TTyButton;
-    FTasksHooksButton: TTyButton;
-    FTasksToolsButton: TTyButton;
-    FTasksGroupButton: TTyButton;
-    FTasksRunToolButton: TTyButton;
-    FTasksStopButton: TTyButton;
+    FTasksFrame: TTyTasksFrame;
     FTasksView: TTyTasksView;
     FTasksKey: string;
+    FTaskPick: string;
     FSourceControlFrame: TTySourceControlFrame;
     FSourceControlView: TTySourceControlView;
     FSourceSnapshot: TTyRepositorySnapshot;
@@ -626,8 +613,12 @@ type
     procedure HandleTasksHooksClick(Sender: TObject);
     procedure HandleTasksToolsClick(Sender: TObject);
     procedure HandleTasksGroupClick(Sender: TObject);
-    procedure HandleTasksRunToolClick(Sender: TObject);
+    procedure HandleTasksGroupsClick(Sender: TObject);
+    procedure HandleTasksReloadClick(Sender: TObject);
+    procedure HandleTasksRunTool(const AName: string);
     procedure HandleTasksStopClick(Sender: TObject);
+    procedure HandleTaskSelect(Sender: TObject);
+    procedure PickTask(const AName: string);
     procedure RefreshTasks;
     procedure RefreshSourceControl;
     function CurrentSourceSnapshot: TTyRepositorySnapshot;
@@ -777,6 +768,11 @@ type
     procedure ToggleFindForTest;
     function VisibleEditorCountForTest: Integer;
     procedure SelectBottomPageForTest(const APageId: string);
+    procedure SelectTaskForTest(const AName: string);
+    function TaskMenuItemForTest(const AName: string): TMenuItem;
+    procedure RunToolForTest(const AName: string);
+    function TasksDetailsTextForTest: string;
+    function TaskRowsForTest: TStringArray;
     procedure WriteTerminalOutputForTest(const AData: RawByteString);
     function TerminalControlTextForTest: string;
     procedure FollowTerminalLink(const AUri: string);
@@ -1405,7 +1401,6 @@ begin
   FSnippetCatalog.Free;
   FSnippetCatalog := nil;
   FExplorerView := nil;
-  FTasksView.Free;
   FTasksView := nil;
   FSourceControlView := nil;
   FSourceRefresh.Free;
@@ -1890,118 +1885,10 @@ begin
   FOutputSplitter.MinSize := 120;
 
 
-  FTasksHeader := TTyPanel.Create(Self);
-  FTasksHeader.Parent := Surface;
-  FTasksHeader.Align := alTop;
-  FTasksHeader.Height := 28;
-  FTasksHeader.Caption := '';
-  FTasksHeader.Alignment := taLeftJustify;
-
-  FTasksNameEdit := TTyEdit.Create(Self);
-  FTasksNameEdit.Name := 'TasksNameEdit';
-  FTasksNameEdit.Text := '';
-  FTasksNameEdit.Parent := Surface;
-  FTasksNameEdit.Align := alBottom;
-  FTasksNameEdit.Height := 24;
-
-  FTasksRunButton := TTyButton.Create(Self);
-  FTasksRunButton.Name := 'TasksRunButton';
-  FTasksRunButton.Caption := 'Run Task';
-  FTasksRunButton.Parent := FTasksHeader;
-  FTasksRunButton.Align := alRight;
-  FTasksRunButton.Width := 84;
-
-  FTasksRerunButton := TTyButton.Create(Self);
-  FTasksRerunButton.Name := 'TasksRerunButton';
-  FTasksRerunButton.Caption := 'Rerun Task';
-  FTasksRerunButton.Parent := FTasksHeader;
-  FTasksRerunButton.Align := alRight;
-  FTasksRerunButton.Width := 84;
-
-  FTasksStopButton := TTyButton.Create(Self);
-  FTasksStopButton.Name := 'TasksStopButton';
-  FTasksStopButton.Caption := 'Stop Task';
-  FTasksStopButton.Parent := FTasksHeader;
-  FTasksStopButton.Align := alRight;
-  FTasksStopButton.Width := 84;
-
-  FTasksHistoryButton := TTyButton.Create(Self);
-  FTasksHistoryButton.Name := 'TasksHistoryButton';
-  FTasksHistoryButton.Caption := 'History';
-  FTasksHistoryButton.Parent := FTasksHeader;
-  FTasksHistoryButton.Align := alRight;
-  FTasksHistoryButton.Width := 84;
-
-  FTasksOutputButton := TTyButton.Create(Self);
-  FTasksOutputButton.Name := 'TasksOutputButton';
-  FTasksOutputButton.Caption := 'Output';
-  FTasksOutputButton.Parent := FTasksHeader;
-  FTasksOutputButton.Align := alRight;
-  FTasksOutputButton.Width := 84;
-
-  FTasksNavigateButton := TTyButton.Create(Self);
-  FTasksNavigateButton.Name := 'TasksNavigateButton';
-  FTasksNavigateButton.Caption := 'Navigate';
-  FTasksNavigateButton.Parent := FTasksHeader;
-  FTasksNavigateButton.Align := alRight;
-  FTasksNavigateButton.Width := 84;
-
-  FTasksConfigureButton := TTyButton.Create(Self);
-  FTasksConfigureButton.Name := 'TasksConfigureButton';
-  FTasksConfigureButton.Caption := 'Configure';
-  FTasksConfigureButton.Parent := FTasksHeader;
-  FTasksConfigureButton.Align := alRight;
-  FTasksConfigureButton.Width := 84;
-
-  FTasksTrustButton := TTyButton.Create(Self);
-  FTasksTrustButton.Name := 'TasksTrustButton';
-  FTasksTrustButton.Caption := 'Trust';
-  FTasksTrustButton.Parent := FTasksHeader;
-  FTasksTrustButton.Align := alRight;
-  FTasksTrustButton.Width := 84;
-
-  FTasksPreviewButton := TTyButton.Create(Self);
-  FTasksPreviewButton.Name := 'TasksPreviewButton';
-  FTasksPreviewButton.Caption := 'Preview';
-  FTasksPreviewButton.Parent := FTasksHeader;
-  FTasksPreviewButton.Align := alRight;
-  FTasksPreviewButton.Width := 84;
-
-  FTasksHooksButton := TTyButton.Create(Self);
-  FTasksHooksButton.Name := 'TasksHooksButton';
-  FTasksHooksButton.Caption := 'Hooks';
-  FTasksHooksButton.Parent := FTasksHeader;
-  FTasksHooksButton.Align := alRight;
-  FTasksHooksButton.Width := 84;
-
-  FTasksToolsButton := TTyButton.Create(Self);
-  FTasksToolsButton.Name := 'TasksToolsButton';
-  FTasksToolsButton.Caption := 'Tools';
-  FTasksToolsButton.Parent := FTasksHeader;
-  FTasksToolsButton.Align := alRight;
-  FTasksToolsButton.Width := 84;
-  FTasksGroupButton := TTyButton.Create(Self);
-  FTasksGroupButton.Name := 'TasksGroupButton';
-  FTasksGroupButton.Caption := 'Group';
-  FTasksGroupButton.Parent := FTasksHeader;
-  FTasksGroupButton.Align := alRight;
-  FTasksGroupButton.Width := 84;
-  FTasksRunToolButton := TTyButton.Create(Self);
-  FTasksRunToolButton.Name := 'TasksRunToolButton';
-  FTasksRunToolButton.Caption := 'Run Tool';
-  FTasksRunToolButton.Parent := FTasksHeader;
-  FTasksRunToolButton.Align := alRight;
-  FTasksRunToolButton.Width := 84;
-
-  FTasksMemo := TTyMemo.Create(Self);
-  FTasksMemo.Name := 'TasksMemo';
-  FTasksMemo.Parent := Surface;
-  FTasksMemo.Align := alClient;
-  FTasksMemo.Font.Name := 'Consolas';
-  FTasksMemo.Font.Size := 10;
-  FTasksMemo.ReadOnly := True;
-  FTasksMemo.WordWrap := False;
-  FTasksMemo.ScrollBars := ssAutoBoth;
+  FTasksFrame := TTyTasksFrame.Create(Self);
+  FTasksFrame.Name := 'TasksFrame';
+  FTasksFrame.Parent := Surface;
+  FTasksFrame.Align := alClient;
 
 
   FSourceControlFrame := TTySourceControlFrame.Create(Self);
@@ -2481,9 +2368,9 @@ begin
     TerminalDefaultCols, TerminalDefaultRows, 0, TerminalProvider);
   FTerminalWasOpen := False;
   FTerminalTranscript := '';
-  FTasksView := TTyTasksView.Create(FTasksMemo);
-  FTasksView.Render([]);
-  FTasksKey := TasksRevisionKey;
+  FTasksView := FTasksFrame.View;
+  FTasksKey := '';
+  RefreshTasks;
   FSourceControlView := FSourceControlFrame.View;
   FSourceControlView.Render(nil);
   FSourceKey := SourceRevisionKey(nil);
@@ -2506,18 +2393,24 @@ begin
   RefreshStartCenter;
   RefreshRecentFiles;
 
-  FTasksRunButton.OnClick := @HandleTasksRunClick;
-  FTasksRerunButton.OnClick := @HandleTasksRerunClick;
-  FTasksOutputButton.OnClick := @HandleTasksOutputClick;
-  FTasksNavigateButton.OnClick := @HandleTasksNavigateClick;
-  FTasksConfigureButton.OnClick := @HandleTasksConfigureClick;
-  FTasksTrustButton.OnClick := @HandleTasksTrustClick;
-  FTasksPreviewButton.OnClick := @HandleTasksPreviewClick;
-  FTasksHistoryButton.OnClick := @HandleTasksHistoryClick;
-  FTasksHooksButton.OnClick := @HandleTasksHooksClick;
-  FTasksToolsButton.OnClick := @HandleTasksToolsClick;
-  FTasksGroupButton.OnClick := @HandleTasksGroupClick;
-  FTasksRunToolButton.OnClick := @HandleTasksRunToolClick;  FTasksStopButton.OnClick := @HandleTasksStopClick;
+  FTasksFrame.RunButton.OnClick := @HandleTasksRunClick;
+  FTasksFrame.StopButton.OnClick := @HandleTasksStopClick;
+  FTasksFrame.RunItem.OnClick := @HandleTasksRunClick;
+  FTasksFrame.RerunItem.OnClick := @HandleTasksRerunClick;
+  FTasksFrame.StopItem.OnClick := @HandleTasksStopClick;
+  FTasksFrame.TrustItem.OnClick := @HandleTasksTrustClick;
+  FTasksFrame.PreviewItem.OnClick := @HandleTasksPreviewClick;
+  FTasksFrame.DefinitionItem.OnClick := @HandleTasksConfigureClick;
+  FTasksFrame.HistoryItem.OnClick := @HandleTasksHistoryClick;
+  FTasksFrame.OutputItem.OnClick := @HandleTasksOutputClick;
+  FTasksFrame.NavigateItem.OnClick := @HandleTasksNavigateClick;
+  FTasksFrame.GroupItem.OnClick := @HandleTasksGroupClick;
+  FTasksFrame.HooksItem.OnClick := @HandleTasksHooksClick;
+  FTasksFrame.ToolsItem.OnClick := @HandleTasksToolsClick;
+  FTasksFrame.GroupsItem.OnClick := @HandleTasksGroupsClick;
+  FTasksFrame.ReloadItem.OnClick := @HandleTasksReloadClick;
+  FTasksFrame.OnRunTool := @HandleTasksRunTool;
+  FTasksFrame.OnTaskSelect := @HandleTaskSelect;
   FFindNextButton.OnClick := @HandleFindNextClick;
   FSearchFrame.OnSearch := @HandleSearchClick;
   FRecoverButton.OnClick := @HandleRecoverClick;
@@ -2836,13 +2729,12 @@ begin
   FProblemsFrame.FilterBar.Height := 22;
   while FTasksWin.ControlCount > 0 do
     FTasksWin.Controls[0].Free;
-  FTasksHeader.Parent := FTasksWin;
-  FTasksHeader.Align := alTop;
-  FTasksNameEdit.Parent := FTasksWin;
-  FTasksNameEdit.Align := alBottom;
-  FTasksMemo.Parent := FTasksWin;
-  FTasksMemo.Align := alClient;
-  FTasksMemo.BringToFront;
+  FTasksFrame.Parent := FTasksWin;
+  FTasksFrame.Align := alClient;
+  FTasksFrame.ActionsBar.Parent := FTasksWin.EnsureActions;
+  FTasksFrame.ActionsBar.Align := alNone;
+  FTasksFrame.ActionsBar.Width := Scale96ToForm(130);
+  FTasksFrame.ActionsBar.Height := Scale96ToForm(22);
   ApplyLayout;
   if Assigned(FToolMgr) then
     FToolMgr.CaptureDefaultLayout;
@@ -6614,6 +6506,7 @@ end;
 procedure TMainForm.AdoptWorkspaceFor(const APath: string);
 var
   Dropped: TStringList;
+  TasksReason: string;
   OpenedPath: string;
 begin
   if FWorkspace.IsOpen then
@@ -6638,6 +6531,7 @@ begin
   else
     FController.ActivateDocument(FController.Documents.ActiveIndex);
   RefreshRecovery;
+  FController.BindWorkspaceTasks(FWorkspace.Root, TasksReason);
 end;
 
 procedure TMainForm.RefreshRecentFiles;
@@ -7434,36 +7328,6 @@ begin
   FSourceSnapshot := ASnapshot;
 end;
 
-function TMainForm.TasksRevisionKey: string;
-var
-  DepIndex: Integer;
-  Deps: string;
-  Entry: TTyTaskHistoryEntry;
-  Found: Boolean;
-  Index: Integer;
-  Run: TTyTaskRun;
-begin
-  Result := IntToStr(FController.TaskRunCount);
-  for Index := 0 to FController.TaskRunCount - 1 do
-  begin
-    Run := FController.TaskRuns[Index];
-    Found := FController.LastTaskResultFor(Run.Task.Name, Entry);
-    Deps := '';
-    for DepIndex := 0 to High(Run.Task.DependsOn) do
-    begin
-      if Deps <> '' then
-        Deps := Deps + ',';
-      Deps := Deps + Run.Task.DependsOn[DepIndex];
-    end;
-    Result := Result + '|' + Run.Task.Name + ':' +
-      BoolToStr(Run.Running, True) + ':' +
-      BoolToStr(Run.ExitObserved, True) + ':' + IntToStr(Run.ExitCode) +
-      ':' + BoolToStr(FController.IsTaskTrusted(Run.Task), True) +
-      ':' + BoolToStr(Found, True) + ':' + IntToStr(Entry.ExitCode) +
-      ':' + IntToStr(Ord(Entry.Outcome)) + ':' + Deps;
-  end;
-end;
-
 {$PUSH}{$Q-}{$R-}
 function SnapshotPathsDigest(ASnapshot: TTyRepositorySnapshot): string;
 var
@@ -7538,14 +7402,38 @@ begin
   end;
 end;
 
+function LatestTaskRun(AController: TAppController;
+  const AName: string): TTyTaskRun;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  for Index := AController.TaskRunCount - 1 downto 0 do
+    if SameText(AController.TaskRuns[Index].Task.Name, AName) then
+      Exit(AController.TaskRuns[Index]);
+end;
+
+procedure TMainForm.PickTask(const AName: string);
+var
+  Task: TTyTask;
+begin
+  FTaskPick := AName;
+  if (AName <> '') and FController.TryFindTask(AName, Task) then
+    FTasksView.RenderDefinition(Task);
+end;
+
+procedure TMainForm.HandleTaskSelect(Sender: TObject);
+begin
+  PickTask(FTasksFrame.SelectedTaskName);
+end;
+
 procedure TMainForm.HandleTasksRunClick(Sender: TObject);
 var
   ErrorText: string;
 begin
-  if Trim(FTasksNameEdit.Text) = '' then
+  if FTaskPick = '' then
     Exit;
-  FController.RunTask(Trim(FTasksNameEdit.Text), ErrorText);
-  RefreshTasks;
+  FController.RunTask(FTaskPick, ErrorText);
   RefreshCommandState;
 end;
 
@@ -7553,10 +7441,9 @@ procedure TMainForm.HandleTasksRerunClick(Sender: TObject);
 var
   ErrorText: string;
 begin
-  if Trim(FTasksNameEdit.Text) = '' then
+  if FTaskPick = '' then
     Exit;
-  FController.RerunTask(Trim(FTasksNameEdit.Text), ErrorText);
-  RefreshTasks;
+  FController.RerunTask(FTaskPick, ErrorText);
   RefreshCommandState;
 end;
 
@@ -7591,39 +7478,56 @@ begin
   RefreshCommandState;
 end;
 
-procedure TMainForm.HandleTasksGroupClick(Sender: TObject);
+procedure TMainForm.HandleTasksGroupsClick(Sender: TObject);
 var
   Counts: TTyTaskCountArray;
-  GroupName: string;
   Groups: TTyTaskNameArray;
-  Members: TTyTaskArray;
 begin
-  GroupName := Trim(FTasksNameEdit.Text);
-  if GroupName = '' then
-  begin
-    FController.DeclaredTaskGroups(Groups, Counts);
-    FTasksView.RenderGroups(Groups, Counts);
-    RefreshCommandState;
-    Exit;
-  end;
-  Members := FController.TasksInGroup(GroupName);
-  if Length(Members) = 0 then
-  begin
-    FDialogs.ReportMessage(TaskGroupUnknownPrefix + GroupName);
-    Exit;
-  end;
-  FTasksView.RenderGroup(GroupName, Members);
+  FController.DeclaredTaskGroups(Groups, Counts);
+  FTasksView.RenderGroups(Groups, Counts);
   RefreshCommandState;
 end;
 
-procedure TMainForm.HandleTasksRunToolClick(Sender: TObject);
+procedure TMainForm.HandleTasksGroupClick(Sender: TObject);
+var
+  Members: TTyTaskArray;
+  Task: TTyTask;
+begin
+  if FTaskPick = '' then
+    Exit;
+  if not FController.TryFindTask(FTaskPick, Task) then
+  begin
+    FDialogs.ReportMessage(TaskUnknownPrefix + FTaskPick);
+    Exit;
+  end;
+  Members := FController.TasksInGroup(Task.Group);
+  if Length(Members) = 0 then
+  begin
+    FDialogs.ReportMessage(TaskGroupUnknownPrefix + Task.Group);
+    Exit;
+  end;
+  FTasksView.RenderGroup(Task.Group, Members);
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleTasksReloadClick(Sender: TObject);
 var
   ErrorText: string;
 begin
-  if Trim(FTasksNameEdit.Text) = '' then
+  if not FWorkspace.IsOpen then
     Exit;
-  FController.RunExternalTool(Trim(FTasksNameEdit.Text), ErrorText);
-  RefreshTasks;
+  FController.BindWorkspaceTasks(FWorkspace.Root, ErrorText);
+  FTasksKey := '';
+  PickTask(FTaskPick);
+end;
+
+procedure TMainForm.HandleTasksRunTool(const AName: string);
+var
+  ErrorText: string;
+begin
+  if AName = '' then
+    Exit;
+  FController.RunExternalTool(AName, ErrorText);
   RefreshCommandState;
 end;
 
@@ -7637,7 +7541,7 @@ var
   TaskName: string;
   Rest: string;
 begin
-  TaskName := Trim(FTasksNameEdit.Text);
+  TaskName := FTaskPick;
   if TaskName = '' then
     Exit;
   FoundAt := -1;
@@ -7675,27 +7579,22 @@ begin
 end;
 
 procedure TMainForm.HandleTasksNavigateClick(Sender: TObject);
-var
-  TaskName: string;
 begin
-  TaskName := Trim(FTasksNameEdit.Text);
-  if TaskName = '' then
+  if FTaskPick = '' then
     Exit;
-  FController.NavigateTaskDiagnostic(TaskName, 0);
+  FController.NavigateTaskDiagnostic(FTaskPick, 0);
   RefreshCommandState;
 end;
 
 procedure TMainForm.HandleTasksConfigureClick(Sender: TObject);
 var
   Task: TTyTask;
-  TaskName: string;
 begin
-  TaskName := Trim(FTasksNameEdit.Text);
-  if TaskName = '' then
+  if FTaskPick = '' then
     Exit;
-  if not FController.TryFindTask(TaskName, Task) then
+  if not FController.TryFindTask(FTaskPick, Task) then
   begin
-    FDialogs.ReportMessage(TaskUnknownPrefix + TaskName);
+    FDialogs.ReportMessage(TaskUnknownPrefix + FTaskPick);
     Exit;
   end;
   FTasksView.RenderDefinition(Task);
@@ -7705,14 +7604,12 @@ end;
 procedure TMainForm.HandleTasksTrustClick(Sender: TObject);
 var
   Task: TTyTask;
-  TaskName: string;
 begin
-  TaskName := Trim(FTasksNameEdit.Text);
-  if TaskName = '' then
+  if FTaskPick = '' then
     Exit;
-  if not FController.TryFindTask(TaskName, Task) then
+  if not FController.TryFindTask(FTaskPick, Task) then
   begin
-    FDialogs.ReportMessage(TaskUnknownPrefix + TaskName);
+    FDialogs.ReportMessage(TaskUnknownPrefix + FTaskPick);
     Exit;
   end;
   FTasksView.RenderTrust(Task, FController.IsTaskTrusted(Task));
@@ -7723,12 +7620,10 @@ procedure TMainForm.HandleTasksPreviewClick(Sender: TObject);
 var
   ErrorText: string;
   Preview: TTyTaskPreview;
-  TaskName: string;
 begin
-  TaskName := Trim(FTasksNameEdit.Text);
-  if TaskName = '' then
+  if FTaskPick = '' then
     Exit;
-  if not FController.PreviewTaskPlan(TaskName, Preview, ErrorText) then
+  if not FController.PreviewTaskPlan(FTaskPick, Preview, ErrorText) then
     Exit;
   FTasksView.RenderPreview(Preview);
   RefreshCommandState;
@@ -7736,8 +7631,9 @@ end;
 
 procedure TMainForm.HandleTasksStopClick(Sender: TObject);
 begin
-  FController.Stop;
-  RefreshTasks;
+  if FTaskPick = '' then
+    Exit;
+  FController.StopTask(FTaskPick);
   RefreshCommandState;
 end;
 
@@ -7747,14 +7643,59 @@ begin
   FController.SetDialogsForTest(ADialogs);
 end;
 
+procedure TMainForm.SelectTaskForTest(const AName: string);
+begin
+  FTasksKey := '';
+  RefreshTasks;
+  if AName = '' then
+    FTasksFrame.ClearSelection
+  else
+    FTasksFrame.SelectTask(AName);
+  PickTask(AName);
+end;
+
+function TMainForm.TaskMenuItemForTest(const AName: string): TMenuItem;
+begin
+  Result := FTasksFrame.FindComponent(AName) as TMenuItem;
+end;
+
+procedure TMainForm.RunToolForTest(const AName: string);
+begin
+  HandleTasksRunTool(AName);
+end;
+
+function TMainForm.TasksDetailsTextForTest: string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  for Index := 0 to FTasksView.RowCount - 1 do
+    Result := Result + FTasksView[Index] + LineEnding;
+end;
+
+function TMainForm.TaskRowsForTest: TStringArray;
+var
+  Index, Column: Integer;
+  Item: TTyListItem;
+begin
+  Result := nil;
+  SetLength(Result, FTasksFrame.TasksList.Items.Count);
+  for Index := 0 to High(Result) do
+  begin
+    Item := FTasksFrame.TasksList.Items[Index];
+    Result[Index] := Item.Caption;
+    for Column := 0 to Item.SubItems.Count - 1 do
+      Result[Index] := Result[Index] + #9 + Item.SubItems[Column];
+  end;
+end;
+
 procedure TMainForm.RefreshTasks;
 var
   Index: Integer;
   Key: string;
-  Last: array of TTyTaskHistoryEntry;
-  LastFound: array of Boolean;
-  Runs: array of TTyTaskRun;
-  Trusted: array of Boolean;
+  Pick: string;
+  Rows: array of TTyTaskRow;
+  ToolNames: array of string;
 begin
   if not Assigned(FTasksView) then
     Exit;
@@ -7762,18 +7703,56 @@ begin
   if Key = FTasksKey then
     Exit;
   FTasksKey := Key;
-  SetLength(Runs, FController.TaskRunCount);
-  SetLength(Trusted, FController.TaskRunCount);
-  SetLength(LastFound, FController.TaskRunCount);
-  SetLength(Last, FController.TaskRunCount);
-  for Index := 0 to FController.TaskRunCount - 1 do
+  SetLength(Rows, FController.DeclaredTaskCount);
+  for Index := 0 to High(Rows) do
   begin
-    Runs[Index] := FController.TaskRuns[Index];
-    Trusted[Index] := FController.IsTaskTrusted(Runs[Index].Task);
-    LastFound[Index] :=
-      FController.LastTaskResultFor(Runs[Index].Task.Name, Last[Index]);
+    Rows[Index] := Default(TTyTaskRow);
+    Rows[Index].Task := FController.DeclaredTasks[Index];
+    Rows[Index].Run := LatestTaskRun(FController, Rows[Index].Task.Name);
+    Rows[Index].Trusted := FController.IsTaskTrusted(Rows[Index].Task);
+    Rows[Index].LastFound := FController.LastTaskResultFor(
+      Rows[Index].Task.Name, Rows[Index].Last);
   end;
-  FTasksView.Render(Runs, Trusted, LastFound, Last);
+  Pick := FTaskPick;
+  FTasksView.RenderTasks(Rows);
+  FTasksFrame.SelectTask(Pick);
+  FTasksFrame.ShowTasks(Length(Rows) > 0, FController.TasksError);
+  SetLength(ToolNames, FController.ExternalToolCount);
+  for Index := 0 to High(ToolNames) do
+    ToolNames[Index] := FController.ExternalTools[Index].Name;
+  FTasksFrame.SetTools(ToolNames);
+end;
+
+function TMainForm.TasksRevisionKey: string;
+var
+  Entry: TTyTaskHistoryEntry;
+  Found: Boolean;
+  Index: Integer;
+  Run: TTyTaskRun;
+  Task: TTyTask;
+begin
+  Result := IntToStr(FController.DeclaredTaskCount) + '|' +
+    FController.TasksError;
+  for Index := 0 to FController.ExternalToolCount - 1 do
+    Result := Result + ',' + FController.ExternalTools[Index].Name;
+  for Index := 0 to FController.DeclaredTaskCount - 1 do
+  begin
+    Task := FController.DeclaredTasks[Index];
+    Run := LatestTaskRun(FController, Task.Name);
+    Entry := Default(TTyTaskHistoryEntry);
+    Found := FController.LastTaskResultFor(Task.Name, Entry);
+    Result := Result + '|' + Task.Name + '/' + TaskOriginName(Task.Origin) +
+      '/' + Task.Group;
+    if Assigned(Run) then
+      Result := Result + ':' + BoolToStr(Run.Running, True) + ':' +
+        BoolToStr(Run.ExitObserved, True) + ':' + IntToStr(Run.ExitCode) +
+        ':' + IntToStr(Ord(Run.Readiness))
+    else
+      Result := Result + ':-';
+    Result := Result + ':' + BoolToStr(FController.IsTaskTrusted(Task), True) +
+      ':' + BoolToStr(Found, True) + ':' + IntToStr(Entry.ExitCode) + ':' +
+      IntToStr(Ord(Entry.Outcome));
+  end;
 end;
 
 function TMainForm.CurrentSourceSnapshot: TTyRepositorySnapshot;

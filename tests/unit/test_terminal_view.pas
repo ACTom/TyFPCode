@@ -8,25 +8,29 @@ uses
   Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.app.controller, tyfpcode.core.process, tyfpcode.term.session,
   tyfpcode.term.task, tyfpcode.term.tools, tyfpcode.term.variables, tyfpcode.term.history, tyfpcode.core.textsurface,
-  tyfpcode.build.outputsurface, tyfpcode.ui.tasksview,
-  test_controller, test_editor_binding, test_support;
+  tyControls.Icons.Lucide, tyfpcode.build.outputsurface,
+  tyfpcode.core.listsurface,
+  tyfpcode.core.treesurface, tyfpcode.ui.tasksview,
+  test_controller, test_editor_binding, test_list_support, test_support,
+  test_tree_support;
 
 type
-  TFakeTasksSurface = class(TInterfacedObject, ITyTasksSurface)
+  TFakeTasksSurface = class(TInterfacedObject)
   private
-    FBeginCount: Integer;
-    FEndCount: Integer;
+    FDetails: TRecordingTreeSurface;
+    FDetailsRef: ITyTreeSurface;
+    FList: TRecordingListSurface;
+    FListRef: ITyListSurface;
     FRows: TStringList;
+    function GetRows: TStringList;
   public
     constructor Create;
     destructor Destroy; override;
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-    property BeginCount: Integer read FBeginCount;
-    property EndCount: Integer read FEndCount;
-    property Rows: TStringList read FRows;
+    function DetailsSurface: ITyTreeSurface;
+    function ListSurface: ITyListSurface;
+    property Details: TRecordingTreeSurface read FDetails;
+    property List: TRecordingListSurface read FList;
+    property Rows: TStringList read GetRows;
   end;
 
   TTasksViewTests = class(TTestCase)
@@ -34,17 +38,20 @@ type
     function DemoTask(const AName: string): TTyTask;
     function StartRun(AFactory: ITyProcessFactory;
       const ATask: TTyTask): TTyTaskRun;
+    function MakeRow(const ATask: TTyTask; ARun: TTyTaskRun;
+      AFound: Boolean; AOutcome: TTyTaskOutcome;
+      AExitCode: Integer): TTyTaskRow;
   published
-    procedure RenderOfNoRunsSaysSo;
+    procedure RenderOfNoTasksAddsNoRow;
     procedure RenderListsARunningRunByName;
     procedure RenderNamesAnExitedRun;
     procedure RenderNamesReadyAndDegradedRuns;
     procedure RenderBracketsEveryUpdate;
     procedure RowsAreReadableWithoutASurface;
     procedure RenderNamesOriginAndGroupInRow;
-    procedure RenderNamesTrustedForUserTask;
-    procedure RenderNamesUntrustedForSharedTask;
-    procedure RenderNamesExplicitTrustedWhenFlagSet;
+    procedure RenderNamesUserOriginForUserTask;
+    procedure RenderNamesWorkspaceOriginForSharedTask;
+    procedure RenderLeavesTheColumnsAloneWhateverTheTrust;
     procedure RenderNamesBareOriginWhenGroupEmpty;
     procedure RenderKeepsExitTextWithOriginAndGroup;
     procedure RenderNamesLastExitForExitedRun;
@@ -52,10 +59,10 @@ type
     procedure RenderNamesNoLastResultWhenHistoryAbsent;
     procedure RenderNamesLastCancelledWhenHistoryCancelled;
     procedure RenderNamesLastRefusedWhenHistoryRefused;
-    procedure RenderNamesActiveCountForMixedRuns;
-    procedure RenderNamesZeroActiveWhenAllIdle;
-    procedure RenderNamesDeclaredDepsInRow;
-    procedure RenderNamesNoDependenciesWhenNoneDeclared;
+    procedure EachTaskIsARowWithItsState;
+    procedure StateChoosesTheIcon;
+    procedure TaskNameForRowNamesTheTaskOfEachRow;
+    procedure RenderKeepsTheDeclaredRowOrder;
     procedure RenderHistoryOfNoEntriesSaysSo;
     procedure RenderHistoryNamesRecordedCount;
     procedure RenderHistoryRowsNameStructurePlusResult;
@@ -220,33 +227,41 @@ implementation
 constructor TFakeTasksSurface.Create;
 begin
   inherited Create;
+  FDetails := TRecordingTreeSurface.Create;
+  FDetailsRef := FDetails;
+  FList := TRecordingListSurface.Create;
+  FListRef := FList;
   FRows := TStringList.Create;
 end;
 
 destructor TFakeTasksSurface.Destroy;
 begin
   FRows.Free;
+  FListRef := nil;
+  FDetailsRef := nil;
   inherited Destroy;
 end;
 
-procedure TFakeTasksSurface.AppendRow(const AText: string);
+function TFakeTasksSurface.DetailsSurface: ITyTreeSurface;
 begin
-  FRows.Add(AText);
+  Result := FDetailsRef;
 end;
 
-procedure TFakeTasksSurface.BeginUpdate;
+function TFakeTasksSurface.ListSurface: ITyListSurface;
 begin
-  Inc(FBeginCount);
+  Result := FListRef;
 end;
 
-procedure TFakeTasksSurface.Clear;
+function TFakeTasksSurface.GetRows: TStringList;
+var
+  Texts: TStringArray;
+  Index: Integer;
 begin
+  Texts := RenderedTexts(FDetails);
   FRows.Clear;
-end;
-
-procedure TFakeTasksSurface.EndUpdate;
-begin
-  Inc(FEndCount);
+  for Index := 0 to High(Texts) do
+    FRows.Add(Texts[Index]);
+  Result := FRows;
 end;
 
 function TTasksViewTests.DemoTask(const AName: string): TTyTask;
@@ -271,23 +286,36 @@ begin
   end;
 end;
 
-procedure TTasksViewTests.RenderOfNoRunsSaysSo;
+function TTasksViewTests.MakeRow(const ATask: TTyTask; ARun: TTyTaskRun;
+  AFound: Boolean; AOutcome: TTyTaskOutcome; AExitCode: Integer): TTyTaskRow;
+begin
+  Result := Default(TTyTaskRow);
+  Result.Task := ATask;
+  Result.Run := ARun;
+  Result.Trusted := True;
+  Result.LastFound := AFound;
+  Result.Last.TaskName := ATask.Name;
+  Result.Last.Outcome := AOutcome;
+  Result.Last.ExitCode := AExitCode;
+end;
+
+procedure TTasksViewTests.RenderOfNoTasksAddsNoRow;
 var
-  NoRuns: array of TTyTaskRun;
+  NoRows: array of TTyTaskRow;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
-  SetLength(NoRuns, 0);
+  SetLength(NoRows, 0);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    View.Render(NoRuns);
-    AssertEquals('exactly one row explains the empty state', 1,
-      Surface.Rows.Count);
-    AssertEquals('the empty state names itself', TasksHeadingEmpty,
-      Surface.Rows[0]);
+    View.RenderTasks(NoRows);
+    AssertEquals('no declared task means no list row', 0,
+      Surface.List.Count);
+    AssertEquals('the empty list leaves the details alone', 0,
+      Surface.Details.Count);
   finally
     View.Free;
   end;
@@ -297,10 +325,9 @@ procedure TTasksViewTests.RenderListsARunningRunByName;
 var
   Factory: TFakeProcessFactory;
   FactoryRef: ITyProcessFactory;
-  TaskRun: TTyTaskRun;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
+  TaskRun: TTyTaskRun;
   View: TTyTasksView;
 begin
   Factory := TFakeProcessFactory.Create;
@@ -308,18 +335,15 @@ begin
   TaskRun := StartRun(FactoryRef, DemoTask('demo'));
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     AssertTrue('the fake run is running', TaskRun.Running);
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    View.Render(Runs);
-    AssertEquals('the heading counts the runs',
-      Format(TasksHeadingFormat, [1, 1]), Surface.Rows[0]);
-    AssertTrue('the running run is listed by name',
-      Pos('demo', Surface.Rows[1]) > 0);
-    AssertTrue('the running state is shown',
-      Pos(TasksStateRunning, Surface.Rows[1]) > 0);
+    View.RenderTasks([MakeRow(TaskRun.Task, TaskRun, False, ttoCompleted, 0)]);
+    AssertEquals('one row per declared task', 1, Surface.List.Count);
+    AssertEquals('the running run is listed by name', 'demo',
+      Surface.List.TextOf(0, 0));
+    AssertEquals('the running state is shown', TasksStateRunning,
+      Surface.List.TextOf(0, 1));
   finally
     View.Free;
     TaskRun.Free;
@@ -332,10 +356,9 @@ procedure TTasksViewTests.RenderNamesAnExitedRun;
 var
   Factory: TFakeProcessFactory;
   FactoryRef: ITyProcessFactory;
-  TaskRun: TTyTaskRun;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
+  TaskRun: TTyTaskRun;
   View: TTyTasksView;
 begin
   Factory := TFakeProcessFactory.Create;
@@ -343,18 +366,16 @@ begin
   TaskRun := StartRun(FactoryRef, DemoTask('demo'));
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Factory.LastRunner.QueueExit(0);
     TaskRun.Poll;
     AssertTrue('the exit is observed', TaskRun.ExitObserved);
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    View.Render(Runs);
-    AssertTrue('the exited run keeps its name',
-      Pos('demo', Surface.Rows[1]) > 0);
-    AssertTrue('the exit code is shown',
-      Pos(Format(TasksExitFormat, [0]), Surface.Rows[1]) > 0);
+    View.RenderTasks([MakeRow(TaskRun.Task, TaskRun, False, ttoCompleted, 0)]);
+    AssertEquals('the exited run keeps its name', 'demo',
+      Surface.List.TextOf(0, 0));
+    AssertEquals('the exit code is shown', Format(TasksExitFormat, [0]),
+      Surface.List.TextOf(0, 1));
   finally
     View.Free;
     TaskRun.Free;
@@ -369,9 +390,8 @@ var
   DegradedFactoryRef, ReadyFactoryRef, WatchingFactoryRef: ITyProcessFactory;
   DegradedRun, ReadyRun, WatchingRun: TTyTaskRun;
   ReadyTask, RuledTask, WatchingTask: TTyTask;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   ReadyFactory := TFakeProcessFactory.Create;
@@ -391,7 +411,7 @@ begin
   DegradedRun := StartRun(DegradedFactoryRef, RuledTask);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     ReadyFactory.LastRunner.QueueChunk('server:8080: listening on' + #10);
     ReadyFactory.LastRunner.QueueChunk('' + #10);
@@ -399,21 +419,17 @@ begin
     AssertEquals('the ready line plus blank promote the run', Ord(rsReady),
       Ord(ReadyRun.Readiness));
     DegradedRun.SignalDegraded('port busy');
-    SetLength(Runs, 3);
-    Runs[0] := ReadyRun;
-    Runs[1] := WatchingRun;
-    Runs[2] := DegradedRun;
-    View.Render(Runs);
-    AssertTrue('the ready run names its readiness',
-      Pos('ready', Surface.Rows[1]) > 0);
-    AssertTrue('the ready run stays a running run',
-      Pos(TasksStateRunning, Surface.Rows[1]) > 0);
-    AssertTrue('the watching run keeps the legacy text',
-      Pos(TasksStateRunning, Surface.Rows[2]) > 0);
-    AssertEquals('the watching run names no readiness', 0,
-      Pos('ready', Surface.Rows[2]) + Pos('degraded', Surface.Rows[2]));
-    AssertTrue('the degraded run names its state',
-      Pos('degraded', Surface.Rows[3]) > 0);
+    View.RenderTasks([
+      MakeRow(ReadyTask, ReadyRun, False, ttoCompleted, 0),
+      MakeRow(WatchingTask, WatchingRun, False, ttoCompleted, 0),
+      MakeRow(RuledTask, DegradedRun, False, ttoCompleted, 0)]);
+    AssertEquals('the ready run names its readiness',
+      TasksStateRunning + ' ' + TasksStateReady, Surface.List.TextOf(0, 1));
+    AssertEquals('the watching run keeps the legacy text', TasksStateRunning,
+      Surface.List.TextOf(1, 1));
+    AssertEquals('the degraded run names its state',
+      TasksStateRunning + ' ' + TasksStateDegraded,
+      Surface.List.TextOf(2, 1));
   finally
     View.Free;
     DegradedRun.Free;
@@ -430,20 +446,26 @@ end;
 
 procedure TTasksViewTests.RenderBracketsEveryUpdate;
 var
-  NoRuns: array of TTyTaskRun;
+  NoRows: array of TTyTaskRow;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
-  SetLength(NoRuns, 0);
+  SetLength(NoRows, 0);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    View.Render(NoRuns);
-    View.Render(NoRuns);
-    AssertEquals('every render begins an update', 2, Surface.BeginCount);
-    AssertEquals('every render ends its update', 2, Surface.EndCount);
+    View.RenderTasks(NoRows);
+    View.RenderTasks(NoRows);
+    View.RenderTrust(DemoTask('demo'), True);
+    View.RenderTrust(DemoTask('demo'), True);
+    AssertEquals('every details render begins an update', 2,
+      Surface.Details.UpdateCount);
+    AssertEquals('every details render ends its update', 0,
+      Surface.Details.UpdateDepth);
+    AssertEquals('every list render ends its update', 0,
+      Surface.List.UpdateDepth);
   finally
     View.Free;
   end;
@@ -451,32 +473,20 @@ end;
 
 procedure TTasksViewTests.RowsAreReadableWithoutASurface;
 var
-  Factory: TFakeProcessFactory;
-  FactoryRef: ITyProcessFactory;
-  TaskRun: TTyTaskRun;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
-  Factory := TFakeProcessFactory.Create;
-  FactoryRef := Factory;
-  TaskRun := StartRun(FactoryRef, DemoTask('demo'));
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    View.Render(Runs);
+    View.RenderDefinition(DemoTask('demo'));
     AssertEquals('the view keeps what it rendered', Surface.Rows.Count,
       View.RowCount);
     AssertEquals('row zero matches the surface', Surface.Rows[0], View[0]);
   finally
     View.Free;
-    TaskRun.Free;
-    FactoryRef := nil;
-    Factory := nil;
   end;
 end;
 
@@ -484,11 +494,10 @@ procedure TTasksViewTests.RenderNamesOriginAndGroupInRow;
 var
   Factory: TFakeProcessFactory;
   FactoryRef: ITyProcessFactory;
+  Surface: TFakeTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   TaskRun: TTyTaskRun;
-  Runs: array of TTyTaskRun;
-  Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
   View: TTyTasksView;
 begin
   Factory := TFakeProcessFactory.Create;
@@ -499,17 +508,14 @@ begin
   TaskRun := StartRun(FactoryRef, Task);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    View.Render(Runs);
-    AssertTrue('the row names the origin and group',
-      Pos('[imported/build]', Surface.Rows[1]) > 0);
-    AssertTrue('the row keeps the name',
-      Pos('demo', Surface.Rows[1]) > 0);
-    AssertTrue('the row keeps the state',
-      Pos(TasksStateRunning, Surface.Rows[1]) > 0);
+    View.RenderTasks([MakeRow(Task, TaskRun, False, ttoCompleted, 0)]);
+    AssertEquals('the row names the origin and group', 'imported/build',
+      Surface.List.TextOf(0, 3));
+    AssertEquals('the row keeps the name', 'demo', Surface.List.TextOf(0, 0));
+    AssertEquals('the row keeps the state', TasksStateRunning,
+      Surface.List.TextOf(0, 1));
   finally
     View.Free;
     TaskRun.Free;
@@ -520,36 +526,22 @@ end;
 
 procedure TTasksViewTests.RenderNamesBareOriginWhenGroupEmpty;
 var
-  Factory: TFakeProcessFactory;
-  FactoryRef: ITyProcessFactory;
-  Task: TTyTask;
-  TaskRun: TTyTaskRun;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
+  Task: TTyTask;
   View: TTyTasksView;
 begin
-  Factory := TFakeProcessFactory.Create;
-  FactoryRef := Factory;
   Task := DemoTask('demo');
   Task.Origin := ttoWorkspace;
-  TaskRun := StartRun(FactoryRef, Task);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    View.Render(Runs);
-    AssertTrue('the row names the bare origin',
-      Pos('[workspace]', Surface.Rows[1]) > 0);
-    AssertEquals('an empty group adds no slash', 0,
-      Pos('workspace/', Surface.Rows[1]));
+    View.RenderTasks([MakeRow(Task, nil, False, ttoCompleted, 0)]);
+    AssertEquals('the row names the bare origin', 'workspace',
+      Surface.List.TextOf(0, 3));
   finally
     View.Free;
-    TaskRun.Free;
-    FactoryRef := nil;
-    Factory := nil;
   end;
 end;
 
@@ -557,11 +549,10 @@ procedure TTasksViewTests.RenderKeepsExitTextWithOriginAndGroup;
 var
   Factory: TFakeProcessFactory;
   FactoryRef: ITyProcessFactory;
+  Surface: TFakeTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   TaskRun: TTyTaskRun;
-  Runs: array of TTyTaskRun;
-  Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
   View: TTyTasksView;
 begin
   Factory := TFakeProcessFactory.Create;
@@ -572,18 +563,16 @@ begin
   TaskRun := StartRun(FactoryRef, Task);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Factory.LastRunner.QueueExit(0);
     TaskRun.Poll;
     AssertTrue('the exit is observed', TaskRun.ExitObserved);
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    View.Render(Runs);
-    AssertTrue('the exited row keeps the exit code',
-      Pos(Format(TasksExitFormat, [0]), Surface.Rows[1]) > 0);
-    AssertTrue('the exited row names the origin and group',
-      Pos('[extension/test]', Surface.Rows[1]) > 0);
+    View.RenderTasks([MakeRow(Task, TaskRun, False, ttoCompleted, 0)]);
+    AssertEquals('the exited row keeps the exit code',
+      Format(TasksExitFormat, [0]), Surface.List.TextOf(0, 1));
+    AssertEquals('the exited row names the origin and group',
+      'extension/test', Surface.List.TextOf(0, 3));
   finally
     View.Free;
     TaskRun.Free;
@@ -592,114 +581,81 @@ begin
   end;
 end;
 
-procedure TTasksViewTests.RenderNamesTrustedForUserTask;
+procedure TTasksViewTests.RenderNamesUserOriginForUserTask;
 var
-  Factory: TFakeProcessFactory;
-  FactoryRef: ITyProcessFactory;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
-  TaskRun: TTyTaskRun;
+  SurfaceRef: IInterface;
+  Task: TTyTask;
   View: TTyTasksView;
 begin
-  Factory := TFakeProcessFactory.Create;
-  FactoryRef := Factory;
-  TaskRun := StartRun(FactoryRef, DemoTask('demo'));
+  Task := DemoTask('demo');
+  Task.Origin := ttoUser;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    View.Render(Runs);
-    AssertTrue('the user row names trusted',
-      Pos('(trusted)', Surface.Rows[1]) > 0);
-    AssertTrue('the user row keeps the name',
-      Pos('demo', Surface.Rows[1]) > 0);
-    AssertTrue('the user row keeps the state',
-      Pos(TasksStateRunning, Surface.Rows[1]) > 0);
+    View.RenderTasks([MakeRow(Task, nil, False, ttoCompleted, 0)]);
+    AssertEquals('the user row names its origin', 'user',
+      Surface.List.TextOf(0, 3));
+    AssertEquals('the user row keeps the name', 'demo',
+      Surface.List.TextOf(0, 0));
+    AssertEquals('the user row keeps the state', TasksStateIdle,
+      Surface.List.TextOf(0, 1));
   finally
     View.Free;
-    TaskRun.Free;
-    FactoryRef := nil;
-    Factory := nil;
   end;
 end;
 
-procedure TTasksViewTests.RenderNamesUntrustedForSharedTask;
+procedure TTasksViewTests.RenderNamesWorkspaceOriginForSharedTask;
 var
-  Factory: TFakeProcessFactory;
-  FactoryRef: ITyProcessFactory;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
-  TaskRun: TTyTaskRun;
   View: TTyTasksView;
 begin
-  Factory := TFakeProcessFactory.Create;
-  FactoryRef := Factory;
   Task := DemoTask('demo');
   Task.Origin := ttoWorkspace;
-  TaskRun := StartRun(FactoryRef, Task);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    View.Render(Runs);
-    AssertTrue('the shared row names untrusted',
-      Pos('(untrusted)', Surface.Rows[1]) > 0);
-    AssertTrue('the shared row keeps the origin',
-      Pos('[workspace]', Surface.Rows[1]) > 0);
-    AssertTrue('the shared row keeps the state',
-      Pos(TasksStateRunning, Surface.Rows[1]) > 0);
+    View.RenderTasks([MakeRow(Task, nil, False, ttoCompleted, 0)]);
+    AssertEquals('the shared row keeps the origin', 'workspace',
+      Surface.List.TextOf(0, 3));
+    AssertEquals('the shared row keeps the state', TasksStateIdle,
+      Surface.List.TextOf(0, 1));
   finally
     View.Free;
-    TaskRun.Free;
-    FactoryRef := nil;
-    Factory := nil;
   end;
 end;
 
-procedure TTasksViewTests.RenderNamesExplicitTrustedWhenFlagSet;
+procedure TTasksViewTests.RenderLeavesTheColumnsAloneWhateverTheTrust;
 var
-  Factory: TFakeProcessFactory;
-  FactoryRef: ITyProcessFactory;
-  Runs: array of TTyTaskRun;
+  Column: Integer;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
-  TaskRun: TTyTaskRun;
-  Trusted: array of Boolean;
+  Trusted, Untrusted: TTyTaskRow;
   View: TTyTasksView;
 begin
-  Factory := TFakeProcessFactory.Create;
-  FactoryRef := Factory;
   Task := DemoTask('demo');
   Task.Origin := ttoWorkspace;
-  TaskRun := StartRun(FactoryRef, Task);
+  Trusted := MakeRow(Task, nil, False, ttoCompleted, 0);
+  Untrusted := Trusted;
+  Untrusted.Trusted := False;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    SetLength(Trusted, 1);
-    Trusted[0] := True;
-    View.Render(Runs, Trusted);
-    AssertTrue('the allowed shared row names trusted',
-      Pos('(trusted)', Surface.Rows[1]) > 0);
-    AssertTrue('the allowed row keeps the origin',
-      Pos('[workspace]', Surface.Rows[1]) > 0);
-    AssertTrue('the allowed row keeps the state',
-      Pos(TasksStateRunning, Surface.Rows[1]) > 0);
+    View.RenderTasks([Trusted, Untrusted]);
+    AssertEquals('both rows are listed', 2, Surface.List.Count);
+    for Column := 0 to 3 do
+      AssertEquals('column ' + IntToStr(Column) + ' ignores the trust',
+        Surface.List.TextOf(0, Column), Surface.List.TextOf(1, Column));
+    AssertEquals('the trust shows in no icon', Surface.List.IconOf(0),
+      Surface.List.IconOf(1));
   finally
     View.Free;
-    TaskRun.Free;
-    FactoryRef := nil;
-    Factory := nil;
   end;
 end;
 
@@ -707,13 +663,9 @@ procedure TTasksViewTests.RenderNamesLastExitForExitedRun;
 var
   Factory: TFakeProcessFactory;
   FactoryRef: ITyProcessFactory;
-  Found: array of Boolean;
-  Last: array of TTyTaskHistoryEntry;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   TaskRun: TTyTaskRun;
-  Trusted: array of Boolean;
   View: TTyTasksView;
 begin
   Factory := TFakeProcessFactory.Create;
@@ -721,31 +673,18 @@ begin
   TaskRun := StartRun(FactoryRef, DemoTask('demo'));
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Factory.LastRunner.QueueExit(0);
     TaskRun.Poll;
     AssertTrue('the exit is observed', TaskRun.ExitObserved);
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    SetLength(Trusted, 1);
-    Trusted[0] := True;
-    SetLength(Found, 1);
-    Found[0] := True;
-    SetLength(Last, 1);
-    Last[0] := Default(TTyTaskHistoryEntry);
-    Last[0].TaskName := 'demo';
-    Last[0].ExitCode := 0;
-    Last[0].Outcome := ttoCompleted;
-    View.Render(Runs, Trusted, Found, Last);
-    AssertTrue('the exited row names its last exit',
-      Pos('last exit 0', Surface.Rows[1]) > 0);
-    AssertTrue('the last-result row keeps the name',
-      Pos('demo', Surface.Rows[1]) > 0);
-    AssertTrue('the last-result row keeps the trust',
-      Pos('(trusted)', Surface.Rows[1]) > 0);
-    AssertTrue('the last-result row keeps the state',
-      Pos(Format(TasksExitFormat, [0]), Surface.Rows[1]) > 0);
+    View.RenderTasks([MakeRow(TaskRun.Task, TaskRun, True, ttoCompleted, 0)]);
+    AssertEquals('the exited row names its last exit', 'last exit 0',
+      Surface.List.TextOf(0, 2));
+    AssertEquals('the last-result row keeps the name', 'demo',
+      Surface.List.TextOf(0, 0));
+    AssertEquals('the last-result row keeps the state',
+      Format(TasksExitFormat, [0]), Surface.List.TextOf(0, 1));
   finally
     View.Free;
     TaskRun.Free;
@@ -758,13 +697,9 @@ procedure TTasksViewTests.RenderNamesLastExitBesideRunningState;
 var
   Factory: TFakeProcessFactory;
   FactoryRef: ITyProcessFactory;
-  Found: array of Boolean;
-  Last: array of TTyTaskHistoryEntry;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   TaskRun: TTyTaskRun;
-  Trusted: array of Boolean;
   View: TTyTasksView;
 begin
   Factory := TFakeProcessFactory.Create;
@@ -772,26 +707,13 @@ begin
   TaskRun := StartRun(FactoryRef, DemoTask('demo'));
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    SetLength(Trusted, 1);
-    Trusted[0] := True;
-    SetLength(Found, 1);
-    Found[0] := True;
-    SetLength(Last, 1);
-    Last[0] := Default(TTyTaskHistoryEntry);
-    Last[0].TaskName := 'demo';
-    Last[0].ExitCode := 1;
-    Last[0].Outcome := ttoFailed;
-    View.Render(Runs, Trusted, Found, Last);
-    AssertTrue('the running row names its last exit',
-      Pos('last exit 1', Surface.Rows[1]) > 0);
-    AssertTrue('the running row keeps the running state',
-      Pos(TasksStateRunning, Surface.Rows[1]) > 0);
-    AssertTrue('the running row keeps the trust',
-      Pos('(trusted)', Surface.Rows[1]) > 0);
+    View.RenderTasks([MakeRow(TaskRun.Task, TaskRun, True, ttoFailed, 1)]);
+    AssertEquals('the running row names its last exit', 'last exit 1',
+      Surface.List.TextOf(0, 2));
+    AssertEquals('the running row keeps the running state',
+      TasksStateRunning, Surface.List.TextOf(0, 1));
   finally
     View.Free;
     TaskRun.Free;
@@ -804,13 +726,9 @@ procedure TTasksViewTests.RenderNamesNoLastResultWhenHistoryAbsent;
 var
   Factory: TFakeProcessFactory;
   FactoryRef: ITyProcessFactory;
-  Found: array of Boolean;
-  Last: array of TTyTaskHistoryEntry;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   TaskRun: TTyTaskRun;
-  Trusted: array of Boolean;
   View: TTyTasksView;
 begin
   Factory := TFakeProcessFactory.Create;
@@ -818,23 +736,14 @@ begin
   TaskRun := StartRun(FactoryRef, DemoTask('demo'));
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    SetLength(Trusted, 1);
-    Trusted[0] := True;
-    SetLength(Found, 1);
-    Found[0] := False;
-    SetLength(Last, 1);
-    Last[0] := Default(TTyTaskHistoryEntry);
-    View.Render(Runs, Trusted, Found, Last);
-    AssertTrue('the row without history names no last result',
-      Pos('no last result', Surface.Rows[1]) > 0);
-    AssertTrue('the row keeps the name',
-      Pos('demo', Surface.Rows[1]) > 0);
-    AssertTrue('the row keeps the running state',
-      Pos(TasksStateRunning, Surface.Rows[1]) > 0);
+    View.RenderTasks([MakeRow(TaskRun.Task, TaskRun, False, ttoCompleted, 0)]);
+    AssertEquals('the row without history names no last result',
+      TasksLastNone, Surface.List.TextOf(0, 2));
+    AssertEquals('the row keeps the name', 'demo', Surface.List.TextOf(0, 0));
+    AssertEquals('the row keeps the running state', TasksStateRunning,
+      Surface.List.TextOf(0, 1));
   finally
     View.Free;
     TaskRun.Free;
@@ -847,13 +756,9 @@ procedure TTasksViewTests.RenderNamesLastCancelledWhenHistoryCancelled;
 var
   Factory: TFakeProcessFactory;
   FactoryRef: ITyProcessFactory;
-  Found: array of Boolean;
-  Last: array of TTyTaskHistoryEntry;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   TaskRun: TTyTaskRun;
-  Trusted: array of Boolean;
   View: TTyTasksView;
 begin
   Factory := TFakeProcessFactory.Create;
@@ -861,24 +766,13 @@ begin
   TaskRun := StartRun(FactoryRef, DemoTask('demo'));
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    SetLength(Trusted, 1);
-    Trusted[0] := True;
-    SetLength(Found, 1);
-    Found[0] := True;
-    SetLength(Last, 1);
-    Last[0] := Default(TTyTaskHistoryEntry);
-    Last[0].TaskName := 'demo';
-    Last[0].ExitCode := -1;
-    Last[0].Outcome := ttoCancelled;
-    View.Render(Runs, Trusted, Found, Last);
-    AssertTrue('the cancelled row names its last result',
-      Pos('last cancelled', Surface.Rows[1]) > 0);
-    AssertTrue('the cancelled row keeps the running state',
-      Pos(TasksStateRunning, Surface.Rows[1]) > 0);
+    View.RenderTasks([MakeRow(TaskRun.Task, TaskRun, True, ttoCancelled, -1)]);
+    AssertEquals('the cancelled row names its last result',
+      TasksLastCancelled, Surface.List.TextOf(0, 2));
+    AssertEquals('the cancelled row keeps the running state',
+      TasksStateRunning, Surface.List.TextOf(0, 1));
   finally
     View.Free;
     TaskRun.Free;
@@ -891,13 +785,9 @@ procedure TTasksViewTests.RenderNamesLastRefusedWhenHistoryRefused;
 var
   Factory: TFakeProcessFactory;
   FactoryRef: ITyProcessFactory;
-  Found: array of Boolean;
-  Last: array of TTyTaskHistoryEntry;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   TaskRun: TTyTaskRun;
-  Trusted: array of Boolean;
   View: TTyTasksView;
 begin
   Factory := TFakeProcessFactory.Create;
@@ -905,24 +795,13 @@ begin
   TaskRun := StartRun(FactoryRef, DemoTask('demo'));
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    SetLength(Trusted, 1);
-    Trusted[0] := True;
-    SetLength(Found, 1);
-    Found[0] := True;
-    SetLength(Last, 1);
-    Last[0] := Default(TTyTaskHistoryEntry);
-    Last[0].TaskName := 'demo';
-    Last[0].ExitCode := -1;
-    Last[0].Outcome := ttoRefused;
-    View.Render(Runs, Trusted, Found, Last);
-    AssertTrue('the refused row names its last result',
-      Pos('last refused', Surface.Rows[1]) > 0);
-    AssertTrue('the refused row keeps the running state',
-      Pos(TasksStateRunning, Surface.Rows[1]) > 0);
+    View.RenderTasks([MakeRow(TaskRun.Task, TaskRun, True, ttoRefused, -1)]);
+    AssertEquals('the refused row names its last result', TasksLastRefused,
+      Surface.List.TextOf(0, 2));
+    AssertEquals('the refused row keeps the running state',
+      TasksStateRunning, Surface.List.TextOf(0, 1));
   finally
     View.Free;
     TaskRun.Free;
@@ -931,162 +810,190 @@ begin
   end;
 end;
 
-procedure TTasksViewTests.RenderNamesActiveCountForMixedRuns;
+procedure TTasksViewTests.EachTaskIsARowWithItsState;
 var
-  IdleFactory, FirstFactory, SecondFactory: TFakeProcessFactory;
-  IdleFactoryRef, FirstFactoryRef, SecondFactoryRef: ITyProcessFactory;
-  IdleRun, FirstRun, SecondRun: TTyTaskRun;
-  Runs: array of TTyTaskRun;
+  IdleFactory, RunningFactory: TFakeProcessFactory;
+  IdleFactoryRef, RunningFactoryRef: ITyProcessFactory;
+  IdleRun, RunningRun: TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
-  FirstFactory := TFakeProcessFactory.Create;
-  FirstFactoryRef := FirstFactory;
-  SecondFactory := TFakeProcessFactory.Create;
-  SecondFactoryRef := SecondFactory;
   IdleFactory := TFakeProcessFactory.Create;
   IdleFactoryRef := IdleFactory;
-  FirstRun := StartRun(FirstFactoryRef, DemoTask('first'));
-  SecondRun := StartRun(SecondFactoryRef, DemoTask('second'));
-  IdleRun := StartRun(IdleFactoryRef, DemoTask('idle'));
+  RunningFactory := TFakeProcessFactory.Create;
+  RunningFactoryRef := RunningFactory;
+  IdleRun := StartRun(IdleFactoryRef, DemoTask('finished'));
+  RunningRun := StartRun(RunningFactoryRef, DemoTask('busy'));
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     IdleFactory.LastRunner.QueueExit(0);
     IdleRun.Poll;
-    AssertTrue('the idle run stopped running', not IdleRun.Running);
-    SetLength(Runs, 3);
-    Runs[0] := FirstRun;
-    Runs[1] := SecondRun;
-    Runs[2] := IdleRun;
-    View.Render(Runs);
-    AssertTrue('the heading names the active count',
-      Pos('(2 active)', Surface.Rows[0]) > 0);
-    AssertTrue('the heading keeps the total count',
-      Pos('3 runs', Surface.Rows[0]) > 0);
-    AssertTrue('the idle row keeps its state',
-      Pos(Format(TasksExitFormat, [0]), Surface.Rows[3]) > 0);
+    AssertTrue('the finished run stopped running', not IdleRun.Running);
+    View.RenderTasks([
+      MakeRow(IdleRun.Task, IdleRun, False, ttoCompleted, 0),
+      MakeRow(RunningRun.Task, RunningRun, False, ttoCompleted, 0),
+      MakeRow(DemoTask('never-run'), nil, False, ttoCompleted, 0)]);
+    AssertEquals('one row per declared task', 3, Surface.List.Count);
+    AssertEquals('the finished task is listed first', 'finished',
+      Surface.List.TextOf(0, 0));
+    AssertEquals('the finished task shows its exit',
+      Format(TasksExitFormat, [0]), Surface.List.TextOf(0, 1));
+    AssertEquals('the busy task is listed second', 'busy',
+      Surface.List.TextOf(1, 0));
+    AssertEquals('the busy task shows it runs', TasksStateRunning,
+      Surface.List.TextOf(1, 1));
+    AssertEquals('a task that never ran is still listed', 'never-run',
+      Surface.List.TextOf(2, 0));
+    AssertEquals('a task that never ran shows idle', TasksStateIdle,
+      Surface.List.TextOf(2, 1));
   finally
     View.Free;
+    RunningRun.Free;
     IdleRun.Free;
-    SecondRun.Free;
-    FirstRun.Free;
+    RunningFactoryRef := nil;
+    RunningFactory := nil;
     IdleFactoryRef := nil;
     IdleFactory := nil;
-    SecondFactoryRef := nil;
-    SecondFactory := nil;
-    FirstFactoryRef := nil;
-    FirstFactory := nil;
   end;
 end;
 
-procedure TTasksViewTests.RenderNamesZeroActiveWhenAllIdle;
+procedure TTasksViewTests.StateChoosesTheIcon;
 var
-  Factory: TFakeProcessFactory;
-  FactoryRef: ITyProcessFactory;
-  Runs: array of TTyTaskRun;
+  DegradedFactory, FailedFactory, OkFactory, ReadyFactory,
+    RunningFactory: TFakeProcessFactory;
+  DegradedFactoryRef, FailedFactoryRef, OkFactoryRef, ReadyFactoryRef,
+    RunningFactoryRef: ITyProcessFactory;
+  DegradedRun, FailedRun, OkRun, ReadyRun, RunningRun: TTyTaskRun;
+  Pattern: string;
+  ReadyTask, RuledTask: TTyTask;
+  Row: Integer;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
-  TaskRun: TTyTaskRun;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
-  Factory := TFakeProcessFactory.Create;
-  FactoryRef := Factory;
-  TaskRun := StartRun(FactoryRef, DemoTask('demo'));
+  Pattern := '([^:]+):(\d+):\s+(.*)';
+  RunningFactory := TFakeProcessFactory.Create;
+  RunningFactoryRef := RunningFactory;
+  ReadyFactory := TFakeProcessFactory.Create;
+  ReadyFactoryRef := ReadyFactory;
+  DegradedFactory := TFakeProcessFactory.Create;
+  DegradedFactoryRef := DegradedFactory;
+  OkFactory := TFakeProcessFactory.Create;
+  OkFactoryRef := OkFactory;
+  FailedFactory := TFakeProcessFactory.Create;
+  FailedFactoryRef := FailedFactory;
+  RunningRun := StartRun(RunningFactoryRef, DemoTask('running'));
+  ReadyTask := DemoTask('ready');
+  ReadyTask.Readiness.Pattern := Pattern;
+  ReadyRun := StartRun(ReadyFactoryRef, ReadyTask);
+  RuledTask := DemoTask('degraded');
+  RuledTask.Readiness.Pattern := Pattern;
+  RuledTask.Readiness.TimeoutMs := 60000;
+  DegradedRun := StartRun(DegradedFactoryRef, RuledTask);
+  OkRun := StartRun(OkFactoryRef, DemoTask('ok'));
+  FailedRun := StartRun(FailedFactoryRef, DemoTask('failed'));
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    Factory.LastRunner.QueueExit(0);
-    TaskRun.Poll;
-    AssertTrue('the run stopped running', not TaskRun.Running);
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    View.Render(Runs);
-    AssertTrue('the heading names zero active',
-      Pos('(0 active)', Surface.Rows[0]) > 0);
-    AssertTrue('the row keeps its exit text',
-      Pos(Format(TasksExitFormat, [0]), Surface.Rows[1]) > 0);
+    ReadyFactory.LastRunner.QueueChunk('server:8080: listening on' + #10);
+    ReadyFactory.LastRunner.QueueChunk('' + #10);
+    ReadyRun.Poll;
+    DegradedRun.SignalDegraded('port busy');
+    OkFactory.LastRunner.QueueExit(0);
+    OkRun.Poll;
+    FailedFactory.LastRunner.QueueExit(2);
+    FailedRun.Poll;
+    View.RenderTasks([
+      MakeRow(RunningRun.Task, RunningRun, False, ttoCompleted, 0),
+      MakeRow(ReadyTask, ReadyRun, False, ttoCompleted, 0),
+      MakeRow(RuledTask, DegradedRun, False, ttoCompleted, 0),
+      MakeRow(OkRun.Task, OkRun, False, ttoCompleted, 0),
+      MakeRow(FailedRun.Task, FailedRun, False, ttoFailed, 2),
+      MakeRow(DemoTask('idle'), nil, False, ttoCompleted, 0)]);
+    AssertEquals('running', 'loader', Surface.List.IconOf(0));
+    AssertEquals('ready', 'circle-check', Surface.List.IconOf(1));
+    AssertEquals('degraded', 'triangle-alert', Surface.List.IconOf(2));
+    AssertEquals('exit 0', 'check', Surface.List.IconOf(3));
+    AssertEquals('other exit', 'circle-x', Surface.List.IconOf(4));
+    AssertEquals('idle', 'circle', Surface.List.IconOf(5));
+    for Row := 0 to 5 do
+      AssertTrue('the icon is in the Lucide set: ' + Surface.List.IconOf(Row),
+        TyLucideCodepoint(Surface.List.IconOf(Row)) <> 0);
   finally
     View.Free;
-    TaskRun.Free;
-    FactoryRef := nil;
-    Factory := nil;
+    FailedRun.Free;
+    OkRun.Free;
+    DegradedRun.Free;
+    ReadyRun.Free;
+    RunningRun.Free;
+    FailedFactoryRef := nil;
+    FailedFactory := nil;
+    OkFactoryRef := nil;
+    OkFactory := nil;
+    DegradedFactoryRef := nil;
+    DegradedFactory := nil;
+    ReadyFactoryRef := nil;
+    ReadyFactory := nil;
+    RunningFactoryRef := nil;
+    RunningFactory := nil;
   end;
 end;
 
-procedure TTasksViewTests.RenderNamesDeclaredDepsInRow;
+procedure TTasksViewTests.TaskNameForRowNamesTheTaskOfEachRow;
 var
-  DepTask: TTyTask;
-  Factory: TFakeProcessFactory;
-  FactoryRef: ITyProcessFactory;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
-  TaskRun: TTyTaskRun;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
-  Factory := TFakeProcessFactory.Create;
-  FactoryRef := Factory;
-  DepTask := DemoTask('chained');
-  SetLength(DepTask.DependsOn, 2);
-  DepTask.DependsOn[0] := 'alpha';
-  DepTask.DependsOn[1] := 'beta';
-  TaskRun := StartRun(FactoryRef, DepTask);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    Factory.LastRunner.QueueExit(0);
-    TaskRun.Poll;
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    View.Render(Runs);
-    AssertTrue('the row names its declared dependencies',
-      Pos('depends on alpha, beta', Surface.Rows[1]) > 0);
-    AssertTrue('the row keeps its exit text',
-      Pos(Format(TasksExitFormat, [0]), Surface.Rows[1]) > 0);
+    View.RenderTasks([
+      MakeRow(DemoTask('alpha'), nil, False, ttoCompleted, 0),
+      MakeRow(DemoTask('beta'), nil, False, ttoCompleted, 0)]);
+    AssertEquals('the first row is alpha', 'alpha', View.TaskNameForRow(0));
+    AssertEquals('the second row is beta', 'beta', View.TaskNameForRow(1));
+    AssertEquals('no row names no task', '', View.TaskNameForRow(TyNoListRow));
+    AssertEquals('a row past the end names no task', '',
+      View.TaskNameForRow(2));
+    View.RenderTasks([MakeRow(DemoTask('gamma'), nil, False, ttoCompleted,
+      0)]);
+    AssertEquals('a new render replaces the names', 'gamma',
+      View.TaskNameForRow(0));
+    AssertEquals('and drops the old ones', '', View.TaskNameForRow(1));
   finally
     View.Free;
-    TaskRun.Free;
-    FactoryRef := nil;
-    Factory := nil;
   end;
 end;
 
-procedure TTasksViewTests.RenderNamesNoDependenciesWhenNoneDeclared;
+procedure TTasksViewTests.RenderKeepsTheDeclaredRowOrder;
 var
-  Factory: TFakeProcessFactory;
-  FactoryRef: ITyProcessFactory;
-  Runs: array of TTyTaskRun;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
-  TaskRun: TTyTaskRun;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
-  Factory := TFakeProcessFactory.Create;
-  FactoryRef := Factory;
-  TaskRun := StartRun(FactoryRef, DemoTask('solo'));
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
-    Factory.LastRunner.QueueExit(0);
-    TaskRun.Poll;
-    SetLength(Runs, 1);
-    Runs[0] := TaskRun;
-    View.Render(Runs);
-    AssertTrue('the row names the empty edge list',
-      Pos('no dependencies', Surface.Rows[1]) > 0);
-    AssertTrue('the row keeps its exit text',
-      Pos(Format(TasksExitFormat, [0]), Surface.Rows[1]) > 0);
+    View.RenderTasks([
+      MakeRow(DemoTask('zulu'), nil, False, ttoCompleted, 0),
+      MakeRow(DemoTask('alpha'), nil, False, ttoCompleted, 0),
+      MakeRow(DemoTask('mike'), nil, False, ttoCompleted, 0)]);
+    AssertEquals('the first declared task leads', 'zulu',
+      Surface.List.TextOf(0, 0));
+    AssertEquals('the second declared task follows', 'alpha',
+      Surface.List.TextOf(1, 0));
+    AssertEquals('the third declared task closes', 'mike',
+      Surface.List.TextOf(2, 0));
+    AssertTrue('every row is enabled', Surface.List.EnabledOf(1));
   finally
     View.Free;
-    TaskRun.Free;
-    FactoryRef := nil;
-    Factory := nil;
   end;
 end;
 
@@ -1094,13 +1001,13 @@ procedure TTasksViewTests.RenderHistoryOfNoEntriesSaysSo;
 var
   Entries: array of TTyTaskHistoryEntry;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   SetLength(Entries, 0);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderHistory(Entries);
     AssertEquals('exactly one row explains the empty history', 1,
@@ -1116,7 +1023,7 @@ procedure TTasksViewTests.RenderHistoryNamesRecordedCount;
 var
   Entries: array of TTyTaskHistoryEntry;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   SetLength(Entries, 2);
@@ -1129,7 +1036,7 @@ begin
   Entries[1].ExitCode := 3;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderHistory(Entries);
     AssertEquals('the heading counts the recorded entries',
@@ -1143,7 +1050,7 @@ procedure TTasksViewTests.RenderHistoryRowsNameStructurePlusResult;
 var
   Entries: array of TTyTaskHistoryEntry;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   SetLength(Entries, 4);
@@ -1170,7 +1077,7 @@ begin
   Entries[3].Outcome := ttoRefused;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderHistory(Entries);
     AssertEquals('one heading plus one row per entry', 5,
@@ -1194,13 +1101,13 @@ procedure TTasksViewTests.RenderOutputOfNoLinesSaysSo;
 var
   Lines: array of string;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   SetLength(Lines, 0);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderOutput('demo', Lines);
     AssertEquals('exactly one row explains the empty output', 1,
@@ -1216,7 +1123,7 @@ procedure TTasksViewTests.RenderOutputNamesTaskWithLineCount;
 var
   Lines: array of string;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   SetLength(Lines, 2);
@@ -1224,7 +1131,7 @@ begin
   Lines[1] := 'second line';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderOutput('demo', Lines);
     AssertEquals('the heading names the task with the line count',
@@ -1238,7 +1145,7 @@ procedure TTasksViewTests.RenderOutputRowsCarryOneLineEach;
 var
   Lines: array of string;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   SetLength(Lines, 2);
@@ -1246,7 +1153,7 @@ begin
   Lines[1] := 'second line';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderOutput('demo', Lines);
     AssertEquals('one heading plus one row per line', 3,
@@ -1263,14 +1170,14 @@ end;
 procedure TTasksViewTests.RenderTrustOfUserOriginNamesTrustedAuthority;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
   Task := DemoTask('demo');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTrust(Task, True);
     AssertEquals('one heading plus one authority row', 2,
@@ -1288,7 +1195,7 @@ end;
 procedure TTasksViewTests.RenderTrustOfAutoGrantNamesTrustedAuthority;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -1297,7 +1204,7 @@ begin
   Task.AutoRun := True;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTrust(Task, True);
     AssertEquals('one heading plus one authority row', 2,
@@ -1315,7 +1222,7 @@ end;
 procedure TTasksViewTests.RenderTrustOfAllowedSharedNamesTrustedAuthority;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -1323,7 +1230,7 @@ begin
   Task.Origin := ttoWorkspace;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTrust(Task, True);
     AssertEquals('one heading plus one authority row', 2,
@@ -1341,7 +1248,7 @@ end;
 procedure TTasksViewTests.RenderTrustOfPromptingSharedNamesUntrustedAuthority;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -1349,7 +1256,7 @@ begin
   Task.Origin := ttoWorkspace;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTrust(Task, False);
     AssertEquals('one heading plus one authority row', 2,
@@ -1385,7 +1292,7 @@ var
   Removed: Boolean;
   Root: string;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
   User: TTyTask;
@@ -1409,7 +1316,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     User := DemoTask('mine');
     Auto := DemoTask('auto');
@@ -1477,7 +1384,7 @@ procedure TTasksViewTests.RenderPreviewNamesTaskWithExecutable;
 var
   Preview: TTyTaskPreview;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Preview := Default(TTyTaskPreview);
@@ -1489,7 +1396,7 @@ begin
   Preview.HiddenSecrets := '';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderPreview(Preview);
     AssertEquals('one heading plus eight preview rows', 9,
@@ -1508,7 +1415,7 @@ procedure TTasksViewTests.RenderPreviewRowsCarryArgumentsDirectoryAndSecrets;
 var
   Preview: TTyTaskPreview;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Preview := Default(TTyTaskPreview);
@@ -1522,7 +1429,7 @@ begin
   Preview.HiddenSecrets := 'TOKEN';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderPreview(Preview);
     AssertEquals('one heading plus eight preview rows', 9,
@@ -1544,7 +1451,7 @@ procedure TTasksViewTests.RenderPreviewNamesNoSecretsWhenNothingHides;
 var
   Preview: TTyTaskPreview;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Preview := Default(TTyTaskPreview);
@@ -1556,7 +1463,7 @@ begin
   Preview.HiddenSecrets := '';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderPreview(Preview);
     AssertEquals('an empty argument list stays visible',
@@ -1584,7 +1491,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -1607,7 +1514,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('plan');
     Task.WorkingDirectory := 'C:\work';
@@ -1640,7 +1547,7 @@ procedure TTasksViewTests.RenderPreviewRowsNameEnvironmentAndTarget;
 var
   Preview: TTyTaskPreview;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Preview := Default(TTyTaskPreview);
@@ -1660,7 +1567,7 @@ begin
   Preview.Resolved.TargetId := 'local-test';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderPreview(Preview);
     AssertEquals('one heading plus eight preview rows', 9,
@@ -1680,7 +1587,7 @@ procedure TTasksViewTests.RenderPreviewNamesEmptyEnvironmentAndTarget;
 var
   Preview: TTyTaskPreview;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Preview := Default(TTyTaskPreview);
@@ -1692,7 +1599,7 @@ begin
   Preview.HiddenSecrets := '';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderPreview(Preview);
     AssertEquals('an empty environment list stays visible',
@@ -1720,7 +1627,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -1743,7 +1650,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('env-plan');
     Task.WorkingDirectory := 'C:\work';
@@ -1776,7 +1683,7 @@ procedure TTasksViewTests.RenderPreviewRowsNameProvenance;
 var
   Preview: TTyTaskPreview;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Preview := Default(TTyTaskPreview);
@@ -1791,7 +1698,7 @@ begin
     ', ${target}=' + VariableOriginName(tvoTarget);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderPreview(Preview);
     AssertEquals('one heading plus eight preview rows', 9,
@@ -1808,7 +1715,7 @@ procedure TTasksViewTests.RenderPreviewNamesNoProvenanceWhenNothingInterpolates;
 var
   Preview: TTyTaskPreview;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Preview := Default(TTyTaskPreview);
@@ -1821,7 +1728,7 @@ begin
   Preview.Provenance := '';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderPreview(Preview);
     AssertEquals('a literal preview names no provenance',
@@ -1847,7 +1754,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -1870,7 +1777,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('probe-plan');
     Task.Executable := '${workspaceFolder}\tool\run.exe';
@@ -1900,7 +1807,7 @@ procedure TTasksViewTests.RenderPreviewRowsNameResolvedValues;
 var
   Preview: TTyTaskPreview;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Preview := Default(TTyTaskPreview);
@@ -1924,7 +1831,7 @@ begin
   Preview.Resolved.Environment[1].Secret := False;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderPreview(Preview);
     AssertEquals('one heading plus eight preview rows', 9,
@@ -1943,7 +1850,7 @@ procedure TTasksViewTests.RenderPreviewValuesKeepSecretPositions;
 var
   Preview: TTyTaskPreview;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Preview := Default(TTyTaskPreview);
@@ -1966,7 +1873,7 @@ begin
   Preview.Resolved.Environment[1].Secret := True;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderPreview(Preview);
     AssertEquals('one heading plus eight preview rows', 9,
@@ -1987,7 +1894,7 @@ procedure TTasksViewTests.RenderPreviewValuesNameAllValuesWhenNoSecrets;
 var
   Preview: TTyTaskPreview;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Preview := Default(TTyTaskPreview);
@@ -2006,7 +1913,7 @@ begin
   Preview.Resolved.Environment[0].Secret := False;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderPreview(Preview);
     AssertEquals('one heading plus eight preview rows', 9,
@@ -2037,7 +1944,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -2060,7 +1967,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('values-plan');
     Task.WorkingDirectory := 'C:\work';
@@ -2092,7 +1999,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesExecutableTask;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2100,7 +2007,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2125,7 +2032,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesShellTask;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2135,7 +2042,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2153,7 +2060,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesCommandTask;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2162,7 +2069,7 @@ begin
   Task.Command := 'build.project';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2178,7 +2085,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoArgumentsWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2187,7 +2094,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('an argument-free task names none',
@@ -2212,7 +2119,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -2235,7 +2142,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared');
     Task.WorkingDirectory := 'C:\work';
@@ -2259,7 +2166,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesMatchersWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2274,7 +2181,7 @@ begin
   Task.Matchers[1].Pattern := 'FAILED';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2290,7 +2197,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoMatchersWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2299,7 +2206,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2326,7 +2233,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -2349,7 +2256,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-matchers');
     Task.WorkingDirectory := 'C:\work';
@@ -2378,7 +2285,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesReadinessWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2390,7 +2297,7 @@ begin
   Task.Readiness.TimeoutMs := 5000;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2407,7 +2314,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesReadinessWithoutTimeout;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2417,7 +2324,7 @@ begin
   Task.Readiness.Pattern := 'ready';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2434,7 +2341,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesReadinessTimeoutWithoutPattern;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2444,7 +2351,7 @@ begin
   Task.Readiness.TimeoutMs := 5000;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2461,7 +2368,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesReadinessPortWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2471,7 +2378,7 @@ begin
   Task.Readiness.Port := 48127;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2488,7 +2395,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoReadinessWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2497,7 +2404,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2524,7 +2431,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -2547,7 +2454,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-readiness');
     Task.WorkingDirectory := 'C:\work';
@@ -2574,7 +2481,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesInputsWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2587,7 +2494,7 @@ begin
   Task.Inputs[1].Name := 'mode';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2603,7 +2510,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesInputsWithoutLeakingDefaults;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2621,7 +2528,7 @@ begin
   Task.Inputs[0].Options[0] := 'MAGIC-OPTION-ZZZ';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2643,7 +2550,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesInputsWithMixedKinds;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2662,7 +2569,7 @@ begin
   Task.Inputs[3].Kind := tikMultipleChoice;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2678,7 +2585,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoInputsWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2687,7 +2594,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2714,7 +2621,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -2737,7 +2644,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-inputs');
     Task.WorkingDirectory := 'C:\work';
@@ -2765,7 +2672,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesTerminalWhenDemanded;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2776,7 +2683,7 @@ begin
   Task.RequiresPty := True;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2791,7 +2698,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesPipeWhenUndemanded;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2801,7 +2708,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2828,7 +2735,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -2851,7 +2758,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-terminal');
     Task.WorkingDirectory := 'C:\work';
@@ -2875,7 +2782,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesAutoRunWhenGranted;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2886,7 +2793,7 @@ begin
   Task.AutoRun := True;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2901,7 +2808,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoAutoRunWhenUngranted;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2912,7 +2819,7 @@ begin
   Task.AutoRun := False;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -2939,7 +2846,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -2962,7 +2869,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-autorun');
     Task.WorkingDirectory := 'C:\work';
@@ -2986,7 +2893,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesOnOpenWhenRequested;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -2997,7 +2904,7 @@ begin
   Task.OnOpen := True;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3012,7 +2919,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoOnOpenWhenUnrequested;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3023,7 +2930,7 @@ begin
   Task.OnOpen := False;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3050,7 +2957,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -3073,7 +2980,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-onopen');
     Task.WorkingDirectory := 'C:\work';
@@ -3097,7 +3004,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesOnSaveWhenRequested;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3108,7 +3015,7 @@ begin
   Task.OnSave := True;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3123,7 +3030,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoOnSaveWhenUnrequested;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3134,7 +3041,7 @@ begin
   Task.OnSave := False;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3161,7 +3068,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -3184,7 +3091,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-onsave');
     Task.WorkingDirectory := 'C:\work';
@@ -3208,7 +3115,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesOnSaveDebounceNoneWhenZero;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3219,7 +3126,7 @@ begin
   Task.OnSaveBehavior.DebounceMs := 0;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3234,7 +3141,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesOnSaveDebounceWhenTimed;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3245,7 +3152,7 @@ begin
   Task.OnSaveBehavior.DebounceMs := 500;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3261,7 +3168,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesOnSaveReentryVariants;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3271,7 +3178,7 @@ begin
   Task.WorkingDirectory := 'C:\work';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task.OnSaveBehavior.Reentry := torSkip;
     View.RenderDefinition(Task);
@@ -3293,7 +3200,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesOnSaveConcurrencyWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3304,7 +3211,7 @@ begin
   Task.OnSaveBehavior.MaxParallel := 3;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3320,7 +3227,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesOnSaveDurationNoneWhenZero;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3331,7 +3238,7 @@ begin
   Task.OnSaveBehavior.MaxDurationMs := 0;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3346,7 +3253,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesOnSaveDurationWhenTimed;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3357,7 +3264,7 @@ begin
   Task.OnSaveBehavior.MaxDurationMs := 2000;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3373,7 +3280,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesOnSaveCancelWhenSet;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3384,7 +3291,7 @@ begin
   Task.OnSaveBehavior.CancelRunning := True;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3399,7 +3306,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesOnSaveKeepWhenUnset;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3410,7 +3317,7 @@ begin
   Task.OnSaveBehavior.CancelRunning := False;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3437,7 +3344,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -3460,7 +3367,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-behavior');
     Task.WorkingDirectory := 'C:\work';
@@ -3499,7 +3406,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoEnvironmentWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3508,7 +3415,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3523,7 +3430,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesEnvironmentWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3538,7 +3445,7 @@ begin
   Task.Environment[1].Value := 'plain';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3554,7 +3461,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionEnvironmentWithoutLeakingValues;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3570,7 +3477,7 @@ begin
   Task.Environment[1].Secret := True;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3602,7 +3509,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -3625,7 +3532,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-environment');
     Task.WorkingDirectory := 'C:\work';
@@ -3657,7 +3564,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoTargetWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3666,7 +3573,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3681,7 +3588,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesTargetWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3692,7 +3599,7 @@ begin
   Task.TargetId := 'lab';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3708,7 +3615,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionTargetNamesUnknownIdVerbatim;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3719,7 +3626,7 @@ begin
   Task.TargetId := 'ghost-target';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3747,7 +3654,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -3770,7 +3677,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-target');
     Task.WorkingDirectory := 'C:\work';
@@ -3795,7 +3702,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoDependsWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3804,7 +3711,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3819,7 +3726,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesDependsWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3832,7 +3739,7 @@ begin
   Task.DependsOn[1] := 'lint';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3848,7 +3755,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionDependsPreservesDeclaredOrder;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3862,7 +3769,7 @@ begin
   Task.DependsOn[2] := 'middle';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3890,7 +3797,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -3913,7 +3820,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-depends');
     Task.WorkingDirectory := 'C:\work';
@@ -3940,7 +3847,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesProvenanceWhenBare;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3949,7 +3856,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3965,7 +3872,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesProvenanceWithGroupWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -3977,7 +3884,7 @@ begin
   Task.Group := 'team';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -3993,7 +3900,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionProvenancePreservesGroupVerbatim;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4005,7 +3912,7 @@ begin
   Task.Group := 'My-Team_01';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4033,7 +3940,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -4056,7 +3963,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-provenance');
     Task.WorkingDirectory := 'C:\work';
@@ -4082,7 +3989,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoDescriptionWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4091,7 +3998,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4106,7 +4013,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesDescriptionWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4117,7 +4024,7 @@ begin
   Task.Description := 'Rebuild the index before lunch.';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4146,7 +4053,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -4169,7 +4076,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-description');
     Task.WorkingDirectory := 'C:\work';
@@ -4195,7 +4102,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoContextWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4204,7 +4111,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4219,7 +4126,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesContextWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4230,7 +4137,7 @@ begin
   Task.ContextExpression := 'workspaceHasFolder';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4259,7 +4166,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -4282,7 +4189,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-context');
     Task.WorkingDirectory := 'C:\work';
@@ -4308,7 +4215,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesProcessTypeWhenExecutable;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4317,7 +4224,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4332,7 +4239,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesShellTypeWhenShellLine;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4341,7 +4248,7 @@ begin
   Task.ShellLine := 'echo hi';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4356,7 +4263,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesContributedTypeWhenCommand;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4365,7 +4272,7 @@ begin
   Task.Command := 'ghost-command';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4392,7 +4299,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -4415,7 +4322,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-type');
     Task.Executable := '';
@@ -4440,7 +4347,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoDependencyOrderWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4449,7 +4356,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4464,7 +4371,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesDependencyOrderWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4474,7 +4381,7 @@ begin
   Task.DependencyOrder := 'sequential';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4503,7 +4410,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -4526,7 +4433,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-order');
     Task.DependencyOrder := 'ghost-sequence';
@@ -4551,7 +4458,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoPresentationWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4560,7 +4467,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4575,7 +4482,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesPresentationWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4585,7 +4492,7 @@ begin
   Task.PresentationPolicy := 'reveal-never';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4614,7 +4521,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -4637,7 +4544,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-presentation');
     Task.PresentationPolicy := 'ghost-reveal';
@@ -4662,7 +4569,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoCancellationWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4671,7 +4578,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4686,7 +4593,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesCancellationWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4696,7 +4603,7 @@ begin
   Task.CancellationPolicy := 'terminate-tree';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4725,7 +4632,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -4748,7 +4655,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-cancellation');
     Task.CancellationPolicy := 'ghost-terminate';
@@ -4773,7 +4680,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoRestartWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4782,7 +4689,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4797,7 +4704,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesRestartWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4807,7 +4714,7 @@ begin
   Task.RestartPolicy := 'retry-once';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4836,7 +4743,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -4859,7 +4766,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-restart');
     Task.RestartPolicy := 'ghost-retry';
@@ -4884,7 +4791,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoResourcesWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4893,7 +4800,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4908,7 +4815,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesResourcesWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -4920,7 +4827,7 @@ begin
   Task.DeclaredResources[1] := 'gpu:0';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -4949,7 +4856,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -4972,7 +4879,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-resources');
     SetLength(Task.DeclaredResources, 1);
@@ -4998,7 +4905,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoGroupWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5007,7 +4914,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -5022,7 +4929,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesGroupWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5032,7 +4939,7 @@ begin
   Task.Group := 'build';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -5060,7 +4967,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -5083,7 +4990,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-group');
     Task.Group := 'ghost-group';
@@ -5107,7 +5014,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoDefaultRoleWhenUnflagged;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5117,7 +5024,7 @@ begin
   Task.Group := 'build';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('an unflagged task names no default role',
@@ -5130,7 +5037,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesDefaultInGroupWhenFlagged;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5141,7 +5048,7 @@ begin
   Task.DefaultInGroup := True;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('a flagged task names its default role verbatim',
@@ -5167,7 +5074,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -5190,7 +5097,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-default');
     Task.Group := 'ghost-group';
@@ -5215,7 +5122,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesForegroundWhenUnset;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5224,7 +5131,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -5239,7 +5146,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesBackgroundWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5249,7 +5156,7 @@ begin
   Task.Background := True;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -5276,7 +5183,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -5299,7 +5206,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-background');
     Task.Background := True;
@@ -5322,7 +5229,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoLabelWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5331,7 +5238,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -5346,7 +5253,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesLabelWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5356,7 +5263,7 @@ begin
   Task.LabelText := 'Build all';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -5383,7 +5290,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -5406,7 +5313,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-label');
     Task.LabelText := 'Build all';
@@ -5429,7 +5336,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoIdWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5437,7 +5344,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -5452,7 +5359,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesIdWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5461,7 +5368,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -5488,7 +5395,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -5511,7 +5418,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-id');
     Controller.AddTask(Task);
@@ -5533,7 +5440,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesNoCloseWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5541,7 +5448,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -5556,7 +5463,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesCloseWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5566,7 +5473,7 @@ begin
   Task.ClosePolicy := 'terminate-tree';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -5595,7 +5502,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -5618,7 +5525,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-close');
     Task.ClosePolicy := 'ghost-terminate';
@@ -5643,7 +5550,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesOwnedWhenUndetached;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5651,7 +5558,7 @@ begin
   Task.Executable := 'task-exe';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -5666,7 +5573,7 @@ end;
 procedure TTasksViewTests.RenderDefinitionNamesAllowedWhenDetached;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   View: TTyTasksView;
 begin
@@ -5676,7 +5583,7 @@ begin
   Task.AllowDetached := True;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderDefinition(Task);
     AssertEquals('one heading plus thirty-four declaration rows', 35,
@@ -5703,7 +5610,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Task: TTyTask;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -5726,7 +5633,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Task := DemoTask('declared-detached');
     Task.AllowDetached := True;
@@ -5753,7 +5660,7 @@ var
   Deploy: TTyDeployHooks;
   Launch: TTyLaunchHooks;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Build := Default(TTyBuildHooks);
@@ -5762,7 +5669,7 @@ begin
   Debug := Default(TTyDebugHooks);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderHooks(Build, Launch, Deploy, Debug);
     AssertEquals('one heading plus seven hook rows', 8,
@@ -5795,7 +5702,7 @@ var
   Deploy: TTyDeployHooks;
   Launch: TTyLaunchHooks;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Build := Default(TTyBuildHooks);
@@ -5811,7 +5718,7 @@ begin
   Debug.PostDebugTask := 'debug-close';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderHooks(Build, Launch, Deploy, Debug);
     AssertEquals('one heading plus seven hook rows', 8,
@@ -5849,7 +5756,7 @@ var
   Deploy: TTyDeployHooks;
   Launch: TTyLaunchHooks;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   Build := Default(TTyBuildHooks);
@@ -5860,7 +5767,7 @@ begin
   Deploy.PostDeployTask := 'Only-Post_01';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderHooks(Build, Launch, Deploy, Debug);
     AssertEquals('one heading plus seven hook rows', 8,
@@ -5898,7 +5805,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
   View: TTyTasksView;
@@ -5920,7 +5827,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Build := Default(TTyBuildHooks);
     Launch := Default(TTyLaunchHooks);
@@ -5957,14 +5864,14 @@ end;
 procedure TTasksViewTests.RenderToolsNamesNoneWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
   SetLength(Tools, 0);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one none row', 2,
@@ -5981,7 +5888,7 @@ end;
 procedure TTasksViewTests.RenderToolsNamesDeclaredToolsVerbatim;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -5992,7 +5899,7 @@ begin
   Tools[1].Name := 'tool-deploy';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus two tool rows', 3,
@@ -6011,7 +5918,7 @@ end;
 procedure TTasksViewTests.RenderToolsPreservesDeclaredOrder;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6024,7 +5931,7 @@ begin
   Tools[2].Name := 'Mid_01';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus three tool rows', 4,
@@ -6046,7 +5953,7 @@ end;
 procedure TTasksViewTests.RenderToolsNamesTitleWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6056,7 +5963,7 @@ begin
   Tools[0].Title := 'Lint the workspace';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6073,7 +5980,7 @@ end;
 procedure TTasksViewTests.RenderToolsOmitsTitleWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6082,7 +5989,7 @@ begin
   Tools[0].Name := 'tool-lint';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6098,7 +6005,7 @@ end;
 procedure TTasksViewTests.RenderToolsNamesIconWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6108,7 +6015,7 @@ begin
   Tools[0].Icon := 'star';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6125,7 +6032,7 @@ end;
 procedure TTasksViewTests.RenderToolsOmitsIconWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6135,7 +6042,7 @@ begin
   Tools[0].Title := 'Lint the workspace';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6152,7 +6059,7 @@ end;
 procedure TTasksViewTests.RenderToolsNamesOriginWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6162,7 +6069,7 @@ begin
   Tools[0].Origin := ttoImported;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6179,7 +6086,7 @@ end;
 procedure TTasksViewTests.RenderToolsOmitsOriginWhenUser;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6190,7 +6097,7 @@ begin
   Tools[0].Icon := 'star';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6208,7 +6115,7 @@ end;
 procedure TTasksViewTests.RenderToolsNamesContextWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6218,7 +6125,7 @@ begin
   Tools[0].ContextExpression := 'pascal-source';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6235,7 +6142,7 @@ end;
 procedure TTasksViewTests.RenderToolsOmitsContextWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6247,7 +6154,7 @@ begin
   Tools[0].Origin := ttoImported;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6266,7 +6173,7 @@ end;
 procedure TTasksViewTests.RenderToolsNamesInputWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6276,7 +6183,7 @@ begin
   Tools[0].InputPolicy := 'active-file';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6293,7 +6200,7 @@ end;
 procedure TTasksViewTests.RenderToolsOmitsInputWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6306,7 +6213,7 @@ begin
   Tools[0].ContextExpression := 'pascal-source';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6326,7 +6233,7 @@ end;
 procedure TTasksViewTests.RenderToolsNamesOutputWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6336,7 +6243,7 @@ begin
   Tools[0].OutputPolicy := 'display';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6353,7 +6260,7 @@ end;
 procedure TTasksViewTests.RenderToolsOmitsOutputWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6367,7 +6274,7 @@ begin
   Tools[0].InputPolicy := 'active-file';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6388,7 +6295,7 @@ end;
 procedure TTasksViewTests.RenderToolsNamesPresentationWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6398,7 +6305,7 @@ begin
   Tools[0].PresentationPolicy := 'reveal-always';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6415,7 +6322,7 @@ end;
 procedure TTasksViewTests.RenderToolsOmitsPresentationWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6430,7 +6337,7 @@ begin
   Tools[0].OutputPolicy := 'display';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6452,7 +6359,7 @@ end;
 procedure TTasksViewTests.RenderToolsNamesPlacementWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6462,7 +6369,7 @@ begin
   Tools[0].Placement := 'menu-tools';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6479,7 +6386,7 @@ end;
 procedure TTasksViewTests.RenderToolsOmitsPlacementWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6495,7 +6402,7 @@ begin
   Tools[0].PresentationPolicy := 'reveal-always';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6518,7 +6425,7 @@ end;
 procedure TTasksViewTests.RenderToolsNamesTrustWhenDeclared;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6528,7 +6435,7 @@ begin
   Tools[0].TrustRequirement := 'prompt-once';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6545,7 +6452,7 @@ end;
 procedure TTasksViewTests.RenderToolsOmitsTrustWhenEmpty;
 var
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tools: TTyExternalToolArray;
   View: TTyTasksView;
 begin
@@ -6562,7 +6469,7 @@ begin
   Tools[0].Placement := 'menu-tools';
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderTools(Tools);
     AssertEquals('one heading plus one tool row', 2,
@@ -6598,7 +6505,7 @@ var
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   Tool: TTyExternalTool;
   Toolchains: TFakeToolchainSource;
   ToolchainsRef: ITyToolchainSource;
@@ -6622,7 +6529,7 @@ begin
     'C:\fake\tyfpcode-langworker.exe');
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     Tool := Default(TTyExternalTool);
     Tool.Name := 'ghost-tool';
@@ -6652,7 +6559,7 @@ var
   First, Second: TTyTask;
   Members: array of TTyTask;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   First := DemoTask('compile');
@@ -6665,7 +6572,7 @@ begin
   Members[1] := Second;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderGroup('build', Members);
     AssertEquals('a heading plus one row per member', 3,
@@ -6685,13 +6592,13 @@ procedure TTasksViewTests.RenderGroupOfNoTasksSaysSo;
 var
   Members: array of TTyTask;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   SetLength(Members, 0);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderGroup('empty-group', Members);
     AssertEquals('exactly one row explains the empty group', 1,
@@ -6708,7 +6615,7 @@ var
   Counts: array of Integer;
   Groups: array of string;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   SetLength(Groups, 2);
@@ -6719,7 +6626,7 @@ begin
   Counts[1] := 1;
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderGroups(Groups, Counts);
     AssertEquals('a heading plus one row per group', 3,
@@ -6740,14 +6647,14 @@ var
   Counts: array of Integer;
   Groups: array of string;
   Surface: TFakeTasksSurface;
-  SurfaceRef: ITyTasksSurface;
+  SurfaceRef: IInterface;
   View: TTyTasksView;
 begin
   SetLength(Groups, 0);
   SetLength(Counts, 0);
   Surface := TFakeTasksSurface.Create;
   SurfaceRef := Surface;
-  View := TTyTasksView.Create(SurfaceRef);
+  View := TTyTasksView.Create(Surface.ListSurface, Surface.DetailsSurface);
   try
     View.RenderGroups(Groups, Counts);
     AssertEquals('exactly one row explains the missing groups', 1,

@@ -42,9 +42,9 @@ type
     procedure TerminalControlLivesInsideTerminalWin;
     procedure TerminalSelectionFollowsActivePage;
     procedure TerminalControlShowsHintAndReceivesOutput;
-    procedure TasksMemoLivesInsideTasksWin;
+    procedure TasksListLivesInsideTasksWin;
     procedure TasksSelectionFollowsActivePage;
-    procedure TasksHeaderLivesInsideTasksWin;
+    procedure TasksActionsLiveOnTheCaptionRow;
     procedure SourceControlViewLivesInsideSourceControlWin;
     procedure SourceControlIsNoLongerAPanelPage;
     procedure MergeViewLivesInsideTheMergeTab;
@@ -400,18 +400,19 @@ begin
   AssertTrue('terminal shows written output', Pos('hello-term-0228', FForm.TerminalControlTextForTest) > 0);
 end;
 
-procedure TMainFormToolWindowTests.TasksMemoLivesInsideTasksWin;
+procedure TMainFormToolWindowTests.TasksListLivesInsideTasksWin;
 var
   EditorHost: TControl;
   BottomBar: TTyToolWindowBar;
   TasksWin: TTyToolWindow;
-  TasksMemo: TTyMemo;
 begin
   EditorHost := ChildNamed('EditorHost');
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   TasksWin := ChildNamed('TasksWin') as TTyToolWindow;
-  TasksMemo := ChildNamed('TasksMemo') as TTyMemo;
-  AssertTrue('tasks memo lives inside tasks window', TasksMemo.Parent = TasksWin);
+  AssertTrue('tasks list lives inside tasks window',
+    LivesInside(ChildNamed('TasksList'), TasksWin));
+  AssertTrue('task details live inside tasks window',
+    LivesInside(ChildNamed('TaskDetails'), TasksWin));
   AssertTrue('tasks window lives inside bottom bar', TasksWin.Parent = BottomBar);
   AssertTrue('bottom bar lives inside editor host', BottomBar.Parent = EditorHost);
   AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
@@ -423,32 +424,38 @@ var
   BottomBar: TTyToolWindowBar;
   OutputWin: TTyToolWindow;
   TasksWin: TTyToolWindow;
-  TasksMemo: TTyMemo;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
   TasksWin := ChildNamed('TasksWin') as TTyToolWindow;
-  TasksMemo := ChildNamed('TasksMemo') as TTyMemo;
   BottomBar.ActiveWindow := OutputWin;
   FForm.StageShelfForTest(LayoutPageOutput, False);
   AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
   AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('tasks memo stays in tasks window', TasksMemo.Parent = TasksWin);
+  AssertTrue('tasks frame stays in tasks window',
+    ChildNamed('TasksFrame').Parent = TasksWin);
   FForm.StageShelfForTest(LayoutPageTasks, False);
   AssertEquals('active page is tasks', LayoutPageTasks, FForm.ShelfPageForTest);
   AssertTrue('tasks selects tasks window', BottomBar.ActiveWindow = TasksWin);
 end;
 
-procedure TMainFormToolWindowTests.TasksHeaderLivesInsideTasksWin;
+procedure TMainFormToolWindowTests.TasksActionsLiveOnTheCaptionRow;
 var
+  Actions: TControl;
   TasksWin: TTyToolWindow;
-  TasksHeader: TControl;
 begin
   TasksWin := ChildNamed('TasksWin') as TTyToolWindow;
-  TasksHeader := ChildNamed('TasksRunButton').Parent;
-  AssertTrue('tasks header lives inside tasks window', TasksHeader.Parent = TasksWin);
-  AssertTrue('tasks name edit lives inside tasks window', ChildNamed('TasksNameEdit').Parent = TasksWin);
-  AssertTrue('tasks run button stays in header', ChildNamed('TasksRunButton').Parent = TasksHeader);
+  Actions := ChildNamed('ActionsBar').Parent;
+  AssertTrue('the actions row belongs to the tasks window',
+    Actions.Parent = TasksWin);
+  AssertTrue('run sits on the caption row',
+    LivesInside(ChildNamed('RunButton'), Actions));
+  AssertTrue('stop sits on the caption row',
+    LivesInside(ChildNamed('StopButton'), Actions));
+  AssertTrue('the more menu sits on the caption row',
+    LivesInside(ChildNamed('MoreButton'), Actions));
+  AssertTrue('no task name edit stays in the window',
+    FindOwnedComponent(FForm, 'TasksNameEdit') = nil);
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
