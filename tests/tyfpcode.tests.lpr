@@ -95,6 +95,7 @@ uses
   test_packagehealth,
   test_deploy,
   test_terminal_view,
+  test_terminal_keys,
   test_sourcecontrol_view,
   test_mainform_views,
   test_templatemanifest,

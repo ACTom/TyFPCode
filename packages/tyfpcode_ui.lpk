@@ -142,8 +142,8 @@
         <UnitName Value="tyfpcode.ui.templateview"/>
       </Item31>
       <Item32>
-        <Filename Value="..\src\ui\tyfpcode.ui.terminalview.pas"/>
-        <UnitName Value="tyfpcode.ui.terminalview"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.terminalkeys.pas"/>
+        <UnitName Value="tyfpcode.ui.terminalkeys"/>
       </Item32>
       <Item33>
         <Filename Value="..\src\ui\tyfpcode.ui.testview.pas"/>

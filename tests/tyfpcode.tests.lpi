@@ -352,6 +352,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="unit/test_terminal_keys.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="unit/test_sourcecontrol_view.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>

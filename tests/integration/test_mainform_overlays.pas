@@ -12,7 +12,7 @@ uses
   tyControls.TyLabel, tyControls.TreeView, tyControls.GlyphButtons,
   tyControls.Memo, tyControls.AdvancedListBox, tyfpcode.ui.notificationsframe,
   tyfpcode.ui.changebarframe, tyfpcode.app.externalchange, tyControls.Alert,
-  tyControls.Button, tyControls.TabSet,
+  tyControls.Button, tyControls.TabSet, tyControls.Terminal,
   tyfpcode.app.controller, tyfpcode.app.operations, tyfpcode.app.notifications, tyfpcode.ui.layout,
   tyfpcode.app.quickpick, tyfpcode.core.process,
   tyfpcode.core.settings, tyfpcode.lang.protocol, tyfpcode.mainform,
@@ -28,9 +28,11 @@ type
     FSettingsExisted: Boolean;
     FSettingsSnapshot: RawByteString;
     FLastClickTick: QWord;
+    FDataSink: RawByteString;
     function Child(const AName: string): TComponent;
     function Editor: TATSynEdit;
     function TypedLineText: string;
+    procedure CollectData(Sender: TObject; const AData: RawByteString);
     procedure Press(AKey: Word; AShift: TShiftState);
     procedure Type_(const AText: string);
     procedure OpenUnitWithPrefix(const APrefix: string);
@@ -129,6 +131,10 @@ type
     procedure TheBarAppearsAboveTheEditor;
     procedure ReloadFromTheBarLoadsTheDiskText;
     procedure TheBarFollowsTheActiveTab;
+    procedure CtrlShiftPInTheTerminalOpensTheCommandCenter;
+    procedure CtrlBInTheTerminalTogglesTheSideBar;
+    procedure CtrlCInTheTerminalGoesToTheShell;
+    procedure TheTerminalPassesTheWorkbenchChordsToTheForm;
     procedure NoReconcileMemoRemains;
     procedure AMergeableChangeOffersMerge;
     procedure AConflictOffersNoMergeAndNamesTheLine;
@@ -207,6 +213,12 @@ end;
 function TMainFormOverlaysTests.TypedLineText: string;
 begin
   Result := string(Editor.Strings.Lines[1]);
+end;
+
+procedure TMainFormOverlaysTests.CollectData(Sender: TObject;
+  const AData: RawByteString);
+begin
+  FDataSink := FDataSink + AData;
 end;
 
 procedure TMainFormOverlaysTests.Press(AKey: Word; AShift: TShiftState);
@@ -1628,6 +1640,57 @@ begin
     string(Editor.Strings.Lines[1]));
   AssertFalse('the bar goes', ChangeBar.Visible);
   AssertFalse('the document is clean', FForm.Controller.Document.Modified);
+end;
+
+procedure TMainFormOverlaysTests.CtrlShiftPInTheTerminalOpensTheCommandCenter;
+var
+  Terminal: TWinControl;
+begin
+  Terminal := Child('TerminalControl') as TWinControl;
+  AssertFalse('the quick pick starts closed', FForm.QuickPickShowing);
+  SendChordTo(Terminal, VK_P, [ssCtrl, ssShift]);
+  AssertTrue('Ctrl+Shift+P typed in the terminal shows the command center',
+    FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.CtrlBInTheTerminalTogglesTheSideBar;
+var
+  Before: Boolean;
+  Terminal: TWinControl;
+begin
+  Terminal := Child('TerminalControl') as TWinControl;
+  Before := (Child('LeftBar') as TTyToolWindowBar).Collapsed;
+  SendChordTo(Terminal, VK_B, [ssCtrl]);
+  AssertTrue('Ctrl+B typed in the terminal toggles the side bar',
+    Before <> (Child('LeftBar') as TTyToolWindowBar).Collapsed);
+end;
+
+procedure TMainFormOverlaysTests.CtrlCInTheTerminalGoesToTheShell;
+var
+  Terminal: TWinControl;
+begin
+  Terminal := Child('TerminalControl') as TWinControl;
+  TTyTerminalView(Terminal).OnData := @CollectData;
+  FDataSink := '';
+  SendChordTo(Terminal, VK_C, [ssCtrl]);
+  AssertEquals('Ctrl+C reaches the shell as ETX', #3, FDataSink);
+  AssertFalse('and opens no quick pick', FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.TheTerminalPassesTheWorkbenchChordsToTheForm;
+var
+  Pass: Boolean;
+  Terminal: TTyTerminalView;
+begin
+  Terminal := Child('TerminalControl') as TTyTerminalView;
+  AssertTrue('the terminal asks the form before it swallows a key',
+    Assigned(Terminal.OnShortcutQuery));
+  Pass := False;
+  Terminal.OnShortcutQuery(Terminal, VK_P, [ssCtrl, ssShift], Pass);
+  AssertTrue('Ctrl+Shift+P is handed to the form', Pass);
+  Pass := True;
+  Terminal.OnShortcutQuery(Terminal, VK_C, [ssCtrl], Pass);
+  AssertFalse('Ctrl+C is not', Pass);
 end;
 
 procedure TMainFormOverlaysTests.TheBarFollowsTheActiveTab;

@@ -64,7 +64,7 @@ uses
   tyfpcode.build.diagnostics,
   tyfpcode.ui.splitview, tyfpcode.ui.changebarframe,
   tyfpcode.app.externalchange,
-  tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalview,
+  tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalkeys,
   tyfpcode.ui.operations,
   tyfpcode.ui.notificationsframe,
   tyfpcode.ui.keybindings, tyControls.Painter, BGRABitmap,
@@ -195,12 +195,10 @@ type
     FCompletionView: TTyCompletionView;
     FSnippetCatalog: TTySnippetCatalog;
     FSnippetKeys: TTySnippetKeyAdapter;
-    FTerminalInput: TTyEdit;
-    FTerminalMemo: TTyMemo;
     FTerminalSession: TTyTerminalSession;
     FTerminalTranscript: UTF8String;
-    FTerminalView: TTyTerminalView;
     FTerminalWasOpen: Boolean;
+    FTerminalBehindConPty: Boolean;
     FToolchainAnnounced: Boolean;
     FTerminalTabs: TTyTerminalTabList;
     FTerminalNewButton: TTySpeedButton;
@@ -608,8 +606,8 @@ type
     procedure RefreshCommandCenterCaption;
     procedure RefreshStatusItems;
     procedure MoveActiveBottomWindow(ADelta: Integer);
-    procedure HandleTerminalInputKey(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
+    procedure HandleTerminalShortcutQuery(Sender: TObject; AKey: Word;
+      AShift: TShiftState; var APassToApplication: Boolean);
     procedure HandleTerminalControlData(Sender: TObject;
       const AData: RawByteString);
     procedure HandleTerminalControlResize(Sender: TObject; ACols,
@@ -986,11 +984,13 @@ var
 
 resourcestring
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
+  TerminalClosedSuffix =
+    ' is not open. Use the Terminal action to start a session.';
 
 implementation
 
 uses
-  Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyfpcode.core.lexer,
+  Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyControls.Terminal.Buffer, tyfpcode.core.lexer,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
   tyfpcode.build.directfpc,
   tyfpcode.core.toolchain,
@@ -1001,6 +1001,37 @@ uses
   tyfpcode.core.textsurface, tyfpcode.ui.editorview;
 
 {$R *.lfm}
+
+{$IFDEF WINDOWS}
+type
+  TTerminalOsVersionInfo = record
+    dwOSVersionInfoSize: LongWord;
+    dwMajorVersion: LongWord;
+    dwMinorVersion: LongWord;
+    dwBuildNumber: LongWord;
+    dwPlatformId: LongWord;
+    szCSDVersion: array[0..127] of WideChar;
+  end;
+
+function RtlGetVersion(var AInfo: TTerminalOsVersionInfo): LongInt; stdcall;
+  external 'ntdll.dll' name 'RtlGetVersion';
+
+function WindowsBuildNumber: Integer;
+var
+  Info: TTerminalOsVersionInfo;
+begin
+  Info := Default(TTerminalOsVersionInfo);
+  Info.dwOSVersionInfoSize := SizeOf(Info);
+  if RtlGetVersion(Info) <> 0 then
+    Exit(0);
+  Result := Integer(Info.dwBuildNumber);
+end;
+{$ELSE}
+function WindowsBuildNumber: Integer;
+begin
+  Result := 0;
+end;
+{$ENDIF}
 
 const
   CompletionListWidth = 360;
@@ -1365,8 +1396,6 @@ begin
   FExplorerView := nil;
   FFpdocView.Free;
   FFpdocView := nil;
-  FTerminalView.Free;
-  FTerminalView := nil;
   FTasksView.Free;
   FTasksView := nil;
   FSourceControlView := nil;
@@ -1830,6 +1859,8 @@ var
   TerminalProfile: TTyShellProfile;
   TerminalProfiles: TTyShellProfileArray;
   Placeholder: TTyPanel;
+  TerminalProvider: ITyTerminalProvider;
+  TerminalPty: TTyTerminalWindowsPty;
 begin
   BuildWorkbenchMenu;
   AssignMenuActions;
@@ -1885,24 +1916,6 @@ begin
   FOutputSplitter.Align := alBottom;
   FOutputSplitter.MinSize := 120;
 
-
-  FTerminalInput := TTyEdit.Create(Self);
-  FTerminalInput.Name := 'TerminalInput';
-  FTerminalInput.Text := '';
-  FTerminalInput.Parent := Surface;
-  FTerminalInput.Align := alBottom;
-  FTerminalInput.Height := 24;
-  FTerminalInput.OnKeyDown := @HandleTerminalInputKey;
-
-  FTerminalMemo := TTyMemo.Create(Self);
-  FTerminalMemo.Name := 'TerminalMemo';
-  FTerminalMemo.Parent := Surface;
-  FTerminalMemo.Align := alClient;
-  FTerminalMemo.Font.Name := 'Consolas';
-  FTerminalMemo.Font.Size := 10;
-  FTerminalMemo.ReadOnly := True;
-  FTerminalMemo.WordWrap := False;
-  FTerminalMemo.ScrollBars := ssAutoBoth;
 
   FTasksHeader := TTyPanel.Create(Self);
   FTasksHeader.Parent := Surface;
@@ -2557,14 +2570,13 @@ begin
     TerminalIndex := 0;
   TerminalProfile := TerminalProfiles[TerminalIndex];
   FTerminalTabs := TTyTerminalTabList.Create;
+  TerminalProvider := CreateTerminalProvider;
+  FTerminalBehindConPty :=
+    Pos(TerminalConPtyProviderKind, TerminalProvider.ProviderKind) > 0;
   FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
-    TerminalDefaultCols, TerminalDefaultRows, 0,
-    CreateTerminalProvider);
-  FTerminalView := tyfpcode.ui.terminalview.TTyTerminalView.Create(FTerminalMemo);
+    TerminalDefaultCols, TerminalDefaultRows, 0, TerminalProvider);
   FTerminalWasOpen := False;
   FTerminalTranscript := '';
-  FTerminalView.Render(FTerminalTranscript, False,
-    FTerminalSession.SessionLabel);
   FTasksView := TTyTasksView.Create(FTasksMemo);
   FTasksView.Render([]);
   FTasksKey := TasksRevisionKey;
@@ -2926,12 +2938,19 @@ begin
     @HandleTerminalControlResize;
   (FTerminalControl as tyControls.Terminal.TTyTerminalView).OnLinkActivate :=
     @HandleTerminalControlLinkActivate;
+  (FTerminalControl as tyControls.Terminal.TTyTerminalView).OnShortcutQuery :=
+    @HandleTerminalShortcutQuery;
+  (FTerminalControl as tyControls.Terminal.TTyTerminalView).ColorSource :=
+    tsrcTheme;
+  if FTerminalBehindConPty then
+  begin
+    TerminalPty.Backend := twpConPty;
+    TerminalPty.BuildNumber := WindowsBuildNumber;
+    (FTerminalControl as tyControls.Terminal.TTyTerminalView).Core.WindowsPty :=
+      TerminalPty;
+  end;
   PushTerminalOutput(RawByteString('Terminal (' +
-    FTerminalSession.SessionLabel + ')' + TerminalViewClosedSuffix + #13#10));
-  FTerminalView.Free;
-  FTerminalView := nil;
-  FreeAndNil(FTerminalInput);
-  FreeAndNil(FTerminalMemo);
+    FTerminalSession.SessionLabel + ')' + TerminalClosedSuffix + #13#10));
   while FSearchWin.ControlCount > 0 do
     FSearchWin.Controls[0].Free;
   FSearchFrame.Parent := FSearchWin;
@@ -7145,19 +7164,10 @@ begin
   ResetToolWindowLayout;
 end;
 
-procedure TMainForm.HandleTerminalInputKey(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
+procedure TMainForm.HandleTerminalShortcutQuery(Sender: TObject; AKey: Word;
+  AShift: TShiftState; var APassToApplication: Boolean);
 begin
-  if Key <> VK_RETURN then
-    Exit;
-  if not Assigned(FTerminalInput) then
-    Exit;
-  if not FTerminalSession.IsOpen then
-    Exit;
-  Key := 0;
-  FTerminalSession.WriteInput(UTF8String(FTerminalInput.Text) + #10);
-  FTerminalInput.Text := '';
-  RefreshTerminal;
+  APassToApplication := TerminalPassesShortcut(AKey, AShift);
 end;
 
 procedure TMainForm.HandleTerminalControlData(Sender: TObject;
