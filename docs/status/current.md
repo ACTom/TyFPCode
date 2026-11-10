@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.395.0`
-Test count: 3162
+Version: declared in the project files, currently `0.9.396.0`
+Test count: 3308
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -35,7 +35,10 @@ accepted ([`welcome-and-formats.md`](../acceptance/welcome-and-formats.md)); the
 Phase 3 (structured views) is accepted
 ([`workbench-shell-phase-3.md`](../acceptance/workbench-shell-phase-3.md)); its plan is
 [`2026-11-08-tyfpcode-workbench-shell-phase-3.md`](../plans/2026-11-08-tyfpcode-workbench-shell-phase-3.md).
-Phase 4 (overlays and the rest) is next.
+Phase 4 (overlays and the rest) runs in two parts; its plan is
+[`2026-11-09-tyfpcode-workbench-shell-phase-4.md`](../plans/2026-11-09-tyfpcode-workbench-shell-phase-4.md).
+Part A (the overlays) is built and awaits acceptance; part B (the remaining views) starts when part A
+has merged.
 Stage 2 resumes when the four phases have merged.
 
 | Stage | Ends when | Judged by |
