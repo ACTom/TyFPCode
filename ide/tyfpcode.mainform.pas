@@ -5673,6 +5673,9 @@ end;
 procedure TMainForm.HandleCompletionKey(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
+  if Assigned(FTerminalControl) and (ActiveControl = FTerminalControl) and
+    not TerminalPassesShortcut(Key, Shift) then
+    Exit;
   if (Key = VK_ESCAPE) and (Shift = []) and QuickPickShowing then
   begin
     Key := 0;

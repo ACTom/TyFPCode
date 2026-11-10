@@ -33,6 +33,7 @@ type
     function Editor: TATSynEdit;
     function TypedLineText: string;
     procedure CollectData(Sender: TObject; const AData: RawByteString);
+    procedure FocusTerminal;
     procedure Press(AKey: Word; AShift: TShiftState);
     procedure Type_(const AText: string);
     procedure OpenUnitWithPrefix(const APrefix: string);
@@ -135,6 +136,8 @@ type
     procedure CtrlBInTheTerminalTogglesTheSideBar;
     procedure CtrlCInTheTerminalGoesToTheShell;
     procedure TheTerminalPassesTheWorkbenchChordsToTheForm;
+    procedure CtrlSpaceAndCtrlJInTheTerminalReachTheShell;
+    procedure TheTerminalKeepsEditorOnlyKeysForTheShell;
     procedure NoReconcileMemoRemains;
     procedure AMergeableChangeOffersMerge;
     procedure AConflictOffersNoMergeAndNamesTheLine;
@@ -1642,11 +1645,54 @@ begin
   AssertFalse('the document is clean', FForm.Controller.Document.Modified);
 end;
 
+procedure TMainFormOverlaysTests.FocusTerminal;
+begin
+  FForm.ActiveControl := Child('TerminalControl') as TWinControl;
+  AssertTrue('the terminal is the form''s active control',
+    FForm.ActiveControl = Child('TerminalControl'));
+  FDataSink := '';
+  TTyTerminalView(Child('TerminalControl')).OnData := @CollectData;
+end;
+
+procedure TMainFormOverlaysTests.CtrlSpaceAndCtrlJInTheTerminalReachTheShell;
+var
+  Terminal: TWinControl;
+begin
+  OpenUnitWithPrefix('F');
+  FocusTerminal;
+  Terminal := Child('TerminalControl') as TWinControl;
+  SendChordTo(Terminal, VK_SPACE, [ssCtrl]);
+  SendChordTo(Terminal, VK_J, [ssCtrl]);
+  AssertEquals('Ctrl+Space and Ctrl+J reach the shell as NUL and LF',
+    #0#10, string(FDataSink));
+  Answer;
+  AssertEquals('no completion was requested', 0,
+    Length(FForm.CompletionRowsForTest));
+end;
+
+procedure TMainFormOverlaysTests.TheTerminalKeepsEditorOnlyKeysForTheShell;
+var
+  Before: Integer;
+  Terminal: TWinControl;
+begin
+  OpenUnitWithPrefix('F');
+  Before := FForm.Controller.Documents.Count;
+  FocusTerminal;
+  Terminal := Child('TerminalControl') as TWinControl;
+  SendChordTo(Terminal, VK_F4, [ssCtrl]);
+  AssertEquals('Ctrl+F4 closes no tab', Before,
+    FForm.Controller.Documents.Count);
+  AssertTrue('Ctrl+F4 reaches the shell', FDataSink <> '');
+end;
+
+
+
 procedure TMainFormOverlaysTests.CtrlShiftPInTheTerminalOpensTheCommandCenter;
 var
   Terminal: TWinControl;
 begin
   Terminal := Child('TerminalControl') as TWinControl;
+  FocusTerminal;
   AssertFalse('the quick pick starts closed', FForm.QuickPickShowing);
   SendChordTo(Terminal, VK_P, [ssCtrl, ssShift]);
   AssertTrue('Ctrl+Shift+P typed in the terminal shows the command center',
@@ -1659,6 +1705,7 @@ var
   Terminal: TWinControl;
 begin
   Terminal := Child('TerminalControl') as TWinControl;
+  FocusTerminal;
   Before := (Child('LeftBar') as TTyToolWindowBar).Collapsed;
   SendChordTo(Terminal, VK_B, [ssCtrl]);
   AssertTrue('Ctrl+B typed in the terminal toggles the side bar',
@@ -1670,10 +1717,9 @@ var
   Terminal: TWinControl;
 begin
   Terminal := Child('TerminalControl') as TWinControl;
-  TTyTerminalView(Terminal).OnData := @CollectData;
-  FDataSink := '';
+  FocusTerminal;
   SendChordTo(Terminal, VK_C, [ssCtrl]);
-  AssertEquals('Ctrl+C reaches the shell as ETX', #3, FDataSink);
+  AssertEquals('Ctrl+C reaches the shell as ETX', #3, string(FDataSink));
   AssertFalse('and opens no quick pick', FForm.QuickPickShowing);
 end;
 
