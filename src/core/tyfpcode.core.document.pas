@@ -547,7 +547,7 @@ procedure TTyDocument.SaveOverwritingExternalChanges;
 begin
   if not GetCanSave then
     raise ETyDocumentError.Create('Document is read-only');
-  if not GetModified then
+  if not GetModified and FileExists(FPath) then
     Exit;
 
   WriteThrough;

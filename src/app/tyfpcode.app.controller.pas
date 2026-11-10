@@ -1156,7 +1156,9 @@ end;
 
 function TAppController.CanSave: Boolean;
 begin
-  Result := Assigned(FStore.Active) and FStore.Active.Modified and FStore.Active.CanSave;
+  Result := Assigned(FStore.Active) and FStore.Active.CanSave and
+    (FStore.Active.Modified or
+    (not FileExists(FStore.Active.Path) and KeepIsCurrent(FStore.Active)));
 end;
 
 function TAppController.CanBuild: Boolean;

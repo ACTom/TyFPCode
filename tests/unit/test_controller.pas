@@ -680,6 +680,9 @@ type
     procedure AReopenedDocumentDoesNotInheritAStaleChange;
     procedure KeepOnOneFileSurvivesVisitingAnother;
     procedure AKeepOnAnotherFileLeavesMineAlone;
+    procedure KeepMineOnADeletedCleanFileWritesItBack;
+    procedure KeepMineOnADeletedEditedFileWritesItBack;
+    procedure ARecreatedFileMovesTheChangeOffDeleted;
   end;
 
 implementation
@@ -11929,6 +11932,63 @@ begin
     FController.Documents.IndexOfPath(SourcePath('b.txt'))));
   AssertEquals('and so is b', Ord(eckNone),
     Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.KeepMineOnADeletedCleanFileWritesItBack;
+begin
+  WriteSource('gone.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('gone.txt')));
+  AssertTrue('the file is removed', DeleteFile(SourcePath('gone.txt')));
+  AssertEquals('it is deleted', Ord(eckDeleted),
+    Ord(FController.ActiveExternalChange.Kind));
+  FController.KeepActiveDocument;
+  AssertTrue('a save is offered', FController.CanSave);
+  AssertTrue('the save goes through', FController.Save);
+  AssertTrue('the file is back',
+    FileExists(SourcePath('gone.txt')));
+  AssertTrue('with the buffer text',
+    ReadTestFile(SourcePath('gone.txt')) = 'baseline');
+  AssertEquals('nothing is left to ask', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.KeepMineOnADeletedEditedFileWritesItBack;
+begin
+  WriteSource('gone.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('gone.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('my edit'));
+  AssertTrue('the file is removed', DeleteFile(SourcePath('gone.txt')));
+  AssertEquals('it is deleted', Ord(eckDeleted),
+    Ord(FController.ActiveExternalChange.Kind));
+  FController.KeepActiveDocument;
+  AssertTrue('the save goes through', FController.Save);
+  AssertTrue('the file is back with my text',
+    ReadTestFile(SourcePath('gone.txt')) = 'my edit');
+  AssertEquals('nothing is left to ask', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.ARecreatedFileMovesTheChangeOffDeleted;
+begin
+  WriteSource('clean.txt', 'one'#10'two'#10);
+  WriteSource('edited.txt', 'one'#10'two'#10);
+  AssertTrue('clean opens', FController.OpenFile(SourcePath('clean.txt')));
+  AssertTrue('the file is removed', DeleteFile(SourcePath('clean.txt')));
+  AssertEquals('clean is deleted', Ord(eckDeleted),
+    Ord(FController.ActiveExternalChange.Kind));
+  WriteSource('clean.txt', 'one'#10'two'#10'three'#10);
+  AssertEquals('clean is changed once the file is back', Ord(eckChanged),
+    Ord(FController.ActiveExternalChange.Kind));
+  AssertTrue('edited opens', FController.OpenFile(SourcePath('edited.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('ONE'#10'two'#10));
+  AssertTrue('the file is removed', DeleteFile(SourcePath('edited.txt')));
+  AssertEquals('edited is deleted', Ord(eckDeleted),
+    Ord(FController.ActiveExternalChange.Kind));
+  WriteSource('edited.txt', 'one'#10'two'#10'three'#10);
+  AssertEquals('edited is mergeable once the file is back',
+    Ord(eckMergeable), Ord(FController.ActiveExternalChange.Kind));
 end;
 
 initialization
