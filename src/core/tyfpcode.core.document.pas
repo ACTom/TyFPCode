@@ -35,6 +35,7 @@ type
     procedure ReplaceText(const AText: UnicodeString);
     procedure Save;
     procedure SaveOverwritingExternalChanges;
+    procedure SaveRecreatingMissingFile;
     procedure SaveAs(const APath: string);
     property Path: string read FPath;
     property Text: UnicodeString read FText;
@@ -544,6 +545,16 @@ begin
 end;
 
 procedure TTyDocument.SaveOverwritingExternalChanges;
+begin
+  if not GetCanSave then
+    raise ETyDocumentError.Create('Document is read-only');
+  if not GetModified then
+    Exit;
+
+  WriteThrough;
+end;
+
+procedure TTyDocument.SaveRecreatingMissingFile;
 begin
   if not GetCanSave then
     raise ETyDocumentError.Create('Document is read-only');

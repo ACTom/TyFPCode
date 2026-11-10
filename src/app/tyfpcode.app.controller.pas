@@ -6003,7 +6003,7 @@ begin
   end;
   try
     if KeepIsCurrent(FStore.Active) then
-      FStore.Active.SaveOverwritingExternalChanges
+      FStore.Active.SaveRecreatingMissingFile
     else
       FStore.Active.Save;
   except
