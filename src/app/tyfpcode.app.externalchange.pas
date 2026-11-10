@@ -215,7 +215,8 @@ begin
     (FEntries[Index].Modified = ADocument.Modified) and
     (FEntries[Index].BaseBytes = ADocument.BaseBytes) then
     Exit(FEntries[Index].Change);
-  if Fresh and Stamp.Exists then
+  if (Fresh or (FEntries[Index].BaseBytes <> ADocument.BaseBytes)) and
+    Stamp.Exists then
   begin
     Inc(FReads);
     if not TryReadDiskBytes(ADocument.Path, FEntries[Index].Bytes) then

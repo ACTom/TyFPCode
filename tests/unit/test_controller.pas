@@ -683,9 +683,29 @@ type
     procedure KeepMineOnADeletedCleanFileWritesItBack;
     procedure KeepMineOnADeletedEditedFileWritesItBack;
     procedure ARecreatedFileMovesTheChangeOffDeleted;
+    procedure AMergeSavedUnderAnUnchangedStampLeavesNothingToAsk;
+    procedure AProductSaveUnderAnUnchangedStampIsNotAChange;
   end;
 
 implementation
+
+function SetFileTime(AHandle: THandle; ACreated, AAccessed,
+  AWritten: PInt64): LongBool; stdcall; external 'kernel32' name 'SetFileTime';
+
+procedure RestoreWriteTime(const APath: string; AWritten: Int64);
+var
+  Handle: THandle;
+begin
+  Handle := FileOpen(APath, fmOpenReadWrite or fmShareDenyNone);
+  if Handle = THandle(-1) then
+    raise Exception.Create('cannot open to restore the write time: ' + APath);
+  try
+    if not SetFileTime(Handle, nil, nil, @AWritten) then
+      raise Exception.Create('cannot restore the write time: ' + APath);
+  finally
+    FileClose(Handle);
+  end;
+end;
 
 type
   ETyFakeProcessError = class(Exception);
@@ -11989,6 +12009,47 @@ begin
   WriteSource('edited.txt', 'one'#10'two'#10'three'#10);
   AssertEquals('edited is mergeable once the file is back',
     Ord(eckMergeable), Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.AMergeSavedUnderAnUnchangedStampLeavesNothingToAsk;
+var
+  ErrorText: string;
+  Seen: TTyDiskStamp;
+begin
+  WriteSource('merge.txt', 'one'#10'two'#10'three'#10'four'#10'five'#10);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('merge.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
+  WriteSource('merge.txt', 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
+  AssertEquals('the edits merge', Ord(eckMergeable),
+    Ord(FController.ActiveExternalChange.Kind));
+  Seen := ReadDiskStamp(SourcePath('merge.txt'));
+  AssertTrue('the merge is accepted',
+    FController.MergeActiveExternalChange(ErrorText));
+  RestoreWriteTime(SourcePath('merge.txt'), Seen.Modified);
+  AssertFalse('the stamp is the one the watcher saw',
+    DiskStampChanged(Seen, ReadDiskStamp(SourcePath('merge.txt'))));
+  AssertEquals('nothing is left to ask', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.AProductSaveUnderAnUnchangedStampIsNotAChange;
+var
+  Seen: TTyDiskStamp;
+begin
+  WriteSource('same.txt', 'aaaa');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('same.txt')));
+  AssertEquals('an untouched file is no change', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+  Seen := ReadDiskStamp(SourcePath('same.txt'));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('bbbb'));
+  AssertTrue('the save goes through', FController.Save);
+  RestoreWriteTime(SourcePath('same.txt'), Seen.Modified);
+  AssertFalse('the stamp is the one the watcher saw',
+    DiskStampChanged(Seen, ReadDiskStamp(SourcePath('same.txt'))));
+  AssertEquals('our own save is no change', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
 end;
 
 initialization
