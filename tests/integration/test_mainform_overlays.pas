@@ -73,6 +73,9 @@ type
     procedure ClickAndPoll(AButton: TTyButton);
     procedure ShowForm;
     procedure DoubleClickAt(AControl: TWinControl; X, Y: Integer);
+    function SearchBox: TWinControl;
+    function ShowTerminalBesideAUnit: TWinControl;
+    function ShowSearchBesideAUnit: TWinControl;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -97,6 +100,9 @@ type
     procedure EnterRunsTheSelectedCommand;
     procedure CtrlPOpensQuickOpen;
     procedure EscapeReturnsFocusToTheEditor;
+    procedure EscapeFromTheQuickPickReturnsToTheTerminal;
+    procedure EscapeFromTheQuickPickReturnsToTheSearchBox;
+    procedure AClickOutsideTheQuickPickKeepsTheFocusItMoved;
     procedure CtrlShiftPInTheQuickPickClosesIt;
     procedure TheTitleBoxClosesAnOpenQuickPick;
     procedure ThePollTickLeavesItOpen;
@@ -136,6 +142,8 @@ type
     procedure AClickOnTheBellThatClosesTheListDoesNotReopenIt;
     procedure TheBellAndTheIndicatorLandOnTheirOwnPanels;
     procedure ShowNotificationsIsACommand;
+    procedure EscapeFromTheBellListReturnsToTheTerminal;
+    procedure EscapeFromTheBellListReturnsToTheSearchBox;
     procedure TheBarAppearsAboveTheEditor;
     procedure ReloadFromTheBarLoadsTheDiskText;
     procedure ReloadFromTheBarKeepsTheCaretAndTheTopLine;
@@ -732,6 +740,75 @@ begin
   AssertFalse('Escape closes it', FForm.QuickPickShowing);
   AssertTrue('and focus returns to the editor',
     FForm.ActiveControl = Editor);
+end;
+
+function TMainFormOverlaysTests.SearchBox: TWinControl;
+begin
+  Result := FindOwnedComponent(Child('SearchFrame'), 'QueryEdit') as
+    TWinControl;
+end;
+
+function TMainFormOverlaysTests.ShowTerminalBesideAUnit: TWinControl;
+begin
+  ShowForm;
+  OpenPlainUnit;
+  FForm.StageShelfForTest('terminal', False);
+  Application.ProcessMessages;
+  FocusTerminal;
+  Result := Child('TerminalControl') as TWinControl;
+end;
+
+function TMainFormOverlaysTests.ShowSearchBesideAUnit: TWinControl;
+begin
+  ShowForm;
+  OpenPlainUnit;
+  Press(VK_F, [ssCtrl, ssShift]);
+  Application.ProcessMessages;
+  Result := SearchBox;
+  AssertTrue('the search box is the active control',
+    FForm.ActiveControl = Result);
+end;
+
+procedure TMainFormOverlaysTests.EscapeFromTheQuickPickReturnsToTheTerminal;
+var
+  Terminal: TWinControl;
+begin
+  Terminal := ShowTerminalBesideAUnit;
+  SendChordTo(Terminal, VK_P, [ssCtrl, ssShift]);
+  AssertTrue('the quick pick is open', FForm.QuickPickShowing);
+  SendKeyTo(QueryEdit, VK_ESCAPE);
+  AssertFalse('Escape closes it', FForm.QuickPickShowing);
+  AssertTrue('and focus returns to the terminal',
+    FForm.ActiveControl = Terminal);
+end;
+
+procedure TMainFormOverlaysTests.EscapeFromTheQuickPickReturnsToTheSearchBox;
+var
+  Search: TWinControl;
+begin
+  Search := ShowSearchBesideAUnit;
+  Press(VK_P, [ssCtrl, ssShift]);
+  AssertTrue('the quick pick is open', FForm.QuickPickShowing);
+  SendKeyTo(QueryEdit, VK_ESCAPE);
+  AssertFalse('Escape closes it', FForm.QuickPickShowing);
+  AssertTrue('and focus returns to the search box',
+    FForm.ActiveControl = Search);
+end;
+
+procedure TMainFormOverlaysTests.AClickOutsideTheQuickPickKeepsTheFocusItMoved;
+var
+  Terminal: TWinControl;
+begin
+  Terminal := ShowTerminalBesideAUnit;
+  Press(VK_F, [ssCtrl, ssShift]);
+  FocusTerminal;
+  SendChordTo(Terminal, VK_P, [ssCtrl, ssShift]);
+  AssertTrue('the quick pick is open', FForm.QuickPickShowing);
+  FForm.ActiveControl := SearchBox;
+  TakeActivationAway;
+  AssertFalse('losing activation closes it', FForm.QuickPickShowing);
+  AssertTrue('and the control the click focused keeps the focus',
+    FForm.ActiveControl = SearchBox);
 end;
 
 procedure TMainFormOverlaysTests.CtrlShiftPInTheQuickPickClosesIt;
@@ -1721,6 +1798,34 @@ begin
   AssertTrue('the command opens the list', FForm.NotificationsShowing);
   AssertEquals('it lists the notification', 1,
     Length(FForm.NotificationTitlesForTest));
+end;
+
+procedure TMainFormOverlaysTests.EscapeFromTheBellListReturnsToTheTerminal;
+var
+  Terminal: TWinControl;
+begin
+  Terminal := ShowTerminalBesideAUnit;
+  FForm.Notifications.Notify(ntAlert, 'One', 'a', 'test');
+  FForm.OpenNotifications;
+  SendKeyTo((Child('NotificationsFrame') as TTyNotificationsFrame)
+    .NotificationsList, VK_ESCAPE);
+  AssertFalse('Escape closes the list', FForm.NotificationsShowing);
+  AssertTrue('and focus returns to the terminal',
+    FForm.ActiveControl = Terminal);
+end;
+
+procedure TMainFormOverlaysTests.EscapeFromTheBellListReturnsToTheSearchBox;
+var
+  Search: TWinControl;
+begin
+  Search := ShowSearchBesideAUnit;
+  FForm.Notifications.Notify(ntAlert, 'One', 'a', 'test');
+  FForm.OpenNotifications;
+  SendKeyTo((Child('NotificationsFrame') as TTyNotificationsFrame)
+    .NotificationsList, VK_ESCAPE);
+  AssertFalse('Escape closes the list', FForm.NotificationsShowing);
+  AssertTrue('and focus returns to the search box',
+    FForm.ActiveControl = Search);
 end;
 
 function TMainFormOverlaysTests.ChangeBar: TTyChangeBarFrame;

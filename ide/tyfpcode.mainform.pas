@@ -341,6 +341,7 @@ type
     FQuickPickCloseWanted: Boolean;
     FQuickPickClosing: Boolean;
     FQuickPickClosedItself: Boolean;
+    FQuickPickOpenedFrom: TWinControl;
     FTitleBoxPressClosedIt: Boolean;
     FOperations: TTyOperationCenter;
     FNotifications: TTyNotificationCenter;
@@ -351,6 +352,7 @@ type
     FNotificationsPopover: TTyPopover;
     FNotificationsClosing: Boolean;
     FNotificationsClosedItself: Boolean;
+    FNotificationsOpenedFrom: TWinControl;
     FStatusPressBellClosedIt: Boolean;
     FNotificationsShown: TTyNotifications;
     FToasts: TTyToastCenter;
@@ -711,6 +713,8 @@ type
     procedure HandleQuickPickCloseRequest(Sender: TObject);
     procedure HandleQuickPickShow(Sender: TObject);
     procedure HandleQuickPickHide(Sender: TObject);
+    procedure RememberOpenedFrom(var AOpenedFrom: TWinControl);
+    procedure ReturnFocusAfterPopover(var AOpenedFrom: TWinControl);
     procedure RenderNotifications;
     procedure HandleNotificationsRowActivate(ARow: TTyListRowId);
     procedure HandleNotificationsClear(Sender: TObject);
@@ -727,6 +731,8 @@ type
     procedure RefreshToasts;
   protected
     function CreateTerminalProvider: ITyTerminalProvider; virtual;
+    procedure Notification(AComponent: TComponent;
+      Operation: TOperation); override;
   public
     destructor Destroy; override;
     procedure OpenCommandCenter;
@@ -3613,6 +3619,8 @@ begin
   FQuickPickInvokeWanted := False;
   FQuickPickCloseWanted := False;
   FQuickPickClosedItself := False;
+  if not QuickPickShowing then
+    RememberOpenedFrom(FQuickPickOpenedFrom);
   FQuickPickList := AList;
   FQuickPickFrame.Prepare(AList);
   FQuickPickItems := QuickPickSourceItems(AList);
@@ -3686,8 +3694,42 @@ begin
   FQuickPickInvokeWanted := False;
   FQuickPickCloseWanted := False;
   FQuickPickClosedItself := not FQuickPickClosing;
-  if FCodeEditor.CanFocus then
-    ActiveControl := FCodeEditor;
+  ReturnFocusAfterPopover(FQuickPickOpenedFrom);
+end;
+
+procedure TMainForm.RememberOpenedFrom(var AOpenedFrom: TWinControl);
+begin
+  AOpenedFrom := ActiveControl;
+  if Assigned(AOpenedFrom) then
+    AOpenedFrom.FreeNotification(Self);
+end;
+
+procedure TMainForm.ReturnFocusAfterPopover(var AOpenedFrom: TWinControl);
+var
+  Target: TWinControl;
+begin
+  Target := AOpenedFrom;
+  AOpenedFrom := nil;
+  if Assigned(ActiveControl) and (ActiveControl <> Target) and
+    (ActiveControl <> CommandCenterButton) then
+    Exit;
+  if not Assigned(Target) or (Target = CommandCenterButton) or
+    not ContainsControl(Target) or not Target.CanFocus then
+    Target := FCodeEditor;
+  if Target.CanFocus then
+    ActiveControl := Target;
+end;
+
+procedure TMainForm.Notification(AComponent: TComponent;
+  Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+  if Operation <> opRemove then
+    Exit;
+  if AComponent = FQuickPickOpenedFrom then
+    FQuickPickOpenedFrom := nil;
+  if AComponent = FNotificationsOpenedFrom then
+    FNotificationsOpenedFrom := nil;
 end;
 
 procedure TMainForm.RunPendingQuickPick;
@@ -3875,6 +3917,7 @@ begin
   if NotificationsShowing then
     Exit;
   FNotificationsClosedItself := False;
+  RememberOpenedFrom(FNotificationsOpenedFrom);
   if PanelOfItem(siNotifications) < 0 then
     RefreshStatusItems;
   RenderNotifications;
@@ -3948,8 +3991,7 @@ end;
 procedure TMainForm.HandleNotificationsHide(Sender: TObject);
 begin
   FNotificationsClosedItself := not FNotificationsClosing;
-  if FCodeEditor.CanFocus then
-    ActiveControl := FCodeEditor;
+  ReturnFocusAfterPopover(FNotificationsOpenedFrom);
 end;
 
 procedure TMainForm.HandleNotificationsRowActivate(ARow: TTyListRowId);
