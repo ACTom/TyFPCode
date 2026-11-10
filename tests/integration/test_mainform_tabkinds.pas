@@ -132,6 +132,7 @@ type
     procedure EveryEntryOpensTheSameDeployTab;
     procedure ADeployWaitsForItsPreHookOnThePollTick;
     procedure AFailedPreHookIsShownInTheFlow;
+    procedure AReopenedFlowResumesAnUnfinishedDeploy;
     procedure DeployHasNoPanelWindow;
   end;
 
@@ -1687,6 +1688,34 @@ begin
   AssertTrue('Back is offered for another try', Frame.BackButton.Enabled);
   AssertEquals('the controller raises no dialog', 0,
     FDialogs.Messages.Count);
+end;
+
+procedure TMainFormFlowTabsTests.AReopenedFlowResumesAnUnfinishedDeploy;
+var
+  Destination: string;
+  Frame: TTyDeployFlowFrame;
+begin
+  OpenDeployProject(True);
+  Destination := FRoot + 'deployed';
+  StageDeployHook('0');
+  ToDeployReview(Destination);
+  Frame := DeployFrame;
+  Press(Frame.NextButton);
+  AssertTrue('the flow waits for the hook', Frame.Waiting);
+  AssertTrue('the tab closes', FForm.CloseTab(
+    FForm.EditorTabs.IndexOfFlow('deploy')));
+  ChooseFromMenu('&Run', 'Deploy...');
+  AssertEquals('the reopened flow shows the Deploy step', 2,
+    Frame.FlowSteps.StepIndex);
+  AssertTrue('and still waits', Frame.Waiting);
+  AssertTrue('the gear turns', Frame.DeployGear.Active);
+  AssertFalse('Done waits', Frame.NextButton.Enabled);
+  PollDeployDone(Frame);
+  AssertTrue('the outcome is shown', Frame.OutcomeAlert.Visible);
+  AssertTrue('as a success', Frame.OutcomeAlert.AlertType = atSuccess);
+  AssertTrue('the build lands after the hook',
+    FileExists(Destination + PathDelim + 'example.exe'));
+  AssertTrue('Done is offered', Frame.NextButton.Enabled);
 end;
 
 procedure TMainFormFlowTabsTests.DeployHasNoPanelWindow;

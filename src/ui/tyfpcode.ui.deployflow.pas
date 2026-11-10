@@ -32,7 +32,7 @@ resourcestring
   DeployFlowPrimaryOutputFormat = 'Primary output: %s';
   DeployFlowOutputsNode = 'Outputs';
   DeployFlowDestinationFormat = 'Destination: %s';
-  DeployFlowDeployingFormat = 'Deploying %s...';
+  DeployFlowDeployingFormat = 'Deploying to %s...';
   DeployFlowSucceededTitle = 'The deploy finished.';
   DeployFlowSucceededFormat = 'Deployed to %s.';
   DeployFlowNotedTitle = 'The deploy finished, with a note.';
@@ -77,6 +77,7 @@ type
     procedure HandleBrowseClick(Sender: TObject);
     procedure HandleNextClick(Sender: TObject);
     procedure RenderArtifact;
+    procedure BeginWaiting;
     procedure ShowFailure(const AReason: string);
     procedure ShowOutcome;
     procedure ShowStep(AStep: Integer);
@@ -149,6 +150,12 @@ begin
     if FController.DeployTarget.Name <> '' then
       TargetNameEdit.Text := FController.DeployTarget.Name;
     DestinationEdit.Text := FController.DeployTarget.DestinationDirectory;
+  end;
+  if Assigned(FController) and FController.DeployRunning then
+  begin
+    ShowStep(DeployFlowStepDeploy);
+    BeginWaiting;
+    Exit;
   end;
   ShowStep(DeployFlowStepTarget);
 end;
@@ -256,14 +263,19 @@ begin
   end;
   if FController.DeployRunning then
   begin
-    FWaiting := True;
-    DeployGear.Active := True;
-    DeployStatusLabel.Caption := Format(DeployFlowDeployingFormat,
-      [FArtifact.Id]);
-    UpdateButtons;
+    BeginWaiting;
     Exit;
   end;
   ShowOutcome;
+end;
+
+procedure TTyDeployFlowFrame.BeginWaiting;
+begin
+  FWaiting := True;
+  DeployGear.Active := True;
+  DeployStatusLabel.Caption := Format(DeployFlowDeployingFormat,
+    [FController.DeployTarget.Name]);
+  UpdateButtons;
 end;
 
 procedure TTyDeployFlowFrame.ShowOutcome;
