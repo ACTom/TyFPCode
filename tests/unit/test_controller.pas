@@ -635,6 +635,7 @@ type
     procedure DeployRunningFollowsThePreHook;
     procedure AFailedPreHookKeepsItsReason;
     procedure AFailedDeployKeepsItsReason;
+    procedure APostHookFailureIsKeptBesideTheSuccess;
     procedure StatusNamesBranchAheadBehindTaskAndDeploy;
     procedure HealthFindingsRoutedAsData;
     procedure TemplateBrowseToCommitThroughController;
@@ -10932,6 +10933,39 @@ begin
     FController.DeployArtifact(Artifact, Operation, ErrorText));
   AssertEquals('a success clears the reason', '',
     FController.LastDeployError);
+end;
+
+procedure TControllerTests.APostHookFailureIsKeptBesideTheSuccess;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Task := Default(TTyTask);
+  Task.Name := 'announce';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PostDeployTask := 'announce';
+  FController.SetDeployHooks(Hooks);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy runs its pipeline',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertTrue('the post hook keeps the deploy running',
+    FController.DeployRunning);
+  AssertEquals('no note yet', '', FController.LastDeployError);
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertFalse('the deploy has finished', FController.DeployRunning);
+  AssertTrue('the result stands', FController.LastDeploySucceeded);
+  AssertTrue('the failed hook is noted: ' + FController.LastDeployError,
+    Pos('announce', FController.LastDeployError) > 0);
 end;
 
 procedure TControllerTests.StatusNamesBranchAheadBehindTaskAndDeploy;
