@@ -6,7 +6,7 @@ part A.
 **Design:** [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md),
 "Overlays", "Status bar" and "Panel".
 **Gate:** `tools/gate.ps1` passed at git `f19756f`, 0.9.396.0, 3308 tests, 0 errors, 0 failures.
-**Window check:** awaiting the customer.
+**Window check:** passed by the customer on 2026-11-10. **Accepted** 2026-11-10.
 
 ## What part A promised, and what it delivered
 
@@ -122,19 +122,19 @@ The minor findings are deferred and listed in the final report to the customer.
 
 ## Window check
 
-To be done by the customer, in both themes:
+Passed by the customer on 2026-11-10, in both themes:
 
-- [ ] Ctrl+Shift+P and Ctrl+P, driven from the keyboard alone; a click outside onto another control leaves
+- [x] Ctrl+Shift+P and Ctrl+P, driven from the keyboard alone; a click outside onto another control leaves
   that control focused; Escape returns to where the pick was opened from.
-- [ ] Each status item's list, and the spinner during a build.
-- [ ] Completion that narrows while you type; near the bottom of the editor it opens above the caret; a
+- [x] Each status item's list, and the spinner during a build.
+- [x] Completion that narrows while you type; near the bottom of the editor it opens above the caret; a
   double-clicked row is inserted and you can keep typing.
-- [ ] F2 with Enter, and F2 with Shift+Enter then Apply, from the keyboard and from the menu. The caret
+- [x] F2 with Enter, and F2 with Shift+Enter then Apply, from the keyboard and from the menu. The caret
   stays on its line. Note what Ctrl+Z does afterwards.
-- [ ] The bell after a failed build: its glyph, the count, and a row that is invoked or cleared.
-- [ ] A file changed in another editor, clean and modified, and a file deleted: the bar's layout, Reload,
+- [x] The bell after a failed build: its glyph, the count, and a row that is invoked or cleared.
+- [x] A file changed in another editor, clean and modified, and a file deleted: the bar's layout, Reload,
   Keep Mine and Merge, and the caret staying where it was.
-- [ ] Ctrl+Shift+P from the terminal while `ping -t` runs, Escape back to the terminal, and Ctrl+C stopping
+- [x] Ctrl+Shift+P from the terminal while `ping -t` runs, Escape back to the terminal, and Ctrl+C stopping
   it. Ctrl+Shift+J and Ctrl+Tab from the terminal.
-- [ ] A build toast while the quick pick is open: the pick stays open and the toast appears after Escape.
+- [x] A build toast while the quick pick is open: the pick stays open and the toast appears after Escape.
   Without a popover, note whether the keyboard stays in the editor (R16).

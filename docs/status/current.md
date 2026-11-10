@@ -37,8 +37,9 @@ Phase 3 (structured views) is accepted
 [`2026-11-08-tyfpcode-workbench-shell-phase-3.md`](../plans/2026-11-08-tyfpcode-workbench-shell-phase-3.md).
 Phase 4 (overlays and the rest) runs in two parts; its plan is
 [`2026-11-09-tyfpcode-workbench-shell-phase-4.md`](../plans/2026-11-09-tyfpcode-workbench-shell-phase-4.md).
-Part A (the overlays) is built and awaits acceptance; part B (the remaining views) starts when part A
-has merged.
+Part A (the overlays) is accepted
+([`workbench-shell-phase-4a.md`](../acceptance/workbench-shell-phase-4a.md)); part B (the remaining
+views) is next.
 Stage 2 resumes when the four phases have merged.
 
 | Stage | Ends when | Judged by |
