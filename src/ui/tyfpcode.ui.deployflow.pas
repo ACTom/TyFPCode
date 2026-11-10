@@ -17,7 +17,6 @@ const
   DeployFlowStepTarget = 0;
   DeployFlowStepReview = 1;
   DeployFlowStepDeploy = 2;
-  DeployFlowTargetEnvironment = 'local';
   DeployFlowProjectIcon = 'package';
   DeployFlowOutputIcon = 'file';
   DeployFlowOutputsIcon = 'files';
@@ -30,9 +29,6 @@ resourcestring
   DeployFlowBrowseTitle = 'Choose the deploy destination';
   DeployFlowNeedName = 'Name the deploy target.';
   DeployFlowNeedDestination = 'Choose the destination folder.';
-  DeployFlowNoProject = 'Open a project to deploy its build.';
-  DeployFlowNoBuild =
-    'The startup project has no recorded build. Build it, then deploy.';
   DeployFlowPrimaryOutputFormat = 'Primary output: %s';
   DeployFlowOutputsNode = 'Outputs';
   DeployFlowDestinationFormat = 'Destination: %s';
@@ -213,23 +209,17 @@ end;
 procedure TTyDeployFlowFrame.EnterReview;
 var
   Target: TTyDeployTarget;
-  ProjectPath: string;
+  Reason: string;
 begin
   Target := Default(TTyDeployTarget);
   Target.Name := Trim(TargetNameEdit.Text);
-  Target.Environment := DeployFlowTargetEnvironment;
   Target.DestinationDirectory := Trim(DestinationEdit.Text);
   FController.SetDeployTarget(Target);
   ReviewDestinationLabel.Caption := Format(DeployFlowDestinationFormat,
     [Target.DestinationDirectory]);
-  ProjectPath := FController.RunTargetPath;
-  FHasBuild := False;
-  if ProjectPath = '' then
-    ReviewEmpty.Description := DeployFlowNoProject
-  else if FController.LastArtifact(ProjectPath, FArtifact) then
-    FHasBuild := True
-  else
-    ReviewEmpty.Description := DeployFlowNoBuild;
+  FHasBuild := FController.StartupArtifact(FArtifact, Reason);
+  if not FHasBuild then
+    ReviewEmpty.Description := Reason;
   ReviewEmpty.Visible := not FHasBuild;
   ReviewTree.Visible := FHasBuild;
   if FHasBuild then

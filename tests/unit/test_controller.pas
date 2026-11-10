@@ -637,6 +637,8 @@ type
     procedure AFailedDeployKeepsItsReason;
     procedure DeployCopiesWithoutLaunchingTheCopy;
     procedure ADeployWhileBusyIsRefusedQuietly;
+    procedure StartupArtifactSaysWhyItHasNone;
+    procedure TheDeployTargetDefaultsToLocal;
     procedure APipelineFailureAfterThePreHookIsQuiet;
     procedure APostHookFailureIsKeptBesideTheSuccess;
     procedure StatusNamesBranchAheadBehindTaskAndDeploy;
@@ -11014,6 +11016,54 @@ begin
   AssertTrue('the first deploy still succeeds', FController.LastDeploySucceeded);
   AssertEquals('and its success clears the busy reason', '',
     FController.LastDeployError);
+end;
+
+procedure TControllerTests.StartupArtifactSaysWhyItHasNone;
+var
+  Artifact: TTyArtifact;
+  Reason: string;
+begin
+  AssertFalse('no project, no artifact',
+    FController.StartupArtifact(Artifact, Reason));
+  AssertEquals('the reason asks for a project', AppMessageDeployNoProject,
+    Reason);
+  WriteGroup;
+  AssertFalse('an unbuilt startup project has none',
+    FController.StartupArtifact(Artifact, Reason));
+  AssertEquals('the reason says there is no build', AppMessageDeployNoBuild,
+    Reason);
+  AssertTrue('another project builds', FController.BuildProject(
+    SourcePath('tool' + PathDelim + 'tool.lpi'), biBuild));
+  FinishLastBuild(0);
+  AssertFalse('a build of another project does not count',
+    FController.StartupArtifact(Artifact, Reason));
+  AssertTrue('the startup project builds', FController.BuildProject(
+    SourcePath('app' + PathDelim + 'app.lpi'), biBuild));
+  FinishLastBuild(0);
+  AssertTrue('its build is found',
+    FController.StartupArtifact(Artifact, Reason));
+  AssertEquals('with no reason', '', Reason);
+  AssertTrue('the artifact is the startup project''s',
+    SameFileName(SourcePath('app' + PathDelim + 'app.lpi'),
+    Artifact.ProjectPath));
+  AssertTrue('and its built file: ' + Artifact.PrimaryOutput,
+    SameFileName(FController.ArtifactPath, Artifact.PrimaryOutput));
+end;
+
+procedure TControllerTests.TheDeployTargetDefaultsToLocal;
+var
+  Target: TTyDeployTarget;
+begin
+  Target := Default(TTyDeployTarget);
+  Target.Name := 'lab';
+  FController.SetDeployTarget(Target);
+  AssertEquals('an unset environment is local', 'local',
+    FController.DeployTarget.Environment);
+  AssertEquals('the name is kept', 'lab', FController.DeployTarget.Name);
+  Target.Environment := 'remote';
+  FController.SetDeployTarget(Target);
+  AssertEquals('a declared environment is kept', 'remote',
+    FController.DeployTarget.Environment);
 end;
 
 procedure TControllerTests.APipelineFailureAfterThePreHookIsQuiet;

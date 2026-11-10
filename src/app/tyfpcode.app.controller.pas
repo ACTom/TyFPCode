@@ -114,6 +114,11 @@ const
     'The post-deploy hook failed: ';
   AppMessageDeployWhileBusy =
     'A deploy is already running.';
+  AppMessageDeployNoProject = 'Open a project to deploy its build.';
+  AppMessageDeployNoBuild =
+    'The startup project has no recorded build. Build it, then deploy.';
+  AppMessageDeployOverwritesBuild =
+    'The destination would overwrite the build output: ';
   AppMessageCommandBuildRefused =
     'The build.project command refused the build.';
   CommandBuildProjectId = 'build.project';
@@ -385,6 +390,7 @@ type
     function RecordedArtifact(const AProjectPath: string): string;
     procedure RecordArtifact(const AProjectPath, AArtifact: string);
     function ModifiedUnitCountOf(AProject: TTyProject): Integer;
+    function RunTargetPath: string;
     procedure ContinueBuildAll;
     function AnalysisProject: TTyProject;
     function IsGroupTarget(const APath: string): Boolean;
@@ -663,7 +669,8 @@ type
       out AOperation: TTyDeployOperation; out AError: string): Boolean;
     function LastArtifact(const AProjectPath: string;
       out AArtifact: TTyArtifact): Boolean;
-    function RunTargetPath: string;
+    function StartupArtifact(out AArtifact: TTyArtifact;
+      out AReason: string): Boolean;
     procedure RecordArtifactForTest(const AProjectPath, AArtifact: string);
     function BeginMerge(const ASnapshot: TTyRepositorySnapshot;
       const APath, ABase, AOurs, ATheirs: UTF8String;
@@ -5045,6 +5052,24 @@ begin
   Result := True;
 end;
 
+function TAppController.StartupArtifact(out AArtifact: TTyArtifact;
+  out AReason: string): Boolean;
+var
+  ProjectPath: string;
+begin
+  AReason := '';
+  ProjectPath := RunTargetPath;
+  if ProjectPath = '' then
+  begin
+    AArtifact := Default(TTyArtifact);
+    AReason := AppMessageDeployNoProject;
+    Exit(False);
+  end;
+  Result := LastArtifact(ProjectPath, AArtifact);
+  if not Result then
+    AReason := AppMessageDeployNoBuild;
+end;
+
 procedure TAppController.RecordArtifactForTest(const AProjectPath,
   AArtifact: string);
 begin
@@ -5858,6 +5883,8 @@ end;
 procedure TAppController.SetDeployTarget(const ATarget: TTyDeployTarget);
 begin
   FDeployTarget := ATarget;
+  if FDeployTarget.Environment = '' then
+    FDeployTarget.Environment := 'local';
 end;
 
 function TAppController.DeployArtifact(const AArtifact: TTyArtifact;
