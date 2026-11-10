@@ -51,7 +51,6 @@ uses
   tyfpcode.ui.problemsframe, tyfpcode.ui.problemsview, tyfpcode.core.treesurface,
   tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
   tyfpcode.ui.projectview,
-  tyfpcode.ui.recoveryview,
   tyfpcode.ui.renameframe, tyfpcode.ui.refactorpreview,
   tyfpcode.ui.refactorpreviewframe, tyfpcode.ui.searchview,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
@@ -117,16 +116,11 @@ type
     FFindPath: string;
     FFinder: TTyFinder;
     FJournal: TTyJournal;
-    FDiscardRecoveryButton: TTyButton;
-    FDismissRecoveryButton: TTyButton;
-    FRecoverButton: TTyButton;
-    FRecoveryActions: TTyPanel;
-    FRecoveryDismissed: Boolean;
-    FRecoveryHost: TTyPanel;
-    FRecoveryMemo: TTyMemo;
     FRecoveryModel: TTyRecoveryModel;
+    FRecoveryNotificationId: string;
     FRecoveryPending: Boolean;
-    FRecoveryView: TTyRecoveryView;
+    FRecoveryReveal: Boolean;
+    FRecoveryWelcomeRequested: Boolean;
     FSession: TTySession;
     FWorkspace: TTyWorkspace;
     FCodeEditor: TATSynEdit;
@@ -523,11 +517,12 @@ type
       var AllowClose: Boolean);
     procedure HandleTerminalPageReorder(Sender: TObject; AFromIndex,
       AToIndex: Integer);
-    procedure HandleDiscardRecoveryClick(Sender: TObject);
-    procedure HandleDismissRecoveryClick(Sender: TObject);
+    procedure HandleWelcomeDiscardRecovery(Sender: TObject; AIndex: Integer);
+    procedure HandleWelcomeRecover(Sender: TObject; AIndex: Integer);
+    function RecoveryRowOfLink(ALinkIndex: Integer): Integer;
+    function RecoveryRowsPending: Integer;
     procedure HandleFindClick(Sender: TObject);
     procedure HandleFindNextClick(Sender: TObject);
-    procedure HandleRecoverClick(Sender: TObject);
     procedure RefreshRecentFiles;
     procedure RefreshRecovery;
     procedure HandleOpenClick(Sender: TObject);
@@ -1037,6 +1032,8 @@ const
   CompletionCaretGap = 18;
   CompletionPageRows = 8;
 
+  RecoveryNotificationSource = 'recovery';
+
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
   StatusOperationsIndent = '     ';
@@ -1065,6 +1062,8 @@ resourcestring
   ProjectsCollapseAllHint = 'Collapse All';
   FilesRefreshHint = 'Refresh Explorer';
   HelpWelcomeCaption = 'Welcome';
+  RecoveryNotificationTitle = 'Unsaved work can be recovered';
+  RecoveryNotificationDetailFormat = '%d files from an earlier session';
   TextTabNoBody = 'No body is registered for the text tab "%s".';
   FlowTabNoBody = 'No body is registered for the flow tab "%s".';
   FileNewItemCaption = 'New Item...';
@@ -1387,8 +1386,6 @@ begin
   FStartCenterModel := nil;
   FStartCenterView.Free;
   FStartCenterView := nil;
-  FRecoveryView.Free;
-  FRecoveryView := nil;
   FProjectView := nil;
   FSearchView := nil;
   FCompletionView.Free;
@@ -2139,6 +2136,8 @@ begin
   FWelcomeFrame.OnOpenFile := @HandleOpenClick;
   FWelcomeFrame.OnNewFromTemplate := @HandleWelcomeTemplateClick;
   FWelcomeFrame.OnOpenRecent := @HandleWelcomeOpenRecent;
+  FWelcomeFrame.OnRecover := @HandleWelcomeRecover;
+  FWelcomeFrame.OnDiscardRecovery := @HandleWelcomeDiscardRecovery;
   FExplorerFrame := TTyApiExplorerFrame.Create(Self);
   FExplorerFrame.Name := 'ApiExplorerFrame';
   FExplorerFrame.Parent := FCodeHost;
@@ -2188,48 +2187,6 @@ begin
   FFindNextButton.Parent := FFindBar;
   FFindNextButton.SetBounds(276, 3, 84, 26);
 
-  FRecoveryHost := TTyPanel.Create(Self);
-  FRecoveryHost.Name := 'RecoveryHost';
-  FRecoveryHost.Caption := '';
-  FRecoveryHost.Parent := FCodeHost;
-  FRecoveryHost.Align := alClient;
-  FRecoveryHost.Visible := False;
-
-  FRecoveryActions := TTyPanel.Create(Self);
-  FRecoveryActions.Name := 'RecoveryActions';
-  FRecoveryActions.Caption := '';
-  FRecoveryActions.Parent := FRecoveryHost;
-  FRecoveryActions.Height := 36;
-  FRecoveryActions.Align := alTop;
-
-  FRecoverButton := TTyButton.Create(Self);
-  FRecoverButton.Name := 'RecoverButton';
-  FRecoverButton.Caption := 'Recover';
-  FRecoverButton.Parent := FRecoveryActions;
-  FRecoverButton.SetBounds(8, 5, 96, 26);
-
-  FDiscardRecoveryButton := TTyButton.Create(Self);
-  FDiscardRecoveryButton.Name := 'DiscardRecoveryButton';
-  FDiscardRecoveryButton.Caption := 'Discard';
-  FDiscardRecoveryButton.Parent := FRecoveryActions;
-  FDiscardRecoveryButton.SetBounds(112, 5, 96, 26);
-
-  FDismissRecoveryButton := TTyButton.Create(Self);
-  FDismissRecoveryButton.Name := 'DismissRecoveryButton';
-  FDismissRecoveryButton.Caption := 'Not Now';
-  FDismissRecoveryButton.Parent := FRecoveryActions;
-  FDismissRecoveryButton.SetBounds(216, 5, 96, 26);
-
-  FRecoveryMemo := TTyMemo.Create(Self);
-  FRecoveryMemo.Name := 'RecoveryMemo';
-  FRecoveryMemo.Parent := FRecoveryHost;
-  FRecoveryMemo.Align := alClient;
-  FRecoveryMemo.Font.Name := 'Consolas';
-  FRecoveryMemo.Font.Size := 10;
-  FRecoveryMemo.ReadOnly := True;
-  FRecoveryMemo.WordWrap := False;
-  FRecoveryMemo.ScrollBars := ssAutoBoth;
-
   FRegistry := TTyToolchainRegistry.Create;
   FSettings := TTyUserSettings.Create(TyFPCodeUserDataDirectory);
   FSettings.Load;
@@ -2244,7 +2201,6 @@ begin
   FWorkspace := TTyWorkspace.Create;
   FFinder := TTyFinder.Create;
   FRecoveryModel := TTyRecoveryModel.Create;
-  FRecoveryView := TTyRecoveryView.Create(FRecoveryMemo);
 
   EditorView := MakeEditorView(FCodeEditor);
   FOutputView := MakeOutputView(FOutputMemo);
@@ -2413,14 +2369,11 @@ begin
   FTasksFrame.OnTaskSelect := @HandleTaskSelect;
   FFindNextButton.OnClick := @HandleFindNextClick;
   FSearchFrame.OnSearch := @HandleSearchClick;
-  FRecoverButton.OnClick := @HandleRecoverClick;
   FDesignRestartButton.OnClick := @HandleDesignRestartClick;
   FDesignPreviousButton.OnClick := @HandleDesignPreviousClick;
   FDesignSafeButton.OnClick := @HandleDesignSafeClick;
   FDesignEventButton.OnClick := @HandleDesignEventClick;
   FDesignRenameButton.OnClick := @HandleDesignRenameClick;
-  FDiscardRecoveryButton.OnClick := @HandleDiscardRecoveryClick;
-  FDismissRecoveryButton.OnClick := @HandleDismissRecoveryClick;
   RefreshRecentFiles;
   RefreshRecovery;
 
@@ -3663,6 +3616,8 @@ begin
   if (ARow < 0) or (ARow > High(FNotificationsShown)) then
     Exit;
   FNotifications.Acknowledge(FNotificationsShown[ARow].Id);
+  if FNotificationsShown[ARow].Source = RecoveryNotificationSource then
+    FRecoveryWelcomeRequested := True;
   RenderNotifications;
   RefreshCommandState;
 end;
@@ -5976,8 +5931,11 @@ begin
   if not Assigned(FDocumentTabs) or not Assigned(FController) then
     Exit;
   SyncEditorTabs;
-  if FEditorTabs.Count = 0 then
+  if (FEditorTabs.Count = 0) or FRecoveryReveal then
+  begin
+    FRecoveryReveal := False;
     FEditorTabs.OpenWelcome;
+  end;
   Captions := TStringList.Create;
   FDocumentTabsBusy := True;
   try
@@ -6557,53 +6515,88 @@ end;
 
 procedure TMainForm.RefreshRecovery;
 var
-  I: Integer;
   Pending: Integer;
 begin
   if not FWorkspace.IsOpen then
-  begin
-    FRecoveryHost.Visible := False;
     Exit;
-  end;
   FRecoveryModel.Scan(FWorkspace.StateDirectory, FWorkspace.Id);
-  Pending := 0;
-  for I := 0 to FRecoveryModel.RowCount - 1 do
-    if FRecoveryModel[I].NeedsAction then
-      Inc(Pending);
+  Pending := RecoveryRowsPending;
   FStartCenterModel.SetRecoveryCount(Pending);
-  FRecoveryHost.Visible := (Pending > 0) and not FRecoveryDismissed;
-  if FRecoveryHost.Visible then
-    FRecoveryView.Render(FRecoveryModel.RowsArray);
+  if (Pending > 0) and (FRecoveryNotificationId = '') then
+  begin
+    FRecoveryNotificationId := FNotifications.Notify(ntDataLossRisk,
+      RecoveryNotificationTitle, Format(RecoveryNotificationDetailFormat,
+      [Pending]), RecoveryNotificationSource);
+    FRecoveryReveal := True;
+    RenderNotifications;
+  end
+  else if (Pending = 0) and (FRecoveryNotificationId <> '') then
+  begin
+    FNotifications.Acknowledge(FRecoveryNotificationId);
+    FRecoveryNotificationId := '';
+    RenderNotifications;
+  end;
+  RefreshWelcomePage;
 end;
 
-procedure TMainForm.HandleRecoverClick(Sender: TObject);
+function TMainForm.RecoveryRowsPending: Integer;
 var
-  Index: Integer;
+  I: Integer;
 begin
-  Index := 0;
-  while Index < FRecoveryModel.RowCount do
-    if not FRecoveryModel.Recover(Index, FController.Documents) then
-      Inc(Index);
+  Result := 0;
+  for I := 0 to FRecoveryModel.RowCount - 1 do
+    if FRecoveryModel[I].NeedsAction then
+      Inc(Result);
+end;
+
+function TMainForm.RecoveryRowOfLink(ALinkIndex: Integer): Integer;
+var
+  Seen: Integer;
+begin
+  Seen := 0;
+  for Result := 0 to FRecoveryModel.RowCount - 1 do
+    if FRecoveryModel[Result].NeedsAction then
+    begin
+      if Seen = ALinkIndex then
+        Exit;
+      Inc(Seen);
+    end;
+  Result := -1;
+end;
+
+procedure TMainForm.HandleWelcomeRecover(Sender: TObject; AIndex: Integer);
+var
+  Path: string;
+  Row, TabIndex: Integer;
+begin
+  Row := RecoveryRowOfLink(AIndex);
+  if Row < 0 then
+    Exit;
+  Path := FRecoveryModel[Row].DocumentPath;
+  if not FRecoveryModel.Recover(Row, FController.Documents) then
+    Exit;
   FController.ActivateDocument(FController.Documents.ActiveIndex);
   RefreshDocumentStrip;
+  if RecoveryRowsPending > 0 then
+    FRecoveryReveal := True
+  else
+  begin
+    TabIndex := FEditorTabs.IndexOfPath(Path);
+    if TabIndex >= 0 then
+      ActivateTab(TabIndex);
+  end;
   RefreshCommandState;
   FRecoveryPending := True;
 end;
 
-procedure TMainForm.HandleDiscardRecoveryClick(Sender: TObject);
+procedure TMainForm.HandleWelcomeDiscardRecovery(Sender: TObject;
+  AIndex: Integer);
 var
-  Index: Integer;
+  Row: Integer;
 begin
-  Index := 0;
-  while Index < FRecoveryModel.RowCount do
-    if not FRecoveryModel.Discard(Index) then
-      Inc(Index);
-  FRecoveryPending := True;
-end;
-
-procedure TMainForm.HandleDismissRecoveryClick(Sender: TObject);
-begin
-  FRecoveryDismissed := True;
+  Row := RecoveryRowOfLink(AIndex);
+  if (Row < 0) or not FRecoveryModel.Discard(Row) then
+    Exit;
   FRecoveryPending := True;
 end;
 
@@ -6766,10 +6759,16 @@ var
   Key: string;
   Index: Integer;
 begin
-  if not Assigned(FWelcomeFrame) or not Assigned(FStartCenterModel) then
+  if not Assigned(FWelcomeFrame) or not Assigned(FStartCenterModel) or
+    not Assigned(FRecoveryModel) then
     Exit;
   Key := IntToStr(FStartCenterModel.Revision) + '|' +
     ProductThemeName(ActiveProductTheme);
+  for Index := 0 to FRecoveryModel.RowCount - 1 do
+    if FRecoveryModel[Index].NeedsAction then
+      Key := Key + '|R' + FRecoveryModel[Index].DocumentPath + ':' +
+        IntToStr(Ord(FRecoveryModel[Index].State)) + ':' +
+        IntToStr(FRecoveryModel[Index].LineDelta);
   for Index := 0 to High(FWelcomeRecent) do
     Key := Key + '|' + FWelcomeRecent[Index];
   if Key = FWelcomeKey then
@@ -6778,6 +6777,17 @@ begin
   Facts := Default(TTyWelcomeFacts);
   Facts.Version := TyFPCodeVersion;
   Facts.RecentPaths := Copy(FWelcomeRecent, 0, Length(FWelcomeRecent));
+  for Index := 0 to FRecoveryModel.RowCount - 1 do
+    if FRecoveryModel[Index].NeedsAction then
+    begin
+      SetLength(Facts.Recoverable, Length(Facts.Recoverable) + 1);
+      Facts.Recoverable[High(Facts.Recoverable)].Path :=
+        FRecoveryModel[Index].DocumentPath;
+      Facts.Recoverable[High(Facts.Recoverable)].Reason :=
+        RecoveryStateMessage(FRecoveryModel[Index].State);
+      Facts.Recoverable[High(Facts.Recoverable)].Delta :=
+        RecoveryDeltaText(FRecoveryModel[Index].LineDelta);
+    end;
   for Capability := Low(TTyCapabilityId) to High(TTyCapabilityId) do
     Facts.Capabilities[Capability] :=
       FStartCenterModel.CapabilityReportFor(Capability);
@@ -12107,6 +12117,12 @@ begin
   begin
     FRecoveryPending := False;
     RefreshRecovery;
+  end;
+  if FRecoveryWelcomeRequested then
+  begin
+    FRecoveryWelcomeRequested := False;
+    CloseNotifications;
+    ActivateTab(FEditorTabs.OpenWelcome);
   end;
   RefreshProblems;
   RefreshStartCenter;

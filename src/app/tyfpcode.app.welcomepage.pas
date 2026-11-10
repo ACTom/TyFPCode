@@ -8,10 +8,15 @@ uses
   Classes, SysUtils, tyfpcode.core.capability;
 
 type
-  TTyWelcomeAction = (waNone, waOpenFile, waNewFromTemplate, waOpenRecent);
+  TTyWelcomeAction = (waNone, waOpenFile, waNewFromTemplate, waOpenRecent,
+    waRecover, waDiscardRecovery);
 
   TTyWelcomePalette = record
     Muted, Ready, Warning, Error: string;
+  end;
+
+  TTyWelcomeRecovery = record
+    Path, Reason, Delta: string;
   end;
 
   TTyWelcomeFacts = record
@@ -19,10 +24,11 @@ type
     RecentPaths: array of string;
     Capabilities: array[TTyCapabilityId] of TTyCapabilityReport;
     ToolchainDetail: string;
+    Recoverable: array of TTyWelcomeRecovery;
   end;
 
   TTyWelcomeSections = record
-    Header, Start, Recent, Toolchain, Shortcuts: string;
+    Header, Start, Recent, Toolchain, Shortcuts, Recovery: string;
   end;
 
 resourcestring
@@ -45,6 +51,9 @@ resourcestring
   WelcomeShortcutPanel = 'Panel';
   WelcomeShortcutNextTab = 'Next tab';
   WelcomeShortcutCodeAndForm = 'Code and form';
+  WelcomeRecoveryHeading = 'Recover';
+  WelcomeRecoverLink = 'Recover';
+  WelcomeDiscardLink = 'Discard';
 
 function BuildWelcomePage(const AFacts: TTyWelcomeFacts;
   const APalette: TTyWelcomePalette): TTyWelcomeSections;
@@ -59,6 +68,8 @@ const
   WelcomeLinkOpenFile = 'tyfpcode:open-file';
   WelcomeLinkNewFromTemplate = 'tyfpcode:new-from-template';
   WelcomeLinkRecentPrefix = 'tyfpcode:recent:';
+  WelcomeLinkRecoverPrefix = 'tyfpcode:recover/';
+  WelcomeLinkDiscardRecoveryPrefix = 'tyfpcode:discard-recovery/';
   WelcomeGap = '&nbsp;&nbsp;';
   WelcomeLineBreak = '<br>';
 
@@ -140,6 +151,22 @@ begin
         WelcomeHtmlEscape(ExtractFileDir(Path))) + WelcomeLineBreak;
     end;
 
+  Result.Recovery := '';
+  if Length(AFacts.Recoverable) > 0 then
+  begin
+    Result.Recovery := Heading(WelcomeRecoveryHeading);
+    for Index := 0 to High(AFacts.Recoverable) do
+      Result.Recovery := Result.Recovery + '<b>' + WelcomeHtmlEscape(
+        ExtractFileName(AFacts.Recoverable[Index].Path)) + '</b>' + WelcomeGap +
+        Coloured(APalette.Muted, WelcomeHtmlEscape(
+        AFacts.Recoverable[Index].Delta)) + WelcomeLineBreak +
+        Coloured(APalette.Muted, WelcomeHtmlEscape(
+        AFacts.Recoverable[Index].Reason)) + WelcomeLineBreak +
+        Link(WelcomeLinkRecoverPrefix + IntToStr(Index), WelcomeRecoverLink) +
+        WelcomeGap + Link(WelcomeLinkDiscardRecoveryPrefix + IntToStr(Index),
+        WelcomeDiscardLink) + WelcomeLineBreak;
+  end;
+
   Result.Toolchain := Heading(WelcomeToolchainHeading);
   if AFacts.ToolchainDetail <> '' then
     Result.Toolchain := Result.Toolchain + Coloured(APalette.Muted,
@@ -163,10 +190,21 @@ begin
     Shortcut('F12', WelcomeShortcutCodeAndForm, APalette);
 end;
 
-function ParseWelcomeLink(const AHref: string; out AAction: TTyWelcomeAction;
+function ParseLinkIndex(const AHref, APrefix: string;
   out AIndex: Integer): Boolean;
 var
   Tail: string;
+begin
+  AIndex := -1;
+  Tail := Copy(AHref, Length(APrefix) + 1, MaxInt);
+  Result := (Tail <> '') and TryStrToInt(Tail, AIndex) and (AIndex >= 0) and
+    (Tail[1] <> '+');
+  if not Result then
+    AIndex := -1;
+end;
+
+function ParseWelcomeLink(const AHref: string; out AAction: TTyWelcomeAction;
+  out AIndex: Integer): Boolean;
 begin
   AAction := waNone;
   AIndex := -1;
@@ -178,14 +216,23 @@ begin
   else if Copy(AHref, 1, Length(WelcomeLinkRecentPrefix)) =
     WelcomeLinkRecentPrefix then
   begin
-    Tail := Copy(AHref, Length(WelcomeLinkRecentPrefix) + 1, MaxInt);
-    if (Tail = '') or not TryStrToInt(Tail, AIndex) or (AIndex < 0) or
-      (Tail[1] = '+') then
-    begin
-      AIndex := -1;
-      Exit(False);
-    end;
-    AAction := waOpenRecent;
+    Result := ParseLinkIndex(AHref, WelcomeLinkRecentPrefix, AIndex);
+    if Result then
+      AAction := waOpenRecent;
+  end
+  else if Copy(AHref, 1, Length(WelcomeLinkRecoverPrefix)) =
+    WelcomeLinkRecoverPrefix then
+  begin
+    Result := ParseLinkIndex(AHref, WelcomeLinkRecoverPrefix, AIndex);
+    if Result then
+      AAction := waRecover;
+  end
+  else if Copy(AHref, 1, Length(WelcomeLinkDiscardRecoveryPrefix)) =
+    WelcomeLinkDiscardRecoveryPrefix then
+  begin
+    Result := ParseLinkIndex(AHref, WelcomeLinkDiscardRecoveryPrefix, AIndex);
+    if Result then
+      AAction := waDiscardRecovery;
   end
   else
     Result := False;

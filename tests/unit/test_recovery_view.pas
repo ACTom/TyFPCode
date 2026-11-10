@@ -5,218 +5,150 @@ unit test_recovery_view;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.app.recovery, tyfpcode.ui.recoveryview;
+  Classes, SysUtils, fpcunit, testregistry, tyfpcode.core.capability,
+  tyfpcode.app.recovery, tyfpcode.app.welcomepage;
 
 type
-  TFakeRecoverySurface = class(TInterfacedObject, ITyRecoverySurface)
+  TRecoverySectionTests = class(TTestCase)
   private
-    FClearCount: Integer;
-    FRows: TStringList;
-    FUpdateDepth: Integer;
-    FMaximumUpdateDepth: Integer;
-  public
-    constructor Create;
-    destructor Destroy; override;
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-    property ClearCount: Integer read FClearCount;
-    property MaximumUpdateDepth: Integer read FMaximumUpdateDepth;
-    property Rows: TStringList read FRows;
-    property UpdateDepth: Integer read FUpdateDepth;
-  end;
-
-  TRecoveryViewTests = class(TTestCase)
-  private
-    FSurface: TFakeRecoverySurface;
-    FSurfaceRef: ITyRecoverySurface;
-    FView: TTyRecoveryView;
-    function SampleRow(const AName: string;
-      AState: TTyRecoveryState; ALineDelta: Integer): TTyRecoveryRow;
-  protected
-    procedure SetUp; override;
-    procedure TearDown; override;
+    function Palette: TTyWelcomePalette;
+    function PageWith(const AFiles: array of string): TTyWelcomeSections;
   published
-    procedure AnEmptyModelRendersTheNothingToRecoverHeading;
-    procedure EachRowRendersItsIdentityAndItsReason;
+    procedure TheRecoverySectionListsEachDocument;
+    procedure NoRecoverySectionWithoutWork;
+    procedure RecoveryLinksParse;
     procedure APositiveLineDeltaReadsAsMoreAndANegativeOneAsFewer;
     procedure AZeroLineDeltaSaysSoRatherThanSayingMore;
-    procedure ARowNeedingNoActionStillRendersItsReason;
-    procedure EachRenderClearsTheSurfaceAndBracketsOneUpdate;
-    procedure ARenderOverManyRowsGrowsPastTheInitialCapacity;
+    procedure EveryStateHasItsOwnReasonText;
+    procedure ASectionOverManyDocumentsLinksEachOneByIndex;
   end;
 
 implementation
 
-constructor TFakeRecoverySurface.Create;
+function TRecoverySectionTests.Palette: TTyWelcomePalette;
 begin
-  inherited Create;
-  FRows := TStringList.Create;
+  Result.Muted := '#777777';
+  Result.Ready := '#00AA00';
+  Result.Warning := '#AAAA00';
+  Result.Error := '#CC0000';
 end;
 
-destructor TFakeRecoverySurface.Destroy;
-begin
-  FRows.Free;
-  inherited Destroy;
-end;
-
-procedure TFakeRecoverySurface.AppendRow(const AText: string);
-begin
-  FRows.Add(AText);
-end;
-
-procedure TFakeRecoverySurface.BeginUpdate;
-begin
-  Inc(FUpdateDepth);
-  if FUpdateDepth > FMaximumUpdateDepth then
-    FMaximumUpdateDepth := FUpdateDepth;
-end;
-
-procedure TFakeRecoverySurface.Clear;
-begin
-  Inc(FClearCount);
-  FRows.Clear;
-end;
-
-procedure TFakeRecoverySurface.EndUpdate;
-begin
-  Dec(FUpdateDepth);
-end;
-
-procedure TRecoveryViewTests.SetUp;
-begin
-  inherited SetUp;
-  FSurface := TFakeRecoverySurface.Create;
-  FSurfaceRef := FSurface;
-  FView := TTyRecoveryView.Create(FSurfaceRef);
-end;
-
-procedure TRecoveryViewTests.TearDown;
-begin
-  FView.Free;
-  FView := nil;
-  FSurfaceRef := nil;
-  FSurface := nil;
-  inherited TearDown;
-end;
-
-function TRecoveryViewTests.SampleRow(const AName: string;
-  AState: TTyRecoveryState; ALineDelta: Integer): TTyRecoveryRow;
-begin
-  Result := Default(TTyRecoveryRow);
-  Result.DocumentPath := 'C:\work\' + AName;
-  Result.JournalPath := 'C:\state\journal\abcdef.journal';
-  Result.WorkspaceId := 'ws-aaaa';
-  Result.SnapshotUnix := 1787000000;
-  Result.State := AState;
-  Result.LineDelta := ALineDelta;
-end;
-
-procedure TRecoveryViewTests.AnEmptyModelRendersTheNothingToRecoverHeading;
+function TRecoverySectionTests.PageWith(
+  const AFiles: array of string): TTyWelcomeSections;
 var
-  Rows: array of TTyRecoveryRow;
+  Capability: TTyCapabilityId;
+  Facts: TTyWelcomeFacts;
+  Index: Integer;
 begin
-  SetLength(Rows, 0);
-  FView.Render(Rows);
-  AssertEquals('one heading is rendered', 1, FView.RowCount);
-  AssertEquals(RecoveryHeadingNothingToRecover, FView[0]);
-  AssertEquals('the empty render balances its update too', 0,
-    FSurface.UpdateDepth);
+  Facts := Default(TTyWelcomeFacts);
+  Facts.Version := '0.9.394.0';
+  for Capability := Low(TTyCapabilityId) to High(TTyCapabilityId) do
+    Facts.Capabilities[Capability] := MakeCapabilityReport(Capability,
+      tchReady, 'Works.', '');
+  SetLength(Facts.Recoverable, Length(AFiles));
+  for Index := 0 to High(AFiles) do
+  begin
+    Facts.Recoverable[Index].Path := 'C:\work\' + AFiles[Index];
+    Facts.Recoverable[Index].Reason := RecoveryStateMessage(trsFileUnchanged);
+    Facts.Recoverable[Index].Delta := RecoveryDeltaText(Index + 1);
+  end;
+  Result := BuildWelcomePage(Facts, Palette);
 end;
 
-procedure TRecoveryViewTests.EachRowRendersItsIdentityAndItsReason;
+procedure TRecoverySectionTests.TheRecoverySectionListsEachDocument;
 var
-  Rows: array of TTyRecoveryRow;
+  Page: TTyWelcomeSections;
 begin
-  SetLength(Rows, 1);
-  Rows[0] := SampleRow('first.pas', trsFileUnchanged, 2);
-  FView.Render(Rows);
-  AssertEquals('a heading and two lines for one row', 3, FView.RowCount);
-  AssertEquals(RecoveryHeadingTitle, FView[0]);
-  AssertTrue('the identity line names the file',
-    Pos('first.pas', FView[1]) > 0);
-  AssertTrue('and carries the snapshot time',
-    Pos('snapshot ', FView[1]) > 0);
-  AssertEquals('the reason line is the state message',
-    '    ' + RecoveryMessageFileUnchanged, FView[2]);
+  Page := PageWith(['first.pas', 'second&co.pas']);
+  AssertTrue('the first document is named', Pos('first.pas', Page.Recovery) > 0);
+  AssertTrue('the second is named and escaped',
+    Pos('second&amp;co.pas', Page.Recovery) > 0);
+  AssertTrue('the reason is shown',
+    Pos(RecoveryMessageFileUnchanged, Page.Recovery) > 0);
+  AssertTrue('and the delta',
+    Pos('1 unsaved lines more', Page.Recovery) > 0);
+  AssertTrue('Recover links the first row',
+    Pos('href="tyfpcode:recover/0"', Page.Recovery) > 0);
+  AssertTrue('Discard links the second row',
+    Pos('href="tyfpcode:discard-recovery/1"', Page.Recovery) > 0);
 end;
 
-procedure TRecoveryViewTests.APositiveLineDeltaReadsAsMoreAndANegativeOneAsFewer;
-var
-  Rows: array of TTyRecoveryRow;
+procedure TRecoverySectionTests.NoRecoverySectionWithoutWork;
 begin
-  SetLength(Rows, 2);
-  Rows[0] := SampleRow('first.pas', trsFileUnchanged, 2);
-  Rows[1] := SampleRow('second.pas', trsFileUnchanged, -3);
-  FView.Render(Rows);
-  AssertTrue('a positive delta reads as more',
-    Pos('2 unsaved lines more', FView[1]) > 0);
-  AssertTrue('a negative delta reads as fewer',
-    Pos('3 unsaved lines fewer', FView[3]) > 0);
+  AssertEquals('nothing to recover, no section', '',
+    PageWith([]).Recovery);
 end;
 
-procedure TRecoveryViewTests.AZeroLineDeltaSaysSoRatherThanSayingMore;
+procedure TRecoverySectionTests.RecoveryLinksParse;
 var
-  Rows: array of TTyRecoveryRow;
+  Action: TTyWelcomeAction;
+  Index: Integer;
 begin
-  SetLength(Rows, 1);
-  Rows[0] := SampleRow('first.pas', trsFileChanged, 0);
-  FView.Render(Rows);
-  AssertTrue('a zero delta reads as the same line count',
-    Pos('same line count', FView[1]) > 0);
-  AssertEquals('and it is never rendered as a count of lines', 0,
-    Pos('0 unsaved lines', FView[1]));
-  AssertEquals('the delta text itself is the same line count',
-    RecoveryDeltaSame, RecoveryDeltaText(0));
+  AssertTrue('recover parses',
+    ParseWelcomeLink('tyfpcode:recover/3', Action, Index));
+  AssertTrue('as a recover', Action = waRecover);
+  AssertEquals('with its index', 3, Index);
+  AssertTrue('discard parses',
+    ParseWelcomeLink('tyfpcode:discard-recovery/0', Action, Index));
+  AssertTrue('as a discard', Action = waDiscardRecovery);
+  AssertEquals('with its index', 0, Index);
+  AssertFalse('a missing index is refused',
+    ParseWelcomeLink('tyfpcode:recover/', Action, Index));
+  AssertFalse('a negative index is refused',
+    ParseWelcomeLink('tyfpcode:discard-recovery/-1', Action, Index));
+  AssertFalse('a word is refused',
+    ParseWelcomeLink('tyfpcode:recover/all', Action, Index));
+  AssertTrue('and nothing is asked of a refused link', Action = waNone);
 end;
 
-procedure TRecoveryViewTests.ARowNeedingNoActionStillRendersItsReason;
-var
-  Rows: array of TTyRecoveryRow;
+procedure TRecoverySectionTests.
+  APositiveLineDeltaReadsAsMoreAndANegativeOneAsFewer;
 begin
-  SetLength(Rows, 1);
-  Rows[0] := SampleRow('first.pas', trsIdentical, 0);
-  FView.Render(Rows);
-  AssertEquals('a heading and two lines even for a resolved row', 3,
-    FView.RowCount);
-  AssertEquals('the reason line explains why it needs nothing',
-    '    ' + RecoveryMessageIdentical, FView[2]);
+  AssertEquals('a positive delta reads as more', '2 unsaved lines more',
+    RecoveryDeltaText(2));
+  AssertEquals('a negative delta reads as fewer', '3 unsaved lines fewer',
+    RecoveryDeltaText(-3));
 end;
 
-procedure TRecoveryViewTests.EachRenderClearsTheSurfaceAndBracketsOneUpdate;
-var
-  Rows: array of TTyRecoveryRow;
+procedure TRecoverySectionTests.AZeroLineDeltaSaysSoRatherThanSayingMore;
 begin
-  SetLength(Rows, 1);
-  Rows[0] := SampleRow('first.pas', trsFileUnchanged, 1);
-  FView.Render(Rows);
-  FView.Render(Rows);
-  AssertEquals('each render clears the surface', 2, FSurface.ClearCount);
-  AssertEquals('only the latest render survives', 3, FView.RowCount);
-  AssertEquals('the surface holds the same rows', 3, FSurface.Rows.Count);
-  AssertEquals('the update is balanced', 0, FSurface.UpdateDepth);
-  AssertEquals('and never nests', 1, FSurface.MaximumUpdateDepth);
+  AssertEquals('the delta text is the same line count', RecoveryDeltaSame,
+    RecoveryDeltaText(0));
+  AssertEquals('and it is never a count of lines', 0,
+    Pos('0 unsaved lines', RecoveryDeltaText(0)));
 end;
 
-procedure TRecoveryViewTests.ARenderOverManyRowsGrowsPastTheInitialCapacity;
-var
-  I: Integer;
-  Rows: array of TTyRecoveryRow;
+procedure TRecoverySectionTests.EveryStateHasItsOwnReasonText;
 begin
-  SetLength(Rows, 40);
-  for I := 0 to High(Rows) do
-    Rows[I] := SampleRow(Format('unit%d.pas', [I]), trsFileUnchanged, I);
-  FView.Render(Rows);
-  AssertEquals('a heading and two lines for every row', 81, FView.RowCount);
-  AssertEquals('the surface received every one of them', 81,
-    FSurface.Rows.Count);
-  AssertTrue('the last row survived the growth',
-    Pos('unit39.pas', FView[79]) > 0);
+  AssertEquals(RecoveryMessageFileMissing,
+    RecoveryStateMessage(trsFileMissing));
+  AssertEquals(RecoveryMessageFileUnchanged,
+    RecoveryStateMessage(trsFileUnchanged));
+  AssertEquals(RecoveryMessageFileChanged,
+    RecoveryStateMessage(trsFileChanged));
+  AssertEquals('even a resolved row explains why it needs nothing',
+    RecoveryMessageIdentical, RecoveryStateMessage(trsIdentical));
+end;
+
+procedure TRecoverySectionTests.ASectionOverManyDocumentsLinksEachOneByIndex;
+var
+  Files: array of string;
+  Index: Integer;
+  Page: TTyWelcomeSections;
+begin
+  SetLength(Files, 40);
+  for Index := 0 to High(Files) do
+    Files[Index] := Format('unit%d.pas', [Index]);
+  Page := PageWith(Files);
+  AssertTrue('the last document is listed',
+    Pos('unit39.pas', Page.Recovery) > 0);
+  AssertTrue('and linked by its own index',
+    Pos('href="tyfpcode:recover/39"', Page.Recovery) > 0);
+  AssertEquals('there is no 40th link', 0,
+    Pos('tyfpcode:recover/40', Page.Recovery));
 end;
 
 initialization
-  RegisterTest(TRecoveryViewTests);
+  RegisterTest(TRecoverySectionTests);
 
 end.

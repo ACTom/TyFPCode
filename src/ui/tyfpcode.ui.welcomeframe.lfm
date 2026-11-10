@@ -41,10 +41,22 @@ object TyWelcomeFrame: TTyWelcomeFrame
         Width = 280
         Caption = ''
         TabOrder = 1
-        object StartLabel: TTyHtmlLabel
+        object RecoveryLabel: TTyHtmlLabel
           Left = 0
           Height = 72
           Top = 0
+          Width = 280
+          Align = alTop
+          AutoSize = True
+          BorderSpacing.Bottom = 20
+          Visible = False
+          OnLinkClick = WelcomeLinkClick
+          OnChangeBounds = SectionResize
+        end
+        object StartLabel: TTyHtmlLabel
+          Left = 0
+          Height = 72
+          Top = 92
           Width = 280
           Align = alTop
           AutoSize = True
@@ -55,7 +67,7 @@ object TyWelcomeFrame: TTyWelcomeFrame
         object RecentLabel: TTyHtmlLabel
           Left = 0
           Height = 200
-          Top = 92
+          Top = 184
           Width = 280
           Align = alTop
           AutoSize = True
