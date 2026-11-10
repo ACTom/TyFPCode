@@ -635,6 +635,7 @@ type
     procedure DeployRunningFollowsThePreHook;
     procedure AFailedPreHookKeepsItsReason;
     procedure AFailedDeployKeepsItsReason;
+    procedure DeployCopiesWithoutLaunchingTheCopy;
     procedure APostHookFailureIsKeptBesideTheSuccess;
     procedure StatusNamesBranchAheadBehindTaskAndDeploy;
     procedure HealthFindingsRoutedAsData;
@@ -6592,11 +6593,11 @@ begin
   Provider := TTyLocalDeployProvider.Create;
   FController.AddDeployProvider(Provider);
   FController.SetDeployTarget(Target);
-  AssertTrue('the deploy launches its pipeline before the post hook',
+  AssertTrue('the deploy runs its pipeline before the post hook',
     FController.DeployArtifact(Artifact, Operation, ErrorText));
-  AssertEquals('the launch plus the post hook start', 2,
+  AssertEquals('only the post hook starts a process', 1,
     FProcesses.CreatedCount);
-  AssertEquals('the post hook runs after the launch', 'task-exe',
+  AssertEquals('the post hook runs after the copy', 'task-exe',
     FProcesses.LastRunner.Spec.Executable);
   AssertTrue('the pipeline already landed the file: ' + DeployedFile,
     FileExists(DeployedFile));
@@ -10933,6 +10934,29 @@ begin
     FController.DeployArtifact(Artifact, Operation, ErrorText));
   AssertEquals('a success clears the reason', '',
     FController.LastDeployError);
+end;
+
+procedure TControllerTests.DeployCopiesWithoutLaunchingTheCopy;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy succeeds: ' + ErrorText,
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertTrue('the file lands: ' + DeployedFile, FileExists(DeployedFile));
+  AssertEquals('nothing is launched', 0, FProcesses.CreatedCount);
+  AssertEquals('the operation names the provider', LocalDeployProviderName,
+    Operation.ProviderName);
+  AssertEquals('and the artifact', 'artifact-1', Operation.ArtifactId);
+  AssertEquals('and the deployed location', DeployedFile,
+    Operation.DeployedLocation);
+  AssertEquals('the controller keeps the provider name',
+    LocalDeployProviderName, FController.LastDeployOperation.ProviderName);
 end;
 
 procedure TControllerTests.APostHookFailureIsKeptBesideTheSuccess;

@@ -1363,7 +1363,7 @@ end;
 function TMainFormFlowTabsTests.OpenDeployProject(
   AWithBuild: Boolean): string;
 var
-  LpiPath, ProjectRoot, Runnable: string;
+  LpiPath, ProjectRoot: string;
 begin
   ProjectRoot := FRoot + 'deploy-src';
   AssertTrue('create the deploy project root', ForceDirectories(ProjectRoot));
@@ -1388,13 +1388,9 @@ begin
     PathDelim + 'example.exe';
   if not AWithBuild then
     Exit;
-  Runnable := GetEnvironmentVariable('SystemRoot') + PathDelim +
-    'System32' + PathDelim + 'hostname.exe';
-  AssertTrue('a small real program stands in for the build: ' + Runnable,
-    FileExists(Runnable));
   AssertTrue('create the output folder',
     ForceDirectories(ExtractFileDir(Result)));
-  CopyTestFile(Runnable, Result);
+  WriteTestFile(Result, 'built bytes');
   FForm.Controller.RecordArtifactForTest(FForm.Controller.Project.Path,
     Result);
 end;

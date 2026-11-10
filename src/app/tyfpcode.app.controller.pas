@@ -5906,51 +5906,28 @@ function TAppController.RunDeployPipeline(const AArtifact: TTyArtifact;
   out AError: string): Boolean;
 var
   Index: Integer;
-  Pipeline: TTyDeployPipeline;
-  Registry: TTyArtifactRegistry;
-  ResultData: TTyDeployLaunchResult;
+  Provider: IDeployProvider;
 begin
   Result := False;
   AOperation := Default(TTyDeployOperation);
-  Registry := TTyArtifactRegistry.Create;
-  try
-    Registry.Add(AArtifact);
-    Pipeline := TTyDeployPipeline.Create(FProcesses, Registry);
-    try
-      for Index := 0 to High(FDeployProviders) do
-        Pipeline.AddProvider(FDeployProviders[Index]);
-      if Length(FDeployProviders) = 0 then
-      begin
-        AError := DeployNotRunnablePrefix + AArtifact.Id;
-        Exit;
-      end;
-      if not Pipeline.ExecuteArtifact(AArtifact, ATarget, [], ATarget.DestinationDirectory,
-        ResultData) then
-      begin
-        AError := ResultData.Reason;
-        if AError = '' then
-          AError := DeployNotRunnablePrefix + AArtifact.Id;
-        Exit;
-      end;
-      if not ResultData.Launched then
-      begin
-        AError := ResultData.Reason;
-        if AError = '' then
-          AError := DeployNotRunnablePrefix + AArtifact.Id;
-        Exit;
-      end;
-      AOperation.ProviderName := '';
-      AOperation.ArtifactId := AArtifact.Id;
-      AOperation.SourceLocation := AArtifact.PrimaryOutput;
-      AOperation.DeployedLocation := ResultData.DeployedLocation;
-      AError := '';
-      Result := True;
-    finally
-      Pipeline.Free;
+  Provider := nil;
+  for Index := 0 to High(FDeployProviders) do
+    if Assigned(FDeployProviders[Index]) and
+      FDeployProviders[Index].CanDeploy(AArtifact, ATarget) then
+    begin
+      Provider := FDeployProviders[Index];
+      Break;
     end;
-  finally
-    Registry.Free;
+  if Provider = nil then
+  begin
+    AError := DeployNotRunnablePrefix + AArtifact.Id;
+    Exit;
   end;
+  if not Provider.Deploy(AArtifact, ATarget, AOperation, AError) then
+    Exit;
+  AOperation.ProviderName := Provider.ProviderName;
+  AError := '';
+  Result := True;
 end;
 
 function TAppController.RunPendingDeployPipeline(
