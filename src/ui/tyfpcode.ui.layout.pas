@@ -13,7 +13,6 @@ const
   LayoutPageTerminal = 'terminal';
   LayoutPageTasks = 'tasks';
   LayoutPageDeploy = 'deploy';
-  LayoutPageTemplate = 'template';
   LayoutBottomPageKey = 'layout.bottom-page';
   LayoutBottomCollapsedKey = 'layout.bottom-collapsed';
   LayoutLeftCollapsedKey = 'layout.left-collapsed';
@@ -70,8 +69,7 @@ begin
     (APageId = LayoutPageProblems) or
     (APageId = LayoutPageTerminal) or
     (APageId = LayoutPageTasks) or
-    (APageId = LayoutPageDeploy) or
-    (APageId = LayoutPageTemplate);
+    (APageId = LayoutPageDeploy);
 end;
 
 procedure TTyLayoutModel.SelectPage(const APageId: string);

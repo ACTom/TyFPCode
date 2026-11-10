@@ -462,6 +462,8 @@ begin
   Plan := FForm.Controller.BuildCreationPlan(Error);
   AssertNotNull('invoking selects through the template path', Plan);
   Plan.Free;
+  AssertEquals('the template opens the New Item flow', 'New Item',
+    FForm.EditorTabs[FForm.EditorTabs.Active].Title);
 end;
 
 procedure TMainFormCommandCenterTests.StagedApiMemberFiltersToOneRow;

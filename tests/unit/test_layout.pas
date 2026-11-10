@@ -44,8 +44,8 @@ begin
       TTyLayoutModel.IsKnownPage('merge'));
     AssertTrue('deploy is known',
       TTyLayoutModel.IsKnownPage(LayoutPageDeploy));
-    AssertTrue('template is known',
-      TTyLayoutModel.IsKnownPage(LayoutPageTemplate));
+    AssertFalse('templates are a flow tab, not a panel page',
+      TTyLayoutModel.IsKnownPage('template'));
     AssertFalse('help has no panel page',
       TTyLayoutModel.IsKnownPage('help'));
     AssertFalse('the explorer is a tab, not a panel page',

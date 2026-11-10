@@ -33,6 +33,7 @@ type
     procedure ATextTabIsReusedById;
     procedure ATextTabShowsItsTitle;
     procedure AMergeTabIsKeyedByItsPath;
+    procedure AFlowTabIsKeyedByItsId;
     procedure EveryChangeAdvancesTheRevision;
   end;
 
@@ -253,6 +254,26 @@ begin
   Index := FTabs.OpenFile(Path, False);
   AssertTrue('opening the file is another tab', Index <> First);
   AssertTrue('and a code tab', FTabs[Index].Kind = etkCode);
+end;
+
+procedure TEditorTabsTests.AFlowTabIsKeyedByItsId;
+var
+  First, Index: Integer;
+begin
+  First := FTabs.OpenFlow('new-item', 'New Item');
+  AssertTrue('the tab is a flow tab', FTabs[First].Kind = etkFlow);
+  AssertEquals('the caption is the title', 'New Item',
+    FTabs.Caption(First, False));
+  AssertEquals('a flow tab shows no path', '', FTabs.ShownPath(First));
+  AssertEquals('the same id reuses the tab', First,
+    FTabs.OpenFlow('new-item', 'New Item'));
+  AssertEquals('so there is one', 1, FTabs.Count);
+  AssertEquals('it is found by its id', First, FTabs.IndexOfFlow('new-item'));
+  AssertEquals('a text lookup does not find it', -1,
+    FTabs.IndexOfText('new-item'));
+  Index := FTabs.OpenFlow('export-lazarus', 'Export');
+  AssertTrue('another id is another tab', Index <> First);
+  AssertEquals('no file lookup finds a flow tab', -1, FTabs.IndexOfPath(''));
 end;
 
 procedure TEditorTabsTests.EveryChangeAdvancesTheRevision;

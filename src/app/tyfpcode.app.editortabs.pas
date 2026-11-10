@@ -8,7 +8,8 @@ uses
   Classes, SysUtils;
 
 type
-  TTyEditorTabKind = (etkWelcome, etkCode, etkModule, etkText, etkMerge);
+  TTyEditorTabKind = (etkWelcome, etkCode, etkModule, etkText, etkMerge,
+    etkFlow);
   TTyModuleView = (mvCode, mvLfm);
   TTyIntegerArray = array of Integer;
 
@@ -40,6 +41,7 @@ type
     function OpenFile(const APath: string; APreview: Boolean): Integer;
     function OpenText(const AId, ATitle: string): Integer;
     function OpenMerge(const APath: string): Integer;
+    function OpenFlow(const AId, ATitle: string): Integer;
     procedure Promote(AIndex: Integer);
     procedure Close(AIndex: Integer);
     function CloseOthers(AIndex: Integer): TTyIntegerArray;
@@ -50,6 +52,7 @@ type
     function IndexOfKind(AKind: TTyEditorTabKind): Integer;
     function IndexOfText(const AId: string): Integer;
     function IndexOfMerge(const APath: string): Integer;
+    function IndexOfFlow(const AId: string): Integer;
     function Caption(AIndex: Integer; AModified: Boolean): string;
     function ShownPath(AIndex: Integer): string;
     property Count: Integer read GetCount;
@@ -210,6 +213,23 @@ begin
   Result := InsertAt(FActive + 1, Tab);
 end;
 
+function TTyEditorTabs.OpenFlow(const AId, ATitle: string): Integer;
+var
+  Tab: TTyEditorTab;
+begin
+  Result := IndexOfFlow(AId);
+  if Result >= 0 then
+  begin
+    SetActive(Result);
+    Exit;
+  end;
+  Tab := Default(TTyEditorTab);
+  Tab.Kind := etkFlow;
+  Tab.Id := AId;
+  Tab.Title := ATitle;
+  Result := InsertAt(FActive + 1, Tab);
+end;
+
 function TTyEditorTabs.OpenFile(const APath: string; APreview: Boolean): Integer;
 var
   Tab: TTyEditorTab;
@@ -360,7 +380,7 @@ var
 begin
   if APath <> '' then
     for Index := 0 to High(FTabs) do
-      if FTabs[Index].Kind = etkMerge then
+      if FTabs[Index].Kind in [etkMerge, etkFlow] then
         Continue
       else if SameFileName(FTabs[Index].Path, APath) or
         ((FTabs[Index].FormPath <> '') and
@@ -401,10 +421,20 @@ begin
   Result := -1;
 end;
 
+function TTyEditorTabs.IndexOfFlow(const AId: string): Integer;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FTabs) do
+    if (FTabs[Index].Kind = etkFlow) and (FTabs[Index].Id = AId) then
+      Exit(Index);
+  Result := -1;
+end;
+
 function TTyEditorTabs.ShownPath(AIndex: Integer): string;
 begin
   CheckIndex(AIndex);
-  if FTabs[AIndex].Kind = etkMerge then
+  if FTabs[AIndex].Kind in [etkMerge, etkFlow] then
     Result := ''
   else if (FTabs[AIndex].Kind = etkModule) and (FTabs[AIndex].View = mvLfm) then
     Result := FTabs[AIndex].FormPath
@@ -417,7 +447,7 @@ begin
   CheckIndex(AIndex);
   if FTabs[AIndex].Kind = etkWelcome then
     Result := EditorTabWelcomeCaption
-  else if FTabs[AIndex].Kind = etkText then
+  else if FTabs[AIndex].Kind in [etkText, etkFlow] then
     Result := FTabs[AIndex].Title
   else if FTabs[AIndex].Kind = etkMerge then
     Result := Format(EditorTabMergeCaption,

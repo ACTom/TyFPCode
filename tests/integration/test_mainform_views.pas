@@ -186,12 +186,6 @@ type
     procedure OpsGatesRenderVerdicts;
     procedure OpsBudgetsRenderThresholds;
     procedure OpsLicenseRendersConclusion;
-    procedure ExportPreviewButtonIsWired;
-    procedure ExportPreviewWithOpenProjectRendersPlanWithZeroTargetWrites;
-    procedure ExportPreviewWithNoProjectKeepsCatalogWithZeroDialogs;
-    procedure ExportCommitButtonIsWired;
-    procedure ExportCommitWithOpenProjectLandsRenamedFileWithZeroDialogs;
-    procedure ExportCommitWithNoProjectKeepsCatalogWithZeroDialogs;
   end;
 
 implementation
@@ -346,9 +340,9 @@ begin
   AssertEquals('the views still written as text are TyControls memos',
     ExpectedMemoCount, CountControls(TTyMemo));
   AssertEquals('find, workspace search, rename, terminal rename, task ' +
-    'name, deploy target, quick pick query and the problems filter are ' +
-    'edits; a combo box''s own inner edit is unnamed and not counted', 8,
-    NamedEdits);
+    'name, deploy target, quick pick query, the problems filter and the ' +
+    'new item target folder are edits; a combo box''s own inner edit is ' +
+    'unnamed and not counted', 9, NamedEdits);
   AssertTrue('the operations and keybindings list in the quick pick''s ' +
     'list view', ChildNamed('ResultsList') is TTyListView);
   AssertTrue('the notifications list is an advanced list box',
@@ -375,8 +369,6 @@ begin
     ChildNamed('DeployTargetEdit') is TTyEdit);
   AssertTrue('the deploy target keeps its own button', Assigned(
     ChildNamed('DeployTargetButton')));
-  AssertTrue('the template browser is a TyControls memo',
-    ChildNamed('TemplateMemo') is TTyMemo);
   AssertTrue('the API explorer is a TyControls memo',
     ChildNamed('ExplorerMemo') is TTyMemo);
   AssertTrue('the second code view keeps its own name',
@@ -388,20 +380,14 @@ end;
 procedure TMainFormViewsTests.PollRefreshesCreationAndHelpWithoutStealingFocus;
 var
   ActiveBefore: TControl;
-  ExplorerText, TemplateText: string;
+  ExplorerText: string;
 begin
   ActiveBefore := FForm.ActiveControl;
   FForm.Poll;
-  TemplateText := (ChildNamed('TemplateMemo') as TTyMemo).Lines.Text;
-  AssertTrue('the template memo lists the builtin catalog',
-    (Pos(' available.', TemplateText) > 0) or
-    (Pos('No template is registered.', TemplateText) > 0));
   ExplorerText := (ChildNamed('ExplorerMemo') as TTyMemo).Lines.Text;
   AssertTrue('the explorer memo explains its empty state',
     Pos('No symbol graph is loaded', ExplorerText) > 0);
   FForm.Poll;
-  AssertEquals('an idle poll rewrites no template row', TemplateText,
-    (ChildNamed('TemplateMemo') as TTyMemo).Lines.Text);
   AssertEquals('an idle poll rewrites no explorer row', ExplorerText,
     (ChildNamed('ExplorerMemo') as TTyMemo).Lines.Text);
   AssertTrue('a creation refresh never steals editor focus',
@@ -1689,7 +1675,7 @@ begin
     3: Result := LayoutPageTasks;
     4: Result := LayoutPageDeploy;
   else
-    Result := LayoutPageTemplate;
+    Result := LayoutPageOutput;
   end;
 end;
 
@@ -1768,9 +1754,6 @@ begin
   AssertNull('the tasks host is gone', FForm.FindComponent('TasksHost'));
   AssertTrue('the tasks memo lives in the tasks window',
     ChildNamed('TasksMemo').Parent = ChildNamed('TasksWin'));
-  AssertNull('the template host is gone', FForm.FindComponent('TemplateHost'));
-  AssertTrue('the template memo lives in the template window',
-    ChildNamed('TemplateMemo').Parent = ChildNamed('TemplateWin'));
   AssertNull('the source control host is gone',
     FForm.FindComponent('SourceControlHost'));
   AssertTrue('the source control changes live in the source control window',
@@ -1812,7 +1795,7 @@ var
   I: Integer;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  for I := 0 to 5 do
+  for I := 0 to 4 do
   begin
     FForm.SelectBottomPageForTest(ShelfPageId(I));
     if I = 0 then
@@ -1854,14 +1837,6 @@ begin
         VisibleShelfHostCount);
       AssertTrue('selecting deploy selects the deploy window',
         BottomBar.ActiveWindow = (ChildNamed('DeployWin') as TTyToolWindow));
-    end
-    else if I = 5 then
-    begin
-      AssertNull('the template host is gone', FForm.FindComponent('TemplateHost'));
-      AssertEquals('selecting template leaves no old host visible', 0,
-        VisibleShelfHostCount);
-      AssertTrue('selecting template selects the template window',
-        BottomBar.ActiveWindow = (ChildNamed('TemplateWin') as TTyToolWindow));
     end
     else
     begin
@@ -3118,159 +3093,6 @@ begin
   MemoText := (ChildNamed('OutputMemo') as TTyMemo).Lines.Text;
   AssertTrue('license names the combined conclusion',
     Pos('combined-work conclusion', LowerCase(MemoText)) > 0);
-end;
-
-procedure TMainFormViewsTests.ExportPreviewButtonIsWired;
-begin
-  AssertTrue('the export preview button is wired',
-    Assigned(TTyButton(ChildNamed('ExportPreviewButton')).OnClick));
-end;
-
-procedure TMainFormViewsTests.ExportPreviewWithOpenProjectRendersPlanWithZeroTargetWrites;
-var
-  Dialogs: TFakeAppDialogs;
-  DialogsRef: ITyAppDialogs;
-  LpiPath: string;
-  MemoText: string;
-  ProjectRoot: string;
-  TargetDir: string;
-begin
-  Dialogs := TFakeAppDialogs.Create;
-  DialogsRef := Dialogs;
-  FForm.SetDialogsForTest(DialogsRef);
-  FRoot := CreateTestDirectory('tyfpcode views export ');
-  ProjectRoot := IncludeTrailingPathDelimiter(FRoot) + 'example-src';
-  AssertTrue('create the export project root',
-    ForceDirectories(ProjectRoot));
-  WriteTestFile(IncludeTrailingPathDelimiter(ProjectRoot) + 'example.lpr',
-    'program example;'#10'begin'#10'end.'#10);
-  WriteTestFile(IncludeTrailingPathDelimiter(ProjectRoot) + 'example.lpi',
-    '<?xml version="1.0" encoding="UTF-8"?>'#10 +
-    '<CONFIG>'#10 +
-    '  <ProjectOptions>'#10 +
-    '    <Version Value="12"/>'#10 +
-    '    <General>'#10 +
-    '      <Title Value="example"/>'#10 +
-    '    </General>'#10 +
-    '    <Units Count="1">'#10 +
-    '      <Unit0><Filename Value="example.lpr"/><IsPartOfProject Value="True"/></Unit0>'#10 +
-    '    </Units>'#10 +
-    '  </ProjectOptions>'#10 +
-    '</CONFIG>'#10);
-  LpiPath := IncludeTrailingPathDelimiter(ProjectRoot) + 'example.lpi';
-  AssertTrue('the export fixture opens', FForm.OpenDocument(LpiPath));
-  TargetDir := IncludeTrailingPathDelimiter(FRoot) + 'export-target';
-  TTyControlAccess(ChildNamed('ExportPreviewButton')).Click;
-  MemoText := (ChildNamed('TemplateMemo') as TTyMemo).Lines.Text;
-  AssertTrue('the export preview names the export template: ' + MemoText,
-    Pos('lazarus-export', MemoText) > 0);
-  AssertTrue('the export preview names the renamed program: ' + MemoText,
-    Pos('__ProjName__.lpr', MemoText) > 0);
-  AssertFalse('previewing writes nothing to the target',
-    DirectoryExists(TargetDir));
-  AssertEquals('previewing pops no dialog', 0, Dialogs.Messages.Count);
-end;
-
-procedure TMainFormViewsTests.ExportPreviewWithNoProjectKeepsCatalogWithZeroDialogs;
-var
-  BeforeText: string;
-  Dialogs: TFakeAppDialogs;
-  DialogsRef: ITyAppDialogs;
-  MemoText: string;
-begin
-  Dialogs := TFakeAppDialogs.Create;
-  DialogsRef := Dialogs;
-  FForm.SetDialogsForTest(DialogsRef);
-  AssertTrue('no project is open at launch',
-    not Assigned(FForm.Controller.Project));
-  FForm.Poll;
-  BeforeText := (ChildNamed('TemplateMemo') as TTyMemo).Lines.Text;
-  TTyControlAccess(ChildNamed('ExportPreviewButton')).Click;
-  MemoText := (ChildNamed('TemplateMemo') as TTyMemo).Lines.Text;
-  AssertEquals('a missing project keeps the catalog', BeforeText, MemoText);
-  AssertTrue('a missing project keeps the catalog rows: ' + MemoText,
-    (Pos(' available.', MemoText) > 0) or
-    (Pos('No template is registered.', MemoText) > 0));
-  AssertEquals('a missing project pops no dialog', 0, Dialogs.Messages.Count);
-end;
-
-procedure TMainFormViewsTests.ExportCommitButtonIsWired;
-begin
-  AssertTrue('the export commit button is wired',
-    Assigned(TTyButton(ChildNamed('ExportCommitButton')).OnClick));
-end;
-
-procedure TMainFormViewsTests.ExportCommitWithOpenProjectLandsRenamedFileWithZeroDialogs;
-var
-  Dialogs: TFakeAppDialogs;
-  DialogsRef: ITyAppDialogs;
-  LandedPath: string;
-  LandedText: string;
-  LpiPath: string;
-  ProjectRoot: string;
-  TargetDir: string;
-begin
-  Dialogs := TFakeAppDialogs.Create;
-  DialogsRef := Dialogs;
-  FForm.SetDialogsForTest(DialogsRef);
-  FRoot := CreateTestDirectory('tyfpcode views export ');
-  ProjectRoot := IncludeTrailingPathDelimiter(FRoot) + 'example-src';
-  AssertTrue('create the export project root',
-    ForceDirectories(ProjectRoot));
-  WriteTestFile(IncludeTrailingPathDelimiter(ProjectRoot) + 'example.lpr',
-    'program example;'#10'begin'#10'end.'#10);
-  WriteTestFile(IncludeTrailingPathDelimiter(ProjectRoot) + 'example.lpi',
-    '<?xml version="1.0" encoding="UTF-8"?>'#10 +
-    '<CONFIG>'#10 +
-    '  <ProjectOptions>'#10 +
-    '    <Version Value="12"/>'#10 +
-    '    <General>'#10 +
-    '      <Title Value="example"/>'#10 +
-    '    </General>'#10 +
-    '    <Units Count="1">'#10 +
-    '      <Unit0><Filename Value="example.lpr"/><IsPartOfProject Value="True"/></Unit0>'#10 +
-    '    </Units>'#10 +
-    '  </ProjectOptions>'#10 +
-    '</CONFIG>'#10);
-  LpiPath := IncludeTrailingPathDelimiter(ProjectRoot) + 'example.lpi';
-  AssertTrue('the export fixture opens', FForm.OpenDocument(LpiPath));
-  TargetDir := IncludeTrailingPathDelimiter(FRoot) + 'export-target';
-  TTyControlAccess(ChildNamed('ExportCommitButton')).Click;
-  LandedPath := IncludeTrailingPathDelimiter(TargetDir) +
-    '__ProjName__.lpr';
-  AssertTrue('the renamed program lands', FileExists(LandedPath));
-  LandedText := string(ReadTestFile(LandedPath));
-  AssertTrue('no raw project name survives the landed program: ' +
-    LandedText, Pos('example', LandedText) = 0);
-  AssertEquals('committing pops no dialog', 0, Dialogs.Messages.Count);
-end;
-
-procedure TMainFormViewsTests.ExportCommitWithNoProjectKeepsCatalogWithZeroDialogs;
-var
-  BeforeText: string;
-  Dialogs: TFakeAppDialogs;
-  DialogsRef: ITyAppDialogs;
-  MemoText: string;
-  TargetDir: string;
-begin
-  Dialogs := TFakeAppDialogs.Create;
-  DialogsRef := Dialogs;
-  FForm.SetDialogsForTest(DialogsRef);
-  AssertTrue('no project is open at launch',
-    not Assigned(FForm.Controller.Project));
-  FForm.Poll;
-  BeforeText := (ChildNamed('TemplateMemo') as TTyMemo).Lines.Text;
-  FRoot := CreateTestDirectory('tyfpcode views export ');
-  TargetDir := IncludeTrailingPathDelimiter(FRoot) + 'export-target';
-  TTyControlAccess(ChildNamed('ExportCommitButton')).Click;
-  MemoText := (ChildNamed('TemplateMemo') as TTyMemo).Lines.Text;
-  AssertEquals('a missing project keeps the catalog', BeforeText, MemoText);
-  AssertTrue('a missing project keeps the catalog rows: ' + MemoText,
-    (Pos(' available.', MemoText) > 0) or
-    (Pos('No template is registered.', MemoText) > 0));
-  AssertEquals('a missing project pops no dialog', 0, Dialogs.Messages.Count);
-  AssertFalse('a missing project writes no target',
-    DirectoryExists(TargetDir));
 end;
 
 initialization

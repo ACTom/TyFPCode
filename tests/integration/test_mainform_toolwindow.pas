@@ -45,8 +45,6 @@ type
     procedure TasksMemoLivesInsideTasksWin;
     procedure TasksSelectionFollowsActivePage;
     procedure TasksHeaderLivesInsideTasksWin;
-    procedure TemplateHeaderLivesInsideTemplateWin;
-    procedure TemplateSelectionFollowsActivePage;
     procedure SourceControlViewLivesInsideSourceControlWin;
     procedure SourceControlIsNoLongerAPanelPage;
     procedure MergeViewLivesInsideTheMergeTab;
@@ -454,41 +452,6 @@ begin
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
-procedure TMainFormToolWindowTests.TemplateHeaderLivesInsideTemplateWin;
-var
-  TemplateWin: TTyToolWindow;
-  TemplateHeader: TControl;
-begin
-  TemplateWin := ChildNamed('TemplateWin') as TTyToolWindow;
-  TemplateHeader := ChildNamed('ExportPreviewButton').Parent;
-  AssertTrue('template header lives inside template window', TemplateHeader.Parent = TemplateWin);
-  AssertTrue('template memo lives inside template window', ChildNamed('TemplateMemo').Parent = TemplateWin);
-  AssertTrue('export preview button stays in header', ChildNamed('ExportPreviewButton').Parent = TemplateHeader);
-  AssertTrue('export commit button stays in header', ChildNamed('ExportCommitButton').Parent = TemplateHeader);
-  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
-end;
-
-procedure TMainFormToolWindowTests.TemplateSelectionFollowsActivePage;
-var
-  BottomBar: TTyToolWindowBar;
-  OutputWin: TTyToolWindow;
-  TemplateWin: TTyToolWindow;
-  TemplateMemo: TTyMemo;
-begin
-  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
-  TemplateWin := ChildNamed('TemplateWin') as TTyToolWindow;
-  TemplateMemo := ChildNamed('TemplateMemo') as TTyMemo;
-  BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('template memo stays in template window', TemplateMemo.Parent = TemplateWin);
-  FForm.StageShelfForTest(LayoutPageTemplate, False);
-  AssertEquals('active page is template', LayoutPageTemplate, FForm.ShelfPageForTest);
-  AssertTrue('template selects template window', BottomBar.ActiveWindow = TemplateWin);
-end;
-
 procedure TMainFormToolWindowTests.SourceControlViewLivesInsideSourceControlWin;
 var
   SourceControlWin: TTyToolWindow;
@@ -654,9 +617,9 @@ end;
 
 procedure TMainFormToolWindowTests.ToolWindowIconsResolveInSharedManagerList;
 const
-  WindowNames: array[0..9] of string = (
+  WindowNames: array[0..8] of string = (
     'ProjectWin', 'OutlineWin', 'SearchWin', 'OutputWin',
-    'ProblemsWin', 'TerminalWin', 'TasksWin', 'TemplateWin',
+    'ProblemsWin', 'TerminalWin', 'TasksWin',
     'SourceControlWin', 'DeployWin');
 var
   Bar: TTyToolWindowBar;

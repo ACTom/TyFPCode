@@ -7,9 +7,11 @@ interface
 uses
   Classes, SysUtils, Controls, Menus, fpcunit, testregistry,
   tyControls.TabSet, tyControls.ToolWindows, tyControls.TreeView,
-  tyControls.Memo, tyControls.Button, ATSynEdit,
+  tyControls.Memo, tyControls.Button, tyControls.ListGroupPanel,
+  tyControls.Steps, ATSynEdit,
   tyfpcode.app.controller, tyfpcode.app.editortabs, tyfpcode.core.settings, tyfpcode.mainform,
-  tyfpcode.ui.tabbody, tyfpcode.ui.sourcecontrolframe,
+  tyfpcode.ui.tabbody, tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow,
+  tyfpcode.ui.sourcecontrolframe,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.mergeframe,
   tyfpcode.vcs.snapshot, tyfpcode.vcs.registry,
   test_support, test_mainform_support, test_controller;
@@ -69,6 +71,46 @@ type
     procedure ClosingAnUneditedMergeTabDoesNotAsk;
     procedure SwitchingMergeTabsKeepsEachResult;
     procedure MergeHasNoPanelWindow;
+  end;
+
+  TMainFormFlowTabsTests = class(TTestCase)
+  private
+    FDialogs: TFakeAppDialogs;
+    FForm: TMainForm;
+    FRoot: string;
+    FSavedBrowse: TTyBrowseFolderFunc;
+    FSettingsExisted: Boolean;
+    FSettingsPath: string;
+    FSettingsSnapshot: RawByteString;
+    function ExportFrame: TTyExportFlowFrame;
+    function NewItemFrame: TTyNewItemFlowFrame;
+    function TreeText(ATree: TTyTreeView): string;
+    function TreeIconOf(ATree: TTyTreeView; const AText: string): string;
+    function TargetDir: string;
+    function FileCount(const ADir: string): Integer;
+    procedure ChooseFromMenu(const ATop, ACaption: string);
+    procedure ChooseTemplate(const ADisplayName: string);
+    procedure ToPreview(const AProjectName: string);
+    procedure OpenExportProject;
+    procedure Press(AButton: TTyButton);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure NewItemOpensAFlowTab;
+    procedure EveryEntryOpensTheSameNewItemTab;
+    procedure NextWaitsForATemplate;
+    procedure TemplatesListByCategory;
+    procedure InputsFollowTheChosenTemplate;
+    procedure TheFolderDialogFillsTheTargetFolder;
+    procedure CreatingWritesTheFilesAndClosesTheTab;
+    procedure AConflictingFileDisablesCreate;
+    procedure ClosingBeforeCreateWritesNothing;
+    procedure ATemplateRowChoosesItsTemplateInTheOpenFlow;
+    procedure ExportPreviewsThenWrites;
+    procedure ExportWithoutAProjectWritesNothing;
+    procedure AFlowTabWithoutABodyIsRefused;
+    procedure TemplatesHaveNoPanelWindow;
   end;
 
 implementation
@@ -339,7 +381,7 @@ var
   Bar: TTyToolWindowBar;
 begin
   FreeAndNil(FForm);
-  for Page in ['help', 'fpdoc', 'explorer', 'merge'] do
+  for Page in ['help', 'fpdoc', 'explorer', 'merge', 'template'] do
   begin
     Saved := TTyUserSettings.Create(TyFPCodeUserDataDirectory);
     try
@@ -718,6 +760,497 @@ begin
     FForm.ShelfPageForTest);
 end;
 
+var
+  BrowseAnswer: string;
+  BrowseCalls: Integer;
+  BrowseStart: string;
+
+function AnswerFolderDialog(const ATitle, AStart: string;
+  out AFolder: string): Boolean;
+begin
+  Inc(BrowseCalls);
+  BrowseStart := AStart;
+  AFolder := BrowseAnswer;
+  Result := BrowseAnswer <> '';
+end;
+
+procedure TMainFormFlowTabsTests.SetUp;
+begin
+  inherited SetUp;
+  FSettingsPath := TyFPCodeUserDataDirectory + UserSettingsFileName;
+  FSettingsExisted := FileExists(FSettingsPath);
+  FSettingsSnapshot := '';
+  if FSettingsExisted then
+    FSettingsSnapshot := ReadTestFile(FSettingsPath);
+  FRoot := IncludeTrailingPathDelimiter(
+    CreateTestDirectory('tyfpcode-flowtabs-'));
+  FSavedBrowse := BrowseNewItemFolder;
+  BrowseAnswer := '';
+  BrowseCalls := 0;
+  BrowseStart := '';
+  BrowseNewItemFolder := @AnswerFolderDialog;
+  FForm := TQueuedTerminalMainForm.Create(nil);
+  FDialogs := TFakeAppDialogs.Create;
+  FForm.SetDialogsForTest(FDialogs);
+  while FForm.Controller.Documents.Count > 0 do
+    FForm.Controller.CloseDocument(FForm.Controller.Documents.Count - 1);
+  FForm.RefreshDocumentStrip;
+end;
+
+procedure TMainFormFlowTabsTests.TearDown;
+var
+  FailedPath: string;
+begin
+  BrowseNewItemFolder := FSavedBrowse;
+  FreeAndNil(FForm);
+  AssertTrue('the test tree is removed: ' + FailedPath,
+    RemoveTestTree(ExcludeTrailingPathDelimiter(FRoot),
+      GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath));
+  if FSettingsExisted then
+    WriteTestFile(FSettingsPath, FSettingsSnapshot)
+  else if FileExists(FSettingsPath) then
+    SysUtils.DeleteFile(FSettingsPath);
+  inherited TearDown;
+end;
+
+function TMainFormFlowTabsTests.NewItemFrame: TTyNewItemFlowFrame;
+begin
+  Result := FindOwnedComponent(FForm, 'NewItemFlowFrame') as
+    TTyNewItemFlowFrame;
+  AssertNotNull('the New Item frame exists', Result);
+end;
+
+function TMainFormFlowTabsTests.ExportFrame: TTyExportFlowFrame;
+begin
+  Result := FindOwnedComponent(FForm, 'ExportFlowFrame') as
+    TTyExportFlowFrame;
+  AssertNotNull('the Export frame exists', Result);
+end;
+
+function TMainFormFlowTabsTests.TreeText(ATree: TTyTreeView): string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  for Index := 0 to ATree.Items.Count - 1 do
+    Result := Result + ATree.Items[Index].Text + '|';
+end;
+
+function TMainFormFlowTabsTests.TreeIconOf(ATree: TTyTreeView;
+  const AText: string): string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  for Index := 0 to ATree.Items.Count - 1 do
+    if ATree.Items[Index].Text = AText then
+      Exit(ATree.Items[Index].ImageName);
+end;
+
+function TMainFormFlowTabsTests.TargetDir: string;
+begin
+  Result := FRoot + 'target';
+end;
+
+function TMainFormFlowTabsTests.FileCount(const ADir: string): Integer;
+var
+  Found: TSearchRec;
+begin
+  Result := 0;
+  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile,
+    Found) = 0 then
+  try
+    repeat
+      if (Found.Name <> '.') and (Found.Name <> '..') then
+        Inc(Result);
+    until FindNext(Found) <> 0;
+  finally
+    FindClose(Found);
+  end;
+end;
+
+procedure TMainFormFlowTabsTests.ChooseFromMenu(const ATop,
+  ACaption: string);
+var
+  Item: TMenuItem;
+  Menu: TMainMenu;
+begin
+  Menu := FForm.FindComponent('MainMenu') as TMainMenu;
+  Item := Menu.Items.Find(ATop).Find(ACaption);
+  AssertNotNull(ATop + ' has an item called ' + ACaption, Item);
+  Item.Click;
+  FForm.Poll;
+end;
+
+procedure TMainFormFlowTabsTests.Press(AButton: TTyButton);
+begin
+  TTyControlAccess(AButton).Click;
+end;
+
+procedure TMainFormFlowTabsTests.ChooseTemplate(const ADisplayName: string);
+var
+  Group, Item: Integer;
+  Panel: TTyListGroupPanel;
+begin
+  Panel := NewItemFrame.TemplateGroups;
+  for Group := 0 to Panel.GroupCount - 1 do
+    for Item := 0 to Panel.ItemCount(Group) - 1 do
+      if Panel.ItemCaption(Group, Item) = ADisplayName then
+      begin
+        Panel.SelectItem(Group, Item);
+        Exit;
+      end;
+  Fail('no template is listed as ' + ADisplayName);
+end;
+
+procedure TMainFormFlowTabsTests.ToPreview(const AProjectName: string);
+var
+  Frame: TTyNewItemFlowFrame;
+begin
+  ChooseFromMenu('&File', 'New Item...');
+  Frame := NewItemFrame;
+  ChooseTemplate('Console Project');
+  Press(Frame.NextButton);
+  Frame.InputEdit('ProjectName').Text := AProjectName;
+  Frame.TargetFolderEdit.Text := TargetDir;
+  Press(Frame.NextButton);
+end;
+
+procedure TMainFormFlowTabsTests.NewItemOpensAFlowTab;
+var
+  Frame: TTyNewItemFlowFrame;
+begin
+  ChooseFromMenu('&File', 'New Item...');
+  Frame := NewItemFrame;
+  AssertTrue('the active tab is a flow tab',
+    FForm.EditorTabs[FForm.EditorTabs.Active].Kind = etkFlow);
+  AssertEquals('it is called New Item', 'New Item',
+    FForm.EditorTabs.Caption(FForm.EditorTabs.Active, False));
+  AssertTrue('its frame shows', Frame.Visible);
+  AssertFalse('the code editor steps aside',
+    (FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit).Visible);
+  AssertEquals('it starts on the template step', 0, Frame.FlowSteps.StepIndex);
+  AssertEquals('there are three steps', 3, Frame.FlowSteps.Items.Count);
+  AssertTrue('the steps run horizontally',
+    Frame.FlowSteps.Orientation = soHorizontal);
+end;
+
+procedure TMainFormFlowTabsTests.EveryEntryOpensTheSameNewItemTab;
+var
+  Count, Index: Integer;
+begin
+  FForm.WelcomeFrame.ClickLinkForTest('tyfpcode:new-from-template');
+  AssertEquals('the link''s own click opens nothing', -1,
+    FForm.EditorTabs.IndexOfFlow('new-item'));
+  FForm.Poll;
+  Index := FForm.EditorTabs.IndexOfFlow('new-item');
+  AssertTrue('the Welcome link opens the flow', Index >= 0);
+  ChooseFromMenu('&File', 'New Item...');
+  FForm.FilterCommandCenter('new item');
+  FForm.InvokeQuickPickItemForTest('workbench.newitem');
+  Count := 0;
+  for Index := 0 to FForm.EditorTabs.Count - 1 do
+    if FForm.EditorTabs[Index].Kind = etkFlow then
+      Inc(Count);
+  AssertEquals('the menu and the command reuse the one tab', 1, Count);
+end;
+
+procedure TMainFormFlowTabsTests.NextWaitsForATemplate;
+var
+  Frame: TTyNewItemFlowFrame;
+begin
+  ChooseFromMenu('&File', 'New Item...');
+  Frame := NewItemFrame;
+  AssertFalse('Next is disabled with no template', Frame.NextButton.Enabled);
+  AssertFalse('Back is disabled on the first step', Frame.BackButton.Enabled);
+  Press(Frame.NextButton);
+  AssertEquals('a click with no template stays put', 0,
+    Frame.FlowSteps.StepIndex);
+  ChooseTemplate('Console Project');
+  AssertTrue('a template enables Next', Frame.NextButton.Enabled);
+  Press(Frame.NextButton);
+  AssertEquals('Next moves to the details', 1, Frame.FlowSteps.StepIndex);
+  AssertTrue('Back is enabled there', Frame.BackButton.Enabled);
+  Press(Frame.BackButton);
+  AssertEquals('Back returns to the template', 0, Frame.FlowSteps.StepIndex);
+end;
+
+procedure TMainFormFlowTabsTests.TemplatesListByCategory;
+var
+  Panel: TTyListGroupPanel;
+begin
+  ChooseFromMenu('&File', 'New Item...');
+  Panel := NewItemFrame.TemplateGroups;
+  AssertEquals('projects and items', 2, Panel.GroupCount);
+  AssertEquals('projects first', 'Projects', Panel.GroupCaption[0]);
+  AssertEquals('items second', 'Items', Panel.GroupCaption[1]);
+  AssertTrue('the console project is a project',
+    Panel.ItemCaption(0, 0) <> '');
+  AssertTrue('a group is open', Panel.Expanded[0]);
+end;
+
+procedure TMainFormFlowTabsTests.InputsFollowTheChosenTemplate;
+var
+  Frame: TTyNewItemFlowFrame;
+begin
+  ChooseFromMenu('&File', 'New Item...');
+  Frame := NewItemFrame;
+  ChooseTemplate('Console Project');
+  Press(Frame.NextButton);
+  AssertEquals('one input for a console project', 1, Frame.InputCount);
+  AssertEquals('it holds the manifest default', 'MyConsole',
+    Frame.InputEdit('ProjectName').Text);
+  Frame.InputEdit('ProjectName').Text := 'Edited';
+  Press(Frame.BackButton);
+  ChooseTemplate('Pascal Unit');
+  Press(Frame.NextButton);
+  AssertEquals('two inputs for a unit', 2, Frame.InputCount);
+  AssertNull('the old input is gone', Frame.InputEdit('ProjectName'));
+  AssertEquals('the unit name default', 'MyUnit',
+    Frame.InputEdit('UnitName').Text);
+  AssertEquals('the class name default', 'TMyClass',
+    Frame.InputEdit('ClassName').Text);
+  Press(Frame.BackButton);
+  ChooseTemplate('Console Project');
+  Press(Frame.NextButton);
+  AssertEquals('a returning template starts from its default again',
+    'MyConsole', Frame.InputEdit('ProjectName').Text);
+end;
+
+procedure TMainFormFlowTabsTests.TheFolderDialogFillsTheTargetFolder;
+var
+  Frame: TTyNewItemFlowFrame;
+begin
+  ChooseFromMenu('&File', 'New Item...');
+  Frame := NewItemFrame;
+  Frame.TargetFolderEdit.Text := FRoot + 'before';
+  BrowseAnswer := FRoot + 'chosen';
+  Press(Frame.BrowseButton);
+  AssertEquals('the dialog was asked once', 1, BrowseCalls);
+  AssertEquals('it started from the current folder', FRoot + 'before',
+    BrowseStart);
+  AssertEquals('the answer lands in the edit', FRoot + 'chosen',
+    Frame.TargetFolderEdit.Text);
+  BrowseAnswer := '';
+  Press(Frame.BrowseButton);
+  AssertEquals('a cancelled dialog changes nothing', FRoot + 'chosen',
+    Frame.TargetFolderEdit.Text);
+end;
+
+procedure TMainFormFlowTabsTests.CreatingWritesTheFilesAndClosesTheTab;
+var
+  Frame: TTyNewItemFlowFrame;
+begin
+  AssertTrue('make the target folder', ForceDirectories(TargetDir));
+  ToPreview('Hello');
+  Frame := NewItemFrame;
+  AssertEquals('the flow reached the preview', 2, Frame.FlowSteps.StepIndex);
+  AssertEquals('the button now says Create', 'Create',
+    Frame.NextButton.Caption);
+  AssertTrue('Create is enabled', Frame.NextButton.Enabled);
+  AssertTrue('the preview lists a Files node',
+    Pos('Files|', TreeText(Frame.PreviewTree)) = 1);
+  AssertTrue('and the files',
+    Pos('create-file Hello.lpr', TreeText(Frame.PreviewTree)) > 0);
+  AssertTrue('and a Then node',
+    Pos('|Then|', TreeText(Frame.PreviewTree)) > 0);
+  AssertEquals('previewing writes nothing', 0, FileCount(TargetDir));
+  Press(Frame.NextButton);
+  AssertTrue('the program lands',
+    FileExists(IncludeTrailingPathDelimiter(TargetDir) + 'Hello.lpr'));
+  AssertTrue('and its unit',
+    FileExists(IncludeTrailingPathDelimiter(TargetDir) + 'mainunit.pas'));
+  AssertTrue('the click itself leaves the tab',
+    FForm.EditorTabs.IndexOfFlow('new-item') >= 0);
+  AssertEquals('creating pops no dialog', 0, FDialogs.Messages.Count);
+  AssertTrue('no staging folder is left behind',
+    not DirectoryExists(Frame.StagingRoot) or
+    (FileCount(Frame.StagingRoot) = 0));
+  FForm.Poll;
+  AssertEquals('the next poll tick closes the tab', -1,
+    FForm.EditorTabs.IndexOfFlow('new-item'));
+  AssertFalse('the frame hides with its tab', Frame.Visible);
+end;
+
+procedure TMainFormFlowTabsTests.AConflictingFileDisablesCreate;
+var
+  Existing: string;
+  Frame: TTyNewItemFlowFrame;
+begin
+  AssertTrue('make the target folder', ForceDirectories(TargetDir));
+  Existing := IncludeTrailingPathDelimiter(TargetDir) + 'Hello.lpr';
+  WriteTestFile(Existing, 'program somebody_elses;'#10'begin'#10'end.'#10);
+  ToPreview('Hello');
+  Frame := NewItemFrame;
+  AssertEquals('the flow still reaches the preview', 2,
+    Frame.FlowSteps.StepIndex);
+  AssertFalse('a conflict disables Create', Frame.NextButton.Enabled);
+  AssertEquals('the file carries a warning icon', 'triangle-alert',
+    TreeIconOf(Frame.PreviewTree, 'create-file Hello.lpr'));
+  AssertTrue('and its reason',
+    Pos('silent-overwrite', TreeText(Frame.PreviewTree)) > 0);
+  Press(Frame.NextButton);
+  AssertFalse('a forced click writes no other file',
+    FileExists(IncludeTrailingPathDelimiter(TargetDir) + 'mainunit.pas'));
+  AssertEquals('and leaves the existing file alone',
+    'program somebody_elses;'#10'begin'#10'end.'#10,
+    string(ReadTestFile(Existing)));
+  FForm.Poll;
+  AssertTrue('the tab stays open',
+    FForm.EditorTabs.IndexOfFlow('new-item') >= 0);
+  Press(Frame.BackButton);
+  AssertEquals('Back returns to the details', 1, Frame.FlowSteps.StepIndex);
+end;
+
+procedure TMainFormFlowTabsTests.ClosingBeforeCreateWritesNothing;
+begin
+  AssertTrue('make the target folder', ForceDirectories(TargetDir));
+  ToPreview('Hello');
+  AssertTrue('the tab closes',
+    FForm.CloseTab(FForm.EditorTabs.IndexOfFlow('new-item')));
+  AssertEquals('nothing was asked', 0, FDialogs.UnsavedPrompts);
+  AssertEquals('nothing was written', 0, FileCount(TargetDir));
+  AssertFalse('the frame hides', NewItemFrame.Visible);
+end;
+
+procedure TMainFormFlowTabsTests.ATemplateRowChoosesItsTemplateInTheOpenFlow;
+var
+  Frame: TTyNewItemFlowFrame;
+  Index: Integer;
+  TemplateId: string;
+begin
+  ChooseFromMenu('&File', 'New Item...');
+  Frame := NewItemFrame;
+  AssertEquals('no template yet', '', Frame.ChosenId);
+  for Index := 0 to FForm.Controller.TemplateCatalog.Count - 1 do
+    if FForm.Controller.TemplateCatalog.Manifests[Index].DisplayName =
+      'Console Project' then
+      TemplateId := FForm.Controller.TemplateCatalog.Manifests[Index]
+        .TemplateId;
+  FForm.FilterCommandCenter('console');
+  FForm.InvokeQuickPickItemForTest(TemplateId);
+  AssertEquals('the reused tab chose it', TemplateId, Frame.ChosenId);
+  AssertTrue('so Next is ready', Frame.NextButton.Enabled);
+  AssertEquals('still one flow tab', FForm.EditorTabs.Active,
+    FForm.EditorTabs.IndexOfFlow('new-item'));
+end;
+
+procedure TMainFormFlowTabsTests.OpenExportProject;
+var
+  LpiPath, ProjectRoot: string;
+begin
+  ProjectRoot := FRoot + 'example-src';
+  AssertTrue('create the export project root', ForceDirectories(ProjectRoot));
+  WriteTestFile(IncludeTrailingPathDelimiter(ProjectRoot) + 'example.lpr',
+    'program example;'#10'begin'#10'end.'#10);
+  WriteTestFile(IncludeTrailingPathDelimiter(ProjectRoot) + 'example.lpi',
+    '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG>'#10 +
+    '  <ProjectOptions>'#10 +
+    '    <Version Value="12"/>'#10 +
+    '    <General>'#10 +
+    '      <Title Value="example"/>'#10 +
+    '    </General>'#10 +
+    '    <Units Count="1">'#10 +
+    '      <Unit0><Filename Value="example.lpr"/><IsPartOfProject Value="True"/></Unit0>'#10 +
+    '    </Units>'#10 +
+    '  </ProjectOptions>'#10 +
+    '</CONFIG>'#10);
+  LpiPath := IncludeTrailingPathDelimiter(ProjectRoot) + 'example.lpi';
+  AssertTrue('the export fixture opens', FForm.OpenDocument(LpiPath));
+end;
+
+procedure TMainFormFlowTabsTests.ExportPreviewsThenWrites;
+var
+  Frame: TTyExportFlowFrame;
+  Landed, LandedText, Target: string;
+begin
+  OpenExportProject;
+  ChooseFromMenu('&File', 'Export as Lazarus Template...');
+  Frame := ExportFrame;
+  AssertTrue('the active tab is the export flow',
+    FForm.EditorTabs[FForm.EditorTabs.Active].Id = 'export-lazarus');
+  AssertEquals('there are two steps', 2, Frame.FlowSteps.Items.Count);
+  Target := FRoot + 'export-target';
+  Press(Frame.NextButton);
+  AssertEquals('Next reviews the plan', 1, Frame.FlowSteps.StepIndex);
+  AssertEquals('the button now says Export', 'Export',
+    Frame.NextButton.Caption);
+  AssertTrue('the export preview names the export template: ' +
+    TreeText(Frame.PreviewTree),
+    Pos('create-file', TreeText(Frame.PreviewTree)) > 0);
+  AssertTrue('the export preview names the renamed program: ' +
+    TreeText(Frame.PreviewTree),
+    Pos('__ProjName__.lpr', TreeText(Frame.PreviewTree)) > 0);
+  AssertFalse('previewing writes nothing to the target',
+    DirectoryExists(Target));
+  AssertEquals('previewing pops no dialog', 0, FDialogs.Messages.Count);
+  Press(Frame.NextButton);
+  Landed := IncludeTrailingPathDelimiter(Target) + '__ProjName__.lpr';
+  AssertTrue('the renamed program lands', FileExists(Landed));
+  LandedText := string(ReadTestFile(Landed));
+  AssertTrue('no raw project name survives the landed program: ' +
+    LandedText, Pos('example', LandedText) = 0);
+  AssertEquals('exporting pops no dialog', 0, FDialogs.Messages.Count);
+  AssertTrue('the click itself leaves the tab',
+    FForm.EditorTabs.IndexOfFlow('export-lazarus') >= 0);
+  FForm.Poll;
+  AssertEquals('the next poll tick closes the tab', -1,
+    FForm.EditorTabs.IndexOfFlow('export-lazarus'));
+end;
+
+procedure TMainFormFlowTabsTests.ExportWithoutAProjectWritesNothing;
+var
+  Frame: TTyExportFlowFrame;
+begin
+  AssertTrue('no project is open at launch',
+    not Assigned(FForm.Controller.Project));
+  ChooseFromMenu('&File', 'Export as Lazarus Template...');
+  Frame := ExportFrame;
+  Press(Frame.NextButton);
+  AssertEquals('there is nothing to review', 0, Frame.FlowSteps.StepIndex);
+  AssertTrue('the flow says why: ' + Frame.MessageLabel.Caption,
+    Pos('Open a project', Frame.MessageLabel.Caption) = 1);
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  AssertFalse('nothing is written',
+    DirectoryExists(FRoot + 'export-target'));
+end;
+
+procedure TMainFormFlowTabsTests.AFlowTabWithoutABodyIsRefused;
+var
+  Index: Integer;
+  Refused: Boolean;
+begin
+  Index := FForm.EditorTabs.OpenFlow('no-such-flow', 'Nothing');
+  Refused := False;
+  try
+    FForm.RefreshDocumentStrip;
+  except
+    on ETyTabBodyError do
+      Refused := True;
+  end;
+  FForm.EditorTabs.Close(Index);
+  FForm.RefreshDocumentStrip;
+  AssertTrue('an id with no body raises the tab body error', Refused);
+end;
+
+procedure TMainFormFlowTabsTests.TemplatesHaveNoPanelWindow;
+var
+  Name: string;
+begin
+  for Name in ['TemplateWin', 'TemplateMemo', 'ExportPreviewButton',
+    'ExportCommitButton', 'TemplateHost'] do
+    AssertNull(Name + ' is gone', FindOwnedComponent(FForm, Name));
+  FForm.StageShelfForTest('template', False);
+  AssertEquals('a saved template page falls back to output', 'output',
+    FForm.ShelfPageForTest);
+  FForm.FilterCommandCenter('template');
+  for Name in FForm.QuickPickTitlesForTest do
+    AssertTrue('no layout row opens a template page: ' + Name,
+      Name <> 'Template');
+end;
+
 initialization
   RegisterTest(TMainFormTabKindsTests);
+  RegisterTest(TMainFormFlowTabsTests);
 end.

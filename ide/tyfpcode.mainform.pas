@@ -55,7 +55,7 @@ uses
   tyfpcode.ui.renameframe, tyfpcode.ui.refactorpreview,
   tyfpcode.ui.refactorpreviewframe, tyfpcode.ui.searchview,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
-  tyfpcode.ui.templateview,
+  tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
   tyfpcode.ui.designerview, tyfpcode.ui.designinspector,
   tyfpcode.ui.debugview, tyfpcode.ui.testview, tyfpcode.ui.diagview,
@@ -71,7 +71,7 @@ uses
   tyfpcode.test.debuglink;
 
 type
-  TTyShippedCommands = array[0..18] of string;
+  TTyShippedCommands = array[0..19] of string;
 
   TTyRenameStep = (rsNone, rsApply, rsPreview, rsCancel);
 
@@ -231,15 +231,11 @@ type
     FSourceRefresh: TTySnapshotRefresh;
     FSourceRefreshDoneTick: QWord;
     FMergeFrame: TTyMergeFrame;
+    FNewItemFrame: TTyNewItemFlowFrame;
+    FExportFrame: TTyExportFlowFrame;
     FMergeClosePath: string;
     FDeployTargetEdit: TTyEdit;
     FDeployTargetButton: TTyButton;
-    FTemplateHeader: TTyPanel;
-    FExportPreviewButton: TTyButton;
-    FExportCommitButton: TTyButton;
-    FTemplateMemo: TTyMemo;
-    FTemplateView: TTyTemplateView;
-    FTemplateKey: string;
     FExplorerFrame: TTyApiExplorerFrame;
     FExplorerView: TTyApiExplorerView;
     FExplorerKey: string;
@@ -366,7 +362,6 @@ type
     FProblemsWin: TTyToolWindow;
     FTerminalWin: TTyToolWindow;
     FTasksWin: TTyToolWindow;
-    FTemplateWin: TTyToolWindow;
     FSourceControlWin: TTyToolWindow;
     FDeployWin: TTyToolWindow;
     FTerminalControl: TControl;
@@ -401,6 +396,14 @@ type
     procedure HandleStartCenterClick(Sender: TObject);
     procedure HandleApiExplorerClick(Sender: TObject);
     procedure OpenApiExplorer;
+    procedure HandleNewItemClick(Sender: TObject);
+    procedure HandleExportFlowClick(Sender: TObject);
+    procedure OpenNewItem(const ATemplateId: string);
+    procedure OpenExportFlow;
+    function FlowStagingRoot: string;
+    function FlowDefaultFolder: string;
+    procedure CloseFinishedFlow(const AId: string; AFinished: Boolean);
+    procedure RefreshFlows;
     procedure HandleSettingsClick(Sender: TObject);
     procedure RefreshStartCenter;
     procedure RefreshWelcomePage;
@@ -626,8 +629,6 @@ type
     procedure HandleTasksRunToolClick(Sender: TObject);
     procedure HandleTasksStopClick(Sender: TObject);
     procedure HandleDeployTargetClick(Sender: TObject);
-    procedure HandleExportPreviewClick(Sender: TObject);
-    procedure HandleExportCommitClick(Sender: TObject);
     procedure RefreshTasks;
     procedure RefreshSourceControl;
     function CurrentSourceSnapshot: TTyRepositorySnapshot;
@@ -646,9 +647,7 @@ type
     procedure EndMergeTab(AIndex: Integer);
     procedure CloseAcceptedMergeTab;
     procedure RefreshMerge;
-    function TemplateRevisionKey: string;
     function ExplorerRevisionKey: string;
-    procedure RefreshTemplate;
     procedure RefreshExplorer;
     procedure UpdateSourceRefresh;
     function TasksRevisionKey: string;
@@ -1072,6 +1071,10 @@ resourcestring
   FilesRefreshHint = 'Refresh Explorer';
   HelpWelcomeCaption = 'Welcome';
   TextTabNoBody = 'No body is registered for the text tab "%s".';
+  FlowTabNoBody = 'No body is registered for the flow tab "%s".';
+  FileNewItemCaption = 'New Item...';
+  FileExportLazarusCaption = 'Export as Lazarus Template...';
+  CommandTitleNewItem = 'New Item';
   FileSettingsCaption = 'Settings';
   SettingsSaveFailed = 'The settings file could not be written: %s';
   SettingsOpenFailed = 'The settings file could not be opened: %s';
@@ -1396,8 +1399,6 @@ begin
   FCompletionSurfaceRef := nil;
   FCompletionSurface := nil;
   FOutlineView := nil;
-  FTemplateView.Free;
-  FTemplateView := nil;
   FSnippetKeys.Free;
   FSnippetKeys := nil;
   FSnippetCatalog.Free;
@@ -1491,8 +1492,11 @@ begin
   FMainMenu.Name := 'MainMenu';
   FileTop := TMenuItem.Create(FMainMenu);
   FileTop.Caption := '&File';
+  FileTop.Add(NewMenuLeaf(FileNewItemCaption, @HandleNewItemClick));
   FileTop.Add(NewMenuLeaf('Open', @HandleOpenClick));
   FileTop.Add(NewMenuLeaf('Save', @HandleSaveClick));
+  FileTop.Add(NewMenuLeaf(FileExportLazarusCaption,
+    @HandleExportFlowClick));
   FileTop.Add(NewMenuLeaf(FileSettingsCaption, @HandleSettingsClick));
   FMainMenu.Items.Add(FileTop);
   EditTop := TMenuItem.Create(FMainMenu);
@@ -1730,9 +1734,6 @@ begin
   if Assigned(FBottomBar) and Assigned(FDeployWin) then
     if (FLayout.ActivePage = LayoutPageDeploy) and not BottomHidden then
       FBottomBar.ActiveWindow := FDeployWin;
-  if Assigned(FBottomBar) and Assigned(FTemplateWin) then
-    if (FLayout.ActivePage = LayoutPageTemplate) and not BottomHidden then
-      FBottomBar.ActiveWindow := FTemplateWin;
   finally
     FBottomBarBusy := False;
   end;
@@ -1749,8 +1750,6 @@ begin
     Exit(FTasksWin);
   if APageId = LayoutPageDeploy then
     Exit(FDeployWin);
-  if APageId = LayoutPageTemplate then
-    Exit(FTemplateWin);
   Result := FOutputWin;
 end;
 
@@ -1781,8 +1780,6 @@ begin
     Exit(LayoutPageTasks);
   if AWindow = FDeployWin then
     Exit(LayoutPageDeploy);
-  if AWindow = FTemplateWin then
-    Exit(LayoutPageTemplate);
   Result := LayoutPageOutput;
 end;
 
@@ -2035,38 +2032,6 @@ begin
   FDeployTargetButton.Parent := Surface;
   FDeployTargetButton.SetBounds(216, 5, 96, 26);
 
-  FTemplateHeader := TTyPanel.Create(Self);
-  FTemplateHeader.Parent := Surface;
-  FTemplateHeader.Align := alTop;
-  FTemplateHeader.Height := 28;
-  FTemplateHeader.Caption := '';
-  FTemplateHeader.Alignment := taLeftJustify;
-
-  FExportPreviewButton := TTyButton.Create(Self);
-  FExportPreviewButton.Name := 'ExportPreviewButton';
-  FExportPreviewButton.Caption := 'Preview';
-  FExportPreviewButton.Parent := FTemplateHeader;
-  FExportPreviewButton.Align := alRight;
-  FExportPreviewButton.Width := 84;
-
-  FExportCommitButton := TTyButton.Create(Self);
-  FExportCommitButton.Name := 'ExportCommitButton';
-  FExportCommitButton.Caption := 'Commit';
-  FExportCommitButton.Parent := FTemplateHeader;
-  FExportCommitButton.Align := alRight;
-  FExportCommitButton.Width := 84;
-
-  FTemplateMemo := TTyMemo.Create(Self);
-  FTemplateMemo.Name := 'TemplateMemo';
-  FTemplateMemo.Parent := Surface;
-  FTemplateMemo.Align := alClient;
-  FTemplateMemo.Font.Name := 'Consolas';
-  FTemplateMemo.Font.Size := 10;
-  FTemplateMemo.ReadOnly := True;
-  FTemplateMemo.WordWrap := False;
-  FTemplateMemo.ScrollBars := ssAutoBoth;
-
-
   FProjectsFrame := TTyProjectsFrame.Create(Self);
   FProjectsFrame.Name := 'ProjectsFrame';
   FProjectsFrame.Parent := Surface;
@@ -2315,6 +2280,16 @@ begin
   FMergeFrame.Align := alClient;
   FMergeFrame.Visible := False;
   FMergeFrame.OnAccept := @HandleMergeAccept;
+  FNewItemFrame := TTyNewItemFlowFrame.Create(Self);
+  FNewItemFrame.Name := 'NewItemFlowFrame';
+  FNewItemFrame.Parent := FCodeHost;
+  FNewItemFrame.Align := alClient;
+  FNewItemFrame.Visible := False;
+  FExportFrame := TTyExportFlowFrame.Create(Self);
+  FExportFrame.Name := 'ExportFlowFrame';
+  FExportFrame.Parent := FCodeHost;
+  FExportFrame.Align := alClient;
+  FExportFrame.Visible := False;
   BuildTabBodies;
 
   FFindBar := TTyPanel.Create(Self);
@@ -2524,9 +2499,6 @@ begin
   FSourceControlView := FSourceControlFrame.View;
   FSourceControlView.Render(nil);
   FSourceKey := SourceRevisionKey(nil);
-  FTemplateView := TTyTemplateView.Create(FTemplateMemo);
-  FTemplateView.RenderEmpty;
-  FTemplateKey := TemplateRevisionKey;
   FExplorerView := FExplorerFrame.View;
   FExplorerKey := ExplorerRevisionKey;
   FSplitKey := SplitRevisionKey;
@@ -2559,8 +2531,6 @@ begin
   FTasksGroupButton.OnClick := @HandleTasksGroupClick;
   FTasksRunToolButton.OnClick := @HandleTasksRunToolClick;  FTasksStopButton.OnClick := @HandleTasksStopClick;
   FDeployTargetButton.OnClick := @HandleDeployTargetClick;
-  FExportPreviewButton.OnClick := @HandleExportPreviewClick;
-  FExportCommitButton.OnClick := @HandleExportCommitClick;
   FFindNextButton.OnClick := @HandleFindNextClick;
   FSearchFrame.OnSearch := @HandleSearchClick;
   FRecoverButton.OnClick := @HandleRecoverClick;
@@ -2596,7 +2566,6 @@ begin
     FToolImages.Names.Add('triangle-alert');
     FToolImages.Names.Add('square-terminal');
     FToolImages.Names.Add('list-checks');
-    FToolImages.Names.Add('layout-template');
     FToolImages.Names.Add('git-branch');
     FToolImages.Names.Add('cloud-upload');
   finally
@@ -2798,15 +2767,6 @@ begin
   Placeholder.Caption := '';
   Placeholder.Parent := FTasksWin;
   Placeholder.Align := alClient;
-  FTemplateWin := TTyToolWindow.Create(Self);
-  FTemplateWin.Name := 'TemplateWin';
-  FTemplateWin.Caption := 'Templates';
-  FTemplateWin.ImageName := 'layout-template';
-  FTemplateWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FTemplateWin;
-  Placeholder.Align := alClient;
   FDeployWin := TTyToolWindow.Create(Self);
   FDeployWin.Name := 'DeployWin';
   FDeployWin.Caption := 'Deploy';
@@ -2906,13 +2866,6 @@ begin
   FTasksMemo.Parent := FTasksWin;
   FTasksMemo.Align := alClient;
   FTasksMemo.BringToFront;
-  while FTemplateWin.ControlCount > 0 do
-    FTemplateWin.Controls[0].Free;
-  FTemplateHeader.Parent := FTemplateWin;
-  FTemplateHeader.Align := alTop;
-  FTemplateMemo.Parent := FTemplateWin;
-  FTemplateMemo.Align := alClient;
-  FTemplateMemo.BringToFront;
   while FDeployWin.ControlCount > 0 do
     FDeployWin.Controls[0].Free;
   FDeployTargetEdit.Parent := FDeployWin;
@@ -3115,6 +3068,8 @@ begin
     CommandTitleOperations, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.notifications',
     CommandTitleNotifications, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.newitem',
+    CommandTitleNewItem, 'Workbench');
 end;
 
 procedure TMainForm.SyncCenterEnablement;
@@ -3175,6 +3130,7 @@ begin
   FCenterRegistry.SetEnabled('workbench.toolchain', True, '');
   FCenterRegistry.SetEnabled('workbench.operations', True, '');
   FCenterRegistry.SetEnabled('workbench.notifications', True, '');
+  FCenterRegistry.SetEnabled('workbench.newitem', True, '');
 end;
 
 procedure TMainForm.QueryCenter(const AQuery: string);
@@ -3322,7 +3278,7 @@ begin
       DesignerNames.Free;
     end;
   end;
-  SetLength(LayoutPages, 7);
+  SetLength(LayoutPages, 6);
   LayoutPages[0].Caption := 'Output';
   LayoutPages[0].PageId := LayoutPageOutput;
   LayoutPages[1].Caption := 'Problems';
@@ -3333,10 +3289,8 @@ begin
   LayoutPages[3].PageId := LayoutPageTasks;
   LayoutPages[4].Caption := 'Deploy';
   LayoutPages[4].PageId := LayoutPageDeploy;
-  LayoutPages[5].Caption := 'Template';
-  LayoutPages[5].PageId := LayoutPageTemplate;
-  LayoutPages[6].Caption := 'Explorer';
-  LayoutPages[6].PageId := ApiExplorerTabId;
+  LayoutPages[5].Caption := 'Explorer';
+  LayoutPages[5].PageId := ApiExplorerTabId;
   SetLength(TestRuns, 0);
   if Assigned(FTestView) then
     for I := 0 to FTestView.EntryCount - 1 do
@@ -4694,6 +4648,7 @@ begin
   ACommandIds[16] := 'workbench.operations';
   ACommandIds[17] := 'workbench.rename';
   ACommandIds[18] := 'workbench.notifications';
+  ACommandIds[19] := 'workbench.newitem';
 end;
 
 procedure TMainForm.OpenKeybindings;
@@ -4747,14 +4702,15 @@ begin
   else if AId = 'workbench.rename' then
     StartRename
   else if AId = 'workbench.notifications' then
-    ToggleNotifications;
+    ToggleNotifications
+  else if AId = 'workbench.newitem' then
+    OpenNewItem('');
 end;
 
 procedure TMainForm.RunCenterItem(const AChosen: TTyCenterItem);
 var
   DesignerNode: TTyDesignerStructureNode;
   ExplorerError: string;
-  TemplateError: string;
 begin
   case AChosen.Kind of
     cikCommand:
@@ -4765,7 +4721,7 @@ begin
         FController.NavigateTo(AChosen.Line, AChosen.Column);
       end;
     cikTemplate:
-      FController.SelectTemplate(AChosen.Id, TemplateError);
+      OpenNewItem(AChosen.Id);
     cikApiMember:
       FController.OpenExplorerMember(AChosen.Id, ExplorerError);
     cikWorkspaceSymbol:
@@ -6087,7 +6043,7 @@ begin
   for TabIndex := FEditorTabs.Count - 1 downto 0 do
   begin
     Tab := FEditorTabs[TabIndex];
-    if Tab.Kind in [etkWelcome, etkText, etkMerge] then
+    if Tab.Kind in [etkWelcome, etkText, etkMerge, etkFlow] then
       Continue;
     if (FController.Documents.IndexOfPath(Tab.Path) < 0) and
       ((Tab.FormPath = '') or
@@ -6131,7 +6087,7 @@ begin
       FMergeFrame.Refresh;
     Exit(Assigned(MergeSession) and MergeSession.ResultModified);
   end;
-  if Tab.Kind in [etkText, etkWelcome] then
+  if Tab.Kind in [etkText, etkWelcome, etkFlow] then
     Exit(False);
   DocumentIndex := FController.Documents.IndexOfPath(Tab.Path);
   if (DocumentIndex >= 0) and FController.Documents[DocumentIndex].Modified then
@@ -6308,9 +6264,10 @@ type
   private
     FFrames: TStringList;
     FForm: TMainForm;
+    FNoBodyFormat: string;
     FShown: TControl;
   public
-    constructor Create(AForm: TMainForm);
+    constructor Create(AForm: TMainForm; const ANoBodyFormat: string);
     destructor Destroy; override;
     procedure AddFrame(const AId: string; AFrame: TControl);
     procedure ShowTab(const ATab: TTyEditorTab);
@@ -6407,10 +6364,12 @@ begin
   FForm.FMergeFrame.Visible := False;
 end;
 
-constructor TMainFormTextBody.Create(AForm: TMainForm);
+constructor TMainFormTextBody.Create(AForm: TMainForm;
+  const ANoBodyFormat: string);
 begin
   inherited Create;
   FForm := AForm;
+  FNoBodyFormat := ANoBodyFormat;
   FFrames := TStringList.Create;
   FFrames.CaseSensitive := True;
 end;
@@ -6433,7 +6392,7 @@ var
 begin
   Slot := FFrames.IndexOf(ATab.Id);
   if Slot < 0 then
-    raise ETyTabBodyError.CreateFmt(TextTabNoBody, [ATab.Id]);
+    raise ETyTabBodyError.CreateFmt(FNoBodyFormat, [ATab.Id]);
   Frame := TControl(FFrames.Objects[Slot]);
   if Assigned(FShown) and (FShown <> Frame) then
     FShown.Visible := False;
@@ -6465,16 +6424,20 @@ end;
 
 procedure TMainForm.BuildTabBodies;
 var
-  TextBody: TMainFormTextBody;
+  FlowBody, TextBody: TMainFormTextBody;
 begin
   FTabBodies := TTyTabBodies.Create;
-  TextBody := TMainFormTextBody.Create(Self);
+  TextBody := TMainFormTextBody.Create(Self, TextTabNoBody);
   TextBody.AddFrame(ApiExplorerTabId, FExplorerFrame);
+  FlowBody := TMainFormTextBody.Create(Self, FlowTabNoBody);
+  FlowBody.AddFrame(NewItemTabId, FNewItemFrame);
+  FlowBody.AddFrame(ExportFlowTabId, FExportFrame);
   FTabBodies.Register(etkWelcome, TMainFormWelcomeBody.Create(Self));
   FTabBodies.Register(etkCode, TMainFormCodeBody.Create(Self));
   FTabBodies.Register(etkModule, TMainFormModuleBody.Create(Self));
   FTabBodies.Register(etkText, TextBody);
   FTabBodies.Register(etkMerge, TMainFormMergeBody.Create(Self));
+  FTabBodies.Register(etkFlow, FlowBody);
 end;
 
 procedure TMainForm.ShowActiveTabBody;
@@ -6816,7 +6779,74 @@ end;
 
 procedure TMainForm.HandleWelcomeTemplateClick(Sender: TObject);
 begin
-  SelectBottomPage(LayoutPageTemplate);
+  OpenNewItem('');
+end;
+
+procedure TMainForm.HandleNewItemClick(Sender: TObject);
+begin
+  OpenNewItem('');
+end;
+
+procedure TMainForm.HandleExportFlowClick(Sender: TObject);
+begin
+  OpenExportFlow;
+end;
+
+function TMainForm.FlowStagingRoot: string;
+begin
+  if Assigned(FWorkspace) and (FWorkspace.StateDirectory <> '') then
+    Result := FWorkspace.StateDirectory
+  else
+    Result := TyFPCodeUserDataDirectory;
+  Result := IncludeTrailingPathDelimiter(Result) + 'staging';
+end;
+
+function TMainForm.FlowDefaultFolder: string;
+begin
+  if Assigned(FController.Project) and (FController.Project.Root <> '') then
+    Result := FController.Project.Root
+  else if Assigned(FController.Document) then
+    Result := ExtractFileDir(FController.Document.Path)
+  else
+    Result := GetUserDir;
+end;
+
+procedure TMainForm.OpenNewItem(const ATemplateId: string);
+begin
+  FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
+  if FEditorTabs.IndexOfFlow(NewItemTabId) < 0 then
+    FNewItemFrame.Reset(FlowDefaultFolder);
+  if ATemplateId <> '' then
+    FNewItemFrame.ChooseTemplate(ATemplateId);
+  ActivateTab(FEditorTabs.OpenFlow(NewItemTabId, NewItemTabTitle));
+end;
+
+procedure TMainForm.OpenExportFlow;
+begin
+  FExportFrame.Bind(FController);
+  if FEditorTabs.IndexOfFlow(ExportFlowTabId) < 0 then
+    FExportFrame.Reset;
+  ActivateTab(FEditorTabs.OpenFlow(ExportFlowTabId, ExportFlowTabTitle));
+end;
+
+procedure TMainForm.CloseFinishedFlow(const AId: string; AFinished: Boolean);
+var
+  Index: Integer;
+begin
+  if not AFinished then
+    Exit;
+  Index := FEditorTabs.IndexOfFlow(AId);
+  if Index < 0 then
+    Exit;
+  FEditorTabs.Close(Index);
+  RefreshDocumentStrip;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.RefreshFlows;
+begin
+  CloseFinishedFlow(NewItemTabId, FNewItemFrame.Finished);
+  CloseFinishedFlow(ExportFlowTabId, FExportFrame.Finished);
 end;
 
 procedure TMainForm.HandleWelcomeOpenRecent(Sender: TObject;
@@ -7711,83 +7741,6 @@ begin
   RefreshCommandState;
 end;
 
-procedure TMainForm.HandleExportPreviewClick(Sender: TObject);
-var
-  ErrorText: string;
-  Plan: TTyGenerationPlan;
-  ProjectRoot: string;
-  ProjectTitle: string;
-  TargetDir: string;
-begin
-  if not Assigned(FController.Project) then
-    Exit;
-  if not Assigned(FTemplateView) then
-    Exit;
-  ProjectRoot := FController.Project.Root;
-  ProjectTitle := Trim(FController.Project.Title);
-  if (ProjectRoot = '') or (ProjectTitle = '') then
-  begin
-    FTemplateView.RenderCatalog(FController.TemplateCatalog);
-    FTemplateKey := TemplateRevisionKey;
-    Exit;
-  end;
-  TargetDir := IncludeTrailingPathDelimiter(ExtractFilePath(
-    ExcludeTrailingPathDelimiter(ProjectRoot))) + 'export-target';
-  Plan := FController.BuildExportPlan(ProjectRoot, ProjectTitle, '',
-    TargetDir, ErrorText);
-  if Plan = nil then
-  begin
-    FTemplateView.RenderCatalog(FController.TemplateCatalog);
-    FTemplateKey := TemplateRevisionKey;
-    Exit;
-  end;
-  try
-    FTemplateView.RenderPlan(Plan);
-  finally
-    Plan.Free;
-  end;
-end;
-
-procedure TMainForm.HandleExportCommitClick(Sender: TObject);
-var
-  ErrorText: string;
-  Plan: TTyGenerationPlan;
-  ProjectRoot: string;
-  ProjectTitle: string;
-  StagingDir: string;
-  TargetDir: string;
-begin
-  if not Assigned(FController.Project) then
-    Exit;
-  if not Assigned(FTemplateView) then
-    Exit;
-  ProjectRoot := FController.Project.Root;
-  ProjectTitle := Trim(FController.Project.Title);
-  if (ProjectRoot = '') or (ProjectTitle = '') then
-  begin
-    FTemplateView.RenderCatalog(FController.TemplateCatalog);
-    FTemplateKey := TemplateRevisionKey;
-    Exit;
-  end;
-  TargetDir := IncludeTrailingPathDelimiter(ExtractFilePath(
-    ExcludeTrailingPathDelimiter(ProjectRoot))) + 'export-target';
-  StagingDir := IncludeTrailingPathDelimiter(ExtractFilePath(
-    ExcludeTrailingPathDelimiter(ProjectRoot))) + 'export-staging';
-  Plan := FController.BuildExportPlan(ProjectRoot, ProjectTitle, '',
-    TargetDir, ErrorText);
-  if Plan = nil then
-  begin
-    FTemplateView.RenderCatalog(FController.TemplateCatalog);
-    FTemplateKey := TemplateRevisionKey;
-    Exit;
-  end;
-  try
-    FController.CommitExportPlan(Plan, StagingDir, TargetDir, ErrorText);
-  finally
-    Plan.Free;
-  end;
-end;
-
 procedure TMainForm.HandleTasksStopClick(Sender: TObject);
 begin
   FController.Stop;
@@ -8052,13 +8005,6 @@ begin
     FMergeFrame.Refresh;
 end;
 
-function TMainForm.TemplateRevisionKey: string;
-begin
-  Result := IntToStr(FController.TemplateCatalog.Count) + '/' +
-    IntToStr(FController.TemplateCatalog.ConflictCount) + '/' +
-    FController.TemplateCatalog.PinnedId;
-end;
-
 function TMainForm.ExplorerRevisionKey: string;
 var
   Listed: TTyApiNodes;
@@ -8066,19 +8012,6 @@ begin
   Listed := FController.ExplorerSearch('Wanted');
   Result := IntToStr(FController.ExplorerNodeCount) + '/' +
     IntToStr(Length(Listed));
-end;
-
-procedure TMainForm.RefreshTemplate;
-var
-  Key: string;
-begin
-  if not Assigned(FTemplateView) then
-    Exit;
-  Key := TemplateRevisionKey;
-  if Key = FTemplateKey then
-    Exit;
-  FTemplateKey := Key;
-  FTemplateView.RenderCatalog(FController.TemplateCatalog);
 end;
 
 procedure TMainForm.RefreshExplorer;
@@ -12182,7 +12115,7 @@ begin
   RefreshTasks;
   RefreshSourceControl;
   RefreshMerge;
-  RefreshTemplate;
+  RefreshFlows;
   RefreshExplorer;
   NoteRenameAnswer;
   if FCompletionActivated then
