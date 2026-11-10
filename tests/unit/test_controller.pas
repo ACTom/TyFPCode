@@ -486,7 +486,7 @@ type
     procedure DeployPreHookFailureRefusesWithNothingDeployed;
     procedure BackgroundPreDeployHookReleasesOnReadyLineWithZeroExits;
     procedure UnknownPreDeployHookRefusesWithZeroRunners;
-    procedure PostDeployHookFailureReportedButResultStands;
+    procedure PostDeployHookFailureIsNotedButResultStands;
     procedure CommandTaskRunsRegisteredCommandWithAncestry;
     procedure BuildProjectCommandRunsTheRealBuild;
     procedure CommandCycleThroughPreBuildHookRefusesWithZeroSpawns;
@@ -636,6 +636,8 @@ type
     procedure AFailedPreHookKeepsItsReason;
     procedure AFailedDeployKeepsItsReason;
     procedure DeployCopiesWithoutLaunchingTheCopy;
+    procedure ADeployWhileBusyIsRefusedQuietly;
+    procedure APipelineFailureAfterThePreHookIsQuiet;
     procedure APostHookFailureIsKeptBesideTheSuccess;
     procedure StatusNamesBranchAheadBehindTaskAndDeploy;
     procedure HealthFindingsRoutedAsData;
@@ -6507,8 +6509,12 @@ begin
     FileExists(DeployedFile));
   AssertFalse('the failed hook fails the deploy',
     FController.LastDeploySucceeded);
-  AssertTrue('the refusal names the hook: ' + FDialogs.Messages.Text,
-    Pos('stage', FDialogs.Messages.Text) > 0);
+  AssertTrue('the reason names the hook: ' + FController.LastDeployError,
+    Pos('stage', FController.LastDeployError) > 0);
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  FOutputView.Flush;
+  AssertTrue('the output keeps a trace: ' + FOutputSurface.Rows.Text,
+    Pos('Deploy: ' + FController.LastDeployError, FOutputSurface.Rows.Text) > 0);
 end;
 
 procedure TControllerTests.BackgroundPreDeployHookReleasesOnReadyLineWithZeroExits;
@@ -6566,11 +6572,16 @@ begin
   AssertFalse('an unknown pre hook refuses',
     FController.DeployArtifact(Artifact, Operation, ErrorText));
   AssertEquals('no runner is created', 0, FProcesses.CreatedCount);
-  AssertTrue('the refusal names the hook: ' + FDialogs.Messages.Text,
-    Pos('missing', FDialogs.Messages.Text) > 0);
+  AssertTrue('the refusal names the hook: ' + ErrorText,
+    Pos('missing', ErrorText) > 0);
+  AssertEquals('the reason is kept', ErrorText, FController.LastDeployError);
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  FOutputView.Flush;
+  AssertTrue('the output keeps a trace: ' + FOutputSurface.Rows.Text,
+    Pos('Deploy: ' + ErrorText, FOutputSurface.Rows.Text) > 0);
 end;
 
-procedure TControllerTests.PostDeployHookFailureReportedButResultStands;
+procedure TControllerTests.PostDeployHookFailureIsNotedButResultStands;
 var
   Artifact: TTyArtifact;
   DeployedFile: string;
@@ -6609,8 +6620,12 @@ begin
     FController.LastDeploySucceeded);
   AssertTrue('the deployed file still stands: ' + DeployedFile,
     FileExists(DeployedFile));
-  AssertTrue('the failure is reported: ' + FDialogs.Messages.Text,
-    Pos('announce', FDialogs.Messages.Text) > 0);
+  AssertTrue('the failure is noted: ' + FController.LastDeployError,
+    Pos('announce', FController.LastDeployError) > 0);
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  FOutputView.Flush;
+  AssertTrue('the output keeps a trace: ' + FOutputSurface.Rows.Text,
+    Pos('Deploy: ' + FController.LastDeployError, FOutputSurface.Rows.Text) > 0);
 end;
 
 function TControllerTests.DemoEffectCommand(const ACommandId,
@@ -10928,6 +10943,10 @@ begin
     FController.DeployArtifact(Artifact, Operation, ErrorText));
   AssertEquals('the reason is kept', ErrorText, FController.LastDeployError);
   AssertTrue('the reason is not empty', ErrorText <> '');
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  FOutputView.Flush;
+  AssertTrue('the output keeps a trace: ' + FOutputSurface.Rows.Text,
+    Pos('Deploy: ' + ErrorText, FOutputSurface.Rows.Text) > 0);
   Artifact := DeployHookArtifact(Target, DeployedFile);
   FController.SetDeployTarget(Target);
   AssertTrue('the next deploy succeeds',
@@ -10957,6 +10976,78 @@ begin
     Operation.DeployedLocation);
   AssertEquals('the controller keeps the provider name',
     LocalDeployProviderName, FController.LastDeployOperation.ProviderName);
+end;
+
+procedure TControllerTests.ADeployWhileBusyIsRefusedQuietly;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Task := Default(TTyTask);
+  Task.Name := 'stage';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'stage';
+  FController.SetDeployHooks(Hooks);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy starts its pre-hook',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertFalse('a second deploy refuses',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertEquals('with the busy reason', AppMessageDeployWhileBusy, ErrorText);
+  AssertEquals('which is kept', AppMessageDeployWhileBusy,
+    FController.LastDeployError);
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  FOutputView.Flush;
+  AssertTrue('the output keeps a trace: ' + FOutputSurface.Rows.Text,
+    Pos('Deploy: ' + AppMessageDeployWhileBusy, FOutputSurface.Rows.Text) > 0);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the first deploy still succeeds', FController.LastDeploySucceeded);
+  AssertEquals('and its success clears the busy reason', '',
+    FController.LastDeployError);
+end;
+
+procedure TControllerTests.APipelineFailureAfterThePreHookIsQuiet;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Target.DestinationDirectory := '';
+  Task := Default(TTyTask);
+  Task.Name := 'stage';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'stage';
+  FController.SetDeployHooks(Hooks);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy starts its pre-hook',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertFalse('the deploy has failed', FController.LastDeploySucceeded);
+  AssertTrue('the reason says why: ' + FController.LastDeployError,
+    Pos(DeployDestinationMissingPrefix, FController.LastDeployError) = 1);
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  FOutputView.Flush;
+  AssertTrue('the output keeps a trace: ' + FOutputSurface.Rows.Text,
+    Pos('Deploy: ' + FController.LastDeployError, FOutputSurface.Rows.Text) > 0);
 end;
 
 procedure TControllerTests.APostHookFailureIsKeptBesideTheSuccess;

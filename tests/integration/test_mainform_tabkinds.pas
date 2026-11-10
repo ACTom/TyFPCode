@@ -1643,7 +1643,8 @@ begin
   AssertFalse('nothing is deployed',
     FileExists(Destination + PathDelim + 'example.exe'));
   AssertTrue('Back is offered for another try', Frame.BackButton.Enabled);
-  AssertEquals('the controller also reported it', 1, FDialogs.Messages.Count);
+  AssertEquals('the controller raises no dialog', 0,
+    FDialogs.Messages.Count);
 end;
 
 procedure TMainFormFlowTabsTests.DeployHasNoPanelWindow;

@@ -365,6 +365,7 @@ type
     FLastDeployOperation: TTyDeployOperation;
     FLastDeploySucceeded: Boolean;
     FLastDeployError: string;
+    FHookStartReason: string;
     FTerminals: array of TTyTerminalSession;
     FToolchains: ITyToolchainSource;
     FToolchainSettled: Boolean;
@@ -459,8 +460,10 @@ type
     procedure CompleteOperation;
     procedure StartPostBuildHook;
     procedure StartPostRunHook;
+    procedure NoteHookStart(AReport: Boolean; const AReason: string);
+    procedure NoteDeployProblem(const AReason: string);
     function StartHookRun(const ATaskName, AUnknownMessage: string;
-      out ARun: TTyTaskRun): Boolean;
+      out ARun: TTyTaskRun; AReport: Boolean = True): Boolean;
     procedure AbandonTaskPlan;
     function CrashLedgerPath: string;
     procedure NoteCrashPlan(const APlanName: string; AProcessId: DWord);
@@ -3531,8 +3534,22 @@ begin
   FDialogs := ADialogs;
 end;
 
+procedure TAppController.NoteHookStart(AReport: Boolean;
+  const AReason: string);
+begin
+  FHookStartReason := AReason;
+  if AReport then
+    FDialogs.ReportMessage(AReason);
+end;
+
+procedure TAppController.NoteDeployProblem(const AReason: string);
+begin
+  FLastDeployError := AReason;
+  FOutputView.AppendLine('Deploy: ' + AReason);
+end;
+
 function TAppController.StartHookRun(const ATaskName, AUnknownMessage: string;
-  out ARun: TTyTaskRun): Boolean;
+  out ARun: TTyTaskRun; AReport: Boolean): Boolean;
 var
   ErrorText: string;
   Plan: TTyTaskArray;
@@ -3540,23 +3557,24 @@ var
 begin
   Result := False;
   ARun := nil;
+  FHookStartReason := '';
   if FTaskGraph.Find(ATaskName) < 0 then
   begin
     ErrorText := AUnknownMessage + ATaskName;
-    FDialogs.ReportMessage(ErrorText);
+    NoteHookStart(AReport, ErrorText);
     Exit;
   end;
   SyncCommandDeps;
   if not FTaskGraph.ResolveRunPlanWithCommands(ATaskName,
     @FCommands.ResolveDeps, Plan, ErrorText) then
   begin
-    FDialogs.ReportMessage(ErrorText);
+    NoteHookStart(AReport, ErrorText);
     Exit;
   end;
   if Length(Plan) = 0 then
   begin
     ErrorText := AUnknownMessage + ATaskName;
-    FDialogs.ReportMessage(ErrorText);
+    NoteHookStart(AReport, ErrorText);
     Exit;
   end;
   if not FTaskStore.TaskWithSecrets(ATaskName, Resolved) then
@@ -3566,7 +3584,7 @@ begin
   begin
     ARun.Free;
     ARun := nil;
-    FDialogs.ReportMessage(ErrorText);
+    NoteHookStart(AReport, ErrorText);
     Exit;
   end;
   SetLength(FTaskRuns, Length(FTaskRuns) + 1);
@@ -3792,8 +3810,7 @@ begin
         FHookRun := nil;
         if not RunPendingDeployPipeline(ErrorText) then
         begin
-          FDialogs.ReportMessage(ErrorText);
-          FLastDeployError := ErrorText;
+          NoteDeployProblem(ErrorText);
           Exit;
         end;
         StartPostDeployHook;
@@ -3803,8 +3820,7 @@ begin
       begin
         ErrorText := AppMessageDeployHookFailed + FHookRun.Task.Name +
           ' (ready ' + FHookRun.ReadinessNote + ')';
-        FDialogs.ReportMessage(ErrorText);
-        FLastDeployError := ErrorText;
+        NoteDeployProblem(ErrorText);
         FLastDeploySucceeded := False;
         FHookPhase := bhpNone;
         FHookRun := nil;
@@ -3819,8 +3835,7 @@ begin
       FHookRun := nil;
       if not RunPendingDeployPipeline(ErrorText) then
       begin
-        FDialogs.ReportMessage(ErrorText);
-        FLastDeployError := ErrorText;
+        NoteDeployProblem(ErrorText);
         Exit;
       end;
       StartPostDeployHook;
@@ -3829,8 +3844,7 @@ begin
     begin
       ErrorText := AppMessageDeployHookFailed + FHookRun.Task.Name +
         ' (exit ' + IntToStr(FHookRun.ExitCode) + ')';
-      FDialogs.ReportMessage(ErrorText);
-      FLastDeployError := ErrorText;
+      NoteDeployProblem(ErrorText);
       FLastDeploySucceeded := False;
       FHookPhase := bhpNone;
       FHookRun := nil;
@@ -3843,8 +3857,7 @@ begin
     begin
       ErrorText := AppMessagePostDeployHookFailed + FHookRun.Task.Name +
         ' (exit ' + IntToStr(FHookRun.ExitCode) + ')';
-      FDialogs.ReportMessage(ErrorText);
-      FLastDeployError := ErrorText;
+      NoteDeployProblem(ErrorText);
     end;
     FHookPhase := bhpNone;
     FHookRun := nil;
@@ -3859,8 +3872,12 @@ begin
     Exit;
   FOutputView.AppendLine('Post-deploy hook: ' + FPendingPostDeploy);
   if not StartHookRun(FPendingPostDeploy, AppMessageDeployHookUnknown,
-    HookRun) then
+    HookRun, False) then
+  begin
+    FLastDeploySucceeded := True;
+    NoteDeployProblem(FHookStartReason);
     Exit;
+  end;
   FHookPhase := bhpPostDeploy;
   FHookRun := HookRun;
 end;
@@ -5854,7 +5871,7 @@ begin
   if FHookPhase <> bhpNone then
   begin
     AError := AppMessageDeployWhileBusy;
-    FDialogs.ReportMessage(AError);
+    NoteDeployProblem(AError);
     Exit;
   end;
   FLastDeploySucceeded := False;
@@ -5863,10 +5880,10 @@ begin
   if Hooks.PreDeployTask <> '' then
   begin
     if not StartHookRun(Hooks.PreDeployTask, AppMessageDeployHookUnknown,
-      HookRun) then
+      HookRun, False) then
     begin
-      AError := AppMessageDeployHookUnknown + Hooks.PreDeployTask;
-      FLastDeployError := AError;
+      AError := FHookStartReason;
+      NoteDeployProblem(AError);
       Exit;
     end;
     FOutputView.AppendLine('Pre-deploy hook: ' + Hooks.PreDeployTask);
@@ -5880,8 +5897,7 @@ begin
   end;
   if not RunDeployPipeline(AArtifact, FDeployTarget, AOperation, AError) then
   begin
-    FDialogs.ReportMessage(AError);
-    FLastDeployError := AError;
+    NoteDeployProblem(AError);
     Exit;
   end;
   FLastDeployOperation := AOperation;
@@ -5944,6 +5960,7 @@ begin
   end;
   FLastDeployOperation := Operation;
   FLastDeploySucceeded := True;
+  FLastDeployError := '';
 end;
 
 function TAppController.BeginMerge(
