@@ -117,6 +117,7 @@ begin
   inherited Create(AOwner);
   FInputControls := TList.Create;
   FInputEdits := TStringList.Create;
+  FInputEdits.CaseSensitive := True;
   FPlanSurface := TTyTreeViewSurface.Create(PreviewTree);
   FPlanSurfaceRef := FPlanSurface;
   FPlanView := TTyCreationPlanView.Create(FPlanSurfaceRef);
@@ -267,7 +268,6 @@ begin
     if not Parameter.Visible then
       Continue;
     Prompt := TTyLabel.Create(Self);
-    Prompt.Name := 'Input' + Parameter.Name + 'Label';
     Prompt.Parent := InputsBox;
     if Parameter.DisplayName <> '' then
       Prompt.Caption := Parameter.DisplayName
@@ -275,7 +275,6 @@ begin
       Prompt.Caption := Parameter.Name;
     Prompt.SetBounds(8, 8 + Row * RowHeight, 150, 28);
     Edit := TTyEdit.Create(Self);
-    Edit.Name := 'Input' + Parameter.Name + 'Edit';
     Edit.Parent := InputsBox;
     Edit.Text := Parameter.DefaultValue;
     Edit.SetBounds(164, 8 + Row * RowHeight, 260, 28);

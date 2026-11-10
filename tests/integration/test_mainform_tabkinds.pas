@@ -9,7 +9,8 @@ uses
   tyControls.TabSet, tyControls.ToolWindows, tyControls.TreeView,
   tyControls.Memo, tyControls.Button, tyControls.ListGroupPanel,
   tyControls.Steps, ATSynEdit,
-  tyfpcode.app.controller, tyfpcode.app.editortabs, tyfpcode.core.settings, tyfpcode.mainform,
+  tyfpcode.app.controller, tyfpcode.app.editortabs,
+  tyfpcode.create.manifest, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.ui.tabbody, tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow,
   tyfpcode.ui.sourcecontrolframe,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.mergeframe,
@@ -107,6 +108,8 @@ type
     procedure AConflictingFileDisablesCreate;
     procedure ClosingBeforeCreateWritesNothing;
     procedure ATemplateRowChoosesItsTemplateInTheOpenFlow;
+    procedure AParameterNameThatIsNotAnIdentifierGetsItsOwnEdit;
+    procedure ParametersDifferingOnlyInCaseGetTheirOwnEdits;
     procedure ExportPreviewsThenWrites;
     procedure ExportWithoutAProjectWritesNothing;
     procedure AFlowTabWithoutABodyIsRefused;
@@ -1140,6 +1143,55 @@ begin
   AssertTrue('so Next is ready', Frame.NextButton.Enabled);
   AssertEquals('still one flow tab', FForm.EditorTabs.Active,
     FForm.EditorTabs.IndexOfFlow('new-item'));
+end;
+
+procedure TMainFormFlowTabsTests.AParameterNameThatIsNotAnIdentifierGetsItsOwnEdit;
+var
+  Frame: TTyNewItemFlowFrame;
+  Manifest: TTyTemplateManifest;
+begin
+  Manifest := TTyTemplateManifest.Create('test.dashed', 'Dashed Item',
+    TemplateSourceBuiltin, '1.0.0', takItem);
+  Manifest.AddParameter('project-name', tikFileName, 'my-default',
+    'Project name', True, True);
+  Manifest.AddParameter('2nd value', tikFileName, 'second', '', True, True);
+  FForm.Controller.TemplateCatalog.Register(Manifest);
+  ChooseFromMenu('&File', 'New Item...');
+  Frame := NewItemFrame;
+  ChooseTemplate('Dashed Item');
+  Press(Frame.NextButton);
+  AssertEquals('Next reaches the details', 1, Frame.FlowSteps.StepIndex);
+  AssertEquals('one edit per parameter', 2, Frame.InputCount);
+  AssertEquals('filled with its default', 'my-default',
+    Frame.InputEdit('project-name').Text);
+  AssertEquals('the second too', 'second', Frame.InputEdit('2nd value').Text);
+  Frame.InputEdit('project-name').Text := 'edited-name';
+  Frame.TargetFolderEdit.Text := TargetDir;
+  Press(Frame.NextButton);
+  AssertEquals('the controller took the typed value', 'edited-name',
+    Frame.InputEdit('project-name').Text);
+end;
+
+procedure TMainFormFlowTabsTests.ParametersDifferingOnlyInCaseGetTheirOwnEdits;
+var
+  Frame: TTyNewItemFlowFrame;
+  Manifest: TTyTemplateManifest;
+begin
+  Manifest := TTyTemplateManifest.Create('test.cased', 'Cased Item',
+    TemplateSourceBuiltin, '1.0.0', takItem);
+  Manifest.AddParameter('Name', tikFileName, 'upper', '', True, True);
+  Manifest.AddParameter('name', tikFileName, 'lower', '', True, True);
+  FForm.Controller.TemplateCatalog.Register(Manifest);
+  ChooseFromMenu('&File', 'New Item...');
+  Frame := NewItemFrame;
+  ChooseTemplate('Cased Item');
+  Press(Frame.NextButton);
+  AssertEquals('Next reaches the details', 1, Frame.FlowSteps.StepIndex);
+  AssertEquals('one edit per parameter', 2, Frame.InputCount);
+  AssertEquals('the first keeps its default', 'upper',
+    Frame.InputEdit('Name').Text);
+  AssertEquals('the second keeps its default', 'lower',
+    Frame.InputEdit('name').Text);
 end;
 
 procedure TMainFormFlowTabsTests.OpenExportProject;
