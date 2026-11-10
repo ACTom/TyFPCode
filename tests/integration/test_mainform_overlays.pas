@@ -137,7 +137,9 @@ type
     procedure CtrlCInTheTerminalGoesToTheShell;
     procedure TheTerminalPassesTheWorkbenchChordsToTheForm;
     procedure CtrlSpaceAndCtrlJInTheTerminalReachTheShell;
+    procedure ThePassedChordIsNotSwallowedWithoutTheKeyPreview;
     procedure TheTerminalKeepsEditorOnlyKeysForTheShell;
+    procedure CtrlTabInTheTerminalSwitchesTheEditorTab;
     procedure NoReconcileMemoRemains;
     procedure AMergeableChangeOffersMerge;
     procedure AConflictOffersNoMergeAndNamesTheLine;
@@ -1685,7 +1687,43 @@ begin
   AssertTrue('Ctrl+F4 reaches the shell', FDataSink <> '');
 end;
 
+procedure TMainFormOverlaysTests.ThePassedChordIsNotSwallowedWithoutTheKeyPreview;
+var
+  Saved: Boolean;
+  Terminal: TWinControl;
+begin
+  Terminal := Child('TerminalControl') as TWinControl;
+  FocusTerminal;
+  Saved := FForm.KeyPreview;
+  FForm.KeyPreview := False;
+  try
+    SendChordTo(Terminal, VK_P, [ssCtrl, ssShift]);
+    AssertEquals('the terminal sent a passed chord to no shell', '',
+      string(FDataSink));
+    SendChordTo(Terminal, VK_C, [ssCtrl]);
+    AssertEquals('while an unpassed chord is still sent', #3,
+      string(FDataSink));
+  finally
+    FForm.KeyPreview := Saved;
+  end;
+end;
 
+procedure TMainFormOverlaysTests.CtrlTabInTheTerminalSwitchesTheEditorTab;
+var
+  Strip: TTyTabSet;
+  Terminal: TWinControl;
+begin
+  OpenChangeUnit('first.pas', 'unit first;'#10'end.'#10);
+  OpenChangeUnit('second.pas', 'unit second;'#10'end.'#10);
+  Strip := Child('DocumentTabs') as TTyTabSet;
+  AssertEquals('the second tab is active', 1, Strip.TabIndex);
+  FocusTerminal;
+  Terminal := Child('TerminalControl') as TWinControl;
+  SendChordTo(Terminal, VK_TAB, [ssCtrl]);
+  AssertEquals('Ctrl+Tab in the terminal switches the editor tab', 0,
+    Strip.TabIndex);
+  AssertEquals('and the shell saw nothing', '', string(FDataSink));
+end;
 
 procedure TMainFormOverlaysTests.CtrlShiftPInTheTerminalOpensTheCommandCenter;
 var
