@@ -6,15 +6,22 @@ interface
 
 uses
   Classes, SysUtils, Controls, Menus, fpcunit, testregistry,
-  tyControls.TabSet, tyControls.ToolWindows, ATSynEdit,
+  tyControls.TabSet, tyControls.ToolWindows, tyControls.TreeView,
+  tyControls.Memo, tyControls.Button, ATSynEdit,
   tyfpcode.app.editortabs, tyfpcode.core.settings, tyfpcode.mainform,
-  tyfpcode.ui.tabbody,
-  test_support, test_mainform_support;
+  tyfpcode.ui.tabbody, tyfpcode.ui.sourcecontrolframe,
+  tyfpcode.ui.sourcecontrolview, tyfpcode.ui.mergeframe,
+  tyfpcode.vcs.snapshot, tyfpcode.vcs.registry,
+  test_support, test_mainform_support, test_controller;
 
 type
+  TTyControlAccess = class(TControl);
+
   TMainFormTabKindsTests = class(TTestCase)
   private
     FForm: TMainForm;
+    FDialogs: TFakeAppDialogs;
+    FRepository: TTyGitRepository;
     FRoot: string;
     FSettingsPath: string;
     FSettingsExisted: Boolean;
@@ -25,6 +32,14 @@ type
     function MakeUnit(const AName: string): string;
     function CodeEditorShowing: Boolean;
     procedure ChooseViewMenu(const ACaption: string);
+    function Changes: TTySourceControlFrame;
+    function MergeFrame: TTyMergeFrame;
+    function ConflictItem(const AFile: string): TTyTreeNodeItem;
+    function ConflictRoot: string;
+    procedure StageConflicts(const AFiles: array of string);
+    procedure OpenMergeFromMenu(const AFile: string);
+    procedure PressAccept;
+    function Git(const AArguments: array of string): string;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -37,6 +52,14 @@ type
     procedure HelpAndFpdocHaveNoWindow;
     procedure ALayoutNamingARemovedWindowStillLoads;
     procedure ATextTabWithoutABodyIsRefused;
+    procedure AConflictOpensInAMergeTab;
+    procedure ADoubleClickOnAConflictOpensTheSameTab;
+    procedure AFileWithoutAConflictOffersNoMergeEditor;
+    procedure AcceptingStagesTheResultAndClosesTheTab;
+    procedure ARefusedAcceptKeepsTheTabOpen;
+    procedure ClosingAMergeTabEndsItsSession;
+    procedure SwitchingMergeTabsKeepsEachResult;
+    procedure MergeHasNoPanelWindow;
   end;
 
 implementation
@@ -51,14 +74,24 @@ begin
     FSettingsSnapshot := ReadTestFile(FSettingsPath);
   FRoot := IncludeTrailingPathDelimiter(CreateTestDirectory('tyfpcode-tabkinds-'));
   FForm := TQueuedTerminalMainForm.Create(nil);
+  FDialogs := TFakeAppDialogs.Create;
+  FForm.SetDialogsForTest(FDialogs);
   while FForm.Controller.Documents.Count > 0 do
     FForm.Controller.CloseDocument(FForm.Controller.Documents.Count - 1);
   FForm.RefreshDocumentStrip;
 end;
 
 procedure TMainFormTabKindsTests.TearDown;
+var
+  FailedPath: string;
 begin
+  if Assigned(FForm) then
+    FForm.NoteSourceSnapshot(nil);
   FreeAndNil(FForm);
+  FreeAndNil(FRepository);
+  AssertTrue('the test tree is removed: ' + FailedPath,
+    RemoveTestTree(ExcludeTrailingPathDelimiter(FRoot),
+      GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath));
   if FSettingsExisted then
     WriteTestFile(FSettingsPath, FSettingsSnapshot)
   else if FileExists(FSettingsPath) then
@@ -105,6 +138,84 @@ begin
   AssertNotNull('View has an item called ' + ACaption, Item);
   Item.Click;
   FForm.Poll;
+end;
+
+function TMainFormTabKindsTests.Changes: TTySourceControlFrame;
+begin
+  Result := FindOwnedComponent(FForm, 'SourceControlFrame') as
+    TTySourceControlFrame;
+  AssertNotNull('the source control frame exists', Result);
+end;
+
+function TMainFormTabKindsTests.MergeFrame: TTyMergeFrame;
+begin
+  Result := FindOwnedComponent(FForm, 'MergeFrame') as TTyMergeFrame;
+  AssertNotNull('the merge frame exists', Result);
+end;
+
+function TMainFormTabKindsTests.ConflictRoot: string;
+begin
+  Result := FRoot + 'repo';
+end;
+
+function TMainFormTabKindsTests.Git(
+  const AArguments: array of string): string;
+var
+  Output: UTF8String;
+begin
+  AssertEquals('git succeeds', 0, RunTestGit(ConflictRoot, AArguments,
+    Output));
+  Result := Trim(string(Output));
+end;
+
+function TMainFormTabKindsTests.ConflictItem(
+  const AFile: string): TTyTreeNodeItem;
+var
+  Tree: TTyTreeView;
+  Index, Entry: Integer;
+begin
+  Result := nil;
+  Tree := Changes.ChangesTree;
+  for Index := 0 to Tree.Items.Count - 1 do
+    if (Tree.Items[Index].Parent = nil) and
+      (Tree.Items[Index].Text = SourceControlGroupMerge) then
+      for Entry := 0 to Tree.Items[Index].Count - 1 do
+        if Pos(AFile + '  ', Tree.Items[Index].Items(Entry).Text) = 1 then
+          Exit(Tree.Items[Index].Items(Entry));
+end;
+
+procedure TMainFormTabKindsTests.StageConflicts(
+  const AFiles: array of string);
+var
+  ErrorText: string;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  BuildTestConflictRepo(ConflictRoot, AFiles, 'one'#10'base'#10'three'#10,
+    'one'#10'ours'#10'three'#10, 'one'#10'theirs'#10'three'#10);
+  FRepository := TTyGitRepository.Create(ConflictRoot,
+    FileSearch(GitDefaultExecutable, GetEnvironmentVariable('PATH')));
+  Snapshot := FRepository.Refresh(ErrorText);
+  AssertTrue('the conflict snapshot loads: ' + ErrorText,
+    Assigned(Snapshot));
+  FForm.NoteSourceSnapshot(Snapshot);
+  FForm.Poll;
+  AssertNotNull('the conflict is listed under Merge Changes',
+    ConflictItem(AFiles[0]));
+end;
+
+procedure TMainFormTabKindsTests.OpenMergeFromMenu(const AFile: string);
+begin
+  Changes.ChangesTree.Selected := ConflictItem(AFile).Node;
+  Changes.ChangesMenu.OnPopup(Changes.ChangesMenu);
+  AssertTrue('a conflict offers the merge editor',
+    Changes.OpenMergeItem.Visible);
+  Changes.OpenMergeItem.Click;
+  FForm.Poll;
+end;
+
+procedure TMainFormTabKindsTests.PressAccept;
+begin
+  TTyControlAccess(MergeFrame.AcceptButton).Click;
 end;
 
 procedure TMainFormTabKindsTests.ApiExplorerOpensAsATab;
@@ -200,7 +311,7 @@ var
   Bar: TTyToolWindowBar;
 begin
   FreeAndNil(FForm);
-  for Page in ['help', 'fpdoc', 'explorer'] do
+  for Page in ['help', 'fpdoc', 'explorer', 'merge'] do
   begin
     Saved := TTyUserSettings.Create(TyFPCodeUserDataDirectory);
     try
@@ -243,6 +354,189 @@ begin
   FForm.EditorTabs.Close(Index);
   FForm.RefreshDocumentStrip;
   AssertTrue('an id with no body raises the tab body error', Refused);
+end;
+
+procedure TMainFormTabKindsTests.AConflictOpensInAMergeTab;
+var
+  Active: TTyEditorTab;
+begin
+  StageConflicts(['merge.txt']);
+  OpenMergeFromMenu('merge.txt');
+  AssertTrue('a tab is active', FForm.EditorTabs.Active >= 0);
+  Active := FForm.EditorTabs[FForm.EditorTabs.Active];
+  AssertTrue('it is a merge tab', Active.Kind = etkMerge);
+  AssertEquals('the strip names it', 'merge.txt (Merge)',
+    Strip.Tabs[Strip.TabIndex]);
+  AssertEquals('one session is begun', 1,
+    FForm.Controller.MergeSessionCount);
+  AssertTrue('the merge frame sits in the editor area',
+    LivesInside(MergeFrame, FindOwnedComponent(FForm, 'EditorHost')));
+  AssertTrue('the merge frame is showing', MergeFrame.Visible);
+  AssertFalse('the code editor gives way', CodeEditorShowing);
+  AssertEquals('the accept button says so', 'Accept Result',
+    MergeFrame.AcceptButton.Caption);
+  AssertTrue('the accept button is live', MergeFrame.AcceptButton.Enabled);
+  AssertTrue('the view shows the conflicted path',
+    Pos('merge.txt', (FindOwnedComponent(FForm, 'MergeMemo') as TTyMemo).
+      Lines.Text) > 0);
+end;
+
+procedure TMainFormTabKindsTests.ADoubleClickOnAConflictOpensTheSameTab;
+var
+  Count: Integer;
+  Tree: TTyTreeView;
+begin
+  StageConflicts(['merge.txt']);
+  OpenMergeFromMenu('merge.txt');
+  Count := FForm.EditorTabs.Count;
+  FForm.EditorTabs.Active := FForm.EditorTabs.IndexOfKind(etkWelcome);
+  Tree := Changes.ChangesTree;
+  Tree.OnNodeDblClick(Tree, ConflictItem('merge.txt').Node);
+  FForm.Poll;
+  AssertEquals('no second tab opens', Count, FForm.EditorTabs.Count);
+  AssertEquals('no second session begins', 1,
+    FForm.Controller.MergeSessionCount);
+  AssertTrue('the merge tab is active again',
+    FForm.EditorTabs[FForm.EditorTabs.Active].Kind = etkMerge);
+  AssertEquals('no document was opened for the conflicted file', 0,
+    FForm.Controller.Documents.Count);
+end;
+
+procedure TMainFormTabKindsTests.AFileWithoutAConflictOffersNoMergeEditor;
+var
+  Paths: TTyPathStateArray;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  SetLength(Paths, 1);
+  Paths[0] := Default(TTyPathState);
+  Paths[0].Path := 'edited.txt';
+  Paths[0].WorkTreeCode := 'M';
+  Paths[0].Unstaged := True;
+  Snapshot := TTyRepositorySnapshot.Create(FRoot, '', 'abc', 'main', False,
+    'idx-1', 'scan-1', Paths, nil, nil, 0, 0, '', nil, Now);
+  try
+    FForm.NoteSourceSnapshot(Snapshot);
+    FForm.Poll;
+    Changes.ChangesTree.Selected := Changes.ChangesTree.Items[0].Items(0).Node;
+    Changes.ChangesMenu.OnPopup(Changes.ChangesMenu);
+    AssertFalse('a plain change has no merge editor',
+      Changes.OpenMergeItem.Visible);
+  finally
+    FForm.NoteSourceSnapshot(nil);
+    Snapshot.Free;
+  end;
+end;
+
+procedure TMainFormTabKindsTests.AcceptingStagesTheResultAndClosesTheTab;
+var
+  Head: string;
+begin
+  StageConflicts(['merge.txt']);
+  OpenMergeFromMenu('merge.txt');
+  Head := Git(['rev-parse', 'HEAD']);
+  (FindOwnedComponent(FForm, 'MergeResultMemo') as TTyMemo).Lines.Text :=
+    'one'#10'resolved'#10'three';
+  PressAccept;
+  AssertTrue('the tab is not closed inside the click',
+    FForm.EditorTabs.IndexOfKind(etkMerge) >= 0);
+  AssertEquals('the result is staged', '', Git(['diff', '--name-only',
+    '--diff-filter=U']));
+  AssertEquals('nothing is committed', Head, Git(['rev-parse', 'HEAD']));
+  AssertTrue('the resolved text reaches disk',
+    Pos('resolved', string(ReadTestFile(ConflictRoot + PathDelim +
+      'merge.txt'))) > 0);
+  FForm.Poll;
+  AssertEquals('the next tick closes the tab', -1,
+    FForm.EditorTabs.IndexOfKind(etkMerge));
+  AssertEquals('the session is gone', 0, FForm.Controller.MergeSessionCount);
+  AssertFalse('the merge frame is hidden', MergeFrame.Visible);
+  AssertEquals('no message was reported', '', FDialogs.Messages.Text);
+end;
+
+procedure TMainFormTabKindsTests.ARefusedAcceptKeepsTheTabOpen;
+begin
+  StageConflicts(['merge.txt']);
+  OpenMergeFromMenu('merge.txt');
+  (FindOwnedComponent(FForm, 'MergeResultMemo') as TTyMemo).Lines.Text :=
+    '<<<<<<< ours'#10'one'#10'=======';
+  PressAccept;
+  FForm.Poll;
+  AssertTrue('the tab stays', FForm.EditorTabs.IndexOfKind(etkMerge) >= 0);
+  AssertEquals('the session stays', 1, FForm.Controller.MergeSessionCount);
+  AssertTrue('the refusal names the markers: ' + FDialogs.Messages.Text,
+    Pos('conflict markers', FDialogs.Messages.Text) > 0);
+  AssertTrue('the file is still unmerged', Git(['diff', '--name-only',
+    '--diff-filter=U']) <> '');
+  AssertTrue('accept can be tried again', MergeFrame.AcceptButton.Enabled);
+end;
+
+procedure TMainFormTabKindsTests.ClosingAMergeTabEndsItsSession;
+var
+  Head: string;
+begin
+  StageConflicts(['merge.txt']);
+  OpenMergeFromMenu('merge.txt');
+  Head := Git(['rev-parse', 'HEAD']);
+  (FindOwnedComponent(FForm, 'MergeResultMemo') as TTyMemo).Lines.Text :=
+    'unsaved';
+  AssertTrue('the tab closes',
+    FForm.CloseTab(FForm.EditorTabs.IndexOfKind(etkMerge)));
+  AssertEquals('the session ends', 0, FForm.Controller.MergeSessionCount);
+  AssertFalse('the body hides', MergeFrame.Visible);
+  AssertTrue('the file is still unmerged', Git(['diff', '--name-only',
+    '--diff-filter=U']) <> '');
+  AssertEquals('nothing is committed', Head, Git(['rev-parse', 'HEAD']));
+  AssertTrue('the file on disk keeps its markers',
+    Pos('<<<<<<<', string(ReadTestFile(ConflictRoot + PathDelim +
+      'merge.txt'))) > 0);
+  FForm.Poll;
+  AssertEquals('a later tick opens nothing back', -1,
+    FForm.EditorTabs.IndexOfKind(etkMerge));
+end;
+
+procedure TMainFormTabKindsTests.SwitchingMergeTabsKeepsEachResult;
+var
+  First, Second: Integer;
+  Memo: TTyMemo;
+begin
+  StageConflicts(['a.txt', 'b.txt']);
+  OpenMergeFromMenu('a.txt');
+  Memo := FindOwnedComponent(FForm, 'MergeResultMemo') as TTyMemo;
+  Memo.Lines.Text := 'edit for a';
+  OpenMergeFromMenu('b.txt');
+  AssertEquals('two sessions run', 2, FForm.Controller.MergeSessionCount);
+  AssertEquals('the second tab starts empty', '', Trim(Memo.Lines.Text));
+  Memo.Lines.Text := 'edit for b';
+  First := FForm.EditorTabs.IndexOfMerge(ConflictRoot + PathDelim + 'a.txt');
+  Second := FForm.EditorTabs.IndexOfMerge(ConflictRoot + PathDelim + 'b.txt');
+  FForm.ActivateTab(First);
+  AssertEquals('the first result comes back', 'edit for a',
+    Trim(Memo.Lines.Text));
+  FForm.ActivateTab(Second);
+  AssertEquals('the second result comes back', 'edit for b',
+    Trim(Memo.Lines.Text));
+  AssertEquals('the first session kept its edit', 'edit for a',
+    Trim(string(FForm.Controller.MergeSessions[0].ResultText)));
+  AssertEquals('the second session kept its edit', 'edit for b',
+    Trim(string(FForm.Controller.MergeSessions[1].ResultText)));
+  FForm.CloseTab(First);
+  AssertEquals('closing the first leaves the second session', 1,
+    FForm.Controller.MergeSessionCount);
+  AssertEquals('and its edit', 'edit for b', Trim(Memo.Lines.Text));
+end;
+
+procedure TMainFormTabKindsTests.MergeHasNoPanelWindow;
+var
+  Name: string;
+begin
+  AssertNull('MergeWin is gone', FindOwnedComponent(FForm, 'MergeWin'));
+  FForm.FilterCommandCenter('merge');
+  for Name in FForm.QuickPickTitlesForTest do
+    AssertTrue('no layout row opens a merge page: ' + Name,
+      Pos('Merge', Name) = 0);
+  FForm.StageShelfForTest('merge', False);
+  AssertEquals('a saved merge page falls back to output', 'output',
+    FForm.ShelfPageForTest);
 end;
 
 initialization

@@ -47,7 +47,7 @@ uses
   tyControls.ListView, tyfpcode.core.listsurface,
   tyfpcode.ui.listsurface, tyfpcode.ui.completionview,
   tyControls.Popover, tyfpcode.app.quickpick, tyfpcode.ui.quickpickframe,
-  tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
+  tyfpcode.ui.mergeframe, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
   tyfpcode.ui.problemsframe, tyfpcode.ui.problemsview, tyfpcode.core.treesurface,
   tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
   tyfpcode.ui.projectview,
@@ -230,13 +230,8 @@ type
     FSourceKey: string;
     FSourceRefresh: TTySnapshotRefresh;
     FSourceRefreshDoneTick: QWord;
-    FMergeMemo: TTyMemo;
-    FMergeResultMemo: TTyMemo;
-    FMergeView: TTyMergeView;
-    FMergeRenderedCount: Integer;
-    FMergeRenderedText: string;
-    FMergeResultText: string;
-    FMergeSessionRendered: TTyMergeSession;
+    FMergeFrame: TTyMergeFrame;
+    FMergeClosePath: string;
     FDeployTargetEdit: TTyEdit;
     FDeployTargetButton: TTyButton;
     FTemplateHeader: TTyPanel;
@@ -373,7 +368,6 @@ type
     FTasksWin: TTyToolWindow;
     FTemplateWin: TTyToolWindow;
     FSourceControlWin: TTyToolWindow;
-    FMergeWin: TTyToolWindow;
     FDeployWin: TTyToolWindow;
     FTerminalControl: TControl;
     FTerminalLastLinkReport: string;
@@ -643,12 +637,18 @@ type
     procedure HandleSourceControlStage(Sender: TObject);
     procedure HandleSourceControlUnstage(Sender: TObject);
     procedure HandleSourceControlCommit(Sender: TObject);
+    procedure HandleSourceControlOpenMerge(Sender: TObject);
+    procedure HandleMergeAccept(Sender: TObject);
+    procedure OpenMergeTab(const ARelativePath: string);
+    function MergeSessionForTab(const ATab: TTyEditorTab): TTyMergeSession;
+    function MergeSessionIndexOf(ASession: TTyMergeSession): Integer;
+    procedure EndMergeTab(AIndex: Integer);
+    procedure CloseAcceptedMergeTab;
     procedure RefreshMerge;
     function TemplateRevisionKey: string;
     function ExplorerRevisionKey: string;
     procedure RefreshTemplate;
     procedure RefreshExplorer;
-    procedure SyncMergeResult(ASession: TTyMergeSession);
     procedure UpdateSourceRefresh;
     function TasksRevisionKey: string;
     function SourceRevisionKey(ASnapshot: TTyRepositorySnapshot): string;
@@ -1369,6 +1369,8 @@ begin
     for Index := 0 to FController.Documents.Count - 1 do
       if FController.Documents[Index].Modified then
         FJournal.Discard(FController.Documents[Index]);
+  if Assigned(FMergeFrame) then
+    FMergeFrame.Unbind;
   FController.Free;
   FController := nil;
   FOutputView := nil;
@@ -1405,8 +1407,6 @@ begin
   FSourceControlView := nil;
   FSourceRefresh.Free;
   FSourceRefresh := nil;
-  FMergeView.Free;
-  FMergeView := nil;
   FreeDesigner;
   FDebugView.Free;
   FDebugView := nil;
@@ -1726,9 +1726,6 @@ begin
   if Assigned(FBottomBar) and Assigned(FTasksWin) then
     if (FLayout.ActivePage = LayoutPageTasks) and not BottomHidden then
       FBottomBar.ActiveWindow := FTasksWin;
-  if Assigned(FBottomBar) and Assigned(FMergeWin) then
-    if (FLayout.ActivePage = LayoutPageMerge) and not BottomHidden then
-      FBottomBar.ActiveWindow := FMergeWin;
   if Assigned(FBottomBar) and Assigned(FDeployWin) then
     if (FLayout.ActivePage = LayoutPageDeploy) and not BottomHidden then
       FBottomBar.ActiveWindow := FDeployWin;
@@ -1749,8 +1746,6 @@ begin
     Exit(FTerminalWin);
   if APageId = LayoutPageTasks then
     Exit(FTasksWin);
-  if APageId = LayoutPageMerge then
-    Exit(FMergeWin);
   if APageId = LayoutPageDeploy then
     Exit(FDeployWin);
   if APageId = LayoutPageTemplate then
@@ -1783,8 +1778,6 @@ begin
     Exit(LayoutPageTerminal);
   if AWindow = FTasksWin then
     Exit(LayoutPageTasks);
-  if AWindow = FMergeWin then
-    Exit(LayoutPageMerge);
   if AWindow = FDeployWin then
     Exit(LayoutPageDeploy);
   if AWindow = FTemplateWin then
@@ -2026,28 +2019,8 @@ begin
   FSourceControlFrame.StageItem.OnClick := @HandleSourceControlStage;
   FSourceControlFrame.UnstageItem.OnClick := @HandleSourceControlUnstage;
   FSourceControlFrame.CommitButton.OnClick := @HandleSourceControlCommit;
+  FSourceControlFrame.OpenMergeItem.OnClick := @HandleSourceControlOpenMerge;
 
-
-  FMergeResultMemo := TTyMemo.Create(Self);
-  FMergeResultMemo.Name := 'MergeResultMemo';
-  FMergeResultMemo.Parent := Surface;
-  FMergeResultMemo.Align := alBottom;
-  FMergeResultMemo.Height := 40;
-  FMergeResultMemo.Font.Name := 'Consolas';
-  FMergeResultMemo.Font.Size := 10;
-  FMergeResultMemo.ReadOnly := False;
-  FMergeResultMemo.WordWrap := False;
-  FMergeResultMemo.ScrollBars := ssAutoBoth;
-
-  FMergeMemo := TTyMemo.Create(Self);
-  FMergeMemo.Name := 'MergeMemo';
-  FMergeMemo.Parent := Surface;
-  FMergeMemo.Align := alClient;
-  FMergeMemo.Font.Name := 'Consolas';
-  FMergeMemo.Font.Size := 10;
-  FMergeMemo.ReadOnly := True;
-  FMergeMemo.WordWrap := False;
-  FMergeMemo.ScrollBars := ssAutoBoth;
 
   FDeployTargetEdit := TTyEdit.Create(Self);
   FDeployTargetEdit.Name := 'DeployTargetEdit';
@@ -2335,6 +2308,12 @@ begin
   FExplorerFrame.Parent := FCodeHost;
   FExplorerFrame.Align := alClient;
   FExplorerFrame.Visible := False;
+  FMergeFrame := TTyMergeFrame.Create(Self);
+  FMergeFrame.Name := 'MergeFrame';
+  FMergeFrame.Parent := FCodeHost;
+  FMergeFrame.Align := alClient;
+  FMergeFrame.Visible := False;
+  FMergeFrame.OnAccept := @HandleMergeAccept;
   BuildTabBodies;
 
   FFindBar := TTyPanel.Create(Self);
@@ -2549,12 +2528,6 @@ begin
   FTemplateKey := TemplateRevisionKey;
   FExplorerView := FExplorerFrame.View;
   FExplorerKey := ExplorerRevisionKey;
-  FMergeView := TTyMergeView.Create(FMergeMemo);
-  FMergeView.Render(nil);
-  FMergeSessionRendered := nil;
-  FMergeRenderedText := '';
-  FMergeRenderedCount := 0;
-  FMergeResultText := FMergeResultMemo.Lines.Text;
   FSplitKey := SplitRevisionKey;
   FSplitViewsLive := False;
   FSecondCaption := '';
@@ -2624,7 +2597,6 @@ begin
     FToolImages.Names.Add('list-checks');
     FToolImages.Names.Add('layout-template');
     FToolImages.Names.Add('git-branch');
-    FToolImages.Names.Add('git-merge');
     FToolImages.Names.Add('cloud-upload');
   finally
     FToolImages.Names.EndUpdate;
@@ -2834,15 +2806,6 @@ begin
   Placeholder.Caption := '';
   Placeholder.Parent := FTemplateWin;
   Placeholder.Align := alClient;
-  FMergeWin := TTyToolWindow.Create(Self);
-  FMergeWin.Name := 'MergeWin';
-  FMergeWin.Caption := 'Merge';
-  FMergeWin.ImageName := 'git-merge';
-  FMergeWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FMergeWin;
-  Placeholder.Align := alClient;
   FDeployWin := TTyToolWindow.Create(Self);
   FDeployWin.Name := 'DeployWin';
   FDeployWin.Caption := 'Deploy';
@@ -2949,13 +2912,6 @@ begin
   FTemplateMemo.Parent := FTemplateWin;
   FTemplateMemo.Align := alClient;
   FTemplateMemo.BringToFront;
-  while FMergeWin.ControlCount > 0 do
-    FMergeWin.Controls[0].Free;
-  FMergeMemo.Parent := FMergeWin;
-  FMergeMemo.Align := alClient;
-  FMergeMemo.BringToFront;
-  FMergeResultMemo.Parent := FMergeWin;
-  FMergeResultMemo.Align := alBottom;
   while FDeployWin.ControlCount > 0 do
     FDeployWin.Controls[0].Free;
   FDeployTargetEdit.Parent := FDeployWin;
@@ -3364,7 +3320,7 @@ begin
       DesignerNames.Free;
     end;
   end;
-  SetLength(LayoutPages, 8);
+  SetLength(LayoutPages, 7);
   LayoutPages[0].Caption := 'Output';
   LayoutPages[0].PageId := LayoutPageOutput;
   LayoutPages[1].Caption := 'Problems';
@@ -3373,14 +3329,12 @@ begin
   LayoutPages[2].PageId := LayoutPageTerminal;
   LayoutPages[3].Caption := 'Tasks';
   LayoutPages[3].PageId := LayoutPageTasks;
-  LayoutPages[4].Caption := 'Merge';
-  LayoutPages[4].PageId := LayoutPageMerge;
-  LayoutPages[5].Caption := 'Deploy';
-  LayoutPages[5].PageId := LayoutPageDeploy;
-  LayoutPages[6].Caption := 'Template';
-  LayoutPages[6].PageId := LayoutPageTemplate;
-  LayoutPages[7].Caption := 'Explorer';
-  LayoutPages[7].PageId := ApiExplorerTabId;
+  LayoutPages[4].Caption := 'Deploy';
+  LayoutPages[4].PageId := LayoutPageDeploy;
+  LayoutPages[5].Caption := 'Template';
+  LayoutPages[5].PageId := LayoutPageTemplate;
+  LayoutPages[6].Caption := 'Explorer';
+  LayoutPages[6].PageId := ApiExplorerTabId;
   SetLength(TestRuns, 0);
   if Assigned(FTestView) then
     for I := 0 to FTestView.EntryCount - 1 do
@@ -6131,7 +6085,7 @@ begin
   for TabIndex := FEditorTabs.Count - 1 downto 0 do
   begin
     Tab := FEditorTabs[TabIndex];
-    if Tab.Kind in [etkWelcome, etkText] then
+    if Tab.Kind in [etkWelcome, etkText, etkMerge] then
       Continue;
     if (FController.Documents.IndexOfPath(Tab.Path) < 0) and
       ((Tab.FormPath = '') or
@@ -6167,6 +6121,8 @@ var
 begin
   Result := False;
   Tab := FEditorTabs[AIndex];
+  if Tab.Kind in [etkMerge, etkText, etkWelcome] then
+    Exit(False);
   DocumentIndex := FController.Documents.IndexOfPath(Tab.Path);
   if (DocumentIndex >= 0) and FController.Documents[DocumentIndex].Modified then
     Exit(True);
@@ -6329,6 +6285,15 @@ type
     procedure HideBody; override;
   end;
 
+  TMainFormMergeBody = class(TInterfacedObject, ITyTabBody)
+  private
+    FForm: TMainForm;
+  public
+    constructor Create(AForm: TMainForm);
+    procedure ShowTab(const ATab: TTyEditorTab);
+    procedure HideBody;
+  end;
+
   TMainFormTextBody = class(TInterfacedObject, ITyTabBody)
   private
     FFrames: TStringList;
@@ -6409,6 +6374,29 @@ begin
   inherited HideBody;
 end;
 
+constructor TMainFormMergeBody.Create(AForm: TMainForm);
+begin
+  inherited Create;
+  FForm := AForm;
+end;
+
+procedure TMainFormMergeBody.ShowTab(const ATab: TTyEditorTab);
+begin
+  FForm.FMergeFrame.Bind(FForm.MergeSessionForTab(ATab));
+  if not FForm.FMergeFrame.Visible then
+  begin
+    FForm.FMergeFrame.Visible := True;
+    FForm.FMergeFrame.BringToFront;
+  end;
+  FForm.HideCodeBody;
+end;
+
+procedure TMainFormMergeBody.HideBody;
+begin
+  FForm.FMergeFrame.Refresh;
+  FForm.FMergeFrame.Visible := False;
+end;
+
 constructor TMainFormTextBody.Create(AForm: TMainForm);
 begin
   inherited Create;
@@ -6476,6 +6464,7 @@ begin
   FTabBodies.Register(etkCode, TMainFormCodeBody.Create(Self));
   FTabBodies.Register(etkModule, TMainFormModuleBody.Create(Self));
   FTabBodies.Register(etkText, TextBody);
+  FTabBodies.Register(etkMerge, TMainFormMergeBody.Create(Self));
 end;
 
 procedure TMainForm.ShowActiveTabBody;
@@ -6526,6 +6515,13 @@ begin
   if (AIndex < 0) or (AIndex >= FEditorTabs.Count) then
     Exit;
   Tab := FEditorTabs[AIndex];
+  if Tab.Kind = etkMerge then
+  begin
+    EndMergeTab(AIndex);
+    RefreshDocumentStrip;
+    RefreshCommandState;
+    Exit(True);
+  end;
   if Tab.FormPath <> '' then
   begin
     DocumentIndex := FController.Documents.IndexOfPath(Tab.FormPath);
@@ -7849,10 +7845,25 @@ begin
   if not Assigned(Snapshot) or
     not FSourceControlFrame.TryPathAt(Node, Path, Staged) then
     Exit;
+  if FSourceControlFrame.IsConflictAt(Node) then
+  begin
+    OpenMergeTab(Path);
+    Exit;
+  end;
   Path := IncludeTrailingPathDelimiter(Snapshot.Root) +
     StringReplace(Path, '/', PathDelim, [rfReplaceAll]);
   if FileExists(Path) then
     OpenDocument(Path);
+end;
+
+procedure TMainForm.HandleSourceControlOpenMerge(Sender: TObject);
+var
+  Path: string;
+  Staged: Boolean;
+begin
+  if FSourceControlFrame.TrySelected(Path, Staged) and
+    FSourceControlFrame.IsSelectedConflict then
+    OpenMergeTab(Path);
 end;
 
 procedure TMainForm.HandleSourceControlStage(Sender: TObject);
@@ -7910,52 +7921,104 @@ begin
   FSourceControlView.Render(Snapshot);
 end;
 
-procedure TMainForm.SyncMergeResult(ASession: TTyMergeSession);
+function TMainForm.MergeSessionForTab(
+  const ATab: TTyEditorTab): TTyMergeSession;
 var
-  Current, SessionText: string;
+  Index: Integer;
 begin
-  if not Assigned(FMergeResultMemo) then
-    Exit;
-  Current := FMergeResultMemo.Lines.Text;
-  SessionText := '';
-  if Assigned(ASession) and ASession.HasResult then
-    SessionText := string(ASession.ResultText);
-  if Current <> FMergeResultText then
+  for Index := 0 to FController.MergeSessionCount - 1 do
+    if SameFileName(FController.MergeSessions[Index].FullPath, ATab.Path) then
+      Exit(FController.MergeSessions[Index]);
+  Result := nil;
+end;
+
+function TMainForm.MergeSessionIndexOf(ASession: TTyMergeSession): Integer;
+var
+  Index: Integer;
+begin
+  for Index := 0 to FController.MergeSessionCount - 1 do
+    if FController.MergeSessions[Index] = ASession then
+      Exit(Index);
+  Result := -1;
+end;
+
+procedure TMainForm.EndMergeTab(AIndex: Integer);
+var
+  Session: TTyMergeSession;
+begin
+  Session := MergeSessionForTab(FEditorTabs[AIndex]);
+  if Assigned(Session) then
   begin
-    if Assigned(ASession) then
-      ASession.UpdateResult(UTF8String(Current));
-    FMergeResultText := Current;
-  end
-  else if SessionText <> FMergeResultText then
-  begin
-    FMergeResultMemo.Lines.Text := SessionText;
-    FMergeResultText := FMergeResultMemo.Lines.Text;
+    if FMergeFrame.Session = Session then
+      FMergeFrame.Unbind;
+    FController.CloseMergeSession(MergeSessionIndexOf(Session));
   end;
+  FEditorTabs.Close(AIndex);
+end;
+
+procedure TMainForm.OpenMergeTab(const ARelativePath: string);
+var
+  Full: string;
+  Index, SessionIndex: Integer;
+  ErrorText: string;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  Snapshot := CurrentSourceSnapshot;
+  if not Assigned(Snapshot) then
+    Exit;
+  Full := IncludeTrailingPathDelimiter(Snapshot.Root) +
+    StringReplace(ARelativePath, '/', PathDelim, [rfReplaceAll]);
+  Index := FEditorTabs.IndexOfMerge(Full);
+  if Index < 0 then
+  begin
+    if not FController.OpenMerge(Snapshot, UTF8String(ARelativePath),
+      SessionIndex, ErrorText) then
+      Exit;
+    Index := FEditorTabs.OpenMerge(Full);
+  end;
+  ActivateTab(Index);
+end;
+
+procedure TMainForm.HandleMergeAccept(Sender: TObject);
+var
+  ErrorText: string;
+  Session: TTyMergeSession;
+begin
+  Session := FMergeFrame.Session;
+  if not Assigned(Session) then
+    Exit;
+  FMergeFrame.Refresh;
+  if Session.ResolveAndStage(ErrorText) then
+  begin
+    FMergeFrame.Accepted;
+    FMergeClosePath := Session.FullPath;
+    RequestSourceRefresh;
+  end
+  else
+    FDialogs.ReportMessage(ErrorText);
+end;
+
+procedure TMainForm.CloseAcceptedMergeTab;
+var
+  Index: Integer;
+begin
+  if FMergeClosePath = '' then
+    Exit;
+  Index := FEditorTabs.IndexOfMerge(FMergeClosePath);
+  FMergeClosePath := '';
+  if Index < 0 then
+    Exit;
+  EndMergeTab(Index);
+  RefreshDocumentStrip;
+  RefreshCommandState;
 end;
 
 procedure TMainForm.RefreshMerge;
-var
-  Session: TTyMergeSession;
-  SessionText: string;
 begin
-  if not Assigned(FMergeView) then
-    Exit;
-  Session := nil;
-  if FController.MergeSessionCount > 0 then
-    Session := FController.MergeSessions[
-      FController.MergeSessionCount - 1];
-  SyncMergeResult(Session);
-  SessionText := '';
-  if Assigned(Session) and Session.HasResult then
-    SessionText := string(Session.ResultText);
-  if (Session = FMergeSessionRendered) and
-    (SessionText = FMergeRenderedText) and
-    (FController.MergeSessionCount = FMergeRenderedCount) then
-    Exit;
-  FMergeSessionRendered := Session;
-  FMergeRenderedText := SessionText;
-  FMergeRenderedCount := FController.MergeSessionCount;
-  FMergeView.Render(Session);
+  CloseAcceptedMergeTab;
+  if (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkMerge) then
+    FMergeFrame.Refresh;
 end;
 
 function TMainForm.TemplateRevisionKey: string;

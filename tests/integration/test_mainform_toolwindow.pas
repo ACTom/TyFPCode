@@ -49,8 +49,7 @@ type
     procedure TemplateSelectionFollowsActivePage;
     procedure SourceControlViewLivesInsideSourceControlWin;
     procedure SourceControlIsNoLongerAPanelPage;
-    procedure MergeViewLivesInsideMergeWin;
-    procedure MergeSelectionFollowsActivePage;
+    procedure MergeViewLivesInsideTheMergeTab;
     procedure DeployControlsLiveInsideDeployWin;
     procedure DeploySelectionFollowsActivePage;
     procedure ToolWindowLayoutPersistsAcrossRestart;
@@ -518,38 +517,22 @@ begin
     SourceControlWin.Parent = ChildNamed('LeftBar'));
 end;
 
-procedure TMainFormToolWindowTests.MergeViewLivesInsideMergeWin;
+procedure TMainFormToolWindowTests.MergeViewLivesInsideTheMergeTab;
 var
-  MergeWin: TTyToolWindow;
+  Frame: TControl;
 begin
-  MergeWin := ChildNamed('MergeWin') as TTyToolWindow;
-  AssertTrue('merge memo lives inside merge window', ChildNamed('MergeMemo').Parent = MergeWin);
-  AssertTrue('merge result memo lives inside merge window', ChildNamed('MergeResultMemo').Parent = MergeWin);
+  Frame := ChildNamed('MergeFrame');
+  AssertTrue('the merge frame sits in the editor area',
+    LivesInside(Frame, ChildNamed('EditorHost')));
+  AssertTrue('the merge memo lives inside the merge frame',
+    LivesInside(ChildNamed('MergeMemo'), Frame));
+  AssertTrue('the merge result memo lives inside the merge frame',
+    LivesInside(ChildNamed('MergeResultMemo'), Frame));
+  AssertFalse('and neither is in the bottom bar',
+    LivesInside(ChildNamed('MergeMemo'), ChildNamed('BottomBar')));
+  AssertNull('there is no merge window',
+    FindOwnedComponent(FForm, 'MergeWin'));
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
-end;
-
-procedure TMainFormToolWindowTests.MergeSelectionFollowsActivePage;
-var
-  BottomBar: TTyToolWindowBar;
-  OutputWin: TTyToolWindow;
-  MergeWin: TTyToolWindow;
-  MergeMemo: TTyMemo;
-  MergeResultMemo: TTyMemo;
-begin
-  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
-  MergeWin := ChildNamed('MergeWin') as TTyToolWindow;
-  MergeMemo := ChildNamed('MergeMemo') as TTyMemo;
-  MergeResultMemo := ChildNamed('MergeResultMemo') as TTyMemo;
-  BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('merge memo stays in merge window', MergeMemo.Parent = MergeWin);
-  AssertTrue('merge result memo stays in merge window', MergeResultMemo.Parent = MergeWin);
-  FForm.StageShelfForTest(LayoutPageMerge, False);
-  AssertEquals('active page is merge', LayoutPageMerge, FForm.ShelfPageForTest);
-  AssertTrue('merge selects merge window', BottomBar.ActiveWindow = MergeWin);
 end;
 
 procedure TMainFormToolWindowTests.DeployControlsLiveInsideDeployWin;
@@ -671,10 +654,10 @@ end;
 
 procedure TMainFormToolWindowTests.ToolWindowIconsResolveInSharedManagerList;
 const
-  WindowNames: array[0..10] of string = (
+  WindowNames: array[0..9] of string = (
     'ProjectWin', 'OutlineWin', 'SearchWin', 'OutputWin',
     'ProblemsWin', 'TerminalWin', 'TasksWin', 'TemplateWin',
-    'SourceControlWin', 'MergeWin', 'DeployWin');
+    'SourceControlWin', 'DeployWin');
 var
   Bar: TTyToolWindowBar;
   Win: TTyToolWindow;

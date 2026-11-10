@@ -8,7 +8,7 @@ uses
   Classes, SysUtils;
 
 type
-  TTyEditorTabKind = (etkWelcome, etkCode, etkModule, etkText);
+  TTyEditorTabKind = (etkWelcome, etkCode, etkModule, etkText, etkMerge);
   TTyModuleView = (mvCode, mvLfm);
   TTyIntegerArray = array of Integer;
 
@@ -39,6 +39,7 @@ type
     function OpenWelcome: Integer;
     function OpenFile(const APath: string; APreview: Boolean): Integer;
     function OpenText(const AId, ATitle: string): Integer;
+    function OpenMerge(const APath: string): Integer;
     procedure Promote(AIndex: Integer);
     procedure Close(AIndex: Integer);
     function CloseOthers(AIndex: Integer): TTyIntegerArray;
@@ -48,6 +49,7 @@ type
     function IndexOfPath(const APath: string): Integer;
     function IndexOfKind(AKind: TTyEditorTabKind): Integer;
     function IndexOfText(const AId: string): Integer;
+    function IndexOfMerge(const APath: string): Integer;
     function Caption(AIndex: Integer; AModified: Boolean): string;
     function ShownPath(AIndex: Integer): string;
     property Count: Integer read GetCount;
@@ -61,6 +63,7 @@ function UnitOfForm(const AFormPath: string; out AUnitPath: string): Boolean;
 
 resourcestring
   EditorTabWelcomeCaption = 'Welcome';
+  EditorTabMergeCaption = '%s (Merge)';
 
 implementation
 
@@ -188,6 +191,22 @@ begin
   Tab.Kind := etkText;
   Tab.Id := AId;
   Tab.Title := ATitle;
+  Result := InsertAt(FActive + 1, Tab);
+end;
+
+function TTyEditorTabs.OpenMerge(const APath: string): Integer;
+var
+  Tab: TTyEditorTab;
+begin
+  Result := IndexOfMerge(APath);
+  if Result >= 0 then
+  begin
+    SetActive(Result);
+    Exit;
+  end;
+  Tab := Default(TTyEditorTab);
+  Tab.Kind := etkMerge;
+  Tab.Path := APath;
   Result := InsertAt(FActive + 1, Tab);
 end;
 
@@ -341,7 +360,9 @@ var
 begin
   if APath <> '' then
     for Index := 0 to High(FTabs) do
-      if SameFileName(FTabs[Index].Path, APath) or
+      if FTabs[Index].Kind = etkMerge then
+        Continue
+      else if SameFileName(FTabs[Index].Path, APath) or
         ((FTabs[Index].FormPath <> '') and
         SameFileName(FTabs[Index].FormPath, APath)) then
         Exit(Index);
@@ -368,10 +389,24 @@ begin
   Result := -1;
 end;
 
+function TTyEditorTabs.IndexOfMerge(const APath: string): Integer;
+var
+  Index: Integer;
+begin
+  if APath <> '' then
+    for Index := 0 to High(FTabs) do
+      if (FTabs[Index].Kind = etkMerge) and
+        SameFileName(FTabs[Index].Path, APath) then
+        Exit(Index);
+  Result := -1;
+end;
+
 function TTyEditorTabs.ShownPath(AIndex: Integer): string;
 begin
   CheckIndex(AIndex);
-  if (FTabs[AIndex].Kind = etkModule) and (FTabs[AIndex].View = mvLfm) then
+  if FTabs[AIndex].Kind = etkMerge then
+    Result := ''
+  else if (FTabs[AIndex].Kind = etkModule) and (FTabs[AIndex].View = mvLfm) then
     Result := FTabs[AIndex].FormPath
   else
     Result := FTabs[AIndex].Path;
@@ -384,6 +419,9 @@ begin
     Result := EditorTabWelcomeCaption
   else if FTabs[AIndex].Kind = etkText then
     Result := FTabs[AIndex].Title
+  else if FTabs[AIndex].Kind = etkMerge then
+    Result := Format(EditorTabMergeCaption,
+      [ExtractFileName(FTabs[AIndex].Path)])
   else
     Result := ExtractFileName(FTabs[AIndex].Path);
   if AModified then

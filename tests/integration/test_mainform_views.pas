@@ -556,6 +556,8 @@ begin
   AssertTrue('the merge session begins without spawning',
     FForm.Controller.BeginMerge(FSnapshot, 'notes.txt', 'base-line',
       'ours-line', 'theirs-line', ErrorText));
+  FForm.EditorTabs.OpenMerge(FForm.Controller.MergeSessions[0].FullPath);
+  FForm.RefreshDocumentStrip;
   (ChildNamed('MergeResultMemo') as TTyMemo).Lines.Text :=
     'resolved-line';
   FForm.Poll;
@@ -579,6 +581,8 @@ begin
   AssertTrue('the merge session begins without spawning',
     FForm.Controller.BeginMerge(FSnapshot, 'notes.txt', 'base-line',
       'ours-line', 'theirs-line', ErrorText));
+  FForm.EditorTabs.OpenMerge(FForm.Controller.MergeSessions[0].FullPath);
+  FForm.RefreshDocumentStrip;
   (ChildNamed('MergeResultMemo') as TTyMemo).Lines.Text := 'aaa';
   FForm.Poll;
   AssertTrue('the first edit reaches the merge memo',
@@ -1683,8 +1687,7 @@ begin
     1: Result := LayoutPageProblems;
     2: Result := LayoutPageTerminal;
     3: Result := LayoutPageTasks;
-    4: Result := LayoutPageMerge;
-    5: Result := LayoutPageDeploy;
+    4: Result := LayoutPageDeploy;
   else
     Result := LayoutPageTemplate;
   end;
@@ -1775,10 +1778,11 @@ begin
   AssertTrue('which is on the left',
     ChildNamed('SourceControlWin').Parent = ChildNamed('LeftBar'));
   AssertNull('the merge host is gone', FForm.FindComponent('MergeHost'));
-  AssertTrue('the merge memo lives in the merge window',
-    ChildNamed('MergeMemo').Parent = ChildNamed('MergeWin'));
-  AssertTrue('the merge result memo lives in the merge window',
-    ChildNamed('MergeResultMemo').Parent = ChildNamed('MergeWin'));
+  AssertTrue('the merge memo lives in the editor area, not the panel',
+    LivesInside(ChildNamed('MergeMemo'), ChildNamed('EditorHost')) and
+    not LivesInside(ChildNamed('MergeMemo'), ChildNamed('BottomBar')));
+  AssertTrue('the merge result memo lives in the editor area',
+    LivesInside(ChildNamed('MergeResultMemo'), ChildNamed('EditorHost')));
   AssertNull('the deploy host is gone', FForm.FindComponent('DeployHost'));
   AssertTrue('the deploy edit lives in the deploy window',
     ChildNamed('DeployTargetEdit').Parent = ChildNamed('DeployWin'));
@@ -1808,7 +1812,7 @@ var
   I: Integer;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  for I := 0 to 6 do
+  for I := 0 to 5 do
   begin
     FForm.SelectBottomPageForTest(ShelfPageId(I));
     if I = 0 then
@@ -1845,21 +1849,13 @@ begin
     end
     else if I = 4 then
     begin
-      AssertNull('the merge host is gone', FForm.FindComponent('MergeHost'));
-      AssertEquals('selecting merge leaves no old host visible', 0,
-        VisibleShelfHostCount);
-      AssertTrue('selecting merge selects the merge window',
-        BottomBar.ActiveWindow = (ChildNamed('MergeWin') as TTyToolWindow));
-    end
-    else if I = 5 then
-    begin
       AssertNull('the deploy host is gone', FForm.FindComponent('DeployHost'));
       AssertEquals('selecting deploy leaves no old host visible', 0,
         VisibleShelfHostCount);
       AssertTrue('selecting deploy selects the deploy window',
         BottomBar.ActiveWindow = (ChildNamed('DeployWin') as TTyToolWindow));
     end
-    else if I = 6 then
+    else if I = 5 then
     begin
       AssertNull('the template host is gone', FForm.FindComponent('TemplateHost'));
       AssertEquals('selecting template leaves no old host visible', 0,

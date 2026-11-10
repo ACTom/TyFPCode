@@ -50,5 +50,8 @@ object TySourceControlFrame: TTySourceControlFrame
     object UnstageItem: TMenuItem
       Caption = 'Unstage Changes'
     end
+    object OpenMergeItem: TMenuItem
+      Caption = 'Open in Merge Editor'
+    end
   end
 end

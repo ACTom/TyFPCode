@@ -55,6 +55,7 @@ type
     procedure LfmWithLeftoverMarkersRefuses;
     procedure LfmResolveWithValidSyntaxCommits;
     procedure PasLfmPairGroupsAsOneModule;
+    procedure ResolveAndStageStagesWithoutCommitting;
   end;
 
 implementation
@@ -356,6 +357,43 @@ begin
     Registry.Free;
   end;
   Result := FTracker.Refresh(AError);
+end;
+
+procedure TMergeTests.ResolveAndStageStagesWithoutCommitting;
+var
+  Base, Ours, Theirs: UTF8String;
+  ErrorText, HeadAfter, HeadBefore: string;
+  Session: TTyMergeSession;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  BuildConflictRepo('merge.txt', TextBase, TextOurs, TextTheirs);
+  Snapshot := RefreshRepo(ErrorText);
+  AssertTrue('the refresh succeeds: ' + ErrorText, Assigned(Snapshot));
+  AssertTrue('the stage inputs load: ' + ErrorText,
+    FProvider.ConflictInputs(Snapshot, 'merge.txt', Base, Ours, Theirs,
+      ErrorText));
+  HeadBefore := Trim(string(RunGitCapture(FRepoRoot,
+    ['rev-parse', 'HEAD'])));
+  Session := TTyMergeSession.Create(FProvider, FStore, Snapshot,
+    'merge.txt', Base, Ours, Theirs);
+  try
+    AssertTrue('the result is editable', Session.UpdateResult(TextResolved));
+    AssertTrue('the result is staged: ' + ErrorText,
+      Session.ResolveAndStage(ErrorText));
+  finally
+    Session.Free;
+  end;
+  HeadAfter := Trim(string(RunGitCapture(FRepoRoot,
+    ['rev-parse', 'HEAD'])));
+  AssertEquals('HEAD does not move', HeadBefore, HeadAfter);
+  AssertTrue('the resolved bytes reach disk',
+    ReadTestFile(RepoFileName('merge.txt')) = TextResolved);
+  AssertEquals('the file is no longer unmerged', '',
+    Trim(string(RunGitCapture(FRepoRoot,
+      ['diff', '--name-only', '--diff-filter=U']))));
+  AssertEquals('the resolved text is staged', 'M  merge.txt',
+    Trim(string(RunGitCapture(FRepoRoot,
+      ['status', '--porcelain', '--', 'merge.txt']))));
 end;
 
 procedure TMergeTests.TextResolveCommitsThroughVersionCheckedPath;

@@ -67,7 +67,7 @@ type
     procedure InvokingComponentSelectsAndDismisses;
     procedure EmptyStructureListsNoFormOrComponentRows;
     procedure InvokingLayoutSelectsThePageThroughTheTabPathAndDismisses;
-    procedure MergeCaptionFiltersToOneLayoutRow;
+    procedure MergeHasNoLayoutRow;
     procedure EmptyQueryListsLayoutRows;
     procedure StagedRunFiltersToOneTestRow;
     procedure InvokingTestRevealsTheOutputPageAndDismisses;
@@ -740,19 +740,18 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingLayoutSelectsThePageThroughTheTabPathAndDismisses;
 begin
-  FForm.FilterCommandCenter('merge');
-  AssertEquals('only the merge layout matches', 1, RowCount);
-  FForm.InvokeQuickPickItemForTest('merge');
-  AssertEquals('invoking selects through the tab path', 'merge',
+  FForm.FilterCommandCenter('deploy');
+  AssertEquals('only the deploy layout matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest('deploy');
+  AssertEquals('invoking selects through the tab path', 'deploy',
     FForm.ShelfPageForTest);
   AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
-procedure TMainFormCommandCenterTests.MergeCaptionFiltersToOneLayoutRow;
+procedure TMainFormCommandCenterTests.MergeHasNoLayoutRow;
 begin
   FForm.FilterCommandCenter('merge');
-  AssertEquals('only the merge layout matches', 1, RowCount);
-  AssertTrue('the layout row survives', HasTitle('Merge'));
+  AssertEquals('no merge layout row remains', 0, RowCount);
 end;
 
 procedure TMainFormCommandCenterTests.EmptyQueryListsLayoutRows;

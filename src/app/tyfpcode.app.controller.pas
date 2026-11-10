@@ -660,6 +660,9 @@ type
     function BeginMerge(const ASnapshot: TTyRepositorySnapshot;
       const APath, ABase, AOurs, ATheirs: UTF8String;
       out AError: string): Boolean;
+    function OpenMerge(const ASnapshot: TTyRepositorySnapshot;
+      const APath: UTF8String; out AIndex: Integer;
+      out AError: string): Boolean;
     function CloseMergeSession(AIndex: Integer): Boolean;
     function SearchTemplates(const AQuery: string
       ): TTyTemplateManifestArray;
@@ -5926,6 +5929,41 @@ begin
   SetLength(FMergeSessions, Length(FMergeSessions) + 1);
   FMergeSessions[High(FMergeSessions)] := Session;
   AError := '';
+  Result := True;
+end;
+
+function TAppController.OpenMerge(const ASnapshot: TTyRepositorySnapshot;
+  const APath: UTF8String; out AIndex: Integer;
+  out AError: string): Boolean;
+var
+  Base, Ours, Theirs: UTF8String;
+  Found: Boolean;
+  Provider: TTyGitProvider;
+begin
+  Result := False;
+  AIndex := -1;
+  if not Assigned(ASnapshot) then
+  begin
+    AError := 'no repository snapshot was supplied';
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  Provider := TTyGitProvider.Create(ASnapshot.Root,
+    ASnapshot.GitExecutable, FStore);
+  try
+    Found := Provider.ConflictInputs(ASnapshot, APath, Base, Ours, Theirs,
+      AError);
+  finally
+    Provider.Free;
+  end;
+  if not Found then
+  begin
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  if not BeginMerge(ASnapshot, APath, Base, Ours, Theirs, AError) then
+    Exit;
+  AIndex := High(FMergeSessions);
   Result := True;
 end;
 

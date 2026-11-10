@@ -12,7 +12,6 @@ const
   LayoutPageProblems = 'problems';
   LayoutPageTerminal = 'terminal';
   LayoutPageTasks = 'tasks';
-  LayoutPageMerge = 'merge';
   LayoutPageDeploy = 'deploy';
   LayoutPageTemplate = 'template';
   LayoutBottomPageKey = 'layout.bottom-page';
@@ -71,7 +70,6 @@ begin
     (APageId = LayoutPageProblems) or
     (APageId = LayoutPageTerminal) or
     (APageId = LayoutPageTasks) or
-    (APageId = LayoutPageMerge) or
     (APageId = LayoutPageDeploy) or
     (APageId = LayoutPageTemplate);
 end;

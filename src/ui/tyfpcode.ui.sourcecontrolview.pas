@@ -22,6 +22,7 @@ type
   TTySourceControlEntry = record
     Path: string;
     Staged: Boolean;
+    Conflict: Boolean;
   end;
 
   TTySourceControlView = class
@@ -32,7 +33,7 @@ type
     FSurface: ITyTreeSurface;
     procedure Note(ANode: TTyTreeNodeId; AEntry: Integer);
     procedure AddFile(AGroup: TTyTreeNodeId; const APath: UTF8String;
-      ALetter: Char; AStaged: Boolean);
+      ALetter: Char; AStaged: Boolean; AConflict: Boolean = False);
     procedure RenderMessage(const AText: string);
   public
     constructor Create(const ASurface: ITyTreeSurface);
@@ -46,6 +47,7 @@ type
     procedure Render(const ASnapshot: TTyRepositorySnapshot);
     function TryPathForNode(ANode: TTyTreeNodeId; out APath: string;
       out AStaged: Boolean): Boolean;
+    function IsConflictNode(ANode: TTyTreeNodeId): Boolean;
   end;
 
 implementation
@@ -85,7 +87,8 @@ begin
 end;
 
 procedure TTySourceControlView.AddFile(AGroup: TTyTreeNodeId;
-  const APath: UTF8String; ALetter: Char; AStaged: Boolean);
+  const APath: UTF8String; ALetter: Char; AStaged: Boolean;
+  AConflict: Boolean);
 var
   Path, Name, Folder, Text: string;
   Slash: Integer;
@@ -101,6 +104,7 @@ begin
   SetLength(FEntries, Length(FEntries) + 1);
   FEntries[High(FEntries)].Path := Path;
   FEntries[High(FEntries)].Staged := AStaged;
+  FEntries[High(FEntries)].Conflict := AConflict;
   Note(FSurface.AddNode(AGroup, Text, StatusIcon(ALetter), False),
     High(FEntries));
 end;
@@ -253,11 +257,26 @@ begin
         True);
       Note(Group, -1);
       for Index := 0 to High(ASnapshot.ConflictStages) do
-        AddFile(Group, ASnapshot.ConflictStages[Index].Path, 'C', False);
+        AddFile(Group, ASnapshot.ConflictStages[Index].Path, 'C', False,
+          True);
     end;
   finally
     FSurface.EndUpdate;
   end;
+end;
+
+function TTySourceControlView.IsConflictNode(
+  ANode: TTyTreeNodeId): Boolean;
+var
+  Entry: Integer;
+begin
+  Result := False;
+  if (ANode < 0) or (ANode >= FNodeCount) then
+    Exit;
+  Entry := FNodes[ANode];
+  if (Entry < 0) or (Entry > High(FEntries)) then
+    Exit;
+  Result := FEntries[Entry].Conflict;
 end;
 
 function TTySourceControlView.TryPathForNode(ANode: TTyTreeNodeId;

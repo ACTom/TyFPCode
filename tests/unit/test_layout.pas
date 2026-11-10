@@ -31,8 +31,8 @@ begin
     Model.SelectPage(LayoutPageTerminal);
     AssertEquals('selecting terminal makes it active', LayoutPageTerminal,
       Model.ActivePage);
-    Model.SelectPage(LayoutPageMerge);
-    AssertEquals('selecting merge replaces terminal', LayoutPageMerge,
+    Model.SelectPage(LayoutPageTasks);
+    AssertEquals('selecting tasks replaces terminal', LayoutPageTasks,
       Model.ActivePage);
     AssertTrue('output is known', TTyLayoutModel.IsKnownPage(LayoutPageOutput));
     AssertTrue('terminal is known',
@@ -40,7 +40,8 @@ begin
     AssertTrue('tasks is known', TTyLayoutModel.IsKnownPage(LayoutPageTasks));
     AssertFalse('sourcecontrol is a side window, not a panel page',
       TTyLayoutModel.IsKnownPage('sourcecontrol'));
-    AssertTrue('merge is known', TTyLayoutModel.IsKnownPage(LayoutPageMerge));
+    AssertFalse('merge is a tab, not a panel page',
+      TTyLayoutModel.IsKnownPage('merge'));
     AssertTrue('deploy is known',
       TTyLayoutModel.IsKnownPage(LayoutPageDeploy));
     AssertTrue('template is known',
@@ -143,7 +144,7 @@ begin
   try
     Model := TTyLayoutModel.Create;
     try
-      Model.SelectPage(LayoutPageMerge);
+      Model.SelectPage(LayoutPageDeploy);
       Model.ToggleBottom;
       Model.SetLeftCollapsed(True);
       Model.SetRightCollapsed(True);
@@ -154,7 +155,7 @@ begin
     Loaded := TTyLayoutModel.Create;
     try
       Loaded.LoadFromSettings(Entries);
-      AssertEquals('the page survives a settings round trip', LayoutPageMerge,
+      AssertEquals('the page survives a settings round trip', LayoutPageDeploy,
         Loaded.ActivePage);
       AssertTrue('bottom collapsed survives', Loaded.BottomCollapsed);
       AssertTrue('left collapsed survives', Loaded.LeftCollapsed);

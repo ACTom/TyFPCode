@@ -37,6 +37,8 @@ type
     function WriteResultText(const AAbsolute: string; AStored: Integer;
       const ACurrent: UnicodeString; ABaseVersion: QWord;
       out AError: string): Boolean;
+    function WriteValidatedResult(out AError: string): Boolean;
+    function StageResult(out AError: string): Boolean;
     function StageAndCommit(const AMessage: UnicodeString;
       out AError: string): Boolean;
   public
@@ -46,6 +48,8 @@ type
     function UpdateResult(const AText: UTF8String): Boolean;
     function Resolve(const AMessage: UnicodeString;
       out AError: string): Boolean;
+    function ResolveAndStage(out AError: string): Boolean;
+    function FullPath: string;
     property Path: UTF8String read FPath;
     property Base: UTF8String read FBase;
     property Ours: UTF8String read FOurs;
@@ -753,8 +757,7 @@ begin
   Result := True;
 end;
 
-function TTyMergeSession.StageAndCommit(const AMessage: UnicodeString;
-  out AError: string): Boolean;
+function TTyMergeSession.StageResult(out AError: string): Boolean;
 var
   Fresh: TTyRepositorySnapshot;
   Reason: string;
@@ -772,6 +775,26 @@ begin
     end;
     if not FProvider.Stage(Fresh, StageFileSelection(FPath), AError) then
       Exit(False);
+  finally
+    Repository.Free;
+  end;
+  AError := '';
+  Result := True;
+end;
+
+function TTyMergeSession.StageAndCommit(const AMessage: UnicodeString;
+  out AError: string): Boolean;
+var
+  Fresh: TTyRepositorySnapshot;
+  Reason: string;
+  Repository: TTyGitRepository;
+begin
+  Result := False;
+  if not StageResult(AError) then
+    Exit(False);
+  Repository := TTyGitRepository.Create(FProvider.Root,
+    FProvider.GitExecutable);
+  try
     Fresh := Repository.Refresh(Reason);
     if not Assigned(Fresh) then
     begin
@@ -787,7 +810,7 @@ begin
   Result := True;
 end;
 
-function TTyMergeSession.Resolve(const AMessage: UnicodeString;
+function TTyMergeSession.WriteValidatedResult(
   out AError: string): Boolean;
 var
   Absolute: string;
@@ -836,10 +859,33 @@ begin
   if not ReadCurrentText(Absolute, Stored, CurrentText, BaseVersion,
     AError) then
     Exit;
-  if not WriteResultText(Absolute, Stored, CurrentText, BaseVersion,
-    AError) then
+  Result := WriteResultText(Absolute, Stored, CurrentText, BaseVersion,
+    AError);
+end;
+
+function TTyMergeSession.Resolve(const AMessage: UnicodeString;
+  out AError: string): Boolean;
+begin
+  Result := False;
+  if not WriteValidatedResult(AError) then
     Exit;
   Result := StageAndCommit(AMessage, AError);
+end;
+
+function TTyMergeSession.ResolveAndStage(out AError: string): Boolean;
+begin
+  Result := False;
+  if not WriteValidatedResult(AError) then
+    Exit;
+  Result := StageResult(AError);
+end;
+
+function TTyMergeSession.FullPath: string;
+begin
+  Result := StringReplace(string(FPath), '/', string(PathDelim),
+    [rfReplaceAll]);
+  if Assigned(FProvider) then
+    Result := IncludeTrailingPathDelimiter(FProvider.Root) + Result;
 end;
 
 end.

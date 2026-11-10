@@ -623,6 +623,7 @@ type
     procedure CommitRefusesDirtyDocumentNamingPath;
     procedure CommitIgnoresUnrelatedDirtyDocument;
     procedure BeginMergeRoutesSessionAndRefusesNilSnapshot;
+    procedure OpenMergeReadsTheThreeSides;
     procedure TaskWithoutEnvironmentLaunchesEmptySpecForInheritance;
     procedure PullPreflightReloadsCleanDocument;
     procedure ReloadAdvancesVersionSoMirrorsResync;
@@ -10558,6 +10559,46 @@ begin
       FController.MergeSessions[0].HasResult);
   finally
     Snapshot.Free;
+  end;
+end;
+
+procedure TControllerTests.OpenMergeReadsTheThreeSides;
+var
+  ErrorText, Root: string;
+  GitExe: string;
+  Index: Integer;
+  Repository: TTyGitRepository;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  GitExe := FileSearch(GitDefaultExecutable,
+    GetEnvironmentVariable('PATH'));
+  AssertTrue('git.exe is required for the merge check', GitExe <> '');
+  Root := IncludeTrailingPathDelimiter(FTempDir) + 'conflict';
+  BuildTestConflictRepo(Root, ['merge.txt'], 'one'#10'base'#10'three'#10,
+    'one'#10'ours'#10'three'#10, 'one'#10'theirs'#10'three'#10);
+  Repository := TTyGitRepository.Create(Root, GitExe);
+  try
+    Snapshot := Repository.Refresh(ErrorText);
+    AssertTrue('the refresh succeeds: ' + ErrorText, Assigned(Snapshot));
+    AssertFalse('a path without a conflict refuses',
+      FController.OpenMerge(Snapshot, 'absent.txt', Index, ErrorText));
+    AssertEquals('a refusal opens no session', 0,
+      FController.MergeSessionCount);
+    AssertEquals('a refusal has no index', -1, Index);
+    AssertTrue('the merge opens: ' + ErrorText,
+      FController.OpenMerge(Snapshot, 'merge.txt', Index, ErrorText));
+    AssertEquals('one session is owned', 1, FController.MergeSessionCount);
+    AssertEquals('the index names it', 0, Index);
+    AssertEquals('base side', 'one'#10'base'#10'three'#10,
+      string(FController.MergeSessions[Index].Base));
+    AssertEquals('ours side', 'one'#10'ours'#10'three'#10,
+      string(FController.MergeSessions[Index].Ours));
+    AssertEquals('theirs side', 'one'#10'theirs'#10'three'#10,
+      string(FController.MergeSessions[Index].Theirs));
+    AssertEquals('the session names the path', 'merge.txt',
+      string(FController.MergeSessions[Index].Path));
+  finally
+    Repository.Free;
   end;
 end;
 

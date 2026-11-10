@@ -32,6 +32,7 @@ type
     procedure WelcomeIsOneTab;
     procedure ATextTabIsReusedById;
     procedure ATextTabShowsItsTitle;
+    procedure AMergeTabIsKeyedByItsPath;
     procedure EveryChangeAdvancesTheRevision;
   end;
 
@@ -230,6 +231,28 @@ begin
   AssertEquals('the caption is the title', 'API Explorer',
     FTabs.Caption(Index, False));
   AssertEquals('a text tab has no shown path', '', FTabs.ShownPath(Index));
+end;
+
+procedure TEditorTabsTests.AMergeTabIsKeyedByItsPath;
+var
+  First, Index: Integer;
+  Path: string;
+begin
+  Path := MakeFile('c.pas');
+  First := FTabs.OpenMerge(Path);
+  AssertTrue('the tab is a merge tab', FTabs[First].Kind = etkMerge);
+  AssertEquals('the caption names the file', 'c.pas (Merge)',
+    FTabs.Caption(First, False));
+  AssertEquals('a merge tab shows no path', '', FTabs.ShownPath(First));
+  AssertEquals('the same path reuses the tab', First,
+    FTabs.OpenMerge(Path));
+  AssertEquals('so there is one', 1, FTabs.Count);
+  AssertEquals('it is found by its path', First, FTabs.IndexOfMerge(Path));
+  AssertEquals('a file lookup does not find it', -1,
+    FTabs.IndexOfPath(Path));
+  Index := FTabs.OpenFile(Path, False);
+  AssertTrue('opening the file is another tab', Index <> First);
+  AssertTrue('and a code tab', FTabs[Index].Kind = etkCode);
 end;
 
 procedure TEditorTabsTests.EveryChangeAdvancesTheRevision;
