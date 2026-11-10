@@ -1081,6 +1081,8 @@ resourcestring
   FilesRefreshHint = 'Refresh Explorer';
   HelpWelcomeCaption = 'Welcome';
   FileSettingsCaption = 'Settings';
+  SettingsSaveFailed = 'The settings file could not be written: %s';
+  SettingsOpenFailed = 'The settings file could not be opened: %s';
   ModuleViewLfmCaption = 'LFM';
   TabMenuCloseOthersCaption = 'Close Others';
   TabMenuCloseRightCaption = 'Close to the Right';
@@ -6920,7 +6922,18 @@ end;
 
 procedure TMainForm.HandleSettingsClick(Sender: TObject);
 begin
-  OpenDocument(FSettings.Path);
+  if not FileExists(FSettings.Path) then
+  try
+    FSettings.Save;
+  except
+    on E: Exception do
+    begin
+      FDialogs.ReportMessage(Format(SettingsSaveFailed, [E.Message]));
+      Exit;
+    end;
+  end;
+  if not OpenDocument(FSettings.Path) then
+    FDialogs.ReportMessage(Format(SettingsOpenFailed, [FSettings.Path]));
 end;
 
 procedure TMainForm.HandleStartCenterClick(Sender: TObject);
