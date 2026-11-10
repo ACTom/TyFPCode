@@ -945,9 +945,16 @@ begin
   FForm.Poll;
   Index := FForm.EditorTabs.IndexOfFlow('new-item');
   AssertTrue('the Welcome link opens the flow', Index >= 0);
-  ChooseFromMenu('&File', 'New Item...');
+  AssertTrue('the tab closes', FForm.CloseTab(Index));
   FForm.FilterCommandCenter('new item');
   FForm.InvokeQuickPickItemForTest('workbench.newitem');
+  Index := FForm.EditorTabs.IndexOfFlow('new-item');
+  AssertTrue('the command opens the flow', Index >= 0);
+  AssertTrue('the tab closes again', FForm.CloseTab(Index));
+  ChooseFromMenu('&File', 'New Item...');
+  AssertTrue('the menu opens the flow',
+    FForm.EditorTabs.IndexOfFlow('new-item') >= 0);
+  ChooseFromMenu('&File', 'New Item...');
   Count := 0;
   for Index := 0 to FForm.EditorTabs.Count - 1 do
     if FForm.EditorTabs[Index].Kind = etkFlow then
