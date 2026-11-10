@@ -106,6 +106,7 @@ type
     procedure CtrlShiftPInTheQuickPickClosesIt;
     procedure TheTitleBoxClosesAnOpenQuickPick;
     procedure ThePollTickLeavesItOpen;
+    procedure AToastWaitsForTheQuickPickToClose;
     procedure NoOverlayPanelsRemain;
     procedure AClickOnTheTitleBoxThatClosesItDoesNotReopenIt;
     procedure AClickOnARowKeepsTypingInTheQuery;
@@ -844,6 +845,27 @@ begin
   AssertEquals('with its query', 'build', QueryEdit.Text);
   AssertTrue('and its rows', Length(FForm.QuickPickTitlesForTest) > 0);
   AssertTrue('and its focus', QueryHoldsTheFocus);
+end;
+
+procedure TMainFormOverlaysTests.AToastWaitsForTheQuickPickToClose;
+begin
+  ShowForm;
+  OpenPlainUnit;
+  FForm.OpenCommandCenter;
+  AssertTrue('the quick pick is open', FForm.QuickPickShowing);
+  FForm.StageBuildOperationForTest('demo.lpi');
+  FForm.NoteControllerTransition(aosBuilding, aosIdle, True, 0, False);
+  Application.ProcessMessages;
+  FForm.Poll;
+  AssertTrue('a toast leaves the quick pick open', FForm.QuickPickShowing);
+  AssertTrue('and its focus', QueryHoldsTheFocus);
+  AssertEquals('the toast is posted', 1, FForm.ToastCardCount);
+  AssertFalse('but its card waits', FForm.ToastCards[0].Showing);
+  SendKeyTo(QueryEdit, VK_ESCAPE);
+  AssertFalse('Escape closes the quick pick', FForm.QuickPickShowing);
+  FForm.Poll;
+  AssertTrue('the card shows once the quick pick is closed',
+    FForm.ToastCards[0].Showing);
 end;
 
 procedure TMainFormOverlaysTests.NoOverlayPanelsRemain;

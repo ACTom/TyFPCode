@@ -358,6 +358,7 @@ type
     FToasts: TTyToastCenter;
     FToastCards: TList;
     FClosedToasts: TList;
+    FHeldToasts: TList;
     FKeybindings: TTyKeybindingRegistry;
     FLeftBar: TTyToolWindowBar;
     FRightBar: TTyToolWindowBar;
@@ -729,6 +730,7 @@ type
     procedure ShippedCommandIds(out ACommandIds: TTyShippedCommands);
     procedure HandleToastClosed(Sender: TObject);
     procedure RefreshToasts;
+    function PopoverShowing: Boolean;
   protected
     function CreateTerminalProvider: ITyTerminalProvider; virtual;
     procedure Notification(AComponent: TComponent;
@@ -1436,6 +1438,8 @@ begin
   FToastCards := nil;
   FClosedToasts.Free;
   FClosedToasts := nil;
+  FHeldToasts.Free;
+  FHeldToasts := nil;
   FToasts.Free;
   FToasts := nil;
   FNotifications.Free;
@@ -2560,6 +2564,7 @@ begin
   FToasts := TTyToastCenter.Create;
   FToastCards := TList.Create;
   FClosedToasts := TList.Create;
+  FHeldToasts := TList.Create;
 
   FKeybindings := TTyKeybindingRegistry.Create;
   RegisterKeybindingDefaults;
@@ -3853,6 +3858,16 @@ begin
     Card.Free;
   end;
   FClosedToasts.Clear;
+  if (FHeldToasts.Count = 0) or not Visible or PopoverShowing then
+    Exit;
+  for Index := 0 to FHeldToasts.Count - 1 do
+    tyControls.Notification.TTyNotification(FHeldToasts[Index]).Show;
+  FHeldToasts.Clear;
+end;
+
+function TMainForm.PopoverShowing: Boolean;
+begin
+  Result := QuickPickShowing or RenameBoxShowing or NotificationsShowing;
 end;
 
 function TMainForm.ToastCardCount: Integer;
@@ -4723,7 +4738,11 @@ begin
   Card.Position := npBottomRight;
   Card.OnClose := @HandleToastClosed;
   FToastCards.Add(Card);
-  if Visible then
+  if not Visible then
+    Exit;
+  if PopoverShowing then
+    FHeldToasts.Add(Card)
+  else
     Card.Show;
 end;
 
