@@ -498,6 +498,7 @@ type
     procedure ClearPendingRestart;
     procedure AdvanceTaskPlan;
     procedure AdvanceParallelPlan;
+    function ExitedParallelRun: TTyTaskRun;
     function ContinueTaskPlan(out AError: string): Boolean;
     function ContinueParallelPlan(out AError: string): Boolean;
     function PlanAllowsParallel(const Plan: TTyTaskArray): Boolean;
@@ -4733,6 +4734,17 @@ begin
   end;
 end;
 
+function TAppController.ExitedParallelRun: TTyTaskRun;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  for Index := 0 to High(FTaskRuns) do
+    if FTaskRuns[Index].ExitObserved and not FTaskRecorded[Index] and
+      (FindPendingPlanIndex(FTaskRuns[Index].Task.Name) >= 0) then
+      Exit(FTaskRuns[Index]);
+end;
+
 procedure TAppController.AdvanceParallelPlan;
 var
   At: Integer;
@@ -4741,14 +4753,7 @@ var
   Index: Integer;
   Skipped: string;
 begin
-  Exited := nil;
-  for Index := 0 to High(FTaskRuns) do
-    if FTaskRuns[Index].ExitObserved and not FTaskRecorded[Index] and
-      (FindPendingPlanIndex(FTaskRuns[Index].Task.Name) >= 0) then
-    begin
-      Exited := FTaskRuns[Index];
-      Break;
-    end;
+  Exited := ExitedParallelRun;
   if not Assigned(Exited) then
     Exit;
   FPendingPlanRun := Exited;
@@ -4936,7 +4941,8 @@ begin
     Exit;
   if FPendingPlanParallel then
   begin
-    AdvanceParallelPlan;
+    while FPendingPlanParallel and Assigned(ExitedParallelRun) do
+      AdvanceParallelPlan;
     Exit;
   end;
   if not Assigned(FPendingPlanRun) then

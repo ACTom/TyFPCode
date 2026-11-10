@@ -551,6 +551,7 @@ type
     procedure PlainFailureSummaryCarriesNoReadinessCause;
     procedure DisjointPairSpawnsTogetherWithZeroExits;
     procedure ParallelPairCompletesWithTwoHistoryEntries;
+    procedure ParallelPairExitingOnOneTickJoins;
     procedure FailingSiblingStopsTheOtherAndSummarizes;
     procedure EdgedChainStaysSequential;
     procedure ForkBranchesSpawnTogetherAfterRoot;
@@ -8504,6 +8505,49 @@ begin
   AssertEquals('the second sibling exit is kept', 0, Entry.ExitCode);
   AssertTrue('the dependent lands history',
     FController.LastTaskResultFor('ship', Entry));
+end;
+
+procedure TControllerTests.ParallelPairExitingOnOneTickJoins;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'alpha';
+  Task.Executable := 'alpha-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'beta';
+  Task.Executable := 'beta-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 2);
+  Task.DependsOn[0] := 'alpha';
+  Task.DependsOn[1] := 'beta';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('ship', ErrorText));
+  AssertEquals('both siblings spawn together', 2, FProcesses.CreatedCount);
+  FProcesses.RunnerAt(0).QueueExit(0);
+  FProcesses.RunnerAt(1).QueueExit(0);
+  FController.Poll;
+  FController.Poll;
+  AssertEquals('siblings exiting on one tick still join', 3,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the dependent lands history',
+    FController.LastTaskResultFor('ship', Entry));
+  AssertTrue('the plan is over: ' + ErrorText,
+    FController.RunTask('alpha', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
 end;
 
 procedure TControllerTests.FailingSiblingStopsTheOtherAndSummarizes;
