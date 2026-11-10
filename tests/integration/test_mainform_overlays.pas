@@ -119,6 +119,7 @@ type
     procedure AClickOnTheIndicatorThatClosesTheListDoesNotReopenIt;
     procedure F2OpensTheRenameBoxAtTheIdentifier;
     procedure EnterAppliesARenameThatNeedsNoReview;
+    procedure AnAppliedRenameKeepsTheCaret;
     procedure ShiftEnterOpensRefactorPreview;
     procedure ApplyFromThePreviewCommitsAndClosesIt;
     procedure ARefusedRenameKeepsTheBoxWithItsReason;
@@ -137,6 +138,7 @@ type
     procedure ShowNotificationsIsACommand;
     procedure TheBarAppearsAboveTheEditor;
     procedure ReloadFromTheBarLoadsTheDiskText;
+    procedure ReloadFromTheBarKeepsTheCaretAndTheTopLine;
     procedure TheBarFollowsTheActiveTab;
     procedure CtrlShiftPInTheTerminalOpensTheCommandCenter;
     procedure CtrlBInTheTerminalTogglesTheSideBar;
@@ -152,6 +154,7 @@ type
     procedure ADeletedFileOffersOnlyKeepMine;
     procedure KeepMineFromTheBarHidesItUntilTheFileChanges;
     procedure MergeFromTheBarSavesBothSides;
+    procedure MergeFromTheBarKeepsTheCaretLine;
     procedure AnIdlePollLeavesTheBarAlone;
     procedure AReopenedFileShowsNoStaleBar;
   end;
@@ -1269,6 +1272,16 @@ begin
   AssertFalse('nothing is left pending', FForm.Controller.PendingRenameValid);
 end;
 
+procedure TMainFormOverlaysTests.AnAppliedRenameKeepsTheCaret;
+begin
+  OpenRenameUnit;
+  RenameTo('NewName', []);
+  AnswerRename(FForm.Controller.RenameRequestCorrelation);
+  AssertEquals('the rename applies', RenamedSourceLine, RenamedLine);
+  AssertEquals('the caret stays on its line', 1, Editor.Carets[0].PosY);
+  AssertEquals('and in its column', 9, Editor.Carets[0].PosX);
+end;
+
 procedure TMainFormOverlaysTests.ShiftEnterOpensRefactorPreview;
 var
   Bar: TTyToolWindowBar;
@@ -1778,6 +1791,41 @@ begin
   AssertFalse('the document is clean', FForm.Controller.Document.Modified);
 end;
 
+procedure TMainFormOverlaysTests.ReloadFromTheBarKeepsTheCaretAndTheTopLine;
+var
+  Body, Path: string;
+  Index: Integer;
+begin
+  ShowForm;
+  Body := '';
+  for Index := 1 to 120 do
+    Body := Body + 'line ' + IntToStr(Index) + #10;
+  Path := OpenChangeUnit('tall.pas', Body);
+  Application.ProcessMessages;
+  Editor.DoCaretSingle(3, 80);
+  Editor.LineTop := 60;
+  Application.ProcessMessages;
+  AssertEquals('the editor scrolled', 60, Editor.LineTop);
+  WriteBehind(Path, 'changed' + #10 + Copy(Body, Pos(#10, Body) + 1,
+    Length(Body)));
+  FForm.Poll;
+  ClickAndPoll(ChangeBar.ReloadButton);
+  AssertEquals('the editor shows the disk text', 'changed',
+    string(Editor.Strings.Lines[0]));
+  AssertEquals('the caret stays on its line', 80, Editor.Carets[0].PosY);
+  AssertEquals('and in its column', 3, Editor.Carets[0].PosX);
+  AssertEquals('the top line stays', 60, Editor.LineTop);
+  WriteBehind(Path, 'one'#10'two'#10'three'#10);
+  FForm.Poll;
+  ClickAndPoll(ChangeBar.ReloadButton);
+  AssertEquals('the editor shows the shorter text', 'one',
+    string(Editor.Strings.Lines[0]));
+  AssertEquals('the caret moves up to the last line',
+    Editor.Strings.Count - 1, Editor.Carets[0].PosY);
+  AssertTrue('the top line is a line of the text',
+    Editor.LineTop < Editor.Strings.Count);
+end;
+
 procedure TMainFormOverlaysTests.FocusTerminal;
 begin
   FForm.ActiveControl := Child('TerminalControl') as TWinControl;
@@ -2045,6 +2093,23 @@ begin
   AssertTrue('both sides are on disk',
     ReadTestFile(Path) = 'one'#10'TWO'#10'three'#10'FOUR'#10'five'#10);
   AssertEquals('the editor shows both', 'FOUR', string(Editor.Strings.Lines[3]));
+end;
+
+procedure TMainFormOverlaysTests.MergeFromTheBarKeepsTheCaretLine;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('merge.pas',
+    'one'#10'two'#10'three'#10'four'#10'five'#10);
+  FForm.Controller.CommitActiveViewEdit(FForm.Controller.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
+  Editor.DoCaretSingle(2, 3);
+  WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
+  FForm.Poll;
+  ClickAndPoll(ChangeBar.MergeButton);
+  AssertEquals('the editor shows both', 'FOUR', string(Editor.Strings.Lines[3]));
+  AssertEquals('the caret stays on its line', 3, Editor.Carets[0].PosY);
+  AssertEquals('and in its column', 2, Editor.Carets[0].PosX);
 end;
 
 procedure TMainFormOverlaysTests.AnIdlePollLeavesTheBarAlone;

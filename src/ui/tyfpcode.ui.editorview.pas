@@ -26,6 +26,7 @@ type
     function GetText: UnicodeString;
     function GetSelectedText: UnicodeString;
     procedure SetText(const AText: UnicodeString);
+    procedure ReplaceTextKeepingView(const AText: UnicodeString);
     procedure SetReadOnly(AReadOnly: Boolean);
     procedure SetOnChange(AOnChange: TNotifyEvent);
     procedure SetCaretPosition(AColumn, ALine: Integer);
@@ -61,6 +62,34 @@ end;
 procedure TATSynEditSurface.SetText(const AText: UnicodeString);
 begin
   FEditor.Text := AText;
+end;
+
+procedure TATSynEditSurface.ReplaceTextKeepingView(const AText: UnicodeString);
+var
+  Column, Line, LastLine, TopLine: Integer;
+begin
+  Column := 0;
+  Line := 0;
+  if FEditor.Carets.Count > 0 then
+  begin
+    Column := FEditor.Carets[0].PosX;
+    Line := FEditor.Carets[0].PosY;
+  end;
+  TopLine := FEditor.LineTop;
+  FEditor.Text := AText;
+  LastLine := FEditor.Strings.Count - 1;
+  if LastLine < 0 then
+    LastLine := 0;
+  if Line > LastLine then
+    Line := LastLine;
+  if TopLine > LastLine then
+    TopLine := LastLine;
+  if not FEditor.Strings.IsIndexValid(Line) then
+    Column := 0
+  else if Column > Length(FEditor.Strings.Lines[Line]) then
+    Column := Length(FEditor.Strings.Lines[Line]);
+  FEditor.DoCaretSingle(Column, Line);
+  FEditor.LineTop := TopLine;
 end;
 
 procedure TATSynEditSurface.SetReadOnly(AReadOnly: Boolean);

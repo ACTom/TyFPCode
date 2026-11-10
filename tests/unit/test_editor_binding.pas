@@ -22,6 +22,7 @@ type
     function GetText: UnicodeString;
     function GetSelectedText: UnicodeString;
     procedure SetText(const AText: UnicodeString);
+    procedure ReplaceTextKeepingView(const AText: UnicodeString);
     procedure SetSelectedText(const AText: UnicodeString);
     procedure SetReadOnly(AReadOnly: Boolean);
     procedure SetOnChange(AOnChange: TNotifyEvent);
@@ -84,6 +85,11 @@ begin
   FText := AText;
   if Assigned(FOnChange) then
     FOnChange(Self);
+end;
+
+procedure TFakeTextSurface.ReplaceTextKeepingView(const AText: UnicodeString);
+begin
+  SetText(AText);
 end;
 
 procedure TFakeTextSurface.SetReadOnly(AReadOnly: Boolean);

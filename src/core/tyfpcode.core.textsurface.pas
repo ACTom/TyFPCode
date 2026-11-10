@@ -14,6 +14,7 @@ type
     function GetText: UnicodeString;
     function GetSelectedText: UnicodeString;
     procedure SetText(const AText: UnicodeString);
+    procedure ReplaceTextKeepingView(const AText: UnicodeString);
     procedure SetReadOnly(AReadOnly: Boolean);
     procedure SetOnChange(AOnChange: TNotifyEvent);
     procedure SetCaretPosition(AColumn, ALine: Integer);
@@ -93,8 +94,10 @@ begin
   FRefreshing := True;
   try
     FSurface.SetReadOnly(False);
-    if not (SameDocument and HoldSameLines(FSurface.GetText, FDocument.Text)) then
-      FSurface.SetText(FDocument.Text);
+    if not SameDocument then
+      FSurface.SetText(FDocument.Text)
+    else if not HoldSameLines(FSurface.GetText, FDocument.Text) then
+      FSurface.ReplaceTextKeepingView(FDocument.Text);
     FSurface.SetReadOnly(FDocument.Encoding = teUnsupported);
   finally
     FRefreshing := False;
