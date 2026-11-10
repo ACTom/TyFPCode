@@ -189,7 +189,8 @@ uses
   test_presentation,
   test_mainform_toolwindow,
   test_mainform_terminallinks,
-  test_tabbodies;
+  test_tabbodies,
+  test_mainform_tabkinds;
 
 {$R *.res}
 const

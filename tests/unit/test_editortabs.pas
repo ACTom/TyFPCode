@@ -30,6 +30,8 @@ type
     procedure PathsMatchCaseInsensitively;
     procedure TheCaptionMarksAnUnsavedTab;
     procedure WelcomeIsOneTab;
+    procedure ATextTabIsReusedById;
+    procedure ATextTabShowsItsTitle;
     procedure EveryChangeAdvancesTheRevision;
   end;
 
@@ -200,6 +202,34 @@ begin
   AssertEquals('it is called Welcome', 'Welcome', FTabs.Caption(Index, False));
   AssertEquals('opening it again reuses it', Index, FTabs.OpenWelcome);
   AssertEquals('so there is one', 1, FTabs.Count);
+end;
+
+procedure TEditorTabsTests.ATextTabIsReusedById;
+var
+  First, Other: Integer;
+begin
+  First := FTabs.OpenText('api-explorer', 'API Explorer');
+  AssertTrue('the tab is text', FTabs[First].Kind = etkText);
+  AssertEquals('it keeps its id', 'api-explorer', FTabs[First].Id);
+  Other := FTabs.OpenFile(MakeFile('a.pas'), False);
+  AssertTrue('a file opens beside it', Other <> First);
+  AssertEquals('the same id reuses the tab', First,
+    FTabs.OpenText('api-explorer', 'API Explorer'));
+  AssertEquals('and activates it', First, FTabs.Active);
+  AssertEquals('so there are two', 2, FTabs.Count);
+  AssertTrue('another id is another tab',
+    FTabs.OpenText('other', 'Other') <> First);
+  AssertEquals('so there are three', 3, FTabs.Count);
+end;
+
+procedure TEditorTabsTests.ATextTabShowsItsTitle;
+var
+  Index: Integer;
+begin
+  Index := FTabs.OpenText('api-explorer', 'API Explorer');
+  AssertEquals('the caption is the title', 'API Explorer',
+    FTabs.Caption(Index, False));
+  AssertEquals('a text tab has no shown path', '', FTabs.ShownPath(Index));
 end;
 
 procedure TEditorTabsTests.EveryChangeAdvancesTheRevision;

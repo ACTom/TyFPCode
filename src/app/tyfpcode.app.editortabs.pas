@@ -8,7 +8,7 @@ uses
   Classes, SysUtils;
 
 type
-  TTyEditorTabKind = (etkWelcome, etkCode, etkModule);
+  TTyEditorTabKind = (etkWelcome, etkCode, etkModule, etkText);
   TTyModuleView = (mvCode, mvLfm);
   TTyIntegerArray = array of Integer;
 
@@ -18,6 +18,8 @@ type
     FormPath: string;
     View: TTyModuleView;
     Preview: Boolean;
+    Id: string;
+    Title: string;
   end;
 
   TTyEditorTabs = class
@@ -36,6 +38,7 @@ type
     constructor Create;
     function OpenWelcome: Integer;
     function OpenFile(const APath: string; APreview: Boolean): Integer;
+    function OpenText(const AId, ATitle: string): Integer;
     procedure Promote(AIndex: Integer);
     procedure Close(AIndex: Integer);
     function CloseOthers(AIndex: Integer): TTyIntegerArray;
@@ -44,6 +47,7 @@ type
     procedure SetView(AIndex: Integer; AView: TTyModuleView);
     function IndexOfPath(const APath: string): Integer;
     function IndexOfKind(AKind: TTyEditorTabKind): Integer;
+    function IndexOfText(const AId: string): Integer;
     function Caption(AIndex: Integer; AModified: Boolean): string;
     function ShownPath(AIndex: Integer): string;
     property Count: Integer read GetCount;
@@ -167,6 +171,23 @@ begin
   end;
   Tab := Default(TTyEditorTab);
   Tab.Kind := etkWelcome;
+  Result := InsertAt(FActive + 1, Tab);
+end;
+
+function TTyEditorTabs.OpenText(const AId, ATitle: string): Integer;
+var
+  Tab: TTyEditorTab;
+begin
+  Result := IndexOfText(AId);
+  if Result >= 0 then
+  begin
+    SetActive(Result);
+    Exit;
+  end;
+  Tab := Default(TTyEditorTab);
+  Tab.Kind := etkText;
+  Tab.Id := AId;
+  Tab.Title := ATitle;
   Result := InsertAt(FActive + 1, Tab);
 end;
 
@@ -337,6 +358,16 @@ begin
   Result := -1;
 end;
 
+function TTyEditorTabs.IndexOfText(const AId: string): Integer;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FTabs) do
+    if (FTabs[Index].Kind = etkText) and (FTabs[Index].Id = AId) then
+      Exit(Index);
+  Result := -1;
+end;
+
 function TTyEditorTabs.ShownPath(AIndex: Integer): string;
 begin
   CheckIndex(AIndex);
@@ -351,6 +382,8 @@ begin
   CheckIndex(AIndex);
   if FTabs[AIndex].Kind = etkWelcome then
     Result := EditorTabWelcomeCaption
+  else if FTabs[AIndex].Kind = etkText then
+    Result := FTabs[AIndex].Title
   else
     Result := ExtractFileName(FTabs[AIndex].Path);
   if AModified then

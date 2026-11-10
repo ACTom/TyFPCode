@@ -39,12 +39,12 @@ uses
   tyfpcode.vcs.snapshotrefresh,
   tyfpcode.multiview.registry,
   tyfpcode.multiview.adapter,
-  tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
+  tyfpcode.ui.apiexplorerview, tyfpcode.ui.apiexplorerframe, tyfpcode.ui.theme,
   tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
   tyfpcode.ui.welcomeframe, tyfpcode.app.welcomepage, tyfpcode.core.capability,
   tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
-  tyfpcode.ui.helpview, tyControls.ListView, tyfpcode.core.listsurface,
+  tyControls.ListView, tyfpcode.core.listsurface,
   tyfpcode.ui.listsurface, tyfpcode.ui.completionview,
   tyControls.Popover, tyfpcode.app.quickpick, tyfpcode.ui.quickpickframe,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
@@ -245,15 +245,9 @@ type
     FTemplateMemo: TTyMemo;
     FTemplateView: TTyTemplateView;
     FTemplateKey: string;
-    FHelpMemo: TTyMemo;
-    FHelpView: TTyHelpView;
-    FHelpKey: string;
-    FExplorerMemo: TTyMemo;
+    FExplorerFrame: TTyApiExplorerFrame;
     FExplorerView: TTyApiExplorerView;
     FExplorerKey: string;
-    FFpdocMemo: TTyMemo;
-    FFpdocView: TTyFpdocView;
-    FFpdocKey: string;
     FLayout: TTyLayoutModel;
     FDialogs: ITyAppDialogs;
     FStatusBar: TTyStatusBar;
@@ -381,9 +375,6 @@ type
     FSourceControlWin: TTyToolWindow;
     FMergeWin: TTyToolWindow;
     FDeployWin: TTyToolWindow;
-    FHelpWin: TTyToolWindow;
-    FExplorerWin: TTyToolWindow;
-    FFpdocWin: TTyToolWindow;
     FTerminalControl: TControl;
     FTerminalLastLinkReport: string;
     FTerminalLastLinkOpen: string;
@@ -414,6 +405,8 @@ type
     function GetDesignerLastValidLfm: string;
     procedure HandleBindToolchainClick(Sender: TObject);
     procedure HandleStartCenterClick(Sender: TObject);
+    procedure HandleApiExplorerClick(Sender: TObject);
+    procedure OpenApiExplorer;
     procedure HandleSettingsClick(Sender: TObject);
     procedure RefreshStartCenter;
     procedure RefreshWelcomePage;
@@ -525,6 +518,7 @@ type
     procedure SyncEditorTabs;
     function TabModified(AIndex: Integer): Boolean;
     procedure ShowActiveTabBody;
+    procedure HideCodeBody;
     procedure BuildTabBodies;
     function WelcomeTabActive: Boolean;
     procedure HandleModuleSwitchChange(Sender: TObject);
@@ -651,13 +645,9 @@ type
     procedure HandleSourceControlCommit(Sender: TObject);
     procedure RefreshMerge;
     function TemplateRevisionKey: string;
-    function HelpRevisionKey: string;
     function ExplorerRevisionKey: string;
-    function FpdocRevisionKey: string;
     procedure RefreshTemplate;
-    procedure RefreshHelp;
     procedure RefreshExplorer;
-    procedure RefreshFpdoc;
     procedure SyncMergeResult(ASession: TTyMergeSession);
     procedure UpdateSourceRefresh;
     function TasksRevisionKey: string;
@@ -1080,6 +1070,7 @@ resourcestring
   ProjectsCollapseAllHint = 'Collapse All';
   FilesRefreshHint = 'Refresh Explorer';
   HelpWelcomeCaption = 'Welcome';
+  TextTabNoBody = 'No body is registered for the text tab "%s".';
   FileSettingsCaption = 'Settings';
   SettingsSaveFailed = 'The settings file could not be written: %s';
   SettingsOpenFailed = 'The settings file could not be opened: %s';
@@ -1408,12 +1399,7 @@ begin
   FSnippetKeys := nil;
   FSnippetCatalog.Free;
   FSnippetCatalog := nil;
-  FHelpView.Free;
-  FHelpView := nil;
-  FExplorerView.Free;
   FExplorerView := nil;
-  FFpdocView.Free;
-  FFpdocView := nil;
   FTasksView.Free;
   FTasksView := nil;
   FSourceControlView := nil;
@@ -1543,6 +1529,7 @@ begin
   ThemeTop.Add(FThemeLightItem);
   ViewTop.Add(ThemeTop);
   ViewTop.Add(NewMenuLeaf('Command Center', @CommandCenterButtonClick));
+  ViewTop.Add(NewMenuLeaf(ApiExplorerTabTitle, @HandleApiExplorerClick));
   ShowActiveThemeInMenu;
   FMainMenu.Items.Add(ViewTop);
   TerminalTop := TMenuItem.Create(FMainMenu);
@@ -1745,15 +1732,6 @@ begin
   if Assigned(FBottomBar) and Assigned(FDeployWin) then
     if (FLayout.ActivePage = LayoutPageDeploy) and not BottomHidden then
       FBottomBar.ActiveWindow := FDeployWin;
-  if Assigned(FBottomBar) and Assigned(FHelpWin) then
-    if (FLayout.ActivePage = LayoutPageHelp) and not BottomHidden then
-      FBottomBar.ActiveWindow := FHelpWin;
-  if Assigned(FBottomBar) and Assigned(FExplorerWin) then
-    if (FLayout.ActivePage = LayoutPageExplorer) and not BottomHidden then
-      FBottomBar.ActiveWindow := FExplorerWin;
-  if Assigned(FBottomBar) and Assigned(FFpdocWin) then
-    if (FLayout.ActivePage = LayoutPageFpdoc) and not BottomHidden then
-      FBottomBar.ActiveWindow := FFpdocWin;
   if Assigned(FBottomBar) and Assigned(FTemplateWin) then
     if (FLayout.ActivePage = LayoutPageTemplate) and not BottomHidden then
       FBottomBar.ActiveWindow := FTemplateWin;
@@ -1777,12 +1755,6 @@ begin
     Exit(FDeployWin);
   if APageId = LayoutPageTemplate then
     Exit(FTemplateWin);
-  if APageId = LayoutPageHelp then
-    Exit(FHelpWin);
-  if APageId = LayoutPageExplorer then
-    Exit(FExplorerWin);
-  if APageId = LayoutPageFpdoc then
-    Exit(FFpdocWin);
   Result := FOutputWin;
 end;
 
@@ -1817,12 +1789,6 @@ begin
     Exit(LayoutPageDeploy);
   if AWindow = FTemplateWin then
     Exit(LayoutPageTemplate);
-  if AWindow = FHelpWin then
-    Exit(LayoutPageHelp);
-  if AWindow = FExplorerWin then
-    Exit(LayoutPageExplorer);
-  if AWindow = FFpdocWin then
-    Exit(LayoutPageFpdoc);
   Result := LayoutPageOutput;
 end;
 
@@ -2127,39 +2093,6 @@ begin
   FTemplateMemo.ScrollBars := ssAutoBoth;
 
 
-  FHelpMemo := TTyMemo.Create(Self);
-  FHelpMemo.Name := 'HelpMemo';
-  FHelpMemo.Parent := Surface;
-  FHelpMemo.Align := alClient;
-  FHelpMemo.Font.Name := 'Consolas';
-  FHelpMemo.Font.Size := 10;
-  FHelpMemo.ReadOnly := True;
-  FHelpMemo.WordWrap := False;
-  FHelpMemo.ScrollBars := ssAutoBoth;
-
-
-  FExplorerMemo := TTyMemo.Create(Self);
-  FExplorerMemo.Name := 'ExplorerMemo';
-  FExplorerMemo.Parent := Surface;
-  FExplorerMemo.Align := alClient;
-  FExplorerMemo.Font.Name := 'Consolas';
-  FExplorerMemo.Font.Size := 10;
-  FExplorerMemo.ReadOnly := True;
-  FExplorerMemo.WordWrap := False;
-  FExplorerMemo.ScrollBars := ssAutoBoth;
-
-
-  FFpdocMemo := TTyMemo.Create(Self);
-  FFpdocMemo.Name := 'FpdocMemo';
-  FFpdocMemo.Parent := Surface;
-  FFpdocMemo.Align := alClient;
-  FFpdocMemo.Font.Name := 'Consolas';
-  FFpdocMemo.Font.Size := 10;
-  FFpdocMemo.ReadOnly := True;
-  FFpdocMemo.WordWrap := False;
-  FFpdocMemo.ScrollBars := ssAutoBoth;
-
-
   FProjectsFrame := TTyProjectsFrame.Create(Self);
   FProjectsFrame.Name := 'ProjectsFrame';
   FProjectsFrame.Parent := Surface;
@@ -2397,6 +2330,11 @@ begin
   FWelcomeFrame.OnOpenFile := @HandleOpenClick;
   FWelcomeFrame.OnNewFromTemplate := @HandleWelcomeTemplateClick;
   FWelcomeFrame.OnOpenRecent := @HandleWelcomeOpenRecent;
+  FExplorerFrame := TTyApiExplorerFrame.Create(Self);
+  FExplorerFrame.Name := 'ApiExplorerFrame';
+  FExplorerFrame.Parent := FCodeHost;
+  FExplorerFrame.Align := alClient;
+  FExplorerFrame.Visible := False;
   BuildTabBodies;
 
   FFindBar := TTyPanel.Create(Self);
@@ -2609,15 +2547,8 @@ begin
   FTemplateView := TTyTemplateView.Create(FTemplateMemo);
   FTemplateView.RenderEmpty;
   FTemplateKey := TemplateRevisionKey;
-  FHelpView := TTyHelpView.Create(FHelpMemo);
-  FHelpView.RenderEmpty;
-  FHelpKey := HelpRevisionKey;
-  FExplorerView := TTyApiExplorerView.Create(FExplorerMemo);
-  FExplorerView.RenderEmpty;
+  FExplorerView := FExplorerFrame.View;
   FExplorerKey := ExplorerRevisionKey;
-  FFpdocView := TTyFpdocView.Create(FFpdocMemo);
-  FFpdocView.RenderEmpty;
-  FFpdocKey := FpdocRevisionKey;
   FMergeView := TTyMergeView.Create(FMergeMemo);
   FMergeView.Render(nil);
   FMergeSessionRendered := nil;
@@ -2695,9 +2626,6 @@ begin
     FToolImages.Names.Add('git-branch');
     FToolImages.Names.Add('git-merge');
     FToolImages.Names.Add('cloud-upload');
-    FToolImages.Names.Add('circle-help');
-    FToolImages.Names.Add('compass');
-    FToolImages.Names.Add('book-open');
   finally
     FToolImages.Names.EndUpdate;
   end;
@@ -2924,33 +2852,6 @@ begin
   Placeholder.Caption := '';
   Placeholder.Parent := FDeployWin;
   Placeholder.Align := alClient;
-  FHelpWin := TTyToolWindow.Create(Self);
-  FHelpWin.Name := 'HelpWin';
-  FHelpWin.Caption := 'Help';
-  FHelpWin.ImageName := 'circle-help';
-  FHelpWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FHelpWin;
-  Placeholder.Align := alClient;
-  FExplorerWin := TTyToolWindow.Create(Self);
-  FExplorerWin.Name := 'ExplorerWin';
-  FExplorerWin.Caption := 'API Explorer';
-  FExplorerWin.ImageName := 'compass';
-  FExplorerWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FExplorerWin;
-  Placeholder.Align := alClient;
-  FFpdocWin := TTyToolWindow.Create(Self);
-  FFpdocWin.Name := 'FpdocWin';
-  FFpdocWin.Caption := 'FPDoc';
-  FFpdocWin.ImageName := 'book-open';
-  FFpdocWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FFpdocWin;
-  Placeholder.Align := alClient;
   FTerminalControl := tyControls.Terminal.TTyTerminalView.Create(Self);
   FTerminalControl.Name := 'TerminalControl';
   FTerminalControl.Parent := FTerminalWin;
@@ -3059,21 +2960,6 @@ begin
     FDeployWin.Controls[0].Free;
   FDeployTargetEdit.Parent := FDeployWin;
   FDeployTargetButton.Parent := FDeployWin;
-  while FHelpWin.ControlCount > 0 do
-    FHelpWin.Controls[0].Free;
-  FHelpMemo.Parent := FHelpWin;
-  FHelpMemo.Align := alClient;
-  FHelpMemo.BringToFront;
-  while FExplorerWin.ControlCount > 0 do
-    FExplorerWin.Controls[0].Free;
-  FExplorerMemo.Parent := FExplorerWin;
-  FExplorerMemo.Align := alClient;
-  FExplorerMemo.BringToFront;
-  while FFpdocWin.ControlCount > 0 do
-    FFpdocWin.Controls[0].Free;
-  FFpdocMemo.Parent := FFpdocWin;
-  FFpdocMemo.Align := alClient;
-  FFpdocMemo.BringToFront;
   ApplyLayout;
   if Assigned(FToolMgr) then
     FToolMgr.CaptureDefaultLayout;
@@ -3343,9 +3229,6 @@ var
   DesignerNode: TTyDesignerStructureNode;
   DesignerNames: TStringList;
   Docs: array of string;
-  HelpDocuments: TTyCenterHelpEntries;
-  HelpSession: TTyHelpSession;
-  HelpSessionAt: Integer;
   LayoutPages: TTyCenterLayoutEntries;
   TestEntry: TTyTestExplorerEntry;
   TestMark: Integer;
@@ -3481,7 +3364,7 @@ begin
       DesignerNames.Free;
     end;
   end;
-  SetLength(LayoutPages, 10);
+  SetLength(LayoutPages, 8);
   LayoutPages[0].Caption := 'Output';
   LayoutPages[0].PageId := LayoutPageOutput;
   LayoutPages[1].Caption := 'Problems';
@@ -3496,12 +3379,8 @@ begin
   LayoutPages[5].PageId := LayoutPageDeploy;
   LayoutPages[6].Caption := 'Template';
   LayoutPages[6].PageId := LayoutPageTemplate;
-  LayoutPages[7].Caption := 'Help';
-  LayoutPages[7].PageId := LayoutPageHelp;
-  LayoutPages[8].Caption := 'Explorer';
-  LayoutPages[8].PageId := LayoutPageExplorer;
-  LayoutPages[9].Caption := 'Fpdoc';
-  LayoutPages[9].PageId := LayoutPageFpdoc;
+  LayoutPages[7].Caption := 'Explorer';
+  LayoutPages[7].PageId := ApiExplorerTabId;
   SetLength(TestRuns, 0);
   if Assigned(FTestView) then
     for I := 0 to FTestView.EntryCount - 1 do
@@ -3517,22 +3396,6 @@ begin
       TestRuns[High(TestRuns)].Identity :=
         TestEntry.SuiteName + '|' + TestEntry.TestName;
     end;
-  SetLength(HelpDocuments, 0);
-  for HelpSessionAt := 0 to FController.HelpSessionCount - 1 do
-  begin
-    HelpSession := FController.HelpSession(HelpSessionAt);
-    if not Assigned(HelpSession) then
-      Continue;
-    if not HelpSession.HasActive then
-      Continue;
-    SetLength(HelpDocuments, Length(HelpDocuments) + 1);
-    HelpDocuments[High(HelpDocuments)].SymbolName :=
-      HelpSession.Active.SymbolName;
-    HelpDocuments[High(HelpDocuments)].SourceId :=
-      HelpSession.Active.Source.SourceId;
-    HelpDocuments[High(HelpDocuments)].Identity :=
-      'help:' + IntToStr(HelpSessionAt) + '|' + HelpSession.Active.SymbolName;
-  end;
   SetLength(SettingEntries, 5);
   SettingEntries[0].Name := UserSettingsDefaultToolchainKey;
   SettingEntries[0].Group := 'toolchain';
@@ -3581,7 +3444,7 @@ begin
   FCenterItems := FCenterEngine.Query(AQuery, Docs, Recents, ProjectFiles,
     WorkspaceFiles, Symbols, GraphProjects, GraphPackages, CatalogTemplates,
     ApiEntries, DesignerForms, DesignerComponents, LayoutPages, TestRuns,
-    HelpDocuments, SettingEntries, WorkspaceSymbols);
+    [], SettingEntries, WorkspaceSymbols);
 end;
 
 procedure TMainForm.OpenCommandCenter;
@@ -4956,11 +4819,12 @@ begin
         FDesignerStructure.FindByName(AChosen.Id, DesignerNode) then
         FDesignerSelection.SetSingle(AChosen.Id, 'center');
     cikLayout:
-      SelectBottomPage(AChosen.Id);
+      if AChosen.Id = ApiExplorerTabId then
+        OpenApiExplorer
+      else
+        SelectBottomPage(AChosen.Id);
     cikTest:
       SelectBottomPage(LayoutPageOutput);
-    cikHelp:
-      SelectBottomPage(LayoutPageHelp);
     cikSetting:
       OpenDocument(FSettings.Path);
   else
@@ -6267,7 +6131,7 @@ begin
   for TabIndex := FEditorTabs.Count - 1 downto 0 do
   begin
     Tab := FEditorTabs[TabIndex];
-    if Tab.Kind = etkWelcome then
+    if Tab.Kind in [etkWelcome, etkText] then
       Continue;
     if (FController.Documents.IndexOfPath(Tab.Path) < 0) and
       ((Tab.FormPath = '') or
@@ -6465,6 +6329,19 @@ type
     procedure HideBody; override;
   end;
 
+  TMainFormTextBody = class(TInterfacedObject, ITyTabBody)
+  private
+    FFrames: TStringList;
+    FForm: TMainForm;
+    FShown: TControl;
+  public
+    constructor Create(AForm: TMainForm);
+    destructor Destroy; override;
+    procedure AddFrame(const AId: string; AFrame: TControl);
+    procedure ShowTab(const ATab: TTyEditorTab);
+    procedure HideBody;
+  end;
+
 constructor TMainFormWelcomeBody.Create(AForm: TMainForm);
 begin
   inherited Create;
@@ -6478,12 +6355,7 @@ begin
     FForm.FWelcomeFrame.Visible := True;
     FForm.FWelcomeFrame.BringToFront;
   end;
-  if FForm.FCodeEditor.Visible then
-    FForm.FCodeEditor.Visible := False;
-  if FForm.FEditorToolbar.Visible then
-    FForm.FEditorToolbar.Visible := False;
-  FForm.FSecondEditor.Visible := False;
-  FForm.FThirdEditor.Visible := False;
+  FForm.HideCodeBody;
 end;
 
 procedure TMainFormWelcomeBody.HideBody;
@@ -6537,12 +6409,73 @@ begin
   inherited HideBody;
 end;
 
+constructor TMainFormTextBody.Create(AForm: TMainForm);
+begin
+  inherited Create;
+  FForm := AForm;
+  FFrames := TStringList.Create;
+  FFrames.CaseSensitive := True;
+end;
+
+destructor TMainFormTextBody.Destroy;
+begin
+  FFrames.Free;
+  inherited Destroy;
+end;
+
+procedure TMainFormTextBody.AddFrame(const AId: string; AFrame: TControl);
+begin
+  FFrames.AddObject(AId, AFrame);
+end;
+
+procedure TMainFormTextBody.ShowTab(const ATab: TTyEditorTab);
+var
+  Slot: Integer;
+  Frame: TControl;
+begin
+  Slot := FFrames.IndexOf(ATab.Id);
+  if Slot < 0 then
+    raise ETyTabBodyError.CreateFmt(TextTabNoBody, [ATab.Id]);
+  Frame := TControl(FFrames.Objects[Slot]);
+  if Assigned(FShown) and (FShown <> Frame) then
+    FShown.Visible := False;
+  FShown := Frame;
+  if not Frame.Visible then
+  begin
+    Frame.Visible := True;
+    Frame.BringToFront;
+  end;
+  FForm.HideCodeBody;
+end;
+
+procedure TMainFormTextBody.HideBody;
+begin
+  if Assigned(FShown) then
+    FShown.Visible := False;
+  FShown := nil;
+end;
+
+procedure TMainForm.HideCodeBody;
+begin
+  if FCodeEditor.Visible then
+    FCodeEditor.Visible := False;
+  if FEditorToolbar.Visible then
+    FEditorToolbar.Visible := False;
+  FSecondEditor.Visible := False;
+  FThirdEditor.Visible := False;
+end;
+
 procedure TMainForm.BuildTabBodies;
+var
+  TextBody: TMainFormTextBody;
 begin
   FTabBodies := TTyTabBodies.Create;
+  TextBody := TMainFormTextBody.Create(Self);
+  TextBody.AddFrame(ApiExplorerTabId, FExplorerFrame);
   FTabBodies.Register(etkWelcome, TMainFormWelcomeBody.Create(Self));
   FTabBodies.Register(etkCode, TMainFormCodeBody.Create(Self));
   FTabBodies.Register(etkModule, TMainFormModuleBody.Create(Self));
+  FTabBodies.Register(etkText, TextBody);
 end;
 
 procedure TMainForm.ShowActiveTabBody;
@@ -6939,6 +6872,17 @@ end;
 procedure TMainForm.HandleStartCenterClick(Sender: TObject);
 begin
   ShowStartCenter(True);
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleApiExplorerClick(Sender: TObject);
+begin
+  OpenApiExplorer;
+end;
+
+procedure TMainForm.OpenApiExplorer;
+begin
+  ActivateTab(FEditorTabs.OpenText(ApiExplorerTabId, ApiExplorerTabTitle));
   RefreshCommandState;
 end;
 
@@ -8021,11 +7965,6 @@ begin
     FController.TemplateCatalog.PinnedId;
 end;
 
-function TMainForm.HelpRevisionKey: string;
-begin
-  Result := IntToStr(FController.HelpSessionCount);
-end;
-
 function TMainForm.ExplorerRevisionKey: string;
 var
   Listed: TTyApiNodes;
@@ -8033,12 +7972,6 @@ begin
   Listed := FController.ExplorerSearch('Wanted');
   Result := IntToStr(FController.ExplorerNodeCount) + '/' +
     IntToStr(Length(Listed));
-end;
-
-function TMainForm.FpdocRevisionKey: string;
-begin
-  Result := IntToStr(FController.FpdocDocumentCount) + '/' +
-    IntToStr(FController.FpdocBuildCount);
 end;
 
 procedure TMainForm.RefreshTemplate;
@@ -8052,23 +7985,6 @@ begin
     Exit;
   FTemplateKey := Key;
   FTemplateView.RenderCatalog(FController.TemplateCatalog);
-end;
-
-procedure TMainForm.RefreshHelp;
-var
-  Key: string;
-begin
-  if not Assigned(FHelpView) then
-    Exit;
-  Key := HelpRevisionKey;
-  if Key = FHelpKey then
-    Exit;
-  FHelpKey := Key;
-  if FController.HelpSessionCount = 0 then
-    FHelpView.RenderEmpty
-  else
-    FHelpView.RenderSession(
-      FController.HelpSession(FController.HelpSessionCount - 1));
 end;
 
 procedure TMainForm.RefreshExplorer;
@@ -8087,23 +8003,6 @@ begin
   for I := 0 to FController.ExplorerNodeCount - 1 do
     Listed[I] := FController.ExplorerNodeAt(I);
   FExplorerView.RenderNodes(Listed);
-end;
-
-procedure TMainForm.RefreshFpdoc;
-var
-  Key: string;
-begin
-  if not Assigned(FFpdocView) then
-    Exit;
-  Key := FpdocRevisionKey;
-  if Key = FFpdocKey then
-    Exit;
-  FFpdocKey := Key;
-  if FController.FpdocDocumentCount = 0 then
-    FFpdocView.RenderEmpty
-  else
-    FFpdocView.RenderDiagnostics(FController.FpdocDocument(
-      FController.FpdocDocumentCount - 1).Diagnose);
 end;
 
 procedure TMainForm.PushTerminalOutput(const AData: RawByteString);
@@ -12190,9 +12089,7 @@ begin
   RefreshSourceControl;
   RefreshMerge;
   RefreshTemplate;
-  RefreshHelp;
   RefreshExplorer;
-  RefreshFpdoc;
   NoteRenameAnswer;
   if FCompletionActivated then
     RunPendingCompletion

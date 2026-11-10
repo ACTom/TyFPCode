@@ -377,12 +377,8 @@ begin
     ChildNamed('DeployTargetButton')));
   AssertTrue('the template browser is a TyControls memo',
     ChildNamed('TemplateMemo') is TTyMemo);
-  AssertTrue('the help viewer is a TyControls memo',
-    ChildNamed('HelpMemo') is TTyMemo);
   AssertTrue('the API explorer is a TyControls memo',
     ChildNamed('ExplorerMemo') is TTyMemo);
-  AssertTrue('the FPDoc editor is a TyControls memo',
-    ChildNamed('FpdocMemo') is TTyMemo);
   AssertTrue('the second code view keeps its own name',
     Assigned(ChildNamed('SecondEditor')));
   AssertTrue('the third code view keeps its own name',
@@ -392,7 +388,7 @@ end;
 procedure TMainFormViewsTests.PollRefreshesCreationAndHelpWithoutStealingFocus;
 var
   ActiveBefore: TControl;
-  ExplorerText, FpdocText, HelpText, TemplateText: string;
+  ExplorerText, TemplateText: string;
 begin
   ActiveBefore := FForm.ActiveControl;
   FForm.Poll;
@@ -400,24 +396,14 @@ begin
   AssertTrue('the template memo lists the builtin catalog',
     (Pos(' available.', TemplateText) > 0) or
     (Pos('No template is registered.', TemplateText) > 0));
-  HelpText := (ChildNamed('HelpMemo') as TTyMemo).Lines.Text;
-  AssertTrue('the help memo explains its empty state',
-    Pos('No help session is open', HelpText) > 0);
   ExplorerText := (ChildNamed('ExplorerMemo') as TTyMemo).Lines.Text;
   AssertTrue('the explorer memo explains its empty state',
     Pos('No symbol graph is loaded', ExplorerText) > 0);
-  FpdocText := (ChildNamed('FpdocMemo') as TTyMemo).Lines.Text;
-  AssertTrue('the fpdoc memo explains its empty state',
-    Pos('No FPDoc document is open', FpdocText) > 0);
   FForm.Poll;
   AssertEquals('an idle poll rewrites no template row', TemplateText,
     (ChildNamed('TemplateMemo') as TTyMemo).Lines.Text);
-  AssertEquals('an idle poll rewrites no help row', HelpText,
-    (ChildNamed('HelpMemo') as TTyMemo).Lines.Text);
   AssertEquals('an idle poll rewrites no explorer row', ExplorerText,
     (ChildNamed('ExplorerMemo') as TTyMemo).Lines.Text);
-  AssertEquals('an idle poll rewrites no fpdoc row', FpdocText,
-    (ChildNamed('FpdocMemo') as TTyMemo).Lines.Text);
   AssertTrue('a creation refresh never steals editor focus',
     FForm.ActiveControl = ActiveBefore);
 end;
@@ -1685,11 +1671,8 @@ begin
     4: Result := 'SourceControlHost';
     5: Result := 'MergeHost';
     6: Result := 'DeployHost';
-    7: Result := 'TemplateHost';
-    8: Result := 'HelpHost';
-    9: Result := 'ExplorerHost';
   else
-    Result := 'FpdocHost';
+    Result := 'TemplateHost';
   end;
 end;
 
@@ -1702,11 +1685,8 @@ begin
     3: Result := LayoutPageTasks;
     4: Result := LayoutPageMerge;
     5: Result := LayoutPageDeploy;
-    6: Result := LayoutPageTemplate;
-    7: Result := LayoutPageHelp;
-    8: Result := LayoutPageExplorer;
   else
-    Result := LayoutPageFpdoc;
+    Result := LayoutPageTemplate;
   end;
 end;
 
@@ -1726,7 +1706,7 @@ var
   I: Integer;
 begin
   Result := 0;
-  for I := 0 to 10 do
+  for I := 0 to 7 do
     if Assigned(FForm.FindComponent(ShelfHostName(I))) then
       Inc(Result);
 end;
@@ -1736,7 +1716,7 @@ var
   I: Integer;
 begin
   Result := '';
-  for I := 0 to 10 do
+  for I := 0 to 7 do
     if Assigned(FForm.FindComponent(ShelfHostName(I))) then
       Exit(ShelfHostName(I));
 end;
@@ -1804,15 +1784,10 @@ begin
     ChildNamed('DeployTargetEdit').Parent = ChildNamed('DeployWin'));
   AssertTrue('the deploy button lives in the deploy window',
     ChildNamed('DeployTargetButton').Parent = ChildNamed('DeployWin'));
-  AssertNull('the help host is gone', FForm.FindComponent('HelpHost'));
-  AssertTrue('the help memo lives in the help window',
-    ChildNamed('HelpMemo').Parent = ChildNamed('HelpWin'));
   AssertNull('the explorer host is gone', FForm.FindComponent('ExplorerHost'));
-  AssertTrue('the explorer memo lives in the explorer window',
-    ChildNamed('ExplorerMemo').Parent = ChildNamed('ExplorerWin'));
-  AssertNull('the fpdoc host is gone', FForm.FindComponent('FpdocHost'));
-  AssertTrue('the fpdoc memo lives in the fpdoc window',
-    ChildNamed('FpdocMemo').Parent = ChildNamed('FpdocWin'));
+  AssertTrue('the explorer memo lives in the editor area, not the panel',
+    LivesInside(ChildNamed('ExplorerMemo'), ChildNamed('EditorHost')) and
+    not LivesInside(ChildNamed('ExplorerMemo'), ChildNamed('BottomBar')));
   AssertNull('the shelf button row is gone',
     FForm.FindComponent('ShelfBar'));
   AssertEquals('hidden shelf memos stay components', ExpectedMemoCount,
@@ -1833,7 +1808,7 @@ var
   I: Integer;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  for I := 0 to 9 do
+  for I := 0 to 6 do
   begin
     FForm.SelectBottomPageForTest(ShelfPageId(I));
     if I = 0 then
@@ -1892,30 +1867,6 @@ begin
       AssertTrue('selecting template selects the template window',
         BottomBar.ActiveWindow = (ChildNamed('TemplateWin') as TTyToolWindow));
     end
-    else if I = 7 then
-    begin
-      AssertNull('the help host is gone', FForm.FindComponent('HelpHost'));
-      AssertEquals('selecting help leaves no old host visible', 0,
-        VisibleShelfHostCount);
-      AssertTrue('selecting help selects the help window',
-        BottomBar.ActiveWindow = (ChildNamed('HelpWin') as TTyToolWindow));
-    end
-    else if I = 8 then
-    begin
-      AssertNull('the explorer host is gone', FForm.FindComponent('ExplorerHost'));
-      AssertEquals('selecting explorer leaves no old host visible', 0,
-        VisibleShelfHostCount);
-      AssertTrue('selecting explorer selects the explorer window',
-        BottomBar.ActiveWindow = (ChildNamed('ExplorerWin') as TTyToolWindow));
-    end
-    else if I = 9 then
-    begin
-      AssertNull('the fpdoc host is gone', FForm.FindComponent('FpdocHost'));
-      AssertEquals('selecting fpdoc leaves no old host visible', 0,
-        VisibleShelfHostCount);
-      AssertTrue('selecting fpdoc selects the fpdoc window',
-        BottomBar.ActiveWindow = (ChildNamed('FpdocWin') as TTyToolWindow));
-    end
     else
     begin
       AssertNull('the ' + ShelfHostName(I) + ' is gone',
@@ -1943,13 +1894,11 @@ begin
   FForm.StageShelfForTest(FForm.ShelfPageForTest, True);
   AssertEquals('collapsing the shelf hides every old host', 0,
     VisibleShelfHostCount);
-  for I := 0 to 10 do
+  for I := 0 to 7 do
     AssertNull('the ' + ShelfHostName(I) + ' is gone',
       FForm.FindComponent(ShelfHostName(I)));
   AssertTrue('a collapsed output memo stays addressable',
     ChildNamed('OutputMemo') is TTyMemo);
-  AssertTrue('a collapsed fpdoc memo stays addressable',
-    ChildNamed('FpdocMemo') is TTyMemo);
   AssertTrue('a collapsed problems tree stays addressable',
     ChildNamed('ProblemsTree') is TTyTreeView);
   AssertEquals('hidden shelf memos stay components', ExpectedMemoCount,

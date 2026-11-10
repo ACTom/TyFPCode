@@ -16,7 +16,7 @@
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="396"/>
-    <Files Count="55">
+    <Files Count="56">
       <Item1>
         <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
         <UnitName Value="tyfpcode.ui.apiexplorerview"/>
@@ -237,6 +237,10 @@
         <Filename Value="..\src\ui\tyfpcode.ui.tabbody.pas"/>
         <UnitName Value="tyfpcode.ui.tabbody"/>
       </Item55>
+      <Item56>
+        <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerframe.pas"/>
+        <UnitName Value="tyfpcode.ui.apiexplorerframe"/>
+      </Item56>
     </Files>
     <i18n>
       <EnableI18N Value="True"/>

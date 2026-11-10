@@ -31,8 +31,8 @@ begin
     Model.SelectPage(LayoutPageTerminal);
     AssertEquals('selecting terminal makes it active', LayoutPageTerminal,
       Model.ActivePage);
-    Model.SelectPage(LayoutPageFpdoc);
-    AssertEquals('selecting fpdoc replaces terminal', LayoutPageFpdoc,
+    Model.SelectPage(LayoutPageMerge);
+    AssertEquals('selecting merge replaces terminal', LayoutPageMerge,
       Model.ActivePage);
     AssertTrue('output is known', TTyLayoutModel.IsKnownPage(LayoutPageOutput));
     AssertTrue('terminal is known',
@@ -45,10 +45,12 @@ begin
       TTyLayoutModel.IsKnownPage(LayoutPageDeploy));
     AssertTrue('template is known',
       TTyLayoutModel.IsKnownPage(LayoutPageTemplate));
-    AssertTrue('help is known', TTyLayoutModel.IsKnownPage(LayoutPageHelp));
-    AssertTrue('explorer is known',
-      TTyLayoutModel.IsKnownPage(LayoutPageExplorer));
-    AssertTrue('fpdoc is known', TTyLayoutModel.IsKnownPage(LayoutPageFpdoc));
+    AssertFalse('help has no panel page',
+      TTyLayoutModel.IsKnownPage('help'));
+    AssertFalse('the explorer is a tab, not a panel page',
+      TTyLayoutModel.IsKnownPage('explorer'));
+    AssertFalse('fpdoc has no panel page',
+      TTyLayoutModel.IsKnownPage('fpdoc'));
   finally
     Model.Free;
   end;

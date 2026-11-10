@@ -53,12 +53,6 @@ type
     procedure MergeSelectionFollowsActivePage;
     procedure DeployControlsLiveInsideDeployWin;
     procedure DeploySelectionFollowsActivePage;
-    procedure HelpViewLivesInsideHelpWin;
-    procedure HelpSelectionFollowsActivePage;
-    procedure ExplorerViewLivesInsideExplorerWin;
-    procedure ExplorerSelectionFollowsActivePage;
-    procedure FpdocViewLivesInsideFpdocWin;
-    procedure FpdocSelectionFollowsActivePage;
     procedure ToolWindowLayoutPersistsAcrossRestart;
     procedure ToolWindowLayoutResetRestoresDefault;
     procedure ToolWindowIconsResolveInSharedManagerList;
@@ -604,96 +598,6 @@ begin
   AssertTrue('deploy selects deploy window', BottomBar.ActiveWindow = DeployWin);
 end;
 
-procedure TMainFormToolWindowTests.HelpViewLivesInsideHelpWin;
-var
-  HelpWin: TTyToolWindow;
-begin
-  HelpWin := ChildNamed('HelpWin') as TTyToolWindow;
-  AssertTrue('help memo lives inside help window', ChildNamed('HelpMemo').Parent = HelpWin);
-  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
-end;
-
-procedure TMainFormToolWindowTests.HelpSelectionFollowsActivePage;
-var
-  BottomBar: TTyToolWindowBar;
-  OutputWin: TTyToolWindow;
-  HelpWin: TTyToolWindow;
-  HelpMemo: TTyMemo;
-begin
-  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
-  HelpWin := ChildNamed('HelpWin') as TTyToolWindow;
-  HelpMemo := ChildNamed('HelpMemo') as TTyMemo;
-  BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('help memo stays in help window', HelpMemo.Parent = HelpWin);
-  FForm.StageShelfForTest(LayoutPageHelp, False);
-  AssertEquals('active page is help', LayoutPageHelp, FForm.ShelfPageForTest);
-  AssertTrue('help selects help window', BottomBar.ActiveWindow = HelpWin);
-end;
-
-procedure TMainFormToolWindowTests.ExplorerViewLivesInsideExplorerWin;
-var
-  ExplorerWin: TTyToolWindow;
-begin
-  ExplorerWin := ChildNamed('ExplorerWin') as TTyToolWindow;
-  AssertTrue('explorer memo lives inside explorer window', ChildNamed('ExplorerMemo').Parent = ExplorerWin);
-  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
-end;
-
-procedure TMainFormToolWindowTests.ExplorerSelectionFollowsActivePage;
-var
-  BottomBar: TTyToolWindowBar;
-  OutputWin: TTyToolWindow;
-  ExplorerWin: TTyToolWindow;
-  ExplorerMemo: TTyMemo;
-begin
-  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
-  ExplorerWin := ChildNamed('ExplorerWin') as TTyToolWindow;
-  ExplorerMemo := ChildNamed('ExplorerMemo') as TTyMemo;
-  BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('explorer memo stays in explorer window', ExplorerMemo.Parent = ExplorerWin);
-  FForm.StageShelfForTest(LayoutPageExplorer, False);
-  AssertEquals('active page is explorer', LayoutPageExplorer, FForm.ShelfPageForTest);
-  AssertTrue('explorer selects explorer window', BottomBar.ActiveWindow = ExplorerWin);
-end;
-
-procedure TMainFormToolWindowTests.FpdocViewLivesInsideFpdocWin;
-var
-  FpdocWin: TTyToolWindow;
-begin
-  FpdocWin := ChildNamed('FpdocWin') as TTyToolWindow;
-  AssertTrue('fpdoc memo lives inside fpdoc window', ChildNamed('FpdocMemo').Parent = FpdocWin);
-  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
-end;
-
-procedure TMainFormToolWindowTests.FpdocSelectionFollowsActivePage;
-var
-  BottomBar: TTyToolWindowBar;
-  OutputWin: TTyToolWindow;
-  FpdocWin: TTyToolWindow;
-  FpdocMemo: TTyMemo;
-begin
-  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
-  FpdocWin := ChildNamed('FpdocWin') as TTyToolWindow;
-  FpdocMemo := ChildNamed('FpdocMemo') as TTyMemo;
-  BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('fpdoc memo stays in fpdoc window', FpdocMemo.Parent = FpdocWin);
-  FForm.StageShelfForTest(LayoutPageFpdoc, False);
-  AssertEquals('active page is fpdoc', LayoutPageFpdoc, FForm.ShelfPageForTest);
-  AssertTrue('fpdoc selects fpdoc window', BottomBar.ActiveWindow = FpdocWin);
-end;
-
 procedure TMainFormToolWindowTests.ToolWindowLayoutPersistsAcrossRestart;
 var
   Saved: string;
@@ -767,11 +671,10 @@ end;
 
 procedure TMainFormToolWindowTests.ToolWindowIconsResolveInSharedManagerList;
 const
-  WindowNames: array[0..13] of string = (
+  WindowNames: array[0..10] of string = (
     'ProjectWin', 'OutlineWin', 'SearchWin', 'OutputWin',
     'ProblemsWin', 'TerminalWin', 'TasksWin', 'TemplateWin',
-    'SourceControlWin', 'MergeWin', 'DeployWin', 'HelpWin',
-    'ExplorerWin', 'FpdocWin');
+    'SourceControlWin', 'MergeWin', 'DeployWin');
 var
   Bar: TTyToolWindowBar;
   Win: TTyToolWindow;
