@@ -41,6 +41,7 @@ type
     BackButton: TTyButton;
     PagesPanel: TTyPanel;
     TemplatePage: TTyPanel;
+    TemplateMessageLabel: TTyLabel;
     TemplateGroups: TTyListGroupPanel;
     DetailsPage: TTyPanel;
     DescriptionLabel: TTyLabel;
@@ -81,6 +82,7 @@ type
       AItemIndex: Integer);
     procedure HandleNextClick(Sender: TObject);
     procedure LoadTemplates;
+    procedure ShowChoice(const ATemplateId: string);
     procedure ShowStep(AStep: Integer);
     procedure UpdateButtons;
   public
@@ -164,6 +166,7 @@ begin
   DetailsMessageLabel.Caption := '';
   PreviewStatusLabel.Caption := '';
   DescriptionLabel.Caption := '';
+  TemplateMessageLabel.Caption := '';
   LoadTemplates;
   ShowStep(NewItemStepTemplate);
 end;
@@ -209,6 +212,7 @@ begin
     FChosenId := ATemplateId
   else
     FChosenId := '';
+  ShowChoice(ATemplateId);
   FChoosing := True;
   try
     for Group := 0 to High(FGroups) do
@@ -238,7 +242,20 @@ begin
     FChosenId := FGroups[AGroupIndex].Templates[AItemIndex].TemplateId
   else
     FChosenId := '';
+  ShowChoice(FGroups[AGroupIndex].Templates[AItemIndex].TemplateId);
   UpdateButtons;
+end;
+
+procedure TTyNewItemFlowFrame.ShowChoice(const ATemplateId: string);
+var
+  Manifest: TTyTemplateManifest;
+begin
+  TemplateMessageLabel.Caption := '';
+  if not Assigned(FController) then
+    Exit;
+  Manifest := FController.TemplateCatalog.FindById(ATemplateId);
+  if (Manifest <> nil) and not Manifest.IsAvailable then
+    TemplateMessageLabel.Caption := Manifest.UnavailableReason;
 end;
 
 procedure TTyNewItemFlowFrame.ClearInputs;

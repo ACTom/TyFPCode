@@ -110,6 +110,7 @@ type
     procedure ATemplateRowChoosesItsTemplateInTheOpenFlow;
     procedure AParameterNameThatIsNotAnIdentifierGetsItsOwnEdit;
     procedure ParametersDifferingOnlyInCaseGetTheirOwnEdits;
+    procedure AnUnavailableTemplateShowsItsReason;
     procedure ExportPreviewsThenWrites;
     procedure ExportWithoutAProjectWritesNothing;
     procedure AFlowTabWithoutABodyIsRefused;
@@ -1192,6 +1193,28 @@ begin
     Frame.InputEdit('Name').Text);
   AssertEquals('the second keeps its default', 'lower',
     Frame.InputEdit('name').Text);
+end;
+
+procedure TMainFormFlowTabsTests.AnUnavailableTemplateShowsItsReason;
+var
+  Frame: TTyNewItemFlowFrame;
+  Manifest: TTyTemplateManifest;
+begin
+  Manifest := TTyTemplateManifest.Create('test.missing', 'Needs A Host',
+    TemplateSourceBuiltin, '1.0.0', takItem);
+  Manifest.SetUnavailableReason('the Designer Host is missing');
+  FForm.Controller.TemplateCatalog.Register(Manifest);
+  ChooseFromMenu('&File', 'New Item...');
+  Frame := NewItemFrame;
+  ChooseTemplate('Needs A Host (unavailable)');
+  AssertFalse('Next stays disabled', Frame.NextButton.Enabled);
+  AssertTrue('the reason is shown: ' + Frame.TemplateMessageLabel.Caption,
+    Pos('the Designer Host is missing',
+      Frame.TemplateMessageLabel.Caption) > 0);
+  ChooseTemplate('Console Project');
+  AssertEquals('a usable choice clears it', '',
+    Frame.TemplateMessageLabel.Caption);
+  AssertTrue('and enables Next', Frame.NextButton.Enabled);
 end;
 
 procedure TMainFormFlowTabsTests.OpenExportProject;

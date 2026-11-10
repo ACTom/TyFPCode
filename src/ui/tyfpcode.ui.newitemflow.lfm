@@ -79,9 +79,17 @@ object TyNewItemFlowFrame: TTyNewItemFlowFrame
       Caption = ''
       StyleClass = 'plain'
       TabOrder = 0
+      object TemplateMessageLabel: TTyLabel
+        Left = 0
+        Height = 24
+        Top = 272
+        Width = 608
+        Align = alBottom
+        Caption = ''
+      end
       object TemplateGroups: TTyListGroupPanel
         Left = 0
-        Height = 296
+        Height = 272
         Top = 0
         Width = 608
         Align = alClient
