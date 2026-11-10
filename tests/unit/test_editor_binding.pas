@@ -17,10 +17,12 @@ type
     FOnChange: TNotifyEvent;
     FCaretColumn: Integer;
     FCaretLine: Integer;
+    FSetTextCount: Integer;
   public
     function GetText: UnicodeString;
     function GetSelectedText: UnicodeString;
     procedure SetText(const AText: UnicodeString);
+    procedure ReplaceTextKeepingView(const AText: UnicodeString);
     procedure SetSelectedText(const AText: UnicodeString);
     procedure SetReadOnly(AReadOnly: Boolean);
     procedure SetOnChange(AOnChange: TNotifyEvent);
@@ -30,6 +32,7 @@ type
     property ReadOnly: Boolean read FReadOnly;
     property CaretColumn: Integer read FCaretColumn;
     property CaretLine: Integer read FCaretLine;
+    property SetTextCount: Integer read FSetTextCount;
   end;
 
   TEditorBindingTests = class(TTestCase)
@@ -52,6 +55,9 @@ type
     procedure UnbindPreventsSurfaceChangesFromReachingOldDocument;
     procedure UndoAdvancesTheVersionSoTheMirrorIsResent;
     procedure SelectedTextReadsThroughTheSurface;
+    procedure BindingAnotherDocumentWithTheSameTextResetsTheSurface;
+    procedure RebindingTheSameDocumentAfterTypingKeepsTheSurface;
+    procedure ACrLfDocumentIsRecognisedAgainstTheSurfacesLfText;
   end;
 
 implementation
@@ -75,9 +81,15 @@ procedure TFakeTextSurface.SetText(const AText: UnicodeString);
 begin
   if FReadOnly then
     Exit;
+  Inc(FSetTextCount);
   FText := AText;
   if Assigned(FOnChange) then
     FOnChange(Self);
+end;
+
+procedure TFakeTextSurface.ReplaceTextKeepingView(const AText: UnicodeString);
+begin
+  SetText(AText);
 end;
 
 procedure TFakeTextSurface.SetReadOnly(AReadOnly: Boolean);
@@ -273,6 +285,60 @@ begin
     AssertTrue('the mirror sees stale text at the old version',
       Document.Text = UnicodeString('old'));
   finally
+    Document.Free;
+  end;
+end;
+
+procedure TEditorBindingTests.BindingAnotherDocumentWithTheSameTextResetsTheSurface;
+var
+  First, Second: TTyDocument;
+begin
+  First := LoadDocument('one.txt', UTF8String('same'));
+  Second := LoadDocument('two.txt', UTF8String('same'));
+  try
+    FView.BindDocument(First);
+    FView.BindDocument(Second);
+    AssertEquals('each document loads its own text, so undo and caret reset',
+      2, FSurface.SetTextCount);
+  finally
+    FView.Unbind;
+    First.Free;
+    Second.Free;
+  end;
+end;
+
+procedure TEditorBindingTests.RebindingTheSameDocumentAfterTypingKeepsTheSurface;
+var
+  Document: TTyDocument;
+begin
+  Document := LoadDocument('typing.txt', UTF8String('old'));
+  try
+    FView.BindDocument(Document);
+    FSurface.SimulateUserEdit(UnicodeString('olde'));
+    FView.BindDocument(Document);
+    AssertEquals('the surface already holds the text, so the caret survives',
+      1, FSurface.SetTextCount);
+    Document.ReplaceText(UnicodeString('other'));
+    FView.BindDocument(Document);
+    AssertEquals('changed text is still pushed', 2, FSurface.SetTextCount);
+  finally
+    FView.Unbind;
+    Document.Free;
+  end;
+end;
+
+procedure TEditorBindingTests.ACrLfDocumentIsRecognisedAgainstTheSurfacesLfText;
+var
+  Document: TTyDocument;
+begin
+  Document := LoadDocument('crlf.txt', UTF8String('a'#13#10'b'));
+  try
+    FView.BindDocument(Document);
+    FSurface.SimulateUserEdit(UnicodeString('a'#10'bc'));
+    FView.BindDocument(Document);
+    AssertEquals('only the first bind loads text', 1, FSurface.SetTextCount);
+  finally
+    FView.Unbind;
     Document.Free;
   end;
 end;

@@ -1,0 +1,17 @@
+object TyRefactorPreviewFrame: TTyRefactorPreviewFrame
+  Left = 0
+  Height = 200
+  Top = 0
+  Width = 480
+  ClientHeight = 200
+  ClientWidth = 480
+  TabOrder = 0
+  object RefactorPreviewTree: TTyTreeView
+    Left = 0
+    Height = 200
+    Top = 0
+    Width = 480
+    Align = alClient
+    TabOrder = 0
+  end
+end

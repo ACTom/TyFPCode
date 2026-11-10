@@ -1,0 +1,30 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: tyfpcode.ui.quickpickframe.quickpickbuildcontexthint
+msgid "Select a project, build mode or target"
+msgstr ""
+
+#: tyfpcode.ui.quickpickframe.quickpickcommandshint
+msgid "Search commands, files and symbols"
+msgstr ""
+
+#: tyfpcode.ui.quickpickframe.quickpickkeybindingshint
+msgid "Search keybindings"
+msgstr ""
+
+#: tyfpcode.ui.quickpickframe.quickpicklaunchhint
+msgid "Select the startup project or a launch profile"
+msgstr ""
+
+#: tyfpcode.ui.quickpickframe.quickpickoperationshint
+msgid "Select a running operation to cancel it"
+msgstr ""
+
+#: tyfpcode.ui.quickpickframe.quickpickquickopenhint
+msgid "Search files by name"
+msgstr ""
+
+#: tyfpcode.ui.quickpickframe.quickpicktoolchainhint
+msgid "Select a toolchain"
+msgstr ""

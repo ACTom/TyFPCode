@@ -6,8 +6,8 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.app.controller, tyfpcode.app.startcenter,
-  tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
+  tyfpcode.app.controller, tyfpcode.app.externalchange,
+  tyfpcode.app.startcenter, tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
   tyfpcode.core.buildcontext,
   tyfpcode.core.document, tyfpcode.core.process, tyfpcode.core.toolchain,
   tyfpcode.core.launchprofile, tyfpcode.core.workspacegraph,
@@ -334,6 +334,9 @@ type
     procedure StatusSaysCheckingUntilDiscoveryFinishes;
     procedure TheToolchainItemSaysCheckingUntilDiscoveryFinishes;
     procedure ADefinitionJumpOpensForNavigation;
+    procedure ACompletionForAnOlderVersionIsDropped;
+    procedure ACompletionFromAnotherLineIsDropped;
+    procedure ACompletionForTheCurrentTextIsKept;
     procedure AnOpenFromTheDialogAfterAJumpIsTheUsers;
     procedure ClosingAProjectRemovesItFromTheStatus;
     procedure StatusNamesTheDefaultModeNotTheFirstOne;
@@ -408,6 +411,8 @@ type
     procedure SearchWorkspaceFindsAcrossProjectAndPackage;
     procedure RenameResponseBuildsAPreviewThatCommits;
     procedure RenameCancelClearsThePreview;
+    procedure AnAnswerAfterCancelIsDropped;
+    procedure ACommitAgainstAnEditedDocumentRefusesWithItsReason;
     procedure PollStaysInsideTheTickBudget;
     procedure TerminalOpenRoutesWorkingDirectoryScrollbackAndRunning;
     procedure TerminalStopCoversOpenSessionThroughEscalation;
@@ -659,9 +664,49 @@ type
     procedure RefreshActiveEditorPushesDocumentText;
     procedure SaveAfterFirstEditorTypingKeepsHistoryAndClearsModified;
     procedure DirtyExternalChangeRoutesToReconcilerWithoutPrompt;
+    procedure ACleanDocumentChangedOnDiskIsChanged;
+    procedure NonOverlappingEditsAreMergeable;
+    procedure OverlappingEditsConflictAtTheirLine;
+    procedure ADeletedFileIsDeleted;
+    procedure KeepHidesTheChangeUntilTheFileChangesAgain;
+    procedure MergeAppliesBothSidesAndSaves;
+    procedure AnUnchangedStampIsNotAChange;
+    procedure KeepMineLetsTheNextSaveOverwrite;
+    procedure ASaveWithoutKeepMineStillRefuses;
+    procedure ReloadLoadsTheDiskTextIntoACleanDocument;
+    procedure DiscardAndReloadDropsMyEdits;
+    procedure TheDiskIsReadOnlyWhenTheStampChanges;
+    procedure AMergeOverAConflictIsRefusedWithItsLine;
+    procedure AReopenedDocumentDoesNotInheritAStaleChange;
+    procedure KeepOnOneFileSurvivesVisitingAnother;
+    procedure AKeepOnAnotherFileLeavesMineAlone;
+    procedure KeepMineOnADeletedCleanFileWritesItBack;
+    procedure KeepMineOnADeletedEditedFileWritesItBack;
+    procedure ARecreatedFileMovesTheChangeOffDeleted;
+    procedure ExternalChangeRefusalsSayWhy;
+    procedure AMergeSavedUnderAnUnchangedStampLeavesNothingToAsk;
+    procedure AProductSaveUnderAnUnchangedStampIsNotAChange;
   end;
 
 implementation
+
+function SetFileTime(AHandle: THandle; ACreated, AAccessed,
+  AWritten: PInt64): LongBool; stdcall; external 'kernel32' name 'SetFileTime';
+
+procedure RestoreWriteTime(const APath: string; AWritten: Int64);
+var
+  Handle: THandle;
+begin
+  Handle := FileOpen(APath, fmOpenReadWrite or fmShareDenyNone);
+  if Handle = THandle(-1) then
+    raise Exception.Create('cannot open to restore the write time: ' + APath);
+  try
+    if not SetFileTime(Handle, nil, nil, @AWritten) then
+      raise Exception.Create('cannot restore the write time: ' + APath);
+  finally
+    FileClose(Handle);
+  end;
+end;
 
 type
   ETyFakeProcessError = class(Exception);
@@ -3493,6 +3538,55 @@ begin
     FController.StatusItemText(siBuildContext));
 end;
 
+procedure TControllerTests.ACompletionForTheCurrentTextIsKept;
+var
+  Path: string;
+  Response: TTyLangResponse;
+begin
+  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(Path));
+  FController.RequestCompletion(2, 1, 'e');
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('end', '', '', 0, 0, 0);
+  FController.HandleLanguageResponse(nil, lrkCompletion, Response);
+  AssertTrue('the answer is pending', FController.CompletionPending);
+  AssertEquals('and whole', 1, Length(FController.TakeCompletion));
+end;
+
+procedure TControllerTests.ACompletionForAnOlderVersionIsDropped;
+var
+  Path: string;
+  Response: TTyLangResponse;
+begin
+  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(Path));
+  FController.RequestCompletion(2, 1, 'e');
+  FController.Document.ReplaceText(UnicodeString('unit here;'#10'end;'#10));
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('end', '', '', 0, 0, 0);
+  FController.HandleLanguageResponse(nil, lrkCompletion, Response);
+  AssertFalse('the edit made the answer stale', FController.CompletionPending);
+  AssertEquals('so nothing is taken', 0, Length(FController.TakeCompletion));
+end;
+
+procedure TControllerTests.ACompletionFromAnotherLineIsDropped;
+var
+  Path: string;
+  Response: TTyLangResponse;
+begin
+  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(Path));
+  FController.RequestCompletion(2, 1, 'e');
+  FController.NoteCaretLine(1);
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('end', '', '', 0, 0, 0);
+  FController.HandleLanguageResponse(nil, lrkCompletion, Response);
+  AssertFalse('the caret left the line', FController.CompletionPending);
+end;
+
 procedure TControllerTests.ADefinitionJumpOpensForNavigation;
 var
   Here, There: string;
@@ -4206,6 +4300,57 @@ begin
   AssertFalse('the preview clears on cancel',
     FController.PendingRenameValid);
   AssertEquals('the file is untouched by a cancelled preview',
+    'const OldName = 1;'#10, ReadSource('renametarget.pas'));
+end;
+
+procedure TControllerTests.AnAnswerAfterCancelIsDropped;
+var
+  Revision: QWord;
+  TargetPath: string;
+begin
+  TargetPath := WriteSource('renametarget.pas', 'const OldName = 1;'#10);
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the target must open', FController.OpenFile(TargetPath));
+  FController.Poll;
+  AssertTrue('the rename request reaches the worker',
+    FController.RequestRename(1, 7, UnicodeString('NewName')));
+  AssertTrue('the request waits for its answer',
+    FController.RenameRequestPending);
+  Revision := FController.PendingRenameRevision;
+  FController.CancelRename;
+  AssertFalse('cancel ends the wait', FController.RenameRequestPending);
+  AssertFalse('an answer to a cancelled request builds no preview',
+    DriveRenameAnswer(TargetPath));
+  AssertEquals('so nothing is shown', Revision,
+    FController.PendingRenameRevision);
+  AssertEquals('and no reason either', '', FController.PendingRenameReason);
+  AssertEquals('and nothing is applied',
+    UnicodeString('const OldName = 1;'#10), FController.Document.Text);
+end;
+
+procedure TControllerTests.ACommitAgainstAnEditedDocumentRefusesWithItsReason;
+var
+  Reason: string;
+  TargetPath: string;
+begin
+  TargetPath := WriteSource('renametarget.pas', 'const OldName = 1;'#10);
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the target must open', FController.OpenFile(TargetPath));
+  FController.Poll;
+  AssertTrue('the rename request reaches the worker',
+    FController.RequestRename(1, 7, UnicodeString('NewName')));
+  AssertTrue('the worker answer builds a preview',
+    DriveRenameAnswer(TargetPath));
+  FEditorSurface.SimulateUserEdit(UnicodeString('const OldName = 2;'#10));
+  AssertFalse('a commit after the document changed refuses',
+    FController.CommitRename(Reason));
+  AssertEquals('with the reason the edit gives',
+    'The file changed since the edit was computed: ' + TargetPath, Reason);
+  AssertEquals('and nothing is applied',
+    UnicodeString('const OldName = 2;'#10), FController.Document.Text);
+  AssertEquals('the file on disk is untouched',
     'const OldName = 1;'#10, ReadSource('renametarget.pas'));
 end;
 
@@ -11522,6 +11667,436 @@ begin
     ReadTestFile(SourcePath('merge.txt')) = RawByteString(ExpectedText));
   AssertEquals('reconciliation asks no destructive prompt', PromptsBefore,
     FDialogs.UnsavedPrompts);
+end;
+
+procedure TControllerTests.ACleanDocumentChangedOnDiskIsChanged;
+var
+  Change: TTyExternalChange;
+begin
+  WriteSource('notes.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('notes.txt')));
+  AssertEquals('an untouched file is no change', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+  WriteSource('notes.txt', 'pulled bytes');
+  Change := FController.ActiveExternalChange;
+  AssertEquals('a clean document whose bytes differ is changed',
+    Ord(eckChanged), Ord(Change.Kind));
+  AssertEquals('the change names its file', SourcePath('notes.txt'),
+    Change.Path);
+  AssertEquals('only a conflict has a line', 0, Change.ConflictLine);
+end;
+
+procedure TControllerTests.NonOverlappingEditsAreMergeable;
+begin
+  WriteSource('merge.txt', 'one'#10'two'#10'three'#10'four'#10'five'#10);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('merge.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
+  WriteSource('merge.txt', 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
+  AssertEquals('edits on different lines can merge', Ord(eckMergeable),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.OverlappingEditsConflictAtTheirLine;
+var
+  Change: TTyExternalChange;
+begin
+  WriteSource('clash.txt', 'one'#10'two'#10'three'#10);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('clash.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10));
+  WriteSource('clash.txt', 'one'#10'DEUX!'#10'three'#10);
+  Change := FController.ActiveExternalChange;
+  AssertEquals('edits on one line conflict', Ord(eckConflict),
+    Ord(Change.Kind));
+  AssertEquals('the conflict names the first clashing line', 2,
+    Change.ConflictLine);
+end;
+
+procedure TControllerTests.ADeletedFileIsDeleted;
+begin
+  WriteSource('gone.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('gone.txt')));
+  AssertTrue('the file is removed', DeleteFile(SourcePath('gone.txt')));
+  AssertEquals('a clean document whose file is gone is deleted',
+    Ord(eckDeleted), Ord(FController.ActiveExternalChange.Kind));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('edited'));
+  AssertEquals('an edited document whose file is gone is deleted too',
+    Ord(eckDeleted), Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.KeepHidesTheChangeUntilTheFileChangesAgain;
+begin
+  WriteSource('keep.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('keep.txt')));
+  WriteSource('keep.txt', 'first change');
+  AssertEquals('the change shows', Ord(eckChanged),
+    Ord(FController.ActiveExternalChange.Kind));
+  FController.KeepActiveDocument;
+  AssertEquals('keeping hides it', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+  AssertEquals('it stays hidden on the next look', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+  WriteSource('keep.txt', 'a second and longer change');
+  AssertEquals('another write shows it again', Ord(eckChanged),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.MergeAppliesBothSidesAndSaves;
+var
+  ErrorText: string;
+begin
+  WriteSource('merge.txt', 'one'#10'two'#10'three'#10'four'#10'five'#10);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('merge.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
+  WriteSource('merge.txt', 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
+  AssertEquals('the edits merge', Ord(eckMergeable),
+    Ord(FController.ActiveExternalChange.Kind));
+  AssertTrue('the merge is accepted',
+    FController.MergeActiveExternalChange(ErrorText));
+  AssertEquals('there is no error', '', ErrorText);
+  AssertTrue('both sides are in the text',
+    FController.Document.Text =
+      UnicodeString('one'#10'TWO'#10'three'#10'FOUR'#10'five'#10));
+  AssertFalse('the merge saved', FController.Document.Modified);
+  AssertTrue('both sides are on disk',
+    ReadTestFile(SourcePath('merge.txt')) =
+      'one'#10'TWO'#10'three'#10'FOUR'#10'five'#10);
+  AssertEquals('nothing is left to ask', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.AnUnchangedStampIsNotAChange;
+var
+  Old, Fresh: TTyDiskStamp;
+begin
+  Old.Exists := True;
+  Old.Size := 10;
+  Old.Modified := 1000;
+  Fresh := Old;
+  AssertFalse('the same stamp is no change', DiskStampChanged(Old, Fresh));
+  Fresh.Size := 11;
+  AssertTrue('another size is a change', DiskStampChanged(Old, Fresh));
+  Fresh := Old;
+  Fresh.Modified := 1001;
+  AssertTrue('another time is a change', DiskStampChanged(Old, Fresh));
+  Fresh := Old;
+  Fresh.Exists := False;
+  AssertTrue('a vanished file is a change', DiskStampChanged(Old, Fresh));
+  AssertFalse('two missing files are the same',
+    DiskStampChanged(Fresh, Fresh));
+end;
+
+procedure TControllerTests.KeepMineLetsTheNextSaveOverwrite;
+begin
+  WriteSource('mine.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('mine.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('my edit'));
+  WriteSource('mine.txt', 'their longer edit');
+  AssertEquals('the change shows', Ord(eckConflict),
+    Ord(FController.ActiveExternalChange.Kind));
+  FController.KeepActiveDocument;
+  AssertTrue('the save goes through', FController.Save);
+  AssertTrue('my text is on disk',
+    ReadTestFile(SourcePath('mine.txt')) = 'my edit');
+  AssertEquals('nothing is left to ask', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.ASaveWithoutKeepMineStillRefuses;
+begin
+  WriteSource('mine.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('mine.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('my edit'));
+  WriteSource('mine.txt', 'their longer edit');
+  AssertFalse('the save is refused', FController.Save);
+  AssertTrue('their text is still on disk',
+    ReadTestFile(SourcePath('mine.txt')) = 'their longer edit');
+  FController.KeepActiveDocument;
+  WriteSource('mine.txt', 'and an even longer edit of theirs');
+  AssertFalse('a file that changed again refuses the save', FController.Save);
+end;
+
+procedure TControllerTests.ReloadLoadsTheDiskTextIntoACleanDocument;
+var
+  ErrorText: string;
+begin
+  WriteSource('notes.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('notes.txt')));
+  WriteSource('notes.txt', 'pulled bytes');
+  AssertTrue('the reload works',
+    FController.ReloadActiveDocument(ErrorText));
+  AssertEquals('there is no error', '', ErrorText);
+  AssertEquals('the disk text is loaded', 'pulled bytes',
+    string(FController.Document.Text));
+  AssertFalse('the document is clean', FController.Document.Modified);
+  AssertEquals('nothing is left to ask', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.DiscardAndReloadDropsMyEdits;
+var
+  ErrorText: string;
+begin
+  WriteSource('notes.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('notes.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('my edit'));
+  WriteSource('notes.txt', 'pulled bytes');
+  AssertTrue('the reload works',
+    FController.ReloadActiveDocument(ErrorText));
+  AssertEquals('the disk text replaces my edit', 'pulled bytes',
+    string(FController.Document.Text));
+  AssertFalse('the document is clean', FController.Document.Modified);
+  AssertEquals('the undo history starts again', 1,
+    FController.ActiveUndoHistoryCount);
+  AssertEquals('nothing is left to ask', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.TheDiskIsReadOnlyWhenTheStampChanges;
+var
+  Reads: Integer;
+begin
+  WriteSource('notes.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('notes.txt')));
+  FController.ActiveExternalChange;
+  Reads := FController.ExternalChangeReadCountForTest;
+  FController.ActiveExternalChange;
+  FController.ActiveExternalChange;
+  AssertEquals('an idle file is not read again', Reads,
+    FController.ExternalChangeReadCountForTest);
+  WriteSource('notes.txt', 'pulled bytes');
+  FController.ActiveExternalChange;
+  AssertEquals('a changed stamp reads the file once', Reads + 1,
+    FController.ExternalChangeReadCountForTest);
+  FController.ActiveExternalChange;
+  AssertEquals('and not again', Reads + 1,
+    FController.ExternalChangeReadCountForTest);
+end;
+
+procedure TControllerTests.AMergeOverAConflictIsRefusedWithItsLine;
+var
+  ErrorText: string;
+begin
+  WriteSource('clash.txt', 'one'#10'two'#10'three'#10);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('clash.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10));
+  WriteSource('clash.txt', 'one'#10'DEUX!'#10'three'#10);
+  AssertFalse('a conflict does not merge',
+    FController.MergeActiveExternalChange(ErrorText));
+  AssertTrue('the refusal names the line', Pos('line 2', ErrorText) > 0);
+  AssertTrue('their text is still on disk',
+    ReadTestFile(SourcePath('clash.txt')) = 'one'#10'DEUX!'#10'three'#10);
+end;
+
+procedure TControllerTests.AReopenedDocumentDoesNotInheritAStaleChange;
+begin
+  WriteSource('notes.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('notes.txt')));
+  WriteSource('notes.txt', 'pulled bytes');
+  AssertEquals('the change shows', Ord(eckChanged),
+    Ord(FController.ActiveExternalChange.Kind));
+  AssertTrue('the document closes', FController.CloseDocument(0));
+  AssertTrue('the file opens again',
+    FController.OpenFile(SourcePath('notes.txt')));
+  AssertEquals('a freshly loaded document has no change', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.KeepOnOneFileSurvivesVisitingAnother;
+begin
+  WriteSource('a.txt', 'baseline a');
+  WriteSource('b.txt', 'baseline b');
+  AssertTrue('a opens', FController.OpenFile(SourcePath('a.txt')));
+  WriteSource('a.txt', 'a changed on disk');
+  AssertEquals('a shows its change', Ord(eckChanged),
+    Ord(FController.ActiveExternalChange.Kind));
+  FController.KeepActiveDocument;
+  AssertTrue('b opens', FController.OpenFile(SourcePath('b.txt')));
+  WriteSource('b.txt', 'b changed on disk');
+  AssertEquals('b shows its change', Ord(eckChanged),
+    Ord(FController.ActiveExternalChange.Kind));
+  AssertTrue('a is active again', FController.ActivateDocument(
+    FController.Documents.IndexOfPath(SourcePath('a.txt'))));
+  AssertEquals('a stays kept', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+  WriteSource('a.txt', 'a changed on disk once more');
+  AssertEquals('a changing again shows it', Ord(eckChanged),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.AKeepOnAnotherFileLeavesMineAlone;
+begin
+  WriteSource('a.txt', 'baseline a');
+  WriteSource('b.txt', 'baseline b');
+  AssertTrue('a opens', FController.OpenFile(SourcePath('a.txt')));
+  WriteSource('a.txt', 'a changed on disk');
+  FController.ActiveExternalChange;
+  FController.KeepActiveDocument;
+  AssertTrue('b opens', FController.OpenFile(SourcePath('b.txt')));
+  WriteSource('b.txt', 'b changed on disk');
+  FController.ActiveExternalChange;
+  FController.KeepActiveDocument;
+  AssertEquals('b is kept', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+  AssertTrue('a is active again', FController.ActivateDocument(
+    FController.Documents.IndexOfPath(SourcePath('a.txt'))));
+  AssertEquals('a is still kept', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+  AssertTrue('b is active again', FController.ActivateDocument(
+    FController.Documents.IndexOfPath(SourcePath('b.txt'))));
+  AssertEquals('and so is b', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.KeepMineOnADeletedCleanFileWritesItBack;
+begin
+  WriteSource('gone.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('gone.txt')));
+  AssertTrue('the file is removed', DeleteFile(SourcePath('gone.txt')));
+  AssertEquals('it is deleted', Ord(eckDeleted),
+    Ord(FController.ActiveExternalChange.Kind));
+  FController.KeepActiveDocument;
+  AssertTrue('a save is offered', FController.CanSave);
+  AssertTrue('the save goes through', FController.Save);
+  AssertTrue('the file is back',
+    FileExists(SourcePath('gone.txt')));
+  AssertTrue('with the buffer text',
+    ReadTestFile(SourcePath('gone.txt')) = 'baseline');
+  AssertEquals('nothing is left to ask', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.KeepMineOnADeletedEditedFileWritesItBack;
+begin
+  WriteSource('gone.txt', 'baseline');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('gone.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('my edit'));
+  AssertTrue('the file is removed', DeleteFile(SourcePath('gone.txt')));
+  AssertEquals('it is deleted', Ord(eckDeleted),
+    Ord(FController.ActiveExternalChange.Kind));
+  FController.KeepActiveDocument;
+  AssertTrue('the save goes through', FController.Save);
+  AssertTrue('the file is back with my text',
+    ReadTestFile(SourcePath('gone.txt')) = 'my edit');
+  AssertEquals('nothing is left to ask', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.ARecreatedFileMovesTheChangeOffDeleted;
+begin
+  WriteSource('clean.txt', 'one'#10'two'#10);
+  WriteSource('edited.txt', 'one'#10'two'#10);
+  AssertTrue('clean opens', FController.OpenFile(SourcePath('clean.txt')));
+  AssertTrue('the file is removed', DeleteFile(SourcePath('clean.txt')));
+  AssertEquals('clean is deleted', Ord(eckDeleted),
+    Ord(FController.ActiveExternalChange.Kind));
+  WriteSource('clean.txt', 'one'#10'two'#10'three'#10);
+  AssertEquals('clean is changed once the file is back', Ord(eckChanged),
+    Ord(FController.ActiveExternalChange.Kind));
+  AssertTrue('edited opens', FController.OpenFile(SourcePath('edited.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('ONE'#10'two'#10));
+  AssertTrue('the file is removed', DeleteFile(SourcePath('edited.txt')));
+  AssertEquals('edited is deleted', Ord(eckDeleted),
+    Ord(FController.ActiveExternalChange.Kind));
+  WriteSource('edited.txt', 'one'#10'two'#10'three'#10);
+  AssertEquals('edited is mergeable once the file is back',
+    Ord(eckMergeable), Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.ExternalChangeRefusalsSayWhy;
+var
+  ErrorText, Path: string;
+begin
+  AssertFalse('a reload needs a document',
+    FController.ReloadActiveDocument(ErrorText));
+  AssertEquals('and says so', 'Open a file before reloading or merging it.',
+    ErrorText);
+  AssertFalse('a merge needs a document',
+    FController.MergeActiveExternalChange(ErrorText));
+  AssertEquals('and says so', 'Open a file before reloading or merging it.',
+    ErrorText);
+  Path := WriteSource('clash.txt', 'one'#10'two'#10'three'#10);
+  AssertTrue('the file opens', FController.OpenFile(Path));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10));
+  WriteSource('clash.txt', 'one'#10'DEUX!'#10'three'#10);
+  AssertFalse('a conflict does not merge',
+    FController.MergeActiveExternalChange(ErrorText));
+  AssertEquals('and names its line',
+    'Your edits overlap the changes on disk, so they cannot be merged: ' +
+    'line 2', ErrorText);
+  WriteSource('clash.txt', 'one'#10'two'#10'THREE'#10);
+  AssertEquals('the file can be held read-only', 0,
+    FileSetAttr(Path, faReadOnly));
+  try
+    AssertFalse('a merge that cannot be saved is refused',
+      FController.MergeActiveExternalChange(ErrorText));
+  finally
+    FileSetAttr(Path, 0);
+  end;
+  AssertEquals('and names the file',
+    'The merge could not be saved: ' + Path + ': ',
+    Copy(ErrorText, 1, Length('The merge could not be saved: ' + Path + ': ')));
+  AssertTrue('the file is removed', DeleteFile(Path));
+  AssertFalse('a merge of a missing file is refused',
+    FController.MergeActiveExternalChange(ErrorText));
+  AssertEquals('and names the file', 'The file on disk could not be read: ' +
+    Path, ErrorText);
+  AssertFalse('a reload of a missing file is refused',
+    FController.ReloadActiveDocument(ErrorText));
+  AssertEquals('and names the file', 'The file could not be reloaded: ' +
+    Path + ': ', Copy(ErrorText, 1,
+    Length('The file could not be reloaded: ' + Path + ': ')));
+end;
+
+procedure TControllerTests.AMergeSavedUnderAnUnchangedStampLeavesNothingToAsk;
+var
+  ErrorText: string;
+  Seen: TTyDiskStamp;
+begin
+  WriteSource('merge.txt', 'one'#10'two'#10'three'#10'four'#10'five'#10);
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('merge.txt')));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
+  WriteSource('merge.txt', 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
+  AssertEquals('the edits merge', Ord(eckMergeable),
+    Ord(FController.ActiveExternalChange.Kind));
+  Seen := ReadDiskStamp(SourcePath('merge.txt'));
+  AssertTrue('the merge is accepted',
+    FController.MergeActiveExternalChange(ErrorText));
+  RestoreWriteTime(SourcePath('merge.txt'), Seen.Modified);
+  AssertFalse('the stamp is the one the watcher saw',
+    DiskStampChanged(Seen, ReadDiskStamp(SourcePath('merge.txt'))));
+  AssertEquals('nothing is left to ask', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+end;
+
+procedure TControllerTests.AProductSaveUnderAnUnchangedStampIsNotAChange;
+var
+  Seen: TTyDiskStamp;
+begin
+  WriteSource('same.txt', 'aaaa');
+  AssertTrue('the file opens', FController.OpenFile(SourcePath('same.txt')));
+  AssertEquals('an untouched file is no change', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
+  Seen := ReadDiskStamp(SourcePath('same.txt'));
+  FController.CommitActiveViewEdit(FController.ActiveViewId(0),
+    UnicodeString('bbbb'));
+  AssertTrue('the save goes through', FController.Save);
+  RestoreWriteTime(SourcePath('same.txt'), Seen.Modified);
+  AssertFalse('the stamp is the one the watcher saw',
+    DiskStampChanged(Seen, ReadDiskStamp(SourcePath('same.txt'))));
+  AssertEquals('our own save is no change', Ord(eckNone),
+    Ord(FController.ActiveExternalChange.Kind));
 end;
 
 initialization

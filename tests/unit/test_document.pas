@@ -41,6 +41,7 @@ type
     procedure SaveOverwritingExternalChangesReplacesTheFile;
     procedure BaseBytesTracksTheJournaledDiskBaseline;
     procedure EditedCrTextSavesOneCrPerLine;
+    procedure AnOverwritingSaveOfACleanDocumentWritesNothing;
   end;
 
 implementation
@@ -905,6 +906,24 @@ begin
       Overwritten, Document.BaseBytes);
     AssertRawBytesEqual('Overwrite writes the document', Overwritten,
       ReadRawBytes(PathName));
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TDocumentTests.AnOverwritingSaveOfACleanDocumentWritesNothing;
+var
+  Document: TTyDocument;
+  PathName: string;
+begin
+  PathName := TempPath('clean-missing.txt');
+  WriteRawBytes(PathName, RawBytes([Ord('a'), $0D, $0A]));
+  Document := TTyDocument.Load(PathName);
+  try
+    AssertTrue('the file is removed behind the Document',
+      SysUtils.DeleteFile(PathName));
+    Document.SaveOverwritingExternalChanges;
+    AssertFalse('an unmodified Document writes nothing', FileExists(PathName));
   finally
     Document.Free;
   end;

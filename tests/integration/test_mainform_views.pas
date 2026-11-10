@@ -6,7 +6,7 @@ interface
 
 uses
   tyControls.TabSet,
-  tyControls.Edit, tyControls.ListBox,
+  tyControls.Edit, tyControls.AdvancedListBox, tyControls.ListView,
   Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
   ATSynEdit, tyControls.Button, tyControls.Memo, tyControls.PageControl,
   tyfpcode.core.process, tyfpcode.core.settings, tyfpcode.app.controller,
@@ -345,16 +345,16 @@ begin
     CountControls(TATSynEdit));
   AssertEquals('the views still written as text are TyControls memos',
     ExpectedMemoCount, CountControls(TTyMemo));
-  AssertEquals('find, workspace search, rename, profile, target cpu, ' +
-    'target os, terminal rename, task name, deploy ' +
-    'target, command center and the problems filter are edits; a combo ' +
-    'box''s own inner edit is unnamed and not counted', 11, NamedEdits);
-  AssertTrue('the operations list is a list box',
-    ChildNamed('OperationsList') is TTyListBox);
-  AssertTrue('the notifications list is a list box',
-    ChildNamed('NotificationsList') is TTyListBox);
-  AssertTrue('the keybindings list is a list box',
-    ChildNamed('KeybindingsList') is TTyListBox);
+  AssertEquals('find, workspace search, rename, terminal rename, task ' +
+    'name, deploy target, quick pick query and the problems filter are ' +
+    'edits; a combo box''s own inner edit is unnamed and not counted', 8,
+    NamedEdits);
+  AssertTrue('the operations and keybindings list in the quick pick''s ' +
+    'list view', ChildNamed('ResultsList') is TTyListView);
+  AssertTrue('the notifications list is an advanced list box',
+    ChildNamed('NotificationsList') is TTyAdvancedListBox);
+  AssertTrue('the quick pick query is an edit',
+    FindOwnedComponent(ChildNamed('QuickPickFrame'), 'QueryEdit') is TTyEdit);
   AssertTrue('the tasks transcript is a TyControls memo',
     ChildNamed('TasksMemo') is TTyMemo);
   AssertTrue('the task name is an edit',
@@ -383,8 +383,6 @@ begin
     ChildNamed('ExplorerMemo') is TTyMemo);
   AssertTrue('the FPDoc editor is a TyControls memo',
     ChildNamed('FpdocMemo') is TTyMemo);
-  AssertTrue('the reconciliation surface is a TyControls memo',
-    ChildNamed('ReconcileMemo') is TTyMemo);
   AssertTrue('the second code view keeps its own name',
     Assigned(ChildNamed('SecondEditor')));
   AssertTrue('the third code view keeps its own name',
@@ -2038,10 +2036,9 @@ begin
     LivesInside(ChildNamed('ResultsTree'), ChildNamed('SearchWin')));
   AssertTrue('the search window lives in the left bar',
     ChildNamed('SearchWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the rename memo lives inside the rename window',
-    ChildNamed('RenameMemo').Parent = ChildNamed('RenameWin'));
-  AssertTrue('the rename window lives in the panel',
-    ChildNamed('RenameWin').Parent = ChildNamed('BottomBar'));
+  AssertNull('the rename window is gone', FForm.FindComponent('RenameWin'));
+  AssertTrue('the rename box waits outside the bars',
+    ChildNamed('RenameFrame').Parent = ChildNamed('Surface'));
   ActiveBefore := FForm.ActiveControl;
   (ChildNamed('RightBar') as TTyToolWindowBar).Collapsed := True;
   AssertNull('the search host is gone', FForm.FindComponent('SearchHost'));
@@ -2052,8 +2049,7 @@ begin
     Ord(ChildNamed('CodeHost').Align));
   AssertTrue('the hidden search results stay addressable',
     ChildNamed('ResultsTree') is TTyTreeView);
-  AssertTrue('the hidden rename memo stays addressable',
-    ChildNamed('RenameMemo') is TTyMemo);
+  AssertNull('no rename memo is left', FForm.FindComponent('RenameMemo'));
   AssertTrue('the collapse reaches settings',
     FForm.Settings.LayoutRightCollapsed);
   FForm.Poll;
@@ -2087,10 +2083,9 @@ begin
     LivesInside(ChildNamed('ResultsTree'), ChildNamed('SearchWin')));
   AssertTrue('the search window lives in the left bar',
     ChildNamed('SearchWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the rename memo lives inside the rename window',
-    ChildNamed('RenameMemo').Parent = ChildNamed('RenameWin'));
-  AssertTrue('the rename window lives in the panel',
-    ChildNamed('RenameWin').Parent = ChildNamed('BottomBar'));
+  AssertNull('the rename window is gone', FForm.FindComponent('RenameWin'));
+  AssertTrue('the rename box waits outside the bars',
+    ChildNamed('RenameFrame').Parent = ChildNamed('Surface'));
   AssertTrue('the code host stays visible with both open',
     ChildNamed('CodeHost').Visible);
   AssertEquals('the code host keeps the remainder', Ord(alClient),

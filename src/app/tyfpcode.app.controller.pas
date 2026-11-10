@@ -32,7 +32,8 @@ uses
   tyfpcode.doc.symbolid,
   tyfpcode.core.textsurface, tyfpcode.build.outputsurface,
   tyfpcode.multiview.registry, tyfpcode.multiview.undo,
-  tyfpcode.multiview.adapter, tyfpcode.multiview.reconcile;
+  tyfpcode.multiview.adapter, tyfpcode.multiview.reconcile,
+  tyfpcode.app.externalchange;
 
 const
   ControllerShutdownMarginMs = QWord(500);
@@ -76,6 +77,19 @@ const
     'not edit.';
   AppMessageSaveNeedsDocument =
     'Open a Pascal source file before saving.';
+
+resourcestring
+  AppMessageExternalNeedsDocument =
+    'Open a file before reloading or merging it.';
+  AppMessageReloadFailed = 'The file could not be reloaded: ';
+  AppMessageMergeUnreadable = 'The file on disk could not be read: ';
+  AppMessageMergeOverlaps =
+    'Your edits overlap the changes on disk, so they cannot be merged: line ';
+  AppMessageMergeFailed = 'The merge could not be saved: ';
+  AppMessageRenameInvalidName =
+    'The replacement is not a valid Pascal identifier';
+
+const
   AppMessageToolchainMissing =
     'No usable FPC compiler was found: ';
   AppMessageUnitDirectoryFailed =
@@ -152,7 +166,7 @@ type
   TTyOpenReason = (orUser, orNavigation);
   TTyStatusItem = (siBranch, siProblems, siOperations, siBuildContext,
     siLaunch, siToolchain, siCaret, siEncoding, siLineEnding, siLanguage,
-    siVersion);
+    siVersion, siNotifications);
 
   TTyBuildHookPhase = (bhpNone, bhpPreBuild, bhpPostBuild, bhpPreLaunch,
     bhpPostRun, bhpPreDeploy, bhpPostDeploy);
@@ -264,6 +278,11 @@ type
     FOperationState: TAppOperationState;
     FCompletion: TTyLangItems;
     FCompletionPending: Boolean;
+    FCompletionAsked: Boolean;
+    FCompletionAskedLine: Integer;
+    FCompletionAskedVersion: QWord;
+    FCompletionAskedDocument: TTyDocument;
+    FCompletionAskedPath: string;
     FOutline: TTyLangItems;
     FOutlineForPath: string;
     FOutlineForVersion: QWord;
@@ -274,6 +293,8 @@ type
     FPendingRenameReason: string;
     FPendingRenameRevision: QWord;
     FPendingRenameValid: Boolean;
+    FRenameCorrelation: Int64;
+    FRenameRequestPending: Boolean;
     FPrimaryConfigPath: string;
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
@@ -288,6 +309,7 @@ type
     FStore: TTyDocumentStore;
     FViewGraphs: array of TTyViewGraph;
     FReconciler: TTyReconciler;
+    FWatcher: TTyExternalChangeWatcher;
     FStartupProjectPath: string;
     FGroupProblemPaths: array of string;
     FGroupProblemReasons: array of string;
@@ -353,6 +375,7 @@ type
     function RequireViewGraph(ADocument: TTyDocument): Integer;
     procedure NavigateEditorTo(ALine, AColumn: Integer);
     procedure DropViewGraph(ADocument: TTyDocument);
+    function KeepIsCurrent(ADocument: TTyDocument): Boolean;
     procedure FreeViewGraphs;
     procedure HandleEditorCommit(const AText: UnicodeString);
     procedure NoteGroupProblem(const APath, AReason: string);
@@ -541,10 +564,17 @@ type
       const ARemoteBytes: RawByteString): TTyReconcileResult;
     procedure CommitActiveReconciliation(const AResult: TTyReconcileResult);
     function CancelActiveReconciliation: TTyReconcileResult;
+    function ActiveExternalChange: TTyExternalChange;
+    function ReloadActiveDocument(out AError: string): Boolean;
+    procedure KeepActiveDocument;
+    function MergeActiveExternalChange(out AError: string): Boolean;
+    function ExternalChangeReadCountForTest: Integer;
     function LanguageAvailable(out AReason: string): Boolean;
     function GoToDefinition(ALine, AColumn: Integer): Boolean;
     function CompletionPending: Boolean;
     function TakeCompletion: TTyLangItems;
+    procedure CancelCompletion;
+    procedure NoteCaretLine(ALine: Integer);
     function RequestCompletion(ALine, AColumn: Integer;
       const APrefix: string): Boolean;
     function RequestOutline: Boolean;
@@ -735,6 +765,8 @@ type
     property PendingRenameName: UnicodeString read FPendingRenameName;
     property PendingRenameRevision: QWord read FPendingRenameRevision;
     property PendingRenameValid: Boolean read FPendingRenameValid;
+    property RenameRequestCorrelation: Int64 read FRenameCorrelation;
+    property RenameRequestPending: Boolean read FRenameRequestPending;
     property StartupProjectPath: string read FStartupProjectPath;
     property ArtifactAvailable: Boolean read GetArtifactAvailable;
     property ArtifactPath: string read FArtifactPath;
@@ -1013,6 +1045,7 @@ begin
   FOperationState := aosIdle;
   FStore := TTyDocumentStore.Create;
   FReconciler := TTyReconciler.Create;
+  FWatcher := TTyExternalChangeWatcher.Create;
   FGraph := TTyWorkspaceGraph.Create;
   FTaskGraph := TTyTaskGraph.Create;
   FTaskStore := TTyTaskStore.Create('');
@@ -1095,6 +1128,7 @@ begin
   FreeAndNil(FHistory);
   FreeAndNil(FRepositories);
   FreeViewGraphs;
+  FreeAndNil(FWatcher);
   FreeAndNil(FReconciler);
   FStore.Free;
   FStore := nil;
@@ -1130,7 +1164,9 @@ end;
 
 function TAppController.CanSave: Boolean;
 begin
-  Result := Assigned(FStore.Active) and FStore.Active.Modified and FStore.Active.CanSave;
+  Result := Assigned(FStore.Active) and FStore.Active.CanSave and
+    (FStore.Active.Modified or
+    (not FileExists(FStore.Active.Path) and KeepIsCurrent(FStore.Active)));
 end;
 
 function TAppController.CanBuild: Boolean;
@@ -1373,16 +1409,14 @@ procedure TAppController.HandleLanguageResponse(Sender: TObject;
 var
   Index: Integer;
 begin
+  if AKind = lrkRename then
+  begin
+    NoteRenameResponse(AResponse);
+    Exit;
+  end;
   case AResponse.Outcome of
     loOk:
       begin
-        if AKind = lrkRename then
-        begin
-          NoteRenameResponse(AResponse);
-          if not FPendingRenameValid then
-            FOutputView.AppendLine(FPendingRenameReason);
-          Exit;
-        end;
         if Length(AResponse.Items) = 0 then
           Exit;
         case AKind of
@@ -1393,7 +1427,12 @@ begin
               FeedExplorerFromOutline(AResponse.Items);
             end;
           lrkCompletion:
+            if FCompletionAsked and Assigned(FStore.Active) and
+              (FStore.Active = FCompletionAskedDocument) and
+              SameFileName(FStore.Active.Path, FCompletionAskedPath) and
+              (FStore.Active.Version = FCompletionAskedVersion) then
             begin
+              FCompletionAsked := False;
               FCompletion := AResponse.Items;
               FCompletionPending := True;
             end;
@@ -1413,8 +1452,6 @@ begin
       end;
     loUnknown, loContextIncomplete:
       begin
-        if AKind = lrkRename then
-          NoteRenameResponse(AResponse);
         if AResponse.Reason <> '' then
           FOutputView.AppendLine(AResponse.Reason);
       end;
@@ -1427,6 +1464,10 @@ var
   Edit: TTyWorkspaceEdit;
   Reason: string;
 begin
+  if not FRenameRequestPending or
+    (AResponse.Correlation <> FRenameCorrelation) then
+    Exit;
+  FRenameRequestPending := False;
   Inc(FPendingRenameRevision);
   FPendingRenameValid := TTyRenameEditBuilder.BuildEdit(AResponse,
     FPendingRenameName, FStore, Edit, Reason);
@@ -1439,6 +1480,8 @@ begin
   begin
     FPendingRename := Default(TTyWorkspaceEdit);
     FPendingRenameReason := Reason;
+    if Reason <> '' then
+      FOutputView.AppendLine(Reason);
   end;
 end;
 
@@ -1470,6 +1513,21 @@ begin
   FCompletionPending := False;
 end;
 
+procedure TAppController.CancelCompletion;
+begin
+  FCompletionAsked := False;
+  FCompletionAskedDocument := nil;
+  FCompletionPending := False;
+  FCompletion := nil;
+end;
+
+procedure TAppController.NoteCaretLine(ALine: Integer);
+begin
+  if (FCompletionAsked or FCompletionPending) and
+    (ALine <> FCompletionAskedLine) then
+    CancelCompletion;
+end;
+
 function TAppController.RequestCompletion(ALine, AColumn: Integer;
   const APrefix: string): Boolean;
 var
@@ -1477,9 +1535,15 @@ var
 begin
   Result := False;
   FCompletionPending := False;
-  if not LanguageAvailable(Reason) then
-    Exit;
+  FCompletionAsked := False;
   if not Assigned(FStore.Active) then
+    Exit;
+  FCompletionAsked := True;
+  FCompletionAskedLine := ALine;
+  FCompletionAskedVersion := FStore.Active.Version;
+  FCompletionAskedDocument := FStore.Active;
+  FCompletionAskedPath := FStore.Active.Path;
+  if not LanguageAvailable(Reason) then
     Exit;
   SynchroniseMirrors;
   Result := FLanguage.RequestAt(lrkCompletion, FStore.Active.Path,
@@ -1548,25 +1612,27 @@ var
   Reason: string;
 begin
   Result := False;
+  CancelRename;
+  if not TTyRenameEditBuilder.ValidNewName(ANewName) then
+  begin
+    FPendingRenameReason := AppMessageRenameInvalidName;
+    Exit;
+  end;
   if not LanguageAvailable(Reason) then
   begin
-    FDialogs.ReportMessage(Reason);
+    FPendingRenameReason := Reason;
     Exit;
   end;
   if not Assigned(FStore.Active) then
     Exit;
-  if not TTyRenameEditBuilder.ValidNewName(ANewName) then
-  begin
-    FDialogs.ReportMessage(
-      'The replacement is not a valid Pascal identifier');
-    Exit;
-  end;
   SynchroniseMirrors;
   FPendingRenameName := ANewName;
-  Result := FLanguage.RequestRename(FStore.Active.Path, ALine, AColumn,
-    ANewName, LanguageScope) > 0;
+  FRenameCorrelation := FLanguage.RequestRename(FStore.Active.Path, ALine,
+    AColumn, ANewName, LanguageScope);
+  Result := FRenameCorrelation > 0;
+  FRenameRequestPending := Result;
   if not Result then
-    FDialogs.ReportMessage(AppMessageLanguageUnavailable + FLanguageReason);
+    FPendingRenameReason := AppMessageLanguageUnavailable + FLanguageReason;
 end;
 
 function TAppController.CommitRename(out AReason: string): Boolean;
@@ -1587,8 +1653,10 @@ begin
   finally
     Transaction.Free;
   end;
-  if Result then
-    CancelRename;
+  if not Result then
+    Exit;
+  CancelRename;
+  RefreshActiveEditor;
 end;
 
 procedure TAppController.CancelRename;
@@ -1597,6 +1665,7 @@ begin
   FPendingRenameName := '';
   FPendingRenameReason := '';
   FPendingRenameValid := False;
+  FRenameRequestPending := False;
 end;
 
 function TAppController.SearchWorkspace(const ANeedle: UnicodeString;
@@ -1758,6 +1827,8 @@ begin
       end;
     siVersion:
       Result := 'TyFPCode ' + FProductVersion;
+    siNotifications:
+      Result := '';
   end;
 end;
 
@@ -1967,6 +2038,7 @@ begin
   end;
   Closing := FStore[AIndex];
   DropViewGraph(Closing);
+  FWatcher.Forget(Closing);
   Result := FStore.Close(AIndex);
   if not Result then
     Exit;
@@ -2171,6 +2243,107 @@ end;
 function TAppController.CancelActiveReconciliation: TTyReconcileResult;
 begin
   Result := FReconciler.Cancel;
+end;
+
+function TAppController.KeepIsCurrent(ADocument: TTyDocument): Boolean;
+begin
+  Result := FWatcher.KeepIsCurrent(ADocument);
+end;
+
+function TAppController.ActiveExternalChange: TTyExternalChange;
+begin
+  Result := FWatcher.Check(FStore.Active);
+end;
+
+function TAppController.ReloadActiveDocument(out AError: string): Boolean;
+var
+  Subject: TTyDocument;
+  GraphIndex, ViewCount, Extra: Integer;
+begin
+  AError := '';
+  Result := False;
+  Subject := FStore.Active;
+  if not Assigned(Subject) then
+  begin
+    AError := AppMessageExternalNeedsDocument;
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  ViewCount := 1;
+  if FindViewGraph(Subject, GraphIndex) then
+    ViewCount := Length(FViewGraphs[GraphIndex].ViewIds);
+  try
+    Subject.DiscardAndReload;
+  except
+    on E: Exception do
+    begin
+      AError := AppMessageReloadFailed + Subject.Path + ': ' + E.Message;
+      FDialogs.ReportMessage(AError);
+      Exit;
+    end;
+  end;
+  DropViewGraph(Subject);
+  RequireViewGraph(Subject);
+  for Extra := 2 to ViewCount do
+    SplitActiveView;
+  FWatcher.ForgetKeep(Subject);
+  RefreshActiveEditor;
+  Result := True;
+end;
+
+procedure TAppController.KeepActiveDocument;
+begin
+  FWatcher.Keep(FStore.Active);
+end;
+
+function TAppController.MergeActiveExternalChange(
+  out AError: string): Boolean;
+var
+  DiskBytes: RawByteString;
+  Subject: TTyDocument;
+  Outcome: TTyReconcileResult;
+begin
+  AError := '';
+  Result := False;
+  Subject := FStore.Active;
+  if not Assigned(Subject) then
+  begin
+    AError := AppMessageExternalNeedsDocument;
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  if not TryReadDiskBytes(Subject.Path, DiskBytes) then
+  begin
+    AError := AppMessageMergeUnreadable + Subject.Path;
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  Outcome := FReconciler.Reconcile(Subject, Subject.BaseBytes, DiskBytes);
+  if Outcome.Status <> rsMerged then
+  begin
+    AError := AppMessageMergeOverlaps;
+    if Length(Outcome.Hunks) > 0 then
+      AError := AError + IntToStr(Outcome.Hunks[0].Line);
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  try
+    CommitActiveReconciliation(Outcome);
+  except
+    on E: Exception do
+    begin
+      AError := AppMessageMergeFailed + Subject.Path + ': ' + E.Message;
+      FDialogs.ReportMessage(AError);
+      Exit;
+    end;
+  end;
+  FWatcher.ForgetKeep(Subject);
+  Result := True;
+end;
+
+function TAppController.ExternalChangeReadCountForTest: Integer;
+begin
+  Result := FWatcher.ReadCount;
 end;
 
 function TAppController.GetDocument: TTyDocument;
@@ -5842,7 +6015,10 @@ begin
     Exit;
   end;
   try
-    FStore.Active.Save;
+    if KeepIsCurrent(FStore.Active) then
+      FStore.Active.SaveRecreatingMissingFile
+    else
+      FStore.Active.Save;
   except
     on E: Exception do
     begin

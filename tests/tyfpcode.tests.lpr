@@ -5,12 +5,16 @@ program TyFPCodeTests;
 uses
   {$IFDEF UNIX}cthreads,{$ENDIF}
   Interfaces,
-  Classes, SysUtils, Windows, Process,
+  Classes, SysUtils, Windows, Process, Forms,
   consoletestrunner,
   test_support,
   test_tree_support,
+  test_list_support,
   test_problems_view,
   test_mainform_structured,
+  test_mainform_overlays,
+  test_completion_view,
+  test_quickpick,
   test_version,
   test_welcomepage,
   test_lexdata,
@@ -91,6 +95,7 @@ uses
   test_packagehealth,
   test_deploy,
   test_terminal_view,
+  test_terminal_keys,
   test_sourcecontrol_view,
   test_mainform_views,
   test_templatemanifest,
@@ -110,7 +115,6 @@ uses
   test_multiviewundo,
   test_multiviewadapter,
   test_splitview,
-  test_reconcileview,
   test_layout,
   test_designprotocol,
   test_designclient,
@@ -341,6 +345,7 @@ begin
     Halt(0);
   if TryRunAsFakeFpc then
     Halt(0);
+  Forms.Application.Initialize;
   Runner := TTestRunner.Create(nil);
   try
     Runner.Initialize;

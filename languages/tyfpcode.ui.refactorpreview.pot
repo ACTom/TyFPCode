@@ -1,0 +1,22 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: tyfpcode.ui.refactorpreview.refactorpreviewfileformat
+#, object-pascal-format
+msgid "%s  %s  %d"
+msgstr ""
+
+#: tyfpcode.ui.refactorpreview.refactorpreviewnothingformat
+#, object-pascal-format
+msgid "No occurrences to rename to %s."
+msgstr ""
+
+#: tyfpcode.ui.refactorpreview.refactorpreviewspanformat
+#, object-pascal-format
+msgid "%s: %s -> %s"
+msgstr ""
+
+#: tyfpcode.ui.refactorpreview.refactorpreviewunknownline
+msgid "?"
+msgstr ""
+

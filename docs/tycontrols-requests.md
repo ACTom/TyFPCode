@@ -141,6 +141,136 @@ TyFPCode and is never requested here. Reference: product spec 24.6.
   startup project carries the `play` icon.
 - Status: `requested`.
 
+## R10: a click on a panel of `TTyStatusBar`, its rectangle, and a control in it
+
+- Spec: 24.9 (execution context in the status bar). Design: "Status bar", the items are clickable and the operations item carries a
+  spinner at its left edge.
+- `TTyStatusBar` reports no panel click and offers no public panel rectangle, and a panel cannot host a
+  control. A host that wants clickable items and an indicator inside a panel has to
+  - read `OnMouseUp` and ask `PanelAtPos(X, Y)` which panel it was, and
+  - rebuild the panel's rectangle with `TyStatusPanelRects(widths, ClientWidth, padding)` using
+    `MulDiv(6, PixelsPerInch, 96)`, which is `CStatusBarPadX`, a constant private to the unit
+    (`source/tyControls.StatusBar.pas`, `implementation` section), so the host copies the number and drifts
+    when the bar's padding changes.
+  - Steps: put three panels in a `TTyStatusBar`; try to run code when the second is clicked, and to place a
+    `TTyActivityIndicator` at the second panel's left edge.
+  - Expected: an `OnPanelClick(Sender, AIndex)` (LCL's `TStatusBar` has `OnPanelClick` too), a public
+    `PanelRect(AIndex)` in client coordinates, and either a control placed in a panel or a `psOwnerDraw`
+    panel that can host a child.
+  - Actual: none of the three; the host duplicates the padding and maps the click itself.
+- Until then: TyFPCode reads `OnMouseUp` and `PanelAtPos`, keeps its own list of the item behind each panel,
+  and places the indicator from `TyStatusPanelRects` with the copied padding. On Windows the bottom few
+  pixels of the bar and the size grip go to the operating system, so a click there never arrives.
+- Status: `requested`.
+
+## R11: a popover that spares a click on the control that toggles it
+
+- Spec: 24.9 (Command Center). Design: "Title bar", the Command Center box is a button that opens the
+  Command Center overlay; "Overlays", the quick pick drops from it.
+- `CloseOnClickOutside` hides the popover from its window's `OnDeactivate` (`TTyPopoverWindow.DoDeactivate`,
+  `source/tyControls.Popover.pas` lines 1149-1154 at `34903c0b`). A click on the button that toggles the
+  popover is also a click outside: the popover's window loses focus before the button sees the press, so
+  when the button's `OnClick` runs, `Showing` is already `False` and the toggle shows the popover again.
+  - Steps: a `TTyPopover` with `CloseOnClickOutside = True`, shown below a button whose `OnClick` is
+    `if Popover.Showing then Popover.Hide else Popover.ShowAt(<the button's screen rect>)`; click the button,
+    then click it again while the popover shows.
+  - Expected: the second click closes it and it stays closed, as VS Code's title-bar Command Center does.
+  - Actual: the popover closes on the deactivation and the same click opens it again. Reproduced in
+    TyFPCode's test runner with the sequence the window goes through: the popover's window gets
+    `CM_DEACTIVATE` (what LCL sends a form when focus moves to another form), then the button gets
+    `WM_LBUTTONDOWN` and `WM_LBUTTONUP`. With TyFPCode's workaround removed the quick pick is open again
+    afterwards (`AClickOnTheTitleBoxThatClosesItDoesNotReopenIt`). Not reproduced with a physical mouse.
+- Wanted: a way to say which controls' clicks are not outside (by default `Target`), or the reason for the
+  last hide (click outside, Escape, `Hide`) passed to `OnHide`, so a toggle can tell that the popover
+  closed on the very press it is handling.
+- Until then: TyFPCode's `OnHide` notes that the popover closed itself, a press on the title box that
+  begins before the next poll tick takes the note, and that press's click does nothing.
+- Status: `requested`.
+
+## R12: `TTyListView` takes keyboard focus on any mouse click
+
+- Spec: 25.8 (completion), 24.9 (Command Center). Design: "Overlays", completion sits beside the caret and the quick
+  pick keeps typing in its query.
+- `TTyCustomListView.MouseDown` calls `SetFocus` whenever `CanFocus` is true
+  (`source/tyControls.ListView.pas` lines 3965-3975 at `34903c0b`). `TabStop = False` does not stop it, so
+  a list that is only a picker beside an editor takes the caret's focus on the first click, and typing
+  then goes to the list.
+  - Steps: a `TTyListView` with `TabStop = False` next to an edit or an editor; click a row.
+  - Expected: with `TabStop = False` (or a `FocusOnClick` flag, as `TTyButton`-like controls offer) the
+    click selects the row and leaves the focus where it was.
+  - Actual: the list becomes the focused control, the edit loses the caret, and the next key goes to the
+    list.
+- Until then: TyFPCode returns the focus by hand. Completion (Task A1) hands it back to the editor on the
+  next poll tick, and the quick pick (Task A2) hands it back to its query on mouse-up.
+- Status: `requested`.
+
+## R13: `TTyAdvancedListBox` has no per-row disabled look
+
+- Spec: 16.7 (notifications). Design: "Overlays", the bell opens a list of notifications; an acknowledged
+  notification stays listed but dimmed.
+- `TTyCustomAdvancedListBox` paints every row the same way (`PaintItemContent` at `34903c0b`). The base list
+  lets a descendant mark a row through the protected virtual `ItemStatesFor`, and `TTyCheckListBox` uses it to
+  add `tysDisabled` for a row its `ItemEnabled[]` turns off, but the rich-row box offers neither `ItemEnabled`
+  nor a public hook, and a descendant cannot be used from a designer-authored `.lfm` without being installed.
+  - Steps: `AddItem('Build failed', 'errors: 1', 0)` twice in a `TTyAdvancedListBox`; look for a way to show
+    the second row as unavailable.
+  - Expected: an `ItemEnabled[AIndex]` (or `AddItem` flag) that draws the row with the `tysDisabled` style, as
+    `TTyCheckListBox` does for its rows.
+  - Actual: every row looks the same.
+- Until then: `TTyAdvancedListBoxSurface` draws a disabled row with the `check` icon in place of its own, so an
+  acknowledged notification reads as done.
+- Status: `requested`.
+
+## R14: a status bar owner-draw handler is not given the bar's ink
+
+- Spec: 16.7 (notifications). Design: "Status bar", the bell is drawn in its panel.
+- `OnDrawPanel` hands over the cell rectangle and a painter (`TTyDrawPanelEvent`), but not the text colour,
+  font name or size the bar resolved for its own panels (`S.TextColor`, `S.FontName`, `fs` in
+  `TTyCustomStatusBar.RenderTo`). `CurrentStyle` is protected.
+  - Steps: a `TTyStatusPanel` with `Style = psOwnerDraw` whose handler draws text and a Lucide glyph in the
+    colour the other panels use.
+  - Expected: the resolved style passed to the handler, or a public `PanelStyle`/`CurrentStyle`.
+  - Actual: the handler must reach `CurrentStyle` through a local subclass of `TTyStatusBar` to match the other
+    panels, and would otherwise draw in a colour that ignores the theme.
+- Until then: TyFPCode reads `CurrentStyle` through a local subclass declared in the unit that draws the bell.
+- Status: `requested`.
+
+## R15: `TTyAlert` has no place for actions
+
+- Design: "Overlays", a bar above the editor that offers Reload, Merge and Keep Mine.
+- `TTyAlert` is a graphic control, so it cannot parent a button, and it draws its message across its whole width.
+  The bar's choices therefore have to be sibling `TTyButton`s beside it.
+  - Steps: put a `TTyAlert` in a frame and try to give it a `Reload` and a `Keep Mine` button.
+  - Expected: an optional actions area on the alert (a slot for buttons at its right edge, or an `Actions`
+    collection of captions with an `OnAction` event), so the alert can size its message around them.
+  - Actual: the host aligns `alClient` for the alert and `alRight` for each button; a button that is hidden
+    gives its width back to the message, but a long message under `alClient` is only cut by the buttons, never
+    wrapped, and the host must know every button's width.
+- Until then: `TTyChangeBarFrame` keeps `ChangeAlert` at `alClient` with `MergeButton`, `ReloadButton` and
+  `KeepButton` at `alRight`.
+- Status: `requested`.
+
+## R16: `TTyNotification` takes activation when it shows
+
+- Spec: 24.9 (notifications). Design: "Overlays", a popover stays open until the user closes it; "Notifications:
+  `TTyNotification` toasts".
+- `TTyCustomNotification.Show` shows its card with `FWin.Show` (`source/tyControls.Notification.pas` line 1013
+  at `34903c0b`). `TTyNotificationWindow` is a plain `TForm` (line 178) whose constructor (lines 598-607) sets
+  `bsNone`, `fsStayOnTop` and `stNever` but nothing that refuses activation, and it overrides no
+  `CreateParams`. On Win32, `TCustomForm.Show` shows a `wsNormal` form with `ShowWindow(Handle, SW_SHOWNORMAL)`
+  (`lcl/include/customform.inc` lines 19-20 and 2302-2306, `lcl/interfaces/win32/win32wsforms.pp` lines 764
+  and 777-778), and `SW_SHOWNORMAL` activates the window. The toast's own class comment says a toast must sit
+  still while the user is busy elsewhere, which its window does not do.
+  - Steps: open a `TTyPopover` (it hides when it loses activation) or give an edit the focus in a form; call
+    `Show` on a `TTyNotification`.
+  - Expected: the card appears without taking activation (`SW_SHOWNOACTIVATE`, `WS_EX_NOACTIVATE`, or
+    `SetWindowPos` with `SWP_NOACTIVATE`); the popover stays open and the edit keeps the keyboard.
+  - Actual: `Screen.ActiveForm` becomes the `TTyNotificationWindow`; an open popover deactivates and closes, and
+    a form whose edit held the keyboard loses it until the user clicks back.
+- Until then: TyFPCode holds a toast while its quick pick, rename box or bell list is showing and shows it on
+  the first poll tick after the popover closed. A toast still takes activation from the main window.
+- Status: `requested`.
+
 ## Compiler defect met in TyControls
 
 `source/tyControls.AdvanceChart.MarkerView.pas(3114,10)` at revision `34903c0b` raises

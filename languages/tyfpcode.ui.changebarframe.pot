@@ -1,0 +1,27 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: tyfpcode.ui.changebarframe.changebarchangedformat
+#, object-pascal-format
+msgid "%s changed on disk."
+msgstr ""
+
+#: tyfpcode.ui.changebarframe.changebarconflictformat
+#, object-pascal-format
+msgid "%s changed on disk and conflicts with your edits at line %d."
+msgstr ""
+
+#: tyfpcode.ui.changebarframe.changebardeletedformat
+#, object-pascal-format
+msgid "%s was deleted on disk."
+msgstr ""
+
+#: tyfpcode.ui.changebarframe.changebardiscardandreloadcaption
+msgid "Discard and Reload"
+msgstr ""
+
+#: tyfpcode.ui.changebarframe.changebarmergeableformat
+#, object-pascal-format
+msgid "%s changed on disk. Your edits do not overlap the changes."
+msgstr ""
+

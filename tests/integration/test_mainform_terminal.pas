@@ -7,7 +7,8 @@ interface
 uses
   Classes, SysUtils, Controls, StdCtrls, Menus, fpcunit, testregistry,
   ATSynEdit, tyControls.Memo,
-  tyfpcode.mainform, test_support;
+  tyControls.Terminal, tyControls.Terminal.Buffer, tyfpcode.mainform,
+  test_support;
 
 type
   TMainFormTerminalTests = class(TTestCase)
@@ -20,6 +21,8 @@ type
     procedure TearDown; override;
   published
     procedure TheWorkbenchOwnsItsTerminalSurface;
+    procedure TheTerminalKnowsItRunsUnderConPty;
+    procedure NoLegacyTerminalRemains;
     procedure OpeningNothingSpawnsNoTerminalChild;
     procedure TheWorkbenchStillConstructsExactlyOneCodeEditor;
   end;
@@ -57,6 +60,27 @@ var
 begin
   Result := 0;
   Result := Result + CountOwnedComponents(FForm, TATSynEdit);
+end;
+
+procedure TMainFormTerminalTests.TheTerminalKnowsItRunsUnderConPty;
+var
+  Terminal: TTyTerminalView;
+begin
+  Terminal := ChildNamed('TerminalControl') as TTyTerminalView;
+  AssertTrue('the terminal is told it sits behind ConPTY',
+    Terminal.Core.WindowsPty.Backend = twpConPty);
+  AssertTrue('and which Windows build runs it',
+    Terminal.Core.WindowsPty.BuildNumber > 0);
+  AssertTrue('the colours come from the theme',
+    Terminal.ColorSource = tsrcTheme);
+end;
+
+procedure TMainFormTerminalTests.NoLegacyTerminalRemains;
+begin
+  AssertNull('no legacy terminal memo', FForm.FindComponent('TerminalMemo'));
+  AssertNull('no legacy terminal input',
+    FForm.FindComponent('TerminalInput'));
+  AssertNull('no legacy terminal host', FForm.FindComponent('TerminalHost'));
 end;
 
 procedure TMainFormTerminalTests.TheWorkbenchOwnsItsTerminalSurface;

@@ -23,6 +23,7 @@ type
     function GetModified: Boolean;
     function GetCanSave: Boolean;
     function SerializeText: RawByteString;
+    procedure LoadFromDisk;
     procedure WriteThrough;
     procedure WriteAtomically(const APath: string;
       const ABytes: RawByteString);
@@ -30,9 +31,11 @@ type
     class function Load(const APath: string): TTyDocument;
     function ExternallyChanged: Boolean;
     procedure Reload;
+    procedure DiscardAndReload;
     procedure ReplaceText(const AText: UnicodeString);
     procedure Save;
     procedure SaveOverwritingExternalChanges;
+    procedure SaveRecreatingMissingFile;
     procedure SaveAs(const APath: string);
     property Path: string read FPath;
     property Text: UnicodeString read FText;
@@ -320,15 +323,25 @@ begin
 end;
 
 procedure TTyDocument.Reload;
+begin
+  if GetModified then
+    raise ETyDocumentError.Create('the document has unsaved changes: ' +
+      FPath);
+  LoadFromDisk;
+end;
+
+procedure TTyDocument.DiscardAndReload;
+begin
+  LoadFromDisk;
+end;
+
+procedure TTyDocument.LoadFromDisk;
 var
   FreshBytes: RawByteString;
   Payload: RawByteString;
   PayloadStart: Integer;
   Utf8Payload: UTF8String;
 begin
-  if GetModified then
-    raise ETyDocumentError.Create('the document has unsaved changes: ' +
-      FPath);
   FreshBytes := ReadAllBytes(FPath);
   FOriginalBytes := FreshBytes;
   if (Length(FOriginalBytes) >= 3) and
@@ -536,6 +549,16 @@ begin
   if not GetCanSave then
     raise ETyDocumentError.Create('Document is read-only');
   if not GetModified then
+    Exit;
+
+  WriteThrough;
+end;
+
+procedure TTyDocument.SaveRecreatingMissingFile;
+begin
+  if not GetCanSave then
+    raise ETyDocumentError.Create('Document is read-only');
+  if not GetModified and FileExists(FPath) then
     Exit;
 
   WriteThrough;

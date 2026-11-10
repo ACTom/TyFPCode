@@ -9,7 +9,7 @@ uses
   testregistry, ATSynEdit, tyControls.Form, tyControls.Button,
   tyControls.GlyphButtons, tyControls.ToolWindows,
   tyControls.ToolWindows.Manager, tyControls.Memo, tyControls.StatusBar,
-  tyControls.ComboBox, tyfpcode.core.settings, tyfpcode.app.controller,
+  tyControls.ComboBox, tyfpcode.core.settings, tyfpcode.app.controller, tyfpcode.app.quickpick,
   tyfpcode.mainform, tyfpcode.ui.theme, test_support,
   test_mainform_support;
 
@@ -44,7 +44,7 @@ type
     procedure NoViewRepeatsItsContainersTitle;
     procedure TheEditorAreaHasNoTitle;
     procedure TheRightSideBarStartsEmptyAndHidden;
-    procedure SearchIsOnTheLeftAndRefactorPreviewInThePanel;
+    procedure SearchIsOnTheLeftAndRefactorPreviewIsTransient;
     procedure ALayoutSavedBeforeTheShellIsIgnored;
     procedure AWindowMovedRightStaysRightAfterRestart;
     procedure TheStatusBarShowsItemsNotOneString;
@@ -179,11 +179,11 @@ end;
 
 procedure TMainFormShellTests.TheCommandCenterButtonOpensTheCommandCenter;
 begin
-  AssertFalse('the command center starts closed',
-    (Named('CommandCenterHost') as TControl).Visible);
+  AssertFalse('the command center starts closed', FForm.QuickPickShowing);
   (Named('CommandCenterButton') as TTyButton).Click;
-  AssertTrue('the button opens the command center',
-    (Named('CommandCenterHost') as TControl).Visible);
+  AssertTrue('the button opens the command center', FForm.QuickPickShowing);
+  AssertTrue('which lists the commands',
+    Length(FForm.QuickPickTitlesForTest) >= 12);
 end;
 
 procedure TMainFormShellTests.TheCommandCenterButtonSitsInTheTitleBar;
@@ -333,14 +333,15 @@ begin
     (Named('ToggleRightBarButton') as TControl).Visible);
 end;
 
-procedure TMainFormShellTests.SearchIsOnTheLeftAndRefactorPreviewInThePanel;
+procedure TMainFormShellTests.SearchIsOnTheLeftAndRefactorPreviewIsTransient;
 begin
   AssertTrue('Search is on the left',
     WindowIn(FForm, 'SearchWin').Parent = Bar('LeftBar'));
-  AssertTrue('the rename preview is in the panel',
-    WindowIn(FForm, 'RenameWin').Parent = Bar('BottomBar'));
-  AssertEquals('and is called Refactor Preview', 'Refactor Preview',
-    WindowIn(FForm, 'RenameWin').Caption);
+  AssertNull('the old rename window is gone', FForm.FindComponent('RenameWin'));
+  AssertNull('Refactor Preview opens only with a pending preview',
+    FForm.FindComponent('RefactorPreviewWin'));
+  AssertTrue('the panel holds Output',
+    WindowIn(FForm, 'OutputWin').Parent = Bar('BottomBar'));
 end;
 
 procedure TMainFormShellTests.ALayoutSavedBeforeTheShellIsIgnored;
@@ -418,13 +419,16 @@ end;
 
 procedure TMainFormShellTests.TheBuildContextItemNamesProjectAndMode;
 var
-  Combo: TTyComboBox;
+  Directory: string;
 begin
+  Directory := CreateTestDirectory('tyfpcode-buildcontext-');
+  CopyTestFile(LpiFixturePath('build_modes.lpi'), Directory + 'build_modes.lpi');
+  CopyTestFile(LpiFixturePath('build_modes.lpr'), Directory + 'build_modes.lpr');
+  CopyTestFile(LpiFixturePath('helper.pas'), Directory + 'helper.pas');
   AssertTrue('the project opens',
-    FForm.OpenDocument(LpiFixturePath('build_modes.lpi')));
-  Combo := Named('ConfigCombo') as TTyComboBox;
-  Combo.ItemIndex := Combo.Items.IndexOf('Release');
-  Combo.OnChange(Combo);
+    FForm.OpenDocument(Directory + 'build_modes.lpi'));
+  FForm.OpenQuickPick(qplBuildContext);
+  FForm.InvokeQuickPickItemForTest('mode:Release');
   FForm.Poll;
   AssertTrue('the build context names the project: ' +
     FForm.StatusItemText(siBuildContext),
@@ -481,11 +485,11 @@ end;
 
 procedure TMainFormShellTests.CtrlShiftPOpensTheCommandCenter;
 begin
-  AssertFalse('the command center starts closed',
-    (Named('CommandCenterHost') as TControl).Visible);
+  AssertFalse('the command center starts closed', FForm.QuickPickShowing);
   PressCtrl(VK_P, [ssCtrl, ssShift]);
-  AssertTrue('Ctrl+Shift+P opens the command center',
-    (Named('CommandCenterHost') as TControl).Visible);
+  AssertTrue('Ctrl+Shift+P opens the command center', FForm.QuickPickShowing);
+  AssertTrue('which lists the commands',
+    Length(FForm.QuickPickTitlesForTest) >= 12);
 end;
 
 procedure TMainFormShellTests.AFullStatusBarFitsTheWindow;

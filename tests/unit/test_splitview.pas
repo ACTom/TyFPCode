@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Forms, fpcunit, testregistry,
-  ATSynEdit, Controls, tyControls.Memo,
+  ATSynEdit, Controls, tyfpcode.ui.changebarframe,
   tyfpcode.core.document,
   tyfpcode.multiview.registry,
   tyfpcode.multiview.undo, tyfpcode.multiview.adapter,
@@ -372,9 +372,8 @@ procedure TSplitViewTests.ShippedDirtyExternalChangeRendersOverlappingEdit;
 var
   CodeEditor: TATSynEdit;
   LocalText: UnicodeString;
-  MemoText: string;
   RemoteBytes: RawByteString;
-  ReconcileMemo: TComponent;
+  ChangeBar: TComponent;
   TargetPath: string;
 begin
   TargetPath := WriteSource('overlap.pas',
@@ -392,17 +391,13 @@ begin
   FHostForm.Poll;
   AssertTrue('the dirty external change needs reconciliation',
     FHostForm.Controller.ActiveNeedsReconciliation);
-  ReconcileMemo := FHostForm.FindComponent('ReconcileMemo');
-  AssertNotNull('the reconcile memo is reachable', ReconcileMemo);
-  MemoText := (ReconcileMemo as TTyMemo).Lines.Text;
-  AssertTrue('the overlapping edit shape reaches the memo',
-    Pos('overlapping-edit', MemoText) > 0);
-  AssertTrue('the memo keeps the base row',
-    Pos('const N = 1;', MemoText) > 0);
-  AssertTrue('the memo keeps the local row',
-    Pos('const N = 2;', MemoText) > 0);
-  AssertTrue('the memo keeps the remote row',
-    Pos('const N = 3;', MemoText) > 0);
+  ChangeBar := FHostForm.FindComponent('ChangeBar');
+  AssertNotNull('the change bar is reachable', ChangeBar);
+  AssertTrue('the overlapping edit shows the bar',
+    (ChangeBar as TTyChangeBarFrame).Visible);
+  AssertEquals('the bar names the clashing line',
+    'overlap.pas changed on disk and conflicts with your edits at line 2.',
+    (ChangeBar as TTyChangeBarFrame).ChangeAlert.Message);
 end;
 
 initialization

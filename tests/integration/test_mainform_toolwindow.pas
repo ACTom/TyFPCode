@@ -100,8 +100,8 @@ type
     procedure FileLinkCtrlClickOpensTheDocument;
     procedure SearchTreeLivesInsideSearchWin;
     procedure SearchSelectionStaysAddressable;
-    procedure RenameMemoLivesInsideRenameWin;
-    procedure RenameSelectionStaysAddressable;
+    procedure TheRenameBoxIsAFrameInAPopover;
+    procedure RefactorPreviewLeavesTheDefaultLayout;
     procedure ProjectsTreeLivesInsideProjectWin;
     procedure ProjectSelectionStaysAddressable;
     procedure OutlineTreeLivesInsideOutlineWin;
@@ -150,8 +150,8 @@ uses
   tyControls.Terminal,
   tyfpcode.app.controller,
   tyfpcode.core.workspacesearch,
-  tyfpcode.core.workspaceedit,
-  tyfpcode.ui.layout, tyfpcode.ui.searchview, tyfpcode.ui.renameview,
+  tyfpcode.ui.layout, tyfpcode.ui.searchview, tyfpcode.ui.renameframe,
+  tyControls.Popover,
   tyfpcode.ui.projectview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe,
   tyfpcode.ui.searchframe, tyfpcode.ui.projectsframe, tyControls.TreeView,
   test_controller, test_support, test_mainform_support;
@@ -767,8 +767,8 @@ end;
 
 procedure TMainFormToolWindowTests.ToolWindowIconsResolveInSharedManagerList;
 const
-  WindowNames: array[0..14] of string = (
-    'ProjectWin', 'OutlineWin', 'SearchWin', 'RenameWin', 'OutputWin',
+  WindowNames: array[0..13] of string = (
+    'ProjectWin', 'OutlineWin', 'SearchWin', 'OutputWin',
     'ProblemsWin', 'TerminalWin', 'TasksWin', 'TemplateWin',
     'SourceControlWin', 'MergeWin', 'DeployWin', 'HelpWin',
     'ExplorerWin', 'FpdocWin');
@@ -2071,89 +2071,64 @@ begin
     (Pos('0303-search', ResultsTree.Items[0].Text) > 0));
 end;
 
-procedure TMainFormToolWindowTests.RenameMemoLivesInsideRenameWin;
+procedure TMainFormToolWindowTests.TheRenameBoxIsAFrameInAPopover;
 var
-  BottomBar: TTyToolWindowBar;
-  RenameWin: TTyToolWindow;
-  RenameMemo: TTyMemo;
-  RenameBar: TControl;
-  RenameActions: TControl;
+  Frame: TControl;
+  Popover: TComponent;
 begin
-  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  RenameWin := ChildNamed('RenameWin') as TTyToolWindow;
-  RenameMemo := ChildNamed('RenameMemo') as TTyMemo;
-  RenameBar := ChildNamed('RenameBar');
-  RenameActions := ChildNamed('RenameActions');
-  AssertTrue('rename memo lives inside rename window',
-    RenameMemo.Parent = RenameWin);
-  AssertTrue('rename window lives inside the panel',
-    RenameWin.Parent = BottomBar);
-  AssertNull('rename host is gone', FForm.FindComponent('RenameHost'));
-  AssertTrue('rename bar lives inside rename window',
-    RenameBar.Parent = RenameWin);
-  AssertTrue('rename actions lives inside rename window',
-    RenameActions.Parent = RenameWin);
-  AssertTrue('rename edit lives inside rename bar',
-    ChildNamed('RenameEdit').Parent = RenameBar);
-  AssertTrue('rename button lives inside rename bar',
-    ChildNamed('RenameButton').Parent = RenameBar);
-  AssertTrue('rename commit button lives inside rename actions',
-    ChildNamed('RenameCommitButton').Parent = RenameActions);
-  AssertTrue('rename cancel button lives inside rename actions',
-    ChildNamed('RenameCancelButton').Parent = RenameActions);
-  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
+  AssertNull('the rename window is gone', FForm.FindComponent('RenameWin'));
+  AssertNull('the rename memo is gone', FForm.FindComponent('RenameMemo'));
+  AssertNull('the rename host is gone', FForm.FindComponent('RenameHost'));
+  Frame := ChildNamed('RenameFrame');
+  AssertTrue('the rename box is a frame', Frame is TTyRenameFrame);
+  AssertFalse('it waits hidden until F2', Frame.Visible);
+  AssertFalse('it sits in no tool window bar',
+    LivesInside(Frame, ChildNamed('BottomBar')) or
+    LivesInside(Frame, ChildNamed('LeftBar')) or
+    LivesInside(Frame, ChildNamed('RightBar')));
+  AssertTrue('its name edit lives inside it',
+    LivesInside(ChildNamed('NameEdit'), Frame));
+  Popover := FindOwnedComponent(FForm, 'RenamePopover');
+  AssertTrue('a popover hosts it', Popover is TTyPopover);
+  AssertTrue('the popover shows the frame',
+    TTyPopover(Popover).Content = Frame);
+  AssertEquals('the memos', ExpectedMemoCount, CountMemos);
 end;
 
-procedure TMainFormToolWindowTests.RenameSelectionStaysAddressable;
+procedure TMainFormToolWindowTests.RefactorPreviewLeavesTheDefaultLayout;
 var
-  RenameWin: TTyToolWindow;
-  RenameMemo: TTyMemo;
-  RenameView: TTyRenameView;
-  Edit: TTyWorkspaceEdit;
-  ExpectedHeading: string;
+  BottomBar: TTyToolWindowBar;
+  DefaultLayout: string;
+  Index: Integer;
 begin
-  RenameWin := ChildNamed('RenameWin') as TTyToolWindow;
-  RenameMemo := ChildNamed('RenameMemo') as TTyMemo;
-  Edit := Default(TTyWorkspaceEdit);
-  ExpectedHeading := Format(RenameHeadingFormat, ['0304-rename']);
-  RenameView := TTyRenameView.Create(RenameMemo);
-  try
-    RenameView.Render(Edit, '0304-rename');
-    AssertTrue('rename memo stays addressable after render',
-      ChildNamed('RenameMemo') = RenameMemo);
-    AssertTrue('rename memo stays in rename window after render',
-      RenameMemo.Parent = RenameWin);
-    AssertTrue('render writes its heading; ' + RenameMemo.Lines.Text,
-      Pos(ExpectedHeading, RenameMemo.Lines.Text) > 0);
-    AssertTrue('render writes no occurrences; ' + RenameMemo.Lines.Text,
-      Pos(RenameNoOccurrence, RenameMemo.Lines.Text) > 0);
-  finally
-    RenameView.Free;
-  end;
+  FForm.ResetToolWindowLayout;
+  DefaultLayout := ToolManager.SaveLayoutToString;
+  AssertEquals('the default layout names no rename window', 0,
+    Pos('RenameWin', DefaultLayout));
+  AssertEquals('nor a refactor preview', 0,
+    Pos('RefactorPreviewWin', DefaultLayout));
+  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
+  for Index := 0 to BottomBar.WindowCount - 1 do
+    AssertFalse('the panel holds no Refactor Preview until one is pending',
+      BottomBar.Windows[Index].Caption = 'Refactor Preview');
+  AssertEquals('the layout key moved on with the default layout',
+    'layout.shell.v3', UserSettingsLayoutToolWindowKey);
 end;
 
 procedure TMainFormToolWindowTests.ProjectsTreeLivesInsideProjectWin;
 var
   LeftBar: TTyToolWindowBar;
   ProjectWin: TTyToolWindow;
-  WorkspaceBar: TControl;
 begin
   LeftBar := ChildNamed('LeftBar') as TTyToolWindowBar;
   ProjectWin := ChildNamed('ProjectWin') as TTyToolWindow;
-  WorkspaceBar := ChildNamed('WorkspaceBar');
   AssertTrue('projects tree lives inside project window',
     LivesInside(ChildNamed('ProjectsTree'), ProjectWin));
   AssertTrue('project window lives inside left bar',
     ProjectWin.Parent = LeftBar);
   AssertNull('project host is gone', FForm.FindComponent('ProjectHost'));
-  AssertTrue('workspace bar lives inside project window',
-    WorkspaceBar.Parent = ProjectWin);
-  AssertTrue('config combo lives inside workspace bar',
-    ChildNamed('ConfigCombo').Parent = WorkspaceBar);
-  AssertTrue('run profile button lives inside workspace bar',
-    ChildNamed('RunProfileButton').Parent = WorkspaceBar);
-  AssertTrue('target button lives inside workspace bar',
-    ChildNamed('TargetButton').Parent = WorkspaceBar);
+  AssertNull('the workspace bar is gone',
+    FForm.FindComponent('WorkspaceBar'));
   AssertTrue('projects tree is a TyControls tree',
     ChildNamed('ProjectsTree') is TTyTreeView);
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);

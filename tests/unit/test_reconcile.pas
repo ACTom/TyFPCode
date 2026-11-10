@@ -27,6 +27,13 @@ type
     procedure CommitConvergesVersionAndBaseline;
     procedure CleanDocumentKeepsExplicitReload;
     procedure ConflictCommitRefusesWithoutWriting;
+    procedure DeletionsOnBothSidesBothApply;
+    procedure ALocalDeletionSurvivesARemoteOne;
+    procedure SidesOfEqualLengthAlignByLine;
+    procedure AnInsertFarAboveARemoteChangeMerges;
+    procedure AConflictNamesItsLineInTheLocalText;
+    procedure AnIdenticalChangeOnBothSidesMerges;
+    procedure AnEditBeyondTheDiffBudgetConflicts;
   end;
 
 implementation
@@ -308,6 +315,134 @@ begin
   finally
     Document.Free;
   end;
+end;
+
+procedure TReconcileTests.DeletionsOnBothSidesBothApply;
+var
+  Outcome: TTyReconcileResult;
+begin
+  Outcome := FReconciler.ReconcileTexts(
+    UnicodeString('a'#10'b'#10'c'#10'd'#10'e'#10),
+    UnicodeString('a'#10'c'#10'd'#10'e'#10),
+    UnicodeString('a'#10'b'#10'c'#10'e'#10));
+  AssertEquals('deletions on distinct lines merge', Ord(rsMerged),
+    Ord(Outcome.Status));
+  AssertEquals('both deletions apply', 'a'#10'c'#10'e'#10,
+    string(Outcome.MergedText));
+end;
+
+procedure TReconcileTests.ALocalDeletionSurvivesARemoteOne;
+var
+  Outcome: TTyReconcileResult;
+begin
+  Outcome := FReconciler.ReconcileTexts(
+    UnicodeString('a'#10'b'#10'c'#10'd'#10),
+    UnicodeString('a'#10'b'#10'c'#10),
+    UnicodeString('a'#10'c'#10'd'#10));
+  AssertEquals('deletions on distinct lines merge', Ord(rsMerged),
+    Ord(Outcome.Status));
+  AssertEquals('the local deletion stays deleted', 'a'#10'c'#10,
+    string(Outcome.MergedText));
+end;
+
+procedure TReconcileTests.SidesOfEqualLengthAlignByLine;
+var
+  Outcome: TTyReconcileResult;
+begin
+  Outcome := FReconciler.ReconcileTexts(
+    UnicodeString('a'#10'b'#10'c'#10'd'#10),
+    UnicodeString('a'#10'c'#10'd'#10'x'#10),
+    UnicodeString('a'#10'b'#10'd'#10'd'#10));
+  AssertEquals('aligned edits on distinct lines merge', Ord(rsMerged),
+    Ord(Outcome.Status));
+  AssertEquals('every edit of both sides applies', 'a'#10'd'#10'd'#10'x'#10,
+    string(Outcome.MergedText));
+end;
+
+procedure TReconcileTests.AnInsertFarAboveARemoteChangeMerges;
+var
+  Outcome: TTyReconcileResult;
+begin
+  Outcome := FReconciler.ReconcileTexts(
+    UnicodeString('l1'#10'l2'#10'l3'#10'l4'#10'l5'#10'l6'#10'l7'#10'l8'#10),
+    UnicodeString('l1'#10'new'#10'l2'#10'l3'#10'l4'#10'l5'#10'l6'#10'l7'#10 +
+      'l8'#10),
+    UnicodeString('l1'#10'l2'#10'l3'#10'l4'#10'l5'#10'l6'#10'L7'#10'l8'#10));
+  AssertEquals('an insert far above a remote change merges', Ord(rsMerged),
+    Ord(Outcome.Status));
+  AssertEquals('the insert and the remote change both apply',
+    'l1'#10'new'#10'l2'#10'l3'#10'l4'#10'l5'#10'l6'#10'L7'#10'l8'#10,
+    string(Outcome.MergedText));
+end;
+
+procedure TReconcileTests.AConflictNamesItsLineInTheLocalText;
+var
+  Outcome: TTyReconcileResult;
+begin
+  Outcome := FReconciler.ReconcileTexts(
+    UnicodeString('a'#10'b'#10'c'#10'd'#10'e'#10'f'#10),
+    UnicodeString('a'#10'x'#10'b'#10'c'#10'd'#10'L'#10'f'#10),
+    UnicodeString('a'#10'b'#10'd'#10'R'#10'f'#10));
+  AssertEquals('two edits of one line conflict', Ord(rsConflict),
+    Ord(Outcome.Status));
+  AssertEquals('only the clashing line conflicts', 1, Length(Outcome.Hunks));
+  AssertEquals('the conflict names its line in the local text', 6,
+    Outcome.Hunks[0].Line);
+  AssertEquals('the hunk names the base', 'e', string(Outcome.Hunks[0].Base));
+  AssertEquals('the hunk names the local edit', 'L',
+    string(Outcome.Hunks[0].Local));
+  AssertEquals('the hunk names the remote edit', 'R',
+    string(Outcome.Hunks[0].Remote));
+  AssertEquals('a conflict emits no merged text', '',
+    string(Outcome.MergedText));
+end;
+
+procedure TReconcileTests.AnIdenticalChangeOnBothSidesMerges;
+var
+  Outcome: TTyReconcileResult;
+begin
+  Outcome := FReconciler.ReconcileTexts(
+    UnicodeString('a'#10'b'#10'c'#10'd'#10'e'#10'f'#10),
+    UnicodeString('a'#10'c'#10'd'#10'e'#10'F'#10),
+    UnicodeString('a'#10'c'#10'D'#10'e'#10'f'#10));
+  AssertEquals('the same deletion on both sides merges', Ord(rsMerged),
+    Ord(Outcome.Status));
+  AssertEquals('the shared deletion applies once with both other edits',
+    'a'#10'c'#10'D'#10'e'#10'F'#10, string(Outcome.MergedText));
+end;
+
+procedure TReconcileTests.AnEditBeyondTheDiffBudgetConflicts;
+var
+  BaseText, LocalText, RemoteText: UnicodeString;
+  Index: Integer;
+  Outcome: TTyReconcileResult;
+begin
+  BaseText := '';
+  LocalText := '';
+  RemoteText := '';
+  for Index := 1 to 1300 do
+  begin
+    BaseText := BaseText + UnicodeString('line ' + IntToStr(Index)) + #10;
+    if (Index >= 2) and (Index <= 1201) then
+      LocalText := LocalText + UnicodeString('mine ' + IntToStr(Index)) + #10
+    else
+      LocalText := LocalText + UnicodeString('line ' + IntToStr(Index)) + #10;
+    if Index = 1300 then
+      RemoteText := RemoteText + UnicodeString('theirs') + #10
+    else
+      RemoteText := RemoteText + UnicodeString('line ' + IntToStr(Index)) + #10;
+  end;
+  Outcome := FReconciler.ReconcileTexts(BaseText, LocalText, RemoteText);
+  AssertEquals('a side too large to diff conflicts', Ord(rsConflict),
+    Ord(Outcome.Status));
+  AssertEquals('the over-budget conflict is one hunk', 1,
+    Length(Outcome.Hunks));
+  AssertEquals('the over-budget conflict names the first local edit', 2,
+    Outcome.Hunks[0].Line);
+  AssertEquals('the over-budget conflict names its reason',
+    'diff-budget-exceeded', string(Outcome.Hunks[0].Reason));
+  AssertEquals('a conflict emits no merged text', '',
+    string(Outcome.MergedText));
 end;
 
 initialization

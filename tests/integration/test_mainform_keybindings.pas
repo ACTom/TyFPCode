@@ -5,14 +5,11 @@ unit test_mainform_keybindings;
 interface
 
 uses
-  tyControls.ListBox,
-  Classes, SysUtils, Controls, StdCtrls, fpcunit, testregistry,
+  Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.app.keybindings, tyfpcode.core.settings, tyfpcode.mainform,
   test_support;
 
 type
-  TTyControlAccess = class(TControl);
-
   TMainFormKeybindingsTests = class(TTestCase)
   private
     FForm: TMainForm;
@@ -20,7 +17,7 @@ type
     FSettingsExisted: Boolean;
     FSettingsPath: string;
     FSettingsSnapshot: RawByteString;
-    function ChildNamed(const AName: string): TControl;
+    function RowsText: string;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
   protected
@@ -35,11 +32,14 @@ type
 implementation
 
 const
-  ShippedCommandIds: array[0..11] of string = (
+  ShippedCommandIds: array[0..18] of string = (
     'workbench.open', 'workbench.save', 'workbench.build',
     'workbench.run', 'workbench.stop', 'workbench.startcenter',
     'workbench.bindtoolchain', 'workbench.find', 'workbench.complete',
-    'workbench.definition', 'workbench.references', 'workbench.terminal');
+    'workbench.definition', 'workbench.references', 'workbench.terminal',
+    'workbench.runprofile', 'workbench.buildcontext', 'workbench.launch',
+    'workbench.toolchain', 'workbench.operations', 'workbench.rename',
+    'workbench.notifications');
 
 procedure TMainFormKeybindingsTests.SnapshotUserSettings;
 begin
@@ -90,43 +90,38 @@ begin
     Removed);
 end;
 
-function TMainFormKeybindingsTests.ChildNamed(const AName: string): TControl;
+function TMainFormKeybindingsTests.RowsText: string;
 var
-  Found: TComponent;
+  Index: Integer;
+  Titles: TStringArray;
 begin
-  Found := FindOwnedComponent(FForm, AName);
-  AssertNotNull('the workbench child ' + AName + ' is reachable by name',
-    Found);
-  AssertTrue('the workbench child ' + AName + ' is a control',
-    Found is TControl);
-  Result := TControl(Found);
+  Titles := FForm.QuickPickTitlesForTest;
+  Result := '';
+  for Index := 0 to High(Titles) do
+    Result := Result + Titles[Index] + LineEnding;
 end;
 
 procedure TMainFormKeybindingsTests.TheOverlayListsEveryShippedCommand;
 var
   I: Integer;
-  List: TTyListBox;
 begin
   FForm.OpenKeybindings;
-  List := ChildNamed('KeybindingsList') as TTyListBox;
-  AssertEquals('every shipped command lists', 12, List.Items.Count);
+  AssertEquals('every shipped command lists', 19,
+    Length(FForm.QuickPickTitlesForTest));
   for I := 0 to High(ShippedCommandIds) do
     AssertTrue('the shipped command lists: ' + ShippedCommandIds[I],
-      Pos(ShippedCommandIds[I], List.Items.Text) > 0);
-  AssertTrue('the open default chord lists',
-    Pos('Ctrl+O', List.Items.Text) > 0);
-  AssertTrue('the run default chord lists',
-    Pos('F9', List.Items.Text) > 0);
-  AssertTrue('unbound commands list as unbound',
-    Pos('unbound', List.Items.Text) > 0);
-  AssertTrue('the overlay is visible',
-    ChildNamed('KeybindingsHost').Visible);
+      Pos(ShippedCommandIds[I], RowsText) > 0);
+  AssertTrue('the open default chord lists', Pos('Ctrl+O', RowsText) > 0);
+  AssertTrue('the run default chord lists', Pos('F9', RowsText) > 0);
+  AssertTrue('the rename default chord lists',
+    Pos('F2 workbench.rename', RowsText) > 0);
+  AssertTrue('unbound commands list as unbound', Pos('unbound', RowsText) > 0);
+  AssertTrue('the overlay is visible', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormKeybindingsTests.SeededConflictSurfacesRowPlusMovesEffectiveBinding;
 var
   Found: TTyKeybinding;
-  List: TTyListBox;
 begin
   FForm.RegisterKeybindingForTest('workbench.open', 'Ctrl+Shift+O', '',
     '', 10, 'user');
@@ -138,15 +133,12 @@ begin
   AssertEquals('the seeded record moves the effective binding',
     'Ctrl+Shift+O', Found.Chord);
   FForm.OpenKeybindings;
-  List := ChildNamed('KeybindingsList') as TTyListBox;
-  AssertEquals('twelve commands plus one conflict list', 13,
-    List.Items.Count);
+  AssertEquals('nineteen commands plus one conflict list', 20,
+    Length(FForm.QuickPickTitlesForTest));
   AssertTrue('the conflict row names the winner',
-    Pos('workbench.quickopen', List.Items.Text) > 0);
-  AssertTrue('the conflict row names shadowing',
-    Pos('shadows', List.Items.Text) > 0);
-  AssertTrue('the conflict row names the chord',
-    Pos('Ctrl+O', List.Items.Text) > 0);
+    Pos('workbench.quickopen', RowsText) > 0);
+  AssertTrue('the conflict row names shadowing', Pos('shadows', RowsText) > 0);
+  AssertTrue('the conflict row names the chord', Pos('Ctrl+O', RowsText) > 0);
 end;
 
 procedure TMainFormKeybindingsTests.DismissingChangesNothing;
@@ -156,9 +148,8 @@ var
 begin
   CountBefore := FForm.Keybindings.BindingCount;
   FForm.OpenKeybindings;
-  FForm.InvokeKeybindingsForTest;
-  AssertTrue('the overlay dismisses after invoke',
-    not ChildNamed('KeybindingsHost').Visible);
+  FForm.InvokeQuickPickItemForTest('workbench.open');
+  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
   AssertEquals('invoking rebinds nothing', CountBefore,
     FForm.Keybindings.BindingCount);
   AssertTrue('the open binding survives',
@@ -166,7 +157,7 @@ begin
       Found));
   AssertEquals('Ctrl+O', Found.Chord);
   FForm.OpenKeybindings;
-  FForm.CloseKeybindings;
+  FForm.CloseQuickPick;
   AssertEquals('closing rebinds nothing', CountBefore,
     FForm.Keybindings.BindingCount);
 end;

@@ -1,0 +1,11 @@
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8"
+
+#: tyfpcode.ui.renameframe.renamefindingoccurrences
+msgid "Finding occurrences..."
+msgstr ""
+
+#: tyfpcode.ui.renameframe.renamerefusedwithoutreason
+msgid "The rename was refused."
+msgstr ""
+

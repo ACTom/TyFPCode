@@ -929,8 +929,8 @@ begin
   AssertEquals('which is called Projects', 'Projects',
     TTyToolWindow(Child('ProjectWin')).Caption);
   AssertNull('no project memo is left', FindOwnedComponent(FForm, 'ProjectMemo'));
-  AssertTrue('the workspace selectors stay in the window',
-    LivesInside(Child('WorkspaceBar'), Child('ProjectWin')));
+  AssertNull('the workspace selectors left the window',
+    FindOwnedComponent(FForm, 'WorkspaceBar'));
 end;
 
 procedure TMainFormStructuredTests.TheMenuActivatesAProject;

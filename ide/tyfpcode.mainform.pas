@@ -5,11 +5,12 @@ unit tyfpcode.mainform;
 interface
 
 uses
-  Classes, Forms, Controls, ExtCtrls, StdCtrls, Graphics, Menus, LCLType,
+  Classes, SysUtils, Forms, Controls, ExtCtrls, StdCtrls, Graphics, Menus, LCLType,
   tyControls.Notification, tyControls.Alert,
   tyControls.Form, tyControls.Panel, tyControls.Button, tyControls.GlyphButtons,
   tyControls.Menu, tyControls.Edit, tyControls.ComboBox, tyControls.ListBox,
   tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
+  tyControls.ActivityIndicator, tyControls.Types,
   tyControls.ToolWindows, tyControls.ToolWindows.Manager, tyControls.TreeView,
   tyControls.Icons.Lucide, tyControls.PageControl, tyControls.TabSheet,
   ATSynEdit, ATSynEdit_Carets, ATStringProc,
@@ -36,20 +37,23 @@ uses
   tyfpcode.term.tools,
   tyfpcode.vcs.merge, tyfpcode.vcs.snapshot,
   tyfpcode.vcs.snapshotrefresh,
-  tyfpcode.multiview.registry, tyfpcode.multiview.reconcile,
+  tyfpcode.multiview.registry,
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
   tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
   tyfpcode.ui.welcomeframe, tyfpcode.app.welcomepage, tyfpcode.core.capability,
   tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
-  tyfpcode.ui.helpview,
+  tyfpcode.ui.helpview, tyControls.ListView, tyfpcode.core.listsurface,
+  tyfpcode.ui.listsurface, tyfpcode.ui.completionview,
+  tyControls.Popover, tyfpcode.app.quickpick, tyfpcode.ui.quickpickframe,
   tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
   tyfpcode.ui.problemsframe, tyfpcode.ui.problemsview, tyfpcode.core.treesurface,
   tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
   tyfpcode.ui.projectview,
   tyfpcode.ui.recoveryview,
-  tyfpcode.ui.renameview, tyfpcode.ui.searchview,
+  tyfpcode.ui.renameframe, tyfpcode.ui.refactorpreview,
+  tyfpcode.ui.refactorpreviewframe, tyfpcode.ui.searchview,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
   tyfpcode.ui.templateview,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
@@ -58,14 +62,20 @@ uses
   tyfpcode.ui.extview, tyfpcode.ui.extsdkview, tyfpcode.ui.opsview, tyfpcode.ui.layout,
   tyfpcode.build.outputsurface, tyfpcode.ui.outputview, tyfpcode.ui.problems, tyfpcode.ui.quickfix,
   tyfpcode.build.diagnostics,
-  tyfpcode.ui.splitview, tyfpcode.ui.reconcileview,
-  tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalview,
-  tyfpcode.ui.commandcenter, tyfpcode.ui.operations,
-  tyfpcode.ui.notifications, tyfpcode.ui.keybindings,
+  tyfpcode.ui.splitview, tyfpcode.ui.changebarframe,
+  tyfpcode.app.externalchange,
+  tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalkeys,
+  tyfpcode.ui.operations,
+  tyfpcode.ui.notificationsframe,
+  tyfpcode.ui.keybindings, tyControls.Painter, BGRABitmap,
   tyfpcode.test.debuglink;
 
 type
-  TTyShippedCommands = array[0..11] of string;
+  TTyShippedCommands = array[0..18] of string;
+
+  TTyRenameStep = (rsNone, rsApply, rsPreview, rsCancel);
+
+  TTyChangeStep = (cbsNone, cbsMerge, cbsReload, cbsKeep);
 
   TTyDesignerPendingCommit = record
     Correlation: Int64;
@@ -127,10 +137,6 @@ type
     FThirdCaption: string;
     FSplitKey: string;
     FSplitViewsLive: Boolean;
-    FReconcileHost: TTyPanel;
-    FReconcileMemo: TTyMemo;
-    FReconcileView: TTyReconcileView;
-    FReconcileKey: string;
     FOutputMemo: TTyMemo;
     FOutputView: TTyOutputView;
     FProblems: TTyProblemsProjection;
@@ -152,26 +158,23 @@ type
     FProjectsFrame: TTyProjectsFrame;
     FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
-    FWorkspaceBar: TTyPanel;
-    FConfigCombo: TTyComboBox;
-    FStartupCombo: TTyComboBox;
-    FToolchainCombo: TTyComboBox;
-    FProfileCombo: TTyComboBox;
-    FProfileEdit: TTyEdit;
-    FRunProfileButton: TTyButton;
-    FTargetCpuEdit: TTyEdit;
-    FTargetOsEdit: TTyEdit;
-    FTargetButton: TTyButton;
-    FRefreshingWorkspace: Boolean;
-    FRenameActions: TTyPanel;
-    FRenameBar: TTyPanel;
-    FRenameButton: TTyButton;
-    FRenameCancelButton: TTyButton;
-    FRenameCommitButton: TTyButton;
-    FRenameEdit: TTyEdit;
-    FRenameMemo: TTyMemo;
-    FRenameRevision: QWord;
-    FRenameView: TTyRenameView;
+    FRenameAwaiting: TTyRenameStep;
+    FRenameClosing: Boolean;
+    FRenameColumn: Integer;
+    FRenameFrame: TTyRenameFrame;
+    FRenameLine: Integer;
+    FRenameOldName: string;
+    FRenamePopover: TTyPopover;
+    FRenameTextPath: string;
+    FRenameText: UnicodeString;
+    FRenameWanted: TTyRenameStep;
+    FChangeBar: TTyChangeBarFrame;
+    FChangeShown: TTyExternalChange;
+    FChangeShownModified: Boolean;
+    FChangeWanted: TTyChangeStep;
+    FRefactorPreviewDropWanted: Boolean;
+    FRefactorPreviewFrame: TTyRefactorPreviewFrame;
+    FRefactorPreviewWin: TTyToolWindow;
     FSearchFrame: TTySearchFrame;
     FSearchView: TTySearchView;
     FLastSearchReport: TTyWorkspaceSearchReport;
@@ -182,17 +185,21 @@ type
     FOutlineView: TTyOutlineView;
     FOutlineKey: string;
     FCompletionDismiss: Boolean;
-    FCompletionHost: TTyPanel;
-    FCompletionList: TTyListBox;
+    FCompletionActivated: Boolean;
+    FCompletionItems: TTyLangItems;
+    FCompletionLine: Integer;
+    FCompletionList: TTyListView;
     FCompletionPrefix: string;
+    FCompletionStart: Integer;
+    FCompletionSurface: TTyListViewSurface;
+    FCompletionSurfaceRef: ITyListSurface;
+    FCompletionView: TTyCompletionView;
     FSnippetCatalog: TTySnippetCatalog;
     FSnippetKeys: TTySnippetKeyAdapter;
-    FTerminalInput: TTyEdit;
-    FTerminalMemo: TTyMemo;
     FTerminalSession: TTyTerminalSession;
     FTerminalTranscript: UTF8String;
-    FTerminalView: TTyTerminalView;
     FTerminalWasOpen: Boolean;
+    FTerminalBehindConPty: Boolean;
     FToolchainAnnounced: Boolean;
     FTerminalTabs: TTyTerminalTabList;
     FTerminalNewButton: TTySpeedButton;
@@ -253,6 +260,10 @@ type
     FStatusProblems: string;
     FStatusActivity: string;
     FStatusPanelItems: array of TTyStatusItem;
+    FStatusIndicator: TTyActivityIndicator;
+    FStatusPressClosedIt: Boolean;
+    FStatusLeftCount: Integer;
+    FStatusPressList: TTyQuickPickList;
     FPollTimer: TTimer;
     FController: TAppController;
     FRegistry: TTyToolchainRegistry;
@@ -321,32 +332,34 @@ type
     FToolchains: ITyToolchainSource;
     FCenterRegistry: TTyCommandRegistry;
     FCenterEngine: TTyCommandCenter;
-    FCenterView: TTyCommandCenterView;
-    FCenterHost: TTyPanel;
-    FCenterEdit: TTyEdit;
-    FCenterList: TTyListBox;
     FCenterItems: TTyCenterItems;
+    FQuickPick: TTyPopover;
+    FQuickPickFrame: TTyQuickPickFrame;
+    FQuickPickList: TTyQuickPickList;
+    FQuickPickItems: TTyPickItems;
+    FQuickPickInvokeWanted: Boolean;
+    FQuickPickCloseWanted: Boolean;
+    FQuickPickClosing: Boolean;
+    FQuickPickClosedItself: Boolean;
+    FQuickPickOpenedFrom: TWinControl;
+    FTitleBoxPressClosedIt: Boolean;
     FOperations: TTyOperationCenter;
-    FOperationView: TTyOperationView;
-    FOperationsHost: TTyPanel;
-    FOperationsList: TTyListBox;
-    FOperationsShown: TTyOperations;
     FNotifications: TTyNotificationCenter;
-    FNotificationView: TTyNotificationView;
     FNotificationProducer: TTyNotificationProducer;
     FOpenOperationId: string;
     FOpenOperationKind: TAppOperationState;
-    FNotificationsHost: TTyPanel;
-    FNotificationsList: TTyListBox;
+    FNotificationsFrame: TTyNotificationsFrame;
+    FNotificationsPopover: TTyPopover;
+    FNotificationsClosing: Boolean;
+    FNotificationsClosedItself: Boolean;
+    FNotificationsOpenedFrom: TWinControl;
+    FStatusPressBellClosedIt: Boolean;
     FNotificationsShown: TTyNotifications;
     FToasts: TTyToastCenter;
     FToastCards: TList;
     FClosedToasts: TList;
-    FCenterHadFocus: Boolean;
+    FHeldToasts: TList;
     FKeybindings: TTyKeybindingRegistry;
-    FKeybindingView: TTyKeybindingView;
-    FKeybindingsHost: TTyPanel;
-    FKeybindingsList: TTyListBox;
     FLeftBar: TTyToolWindowBar;
     FRightBar: TTyToolWindowBar;
     FEditorHost: TTyPanel;
@@ -359,7 +372,6 @@ type
     FOutlineWin: TTyToolWindow;
     FFilesWin: TTyToolWindow;
     FSearchWin: TTyToolWindow;
-    FRenameWin: TTyToolWindow;
     FOutputWin: TTyToolWindow;
     FProblemsWin: TTyToolWindow;
     FTerminalWin: TTyToolWindow;
@@ -440,28 +452,66 @@ type
     procedure HandleCodeEditorKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
     procedure CommitCompletion;
+    procedure RunPendingCompletion;
     procedure ShowCompletion(const AItems: TTyLangItems);
     procedure HideCompletion;
     procedure RequestCompletion;
     procedure HandleCompleteClick(Sender: TObject);
-    procedure HandleCompletionCommit(Sender: TObject);
-    procedure HandleCompletionExit(Sender: TObject);
+    procedure HandleCompletionActivate(ARow: TTyListRowId);
+    procedure HandleCompletionEditorExit(Sender: TObject);
+    procedure HandleCodeCaretChange(Sender: TObject);
+    procedure UpdateCompletionAtCaret;
+    function CompletionOpen: Boolean;
     procedure HandleDefinitionClick(Sender: TObject);
     procedure HandleReferencesClick(Sender: TObject);
     procedure HandleSearchClick(Sender: TObject);
     procedure HandleSearchActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
     procedure RevealSearch;
-    procedure HandleRenamePreviewClick(Sender: TObject);
-    procedure HandleCommitRenameClick(Sender: TObject);
-    procedure HandleCancelRenameClick(Sender: TObject);
-    procedure HandleConfigChange(Sender: TObject);
-    procedure HandleStartupChange(Sender: TObject);
-    procedure HandleToolchainChange(Sender: TObject);
-    procedure HandleProfileChange(Sender: TObject);
-    procedure HandleTargetClick(Sender: TObject);
-    procedure HandleRunProfileClick(Sender: TObject);
-    procedure RefreshWorkspaceSelectors;
+    procedure HandleRenameClick(Sender: TObject);
+    procedure HandleRenameApplyRequest(Sender: TObject);
+    procedure HandleRenamePreviewRequest(Sender: TObject);
+    procedure HandleRenameCancelRequest(Sender: TObject);
+    procedure HandleRenameShow(Sender: TObject);
+    procedure HandleRenameHide(Sender: TObject);
+    procedure RunPendingRename;
+    procedure HandleChangeMergeRequest(Sender: TObject);
+    procedure HandleChangeReloadRequest(Sender: TObject);
+    procedure HandleChangeKeepRequest(Sender: TObject);
+    procedure RunPendingChange;
+    procedure RefreshChangeBar;
+    procedure NoteRenameAnswer;
+    procedure CloseRenameBox;
+    procedure OpenRefactorPreview;
+    procedure DiscardRefactorPreview;
+    procedure FreeRefactorPreview;
+    procedure HandleApplyRenameClick(Sender: TObject);
+    procedure HandleDiscardRenameClick(Sender: TObject);
+    procedure HandleRefactorPreviewActivate(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    function TryRenameTextOf(const APath: string;
+      out AText: UnicodeString): Boolean;
+    function RenameLineOf(const APath: string; AOffset: Integer): Integer;
+    procedure HandleStatusBarMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure HandleStatusBarMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure HandleStatusIndicatorMouseUp(Sender: TObject;
+      Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure ClickStatusItem(AItem: TTyStatusItem);
+    procedure PositionStatusIndicator;
+    function StatusPanelRect(AIndex: Integer): TRect;
+    function PanelOfItem(AItem: TTyStatusItem): Integer;
+    function ItemOfPanel(APanel: Integer; out AItem: TTyStatusItem): Boolean;
+    procedure HandleStatusBarDrawPanel(AStatusBar: TTyCustomStatusBar;
+      APanel: TTyStatusPanel; APainter: TTyPainter; const ARect: TRect);
+    function BellIconName: string;
+    function LoadedProjectPaths(AIncludeStartup: Boolean): TStringArray;
+    function LaunchProfileNames: TStringArray;
+    function ToolchainIds: TStringArray;
+    function BuildModeNames: TStringArray;
+    procedure ApplyPickedContext(const AId: string);
+    procedure RunActiveProfile;
     procedure HandleDocumentTabChange(Sender: TObject);
     procedure HandleDocumentTabMouseUp(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
@@ -561,8 +611,8 @@ type
     procedure RefreshCommandCenterCaption;
     procedure RefreshStatusItems;
     procedure MoveActiveBottomWindow(ADelta: Integer);
-    procedure HandleTerminalInputKey(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
+    procedure HandleTerminalShortcutQuery(Sender: TObject; AKey: Word;
+      AShift: TShiftState; var APassToApplication: Boolean);
     procedure HandleTerminalControlData(Sender: TObject;
       const AData: RawByteString);
     procedure HandleTerminalControlResize(Sender: TObject; ACols,
@@ -612,8 +662,6 @@ type
     procedure RefreshCommandState;
     procedure RefreshSplitViews;
     function SplitRevisionKey: string;
-    function ReconcileRevisionKey: string;
-    procedure RefreshReconciliation;
     function DesignerRevisionKey: string;
     function DesignerWanted: Boolean;
     function ResolvedDesignerHostPath: string;
@@ -649,32 +697,44 @@ type
     procedure ReleaseSplitHosts;
     procedure RegisterCenterCommands;
     procedure SyncCenterEnablement;
-    procedure RenderCenter(const AQuery: string);
+    procedure QueryCenter(const AQuery: string);
     procedure RenderOperations;
-    procedure HandleOperationsInvoke(Sender: TObject);
-    procedure HandleOperationsKey(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
+    procedure RenderQuickPick;
+    function QuickPickSourceItems(AList: TTyQuickPickList): TTyPickItems;
+    procedure InvokeQuickPickSelection;
+    procedure RunCenterCommand(const AId: string);
+    procedure RunCenterItem(const AChosen: TTyCenterItem);
+    procedure RunPendingQuickPick;
+    procedure HandleTitleBoxMouseDown(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure HandleTitleBoxMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure HandleQuickPickQueryChange(Sender: TObject);
+    procedure HandleQuickPickInvokeRequest(Sender: TObject);
+    procedure HandleQuickPickCloseRequest(Sender: TObject);
+    procedure HandleQuickPickShow(Sender: TObject);
+    procedure HandleQuickPickHide(Sender: TObject);
+    procedure RememberOpenedFrom(var AOpenedFrom: TWinControl);
+    procedure ReturnFocusAfterPopover(var AOpenedFrom: TWinControl);
     procedure RenderNotifications;
-    procedure HandleNotificationsInvoke(Sender: TObject);
+    procedure HandleNotificationsRowActivate(ARow: TTyListRowId);
+    procedure HandleNotificationsClear(Sender: TObject);
+    procedure HandleNotificationsShow(Sender: TObject);
+    procedure HandleNotificationsHide(Sender: TObject);
     function OperationContextText: string;
     procedure ShowToast(const ATitle, AContext: string;
       AType: TTyNotificationType);
     function GetToastCard(AIndex: Integer): tyControls.Notification.TTyNotification;
     procedure RevealFailedBuildShelf;
-    procedure HandleNotificationsKey(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
     procedure RegisterKeybindingDefaults;
     procedure ShippedCommandIds(out ACommandIds: TTyShippedCommands);
-    procedure HandleCenterEditChange(Sender: TObject);
-    procedure HandleCenterInvoke(Sender: TObject);
     procedure HandleToastClosed(Sender: TObject);
-    procedure HandleCenterEnter(Sender: TObject);
     procedure RefreshToasts;
-    procedure RefreshCommandCenterFocus;
-    procedure HandleCenterKey(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
+    function PopoverShowing: Boolean;
   protected
     function CreateTerminalProvider: ITyTerminalProvider; virtual;
+    procedure Notification(AComponent: TComponent;
+      Operation: TOperation); override;
   public
     destructor Destroy; override;
     procedure OpenCommandCenter;
@@ -685,15 +745,31 @@ type
     procedure ToggleRightBar;
     procedure FilterCommandCenter(const AQuery: string);
     procedure OpenOperations;
-    procedure CloseOperations;
+    function CompletionRowsForTest: TStringArray;
+    function CompletionSelectedForTest: Integer;
+    procedure OpenQuickPick(AList: TTyQuickPickList);
+    procedure CloseQuickPick;
+    function QuickPickShowing: Boolean;
+    procedure StartRename;
+    function RenameBoxShowing: Boolean;
+    function QuickPickTitlesForTest: TStringArray;
+    function QuickPickDetailsForTest: TStringArray;
+    function QuickPickSelectedForTest: Integer;
+    function QuickPickListForTest: TTyQuickPickList;
+    procedure ClickStatusItemForTest(AItem: TTyStatusItem);
+    procedure InvokeQuickPickItemForTest(const AId: string);
     procedure StartOperationForTest(const AKind, ATitle, AContext: string);
-    procedure InvokeOperationsForTest;
     property Operations: TTyOperationCenter read FOperations;
     procedure OpenNotifications;
     procedure CloseNotifications;
+    procedure ToggleNotifications;
+    function NotificationsShowing: Boolean;
+    function NotificationTitlesForTest: TStringArray;
+    function NotificationDetailsForTest: TStringArray;
+    function NotificationIconsForTest: TStringArray;
+    function BellIconForTest: string;
     procedure PostNotificationForTest(AKind: TTyNotificationKind;
       const ATitle, ADetail, ASource: string);
-    procedure InvokeNotificationsForTest;
     property Notifications: TTyNotificationCenter read FNotifications;
     property Toasts: TTyToastCenter read FToasts;
     function ToastCardCount: Integer;
@@ -728,7 +804,6 @@ type
     procedure SetTerminalRenameTextForTest(const AText: string);
     function StatusTextForTest: string;
     function StatusItemText(AItem: TTyStatusItem): string;
-    procedure HandleProfileSelectForTest(const AName: string);
     procedure StageOutputLineForTest(const ALine: string);
     procedure StageOutputLineWithProducerForTest(const ALine,
       AProducer: string);
@@ -793,14 +868,8 @@ type
     procedure NoteControllerTransition(APrevious, ACurrent: TAppOperationState;
       ABuildSucceeded: Boolean; AExitCode: Integer; AStopped: Boolean);
     procedure OpenKeybindings;
-    procedure CloseKeybindings;
-    procedure RenderKeybindings;
-    procedure HandleKeybindingsInvoke(Sender: TObject);
-    procedure HandleKeybindingsKey(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
     procedure RegisterKeybindingForTest(const ACommandId, AChord, AWhen,
       APlatform: string; APriority: Integer; const ASource: string);
-    procedure InvokeKeybindingsForTest;
     property Keybindings: TTyKeybindingRegistry read FKeybindings;
     procedure NoteSourceSnapshot(const ASnapshot: TTyRepositorySnapshot);
     function OpenDocument: Boolean; overload;
@@ -925,11 +994,13 @@ var
 
 resourcestring
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
+  TerminalClosedSuffix =
+    ' is not open. Use the Terminal action to start a session.';
 
 implementation
 
 uses
-  SysUtils, Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyfpcode.core.lexer,
+  Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyControls.Terminal.Buffer, tyfpcode.core.lexer,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
   tyfpcode.build.directfpc,
   tyfpcode.core.toolchain,
@@ -941,8 +1012,57 @@ uses
 
 {$R *.lfm}
 
+{$IFDEF WINDOWS}
+type
+  TTerminalOsVersionInfo = record
+    dwOSVersionInfoSize: LongWord;
+    dwMajorVersion: LongWord;
+    dwMinorVersion: LongWord;
+    dwBuildNumber: LongWord;
+    dwPlatformId: LongWord;
+    szCSDVersion: array[0..127] of WideChar;
+  end;
+
+function RtlGetVersion(var AInfo: TTerminalOsVersionInfo): LongInt; stdcall;
+  external 'ntdll.dll' name 'RtlGetVersion';
+
+function WindowsBuildNumber: Integer;
+var
+  Info: TTerminalOsVersionInfo;
+begin
+  Info := Default(TTerminalOsVersionInfo);
+  Info.dwOSVersionInfoSize := SizeOf(Info);
+  if RtlGetVersion(Info) <> 0 then
+    Exit(0);
+  Result := Integer(Info.dwBuildNumber);
+end;
+{$ELSE}
+function WindowsBuildNumber: Integer;
+begin
+  Result := 0;
+end;
+{$ENDIF}
+
+const
+  CompletionListWidth = 360;
+  CompletionListHeight = 200;
+  CompletionCaretGap = 18;
+  CompletionPageRows = 8;
+
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
+  StatusOperationsIndent = '     ';
+  CommandTitleRunProfile = 'Run Active Profile';
+  CommandTitleBuildContext = 'Change Build Context...';
+  CommandTitleLaunch = 'Change Startup Project or Profile...';
+  CommandTitleToolchain = 'Change Toolchain...';
+  CommandTitleOperations = 'Show Running Operations';
+  CommandTitleNotifications = 'Show Notifications';
+  RunProfileNeedsWorkspace =
+    'Open a project or file before running a launch profile.';
+  RunProfileNeedsProfile =
+    'Choose a launch profile before running one.';
+  RunProfileUnknown = 'No launch profile names %s in %s';
   StatusItemEllipsis = '…';
   TabMenuCloseCaption = 'Close';
   ModuleViewCodeCaption = 'Code';
@@ -963,6 +1083,10 @@ resourcestring
   TabMenuCloseSavedCaption = 'Close Saved';
   TabMenuCopyPathCaption = 'Copy Path';
   CommandCenterCaptionFormat = 'Search %s';
+  CommandTitleRenameSymbol = 'Rename Symbol';
+  RefactorPreviewCaption = 'Refactor Preview';
+  ApplyRenameCaption = 'Apply';
+  DiscardRenameCaption = 'Discard';
   CommandCenterCaptionEmpty = 'Search';
 
 function StripStatusSeparator(const AText: string): string;
@@ -975,106 +1099,22 @@ begin
 end;
 
 type
-  TTyListBoxCenterSurface = class(TInterfacedObject, ITyCommandCenterSurface)
-  private
-    FList: TTyListBox;
+  TTyStatusBarInk = class(TTyStatusBar)
   public
-    constructor Create(AList: TTyListBox);
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
+    procedure ReadInk(out AColor: TTyColor; out AFontName: string;
+      out AWeight, ASize: Integer);
   end;
 
-  TTyListBoxOperationSurface = class(TInterfacedObject, ITyOperationSurface)
-  private
-    FList: TTyListBox;
-  public
-    constructor Create(AList: TTyListBox);
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
-  end;
-
-  TTyListBoxNotificationSurface = class(TInterfacedObject,
-    ITyNotificationSurface)
-  private
-    FList: TTyListBox;
-  public
-    constructor Create(AList: TTyListBox);
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
-  end;
-
-  TTyListBoxKeybindingSurface = class(TInterfacedObject,
-    ITyKeybindingSurface)
-  private
-    FList: TTyListBox;
-  public
-    constructor Create(AList: TTyListBox);
-    procedure ClearChoices;
-    procedure AppendChoice(const AText: string);
-  end;
-
-constructor TTyListBoxCenterSurface.Create(AList: TTyListBox);
+procedure TTyStatusBarInk.ReadInk(out AColor: TTyColor; out AFontName: string;
+  out AWeight, ASize: Integer);
+var
+  Style: TTyStyleSet;
 begin
-  inherited Create;
-  FList := AList;
-end;
-
-procedure TTyListBoxCenterSurface.ClearChoices;
-begin
-  FList.Items.Clear;
-end;
-
-procedure TTyListBoxCenterSurface.AppendChoice(const AText: string);
-begin
-  FList.Items.Add(AText);
-end;
-
-constructor TTyListBoxOperationSurface.Create(AList: TTyListBox);
-begin
-  inherited Create;
-  FList := AList;
-end;
-
-procedure TTyListBoxOperationSurface.ClearChoices;
-begin
-  FList.Items.Clear;
-end;
-
-procedure TTyListBoxOperationSurface.AppendChoice(const AText: string);
-begin
-  FList.Items.Add(AText);
-end;
-
-constructor TTyListBoxNotificationSurface.Create(AList: TTyListBox);
-begin
-  inherited Create;
-  FList := AList;
-end;
-
-procedure TTyListBoxNotificationSurface.ClearChoices;
-begin
-  FList.Items.Clear;
-end;
-
-procedure TTyListBoxNotificationSurface.AppendChoice(const AText: string);
-begin
-  FList.Items.Add(AText);
-end;
-
-constructor TTyListBoxKeybindingSurface.Create(AList: TTyListBox);
-begin
-  inherited Create;
-  FList := AList;
-end;
-
-procedure TTyListBoxKeybindingSurface.ClearChoices;
-begin
-  FList.Items.Clear;
-end;
-
-procedure TTyListBoxKeybindingSurface.AppendChoice(const AText: string);
-begin
-  FList.Items.Add(AText);
+  Style := CurrentStyle;
+  AColor := Style.TextColor;
+  AFontName := Style.FontName;
+  AWeight := Style.FontWeight;
+  ASize := ResolveFontSize(Style);
 end;
 
 function DesignerWorkbenchMissingClass(const ALfmText: string;
@@ -1274,40 +1314,6 @@ begin
   Result := ExtractFilePath(ParamStr(0)) + 'tyfpcode-langworker.exe';
 end;
 
-function DecodeReconcileSide(const ABytes: RawByteString): UnicodeString;
-var
-  Payload: RawByteString;
-  ReadIndex, WriteIndex: Integer;
-begin
-  Payload := ABytes;
-  if (Length(Payload) >= 3) and (Ord(Payload[1]) = $EF) and
-    (Ord(Payload[2]) = $BB) and (Ord(Payload[3]) = $BF) then
-    Payload := Copy(Payload, 4, MaxInt);
-  Result := UTF8Decode(UTF8String(Payload));
-  if Length(Result) = 0 then
-    Exit;
-  ReadIndex := 1;
-  WriteIndex := 1;
-  while ReadIndex <= Length(Result) do
-  begin
-    if Result[ReadIndex] = #13 then
-    begin
-      Result[WriteIndex] := #10;
-      Inc(WriteIndex);
-      Inc(ReadIndex);
-      if (ReadIndex <= Length(Result)) and (Result[ReadIndex] = #10) then
-        Inc(ReadIndex);
-    end
-    else
-    begin
-      Result[WriteIndex] := Result[ReadIndex];
-      Inc(WriteIndex);
-      Inc(ReadIndex);
-    end;
-  end;
-  SetLength(Result, WriteIndex - 1);
-end;
-
 function ShortProductVersion: string;
 var
   Space: Integer;
@@ -1339,6 +1345,21 @@ var
 begin
   if Assigned(FPollTimer) then
     FPollTimer.Enabled := False;
+  if Assigned(FQuickPick) then
+  begin
+    FQuickPick.OnHide := nil;
+    FQuickPick.Hide;
+  end;
+  if Assigned(FRenamePopover) then
+  begin
+    FRenamePopover.OnHide := nil;
+    FRenamePopover.Hide;
+  end;
+  if Assigned(FNotificationsPopover) then
+  begin
+    FNotificationsPopover.OnHide := nil;
+    FNotificationsPopover.Hide;
+  end;
   DropHighlighters;
   if Assigned(FSession) and Assigned(FController) then
   begin
@@ -1368,8 +1389,10 @@ begin
   FRecoveryView := nil;
   FProjectView := nil;
   FSearchView := nil;
-  FRenameView.Free;
-  FRenameView := nil;
+  FCompletionView.Free;
+  FCompletionView := nil;
+  FCompletionSurfaceRef := nil;
+  FCompletionSurface := nil;
   FOutlineView := nil;
   FTemplateView.Free;
   FTemplateView := nil;
@@ -1383,8 +1406,6 @@ begin
   FExplorerView := nil;
   FFpdocView.Free;
   FFpdocView := nil;
-  FTerminalView.Free;
-  FTerminalView := nil;
   FTasksView.Free;
   FTasksView := nil;
   FSourceControlView := nil;
@@ -1392,8 +1413,6 @@ begin
   FSourceRefresh := nil;
   FMergeView.Free;
   FMergeView := nil;
-  FReconcileView.Free;
-  FReconcileView := nil;
   FreeDesigner;
   FDebugView.Free;
   FDebugView := nil;
@@ -1411,26 +1430,20 @@ begin
   FTestDebugLink := nil;
   FDesignView.Free;
   FDesignView := nil;
-  FCenterView.Free;
-  FCenterView := nil;
-  FOperationView.Free;
-  FOperationView := nil;
   FOperations.Free;
   FOperations := nil;
-  FNotificationView.Free;
-  FNotificationView := nil;
   FNotificationProducer.Free;
   FNotificationProducer := nil;
   FToastCards.Free;
   FToastCards := nil;
   FClosedToasts.Free;
   FClosedToasts := nil;
+  FHeldToasts.Free;
+  FHeldToasts := nil;
   FToasts.Free;
   FToasts := nil;
   FNotifications.Free;
   FNotifications := nil;
-  FKeybindingView.Free;
-  FKeybindingView := nil;
   FKeybindings.Free;
   FKeybindings := nil;
   FCenterEngine.Free;
@@ -1492,6 +1505,7 @@ begin
   EditTop.Add(NewMenuLeaf('Complete', @HandleCompleteClick));
   EditTop.Add(NewMenuLeaf('Definition', @HandleDefinitionClick));
   EditTop.Add(NewMenuLeaf('References', @HandleReferencesClick));
+  EditTop.Add(NewMenuLeaf(CommandTitleRenameSymbol, @HandleRenameClick));
   FMainMenu.Items.Add(EditTop);
   BuildTop := TMenuItem.Create(FMainMenu);
   BuildTop.Caption := '&Build';
@@ -1557,7 +1571,7 @@ begin
   FSettings.LayoutBottomCollapsed := FLayout.BottomCollapsed;
   FSettings.LayoutLeftCollapsed := FLayout.LeftCollapsed;
   FSettings.LayoutRightCollapsed := FLayout.RightCollapsed;
-  if Assigned(FToolMgr) then
+  if Assigned(FToolMgr) and not Assigned(FRefactorPreviewWin) then
     FSettings.ToolWindowLayout := FToolMgr.SaveLayoutToString;
   FSettings.Save;
 end;
@@ -1634,10 +1648,28 @@ end;
 
 procedure TMainForm.CommandCenterButtonClick(Sender: TObject);
 begin
-  if FCenterHost.Visible then
-    CloseCommandCenter
+  if FTitleBoxPressClosedIt then
+    Exit;
+  if QuickPickShowing then
+    CloseQuickPick
   else
     OpenCommandCenter;
+end;
+
+procedure TMainForm.HandleTitleBoxMouseDown(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button <> mbLeft then
+    Exit;
+  FTitleBoxPressClosedIt := FQuickPickClosedItself;
+  FQuickPickClosedItself := False;
+end;
+
+procedure TMainForm.HandleTitleBoxMouseUp(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button = mbLeft then
+    FTitleBoxPressClosedIt := False;
 end;
 
 procedure TMainForm.ToggleSideBarButtonClick(Sender: TObject);
@@ -1681,6 +1713,9 @@ begin
   FProjectSplitter.Visible := not FLayout.LeftCollapsed;
   if Assigned(FCodeHost) then
     FCodeHost.Align := alClient;
+  if Assigned(FRefactorPreviewWin) and
+    (FBottomBar.ActiveWindow = FRefactorPreviewWin) then
+    Exit;
   FBottomBarBusy := True;
   try
   if Assigned(FBottomBar) and Assigned(FOutputWin) then
@@ -1792,6 +1827,9 @@ begin
     Exit;
   if not Assigned(FBottomBar) then
     Exit;
+  if Assigned(FRefactorPreviewWin) and
+    (FBottomBar.ActiveWindow = FRefactorPreviewWin) then
+    Exit;
   FLayout.SelectPage(PageIdForBottomWindow(FBottomBar.ActiveWindow));
   StoreLayout;
 end;
@@ -1833,6 +1871,8 @@ var
   TerminalProfile: TTyShellProfile;
   TerminalProfiles: TTyShellProfileArray;
   Placeholder: TTyPanel;
+  TerminalProvider: ITyTerminalProvider;
+  TerminalPty: TTyTerminalWindowsPty;
 begin
   BuildWorkbenchMenu;
   AssignMenuActions;
@@ -1846,6 +1886,18 @@ begin
   FStatusBar.SimplePanel := False;
   FStatusBar.SizeGrip := False;
   FStatusBar.Height := Scale96ToForm(22);
+  FStatusBar.OnMouseDown := @HandleStatusBarMouseDown;
+  FStatusBar.OnMouseUp := @HandleStatusBarMouseUp;
+  FStatusBar.OnDrawPanel := @HandleStatusBarDrawPanel;
+  FStatusIndicator := TTyActivityIndicator.Create(Self);
+  FStatusIndicator.Name := 'StatusIndicator';
+  FStatusIndicator.Parent := FStatusBar;
+  FStatusIndicator.Thickness := 2;
+  FStatusIndicator.Active := False;
+  FStatusIndicator.Visible := False;
+  FStatusIndicator.SetBounds(0, 0, Scale96ToForm(14), Scale96ToForm(14));
+  FStatusIndicator.OnMouseDown := @HandleStatusBarMouseDown;
+  FStatusIndicator.OnMouseUp := @HandleStatusIndicatorMouseUp;
 
 
   FOutputMemo := TTyMemo.Create(Self);
@@ -1876,24 +1928,6 @@ begin
   FOutputSplitter.Align := alBottom;
   FOutputSplitter.MinSize := 120;
 
-
-  FTerminalInput := TTyEdit.Create(Self);
-  FTerminalInput.Name := 'TerminalInput';
-  FTerminalInput.Text := '';
-  FTerminalInput.Parent := Surface;
-  FTerminalInput.Align := alBottom;
-  FTerminalInput.Height := 24;
-  FTerminalInput.OnKeyDown := @HandleTerminalInputKey;
-
-  FTerminalMemo := TTyMemo.Create(Self);
-  FTerminalMemo.Name := 'TerminalMemo';
-  FTerminalMemo.Parent := Surface;
-  FTerminalMemo.Align := alClient;
-  FTerminalMemo.Font.Name := 'Consolas';
-  FTerminalMemo.Font.Size := 10;
-  FTerminalMemo.ReadOnly := True;
-  FTerminalMemo.WordWrap := False;
-  FTerminalMemo.ScrollBars := ssAutoBoth;
 
   FTasksHeader := TTyPanel.Create(Self);
   FTasksHeader.Parent := Surface;
@@ -2117,71 +2151,6 @@ begin
   FFpdocMemo.ScrollBars := ssAutoBoth;
 
 
-  FWorkspaceBar := TTyPanel.Create(Self);
-  FWorkspaceBar.Name := 'WorkspaceBar';
-  FWorkspaceBar.Caption := '';
-  FWorkspaceBar.Parent := Surface;
-  FWorkspaceBar.Align := alTop;
-  FWorkspaceBar.Height := 92;
-
-  FConfigCombo := TTyComboBox.Create(Self);
-  FConfigCombo.Name := 'ConfigCombo';
-  FConfigCombo.Parent := FWorkspaceBar;
-  FConfigCombo.SetBounds(8, 4, 140, 24);
-  FConfigCombo.Style := csDropDownList;
-  FConfigCombo.OnChange := @HandleConfigChange;
-
-  FStartupCombo := TTyComboBox.Create(Self);
-  FStartupCombo.Name := 'StartupCombo';
-  FStartupCombo.Parent := FWorkspaceBar;
-  FStartupCombo.SetBounds(152, 4, 140, 24);
-  FStartupCombo.Style := csDropDownList;
-  FStartupCombo.OnChange := @HandleStartupChange;
-
-  FToolchainCombo := TTyComboBox.Create(Self);
-  FToolchainCombo.Name := 'ToolchainCombo';
-  FToolchainCombo.Parent := FWorkspaceBar;
-  FToolchainCombo.SetBounds(296, 4, 140, 24);
-  FToolchainCombo.Style := csDropDownList;
-  FToolchainCombo.OnChange := @HandleToolchainChange;
-
-  FProfileCombo := TTyComboBox.Create(Self);
-  FProfileCombo.Name := 'ProfileCombo';
-  FProfileCombo.Parent := FWorkspaceBar;
-  FProfileCombo.SetBounds(296, 32, 140, 24);
-  FProfileCombo.Style := csDropDownList;
-  FProfileCombo.OnChange := @HandleProfileChange;
-
-  FProfileEdit := TTyEdit.Create(Self);
-  FProfileEdit.Name := 'ProfileEdit';
-  FProfileEdit.Text := '';
-  FProfileEdit.Parent := FWorkspaceBar;
-  FProfileEdit.SetBounds(8, 32, 136, 24);
-
-  FRunProfileButton := TTyButton.Create(Self);
-  FRunProfileButton.Name := 'RunProfileButton';
-  FRunProfileButton.Caption := 'Run Profile';
-  FRunProfileButton.Parent := FWorkspaceBar;
-  FRunProfileButton.SetBounds(152, 31, 80, 26);
-
-  FTargetCpuEdit := TTyEdit.Create(Self);
-  FTargetCpuEdit.Name := 'TargetCpuEdit';
-  FTargetCpuEdit.Text := '';
-  FTargetCpuEdit.Parent := FWorkspaceBar;
-  FTargetCpuEdit.SetBounds(8, 60, 64, 24);
-
-  FTargetOsEdit := TTyEdit.Create(Self);
-  FTargetOsEdit.Name := 'TargetOsEdit';
-  FTargetOsEdit.Text := '';
-  FTargetOsEdit.Parent := FWorkspaceBar;
-  FTargetOsEdit.SetBounds(80, 60, 64, 24);
-
-  FTargetButton := TTyButton.Create(Self);
-  FTargetButton.Name := 'TargetButton';
-  FTargetButton.Caption := 'Target';
-  FTargetButton.Parent := FWorkspaceBar;
-  FTargetButton.SetBounds(152, 59, 80, 26);
-
   FProjectsFrame := TTyProjectsFrame.Create(Self);
   FProjectsFrame.Name := 'ProjectsFrame';
   FProjectsFrame.Parent := Surface;
@@ -2219,54 +2188,6 @@ begin
   FSearchFrame.Align := alClient;
   FSearchFrame.ResultsTree.OnNodeDblClick := @HandleSearchActivate;
 
-
-  FRenameBar := TTyPanel.Create(Self);
-  FRenameBar.Name := 'RenameBar';
-  FRenameBar.Caption := '';
-  FRenameBar.Parent := Surface;
-  FRenameBar.Height := 32;
-  FRenameBar.Align := alTop;
-
-  FRenameEdit := TTyEdit.Create(Self);
-  FRenameEdit.Name := 'RenameEdit';
-  FRenameEdit.Text := '';
-  FRenameEdit.Parent := FRenameBar;
-  FRenameEdit.SetBounds(8, 4, 164, 24);
-
-  FRenameButton := TTyButton.Create(Self);
-  FRenameButton.Name := 'RenameButton';
-  FRenameButton.Caption := 'Preview';
-  FRenameButton.Parent := FRenameBar;
-  FRenameButton.SetBounds(180, 3, 84, 26);
-
-  FRenameActions := TTyPanel.Create(Self);
-  FRenameActions.Name := 'RenameActions';
-  FRenameActions.Caption := '';
-  FRenameActions.Parent := Surface;
-  FRenameActions.Height := 36;
-  FRenameActions.Align := alBottom;
-
-  FRenameCommitButton := TTyButton.Create(Self);
-  FRenameCommitButton.Name := 'RenameCommitButton';
-  FRenameCommitButton.Caption := 'Commit';
-  FRenameCommitButton.Parent := FRenameActions;
-  FRenameCommitButton.SetBounds(8, 5, 96, 26);
-
-  FRenameCancelButton := TTyButton.Create(Self);
-  FRenameCancelButton.Name := 'RenameCancelButton';
-  FRenameCancelButton.Caption := 'Cancel';
-  FRenameCancelButton.Parent := FRenameActions;
-  FRenameCancelButton.SetBounds(112, 5, 96, 26);
-
-  FRenameMemo := TTyMemo.Create(Self);
-  FRenameMemo.Name := 'RenameMemo';
-  FRenameMemo.Parent := Surface;
-  FRenameMemo.Align := alClient;
-  FRenameMemo.Font.Name := 'Consolas';
-  FRenameMemo.Font.Size := 10;
-  FRenameMemo.ReadOnly := True;
-  FRenameMemo.WordWrap := False;
-  FRenameMemo.ScrollBars := ssAutoBoth;
 
   FDesignHost := TTyPanel.Create(Self);
   FDesignHost.Name := 'DesignHost';
@@ -2432,25 +2353,15 @@ begin
   SeedDefaultSnippets(FSnippetCatalog);
   FSnippetKeys := TTySnippetKeyAdapter.Create(FSnippetCatalog);
 
-  FReconcileHost := TTyPanel.Create(Self);
-  FReconcileHost.Name := 'ReconcileHost';
-  FReconcileHost.Caption := '';
-  FReconcileHost.Parent := FCodeHost;
-  FReconcileHost.Align := alBottom;
-  FReconcileHost.Height := 140;
-  FReconcileHost.Visible := False;
-
-
-  FReconcileMemo := TTyMemo.Create(Self);
-  FReconcileMemo.Name := 'ReconcileMemo';
-  FReconcileMemo.Parent := FReconcileHost;
-  FReconcileMemo.Align := alClient;
-  FReconcileMemo.Font.Name := 'Consolas';
-  FReconcileMemo.Font.Size := 10;
-  FReconcileMemo.ReadOnly := True;
-  FReconcileMemo.WordWrap := False;
-  FReconcileMemo.ScrollBars := ssAutoBoth;
-
+  FChangeBar := TTyChangeBarFrame.Create(Self);
+  FChangeBar.Name := 'ChangeBar';
+  FChangeBar.Visible := False;
+  FChangeBar.Parent := FCodeHost;
+  FChangeBar.Align := alTop;
+  FChangeBar.Top := FEditorToolbar.Top + FEditorToolbar.Height;
+  FChangeBar.OnMergeRequest := @HandleChangeMergeRequest;
+  FChangeBar.OnReloadRequest := @HandleChangeReloadRequest;
+  FChangeBar.OnKeepRequest := @HandleChangeKeepRequest;
   FModuleBar := TTyPanel.Create(Self);
   FModuleBar.Name := 'ModuleBar';
   FModuleBar.Caption := '';
@@ -2577,96 +2488,75 @@ begin
 
   FProjectView := FProjectsFrame.View;
   FSearchView := FSearchFrame.View;
-  FRenameView := TTyRenameView.Create(FRenameMemo);
-  FRenameView.RenderEmpty;
-  FCompletionHost := TTyPanel.Create(Self);
-  FCompletionHost.Name := 'CompletionHost';
-  FCompletionHost.Caption := '';
-  FCompletionHost.Parent := FCodeHost;
-  FCompletionHost.Align := alNone;
-  FCompletionHost.Width := 260;
-  FCompletionHost.Height := 160;
-  FCompletionHost.Visible := False;
-
-  FCompletionList := TTyListBox.Create(Self);
+  FCompletionList := TTyListView.Create(Self);
   FCompletionList.Name := 'CompletionList';
-  FCompletionList.Parent := FCompletionHost;
-  FCompletionList.Align := alClient;
+  FCompletionList.Parent := FCodeHost;
+  FCompletionList.Align := alNone;
+  FCompletionList.SetBounds(0, 0, CompletionListWidth, CompletionListHeight);
+  FCompletionList.TabStop := False;
+  FCompletionList.Visible := False;
+  FCompletionSurface := TTyListViewSurface.Create(FCompletionList);
+  FCompletionSurfaceRef := FCompletionSurface;
+  FCompletionView := TTyCompletionView.Create(FCompletionSurfaceRef);
 
-  FCenterHost := TTyPanel.Create(Self);
-  FCenterHost.Name := 'CommandCenterHost';
-  FCenterHost.Caption := '';
-  FCenterHost.Parent := FCodeHost;
-  FCenterHost.Align := alNone;
-  FCenterHost.Width := 420;
-  FCenterHost.Height := 280;
-  FCenterHost.Visible := False;
-
-  FCenterEdit := TTyEdit.Create(Self);
-  FCenterEdit.Name := 'CommandCenterEdit';
-  FCenterEdit.Caption := '';
-  FCenterEdit.Parent := FCenterHost;
-  FCenterEdit.Align := alTop;
-  FCenterEdit.OnChange := @HandleCenterEditChange;
-  FCenterEdit.OnKeyDown := @HandleCenterKey;
-  FCenterEdit.OnEnter := @HandleCenterEnter;
-
-  FCenterList := TTyListBox.Create(Self);
-  FCenterList.Name := 'CommandCenterList';
-  FCenterList.Caption := '';
-  FCenterList.Parent := FCenterHost;
-  FCenterList.Align := alClient;
-  FCenterList.OnDblClick := @HandleCenterInvoke;
-  FCenterList.OnKeyDown := @HandleCenterKey;
-  FCenterList.OnEnter := @HandleCenterEnter;
+  FQuickPickFrame := TTyQuickPickFrame.Create(Self);
+  FQuickPickFrame.Name := 'QuickPickFrame';
+  FQuickPickFrame.Visible := False;
+  FQuickPickFrame.Parent := Surface;
+  FQuickPickFrame.OnQueryChange := @HandleQuickPickQueryChange;
+  FQuickPickFrame.OnInvokeRequest := @HandleQuickPickInvokeRequest;
+  FQuickPickFrame.OnCloseRequest := @HandleQuickPickCloseRequest;
+  FQuickPick := TTyPopover.Create(Self);
+  FQuickPick.Name := 'QuickPickPopover';
+  FQuickPick.ShowArrow := False;
+  FQuickPick.AnimationsEnabled := False;
+  FQuickPick.CloseOnEscape := True;
+  FQuickPick.CloseOnClickOutside := True;
+  FQuickPick.Content := FQuickPickFrame;
+  FQuickPick.OnShow := @HandleQuickPickShow;
+  FQuickPick.OnHide := @HandleQuickPickHide;
+  FRenameFrame := TTyRenameFrame.Create(Self);
+  FRenameFrame.Name := 'RenameFrame';
+  FRenameFrame.Visible := False;
+  FRenameFrame.Parent := Surface;
+  FRenameFrame.OnApplyRequest := @HandleRenameApplyRequest;
+  FRenameFrame.OnPreviewRequest := @HandleRenamePreviewRequest;
+  FRenameFrame.OnCancelRequest := @HandleRenameCancelRequest;
+  FRenamePopover := TTyPopover.Create(Self);
+  FRenamePopover.Name := 'RenamePopover';
+  FRenamePopover.CloseOnEscape := False;
+  FRenamePopover.ShowArrow := True;
+  FRenamePopover.Placement := ppBottomLeft;
+  FRenamePopover.AnimationsEnabled := False;
+  FRenamePopover.Content := FRenameFrame;
+  FRenamePopover.OnShow := @HandleRenameShow;
+  FRenamePopover.OnHide := @HandleRenameHide;
+  CommandCenterButton.OnMouseDown := @HandleTitleBoxMouseDown;
+  CommandCenterButton.OnMouseUp := @HandleTitleBoxMouseUp;
 
   FCenterRegistry := TTyCommandRegistry.Create;
   FCenterEngine := TTyCommandCenter.Create(FCenterRegistry);
-  FCenterView := TTyCommandCenterView.Create(
-    TTyListBoxCenterSurface.Create(FCenterList));
   RegisterCenterCommands;
 
-  FOperationsHost := TTyPanel.Create(Self);
-  FOperationsHost.Name := 'OperationsHost';
-  FOperationsHost.Caption := '';
-  FOperationsHost.Parent := FCodeHost;
-  FOperationsHost.Align := alNone;
-  FOperationsHost.Width := 420;
-  FOperationsHost.Height := 280;
-  FOperationsHost.Visible := False;
-
-  FOperationsList := TTyListBox.Create(Self);
-  FOperationsList.Name := 'OperationsList';
-  FOperationsList.Caption := '';
-  FOperationsList.Parent := FOperationsHost;
-  FOperationsList.Align := alClient;
-  FOperationsList.OnDblClick := @HandleOperationsInvoke;
-  FOperationsList.OnKeyDown := @HandleOperationsKey;
-
   FOperations := TTyOperationCenter.Create;
-  FOperationView := TTyOperationView.Create(
-    TTyListBoxOperationSurface.Create(FOperationsList));
-
-  FNotificationsHost := TTyPanel.Create(Self);
-  FNotificationsHost.Name := 'NotificationsHost';
-  FNotificationsHost.Caption := '';
-  FNotificationsHost.Parent := FCodeHost;
-  FNotificationsHost.Align := alNone;
-  FNotificationsHost.Width := 420;
-  FNotificationsHost.Height := 280;
-  FNotificationsHost.Visible := False;
-
-  FNotificationsList := TTyListBox.Create(Self);
-  FNotificationsList.Name := 'NotificationsList';
-  FNotificationsList.Caption := '';
-  FNotificationsList.Parent := FNotificationsHost;
-  FNotificationsList.Align := alClient;
-  FNotificationsList.OnDblClick := @HandleNotificationsInvoke;
-  FNotificationsList.OnKeyDown := @HandleNotificationsKey;
 
   FNotifications := TTyNotificationCenter.Create;
-  FNotificationView := TTyNotificationView.Create(
-    TTyListBoxNotificationSurface.Create(FNotificationsList));
+  FNotificationsFrame := TTyNotificationsFrame.Create(Self);
+  FNotificationsFrame.Name := 'NotificationsFrame';
+  FNotificationsFrame.Visible := False;
+  FNotificationsFrame.Parent := Surface;
+  FNotificationsFrame.OnRowActivate := @HandleNotificationsRowActivate;
+  FNotificationsFrame.OnClearRequest := @HandleNotificationsClear;
+  FNotificationsPopover := TTyPopover.Create(Self);
+  FNotificationsPopover.Name := 'NotificationsPopover';
+  FNotificationsPopover.ShowArrow := True;
+  FNotificationsPopover.Placement := ppTopRight;
+  FNotificationsPopover.AnimationsEnabled := False;
+  FNotificationsPopover.CloseOnEscape := True;
+  FNotificationsPopover.CloseOnClickOutside := True;
+  FNotificationsPopover.Content := FNotificationsFrame;
+  FNotificationsPopover.OnShow := @HandleNotificationsShow;
+  FNotificationsPopover.OnHide := @HandleNotificationsHide;
   FNotificationProducer := TTyNotificationProducer.Create(FNotifications);
   FOpenOperationId := '';
   FOpenOperationKind := aosIdle;
@@ -2674,33 +2564,16 @@ begin
   FToasts := TTyToastCenter.Create;
   FToastCards := TList.Create;
   FClosedToasts := TList.Create;
-
-  FKeybindingsHost := TTyPanel.Create(Self);
-  FKeybindingsHost.Name := 'KeybindingsHost';
-  FKeybindingsHost.Caption := '';
-  FKeybindingsHost.Parent := FCodeHost;
-  FKeybindingsHost.Align := alNone;
-  FKeybindingsHost.Width := 420;
-  FKeybindingsHost.Height := 280;
-  FKeybindingsHost.Visible := False;
-
-  FKeybindingsList := TTyListBox.Create(Self);
-  FKeybindingsList.Name := 'KeybindingsList';
-  FKeybindingsList.Caption := '';
-  FKeybindingsList.Parent := FKeybindingsHost;
-  FKeybindingsList.Align := alClient;
-  FKeybindingsList.OnDblClick := @HandleKeybindingsInvoke;
-  FKeybindingsList.OnKeyDown := @HandleKeybindingsKey;
+  FHeldToasts := TList.Create;
 
   FKeybindings := TTyKeybindingRegistry.Create;
-  FKeybindingView := TTyKeybindingView.Create(
-    TTyListBoxKeybindingSurface.Create(FKeybindingsList));
   RegisterKeybindingDefaults;
 
   KeyPreview := True;
   OnKeyDown := @HandleCompletionKey;
-  FCompletionList.OnDblClick := @HandleCompletionCommit;
-  FCompletionList.OnExit := @HandleCompletionExit;
+  FCompletionSurface.OnRowActivate := @HandleCompletionActivate;
+  FCodeEditor.OnExit := @HandleCompletionEditorExit;
+  FCodeEditor.OnChangeCaretPos := @HandleCodeCaretChange;
 
   FOutlineView := FOutlineFrame.View;
   TerminalProfiles := TTyShellProfiles.Detect;
@@ -2710,14 +2583,13 @@ begin
     TerminalIndex := 0;
   TerminalProfile := TerminalProfiles[TerminalIndex];
   FTerminalTabs := TTyTerminalTabList.Create;
+  TerminalProvider := CreateTerminalProvider;
+  FTerminalBehindConPty :=
+    Pos(TerminalConPtyProviderKind, TerminalProvider.ProviderKind) > 0;
   FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
-    TerminalDefaultCols, TerminalDefaultRows, 0,
-    CreateTerminalProvider);
-  FTerminalView := tyfpcode.ui.terminalview.TTyTerminalView.Create(FTerminalMemo);
+    TerminalDefaultCols, TerminalDefaultRows, 0, TerminalProvider);
   FTerminalWasOpen := False;
   FTerminalTranscript := '';
-  FTerminalView.Render(FTerminalTranscript, False,
-    FTerminalSession.SessionLabel);
   FTasksView := TTyTasksView.Create(FTasksMemo);
   FTasksView.Render([]);
   FTasksKey := TasksRevisionKey;
@@ -2742,8 +2614,6 @@ begin
   FMergeRenderedText := '';
   FMergeRenderedCount := 0;
   FMergeResultText := FMergeResultMemo.Lines.Text;
-  FReconcileView := TTyReconcileView.Create(FReconcileMemo);
-  FReconcileKey := ReconcileRevisionKey;
   FSplitKey := SplitRevisionKey;
   FSplitViewsLive := False;
   FSecondCaption := '';
@@ -2778,11 +2648,6 @@ begin
   FExportCommitButton.OnClick := @HandleExportCommitClick;
   FFindNextButton.OnClick := @HandleFindNextClick;
   FSearchFrame.OnSearch := @HandleSearchClick;
-  FRenameButton.OnClick := @HandleRenamePreviewClick;
-  FRenameCommitButton.OnClick := @HandleCommitRenameClick;
-  FRenameCancelButton.OnClick := @HandleCancelRenameClick;
-  FTargetButton.OnClick := @HandleTargetClick;
-  FRunProfileButton.OnClick := @HandleRunProfileClick;
   FRecoverButton.OnClick := @HandleRecoverClick;
   FDesignRestartButton.OnClick := @HandleDesignRestartClick;
   FDesignPreviousButton.OnClick := @HandleDesignPreviousClick;
@@ -3076,15 +2941,6 @@ begin
   Placeholder.Caption := '';
   Placeholder.Parent := FFpdocWin;
   Placeholder.Align := alClient;
-  FRenameWin := TTyToolWindow.Create(Self);
-  FRenameWin.Name := 'RenameWin';
-  FRenameWin.Caption := 'Refactor Preview';
-  FRenameWin.ImageName := 'square-pen';
-  FRenameWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FRenameWin;
-  Placeholder.Align := alClient;
   FTerminalControl := tyControls.Terminal.TTyTerminalView.Create(Self);
   FTerminalControl.Name := 'TerminalControl';
   FTerminalControl.Parent := FTerminalWin;
@@ -3095,29 +2951,25 @@ begin
     @HandleTerminalControlResize;
   (FTerminalControl as tyControls.Terminal.TTyTerminalView).OnLinkActivate :=
     @HandleTerminalControlLinkActivate;
+  (FTerminalControl as tyControls.Terminal.TTyTerminalView).OnShortcutQuery :=
+    @HandleTerminalShortcutQuery;
+  (FTerminalControl as tyControls.Terminal.TTyTerminalView).ColorSource :=
+    tsrcTheme;
+  if FTerminalBehindConPty then
+  begin
+    TerminalPty.Backend := twpConPty;
+    TerminalPty.BuildNumber := WindowsBuildNumber;
+    (FTerminalControl as tyControls.Terminal.TTyTerminalView).Core.WindowsPty :=
+      TerminalPty;
+  end;
   PushTerminalOutput(RawByteString('Terminal (' +
-    FTerminalSession.SessionLabel + ')' + TerminalViewClosedSuffix + #13#10));
-  FTerminalView.Free;
-  FTerminalView := nil;
-  FreeAndNil(FTerminalInput);
-  FreeAndNil(FTerminalMemo);
+    FTerminalSession.SessionLabel + ')' + TerminalClosedSuffix + #13#10));
   while FSearchWin.ControlCount > 0 do
     FSearchWin.Controls[0].Free;
   FSearchFrame.Parent := FSearchWin;
   FSearchFrame.Align := alClient;
-  while FRenameWin.ControlCount > 0 do
-    FRenameWin.Controls[0].Free;
-  FRenameBar.Parent := FRenameWin;
-  FRenameBar.Align := alTop;
-  FRenameMemo.Parent := FRenameWin;
-  FRenameMemo.Align := alClient;
-  FRenameMemo.BringToFront;
-  FRenameActions.Parent := FRenameWin;
-  FRenameActions.Align := alBottom;
   while FProjectWin.ControlCount > 0 do
     FProjectWin.Controls[0].Free;
-  FWorkspaceBar.Parent := FProjectWin;
-  FWorkspaceBar.Align := alBottom;
   FProjectsFrame.Parent := FProjectWin;
   FProjectsFrame.Align := alClient;
   ActionsHost := FProjectWin.EnsureActions;
@@ -3258,8 +3110,6 @@ begin
   RefreshCommandCenterCaption;
   RefreshHighlighters;
   RefreshBreadcrumb;
-  FRenameCommitButton.Enabled := FController.PendingRenameValid;
-  FRenameCancelButton.Enabled := FController.PendingRenameValid;
   if Assigned(FProblemsFrame) then
   begin
     FProblemsFrame.ProjectCheck.Enabled := Assigned(FController) and
@@ -3374,7 +3224,7 @@ begin
   end;
   FStatusProblems := StripStatusSeparator(ProblemsStatusText(Errors, Warnings));
   FStatusActivity := StripStatusSeparator(StatusProjectionText(
-    FNotifications.ActiveCount, FOperations.ActiveCount));
+    FOperations.ActiveCount));
   RefreshStatusItems;
   SyncCenterEnablement;
 end;
@@ -3396,7 +3246,21 @@ begin
     'Edit');
   FCenterRegistry.RegisterCommand('workbench.references', 'References',
     'Edit');
+  FCenterRegistry.RegisterCommand('workbench.rename',
+    CommandTitleRenameSymbol, 'Edit');
   FCenterRegistry.RegisterCommand('workbench.terminal', 'Terminal', 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.runprofile',
+    CommandTitleRunProfile, 'Build');
+  FCenterRegistry.RegisterCommand('workbench.buildcontext',
+    CommandTitleBuildContext, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.launch',
+    CommandTitleLaunch, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.toolchain',
+    CommandTitleToolchain, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.operations',
+    CommandTitleOperations, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.notifications',
+    CommandTitleNotifications, 'Workbench');
 end;
 
 procedure TMainForm.SyncCenterEnablement;
@@ -3449,10 +3313,17 @@ begin
   FCenterRegistry.SetEnabled('workbench.complete', True, '');
   FCenterRegistry.SetEnabled('workbench.definition', True, '');
   FCenterRegistry.SetEnabled('workbench.references', True, '');
+  FCenterRegistry.SetEnabled('workbench.rename', True, '');
   FCenterRegistry.SetEnabled('workbench.terminal', True, '');
+  FCenterRegistry.SetEnabled('workbench.runprofile', True, '');
+  FCenterRegistry.SetEnabled('workbench.buildcontext', True, '');
+  FCenterRegistry.SetEnabled('workbench.launch', True, '');
+  FCenterRegistry.SetEnabled('workbench.toolchain', True, '');
+  FCenterRegistry.SetEnabled('workbench.operations', True, '');
+  FCenterRegistry.SetEnabled('workbench.notifications', True, '');
 end;
 
-procedure TMainForm.RenderCenter(const AQuery: string);
+procedure TMainForm.QueryCenter(const AQuery: string);
 var
   ApiEntries: TTyCenterCatalogEntries;
   ApiNodes: TTyApiNodes;
@@ -3701,45 +3572,271 @@ begin
     WorkspaceFiles, Symbols, GraphProjects, GraphPackages, CatalogTemplates,
     ApiEntries, DesignerForms, DesignerComponents, LayoutPages, TestRuns,
     HelpDocuments, SettingEntries, WorkspaceSymbols);
-  FCenterView.Render(FCenterItems);
-  if FCenterList.Items.Count > 0 then
-    FCenterList.ItemIndex := 0;
 end;
 
 procedure TMainForm.OpenCommandCenter;
 begin
-  SyncCenterEnablement;
-  FCenterEdit.Text := '';
-  RenderCenter('');
-  FCenterHadFocus := False;
-  FCenterHost.Visible := True;
-  FCenterHost.BringToFront;
-  if FCenterEdit.CanSetFocus then
-    FCenterEdit.SetFocus;
+  OpenQuickPick(qplCommands);
 end;
 
 procedure TMainForm.CloseCommandCenter;
 begin
-  FCenterHadFocus := False;
-  FCenterHost.Visible := False;
+  CloseQuickPick;
 end;
 
-procedure TMainForm.HandleCenterEnter(Sender: TObject);
-begin
-  FCenterHadFocus := True;
-end;
-
-procedure TMainForm.RefreshCommandCenterFocus;
+function TMainForm.QuickPickSourceItems(
+  AList: TTyQuickPickList): TTyPickItems;
 var
-  Holder: TWinControl;
+  CommandIds: TTyShippedCommands;
 begin
-  if not FCenterHost.Visible or not FCenterHadFocus then
+  Result := nil;
+  case AList of
+    qplQuickOpen:
+      begin
+        QueryCenter('');
+        Result := QuickOpenPickItems(FCenterItems);
+      end;
+    qplBuildContext:
+      Result := BuildContextPickItems(LoadedProjectPaths(False),
+        FController.ActiveProjectPath, BuildModeNames,
+        FController.ActiveConfiguration, FController.ActiveTarget, '');
+    qplLaunch:
+      Result := LaunchPickItems(LoadedProjectPaths(True),
+        FController.StartupProjectPath, LaunchProfileNames,
+        FController.ActiveProfileName);
+    qplToolchain:
+      Result := ToolchainPickItems(ToolchainIds,
+        FController.ActiveBuildContext.ToolchainId);
+    qplOperations:
+      Result := OperationPickItems(FOperations);
+    qplKeybindings:
+      begin
+        ShippedCommandIds(CommandIds);
+        Result := KeybindingPickItems(FKeybindings, CommandIds);
+      end;
+  end;
+end;
+
+procedure TMainForm.OpenQuickPick(AList: TTyQuickPickList);
+var
+  Anchor: TPoint;
+begin
+  FQuickPickInvokeWanted := False;
+  FQuickPickCloseWanted := False;
+  FQuickPickClosedItself := False;
+  if not QuickPickShowing then
+    RememberOpenedFrom(FQuickPickOpenedFrom);
+  FQuickPickList := AList;
+  FQuickPickFrame.Prepare(AList);
+  FQuickPickItems := QuickPickSourceItems(AList);
+  RenderQuickPick;
+  Anchor := CommandCenterButton.ClientToScreen(Point(0, 0));
+  FQuickPick.ShowAt(Rect(Anchor.X, Anchor.Y,
+    Anchor.X + CommandCenterButton.Width,
+    Anchor.Y + CommandCenterButton.Height));
+end;
+
+procedure TMainForm.CloseQuickPick;
+begin
+  FQuickPickInvokeWanted := False;
+  FQuickPickCloseWanted := False;
+  FQuickPickClosing := True;
+  try
+    FQuickPick.Hide;
+  finally
+    FQuickPickClosing := False;
+  end;
+end;
+
+function TMainForm.QuickPickShowing: Boolean;
+begin
+  Result := Assigned(FQuickPick) and FQuickPick.Showing;
+end;
+
+procedure TMainForm.RenderQuickPick;
+begin
+  if FQuickPickList = qplCommands then
+  begin
+    SyncCenterEnablement;
+    QueryCenter(FQuickPickFrame.QueryEdit.Text);
+    FQuickPickFrame.View.Render(CenterPickItems(FCenterItems));
+  end
+  else
+  begin
+    if FQuickPickList = qplBuildContext then
+      FQuickPickItems := BuildContextPickItems(LoadedProjectPaths(False),
+        FController.ActiveProjectPath, BuildModeNames,
+        FController.ActiveConfiguration, FController.ActiveTarget,
+        Trim(FQuickPickFrame.QueryEdit.Text));
+    FQuickPickFrame.View.Render(FilterPickItems(FQuickPickItems,
+      Trim(FQuickPickFrame.QueryEdit.Text)));
+  end;
+end;
+
+procedure TMainForm.HandleQuickPickQueryChange(Sender: TObject);
+begin
+  RenderQuickPick;
+end;
+
+procedure TMainForm.HandleQuickPickInvokeRequest(Sender: TObject);
+begin
+  FQuickPickInvokeWanted := True;
+end;
+
+procedure TMainForm.HandleQuickPickCloseRequest(Sender: TObject);
+begin
+  FQuickPickCloseWanted := True;
+end;
+
+procedure TMainForm.HandleQuickPickShow(Sender: TObject);
+begin
+  if FQuickPickFrame.QueryEdit.CanSetFocus then
+    FQuickPickFrame.QueryEdit.SetFocus;
+end;
+
+procedure TMainForm.HandleQuickPickHide(Sender: TObject);
+begin
+  FQuickPickInvokeWanted := False;
+  FQuickPickCloseWanted := False;
+  FQuickPickClosedItself := not FQuickPickClosing;
+  ReturnFocusAfterPopover(FQuickPickOpenedFrom);
+end;
+
+procedure TMainForm.RememberOpenedFrom(var AOpenedFrom: TWinControl);
+begin
+  AOpenedFrom := ActiveControl;
+  if Assigned(AOpenedFrom) then
+    AOpenedFrom.FreeNotification(Self);
+end;
+
+procedure TMainForm.ReturnFocusAfterPopover(var AOpenedFrom: TWinControl);
+var
+  Target: TWinControl;
+begin
+  Target := AOpenedFrom;
+  AOpenedFrom := nil;
+  if Assigned(ActiveControl) and (ActiveControl <> Target) and
+    (ActiveControl <> CommandCenterButton) then
     Exit;
-  Holder := Screen.ActiveControl;
-  if Assigned(Holder) and ((Holder = FCenterHost) or
-    FCenterHost.ContainsControl(Holder)) then
+  if not Assigned(Target) or (Target = CommandCenterButton) or
+    not ContainsControl(Target) or not Target.CanFocus then
+    Target := FCodeEditor;
+  if Target.CanFocus then
+    ActiveControl := Target;
+end;
+
+procedure TMainForm.Notification(AComponent: TComponent;
+  Operation: TOperation);
+begin
+  inherited Notification(AComponent, Operation);
+  if Operation <> opRemove then
     Exit;
-  CloseCommandCenter;
+  if AComponent = FQuickPickOpenedFrom then
+    FQuickPickOpenedFrom := nil;
+  if AComponent = FNotificationsOpenedFrom then
+    FNotificationsOpenedFrom := nil;
+end;
+
+procedure TMainForm.RunPendingQuickPick;
+begin
+  FQuickPickClosedItself := False;
+  FNotificationsClosedItself := False;
+  if FQuickPickCloseWanted then
+    CloseQuickPick
+  else if FQuickPickInvokeWanted then
+  begin
+    FQuickPickInvokeWanted := False;
+    InvokeQuickPickSelection;
+  end;
+end;
+
+procedure TMainForm.InvokeQuickPickSelection;
+var
+  Center: TTyCenterItem;
+  Chosen: TTyPickItem;
+begin
+  if not QuickPickShowing then
+    Exit;
+  if not FQuickPickFrame.View.TrySelected(Chosen) then
+    Exit;
+  if not Chosen.Enabled then
+    Exit;
+  case FQuickPickList of
+    qplCommands, qplQuickOpen:
+      begin
+        if (Chosen.Tag < 0) or (Chosen.Tag > High(FCenterItems)) then
+          Exit;
+        Center := FCenterItems[Chosen.Tag];
+        CloseQuickPick;
+        RunCenterItem(Center);
+      end;
+    qplOperations:
+      begin
+        CloseQuickPick;
+        FOperations.RequestCancel(Chosen.Id);
+      end;
+    qplBuildContext, qplLaunch, qplToolchain:
+      begin
+        CloseQuickPick;
+        ApplyPickedContext(Chosen.Id);
+      end;
+  else
+    CloseQuickPick;
+  end;
+end;
+
+function TMainForm.QuickPickTitlesForTest: TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  if not QuickPickShowing then
+    Exit;
+  SetLength(Result, FQuickPickFrame.ResultsList.Items.Count);
+  for Index := 0 to FQuickPickFrame.ResultsList.Items.Count - 1 do
+    Result[Index] := FQuickPickFrame.ResultsList.Items[Index].Caption;
+end;
+
+function TMainForm.QuickPickDetailsForTest: TStringArray;
+var
+  Index: Integer;
+  Item: TTyListItem;
+begin
+  Result := nil;
+  if not QuickPickShowing then
+    Exit;
+  SetLength(Result, FQuickPickFrame.ResultsList.Items.Count);
+  for Index := 0 to FQuickPickFrame.ResultsList.Items.Count - 1 do
+  begin
+    Item := FQuickPickFrame.ResultsList.Items[Index];
+    Result[Index] := '';
+    if Item.SubItems.Count > 0 then
+      Result[Index] := Item.SubItems[0];
+  end;
+end;
+
+function TMainForm.QuickPickSelectedForTest: Integer;
+begin
+  Result := FQuickPickFrame.Surface.SelectedRow;
+end;
+
+function TMainForm.QuickPickListForTest: TTyQuickPickList;
+begin
+  Result := FQuickPickList;
+end;
+
+procedure TMainForm.ClickStatusItemForTest(AItem: TTyStatusItem);
+begin
+  ClickStatusItem(AItem);
+end;
+
+procedure TMainForm.InvokeQuickPickItemForTest(const AId: string);
+begin
+  if not QuickPickShowing then
+    raise Exception.Create('The quick pick is not showing.');
+  if not FQuickPickFrame.View.TrySelectId(AId) then
+    raise Exception.CreateFmt('No quick pick item has the id %s.', [AId]);
+  InvokeQuickPickSelection;
 end;
 
 procedure TMainForm.HandleToastClosed(Sender: TObject);
@@ -3761,6 +3858,16 @@ begin
     Card.Free;
   end;
   FClosedToasts.Clear;
+  if (FHeldToasts.Count = 0) or not Visible or PopoverShowing then
+    Exit;
+  for Index := 0 to FHeldToasts.Count - 1 do
+    tyControls.Notification.TTyNotification(FHeldToasts[Index]).Show;
+  FHeldToasts.Clear;
+end;
+
+function TMainForm.PopoverShowing: Boolean;
+begin
+  Result := QuickPickShowing or RenameBoxShowing or NotificationsShowing;
 end;
 
 function TMainForm.ToastCardCount: Integer;
@@ -3774,39 +3881,35 @@ begin
 end;
 
 procedure TMainForm.FilterCommandCenter(const AQuery: string);
+var
+  Opened: Boolean;
 begin
-  SyncCenterEnablement;
-  RenderCenter(AQuery);
-  if not FCenterHost.Visible then
-  begin
-    FCenterHost.Visible := True;
-    FCenterHost.BringToFront;
-  end;
-end;
-
-procedure TMainForm.HandleCenterEditChange(Sender: TObject);
-begin
-  RenderCenter(FCenterEdit.Text);
+  Opened := not QuickPickShowing or (FQuickPickList <> qplCommands);
+  if Opened then
+    OpenQuickPick(qplCommands);
+  if FQuickPickFrame.QueryEdit.Text <> AQuery then
+    FQuickPickFrame.QueryEdit.Text := AQuery
+  else if not Opened then
+    RenderQuickPick;
 end;
 
 procedure TMainForm.RenderOperations;
+var
+  Chosen: TTyPickItem;
+  HadChoice: Boolean;
 begin
-  FOperationsShown := FOperations.ListOperations;
-  FOperationView.Render(FOperations);
-  if FOperationsList.Items.Count > 0 then
-    FOperationsList.ItemIndex := 0;
+  if not QuickPickShowing or (FQuickPickList <> qplOperations) then
+    Exit;
+  HadChoice := FQuickPickFrame.View.TrySelected(Chosen);
+  FQuickPickItems := OperationPickItems(FOperations);
+  RenderQuickPick;
+  if HadChoice then
+    FQuickPickFrame.View.TrySelectId(Chosen.Id);
 end;
 
 procedure TMainForm.OpenOperations;
 begin
-  RenderOperations;
-  FOperationsHost.Visible := True;
-  FOperationsHost.BringToFront;
-end;
-
-procedure TMainForm.CloseOperations;
-begin
-  FOperationsHost.Visible := False;
+  OpenQuickPick(qplOperations);
 end;
 
 procedure TMainForm.StartOperationForTest(const AKind, ATitle,
@@ -3815,71 +3918,123 @@ begin
   FOperations.StartOperation(AKind, ATitle, AContext);
 end;
 
-procedure TMainForm.InvokeOperationsForTest;
-begin
-  HandleOperationsInvoke(Self);
-end;
-
-procedure TMainForm.HandleOperationsInvoke(Sender: TObject);
-var
-  Chosen: TTyOperation;
-begin
-  if not FOperationsHost.Visible then
-    Exit;
-  if (FOperationsList.ItemIndex < 0) or
-    (FOperationsList.ItemIndex > High(FOperationsShown)) then
-    Exit;
-  Chosen := FOperationsShown[FOperationsList.ItemIndex];
-  FOperations.RequestCancel(Chosen.Id);
-  CloseOperations;
-end;
-
-procedure TMainForm.HandleOperationsKey(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
-begin
-  if not FOperationsHost.Visible then
-    Exit;
-  if Key = VK_ESCAPE then
-  begin
-    Key := 0;
-    CloseOperations;
-  end
-  else if Key = VK_RETURN then
-  begin
-    Key := 0;
-    HandleOperationsInvoke(Self);
-  end;
-end;
-
 procedure TMainForm.RenderNotifications;
 begin
   FNotificationsShown := FNotifications.ListNotifications;
-  FNotificationView.Render(FNotifications);
-  if FNotificationsList.Items.Count > 0 then
-    FNotificationsList.ItemIndex := 0;
+  FNotificationsFrame.Render(FNotifications);
 end;
 
 procedure TMainForm.OpenNotifications;
+var
+  Cell: TRect;
+  Origin: TPoint;
 begin
+  if NotificationsShowing then
+    Exit;
+  FNotificationsClosedItself := False;
+  RememberOpenedFrom(FNotificationsOpenedFrom);
+  if PanelOfItem(siNotifications) < 0 then
+    RefreshStatusItems;
   RenderNotifications;
-  FNotificationsHost.Visible := True;
-  FNotificationsHost.BringToFront;
+  Cell := StatusPanelRect(PanelOfItem(siNotifications));
+  Origin := FStatusBar.ClientToScreen(Point(0, 0));
+  FNotificationsPopover.ShowAt(Rect(Origin.X + Cell.Left, Origin.Y,
+    Origin.X + Cell.Right, Origin.Y + FStatusBar.Height));
 end;
 
 procedure TMainForm.CloseNotifications;
 begin
-  FNotificationsHost.Visible := False;
+  FNotificationsClosing := True;
+  try
+    FNotificationsPopover.Hide;
+  finally
+    FNotificationsClosing := False;
+  end;
+end;
+
+procedure TMainForm.ToggleNotifications;
+begin
+  if NotificationsShowing then
+    CloseNotifications
+  else
+    OpenNotifications;
+end;
+
+function TMainForm.NotificationsShowing: Boolean;
+begin
+  Result := Assigned(FNotificationsPopover) and FNotificationsPopover.Showing;
+end;
+
+function TMainForm.NotificationTitlesForTest: TStringArray;
+var
+  Index: Integer;
+begin
+  SetLength(Result, FNotificationsFrame.NotificationsList.Items.Count);
+  for Index := 0 to High(Result) do
+    Result[Index] := FNotificationsFrame.NotificationsList.TitleOf(Index);
+end;
+
+function TMainForm.NotificationDetailsForTest: TStringArray;
+var
+  Index: Integer;
+begin
+  SetLength(Result, FNotificationsFrame.NotificationsList.Items.Count);
+  for Index := 0 to High(Result) do
+    Result[Index] := FNotificationsFrame.NotificationsList.SubtitleOf(Index);
+end;
+
+function TMainForm.NotificationIconsForTest: TStringArray;
+var
+  Index: Integer;
+begin
+  SetLength(Result, FNotificationsFrame.NotificationsList.Items.Count);
+  for Index := 0 to High(Result) do
+    Result[Index] := FNotificationsFrame.Surface.IconNameOf(Index);
+end;
+
+function TMainForm.BellIconForTest: string;
+begin
+  Result := BellIconName;
+end;
+
+procedure TMainForm.HandleNotificationsShow(Sender: TObject);
+begin
+  if FNotificationsFrame.NotificationsList.CanSetFocus then
+    FNotificationsFrame.NotificationsList.SetFocus;
+end;
+
+procedure TMainForm.HandleNotificationsHide(Sender: TObject);
+begin
+  FNotificationsClosedItself := not FNotificationsClosing;
+  ReturnFocusAfterPopover(FNotificationsOpenedFrom);
+end;
+
+procedure TMainForm.HandleNotificationsRowActivate(ARow: TTyListRowId);
+begin
+  if (ARow < 0) or (ARow > High(FNotificationsShown)) then
+    Exit;
+  FNotifications.Acknowledge(FNotificationsShown[ARow].Id);
+  RenderNotifications;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleNotificationsClear(Sender: TObject);
+var
+  Index: Integer;
+  Listed: TTyNotifications;
+begin
+  Listed := FNotifications.ListNotifications;
+  for Index := 0 to High(Listed) do
+    if not Listed[Index].Acknowledged then
+      FNotifications.Acknowledge(Listed[Index].Id);
+  RenderNotifications;
+  RefreshCommandState;
 end;
 
 procedure TMainForm.PostNotificationForTest(AKind: TTyNotificationKind;
   const ATitle, ADetail, ASource: string);
 begin
   FNotifications.Notify(AKind, ATitle, ADetail, ASource);
-end;
-
-procedure TMainForm.InvokeNotificationsForTest;
-begin
-  HandleNotificationsInvoke(Self);
 end;
 
 function TMainForm.OperationContextText: string;
@@ -4062,6 +4217,12 @@ begin
         else if FStatusActivity <> '' then
           Result := FStatusActivity;
       end;
+    siNotifications:
+      begin
+        Result := '';
+        if FNotifications.ActiveCount > 0 then
+          Result := IntToStr(FNotifications.ActiveCount);
+      end;
     siCaret:
       begin
         Result := '';
@@ -4079,8 +4240,9 @@ procedure TMainForm.RefreshStatusItems;
 const
   LeftItems: array[0..5] of TTyStatusItem = (siBranch, siProblems,
     siOperations, siBuildContext, siLaunch, siToolchain);
-  RightItems: array[0..4] of TTyStatusItem = (siCaret, siEncoding,
-    siLineEnding, siLanguage, siVersion);
+  RightItems: array[0..5] of TTyStatusItem = (siCaret, siEncoding,
+    siLineEnding, siLanguage, siVersion, siNotifications);
+  StatusBellIconWidth = 30;
   StatusItemPadding = 18;
   StatusItemCharWidth = 7;
   StatusItemMaxWidth = 280;
@@ -4096,8 +4258,10 @@ var
     Value: string;
   begin
     Value := StatusItemText(AItem);
-    if Value = '' then
+    if (Value = '') and (AItem <> siNotifications) then
       Exit;
+    if (AItem = siOperations) and (FOperations.ActiveCount > 0) then
+      Value := StatusOperationsIndent + Value;
     SetLength(Items, Length(Items) + 1);
     Items[High(Items)] := AItem;
     Texts.Add(Value);
@@ -4106,6 +4270,14 @@ var
   function NaturalWidth(const AText: string): Integer;
   begin
     Result := UTF8Length(AText) * StatusItemCharWidth + StatusItemPadding;
+  end;
+
+  function ItemWidth(AItem: TTyStatusItem; const AText: string): Integer;
+  begin
+    if AItem = siNotifications then
+      Result := UTF8Length(AText) * StatusItemCharWidth + StatusBellIconWidth
+    else
+      Result := NaturalWidth(AText);
   end;
 
   function Fitted(const AText: string; AWidth: Integer): string;
@@ -4140,7 +4312,7 @@ begin
     Budget := ScaleFormTo96(ClientWidth) - StatusBarEdges;
     for Index := 0 to High(Items) do
     begin
-      Widths[Index] := NaturalWidth(Texts[Index]);
+      Widths[Index] := ItemWidth(Items[Index], Texts[Index]);
       if Widths[Index] > StatusItemMaxWidth then
         Widths[Index] := StatusItemMaxWidth;
       if Index >= LeftCount then
@@ -4175,7 +4347,13 @@ begin
         Panel := FStatusBar.Panels[Index]
       else
         Panel := FStatusBar.Panels[Index + 1];
-      Shown := Fitted(Texts[Index], Widths[Index]);
+      if Items[Index] = siNotifications then
+      begin
+        Shown := Texts[Index];
+        Panel.Style := psOwnerDraw;
+      end
+      else
+        Shown := Fitted(Texts[Index], Widths[Index]);
       if Panel.Text <> Shown then
         Panel.Text := Shown;
       if Panel.Width <> Widths[Index] then
@@ -4184,9 +4362,360 @@ begin
     Panel := FStatusBar.Panels[LeftCount];
     Panel.Text := '';
     Panel.Width := 0;
+    FStatusLeftCount := LeftCount;
+    PositionStatusIndicator;
   finally
     Texts.Free;
   end;
+end;
+
+function StatusItemOpensList(AItem: TTyStatusItem;
+  out AList: TTyQuickPickList): Boolean;
+begin
+  Result := True;
+  case AItem of
+    siBuildContext:
+      AList := qplBuildContext;
+    siLaunch:
+      AList := qplLaunch;
+    siToolchain:
+      AList := qplToolchain;
+    siOperations:
+      AList := qplOperations;
+  else
+    Result := False;
+  end;
+end;
+
+procedure TMainForm.HandleStatusBarMouseDown(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button <> mbLeft then
+    Exit;
+  FStatusPressClosedIt := FQuickPickClosedItself;
+  FStatusPressList := FQuickPickList;
+  FQuickPickClosedItself := False;
+  FStatusPressBellClosedIt := FNotificationsClosedItself;
+  FNotificationsClosedItself := False;
+end;
+
+procedure TMainForm.HandleStatusBarMouseUp(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  Item: TTyStatusItem;
+  Opens: TTyQuickPickList;
+  PressClosedBell, PressClosedIt: Boolean;
+begin
+  PressClosedIt := FStatusPressClosedIt;
+  FStatusPressClosedIt := False;
+  PressClosedBell := FStatusPressBellClosedIt;
+  FStatusPressBellClosedIt := False;
+  if Button <> mbLeft then
+    Exit;
+  if not ItemOfPanel(FStatusBar.PanelAtPos(X, Y), Item) then
+    Exit;
+  if PressClosedIt and StatusItemOpensList(Item, Opens) and
+    (Opens = FStatusPressList) then
+    Exit;
+  if PressClosedBell and (Item = siNotifications) then
+    Exit;
+  ClickStatusItem(Item);
+end;
+
+procedure TMainForm.HandleStatusIndicatorMouseUp(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+var
+  PressClosedIt: Boolean;
+begin
+  PressClosedIt := FStatusPressClosedIt;
+  FStatusPressClosedIt := False;
+  if Button <> mbLeft then
+    Exit;
+  if PressClosedIt and (FStatusPressList = qplOperations) then
+    Exit;
+  ClickStatusItem(siOperations);
+end;
+
+procedure TMainForm.ClickStatusItem(AItem: TTyStatusItem);
+begin
+  case AItem of
+    siBuildContext:
+      OpenQuickPick(qplBuildContext);
+    siLaunch:
+      OpenQuickPick(qplLaunch);
+    siToolchain:
+      OpenQuickPick(qplToolchain);
+    siOperations:
+      OpenQuickPick(qplOperations);
+    siProblems:
+      SelectBottomPage(LayoutPageProblems);
+    siBranch:
+      RevealSideWindow(FSourceControlWin, FSourceControlFrame.MessageMemo);
+    siNotifications:
+      ToggleNotifications;
+  end;
+end;
+
+function TMainForm.StatusPanelRect(AIndex: Integer): TRect;
+var
+  Index, PPI: Integer;
+  Rects: TTyRectArray;
+  Widths: array of Integer;
+begin
+  PPI := FStatusBar.Font.PixelsPerInch;
+  SetLength(Widths, FStatusBar.Panels.Count);
+  for Index := 0 to High(Widths) do
+    Widths[Index] := MulDiv(FStatusBar.Panels[Index].Width, PPI, 96);
+  Rects := TyStatusPanelRects(Widths, FStatusBar.ClientWidth,
+    MulDiv(6, PPI, 96));
+  Result := Rect(0, 0, 0, 0);
+  if (AIndex >= 0) and (AIndex <= High(Rects)) then
+    Result := Rects[AIndex];
+end;
+
+function TMainForm.PanelOfItem(AItem: TTyStatusItem): Integer;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FStatusPanelItems) do
+    if FStatusPanelItems[Index] = AItem then
+    begin
+      if Index < FStatusLeftCount then
+        Result := Index
+      else
+        Result := Index + 1;
+      Exit;
+    end;
+  Result := -1;
+end;
+
+function TMainForm.ItemOfPanel(APanel: Integer;
+  out AItem: TTyStatusItem): Boolean;
+begin
+  AItem := siBranch;
+  Result := False;
+  if (APanel < 0) or (APanel = FStatusLeftCount) then
+    Exit;
+  if APanel > FStatusLeftCount then
+    Dec(APanel);
+  if APanel >= Length(FStatusPanelItems) then
+    Exit;
+  AItem := FStatusPanelItems[APanel];
+  Result := True;
+end;
+
+function TMainForm.BellIconName: string;
+begin
+  if FNotifications.ActiveCount > 0 then
+    Result := 'bell-dot'
+  else
+    Result := 'bell';
+end;
+
+procedure TMainForm.HandleStatusBarDrawPanel(AStatusBar: TTyCustomStatusBar;
+  APanel: TTyStatusPanel; APainter: TTyPainter; const ARect: TRect);
+var
+  FontName: string;
+  Glyph: TBGRABitmap;
+  IconRect: TRect;
+  Ink: TTyColor;
+  Side, TextLeft, Weight, FontSize: Integer;
+begin
+  if APanel.Index <> PanelOfItem(siNotifications) then
+    Exit;
+  TTyStatusBarInk(FStatusBar).ReadInk(Ink, FontName, Weight, FontSize);
+  Side := APainter.Scale(14);
+  IconRect := Rect(ARect.Left + APainter.Scale(6),
+    ARect.Top + ((ARect.Bottom - ARect.Top) - Side) div 2,
+    ARect.Left + APainter.Scale(6) + Side,
+    ARect.Top + ((ARect.Bottom - ARect.Top) - Side) div 2 + Side);
+  Glyph := TyLucideFont.RenderGlyph(BellIconName, APainter.Dev(Side), Ink);
+  try
+    APainter.DrawGlyphBitmap(IconRect, Glyph);
+  finally
+    Glyph.Free;
+  end;
+  TextLeft := IconRect.Right + APainter.Scale(4);
+  if APanel.Text <> '' then
+    APainter.DrawText(Rect(TextLeft, ARect.Top, ARect.Right, ARect.Bottom),
+      APanel.Text, FontName, FontSize, Weight, Ink, taLeftJustify, tlCenter,
+      False);
+end;
+
+procedure TMainForm.PositionStatusIndicator;
+var
+  Index, Side: Integer;
+  Cell: TRect;
+begin
+  if not Assigned(FStatusIndicator) then
+    Exit;
+  Index := PanelOfItem(siOperations);
+  if (Index < 0) or (FOperations.ActiveCount = 0) then
+  begin
+    FStatusIndicator.Active := False;
+    FStatusIndicator.Visible := False;
+    Exit;
+  end;
+  Cell := StatusPanelRect(Index);
+  Side := Scale96ToForm(14);
+  FStatusIndicator.SetBounds(Cell.Left + Scale96ToForm(2),
+    (FStatusBar.ClientHeight - Side) div 2, Side, Side);
+  FStatusIndicator.Visible := True;
+  FStatusIndicator.Active := True;
+end;
+
+function TMainForm.LoadedProjectPaths(AIncludeStartup: Boolean): TStringArray;
+var
+  GroupIndex, Index: Integer;
+
+  procedure Add(const APath: string);
+  var
+    Known: Integer;
+  begin
+    if APath = '' then
+      Exit;
+    for Known := 0 to High(Result) do
+      if Result[Known] = APath then
+        Exit;
+    SetLength(Result, Length(Result) + 1);
+    Result[High(Result)] := APath;
+  end;
+
+begin
+  Result := nil;
+  for GroupIndex := 0 to FController.Graph.GroupCount - 1 do
+    for Index := 0 to FController.Graph.Groups[GroupIndex].TargetCount - 1 do
+      Add(FController.Graph.Groups[GroupIndex].Targets[Index].Path);
+  if Assigned(FController.Project) then
+    Add(FController.Project.Path);
+  if AIncludeStartup then
+    Add(FController.StartupProjectPath);
+end;
+
+function TMainForm.LaunchProfileNames: TStringArray;
+var
+  Index: Integer;
+  Reason: string;
+  Store: TTyLaunchProfileStore;
+begin
+  Result := nil;
+  if not FWorkspace.IsOpen then
+    Exit;
+  Store := TTyLaunchProfileStore.Create(
+    LaunchProfileSidecarPath(FWorkspace.Root));
+  try
+    if Store.Load(Reason) then
+    begin
+      SetLength(Result, Store.Count);
+      for Index := 0 to Store.Count - 1 do
+        Result[Index] := Store.Profiles[Index].Name;
+    end;
+  finally
+    Store.Free;
+  end;
+end;
+
+function TMainForm.ToolchainIds: TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  if not Assigned(FStartCenterModel) then
+    Exit;
+  SetLength(Result, FStartCenterModel.Registry.Count);
+  for Index := 0 to High(Result) do
+    Result[Index] := FStartCenterModel.Registry[Index].Id;
+end;
+
+function TMainForm.BuildModeNames: TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  if not Assigned(FController.Project) then
+    Exit;
+  SetLength(Result, FController.Project.BuildModeCount);
+  for Index := 0 to High(Result) do
+    Result[Index] := FController.Project.BuildModes[Index].Name;
+end;
+
+procedure TMainForm.ApplyPickedContext(const AId: string);
+var
+  Rest: string;
+  Target: TTyBuildTarget;
+  Dash: Integer;
+
+  function Takes(const APrefix: string): Boolean;
+  begin
+    Result := Copy(AId, 1, Length(APrefix)) = APrefix;
+    if Result then
+      Rest := Copy(AId, Length(APrefix) + 1, Length(AId));
+  end;
+
+begin
+  if Takes('project:') then
+    FController.SetActiveProject(Rest)
+  else if Takes('mode:') then
+    FController.SetActiveConfiguration(Rest)
+  else if Takes('target:') then
+  begin
+    Target := Default(TTyBuildTarget);
+    Dash := Pos('-', Rest);
+    if Dash > 0 then
+    begin
+      Target.TargetCpu := Copy(Rest, 1, Dash - 1);
+      Target.TargetOs := Copy(Rest, Dash + 1, Length(Rest));
+    end;
+    FController.SetActiveTarget(Target);
+  end
+  else if Takes('startup:') then
+    FController.SetStartupProject(Rest)
+  else if Takes('profile:') then
+    FController.SetActiveProfile(Rest)
+  else if Takes('toolchain:') then
+  begin
+    if Assigned(FStartCenterModel) then
+      FStartCenterModel.BindDefaultToolchain(Rest);
+  end;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.RunActiveProfile;
+var
+  Profile: TTyLaunchProfile;
+  ProfileName, Reason: string;
+  Store: TTyLaunchProfileStore;
+begin
+  if not FWorkspace.IsOpen then
+  begin
+    FDialogs.ReportMessage(RunProfileNeedsWorkspace);
+    Exit;
+  end;
+  ProfileName := FController.ActiveProfileName;
+  if ProfileName = '' then
+  begin
+    FDialogs.ReportMessage(RunProfileNeedsProfile);
+    Exit;
+  end;
+  Store := TTyLaunchProfileStore.Create(
+    LaunchProfileSidecarPath(FWorkspace.Root));
+  try
+    if not Store.Load(Reason) then
+    begin
+      FDialogs.ReportMessage(Reason);
+      Exit;
+    end;
+    if not Store.TryFind(ProfileName, Profile) then
+    begin
+      FDialogs.ReportMessage(Format(RunProfileUnknown,
+        [ProfileName, Store.Path]));
+      Exit;
+    end;
+    FController.RunProfile(Profile, FController.Graph);
+  finally
+    Store.Free;
+  end;
+  RefreshCommandState;
 end;
 
 function TMainForm.StageRunOperationForTest(const AContext: string): string;
@@ -4209,7 +4738,11 @@ begin
   Card.Position := npBottomRight;
   Card.OnClose := @HandleToastClosed;
   FToastCards.Add(Card);
-  if Visible then
+  if not Visible then
+    Exit;
+  if PopoverShowing then
+    FHeldToasts.Add(Card)
+  else
     Card.Show;
 end;
 
@@ -4292,37 +4825,6 @@ begin
   RefreshCommandState;
 end;
 
-procedure TMainForm.HandleNotificationsInvoke(Sender: TObject);
-var
-  Chosen: TTyNotification;
-begin
-  if not FNotificationsHost.Visible then
-    Exit;
-  if (FNotificationsList.ItemIndex < 0) or
-    (FNotificationsList.ItemIndex > High(FNotificationsShown)) then
-    Exit;
-  Chosen := FNotificationsShown[FNotificationsList.ItemIndex];
-  FNotifications.Acknowledge(Chosen.Id);
-  CloseNotifications;
-end;
-
-procedure TMainForm.HandleNotificationsKey(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
-begin
-  if not FNotificationsHost.Visible then
-    Exit;
-  if Key = VK_ESCAPE then
-  begin
-    Key := 0;
-    CloseNotifications;
-  end
-  else if Key = VK_RETURN then
-  begin
-    Key := 0;
-    HandleNotificationsInvoke(Self);
-  end;
-end;
-
 procedure TMainForm.RegisterKeybindingDefaults;
 begin
   FKeybindings.RegisterBinding('workbench.open', 'Ctrl+O', 'editor', '',
@@ -4338,6 +4840,8 @@ begin
     0, 'default');
   FKeybindings.RegisterBinding('workbench.complete', 'Ctrl+Space',
     'editor', '', 0, 'default');
+  FKeybindings.RegisterBinding('workbench.rename', 'F2', 'editor', '', 0,
+    'default');
 end;
 
 procedure TMainForm.ShippedCommandIds(out ACommandIds: TTyShippedCommands);
@@ -4354,28 +4858,18 @@ begin
   ACommandIds[9] := 'workbench.definition';
   ACommandIds[10] := 'workbench.references';
   ACommandIds[11] := 'workbench.terminal';
-end;
-
-procedure TMainForm.RenderKeybindings;
-var
-  CommandIds: TTyShippedCommands;
-begin
-  ShippedCommandIds(CommandIds);
-  FKeybindingView.Render(FKeybindings, CommandIds);
-  if FKeybindingsList.Items.Count > 0 then
-    FKeybindingsList.ItemIndex := 0;
+  ACommandIds[12] := 'workbench.runprofile';
+  ACommandIds[13] := 'workbench.buildcontext';
+  ACommandIds[14] := 'workbench.launch';
+  ACommandIds[15] := 'workbench.toolchain';
+  ACommandIds[16] := 'workbench.operations';
+  ACommandIds[17] := 'workbench.rename';
+  ACommandIds[18] := 'workbench.notifications';
 end;
 
 procedure TMainForm.OpenKeybindings;
 begin
-  RenderKeybindings;
-  FKeybindingsHost.Visible := True;
-  FKeybindingsHost.BringToFront;
-end;
-
-procedure TMainForm.CloseKeybindings;
-begin
-  FKeybindingsHost.Visible := False;
+  OpenQuickPick(qplKeybindings);
 end;
 
 procedure TMainForm.RegisterKeybindingForTest(const ACommandId, AChord,
@@ -4385,163 +4879,82 @@ begin
     APriority, ASource);
 end;
 
-procedure TMainForm.InvokeKeybindingsForTest;
+procedure TMainForm.RunCenterCommand(const AId: string);
 begin
-  HandleKeybindingsInvoke(Self);
+  if AId = 'workbench.open' then
+    HandleOpenClick(Self)
+  else if AId = 'workbench.save' then
+    HandleSaveClick(Self)
+  else if AId = 'workbench.build' then
+    HandleBuildClick(Self)
+  else if AId = 'workbench.run' then
+    HandleRunClick(Self)
+  else if AId = 'workbench.stop' then
+    HandleStopClick(Self)
+  else if AId = 'workbench.startcenter' then
+    HandleStartCenterClick(Self)
+  else if AId = 'workbench.bindtoolchain' then
+    HandleBindToolchainClick(Self)
+  else if AId = 'workbench.find' then
+    HandleFindClick(Self)
+  else if AId = 'workbench.complete' then
+    HandleCompleteClick(Self)
+  else if AId = 'workbench.definition' then
+    HandleDefinitionClick(Self)
+  else if AId = 'workbench.references' then
+    HandleReferencesClick(Self)
+  else if AId = 'workbench.terminal' then
+    HandleTerminalClick(Self)
+  else if AId = 'workbench.runprofile' then
+    RunActiveProfile
+  else if AId = 'workbench.buildcontext' then
+    OpenQuickPick(qplBuildContext)
+  else if AId = 'workbench.launch' then
+    OpenQuickPick(qplLaunch)
+  else if AId = 'workbench.toolchain' then
+    OpenQuickPick(qplToolchain)
+  else if AId = 'workbench.operations' then
+    OpenQuickPick(qplOperations)
+  else if AId = 'workbench.rename' then
+    StartRename
+  else if AId = 'workbench.notifications' then
+    ToggleNotifications;
 end;
 
-procedure TMainForm.HandleKeybindingsInvoke(Sender: TObject);
-begin
-  if not FKeybindingsHost.Visible then
-    Exit;
-  RenderKeybindings;
-  CloseKeybindings;
-end;
-
-procedure TMainForm.HandleKeybindingsKey(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
-begin
-  if not FKeybindingsHost.Visible then
-    Exit;
-  if Key = VK_ESCAPE then
-  begin
-    Key := 0;
-    CloseKeybindings;
-  end
-  else if Key = VK_RETURN then
-  begin
-    Key := 0;
-    HandleKeybindingsInvoke(Self);
-  end;
-end;
-
-procedure TMainForm.HandleCenterInvoke(Sender: TObject);
+procedure TMainForm.RunCenterItem(const AChosen: TTyCenterItem);
 var
-  Chosen: TTyCenterItem;
   DesignerNode: TTyDesignerStructureNode;
   ExplorerError: string;
   TemplateError: string;
 begin
-  if not FCenterHost.Visible then
-    Exit;
-  if (FCenterList.ItemIndex < 0) or
-    (FCenterList.ItemIndex > High(FCenterItems)) then
-    Exit;
-  Chosen := FCenterItems[FCenterList.ItemIndex];
-  if not Chosen.Enabled then
-    Exit;
-  if Chosen.Kind = cikDocumentSymbol then
-  begin
-    OpenDocument(Chosen.Id);
-    FController.NavigateTo(Chosen.Line, Chosen.Column);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if (Chosen.Kind = cikProject) or (Chosen.Kind = cikPackage) then
-  begin
-    OpenDocument(Chosen.Id);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikTemplate then
-  begin
-    FController.SelectTemplate(Chosen.Id, TemplateError);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikApiMember then
-  begin
-    FController.OpenExplorerMember(Chosen.Id, ExplorerError);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikWorkspaceSymbol then
-  begin
-    FController.OpenExplorerMember(Chosen.Title, ExplorerError);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if (Chosen.Kind = cikForm) or (Chosen.Kind = cikComponent) then
-  begin
-    if Assigned(FDesignerSelection) and Assigned(FDesignerStructure) and
-      FDesignerStructure.FindByName(Chosen.Id, DesignerNode) then
-      FDesignerSelection.SetSingle(Chosen.Id, 'center');
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikLayout then
-  begin
-    SelectBottomPage(Chosen.Id);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikTest then
-  begin
-    SelectBottomPage(LayoutPageOutput);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikHelp then
-  begin
-    SelectBottomPage(LayoutPageHelp);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind = cikSetting then
-  begin
-    OpenDocument(FSettings.Path);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Kind <> cikCommand then
-  begin
-    OpenDocument(Chosen.Id);
-    CloseCommandCenter;
-    Exit;
-  end;
-  if Chosen.Id = 'workbench.open' then
-    HandleOpenClick(Self)
-  else if Chosen.Id = 'workbench.save' then
-    HandleSaveClick(Self)
-  else if Chosen.Id = 'workbench.build' then
-    HandleBuildClick(Self)
-  else if Chosen.Id = 'workbench.run' then
-    HandleRunClick(Self)
-  else if Chosen.Id = 'workbench.stop' then
-    HandleStopClick(Self)
-  else if Chosen.Id = 'workbench.startcenter' then
-    HandleStartCenterClick(Self)
-  else if Chosen.Id = 'workbench.bindtoolchain' then
-    HandleBindToolchainClick(Self)
-  else if Chosen.Id = 'workbench.find' then
-    HandleFindClick(Self)
-  else if Chosen.Id = 'workbench.complete' then
-    HandleCompleteClick(Self)
-  else if Chosen.Id = 'workbench.definition' then
-    HandleDefinitionClick(Self)
-  else if Chosen.Id = 'workbench.references' then
-    HandleReferencesClick(Self)
-  else if Chosen.Id = 'workbench.terminal' then
-    HandleTerminalClick(Self)
+  case AChosen.Kind of
+    cikCommand:
+      RunCenterCommand(AChosen.Id);
+    cikDocumentSymbol:
+      begin
+        OpenDocument(AChosen.Id);
+        FController.NavigateTo(AChosen.Line, AChosen.Column);
+      end;
+    cikTemplate:
+      FController.SelectTemplate(AChosen.Id, TemplateError);
+    cikApiMember:
+      FController.OpenExplorerMember(AChosen.Id, ExplorerError);
+    cikWorkspaceSymbol:
+      FController.OpenExplorerMember(AChosen.Title, ExplorerError);
+    cikForm, cikComponent:
+      if Assigned(FDesignerSelection) and Assigned(FDesignerStructure) and
+        FDesignerStructure.FindByName(AChosen.Id, DesignerNode) then
+        FDesignerSelection.SetSingle(AChosen.Id, 'center');
+    cikLayout:
+      SelectBottomPage(AChosen.Id);
+    cikTest:
+      SelectBottomPage(LayoutPageOutput);
+    cikHelp:
+      SelectBottomPage(LayoutPageHelp);
+    cikSetting:
+      OpenDocument(FSettings.Path);
   else
-    Exit;
-  CloseCommandCenter;
-end;
-
-procedure TMainForm.HandleCenterKey(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
-begin
-  if not FCenterHost.Visible then
-    Exit;
-  if Key = VK_ESCAPE then
-  begin
-    Key := 0;
-    CloseCommandCenter;
-  end
-  else if Key = VK_RETURN then
-  begin
-    Key := 0;
-    HandleCenterInvoke(Self);
+    OpenDocument(AChosen.Id);
   end;
 end;
 
@@ -4630,138 +5043,13 @@ begin
     FProjectView.Render(ProjectFacts, FController.Graph, Findings,
       Generations);
   end;
-  RefreshWorkspaceSelectors;
 end;
 
-procedure TMainForm.RefreshWorkspaceSelectors;
-var
-  GroupIndex, Index, ProfileIndex, StartupIndex: Integer;
-  ProfileName, Reason: string;
-  StartupPath: string;
-  Store: TTyLaunchProfileStore;
+function IsIdentifierPart(AChar: WideChar): Boolean;
 begin
-  if not Assigned(FConfigCombo) then
-    Exit;
-  if not Assigned(FStartupCombo) then
-    Exit;
-  if not Assigned(FToolchainCombo) then
-    Exit;
-  if not Assigned(FProfileCombo) then
-    Exit;
-  FRefreshingWorkspace := True;
-  try
-    FConfigCombo.Items.BeginUpdate;
-    try
-      FConfigCombo.Items.Clear;
-      FConfigCombo.Items.Add('(Project default)');
-      if Assigned(FController.Project) then
-        for Index := 0 to FController.Project.BuildModeCount - 1 do
-          FConfigCombo.Items.Add(FController.Project.BuildModes[Index].Name);
-    finally
-      FConfigCombo.Items.EndUpdate;
-    end;
-    FConfigCombo.ItemIndex := 0;
-    if Assigned(FController.Project) and
-      (FController.ActiveConfiguration <> '') then
-      for Index := 0 to FController.Project.BuildModeCount - 1 do
-        if FController.Project.BuildModes[Index].Name =
-          FController.ActiveConfiguration then
-          FConfigCombo.ItemIndex := Index + 1;
-    FConfigCombo.Enabled := Assigned(FController.Project) and
-      (FController.Project.BuildModeCount > 0);
-    FStartupCombo.Items.BeginUpdate;
-    try
-      FStartupCombo.Items.Clear;
-      for GroupIndex := 0 to FController.Graph.GroupCount - 1 do
-        for Index := 0 to
-          FController.Graph.Groups[GroupIndex].TargetCount - 1 do
-          FStartupCombo.Items.Add(
-            FController.Graph.Groups[GroupIndex].Targets[Index].Path);
-      if Assigned(FController.Project) then
-        FStartupCombo.Items.Add(FController.Project.Path);
-      if FController.StartupProjectPath <> '' then
-      begin
-        StartupIndex := FStartupCombo.Items.IndexOf(
-          FController.StartupProjectPath);
-        if StartupIndex < 0 then
-        begin
-          FStartupCombo.Items.Add(FController.StartupProjectPath);
-          StartupIndex := FStartupCombo.Items.Count - 1;
-        end;
-      end
-      else
-        StartupIndex := -1;
-    finally
-      FStartupCombo.Items.EndUpdate;
-    end;
-    StartupPath := FController.StartupProjectPath;
-    if StartupPath = '' then
-      StartupPath := FController.ActiveBuildContext.ProjectPath;
-    FStartupCombo.ItemIndex :=
-      FStartupCombo.Items.IndexOf(StartupPath);
-    FStartupCombo.Enabled := FStartupCombo.Items.Count > 1;
-    FToolchainCombo.Items.BeginUpdate;
-    try
-      FToolchainCombo.Items.Clear;
-      if Assigned(FStartCenterModel) then
-        for Index := 0 to FStartCenterModel.Registry.Count - 1 do
-          FToolchainCombo.Items.Add(FStartCenterModel.Registry[Index].Id);
-      if FController.ActiveBuildContext.ToolchainId <> '' then
-      begin
-        StartupIndex := FToolchainCombo.Items.IndexOf(
-          FController.ActiveBuildContext.ToolchainId);
-        if StartupIndex < 0 then
-        begin
-          FToolchainCombo.Items.Add(
-            FController.ActiveBuildContext.ToolchainId);
-          StartupIndex := FToolchainCombo.Items.Count - 1;
-        end;
-      end;
-    finally
-      FToolchainCombo.Items.EndUpdate;
-    end;
-    FToolchainCombo.ItemIndex := FToolchainCombo.Items.IndexOf(
-      FController.ActiveBuildContext.ToolchainId);
-    FToolchainCombo.Enabled := FToolchainCombo.Items.Count > 1;
-    FProfileCombo.Items.BeginUpdate;
-    try
-      FProfileCombo.Items.Clear;
-      if FWorkspace.IsOpen then
-      begin
-        Store := TTyLaunchProfileStore.Create(
-          LaunchProfileSidecarPath(FWorkspace.Root));
-        try
-          if Store.Load(Reason) then
-            for Index := 0 to Store.Count - 1 do
-              FProfileCombo.Items.Add(Store.Profiles[Index].Name);
-        finally
-          Store.Free;
-        end;
-      end;
-      if FController.ActiveProfileName <> '' then
-      begin
-        ProfileIndex := FProfileCombo.Items.IndexOf(
-          FController.ActiveProfileName);
-        if ProfileIndex < 0 then
-        begin
-          FProfileCombo.Items.Add(FController.ActiveProfileName);
-          ProfileIndex := FProfileCombo.Items.Count - 1;
-        end;
-      end;
-    finally
-      FProfileCombo.Items.EndUpdate;
-    end;
-    if FController.ActiveProfileName <> '' then
-    begin
-      ProfileName := FController.ActiveProfileName;
-      FProfileCombo.ItemIndex := FProfileCombo.Items.IndexOf(ProfileName);
-    end
-    else
-      FProfileCombo.ItemIndex := -1;
-    FProfileCombo.Enabled := FProfileCombo.Items.Count > 1;
-  finally
-    FRefreshingWorkspace := False;
-  end;
+  Result := ((AChar >= 'a') and (AChar <= 'z')) or
+    ((AChar >= 'A') and (AChar <= 'Z')) or
+    ((AChar >= '0') and (AChar <= '9')) or (AChar = '_');
 end;
 
 function IdentifierPrefixAt(AEditor: TATSynEdit): string;
@@ -4781,23 +5069,131 @@ begin
     Caret := Length(Line);
   Scan := Caret;
   while (Scan >= 1) and (Scan <= Length(Line)) and
-    (((Line[Scan] >= 'a') and (Line[Scan] <= 'z')) or
-     ((Line[Scan] >= 'A') and (Line[Scan] <= 'Z')) or
-     ((Line[Scan] >= '0') and (Line[Scan] <= '9')) or
-     (Line[Scan] = '_')) do
+    IsIdentifierPart(Line[Scan]) do
     Dec(Scan);
   if Caret > Scan then
     Result := string(Copy(Line, Scan + 1, Caret - Scan));
 end;
 
-procedure TMainForm.HandleCompletionCommit(Sender: TObject);
+function IdentifierSpanAt(AEditor: TATSynEdit;
+  out AStart, AFinish: Integer): Boolean;
+var
+  Caret: Integer;
+  Line: UnicodeString;
 begin
+  Result := False;
+  AStart := 0;
+  AFinish := 0;
+  if AEditor.Carets.Count = 0 then
+    Exit;
+  if (AEditor.Carets[0].PosY < 0) or
+    (AEditor.Carets[0].PosY >= AEditor.Strings.Count) then
+    Exit;
+  Line := AEditor.Strings.Lines[AEditor.Carets[0].PosY];
+  Caret := AEditor.Carets[0].PosX;
+  if Caret > Length(Line) then
+    Caret := Length(Line);
+  if Caret < 0 then
+    Caret := 0;
+  AStart := Caret;
+  while (AStart > 0) and IsIdentifierPart(Line[AStart]) do
+    Dec(AStart);
+  AFinish := Caret;
+  while (AFinish < Length(Line)) and IsIdentifierPart(Line[AFinish + 1]) do
+    Inc(AFinish);
+  Result := (AFinish > AStart) and
+    not ((Line[AStart + 1] >= '0') and (Line[AStart + 1] <= '9'));
+end;
+
+procedure OffsetLineColumn(const AText: UnicodeString; AOffset: Integer;
+  out ALine, AColumn: Integer);
+var
+  Index, LineStart: Integer;
+begin
+  ALine := 1;
+  LineStart := 0;
+  for Index := 1 to AOffset - 1 do
+  begin
+    if Index > Length(AText) then
+      Break;
+    if AText[Index] = #10 then
+    begin
+      Inc(ALine);
+      LineStart := Index;
+    end;
+  end;
+  AColumn := AOffset - LineStart;
+end;
+
+procedure TMainForm.HandleCompletionActivate(ARow: TTyListRowId);
+begin
+  FCompletionSurface.SelectRow(ARow);
+  FCompletionActivated := True;
+end;
+
+procedure TMainForm.RunPendingCompletion;
+begin
+  FCompletionActivated := False;
+  FCompletionDismiss := False;
+  if ((ActiveControl = nil) or (ActiveControl = FCompletionList)) and
+    FCodeEditor.CanSetFocus then
+    FCodeEditor.SetFocus;
   CommitCompletion;
 end;
 
-procedure TMainForm.HandleCompletionExit(Sender: TObject);
+procedure TMainForm.HandleCompletionEditorExit(Sender: TObject);
 begin
   FCompletionDismiss := True;
+end;
+
+function TMainForm.CompletionOpen: Boolean;
+begin
+  Result := Assigned(FCompletionList) and FCompletionList.Visible;
+end;
+
+procedure TMainForm.HandleCodeCaretChange(Sender: TObject);
+begin
+  if not Assigned(FController) then
+    Exit;
+  if FCodeEditor.Carets.Count = 0 then
+    Exit;
+  FController.NoteCaretLine(FCodeEditor.Carets[0].PosY + 1);
+  if CompletionOpen then
+    UpdateCompletionAtCaret;
+end;
+
+procedure TMainForm.UpdateCompletionAtCaret;
+var
+  Prefix: string;
+begin
+  Prefix := IdentifierPrefixAt(FCodeEditor);
+  if (FCodeEditor.Carets.Count = 0) or
+    (FCodeEditor.Carets[0].PosY + 1 <> FCompletionLine) or
+    (FCodeEditor.Carets[0].PosX - Length(Prefix) <> FCompletionStart) then
+  begin
+    HideCompletion;
+    Exit;
+  end;
+  FCompletionPrefix := Prefix;
+  if FCompletionView.Render(FCompletionItems, Prefix) = 0 then
+    HideCompletion;
+end;
+
+function TMainForm.CompletionRowsForTest: TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  if not CompletionOpen then
+    Exit;
+  SetLength(Result, FCompletionList.Items.Count);
+  for Index := 0 to FCompletionList.Items.Count - 1 do
+    Result[Index] := FCompletionList.Items[Index].Caption;
+end;
+
+function TMainForm.CompletionSelectedForTest: Integer;
+begin
+  Result := FCompletionSurface.SelectedRow;
 end;
 
 procedure TMainForm.HandleCompleteClick(Sender: TObject);
@@ -4872,212 +5268,472 @@ begin
   FSearchFrame.QueryEdit.SelectAll;
 end;
 
-procedure TMainForm.HandleRenamePreviewClick(Sender: TObject);
-var
-  Reason: string;
+procedure TMainForm.HandleRenameClick(Sender: TObject);
 begin
-  if not FController.LanguageAvailable(Reason) then
+  StartRename;
+end;
+
+function TMainForm.RenameBoxShowing: Boolean;
+begin
+  Result := Assigned(FRenamePopover) and FRenamePopover.Showing;
+end;
+
+procedure TMainForm.StartRename;
+var
+  Finish, Row, Start: Integer;
+  First, Last: TATPoint;
+  Anchor: TPoint;
+begin
+  if RenameBoxShowing then
+    Exit;
+  if not Assigned(FController.Document) or not FCodeEditor.Visible then
+    Exit;
+  if not IdentifierSpanAt(FCodeEditor, Start, Finish) then
+    Exit;
+  Row := FCodeEditor.Carets[0].PosY;
+  DiscardRefactorPreview;
+  FRenameWanted := rsNone;
+  FRenameAwaiting := rsNone;
+  FRenameOldName := string(Copy(FCodeEditor.Strings.Lines[Row], Start + 1,
+    Finish - Start));
+  FRenameLine := Row + 1;
+  FRenameColumn := Start + 1;
+  FRenameFrame.Prepare(FRenameOldName);
+  First := FCodeEditor.CaretPosToClientPos(Point(Start, Row));
+  Last := FCodeEditor.CaretPosToClientPos(Point(Finish, Row));
+  if (First.Y < 0) or (Last.Y < 0) then
   begin
-    FOutputMemo.Lines.Add(Reason);
-    Exit;
+    First := Default(TATPoint);
+    Last := Default(TATPoint);
   end;
-  if FCodeEditor.Carets.Count = 0 then
-    Exit;
-  FController.RequestRename(FCodeEditor.Carets[0].PosY + 1,
-    FCodeEditor.Carets[0].PosX + 1, UnicodeString(FRenameEdit.Text));
+  Anchor := FCodeEditor.ClientToScreen(Point(Integer(First.X),
+    Integer(First.Y)));
+  FRenamePopover.ShowAt(Rect(Anchor.X, Anchor.Y,
+    Anchor.X + Integer(Last.X - First.X),
+    Anchor.Y + FCodeEditor.TextCharSize.Y));
 end;
 
-procedure TMainForm.HandleCommitRenameClick(Sender: TObject);
-var
-  Reason: string;
+procedure TMainForm.HandleRenameApplyRequest(Sender: TObject);
 begin
-  if not FController.CommitRename(Reason) then
-    FDialogs.ReportMessage(Reason)
-  else
-  begin
-    FRenameView.RenderEmpty;
-    RefreshDocumentStrip;
-    RefreshCommandState;
-  end;
+  FRenameWanted := rsApply;
 end;
 
-procedure TMainForm.HandleCancelRenameClick(Sender: TObject);
+procedure TMainForm.HandleRenamePreviewRequest(Sender: TObject);
 begin
-  FController.CancelRename;
-  FRenameView.RenderEmpty;
-  RefreshCommandState;
+  FRenameWanted := rsPreview;
 end;
 
-procedure TMainForm.HandleConfigChange(Sender: TObject);
+procedure TMainForm.HandleRenameCancelRequest(Sender: TObject);
 begin
-  if FRefreshingWorkspace then
-    Exit;
-  if not Assigned(FConfigCombo) then
-    Exit;
-  if FConfigCombo.ItemIndex <= 0 then
-    FController.SetActiveConfiguration('')
-  else
-    FController.SetActiveConfiguration(
-      FConfigCombo.Items[FConfigCombo.ItemIndex]);
-  RefreshCommandState;
+  FRenameWanted := rsCancel;
 end;
 
-procedure TMainForm.HandleStartupChange(Sender: TObject);
+procedure TMainForm.HandleRenameShow(Sender: TObject);
 begin
-  if FRefreshingWorkspace then
-    Exit;
-  if not Assigned(FStartupCombo) then
-    Exit;
-  if (FStartupCombo.ItemIndex < 0) or
-    (FStartupCombo.ItemIndex >= FStartupCombo.Items.Count) then
-    Exit;
-  FController.SetStartupProject(
-    FStartupCombo.Items[FStartupCombo.ItemIndex]);
-  RefreshCommandState;
+  if FRenameFrame.NameEdit.CanSetFocus then
+    FRenameFrame.NameEdit.SetFocus;
+  FRenameFrame.NameEdit.SelectAll;
 end;
 
-procedure TMainForm.HandleToolchainChange(Sender: TObject);
+procedure TMainForm.HandleRenameHide(Sender: TObject);
 begin
-  if FRefreshingWorkspace then
-    Exit;
-  if not Assigned(FToolchainCombo) then
-    Exit;
-  if not Assigned(FStartCenterModel) then
-    Exit;
-  if (FToolchainCombo.ItemIndex < 0) or
-    (FToolchainCombo.ItemIndex >= FToolchainCombo.Items.Count) then
-    Exit;
-  FStartCenterModel.BindDefaultToolchain(
-    FToolchainCombo.Items[FToolchainCombo.ItemIndex]);
-  RefreshCommandState;
+  FRenameWanted := rsNone;
+  FRenameAwaiting := rsNone;
+  if not FRenameClosing then
+    FController.CancelRename;
+  if FCodeEditor.CanFocus then
+    ActiveControl := FCodeEditor;
 end;
 
-procedure TMainForm.HandleProfileChange(Sender: TObject);
+procedure TMainForm.CloseRenameBox;
 begin
-  if FRefreshingWorkspace then
-    Exit;
-  if not Assigned(FProfileCombo) then
-    Exit;
-  if (FProfileCombo.ItemIndex < 0) or
-    (FProfileCombo.ItemIndex >= FProfileCombo.Items.Count) then
-    Exit;
-  FController.SetActiveProfile(
-    FProfileCombo.Items[FProfileCombo.ItemIndex]);
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleProfileSelectForTest(const AName: string);
-begin
-  FController.SetActiveProfile(AName);
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleTargetClick(Sender: TObject);
-var
-  Target: TTyBuildTarget;
-begin
-  Target := Default(TTyBuildTarget);
-  Target.TargetCpu := Trim(FTargetCpuEdit.Text);
-  Target.TargetOs := Trim(FTargetOsEdit.Text);
-  FController.SetActiveTarget(Target);
-  RefreshCommandState;
-end;
-
-procedure TMainForm.HandleRunProfileClick(Sender: TObject);
-var
-  Profile: TTyLaunchProfile;
-  ProfileName, Reason: string;
-  Store: TTyLaunchProfileStore;
-begin
-  if not FWorkspace.IsOpen then
-  begin
-    FDialogs.ReportMessage(
-      'Open a project or file before running a launch profile.');
-    Exit;
-  end;
-  ProfileName := Trim(FProfileEdit.Text);
-  Store := TTyLaunchProfileStore.Create(
-    LaunchProfileSidecarPath(FWorkspace.Root));
+  FRenameWanted := rsNone;
+  FRenameClosing := True;
   try
-    if not Store.Load(Reason) then
-    begin
-      FDialogs.ReportMessage(Reason);
-      Exit;
-    end;
-    if not Store.TryFind(ProfileName, Profile) then
-    begin
-      FDialogs.ReportMessage(
-        'No launch profile names ' + ProfileName +
-        ' in ' + Store.Path);
-      Exit;
-    end;
-    FController.SetActiveProfile(Profile.Name);
-    FController.RunProfile(Profile, FController.Graph);
+    FRenamePopover.Hide;
   finally
-    Store.Free;
+    FRenameClosing := False;
   end;
-  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleChangeMergeRequest(Sender: TObject);
+begin
+  FChangeWanted := cbsMerge;
+end;
+
+procedure TMainForm.HandleChangeReloadRequest(Sender: TObject);
+begin
+  FChangeWanted := cbsReload;
+end;
+
+procedure TMainForm.HandleChangeKeepRequest(Sender: TObject);
+begin
+  FChangeWanted := cbsKeep;
+end;
+
+procedure TMainForm.RunPendingChange;
+var
+  ErrorText: string;
+  Step: TTyChangeStep;
+begin
+  Step := FChangeWanted;
+  FChangeWanted := cbsNone;
+  case Step of
+    cbsMerge:
+      FController.MergeActiveExternalChange(ErrorText);
+    cbsReload:
+      FController.ReloadActiveDocument(ErrorText);
+    cbsKeep:
+      FController.KeepActiveDocument;
+  else
+    Exit;
+  end;
+  RefreshChangeBar;
+end;
+
+procedure TMainForm.RefreshChangeBar;
+var
+  Change: TTyExternalChange;
+  Modified: Boolean;
+begin
+  if not Assigned(FChangeBar) then
+    Exit;
+  Change := NoExternalChange;
+  if Assigned(FController.Document) and (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind in [etkCode, etkModule]) then
+    Change := FController.ActiveExternalChange;
+  if Change.Kind = eckNone then
+  begin
+    if FChangeBar.Visible then
+    begin
+      if FChangeBar.ContainsControl(ActiveControl) and
+        FCodeEditor.CanSetFocus then
+        FCodeEditor.SetFocus;
+      FChangeBar.Visible := False;
+    end;
+    FChangeShown := Change;
+    Exit;
+  end;
+  Modified := FController.Document.Modified;
+  if not FChangeBar.Visible or (Change.Kind <> FChangeShown.Kind) or
+    (Change.Path <> FChangeShown.Path) or
+    (Change.ConflictLine <> FChangeShown.ConflictLine) or
+    (Modified <> FChangeShownModified) then
+  begin
+    FChangeBar.ShowChange(Change, Modified);
+    FChangeShown := Change;
+    FChangeShownModified := Modified;
+  end;
+  if not FChangeBar.Visible then
+    FChangeBar.Visible := True;
+end;
+
+procedure TMainForm.RunPendingRename;
+var
+  NewName: string;
+  Step: TTyRenameStep;
+begin
+  if FRefactorPreviewDropWanted then
+  begin
+    FRefactorPreviewDropWanted := False;
+    FreeRefactorPreview;
+  end;
+  Step := FRenameWanted;
+  FRenameWanted := rsNone;
+  if (Step = rsNone) or not RenameBoxShowing then
+    Exit;
+  NewName := Trim(FRenameFrame.NameEdit.Text);
+  if (Step = rsCancel) or (NewName = FRenameOldName) then
+  begin
+    CloseRenameBox;
+    FController.CancelRename;
+    Exit;
+  end;
+  if not FController.RequestRename(FRenameLine, FRenameColumn,
+    UnicodeString(NewName)) then
+  begin
+    FRenameAwaiting := rsNone;
+    FRenameFrame.ShowReason(FController.PendingRenameReason);
+    Exit;
+  end;
+  FRenameAwaiting := Step;
+  FRenameFrame.ShowFinding;
+end;
+
+procedure TMainForm.NoteRenameAnswer;
+var
+  Reason: string;
+  Step: TTyRenameStep;
+begin
+  if (FRenameAwaiting = rsNone) or FController.RenameRequestPending then
+    Exit;
+  Step := FRenameAwaiting;
+  FRenameAwaiting := rsNone;
+  if not FController.PendingRenameValid then
+  begin
+    FRenameFrame.ShowReason(FController.PendingRenameReason);
+    Exit;
+  end;
+  if Step = rsPreview then
+  begin
+    CloseRenameBox;
+    OpenRefactorPreview;
+    Exit;
+  end;
+  if not FController.CommitRename(Reason) then
+  begin
+    FRenameFrame.ShowReason(Reason);
+    Exit;
+  end;
+  CloseRenameBox;
+  RefreshDocumentStrip;
+end;
+
+procedure TMainForm.OpenRefactorPreview;
+var
+  ActionsHost: TWinControl;
+
+  procedure AddAction(const AName, ACaption, AGlyph: string;
+    AHandler: TNotifyEvent);
+  var
+    Button: TTySpeedButton;
+  begin
+    Button := TTySpeedButton.Create(FRefactorPreviewWin);
+    Button.Name := AName;
+    Button.Caption := ACaption;
+    Button.Parent := ActionsHost;
+    Button.Width := 76;
+    Button.Height := 22;
+    Button.StyleClass := 'ghost';
+    Button.IconFont := TyLucideFont;
+    Button.GlyphName := AGlyph;
+    Button.AutoSize := False;
+    Button.Constraints.MinHeight := 22;
+    Button.OnClick := AHandler;
+  end;
+
+begin
+  FRefactorPreviewDropWanted := False;
+  if not Assigned(FRefactorPreviewWin) then
+  begin
+    FRefactorPreviewWin := TTyToolWindow.Create(Self);
+    FRefactorPreviewWin.Name := 'RefactorPreviewWin';
+    FRefactorPreviewWin.Caption := RefactorPreviewCaption;
+    FRefactorPreviewWin.ImageName := 'square-pen';
+    FRefactorPreviewWin.Parent := FBottomBar;
+    ActionsHost := FRefactorPreviewWin.EnsureActions;
+    AddAction('ApplyRenameButton', ApplyRenameCaption, 'check',
+      @HandleApplyRenameClick);
+    AddAction('DiscardRenameButton', DiscardRenameCaption, 'x',
+      @HandleDiscardRenameClick);
+    FRefactorPreviewFrame := TTyRefactorPreviewFrame.Create(
+      FRefactorPreviewWin);
+    FRefactorPreviewFrame.Name := 'RefactorPreviewFrame';
+    FRefactorPreviewFrame.Parent := FRefactorPreviewWin;
+    FRefactorPreviewFrame.Align := alClient;
+    FRefactorPreviewFrame.RefactorPreviewTree.OnNodeDblClick :=
+      @HandleRefactorPreviewActivate;
+  end;
+  FRenameTextPath := '';
+  FRefactorPreviewFrame.View.Render(FController.PendingRenameEdit,
+    FController.PendingRenameName, @RenameLineOf);
+  FBottomBar.ActiveWindow := FRefactorPreviewWin;
+  FBottomBar.Collapsed := False;
+end;
+
+procedure TMainForm.DiscardRefactorPreview;
+begin
+  if not Assigned(FRefactorPreviewWin) then
+    Exit;
+  FController.CancelRename;
+  FRefactorPreviewDropWanted := True;
+end;
+
+procedure TMainForm.FreeRefactorPreview;
+var
+  Window: TTyToolWindow;
+begin
+  if not Assigned(FRefactorPreviewWin) then
+    Exit;
+  FRefactorPreviewFrame := nil;
+  FRenameTextPath := '';
+  Window := FRefactorPreviewWin;
+  FRefactorPreviewWin := nil;
+  FBottomBarBusy := True;
+  try
+    Window.Actions.Free;
+    Window.Free;
+  finally
+    FBottomBarBusy := False;
+  end;
+  ApplyLayout;
+  StoreLayout;
+end;
+
+procedure TMainForm.HandleApplyRenameClick(Sender: TObject);
+var
+  Reason: string;
+begin
+  FRefactorPreviewDropWanted := True;
+  if FController.CommitRename(Reason) then
+  begin
+    RefreshDocumentStrip;
+    Exit;
+  end;
+  FController.CancelRename;
+  FDialogs.ReportMessage(Reason);
+end;
+
+procedure TMainForm.HandleDiscardRenameClick(Sender: TObject);
+begin
+  FRefactorPreviewDropWanted := True;
+  FController.CancelRename;
+end;
+
+procedure TMainForm.HandleRefactorPreviewActivate(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+var
+  Column, Line, Offset: Integer;
+  Path: string;
+  SourceText: UnicodeString;
+begin
+  if not Assigned(FRefactorPreviewFrame) then
+    Exit;
+  if not FRefactorPreviewFrame.TryLocationAt(Node, Path, Offset) then
+    Exit;
+  if not TryRenameTextOf(Path, SourceText) then
+    Exit;
+  OffsetLineColumn(SourceText, Offset, Line, Column);
+  if not FController.NavigateToLocation(Path, Line, Column) then
+    Exit;
+  RefreshDocumentStrip;
+  if FCodeEditor.CanSetFocus then
+    FCodeEditor.SetFocus;
+end;
+
+function TMainForm.TryRenameTextOf(const APath: string;
+  out AText: UnicodeString): Boolean;
+var
+  Document: TTyDocument;
+  Stored: Integer;
+begin
+  AText := '';
+  Result := True;
+  Stored := FController.Documents.IndexOfPath(APath);
+  if Stored >= 0 then
+  begin
+    AText := FController.Documents[Stored].Text;
+    Exit;
+  end;
+  if (FRenameTextPath <> '') and SameFileName(FRenameTextPath, APath) then
+  begin
+    AText := FRenameText;
+    Exit;
+  end;
+  Result := False;
+  if not FileExists(APath) then
+    Exit;
+  try
+    Document := TTyDocument.Load(APath);
+  except
+    on E: Exception do
+      Exit;
+  end;
+  try
+    if Document.Encoding = teUnsupported then
+      Exit;
+    AText := Document.Text;
+  finally
+    Document.Free;
+  end;
+  FRenameTextPath := APath;
+  FRenameText := AText;
+  Result := True;
+end;
+
+function TMainForm.RenameLineOf(const APath: string;
+  AOffset: Integer): Integer;
+var
+  Column: Integer;
+  SourceText: UnicodeString;
+begin
+  Result := 0;
+  if TryRenameTextOf(APath, SourceText) then
+    OffsetLineColumn(SourceText, AOffset, Result, Column);
 end;
 
 procedure TMainForm.HideCompletion;
 begin
-  if not Assigned(FCompletionHost) then
+  if not Assigned(FCompletionList) then
     Exit;
-  FCompletionHost.Visible := False;
+  FCompletionList.Visible := False;
   FCompletionPrefix := '';
+  FCompletionItems := nil;
   FCompletionDismiss := False;
-  if FCodeEditor.CanSetFocus then
-    FCodeEditor.SetFocus;
+  FController.CancelCompletion;
 end;
 
 procedure TMainForm.ShowCompletion(const AItems: TTyLangItems);
 var
   Anchor: TATPoint;
-  Index: Integer;
+  CaretTop, ListTop: Integer;
+  Prefix: string;
 begin
-  if not Assigned(FCompletionHost) then
+  if not Assigned(FCompletionList) then
     Exit;
-  FCompletionList.Items.BeginUpdate;
-  try
-    FCompletionList.Items.Clear;
-    for Index := 0 to High(AItems) do
-      FCompletionList.Items.Add(AItems[Index].Text);
-  finally
-    FCompletionList.Items.EndUpdate;
-  end;
-  if FCompletionList.Items.Count = 0 then
+  if FCodeEditor.Carets.Count = 0 then
   begin
     HideCompletion;
     Exit;
   end;
-  FCompletionList.ItemIndex := 0;
-  if FCodeEditor.Carets.Count > 0 then
+  Prefix := IdentifierPrefixAt(FCodeEditor);
+  if (FCodeEditor.Carets[0].PosY + 1 <> FCompletionLine) or
+    (FCodeEditor.Carets[0].PosX - Length(Prefix) <> FCompletionStart) then
   begin
-    Anchor := FCodeEditor.CaretPosToClientPos(
-      Point(FCodeEditor.Carets[0].PosX, FCodeEditor.Carets[0].PosY));
-    FCompletionHost.Left := FCodeEditor.Left + Anchor.X;
-    FCompletionHost.Top := FCodeEditor.Top + Anchor.Y + 18;
+    HideCompletion;
+    Exit;
   end;
-  FCompletionHost.Visible := True;
-  FCompletionHost.BringToFront;
-  if FCompletionList.CanSetFocus then
-    FCompletionList.SetFocus;
+  FCompletionItems := Copy(AItems, 0, Length(AItems));
+  FCompletionPrefix := Prefix;
+  if FCompletionView.Render(FCompletionItems, Prefix) = 0 then
+  begin
+    HideCompletion;
+    Exit;
+  end;
+  Anchor := FCodeEditor.CaretPosToClientPos(
+    Point(FCodeEditor.Carets[0].PosX, FCodeEditor.Carets[0].PosY));
+  FCompletionList.Left := FCodeEditor.Left + Anchor.X;
+  if FCompletionList.Left + FCompletionList.Width > FCodeHost.ClientWidth then
+    FCompletionList.Left := FCodeHost.ClientWidth - FCompletionList.Width;
+  if FCompletionList.Left < 0 then
+    FCompletionList.Left := 0;
+  CaretTop := FCodeEditor.Top + Anchor.Y;
+  ListTop := CaretTop + CompletionCaretGap;
+  if ListTop + FCompletionList.Height > FCodeHost.ClientHeight then
+    ListTop := CaretTop - FCompletionList.Height;
+  if ListTop + FCompletionList.Height > FCodeHost.ClientHeight then
+    ListTop := FCodeHost.ClientHeight - FCompletionList.Height;
+  if ListTop < 0 then
+    ListTop := 0;
+  FCompletionList.Top := ListTop;
+  FCompletionList.Visible := True;
+  FCompletionList.BringToFront;
 end;
 
 procedure TMainForm.CommitCompletion;
 var
-  Chosen: string;
+  Chosen, Prefix: string;
 begin
-  if not Assigned(FCompletionHost) or not FCompletionHost.Visible then
+  if not CompletionOpen then
     Exit;
-  if FCompletionList.ItemIndex < 0 then
+  if not FCompletionView.TrySelectedText(Chosen) then
     Exit;
-  Chosen := FCompletionList.Items[FCompletionList.ItemIndex];
-  if Length(Chosen) > Length(FCompletionPrefix) then
+  Prefix := FCompletionPrefix;
+  HideCompletion;
+  if Length(Chosen) > Length(Prefix) then
     FCodeEditor.TextInsertAtCarets(
-      UnicodeString(Copy(Chosen, Length(FCompletionPrefix) + 1,
-        Length(Chosen))), False, False, False);
-  FCompletionDismiss := True;
+      UnicodeString(Copy(Chosen, Length(Prefix) + 1, Length(Chosen))),
+      False, False, False);
 end;
 
 procedure TMainForm.RequestCompletion;
@@ -5092,17 +5748,22 @@ begin
   if FCodeEditor.Carets.Count = 0 then
     Exit;
   FCompletionPrefix := IdentifierPrefixAt(FCodeEditor);
-  FController.RequestCompletion(FCodeEditor.Carets[0].PosY + 1,
+  FCompletionLine := FCodeEditor.Carets[0].PosY + 1;
+  FCompletionStart := FCodeEditor.Carets[0].PosX - Length(FCompletionPrefix);
+  FController.RequestCompletion(FCompletionLine,
     FCodeEditor.Carets[0].PosX + 1, FCompletionPrefix);
 end;
 
 procedure TMainForm.HandleCompletionKey(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
-  if (Key = VK_ESCAPE) and (Shift = []) and FCenterHost.Visible then
+  if Assigned(FTerminalControl) and (ActiveControl = FTerminalControl) and
+    not TerminalPassesShortcut(Key, Shift) then
+    Exit;
+  if (Key = VK_ESCAPE) and (Shift = []) and QuickPickShowing then
   begin
     Key := 0;
-    CloseCommandCenter;
+    CloseQuickPick;
     Exit;
   end;
   if (Key = VK_B) and (Shift = [ssCtrl]) then
@@ -5144,7 +5805,13 @@ begin
   if (Key = VK_P) and (Shift = [ssCtrl, ssShift]) then
   begin
     Key := 0;
-    OpenCommandCenter;
+    OpenQuickPick(qplCommands);
+    Exit;
+  end;
+  if (Key = VK_P) and (Shift = [ssCtrl]) then
+  begin
+    Key := 0;
+    OpenQuickPick(qplQuickOpen);
     Exit;
   end;
   if (Key = VK_F12) and (Shift = []) and (FEditorTabs.Active >= 0) and
@@ -5174,31 +5841,48 @@ begin
         FEditorTabs.Count);
     Exit;
   end;
-  if (ssCtrl in Shift) and ((Key = VK_SPACE) or (Key = VK_J)) then
+  if (ssCtrl in Shift) and ((Key = VK_SPACE) or (Key = VK_J)) and
+    (ActiveControl = FCodeEditor) then
   begin
     Key := 0;
     RequestCompletion;
     Exit;
   end;
-  if not Assigned(FCompletionHost) or not FCompletionHost.Visible then
+  if (Key = VK_F2) and (Shift = []) and (ActiveControl = FCodeEditor) then
+  begin
+    Key := 0;
+    StartRename;
+    Exit;
+  end;
+  if (Key = VK_ESCAPE) and (Shift = []) and not CompletionOpen then
+    FController.CancelCompletion;
+  if not CompletionOpen then
     Exit;
   case Key of
     VK_ESCAPE:
       begin
         Key := 0;
-        FCompletionDismiss := True;
+        HideCompletion;
       end;
     VK_UP:
       begin
         Key := 0;
-        if FCompletionList.ItemIndex > 0 then
-          FCompletionList.ItemIndex := FCompletionList.ItemIndex - 1;
+        FCompletionSurface.MoveSelection(-1);
       end;
     VK_DOWN:
       begin
         Key := 0;
-        if FCompletionList.ItemIndex < FCompletionList.Items.Count - 1 then
-          FCompletionList.ItemIndex := FCompletionList.ItemIndex + 1;
+        FCompletionSurface.MoveSelection(1);
+      end;
+    VK_PRIOR:
+      begin
+        Key := 0;
+        FCompletionSurface.MoveSelection(-CompletionPageRows);
+      end;
+    VK_NEXT:
+      begin
+        Key := 0;
+        FCompletionSurface.MoveSelection(CompletionPageRows);
       end;
     VK_RETURN, VK_TAB:
       begin
@@ -6568,19 +7252,10 @@ begin
   ResetToolWindowLayout;
 end;
 
-procedure TMainForm.HandleTerminalInputKey(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
+procedure TMainForm.HandleTerminalShortcutQuery(Sender: TObject; AKey: Word;
+  AShift: TShiftState; var APassToApplication: Boolean);
 begin
-  if Key <> VK_RETURN then
-    Exit;
-  if not Assigned(FTerminalInput) then
-    Exit;
-  if not FTerminalSession.IsOpen then
-    Exit;
-  Key := 0;
-  FTerminalSession.WriteInput(UTF8String(FTerminalInput.Text) + #10);
-  FTerminalInput.Text := '';
-  RefreshTerminal;
+  APassToApplication := TerminalPassesShortcut(AKey, AShift);
 end;
 
 procedure TMainForm.HandleTerminalControlData(Sender: TObject;
@@ -9829,17 +10504,6 @@ begin
     IntToStr(FController.ActiveViewCount);
 end;
 
-function TMainForm.ReconcileRevisionKey: string;
-begin
-  if not Assigned(FController.Document) then
-    Exit('none');
-  if FController.ActiveNeedsReconciliation then
-    Exit(FController.Document.Path + '|reconcile|' +
-      IntToStr(QWord(FController.Document.Version)));
-  Result := FController.Document.Path + '|clean|' +
-    IntToStr(QWord(FController.Document.Version));
-end;
-
 procedure TMainForm.BindSplitHost(ASurface: ITySplitHostSurface);
 var
   SecondHost: TTySplitHost;
@@ -9962,50 +10626,6 @@ begin
   if FocusedBefore and not (FCodeEditor.Focused or FSecondEditor.Focused or
     FThirdEditor.Focused) and FCodeEditor.CanSetFocus then
     FCodeEditor.SetFocus;
-end;
-
-procedure TMainForm.RefreshReconciliation;
-var
-  DecodedBase: UnicodeString;
-  DecodedRemote: UnicodeString;
-  Key: string;
-  Outcome: TTyReconcileResult;
-  RemoteBytes: RawByteString;
-  Stream: TFileStream;
-begin
-  if not Assigned(FReconcileView) then
-    Exit;
-  Key := ReconcileRevisionKey;
-  if Key = FReconcileKey then
-    Exit;
-  FReconcileKey := Key;
-  if not Assigned(FController.Document) then
-  begin
-    FReconcileHost.Visible := False;
-    Exit;
-  end;
-  if not FController.ActiveNeedsReconciliation then
-  begin
-    FReconcileHost.Visible := False;
-    Exit;
-  end;
-  RemoteBytes := '';
-  Stream := TFileStream.Create(FController.Document.Path,
-    fmOpenRead or fmShareDenyNone);
-  try
-    SetLength(RemoteBytes, Stream.Size);
-    if Stream.Size > 0 then
-      Stream.ReadBuffer(RemoteBytes[1], Stream.Size);
-  finally
-    Stream.Free;
-  end;
-  Outcome := FController.ReconcileActiveDocument(
-    FController.Document.BaseBytes, RemoteBytes);
-  DecodedBase := DecodeReconcileSide(FController.Document.BaseBytes);
-  DecodedRemote := DecodeReconcileSide(RemoteBytes);
-  FReconcileView.Render(Outcome, DecodedBase, FController.Document.Text,
-    DecodedRemote);
-  FReconcileHost.Visible := True;
 end;
 
 procedure TMainForm.HandlePollTimer(Sender: TObject);
@@ -11440,8 +12060,11 @@ procedure TMainForm.Poll;
 var
   PreviousState: TAppOperationState;
 begin
+  RunPendingQuickPick;
   PreviousState := FController.OperationState;
   FController.Poll;
+  RunPendingRename;
+  RunPendingChange;
   if Assigned(FWelcomeFrame) then
     FWelcomeFrame.RunPendingAction;
   FStartCenterModel.Poll;
@@ -11456,7 +12079,7 @@ begin
       NoteBuildStarted;
   end;
   RefreshSplitViews;
-  RefreshReconciliation;
+  RefreshChangeBar;
   RefreshDesigner;
   RefreshTerminal;
   RefreshTasks;
@@ -11466,15 +12089,17 @@ begin
   RefreshHelp;
   RefreshExplorer;
   RefreshFpdoc;
-  if FController.PendingRenameRevision <> FRenameRevision then
+  NoteRenameAnswer;
+  if FCompletionActivated then
+    RunPendingCompletion
+  else if FCompletionDismiss then
   begin
-    FRenameRevision := FController.PendingRenameRevision;
-    if FController.PendingRenameValid then
-      FRenameView.Render(FController.PendingRenameEdit,
-        FController.PendingRenameName);
-  end;
-  if FCompletionDismiss then
-    HideCompletion
+    FCompletionDismiss := False;
+    if FCompletionList.Focused then
+      FCodeEditor.SetFocus
+    else
+      HideCompletion;
+  end
   else if FController.CompletionPending then
     ShowCompletion(FController.TakeCompletion);
   if Assigned(FJournal) and Assigned(FController.Document) then
@@ -11491,7 +12116,6 @@ begin
   RefreshStartCenter;
   RefreshWelcomePage;
   RefreshToasts;
-  RefreshCommandCenterFocus;
   RefreshDocumentStrip;
   RefreshCommandState;
   NoteControllerTransition(PreviousState, FController.OperationState,

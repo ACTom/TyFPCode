@@ -14,6 +14,7 @@ type
     function GetText: UnicodeString;
     function GetSelectedText: UnicodeString;
     procedure SetText(const AText: UnicodeString);
+    procedure ReplaceTextKeepingView(const AText: UnicodeString);
     procedure SetReadOnly(AReadOnly: Boolean);
     procedure SetOnChange(AOnChange: TNotifyEvent);
     procedure SetCaretPosition(AColumn, ALine: Integer);
@@ -39,6 +40,17 @@ type
   end;
 
 implementation
+
+function WithLfLines(const AText: UnicodeString): UnicodeString;
+begin
+  Result := UnicodeStringReplace(UnicodeStringReplace(AText, #13#10, #10,
+    [rfReplaceAll]), #13, #10, [rfReplaceAll]);
+end;
+
+function HoldSameLines(const AFirst, ASecond: UnicodeString): Boolean;
+begin
+  Result := WithLfLines(AFirst) = WithLfLines(ASecond);
+end;
 
 constructor TTyEditorView.Create(const ASurface: ITyTextSurface);
 begin
@@ -68,6 +80,8 @@ begin
 end;
 
 procedure TTyEditorView.BindDocument(ADocument: TTyDocument);
+var
+  SameDocument: Boolean;
 begin
   if not Assigned(ADocument) then
   begin
@@ -75,11 +89,15 @@ begin
     Exit;
   end;
 
+  SameDocument := FDocument = ADocument;
   FDocument := ADocument;
   FRefreshing := True;
   try
     FSurface.SetReadOnly(False);
-    FSurface.SetText(FDocument.Text);
+    if not SameDocument then
+      FSurface.SetText(FDocument.Text)
+    else if not HoldSameLines(FSurface.GetText, FDocument.Text) then
+      FSurface.ReplaceTextKeepingView(FDocument.Text);
     FSurface.SetReadOnly(FDocument.Encoding = teUnsupported);
   finally
     FRefreshing := False;
