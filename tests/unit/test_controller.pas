@@ -527,6 +527,7 @@ type
     procedure StopTaskOnAWaitingStepStopsItsSequence;
     procedure AnOnSaveRunLeavesTheShownChannelAlone;
     procedure AUserPlanShowsBuildOnceAtItsFirstLine;
+    procedure AHookLineLeavesTheShownChannelAlone;
     procedure PlanCompletionRecordsPerNodeLastResults;
     procedure FailedPlanRecordsFailedOutcomeSkippingTheRest;
     procedure StoppedPlanRecordsCancelledOutcome;
@@ -13010,6 +13011,32 @@ begin
     Ord(FController.OutputChannels.Shown));
   FProcesses.LastRunner.QueueExit(0);
   FController.Poll;
+end;
+procedure TControllerTests.AHookLineLeavesTheShownChannelAlone;
+var
+  Hooks: TTyBuildHooks;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AddFailingTask('prep', [], False);
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PreBuildTask := 'prep';
+  FController.SetBuildHooks(Hooks);
+  FController.OutputChannels.Show(tocRun);
+  AssertTrue('the build starts its pre-hook', FController.Build);
+  AssertEquals('the build shows Build at its first line', Ord(tocBuild),
+    Ord(FController.OutputChannels.Shown));
+  FController.OutputChannels.Show(tocRun);
+  FProcesses.LastRunner.QueueChunk('prep FAILED once' + #10);
+  FController.Poll;
+  AssertTrue('the hook''s line is in Build',
+    BuildChannelHolds('prep FAILED once'));
+  AssertEquals('the hook''s line does not take the view again', Ord(tocRun),
+    Ord(FController.OutputChannels.Shown));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
 end;
 
 initialization

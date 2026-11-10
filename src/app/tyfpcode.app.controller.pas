@@ -334,7 +334,6 @@ type
     FTaskGraph: TTyTaskGraph;
     FTaskChannels: array of TTyOutputChannel;
     FTaskRouted: array of Integer;
-    FTaskShows: array of Boolean;
     FTaskRuns: array of TTyTaskRun;
     FTaskStore: TTyTaskStore;
     FTasksError: string;
@@ -1141,7 +1140,6 @@ begin
     FTaskRuns[Index].Free;
   SetLength(FTaskRuns, 0);
   SetLength(FTaskRouted, 0);
-  SetLength(FTaskShows, 0);
   SetLength(FTaskChannels, 0);
   SetLength(FTaskDiagnostics, 0);
   for Index := 0 to High(FMergeSessions) do
@@ -3658,8 +3656,6 @@ begin
   FTaskRuns[High(FTaskRuns)] := ARun;
   SetLength(FTaskRouted, Length(FTaskRouted) + 1);
   FTaskRouted[High(FTaskRouted)] := 0;
-  SetLength(FTaskShows, Length(FTaskShows) + 1);
-  FTaskShows[High(FTaskShows)] := True;
   SetLength(FTaskChannels, Length(FTaskChannels) + 1);
   FTaskChannels[High(FTaskChannels)] := AChannel;
   SetLength(FTaskRecorded, Length(FTaskRecorded) + 1);
@@ -4755,8 +4751,6 @@ begin
     FTaskRuns[High(FTaskRuns)] := TaskRun;
     SetLength(FTaskRouted, Length(FTaskRouted) + 1);
     FTaskRouted[High(FTaskRouted)] := 0;
-    SetLength(FTaskShows, Length(FTaskShows) + 1);
-    FTaskShows[High(FTaskShows)] := False;
     SetLength(FTaskChannels, Length(FTaskChannels) + 1);
     FTaskChannels[High(FTaskChannels)] := tocBuild;
     SetLength(FTaskRecorded, Length(FTaskRecorded) + 1);
@@ -4953,8 +4947,6 @@ begin
     FTaskRuns[High(FTaskRuns)] := TaskRun;
     SetLength(FTaskRouted, Length(FTaskRouted) + 1);
     FTaskRouted[High(FTaskRouted)] := 0;
-    SetLength(FTaskShows, Length(FTaskShows) + 1);
-    FTaskShows[High(FTaskShows)] := False;
     SetLength(FTaskChannels, Length(FTaskChannels) + 1);
     FTaskChannels[High(FTaskChannels)] := tocBuild;
     SetLength(FTaskRecorded, Length(FTaskRecorded) + 1);
@@ -5937,8 +5929,6 @@ end;
 
 function TAppController.FirstLineTakesTheView(AIndex: Integer): Boolean;
 begin
-  if FTaskShows[AIndex] then
-    Exit(True);
   Result := FPendingPlanShows and
     (FindPendingPlanIndex(FTaskRuns[AIndex].Task.Name) >= 0);
   if Result then
