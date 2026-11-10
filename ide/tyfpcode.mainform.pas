@@ -7691,6 +7691,7 @@ end;
 
 procedure TMainForm.RefreshTasks;
 var
+  Gone: TTyTask;
   Index: Integer;
   Key: string;
   Pick: string;
@@ -7716,6 +7717,11 @@ begin
   Pick := FTaskPick;
   FTasksView.RenderTasks(Rows);
   FTasksFrame.SelectTask(Pick);
+  if (Pick <> '') and not FController.TryFindTask(Pick, Gone) then
+  begin
+    FTaskPick := '';
+    FTasksView.ClearDetails;
+  end;
   FTasksFrame.ShowTasks(Length(Rows) > 0, FController.TasksError);
   SetLength(ToolNames, FController.ExternalToolCount);
   for Index := 0 to High(ToolNames) do

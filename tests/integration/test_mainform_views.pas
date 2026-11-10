@@ -145,6 +145,7 @@ type
     procedure GroupMenuShowsTheGroupOfThePickedTask;
     procedure RunToolMenuRunsTheDeclaredTool;
     procedure ReloadTasksReadsTheTasksFileAgain;
+    procedure ReloadingAwayThePickedTaskClearsThePick;
     procedure APolledRefreshKeepsThePickedTaskSelected;
     procedure StopFromTheMenuStopsOnlyThePickedTask;
     procedure ShelfShowsExactlyOneBottomHost;
@@ -1916,6 +1917,45 @@ begin
   FForm.Poll;
   AssertEquals('Reload Tasks reads the file again', 2,
     Length(FForm.TaskRowsForTest));
+end;
+
+procedure TMainFormViewsTests.ReloadingAwayThePickedTaskClearsThePick;
+var
+  Dialogs: TFakeAppDialogs;
+  DialogsRef: ITyAppDialogs;
+  SidecarPath, SourcePath: string;
+begin
+  Dialogs := TFakeAppDialogs.Create;
+  DialogsRef := Dialogs;
+  FForm.SetDialogsForTest(DialogsRef);
+  FRoot := CreateTestDirectory('tyfpcode views pick gone ');
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(IncludeTrailingPathDelimiter(FRoot) + '.tyfpcode'));
+  SidecarPath := IncludeTrailingPathDelimiter(FRoot) + '.tyfpcode' +
+    PathDelim + 'tasks.json';
+  WriteTestFile(SidecarPath,
+    '{"tasks":[{"name":"alpha","executable":"task-exe"},' +
+    '{"name":"beta","executable":"task-exe"}]}');
+  SourcePath := IncludeTrailingPathDelimiter(FRoot) + 'work.pas';
+  WriteTestFile(SourcePath, 'unit work;'#10'interface'#10'implementation'#10 +
+    'end.'#10);
+  AssertTrue('the fixture opens', FForm.OpenDocument(SourcePath));
+  FForm.Poll;
+  FForm.SelectTaskForTest('beta');
+  AssertTrue('beta is shown',
+    Pos('beta', FForm.TasksDetailsTextForTest) > 0);
+  WriteTestFile(SidecarPath,
+    '{"tasks":[{"name":"alpha","executable":"task-exe"}]}');
+  FForm.TaskMenuItemForTest('ReloadItem').Click;
+  FForm.Poll;
+  AssertEquals('only alpha is listed', 1, Length(FForm.TaskRowsForTest));
+  AssertEquals('nothing about beta stays in the details', 0,
+    Pos('beta', FForm.TasksDetailsTextForTest));
+  TTyControlAccess(ChildNamed('RunButton')).Click;
+  TTyControlAccess(ChildNamed('StopButton')).Click;
+  AssertEquals('Run with no pick starts no run', 0,
+    FForm.Controller.TaskRunCount);
+  AssertEquals('and shows no dialog', 0, Dialogs.Messages.Count);
 end;
 
 procedure TMainFormViewsTests.RunToolMenuRunsTheDeclaredTool;

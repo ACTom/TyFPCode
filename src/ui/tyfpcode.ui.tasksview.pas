@@ -257,6 +257,7 @@ type
       const ADetails: ITyTreeSurface);
     destructor Destroy; override;
     procedure RenderTasks(const ARows: array of TTyTaskRow);
+    procedure ClearDetails;
     function TaskNameForRow(ARow: TTyListRowId): string;
     procedure RenderHistory(
       const AEntries: array of TTyTaskHistoryEntry);
@@ -542,6 +543,12 @@ begin
   finally
     FList.EndUpdate;
   end;
+end;
+
+procedure TTyTasksView.ClearDetails;
+begin
+  BeginDetails;
+  FDetails.EndUpdate;
 end;
 
 function TTyTasksView.TaskNameForRow(ARow: TTyListRowId): string;
