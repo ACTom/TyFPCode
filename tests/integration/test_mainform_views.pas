@@ -142,6 +142,7 @@ type
     procedure NoTasksShowsTheEmptyState;
     procedure RunFromTheMenuRunsTheSelectedTask;
     procedure SelectingATaskShowsItsDefinition;
+    procedure StopFromTheMenuStopsOnlyThePickedTask;
     procedure ShelfShowsExactlyOneBottomHost;
     procedure ShelfTabsShowEachHost;
     procedure ShelfCollapseHidesAllHostsAndRestores;
@@ -1804,6 +1805,52 @@ begin
     Pos('Definition - alpha.', FForm.TasksDetailsTextForTest) > 0);
   AssertEquals('and drops the other one', 0,
     Pos('Definition - beta.', FForm.TasksDetailsTextForTest));
+end;
+
+procedure TMainFormViewsTests.StopFromTheMenuStopsOnlyThePickedTask;
+var
+  Dialogs: TFakeAppDialogs;
+  DialogsRef: ITyAppDialogs;
+  Guard: Integer;
+  StoppedRun: TTyTaskRun;
+  Task: TTyTask;
+begin
+  Dialogs := TFakeAppDialogs.Create;
+  DialogsRef := Dialogs;
+  FForm.SetDialogsForTest(DialogsRef);
+  FRoot := CreateTestDirectory('tyfpcode views stop menu ');
+  Task := Default(TTyTask);
+  Task.Name := 'long';
+  Task.ShellLine := 'ping -n 30 127.0.0.1 > nul';
+  Task.WorkingDirectory := FRoot;
+  FForm.Controller.AddTask(Task);
+  Task.Name := 'bystander';
+  Task.ShellLine := 'echo bystander';
+  FForm.Controller.AddTask(Task);
+  FForm.SelectTaskForTest('long');
+  FForm.TaskMenuItemForTest('RunItem').Click;
+  AssertEquals('the long task runs', 1, FForm.Controller.TaskRunCount);
+  StoppedRun := FForm.Controller.TaskRuns[0];
+  AssertTrue('the long task is running', StoppedRun.Running);
+  FForm.SelectTaskForTest('bystander');
+  FForm.TaskMenuItemForTest('StopItem').Click;
+  AssertFalse('stopping another task leaves the run alone',
+    StoppedRun.StopRequested);
+  FForm.SelectTaskForTest('long');
+  FForm.TaskMenuItemForTest('StopItem').Click;
+  AssertTrue('stopping the picked task stops its run',
+    StoppedRun.StopRequested);
+  Guard := 0;
+  while not StoppedRun.ExitObserved do
+  begin
+    if Guard >= 400 then
+      Fail('the stopped task never exits');
+    Inc(Guard);
+    Sleep(20);
+    FForm.Poll;
+  end;
+  AssertFalse('the stopped task is no longer running',
+    StoppedRun.Running);
 end;
 
 function TMainFormViewsTests.ShelfHostName(AIndex: Integer): string;
