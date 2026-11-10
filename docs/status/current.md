@@ -96,7 +96,43 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 
 ## Rulings in force
 
-Part A of phase 4 acted on two of its plan's rulings; part B records the rest when it lands.
+Phase 4's plan made eight rulings. Part A acted on rulings 7 and 8, part B on rulings 1 to 6; part B's own
+rulings follow them.
+
+- Ruling: Help and FPDoc get no window — no window path calls `StartHelpSession` or `OpenFpdocDocument` and
+  the doc worker has no content, and the design's "a window whose feature does not work yet is not shown"
+  outranks its "their current text in a tab"; their views and models stay for the work that gives them
+  content, and API Explorer, fed by real outline replies, is the first text tab — cost if wrong: two text tabs
+  to add once they have content.
+- Ruling: Deploy becomes real rather than going: the flow tab registers the local folder provider and copies
+  the startup project's recorded build to a folder. It does not launch the copy, because spec 18.10 has a
+  deploy provider return the deployed location and 18.9 puts Launch after Deploy as a separate step; it
+  refuses the build output's own folder, and a failure shows once, in the flow — cost if wrong: the customer
+  wanted deploy-and-run, one launch after the copy.
+- Ruling: Merge moves to a tab with its existing view, reached from Source Control's Merge Changes, so
+  `MergeMemo` and `MergeResultMemo` stay on the gate's list. It resolves by staging the result, not by
+  committing, because a merge commit must include every file. The result starts as the conflicted file,
+  markers included, so Accept stays refused until they are gone, and an edited merge tab asks before it
+  closes, as a modified Code tab does — cost if wrong: one pre-fill or one prompt to change.
+- Ruling: Tasks get their source: on workspace adoption `.tyfpcode\tasks.json` is bound when it exists, with
+  no dialog; a broken file shows its reason in the Tasks empty state. A task crash ledger left by a crashed
+  session is not reported at adoption, which the window never did before — cost if wrong: still-alive task
+  processes of a crashed session go unreported until a notification carries them.
+- Ruling: Ops, Diagnostics, Extensions, Extension SDK, Debug and Testing get no window — no real feature
+  stands behind any of them. Their six views still render into `OutputMemo`, from tests only, until Stage 2
+  task 7 wires or deletes them. The keybindings list lives in the quick pick, but nothing opens it until keys
+  are dispatched through the registry. The designer's status panel (`DesignHost`, `DesignMemo`) stays until
+  Stage 3's designer draws real forms. The gate's memo list is exactly `OutputMemo`, `ExplorerMemo`,
+  `MergeMemo`, `MergeResultMemo`, `DesignMemo` and `MessageMemo` — cost if wrong: a window to bring back
+  for a feature that turns out to be wanted before Stage 2 task 7.
+- Ruling: the Settings, Keybindings, Rich text and HTML tab kinds wait for content —
+  `TTyEditorTabKind` is append-only, so adding them later costs nothing — cost if wrong: none.
+- Ruling: Output has five channels, Build, Run, Language, Documentation and TyFPCode, chosen in the Output
+  tab — the design's Panel table promises a channel chooser and no plan task traced it. Build carries every
+  operation whose output is parsed for diagnostics (builds, plans, tasks, deploy and their hooks), so
+  Problems reads one view whatever is shown; a run clears only Run; a command the user starts shows its
+  channel at its first line, and output with no command behind it never takes the view — cost if wrong: one
+  `Clear` or one `Show` to restore.
 
 - Ruling: a clean Document changed on disk asks before it reloads, through the external-change bar — the reconciler's tested contract (`CleanDocumentKeepsExplicitReload`) requires an explicit reload — cost if wrong: one click per outside change to a file the user had not touched.
 - Ruling: the tests of a deleted view go with it, and each acceptance record lists them by name — a test of a view that no window shows proves nothing about the product — cost if wrong: a behaviour the view's tests pinned is lost unnoticed; part A removed 11 (`workbench-shell-phase-4a.md`).
@@ -104,6 +140,13 @@ Part A of phase 4 acted on two of its plan's rulings; part B records the rest wh
 - Ruling: in the terminal the form acts only on the chords `TerminalPassesShortcut` passes — the design says the shell keeps its keys, and one predicate decides whichever path a key arrives by — cost if wrong: Ctrl+F4 and F12 from the terminal are asked for back.
 - Ruling: toasts are held while a popover is showing and posted when it closes — `TTyNotification` takes activation (R16), which closed the popover — cost if wrong: a toast arrives a moment late.
 - Ruling: undo of a rename, merge or reload is not offered in part A — the rename applies to files, not as edits in the editor — cost if wrong: Ctrl+Z cannot undo a rename until a follow-up.
+
+Two TyControls requests the shell works around are still `requested` in
+[`tycontrols-requests.md`](../tycontrols-requests.md). R8: toasts stack in the screen's work area, not in
+the window. R10: `TTyStatusBar` reports no panel click and has no public panel rectangle, so the form maps
+the click with `PanelAtPos` and places the operations spinner with a copied padding. Part B filed R17:
+`TTyListView` has no `RightClickSelect`, so the Tasks row menu selects the row under the mouse when it pops
+up.
 
 ## F109 — the integration suite assumed a flat Workbench
 
