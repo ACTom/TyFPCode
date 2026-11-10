@@ -142,6 +142,7 @@ type
     procedure NoTasksShowsTheEmptyState;
     procedure RunFromTheMenuRunsTheSelectedTask;
     procedure SelectingATaskShowsItsDefinition;
+    procedure ReloadTasksReadsTheTasksFileAgain;
     procedure APolledRefreshKeepsThePickedTaskSelected;
     procedure StopFromTheMenuStopsOnlyThePickedTask;
     procedure ShelfShowsExactlyOneBottomHost;
@@ -1883,6 +1884,36 @@ begin
   AssertEquals('the new task is listed', 3, List.Items.Count);
   AssertEquals('the refresh keeps second selected, not its old row', 2,
     List.ItemIndex);
+end;
+
+procedure TMainFormViewsTests.ReloadTasksReadsTheTasksFileAgain;
+var
+  SidecarPath, SourcePath: string;
+begin
+  FRoot := CreateTestDirectory('tyfpcode views reload tasks ');
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(IncludeTrailingPathDelimiter(FRoot) + '.tyfpcode'));
+  SidecarPath := IncludeTrailingPathDelimiter(FRoot) + '.tyfpcode' +
+    PathDelim + 'tasks.json';
+  WriteTestFile(SidecarPath,
+    '{"tasks":[{"name":"first","executable":"task-exe"}]}');
+  SourcePath := IncludeTrailingPathDelimiter(FRoot) + 'work.pas';
+  WriteTestFile(SourcePath, 'unit work;'#10'interface'#10'implementation'#10 +
+    'end.'#10);
+  AssertTrue('the fixture opens', FForm.OpenDocument(SourcePath));
+  FForm.Poll;
+  AssertEquals('adopting the workspace lists its task', 1,
+    Length(FForm.TaskRowsForTest));
+  WriteTestFile(SidecarPath,
+    '{"tasks":[{"name":"first","executable":"task-exe"},' +
+    '{"name":"second","executable":"task-exe"}]}');
+  FForm.Poll;
+  AssertEquals('the file is not read again by itself', 1,
+    Length(FForm.TaskRowsForTest));
+  FForm.TaskMenuItemForTest('ReloadItem').Click;
+  FForm.Poll;
+  AssertEquals('Reload Tasks reads the file again', 2,
+    Length(FForm.TaskRowsForTest));
 end;
 
 function TMainFormViewsTests.ShelfHostName(AIndex: Integer): string;
