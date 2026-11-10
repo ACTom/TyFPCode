@@ -64,6 +64,7 @@ type
     procedure HelpWelcomeReopensTheWelcomeTab;
     procedure FileSettingsOpensTheSettingsFile;
     procedure FileSettingsOnAFreshProfileWritesAndOpensTheFile;
+    procedure ACenterSettingRowOnAFreshProfileWritesAndOpensTheFile;
     procedure OpeningTheActiveFileFromWelcomeShowsIt;
     procedure NavigatingUnderWelcomeShowsTheFile;
     procedure AUnitWithAFormShowsTheSwitcher;
@@ -534,6 +535,36 @@ begin
     Menu.Items.Find('&File').Find('Settings').Click;
     FForm.Poll;
     AssertTrue('File > Settings writes the missing settings file',
+      FileExists(FForm.Settings.Path));
+    Index := FForm.EditorTabs.IndexOfPath(FForm.Settings.Path);
+    AssertTrue('and opens it as a tab', Index >= 0);
+    AssertTrue('as a Code tab', FForm.EditorTabs[Index].Kind = etkCode);
+    AssertEquals('and shows it', Index, FForm.EditorTabs.Active);
+  finally
+    if FSettingsExisted then
+      WriteTestFile(FSettingsPath, FSettingsSnapshot)
+    else if FileExists(FSettingsPath) then
+      SysUtils.DeleteFile(FSettingsPath);
+  end;
+end;
+
+procedure TMainFormEditorTabsTests.
+  ACenterSettingRowOnAFreshProfileWritesAndOpensTheFile;
+var
+  Index: Integer;
+begin
+  try
+    if FileExists(FForm.Settings.Path) then
+      AssertTrue('the real settings file is removed for the test',
+        SysUtils.DeleteFile(FForm.Settings.Path));
+    FDialogs.Messages.Clear;
+    FForm.FilterCommandCenter(UserSettingsLayoutBottomPageKey);
+    FForm.InvokeQuickPickItemForTest('setting:' +
+      UserSettingsLayoutBottomPageKey);
+    FForm.Poll;
+    AssertEquals('the settings row raises no dialog: ' +
+      FDialogs.Messages.Text, 0, FDialogs.Messages.Count);
+    AssertTrue('the settings row writes the missing settings file',
       FileExists(FForm.Settings.Path));
     Index := FForm.EditorTabs.IndexOfPath(FForm.Settings.Path);
     AssertTrue('and opens it as a tab', Index >= 0);

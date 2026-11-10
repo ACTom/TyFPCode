@@ -390,6 +390,7 @@ type
     procedure CloseFinishedFlow(const AId: string; AFinished: Boolean);
     procedure RefreshFlows;
     procedure HandleSettingsClick(Sender: TObject);
+    procedure OpenSettingsFile;
     procedure RefreshStartCenter;
     procedure RefreshWelcomePage;
     procedure ShowStartCenter(AVisible: Boolean);
@@ -4596,7 +4597,7 @@ begin
     cikTest:
       SelectBottomPage(LayoutPageOutput);
     cikSetting:
-      OpenDocument(FSettings.Path);
+      OpenSettingsFile;
   else
     OpenDocument(AChosen.Id);
   end;
@@ -6849,6 +6850,11 @@ begin
 end;
 
 procedure TMainForm.HandleSettingsClick(Sender: TObject);
+begin
+  OpenSettingsFile;
+end;
+
+procedure TMainForm.OpenSettingsFile;
 begin
   if not FileExists(FSettings.Path) then
   try
