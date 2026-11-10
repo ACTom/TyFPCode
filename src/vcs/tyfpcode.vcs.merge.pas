@@ -21,6 +21,7 @@ type
   TTyMergeSession = class
   private
     FBase: UTF8String;
+    FOpened: UTF8String;
     FOurs: UTF8String;
     FProvider: TTyGitProvider;
     FResult: UTF8String;
@@ -47,6 +48,7 @@ type
       const ABase, AOurs, ATheirs: UTF8String);
     function UpdateResult(const AText: UTF8String): Boolean;
     procedure StartFromConflictedFile;
+    function ResultModified: Boolean;
     function Resolve(const AMessage: UnicodeString;
       out AError: string): Boolean;
     function ResolveAndStage(out AError: string): Boolean;
@@ -629,6 +631,14 @@ begin
       Raw := FOurs;
   end;
   UpdateResult(UTF8String(Raw));
+  FOpened := FResult;
+end;
+
+function TTyMergeSession.ResultModified: Boolean;
+begin
+  Result := FHasResult and
+    (StringReplace(string(FResult), #13#10, #10, [rfReplaceAll]) <>
+    StringReplace(string(FOpened), #13#10, #10, [rfReplaceAll]));
 end;
 
 function TTyMergeSession.AbsoluteForResult(out AAbsolute: string;

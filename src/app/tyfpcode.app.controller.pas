@@ -1992,6 +1992,7 @@ end;
 function TAppController.ConfirmClose: Boolean;
 var
   Index: Integer;
+  MergeError: string;
 begin
   Result := False;
   if HasActiveOperations and
@@ -2005,6 +2006,22 @@ begin
     FEditorView.BindDocument(FStore.Active);
     if not ApproveDiscardingChanges then
       Exit;
+  end;
+  for Index := 0 to High(FMergeSessions) do
+  begin
+    if not FMergeSessions[Index].ResultModified then
+      Continue;
+    case FDialogs.AskUnsavedChanges(FMergeSessions[Index].FullPath) of
+      tucSave:
+        if not FMergeSessions[Index].ResolveAndStage(MergeError) then
+        begin
+          FDialogs.ReportMessage(MergeError);
+          Exit;
+        end;
+      tucDiscard: ;
+    else
+      Exit;
+    end;
   end;
   Result := True;
 end;

@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, Controls, Menus, fpcunit, testregistry,
   tyControls.TabSet, tyControls.ToolWindows, tyControls.TreeView,
   tyControls.Memo, tyControls.Button, ATSynEdit,
-  tyfpcode.app.editortabs, tyfpcode.core.settings, tyfpcode.mainform,
+  tyfpcode.app.controller, tyfpcode.app.editortabs, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.ui.tabbody, tyfpcode.ui.sourcecontrolframe,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.mergeframe,
   tyfpcode.vcs.snapshot, tyfpcode.vcs.registry,
@@ -60,6 +60,10 @@ type
     procedure AcceptingStagesTheResultAndClosesTheTab;
     procedure ARefusedAcceptKeepsTheTabOpen;
     procedure ClosingAMergeTabEndsItsSession;
+    procedure CloseSavedKeepsAnEditedMergeTab;
+    procedure ClosingAnEditedMergeTabAsks;
+    procedure ClosingAnEditedMergeTabWithSaveStagesIt;
+    procedure ClosingAnUneditedMergeTabDoesNotAsk;
     procedure SwitchingMergeTabsKeepsEachResult;
     procedure MergeHasNoPanelWindow;
   end;
@@ -518,6 +522,7 @@ begin
   Head := Git(['rev-parse', 'HEAD']);
   (FindOwnedComponent(FForm, 'MergeResultMemo') as TTyMemo).Lines.Text :=
     'unsaved';
+  FDialogs.UnsavedChoice := tucDiscard;
   AssertTrue('the tab closes',
     FForm.CloseTab(FForm.EditorTabs.IndexOfKind(etkMerge)));
   AssertEquals('the session ends', 0, FForm.Controller.MergeSessionCount);
@@ -531,6 +536,82 @@ begin
   FForm.Poll;
   AssertEquals('a later tick opens nothing back', -1,
     FForm.EditorTabs.IndexOfKind(etkMerge));
+end;
+
+procedure TMainFormTabKindsTests.CloseSavedKeepsAnEditedMergeTab;
+begin
+  StageConflicts(['merge.txt']);
+  OpenMergeFromMenu('merge.txt');
+  (FindOwnedComponent(FForm, 'MergeResultMemo') as TTyMemo).Lines.Text :=
+    'edited';
+  FForm.CloseSavedTabs;
+  AssertTrue('the edited merge tab stays',
+    FForm.EditorTabs.IndexOfKind(etkMerge) >= 0);
+  AssertEquals('its session stays', 1, FForm.Controller.MergeSessionCount);
+  AssertEquals('nothing was asked', 0, FDialogs.UnsavedPrompts);
+end;
+
+procedure TMainFormTabKindsTests.ClosingAnEditedMergeTabAsks;
+var
+  Before: RawByteString;
+begin
+  StageConflicts(['merge.txt']);
+  OpenMergeFromMenu('merge.txt');
+  Before := ReadTestFile(ConflictRoot + PathDelim + 'merge.txt');
+  (FindOwnedComponent(FForm, 'MergeResultMemo') as TTyMemo).Lines.Text :=
+    'edited';
+  FDialogs.UnsavedChoice := tucCancel;
+  AssertFalse('cancel stops the close',
+    FForm.CloseTab(FForm.EditorTabs.IndexOfKind(etkMerge)));
+  AssertEquals('it asked once', 1, FDialogs.UnsavedPrompts);
+  AssertEquals('about the conflicted file', ConflictRoot + PathDelim +
+    'merge.txt', FDialogs.UnsavedPath);
+  AssertTrue('the tab stays', FForm.EditorTabs.IndexOfKind(etkMerge) >= 0);
+  AssertEquals('the session stays', 1, FForm.Controller.MergeSessionCount);
+  FForm.CloseOtherTabs(FForm.EditorTabs.IndexOfKind(etkWelcome));
+  AssertEquals('a bulk close asks too', 2, FDialogs.UnsavedPrompts);
+  AssertTrue('the tab still stays', FForm.EditorTabs.IndexOfKind(etkMerge) >= 0);
+  FDialogs.UnsavedChoice := tucDiscard;
+  AssertTrue('discard closes',
+    FForm.CloseTab(FForm.EditorTabs.IndexOfKind(etkMerge)));
+  AssertEquals('the tab is gone', -1, FForm.EditorTabs.IndexOfKind(etkMerge));
+  AssertEquals('the session is gone', 0, FForm.Controller.MergeSessionCount);
+  AssertTrue('nothing was written',
+    ReadTestFile(ConflictRoot + PathDelim + 'merge.txt') = Before);
+  AssertTrue('the file is still unmerged', Git(['diff', '--name-only',
+    '--diff-filter=U']) <> '');
+end;
+
+procedure TMainFormTabKindsTests.ClosingAnEditedMergeTabWithSaveStagesIt;
+var
+  Memo: TTyMemo;
+begin
+  StageConflicts(['merge.txt']);
+  OpenMergeFromMenu('merge.txt');
+  Memo := FindOwnedComponent(FForm, 'MergeResultMemo') as TTyMemo;
+  FDialogs.UnsavedChoice := tucSave;
+  Memo.Lines.Text := '<<<<<<< ours'#10'x';
+  AssertFalse('a refused accept stops the close',
+    FForm.CloseTab(FForm.EditorTabs.IndexOfKind(etkMerge)));
+  AssertTrue('the refusal is reported: ' + FDialogs.Messages.Text,
+    Pos('conflict markers', FDialogs.Messages.Text) > 0);
+  AssertTrue('the tab stays', FForm.EditorTabs.IndexOfKind(etkMerge) >= 0);
+  Memo.Lines.Text := 'one'#10'resolved'#10'three';
+  AssertTrue('a good result closes',
+    FForm.CloseTab(FForm.EditorTabs.IndexOfKind(etkMerge)));
+  AssertEquals('the result is staged', '', Git(['diff', '--name-only',
+    '--diff-filter=U']));
+  AssertEquals('the session ends', 0, FForm.Controller.MergeSessionCount);
+end;
+
+procedure TMainFormTabKindsTests.ClosingAnUneditedMergeTabDoesNotAsk;
+begin
+  StageConflicts(['merge.txt']);
+  OpenMergeFromMenu('merge.txt');
+  AssertTrue('the tab closes',
+    FForm.CloseTab(FForm.EditorTabs.IndexOfKind(etkMerge)));
+  AssertEquals('nothing was asked', 0, FDialogs.UnsavedPrompts);
+  AssertEquals('the session ends', 0, FForm.Controller.MergeSessionCount);
 end;
 
 procedure TMainFormTabKindsTests.SwitchingMergeTabsKeepsEachResult;
@@ -561,6 +642,7 @@ begin
     Trim(string(FForm.Controller.MergeSessions[0].ResultText)));
   AssertEquals('the second session kept its edit', 'edit for b',
     Trim(string(FForm.Controller.MergeSessions[1].ResultText)));
+  FDialogs.UnsavedChoice := tucDiscard;
   FForm.CloseTab(First);
   AssertEquals('closing the first leaves the second session', 1,
     FForm.Controller.MergeSessionCount);

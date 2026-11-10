@@ -624,6 +624,7 @@ type
     procedure CommitIgnoresUnrelatedDirtyDocument;
     procedure BeginMergeRoutesSessionAndRefusesNilSnapshot;
     procedure OpenMergeReadsTheThreeSides;
+    procedure ConfirmCloseAsksAboutAModifiedMergeResult;
     procedure TaskWithoutEnvironmentLaunchesEmptySpecForInheritance;
     procedure PullPreflightReloadsCleanDocument;
     procedure ReloadAdvancesVersionSoMirrorsResync;
@@ -10559,6 +10560,53 @@ begin
       FController.MergeSessions[0].HasResult);
   finally
     Snapshot.Free;
+  end;
+end;
+
+procedure TControllerTests.ConfirmCloseAsksAboutAModifiedMergeResult;
+var
+  ErrorText, Root: string;
+  GitExe: string;
+  Index: Integer;
+  Repository: TTyGitRepository;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  GitExe := FileSearch(GitDefaultExecutable,
+    GetEnvironmentVariable('PATH'));
+  AssertTrue('git.exe is required for the merge check', GitExe <> '');
+  Root := IncludeTrailingPathDelimiter(FTempDir) + 'conflict';
+  BuildTestConflictRepo(Root, ['merge.txt'], 'one'#10'base'#10'three'#10,
+    'one'#10'ours'#10'three'#10, 'one'#10'theirs'#10'three'#10);
+  Repository := TTyGitRepository.Create(Root, GitExe);
+  try
+    Snapshot := Repository.Refresh(ErrorText);
+    AssertTrue('the refresh succeeds: ' + ErrorText, Assigned(Snapshot));
+    AssertTrue('the merge opens: ' + ErrorText,
+      FController.OpenMerge(Snapshot, 'merge.txt', Index, ErrorText));
+    AssertFalse('an untouched result is not modified',
+      FController.MergeSessions[Index].ResultModified);
+    AssertTrue('an untouched result closes without asking',
+      FController.ConfirmClose);
+    AssertEquals('nothing was asked', 0, FDialogs.UnsavedPrompts);
+    FController.MergeSessions[Index].UpdateResult('one'#10'mine'#10);
+    AssertTrue('an edited result is modified',
+      FController.MergeSessions[Index].ResultModified);
+    FDialogs.UnsavedChoice := tucCancel;
+    AssertFalse('cancel keeps the workbench open',
+      FController.ConfirmClose);
+    AssertEquals('it asked', 1, FDialogs.UnsavedPrompts);
+    AssertEquals('about the conflicted file',
+      FController.MergeSessions[Index].FullPath, FDialogs.UnsavedPath);
+    FDialogs.UnsavedChoice := tucDiscard;
+    AssertTrue('discard lets it close', FController.ConfirmClose);
+    FController.MergeSessions[Index].UpdateResult(
+      '<<<<<<< ours'#10'one'#10);
+    FDialogs.UnsavedChoice := tucSave;
+    AssertFalse('a refused save keeps it open', FController.ConfirmClose);
+    AssertTrue('the refusal is reported: ' + FDialogs.Messages.Text,
+      Pos('conflict markers', FDialogs.Messages.Text) > 0);
+  finally
+    Repository.Free;
   end;
 end;
 

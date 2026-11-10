@@ -639,6 +639,7 @@ type
     procedure HandleSourceControlCommit(Sender: TObject);
     procedure HandleSourceControlOpenMerge(Sender: TObject);
     procedure HandleMergeAccept(Sender: TObject);
+    function TryAcceptMerge(ASession: TTyMergeSession): Boolean;
     procedure OpenMergeTab(const ARelativePath: string);
     function MergeSessionForTab(const ATab: TTyEditorTab): TTyMergeSession;
     function MergeSessionIndexOf(ASession: TTyMergeSession): Integer;
@@ -2940,6 +2941,7 @@ begin
   finally
     Coordinator.Free;
   end;
+  FMergeFrame.Refresh;
   CanClose := FController.ConfirmClose;
 end;
 
@@ -6116,12 +6118,20 @@ end;
 
 function TMainForm.TabModified(AIndex: Integer): Boolean;
 var
+  MergeSession: TTyMergeSession;
   Tab: TTyEditorTab;
   DocumentIndex: Integer;
 begin
   Result := False;
   Tab := FEditorTabs[AIndex];
-  if Tab.Kind in [etkMerge, etkText, etkWelcome] then
+  if Tab.Kind = etkMerge then
+  begin
+    MergeSession := MergeSessionForTab(Tab);
+    if Assigned(MergeSession) and (FMergeFrame.Session = MergeSession) then
+      FMergeFrame.Refresh;
+    Exit(Assigned(MergeSession) and MergeSession.ResultModified);
+  end;
+  if Tab.Kind in [etkText, etkWelcome] then
     Exit(False);
   DocumentIndex := FController.Documents.IndexOfPath(Tab.Path);
   if (DocumentIndex >= 0) and FController.Documents[DocumentIndex].Modified then
@@ -6517,6 +6527,19 @@ begin
   Tab := FEditorTabs[AIndex];
   if Tab.Kind = etkMerge then
   begin
+    if TabModified(AIndex) then
+      case FDialogs.AskUnsavedChanges(MergeSessionForTab(Tab).FullPath) of
+        tucSave:
+          if not TryAcceptMerge(MergeSessionForTab(Tab)) then
+          begin
+            RefreshDocumentStrip;
+            Exit;
+          end;
+        tucDiscard: ;
+      else
+        RefreshDocumentStrip;
+        Exit;
+      end;
     EndMergeTab(AIndex);
     RefreshDocumentStrip;
     RefreshCommandState;
@@ -7981,19 +8004,27 @@ end;
 
 procedure TMainForm.HandleMergeAccept(Sender: TObject);
 var
-  ErrorText: string;
   Session: TTyMergeSession;
 begin
   Session := FMergeFrame.Session;
   if not Assigned(Session) then
     Exit;
-  FMergeFrame.Refresh;
-  if Session.ResolveAndStage(ErrorText) then
+  if TryAcceptMerge(Session) then
   begin
     FMergeFrame.Accepted;
     FMergeClosePath := Session.FullPath;
-    RequestSourceRefresh;
-  end
+  end;
+end;
+
+function TMainForm.TryAcceptMerge(ASession: TTyMergeSession): Boolean;
+var
+  ErrorText: string;
+begin
+  if FMergeFrame.Session = ASession then
+    FMergeFrame.Refresh;
+  Result := ASession.ResolveAndStage(ErrorText);
+  if Result then
+    RequestSourceRefresh
   else
     FDialogs.ReportMessage(ErrorText);
 end;
