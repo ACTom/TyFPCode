@@ -71,6 +71,9 @@ type
     FShutdownAllowed: Boolean;
     FShutdownOperations: string;
     FShutdownPrompts: Integer;
+    FConfirmAnswer: Boolean;
+    FConfirmPrompts: Integer;
+    FConfirmQuestion: string;
     FUnsavedChoice: TTyUnsavedChoice;
     FUnsavedPath: string;
     FUnsavedPrompts: Integer;
@@ -87,6 +90,7 @@ type
       out AAllowed: Boolean): Boolean;
     function AskShutdownWithActiveOperations(
       const AOperations: string): Boolean;
+    function AskConfirmation(const AQuestion: string): Boolean;
     procedure ReportMessage(const AMessage: string);
     procedure AcceptOpenPath(const APath: string);
     procedure AcceptSavePath(const APath: string);
@@ -107,6 +111,9 @@ type
     property TrustPrompts: Integer read FTrustPrompts;
     property ShutdownOperations: string read FShutdownOperations;
     property ShutdownPrompts: Integer read FShutdownPrompts;
+    property ConfirmAnswer: Boolean read FConfirmAnswer write FConfirmAnswer;
+    property ConfirmPrompts: Integer read FConfirmPrompts;
+    property ConfirmQuestion: string read FConfirmQuestion;
     property UnsavedChoice: TTyUnsavedChoice read FUnsavedChoice
       write FUnsavedChoice;
     property UnsavedPath: string read FUnsavedPath;
@@ -923,6 +930,13 @@ begin
   Inc(FShutdownPrompts);
   FShutdownOperations := AOperations;
   Result := FShutdownAllowed;
+end;
+
+function TFakeAppDialogs.AskConfirmation(const AQuestion: string): Boolean;
+begin
+  Inc(FConfirmPrompts);
+  FConfirmQuestion := AQuestion;
+  Result := FConfirmAnswer;
 end;
 
 procedure TFakeAppDialogs.AllowShutdown;

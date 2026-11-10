@@ -210,6 +210,7 @@ type
       out AAllowed: Boolean): Boolean;
     function AskShutdownWithActiveOperations(
       const AOperations: string): Boolean;
+    function AskConfirmation(const AQuestion: string): Boolean;
     procedure ReportMessage(const AMessage: string);
   end;
 

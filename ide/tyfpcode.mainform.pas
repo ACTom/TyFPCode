@@ -1075,6 +1075,9 @@ resourcestring
   HelpWelcomeCaption = 'Welcome';
   RecoveryNotificationTitle = 'Unsaved work can be recovered';
   RecoveryNotificationDetailFormat = '%d files from an earlier session';
+  RecoveryDiscardQuestionFormat =
+    'Discard the unsaved work for %s? The journal is its only copy, and ' +
+    'it cannot be recovered afterwards.';
   TextTabNoBody = 'No body is registered for the text tab "%s".';
   FlowTabNoBody = 'No body is registered for the flow tab "%s".';
   FileNewItemCaption = 'New Item...';
@@ -1206,6 +1209,7 @@ type
       out AAllowed: Boolean): Boolean;
     function AskShutdownWithActiveOperations(
       const AOperations: string): Boolean;
+    function AskConfirmation(const AQuestion: string): Boolean;
     procedure ReportMessage(const AMessage: string);
   end;
 
@@ -1314,6 +1318,12 @@ begin
   Result := MessageDlg('TyFPCode',
     'The following operations are still active:' + LineEnding +
     AOperations + LineEnding + 'Close TyFPCode anyway?', mtConfirmation,
+    [mbYes, mbNo], 0) = mrYes;
+end;
+
+function TWorkbenchDialogs.AskConfirmation(const AQuestion: string): Boolean;
+begin
+  Result := MessageDlg('TyFPCode', AQuestion, mtConfirmation,
     [mbYes, mbNo], 0) = mrYes;
 end;
 
@@ -6629,7 +6639,12 @@ var
   Row: Integer;
 begin
   Row := RecoveryRowOfLink(AIndex);
-  if (Row < 0) or not FRecoveryModel.Discard(Row) then
+  if Row < 0 then
+    Exit;
+  if not FDialogs.AskConfirmation(Format(RecoveryDiscardQuestionFormat,
+    [FRecoveryModel[Row].DocumentPath])) then
+    Exit;
+  if not FRecoveryModel.Discard(Row) then
     Exit;
   FRecoveryPending := True;
 end;

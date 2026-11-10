@@ -13,7 +13,7 @@ uses
   tyfpcode.core.settings, tyfpcode.core.journal, tyfpcode.core.documentstore,
   tyfpcode.core.workspace, tyfpcode.app.editortabs, tyControls.HtmlLabel,
   tyfpcode.mainform, tyControls.Notification,
-  tyControls.Alert, test_support;
+  tyControls.Alert, test_support, test_controller;
 
 type
   TTyControlAccess = class(TControl);
@@ -542,12 +542,16 @@ end;
 
 procedure TMainFormNotificationsTests.RecoverAndDiscardEachActOnOneDocument;
 var
+  Dialogs: TFakeAppDialogs;
   First, Second, Later, Earlier: string;
   StateDirectory: string;
 begin
   First := WriteOrphan('first.pas', 'unit first; { unsaved }');
   Second := WriteOrphan('second.pas', 'unit second; { unsaved }');
   AssertTrue('the file opens', FForm.OpenDocument(First));
+  Dialogs := TFakeAppDialogs.Create;
+  Dialogs.ConfirmAnswer := True;
+  FForm.SetDialogsForTest(Dialogs);
   StateDirectory := FForm.Workspace.StateDirectory;
   AssertEquals('two documents are on offer', 2,
     Length(TTyJournalScan.Scan(StateDirectory)));

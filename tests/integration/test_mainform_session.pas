@@ -11,7 +11,7 @@ uses
   tyfpcode.core.document, tyfpcode.core.documentstore,
   tyfpcode.core.journal, tyfpcode.core.settings, tyfpcode.core.workspace,
   tyfpcode.app.editortabs, tyfpcode.app.notifications, tyfpcode.mainform,
-  test_support;
+  tyfpcode.app.controller, test_support, test_controller;
 
 type
   TTySessionControlAccess = class(TControl);
@@ -30,6 +30,7 @@ type
     function WelcomeIsActive: Boolean;
     function WriteOrphanJournal(const APath, AText: string): string;
     function WriteSource(const AName, AText: string): string;
+    function AnswerDiscard(AAnswer: Boolean): TFakeAppDialogs;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
   protected
@@ -53,6 +54,7 @@ type
     procedure ARestoredSessionLeavesTheEditorOnTheActiveDocument;
     procedure RecoveringFromWelcomeFillsTheDocumentAndLeavesItDirty;
     procedure DiscardingFromWelcomeLeavesTheFileAlone;
+    procedure DecliningTheDiscardKeepsTheJournalAndTheRow;
     procedure AcknowledgingTheNotificationKeepsTheJournalForNextTime;
     procedure AnOrderlyExitDropsTheJournalOfWorkTheUserDiscarded;
     procedure AnOrderlyExitKeepsAJournalTheUserHasNotActedOn;
@@ -483,6 +485,14 @@ begin
     string(OnDisk), string(ReadTestFile(Path)));
 end;
 
+function TMainFormSessionTests.AnswerDiscard(
+  AAnswer: Boolean): TFakeAppDialogs;
+begin
+  Result := TFakeAppDialogs.Create;
+  Result.ConfirmAnswer := AAnswer;
+  FForm.SetDialogsForTest(Result);
+end;
+
 procedure TMainFormSessionTests.DiscardingFromWelcomeLeavesTheFileAlone;
 var
   OnDisk: RawByteString;
@@ -492,6 +502,7 @@ begin
   StateDirectory := WriteOrphanJournal(Path, 'unit first; { unsaved }');
   OnDisk := ReadTestFile(Path);
   AssertTrue('the file opens', FForm.OpenDocument(Path));
+  AnswerDiscard(True);
   AssertTrue('Welcome offers recovery', Pos('tyfpcode:discard-recovery/0', RecoveryHtml) > 0);
   FForm.WelcomeFrame.ClickLinkForTest('tyfpcode:discard-recovery/0');
   FForm.Poll;
@@ -502,6 +513,26 @@ begin
     FForm.Controller.Document.Modified);
   AssertEquals('and neither was the file on disk', string(OnDisk),
     string(ReadTestFile(Path)));
+end;
+
+procedure TMainFormSessionTests.DecliningTheDiscardKeepsTheJournalAndTheRow;
+var
+  Dialogs: TFakeAppDialogs;
+  Path, StateDirectory: string;
+begin
+  Path := WriteSource('first.pas', 'unit first;');
+  StateDirectory := WriteOrphanJournal(Path, 'unit first; { unsaved }');
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  Dialogs := AnswerDiscard(False);
+  FForm.WelcomeFrame.ClickLinkForTest('tyfpcode:discard-recovery/0');
+  FForm.Poll;
+  AssertEquals('answering No keeps the journal', 1,
+    Length(TTyJournalScan.Scan(StateDirectory)));
+  AssertTrue('and the row', Pos('tyfpcode:discard-recovery/0',
+    RecoveryHtml) > 0);
+  AssertEquals('Discard asked once', 1, Dialogs.ConfirmPrompts);
+  AssertTrue('the question names the document: ' + Dialogs.ConfirmQuestion,
+    Pos('first.pas', Dialogs.ConfirmQuestion) > 0);
 end;
 
 procedure TMainFormSessionTests.
