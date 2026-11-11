@@ -10,7 +10,9 @@ uses
   tyControls.Form, tyControls.Button,
   tyControls.GlyphButtons, tyControls.ToolWindows,
   tyControls.ToolWindows.Manager, tyControls.Memo, tyControls.StatusBar,
-  tyControls.ComboBox, tyfpcode.core.settings, tyfpcode.app.controller, tyfpcode.app.quickpick,
+  tyControls.ComboBox, tyControls.TreeView, tyControls.ListView,
+  tyControls.AdvancedListBox, tyControls.Icons.Lucide,
+  tyfpcode.core.settings, tyfpcode.app.controller, tyfpcode.app.quickpick,
   tyfpcode.mainform, tyfpcode.ui.theme, test_support,
   test_mainform_support;
 
@@ -31,6 +33,7 @@ type
     procedure CollectRepeats(AControl: TControl; const ATitle: string;
       AFound: TStrings);
     procedure CollectControlsOnFrames(AParent: TWinControl; AFound: TFPList);
+    procedure CollectIconLists(AParent: TWinControl; AControls, ALists: TFPList);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -56,9 +59,13 @@ type
     procedure CtrlShiftPOpensTheCommandCenter;
     procedure AFullStatusBarFitsTheWindow;
     procedure ControlsOnAFrameTakeTheHostsBackgroundAtTheirCorners;
+    procedure IconsInTreesAndListsTakeTheirControlsInk;
   end;
 
 implementation
+
+type
+  TTyStyledControlAccess = class(TTyCustomControl);
 
 const
   EditorNames: array[0..2] of string = ('CodeEditor', 'SecondEditor',
@@ -576,6 +583,71 @@ begin
     end;
   finally
     Found.Free;
+  end;
+end;
+
+procedure TMainFormShellTests.CollectIconLists(AParent: TWinControl;
+  AControls, ALists: TFPList);
+var
+  Control: TControl;
+  Images: TObject;
+  Index: Integer;
+begin
+  for Index := 0 to AParent.ControlCount - 1 do
+  begin
+    Control := AParent.Controls[Index];
+    Images := nil;
+    if Control is TTyCustomTreeView then
+      Images := TTyCustomTreeView(Control).Images
+    else if Control is TTyListView then
+      Images := TTyListView(Control).SmallImages
+    else if Control is TTyCustomAdvancedListBox then
+      Images := TTyCustomAdvancedListBox(Control).Images;
+    if Images is TTyLucideImageList then
+    begin
+      AControls.Add(Control);
+      ALists.Add(Images);
+    end;
+    if Control is TWinControl then
+      CollectIconLists(TWinControl(Control), AControls, ALists);
+  end;
+end;
+
+procedure TMainFormShellTests.IconsInTreesAndListsTakeTheirControlsInk;
+var
+  Control: TTyCustomControl;
+  Controls: TFPList;
+  Index: Integer;
+  Ink: TTyColor;
+  Lists: TFPList;
+  Theme: TTyProductTheme;
+begin
+  Controls := TFPList.Create;
+  Lists := TFPList.Create;
+  try
+    CollectIconLists(FForm, Controls, Lists);
+    AssertTrue('the Source Control tree draws icons from a Lucide list',
+      Controls.IndexOf(Named('ChangesTree')) >= 0);
+    AssertTrue('the Tasks list draws icons from a Lucide list',
+      Controls.IndexOf(Named('TasksList')) >= 0);
+    AssertTrue('the notifications list draws icons from a Lucide list',
+      Controls.IndexOf(Named('NotificationsList')) >= 0);
+    for Theme := Low(TTyProductTheme) to High(TTyProductTheme) do
+    begin
+      FForm.SelectTheme(Theme);
+      for Index := 0 to Controls.Count - 1 do
+      begin
+        Control := TTyCustomControl(Controls[Index]);
+        Ink := TTyStyledControlAccess(Control).StyleInState([]).TextColor;
+        AssertEquals(Control.Name + '''s icons in the ' +
+          ProductThemeName(Theme) + ' theme take its text colour',
+          IntToHex(Ink, 8),
+          IntToHex(TTyLucideImageList(Lists[Index]).GlyphColor, 8));
+      end;
+    end;
+  finally
+    Lists.Free;
+    Controls.Free;
   end;
 end;
 

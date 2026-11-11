@@ -44,6 +44,9 @@ type
 
 implementation
 
+uses
+  tyfpcode.ui.theme;
+
 constructor TTyTreeViewSurface.Create(ATree: TTyTreeView);
 begin
   inherited Create;
@@ -52,7 +55,7 @@ begin
     FImages := TTyLucideImageList(FTree.Images)
   else
   begin
-    FImages := TTyLucideImageList.Create(FTree);
+    FImages := TTyThemedLucideImageList.CreateFor(FTree);
     FTree.Images := FImages;
   end;
   FTree.OnExpanded := @HandleExpanded;

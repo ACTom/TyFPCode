@@ -41,6 +41,9 @@ const
 
 implementation
 
+uses
+  tyfpcode.ui.theme;
+
 constructor TTyAdvancedListBoxSurface.Create(AList: TTyAdvancedListBox);
 begin
   inherited Create;
@@ -49,7 +52,7 @@ begin
     FImages := TTyLucideImageList(FList.Images)
   else
   begin
-    FImages := TTyLucideImageList.Create(FList);
+    FImages := TTyThemedLucideImageList.CreateFor(FList);
     FList.Images := FImages;
   end;
   FList.OnDblClick := @HandleDoubleClick;

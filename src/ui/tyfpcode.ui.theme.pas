@@ -5,10 +5,21 @@ unit tyfpcode.ui.theme;
 interface
 
 uses
-  Classes, SysUtils, Graphics, ATSynEdit;
+  Classes, SysUtils, Graphics, ATSynEdit, tyControls.Types, tyControls.Base,
+  tyControls.Icons.Lucide;
 
 type
   TTyProductTheme = (ptDark, ptLight);
+
+  TTyThemedLucideImageList = class(TTyLucideImageList)
+  private
+    FInkSource: TTyCustomControl;
+    procedure HandleThemeChanged(Sender: TObject);
+  public
+    constructor CreateFor(AInkSource: TTyCustomControl);
+    destructor Destroy; override;
+    procedure ApplyInk;
+  end;
 
 function ProductThemeFromName(const AName: string): TTyProductTheme;
 function ProductThemeName(ATheme: TTyProductTheme): string;
@@ -17,6 +28,7 @@ function ActiveProductTheme: TTyProductTheme;
 function StoredProductTheme: TTyProductTheme;
 function ThemeTokenColor(const AName: string): TColor;
 procedure ApplyEditorTheme(AEditor: TATSynEdit);
+function ControlInk(AControl: TTyCustomControl): TTyColor;
 
 implementation
 
@@ -27,6 +39,9 @@ const
   ProductThemeNames: array[TTyProductTheme] of string = ('dark', 'light');
   ProductThemeResources: array[TTyProductTheme] of string = (
     'TYFPCODE_THEME_DARK', 'TYFPCODE_THEME_LIGHT');
+
+type
+  TTyStyledControlAccess = class(TTyCustomControl);
 
 var
   CurrentTheme: TTyProductTheme = ptDark;
@@ -114,6 +129,35 @@ begin
   finally
     Settings.Free;
   end;
+end;
+
+function ControlInk(AControl: TTyCustomControl): TTyColor;
+begin
+  Result := TTyStyledControlAccess(AControl).StyleInState([]).TextColor;
+end;
+
+constructor TTyThemedLucideImageList.CreateFor(AInkSource: TTyCustomControl);
+begin
+  inherited Create(AInkSource);
+  FInkSource := AInkSource;
+  TyDefaultController.AddChangeListener(@HandleThemeChanged);
+  ApplyInk;
+end;
+
+destructor TTyThemedLucideImageList.Destroy;
+begin
+  TyDefaultController.RemoveChangeListener(@HandleThemeChanged);
+  inherited Destroy;
+end;
+
+procedure TTyThemedLucideImageList.ApplyInk;
+begin
+  GlyphColor := ControlInk(FInkSource);
+end;
+
+procedure TTyThemedLucideImageList.HandleThemeChanged(Sender: TObject);
+begin
+  ApplyInk;
 end;
 
 end.
