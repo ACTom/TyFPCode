@@ -11,12 +11,14 @@ uses
 
 type
   TTyWelcomeOpenEvent = procedure(Sender: TObject; const APath: string) of object;
+  TTyWelcomeRecoveryEvent = procedure(Sender: TObject; AIndex: Integer) of object;
 
   TTyWelcomeFrame = class(TFrame)
     WelcomeBody: TTyScrollBox;
     ContentPanel: TTyPanel;
     HeaderLabel: TTyHtmlLabel;
     LeftColumn: TTyPanel;
+    RecoveryLabel: TTyHtmlLabel;
     StartLabel: TTyHtmlLabel;
     RecentLabel: TTyHtmlLabel;
     RightColumn: TTyPanel;
@@ -33,6 +35,9 @@ type
     FOnOpenRecent: TTyWelcomeOpenEvent;
     FPendingAction: TTyWelcomeAction;
     FPendingPath: string;
+    FPendingIndex: Integer;
+    FOnRecover: TTyWelcomeRecoveryEvent;
+    FOnDiscardRecovery: TTyWelcomeRecoveryEvent;
     FLayingOut: Boolean;
     function ColumnHeight(AColumn: TTyPanel): Integer;
     procedure LayoutPage;
@@ -53,6 +58,10 @@ type
       write FOnNewFromTemplate;
     property OnOpenRecent: TTyWelcomeOpenEvent read FOnOpenRecent
       write FOnOpenRecent;
+    property OnRecover: TTyWelcomeRecoveryEvent read FOnRecover
+      write FOnRecover;
+    property OnDiscardRecovery: TTyWelcomeRecoveryEvent
+      read FOnDiscardRecovery write FOnDiscardRecovery;
   end;
 
 function MakeWelcomeHealthSurface(AFrame: TTyWelcomeFrame;
@@ -134,6 +143,7 @@ begin
   inherited Create(AOwner);
   FRecentPaths := TStringList.Create;
   FHealthRows := TStringList.Create;
+  FPendingIndex := -1;
 end;
 
 destructor TTyWelcomeFrame.Destroy;
@@ -156,6 +166,7 @@ begin
       Exit;
     FPendingPath := FRecentPaths[Index];
   end;
+  FPendingIndex := Index;
   FPendingAction := Requested;
 end;
 
@@ -173,11 +184,14 @@ procedure TTyWelcomeFrame.RunPendingAction;
 var
   Pending: TTyWelcomeAction;
   Path: string;
+  PendingIndex: Integer;
 begin
   Pending := FPendingAction;
   Path := FPendingPath;
+  PendingIndex := FPendingIndex;
   FPendingAction := waNone;
   FPendingPath := '';
+  FPendingIndex := -1;
   case Pending of
     waOpenFile:
       if Assigned(FOnOpenFile) then
@@ -188,6 +202,12 @@ begin
     waOpenRecent:
       if Assigned(FOnOpenRecent) then
         FOnOpenRecent(Self, Path);
+    waRecover:
+      if Assigned(FOnRecover) then
+        FOnRecover(Self, PendingIndex);
+    waDiscardRecovery:
+      if Assigned(FOnDiscardRecovery) then
+        FOnDiscardRecovery(Self, PendingIndex);
   end;
 end;
 
@@ -200,6 +220,8 @@ begin
   for Index := 0 to High(ARecentPaths) do
     FRecentPaths.Add(ARecentPaths[Index]);
   HeaderLabel.Html := ASections.Header;
+  RecoveryLabel.Html := ASections.Recovery;
+  RecoveryLabel.Visible := ASections.Recovery <> '';
   StartLabel.Html := ASections.Start;
   RecentLabel.Html := ASections.Recent;
   ToolchainLabel.Html := ASections.Toolchain;
@@ -226,7 +248,8 @@ begin
   for Index := 0 to AColumn.ControlCount - 1 do
   begin
     Child := AColumn.Controls[Index];
-    Result := Result + Child.Height + Child.BorderSpacing.Bottom;
+    if Child.Visible then
+      Result := Result + Child.Height + Child.BorderSpacing.Bottom;
   end;
 end;
 

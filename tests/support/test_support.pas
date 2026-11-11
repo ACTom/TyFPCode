@@ -5,7 +5,7 @@ unit test_support;
 interface
 
 uses
-  Classes, SysUtils;
+  Classes, SysUtils, fpcunit, tyfpcode.core.process;
 
 const
   TestTreeRemovalDeadlineMs = QWord(2000);
@@ -29,6 +29,11 @@ function RemoveTestTree(const APath: string; ADeadline: QWord;
   out AFailedPath: string): Boolean;
 procedure CopyTestFile(const ASource, ADestination: string);
 procedure WriteTestFile(const APath: string; const ABytes: RawByteString);
+function RunTestGit(const ADirectory: string;
+  const AArguments: array of string; out AOutput: UTF8String): Integer;
+procedure BuildTestConflictRepo(const ARoot: string;
+  const AFileNames: array of string;
+  const ABase, AOurs, ATheirs: RawByteString);
 
 implementation
 
@@ -256,6 +261,101 @@ begin
   finally
     Stream.Free;
   end;
+end;
+
+function RunTestGit(const ADirectory: string;
+  const AArguments: array of string; out AOutput: UTF8String): Integer;
+const
+  TimeoutMs = QWord(15000);
+var
+  Deadline: QWord;
+  Executable: string;
+  Full: TProcessArguments;
+  I: Integer;
+  Session: TTyProcessTreeSession;
+  Spec: TProcessSpec;
+begin
+  Executable := FileSearch('git.exe', SysUtils.GetEnvironmentVariable('PATH'));
+  TAssert.AssertTrue('git.exe is required by the fixture', Executable <> '');
+  SetLength(Full, Length(AArguments) + 8);
+  Full[0] := '-c';
+  Full[1] := 'core.autocrlf=false';
+  Full[2] := '-c';
+  Full[3] := 'user.email=tyfpcode@example.invalid';
+  Full[4] := '-c';
+  Full[5] := 'user.name=TyFPCode Fixture';
+  Full[6] := '-c';
+  Full[7] := 'commit.gpgsign=false';
+  for I := 0 to High(AArguments) do
+    Full[8 + I] := AArguments[I];
+  Spec.Executable := Executable;
+  Spec.Arguments := Full;
+  Spec.WorkingDirectory := ADirectory;
+  Spec.MaxBufferedBytes := 0;
+  Spec.KeepInputOpen := False;
+  Session := TTyProcessTreeSession.Create;
+  try
+    Session.Start(Spec);
+    Deadline := GetTickCount64 + TimeoutMs;
+    while Session.Running do
+    begin
+      Session.Poll;
+      if Session.Running then
+      begin
+        if GetTickCount64 >= Deadline then
+          TAssert.Fail('the fixture git command timed out in ' + ADirectory);
+        Sleep(5);
+      end;
+    end;
+    Session.Poll;
+    AOutput := Session.StdOutText;
+    Result := Session.ExitCode;
+  finally
+    Session.Free;
+  end;
+end;
+
+procedure RunTestGitOk(const ADirectory: string;
+  const AArguments: array of string);
+var
+  Output: UTF8String;
+begin
+  TAssert.AssertEquals('the fixture git command succeeds in ' + ADirectory,
+    0, RunTestGit(ADirectory, AArguments, Output));
+end;
+
+procedure WriteEach(const ARoot: string; const AFileNames: array of string;
+  const ABytes: RawByteString);
+var
+  I: Integer;
+begin
+  for I := 0 to High(AFileNames) do
+    WriteTestFile(IncludeTrailingPathDelimiter(ARoot) + AFileNames[I],
+      ABytes);
+end;
+
+procedure BuildTestConflictRepo(const ARoot: string;
+  const AFileNames: array of string;
+  const ABase, AOurs, ATheirs: RawByteString);
+var
+  Output: UTF8String;
+begin
+  TAssert.AssertTrue('the fixture root is created: ' + ARoot,
+    ForceDirectories(ARoot));
+  WriteEach(ARoot, AFileNames, ABase);
+  RunTestGitOk(ARoot, ['init', '-b', 'main']);
+  RunTestGitOk(ARoot, ['add', '-A']);
+  RunTestGitOk(ARoot, ['commit', '-m', 'baseline']);
+  RunTestGitOk(ARoot, ['checkout', '-b', 'side']);
+  WriteEach(ARoot, AFileNames, ATheirs);
+  RunTestGitOk(ARoot, ['add', '-A']);
+  RunTestGitOk(ARoot, ['commit', '-m', 'theirs change']);
+  RunTestGitOk(ARoot, ['checkout', 'main']);
+  WriteEach(ARoot, AFileNames, AOurs);
+  RunTestGitOk(ARoot, ['add', '-A']);
+  RunTestGitOk(ARoot, ['commit', '-m', 'ours change']);
+  TAssert.AssertTrue('the fixture merge leaves a conflict',
+    RunTestGit(ARoot, ['merge', 'side'], Output) <> 0);
 end;
 
 end.

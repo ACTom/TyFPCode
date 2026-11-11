@@ -39,39 +39,40 @@ uses
   tyfpcode.vcs.snapshotrefresh,
   tyfpcode.multiview.registry,
   tyfpcode.multiview.adapter,
-  tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview, tyfpcode.ui.theme,
+  tyfpcode.ui.apiexplorerview, tyfpcode.ui.apiexplorerframe, tyfpcode.ui.theme,
   tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
   tyfpcode.ui.welcomeframe, tyfpcode.app.welcomepage, tyfpcode.core.capability,
   tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
-  tyfpcode.ui.helpview, tyControls.ListView, tyfpcode.core.listsurface,
+  tyControls.ListView, tyfpcode.core.listsurface,
   tyfpcode.ui.listsurface, tyfpcode.ui.completionview,
   tyControls.Popover, tyfpcode.app.quickpick, tyfpcode.ui.quickpickframe,
-  tyfpcode.ui.mergeview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
+  tyfpcode.ui.mergeframe, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
   tyfpcode.ui.problemsframe, tyfpcode.ui.problemsview, tyfpcode.core.treesurface,
   tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
   tyfpcode.ui.projectview,
-  tyfpcode.ui.recoveryview,
   tyfpcode.ui.renameframe, tyfpcode.ui.refactorpreview,
   tyfpcode.ui.refactorpreviewframe, tyfpcode.ui.searchview,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
-  tyfpcode.ui.templateview,
+  tyfpcode.ui.tasksframe,
+  tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow, tyfpcode.ui.deployflow,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
   tyfpcode.ui.designerview, tyfpcode.ui.designinspector,
   tyfpcode.ui.debugview, tyfpcode.ui.testview, tyfpcode.ui.diagview,
   tyfpcode.ui.extview, tyfpcode.ui.extsdkview, tyfpcode.ui.opsview, tyfpcode.ui.layout,
-  tyfpcode.build.outputsurface, tyfpcode.ui.outputview, tyfpcode.ui.problems, tyfpcode.ui.quickfix,
+  tyfpcode.build.outputsurface, tyfpcode.build.outputchannels,
+  tyfpcode.ui.outputview, tyfpcode.ui.problems, tyfpcode.ui.quickfix,
   tyfpcode.build.diagnostics,
   tyfpcode.ui.splitview, tyfpcode.ui.changebarframe,
   tyfpcode.app.externalchange,
   tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalkeys,
   tyfpcode.ui.operations,
-  tyfpcode.ui.notificationsframe,
+  tyfpcode.ui.notificationsframe, tyfpcode.ui.tabbody,
   tyfpcode.ui.keybindings, tyControls.Painter, BGRABitmap,
   tyfpcode.test.debuglink;
 
 type
-  TTyShippedCommands = array[0..18] of string;
+  TTyShippedCommands = array[0..20] of string;
 
   TTyRenameStep = (rsNone, rsApply, rsPreview, rsCancel);
 
@@ -116,16 +117,11 @@ type
     FFindPath: string;
     FFinder: TTyFinder;
     FJournal: TTyJournal;
-    FDiscardRecoveryButton: TTyButton;
-    FDismissRecoveryButton: TTyButton;
-    FRecoverButton: TTyButton;
-    FRecoveryActions: TTyPanel;
-    FRecoveryDismissed: Boolean;
-    FRecoveryHost: TTyPanel;
-    FRecoveryMemo: TTyMemo;
     FRecoveryModel: TTyRecoveryModel;
+    FRecoveryNotificationId: string;
     FRecoveryPending: Boolean;
-    FRecoveryView: TTyRecoveryView;
+    FRecoveryReveal: Boolean;
+    FRecoveryWelcomeRequested: Boolean;
     FSession: TTySession;
     FWorkspace: TTyWorkspace;
     FCodeEditor: TATSynEdit;
@@ -139,6 +135,9 @@ type
     FSplitViewsLive: Boolean;
     FOutputMemo: TTyMemo;
     FOutputView: TTyOutputView;
+    FOutputChannels: TTyOutputChannels;
+    FOutputChannelCombo: TTyComboBox;
+    FSyncingOutputChannel: Boolean;
     FProblems: TTyProblemsProjection;
     FQuickFixes: TTyProblemQuickFixRegistry;
     FProblemsFilter: TCompilerDiagnosticSeverities;
@@ -206,54 +205,24 @@ type
     FTerminalCloseButton: TTySpeedButton;
     FTerminalRenameEdit: TTyEdit;
     FTerminalRenameButton: TTySpeedButton;
-    FTasksHeader: TTyPanel;
-    FTasksMemo: TTyMemo;
-    FTasksNameEdit: TTyEdit;
-    FTasksRunButton: TTyButton;
-    FTasksRerunButton: TTyButton;
-    FTasksOutputButton: TTyButton;
-    FTasksConfigureButton: TTyButton;
-    FTasksNavigateButton: TTyButton;
-    FTasksTrustButton: TTyButton;
-    FTasksPreviewButton: TTyButton;
-    FTasksHistoryButton: TTyButton;
-    FTasksHooksButton: TTyButton;
-    FTasksToolsButton: TTyButton;
-    FTasksGroupButton: TTyButton;
-    FTasksRunToolButton: TTyButton;
-    FTasksStopButton: TTyButton;
+    FTasksFrame: TTyTasksFrame;
     FTasksView: TTyTasksView;
     FTasksKey: string;
+    FTaskPick: string;
     FSourceControlFrame: TTySourceControlFrame;
     FSourceControlView: TTySourceControlView;
     FSourceSnapshot: TTyRepositorySnapshot;
     FSourceKey: string;
     FSourceRefresh: TTySnapshotRefresh;
     FSourceRefreshDoneTick: QWord;
-    FMergeMemo: TTyMemo;
-    FMergeResultMemo: TTyMemo;
-    FMergeView: TTyMergeView;
-    FMergeRenderedCount: Integer;
-    FMergeRenderedText: string;
-    FMergeResultText: string;
-    FMergeSessionRendered: TTyMergeSession;
-    FDeployTargetEdit: TTyEdit;
-    FDeployTargetButton: TTyButton;
-    FTemplateHeader: TTyPanel;
-    FExportPreviewButton: TTyButton;
-    FExportCommitButton: TTyButton;
-    FTemplateMemo: TTyMemo;
-    FTemplateView: TTyTemplateView;
-    FTemplateKey: string;
-    FHelpMemo: TTyMemo;
-    FHelpView: TTyHelpView;
-    FHelpKey: string;
-    FExplorerMemo: TTyMemo;
+    FMergeFrame: TTyMergeFrame;
+    FNewItemFrame: TTyNewItemFlowFrame;
+    FExportFrame: TTyExportFlowFrame;
+    FMergeClosePath: string;
+    FDeployFrame: TTyDeployFlowFrame;
+    FExplorerFrame: TTyApiExplorerFrame;
     FExplorerView: TTyApiExplorerView;
     FExplorerKey: string;
-    FFpdocMemo: TTyMemo;
-    FFpdocView: TTyFpdocView;
-    FFpdocKey: string;
     FLayout: TTyLayoutModel;
     FDialogs: ITyAppDialogs;
     FStatusBar: TTyStatusBar;
@@ -269,6 +238,7 @@ type
     FRegistry: TTyToolchainRegistry;
     FSettings: TTyUserSettings;
     FWelcomeFrame: TTyWelcomeFrame;
+    FTabBodies: TTyTabBodies;
     FModuleBar: TTyPanel;
     FEditorToolbar: TTyPanel;
     FCodeBreadcrumb: TTyBreadcrumb;
@@ -376,13 +346,7 @@ type
     FProblemsWin: TTyToolWindow;
     FTerminalWin: TTyToolWindow;
     FTasksWin: TTyToolWindow;
-    FTemplateWin: TTyToolWindow;
     FSourceControlWin: TTyToolWindow;
-    FMergeWin: TTyToolWindow;
-    FDeployWin: TTyToolWindow;
-    FHelpWin: TTyToolWindow;
-    FExplorerWin: TTyToolWindow;
-    FFpdocWin: TTyToolWindow;
     FTerminalControl: TControl;
     FTerminalLastLinkReport: string;
     FTerminalLastLinkOpen: string;
@@ -413,6 +377,20 @@ type
     function GetDesignerLastValidLfm: string;
     procedure HandleBindToolchainClick(Sender: TObject);
     procedure HandleStartCenterClick(Sender: TObject);
+    procedure HandleApiExplorerClick(Sender: TObject);
+    procedure OpenApiExplorer;
+    procedure HandleNewItemClick(Sender: TObject);
+    procedure HandleExportFlowClick(Sender: TObject);
+    procedure OpenNewItem(const ATemplateId: string);
+    procedure OpenExportFlow;
+    procedure HandleDeployFlowClick(Sender: TObject);
+    procedure OpenDeployFlow;
+    function FlowStagingRoot: string;
+    function FlowDefaultFolder: string;
+    procedure CloseFinishedFlow(const AId: string; AFinished: Boolean);
+    procedure RefreshFlows;
+    procedure HandleSettingsClick(Sender: TObject);
+    procedure OpenSettingsFile;
     procedure RefreshStartCenter;
     procedure RefreshWelcomePage;
     procedure ShowStartCenter(AVisible: Boolean);
@@ -523,7 +501,9 @@ type
     procedure SyncEditorTabs;
     function TabModified(AIndex: Integer): Boolean;
     procedure ShowActiveTabBody;
-    function WelcomeTabActive: Boolean;
+    procedure HideCodeBody;
+    procedure BuildTabBodies;
+    function ActiveTabShowsCode: Boolean;
     procedure HandleModuleSwitchChange(Sender: TObject);
     procedure HandleCrumbClick(Sender: TObject; AIndex: Integer);
     procedure HandleSplitEditorClick(Sender: TObject);
@@ -542,15 +522,20 @@ type
       var AllowClose: Boolean);
     procedure HandleTerminalPageReorder(Sender: TObject; AFromIndex,
       AToIndex: Integer);
-    procedure HandleDiscardRecoveryClick(Sender: TObject);
-    procedure HandleDismissRecoveryClick(Sender: TObject);
+    procedure HandleWelcomeDiscardRecovery(Sender: TObject; AIndex: Integer);
+    procedure HandleWelcomeRecover(Sender: TObject; AIndex: Integer);
+    function RecoveryRowOfLink(ALinkIndex: Integer): Integer;
+    function RecoveryRowsPending: Integer;
     procedure HandleFindClick(Sender: TObject);
     procedure HandleFindNextClick(Sender: TObject);
-    procedure HandleRecoverClick(Sender: TObject);
     procedure RefreshRecentFiles;
     procedure RefreshRecovery;
     procedure HandleOpenClick(Sender: TObject);
     procedure HandleOutputActivate(Sender: TObject);
+    procedure HandleOutputChannelChange(Sender: TObject);
+    procedure HandleOutputShownChange(Sender: TObject);
+    procedure NoteWorkbenchOutput(const ALine: string);
+    procedure ShowLanguageReason(const AReason: string);
     procedure ActivateProblemsRow(ARow: Integer);
     procedure HandleProblemsNodeActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
@@ -632,11 +617,12 @@ type
     procedure HandleTasksHooksClick(Sender: TObject);
     procedure HandleTasksToolsClick(Sender: TObject);
     procedure HandleTasksGroupClick(Sender: TObject);
-    procedure HandleTasksRunToolClick(Sender: TObject);
+    procedure HandleTasksGroupsClick(Sender: TObject);
+    procedure HandleTasksReloadClick(Sender: TObject);
+    procedure HandleTasksRunTool(const AName: string);
     procedure HandleTasksStopClick(Sender: TObject);
-    procedure HandleDeployTargetClick(Sender: TObject);
-    procedure HandleExportPreviewClick(Sender: TObject);
-    procedure HandleExportCommitClick(Sender: TObject);
+    procedure HandleTaskSelect(Sender: TObject);
+    procedure PickTask(const AName: string);
     procedure RefreshTasks;
     procedure RefreshSourceControl;
     function CurrentSourceSnapshot: TTyRepositorySnapshot;
@@ -646,16 +632,17 @@ type
     procedure HandleSourceControlStage(Sender: TObject);
     procedure HandleSourceControlUnstage(Sender: TObject);
     procedure HandleSourceControlCommit(Sender: TObject);
+    procedure HandleSourceControlOpenMerge(Sender: TObject);
+    procedure HandleMergeAccept(Sender: TObject);
+    function TryAcceptMerge(ASession: TTyMergeSession): Boolean;
+    procedure OpenMergeTab(const ARelativePath: string);
+    function MergeSessionForTab(const ATab: TTyEditorTab): TTyMergeSession;
+    function MergeSessionIndexOf(ASession: TTyMergeSession): Integer;
+    procedure EndMergeTab(AIndex: Integer);
+    procedure CloseAcceptedMergeTab;
     procedure RefreshMerge;
-    function TemplateRevisionKey: string;
-    function HelpRevisionKey: string;
     function ExplorerRevisionKey: string;
-    function FpdocRevisionKey: string;
-    procedure RefreshTemplate;
-    procedure RefreshHelp;
     procedure RefreshExplorer;
-    procedure RefreshFpdoc;
-    procedure SyncMergeResult(ASession: TTyMergeSession);
     procedure UpdateSourceRefresh;
     function TasksRevisionKey: string;
     function SourceRevisionKey(ASnapshot: TTyRepositorySnapshot): string;
@@ -785,6 +772,11 @@ type
     procedure ToggleFindForTest;
     function VisibleEditorCountForTest: Integer;
     procedure SelectBottomPageForTest(const APageId: string);
+    procedure SelectTaskForTest(const AName: string);
+    function TaskMenuItemForTest(const AName: string): TMenuItem;
+    procedure RunToolForTest(const AName: string);
+    function TasksDetailsTextForTest: string;
+    function TaskRowsForTest: TStringArray;
     procedure WriteTerminalOutputForTest(const AData: RawByteString);
     function TerminalControlTextForTest: string;
     procedure FollowTerminalLink(const AUri: string);
@@ -805,6 +797,7 @@ type
     function StatusTextForTest: string;
     function StatusItemText(AItem: TTyStatusItem): string;
     procedure StageOutputLineForTest(const ALine: string);
+    function OutputTextForTest: string;
     procedure StageOutputLineWithProducerForTest(const ALine,
       AProducer: string);
     procedure StageOutputLineWithLifecycleForTest(const ALine,
@@ -863,6 +856,7 @@ type
     procedure SelectProblemsContextForTest(AIndex: Integer);
     procedure SelectProblemsProducerForTest(AIndex: Integer);
     procedure SelectProblemsLifecycleForTest(AIndex: Integer);
+    procedure PointTabMenuAtForTest(AIndex: Integer);
     function StageBuildOperationForTest(const AContext: string): string;
     function StageRunOperationForTest(const AContext: string): string;
     procedure NoteControllerTransition(APrevious, ACurrent: TAppOperationState;
@@ -984,6 +978,7 @@ type
     property DesignerLfmVersion: Int64 read FDesignerLfmVersion;
     property DesignerLastValidLfm: string read GetDesignerLastValidLfm;
     property Controller: TAppController read FController;
+    property OutputChannelCombo: TTyComboBox read FOutputChannelCombo;
     property Settings: TTyUserSettings read FSettings;
     property TerminalOpen: Boolean read GetTerminalOpen;
     property Workspace: TTyWorkspace read FWorkspace;
@@ -1049,6 +1044,8 @@ const
   CompletionCaretGap = 18;
   CompletionPageRows = 8;
 
+  RecoveryNotificationSource = 'recovery';
+
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
   StatusOperationsIndent = '     ';
@@ -1076,7 +1073,22 @@ resourcestring
   ProjectsBuildAllHint = 'Build All';
   ProjectsCollapseAllHint = 'Collapse All';
   FilesRefreshHint = 'Refresh Explorer';
-  ViewWelcomeCaption = 'Welcome';
+  HelpWelcomeCaption = 'Welcome';
+  RecoveryNotificationTitle = 'Unsaved work can be recovered';
+  RecoveryNotificationDetailFormat = '%d files from an earlier session';
+  RecoveryDiscardQuestionFormat =
+    'Discard the unsaved work for %s? The journal is its only copy, and ' +
+    'it cannot be recovered afterwards.';
+  TextTabNoBody = 'No body is registered for the text tab "%s".';
+  FlowTabNoBody = 'No body is registered for the flow tab "%s".';
+  FileNewItemCaption = 'New Item...';
+  FileExportLazarusCaption = 'Export as Lazarus Template...';
+  CommandTitleNewItem = 'New Item';
+  CommandTitleDeploy = 'Deploy';
+  RunDeployCaption = 'Deploy...';
+  FileSettingsCaption = 'Settings';
+  SettingsSaveFailed = 'The settings file could not be written: %s';
+  SettingsOpenFailed = 'The settings file could not be opened: %s';
   ModuleViewLfmCaption = 'LFM';
   TabMenuCloseOthersCaption = 'Close Others';
   TabMenuCloseRightCaption = 'Close to the Right';
@@ -1198,6 +1210,7 @@ type
       out AAllowed: Boolean): Boolean;
     function AskShutdownWithActiveOperations(
       const AOperations: string): Boolean;
+    function AskConfirmation(const AQuestion: string): Boolean;
     procedure ReportMessage(const AMessage: string);
   end;
 
@@ -1309,6 +1322,12 @@ begin
     [mbYes, mbNo], 0) = mrYes;
 end;
 
+function TWorkbenchDialogs.AskConfirmation(const AQuestion: string): Boolean;
+begin
+  Result := MessageDlg('TyFPCode', AQuestion, mtConfirmation,
+    [mbYes, mbNo], 0) = mrYes;
+end;
+
 function WorkerPath: string;
 begin
   Result := ExtractFilePath(ParamStr(0)) + 'tyfpcode-langworker.exe';
@@ -1360,6 +1379,8 @@ begin
     FNotificationsPopover.OnHide := nil;
     FNotificationsPopover.Hide;
   end;
+  FTabBodies.Free;
+  FTabBodies := nil;
   DropHighlighters;
   if Assigned(FSession) and Assigned(FController) then
   begin
@@ -1370,9 +1391,12 @@ begin
     for Index := 0 to FController.Documents.Count - 1 do
       if FController.Documents[Index].Modified then
         FJournal.Discard(FController.Documents[Index]);
+  if Assigned(FMergeFrame) then
+    FMergeFrame.Unbind;
   FController.Free;
   FController := nil;
   FOutputView := nil;
+  FOutputChannels := nil;
   FProblems.Free;
   FProblems := nil;
   FMultilineAccumulator.Free;
@@ -1385,8 +1409,6 @@ begin
   FStartCenterModel := nil;
   FStartCenterView.Free;
   FStartCenterView := nil;
-  FRecoveryView.Free;
-  FRecoveryView := nil;
   FProjectView := nil;
   FSearchView := nil;
   FCompletionView.Free;
@@ -1394,25 +1416,15 @@ begin
   FCompletionSurfaceRef := nil;
   FCompletionSurface := nil;
   FOutlineView := nil;
-  FTemplateView.Free;
-  FTemplateView := nil;
   FSnippetKeys.Free;
   FSnippetKeys := nil;
   FSnippetCatalog.Free;
   FSnippetCatalog := nil;
-  FHelpView.Free;
-  FHelpView := nil;
-  FExplorerView.Free;
   FExplorerView := nil;
-  FFpdocView.Free;
-  FFpdocView := nil;
-  FTasksView.Free;
   FTasksView := nil;
   FSourceControlView := nil;
   FSourceRefresh.Free;
   FSourceRefresh := nil;
-  FMergeView.Free;
-  FMergeView := nil;
   FreeDesigner;
   FDebugView.Free;
   FDebugView := nil;
@@ -1496,8 +1508,12 @@ begin
   FMainMenu.Name := 'MainMenu';
   FileTop := TMenuItem.Create(FMainMenu);
   FileTop.Caption := '&File';
+  FileTop.Add(NewMenuLeaf(FileNewItemCaption, @HandleNewItemClick));
   FileTop.Add(NewMenuLeaf('Open', @HandleOpenClick));
   FileTop.Add(NewMenuLeaf('Save', @HandleSaveClick));
+  FileTop.Add(NewMenuLeaf(FileExportLazarusCaption,
+    @HandleExportFlowClick));
+  FileTop.Add(NewMenuLeaf(FileSettingsCaption, @HandleSettingsClick));
   FMainMenu.Items.Add(FileTop);
   EditTop := TMenuItem.Create(FMainMenu);
   EditTop.Caption := '&Edit';
@@ -1515,10 +1531,10 @@ begin
   RunTop.Caption := '&Run';
   RunTop.Add(NewMenuLeaf('Run', @HandleRunClick));
   RunTop.Add(NewMenuLeaf('Stop', @HandleStopClick));
+  RunTop.Add(NewMenuLeaf(RunDeployCaption, @HandleDeployFlowClick));
   FMainMenu.Items.Add(RunTop);
   ViewTop := TMenuItem.Create(FMainMenu);
   ViewTop.Caption := '&View';
-  ViewTop.Add(NewMenuLeaf(ViewWelcomeCaption, @HandleStartCenterClick));
   ViewTop.Add(NewMenuLeaf('Bind Toolchain', @HandleBindToolchainClick));
   ViewTop.Add(NewMenuLeaf('Move Left', @HandleMoveWindowLeftClick));
   ViewTop.Add(NewMenuLeaf('Move Right', @HandleMoveWindowRightClick));
@@ -1535,6 +1551,7 @@ begin
   ThemeTop.Add(FThemeLightItem);
   ViewTop.Add(ThemeTop);
   ViewTop.Add(NewMenuLeaf('Command Center', @CommandCenterButtonClick));
+  ViewTop.Add(NewMenuLeaf(ApiExplorerTabTitle, @HandleApiExplorerClick));
   ShowActiveThemeInMenu;
   FMainMenu.Items.Add(ViewTop);
   TerminalTop := TMenuItem.Create(FMainMenu);
@@ -1543,6 +1560,7 @@ begin
   FMainMenu.Items.Add(TerminalTop);
   HelpTop := TMenuItem.Create(FMainMenu);
   HelpTop.Caption := '&Help';
+  HelpTop.Add(NewMenuLeaf(HelpWelcomeCaption, @HandleStartCenterClick));
   FMainMenu.Items.Add(HelpTop);
   ToggleSideBarButton.IconFont := TyLucideFont;
   TogglePanelButton.IconFont := TyLucideFont;
@@ -1730,24 +1748,6 @@ begin
   if Assigned(FBottomBar) and Assigned(FTasksWin) then
     if (FLayout.ActivePage = LayoutPageTasks) and not BottomHidden then
       FBottomBar.ActiveWindow := FTasksWin;
-  if Assigned(FBottomBar) and Assigned(FMergeWin) then
-    if (FLayout.ActivePage = LayoutPageMerge) and not BottomHidden then
-      FBottomBar.ActiveWindow := FMergeWin;
-  if Assigned(FBottomBar) and Assigned(FDeployWin) then
-    if (FLayout.ActivePage = LayoutPageDeploy) and not BottomHidden then
-      FBottomBar.ActiveWindow := FDeployWin;
-  if Assigned(FBottomBar) and Assigned(FHelpWin) then
-    if (FLayout.ActivePage = LayoutPageHelp) and not BottomHidden then
-      FBottomBar.ActiveWindow := FHelpWin;
-  if Assigned(FBottomBar) and Assigned(FExplorerWin) then
-    if (FLayout.ActivePage = LayoutPageExplorer) and not BottomHidden then
-      FBottomBar.ActiveWindow := FExplorerWin;
-  if Assigned(FBottomBar) and Assigned(FFpdocWin) then
-    if (FLayout.ActivePage = LayoutPageFpdoc) and not BottomHidden then
-      FBottomBar.ActiveWindow := FFpdocWin;
-  if Assigned(FBottomBar) and Assigned(FTemplateWin) then
-    if (FLayout.ActivePage = LayoutPageTemplate) and not BottomHidden then
-      FBottomBar.ActiveWindow := FTemplateWin;
   finally
     FBottomBarBusy := False;
   end;
@@ -1762,18 +1762,6 @@ begin
     Exit(FTerminalWin);
   if APageId = LayoutPageTasks then
     Exit(FTasksWin);
-  if APageId = LayoutPageMerge then
-    Exit(FMergeWin);
-  if APageId = LayoutPageDeploy then
-    Exit(FDeployWin);
-  if APageId = LayoutPageTemplate then
-    Exit(FTemplateWin);
-  if APageId = LayoutPageHelp then
-    Exit(FHelpWin);
-  if APageId = LayoutPageExplorer then
-    Exit(FExplorerWin);
-  if APageId = LayoutPageFpdoc then
-    Exit(FFpdocWin);
   Result := FOutputWin;
 end;
 
@@ -1802,18 +1790,6 @@ begin
     Exit(LayoutPageTerminal);
   if AWindow = FTasksWin then
     Exit(LayoutPageTasks);
-  if AWindow = FMergeWin then
-    Exit(LayoutPageMerge);
-  if AWindow = FDeployWin then
-    Exit(LayoutPageDeploy);
-  if AWindow = FTemplateWin then
-    Exit(LayoutPageTemplate);
-  if AWindow = FHelpWin then
-    Exit(LayoutPageHelp);
-  if AWindow = FExplorerWin then
-    Exit(LayoutPageExplorer);
-  if AWindow = FFpdocWin then
-    Exit(LayoutPageFpdoc);
   Result := LayoutPageOutput;
 end;
 
@@ -1867,6 +1843,7 @@ var
   ProjectsBuildAllButton: TTySpeedButton;
   ProjectsCollapseButton: TTySpeedButton;
   EditorView: TTyEditorView;
+  OutputChannel: TTyOutputChannel;
   TerminalIndex: Integer;
   TerminalProfile: TTyShellProfile;
   TerminalProfiles: TTyShellProfileArray;
@@ -1929,118 +1906,10 @@ begin
   FOutputSplitter.MinSize := 120;
 
 
-  FTasksHeader := TTyPanel.Create(Self);
-  FTasksHeader.Parent := Surface;
-  FTasksHeader.Align := alTop;
-  FTasksHeader.Height := 28;
-  FTasksHeader.Caption := '';
-  FTasksHeader.Alignment := taLeftJustify;
-
-  FTasksNameEdit := TTyEdit.Create(Self);
-  FTasksNameEdit.Name := 'TasksNameEdit';
-  FTasksNameEdit.Text := '';
-  FTasksNameEdit.Parent := Surface;
-  FTasksNameEdit.Align := alBottom;
-  FTasksNameEdit.Height := 24;
-
-  FTasksRunButton := TTyButton.Create(Self);
-  FTasksRunButton.Name := 'TasksRunButton';
-  FTasksRunButton.Caption := 'Run Task';
-  FTasksRunButton.Parent := FTasksHeader;
-  FTasksRunButton.Align := alRight;
-  FTasksRunButton.Width := 84;
-
-  FTasksRerunButton := TTyButton.Create(Self);
-  FTasksRerunButton.Name := 'TasksRerunButton';
-  FTasksRerunButton.Caption := 'Rerun Task';
-  FTasksRerunButton.Parent := FTasksHeader;
-  FTasksRerunButton.Align := alRight;
-  FTasksRerunButton.Width := 84;
-
-  FTasksStopButton := TTyButton.Create(Self);
-  FTasksStopButton.Name := 'TasksStopButton';
-  FTasksStopButton.Caption := 'Stop Task';
-  FTasksStopButton.Parent := FTasksHeader;
-  FTasksStopButton.Align := alRight;
-  FTasksStopButton.Width := 84;
-
-  FTasksHistoryButton := TTyButton.Create(Self);
-  FTasksHistoryButton.Name := 'TasksHistoryButton';
-  FTasksHistoryButton.Caption := 'History';
-  FTasksHistoryButton.Parent := FTasksHeader;
-  FTasksHistoryButton.Align := alRight;
-  FTasksHistoryButton.Width := 84;
-
-  FTasksOutputButton := TTyButton.Create(Self);
-  FTasksOutputButton.Name := 'TasksOutputButton';
-  FTasksOutputButton.Caption := 'Output';
-  FTasksOutputButton.Parent := FTasksHeader;
-  FTasksOutputButton.Align := alRight;
-  FTasksOutputButton.Width := 84;
-
-  FTasksNavigateButton := TTyButton.Create(Self);
-  FTasksNavigateButton.Name := 'TasksNavigateButton';
-  FTasksNavigateButton.Caption := 'Navigate';
-  FTasksNavigateButton.Parent := FTasksHeader;
-  FTasksNavigateButton.Align := alRight;
-  FTasksNavigateButton.Width := 84;
-
-  FTasksConfigureButton := TTyButton.Create(Self);
-  FTasksConfigureButton.Name := 'TasksConfigureButton';
-  FTasksConfigureButton.Caption := 'Configure';
-  FTasksConfigureButton.Parent := FTasksHeader;
-  FTasksConfigureButton.Align := alRight;
-  FTasksConfigureButton.Width := 84;
-
-  FTasksTrustButton := TTyButton.Create(Self);
-  FTasksTrustButton.Name := 'TasksTrustButton';
-  FTasksTrustButton.Caption := 'Trust';
-  FTasksTrustButton.Parent := FTasksHeader;
-  FTasksTrustButton.Align := alRight;
-  FTasksTrustButton.Width := 84;
-
-  FTasksPreviewButton := TTyButton.Create(Self);
-  FTasksPreviewButton.Name := 'TasksPreviewButton';
-  FTasksPreviewButton.Caption := 'Preview';
-  FTasksPreviewButton.Parent := FTasksHeader;
-  FTasksPreviewButton.Align := alRight;
-  FTasksPreviewButton.Width := 84;
-
-  FTasksHooksButton := TTyButton.Create(Self);
-  FTasksHooksButton.Name := 'TasksHooksButton';
-  FTasksHooksButton.Caption := 'Hooks';
-  FTasksHooksButton.Parent := FTasksHeader;
-  FTasksHooksButton.Align := alRight;
-  FTasksHooksButton.Width := 84;
-
-  FTasksToolsButton := TTyButton.Create(Self);
-  FTasksToolsButton.Name := 'TasksToolsButton';
-  FTasksToolsButton.Caption := 'Tools';
-  FTasksToolsButton.Parent := FTasksHeader;
-  FTasksToolsButton.Align := alRight;
-  FTasksToolsButton.Width := 84;
-  FTasksGroupButton := TTyButton.Create(Self);
-  FTasksGroupButton.Name := 'TasksGroupButton';
-  FTasksGroupButton.Caption := 'Group';
-  FTasksGroupButton.Parent := FTasksHeader;
-  FTasksGroupButton.Align := alRight;
-  FTasksGroupButton.Width := 84;
-  FTasksRunToolButton := TTyButton.Create(Self);
-  FTasksRunToolButton.Name := 'TasksRunToolButton';
-  FTasksRunToolButton.Caption := 'Run Tool';
-  FTasksRunToolButton.Parent := FTasksHeader;
-  FTasksRunToolButton.Align := alRight;
-  FTasksRunToolButton.Width := 84;
-
-  FTasksMemo := TTyMemo.Create(Self);
-  FTasksMemo.Name := 'TasksMemo';
-  FTasksMemo.Parent := Surface;
-  FTasksMemo.Align := alClient;
-  FTasksMemo.Font.Name := 'Consolas';
-  FTasksMemo.Font.Size := 10;
-  FTasksMemo.ReadOnly := True;
-  FTasksMemo.WordWrap := False;
-  FTasksMemo.ScrollBars := ssAutoBoth;
+  FTasksFrame := TTyTasksFrame.Create(Self);
+  FTasksFrame.Name := 'TasksFrame';
+  FTasksFrame.Parent := Surface;
+  FTasksFrame.Align := alClient;
 
 
   FSourceControlFrame := TTySourceControlFrame.Create(Self);
@@ -2051,104 +1920,7 @@ begin
   FSourceControlFrame.StageItem.OnClick := @HandleSourceControlStage;
   FSourceControlFrame.UnstageItem.OnClick := @HandleSourceControlUnstage;
   FSourceControlFrame.CommitButton.OnClick := @HandleSourceControlCommit;
-
-
-  FMergeResultMemo := TTyMemo.Create(Self);
-  FMergeResultMemo.Name := 'MergeResultMemo';
-  FMergeResultMemo.Parent := Surface;
-  FMergeResultMemo.Align := alBottom;
-  FMergeResultMemo.Height := 40;
-  FMergeResultMemo.Font.Name := 'Consolas';
-  FMergeResultMemo.Font.Size := 10;
-  FMergeResultMemo.ReadOnly := False;
-  FMergeResultMemo.WordWrap := False;
-  FMergeResultMemo.ScrollBars := ssAutoBoth;
-
-  FMergeMemo := TTyMemo.Create(Self);
-  FMergeMemo.Name := 'MergeMemo';
-  FMergeMemo.Parent := Surface;
-  FMergeMemo.Align := alClient;
-  FMergeMemo.Font.Name := 'Consolas';
-  FMergeMemo.Font.Size := 10;
-  FMergeMemo.ReadOnly := True;
-  FMergeMemo.WordWrap := False;
-  FMergeMemo.ScrollBars := ssAutoBoth;
-
-  FDeployTargetEdit := TTyEdit.Create(Self);
-  FDeployTargetEdit.Name := 'DeployTargetEdit';
-  FDeployTargetEdit.Text := '';
-  FDeployTargetEdit.Parent := Surface;
-  FDeployTargetEdit.SetBounds(8, 6, 200, 24);
-
-  FDeployTargetButton := TTyButton.Create(Self);
-  FDeployTargetButton.Name := 'DeployTargetButton';
-  FDeployTargetButton.Caption := 'Set Target';
-  FDeployTargetButton.Parent := Surface;
-  FDeployTargetButton.SetBounds(216, 5, 96, 26);
-
-  FTemplateHeader := TTyPanel.Create(Self);
-  FTemplateHeader.Parent := Surface;
-  FTemplateHeader.Align := alTop;
-  FTemplateHeader.Height := 28;
-  FTemplateHeader.Caption := '';
-  FTemplateHeader.Alignment := taLeftJustify;
-
-  FExportPreviewButton := TTyButton.Create(Self);
-  FExportPreviewButton.Name := 'ExportPreviewButton';
-  FExportPreviewButton.Caption := 'Preview';
-  FExportPreviewButton.Parent := FTemplateHeader;
-  FExportPreviewButton.Align := alRight;
-  FExportPreviewButton.Width := 84;
-
-  FExportCommitButton := TTyButton.Create(Self);
-  FExportCommitButton.Name := 'ExportCommitButton';
-  FExportCommitButton.Caption := 'Commit';
-  FExportCommitButton.Parent := FTemplateHeader;
-  FExportCommitButton.Align := alRight;
-  FExportCommitButton.Width := 84;
-
-  FTemplateMemo := TTyMemo.Create(Self);
-  FTemplateMemo.Name := 'TemplateMemo';
-  FTemplateMemo.Parent := Surface;
-  FTemplateMemo.Align := alClient;
-  FTemplateMemo.Font.Name := 'Consolas';
-  FTemplateMemo.Font.Size := 10;
-  FTemplateMemo.ReadOnly := True;
-  FTemplateMemo.WordWrap := False;
-  FTemplateMemo.ScrollBars := ssAutoBoth;
-
-
-  FHelpMemo := TTyMemo.Create(Self);
-  FHelpMemo.Name := 'HelpMemo';
-  FHelpMemo.Parent := Surface;
-  FHelpMemo.Align := alClient;
-  FHelpMemo.Font.Name := 'Consolas';
-  FHelpMemo.Font.Size := 10;
-  FHelpMemo.ReadOnly := True;
-  FHelpMemo.WordWrap := False;
-  FHelpMemo.ScrollBars := ssAutoBoth;
-
-
-  FExplorerMemo := TTyMemo.Create(Self);
-  FExplorerMemo.Name := 'ExplorerMemo';
-  FExplorerMemo.Parent := Surface;
-  FExplorerMemo.Align := alClient;
-  FExplorerMemo.Font.Name := 'Consolas';
-  FExplorerMemo.Font.Size := 10;
-  FExplorerMemo.ReadOnly := True;
-  FExplorerMemo.WordWrap := False;
-  FExplorerMemo.ScrollBars := ssAutoBoth;
-
-
-  FFpdocMemo := TTyMemo.Create(Self);
-  FFpdocMemo.Name := 'FpdocMemo';
-  FFpdocMemo.Parent := Surface;
-  FFpdocMemo.Align := alClient;
-  FFpdocMemo.Font.Name := 'Consolas';
-  FFpdocMemo.Font.Size := 10;
-  FFpdocMemo.ReadOnly := True;
-  FFpdocMemo.WordWrap := False;
-  FFpdocMemo.ScrollBars := ssAutoBoth;
+  FSourceControlFrame.OpenMergeItem.OnClick := @HandleSourceControlOpenMerge;
 
 
   FProjectsFrame := TTyProjectsFrame.Create(Self);
@@ -2388,6 +2160,35 @@ begin
   FWelcomeFrame.OnOpenFile := @HandleOpenClick;
   FWelcomeFrame.OnNewFromTemplate := @HandleWelcomeTemplateClick;
   FWelcomeFrame.OnOpenRecent := @HandleWelcomeOpenRecent;
+  FWelcomeFrame.OnRecover := @HandleWelcomeRecover;
+  FWelcomeFrame.OnDiscardRecovery := @HandleWelcomeDiscardRecovery;
+  FExplorerFrame := TTyApiExplorerFrame.Create(Self);
+  FExplorerFrame.Name := 'ApiExplorerFrame';
+  FExplorerFrame.Parent := FCodeHost;
+  FExplorerFrame.Align := alClient;
+  FExplorerFrame.Visible := False;
+  FMergeFrame := TTyMergeFrame.Create(Self);
+  FMergeFrame.Name := 'MergeFrame';
+  FMergeFrame.Parent := FCodeHost;
+  FMergeFrame.Align := alClient;
+  FMergeFrame.Visible := False;
+  FMergeFrame.OnAccept := @HandleMergeAccept;
+  FNewItemFrame := TTyNewItemFlowFrame.Create(Self);
+  FNewItemFrame.Name := 'NewItemFlowFrame';
+  FNewItemFrame.Parent := FCodeHost;
+  FNewItemFrame.Align := alClient;
+  FNewItemFrame.Visible := False;
+  FExportFrame := TTyExportFlowFrame.Create(Self);
+  FExportFrame.Name := 'ExportFlowFrame';
+  FExportFrame.Parent := FCodeHost;
+  FExportFrame.Align := alClient;
+  FExportFrame.Visible := False;
+  FDeployFrame := TTyDeployFlowFrame.Create(Self);
+  FDeployFrame.Name := 'DeployFlowFrame';
+  FDeployFrame.Parent := FCodeHost;
+  FDeployFrame.Align := alClient;
+  FDeployFrame.Visible := False;
+  BuildTabBodies;
 
   FFindBar := TTyPanel.Create(Self);
   FFindBar.Name := 'FindBar';
@@ -2410,48 +2211,6 @@ begin
   FFindNextButton.Parent := FFindBar;
   FFindNextButton.SetBounds(276, 3, 84, 26);
 
-  FRecoveryHost := TTyPanel.Create(Self);
-  FRecoveryHost.Name := 'RecoveryHost';
-  FRecoveryHost.Caption := '';
-  FRecoveryHost.Parent := FCodeHost;
-  FRecoveryHost.Align := alClient;
-  FRecoveryHost.Visible := False;
-
-  FRecoveryActions := TTyPanel.Create(Self);
-  FRecoveryActions.Name := 'RecoveryActions';
-  FRecoveryActions.Caption := '';
-  FRecoveryActions.Parent := FRecoveryHost;
-  FRecoveryActions.Height := 36;
-  FRecoveryActions.Align := alTop;
-
-  FRecoverButton := TTyButton.Create(Self);
-  FRecoverButton.Name := 'RecoverButton';
-  FRecoverButton.Caption := 'Recover';
-  FRecoverButton.Parent := FRecoveryActions;
-  FRecoverButton.SetBounds(8, 5, 96, 26);
-
-  FDiscardRecoveryButton := TTyButton.Create(Self);
-  FDiscardRecoveryButton.Name := 'DiscardRecoveryButton';
-  FDiscardRecoveryButton.Caption := 'Discard';
-  FDiscardRecoveryButton.Parent := FRecoveryActions;
-  FDiscardRecoveryButton.SetBounds(112, 5, 96, 26);
-
-  FDismissRecoveryButton := TTyButton.Create(Self);
-  FDismissRecoveryButton.Name := 'DismissRecoveryButton';
-  FDismissRecoveryButton.Caption := 'Not Now';
-  FDismissRecoveryButton.Parent := FRecoveryActions;
-  FDismissRecoveryButton.SetBounds(216, 5, 96, 26);
-
-  FRecoveryMemo := TTyMemo.Create(Self);
-  FRecoveryMemo.Name := 'RecoveryMemo';
-  FRecoveryMemo.Parent := FRecoveryHost;
-  FRecoveryMemo.Align := alClient;
-  FRecoveryMemo.Font.Name := 'Consolas';
-  FRecoveryMemo.Font.Size := 10;
-  FRecoveryMemo.ReadOnly := True;
-  FRecoveryMemo.WordWrap := False;
-  FRecoveryMemo.ScrollBars := ssAutoBoth;
-
   FRegistry := TTyToolchainRegistry.Create;
   FSettings := TTyUserSettings.Create(TyFPCodeUserDataDirectory);
   FSettings.Load;
@@ -2466,10 +2225,11 @@ begin
   FWorkspace := TTyWorkspace.Create;
   FFinder := TTyFinder.Create;
   FRecoveryModel := TTyRecoveryModel.Create;
-  FRecoveryView := TTyRecoveryView.Create(FRecoveryMemo);
 
   EditorView := MakeEditorView(FCodeEditor);
-  FOutputView := MakeOutputView(FOutputMemo);
+  FOutputChannels := TTyOutputChannels.Create(
+    MakeOutputSurface(FOutputMemo));
+  FOutputView := FOutputChannels.View(tocBuild);
   FProblems := TTyProblemsProjection.Create;
   FQuickFixes := TTyProblemQuickFixRegistry.Create;
   FProblemsFilter := [cdsHint, cdsNote, cdsWarning, cdsError, cdsFatal];
@@ -2482,7 +2242,7 @@ begin
   FProblemsBuiltRows := 0;
   FToolchains := TFpcToolchainSource.Create(FRegistry, FSettings);
   FDialogs := TWorkbenchDialogs.Create(Self);
-  FController := TAppController.Create(EditorView, FOutputView,
+  FController := TAppController.Create(EditorView, FOutputChannels,
     FDialogs, FToolchains,
     TProcessSessionFactory.Create, ShortProductVersion, '', WorkerPath);
 
@@ -2590,30 +2350,14 @@ begin
     TerminalDefaultCols, TerminalDefaultRows, 0, TerminalProvider);
   FTerminalWasOpen := False;
   FTerminalTranscript := '';
-  FTasksView := TTyTasksView.Create(FTasksMemo);
-  FTasksView.Render([]);
-  FTasksKey := TasksRevisionKey;
+  FTasksView := FTasksFrame.View;
+  FTasksKey := '';
+  RefreshTasks;
   FSourceControlView := FSourceControlFrame.View;
   FSourceControlView.Render(nil);
   FSourceKey := SourceRevisionKey(nil);
-  FTemplateView := TTyTemplateView.Create(FTemplateMemo);
-  FTemplateView.RenderEmpty;
-  FTemplateKey := TemplateRevisionKey;
-  FHelpView := TTyHelpView.Create(FHelpMemo);
-  FHelpView.RenderEmpty;
-  FHelpKey := HelpRevisionKey;
-  FExplorerView := TTyApiExplorerView.Create(FExplorerMemo);
-  FExplorerView.RenderEmpty;
+  FExplorerView := FExplorerFrame.View;
   FExplorerKey := ExplorerRevisionKey;
-  FFpdocView := TTyFpdocView.Create(FFpdocMemo);
-  FFpdocView.RenderEmpty;
-  FFpdocKey := FpdocRevisionKey;
-  FMergeView := TTyMergeView.Create(FMergeMemo);
-  FMergeView.Render(nil);
-  FMergeSessionRendered := nil;
-  FMergeRenderedText := '';
-  FMergeRenderedCount := 0;
-  FMergeResultText := FMergeResultMemo.Lines.Text;
   FSplitKey := SplitRevisionKey;
   FSplitViewsLive := False;
   FSecondCaption := '';
@@ -2631,31 +2375,31 @@ begin
   RefreshStartCenter;
   RefreshRecentFiles;
 
-  FTasksRunButton.OnClick := @HandleTasksRunClick;
-  FTasksRerunButton.OnClick := @HandleTasksRerunClick;
-  FTasksOutputButton.OnClick := @HandleTasksOutputClick;
-  FTasksNavigateButton.OnClick := @HandleTasksNavigateClick;
-  FTasksConfigureButton.OnClick := @HandleTasksConfigureClick;
-  FTasksTrustButton.OnClick := @HandleTasksTrustClick;
-  FTasksPreviewButton.OnClick := @HandleTasksPreviewClick;
-  FTasksHistoryButton.OnClick := @HandleTasksHistoryClick;
-  FTasksHooksButton.OnClick := @HandleTasksHooksClick;
-  FTasksToolsButton.OnClick := @HandleTasksToolsClick;
-  FTasksGroupButton.OnClick := @HandleTasksGroupClick;
-  FTasksRunToolButton.OnClick := @HandleTasksRunToolClick;  FTasksStopButton.OnClick := @HandleTasksStopClick;
-  FDeployTargetButton.OnClick := @HandleDeployTargetClick;
-  FExportPreviewButton.OnClick := @HandleExportPreviewClick;
-  FExportCommitButton.OnClick := @HandleExportCommitClick;
+  FTasksFrame.RunButton.OnClick := @HandleTasksRunClick;
+  FTasksFrame.StopButton.OnClick := @HandleTasksStopClick;
+  FTasksFrame.RunItem.OnClick := @HandleTasksRunClick;
+  FTasksFrame.RerunItem.OnClick := @HandleTasksRerunClick;
+  FTasksFrame.StopItem.OnClick := @HandleTasksStopClick;
+  FTasksFrame.TrustItem.OnClick := @HandleTasksTrustClick;
+  FTasksFrame.PreviewItem.OnClick := @HandleTasksPreviewClick;
+  FTasksFrame.DefinitionItem.OnClick := @HandleTasksConfigureClick;
+  FTasksFrame.HistoryItem.OnClick := @HandleTasksHistoryClick;
+  FTasksFrame.OutputItem.OnClick := @HandleTasksOutputClick;
+  FTasksFrame.NavigateItem.OnClick := @HandleTasksNavigateClick;
+  FTasksFrame.GroupItem.OnClick := @HandleTasksGroupClick;
+  FTasksFrame.HooksItem.OnClick := @HandleTasksHooksClick;
+  FTasksFrame.ToolsItem.OnClick := @HandleTasksToolsClick;
+  FTasksFrame.GroupsItem.OnClick := @HandleTasksGroupsClick;
+  FTasksFrame.ReloadItem.OnClick := @HandleTasksReloadClick;
+  FTasksFrame.OnRunTool := @HandleTasksRunTool;
+  FTasksFrame.OnTaskSelect := @HandleTaskSelect;
   FFindNextButton.OnClick := @HandleFindNextClick;
   FSearchFrame.OnSearch := @HandleSearchClick;
-  FRecoverButton.OnClick := @HandleRecoverClick;
   FDesignRestartButton.OnClick := @HandleDesignRestartClick;
   FDesignPreviousButton.OnClick := @HandleDesignPreviousClick;
   FDesignSafeButton.OnClick := @HandleDesignSafeClick;
   FDesignEventButton.OnClick := @HandleDesignEventClick;
   FDesignRenameButton.OnClick := @HandleDesignRenameClick;
-  FDiscardRecoveryButton.OnClick := @HandleDiscardRecoveryClick;
-  FDismissRecoveryButton.OnClick := @HandleDismissRecoveryClick;
   RefreshRecentFiles;
   RefreshRecovery;
 
@@ -2681,13 +2425,7 @@ begin
     FToolImages.Names.Add('triangle-alert');
     FToolImages.Names.Add('square-terminal');
     FToolImages.Names.Add('list-checks');
-    FToolImages.Names.Add('layout-template');
     FToolImages.Names.Add('git-branch');
-    FToolImages.Names.Add('git-merge');
-    FToolImages.Names.Add('cloud-upload');
-    FToolImages.Names.Add('circle-help');
-    FToolImages.Names.Add('compass');
-    FToolImages.Names.Add('book-open');
   finally
     FToolImages.Names.EndUpdate;
   end;
@@ -2887,60 +2625,6 @@ begin
   Placeholder.Caption := '';
   Placeholder.Parent := FTasksWin;
   Placeholder.Align := alClient;
-  FTemplateWin := TTyToolWindow.Create(Self);
-  FTemplateWin.Name := 'TemplateWin';
-  FTemplateWin.Caption := 'Templates';
-  FTemplateWin.ImageName := 'layout-template';
-  FTemplateWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FTemplateWin;
-  Placeholder.Align := alClient;
-  FMergeWin := TTyToolWindow.Create(Self);
-  FMergeWin.Name := 'MergeWin';
-  FMergeWin.Caption := 'Merge';
-  FMergeWin.ImageName := 'git-merge';
-  FMergeWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FMergeWin;
-  Placeholder.Align := alClient;
-  FDeployWin := TTyToolWindow.Create(Self);
-  FDeployWin.Name := 'DeployWin';
-  FDeployWin.Caption := 'Deploy';
-  FDeployWin.ImageName := 'cloud-upload';
-  FDeployWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FDeployWin;
-  Placeholder.Align := alClient;
-  FHelpWin := TTyToolWindow.Create(Self);
-  FHelpWin.Name := 'HelpWin';
-  FHelpWin.Caption := 'Help';
-  FHelpWin.ImageName := 'circle-help';
-  FHelpWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FHelpWin;
-  Placeholder.Align := alClient;
-  FExplorerWin := TTyToolWindow.Create(Self);
-  FExplorerWin.Name := 'ExplorerWin';
-  FExplorerWin.Caption := 'API Explorer';
-  FExplorerWin.ImageName := 'compass';
-  FExplorerWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FExplorerWin;
-  Placeholder.Align := alClient;
-  FFpdocWin := TTyToolWindow.Create(Self);
-  FFpdocWin.Name := 'FpdocWin';
-  FFpdocWin.Caption := 'FPDoc';
-  FFpdocWin.ImageName := 'book-open';
-  FFpdocWin.Parent := FBottomBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FFpdocWin;
-  Placeholder.Align := alClient;
   FTerminalControl := tyControls.Terminal.TTyTerminalView.Create(Self);
   FTerminalControl.Name := 'TerminalControl';
   FTerminalControl.Parent := FTerminalWin;
@@ -3014,6 +2698,15 @@ begin
   FOutputMemo.Parent := FOutputWin;
   FOutputMemo.Align := alClient;
   FOutputMemo.BringToFront;
+  FOutputChannelCombo := TTyComboBox.Create(Self);
+  FOutputChannelCombo.Name := 'OutputChannelCombo';
+  FOutputChannelCombo.Parent := FOutputWin.EnsureActions;
+  FOutputChannelCombo.Width := Scale96ToForm(130);
+  for OutputChannel := Low(TTyOutputChannel) to High(TTyOutputChannel) do
+    FOutputChannelCombo.Items.Add(OutputChannelCaption(OutputChannel));
+  FOutputChannelCombo.ItemIndex := Ord(FOutputChannels.Shown);
+  FOutputChannelCombo.OnChange := @HandleOutputChannelChange;
+  FOutputChannels.OnShownChange := @HandleOutputShownChange;
   while FProblemsWin.ControlCount > 0 do
     FProblemsWin.Controls[0].Free;
   FProblemsFrame.Parent := FProblemsWin;
@@ -3024,46 +2717,12 @@ begin
   FProblemsFrame.FilterBar.Height := 22;
   while FTasksWin.ControlCount > 0 do
     FTasksWin.Controls[0].Free;
-  FTasksHeader.Parent := FTasksWin;
-  FTasksHeader.Align := alTop;
-  FTasksNameEdit.Parent := FTasksWin;
-  FTasksNameEdit.Align := alBottom;
-  FTasksMemo.Parent := FTasksWin;
-  FTasksMemo.Align := alClient;
-  FTasksMemo.BringToFront;
-  while FTemplateWin.ControlCount > 0 do
-    FTemplateWin.Controls[0].Free;
-  FTemplateHeader.Parent := FTemplateWin;
-  FTemplateHeader.Align := alTop;
-  FTemplateMemo.Parent := FTemplateWin;
-  FTemplateMemo.Align := alClient;
-  FTemplateMemo.BringToFront;
-  while FMergeWin.ControlCount > 0 do
-    FMergeWin.Controls[0].Free;
-  FMergeMemo.Parent := FMergeWin;
-  FMergeMemo.Align := alClient;
-  FMergeMemo.BringToFront;
-  FMergeResultMemo.Parent := FMergeWin;
-  FMergeResultMemo.Align := alBottom;
-  while FDeployWin.ControlCount > 0 do
-    FDeployWin.Controls[0].Free;
-  FDeployTargetEdit.Parent := FDeployWin;
-  FDeployTargetButton.Parent := FDeployWin;
-  while FHelpWin.ControlCount > 0 do
-    FHelpWin.Controls[0].Free;
-  FHelpMemo.Parent := FHelpWin;
-  FHelpMemo.Align := alClient;
-  FHelpMemo.BringToFront;
-  while FExplorerWin.ControlCount > 0 do
-    FExplorerWin.Controls[0].Free;
-  FExplorerMemo.Parent := FExplorerWin;
-  FExplorerMemo.Align := alClient;
-  FExplorerMemo.BringToFront;
-  while FFpdocWin.ControlCount > 0 do
-    FFpdocWin.Controls[0].Free;
-  FFpdocMemo.Parent := FFpdocWin;
-  FFpdocMemo.Align := alClient;
-  FFpdocMemo.BringToFront;
+  FTasksFrame.Parent := FTasksWin;
+  FTasksFrame.Align := alClient;
+  FTasksFrame.ActionsBar.Parent := FTasksWin.EnsureActions;
+  FTasksFrame.ActionsBar.Align := alNone;
+  FTasksFrame.ActionsBar.Width := Scale96ToForm(130);
+  FTasksFrame.ActionsBar.Height := Scale96ToForm(22);
   ApplyLayout;
   if Assigned(FToolMgr) then
     FToolMgr.CaptureDefaultLayout;
@@ -3088,6 +2747,7 @@ begin
   finally
     Coordinator.Free;
   end;
+  FMergeFrame.Refresh;
   CanClose := FController.ConfirmClose;
 end;
 
@@ -3261,6 +2921,10 @@ begin
     CommandTitleOperations, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.notifications',
     CommandTitleNotifications, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.newitem',
+    CommandTitleNewItem, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.deploy',
+    CommandTitleDeploy, 'Workbench');
 end;
 
 procedure TMainForm.SyncCenterEnablement;
@@ -3321,6 +2985,8 @@ begin
   FCenterRegistry.SetEnabled('workbench.toolchain', True, '');
   FCenterRegistry.SetEnabled('workbench.operations', True, '');
   FCenterRegistry.SetEnabled('workbench.notifications', True, '');
+  FCenterRegistry.SetEnabled('workbench.newitem', True, '');
+  FCenterRegistry.SetEnabled('workbench.deploy', True, '');
 end;
 
 procedure TMainForm.QueryCenter(const AQuery: string);
@@ -3333,9 +2999,6 @@ var
   DesignerNode: TTyDesignerStructureNode;
   DesignerNames: TStringList;
   Docs: array of string;
-  HelpDocuments: TTyCenterHelpEntries;
-  HelpSession: TTyHelpSession;
-  HelpSessionAt: Integer;
   LayoutPages: TTyCenterLayoutEntries;
   TestEntry: TTyTestExplorerEntry;
   TestMark: Integer;
@@ -3471,7 +3134,7 @@ begin
       DesignerNames.Free;
     end;
   end;
-  SetLength(LayoutPages, 10);
+  SetLength(LayoutPages, 5);
   LayoutPages[0].Caption := 'Output';
   LayoutPages[0].PageId := LayoutPageOutput;
   LayoutPages[1].Caption := 'Problems';
@@ -3480,18 +3143,8 @@ begin
   LayoutPages[2].PageId := LayoutPageTerminal;
   LayoutPages[3].Caption := 'Tasks';
   LayoutPages[3].PageId := LayoutPageTasks;
-  LayoutPages[4].Caption := 'Merge';
-  LayoutPages[4].PageId := LayoutPageMerge;
-  LayoutPages[5].Caption := 'Deploy';
-  LayoutPages[5].PageId := LayoutPageDeploy;
-  LayoutPages[6].Caption := 'Template';
-  LayoutPages[6].PageId := LayoutPageTemplate;
-  LayoutPages[7].Caption := 'Help';
-  LayoutPages[7].PageId := LayoutPageHelp;
-  LayoutPages[8].Caption := 'Explorer';
-  LayoutPages[8].PageId := LayoutPageExplorer;
-  LayoutPages[9].Caption := 'Fpdoc';
-  LayoutPages[9].PageId := LayoutPageFpdoc;
+  LayoutPages[4].Caption := 'Explorer';
+  LayoutPages[4].PageId := ApiExplorerTabId;
   SetLength(TestRuns, 0);
   if Assigned(FTestView) then
     for I := 0 to FTestView.EntryCount - 1 do
@@ -3507,22 +3160,6 @@ begin
       TestRuns[High(TestRuns)].Identity :=
         TestEntry.SuiteName + '|' + TestEntry.TestName;
     end;
-  SetLength(HelpDocuments, 0);
-  for HelpSessionAt := 0 to FController.HelpSessionCount - 1 do
-  begin
-    HelpSession := FController.HelpSession(HelpSessionAt);
-    if not Assigned(HelpSession) then
-      Continue;
-    if not HelpSession.HasActive then
-      Continue;
-    SetLength(HelpDocuments, Length(HelpDocuments) + 1);
-    HelpDocuments[High(HelpDocuments)].SymbolName :=
-      HelpSession.Active.SymbolName;
-    HelpDocuments[High(HelpDocuments)].SourceId :=
-      HelpSession.Active.Source.SourceId;
-    HelpDocuments[High(HelpDocuments)].Identity :=
-      'help:' + IntToStr(HelpSessionAt) + '|' + HelpSession.Active.SymbolName;
-  end;
   SetLength(SettingEntries, 5);
   SettingEntries[0].Name := UserSettingsDefaultToolchainKey;
   SettingEntries[0].Group := 'toolchain';
@@ -3571,7 +3208,7 @@ begin
   FCenterItems := FCenterEngine.Query(AQuery, Docs, Recents, ProjectFiles,
     WorkspaceFiles, Symbols, GraphProjects, GraphPackages, CatalogTemplates,
     ApiEntries, DesignerForms, DesignerComponents, LayoutPages, TestRuns,
-    HelpDocuments, SettingEntries, WorkspaceSymbols);
+    [], SettingEntries, WorkspaceSymbols);
 end;
 
 procedure TMainForm.OpenCommandCenter;
@@ -4014,6 +3651,8 @@ begin
   if (ARow < 0) or (ARow > High(FNotificationsShown)) then
     Exit;
   FNotifications.Acknowledge(FNotificationsShown[ARow].Id);
+  if FNotificationsShown[ARow].Source = RecoveryNotificationSource then
+    FRecoveryWelcomeRequested := True;
   RenderNotifications;
   RefreshCommandState;
 end;
@@ -4865,6 +4504,8 @@ begin
   ACommandIds[16] := 'workbench.operations';
   ACommandIds[17] := 'workbench.rename';
   ACommandIds[18] := 'workbench.notifications';
+  ACommandIds[19] := 'workbench.newitem';
+  ACommandIds[20] := 'workbench.deploy';
 end;
 
 procedure TMainForm.OpenKeybindings;
@@ -4918,14 +4559,17 @@ begin
   else if AId = 'workbench.rename' then
     StartRename
   else if AId = 'workbench.notifications' then
-    ToggleNotifications;
+    ToggleNotifications
+  else if AId = 'workbench.newitem' then
+    OpenNewItem('')
+  else if AId = 'workbench.deploy' then
+    OpenDeployFlow;
 end;
 
 procedure TMainForm.RunCenterItem(const AChosen: TTyCenterItem);
 var
   DesignerNode: TTyDesignerStructureNode;
   ExplorerError: string;
-  TemplateError: string;
 begin
   case AChosen.Kind of
     cikCommand:
@@ -4936,7 +4580,7 @@ begin
         FController.NavigateTo(AChosen.Line, AChosen.Column);
       end;
     cikTemplate:
-      FController.SelectTemplate(AChosen.Id, TemplateError);
+      OpenNewItem(AChosen.Id);
     cikApiMember:
       FController.OpenExplorerMember(AChosen.Id, ExplorerError);
     cikWorkspaceSymbol:
@@ -4946,13 +4590,14 @@ begin
         FDesignerStructure.FindByName(AChosen.Id, DesignerNode) then
         FDesignerSelection.SetSingle(AChosen.Id, 'center');
     cikLayout:
-      SelectBottomPage(AChosen.Id);
+      if AChosen.Id = ApiExplorerTabId then
+        OpenApiExplorer
+      else
+        SelectBottomPage(AChosen.Id);
     cikTest:
       SelectBottomPage(LayoutPageOutput);
-    cikHelp:
-      SelectBottomPage(LayoutPageHelp);
     cikSetting:
-      OpenDocument(FSettings.Path);
+      OpenSettingsFile;
   else
     OpenDocument(AChosen.Id);
   end;
@@ -5025,7 +4670,7 @@ procedure TMainForm.OpenFromCommandLine(const APath: string);
 begin
   if not FileExists(APath) then
   begin
-    FOutputMemo.Lines.Add(Format(MainFormCommandLineMissingFormat, [APath]));
+    NoteWorkbenchOutput(Format(MainFormCommandLineMissingFormat, [APath]));
     Exit;
   end;
   OpenDocument(ExpandFileName(APath));
@@ -5207,7 +4852,7 @@ var
 begin
   if not FController.LanguageAvailable(Reason) then
   begin
-    FOutputMemo.Lines.Add(Reason);
+    ShowLanguageReason(Reason);
     Exit;
   end;
   if FCodeEditor.Carets.Count = 0 then
@@ -5222,7 +4867,7 @@ var
 begin
   if not FController.LanguageAvailable(Reason) then
   begin
-    FOutputMemo.Lines.Add(Reason);
+    ShowLanguageReason(Reason);
     Exit;
   end;
   if FCodeEditor.Carets.Count = 0 then
@@ -5742,7 +5387,7 @@ var
 begin
   if not FController.LanguageAvailable(Reason) then
   begin
-    FOutputMemo.Lines.Add(Reason);
+    ShowLanguageReason(Reason);
     Exit;
   end;
   if FCodeEditor.Carets.Count = 0 then
@@ -6257,7 +5902,7 @@ begin
   for TabIndex := FEditorTabs.Count - 1 downto 0 do
   begin
     Tab := FEditorTabs[TabIndex];
-    if Tab.Kind = etkWelcome then
+    if Tab.Kind in [etkWelcome, etkText, etkMerge, etkFlow] then
       Continue;
     if (FController.Documents.IndexOfPath(Tab.Path) < 0) and
       ((Tab.FormPath = '') or
@@ -6288,11 +5933,21 @@ end;
 
 function TMainForm.TabModified(AIndex: Integer): Boolean;
 var
+  MergeSession: TTyMergeSession;
   Tab: TTyEditorTab;
   DocumentIndex: Integer;
 begin
   Result := False;
   Tab := FEditorTabs[AIndex];
+  if Tab.Kind = etkMerge then
+  begin
+    MergeSession := MergeSessionForTab(Tab);
+    if Assigned(MergeSession) and (FMergeFrame.Session = MergeSession) then
+      FMergeFrame.Refresh;
+    Exit(Assigned(MergeSession) and MergeSession.ResultModified);
+  end;
+  if Tab.Kind in [etkText, etkWelcome, etkFlow] then
+    Exit(False);
   DocumentIndex := FController.Documents.IndexOfPath(Tab.Path);
   if (DocumentIndex >= 0) and FController.Documents[DocumentIndex].Modified then
     Exit(True);
@@ -6311,8 +5966,11 @@ begin
   if not Assigned(FDocumentTabs) or not Assigned(FController) then
     Exit;
   SyncEditorTabs;
-  if FEditorTabs.Count = 0 then
+  if (FEditorTabs.Count = 0) or FRecoveryReveal then
+  begin
+    FRecoveryReveal := False;
     FEditorTabs.OpenWelcome;
+  end;
   Captions := TStringList.Create;
   FDocumentTabsBusy := True;
   try
@@ -6424,32 +6082,240 @@ begin
   RefreshCommandState;
 end;
 
-function TMainForm.WelcomeTabActive: Boolean;
+function TMainForm.ActiveTabShowsCode: Boolean;
 begin
-  Result := Assigned(FEditorTabs) and (FEditorTabs.Active >= 0) and
-    (FEditorTabs[FEditorTabs.Active].Kind = etkWelcome);
+  Result := not Assigned(FEditorTabs) or (FEditorTabs.Active < 0) or
+    (FEditorTabs[FEditorTabs.Active].Kind in [etkCode, etkModule]);
+end;
+
+type
+  TMainFormWelcomeBody = class(TInterfacedObject, ITyTabBody)
+  private
+    FForm: TMainForm;
+  public
+    constructor Create(AForm: TMainForm);
+    procedure ShowTab(const ATab: TTyEditorTab);
+    procedure HideBody;
+  end;
+
+  TMainFormCodeBody = class(TInterfacedObject, ITyTabBody)
+  private
+    FForm: TMainForm;
+  public
+    constructor Create(AForm: TMainForm);
+    procedure ShowTab(const ATab: TTyEditorTab); virtual;
+    procedure HideBody; virtual;
+  end;
+
+  TMainFormModuleBody = class(TMainFormCodeBody)
+  public
+    procedure ShowTab(const ATab: TTyEditorTab); override;
+    procedure HideBody; override;
+  end;
+
+  TMainFormMergeBody = class(TInterfacedObject, ITyTabBody)
+  private
+    FForm: TMainForm;
+  public
+    constructor Create(AForm: TMainForm);
+    procedure ShowTab(const ATab: TTyEditorTab);
+    procedure HideBody;
+  end;
+
+  TMainFormTextBody = class(TInterfacedObject, ITyTabBody)
+  private
+    FFrames: TStringList;
+    FForm: TMainForm;
+    FNoBodyFormat: string;
+    FShown: TControl;
+  public
+    constructor Create(AForm: TMainForm; const ANoBodyFormat: string);
+    destructor Destroy; override;
+    procedure AddFrame(const AId: string; AFrame: TControl);
+    procedure ShowTab(const ATab: TTyEditorTab);
+    procedure HideBody;
+  end;
+
+constructor TMainFormWelcomeBody.Create(AForm: TMainForm);
+begin
+  inherited Create;
+  FForm := AForm;
+end;
+
+procedure TMainFormWelcomeBody.ShowTab(const ATab: TTyEditorTab);
+begin
+  if not FForm.FWelcomeFrame.Visible then
+  begin
+    FForm.FWelcomeFrame.Visible := True;
+    FForm.FWelcomeFrame.BringToFront;
+  end;
+  FForm.HideCodeBody;
+end;
+
+procedure TMainFormWelcomeBody.HideBody;
+begin
+  FForm.FWelcomeFrame.Visible := False;
+end;
+
+constructor TMainFormCodeBody.Create(AForm: TMainForm);
+begin
+  inherited Create;
+  FForm := AForm;
+end;
+
+procedure TMainFormCodeBody.ShowTab(const ATab: TTyEditorTab);
+begin
+  if not FForm.FCodeEditor.Visible then
+    FForm.FCodeEditor.Visible := True;
+  if not FForm.FEditorToolbar.Visible then
+    FForm.FEditorToolbar.Visible := True;
+end;
+
+procedure TMainFormCodeBody.HideBody;
+begin
+  if FForm.FEditorToolbar.Visible then
+    FForm.FEditorToolbar.Visible := False;
+end;
+
+procedure TMainFormModuleBody.ShowTab(const ATab: TTyEditorTab);
+begin
+  inherited ShowTab(ATab);
+  if not FForm.FModuleBar.Visible then
+  begin
+    FForm.FModuleBar.Visible := True;
+    FForm.FModuleSwitch.Visible := True;
+  end;
+  if FForm.FModuleSwitch.ItemIndex <> Ord(ATab.View) then
+  begin
+    FForm.FDocumentTabsBusy := True;
+    try
+      FForm.FModuleSwitch.ItemIndex := Ord(ATab.View);
+    finally
+      FForm.FDocumentTabsBusy := False;
+    end;
+  end;
+end;
+
+procedure TMainFormModuleBody.HideBody;
+begin
+  FForm.FModuleBar.Visible := False;
+  FForm.FModuleSwitch.Visible := False;
+  inherited HideBody;
+end;
+
+constructor TMainFormMergeBody.Create(AForm: TMainForm);
+begin
+  inherited Create;
+  FForm := AForm;
+end;
+
+procedure TMainFormMergeBody.ShowTab(const ATab: TTyEditorTab);
+begin
+  FForm.FMergeFrame.Bind(FForm.MergeSessionForTab(ATab));
+  if not FForm.FMergeFrame.Visible then
+  begin
+    FForm.FMergeFrame.Visible := True;
+    FForm.FMergeFrame.BringToFront;
+  end;
+  FForm.HideCodeBody;
+end;
+
+procedure TMainFormMergeBody.HideBody;
+begin
+  FForm.FMergeFrame.Refresh;
+  FForm.FMergeFrame.Visible := False;
+end;
+
+constructor TMainFormTextBody.Create(AForm: TMainForm;
+  const ANoBodyFormat: string);
+begin
+  inherited Create;
+  FForm := AForm;
+  FNoBodyFormat := ANoBodyFormat;
+  FFrames := TStringList.Create;
+  FFrames.CaseSensitive := True;
+end;
+
+destructor TMainFormTextBody.Destroy;
+begin
+  FFrames.Free;
+  inherited Destroy;
+end;
+
+procedure TMainFormTextBody.AddFrame(const AId: string; AFrame: TControl);
+begin
+  FFrames.AddObject(AId, AFrame);
+end;
+
+procedure TMainFormTextBody.ShowTab(const ATab: TTyEditorTab);
+var
+  Slot: Integer;
+  Frame: TControl;
+begin
+  Slot := FFrames.IndexOf(ATab.Id);
+  if Slot < 0 then
+    raise ETyTabBodyError.CreateFmt(FNoBodyFormat, [ATab.Id]);
+  Frame := TControl(FFrames.Objects[Slot]);
+  if Assigned(FShown) and (FShown <> Frame) then
+    FShown.Visible := False;
+  FShown := Frame;
+  if not Frame.Visible then
+  begin
+    Frame.Visible := True;
+    Frame.BringToFront;
+  end;
+  FForm.HideCodeBody;
+end;
+
+procedure TMainFormTextBody.HideBody;
+begin
+  if Assigned(FShown) then
+    FShown.Visible := False;
+  FShown := nil;
+end;
+
+procedure TMainForm.HideCodeBody;
+begin
+  if FCodeEditor.Visible then
+    FCodeEditor.Visible := False;
+  if FEditorToolbar.Visible then
+    FEditorToolbar.Visible := False;
+  FSecondEditor.Visible := False;
+  FThirdEditor.Visible := False;
+end;
+
+procedure TMainForm.BuildTabBodies;
+var
+  FlowBody, TextBody: TMainFormTextBody;
+begin
+  FTabBodies := TTyTabBodies.Create;
+  TextBody := TMainFormTextBody.Create(Self, TextTabNoBody);
+  TextBody.AddFrame(ApiExplorerTabId, FExplorerFrame);
+  FlowBody := TMainFormTextBody.Create(Self, FlowTabNoBody);
+  FlowBody.AddFrame(NewItemTabId, FNewItemFrame);
+  FlowBody.AddFrame(ExportFlowTabId, FExportFrame);
+  FlowBody.AddFrame(DeployFlowTabId, FDeployFrame);
+  FTabBodies.Register(etkWelcome, TMainFormWelcomeBody.Create(Self));
+  FTabBodies.Register(etkCode, TMainFormCodeBody.Create(Self));
+  FTabBodies.Register(etkModule, TMainFormModuleBody.Create(Self));
+  FTabBodies.Register(etkText, TextBody);
+  FTabBodies.Register(etkMerge, TMainFormMergeBody.Create(Self));
+  FTabBodies.Register(etkFlow, FlowBody);
 end;
 
 procedure TMainForm.ShowActiveTabBody;
 var
-  WelcomeActive, ModuleActive, SplitAtLimit: Boolean;
+  SplitAtLimit: Boolean;
 begin
-  if not Assigned(FWelcomeFrame) then
+  if not Assigned(FTabBodies) then
     Exit;
-  WelcomeActive := (FEditorTabs.Active >= 0) and
-    (FEditorTabs[FEditorTabs.Active].Kind = etkWelcome);
-  if FWelcomeFrame.Visible <> WelcomeActive then
+  if FEditorTabs.Active >= 0 then
+    FTabBodies.Show(FEditorTabs[FEditorTabs.Active])
+  else
   begin
-    FWelcomeFrame.Visible := WelcomeActive;
-    if WelcomeActive then
-      FWelcomeFrame.BringToFront;
+    FTabBodies.HideAll;
+    FCodeEditor.Visible := True;
   end;
-  if FCodeEditor.Visible = WelcomeActive then
-    FCodeEditor.Visible := not WelcomeActive;
-  ModuleActive := (FEditorTabs.Active >= 0) and
-    (FEditorTabs[FEditorTabs.Active].Kind = etkModule);
-  if FEditorToolbar.Visible <> ((FEditorTabs.Active >= 0) and not WelcomeActive) then
-    FEditorToolbar.Visible := (FEditorTabs.Active >= 0) and not WelcomeActive;
   SplitAtLimit := Assigned(FController.Document) and
     (FController.ActiveViewCount >= 3);
   if FSplitEditorButton.Enabled = SplitAtLimit then
@@ -6459,26 +6325,6 @@ begin
       FSplitEditorButton.Hint := SplitEditorLimitHint
     else
       FSplitEditorButton.Hint := SplitEditorHint;
-  end;
-  if FModuleBar.Visible <> ModuleActive then
-  begin
-    FModuleBar.Visible := ModuleActive;
-    FModuleSwitch.Visible := ModuleActive;
-  end;
-  if ModuleActive and
-    (FModuleSwitch.ItemIndex <> Ord(FEditorTabs[FEditorTabs.Active].View)) then
-  begin
-    FDocumentTabsBusy := True;
-    try
-      FModuleSwitch.ItemIndex := Ord(FEditorTabs[FEditorTabs.Active].View);
-    finally
-      FDocumentTabsBusy := False;
-    end;
-  end;
-  if WelcomeActive then
-  begin
-    FSecondEditor.Visible := False;
-    FThirdEditor.Visible := False;
   end;
 end;
 
@@ -6505,6 +6351,26 @@ begin
   if (AIndex < 0) or (AIndex >= FEditorTabs.Count) then
     Exit;
   Tab := FEditorTabs[AIndex];
+  if Tab.Kind = etkMerge then
+  begin
+    if TabModified(AIndex) then
+      case FDialogs.AskUnsavedChanges(MergeSessionForTab(Tab).FullPath) of
+        tucSave:
+          if not TryAcceptMerge(MergeSessionForTab(Tab)) then
+          begin
+            RefreshDocumentStrip;
+            Exit;
+          end;
+        tucDiscard: ;
+      else
+        RefreshDocumentStrip;
+        Exit;
+      end;
+    EndMergeTab(AIndex);
+    RefreshDocumentStrip;
+    RefreshCommandState;
+    Exit(True);
+  end;
   if Tab.FormPath <> '' then
   begin
     DocumentIndex := FController.Documents.IndexOfPath(Tab.FormPath);
@@ -6614,10 +6480,20 @@ begin
   CloseSavedTabs;
 end;
 
-procedure TMainForm.HandleTabMenuCopyPath(Sender: TObject);
+procedure TMainForm.PointTabMenuAtForTest(AIndex: Integer);
 begin
-  if (FContextTab >= 0) and (FContextTab < FEditorTabs.Count) then
-    Clipboard.AsText := FEditorTabs.ShownPath(FContextTab);
+  FContextTab := AIndex;
+end;
+
+procedure TMainForm.HandleTabMenuCopyPath(Sender: TObject);
+var
+  Path: string;
+begin
+  if (FContextTab < 0) or (FContextTab >= FEditorTabs.Count) then
+    Exit;
+  Path := FEditorTabs.FilePath(FContextTab);
+  if Path <> '' then
+    Clipboard.AsText := Path;
 end;
 
 procedure TMainForm.AnnounceDiscoveredToolchain;
@@ -6633,6 +6509,7 @@ end;
 procedure TMainForm.AdoptWorkspaceFor(const APath: string);
 var
   Dropped: TStringList;
+  TasksReason: string;
   OpenedPath: string;
 begin
   if FWorkspace.IsOpen then
@@ -6657,6 +6534,7 @@ begin
   else
     FController.ActivateDocument(FController.Documents.ActiveIndex);
   RefreshRecovery;
+  FController.BindWorkspaceTasks(FWorkspace.Root, TasksReason);
 end;
 
 procedure TMainForm.RefreshRecentFiles;
@@ -6682,53 +6560,93 @@ end;
 
 procedure TMainForm.RefreshRecovery;
 var
-  I: Integer;
   Pending: Integer;
 begin
   if not FWorkspace.IsOpen then
-  begin
-    FRecoveryHost.Visible := False;
     Exit;
-  end;
   FRecoveryModel.Scan(FWorkspace.StateDirectory, FWorkspace.Id);
-  Pending := 0;
-  for I := 0 to FRecoveryModel.RowCount - 1 do
-    if FRecoveryModel[I].NeedsAction then
-      Inc(Pending);
+  Pending := RecoveryRowsPending;
   FStartCenterModel.SetRecoveryCount(Pending);
-  FRecoveryHost.Visible := (Pending > 0) and not FRecoveryDismissed;
-  if FRecoveryHost.Visible then
-    FRecoveryView.Render(FRecoveryModel.RowsArray);
+  if (Pending > 0) and (FRecoveryNotificationId = '') then
+  begin
+    FRecoveryNotificationId := FNotifications.Notify(ntDataLossRisk,
+      RecoveryNotificationTitle, Format(RecoveryNotificationDetailFormat,
+      [Pending]), RecoveryNotificationSource);
+    FRecoveryReveal := True;
+    RenderNotifications;
+  end
+  else if (Pending = 0) and (FRecoveryNotificationId <> '') then
+  begin
+    FNotifications.Acknowledge(FRecoveryNotificationId);
+    FRecoveryNotificationId := '';
+    RenderNotifications;
+  end;
+  RefreshWelcomePage;
 end;
 
-procedure TMainForm.HandleRecoverClick(Sender: TObject);
+function TMainForm.RecoveryRowsPending: Integer;
 var
-  Index: Integer;
+  I: Integer;
 begin
-  Index := 0;
-  while Index < FRecoveryModel.RowCount do
-    if not FRecoveryModel.Recover(Index, FController.Documents) then
-      Inc(Index);
+  Result := 0;
+  for I := 0 to FRecoveryModel.RowCount - 1 do
+    if FRecoveryModel[I].NeedsAction then
+      Inc(Result);
+end;
+
+function TMainForm.RecoveryRowOfLink(ALinkIndex: Integer): Integer;
+var
+  Seen: Integer;
+begin
+  Seen := 0;
+  for Result := 0 to FRecoveryModel.RowCount - 1 do
+    if FRecoveryModel[Result].NeedsAction then
+    begin
+      if Seen = ALinkIndex then
+        Exit;
+      Inc(Seen);
+    end;
+  Result := -1;
+end;
+
+procedure TMainForm.HandleWelcomeRecover(Sender: TObject; AIndex: Integer);
+var
+  Path: string;
+  Row, TabIndex: Integer;
+begin
+  Row := RecoveryRowOfLink(AIndex);
+  if Row < 0 then
+    Exit;
+  Path := FRecoveryModel[Row].DocumentPath;
+  if not FRecoveryModel.Recover(Row, FController.Documents) then
+    Exit;
   FController.ActivateDocument(FController.Documents.ActiveIndex);
   RefreshDocumentStrip;
+  if RecoveryRowsPending > 0 then
+    FRecoveryReveal := True
+  else
+  begin
+    TabIndex := FEditorTabs.IndexOfPath(Path);
+    if TabIndex >= 0 then
+      ActivateTab(TabIndex);
+  end;
   RefreshCommandState;
   FRecoveryPending := True;
 end;
 
-procedure TMainForm.HandleDiscardRecoveryClick(Sender: TObject);
+procedure TMainForm.HandleWelcomeDiscardRecovery(Sender: TObject;
+  AIndex: Integer);
 var
-  Index: Integer;
+  Row: Integer;
 begin
-  Index := 0;
-  while Index < FRecoveryModel.RowCount do
-    if not FRecoveryModel.Discard(Index) then
-      Inc(Index);
-  FRecoveryPending := True;
-end;
-
-procedure TMainForm.HandleDismissRecoveryClick(Sender: TObject);
-begin
-  FRecoveryDismissed := True;
+  Row := RecoveryRowOfLink(AIndex);
+  if Row < 0 then
+    Exit;
+  if not FDialogs.AskConfirmation(Format(RecoveryDiscardQuestionFormat,
+    [FRecoveryModel[Row].DocumentPath])) then
+    Exit;
+  if not FRecoveryModel.Discard(Row) then
+    Exit;
   FRecoveryPending := True;
 end;
 
@@ -6776,7 +6694,89 @@ end;
 
 procedure TMainForm.HandleWelcomeTemplateClick(Sender: TObject);
 begin
-  SelectBottomPage(LayoutPageTemplate);
+  OpenNewItem('');
+end;
+
+procedure TMainForm.HandleNewItemClick(Sender: TObject);
+begin
+  OpenNewItem('');
+end;
+
+procedure TMainForm.HandleExportFlowClick(Sender: TObject);
+begin
+  OpenExportFlow;
+end;
+
+function TMainForm.FlowStagingRoot: string;
+begin
+  if Assigned(FWorkspace) and (FWorkspace.StateDirectory <> '') then
+    Result := FWorkspace.StateDirectory
+  else
+    Result := TyFPCodeUserDataDirectory;
+  Result := IncludeTrailingPathDelimiter(Result) + 'staging';
+end;
+
+function TMainForm.FlowDefaultFolder: string;
+begin
+  if Assigned(FController.Project) and (FController.Project.Root <> '') then
+    Result := FController.Project.Root
+  else if Assigned(FController.Document) then
+    Result := ExtractFileDir(FController.Document.Path)
+  else
+    Result := GetUserDir;
+end;
+
+procedure TMainForm.OpenNewItem(const ATemplateId: string);
+begin
+  FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
+  if FEditorTabs.IndexOfFlow(NewItemTabId) < 0 then
+    FNewItemFrame.Reset(FlowDefaultFolder);
+  if ATemplateId <> '' then
+    FNewItemFrame.ChooseTemplate(ATemplateId);
+  ActivateTab(FEditorTabs.OpenFlow(NewItemTabId, NewItemTabTitle));
+end;
+
+procedure TMainForm.OpenExportFlow;
+begin
+  FExportFrame.Bind(FController);
+  if FEditorTabs.IndexOfFlow(ExportFlowTabId) < 0 then
+    FExportFrame.Reset;
+  ActivateTab(FEditorTabs.OpenFlow(ExportFlowTabId, ExportFlowTabTitle));
+end;
+
+procedure TMainForm.HandleDeployFlowClick(Sender: TObject);
+begin
+  OpenDeployFlow;
+end;
+
+procedure TMainForm.OpenDeployFlow;
+begin
+  FDeployFrame.Bind(FController);
+  if FEditorTabs.IndexOfFlow(DeployFlowTabId) < 0 then
+    FDeployFrame.Reset;
+  ActivateTab(FEditorTabs.OpenFlow(DeployFlowTabId, DeployFlowTabTitle));
+end;
+
+procedure TMainForm.CloseFinishedFlow(const AId: string; AFinished: Boolean);
+var
+  Index: Integer;
+begin
+  if not AFinished then
+    Exit;
+  Index := FEditorTabs.IndexOfFlow(AId);
+  if Index < 0 then
+    Exit;
+  FEditorTabs.Close(Index);
+  RefreshDocumentStrip;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.RefreshFlows;
+begin
+  CloseFinishedFlow(NewItemTabId, FNewItemFrame.Finished);
+  CloseFinishedFlow(ExportFlowTabId, FExportFrame.Finished);
+  FDeployFrame.Refresh;
+  CloseFinishedFlow(DeployFlowTabId, FDeployFrame.Finished);
 end;
 
 procedure TMainForm.HandleWelcomeOpenRecent(Sender: TObject;
@@ -6809,10 +6809,16 @@ var
   Key: string;
   Index: Integer;
 begin
-  if not Assigned(FWelcomeFrame) or not Assigned(FStartCenterModel) then
+  if not Assigned(FWelcomeFrame) or not Assigned(FStartCenterModel) or
+    not Assigned(FRecoveryModel) then
     Exit;
   Key := IntToStr(FStartCenterModel.Revision) + '|' +
     ProductThemeName(ActiveProductTheme);
+  for Index := 0 to FRecoveryModel.RowCount - 1 do
+    if FRecoveryModel[Index].NeedsAction then
+      Key := Key + '|R' + FRecoveryModel[Index].DocumentPath + ':' +
+        IntToStr(Ord(FRecoveryModel[Index].State)) + ':' +
+        IntToStr(FRecoveryModel[Index].LineDelta);
   for Index := 0 to High(FWelcomeRecent) do
     Key := Key + '|' + FWelcomeRecent[Index];
   if Key = FWelcomeKey then
@@ -6821,6 +6827,17 @@ begin
   Facts := Default(TTyWelcomeFacts);
   Facts.Version := TyFPCodeVersion;
   Facts.RecentPaths := Copy(FWelcomeRecent, 0, Length(FWelcomeRecent));
+  for Index := 0 to FRecoveryModel.RowCount - 1 do
+    if FRecoveryModel[Index].NeedsAction then
+    begin
+      SetLength(Facts.Recoverable, Length(Facts.Recoverable) + 1);
+      Facts.Recoverable[High(Facts.Recoverable)].Path :=
+        FRecoveryModel[Index].DocumentPath;
+      Facts.Recoverable[High(Facts.Recoverable)].Reason :=
+        RecoveryStateMessage(FRecoveryModel[Index].State);
+      Facts.Recoverable[High(Facts.Recoverable)].Delta :=
+        RecoveryDeltaText(FRecoveryModel[Index].LineDelta);
+    end;
   for Capability := Low(TTyCapabilityId) to High(TTyCapabilityId) do
     Facts.Capabilities[Capability] :=
       FStartCenterModel.CapabilityReportFor(Capability);
@@ -6832,9 +6849,41 @@ begin
   FWelcomeFrame.ShowPage(BuildWelcomePage(Facts, Palette), FWelcomeRecent);
 end;
 
+procedure TMainForm.HandleSettingsClick(Sender: TObject);
+begin
+  OpenSettingsFile;
+end;
+
+procedure TMainForm.OpenSettingsFile;
+begin
+  if not FileExists(FSettings.Path) then
+  try
+    FSettings.Save;
+  except
+    on E: Exception do
+    begin
+      FDialogs.ReportMessage(Format(SettingsSaveFailed, [E.Message]));
+      Exit;
+    end;
+  end;
+  if not OpenDocument(FSettings.Path) then
+    FDialogs.ReportMessage(Format(SettingsOpenFailed, [FSettings.Path]));
+end;
+
 procedure TMainForm.HandleStartCenterClick(Sender: TObject);
 begin
   ShowStartCenter(True);
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleApiExplorerClick(Sender: TObject);
+begin
+  OpenApiExplorer;
+end;
+
+procedure TMainForm.OpenApiExplorer;
+begin
+  ActivateTab(FEditorTabs.OpenText(ApiExplorerTabId, ApiExplorerTabTitle));
   RefreshCommandState;
 end;
 
@@ -6908,7 +6957,7 @@ begin
     Exit;
   if not FTerminalSession.Open(True, ErrorText) then
   begin
-    FOutputMemo.Lines.Add(ErrorText);
+    NoteWorkbenchOutput(ErrorText);
     PushTerminalOutput(RawByteString(ErrorText + #13#10));
   end;
   RefreshTerminal;
@@ -7004,7 +7053,7 @@ begin
   if not FTerminalSession.IsOpen then
     if not FTerminalSession.Open(True, ErrorText) then
     begin
-      FOutputMemo.Lines.Add(ErrorText);
+      NoteWorkbenchOutput(ErrorText);
       PushTerminalOutput(RawByteString(ErrorText + #13#10));
     end;
   RefreshTerminal;
@@ -7295,10 +7344,7 @@ begin
   Kind := ClassifyTerminalLink(AUri);
   Report := FormatTerminalLinkReport(AUri, Kind);
   FTerminalLastLinkReport := Report;
-  if Assigned(FOutputView) then
-    FOutputView.AppendLine(Report)
-  else if Assigned(FOutputMemo) then
-    FOutputMemo.Lines.Add(Report);
+  NoteWorkbenchOutput(Report);
   if not TryResolveTerminalLinkOpen(AUri, Target, Kind) then
     Exit;
   FTerminalLastLinkOpen := Target;
@@ -7342,36 +7388,6 @@ procedure TMainForm.NoteSourceSnapshot(
   const ASnapshot: TTyRepositorySnapshot);
 begin
   FSourceSnapshot := ASnapshot;
-end;
-
-function TMainForm.TasksRevisionKey: string;
-var
-  DepIndex: Integer;
-  Deps: string;
-  Entry: TTyTaskHistoryEntry;
-  Found: Boolean;
-  Index: Integer;
-  Run: TTyTaskRun;
-begin
-  Result := IntToStr(FController.TaskRunCount);
-  for Index := 0 to FController.TaskRunCount - 1 do
-  begin
-    Run := FController.TaskRuns[Index];
-    Found := FController.LastTaskResultFor(Run.Task.Name, Entry);
-    Deps := '';
-    for DepIndex := 0 to High(Run.Task.DependsOn) do
-    begin
-      if Deps <> '' then
-        Deps := Deps + ',';
-      Deps := Deps + Run.Task.DependsOn[DepIndex];
-    end;
-    Result := Result + '|' + Run.Task.Name + ':' +
-      BoolToStr(Run.Running, True) + ':' +
-      BoolToStr(Run.ExitObserved, True) + ':' + IntToStr(Run.ExitCode) +
-      ':' + BoolToStr(FController.IsTaskTrusted(Run.Task), True) +
-      ':' + BoolToStr(Found, True) + ':' + IntToStr(Entry.ExitCode) +
-      ':' + IntToStr(Ord(Entry.Outcome)) + ':' + Deps;
-  end;
 end;
 
 {$PUSH}{$Q-}{$R-}
@@ -7448,14 +7464,38 @@ begin
   end;
 end;
 
+function LatestTaskRun(AController: TAppController;
+  const AName: string): TTyTaskRun;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  for Index := AController.TaskRunCount - 1 downto 0 do
+    if SameText(AController.TaskRuns[Index].Task.Name, AName) then
+      Exit(AController.TaskRuns[Index]);
+end;
+
+procedure TMainForm.PickTask(const AName: string);
+var
+  Task: TTyTask;
+begin
+  FTaskPick := AName;
+  if (AName <> '') and FController.TryFindTask(AName, Task) then
+    FTasksView.RenderDefinition(Task);
+end;
+
+procedure TMainForm.HandleTaskSelect(Sender: TObject);
+begin
+  PickTask(FTasksFrame.SelectedTaskName);
+end;
+
 procedure TMainForm.HandleTasksRunClick(Sender: TObject);
 var
   ErrorText: string;
 begin
-  if Trim(FTasksNameEdit.Text) = '' then
+  if FTaskPick = '' then
     Exit;
-  FController.RunTask(Trim(FTasksNameEdit.Text), ErrorText);
-  RefreshTasks;
+  FController.RunTask(FTaskPick, ErrorText);
   RefreshCommandState;
 end;
 
@@ -7463,10 +7503,9 @@ procedure TMainForm.HandleTasksRerunClick(Sender: TObject);
 var
   ErrorText: string;
 begin
-  if Trim(FTasksNameEdit.Text) = '' then
+  if FTaskPick = '' then
     Exit;
-  FController.RerunTask(Trim(FTasksNameEdit.Text), ErrorText);
-  RefreshTasks;
+  FController.RerunTask(FTaskPick, ErrorText);
   RefreshCommandState;
 end;
 
@@ -7501,39 +7540,56 @@ begin
   RefreshCommandState;
 end;
 
-procedure TMainForm.HandleTasksGroupClick(Sender: TObject);
+procedure TMainForm.HandleTasksGroupsClick(Sender: TObject);
 var
   Counts: TTyTaskCountArray;
-  GroupName: string;
   Groups: TTyTaskNameArray;
-  Members: TTyTaskArray;
 begin
-  GroupName := Trim(FTasksNameEdit.Text);
-  if GroupName = '' then
-  begin
-    FController.DeclaredTaskGroups(Groups, Counts);
-    FTasksView.RenderGroups(Groups, Counts);
-    RefreshCommandState;
-    Exit;
-  end;
-  Members := FController.TasksInGroup(GroupName);
-  if Length(Members) = 0 then
-  begin
-    FDialogs.ReportMessage(TaskGroupUnknownPrefix + GroupName);
-    Exit;
-  end;
-  FTasksView.RenderGroup(GroupName, Members);
+  FController.DeclaredTaskGroups(Groups, Counts);
+  FTasksView.RenderGroups(Groups, Counts);
   RefreshCommandState;
 end;
 
-procedure TMainForm.HandleTasksRunToolClick(Sender: TObject);
+procedure TMainForm.HandleTasksGroupClick(Sender: TObject);
+var
+  Members: TTyTaskArray;
+  Task: TTyTask;
+begin
+  if FTaskPick = '' then
+    Exit;
+  if not FController.TryFindTask(FTaskPick, Task) then
+  begin
+    FDialogs.ReportMessage(TaskUnknownPrefix + FTaskPick);
+    Exit;
+  end;
+  Members := FController.TasksInGroup(Task.Group);
+  if Length(Members) = 0 then
+  begin
+    FDialogs.ReportMessage(TaskGroupUnknownPrefix + Task.Group);
+    Exit;
+  end;
+  FTasksView.RenderGroup(Task.Group, Members);
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleTasksReloadClick(Sender: TObject);
 var
   ErrorText: string;
 begin
-  if Trim(FTasksNameEdit.Text) = '' then
+  if not FWorkspace.IsOpen then
     Exit;
-  FController.RunExternalTool(Trim(FTasksNameEdit.Text), ErrorText);
-  RefreshTasks;
+  FController.BindWorkspaceTasks(FWorkspace.Root, ErrorText);
+  FTasksKey := '';
+  PickTask(FTaskPick);
+end;
+
+procedure TMainForm.HandleTasksRunTool(const AName: string);
+var
+  ErrorText: string;
+begin
+  if AName = '' then
+    Exit;
+  FController.RunExternalTool(AName, ErrorText);
   RefreshCommandState;
 end;
 
@@ -7547,7 +7603,7 @@ var
   TaskName: string;
   Rest: string;
 begin
-  TaskName := Trim(FTasksNameEdit.Text);
+  TaskName := FTaskPick;
   if TaskName = '' then
     Exit;
   FoundAt := -1;
@@ -7585,27 +7641,22 @@ begin
 end;
 
 procedure TMainForm.HandleTasksNavigateClick(Sender: TObject);
-var
-  TaskName: string;
 begin
-  TaskName := Trim(FTasksNameEdit.Text);
-  if TaskName = '' then
+  if FTaskPick = '' then
     Exit;
-  FController.NavigateTaskDiagnostic(TaskName, 0);
+  FController.NavigateTaskDiagnostic(FTaskPick, 0);
   RefreshCommandState;
 end;
 
 procedure TMainForm.HandleTasksConfigureClick(Sender: TObject);
 var
   Task: TTyTask;
-  TaskName: string;
 begin
-  TaskName := Trim(FTasksNameEdit.Text);
-  if TaskName = '' then
+  if FTaskPick = '' then
     Exit;
-  if not FController.TryFindTask(TaskName, Task) then
+  if not FController.TryFindTask(FTaskPick, Task) then
   begin
-    FDialogs.ReportMessage(TaskUnknownPrefix + TaskName);
+    FDialogs.ReportMessage(TaskUnknownPrefix + FTaskPick);
     Exit;
   end;
   FTasksView.RenderDefinition(Task);
@@ -7615,14 +7666,12 @@ end;
 procedure TMainForm.HandleTasksTrustClick(Sender: TObject);
 var
   Task: TTyTask;
-  TaskName: string;
 begin
-  TaskName := Trim(FTasksNameEdit.Text);
-  if TaskName = '' then
+  if FTaskPick = '' then
     Exit;
-  if not FController.TryFindTask(TaskName, Task) then
+  if not FController.TryFindTask(FTaskPick, Task) then
   begin
-    FDialogs.ReportMessage(TaskUnknownPrefix + TaskName);
+    FDialogs.ReportMessage(TaskUnknownPrefix + FTaskPick);
     Exit;
   end;
   FTasksView.RenderTrust(Task, FController.IsTaskTrusted(Task));
@@ -7633,98 +7682,20 @@ procedure TMainForm.HandleTasksPreviewClick(Sender: TObject);
 var
   ErrorText: string;
   Preview: TTyTaskPreview;
-  TaskName: string;
 begin
-  TaskName := Trim(FTasksNameEdit.Text);
-  if TaskName = '' then
+  if FTaskPick = '' then
     Exit;
-  if not FController.PreviewTaskPlan(TaskName, Preview, ErrorText) then
+  if not FController.PreviewTaskPlan(FTaskPick, Preview, ErrorText) then
     Exit;
   FTasksView.RenderPreview(Preview);
   RefreshCommandState;
 end;
 
-procedure TMainForm.HandleExportPreviewClick(Sender: TObject);
-var
-  ErrorText: string;
-  Plan: TTyGenerationPlan;
-  ProjectRoot: string;
-  ProjectTitle: string;
-  TargetDir: string;
-begin
-  if not Assigned(FController.Project) then
-    Exit;
-  if not Assigned(FTemplateView) then
-    Exit;
-  ProjectRoot := FController.Project.Root;
-  ProjectTitle := Trim(FController.Project.Title);
-  if (ProjectRoot = '') or (ProjectTitle = '') then
-  begin
-    FTemplateView.RenderCatalog(FController.TemplateCatalog);
-    FTemplateKey := TemplateRevisionKey;
-    Exit;
-  end;
-  TargetDir := IncludeTrailingPathDelimiter(ExtractFilePath(
-    ExcludeTrailingPathDelimiter(ProjectRoot))) + 'export-target';
-  Plan := FController.BuildExportPlan(ProjectRoot, ProjectTitle, '',
-    TargetDir, ErrorText);
-  if Plan = nil then
-  begin
-    FTemplateView.RenderCatalog(FController.TemplateCatalog);
-    FTemplateKey := TemplateRevisionKey;
-    Exit;
-  end;
-  try
-    FTemplateView.RenderPlan(Plan);
-  finally
-    Plan.Free;
-  end;
-end;
-
-procedure TMainForm.HandleExportCommitClick(Sender: TObject);
-var
-  ErrorText: string;
-  Plan: TTyGenerationPlan;
-  ProjectRoot: string;
-  ProjectTitle: string;
-  StagingDir: string;
-  TargetDir: string;
-begin
-  if not Assigned(FController.Project) then
-    Exit;
-  if not Assigned(FTemplateView) then
-    Exit;
-  ProjectRoot := FController.Project.Root;
-  ProjectTitle := Trim(FController.Project.Title);
-  if (ProjectRoot = '') or (ProjectTitle = '') then
-  begin
-    FTemplateView.RenderCatalog(FController.TemplateCatalog);
-    FTemplateKey := TemplateRevisionKey;
-    Exit;
-  end;
-  TargetDir := IncludeTrailingPathDelimiter(ExtractFilePath(
-    ExcludeTrailingPathDelimiter(ProjectRoot))) + 'export-target';
-  StagingDir := IncludeTrailingPathDelimiter(ExtractFilePath(
-    ExcludeTrailingPathDelimiter(ProjectRoot))) + 'export-staging';
-  Plan := FController.BuildExportPlan(ProjectRoot, ProjectTitle, '',
-    TargetDir, ErrorText);
-  if Plan = nil then
-  begin
-    FTemplateView.RenderCatalog(FController.TemplateCatalog);
-    FTemplateKey := TemplateRevisionKey;
-    Exit;
-  end;
-  try
-    FController.CommitExportPlan(Plan, StagingDir, TargetDir, ErrorText);
-  finally
-    Plan.Free;
-  end;
-end;
-
 procedure TMainForm.HandleTasksStopClick(Sender: TObject);
 begin
-  FController.Stop;
-  RefreshTasks;
+  if FTaskPick = '' then
+    Exit;
+  FController.StopTask(FTaskPick);
   RefreshCommandState;
 end;
 
@@ -7734,24 +7705,60 @@ begin
   FController.SetDialogsForTest(ADialogs);
 end;
 
-procedure TMainForm.HandleDeployTargetClick(Sender: TObject);
-var
-  Target: TTyDeployTarget;
+procedure TMainForm.SelectTaskForTest(const AName: string);
 begin
-  Target := Default(TTyDeployTarget);
-  Target.Name := Trim(FDeployTargetEdit.Text);
-  FController.SetDeployTarget(Target);
-  RefreshCommandState;
+  FTasksKey := '';
+  RefreshTasks;
+  if AName = '' then
+    FTasksFrame.ClearSelection
+  else
+    FTasksFrame.SelectTask(AName);
+  PickTask(AName);
+end;
+
+function TMainForm.TaskMenuItemForTest(const AName: string): TMenuItem;
+begin
+  Result := FTasksFrame.FindComponent(AName) as TMenuItem;
+end;
+
+procedure TMainForm.RunToolForTest(const AName: string);
+begin
+  HandleTasksRunTool(AName);
+end;
+
+function TMainForm.TasksDetailsTextForTest: string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  for Index := 0 to FTasksView.RowCount - 1 do
+    Result := Result + FTasksView[Index] + LineEnding;
+end;
+
+function TMainForm.TaskRowsForTest: TStringArray;
+var
+  Index, Column: Integer;
+  Item: TTyListItem;
+begin
+  Result := nil;
+  SetLength(Result, FTasksFrame.TasksList.Items.Count);
+  for Index := 0 to High(Result) do
+  begin
+    Item := FTasksFrame.TasksList.Items[Index];
+    Result[Index] := Item.Caption;
+    for Column := 0 to Item.SubItems.Count - 1 do
+      Result[Index] := Result[Index] + #9 + Item.SubItems[Column];
+  end;
 end;
 
 procedure TMainForm.RefreshTasks;
 var
+  Gone: TTyTask;
   Index: Integer;
   Key: string;
-  Last: array of TTyTaskHistoryEntry;
-  LastFound: array of Boolean;
-  Runs: array of TTyTaskRun;
-  Trusted: array of Boolean;
+  Pick: string;
+  Rows: array of TTyTaskRow;
+  ToolNames: array of string;
 begin
   if not Assigned(FTasksView) then
     Exit;
@@ -7759,18 +7766,61 @@ begin
   if Key = FTasksKey then
     Exit;
   FTasksKey := Key;
-  SetLength(Runs, FController.TaskRunCount);
-  SetLength(Trusted, FController.TaskRunCount);
-  SetLength(LastFound, FController.TaskRunCount);
-  SetLength(Last, FController.TaskRunCount);
-  for Index := 0 to FController.TaskRunCount - 1 do
+  SetLength(Rows, FController.DeclaredTaskCount);
+  for Index := 0 to High(Rows) do
   begin
-    Runs[Index] := FController.TaskRuns[Index];
-    Trusted[Index] := FController.IsTaskTrusted(Runs[Index].Task);
-    LastFound[Index] :=
-      FController.LastTaskResultFor(Runs[Index].Task.Name, Last[Index]);
+    Rows[Index] := Default(TTyTaskRow);
+    Rows[Index].Task := FController.DeclaredTasks[Index];
+    Rows[Index].Run := LatestTaskRun(FController, Rows[Index].Task.Name);
+    Rows[Index].Trusted := FController.IsTaskTrusted(Rows[Index].Task);
+    Rows[Index].LastFound := FController.LastTaskResultFor(
+      Rows[Index].Task.Name, Rows[Index].Last);
   end;
-  FTasksView.Render(Runs, Trusted, LastFound, Last);
+  Pick := FTaskPick;
+  FTasksView.RenderTasks(Rows);
+  FTasksFrame.SelectTask(Pick);
+  if (Pick <> '') and not FController.TryFindTask(Pick, Gone) then
+  begin
+    FTaskPick := '';
+    FTasksView.ClearDetails;
+  end;
+  FTasksFrame.ShowTasks(Length(Rows) > 0, FController.TasksError);
+  SetLength(ToolNames, FController.ExternalToolCount);
+  for Index := 0 to High(ToolNames) do
+    ToolNames[Index] := FController.ExternalTools[Index].Name;
+  FTasksFrame.SetTools(ToolNames);
+end;
+
+function TMainForm.TasksRevisionKey: string;
+var
+  Entry: TTyTaskHistoryEntry;
+  Found: Boolean;
+  Index: Integer;
+  Run: TTyTaskRun;
+  Task: TTyTask;
+begin
+  Result := IntToStr(FController.DeclaredTaskCount) + '|' +
+    FController.TasksError;
+  for Index := 0 to FController.ExternalToolCount - 1 do
+    Result := Result + ',' + FController.ExternalTools[Index].Name;
+  for Index := 0 to FController.DeclaredTaskCount - 1 do
+  begin
+    Task := FController.DeclaredTasks[Index];
+    Run := LatestTaskRun(FController, Task.Name);
+    Entry := Default(TTyTaskHistoryEntry);
+    Found := FController.LastTaskResultFor(Task.Name, Entry);
+    Result := Result + '|' + Task.Name + '/' + TaskOriginName(Task.Origin) +
+      '/' + Task.Group;
+    if Assigned(Run) then
+      Result := Result + ':' + BoolToStr(Run.Running, True) + ':' +
+        BoolToStr(Run.ExitObserved, True) + ':' + IntToStr(Run.ExitCode) +
+        ':' + IntToStr(Ord(Run.Readiness))
+    else
+      Result := Result + ':-';
+    Result := Result + ':' + BoolToStr(FController.IsTaskTrusted(Task), True) +
+      ':' + BoolToStr(Found, True) + ':' + IntToStr(Entry.ExitCode) + ':' +
+      IntToStr(Ord(Entry.Outcome));
+  end;
 end;
 
 function TMainForm.CurrentSourceSnapshot: TTyRepositorySnapshot;
@@ -7801,10 +7851,25 @@ begin
   if not Assigned(Snapshot) or
     not FSourceControlFrame.TryPathAt(Node, Path, Staged) then
     Exit;
+  if FSourceControlFrame.IsConflictAt(Node) then
+  begin
+    OpenMergeTab(Path);
+    Exit;
+  end;
   Path := IncludeTrailingPathDelimiter(Snapshot.Root) +
     StringReplace(Path, '/', PathDelim, [rfReplaceAll]);
   if FileExists(Path) then
     OpenDocument(Path);
+end;
+
+procedure TMainForm.HandleSourceControlOpenMerge(Sender: TObject);
+var
+  Path: string;
+  Staged: Boolean;
+begin
+  if FSourceControlFrame.TrySelected(Path, Staged) and
+    FSourceControlFrame.IsSelectedConflict then
+    OpenMergeTab(Path);
 end;
 
 procedure TMainForm.HandleSourceControlStage(Sender: TObject);
@@ -7862,64 +7927,112 @@ begin
   FSourceControlView.Render(Snapshot);
 end;
 
-procedure TMainForm.SyncMergeResult(ASession: TTyMergeSession);
+function TMainForm.MergeSessionForTab(
+  const ATab: TTyEditorTab): TTyMergeSession;
 var
-  Current, SessionText: string;
+  Index: Integer;
 begin
-  if not Assigned(FMergeResultMemo) then
+  for Index := 0 to FController.MergeSessionCount - 1 do
+    if SameFileName(FController.MergeSessions[Index].FullPath, ATab.Path) then
+      Exit(FController.MergeSessions[Index]);
+  Result := nil;
+end;
+
+function TMainForm.MergeSessionIndexOf(ASession: TTyMergeSession): Integer;
+var
+  Index: Integer;
+begin
+  for Index := 0 to FController.MergeSessionCount - 1 do
+    if FController.MergeSessions[Index] = ASession then
+      Exit(Index);
+  Result := -1;
+end;
+
+procedure TMainForm.EndMergeTab(AIndex: Integer);
+var
+  Session: TTyMergeSession;
+begin
+  Session := MergeSessionForTab(FEditorTabs[AIndex]);
+  if Assigned(Session) then
+  begin
+    if FMergeFrame.Session = Session then
+      FMergeFrame.Unbind;
+    FController.CloseMergeSession(MergeSessionIndexOf(Session));
+  end;
+  FEditorTabs.Close(AIndex);
+end;
+
+procedure TMainForm.OpenMergeTab(const ARelativePath: string);
+var
+  Full: string;
+  Index, SessionIndex: Integer;
+  ErrorText: string;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  Snapshot := CurrentSourceSnapshot;
+  if not Assigned(Snapshot) then
     Exit;
-  Current := FMergeResultMemo.Lines.Text;
-  SessionText := '';
-  if Assigned(ASession) and ASession.HasResult then
-    SessionText := string(ASession.ResultText);
-  if Current <> FMergeResultText then
+  Full := IncludeTrailingPathDelimiter(Snapshot.Root) +
+    StringReplace(ARelativePath, '/', PathDelim, [rfReplaceAll]);
+  Index := FEditorTabs.IndexOfMerge(Full);
+  if Index < 0 then
   begin
-    if Assigned(ASession) then
-      ASession.UpdateResult(UTF8String(Current));
-    FMergeResultText := Current;
-  end
-  else if SessionText <> FMergeResultText then
+    if not FController.OpenMerge(Snapshot, UTF8String(ARelativePath),
+      SessionIndex, ErrorText) then
+      Exit;
+    Index := FEditorTabs.OpenMerge(Full);
+  end;
+  ActivateTab(Index);
+end;
+
+procedure TMainForm.HandleMergeAccept(Sender: TObject);
+var
+  Session: TTyMergeSession;
+begin
+  Session := FMergeFrame.Session;
+  if not Assigned(Session) then
+    Exit;
+  if TryAcceptMerge(Session) then
   begin
-    FMergeResultMemo.Lines.Text := SessionText;
-    FMergeResultText := FMergeResultMemo.Lines.Text;
+    FMergeFrame.Accepted;
+    FMergeClosePath := Session.FullPath;
   end;
 end;
 
-procedure TMainForm.RefreshMerge;
+function TMainForm.TryAcceptMerge(ASession: TTyMergeSession): Boolean;
 var
-  Session: TTyMergeSession;
-  SessionText: string;
+  ErrorText: string;
 begin
-  if not Assigned(FMergeView) then
-    Exit;
-  Session := nil;
-  if FController.MergeSessionCount > 0 then
-    Session := FController.MergeSessions[
-      FController.MergeSessionCount - 1];
-  SyncMergeResult(Session);
-  SessionText := '';
-  if Assigned(Session) and Session.HasResult then
-    SessionText := string(Session.ResultText);
-  if (Session = FMergeSessionRendered) and
-    (SessionText = FMergeRenderedText) and
-    (FController.MergeSessionCount = FMergeRenderedCount) then
-    Exit;
-  FMergeSessionRendered := Session;
-  FMergeRenderedText := SessionText;
-  FMergeRenderedCount := FController.MergeSessionCount;
-  FMergeView.Render(Session);
+  if FMergeFrame.Session = ASession then
+    FMergeFrame.Refresh;
+  Result := ASession.ResolveAndStage(ErrorText);
+  if Result then
+    RequestSourceRefresh
+  else
+    FDialogs.ReportMessage(ErrorText);
 end;
 
-function TMainForm.TemplateRevisionKey: string;
+procedure TMainForm.CloseAcceptedMergeTab;
+var
+  Index: Integer;
 begin
-  Result := IntToStr(FController.TemplateCatalog.Count) + '/' +
-    IntToStr(FController.TemplateCatalog.ConflictCount) + '/' +
-    FController.TemplateCatalog.PinnedId;
+  if FMergeClosePath = '' then
+    Exit;
+  Index := FEditorTabs.IndexOfMerge(FMergeClosePath);
+  FMergeClosePath := '';
+  if Index < 0 then
+    Exit;
+  EndMergeTab(Index);
+  RefreshDocumentStrip;
+  RefreshCommandState;
 end;
 
-function TMainForm.HelpRevisionKey: string;
+procedure TMainForm.RefreshMerge;
 begin
-  Result := IntToStr(FController.HelpSessionCount);
+  CloseAcceptedMergeTab;
+  if (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkMerge) then
+    FMergeFrame.Refresh;
 end;
 
 function TMainForm.ExplorerRevisionKey: string;
@@ -7929,42 +8042,6 @@ begin
   Listed := FController.ExplorerSearch('Wanted');
   Result := IntToStr(FController.ExplorerNodeCount) + '/' +
     IntToStr(Length(Listed));
-end;
-
-function TMainForm.FpdocRevisionKey: string;
-begin
-  Result := IntToStr(FController.FpdocDocumentCount) + '/' +
-    IntToStr(FController.FpdocBuildCount);
-end;
-
-procedure TMainForm.RefreshTemplate;
-var
-  Key: string;
-begin
-  if not Assigned(FTemplateView) then
-    Exit;
-  Key := TemplateRevisionKey;
-  if Key = FTemplateKey then
-    Exit;
-  FTemplateKey := Key;
-  FTemplateView.RenderCatalog(FController.TemplateCatalog);
-end;
-
-procedure TMainForm.RefreshHelp;
-var
-  Key: string;
-begin
-  if not Assigned(FHelpView) then
-    Exit;
-  Key := HelpRevisionKey;
-  if Key = FHelpKey then
-    Exit;
-  FHelpKey := Key;
-  if FController.HelpSessionCount = 0 then
-    FHelpView.RenderEmpty
-  else
-    FHelpView.RenderSession(
-      FController.HelpSession(FController.HelpSessionCount - 1));
 end;
 
 procedure TMainForm.RefreshExplorer;
@@ -7983,23 +8060,6 @@ begin
   for I := 0 to FController.ExplorerNodeCount - 1 do
     Listed[I] := FController.ExplorerNodeAt(I);
   FExplorerView.RenderNodes(Listed);
-end;
-
-procedure TMainForm.RefreshFpdoc;
-var
-  Key: string;
-begin
-  if not Assigned(FFpdocView) then
-    Exit;
-  Key := FpdocRevisionKey;
-  if Key = FFpdocKey then
-    Exit;
-  FFpdocKey := Key;
-  if FController.FpdocDocumentCount = 0 then
-    FFpdocView.RenderEmpty
-  else
-    FFpdocView.RenderDiagnostics(FController.FpdocDocument(
-      FController.FpdocDocumentCount - 1).Diagnose);
 end;
 
 procedure TMainForm.PushTerminalOutput(const AData: RawByteString);
@@ -8059,6 +8119,39 @@ begin
     FTerminalTranscript := Transcript;
     FTerminalWasOpen := FTerminalSession.IsOpen;
   end;
+end;
+
+procedure TMainForm.HandleOutputChannelChange(Sender: TObject);
+begin
+  if FSyncingOutputChannel or not Assigned(FOutputChannels) then
+    Exit;
+  if FOutputChannelCombo.ItemIndex < 0 then
+    Exit;
+  FOutputChannels.Show(TTyOutputChannel(FOutputChannelCombo.ItemIndex));
+end;
+
+procedure TMainForm.HandleOutputShownChange(Sender: TObject);
+begin
+  if not Assigned(FOutputChannelCombo) then
+    Exit;
+  FSyncingOutputChannel := True;
+  try
+    FOutputChannelCombo.ItemIndex := Ord(FOutputChannels.Shown);
+  finally
+    FSyncingOutputChannel := False;
+  end;
+end;
+
+procedure TMainForm.NoteWorkbenchOutput(const ALine: string);
+begin
+  if Assigned(FOutputChannels) then
+    FOutputChannels.View(tocWorkbench).AppendLine(ALine);
+end;
+
+procedure TMainForm.ShowLanguageReason(const AReason: string);
+begin
+  FOutputChannels.Show(tocLanguage);
+  FOutputChannels.View(tocLanguage).AppendLine(AReason);
 end;
 
 procedure TMainForm.HandleOutputActivate(Sender: TObject);
@@ -8491,6 +8584,11 @@ begin
   finally
     Units.Free;
   end;
+end;
+
+function TMainForm.OutputTextForTest: string;
+begin
+  Result := FOutputMemo.Lines.Text;
 end;
 
 procedure TMainForm.StageOutputLineForTest(const ALine: string);
@@ -10590,7 +10688,7 @@ begin
       FSecondEditor.Focused);
     TTySplitView.CheckFoldClientIndex(1);
     FSecondCaption := string(WantedText);
-    FSecondEditor.Visible := not WelcomeTabActive;
+    FSecondEditor.Visible := ActiveTabShowsCode;
   end
   else
   begin
@@ -10611,7 +10709,7 @@ begin
         FController.ActiveAdapterForPoll.SideFold(
           FController.ActiveViewId(2)));
     FThirdCaption := string(WantedText);
-    FThirdEditor.Visible := not WelcomeTabActive;
+    FThirdEditor.Visible := ActiveTabShowsCode;
   end
   else
   begin
@@ -12085,10 +12183,8 @@ begin
   RefreshTasks;
   RefreshSourceControl;
   RefreshMerge;
-  RefreshTemplate;
-  RefreshHelp;
+  RefreshFlows;
   RefreshExplorer;
-  RefreshFpdoc;
   NoteRenameAnswer;
   if FCompletionActivated then
     RunPendingCompletion
@@ -12111,6 +12207,12 @@ begin
   begin
     FRecoveryPending := False;
     RefreshRecovery;
+  end;
+  if FRecoveryWelcomeRequested then
+  begin
+    FRecoveryWelcomeRequested := False;
+    CloseNotifications;
+    ActivateTab(FEditorTabs.OpenWelcome);
   end;
   RefreshProblems;
   RefreshStartCenter;

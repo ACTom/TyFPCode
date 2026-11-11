@@ -31,6 +31,7 @@ uses
   tyfpcode.doc.help, tyfpcode.doc.protocol, tyfpcode.doc.sources,
   tyfpcode.doc.symbolid,
   tyfpcode.core.textsurface, tyfpcode.build.outputsurface,
+  tyfpcode.build.outputchannels,
   tyfpcode.multiview.registry, tyfpcode.multiview.undo,
   tyfpcode.multiview.adapter, tyfpcode.multiview.reconcile,
   tyfpcode.app.externalchange;
@@ -88,6 +89,12 @@ resourcestring
   AppMessageMergeFailed = 'The merge could not be saved: ';
   AppMessageRenameInvalidName =
     'The replacement is not a valid Pascal identifier';
+  AppMessageDeployNoProject = 'Open a project to deploy its build.';
+  AppMessageDeployNoBuild =
+    'The startup project has no recorded build. Build it, then deploy.';
+  AppMessageDeployOverwritesBuild =
+    'The destination would overwrite the build output: ';
+  AppOutputDeployPrefix = 'Deploy: ';
 
 const
   AppMessageToolchainMissing =
@@ -203,6 +210,7 @@ type
       out AAllowed: Boolean): Boolean;
     function AskShutdownWithActiveOperations(
       const AOperations: string): Boolean;
+    function AskConfirmation(const AQuestion: string): Boolean;
     procedure ReportMessage(const AMessage: string);
   end;
 
@@ -287,7 +295,7 @@ type
     FOutlineForPath: string;
     FOutlineForVersion: QWord;
     FOutlineRevision: QWord;
-    FOutputView: TTyOutputView;
+    FOutputChannels: TTyOutputChannels;
     FPendingRename: TTyWorkspaceEdit;
     FPendingRenameName: UnicodeString;
     FPendingRenameReason: string;
@@ -325,9 +333,11 @@ type
     FBuildStepsStarted: QWord;
     FTaskDiagnostics: TTyTaskDiagnosticArray;
     FTaskGraph: TTyTaskGraph;
+    FTaskChannels: array of TTyOutputChannel;
     FTaskRouted: array of Integer;
     FTaskRuns: array of TTyTaskRun;
     FTaskStore: TTyTaskStore;
+    FTasksError: string;
     FCommands: TTyCommandTaskProvider;
     FTaskRunSequence: Integer;
     FPendingPlan: TTyTaskArray;
@@ -335,6 +345,7 @@ type
     FPendingPlanRun: TTyTaskRun;
     FPendingPlanName: string;
     FPendingPlanParallel: Boolean;
+    FPendingPlanShows: Boolean;
     FPlanStarted: array of Integer;
     FPlanRecordedAt: array of Integer;
     FPendingPlanStopped: Boolean;
@@ -364,6 +375,8 @@ type
     FPendingPostDeploy: string;
     FLastDeployOperation: TTyDeployOperation;
     FLastDeploySucceeded: Boolean;
+    FLastDeployError: string;
+    FHookStartReason: string;
     FTerminals: array of TTyTerminalSession;
     FToolchains: ITyToolchainSource;
     FToolchainSettled: Boolean;
@@ -410,6 +423,11 @@ type
     function ToolchainStatusText: string;
     function GetTaskRun(AIndex: Integer): TTyTaskRun;
     function GetTaskRunCount: Integer;
+    function LoadTaskSidecar(const APath: string;
+      out AError: string): Boolean;
+    procedure ClearTaskDeclarations;
+    function GetDeclaredTaskCount: Integer;
+    function GetDeclaredTask(AIndex: Integer): TTyTask;
     function GetExecutionTargetCount: Integer;
     function GetSuggestedTaskCount: Integer;
     function GetHistoryCount: Integer;
@@ -417,6 +435,7 @@ type
     function GetBuildHooks: TTyBuildHooks;
     function GetLaunchHooks: TTyLaunchHooks;
     function GetDeployHooks: TTyDeployHooks;
+    function GetDeployRunning: Boolean;
     function GetDebugHooks: TTyDebugHooks;
     function GetTaskStatusText: string;
     function HasActiveOperations: Boolean;
@@ -451,15 +470,24 @@ type
     function TaskIsRunning: Boolean;
     function TerminalIsRunning: Boolean;
     function ToolchainBanner(const AToolchain: TFpcToolchain): string;
-    function StartRunner(const ASpec: TProcessSpec): Boolean;
+    function StartRunner(const ASpec: TProcessSpec;
+      AChannel: TTyOutputChannel): Boolean;
+    function OperationChannel: TTyOutputChannel;
+    procedure WriteCommandLine(AChannel: TTyOutputChannel;
+      const AText: string);
+    procedure WriteQuietLine(AChannel: TTyOutputChannel;
+      const AText: string);
     procedure AbandonOperation;
     procedure CheckBuildHook;
     procedure CheckLaunchHook;
     procedure CompleteOperation;
     procedure StartPostBuildHook;
     procedure StartPostRunHook;
+    procedure NoteHookStart(AReport: Boolean; const AReason: string);
+    procedure NoteDeployProblem(const AReason: string);
     function StartHookRun(const ATaskName, AUnknownMessage: string;
-      out ARun: TTyTaskRun): Boolean;
+      out ARun: TTyTaskRun; AReport: Boolean = True;
+      AChannel: TTyOutputChannel = tocBuild): Boolean;
     procedure AbandonTaskPlan;
     function CrashLedgerPath: string;
     procedure NoteCrashPlan(const APlanName: string; AProcessId: DWord);
@@ -469,10 +497,14 @@ type
     function FrozenPlanMatches(const AName: string;
       const APlan: TTyTaskArray): Boolean;
     function StartResolvedPlan(const AName: string;
-      const Plan: TTyTaskArray; out AError: string): Boolean;
+      const Plan: TTyTaskArray; AShows: Boolean; out AError: string): Boolean;
+    function StartNamedPlan(const AName: string; AShows: Boolean;
+      out AError: string): Boolean;
+    function FirstLineTakesTheView(AIndex: Integer): Boolean;
     procedure ClearPendingRestart;
     procedure AdvanceTaskPlan;
     procedure AdvanceParallelPlan;
+    function ExitedParallelRun: TTyTaskRun;
     function ContinueTaskPlan(out AError: string): Boolean;
     function ContinueParallelPlan(out AError: string): Boolean;
     function PlanAllowsParallel(const Plan: TTyTaskArray): Boolean;
@@ -486,6 +518,7 @@ type
     procedure RefreshParallelRunPointer;
     function LatchedFailureText: string;
     function FindPendingPlanIndex(const AName: string): Integer;
+    function PendingPlanWillRun(const AName: string): Boolean;
     function PendingPlanDependsOn(AIndex: Integer;
       const AName: string): Boolean;
     function PlanNodeRunsAfterFailure(AIndex: Integer;
@@ -531,8 +564,9 @@ type
     procedure RefreshOutlineIfStale;
     procedure SynchroniseMirrors;
   public
-    constructor Create(AEditorView: TTyEditorView; AOutputView: TTyOutputView;
-      const ADialogs: ITyAppDialogs; const AToolchains: ITyToolchainSource;
+    constructor Create(AEditorView: TTyEditorView;
+      AOutputChannels: TTyOutputChannels; const ADialogs: ITyAppDialogs;
+      const AToolchains: ITyToolchainSource;
       const AProcesses: ITyProcessFactory;
       const AProductVersion, APrimaryConfigPath, AWorkerPath: string);
     destructor Destroy; override;
@@ -657,8 +691,18 @@ type
     function EvaluatePackageHealth: TTyPackageHealthFindings;
     function DeployArtifact(const AArtifact: TTyArtifact;
       out AOperation: TTyDeployOperation; out AError: string): Boolean;
+    function LastArtifact(const AProjectPath: string;
+      out AArtifact: TTyArtifact): Boolean;
+    function StartupArtifact(out AArtifact: TTyArtifact;
+      out AReason: string): Boolean;
+    function CheckDeployDestination(const AArtifact: TTyArtifact;
+      const ADestination: string; out AResolved, AReason: string): Boolean;
+    procedure RecordArtifactForTest(const AProjectPath, AArtifact: string);
     function BeginMerge(const ASnapshot: TTyRepositorySnapshot;
       const APath, ABase, AOurs, ATheirs: UTF8String;
+      out AError: string): Boolean;
+    function OpenMerge(const ASnapshot: TTyRepositorySnapshot;
+      const APath: UTF8String; out AIndex: Integer;
       out AError: string): Boolean;
     function CloseMergeSession(AIndex: Integer): Boolean;
     function SearchTemplates(const AQuery: string
@@ -737,6 +781,9 @@ type
     function LastCommandInvocation: TTyCommandInvocation;
     function CommandInvocationCount: Integer;
     procedure BindTaskSidecar(const APath: string);
+    function BindWorkspaceTasks(const AWorkspaceRoot: string;
+      out AError: string): Boolean;
+    function StopTask(const AName: string): Boolean;
     function GetExternalTool(AIndex: Integer): TTyExternalTool;
     function GetExternalToolCount: Integer;
     function ImportExternalTools(const APath: string): Boolean;
@@ -782,6 +829,7 @@ type
     property OutlineForPath: string read FOutlineForPath;
     property OutlineRevision: QWord read FOutlineRevision;
     property OperationState: TAppOperationState read FOperationState;
+    property OutputChannels: TTyOutputChannels read FOutputChannels;
     property Project: TTyProject read FProject;
     property StatusText: string read GetStatusText;
     function StatusItemText(AItem: TTyStatusItem): string;
@@ -793,6 +841,9 @@ type
     property ExecutionTargetCount: Integer read GetExecutionTargetCount;
     property SuggestedTaskCount: Integer read GetSuggestedTaskCount;
     property TaskRuns[AIndex: Integer]: TTyTaskRun read GetTaskRun;
+    property DeclaredTaskCount: Integer read GetDeclaredTaskCount;
+    property DeclaredTasks[AIndex: Integer]: TTyTask read GetDeclaredTask;
+    property TasksError: string read FTasksError;
     property HistoryCount: Integer read GetHistoryCount;
     property HistoryEntry[AIndex: Integer]: TTyTaskHistoryEntry
       read GetHistoryEntry;
@@ -803,6 +854,8 @@ type
     property TaskDiagnostics: TTyTaskDiagnosticArray read FTaskDiagnostics;
     property TaskStatusText: string read GetTaskStatusText;
     property LastDeploySucceeded: Boolean read FLastDeploySucceeded;
+    property LastDeployError: string read FLastDeployError;
+    property DeployRunning: Boolean read GetDeployRunning;
     property LastDeployOperation: TTyDeployOperation read FLastDeployOperation;
     property ExternalToolCount: Integer read GetExternalToolCount;
     property ExternalTools[AIndex: Integer]: TTyExternalTool
@@ -1016,15 +1069,15 @@ begin
 end;
 
 constructor TAppController.Create(AEditorView: TTyEditorView;
-  AOutputView: TTyOutputView; const ADialogs: ITyAppDialogs;
+  AOutputChannels: TTyOutputChannels; const ADialogs: ITyAppDialogs;
   const AToolchains: ITyToolchainSource; const AProcesses: ITyProcessFactory;
   const AProductVersion, APrimaryConfigPath, AWorkerPath: string);
 begin
   inherited Create;
   if not Assigned(AEditorView) then
     raise EArgumentNilException.Create('Editor view must be assigned');
-  if not Assigned(AOutputView) then
-    raise EArgumentNilException.Create('Output view must be assigned');
+  if not Assigned(AOutputChannels) then
+    raise EArgumentNilException.Create('Output channels must be assigned');
   if not Assigned(ADialogs) then
     raise EArgumentNilException.Create('Dialogs must be assigned');
   if not Assigned(AToolchains) then
@@ -1033,7 +1086,7 @@ begin
     raise EArgumentNilException.Create('Process factory must be assigned');
   FEditorView := AEditorView;
   FEditorView.SetOnCommit(@HandleEditorCommit);
-  FOutputView := AOutputView;
+  FOutputChannels := AOutputChannels;
   FDialogs := ADialogs;
   FToolchains := AToolchains;
   FProcesses := AProcesses;
@@ -1061,6 +1114,7 @@ begin
   FRepositories := TTyRepositoryRegistry.Create('');
   FHealth := TTyPackageHealth.Create;
   FArtifactRegistry := TTyArtifactRegistry.Create;
+  AddDeployProvider(TTyLocalDeployProvider.Create);
   FDeployTarget := Default(TTyDeployTarget);
   FActiveTarget := Default(TTyBuildTarget);
   FCatalog := TTyTemplateCatalog.Create;
@@ -1087,6 +1141,7 @@ begin
     FTaskRuns[Index].Free;
   SetLength(FTaskRuns, 0);
   SetLength(FTaskRouted, 0);
+  SetLength(FTaskChannels, 0);
   SetLength(FTaskDiagnostics, 0);
   for Index := 0 to High(FMergeSessions) do
     FMergeSessions[Index].Free;
@@ -1118,8 +1173,8 @@ begin
   FreeAndNil(FGraph);
   FEditorView.Free;
   FEditorView := nil;
-  FOutputView.Free;
-  FOutputView := nil;
+  FOutputChannels.Free;
+  FOutputChannels := nil;
   FreeAndNil(FHealth);
   FreeAndNil(FArtifactRegistry);
   FreeAndNil(FTaskGraph);
@@ -1445,7 +1500,7 @@ begin
                   AResponse.Items[0].Column);
           lrkReferences:
             for Index := 0 to High(AResponse.Items) do
-              FOutputView.AppendLine(Format('%s(%d,%d)',
+              WriteCommandLine(tocLanguage, Format('%s(%d,%d)',
                 [AResponse.Items[Index].Path, AResponse.Items[Index].Line,
                  AResponse.Items[Index].Column]));
         end;
@@ -1453,7 +1508,10 @@ begin
     loUnknown, loContextIncomplete:
       begin
         if AResponse.Reason <> '' then
-          FOutputView.AppendLine(AResponse.Reason);
+          if AKind in [lrkDefinition, lrkReferences] then
+            WriteCommandLine(tocLanguage, AResponse.Reason)
+          else
+            WriteQuietLine(tocLanguage, AResponse.Reason);
       end;
   end;
 end;
@@ -1481,7 +1539,7 @@ begin
     FPendingRename := Default(TTyWorkspaceEdit);
     FPendingRenameReason := Reason;
     if Reason <> '' then
-      FOutputView.AppendLine(Reason);
+      WriteCommandLine(tocLanguage, Reason);
   end;
 end;
 
@@ -1719,6 +1777,27 @@ end;
 function TAppController.GetArtifactAvailable: Boolean;
 begin
   Result := FBuildSucceeded and FArtifactPublished;
+end;
+
+function TAppController.OperationChannel: TTyOutputChannel;
+begin
+  if InterruptedOperation = aosRunning then
+    Result := tocRun
+  else
+    Result := tocBuild;
+end;
+
+procedure TAppController.WriteCommandLine(AChannel: TTyOutputChannel;
+  const AText: string);
+begin
+  FOutputChannels.Show(AChannel);
+  FOutputChannels.View(AChannel).AppendLine(AText);
+end;
+
+procedure TAppController.WriteQuietLine(AChannel: TTyOutputChannel;
+  const AText: string);
+begin
+  FOutputChannels.View(AChannel).AppendLine(AText);
 end;
 
 function TAppController.InterruptedOperation: TAppOperationState;
@@ -1989,6 +2068,7 @@ end;
 function TAppController.ConfirmClose: Boolean;
 var
   Index: Integer;
+  MergeError: string;
 begin
   Result := False;
   if HasActiveOperations and
@@ -2002,6 +2082,22 @@ begin
     FEditorView.BindDocument(FStore.Active);
     if not ApproveDiscardingChanges then
       Exit;
+  end;
+  for Index := 0 to High(FMergeSessions) do
+  begin
+    if not FMergeSessions[Index].ResultModified then
+      Continue;
+    case FDialogs.AskUnsavedChanges(FMergeSessions[Index].FullPath) of
+      tucSave:
+        if not FMergeSessions[Index].ResolveAndStage(MergeError) then
+        begin
+          FDialogs.ReportMessage(MergeError);
+          Exit;
+        end;
+      tucDiscard: ;
+    else
+      Exit;
+    end;
   end;
   Result := True;
 end;
@@ -2777,7 +2873,7 @@ begin
   if Session.OpenSymbol(Pending.Symbol, FDocChain, Dummy) then
     Exit;
   if Dummy <> '' then
-    FOutputView.AppendLine(Dummy);
+    WriteCommandLine(tocDocumentation, Dummy);
 end;
 
 function TAppController.ExplainDiagnosticLine(const ARawLine: string;
@@ -3503,8 +3599,23 @@ begin
   FDialogs := ADialogs;
 end;
 
+procedure TAppController.NoteHookStart(AReport: Boolean;
+  const AReason: string);
+begin
+  FHookStartReason := AReason;
+  if AReport then
+    FDialogs.ReportMessage(AReason);
+end;
+
+procedure TAppController.NoteDeployProblem(const AReason: string);
+begin
+  FLastDeployError := AReason;
+  WriteCommandLine(tocBuild, AppOutputDeployPrefix + AReason);
+end;
+
 function TAppController.StartHookRun(const ATaskName, AUnknownMessage: string;
-  out ARun: TTyTaskRun): Boolean;
+  out ARun: TTyTaskRun; AReport: Boolean;
+  AChannel: TTyOutputChannel): Boolean;
 var
   ErrorText: string;
   Plan: TTyTaskArray;
@@ -3512,23 +3623,24 @@ var
 begin
   Result := False;
   ARun := nil;
+  FHookStartReason := '';
   if FTaskGraph.Find(ATaskName) < 0 then
   begin
     ErrorText := AUnknownMessage + ATaskName;
-    FDialogs.ReportMessage(ErrorText);
+    NoteHookStart(AReport, ErrorText);
     Exit;
   end;
   SyncCommandDeps;
   if not FTaskGraph.ResolveRunPlanWithCommands(ATaskName,
     @FCommands.ResolveDeps, Plan, ErrorText) then
   begin
-    FDialogs.ReportMessage(ErrorText);
+    NoteHookStart(AReport, ErrorText);
     Exit;
   end;
   if Length(Plan) = 0 then
   begin
     ErrorText := AUnknownMessage + ATaskName;
-    FDialogs.ReportMessage(ErrorText);
+    NoteHookStart(AReport, ErrorText);
     Exit;
   end;
   if not FTaskStore.TaskWithSecrets(ATaskName, Resolved) then
@@ -3538,16 +3650,18 @@ begin
   begin
     ARun.Free;
     ARun := nil;
-    FDialogs.ReportMessage(ErrorText);
+    NoteHookStart(AReport, ErrorText);
     Exit;
   end;
   SetLength(FTaskRuns, Length(FTaskRuns) + 1);
   FTaskRuns[High(FTaskRuns)] := ARun;
   SetLength(FTaskRouted, Length(FTaskRouted) + 1);
   FTaskRouted[High(FTaskRouted)] := 0;
+  SetLength(FTaskChannels, Length(FTaskChannels) + 1);
+  FTaskChannels[High(FTaskChannels)] := AChannel;
   SetLength(FTaskRecorded, Length(FTaskRecorded) + 1);
   FTaskRecorded[High(FTaskRecorded)] := False;
-  FOutputView.DiagnosticsEnabled := True;
+  FOutputChannels.View(tocBuild).DiagnosticsEnabled := True;
   Result := True;
 end;
 
@@ -3565,10 +3679,10 @@ begin
     begin
       if FHookRun.Readiness = rsReady then
       begin
-        FOutputView.AppendLine(FPendingBuildPlan.DisplayCommand);
+        WriteQuietLine(tocBuild, FPendingBuildPlan.DisplayCommand);
         FHookPhase := bhpNone;
         FHookRun := nil;
-        if not StartRunner(FPendingBuildPlan.ProcessSpec) then
+        if not StartRunner(FPendingBuildPlan.ProcessSpec, tocBuild) then
           Exit;
         FOperationState := aosBuilding;
       end
@@ -3587,10 +3701,10 @@ begin
       Exit;
     if FHookRun.ExitCode = 0 then
     begin
-      FOutputView.AppendLine(FPendingBuildPlan.DisplayCommand);
+      WriteQuietLine(tocBuild, FPendingBuildPlan.DisplayCommand);
       FHookPhase := bhpNone;
       FHookRun := nil;
-      if not StartRunner(FPendingBuildPlan.ProcessSpec) then
+      if not StartRunner(FPendingBuildPlan.ProcessSpec, tocBuild) then
         Exit;
       FOperationState := aosBuilding;
     end
@@ -3622,7 +3736,7 @@ var
 begin
   if FPendingPostHook = '' then
     Exit;
-  FOutputView.AppendLine('Post-build hook: ' + FPendingPostHook);
+  WriteQuietLine(tocBuild, 'Post-build hook: ' + FPendingPostHook);
   if not StartHookRun(FPendingPostHook, AppMessageBuildHookUnknown,
     HookRun) then
     Exit;
@@ -3644,11 +3758,10 @@ begin
     begin
       if FHookRun.Readiness = rsReady then
       begin
-        FOutputView.AppendLine(FPendingRunPlan.DisplayCommand);
-        FOutputView.DiagnosticsEnabled := False;
+        WriteQuietLine(tocRun, FPendingRunPlan.DisplayCommand);
         FHookPhase := bhpNone;
         FHookRun := nil;
-        if not StartRunner(FPendingRunPlan.ProcessSpec) then
+        if not StartRunner(FPendingRunPlan.ProcessSpec, tocRun) then
           Exit;
         FOperationState := aosRunning;
       end
@@ -3667,11 +3780,10 @@ begin
       Exit;
     if FHookRun.ExitCode = 0 then
     begin
-      FOutputView.AppendLine(FPendingRunPlan.DisplayCommand);
-      FOutputView.DiagnosticsEnabled := False;
+      WriteQuietLine(tocRun, FPendingRunPlan.DisplayCommand);
       FHookPhase := bhpNone;
       FHookRun := nil;
-      if not StartRunner(FPendingRunPlan.ProcessSpec) then
+      if not StartRunner(FPendingRunPlan.ProcessSpec, tocRun) then
         Exit;
       FOperationState := aosRunning;
     end
@@ -3703,9 +3815,9 @@ var
 begin
   if FPendingPostRun = '' then
     Exit;
-  FOutputView.AppendLine('Post-run hook: ' + FPendingPostRun);
+  WriteQuietLine(tocRun, 'Post-run hook: ' + FPendingPostRun);
   if not StartHookRun(FPendingPostRun, AppMessageLaunchHookUnknown,
-    HookRun) then
+    HookRun, True, tocRun) then
     Exit;
   FHookPhase := bhpPostRun;
   FHookRun := HookRun;
@@ -3717,19 +3829,17 @@ begin
   FExternalTools[High(FExternalTools)] := ATool;
 end;
 
-procedure TAppController.BindTaskSidecar(const APath: string);
+function TAppController.LoadTaskSidecar(const APath: string;
+  out AError: string): Boolean;
 var
-  ErrorText: string;
   Fresh: TTyTaskStore;
   Index: Integer;
 begin
+  Result := False;
   Fresh := TTyTaskStore.Create(APath);
   try
-    if not Fresh.Load(ErrorText) then
-    begin
-      FDialogs.ReportMessage(ErrorText);
+    if not Fresh.Load(AError) then
       Exit;
-    end;
     FreeAndNil(FTaskStore);
     FTaskStore := Fresh;
     Fresh := nil;
@@ -3740,10 +3850,81 @@ begin
     SetLength(FExternalTools, 0);
     for Index := 0 to FTaskStore.ExternalToolCount - 1 do
       AddExternalTool(FTaskStore.ExternalTools[Index]);
-    ReportCrashedTaskRuns;
+    Result := True;
   finally
     Fresh.Free;
   end;
+end;
+
+procedure TAppController.BindTaskSidecar(const APath: string);
+var
+  ErrorText: string;
+begin
+  if not LoadTaskSidecar(APath, ErrorText) then
+  begin
+    FDialogs.ReportMessage(ErrorText);
+    Exit;
+  end;
+  ReportCrashedTaskRuns;
+end;
+
+procedure TAppController.ClearTaskDeclarations;
+begin
+  FreeAndNil(FTaskStore);
+  FTaskStore := TTyTaskStore.Create('');
+  FTaskGraph.Clear;
+  SetLength(FExternalTools, 0);
+end;
+
+function TAppController.BindWorkspaceTasks(const AWorkspaceRoot: string;
+  out AError: string): Boolean;
+var
+  Declared: Boolean;
+  Path: string;
+begin
+  AError := '';
+  Path := TaskSidecarPath(AWorkspaceRoot);
+  Declared := FileExists(Path);
+  Result := True;
+  if Declared then
+    Result := LoadTaskSidecar(Path, AError);
+  if not (Declared and Result) then
+    ClearTaskDeclarations;
+  FTaskWorkspaceRoot := ExcludeTrailingPathDelimiter(AWorkspaceRoot);
+  FTasksError := AError;
+end;
+
+function TAppController.StopTask(const AName: string): Boolean;
+var
+  Index: Integer;
+  WholePlan: Boolean;
+begin
+  Result := False;
+  WholePlan := PendingPlanWillRun(AName);
+  for Index := 0 to High(FTaskRuns) do
+    if FTaskRuns[Index].Running and
+      (SameText(FTaskRuns[Index].Task.Name, AName) or (WholePlan and
+      (FindPendingPlanIndex(FTaskRuns[Index].Task.Name) >= 0))) then
+    begin
+      FTaskRuns[Index].RequestStop;
+      Result := True;
+    end;
+  if Result and (Length(FPendingPlan) > 0) and
+    (FindPendingPlanIndex(AName) >= 0) then
+  begin
+    FPendingPlanStopped := True;
+    ClearPendingRestart;
+  end;
+end;
+
+function TAppController.GetDeclaredTaskCount: Integer;
+begin
+  Result := FTaskGraph.Count;
+end;
+
+function TAppController.GetDeclaredTask(AIndex: Integer): TTyTask;
+begin
+  Result := FTaskGraph.Tasks[AIndex];
 end;
 
 procedure TAppController.CheckDeployHook;
@@ -3764,7 +3945,7 @@ begin
         FHookRun := nil;
         if not RunPendingDeployPipeline(ErrorText) then
         begin
-          FDialogs.ReportMessage(ErrorText);
+          NoteDeployProblem(ErrorText);
           Exit;
         end;
         StartPostDeployHook;
@@ -3774,7 +3955,7 @@ begin
       begin
         ErrorText := AppMessageDeployHookFailed + FHookRun.Task.Name +
           ' (ready ' + FHookRun.ReadinessNote + ')';
-        FDialogs.ReportMessage(ErrorText);
+        NoteDeployProblem(ErrorText);
         FLastDeploySucceeded := False;
         FHookPhase := bhpNone;
         FHookRun := nil;
@@ -3789,7 +3970,7 @@ begin
       FHookRun := nil;
       if not RunPendingDeployPipeline(ErrorText) then
       begin
-        FDialogs.ReportMessage(ErrorText);
+        NoteDeployProblem(ErrorText);
         Exit;
       end;
       StartPostDeployHook;
@@ -3798,7 +3979,7 @@ begin
     begin
       ErrorText := AppMessageDeployHookFailed + FHookRun.Task.Name +
         ' (exit ' + IntToStr(FHookRun.ExitCode) + ')';
-      FDialogs.ReportMessage(ErrorText);
+      NoteDeployProblem(ErrorText);
       FLastDeploySucceeded := False;
       FHookPhase := bhpNone;
       FHookRun := nil;
@@ -3811,7 +3992,7 @@ begin
     begin
       ErrorText := AppMessagePostDeployHookFailed + FHookRun.Task.Name +
         ' (exit ' + IntToStr(FHookRun.ExitCode) + ')';
-      FDialogs.ReportMessage(ErrorText);
+      NoteDeployProblem(ErrorText);
     end;
     FHookPhase := bhpNone;
     FHookRun := nil;
@@ -3824,10 +4005,14 @@ var
 begin
   if FPendingPostDeploy = '' then
     Exit;
-  FOutputView.AppendLine('Post-deploy hook: ' + FPendingPostDeploy);
+  WriteQuietLine(tocBuild, 'Post-deploy hook: ' + FPendingPostDeploy);
   if not StartHookRun(FPendingPostDeploy, AppMessageDeployHookUnknown,
-    HookRun) then
+    HookRun, False) then
+  begin
+    FLastDeploySucceeded := True;
+    NoteDeployProblem(FHookStartReason);
     Exit;
+  end;
   FHookPhase := bhpPostDeploy;
   FHookRun := HookRun;
 end;
@@ -4024,7 +4209,7 @@ begin
 end;
 
 function TAppController.StartResolvedPlan(const AName: string;
-  const Plan: TTyTaskArray; out AError: string): Boolean;
+  const Plan: TTyTaskArray; AShows: Boolean; out AError: string): Boolean;
 var
   NodeAt: Integer;
   NodeTarget: string;
@@ -4077,6 +4262,7 @@ begin
   FPendingPlanRun := nil;
   FPendingPlanName := AName;
   FPendingPlanParallel := PlanAllowsParallel(Plan);
+  FPendingPlanShows := AShows;
   FPendingPlanStopped := False;
   FPendingPlanFailed := False;
   FPendingPlanFailName := '';
@@ -4092,6 +4278,12 @@ begin
 end;
 
 function TAppController.RunTask(const AName: string;
+  out AError: string): Boolean;
+begin
+  Result := StartNamedPlan(AName, True, AError);
+end;
+
+function TAppController.StartNamedPlan(const AName: string; AShows: Boolean;
   out AError: string): Boolean;
 var
   Plan: TTyTaskArray;
@@ -4123,7 +4315,7 @@ begin
     FDialogs.ReportMessage(AError);
     Exit;
   end;
-  Result := StartResolvedPlan(AName, Plan, AError);
+  Result := StartResolvedPlan(AName, Plan, AShows, AError);
 end;
 
 function TAppController.RunDefaultTaskInGroup(const AGroup: string;
@@ -4157,7 +4349,7 @@ begin
     FDialogs.ReportMessage(AError);
     Exit;
   end;
-  Result := StartResolvedPlan(DefaultTask.Name, Plan, AError);
+  Result := StartResolvedPlan(DefaultTask.Name, Plan, True, AError);
 end;
 
 function TAppController.RunExternalTool(const AName: string;
@@ -4195,7 +4387,7 @@ begin
   end;
   SetLength(Plan, 1);
   Plan[0] := ToolAsTask(FExternalTools[FoundAt]);
-  Result := StartResolvedPlan(AName, Plan, AError);
+  Result := StartResolvedPlan(AName, Plan, True, AError);
 end;
 
 procedure TAppController.AbandonTaskPlan;
@@ -4206,6 +4398,7 @@ begin
   FPendingPlanRun := nil;
   FPendingPlanName := '';
   FPendingPlanParallel := False;
+  FPendingPlanShows := False;
   FPendingPlanStopped := False;
   FPendingPlanFailed := False;
   FPendingPlanFailName := '';
@@ -4331,6 +4524,18 @@ begin
       Result := Index;
       Exit;
     end;
+end;
+
+function TAppController.PendingPlanWillRun(const AName: string): Boolean;
+var
+  At: Integer;
+begin
+  At := FindPendingPlanIndex(AName);
+  if At < 0 then
+    Exit(False);
+  if FPendingPlanParallel then
+    Exit(not PlanNodeStarted(At));
+  Result := At > FPendingPlanAt;
 end;
 
 function TAppController.PendingPlanDependsOn(AIndex: Integer;
@@ -4547,14 +4752,27 @@ begin
     FTaskRuns[High(FTaskRuns)] := TaskRun;
     SetLength(FTaskRouted, Length(FTaskRouted) + 1);
     FTaskRouted[High(FTaskRouted)] := 0;
+    SetLength(FTaskChannels, Length(FTaskChannels) + 1);
+    FTaskChannels[High(FTaskChannels)] := tocBuild;
     SetLength(FTaskRecorded, Length(FTaskRecorded) + 1);
     FTaskRecorded[High(FTaskRecorded)] := False;
     SetLength(FPlanStarted, Length(FPlanStarted) + 1);
     FPlanStarted[High(FPlanStarted)] := At;
-    FOutputView.DiagnosticsEnabled := True;
+    FOutputChannels.View(tocBuild).DiagnosticsEnabled := True;
     FPendingPlanRun := TaskRun;
     NoteCrashPlan(FPendingPlanName, TaskRun.OwnedProcessId);
   end;
+end;
+
+function TAppController.ExitedParallelRun: TTyTaskRun;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  for Index := 0 to High(FTaskRuns) do
+    if FTaskRuns[Index].ExitObserved and not FTaskRecorded[Index] and
+      (FindPendingPlanIndex(FTaskRuns[Index].Task.Name) >= 0) then
+      Exit(FTaskRuns[Index]);
 end;
 
 procedure TAppController.AdvanceParallelPlan;
@@ -4565,14 +4783,7 @@ var
   Index: Integer;
   Skipped: string;
 begin
-  Exited := nil;
-  for Index := 0 to High(FTaskRuns) do
-    if FTaskRuns[Index].ExitObserved and not FTaskRecorded[Index] and
-      (FindPendingPlanIndex(FTaskRuns[Index].Task.Name) >= 0) then
-    begin
-      Exited := FTaskRuns[Index];
-      Break;
-    end;
+  Exited := ExitedParallelRun;
   if not Assigned(Exited) then
     Exit;
   FPendingPlanRun := Exited;
@@ -4587,7 +4798,7 @@ begin
         Dummy := FPendingRestart;
         AbandonTaskPlan;
         ClearPendingRestart;
-        if not RunTask(Dummy, Skipped) then
+        if not StartNamedPlan(Dummy, False, Skipped) then
           Exit;
         NoteOnSaveRun(Dummy);
         Exit;
@@ -4666,7 +4877,7 @@ begin
       Dummy := FPendingRestart;
       AbandonTaskPlan;
       ClearPendingRestart;
-      if not RunTask(Dummy, Skipped) then
+      if not StartNamedPlan(Dummy, False, Skipped) then
         Exit;
       NoteOnSaveRun(Dummy);
       Exit;
@@ -4737,9 +4948,11 @@ begin
     FTaskRuns[High(FTaskRuns)] := TaskRun;
     SetLength(FTaskRouted, Length(FTaskRouted) + 1);
     FTaskRouted[High(FTaskRouted)] := 0;
+    SetLength(FTaskChannels, Length(FTaskChannels) + 1);
+    FTaskChannels[High(FTaskChannels)] := tocBuild;
     SetLength(FTaskRecorded, Length(FTaskRecorded) + 1);
     FTaskRecorded[High(FTaskRecorded)] := False;
-    FOutputView.DiagnosticsEnabled := True;
+    FOutputChannels.View(tocBuild).DiagnosticsEnabled := True;
     FPendingPlanRun := TaskRun;
     NoteCrashPlan(FPendingPlanName, TaskRun.OwnedProcessId);
     Exit;
@@ -4758,7 +4971,8 @@ begin
     Exit;
   if FPendingPlanParallel then
   begin
-    AdvanceParallelPlan;
+    while FPendingPlanParallel and Assigned(ExitedParallelRun) do
+      AdvanceParallelPlan;
     Exit;
   end;
   if not Assigned(FPendingPlanRun) then
@@ -4776,7 +4990,7 @@ begin
       Dummy := FPendingRestart;
       AbandonTaskPlan;
       ClearPendingRestart;
-      if not RunTask(Dummy, Skipped) then
+      if not StartNamedPlan(Dummy, False, Skipped) then
         Exit;
       NoteOnSaveRun(Dummy);
       Exit;
@@ -4857,7 +5071,7 @@ begin
     Dummy := FPendingRestart;
     AbandonTaskPlan;
     ClearPendingRestart;
-    if not RunTask(Dummy, Skipped) then
+    if not StartNamedPlan(Dummy, False, Skipped) then
       Exit;
     NoteOnSaveRun(Dummy);
     Exit;
@@ -4973,6 +5187,86 @@ begin
   Result := FTaskStore.DeployHooks;
 end;
 
+function TAppController.GetDeployRunning: Boolean;
+begin
+  Result := FHookPhase in [bhpPreDeploy, bhpPostDeploy];
+end;
+
+function TAppController.LastArtifact(const AProjectPath: string;
+  out AArtifact: TTyArtifact): Boolean;
+var
+  Built: string;
+  Outputs: array of string;
+begin
+  AArtifact := Default(TTyArtifact);
+  Result := False;
+  Built := RecordedArtifact(AProjectPath);
+  if (Built = '') or not FileExists(Built) then
+    Exit;
+  Outputs := [Built];
+  AArtifact := NewArtifact(ExtractFileName(Built), akExecutable,
+    AProjectPath, '', '', Built, Outputs);
+  Result := True;
+end;
+
+function TAppController.StartupArtifact(out AArtifact: TTyArtifact;
+  out AReason: string): Boolean;
+var
+  ProjectPath: string;
+begin
+  AReason := '';
+  ProjectPath := RunTargetPath;
+  if ProjectPath = '' then
+  begin
+    AArtifact := Default(TTyArtifact);
+    AReason := AppMessageDeployNoProject;
+    Exit(False);
+  end;
+  Result := LastArtifact(ProjectPath, AArtifact);
+  if not Result then
+    AReason := AppMessageDeployNoBuild;
+end;
+
+function TAppController.CheckDeployDestination(const AArtifact: TTyArtifact;
+  const ADestination: string; out AResolved, AReason: string): Boolean;
+var
+  Absolute: Boolean;
+  Deployed, Primary, SourceDirectory: string;
+begin
+  Result := False;
+  AReason := '';
+  Absolute := (ADestination <> '') and
+    ((ExtractFileDrive(ADestination) <> '') or
+    (ADestination[1] in ['/', '\']));
+  if Absolute or (AArtifact.ProjectPath = '') then
+    AResolved := ExpandFileName(ADestination)
+  else
+    AResolved := ExpandFileName(ExtractFilePath(
+      ExpandFileName(AArtifact.ProjectPath)) + ADestination);
+  AResolved := ExcludeTrailingPathDelimiter(AResolved);
+  Primary := ExcludeTrailingPathDelimiter(AArtifact.PrimaryOutput);
+  if Primary = '' then
+    Exit(True);
+  Deployed := IncludeTrailingPathDelimiter(AResolved) +
+    ExtractFileName(Primary);
+  SourceDirectory := IncludeTrailingPathDelimiter(ExpandFileName(Primary));
+  if SameProjectPath(Deployed, Primary) or
+    (DirectoryExists(Primary) and not FileExists(Primary) and
+    (Pos(LowerCase(SourceDirectory),
+    LowerCase(IncludeTrailingPathDelimiter(AResolved))) = 1)) then
+  begin
+    AReason := AppMessageDeployOverwritesBuild + AArtifact.PrimaryOutput;
+    Exit;
+  end;
+  Result := True;
+end;
+
+procedure TAppController.RecordArtifactForTest(const AProjectPath,
+  AArtifact: string);
+begin
+  RecordArtifact(AProjectPath, AArtifact);
+end;
+
 function TAppController.GetDebugHooks: TTyDebugHooks;
 begin
   Result := FTaskStore.DebugHooks;
@@ -5016,7 +5310,7 @@ begin
     FDialogs.ReportMessage(AError);
     Exit;
   end;
-  Result := StartResolvedPlan(AName, FLastPlan, AError);
+  Result := StartResolvedPlan(AName, FLastPlan, True, AError);
 end;
 
 function TAppController.RunDegradedTaskForTest(const AName: string;
@@ -5097,7 +5391,7 @@ begin
     FDialogs.ReportMessage(AError);
     Exit;
   end;
-  Result := RunTask(AName, AError);
+  Result := StartNamedPlan(AName, False, AError);
 end;
 
 function TAppController.RunOnSaveTasks(out AError: string): Boolean;
@@ -5131,7 +5425,7 @@ begin
       end;
       if OnSaveDebounced(FTaskGraph[Index]) then
         Continue;
-      if not RunTask(FTaskGraph[Index].Name, AError) then
+      if not StartNamedPlan(FTaskGraph[Index].Name, False, AError) then
         Exit(False);
       NoteOnSaveRun(FTaskGraph[Index].Name);
     end;
@@ -5622,13 +5916,24 @@ begin
     Routed := FTaskRouted[Index];
     while Routed < Length(Fresh) do
     begin
-      FOutputView.AppendLine(Fresh[Routed].RawLine);
+      if (Routed = 0) and FirstLineTakesTheView(Index) then
+        WriteCommandLine(FTaskChannels[Index], Fresh[Routed].RawLine)
+      else
+        WriteQuietLine(FTaskChannels[Index], Fresh[Routed].RawLine);
       SetLength(FTaskDiagnostics, Length(FTaskDiagnostics) + 1);
       FTaskDiagnostics[High(FTaskDiagnostics)] := Fresh[Routed];
       Inc(Routed);
     end;
     FTaskRouted[Index] := Routed;
   end;
+end;
+
+function TAppController.FirstLineTakesTheView(AIndex: Integer): Boolean;
+begin
+  Result := FPendingPlanShows and
+    (FindPendingPlanIndex(FTaskRuns[AIndex].Task.Name) >= 0);
+  if Result then
+    FPendingPlanShows := False;
 end;
 
 procedure TAppController.PollTerminals;
@@ -5780,6 +6085,8 @@ end;
 procedure TAppController.SetDeployTarget(const ATarget: TTyDeployTarget);
 begin
   FDeployTarget := ATarget;
+  if FDeployTarget.Environment = '' then
+    FDeployTarget.Environment := 'local';
 end;
 
 function TAppController.DeployArtifact(const AArtifact: TTyArtifact;
@@ -5793,19 +6100,22 @@ begin
   if FHookPhase <> bhpNone then
   begin
     AError := AppMessageDeployWhileBusy;
-    FDialogs.ReportMessage(AError);
+    NoteDeployProblem(AError);
     Exit;
   end;
+  FLastDeploySucceeded := False;
+  FLastDeployError := '';
   Hooks := FTaskStore.DeployHooks;
   if Hooks.PreDeployTask <> '' then
   begin
     if not StartHookRun(Hooks.PreDeployTask, AppMessageDeployHookUnknown,
-      HookRun) then
+      HookRun, False) then
     begin
-      AError := AppMessageDeployHookUnknown + Hooks.PreDeployTask;
+      AError := FHookStartReason;
+      NoteDeployProblem(AError);
       Exit;
     end;
-    FOutputView.AppendLine('Pre-deploy hook: ' + Hooks.PreDeployTask);
+    WriteCommandLine(tocBuild, 'Pre-deploy hook: ' + Hooks.PreDeployTask);
     FPendingDeployArtifact := AArtifact;
     FPendingDeployTarget := FDeployTarget;
     FPendingPostDeploy := Hooks.PostDeployTask;
@@ -5816,7 +6126,7 @@ begin
   end;
   if not RunDeployPipeline(AArtifact, FDeployTarget, AOperation, AError) then
   begin
-    FDialogs.ReportMessage(AError);
+    NoteDeployProblem(AError);
     Exit;
   end;
   FLastDeployOperation := AOperation;
@@ -5841,51 +6151,28 @@ function TAppController.RunDeployPipeline(const AArtifact: TTyArtifact;
   out AError: string): Boolean;
 var
   Index: Integer;
-  Pipeline: TTyDeployPipeline;
-  Registry: TTyArtifactRegistry;
-  ResultData: TTyDeployLaunchResult;
+  Provider: IDeployProvider;
 begin
   Result := False;
   AOperation := Default(TTyDeployOperation);
-  Registry := TTyArtifactRegistry.Create;
-  try
-    Registry.Add(AArtifact);
-    Pipeline := TTyDeployPipeline.Create(FProcesses, Registry);
-    try
-      for Index := 0 to High(FDeployProviders) do
-        Pipeline.AddProvider(FDeployProviders[Index]);
-      if Length(FDeployProviders) = 0 then
-      begin
-        AError := DeployNotRunnablePrefix + AArtifact.Id;
-        Exit;
-      end;
-      if not Pipeline.ExecuteArtifact(AArtifact, ATarget, [], ATarget.DestinationDirectory,
-        ResultData) then
-      begin
-        AError := ResultData.Reason;
-        if AError = '' then
-          AError := DeployNotRunnablePrefix + AArtifact.Id;
-        Exit;
-      end;
-      if not ResultData.Launched then
-      begin
-        AError := ResultData.Reason;
-        if AError = '' then
-          AError := DeployNotRunnablePrefix + AArtifact.Id;
-        Exit;
-      end;
-      AOperation.ProviderName := '';
-      AOperation.ArtifactId := AArtifact.Id;
-      AOperation.SourceLocation := AArtifact.PrimaryOutput;
-      AOperation.DeployedLocation := ResultData.DeployedLocation;
-      AError := '';
-      Result := True;
-    finally
-      Pipeline.Free;
+  Provider := nil;
+  for Index := 0 to High(FDeployProviders) do
+    if Assigned(FDeployProviders[Index]) and
+      FDeployProviders[Index].CanDeploy(AArtifact, ATarget) then
+    begin
+      Provider := FDeployProviders[Index];
+      Break;
     end;
-  finally
-    Registry.Free;
+  if Provider = nil then
+  begin
+    AError := DeployNotRunnablePrefix + AArtifact.Id;
+    Exit;
   end;
+  if not Provider.Deploy(AArtifact, ATarget, AOperation, AError) then
+    Exit;
+  AOperation.ProviderName := Provider.ProviderName;
+  AError := '';
+  Result := True;
 end;
 
 function TAppController.RunPendingDeployPipeline(
@@ -5902,6 +6189,7 @@ begin
   end;
   FLastDeployOperation := Operation;
   FLastDeploySucceeded := True;
+  FLastDeployError := '';
 end;
 
 function TAppController.BeginMerge(
@@ -5926,6 +6214,42 @@ begin
   SetLength(FMergeSessions, Length(FMergeSessions) + 1);
   FMergeSessions[High(FMergeSessions)] := Session;
   AError := '';
+  Result := True;
+end;
+
+function TAppController.OpenMerge(const ASnapshot: TTyRepositorySnapshot;
+  const APath: UTF8String; out AIndex: Integer;
+  out AError: string): Boolean;
+var
+  Base, Ours, Theirs: UTF8String;
+  Found: Boolean;
+  Provider: TTyGitProvider;
+begin
+  Result := False;
+  AIndex := -1;
+  if not Assigned(ASnapshot) then
+  begin
+    AError := 'no repository snapshot was supplied';
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  Provider := TTyGitProvider.Create(ASnapshot.Root,
+    ASnapshot.GitExecutable, FStore);
+  try
+    Found := Provider.ConflictInputs(ASnapshot, APath, Base, Ours, Theirs,
+      AError);
+  finally
+    Provider.Free;
+  end;
+  if not Found then
+  begin
+    FDialogs.ReportMessage(AError);
+    Exit;
+  end;
+  if not BeginMerge(ASnapshot, APath, Base, Ours, Theirs, AError) then
+    Exit;
+  AIndex := High(FMergeSessions);
+  FMergeSessions[AIndex].StartFromConflictedFile;
   Result := True;
 end;
 
@@ -5958,8 +6282,8 @@ begin
     FBuiltVersion := 0;
     FLastExitCode := 0;
     FLastStopOutcome := psoNone;
-    FOutputView.DiagnosticsEnabled := False;
-    FOutputView.Clear;
+    FOutputChannels.View(tocBuild).DiagnosticsEnabled := False;
+    FOutputChannels.View(tocBuild).Clear;
   end;
   if FStore.Active.Encoding = teUnsupported then
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding)
@@ -6194,15 +6518,15 @@ begin
   FLastExitCode := 0;
   FLastStopOutcome := psoNone;
   FExitObserved := False;
-  FOutputView.Clear;
-  FOutputView.DiagnosticsEnabled := True;
+  FOutputChannels.View(tocBuild).Clear;
+  FOutputChannels.View(tocBuild).DiagnosticsEnabled := True;
 
   FArtifactPath := Plan.ArtifactPath;
   if Assigned(FProject) then
     FBuildingProjectPath := FProject.Path
   else
     FBuildingProjectPath := '';
-  FOutputView.AppendLine(ToolchainBanner(Toolchain));
+  WriteCommandLine(tocBuild, ToolchainBanner(Toolchain));
 
   Hooks := FTaskStore.BuildHooks;
   FPendingPostHook := Hooks.PostBuildTask;
@@ -6211,16 +6535,16 @@ begin
     if not StartHookRun(Hooks.PreBuildTask, AppMessageBuildHookUnknown,
       HookRun) then
       Exit;
-    FOutputView.AppendLine('Pre-build hook: ' + Hooks.PreBuildTask);
+    WriteQuietLine(tocBuild, 'Pre-build hook: ' + Hooks.PreBuildTask);
     FPendingBuildPlan := Plan;
     FHookPhase := bhpPreBuild;
     FHookRun := HookRun;
     Result := True;
     Exit;
   end;
-  FOutputView.AppendLine(Plan.DisplayCommand);
+  WriteQuietLine(tocBuild, Plan.DisplayCommand);
 
-  if not StartRunner(Plan.ProcessSpec) then
+  if not StartRunner(Plan.ProcessSpec, tocBuild) then
     Exit;
   FOperationState := aosBuilding;
   Result := True;
@@ -6646,7 +6970,8 @@ begin
   RebuildAnalysisContext;
 end;
 
-function TAppController.StartRunner(const ASpec: TProcessSpec): Boolean;
+function TAppController.StartRunner(const ASpec: TProcessSpec;
+  AChannel: TTyOutputChannel): Boolean;
 begin
   Result := False;
   FRunner := FProcesses.CreateRunner;
@@ -6658,7 +6983,7 @@ begin
     on E: Exception do
     begin
       ReleaseRunner;
-      FOutputView.AppendLine(E.Message);
+      WriteQuietLine(AChannel, E.Message);
       FDialogs.ReportMessage(E.Message);
       Exit;
     end;
@@ -6732,8 +7057,7 @@ begin
   FLastExitCode := 0;
   FLastStopOutcome := psoNone;
   FExitObserved := False;
-  FOutputView.DiagnosticsEnabled := False;
-  FOutputView.Clear;
+  FOutputChannels.View(tocRun).Clear;
 
   Plan := TLocalRunPlanner.Plan(Artifact, RunRoot);
 
@@ -6742,18 +7066,18 @@ begin
   if Hooks.PreLaunchTask <> '' then
   begin
     if not StartHookRun(Hooks.PreLaunchTask, AppMessageLaunchHookUnknown,
-      HookRun) then
+      HookRun, True, tocRun) then
       Exit;
-    FOutputView.AppendLine('Pre-launch hook: ' + Hooks.PreLaunchTask);
+    WriteCommandLine(tocRun, 'Pre-launch hook: ' + Hooks.PreLaunchTask);
     FPendingRunPlan := Plan;
     FHookPhase := bhpPreLaunch;
     FHookRun := HookRun;
     Result := True;
     Exit;
   end;
-  FOutputView.AppendLine(Plan.DisplayCommand);
+  WriteCommandLine(tocRun, Plan.DisplayCommand);
 
-  if not StartRunner(Plan.ProcessSpec) then
+  if not StartRunner(Plan.ProcessSpec, tocRun) then
     Exit;
   FOperationState := aosRunning;
   Result := True;
@@ -6814,14 +7138,13 @@ begin
   FLastExitCode := 0;
   FLastStopOutcome := psoNone;
   FExitObserved := False;
-  FOutputView.DiagnosticsEnabled := False;
-  FOutputView.Clear;
+  FOutputChannels.View(tocRun).Clear;
 
   Plan := TLocalRunPlanner.PlanCommand(Candidate, AProfile.Arguments,
     WorkDir);
-  FOutputView.AppendLine(Plan.DisplayCommand);
+  WriteCommandLine(tocRun, Plan.DisplayCommand);
 
-  if not StartRunner(Plan.ProcessSpec) then
+  if not StartRunner(Plan.ProcessSpec, tocRun) then
     Exit;
   FOperationState := aosRunning;
   Result := True;
@@ -6870,9 +7193,11 @@ begin
   if AText = ProcessTruncationMarker then
     Exit;
   if AIsStdErr then
-    FOutputView.AppendText(AText, tooStandardError)
+    FOutputChannels.View(OperationChannel).AppendText(AText,
+      tooStandardError)
   else
-    FOutputView.AppendText(AText, tooStandardOutput);
+    FOutputChannels.View(OperationChannel).AppendText(AText,
+      tooStandardOutput);
 end;
 
 procedure TAppController.HandleExit(Sender: TObject; AExitCode: Integer);
@@ -6889,7 +7214,7 @@ begin
   FExitObserved := False;
   if Assigned(FRunner) then
     FLastStopOutcome := FRunner.StopOutcome;
-  FOutputView.Flush;
+  FOutputChannels.View(OperationChannel).Flush;
   FinishedBuild := InterruptedOperation = aosBuilding;
   FinishedRun := InterruptedOperation = aosRunning;
   if FinishedBuild then
@@ -6904,7 +7229,8 @@ begin
         RecordArtifact(FBuildingProjectPath, '');
     end;
   end;
-  FOutputView.AppendLine(CompletionText(InterruptedOperation, FLastExitCode));
+  WriteQuietLine(OperationChannel,
+    CompletionText(InterruptedOperation, FLastExitCode));
   FOperationState := aosIdle;
   ReleaseRunner;
   if FinishedBuild then
@@ -6917,8 +7243,8 @@ procedure TAppController.AbandonOperation;
 begin
   FExitObserved := False;
   FLastStopOutcome := psoDeadlineExceeded;
-  FOutputView.Flush;
-  FOutputView.AppendLine(AbandonmentText(InterruptedOperation));
+  FOutputChannels.View(OperationChannel).Flush;
+  WriteQuietLine(OperationChannel, AbandonmentText(InterruptedOperation));
   FOperationState := aosIdle;
   ReleaseRunner;
   FDialogs.ReportMessage(AppMessageStopDeadlineExceeded);
@@ -7061,7 +7387,8 @@ begin
   Result := False;
   if not Assigned(FStore.Active) and not Assigned(FProject) then
     Exit;
-  if not FOutputView.TryDiagnosticAt(ARow, Diagnostic) then
+  if not FOutputChannels.View(FOutputChannels.Shown).TryDiagnosticAt(ARow,
+    Diagnostic) then
     Exit;
   DiagnosticPath := Diagnostic.FileName;
   if DiagnosticPath = '' then

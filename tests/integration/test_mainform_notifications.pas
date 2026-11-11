@@ -10,8 +10,10 @@ uses
   tyControls.ToolWindows, tyfpcode.ui.notificationsframe,
   tyfpcode.app.controller, tyfpcode.app.notifications,
   tyfpcode.app.operations, tyfpcode.app.presentation,
-  tyfpcode.core.settings, tyfpcode.mainform, tyControls.Notification,
-  tyControls.Alert, test_support;
+  tyfpcode.core.settings, tyfpcode.core.journal, tyfpcode.core.documentstore,
+  tyfpcode.core.workspace, tyfpcode.app.editortabs, tyControls.HtmlLabel,
+  tyfpcode.mainform, tyControls.Notification,
+  tyControls.Alert, test_support, test_controller;
 
 type
   TTyControlAccess = class(TControl);
@@ -25,6 +27,9 @@ type
     FSettingsSnapshot: RawByteString;
     function ChildNamed(const AName: string): TControl;
     function Frame: TTyNotificationsFrame;
+    function WriteOrphan(const AName, AText: string): string;
+    function RecoveryHtml: string;
+    function WelcomeIsActive: Boolean;
     procedure ClickTheBell;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
@@ -49,6 +54,9 @@ type
     procedure StatusSuffixNamesCountsAfterFailureAndMatchesControllerWhenQuiet;
     procedure AToastIsACornerCardThatClosesItself;
     procedure AClosedToastIsReleasedOnTheNextTick;
+    procedure InvokingTheRecoveryNotificationShowsWelcome;
+    procedure ARecoveryNotificationPostedUnderAnOpenListAppearsInIt;
+    procedure RecoverAndDiscardEachActOnOneDocument;
   end;
 
 implementation
@@ -444,6 +452,143 @@ begin
     FForm.StatusItemText(siOperations));
   AssertTrue('the toolchain item stays beside it',
     Pos(FForm.StatusItemText(siToolchain), FForm.StatusTextForTest) > 0);
+end;
+
+function TMainFormNotificationsTests.WriteOrphan(const AName,
+  AText: string): string;
+var
+  Journal: TTyJournal;
+  Store: TTyDocumentStore;
+  Workspace: TTyWorkspace;
+begin
+  Result := IncludeTrailingPathDelimiter(FRoot) + AName;
+  WriteTestFile(Result, RawByteString('unit ' + AName + ';'));
+  Workspace := TTyWorkspace.Create;
+  Store := TTyDocumentStore.Create;
+  try
+    AssertTrue('the workspace opens for the file',
+      Workspace.OpenForFile(Result));
+    Journal := TTyJournal.Create(Workspace.StateDirectory);
+    try
+      Store.Open(Result);
+      Store[0].ReplaceText(UnicodeString(AText));
+      Journal.NoteDocument(Store[0]);
+      Journal.Flush(GetTickCount64 + JournalDebounceMs + 1);
+    finally
+      Journal.Free;
+    end;
+  finally
+    Store.Free;
+    Workspace.Free;
+  end;
+end;
+
+function TMainFormNotificationsTests.RecoveryHtml: string;
+begin
+  Result := (FForm.WelcomeFrame.FindComponent('RecoveryLabel') as
+    TTyHtmlLabel).Html;
+end;
+
+function TMainFormNotificationsTests.WelcomeIsActive: Boolean;
+begin
+  Result := (FForm.EditorTabs.Active >= 0) and
+    (FForm.EditorTabs[FForm.EditorTabs.Active].Kind = etkWelcome);
+end;
+
+procedure TMainFormNotificationsTests.
+  InvokingTheRecoveryNotificationShowsWelcome;
+var
+  Key: Word;
+  Path: string;
+begin
+  Path := WriteOrphan('first.pas', 'unit first; { unsaved }');
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  FForm.ActivateTab(FForm.EditorTabs.IndexOfPath(Path));
+  AssertFalse('the file tab is in front', WelcomeIsActive);
+  FForm.OpenNotifications;
+  AssertEquals('the recovery notification lists', 1,
+    Length(FForm.NotificationTitlesForTest));
+  AssertEquals('under its title', 'Unsaved work can be recovered',
+    FForm.NotificationTitlesForTest[0]);
+  Frame.NotificationsList.ItemIndex := 0;
+  Key := VK_RETURN;
+  Frame.NotificationsList.OnKeyDown(Frame.NotificationsList, Key, []);
+  AssertTrue('the list is not closed inside its own event',
+    FForm.NotificationsShowing);
+  FForm.Poll;
+  AssertTrue('invoking it shows Welcome', WelcomeIsActive);
+  AssertFalse('and the list has closed', FForm.NotificationsShowing);
+  AssertTrue('the work is still on offer there',
+    Pos('tyfpcode:recover/0', RecoveryHtml) > 0);
+end;
+
+procedure TMainFormNotificationsTests.
+  ARecoveryNotificationPostedUnderAnOpenListAppearsInIt;
+var
+  Path: string;
+begin
+  Path := WriteOrphan('first.pas', 'unit first; { unsaved }');
+  FForm.PostNotificationForTest(ntAlert, 'Toolchain updated', 'fpc', 'a');
+  FForm.OpenNotifications;
+  AssertEquals('one row lists before the work is found', 1,
+    Length(FForm.NotificationTitlesForTest));
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  AssertTrue('the list stays open', FForm.NotificationsShowing);
+  AssertEquals('the open list shows the new row without reopening', 2,
+    Length(FForm.NotificationTitlesForTest));
+  AssertEquals('it is the recovery one', 'Unsaved work can be recovered',
+    FForm.NotificationTitlesForTest[1]);
+end;
+
+procedure TMainFormNotificationsTests.RecoverAndDiscardEachActOnOneDocument;
+var
+  Dialogs: TFakeAppDialogs;
+  First, Second, Later, Earlier: string;
+  StateDirectory: string;
+begin
+  First := WriteOrphan('first.pas', 'unit first; { unsaved }');
+  Second := WriteOrphan('second.pas', 'unit second; { unsaved }');
+  AssertTrue('the file opens', FForm.OpenDocument(First));
+  Dialogs := TFakeAppDialogs.Create;
+  Dialogs.ConfirmAnswer := True;
+  FForm.SetDialogsForTest(Dialogs);
+  StateDirectory := FForm.Workspace.StateDirectory;
+  AssertEquals('two documents are on offer', 2,
+    Length(TTyJournalScan.Scan(StateDirectory)));
+  AssertTrue('both are named in Welcome',
+    (Pos('first.pas', RecoveryHtml) > 0) and
+    (Pos('second.pas', RecoveryHtml) > 0));
+  if Pos('first.pas', RecoveryHtml) < Pos('second.pas', RecoveryHtml) then
+  begin
+    Earlier := 'first.pas';
+    Later := 'second.pas';
+  end
+  else
+  begin
+    Earlier := 'second.pas';
+    Later := 'first.pas';
+  end;
+  FForm.WelcomeFrame.ClickLinkForTest('tyfpcode:discard-recovery/1');
+  FForm.Poll;
+  AssertEquals('discarding one leaves the other journal', 1,
+    Length(TTyJournalScan.Scan(StateDirectory)));
+  AssertEquals('the one linked second is gone', 0, Pos(Later, RecoveryHtml));
+  AssertTrue('and the one listed first is still on offer',
+    Pos(Earlier, RecoveryHtml) > 0);
+  AssertTrue('under the first link',
+    Pos('tyfpcode:recover/0', RecoveryHtml) > 0);
+  AssertEquals('only one is named now', 0,
+    Pos('tyfpcode:recover/1', RecoveryHtml));
+  AssertTrue('the notification is still active',
+    FForm.Notifications.ActiveCount > 0);
+  FForm.WelcomeFrame.ClickLinkForTest('tyfpcode:recover/0');
+  FForm.Poll;
+  AssertEquals('recovering the last one clears the offer', '', RecoveryHtml);
+  AssertEquals('and the journal', 0,
+    Length(TTyJournalScan.Scan(StateDirectory)));
+  AssertEquals('and retires the notification', 0,
+    FForm.Notifications.ActiveCount);
+  AssertFalse('Welcome gives way to the recovered document', WelcomeIsActive);
 end;
 
 initialization

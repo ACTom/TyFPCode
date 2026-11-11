@@ -12,12 +12,6 @@ const
   LayoutPageProblems = 'problems';
   LayoutPageTerminal = 'terminal';
   LayoutPageTasks = 'tasks';
-  LayoutPageMerge = 'merge';
-  LayoutPageDeploy = 'deploy';
-  LayoutPageTemplate = 'template';
-  LayoutPageHelp = 'help';
-  LayoutPageExplorer = 'explorer';
-  LayoutPageFpdoc = 'fpdoc';
   LayoutBottomPageKey = 'layout.bottom-page';
   LayoutBottomCollapsedKey = 'layout.bottom-collapsed';
   LayoutLeftCollapsedKey = 'layout.left-collapsed';
@@ -73,13 +67,7 @@ begin
   Result := (APageId = LayoutPageOutput) or
     (APageId = LayoutPageProblems) or
     (APageId = LayoutPageTerminal) or
-    (APageId = LayoutPageTasks) or
-    (APageId = LayoutPageMerge) or
-    (APageId = LayoutPageDeploy) or
-    (APageId = LayoutPageTemplate) or
-    (APageId = LayoutPageHelp) or
-    (APageId = LayoutPageExplorer) or
-    (APageId = LayoutPageFpdoc);
+    (APageId = LayoutPageTasks);
 end;
 
 procedure TTyLayoutModel.SelectPage(const APageId: string);

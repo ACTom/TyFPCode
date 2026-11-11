@@ -24,6 +24,7 @@ uses
   tyfpcode.term.tools, tyfpcode.term.crashledger,
   tyfpcode.vcs.snapshot, tyfpcode.vcs.registry, tyfpcode.vcs.gitprovider,
   tyfpcode.core.textsurface, tyfpcode.build.outputsurface,
+  tyfpcode.build.outputchannels,
   test_editor_binding, test_support;
 
 type
@@ -70,6 +71,9 @@ type
     FShutdownAllowed: Boolean;
     FShutdownOperations: string;
     FShutdownPrompts: Integer;
+    FConfirmAnswer: Boolean;
+    FConfirmPrompts: Integer;
+    FConfirmQuestion: string;
     FUnsavedChoice: TTyUnsavedChoice;
     FUnsavedPath: string;
     FUnsavedPrompts: Integer;
@@ -86,6 +90,7 @@ type
       out AAllowed: Boolean): Boolean;
     function AskShutdownWithActiveOperations(
       const AOperations: string): Boolean;
+    function AskConfirmation(const AQuestion: string): Boolean;
     procedure ReportMessage(const AMessage: string);
     procedure AcceptOpenPath(const APath: string);
     procedure AcceptSavePath(const APath: string);
@@ -106,6 +111,9 @@ type
     property TrustPrompts: Integer read FTrustPrompts;
     property ShutdownOperations: string read FShutdownOperations;
     property ShutdownPrompts: Integer read FShutdownPrompts;
+    property ConfirmAnswer: Boolean read FConfirmAnswer write FConfirmAnswer;
+    property ConfirmPrompts: Integer read FConfirmPrompts;
+    property ConfirmQuestion: string read FConfirmQuestion;
     property UnsavedChoice: TTyUnsavedChoice read FUnsavedChoice
       write FUnsavedChoice;
     property UnsavedPath: string read FUnsavedPath;
@@ -234,6 +242,7 @@ type
     FEditorSurfaceRef: ITyTextSurface;
     FOutputSurface: TFakeOutputSurface;
     FOutputSurfaceRef: ITyOutputSurface;
+    FOutputChannels: TTyOutputChannels;
     FOutputView: TTyOutputView;
     FProcesses: TFakeProcessFactory;
     FProcessesRef: ITyProcessFactory;
@@ -265,6 +274,9 @@ type
     function WriteSource(const AName: string;
       const ABytes: RawByteString): string;
     procedure DrainController;
+    function BuildChannelHolds(const AText: string): Boolean;
+    function AddFailingTask(const AName: string;
+      const ADependsOn: array of string; AOnSave: Boolean): TTyTask;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -287,6 +299,10 @@ type
     procedure BuildIsRefusedWhileAnotherBuildRuns;
     procedure BuildRecordsTheDocumentVersionItCompiled;
     procedure BuildPublishesTheExactCommandAndKeepsRawOutput;
+    procedure ABuildWritesToTheBuildChannelAndShowsIt;
+    procedure ARunLeavesTheBuildChannelsRows;
+    procedure AReferencesAnswerShowsTheLanguageChannel;
+    procedure NavigateDiagnosticReadsTheShownChannel;
     procedure BuildClearsTheOutputAndDiagnosticsOfThePreviousBuild;
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
     procedure OpeningAProjectExposesIt;
@@ -486,7 +502,7 @@ type
     procedure DeployPreHookFailureRefusesWithNothingDeployed;
     procedure BackgroundPreDeployHookReleasesOnReadyLineWithZeroExits;
     procedure UnknownPreDeployHookRefusesWithZeroRunners;
-    procedure PostDeployHookFailureReportedButResultStands;
+    procedure PostDeployHookFailureIsNotedButResultStands;
     procedure CommandTaskRunsRegisteredCommandWithAncestry;
     procedure BuildProjectCommandRunsTheRealBuild;
     procedure CommandCycleThroughPreBuildHookRefusesWithZeroSpawns;
@@ -510,6 +526,15 @@ type
     procedure WorkspaceRootStoredAtBindTimeIsExact;
     procedure UnboundWorkspaceFolderExpandsEmpty;
     procedure RebindingMovesTheWorkspaceRoot;
+    procedure TheWorkspaceTasksFileIsBound;
+    procedure ABrokenTasksFileKeepsItsReasonWithoutADialog;
+    procedure NoTasksFileMeansNoTasks;
+    procedure StopTaskStopsOnlyThatRun;
+    procedure StopTaskOnAWaitingRootStopsItsPlan;
+    procedure StopTaskOnAWaitingStepStopsItsSequence;
+    procedure AnOnSaveRunLeavesTheShownChannelAlone;
+    procedure AUserPlanShowsBuildOnceAtItsFirstLine;
+    procedure AHookLineLeavesTheShownChannelAlone;
     procedure PlanCompletionRecordsPerNodeLastResults;
     procedure FailedPlanRecordsFailedOutcomeSkippingTheRest;
     procedure StoppedPlanRecordsCancelledOutcome;
@@ -541,6 +566,7 @@ type
     procedure PlainFailureSummaryCarriesNoReadinessCause;
     procedure DisjointPairSpawnsTogetherWithZeroExits;
     procedure ParallelPairCompletesWithTwoHistoryEntries;
+    procedure ParallelPairExitingOnOneTickJoins;
     procedure FailingSiblingStopsTheOtherAndSummarizes;
     procedure EdgedChainStaysSequential;
     procedure ForkBranchesSpawnTogetherAfterRoot;
@@ -623,11 +649,26 @@ type
     procedure CommitRefusesDirtyDocumentNamingPath;
     procedure CommitIgnoresUnrelatedDirtyDocument;
     procedure BeginMergeRoutesSessionAndRefusesNilSnapshot;
+    procedure OpenMergeReadsTheThreeSides;
+    procedure ConfirmCloseAsksAboutAModifiedMergeResult;
     procedure TaskWithoutEnvironmentLaunchesEmptySpecForInheritance;
     procedure PullPreflightReloadsCleanDocument;
     procedure ReloadAdvancesVersionSoMirrorsResync;
     procedure ResyncStopsAtFirstDirtyLeavingLaterClean;
-    procedure NoProviderDeployReportsBuildableButNotRunnable;
+    procedure AnEnvironmentNoProviderServesIsNotRunnable;
+    procedure TheLocalProviderIsRegistered;
+    procedure LastArtifactFollowsTheProjectsBuild;
+    procedure DeployRunningFollowsThePreHook;
+    procedure AFailedPreHookKeepsItsReason;
+    procedure AFailedDeployKeepsItsReason;
+    procedure DeployCopiesWithoutLaunchingTheCopy;
+    procedure ADeployWhileBusyIsRefusedQuietly;
+    procedure StartupArtifactSaysWhyItHasNone;
+    procedure TheDeployTargetDefaultsToLocal;
+    procedure ARelativeDestinationResolvesAgainstTheProject;
+    procedure ADestinationThatWouldOverwriteTheBuildIsRefused;
+    procedure APipelineFailureAfterThePreHookIsQuiet;
+    procedure APostHookFailureIsKeptBesideTheSuccess;
     procedure StatusNamesBranchAheadBehindTaskAndDeploy;
     procedure HealthFindingsRoutedAsData;
     procedure TemplateBrowseToCommitThroughController;
@@ -889,6 +930,13 @@ begin
   Inc(FShutdownPrompts);
   FShutdownOperations := AOperations;
   Result := FShutdownAllowed;
+end;
+
+function TFakeAppDialogs.AskConfirmation(const AQuestion: string): Boolean;
+begin
+  Inc(FConfirmPrompts);
+  FConfirmQuestion := AQuestion;
+  Result := FConfirmAnswer;
 end;
 
 procedure TFakeAppDialogs.AllowShutdown;
@@ -1210,8 +1258,9 @@ begin
   FProcessesRef := FProcesses;
 
   EditorView := TTyEditorView.Create(FEditorSurfaceRef);
-  FOutputView := TTyOutputView.Create(FOutputSurfaceRef);
-  FController := TAppController.Create(EditorView, FOutputView, FDialogsRef,
+  FOutputChannels := TTyOutputChannels.Create(FOutputSurfaceRef);
+  FOutputView := FOutputChannels.View(tocBuild);
+  FController := TAppController.Create(EditorView, FOutputChannels, FDialogsRef,
     FToolchainsRef, FProcessesRef, ProductVersionForTests,
     PrimaryConfigPathForTests, FakeWorkerPathForTests);
 end;
@@ -1752,6 +1801,105 @@ begin
   AssertEquals('a carriage return never becomes its own row',
     'Compiling hello.lpr',
     FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
+end;
+
+procedure TControllerTests.ABuildWritesToTheBuildChannelAndShowsIt;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  FController.OutputChannels.Show(tocLanguage);
+
+  AssertTrue('the build starts', FController.Build);
+  FProcesses.LastRunner.QueueChunk(UTF8String('Compiling hello.lpr'#13#10));
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+
+  AssertEquals('the build shows its channel', Ord(tocBuild),
+    Ord(FController.OutputChannels.Shown));
+  AssertTrue('the build rows are in the build channel',
+    FController.OutputChannels.View(tocBuild).RowCount >= 3);
+  AssertEquals('the build output reached the surface',
+    FController.OutputChannels.View(tocBuild).RowCount,
+    FOutputSurface.Rows.Count);
+  AssertEquals('the run channel stays empty', 0,
+    FController.OutputChannels.View(tocRun).RowCount);
+  AssertEquals('the language channel stays empty', 0,
+    FController.OutputChannels.View(tocLanguage).RowCount);
+end;
+
+procedure TControllerTests.ARunLeavesTheBuildChannelsRows;
+var
+  BuildRows: Integer;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  WriteBytes(ArtifactPathFor('hello.lpr'), 'stand-in artifact');
+  AssertTrue('the build starts', FController.Build);
+  FProcesses.LastRunner.QueueChunk(UTF8String(
+    DiagnosticLine(SourcePath('hello.lpr'), 3, 5, 'Identifier not found') +
+    #13#10));
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  BuildRows := FController.OutputChannels.View(tocBuild).RowCount;
+  AssertTrue('the build wrote rows', BuildRows >= 3);
+
+  AssertTrue('the run starts', FController.Run);
+  FProcesses.LastRunner.QueueChunk(UTF8String('printed by the program'#13#10));
+  FController.Poll;
+
+  AssertEquals('the run shows its channel', Ord(tocRun),
+    Ord(FController.OutputChannels.Shown));
+  AssertEquals('the build rows survive the run', BuildRows,
+    FController.OutputChannels.View(tocBuild).RowCount);
+  AssertEquals('the run rows are the run channel''s', 2,
+    FController.OutputChannels.View(tocRun).RowCount);
+  AssertEquals('the program line is in the run channel',
+    'printed by the program',
+    FController.OutputChannels.View(tocRun).RowText(1));
+end;
+
+procedure TControllerTests.AReferencesAnswerShowsTheLanguageChannel;
+var
+  Response: TTyLangResponse;
+begin
+  AssertTrue('the unit opens', FController.OpenFile(
+    WriteSource('here.pas', 'unit here;'#10'end.'#10)));
+  FOutputView.AppendLine('a build row');
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('', '', 'C:\there.pas', 3, 4, 0);
+
+  FController.HandleLanguageResponse(nil, lrkReferences, Response);
+
+  AssertEquals('the answer shows the language channel', Ord(tocLanguage),
+    Ord(FController.OutputChannels.Shown));
+  AssertEquals('the reference is a language row', 'C:\there.pas(3,4)',
+    FController.OutputChannels.View(tocLanguage).RowText(0));
+  AssertEquals('the surface shows the reference', 1,
+    FOutputSurface.Rows.Count);
+  AssertEquals('the build channel keeps its row', 1,
+    FOutputView.RowCount);
+end;
+
+procedure TControllerTests.NavigateDiagnosticReadsTheShownChannel;
+var
+  Path: string;
+begin
+  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
+  AssertTrue('the unit opens', FController.OpenFile(Path));
+  FOutputView.DiagnosticsEnabled := True;
+  FOutputView.AppendLine(DiagnosticLine(Path, 1, 6, 'something wrong'));
+  FController.OutputChannels.View(tocRun).AppendLine('program output');
+  AssertTrue('the build row navigates while build is shown',
+    FController.NavigateDiagnostic(0));
+
+  FController.OutputChannels.Show(tocRun);
+
+  AssertFalse('row 0 of the run channel never navigates',
+    FController.NavigateDiagnostic(0));
+  FController.OutputChannels.Show(tocBuild);
+  AssertTrue('the build row navigates again',
+    FController.NavigateDiagnostic(0));
 end;
 
 procedure TControllerTests.BuildClearsTheOutputAndDiagnosticsOfThePreviousBuild;
@@ -6313,7 +6461,7 @@ var
   Next: TAppController;
   OutputSurface: TFakeOutputSurface;
   OutputSurfaceRef: ITyOutputSurface;
-  OutputView: TTyOutputView;
+  OutputChannels: TTyOutputChannels;
   Path: string;
   Processes: TFakeProcessFactory;
   ProcessesRef: ITyProcessFactory;
@@ -6364,8 +6512,8 @@ begin
   Processes := TFakeProcessFactory.Create;
   ProcessesRef := Processes;
   EditorView := TTyEditorView.Create(EditorSurfaceRef);
-  OutputView := TTyOutputView.Create(OutputSurfaceRef);
-  Next := TAppController.Create(EditorView, OutputView, DialogsRef,
+  OutputChannels := TTyOutputChannels.Create(OutputSurfaceRef);
+  Next := TAppController.Create(EditorView, OutputChannels, DialogsRef,
     ToolchainsRef, ProcessesRef, ProductVersionForTests,
     PrimaryConfigPathForTests, FakeWorkerPathForTests);
   try
@@ -6498,8 +6646,12 @@ begin
     FileExists(DeployedFile));
   AssertFalse('the failed hook fails the deploy',
     FController.LastDeploySucceeded);
-  AssertTrue('the refusal names the hook: ' + FDialogs.Messages.Text,
-    Pos('stage', FDialogs.Messages.Text) > 0);
+  AssertTrue('the reason names the hook: ' + FController.LastDeployError,
+    Pos('stage', FController.LastDeployError) > 0);
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  FOutputView.Flush;
+  AssertTrue('the output keeps a trace: ' + FOutputSurface.Rows.Text,
+    Pos('Deploy: ' + FController.LastDeployError, FOutputSurface.Rows.Text) > 0);
 end;
 
 procedure TControllerTests.BackgroundPreDeployHookReleasesOnReadyLineWithZeroExits;
@@ -6557,11 +6709,16 @@ begin
   AssertFalse('an unknown pre hook refuses',
     FController.DeployArtifact(Artifact, Operation, ErrorText));
   AssertEquals('no runner is created', 0, FProcesses.CreatedCount);
-  AssertTrue('the refusal names the hook: ' + FDialogs.Messages.Text,
-    Pos('missing', FDialogs.Messages.Text) > 0);
+  AssertTrue('the refusal names the hook: ' + ErrorText,
+    Pos('missing', ErrorText) > 0);
+  AssertEquals('the reason is kept', ErrorText, FController.LastDeployError);
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  FOutputView.Flush;
+  AssertTrue('the output keeps a trace: ' + FOutputSurface.Rows.Text,
+    Pos('Deploy: ' + ErrorText, FOutputSurface.Rows.Text) > 0);
 end;
 
-procedure TControllerTests.PostDeployHookFailureReportedButResultStands;
+procedure TControllerTests.PostDeployHookFailureIsNotedButResultStands;
 var
   Artifact: TTyArtifact;
   DeployedFile: string;
@@ -6584,11 +6741,11 @@ begin
   Provider := TTyLocalDeployProvider.Create;
   FController.AddDeployProvider(Provider);
   FController.SetDeployTarget(Target);
-  AssertTrue('the deploy launches its pipeline before the post hook',
+  AssertTrue('the deploy runs its pipeline before the post hook',
     FController.DeployArtifact(Artifact, Operation, ErrorText));
-  AssertEquals('the launch plus the post hook start', 2,
+  AssertEquals('only the post hook starts a process', 1,
     FProcesses.CreatedCount);
-  AssertEquals('the post hook runs after the launch', 'task-exe',
+  AssertEquals('the post hook runs after the copy', 'task-exe',
     FProcesses.LastRunner.Spec.Executable);
   AssertTrue('the pipeline already landed the file: ' + DeployedFile,
     FileExists(DeployedFile));
@@ -6600,8 +6757,12 @@ begin
     FController.LastDeploySucceeded);
   AssertTrue('the deployed file still stands: ' + DeployedFile,
     FileExists(DeployedFile));
-  AssertTrue('the failure is reported: ' + FDialogs.Messages.Text,
-    Pos('announce', FDialogs.Messages.Text) > 0);
+  AssertTrue('the failure is noted: ' + FController.LastDeployError,
+    Pos('announce', FController.LastDeployError) > 0);
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  FOutputView.Flush;
+  AssertTrue('the output keeps a trace: ' + FOutputSurface.Rows.Text,
+    Pos('Deploy: ' + FController.LastDeployError, FOutputSurface.Rows.Text) > 0);
 end;
 
 function TControllerTests.DemoEffectCommand(const ACommandId,
@@ -8366,6 +8527,49 @@ begin
   AssertEquals('the second sibling exit is kept', 0, Entry.ExitCode);
   AssertTrue('the dependent lands history',
     FController.LastTaskResultFor('ship', Entry));
+end;
+
+procedure TControllerTests.ParallelPairExitingOnOneTickJoins;
+var
+  Entry: TTyTaskHistoryEntry;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'alpha';
+  Task.Executable := 'alpha-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'beta';
+  Task.Executable := 'beta-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Task := Default(TTyTask);
+  Task.Name := 'ship';
+  Task.Executable := 'ship-exe';
+  Task.WorkingDirectory := FTempDir;
+  SetLength(Task.DependsOn, 2);
+  Task.DependsOn[0] := 'alpha';
+  Task.DependsOn[1] := 'beta';
+  FController.AddTask(Task);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('ship', ErrorText));
+  AssertEquals('both siblings spawn together', 2, FProcesses.CreatedCount);
+  FProcesses.RunnerAt(0).QueueExit(0);
+  FProcesses.RunnerAt(1).QueueExit(0);
+  FController.Poll;
+  FController.Poll;
+  AssertEquals('siblings exiting on one tick still join', 3,
+    FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the dependent lands history',
+    FController.LastTaskResultFor('ship', Entry));
+  AssertTrue('the plan is over: ' + ErrorText,
+    FController.RunTask('alpha', ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
 end;
 
 procedure TControllerTests.FailingSiblingStopsTheOtherAndSummarizes;
@@ -10561,6 +10765,93 @@ begin
   end;
 end;
 
+procedure TControllerTests.ConfirmCloseAsksAboutAModifiedMergeResult;
+var
+  ErrorText, Root: string;
+  GitExe: string;
+  Index: Integer;
+  Repository: TTyGitRepository;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  GitExe := FileSearch(GitDefaultExecutable,
+    GetEnvironmentVariable('PATH'));
+  AssertTrue('git.exe is required for the merge check', GitExe <> '');
+  Root := IncludeTrailingPathDelimiter(FTempDir) + 'conflict';
+  BuildTestConflictRepo(Root, ['merge.txt'], 'one'#10'base'#10'three'#10,
+    'one'#10'ours'#10'three'#10, 'one'#10'theirs'#10'three'#10);
+  Repository := TTyGitRepository.Create(Root, GitExe);
+  try
+    Snapshot := Repository.Refresh(ErrorText);
+    AssertTrue('the refresh succeeds: ' + ErrorText, Assigned(Snapshot));
+    AssertTrue('the merge opens: ' + ErrorText,
+      FController.OpenMerge(Snapshot, 'merge.txt', Index, ErrorText));
+    AssertFalse('an untouched result is not modified',
+      FController.MergeSessions[Index].ResultModified);
+    AssertTrue('an untouched result closes without asking',
+      FController.ConfirmClose);
+    AssertEquals('nothing was asked', 0, FDialogs.UnsavedPrompts);
+    FController.MergeSessions[Index].UpdateResult('one'#10'mine'#10);
+    AssertTrue('an edited result is modified',
+      FController.MergeSessions[Index].ResultModified);
+    FDialogs.UnsavedChoice := tucCancel;
+    AssertFalse('cancel keeps the workbench open',
+      FController.ConfirmClose);
+    AssertEquals('it asked', 1, FDialogs.UnsavedPrompts);
+    AssertEquals('about the conflicted file',
+      FController.MergeSessions[Index].FullPath, FDialogs.UnsavedPath);
+    FDialogs.UnsavedChoice := tucDiscard;
+    AssertTrue('discard lets it close', FController.ConfirmClose);
+    FController.MergeSessions[Index].UpdateResult(
+      '<<<<<<< ours'#10'one'#10);
+    FDialogs.UnsavedChoice := tucSave;
+    AssertFalse('a refused save keeps it open', FController.ConfirmClose);
+    AssertTrue('the refusal is reported: ' + FDialogs.Messages.Text,
+      Pos('conflict markers', FDialogs.Messages.Text) > 0);
+  finally
+    Repository.Free;
+  end;
+end;
+
+procedure TControllerTests.OpenMergeReadsTheThreeSides;
+var
+  ErrorText, Root: string;
+  GitExe: string;
+  Index: Integer;
+  Repository: TTyGitRepository;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  GitExe := FileSearch(GitDefaultExecutable,
+    GetEnvironmentVariable('PATH'));
+  AssertTrue('git.exe is required for the merge check', GitExe <> '');
+  Root := IncludeTrailingPathDelimiter(FTempDir) + 'conflict';
+  BuildTestConflictRepo(Root, ['merge.txt'], 'one'#10'base'#10'three'#10,
+    'one'#10'ours'#10'three'#10, 'one'#10'theirs'#10'three'#10);
+  Repository := TTyGitRepository.Create(Root, GitExe);
+  try
+    Snapshot := Repository.Refresh(ErrorText);
+    AssertTrue('the refresh succeeds: ' + ErrorText, Assigned(Snapshot));
+    AssertFalse('a path without a conflict refuses',
+      FController.OpenMerge(Snapshot, 'absent.txt', Index, ErrorText));
+    AssertEquals('a refusal opens no session', 0,
+      FController.MergeSessionCount);
+    AssertEquals('a refusal has no index', -1, Index);
+    AssertTrue('the merge opens: ' + ErrorText,
+      FController.OpenMerge(Snapshot, 'merge.txt', Index, ErrorText));
+    AssertEquals('one session is owned', 1, FController.MergeSessionCount);
+    AssertEquals('the index names it', 0, Index);
+    AssertEquals('base side', 'one'#10'base'#10'three'#10,
+      string(FController.MergeSessions[Index].Base));
+    AssertEquals('ours side', 'one'#10'ours'#10'three'#10,
+      string(FController.MergeSessions[Index].Ours));
+    AssertEquals('theirs side', 'one'#10'theirs'#10'three'#10,
+      string(FController.MergeSessions[Index].Theirs));
+    AssertEquals('the session names the path', 'merge.txt',
+      string(FController.MergeSessions[Index].Path));
+  finally
+    Repository.Free;
+  end;
+end;
+
 procedure TControllerTests.TaskWithoutEnvironmentLaunchesEmptySpecForInheritance;
 var
   ErrorText: string;
@@ -10663,7 +10954,7 @@ begin
     string(Second.Text));
 end;
 
-procedure TControllerTests.NoProviderDeployReportsBuildableButNotRunnable;
+procedure TControllerTests.AnEnvironmentNoProviderServesIsNotRunnable;
 var
   Artifact: TTyArtifact;
   ErrorText: string;
@@ -10684,7 +10975,7 @@ begin
     'deploy';
   Target.Platform := 'win64';
   FController.SetDeployTarget(Target);
-  AssertFalse('a deploy with no provider refuses',
+  AssertFalse('a deploy to an environment no provider serves refuses',
     FController.DeployArtifact(Artifact, Operation, ErrorText));
   AssertTrue('the report names the artifact: ' + ErrorText,
     Pos('artifact-1', ErrorText) > 0);
@@ -10692,6 +10983,390 @@ begin
     Pos(DeployNotRunnablePrefix, ErrorText) = 1);
   AssertEquals('no process spawns for an unrunnable artifact', 0,
     FProcesses.CreatedCount);
+end;
+
+procedure TControllerTests.TheLocalProviderIsRegistered;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  FController.SetDeployTarget(Target);
+  AssertTrue('a new controller deploys to a local folder: ' + ErrorText,
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertTrue('the file lands: ' + DeployedFile, FileExists(DeployedFile));
+  AssertTrue('the deploy succeeds', FController.LastDeploySucceeded);
+  AssertEquals('no reason is kept', '', FController.LastDeployError);
+end;
+
+procedure TControllerTests.LastArtifactFollowsTheProjectsBuild;
+var
+  Artifact: TTyArtifact;
+  AppPath, ToolPath: string;
+begin
+  WriteGroup;
+  AppPath := SourcePath('app' + PathDelim + 'app.lpi');
+  ToolPath := SourcePath('tool' + PathDelim + 'tool.lpi');
+  AssertFalse('nothing is built yet',
+    FController.LastArtifact(AppPath, Artifact));
+  AssertTrue('the app builds',
+    FController.BuildProject(AppPath, biBuild));
+  FinishLastBuild(0);
+  AssertTrue('the app has a recorded build',
+    FController.LastArtifact(AppPath, Artifact));
+  AssertTrue('the primary output is the built file: ' + Artifact.PrimaryOutput,
+    SameFileName(FController.ArtifactPath, Artifact.PrimaryOutput));
+  AssertTrue('the artifact names its project',
+    SameFileName(AppPath, Artifact.ProjectPath));
+  AssertEquals('the output list holds the primary output', 1,
+    Length(Artifact.OutputPaths));
+  AssertFalse('another project has none',
+    FController.LastArtifact(ToolPath, Artifact));
+  AssertTrue('the tool builds',
+    FController.BuildProject(ToolPath, biBuild));
+  FinishLastBuild(1);
+  AssertFalse('a failed build records none',
+    FController.LastArtifact(ToolPath, Artifact));
+  AssertTrue('the app''s build stands',
+    FController.LastArtifact(AppPath, Artifact));
+  AssertTrue('the app builds again',
+    FController.BuildProject(AppPath, biBuild));
+  FinishLastBuild(1);
+  AssertFalse('a failed rebuild clears the record',
+    FController.LastArtifact(AppPath, Artifact));
+  AssertTrue('the app builds once more',
+    FController.BuildProject(AppPath, biBuild));
+  FinishLastBuild(0);
+  SysUtils.DeleteFile(FController.ArtifactPath);
+  AssertFalse('a deleted file is no build',
+    FController.LastArtifact(AppPath, Artifact));
+end;
+
+procedure TControllerTests.DeployRunningFollowsThePreHook;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Task := Default(TTyTask);
+  Task.Name := 'stage';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'stage';
+  FController.SetDeployHooks(Hooks);
+  FController.SetDeployTarget(Target);
+  AssertFalse('nothing runs before a deploy', FController.DeployRunning);
+  AssertTrue('the deploy starts its pre-hook',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertTrue('the deploy is running while the hook runs',
+    FController.DeployRunning);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertFalse('the deploy has finished', FController.DeployRunning);
+  AssertTrue('and succeeded', FController.LastDeploySucceeded);
+end;
+
+procedure TControllerTests.AFailedPreHookKeepsItsReason;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Task := Default(TTyTask);
+  Task.Name := 'stage';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'stage';
+  FController.SetDeployHooks(Hooks);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy starts its pre-hook',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  FProcesses.LastRunner.QueueExit(3);
+  FController.Poll;
+  AssertFalse('the deploy has finished', FController.DeployRunning);
+  AssertFalse('and failed', FController.LastDeploySucceeded);
+  AssertTrue('the reason names the hook: ' + FController.LastDeployError,
+    Pos('stage', FController.LastDeployError) > 0);
+  AssertTrue('the reason names the exit code: ' + FController.LastDeployError,
+    Pos('3', FController.LastDeployError) > 0);
+end;
+
+procedure TControllerTests.AFailedDeployKeepsItsReason;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Target.DestinationDirectory := '';
+  FController.SetDeployTarget(Target);
+  AssertFalse('a deploy without a destination refuses',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertEquals('the reason is kept', ErrorText, FController.LastDeployError);
+  AssertTrue('the reason is not empty', ErrorText <> '');
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  FOutputView.Flush;
+  AssertTrue('the output keeps a trace: ' + FOutputSurface.Rows.Text,
+    Pos('Deploy: ' + ErrorText, FOutputSurface.Rows.Text) > 0);
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the next deploy succeeds',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertEquals('a success clears the reason', '',
+    FController.LastDeployError);
+end;
+
+procedure TControllerTests.DeployCopiesWithoutLaunchingTheCopy;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy succeeds: ' + ErrorText,
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertTrue('the file lands: ' + DeployedFile, FileExists(DeployedFile));
+  AssertEquals('nothing is launched', 0, FProcesses.CreatedCount);
+  AssertEquals('the operation names the provider', LocalDeployProviderName,
+    Operation.ProviderName);
+  AssertEquals('and the artifact', 'artifact-1', Operation.ArtifactId);
+  AssertEquals('and the deployed location', DeployedFile,
+    Operation.DeployedLocation);
+  AssertEquals('the controller keeps the provider name',
+    LocalDeployProviderName, FController.LastDeployOperation.ProviderName);
+end;
+
+procedure TControllerTests.ADeployWhileBusyIsRefusedQuietly;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Task := Default(TTyTask);
+  Task.Name := 'stage';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'stage';
+  FController.SetDeployHooks(Hooks);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy starts its pre-hook',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertFalse('a second deploy refuses',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertEquals('with the busy reason', AppMessageDeployWhileBusy, ErrorText);
+  AssertEquals('which is kept', AppMessageDeployWhileBusy,
+    FController.LastDeployError);
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  FOutputView.Flush;
+  AssertTrue('the output keeps a trace: ' + FOutputSurface.Rows.Text,
+    Pos('Deploy: ' + AppMessageDeployWhileBusy, FOutputSurface.Rows.Text) > 0);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertTrue('the first deploy still succeeds', FController.LastDeploySucceeded);
+  AssertEquals('and its success clears the busy reason', '',
+    FController.LastDeployError);
+end;
+
+procedure TControllerTests.StartupArtifactSaysWhyItHasNone;
+var
+  Artifact: TTyArtifact;
+  Reason: string;
+begin
+  AssertFalse('no project, no artifact',
+    FController.StartupArtifact(Artifact, Reason));
+  AssertEquals('the reason asks for a project', AppMessageDeployNoProject,
+    Reason);
+  WriteGroup;
+  AssertFalse('an unbuilt startup project has none',
+    FController.StartupArtifact(Artifact, Reason));
+  AssertEquals('the reason says there is no build', AppMessageDeployNoBuild,
+    Reason);
+  AssertTrue('another project builds', FController.BuildProject(
+    SourcePath('tool' + PathDelim + 'tool.lpi'), biBuild));
+  FinishLastBuild(0);
+  AssertFalse('a build of another project does not count',
+    FController.StartupArtifact(Artifact, Reason));
+  AssertTrue('the startup project builds', FController.BuildProject(
+    SourcePath('app' + PathDelim + 'app.lpi'), biBuild));
+  FinishLastBuild(0);
+  AssertTrue('its build is found',
+    FController.StartupArtifact(Artifact, Reason));
+  AssertEquals('with no reason', '', Reason);
+  AssertTrue('the artifact is the startup project''s',
+    SameFileName(SourcePath('app' + PathDelim + 'app.lpi'),
+    Artifact.ProjectPath));
+  AssertTrue('and its built file: ' + Artifact.PrimaryOutput,
+    SameFileName(FController.ArtifactPath, Artifact.PrimaryOutput));
+end;
+
+procedure TControllerTests.TheDeployTargetDefaultsToLocal;
+var
+  Target: TTyDeployTarget;
+begin
+  Target := Default(TTyDeployTarget);
+  Target.Name := 'lab';
+  FController.SetDeployTarget(Target);
+  AssertEquals('an unset environment is local', 'local',
+    FController.DeployTarget.Environment);
+  AssertEquals('the name is kept', 'lab', FController.DeployTarget.Name);
+  Target.Environment := 'remote';
+  FController.SetDeployTarget(Target);
+  AssertEquals('a declared environment is kept', 'remote',
+    FController.DeployTarget.Environment);
+end;
+
+procedure TControllerTests.ARelativeDestinationResolvesAgainstTheProject;
+var
+  Artifact: TTyArtifact;
+  Reason, Resolved: string;
+begin
+  WriteGroup;
+  AssertTrue('the startup project builds', FController.BuildProject(
+    SourcePath('app' + PathDelim + 'app.lpi'), biBuild));
+  FinishLastBuild(0);
+  AssertTrue('its build is found',
+    FController.StartupArtifact(Artifact, Reason));
+  AssertTrue('a relative destination is accepted: ' + Reason,
+    FController.CheckDeployDestination(Artifact, 'out', Resolved, Reason));
+  AssertTrue('it lands under the project folder: ' + Resolved,
+    SameFileName(SourcePath('app' + PathDelim + 'out'), Resolved));
+  AssertTrue('an absolute destination stays as it is: ' + Reason,
+    FController.CheckDeployDestination(Artifact, SourcePath('elsewhere'),
+    Resolved, Reason));
+  AssertTrue('and is returned: ' + Resolved,
+    SameFileName(SourcePath('elsewhere'), Resolved));
+end;
+
+procedure TControllerTests.ADestinationThatWouldOverwriteTheBuildIsRefused;
+var
+  Artifact: TTyArtifact;
+  Inside: TTyArtifact;
+  Reason, Resolved: string;
+begin
+  WriteGroup;
+  AssertTrue('the startup project builds', FController.BuildProject(
+    SourcePath('app' + PathDelim + 'app.lpi'), biBuild));
+  FinishLastBuild(0);
+  AssertTrue('its build is found',
+    FController.StartupArtifact(Artifact, Reason));
+  AssertFalse('the build folder is refused',
+    FController.CheckDeployDestination(Artifact,
+    ExtractFileDir(Artifact.PrimaryOutput), Resolved, Reason));
+  AssertTrue('the reason names the file: ' + Reason,
+    Pos(AppMessageDeployOverwritesBuild + Artifact.PrimaryOutput, Reason) = 1);
+  AssertFalse('the same folder as a relative path is refused too',
+    FController.CheckDeployDestination(Artifact, 'bin', Resolved, Reason));
+  AssertFalse('with a trailing separator as well',
+    FController.CheckDeployDestination(Artifact,
+    IncludeTrailingPathDelimiter(ExtractFileDir(Artifact.PrimaryOutput)),
+    Resolved, Reason));
+  AssertEquals('the build is untouched', 'a compiled artifact',
+    string(ReadTestFile(Artifact.PrimaryOutput)));
+  Inside := NewArtifact('tree', akDeployableDirectory, '', '', '',
+    SourcePath('tree'), [SourcePath('tree')]);
+  ForceDirectories(SourcePath('tree'));
+  AssertFalse('a destination inside a directory artifact is refused',
+    FController.CheckDeployDestination(Inside,
+    SourcePath('tree' + PathDelim + 'copy'), Resolved, Reason));
+  AssertTrue('another folder is fine: ' + Reason,
+    FController.CheckDeployDestination(Artifact, SourcePath('out'),
+    Resolved, Reason));
+end;
+
+procedure TControllerTests.APipelineFailureAfterThePreHookIsQuiet;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Target.DestinationDirectory := '';
+  Task := Default(TTyTask);
+  Task.Name := 'stage';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PreDeployTask := 'stage';
+  FController.SetDeployHooks(Hooks);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy starts its pre-hook',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertFalse('the deploy has failed', FController.LastDeploySucceeded);
+  AssertTrue('the reason says why: ' + FController.LastDeployError,
+    Pos(DeployDestinationMissingPrefix, FController.LastDeployError) = 1);
+  AssertEquals('no dialog pops', 0, FDialogs.Messages.Count);
+  FOutputView.Flush;
+  AssertTrue('the output keeps a trace: ' + FOutputSurface.Rows.Text,
+    Pos('Deploy: ' + FController.LastDeployError, FOutputSurface.Rows.Text) > 0);
+end;
+
+procedure TControllerTests.APostHookFailureIsKeptBesideTheSuccess;
+var
+  Artifact: TTyArtifact;
+  DeployedFile: string;
+  ErrorText: string;
+  Hooks: TTyDeployHooks;
+  Operation: TTyDeployOperation;
+  Target: TTyDeployTarget;
+  Task: TTyTask;
+begin
+  Artifact := DeployHookArtifact(Target, DeployedFile);
+  Task := Default(TTyTask);
+  Task.Name := 'announce';
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  FController.AddTask(Task);
+  Hooks := Default(TTyDeployHooks);
+  Hooks.PostDeployTask := 'announce';
+  FController.SetDeployHooks(Hooks);
+  FController.SetDeployTarget(Target);
+  AssertTrue('the deploy runs its pipeline',
+    FController.DeployArtifact(Artifact, Operation, ErrorText));
+  AssertTrue('the post hook keeps the deploy running',
+    FController.DeployRunning);
+  AssertEquals('no note yet', '', FController.LastDeployError);
+  FProcesses.LastRunner.QueueExit(1);
+  FController.Poll;
+  AssertFalse('the deploy has finished', FController.DeployRunning);
+  AssertTrue('the result stands', FController.LastDeploySucceeded);
+  AssertTrue('the failed hook is noted: ' + FController.LastDeployError,
+    Pos('announce', FController.LastDeployError) > 0);
 end;
 
 procedure TControllerTests.StatusNamesBranchAheadBehindTaskAndDeploy;
@@ -12097,6 +12772,285 @@ begin
     DiskStampChanged(Seen, ReadDiskStamp(SourcePath('same.txt'))));
   AssertEquals('our own save is no change', Ord(eckNone),
     Ord(FController.ActiveExternalChange.Kind));
+end;
+procedure TControllerTests.TheWorkspaceTasksFileIsBound;
+var
+  ErrorText: string;
+begin
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(SourcePath('.tyfpcode')));
+  WriteSource('.tyfpcode' + PathDelim + 'tasks.json',
+    '{"tasks":[{"name":"hello","executable":"task-exe"}]}');
+  AssertTrue('the workspace tasks bind',
+    FController.BindWorkspaceTasks(FTempDir, ErrorText));
+  AssertEquals('a clean bind keeps no reason', '', ErrorText);
+  AssertEquals('the controller keeps no reason', '', FController.TasksError);
+  AssertEquals('the declared task is listed', 1,
+    FController.DeclaredTaskCount);
+  AssertEquals('the declared task is the file''s', 'hello',
+    FController.DeclaredTasks[0].Name);
+  AssertEquals('binding spawns nothing', 0, FProcesses.CreatedCount);
+  AssertEquals('binding shows no dialog', 0, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.ABrokenTasksFileKeepsItsReasonWithoutADialog;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'left-over';
+  Task.Executable := 'task-exe';
+  FController.AddTask(Task);
+  AssertTrue('the sidecar directory is made',
+    ForceDirectories(SourcePath('.tyfpcode')));
+  WriteSource('.tyfpcode' + PathDelim + 'tasks.json', '{"tasks": [');
+  AssertFalse('a broken file does not bind',
+    FController.BindWorkspaceTasks(FTempDir, ErrorText));
+  AssertTrue('the reason is returned', ErrorText <> '');
+  AssertEquals('the controller keeps the same reason', ErrorText,
+    FController.TasksError);
+  AssertEquals('an earlier workspace''s tasks are gone', 0,
+    FController.DeclaredTaskCount);
+  AssertEquals('the recording dialogs saw no message', 0,
+    FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.NoTasksFileMeansNoTasks;
+var
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'left-over';
+  Task.Executable := 'task-exe';
+  FController.AddTask(Task);
+  AssertTrue('a workspace with no file binds',
+    FController.BindWorkspaceTasks(FTempDir, ErrorText));
+  AssertEquals('no reason is kept', '', ErrorText);
+  AssertEquals('the controller keeps no reason', '', FController.TasksError);
+  AssertEquals('an earlier workspace''s tasks are gone', 0,
+    FController.DeclaredTaskCount);
+  AssertEquals('no dialog is shown', 0, FDialogs.Messages.Count);
+end;
+
+procedure TControllerTests.StopTaskStopsOnlyThatRun;
+var
+  Alpha, Beta: TFakeProcessRunner;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Name := 'alpha';
+  Task.Arguments := ['--alpha'];
+  FController.AddTask(Task);
+  Task.Name := 'beta';
+  Task.Arguments := ['--beta'];
+  FController.AddTask(Task);
+  Task.Name := 'both';
+  Task.Arguments := ['--both'];
+  SetLength(Task.DependsOn, 2);
+  Task.DependsOn[0] := 'alpha';
+  Task.DependsOn[1] := 'beta';
+  FController.AddTask(Task);
+  AssertTrue('the parallel plan starts: ' + ErrorText,
+    FController.RunTask('both', ErrorText));
+  AssertEquals('both leaves run at once', 2, FProcesses.CreatedCount);
+  Alpha := FProcesses.RunnerAt(0);
+  Beta := FProcesses.RunnerAt(1);
+  AssertEquals('the first run is alpha', '--alpha', Alpha.Spec.Arguments[0]);
+  AssertEquals('the second run is beta', '--beta', Beta.Spec.Arguments[0]);
+  AssertTrue('alpha is stopped', FController.StopTask('alpha'));
+  AssertEquals('alpha was asked to stop', 1, Alpha.StopRequests);
+  AssertEquals('beta was not asked to stop', 0, Beta.StopRequests);
+  AssertFalse('a name with no run stops nothing',
+    FController.StopTask('ghost'));
+  Alpha.QueueExit(ProcessTerminationExitCode);
+  Beta.QueueExit(0);
+  FController.Poll;
+  FController.Poll;
+end;
+
+procedure TControllerTests.StopTaskOnAWaitingRootStopsItsPlan;
+var
+  Alpha, Beta: TFakeProcessRunner;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Name := 'alpha';
+  Task.Arguments := ['--alpha'];
+  FController.AddTask(Task);
+  Task.Name := 'beta';
+  Task.Arguments := ['--beta'];
+  FController.AddTask(Task);
+  Task.Name := 'both';
+  Task.Arguments := ['--both'];
+  SetLength(Task.DependsOn, 2);
+  Task.DependsOn[0] := 'alpha';
+  Task.DependsOn[1] := 'beta';
+  FController.AddTask(Task);
+  AssertTrue('the parallel plan starts: ' + ErrorText,
+    FController.RunTask('both', ErrorText));
+  AssertEquals('both leaves run at once', 2, FProcesses.CreatedCount);
+  Alpha := FProcesses.RunnerAt(0);
+  Beta := FProcesses.RunnerAt(1);
+  FDialogs.Messages.Clear;
+  AssertTrue('stopping the waiting root stops its plan',
+    FController.StopTask('both'));
+  AssertEquals('alpha was asked to stop', 1, Alpha.StopRequests);
+  AssertEquals('beta was asked to stop', 1, Beta.StopRequests);
+  Alpha.QueueExit(ProcessTerminationExitCode);
+  Beta.QueueExit(ProcessTerminationExitCode);
+  FController.Poll;
+  FController.Poll;
+  FController.Poll;
+  AssertEquals('both never started', 2, FProcesses.CreatedCount);
+  AssertEquals('the stop settles as one message', 1, FDialogs.Messages.Count);
+  AssertEquals('the plan settles as cancelled',
+    AppMessageTaskPlanCancelled + 'both' + '.', FDialogs.Messages[0]);
+  AssertFalse('a task outside any plan still stops nothing',
+    FController.StopTask('alpha'));
+end;
+procedure TControllerTests.StopTaskOnAWaitingStepStopsItsSequence;
+var
+  Compile: TFakeProcessRunner;
+  ErrorText: string;
+  Task: TTyTask;
+begin
+  Task := Default(TTyTask);
+  Task.Executable := 'task-exe';
+  Task.WorkingDirectory := FTempDir;
+  Task.Name := 'compile';
+  Task.Arguments := ['--compile'];
+  FController.AddTask(Task);
+  Task.Name := 'ship';
+  Task.Arguments := ['--ship'];
+  SetLength(Task.DependsOn, 1);
+  Task.DependsOn[0] := 'compile';
+  FController.AddTask(Task);
+  AssertTrue('the sequence starts: ' + ErrorText,
+    FController.RunTask('ship', ErrorText));
+  AssertEquals('only its first step runs', 1, FProcesses.CreatedCount);
+  Compile := FProcesses.RunnerAt(0);
+  FDialogs.Messages.Clear;
+  AssertTrue('stopping the waiting step stops its sequence',
+    FController.StopTask('ship'));
+  AssertEquals('compile was asked to stop', 1, Compile.StopRequests);
+  FController.Poll;
+  FController.Poll;
+  AssertEquals('ship never started', 1, FProcesses.CreatedCount);
+  AssertEquals('the sequence settles as cancelled',
+    AppMessageTaskPlanCancelled + 'ship' + '.', FDialogs.Messages[0]);
+end;
+function TControllerTests.BuildChannelHolds(const AText: string): Boolean;
+var
+  Index: Integer;
+  View: TTyOutputView;
+begin
+  Result := False;
+  View := FController.OutputChannels.View(tocBuild);
+  for Index := 0 to View.RowCount - 1 do
+    if View.RowText(Index) = AText then
+      Exit(True);
+end;
+
+function TControllerTests.AddFailingTask(const AName: string;
+  const ADependsOn: array of string; AOnSave: Boolean): TTyTask;
+var
+  Index: Integer;
+begin
+  Result := Default(TTyTask);
+  Result.Name := AName;
+  Result.Executable := 'task-exe';
+  Result.WorkingDirectory := FTempDir;
+  Result.OnSave := AOnSave;
+  SetLength(Result.Matchers, 1);
+  Result.Matchers[0].Name := 'generic';
+  Result.Matchers[0].Pattern := 'FAILED';
+  SetLength(Result.DependsOn, Length(ADependsOn));
+  for Index := 0 to High(ADependsOn) do
+    Result.DependsOn[Index] := ADependsOn[Index];
+  FController.AddTask(Result);
+end;
+
+procedure TControllerTests.AnOnSaveRunLeavesTheShownChannelAlone;
+var
+  ErrorText: string;
+begin
+  AddFailingTask('lint', [], True);
+  FController.OutputChannels.Show(tocRun);
+  AssertTrue('the on-save task runs: ' + ErrorText,
+    FController.RunOnSaveTasks(ErrorText));
+  FProcesses.LastRunner.QueueChunk('lint FAILED here' + #10);
+  FController.Poll;
+  AssertTrue('the on-save line is in Build',
+    BuildChannelHolds('lint FAILED here'));
+  AssertEquals('an on-save run does not take the view', Ord(tocRun),
+    Ord(FController.OutputChannels.Shown));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+
+procedure TControllerTests.AUserPlanShowsBuildOnceAtItsFirstLine;
+var
+  ErrorText: string;
+begin
+  AddFailingTask('compile', [], False);
+  AddFailingTask('ship', ['compile'], False);
+  FController.OutputChannels.Show(tocRun);
+  AssertTrue('the plan starts: ' + ErrorText,
+    FController.RunTask('ship', ErrorText));
+  AssertEquals('only its first step runs', 1, FProcesses.CreatedCount);
+  FController.Poll;
+  AssertEquals('a plan with no line yet leaves the view', Ord(tocRun),
+    Ord(FController.OutputChannels.Shown));
+  FProcesses.LastRunner.QueueChunk('compile FAILED once' + #10);
+  FController.Poll;
+  AssertEquals('the plan shows Build at its first line', Ord(tocBuild),
+    Ord(FController.OutputChannels.Shown));
+  FController.OutputChannels.Show(tocRun);
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  AssertEquals('the next step starts', 2, FProcesses.CreatedCount);
+  FProcesses.LastRunner.QueueChunk('ship FAILED once' + #10);
+  FController.Poll;
+  AssertTrue('the next step''s line is in Build',
+    BuildChannelHolds('ship FAILED once'));
+  AssertEquals('the next step does not take the view', Ord(tocRun),
+    Ord(FController.OutputChannels.Shown));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+end;
+procedure TControllerTests.AHookLineLeavesTheShownChannelAlone;
+var
+  Hooks: TTyBuildHooks;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AddFailingTask('prep', [], False);
+  Hooks := Default(TTyBuildHooks);
+  Hooks.PreBuildTask := 'prep';
+  FController.SetBuildHooks(Hooks);
+  FController.OutputChannels.Show(tocRun);
+  AssertTrue('the build starts its pre-hook', FController.Build);
+  AssertEquals('the build shows Build at its first line', Ord(tocBuild),
+    Ord(FController.OutputChannels.Shown));
+  FController.OutputChannels.Show(tocRun);
+  FProcesses.LastRunner.QueueChunk('prep FAILED once' + #10);
+  FController.Poll;
+  AssertTrue('the hook''s line is in Build',
+    BuildChannelHolds('prep FAILED once'));
+  AssertEquals('the hook''s line does not take the view again', Ord(tocRun),
+    Ord(FController.OutputChannels.Shown));
+  FProcesses.LastRunner.QueueExit(0);
+  FController.Poll;
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
 end;
 
 initialization

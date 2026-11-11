@@ -9,6 +9,7 @@ uses
   Classes, SysUtils, Controls, fpcunit, testregistry,
   ATSynEdit, tyControls.Memo,
   tyControls.ToolWindows.Manager, tyfpcode.core.process,
+  tyfpcode.build.outputsurface, tyfpcode.build.outputchannels,
   tyfpcode.core.settings,
   tyfpcode.mainform, tyfpcode.term.session;
 
@@ -42,23 +43,14 @@ type
     procedure TerminalControlLivesInsideTerminalWin;
     procedure TerminalSelectionFollowsActivePage;
     procedure TerminalControlShowsHintAndReceivesOutput;
-    procedure TasksMemoLivesInsideTasksWin;
+    procedure TasksListLivesInsideTasksWin;
     procedure TasksSelectionFollowsActivePage;
-    procedure TasksHeaderLivesInsideTasksWin;
-    procedure TemplateHeaderLivesInsideTemplateWin;
-    procedure TemplateSelectionFollowsActivePage;
+    procedure TasksActionsLiveOnTheCaptionRow;
     procedure SourceControlViewLivesInsideSourceControlWin;
     procedure SourceControlIsNoLongerAPanelPage;
-    procedure MergeViewLivesInsideMergeWin;
-    procedure MergeSelectionFollowsActivePage;
-    procedure DeployControlsLiveInsideDeployWin;
-    procedure DeploySelectionFollowsActivePage;
-    procedure HelpViewLivesInsideHelpWin;
-    procedure HelpSelectionFollowsActivePage;
-    procedure ExplorerViewLivesInsideExplorerWin;
-    procedure ExplorerSelectionFollowsActivePage;
-    procedure FpdocViewLivesInsideFpdocWin;
-    procedure FpdocSelectionFollowsActivePage;
+    procedure MergeViewLivesInsideTheMergeTab;
+    procedure DeployControlsLiveInsideTheDeployFlow;
+    procedure ADeployPageSelectionFallsBackToOutput;
     procedure ToolWindowLayoutPersistsAcrossRestart;
     procedure ToolWindowLayoutResetRestoresDefault;
     procedure ToolWindowIconsResolveInSharedManagerList;
@@ -409,18 +401,19 @@ begin
   AssertTrue('terminal shows written output', Pos('hello-term-0228', FForm.TerminalControlTextForTest) > 0);
 end;
 
-procedure TMainFormToolWindowTests.TasksMemoLivesInsideTasksWin;
+procedure TMainFormToolWindowTests.TasksListLivesInsideTasksWin;
 var
   EditorHost: TControl;
   BottomBar: TTyToolWindowBar;
   TasksWin: TTyToolWindow;
-  TasksMemo: TTyMemo;
 begin
   EditorHost := ChildNamed('EditorHost');
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   TasksWin := ChildNamed('TasksWin') as TTyToolWindow;
-  TasksMemo := ChildNamed('TasksMemo') as TTyMemo;
-  AssertTrue('tasks memo lives inside tasks window', TasksMemo.Parent = TasksWin);
+  AssertTrue('tasks list lives inside tasks window',
+    LivesInside(ChildNamed('TasksList'), TasksWin));
+  AssertTrue('task details live inside tasks window',
+    LivesInside(ChildNamed('TaskDetails'), TasksWin));
   AssertTrue('tasks window lives inside bottom bar', TasksWin.Parent = BottomBar);
   AssertTrue('bottom bar lives inside editor host', BottomBar.Parent = EditorHost);
   AssertTrue('at most one editor is visible', FForm.VisibleEditorCountForTest <= 1);
@@ -432,68 +425,39 @@ var
   BottomBar: TTyToolWindowBar;
   OutputWin: TTyToolWindow;
   TasksWin: TTyToolWindow;
-  TasksMemo: TTyMemo;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
   TasksWin := ChildNamed('TasksWin') as TTyToolWindow;
-  TasksMemo := ChildNamed('TasksMemo') as TTyMemo;
   BottomBar.ActiveWindow := OutputWin;
   FForm.StageShelfForTest(LayoutPageOutput, False);
   AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
   AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('tasks memo stays in tasks window', TasksMemo.Parent = TasksWin);
+  AssertTrue('tasks frame stays in tasks window',
+    ChildNamed('TasksFrame').Parent = TasksWin);
   FForm.StageShelfForTest(LayoutPageTasks, False);
   AssertEquals('active page is tasks', LayoutPageTasks, FForm.ShelfPageForTest);
   AssertTrue('tasks selects tasks window', BottomBar.ActiveWindow = TasksWin);
 end;
 
-procedure TMainFormToolWindowTests.TasksHeaderLivesInsideTasksWin;
+procedure TMainFormToolWindowTests.TasksActionsLiveOnTheCaptionRow;
 var
+  Actions: TControl;
   TasksWin: TTyToolWindow;
-  TasksHeader: TControl;
 begin
   TasksWin := ChildNamed('TasksWin') as TTyToolWindow;
-  TasksHeader := ChildNamed('TasksRunButton').Parent;
-  AssertTrue('tasks header lives inside tasks window', TasksHeader.Parent = TasksWin);
-  AssertTrue('tasks name edit lives inside tasks window', ChildNamed('TasksNameEdit').Parent = TasksWin);
-  AssertTrue('tasks run button stays in header', ChildNamed('TasksRunButton').Parent = TasksHeader);
+  Actions := ChildNamed('ActionsBar').Parent;
+  AssertTrue('the actions row belongs to the tasks window',
+    Actions.Parent = TasksWin);
+  AssertTrue('run sits on the caption row',
+    LivesInside(ChildNamed('RunButton'), Actions));
+  AssertTrue('stop sits on the caption row',
+    LivesInside(ChildNamed('StopButton'), Actions));
+  AssertTrue('the more menu sits on the caption row',
+    LivesInside(ChildNamed('MoreButton'), Actions));
+  AssertTrue('no task name edit stays in the window',
+    FindOwnedComponent(FForm, 'TasksNameEdit') = nil);
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
-end;
-
-procedure TMainFormToolWindowTests.TemplateHeaderLivesInsideTemplateWin;
-var
-  TemplateWin: TTyToolWindow;
-  TemplateHeader: TControl;
-begin
-  TemplateWin := ChildNamed('TemplateWin') as TTyToolWindow;
-  TemplateHeader := ChildNamed('ExportPreviewButton').Parent;
-  AssertTrue('template header lives inside template window', TemplateHeader.Parent = TemplateWin);
-  AssertTrue('template memo lives inside template window', ChildNamed('TemplateMemo').Parent = TemplateWin);
-  AssertTrue('export preview button stays in header', ChildNamed('ExportPreviewButton').Parent = TemplateHeader);
-  AssertTrue('export commit button stays in header', ChildNamed('ExportCommitButton').Parent = TemplateHeader);
-  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
-end;
-
-procedure TMainFormToolWindowTests.TemplateSelectionFollowsActivePage;
-var
-  BottomBar: TTyToolWindowBar;
-  OutputWin: TTyToolWindow;
-  TemplateWin: TTyToolWindow;
-  TemplateMemo: TTyMemo;
-begin
-  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
-  TemplateWin := ChildNamed('TemplateWin') as TTyToolWindow;
-  TemplateMemo := ChildNamed('TemplateMemo') as TTyMemo;
-  BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('template memo stays in template window', TemplateMemo.Parent = TemplateWin);
-  FForm.StageShelfForTest(LayoutPageTemplate, False);
-  AssertEquals('active page is template', LayoutPageTemplate, FForm.ShelfPageForTest);
-  AssertTrue('template selects template window', BottomBar.ActiveWindow = TemplateWin);
 end;
 
 procedure TMainFormToolWindowTests.SourceControlViewLivesInsideSourceControlWin;
@@ -524,174 +488,56 @@ begin
     SourceControlWin.Parent = ChildNamed('LeftBar'));
 end;
 
-procedure TMainFormToolWindowTests.MergeViewLivesInsideMergeWin;
+procedure TMainFormToolWindowTests.MergeViewLivesInsideTheMergeTab;
 var
-  MergeWin: TTyToolWindow;
+  Frame: TControl;
 begin
-  MergeWin := ChildNamed('MergeWin') as TTyToolWindow;
-  AssertTrue('merge memo lives inside merge window', ChildNamed('MergeMemo').Parent = MergeWin);
-  AssertTrue('merge result memo lives inside merge window', ChildNamed('MergeResultMemo').Parent = MergeWin);
+  Frame := ChildNamed('MergeFrame');
+  AssertTrue('the merge frame sits in the editor area',
+    LivesInside(Frame, ChildNamed('EditorHost')));
+  AssertTrue('the merge memo lives inside the merge frame',
+    LivesInside(ChildNamed('MergeMemo'), Frame));
+  AssertTrue('the merge result memo lives inside the merge frame',
+    LivesInside(ChildNamed('MergeResultMemo'), Frame));
+  AssertFalse('and neither is in the bottom bar',
+    LivesInside(ChildNamed('MergeMemo'), ChildNamed('BottomBar')));
+  AssertNull('there is no merge window',
+    FindOwnedComponent(FForm, 'MergeWin'));
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
-procedure TMainFormToolWindowTests.MergeSelectionFollowsActivePage;
+procedure TMainFormToolWindowTests.DeployControlsLiveInsideTheDeployFlow;
 var
-  BottomBar: TTyToolWindowBar;
-  OutputWin: TTyToolWindow;
-  MergeWin: TTyToolWindow;
-  MergeMemo: TTyMemo;
-  MergeResultMemo: TTyMemo;
+  Frame: TControl;
 begin
-  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
-  MergeWin := ChildNamed('MergeWin') as TTyToolWindow;
-  MergeMemo := ChildNamed('MergeMemo') as TTyMemo;
-  MergeResultMemo := ChildNamed('MergeResultMemo') as TTyMemo;
-  BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('merge memo stays in merge window', MergeMemo.Parent = MergeWin);
-  AssertTrue('merge result memo stays in merge window', MergeResultMemo.Parent = MergeWin);
-  FForm.StageShelfForTest(LayoutPageMerge, False);
-  AssertEquals('active page is merge', LayoutPageMerge, FForm.ShelfPageForTest);
-  AssertTrue('merge selects merge window', BottomBar.ActiveWindow = MergeWin);
-end;
-
-procedure TMainFormToolWindowTests.DeployControlsLiveInsideDeployWin;
-var
-  DeployWin: TTyToolWindow;
-  DeployTargetEdit: TTyEdit;
-  DeployTargetButton: TTyButton;
-begin
-  DeployWin := ChildNamed('DeployWin') as TTyToolWindow;
-  DeployTargetEdit := ChildNamed('DeployTargetEdit') as TTyEdit;
-  DeployTargetButton := ChildNamed('DeployTargetButton') as TTyButton;
-  AssertTrue('deploy edit lives inside deploy window',
-    DeployTargetEdit.Parent = DeployWin);
-  AssertTrue('deploy button lives inside deploy window',
-    DeployTargetButton.Parent = DeployWin);
-  AssertEquals('deploy button shows caption', 'Set Target',
-    DeployTargetButton.Caption);
-  AssertTrue('deploy button keeps click',
-    Assigned(DeployTargetButton.OnClick));
+  Frame := ChildNamed('DeployFlowFrame');
+  AssertTrue('the deploy flow lives in the editor area, not the panel',
+    LivesInside(Frame, ChildNamed('EditorHost')) and
+    not LivesInside(Frame, ChildNamed('BottomBar')));
+  AssertTrue('the target name edit lives in the flow',
+    LivesInside(FindOwnedComponent(Frame, 'TargetNameEdit'), Frame));
+  AssertTrue('the destination edit lives in the flow',
+    LivesInside(FindOwnedComponent(Frame, 'DestinationEdit'), Frame));
+  AssertTrue('the destination browse button lives in the flow',
+    LivesInside(FindOwnedComponent(Frame, 'BrowseButton'), Frame));
+  AssertNull('there is no deploy window',
+    FindOwnedComponent(FForm, 'DeployWin'));
   AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
 end;
 
-procedure TMainFormToolWindowTests.DeploySelectionFollowsActivePage;
+procedure TMainFormToolWindowTests.ADeployPageSelectionFallsBackToOutput;
 var
   BottomBar: TTyToolWindowBar;
   OutputWin: TTyToolWindow;
-  DeployWin: TTyToolWindow;
-  DeployTargetEdit: TTyEdit;
-  DeployTargetButton: TTyButton;
 begin
   BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
   OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
-  DeployWin := ChildNamed('DeployWin') as TTyToolWindow;
-  DeployTargetEdit := ChildNamed('DeployTargetEdit') as TTyEdit;
-  DeployTargetButton := ChildNamed('DeployTargetButton') as TTyButton;
   BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('deploy edit stays in deploy window',
-    DeployTargetEdit.Parent = DeployWin);
-  AssertTrue('deploy button stays in deploy window',
-    DeployTargetButton.Parent = DeployWin);
-  FForm.StageShelfForTest(LayoutPageDeploy, False);
-  AssertEquals('active page is deploy', LayoutPageDeploy, FForm.ShelfPageForTest);
-  AssertTrue('deploy selects deploy window', BottomBar.ActiveWindow = DeployWin);
-end;
-
-procedure TMainFormToolWindowTests.HelpViewLivesInsideHelpWin;
-var
-  HelpWin: TTyToolWindow;
-begin
-  HelpWin := ChildNamed('HelpWin') as TTyToolWindow;
-  AssertTrue('help memo lives inside help window', ChildNamed('HelpMemo').Parent = HelpWin);
-  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
-end;
-
-procedure TMainFormToolWindowTests.HelpSelectionFollowsActivePage;
-var
-  BottomBar: TTyToolWindowBar;
-  OutputWin: TTyToolWindow;
-  HelpWin: TTyToolWindow;
-  HelpMemo: TTyMemo;
-begin
-  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
-  HelpWin := ChildNamed('HelpWin') as TTyToolWindow;
-  HelpMemo := ChildNamed('HelpMemo') as TTyMemo;
-  BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('help memo stays in help window', HelpMemo.Parent = HelpWin);
-  FForm.StageShelfForTest(LayoutPageHelp, False);
-  AssertEquals('active page is help', LayoutPageHelp, FForm.ShelfPageForTest);
-  AssertTrue('help selects help window', BottomBar.ActiveWindow = HelpWin);
-end;
-
-procedure TMainFormToolWindowTests.ExplorerViewLivesInsideExplorerWin;
-var
-  ExplorerWin: TTyToolWindow;
-begin
-  ExplorerWin := ChildNamed('ExplorerWin') as TTyToolWindow;
-  AssertTrue('explorer memo lives inside explorer window', ChildNamed('ExplorerMemo').Parent = ExplorerWin);
-  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
-end;
-
-procedure TMainFormToolWindowTests.ExplorerSelectionFollowsActivePage;
-var
-  BottomBar: TTyToolWindowBar;
-  OutputWin: TTyToolWindow;
-  ExplorerWin: TTyToolWindow;
-  ExplorerMemo: TTyMemo;
-begin
-  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
-  ExplorerWin := ChildNamed('ExplorerWin') as TTyToolWindow;
-  ExplorerMemo := ChildNamed('ExplorerMemo') as TTyMemo;
-  BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('explorer memo stays in explorer window', ExplorerMemo.Parent = ExplorerWin);
-  FForm.StageShelfForTest(LayoutPageExplorer, False);
-  AssertEquals('active page is explorer', LayoutPageExplorer, FForm.ShelfPageForTest);
-  AssertTrue('explorer selects explorer window', BottomBar.ActiveWindow = ExplorerWin);
-end;
-
-procedure TMainFormToolWindowTests.FpdocViewLivesInsideFpdocWin;
-var
-  FpdocWin: TTyToolWindow;
-begin
-  FpdocWin := ChildNamed('FpdocWin') as TTyToolWindow;
-  AssertTrue('fpdoc memo lives inside fpdoc window', ChildNamed('FpdocMemo').Parent = FpdocWin);
-  AssertEquals('the memos stay', ExpectedMemoCount, CountMemos);
-end;
-
-procedure TMainFormToolWindowTests.FpdocSelectionFollowsActivePage;
-var
-  BottomBar: TTyToolWindowBar;
-  OutputWin: TTyToolWindow;
-  FpdocWin: TTyToolWindow;
-  FpdocMemo: TTyMemo;
-begin
-  BottomBar := ChildNamed('BottomBar') as TTyToolWindowBar;
-  OutputWin := ChildNamed('OutputWin') as TTyToolWindow;
-  FpdocWin := ChildNamed('FpdocWin') as TTyToolWindow;
-  FpdocMemo := ChildNamed('FpdocMemo') as TTyMemo;
-  BottomBar.ActiveWindow := OutputWin;
-  FForm.StageShelfForTest(LayoutPageOutput, False);
-  AssertEquals('active page is output', LayoutPageOutput, FForm.ShelfPageForTest);
-  AssertTrue('output leaves bottom bar alone', BottomBar.ActiveWindow = OutputWin);
-  AssertTrue('fpdoc memo stays in fpdoc window', FpdocMemo.Parent = FpdocWin);
-  FForm.StageShelfForTest(LayoutPageFpdoc, False);
-  AssertEquals('active page is fpdoc', LayoutPageFpdoc, FForm.ShelfPageForTest);
-  AssertTrue('fpdoc selects fpdoc window', BottomBar.ActiveWindow = FpdocWin);
+  FForm.StageShelfForTest('deploy', False);
+  AssertEquals('a deploy page is no page', LayoutPageOutput,
+    FForm.ShelfPageForTest);
+  AssertTrue('the output window stays selected',
+    BottomBar.ActiveWindow = OutputWin);
 end;
 
 procedure TMainFormToolWindowTests.ToolWindowLayoutPersistsAcrossRestart;
@@ -767,11 +613,10 @@ end;
 
 procedure TMainFormToolWindowTests.ToolWindowIconsResolveInSharedManagerList;
 const
-  WindowNames: array[0..13] of string = (
+  WindowNames: array[0..7] of string = (
     'ProjectWin', 'OutlineWin', 'SearchWin', 'OutputWin',
-    'ProblemsWin', 'TerminalWin', 'TasksWin', 'TemplateWin',
-    'SourceControlWin', 'MergeWin', 'DeployWin', 'HelpWin',
-    'ExplorerWin', 'FpdocWin');
+    'ProblemsWin', 'TerminalWin', 'TasksWin',
+    'SourceControlWin');
 var
   Bar: TTyToolWindowBar;
   Win: TTyToolWindow;
@@ -1656,6 +1501,7 @@ end;
 procedure TMainFormToolWindowTests.CtrlClickOnDetectedUrlReportsIt;
 var
   QueuedForm: TQueuedTerminalMainForm;
+  Workbench: TTyOutputView;
   View: tyControls.Terminal.TTyTerminalView;
   BufferLines: TStringList;
   UrlCol: Integer;
@@ -1663,7 +1509,6 @@ var
   ScanRow: Integer;
   ClickX: Integer;
   ClickY: Integer;
-  OutputMemo: TTyMemo;
   Report: string;
 begin
   SetLength(QueuedTerminalProviders, 0);
@@ -1701,11 +1546,14 @@ begin
       Pos('https://example.com', Report) > 0);
     AssertTrue('the report names the url kind; ' + Report,
       Pos('Link url:', Report) > 0);
-    OutputMemo := QueuedForm.FindComponent('OutputMemo') as TTyMemo;
-    AssertNotNull('the output memo is reachable', OutputMemo);
-    AssertTrue('the output surface carries the report; ' +
-      OutputMemo.Lines.Text,
-      Pos('https://example.com', OutputMemo.Lines.Text) > 0);
+    Workbench := QueuedForm.Controller.OutputChannels.View(tocWorkbench);
+    AssertEquals('the workbench channel carries the report', 1,
+      Workbench.RowCount);
+    AssertTrue('the workbench channel row names the url; ' +
+      Workbench.RowText(0), Pos('https://example.com',
+        Workbench.RowText(0)) > 0);
+    AssertEquals('the report does not take the view', Ord(tocBuild),
+      Ord(QueuedForm.Controller.OutputChannels.Shown));
   finally
     QueuedForm.Free;
     SetLength(QueuedTerminalProviders, 0);
@@ -1724,7 +1572,6 @@ var
   ScanRow: Integer;
   ClickX: Integer;
   ClickY: Integer;
-  OutputMemo: TTyMemo;
 begin
   SetLength(QueuedTerminalProviders, 0);
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
@@ -1769,11 +1616,8 @@ begin
     TTyControlAccess(View).MouseUp(mbLeft, [ssCtrl], ClickX, ClickY);
     AssertEquals('a ctrl click without a link reports nothing', '',
       QueuedForm.TerminalLastLinkReportForTest);
-    OutputMemo := QueuedForm.FindComponent('OutputMemo') as TTyMemo;
-    AssertNotNull('the output memo is reachable', OutputMemo);
-    AssertFalse('the output surface carries no link report; ' +
-      OutputMemo.Lines.Text,
-      Pos('Link url:', OutputMemo.Lines.Text) > 0);
+    AssertEquals('the workbench channel carries no link report', 0,
+      QueuedForm.Controller.OutputChannels.View(tocWorkbench).RowCount);
   finally
     QueuedForm.Free;
     SetLength(QueuedTerminalProviders, 0);
@@ -1794,7 +1638,6 @@ var
   DownY: Integer;
   UpX: Integer;
   UpY: Integer;
-  OutputMemo: TTyMemo;
 begin
   SetLength(QueuedTerminalProviders, 0);
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
@@ -1837,11 +1680,8 @@ begin
     AssertEquals('a press elsewhere reports nothing', '',
       QueuedForm.TerminalLastLinkReportForTest);
     AssertFalse('a split press selects nothing', View.HasSelection);
-    OutputMemo := QueuedForm.FindComponent('OutputMemo') as TTyMemo;
-    AssertNotNull('the output memo is reachable', OutputMemo);
-    AssertFalse('the output surface carries no link report; ' +
-      OutputMemo.Lines.Text,
-      Pos('Link url:', OutputMemo.Lines.Text) > 0);
+    AssertEquals('the workbench channel carries no link report', 0,
+      QueuedForm.Controller.OutputChannels.View(tocWorkbench).RowCount);
   finally
     QueuedForm.Free;
     SetLength(QueuedTerminalProviders, 0);
@@ -1851,6 +1691,7 @@ end;
 procedure TMainFormToolWindowTests.Osc8HyperlinkReportsIt;
 var
   QueuedForm: TQueuedTerminalMainForm;
+  Workbench: TTyOutputView;
   View: tyControls.Terminal.TTyTerminalView;
   BufferLines: TStringList;
   LinkCol: Integer;
@@ -1858,7 +1699,6 @@ var
   ScanRow: Integer;
   ClickX: Integer;
   ClickY: Integer;
-  OutputMemo: TTyMemo;
   Report: string;
 begin
   SetLength(QueuedTerminalProviders, 0);
@@ -1897,11 +1737,14 @@ begin
       Pos('https://example.org', Report) > 0);
     AssertTrue('the report names the url kind; ' + Report,
       Pos('Link url:', Report) > 0);
-    OutputMemo := QueuedForm.FindComponent('OutputMemo') as TTyMemo;
-    AssertNotNull('the output memo is reachable', OutputMemo);
-    AssertTrue('the output surface carries the report; ' +
-      OutputMemo.Lines.Text,
-      Pos('https://example.org', OutputMemo.Lines.Text) > 0);
+    Workbench := QueuedForm.Controller.OutputChannels.View(tocWorkbench);
+    AssertEquals('the workbench channel carries the report', 1,
+      Workbench.RowCount);
+    AssertTrue('the workbench channel row names the url; ' +
+      Workbench.RowText(0), Pos('https://example.org',
+        Workbench.RowText(0)) > 0);
+    AssertEquals('the report does not take the view', Ord(tocBuild),
+      Ord(QueuedForm.Controller.OutputChannels.Shown));
   finally
     QueuedForm.Free;
     SetLength(QueuedTerminalProviders, 0);

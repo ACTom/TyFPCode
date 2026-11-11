@@ -21,6 +21,7 @@ type
     procedure EachCapabilityShowsItsStatusInItsColour;
     procedure LinksParseOnlyWhenTheyAreOurs;
     procedure TheHeaderNamesTheVersion;
+    procedure TheRecoverySectionEscapesWhatItShowsAndStaysOutOfTheOthers;
   end;
 
 implementation
@@ -139,6 +140,28 @@ begin
   AssertHas('its version', '0.9.394.0', Page.Header);
   AssertHas('start offers to open a file', 'href="tyfpcode:open-file"', Page.Start);
   AssertHas('shortcuts name the command center', 'Ctrl+Shift+P', Page.Shortcuts);
+end;
+
+procedure TWelcomePageTests.
+  TheRecoverySectionEscapesWhatItShowsAndStaysOutOfTheOthers;
+var
+  Given: TTyWelcomeFacts;
+  Page, Plain: TTyWelcomeSections;
+begin
+  Given := Facts;
+  Plain := BuildWelcomePage(Given, Palette);
+  AssertEquals('without work there is no section', '', Plain.Recovery);
+  SetLength(Given.Recoverable, 1);
+  Given.Recoverable[0].Path := 'D:a&b<x>.pas';
+  Given.Recoverable[0].Reason := 'The <file> changed.';
+  Given.Recoverable[0].Delta := '2 unsaved lines more';
+  Page := BuildWelcomePage(Given, Palette);
+  AssertHas('the name is escaped', '&lt;x&gt;.pas', Page.Recovery);
+  AssertHas('and so is the reason', 'The &lt;file&gt; changed.',
+    Page.Recovery);
+  AssertEquals('no raw markup from either', 0, Pos('<x>', Page.Recovery));
+  AssertEquals('the other sections do not change', Plain.Start, Page.Start);
+  AssertEquals('nor the recent list', Plain.Recent, Page.Recent);
 end;
 
 initialization

@@ -211,23 +211,31 @@ begin
   AssertEquals('view follows run', '&View', TopCaption(4));
   AssertEquals('terminal follows view', '&Terminal', TopCaption(5));
   AssertEquals('help closes the menu', '&Help', TopCaption(6));
-  AssertEquals('file offers open', 'Open', LeafCaption(0, 0));
-  AssertEquals('file offers save', 'Save', LeafCaption(0, 1));
+  AssertEquals('file offers new item', 'New Item...', LeafCaption(0, 0));
+  AssertEquals('file offers open', 'Open', LeafCaption(0, 1));
+  AssertEquals('file offers save', 'Save', LeafCaption(0, 2));
+  AssertEquals('file offers the Lazarus export',
+    'Export as Lazarus Template...', LeafCaption(0, 3));
   AssertEquals('edit offers find', 'Find', LeafCaption(1, 0));
   AssertEquals('build offers build', 'Build', LeafCaption(2, 0));
   AssertEquals('run offers run', 'Run', LeafCaption(3, 0));
   AssertEquals('run offers stop', 'Stop', LeafCaption(3, 1));
-  AssertEquals('view offers welcome', 'Welcome', LeafCaption(4, 0));
-  AssertEquals('view offers move left', 'Move Left', LeafCaption(4, 2));
-  AssertEquals('view offers move right', 'Move Right', LeafCaption(4, 3));
+  AssertEquals('run offers deploy', 'Deploy...', LeafCaption(3, 2));
+  AssertEquals('file offers settings', 'Settings', LeafCaption(0, 4));
+  AssertEquals('help offers welcome', 'Welcome', LeafCaption(6, 0));
+  AssertEquals('view offers move left', 'Move Left', LeafCaption(4, 1));
+  AssertEquals('view offers move right', 'Move Right', LeafCaption(4, 2));
   AssertEquals('terminal offers terminal', 'Terminal', LeafCaption(5, 0));
-  AssertTrue('open stays wired', LeafClickAssigned(0, 0));
-  AssertTrue('save stays wired', LeafClickAssigned(0, 1));
+  AssertTrue('new item is wired', LeafClickAssigned(0, 0));
+  AssertTrue('open stays wired', LeafClickAssigned(0, 1));
+  AssertTrue('save stays wired', LeafClickAssigned(0, 2));
+  AssertTrue('the Lazarus export is wired', LeafClickAssigned(0, 3));
   AssertTrue('build stays wired', LeafClickAssigned(2, 0));
   AssertTrue('run stays wired', LeafClickAssigned(3, 0));
   AssertTrue('stop stays wired', LeafClickAssigned(3, 1));
-  AssertTrue('move left stays wired', LeafClickAssigned(4, 2));
-  AssertTrue('move right stays wired', LeafClickAssigned(4, 3));
+  AssertTrue('deploy is wired', LeafClickAssigned(3, 2));
+  AssertTrue('move left stays wired', LeafClickAssigned(4, 1));
+  AssertTrue('move right stays wired', LeafClickAssigned(4, 2));
 end;
 
 initialization

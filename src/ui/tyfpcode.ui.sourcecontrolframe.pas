@@ -18,6 +18,7 @@ type
     ChangesMenu: TTyPopupMenu;
     StageItem: TMenuItem;
     UnstageItem: TMenuItem;
+    OpenMergeItem: TMenuItem;
   private
     FSurface: TTyTreeViewSurface;
     FSurfaceRef: ITyTreeSurface;
@@ -29,6 +30,8 @@ type
     function TrySelected(out APath: string; out AStaged: Boolean): Boolean;
     function TryPathAt(ANode: PTyTreeNode; out APath: string;
       out AStaged: Boolean): Boolean;
+    function IsConflictAt(ANode: PTyTreeNode): Boolean;
+    function IsSelectedConflict: Boolean;
     property View: TTySourceControlView read FView;
   end;
 
@@ -67,6 +70,16 @@ begin
   Result := TryPathAt(ChangesTree.Selected, APath, AStaged);
 end;
 
+function TTySourceControlFrame.IsConflictAt(ANode: PTyTreeNode): Boolean;
+begin
+  Result := FView.IsConflictNode(FSurface.NodeOf(ANode));
+end;
+
+function TTySourceControlFrame.IsSelectedConflict: Boolean;
+begin
+  Result := IsConflictAt(ChangesTree.Selected);
+end;
+
 procedure TTySourceControlFrame.HandleMenuPopup(Sender: TObject);
 var
   Path: string;
@@ -75,6 +88,7 @@ begin
   Found := TrySelected(Path, Staged);
   StageItem.Visible := Found and not Staged;
   UnstageItem.Visible := Found and Staged;
+  OpenMergeItem.Visible := Found and IsSelectedConflict;
 end;
 
 end.

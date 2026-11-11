@@ -369,7 +369,7 @@ try {
     $nativeControls = @(Find-TyFPCodeNativeControl -Roots @((Join-Path $repoRoot 'ide'), (Join-Path $repoRoot 'src/ui')))
     Assert-TyFPCodeSmoke -Condition ($nativeControls.Count -eq 0) -Message ('the window uses TyControls, never native LCL controls: ' + ($nativeControls -join ', '))
     Write-Output 'Smoke boundary: the window uses TyControls, never native LCL controls.'
-    $memoExceptions = @('OutputMemo', 'TasksMemo', 'MergeMemo', 'MergeResultMemo', 'TemplateMemo', 'HelpMemo', 'ExplorerMemo', 'FpdocMemo', 'DesignMemo', 'RecoveryMemo', 'MessageMemo')
+    $memoExceptions = @('OutputMemo', 'MergeMemo', 'MergeResultMemo', 'ExplorerMemo', 'DesignMemo', 'MessageMemo')
     $strayMemos = @(Find-TyFPCodeMemoView -Roots @((Join-Path $repoRoot 'ide'), (Join-Path $repoRoot 'src/ui')) -Exceptions $memoExceptions)
     Assert-TyFPCodeSmoke -Condition ($strayMemos.Count -eq 0) -Message ('A view writes into a memo outside the exception list: ' + ($strayMemos -join ', '))
     Write-Output 'Smoke boundary: only the listed text views write into a memo.'

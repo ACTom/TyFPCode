@@ -66,17 +66,13 @@ type
     procedure StagedComponentFiltersToOneRowByClassName;
     procedure InvokingComponentSelectsAndDismisses;
     procedure EmptyStructureListsNoFormOrComponentRows;
-    procedure FpdocFiltersToOneLayoutRow;
     procedure InvokingLayoutSelectsThePageThroughTheTabPathAndDismisses;
-    procedure MergeCaptionFiltersToOneLayoutRow;
+    procedure MergeHasNoLayoutRow;
     procedure EmptyQueryListsLayoutRows;
     procedure StagedRunFiltersToOneTestRow;
     procedure InvokingTestRevealsTheOutputPageAndDismisses;
     procedure StateQueryMatchesTestRowByResultState;
     procedure EmptyRunListShowsNoTestRows;
-    procedure OpenedHelpFiltersToOneRow;
-    procedure InvokingHelpRevealsTheHelpPageAndDismisses;
-    procedure SourceIdQueryMatchesHelpRow;
     procedure NoOpenedHelpShowsNoHelpRows;
     procedure StagedSettingsFilterToOneSettingRow;
     procedure InvokingSettingOpensTheSettingsDocumentAndDismisses;
@@ -466,6 +462,8 @@ begin
   Plan := FForm.Controller.BuildCreationPlan(Error);
   AssertNotNull('invoking selects through the template path', Plan);
   Plan.Free;
+  AssertEquals('the template opens the New Item flow', 'New Item',
+    FForm.EditorTabs[FForm.EditorTabs.Active].Title);
 end;
 
 procedure TMainFormCommandCenterTests.StagedApiMemberFiltersToOneRow;
@@ -742,29 +740,20 @@ begin
     KindRows('Component'));
 end;
 
-procedure TMainFormCommandCenterTests.FpdocFiltersToOneLayoutRow;
-begin
-  FForm.FilterCommandCenter('fpdoc');
-  AssertEquals('only the fpdoc layout matches', 1, RowCount);
-  AssertTrue('the layout row survives', HasTitle('Fpdoc'));
-  AssertEquals('it is a layout', 1, KindRows('Layout'));
-end;
-
 procedure TMainFormCommandCenterTests.InvokingLayoutSelectsThePageThroughTheTabPathAndDismisses;
 begin
-  FForm.FilterCommandCenter('fpdoc');
-  AssertEquals('only the fpdoc layout matches', 1, RowCount);
-  FForm.InvokeQuickPickItemForTest('fpdoc');
-  AssertEquals('invoking selects through the tab path', 'fpdoc',
+  FForm.FilterCommandCenter('problems');
+  AssertEquals('only the problems layout matches', 1, RowCount);
+  FForm.InvokeQuickPickItemForTest('problems');
+  AssertEquals('invoking selects through the tab path', 'problems',
     FForm.ShelfPageForTest);
   AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
-procedure TMainFormCommandCenterTests.MergeCaptionFiltersToOneLayoutRow;
+procedure TMainFormCommandCenterTests.MergeHasNoLayoutRow;
 begin
   FForm.FilterCommandCenter('merge');
-  AssertEquals('only the merge layout matches', 1, RowCount);
-  AssertTrue('the layout row survives', HasTitle('Merge'));
+  AssertEquals('no merge layout row remains', 0, RowCount);
 end;
 
 procedure TMainFormCommandCenterTests.EmptyQueryListsLayoutRows;
@@ -814,68 +803,6 @@ procedure TMainFormCommandCenterTests.EmptyRunListShowsNoTestRows;
 begin
   FForm.OpenCommandCenter;
   AssertEquals('no test rows without a noted run', 0, KindRows('Test'));
-end;
-
-function CenterHelpSession(AForm: TMainForm; ACase: TTestCase): Integer;
-var
-  Error: string;
-  Session: Integer;
-  Source: TTyDocSource;
-  Symbol: TTySymbolId;
-begin
-  Source := NewDocSource('src-workspace', 'D:\work\refs\docs', '1.0.0',
-    dtWorkspace, dfFpdocXml);
-  Session := AForm.Controller.StartHelpSession;
-  Symbol := Default(TTySymbolId);
-  Symbol.QualifiedPascalName := 'TCenterTarget.WantedDoc';
-  Symbol.SymbolKind := skProcedure;
-  Symbol.UnitName := 'center_target';
-  Symbol.PackageId := 'pkg-center';
-  Symbol.PackageVersion := '1.0.0';
-  Symbol.CompilerVersion := '3.2.2';
-  ACase.AssertTrue('help content registers through the shipped path',
-    AForm.Controller.RegisterHelpContent(Session, Source,
-    Symbol.QualifiedPascalName,
-    '<element name="TCenterTarget.WantedDoc"><short>Does it.</short></element>',
-    Error));
-  ACase.AssertTrue('the documented symbol opens through the shipped path',
-    AForm.Controller.OpenHelpSymbol(Session, Symbol, Error));
-  Result := Session;
-end;
-
-procedure TMainFormCommandCenterTests.OpenedHelpFiltersToOneRow;
-begin
-  CenterHelpSession(FForm, Self);
-  FForm.FilterCommandCenter('wanteddoc');
-  AssertEquals('only the opened help document matches', 1, RowCount);
-  AssertTrue('the help row survives', HasTitle('TCenterTarget.WantedDoc'));
-  AssertEquals('it is help with its source', 1,
-    KindRows('Help (src-workspace)'));
-end;
-
-procedure TMainFormCommandCenterTests.InvokingHelpRevealsTheHelpPageAndDismisses;
-var
-  Session: Integer;
-begin
-  Session := CenterHelpSession(FForm, Self);
-  FForm.StageShelfForTest('terminal', False);
-  AssertEquals('the shelf starts away from the help page', 'terminal',
-    FForm.ShelfPageForTest);
-  FForm.FilterCommandCenter('wanteddoc');
-  AssertEquals('only the opened help document matches', 1, RowCount);
-  FForm.InvokeQuickPickItemForTest('help:' + IntToStr(Session) +
-    '|TCenterTarget.WantedDoc');
-  AssertEquals('invoking reveals through the tab path', 'help',
-    FForm.ShelfPageForTest);
-  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
-end;
-
-procedure TMainFormCommandCenterTests.SourceIdQueryMatchesHelpRow;
-begin
-  CenterHelpSession(FForm, Self);
-  FForm.FilterCommandCenter('src-workspace');
-  AssertEquals('only the workspace help document matches', 1, RowCount);
-  AssertTrue('the help row survives', HasTitle('TCenterTarget.WantedDoc'));
 end;
 
 procedure TMainFormCommandCenterTests.NoOpenedHelpShowsNoHelpRows;

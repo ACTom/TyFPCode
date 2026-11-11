@@ -6,27 +6,16 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, test_support,
+  test_tree_support,
   tyfpcode.core.document, tyfpcode.build.diagnostics,
-  tyfpcode.create.manifest, tyfpcode.create.plan, tyfpcode.create.snippet,
+  tyfpcode.core.treesurface, tyfpcode.create.manifest,
+  tyfpcode.create.plan,
   tyfpcode.doc.symbolid, tyfpcode.doc.sources, tyfpcode.doc.help,
   tyfpcode.doc.explorer, tyfpcode.doc.fpdoc,
-  tyfpcode.ui.templateview, tyfpcode.ui.helpview,
+  tyfpcode.ui.creationplanview, tyfpcode.ui.helpview,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.fpdocview;
 
 type
-  TFakeTemplateSurface = class(TInterfacedObject, ITyTemplateSurface)
-  private
-    FRows: TStringList;
-  public
-    constructor Create;
-    destructor Destroy; override;
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-    property Rows: TStringList read FRows;
-  end;
-
   TFakeHelpSurface = class(TInterfacedObject, ITyHelpSurface)
   private
     FRows: TStringList;
@@ -68,22 +57,14 @@ type
 
   TTemplateViewTests = class(TTestCase)
   private
-    FRoot: string;
-    function DocPath: string;
-    function NewCatalog: TTyTemplateCatalog;
-    function NewManifest(const ATemplateId, ADisplayName: string
-      ): TTyTemplateManifest;
-  protected
-    procedure SetUp; override;
-    procedure TearDown; override;
+    function NewManifest(const ATemplateId, ADisplayName: string;
+      AKind: TTyTemplateAssetKind): TTyTemplateManifest;
   published
-    procedure EmptyCatalogRendersItsEmptyLine;
-    procedure CatalogListsEveryManifestWithSourceAndState;
-    procedure CatalogNamesConflictsAndThePinnedId;
-    procedure PlanPreviewNamesTreeConflictsAndPostActions;
+    procedure ThePlanListsFilesThenActions;
+    procedure AConflictCarriesItsReason;
+    procedure ACheckedViolationMarksItsFile;
     procedure NilPlanRendersItsIdleLine;
-    procedure IdleSnippetRendersItsIdleLine;
-    procedure ActiveSnippetNamesItsPlaceholder;
+    procedure TemplatesGroupByCategory;
   end;
 
   THelpViewTests = class(TTestCase)
@@ -122,36 +103,6 @@ type
   end;
 
 implementation
-
-constructor TFakeTemplateSurface.Create;
-begin
-  inherited Create;
-  FRows := TStringList.Create;
-end;
-
-destructor TFakeTemplateSurface.Destroy;
-begin
-  FRows.Free;
-  inherited Destroy;
-end;
-
-procedure TFakeTemplateSurface.AppendRow(const AText: string);
-begin
-  FRows.Add(AText);
-end;
-
-procedure TFakeTemplateSurface.BeginUpdate;
-begin
-end;
-
-procedure TFakeTemplateSurface.Clear;
-begin
-  FRows.Clear;
-end;
-
-procedure TFakeTemplateSurface.EndUpdate;
-begin
-end;
 
 constructor TFakeHelpSurface.Create;
 begin
@@ -243,142 +194,135 @@ procedure TFakeFpdocSurface.EndUpdate;
 begin
 end;
 
-procedure TTemplateViewTests.SetUp;
-begin
-  inherited SetUp;
-  FRoot := CreateTestDirectory('tyfpcode-templateview ');
-end;
-
-procedure TTemplateViewTests.TearDown;
-var
-  FailedPath: string;
-begin
-  if FRoot <> '' then
-  begin
-    AssertTrue('the template view test tree is removed: ' + FailedPath,
-      RemoveTestTree(FRoot, GetTickCount64 + 15000, FailedPath));
-    FRoot := '';
-  end;
-  inherited TearDown;
-end;
-
-function TTemplateViewTests.DocPath: string;
-begin
-  Result := IncludeTrailingPathDelimiter(FRoot) + 'demo.pas';
-end;
-
-function TTemplateViewTests.NewCatalog: TTyTemplateCatalog;
-begin
-  Result := TTyTemplateCatalog.Create;
-end;
-
 function TTemplateViewTests.NewManifest(const ATemplateId,
-  ADisplayName: string): TTyTemplateManifest;
+  ADisplayName: string; AKind: TTyTemplateAssetKind): TTyTemplateManifest;
 begin
   Result := TTyTemplateManifest.Create(ATemplateId, ADisplayName,
-    TemplateSourceBuiltin, '1.0.0', takProject);
+    TemplateSourceBuiltin, '1.0.0', AKind);
 end;
 
-procedure TTemplateViewTests.EmptyCatalogRendersItsEmptyLine;
+procedure TTemplateViewTests.ThePlanListsFilesThenActions;
 var
-  Catalog: TTyTemplateCatalog;
-  Surface: TFakeTemplateSurface;
-  View: TTyTemplateView;
-begin
-  Catalog := NewCatalog;
-  Surface := TFakeTemplateSurface.Create;
-  View := TTyTemplateView.Create(ITyTemplateSurface(Surface));
-  try
-    View.RenderCatalog(Catalog);
-    AssertEquals('an empty catalog renders one row', 1, View.RowCount);
-    AssertEquals('the empty row names the catalog state',
-      'No template is registered.', View.Rows[0]);
-  finally
-    View.Free;
-    Catalog.Free;
-  end;
-end;
-
-procedure TTemplateViewTests.CatalogListsEveryManifestWithSourceAndState;
-var
-  Catalog: TTyTemplateCatalog;
-  Surface: TFakeTemplateSurface;
-  View: TTyTemplateView;
-begin
-  Catalog := NewCatalog;
-  Surface := TFakeTemplateSurface.Create;
-  View := TTyTemplateView.Create(ITyTemplateSurface(Surface));
-  try
-    Catalog.Register(NewManifest('tpl.console', 'Console Project'));
-    Catalog.Register(NewManifest('tpl.empty', 'Empty Project'));
-    Catalog.Manifests[1].SetUnavailableReason('the Designer Host is missing');
-    View.RenderCatalog(Catalog);
-    AssertEquals('the heading plus two manifests render', 3, View.RowCount);
-    AssertTrue('the heading counts the catalog',
-      Pos('2 available', View.Rows[0]) > 0);
-    AssertTrue('the first row names the stable id',
-      Pos('tpl.console', View.Rows[1]) > 0);
-    AssertTrue('the second row names the refusal',
-      Pos('the Designer Host is missing', View.Rows[2]) > 0);
-  finally
-    View.Free;
-    Catalog.Free;
-  end;
-end;
-
-procedure TTemplateViewTests.CatalogNamesConflictsAndThePinnedId;
-var
-  Catalog: TTyTemplateCatalog;
-  Surface: TFakeTemplateSurface;
-  View: TTyTemplateView;
-begin
-  Catalog := NewCatalog;
-  Surface := TFakeTemplateSurface.Create;
-  View := TTyTemplateView.Create(ITyTemplateSurface(Surface));
-  try
-    Catalog.Register(NewManifest('tpl.console.a', 'Console Project'));
-    Catalog.Register(NewManifest('tpl.console.b', 'Console Project'));
-    Catalog.Pin('tpl.console.a');
-    View.RenderCatalog(Catalog);
-    AssertTrue('the conflict stays visible',
-      Pos('conflict: Console Project',
-        Surface.Rows.Text) > 0);
-    AssertTrue('the pinned stable id renders',
-      Pos('pinned: tpl.console.a', Surface.Rows.Text) > 0);
-  finally
-    View.Free;
-    Catalog.Free;
-  end;
-end;
-
-procedure TTemplateViewTests.PlanPreviewNamesTreeConflictsAndPostActions;
-var
+  Children, ThenChildren: TTyTreeNodeIds;
   Plan: TTyGenerationPlan;
-  Surface: TFakeTemplateSurface;
-  View: TTyTemplateView;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
+  Roots: TTyTreeNodeIds;
+  View: TTyCreationPlanView;
 begin
   Plan := TTyGenerationPlan.Create('tpl.console', '1.0.0',
     TemplateSourceBuiltin);
-  Surface := TFakeTemplateSurface.Create;
-  View := TTyTemplateView.Create(ITyTemplateSurface(Surface));
+  Surface := TRecordingTreeSurface.Create;
+  SurfaceRef := Surface;
+  View := TTyCreationPlanView.Create(SurfaceRef);
   try
     Plan.AddDirectory('src');
-    Plan.AddTextFile('src' + PathDelim + 'main.pas',
-      PlanTextEncodingUtf8, PlanLineEndingCrlf, 'unit main;'#13#10);
-    Plan.AddConflict('main.pas', 'silent-overwrite', 'differs on disk', '');
+    Plan.AddTextFile('src/main.pas', PlanTextEncodingUtf8,
+      PlanLineEndingCrlf, 'unit main;'#13#10);
+    Plan.AddTextFile('readme.txt', PlanTextEncodingUtf8,
+      PlanLineEndingLf, 'hello'#10);
     Plan.AddPostAction(PostActionOpenDocument, 'src/main.pas');
     Plan.Resolve;
-    View.RenderPlan(Plan);
-    AssertTrue('the preview names the template line',
-      Pos('tpl.console', Surface.Rows.Text) > 0);
-    AssertTrue('the preview names the created directory',
-      Pos('create-dir src', Surface.Rows.Text) > 0);
-    AssertTrue('the preview names the created file',
-      Pos('create-file', Surface.Rows.Text) > 0);
-    AssertTrue('the preview names the conflict',
-      Pos('conflict main.pas', Surface.Rows.Text) > 0);
-    AssertTrue('the preview names the post action',
-      Pos('post-action OpenDocument', Surface.Rows.Text) > 0);
+    View.Render(Plan);
+    Roots := Surface.ChildrenOf(TyNoTreeNode);
+    AssertEquals('a Files node and a Then node', 2, Length(Roots));
+    AssertEquals('Files comes first', 'Files', Surface.TextOf(Roots[0]));
+    AssertEquals('Then comes second', 'Then', Surface.TextOf(Roots[1]));
+    Children := Surface.ChildrenOf(Roots[0]);
+    AssertEquals('one child per target path', 3, Length(Children));
+    AssertEquals('the directory', 'create-dir src',
+      Surface.TextOf(Children[0]));
+    AssertEquals('the first file', 'create-file src/main.pas',
+      Surface.TextOf(Children[1]));
+    AssertEquals('the second file', 'create-file readme.txt',
+      Surface.TextOf(Children[2]));
+    AssertEquals('no conflict, no warning icon', 'file-plus',
+      Surface.IconOf(Children[1]));
+    ThenChildren := Surface.ChildrenOf(Roots[1]);
+    AssertEquals('one post-action', 1, Length(ThenChildren));
+    AssertEquals('the post-action reads as it did',
+      'post-action OpenDocument src/main.pas',
+      Surface.TextOf(ThenChildren[0]));
+  finally
+    View.Free;
+    Plan.Free;
+  end;
+end;
+
+procedure TTemplateViewTests.AConflictCarriesItsReason;
+var
+  Children, Reason: TTyTreeNodeIds;
+  Plan: TTyGenerationPlan;
+  Roots: TTyTreeNodeIds;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
+  View: TTyCreationPlanView;
+begin
+  Plan := TTyGenerationPlan.Create('tpl.console', '1.0.0',
+    TemplateSourceBuiltin);
+  Surface := TRecordingTreeSurface.Create;
+  SurfaceRef := Surface;
+  View := TTyCreationPlanView.Create(SurfaceRef);
+  try
+    Plan.AddTextFile('src/main.pas', PlanTextEncodingUtf8,
+      PlanLineEndingLf, 'unit main;'#10);
+    Plan.AddTextFile('other.pas', PlanTextEncodingUtf8,
+      PlanLineEndingLf, 'unit other;'#10);
+    Plan.AddConflict('src/main.pas', 'silent-overwrite',
+      'differs on disk', '');
+    Plan.Resolve;
+    View.Render(Plan);
+    Roots := Surface.ChildrenOf(TyNoTreeNode);
+    AssertEquals('no Then node without actions', 1, Length(Roots));
+    Children := Surface.ChildrenOf(Roots[0]);
+    AssertEquals('the conflicting path carries the warning icon',
+      'triangle-alert', Surface.IconOf(Children[0]));
+    AssertEquals('the other path does not', 'file-plus',
+      Surface.IconOf(Children[1]));
+    Reason := Surface.ChildrenOf(Children[0]);
+    AssertEquals('the reason is the one child', 1, Length(Reason));
+    AssertEquals('the reason reads kind and detail',
+      'silent-overwrite: differs on disk', Surface.TextOf(Reason[0]));
+    AssertEquals('the other path has no child', 0,
+      Length(Surface.ChildrenOf(Children[1])));
+  finally
+    View.Free;
+    Plan.Free;
+  end;
+end;
+
+procedure TTemplateViewTests.ACheckedViolationMarksItsFile;
+var
+  Children, Reason: TTyTreeNodeIds;
+  Plan: TTyGenerationPlan;
+  Roots: TTyTreeNodeIds;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
+  Violations: TTyPlanViolations;
+  View: TTyCreationPlanView;
+begin
+  Plan := TTyGenerationPlan.Create('tpl.console', '1.0.0',
+    TemplateSourceBuiltin);
+  Surface := TRecordingTreeSurface.Create;
+  SurfaceRef := Surface;
+  View := TTyCreationPlanView.Create(SurfaceRef);
+  try
+    Plan.AddTextFile('main.pas', PlanTextEncodingUtf8, PlanLineEndingLf,
+      'unit main;'#10);
+    Plan.Resolve;
+    SetLength(Violations, 1);
+    Violations[0].Reason := PlanReasonSilentOverwrite;
+    Violations[0].Target := 'main.pas';
+    Violations[0].Detail := 'differs and carries no overwrite decision';
+    View.Render(Plan, Violations);
+    Roots := Surface.ChildrenOf(TyNoTreeNode);
+    Children := Surface.ChildrenOf(Roots[0]);
+    AssertEquals('the file carries the warning icon', 'triangle-alert',
+      Surface.IconOf(Children[0]));
+    Reason := Surface.ChildrenOf(Children[0]);
+    AssertEquals('the check names its reason',
+      'silent-overwrite: differs and carries no overwrite decision',
+      Surface.TextOf(Reason[0]));
   finally
     View.Free;
     Plan.Free;
@@ -387,67 +331,52 @@ end;
 
 procedure TTemplateViewTests.NilPlanRendersItsIdleLine;
 var
-  Surface: TFakeTemplateSurface;
-  View: TTyTemplateView;
+  Roots: TTyTreeNodeIds;
+  Surface: TRecordingTreeSurface;
+  SurfaceRef: ITyTreeSurface;
+  View: TTyCreationPlanView;
 begin
-  Surface := TFakeTemplateSurface.Create;
-  View := TTyTemplateView.Create(ITyTemplateSurface(Surface));
+  Surface := TRecordingTreeSurface.Create;
+  SurfaceRef := Surface;
+  View := TTyCreationPlanView.Create(SurfaceRef);
   try
-    View.RenderPlan(nil);
-    AssertEquals('a missing plan renders one row', 1, View.RowCount);
-    AssertEquals('the idle row names the missing plan',
+    View.Render(nil);
+    Roots := Surface.ChildrenOf(TyNoTreeNode);
+    AssertEquals('a missing plan renders one node', 1, Length(Roots));
+    AssertEquals('the idle node names the missing plan',
       'No plan preview: select a template and build a plan.',
-      View.Rows[0]);
+      Surface.TextOf(Roots[0]));
   finally
     View.Free;
   end;
 end;
 
-procedure TTemplateViewTests.IdleSnippetRendersItsIdleLine;
+procedure TTemplateViewTests.TemplatesGroupByCategory;
 var
-  Surface: TFakeTemplateSurface;
-  View: TTyTemplateView;
+  Catalog: TTyTemplateCatalog;
+  Groups: TTyTemplateGroups;
 begin
-  Surface := TFakeTemplateSurface.Create;
-  View := TTyTemplateView.Create(ITyTemplateSurface(Surface));
+  Catalog := TTyTemplateCatalog.Create;
   try
-    View.RenderSnippet(nil);
-    AssertEquals('a missing session renders one row', 1, View.RowCount);
-    AssertEquals('the idle row names the missing session',
-      'Snippet - no active session.', View.Rows[0]);
+    AssertEquals('an empty catalog has no group', 0,
+      Length(GroupTemplatesByCategory(Catalog)));
+    Catalog.Register(NewManifest('tpl.unit', 'Pascal Unit', takItem));
+    Catalog.Register(NewManifest('tpl.console', 'Console Project',
+      takProject));
+    Catalog.Register(NewManifest('tpl.library', 'Library Project',
+      takProject));
+    Groups := GroupTemplatesByCategory(Catalog);
+    AssertEquals('projects and items', 2, Length(Groups));
+    AssertEquals('projects come first', 'Projects', Groups[0].Caption);
+    AssertEquals('two projects', 2, Length(Groups[0].Templates));
+    AssertEquals('in catalog order', 'tpl.console',
+      Groups[0].Templates[0].TemplateId);
+    AssertEquals('items follow', 'Items', Groups[1].Caption);
+    AssertEquals('one item', 1, Length(Groups[1].Templates));
+    AssertEquals('the item is the unit', 'tpl.unit',
+      Groups[1].Templates[0].TemplateId);
   finally
-    View.Free;
-  end;
-end;
-
-procedure TTemplateViewTests.ActiveSnippetNamesItsPlaceholder;
-var
-  Doc: TTyDocument;
-  Error: string;
-  Session: TTySnippetSession;
-  Surface: TFakeTemplateSurface;
-  View: TTyTemplateView;
-begin
-  WriteTestFile(DocPath, 'program demo;'#10'begin'#10'end.'#10);
-  Doc := TTyDocument.Load(DocPath);
-  Surface := TFakeTemplateSurface.Create;
-  View := TTyTemplateView.Create(ITyTemplateSurface(Surface));
-  try
-    Session := TTySnippetSession.Create(Doc, Length(Doc.Text) + 1,
-      'WriteLn(${1:hi});');
-    try
-      AssertTrue('the tabbed body expands', Session.Expand(Error));
-      AssertTrue('the tabbed body stays active', Session.IsActive);
-      View.RenderSnippet(Session);
-      AssertEquals('an active session renders one row', 1, View.RowCount);
-      AssertTrue('the row names the active placeholder',
-        Pos('placeholder 1 of 1', View.Rows[0]) > 0);
-    finally
-      Session.Free;
-    end;
-  finally
-    View.Free;
-    Doc.Free;
+    Catalog.Free;
   end;
 end;
 

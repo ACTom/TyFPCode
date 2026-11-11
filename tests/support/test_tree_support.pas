@@ -39,6 +39,8 @@ type
     property UpdateDepth: Integer read FUpdateDepth;
   end;
 
+function RenderedTexts(ARecorder: TRecordingTreeSurface): TStringArray;
+
 implementation
 
 constructor TRecordingTreeSurface.Create;
@@ -151,6 +153,16 @@ begin
   if ANode <> TyNoTreeNode then
     CheckNode(ANode);
   FSelected := ANode;
+end;
+
+function RenderedTexts(ARecorder: TRecordingTreeSurface): TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  SetLength(Result, ARecorder.Count);
+  for Index := 0 to ARecorder.Count - 1 do
+    Result[Index] := ARecorder.TextOf(Index);
 end;
 
 end.

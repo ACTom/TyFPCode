@@ -271,6 +271,21 @@ TyFPCode and is never requested here. Reference: product spec 24.6.
   the first poll tick after the popover closed. A toast still takes activation from the main window.
 - Status: `requested`.
 
+## R17: `TTyListView` has no `RightClickSelect`
+
+- Spec: "The rest of today's views", Tasks as a list with state. A row's context menu acts on the row under the
+  pointer.
+- `TTyCustomListView.MouseDown` (`source/tyControls.ListView.pas` line 3972 at `34903c0b`) returns at
+  `if Button <> mbLeft then Exit;`, before it moves `ItemIndex`. `TTyTreeView` has `RightClickSelect`
+  (`docs/controls/treeview.md`, default `True`); `TTyListView` has no counterpart.
+  - Steps: give a `TTyListView` a `TTyPopupMenu` through `PopupMenu`; select row 0; right-click row 2.
+  - Expected: the focus moves to row 2 before the menu opens, as it does in `TTyTreeView`, so the menu acts on
+    the row under the pointer.
+  - Actual: `ItemIndex` stays 0 and the menu acts on row 0.
+- Until then: the Tasks frame's `TaskMenu.OnPopup` reads `PopupPoint`, asks `GetItemAt` for the row under it and
+  assigns `ItemIndex`.
+- Status: `requested`.
+
 ## Compiler defect met in TyControls
 
 `source/tyControls.AdvanceChart.MarkerView.pas(3114,10)` at revision `34903c0b` raises

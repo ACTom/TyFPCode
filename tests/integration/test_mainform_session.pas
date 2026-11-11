@@ -5,12 +5,13 @@ unit test_mainform_session;
 interface
 
 uses
-  tyControls.TabSet,
+  tyControls.TabSet, tyControls.HtmlLabel,
   Classes, SysUtils, Controls, fpcunit, testregistry,
   ATSynEdit, tyControls.PageControl,
   tyfpcode.core.document, tyfpcode.core.documentstore,
   tyfpcode.core.journal, tyfpcode.core.settings, tyfpcode.core.workspace,
-  tyfpcode.mainform, test_support;
+  tyfpcode.app.editortabs, tyfpcode.app.notifications, tyfpcode.mainform,
+  tyfpcode.app.controller, test_support, test_controller;
 
 type
   TTySessionControlAccess = class(TControl);
@@ -24,8 +25,12 @@ type
     FSettingsSnapshot: RawByteString;
     function ChildNamed(const AName: string): TControl;
     function CodeEditor: TATSynEdit;
+    function RecoveryHtml: string;
+    function RecoveryNotificationActive: Boolean;
+    function WelcomeIsActive: Boolean;
     function WriteOrphanJournal(const APath, AText: string): string;
     function WriteSource(const AName, AText: string): string;
+    function AnswerDiscard(AAnswer: Boolean): TFakeAppDialogs;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
   protected
@@ -34,10 +39,10 @@ type
   published
     procedure OpeningAFileAdoptsItsFolderAsTheWorkspace;
     procedure TheFindBarIsHiddenUntilItIsAskedFor;
-    procedure TheRecoveryOverlayIsHiddenWhenNothingWasLeftBehind;
+    procedure NoRecoveryOverlayRemains;
     procedure OpeningAFileNotesItAsRecent;
     procedure TheWorkspaceIsAdoptedOnceAndDoesNotFollowLaterFiles;
-    procedure AnOrphanedJournalRaisesTheRecoveryOverlayOnTheNextLaunch;
+    procedure AnOrphanedJournalShowsInWelcomeAndNotifies;
     procedure ASavedSessionReopensItsDocumentsInTheNextWorkbench;
     procedure OpeningAFileThatRestoresASessionKeepsThatFileActive;
     procedure TheWorkbenchJournalsADirtyDocumentOnItsPollTick;
@@ -47,9 +52,10 @@ type
     procedure TheFindBoxStartsEmptyRatherThanShowingItsName;
     procedure FindNextAdvancesThroughTheMatches;
     procedure ARestoredSessionLeavesTheEditorOnTheActiveDocument;
-    procedure RecoveringFromTheOverlayFillsTheDocumentAndLeavesItDirty;
-    procedure DiscardingFromTheOverlayLeavesTheFileAlone;
-    procedure DismissingTheOverlayKeepsTheJournalForNextTime;
+    procedure RecoveringFromWelcomeFillsTheDocumentAndLeavesItDirty;
+    procedure DiscardingFromWelcomeLeavesTheFileAlone;
+    procedure DecliningTheDiscardKeepsTheJournalAndTheRow;
+    procedure AcknowledgingTheNotificationKeepsTheJournalForNextTime;
     procedure AnOrderlyExitDropsTheJournalOfWorkTheUserDiscarded;
     procedure AnOrderlyExitKeepsAJournalTheUserHasNotActedOn;
   end;
@@ -147,6 +153,31 @@ begin
   Result := TATSynEdit(FindOwnedComponentOfClass(FForm, TATSynEdit));
 end;
 
+function TMainFormSessionTests.RecoveryHtml: string;
+begin
+  Result := (FForm.WelcomeFrame.FindComponent('RecoveryLabel') as
+    TTyHtmlLabel).Html;
+end;
+
+function TMainFormSessionTests.RecoveryNotificationActive: Boolean;
+var
+  Index: Integer;
+  Listed: TTyNotifications;
+begin
+  Result := False;
+  Listed := FForm.Notifications.ListNotifications;
+  for Index := 0 to High(Listed) do
+    if (Listed[Index].Source = 'recovery') and
+      not Listed[Index].Acknowledged then
+      Result := True;
+end;
+
+function TMainFormSessionTests.WelcomeIsActive: Boolean;
+begin
+  Result := (FForm.EditorTabs.Active >= 0) and
+    (FForm.EditorTabs[FForm.EditorTabs.Active].Kind = etkWelcome);
+end;
+
 function TMainFormSessionTests.WriteOrphanJournal(const APath,
   AText: string): string;
 var
@@ -218,7 +249,7 @@ begin
 end;
 
 procedure TMainFormSessionTests.
-  AnOrphanedJournalRaisesTheRecoveryOverlayOnTheNextLaunch;
+  AnOrphanedJournalShowsInWelcomeAndNotifies;
 var
   Journal: TTyJournal;
   Path: string;
@@ -247,11 +278,20 @@ begin
     Workspace.Free;
   end;
 
-  AssertFalse('the overlay is hidden before a workspace is adopted',
-    ChildNamed('RecoveryHost').Visible);
+  AssertEquals('Welcome offers nothing before a workspace is adopted', '',
+    RecoveryHtml);
+  AssertFalse('and nothing is posted', RecoveryNotificationActive);
   AssertTrue('the file opens', FForm.OpenDocument(Path));
-  AssertTrue('adopting the workspace raises the recovery overlay',
-    ChildNamed('RecoveryHost').Visible);
+  AssertTrue('adopting the workspace puts a Recover section in Welcome',
+    Pos('first.pas', RecoveryHtml) > 0);
+  AssertTrue('it links Recover for the document',
+    Pos('tyfpcode:recover/0', RecoveryHtml) > 0);
+  AssertTrue('Welcome is the active tab though a file is open',
+    WelcomeIsActive);
+  AssertTrue('the data loss notification is posted', RecoveryNotificationActive);
+  AssertEquals('with the number of files in its detail',
+    '1 files from an earlier session',
+    FForm.Notifications.ListNotifications[0].Detail);
 end;
 
 procedure TMainFormSessionTests.
@@ -422,7 +462,7 @@ begin
 end;
 
 procedure TMainFormSessionTests.
-  RecoveringFromTheOverlayFillsTheDocumentAndLeavesItDirty;
+  RecoveringFromWelcomeFillsTheDocumentAndLeavesItDirty;
 var
   OnDisk: RawByteString;
   Path: string;
@@ -431,11 +471,12 @@ begin
   WriteOrphanJournal(Path, 'unit first; { unsaved }');
   OnDisk := ReadTestFile(Path);
   AssertTrue('the file opens', FForm.OpenDocument(Path));
-  AssertTrue('the overlay is up', ChildNamed('RecoveryHost').Visible);
-  TTySessionControlAccess(ChildNamed('RecoverButton')).Click;
+  AssertTrue('Welcome offers recovery', Pos('tyfpcode:recover/0', RecoveryHtml) > 0);
+  FForm.WelcomeFrame.ClickLinkForTest('tyfpcode:recover/0');
   FForm.Poll;
-  AssertFalse('the overlay goes away once nothing needs action',
-    ChildNamed('RecoveryHost').Visible);
+  AssertEquals('the section goes away once nothing needs action', '',
+    RecoveryHtml);
+  AssertFalse('and so does the notification', RecoveryNotificationActive);
   AssertTrue('the document holds the unsaved text',
     Pos(UnicodeString('{ unsaved }'), FForm.Controller.Document.Text) > 0);
   AssertTrue('and is left dirty for the user to save',
@@ -444,7 +485,15 @@ begin
     string(OnDisk), string(ReadTestFile(Path)));
 end;
 
-procedure TMainFormSessionTests.DiscardingFromTheOverlayLeavesTheFileAlone;
+function TMainFormSessionTests.AnswerDiscard(
+  AAnswer: Boolean): TFakeAppDialogs;
+begin
+  Result := TFakeAppDialogs.Create;
+  Result.ConfirmAnswer := AAnswer;
+  FForm.SetDialogsForTest(Result);
+end;
+
+procedure TMainFormSessionTests.DiscardingFromWelcomeLeavesTheFileAlone;
 var
   OnDisk: RawByteString;
   Path, StateDirectory: string;
@@ -453,10 +502,11 @@ begin
   StateDirectory := WriteOrphanJournal(Path, 'unit first; { unsaved }');
   OnDisk := ReadTestFile(Path);
   AssertTrue('the file opens', FForm.OpenDocument(Path));
-  AssertTrue('the overlay is up', ChildNamed('RecoveryHost').Visible);
-  TTySessionControlAccess(ChildNamed('DiscardRecoveryButton')).Click;
+  AnswerDiscard(True);
+  AssertTrue('Welcome offers recovery', Pos('tyfpcode:discard-recovery/0', RecoveryHtml) > 0);
+  FForm.WelcomeFrame.ClickLinkForTest('tyfpcode:discard-recovery/0');
   FForm.Poll;
-  AssertFalse('the overlay goes away', ChildNamed('RecoveryHost').Visible);
+  AssertEquals('the section goes away', '', RecoveryHtml);
   AssertEquals('the journal is gone', 0,
     Length(TTyJournalScan.Scan(StateDirectory)));
   AssertFalse('the open document was not touched',
@@ -465,18 +515,38 @@ begin
     string(ReadTestFile(Path)));
 end;
 
-procedure TMainFormSessionTests.DismissingTheOverlayKeepsTheJournalForNextTime;
+procedure TMainFormSessionTests.DecliningTheDiscardKeepsTheJournalAndTheRow;
+var
+  Dialogs: TFakeAppDialogs;
+  Path, StateDirectory: string;
+begin
+  Path := WriteSource('first.pas', 'unit first;');
+  StateDirectory := WriteOrphanJournal(Path, 'unit first; { unsaved }');
+  AssertTrue('the file opens', FForm.OpenDocument(Path));
+  Dialogs := AnswerDiscard(False);
+  FForm.WelcomeFrame.ClickLinkForTest('tyfpcode:discard-recovery/0');
+  FForm.Poll;
+  AssertEquals('answering No keeps the journal', 1,
+    Length(TTyJournalScan.Scan(StateDirectory)));
+  AssertTrue('and the row', Pos('tyfpcode:discard-recovery/0',
+    RecoveryHtml) > 0);
+  AssertEquals('Discard asked once', 1, Dialogs.ConfirmPrompts);
+  AssertTrue('the question names the document: ' + Dialogs.ConfirmQuestion,
+    Pos('first.pas', Dialogs.ConfirmQuestion) > 0);
+end;
+
+procedure TMainFormSessionTests.
+  AcknowledgingTheNotificationKeepsTheJournalForNextTime;
 var
   Path, StateDirectory: string;
 begin
   Path := WriteSource('first.pas', 'unit first;');
   StateDirectory := WriteOrphanJournal(Path, 'unit first; { unsaved }');
   AssertTrue('the file opens', FForm.OpenDocument(Path));
-  AssertTrue('the overlay is up', ChildNamed('RecoveryHost').Visible);
-  TTySessionControlAccess(ChildNamed('DismissRecoveryButton')).Click;
+  AssertTrue('the notification is up', RecoveryNotificationActive);
+  FForm.Notifications.Acknowledge(FForm.Notifications.ListNotifications[0].Id);
   FForm.Poll;
-  AssertFalse('dismissing hides the overlay',
-    ChildNamed('RecoveryHost').Visible);
+  AssertFalse('acknowledging retires it', RecoveryNotificationActive);
   AssertEquals('but decides nothing, so the journal survives', 1,
     Length(TTyJournalScan.Scan(StateDirectory)));
 end;
@@ -516,8 +586,8 @@ begin
   Path := WriteSource('first.pas', 'unit first;');
   StateDirectory := WriteOrphanJournal(Path, 'unit first; { unsaved }');
   AssertTrue('the file opens', FForm.OpenDocument(Path));
-  AssertTrue('the overlay is up', ChildNamed('RecoveryHost').Visible);
-  TTySessionControlAccess(ChildNamed('DismissRecoveryButton')).Click;
+  AssertTrue('the notification is up', RecoveryNotificationActive);
+  FForm.Notifications.Acknowledge(FForm.Notifications.ListNotifications[0].Id);
   FForm.Poll;
   AssertFalse('the document was left alone',
     FForm.Controller.Document.Modified);
@@ -548,11 +618,19 @@ begin
   AssertFalse('and toggles it back off', ChildNamed('FindBar').Visible);
 end;
 
-procedure TMainFormSessionTests.
-  TheRecoveryOverlayIsHiddenWhenNothingWasLeftBehind;
+procedure TMainFormSessionTests.NoRecoveryOverlayRemains;
 begin
-  AssertFalse('a clean launch shows no recovery overlay',
-    ChildNamed('RecoveryHost').Visible);
+  AssertNull('the overlay panel is gone',
+    FindOwnedComponent(FForm, 'RecoveryHost'));
+  AssertNull('its memo is gone', FindOwnedComponent(FForm, 'RecoveryMemo'));
+  AssertNull('its Recover button is gone',
+    FindOwnedComponent(FForm, 'RecoverButton'));
+  AssertNull('its Discard button is gone',
+    FindOwnedComponent(FForm, 'DiscardRecoveryButton'));
+  AssertNull('and its Not Now button',
+    FindOwnedComponent(FForm, 'DismissRecoveryButton'));
+  AssertEquals('a clean launch offers nothing in Welcome', '', RecoveryHtml);
+  AssertFalse('and posts nothing', RecoveryNotificationActive);
 end;
 
 procedure TMainFormSessionTests.OpeningAFileNotesItAsRecent;

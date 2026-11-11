@@ -9,7 +9,8 @@ uses
   test_editor_binding,
   tyfpcode.app.controller, tyfpcode.core.launchprofile,
   tyfpcode.core.process,
-  tyfpcode.core.textsurface, tyfpcode.build.outputsurface;
+  tyfpcode.core.textsurface, tyfpcode.build.outputsurface,
+  tyfpcode.build.outputchannels;
 
 type
   TLaunchProfileTests = class(TTestCase)
@@ -21,6 +22,7 @@ type
     FEditorSurfaceRef: ITyTextSurface;
     FOutputSurface: TFakeOutputSurface;
     FOutputSurfaceRef: ITyOutputSurface;
+    FOutputChannels: TTyOutputChannels;
     FOutputView: TTyOutputView;
     FProcesses: TFakeProcessFactory;
     FProcessesRef: ITyProcessFactory;
@@ -69,8 +71,9 @@ begin
   FProcessesRef := FProcesses;
 
   EditorView := TTyEditorView.Create(FEditorSurfaceRef);
-  FOutputView := TTyOutputView.Create(FOutputSurfaceRef);
-  FController := TAppController.Create(EditorView, FOutputView, FDialogsRef,
+  FOutputChannels := TTyOutputChannels.Create(FOutputSurfaceRef);
+  FOutputView := FOutputChannels.View(tocBuild);
+  FController := TAppController.Create(EditorView, FOutputChannels, FDialogsRef,
     FToolchainsRef, FProcessesRef, ProfileProductVersion,
     ProfileConfigPath, ProfileWorkerPath);
 end;

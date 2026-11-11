@@ -18,6 +18,11 @@ const
   RecoveryMessageIdentical =
     'This work is already saved; the journal outlived a clean save.';
 
+resourcestring
+  RecoveryDeltaMoreFormat = '%d unsaved lines more';
+  RecoveryDeltaFewerFormat = '%d unsaved lines fewer';
+  RecoveryDeltaSame = 'same line count';
+
 type
   TTyRecoveryState = (trsFileMissing, trsFileUnchanged, trsFileChanged,
     trsIdentical);
@@ -58,6 +63,7 @@ type
   end;
 
 function RecoveryStateMessage(AState: TTyRecoveryState): string;
+function RecoveryDeltaText(ALineDelta: Integer): string;
 
 implementation
 
@@ -81,6 +87,15 @@ begin
   else
     Result := RecoveryMessageIdentical;
   end;
+end;
+
+function RecoveryDeltaText(ALineDelta: Integer): string;
+begin
+  if ALineDelta > 0 then
+    Exit(Format(RecoveryDeltaMoreFormat, [ALineDelta]));
+  if ALineDelta < 0 then
+    Exit(Format(RecoveryDeltaFewerFormat, [-ALineDelta]));
+  Result := RecoveryDeltaSame;
 end;
 
 function ReadWholeFile(const APath: string): RawByteString;

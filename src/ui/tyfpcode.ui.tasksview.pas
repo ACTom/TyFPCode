@@ -5,19 +5,23 @@ unit tyfpcode.ui.tasksview;
 interface
 
 uses
-  Classes, SysUtils, tyControls.Memo, tyfpcode.term.task,
-  tyfpcode.term.tools, tyfpcode.term.history, tyfpcode.term.variables;
+  Classes, SysUtils, tyfpcode.core.listsurface, tyfpcode.core.treesurface,
+  tyfpcode.term.task, tyfpcode.term.tools, tyfpcode.term.history,
+  tyfpcode.term.variables;
 
 const
-  TasksHeadingFormat = '%d runs (%d active)';
-  TasksHeadingEmpty = 'No task has run.';
+  TasksIconRunning = 'loader';
+  TasksIconReady = 'circle-check';
+  TasksIconDegraded = 'triangle-alert';
+  TasksIconExitOk = 'check';
+  TasksIconExitFailed = 'circle-x';
+  TasksIconIdle = 'circle';
   TasksStateRunning = 'running';
   TasksStateIdle = 'idle';
   TasksStateReady = 'ready';
   TasksStateDegraded = 'degraded';
   TasksExitFormat = 'exit %d';
   TasksExitDegradedFormat = 'exit %d degraded';
-  TasksRowFormat = '%s [%s] (%s) - %s, last %s, %s';
   TasksTrustTrusted = 'trusted';
   TasksTrustUntrusted = 'untrusted';
   TasksDepsNone = 'no dependencies';
@@ -162,29 +166,31 @@ const
   TasksGroupsEmpty = 'Groups - no declared groups.';
 
 type
-  ITyTasksSurface = interface
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
+  TTyTaskRow = record
+    Task: TTyTask;
+    Run: TTyTaskRun;
+    Trusted, LastFound: Boolean;
+    Last: TTyTaskHistoryEntry;
   end;
 
   TTyTasksView = class
   private
+    FDetails: ITyTreeSurface;
+    FList: ITyListSurface;
+    FRoot: TTyTreeNodeId;
     FRowCount: Integer;
     FRows: array of string;
-    FSurface: ITyTasksSurface;
+    FTaskNames: array of string;
     function GetRow(AIndex: Integer): string;
-    procedure AttachSurface(const ASurface: ITyTasksSurface);
     procedure Emit(const AText: string);
+    procedure BeginDetails;
+    function StateIcon(ARun: TTyTaskRun): string;
     function ProvenanceText(const ATask: TTyTask): string;
     function StateText(ARun: TTyTaskRun): string;
     function TrustText(ATrusted: Boolean): string;
-    function ActiveCount(const ARuns: array of TTyTaskRun): Integer;
     function LastResultText(AFound: Boolean;
       const AEntry: TTyTaskHistoryEntry): string;
     function DependsText(const ATask: TTyTask): string;
-    function DefaultTrusted(const ATask: TTyTask): Boolean;
     function HistoryOutcomeText(AOutcome: TTyTaskOutcome): string;
     function HistoryPlanText(
       const AEntry: TTyTaskHistoryEntry): string;
@@ -247,15 +253,12 @@ type
     function ToolsPlacementSuffix(const ATool: TTyExternalTool): string;
     function ToolsTrustSuffix(const ATool: TTyExternalTool): string;
   public
-    constructor Create(AMemo: TTyMemo); overload;
-    constructor Create(const ASurface: ITyTasksSurface); overload;
+    constructor Create(const AList: ITyListSurface;
+      const ADetails: ITyTreeSurface);
     destructor Destroy; override;
-    procedure Render(const ARuns: array of TTyTaskRun); overload;
-    procedure Render(const ARuns: array of TTyTaskRun;
-      const ATrusted: array of Boolean); overload;
-    procedure Render(const ARuns: array of TTyTaskRun;
-      const ATrusted: array of Boolean; const ALastFound: array of Boolean;
-      const ALast: array of TTyTaskHistoryEntry); overload;
+    procedure RenderTasks(const ARows: array of TTyTaskRow);
+    procedure ClearDetails;
+    function TaskNameForRow(ARow: TTyListRowId): string;
     procedure RenderHistory(
       const AEntries: array of TTyTaskHistoryEntry);
     procedure RenderOutput(const AName: string;
@@ -277,68 +280,20 @@ type
 
 implementation
 
-type
-  TTyMemoTasksSurface = class(TInterfacedObject, ITyTasksSurface)
-  private
-    FMemo: TTyMemo;
-  public
-    constructor Create(AMemo: TTyMemo);
-    procedure AppendRow(const AText: string);
-    procedure BeginUpdate;
-    procedure Clear;
-    procedure EndUpdate;
-  end;
-
-constructor TTyMemoTasksSurface.Create(AMemo: TTyMemo);
+constructor TTyTasksView.Create(const AList: ITyListSurface;
+  const ADetails: ITyTreeSurface);
 begin
   inherited Create;
-  FMemo := AMemo;
-end;
-
-procedure TTyMemoTasksSurface.AppendRow(const AText: string);
-begin
-  FMemo.Lines.Add(AText);
-end;
-
-procedure TTyMemoTasksSurface.BeginUpdate;
-begin
-  FMemo.Lines.BeginUpdate;
-end;
-
-procedure TTyMemoTasksSurface.Clear;
-begin
-  FMemo.Lines.Clear;
-end;
-
-procedure TTyMemoTasksSurface.EndUpdate;
-begin
-  FMemo.Lines.EndUpdate;
-end;
-
-constructor TTyTasksView.Create(AMemo: TTyMemo);
-var
-  Surface: ITyTasksSurface;
-begin
-  inherited Create;
-  Surface := TTyMemoTasksSurface.Create(AMemo);
-  AttachSurface(Surface);
-end;
-
-constructor TTyTasksView.Create(const ASurface: ITyTasksSurface);
-begin
-  inherited Create;
-  AttachSurface(ASurface);
+  FList := AList;
+  FDetails := ADetails;
+  FRoot := TyNoTreeNode;
 end;
 
 destructor TTyTasksView.Destroy;
 begin
-  FSurface := nil;
+  FDetails := nil;
+  FList := nil;
   inherited Destroy;
-end;
-
-procedure TTyTasksView.AttachSurface(const ASurface: ITyTasksSurface);
-begin
-  FSurface := ASurface;
 end;
 
 function TTyTasksView.GetRow(AIndex: Integer): string;
@@ -352,7 +307,18 @@ begin
     SetLength(FRows, FRowCount + 8);
   FRows[FRowCount] := AText;
   Inc(FRowCount);
-  FSurface.AppendRow(AText);
+  if FRoot = TyNoTreeNode then
+    FRoot := FDetails.AddNode(TyNoTreeNode, AText, '', True)
+  else
+    FDetails.AddNode(FRoot, AText, '', False);
+end;
+
+procedure TTyTasksView.BeginDetails;
+begin
+  FRowCount := 0;
+  FRoot := TyNoTreeNode;
+  FDetails.BeginUpdate;
+  FDetails.Clear;
 end;
 
 function TTyTasksView.ProvenanceText(const ATask: TTyTask): string;
@@ -364,6 +330,8 @@ end;
 
 function TTyTasksView.StateText(ARun: TTyTaskRun): string;
 begin
+  if ARun = nil then
+    Exit(TasksStateIdle);
   if ARun.Running then
   begin
     if ARun.Readiness = rsReady then
@@ -389,16 +357,6 @@ begin
     Result := TasksTrustUntrusted;
 end;
 
-function TTyTasksView.ActiveCount(const ARuns: array of TTyTaskRun): Integer;
-var
-  Index: Integer;
-begin
-  Result := 0;
-  for Index := 0 to High(ARuns) do
-    if ARuns[Index].Running then
-      Inc(Result);
-end;
-
 function TTyTasksView.DependsText(const ATask: TTyTask): string;
 var
   Index: Integer;
@@ -409,13 +367,6 @@ begin
   for Index := 1 to High(ATask.DependsOn) do
     Result := Result + ', ' + ATask.DependsOn[Index];
   Result := Format(TasksDepsFormat, [Result]);
-end;
-
-function TTyTasksView.DefaultTrusted(const ATask: TTyTask): Boolean;
-begin
-  if ATask.Origin = ttoUser then
-    Exit(True);
-  Result := ATask.AutoRun;
 end;
 
 function TTyTasksView.LastResultText(AFound: Boolean;
@@ -550,69 +501,61 @@ begin
     ArgsText, EnvText]);
 end;
 
-procedure TTyTasksView.Render(const ARuns: array of TTyTaskRun);
-var
-  Index: Integer;
-  Trusted: array of Boolean;
+function TTyTasksView.StateIcon(ARun: TTyTaskRun): string;
 begin
-  SetLength(Trusted, Length(ARuns));
-  for Index := 0 to High(ARuns) do
-    Trusted[Index] := DefaultTrusted(ARuns[Index].Task);
-  Render(ARuns, Trusted);
+  if ARun = nil then
+    Exit(TasksIconIdle);
+  if ARun.Readiness = rsDegraded then
+    Exit(TasksIconDegraded);
+  if ARun.Running then
+  begin
+    if ARun.Readiness = rsReady then
+      Exit(TasksIconReady);
+    Exit(TasksIconRunning);
+  end;
+  if ARun.ExitObserved then
+  begin
+    if ARun.ExitCode = 0 then
+      Exit(TasksIconExitOk);
+    Exit(TasksIconExitFailed);
+  end;
+  Result := TasksIconIdle;
 end;
 
-procedure TTyTasksView.Render(const ARuns: array of TTyTaskRun;
-  const ATrusted: array of Boolean);
+procedure TTyTasksView.RenderTasks(const ARows: array of TTyTaskRow);
 var
-  Found: array of Boolean;
-  Last: array of TTyTaskHistoryEntry;
-begin
-  SetLength(Found, Length(ARuns));
-  SetLength(Last, Length(ARuns));
-  Render(ARuns, ATrusted, Found, Last);
-end;
-
-procedure TTyTasksView.Render(const ARuns: array of TTyTaskRun;
-  const ATrusted: array of Boolean; const ALastFound: array of Boolean;
-  const ALast: array of TTyTaskHistoryEntry);
-var
-  Entry: TTyTaskHistoryEntry;
-  Flag: Boolean;
-  Found: Boolean;
+  Id: TTyListRowId;
   Index: Integer;
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
+  SetLength(FTaskNames, 0);
+  FList.BeginUpdate;
   try
-    FSurface.Clear;
-    if Length(ARuns) = 0 then
+    FList.Clear;
+    for Index := 0 to High(ARows) do
     begin
-      Emit(TasksHeadingEmpty);
-      Exit;
-    end;
-    Emit(Format(TasksHeadingFormat, [Length(ARuns), ActiveCount(ARuns)]));
-    for Index := 0 to High(ARuns) do
-    begin
-      if Index <= High(ATrusted) then
-        Flag := ATrusted[Index]
-      else
-        Flag := DefaultTrusted(ARuns[Index].Task);
-      if Index <= High(ALastFound) then
-        Found := ALastFound[Index]
-      else
-        Found := False;
-      if Index <= High(ALast) then
-        Entry := ALast[Index]
-      else
-        Entry := Default(TTyTaskHistoryEntry);
-      Emit(Format(TasksRowFormat, [ARuns[Index].Task.Name,
-        ProvenanceText(ARuns[Index].Task), TrustText(Flag),
-        StateText(ARuns[Index]), LastResultText(Found, Entry),
-        DependsText(ARuns[Index].Task)]));
+      Id := FList.AddRow([ARows[Index].Task.Name, StateText(ARows[Index].Run),
+        LastResultText(ARows[Index].LastFound, ARows[Index].Last),
+        ProvenanceText(ARows[Index].Task)], StateIcon(ARows[Index].Run), True);
+      if Id >= Length(FTaskNames) then
+        SetLength(FTaskNames, Id + 1);
+      FTaskNames[Id] := ARows[Index].Task.Name;
     end;
   finally
-    FSurface.EndUpdate;
+    FList.EndUpdate;
   end;
+end;
+
+procedure TTyTasksView.ClearDetails;
+begin
+  BeginDetails;
+  FDetails.EndUpdate;
+end;
+
+function TTyTasksView.TaskNameForRow(ARow: TTyListRowId): string;
+begin
+  Result := '';
+  if (ARow >= 0) and (ARow < Length(FTaskNames)) then
+    Result := FTaskNames[ARow];
 end;
 
 procedure TTyTasksView.RenderHistory(
@@ -620,10 +563,8 @@ procedure TTyTasksView.RenderHistory(
 var
   Index: Integer;
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
+  BeginDetails;
   try
-    FSurface.Clear;
     if Length(AEntries) = 0 then
     begin
       Emit(TasksHistoryHeadingEmpty);
@@ -635,7 +576,7 @@ begin
         HistoryOutcomeText(AEntries[Index].Outcome),
         AEntries[Index].ExitCode, HistoryPlanText(AEntries[Index])]));
   finally
-    FSurface.EndUpdate;
+    FDetails.EndUpdate;
   end;
 end;
 
@@ -644,10 +585,8 @@ procedure TTyTasksView.RenderOutput(const AName: string;
 var
   Index: Integer;
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
+  BeginDetails;
   try
-    FSurface.Clear;
     if Length(ALines) = 0 then
     begin
       Emit(Format(TasksOutputEmptyFormat, [AName]));
@@ -657,7 +596,7 @@ begin
     for Index := 0 to High(ALines) do
       Emit(ALines[Index]);
   finally
-    FSurface.EndUpdate;
+    FDetails.EndUpdate;
   end;
 end;
 
@@ -666,24 +605,20 @@ procedure TTyTasksView.RenderTrust(const ATask: TTyTask;
 var
   Verdict: string;
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
+  BeginDetails;
   try
-    FSurface.Clear;
     Verdict := TrustText(ATrusted);
     Emit(Format(TasksTrustHeadingFormat, [ATask.Name, Verdict]));
     Emit(TrustAuthorityText(ATask, ATrusted));
   finally
-    FSurface.EndUpdate;
+    FDetails.EndUpdate;
   end;
 end;
 
 procedure TTyTasksView.RenderPreview(const APreview: TTyTaskPreview);
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
+  BeginDetails;
   try
-    FSurface.Clear;
     Emit(Format(TasksPreviewHeadingFormat, [APreview.TaskName]));
     Emit(Format(TasksPreviewExecutableFormat, [APreview.Executable]));
     Emit(PreviewArgumentsText(APreview));
@@ -695,7 +630,7 @@ begin
     Emit(PreviewProvenanceText(APreview));
     Emit(PreviewValuesText(APreview));
   finally
-    FSurface.EndUpdate;
+    FDetails.EndUpdate;
   end;
 end;
 
@@ -1036,10 +971,8 @@ procedure TTyTasksView.RenderHooks(const ABuild: TTyBuildHooks;
   const ALaunch: TTyLaunchHooks; const ADeploy: TTyDeployHooks;
   const ADebug: TTyDebugHooks);
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
+  BeginDetails;
   try
-    FSurface.Clear;
     Emit(TasksHooksHeading);
     Emit(HooksSlotText(ABuild.PreBuildTask, TasksHooksBuildPreFormat,
       TasksHooksBuildPreNone));
@@ -1056,7 +989,7 @@ begin
     Emit(HooksSlotText(ADebug.PostDebugTask, TasksHooksDebugPostFormat,
       TasksHooksDebugPostNone));
   finally
-    FSurface.EndUpdate;
+    FDetails.EndUpdate;
   end;
 end;
 
@@ -1150,10 +1083,8 @@ procedure TTyTasksView.RenderTools(const ATools: TTyExternalToolArray);
 var
   Index: Integer;
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
+  BeginDetails;
   try
-    FSurface.Clear;
     Emit(TasksToolsHeading);
     if Length(ATools) = 0 then
       Emit(TasksToolsNone)
@@ -1170,16 +1101,14 @@ begin
           ToolsPlacementSuffix(ATools[Index]) +
           ToolsTrustSuffix(ATools[Index]));
   finally
-    FSurface.EndUpdate;
+    FDetails.EndUpdate;
   end;
 end;
 
 procedure TTyTasksView.RenderDefinition(const ATask: TTyTask);
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
+  BeginDetails;
   try
-    FSurface.Clear;
     Emit(Format(TasksDefinitionHeadingFormat, [ATask.Name]));
     Emit(DefinitionIdentityText(ATask));
     Emit(DefinitionArgumentsText(ATask));
@@ -1217,7 +1146,7 @@ begin
     Emit(DefinitionCloseText(ATask));
     Emit(DefinitionDetachedText(ATask));
   finally
-    FSurface.EndUpdate;
+    FDetails.EndUpdate;
   end;
 end;
 
@@ -1227,10 +1156,8 @@ var
   Index: Integer;
   RowText: string;
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
+  BeginDetails;
   try
-    FSurface.Clear;
     if Length(ATasks) = 0 then
     begin
       Emit(Format(TasksGroupEmptyFormat, [AGroup]));
@@ -1245,7 +1172,7 @@ begin
       Emit(RowText);
     end;
   finally
-    FSurface.EndUpdate;
+    FDetails.EndUpdate;
   end;
 end;
 
@@ -1255,10 +1182,8 @@ var
   Count: Integer;
   Index: Integer;
 begin
-  FRowCount := 0;
-  FSurface.BeginUpdate;
+  BeginDetails;
   try
-    FSurface.Clear;
     if Length(AGroups) = 0 then
     begin
       Emit(TasksGroupsEmpty);
@@ -1274,7 +1199,7 @@ begin
       Emit(Format(TasksGroupsRowFormat, [AGroups[Index], Count]));
     end;
   finally
-    FSurface.EndUpdate;
+    FDetails.EndUpdate;
   end;
 end;
 

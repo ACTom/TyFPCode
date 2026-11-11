@@ -12,6 +12,7 @@ uses
   tyControls.CheckBox,
   tyfpcode.app.controller, tyfpcode.app.quickpick, tyfpcode.core.buildcontext, tyfpcode.core.launchprofile, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.core.workspaceedit,
+  tyfpcode.build.outputsurface, tyfpcode.build.outputchannels,
   tyfpcode.ui.problems,
   tyfpcode.ui.language, tyfpcode.ui.outlineframe, tyfpcode.ui.outlineview,
   test_support, test_mainform_support;
@@ -314,8 +315,8 @@ begin
     ChildNamed(StartCenterHostName).Caption);
   MainMenu := FForm.FindComponent('MainMenu') as TMainMenu;
   AssertNotNull('the workbench menu is reachable', MainMenu);
-  AssertEquals('the view menu keeps a welcome leaf', 'Welcome',
-    MainMenu.Items[4].Items[0].Caption);
+  AssertEquals('the help menu keeps a welcome leaf', 'Welcome',
+    MainMenu.Items[6].Items[0].Caption);
 end;
 
 procedure TMainFormStartCenterTests.OpeningAPascalFileHidesTheStartCenter;
@@ -678,13 +679,17 @@ end;
 
 procedure TMainFormStartCenterTests.ACommandLinePathThatIsMissingReportsAndCarriesOn;
 var
-  Memo: TTyMemo;
+  Workbench: TTyOutputView;
 begin
   FForm.OpenFromCommandLine(IncludeTrailingPathDelimiter(FRoot) +
     'there-is-no-such-file.lpi');
-  Memo := ChildNamed('OutputMemo') as TTyMemo;
-  AssertTrue('the missing path is reported into output',
-    Pos('there-is-no-such-file.lpi', Memo.Lines.Text) > 0);
+  Workbench := FForm.Controller.OutputChannels.View(tocWorkbench);
+  AssertEquals('the missing path is reported to the workbench channel', 1,
+    Workbench.RowCount);
+  AssertTrue('the report names the path',
+    Pos('there-is-no-such-file.lpi', Workbench.RowText(0)) > 0);
+  AssertEquals('the report does not take the view', Ord(tocBuild),
+    Ord(FForm.Controller.OutputChannels.Shown));
   AssertTrue('the start center is still up',
     ChildNamed(StartCenterHostName).Visible);
   AssertFalse('no project was opened',

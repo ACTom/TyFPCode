@@ -61,6 +61,7 @@ type
       AOrigin: TTyOutputOrigin);
     procedure Clear;
     procedure Flush;
+    function RowText(AIndex: Integer): string;
     function TryDiagnosticAt(AIndex: Integer;
       out ADiagnostic: TCompilerDiagnostic): Boolean;
     property DiagnosticsEnabled: Boolean read FDiagnosticsEnabled
@@ -278,6 +279,13 @@ begin
     if FSplit[Origin].PendingText <> '' then
       FlushPendingRow(Origin);
   end;
+end;
+
+function TTyOutputView.RowText(AIndex: Integer): string;
+begin
+  if (AIndex < 0) or (AIndex >= FRowCount) then
+    Exit('');
+  Result := FRows[AIndex].Text;
 end;
 
 function TTyOutputView.TryDiagnosticAt(AIndex: Integer;

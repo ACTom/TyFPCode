@@ -30,6 +30,10 @@ type
     procedure PathsMatchCaseInsensitively;
     procedure TheCaptionMarksAnUnsavedTab;
     procedure WelcomeIsOneTab;
+    procedure ATextTabIsReusedById;
+    procedure ATextTabShowsItsTitle;
+    procedure AMergeTabIsKeyedByItsPath;
+    procedure AFlowTabIsKeyedByItsId;
     procedure EveryChangeAdvancesTheRevision;
   end;
 
@@ -200,6 +204,76 @@ begin
   AssertEquals('it is called Welcome', 'Welcome', FTabs.Caption(Index, False));
   AssertEquals('opening it again reuses it', Index, FTabs.OpenWelcome);
   AssertEquals('so there is one', 1, FTabs.Count);
+end;
+
+procedure TEditorTabsTests.ATextTabIsReusedById;
+var
+  First, Other: Integer;
+begin
+  First := FTabs.OpenText('api-explorer', 'API Explorer');
+  AssertTrue('the tab is text', FTabs[First].Kind = etkText);
+  AssertEquals('it keeps its id', 'api-explorer', FTabs[First].Id);
+  Other := FTabs.OpenFile(MakeFile('a.pas'), False);
+  AssertTrue('a file opens beside it', Other <> First);
+  AssertEquals('the same id reuses the tab', First,
+    FTabs.OpenText('api-explorer', 'API Explorer'));
+  AssertEquals('and activates it', First, FTabs.Active);
+  AssertEquals('so there are two', 2, FTabs.Count);
+  AssertTrue('another id is another tab',
+    FTabs.OpenText('other', 'Other') <> First);
+  AssertEquals('so there are three', 3, FTabs.Count);
+end;
+
+procedure TEditorTabsTests.ATextTabShowsItsTitle;
+var
+  Index: Integer;
+begin
+  Index := FTabs.OpenText('api-explorer', 'API Explorer');
+  AssertEquals('the caption is the title', 'API Explorer',
+    FTabs.Caption(Index, False));
+  AssertEquals('a text tab has no shown path', '', FTabs.ShownPath(Index));
+end;
+
+procedure TEditorTabsTests.AMergeTabIsKeyedByItsPath;
+var
+  First, Index: Integer;
+  Path: string;
+begin
+  Path := MakeFile('c.pas');
+  First := FTabs.OpenMerge(Path);
+  AssertTrue('the tab is a merge tab', FTabs[First].Kind = etkMerge);
+  AssertEquals('the caption names the file', 'c.pas (Merge)',
+    FTabs.Caption(First, False));
+  AssertEquals('a merge tab shows no path', '', FTabs.ShownPath(First));
+  AssertEquals('the same path reuses the tab', First,
+    FTabs.OpenMerge(Path));
+  AssertEquals('so there is one', 1, FTabs.Count);
+  AssertEquals('it is found by its path', First, FTabs.IndexOfMerge(Path));
+  AssertEquals('a file lookup does not find it', -1,
+    FTabs.IndexOfPath(Path));
+  Index := FTabs.OpenFile(Path, False);
+  AssertTrue('opening the file is another tab', Index <> First);
+  AssertTrue('and a code tab', FTabs[Index].Kind = etkCode);
+end;
+
+procedure TEditorTabsTests.AFlowTabIsKeyedByItsId;
+var
+  First, Index: Integer;
+begin
+  First := FTabs.OpenFlow('new-item', 'New Item');
+  AssertTrue('the tab is a flow tab', FTabs[First].Kind = etkFlow);
+  AssertEquals('the caption is the title', 'New Item',
+    FTabs.Caption(First, False));
+  AssertEquals('a flow tab shows no path', '', FTabs.ShownPath(First));
+  AssertEquals('the same id reuses the tab', First,
+    FTabs.OpenFlow('new-item', 'New Item'));
+  AssertEquals('so there is one', 1, FTabs.Count);
+  AssertEquals('it is found by its id', First, FTabs.IndexOfFlow('new-item'));
+  AssertEquals('a text lookup does not find it', -1,
+    FTabs.IndexOfText('new-item'));
+  Index := FTabs.OpenFlow('export-lazarus', 'Export');
+  AssertTrue('another id is another tab', Index <> First);
+  AssertEquals('no file lookup finds a flow tab', -1, FTabs.IndexOfPath(''));
 end;
 
 procedure TEditorTabsTests.EveryChangeAdvancesTheRevision;
