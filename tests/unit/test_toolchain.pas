@@ -366,7 +366,8 @@ begin
       Windows.GetExitCodeProcess(ProcessHandle, ExitCode));
     AssertTrue('owned child is not still active', ExitCode <> STILL_ACTIVE);
     AssertTrue('five-second budget includes cleanup; elapsed=' +
-      IntToStr(Elapsed) + 'ms', Elapsed < ProbeTimeoutMs + ProbeReportMarginMs);
+      IntToStr(Elapsed) + 'ms; ' + Toolchain.ErrorReason,
+      Elapsed < ProbeTimeoutMs + ProbeReportMarginMs);
   finally
     if ProcessHandle <> 0 then
     begin
