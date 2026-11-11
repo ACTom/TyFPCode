@@ -336,15 +336,17 @@ var
   FindThread: TFindToolchainThread;
   ProcessHandle: THandle;
   StartedAt, Elapsed: QWord;
+  SlowCompiler: string;
   Toolchain: TFpcToolchain;
 begin
   ProcessHandle := 0;
   FindThread := nil;
   ExitCode := STILL_ACTIVE;
   SetEnvironment('TYFPCODE_FAKE_FPC_PID_FILE', FPidFileName);
+  SlowCompiler := FakeCompilerPath('slow-fpc');
   StartedAt := GetTickCount64;
   try
-    FindThread := TFindToolchainThread.Create(FakeCompilerPath('slow-fpc'));
+    FindThread := TFindToolchainThread.Create(SlowCompiler);
     FindThread.Start;
     AssertTrue('slow fake publishes its OS process id', WaitForFakePid(FakePid));
     ProcessHandle := Windows.OpenProcess(SYNCHRONIZE or PROCESS_QUERY_INFORMATION,
