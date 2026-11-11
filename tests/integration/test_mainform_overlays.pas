@@ -6,7 +6,7 @@ interface
 
 uses
   Windows, Classes, SysUtils, Controls, Forms, fpcunit, testregistry,
-  ATSynEdit, ATSynEdit_Commands, LCLType,
+  ATSynEdit, ATSynEdit_Commands, LCLType, tyControls.Types, tyControls.Base,
   tyControls.ListView, tyControls.Edit, tyControls.StatusBar,
   tyControls.ActivityIndicator, tyControls.ToolWindows, tyControls.Popover,
   tyControls.TyLabel, tyControls.TreeView, tyControls.GlyphButtons,
@@ -1384,7 +1384,9 @@ end;
 procedure TMainFormOverlaysTests.ShiftEnterOpensRefactorPreview;
 var
   Bar: TTyToolWindowBar;
+  Corner: TTyColor;
   Frame: TControl;
+  Host: TTyColor;
   Tree: TTyTreeView;
   Win: TTyToolWindow;
 begin
@@ -1408,6 +1410,12 @@ begin
   AssertTrue('inside the window', Frame.Parent = Win);
   Tree := Child('RefactorPreviewTree') as TTyTreeView;
   AssertTrue('the tree lives in the frame', Tree.Parent = Frame);
+  AssertTrue('the tree resolves the fill behind its corners',
+    TyResolveParentBg(Tree, Corner));
+  AssertTrue('the frame resolves the window''s background',
+    TyResolveParentBg(Frame, Host));
+  AssertEquals('the tree takes the window''s background at its corners',
+    IntToHex(Host, 8), IntToHex(Corner, 8));
   AssertEquals('one file and its two spans', 3, Tree.Items.Count);
   AssertEquals('the span reads its line and both names',
     '2: OldName -> NewName', Tree.Items[1].Text);

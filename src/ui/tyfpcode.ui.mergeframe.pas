@@ -6,10 +6,11 @@ interface
 
 uses
   Classes, Forms, tyControls.Memo, tyControls.Button,
-  tyfpcode.vcs.merge, tyfpcode.ui.mergeview;
+  tyfpcode.vcs.merge, tyfpcode.ui.mergeview,
+  tyControls.Types, tyControls.Base;
 
 type
-  TTyMergeFrame = class(TFrame)
+  TTyMergeFrame = class(TFrame, ITyThemedBackground)
     AcceptButton: TTyButton;
     MergeResultMemo: TTyMemo;
     MergeMemo: TTyMemo;
@@ -22,6 +23,7 @@ type
     FView: TTyMergeView;
     procedure HandleAcceptClick(Sender: TObject);
   public
+    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure Bind(ASession: TTyMergeSession);
@@ -120,6 +122,11 @@ begin
   FSessionRendered := True;
   FRenderedText := SessionText;
   FView.Render(FSession);
+end;
+
+function TTyMergeFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
+begin
+  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

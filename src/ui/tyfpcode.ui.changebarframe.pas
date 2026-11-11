@@ -6,10 +6,11 @@ interface
 
 uses
   Classes, SysUtils, Forms, tyControls.Alert, tyControls.Button,
-  tyfpcode.app.externalchange;
+  tyfpcode.app.externalchange,
+  tyControls.Types, tyControls.Base;
 
 type
-  TTyChangeBarFrame = class(TFrame)
+  TTyChangeBarFrame = class(TFrame, ITyThemedBackground)
     ChangeAlert: TTyAlert;
     MergeButton: TTyButton;
     ReloadButton: TTyButton;
@@ -23,6 +24,7 @@ type
     procedure HandleMergeClick(Sender: TObject);
     procedure HandleReloadClick(Sender: TObject);
   public
+    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     procedure ShowChange(const AChange: TTyExternalChange;
       ADocumentModified: Boolean);
@@ -109,6 +111,11 @@ procedure TTyChangeBarFrame.HandleReloadClick(Sender: TObject);
 begin
   if Assigned(FOnReloadRequest) then
     FOnReloadRequest(Self);
+end;
+
+function TTyChangeBarFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
+begin
+  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

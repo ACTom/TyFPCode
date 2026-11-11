@@ -7,10 +7,11 @@ interface
 uses
   Classes, Controls, Forms, tyControls.Edit,
   tyControls.ListView, tyfpcode.core.listsurface, tyfpcode.ui.listsurface,
-  tyfpcode.app.quickpick, tyfpcode.ui.quickpickview;
+  tyfpcode.app.quickpick, tyfpcode.ui.quickpickview,
+  tyControls.Types, tyControls.Base;
 
 type
-  TTyQuickPickFrame = class(TFrame)
+  TTyQuickPickFrame = class(TFrame, ITyThemedBackground)
     QueryEdit: TTyEdit;
     ResultsList: TTyListView;
   private
@@ -28,6 +29,7 @@ type
     procedure HandleResultsMouseUp(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
   public
+    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure Prepare(AList: TTyQuickPickList);
@@ -170,6 +172,11 @@ begin
   FSurfaceRef.SelectRow(ARow);
   if Assigned(FOnInvokeRequest) then
     FOnInvokeRequest(Self);
+end;
+
+function TTyQuickPickFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
+begin
+  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

@@ -8,10 +8,11 @@ uses
   Classes, SysUtils, Forms, Controls, LCLType, tyControls.TreeView,
   tyControls.Edit, tyControls.Panel, tyControls.GlyphButtons,
   tyControls.Icons.Lucide, tyfpcode.core.find, tyfpcode.core.treesurface,
-  tyfpcode.ui.treesurface, tyfpcode.ui.searchview;
+  tyfpcode.ui.treesurface, tyfpcode.ui.searchview,
+  tyControls.Types, tyControls.Base;
 
 type
-  TTySearchFrame = class(TFrame)
+  TTySearchFrame = class(TFrame, ITyThemedBackground)
     QueryPanel: TTyPanel;
     QueryEdit: TTyEdit;
     CaseButton: TTySpeedButton;
@@ -27,6 +28,7 @@ type
       Shift: TShiftState);
     procedure RunSearch;
   public
+    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function Options: TTyFindOptions;
@@ -98,6 +100,11 @@ function TTySearchFrame.TryHitAt(ANode: PTyTreeNode; out APath: string;
   out ALine, AColumn: Integer): Boolean;
 begin
   Result := FView.TryHitForNode(FSurface.NodeOf(ANode), APath, ALine, AColumn);
+end;
+
+function TTySearchFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
+begin
+  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.
