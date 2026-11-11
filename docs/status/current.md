@@ -157,8 +157,9 @@ instead of in 18 frames. R20: trees and lists draw Lucide icons in the image lis
 `GlyphColor`, so in the dark theme they are nearly invisible, while the tool-window strip tints the same
 list to its ink. The tree, list and rich-list surfaces now make a `TTyThemedLucideImageList`
 (`tyfpcode.ui.theme`), which sets `GlyphColor` to its control's text colour when it is made and on every
-theme change; a selected or disabled row's icon still takes the resting ink. Both requests are with the
-TyControls 4.0 session, R19 and R20 first.
+theme change; a selected or disabled row's icon still takes the resting ink. The window check of the
+fix passed in both themes on 2026-11-11. Both requests are with the TyControls 4.0 session, R19 and
+R20 first.
 
 On 2026-11-11 the requests were checked against TyControls `main` at `2ae25f4a`, and the six it delivers
 were removed from the list. R1 (docking presentation) and R2 (terminal view) were already in the pin:
