@@ -1,325 +1,184 @@
-# TyControls implementation requests from TyFPCode
+# TyFPCode 向 TyControls 提出的实现请求
 
-Owner of this file: TyFPCode. Each row is a request to the TyControls
-maintainer, grounded in one normative spec section. Status values:
-`requested` (filed here, not yet acknowledged), `accepted` (maintainer
-agreed, link the TyControls change), `delivered` (usable from a pinned
-TyControls revision pinned by the `deps/tycontrols` submodule).
+本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
+状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-The split below is normative spec, not a suggestion: generic presentation
-controls live in TyControls as a reusable UI library; IDE architecture
-(Layout Graph, View Registry, Window Manager, Document Group Service,
-layout persistence and migration, mode overlays, focus history) lives in
-TyFPCode and is never requested here. Reference: product spec 24.6.
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R19。
+已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
+[`docs/status/current.md`](status/current.md)。
+2026-11-11 对照上游 `main`（`2ae25f4a`）核对过：下面各条都还没有实现。
 
-## R1: docking presentation controls
+下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
+Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
+依据：产品规格 24.6。
 
-- Spec: 24.4 (Logical Layout Graph and Window system), 24.6 (two layers).
-- Needed classes, provisionally named by the spec: `TTyDockHost`,
-  `TTyDockGroup`, `TTyDockOverlay`, `TTyAutoHideStrip`, `TTyViewFrame`,
-  plus Document Tab presentation and drag-drop primitives.
-- Scope: docked, floating, auto-hidden and pinned tool groups; arbitrary
-  horizontal and vertical splits; drag reorder and cross-group movement;
-  no layout persistence (TyFPCode stores a versioned logical graph of
-  stable Contribution IDs, never control hierarchies).
-- Explicitly not dockable per spec: ATSynEdit participates only as hosted
-  content of Code Document Views, never as a docking citizen.
-- Notes: `tyControls.ControlBar.pas` toolbar band packing is not this.
-  No `AnchorDocking` or DockMaster-style manager exists in the TyControls
-  tree as of this filing (verified by name search, 2026-09-12).
-- Unblocks: Gate G0-D (full Workbench layout), required before its 0.1.x
-  increment; hard requirement once 0.2.x hosts Designer views.
-- Status: `requested`.
+## R3：`TTyExPanel` 的分节标题，以及把它们堆叠起来的容器
 
-## R2: terminal view renderer
+- 规格：24.8（Navigator）。设计：`docs/specs/2026-11-06-tyfpcode-workbench-shell-design.md` 的 "Activity bar and side
+  bars"。
+- 需要：一个侧栏以分节的形式容纳多个视图，就像 VS Code 的 Explorer 容纳 Folders 和 Outline。每一节有一个标题，带展开符、名称和
+  这一节自己的操作；折叠的节缩成只剩标题；展开的节分享剩下的高度，用户可以拖动它们之间的边界。
+- 对 `TTyExPanel` 的要求，与现有行为和 `.lfm` 文件兼容：
+  - 标题末端有一个能放子控件的操作区，就像 `TTyToolWindowActions` 在工具窗口标题行上那样；可以选择只在鼠标悬停在标题上、或这一节
+    有焦点时显示；
+  - 点击操作区不切换展开状态，点击标题的其他地方仍然切换；
+  - 标题能获得键盘焦点，空格或回车切换，左方向键折叠，右方向键展开；
+  - 主题可以选择无边框的外观，让堆叠的各节看起来是一整块表面，只由标题分隔。
+- 另需一个新容器（或现有容器的一种模式）：它把 `TTyExPanel` 子控件从上到下堆叠，折叠的只占标题高度，其余高度按权重分给展开的节，
+  在相邻的展开节之间放一条可拖动的分隔条，遵守最小正文高度，并像 `TTyToolWindowManager` 保存布局那样，把权重和折叠状态存成字符串、
+  再恢复。
+- 解锁：Explorer 窗口以分节形式容纳 Folders 和 Outline；Run and Debug 的 Variables、Watch、Call Stack 和 Breakpoints。
+  交付之前，Explorer 和 Outline 仍是两个工具窗口。
+- 状态：`requested`。
 
-- Spec: 27.4 (Terminal view implementation requirements), provisionally
-  named `TTyTerminalView`.
-- Needed: a reusable terminal presentation owning the VT/ANSI state
-  machine, cells, scrollback rendering, selection (normal and
-  rectangular), links including OSC 8, and constrained OSC title updates.
-  OSC 52 clipboard writes stay disabled by default. Output sequences must
-  never execute IDE commands; unknown sequences stay bounded.
-- Quality gates the spec names (all block professional-quality status):
-  CJK full-width and ambiguous widths, combining marks and grapheme
-  clusters, IME composition and candidate placement, font fallback and
-  cell metrics, reflow after resize, mouse-reporting apps with a reliable
-  local-selection modifier, high contrast and zoom and focus indication,
-  screen-reader-accessible buffer, high-volume output with bounded
-  scrollback and rendering latency.
-- Notes: TyFPCode currently ships a pipe-backed console session plus a
-  memo-line presentation (0.1.6, Ruling 102: ConPTY is unprovable in this
-  build environment). The renderer must therefore accept a fed byte
-  stream, not only a live PTY handle, so both providers share it.
-- Unblocks: terminal graduating from readable console output to a real
-  terminal view; no milestone claims it before this control exists.
-- Status: `requested`.
+## R4：标签条上每个标签自己的状态
 
-## R3: section headers on `TTyExPanel`, and a container that stacks them
+- 规格：24.6（Document Workbench：预览标签、固定、明确的未保存、只读、外部修改和冲突状态）。设计："Editor area"。
+- 需要，在 `TTyTabSet` 和 `TTyPageControl` 上，通过两者共用的 `TTyCustomTabStrip` 实现：
+  - **未保存**：关闭符号的位置显示一个圆点，鼠标悬停时变回关闭符号，与 VS Code 相同；
+  - **预览**：标题用斜体绘制；
+  - **固定**：关闭符号的位置显示图钉，固定的标签排在最前面；
+  - 每个标签自己的提示（完整路径），以及每个标签自己的强调色，用来标出只读或磁盘上已改变；
+  - 中键点击关闭标签，同样经过 `OnTabClose` 的否决。
+- 通过类似 `OnGetImageIndex` 的事件逐个标签提供，这样标签只是字符串的 `TTyTabSet` 也能带上这些状态。
+- 解锁：编辑器标签条。交付之前，未保存标签的标题前面加一个圆点，预览标签与其他标签看起来一样。
+- 状态：`requested`。
 
-- Spec: 24.8 (Navigator). Design: `docs/specs/2026-11-06-tyfpcode-workbench-shell-design.md`, "Activity
-  bar and side bars".
-- Need: a side bar holds several views as sections, as VS Code's Explorer holds Folders and Outline. Each
-  section has a header with a chevron, its name and its own actions; collapsed sections shrink to their
-  header; expanded sections share the remaining height and the user drags the boundary between them.
-- Asked of `TTyExPanel`, compatible with today's behaviour and `.lfm` files:
-  - an actions area at the header's trailing end that hosts child controls, as `TTyToolWindowActions`
-    does on a tool window's caption row, with an option to show it only while the header is hovered or the
-    section has focus;
-  - a click on the actions area does not toggle; a click anywhere else on the header still does;
-  - the header takes keyboard focus, and Space or Enter toggles it, Left collapses and Right expands;
-  - a borderless look selectable from the theme, so stacked sections read as one surface separated by
-    their headers.
-- Asked as a new container (or a mode of an existing one): it stacks `TTyExPanel` children top to bottom,
-  gives collapsed ones their header height, divides the rest among expanded ones by weight, puts a
-  draggable sash between neighbouring expanded sections, honours a minimum body height, and saves and
-  restores the weights and collapsed states as a string, as `TTyToolWindowManager` does for its layout.
-- Unblocks: the Explorer window with Folders and Outline as sections; Run and Debug's Variables, Watch,
-  Call Stack and Breakpoints. Until delivered, Explorer and Outline stay two tool windows.
-- Status: `requested`.
+## R5：工具窗口图标条上的命令项和键盘操作
 
-## R4: per-tab states on the tab strip
+- 规格：24.8（Capability Rail），以及设计中的反目标：键盘用户不能因此失去任何功能。
+- 在 `TTyToolWindowBar` 的图标条上需要：
+  - 运行命令或打开菜单、而不是显示工具窗口的项，放在图标条的末端，就像 VS Code 的 Accounts 和 Manage 齿轮位于 Activity Bar
+    底部；
+  - 键盘导航：图标条能获得焦点，方向键在各项之间移动，回车或空格激活。
+- 解锁：Settings 齿轮，以及通往每个工具窗口的键盘路径。交付之前，Settings 在 File 菜单和 Command Center 里，各工具窗口有自己的
+  快捷键。
+- 状态：`requested`。
 
-- Spec: 24.6 (Document Workbench: preview tabs, pinning, explicit unsaved, read-only, external-change and
-  conflict states). Design: "Editor area".
-- Need, on `TTyTabSet` and `TTyPageControl` through the shared `TTyCustomTabStrip`:
-  - **unsaved**: a dot in place of the close glyph, which turns back into the close glyph on hover, as in
-    VS Code;
-  - **preview**: the caption drawn in italics;
-  - **pinned**: a pin glyph in place of the close glyph, and pinned tabs kept at the start;
-  - a per-tab hint (the full path) and a per-tab accent for read-only or changed-on-disk;
-  - middle click closes through the same `OnTabClose` veto.
-- Supplied per tab by an event like `OnGetImageIndex`, so a `TTyTabSet`, whose tabs are strings, can carry it.
-- Unblocks: the editor tab strip. Until delivered, an unsaved tab's caption is prefixed with a dot and a
-  preview tab looks like any other.
-- Status: `requested`.
+## R6：由行而不是 RTTI 提供数据的 `TTyPropertyGrid`
 
-## R5: command items and keyboard on the tool window strip
+- 规格：24.8（Object Inspector），以及 4.3 节的 Designer Host 边界：被设计的组件在另一个进程里，它们的类可能根本没有链接进 IDE。
+- 需要：一种给表格提供数据的来源，它提供行（名称、类型、值文本、枚举值、子行、只读、类别），并通过回调接收编辑，不需要本地的
+  `TPersistent`。现有的编辑器、类别、筛选和多选应当不加改动地在它上面工作。
+- 上游 `main` 新增了 `OnGetPropertyRow`，可以改一行的编辑器种类和选项，但表格检查的仍然只能是 `TPersistent`（`SelectedObject`）。
+- 解锁：Stage 3 的 Object Inspector。
+- 状态：`requested`。
 
-- Spec: 24.8 (Capability Rail), and the design's anti-goal that a keyboard user loses nothing.
-- Need on `TTyToolWindowBar`'s icon strip:
-  - items that run a command or open a menu instead of showing a tool window, placed at the strip's far
-    end, as VS Code's Accounts and Manage gear sit at the foot of its Activity Bar;
-  - keyboard navigation: the strip takes focus, arrow keys move between items, Enter or Space activates.
-- Unblocks: the Settings gear, and a keyboard path to every tool window. Until delivered, Settings is in the
-  File menu and the Command Center, and tool windows have shortcuts of their own.
-- Status: `requested`.
+## R7：富文本编辑控件
 
-## R6: `TTyPropertyGrid` fed from rows rather than RTTI
+- 规格：24.3（Document Views）。设计：Rich text 标签类型。
+- 维护者说过 `RichMemo` 会加入 TyControls。记在这里，好让这个标签类型写得出交付后的类名。
+- 状态：`accepted`。
 
-- Spec: 24.8 (Object Inspector), and the Designer Host boundary in section 4.3: the components being
-  designed live in another process, and their classes may not be linked into the IDE at all.
-- Need: a source for the grid that supplies rows (name, type, value text, enumerated values, sub-rows,
-  read-only, category) and receives edits as a callback, without a local `TPersistent`. The existing
-  editors, categories, filter and multi-selection should work over it unchanged.
-- Unblocks: the Object Inspector in Stage 3.
-- Status: `requested`.
+## R8：放在窗口角落的通知
 
-## R7: rich text editing control
+- 规格：24.9（通知）。设计："Notifications: `TTyNotification` toasts"。
+- `TTyNotification` 把卡片堆叠在屏幕工作区的一个角上。IDE 没有最大化时，"Build succeeded" 就出现在离它自己窗口很远的地方；VS Code
+  把通知放在窗口里。希望：一个可选的所属窗体，设置后用它的客户区代替工作区，不设置时保持现在的行为。`SlotRectIn` 已经把区域当参数
+  接收，摆放规则本身已经就绪。
+- 状态：`requested`。
 
-- Spec: 24.3 (Document Views). Design: the Rich text tab kind.
-- The maintainer has said `RichMemo` is coming to TyControls. Recorded here so the tab kind can name the
-  delivered class.
-- Status: `accepted`.
+## R10：`TTyStatusBar` 面板的点击、面板矩形，以及面板里的控件
 
-## R8: a notification placed in a window's corner
+- 规格：24.9（状态栏中的执行上下文）。设计："Status bar"，各项可以点击，操作项左边缘带一个旋转指示器。
+- `TTyStatusBar` 不报告面板点击，不提供公开的面板矩形，面板里也放不了控件。宿主要让各项可点击、并在面板里放一个指示器，就得
+  - 读 `OnMouseUp`，再用 `PanelAtPos(X, Y)` 问点的是哪个面板；
+  - 用 `TyStatusPanelRects(widths, ClientWidth, padding)` 重新算面板矩形，padding 取 `MulDiv(6, PixelsPerInch, 96)`，也就是
+    `CStatusBarPadX`。这个常量是单元私有的（`source/tyControls.StatusBar.pas` 的 `implementation` 部分），宿主只能抄这个数，
+    状态栏的内距一改就对不上。
+  - 步骤：在 `TTyStatusBar` 里放三个面板；尝试在点击第二个面板时运行代码，并在第二个面板的左边缘放一个
+    `TTyActivityIndicator`。
+  - 期望：一个 `OnPanelClick(Sender, AIndex)`（LCL 的 `TStatusBar` 也有 `OnPanelClick`），一个以客户区坐标表示的公开
+    `PanelRect(AIndex)`，以及能在面板里放控件，或者能容纳子控件的 `psOwnerDraw` 面板。
+  - 实际：三样都没有；宿主抄一份内距，自己映射点击。
+- 在此之前：TyFPCode 读 `OnMouseUp` 和 `PanelAtPos`，自己记着每个面板背后是哪一项，并用 `TyStatusPanelRects` 加抄来的内距放置
+  指示器。在 Windows 上，状态栏底部几个像素和尺寸手柄归操作系统处理，点在那里的点击永远收不到。
+- 状态：`requested`。
 
-- Spec: 24.9 (notifications). Design: "Notifications: `TTyNotification` toasts".
-- `TTyNotification` stacks its cards in a corner of the screen's work area. An IDE that is not maximised
-  then shows "Build succeeded" far from its own window; VS Code places its toasts in the window. Wanted: an
-  optional owner form whose client area is used instead of the work area, keeping today's behaviour when
-  none is set. `SlotRectIn` already takes the area as a parameter, so the rule itself is ready.
-- Status: `requested`.
+## R11：点击切换它的那个控件时，弹出框不该先被关掉
 
-## R9: a font style for one node of `TTyTreeView`
+- 规格：24.9（Command Center）。设计："Title bar"，Command Center 框是一个按钮，打开 Command Center 叠加层；"Overlays"，
+  快速选择从它下面弹出。
+- `CloseOnClickOutside` 在弹出框窗口的 `OnDeactivate` 里隐藏弹出框（`TTyPopoverWindow.DoDeactivate`，`34903c0b` 版
+  `source/tyControls.Popover.pas` 第 1149–1154 行）。点击用来切换弹出框的按钮也算一次外部点击：按钮看到按下之前，弹出框的窗口
+  已经失去焦点，所以按钮的 `OnClick` 运行时 `Showing` 已是 `False`，切换逻辑又把弹出框显示出来。
+  - 步骤：一个 `CloseOnClickOutside = True` 的 `TTyPopover`，显示在一个按钮下方，按钮的 `OnClick` 是
+    `if Popover.Showing then Popover.Hide else Popover.ShowAt(<按钮的屏幕矩形>)`；点击按钮，在弹出框显示时再点一次。
+  - 期望：第二次点击关闭弹出框，并且保持关闭，就像 VS Code 标题栏的 Command Center 那样。
+  - 实际：弹出框在失活时关闭，同一次点击又把它打开。在 TyFPCode 的测试运行器里按窗口实际经历的顺序复现：弹出框的窗口收到
+    `CM_DEACTIVATE`（焦点移到另一个窗体时 LCL 发给窗体的消息），然后按钮收到 `WM_LBUTTONDOWN` 和 `WM_LBUTTONUP`。去掉 TyFPCode
+    的变通办法后，这一套之后快速选择又是打开的（`AClickOnTheTitleBoxThatClosesItDoesNotReopenIt`）。用实体鼠标没有复现。
+- 希望：能指定哪些控件上的点击不算外部点击（默认是 `Target`），或者把上一次隐藏的原因（外部点击、Escape、`Hide`）传给
+  `OnHide`，让切换逻辑看得出弹出框正是在它处理的这次按下时关闭的。
+- 在此之前：TyFPCode 的 `OnHide` 记下弹出框是自己关闭的；在下一个轮询 tick 之前开始的、对标题框的按下会取走这条记录，这次按下的
+  点击什么也不做。
+- 状态：`requested`。
 
-- Spec: 14.3 (active and startup projects). Design: "Project groups", the active project is bold.
-- `TTyTreeNodeItem` has text, icon, check state and expansion, but no way to draw one node bold or italic
-  while its siblings stay regular; in virtual mode no paint event lets the caller change the font per node.
-  Wanted: a per-item font style (at least bold), streamed like `ImageName`, or an `OnGetNodeFont` event in
-  both item and virtual modes. Until it lands, the active project's caption ends with ` (active)` and the
-  startup project carries the `play` icon.
-- Status: `requested`.
+## R13：`TTyAdvancedListBox` 没有单行的禁用外观
 
-## R10: a click on a panel of `TTyStatusBar`, its rectangle, and a control in it
+- 规格：16.7（通知）。设计："Overlays"，铃铛打开一个通知列表；已确认的通知仍然列出，但变暗。
+- `TTyCustomAdvancedListBox` 用同一种方式绘制每一行（`34903c0b` 版的 `PaintItemContent`）。基础列表允许派生类通过受保护的虚方法
+  `ItemStatesFor` 标记某一行，`TTyCheckListBox` 就用它给 `ItemEnabled[]` 关掉的行加上 `tysDisabled`；但富行列表框既没有
+  `ItemEnabled`，也没有公开的钩子，而派生类不安装就不能在设计器编写的 `.lfm` 里使用。
+  - 步骤：在 `TTyAdvancedListBox` 里调用两次 `AddItem('Build failed', 'errors: 1', 0)`；找办法把第二行显示为不可用。
+  - 期望：一个 `ItemEnabled[AIndex]`（或 `AddItem` 的一个标志），用 `tysDisabled` 样式绘制该行，就像 `TTyCheckListBox` 对它的
+    行那样。
+  - 实际：每一行看起来都一样。
+- 在此之前：`TTyAdvancedListBoxSurface` 把禁用行的图标换成 `check`，让已确认的通知看起来是已处理。
+- 状态：`requested`。
 
-- Spec: 24.9 (execution context in the status bar). Design: "Status bar", the items are clickable and the operations item carries a
-  spinner at its left edge.
-- `TTyStatusBar` reports no panel click and offers no public panel rectangle, and a panel cannot host a
-  control. A host that wants clickable items and an indicator inside a panel has to
-  - read `OnMouseUp` and ask `PanelAtPos(X, Y)` which panel it was, and
-  - rebuild the panel's rectangle with `TyStatusPanelRects(widths, ClientWidth, padding)` using
-    `MulDiv(6, PixelsPerInch, 96)`, which is `CStatusBarPadX`, a constant private to the unit
-    (`source/tyControls.StatusBar.pas`, `implementation` section), so the host copies the number and drifts
-    when the bar's padding changes.
-  - Steps: put three panels in a `TTyStatusBar`; try to run code when the second is clicked, and to place a
-    `TTyActivityIndicator` at the second panel's left edge.
-  - Expected: an `OnPanelClick(Sender, AIndex)` (LCL's `TStatusBar` has `OnPanelClick` too), a public
-    `PanelRect(AIndex)` in client coordinates, and either a control placed in a panel or a `psOwnerDraw`
-    panel that can host a child.
-  - Actual: none of the three; the host duplicates the padding and maps the click itself.
-- Until then: TyFPCode reads `OnMouseUp` and `PanelAtPos`, keeps its own list of the item behind each panel,
-  and places the indicator from `TyStatusPanelRects` with the copied padding. On Windows the bottom few
-  pixels of the bar and the size grip go to the operating system, so a click there never arrives.
-- Status: `requested`.
+## R14：状态栏的自绘处理器拿不到状态栏的墨色
 
-## R11: a popover that spares a click on the control that toggles it
+- 规格：16.7（通知）。设计："Status bar"，铃铛画在它自己的面板里。
+- `OnDrawPanel` 交出单元格矩形和一个 painter（`TTyDrawPanelEvent`），但不交出状态栏为自己的面板解析出的文字颜色、字体名和字号
+  （`TTyCustomStatusBar.RenderTo` 里的 `S.TextColor`、`S.FontName`、`fs`）。`CurrentStyle` 是 protected 的。
+  - 步骤：一个 `Style = psOwnerDraw` 的 `TTyStatusPanel`，它的处理器要用其他面板的颜色绘制文字和一个 Lucide 字形。
+  - 期望：把解析好的样式传给处理器，或者提供公开的 `PanelStyle`/`CurrentStyle`。
+  - 实际：处理器必须经由 `TTyStatusBar` 的一个本地子类取得 `CurrentStyle`，才能和其他面板一致，否则画出的颜色不理会主题。
+- 在此之前：TyFPCode 在绘制铃铛的单元里声明一个本地子类，通过它读 `CurrentStyle`。
+- 状态：`requested`。
 
-- Spec: 24.9 (Command Center). Design: "Title bar", the Command Center box is a button that opens the
-  Command Center overlay; "Overlays", the quick pick drops from it.
-- `CloseOnClickOutside` hides the popover from its window's `OnDeactivate` (`TTyPopoverWindow.DoDeactivate`,
-  `source/tyControls.Popover.pas` lines 1149-1154 at `34903c0b`). A click on the button that toggles the
-  popover is also a click outside: the popover's window loses focus before the button sees the press, so
-  when the button's `OnClick` runs, `Showing` is already `False` and the toggle shows the popover again.
-  - Steps: a `TTyPopover` with `CloseOnClickOutside = True`, shown below a button whose `OnClick` is
-    `if Popover.Showing then Popover.Hide else Popover.ShowAt(<the button's screen rect>)`; click the button,
-    then click it again while the popover shows.
-  - Expected: the second click closes it and it stays closed, as VS Code's title-bar Command Center does.
-  - Actual: the popover closes on the deactivation and the same click opens it again. Reproduced in
-    TyFPCode's test runner with the sequence the window goes through: the popover's window gets
-    `CM_DEACTIVATE` (what LCL sends a form when focus moves to another form), then the button gets
-    `WM_LBUTTONDOWN` and `WM_LBUTTONUP`. With TyFPCode's workaround removed the quick pick is open again
-    afterwards (`AClickOnTheTitleBoxThatClosesItDoesNotReopenIt`). Not reproduced with a physical mouse.
-- Wanted: a way to say which controls' clicks are not outside (by default `Target`), or the reason for the
-  last hide (click outside, Escape, `Hide`) passed to `OnHide`, so a toggle can tell that the popover
-  closed on the very press it is handling.
-- Until then: TyFPCode's `OnHide` notes that the popover closed itself, a press on the title box that
-  begins before the next poll tick takes the note, and that press's click does nothing.
-- Status: `requested`.
+## R15：`TTyAlert` 没有放操作的地方
 
-## R12: `TTyListView` takes keyboard focus on any mouse click
+- 设计："Overlays"，编辑器上方的一条横条，提供 Reload、Merge 和 Keep Mine。
+- `TTyAlert` 是图形控件，不能做按钮的父控件，而且它在整个宽度上绘制消息。所以横条上的选项只能是放在它旁边的兄弟 `TTyButton`。
+  - 步骤：在一个 frame 里放一个 `TTyAlert`，尝试给它一个 `Reload` 按钮和一个 `Keep Mine` 按钮。
+  - 期望：横条上有一个可选的操作区（右边缘放按钮的槽，或者一个由标题组成的 `Actions` 集合加 `OnAction` 事件），让横条能围绕它们
+    安排消息。
+  - 实际：宿主把横条设为 `alClient`，每个按钮设为 `alRight`；隐藏的按钮会把宽度还给消息，但 `alClient` 下的长消息只会被按钮截断，
+    从不换行，而且宿主必须知道每个按钮的宽度。
+- 在此之前：`TTyChangeBarFrame` 让 `ChangeAlert` 保持 `alClient`，`MergeButton`、`ReloadButton` 和 `KeepButton` 设为
+  `alRight`。
+- 状态：`requested`。
 
-- Spec: 25.8 (completion), 24.9 (Command Center). Design: "Overlays", completion sits beside the caret and the quick
-  pick keeps typing in its query.
-- `TTyCustomListView.MouseDown` calls `SetFocus` whenever `CanFocus` is true
-  (`source/tyControls.ListView.pas` lines 3965-3975 at `34903c0b`). `TabStop = False` does not stop it, so
-  a list that is only a picker beside an editor takes the caret's focus on the first click, and typing
-  then goes to the list.
-  - Steps: a `TTyListView` with `TabStop = False` next to an edit or an editor; click a row.
-  - Expected: with `TabStop = False` (or a `FocusOnClick` flag, as `TTyButton`-like controls offer) the
-    click selects the row and leaves the focus where it was.
-  - Actual: the list becomes the focused control, the edit loses the caret, and the next key goes to the
-    list.
-- Until then: TyFPCode returns the focus by hand. Completion (Task A1) hands it back to the editor on the
-  next poll tick, and the quick pick (Task A2) hands it back to its query on mouse-up.
-- Status: `requested`.
+## R18：放在普通 LCL 容器上的控件用 `clBtnFace` 填充圆角外侧
 
-## R13: `TTyAdvancedListBox` has no per-row disabled look
+- 规格："Tool windows"，以及本项目的规定：每个窗口、对话框和工具视图都是设计器编写的 frame，放在 TyControls 宿主里。圆角控件
+  外侧的四角在两种主题下都应取宿主的背景。
+- `TyResolveParentBgFill`（`34903c0b` 版 `source/tyControls.Base.pas` 第 1559、1621 和 1639 行）只从 `TTyCustomControl`
+  父控件或支持 `ITyThemedBackground` 的父控件取主题背景，对其他父控件取 `par.GetColorResolvingParent`。`TFrame` 的
+  `ParentColor = True`、`Color = clDefault`，于是 LCL 继续向上找到 TyControls 宿主；宿主的 LCL `Color` 也是 `clDefault`（颜色由
+  主题负责），这一路最后落在 `clBtnFace`。
+  - 步骤：深色主题下的一个 `TTyForm`；上面一个 `TTyToolWindow`；工具窗口里一个 `alClient` 对齐的 `TFrame`；frame 上一个
+    `TTyButton`、`TTyMemo` 或 `TTyTreeView`。
+  - 期望：按钮的 `TyResolveParentBg` 返回工具窗口的背景，在 TyFPCode 的深色主题下是 `$1F1F1F`，按钮四角显示这个颜色。
+  - 实际：两种主题下都是 `$F0F0F0`。TyFPCode 里 17 个 frame 上的 36 个控件，在深色主题下四角发白，在浅色主题下是白色或
+    `$F5F5F5` 背景上的灰角。
+- 在此之前：TyFPCode 的 frame 实现 `ITyThemedBackground`，回答自己的 `TyResolveParentBg`，从而取到宿主的主题样式。这个接口在
+  文档里是给 `TTyForm` 用的；如果把设置了 `ParentColor` 的普通容器当作透明处理（TyControls 自己没有背景的容器已经是这样），就不需要
+  这样做了。
+- 状态：`requested`。
 
-- Spec: 16.7 (notifications). Design: "Overlays", the bell opens a list of notifications; an acknowledged
-  notification stays listed but dimmed.
-- `TTyCustomAdvancedListBox` paints every row the same way (`PaintItemContent` at `34903c0b`). The base list
-  lets a descendant mark a row through the protected virtual `ItemStatesFor`, and `TTyCheckListBox` uses it to
-  add `tysDisabled` for a row its `ItemEnabled[]` turns off, but the rich-row box offers neither `ItemEnabled`
-  nor a public hook, and a descendant cannot be used from a designer-authored `.lfm` without being installed.
-  - Steps: `AddItem('Build failed', 'errors: 1', 0)` twice in a `TTyAdvancedListBox`; look for a way to show
-    the second row as unavailable.
-  - Expected: an `ItemEnabled[AIndex]` (or `AddItem` flag) that draws the row with the `tysDisabled` style, as
-    `TTyCheckListBox` does for its rows.
-  - Actual: every row looks the same.
-- Until then: `TTyAdvancedListBoxSurface` draws a disabled row with the `check` icon in place of its own, so an
-  acknowledged notification reads as done.
-- Status: `requested`.
+## TyControls 中遇到的编译器缺陷
 
-## R14: a status bar owner-draw handler is not given the bar's ink
+`34903c0b` 版的 `source/tyControls.AdvanceChart.MarkerView.pas(3114,10)` 在 FPC 3.2.2 的 `-O2` 及以上引发
+`Fatal: Internal error 2012081306`，`-O1` 能编译。单独关闭寄存器变量、栈帧、窥孔优化、不确定优化或尾递归都没有用。因此
+TyFPCode 的 Release 模式让 `tycontrols` 保持包自己的 `-O1`，其余包都用 `-O2` 优化。状态：`requested`：用 `-O2` 构建的
+TyControls 使用者编译不了这个单元。上游 `main` 此后改过这个单元，还没有在那里重新验证。
 
-- Spec: 16.7 (notifications). Design: "Status bar", the bell is drawn in its panel.
-- `OnDrawPanel` hands over the cell rectangle and a painter (`TTyDrawPanelEvent`), but not the text colour,
-  font name or size the bar resolved for its own panels (`S.TextColor`, `S.FontName`, `fs` in
-  `TTyCustomStatusBar.RenderTo`). `CurrentStyle` is protected.
-  - Steps: a `TTyStatusPanel` with `Style = psOwnerDraw` whose handler draws text and a Lucide glyph in the
-    colour the other panels use.
-  - Expected: the resolved style passed to the handler, or a public `PanelStyle`/`CurrentStyle`.
-  - Actual: the handler must reach `CurrentStyle` through a local subclass of `TTyStatusBar` to match the other
-    panels, and would otherwise draw in a colour that ignores the theme.
-- Until then: TyFPCode reads `CurrentStyle` through a local subclass declared in the unit that draws the bell.
-- Status: `requested`.
+## 不请求的内容（留在 TyFPCode，列在这里以免重复提出）
 
-## R15: `TTyAlert` has no place for actions
-
-- Design: "Overlays", a bar above the editor that offers Reload, Merge and Keep Mine.
-- `TTyAlert` is a graphic control, so it cannot parent a button, and it draws its message across its whole width.
-  The bar's choices therefore have to be sibling `TTyButton`s beside it.
-  - Steps: put a `TTyAlert` in a frame and try to give it a `Reload` and a `Keep Mine` button.
-  - Expected: an optional actions area on the alert (a slot for buttons at its right edge, or an `Actions`
-    collection of captions with an `OnAction` event), so the alert can size its message around them.
-  - Actual: the host aligns `alClient` for the alert and `alRight` for each button; a button that is hidden
-    gives its width back to the message, but a long message under `alClient` is only cut by the buttons, never
-    wrapped, and the host must know every button's width.
-- Until then: `TTyChangeBarFrame` keeps `ChangeAlert` at `alClient` with `MergeButton`, `ReloadButton` and
-  `KeepButton` at `alRight`.
-- Status: `requested`.
-
-## R16: `TTyNotification` takes activation when it shows
-
-- Spec: 24.9 (notifications). Design: "Overlays", a popover stays open until the user closes it; "Notifications:
-  `TTyNotification` toasts".
-- `TTyCustomNotification.Show` shows its card with `FWin.Show` (`source/tyControls.Notification.pas` line 1013
-  at `34903c0b`). `TTyNotificationWindow` is a plain `TForm` (line 178) whose constructor (lines 598-607) sets
-  `bsNone`, `fsStayOnTop` and `stNever` but nothing that refuses activation, and it overrides no
-  `CreateParams`. On Win32, `TCustomForm.Show` shows a `wsNormal` form with `ShowWindow(Handle, SW_SHOWNORMAL)`
-  (`lcl/include/customform.inc` lines 19-20 and 2302-2306, `lcl/interfaces/win32/win32wsforms.pp` lines 764
-  and 777-778), and `SW_SHOWNORMAL` activates the window. The toast's own class comment says a toast must sit
-  still while the user is busy elsewhere, which its window does not do.
-  - Steps: open a `TTyPopover` (it hides when it loses activation) or give an edit the focus in a form; call
-    `Show` on a `TTyNotification`.
-  - Expected: the card appears without taking activation (`SW_SHOWNOACTIVATE`, `WS_EX_NOACTIVATE`, or
-    `SetWindowPos` with `SWP_NOACTIVATE`); the popover stays open and the edit keeps the keyboard.
-  - Actual: `Screen.ActiveForm` becomes the `TTyNotificationWindow`; an open popover deactivates and closes, and
-    a form whose edit held the keyboard loses it until the user clicks back.
-- Until then: TyFPCode holds a toast while its quick pick, rename box or bell list is showing and shows it on
-  the first poll tick after the popover closed. A toast still takes activation from the main window.
-- Status: `requested`.
-
-## R17: `TTyListView` has no `RightClickSelect`
-
-- Spec: "The rest of today's views", Tasks as a list with state. A row's context menu acts on the row under the
-  pointer.
-- `TTyCustomListView.MouseDown` (`source/tyControls.ListView.pas` line 3972 at `34903c0b`) returns at
-  `if Button <> mbLeft then Exit;`, before it moves `ItemIndex`. `TTyTreeView` has `RightClickSelect`
-  (`docs/controls/treeview.md`, default `True`); `TTyListView` has no counterpart.
-  - Steps: give a `TTyListView` a `TTyPopupMenu` through `PopupMenu`; select row 0; right-click row 2.
-  - Expected: the focus moves to row 2 before the menu opens, as it does in `TTyTreeView`, so the menu acts on
-    the row under the pointer.
-  - Actual: `ItemIndex` stays 0 and the menu acts on row 0.
-- Until then: the Tasks frame's `TaskMenu.OnPopup` reads `PopupPoint`, asks `GetItemAt` for the row under it and
-  assigns `ItemIndex`.
-- Status: `requested`.
-
-## R18: a control on a plain LCL container fills its corners with `clBtnFace`
-
-- Spec: "Tool windows", and the house rule that every window, dialog and tool view is a designer-authored frame
-  inside a TyControls host. The corners outside a rounded control take its host's background in both themes.
-- `TyResolveParentBgFill` (`source/tyControls.Base.pas` lines 1559, 1621 and 1639 at `34903c0b`) takes the
-  themed background only from a `TTyCustomControl` parent or one that supports `ITyThemedBackground`. For any
-  other parent it takes `par.GetColorResolvingParent`. A `TFrame` has `ParentColor = True` and
-  `Color = clDefault`, so LCL walks on to the TyControls host, whose LCL `Color` is `clDefault` as well, since
-  the theme colours it, and the walk ends at `clBtnFace`.
-  - Steps: a `TTyForm` in a dark theme; a `TTyToolWindow` on it; a `TFrame` aligned `alClient` in the tool
-    window; a `TTyButton`, `TTyMemo` or `TTyTreeView` on the frame.
-  - Expected: `TyResolveParentBg` of the button answers the tool window's background, `$1F1F1F` in
-    TyFPCode's dark theme, and the button's four corners show it.
-  - Actual: `$F0F0F0` in either theme. In TyFPCode 36 controls on 17 frames had white corners in the dark
-    theme and grey corners on white or `$F5F5F5` in the light one.
-- Until then: TyFPCode's frames implement `ITyThemedBackground` and answer `TyResolveParentBg` of themselves,
-  which reaches the host's themed style. The interface is documented for `TTyForm`; treating a plain container
-  whose `ParentColor` is set as transparent, as a TyControls container with no background already is, would
-  make that unnecessary.
-- Status: `requested`.
-
-## Compiler defect met in TyControls
-
-`source/tyControls.AdvanceChart.MarkerView.pas(3114,10)` at revision `34903c0b` raises
-`Fatal: Internal error 2012081306` in FPC 3.2.2 at `-O2` and above; `-O1` compiles it. Switching off
-register variables, stack frames, the peephole optimiser, uncertain optimisations or tail recursion
-individually does not help. TyFPCode's Release mode therefore keeps `tycontrols` at the package's own
-`-O1` while optimising every other package at `-O2`. Status: `requested`: a TyControls consumer who
-builds at `-O2` cannot compile this unit.
-
-## Non-requests (staying in TyFPCode, listed so they are not filed twice)
-
-- Logical Layout Graph, View Registry, Window Manager, mode overlays,
-  layout import/export and migration, per-monitor recovery.
-- Terminal session model, shell profiles, task graph, problem matchers.
-- Command Center, the status bar's context items, Operation Center, notification routing.
-- Dragging panel tabs into a side bar. The workbench keeps panel tabs in the panel.
+- Logical Layout Graph、View Registry、Window Manager、模式叠加层、布局的导入导出与迁移、按显示器恢复。
+- 终端会话模型、shell 配置、任务图、problem matcher。
+- Command Center、状态栏的上下文项、Operation Center、通知路由。
+- 把面板标签拖进侧栏。Workbench 让面板标签留在面板里。

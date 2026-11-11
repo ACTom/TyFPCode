@@ -142,15 +142,29 @@ rulings follow them.
 - Ruling: toasts are held while a popover is showing and posted when it closes — `TTyNotification` takes activation (R16), which closed the popover — cost if wrong: a toast arrives a moment late.
 - Ruling: undo of a rename, merge or reload is not offered in part A — the rename applies to files, not as edits in the editor — cost if wrong: Ctrl+Z cannot undo a rename until a follow-up.
 
-Two TyControls requests the shell works around are still `requested` in
-[`tycontrols-requests.md`](../tycontrols-requests.md). R8: toasts stack in the screen's work area, not in
+TyControls requests the shell works around are still `requested` in
+[`tycontrols-requests.md`](../tycontrols-requests.md), which is in Chinese at the customer's request and
+keeps only what TyControls has not delivered. R8: toasts stack in the screen's work area, not in
 the window. R10: `TTyStatusBar` reports no panel click and has no public panel rectangle, so the form maps
-the click with `PanelAtPos` and places the operations spinner with a copied padding. Part B filed R17:
-`TTyListView` has no `RightClickSelect`, so the Tasks row menu selects the row under the mouse when it pops
-up. R18, filed after part B's window check: a control on a plain `TFrame` filled its corners with
+the click with `PanelAtPos` and places the operations spinner with a copied padding.
+R18, filed after part B's window check: a control on a plain `TFrame` filled its corners with
 `clBtnFace`, white in the dark theme, because the parent-background resolver reads a non-TyControls
 parent's LCL colour. Every frame now implements `ITyThemedBackground` and answers its host's background.
 The window check of the fix passed in both themes on 2026-11-11.
+
+On 2026-11-11 the requests were checked against TyControls `main` at `2ae25f4a`, and the six it delivers
+were removed from the list. R1 (docking presentation) and R2 (terminal view) were already in the pin:
+`TTyToolWindowBar`, `TTyToolWindowManager` and `TTyTerminalView`. Four arrived after the pin `34903c0b`, so
+their workarounds stay until the pin moves:
+
+- R9: `OnPaintText` can set a tree node's font; the active project's caption still ends with ` (active)`.
+- R12: a click no longer focuses a list whose `TabStop` is off; completion and the quick pick still hand the
+  focus back by hand.
+- R16: a toast no longer takes activation; toasts are still held while a popover shows.
+- R17: a right click selects the list view row under it; the Tasks menu still selects its row in `OnPopup`.
+- Ruling: R1 counts as delivered although floating windows, auto-hide and arbitrary splits are not — the
+  stage 1 plan already called it delivered, and the workbench design makes floating windows a non-goal —
+  cost if wrong: a new request is filed when floating windows are planned.
 
 ## F109 — the integration suite assumed a flat Workbench
 
