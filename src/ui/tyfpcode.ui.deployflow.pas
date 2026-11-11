@@ -10,7 +10,8 @@ uses
   tyControls.TreeView, tyControls.Empty, tyControls.Alert,
   tyControls.GearActivityIndicator, tyControls.Dialogs.SelectPath,
   tyfpcode.app.controller, tyfpcode.core.treesurface, tyfpcode.run.deploy,
-  tyfpcode.ui.treesurface, tyfpcode.ui.newitemflow;
+  tyfpcode.ui.treesurface, tyfpcode.ui.newitemflow,
+  tyControls.Types, tyControls.Base;
 
 const
   DeployFlowTabId = 'deploy';
@@ -39,7 +40,7 @@ resourcestring
   DeployFlowFailedTitle = 'The deploy failed.';
 
 type
-  TTyDeployFlowFrame = class(TFrame)
+  TTyDeployFlowFrame = class(TFrame, ITyThemedBackground)
     FlowSteps: TTySteps;
     FooterPanel: TTyPanel;
     NextButton: TTyButton;
@@ -84,6 +85,7 @@ type
     procedure StartDeploy;
     procedure UpdateButtons;
   public
+    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure Bind(AController: TAppController);
@@ -371,6 +373,11 @@ begin
   if BrowseDeployFolder(DeployFlowBrowseTitle, DestinationEdit.Text,
     Chosen) then
     DestinationEdit.Text := Chosen;
+end;
+
+function TTyDeployFlowFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
+begin
+  Result := TyResolveParentBg(Self, AColor);
 end;
 
 initialization

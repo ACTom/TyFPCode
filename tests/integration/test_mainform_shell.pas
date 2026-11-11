@@ -5,8 +5,9 @@ unit test_mainform_shell;
 interface
 
 uses
-  Classes, SysUtils, Controls, Graphics, Menus, ExtCtrls, LCLType, fpcunit,
-  testregistry, ATSynEdit, tyControls.Form, tyControls.Button,
+  Classes, SysUtils, Controls, Forms, Graphics, Menus, ExtCtrls, LCLType,
+  fpcunit, testregistry, ATSynEdit, tyControls.Types, tyControls.Base,
+  tyControls.Form, tyControls.Button,
   tyControls.GlyphButtons, tyControls.ToolWindows,
   tyControls.ToolWindows.Manager, tyControls.Memo, tyControls.StatusBar,
   tyControls.ComboBox, tyfpcode.core.settings, tyfpcode.app.controller, tyfpcode.app.quickpick,
@@ -29,6 +30,7 @@ type
     function WindowIn(AForm: TMainForm; const AName: string): TTyToolWindow;
     procedure CollectRepeats(AControl: TControl; const ATitle: string;
       AFound: TStrings);
+    procedure CollectControlsOnFrames(AParent: TWinControl; AFound: TFPList);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -53,6 +55,7 @@ type
     procedure TheChosenThemeSurvivesARestart;
     procedure CtrlShiftPOpensTheCommandCenter;
     procedure AFullStatusBarFitsTheWindow;
+    procedure ControlsOnAFrameTakeTheHostsBackgroundAtTheirCorners;
   end;
 
 implementation
@@ -524,6 +527,56 @@ begin
     Used <= FForm.ScaleFormTo96(FForm.ClientWidth));
   AssertTrue('the caret item keeps its whole text',
     PanelHolding(StatusBar, FForm.StatusItemText(siCaret)) >= 0);
+end;
+
+procedure TMainFormShellTests.CollectControlsOnFrames(AParent: TWinControl;
+  AFound: TFPList);
+var
+  Control: TControl;
+  Index: Integer;
+begin
+  for Index := 0 to AParent.ControlCount - 1 do
+  begin
+    Control := AParent.Controls[Index];
+    if (AParent is TCustomFrame) and (Control is TTyCustomControl) then
+      AFound.Add(Control);
+    if Control is TWinControl then
+      CollectControlsOnFrames(TWinControl(Control), AFound);
+  end;
+end;
+
+procedure TMainFormShellTests.ControlsOnAFrameTakeTheHostsBackgroundAtTheirCorners;
+var
+  Control: TControl;
+  Corner: TTyColor;
+  Found: TFPList;
+  Host: TTyColor;
+  Index: Integer;
+  Theme: TTyProductTheme;
+begin
+  Found := TFPList.Create;
+  try
+    CollectControlsOnFrames(FForm, Found);
+    AssertTrue('the commit button sits on the Source Control frame',
+      Found.IndexOf(Named('CommitButton')) >= 0);
+    for Theme := Low(TTyProductTheme) to High(TTyProductTheme) do
+    begin
+      FForm.SelectTheme(Theme);
+      for Index := 0 to Found.Count - 1 do
+      begin
+        Control := TControl(Found[Index]);
+        AssertTrue(Control.Name + ' resolves the fill behind its corners',
+          TyResolveParentBg(Control, Corner));
+        AssertTrue(Control.Name + '''s frame resolves its host''s background',
+          TyResolveParentBg(Control.Parent, Host));
+        AssertEquals(Control.Name + ' on ' + Control.Parent.Name + ' in the ' +
+          ProductThemeName(Theme) + ' theme takes the host''s background ' +
+          'at its corners', IntToHex(Host, 8), IntToHex(Corner, 8));
+      end;
+    end;
+  finally
+    Found.Free;
+  end;
 end;
 
 initialization

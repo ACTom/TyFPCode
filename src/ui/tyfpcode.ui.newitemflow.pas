@@ -10,7 +10,8 @@ uses
   tyControls.ScrollBox, tyControls.ListGroupPanel, tyControls.TreeView,
   tyControls.Dialogs.SelectPath, tyfpcode.app.controller,
   tyfpcode.core.treesurface, tyfpcode.create.manifest, tyfpcode.create.plan,
-  tyfpcode.ui.treesurface, tyfpcode.ui.creationplanview;
+  tyfpcode.ui.treesurface, tyfpcode.ui.creationplanview,
+  tyControls.Types, tyControls.Base;
 
 const
   NewItemTabId = 'new-item';
@@ -34,7 +35,7 @@ type
   TTyBrowseFolderFunc = function(const ATitle, AStart: string;
     out AFolder: string): Boolean;
 
-  TTyNewItemFlowFrame = class(TFrame)
+  TTyNewItemFlowFrame = class(TFrame, ITyThemedBackground)
     FlowSteps: TTySteps;
     FooterPanel: TTyPanel;
     NextButton: TTyButton;
@@ -86,6 +87,7 @@ type
     procedure ShowStep(AStep: Integer);
     procedure UpdateButtons;
   public
+    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure Bind(AController: TAppController;
@@ -478,6 +480,11 @@ begin
   if BrowseNewItemFolder(NewItemBrowseTitle, TargetFolderEdit.Text,
     Chosen) then
     TargetFolderEdit.Text := Chosen;
+end;
+
+function TTyNewItemFlowFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
+begin
+  Result := TyResolveParentBg(Self, AColor);
 end;
 
 initialization

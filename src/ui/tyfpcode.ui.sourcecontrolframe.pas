@@ -8,10 +8,11 @@ uses
   Classes, SysUtils, Forms, Controls, Menus, tyControls.TreeView,
   tyControls.Memo, tyControls.Button, tyControls.Menu,
   tyfpcode.core.treesurface, tyfpcode.ui.treesurface,
-  tyfpcode.ui.sourcecontrolview;
+  tyfpcode.ui.sourcecontrolview,
+  tyControls.Types, tyControls.Base;
 
 type
-  TTySourceControlFrame = class(TFrame)
+  TTySourceControlFrame = class(TFrame, ITyThemedBackground)
     MessageMemo: TTyMemo;
     CommitButton: TTyButton;
     ChangesTree: TTyTreeView;
@@ -25,6 +26,7 @@ type
     FView: TTySourceControlView;
     procedure HandleMenuPopup(Sender: TObject);
   public
+    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function TrySelected(out APath: string; out AStaged: Boolean): Boolean;
@@ -89,6 +91,11 @@ begin
   StageItem.Visible := Found and not Staged;
   UnstageItem.Visible := Found and Staged;
   OpenMergeItem.Visible := Found and IsSelectedConflict;
+end;
+
+function TTySourceControlFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
+begin
+  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

@@ -5,10 +5,11 @@ unit tyfpcode.ui.renameframe;
 interface
 
 uses
-  Classes, Forms, tyControls.Edit, tyControls.TyLabel;
+  Classes, Forms, tyControls.Edit, tyControls.TyLabel,
+  tyControls.Types, tyControls.Base;
 
 type
-  TTyRenameFrame = class(TFrame)
+  TTyRenameFrame = class(TFrame, ITyThemedBackground)
     NameEdit: TTyEdit;
     StatusLabel: TTyLabel;
   private
@@ -19,6 +20,7 @@ type
     procedure HandleNameKeyDown(Sender: TObject; var Key: Word;
       Shift: TShiftState);
   public
+    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     procedure Prepare(const AName: string);
     procedure ShowFinding;
@@ -85,6 +87,11 @@ begin
   Key := 0;
   if Assigned(Request) then
     Request(Self);
+end;
+
+function TTyRenameFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
+begin
+  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

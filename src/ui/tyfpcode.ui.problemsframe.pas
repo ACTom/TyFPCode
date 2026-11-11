@@ -9,14 +9,15 @@ uses
   tyControls.Edit, tyControls.Panel, tyControls.GlyphButtons,
   tyControls.CheckBox, tyControls.Popover, tyControls.Icons.Lucide,
   tyfpcode.build.diagnostics, tyfpcode.core.treesurface,
-  tyfpcode.ui.treesurface, tyfpcode.ui.problemsview;
+  tyfpcode.ui.treesurface, tyfpcode.ui.problemsview,
+  tyControls.Types, tyControls.Base;
 
 const
   ProblemsProducerFpc = 'FPC';
   ProblemsLifecycleBuild = 'Build';
 
 type
-  TTyProblemsFrame = class(TFrame)
+  TTyProblemsFrame = class(TFrame, ITyThemedBackground)
     FilterBar: TTyPanel;
     FilterButton: TTySpeedButton;
     FilterEdit: TTyEdit;
@@ -40,6 +41,7 @@ type
     procedure HandleOptionChange(Sender: TObject);
     procedure FilterChanged;
   public
+    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function Filter: TTyProblemsFilter;
@@ -148,6 +150,11 @@ begin
     FilterPopover.Hide
   else if FilterButton.IsVisible and FilterButton.HandleAllocated then
     FilterPopover.ShowFor(FilterButton);
+end;
+
+function TTyProblemsFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
+begin
+  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

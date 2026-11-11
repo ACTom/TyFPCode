@@ -6,12 +6,13 @@ interface
 
 uses
   Classes, SysUtils, Forms, tyControls.TreeView, tyControls.ShellTreeView,
-  tyControls.FileSystem, tyControls.TyLabel;
+  tyControls.FileSystem, tyControls.TyLabel,
+  tyControls.Types, tyControls.Base;
 
 type
   TTyOpenPathEvent = procedure(Sender: TObject; const APath: string) of object;
 
-  TTyExplorerFrame = class(TFrame)
+  TTyExplorerFrame = class(TFrame, ITyThemedBackground)
     FilesEmptyLabel: TTyLabel;
     FilesTree: TTyShellTreeView;
   private
@@ -22,6 +23,7 @@ type
     procedure HandleNodeActivate(Sender: TTyCustomTreeView; Node: PTyTreeNode);
     procedure Activate(Node: PTyTreeNode);
   public
+    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     procedure ShowFolder(const AFolder: string);
     procedure RefreshFolder;
@@ -106,6 +108,11 @@ end;
 procedure TTyExplorerFrame.OpenSelectedForTest;
 begin
   Activate(FilesTree.FocusedNode);
+end;
+
+function TTyExplorerFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
+begin
+  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.
