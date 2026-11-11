@@ -7,7 +7,7 @@ part B, plus task B7b below.
 "Editor area", "Panel" and "Tool windows".
 **Gate:** `tools/gate.ps1` passed at git `183d830`, 0.9.397.0, 3408 tests, 0 errors, 0 failures, on its
 fourth run; the three before it are under "Found while doing it".
-**Window check:** awaiting the customer.
+**Window check:** passed by the customer on 2026-11-11. **Accepted** 2026-11-11.
 
 ## What part B promised, and what it delivered
 
@@ -135,17 +135,17 @@ The minor findings are deferred and listed in the final report to the customer.
 
 ## Window check
 
-Awaiting the customer, in both themes:
+Passed by the customer on 2026-11-11, in both themes:
 
-- [ ] Help › Welcome, and API Explorer as a tab.
-- [ ] A conflict merged in its tab, then committed from Source Control.
-- [ ] New Item creating a unit (try Browse), and Export to Lazarus.
-- [ ] Deploy to a scratch folder, and its refusal of the build output's own folder.
-- [ ] Tasks from a sample `tasks.json`: the list, a right-click on a row that is not selected, the details,
+- [x] Help › Welcome, and API Explorer as a tab.
+- [x] A conflict merged in its tab, then committed from Source Control.
+- [x] New Item creating a unit (try Browse), and Export to Lazarus.
+- [x] Deploy to a scratch folder, and its refusal of the build output's own folder.
+- [x] Tasks from a sample `tasks.json`: the list, a right-click on a row that is not selected, the details,
   Run and Stop, the More menu; then the empty state with no file and with a broken one.
-- [ ] Recovery after killing the IDE with an edited file: Welcome on top, the notification, Recover and
+- [x] Recovery after killing the IDE with an edited file: Welcome on top, the notification, Recover and
   Discard.
-- [ ] The Output channel chooser: a build, then a run, then back to Build; Problems unchanged by the run.
-- [ ] With a Code view split, open API Explorer, New Item and a merge tab: no flicker, no CPU while idle.
-- [ ] Type into a merge result while the upper view is scrolled down: the upper view stays where it is.
-- [ ] Stop on a task whose plan is still running its dependencies; a `tasks.json` that declares no tasks.
+- [x] The Output channel chooser: a build, then a run, then back to Build; Problems unchanged by the run.
+- [x] With a Code view split, open API Explorer, New Item and a merge tab: no flicker, no CPU while idle.
+- [x] Type into a merge result while the upper view is scrolled down: the upper view stays where it is.
+- [x] Stop on a task whose plan is still running its dependencies; a `tasks.json` that declares no tasks.

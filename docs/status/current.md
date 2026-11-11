@@ -21,8 +21,8 @@ Stage 1's plan is
 it: the project now builds in Lazarus with no script. Stage 2's plan is [`2026-11-06-tyfpcode-stage-2-self-hosting.md`](../plans/2026-11-06-tyfpcode-stage-2-self-hosting.md).
 Decisions D1 to D3 from the Stage 1 acceptance record were taken on 2026-11-06 and are done: F135, F136 and F134.
 
-**Stage 2 is paused.** On 2026-11-06 the customer rejected the window itself, so the workbench shell is
-rebuilt first: [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md),
+**Stage 2 resumes.** On 2026-11-06 the customer rejected the window itself, so Stage 2 paused while the
+workbench shell was rebuilt: [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md),
 approved with SCR-11 on 2026-11-06. Phase 1 (theme and shell) is accepted
 ([`workbench-shell-phase-1.md`](../acceptance/workbench-shell-phase-1.md)); its plan is
 [`2026-11-06-tyfpcode-workbench-shell-phase-1.md`](../plans/2026-11-06-tyfpcode-workbench-shell-phase-1.md).
@@ -39,9 +39,8 @@ Phase 4 (overlays and the rest) runs in two parts; its plan is
 [`2026-11-09-tyfpcode-workbench-shell-phase-4.md`](../plans/2026-11-09-tyfpcode-workbench-shell-phase-4.md).
 Part A (the overlays) is accepted
 ([`workbench-shell-phase-4a.md`](../acceptance/workbench-shell-phase-4a.md)); part B (the remaining
-views) is built and awaits acceptance
-([`workbench-shell-phase-4b.md`](../acceptance/workbench-shell-phase-4b.md)).
-Stage 2 resumes when the four phases have merged.
+views) is accepted ([`workbench-shell-phase-4b.md`](../acceptance/workbench-shell-phase-4b.md)).
+The four phases have merged, so Stage 2 resumes from its plan.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
