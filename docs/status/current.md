@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.397.0`
-Test count: 3408
+Version: declared in the project files, currently `0.9.398.0`
+Test count: 3409
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -147,7 +147,9 @@ Two TyControls requests the shell works around are still `requested` in
 the window. R10: `TTyStatusBar` reports no panel click and has no public panel rectangle, so the form maps
 the click with `PanelAtPos` and places the operations spinner with a copied padding. Part B filed R17:
 `TTyListView` has no `RightClickSelect`, so the Tasks row menu selects the row under the mouse when it pops
-up.
+up. R18, filed after part B's window check: a control on a plain `TFrame` filled its corners with
+`clBtnFace`, white in the dark theme, because the parent-background resolver reads a non-TyControls
+parent's LCL colour. Every frame now implements `ITyThemedBackground` and answers its host's background.
 
 ## F109 — the integration suite assumed a flat Workbench
 
