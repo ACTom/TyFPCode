@@ -208,8 +208,8 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
     Explorer、Outline、Problems、Search、Tasks 等所有带图标的树和列表，在深色主题下都是这样。
 - 希望：树、列表视图和富行列表框像图标条一样，给本库列表的图标染上这一行状态的墨色；或者让 `GlyphColor` 有一个"跟随主题文字色"
   的哨兵值，像 `TTyCharImage` 的 `TyGlyphColorDefault`。前者更好：一个列表只有一个颜色，分不出选中行和禁用行。
-- 在此之前：TyFPCode 打算在每个 surface 的图像列表上按主题文字色设置 `GlyphColor`，切换主题时重新设置；选中行和禁用行的墨色
-  仍然不对。这个变通办法还没有实施。
+- 在此之前：TyFPCode 的树、列表和富行列表框 surface 改用 `TTyThemedLucideImageList`（`src/ui/tyfpcode.ui.theme.pas`）。
+  它在创建时和每次主题变更时，把 `GlyphColor` 设成所属控件静止状态的文字色；选中行和禁用行的图标仍然是这个颜色。
 - 状态：`requested`。
 
 ## TyControls 中遇到的编译器缺陷
