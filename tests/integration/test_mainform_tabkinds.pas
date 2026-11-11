@@ -166,19 +166,20 @@ end;
 procedure TMainFormTabKindsTests.TearDown;
 var
   FailedPath: string;
+  Removed: Boolean;
 begin
   if Assigned(FForm) then
     FForm.NoteSourceSnapshot(nil);
   FreeAndNil(FForm);
   FreeAndNil(FRepository);
-  AssertTrue('the test tree is removed: ' + FailedPath,
-    RemoveTestTree(ExcludeTrailingPathDelimiter(FRoot),
-      GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath));
   if FSettingsExisted then
     WriteTestFile(FSettingsPath, FSettingsSnapshot)
   else if FileExists(FSettingsPath) then
     SysUtils.DeleteFile(FSettingsPath);
+  Removed := RemoveTestTree(ExcludeTrailingPathDelimiter(FRoot),
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
   inherited TearDown;
+  AssertTrue('the test tree is removed: ' + FailedPath, Removed);
 end;
 
 function TMainFormTabKindsTests.Strip: TTyTabSet;
@@ -927,18 +928,19 @@ end;
 procedure TMainFormFlowTabsTests.TearDown;
 var
   FailedPath: string;
+  Removed: Boolean;
 begin
   BrowseNewItemFolder := FSavedBrowse;
   BrowseDeployFolder := FSavedDeployBrowse;
   FreeAndNil(FForm);
-  AssertTrue('the test tree is removed: ' + FailedPath,
-    RemoveTestTree(ExcludeTrailingPathDelimiter(FRoot),
-      GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath));
   if FSettingsExisted then
     WriteTestFile(FSettingsPath, FSettingsSnapshot)
   else if FileExists(FSettingsPath) then
     SysUtils.DeleteFile(FSettingsPath);
+  Removed := RemoveTestTree(ExcludeTrailingPathDelimiter(FRoot),
+    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
   inherited TearDown;
+  AssertTrue('the test tree is removed: ' + FailedPath, Removed);
 end;
 
 function TMainFormFlowTabsTests.NewItemFrame: TTyNewItemFlowFrame;
