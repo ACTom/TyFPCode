@@ -12,6 +12,7 @@ uses
   tyControls.ToolWindows.Manager, tyControls.Memo, tyControls.StatusBar,
   tyControls.ComboBox, tyControls.TreeView, tyControls.ListView,
   tyControls.AdvancedListBox, tyControls.Icons.Lucide,
+  tyfpcode.core.treesurface, tyfpcode.ui.treesurface,
   tyfpcode.core.settings, tyfpcode.app.controller, tyfpcode.app.quickpick,
   tyfpcode.mainform, tyfpcode.ui.theme, test_support,
   test_mainform_support;
@@ -60,6 +61,7 @@ type
     procedure AFullStatusBarFitsTheWindow;
     procedure ControlsOnAFrameTakeTheHostsBackgroundAtTheirCorners;
     procedure IconsInTreesAndListsTakeTheirControlsInk;
+    procedure ATreeMadeAfterTheThemeTakesItsInkAtOnce;
   end;
 
 implementation
@@ -648,6 +650,35 @@ begin
   finally
     Lists.Free;
     Controls.Free;
+  end;
+end;
+
+procedure TMainFormShellTests.ATreeMadeAfterTheThemeTakesItsInkAtOnce;
+var
+  Ink: TTyColor;
+  Surface: TTyTreeViewSurface;
+  SurfaceRef: ITyTreeSurface;
+  Theme: TTyProductTheme;
+  Tree: TTyTreeView;
+begin
+  for Theme := Low(TTyProductTheme) to High(TTyProductTheme) do
+  begin
+    FForm.SelectTheme(Theme);
+    Tree := TTyTreeView.Create(nil);
+    try
+      Tree.Parent := FForm;
+      Surface := TTyTreeViewSurface.Create(Tree);
+      SurfaceRef := Surface;
+      Ink := TTyStyledControlAccess(Tree).StyleInState([]).TextColor;
+      AssertEquals('a tree made in the ' + ProductThemeName(Theme) +
+        ' theme draws its icons in its text colour from the start',
+        IntToHex(Ink, 8),
+        IntToHex(TTyLucideImageList(Tree.Images).GlyphColor, 8));
+      Surface.Detach;
+      SurfaceRef := nil;
+    finally
+      Tree.Free;
+    end;
   end;
 end;
 
