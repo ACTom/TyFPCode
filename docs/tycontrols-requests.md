@@ -286,6 +286,27 @@ TyFPCode and is never requested here. Reference: product spec 24.6.
   assigns `ItemIndex`.
 - Status: `requested`.
 
+## R18: a control on a plain LCL container fills its corners with `clBtnFace`
+
+- Spec: "Tool windows", and the house rule that every window, dialog and tool view is a designer-authored frame
+  inside a TyControls host. The corners outside a rounded control take its host's background in both themes.
+- `TyResolveParentBgFill` (`source/tyControls.Base.pas` lines 1559, 1621 and 1639 at `34903c0b`) takes the
+  themed background only from a `TTyCustomControl` parent or one that supports `ITyThemedBackground`. For any
+  other parent it takes `par.GetColorResolvingParent`. A `TFrame` has `ParentColor = True` and
+  `Color = clDefault`, so LCL walks on to the TyControls host, whose LCL `Color` is `clDefault` as well, since
+  the theme colours it, and the walk ends at `clBtnFace`.
+  - Steps: a `TTyForm` in a dark theme; a `TTyToolWindow` on it; a `TFrame` aligned `alClient` in the tool
+    window; a `TTyButton`, `TTyMemo` or `TTyTreeView` on the frame.
+  - Expected: `TyResolveParentBg` of the button answers the tool window's background, `$1F1F1F` in
+    TyFPCode's dark theme, and the button's four corners show it.
+  - Actual: `$F0F0F0` in either theme. In TyFPCode 36 controls on 17 frames had white corners in the dark
+    theme and grey corners on white or `$F5F5F5` in the light one.
+- Until then: TyFPCode's frames implement `ITyThemedBackground` and answer `TyResolveParentBg` of themselves,
+  which reaches the host's themed style. The interface is documented for `TTyForm`; treating a plain container
+  whose `ParentColor` is set as transparent, as a TyControls container with no background already is, would
+  make that unnecessary.
+- Status: `requested`.
+
 ## Compiler defect met in TyControls
 
 `source/tyControls.AdvanceChart.MarkerView.pas(3114,10)` at revision `34903c0b` raises
