@@ -150,6 +150,7 @@ the click with `PanelAtPos` and places the operations spinner with a copied padd
 up. R18, filed after part B's window check: a control on a plain `TFrame` filled its corners with
 `clBtnFace`, white in the dark theme, because the parent-background resolver reads a non-TyControls
 parent's LCL colour. Every frame now implements `ITyThemedBackground` and answers its host's background.
+The window check of the fix passed in both themes on 2026-11-11.
 
 ## F109 — the integration suite assumed a flat Workbench
 
