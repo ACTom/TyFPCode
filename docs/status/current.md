@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.398.0`
-Test count: 3409
+Version: declared in the project files, currently `0.9.399.0`
+Test count: 3411
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -94,6 +94,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F139 | Source Control can show `No repository is open.` for a real repository. With git's global `core.autocrlf=true`, the Windows default and this machine's setting, and no `core.autocrlf=false` in the repository, `TTySnapshotRefresh` either stays running without an error while an untracked file exists or fails with `git.exe returned a diff the snapshot cannot map`. Inherited: the memo used the same refresh. The phase 3 window tests set `core.autocrlf=false` in their repositories, as the views suite already did, so they do not show it. **Open**: a scratch repository for the window check needs `git config core.autocrlf false` until it is fixed. | Workbench shell phase 3 |
 | F140 | The language worker runs FPC's probes in the project's own folder. Stopped mid-probe, as when the window closes, it leaves an empty `fpctestN.tmp` there, and on a loaded machine the folder stays busy for more than ten seconds after the window has gone. The Outline window tests littered `tests/fixtures/lpi` this way and once failed teardown; they now use a folder no teardown removes. Phase 4 part A's new tests open copies in `%TEMP%` too, yet a whole-suite run still leaves an `fpctestN.tmp` in `tests/fixtures/lpi`, which no suite run alone does; `TMainFormStartCenterTests` still opens `build_modes.lpi` there, as on `main`. Phase 4 part B's gate failed three times before it passed, each time on a teardown that could not remove a folder within two seconds, and once a `ppcx64 -iTO` probe stayed blocked for more than fifteen minutes after its parent had gone. **Open**: the probes belong in a scratch directory of the worker's own. | Workbench shell phase 3 |
 | F141 | Both editor-tabs suites create a folder in `%TEMP%` for every test and never remove it: `TMainFormEditorTabsTests` (`tyfpcode-edtabs-*`) and `TEditorTabsTests` (`tyfpcode-tabs-*`). By 2026-11-11 they had left 5773 folders holding 8074 files, 7.9 MB. Inherited from phase 2. **Open**: their TearDowns should remove the tree, restoring the settings file first, as the other suites do. | Workbench shell phase 4 |
+| F142 | `TToolchainTests.TimedOutProbeReturnsTypedFailureAndStops` allows 100 ms beyond the 5000 ms probe timeout for starting, stopping and cleaning up the slow fake compiler. On 2026-11-11 it passed at 4.83 s in two gate runs of `168e0a9`, failed at 5125 ms in the third, and failed in every run alone at 5.12 to 5.44 s. The runs alone were a fixture defect: the timer started before the first `FakeCompilerPath` call, which copies the 151 MB test program four times. **Fixed** for them: the copy happens before the timer starts, and the test passes alone three times out of three. The whole-suite overrun is not explained: the suite had already made the copies, terminating the fake takes 12 to 33 ms, 15.7 GB of memory was free and the 31 left-over `ppcx64.exe` processes hold 6 MB, so it does not reproduce. The assertion now carries the probe's error reason, which says whether the owned process outlived the 200 ms cleanup reserve. The same day two teardown flakes of F140 struck the first two runs: `AFailedPreHookIsShownInTheFlow` and `TheCaseButtonNarrowsTheSearch`, each passing alone three times. **Open**: read the reason when it next fails, before widening the margin. | R20 icon ink |
 
 ## Rulings in force
 
@@ -142,15 +143,37 @@ rulings follow them.
 - Ruling: toasts are held while a popover is showing and posted when it closes — `TTyNotification` takes activation (R16), which closed the popover — cost if wrong: a toast arrives a moment late.
 - Ruling: undo of a rename, merge or reload is not offered in part A — the rename applies to files, not as edits in the editor — cost if wrong: Ctrl+Z cannot undo a rename until a follow-up.
 
-Two TyControls requests the shell works around are still `requested` in
-[`tycontrols-requests.md`](../tycontrols-requests.md). R8: toasts stack in the screen's work area, not in
+TyControls requests the shell works around are still `requested` in
+[`tycontrols-requests.md`](../tycontrols-requests.md), which is in Chinese at the customer's request and
+keeps only what TyControls has not delivered. R8: toasts stack in the screen's work area, not in
 the window. R10: `TTyStatusBar` reports no panel click and has no public panel rectangle, so the form maps
-the click with `PanelAtPos` and places the operations spinner with a copied padding. Part B filed R17:
-`TTyListView` has no `RightClickSelect`, so the Tasks row menu selects the row under the mouse when it pops
-up. R18, filed after part B's window check: a control on a plain `TFrame` filled its corners with
+the click with `PanelAtPos` and places the operations spinner with a copied padding.
+R18, filed after part B's window check: a control on a plain `TFrame` filled its corners with
 `clBtnFace`, white in the dark theme, because the parent-background resolver reads a non-TyControls
 parent's LCL colour. Every frame now implements `ITyThemedBackground` and answers its host's background.
 The window check of the fix passed in both themes on 2026-11-11.
+R19 asks for a `TTyFrame` the designer can take as an ancestor, which would carry that workaround once
+instead of in 18 frames. R20: trees and lists draw Lucide icons in the image list's fixed black
+`GlyphColor`, so in the dark theme they are nearly invisible, while the tool-window strip tints the same
+list to its ink. The tree, list and rich-list surfaces now make a `TTyThemedLucideImageList`
+(`tyfpcode.ui.theme`), which sets `GlyphColor` to its control's text colour when it is made and on every
+theme change; a selected or disabled row's icon still takes the resting ink. The window check of the
+fix passed in both themes on 2026-11-11. Both requests are with the TyControls 4.0 session, R19 and
+R20 first.
+
+On 2026-11-11 the requests were checked against TyControls `main` at `2ae25f4a`, and the six it delivers
+were removed from the list. R1 (docking presentation) and R2 (terminal view) were already in the pin:
+`TTyToolWindowBar`, `TTyToolWindowManager` and `TTyTerminalView`. Four arrived after the pin `34903c0b`, so
+their workarounds stay until the pin moves:
+
+- R9: `OnPaintText` can set a tree node's font; the active project's caption still ends with ` (active)`.
+- R12: a click no longer focuses a list whose `TabStop` is off; completion and the quick pick still hand the
+  focus back by hand.
+- R16: a toast no longer takes activation; toasts are still held while a popover shows.
+- R17: a right click selects the list view row under it; the Tasks menu still selects its row in `OnPopup`.
+- Ruling: R1 counts as delivered although floating windows, auto-hide and arbitrary splits are not — the
+  stage 1 plan already called it delivered, and the workbench design makes floating windows a non-goal —
+  cost if wrong: a new request is filed when floating windows are planned.
 
 ## F109 — the integration suite assumed a flat Workbench
 

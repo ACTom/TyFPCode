@@ -37,6 +37,9 @@ type
 
 implementation
 
+uses
+  tyfpcode.ui.theme;
+
 const
   DetailColumnWidth = 96;
 
@@ -48,7 +51,7 @@ begin
     FImages := TTyLucideImageList(FList.SmallImages)
   else
   begin
-    FImages := TTyLucideImageList.Create(FList);
+    FImages := TTyThemedLucideImageList.CreateFor(FList);
     FList.SmallImages := FImages;
   end;
   FList.ViewStyle := lvsReport;

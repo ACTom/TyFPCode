@@ -111,7 +111,8 @@ Pascal 源码不含注释：把意图放进标识符、断言消息和异常字�
 PowerShell：每个入口点都设 `$ErrorActionPreference = 'Stop'`，始终使用 `Join-Path` 和 `-LiteralPath`（含空格的路径有断言覆盖），cmdlet 写全名，局部变量用完整单词的 camelCase，共享函数命名为 `Verb-TyFPCodeNoun`，手写 `Assert-Equal`/`Assert-Throws`，从不用 Pester。
 
 撰写的文本用英文，即使对话不是英文：代码、标识符、资源字符串的源文本、提交信息、`docs/` 下的文档都是如此。
-例外：本文件和 `AGENTS.md` 按客户要求用中文；`languages/` 中的译文按各自的语言区域书写。
+例外：本文件、`AGENTS.md` 和 `docs/tycontrols-requests.md` 按客户要求用中文；`languages/` 中的译文按各自的语言区域书写。
+`docs/tycontrols-requests.md` 只保留 TyControls 还没实现的请求：实现了的删掉，编号不复用；已在上游实现、等升级固定版本才能去掉的变通办法记在 `docs/status/current.md`。
 
 ## 陷阱
 
