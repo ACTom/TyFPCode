@@ -151,6 +151,10 @@ R18, filed after part B's window check: a control on a plain `TFrame` filled its
 `clBtnFace`, white in the dark theme, because the parent-background resolver reads a non-TyControls
 parent's LCL colour. Every frame now implements `ITyThemedBackground` and answers its host's background.
 The window check of the fix passed in both themes on 2026-11-11.
+R19 asks for a `TTyFrame` the designer can take as an ancestor, which would carry that workaround once
+instead of in 18 frames. R20: trees and lists draw Lucide icons in the image list's fixed black
+`GlyphColor`, so in the dark theme they are nearly invisible, while the tool-window strip tints the same
+list to its ink. Not yet worked around.
 
 On 2026-11-11 the requests were checked against TyControls `main` at `2ae25f4a`, and the six it delivers
 were removed from the list. R1 (docking presentation) and R2 (terminal view) were already in the pin:

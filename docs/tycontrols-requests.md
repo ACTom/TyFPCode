@@ -3,7 +3,7 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R19。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R21。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-11 对照上游 `main`（`2ae25f4a`）核对过：下面各条都还没有实现。
@@ -167,6 +167,49 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 - 在此之前：TyFPCode 的 frame 实现 `ITyThemedBackground`，回答自己的 `TyResolveParentBg`，从而取到宿主的主题样式。这个接口在
   文档里是给 `TTyForm` 用的；如果把设置了 `ParentColor` 的普通容器当作透明处理（TyControls 自己没有背景的容器已经是这样），就不需要
   这样做了。
+- 状态：`requested`。
+
+## R19：能在设计器里当祖类的 `TTyFrame`
+
+- 依据：本项目的规定，新的窗口、对话框和工具视图都是设计器编写的 frame，带真实的 `.lfm`，放在 TyControls 宿主里；以及本项目的
+  目标：界面尽量全部用 TyControls 控件。
+- TyControls 给顶层窗口提供了 `TTyForm` 和 `TTyDialog`：设计期包用 `FormEditingHook.RegisterDesignerBaseClass` 把它们注册成
+  设计器祖类（上游 `main` 的 `designtime/tyControls.Design.pas` 第 121、124 行），File > New 里也有对应的模板。可嵌入、可在设计器里
+  画的复合视图却只有 LCL 的 `TFrame`，`docs/controls/` 里没有对应的类。
+  - 步骤：装好 TyControls，在 Lazarus 里打开 File > New，找一个 TyControls 的 frame 模板；或者在 `docs/controls/` 里找一个能在
+    设计器里画、能嵌进 `TTyToolWindow` 的容器。
+  - 期望：一个 `TTyFrame`（`TFrame` 的后代），注册为设计器祖类，File > New 里有 "TyControls Frame" 模板。它实现
+    `ITyThemedBackground`：主题给了它自己的键（比如 `TyFrame`）时画这个背景、回答这个背景，没给时回答宿主的主题背景。放在它上面的
+    控件，圆角外侧就取到正确的颜色（见 R18）。
+  - 实际：只能用 `TFrame`，每个 frame 都得自己实现 `ITyThemedBackground`。TyFPCode 的 18 个 frame 各抄了同样的三行。
+- 为什么不在 TyFPCode 里做：只存在于代码里的祖类，设计器要靠设计期包注册才认得。TyFPCode 没有设计期包，而且必须做到装好依赖后
+  直接用 Lazarus 打开、直接编译，不能要求用户再装一个包。
+- 在此之前：TyFPCode 的 frame 都声明为 `class(TFrame, ITyThemedBackground)`，`ThemedBgColor` 返回
+  `TyResolveParentBg(Self, AColor)`（见 R18）。
+- 状态：`requested`。
+
+## R20：树和列表不给本库图像列表的图标上墨色
+
+- 依据：设计 `docs/specs/2026-11-06-tyfpcode-workbench-shell-design.md` 的目标 6（一套连贯的主题，浅色和深色）和 "Icons"
+  （图标用 `TTyLucideImageList` 里的 Lucide）。
+- `TTyLucideImageList`（`TTyCustomVirtualImageList`）用 `GlyphColor` 渲染字形，默认是不透明黑色 `$FF000000`（`34903c0b` 版
+  `source/tyControls.ImageCollection.pas` 第 499、1231 行，上游 `main` 未变），不跟随主题；属性注释要求调用方在深色背景上自己按
+  主题墨色设置。同一个库的其他控件对这种列表的处理却不一致：
+  - `TTyToolWindowBar` 的图标条把本库列表（`TyImageIsBaked` 为 False）的图标染成这一格状态的墨色（`34903c0b` 版
+    `source/tyControls.ToolWindows.pas` 第 4448–4456 行，`TyTintBitmapAlpha`），注释说列表出来的是列表自己的 `GlyphColor`，
+    不是墨色；
+  - 字形按钮和 Ribbon Backstage 也自己上墨色，`TTyCharImage` 的 `GlyphColor` 默认就是主题文字色；
+  - `TTyTreeView`（第 6567 行的 `TyDrawImage`）、`TTyListView`（`DrawImage`）和 `TTyAdvancedListBox` 原样画出列表给的位图，
+    不上墨色。
+  - 步骤：深色主题下，一个 `TTyLucideImageList`（`Names` 里有 `file`）同时给 `TTyToolWindowBar.Images` 和
+    `TTyTreeView.Images`；树里一个节点的 `ImageName = 'file'`。
+  - 期望：树里的图标和图标条上的一样，用这一行的墨色画：普通行用树的文字色，选中行用选中行的文字色，禁用行用禁用的墨色。
+  - 实际：图标条上的图标是浅色的；树里同一个图标是黑色，画在 `$1F1F1F` 的背景上几乎看不见。TyFPCode 的 Source Control、
+    Explorer、Outline、Problems、Search、Tasks 等所有带图标的树和列表，在深色主题下都是这样。
+- 希望：树、列表视图和富行列表框像图标条一样，给本库列表的图标染上这一行状态的墨色；或者让 `GlyphColor` 有一个"跟随主题文字色"
+  的哨兵值，像 `TTyCharImage` 的 `TyGlyphColorDefault`。前者更好：一个列表只有一个颜色，分不出选中行和禁用行。
+- 在此之前：TyFPCode 打算在每个 surface 的图像列表上按主题文字色设置 `GlyphColor`，切换主题时重新设置；选中行和禁用行的墨色
+  仍然不对。这个变通办法还没有实施。
 - 状态：`requested`。
 
 ## TyControls 中遇到的编译器缺陷
