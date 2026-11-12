@@ -147,6 +147,9 @@ PowerShell：每个入口点都设 `$ErrorActionPreference = 'Stop'`，始终使
 - 一旦目录加单元名超过大约 240 个字符，FPC 3.2.2 的链接器就会只报一句 `Can't open object file` 而失败。检出路径要短。
 - 这里的 `lazbuild` 输出是中文区域设置的；FPC 的诊断不是。不要解析 lazbuild 的说明文字。
 - 判断一个二进制文件之前，先用 `--version` 检查它。
+- 直接运行的 `lazbuild` 读本机 Lazarus 的默认配置，那里的 `tycontrols` 指向开发用的 TyControls 检出，不是 `deps/` 里的固定版本，
+  而两者编译进同一个 `build/<模式>/packages` 目录。验证固定版本时用 `tools\test.ps1`，或者给 `lazbuild` 加
+  `--pcp=build/lazarus-config`。
 - FPCUnit 每个套件的 `Time:` 严重偏高；在下结论说什么慢之前，把各用例的时间加起来，或者测量实际耗时。
 
 **在 shell 中**
