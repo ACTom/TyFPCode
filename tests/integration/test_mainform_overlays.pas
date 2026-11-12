@@ -28,6 +28,8 @@ type
     FSettingsExisted: Boolean;
     FSettingsSnapshot: RawByteString;
     FLastClickTick: QWord;
+    FCursorMoved: Boolean;
+    FCursorBefore: TPoint;
     FDataSink: RawByteString;
     function Child(const AName: string): TComponent;
     function Editor: TATSynEdit;
@@ -44,6 +46,8 @@ type
     procedure SendChordTo(AControl: TWinControl; AKey: Word;
       AShift: TShiftState);
     procedure ClickAt(AControl: TWinControl; X, Y: Integer);
+    procedure PointAt(AControl: TControl; X, Y: Integer);
+    procedure RestoreCursor;
     procedure TakeActivationAway;
     function QuickPickWindow: TCustomForm;
     function QueryHoldsTheFocus: Boolean;
@@ -586,6 +590,33 @@ begin
   FLastClickTick := GetTickCount64;
 end;
 
+procedure TMainFormOverlaysTests.PointAt(AControl: TControl; X, Y: Integer);
+var
+  Actual, Where: TPoint;
+begin
+  if not FCursorMoved then
+  begin
+    FCursorBefore := Mouse.CursorPos;
+    FCursorMoved := True;
+  end;
+  Where := AControl.ClientToScreen(Point(X, Y));
+  Mouse.CursorPos := Where;
+  Actual := Mouse.CursorPos;
+  AssertTrue(Format('the cursor is over %s at %d,%d, not %d,%d ' +
+    '(form %d,%d %dx%d, screen %dx%d)', [AControl.Name, Where.X, Where.Y,
+    Actual.X, Actual.Y, FForm.Left, FForm.Top, FForm.Width, FForm.Height,
+    Screen.Width, Screen.Height]), (Actual.X = Where.X) and
+    (Actual.Y = Where.Y));
+end;
+
+procedure TMainFormOverlaysTests.RestoreCursor;
+begin
+  if not FCursorMoved then
+    Exit;
+  FCursorMoved := False;
+  Mouse.CursorPos := FCursorBefore;
+end;
+
 procedure TMainFormOverlaysTests.DoubleClickAt(AControl: TWinControl;
   X, Y: Integer);
 var
@@ -809,7 +840,12 @@ begin
   SendChordTo(Terminal, VK_P, [ssCtrl, ssShift]);
   AssertTrue('the quick pick is open', FForm.QuickPickShowing);
   FForm.ActiveControl := SearchBox;
-  TakeActivationAway;
+  try
+    PointAt(SearchBox, SearchBox.Width div 2, SearchBox.Height div 2);
+    TakeActivationAway;
+  finally
+    RestoreCursor;
+  end;
   AssertFalse('losing activation closes it', FForm.QuickPickShowing);
   AssertTrue('and the control the click focused keeps the focus',
     FForm.ActiveControl = SearchBox);
@@ -891,24 +927,36 @@ end;
 
 procedure TMainFormOverlaysTests.AClickOnTheTitleBoxThatClosesItDoesNotReopenIt;
 var
+  Bar: TTyStatusBar;
   Button: TWinControl;
 begin
+  ShowForm;
+  Bar := Child('StatusBarControl') as TTyStatusBar;
   Button := FForm.CommandCenterButton;
   FForm.OpenCommandCenter;
-  TakeActivationAway;
-  AssertFalse('losing activation closes the quick pick',
-    FForm.QuickPickShowing);
-  ClickAt(Button, Button.Width div 4, Button.Height div 2);
-  AssertFalse('the press that took activation away does not reopen it',
-    FForm.QuickPickShowing);
-  ClickAt(Button, Button.Width div 2, Button.Height div 2);
-  AssertTrue('the next click on the title box opens it',
-    FForm.QuickPickShowing);
-  TakeActivationAway;
-  FForm.Poll;
-  ClickAt(Button, 3 * Button.Width div 4, Button.Height div 2);
-  AssertTrue('a click after the poll tick is a click of its own',
-    FForm.QuickPickShowing);
+  try
+    PointAt(Button, Button.Width div 4, Button.Height div 2);
+    TakeActivationAway;
+    AssertTrue('a press on the title box leaves the quick pick to it',
+      FForm.QuickPickShowing);
+    ClickAt(Button, Button.Width div 4, Button.Height div 2);
+    AssertFalse('the press that took activation away does not reopen it',
+      FForm.QuickPickShowing);
+    ClickAt(Button, Button.Width div 2, Button.Height div 2);
+    AssertTrue('the next click on the title box opens it',
+      FForm.QuickPickShowing);
+    PointAt(Bar, Bar.Width div 2, Bar.Height div 2);
+    TakeActivationAway;
+    AssertFalse('losing activation closes the quick pick',
+      FForm.QuickPickShowing);
+    FForm.Poll;
+    PointAt(Button, 3 * Button.Width div 4, Button.Height div 2);
+    ClickAt(Button, 3 * Button.Width div 4, Button.Height div 2);
+    AssertTrue('a click after the poll tick is a click of its own',
+      FForm.QuickPickShowing);
+  finally
+    RestoreCursor;
+  end;
 end;
 
 procedure TMainFormOverlaysTests.AClickOnARowKeepsTypingInTheQuery;
@@ -1196,6 +1244,7 @@ var
   ContextText, LaunchText: string;
   Y: Integer;
 begin
+  ShowForm;
   OpenBuildModes;
   Bar := Child('StatusBarControl') as TTyStatusBar;
   Y := Bar.Height div 2;
@@ -1203,17 +1252,26 @@ begin
   LaunchText := FForm.StatusItemText(siLaunch);
   ClickStatusPanel(ContextText);
   AssertTrue('the list opens', FForm.QuickPickShowing);
-  TakeActivationAway;
-  AssertFalse('losing activation closes it', FForm.QuickPickShowing);
-  ClickAt(Bar, PanelX(ContextText), Y);
-  AssertFalse('the press that closed it does not reopen it',
-    FForm.QuickPickShowing);
-  ClickStatusPanel(ContextText);
-  AssertTrue('the next click opens it', FForm.QuickPickShowing);
-  TakeActivationAway;
-  ClickAt(Bar, PanelX(LaunchText), Y);
-  AssertTrue('a press on another item opens that item''s list',
-    FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplLaunch));
+  try
+    PointAt(Bar, PanelX(ContextText), Y);
+    TakeActivationAway;
+    AssertTrue('a press on its item leaves the list to it',
+      FForm.QuickPickShowing);
+    ClickAt(Bar, PanelX(ContextText), Y);
+    AssertFalse('the press that closed it does not reopen it',
+      FForm.QuickPickShowing);
+    ClickStatusPanel(ContextText);
+    AssertTrue('the next click opens it', FForm.QuickPickShowing);
+    PointAt(Bar, PanelX(LaunchText), Y);
+    TakeActivationAway;
+    AssertTrue('a press on another item leaves the list to it',
+      FForm.QuickPickShowing);
+    ClickAt(Bar, PanelX(LaunchText), Y);
+    AssertTrue('a press on another item opens that item''s list',
+      FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplLaunch));
+  finally
+    RestoreCursor;
+  end;
 end;
 
 procedure TMainFormOverlaysTests.AClickOnTheIndicatorThatClosesTheListDoesNotReopenIt;
@@ -1221,6 +1279,7 @@ var
   Bar: TTyStatusBar;
   Indicator: TTyActivityIndicator;
 begin
+  ShowForm;
   Bar := Child('StatusBarControl') as TTyStatusBar;
   Indicator := Child('StatusIndicator') as TTyActivityIndicator;
   FForm.Operations.StartOperation('build', 'Build', 'demo');
@@ -1229,13 +1288,18 @@ begin
   ClickAt(Bar, IndicatorX, Bar.Height div 2);
   AssertTrue('a click on it opens the operations list',
     FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
-  TakeActivationAway;
-  AssertFalse('losing activation closes it', FForm.QuickPickShowing);
-  ClickAt(Bar, IndicatorX, Bar.Height div 2);
-  AssertFalse('the press that closed it does not reopen it',
-    FForm.QuickPickShowing);
-  ClickAt(Bar, IndicatorX, Bar.Height div 2);
-  AssertTrue('the next click opens it', FForm.QuickPickShowing);
+  try
+    PointAt(Bar, IndicatorX, Bar.Height div 2);
+    TakeActivationAway;
+    AssertTrue('a press on it leaves the list to it', FForm.QuickPickShowing);
+    ClickAt(Bar, IndicatorX, Bar.Height div 2);
+    AssertFalse('the press that closed it does not reopen it',
+      FForm.QuickPickShowing);
+    ClickAt(Bar, IndicatorX, Bar.Height div 2);
+    AssertTrue('the next click opens it', FForm.QuickPickShowing);
+  finally
+    RestoreCursor;
+  end;
 end;
 
 procedure TMainFormOverlaysTests.AClickOnTheSpinnerIsAClickOnItsItem;
@@ -1801,6 +1865,7 @@ var
   Bar: TTyStatusBar;
   X, Y: Integer;
 begin
+  ShowForm;
   Bar := Child('StatusBarControl') as TTyStatusBar;
   Y := Bar.Height div 2;
   FForm.Notifications.Notify(ntAlert, 'One', 'a', 'test');
@@ -1808,13 +1873,19 @@ begin
   X := BellX;
   ClickAt(Bar, X, Y);
   AssertTrue('a click on the bell opens the list', FForm.NotificationsShowing);
-  NotificationsWindow.Perform(CM_DEACTIVATE, 0, 0);
-  AssertFalse('losing activation closes it', FForm.NotificationsShowing);
-  ClickAt(Bar, X, Y);
-  AssertFalse('the press that closed it does not reopen it',
-    FForm.NotificationsShowing);
-  ClickAt(Bar, X, Y);
-  AssertTrue('the next click opens it', FForm.NotificationsShowing);
+  try
+    PointAt(Bar, X, Y);
+    NotificationsWindow.Perform(CM_DEACTIVATE, 0, 0);
+    AssertTrue('a press on the bell leaves the list to it',
+      FForm.NotificationsShowing);
+    ClickAt(Bar, X, Y);
+    AssertFalse('the press that closed it does not reopen it',
+      FForm.NotificationsShowing);
+    ClickAt(Bar, X, Y);
+    AssertTrue('the next click opens it', FForm.NotificationsShowing);
+  finally
+    RestoreCursor;
+  end;
 end;
 
 procedure TMainFormOverlaysTests.TheBellAndTheIndicatorLandOnTheirOwnPanels;

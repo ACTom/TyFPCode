@@ -230,9 +230,7 @@ type
     FStatusActivity: string;
     FStatusPanelItems: array of TTyStatusItem;
     FStatusIndicator: TTyActivityIndicator;
-    FStatusPressClosedIt: Boolean;
     FStatusLeftCount: Integer;
-    FStatusPressList: TTyQuickPickList;
     FPollTimer: TTimer;
     FController: TAppController;
     FRegistry: TTyToolchainRegistry;
@@ -309,10 +307,7 @@ type
     FQuickPickItems: TTyPickItems;
     FQuickPickInvokeWanted: Boolean;
     FQuickPickCloseWanted: Boolean;
-    FQuickPickClosing: Boolean;
-    FQuickPickClosedItself: Boolean;
     FQuickPickOpenedFrom: TWinControl;
-    FTitleBoxPressClosedIt: Boolean;
     FOperations: TTyOperationCenter;
     FNotifications: TTyNotificationCenter;
     FNotificationProducer: TTyNotificationProducer;
@@ -320,10 +315,7 @@ type
     FOpenOperationKind: TAppOperationState;
     FNotificationsFrame: TTyNotificationsFrame;
     FNotificationsPopover: TTyPopover;
-    FNotificationsClosing: Boolean;
-    FNotificationsClosedItself: Boolean;
     FNotificationsOpenedFrom: TWinControl;
-    FStatusPressBellClosedIt: Boolean;
     FNotificationsShown: TTyNotifications;
     FToasts: TTyToastCenter;
     FToastCards: TList;
@@ -470,8 +462,6 @@ type
     function TryRenameTextOf(const APath: string;
       out AText: UnicodeString): Boolean;
     function RenameLineOf(const APath: string; AOffset: Integer): Integer;
-    procedure HandleStatusBarMouseDown(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
     procedure HandleStatusPanelClick(Sender: TObject; APanel: TTyStatusPanel);
     procedure HandleStatusIndicatorClick(Sender: TObject);
     procedure ClickStatusItem(AItem: TTyStatusItem);
@@ -689,10 +679,7 @@ type
     procedure RunCenterCommand(const AId: string);
     procedure RunCenterItem(const AChosen: TTyCenterItem);
     procedure RunPendingQuickPick;
-    procedure HandleTitleBoxMouseDown(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
-    procedure HandleTitleBoxMouseUp(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
+    procedure OpenQuickPickFor(AList: TTyQuickPickList; AOpener: TControl);
     procedure HandleQuickPickQueryChange(Sender: TObject);
     procedure HandleQuickPickInvokeRequest(Sender: TObject);
     procedure HandleQuickPickCloseRequest(Sender: TObject);
@@ -1643,28 +1630,10 @@ end;
 
 procedure TMainForm.CommandCenterButtonClick(Sender: TObject);
 begin
-  if FTitleBoxPressClosedIt then
-    Exit;
   if QuickPickShowing then
     CloseQuickPick
   else
     OpenCommandCenter;
-end;
-
-procedure TMainForm.HandleTitleBoxMouseDown(Sender: TObject;
-  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  if Button <> mbLeft then
-    Exit;
-  FTitleBoxPressClosedIt := FQuickPickClosedItself;
-  FQuickPickClosedItself := False;
-end;
-
-procedure TMainForm.HandleTitleBoxMouseUp(Sender: TObject;
-  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  if Button = mbLeft then
-    FTitleBoxPressClosedIt := False;
 end;
 
 procedure TMainForm.ToggleSideBarButtonClick(Sender: TObject);
@@ -1840,7 +1809,6 @@ begin
   FStatusBar.SimplePanel := False;
   FStatusBar.SizeGrip := False;
   FStatusBar.Height := Scale96ToForm(22);
-  FStatusBar.OnMouseDown := @HandleStatusBarMouseDown;
   FStatusBar.OnPanelClick := @HandleStatusPanelClick;
   FStatusBar.OnDrawPanel := @HandleStatusBarDrawPanel;
   FStatusIndicator := TTyActivityIndicator.Create(Self);
@@ -1850,7 +1818,6 @@ begin
   FStatusIndicator.Active := False;
   FStatusIndicator.Visible := False;
   FStatusIndicator.SetBounds(0, 0, Scale96ToForm(14), Scale96ToForm(14));
-  FStatusIndicator.OnMouseDown := @HandleStatusBarMouseDown;
   FStatusIndicator.OnClick := @HandleStatusIndicatorClick;
 
 
@@ -2268,8 +2235,6 @@ begin
   FRenamePopover.Content := FRenameFrame;
   FRenamePopover.OnShow := @HandleRenameShow;
   FRenamePopover.OnHide := @HandleRenameHide;
-  CommandCenterButton.OnMouseDown := @HandleTitleBoxMouseDown;
-  CommandCenterButton.OnMouseUp := @HandleTitleBoxMouseUp;
 
   FCenterRegistry := TTyCommandRegistry.Create;
   FCenterEngine := TTyCommandCenter.Create(FCenterRegistry);
@@ -3232,12 +3197,17 @@ begin
 end;
 
 procedure TMainForm.OpenQuickPick(AList: TTyQuickPickList);
+begin
+  OpenQuickPickFor(AList, CommandCenterButton);
+end;
+
+procedure TMainForm.OpenQuickPickFor(AList: TTyQuickPickList;
+  AOpener: TControl);
 var
   Anchor: TPoint;
 begin
   FQuickPickInvokeWanted := False;
   FQuickPickCloseWanted := False;
-  FQuickPickClosedItself := False;
   if not QuickPickShowing then
     RememberOpenedFrom(FQuickPickOpenedFrom);
   FQuickPickList := AList;
@@ -3245,6 +3215,7 @@ begin
   FQuickPickItems := QuickPickSourceItems(AList);
   RenderQuickPick;
   Anchor := CommandCenterButton.ClientToScreen(Point(0, 0));
+  FQuickPick.Target := AOpener;
   FQuickPick.ShowAt(Rect(Anchor.X, Anchor.Y,
     Anchor.X + CommandCenterButton.Width,
     Anchor.Y + CommandCenterButton.Height));
@@ -3254,12 +3225,7 @@ procedure TMainForm.CloseQuickPick;
 begin
   FQuickPickInvokeWanted := False;
   FQuickPickCloseWanted := False;
-  FQuickPickClosing := True;
-  try
-    FQuickPick.Hide;
-  finally
-    FQuickPickClosing := False;
-  end;
+  FQuickPick.Hide;
 end;
 
 function TMainForm.QuickPickShowing: Boolean;
@@ -3312,7 +3278,6 @@ procedure TMainForm.HandleQuickPickHide(Sender: TObject);
 begin
   FQuickPickInvokeWanted := False;
   FQuickPickCloseWanted := False;
-  FQuickPickClosedItself := not FQuickPickClosing;
   ReturnFocusAfterPopover(FQuickPickOpenedFrom);
 end;
 
@@ -3353,8 +3318,6 @@ end;
 
 procedure TMainForm.RunPendingQuickPick;
 begin
-  FQuickPickClosedItself := False;
-  FNotificationsClosedItself := False;
   if FQuickPickCloseWanted then
     CloseQuickPick
   else if FQuickPickInvokeWanted then
@@ -3545,25 +3508,20 @@ var
 begin
   if NotificationsShowing then
     Exit;
-  FNotificationsClosedItself := False;
   RememberOpenedFrom(FNotificationsOpenedFrom);
   if PanelOfItem(siNotifications) < 0 then
     RefreshStatusItems;
   RenderNotifications;
   Cell := FStatusBar.PanelRect(PanelOfItem(siNotifications));
   Origin := FStatusBar.ClientToScreen(Point(0, 0));
+  FNotificationsPopover.Target := FStatusBar;
   FNotificationsPopover.ShowAt(Rect(Origin.X + Cell.Left, Origin.Y,
     Origin.X + Cell.Right, Origin.Y + FStatusBar.Height));
 end;
 
 procedure TMainForm.CloseNotifications;
 begin
-  FNotificationsClosing := True;
-  try
-    FNotificationsPopover.Hide;
-  finally
-    FNotificationsClosing := False;
-  end;
+  FNotificationsPopover.Hide;
 end;
 
 procedure TMainForm.ToggleNotifications;
@@ -3619,7 +3577,6 @@ end;
 
 procedure TMainForm.HandleNotificationsHide(Sender: TObject);
 begin
-  FNotificationsClosedItself := not FNotificationsClosing;
   ReturnFocusAfterPopover(FNotificationsOpenedFrom);
 end;
 
@@ -4004,61 +3961,33 @@ begin
   end;
 end;
 
-procedure TMainForm.HandleStatusBarMouseDown(Sender: TObject;
-  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  if Button <> mbLeft then
-    Exit;
-  FStatusPressClosedIt := FQuickPickClosedItself;
-  FStatusPressList := FQuickPickList;
-  FQuickPickClosedItself := False;
-  FStatusPressBellClosedIt := FNotificationsClosedItself;
-  FNotificationsClosedItself := False;
-end;
-
 procedure TMainForm.HandleStatusPanelClick(Sender: TObject;
   APanel: TTyStatusPanel);
 var
   Item: TTyStatusItem;
-  Opens: TTyQuickPickList;
-  PressClosedBell, PressClosedIt: Boolean;
 begin
-  PressClosedIt := FStatusPressClosedIt;
-  FStatusPressClosedIt := False;
-  PressClosedBell := FStatusPressBellClosedIt;
-  FStatusPressBellClosedIt := False;
-  if not ItemOfPanel(APanel.Index, Item) then
-    Exit;
-  if PressClosedIt and StatusItemOpensList(Item, Opens) and
-    (Opens = FStatusPressList) then
-    Exit;
-  if PressClosedBell and (Item = siNotifications) then
-    Exit;
-  ClickStatusItem(Item);
+  if ItemOfPanel(APanel.Index, Item) then
+    ClickStatusItem(Item);
 end;
 
 procedure TMainForm.HandleStatusIndicatorClick(Sender: TObject);
-var
-  PressClosedIt: Boolean;
 begin
-  PressClosedIt := FStatusPressClosedIt;
-  FStatusPressClosedIt := False;
-  if PressClosedIt and (FStatusPressList = qplOperations) then
-    Exit;
   ClickStatusItem(siOperations);
 end;
 
 procedure TMainForm.ClickStatusItem(AItem: TTyStatusItem);
+var
+  Opens: TTyQuickPickList;
 begin
+  if StatusItemOpensList(AItem, Opens) then
+  begin
+    if QuickPickShowing and (FQuickPickList = Opens) then
+      CloseQuickPick
+    else
+      OpenQuickPickFor(Opens, FStatusBar);
+    Exit;
+  end;
   case AItem of
-    siBuildContext:
-      OpenQuickPick(qplBuildContext);
-    siLaunch:
-      OpenQuickPick(qplLaunch);
-    siToolchain:
-      OpenQuickPick(qplToolchain);
-    siOperations:
-      OpenQuickPick(qplOperations);
     siProblems:
       SelectBottomPage(LayoutPageProblems);
     siBranch:
