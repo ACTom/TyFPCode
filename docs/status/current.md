@@ -159,6 +159,15 @@ its issues #208 to #219 and verified them without a window. Three were met in an
 - R20 (icons in trees and lists ignore the theme): only icon-font glyphs are tinted, and `GlyphColor`'s new
   default, `TyGlyphColorDefault`, follows the ink of whichever control draws the icon.
 
+TyControls declined some parts outright, and TyFPCode accepts them as they stand: the tab strip does not
+sort pinned tabs (the host moves them); `TTyAlert`'s actions are drawn, take no keyboard focus and never
+wrap the message; `OnDrawPanel` keeps its signature; on Windows the status bar's bottom pixels and size grip
+report no click; `TTyToolWindowBar.TabStop` stays `False` by default, the panel's tab row takes only the
+mouse, and command items are not saved in the layout; `TTyAccordion` clips rather than scrolls when its
+sections do not fit; colour images are never tinted; `ItemEnabled` changes only the look; a toast stays
+where it was when its host is minimised. One behaviour TyControls left as it was may need a request: a
+popover stays open when another application is clicked (the plan's Review Focus 6).
+
 The shell still carries these workarounds, each removed by the task named:
 - R19, R18: every frame implements `ITyThemedBackground` and answers its host's background (A2, `TTyFrame`).
 - R20: the tree, list and rich-list surfaces make a `TTyThemedLucideImageList` (`tyfpcode.ui.theme`) (A3).

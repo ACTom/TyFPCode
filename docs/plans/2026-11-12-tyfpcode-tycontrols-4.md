@@ -96,6 +96,13 @@ All of them go to `docs/status/current.md` in the format `CLAUDE.md` gives.
    by Tab and the arrow keys.
 5. **Saved layouts from before** (tool windows naming `OutlineWin`, no section layout) load without error and
    without losing the other windows' places.
+6. **Clicking another application while a popover shows.** TyControls reports that the LCL sends no
+   deactivation then, so `CloseOnClickOutside` leaves the popover open; VS Code closes its quick pick when
+   the window loses focus. The window check looks at it, and if the popover stays, it is filed as R21 before
+   any workaround.
+7. **Many tabs.** `OnGetTabState` is called on every measure, paint and hit test, quadratic in the tab count
+   (about 900 calls for 30 tabs, by TyControls' count). With 30 Code tabs open, hovering across the strip
+   must not lag; A7 measures it.
 
 ---
 
@@ -213,13 +220,18 @@ tree surface, `src/ui/tyfpcode.ui.tasksframe.pas`, their tests
 - [ ] R4 (ruling 2): the document strip's `OnGetTabState` sets `Modified`, `Hint` (the full path) and, while
   the tab's Document has a pending external change, `TextColor` to the theme's warning ink.
   `TTyEditorTabs.Caption` no longer adds `UnsavedMark`. Add `AModifiedTabShowsTheDotNotAMark` and
-  `AMiddleClickOnAModifiedTabAsksFirst`.
+  `AMiddleClickOnAModifiedTabAsksFirst`. The handler runs on every measure, paint and hit test, so it reads
+  only state the form already holds, with no lookup slower than an index, and changes nothing. Measure
+  100 repaints of the strip with 30 Code tabs open, with and without the handler, and record both in the
+  acceptance record; if the handler adds more than 16 ms to one repaint, file the numbers as a request.
 - [ ] R15 (ruling 1): `MergeButton`, `ReloadButton` and `KeepButton` become `ChangeAlert.Actions` with the
   same captions, visibility rules and handlers, through `OnAction`. Register `workbench.reloadfromdisk`,
   `workbench.keepmine` and `workbench.mergefromdisk` in the Command Center, available only while the active
   Code tab's bar offers that action. The existing change-bar tests drive `OnAction`; add
   `EveryChangeBarActionIsACommand`.
-- [ ] R8: every toast's `HostForm` is the main form and `OnGetHostArea` keeps it above the status bar. Add
+- [ ] R8: every toast's `HostForm` is the main form, set when the card is made (cards are made at runtime,
+  so there is no `FormCreate` assignment to make), and `OnGetHostArea` keeps it above the status bar; the
+  library already keeps it clear of the `TTyForm` title bar. Add
   `AToastStaysInsideTheWindow`: the card's screen rectangle lies inside the form's client area and above
   the status bar.
 - Commit one each.
@@ -227,7 +239,7 @@ tree surface, `src/ui/tyfpcode.ui.tasksframe.pas`, their tests
 ### Task A8: Acceptance of part A
 
 - [ ] Advance the patch version; run the gate; write `docs/acceptance/tycontrols-4a.md` (what changed, the
-  tests that went and why, the window-check list from Review Focus 1–4); hand over for the customer's
+  tests that went and why, the window-check list from Review Focus 1–4, 6 and 7); hand over for the customer's
   window check. Merge with `--no-ff` only on their sign-off.
 
 ---
@@ -243,7 +255,8 @@ the outline and explorer tests
 - [ ] The Explorer tool window holds a `TTyAccordion` with two `TTyExPanel` sections, `Folders` (the files
   frame; its refresh button moves into the section's `TTyExPanelActions`) and `Outline` (the outline frame),
   both `StyleClass = 'embedded'`. `OutlineWin` goes (ruling 6). Revealing the Outline reveals Explorer and
-  expands its section.
+  expands its section. The sections' weights are their `ExpandedHeight`, their order is creation order, and
+  a window too short for both minimum heights clips rather than scrolls.
 - [ ] The accordion's `SaveLayoutToString` is saved with the tool-window layout and restored after it.
 - [ ] Tests: `ExplorerHoldsFoldersAndOutlineAsSections`, `TheSectionLayoutSurvivesARestart`,
   `ALayoutThatNamesTheOldOutlineWindowStillLoads`, and the existing outline navigation tests pass through
@@ -254,7 +267,11 @@ the outline and explorer tests
 **Files:** `ide/tyfpcode.mainform.pas` (the left bar), its tests
 
 - [ ] The left bar gets one command item with the Lucide `settings` glyph and a drop-down menu holding
-  `Command Center` and `Settings`; `TabStop` is on so the strip takes Tab, the arrow keys, Enter and Space.
+  `Command Center` and `Settings`. `OnCommandClick(Sender; ACommand; var AHandled)` shows the menu only when
+  `AHandled` stays `False`, so the item needs no handler. `TabStop` defaults to `False`; set it so the strip
+  takes Tab, the arrow keys, Enter and Space. Command items are not saved in the layout, so the form adds
+  the item on every start. The panel's tab row still takes only the mouse; its windows are reached from the
+  menus and the Command Center.
 - [ ] Tests: `TheGearOpensSettingsAndTheCommandCenter`, `TheActivityBarTakesTheKeyboard`.
 
 ### Task B3: Acceptance of part B
