@@ -51,7 +51,7 @@
         <Item2 ID="TyFPCodePackageDebugInfo" Targets="-#project,*" Modes="Debug" Value="-gw3 -gl"/>
         <Item3 ID="TyFPCodeOwnPackageChecks" Targets="tyfpcode_*" Modes="Debug" Value="-Cr -Co -Ct"/>
         <Item4 ID="TyFPCodePackageSmartLink" Targets="-#project,*" Modes="Release" Value="-CX"/>
-        <Item5 ID="TyFPCodePackageOptimize" Targets="-#project,-tycontrols,*" Modes="Release" Value="-O2"/>
+        <Item5 ID="TyFPCodePackageOptimize" Targets="-#project,*" Modes="Release" Value="-O2"/>
       </SharedMatrixOptions>
     </BuildModes>
     <PublishOptions>
