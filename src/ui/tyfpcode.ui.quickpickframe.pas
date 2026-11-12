@@ -25,8 +25,6 @@ type
     procedure HandleQueryKeyDown(Sender: TObject; var Key: Word;
       Shift: TShiftState);
     procedure HandleRowActivate(ARow: TTyListRowId);
-    procedure HandleResultsMouseUp(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -84,7 +82,6 @@ begin
   FView := TTyQuickPickView.Create(FSurfaceRef);
   QueryEdit.OnChange := @HandleQueryChange;
   QueryEdit.OnKeyDown := @HandleQueryKeyDown;
-  ResultsList.OnMouseUp := @HandleResultsMouseUp;
 end;
 
 destructor TTyQuickPickFrame.Destroy;
@@ -156,13 +153,6 @@ begin
           FOnInvokeRequest(Self);
       end;
   end;
-end;
-
-procedure TTyQuickPickFrame.HandleResultsMouseUp(Sender: TObject;
-  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  if QueryEdit.CanSetFocus then
-    QueryEdit.SetFocus;
 end;
 
 procedure TTyQuickPickFrame.HandleRowActivate(ARow: TTyListRowId);

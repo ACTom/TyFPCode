@@ -4660,9 +4660,6 @@ procedure TMainForm.RunPendingCompletion;
 begin
   FCompletionActivated := False;
   FCompletionDismiss := False;
-  if ((ActiveControl = nil) or (ActiveControl = FCompletionList)) and
-    FCodeEditor.CanSetFocus then
-    FCodeEditor.SetFocus;
   CommitCompletion;
 end;
 
@@ -12071,10 +12068,7 @@ begin
   else if FCompletionDismiss then
   begin
     FCompletionDismiss := False;
-    if FCompletionList.Focused then
-      FCodeEditor.SetFocus
-    else
-      HideCompletion;
+    HideCompletion;
   end
   else if FController.CompletionPending then
     ShowCompletion(FController.TakeCompletion);
