@@ -463,7 +463,8 @@ type
       out AText: UnicodeString): Boolean;
     function RenameLineOf(const APath: string; AOffset: Integer): Integer;
     procedure HandleStatusPanelClick(Sender: TObject; APanel: TTyStatusPanel);
-    procedure HandleStatusIndicatorClick(Sender: TObject);
+    procedure HandleStatusIndicatorMouseUp(Sender: TObject;
+      Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure ClickStatusItem(AItem: TTyStatusItem);
     procedure PositionStatusIndicator;
     function PanelOfItem(AItem: TTyStatusItem): Integer;
@@ -1818,7 +1819,7 @@ begin
   FStatusIndicator.Active := False;
   FStatusIndicator.Visible := False;
   FStatusIndicator.SetBounds(0, 0, Scale96ToForm(14), Scale96ToForm(14));
-  FStatusIndicator.OnClick := @HandleStatusIndicatorClick;
+  FStatusIndicator.OnMouseUp := @HandleStatusIndicatorMouseUp;
 
 
   FOutputMemo := TTyMemo.Create(Self);
@@ -3973,9 +3974,12 @@ begin
     ClickStatusItem(Item);
 end;
 
-procedure TMainForm.HandleStatusIndicatorClick(Sender: TObject);
+procedure TMainForm.HandleStatusIndicatorMouseUp(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
-  ClickStatusItem(siOperations);
+  if (Button = mbLeft) and
+    FStatusIndicator.ClientRect.Contains(Point(X, Y)) then
+    ClickStatusItem(siOperations);
 end;
 
 procedure TMainForm.ClickStatusItem(AItem: TTyStatusItem);

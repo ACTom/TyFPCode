@@ -131,6 +131,7 @@ type
     procedure AClickOnTheIndicatorThatClosesTheListDoesNotReopenIt;
     procedure AClickOnTheSpinnerIsAClickOnItsItem;
     procedure TheCutOperationsTextLeavesTheSpinnerItsRoom;
+    procedure AQuickSecondPressOnTheSpinnerCountsLikeOneOnTheText;
     procedure F2OpensTheRenameBoxAtTheIdentifier;
     procedure EnterAppliesARenameThatNeedsNoReview;
     procedure AnAppliedRenameKeepsTheCaret;
@@ -1319,6 +1320,32 @@ begin
   AssertFalse('nothing is open yet', FForm.QuickPickShowing);
   ClickAt(Bar, IndicatorX, Bar.Height div 2);
   AssertTrue('a click on the spinner is a click on the operations item',
+    FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
+end;
+
+procedure TMainFormOverlaysTests.AQuickSecondPressOnTheSpinnerCountsLikeOneOnTheText;
+var
+  Bar: TTyStatusBar;
+  Indicator: TTyActivityIndicator;
+  Panel, Y: Integer;
+begin
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Indicator := Child('StatusIndicator') as TTyActivityIndicator;
+  Y := Bar.Height div 2;
+  FForm.Operations.StartOperation('build', 'Build', 'demo');
+  FForm.Poll;
+  AssertTrue('the indicator shows', Indicator.Visible);
+  Panel := Bar.PanelAtPos(IndicatorX, Y);
+  AssertTrue('the spinner sits on the operations panel',
+    (Panel >= 0) and (Bar.Panels[Panel].Control = Indicator));
+  DoubleClickAt(Bar, Bar.PanelRect(Panel).Right - 4, Y);
+  AssertFalse('a quick second press on the text closes the list the first opened',
+    FForm.QuickPickShowing);
+  DoubleClickAt(Bar, IndicatorX, Y);
+  AssertFalse('and so does a quick second press on the spinner',
+    FForm.QuickPickShowing);
+  ClickAt(Bar, IndicatorX, Y);
+  AssertTrue('a single press on the spinner still opens it',
     FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
 end;
 
