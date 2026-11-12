@@ -138,11 +138,14 @@ All of them go to `docs/status/current.md` in the format `CLAUDE.md` gives.
 and their `.lfm`.
 
 - [ ] Each frame becomes `class(TTyFrame)`; its `ITyThemedBackground` declaration and `ThemedBgColor`
-  method go, and `tyControls.Frame` joins its `uses`. The `.lfm` files need no change unless the designer
-  writes one; open one frame in the IDE to confirm it loads as a frame, and note the result in the commit.
+  method go, and `tyControls.Frame` joins its `uses`. The `.lfm` files need no change. Whether the IDE
+  opens a `TTyFrame` descendant in the designer is part of the customer's window check, not this task.
 - [ ] `ControlsOnAFrameTakeTheHostsBackgroundAtTheirCorners` (`test_mainform_shell`) and the corner check
-  in `test_mainform_overlays` stay unchanged and pass. Mutation: make one frame `class(TFrame)` again with
-  no interface; expected red in the corner test, in the dark theme.
+  in `test_mainform_overlays` stay unchanged and pass. They no longer prove the frames: R18's root fix gives
+  a plain `TFrame` the right corners too. So add `EveryFrameIsATyFrame` to `test_mainform_shell`: each of
+  the 18 frame classes `InheritsFrom(TTyFrame)`, and every `TCustomFrame` the open main form owns is a
+  `TTyFrame`, so a 19th frame added later as a plain `TFrame` is caught once it is in the window.
+  Mutation: make one frame `class(TFrame)` again; expected red naming that frame.
 - Commit `refactor: make every frame a ttyframe`.
 
 ### Task A3: Icons take their row's ink from the library (R20)
