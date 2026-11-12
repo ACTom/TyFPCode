@@ -16,6 +16,7 @@ type
       AExpanded: Boolean): TTyTreeNodeId;
     procedure EndUpdate;
     function SelectedNode: TTyTreeNodeId;
+    procedure EmphasiseNode(ANode: TTyTreeNodeId);
   end;
 
 const

@@ -17,7 +17,6 @@ resourcestring
   ProjectSectionBuildModes = 'Build Modes';
   ProjectMissingSuffix = ' - missing';
   ProjectDefaultSuffix = ' - default';
-  ProjectActiveSuffix = ' (active)';
   ProjectNotLoaded = 'This target is not loaded.';
   ProjectHealthSection = 'Package Health';
   ProjectHealthRowFormat = '%s %s: %s -> %s';
@@ -169,13 +168,13 @@ var
   Text, Icon, Suffix: string;
 begin
   Text := ExtractFileName(AProject.Path);
-  if SamePath(AProject.Path, AFacts.ActivePath) then
-    Text := Text + ProjectActiveSuffix;
   if SamePath(AProject.Path, AFacts.StartupPath) then
     Icon := 'play'
   else
     Icon := 'app-window';
   Node := Add(AParent, Text, Icon, True, pnkProject, AProject.Path);
+  if SamePath(AProject.Path, AFacts.ActivePath) then
+    FSurface.EmphasiseNode(Node);
   if AProject.BuildModeCount > 0 then
   begin
     Section := Add(Node, ProjectSectionBuildModes, 'sliders-horizontal',

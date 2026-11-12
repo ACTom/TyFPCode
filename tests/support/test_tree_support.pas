@@ -11,6 +11,7 @@ type
   TRecordingTreeSurface = class(TInterfacedObject, ITyTreeSurface)
   private
     FCount: Integer;
+    FEmphasised: array of Boolean;
     FExpanded: array of Boolean;
     FIcons: array of string;
     FParents: array of TTyTreeNodeId;
@@ -27,6 +28,8 @@ type
       AExpanded: Boolean): TTyTreeNodeId;
     procedure EndUpdate;
     function SelectedNode: TTyTreeNodeId;
+    procedure EmphasiseNode(ANode: TTyTreeNodeId);
+    function EmphasisedOf(ANode: TTyTreeNodeId): Boolean;
     function ParentOf(ANode: TTyTreeNodeId): TTyTreeNodeId;
     function TextOf(ANode: TTyTreeNodeId): string;
     function IconOf(ANode: TTyTreeNodeId): string;
@@ -78,11 +81,13 @@ begin
     SetLength(FIcons, FCount + 16);
     SetLength(FParents, FCount + 16);
     SetLength(FExpanded, FCount + 16);
+    SetLength(FEmphasised, FCount + 16);
   end;
   FTexts[FCount] := AText;
   FIcons[FCount] := AIcon;
   FParents[FCount] := AParent;
   FExpanded[FCount] := AExpanded;
+  FEmphasised[FCount] := False;
   Result := FCount;
   Inc(FCount);
 end;
@@ -97,6 +102,18 @@ end;
 function TRecordingTreeSurface.SelectedNode: TTyTreeNodeId;
 begin
   Result := FSelected;
+end;
+
+procedure TRecordingTreeSurface.EmphasiseNode(ANode: TTyTreeNodeId);
+begin
+  CheckNode(ANode);
+  FEmphasised[ANode] := True;
+end;
+
+function TRecordingTreeSurface.EmphasisedOf(ANode: TTyTreeNodeId): Boolean;
+begin
+  CheckNode(ANode);
+  Result := FEmphasised[ANode];
 end;
 
 function TRecordingTreeSurface.ParentOf(ANode: TTyTreeNodeId): TTyTreeNodeId;
