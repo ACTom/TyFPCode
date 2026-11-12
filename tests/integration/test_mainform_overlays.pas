@@ -912,17 +912,24 @@ procedure TMainFormOverlaysTests.AClickOnARowKeepsTypingInTheQuery;
 var
   List: TTyListView;
   Popup: TCustomForm;
+  Row: Integer;
   RowY: Integer;
 begin
   FForm.OpenCommandCenter;
   Popup := QuickPickWindow;
   List := Child('ResultsList') as TTyListView;
+  Row := 1;
+  while (Row < List.Items.Count) and
+    (lisDisabled in List.Items[Row].States) do
+    Inc(Row);
+  AssertTrue('a command after the first is available', Row < List.Items.Count);
   RowY := 0;
-  while (RowY < List.ClientHeight) and (List.GetItemAt(40, RowY) <> 2) do
+  while (RowY < List.ClientHeight) and (List.GetItemAt(40, RowY) <> Row) do
     Inc(RowY);
-  AssertTrue('the third row is on screen', RowY < List.ClientHeight);
+  AssertTrue('its row is on screen', RowY < List.ClientHeight);
   ClickAt(List, 40, RowY);
-  AssertEquals('the click selects the row', 2, FForm.QuickPickSelectedForTest);
+  AssertEquals('the click selects the row', Row,
+    FForm.QuickPickSelectedForTest);
   AssertTrue('focus goes back to the query', QueryHoldsTheFocus);
   TypeInto(Popup.ActiveControl, 'b');
   AssertEquals('a typed character lands in the query', 'b', QueryEdit.Text);
