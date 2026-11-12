@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, Controls, Forms, Graphics, Menus, ExtCtrls, LCLType,
   fpcunit, testregistry, ATSynEdit, tyControls.Types, tyControls.Base,
-  tyControls.Form, tyControls.Button,
+  tyControls.Form, tyControls.Frame, tyControls.Button,
   tyControls.GlyphButtons, tyControls.ToolWindows,
   tyControls.ToolWindows.Manager, tyControls.Memo, tyControls.StatusBar,
   tyControls.ComboBox, tyControls.TreeView, tyControls.ListView,
@@ -15,7 +15,25 @@ uses
   tyfpcode.core.treesurface, tyfpcode.ui.treesurface,
   tyfpcode.core.settings, tyfpcode.app.controller, tyfpcode.app.quickpick,
   tyfpcode.mainform, tyfpcode.ui.theme, test_support,
-  test_mainform_support;
+  test_mainform_support,
+  tyfpcode.ui.apiexplorerframe,
+  tyfpcode.ui.changebarframe,
+  tyfpcode.ui.deployflow,
+  tyfpcode.ui.explorerframe,
+  tyfpcode.ui.exportflow,
+  tyfpcode.ui.mergeframe,
+  tyfpcode.ui.newitemflow,
+  tyfpcode.ui.notificationsframe,
+  tyfpcode.ui.outlineframe,
+  tyfpcode.ui.problemsframe,
+  tyfpcode.ui.projectsframe,
+  tyfpcode.ui.quickpickframe,
+  tyfpcode.ui.refactorpreviewframe,
+  tyfpcode.ui.renameframe,
+  tyfpcode.ui.searchframe,
+  tyfpcode.ui.sourcecontrolframe,
+  tyfpcode.ui.tasksframe,
+  tyfpcode.ui.welcomeframe;
 
 type
   TMainFormShellTests = class(TTestCase)
@@ -35,6 +53,7 @@ type
       AFound: TStrings);
     procedure CollectControlsOnFrames(AParent: TWinControl; AFound: TFPList);
     procedure CollectIconLists(AParent: TWinControl; AControls, ALists: TFPList);
+    procedure CheckFramesBelow(AOwner: TComponent);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -60,6 +79,7 @@ type
     procedure CtrlShiftPOpensTheCommandCenter;
     procedure AFullStatusBarFitsTheWindow;
     procedure ControlsOnAFrameTakeTheHostsBackgroundAtTheirCorners;
+    procedure EveryFrameIsATyFrame;
     procedure IconsInTreesAndListsTakeTheirControlsInk;
     procedure ATreeMadeAfterTheThemeTakesItsInkAtOnce;
   end;
@@ -680,6 +700,43 @@ begin
       Tree.Free;
     end;
   end;
+end;
+
+procedure TMainFormShellTests.CheckFramesBelow(AOwner: TComponent);
+var
+  Index: Integer;
+begin
+  for Index := 0 to AOwner.ComponentCount - 1 do
+  begin
+    if AOwner.Components[Index] is TCustomFrame then
+      AssertTrue(AOwner.Components[Index].ClassName +
+        ' on the main form is a TTyFrame',
+        AOwner.Components[Index] is TTyFrame);
+    CheckFramesBelow(AOwner.Components[Index]);
+  end;
+end;
+
+procedure TMainFormShellTests.EveryFrameIsATyFrame;
+begin
+  AssertTrue('TTyApiExplorerFrame is a TTyFrame', TTyApiExplorerFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyChangeBarFrame is a TTyFrame', TTyChangeBarFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyDeployFlowFrame is a TTyFrame', TTyDeployFlowFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyExplorerFrame is a TTyFrame', TTyExplorerFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyExportFlowFrame is a TTyFrame', TTyExportFlowFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyMergeFrame is a TTyFrame', TTyMergeFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyNewItemFlowFrame is a TTyFrame', TTyNewItemFlowFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyNotificationsFrame is a TTyFrame', TTyNotificationsFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyOutlineFrame is a TTyFrame', TTyOutlineFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyProblemsFrame is a TTyFrame', TTyProblemsFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyProjectsFrame is a TTyFrame', TTyProjectsFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyQuickPickFrame is a TTyFrame', TTyQuickPickFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyRefactorPreviewFrame is a TTyFrame', TTyRefactorPreviewFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyRenameFrame is a TTyFrame', TTyRenameFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTySearchFrame is a TTyFrame', TTySearchFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTySourceControlFrame is a TTyFrame', TTySourceControlFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyTasksFrame is a TTyFrame', TTyTasksFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyWelcomeFrame is a TTyFrame', TTyWelcomeFrame.InheritsFrom(TTyFrame));
+  CheckFramesBelow(FForm);
 end;
 
 initialization

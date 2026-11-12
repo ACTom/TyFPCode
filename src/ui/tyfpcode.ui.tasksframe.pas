@@ -6,12 +6,11 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Menus, tyControls.ListView,
-  tyControls.TreeView, tyControls.Splitter, tyControls.Empty,
-  tyControls.Menu, tyControls.DropButtons, tyControls.Panel,
-  tyControls.GlyphButtons, tyControls.Icons.Lucide, tyfpcode.core.listsurface,
-  tyfpcode.core.treesurface, tyfpcode.ui.listsurface,
-  tyfpcode.ui.treesurface, tyfpcode.ui.tasksview,
-  tyControls.Types, tyControls.Base;
+  tyControls.TreeView, tyControls.Splitter, tyControls.Empty, tyControls.Menu,
+  tyControls.DropButtons, tyControls.Panel, tyControls.GlyphButtons,
+  tyControls.Icons.Lucide, tyfpcode.core.listsurface,
+  tyfpcode.core.treesurface, tyfpcode.ui.listsurface, tyfpcode.ui.treesurface,
+  tyfpcode.ui.tasksview, tyControls.Frame;
 
 resourcestring
   TasksEmptyDescription =
@@ -21,7 +20,7 @@ resourcestring
 type
   TTyTaskToolEvent = procedure(const AName: string) of object;
 
-  TTyTasksFrame = class(TFrame, ITyThemedBackground)
+  TTyTasksFrame = class(TTyFrame)
     ActionsBar: TTyPanel;
     RunButton: TTySpeedButton;
     StopButton: TTySpeedButton;
@@ -62,7 +61,6 @@ type
       ASelected: Boolean);
     procedure HandleToolClick(Sender: TObject);
   public
-    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function SelectedTaskName: string;
@@ -213,11 +211,6 @@ begin
     TasksEmpty.Description := AReason
   else
     TasksEmpty.Description := TasksEmptyDescription;
-end;
-
-function TTyTasksFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
-begin
-  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

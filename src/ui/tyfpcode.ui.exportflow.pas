@@ -7,10 +7,8 @@ interface
 uses
   Classes, SysUtils, Forms, Controls, tyControls.Steps, tyControls.Panel,
   tyControls.Button, tyControls.TyLabel, tyControls.TreeView,
-  tyfpcode.app.controller, tyfpcode.core.treesurface,
-  tyfpcode.create.plan, tyfpcode.ui.treesurface,
-  tyfpcode.ui.creationplanview,
-  tyControls.Types, tyControls.Base;
+  tyfpcode.app.controller, tyfpcode.core.treesurface, tyfpcode.create.plan,
+  tyfpcode.ui.treesurface, tyfpcode.ui.creationplanview, tyControls.Frame;
 
 const
   ExportFlowTabId = 'export-lazarus';
@@ -26,7 +24,7 @@ resourcestring
   ExportFlowReadyFormat = '%d file(s) will be written to %s.';
 
 type
-  TTyExportFlowFrame = class(TFrame, ITyThemedBackground)
+  TTyExportFlowFrame = class(TTyFrame)
     FlowSteps: TTySteps;
     FooterPanel: TTyPanel;
     NextButton: TTyButton;
@@ -49,7 +47,6 @@ type
     procedure Preview;
     procedure ShowStep(AStep: Integer);
   public
-    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure Bind(AController: TAppController);
@@ -185,11 +182,6 @@ begin
     MessageLabel.Caption := '';
     ShowStep(ExportFlowStepReview);
   end;
-end;
-
-function TTyExportFlowFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
-begin
-  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.
