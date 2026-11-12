@@ -1332,6 +1332,11 @@ begin
     ClickAt(Bar, PanelX(LaunchText), Y);
     AssertTrue('a press on another item opens that item''s list',
       FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplLaunch));
+    PointAt(FForm.CommandCenterButton, FForm.CommandCenterButton.Width div 2,
+      FForm.CommandCenterButton.Height div 2);
+    TakeActivationAway;
+    AssertFalse('losing activation to a click off the bar closes it',
+      FForm.QuickPickShowing);
   finally
     RestoreCursor;
   end;
@@ -2044,6 +2049,11 @@ begin
       FForm.NotificationsShowing);
     ClickAt(Bar, X, Y);
     AssertTrue('the next click opens it', FForm.NotificationsShowing);
+    PointAt(FForm.CommandCenterButton, FForm.CommandCenterButton.Width div 2,
+      FForm.CommandCenterButton.Height div 2);
+    NotificationsWindow.Perform(CM_DEACTIVATE, 0, 0);
+    AssertFalse('losing activation to a click off the bar closes it',
+      FForm.NotificationsShowing);
   finally
     RestoreCursor;
   end;
