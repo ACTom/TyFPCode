@@ -3,11 +3,11 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R23。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R24。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
-#208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 和 R22 是同一天接入这个版本时发现的。
+#208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 到 R23 是同一天接入这个版本时发现的。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -54,6 +54,21 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
   - 实际：弹出框关闭，`HideReason = phrClickOutside`；卡片显示的那一刻，`Screen.ActiveCustomForm` 是 `TTyNotificationWindow`。
     TyFPCode 的测试 `AToastWhileTheQuickPickShowsLeavesItOpen` 在断开的远程会话里观察到；机制见上面两处源码，与会话无关。
 - 在此之前：TyFPCode 在弹出框显示期间先把卡片攒着，弹出框关闭后再显示（`FHeldToasts`）。
+- 状态：`requested`。
+
+## R23：标签条每次重绘按标签数的平方重排布局，30 个标签时重绘一次约半秒
+
+- 设计："Editor area"，一个 `TTyTabSet` 上开着所有 Document 的标签。本项目的目标之一是检验 TyControls 的性能。
+- `57f78e35` 版的 `TTyCustomTabStrip.HeaderRectShifted`（`source/tyControls.TabStrip.pas` 第 1599 行，`34903c0b` 版相同）每次调用
+  都先 `RebuildLayout`；绘制循环为每个标签调用它一次，`RebuildLayout` 又为每个标题新建 `TBitmap` 和字体去量宽度。于是一次重绘
+  要重排 n 次布局、量 n² 次文字；4.0 的 `OnGetTabState` 也跟着被调用约 n² 次（30 个标签时 960 次）。4.0 的报告第 7 节提到过这一点。
+  - 步骤：一个 967×35 的 `TTyTabSet`，30 个标签，标题是普通文件名；计时 100 次 `Repaint`（`Invalidate` 加同步绘制）。
+  - 测量：Debug 构建（`-O1` 加运行时检查），96 PPI，本机，远程会话断开时。100 次 `Repaint` 用 60.4 秒，不挂 `OnGetTabState` 时
+    64.3 秒；100 次 `RenderTo` 到位图用 64.5 秒和 59.1 秒。也就是每次重绘约半秒，`OnGetTabState` 的处理器本身不占可测的时间。
+    Release 构建没有测。
+  - 期望：标题、字体、宽度和 DPI 都没变时，一次重绘只排一次布局，复用上一次的结果；30 个标签的重绘在一帧（16 毫秒）以内。
+  - 实际：如上。悬停会触发重绘，所以鼠标划过标签条时应当会卡；这一点留给窗口检查确认。
+- 在此之前：没有变通办法，TyFPCode 没法替标签条缓存布局。
 - 状态：`requested`。
 
 ## 不请求的内容（留在 TyFPCode，列在这里以免重复提出）
