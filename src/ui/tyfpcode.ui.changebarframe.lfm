@@ -17,12 +17,15 @@ object TyChangeBarFrame: TTyChangeBarFrame
     Actions = <
       item
         Caption = 'Merge'
+        Tag = 1
       end
       item
         Caption = 'Reload'
+        Tag = 2
       end
       item
         Caption = 'Keep Mine'
+        Tag = 3
       end>
   end
 end

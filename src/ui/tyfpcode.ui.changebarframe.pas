@@ -8,6 +8,11 @@ uses
   Classes, SysUtils, Forms, tyControls.Alert,
   tyfpcode.app.externalchange, tyControls.Frame;
 
+const
+  ChangeBarMergeTag = 1;
+  ChangeBarReloadTag = 2;
+  ChangeBarKeepTag = 3;
+
 type
   TTyChangeBarFrame = class(TTyFrame)
     ChangeAlert: TTyAlert;
@@ -16,15 +21,18 @@ type
     FOnMergeRequest: TNotifyEvent;
     FOnReloadRequest: TNotifyEvent;
     FPlainReloadCaption: string;
-    function GetBarAction(AIndex: Integer): TTyAlertAction;
+    function GetBarAction(ATag: Integer): TTyAlertAction;
     procedure HandleAlertAction(Sender: TObject; AAction: TTyAlertAction);
   public
     constructor Create(AOwner: TComponent); override;
     procedure ShowChange(const AChange: TTyExternalChange;
       ADocumentModified: Boolean);
-    property MergeAction: TTyAlertAction index 0 read GetBarAction;
-    property ReloadAction: TTyAlertAction index 1 read GetBarAction;
-    property KeepAction: TTyAlertAction index 2 read GetBarAction;
+    property MergeAction: TTyAlertAction index ChangeBarMergeTag
+      read GetBarAction;
+    property ReloadAction: TTyAlertAction index ChangeBarReloadTag
+      read GetBarAction;
+    property KeepAction: TTyAlertAction index ChangeBarKeepTag
+      read GetBarAction;
     property OnKeepRequest: TNotifyEvent read FOnKeepRequest
       write FOnKeepRequest;
     property OnMergeRequest: TNotifyEvent read FOnMergeRequest
@@ -53,9 +61,15 @@ begin
   ChangeAlert.OnAction := @HandleAlertAction;
 end;
 
-function TTyChangeBarFrame.GetBarAction(AIndex: Integer): TTyAlertAction;
+function TTyChangeBarFrame.GetBarAction(ATag: Integer): TTyAlertAction;
+var
+  Index: Integer;
 begin
-  Result := ChangeAlert.Actions[AIndex];
+  for Index := 0 to ChangeAlert.Actions.Count - 1 do
+    if ChangeAlert.Actions[Index].Tag = ATag then
+      Exit(ChangeAlert.Actions[Index]);
+  raise EListError.CreateFmt('The change bar has no action tagged %d',
+    [ATag]);
 end;
 
 procedure TTyChangeBarFrame.ShowChange(const AChange: TTyExternalChange;
