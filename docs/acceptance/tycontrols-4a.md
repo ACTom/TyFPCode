@@ -1,10 +1,11 @@
 # TyControls 4.0, part A (the pin and the workarounds) — acceptance record
 
-**Version:** pending the patch advance. **Branch:** `feature/0.9-tycontrols-4`.
+**Version:** `0.9.400.0`. **Branch:** `feature/0.9-tycontrols-4`.
 **Plan:** [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md), part A.
 **Design:** [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md),
 "Activity bar and side bars", "Editor area", "Status bar", "Overlays", "Look" and "Constraints".
-**Gate:** pending. It needs an interactive desktop (see "Found while doing it").
+**Gate:** `tools/gate.ps1` passed at git `826255b`, 0.9.400.0, 3427 tests, 0 errors, 0 failures, on its
+first run, on an interactive desktop.
 **Window check:** pending.
 
 ## What part A promised, and what it delivered
@@ -15,7 +16,7 @@
 | A2. Frames are `TTyFrame` (R19) | All 18 frames descend from `TTyFrame`; their `ITyThemedBackground` copies are gone. `EveryFrameIsATyFrame` pins it, by class and for every frame the open window owns. |
 | A3. Icons take their row's ink (R20) | `TTyThemedLucideImageList` is gone; the surfaces use a plain `TTyLucideImageList` with `GlyphColor` at `TyGlyphColorDefault`. `ADarkTreeDrawsItsIconInItsTextColour` checks the drawn pixels. |
 | A4. The status bar (R10, R14) | Clicks arrive through `OnPanelClick`, positions come from `PanelRect`, the operations spinner is its panel's `Control`, and the bell draws with `PanelTextStyle` and `DrawPanelText`. The copied padding and the `CurrentStyle` subclass are gone. |
-| A5. Popovers know their opener (R11, R12) | Each popover's `Target` is whatever opened it; the six press flags and the title box's mouse handlers are gone. The focus hand-back after a list click is gone. R16 could not go: see R22. A fix round from its review is pending (below). |
+| A5. Popovers know their opener (R11, R12) | Each popover's `Target` is whatever opened it; the six press flags and the title box's mouse handlers are gone. The focus hand-back after a list click is gone. A list a status item opens takes the status bar as its `Target` whichever path opened it, so its item closes it. R16 could not go: see R22. |
 | A6. Rows say what they are (R9, R13, R17) | A done notification is dimmed with `ItemEnabled` and keeps its icon; the active project is bold instead of ending in ` (active)`; a right press selects the task under it. |
 | A7. Tabs, the change bar and toasts (R4, R15, R8) | The document strip shows unsaved, preview, the full path and changed-on-disk through `OnGetTabState`, read from a cache rebuilt where the captions are; middle click closes through the save prompt. The change bar's choices are `TTyAlert` actions bound by `Tag`, and `Reload from Disk`, `Keep Mine` and `Merge Changes from Disk` are Command Center commands, the first retitled `Discard and Reload from Disk` while there are edits. Toasts stay inside the window, above the status bar. |
 | A8. Acceptance | This record. |
@@ -55,15 +56,18 @@ Each was replaced by a test of the library's behaviour in the window:
   commit the pin first.
 - The popover tests move the real cursor, because TyControls judges a press on `Target` by the pointer's
   position. The remote desktop session disconnected during the work and the cursor then reads 0,0, so the
-  suite and the gate need an interactive desktop. `CLAUDE.md` records it.
+  suite and the gate need an interactive desktop; so does every double-click test, because LCL's Win32
+  widgetset reads `GetCursorPos` to recognise a double click. `CLAUDE.md` records it.
 
 ## Review
 
 Each task was reviewed for spec compliance and quality by a fresh reviewer. A2, A3, A4 and A6 were
 approved as they came; A7 was approved and a fix round still made six changes it suggested. A5's review
-asked for two fixes, pending:
-1. A status list opened by a command reopens when its own status item is clicked.
-2. The click-away assertions for the notifications list and the lists opened from the status bar were lost.
+asked for two fixes, both made and re-reviewed:
+1. A status list opened by a command reopened when its own status item was clicked: such a list now takes
+   the status bar as its `Target` (`AStatusPressClosesTheListItsCommandOpened`, red before).
+2. The click-away assertions for the notifications list and the lists opened from the status bar had been
+   lost: restored, and proven by pointing the `Target` at the status bar's parent.
 
 The whole branch was reviewed on the most capable model at `434eab0`: ready to merge with fixes. Its one
 Important finding was the licence manifest; it and four minor ones are fixed (`e392421` to `70d6d1f`).
