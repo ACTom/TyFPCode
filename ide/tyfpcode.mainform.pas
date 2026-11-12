@@ -472,13 +472,10 @@ type
     function RenameLineOf(const APath: string; AOffset: Integer): Integer;
     procedure HandleStatusBarMouseDown(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
-    procedure HandleStatusBarMouseUp(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
-    procedure HandleStatusIndicatorMouseUp(Sender: TObject;
-      Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+    procedure HandleStatusPanelClick(Sender: TObject; APanel: TTyStatusPanel);
+    procedure HandleStatusIndicatorClick(Sender: TObject);
     procedure ClickStatusItem(AItem: TTyStatusItem);
     procedure PositionStatusIndicator;
-    function StatusPanelRect(AIndex: Integer): TRect;
     function PanelOfItem(AItem: TTyStatusItem): Integer;
     function ItemOfPanel(APanel: Integer; out AItem: TTyStatusItem): Boolean;
     procedure HandleStatusBarDrawPanel(AStatusBar: TTyCustomStatusBar;
@@ -1048,7 +1045,6 @@ const
 
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
-  StatusOperationsIndent = '     ';
   CommandTitleRunProfile = 'Run Active Profile';
   CommandTitleBuildContext = 'Change Build Context...';
   CommandTitleLaunch = 'Change Startup Project or Profile...';
@@ -1108,25 +1104,6 @@ begin
     Delete(Result, 1, Length(PresentationStatusSeparator));
   Result := StringReplace(Result, PresentationStatusSeparator, ', ',
     [rfReplaceAll]);
-end;
-
-type
-  TTyStatusBarInk = class(TTyStatusBar)
-  public
-    procedure ReadInk(out AColor: TTyColor; out AFontName: string;
-      out AWeight, ASize: Integer);
-  end;
-
-procedure TTyStatusBarInk.ReadInk(out AColor: TTyColor; out AFontName: string;
-  out AWeight, ASize: Integer);
-var
-  Style: TTyStyleSet;
-begin
-  Style := CurrentStyle;
-  AColor := Style.TextColor;
-  AFontName := Style.FontName;
-  AWeight := Style.FontWeight;
-  ASize := ResolveFontSize(Style);
 end;
 
 function DesignerWorkbenchMissingClass(const ALfmText: string;
@@ -1864,7 +1841,7 @@ begin
   FStatusBar.SizeGrip := False;
   FStatusBar.Height := Scale96ToForm(22);
   FStatusBar.OnMouseDown := @HandleStatusBarMouseDown;
-  FStatusBar.OnMouseUp := @HandleStatusBarMouseUp;
+  FStatusBar.OnPanelClick := @HandleStatusPanelClick;
   FStatusBar.OnDrawPanel := @HandleStatusBarDrawPanel;
   FStatusIndicator := TTyActivityIndicator.Create(Self);
   FStatusIndicator.Name := 'StatusIndicator';
@@ -1874,7 +1851,7 @@ begin
   FStatusIndicator.Visible := False;
   FStatusIndicator.SetBounds(0, 0, Scale96ToForm(14), Scale96ToForm(14));
   FStatusIndicator.OnMouseDown := @HandleStatusBarMouseDown;
-  FStatusIndicator.OnMouseUp := @HandleStatusIndicatorMouseUp;
+  FStatusIndicator.OnClick := @HandleStatusIndicatorClick;
 
 
   FOutputMemo := TTyMemo.Create(Self);
@@ -3573,7 +3550,7 @@ begin
   if PanelOfItem(siNotifications) < 0 then
     RefreshStatusItems;
   RenderNotifications;
-  Cell := StatusPanelRect(PanelOfItem(siNotifications));
+  Cell := FStatusBar.PanelRect(PanelOfItem(siNotifications));
   Origin := FStatusBar.ClientToScreen(Point(0, 0));
   FNotificationsPopover.ShowAt(Rect(Origin.X + Cell.Left, Origin.Y,
     Origin.X + Cell.Right, Origin.Y + FStatusBar.Height));
@@ -3883,6 +3860,7 @@ const
     siLineEnding, siLanguage, siVersion, siNotifications);
   StatusBellIconWidth = 30;
   StatusItemPadding = 18;
+  StatusIndicatorRoom = 22;
   StatusItemCharWidth = 7;
   StatusItemMaxWidth = 280;
   StatusItemMinWidth = 48;
@@ -3899,8 +3877,6 @@ var
     Value := StatusItemText(AItem);
     if (Value = '') and (AItem <> siNotifications) then
       Exit;
-    if (AItem = siOperations) and (FOperations.ActiveCount > 0) then
-      Value := StatusOperationsIndent + Value;
     SetLength(Items, Length(Items) + 1);
     Items[High(Items)] := AItem;
     Texts.Add(Value);
@@ -3915,6 +3891,8 @@ var
   begin
     if AItem = siNotifications then
       Result := UTF8Length(AText) * StatusItemCharWidth + StatusBellIconWidth
+    else if (AItem = siOperations) and (FOperations.ActiveCount > 0) then
+      Result := NaturalWidth(AText) + StatusIndicatorRoom
     else
       Result := NaturalWidth(AText);
   end;
@@ -4038,8 +4016,8 @@ begin
   FNotificationsClosedItself := False;
 end;
 
-procedure TMainForm.HandleStatusBarMouseUp(Sender: TObject;
-  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+procedure TMainForm.HandleStatusPanelClick(Sender: TObject;
+  APanel: TTyStatusPanel);
 var
   Item: TTyStatusItem;
   Opens: TTyQuickPickList;
@@ -4049,9 +4027,7 @@ begin
   FStatusPressClosedIt := False;
   PressClosedBell := FStatusPressBellClosedIt;
   FStatusPressBellClosedIt := False;
-  if Button <> mbLeft then
-    Exit;
-  if not ItemOfPanel(FStatusBar.PanelAtPos(X, Y), Item) then
+  if not ItemOfPanel(APanel.Index, Item) then
     Exit;
   if PressClosedIt and StatusItemOpensList(Item, Opens) and
     (Opens = FStatusPressList) then
@@ -4061,15 +4037,12 @@ begin
   ClickStatusItem(Item);
 end;
 
-procedure TMainForm.HandleStatusIndicatorMouseUp(Sender: TObject;
-  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+procedure TMainForm.HandleStatusIndicatorClick(Sender: TObject);
 var
   PressClosedIt: Boolean;
 begin
   PressClosedIt := FStatusPressClosedIt;
   FStatusPressClosedIt := False;
-  if Button <> mbLeft then
-    Exit;
   if PressClosedIt and (FStatusPressList = qplOperations) then
     Exit;
   ClickStatusItem(siOperations);
@@ -4093,23 +4066,6 @@ begin
     siNotifications:
       ToggleNotifications;
   end;
-end;
-
-function TMainForm.StatusPanelRect(AIndex: Integer): TRect;
-var
-  Index, PPI: Integer;
-  Rects: TTyRectArray;
-  Widths: array of Integer;
-begin
-  PPI := FStatusBar.Font.PixelsPerInch;
-  SetLength(Widths, FStatusBar.Panels.Count);
-  for Index := 0 to High(Widths) do
-    Widths[Index] := MulDiv(FStatusBar.Panels[Index].Width, PPI, 96);
-  Rects := TyStatusPanelRects(Widths, FStatusBar.ClientWidth,
-    MulDiv(6, PPI, 96));
-  Result := Rect(0, 0, 0, 0);
-  if (AIndex >= 0) and (AIndex <= High(Rects)) then
-    Result := Rects[AIndex];
 end;
 
 function TMainForm.PanelOfItem(AItem: TTyStatusItem): Integer;
@@ -4154,15 +4110,14 @@ end;
 procedure TMainForm.HandleStatusBarDrawPanel(AStatusBar: TTyCustomStatusBar;
   APanel: TTyStatusPanel; APainter: TTyPainter; const ARect: TRect);
 var
-  FontName: string;
   Glyph: TBGRABitmap;
   IconRect: TRect;
   Ink: TTyColor;
-  Side, TextLeft, Weight, FontSize: Integer;
+  Side, TextLeft: Integer;
 begin
   if APanel.Index <> PanelOfItem(siNotifications) then
     Exit;
-  TTyStatusBarInk(FStatusBar).ReadInk(Ink, FontName, Weight, FontSize);
+  Ink := FStatusBar.PanelTextStyle.TextColor;
   Side := APainter.Scale(14);
   IconRect := Rect(ARect.Left + APainter.Scale(6),
     ARect.Top + ((ARect.Bottom - ARect.Top) - Side) div 2,
@@ -4176,15 +4131,13 @@ begin
   end;
   TextLeft := IconRect.Right + APainter.Scale(4);
   if APanel.Text <> '' then
-    APainter.DrawText(Rect(TextLeft, ARect.Top, ARect.Right, ARect.Bottom),
-      APanel.Text, FontName, FontSize, Weight, Ink, taLeftJustify, tlCenter,
-      False);
+    FStatusBar.DrawPanelText(APainter,
+      Rect(TextLeft, ARect.Top, ARect.Right, ARect.Bottom), APanel.Text);
 end;
 
 procedure TMainForm.PositionStatusIndicator;
 var
-  Index, Side: Integer;
-  Cell: TRect;
+  Index: Integer;
 begin
   if not Assigned(FStatusIndicator) then
     Exit;
@@ -4195,10 +4148,8 @@ begin
     FStatusIndicator.Visible := False;
     Exit;
   end;
-  Cell := StatusPanelRect(Index);
-  Side := Scale96ToForm(14);
-  FStatusIndicator.SetBounds(Cell.Left + Scale96ToForm(2),
-    (FStatusBar.ClientHeight - Side) div 2, Side, Side);
+  if FStatusBar.Panels[Index].Control <> FStatusIndicator then
+    FStatusBar.Panels[Index].Control := FStatusIndicator;
   FStatusIndicator.Visible := True;
   FStatusIndicator.Active := True;
 end;

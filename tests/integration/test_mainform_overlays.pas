@@ -67,6 +67,7 @@ type
     function NotificationsWindow: TCustomForm;
     function BellPanelIndex: Integer;
     function BellX: Integer;
+    function IndicatorX: Integer;
     function ChangeBar: TTyChangeBarFrame;
     function OpenChangeUnit(const AName, AText: string): string;
     procedure WriteBehind(const APath, AText: string);
@@ -124,6 +125,7 @@ type
     procedure RunActiveProfileNeedsAnActiveProfile;
     procedure AStatusPressThatClosesItsListDoesNotReopenIt;
     procedure AClickOnTheIndicatorThatClosesTheListDoesNotReopenIt;
+    procedure AClickOnTheSpinnerIsAClickOnItsItem;
     procedure F2OpensTheRenameBoxAtTheIdentifier;
     procedure EnterAppliesARenameThatNeedsNoReview;
     procedure AnAppliedRenameKeepsTheCaret;
@@ -954,15 +956,15 @@ end;
 function TMainFormOverlaysTests.PanelX(const AText: string): Integer;
 var
   Bar: TTyStatusBar;
+  Cell: TRect;
   Panel: Integer;
 begin
   Bar := Child('StatusBarControl') as TTyStatusBar;
   Panel := StatusPanelOf(AText);
   AssertTrue('a panel holds ' + AText, Panel >= 0);
-  for Result := 0 to Bar.ClientWidth - 1 do
-    if Bar.PanelAtPos(Result, Bar.Height div 2) = Panel then
-      Exit;
-  Fail('no point of the status bar is in the panel ' + AText);
+  Cell := Bar.PanelRect(Panel);
+  AssertFalse('the panel ' + AText + ' has a cell', IsRectEmpty(Cell));
+  Result := (Cell.Left + Cell.Right) div 2;
 end;
 
 procedure TMainFormOverlaysTests.ClickStatusPanel(const AText: string);
@@ -970,7 +972,7 @@ var
   Bar: TTyStatusBar;
 begin
   Bar := Child('StatusBarControl') as TTyStatusBar;
-  Bar.OnMouseUp(Bar, mbLeft, [], PanelX(AText), Bar.Height div 2);
+  ClickAt(Bar, PanelX(AText), Bar.Height div 2);
 end;
 
 procedure TMainFormOverlaysTests.OpenBuildModes;
@@ -1203,39 +1205,61 @@ begin
   AssertTrue('the list opens', FForm.QuickPickShowing);
   TakeActivationAway;
   AssertFalse('losing activation closes it', FForm.QuickPickShowing);
-  Bar.OnMouseDown(Bar, mbLeft, [], PanelX(ContextText), Y);
-  Bar.OnMouseUp(Bar, mbLeft, [], PanelX(ContextText), Y);
+  ClickAt(Bar, PanelX(ContextText), Y);
   AssertFalse('the press that closed it does not reopen it',
     FForm.QuickPickShowing);
   ClickStatusPanel(ContextText);
   AssertTrue('the next click opens it', FForm.QuickPickShowing);
   TakeActivationAway;
-  Bar.OnMouseDown(Bar, mbLeft, [], PanelX(LaunchText), Y);
-  Bar.OnMouseUp(Bar, mbLeft, [], PanelX(LaunchText), Y);
+  ClickAt(Bar, PanelX(LaunchText), Y);
   AssertTrue('a press on another item opens that item''s list',
     FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplLaunch));
 end;
 
 procedure TMainFormOverlaysTests.AClickOnTheIndicatorThatClosesTheListDoesNotReopenIt;
 var
+  Bar: TTyStatusBar;
   Indicator: TTyActivityIndicator;
 begin
+  Bar := Child('StatusBarControl') as TTyStatusBar;
   Indicator := Child('StatusIndicator') as TTyActivityIndicator;
   FForm.Operations.StartOperation('build', 'Build', 'demo');
   FForm.Poll;
   AssertTrue('the indicator shows', Indicator.Visible);
-  Indicator.OnMouseUp(Indicator, mbLeft, [], 2, 2);
+  ClickAt(Bar, IndicatorX, Bar.Height div 2);
   AssertTrue('a click on it opens the operations list',
     FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
   TakeActivationAway;
   AssertFalse('losing activation closes it', FForm.QuickPickShowing);
-  Indicator.OnMouseDown(Indicator, mbLeft, [], 2, 2);
-  Indicator.OnMouseUp(Indicator, mbLeft, [], 2, 2);
+  ClickAt(Bar, IndicatorX, Bar.Height div 2);
   AssertFalse('the press that closed it does not reopen it',
     FForm.QuickPickShowing);
-  Indicator.OnMouseDown(Indicator, mbLeft, [], 2, 2);
-  Indicator.OnMouseUp(Indicator, mbLeft, [], 2, 2);
+  ClickAt(Bar, IndicatorX, Bar.Height div 2);
   AssertTrue('the next click opens it', FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.AClickOnTheSpinnerIsAClickOnItsItem;
+var
+  Bar: TTyStatusBar;
+  Indicator: TTyActivityIndicator;
+begin
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Indicator := Child('StatusIndicator') as TTyActivityIndicator;
+  FForm.Operations.StartOperation('build', 'Build', 'demo');
+  FForm.Poll;
+  AssertTrue('the indicator shows', Indicator.Visible);
+  AssertFalse('nothing is open yet', FForm.QuickPickShowing);
+  ClickAt(Bar, IndicatorX, Bar.Height div 2);
+  AssertTrue('a click on the spinner is a click on the operations item',
+    FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
+end;
+
+function TMainFormOverlaysTests.IndicatorX: Integer;
+var
+  Indicator: TTyActivityIndicator;
+begin
+  Indicator := Child('StatusIndicator') as TTyActivityIndicator;
+  Result := Indicator.Left + Indicator.Width div 2;
 end;
 
 procedure TMainFormOverlaysTests.OpenRenameUnit;
@@ -1720,14 +1744,14 @@ end;
 function TMainFormOverlaysTests.BellX: Integer;
 var
   Bar: TTyStatusBar;
+  Cell: TRect;
 begin
   Bar := Child('StatusBarControl') as TTyStatusBar;
   FForm.Poll;
   Bar.Width := Bar.Parent.ClientWidth;
-  for Result := 0 to Bar.ClientWidth - 1 do
-    if Bar.PanelAtPos(Result, Bar.Height div 2) = BellPanelIndex then
-      Exit;
-  Fail('no point of the status bar is in the bell panel');
+  Cell := Bar.PanelRect(BellPanelIndex);
+  AssertFalse('the bell panel has a cell', IsRectEmpty(Cell));
+  Result := (Cell.Left + Cell.Right) div 2;
 end;
 
 procedure TMainFormOverlaysTests.TheBellShowsTheActiveCount;
@@ -1782,17 +1806,14 @@ begin
   FForm.Notifications.Notify(ntAlert, 'One', 'a', 'test');
   FForm.Poll;
   X := BellX;
-  Bar.OnMouseDown(Bar, mbLeft, [], X, Y);
-  Bar.OnMouseUp(Bar, mbLeft, [], X, Y);
+  ClickAt(Bar, X, Y);
   AssertTrue('a click on the bell opens the list', FForm.NotificationsShowing);
   NotificationsWindow.Perform(CM_DEACTIVATE, 0, 0);
   AssertFalse('losing activation closes it', FForm.NotificationsShowing);
-  Bar.OnMouseDown(Bar, mbLeft, [], X, Y);
-  Bar.OnMouseUp(Bar, mbLeft, [], X, Y);
+  ClickAt(Bar, X, Y);
   AssertFalse('the press that closed it does not reopen it',
     FForm.NotificationsShowing);
-  Bar.OnMouseDown(Bar, mbLeft, [], X, Y);
-  Bar.OnMouseUp(Bar, mbLeft, [], X, Y);
+  ClickAt(Bar, X, Y);
   AssertTrue('the next click opens it', FForm.NotificationsShowing);
 end;
 
@@ -1812,16 +1833,18 @@ begin
   X := Indicator.Left + Indicator.Width div 2;
   Panel := Bar.PanelAtPos(X, Y);
   AssertTrue('the indicator sits on a panel', Panel >= 0);
+  AssertTrue('the panel owns the indicator',
+    Bar.Panels[Panel].Control = Indicator);
   AssertTrue('and it is the operations panel: ' + Bar.Panels[Panel].Text,
     Pos('operation', Bar.Panels[Panel].Text) > 0);
   AssertTrue('the bell is to the right of it', BellPanelIndex > Panel);
   AssertEquals('the bell panel holds the count', '1',
     Bar.Panels[BellPanelIndex].Text);
-  Bar.OnMouseUp(Bar, mbLeft, [], BellX, Y);
+  ClickAt(Bar, BellX, Y);
   AssertTrue('a click on the bell opens the notifications and no other list',
     FForm.NotificationsShowing and not FForm.QuickPickShowing);
   FForm.CloseNotifications;
-  Bar.OnMouseUp(Bar, mbLeft, [], X, Y);
+  ClickAt(Bar, Bar.PanelRect(Panel).Right - 4, Y);
   AssertTrue('a click on the operations panel opens the operations list',
     FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
   AssertFalse('and not the notifications', FForm.NotificationsShowing);
