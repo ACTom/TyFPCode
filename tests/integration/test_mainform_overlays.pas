@@ -161,6 +161,7 @@ type
     procedure EscapeFromTheBellListReturnsToTheSearchBox;
     procedure TheBarAppearsAboveTheEditor;
     procedure ReloadFromTheBarLoadsTheDiskText;
+    procedure AClickOnTheBarsReloadReloads;
     procedure ReloadFromTheBarKeepsTheCaretAndTheTopLine;
     procedure TheBarFollowsTheActiveTab;
     procedure CtrlShiftPInTheTerminalOpensTheCommandCenter;
@@ -2159,6 +2160,29 @@ begin
     string(Editor.Strings.Lines[1]));
   AssertFalse('the bar goes', ChangeBar.Visible);
   AssertFalse('the document is clean', FForm.Controller.Document.Modified);
+end;
+
+procedure TMainFormOverlaysTests.AClickOnTheBarsReloadReloads;
+var
+  Alert: TControl;
+  Path: string;
+  Reload: TRect;
+begin
+  ShowForm;
+  Path := OpenChangeUnit('clicked.pas', 'unit clicked;'#10'end.'#10);
+  WriteBehind(Path, 'unit clicked;'#10'{ new }'#10'end.'#10);
+  FForm.Poll;
+  Application.ProcessMessages;
+  AssertTrue('the bar shows', ChangeBar.Visible);
+  Alert := ChangeBar.ChangeAlert;
+  Reload := ChangeBar.ChangeAlert.ActionRect(ChangeBar.ReloadAction.Index);
+  AssertFalse('reload has a place on the bar', IsRectEmpty(Reload));
+  ClickAt(ChangeBar, Alert.Left + (Reload.Left + Reload.Right) div 2,
+    Alert.Top + (Reload.Top + Reload.Bottom) div 2);
+  FForm.Poll;
+  AssertEquals('the editor shows the disk text', '{ new }',
+    string(Editor.Strings.Lines[1]));
+  AssertFalse('the bar goes', ChangeBar.Visible);
 end;
 
 procedure TMainFormOverlaysTests.ReloadFromTheBarKeepsTheCaretAndTheTopLine;
