@@ -55,7 +55,7 @@ begin
     FImages := TTyLucideImageList(FTree.Images)
   else
   begin
-    FImages := TTyThemedLucideImageList.CreateFor(FTree);
+    FImages := TTyLucideImageList.Create(FTree);
     FTree.Images := FImages;
   end;
   FTree.OnExpanded := @HandleExpanded;

@@ -54,7 +54,7 @@ begin
     FImages := TTyLucideImageList(FList.SmallImages)
   else
   begin
-    FImages := TTyThemedLucideImageList.CreateFor(FList);
+    FImages := TTyLucideImageList.Create(FList);
     FList.SmallImages := FImages;
   end;
   FList.ViewStyle := lvsReport;

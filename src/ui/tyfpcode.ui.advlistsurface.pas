@@ -52,7 +52,7 @@ begin
     FImages := TTyLucideImageList(FList.Images)
   else
   begin
-    FImages := TTyThemedLucideImageList.CreateFor(FList);
+    FImages := TTyLucideImageList.Create(FList);
     FList.Images := FImages;
   end;
   FList.OnDblClick := @HandleDoubleClick;
