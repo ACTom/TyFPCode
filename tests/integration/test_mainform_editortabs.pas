@@ -49,6 +49,7 @@ type
     procedure ADefinitionJumpOpensAPreviewThatTypingPromotes;
     procedure ASecondJumpReplacesThePreview;
     procedure OpeningAPreviewedFilePinsIt;
+    procedure APreviewTabIsDrawnAsPreview;
     procedure CtrlF4ClosesAndCtrlTabMoves;
     procedure CloseOthersKeepsOneTab;
     procedure AModifiedTabShowsTheDotNotAMark;
@@ -249,6 +250,36 @@ begin
   FForm.Poll;
   AssertFalse('which pins it',
     FForm.EditorTabs[FForm.EditorTabs.IndexOfPath(There)].Preview);
+end;
+
+procedure TMainFormEditorTabsTests.APreviewTabIsDrawnAsPreview;
+var
+  Here, There, Third: string;
+  Index: Integer;
+begin
+  Here := MakeUnit('here.pas');
+  FForm.OpenDocument(Here);
+  There := MakeUnit('there.pas');
+  JumpTo(There);
+  Index := FForm.EditorTabs.IndexOfPath(There);
+  AssertTrue('the jump opened a preview', FForm.EditorTabs[Index].Preview);
+  AssertTrue('which the strip is told to draw as one',
+    Strip.TabState(Index).Preview);
+  AssertFalse('the tab the user opened is not one',
+    Strip.TabState(FForm.EditorTabs.IndexOfPath(Here)).Preview);
+  FForm.Controller.Document.ReplaceText(UnicodeString('unit there;'#13#10'typed'));
+  FForm.Poll;
+  AssertFalse('typing in it draws it as an ordinary tab',
+    Strip.TabState(Index).Preview);
+  Third := MakeUnit('third.pas');
+  JumpTo(Third);
+  Index := FForm.EditorTabs.IndexOfPath(Third);
+  AssertTrue('the next jump is drawn as a preview',
+    Strip.TabState(Index).Preview);
+  AssertTrue('the user opens it', FForm.OpenDocument(Third));
+  FForm.Poll;
+  AssertFalse('which draws it as an ordinary tab',
+    Strip.TabState(FForm.EditorTabs.IndexOfPath(Third)).Preview);
 end;
 
 procedure TMainFormEditorTabsTests.CtrlF4ClosesAndCtrlTabMoves;

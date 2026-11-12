@@ -77,6 +77,7 @@ type
 
   TTyDocumentTabState = record
     Modified: Boolean;
+    Preview: Boolean;
     Hint: string;
     TextColor: TTyColor;
   end;
@@ -5985,6 +5986,7 @@ begin
   begin
     Result[Index] := Default(TTyDocumentTabState);
     Result[Index].Modified := TabModified(Index);
+    Result[Index].Preview := FEditorTabs[Index].Preview;
     Result[Index].Hint := FEditorTabs.FilePath(Index);
     if TabChangedOnDisk(Index) then
       Result[Index].TextColor := WarningInk;
@@ -5995,8 +5997,10 @@ function PutDocumentTabState(const AOwned: TTyDocumentTabState;
   var AState: TTyTabState): Boolean;
 begin
   Result := (AState.Modified <> AOwned.Modified) or
-    (AState.Hint <> AOwned.Hint) or (AState.TextColor <> AOwned.TextColor);
+    (AState.Preview <> AOwned.Preview) or (AState.Hint <> AOwned.Hint) or
+    (AState.TextColor <> AOwned.TextColor);
   AState.Modified := AOwned.Modified;
+  AState.Preview := AOwned.Preview;
   AState.Hint := AOwned.Hint;
   AState.TextColor := AOwned.TextColor;
 end;
