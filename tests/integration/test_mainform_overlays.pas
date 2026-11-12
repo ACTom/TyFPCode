@@ -331,6 +331,7 @@ begin
   Type_('B');
   AssertEquals('FooB leaves one', 1, Length(FForm.CompletionRowsForTest));
   AssertEquals('FooBar', 'FooBar', FForm.CompletionRowsForTest[0]);
+  AssertEquals('and it is selected', 0, FForm.CompletionSelectedForTest);
 end;
 
 procedure TMainFormOverlaysTests.EnterInsertsTheSelectedItem;
