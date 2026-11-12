@@ -40,9 +40,6 @@ type
 
 implementation
 
-uses
-  tyfpcode.ui.theme;
-
 const
   DetailColumnWidth = 96;
 

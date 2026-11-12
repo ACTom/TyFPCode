@@ -38,9 +38,6 @@ type
 
 implementation
 
-uses
-  tyfpcode.ui.theme;
-
 constructor TTyAdvancedListBoxSurface.Create(AList: TTyAdvancedListBox);
 begin
   inherited Create;

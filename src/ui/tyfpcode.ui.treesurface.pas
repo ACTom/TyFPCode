@@ -50,9 +50,6 @@ type
 
 implementation
 
-uses
-  tyfpcode.ui.theme;
-
 constructor TTyTreeViewSurface.Create(ATree: TTyTreeView);
 begin
   inherited Create;
