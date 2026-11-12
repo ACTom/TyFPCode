@@ -40,7 +40,10 @@ Phase 4 (overlays and the rest) runs in two parts; its plan is
 Part A (the overlays) is accepted
 ([`workbench-shell-phase-4a.md`](../acceptance/workbench-shell-phase-4a.md)); part B (the remaining
 views) is accepted ([`workbench-shell-phase-4b.md`](../acceptance/workbench-shell-phase-4b.md)).
-The four phases have merged, so Stage 2 resumes from its plan.
+The four phases have merged, so Stage 2 resumes from its plan once the TyControls pin has moved:
+[`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md) runs in two parts,
+the pin and the workarounds on `feature/0.9-tycontrols-4`, then the Explorer sections and the activity
+bar's gear.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -143,34 +146,56 @@ rulings follow them.
 - Ruling: toasts are held while a popover is showing and posted when it closes — `TTyNotification` takes activation (R16), which closed the popover — cost if wrong: a toast arrives a moment late.
 - Ruling: undo of a rename, merge or reload is not offered in part A — the rename applies to files, not as edits in the editor — cost if wrong: Ctrl+Z cannot undo a rename until a follow-up.
 
-TyControls requests the shell works around are still `requested` in
-[`tycontrols-requests.md`](../tycontrols-requests.md), which is in Chinese at the customer's request and
-keeps only what TyControls has not delivered. R8: toasts stack in the screen's work area, not in
-the window. R10: `TTyStatusBar` reports no panel click and has no public panel rectangle, so the form maps
-the click with `PanelAtPos` and places the operations spinner with a copied padding.
-R18, filed after part B's window check: a control on a plain `TFrame` filled its corners with
-`clBtnFace`, white in the dark theme, because the parent-background resolver reads a non-TyControls
-parent's LCL colour. Every frame now implements `ITyThemedBackground` and answers its host's background.
-The window check of the fix passed in both themes on 2026-11-11.
-R19 asks for a `TTyFrame` the designer can take as an ancestor, which would carry that workaround once
-instead of in 18 frames. R20: trees and lists draw Lucide icons in the image list's fixed black
-`GlyphColor`, so in the dark theme they are nearly invisible, while the tool-window strip tints the same
-list to its ink. The tree, list and rich-list surfaces now make a `TTyThemedLucideImageList`
-(`tyfpcode.ui.theme`), which sets `GlyphColor` to its control's text colour when it is made and on every
-theme change; a selected or disabled row's icon still takes the resting ink. The window check of the
-fix passed in both themes on 2026-11-11. Both requests are with the TyControls 4.0 session, R19 and
-R20 first.
+TyControls is pinned at `57f78e35` since 2026-11-12, moved from `34903c0b` by
+[`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md). That commit
+delivers every request TyFPCode had filed except R7 (rich text, `accepted`), which is all
+[`tycontrols-requests.md`](../tycontrols-requests.md) still lists; that file is in Chinese at the
+customer's request and keeps only what TyControls has not delivered. TyControls tracked the requests as
+its issues #208 to #219 and verified them without a window. Three were met in another form:
+- R18 (a control on a plain `TFrame` filled its corners with `clBtnFace`): themed containers now hand
+  their background to the LCL `Color` at runtime, instead of plain containers being treated as
+  transparent.
+- R6 (a row source for `TTyPropertyGrid`): `TTyValueListEditor`, the grid's base, was completed instead.
+- R20 (icons in trees and lists ignore the theme): only icon-font glyphs are tinted, and `GlyphColor`'s new
+  default, `TyGlyphColorDefault`, follows the ink of whichever control draws the icon.
 
-On 2026-11-11 the requests were checked against TyControls `main` at `2ae25f4a`, and the six it delivers
-were removed from the list. R1 (docking presentation) and R2 (terminal view) were already in the pin:
-`TTyToolWindowBar`, `TTyToolWindowManager` and `TTyTerminalView`. Four arrived after the pin `34903c0b`, so
-their workarounds stay until the pin moves:
+The shell still carries these workarounds, each removed by the task named:
+- R19, R18: every frame implements `ITyThemedBackground` and answers its host's background (A2, `TTyFrame`).
+- R20: the tree, list and rich-list surfaces make a `TTyThemedLucideImageList` (`tyfpcode.ui.theme`) (A3).
+- R10, R14: the form maps status bar clicks with `PanelAtPos`, places the operations spinner with a copied
+  padding, and reads `CurrentStyle` through a local subclass (A4).
+- R11, R12, R16: flags keep a press on the title box or a status item from reopening the popover it
+  closed; completion and the quick pick hand the focus back after a list click; toasts are held while a
+  popover shows (A5).
+- R9, R13, R17: the active project's caption ends with ` (active)`; a disabled notification row shows the
+  `check` icon; the Tasks menu selects its row in `OnPopup` (A6).
+- R4, R15, R8: an unsaved tab's caption starts with `UnsavedMark`; the change bar's options are sibling
+  `TTyButton`s; toasts stack in the screen's work area (A7).
+- R3, R5: Explorer and Outline are two tool windows, and the activity bar has no gear (part B).
 
-- R9: `OnPaintText` can set a tree node's font; the active project's caption still ends with ` (active)`.
-- R12: a click no longer focuses a list whose `TabStop` is off; completion and the quick pick still hand the
-  focus back by hand.
-- R16: a toast no longer takes activation; toasts are still held while a popover shows.
-- R17: a right click selects the list view row under it; the Tasks menu still selects its row in `OnPopup`.
+The plan makes six rulings:
+- Ruling: R15's actions take no keyboard focus, so `Reload from Disk`, `Keep Mine` and `Merge Changes from
+  Disk` become Command Center commands, available while the active Code tab's bar offers them — the
+  design's anti-goal (no feature lost to the keyboard) outranks keeping focusable sibling buttons — cost if
+  wrong: the buttons come back as siblings.
+- Ruling: of R4's tab states only unsaved, the path hint and changed-on-disk are used, and middle click
+  closes a tab on both strips through the close veto — the product has no preview or pinned tabs yet —
+  cost if wrong: one property set to `False`.
+- Ruling: a popover's `Target` is whatever opened it, set on every open, and every toggle is
+  `if Showing then Hide else open`; tests of the press order put the cursor over the opener, because the
+  library judges the press by the pointer's position — cost if wrong: a toggle that reopens, which those
+  tests catch.
+- Ruling: F129 closes with the pin, because the unit that broke `-O2` left TyControls with AdvanceChart,
+  which TyFPCode never used; Release builds `tycontrols` at `-O2` — cost if wrong: `tycontrols` goes back
+  to `-O1` in Release.
+- Ruling: R6 needs nothing now; Stage 3's Object Inspector is built on `TTyValueListEditor` — cost if
+  wrong: Stage 3 files a new request.
+- Ruling: Explorer keeps its name and window, Outline becomes its second section and the `OutlineWin`
+  tool window goes; a saved layout that still names `OutlineWin` loads without it — cost if wrong: one
+  window position lost once, on the first launch after part B.
+
+R1 (docking presentation) and R2 (terminal view) were already in the old pin: `TTyToolWindowBar`,
+`TTyToolWindowManager` and `TTyTerminalView`.
 - Ruling: R1 counts as delivered although floating windows, auto-hide and arbitrary splits are not — the
   stage 1 plan already called it delivered, and the workbench design makes floating windows a non-goal —
   cost if wrong: a new request is filed when floating windows are planned.
