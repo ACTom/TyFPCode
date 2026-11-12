@@ -3,7 +3,7 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.399.0`
+Version: declared in the project files, currently `0.9.400.0`
 Test count: 3427
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
