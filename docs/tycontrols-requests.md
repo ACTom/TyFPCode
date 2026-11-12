@@ -3,11 +3,11 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R22。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R23。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
-#208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 是同一天接入这个版本时发现的。
+#208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 和 R22 是同一天接入这个版本时发现的。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -36,6 +36,24 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 - 希望：批量更新里设的选中、焦点行和锚点，在设的那一刻就对应到条目（比如立即记下 `Items[AValue]`），或者 `EndUpdate`
   换算时不动批量期间新设的值。
 - 在此之前：TyFPCode 的 `TTyListViewSurface` 在批量更新期间只记下要选的行，`EndUpdate` 之后再设。
+- 状态：`requested`。
+
+## R22：通知卡片显示时仍会激活自己的窗口，打开着的弹出框因此关闭
+
+- 设计："Overlays"，通知是 toast，Command Center 是从标题栏落下的快速选择。两者会同时出现：后台构建结束时，用户可能正在
+  Command Center 里输入。
+- 原来的 R16 由 #178 关闭。`57f78e35` 版的 `TTyNotification` 显示卡片时调用 `TyShowPassive(FWin, True)`
+  （`source/tyControls.Notification.pas` 第 1273 行）。`TyShowPassive`（`source/tyControls.PlatformWS.pas` 第 646 行）先给窗口
+  设 `WS_EX_NOACTIVATE`，再 `AForm.Show`，最后把焦点还给原来的窗体和控件。但 LCL 在 Windows 上用 `ShowWindow(SW_SHOWNORMAL)`
+  显示窗体，这会激活窗口；`WS_EX_NOACTIVATE` 只挡住鼠标点击带来的激活。所以焦点最后回来了（#178 的测试只查这一点），中途的
+  失活却已经发生，`CloseOnClickOutside` 的弹出框在失活时就关了。
+  - 步骤：一个 `CloseOnClickOutside = True` 的 `TTyPopover`，正在显示且处于激活；这时用 `TyNotify` 或 `TTyNotification.Show`
+    显示一张卡片。
+  - 期望：弹出框保持显示和激活；卡片出现，但不取得激活（比如用 `SW_SHOWNOACTIVATE` 显示，或 `SetWindowPos` 带
+    `SWP_NOACTIVATE`）。
+  - 实际：弹出框关闭，`HideReason = phrClickOutside`；卡片显示的那一刻，`Screen.ActiveCustomForm` 是 `TTyNotificationWindow`。
+    TyFPCode 的测试 `AToastWhileTheQuickPickShowsLeavesItOpen` 在断开的远程会话里观察到；机制见上面两处源码，与会话无关。
+- 在此之前：TyFPCode 在弹出框显示期间先把卡片攒着，弹出框关闭后再显示（`FHeldToasts`）。
 - 状态：`requested`。
 
 ## 不请求的内容（留在 TyFPCode，列在这里以免重复提出）

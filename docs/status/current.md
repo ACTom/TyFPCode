@@ -171,7 +171,7 @@ popover stays open when another application is clicked (the plan's Review Focus 
 The shell still carries these workarounds, each removed by the task named:
 - R19, R18: every frame implements `ITyThemedBackground` and answers its host's background (A2, `TTyFrame`).
 - R16: toasts are held while a popover shows. A5 could not remove it: showing a toast still activates
-  its window for a moment, and the open popover closes as if clicked outside (a TyControls finding).
+  its window for a moment, and the open popover closes as if clicked outside; filed as R22.
 - R9, R13, R17: the active project's caption ends with ` (active)`; a disabled notification row shows the
   `check` icon; the Tasks menu selects its row in `OnPopup` (A6).
 - R4, R15, R8: an unsaved tab's caption starts with `UnsavedMark`; the change bar's options are sibling
