@@ -996,6 +996,11 @@ var
 
 resourcestring
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
+  ReloadFromDiskUnavailable =
+    'Available while the active file has newer text on disk.';
+  KeepMineUnavailable = 'Available while the active file has changed on disk.';
+  MergeFromDiskUnavailable =
+    'Available while a change on disk does not overlap your edits.';
   TerminalClosedSuffix =
     ' is not open. Use the Terminal action to start a session.';
 
@@ -1094,11 +1099,6 @@ resourcestring
   CommandTitleReloadFromDisk = 'Reload from Disk';
   CommandTitleKeepMine = 'Keep Mine';
   CommandTitleMergeFromDisk = 'Merge Changes from Disk';
-  ReloadFromDiskUnavailable =
-    'Available while the active file has newer text on disk.';
-  KeepMineUnavailable = 'Available while the active file has changed on disk.';
-  MergeFromDiskUnavailable =
-    'Available while a change on disk does not overlap your edits.';
   RunDeployCaption = 'Deploy...';
   FileSettingsCaption = 'Settings';
   SettingsSaveFailed = 'The settings file could not be written: %s';

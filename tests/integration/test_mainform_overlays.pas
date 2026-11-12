@@ -2508,11 +2508,13 @@ var
 begin
   Path := OpenChangeUnit('merge.pas',
     'one'#10'two'#10'three'#10'four'#10'five'#10);
-  AssertTrue('with no bar there is nothing to reload',
-    CommandDetail('workbench.reloadfromdisk') <> 'File');
-  AssertTrue('or to keep', CommandDetail('workbench.keepmine') <> 'File');
-  AssertTrue('or to merge',
-    CommandDetail('workbench.mergefromdisk') <> 'File');
+  AssertEquals('with no bar there is nothing to reload',
+    'File - ' + ReloadFromDiskUnavailable,
+    CommandDetail('workbench.reloadfromdisk'));
+  AssertEquals('or to keep', 'File - ' + KeepMineUnavailable,
+    CommandDetail('workbench.keepmine'));
+  AssertEquals('or to merge', 'File - ' + MergeFromDiskUnavailable,
+    CommandDetail('workbench.mergefromdisk'));
   FForm.Controller.CommitActiveViewEdit(FForm.Controller.ActiveViewId(0),
     UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
   WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
@@ -2530,8 +2532,8 @@ begin
   WriteBehind(Path, 'one'#10'TWO'#10'three'#10'FOUR'#10'5'#10);
   FForm.Poll;
   AssertTrue('a change to a clean file shows the bar', ChangeBar.Visible);
-  AssertTrue('with no merge to offer',
-    CommandDetail('workbench.mergefromdisk') <> 'File');
+  AssertEquals('with no merge to offer', 'File - ' + MergeFromDiskUnavailable,
+    CommandDetail('workbench.mergefromdisk'));
   RunCommand('workbench.keepmine');
   AssertFalse('the keep command hides the bar', ChangeBar.Visible);
   WriteBehind(Path, 'one'#10'TWO'#10'three'#10'FOUR'#10'five and six'#10);
