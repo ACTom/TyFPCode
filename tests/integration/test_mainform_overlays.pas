@@ -134,6 +134,7 @@ type
     procedure EveryStatusListHasACommand;
     procedure RunActiveProfileNeedsAnActiveProfile;
     procedure AStatusPressThatClosesItsListDoesNotReopenIt;
+    procedure AStatusPressClosesTheListItsCommandOpened;
     procedure AClickOnTheIndicatorThatClosesTheListDoesNotReopenIt;
     procedure AClickOnTheSpinnerIsAClickOnItsItem;
     procedure TheCutOperationsTextLeavesTheSpinnerItsRoom;
@@ -1331,6 +1332,34 @@ begin
     ClickAt(Bar, PanelX(LaunchText), Y);
     AssertTrue('a press on another item opens that item''s list',
       FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplLaunch));
+  finally
+    RestoreCursor;
+  end;
+end;
+
+procedure TMainFormOverlaysTests.AStatusPressClosesTheListItsCommandOpened;
+var
+  Bar: TTyStatusBar;
+  ContextText: string;
+  Y: Integer;
+begin
+  ShowForm;
+  OpenBuildModes;
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Y := Bar.Height div 2;
+  ContextText := FForm.StatusItemText(siBuildContext);
+  FForm.OpenQuickPick(qplCommands);
+  FForm.InvokeQuickPickItemForTest('workbench.buildcontext');
+  FForm.Poll;
+  AssertTrue('the command opens the build context list',
+    FForm.QuickPickShowing and
+    (FForm.QuickPickListForTest = qplBuildContext));
+  try
+    PointAt(Bar, PanelX(ContextText), Y);
+    TakeActivationAway;
+    ClickAt(Bar, PanelX(ContextText), Y);
+    AssertFalse('a press on its status item closes it',
+      FForm.QuickPickShowing);
   finally
     RestoreCursor;
   end;

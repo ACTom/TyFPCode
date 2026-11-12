@@ -701,7 +701,7 @@ type
     procedure RunCenterCommand(const AId: string);
     procedure RunCenterItem(const AChosen: TTyCenterItem);
     procedure RunPendingQuickPick;
-    procedure OpenQuickPickFor(AList: TTyQuickPickList; AOpener: TControl);
+    function QuickPickOpener(AList: TTyQuickPickList): TControl;
     procedure HandleQuickPickQueryChange(Sender: TObject);
     procedure HandleQuickPickInvokeRequest(Sender: TObject);
     procedure HandleQuickPickCloseRequest(Sender: TObject);
@@ -3253,12 +3253,6 @@ begin
 end;
 
 procedure TMainForm.OpenQuickPick(AList: TTyQuickPickList);
-begin
-  OpenQuickPickFor(AList, CommandCenterButton);
-end;
-
-procedure TMainForm.OpenQuickPickFor(AList: TTyQuickPickList;
-  AOpener: TControl);
 var
   Anchor: TPoint;
 begin
@@ -3271,7 +3265,7 @@ begin
   FQuickPickItems := QuickPickSourceItems(AList);
   RenderQuickPick;
   Anchor := CommandCenterButton.ClientToScreen(Point(0, 0));
-  FQuickPick.Target := AOpener;
+  FQuickPick.Target := QuickPickOpener(AList);
   FQuickPick.ShowAt(Rect(Anchor.X, Anchor.Y,
     Anchor.X + CommandCenterButton.Width,
     Anchor.Y + CommandCenterButton.Height));
@@ -4031,6 +4025,17 @@ begin
   end;
 end;
 
+function TMainForm.QuickPickOpener(AList: TTyQuickPickList): TControl;
+var
+  Item: TTyStatusItem;
+  Opens: TTyQuickPickList;
+begin
+  for Item := Low(TTyStatusItem) to High(TTyStatusItem) do
+    if StatusItemOpensList(Item, Opens) and (Opens = AList) then
+      Exit(FStatusBar);
+  Result := CommandCenterButton;
+end;
+
 procedure TMainForm.HandleStatusPanelClick(Sender: TObject;
   APanel: TTyStatusPanel);
 var
@@ -4057,7 +4062,7 @@ begin
     if QuickPickShowing and (FQuickPickList = Opens) then
       CloseQuickPick
     else
-      OpenQuickPickFor(Opens, FStatusBar);
+      OpenQuickPick(Opens);
     Exit;
   end;
   case AItem of
