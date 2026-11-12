@@ -41,6 +41,7 @@ uses
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.apiexplorerframe, tyfpcode.ui.theme,
   tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
+  tyControls.TabStrip,
   tyfpcode.ui.welcomeframe, tyfpcode.app.welcomepage, tyfpcode.core.capability,
   tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
@@ -74,6 +75,8 @@ uses
 type
   TTyShippedCommands = array[0..20] of string;
 
+  TTyDocumentTabStates = array of TTyTabState;
+
   TTyRenameStep = (rsNone, rsApply, rsPreview, rsCancel);
 
   TTyChangeStep = (cbsNone, cbsMerge, cbsReload, cbsKeep);
@@ -103,6 +106,8 @@ type
     FCodeHost: TTyPanel;
     FDocumentTabs: TTyTabSet;
     FDocumentTabsBusy: Boolean;
+    FDocumentTabStates: TTyDocumentTabStates;
+    FChangedOnDisk: TStringList;
     FEditorTabs: TTyEditorTabs;
     FDocumentTabMenu: TTyPopupMenu;
     FContextTab: Integer;
@@ -488,6 +493,11 @@ type
     procedure HandleTabMenuCopyPath(Sender: TObject);
     procedure SyncEditorTabs;
     function TabModified(AIndex: Integer): Boolean;
+    function TabChangedOnDisk(AIndex: Integer): Boolean;
+    function DocumentTabStates: TTyDocumentTabStates;
+    procedure NoteChangeOnDisk(const APath: string; AChanged: Boolean);
+    procedure HandleDocumentTabState(Sender: TObject; AIndex: Integer;
+      var AState: TTyTabState);
     procedure ShowActiveTabBody;
     procedure HideCodeBody;
     procedure BuildTabBodies;
@@ -1448,6 +1458,7 @@ begin
   FWorkspace := nil;
   inherited Destroy;
   FreeAndNil(FEditorTabs);
+  FreeAndNil(FChangedOnDisk);
 end;
 
 function TMainForm.NewMenuLeaf(const ACaption: string;
@@ -1980,6 +1991,10 @@ begin
 
 
   FEditorTabs := TTyEditorTabs.Create;
+  FChangedOnDisk := TStringList.Create;
+  FChangedOnDisk.CaseSensitive := False;
+  FChangedOnDisk.Sorted := True;
+  FChangedOnDisk.Duplicates := dupIgnore;
   FContextTab := -1;
   FDocumentTabs := TTyTabSet.Create(Self);
   FDocumentTabs.Name := 'DocumentTabs';
@@ -1989,6 +2004,8 @@ begin
   FDocumentTabs.Height := Scale96ToForm(35);
   FDocumentTabs.Top := 0;
   FDocumentTabs.TabsClosable := True;
+  FDocumentTabs.ShowHint := True;
+  FDocumentTabs.OnGetTabState := @HandleDocumentTabState;
   FDocumentTabs.OnTabClose := @HandleDocumentPageClose;
   FDocumentTabs.OnChange := @HandleDocumentTabChange;
   FDocumentTabs.OnReorder := @HandleDocumentPageReorder;
@@ -4930,7 +4947,10 @@ begin
   Change := NoExternalChange;
   if Assigned(FController.Document) and (FEditorTabs.Active >= 0) and
     (FEditorTabs[FEditorTabs.Active].Kind in [etkCode, etkModule]) then
+  begin
     Change := FController.ActiveExternalChange;
+    NoteChangeOnDisk(FController.Document.Path, Change.Kind <> eckNone);
+  end;
   if Change.Kind = eckNone then
   begin
     if FChangeBar.Visible then
@@ -5842,10 +5862,84 @@ begin
   end;
 end;
 
+function TMainForm.TabChangedOnDisk(AIndex: Integer): Boolean;
+var
+  Tab: TTyEditorTab;
+begin
+  Tab := FEditorTabs[AIndex];
+  Result := (Tab.Kind in [etkCode, etkModule]) and
+    ((FChangedOnDisk.IndexOf(Tab.Path) >= 0) or
+    ((Tab.FormPath <> '') and (FChangedOnDisk.IndexOf(Tab.FormPath) >= 0)));
+end;
+
+procedure TMainForm.NoteChangeOnDisk(const APath: string; AChanged: Boolean);
+var
+  Index: Integer;
+begin
+  Index := FChangedOnDisk.IndexOf(APath);
+  if AChanged and (Index < 0) then
+    FChangedOnDisk.Add(APath)
+  else if not AChanged and (Index >= 0) then
+    FChangedOnDisk.Delete(Index);
+end;
+
+function TMainForm.DocumentTabStates: TTyDocumentTabStates;
+var
+  Index: Integer;
+  WarningInk: TTyColor;
+  Warning: TColor;
+begin
+  for Index := FChangedOnDisk.Count - 1 downto 0 do
+    if FEditorTabs.IndexOfPath(FChangedOnDisk[Index]) < 0 then
+      FChangedOnDisk.Delete(Index);
+  WarningInk := 0;
+  if FChangedOnDisk.Count > 0 then
+  begin
+    Warning := ThemeTokenColor('--warning');
+    WarningInk := TyRGB(Red(Warning), Green(Warning), Blue(Warning));
+  end;
+  Result := nil;
+  SetLength(Result, FEditorTabs.Count);
+  for Index := 0 to FEditorTabs.Count - 1 do
+  begin
+    Result[Index] := Default(TTyTabState);
+    Result[Index].Modified := TabModified(Index);
+    Result[Index].Hint := FEditorTabs.FilePath(Index);
+    if TabChangedOnDisk(Index) then
+      Result[Index].TextColor := WarningInk;
+  end;
+end;
+
+function SameDocumentTabStates(const AOld,
+  ANew: TTyDocumentTabStates): Boolean;
+var
+  Index: Integer;
+begin
+  Result := Length(AOld) = Length(ANew);
+  if Result then
+    for Index := 0 to High(ANew) do
+      if (AOld[Index].Modified <> ANew[Index].Modified) or
+        (AOld[Index].Hint <> ANew[Index].Hint) or
+        (AOld[Index].TextColor <> ANew[Index].TextColor) then
+        Exit(False);
+end;
+
+procedure TMainForm.HandleDocumentTabState(Sender: TObject; AIndex: Integer;
+  var AState: TTyTabState);
+begin
+  if (AIndex < 0) or (AIndex > High(FDocumentTabStates)) then
+    Exit;
+  AState.Modified := FDocumentTabStates[AIndex].Modified;
+  AState.Hint := FDocumentTabStates[AIndex].Hint;
+  AState.TextColor := FDocumentTabStates[AIndex].TextColor;
+end;
+
 procedure TMainForm.RefreshDocumentStrip;
 var
   Captions: TStringList;
   Index: Integer;
+  States: TTyDocumentTabStates;
+  StatesChanged: Boolean;
 begin
   if not Assigned(FDocumentTabs) or not Assigned(FController) then
     Exit;
@@ -5859,9 +5953,14 @@ begin
   FDocumentTabsBusy := True;
   try
     for Index := 0 to FEditorTabs.Count - 1 do
-      Captions.Add(FEditorTabs.Caption(Index, TabModified(Index)));
+      Captions.Add(FEditorTabs.Caption(Index));
+    States := DocumentTabStates;
+    StatesChanged := not SameDocumentTabStates(FDocumentTabStates, States);
+    FDocumentTabStates := States;
     if FDocumentTabs.Tabs.Text <> Captions.Text then
-      FDocumentTabs.Tabs.Assign(Captions);
+      FDocumentTabs.Tabs.Assign(Captions)
+    else if StatesChanged then
+      FDocumentTabs.InvalidateTabStates;
     if FDocumentTabs.TabIndex <> FEditorTabs.Active then
       FDocumentTabs.TabIndex := FEditorTabs.Active;
     if FDocumentTabs.Visible <> (FEditorTabs.Count > 0) then

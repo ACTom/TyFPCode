@@ -28,7 +28,7 @@ type
     procedure ClosingTheLastTabLeavesNoActiveTab;
     procedure CloseOthersAndCloseToTheRightListIndicesHighestFirst;
     procedure PathsMatchCaseInsensitively;
-    procedure TheCaptionMarksAnUnsavedTab;
+    procedure ACodeTabIsCalledByItsFileName;
     procedure WelcomeIsOneTab;
     procedure ATextTabIsReusedById;
     procedure ATextTabShowsItsTitle;
@@ -187,12 +187,10 @@ begin
     FTabs.IndexOfPath(UpperCase(A)));
 end;
 
-procedure TEditorTabsTests.TheCaptionMarksAnUnsavedTab;
+procedure TEditorTabsTests.ACodeTabIsCalledByItsFileName;
 begin
   FTabs.OpenFile(MakeFile('a.pas'), False);
-  AssertEquals('a saved tab shows its file name', 'a.pas', FTabs.Caption(0, False));
-  AssertEquals('an unsaved one starts with a dot', UTF8Encode(WideChar($25CF)) +
-    ' a.pas', FTabs.Caption(0, True));
+  AssertEquals('a code tab shows its file name', 'a.pas', FTabs.Caption(0));
 end;
 
 procedure TEditorTabsTests.WelcomeIsOneTab;
@@ -201,7 +199,7 @@ var
 begin
   Index := FTabs.OpenWelcome;
   AssertTrue('the tab is Welcome', FTabs[Index].Kind = etkWelcome);
-  AssertEquals('it is called Welcome', 'Welcome', FTabs.Caption(Index, False));
+  AssertEquals('it is called Welcome', 'Welcome', FTabs.Caption(Index));
   AssertEquals('opening it again reuses it', Index, FTabs.OpenWelcome);
   AssertEquals('so there is one', 1, FTabs.Count);
 end;
@@ -230,7 +228,7 @@ var
 begin
   Index := FTabs.OpenText('api-explorer', 'API Explorer');
   AssertEquals('the caption is the title', 'API Explorer',
-    FTabs.Caption(Index, False));
+    FTabs.Caption(Index));
   AssertEquals('a text tab has no shown path', '', FTabs.ShownPath(Index));
 end;
 
@@ -243,7 +241,7 @@ begin
   First := FTabs.OpenMerge(Path);
   AssertTrue('the tab is a merge tab', FTabs[First].Kind = etkMerge);
   AssertEquals('the caption names the file', 'c.pas (Merge)',
-    FTabs.Caption(First, False));
+    FTabs.Caption(First));
   AssertEquals('a merge tab shows no path', '', FTabs.ShownPath(First));
   AssertEquals('the same path reuses the tab', First,
     FTabs.OpenMerge(Path));
@@ -263,7 +261,7 @@ begin
   First := FTabs.OpenFlow('new-item', 'New Item');
   AssertTrue('the tab is a flow tab', FTabs[First].Kind = etkFlow);
   AssertEquals('the caption is the title', 'New Item',
-    FTabs.Caption(First, False));
+    FTabs.Caption(First));
   AssertEquals('a flow tab shows no path', '', FTabs.ShownPath(First));
   AssertEquals('the same id reuses the tab', First,
     FTabs.OpenFlow('new-item', 'New Item'));

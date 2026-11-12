@@ -5,7 +5,7 @@ unit test_mainform_startcenter;
 interface
 
 uses
-  tyControls.TabSet,
+  tyControls.TabSet, tyControls.TabStrip,
   tyControls.Edit, tyControls.ComboBox,
   Classes, SysUtils, Controls, Graphics, StdCtrls, Menus, fpcunit, testregistry,
   ATSynEdit, tyControls.Memo, tyControls.PageControl, tyControls.TreeView,
@@ -3099,11 +3099,14 @@ begin
   DocumentPages := ChildNamed('DocumentTabs') as TTyTabSet;
   AssertEquals('a clean document has no marker', 'first.lpr',
     DocumentPages.Tabs[0]);
+  AssertFalse('and no dot', DocumentPages.TabState(0).Modified);
   FForm.Controller.Document.ReplaceText(
     UnicodeString('program first;'#13#10'begin'#13#10'end.'#13#10#13#10));
   FForm.RefreshDocumentStrip;
-  AssertEquals('a modified document is marked', UTF8Encode(WideChar($25CF)) + ' first.lpr',
+  AssertEquals('a modified document keeps its caption', 'first.lpr',
     DocumentPages.Tabs[0]);
+  AssertEquals('and is marked by the dot', Ord(tsmModified),
+    Ord(DocumentPages.TabSlotMark(0)));
 end;
 
 

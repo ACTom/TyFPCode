@@ -53,7 +53,7 @@ type
     function IndexOfText(const AId: string): Integer;
     function IndexOfMerge(const APath: string): Integer;
     function IndexOfFlow(const AId: string): Integer;
-    function Caption(AIndex: Integer; AModified: Boolean): string;
+    function Caption(AIndex: Integer): string;
     function ShownPath(AIndex: Integer): string;
     function FilePath(AIndex: Integer): string;
     property Count: Integer read GetCount;
@@ -72,7 +72,6 @@ resourcestring
 implementation
 
 const
-  UnsavedMark = #$E2#$97#$8F' ';
   UnitExtensions: array[0..1] of string = ('.pas', '.pp');
 
 function IsUnitWithForm(const APath: string; out AFormPath: string): Boolean;
@@ -452,7 +451,7 @@ begin
     Result := ShownPath(AIndex);
 end;
 
-function TTyEditorTabs.Caption(AIndex: Integer; AModified: Boolean): string;
+function TTyEditorTabs.Caption(AIndex: Integer): string;
 begin
   CheckIndex(AIndex);
   if FTabs[AIndex].Kind = etkWelcome then
@@ -464,8 +463,6 @@ begin
       [ExtractFileName(FTabs[AIndex].Path)])
   else
     Result := ExtractFileName(FTabs[AIndex].Path);
-  if AModified then
-    Result := UnsavedMark + Result;
 end;
 
 end.

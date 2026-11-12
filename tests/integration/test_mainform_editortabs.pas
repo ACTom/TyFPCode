@@ -5,8 +5,9 @@ unit test_mainform_editortabs;
 interface
 
 uses
-  Classes, SysUtils, Controls, LCLType, fpcunit, testregistry,
-  tyControls.TabSet, tyfpcode.app.controller, tyfpcode.app.editortabs,
+  Windows, Classes, SysUtils, Controls, Forms, LCLType, fpcunit, testregistry,
+  tyControls.TabSet, tyControls.TabStrip, tyControls.Types,
+  tyfpcode.app.controller, tyfpcode.app.editortabs,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.app.startcenter, tyfpcode.ui.welcomeframe, Menus, ATSynEdit,
   tyControls.Segmented, tyControls.Breadcrumb, tyControls.GlyphButtons,
@@ -23,7 +24,10 @@ type
     FSettingsPath: string;
     FSettingsExisted: Boolean;
     FSettingsSnapshot: RawByteString;
+    FLastClickTick: QWord;
     function Strip: TTyTabSet;
+    procedure ShowForm;
+    procedure MiddleClickTab(AIndex: Integer);
     function MakeUnit(const AName: string): string;
     procedure Press(AKey: Word; AShift: TShiftState);
     procedure StartClean;
@@ -47,7 +51,10 @@ type
     procedure OpeningAPreviewedFilePinsIt;
     procedure CtrlF4ClosesAndCtrlTabMoves;
     procedure CloseOthersKeepsOneTab;
-    procedure AnUnsavedTabShowsTheDot;
+    procedure AModifiedTabShowsTheDotNotAMark;
+    procedure ATabNamesItsFullPathInItsHint;
+    procedure AMiddleClickOnAModifiedTabAsksFirst;
+    procedure ATabChangedOnDiskTakesTheWarningInk;
     procedure TheStripIs35High;
     procedure WelcomeOpensWhenNothingElseIs;
     procedure ClosingTheLastTabShowsWelcome;
@@ -275,14 +282,110 @@ begin
     FForm.FindComponent('DocumentTabMenu'));
 end;
 
-procedure TMainFormEditorTabsTests.AnUnsavedTabShowsTheDot;
+procedure TMainFormEditorTabsTests.ShowForm;
+begin
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  FForm.Poll;
+end;
+
+procedure TMainFormEditorTabsTests.MiddleClickTab(AIndex: Integer);
+var
+  Since: QWord;
+  Tab: TRect;
+  Where: LPARAM;
+begin
+  Tab := Strip.TabRect(AIndex);
+  AssertFalse('the tab has a place on the strip', IsRectEmpty(Tab));
+  Since := GetTickCount64 - FLastClickTick;
+  if Since <= 2 * GetDoubleClickTime then
+    Sleep(2 * GetDoubleClickTime - Since);
+  Where := LPARAM((((Tab.Top + Tab.Bottom) div 2) shl 16) or
+    (((Tab.Left + Tab.Right) div 2) and $FFFF));
+  Windows.SendMessage(Strip.Handle, WM_MBUTTONDOWN, MK_MBUTTON, Where);
+  Windows.SendMessage(Strip.Handle, WM_MBUTTONUP, 0, Where);
+  FLastClickTick := GetTickCount64;
+end;
+
+procedure TMainFormEditorTabsTests.AModifiedTabShowsTheDotNotAMark;
 begin
   FForm.OpenDocument(MakeUnit('a.pas'));
   DropWelcome;
   FForm.Controller.Document.ReplaceText(UnicodeString('unit a;'#13#10'changed'));
   FForm.RefreshDocumentStrip;
-  AssertEquals('an unsaved tab starts with a dot',
-    UTF8Encode(WideChar($25CF)) + ' a.pas', Strip.Tabs[0]);
+  AssertEquals('the caption is the file name alone', 'a.pas', Strip.Tabs[0]);
+  AssertTrue('the strip knows the tab is modified', Strip.TabState(0).Modified);
+  AssertEquals('so its slot shows the dot', Ord(tsmModified),
+    Ord(Strip.TabSlotMark(0)));
+end;
+
+procedure TMainFormEditorTabsTests.ATabNamesItsFullPathInItsHint;
+var
+  Path: string;
+begin
+  Path := MakeUnit('a.pas');
+  FForm.OpenDocument(Path);
+  DropWelcome;
+  AssertEquals('the hint is the full path', Path, Strip.TabState(0).Hint);
+  AssertTrue('and the strip shows hints', Strip.ShowHint);
+end;
+
+procedure TMainFormEditorTabsTests.AMiddleClickOnAModifiedTabAsksFirst;
+var
+  Prompts: Integer;
+begin
+  ShowForm;
+  FForm.OpenDocument(MakeUnit('a.pas'));
+  DropWelcome;
+  FForm.OpenDocument(MakeUnit('b.pas'));
+  FForm.Controller.Document.ReplaceText(UnicodeString('unit b;'#13#10'changed'));
+  FForm.RefreshDocumentStrip;
+  Application.ProcessMessages;
+  Prompts := FDialogs.UnsavedPrompts;
+  FDialogs.UnsavedChoice := tucCancel;
+  MiddleClickTab(1);
+  AssertEquals('a middle click asks before it discards', Prompts + 1,
+    FDialogs.UnsavedPrompts);
+  AssertEquals('about the modified file', 'b.pas',
+    ExtractFileName(FDialogs.UnsavedPath));
+  AssertEquals('and cancel keeps the tab', 2, Strip.Tabs.Count);
+  FDialogs.UnsavedChoice := tucDiscard;
+  MiddleClickTab(1);
+  AssertEquals('discarding lets it close', 1, Strip.Tabs.Count);
+  AssertEquals('beside the other tab', 'a.pas', Strip.Tabs[0]);
+end;
+
+procedure TMainFormEditorTabsTests.ATabChangedOnDiskTakesTheWarningInk;
+var
+  First: string;
+begin
+  First := MakeUnit('first.pas');
+  FForm.OpenDocument(First);
+  DropWelcome;
+  FForm.OpenDocument(MakeUnit('second.pas'));
+  FForm.Poll;
+  AssertEquals('an untouched tab takes the theme''s ink', 0,
+    TyAlphaOf(Strip.TabState(0).TextColor));
+  Strip.TabIndex := 0;
+  FForm.Poll;
+  WriteTestFile(First, 'unit first;'#13#10'{ new }'#13#10'end.'#13#10);
+  FForm.Poll;
+  AssertEquals('the changed tab takes the warning ink',
+    ThemeTokenColor('--warning'), TyColorToLCL(Strip.TabState(0).TextColor));
+  AssertEquals('the other keeps the theme''s', 0,
+    TyAlphaOf(Strip.TabState(1).TextColor));
+  Strip.TabIndex := 1;
+  FForm.Poll;
+  AssertEquals('behind another tab it keeps the warning ink',
+    ThemeTokenColor('--warning'), TyColorToLCL(Strip.TabState(0).TextColor));
+  Strip.TabIndex := 0;
+  FForm.Poll;
+  FForm.Controller.KeepActiveDocument;
+  FForm.Poll;
+  AssertEquals('keeping the file gives the theme''s ink back', 0,
+    TyAlphaOf(Strip.TabState(0).TextColor));
 end;
 
 procedure TMainFormEditorTabsTests.TheStripIs35High;
@@ -669,8 +772,10 @@ begin
   ModuleSwitch.ItemIndex := 1;
   AssertTrue('the form edit is still there',
     Pos('Edited', UTF8Encode(FForm.Controller.Document.Text)) > 0);
-  AssertEquals('and the module tab shows it is unsaved',
-    UTF8Encode(WideChar($25CF)) + ' module_demo.pas', Strip.Tabs[0]);
+  AssertEquals('and the module tab keeps its caption', 'module_demo.pas',
+    Strip.Tabs[0]);
+  AssertEquals('while its dot shows it is unsaved', Ord(tsmModified),
+    Ord(Strip.TabSlotMark(0)));
 end;
 
 procedure TMainFormEditorTabsTests.ClosingTheModulePromptsForAnUnsavedLfm;

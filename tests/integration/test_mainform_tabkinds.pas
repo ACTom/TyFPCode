@@ -1055,7 +1055,7 @@ begin
   AssertTrue('the active tab is a flow tab',
     FForm.EditorTabs[FForm.EditorTabs.Active].Kind = etkFlow);
   AssertEquals('it is called New Item', 'New Item',
-    FForm.EditorTabs.Caption(FForm.EditorTabs.Active, False));
+    FForm.EditorTabs.Caption(FForm.EditorTabs.Active));
   AssertTrue('its frame shows', Frame.Visible);
   AssertFalse('the code editor steps aside',
     (FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit).Visible);
