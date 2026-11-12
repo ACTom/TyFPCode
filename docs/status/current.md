@@ -84,7 +84,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F126 | The README, the documents index and the Stage 1 plan said Lazarus 4.8; `lazbuild --version` on the only machine that has ever built this says 4.4. **Fixed**: 4.4 is what the evidence covers. | Found by the window pass |
 | F127 | The project could not be built without its scripts: a fresh clone gave `Broken dependency: tyfpcode_core` under plain `lazbuild`, because every dependency and the generated version include came from PowerShell. The customer asked for Lazarus idiom on the first day, and Stage 1 kept the scripts. **Fixed**: own packages through `DefaultFilename`, external ones by name, the version in the project files (SCR-8), `.lpg`, and thin wrappers. See `2026-11-05-tyfpcode-lazarus-native.md`. | Customer review |
 | F128 | Debug and Release shared package output, so changing mode rebuilt everything. **Fixed** with a per-mode build matrix: Debug, Release, Debug recompiles only the program file on the way back. | Customer review |
-| F129 | FPC 3.2.2 raises internal error 2012081306 on `tyControls.AdvanceChart.MarkerView.pas(3114)` at `-O2` and above, found the first time package code was actually optimised. `tycontrols` stays at `-O1` in Release; filed in `tycontrols-requests.md`. **Open**. | Release mode |
+| F129 | FPC 3.2.2 raises internal error 2012081306 on `tyControls.AdvanceChart.MarkerView.pas(3114)` at `-O2` and above, found the first time package code was actually optimised. `tycontrols` stayed at `-O1` in Release. **Fixed** by the pin `57f78e35`: the unit left TyControls with AdvanceChart, which TyFPCode never used, and Release now builds `tycontrols` at `-O2` with every program linking. | Release mode |
 | F130 | The placeholder icon stored every size as PNG, which the Windows resource compiler and Explorer accept and the LCL does not: it reads a PNG below 256 pixels as a bitmap header and raises `Bitmap with unknown compression (268435456)`, the bytes of the PNG width. Project Options failed on it, found by the customer in the real IDE. Only the IDE and the LCL showed it; `lazbuild` embeds the file untouched. **Fixed**: bitmaps below 256, PNG at 256, pinned by `TheApplicationIconLoadsInTheLcl`, red before and green after with only the file changed. | Customer, in the IDE |
 | F131 | Opening the project in the IDE showed three things only the IDE reveals. Session state (open tabs, jump history, the active mode) went into the tracked `.lpi`, because Lazarus defaults to that; every project now sets `SessionStorage=InProjectDir`, so it goes to the ignored `.lps`. The IDE also omits fields equal to their default, which `test_version` had assumed were present, and it asked for DWARF 3, which F111 had forbidden only because the stock LCL carries no debug info; the LCL is now compiled here, so every project and package uses it. All ten project files now match what the IDE writes, so opening one produces no diff. | Customer, in the IDE |
 | F132 | The directory layout confused its readers. `app/` held the GUI program and `src/app` the headless controller; `worker/` held eight programs in one flat directory; `tests/core` tested every layer; `docs/superpowers` named a tool; `samples/` was referenced by nothing. **Fixed**: `ide/`, `worker/<name>/`, `tests/unit`, `docs/plans` and `docs/specs`, and `samples/` is gone. Not done: `tyfpcode_core` still holds sixteen directories, because a package boundary should follow a need, such as the Extension SDK's, rather than a guess; and `TMainForm` is split during Stage 2. The customer opened, compiled and ran `ide/tyfpcode.lpi` on 2026-11-06, and the tree showed no change afterwards. | Customer review |
@@ -181,6 +181,19 @@ The shell still carries these workarounds, each removed by the task named:
 - R4, R15, R8: an unsaved tab's caption starts with `UnsavedMark`; the change bar's options are sibling
   `TTyButton`s; toasts stack in the screen's work area (A7).
 - R3, R5: Explorer and Outline are two tool windows, and the activity bar has no gear (part B).
+
+Moving the pin turned two tests red, both in the quick pick, and both are recorded here because neither is
+in the requests list as delivered:
+- `AClickOnARowKeepsTypingInTheQuery` clicked the third Command Center row, `Build`, which is disabled
+  without a project. TyControls' #165 makes a press on a disabled list view item do nothing, as LCL's list
+  view does. The test now clicks the first enabled row after the first; a disabled command was never meant
+  to be the subject.
+- `EnterRunsTheSelectedCommand`: after the query narrowed the list, no row was selected, so Enter ran
+  nothing. A selection set between `BeginUpdate` and `EndUpdate` is mapped through the rows as they were
+  before the batch and lost when the batch cleared them, a defect `6ea39e60` brought in; it is filed as
+  R21. Until it is fixed, `TTyListViewSurface` holds a selection made inside a batch and applies it when
+  the batch ends. Completion had the same defect unseen; `TypingNarrowsTheCompletion` now asserts the
+  remaining row is selected. Both were red before the fix and red again under the mutation that removes it.
 
 The plan makes six rulings:
 - Ruling: R15's actions take no keyboard focus, so `Reload from Disk`, `Keep Mine` and `Merge Changes from
