@@ -4,7 +4,7 @@ This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
 Version: declared in the project files, currently `0.9.399.0`
-Test count: 3414
+Test count: 3416
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -170,9 +170,8 @@ popover stays open when another application is clicked (the plan's Review Focus 
 
 The shell still carries these workarounds, each removed by the task named:
 - R19, R18: every frame implements `ITyThemedBackground` and answers its host's background (A2, `TTyFrame`).
-- R11, R12, R16: flags keep a press on the title box or a status item from reopening the popover it
-  closed; completion and the quick pick hand the focus back after a list click; toasts are held while a
-  popover shows (A5).
+- R16: toasts are held while a popover shows. A5 could not remove it: showing a toast still activates
+  its window for a moment, and the open popover closes as if clicked outside (a TyControls finding).
 - R9, R13, R17: the active project's caption ends with ` (active)`; a disabled notification row shows the
   `check` icon; the Tasks menu selects its row in `OnPopup` (A6).
 - R4, R15, R8: an unsaved tab's caption starts with `UnsavedMark`; the change bar's options are sibling
