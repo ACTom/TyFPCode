@@ -2373,10 +2373,12 @@ begin
   FForm.Poll;
   AssertTrue('the bar shows', ChangeBar.Visible);
   AssertTrue('merge is offered', ChangeBar.MergeAction.Visible);
+  AssertEquals('as Merge', 'Merge', ChangeBar.MergeAction.Caption);
   AssertTrue('reload is offered', ChangeBar.ReloadAction.Visible);
   AssertEquals('reload says it discards', 'Discard and Reload',
     ChangeBar.ReloadAction.Caption);
   AssertTrue('keep is offered', ChangeBar.KeepAction.Visible);
+  AssertEquals('as Keep Mine', 'Keep Mine', ChangeBar.KeepAction.Caption);
   ChangeBar.Width := 640;
   ChangeBar.ReAlign;
   Merge := ChangeBar.ChangeAlert.ActionRect(ChangeBar.MergeAction.Index);
