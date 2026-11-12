@@ -4,7 +4,7 @@ This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
 Version: declared in the project files, currently `0.9.399.0`
-Test count: 3416
+Test count: 3417
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -172,8 +172,6 @@ The shell still carries these workarounds, each removed by the task named:
 - R19, R18: every frame implements `ITyThemedBackground` and answers its host's background (A2, `TTyFrame`).
 - R16: toasts are held while a popover shows. A5 could not remove it: showing a toast still activates
   its window for a moment, and the open popover closes as if clicked outside; filed as R22.
-- R9, R13, R17: the active project's caption ends with ` (active)`; a disabled notification row shows the
-  `check` icon; the Tasks menu selects its row in `OnPopup` (A6).
 - R4, R15, R8: an unsaved tab's caption starts with `UnsavedMark`; the change bar's options are sibling
   `TTyButton`s; toasts stack in the screen's work area (A7).
 - R3, R5: Explorer and Outline are two tool windows, and the activity bar has no gear (part B).
