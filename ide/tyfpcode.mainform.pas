@@ -715,6 +715,7 @@ type
     procedure RegisterKeybindingDefaults;
     procedure ShippedCommandIds(out ACommandIds: TTyShippedCommands);
     procedure HandleToastClosed(Sender: TObject);
+    procedure HandleToastHostArea(Sender: TObject; var AArea: TRect);
     procedure RefreshToasts;
     function PopoverShowing: Boolean;
   protected
@@ -3463,6 +3464,17 @@ begin
     FClosedToasts.Add(Sender);
 end;
 
+procedure TMainForm.HandleToastHostArea(Sender: TObject; var AArea: TRect);
+var
+  StatusTop: Integer;
+begin
+  if not Assigned(FStatusBar) or not FStatusBar.IsVisible then
+    Exit;
+  StatusTop := FStatusBar.ClientToScreen(Classes.Point(0, 0)).Y;
+  if StatusTop < AArea.Bottom then
+    AArea.Bottom := StatusTop;
+end;
+
 procedure TMainForm.RefreshToasts;
 var
   Index: Integer;
@@ -4302,6 +4314,8 @@ begin
   Card.Message := AContext;
   Card.NotificationType := AType;
   Card.Position := npBottomRight;
+  Card.HostForm := Self;
+  Card.OnGetHostArea := @HandleToastHostArea;
   Card.OnClose := @HandleToastClosed;
   FToastCards.Add(Card);
   if not Visible then

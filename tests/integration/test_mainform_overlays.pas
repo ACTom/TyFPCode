@@ -13,6 +13,7 @@ uses
   tyControls.Memo, tyControls.AdvancedListBox, tyfpcode.ui.notificationsframe,
   tyfpcode.ui.changebarframe, tyfpcode.app.externalchange, tyControls.Alert,
   tyControls.Button, tyControls.TabSet, tyControls.Terminal,
+  tyControls.Notification,
   tyfpcode.app.controller, tyfpcode.app.operations, tyfpcode.app.notifications, tyfpcode.ui.layout,
   tyfpcode.app.quickpick, tyfpcode.core.process,
   tyfpcode.core.settings, tyfpcode.lang.protocol, tyfpcode.mainform,
@@ -32,6 +33,7 @@ type
     FCursorBefore: TPoint;
     FDataSink: RawByteString;
     function Child(const AName: string): TComponent;
+    function ToastWindow: TCustomForm;
     function Editor: TATSynEdit;
     function TypedLineText: string;
     procedure CollectData(Sender: TObject; const AData: RawByteString);
@@ -114,6 +116,7 @@ type
     procedure TheTitleBoxClosesAnOpenQuickPick;
     procedure ThePollTickLeavesItOpen;
     procedure AToastWaitsForTheQuickPickToClose;
+    procedure AToastStaysInsideTheWindow;
     procedure NoOverlayPanelsRemain;
     procedure AClickOnTheTitleBoxThatClosesItDoesNotReopenIt;
     procedure AClickOnARowKeepsTypingInTheQuery;
@@ -892,6 +895,54 @@ begin
   AssertEquals('with its query', 'build', QueryEdit.Text);
   AssertTrue('and its rows', Length(FForm.QuickPickTitlesForTest) > 0);
   AssertTrue('and its focus', QueryHoldsTheFocus);
+end;
+
+function TMainFormOverlaysTests.ToastWindow: TCustomForm;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  for Index := 0 to Screen.FormCount - 1 do
+    if (Screen.Forms[Index] is TTyNotificationWindow) and
+      Screen.Forms[Index].Visible then
+    begin
+      AssertNull('one toast window shows', Result);
+      Result := Screen.Forms[Index];
+    end;
+  AssertNotNull('the toast has a window', Result);
+end;
+
+procedure TMainFormOverlaysTests.AToastStaysInsideTheWindow;
+var
+  Area, Card, Client: TRect;
+  Origin: TPoint;
+  StatusTop: Integer;
+begin
+  Area := Screen.WorkAreaRect;
+  FForm.SetBounds(Area.Left + 40, Area.Top + 40,
+    (Area.Right - Area.Left) * 2 div 3, (Area.Bottom - Area.Top) * 2 div 3);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  FForm.Poll;
+  FForm.StageBuildOperationForTest('demo.lpi');
+  FForm.NoteControllerTransition(aosBuilding, aosIdle, True, 0, False);
+  Application.ProcessMessages;
+  AssertEquals('the build toasts one card', 1, FForm.ToastCardCount);
+  AssertTrue('and shows it', FForm.ToastCards[0].Showing);
+  AssertTrue('its window has a place',
+    Windows.GetWindowRect(ToastWindow.Handle, Card));
+  Origin := FForm.ClientOrigin;
+  Client := Bounds(Origin.X, Origin.Y, FForm.ClientWidth, FForm.ClientHeight);
+  StatusTop := (Child('StatusBarControl') as TControl).ClientToScreen(
+    Point(0, 0)).Y;
+  AssertTrue(Format('the card %d,%d-%d,%d lies inside the client area ' +
+    '%d,%d-%d,%d', [Card.Left, Card.Top, Card.Right, Card.Bottom,
+    Client.Left, Client.Top, Client.Right, Client.Bottom]),
+    (Card.Left >= Client.Left) and (Card.Top >= Client.Top) and
+    (Card.Right <= Client.Right) and (Card.Bottom <= Client.Bottom));
+  AssertTrue(Format('and its bottom %d is at or above the status bar''s ' +
+    'top %d', [Card.Bottom, StatusTop]), Card.Bottom <= StatusTop);
 end;
 
 procedure TMainFormOverlaysTests.AToastWaitsForTheQuickPickToClose;
