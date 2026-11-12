@@ -25,6 +25,7 @@ type
     FSettingsExisted: Boolean;
     FSettingsPath: string;
     FSettingsSnapshot: RawByteString;
+    FLastClickTick: QWord;
     function ChildNamed(const AName: string): TControl;
     function Frame: TTyNotificationsFrame;
     function WriteOrphan(const AName, AText: string): string;
@@ -131,6 +132,7 @@ procedure TMainFormNotificationsTests.ClickTheBell;
 var
   Bar: TTyStatusBar;
   Cell: TRect;
+  Since: QWord;
   Where: LPARAM;
 begin
   FForm.Poll;
@@ -138,10 +140,14 @@ begin
   Bar.Width := Bar.Parent.ClientWidth;
   Cell := Bar.PanelRect(Bar.Panels.Count - 1);
   AssertFalse('the bell panel has a cell', IsRectEmpty(Cell));
+  Since := GetTickCount64 - FLastClickTick;
+  if Since <= 2 * GetDoubleClickTime then
+    Sleep(2 * GetDoubleClickTime - Since);
   Where := LPARAM(((Bar.Height div 2) shl 16) or
     (((Cell.Left + Cell.Right) div 2) and $FFFF));
   Windows.SendMessage(Bar.Handle, WM_LBUTTONDOWN, MK_LBUTTON, Where);
   Windows.SendMessage(Bar.Handle, WM_LBUTTONUP, 0, Where);
+  FLastClickTick := GetTickCount64;
 end;
 
 procedure TMainFormNotificationsTests.TheBellOpensTheNotificationList;
