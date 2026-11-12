@@ -71,7 +71,7 @@ type
     procedure TearDown; override;
   published
     procedure RowsKeepTheirTitleSubtitleAndIcon;
-    procedure ADisabledRowShowsTheDoneIcon;
+    procedure ADisabledRowKeepsItsIconAndIsDimmed;
     procedure EnterActivatesTheSelectedRow;
     procedure ADoubleClickActivatesTheSelectedRow;
     procedure SelectionMovesAndStaysInRange;
@@ -431,14 +431,16 @@ begin
     FList.Images is TTyLucideImageList);
 end;
 
-procedure TAdvancedListBoxSurfaceTests.ADisabledRowShowsTheDoneIcon;
+procedure TAdvancedListBoxSurfaceTests.ADisabledRowKeepsItsIconAndIsDimmed;
 begin
   FSurfaceRef.AddRow(['Seen', 'old'], 'circle-alert', False);
   FSurfaceRef.AddRow(['New', 'fresh'], 'circle-alert', True);
-  AssertEquals('a disabled row shows the done icon', 'check',
+  AssertEquals('a disabled row keeps its own icon', 'circle-alert',
     FSurface.IconNameOf(0));
+  AssertFalse('a disabled row is dimmed', FList.ItemEnabled[0]);
   AssertEquals('an enabled row keeps its icon', 'circle-alert',
     FSurface.IconNameOf(1));
+  AssertTrue('an enabled row is not dimmed', FList.ItemEnabled[1]);
 end;
 
 procedure TAdvancedListBoxSurfaceTests.EnterActivatesTheSelectedRow;

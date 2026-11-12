@@ -41,6 +41,7 @@ uses
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.apiexplorerframe, tyfpcode.ui.theme,
   tyfpcode.ui.highlight, tyfpcode.app.editortabs, tyControls.TabSet,
+  tyControls.TabStrip,
   tyfpcode.ui.welcomeframe, tyfpcode.app.welcomepage, tyfpcode.core.capability,
   tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
@@ -74,6 +75,15 @@ uses
 type
   TTyShippedCommands = array[0..20] of string;
 
+  TTyDocumentTabState = record
+    Modified: Boolean;
+    Preview: Boolean;
+    Hint: string;
+    TextColor: TTyColor;
+  end;
+
+  TTyDocumentTabStates = array of TTyDocumentTabState;
+
   TTyRenameStep = (rsNone, rsApply, rsPreview, rsCancel);
 
   TTyChangeStep = (cbsNone, cbsMerge, cbsReload, cbsKeep);
@@ -103,6 +113,8 @@ type
     FCodeHost: TTyPanel;
     FDocumentTabs: TTyTabSet;
     FDocumentTabsBusy: Boolean;
+    FDocumentTabStates: TTyDocumentTabStates;
+    FChangedOnDisk: TStringList;
     FEditorTabs: TTyEditorTabs;
     FDocumentTabMenu: TTyPopupMenu;
     FContextTab: Integer;
@@ -230,9 +242,7 @@ type
     FStatusActivity: string;
     FStatusPanelItems: array of TTyStatusItem;
     FStatusIndicator: TTyActivityIndicator;
-    FStatusPressClosedIt: Boolean;
     FStatusLeftCount: Integer;
-    FStatusPressList: TTyQuickPickList;
     FPollTimer: TTimer;
     FController: TAppController;
     FRegistry: TTyToolchainRegistry;
@@ -309,10 +319,7 @@ type
     FQuickPickItems: TTyPickItems;
     FQuickPickInvokeWanted: Boolean;
     FQuickPickCloseWanted: Boolean;
-    FQuickPickClosing: Boolean;
-    FQuickPickClosedItself: Boolean;
     FQuickPickOpenedFrom: TWinControl;
-    FTitleBoxPressClosedIt: Boolean;
     FOperations: TTyOperationCenter;
     FNotifications: TTyNotificationCenter;
     FNotificationProducer: TTyNotificationProducer;
@@ -320,10 +327,7 @@ type
     FOpenOperationKind: TAppOperationState;
     FNotificationsFrame: TTyNotificationsFrame;
     FNotificationsPopover: TTyPopover;
-    FNotificationsClosing: Boolean;
-    FNotificationsClosedItself: Boolean;
     FNotificationsOpenedFrom: TWinControl;
-    FStatusPressBellClosedIt: Boolean;
     FNotificationsShown: TTyNotifications;
     FToasts: TTyToastCenter;
     FToastCards: TList;
@@ -456,6 +460,10 @@ type
     procedure HandleChangeMergeRequest(Sender: TObject);
     procedure HandleChangeReloadRequest(Sender: TObject);
     procedure HandleChangeKeepRequest(Sender: TObject);
+    function ChangeBarOffers(AStep: TTyChangeStep): Boolean;
+    procedure SetChangeCommandEnabled(const AId: string; AStep: TTyChangeStep;
+      const AReason: string);
+    procedure RequestChangeStep(AStep: TTyChangeStep);
     procedure RunPendingChange;
     procedure RefreshChangeBar;
     procedure NoteRenameAnswer;
@@ -470,15 +478,11 @@ type
     function TryRenameTextOf(const APath: string;
       out AText: UnicodeString): Boolean;
     function RenameLineOf(const APath: string; AOffset: Integer): Integer;
-    procedure HandleStatusBarMouseDown(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
-    procedure HandleStatusBarMouseUp(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
+    procedure HandleStatusPanelClick(Sender: TObject; APanel: TTyStatusPanel);
     procedure HandleStatusIndicatorMouseUp(Sender: TObject;
       Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
     procedure ClickStatusItem(AItem: TTyStatusItem);
     procedure PositionStatusIndicator;
-    function StatusPanelRect(AIndex: Integer): TRect;
     function PanelOfItem(AItem: TTyStatusItem): Integer;
     function ItemOfPanel(APanel: Integer; out AItem: TTyStatusItem): Boolean;
     procedure HandleStatusBarDrawPanel(AStatusBar: TTyCustomStatusBar;
@@ -500,6 +504,11 @@ type
     procedure HandleTabMenuCopyPath(Sender: TObject);
     procedure SyncEditorTabs;
     function TabModified(AIndex: Integer): Boolean;
+    function TabChangedOnDisk(AIndex: Integer): Boolean;
+    function DocumentTabStates: TTyDocumentTabStates;
+    procedure NoteChangeOnDisk(const APath: string; AChanged: Boolean);
+    procedure HandleDocumentTabState(Sender: TObject; AIndex: Integer;
+      var AState: TTyTabState);
     procedure ShowActiveTabBody;
     procedure HideCodeBody;
     procedure BuildTabBodies;
@@ -692,10 +701,7 @@ type
     procedure RunCenterCommand(const AId: string);
     procedure RunCenterItem(const AChosen: TTyCenterItem);
     procedure RunPendingQuickPick;
-    procedure HandleTitleBoxMouseDown(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
-    procedure HandleTitleBoxMouseUp(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
+    function QuickPickOpener(AList: TTyQuickPickList): TControl;
     procedure HandleQuickPickQueryChange(Sender: TObject);
     procedure HandleQuickPickInvokeRequest(Sender: TObject);
     procedure HandleQuickPickCloseRequest(Sender: TObject);
@@ -716,6 +722,7 @@ type
     procedure RegisterKeybindingDefaults;
     procedure ShippedCommandIds(out ACommandIds: TTyShippedCommands);
     procedure HandleToastClosed(Sender: TObject);
+    procedure HandleToastHostArea(Sender: TObject; var AArea: TRect);
     procedure RefreshToasts;
     function PopoverShowing: Boolean;
   protected
@@ -989,6 +996,11 @@ var
 
 resourcestring
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
+  ReloadFromDiskUnavailable =
+    'Available while the active file has newer text on disk.';
+  KeepMineUnavailable = 'Available while the active file has changed on disk.';
+  MergeFromDiskUnavailable =
+    'Available while a change on disk does not overlap your edits.';
   TerminalClosedSuffix =
     ' is not open. Use the Terminal action to start a session.';
 
@@ -1048,7 +1060,6 @@ const
 
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
-  StatusOperationsIndent = '     ';
   CommandTitleRunProfile = 'Run Active Profile';
   CommandTitleBuildContext = 'Change Build Context...';
   CommandTitleLaunch = 'Change Startup Project or Profile...';
@@ -1085,6 +1096,10 @@ resourcestring
   FileExportLazarusCaption = 'Export as Lazarus Template...';
   CommandTitleNewItem = 'New Item';
   CommandTitleDeploy = 'Deploy';
+  CommandTitleReloadFromDisk = 'Reload from Disk';
+  CommandTitleDiscardAndReloadFromDisk = 'Discard and Reload from Disk';
+  CommandTitleKeepMine = 'Keep Mine';
+  CommandTitleMergeFromDisk = 'Merge Changes from Disk';
   RunDeployCaption = 'Deploy...';
   FileSettingsCaption = 'Settings';
   SettingsSaveFailed = 'The settings file could not be written: %s';
@@ -1108,25 +1123,6 @@ begin
     Delete(Result, 1, Length(PresentationStatusSeparator));
   Result := StringReplace(Result, PresentationStatusSeparator, ', ',
     [rfReplaceAll]);
-end;
-
-type
-  TTyStatusBarInk = class(TTyStatusBar)
-  public
-    procedure ReadInk(out AColor: TTyColor; out AFontName: string;
-      out AWeight, ASize: Integer);
-  end;
-
-procedure TTyStatusBarInk.ReadInk(out AColor: TTyColor; out AFontName: string;
-  out AWeight, ASize: Integer);
-var
-  Style: TTyStyleSet;
-begin
-  Style := CurrentStyle;
-  AColor := Style.TextColor;
-  AFontName := Style.FontName;
-  AWeight := Style.FontWeight;
-  ASize := ResolveFontSize(Style);
 end;
 
 function DesignerWorkbenchMissingClass(const ALfmText: string;
@@ -1483,6 +1479,7 @@ begin
   FWorkspace := nil;
   inherited Destroy;
   FreeAndNil(FEditorTabs);
+  FreeAndNil(FChangedOnDisk);
 end;
 
 function TMainForm.NewMenuLeaf(const ACaption: string;
@@ -1666,28 +1663,10 @@ end;
 
 procedure TMainForm.CommandCenterButtonClick(Sender: TObject);
 begin
-  if FTitleBoxPressClosedIt then
-    Exit;
   if QuickPickShowing then
     CloseQuickPick
   else
     OpenCommandCenter;
-end;
-
-procedure TMainForm.HandleTitleBoxMouseDown(Sender: TObject;
-  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  if Button <> mbLeft then
-    Exit;
-  FTitleBoxPressClosedIt := FQuickPickClosedItself;
-  FQuickPickClosedItself := False;
-end;
-
-procedure TMainForm.HandleTitleBoxMouseUp(Sender: TObject;
-  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  if Button = mbLeft then
-    FTitleBoxPressClosedIt := False;
 end;
 
 procedure TMainForm.ToggleSideBarButtonClick(Sender: TObject);
@@ -1863,8 +1842,7 @@ begin
   FStatusBar.SimplePanel := False;
   FStatusBar.SizeGrip := False;
   FStatusBar.Height := Scale96ToForm(22);
-  FStatusBar.OnMouseDown := @HandleStatusBarMouseDown;
-  FStatusBar.OnMouseUp := @HandleStatusBarMouseUp;
+  FStatusBar.OnPanelClick := @HandleStatusPanelClick;
   FStatusBar.OnDrawPanel := @HandleStatusBarDrawPanel;
   FStatusIndicator := TTyActivityIndicator.Create(Self);
   FStatusIndicator.Name := 'StatusIndicator';
@@ -1873,7 +1851,6 @@ begin
   FStatusIndicator.Active := False;
   FStatusIndicator.Visible := False;
   FStatusIndicator.SetBounds(0, 0, Scale96ToForm(14), Scale96ToForm(14));
-  FStatusIndicator.OnMouseDown := @HandleStatusBarMouseDown;
   FStatusIndicator.OnMouseUp := @HandleStatusIndicatorMouseUp;
 
 
@@ -2035,6 +2012,10 @@ begin
 
 
   FEditorTabs := TTyEditorTabs.Create;
+  FChangedOnDisk := TStringList.Create;
+  FChangedOnDisk.CaseSensitive := False;
+  FChangedOnDisk.Sorted := True;
+  FChangedOnDisk.Duplicates := dupIgnore;
   FContextTab := -1;
   FDocumentTabs := TTyTabSet.Create(Self);
   FDocumentTabs.Name := 'DocumentTabs';
@@ -2044,6 +2025,8 @@ begin
   FDocumentTabs.Height := Scale96ToForm(35);
   FDocumentTabs.Top := 0;
   FDocumentTabs.TabsClosable := True;
+  FDocumentTabs.ShowHint := True;
+  FDocumentTabs.OnGetTabState := @HandleDocumentTabState;
   FDocumentTabs.OnTabClose := @HandleDocumentPageClose;
   FDocumentTabs.OnChange := @HandleDocumentTabChange;
   FDocumentTabs.OnReorder := @HandleDocumentPageReorder;
@@ -2291,8 +2274,6 @@ begin
   FRenamePopover.Content := FRenameFrame;
   FRenamePopover.OnShow := @HandleRenameShow;
   FRenamePopover.OnHide := @HandleRenameHide;
-  CommandCenterButton.OnMouseDown := @HandleTitleBoxMouseDown;
-  CommandCenterButton.OnMouseUp := @HandleTitleBoxMouseUp;
 
   FCenterRegistry := TTyCommandRegistry.Create;
   FCenterEngine := TTyCommandCenter.Create(FCenterRegistry);
@@ -2925,6 +2906,12 @@ begin
     CommandTitleNewItem, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.deploy',
     CommandTitleDeploy, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.reloadfromdisk',
+    CommandTitleReloadFromDisk, 'File');
+  FCenterRegistry.RegisterCommand('workbench.keepmine',
+    CommandTitleKeepMine, 'File');
+  FCenterRegistry.RegisterCommand('workbench.mergefromdisk',
+    CommandTitleMergeFromDisk, 'File');
 end;
 
 procedure TMainForm.SyncCenterEnablement;
@@ -2987,6 +2974,17 @@ begin
   FCenterRegistry.SetEnabled('workbench.notifications', True, '');
   FCenterRegistry.SetEnabled('workbench.newitem', True, '');
   FCenterRegistry.SetEnabled('workbench.deploy', True, '');
+  SetChangeCommandEnabled('workbench.reloadfromdisk', cbsReload,
+    ReloadFromDiskUnavailable);
+  if ChangeBarOffers(cbsReload) and FChangeShownModified then
+    FCenterRegistry.SetTitle('workbench.reloadfromdisk',
+      CommandTitleDiscardAndReloadFromDisk)
+  else
+    FCenterRegistry.SetTitle('workbench.reloadfromdisk',
+      CommandTitleReloadFromDisk);
+  SetChangeCommandEnabled('workbench.keepmine', cbsKeep, KeepMineUnavailable);
+  SetChangeCommandEnabled('workbench.mergefromdisk', cbsMerge,
+    MergeFromDiskUnavailable);
 end;
 
 procedure TMainForm.QueryCenter(const AQuery: string);
@@ -3260,7 +3258,6 @@ var
 begin
   FQuickPickInvokeWanted := False;
   FQuickPickCloseWanted := False;
-  FQuickPickClosedItself := False;
   if not QuickPickShowing then
     RememberOpenedFrom(FQuickPickOpenedFrom);
   FQuickPickList := AList;
@@ -3268,6 +3265,7 @@ begin
   FQuickPickItems := QuickPickSourceItems(AList);
   RenderQuickPick;
   Anchor := CommandCenterButton.ClientToScreen(Point(0, 0));
+  FQuickPick.Target := QuickPickOpener(AList);
   FQuickPick.ShowAt(Rect(Anchor.X, Anchor.Y,
     Anchor.X + CommandCenterButton.Width,
     Anchor.Y + CommandCenterButton.Height));
@@ -3277,12 +3275,7 @@ procedure TMainForm.CloseQuickPick;
 begin
   FQuickPickInvokeWanted := False;
   FQuickPickCloseWanted := False;
-  FQuickPickClosing := True;
-  try
-    FQuickPick.Hide;
-  finally
-    FQuickPickClosing := False;
-  end;
+  FQuickPick.Hide;
 end;
 
 function TMainForm.QuickPickShowing: Boolean;
@@ -3335,7 +3328,6 @@ procedure TMainForm.HandleQuickPickHide(Sender: TObject);
 begin
   FQuickPickInvokeWanted := False;
   FQuickPickCloseWanted := False;
-  FQuickPickClosedItself := not FQuickPickClosing;
   ReturnFocusAfterPopover(FQuickPickOpenedFrom);
 end;
 
@@ -3376,8 +3368,6 @@ end;
 
 procedure TMainForm.RunPendingQuickPick;
 begin
-  FQuickPickClosedItself := False;
-  FNotificationsClosedItself := False;
   if FQuickPickCloseWanted then
     CloseQuickPick
   else if FQuickPickInvokeWanted then
@@ -3482,6 +3472,17 @@ begin
     FClosedToasts.Add(Sender);
 end;
 
+procedure TMainForm.HandleToastHostArea(Sender: TObject; var AArea: TRect);
+var
+  StatusTop: Integer;
+begin
+  if not Assigned(FStatusBar) or not FStatusBar.IsVisible then
+    Exit;
+  StatusTop := FStatusBar.ClientToScreen(Classes.Point(0, 0)).Y;
+  if StatusTop < AArea.Bottom then
+    AArea.Bottom := StatusTop;
+end;
+
 procedure TMainForm.RefreshToasts;
 var
   Index: Integer;
@@ -3568,25 +3569,20 @@ var
 begin
   if NotificationsShowing then
     Exit;
-  FNotificationsClosedItself := False;
   RememberOpenedFrom(FNotificationsOpenedFrom);
   if PanelOfItem(siNotifications) < 0 then
     RefreshStatusItems;
   RenderNotifications;
-  Cell := StatusPanelRect(PanelOfItem(siNotifications));
+  Cell := FStatusBar.PanelRect(PanelOfItem(siNotifications));
   Origin := FStatusBar.ClientToScreen(Point(0, 0));
+  FNotificationsPopover.Target := FStatusBar;
   FNotificationsPopover.ShowAt(Rect(Origin.X + Cell.Left, Origin.Y,
     Origin.X + Cell.Right, Origin.Y + FStatusBar.Height));
 end;
 
 procedure TMainForm.CloseNotifications;
 begin
-  FNotificationsClosing := True;
-  try
-    FNotificationsPopover.Hide;
-  finally
-    FNotificationsClosing := False;
-  end;
+  FNotificationsPopover.Hide;
 end;
 
 procedure TMainForm.ToggleNotifications;
@@ -3642,7 +3638,6 @@ end;
 
 procedure TMainForm.HandleNotificationsHide(Sender: TObject);
 begin
-  FNotificationsClosedItself := not FNotificationsClosing;
   ReturnFocusAfterPopover(FNotificationsOpenedFrom);
 end;
 
@@ -3883,6 +3878,7 @@ const
     siLineEnding, siLanguage, siVersion, siNotifications);
   StatusBellIconWidth = 30;
   StatusItemPadding = 18;
+  StatusIndicatorRoom = 22;
   StatusItemCharWidth = 7;
   StatusItemMaxWidth = 280;
   StatusItemMinWidth = 48;
@@ -3899,8 +3895,6 @@ var
     Value := StatusItemText(AItem);
     if (Value = '') and (AItem <> siNotifications) then
       Exit;
-    if (AItem = siOperations) and (FOperations.ActiveCount > 0) then
-      Value := StatusOperationsIndent + Value;
     SetLength(Items, Length(Items) + 1);
     Items[High(Items)] := AItem;
     Texts.Add(Value);
@@ -3915,6 +3909,8 @@ var
   begin
     if AItem = siNotifications then
       Result := UTF8Length(AText) * StatusItemCharWidth + StatusBellIconWidth
+    else if (AItem = siOperations) and (FOperations.ActiveCount > 0) then
+      Result := NaturalWidth(AText) + StatusIndicatorRoom
     else
       Result := NaturalWidth(AText);
   end;
@@ -3991,6 +3987,9 @@ begin
         Shown := Texts[Index];
         Panel.Style := psOwnerDraw;
       end
+      else if (Items[Index] = siOperations) and
+        (FOperations.ActiveCount > 0) then
+        Shown := Fitted(Texts[Index], Widths[Index] - StatusIndicatorRoom)
       else
         Shown := Fitted(Texts[Index], Widths[Index]);
       if Panel.Text <> Shown then
@@ -4026,66 +4025,47 @@ begin
   end;
 end;
 
-procedure TMainForm.HandleStatusBarMouseDown(Sender: TObject;
-  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  if Button <> mbLeft then
-    Exit;
-  FStatusPressClosedIt := FQuickPickClosedItself;
-  FStatusPressList := FQuickPickList;
-  FQuickPickClosedItself := False;
-  FStatusPressBellClosedIt := FNotificationsClosedItself;
-  FNotificationsClosedItself := False;
-end;
-
-procedure TMainForm.HandleStatusBarMouseUp(Sender: TObject;
-  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+function TMainForm.QuickPickOpener(AList: TTyQuickPickList): TControl;
 var
   Item: TTyStatusItem;
   Opens: TTyQuickPickList;
-  PressClosedBell, PressClosedIt: Boolean;
 begin
-  PressClosedIt := FStatusPressClosedIt;
-  FStatusPressClosedIt := False;
-  PressClosedBell := FStatusPressBellClosedIt;
-  FStatusPressBellClosedIt := False;
-  if Button <> mbLeft then
-    Exit;
-  if not ItemOfPanel(FStatusBar.PanelAtPos(X, Y), Item) then
-    Exit;
-  if PressClosedIt and StatusItemOpensList(Item, Opens) and
-    (Opens = FStatusPressList) then
-    Exit;
-  if PressClosedBell and (Item = siNotifications) then
-    Exit;
-  ClickStatusItem(Item);
+  for Item := Low(TTyStatusItem) to High(TTyStatusItem) do
+    if StatusItemOpensList(Item, Opens) and (Opens = AList) then
+      Exit(FStatusBar);
+  Result := CommandCenterButton;
+end;
+
+procedure TMainForm.HandleStatusPanelClick(Sender: TObject;
+  APanel: TTyStatusPanel);
+var
+  Item: TTyStatusItem;
+begin
+  if ItemOfPanel(APanel.Index, Item) then
+    ClickStatusItem(Item);
 end;
 
 procedure TMainForm.HandleStatusIndicatorMouseUp(Sender: TObject;
   Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-var
-  PressClosedIt: Boolean;
 begin
-  PressClosedIt := FStatusPressClosedIt;
-  FStatusPressClosedIt := False;
-  if Button <> mbLeft then
-    Exit;
-  if PressClosedIt and (FStatusPressList = qplOperations) then
-    Exit;
-  ClickStatusItem(siOperations);
+  if (Button = mbLeft) and
+    FStatusIndicator.ClientRect.Contains(Point(X, Y)) then
+    ClickStatusItem(siOperations);
 end;
 
 procedure TMainForm.ClickStatusItem(AItem: TTyStatusItem);
+var
+  Opens: TTyQuickPickList;
 begin
+  if StatusItemOpensList(AItem, Opens) then
+  begin
+    if QuickPickShowing and (FQuickPickList = Opens) then
+      CloseQuickPick
+    else
+      OpenQuickPick(Opens);
+    Exit;
+  end;
   case AItem of
-    siBuildContext:
-      OpenQuickPick(qplBuildContext);
-    siLaunch:
-      OpenQuickPick(qplLaunch);
-    siToolchain:
-      OpenQuickPick(qplToolchain);
-    siOperations:
-      OpenQuickPick(qplOperations);
     siProblems:
       SelectBottomPage(LayoutPageProblems);
     siBranch:
@@ -4093,23 +4073,6 @@ begin
     siNotifications:
       ToggleNotifications;
   end;
-end;
-
-function TMainForm.StatusPanelRect(AIndex: Integer): TRect;
-var
-  Index, PPI: Integer;
-  Rects: TTyRectArray;
-  Widths: array of Integer;
-begin
-  PPI := FStatusBar.Font.PixelsPerInch;
-  SetLength(Widths, FStatusBar.Panels.Count);
-  for Index := 0 to High(Widths) do
-    Widths[Index] := MulDiv(FStatusBar.Panels[Index].Width, PPI, 96);
-  Rects := TyStatusPanelRects(Widths, FStatusBar.ClientWidth,
-    MulDiv(6, PPI, 96));
-  Result := Rect(0, 0, 0, 0);
-  if (AIndex >= 0) and (AIndex <= High(Rects)) then
-    Result := Rects[AIndex];
 end;
 
 function TMainForm.PanelOfItem(AItem: TTyStatusItem): Integer;
@@ -4154,15 +4117,14 @@ end;
 procedure TMainForm.HandleStatusBarDrawPanel(AStatusBar: TTyCustomStatusBar;
   APanel: TTyStatusPanel; APainter: TTyPainter; const ARect: TRect);
 var
-  FontName: string;
   Glyph: TBGRABitmap;
   IconRect: TRect;
   Ink: TTyColor;
-  Side, TextLeft, Weight, FontSize: Integer;
+  Side, TextLeft: Integer;
 begin
   if APanel.Index <> PanelOfItem(siNotifications) then
     Exit;
-  TTyStatusBarInk(FStatusBar).ReadInk(Ink, FontName, Weight, FontSize);
+  Ink := FStatusBar.PanelTextStyle.TextColor;
   Side := APainter.Scale(14);
   IconRect := Rect(ARect.Left + APainter.Scale(6),
     ARect.Top + ((ARect.Bottom - ARect.Top) - Side) div 2,
@@ -4176,15 +4138,13 @@ begin
   end;
   TextLeft := IconRect.Right + APainter.Scale(4);
   if APanel.Text <> '' then
-    APainter.DrawText(Rect(TextLeft, ARect.Top, ARect.Right, ARect.Bottom),
-      APanel.Text, FontName, FontSize, Weight, Ink, taLeftJustify, tlCenter,
-      False);
+    FStatusBar.DrawPanelText(APainter,
+      Rect(TextLeft, ARect.Top, ARect.Right, ARect.Bottom), APanel.Text);
 end;
 
 procedure TMainForm.PositionStatusIndicator;
 var
-  Index, Side: Integer;
-  Cell: TRect;
+  Index: Integer;
 begin
   if not Assigned(FStatusIndicator) then
     Exit;
@@ -4195,10 +4155,8 @@ begin
     FStatusIndicator.Visible := False;
     Exit;
   end;
-  Cell := StatusPanelRect(Index);
-  Side := Scale96ToForm(14);
-  FStatusIndicator.SetBounds(Cell.Left + Scale96ToForm(2),
-    (FStatusBar.ClientHeight - Side) div 2, Side, Side);
+  if FStatusBar.Panels[Index].Control <> FStatusIndicator then
+    FStatusBar.Panels[Index].Control := FStatusIndicator;
   FStatusIndicator.Visible := True;
   FStatusIndicator.Active := True;
 end;
@@ -4375,6 +4333,8 @@ begin
   Card.Message := AContext;
   Card.NotificationType := AType;
   Card.Position := npBottomRight;
+  Card.HostForm := Self;
+  Card.OnGetHostArea := @HandleToastHostArea;
   Card.OnClose := @HandleToastClosed;
   FToastCards.Add(Card);
   if not Visible then
@@ -4563,7 +4523,13 @@ begin
   else if AId = 'workbench.newitem' then
     OpenNewItem('')
   else if AId = 'workbench.deploy' then
-    OpenDeployFlow;
+    OpenDeployFlow
+  else if AId = 'workbench.reloadfromdisk' then
+    RequestChangeStep(cbsReload)
+  else if AId = 'workbench.keepmine' then
+    RequestChangeStep(cbsKeep)
+  else if AId = 'workbench.mergefromdisk' then
+    RequestChangeStep(cbsMerge);
 end;
 
 procedure TMainForm.RunCenterItem(const AChosen: TTyCenterItem);
@@ -4780,9 +4746,6 @@ procedure TMainForm.RunPendingCompletion;
 begin
   FCompletionActivated := False;
   FCompletionDismiss := False;
-  if ((ActiveControl = nil) or (ActiveControl = FCompletionList)) and
-    FCodeEditor.CanSetFocus then
-    FCodeEditor.SetFocus;
   CommitCompletion;
 end;
 
@@ -5016,6 +4979,38 @@ begin
   FChangeWanted := cbsKeep;
 end;
 
+function TMainForm.ChangeBarOffers(AStep: TTyChangeStep): Boolean;
+begin
+  Result := Assigned(FChangeBar) and FChangeBar.Visible;
+  if not Result then
+    Exit;
+  case AStep of
+    cbsMerge:
+      Result := FChangeBar.MergeAction.Visible;
+    cbsReload:
+      Result := FChangeBar.ReloadAction.Visible;
+    cbsKeep:
+      Result := FChangeBar.KeepAction.Visible;
+  else
+    Result := False;
+  end;
+end;
+
+procedure TMainForm.SetChangeCommandEnabled(const AId: string;
+  AStep: TTyChangeStep; const AReason: string);
+begin
+  if ChangeBarOffers(AStep) then
+    FCenterRegistry.SetEnabled(AId, True, '')
+  else
+    FCenterRegistry.SetEnabled(AId, False, AReason);
+end;
+
+procedure TMainForm.RequestChangeStep(AStep: TTyChangeStep);
+begin
+  if ChangeBarOffers(AStep) then
+    FChangeWanted := AStep;
+end;
+
 procedure TMainForm.RunPendingChange;
 var
   ErrorText: string;
@@ -5046,7 +5041,10 @@ begin
   Change := NoExternalChange;
   if Assigned(FController.Document) and (FEditorTabs.Active >= 0) and
     (FEditorTabs[FEditorTabs.Active].Kind in [etkCode, etkModule]) then
+  begin
     Change := FController.ActiveExternalChange;
+    NoteChangeOnDisk(FController.Document.Path, Change.Kind <> eckNone);
+  end;
   if Change.Kind = eckNone then
   begin
     if FChangeBar.Visible then
@@ -5958,10 +5956,97 @@ begin
   end;
 end;
 
+function TMainForm.TabChangedOnDisk(AIndex: Integer): Boolean;
+var
+  Tab: TTyEditorTab;
+begin
+  Tab := FEditorTabs[AIndex];
+  Result := (Tab.Kind in [etkCode, etkModule]) and
+    ((FChangedOnDisk.IndexOf(Tab.Path) >= 0) or
+    ((Tab.FormPath <> '') and (FChangedOnDisk.IndexOf(Tab.FormPath) >= 0)));
+end;
+
+procedure TMainForm.NoteChangeOnDisk(const APath: string; AChanged: Boolean);
+var
+  Index: Integer;
+begin
+  Index := FChangedOnDisk.IndexOf(APath);
+  if AChanged and (Index < 0) then
+    FChangedOnDisk.Add(APath)
+  else if not AChanged and (Index >= 0) then
+    FChangedOnDisk.Delete(Index);
+end;
+
+function TMainForm.DocumentTabStates: TTyDocumentTabStates;
+var
+  Index: Integer;
+  WarningInk: TTyColor;
+  Warning: TColor;
+begin
+  for Index := FChangedOnDisk.Count - 1 downto 0 do
+    if FEditorTabs.IndexOfPath(FChangedOnDisk[Index]) < 0 then
+      FChangedOnDisk.Delete(Index);
+  WarningInk := 0;
+  if FChangedOnDisk.Count > 0 then
+  begin
+    Warning := ThemeTokenColor('--warning');
+    WarningInk := TyRGB(Red(Warning), Green(Warning), Blue(Warning));
+  end;
+  Result := nil;
+  SetLength(Result, FEditorTabs.Count);
+  for Index := 0 to FEditorTabs.Count - 1 do
+  begin
+    Result[Index] := Default(TTyDocumentTabState);
+    Result[Index].Modified := TabModified(Index);
+    Result[Index].Preview := FEditorTabs[Index].Preview;
+    Result[Index].Hint := FEditorTabs.FilePath(Index);
+    if TabChangedOnDisk(Index) then
+      Result[Index].TextColor := WarningInk;
+  end;
+end;
+
+function PutDocumentTabState(const AOwned: TTyDocumentTabState;
+  var AState: TTyTabState): Boolean;
+begin
+  Result := (AState.Modified <> AOwned.Modified) or
+    (AState.Preview <> AOwned.Preview) or (AState.Hint <> AOwned.Hint) or
+    (AState.TextColor <> AOwned.TextColor);
+  AState.Modified := AOwned.Modified;
+  AState.Preview := AOwned.Preview;
+  AState.Hint := AOwned.Hint;
+  AState.TextColor := AOwned.TextColor;
+end;
+
+function SameDocumentTabStates(const AOld,
+  ANew: TTyDocumentTabStates): Boolean;
+var
+  Index: Integer;
+  State: TTyTabState;
+begin
+  Result := Length(AOld) = Length(ANew);
+  if Result then
+    for Index := 0 to High(ANew) do
+    begin
+      State := Default(TTyTabState);
+      PutDocumentTabState(AOld[Index], State);
+      if PutDocumentTabState(ANew[Index], State) then
+        Exit(False);
+    end;
+end;
+
+procedure TMainForm.HandleDocumentTabState(Sender: TObject; AIndex: Integer;
+  var AState: TTyTabState);
+begin
+  if (AIndex >= 0) and (AIndex <= High(FDocumentTabStates)) then
+    PutDocumentTabState(FDocumentTabStates[AIndex], AState);
+end;
+
 procedure TMainForm.RefreshDocumentStrip;
 var
   Captions: TStringList;
   Index: Integer;
+  States: TTyDocumentTabStates;
+  StatesChanged: Boolean;
 begin
   if not Assigned(FDocumentTabs) or not Assigned(FController) then
     Exit;
@@ -5975,9 +6060,14 @@ begin
   FDocumentTabsBusy := True;
   try
     for Index := 0 to FEditorTabs.Count - 1 do
-      Captions.Add(FEditorTabs.Caption(Index, TabModified(Index)));
+      Captions.Add(FEditorTabs.Caption(Index));
+    States := DocumentTabStates;
+    StatesChanged := not SameDocumentTabStates(FDocumentTabStates, States);
+    FDocumentTabStates := States;
     if FDocumentTabs.Tabs.Text <> Captions.Text then
-      FDocumentTabs.Tabs.Assign(Captions);
+      FDocumentTabs.Tabs.Assign(Captions)
+    else if StatesChanged then
+      FDocumentTabs.InvalidateTabStates;
     if FDocumentTabs.TabIndex <> FEditorTabs.Active then
       FDocumentTabs.TabIndex := FEditorTabs.Active;
     if FDocumentTabs.Visible <> (FEditorTabs.Count > 0) then
@@ -12191,10 +12281,7 @@ begin
   else if FCompletionDismiss then
   begin
     FCompletionDismiss := False;
-    if FCompletionList.Focused then
-      FCodeEditor.SetFocus
-    else
-      HideCompletion;
+    HideCompletion;
   end
   else if FController.CompletionPending then
     ShowCompletion(FController.TakeCompletion);

@@ -6,18 +6,16 @@ interface
 
 uses
   Classes, Forms, tyControls.TreeView, tyfpcode.core.treesurface,
-  tyfpcode.ui.treesurface, tyfpcode.ui.refactorpreview,
-  tyControls.Types, tyControls.Base;
+  tyfpcode.ui.treesurface, tyfpcode.ui.refactorpreview, tyControls.Frame;
 
 type
-  TTyRefactorPreviewFrame = class(TFrame, ITyThemedBackground)
+  TTyRefactorPreviewFrame = class(TTyFrame)
     RefactorPreviewTree: TTyTreeView;
   private
     FSurface: TTyTreeViewSurface;
     FSurfaceRef: ITyTreeSurface;
     FView: TTyRefactorPreviewView;
   public
-    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function TryLocationAt(ANode: PTyTreeNode; out APath: string;
@@ -51,11 +49,6 @@ function TTyRefactorPreviewFrame.TryLocationAt(ANode: PTyTreeNode;
   out APath: string; out AOffset: Integer): Boolean;
 begin
   Result := FView.TryLocationForNode(FSurface.NodeOf(ANode), APath, AOffset);
-end;
-
-function TTyRefactorPreviewFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
-begin
-  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

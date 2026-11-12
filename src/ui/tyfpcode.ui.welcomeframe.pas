@@ -7,14 +7,13 @@ interface
 uses
   Classes, SysUtils, Forms, Controls, tyControls.Panel, tyControls.ScrollBox,
   tyControls.HtmlLabel, tyfpcode.core.startcentersurface,
-  tyfpcode.app.welcomepage,
-  tyControls.Types, tyControls.Base;
+  tyfpcode.app.welcomepage, tyControls.Frame;
 
 type
   TTyWelcomeOpenEvent = procedure(Sender: TObject; const APath: string) of object;
   TTyWelcomeRecoveryEvent = procedure(Sender: TObject; AIndex: Integer) of object;
 
-  TTyWelcomeFrame = class(TFrame, ITyThemedBackground)
+  TTyWelcomeFrame = class(TTyFrame)
     WelcomeBody: TTyScrollBox;
     ContentPanel: TTyPanel;
     HeaderLabel: TTyHtmlLabel;
@@ -43,7 +42,6 @@ type
     function ColumnHeight(AColumn: TTyPanel): Integer;
     procedure LayoutPage;
   public
-    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure ShowPage(const ASections: TTyWelcomeSections;
@@ -310,11 +308,6 @@ end;
 procedure TTyWelcomeFrame.WelcomeBodyResize(Sender: TObject);
 begin
   LayoutPage;
-end;
-
-function TTyWelcomeFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
-begin
-  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

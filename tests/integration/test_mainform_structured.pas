@@ -53,6 +53,7 @@ type
     function OpenTwoProjectGroup: string;
     function Projects: TTyProjectsFrame;
     function ProjectNode(const APrefix: string): TTyTreeNodeItem;
+    function ProjectEmphasised(const APrefix: string): Boolean;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -515,6 +516,13 @@ begin
   Fail('the Projects tree shows ' + APrefix);
 end;
 
+function TMainFormStructuredTests.ProjectEmphasised(
+  const APrefix: string): Boolean;
+begin
+  Result := Projects.Surface.NodeEmphasised(
+    Projects.Surface.NodeOf(ProjectNode(APrefix).Node));
+end;
+
 procedure TMainFormStructuredTests.OutlineIsATree;
 var
   Tree: TComponent;
@@ -936,8 +944,10 @@ end;
 procedure TMainFormStructuredTests.TheMenuActivatesAProject;
 begin
   OpenTwoProjectGroup;
+  AssertEquals('the active project shows its bare name', 'app.lpi',
+    ProjectNode('app.lpi').Text);
   AssertTrue('the first project starts active',
-    Pos('app.lpi' + ProjectActiveSuffix, ProjectNode('app.lpi').Text) = 1);
+    ProjectEmphasised('app.lpi'));
   Projects.ProjectsTree.Selected := ProjectNode('tool.lpi').Node;
   Projects.ProjectMenu.OnPopup(Projects.ProjectMenu);
   AssertTrue('a project offers Activate', Projects.ActivateItem.Visible);
@@ -945,8 +955,10 @@ begin
   FForm.Poll;
   AssertTrue('the tool is the active project',
     Pos('tool.lpi', FForm.Controller.ActiveProjectPath) > 0);
-  AssertEquals('and the tree says so', 'tool.lpi' + ProjectActiveSuffix,
+  AssertEquals('and the tree shows its bare name', 'tool.lpi',
     ProjectNode('tool.lpi').Text);
+  AssertTrue('and draws it bold', ProjectEmphasised('tool.lpi'));
+  AssertFalse('the app is no longer bold', ProjectEmphasised('app.lpi'));
   AssertTrue('the startup project stays the app',
     Pos('app.lpi', FForm.Controller.StartupProjectPath) > 0);
 end;
@@ -1016,8 +1028,10 @@ begin
   AssertTrue('a project outside the group opens',
     FForm.OpenDocument(FRoot + 'extra' + PathDelim + 'extra.lpi'));
   FForm.Poll;
-  AssertEquals('it is shown, as the active project',
-    'extra.lpi' + ProjectActiveSuffix, ProjectNode('extra.lpi').Text);
+  AssertEquals('it is shown by its bare name', 'extra.lpi',
+    ProjectNode('extra.lpi').Text);
+  AssertTrue('and drawn bold, as the active project',
+    ProjectEmphasised('extra.lpi'));
   AssertEquals('and the group''s first project is still loaded', 'app.lpi',
     ProjectNode('app.lpi').Text);
 end;

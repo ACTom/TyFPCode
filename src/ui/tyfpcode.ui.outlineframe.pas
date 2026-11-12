@@ -7,17 +7,16 @@ interface
 uses
   Classes, SysUtils, Forms, tyControls.TreeView, tyfpcode.core.treesurface,
   tyfpcode.lang.protocol, tyfpcode.ui.treesurface, tyfpcode.ui.outlineview,
-  tyControls.Types, tyControls.Base;
+  tyControls.Frame;
 
 type
-  TTyOutlineFrame = class(TFrame, ITyThemedBackground)
+  TTyOutlineFrame = class(TTyFrame)
     OutlineTree: TTyTreeView;
   private
     FSurface: TTyTreeViewSurface;
     FSurfaceRef: ITyTreeSurface;
     FView: TTyOutlineView;
   public
-    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function TryItemAt(ANode: PTyTreeNode; out AItem: TTyLangItem): Boolean;
@@ -51,11 +50,6 @@ function TTyOutlineFrame.TryItemAt(ANode: PTyTreeNode;
   out AItem: TTyLangItem): Boolean;
 begin
   Result := FView.TryItemForNode(FSurface.NodeOf(ANode), AItem);
-end;
-
-function TTyOutlineFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
-begin
-  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

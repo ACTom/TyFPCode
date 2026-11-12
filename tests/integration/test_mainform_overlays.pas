@@ -13,6 +13,7 @@ uses
   tyControls.Memo, tyControls.AdvancedListBox, tyfpcode.ui.notificationsframe,
   tyfpcode.ui.changebarframe, tyfpcode.app.externalchange, tyControls.Alert,
   tyControls.Button, tyControls.TabSet, tyControls.Terminal,
+  tyControls.Notification,
   tyfpcode.app.controller, tyfpcode.app.operations, tyfpcode.app.notifications, tyfpcode.ui.layout,
   tyfpcode.app.quickpick, tyfpcode.core.process,
   tyfpcode.core.settings, tyfpcode.lang.protocol, tyfpcode.mainform,
@@ -28,8 +29,11 @@ type
     FSettingsExisted: Boolean;
     FSettingsSnapshot: RawByteString;
     FLastClickTick: QWord;
+    FCursorMoved: Boolean;
+    FCursorBefore: TPoint;
     FDataSink: RawByteString;
     function Child(const AName: string): TComponent;
+    function ToastWindow: TCustomForm;
     function Editor: TATSynEdit;
     function TypedLineText: string;
     procedure CollectData(Sender: TObject; const AData: RawByteString);
@@ -44,6 +48,8 @@ type
     procedure SendChordTo(AControl: TWinControl; AKey: Word;
       AShift: TShiftState);
     procedure ClickAt(AControl: TWinControl; X, Y: Integer);
+    procedure PointAt(AControl: TControl; X, Y: Integer);
+    procedure RestoreCursor;
     procedure TakeActivationAway;
     function QuickPickWindow: TCustomForm;
     function QueryHoldsTheFocus: Boolean;
@@ -67,10 +73,14 @@ type
     function NotificationsWindow: TCustomForm;
     function BellPanelIndex: Integer;
     function BellX: Integer;
+    function IndicatorX: Integer;
     function ChangeBar: TTyChangeBarFrame;
     function OpenChangeUnit(const AName, AText: string): string;
     procedure WriteBehind(const APath, AText: string);
-    procedure ClickAndPoll(AButton: TTyButton);
+    procedure ClickAndPoll(AAction: TTyAlertAction);
+    function CommandDetail(const AId: string): string;
+    function CommandTitle(const AId: string): string;
+    procedure RunCommand(const AId: string);
     procedure ShowForm;
     procedure DoubleClickAt(AControl: TWinControl; X, Y: Integer);
     function SearchBox: TWinControl;
@@ -107,6 +117,7 @@ type
     procedure TheTitleBoxClosesAnOpenQuickPick;
     procedure ThePollTickLeavesItOpen;
     procedure AToastWaitsForTheQuickPickToClose;
+    procedure AToastStaysInsideTheWindow;
     procedure NoOverlayPanelsRemain;
     procedure AClickOnTheTitleBoxThatClosesItDoesNotReopenIt;
     procedure AClickOnARowKeepsTypingInTheQuery;
@@ -123,7 +134,11 @@ type
     procedure EveryStatusListHasACommand;
     procedure RunActiveProfileNeedsAnActiveProfile;
     procedure AStatusPressThatClosesItsListDoesNotReopenIt;
+    procedure AStatusPressClosesTheListItsCommandOpened;
     procedure AClickOnTheIndicatorThatClosesTheListDoesNotReopenIt;
+    procedure AClickOnTheSpinnerIsAClickOnItsItem;
+    procedure TheCutOperationsTextLeavesTheSpinnerItsRoom;
+    procedure AQuickSecondPressOnTheSpinnerCountsLikeOneOnTheText;
     procedure F2OpensTheRenameBoxAtTheIdentifier;
     procedure EnterAppliesARenameThatNeedsNoReview;
     procedure AnAppliedRenameKeepsTheCaret;
@@ -147,6 +162,7 @@ type
     procedure EscapeFromTheBellListReturnsToTheSearchBox;
     procedure TheBarAppearsAboveTheEditor;
     procedure ReloadFromTheBarLoadsTheDiskText;
+    procedure AClickOnTheBarsReloadReloads;
     procedure ReloadFromTheBarKeepsTheCaretAndTheTopLine;
     procedure TheBarFollowsTheActiveTab;
     procedure CtrlShiftPInTheTerminalOpensTheCommandCenter;
@@ -164,11 +180,16 @@ type
     procedure KeepMineFromTheBarHidesItUntilTheFileChanges;
     procedure MergeFromTheBarSavesBothSides;
     procedure MergeFromTheBarKeepsTheCaretLine;
+    procedure EveryChangeBarActionIsACommand;
+    procedure ReloadFromDiskOnAModifiedFileSaysItDiscards;
     procedure AnIdlePollLeavesTheBarAlone;
     procedure AReopenedFileShowsNoStaleBar;
   end;
 
 implementation
+
+uses
+  LazUTF8;
 
 const
   OverlaysTreeRemovalDeadlineMs = QWord(30000);
@@ -331,6 +352,7 @@ begin
   Type_('B');
   AssertEquals('FooB leaves one', 1, Length(FForm.CompletionRowsForTest));
   AssertEquals('FooBar', 'FooBar', FForm.CompletionRowsForTest[0]);
+  AssertEquals('and it is selected', 0, FForm.CompletionSelectedForTest);
 end;
 
 procedure TMainFormOverlaysTests.EnterInsertsTheSelectedItem;
@@ -583,6 +605,33 @@ begin
   FLastClickTick := GetTickCount64;
 end;
 
+procedure TMainFormOverlaysTests.PointAt(AControl: TControl; X, Y: Integer);
+var
+  Actual, Where: TPoint;
+begin
+  if not FCursorMoved then
+  begin
+    FCursorBefore := Mouse.CursorPos;
+    FCursorMoved := True;
+  end;
+  Where := AControl.ClientToScreen(Point(X, Y));
+  Mouse.CursorPos := Where;
+  Actual := Mouse.CursorPos;
+  AssertTrue(Format('the cursor is over %s at %d,%d, not %d,%d ' +
+    '(form %d,%d %dx%d, screen %dx%d)', [AControl.Name, Where.X, Where.Y,
+    Actual.X, Actual.Y, FForm.Left, FForm.Top, FForm.Width, FForm.Height,
+    Screen.Width, Screen.Height]), (Actual.X = Where.X) and
+    (Actual.Y = Where.Y));
+end;
+
+procedure TMainFormOverlaysTests.RestoreCursor;
+begin
+  if not FCursorMoved then
+    Exit;
+  FCursorMoved := False;
+  Mouse.CursorPos := FCursorBefore;
+end;
+
 procedure TMainFormOverlaysTests.DoubleClickAt(AControl: TWinControl;
   X, Y: Integer);
 var
@@ -806,7 +855,12 @@ begin
   SendChordTo(Terminal, VK_P, [ssCtrl, ssShift]);
   AssertTrue('the quick pick is open', FForm.QuickPickShowing);
   FForm.ActiveControl := SearchBox;
-  TakeActivationAway;
+  try
+    PointAt(SearchBox, SearchBox.Width div 2, SearchBox.Height div 2);
+    TakeActivationAway;
+  finally
+    RestoreCursor;
+  end;
   AssertFalse('losing activation closes it', FForm.QuickPickShowing);
   AssertTrue('and the control the click focused keeps the focus',
     FForm.ActiveControl = SearchBox);
@@ -845,6 +899,54 @@ begin
   AssertEquals('with its query', 'build', QueryEdit.Text);
   AssertTrue('and its rows', Length(FForm.QuickPickTitlesForTest) > 0);
   AssertTrue('and its focus', QueryHoldsTheFocus);
+end;
+
+function TMainFormOverlaysTests.ToastWindow: TCustomForm;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  for Index := 0 to Screen.FormCount - 1 do
+    if (Screen.Forms[Index] is TTyNotificationWindow) and
+      Screen.Forms[Index].Visible then
+    begin
+      AssertNull('one toast window shows', Result);
+      Result := Screen.Forms[Index];
+    end;
+  AssertNotNull('the toast has a window', Result);
+end;
+
+procedure TMainFormOverlaysTests.AToastStaysInsideTheWindow;
+var
+  Area, Card, Client: TRect;
+  Origin: TPoint;
+  StatusTop: Integer;
+begin
+  Area := Screen.WorkAreaRect;
+  FForm.SetBounds(Area.Left + 40, Area.Top + 40,
+    (Area.Right - Area.Left) * 2 div 3, (Area.Bottom - Area.Top) * 2 div 3);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  FForm.Poll;
+  FForm.StageBuildOperationForTest('demo.lpi');
+  FForm.NoteControllerTransition(aosBuilding, aosIdle, True, 0, False);
+  Application.ProcessMessages;
+  AssertEquals('the build toasts one card', 1, FForm.ToastCardCount);
+  AssertTrue('and shows it', FForm.ToastCards[0].Showing);
+  AssertTrue('its window has a place',
+    Windows.GetWindowRect(ToastWindow.Handle, Card));
+  Origin := FForm.ClientOrigin;
+  Client := Bounds(Origin.X, Origin.Y, FForm.ClientWidth, FForm.ClientHeight);
+  StatusTop := (Child('StatusBarControl') as TControl).ClientToScreen(
+    Point(0, 0)).Y;
+  AssertTrue(Format('the card %d,%d-%d,%d lies inside the client area ' +
+    '%d,%d-%d,%d', [Card.Left, Card.Top, Card.Right, Card.Bottom,
+    Client.Left, Client.Top, Client.Right, Client.Bottom]),
+    (Card.Left >= Client.Left) and (Card.Top >= Client.Top) and
+    (Card.Right <= Client.Right) and (Card.Bottom <= Client.Bottom));
+  AssertTrue(Format('and its bottom %d is at or above the status bar''s ' +
+    'top %d', [Card.Bottom, StatusTop]), Card.Bottom <= StatusTop);
 end;
 
 procedure TMainFormOverlaysTests.AToastWaitsForTheQuickPickToClose;
@@ -888,41 +990,60 @@ end;
 
 procedure TMainFormOverlaysTests.AClickOnTheTitleBoxThatClosesItDoesNotReopenIt;
 var
+  Bar: TTyStatusBar;
   Button: TWinControl;
 begin
+  ShowForm;
+  Bar := Child('StatusBarControl') as TTyStatusBar;
   Button := FForm.CommandCenterButton;
   FForm.OpenCommandCenter;
-  TakeActivationAway;
-  AssertFalse('losing activation closes the quick pick',
-    FForm.QuickPickShowing);
-  ClickAt(Button, Button.Width div 4, Button.Height div 2);
-  AssertFalse('the press that took activation away does not reopen it',
-    FForm.QuickPickShowing);
-  ClickAt(Button, Button.Width div 2, Button.Height div 2);
-  AssertTrue('the next click on the title box opens it',
-    FForm.QuickPickShowing);
-  TakeActivationAway;
-  FForm.Poll;
-  ClickAt(Button, 3 * Button.Width div 4, Button.Height div 2);
-  AssertTrue('a click after the poll tick is a click of its own',
-    FForm.QuickPickShowing);
+  try
+    PointAt(Button, Button.Width div 4, Button.Height div 2);
+    TakeActivationAway;
+    AssertTrue('a press on the title box leaves the quick pick to it',
+      FForm.QuickPickShowing);
+    ClickAt(Button, Button.Width div 4, Button.Height div 2);
+    AssertFalse('the press that took activation away does not reopen it',
+      FForm.QuickPickShowing);
+    ClickAt(Button, Button.Width div 2, Button.Height div 2);
+    AssertTrue('the next click on the title box opens it',
+      FForm.QuickPickShowing);
+    PointAt(Bar, Bar.Width div 2, Bar.Height div 2);
+    TakeActivationAway;
+    AssertFalse('losing activation closes the quick pick',
+      FForm.QuickPickShowing);
+    FForm.Poll;
+    PointAt(Button, 3 * Button.Width div 4, Button.Height div 2);
+    ClickAt(Button, 3 * Button.Width div 4, Button.Height div 2);
+    AssertTrue('a click after the poll tick is a click of its own',
+      FForm.QuickPickShowing);
+  finally
+    RestoreCursor;
+  end;
 end;
 
 procedure TMainFormOverlaysTests.AClickOnARowKeepsTypingInTheQuery;
 var
   List: TTyListView;
   Popup: TCustomForm;
+  Row: Integer;
   RowY: Integer;
 begin
   FForm.OpenCommandCenter;
   Popup := QuickPickWindow;
   List := Child('ResultsList') as TTyListView;
+  Row := 1;
+  while (Row < List.Items.Count) and
+    (lisDisabled in List.Items[Row].States) do
+    Inc(Row);
+  AssertTrue('a command after the first is available', Row < List.Items.Count);
   RowY := 0;
-  while (RowY < List.ClientHeight) and (List.GetItemAt(40, RowY) <> 2) do
+  while (RowY < List.ClientHeight) and (List.GetItemAt(40, RowY) <> Row) do
     Inc(RowY);
-  AssertTrue('the third row is on screen', RowY < List.ClientHeight);
+  AssertTrue('its row is on screen', RowY < List.ClientHeight);
   ClickAt(List, 40, RowY);
-  AssertEquals('the click selects the row', 2, FForm.QuickPickSelectedForTest);
+  AssertEquals('the click selects the row', Row,
+    FForm.QuickPickSelectedForTest);
   AssertTrue('focus goes back to the query', QueryHoldsTheFocus);
   TypeInto(Popup.ActiveControl, 'b');
   AssertEquals('a typed character lands in the query', 'b', QueryEdit.Text);
@@ -946,15 +1067,15 @@ end;
 function TMainFormOverlaysTests.PanelX(const AText: string): Integer;
 var
   Bar: TTyStatusBar;
+  Cell: TRect;
   Panel: Integer;
 begin
   Bar := Child('StatusBarControl') as TTyStatusBar;
   Panel := StatusPanelOf(AText);
   AssertTrue('a panel holds ' + AText, Panel >= 0);
-  for Result := 0 to Bar.ClientWidth - 1 do
-    if Bar.PanelAtPos(Result, Bar.Height div 2) = Panel then
-      Exit;
-  Fail('no point of the status bar is in the panel ' + AText);
+  Cell := Bar.PanelRect(Panel);
+  AssertFalse('the panel ' + AText + ' has a cell', IsRectEmpty(Cell));
+  Result := (Cell.Left + Cell.Right) div 2;
 end;
 
 procedure TMainFormOverlaysTests.ClickStatusPanel(const AText: string);
@@ -962,7 +1083,7 @@ var
   Bar: TTyStatusBar;
 begin
   Bar := Child('StatusBarControl') as TTyStatusBar;
-  Bar.OnMouseUp(Bar, mbLeft, [], PanelX(AText), Bar.Height div 2);
+  ClickAt(Bar, PanelX(AText), Bar.Height div 2);
 end;
 
 procedure TMainFormOverlaysTests.OpenBuildModes;
@@ -1186,6 +1307,7 @@ var
   ContextText, LaunchText: string;
   Y: Integer;
 begin
+  ShowForm;
   OpenBuildModes;
   Bar := Child('StatusBarControl') as TTyStatusBar;
   Y := Bar.Height div 2;
@@ -1193,41 +1315,181 @@ begin
   LaunchText := FForm.StatusItemText(siLaunch);
   ClickStatusPanel(ContextText);
   AssertTrue('the list opens', FForm.QuickPickShowing);
-  TakeActivationAway;
-  AssertFalse('losing activation closes it', FForm.QuickPickShowing);
-  Bar.OnMouseDown(Bar, mbLeft, [], PanelX(ContextText), Y);
-  Bar.OnMouseUp(Bar, mbLeft, [], PanelX(ContextText), Y);
-  AssertFalse('the press that closed it does not reopen it',
-    FForm.QuickPickShowing);
-  ClickStatusPanel(ContextText);
-  AssertTrue('the next click opens it', FForm.QuickPickShowing);
-  TakeActivationAway;
-  Bar.OnMouseDown(Bar, mbLeft, [], PanelX(LaunchText), Y);
-  Bar.OnMouseUp(Bar, mbLeft, [], PanelX(LaunchText), Y);
-  AssertTrue('a press on another item opens that item''s list',
-    FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplLaunch));
+  try
+    PointAt(Bar, PanelX(ContextText), Y);
+    TakeActivationAway;
+    AssertTrue('a press on its item leaves the list to it',
+      FForm.QuickPickShowing);
+    ClickAt(Bar, PanelX(ContextText), Y);
+    AssertFalse('the press that closed it does not reopen it',
+      FForm.QuickPickShowing);
+    ClickStatusPanel(ContextText);
+    AssertTrue('the next click opens it', FForm.QuickPickShowing);
+    PointAt(Bar, PanelX(LaunchText), Y);
+    TakeActivationAway;
+    AssertTrue('a press on another item leaves the list to it',
+      FForm.QuickPickShowing);
+    ClickAt(Bar, PanelX(LaunchText), Y);
+    AssertTrue('a press on another item opens that item''s list',
+      FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplLaunch));
+    PointAt(FForm.CommandCenterButton, FForm.CommandCenterButton.Width div 2,
+      FForm.CommandCenterButton.Height div 2);
+    TakeActivationAway;
+    AssertFalse('losing activation to a click off the bar closes it',
+      FForm.QuickPickShowing);
+  finally
+    RestoreCursor;
+  end;
+end;
+
+procedure TMainFormOverlaysTests.AStatusPressClosesTheListItsCommandOpened;
+var
+  Bar: TTyStatusBar;
+  ContextText: string;
+  Y: Integer;
+begin
+  ShowForm;
+  OpenBuildModes;
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Y := Bar.Height div 2;
+  ContextText := FForm.StatusItemText(siBuildContext);
+  FForm.OpenQuickPick(qplCommands);
+  FForm.InvokeQuickPickItemForTest('workbench.buildcontext');
+  FForm.Poll;
+  AssertTrue('the command opens the build context list',
+    FForm.QuickPickShowing and
+    (FForm.QuickPickListForTest = qplBuildContext));
+  try
+    PointAt(Bar, PanelX(ContextText), Y);
+    TakeActivationAway;
+    ClickAt(Bar, PanelX(ContextText), Y);
+    AssertFalse('a press on its status item closes it',
+      FForm.QuickPickShowing);
+  finally
+    RestoreCursor;
+  end;
 end;
 
 procedure TMainFormOverlaysTests.AClickOnTheIndicatorThatClosesTheListDoesNotReopenIt;
 var
+  Bar: TTyStatusBar;
   Indicator: TTyActivityIndicator;
 begin
+  ShowForm;
+  Bar := Child('StatusBarControl') as TTyStatusBar;
   Indicator := Child('StatusIndicator') as TTyActivityIndicator;
   FForm.Operations.StartOperation('build', 'Build', 'demo');
   FForm.Poll;
   AssertTrue('the indicator shows', Indicator.Visible);
-  Indicator.OnMouseUp(Indicator, mbLeft, [], 2, 2);
+  ClickAt(Bar, IndicatorX, Bar.Height div 2);
   AssertTrue('a click on it opens the operations list',
     FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
-  TakeActivationAway;
-  AssertFalse('losing activation closes it', FForm.QuickPickShowing);
-  Indicator.OnMouseDown(Indicator, mbLeft, [], 2, 2);
-  Indicator.OnMouseUp(Indicator, mbLeft, [], 2, 2);
-  AssertFalse('the press that closed it does not reopen it',
+  try
+    PointAt(Bar, IndicatorX, Bar.Height div 2);
+    TakeActivationAway;
+    AssertTrue('a press on it leaves the list to it', FForm.QuickPickShowing);
+    ClickAt(Bar, IndicatorX, Bar.Height div 2);
+    AssertFalse('the press that closed it does not reopen it',
+      FForm.QuickPickShowing);
+    ClickAt(Bar, IndicatorX, Bar.Height div 2);
+    AssertTrue('the next click opens it', FForm.QuickPickShowing);
+  finally
+    RestoreCursor;
+  end;
+end;
+
+procedure TMainFormOverlaysTests.AClickOnTheSpinnerIsAClickOnItsItem;
+var
+  Bar: TTyStatusBar;
+  Indicator: TTyActivityIndicator;
+begin
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Indicator := Child('StatusIndicator') as TTyActivityIndicator;
+  FForm.Operations.StartOperation('build', 'Build', 'demo');
+  FForm.Poll;
+  AssertTrue('the indicator shows', Indicator.Visible);
+  AssertFalse('nothing is open yet', FForm.QuickPickShowing);
+  ClickAt(Bar, IndicatorX, Bar.Height div 2);
+  AssertTrue('a click on the spinner is a click on the operations item',
+    FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
+end;
+
+procedure TMainFormOverlaysTests.AQuickSecondPressOnTheSpinnerCountsLikeOneOnTheText;
+var
+  Bar: TTyStatusBar;
+  Indicator: TTyActivityIndicator;
+  Panel, Y: Integer;
+begin
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Indicator := Child('StatusIndicator') as TTyActivityIndicator;
+  Y := Bar.Height div 2;
+  FForm.Operations.StartOperation('build', 'Build', 'demo');
+  FForm.Poll;
+  AssertTrue('the indicator shows', Indicator.Visible);
+  Panel := Bar.PanelAtPos(IndicatorX, Y);
+  AssertTrue('the spinner sits on the operations panel',
+    (Panel >= 0) and (Bar.Panels[Panel].Control = Indicator));
+  DoubleClickAt(Bar, Bar.PanelRect(Panel).Right - 4, Y);
+  AssertFalse('a quick second press on the text closes the list the first opened',
     FForm.QuickPickShowing);
-  Indicator.OnMouseDown(Indicator, mbLeft, [], 2, 2);
-  Indicator.OnMouseUp(Indicator, mbLeft, [], 2, 2);
-  AssertTrue('the next click opens it', FForm.QuickPickShowing);
+  DoubleClickAt(Bar, IndicatorX, Y);
+  AssertFalse('and so does a quick second press on the spinner',
+    FForm.QuickPickShowing);
+  ClickAt(Bar, IndicatorX, Y);
+  AssertTrue('a single press on the spinner still opens it',
+    FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
+end;
+
+procedure TMainFormOverlaysTests.TheCutOperationsTextLeavesTheSpinnerItsRoom;
+const
+  StatusCharWidth = 7;
+  StatusTextPadding = 18;
+var
+  Bar: TTyStatusBar;
+  Indicator: TTyActivityIndicator;
+  Panel, Needed, Room, Wide: Integer;
+  Box: TRect;
+  Shown: string;
+
+  function OperationsPanel: Integer;
+  begin
+    for Result := 0 to Bar.Panels.Count - 1 do
+      if Bar.Panels[Result].Control = Indicator then
+        Exit;
+    Result := -1;
+  end;
+
+begin
+  ShowForm;
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Indicator := Child('StatusIndicator') as TTyActivityIndicator;
+  FForm.Operations.StartOperation('build', 'Build', 'demo');
+  FForm.Poll;
+  Wide := FForm.Scale96ToForm(640);
+  repeat
+    Dec(Wide, FForm.Scale96ToForm(8));
+    FForm.Width := Wide;
+    FForm.Poll;
+    Panel := OperationsPanel;
+    AssertTrue('the spinner sits on a panel', Panel >= 0);
+    Shown := Bar.Panels[Panel].Text;
+  until (Shown <> FForm.StatusItemText(siOperations)) or
+    (Wide < FForm.Scale96ToForm(240));
+  AssertTrue(Format('a narrow window cuts the operations text: %s at %d',
+    [Shown, Wide]), Shown <> FForm.StatusItemText(siOperations));
+  Box := Bar.PanelTextRect(Panel);
+  Needed := UTF8Length(Shown) * StatusCharWidth + StatusTextPadding;
+  Room := FForm.ScaleFormTo96(Box.Right - Box.Left);
+  AssertTrue(Format('%s fits beside the spinner: %d <= %d',
+    [Shown, Needed, Room]), Needed <= Room);
+end;
+
+function TMainFormOverlaysTests.IndicatorX: Integer;
+var
+  Indicator: TTyActivityIndicator;
+begin
+  Indicator := Child('StatusIndicator') as TTyActivityIndicator;
+  Result := Indicator.Left + Indicator.Width div 2;
 end;
 
 procedure TMainFormOverlaysTests.OpenRenameUnit;
@@ -1712,14 +1974,14 @@ end;
 function TMainFormOverlaysTests.BellX: Integer;
 var
   Bar: TTyStatusBar;
+  Cell: TRect;
 begin
   Bar := Child('StatusBarControl') as TTyStatusBar;
   FForm.Poll;
   Bar.Width := Bar.Parent.ClientWidth;
-  for Result := 0 to Bar.ClientWidth - 1 do
-    if Bar.PanelAtPos(Result, Bar.Height div 2) = BellPanelIndex then
-      Exit;
-  Fail('no point of the status bar is in the bell panel');
+  Cell := Bar.PanelRect(BellPanelIndex);
+  AssertFalse('the bell panel has a cell', IsRectEmpty(Cell));
+  Result := (Cell.Left + Cell.Right) div 2;
 end;
 
 procedure TMainFormOverlaysTests.TheBellShowsTheActiveCount;
@@ -1769,23 +2031,32 @@ var
   Bar: TTyStatusBar;
   X, Y: Integer;
 begin
+  ShowForm;
   Bar := Child('StatusBarControl') as TTyStatusBar;
   Y := Bar.Height div 2;
   FForm.Notifications.Notify(ntAlert, 'One', 'a', 'test');
   FForm.Poll;
   X := BellX;
-  Bar.OnMouseDown(Bar, mbLeft, [], X, Y);
-  Bar.OnMouseUp(Bar, mbLeft, [], X, Y);
+  ClickAt(Bar, X, Y);
   AssertTrue('a click on the bell opens the list', FForm.NotificationsShowing);
-  NotificationsWindow.Perform(CM_DEACTIVATE, 0, 0);
-  AssertFalse('losing activation closes it', FForm.NotificationsShowing);
-  Bar.OnMouseDown(Bar, mbLeft, [], X, Y);
-  Bar.OnMouseUp(Bar, mbLeft, [], X, Y);
-  AssertFalse('the press that closed it does not reopen it',
-    FForm.NotificationsShowing);
-  Bar.OnMouseDown(Bar, mbLeft, [], X, Y);
-  Bar.OnMouseUp(Bar, mbLeft, [], X, Y);
-  AssertTrue('the next click opens it', FForm.NotificationsShowing);
+  try
+    PointAt(Bar, X, Y);
+    NotificationsWindow.Perform(CM_DEACTIVATE, 0, 0);
+    AssertTrue('a press on the bell leaves the list to it',
+      FForm.NotificationsShowing);
+    ClickAt(Bar, X, Y);
+    AssertFalse('the press that closed it does not reopen it',
+      FForm.NotificationsShowing);
+    ClickAt(Bar, X, Y);
+    AssertTrue('the next click opens it', FForm.NotificationsShowing);
+    PointAt(FForm.CommandCenterButton, FForm.CommandCenterButton.Width div 2,
+      FForm.CommandCenterButton.Height div 2);
+    NotificationsWindow.Perform(CM_DEACTIVATE, 0, 0);
+    AssertFalse('losing activation to a click off the bar closes it',
+      FForm.NotificationsShowing);
+  finally
+    RestoreCursor;
+  end;
 end;
 
 procedure TMainFormOverlaysTests.TheBellAndTheIndicatorLandOnTheirOwnPanels;
@@ -1804,16 +2075,18 @@ begin
   X := Indicator.Left + Indicator.Width div 2;
   Panel := Bar.PanelAtPos(X, Y);
   AssertTrue('the indicator sits on a panel', Panel >= 0);
+  AssertTrue('the panel owns the indicator',
+    Bar.Panels[Panel].Control = Indicator);
   AssertTrue('and it is the operations panel: ' + Bar.Panels[Panel].Text,
     Pos('operation', Bar.Panels[Panel].Text) > 0);
   AssertTrue('the bell is to the right of it', BellPanelIndex > Panel);
   AssertEquals('the bell panel holds the count', '1',
     Bar.Panels[BellPanelIndex].Text);
-  Bar.OnMouseUp(Bar, mbLeft, [], BellX, Y);
+  ClickAt(Bar, BellX, Y);
   AssertTrue('a click on the bell opens the notifications and no other list',
     FForm.NotificationsShowing and not FForm.QuickPickShowing);
   FForm.CloseNotifications;
-  Bar.OnMouseUp(Bar, mbLeft, [], X, Y);
+  ClickAt(Bar, Bar.PanelRect(Panel).Right - 4, Y);
   AssertTrue('a click on the operations panel opens the operations list',
     FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
   AssertFalse('and not the notifications', FForm.NotificationsShowing);
@@ -1878,10 +2151,12 @@ begin
   WriteTestFile(APath, AText);
 end;
 
-procedure TMainFormOverlaysTests.ClickAndPoll(AButton: TTyButton);
+procedure TMainFormOverlaysTests.ClickAndPoll(AAction: TTyAlertAction);
 begin
-  AssertTrue('the button shows', AButton.Visible);
-  AButton.Click;
+  AssertTrue('the action shows', AAction.Visible);
+  AssertTrue('the bar hears its actions',
+    Assigned(ChangeBar.ChangeAlert.OnAction));
+  ChangeBar.ChangeAlert.OnAction(ChangeBar.ChangeAlert, AAction);
   FForm.Poll;
 end;
 
@@ -1903,10 +2178,10 @@ begin
     ChangeBar.Top < Editor.Top);
   AssertEquals('it is 32 high', 32, ChangeBar.Height);
   AssertTrue('a clean document can be reloaded',
-    ChangeBar.ReloadButton.Visible);
-  AssertEquals('with a plain caption', 'Reload', ChangeBar.ReloadButton.Caption);
-  AssertFalse('and not merged', ChangeBar.MergeButton.Visible);
-  AssertTrue('and kept', ChangeBar.KeepButton.Visible);
+    ChangeBar.ReloadAction.Visible);
+  AssertEquals('with a plain caption', 'Reload', ChangeBar.ReloadAction.Caption);
+  AssertFalse('and not merged', ChangeBar.MergeAction.Visible);
+  AssertTrue('and kept', ChangeBar.KeepAction.Visible);
   AssertEquals('it warns', Ord(atWarning), Ord(ChangeBar.ChangeAlert.AlertType));
   AssertEquals('it names the file', 'changed.pas changed on disk.',
     ChangeBar.ChangeAlert.Message);
@@ -1919,11 +2194,34 @@ begin
   Path := OpenChangeUnit('changed.pas', 'unit changed;'#10'end.'#10);
   WriteBehind(Path, 'unit changed;'#10'{ new }'#10'end.'#10);
   FForm.Poll;
-  ClickAndPoll(ChangeBar.ReloadButton);
+  ClickAndPoll(ChangeBar.ReloadAction);
   AssertEquals('the editor shows the disk text', '{ new }',
     string(Editor.Strings.Lines[1]));
   AssertFalse('the bar goes', ChangeBar.Visible);
   AssertFalse('the document is clean', FForm.Controller.Document.Modified);
+end;
+
+procedure TMainFormOverlaysTests.AClickOnTheBarsReloadReloads;
+var
+  Alert: TControl;
+  Path: string;
+  Reload: TRect;
+begin
+  ShowForm;
+  Path := OpenChangeUnit('clicked.pas', 'unit clicked;'#10'end.'#10);
+  WriteBehind(Path, 'unit clicked;'#10'{ new }'#10'end.'#10);
+  FForm.Poll;
+  Application.ProcessMessages;
+  AssertTrue('the bar shows', ChangeBar.Visible);
+  Alert := ChangeBar.ChangeAlert;
+  Reload := ChangeBar.ChangeAlert.ActionRect(ChangeBar.ReloadAction.Index);
+  AssertFalse('reload has a place on the bar', IsRectEmpty(Reload));
+  ClickAt(ChangeBar, Alert.Left + (Reload.Left + Reload.Right) div 2,
+    Alert.Top + (Reload.Top + Reload.Bottom) div 2);
+  FForm.Poll;
+  AssertEquals('the editor shows the disk text', '{ new }',
+    string(Editor.Strings.Lines[1]));
+  AssertFalse('the bar goes', ChangeBar.Visible);
 end;
 
 procedure TMainFormOverlaysTests.ReloadFromTheBarKeepsTheCaretAndTheTopLine;
@@ -1944,7 +2242,7 @@ begin
   WriteBehind(Path, 'changed' + #10 + Copy(Body, Pos(#10, Body) + 1,
     Length(Body)));
   FForm.Poll;
-  ClickAndPoll(ChangeBar.ReloadButton);
+  ClickAndPoll(ChangeBar.ReloadAction);
   AssertEquals('the editor shows the disk text', 'changed',
     string(Editor.Strings.Lines[0]));
   AssertEquals('the caret stays on its line', 80, Editor.Carets[0].PosY);
@@ -1952,7 +2250,7 @@ begin
   AssertEquals('the top line stays', 60, Editor.LineTop);
   WriteBehind(Path, 'one'#10'two'#10'three'#10);
   FForm.Poll;
-  ClickAndPoll(ChangeBar.ReloadButton);
+  ClickAndPoll(ChangeBar.ReloadAction);
   AssertEquals('the editor shows the shorter text', 'one',
     string(Editor.Strings.Lines[0]));
   AssertEquals('the caret moves up to the last line',
@@ -2130,6 +2428,7 @@ end;
 procedure TMainFormOverlaysTests.AMergeableChangeOffersMerge;
 var
   Path: string;
+  Merge, Reload, Keep: TRect;
 begin
   Path := OpenChangeUnit('merge.pas',
     'one'#10'two'#10'three'#10'four'#10'five'#10);
@@ -2138,21 +2437,24 @@ begin
   WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
   FForm.Poll;
   AssertTrue('the bar shows', ChangeBar.Visible);
-  AssertTrue('merge is offered', ChangeBar.MergeButton.Visible);
-  AssertTrue('reload is offered', ChangeBar.ReloadButton.Visible);
+  AssertTrue('merge is offered', ChangeBar.MergeAction.Visible);
+  AssertEquals('as Merge', 'Merge', ChangeBar.MergeAction.Caption);
+  AssertTrue('reload is offered', ChangeBar.ReloadAction.Visible);
   AssertEquals('reload says it discards', 'Discard and Reload',
-    ChangeBar.ReloadButton.Caption);
-  AssertTrue('keep is offered', ChangeBar.KeepButton.Visible);
+    ChangeBar.ReloadAction.Caption);
+  AssertTrue('keep is offered', ChangeBar.KeepAction.Visible);
+  AssertEquals('as Keep Mine', 'Keep Mine', ChangeBar.KeepAction.Caption);
   ChangeBar.Width := 640;
   ChangeBar.ReAlign;
-  AssertTrue('the buttons run Merge, Reload, Keep from the left: ' +
-    IntToStr(ChangeBar.MergeButton.Left) + ', ' +
-    IntToStr(ChangeBar.ReloadButton.Left) + ', ' +
-    IntToStr(ChangeBar.KeepButton.Left),
-    (ChangeBar.MergeButton.Left < ChangeBar.ReloadButton.Left) and
-    (ChangeBar.ReloadButton.Left < ChangeBar.KeepButton.Left));
+  Merge := ChangeBar.ChangeAlert.ActionRect(ChangeBar.MergeAction.Index);
+  Reload := ChangeBar.ChangeAlert.ActionRect(ChangeBar.ReloadAction.Index);
+  Keep := ChangeBar.ChangeAlert.ActionRect(ChangeBar.KeepAction.Index);
+  AssertTrue('the actions run Merge, Reload, Keep from the left: ' +
+    IntToStr(Merge.Left) + ', ' + IntToStr(Reload.Left) + ', ' +
+    IntToStr(Keep.Left), not IsRectEmpty(Merge) and
+    (Merge.Left < Reload.Left) and (Reload.Left < Keep.Left));
   AssertTrue('the message keeps room beside them',
-    ChangeBar.ChangeAlert.Width > 0);
+    Merge.Left > ChangeBar.ChangeAlert.TyAlertIconRect.Right);
   AssertEquals('it warns', Ord(atWarning), Ord(ChangeBar.ChangeAlert.AlertType));
   AssertEquals('it says the edits do not overlap',
     'merge.pas changed on disk. Your edits do not overlap the changes.',
@@ -2169,10 +2471,10 @@ begin
   WriteBehind(Path, 'one'#10'DEUX!'#10'three'#10);
   FForm.Poll;
   AssertTrue('the bar shows', ChangeBar.Visible);
-  AssertFalse('merge is not offered', ChangeBar.MergeButton.Visible);
-  AssertTrue('reload is offered', ChangeBar.ReloadButton.Visible);
+  AssertFalse('merge is not offered', ChangeBar.MergeAction.Visible);
+  AssertTrue('reload is offered', ChangeBar.ReloadAction.Visible);
   AssertEquals('reload says it discards', 'Discard and Reload',
-    ChangeBar.ReloadButton.Caption);
+    ChangeBar.ReloadAction.Caption);
   AssertEquals('it is an error', Ord(atError),
     Ord(ChangeBar.ChangeAlert.AlertType));
   AssertEquals('it names the line',
@@ -2188,9 +2490,9 @@ begin
   AssertTrue('the file goes', SysUtils.DeleteFile(Path));
   FForm.Poll;
   AssertTrue('the bar shows', ChangeBar.Visible);
-  AssertFalse('there is nothing to reload', ChangeBar.ReloadButton.Visible);
-  AssertFalse('or merge', ChangeBar.MergeButton.Visible);
-  AssertTrue('keep is offered', ChangeBar.KeepButton.Visible);
+  AssertFalse('there is nothing to reload', ChangeBar.ReloadAction.Visible);
+  AssertFalse('or merge', ChangeBar.MergeAction.Visible);
+  AssertTrue('keep is offered', ChangeBar.KeepAction.Visible);
   AssertEquals('it is an error', Ord(atError),
     Ord(ChangeBar.ChangeAlert.AlertType));
   AssertEquals('it says so', 'gone.pas was deleted on disk.',
@@ -2204,7 +2506,7 @@ begin
   Path := OpenChangeUnit('kept.pas', 'unit kept;'#10'end.'#10);
   WriteBehind(Path, 'unit kept;'#10'{ one }'#10'end.'#10);
   FForm.Poll;
-  ClickAndPoll(ChangeBar.KeepButton);
+  ClickAndPoll(ChangeBar.KeepAction);
   AssertFalse('keeping hides the bar', ChangeBar.Visible);
   FForm.Poll;
   AssertFalse('it stays hidden', ChangeBar.Visible);
@@ -2223,7 +2525,7 @@ begin
     UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
   WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
   FForm.Poll;
-  ClickAndPoll(ChangeBar.MergeButton);
+  ClickAndPoll(ChangeBar.MergeAction);
   AssertFalse('the bar goes', ChangeBar.Visible);
   AssertTrue('both sides are on disk',
     ReadTestFile(Path) = 'one'#10'TWO'#10'three'#10'FOUR'#10'five'#10);
@@ -2241,10 +2543,104 @@ begin
   Editor.DoCaretSingle(2, 3);
   WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
   FForm.Poll;
-  ClickAndPoll(ChangeBar.MergeButton);
+  ClickAndPoll(ChangeBar.MergeAction);
   AssertEquals('the editor shows both', 'FOUR', string(Editor.Strings.Lines[3]));
   AssertEquals('the caret stays on its line', 3, Editor.Carets[0].PosY);
   AssertEquals('and in its column', 2, Editor.Carets[0].PosX);
+end;
+
+function TMainFormOverlaysTests.CommandDetail(const AId: string): string;
+var
+  Details: TStringArray;
+begin
+  FForm.FilterCommandCenter(AId);
+  Details := FForm.QuickPickDetailsForTest;
+  AssertEquals('one row is the command ' + AId, 1, Length(Details));
+  Result := Details[0];
+  FForm.CloseCommandCenter;
+end;
+
+function TMainFormOverlaysTests.CommandTitle(const AId: string): string;
+var
+  Titles: TStringArray;
+begin
+  FForm.FilterCommandCenter(AId);
+  Titles := FForm.QuickPickTitlesForTest;
+  AssertEquals('one row is the command ' + AId, 1, Length(Titles));
+  Result := Titles[0];
+  FForm.CloseCommandCenter;
+end;
+
+procedure TMainFormOverlaysTests.RunCommand(const AId: string);
+begin
+  FForm.FilterCommandCenter(AId);
+  FForm.InvokeQuickPickItemForTest(AId);
+  FForm.Poll;
+end;
+
+procedure TMainFormOverlaysTests.EveryChangeBarActionIsACommand;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('merge.pas',
+    'one'#10'two'#10'three'#10'four'#10'five'#10);
+  AssertEquals('with no bar there is nothing to reload',
+    'File - ' + ReloadFromDiskUnavailable,
+    CommandDetail('workbench.reloadfromdisk'));
+  AssertEquals('or to keep', 'File - ' + KeepMineUnavailable,
+    CommandDetail('workbench.keepmine'));
+  AssertEquals('or to merge', 'File - ' + MergeFromDiskUnavailable,
+    CommandDetail('workbench.mergefromdisk'));
+  FForm.Controller.CommitActiveViewEdit(FForm.Controller.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
+  WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
+  FForm.Poll;
+  AssertTrue('the bar offers a merge', ChangeBar.Visible);
+  AssertEquals('so Merge Changes from Disk is available', 'File',
+    CommandDetail('workbench.mergefromdisk'));
+  AssertEquals('and Reload from Disk', 'File',
+    CommandDetail('workbench.reloadfromdisk'));
+  AssertEquals('and Keep Mine', 'File', CommandDetail('workbench.keepmine'));
+  RunCommand('workbench.mergefromdisk');
+  AssertFalse('the merge command takes the bar away', ChangeBar.Visible);
+  AssertTrue('and puts both sides on disk',
+    ReadTestFile(Path) = 'one'#10'TWO'#10'three'#10'FOUR'#10'five'#10);
+  WriteBehind(Path, 'one'#10'TWO'#10'three'#10'FOUR'#10'5'#10);
+  FForm.Poll;
+  AssertTrue('a change to a clean file shows the bar', ChangeBar.Visible);
+  AssertEquals('with no merge to offer', 'File - ' + MergeFromDiskUnavailable,
+    CommandDetail('workbench.mergefromdisk'));
+  RunCommand('workbench.keepmine');
+  AssertFalse('the keep command hides the bar', ChangeBar.Visible);
+  WriteBehind(Path, 'one'#10'TWO'#10'three'#10'FOUR'#10'five and six'#10);
+  FForm.Poll;
+  AssertTrue('a new change shows it again', ChangeBar.Visible);
+  RunCommand('workbench.reloadfromdisk');
+  AssertFalse('the reload command takes the bar away', ChangeBar.Visible);
+  AssertEquals('and the editor shows the disk text', 'five and six',
+    string(Editor.Strings.Lines[4]));
+end;
+
+procedure TMainFormOverlaysTests.ReloadFromDiskOnAModifiedFileSaysItDiscards;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('edited.pas', 'unit edited;'#10'end.'#10);
+  FForm.Controller.CommitActiveViewEdit(FForm.Controller.ActiveViewId(0),
+    UnicodeString('unit edited;'#10'{ mine }'#10'end.'#10));
+  WriteBehind(Path, 'unit edited;'#10'{ theirs, and longer }'#10'end.'#10);
+  FForm.Poll;
+  AssertTrue('the edited file is modified', FForm.Controller.Document.Modified);
+  AssertEquals('the bar says a reload discards it', 'Discard and Reload',
+    ChangeBar.ReloadAction.Caption);
+  AssertEquals('and so does the command', 'Discard and Reload from Disk',
+    CommandTitle('workbench.reloadfromdisk'));
+  RunCommand('workbench.reloadfromdisk');
+  AssertEquals('the edits are gone', '{ theirs, and longer }',
+    string(Editor.Strings.Lines[1]));
+  AssertFalse('and the file is clean', FForm.Controller.Document.Modified);
+  AssertEquals('with nothing to discard the command is plain again',
+    'Reload from Disk', CommandTitle('workbench.reloadfromdisk'));
 end;
 
 procedure TMainFormOverlaysTests.AnIdlePollLeavesTheBarAlone;

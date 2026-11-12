@@ -8,11 +8,10 @@ uses
   Classes, Forms, tyControls.AdvancedListBox, tyControls.GlyphButtons,
   tyfpcode.app.notifications, tyfpcode.core.listsurface,
   tyfpcode.ui.listsurface, tyfpcode.ui.advlistsurface,
-  tyfpcode.ui.notifications,
-  tyControls.Types, tyControls.Base;
+  tyfpcode.ui.notifications, tyControls.Frame;
 
 type
-  TTyNotificationsFrame = class(TFrame, ITyThemedBackground)
+  TTyNotificationsFrame = class(TTyFrame)
     NotificationsList: TTyAdvancedListBox;
     ClearButton: TTySpeedButton;
   private
@@ -24,7 +23,6 @@ type
     procedure HandleClearClick(Sender: TObject);
     procedure HandleRowActivate(ARow: TTyListRowId);
   public
-    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure Render(const ACenter: TTyNotificationCenter);
@@ -88,11 +86,6 @@ procedure TTyNotificationsFrame.HandleRowActivate(ARow: TTyListRowId);
 begin
   if Assigned(FOnRowActivate) then
     FOnRowActivate(ARow);
-end;
-
-function TTyNotificationsFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
-begin
-  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.399.0`
-Test count: 3411
+Version: declared in the project files, currently `0.9.400.0`
+Test count: 3427
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -40,7 +40,10 @@ Phase 4 (overlays and the rest) runs in two parts; its plan is
 Part A (the overlays) is accepted
 ([`workbench-shell-phase-4a.md`](../acceptance/workbench-shell-phase-4a.md)); part B (the remaining
 views) is accepted ([`workbench-shell-phase-4b.md`](../acceptance/workbench-shell-phase-4b.md)).
-The four phases have merged, so Stage 2 resumes from its plan.
+The four phases have merged, so Stage 2 resumes from its plan once the TyControls pin has moved:
+[`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md) runs in two parts,
+the pin and the workarounds on `feature/0.9-tycontrols-4`, then the Explorer sections and the activity
+bar's gear. Part A is accepted ([`tycontrols-4a.md`](../acceptance/tycontrols-4a.md)); part B is next.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -81,7 +84,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F126 | The README, the documents index and the Stage 1 plan said Lazarus 4.8; `lazbuild --version` on the only machine that has ever built this says 4.4. **Fixed**: 4.4 is what the evidence covers. | Found by the window pass |
 | F127 | The project could not be built without its scripts: a fresh clone gave `Broken dependency: tyfpcode_core` under plain `lazbuild`, because every dependency and the generated version include came from PowerShell. The customer asked for Lazarus idiom on the first day, and Stage 1 kept the scripts. **Fixed**: own packages through `DefaultFilename`, external ones by name, the version in the project files (SCR-8), `.lpg`, and thin wrappers. See `2026-11-05-tyfpcode-lazarus-native.md`. | Customer review |
 | F128 | Debug and Release shared package output, so changing mode rebuilt everything. **Fixed** with a per-mode build matrix: Debug, Release, Debug recompiles only the program file on the way back. | Customer review |
-| F129 | FPC 3.2.2 raises internal error 2012081306 on `tyControls.AdvanceChart.MarkerView.pas(3114)` at `-O2` and above, found the first time package code was actually optimised. `tycontrols` stays at `-O1` in Release; filed in `tycontrols-requests.md`. **Open**. | Release mode |
+| F129 | FPC 3.2.2 raises internal error 2012081306 on `tyControls.AdvanceChart.MarkerView.pas(3114)` at `-O2` and above, found the first time package code was actually optimised. `tycontrols` stayed at `-O1` in Release. **Fixed** by the pin `57f78e35`: the unit left TyControls with AdvanceChart, which TyFPCode never used, and Release now builds `tycontrols` at `-O2` with every program linking. | Release mode |
 | F130 | The placeholder icon stored every size as PNG, which the Windows resource compiler and Explorer accept and the LCL does not: it reads a PNG below 256 pixels as a bitmap header and raises `Bitmap with unknown compression (268435456)`, the bytes of the PNG width. Project Options failed on it, found by the customer in the real IDE. Only the IDE and the LCL showed it; `lazbuild` embeds the file untouched. **Fixed**: bitmaps below 256, PNG at 256, pinned by `TheApplicationIconLoadsInTheLcl`, red before and green after with only the file changed. | Customer, in the IDE |
 | F131 | Opening the project in the IDE showed three things only the IDE reveals. Session state (open tabs, jump history, the active mode) went into the tracked `.lpi`, because Lazarus defaults to that; every project now sets `SessionStorage=InProjectDir`, so it goes to the ignored `.lps`. The IDE also omits fields equal to their default, which `test_version` had assumed were present, and it asked for DWARF 3, which F111 had forbidden only because the stock LCL carries no debug info; the LCL is now compiled here, so every project and package uses it. All ten project files now match what the IDE writes, so opening one produces no diff. | Customer, in the IDE |
 | F132 | The directory layout confused its readers. `app/` held the GUI program and `src/app` the headless controller; `worker/` held eight programs in one flat directory; `tests/core` tested every layer; `docs/superpowers` named a tool; `samples/` was referenced by nothing. **Fixed**: `ide/`, `worker/<name>/`, `tests/unit`, `docs/plans` and `docs/specs`, and `samples/` is gone. Not done: `tyfpcode_core` still holds sixteen directories, because a package boundary should follow a need, such as the Extension SDK's, rather than a guess; and `TMainForm` is split during Stage 2. The customer opened, compiled and ran `ide/tyfpcode.lpi` on 2026-11-06, and the tree showed no change afterwards. | Customer review |
@@ -95,6 +98,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F140 | The language worker runs FPC's probes in the project's own folder. Stopped mid-probe, as when the window closes, it leaves an empty `fpctestN.tmp` there, and on a loaded machine the folder stays busy for more than ten seconds after the window has gone. The Outline window tests littered `tests/fixtures/lpi` this way and once failed teardown; they now use a folder no teardown removes. Phase 4 part A's new tests open copies in `%TEMP%` too, yet a whole-suite run still leaves an `fpctestN.tmp` in `tests/fixtures/lpi`, which no suite run alone does; `TMainFormStartCenterTests` still opens `build_modes.lpi` there, as on `main`. Phase 4 part B's gate failed three times before it passed, each time on a teardown that could not remove a folder within two seconds, and once a `ppcx64 -iTO` probe stayed blocked for more than fifteen minutes after its parent had gone. **Open**: the probes belong in a scratch directory of the worker's own. | Workbench shell phase 3 |
 | F141 | Both editor-tabs suites create a folder in `%TEMP%` for every test and never remove it: `TMainFormEditorTabsTests` (`tyfpcode-edtabs-*`) and `TEditorTabsTests` (`tyfpcode-tabs-*`). By 2026-11-11 they had left 5773 folders holding 8074 files, 7.9 MB. Inherited from phase 2. **Open**: their TearDowns should remove the tree, restoring the settings file first, as the other suites do. | Workbench shell phase 4 |
 | F142 | `TToolchainTests.TimedOutProbeReturnsTypedFailureAndStops` allows 100 ms beyond the 5000 ms probe timeout for starting, stopping and cleaning up the slow fake compiler. On 2026-11-11 it passed at 4.83 s in two gate runs of `168e0a9`, failed at 5125 ms in the third, and failed in every run alone at 5.12 to 5.44 s. The runs alone were a fixture defect: the timer started before the first `FakeCompilerPath` call, which copies the 151 MB test program four times. **Fixed** for them: the copy happens before the timer starts, and the test passes alone three times out of three. The whole-suite overrun is not explained: the suite had already made the copies, terminating the fake takes 12 to 33 ms, 15.7 GB of memory was free and the 31 left-over `ppcx64.exe` processes hold 6 MB, so it does not reproduce. The assertion now carries the probe's error reason, which says whether the owned process outlived the 200 ms cleanup reserve. The same day two teardown flakes of F140 struck the first two runs: `AFailedPreHookIsShownInTheFlow` and `TheCaseButtonNarrowsTheSearch`, each passing alone three times. **Open**: read the reason when it next fails, before widening the margin. | R20 icon ink |
+| F143 | While a Code tab is dragged, the poll's `RefreshDocumentStrip` finds the strip's live order differing from the editor tabs and reassigns `Tabs`, so the strip snaps back to its old order on every 50 ms tick until the drop. Found by reading, in the review of the TyControls 4.0 plan's task A7; nothing drags a tab in the suite. The per-tab state the strip now asks for is kept in the editor tabs' order, so whatever stops the snap-back must key that state to the tab, not to its index. **Open**: confirm in the window check, then fix. | TyControls 4.0, A7 review |
 
 ## Rulings in force
 
@@ -140,37 +144,78 @@ rulings follow them.
 - Ruling: the tests of a deleted view go with it, and each acceptance record lists them by name — a test of a view that no window shows proves nothing about the product — cost if wrong: a behaviour the view's tests pinned is lost unnoticed; part A removed 11 (`workbench-shell-phase-4a.md`).
 - Ruling: Merge is a line-aligned three-way merge, and a side with more than 1000 changed lines is a conflict — a positional merge lost edits after an insert or delete and Merge saves its result; a bound keeps the diff's cost known — cost if wrong: a large disjoint rewrite on disk must be resolved by Reload or Keep Mine.
 - Ruling: in the terminal the form acts only on the chords `TerminalPassesShortcut` passes — the design says the shell keeps its keys, and one predicate decides whichever path a key arrives by — cost if wrong: Ctrl+F4 and F12 from the terminal are asked for back.
-- Ruling: toasts are held while a popover is showing and posted when it closes — `TTyNotification` takes activation (R16), which closed the popover — cost if wrong: a toast arrives a moment late.
+- Ruling: toasts are held while a popover is showing and posted when it closes — showing a `TTyNotification` activates its window, which closes the popover (R16, still so at `57f78e35` and filed again as R22) — cost if wrong: a toast arrives a moment late.
 - Ruling: undo of a rename, merge or reload is not offered in part A — the rename applies to files, not as edits in the editor — cost if wrong: Ctrl+Z cannot undo a rename until a follow-up.
 
-TyControls requests the shell works around are still `requested` in
-[`tycontrols-requests.md`](../tycontrols-requests.md), which is in Chinese at the customer's request and
-keeps only what TyControls has not delivered. R8: toasts stack in the screen's work area, not in
-the window. R10: `TTyStatusBar` reports no panel click and has no public panel rectangle, so the form maps
-the click with `PanelAtPos` and places the operations spinner with a copied padding.
-R18, filed after part B's window check: a control on a plain `TFrame` filled its corners with
-`clBtnFace`, white in the dark theme, because the parent-background resolver reads a non-TyControls
-parent's LCL colour. Every frame now implements `ITyThemedBackground` and answers its host's background.
-The window check of the fix passed in both themes on 2026-11-11.
-R19 asks for a `TTyFrame` the designer can take as an ancestor, which would carry that workaround once
-instead of in 18 frames. R20: trees and lists draw Lucide icons in the image list's fixed black
-`GlyphColor`, so in the dark theme they are nearly invisible, while the tool-window strip tints the same
-list to its ink. The tree, list and rich-list surfaces now make a `TTyThemedLucideImageList`
-(`tyfpcode.ui.theme`), which sets `GlyphColor` to its control's text colour when it is made and on every
-theme change; a selected or disabled row's icon still takes the resting ink. The window check of the
-fix passed in both themes on 2026-11-11. Both requests are with the TyControls 4.0 session, R19 and
-R20 first.
+TyControls is pinned at `57f78e35` since 2026-11-12, moved from `34903c0b` by
+[`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md). That commit
+delivers every request TyFPCode had filed except R7 (rich text, `accepted`). R21 to R24 were found while
+moving to it; [`tycontrols-requests.md`](../tycontrols-requests.md) lists those five, in Chinese at the
+customer's request, and keeps only what TyControls has not delivered. TyControls tracked the requests as
+its issues #208 to #219 and verified them without a window. Three were met in another form:
+- R18 (a control on a plain `TFrame` filled its corners with `clBtnFace`): themed containers now hand
+  their background to the LCL `Color` at runtime, instead of plain containers being treated as
+  transparent.
+- R6 (a row source for `TTyPropertyGrid`): `TTyValueListEditor`, the grid's base, was completed instead.
+- R20 (icons in trees and lists ignore the theme): only icon-font glyphs are tinted, and `GlyphColor`'s new
+  default, `TyGlyphColorDefault`, follows the ink of whichever control draws the icon.
 
-On 2026-11-11 the requests were checked against TyControls `main` at `2ae25f4a`, and the six it delivers
-were removed from the list. R1 (docking presentation) and R2 (terminal view) were already in the pin:
-`TTyToolWindowBar`, `TTyToolWindowManager` and `TTyTerminalView`. Four arrived after the pin `34903c0b`, so
-their workarounds stay until the pin moves:
+TyControls declined some parts outright, and TyFPCode accepts them as they stand: the tab strip does not
+sort pinned tabs (the host moves them); `TTyAlert`'s actions are drawn, take no keyboard focus and never
+wrap the message; `OnDrawPanel` keeps its signature; on Windows the status bar's bottom pixels and size grip
+report no click; `TTyToolWindowBar.TabStop` stays `False` by default, the panel's tab row takes only the
+mouse, and command items are not saved in the layout; `TTyAccordion` clips rather than scrolls when its
+sections do not fit; colour images are never tinted; `ItemEnabled` changes only the look; a toast stays
+where it was when its host is minimised. One behaviour TyControls left as it was may need a request: a
+popover stays open when another application is clicked (the plan's Review Focus 6; it would be R25).
 
-- R9: `OnPaintText` can set a tree node's font; the active project's caption still ends with ` (active)`.
-- R12: a click no longer focuses a list whose `TabStop` is off; completion and the quick pick still hand the
-  focus back by hand.
-- R16: a toast no longer takes activation; toasts are still held while a popover shows.
-- R17: a right click selects the list view row under it; the Tasks menu still selects its row in `OnPopup`.
+The shell still carries these workarounds:
+- R22 (was R16): toasts are held while a popover shows. A5 could not remove it: showing a toast still
+  activates its window for a moment, and the open popover closes as if clicked outside.
+- R21: `TTyListViewSurface` applies a selection made inside a batch when the batch ends.
+- R3, R5: Explorer and Outline are two tool windows, and the activity bar has no gear (part B).
+
+Moving the pin turned two tests red, both in the quick pick, and both are recorded here because neither is
+in the requests list as delivered:
+- `AClickOnARowKeepsTypingInTheQuery` clicked the third Command Center row, `Build`, which is disabled
+  without a project. TyControls' #165 makes a press on a disabled list view item do nothing, as LCL's list
+  view does. The test now clicks the first enabled row after the first; a disabled command was never meant
+  to be the subject.
+- `EnterRunsTheSelectedCommand`: after the query narrowed the list, no row was selected, so Enter ran
+  nothing. A selection set between `BeginUpdate` and `EndUpdate` is mapped through the rows as they were
+  before the batch and lost when the batch cleared them, a defect `6ea39e60` brought in; it is filed as
+  R21. Until it is fixed, `TTyListViewSurface` holds a selection made inside a batch and applies it when
+  the batch ends. Completion had the same defect unseen; `TypingNarrowsTheCompletion` now asserts the
+  remaining row is selected. Both were red before the fix and red again under the mutation that removes it.
+
+The plan makes six rulings, and its execution one more:
+- Ruling: R15's actions take no keyboard focus, so `Reload from Disk`, `Keep Mine` and `Merge Changes from
+  Disk` become Command Center commands, available while the active Code tab's bar offers them — the
+  design's anti-goal (no feature lost to the keyboard) outranks keeping focusable sibling buttons — cost if
+  wrong: the buttons come back as siblings.
+- Ruling: of R4's tab states unsaved, preview, the path hint and changed-on-disk are used, and middle
+  click closes a tab on both strips through the close veto — the product has no pinned tabs yet (a
+  definition jump does open a preview tab, which the plan first missed) — cost if wrong: one property set
+  to `False`.
+- Ruling: a popover's `Target` is whatever opened it, set on every open, and every toggle is
+  `if Showing then Hide else open`; tests of the press order put the cursor over the opener, because the
+  library judges the press by the pointer's position — cost if wrong: a toggle that reopens, which those
+  tests catch.
+- Ruling: F129 closes with the pin, because the unit that broke `-O2` left TyControls with AdvanceChart,
+  which TyFPCode never used; Release builds `tycontrols` at `-O2` — cost if wrong: `tycontrols` goes back
+  to `-O1` in Release.
+- Ruling: R6 needs nothing now; Stage 3's Object Inspector is built on `TTyValueListEditor` — cost if
+  wrong: Stage 3 files a new request.
+- Ruling: a tab takes the changed-on-disk ink once the form has seen the change, which it checks for the
+  active Document only — the change bar works the same way, and checking every open Document on each tick
+  costs a disk read per Document — cost if wrong: a file that changes behind an inactive tab is marked
+  only when that tab is next shown.
+- Ruling: Explorer keeps its name and window, Outline becomes its second section and the `OutlineWin`
+  tool window goes; a saved layout that still names `OutlineWin` loads without it — cost if wrong: one
+  window position lost once, on the first launch after part B.
+
+R1 (docking presentation) and R2 (terminal view) were already in the old pin: `TTyToolWindowBar`,
+`TTyToolWindowManager` and `TTyTerminalView`.
 - Ruling: R1 counts as delivered although floating windows, auto-hide and arbitrary splits are not — the
   stage 1 plan already called it delivered, and the workbench design makes floating windows a non-goal —
   cost if wrong: a new request is filed when floating windows are planned.

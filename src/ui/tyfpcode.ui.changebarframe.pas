@@ -5,29 +5,34 @@ unit tyfpcode.ui.changebarframe;
 interface
 
 uses
-  Classes, SysUtils, Forms, tyControls.Alert, tyControls.Button,
-  tyfpcode.app.externalchange,
-  tyControls.Types, tyControls.Base;
+  Classes, SysUtils, Forms, tyControls.Alert,
+  tyfpcode.app.externalchange, tyControls.Frame;
+
+const
+  ChangeBarMergeTag = 1;
+  ChangeBarReloadTag = 2;
+  ChangeBarKeepTag = 3;
 
 type
-  TTyChangeBarFrame = class(TFrame, ITyThemedBackground)
+  TTyChangeBarFrame = class(TTyFrame)
     ChangeAlert: TTyAlert;
-    MergeButton: TTyButton;
-    ReloadButton: TTyButton;
-    KeepButton: TTyButton;
   private
     FOnKeepRequest: TNotifyEvent;
     FOnMergeRequest: TNotifyEvent;
     FOnReloadRequest: TNotifyEvent;
     FPlainReloadCaption: string;
-    procedure HandleKeepClick(Sender: TObject);
-    procedure HandleMergeClick(Sender: TObject);
-    procedure HandleReloadClick(Sender: TObject);
+    function GetBarAction(ATag: Integer): TTyAlertAction;
+    procedure HandleAlertAction(Sender: TObject; AAction: TTyAlertAction);
   public
-    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     procedure ShowChange(const AChange: TTyExternalChange;
       ADocumentModified: Boolean);
+    property MergeAction: TTyAlertAction index ChangeBarMergeTag
+      read GetBarAction;
+    property ReloadAction: TTyAlertAction index ChangeBarReloadTag
+      read GetBarAction;
+    property KeepAction: TTyAlertAction index ChangeBarKeepTag
+      read GetBarAction;
     property OnKeepRequest: TNotifyEvent read FOnKeepRequest
       write FOnKeepRequest;
     property OnMergeRequest: TNotifyEvent read FOnMergeRequest
@@ -52,10 +57,19 @@ resourcestring
 constructor TTyChangeBarFrame.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FPlainReloadCaption := ReloadButton.Caption;
-  MergeButton.OnClick := @HandleMergeClick;
-  ReloadButton.OnClick := @HandleReloadClick;
-  KeepButton.OnClick := @HandleKeepClick;
+  FPlainReloadCaption := ReloadAction.Caption;
+  ChangeAlert.OnAction := @HandleAlertAction;
+end;
+
+function TTyChangeBarFrame.GetBarAction(ATag: Integer): TTyAlertAction;
+var
+  Index: Integer;
+begin
+  for Index := 0 to ChangeAlert.Actions.Count - 1 do
+    if ChangeAlert.Actions[Index].Tag = ATag then
+      Exit(ChangeAlert.Actions[Index]);
+  raise EListError.CreateFmt('The change bar has no action tagged %d',
+    [ATag]);
 end;
 
 procedure TTyChangeBarFrame.ShowChange(const AChange: TTyExternalChange;
@@ -85,37 +99,25 @@ begin
     ChangeAlert.AlertType := atWarning;
     ChangeAlert.Message := Format(ChangeBarChangedFormat, [FileName]);
   end;
-  MergeButton.Visible := AChange.Kind = eckMergeable;
-  ReloadButton.Visible := AChange.Kind in [eckChanged, eckMergeable,
+  MergeAction.Visible := AChange.Kind = eckMergeable;
+  ReloadAction.Visible := AChange.Kind in [eckChanged, eckMergeable,
     eckConflict];
-  KeepButton.Visible := AChange.Kind <> eckNone;
+  KeepAction.Visible := AChange.Kind <> eckNone;
   if ADocumentModified then
-    ReloadButton.Caption := ChangeBarDiscardAndReloadCaption
+    ReloadAction.Caption := ChangeBarDiscardAndReloadCaption
   else
-    ReloadButton.Caption := FPlainReloadCaption;
+    ReloadAction.Caption := FPlainReloadCaption;
 end;
 
-procedure TTyChangeBarFrame.HandleKeepClick(Sender: TObject);
+procedure TTyChangeBarFrame.HandleAlertAction(Sender: TObject;
+  AAction: TTyAlertAction);
 begin
-  if Assigned(FOnKeepRequest) then
+  if (AAction = MergeAction) and Assigned(FOnMergeRequest) then
+    FOnMergeRequest(Self)
+  else if (AAction = ReloadAction) and Assigned(FOnReloadRequest) then
+    FOnReloadRequest(Self)
+  else if (AAction = KeepAction) and Assigned(FOnKeepRequest) then
     FOnKeepRequest(Self);
-end;
-
-procedure TTyChangeBarFrame.HandleMergeClick(Sender: TObject);
-begin
-  if Assigned(FOnMergeRequest) then
-    FOnMergeRequest(Self);
-end;
-
-procedure TTyChangeBarFrame.HandleReloadClick(Sender: TObject);
-begin
-  if Assigned(FOnReloadRequest) then
-    FOnReloadRequest(Self);
-end;
-
-function TTyChangeBarFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
-begin
-  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

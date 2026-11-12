@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, Forms, tyControls.Memo, tyfpcode.ui.apiexplorerview,
-  tyControls.Types, tyControls.Base;
+  tyControls.Frame;
 
 const
   ApiExplorerTabId = 'api-explorer';
@@ -15,12 +15,11 @@ resourcestring
   ApiExplorerTabTitle = 'API Explorer';
 
 type
-  TTyApiExplorerFrame = class(TFrame, ITyThemedBackground)
+  TTyApiExplorerFrame = class(TTyFrame)
     ExplorerMemo: TTyMemo;
   private
     FView: TTyApiExplorerView;
   public
-    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     property View: TTyApiExplorerView read FView;
@@ -42,11 +41,6 @@ begin
   FView.Free;
   FView := nil;
   inherited Destroy;
-end;
-
-function TTyApiExplorerFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
-begin
-  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, Controls, Forms, Graphics, Menus, ExtCtrls, LCLType,
   fpcunit, testregistry, ATSynEdit, tyControls.Types, tyControls.Base,
-  tyControls.Form, tyControls.Button,
+  tyControls.Form, tyControls.Frame, tyControls.Button,
   tyControls.GlyphButtons, tyControls.ToolWindows,
   tyControls.ToolWindows.Manager, tyControls.Memo, tyControls.StatusBar,
   tyControls.ComboBox, tyControls.TreeView, tyControls.ListView,
@@ -15,7 +15,25 @@ uses
   tyfpcode.core.treesurface, tyfpcode.ui.treesurface,
   tyfpcode.core.settings, tyfpcode.app.controller, tyfpcode.app.quickpick,
   tyfpcode.mainform, tyfpcode.ui.theme, test_support,
-  test_mainform_support;
+  test_mainform_support,
+  tyfpcode.ui.apiexplorerframe,
+  tyfpcode.ui.changebarframe,
+  tyfpcode.ui.deployflow,
+  tyfpcode.ui.explorerframe,
+  tyfpcode.ui.exportflow,
+  tyfpcode.ui.mergeframe,
+  tyfpcode.ui.newitemflow,
+  tyfpcode.ui.notificationsframe,
+  tyfpcode.ui.outlineframe,
+  tyfpcode.ui.problemsframe,
+  tyfpcode.ui.projectsframe,
+  tyfpcode.ui.quickpickframe,
+  tyfpcode.ui.refactorpreviewframe,
+  tyfpcode.ui.renameframe,
+  tyfpcode.ui.searchframe,
+  tyfpcode.ui.sourcecontrolframe,
+  tyfpcode.ui.tasksframe,
+  tyfpcode.ui.welcomeframe;
 
 type
   TMainFormShellTests = class(TTestCase)
@@ -35,6 +53,7 @@ type
       AFound: TStrings);
     procedure CollectControlsOnFrames(AParent: TWinControl; AFound: TFPList);
     procedure CollectIconLists(AParent: TWinControl; AControls, ALists: TFPList);
+    procedure CheckFramesBelow(AOwner: TComponent);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -60,8 +79,10 @@ type
     procedure CtrlShiftPOpensTheCommandCenter;
     procedure AFullStatusBarFitsTheWindow;
     procedure ControlsOnAFrameTakeTheHostsBackgroundAtTheirCorners;
+    procedure EveryFrameIsATyFrame;
     procedure IconsInTreesAndListsTakeTheirControlsInk;
     procedure ATreeMadeAfterTheThemeTakesItsInkAtOnce;
+    procedure ADarkTreeDrawsItsIconInItsTextColour;
   end;
 
 implementation
@@ -620,7 +641,6 @@ var
   Control: TTyCustomControl;
   Controls: TFPList;
   Index: Integer;
-  Ink: TTyColor;
   Lists: TFPList;
   Theme: TTyProductTheme;
 begin
@@ -640,10 +660,9 @@ begin
       for Index := 0 to Controls.Count - 1 do
       begin
         Control := TTyCustomControl(Controls[Index]);
-        Ink := TTyStyledControlAccess(Control).StyleInState([]).TextColor;
         AssertEquals(Control.Name + '''s icons in the ' +
-          ProductThemeName(Theme) + ' theme take its text colour',
-          IntToHex(Ink, 8),
+          ProductThemeName(Theme) + ' theme take the ink of the control',
+          IntToHex(TyGlyphColorDefault, 8),
           IntToHex(TTyLucideImageList(Lists[Index]).GlyphColor, 8));
       end;
     end;
@@ -655,7 +674,6 @@ end;
 
 procedure TMainFormShellTests.ATreeMadeAfterTheThemeTakesItsInkAtOnce;
 var
-  Ink: TTyColor;
   Surface: TTyTreeViewSurface;
   SurfaceRef: ITyTreeSurface;
   Theme: TTyProductTheme;
@@ -669,10 +687,9 @@ begin
       Tree.Parent := FForm;
       Surface := TTyTreeViewSurface.Create(Tree);
       SurfaceRef := Surface;
-      Ink := TTyStyledControlAccess(Tree).StyleInState([]).TextColor;
       AssertEquals('a tree made in the ' + ProductThemeName(Theme) +
-        ' theme draws its icons in its text colour from the start',
-        IntToHex(Ink, 8),
+        ' theme draws its icons in its own ink from the start',
+        IntToHex(TyGlyphColorDefault, 8),
         IntToHex(TTyLucideImageList(Tree.Images).GlyphColor, 8));
       Surface.Detach;
       SurfaceRef := nil;
@@ -680,6 +697,112 @@ begin
       Tree.Free;
     end;
   end;
+end;
+
+procedure TMainFormShellTests.ADarkTreeDrawsItsIconInItsTextColour;
+const
+  Tolerance = 48;
+var
+  Background: TColor;
+  Bitmap: TBitmap;
+  BestDistance: Integer;
+  BestPixel: TColor;
+  Distance: Integer;
+  Images: TTyLucideImageList;
+  Ink: TColor;
+  Item: TTyTreeNodeItem;
+  Pixel: TColor;
+  Tree: TTyTreeView;
+  X: Integer;
+  Y: Integer;
+begin
+  FForm.SelectTheme(ptDark);
+  Tree := TTyTreeView.Create(nil);
+  try
+    Tree.Parent := FForm;
+    Tree.SetBounds(0, 0, 200, 60);
+    Images := TTyLucideImageList.Create(Tree);
+    Images.Names.Add('file');
+    Tree.Images := Images;
+    Item := Tree.Items.Add(nil, '');
+    Item.ImageName := 'file';
+    Ink := TyColorToLCL(
+      TTyStyledControlAccess(Tree).StyleInState([]).TextColor);
+    Bitmap := TBitmap.Create;
+    try
+      Bitmap.SetSize(Tree.Width, Tree.Height);
+      Tree.RenderTo(Bitmap.Canvas, Rect(0, 0, Tree.Width, Tree.Height),
+        Tree.Font.PixelsPerInch);
+      Background := Bitmap.Canvas.Pixels[Tree.Width - 4, 2];
+      BestDistance := 0;
+      BestPixel := Background;
+      for Y := 0 to 24 do
+        for X := 0 to 40 do
+        begin
+          Pixel := Bitmap.Canvas.Pixels[X, Y];
+          Distance := Abs(Red(Pixel) - Red(Background)) +
+            Abs(Green(Pixel) - Green(Background)) +
+            Abs(Blue(Pixel) - Blue(Background));
+          if Distance > BestDistance then
+          begin
+            BestDistance := Distance;
+            BestPixel := Pixel;
+          end;
+        end;
+      AssertTrue('the icon was drawn: some pixel differs from the background',
+        BestDistance > 0);
+      AssertTrue('the icon red is within ' + IntToStr(Tolerance) +
+        ' of the text colour, got ' + IntToHex(BestPixel, 6),
+        Abs(Red(BestPixel) - Red(Ink)) <= Tolerance);
+      AssertTrue('the icon green is within ' + IntToStr(Tolerance) +
+        ' of the text colour, got ' + IntToHex(BestPixel, 6),
+        Abs(Green(BestPixel) - Green(Ink)) <= Tolerance);
+      AssertTrue('the icon blue is within ' + IntToStr(Tolerance) +
+        ' of the text colour, got ' + IntToHex(BestPixel, 6),
+        Abs(Blue(BestPixel) - Blue(Ink)) <= Tolerance);
+    finally
+      Bitmap.Free;
+    end;
+  finally
+    Tree.Free;
+  end;
+end;
+
+procedure TMainFormShellTests.CheckFramesBelow(AOwner: TComponent);
+var
+  Index: Integer;
+begin
+  for Index := 0 to AOwner.ComponentCount - 1 do
+  begin
+    if AOwner.Components[Index] is TCustomFrame then
+      AssertTrue(AOwner.Components[Index].ClassName +
+        ' on the main form is a TTyFrame',
+        AOwner.Components[Index] is TTyFrame);
+    CheckFramesBelow(AOwner.Components[Index]);
+  end;
+end;
+
+procedure TMainFormShellTests.EveryFrameIsATyFrame;
+begin
+  AssertTrue('TTyApiExplorerFrame is a TTyFrame', TTyApiExplorerFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyChangeBarFrame is a TTyFrame', TTyChangeBarFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyDeployFlowFrame is a TTyFrame', TTyDeployFlowFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyExplorerFrame is a TTyFrame', TTyExplorerFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyExportFlowFrame is a TTyFrame', TTyExportFlowFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyMergeFrame is a TTyFrame', TTyMergeFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyNewItemFlowFrame is a TTyFrame', TTyNewItemFlowFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyNotificationsFrame is a TTyFrame', TTyNotificationsFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyOutlineFrame is a TTyFrame', TTyOutlineFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyProblemsFrame is a TTyFrame', TTyProblemsFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyProjectsFrame is a TTyFrame', TTyProjectsFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyQuickPickFrame is a TTyFrame', TTyQuickPickFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyRefactorPreviewFrame is a TTyFrame', TTyRefactorPreviewFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyRenameFrame is a TTyFrame', TTyRenameFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTySearchFrame is a TTyFrame', TTySearchFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTySourceControlFrame is a TTyFrame', TTySourceControlFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyTasksFrame is a TTyFrame', TTyTasksFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyWelcomeFrame is a TTyFrame', TTyWelcomeFrame.InheritsFrom(TTyFrame));
+  CheckFramesBelow(FForm);
 end;
 
 initialization

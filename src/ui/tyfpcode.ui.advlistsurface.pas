@@ -36,13 +36,7 @@ type
       read FOnRowActivate write FOnRowActivate;
   end;
 
-const
-  DisabledRowIcon = 'check';
-
 implementation
-
-uses
-  tyfpcode.ui.theme;
 
 constructor TTyAdvancedListBoxSurface.Create(AList: TTyAdvancedListBox);
 begin
@@ -52,7 +46,7 @@ begin
     FImages := TTyLucideImageList(FList.Images)
   else
   begin
-    FImages := TTyThemedLucideImageList.CreateFor(FList);
+    FImages := TTyLucideImageList.Create(FList);
     FList.Images := FImages;
   end;
   FList.OnDblClick := @HandleDoubleClick;
@@ -89,7 +83,7 @@ end;
 function TTyAdvancedListBoxSurface.AddRow(const ATexts: array of string;
   const AIcon: string; AEnabled: Boolean): TTyListRowId;
 var
-  Icon, Subtitle, Title: string;
+  Subtitle, Title: string;
 begin
   Title := '';
   Subtitle := '';
@@ -97,11 +91,9 @@ begin
     Title := ATexts[0];
   if Length(ATexts) > 1 then
     Subtitle := ATexts[1];
-  Icon := AIcon;
-  if not AEnabled then
-    Icon := DisabledRowIcon;
-  FList.AddItem(Title, Subtitle, EnsureIcon(Icon));
+  FList.AddItem(Title, Subtitle, EnsureIcon(AIcon));
   Result := FList.Items.Count - 1;
+  FList.ItemEnabled[Result] := AEnabled;
 end;
 
 procedure TTyAdvancedListBoxSurface.EndUpdate;

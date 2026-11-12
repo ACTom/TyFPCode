@@ -166,8 +166,12 @@ begin
   Shown.StartupPath := 'D:\work\app\app.lpi';
   FView.Render(Shown, FGraph);
   Targets := FSurface.ChildrenOf(FSurface.ChildrenOf(TyNoTreeNode)[0]);
-  AssertEquals('the active project says so', 'tool.lpi' + ProjectActiveSuffix,
+  AssertEquals('the active project keeps its bare name', 'tool.lpi',
     FSurface.TextOf(Targets[1]));
+  AssertTrue('the active project is emphasised',
+    FSurface.EmphasisedOf(Targets[1]));
+  AssertFalse('the startup project is not emphasised',
+    FSurface.EmphasisedOf(Targets[0]));
   AssertEquals('the startup project does not', 'app.lpi',
     FSurface.TextOf(Targets[0]));
   AssertEquals('the startup project carries the run marker', 'play',

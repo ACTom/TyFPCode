@@ -6,44 +6,26 @@ object TyChangeBarFrame: TTyChangeBarFrame
   ClientHeight = 32
   ClientWidth = 640
   TabOrder = 0
-  object KeepButton: TTyButton
-    Left = 544
-    Height = 28
-    Top = 2
-    Width = 92
-    Align = alRight
-    BorderSpacing.Around = 2
-    Caption = 'Keep Mine'
-    TabOrder = 2
-  end
-  object ReloadButton: TTyButton
-    Left = 396
-    Height = 28
-    Top = 2
-    Width = 144
-    Align = alRight
-    BorderSpacing.Around = 2
-    Caption = 'Reload'
-    TabOrder = 1
-  end
-  object MergeButton: TTyButton
-    Left = 320
-    Height = 28
-    Top = 2
-    Width = 72
-    Align = alRight
-    BorderSpacing.Around = 2
-    Caption = 'Merge'
-    StyleClass = 'primary'
-    TabOrder = 0
-  end
   object ChangeAlert: TTyAlert
     Left = 0
     Height = 32
     Top = 0
-    Width = 316
+    Width = 640
     Align = alClient
     AlertType = atWarning
     Message = 'Changed on disk.'
+    Actions = <
+      item
+        Caption = 'Merge'
+        Tag = 1
+      end
+      item
+        Caption = 'Reload'
+        Tag = 2
+      end
+      item
+        Caption = 'Keep Mine'
+        Tag = 3
+      end>
   end
 end

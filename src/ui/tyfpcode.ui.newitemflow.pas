@@ -6,12 +6,11 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, tyControls.Steps, tyControls.Panel,
-  tyControls.Button, tyControls.Edit, tyControls.TyLabel,
-  tyControls.ScrollBox, tyControls.ListGroupPanel, tyControls.TreeView,
+  tyControls.Button, tyControls.Edit, tyControls.TyLabel, tyControls.ScrollBox,
+  tyControls.ListGroupPanel, tyControls.TreeView,
   tyControls.Dialogs.SelectPath, tyfpcode.app.controller,
   tyfpcode.core.treesurface, tyfpcode.create.manifest, tyfpcode.create.plan,
-  tyfpcode.ui.treesurface, tyfpcode.ui.creationplanview,
-  tyControls.Types, tyControls.Base;
+  tyfpcode.ui.treesurface, tyfpcode.ui.creationplanview, tyControls.Frame;
 
 const
   NewItemTabId = 'new-item';
@@ -35,7 +34,7 @@ type
   TTyBrowseFolderFunc = function(const ATitle, AStart: string;
     out AFolder: string): Boolean;
 
-  TTyNewItemFlowFrame = class(TFrame, ITyThemedBackground)
+  TTyNewItemFlowFrame = class(TTyFrame)
     FlowSteps: TTySteps;
     FooterPanel: TTyPanel;
     NextButton: TTyButton;
@@ -87,7 +86,6 @@ type
     procedure ShowStep(AStep: Integer);
     procedure UpdateButtons;
   public
-    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure Bind(AController: TAppController;
@@ -480,11 +478,6 @@ begin
   if BrowseNewItemFolder(NewItemBrowseTitle, TargetFolderEdit.Text,
     Chosen) then
     TargetFolderEdit.Text := Chosen;
-end;
-
-function TTyNewItemFlowFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
-begin
-  Result := TyResolveParentBg(Self, AColor);
 end;
 
 initialization

@@ -5,13 +5,12 @@ unit tyfpcode.ui.quickpickframe;
 interface
 
 uses
-  Classes, Controls, Forms, tyControls.Edit,
-  tyControls.ListView, tyfpcode.core.listsurface, tyfpcode.ui.listsurface,
-  tyfpcode.app.quickpick, tyfpcode.ui.quickpickview,
-  tyControls.Types, tyControls.Base;
+  Classes, Controls, Forms, tyControls.Edit, tyControls.ListView,
+  tyfpcode.core.listsurface, tyfpcode.ui.listsurface, tyfpcode.app.quickpick,
+  tyfpcode.ui.quickpickview, tyControls.Frame;
 
 type
-  TTyQuickPickFrame = class(TFrame, ITyThemedBackground)
+  TTyQuickPickFrame = class(TTyFrame)
     QueryEdit: TTyEdit;
     ResultsList: TTyListView;
   private
@@ -26,10 +25,7 @@ type
     procedure HandleQueryKeyDown(Sender: TObject; var Key: Word;
       Shift: TShiftState);
     procedure HandleRowActivate(ARow: TTyListRowId);
-    procedure HandleResultsMouseUp(Sender: TObject; Button: TMouseButton;
-      Shift: TShiftState; X, Y: Integer);
   public
-    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure Prepare(AList: TTyQuickPickList);
@@ -86,7 +82,6 @@ begin
   FView := TTyQuickPickView.Create(FSurfaceRef);
   QueryEdit.OnChange := @HandleQueryChange;
   QueryEdit.OnKeyDown := @HandleQueryKeyDown;
-  ResultsList.OnMouseUp := @HandleResultsMouseUp;
 end;
 
 destructor TTyQuickPickFrame.Destroy;
@@ -160,23 +155,11 @@ begin
   end;
 end;
 
-procedure TTyQuickPickFrame.HandleResultsMouseUp(Sender: TObject;
-  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
-begin
-  if QueryEdit.CanSetFocus then
-    QueryEdit.SetFocus;
-end;
-
 procedure TTyQuickPickFrame.HandleRowActivate(ARow: TTyListRowId);
 begin
   FSurfaceRef.SelectRow(ARow);
   if Assigned(FOnInvokeRequest) then
     FOnInvokeRequest(Self);
-end;
-
-function TTyQuickPickFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
-begin
-  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

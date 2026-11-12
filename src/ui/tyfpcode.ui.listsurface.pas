@@ -16,6 +16,9 @@ type
     FImages: TTyLucideImageList;
     FList: TTyListView;
     FOnRowActivate: TTyListRowActivateEvent;
+    FPendingRow: TTyListRowId;
+    FRowPending: Boolean;
+    FUpdateDepth: Integer;
     procedure EnsureColumns(ACount: Integer);
     procedure EnsureIcon(const AIcon: string);
     procedure HandleItemActivate(Sender: TObject; AIndex: Integer);
@@ -37,9 +40,6 @@ type
 
 implementation
 
-uses
-  tyfpcode.ui.theme;
-
 const
   DetailColumnWidth = 96;
 
@@ -51,7 +51,7 @@ begin
     FImages := TTyLucideImageList(FList.SmallImages)
   else
   begin
-    FImages := TTyThemedLucideImageList.CreateFor(FList);
+    FImages := TTyLucideImageList.Create(FList);
     FList.SmallImages := FImages;
   end;
   FList.ViewStyle := lvsReport;
@@ -88,6 +88,7 @@ end;
 
 procedure TTyListViewSurface.BeginUpdate;
 begin
+  Inc(FUpdateDepth);
   FList.BeginUpdate;
 end;
 
@@ -118,17 +119,33 @@ end;
 procedure TTyListViewSurface.EndUpdate;
 begin
   FList.EndUpdate;
+  if FUpdateDepth > 0 then
+    Dec(FUpdateDepth);
+  if (FUpdateDepth = 0) and FRowPending then
+  begin
+    FRowPending := False;
+    SelectRow(FPendingRow);
+  end;
 end;
 
 function TTyListViewSurface.SelectedRow: TTyListRowId;
 begin
-  Result := FList.ItemIndex;
+  if FRowPending then
+    Result := FPendingRow
+  else
+    Result := FList.ItemIndex;
   if (Result < 0) or (Result >= FList.Items.Count) then
     Result := TyNoListRow;
 end;
 
 procedure TTyListViewSurface.SelectRow(ARow: TTyListRowId);
 begin
+  if FUpdateDepth > 0 then
+  begin
+    FPendingRow := ARow;
+    FRowPending := True;
+    Exit;
+  end;
   if (ARow < 0) or (ARow >= FList.Items.Count) then
   begin
     FList.ItemIndex := -1;

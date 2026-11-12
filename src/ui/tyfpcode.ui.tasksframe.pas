@@ -6,12 +6,11 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, Menus, tyControls.ListView,
-  tyControls.TreeView, tyControls.Splitter, tyControls.Empty,
-  tyControls.Menu, tyControls.DropButtons, tyControls.Panel,
-  tyControls.GlyphButtons, tyControls.Icons.Lucide, tyfpcode.core.listsurface,
-  tyfpcode.core.treesurface, tyfpcode.ui.listsurface,
-  tyfpcode.ui.treesurface, tyfpcode.ui.tasksview,
-  tyControls.Types, tyControls.Base;
+  tyControls.TreeView, tyControls.Splitter, tyControls.Empty, tyControls.Menu,
+  tyControls.DropButtons, tyControls.Panel, tyControls.GlyphButtons,
+  tyControls.Icons.Lucide, tyfpcode.core.listsurface,
+  tyfpcode.core.treesurface, tyfpcode.ui.listsurface, tyfpcode.ui.treesurface,
+  tyfpcode.ui.tasksview, tyControls.Frame;
 
 resourcestring
   TasksEmptyDescription =
@@ -21,7 +20,7 @@ resourcestring
 type
   TTyTaskToolEvent = procedure(const AName: string) of object;
 
-  TTyTasksFrame = class(TFrame, ITyThemedBackground)
+  TTyTasksFrame = class(TTyFrame)
     ActionsBar: TTyPanel;
     RunButton: TTySpeedButton;
     StopButton: TTySpeedButton;
@@ -57,12 +56,10 @@ type
     FTreeSurface: TTyTreeViewSurface;
     FTreeSurfaceRef: ITyTreeSurface;
     FView: TTyTasksView;
-    procedure HandleMenuPopup(Sender: TObject);
     procedure HandleSelectItem(Sender: TObject; AIndex: Integer;
       ASelected: Boolean);
     procedure HandleToolClick(Sender: TObject);
   public
-    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function SelectedTaskName: string;
@@ -93,7 +90,6 @@ begin
   FTreeSurfaceRef := FTreeSurface;
   FView := TTyTasksView.Create(FListSurfaceRef, FTreeSurfaceRef);
   TasksList.OnSelectItem := @HandleSelectItem;
-  TaskMenu.OnPopup := @HandleMenuPopup;
 end;
 
 destructor TTyTasksFrame.Destroy;
@@ -117,17 +113,6 @@ begin
     Exit;
   if Assigned(FOnTaskSelect) then
     FOnTaskSelect(Self);
-end;
-
-procedure TTyTasksFrame.HandleMenuPopup(Sender: TObject);
-var
-  Hit: Integer;
-  Point: TPoint;
-begin
-  Point := TasksList.ScreenToClient(TaskMenu.PopupPoint);
-  Hit := TasksList.GetItemAt(Point.X, Point.Y);
-  if (Hit >= 0) and (Hit <> TasksList.ItemIndex) then
-    TasksList.ItemIndex := Hit;
 end;
 
 procedure TTyTasksFrame.HandleToolClick(Sender: TObject);
@@ -213,11 +198,6 @@ begin
     TasksEmpty.Description := AReason
   else
     TasksEmpty.Description := TasksEmptyDescription;
-end;
-
-function TTyTasksFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
-begin
-  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

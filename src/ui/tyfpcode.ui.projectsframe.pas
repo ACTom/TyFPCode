@@ -7,11 +7,10 @@ interface
 uses
   Classes, SysUtils, Forms, Controls, Menus, tyControls.TreeView,
   tyControls.Menu, tyfpcode.core.treesurface, tyfpcode.ui.treesurface,
-  tyfpcode.ui.projectview,
-  tyControls.Types, tyControls.Base;
+  tyfpcode.ui.projectview, tyControls.Frame;
 
 type
-  TTyProjectsFrame = class(TFrame, ITyThemedBackground)
+  TTyProjectsFrame = class(TTyFrame)
     ProjectsTree: TTyTreeView;
     ProjectMenu: TTyPopupMenu;
     ActivateItem: TMenuItem;
@@ -25,7 +24,6 @@ type
     FView: TTyProjectView;
     procedure HandleMenuPopup(Sender: TObject);
   public
-    function ThemedBgColor(out AColor: TTyColor): Boolean;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     function TryNodeAt(ANode: PTyTreeNode; out AKind: TTyProjectNodeKind;
@@ -91,11 +89,6 @@ begin
   CompileItem.Visible := IsProject;
   BuildItem.Visible := IsProject;
   OpenItem.Visible := Openable;
-end;
-
-function TTyProjectsFrame.ThemedBgColor(out AColor: TTyColor): Boolean;
-begin
-  Result := TyResolveParentBg(Self, AColor);
 end;
 
 end.

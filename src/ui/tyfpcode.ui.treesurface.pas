@@ -5,7 +5,7 @@ unit tyfpcode.ui.treesurface;
 interface
 
 uses
-  Classes, SysUtils, tyControls.TreeView, tyControls.Icons.Lucide,
+  Classes, SysUtils, Graphics, tyControls.TreeView, tyControls.Icons.Lucide,
   tyfpcode.core.treesurface;
 
 type
@@ -15,12 +15,16 @@ type
   TTyTreeViewSurface = class(TInterfacedObject, ITyTreeSurface)
   private
     FCount: Integer;
+    FEmphasised: array of Boolean;
     FImages: TTyLucideImageList;
     FItems: array of TTyTreeNodeItem;
     FOnNodeExpandChanged: TTyTreeNodeExpandEvent;
     FRebuilding: Boolean;
     FTree: TTyTreeView;
     procedure EnsureIcon(const AIcon: string);
+    procedure HandlePaintText(Sender: TTyCustomTreeView;
+      const TargetCanvas: TCanvas; Node: PTyTreeNode; Column: Integer;
+      TextType: TTyVSTTextType);
     procedure HandleCollapsed(Sender: TTyCustomTreeView; Node: PTyTreeNode);
     procedure HandleExpanded(Sender: TTyCustomTreeView; Node: PTyTreeNode);
     procedure NotifyExpand(Node: PTyTreeNode; AExpanded: Boolean);
@@ -36,6 +40,8 @@ type
     function NodeOf(ANode: PTyTreeNode): TTyTreeNodeId;
     function NodeForTest(ANode: TTyTreeNodeId): TTyTreeNodeItem;
     procedure SelectNode(ANode: TTyTreeNodeId);
+    procedure EmphasiseNode(ANode: TTyTreeNodeId);
+    function NodeEmphasised(ANode: TTyTreeNodeId): Boolean;
     property Count: Integer read FCount;
     property OnNodeExpandChanged: TTyTreeNodeExpandEvent
       read FOnNodeExpandChanged write FOnNodeExpandChanged;
@@ -43,9 +49,6 @@ type
   end;
 
 implementation
-
-uses
-  tyfpcode.ui.theme;
 
 constructor TTyTreeViewSurface.Create(ATree: TTyTreeView);
 begin
@@ -55,11 +58,12 @@ begin
     FImages := TTyLucideImageList(FTree.Images)
   else
   begin
-    FImages := TTyThemedLucideImageList.CreateFor(FTree);
+    FImages := TTyLucideImageList.Create(FTree);
     FTree.Images := FImages;
   end;
   FTree.OnExpanded := @HandleExpanded;
   FTree.OnCollapsed := @HandleCollapsed;
+  FTree.OnPaintText := @HandlePaintText;
 end;
 
 procedure TTyTreeViewSurface.Detach;
@@ -68,6 +72,7 @@ begin
     Exit;
   FTree.OnExpanded := nil;
   FTree.OnCollapsed := nil;
+  FTree.OnPaintText := nil;
 end;
 
 procedure TTyTreeViewSurface.EnsureIcon(const AIcon: string);
@@ -85,6 +90,7 @@ procedure TTyTreeViewSurface.Clear;
 begin
   FTree.Items.Clear;
   FCount := 0;
+  FEmphasised := nil;
 end;
 
 function TTyTreeViewSurface.AddNode(AParent: TTyTreeNodeId;
@@ -150,6 +156,30 @@ begin
     FTree.Selected := nil
   else
     FTree.Selected := FItems[ANode].Node;
+end;
+
+procedure TTyTreeViewSurface.EmphasiseNode(ANode: TTyTreeNodeId);
+begin
+  if (ANode < 0) or (ANode >= FCount) then
+    Exit;
+  if Length(FEmphasised) < FCount then
+    SetLength(FEmphasised, FCount);
+  FEmphasised[ANode] := True;
+  FTree.Invalidate;
+end;
+
+function TTyTreeViewSurface.NodeEmphasised(ANode: TTyTreeNodeId): Boolean;
+begin
+  Result := (ANode >= 0) and (ANode < Length(FEmphasised)) and
+    FEmphasised[ANode];
+end;
+
+procedure TTyTreeViewSurface.HandlePaintText(Sender: TTyCustomTreeView;
+  const TargetCanvas: TCanvas; Node: PTyTreeNode; Column: Integer;
+  TextType: TTyVSTTextType);
+begin
+  if NodeEmphasised(NodeOf(Node)) then
+    TargetCanvas.Font.Style := TargetCanvas.Font.Style + [fsBold];
 end;
 
 procedure TTyTreeViewSurface.NotifyExpand(Node: PTyTreeNode;

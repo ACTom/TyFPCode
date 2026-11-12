@@ -51,7 +51,8 @@ shell 是 Windows PowerShell 5.1；没有安装 `pwsh`，也不能让它成为�
 工程只写出外部包的名字（TyControls、ATSynEdit 及其依赖），从不写它们的位置：用户按自己的习惯安装，通常通过 Online Package Manager。
 只有 TyFPCode 自己的三个包带 `DefaultFilename`。
 `deps/` 下的子模块是给工具用的，工具把它们注册在自己的配置目录里，好让 gate 证明的是同一组修订版本；使用 `tools/` 之前运行 `git submodule update --init`，不要加 `--recursive`。
-改动固定版本（pin）之后，运行 `tools\generate-license-manifest.ps1`。
+改动固定版本（pin）之后，运行 `tools\generate-license-manifest.ps1`：先提交新的 pin，再运行它，因为它读的是 `HEAD` 里的 pin，
+不是子模块的工作副本；然后单独提交生成的清单。
 不要原地修改 `deps/`；依赖如何变更见 `docs/status/customer-decisions.md` 的 CD-2。
 
 ## 目录结构
@@ -119,6 +120,9 @@ PowerShell：每个入口点都设 `$ErrorActionPreference = 'Stop'`，始终使
 **在窗口中**
 
 - 测试套件全绿并不证明产品可用：接受任何东西之前，先实际操作真实窗口。它一再发现套件发现不了的问题。
+- 测试套件和 gate 需要一个可交互的桌面：几个弹出框测试移动真实光标，因为 TyControls 按指针位置判断按下是不是落在 `Target`
+  上。远程会话断开时光标位置读成 0,0，这些测试会在 `the cursor is over ...` 上失败；LCL 的 Win32 部分也要读 `GetCursorPos`
+  才能认出双击，所以双击测试同样会失败。跑之前先确认会话是连着的。
 - 不要在控件自己的事件里释放它，或隐藏它的父控件；LCL 还会返回到这个控件里。推迟到轮询 tick 再做。
   测试里的 `Click` 不会走这条路径。
 - 有名字但没有标题的控件会显示它自己的名字。
@@ -147,6 +151,9 @@ PowerShell：每个入口点都设 `$ErrorActionPreference = 'Stop'`，始终使
 - 一旦目录加单元名超过大约 240 个字符，FPC 3.2.2 的链接器就会只报一句 `Can't open object file` 而失败。检出路径要短。
 - 这里的 `lazbuild` 输出是中文区域设置的；FPC 的诊断不是。不要解析 lazbuild 的说明文字。
 - 判断一个二进制文件之前，先用 `--version` 检查它。
+- 直接运行的 `lazbuild` 读本机 Lazarus 的默认配置，那里的 `tycontrols` 指向开发用的 TyControls 检出，不是 `deps/` 里的固定版本，
+  而两者编译进同一个 `build/<模式>/packages` 目录。验证固定版本时用 `tools\test.ps1`，或者给 `lazbuild` 加
+  `--pcp=build/lazarus-config`。
 - FPCUnit 每个套件的 `Time:` 严重偏高；在下结论说什么慢之前，把各用例的时间加起来，或者测量实际耗时。
 
 **在 shell 中**

@@ -5,7 +5,7 @@ unit test_mainform_views;
 interface
 
 uses
-  tyControls.TabSet,
+  Windows, tyControls.TabSet,
   tyControls.Edit, tyControls.AdvancedListBox, tyControls.ListView,
   Classes, SysUtils, Controls, StdCtrls, Menus, fpcunit, testregistry,
   ATSynEdit, tyControls.Button, tyControls.Memo, tyControls.PageControl,
@@ -142,6 +142,7 @@ type
     procedure NoTasksShowsTheEmptyState;
     procedure RunFromTheMenuRunsTheSelectedTask;
     procedure SelectingATaskShowsItsDefinition;
+    procedure ARightPressSelectsTheTaskUnderIt;
     procedure GroupMenuShowsTheGroupOfThePickedTask;
     procedure RunToolMenuRunsTheDeclaredTool;
     procedure ReloadTasksReadsTheTasksFileAgain;
@@ -1810,6 +1811,40 @@ begin
     Pos('Definition - alpha.', FForm.TasksDetailsTextForTest) > 0);
   AssertEquals('and drops the other one', 0,
     Pos('Definition - beta.', FForm.TasksDetailsTextForTest));
+end;
+
+procedure TMainFormViewsTests.ARightPressSelectsTheTaskUnderIt;
+var
+  Found: Boolean;
+  List: TTyListView;
+  Task: TTyTask;
+  Where: LPARAM;
+  Y: Integer;
+begin
+  Task := Default(TTyTask);
+  Task.Name := 'alpha';
+  Task.Executable := 'task-exe';
+  FForm.Controller.AddTask(Task);
+  Task.Name := 'beta';
+  FForm.Controller.AddTask(Task);
+  FForm.Poll;
+  List := ChildNamed('TasksList') as TTyListView;
+  FForm.SelectTaskForTest('alpha');
+  AssertEquals('alpha is selected first', 0, List.ItemIndex);
+  Found := False;
+  Y := 0;
+  while (Y < List.Height) and not Found do
+  begin
+    Found := List.GetItemAt(8, Y) = 1;
+    if not Found then
+      Inc(Y);
+  end;
+  AssertTrue('the second row has a place in the list', Found);
+  Where := LPARAM((Y shl 16) or 8);
+  Windows.SendMessage(List.Handle, WM_RBUTTONDOWN, MK_RBUTTON, Where);
+  AssertEquals('a right press selects the row under it', 1, List.ItemIndex);
+  AssertTrue('and the task view follows',
+    Pos('Definition - beta.', FForm.TasksDetailsTextForTest) > 0);
 end;
 
 procedure TMainFormViewsTests.StopFromTheMenuStopsOnlyThePickedTask;
