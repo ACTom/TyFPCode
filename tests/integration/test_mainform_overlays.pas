@@ -79,6 +79,7 @@ type
     procedure WriteBehind(const APath, AText: string);
     procedure ClickAndPoll(AAction: TTyAlertAction);
     function CommandDetail(const AId: string): string;
+    function CommandTitle(const AId: string): string;
     procedure RunCommand(const AId: string);
     procedure ShowForm;
     procedure DoubleClickAt(AControl: TWinControl; X, Y: Integer);
@@ -178,6 +179,7 @@ type
     procedure MergeFromTheBarSavesBothSides;
     procedure MergeFromTheBarKeepsTheCaretLine;
     procedure EveryChangeBarActionIsACommand;
+    procedure ReloadFromDiskOnAModifiedFileSaysItDiscards;
     procedure AnIdlePollLeavesTheBarAlone;
     procedure AReopenedFileShowsNoStaleBar;
   end;
@@ -2495,6 +2497,17 @@ begin
   FForm.CloseCommandCenter;
 end;
 
+function TMainFormOverlaysTests.CommandTitle(const AId: string): string;
+var
+  Titles: TStringArray;
+begin
+  FForm.FilterCommandCenter(AId);
+  Titles := FForm.QuickPickTitlesForTest;
+  AssertEquals('one row is the command ' + AId, 1, Length(Titles));
+  Result := Titles[0];
+  FForm.CloseCommandCenter;
+end;
+
 procedure TMainFormOverlaysTests.RunCommand(const AId: string);
 begin
   FForm.FilterCommandCenter(AId);
@@ -2543,6 +2556,28 @@ begin
   AssertFalse('the reload command takes the bar away', ChangeBar.Visible);
   AssertEquals('and the editor shows the disk text', 'five and six',
     string(Editor.Strings.Lines[4]));
+end;
+
+procedure TMainFormOverlaysTests.ReloadFromDiskOnAModifiedFileSaysItDiscards;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('edited.pas', 'unit edited;'#10'end.'#10);
+  FForm.Controller.CommitActiveViewEdit(FForm.Controller.ActiveViewId(0),
+    UnicodeString('unit edited;'#10'{ mine }'#10'end.'#10));
+  WriteBehind(Path, 'unit edited;'#10'{ theirs, and longer }'#10'end.'#10);
+  FForm.Poll;
+  AssertTrue('the edited file is modified', FForm.Controller.Document.Modified);
+  AssertEquals('the bar says a reload discards it', 'Discard and Reload',
+    ChangeBar.ReloadAction.Caption);
+  AssertEquals('and so does the command', 'Discard and Reload from Disk',
+    CommandTitle('workbench.reloadfromdisk'));
+  RunCommand('workbench.reloadfromdisk');
+  AssertEquals('the edits are gone', '{ theirs, and longer }',
+    string(Editor.Strings.Lines[1]));
+  AssertFalse('and the file is clean', FForm.Controller.Document.Modified);
+  AssertEquals('with nothing to discard the command is plain again',
+    'Reload from Disk', CommandTitle('workbench.reloadfromdisk'));
 end;
 
 procedure TMainFormOverlaysTests.AnIdlePollLeavesTheBarAlone;

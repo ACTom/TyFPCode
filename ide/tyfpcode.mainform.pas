@@ -1097,6 +1097,7 @@ resourcestring
   CommandTitleNewItem = 'New Item';
   CommandTitleDeploy = 'Deploy';
   CommandTitleReloadFromDisk = 'Reload from Disk';
+  CommandTitleDiscardAndReloadFromDisk = 'Discard and Reload from Disk';
   CommandTitleKeepMine = 'Keep Mine';
   CommandTitleMergeFromDisk = 'Merge Changes from Disk';
   RunDeployCaption = 'Deploy...';
@@ -2975,6 +2976,12 @@ begin
   FCenterRegistry.SetEnabled('workbench.deploy', True, '');
   SetChangeCommandEnabled('workbench.reloadfromdisk', cbsReload,
     ReloadFromDiskUnavailable);
+  if ChangeBarOffers(cbsReload) and FChangeShownModified then
+    FCenterRegistry.SetTitle('workbench.reloadfromdisk',
+      CommandTitleDiscardAndReloadFromDisk)
+  else
+    FCenterRegistry.SetTitle('workbench.reloadfromdisk',
+      CommandTitleReloadFromDisk);
   SetChangeCommandEnabled('workbench.keepmine', cbsKeep, KeepMineUnavailable);
   SetChangeCommandEnabled('workbench.mergefromdisk', cbsMerge,
     MergeFromDiskUnavailable);

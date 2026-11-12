@@ -19,6 +19,7 @@ type
   published
     procedure RegistrationKeepsStableId;
     procedure DisabledCommandsListWithReason;
+    procedure ARetitledCommandListsByItsNewTitle;
     procedure EmptyQueryListsEveryCommand;
     procedure DocumentsAndRecentsFederate;
     procedure RankingKeepsRegistrationOrder;
@@ -111,6 +112,19 @@ begin
   AssertEquals('workbench.build', Items[0].Id);
   AssertFalse('it stays disabled', Items[0].Enabled);
   AssertEquals('No compiler was found.', Items[0].Reason);
+end;
+
+procedure TCommandCenterTests.ARetitledCommandListsByItsNewTitle;
+var
+  Items: TTyCenterItems;
+begin
+  FRegistry.SetTitle('workbench.build', 'Build Again');
+  Items := FCenter.Query('again', [], [], [], [], [], [], [], [], [], [], []);
+  AssertEquals('the new title is searched', 1, Length(Items));
+  AssertEquals('and shown', 'Build Again', Items[0].Title);
+  AssertEquals('under the same id', 'workbench.build', Items[0].Id);
+  FRegistry.SetTitle('workbench.unknown', 'Nothing');
+  AssertEquals('an unknown id adds nothing', 3, FRegistry.Count);
 end;
 
 procedure TCommandCenterTests.EmptyQueryListsEveryCommand;

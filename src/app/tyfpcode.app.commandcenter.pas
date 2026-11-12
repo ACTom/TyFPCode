@@ -108,6 +108,7 @@ type
     procedure RegisterCommand(const AId, ATitle, ACategory: string);
     procedure SetEnabled(const AId: string; AEnabled: Boolean;
       const AReason: string);
+    procedure SetTitle(const AId, ATitle: string);
     function TryFind(const AId: string; out AItem: TTyCenterItem): Boolean;
     function Count: Integer;
     function Items(AIndex: Integer): TTyCenterItem;
@@ -224,6 +225,16 @@ begin
     Exit;
   FItems[At].Enabled := AEnabled;
   FItems[At].Reason := AReason;
+end;
+
+procedure TTyCommandRegistry.SetTitle(const AId, ATitle: string);
+var
+  At: Integer;
+begin
+  At := IndexOf(AId);
+  if At < 0 then
+    Exit;
+  FItems[At].Title := ATitle;
 end;
 
 function TTyCommandRegistry.TryFind(const AId: string;
