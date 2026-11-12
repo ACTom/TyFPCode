@@ -44,8 +44,9 @@ All of them go to `docs/status/current.md` in the format `CLAUDE.md` gives.
    `Keep Mine` and `Merge Changes from Disk`, each available only while the active Code tab's bar offers
    it. The design's anti-goal (no feature lost to the keyboard) outranks keeping focusable buttons, and the
    project's goal prefers the library's own feature — cost if wrong: the buttons come back as siblings.
-2. **R4: only unsaved, the path hint and changed-on-disk are used.** The product has no preview or pinned
-   tabs yet; `Preview` and `Pinned` wait for the work that adds them. Middle click closes a tab on both strips
+2. **R4: unsaved, preview, the path hint and changed-on-disk are used.** The product has no pinned tabs
+   yet; `Pinned` waits for the work that adds them. (This plan first said it had no preview tabs either; it
+   has: a definition jump opens one, as `TTyEditorTab.Preview`.) Middle click closes a tab on both strips
    (the library's default), through the same veto as the close glyph — cost if wrong: one property set to
    `False`.
 3. **R11: the popover's `Target` is whatever opened it.** The title box opens the Command Center; a status

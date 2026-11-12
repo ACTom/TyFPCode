@@ -192,9 +192,10 @@ The plan makes six rulings:
   Disk` become Command Center commands, available while the active Code tab's bar offers them — the
   design's anti-goal (no feature lost to the keyboard) outranks keeping focusable sibling buttons — cost if
   wrong: the buttons come back as siblings.
-- Ruling: of R4's tab states only unsaved, the path hint and changed-on-disk are used, and middle click
-  closes a tab on both strips through the close veto — the product has no preview or pinned tabs yet —
-  cost if wrong: one property set to `False`.
+- Ruling: of R4's tab states unsaved, preview, the path hint and changed-on-disk are used, and middle
+  click closes a tab on both strips through the close veto — the product has no pinned tabs yet (a
+  definition jump does open a preview tab, which the plan first missed) — cost if wrong: one property set
+  to `False`.
 - Ruling: a popover's `Target` is whatever opened it, set on every open, and every toggle is
   `if Showing then Hide else open`; tests of the press order put the cursor over the opener, because the
   library judges the press by the pointer's position — cost if wrong: a toggle that reopens, which those
