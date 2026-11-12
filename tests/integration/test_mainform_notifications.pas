@@ -197,7 +197,8 @@ begin
   AssertTrue('the list stays open', FForm.NotificationsShowing);
   Icons := FForm.NotificationIconsForTest;
   AssertEquals('the acknowledged row stays listed', 1, Length(Icons));
-  AssertEquals('and shows as done', 'check', Icons[0]);
+  AssertEquals('and keeps its own icon', 'circle-alert', Icons[0]);
+  AssertFalse('and is dimmed', Frame.NotificationsList.ItemEnabled[0]);
 end;
 
 procedure TMainFormNotificationsTests.ClearAcknowledgesEveryActiveRow;
