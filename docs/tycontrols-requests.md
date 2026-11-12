@@ -3,11 +3,11 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R24。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R25。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
-#208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 到 R23 是同一天接入这个版本时发现的。
+#208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 到 R24 是同一天接入这个版本时发现的。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -69,6 +69,17 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
   - 期望：标题、字体、宽度和 DPI 都没变时，一次重绘只排一次布局，复用上一次的结果；30 个标签的重绘在一帧（16 毫秒）以内。
   - 实际：如上。悬停会触发重绘，所以鼠标划过标签条时应当会卡；这一点留给窗口检查确认。
 - 在此之前：没有变通办法，TyFPCode 没法替标签条缓存布局。
+- 状态：`requested`。
+
+## R24：`TTyAlert` 的操作没法单独设外观
+
+- 设计："Overlays"，外部修改横条上 Merge 是首选的那个操作；改用 `Actions` 之前，它是 `StyleClass = 'primary'` 的 `TTyButton`。
+- `57f78e35` 版的 `TTyAlertAction`（`source/tyControls.Alert.pas` 第 193–205 行）只有 `Caption`、`Visible`、`Enabled`、`Hint`
+  和 `Tag`，所有操作画成同一种样子。
+  - 步骤：一个 `TTyAlert`，`Actions` 里放 Merge、Reload 和 Keep Mine，想让 Merge 显示成首选操作。
+  - 期望：每个操作可以有自己的 `StyleClass`（比如 `primary`），或者有一个 `Primary` 标志，由主题给首选操作强调的外观。
+  - 实际：三个操作看起来一样。
+- 在此之前：TyFPCode 接受三个操作外观相同，Merge 仍排在最前。
 - 状态：`requested`。
 
 ## 不请求的内容（留在 TyFPCode，列在这里以免重复提出）
