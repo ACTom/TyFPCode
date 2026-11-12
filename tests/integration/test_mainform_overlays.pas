@@ -130,6 +130,7 @@ type
     procedure AStatusPressThatClosesItsListDoesNotReopenIt;
     procedure AClickOnTheIndicatorThatClosesTheListDoesNotReopenIt;
     procedure AClickOnTheSpinnerIsAClickOnItsItem;
+    procedure TheCutOperationsTextLeavesTheSpinnerItsRoom;
     procedure F2OpensTheRenameBoxAtTheIdentifier;
     procedure EnterAppliesARenameThatNeedsNoReview;
     procedure AnAppliedRenameKeepsTheCaret;
@@ -175,6 +176,9 @@ type
   end;
 
 implementation
+
+uses
+  LazUTF8;
 
 const
   OverlaysTreeRemovalDeadlineMs = QWord(30000);
@@ -1316,6 +1320,50 @@ begin
   ClickAt(Bar, IndicatorX, Bar.Height div 2);
   AssertTrue('a click on the spinner is a click on the operations item',
     FForm.QuickPickShowing and (FForm.QuickPickListForTest = qplOperations));
+end;
+
+procedure TMainFormOverlaysTests.TheCutOperationsTextLeavesTheSpinnerItsRoom;
+const
+  StatusCharWidth = 7;
+  StatusTextPadding = 18;
+var
+  Bar: TTyStatusBar;
+  Indicator: TTyActivityIndicator;
+  Panel, Needed, Room, Wide: Integer;
+  Box: TRect;
+  Shown: string;
+
+  function OperationsPanel: Integer;
+  begin
+    for Result := 0 to Bar.Panels.Count - 1 do
+      if Bar.Panels[Result].Control = Indicator then
+        Exit;
+    Result := -1;
+  end;
+
+begin
+  ShowForm;
+  Bar := Child('StatusBarControl') as TTyStatusBar;
+  Indicator := Child('StatusIndicator') as TTyActivityIndicator;
+  FForm.Operations.StartOperation('build', 'Build', 'demo');
+  FForm.Poll;
+  Wide := FForm.Scale96ToForm(640);
+  repeat
+    Dec(Wide, FForm.Scale96ToForm(8));
+    FForm.Width := Wide;
+    FForm.Poll;
+    Panel := OperationsPanel;
+    AssertTrue('the spinner sits on a panel', Panel >= 0);
+    Shown := Bar.Panels[Panel].Text;
+  until (Shown <> FForm.StatusItemText(siOperations)) or
+    (Wide < FForm.Scale96ToForm(240));
+  AssertTrue(Format('a narrow window cuts the operations text: %s at %d',
+    [Shown, Wide]), Shown <> FForm.StatusItemText(siOperations));
+  Box := Bar.PanelTextRect(Panel);
+  Needed := UTF8Length(Shown) * StatusCharWidth + StatusTextPadding;
+  Room := FForm.ScaleFormTo96(Box.Right - Box.Left);
+  AssertTrue(Format('%s fits beside the spinner: %d <= %d',
+    [Shown, Needed, Room]), Needed <= Room);
 end;
 
 function TMainFormOverlaysTests.IndicatorX: Integer;

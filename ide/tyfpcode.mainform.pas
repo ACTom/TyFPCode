@@ -3926,6 +3926,9 @@ begin
         Shown := Texts[Index];
         Panel.Style := psOwnerDraw;
       end
+      else if (Items[Index] = siOperations) and
+        (FOperations.ActiveCount > 0) then
+        Shown := Fitted(Texts[Index], Widths[Index] - StatusIndicatorRoom)
       else
         Shown := Fitted(Texts[Index], Widths[Index]);
       if Panel.Text <> Shown then
