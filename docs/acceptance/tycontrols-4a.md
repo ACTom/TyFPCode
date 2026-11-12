@@ -6,7 +6,7 @@
 "Activity bar and side bars", "Editor area", "Status bar", "Overlays", "Look" and "Constraints".
 **Gate:** `tools/gate.ps1` passed at git `826255b`, 0.9.400.0, 3427 tests, 0 errors, 0 failures, on its
 first run, on an interactive desktop.
-**Window check:** pending.
+**Window check:** passed by the customer on 2026-11-12. **Accepted** 2026-11-12.
 
 ## What part A promised, and what it delivered
 

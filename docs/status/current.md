@@ -43,7 +43,7 @@ views) is accepted ([`workbench-shell-phase-4b.md`](../acceptance/workbench-shel
 The four phases have merged, so Stage 2 resumes from its plan once the TyControls pin has moved:
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md) runs in two parts,
 the pin and the workarounds on `feature/0.9-tycontrols-4`, then the Explorer sections and the activity
-bar's gear.
+bar's gear. Part A is accepted ([`tycontrols-4a.md`](../acceptance/tycontrols-4a.md)); part B is next.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
