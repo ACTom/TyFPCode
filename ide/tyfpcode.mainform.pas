@@ -75,7 +75,13 @@ uses
 type
   TTyShippedCommands = array[0..20] of string;
 
-  TTyDocumentTabStates = array of TTyTabState;
+  TTyDocumentTabState = record
+    Modified: Boolean;
+    Hint: string;
+    TextColor: TTyColor;
+  end;
+
+  TTyDocumentTabStates = array of TTyDocumentTabState;
 
   TTyRenameStep = (rsNone, rsApply, rsPreview, rsCancel);
 
@@ -5977,7 +5983,7 @@ begin
   SetLength(Result, FEditorTabs.Count);
   for Index := 0 to FEditorTabs.Count - 1 do
   begin
-    Result[Index] := Default(TTyTabState);
+    Result[Index] := Default(TTyDocumentTabState);
     Result[Index].Modified := TabModified(Index);
     Result[Index].Hint := FEditorTabs.FilePath(Index);
     if TabChangedOnDisk(Index) then
@@ -5985,28 +5991,38 @@ begin
   end;
 end;
 
+function PutDocumentTabState(const AOwned: TTyDocumentTabState;
+  var AState: TTyTabState): Boolean;
+begin
+  Result := (AState.Modified <> AOwned.Modified) or
+    (AState.Hint <> AOwned.Hint) or (AState.TextColor <> AOwned.TextColor);
+  AState.Modified := AOwned.Modified;
+  AState.Hint := AOwned.Hint;
+  AState.TextColor := AOwned.TextColor;
+end;
+
 function SameDocumentTabStates(const AOld,
   ANew: TTyDocumentTabStates): Boolean;
 var
   Index: Integer;
+  State: TTyTabState;
 begin
   Result := Length(AOld) = Length(ANew);
   if Result then
     for Index := 0 to High(ANew) do
-      if (AOld[Index].Modified <> ANew[Index].Modified) or
-        (AOld[Index].Hint <> ANew[Index].Hint) or
-        (AOld[Index].TextColor <> ANew[Index].TextColor) then
+    begin
+      State := Default(TTyTabState);
+      PutDocumentTabState(AOld[Index], State);
+      if PutDocumentTabState(ANew[Index], State) then
         Exit(False);
+    end;
 end;
 
 procedure TMainForm.HandleDocumentTabState(Sender: TObject; AIndex: Integer;
   var AState: TTyTabState);
 begin
-  if (AIndex < 0) or (AIndex > High(FDocumentTabStates)) then
-    Exit;
-  AState.Modified := FDocumentTabStates[AIndex].Modified;
-  AState.Hint := FDocumentTabStates[AIndex].Hint;
-  AState.TextColor := FDocumentTabStates[AIndex].TextColor;
+  if (AIndex >= 0) and (AIndex <= High(FDocumentTabStates)) then
+    PutDocumentTabState(FDocumentTabStates[AIndex], AState);
 end;
 
 procedure TMainForm.RefreshDocumentStrip;
