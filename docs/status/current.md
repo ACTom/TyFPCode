@@ -4,7 +4,7 @@ This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
 Version: declared in the project files, currently `0.9.399.0`
-Test count: 3412
+Test count: 3413
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -170,7 +170,6 @@ popover stays open when another application is clicked (the plan's Review Focus 
 
 The shell still carries these workarounds, each removed by the task named:
 - R19, R18: every frame implements `ITyThemedBackground` and answers its host's background (A2, `TTyFrame`).
-- R20: the tree, list and rich-list surfaces make a `TTyThemedLucideImageList` (`tyfpcode.ui.theme`) (A3).
 - R10, R14: the form maps status bar clicks with `PanelAtPos`, places the operations spinner with a copied
   padding, and reads `CurrentStyle` through a local subclass (A4).
 - R11, R12, R16: flags keep a press on the title box or a status item from reopening the popover it
