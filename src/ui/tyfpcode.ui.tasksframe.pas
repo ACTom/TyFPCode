@@ -56,7 +56,6 @@ type
     FTreeSurface: TTyTreeViewSurface;
     FTreeSurfaceRef: ITyTreeSurface;
     FView: TTyTasksView;
-    procedure HandleMenuPopup(Sender: TObject);
     procedure HandleSelectItem(Sender: TObject; AIndex: Integer;
       ASelected: Boolean);
     procedure HandleToolClick(Sender: TObject);
@@ -91,7 +90,6 @@ begin
   FTreeSurfaceRef := FTreeSurface;
   FView := TTyTasksView.Create(FListSurfaceRef, FTreeSurfaceRef);
   TasksList.OnSelectItem := @HandleSelectItem;
-  TaskMenu.OnPopup := @HandleMenuPopup;
 end;
 
 destructor TTyTasksFrame.Destroy;
@@ -115,17 +113,6 @@ begin
     Exit;
   if Assigned(FOnTaskSelect) then
     FOnTaskSelect(Self);
-end;
-
-procedure TTyTasksFrame.HandleMenuPopup(Sender: TObject);
-var
-  Hit: Integer;
-  Point: TPoint;
-begin
-  Point := TasksList.ScreenToClient(TaskMenu.PopupPoint);
-  Hit := TasksList.GetItemAt(Point.X, Point.Y);
-  if (Hit >= 0) and (Hit <> TasksList.ItemIndex) then
-    TasksList.ItemIndex := Hit;
 end;
 
 procedure TTyTasksFrame.HandleToolClick(Sender: TObject);
