@@ -781,13 +781,17 @@ end;
 
 procedure TMainFormTabKindsTests.MergeHasNoPanelWindow;
 var
-  Name: string;
+  Details, Titles: TStringArray;
+  Index: Integer;
 begin
   AssertNull('MergeWin is gone', FindOwnedComponent(FForm, 'MergeWin'));
   FForm.FilterCommandCenter('merge');
-  for Name in FForm.QuickPickTitlesForTest do
-    AssertTrue('no layout row opens a merge page: ' + Name,
-      Pos('Merge', Name) = 0);
+  Titles := FForm.QuickPickTitlesForTest;
+  Details := FForm.QuickPickDetailsForTest;
+  for Index := 0 to High(Titles) do
+    AssertTrue('no layout row opens a merge page: ' + Titles[Index],
+      (Pos('Layout', Details[Index]) <> 1) or
+      (Pos('Merge', Titles[Index]) = 0));
   FForm.StageShelfForTest('merge', False);
   AssertEquals('a saved merge page falls back to output', 'output',
     FForm.ShelfPageForTest);

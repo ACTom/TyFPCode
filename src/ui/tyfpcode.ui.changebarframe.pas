@@ -5,27 +5,26 @@ unit tyfpcode.ui.changebarframe;
 interface
 
 uses
-  Classes, SysUtils, Forms, tyControls.Alert, tyControls.Button,
+  Classes, SysUtils, Forms, tyControls.Alert,
   tyfpcode.app.externalchange, tyControls.Frame;
 
 type
   TTyChangeBarFrame = class(TTyFrame)
     ChangeAlert: TTyAlert;
-    MergeButton: TTyButton;
-    ReloadButton: TTyButton;
-    KeepButton: TTyButton;
   private
     FOnKeepRequest: TNotifyEvent;
     FOnMergeRequest: TNotifyEvent;
     FOnReloadRequest: TNotifyEvent;
     FPlainReloadCaption: string;
-    procedure HandleKeepClick(Sender: TObject);
-    procedure HandleMergeClick(Sender: TObject);
-    procedure HandleReloadClick(Sender: TObject);
+    function GetBarAction(AIndex: Integer): TTyAlertAction;
+    procedure HandleAlertAction(Sender: TObject; AAction: TTyAlertAction);
   public
     constructor Create(AOwner: TComponent); override;
     procedure ShowChange(const AChange: TTyExternalChange;
       ADocumentModified: Boolean);
+    property MergeAction: TTyAlertAction index 0 read GetBarAction;
+    property ReloadAction: TTyAlertAction index 1 read GetBarAction;
+    property KeepAction: TTyAlertAction index 2 read GetBarAction;
     property OnKeepRequest: TNotifyEvent read FOnKeepRequest
       write FOnKeepRequest;
     property OnMergeRequest: TNotifyEvent read FOnMergeRequest
@@ -50,10 +49,13 @@ resourcestring
 constructor TTyChangeBarFrame.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
-  FPlainReloadCaption := ReloadButton.Caption;
-  MergeButton.OnClick := @HandleMergeClick;
-  ReloadButton.OnClick := @HandleReloadClick;
-  KeepButton.OnClick := @HandleKeepClick;
+  FPlainReloadCaption := ReloadAction.Caption;
+  ChangeAlert.OnAction := @HandleAlertAction;
+end;
+
+function TTyChangeBarFrame.GetBarAction(AIndex: Integer): TTyAlertAction;
+begin
+  Result := ChangeAlert.Actions[AIndex];
 end;
 
 procedure TTyChangeBarFrame.ShowChange(const AChange: TTyExternalChange;
@@ -83,32 +85,25 @@ begin
     ChangeAlert.AlertType := atWarning;
     ChangeAlert.Message := Format(ChangeBarChangedFormat, [FileName]);
   end;
-  MergeButton.Visible := AChange.Kind = eckMergeable;
-  ReloadButton.Visible := AChange.Kind in [eckChanged, eckMergeable,
+  MergeAction.Visible := AChange.Kind = eckMergeable;
+  ReloadAction.Visible := AChange.Kind in [eckChanged, eckMergeable,
     eckConflict];
-  KeepButton.Visible := AChange.Kind <> eckNone;
+  KeepAction.Visible := AChange.Kind <> eckNone;
   if ADocumentModified then
-    ReloadButton.Caption := ChangeBarDiscardAndReloadCaption
+    ReloadAction.Caption := ChangeBarDiscardAndReloadCaption
   else
-    ReloadButton.Caption := FPlainReloadCaption;
+    ReloadAction.Caption := FPlainReloadCaption;
 end;
 
-procedure TTyChangeBarFrame.HandleKeepClick(Sender: TObject);
+procedure TTyChangeBarFrame.HandleAlertAction(Sender: TObject;
+  AAction: TTyAlertAction);
 begin
-  if Assigned(FOnKeepRequest) then
+  if (AAction = MergeAction) and Assigned(FOnMergeRequest) then
+    FOnMergeRequest(Self)
+  else if (AAction = ReloadAction) and Assigned(FOnReloadRequest) then
+    FOnReloadRequest(Self)
+  else if (AAction = KeepAction) and Assigned(FOnKeepRequest) then
     FOnKeepRequest(Self);
-end;
-
-procedure TTyChangeBarFrame.HandleMergeClick(Sender: TObject);
-begin
-  if Assigned(FOnMergeRequest) then
-    FOnMergeRequest(Self);
-end;
-
-procedure TTyChangeBarFrame.HandleReloadClick(Sender: TObject);
-begin
-  if Assigned(FOnReloadRequest) then
-    FOnReloadRequest(Self);
 end;
 
 end.

@@ -453,6 +453,10 @@ type
     procedure HandleChangeMergeRequest(Sender: TObject);
     procedure HandleChangeReloadRequest(Sender: TObject);
     procedure HandleChangeKeepRequest(Sender: TObject);
+    function ChangeBarOffers(AStep: TTyChangeStep): Boolean;
+    procedure SetChangeCommandEnabled(const AId: string; AStep: TTyChangeStep;
+      const AReason: string);
+    procedure RequestChangeStep(AStep: TTyChangeStep);
     procedure RunPendingChange;
     procedure RefreshChangeBar;
     procedure NoteRenameAnswer;
@@ -1079,6 +1083,14 @@ resourcestring
   FileExportLazarusCaption = 'Export as Lazarus Template...';
   CommandTitleNewItem = 'New Item';
   CommandTitleDeploy = 'Deploy';
+  CommandTitleReloadFromDisk = 'Reload from Disk';
+  CommandTitleKeepMine = 'Keep Mine';
+  CommandTitleMergeFromDisk = 'Merge Changes from Disk';
+  ReloadFromDiskUnavailable =
+    'Available while the active file has newer text on disk.';
+  KeepMineUnavailable = 'Available while the active file has changed on disk.';
+  MergeFromDiskUnavailable =
+    'Available while a change on disk does not overlap your edits.';
   RunDeployCaption = 'Deploy...';
   FileSettingsCaption = 'Settings';
   SettingsSaveFailed = 'The settings file could not be written: %s';
@@ -2885,6 +2897,12 @@ begin
     CommandTitleNewItem, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.deploy',
     CommandTitleDeploy, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.reloadfromdisk',
+    CommandTitleReloadFromDisk, 'File');
+  FCenterRegistry.RegisterCommand('workbench.keepmine',
+    CommandTitleKeepMine, 'File');
+  FCenterRegistry.RegisterCommand('workbench.mergefromdisk',
+    CommandTitleMergeFromDisk, 'File');
 end;
 
 procedure TMainForm.SyncCenterEnablement;
@@ -2947,6 +2965,11 @@ begin
   FCenterRegistry.SetEnabled('workbench.notifications', True, '');
   FCenterRegistry.SetEnabled('workbench.newitem', True, '');
   FCenterRegistry.SetEnabled('workbench.deploy', True, '');
+  SetChangeCommandEnabled('workbench.reloadfromdisk', cbsReload,
+    ReloadFromDiskUnavailable);
+  SetChangeCommandEnabled('workbench.keepmine', cbsKeep, KeepMineUnavailable);
+  SetChangeCommandEnabled('workbench.mergefromdisk', cbsMerge,
+    MergeFromDiskUnavailable);
 end;
 
 procedure TMainForm.QueryCenter(const AQuery: string);
@@ -4467,7 +4490,13 @@ begin
   else if AId = 'workbench.newitem' then
     OpenNewItem('')
   else if AId = 'workbench.deploy' then
-    OpenDeployFlow;
+    OpenDeployFlow
+  else if AId = 'workbench.reloadfromdisk' then
+    RequestChangeStep(cbsReload)
+  else if AId = 'workbench.keepmine' then
+    RequestChangeStep(cbsKeep)
+  else if AId = 'workbench.mergefromdisk' then
+    RequestChangeStep(cbsMerge);
 end;
 
 procedure TMainForm.RunCenterItem(const AChosen: TTyCenterItem);
@@ -4915,6 +4944,38 @@ end;
 procedure TMainForm.HandleChangeKeepRequest(Sender: TObject);
 begin
   FChangeWanted := cbsKeep;
+end;
+
+function TMainForm.ChangeBarOffers(AStep: TTyChangeStep): Boolean;
+begin
+  Result := Assigned(FChangeBar) and FChangeBar.Visible;
+  if not Result then
+    Exit;
+  case AStep of
+    cbsMerge:
+      Result := FChangeBar.MergeAction.Visible;
+    cbsReload:
+      Result := FChangeBar.ReloadAction.Visible;
+    cbsKeep:
+      Result := FChangeBar.KeepAction.Visible;
+  else
+    Result := False;
+  end;
+end;
+
+procedure TMainForm.SetChangeCommandEnabled(const AId: string;
+  AStep: TTyChangeStep; const AReason: string);
+begin
+  if ChangeBarOffers(AStep) then
+    FCenterRegistry.SetEnabled(AId, True, '')
+  else
+    FCenterRegistry.SetEnabled(AId, False, AReason);
+end;
+
+procedure TMainForm.RequestChangeStep(AStep: TTyChangeStep);
+begin
+  if ChangeBarOffers(AStep) then
+    FChangeWanted := AStep;
 end;
 
 procedure TMainForm.RunPendingChange;

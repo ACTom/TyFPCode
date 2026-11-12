@@ -75,7 +75,9 @@ type
     function ChangeBar: TTyChangeBarFrame;
     function OpenChangeUnit(const AName, AText: string): string;
     procedure WriteBehind(const APath, AText: string);
-    procedure ClickAndPoll(AButton: TTyButton);
+    procedure ClickAndPoll(AAction: TTyAlertAction);
+    function CommandDetail(const AId: string): string;
+    procedure RunCommand(const AId: string);
     procedure ShowForm;
     procedure DoubleClickAt(AControl: TWinControl; X, Y: Integer);
     function SearchBox: TWinControl;
@@ -172,6 +174,7 @@ type
     procedure KeepMineFromTheBarHidesItUntilTheFileChanges;
     procedure MergeFromTheBarSavesBothSides;
     procedure MergeFromTheBarKeepsTheCaretLine;
+    procedure EveryChangeBarActionIsACommand;
     procedure AnIdlePollLeavesTheBarAlone;
     procedure AReopenedFileShowsNoStaleBar;
   end;
@@ -2055,10 +2058,12 @@ begin
   WriteTestFile(APath, AText);
 end;
 
-procedure TMainFormOverlaysTests.ClickAndPoll(AButton: TTyButton);
+procedure TMainFormOverlaysTests.ClickAndPoll(AAction: TTyAlertAction);
 begin
-  AssertTrue('the button shows', AButton.Visible);
-  AButton.Click;
+  AssertTrue('the action shows', AAction.Visible);
+  AssertTrue('the bar hears its actions',
+    Assigned(ChangeBar.ChangeAlert.OnAction));
+  ChangeBar.ChangeAlert.OnAction(ChangeBar.ChangeAlert, AAction);
   FForm.Poll;
 end;
 
@@ -2080,10 +2085,10 @@ begin
     ChangeBar.Top < Editor.Top);
   AssertEquals('it is 32 high', 32, ChangeBar.Height);
   AssertTrue('a clean document can be reloaded',
-    ChangeBar.ReloadButton.Visible);
-  AssertEquals('with a plain caption', 'Reload', ChangeBar.ReloadButton.Caption);
-  AssertFalse('and not merged', ChangeBar.MergeButton.Visible);
-  AssertTrue('and kept', ChangeBar.KeepButton.Visible);
+    ChangeBar.ReloadAction.Visible);
+  AssertEquals('with a plain caption', 'Reload', ChangeBar.ReloadAction.Caption);
+  AssertFalse('and not merged', ChangeBar.MergeAction.Visible);
+  AssertTrue('and kept', ChangeBar.KeepAction.Visible);
   AssertEquals('it warns', Ord(atWarning), Ord(ChangeBar.ChangeAlert.AlertType));
   AssertEquals('it names the file', 'changed.pas changed on disk.',
     ChangeBar.ChangeAlert.Message);
@@ -2096,7 +2101,7 @@ begin
   Path := OpenChangeUnit('changed.pas', 'unit changed;'#10'end.'#10);
   WriteBehind(Path, 'unit changed;'#10'{ new }'#10'end.'#10);
   FForm.Poll;
-  ClickAndPoll(ChangeBar.ReloadButton);
+  ClickAndPoll(ChangeBar.ReloadAction);
   AssertEquals('the editor shows the disk text', '{ new }',
     string(Editor.Strings.Lines[1]));
   AssertFalse('the bar goes', ChangeBar.Visible);
@@ -2121,7 +2126,7 @@ begin
   WriteBehind(Path, 'changed' + #10 + Copy(Body, Pos(#10, Body) + 1,
     Length(Body)));
   FForm.Poll;
-  ClickAndPoll(ChangeBar.ReloadButton);
+  ClickAndPoll(ChangeBar.ReloadAction);
   AssertEquals('the editor shows the disk text', 'changed',
     string(Editor.Strings.Lines[0]));
   AssertEquals('the caret stays on its line', 80, Editor.Carets[0].PosY);
@@ -2129,7 +2134,7 @@ begin
   AssertEquals('the top line stays', 60, Editor.LineTop);
   WriteBehind(Path, 'one'#10'two'#10'three'#10);
   FForm.Poll;
-  ClickAndPoll(ChangeBar.ReloadButton);
+  ClickAndPoll(ChangeBar.ReloadAction);
   AssertEquals('the editor shows the shorter text', 'one',
     string(Editor.Strings.Lines[0]));
   AssertEquals('the caret moves up to the last line',
@@ -2307,6 +2312,7 @@ end;
 procedure TMainFormOverlaysTests.AMergeableChangeOffersMerge;
 var
   Path: string;
+  Merge, Reload, Keep: TRect;
 begin
   Path := OpenChangeUnit('merge.pas',
     'one'#10'two'#10'three'#10'four'#10'five'#10);
@@ -2315,21 +2321,22 @@ begin
   WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
   FForm.Poll;
   AssertTrue('the bar shows', ChangeBar.Visible);
-  AssertTrue('merge is offered', ChangeBar.MergeButton.Visible);
-  AssertTrue('reload is offered', ChangeBar.ReloadButton.Visible);
+  AssertTrue('merge is offered', ChangeBar.MergeAction.Visible);
+  AssertTrue('reload is offered', ChangeBar.ReloadAction.Visible);
   AssertEquals('reload says it discards', 'Discard and Reload',
-    ChangeBar.ReloadButton.Caption);
-  AssertTrue('keep is offered', ChangeBar.KeepButton.Visible);
+    ChangeBar.ReloadAction.Caption);
+  AssertTrue('keep is offered', ChangeBar.KeepAction.Visible);
   ChangeBar.Width := 640;
   ChangeBar.ReAlign;
-  AssertTrue('the buttons run Merge, Reload, Keep from the left: ' +
-    IntToStr(ChangeBar.MergeButton.Left) + ', ' +
-    IntToStr(ChangeBar.ReloadButton.Left) + ', ' +
-    IntToStr(ChangeBar.KeepButton.Left),
-    (ChangeBar.MergeButton.Left < ChangeBar.ReloadButton.Left) and
-    (ChangeBar.ReloadButton.Left < ChangeBar.KeepButton.Left));
+  Merge := ChangeBar.ChangeAlert.ActionRect(ChangeBar.MergeAction.Index);
+  Reload := ChangeBar.ChangeAlert.ActionRect(ChangeBar.ReloadAction.Index);
+  Keep := ChangeBar.ChangeAlert.ActionRect(ChangeBar.KeepAction.Index);
+  AssertTrue('the actions run Merge, Reload, Keep from the left: ' +
+    IntToStr(Merge.Left) + ', ' + IntToStr(Reload.Left) + ', ' +
+    IntToStr(Keep.Left), not IsRectEmpty(Merge) and
+    (Merge.Left < Reload.Left) and (Reload.Left < Keep.Left));
   AssertTrue('the message keeps room beside them',
-    ChangeBar.ChangeAlert.Width > 0);
+    Merge.Left > ChangeBar.ChangeAlert.TyAlertIconRect.Right);
   AssertEquals('it warns', Ord(atWarning), Ord(ChangeBar.ChangeAlert.AlertType));
   AssertEquals('it says the edits do not overlap',
     'merge.pas changed on disk. Your edits do not overlap the changes.',
@@ -2346,10 +2353,10 @@ begin
   WriteBehind(Path, 'one'#10'DEUX!'#10'three'#10);
   FForm.Poll;
   AssertTrue('the bar shows', ChangeBar.Visible);
-  AssertFalse('merge is not offered', ChangeBar.MergeButton.Visible);
-  AssertTrue('reload is offered', ChangeBar.ReloadButton.Visible);
+  AssertFalse('merge is not offered', ChangeBar.MergeAction.Visible);
+  AssertTrue('reload is offered', ChangeBar.ReloadAction.Visible);
   AssertEquals('reload says it discards', 'Discard and Reload',
-    ChangeBar.ReloadButton.Caption);
+    ChangeBar.ReloadAction.Caption);
   AssertEquals('it is an error', Ord(atError),
     Ord(ChangeBar.ChangeAlert.AlertType));
   AssertEquals('it names the line',
@@ -2365,9 +2372,9 @@ begin
   AssertTrue('the file goes', SysUtils.DeleteFile(Path));
   FForm.Poll;
   AssertTrue('the bar shows', ChangeBar.Visible);
-  AssertFalse('there is nothing to reload', ChangeBar.ReloadButton.Visible);
-  AssertFalse('or merge', ChangeBar.MergeButton.Visible);
-  AssertTrue('keep is offered', ChangeBar.KeepButton.Visible);
+  AssertFalse('there is nothing to reload', ChangeBar.ReloadAction.Visible);
+  AssertFalse('or merge', ChangeBar.MergeAction.Visible);
+  AssertTrue('keep is offered', ChangeBar.KeepAction.Visible);
   AssertEquals('it is an error', Ord(atError),
     Ord(ChangeBar.ChangeAlert.AlertType));
   AssertEquals('it says so', 'gone.pas was deleted on disk.',
@@ -2381,7 +2388,7 @@ begin
   Path := OpenChangeUnit('kept.pas', 'unit kept;'#10'end.'#10);
   WriteBehind(Path, 'unit kept;'#10'{ one }'#10'end.'#10);
   FForm.Poll;
-  ClickAndPoll(ChangeBar.KeepButton);
+  ClickAndPoll(ChangeBar.KeepAction);
   AssertFalse('keeping hides the bar', ChangeBar.Visible);
   FForm.Poll;
   AssertFalse('it stays hidden', ChangeBar.Visible);
@@ -2400,7 +2407,7 @@ begin
     UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
   WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
   FForm.Poll;
-  ClickAndPoll(ChangeBar.MergeButton);
+  ClickAndPoll(ChangeBar.MergeAction);
   AssertFalse('the bar goes', ChangeBar.Visible);
   AssertTrue('both sides are on disk',
     ReadTestFile(Path) = 'one'#10'TWO'#10'three'#10'FOUR'#10'five'#10);
@@ -2418,10 +2425,69 @@ begin
   Editor.DoCaretSingle(2, 3);
   WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
   FForm.Poll;
-  ClickAndPoll(ChangeBar.MergeButton);
+  ClickAndPoll(ChangeBar.MergeAction);
   AssertEquals('the editor shows both', 'FOUR', string(Editor.Strings.Lines[3]));
   AssertEquals('the caret stays on its line', 3, Editor.Carets[0].PosY);
   AssertEquals('and in its column', 2, Editor.Carets[0].PosX);
+end;
+
+function TMainFormOverlaysTests.CommandDetail(const AId: string): string;
+var
+  Details: TStringArray;
+begin
+  FForm.FilterCommandCenter(AId);
+  Details := FForm.QuickPickDetailsForTest;
+  AssertEquals('one row is the command ' + AId, 1, Length(Details));
+  Result := Details[0];
+  FForm.CloseCommandCenter;
+end;
+
+procedure TMainFormOverlaysTests.RunCommand(const AId: string);
+begin
+  FForm.FilterCommandCenter(AId);
+  FForm.InvokeQuickPickItemForTest(AId);
+  FForm.Poll;
+end;
+
+procedure TMainFormOverlaysTests.EveryChangeBarActionIsACommand;
+var
+  Path: string;
+begin
+  Path := OpenChangeUnit('merge.pas',
+    'one'#10'two'#10'three'#10'four'#10'five'#10);
+  AssertTrue('with no bar there is nothing to reload',
+    CommandDetail('workbench.reloadfromdisk') <> 'File');
+  AssertTrue('or to keep', CommandDetail('workbench.keepmine') <> 'File');
+  AssertTrue('or to merge',
+    CommandDetail('workbench.mergefromdisk') <> 'File');
+  FForm.Controller.CommitActiveViewEdit(FForm.Controller.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
+  WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
+  FForm.Poll;
+  AssertTrue('the bar offers a merge', ChangeBar.Visible);
+  AssertEquals('so Merge Changes from Disk is available', 'File',
+    CommandDetail('workbench.mergefromdisk'));
+  AssertEquals('and Reload from Disk', 'File',
+    CommandDetail('workbench.reloadfromdisk'));
+  AssertEquals('and Keep Mine', 'File', CommandDetail('workbench.keepmine'));
+  RunCommand('workbench.mergefromdisk');
+  AssertFalse('the merge command takes the bar away', ChangeBar.Visible);
+  AssertTrue('and puts both sides on disk',
+    ReadTestFile(Path) = 'one'#10'TWO'#10'three'#10'FOUR'#10'five'#10);
+  WriteBehind(Path, 'one'#10'TWO'#10'three'#10'FOUR'#10'5'#10);
+  FForm.Poll;
+  AssertTrue('a change to a clean file shows the bar', ChangeBar.Visible);
+  AssertTrue('with no merge to offer',
+    CommandDetail('workbench.mergefromdisk') <> 'File');
+  RunCommand('workbench.keepmine');
+  AssertFalse('the keep command hides the bar', ChangeBar.Visible);
+  WriteBehind(Path, 'one'#10'TWO'#10'three'#10'FOUR'#10'five and six'#10);
+  FForm.Poll;
+  AssertTrue('a new change shows it again', ChangeBar.Visible);
+  RunCommand('workbench.reloadfromdisk');
+  AssertFalse('the reload command takes the bar away', ChangeBar.Visible);
+  AssertEquals('and the editor shows the disk text', 'five and six',
+    string(Editor.Strings.Lines[4]));
 end;
 
 procedure TMainFormOverlaysTests.AnIdlePollLeavesTheBarAlone;

@@ -753,7 +753,7 @@ end;
 procedure TMainFormCommandCenterTests.MergeHasNoLayoutRow;
 begin
   FForm.FilterCommandCenter('merge');
-  AssertEquals('no merge layout row remains', 0, RowCount);
+  AssertEquals('no merge layout row remains', 0, KindRows('Layout'));
 end;
 
 procedure TMainFormCommandCenterTests.EmptyQueryListsLayoutRows;
