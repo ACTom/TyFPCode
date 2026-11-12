@@ -51,7 +51,8 @@ shell 是 Windows PowerShell 5.1；没有安装 `pwsh`，也不能让它成为�
 工程只写出外部包的名字（TyControls、ATSynEdit 及其依赖），从不写它们的位置：用户按自己的习惯安装，通常通过 Online Package Manager。
 只有 TyFPCode 自己的三个包带 `DefaultFilename`。
 `deps/` 下的子模块是给工具用的，工具把它们注册在自己的配置目录里，好让 gate 证明的是同一组修订版本；使用 `tools/` 之前运行 `git submodule update --init`，不要加 `--recursive`。
-改动固定版本（pin）之后，运行 `tools\generate-license-manifest.ps1`。
+改动固定版本（pin）之后，运行 `tools\generate-license-manifest.ps1`：先提交新的 pin，再运行它，因为它读的是 `HEAD` 里的 pin，
+不是子模块的工作副本；然后单独提交生成的清单。
 不要原地修改 `deps/`；依赖如何变更见 `docs/status/customer-decisions.md` 的 CD-2。
 
 ## 目录结构

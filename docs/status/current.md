@@ -144,14 +144,14 @@ rulings follow them.
 - Ruling: the tests of a deleted view go with it, and each acceptance record lists them by name — a test of a view that no window shows proves nothing about the product — cost if wrong: a behaviour the view's tests pinned is lost unnoticed; part A removed 11 (`workbench-shell-phase-4a.md`).
 - Ruling: Merge is a line-aligned three-way merge, and a side with more than 1000 changed lines is a conflict — a positional merge lost edits after an insert or delete and Merge saves its result; a bound keeps the diff's cost known — cost if wrong: a large disjoint rewrite on disk must be resolved by Reload or Keep Mine.
 - Ruling: in the terminal the form acts only on the chords `TerminalPassesShortcut` passes — the design says the shell keeps its keys, and one predicate decides whichever path a key arrives by — cost if wrong: Ctrl+F4 and F12 from the terminal are asked for back.
-- Ruling: toasts are held while a popover is showing and posted when it closes — `TTyNotification` takes activation (R16), which closed the popover — cost if wrong: a toast arrives a moment late.
+- Ruling: toasts are held while a popover is showing and posted when it closes — showing a `TTyNotification` activates its window, which closes the popover (R16, still so at `57f78e35` and filed again as R22) — cost if wrong: a toast arrives a moment late.
 - Ruling: undo of a rename, merge or reload is not offered in part A — the rename applies to files, not as edits in the editor — cost if wrong: Ctrl+Z cannot undo a rename until a follow-up.
 
 TyControls is pinned at `57f78e35` since 2026-11-12, moved from `34903c0b` by
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md). That commit
-delivers every request TyFPCode had filed except R7 (rich text, `accepted`), which is all
-[`tycontrols-requests.md`](../tycontrols-requests.md) still lists; that file is in Chinese at the
-customer's request and keeps only what TyControls has not delivered. TyControls tracked the requests as
+delivers every request TyFPCode had filed except R7 (rich text, `accepted`). R21 to R24 were found while
+moving to it; [`tycontrols-requests.md`](../tycontrols-requests.md) lists those five, in Chinese at the
+customer's request, and keeps only what TyControls has not delivered. TyControls tracked the requests as
 its issues #208 to #219 and verified them without a window. Three were met in another form:
 - R18 (a control on a plain `TFrame` filled its corners with `clBtnFace`): themed containers now hand
   their background to the LCL `Color` at runtime, instead of plain containers being treated as
@@ -167,12 +167,12 @@ report no click; `TTyToolWindowBar.TabStop` stays `False` by default, the panel'
 mouse, and command items are not saved in the layout; `TTyAccordion` clips rather than scrolls when its
 sections do not fit; colour images are never tinted; `ItemEnabled` changes only the look; a toast stays
 where it was when its host is minimised. One behaviour TyControls left as it was may need a request: a
-popover stays open when another application is clicked (the plan's Review Focus 6).
+popover stays open when another application is clicked (the plan's Review Focus 6; it would be R25).
 
-The shell still carries these workarounds, each removed by the task named:
-- R19, R18: every frame implements `ITyThemedBackground` and answers its host's background (A2, `TTyFrame`).
-- R16: toasts are held while a popover shows. A5 could not remove it: showing a toast still activates
-  its window for a moment, and the open popover closes as if clicked outside; filed as R22.
+The shell still carries these workarounds:
+- R22 (was R16): toasts are held while a popover shows. A5 could not remove it: showing a toast still
+  activates its window for a moment, and the open popover closes as if clicked outside.
+- R21: `TTyListViewSurface` applies a selection made inside a batch when the batch ends.
 - R3, R5: Explorer and Outline are two tool windows, and the activity bar has no gear (part B).
 
 Moving the pin turned two tests red, both in the quick pick, and both are recorded here because neither is
@@ -188,7 +188,7 @@ in the requests list as delivered:
   the batch ends. Completion had the same defect unseen; `TypingNarrowsTheCompletion` now asserts the
   remaining row is selected. Both were red before the fix and red again under the mutation that removes it.
 
-The plan makes six rulings:
+The plan makes six rulings, and its execution one more:
 - Ruling: R15's actions take no keyboard focus, so `Reload from Disk`, `Keep Mine` and `Merge Changes from
   Disk` become Command Center commands, available while the active Code tab's bar offers them — the
   design's anti-goal (no feature lost to the keyboard) outranks keeping focusable sibling buttons — cost if
@@ -206,7 +206,10 @@ The plan makes six rulings:
   to `-O1` in Release.
 - Ruling: R6 needs nothing now; Stage 3's Object Inspector is built on `TTyValueListEditor` — cost if
   wrong: Stage 3 files a new request.
-- Ruling: a tab takes the changed-on-disk ink once the form has seen the change, which it checks for the active Document only, as the change bar does; a file that changes behind an inactive tab is marked when that tab is next shown — cost if wrong: the reconciler checks every open Document on each tick.
+- Ruling: a tab takes the changed-on-disk ink once the form has seen the change, which it checks for the
+  active Document only — the change bar works the same way, and checking every open Document on each tick
+  costs a disk read per Document — cost if wrong: a file that changes behind an inactive tab is marked
+  only when that tab is next shown.
 - Ruling: Explorer keeps its name and window, Outline becomes its second section and the `OutlineWin`
   tool window goes; a saved layout that still names `OutlineWin` loads without it — cost if wrong: one
   window position lost once, on the first launch after part B.

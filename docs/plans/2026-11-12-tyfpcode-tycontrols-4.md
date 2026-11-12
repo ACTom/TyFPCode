@@ -99,7 +99,7 @@ All of them go to `docs/status/current.md` in the format `CLAUDE.md` gives.
    without losing the other windows' places.
 6. **Clicking another application while a popover shows.** TyControls reports that the LCL sends no
    deactivation then, so `CloseOnClickOutside` leaves the popover open; VS Code closes its quick pick when
-   the window loses focus. The window check looks at it, and if the popover stays, it is filed as R21 before
+   the window loses focus. The window check looks at it, and if the popover stays, it is filed as R25 before
    any workaround.
 7. **Many tabs.** `OnGetTabState` is called on every measure, paint and hit test, quadratic in the tab count
    (about 900 calls for 30 tabs, by TyControls' count). With 30 Code tabs open, hovering across the strip
@@ -116,8 +116,8 @@ All of them go to `docs/status/current.md` in the format `CLAUDE.md` gives.
   files (the Release optimisation target), `docs/tycontrols-requests.md`, `docs/status/current.md`
 - Test: whichever existing tests the library's behaviour changes turn red
 
-- [ ] **Step 1:** Move the submodule to `57f78e35` and run `tools\generate-license-manifest.ps1`. Commit
-  `build: move the tycontrols pin to 57f78e35`.
+- [ ] **Step 1:** Move the submodule to `57f78e35` and commit `build: move the tycontrols pin to 57f78e35`.
+  Then run `tools\generate-license-manifest.ps1`, which reads the pin from `HEAD`, and commit the manifest.
 - [ ] **Step 2:** Run `tools\test.ps1`. For each red test, decide whether the library changed a behaviour
   the test pinned on purpose (rewrite the assertion to the new behaviour and say so in the commit) or
   exposed a defect in TyFPCode (fix the product). The known behaviour changes: `GlyphColor` defaults to
