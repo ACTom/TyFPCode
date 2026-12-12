@@ -5,7 +5,7 @@ unit tyfpcode.ui.theme;
 interface
 
 uses
-  Classes, SysUtils, Graphics, ATSynEdit;
+  Classes, SysUtils, Graphics, ATSynEdit, tyControls.Controller;
 
 type
   TTyProductTheme = (ptDark, ptLight);
@@ -16,12 +16,13 @@ procedure ApplyProductTheme(ATheme: TTyProductTheme);
 function ActiveProductTheme: TTyProductTheme;
 function StoredProductTheme: TTyProductTheme;
 function ThemeTokenColor(const AName: string): TColor;
+function EditorScrollbarTheme: TTyStyleController;
 procedure ApplyEditorTheme(AEditor: TATSynEdit);
 
 implementation
 
 uses
-  LCLType, tyControls.Controller, tyfpcode.core.settings;
+  LCLType, tyfpcode.core.settings;
 
 const
   ProductThemeNames: array[TTyProductTheme] of string = ('dark', 'light');
@@ -30,6 +31,7 @@ const
 
 var
   CurrentTheme: TTyProductTheme = ptDark;
+  ScrollbarTheme: TTyStyleController;
 
 function ProductThemeFromName(const AName: string): TTyProductTheme;
 begin
@@ -59,9 +61,26 @@ begin
 end;
 
 procedure ApplyProductTheme(ATheme: TTyProductTheme);
+var
+  Source: string;
 begin
-  TyDefaultController.LoadThemeCss(ThemeSource(ATheme));
+  Source := ThemeSource(ATheme);
+  TyDefaultController.LoadThemeCss(Source);
+  if Assigned(ScrollbarTheme) and (CurrentTheme <> ATheme) then
+    ScrollbarTheme.LoadThemeCss(Source);
   CurrentTheme := ATheme;
+end;
+
+function EditorScrollbarTheme: TTyStyleController;
+begin
+  if not Assigned(ScrollbarTheme) then
+  begin
+    ScrollbarTheme := TTyStyleController.Create(nil);
+    ScrollbarTheme.StyleOverride :=
+      'TyScrollBar, TyScrollThumb { border-radius: 0; }';
+    ScrollbarTheme.LoadThemeCss(ThemeSource(CurrentTheme));
+  end;
+  Result := ScrollbarTheme;
 end;
 
 function ActiveProductTheme: TTyProductTheme;
@@ -115,5 +134,8 @@ begin
     Settings.Free;
   end;
 end;
+
+finalization
+  ScrollbarTheme.Free;
 
 end.

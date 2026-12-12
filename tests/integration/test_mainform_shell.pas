@@ -59,6 +59,9 @@ type
     procedure TearDown; override;
   published
     procedure SwitchingThemeRecoloursEveryEditorAtOnce;
+    procedure EveryEditorUsesSquareScrollbarsInBothThemes;
+    procedure EditorScrollbarsTrackBothAxesAndReachTheLastPixel;
+    procedure HugeScrollRangesKeepBothEndpoints;
     procedure TheThemeMenuShowsTheActiveTheme;
     procedure TheTitleBarDrawsTheIconItself;
     procedure TheCommandCenterButtonOpensTheCommandCenter;
@@ -86,6 +89,9 @@ type
   end;
 
 implementation
+
+uses
+  ATSynEdit_Scrollbar, tyControls.ScrollBar, tyControls.Controller;
 
 type
   TTyStyledControlAccess = class(TTyCustomControl);
@@ -189,6 +195,127 @@ begin
     AssertEquals(Name + ' has no light fold band', DarkBackground,
       Editor(Name).Colors.GutterFoldBG);
   end;
+end;
+
+procedure TMainFormShellTests.EveryEditorUsesSquareScrollbarsInBothThemes;
+var
+  Name: string;
+  Theme: TTyProductTheme;
+  View: TATSynEdit;
+
+  procedure CheckBar(AControl: TControl; AKind: TTyScrollBarKind);
+  var
+    Styled: TTyStyledControlAccess;
+    State: TTyState;
+    Thumb: TTyStyleSet;
+  begin
+    AssertTrue(Name + ' uses TyControls', AControl is TTyScrollBar);
+    AssertTrue(Name + ' uses the correct axis',
+      TTyScrollBar(AControl).Kind = AKind);
+    Styled := TTyStyledControlAccess(AControl);
+    AssertEquals(Name + ' has a square track', 0,
+      Styled.CurrentStyle.BorderRadius);
+    for State in [tysNormal, tysHover, tysActive] do
+    begin
+      Thumb := Styled.ActiveController.Model.ResolveStyle(
+        'TyScrollThumb', '', [State]);
+      AssertEquals(Name + ' has a square thumb', 0, Thumb.BorderRadius);
+      AssertEquals(Name + ' follows the active palette',
+        TyDefaultController.Model.ResolveStyle('TyScrollThumb', '',
+          [State]).Background.Color, Thumb.Background.Color);
+    end;
+  end;
+
+begin
+  for Theme := Low(TTyProductTheme) to High(TTyProductTheme) do
+  begin
+    FForm.SelectTheme(Theme);
+    AssertTrue('other scrollbars keep the theme radius',
+      TyDefaultController.Model.ResolveStyle('TyScrollThumb', '',
+        []).BorderRadius > 0);
+    for Name in EditorNames do
+    begin
+      View := Editor(Name);
+      AssertTrue(Name + ' enables custom scrollbars', View.OptScrollbarsNew);
+      CheckBar(View.ScrollbarImplVert.Control, sbVertical);
+      CheckBar(View.ScrollbarImplHorz.Control, sbHorizontal);
+    end;
+  end;
+end;
+
+procedure TMainFormShellTests.EditorScrollbarsTrackBothAxesAndReachTheLastPixel;
+var
+  View: TATSynEdit;
+  Vertical, Horizontal: TTyScrollBar;
+  Directory, Path, FailedPath: string;
+begin
+  Directory := CreateTestDirectory('tyfpcode-scroll-');
+  Path := IncludeTrailingPathDelimiter(Directory) + 'long.txt';
+  try
+    WriteTestFile(Path, StringOfChar('x', 600) + StringOfChar(#10, 500));
+    AssertTrue('the long document opens', FForm.OpenDocument(Path));
+    FForm.SetBounds(0, 0, 1280, 800);
+    FForm.Show;
+    FForm.Poll;
+    Application.ProcessMessages;
+  finally
+    AssertTrue('the scroll fixture is removed',
+      RemoveTestTree(Directory, GetTickCount64 + TestTreeRemovalDeadlineMs,
+        FailedPath));
+  end;
+  View := Editor('CodeEditor');
+  AssertTrue('the editor uses a TyControls bar',
+    View.ScrollbarImplVert.Control is TTyScrollBar);
+  Vertical := View.ScrollbarImplVert.Control as TTyScrollBar;
+  Horizontal := View.ScrollbarImplHorz.Control as TTyScrollBar;
+  AssertTrue('both bars appear', Vertical.Visible and Horizontal.Visible);
+  AssertEquals('the horizontal bar leaves the corner free',
+    Vertical.Left, Horizontal.Left + Horizontal.Width);
+  AssertEquals('the thumb represents the viewport',
+    View.ScrollVert.SmoothPage, Int64(Vertical.PageSize));
+  AssertEquals('the horizontal range excludes the viewport',
+    View.ScrollHorz.SmoothPosLast, Int64(Horizontal.Max));
+  AssertEquals('the vertical range excludes the viewport',
+    View.ScrollVert.SmoothPosLast, Int64(Vertical.Max));
+  Horizontal.Position := Horizontal.Max;
+  AssertEquals('the right edge is reachable', View.ScrollHorz.SmoothPosLast,
+    View.ScrollHorz.SmoothPos);
+  Vertical.BeginThumbDrag(Vertical.Width + 1);
+  Vertical.DragThumbTo(Vertical.Height);
+  Vertical.EndThumbDrag;
+  AssertEquals('dragging reaches the last pixel', View.ScrollVert.SmoothPosLast,
+    View.ScrollVert.SmoothPos);
+  View.LineTop := 10;
+  View.ColumnLeft := 5;
+  View.UpdateScrollbars(True);
+  AssertEquals('the thumb follows vertical scrolling',
+    View.ScrollVert.SmoothPos, Int64(Vertical.Position));
+  AssertEquals('the thumb follows horizontal scrolling',
+    View.ScrollHorz.SmoothPos, Int64(Horizontal.Position));
+  View.OptScrollStyleVert := TATEditorScrollbarStyle.Hide;
+  View.UpdateScrollbars(True);
+  AssertEquals('the horizontal bar reclaims the corner', 0,
+    Horizontal.BorderSpacing.Right);
+end;
+
+procedure TMainFormShellTests.HugeScrollRangesKeepBothEndpoints;
+const
+  LastPixel = Int64(High(Integer)) * 3 + 2;
+  Page = 720;
+var
+  Adapter: TATEditorScrollbarBase;
+  Scroll: TTyScrollBar;
+begin
+  Adapter := Editor('CodeEditor').ScrollbarImplVert;
+  Scroll := Adapter.Control as TTyScrollBar;
+  Adapter.OnChange := nil;
+  Adapter.Update(LastPixel + Page, 16, Page, LastPixel, False);
+  AssertEquals('the last pixel maps to the end', Scroll.Max, Scroll.Position);
+  AssertEquals('the full range survives scaling', LastPixel, Adapter.Position);
+  Scroll.Position := 0;
+  AssertEquals('the start is exact', Int64(0), Adapter.Position);
+  Scroll.Position := Scroll.Max;
+  AssertEquals('the end is exact after a drag', LastPixel, Adapter.Position);
 end;
 
 procedure TMainFormShellTests.TheThemeMenuShowsTheActiveTheme;
