@@ -19,9 +19,10 @@ says where the work stands today.
 
 ## Building
 
-You need FPC 3.2.2 and Lazarus 4.4, on Windows for now, and these packages in your Lazarus, however you
-prefer to install them; the Online Package Manager has all of them: **TyControls**, **ATSynEdit** and
-**BGRABitmap**, which brings EncConv and ATFlatControls with ATSynEdit.
+You need FPC 3.2.2 and Lazarus 4.4, on Windows for now, with **TyControls**, **ATSynEdit**,
+**BGRABitmap**, **EncConv** and **ATFlatControls** registered in Lazarus. The editor requires
+the `ATSynEdit_Scrollbar` unit. If your installed package lacks it, use the version pinned
+in `deps/atsynedit` after running `git submodule update --init`.
 
 Then clone, open `tyfpcode.lpg` in Lazarus and build all, or open `ide/tyfpcode.lpi` and press Run. The
 first compile builds the LCL from source and takes a few minutes, and Lazarus asks you once per mode to

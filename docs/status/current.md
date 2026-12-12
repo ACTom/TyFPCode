@@ -3,13 +3,17 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.400.0`
-Test count: 3427
+Version: declared in the project files, currently `0.9.401.0`
+Test count: 3430
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
 
 ## Stage
+
+The three code editor hosts use TyControls scrollbars through the ATSynEdit
+adapter API at `09d35b25`. Their shared style controller keeps the track and
+thumb square in both themes without changing other controls.
 
 **Stage 1 — a base worth building on** is complete and accepted
 ([`stage-1.md`](../acceptance/stage-1.md)); the project is now entering **Stage 2 — self-hosting**, of
