@@ -1,7 +1,7 @@
 {
     "schema":  "tyfpcode-license-manifest/v1",
-    "revision":  "434eab0321ea51c197889677a7240ab970e2efa4",
-    "dependencyFingerprint":  "6f85caccdd502a11ee5b597c15a477713436dcdd735cd116ee191ff8963c65c9",
+    "revision":  "522437124a27fec766976f7b82fa2d1eb6a2ab2a",
+    "dependencyFingerprint":  "bbb55ad870547c0e1bcc344820e32eaa472a02aa33c91c685bc3253e5cbc6d36",
     "works":  [
                   {
                       "id":  "TyControls",
@@ -12,7 +12,7 @@
                   {
                       "id":  "ATSynEdit",
                       "url":  "https://github.com/Alexey-T/ATSynEdit.git",
-                      "revision":  "f7d0a98f1c21dbb06b132171cf760db9995028f1",
+                      "revision":  "09d35b25e5d737f48c50e63ae0ab53bd7d6f58f5",
                       "license":  "MPL-2.0 or LGPL at recipient choice"
                   },
                   {
