@@ -60,6 +60,7 @@ type
     function StripPoint(AWindow: TTyCustomToolWindow): TPoint;
     procedure ClickBarAt(const APoint: TPoint);
     procedure SendKeyToBar(AKey: Word);
+    procedure RunCommand(const AId: string);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -85,6 +86,8 @@ type
     procedure EnterOnAStripIconKeepsTheFocusOnTheStrip;
     procedure EscapeFromACommandCenterOpenedByTheGearReturnsToTheEditor;
     procedure EnterOnTheGearOpensItsMenu;
+    procedure FocusActivityBarFromTheEditor;
+    procedure FocusActivityBarFromExplorerAfterASwitch;
     procedure SearchIsATreeWithOptions;
     procedure EnterInTheQuerySearches;
     procedure TheCaseButtonNarrowsTheSearch;
@@ -177,6 +180,13 @@ procedure TMainFormStructuredTests.SendKeyToBar(AKey: Word);
 begin
   Windows.SendMessage(ActivityBar.Handle, WM_KEYDOWN, AKey, 0);
   Windows.SendMessage(ActivityBar.Handle, WM_KEYUP, AKey, LPARAM($C0000000));
+  Application.ProcessMessages;
+end;
+
+procedure TMainFormStructuredTests.RunCommand(const AId: string);
+begin
+  FForm.FilterCommandCenter(AId);
+  FForm.InvokeQuickPickItemForTest(AId);
   Application.ProcessMessages;
 end;
 
@@ -1097,6 +1107,41 @@ begin
     Menu.Close;
     Application.ProcessMessages;
   end;
+end;
+
+procedure TMainFormStructuredTests.FocusActivityBarFromTheEditor;
+begin
+  ShowWithAPlainUnit;
+  ActivityBar.ActiveWindow := Child('SearchWin') as TTyToolWindow;
+  Editor.SetFocus;
+  Application.ProcessMessages;
+  RunCommand('workbench.activitybar');
+  AssertTrue('the activity bar takes the focus', ActivityBar.Focused);
+  AssertTrue('on the active window''s icon',
+    ActivityBar.FocusedStop.Window = ActivityBar.ActiveWindow);
+end;
+
+procedure TMainFormStructuredTests.FocusActivityBarFromExplorerAfterASwitch;
+var
+  Folders: TTyExPanel;
+begin
+  ShowWithAPlainUnit;
+  Folders := Child('FoldersSection') as TTyExPanel;
+  ActivityBar.ActiveWindow := Child('SearchWin') as TTyToolWindow;
+  Application.ProcessMessages;
+  ActivityBar.SetFocus;
+  Application.ProcessMessages;
+  AssertTrue('the strip remembers Search',
+    ActivityBar.FocusedStop.Window = Child('SearchWin'));
+  ActivityBar.ActiveWindow := Child('FilesWin') as TTyToolWindow;
+  Application.ProcessMessages;
+  Folders.SetFocus;
+  Application.ProcessMessages;
+  AssertTrue('the focus is in Explorer', Folders.Focused);
+  RunCommand('workbench.activitybar');
+  AssertTrue('the activity bar takes the focus', ActivityBar.Focused);
+  AssertTrue('on Explorer''s icon, not the remembered one',
+    ActivityBar.FocusedStop.Window = Child('FilesWin'));
 end;
 
 procedure TMainFormStructuredTests.SearchIsATreeWithOptions;

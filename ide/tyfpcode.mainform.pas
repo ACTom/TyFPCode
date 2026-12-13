@@ -427,6 +427,7 @@ type
     procedure HandleLeftBarKeyDown(Sender: TObject; var Key: Word;
       Shift: TShiftState);
     procedure RunPendingStripClick;
+    procedure FocusActivityBar;
     procedure HandleOutlineActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
     procedure HandleProjectNodeOpen(Sender: TTyCustomTreeView;
@@ -1083,6 +1084,7 @@ resourcestring
   CommandTitleOperations = 'Show Running Operations';
   CommandTitleNotifications = 'Show Notifications';
   CommandTitleOutline = 'Outline';
+  CommandTitleActivityBar = 'Focus Activity Bar';
   RunProfileNeedsWorkspace =
     'Open a project or file before running a launch profile.';
   RunProfileNeedsProfile =
@@ -2924,6 +2926,8 @@ begin
   FCenterRegistry.RegisterCommand('workbench.terminal', 'Terminal', 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.outline', CommandTitleOutline,
     'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.activitybar',
+    CommandTitleActivityBar, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.runprofile',
     CommandTitleRunProfile, 'Build');
   FCenterRegistry.RegisterCommand('workbench.buildcontext',
@@ -3001,6 +3005,7 @@ begin
   FCenterRegistry.SetEnabled('workbench.rename', True, '');
   FCenterRegistry.SetEnabled('workbench.terminal', True, '');
   FCenterRegistry.SetEnabled('workbench.outline', True, '');
+  FCenterRegistry.SetEnabled('workbench.activitybar', True, '');
   FCenterRegistry.SetEnabled('workbench.runprofile', True, '');
   FCenterRegistry.SetEnabled('workbench.buildcontext', True, '');
   FCenterRegistry.SetEnabled('workbench.launch', True, '');
@@ -4565,6 +4570,8 @@ begin
     HandleTerminalClick(Self)
   else if AId = 'workbench.outline' then
     RevealOutline
+  else if AId = 'workbench.activitybar' then
+    FocusActivityBar
   else if AId = 'workbench.runprofile' then
     RunActiveProfile
   else if AId = 'workbench.buildcontext' then
@@ -5738,6 +5745,26 @@ begin
     Target := SideWindowFocus(FLeftBar.ActiveWindow);
   if Assigned(Target) and Target.CanSetFocus then
     Target.SetFocus;
+end;
+
+procedure TMainForm.FocusActivityBar;
+var
+  Stops: TTyToolWindowStripStops;
+  Wanted: TTyToolWindowStripStop;
+  I: Integer;
+begin
+  if not FLeftBar.CanSetFocus then
+    Exit;
+  FLeftBar.SetFocus;
+  Stops := FLeftBar.StripStops;
+  if Length(Stops) = 0 then
+    Exit;
+  Wanted := Stops[0];
+  for I := 0 to High(Stops) do
+    if (Stops[I].Kind = twskWindow) and
+      (Stops[I].Window = FLeftBar.ActiveWindow) then
+      Wanted := Stops[I];
+  FLeftBar.FocusStop(Wanted);
 end;
 
 procedure TMainForm.HandleOutlineActivate(Sender: TTyCustomTreeView;
