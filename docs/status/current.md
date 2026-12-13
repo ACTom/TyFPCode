@@ -49,7 +49,10 @@ views) is accepted ([`workbench-shell-phase-4b.md`](../acceptance/workbench-shel
 The four phases have merged, so Stage 2 resumes from its plan once the TyControls pin has moved:
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md) runs in two parts,
 the pin and the workarounds on `feature/0.9-tycontrols-4`, then the Explorer sections and the activity
-bar's gear. Part A is accepted ([`tycontrols-4a.md`](../acceptance/tycontrols-4a.md)); part B is next.
+bar's gear. Part A is accepted ([`tycontrols-4a.md`](../acceptance/tycontrols-4a.md)). Part B is built on
+`feature/0.9-tycontrols-4-sections` ([`tycontrols-4b.md`](../acceptance/tycontrols-4b.md)): Explorer holds
+Folders and Outline as sections of a `TTyAccordion` and the Outline tool window is gone; the activity bar
+has a Manage gear at its foot and takes the keyboard.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -156,7 +159,8 @@ rulings follow them.
 TyControls is pinned at `57f78e35` since 2026-11-12, moved from `34903c0b` by
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md). That commit
 delivers every request TyFPCode had filed except R7 (rich text, `accepted`). R21 to R24 were found while
-moving to it; [`tycontrols-requests.md`](../tycontrols-requests.md) lists those five, in Chinese at the
+moving to it, and R25 and R26 while building part B; [`tycontrols-requests.md`](../tycontrols-requests.md)
+lists those seven, in Chinese at the
 customer's request, and keeps only what TyControls has not delivered. TyControls tracked the requests as
 its issues #208 to #219 and verified them without a window. Three were met in another form:
 - R18 (a control on a plain `TFrame` filled its corners with `clBtnFace`): themed containers now hand
@@ -179,6 +183,17 @@ The shell still carries these workarounds:
 - R22 (was R16): toasts are held while a popover shows. A5 could not remove it: showing a toast still
   activates its window for a moment, and the open popover closes as if clicked outside.
 - R21: `TTyListViewSurface` applies a selection made inside a batch when the batch ends.
+- R25: the Focus Activity Bar command calls `FocusStop` after `SetFocus`, because the bar keeps a stale
+  keyboard stop when the focus comes back to it from its own content. Shift+Tab back to the strip has no
+  workaround.
+- R26: after a mouse click on the activity bar's strip, the next poll tick moves the focus into the window
+  now shown, or to the editor when the click collapsed the side bar, because the strip's `TabStop` also
+  makes it take the focus on a press.
+
+Both product themes write their own `TyExPanel` rule, which hides the library's `embedded` look, so each
+repeats the library's `TyExPanel.embedded` rule and the light theme also the `TyExPanelHeader` focus,
+embedded and hover rules, copied from the themes at `57f78e35`. A later pin that changes those rules has to
+be copied again.
 
 Moving the pin turned two tests red, both in the quick pick, and both are recorded here because neither is
 in the requests list as delivered:
@@ -193,7 +208,7 @@ in the requests list as delivered:
   the batch ends. Completion had the same defect unseen; `TypingNarrowsTheCompletion` now asserts the
   remaining row is selected. Both were red before the fix and red again under the mutation that removes it.
 
-The plan makes six rulings, and its execution one more:
+The plan makes six rulings, and its execution four more:
 - Ruling: R15's actions take no keyboard focus, so `Reload from Disk`, `Keep Mine` and `Merge Changes from
   Disk` become Command Center commands, available while the active Code tab's bar offers them — the
   design's anti-goal (no feature lost to the keyboard) outranks keeping focusable sibling buttons — cost if
@@ -218,6 +233,15 @@ The plan makes six rulings, and its execution one more:
 - Ruling: Explorer keeps its name and window, Outline becomes its second section and the `OutlineWin`
   tool window goes; a saved layout that still names `OutlineWin` loads without it — cost if wrong: one
   window position lost once, on the first launch after part B.
+- Ruling: the Command Center gains `Outline`, which shows Explorer and expands the Outline section — no
+  menu, command or click ever revealed the old Outline window, and a keyboard user needs a way to the
+  section — cost if wrong: one command to remove.
+- Ruling: a mouse click on an activity bar icon moves the focus into the window it shows, or to the editor
+  when it collapses the side bar, while Enter on the strip leaves the focus there — VS Code does the same,
+  and the library keeps the focus on the strip once `TabStop` is on (R26) — cost if wrong: one poll-tick
+  handler to remove.
+- Ruling: the Command Center gains `Focus Activity Bar` — the editor takes Tab, so no keyboard route led
+  from the editor to the strip — cost if wrong: one command to remove.
 
 R1 (docking presentation) and R2 (terminal view) were already in the old pin: `TTyToolWindowBar`,
 `TTyToolWindowManager` and `TTyTerminalView`.

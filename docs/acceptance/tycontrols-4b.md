@@ -1,0 +1,78 @@
+# TyControls 4.0, part B (the sections and the gear) — acceptance record
+
+**Version:** pending the patch advance. **Branch:** `feature/0.9-tycontrols-4-sections`, cut from `main` at
+`1cd5892`.
+**Plan:** [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md), part B.
+**Design:** [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md),
+"Activity bar and side bars".
+**Gate:** pending.
+**Window check:** pending.
+
+## What part B promised, and what it delivered
+
+| Plan task | Outcome |
+| --- | --- |
+| B1. Explorer holds Folders and Outline (R3) | The Explorer tool window holds a new designer-authored frame, `TTyExplorerSectionsFrame`: a `TTyAccordion` with two `TTyExPanel` sections, Folders (its refresh button in the header's `TTyExPanelActions`) and Outline, both `embedded`, both reachable by Tab. The `OutlineWin` tool window is gone. The sections' weights and collapsed states are saved with the tool-window layout, restored after it and reset with it. A layout saved before this still loads: the other windows keep their places, and one that had Outline active opens Explorer. |
+| B2. The gear at the foot of the activity bar (R5) | The left bar has a Manage command item whose `TTyPopupMenu` holds Command Center and Settings, and its `TabStop` is on: Tab from the title bar reaches the strip, the arrow keys, Home and End walk it, Enter switches a window or opens the gear's menu. |
+| B3. Acceptance | This record. |
+
+Beyond the plan, by rulings recorded in `docs/status/current.md`:
+- The Command Center gained `Outline`, which shows Explorer and expands the Outline section. Nothing in the
+  product ever revealed the old Outline window.
+- The Command Center gained `Focus Activity Bar`, the keyboard route from the editor to the strip.
+- A mouse click on a strip icon moves the focus into the window it shows, or to the editor when it
+  collapses the side bar (R26).
+- Ctrl+Shift+E expands a collapsed Folders section before it focuses the tree.
+
+## Tests removed
+
+Each pinned the old window and was replaced by a test of the section:
+- `TMainFormStartCenterTests.TheOutlineIsItsOwnPanelBelowTheProjectExplorer`, by
+  `TheOutlineIsASectionOfExplorer`.
+- `TMainFormToolWindowTests.OutlineTreeLivesInsideOutlineWin`, by `OutlineTreeLivesInsideTheOutlineSection`.
+
+Twenty new tests cover the sections, their persistence, old layouts, the gear, the strip's keyboard and
+the focus after a click.
+
+## Found while doing it
+
+- **R25**, filed: the tool window bar keeps a stale keyboard stop when the focus returns to it from its own
+  content, because the windows are its children and the LCL does not call its `DoEnter`. Focus Activity Bar
+  corrects the stop itself; Shift+Tab back to the strip has no workaround.
+- **R26**, filed: the bar's `TabStop` also makes a mouse press on the strip take the focus and keep it. The
+  form moves the focus on the next poll tick.
+- Both product themes write their own `TyExPanel` rule, which hides the library's `embedded` look; each now
+  repeats the library's rules for it. Recorded in `docs/status/current.md`.
+- Ctrl+Shift+E focused the files tree while its section was collapsed, so the keys went to a tree nobody
+  could see. Found by the whole-branch review, fixed with `CtrlShiftEExpandsCollapsedFolders`.
+- The editor scrollbars branch of another session sat unmerged on `main`'s tip when part B was due to
+  start. Its gate passed at `48e0dcc` and it merged first, on the customer's instruction; part B was cut
+  from the result.
+- F140 struck twice in full-suite runs: a teardown that could not remove the command center's temporary
+  directory. Each test passed alone. The untracked `fpctest*.tmp` files in `tests/fixtures/lpi` have grown
+  from about 40 to about 60.
+
+## Review
+
+B1 was approved as it came. B2's review and the whole-branch review on the most capable model both asked
+for fixes: the collapsed Folders focus, the focus left on the strip after a click, and thin evidence for
+the gear's keyboard reach. A fix round made them, with four smaller ones; its re-review is recorded below
+when it returns.
+
+## Window check
+
+To look at, in both themes:
+1. Explorer: the Folders and Outline sections, their headers and chevrons, the refresh button appearing on
+   hover or focus, no border or seam around the sections. Collapse each; drag the boundary between them.
+2. Restart: the sections come back as they were left. View > Reset Layout brings both back open.
+3. Open a project: Outline fills and a double click moves the caret, as before.
+4. The gear at the foot of the activity bar: its menu opens beside it; Command Center and Settings work,
+   and the Command Center opened from it stays open.
+5. Keyboard: Tab from the title bar to the strip; arrows, Home and End along it; the focus ring on the
+   focused icon; Enter on an icon and on the gear; Command Center > Focus Activity Bar from the editor;
+   Command Center > Outline.
+6. Mouse: with the caret in the editor, click another icon on the strip, then type: the keys go to that
+   window. Click the active icon to collapse the side bar: the keys go to the editor.
+7. Section headers by keyboard: Tab to a header, Space or Enter toggles, Left collapses, Right expands.
+8. Opening `src/ui/tyfpcode.ui.explorersectionsframe.pas` in the Lazarus designer: the frame loads and
+   saving it changes nothing but, at most, the order of properties.
