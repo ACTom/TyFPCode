@@ -56,6 +56,7 @@ type
     procedure TheSectionLayoutSurvivesARestart;
     procedure ACorruptSectionLayoutIsIgnored;
     procedure ALayoutThatNamesTheOldOutlineWindowStillLoads;
+    procedure ALayoutWithTheOldOutlineActiveOpensExplorer;
     procedure ResettingTheLayoutRestoresTheSections;
     procedure ToolWindowIconsResolveInSharedManagerList;
     procedure MoveActiveWindowRightReordersBottomBar;
@@ -703,6 +704,27 @@ begin
     (ChildNamed('FoldersSection') as TTyExPanel).Collapsed);
   AssertFalse('with no section layout Outline is open',
     (ChildNamed('OutlineSection') as TTyExPanel).Collapsed);
+end;
+
+procedure TMainFormToolWindowTests.ALayoutWithTheOldOutlineActiveOpensExplorer;
+const
+  OldToolLayout = 'TYTOOLLAYOUT/1|left=240,0|leftWins=FilesWin,OutlineWin,' +
+    'ProjectWin,SourceControlWin|leftActive=OutlineWin|' +
+    'right=280,0|rightWins=SearchWin|rightActive=SearchWin|' +
+    'bottom=200,0|bottomWins=OutputWin,ProblemsWin,TerminalWin,TasksWin|' +
+    'bottomActive=OutputWin|end';
+var
+  LeftBar: TTyToolWindowBar;
+begin
+  FreeAndNil(FForm);
+  WriteTestFile(FSettingsPath, 'schema=1'#13#10 +
+    UserSettingsLayoutToolWindowKey + '=' + OldToolLayout + #13#10);
+  FForm := TMainForm.Create(nil);
+  LeftBar := ChildNamed('LeftBar') as TTyToolWindowBar;
+  AssertTrue('Outline lives in Explorer now, so Explorer is active',
+    LeftBar.ActiveWindow = ChildNamed('FilesWin'));
+  AssertTrue('Search keeps its place on the right',
+    ChildNamed('SearchWin').Parent = ChildNamed('RightBar'));
 end;
 
 procedure TMainFormToolWindowTests.ResettingTheLayoutRestoresTheSections;

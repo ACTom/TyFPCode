@@ -2741,7 +2741,11 @@ begin
   if Assigned(FToolMgr) then
     FToolMgr.CaptureDefaultLayout;
   if Assigned(FToolMgr) and Assigned(FSettings) and (FSettings.ToolWindowLayout <> '') then
+  begin
     FToolMgr.LoadLayoutFromString(FSettings.ToolWindowLayout);
+    if Pos('|leftActive=OutlineWin|', FSettings.ToolWindowLayout) > 0 then
+      FLeftBar.ActiveWindow := FFilesWin;
+  end;
   RestoreExplorerSections;
   ApplyLayout;
   ShowRightBarToggle;
