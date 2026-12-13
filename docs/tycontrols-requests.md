@@ -3,11 +3,11 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R26。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R27。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
-#208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 到 R24 是同一天接入这个版本时发现的，R25 是 2026-12-14 用上图标条的键盘操作时发现的。
+#208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 到 R24 是同一天接入这个版本时发现的，R25 和 R26 是 2026-12-14 用上图标条的键盘操作时发现的。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -96,7 +96,25 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
     `ActiveWindow = FilesWin`。这时按 Enter 会切到 A，而不是用户以为的当前窗口。
 - 希望：栏自己在获得焦点时重置焦点项（比如在 `WMSetFocus` 里，而不是只靠 `DoEnter`），或者在 `ActiveWindow` 变化时把焦点项
   跟过去。
-- 在此之前：没有变通办法。从栏外面（标题栏）按 Tab 进入图标条时是对的。
+- 在此之前：TyFPCode 的 Focus Activity Bar 命令在 `SetFocus` 之后自己调用 `FocusStop`，把焦点项挪到当前窗口的图标上；
+  按 Shift+Tab 回到图标条的路径没有变通办法。从栏外面（标题栏）按 Tab 进入图标条时是对的。
+- 状态：`requested`。
+
+## R26：图标条打开 `TabStop` 之后，鼠标点图标会把焦点留在图标条上
+
+- 设计："Activity bar and side bars"，图标条既能用键盘操作，也照 VS Code 的样子用鼠标点：点一个图标，焦点进到那个视图里。
+- `57f78e35` 版里，栏的 `TabStop = True` 同时决定两件事：栏进入 Tab 顺序，以及鼠标按下时栏把焦点拿过来
+  （`source/tyControls.Base.pas` 第 3444 行的 `if TabStop and CanFocus and not Focused then SetFocus`；
+  `docs/controls/toolwindows.md` 第 10 节写明"开着时按下就把焦点拿过来"）。切换窗口时，`SwitchCore`
+  （`source/tyControls.ToolWindows.pas` 第 7485 行）只在焦点原来就在旧窗口里时才把它带进新窗口；按下已经先把焦点挪到了栏上，
+  所以焦点就留在图标条上。
+  - 步骤：一个 `TabStop = True` 的 `TTyToolWindowBar`，旁边一个有焦点的编辑控件；用鼠标点栏上另一个窗口的图标，然后打字。
+  - 期望：焦点进到刚显示的窗口里（或者留在原来的控件上，像 `TabStop = False` 时那样）；点图标把侧栏收起时，焦点回到原来的
+    控件。键盘用 Enter 切换后焦点留在图标条上，这一点不变。
+  - 实际：焦点停在图标条上。打的字哪儿也不去，空格和回车变成收起、展开侧栏。焦点原来在窗口 A 的内容里时，点窗口 B 的图标
+    以前会把焦点带进 B，现在也停在图标条上。
+- 希望：把"进入 Tab 顺序"和"鼠标按下取得焦点"分开（比如一个 `FocusOnClick` 选项），或者鼠标切换窗口之后把焦点送进新窗口。
+- 在此之前：TyFPCode 在鼠标点过图标条之后的下一个轮询 tick 把焦点挪走：显示着窗口就进它的内容，侧栏收起了就回编辑器。
 - 状态：`requested`。
 
 ## 不请求的内容（留在 TyFPCode，列在这里以免重复提出）
