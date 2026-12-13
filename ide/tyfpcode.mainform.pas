@@ -345,6 +345,7 @@ type
     FToolImages: TTyLucideImageList;
     FProjectWin: TTyToolWindow;
     FExplorerSections: TTyExplorerSectionsFrame;
+    FDefaultSectionLayout: string;
     FFilesWin: TTyToolWindow;
     FSearchWin: TTyToolWindow;
     FOutputWin: TTyToolWindow;
@@ -371,6 +372,8 @@ type
     procedure SelectBottomPage(const APageId: string);
     procedure ApplyLayout;
     procedure StoreLayout;
+    procedure RestoreExplorerSections;
+    procedure HandleExplorerSectionsChanged(Sender: TObject);
     procedure HandleToolWindowMoved(Sender: TObject; AWindow: TTyCustomToolWindow;
       ASourceBar: TTyCustomToolWindowBar; AOldIndex: Integer);
     procedure HandleBottomBarChange(Sender: TObject);
@@ -1589,7 +1592,26 @@ begin
   FSettings.LayoutRightCollapsed := FLayout.RightCollapsed;
   if Assigned(FToolMgr) and not Assigned(FRefactorPreviewWin) then
     FSettings.ToolWindowLayout := FToolMgr.SaveLayoutToString;
+  if Assigned(FExplorerSections) then
+    FSettings.ExplorerSections :=
+      FExplorerSections.Sections.SaveLayoutToString;
   FSettings.Save;
+end;
+
+procedure TMainForm.RestoreExplorerSections;
+begin
+  if not Assigned(FExplorerSections) then
+    Exit;
+  FDefaultSectionLayout := FExplorerSections.Sections.SaveLayoutToString;
+  if Assigned(FSettings) and (FSettings.ExplorerSections <> '') then
+    FExplorerSections.Sections.LoadLayoutFromString(
+      FSettings.ExplorerSections);
+  FExplorerSections.Sections.OnLayoutChanged := @HandleExplorerSectionsChanged;
+end;
+
+procedure TMainForm.HandleExplorerSectionsChanged(Sender: TObject);
+begin
+  StoreLayout;
 end;
 
 procedure TMainForm.HandleToolWindowMoved(Sender: TObject; AWindow: TTyCustomToolWindow;
@@ -2688,6 +2710,7 @@ begin
     FToolMgr.CaptureDefaultLayout;
   if Assigned(FToolMgr) and Assigned(FSettings) and (FSettings.ToolWindowLayout <> '') then
     FToolMgr.LoadLayoutFromString(FSettings.ToolWindowLayout);
+  RestoreExplorerSections;
   ApplyLayout;
   ShowRightBarToggle;
   FToolWindowsLoading := False;
@@ -3698,6 +3721,8 @@ procedure TMainForm.ResetToolWindowLayout;
 begin
   if Assigned(FToolMgr) then
     FToolMgr.ResetLayout;
+  if Assigned(FExplorerSections) then
+    FExplorerSections.Sections.LoadLayoutFromString(FDefaultSectionLayout);
   StoreLayout;
 end;
 

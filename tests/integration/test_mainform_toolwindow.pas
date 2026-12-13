@@ -53,7 +53,9 @@ type
     procedure ADeployPageSelectionFallsBackToOutput;
     procedure ToolWindowLayoutPersistsAcrossRestart;
     procedure ToolWindowLayoutResetRestoresDefault;
+    procedure TheSectionLayoutSurvivesARestart;
     procedure ALayoutThatNamesTheOldOutlineWindowStillLoads;
+    procedure ResettingTheLayoutRestoresTheSections;
     procedure ToolWindowIconsResolveInSharedManagerList;
     procedure MoveActiveWindowRightReordersBottomBar;
     procedure MoveActiveWindowLeftAtEdgeClamps;
@@ -613,6 +615,46 @@ begin
     DefaultLayout, ToolManager.SaveLayoutToString);
 end;
 
+procedure TMainFormToolWindowTests.TheSectionLayoutSurvivesARestart;
+var
+  Sections: TTyAccordion;
+  Folders, Outline: TTyExPanel;
+  WeightBefore, MovedWeight: Integer;
+  Expected: string;
+begin
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  Sections := ChildNamed('Sections') as TTyAccordion;
+  Folders := ChildNamed('FoldersSection') as TTyExPanel;
+  Outline := ChildNamed('OutlineSection') as TTyExPanel;
+  Folders.Collapsed := False;
+  Outline.Collapsed := False;
+  Application.ProcessMessages;
+  AssertEquals('one boundary between the two open sections', 1,
+    Sections.SplitterCount);
+  WeightBefore := Folders.ExpandedHeight;
+  Sections.MoveSplitter(0, -40);
+  MovedWeight := Folders.ExpandedHeight;
+  AssertTrue('moving the boundary changes the Folders weight: ' +
+    IntToStr(WeightBefore) + ' -> ' + IntToStr(MovedWeight),
+    MovedWeight <> WeightBefore);
+  Outline.Collapsed := True;
+  Expected := Sections.SaveLayoutToString;
+  FreeAndNil(FForm);
+  FForm := TMainForm.Create(nil);
+  Sections := ChildNamed('Sections') as TTyAccordion;
+  Folders := ChildNamed('FoldersSection') as TTyExPanel;
+  Outline := ChildNamed('OutlineSection') as TTyExPanel;
+  AssertEquals('the restarted sections restore the saved layout', Expected,
+    Sections.SaveLayoutToString);
+  AssertTrue('Outline is still collapsed', Outline.Collapsed);
+  AssertFalse('Folders is still open', Folders.Collapsed);
+  AssertEquals('Folders keeps its moved weight', MovedWeight,
+    Folders.ExpandedHeight);
+end;
+
 procedure TMainFormToolWindowTests.ALayoutThatNamesTheOldOutlineWindowStillLoads;
 const
   OldToolLayout = 'TYTOOLLAYOUT/1|left=240,0|leftWins=FilesWin,OutlineWin,' +
@@ -641,6 +683,23 @@ begin
     (ChildNamed('FoldersSection') as TTyExPanel).Collapsed);
   AssertFalse('with no section layout Outline is open',
     (ChildNamed('OutlineSection') as TTyExPanel).Collapsed);
+end;
+
+procedure TMainFormToolWindowTests.ResettingTheLayoutRestoresTheSections;
+var
+  Folders, Outline: TTyExPanel;
+begin
+  Folders := ChildNamed('FoldersSection') as TTyExPanel;
+  Outline := ChildNamed('OutlineSection') as TTyExPanel;
+  Outline.Collapsed := True;
+  Folders.ExpandedHeight := Folders.ExpandedHeight * 4;
+  FForm.ResetToolWindowLayout;
+  AssertFalse('reset opens Outline', Outline.Collapsed);
+  AssertFalse('reset keeps Folders open', Folders.Collapsed);
+  AssertTrue('reset gives back the default weights, 3 to 2: ' +
+    IntToStr(Folders.ExpandedHeight) + ' to ' +
+    IntToStr(Outline.ExpandedHeight),
+    Abs(Folders.ExpandedHeight * 2 - Outline.ExpandedHeight * 3) <= 3);
 end;
 
 procedure TMainFormToolWindowTests.ToolWindowIconsResolveInSharedManagerList;
