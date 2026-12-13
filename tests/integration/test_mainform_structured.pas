@@ -84,6 +84,7 @@ type
     procedure AClickThatCollapsesTheSideBarReturnsToTheEditor;
     procedure EnterOnAStripIconKeepsTheFocusOnTheStrip;
     procedure EscapeFromACommandCenterOpenedByTheGearReturnsToTheEditor;
+    procedure EnterOnTheGearOpensItsMenu;
     procedure SearchIsATreeWithOptions;
     procedure EnterInTheQuerySearches;
     procedure TheCaseButtonNarrowsTheSearch;
@@ -1074,6 +1075,28 @@ begin
   AssertFalse('Escape closes it', FForm.QuickPickShowing);
   AssertTrue('and the focus returns to the editor',
     FForm.ActiveControl = Editor);
+end;
+
+procedure TMainFormStructuredTests.EnterOnTheGearOpensItsMenu;
+var
+  Menu: TTyPopupMenu;
+begin
+  ShowWithAPlainUnit;
+  Menu := Child('ManageMenu') as TTyPopupMenu;
+  ActivityBar.SetFocus;
+  Application.ProcessMessages;
+  SendKeyToBar(VK_END);
+  AssertTrue('End reaches the gear',
+    ActivityBar.FocusedStop.Command = ActivityBar.Commands[ActivityBar.Commands.Count - 1]);
+  AssertTrue('no menu is showing yet', ActivePopupMenu = nil);
+  SendKeyToBar(VK_RETURN);
+  try
+    AssertTrue('Enter on the gear shows the manage menu',
+      ActivePopupMenu = Menu);
+  finally
+    Menu.Close;
+    Application.ProcessMessages;
+  end;
 end;
 
 procedure TMainFormStructuredTests.SearchIsATreeWithOptions;
