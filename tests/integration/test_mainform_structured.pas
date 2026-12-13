@@ -71,6 +71,7 @@ type
     procedure ExplorerHoldsFoldersAndOutlineAsSections;
     procedure RevealingTheOutlineExpandsItsSection;
     procedure TheOutlineSectionHeaderTakesTheKeyboard;
+    procedure TheGearOpensSettingsAndTheCommandCenter;
     procedure SearchIsATreeWithOptions;
     procedure EnterInTheQuerySearches;
     procedure TheCaseButtonNarrowsTheSearch;
@@ -102,7 +103,7 @@ type
 implementation
 
 uses
-  Forms, Windows;
+  Forms, Windows, tyControls.Menu, tyfpcode.app.quickpick;
 
 const
   StructuredTreeRemovalDeadlineMs = QWord(30000);
@@ -763,6 +764,42 @@ begin
   AssertTrue('the Outline header keeps the focus', Outline.Focused);
   SendKey(Outline, VK_SPACE);
   AssertFalse('Space again expands it', Outline.Collapsed);
+end;
+
+procedure TMainFormStructuredTests.TheGearOpensSettingsAndTheCommandCenter;
+var
+  LeftBar: TTyToolWindowBar;
+  Gear: TTyToolWindowCommand;
+  Menu: TComponent;
+  CenterItem, SettingsItem: TMenuItem;
+begin
+  LeftBar := Child('LeftBar') as TTyToolWindowBar;
+  AssertTrue('the activity bar holds a command item',
+    LeftBar.Commands.Count > 0);
+  Gear := LeftBar.Commands[LeftBar.Commands.Count - 1];
+  AssertEquals('the gear draws the settings glyph', 'settings',
+    Gear.ImageName);
+  AssertTrue('the settings glyph resolves', Gear.ResolvedImageIndex >= 0);
+  AssertEquals('the gear is called Manage', 'Manage', Gear.Caption);
+  AssertEquals('and says so in its hint', 'Manage', Gear.HintText);
+  Menu := Child('ManageMenu');
+  AssertTrue('the manage menu is a TyControls menu', Menu is TTyPopupMenu);
+  AssertTrue('the gear drops the manage menu', Gear.DropDownMenu = Menu);
+  AssertEquals('the manage menu holds two entries', 2,
+    TTyPopupMenu(Menu).Items.Count);
+  CenterItem := TTyPopupMenu(Menu).Items[0];
+  SettingsItem := TTyPopupMenu(Menu).Items[1];
+  AssertEquals('the first entry', 'Command Center', CenterItem.Caption);
+  AssertEquals('the second entry', 'Settings', SettingsItem.Caption);
+  SettingsItem.Click;
+  AssertNotNull('Settings opens a document', FForm.Controller.Document);
+  AssertEquals('the settings document', FForm.Settings.Path,
+    FForm.Controller.Document.Path);
+  AssertFalse('no quick pick yet', FForm.QuickPickShowing);
+  CenterItem.Click;
+  AssertTrue('Command Center shows the quick pick', FForm.QuickPickShowing);
+  AssertTrue('listing the commands',
+    FForm.QuickPickListForTest = qplCommands);
 end;
 
 procedure TMainFormStructuredTests.SearchIsATreeWithOptions;

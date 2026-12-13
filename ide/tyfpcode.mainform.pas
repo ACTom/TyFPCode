@@ -118,6 +118,8 @@ type
     FChangedOnDisk: TStringList;
     FEditorTabs: TTyEditorTabs;
     FDocumentTabMenu: TTyPopupMenu;
+    FManageMenu: TTyPopupMenu;
+    FManageCommand: TTyToolWindowCommand;
     FContextTab: Integer;
     FTerminalPages: TTyPageControl;
     FTerminalPagesBusy: Boolean;
@@ -398,6 +400,7 @@ type
     procedure CloseFinishedFlow(const AId: string; AFinished: Boolean);
     procedure RefreshFlows;
     procedure HandleSettingsClick(Sender: TObject);
+    procedure HandleManageCommandCenterClick(Sender: TObject);
     procedure OpenSettingsFile;
     procedure RefreshStartCenter;
     procedure RefreshWelcomePage;
@@ -1088,6 +1091,9 @@ resourcestring
   ProjectsWindowCaption = 'Projects';
   ProjectsBuildAllHint = 'Build All';
   ProjectsCollapseAllHint = 'Collapse All';
+  ManageCommandCaption = 'Manage';
+  ManageCommandCenterCaption = 'Command Center';
+  ManageSettingsCaption = 'Settings';
   HelpWelcomeCaption = 'Welcome';
   RecoveryNotificationTitle = 'Unsaved work can be recovered';
   RecoveryNotificationDetailFormat = '%d files from an earlier session';
@@ -2431,6 +2437,7 @@ begin
     FToolImages.Names.Add('square-terminal');
     FToolImages.Names.Add('list-checks');
     FToolImages.Names.Add('git-branch');
+    FToolImages.Names.Add('settings');
   finally
     FToolImages.Names.EndUpdate;
   end;
@@ -2446,6 +2453,17 @@ begin
   FLeftBar.Manager := FToolMgr;
   FLeftBar.OnCollapse := @HandleLeftBarCollapseChange;
   FLeftBar.OnExpand := @HandleLeftBarCollapseChange;
+  FManageMenu := TTyPopupMenu.Create(Self);
+  FManageMenu.Name := 'ManageMenu';
+  FManageMenu.Items.Add(NewMenuLeaf(ManageCommandCenterCaption,
+    @HandleManageCommandCenterClick));
+  FManageMenu.Items.Add(NewMenuLeaf(ManageSettingsCaption,
+    @HandleSettingsClick));
+  FManageCommand := FLeftBar.Commands.Add;
+  FManageCommand.ImageName := 'settings';
+  FManageCommand.Caption := ManageCommandCaption;
+  FManageCommand.Hint := ManageCommandCaption;
+  FManageCommand.DropDownMenu := FManageMenu;
   FRightBar := TTyToolWindowBar.Create(Self);
   FRightBar.Name := 'RightBar';
   FRightBar.Caption := '';
@@ -6954,6 +6972,11 @@ end;
 procedure TMainForm.HandleSettingsClick(Sender: TObject);
 begin
   OpenSettingsFile;
+end;
+
+procedure TMainForm.HandleManageCommandCenterClick(Sender: TObject);
+begin
+  OpenCommandCenter;
 end;
 
 procedure TMainForm.OpenSettingsFile;
