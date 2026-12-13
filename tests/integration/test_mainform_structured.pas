@@ -752,8 +752,12 @@ begin
   Folders.SetFocus;
   Application.ProcessMessages;
   AssertTrue('the Folders header holds the focus', Folders.Focused);
+  SendKey(Folders, VK_TAB);
+  AssertTrue('Tab reaches the Outline header', Outline.Focused);
+  SendKey(Outline, VK_UP);
+  AssertTrue('Up moves the focus to the Folders header', Folders.Focused);
   SendKey(Folders, VK_DOWN);
-  AssertTrue('Down moves the focus to the Outline header', Outline.Focused);
+  AssertTrue('Down moves it back to the Outline header', Outline.Focused);
   SendKey(Outline, VK_SPACE);
   AssertTrue('Space collapses the Outline section', Outline.Collapsed);
   AssertTrue('the Outline header keeps the focus', Outline.Focused);
