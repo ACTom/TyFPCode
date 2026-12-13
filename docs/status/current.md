@@ -4,7 +4,7 @@ This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
 Version: declared in the project files, currently `0.9.401.0`
-Test count: 3430
+Test count: 3436
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -179,7 +179,7 @@ The shell still carries these workarounds:
 - R22 (was R16): toasts are held while a popover shows. A5 could not remove it: showing a toast still
   activates its window for a moment, and the open popover closes as if clicked outside.
 - R21: `TTyListViewSurface` applies a selection made inside a batch when the batch ends.
-- R3, R5: Explorer and Outline are two tool windows, and the activity bar has no gear (part B).
+- R5: the activity bar has no gear (part B).
 
 Moving the pin turned two tests red, both in the quick pick, and both are recorded here because neither is
 in the requests list as delivered:
