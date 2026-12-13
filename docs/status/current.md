@@ -14,6 +14,8 @@ fewer. Keep it current as tasks add or remove suites — it is a floor, not a no
 The three code editor hosts use TyControls scrollbars through the ATSynEdit
 adapter API at `09d35b25`. Their shared style controller keeps the track and
 thumb square in both themes without changing other controls.
+The gate passed at `48e0dcc` (0.9.401.0, 3430 tests) on 2026-12-13, and the branch
+`feature/0.9-editor-scrollbars` merged that day on the customer's instruction.
 
 **Stage 1 — a base worth building on** is complete and accepted
 ([`stage-1.md`](../acceptance/stage-1.md)); the project is now entering **Stage 2 — self-hosting**, of
