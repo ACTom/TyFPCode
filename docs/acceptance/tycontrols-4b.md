@@ -1,6 +1,6 @@
 # TyControls 4.0, part B (the sections and the gear) — acceptance record
 
-**Version:** pending the patch advance. **Branch:** `feature/0.9-tycontrols-4-sections`, cut from `main` at
+**Version:** `0.9.402.0`. **Branch:** `feature/0.9-tycontrols-4-sections`, cut from `main` at
 `1cd5892`.
 **Plan:** [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md), part B.
 **Design:** [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md),
@@ -31,7 +31,7 @@ Each pinned the old window and was replaced by a test of the section:
   `TheOutlineIsASectionOfExplorer`.
 - `TMainFormToolWindowTests.OutlineTreeLivesInsideOutlineWin`, by `OutlineTreeLivesInsideTheOutlineSection`.
 
-Twenty new tests cover the sections, their persistence, old layouts, the gear, the strip's keyboard and
+Twenty-one new tests cover the sections, their persistence, old layouts, the gear, the strip's keyboard and
 the focus after a click.
 
 ## Found while doing it
@@ -56,8 +56,12 @@ the focus after a click.
 
 B1 was approved as it came. B2's review and the whole-branch review on the most capable model both asked
 for fixes: the collapsed Folders focus, the focus left on the strip after a click, and thin evidence for
-the gear's keyboard reach. A fix round made them, with four smaller ones; its re-review is recorded below
-when it returns.
+the gear's keyboard reach. A fix round made them, with four smaller ones, and its re-review approved it.
+That re-review asked what a click does on a window the focus map does not know; the manager refuses to
+move a panel window to a side bar, so no such window can reach the strip today, and
+`AClickOnAnyStripIconLeavesTheStrip` now clicks every icon so a side window added later without a focus
+target fails the suite. One edge stays as it is: with the Command Center open, a click on a strip icon
+closes it and the focus returns to the editor, not into the window clicked.
 
 ## Window check
 
