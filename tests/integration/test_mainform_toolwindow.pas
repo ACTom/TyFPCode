@@ -54,6 +54,7 @@ type
     procedure ToolWindowLayoutPersistsAcrossRestart;
     procedure ToolWindowLayoutResetRestoresDefault;
     procedure TheSectionLayoutSurvivesARestart;
+    procedure ACorruptSectionLayoutIsIgnored;
     procedure ALayoutThatNamesTheOldOutlineWindowStillLoads;
     procedure ResettingTheLayoutRestoresTheSections;
     procedure ToolWindowIconsResolveInSharedManagerList;
@@ -653,6 +654,25 @@ begin
   AssertFalse('Folders is still open', Folders.Collapsed);
   AssertEquals('Folders keeps its moved weight', MovedWeight,
     Folders.ExpandedHeight);
+end;
+
+procedure TMainFormToolWindowTests.ACorruptSectionLayoutIsIgnored;
+var
+  Folders, Outline: TTyExPanel;
+begin
+  FreeAndNil(FForm);
+  WriteTestFile(FSettingsPath, 'schema=1'#13#10 +
+    UserSettingsLayoutExplorerSectionsKey + '=garbage'#13#10);
+  FForm := TMainForm.Create(nil);
+  Folders := ChildNamed('FoldersSection') as TTyExPanel;
+  Outline := ChildNamed('OutlineSection') as TTyExPanel;
+  AssertFalse('a corrupt section layout leaves Folders open',
+    Folders.Collapsed);
+  AssertFalse('and Outline open', Outline.Collapsed);
+  AssertTrue('with the default weights, 3 to 2: ' +
+    IntToStr(Folders.ExpandedHeight) + ' to ' +
+    IntToStr(Outline.ExpandedHeight),
+    Abs(Folders.ExpandedHeight * 2 - Outline.ExpandedHeight * 3) <= 3);
 end;
 
 procedure TMainFormToolWindowTests.ALayoutThatNamesTheOldOutlineWindowStillLoads;
