@@ -969,6 +969,8 @@ begin
   Application.ProcessMessages;
   Stops := LeftBar.StripStops;
   AssertTrue('the strip has windows and the gear', Length(Stops) >= 3);
+  for I := 0 to High(Stops) do
+    AssertTrue('no window is in the overflow', Stops[I].Kind <> twskOverflow);
   SendKey(VK_HOME);
   AssertTrue('Home reaches the first stop',
     SameStop(LeftBar.FocusedStop, Stops[0]));

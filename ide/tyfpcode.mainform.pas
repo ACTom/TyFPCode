@@ -119,7 +119,6 @@ type
     FEditorTabs: TTyEditorTabs;
     FDocumentTabMenu: TTyPopupMenu;
     FManageMenu: TTyPopupMenu;
-    FManageCommand: TTyToolWindowCommand;
     FStripClickPending: Boolean;
     FContextTab: Integer;
     FTerminalPages: TTyPageControl;
@@ -401,7 +400,6 @@ type
     procedure CloseFinishedFlow(const AId: string; AFinished: Boolean);
     procedure RefreshFlows;
     procedure HandleSettingsClick(Sender: TObject);
-    procedure HandleManageCommandCenterClick(Sender: TObject);
     procedure OpenSettingsFile;
     procedure RefreshStartCenter;
     procedure RefreshWelcomePage;
@@ -1868,6 +1866,7 @@ var
   Placeholder: TTyPanel;
   TerminalProvider: ITyTerminalProvider;
   TerminalPty: TTyTerminalWindowsPty;
+  ManageCommand: TTyToolWindowCommand;
 begin
   BuildWorkbenchMenu;
   AssignMenuActions;
@@ -2470,14 +2469,14 @@ begin
   FManageMenu := TTyPopupMenu.Create(Self);
   FManageMenu.Name := 'ManageMenu';
   FManageMenu.Items.Add(NewMenuLeaf(ManageCommandCenterCaption,
-    @HandleManageCommandCenterClick));
+    @CommandCenterButtonClick));
   FManageMenu.Items.Add(NewMenuLeaf(ManageSettingsCaption,
     @HandleSettingsClick));
-  FManageCommand := FLeftBar.Commands.Add;
-  FManageCommand.ImageName := 'settings';
-  FManageCommand.Caption := ManageCommandCaption;
-  FManageCommand.Hint := ManageCommandCaption;
-  FManageCommand.DropDownMenu := FManageMenu;
+  ManageCommand := FLeftBar.Commands.Add;
+  ManageCommand.ImageName := 'settings';
+  ManageCommand.Caption := ManageCommandCaption;
+  ManageCommand.Hint := ManageCommandCaption;
+  ManageCommand.DropDownMenu := FManageMenu;
   FRightBar := TTyToolWindowBar.Create(Self);
   FRightBar.Name := 'RightBar';
   FRightBar.Caption := '';
@@ -3767,7 +3766,15 @@ begin
   if Assigned(FToolMgr) then
     FToolMgr.ResetLayout;
   if Assigned(FExplorerSections) then
-    FExplorerSections.Sections.LoadLayoutFromString(FDefaultSectionLayout);
+  begin
+    FExplorerSections.Sections.OnLayoutChanged := nil;
+    try
+      FExplorerSections.Sections.LoadLayoutFromString(FDefaultSectionLayout);
+    finally
+      FExplorerSections.Sections.OnLayoutChanged :=
+        @HandleExplorerSectionsChanged;
+    end;
+  end;
   StoreLayout;
 end;
 
@@ -7088,11 +7095,6 @@ end;
 procedure TMainForm.HandleSettingsClick(Sender: TObject);
 begin
   OpenSettingsFile;
-end;
-
-procedure TMainForm.HandleManageCommandCenterClick(Sender: TObject);
-begin
-  OpenCommandCenter;
 end;
 
 procedure TMainForm.OpenSettingsFile;
