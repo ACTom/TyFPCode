@@ -1074,6 +1074,7 @@ resourcestring
   CommandTitleToolchain = 'Change Toolchain...';
   CommandTitleOperations = 'Show Running Operations';
   CommandTitleNotifications = 'Show Notifications';
+  CommandTitleOutline = 'Outline';
   RunProfileNeedsWorkspace =
     'Open a project or file before running a launch profile.';
   RunProfileNeedsProfile =
@@ -2911,6 +2912,8 @@ begin
   FCenterRegistry.RegisterCommand('workbench.rename',
     CommandTitleRenameSymbol, 'Edit');
   FCenterRegistry.RegisterCommand('workbench.terminal', 'Terminal', 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.outline', CommandTitleOutline,
+    'Workbench');
   FCenterRegistry.RegisterCommand('workbench.runprofile',
     CommandTitleRunProfile, 'Build');
   FCenterRegistry.RegisterCommand('workbench.buildcontext',
@@ -2987,6 +2990,7 @@ begin
   FCenterRegistry.SetEnabled('workbench.references', True, '');
   FCenterRegistry.SetEnabled('workbench.rename', True, '');
   FCenterRegistry.SetEnabled('workbench.terminal', True, '');
+  FCenterRegistry.SetEnabled('workbench.outline', True, '');
   FCenterRegistry.SetEnabled('workbench.runprofile', True, '');
   FCenterRegistry.SetEnabled('workbench.buildcontext', True, '');
   FCenterRegistry.SetEnabled('workbench.launch', True, '');
@@ -4537,6 +4541,8 @@ begin
     HandleReferencesClick(Self)
   else if AId = 'workbench.terminal' then
     HandleTerminalClick(Self)
+  else if AId = 'workbench.outline' then
+    RevealOutline
   else if AId = 'workbench.runprofile' then
     RunActiveProfile
   else if AId = 'workbench.buildcontext' then

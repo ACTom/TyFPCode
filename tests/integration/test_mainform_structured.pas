@@ -71,6 +71,7 @@ type
     procedure ExplorerHoldsFoldersAndOutlineAsSections;
     procedure RevealingTheOutlineExpandsItsSection;
     procedure TheOutlineSectionHeaderTakesTheKeyboard;
+    procedure TheOutlineCommandRevealsItsSection;
     procedure TheGearOpensSettingsAndTheCommandCenter;
     procedure TheActivityBarTakesTheKeyboard;
     procedure SearchIsATreeWithOptions;
@@ -765,6 +766,30 @@ begin
   AssertTrue('the Outline header keeps the focus', Outline.Focused);
   SendKey(Outline, VK_SPACE);
   AssertFalse('Space again expands it', Outline.Collapsed);
+end;
+
+procedure TMainFormStructuredTests.TheOutlineCommandRevealsItsSection;
+var
+  LeftBar: TTyToolWindowBar;
+  Outline: TTyExPanel;
+begin
+  LeftBar := Child('LeftBar') as TTyToolWindowBar;
+  Outline := Child('OutlineSection') as TTyExPanel;
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  Outline.Collapsed := True;
+  LeftBar.ActiveWindow := Child('SearchWin') as TTyToolWindow;
+  LeftBar.Collapsed := True;
+  FForm.FilterCommandCenter('workbench.outline');
+  FForm.InvokeQuickPickItemForTest('workbench.outline');
+  Application.ProcessMessages;
+  AssertFalse('the side bar opens', LeftBar.Collapsed);
+  AssertTrue('on Explorer', LeftBar.ActiveWindow = Child('FilesWin'));
+  AssertFalse('with the Outline section expanded', Outline.Collapsed);
+  AssertTrue('and the focus in the outline tree',
+    (Child('OutlineTree') as TWinControl).Focused);
 end;
 
 procedure TMainFormStructuredTests.TheGearOpensSettingsAndTheCommandCenter;
