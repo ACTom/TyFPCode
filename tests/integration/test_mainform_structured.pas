@@ -55,6 +55,7 @@ type
     function Projects: TTyProjectsFrame;
     function ProjectNode(const APrefix: string): TTyTreeNodeItem;
     function ProjectEmphasised(const APrefix: string): Boolean;
+    function ActivityBar: TTyToolWindowBar;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -74,6 +75,7 @@ type
     procedure TheOutlineCommandRevealsItsSection;
     procedure TheGearOpensSettingsAndTheCommandCenter;
     procedure TheActivityBarTakesTheKeyboard;
+    procedure CtrlShiftEExpandsCollapsedFolders;
     procedure SearchIsATreeWithOptions;
     procedure EnterInTheQuerySearches;
     procedure TheCaseButtonNarrowsTheSearch;
@@ -109,6 +111,11 @@ uses
 
 const
   StructuredTreeRemovalDeadlineMs = QWord(30000);
+
+function TMainFormStructuredTests.ActivityBar: TTyToolWindowBar;
+begin
+  Result := Child('LeftBar') as TTyToolWindowBar;
+end;
 
 procedure TMainFormStructuredTests.SetUp;
 begin
@@ -917,6 +924,26 @@ begin
   SendKey(VK_RETURN);
   AssertTrue('Enter switches to it', LeftBar.ActiveWindow = Target);
   AssertTrue('and the strip keeps the focus', LeftBar.Focused);
+end;
+
+procedure TMainFormStructuredTests.CtrlShiftEExpandsCollapsedFolders;
+var
+  Folders: TTyExPanel;
+begin
+  MakeWorkspace;
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  Folders := Child('FoldersSection') as TTyExPanel;
+  Folders.Collapsed := True;
+  ActivityBar.ActiveWindow := Child('SearchWin') as TTyToolWindow;
+  Application.ProcessMessages;
+  Press(VK_E, [ssCtrl, ssShift]);
+  Application.ProcessMessages;
+  AssertTrue('on Explorer', ActivityBar.ActiveWindow = Child('FilesWin'));
+  AssertFalse('the Folders section expands', Folders.Collapsed);
+  AssertTrue('before its tree takes the focus', Files.FilesTree.Focused);
 end;
 
 procedure TMainFormStructuredTests.SearchIsATreeWithOptions;

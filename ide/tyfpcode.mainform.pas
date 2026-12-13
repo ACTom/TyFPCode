@@ -781,6 +781,7 @@ type
     procedure StageShelfForTest(const APageId: string; ACollapsed: Boolean);
     procedure ResetToolWindowLayout;
     procedure RevealOutline;
+    procedure RevealFolders;
     procedure OpenTerminalForTest;
     procedure MoveActiveBottomWindowForTest(ADelta: Integer);
     procedure ToggleStartCenterForTest;
@@ -3757,6 +3758,14 @@ begin
   RevealSideWindow(FFilesWin, FOutlineFrame.OutlineTree);
 end;
 
+procedure TMainForm.RevealFolders;
+begin
+  if not Assigned(FExplorerSections) then
+    Exit;
+  FExplorerSections.FoldersSection.Collapsed := False;
+  RevealSideWindow(FFilesWin, FFilesFrame.FilesTree);
+end;
+
 procedure TMainForm.WriteTerminalOutputForTest(const AData: RawByteString);
 begin
   PushTerminalOutput(AData);
@@ -5479,7 +5488,7 @@ begin
   if (Key = VK_E) and (Shift = [ssCtrl, ssShift]) then
   begin
     Key := 0;
-    RevealSideWindow(FFilesWin, FFilesFrame.FilesTree);
+    RevealFolders;
     Exit;
   end;
   if (Key = VK_P) and (Shift = [ssCtrl, ssShift]) then
