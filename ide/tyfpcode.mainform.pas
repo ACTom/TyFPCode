@@ -120,6 +120,7 @@ type
     FDocumentTabMenu: TTyPopupMenu;
     FManageMenu: TTyPopupMenu;
     FManageCommand: TTyToolWindowCommand;
+    FStripClickPending: Boolean;
     FContextTab: Integer;
     FTerminalPages: TTyPageControl;
     FTerminalPagesBusy: Boolean;
@@ -420,6 +421,12 @@ type
     procedure HandleFilesOpen(Sender: TObject; const APath: string);
     procedure HandleFilesRefreshClick(Sender: TObject);
     procedure RevealSideWindow(AWindow: TTyToolWindow; AFocus: TWinControl);
+    function SideWindowFocus(AWindow: TTyCustomToolWindow): TWinControl;
+    procedure HandleLeftBarMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure HandleLeftBarKeyDown(Sender: TObject; var Key: Word;
+      Shift: TShiftState);
+    procedure RunPendingStripClick;
     procedure HandleOutlineActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
     procedure HandleProjectNodeOpen(Sender: TTyCustomTreeView;
@@ -2456,6 +2463,8 @@ begin
   FLeftBar.OnCollapse := @HandleLeftBarCollapseChange;
   FLeftBar.OnExpand := @HandleLeftBarCollapseChange;
   FLeftBar.TabStop := True;
+  FLeftBar.OnMouseUp := @HandleLeftBarMouseUp;
+  FLeftBar.OnKeyDown := @HandleLeftBarKeyDown;
   FManageMenu := TTyPopupMenu.Create(Self);
   FManageMenu.Name := 'ManageMenu';
   FManageMenu.Items.Add(NewMenuLeaf(ManageCommandCenterCaption,
@@ -3360,6 +3369,8 @@ end;
 procedure TMainForm.RememberOpenedFrom(var AOpenedFrom: TWinControl);
 begin
   AOpenedFrom := ActiveControl;
+  if (AOpenedFrom = FLeftBar) and FStripClickPending then
+    AOpenedFrom := nil;
   if Assigned(AOpenedFrom) then
     AOpenedFrom.FreeNotification(Self);
 end;
@@ -3371,7 +3382,8 @@ begin
   Target := AOpenedFrom;
   AOpenedFrom := nil;
   if Assigned(ActiveControl) and (ActiveControl <> Target) and
-    (ActiveControl <> CommandCenterButton) then
+    (ActiveControl <> CommandCenterButton) and
+    (ActiveControl <> FLeftBar) then
     Exit;
   if not Assigned(Target) or (Target = CommandCenterButton) or
     not ContainsControl(Target) or not Target.CanFocus then
@@ -3763,7 +3775,7 @@ begin
   if not Assigned(FExplorerSections) then
     Exit;
   FExplorerSections.FoldersSection.Collapsed := False;
-  RevealSideWindow(FFilesWin, FFilesFrame.FilesTree);
+  RevealSideWindow(FFilesWin, SideWindowFocus(FFilesWin));
 end;
 
 procedure TMainForm.WriteTerminalOutputForTest(const AData: RawByteString);
@@ -4113,7 +4125,8 @@ begin
     siProblems:
       SelectBottomPage(LayoutPageProblems);
     siBranch:
-      RevealSideWindow(FSourceControlWin, FSourceControlFrame.MessageMemo);
+      RevealSideWindow(FSourceControlWin,
+        SideWindowFocus(FSourceControlWin));
     siNotifications:
       ToggleNotifications;
   end;
@@ -4918,7 +4931,7 @@ begin
   if (Selected <> '') and (Pos(#10, Selected) = 0) and
     (Pos(#13, Selected) = 0) then
     FSearchFrame.QueryEdit.Text := Selected;
-  RevealSideWindow(FSearchWin, FSearchFrame.QueryEdit);
+  RevealSideWindow(FSearchWin, SideWindowFocus(FSearchWin));
   FSearchFrame.QueryEdit.SelectAll;
 end;
 
@@ -5482,7 +5495,8 @@ begin
   if (Key = VK_G) and (Shift = [ssCtrl, ssShift]) then
   begin
     Key := 0;
-    RevealSideWindow(FSourceControlWin, FSourceControlFrame.MessageMemo);
+    RevealSideWindow(FSourceControlWin,
+      SideWindowFocus(FSourceControlWin));
     Exit;
   end;
   if (Key = VK_E) and (Shift = [ssCtrl, ssShift]) then
@@ -5669,6 +5683,61 @@ begin
   end;
   if Assigned(AFocus) and AFocus.CanSetFocus then
     AFocus.SetFocus;
+end;
+
+function TMainForm.SideWindowFocus(
+  AWindow: TTyCustomToolWindow): TWinControl;
+begin
+  Result := nil;
+  if AWindow = FFilesWin then
+  begin
+    if not FExplorerSections.FoldersSection.Collapsed and
+      FFilesFrame.FilesTree.Visible then
+      Result := FFilesFrame.FilesTree
+    else if FExplorerSections.FoldersSection.Collapsed and
+      not FExplorerSections.OutlineSection.Collapsed then
+      Result := FOutlineFrame.OutlineTree
+    else
+      Result := FExplorerSections.FoldersSection;
+  end
+  else if AWindow = FSearchWin then
+    Result := FSearchFrame.QueryEdit
+  else if AWindow = FSourceControlWin then
+    Result := FSourceControlFrame.MessageMemo
+  else if AWindow = FProjectWin then
+    Result := FProjectsFrame.ProjectsTree;
+end;
+
+procedure TMainForm.HandleLeftBarMouseUp(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button = mbLeft then
+    FStripClickPending := True;
+end;
+
+procedure TMainForm.HandleLeftBarKeyDown(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+begin
+  FStripClickPending := False;
+end;
+
+procedure TMainForm.RunPendingStripClick;
+var
+  Target: TWinControl;
+begin
+  if not FStripClickPending then
+    Exit;
+  if PopoverShowing or Assigned(ActivePopupMenu) then
+    Exit;
+  FStripClickPending := False;
+  if not FLeftBar.Focused then
+    Exit;
+  if FLeftBar.Collapsed or not Assigned(FLeftBar.ActiveWindow) then
+    Target := FCodeEditor
+  else
+    Target := SideWindowFocus(FLeftBar.ActiveWindow);
+  if Assigned(Target) and Target.CanSetFocus then
+    Target.SetFocus;
 end;
 
 procedure TMainForm.HandleOutlineActivate(Sender: TTyCustomTreeView;
@@ -12300,6 +12369,7 @@ var
   PreviousState: TAppOperationState;
 begin
   RunPendingQuickPick;
+  RunPendingStripClick;
   PreviousState := FController.OperationState;
   FController.Poll;
   RunPendingRename;
