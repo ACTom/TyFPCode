@@ -836,6 +836,7 @@ var
   Stops: TTyToolWindowStripStops;
   Stop: TTyToolWindowStripStop;
   Target: TTyCustomToolWindow;
+  Center: TWinControl;
   I: Integer;
 
   procedure SendKey(AKey: Word);
@@ -871,11 +872,14 @@ begin
   Application.ProcessMessages;
   AssertFalse('the window opens with the focus off the strip',
     LeftBar.Focused);
-  (Child('CommandCenterButton') as TWinControl).SetFocus;
+  Center := Child('CommandCenterButton') as TWinControl;
+  Center.SetFocus;
   Application.ProcessMessages;
-  LeftBar.SetFocus;
+  Windows.SendMessage(Center.Handle, WM_KEYDOWN, VK_TAB, 0);
+  Windows.SendMessage(Center.Handle, WM_KEYUP, VK_TAB, LPARAM($C0000000));
   Application.ProcessMessages;
-  AssertTrue('the activity bar takes the focus', LeftBar.Focused);
+  AssertTrue('Tab from the Command Center reaches the activity bar',
+    LeftBar.Focused);
   AssertTrue('on the active window',
     LeftBar.FocusedStop.Window = LeftBar.ActiveWindow);
   SendKey(VK_TAB);
