@@ -29,7 +29,7 @@ produces, which is what is delivered.
 | Work | Upstream | Pinned revision | Declared licence | Licence text |
 | --- | --- | --- | --- | --- |
 | TyControls | https://github.com/ACTom/TyControls.git | `9bb358fd62488a14aefbf9c4bad59e2f12e45ed4` | Modified LGPL — LGPL-2.1-or-later with the static-linking exception, stated explicitly in `COPYING.modifiedLGPL.txt` | `COPYING.modifiedLGPL.txt` and `COPYING.LGPL.txt` at the repository root; stated in `README.en.md` |
-| ATSynEdit | https://github.com/Alexey-T/ATSynEdit.git | `f7d0a98f1c21dbb06b132171cf760db9995028f1` | MPL-2.0 or LGPL, at the recipient's choice | `license.txt` at the repository root; repeated in the header of each unit |
+| ATSynEdit | https://github.com/Alexey-T/ATSynEdit.git | `09d35b25e5d737f48c50e63ae0ab53bd7d6f58f5` | MPL-2.0 or LGPL, at the recipient's choice | `license.txt` at the repository root; repeated in the header of each unit |
 | BGRABitmap | https://github.com/bgrabitmap/bgrabitmap.git | `44a65262e214feb89605d4bb555771f1a3f2df29` | Modified LGPL — **LGPL-3** with the static-linking exception; see open question 3 | `COPYING.modifiedLGPL.txt` and `COPYING.LGPL.txt` at the repository root; `<License>` in `bgrabitmap/bgrabitmappack.lpk` |
 | EncConv | https://github.com/Alexey-T/EncConv.git | `8caaa6b9838b2587d1d0a007dbc4a728a1306a72` | "same as for Lazarus" — see the open question below | `readme.txt` at the repository root |
 | ATFlatControls | https://github.com/Alexey-T/ATFlatControls.git | `a11815006f884f20625ba3aacedf18ef1f72ecf7` | MPL-2.0 or LGPL, at the recipient's choice | `license.txt` at the repository root |

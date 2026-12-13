@@ -2076,6 +2076,7 @@ begin
   FCodeEditor.OptRulerVisible := False;
   FCodeEditor.OptUnprintedVisible := False;
   FCodeEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
+  InstallEditorScrollbars(FCodeEditor);
 
   FSecondEditor := TATSynEdit.Create(Self);
   FSecondEditor.Name := 'SecondEditor';
@@ -2087,6 +2088,7 @@ begin
   FSecondEditor.OptRulerVisible := False;
   FSecondEditor.OptUnprintedVisible := False;
   FSecondEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
+  InstallEditorScrollbars(FSecondEditor);
   FSecondEditor.Visible := False;
 
   FThirdEditor := TATSynEdit.Create(Self);
@@ -2099,6 +2101,7 @@ begin
   FThirdEditor.OptRulerVisible := False;
   FThirdEditor.OptUnprintedVisible := False;
   FThirdEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
+  InstallEditorScrollbars(FThirdEditor);
   FThirdEditor.Visible := False;
   FCodeEditor.OnKeyDown := @HandleCodeEditorKey;
   FSecondEditor.OnKeyDown := @HandleCodeEditorKey;

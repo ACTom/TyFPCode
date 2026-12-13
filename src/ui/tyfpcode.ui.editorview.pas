@@ -10,10 +10,31 @@ uses
 
 function MakeEditorView(AEditor: TATSynEdit): TTyEditorView;
 function MakeTextSurface(AEditor: TATSynEdit): ITyTextSurface;
+procedure InstallEditorScrollbars(AEditor: TATSynEdit);
 
 implementation
 
+uses
+  Controls, Math, ATSynEdit_Scrollbar, tyControls.ScrollBar,
+  tyfpcode.ui.theme;
+
 type
+  TTyEditorScrollbar = class(TATEditorScrollbarBase)
+  private
+    FBar: TTyScrollBar;
+    FLastPixel: Int64;
+    FScale: Int64;
+    procedure PositionChanged(Sender: TObject);
+  protected
+    function GetControl: TControl; override;
+    function GetPosition: Int64; override;
+  public
+    constructor Create(AEditor: TATSynEdit; AKind: TTyScrollBarKind);
+    destructor Destroy; override;
+    procedure Update(const AMax, ASmallChange, APageSize, APosition: Int64;
+      AIndentCorner: Boolean); override;
+  end;
+
   TATSynEditSurface = class(TInterfacedObject, ITyTextSurface)
   private
     FEditor: TATSynEdit;
@@ -31,6 +52,67 @@ type
     procedure SetOnChange(AOnChange: TNotifyEvent);
     procedure SetCaretPosition(AColumn, ALine: Integer);
   end;
+
+constructor TTyEditorScrollbar.Create(AEditor: TATSynEdit;
+  AKind: TTyScrollBarKind);
+begin
+  inherited Create;
+  FScale := 1;
+  FBar := TTyScrollBar.Create(AEditor);
+  FBar.Controller := EditorScrollbarTheme;
+  FBar.Kind := AKind;
+  FBar.AnimationsEnabled := False;
+  FBar.OnChange := @PositionChanged;
+end;
+
+destructor TTyEditorScrollbar.Destroy;
+begin
+  FBar.Free;
+  inherited Destroy;
+end;
+
+function TTyEditorScrollbar.GetControl: TControl;
+begin
+  Result := FBar;
+end;
+
+function TTyEditorScrollbar.GetPosition: Int64;
+begin
+  if FBar.Position = FBar.Max then
+    Result := FLastPixel
+  else
+    Result := FBar.Position * FScale;
+end;
+
+procedure TTyEditorScrollbar.PositionChanged(Sender: TObject);
+begin
+  DoChange;
+end;
+
+procedure TTyEditorScrollbar.Update(const AMax, ASmallChange, APageSize,
+  APosition: Int64; AIndentCorner: Boolean);
+begin
+  FLastPixel := Max(0, AMax - APageSize);
+  FScale := AMax div (High(Integer) div 2) + 1;
+  FBar.Max := FLastPixel div FScale + Ord(FLastPixel mod FScale <> 0);
+  FBar.PageSize := Max(1, APageSize div FScale);
+  FBar.SmallChange := Max(1, ASmallChange div FScale);
+  if APosition >= FLastPixel then
+    FBar.Position := FBar.Max
+  else
+    FBar.Position := APosition div FScale;
+  if AIndentCorner then
+    FBar.BorderSpacing.Right := FBar.Height
+  else
+    FBar.BorderSpacing.Right := 0;
+end;
+
+procedure InstallEditorScrollbars(AEditor: TATSynEdit);
+begin
+  AEditor.ScrollbarImplVert := TTyEditorScrollbar.Create(AEditor, sbVertical);
+  AEditor.ScrollbarImplHorz := TTyEditorScrollbar.Create(AEditor, sbHorizontal);
+  AEditor.OptScrollbarsNew := True;
+end;
 
 constructor TATSynEditSurface.Create(AEditor: TATSynEdit);
 begin
