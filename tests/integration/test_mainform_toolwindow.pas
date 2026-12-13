@@ -57,6 +57,7 @@ type
     procedure ACorruptSectionLayoutIsIgnored;
     procedure ALayoutThatNamesTheOldOutlineWindowStillLoads;
     procedure ALayoutWithTheOldOutlineActiveOpensExplorer;
+    procedure TheSavedNamesOfTheExplorerSectionsAreKept;
     procedure ResettingTheLayoutRestoresTheSections;
     procedure ToolWindowIconsResolveInSharedManagerList;
     procedure MoveActiveWindowRightReordersBottomBar;
@@ -725,6 +726,27 @@ begin
     LeftBar.ActiveWindow = ChildNamed('FilesWin'));
   AssertTrue('Search keeps its place on the right',
     ChildNamed('SearchWin').Parent = ChildNamed('RightBar'));
+end;
+
+procedure TMainFormToolWindowTests.TheSavedNamesOfTheExplorerSectionsAreKept;
+const
+  SavedSections = 'TYACCORDION/1|FoldersSection=360,0|' +
+    'OutlineSection=240,1|end';
+var
+  Folders, Outline: TTyExPanel;
+begin
+  FreeAndNil(FForm);
+  WriteTestFile(FSettingsPath, 'schema=1'#13#10 +
+    UserSettingsLayoutExplorerSectionsKey + '=' + SavedSections + #13#10);
+  FForm := TMainForm.Create(nil);
+  Folders := ChildNamed('FoldersSection') as TTyExPanel;
+  Outline := ChildNamed('OutlineSection') as TTyExPanel;
+  AssertTrue('the saved Outline state applies', Outline.Collapsed);
+  AssertFalse('the saved Folders state applies', Folders.Collapsed);
+  AssertEquals('the saved Folders weight applies', 360,
+    Folders.ExpandedHeight);
+  AssertEquals('the saved Outline weight applies', 240,
+    Outline.ExpandedHeight);
 end;
 
 procedure TMainFormToolWindowTests.ResettingTheLayoutRestoresTheSections;
