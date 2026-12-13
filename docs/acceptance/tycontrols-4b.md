@@ -7,7 +7,7 @@
 "Activity bar and side bars".
 **Gate:** `tools/gate.ps1` passed at git `b8e8347`, 0.9.402.0, 3451 tests, 0 errors, 0 failures, on its
 third run; the two before it are under "Found while doing it".
-**Window check:** pending.
+**Window check:** passed by the customer on 2026-12-14. **Accepted** 2026-12-14.
 
 ## What part B promised, and what it delivered
 

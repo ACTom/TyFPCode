@@ -49,10 +49,10 @@ views) is accepted ([`workbench-shell-phase-4b.md`](../acceptance/workbench-shel
 The four phases have merged, so Stage 2 resumes from its plan once the TyControls pin has moved:
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md) runs in two parts,
 the pin and the workarounds on `feature/0.9-tycontrols-4`, then the Explorer sections and the activity
-bar's gear. Part A is accepted ([`tycontrols-4a.md`](../acceptance/tycontrols-4a.md)). Part B is built on
-`feature/0.9-tycontrols-4-sections` ([`tycontrols-4b.md`](../acceptance/tycontrols-4b.md)): Explorer holds
-Folders and Outline as sections of a `TTyAccordion` and the Outline tool window is gone; the activity bar
-has a Manage gear at its foot and takes the keyboard.
+bar's gear. Part A is accepted ([`tycontrols-4a.md`](../acceptance/tycontrols-4a.md)), and so is part B
+([`tycontrols-4b.md`](../acceptance/tycontrols-4b.md)): Explorer holds Folders and Outline as sections of a
+`TTyAccordion` and the Outline tool window is gone; the activity bar has a Manage gear at its foot and
+takes the keyboard. Both parts have merged, so Stage 2 resumes from its plan.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
