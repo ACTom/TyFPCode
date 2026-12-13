@@ -53,6 +53,7 @@ type
     procedure ADeployPageSelectionFallsBackToOutput;
     procedure ToolWindowLayoutPersistsAcrossRestart;
     procedure ToolWindowLayoutResetRestoresDefault;
+    procedure ALayoutThatNamesTheOldOutlineWindowStillLoads;
     procedure ToolWindowIconsResolveInSharedManagerList;
     procedure MoveActiveWindowRightReordersBottomBar;
     procedure MoveActiveWindowLeftAtEdgeClamps;
@@ -96,7 +97,7 @@ type
     procedure RefactorPreviewLeavesTheDefaultLayout;
     procedure ProjectsTreeLivesInsideProjectWin;
     procedure ProjectSelectionStaysAddressable;
-    procedure OutlineTreeLivesInsideOutlineWin;
+    procedure OutlineTreeLivesInsideTheOutlineSection;
     procedure OutlineSelectionStaysAddressable;
     procedure ProblemsFiltersLiveInsideProblemsWin;
     procedure TerminalHeaderLeavesSurface;
@@ -146,6 +147,7 @@ uses
   tyControls.Popover,
   tyfpcode.ui.projectview, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe,
   tyfpcode.ui.searchframe, tyfpcode.ui.projectsframe, tyControls.TreeView,
+  tyControls.Accordion, tyControls.ExPanel, Forms,
   test_controller, test_support, test_mainform_support;
 
 procedure TMainFormToolWindowTests.SetUp;
@@ -611,10 +613,40 @@ begin
     DefaultLayout, ToolManager.SaveLayoutToString);
 end;
 
+procedure TMainFormToolWindowTests.ALayoutThatNamesTheOldOutlineWindowStillLoads;
+const
+  OldToolLayout = 'TYTOOLLAYOUT/1|left=240,0|leftWins=FilesWin,OutlineWin,' +
+    'ProjectWin,SourceControlWin|leftActive=ProjectWin|' +
+    'right=280,0|rightWins=SearchWin|rightActive=SearchWin|' +
+    'bottom=200,0|bottomWins=OutputWin,ProblemsWin,TerminalWin,TasksWin|' +
+    'bottomActive=OutputWin|end';
+var
+  LeftBar, RightBar: TTyToolWindowBar;
+begin
+  FreeAndNil(FForm);
+  WriteTestFile(FSettingsPath, 'schema=1'#13#10 +
+    UserSettingsLayoutToolWindowKey + '=' + OldToolLayout + #13#10);
+  FForm := TMainForm.Create(nil);
+  AssertNull('no Outline window comes back',
+    FForm.FindComponent('OutlineWin'));
+  LeftBar := ChildNamed('LeftBar') as TTyToolWindowBar;
+  RightBar := ChildNamed('RightBar') as TTyToolWindowBar;
+  AssertTrue('Search keeps its place on the right',
+    ChildNamed('SearchWin').Parent = RightBar);
+  AssertTrue('Explorer stays on the left',
+    ChildNamed('FilesWin').Parent = LeftBar);
+  AssertTrue('the left bar keeps its active window',
+    LeftBar.ActiveWindow = ChildNamed('ProjectWin'));
+  AssertFalse('with no section layout Folders is open',
+    (ChildNamed('FoldersSection') as TTyExPanel).Collapsed);
+  AssertFalse('with no section layout Outline is open',
+    (ChildNamed('OutlineSection') as TTyExPanel).Collapsed);
+end;
+
 procedure TMainFormToolWindowTests.ToolWindowIconsResolveInSharedManagerList;
 const
   WindowNames: array[0..7] of string = (
-    'ProjectWin', 'OutlineWin', 'SearchWin', 'OutputWin',
+    'ProjectWin', 'FilesWin', 'SearchWin', 'OutputWin',
     'ProblemsWin', 'TerminalWin', 'TasksWin',
     'SourceControlWin');
 var
@@ -1996,37 +2028,39 @@ begin
     (ProjectsTree.Items[0].Text = ProjectHeadingNoProject));
 end;
 
-procedure TMainFormToolWindowTests.OutlineTreeLivesInsideOutlineWin;
+procedure TMainFormToolWindowTests.OutlineTreeLivesInsideTheOutlineSection;
 var
   LeftBar: TTyToolWindowBar;
-  OutlineWin: TTyToolWindow;
+  OutlineSection: TControl;
   OutlineTree: TControl;
 begin
   LeftBar := ChildNamed('LeftBar') as TTyToolWindowBar;
-  OutlineWin := ChildNamed('OutlineWin') as TTyToolWindow;
+  OutlineSection := ChildNamed('OutlineSection');
   OutlineTree := ChildNamed('OutlineTree');
-  AssertTrue('outline tree lives inside outline window',
-    LivesInside(OutlineTree, OutlineWin));
-  AssertTrue('outline window lives inside left bar',
-    OutlineWin.Parent = LeftBar);
+  AssertTrue('outline tree lives inside the outline section',
+    LivesInside(OutlineTree, OutlineSection));
+  AssertTrue('the outline section lives inside Explorer',
+    LivesInside(OutlineSection, ChildNamed('FilesWin')));
+  AssertTrue('Explorer lives inside left bar',
+    ChildNamed('FilesWin').Parent = LeftBar);
   AssertNull('outline host is gone', FForm.FindComponent('OutlineHost'));
   AssertTrue('outline tree is a TyControls tree', OutlineTree is TTyTreeView);
 end;
 
 procedure TMainFormToolWindowTests.OutlineSelectionStaysAddressable;
 var
-  OutlineWin: TTyToolWindow;
+  OutlineSection: TControl;
   OutlineTree: TTyTreeView;
   OutlineFrame: TTyOutlineFrame;
 begin
-  OutlineWin := ChildNamed('OutlineWin') as TTyToolWindow;
+  OutlineSection := ChildNamed('OutlineSection');
   OutlineTree := ChildNamed('OutlineTree') as TTyTreeView;
   OutlineFrame := ChildNamed('OutlineFrame') as TTyOutlineFrame;
   OutlineFrame.View.Render(nil);
   AssertTrue('outline tree stays addressable after render',
     ChildNamed('OutlineTree') = OutlineTree);
-  AssertTrue('outline tree stays in outline window after render',
-    LivesInside(OutlineTree, OutlineWin));
+  AssertTrue('outline tree stays in the outline section after render',
+    LivesInside(OutlineTree, OutlineSection));
   AssertTrue('render shows its empty state',
     (OutlineTree.Items.Count = 1) and
     (OutlineTree.Items[0].Text = OutlineHeadingEmpty));

@@ -48,7 +48,8 @@ uses
   tyControls.ListView, tyfpcode.core.listsurface,
   tyfpcode.ui.listsurface, tyfpcode.ui.completionview,
   tyControls.Popover, tyfpcode.app.quickpick, tyfpcode.ui.quickpickframe,
-  tyfpcode.ui.mergeframe, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
+  tyfpcode.ui.mergeframe, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe,
+  tyfpcode.ui.explorersectionsframe, tyfpcode.ui.searchframe,
   tyfpcode.ui.problemsframe, tyfpcode.ui.problemsview, tyfpcode.core.treesurface,
   tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
   tyfpcode.ui.projectview,
@@ -343,7 +344,7 @@ type
     FToolMgr: TTyToolWindowManager;
     FToolImages: TTyLucideImageList;
     FProjectWin: TTyToolWindow;
-    FOutlineWin: TTyToolWindow;
+    FExplorerSections: TTyExplorerSectionsFrame;
     FFilesWin: TTyToolWindow;
     FSearchWin: TTyToolWindow;
     FOutputWin: TTyToolWindow;
@@ -773,6 +774,7 @@ type
     function ShelfCollapsedForTest: Boolean;
     procedure StageShelfForTest(const APageId: string; ACollapsed: Boolean);
     procedure ResetToolWindowLayout;
+    procedure RevealOutline;
     procedure OpenTerminalForTest;
     procedure MoveActiveBottomWindowForTest(ADelta: Integer);
     procedure ToggleStartCenterForTest;
@@ -1083,7 +1085,6 @@ resourcestring
   ProjectsWindowCaption = 'Projects';
   ProjectsBuildAllHint = 'Build All';
   ProjectsCollapseAllHint = 'Collapse All';
-  FilesRefreshHint = 'Refresh Explorer';
   HelpWelcomeCaption = 'Welcome';
   RecoveryNotificationTitle = 'Unsaved work can be recovered';
   RecoveryNotificationDetailFormat = '%d files from an earlier session';
@@ -1818,7 +1819,6 @@ end;
 procedure TMainForm.FormCreate(Sender: TObject);
 var
   ActionsHost: TTyCustomToolWindowActions;
-  FilesRefreshButton: TTySpeedButton;
   ProjectsBuildAllButton: TTySpeedButton;
   ProjectsCollapseButton: TTySpeedButton;
   EditorView: TTyEditorView;
@@ -2402,7 +2402,6 @@ begin
   try
     FToolImages.Names.Add('folder');
     FToolImages.Names.Add('files');
-    FToolImages.Names.Add('list-tree');
     FToolImages.Names.Add('search');
     FToolImages.Names.Add('square-pen');
     FToolImages.Names.Add('scroll-text');
@@ -2458,34 +2457,15 @@ begin
   FFilesWin.Caption := FilesWindowCaption;
   FFilesWin.ImageName := 'files';
   FFilesWin.Parent := FLeftBar;
-  ActionsHost := FFilesWin.EnsureActions;
-  FilesRefreshButton := TTySpeedButton.Create(Self);
-  FilesRefreshButton.Name := 'ExplorerRefreshButton';
-  FilesRefreshButton.Caption := '';
-  FilesRefreshButton.Parent := ActionsHost;
-  FilesRefreshButton.Width := 24;
-  FilesRefreshButton.Height := 22;
-  FilesRefreshButton.StyleClass := 'ghost';
-  FilesRefreshButton.IconFont := TyLucideFont;
-  FilesRefreshButton.GlyphName := 'refresh-cw';
-  FilesRefreshButton.ShowCaption := False;
-  FilesRefreshButton.Hint := FilesRefreshHint;
-  FilesRefreshButton.ShowHint := True;
-  FilesRefreshButton.AutoSize := False;
-  FilesRefreshButton.Constraints.MinWidth := 24;
-  FilesRefreshButton.Constraints.MinHeight := 22;
-  FilesRefreshButton.OnClick := @HandleFilesRefreshClick;
-  FFilesFrame.Parent := FFilesWin;
+  FExplorerSections := TTyExplorerSectionsFrame.Create(Self);
+  FExplorerSections.Name := 'ExplorerSections';
+  FExplorerSections.Parent := FFilesWin;
+  FExplorerSections.Align := alClient;
+  FExplorerSections.ExplorerRefreshButton.OnClick := @HandleFilesRefreshClick;
+  FFilesFrame.Parent := FExplorerSections.FoldersSection;
   FFilesFrame.Align := alClient;
-  FOutlineWin := TTyToolWindow.Create(Self);
-  FOutlineWin.Name := 'OutlineWin';
-  FOutlineWin.Caption := 'Outline';
-  FOutlineWin.ImageName := 'list-tree';
-  FOutlineWin.Parent := FLeftBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FOutlineWin;
-  Placeholder.Align := alClient;
+  FOutlineFrame.Parent := FExplorerSections.OutlineSection;
+  FOutlineFrame.Align := alClient;
   FProjectWin := TTyToolWindow.Create(Self);
   FProjectWin.Name := 'ProjectWin';
   FProjectWin.Caption := ProjectsWindowCaption;
@@ -2673,10 +2653,6 @@ begin
   ProjectsCollapseButton.Constraints.MinWidth := 24;
   ProjectsCollapseButton.Constraints.MinHeight := 22;
   ProjectsCollapseButton.OnClick := @HandleProjectsCollapseAll;
-  while FOutlineWin.ControlCount > 0 do
-    FOutlineWin.Controls[0].Free;
-  FOutlineFrame.Parent := FOutlineWin;
-  FOutlineFrame.Align := alClient;
   while FOutputWin.ControlCount > 0 do
     FOutputWin.Controls[0].Free;
   FOutputMemo.Parent := FOutputWin;
@@ -3723,6 +3699,14 @@ begin
   if Assigned(FToolMgr) then
     FToolMgr.ResetLayout;
   StoreLayout;
+end;
+
+procedure TMainForm.RevealOutline;
+begin
+  if not Assigned(FExplorerSections) then
+    Exit;
+  FExplorerSections.OutlineSection.Collapsed := False;
+  RevealSideWindow(FFilesWin, FOutlineFrame.OutlineTree);
 end;
 
 procedure TMainForm.WriteTerminalOutputForTest(const AData: RawByteString);

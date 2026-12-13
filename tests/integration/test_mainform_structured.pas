@@ -15,6 +15,7 @@ uses
   tyControls.Popover, tyfpcode.ui.problemsframe, tyfpcode.core.treesurface,
   tyfpcode.ui.projectsframe, tyfpcode.ui.projectview, tyfpcode.vcs.snapshot,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
+  tyControls.Accordion, tyControls.ExPanel,
   test_support, test_mainform_support, test_controller;
 
 type
@@ -67,6 +68,9 @@ type
     procedure CtrlShiftEShowsExplorer;
     procedure ExplorerWithoutAFolderShowsNoDrives;
     procedure ExplorerHasARefreshAction;
+    procedure ExplorerHoldsFoldersAndOutlineAsSections;
+    procedure RevealingTheOutlineExpandsItsSection;
+    procedure TheOutlineSectionHeaderTakesTheKeyboard;
     procedure SearchIsATreeWithOptions;
     procedure EnterInTheQuerySearches;
     procedure TheCaseButtonNarrowsTheSearch;
@@ -96,6 +100,9 @@ type
   end;
 
 implementation
+
+uses
+  Forms, Windows;
 
 const
   StructuredTreeRemovalDeadlineMs = QWord(30000);
@@ -529,8 +536,8 @@ var
 begin
   Tree := Child('OutlineTree');
   AssertTrue('the outline is a TyControls tree', Tree is TTyTreeView);
-  AssertTrue('it lives in the Outline window',
-    LivesInside(Tree, Child('OutlineWin')));
+  AssertTrue('it lives in Explorer''s Outline section',
+    LivesInside(Tree, Child('OutlineSection')));
   AssertNull('no outline memo is left', FindOwnedComponent(FForm, 'OutlineMemo'));
 end;
 
@@ -541,6 +548,9 @@ var
 begin
   OpenWithOutline;
   Tree := Child('OutlineTree') as TTyTreeView;
+  AssertTrue('the outline is reached through Explorer''s Outline section',
+    LivesInside(Tree, Child('OutlineSection')) and
+    LivesInside(Child('OutlineSection'), Child('FilesWin')));
   Item := TreeItem(Tree, 'Poll');
   AssertTrue('the method sits under its class',
     (Item.Parent <> nil) and (Item.Parent.Text = 'TOutlined'));
@@ -638,7 +648,7 @@ var
   LeftBar: TTyToolWindowBar;
 begin
   LeftBar := Child('LeftBar') as TTyToolWindowBar;
-  LeftBar.ActiveWindow := Child('OutlineWin') as TTyToolWindow;
+  LeftBar.ActiveWindow := Child('SearchWin') as TTyToolWindow;
   LeftBar.Collapsed := True;
   Press(VK_E, [ssCtrl, ssShift]);
   AssertFalse('the side bar opens', LeftBar.Collapsed);
@@ -658,13 +668,97 @@ var
 begin
   Button := Child('ExplorerRefreshButton');
   AssertTrue('the refresh action is a button', Button is TTySpeedButton);
-  AssertTrue('on Explorer''s caption row',
+  AssertTrue('in Explorer',
     LivesInside(Button, Child('FilesWin')));
+  AssertTrue('on the Folders section''s header',
+    TControl(Button).Parent = (Child('FoldersSection') as TTyExPanel).HeaderActions);
   MakeWorkspace;
   WriteTestFile(FRoot + 'ws' + PathDelim + 'c.pas', 'unit c;'#13#10'end.'#13#10);
   TTySpeedButton(Button).Click;
   AssertTrue('a refresh shows a new file: ' + RootChildren,
     Pos('c.pas|', RootChildren) > 0);
+end;
+
+procedure TMainFormStructuredTests.ExplorerHoldsFoldersAndOutlineAsSections;
+var
+  Sections: TTyAccordion;
+  Folders, Outline: TTyExPanel;
+begin
+  Sections := Child('Sections') as TTyAccordion;
+  AssertTrue('the sections fill Explorer',
+    LivesInside(Sections, Child('FilesWin')));
+  Folders := Child('FoldersSection') as TTyExPanel;
+  Outline := Child('OutlineSection') as TTyExPanel;
+  AssertEquals('two sections', 2, Sections.SectionCount);
+  AssertTrue('Folders comes first', Sections.Section(0) = Folders);
+  AssertTrue('Outline below it', Sections.Section(1) = Outline);
+  AssertEquals('the Folders caption', 'Folders', Folders.Caption);
+  AssertEquals('the Outline caption', 'Outline', Outline.Caption);
+  AssertEquals('Folders is drawn as a section', 'embedded',
+    Folders.StyleClass);
+  AssertEquals('Outline is drawn as a section', 'embedded',
+    Outline.StyleClass);
+  AssertTrue('the Folders header is a tab stop', Folders.TabStop);
+  AssertTrue('the Outline header is a tab stop', Outline.TabStop);
+  AssertTrue('the Folders actions show on hover or focus',
+    Folders.ActionsVisibility = eavHoverOrFocus);
+  AssertFalse('Folders starts expanded', Folders.Collapsed);
+  AssertFalse('Outline starts expanded', Outline.Collapsed);
+  AssertTrue('the files frame is the Folders body',
+    LivesInside(Files, Folders));
+  AssertTrue('the outline tree is the Outline body',
+    LivesInside(Child('OutlineTree'), Outline));
+  AssertNull('the Outline tool window is gone',
+    FindOwnedComponent(FForm, 'OutlineWin'));
+end;
+
+procedure TMainFormStructuredTests.RevealingTheOutlineExpandsItsSection;
+var
+  LeftBar: TTyToolWindowBar;
+  Outline: TTyExPanel;
+begin
+  LeftBar := Child('LeftBar') as TTyToolWindowBar;
+  Outline := Child('OutlineSection') as TTyExPanel;
+  Outline.Collapsed := True;
+  LeftBar.ActiveWindow := Child('SearchWin') as TTyToolWindow;
+  LeftBar.Collapsed := True;
+  FForm.RevealOutline;
+  AssertFalse('the side bar opens', LeftBar.Collapsed);
+  AssertTrue('on Explorer', LeftBar.ActiveWindow = Child('FilesWin'));
+  AssertFalse('with the Outline section expanded', Outline.Collapsed);
+end;
+
+procedure TMainFormStructuredTests.TheOutlineSectionHeaderTakesTheKeyboard;
+var
+  Folders, Outline: TTyExPanel;
+
+  procedure SendKey(AControl: TWinControl; AKey: Word);
+  begin
+    Windows.SendMessage(AControl.Handle, WM_KEYDOWN, AKey, 0);
+    Windows.SendMessage(AControl.Handle, WM_KEYUP, AKey, LPARAM($C0000000));
+    Application.ProcessMessages;
+  end;
+
+begin
+  Folders := Child('FoldersSection') as TTyExPanel;
+  Outline := Child('OutlineSection') as TTyExPanel;
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  Press(VK_E, [ssCtrl, ssShift]);
+  Application.ProcessMessages;
+  AssertTrue('the Folders header can take the focus', Folders.CanSetFocus);
+  Folders.SetFocus;
+  Application.ProcessMessages;
+  AssertTrue('the Folders header holds the focus', Folders.Focused);
+  SendKey(Folders, VK_DOWN);
+  AssertTrue('Down moves the focus to the Outline header', Outline.Focused);
+  SendKey(Outline, VK_SPACE);
+  AssertTrue('Space collapses the Outline section', Outline.Collapsed);
+  AssertTrue('the Outline header keeps the focus', Outline.Focused);
+  SendKey(Outline, VK_SPACE);
+  AssertFalse('Space again expands it', Outline.Collapsed);
 end;
 
 procedure TMainFormStructuredTests.SearchIsATreeWithOptions;

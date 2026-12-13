@@ -20,6 +20,7 @@ uses
   tyfpcode.ui.changebarframe,
   tyfpcode.ui.deployflow,
   tyfpcode.ui.explorerframe,
+  tyfpcode.ui.explorersectionsframe,
   tyfpcode.ui.exportflow,
   tyfpcode.ui.mergeframe,
   tyfpcode.ui.newitemflow,
@@ -509,16 +510,16 @@ var
   OldLayout: string;
   Second: TMainForm;
 begin
-  AssertTrue('Outline can be moved right', Manager(FForm).MoveWindow(
-    WindowIn(FForm, 'OutlineWin'), Bar('RightBar')));
+  AssertTrue('Projects can be moved right', Manager(FForm).MoveWindow(
+    WindowIn(FForm, 'ProjectWin'), Bar('RightBar')));
   OldLayout := Manager(FForm).SaveLayoutToString;
   FreeAndNil(FForm);
   WriteTestFile(FSettingsPath, 'schema=1'#13#10'layout.toolwindow=' +
     OldLayout + #13#10);
   Second := TQueuedTerminalMainForm.Create(nil);
   try
-    AssertTrue('a layout saved under the old key does not move Outline right',
-      WindowIn(Second, 'OutlineWin').Parent =
+    AssertTrue('a layout saved under the old key does not move Projects right',
+      WindowIn(Second, 'ProjectWin').Parent =
       Second.FindComponent('LeftBar'));
   finally
     Second.Free;
@@ -530,13 +531,13 @@ procedure TMainFormShellTests.AWindowMovedRightStaysRightAfterRestart;
 var
   Second: TMainForm;
 begin
-  AssertTrue('Outline can be moved right', Manager(FForm).MoveWindow(
-    WindowIn(FForm, 'OutlineWin'), Bar('RightBar')));
+  AssertTrue('Projects can be moved right', Manager(FForm).MoveWindow(
+    WindowIn(FForm, 'ProjectWin'), Bar('RightBar')));
   FreeAndNil(FForm);
   Second := TQueuedTerminalMainForm.Create(nil);
   try
-    AssertTrue('Outline is still on the right after a restart',
-      WindowIn(Second, 'OutlineWin').Parent =
+    AssertTrue('Projects is still on the right after a restart',
+      WindowIn(Second, 'ProjectWin').Parent =
       Second.FindComponent('RightBar'));
     AssertTrue('so the right toggle shows',
       (Second.FindComponent('ToggleRightBarButton') as TControl).Visible);
@@ -915,6 +916,7 @@ begin
   AssertTrue('TTyChangeBarFrame is a TTyFrame', TTyChangeBarFrame.InheritsFrom(TTyFrame));
   AssertTrue('TTyDeployFlowFrame is a TTyFrame', TTyDeployFlowFrame.InheritsFrom(TTyFrame));
   AssertTrue('TTyExplorerFrame is a TTyFrame', TTyExplorerFrame.InheritsFrom(TTyFrame));
+  AssertTrue('TTyExplorerSectionsFrame is a TTyFrame', TTyExplorerSectionsFrame.InheritsFrom(TTyFrame));
   AssertTrue('TTyExportFlowFrame is a TTyFrame', TTyExportFlowFrame.InheritsFrom(TTyFrame));
   AssertTrue('TTyMergeFrame is a TTyFrame', TTyMergeFrame.InheritsFrom(TTyFrame));
   AssertTrue('TTyNewItemFlowFrame is a TTyFrame', TTyNewItemFlowFrame.InheritsFrom(TTyFrame));
