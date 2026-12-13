@@ -173,7 +173,7 @@ report no click; `TTyToolWindowBar.TabStop` stays `False` by default, the panel'
 mouse, and command items are not saved in the layout; `TTyAccordion` clips rather than scrolls when its
 sections do not fit; colour images are never tinted; `ItemEnabled` changes only the look; a toast stays
 where it was when its host is minimised. One behaviour TyControls left as it was may need a request: a
-popover stays open when another application is clicked (the plan's Review Focus 6; it would be R25).
+popover stays open when another application is clicked (the plan's Review Focus 6).
 
 The shell still carries these workarounds:
 - R22 (was R16): toasts are held while a popover shows. A5 could not remove it: showing a toast still

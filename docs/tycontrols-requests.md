@@ -3,11 +3,11 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R25。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R26。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
-#208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 到 R24 是同一天接入这个版本时发现的。
+#208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 到 R24 是同一天接入这个版本时发现的，R25 是 2026-12-14 用上图标条的键盘操作时发现的。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -80,6 +80,23 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
   - 期望：每个操作可以有自己的 `StyleClass`（比如 `primary`），或者有一个 `Primary` 标志，由主题给首选操作强调的外观。
   - 实际：三个操作看起来一样。
 - 在此之前：TyFPCode 接受三个操作外观相同，Merge 仍排在最前。
+- 状态：`requested`。
+
+## R25：焦点从图标条自己的内容回到图标条时，键盘焦点项停在旧的图标上
+
+- 设计："Activity bar and side bars"，图标条能用键盘操作（原 R5，`TabStop = True`）。
+- `57f78e35` 版的 `TTyCustomToolWindowBar.DoEnter`（`source/tyControls.ToolWindows.pas` 第 8470 行）在焦点进入时把键盘焦点项
+  重置到当前窗口的图标，`docs/controls/toolwindows.md` 第 10 节也是这么说的。但工具窗口是栏的子控件：焦点从某个窗口的内容回到
+  栏本身时，LCL 认为焦点一直在栏里面，不调用栏的 `DoEnter`，焦点项就还是上一次记下的那个。同样，焦点从栏进到它的内容时
+  `DoExit` 也不运行。
+  - 步骤：一个 `TabStop = True` 的 `TTyToolWindowBar`，里面有窗口 A 和 B，A 是当前窗口。让栏获得焦点（焦点项在 A 的图标上），
+    或者点进 A 的内容；用代码把当前窗口换成 B；把焦点放进 B 的内容；按 Shift+Tab，或者调用栏的 `SetFocus`。
+  - 期望：`FocusedStop.Window = B`，焦点环画在 B 的图标上。
+  - 实际：`FocusedStop.Window` 仍是 A。在 TyFPCode 里观察到 `FocusedStop.Window = SourceControlWin`，而
+    `ActiveWindow = FilesWin`。这时按 Enter 会切到 A，而不是用户以为的当前窗口。
+- 希望：栏自己在获得焦点时重置焦点项（比如在 `WMSetFocus` 里，而不是只靠 `DoEnter`），或者在 `ActiveWindow` 变化时把焦点项
+  跟过去。
+- 在此之前：没有变通办法。从栏外面（标题栏）按 Tab 进入图标条时是对的。
 - 状态：`requested`。
 
 ## 不请求的内容（留在 TyFPCode，列在这里以免重复提出）
