@@ -5,7 +5,8 @@
 **Plan:** [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md), part B.
 **Design:** [`2026-11-06-tyfpcode-workbench-shell-design.md`](../specs/2026-11-06-tyfpcode-workbench-shell-design.md),
 "Activity bar and side bars".
-**Gate:** pending.
+**Gate:** `tools/gate.ps1` passed at git `b8e8347`, 0.9.402.0, 3451 tests, 0 errors, 0 failures, on its
+third run; the two before it are under "Found while doing it".
 **Window check:** pending.
 
 ## What part B promised, and what it delivered
@@ -48,9 +49,16 @@ the focus after a click.
 - The editor scrollbars branch of another session sat unmerged on `main`'s tip when part B was due to
   start. Its gate passed at `48e0dcc` and it merged first, on the customer's instruction; part B was cut
   from the result.
+- The gate failed twice before it passed, each time on a machine other sessions were loading: several
+  TyControls worktrees were compiling and running their own test programs. The first run lost
+  `AStatusPressThatClosesItsListDoesNotReopenIt`, whose cursor was moved 137 pixels after the test had
+  placed it, and `TToolchainTests.QuotedPathEntryIsDiscoveredWhenEnvironmentIsUnset`, whose probe took 6.2 s
+  against its 5 s budget. The second lost `TToolchainTests.EmptyPathEntrySearchesCurrentDirectory` at
+  4.99 s; alone it takes 1.5 s. Each passed alone three times out of three, and the third run, with no
+  other build on the machine, passed. Recorded under F142.
 - F140 struck twice in full-suite runs: a teardown that could not remove the command center's temporary
   directory. Each test passed alone. The untracked `fpctest*.tmp` files in `tests/fixtures/lpi` have grown
-  from about 40 to about 60.
+  from about 40 to 66.
 
 ## Review
 
