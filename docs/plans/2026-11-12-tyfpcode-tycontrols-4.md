@@ -99,7 +99,7 @@ All of them go to `docs/status/current.md` in the format `CLAUDE.md` gives.
    without losing the other windows' places.
 6. **Clicking another application while a popover shows.** TyControls reports that the LCL sends no
    deactivation then, so `CloseOnClickOutside` leaves the popover open; VS Code closes its quick pick when
-   the window loses focus. The window check looks at it, and if the popover stays, it is filed as R25 before
+   the window loses focus. The window check looks at it, and if the popover stays, it is filed under the next free number before
    any workaround.
 7. **Many tabs.** `OnGetTabState` is called on every measure, paint and hit test, quadratic in the tab count
    (about 900 calls for 30 tabs, by TyControls' count). With 30 Code tabs open, hovering across the strip

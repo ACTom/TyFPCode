@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.401.0`
-Test count: 3430
+Version: declared in the project files, currently `0.9.402.0`
+Test count: 3451
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -49,7 +49,10 @@ views) is accepted ([`workbench-shell-phase-4b.md`](../acceptance/workbench-shel
 The four phases have merged, so Stage 2 resumes from its plan once the TyControls pin has moved:
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md) runs in two parts,
 the pin and the workarounds on `feature/0.9-tycontrols-4`, then the Explorer sections and the activity
-bar's gear. Part A is accepted ([`tycontrols-4a.md`](../acceptance/tycontrols-4a.md)); part B is next.
+bar's gear. Part A is accepted ([`tycontrols-4a.md`](../acceptance/tycontrols-4a.md)), and so is part B
+([`tycontrols-4b.md`](../acceptance/tycontrols-4b.md)): Explorer holds Folders and Outline as sections of a
+`TTyAccordion` and the Outline tool window is gone; the activity bar has a Manage gear at its foot and
+takes the keyboard. Both parts have merged, so Stage 2 resumes from its plan.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -103,7 +106,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F139 | Source Control can show `No repository is open.` for a real repository. With git's global `core.autocrlf=true`, the Windows default and this machine's setting, and no `core.autocrlf=false` in the repository, `TTySnapshotRefresh` either stays running without an error while an untracked file exists or fails with `git.exe returned a diff the snapshot cannot map`. Inherited: the memo used the same refresh. The phase 3 window tests set `core.autocrlf=false` in their repositories, as the views suite already did, so they do not show it. **Open**: a scratch repository for the window check needs `git config core.autocrlf false` until it is fixed. | Workbench shell phase 3 |
 | F140 | The language worker runs FPC's probes in the project's own folder. Stopped mid-probe, as when the window closes, it leaves an empty `fpctestN.tmp` there, and on a loaded machine the folder stays busy for more than ten seconds after the window has gone. The Outline window tests littered `tests/fixtures/lpi` this way and once failed teardown; they now use a folder no teardown removes. Phase 4 part A's new tests open copies in `%TEMP%` too, yet a whole-suite run still leaves an `fpctestN.tmp` in `tests/fixtures/lpi`, which no suite run alone does; `TMainFormStartCenterTests` still opens `build_modes.lpi` there, as on `main`. Phase 4 part B's gate failed three times before it passed, each time on a teardown that could not remove a folder within two seconds, and once a `ppcx64 -iTO` probe stayed blocked for more than fifteen minutes after its parent had gone. **Open**: the probes belong in a scratch directory of the worker's own. | Workbench shell phase 3 |
 | F141 | Both editor-tabs suites create a folder in `%TEMP%` for every test and never remove it: `TMainFormEditorTabsTests` (`tyfpcode-edtabs-*`) and `TEditorTabsTests` (`tyfpcode-tabs-*`). By 2026-11-11 they had left 5773 folders holding 8074 files, 7.9 MB. Inherited from phase 2. **Open**: their TearDowns should remove the tree, restoring the settings file first, as the other suites do. | Workbench shell phase 4 |
-| F142 | `TToolchainTests.TimedOutProbeReturnsTypedFailureAndStops` allows 100 ms beyond the 5000 ms probe timeout for starting, stopping and cleaning up the slow fake compiler. On 2026-11-11 it passed at 4.83 s in two gate runs of `168e0a9`, failed at 5125 ms in the third, and failed in every run alone at 5.12 to 5.44 s. The runs alone were a fixture defect: the timer started before the first `FakeCompilerPath` call, which copies the 151 MB test program four times. **Fixed** for them: the copy happens before the timer starts, and the test passes alone three times out of three. The whole-suite overrun is not explained: the suite had already made the copies, terminating the fake takes 12 to 33 ms, 15.7 GB of memory was free and the 31 left-over `ppcx64.exe` processes hold 6 MB, so it does not reproduce. The assertion now carries the probe's error reason, which says whether the owned process outlived the 200 ms cleanup reserve. The same day two teardown flakes of F140 struck the first two runs: `AFailedPreHookIsShownInTheFlow` and `TheCaseButtonNarrowsTheSearch`, each passing alone three times. **Open**: read the reason when it next fails, before widening the margin. | R20 icon ink |
+| F142 | `TToolchainTests.TimedOutProbeReturnsTypedFailureAndStops` allows 100 ms beyond the 5000 ms probe timeout for starting, stopping and cleaning up the slow fake compiler. On 2026-11-11 it passed at 4.83 s in two gate runs of `168e0a9`, failed at 5125 ms in the third, and failed in every run alone at 5.12 to 5.44 s. The runs alone were a fixture defect: the timer started before the first `FakeCompilerPath` call, which copies the 151 MB test program four times. **Fixed** for them: the copy happens before the timer starts, and the test passes alone three times out of three. The whole-suite overrun is not explained: the suite had already made the copies, terminating the fake takes 12 to 33 ms, 15.7 GB of memory was free and the 31 left-over `ppcx64.exe` processes hold 6 MB, so it does not reproduce. The assertion now carries the probe's error reason, which says whether the owned process outlived the 200 ms cleanup reserve. The same day two teardown flakes of F140 struck the first two runs: `AFailedPreHookIsShownInTheFlow` and `TheCaseButtonNarrowsTheSearch`, each passing alone three times. On 2026-12-14 two other probe tests overran in gate runs of `b8e8347` while other sessions were compiling TyControls worktrees on the machine: `QuotedPathEntryIsDiscoveredWhenEnvironmentIsUnset` at 6.2 s and `EmptyPathEntrySearchesCurrentDirectory` at 4.99 s, each 1.5 s alone; the third run, on a quiet machine, passed. So the overruns follow machine load, and every probe test shares the 5 s budget. **Open**: read the reason when it next fails, before widening the margin; run the gate on a quiet machine. | R20 icon ink |
 | F143 | While a Code tab is dragged, the poll's `RefreshDocumentStrip` finds the strip's live order differing from the editor tabs and reassigns `Tabs`, so the strip snaps back to its old order on every 50 ms tick until the drop. Found by reading, in the review of the TyControls 4.0 plan's task A7; nothing drags a tab in the suite. The per-tab state the strip now asks for is kept in the editor tabs' order, so whatever stops the snap-back must key that state to the tab, not to its index. **Open**: confirm in the window check, then fix. | TyControls 4.0, A7 review |
 
 ## Rulings in force
@@ -156,7 +159,8 @@ rulings follow them.
 TyControls is pinned at `57f78e35` since 2026-11-12, moved from `34903c0b` by
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md). That commit
 delivers every request TyFPCode had filed except R7 (rich text, `accepted`). R21 to R24 were found while
-moving to it; [`tycontrols-requests.md`](../tycontrols-requests.md) lists those five, in Chinese at the
+moving to it, and R25 and R26 while building part B; [`tycontrols-requests.md`](../tycontrols-requests.md)
+lists those seven, in Chinese at the
 customer's request, and keeps only what TyControls has not delivered. TyControls tracked the requests as
 its issues #208 to #219 and verified them without a window. Three were met in another form:
 - R18 (a control on a plain `TFrame` filled its corners with `clBtnFace`): themed containers now hand
@@ -173,13 +177,23 @@ report no click; `TTyToolWindowBar.TabStop` stays `False` by default, the panel'
 mouse, and command items are not saved in the layout; `TTyAccordion` clips rather than scrolls when its
 sections do not fit; colour images are never tinted; `ItemEnabled` changes only the look; a toast stays
 where it was when its host is minimised. One behaviour TyControls left as it was may need a request: a
-popover stays open when another application is clicked (the plan's Review Focus 6; it would be R25).
+popover stays open when another application is clicked (the plan's Review Focus 6).
 
 The shell still carries these workarounds:
 - R22 (was R16): toasts are held while a popover shows. A5 could not remove it: showing a toast still
   activates its window for a moment, and the open popover closes as if clicked outside.
 - R21: `TTyListViewSurface` applies a selection made inside a batch when the batch ends.
-- R3, R5: Explorer and Outline are two tool windows, and the activity bar has no gear (part B).
+- R25: the Focus Activity Bar command calls `FocusStop` after `SetFocus`, because the bar keeps a stale
+  keyboard stop when the focus comes back to it from its own content. Shift+Tab back to the strip has no
+  workaround.
+- R26: after a mouse click on the activity bar's strip, the next poll tick moves the focus into the window
+  now shown, or to the editor when the click collapsed the side bar, because the strip's `TabStop` also
+  makes it take the focus on a press.
+
+Both product themes write their own `TyExPanel` rule, which hides the library's `embedded` look, so each
+repeats the library's `TyExPanel.embedded` rule and the light theme also the `TyExPanelHeader` focus,
+embedded and hover rules, copied from the themes at `57f78e35`. A later pin that changes those rules has to
+be copied again.
 
 Moving the pin turned two tests red, both in the quick pick, and both are recorded here because neither is
 in the requests list as delivered:
@@ -194,7 +208,7 @@ in the requests list as delivered:
   the batch ends. Completion had the same defect unseen; `TypingNarrowsTheCompletion` now asserts the
   remaining row is selected. Both were red before the fix and red again under the mutation that removes it.
 
-The plan makes six rulings, and its execution one more:
+The plan makes six rulings, and its execution four more:
 - Ruling: R15's actions take no keyboard focus, so `Reload from Disk`, `Keep Mine` and `Merge Changes from
   Disk` become Command Center commands, available while the active Code tab's bar offers them — the
   design's anti-goal (no feature lost to the keyboard) outranks keeping focusable sibling buttons — cost if
@@ -219,6 +233,15 @@ The plan makes six rulings, and its execution one more:
 - Ruling: Explorer keeps its name and window, Outline becomes its second section and the `OutlineWin`
   tool window goes; a saved layout that still names `OutlineWin` loads without it — cost if wrong: one
   window position lost once, on the first launch after part B.
+- Ruling: the Command Center gains `Outline`, which shows Explorer and expands the Outline section — no
+  menu, command or click ever revealed the old Outline window, and a keyboard user needs a way to the
+  section — cost if wrong: one command to remove.
+- Ruling: a mouse click on an activity bar icon moves the focus into the window it shows, or to the editor
+  when it collapses the side bar, while Enter on the strip leaves the focus there — VS Code does the same,
+  and the library keeps the focus on the strip once `TabStop` is on (R26) — cost if wrong: one poll-tick
+  handler to remove.
+- Ruling: the Command Center gains `Focus Activity Bar` — the editor takes Tab, so no keyboard route led
+  from the editor to the strip — cost if wrong: one command to remove.
 
 R1 (docking presentation) and R2 (terminal view) were already in the old pin: `TTyToolWindowBar`,
 `TTyToolWindowManager` and `TTyTerminalView`.

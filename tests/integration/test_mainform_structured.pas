@@ -15,6 +15,7 @@ uses
   tyControls.Popover, tyfpcode.ui.problemsframe, tyfpcode.core.treesurface,
   tyfpcode.ui.projectsframe, tyfpcode.ui.projectview, tyfpcode.vcs.snapshot,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
+  tyControls.Accordion, tyControls.ExPanel,
   test_support, test_mainform_support, test_controller;
 
 type
@@ -54,6 +55,12 @@ type
     function Projects: TTyProjectsFrame;
     function ProjectNode(const APrefix: string): TTyTreeNodeItem;
     function ProjectEmphasised(const APrefix: string): Boolean;
+    function ActivityBar: TTyToolWindowBar;
+    procedure ShowWithAPlainUnit;
+    function StripPoint(AWindow: TTyCustomToolWindow): TPoint;
+    procedure ClickBarAt(const APoint: TPoint);
+    procedure SendKeyToBar(AKey: Word);
+    procedure RunCommand(const AId: string);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -67,6 +74,21 @@ type
     procedure CtrlShiftEShowsExplorer;
     procedure ExplorerWithoutAFolderShowsNoDrives;
     procedure ExplorerHasARefreshAction;
+    procedure ExplorerHoldsFoldersAndOutlineAsSections;
+    procedure RevealingTheOutlineExpandsItsSection;
+    procedure TheOutlineSectionHeaderTakesTheKeyboard;
+    procedure TheOutlineCommandRevealsItsSection;
+    procedure TheGearOpensSettingsAndTheCommandCenter;
+    procedure TheActivityBarTakesTheKeyboard;
+    procedure CtrlShiftEExpandsCollapsedFolders;
+    procedure AClickOnAStripIconFocusesItsWindow;
+    procedure AClickOnAnyStripIconLeavesTheStrip;
+    procedure AClickThatCollapsesTheSideBarReturnsToTheEditor;
+    procedure EnterOnAStripIconKeepsTheFocusOnTheStrip;
+    procedure EscapeFromACommandCenterOpenedByTheGearReturnsToTheEditor;
+    procedure EnterOnTheGearOpensItsMenu;
+    procedure FocusActivityBarFromTheEditor;
+    procedure FocusActivityBarFromExplorerAfterASwitch;
     procedure SearchIsATreeWithOptions;
     procedure EnterInTheQuerySearches;
     procedure TheCaseButtonNarrowsTheSearch;
@@ -97,8 +119,77 @@ type
 
 implementation
 
+uses
+  Types, Forms, Windows, tyControls.Menu, tyfpcode.app.quickpick;
+
 const
   StructuredTreeRemovalDeadlineMs = QWord(30000);
+
+function TMainFormStructuredTests.ActivityBar: TTyToolWindowBar;
+begin
+  Result := Child('LeftBar') as TTyToolWindowBar;
+end;
+
+procedure TMainFormStructuredTests.ShowWithAPlainUnit;
+var
+  Path: string;
+begin
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  Path := FRoot + 'plain.pas';
+  WriteTestFile(Path, 'unit plain;'#13#10'interface'#13#10'implementation'#13#10 +
+    'end.'#13#10);
+  AssertTrue('the plain unit opens', FForm.OpenDocument(Path));
+  FForm.Poll;
+  Application.ProcessMessages;
+  ActivityBar.ActiveWindow := Child('FilesWin') as TTyToolWindow;
+  ActivityBar.Collapsed := False;
+  Application.ProcessMessages;
+  Editor.SetFocus;
+  Application.ProcessMessages;
+  AssertTrue('the editor holds the focus', Editor.Focused);
+end;
+
+function TMainFormStructuredTests.StripPoint(
+  AWindow: TTyCustomToolWindow): TPoint;
+var
+  X, Y: Integer;
+begin
+  for Y := 0 to ActivityBar.ClientHeight - 1 do
+    for X := 0 to 60 do
+      if ActivityBar.WindowAtPos(X, Y) = AWindow then
+        Exit(Types.Point(X + 4, Y + 4));
+  Fail('no strip icon shows ' + AWindow.Name);
+end;
+
+procedure TMainFormStructuredTests.ClickBarAt(const APoint: TPoint);
+var
+  ScreenPoint: TPoint;
+  Position: LPARAM;
+begin
+  ScreenPoint := ActivityBar.ClientToScreen(APoint);
+  SetCursorPos(ScreenPoint.X, ScreenPoint.Y);
+  Position := MakeLParam(Word(APoint.X), Word(APoint.Y));
+  Windows.SendMessage(ActivityBar.Handle, WM_LBUTTONDOWN, MK_LBUTTON, Position);
+  Windows.SendMessage(ActivityBar.Handle, WM_LBUTTONUP, 0, Position);
+  Application.ProcessMessages;
+end;
+
+procedure TMainFormStructuredTests.SendKeyToBar(AKey: Word);
+begin
+  Windows.SendMessage(ActivityBar.Handle, WM_KEYDOWN, AKey, 0);
+  Windows.SendMessage(ActivityBar.Handle, WM_KEYUP, AKey, LPARAM($C0000000));
+  Application.ProcessMessages;
+end;
+
+procedure TMainFormStructuredTests.RunCommand(const AId: string);
+begin
+  FForm.FilterCommandCenter(AId);
+  FForm.InvokeQuickPickItemForTest(AId);
+  Application.ProcessMessages;
+end;
 
 procedure TMainFormStructuredTests.SetUp;
 begin
@@ -529,8 +620,8 @@ var
 begin
   Tree := Child('OutlineTree');
   AssertTrue('the outline is a TyControls tree', Tree is TTyTreeView);
-  AssertTrue('it lives in the Outline window',
-    LivesInside(Tree, Child('OutlineWin')));
+  AssertTrue('it lives in Explorer''s Outline section',
+    LivesInside(Tree, Child('OutlineSection')));
   AssertNull('no outline memo is left', FindOwnedComponent(FForm, 'OutlineMemo'));
 end;
 
@@ -541,6 +632,9 @@ var
 begin
   OpenWithOutline;
   Tree := Child('OutlineTree') as TTyTreeView;
+  AssertTrue('the outline is reached through Explorer''s Outline section',
+    LivesInside(Tree, Child('OutlineSection')) and
+    LivesInside(Child('OutlineSection'), Child('FilesWin')));
   Item := TreeItem(Tree, 'Poll');
   AssertTrue('the method sits under its class',
     (Item.Parent <> nil) and (Item.Parent.Text = 'TOutlined'));
@@ -638,7 +732,7 @@ var
   LeftBar: TTyToolWindowBar;
 begin
   LeftBar := Child('LeftBar') as TTyToolWindowBar;
-  LeftBar.ActiveWindow := Child('OutlineWin') as TTyToolWindow;
+  LeftBar.ActiveWindow := Child('SearchWin') as TTyToolWindow;
   LeftBar.Collapsed := True;
   Press(VK_E, [ssCtrl, ssShift]);
   AssertFalse('the side bar opens', LeftBar.Collapsed);
@@ -658,13 +752,425 @@ var
 begin
   Button := Child('ExplorerRefreshButton');
   AssertTrue('the refresh action is a button', Button is TTySpeedButton);
-  AssertTrue('on Explorer''s caption row',
+  AssertTrue('in Explorer',
     LivesInside(Button, Child('FilesWin')));
+  AssertTrue('on the Folders section''s header',
+    TControl(Button).Parent = (Child('FoldersSection') as TTyExPanel).HeaderActions);
   MakeWorkspace;
   WriteTestFile(FRoot + 'ws' + PathDelim + 'c.pas', 'unit c;'#13#10'end.'#13#10);
   TTySpeedButton(Button).Click;
   AssertTrue('a refresh shows a new file: ' + RootChildren,
     Pos('c.pas|', RootChildren) > 0);
+end;
+
+procedure TMainFormStructuredTests.ExplorerHoldsFoldersAndOutlineAsSections;
+var
+  Sections: TTyAccordion;
+  Folders, Outline: TTyExPanel;
+begin
+  Sections := Child('Sections') as TTyAccordion;
+  AssertTrue('the sections fill Explorer',
+    LivesInside(Sections, Child('FilesWin')));
+  Folders := Child('FoldersSection') as TTyExPanel;
+  Outline := Child('OutlineSection') as TTyExPanel;
+  AssertEquals('two sections', 2, Sections.SectionCount);
+  AssertTrue('Folders comes first', Sections.Section(0) = Folders);
+  AssertTrue('Outline below it', Sections.Section(1) = Outline);
+  AssertEquals('the Folders caption', 'Folders', Folders.Caption);
+  AssertEquals('the Outline caption', 'Outline', Outline.Caption);
+  AssertEquals('Folders is drawn as a section', 'embedded',
+    Folders.StyleClass);
+  AssertEquals('Outline is drawn as a section', 'embedded',
+    Outline.StyleClass);
+  AssertTrue('the Folders header is a tab stop', Folders.TabStop);
+  AssertTrue('the Outline header is a tab stop', Outline.TabStop);
+  AssertTrue('the Folders actions show on hover or focus',
+    Folders.ActionsVisibility = eavHoverOrFocus);
+  AssertFalse('Folders starts expanded', Folders.Collapsed);
+  AssertFalse('Outline starts expanded', Outline.Collapsed);
+  AssertTrue('the files frame is the Folders body',
+    LivesInside(Files, Folders));
+  AssertTrue('the outline tree is the Outline body',
+    LivesInside(Child('OutlineTree'), Outline));
+  AssertNull('the Outline tool window is gone',
+    FindOwnedComponent(FForm, 'OutlineWin'));
+end;
+
+procedure TMainFormStructuredTests.RevealingTheOutlineExpandsItsSection;
+var
+  LeftBar: TTyToolWindowBar;
+  Outline: TTyExPanel;
+begin
+  LeftBar := Child('LeftBar') as TTyToolWindowBar;
+  Outline := Child('OutlineSection') as TTyExPanel;
+  Outline.Collapsed := True;
+  LeftBar.ActiveWindow := Child('SearchWin') as TTyToolWindow;
+  LeftBar.Collapsed := True;
+  FForm.RevealOutline;
+  AssertFalse('the side bar opens', LeftBar.Collapsed);
+  AssertTrue('on Explorer', LeftBar.ActiveWindow = Child('FilesWin'));
+  AssertFalse('with the Outline section expanded', Outline.Collapsed);
+end;
+
+procedure TMainFormStructuredTests.TheOutlineSectionHeaderTakesTheKeyboard;
+var
+  Folders, Outline: TTyExPanel;
+
+  procedure SendKey(AControl: TWinControl; AKey: Word);
+  begin
+    Windows.SendMessage(AControl.Handle, WM_KEYDOWN, AKey, 0);
+    Windows.SendMessage(AControl.Handle, WM_KEYUP, AKey, LPARAM($C0000000));
+    Application.ProcessMessages;
+  end;
+
+begin
+  Folders := Child('FoldersSection') as TTyExPanel;
+  Outline := Child('OutlineSection') as TTyExPanel;
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  Press(VK_E, [ssCtrl, ssShift]);
+  Application.ProcessMessages;
+  AssertTrue('the Folders header can take the focus', Folders.CanSetFocus);
+  Folders.SetFocus;
+  Application.ProcessMessages;
+  AssertTrue('the Folders header holds the focus', Folders.Focused);
+  SendKey(Folders, VK_TAB);
+  AssertTrue('Tab reaches the Outline header', Outline.Focused);
+  SendKey(Outline, VK_UP);
+  AssertTrue('Up moves the focus to the Folders header', Folders.Focused);
+  SendKey(Folders, VK_DOWN);
+  AssertTrue('Down moves it back to the Outline header', Outline.Focused);
+  SendKey(Outline, VK_SPACE);
+  AssertTrue('Space collapses the Outline section', Outline.Collapsed);
+  AssertTrue('the Outline header keeps the focus', Outline.Focused);
+  SendKey(Outline, VK_SPACE);
+  AssertFalse('Space again expands it', Outline.Collapsed);
+end;
+
+procedure TMainFormStructuredTests.TheOutlineCommandRevealsItsSection;
+var
+  LeftBar: TTyToolWindowBar;
+  Outline: TTyExPanel;
+begin
+  LeftBar := Child('LeftBar') as TTyToolWindowBar;
+  Outline := Child('OutlineSection') as TTyExPanel;
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  Outline.Collapsed := True;
+  LeftBar.ActiveWindow := Child('SearchWin') as TTyToolWindow;
+  LeftBar.Collapsed := True;
+  FForm.FilterCommandCenter('workbench.outline');
+  FForm.InvokeQuickPickItemForTest('workbench.outline');
+  Application.ProcessMessages;
+  AssertFalse('the side bar opens', LeftBar.Collapsed);
+  AssertTrue('on Explorer', LeftBar.ActiveWindow = Child('FilesWin'));
+  AssertFalse('with the Outline section expanded', Outline.Collapsed);
+  AssertTrue('and the focus in the outline tree',
+    (Child('OutlineTree') as TWinControl).Focused);
+end;
+
+procedure TMainFormStructuredTests.TheGearOpensSettingsAndTheCommandCenter;
+var
+  LeftBar: TTyToolWindowBar;
+  Gear: TTyToolWindowCommand;
+  Menu: TComponent;
+  CenterItem, SettingsItem: TMenuItem;
+begin
+  LeftBar := Child('LeftBar') as TTyToolWindowBar;
+  AssertTrue('the activity bar holds a command item',
+    LeftBar.Commands.Count > 0);
+  Gear := LeftBar.Commands[LeftBar.Commands.Count - 1];
+  AssertEquals('the gear draws the settings glyph', 'settings',
+    Gear.ImageName);
+  AssertTrue('the settings glyph resolves', Gear.ResolvedImageIndex >= 0);
+  AssertEquals('the gear is called Manage', 'Manage', Gear.Caption);
+  AssertEquals('and says so in its hint', 'Manage', Gear.HintText);
+  Menu := Child('ManageMenu');
+  AssertTrue('the manage menu is a TyControls menu', Menu is TTyPopupMenu);
+  AssertTrue('the gear drops the manage menu', Gear.DropDownMenu = Menu);
+  AssertEquals('the manage menu holds two entries', 2,
+    TTyPopupMenu(Menu).Items.Count);
+  CenterItem := TTyPopupMenu(Menu).Items[0];
+  SettingsItem := TTyPopupMenu(Menu).Items[1];
+  AssertEquals('the first entry', 'Command Center', CenterItem.Caption);
+  AssertEquals('the second entry', 'Settings', SettingsItem.Caption);
+  SettingsItem.Click;
+  AssertNotNull('Settings opens a document', FForm.Controller.Document);
+  AssertEquals('the settings document', FForm.Settings.Path,
+    FForm.Controller.Document.Path);
+  AssertFalse('no quick pick yet', FForm.QuickPickShowing);
+  CenterItem.Click;
+  AssertTrue('Command Center shows the quick pick', FForm.QuickPickShowing);
+  AssertTrue('listing the commands',
+    FForm.QuickPickListForTest = qplCommands);
+end;
+
+procedure TMainFormStructuredTests.TheActivityBarTakesTheKeyboard;
+var
+  LeftBar: TTyToolWindowBar;
+  Folders: TTyExPanel;
+  Gear: TTyToolWindowCommand;
+  Stops: TTyToolWindowStripStops;
+  Stop: TTyToolWindowStripStop;
+  Target: TTyCustomToolWindow;
+  Center: TWinControl;
+  I: Integer;
+
+  procedure SendKey(AKey: Word);
+  begin
+    Windows.SendMessage(LeftBar.Handle, WM_KEYDOWN, AKey, 0);
+    Windows.SendMessage(LeftBar.Handle, WM_KEYUP, AKey, LPARAM($C0000000));
+    Application.ProcessMessages;
+  end;
+
+  function SameStop(const A, B: TTyToolWindowStripStop): Boolean;
+  begin
+    Result := (A.Kind = B.Kind) and (A.Window = B.Window) and
+      (A.Command = B.Command);
+  end;
+
+begin
+  LeftBar := Child('LeftBar') as TTyToolWindowBar;
+  Folders := Child('FoldersSection') as TTyExPanel;
+  AssertTrue('the activity bar is a tab stop', LeftBar.TabStop);
+  AssertTrue('it comes after the title bar in the Tab order',
+    LeftBar.TabOrder > (Child('AppTitleBar') as TWinControl).TabOrder);
+  AssertTrue('and before the editor',
+    LeftBar.TabOrder < (Child('EditorHost') as TWinControl).TabOrder);
+  AssertTrue('the activity bar holds a command item',
+    LeftBar.Commands.Count > 0);
+  Gear := LeftBar.Commands[LeftBar.Commands.Count - 1];
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  LeftBar.ActiveWindow := Child('FilesWin') as TTyToolWindow;
+  LeftBar.Collapsed := False;
+  Application.ProcessMessages;
+  AssertFalse('the window opens with the focus off the strip',
+    LeftBar.Focused);
+  Center := Child('CommandCenterButton') as TWinControl;
+  Center.SetFocus;
+  Application.ProcessMessages;
+  Windows.SendMessage(Center.Handle, WM_KEYDOWN, VK_TAB, 0);
+  Windows.SendMessage(Center.Handle, WM_KEYUP, VK_TAB, LPARAM($C0000000));
+  Application.ProcessMessages;
+  AssertTrue('Tab from the Command Center reaches the activity bar',
+    LeftBar.Focused);
+  AssertTrue('on the active window',
+    LeftBar.FocusedStop.Window = LeftBar.ActiveWindow);
+  SendKey(VK_TAB);
+  AssertTrue('Tab goes on into the active window',
+    Folders.Focused);
+  LeftBar.SetFocus;
+  Application.ProcessMessages;
+  Stops := LeftBar.StripStops;
+  AssertTrue('the strip has windows and the gear', Length(Stops) >= 3);
+  for I := 0 to High(Stops) do
+    AssertTrue('no window is in the overflow', Stops[I].Kind <> twskOverflow);
+  SendKey(VK_HOME);
+  AssertTrue('Home reaches the first stop',
+    SameStop(LeftBar.FocusedStop, Stops[0]));
+  for I := 1 to High(Stops) do
+  begin
+    SendKey(VK_DOWN);
+    AssertTrue('Down reaches stop ' + IntToStr(I),
+      SameStop(LeftBar.FocusedStop, Stops[I]));
+  end;
+  Stop := LeftBar.FocusedStop;
+  AssertTrue('the last stop is the gear',
+    (Stop.Kind = twskCommand) and (Stop.Command = Gear));
+  SendKey(VK_DOWN);
+  AssertTrue('Down stops at the gear',
+    LeftBar.FocusedStop.Command = Gear);
+  SendKey(VK_UP);
+  AssertTrue('Up moves back off the gear',
+    SameStop(LeftBar.FocusedStop, Stops[High(Stops) - 1]));
+  SendKey(VK_HOME);
+  SendKey(VK_DOWN);
+  Stop := LeftBar.FocusedStop;
+  AssertTrue('the second stop is a window', Stop.Kind = twskWindow);
+  Target := Stop.Window;
+  AssertTrue('another window than the active one',
+    Target <> LeftBar.ActiveWindow);
+  SendKey(VK_RETURN);
+  AssertTrue('Enter switches to it', LeftBar.ActiveWindow = Target);
+  AssertTrue('and the strip keeps the focus', LeftBar.Focused);
+end;
+
+procedure TMainFormStructuredTests.CtrlShiftEExpandsCollapsedFolders;
+var
+  Folders: TTyExPanel;
+begin
+  MakeWorkspace;
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  Folders := Child('FoldersSection') as TTyExPanel;
+  Folders.Collapsed := True;
+  ActivityBar.ActiveWindow := Child('SearchWin') as TTyToolWindow;
+  Application.ProcessMessages;
+  Press(VK_E, [ssCtrl, ssShift]);
+  Application.ProcessMessages;
+  AssertTrue('on Explorer', ActivityBar.ActiveWindow = Child('FilesWin'));
+  AssertFalse('the Folders section expands', Folders.Collapsed);
+  AssertTrue('before its tree takes the focus', Files.FilesTree.Focused);
+end;
+
+procedure TMainFormStructuredTests.AClickOnAStripIconFocusesItsWindow;
+begin
+  ShowWithAPlainUnit;
+  ClickBarAt(StripPoint(Child('SearchWin') as TTyToolWindow));
+  AssertTrue('the click switches to Search',
+    ActivityBar.ActiveWindow = Child('SearchWin'));
+  FForm.Poll;
+  Application.ProcessMessages;
+  AssertFalse('the strip lets the focus go', ActivityBar.Focused);
+  AssertTrue('to the Search query', Search.QueryEdit.Focused);
+end;
+
+procedure TMainFormStructuredTests.AClickOnAnyStripIconLeavesTheStrip;
+var
+  Index: Integer;
+  Window: TTyCustomToolWindow;
+begin
+  ShowWithAPlainUnit;
+  AssertTrue('the strip shows several windows', ActivityBar.WindowCount > 1);
+  for Index := ActivityBar.WindowCount - 1 downto 0 do
+  begin
+    Window := ActivityBar.Windows[Index];
+    if Window = ActivityBar.ActiveWindow then
+      Continue;
+    Editor.SetFocus;
+    Application.ProcessMessages;
+    ClickBarAt(StripPoint(Window));
+    AssertTrue('the click switches to ' + Window.Name,
+      ActivityBar.ActiveWindow = Window);
+    FForm.Poll;
+    Application.ProcessMessages;
+    AssertFalse('the strip lets the focus go after a click on ' + Window.Name,
+      ActivityBar.Focused);
+    AssertFalse('and the editor does not keep it for ' + Window.Name,
+      Editor.Focused);
+  end;
+end;
+
+procedure TMainFormStructuredTests.AClickThatCollapsesTheSideBarReturnsToTheEditor;
+begin
+  ShowWithAPlainUnit;
+  ClickBarAt(StripPoint(Child('FilesWin') as TTyToolWindow));
+  AssertTrue('a click on the active icon collapses the side bar',
+    ActivityBar.Collapsed);
+  FForm.Poll;
+  Application.ProcessMessages;
+  AssertFalse('the strip lets the focus go', ActivityBar.Focused);
+  AssertTrue('back to the editor', Editor.Focused);
+end;
+
+procedure TMainFormStructuredTests.EnterOnAStripIconKeepsTheFocusOnTheStrip;
+var
+  Target: TTyCustomToolWindow;
+begin
+  ShowWithAPlainUnit;
+  ActivityBar.SetFocus;
+  Application.ProcessMessages;
+  SendKeyToBar(VK_HOME);
+  SendKeyToBar(VK_DOWN);
+  Target := ActivityBar.FocusedStop.Window;
+  AssertTrue('the second stop is another window',
+    Assigned(Target) and (Target <> ActivityBar.ActiveWindow));
+  SendKeyToBar(VK_RETURN);
+  AssertTrue('Enter switches to it', ActivityBar.ActiveWindow = Target);
+  FForm.Poll;
+  Application.ProcessMessages;
+  AssertTrue('the strip keeps the focus after a poll', ActivityBar.Focused);
+end;
+
+procedure TMainFormStructuredTests.EscapeFromACommandCenterOpenedByTheGearReturnsToTheEditor;
+var
+  Menu: TTyPopupMenu;
+  Gear: TRect;
+begin
+  ShowWithAPlainUnit;
+  Menu := Child('ManageMenu') as TTyPopupMenu;
+  Gear := ActivityBar.CommandRect(ActivityBar.Commands.Count - 1);
+  AssertFalse('the gear has a cell', Gear.IsEmpty);
+  ClickBarAt(CenterPoint(Gear));
+  AssertTrue('a click on the gear shows the manage menu',
+    ActivePopupMenu = Menu);
+  FForm.Poll;
+  Application.ProcessMessages;
+  Menu.Close;
+  Menu.Items[0].Click;
+  AssertTrue('the Command Center opens', FForm.QuickPickShowing);
+  Windows.SendMessage((FindOwnedComponent(Child('QuickPickFrame'),
+    'QueryEdit') as TWinControl).Handle, WM_KEYDOWN, VK_ESCAPE, 0);
+  Application.ProcessMessages;
+  AssertFalse('Escape closes it', FForm.QuickPickShowing);
+  AssertTrue('and the focus returns to the editor',
+    FForm.ActiveControl = Editor);
+end;
+
+procedure TMainFormStructuredTests.EnterOnTheGearOpensItsMenu;
+var
+  Menu: TTyPopupMenu;
+begin
+  ShowWithAPlainUnit;
+  Menu := Child('ManageMenu') as TTyPopupMenu;
+  ActivityBar.SetFocus;
+  Application.ProcessMessages;
+  SendKeyToBar(VK_END);
+  AssertTrue('End reaches the gear',
+    ActivityBar.FocusedStop.Command = ActivityBar.Commands[ActivityBar.Commands.Count - 1]);
+  AssertTrue('no menu is showing yet', ActivePopupMenu = nil);
+  SendKeyToBar(VK_RETURN);
+  try
+    AssertTrue('Enter on the gear shows the manage menu',
+      ActivePopupMenu = Menu);
+  finally
+    Menu.Close;
+    Application.ProcessMessages;
+  end;
+end;
+
+procedure TMainFormStructuredTests.FocusActivityBarFromTheEditor;
+begin
+  ShowWithAPlainUnit;
+  ActivityBar.ActiveWindow := Child('SearchWin') as TTyToolWindow;
+  Editor.SetFocus;
+  Application.ProcessMessages;
+  RunCommand('workbench.activitybar');
+  AssertTrue('the activity bar takes the focus', ActivityBar.Focused);
+  AssertTrue('on the active window''s icon',
+    ActivityBar.FocusedStop.Window = ActivityBar.ActiveWindow);
+end;
+
+procedure TMainFormStructuredTests.FocusActivityBarFromExplorerAfterASwitch;
+var
+  Folders: TTyExPanel;
+begin
+  ShowWithAPlainUnit;
+  Folders := Child('FoldersSection') as TTyExPanel;
+  ActivityBar.ActiveWindow := Child('SearchWin') as TTyToolWindow;
+  Application.ProcessMessages;
+  ActivityBar.SetFocus;
+  Application.ProcessMessages;
+  AssertTrue('the strip remembers Search',
+    ActivityBar.FocusedStop.Window = Child('SearchWin'));
+  ActivityBar.ActiveWindow := Child('FilesWin') as TTyToolWindow;
+  Application.ProcessMessages;
+  Folders.SetFocus;
+  Application.ProcessMessages;
+  AssertTrue('the focus is in Explorer', Folders.Focused);
+  RunCommand('workbench.activitybar');
+  AssertTrue('the activity bar takes the focus', ActivityBar.Focused);
+  AssertTrue('on Explorer''s icon, not the remembered one',
+    ActivityBar.FocusedStop.Window = Child('FilesWin'));
 end;
 
 procedure TMainFormStructuredTests.SearchIsATreeWithOptions;

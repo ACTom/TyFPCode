@@ -60,7 +60,7 @@ type
     procedure TheEditorCountStaysOneWithSeveralDocumentsOpen;
     procedure ADocumentButtonMarksItsDirtyState;
     procedure TheProjectExplorerIsItsOwnLeftPanel;
-    procedure TheOutlineIsItsOwnPanelBelowTheProjectExplorer;
+    procedure TheOutlineIsASectionOfExplorer;
     procedure OpeningAProjectShowsItsMainUnit;
     procedure OpeningAProjectFillsTheProjectExplorer;
     procedure OpeningAProjectFillsTheOutlineFromTheRealWorker;
@@ -389,12 +389,13 @@ begin
   AssertNull('the project host is gone', FForm.FindComponent('ProjectHost'));
 end;
 
-procedure TMainFormStartCenterTests.TheOutlineIsItsOwnPanelBelowTheProjectExplorer;
+procedure TMainFormStartCenterTests.TheOutlineIsASectionOfExplorer;
 begin
-  AssertTrue('the outline window lives in the left bar',
-    ChildNamed('OutlineWin').Parent = ChildNamed('LeftBar'));
-  AssertTrue('the outline tree lives inside the outline window',
-    LivesInside(ChildNamed('OutlineTree'), ChildNamed('OutlineWin')));
+  AssertTrue('the outline section lives in Explorer',
+    LivesInside(ChildNamed('OutlineSection'), ChildNamed('FilesWin')));
+  AssertTrue('the outline tree lives inside the outline section',
+    LivesInside(ChildNamed('OutlineTree'), ChildNamed('OutlineSection')));
+  AssertNull('the outline window is gone', FForm.FindComponent('OutlineWin'));
   AssertNull('the outline host is gone', FForm.FindComponent('OutlineHost'));
 end;
 
@@ -460,6 +461,9 @@ begin
   AssertTrue('its unit must open',
     FForm.OpenDocument(LpiFixturePath('helper.pas')));
   Tree := ChildNamed('OutlineTree') as TTyTreeView;
+  AssertTrue('the outline is reached through Explorer''s Outline section',
+    LivesInside(Tree, ChildNamed('OutlineSection')) and
+    LivesInside(ChildNamed('OutlineSection'), ChildNamed('FilesWin')));
   Deadline := GetTickCount64 + 20000;
   while (FindSymbol = nil) and (GetTickCount64 < Deadline) do
   begin

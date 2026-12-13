@@ -48,7 +48,8 @@ uses
   tyControls.ListView, tyfpcode.core.listsurface,
   tyfpcode.ui.listsurface, tyfpcode.ui.completionview,
   tyControls.Popover, tyfpcode.app.quickpick, tyfpcode.ui.quickpickframe,
-  tyfpcode.ui.mergeframe, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe,
+  tyfpcode.ui.mergeframe, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe,
+  tyfpcode.ui.explorersectionsframe, tyfpcode.ui.searchframe,
   tyfpcode.ui.problemsframe, tyfpcode.ui.problemsview, tyfpcode.core.treesurface,
   tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
   tyfpcode.ui.projectview,
@@ -117,6 +118,8 @@ type
     FChangedOnDisk: TStringList;
     FEditorTabs: TTyEditorTabs;
     FDocumentTabMenu: TTyPopupMenu;
+    FManageMenu: TTyPopupMenu;
+    FStripClickPending: Boolean;
     FContextTab: Integer;
     FTerminalPages: TTyPageControl;
     FTerminalPagesBusy: Boolean;
@@ -343,7 +346,8 @@ type
     FToolMgr: TTyToolWindowManager;
     FToolImages: TTyLucideImageList;
     FProjectWin: TTyToolWindow;
-    FOutlineWin: TTyToolWindow;
+    FExplorerSections: TTyExplorerSectionsFrame;
+    FDefaultSectionLayout: string;
     FFilesWin: TTyToolWindow;
     FSearchWin: TTyToolWindow;
     FOutputWin: TTyToolWindow;
@@ -370,6 +374,8 @@ type
     procedure SelectBottomPage(const APageId: string);
     procedure ApplyLayout;
     procedure StoreLayout;
+    procedure RestoreExplorerSections;
+    procedure HandleExplorerSectionsChanged(Sender: TObject);
     procedure HandleToolWindowMoved(Sender: TObject; AWindow: TTyCustomToolWindow;
       ASourceBar: TTyCustomToolWindowBar; AOldIndex: Integer);
     procedure HandleBottomBarChange(Sender: TObject);
@@ -413,6 +419,13 @@ type
     procedure HandleFilesOpen(Sender: TObject; const APath: string);
     procedure HandleFilesRefreshClick(Sender: TObject);
     procedure RevealSideWindow(AWindow: TTyToolWindow; AFocus: TWinControl);
+    function SideWindowFocus(AWindow: TTyCustomToolWindow): TWinControl;
+    procedure HandleLeftBarMouseUp(Sender: TObject; Button: TMouseButton;
+      Shift: TShiftState; X, Y: Integer);
+    procedure HandleLeftBarKeyDown(Sender: TObject; var Key: Word;
+      Shift: TShiftState);
+    procedure RunPendingStripClick;
+    procedure FocusActivityBar;
     procedure HandleOutlineActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
     procedure HandleProjectNodeOpen(Sender: TTyCustomTreeView;
@@ -773,6 +786,8 @@ type
     function ShelfCollapsedForTest: Boolean;
     procedure StageShelfForTest(const APageId: string; ACollapsed: Boolean);
     procedure ResetToolWindowLayout;
+    procedure RevealOutline;
+    procedure RevealFolders;
     procedure OpenTerminalForTest;
     procedure MoveActiveBottomWindowForTest(ADelta: Integer);
     procedure ToggleStartCenterForTest;
@@ -1066,6 +1081,8 @@ resourcestring
   CommandTitleToolchain = 'Change Toolchain...';
   CommandTitleOperations = 'Show Running Operations';
   CommandTitleNotifications = 'Show Notifications';
+  CommandTitleOutline = 'Outline';
+  CommandTitleActivityBar = 'Focus Activity Bar';
   RunProfileNeedsWorkspace =
     'Open a project or file before running a launch profile.';
   RunProfileNeedsProfile =
@@ -1083,7 +1100,9 @@ resourcestring
   ProjectsWindowCaption = 'Projects';
   ProjectsBuildAllHint = 'Build All';
   ProjectsCollapseAllHint = 'Collapse All';
-  FilesRefreshHint = 'Refresh Explorer';
+  ManageCommandCaption = 'Manage';
+  ManageCommandCenterCaption = 'Command Center';
+  ManageSettingsCaption = 'Settings';
   HelpWelcomeCaption = 'Welcome';
   RecoveryNotificationTitle = 'Unsaved work can be recovered';
   RecoveryNotificationDetailFormat = '%d files from an earlier session';
@@ -1588,7 +1607,26 @@ begin
   FSettings.LayoutRightCollapsed := FLayout.RightCollapsed;
   if Assigned(FToolMgr) and not Assigned(FRefactorPreviewWin) then
     FSettings.ToolWindowLayout := FToolMgr.SaveLayoutToString;
+  if Assigned(FExplorerSections) then
+    FSettings.ExplorerSections :=
+      FExplorerSections.Sections.SaveLayoutToString;
   FSettings.Save;
+end;
+
+procedure TMainForm.RestoreExplorerSections;
+begin
+  if not Assigned(FExplorerSections) then
+    Exit;
+  FDefaultSectionLayout := FExplorerSections.Sections.SaveLayoutToString;
+  if Assigned(FSettings) and (FSettings.ExplorerSections <> '') then
+    FExplorerSections.Sections.LoadLayoutFromString(
+      FSettings.ExplorerSections);
+  FExplorerSections.Sections.OnLayoutChanged := @HandleExplorerSectionsChanged;
+end;
+
+procedure TMainForm.HandleExplorerSectionsChanged(Sender: TObject);
+begin
+  StoreLayout;
 end;
 
 procedure TMainForm.HandleToolWindowMoved(Sender: TObject; AWindow: TTyCustomToolWindow;
@@ -1818,7 +1856,6 @@ end;
 procedure TMainForm.FormCreate(Sender: TObject);
 var
   ActionsHost: TTyCustomToolWindowActions;
-  FilesRefreshButton: TTySpeedButton;
   ProjectsBuildAllButton: TTySpeedButton;
   ProjectsCollapseButton: TTySpeedButton;
   EditorView: TTyEditorView;
@@ -1829,6 +1866,7 @@ var
   Placeholder: TTyPanel;
   TerminalProvider: ITyTerminalProvider;
   TerminalPty: TTyTerminalWindowsPty;
+  ManageCommand: TTyToolWindowCommand;
 begin
   BuildWorkbenchMenu;
   AssignMenuActions;
@@ -2402,7 +2440,6 @@ begin
   try
     FToolImages.Names.Add('folder');
     FToolImages.Names.Add('files');
-    FToolImages.Names.Add('list-tree');
     FToolImages.Names.Add('search');
     FToolImages.Names.Add('square-pen');
     FToolImages.Names.Add('scroll-text');
@@ -2410,6 +2447,7 @@ begin
     FToolImages.Names.Add('square-terminal');
     FToolImages.Names.Add('list-checks');
     FToolImages.Names.Add('git-branch');
+    FToolImages.Names.Add('settings');
   finally
     FToolImages.Names.EndUpdate;
   end;
@@ -2425,6 +2463,20 @@ begin
   FLeftBar.Manager := FToolMgr;
   FLeftBar.OnCollapse := @HandleLeftBarCollapseChange;
   FLeftBar.OnExpand := @HandleLeftBarCollapseChange;
+  FLeftBar.TabStop := True;
+  FLeftBar.OnMouseUp := @HandleLeftBarMouseUp;
+  FLeftBar.OnKeyDown := @HandleLeftBarKeyDown;
+  FManageMenu := TTyPopupMenu.Create(Self);
+  FManageMenu.Name := 'ManageMenu';
+  FManageMenu.Items.Add(NewMenuLeaf(ManageCommandCenterCaption,
+    @CommandCenterButtonClick));
+  FManageMenu.Items.Add(NewMenuLeaf(ManageSettingsCaption,
+    @HandleSettingsClick));
+  ManageCommand := FLeftBar.Commands.Add;
+  ManageCommand.ImageName := 'settings';
+  ManageCommand.Caption := ManageCommandCaption;
+  ManageCommand.Hint := ManageCommandCaption;
+  ManageCommand.DropDownMenu := FManageMenu;
   FRightBar := TTyToolWindowBar.Create(Self);
   FRightBar.Name := 'RightBar';
   FRightBar.Caption := '';
@@ -2458,34 +2510,15 @@ begin
   FFilesWin.Caption := FilesWindowCaption;
   FFilesWin.ImageName := 'files';
   FFilesWin.Parent := FLeftBar;
-  ActionsHost := FFilesWin.EnsureActions;
-  FilesRefreshButton := TTySpeedButton.Create(Self);
-  FilesRefreshButton.Name := 'ExplorerRefreshButton';
-  FilesRefreshButton.Caption := '';
-  FilesRefreshButton.Parent := ActionsHost;
-  FilesRefreshButton.Width := 24;
-  FilesRefreshButton.Height := 22;
-  FilesRefreshButton.StyleClass := 'ghost';
-  FilesRefreshButton.IconFont := TyLucideFont;
-  FilesRefreshButton.GlyphName := 'refresh-cw';
-  FilesRefreshButton.ShowCaption := False;
-  FilesRefreshButton.Hint := FilesRefreshHint;
-  FilesRefreshButton.ShowHint := True;
-  FilesRefreshButton.AutoSize := False;
-  FilesRefreshButton.Constraints.MinWidth := 24;
-  FilesRefreshButton.Constraints.MinHeight := 22;
-  FilesRefreshButton.OnClick := @HandleFilesRefreshClick;
-  FFilesFrame.Parent := FFilesWin;
+  FExplorerSections := TTyExplorerSectionsFrame.Create(Self);
+  FExplorerSections.Name := 'ExplorerSections';
+  FExplorerSections.Parent := FFilesWin;
+  FExplorerSections.Align := alClient;
+  FExplorerSections.ExplorerRefreshButton.OnClick := @HandleFilesRefreshClick;
+  FFilesFrame.Parent := FExplorerSections.FoldersSection;
   FFilesFrame.Align := alClient;
-  FOutlineWin := TTyToolWindow.Create(Self);
-  FOutlineWin.Name := 'OutlineWin';
-  FOutlineWin.Caption := 'Outline';
-  FOutlineWin.ImageName := 'list-tree';
-  FOutlineWin.Parent := FLeftBar;
-  Placeholder := TTyPanel.Create(Self);
-  Placeholder.Caption := '';
-  Placeholder.Parent := FOutlineWin;
-  Placeholder.Align := alClient;
+  FOutlineFrame.Parent := FExplorerSections.OutlineSection;
+  FOutlineFrame.Align := alClient;
   FProjectWin := TTyToolWindow.Create(Self);
   FProjectWin.Name := 'ProjectWin';
   FProjectWin.Caption := ProjectsWindowCaption;
@@ -2673,10 +2706,6 @@ begin
   ProjectsCollapseButton.Constraints.MinWidth := 24;
   ProjectsCollapseButton.Constraints.MinHeight := 22;
   ProjectsCollapseButton.OnClick := @HandleProjectsCollapseAll;
-  while FOutlineWin.ControlCount > 0 do
-    FOutlineWin.Controls[0].Free;
-  FOutlineFrame.Parent := FOutlineWin;
-  FOutlineFrame.Align := alClient;
   while FOutputWin.ControlCount > 0 do
     FOutputWin.Controls[0].Free;
   FOutputMemo.Parent := FOutputWin;
@@ -2711,7 +2740,12 @@ begin
   if Assigned(FToolMgr) then
     FToolMgr.CaptureDefaultLayout;
   if Assigned(FToolMgr) and Assigned(FSettings) and (FSettings.ToolWindowLayout <> '') then
+  begin
     FToolMgr.LoadLayoutFromString(FSettings.ToolWindowLayout);
+    if Pos('|leftActive=OutlineWin|', FSettings.ToolWindowLayout) > 0 then
+      FLeftBar.ActiveWindow := FFilesWin;
+  end;
+  RestoreExplorerSections;
   ApplyLayout;
   ShowRightBarToggle;
   FToolWindowsLoading := False;
@@ -2893,6 +2927,10 @@ begin
   FCenterRegistry.RegisterCommand('workbench.rename',
     CommandTitleRenameSymbol, 'Edit');
   FCenterRegistry.RegisterCommand('workbench.terminal', 'Terminal', 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.outline', CommandTitleOutline,
+    'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.activitybar',
+    CommandTitleActivityBar, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.runprofile',
     CommandTitleRunProfile, 'Build');
   FCenterRegistry.RegisterCommand('workbench.buildcontext',
@@ -2969,6 +3007,8 @@ begin
   FCenterRegistry.SetEnabled('workbench.references', True, '');
   FCenterRegistry.SetEnabled('workbench.rename', True, '');
   FCenterRegistry.SetEnabled('workbench.terminal', True, '');
+  FCenterRegistry.SetEnabled('workbench.outline', True, '');
+  FCenterRegistry.SetEnabled('workbench.activitybar', True, '');
   FCenterRegistry.SetEnabled('workbench.runprofile', True, '');
   FCenterRegistry.SetEnabled('workbench.buildcontext', True, '');
   FCenterRegistry.SetEnabled('workbench.launch', True, '');
@@ -3337,6 +3377,8 @@ end;
 procedure TMainForm.RememberOpenedFrom(var AOpenedFrom: TWinControl);
 begin
   AOpenedFrom := ActiveControl;
+  if (AOpenedFrom = FLeftBar) and FStripClickPending then
+    AOpenedFrom := nil;
   if Assigned(AOpenedFrom) then
     AOpenedFrom.FreeNotification(Self);
 end;
@@ -3348,7 +3390,8 @@ begin
   Target := AOpenedFrom;
   AOpenedFrom := nil;
   if Assigned(ActiveControl) and (ActiveControl <> Target) and
-    (ActiveControl <> CommandCenterButton) then
+    (ActiveControl <> CommandCenterButton) and
+    (ActiveControl <> FLeftBar) then
     Exit;
   if not Assigned(Target) or (Target = CommandCenterButton) or
     not ContainsControl(Target) or not Target.CanFocus then
@@ -3722,7 +3765,33 @@ procedure TMainForm.ResetToolWindowLayout;
 begin
   if Assigned(FToolMgr) then
     FToolMgr.ResetLayout;
+  if Assigned(FExplorerSections) then
+  begin
+    FExplorerSections.Sections.OnLayoutChanged := nil;
+    try
+      FExplorerSections.Sections.LoadLayoutFromString(FDefaultSectionLayout);
+    finally
+      FExplorerSections.Sections.OnLayoutChanged :=
+        @HandleExplorerSectionsChanged;
+    end;
+  end;
   StoreLayout;
+end;
+
+procedure TMainForm.RevealOutline;
+begin
+  if not Assigned(FExplorerSections) then
+    Exit;
+  FExplorerSections.OutlineSection.Collapsed := False;
+  RevealSideWindow(FFilesWin, FOutlineFrame.OutlineTree);
+end;
+
+procedure TMainForm.RevealFolders;
+begin
+  if not Assigned(FExplorerSections) then
+    Exit;
+  FExplorerSections.FoldersSection.Collapsed := False;
+  RevealSideWindow(FFilesWin, SideWindowFocus(FFilesWin));
 end;
 
 procedure TMainForm.WriteTerminalOutputForTest(const AData: RawByteString);
@@ -4072,7 +4141,8 @@ begin
     siProblems:
       SelectBottomPage(LayoutPageProblems);
     siBranch:
-      RevealSideWindow(FSourceControlWin, FSourceControlFrame.MessageMemo);
+      RevealSideWindow(FSourceControlWin,
+        SideWindowFocus(FSourceControlWin));
     siNotifications:
       ToggleNotifications;
   end;
@@ -4509,6 +4579,10 @@ begin
     HandleReferencesClick(Self)
   else if AId = 'workbench.terminal' then
     HandleTerminalClick(Self)
+  else if AId = 'workbench.outline' then
+    RevealOutline
+  else if AId = 'workbench.activitybar' then
+    FocusActivityBar
   else if AId = 'workbench.runprofile' then
     RunActiveProfile
   else if AId = 'workbench.buildcontext' then
@@ -4875,7 +4949,7 @@ begin
   if (Selected <> '') and (Pos(#10, Selected) = 0) and
     (Pos(#13, Selected) = 0) then
     FSearchFrame.QueryEdit.Text := Selected;
-  RevealSideWindow(FSearchWin, FSearchFrame.QueryEdit);
+  RevealSideWindow(FSearchWin, SideWindowFocus(FSearchWin));
   FSearchFrame.QueryEdit.SelectAll;
 end;
 
@@ -5439,13 +5513,14 @@ begin
   if (Key = VK_G) and (Shift = [ssCtrl, ssShift]) then
   begin
     Key := 0;
-    RevealSideWindow(FSourceControlWin, FSourceControlFrame.MessageMemo);
+    RevealSideWindow(FSourceControlWin,
+      SideWindowFocus(FSourceControlWin));
     Exit;
   end;
   if (Key = VK_E) and (Shift = [ssCtrl, ssShift]) then
   begin
     Key := 0;
-    RevealSideWindow(FFilesWin, FFilesFrame.FilesTree);
+    RevealFolders;
     Exit;
   end;
   if (Key = VK_P) and (Shift = [ssCtrl, ssShift]) then
@@ -5626,6 +5701,81 @@ begin
   end;
   if Assigned(AFocus) and AFocus.CanSetFocus then
     AFocus.SetFocus;
+end;
+
+function TMainForm.SideWindowFocus(
+  AWindow: TTyCustomToolWindow): TWinControl;
+begin
+  Result := nil;
+  if AWindow = FFilesWin then
+  begin
+    if not FExplorerSections.FoldersSection.Collapsed and
+      FFilesFrame.FilesTree.Visible then
+      Result := FFilesFrame.FilesTree
+    else if FExplorerSections.FoldersSection.Collapsed and
+      not FExplorerSections.OutlineSection.Collapsed then
+      Result := FOutlineFrame.OutlineTree
+    else
+      Result := FExplorerSections.FoldersSection;
+  end
+  else if AWindow = FSearchWin then
+    Result := FSearchFrame.QueryEdit
+  else if AWindow = FSourceControlWin then
+    Result := FSourceControlFrame.MessageMemo
+  else if AWindow = FProjectWin then
+    Result := FProjectsFrame.ProjectsTree;
+end;
+
+procedure TMainForm.HandleLeftBarMouseUp(Sender: TObject;
+  Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+begin
+  if Button = mbLeft then
+    FStripClickPending := True;
+end;
+
+procedure TMainForm.HandleLeftBarKeyDown(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+begin
+  FStripClickPending := False;
+end;
+
+procedure TMainForm.RunPendingStripClick;
+var
+  Target: TWinControl;
+begin
+  if not FStripClickPending then
+    Exit;
+  if PopoverShowing or Assigned(ActivePopupMenu) then
+    Exit;
+  FStripClickPending := False;
+  if not FLeftBar.Focused then
+    Exit;
+  if FLeftBar.Collapsed or not Assigned(FLeftBar.ActiveWindow) then
+    Target := FCodeEditor
+  else
+    Target := SideWindowFocus(FLeftBar.ActiveWindow);
+  if Assigned(Target) and Target.CanSetFocus then
+    Target.SetFocus;
+end;
+
+procedure TMainForm.FocusActivityBar;
+var
+  Stops: TTyToolWindowStripStops;
+  Wanted: TTyToolWindowStripStop;
+  I: Integer;
+begin
+  if not FLeftBar.CanSetFocus then
+    Exit;
+  FLeftBar.SetFocus;
+  Stops := FLeftBar.StripStops;
+  if Length(Stops) = 0 then
+    Exit;
+  Wanted := Stops[0];
+  for I := 0 to High(Stops) do
+    if (Stops[I].Kind = twskWindow) and
+      (Stops[I].Window = FLeftBar.ActiveWindow) then
+      Wanted := Stops[I];
+  FLeftBar.FocusStop(Wanted);
 end;
 
 procedure TMainForm.HandleOutlineActivate(Sender: TTyCustomTreeView;
@@ -12252,6 +12402,7 @@ var
   PreviousState: TAppOperationState;
 begin
   RunPendingQuickPick;
+  RunPendingStripClick;
   PreviousState := FController.OperationState;
   FController.Poll;
   RunPendingRename;

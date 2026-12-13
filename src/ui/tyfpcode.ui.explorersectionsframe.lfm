@@ -1,0 +1,62 @@
+object TyExplorerSectionsFrame: TTyExplorerSectionsFrame
+  Left = 0
+  Height = 480
+  Top = 0
+  Width = 280
+  ClientHeight = 480
+  ClientWidth = 280
+  TabOrder = 0
+  object Sections: TTyAccordion
+    Left = 0
+    Height = 480
+    Top = 0
+    Width = 280
+    Align = alClient
+    TabOrder = 0
+    object FoldersSection: TTyExPanel
+      Left = 0
+      Height = 286
+      Top = 0
+      Width = 280
+      ActionsVisibility = eavHoverOrFocus
+      Caption = 'Folders'
+      StyleClass = 'embedded'
+      TabOrder = 0
+      TabStop = True
+      ExpandedHeight = 300
+      object FoldersActions: TTyExPanelActions
+        Left = 248
+        Height = 26
+        Top = 0
+        Width = 32
+        TabOrder = 0
+        object ExplorerRefreshButton: TTySpeedButton
+          Left = 4
+          Height = 22
+          Top = 2
+          Width = 24
+          Caption = ''
+          Constraints.MinHeight = 22
+          Constraints.MinWidth = 24
+          GlyphName = 'refresh-cw'
+          Hint = 'Refresh Explorer'
+          ShowCaption = False
+          ShowHint = True
+          StyleClass = 'ghost'
+        end
+      end
+    end
+    object OutlineSection: TTyExPanel
+      Left = 0
+      Height = 190
+      Top = 290
+      Width = 280
+      ActionsVisibility = eavHoverOrFocus
+      Caption = 'Outline'
+      StyleClass = 'embedded'
+      TabOrder = 1
+      TabStop = True
+      ExpandedHeight = 200
+    end
+  end
+end

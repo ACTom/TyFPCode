@@ -22,6 +22,7 @@ const
   UserSettingsLayoutLeftCollapsedKey = 'layout.left-collapsed';
   UserSettingsLayoutRightCollapsedKey = 'layout.right-collapsed';
   UserSettingsLayoutToolWindowKey = 'layout.shell.v3';
+  UserSettingsLayoutExplorerSectionsKey = 'layout.explorer-sections';
   UserSettingsLayoutBottomPageDefault = 'output';
   UserSettingsThemeKey = 'appearance.theme';
 
@@ -41,6 +42,7 @@ type
     function GetLayoutLeftCollapsed: Boolean;
     function GetLayoutRightCollapsed: Boolean;
     function GetToolWindowLayout: string;
+    function GetExplorerSections: string;
     function GetTheme: string;
     function LayoutCollapsedValue(const AKey: string): Boolean;
     procedure SetLayoutBottomPage(const AValue: string);
@@ -48,6 +50,7 @@ type
     procedure SetLayoutLeftCollapsed(AValue: Boolean);
     procedure SetLayoutRightCollapsed(AValue: Boolean);
     procedure SetToolWindowLayout(const AValue: string);
+    procedure SetExplorerSections(const AValue: string);
     procedure SetTheme(const AValue: string);
     procedure StoreLayoutCollapsed(const AKey: string; AValue: Boolean);
     procedure SetDefaultToolchainId(const AValue: string);
@@ -71,6 +74,8 @@ type
       write SetLayoutRightCollapsed;
     property ToolWindowLayout: string read GetToolWindowLayout
       write SetToolWindowLayout;
+    property ExplorerSections: string read GetExplorerSections
+      write SetExplorerSections;
     property Theme: string read GetTheme write SetTheme;
     property RecentFiles: TStringList read GetRecentFiles;
     property WorkspaceDefaultToolchainId[const AWorkspaceId: string]:
@@ -315,6 +320,25 @@ begin
     Exit;
   end;
   Existing := FEntries.IndexOfName(UserSettingsLayoutToolWindowKey);
+  if Existing >= 0 then
+    FEntries.Delete(Existing);
+end;
+
+function TTyUserSettings.GetExplorerSections: string;
+begin
+  Result := FEntries.Values[UserSettingsLayoutExplorerSectionsKey];
+end;
+
+procedure TTyUserSettings.SetExplorerSections(const AValue: string);
+var
+  Existing: Integer;
+begin
+  if AValue <> '' then
+  begin
+    FEntries.Values[UserSettingsLayoutExplorerSectionsKey] := AValue;
+    Exit;
+  end;
+  Existing := FEntries.IndexOfName(UserSettingsLayoutExplorerSectionsKey);
   if Existing >= 0 then
     FEntries.Delete(Existing);
 end;
