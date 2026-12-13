@@ -72,6 +72,7 @@ type
     procedure RevealingTheOutlineExpandsItsSection;
     procedure TheOutlineSectionHeaderTakesTheKeyboard;
     procedure TheGearOpensSettingsAndTheCommandCenter;
+    procedure TheActivityBarTakesTheKeyboard;
     procedure SearchIsATreeWithOptions;
     procedure EnterInTheQuerySearches;
     procedure TheCaseButtonNarrowsTheSearch;
@@ -800,6 +801,93 @@ begin
   AssertTrue('Command Center shows the quick pick', FForm.QuickPickShowing);
   AssertTrue('listing the commands',
     FForm.QuickPickListForTest = qplCommands);
+end;
+
+procedure TMainFormStructuredTests.TheActivityBarTakesTheKeyboard;
+var
+  LeftBar: TTyToolWindowBar;
+  Folders: TTyExPanel;
+  Gear: TTyToolWindowCommand;
+  Stops: TTyToolWindowStripStops;
+  Stop: TTyToolWindowStripStop;
+  Target: TTyCustomToolWindow;
+  I: Integer;
+
+  procedure SendKey(AKey: Word);
+  begin
+    Windows.SendMessage(LeftBar.Handle, WM_KEYDOWN, AKey, 0);
+    Windows.SendMessage(LeftBar.Handle, WM_KEYUP, AKey, LPARAM($C0000000));
+    Application.ProcessMessages;
+  end;
+
+  function SameStop(const A, B: TTyToolWindowStripStop): Boolean;
+  begin
+    Result := (A.Kind = B.Kind) and (A.Window = B.Window) and
+      (A.Command = B.Command);
+  end;
+
+begin
+  LeftBar := Child('LeftBar') as TTyToolWindowBar;
+  Folders := Child('FoldersSection') as TTyExPanel;
+  AssertTrue('the activity bar is a tab stop', LeftBar.TabStop);
+  AssertTrue('it comes after the title bar in the Tab order',
+    LeftBar.TabOrder > (Child('AppTitleBar') as TWinControl).TabOrder);
+  AssertTrue('and before the editor',
+    LeftBar.TabOrder < (Child('EditorHost') as TWinControl).TabOrder);
+  AssertTrue('the activity bar holds a command item',
+    LeftBar.Commands.Count > 0);
+  Gear := LeftBar.Commands[LeftBar.Commands.Count - 1];
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  FForm.Poll;
+  Application.ProcessMessages;
+  LeftBar.ActiveWindow := Child('FilesWin') as TTyToolWindow;
+  LeftBar.Collapsed := False;
+  Application.ProcessMessages;
+  AssertFalse('the window opens with the focus off the strip',
+    LeftBar.Focused);
+  (Child('CommandCenterButton') as TWinControl).SetFocus;
+  Application.ProcessMessages;
+  LeftBar.SetFocus;
+  Application.ProcessMessages;
+  AssertTrue('the activity bar takes the focus', LeftBar.Focused);
+  AssertTrue('on the active window',
+    LeftBar.FocusedStop.Window = LeftBar.ActiveWindow);
+  SendKey(VK_TAB);
+  AssertTrue('Tab goes on into the active window',
+    Folders.Focused);
+  LeftBar.SetFocus;
+  Application.ProcessMessages;
+  Stops := LeftBar.StripStops;
+  AssertTrue('the strip has windows and the gear', Length(Stops) >= 3);
+  SendKey(VK_HOME);
+  AssertTrue('Home reaches the first stop',
+    SameStop(LeftBar.FocusedStop, Stops[0]));
+  for I := 1 to High(Stops) do
+  begin
+    SendKey(VK_DOWN);
+    AssertTrue('Down reaches stop ' + IntToStr(I),
+      SameStop(LeftBar.FocusedStop, Stops[I]));
+  end;
+  Stop := LeftBar.FocusedStop;
+  AssertTrue('the last stop is the gear',
+    (Stop.Kind = twskCommand) and (Stop.Command = Gear));
+  SendKey(VK_DOWN);
+  AssertTrue('Down stops at the gear',
+    LeftBar.FocusedStop.Command = Gear);
+  SendKey(VK_UP);
+  AssertTrue('Up moves back off the gear',
+    SameStop(LeftBar.FocusedStop, Stops[High(Stops) - 1]));
+  SendKey(VK_HOME);
+  SendKey(VK_DOWN);
+  Stop := LeftBar.FocusedStop;
+  AssertTrue('the second stop is a window', Stop.Kind = twskWindow);
+  Target := Stop.Window;
+  AssertTrue('another window than the active one',
+    Target <> LeftBar.ActiveWindow);
+  SendKey(VK_RETURN);
+  AssertTrue('Enter switches to it', LeftBar.ActiveWindow = Target);
+  AssertTrue('and the strip keeps the focus', LeftBar.Focused);
 end;
 
 procedure TMainFormStructuredTests.SearchIsATreeWithOptions;

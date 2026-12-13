@@ -2453,6 +2453,7 @@ begin
   FLeftBar.Manager := FToolMgr;
   FLeftBar.OnCollapse := @HandleLeftBarCollapseChange;
   FLeftBar.OnExpand := @HandleLeftBarCollapseChange;
+  FLeftBar.TabStop := True;
   FManageMenu := TTyPopupMenu.Create(Self);
   FManageMenu.Name := 'ManageMenu';
   FManageMenu.Items.Add(NewMenuLeaf(ManageCommandCenterCaption,
