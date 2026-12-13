@@ -82,6 +82,7 @@ type
     procedure TheActivityBarTakesTheKeyboard;
     procedure CtrlShiftEExpandsCollapsedFolders;
     procedure AClickOnAStripIconFocusesItsWindow;
+    procedure AClickOnAnyStripIconLeavesTheStrip;
     procedure AClickThatCollapsesTheSideBarReturnsToTheEditor;
     procedure EnterOnAStripIconKeepsTheFocusOnTheStrip;
     procedure EscapeFromACommandCenterOpenedByTheGearReturnsToTheEditor;
@@ -1031,6 +1032,32 @@ begin
   Application.ProcessMessages;
   AssertFalse('the strip lets the focus go', ActivityBar.Focused);
   AssertTrue('to the Search query', Search.QueryEdit.Focused);
+end;
+
+procedure TMainFormStructuredTests.AClickOnAnyStripIconLeavesTheStrip;
+var
+  Index: Integer;
+  Window: TTyCustomToolWindow;
+begin
+  ShowWithAPlainUnit;
+  AssertTrue('the strip shows several windows', ActivityBar.WindowCount > 1);
+  for Index := ActivityBar.WindowCount - 1 downto 0 do
+  begin
+    Window := ActivityBar.Windows[Index];
+    if Window = ActivityBar.ActiveWindow then
+      Continue;
+    Editor.SetFocus;
+    Application.ProcessMessages;
+    ClickBarAt(StripPoint(Window));
+    AssertTrue('the click switches to ' + Window.Name,
+      ActivityBar.ActiveWindow = Window);
+    FForm.Poll;
+    Application.ProcessMessages;
+    AssertFalse('the strip lets the focus go after a click on ' + Window.Name,
+      ActivityBar.Focused);
+    AssertFalse('and the editor does not keep it for ' + Window.Name,
+      Editor.Focused);
+  end;
 end;
 
 procedure TMainFormStructuredTests.AClickThatCollapsesTheSideBarReturnsToTheEditor;
