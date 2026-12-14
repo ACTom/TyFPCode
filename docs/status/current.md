@@ -59,8 +59,8 @@ On 2026-12-14, after the merge, the customer found two defects in the window, an
 colour (F145, worked around until TyControls delivers R27 and R28), and the Outline kept the previous
 file's symbols after a switch to a file that has none (F144). Its gate passed at `af3a29f` (0.9.403.0,
 3455 tests) on 2026-12-14, on its second run: the first ran while the remote desktop session was
-disconnected and lost seven tests that read the cursor. The branch waits for the customer's window
-check ([`tycontrols-4b.md`](../acceptance/tycontrols-4b.md), "After acceptance").
+disconnected and lost seven tests that read the cursor. The customer passed the window check that day
+and the branch merged ([`tycontrols-4b.md`](../acceptance/tycontrols-4b.md), "After acceptance").
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |

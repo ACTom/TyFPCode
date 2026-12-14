@@ -115,7 +115,8 @@ seven tests that need it failed: `AClickOnAnyStripIconLeavesTheStrip` and six of
 on `the cursor is over ...`. No other test failed, the run stopped at the suite, and the second, with the session connected,
 passed. The untracked `fpctest*.tmp` files in `tests/fixtures/lpi` now number 69 (F140).
 
-**Window check:** waits for the customer. To look at, in both themes:
+**Window check:** passed by the customer on 2026-12-14, who accepted the two changes above. **Accepted**
+2026-12-14. Looked at, in both themes:
 1. Explorer: the refresh button sits on the Folders header all the time, on the header's own colour, and
    answers the pointer at once; neither header changes colour under the pointer.
 2. With a unit that has symbols open, switch to a `.lpr` and back: the Outline and the breadcrumb follow
