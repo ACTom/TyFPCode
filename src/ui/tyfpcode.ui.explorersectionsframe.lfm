@@ -18,7 +18,6 @@ object TyExplorerSectionsFrame: TTyExplorerSectionsFrame
       Height = 286
       Top = 0
       Width = 280
-      ActionsVisibility = eavHoverOrFocus
       Caption = 'Folders'
       StyleClass = 'embedded'
       TabOrder = 0
@@ -42,7 +41,7 @@ object TyExplorerSectionsFrame: TTyExplorerSectionsFrame
           Hint = 'Refresh Explorer'
           ShowCaption = False
           ShowHint = True
-          StyleClass = 'ghost'
+          StyleClass = 'section'
         end
       end
     end
@@ -51,7 +50,6 @@ object TyExplorerSectionsFrame: TTyExplorerSectionsFrame
       Height = 190
       Top = 290
       Width = 280
-      ActionsVisibility = eavHoverOrFocus
       Caption = 'Outline'
       StyleClass = 'embedded'
       TabOrder = 1

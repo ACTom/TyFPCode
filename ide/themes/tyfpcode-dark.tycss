@@ -624,3 +624,11 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
 
 TyPanel.plain, TyScrollBox.plain { border-width: 0; border-radius: 0; padding: 0; }
 TyExPanel.embedded { border-width: 0; border-radius: 0; }
+TyExPanelHeader { color: var(--on-surface); }
+TyExPanelHeader:focus { outline: 2px var(--focus-ring); }
+TyExPanelHeader.embedded { background: var(--surface-chrome); border-color: var(--border); border-width: var(--input-border-width); }
+TySpeedButton.section { background: var(--surface-chrome); color: var(--on-surface); border-width: 0; border-radius: 0; padding: 2px; }
+TySpeedButton.section:hover { background: var(--surface-hover); }
+TySpeedButton.section:active { background: var(--surface-active); }
+TySpeedButton.section:focus { outline: 2px var(--focus-ring); }
+TySpeedButton.section:disabled { opacity: var(--disabled-opacity); }
