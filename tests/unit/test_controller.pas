@@ -685,6 +685,9 @@ type
     procedure OutlineResponseFeedsExplorerUnderTheFileUnit;
     procedure OutlineResponseWithMovedLinesReplacesWithoutDuplicating;
     procedure OutlineResponseWithNoRequestedPathFeedsNothing;
+    procedure AnEmptyOutlineAnswerClearsTheOutline;
+    procedure SwitchingDocumentsDropsTheOtherFilesOutline;
+    procedure AnOutlineAnswerToAnEarlierRequestIsIgnored;
     procedure FpdocSkeletonThroughController;
     procedure WorkerLookupReplyLandsAsViewableContent;
     procedure WorkerLookupWithoutPrefixedItemsFallsBackVisibly;
@@ -11809,6 +11812,98 @@ begin
   FController.HandleLanguageResponse(nil, lrkOutline, Response);
   Found := FController.ExplorerSearch('Wanted');
   AssertEquals('a pathless response feeds nothing', 0, Length(Found));
+end;
+
+function LastOutlineCorrelation(AFactory: TFakeProcessFactory): Int64;
+var
+  Index: Integer;
+  Reason: string;
+  Request: TTyLangRequest;
+begin
+  Result := 0;
+  if not Assigned(AFactory.LastRunner) then
+    Exit;
+  for Index := AFactory.LastRunner.Written.Count - 1 downto 0 do
+    if DecodeRequest(AFactory.LastRunner.Written[Index], Request, Reason) and
+      (Request.Kind = lrkOutline) then
+      Exit(Request.Correlation);
+end;
+
+procedure TControllerTests.AnEmptyOutlineAnswerClearsTheOutline;
+var
+  Before: QWord;
+  MemberPath: string;
+  Response: TTyLangResponse;
+begin
+  MemberPath := WriteSource('empty_target.pas',
+    'unit empty_target;'#10'interface'#10'implementation'#10'end.'#10);
+  AssertTrue('the target opens', FController.OpenFile(MemberPath));
+  Response := Default(TTyLangResponse);
+  Response.AddItem('TGone', 'Type(TObject)', MemberPath, 4, 5, 0);
+  FController.SetOutlineForTest(MemberPath, FController.Document.Version,
+    Response.Items);
+  Before := FController.OutlineRevision;
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loEmpty;
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  AssertEquals('an empty answer leaves no symbols', 0,
+    Length(FController.Outline));
+  AssertTrue('and the views hear of it',
+    FController.OutlineRevision > Before);
+end;
+
+procedure TControllerTests.SwitchingDocumentsDropsTheOtherFilesOutline;
+var
+  Before: QWord;
+  First, Second: string;
+  Response: TTyLangResponse;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  First := FController.Project.Units[0].Path;
+  AssertTrue('a project unit must open', FController.OpenFile(First));
+  FController.Poll;
+  Response := Default(TTyLangResponse);
+  Response.AddItem('TFirst', 'Type(TObject)', First, 4, 5, 0);
+  FController.SetOutlineForTest(First, FController.Document.Version,
+    Response.Items);
+  Before := FController.OutlineRevision;
+  Second := WriteSource('other_program.lpr',
+    'program other_program;'#10'begin'#10'end.'#10);
+  AssertTrue('another file opens', FController.OpenFile(Second));
+  FController.Poll;
+  AssertEquals('the other file''s symbols go before any answer comes', 0,
+    Length(FController.Outline));
+  AssertEquals('the outline belongs to the active file', Second,
+    FController.OutlineForPath);
+  AssertTrue('and the views hear of it',
+    FController.OutlineRevision > Before);
+end;
+
+procedure TControllerTests.AnOutlineAnswerToAnEarlierRequestIsIgnored;
+var
+  Asked: Int64;
+  Path: string;
+  Response: TTyLangResponse;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  Path := FController.Project.Units[0].Path;
+  AssertTrue('a project unit must open', FController.OpenFile(Path));
+  FController.Poll;
+  Asked := LastOutlineCorrelation(FProcesses);
+  AssertTrue('an outline was asked for', Asked > 0);
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.Correlation := Asked + 1000;
+  Response.AddItem('TLate', 'Type(TObject)', Path, 4, 5, 0);
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  AssertEquals('an answer to another request is not shown', 0,
+    Length(FController.Outline));
+  Response.Correlation := Asked;
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  AssertEquals('the answer to this request is', 1,
+    Length(FController.Outline));
 end;
 
 procedure TControllerTests.FpdocSkeletonThroughController;

@@ -293,6 +293,7 @@ type
     FCompletionAskedPath: string;
     FOutline: TTyLangItems;
     FOutlineForPath: string;
+    FOutlineCorrelation: Int64;
     FOutlineForVersion: QWord;
     FOutlineRevision: QWord;
     FOutputChannels: TTyOutputChannels;
@@ -554,6 +555,7 @@ type
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
+    procedure NoteOutlineResponse(const AResponse: TTyLangResponse);
     procedure NoteRenameResponse(const AResponse: TTyLangResponse);
     procedure PollTaskRuns;
     procedure PollTerminals;
@@ -1432,6 +1434,12 @@ begin
   if SameFileName(FOutlineForPath, FStore.Active.Path) and
     (FOutlineForVersion = FStore.Active.Version) then
     Exit;
+  if not SameFileName(FOutlineForPath, FStore.Active.Path) and
+    (Length(FOutline) > 0) then
+  begin
+    SetLength(FOutline, 0);
+    Inc(FOutlineRevision);
+  end;
   FOutlineForPath := FStore.Active.Path;
   FOutlineForVersion := FStore.Active.Version;
   RequestOutline;
@@ -1469,18 +1477,17 @@ begin
     NoteRenameResponse(AResponse);
     Exit;
   end;
+  if AKind = lrkOutline then
+  begin
+    NoteOutlineResponse(AResponse);
+    Exit;
+  end;
   case AResponse.Outcome of
     loOk:
       begin
         if Length(AResponse.Items) = 0 then
           Exit;
         case AKind of
-          lrkOutline:
-            begin
-              FOutline := AResponse.Items;
-              Inc(FOutlineRevision);
-              FeedExplorerFromOutline(AResponse.Items);
-            end;
           lrkCompletion:
             if FCompletionAsked and Assigned(FStore.Active) and
               (FStore.Active = FCompletionAskedDocument) and
@@ -1513,6 +1520,25 @@ begin
           else
             WriteQuietLine(tocLanguage, AResponse.Reason);
       end;
+  end;
+end;
+
+procedure TAppController.NoteOutlineResponse(
+  const AResponse: TTyLangResponse);
+begin
+  if (FOutlineCorrelation <> 0) and
+    (AResponse.Correlation <> FOutlineCorrelation) then
+    Exit;
+  case AResponse.Outcome of
+    loOk, loEmpty:
+      begin
+        FOutline := Copy(AResponse.Items, 0, Length(AResponse.Items));
+        Inc(FOutlineRevision);
+        FeedExplorerFromOutline(FOutline);
+      end;
+    loUnknown, loContextIncomplete:
+      if AResponse.Reason <> '' then
+        WriteQuietLine(tocLanguage, AResponse.Reason);
   end;
 end;
 
@@ -1618,8 +1644,9 @@ begin
   if not Assigned(FStore.Active) then
     Exit;
   SynchroniseMirrors;
-  Result := FLanguage.RequestAt(lrkOutline, FStore.Active.Path, 0, 0,
-    '', '') > 0;
+  FOutlineCorrelation := FLanguage.RequestAt(lrkOutline, FStore.Active.Path,
+    0, 0, '', '');
+  Result := FOutlineCorrelation > 0;
 end;
 
 procedure TAppController.SetOutlineForTest(const APath: string;
@@ -1627,6 +1654,7 @@ procedure TAppController.SetOutlineForTest(const APath: string;
 begin
   FOutlineForPath := APath;
   FOutlineForVersion := AVersion;
+  FOutlineCorrelation := 0;
   FOutline := Copy(AItems, 0, Length(AItems));
   Inc(FOutlineRevision);
 end;
