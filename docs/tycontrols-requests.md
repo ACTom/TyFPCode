@@ -3,11 +3,12 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R27。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R29。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
-#208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 到 R24 是同一天接入这个版本时发现的，R25 和 R26 是 2026-12-14 用上图标条的键盘操作时发现的。
+#208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 到 R24 是同一天接入这个版本时发现的，R25 和 R26 是 2026-12-14 用上图标条的键盘操作时发现的，
+R27 和 R28 是同一天客户在窗口里用 Explorer 的节标题时发现的。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -115,6 +116,63 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
     以前会把焦点带进 B，现在也停在图标条上。
 - 希望：把"进入 Tab 顺序"和"鼠标按下取得焦点"分开（比如一个 `FocusOnClick` 选项），或者鼠标切换窗口之后把焦点送进新窗口。
 - 在此之前：TyFPCode 在鼠标点过图标条之后的下一个轮询 tick 把焦点挪走：显示着窗口就进它的内容，侧栏收起了就回编辑器。
+- 状态：`requested`。
+
+## R27：鼠标进出 `TTyExPanel` 的标题带一次，整个节连同正文里的控件都重排、重画
+
+- 设计："Activity bar and side bars"，Explorer 的 Folders 和 Outline 是 `TTyAccordion` 里的两个节，节标题上的操作按钮照 VS Code
+  的样子在悬停或有焦点时才显示（`ActionsVisibility = eavHoverOrFocus`）。本项目的目标之一是检验 TyControls 的性能。
+- `57f78e35` 版里，标题带的悬停状态一变，`TTyCustomExPanel.SetHeaderHover` 就调用 `HeaderActionsChanged`
+  （`source/tyControls.ExPanel.pas` 第 1239 行）。它做两件事：
+  - 给操作区 `SetBounds`，宽度在 0 和所需宽度之间切换。这是一次真正的窗口尺寸变化，LCL 随之走一遍布局。
+  - 对整个面板 `Invalidate`。`TTyCustomPanel.Invalidate` 先丢掉面板的绘制缓存（`source/tyControls.Panel.pas` 第 358 行），
+    所以整块面板（不只是标题带）要重新渲染；正文里的子窗口也一起失效（见下面的测量）。
+  - 步骤：一个 `TTyAccordion`，里面一个 `StyleClass = 'embedded'`、`ActionsVisibility = eavHoverOrFocus` 的 `TTyExPanel`，
+    240×415；标题的操作区里放一个 `TTySpeedButton`；正文里放一个 `TTyShellTreeView`（240×389），目录下有 400 个文件。把鼠标
+    移到标题带上，再移开。
+  - 测量：Debug 构建（`-O1` 加运行时检查），96 PPI，本机。给面板的窗口发一条 `WM_MOUSEMOVE`，分别计时这条消息的处理和随后
+    一轮消息循环（绘制）。处理完 `WM_MOUSEMOVE` 时，`GetUpdateRect` 报告面板的失效区是整个 240×415，树的失效区是整个
+    240×389。
+
+    | | 处理 `WM_MOUSEMOVE` | 随后的绘制 |
+    |---|---|---|
+    | 移入，机器空闲 | 16–25 毫秒 | 29–41 毫秒 |
+    | 移出，机器空闲 | 22–72 毫秒 | 44–111 毫秒 |
+    | 移入，另有编译在跑 | 111–125 毫秒 | 185–261 毫秒 |
+    | 移出，另有编译在跑 | 65–116 毫秒 | 165–210 毫秒 |
+    | `eavAlways`，移入或移出，机器空闲 | 5–8 毫秒 | 26–55 毫秒 |
+
+    单独计时：面板 `Invalidate` 加 `Update` 20–75 毫秒，树重画 9–37 毫秒，操作区 `SetBounds` 5–46 毫秒。只调用面板的
+    `Invalidate`，树的失效区就成了整个 240×389。Release 构建没有测。
+  - 期望：悬停只改变标题带的样子，所以只重画标题带那一条（240×26），一帧（16 毫秒）以内；正文和正文里的控件不失效，
+    面板其余部分的缓存继续可用；操作区的显示和隐藏不引起整个窗体的布局。
+  - 实际：如上。客户在窗口里看到的是：刷新按钮出来得很慢，标题变色也慢。
+- 希望：标题带单独缓存、单独失效（比如 `InvalidateRect` 只给标题带的矩形）；隐藏的操作区保持原来的位置和尺寸，只切换可见，
+  或者不经过会触发布局的 `SetBounds`。
+- 在此之前：TyFPCode 把 Folders 节设成 `eavAlways`，按钮一直显示，悬停不再改变布局；并在自己的主题里去掉标题带悬停时的
+  变色，这样悬停时那次多余的重画不改变任何看得见的东西。升级到修好的版本后恢复 `eavHoverOrFocus`。
+- 状态：`requested`。
+
+## R28：`TTyExPanelActions` 里背景透明的按钮，填的是面板正文的底色，不是标题带的颜色
+
+- 设计：同 R27，节标题上的操作按钮用 `StyleClass = 'ghost'`，平时没有自己的底色，看起来应当直接坐在标题带上。
+- `57f78e35` 版的主题说明里写着：`TyExPanelActions` 没有自己的背景时"接着画标题带"（`themes/light.tycss` 第 566–570 行），
+  `TTyCustomExPanelActions.RenderTo` 也确实替面板画了这一段标题带（`source/tyControls.ExPanel.pas` 第 726 行）。但它里面的
+  子控件取父背景时走的是 `TyResolveParentBgFill`（`source/tyControls.Base.pas` 第 1980 行）：操作区没有背景，于是继续往上找到
+  面板，拿到的是 `TyExPanel` 的 `background`（`--surface`），不是 `TyExPanelHeader` 当前状态的背景。
+  - 步骤：R27 的那个面板，操作区里的 `TTySpeedButton` 用 `StyleClass = 'ghost'`；主题是 TyFPCode 的深色主题
+    （`--surface: #1F1F1F`，`--surface-chrome: #181818`，`--surface-hover` 算出来是 `#313131`）。把鼠标移到标题带上，
+    用 `PaintTo` 把面板画到位图里取色。
+  - 期望：按钮平时的底色和它所在的标题带一样（悬停时 `#313131`，不悬停时 `#181818`）。
+  - 实际：标题带和操作区的空隙是 `#313131`，按钮的边角和内部是 `#1F1F1F`，标题带上多出一个深色方块；鼠标移到按钮上，
+    按钮自己的 `:hover` 背景（`--surface-hover`）才盖住它。靠焦点显示、鼠标不在标题上时，标题带是 `#181818`，按钮仍是
+    `#1F1F1F`，又成了浅色方块。
+  - 另外：按钮按主题的内边距算出来高 29 像素，比 26 像素的标题带高，被裁掉上下两头，也盖住了标题带顶上的那条线。这是文档
+    写明的行为（"按标题带的高度裁切"），记在这里只为说明取色点。
+- 希望：操作区没有自己的背景时，对它的子控件报告标题带当前状态的填充（比如操作区实现 `ITyBackgroundHost`，或者
+  `TyStyledBackdropFill` 认得它）。
+- 在此之前：TyFPCode 的主题给这个按钮一个专用的样式类 `section`，底色明确写成标题带的颜色（`--surface-chrome`）、直角、
+  内边距 2 像素；再加上 R27 那条变通里去掉的标题带悬停变色，按钮和标题带在任何状态下颜色一致。
 - 状态：`requested`。
 
 ## 不请求的内容（留在 TyFPCode，列在这里以免重复提出）

@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.402.0`
-Test count: 3451
+Version: declared in the project files, currently `0.9.403.0`
+Test count: 3455
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -53,6 +53,14 @@ bar's gear. Part A is accepted ([`tycontrols-4a.md`](../acceptance/tycontrols-4a
 ([`tycontrols-4b.md`](../acceptance/tycontrols-4b.md)): Explorer holds Folders and Outline as sections of a
 `TTyAccordion` and the Outline tool window is gone; the activity bar has a Manage gear at its foot and
 takes the keyboard. Both parts have merged, so Stage 2 resumes from its plan.
+
+On 2026-12-14, after the merge, the customer found two defects in the window, and both are fixed on
+`fix/0.9-explorer-section-header`: the Folders refresh action came up slowly and on a block of the wrong
+colour (F145, worked around until TyControls delivers R27 and R28), and the Outline kept the previous
+file's symbols after a switch to a file that has none (F144). Its gate passed at `af3a29f` (0.9.403.0,
+3455 tests) on 2026-12-14, on its second run: the first ran while the remote desktop session was
+disconnected and lost seven tests that read the cursor. The customer passed the window check that day
+and the branch merged ([`tycontrols-4b.md`](../acceptance/tycontrols-4b.md), "After acceptance").
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -107,6 +115,8 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F140 | The language worker runs FPC's probes in the project's own folder. Stopped mid-probe, as when the window closes, it leaves an empty `fpctestN.tmp` there, and on a loaded machine the folder stays busy for more than ten seconds after the window has gone. The Outline window tests littered `tests/fixtures/lpi` this way and once failed teardown; they now use a folder no teardown removes. Phase 4 part A's new tests open copies in `%TEMP%` too, yet a whole-suite run still leaves an `fpctestN.tmp` in `tests/fixtures/lpi`, which no suite run alone does; `TMainFormStartCenterTests` still opens `build_modes.lpi` there, as on `main`. Phase 4 part B's gate failed three times before it passed, each time on a teardown that could not remove a folder within two seconds, and once a `ppcx64 -iTO` probe stayed blocked for more than fifteen minutes after its parent had gone. **Open**: the probes belong in a scratch directory of the worker's own. | Workbench shell phase 3 |
 | F141 | Both editor-tabs suites create a folder in `%TEMP%` for every test and never remove it: `TMainFormEditorTabsTests` (`tyfpcode-edtabs-*`) and `TEditorTabsTests` (`tyfpcode-tabs-*`). By 2026-11-11 they had left 5773 folders holding 8074 files, 7.9 MB. Inherited from phase 2. **Open**: their TearDowns should remove the tree, restoring the settings file first, as the other suites do. | Workbench shell phase 4 |
 | F142 | `TToolchainTests.TimedOutProbeReturnsTypedFailureAndStops` allows 100 ms beyond the 5000 ms probe timeout for starting, stopping and cleaning up the slow fake compiler. On 2026-11-11 it passed at 4.83 s in two gate runs of `168e0a9`, failed at 5125 ms in the third, and failed in every run alone at 5.12 to 5.44 s. The runs alone were a fixture defect: the timer started before the first `FakeCompilerPath` call, which copies the 151 MB test program four times. **Fixed** for them: the copy happens before the timer starts, and the test passes alone three times out of three. The whole-suite overrun is not explained: the suite had already made the copies, terminating the fake takes 12 to 33 ms, 15.7 GB of memory was free and the 31 left-over `ppcx64.exe` processes hold 6 MB, so it does not reproduce. The assertion now carries the probe's error reason, which says whether the owned process outlived the 200 ms cleanup reserve. The same day two teardown flakes of F140 struck the first two runs: `AFailedPreHookIsShownInTheFlow` and `TheCaseButtonNarrowsTheSearch`, each passing alone three times. On 2026-12-14 two other probe tests overran in gate runs of `b8e8347` while other sessions were compiling TyControls worktrees on the machine: `QuotedPathEntryIsDiscoveredWhenEnvironmentIsUnset` at 6.2 s and `EmptyPathEntrySearchesCurrentDirectory` at 4.99 s, each 1.5 s alone; the third run, on a quiet machine, passed. So the overruns follow machine load, and every probe test shares the 5 s budget. **Open**: read the reason when it next fails, before widening the margin; run the gate on a quiet machine. | R20 icon ink |
+| F144 | The Outline kept the previous file's symbols after a switch to a file with none, such as a `.lpr` holding only `begin` and `end`. The language worker answers an empty outline with `loEmpty`, and `TAppController.HandleLanguageResponse` had no branch for it; nor did a switch of Documents drop the old items, so the breadcrumb read them too. A late answer for the previous file could also land under the new one. **Fixed**: `NoteOutlineResponse` takes `loEmpty`, a switch empties the outline before the request goes out, and an answer counts only for the request last sent; `AnEmptyOutlineAnswerClearsTheOutline`, `SwitchingDocumentsDropsTheOtherFilesOutline` and `AnOutlineAnswerToAnEarlierRequestIsIgnored`, each red under its own mutation. | Found by the customer in the window, 2026-12-14 |
+| F145 | The Folders section's refresh action came up slowly and on a dark block. Both causes are in TyControls. A change of the header's hover re-lays out the action area and repaints the whole section with the tree in its body: 45 to 180 ms per change on an idle machine and 230 to 390 ms under load, Debug, 400 files (R27). A `ghost` button in the action area fills with the panel's body colour, `#1F1F1F`, on a band that is `#313131` under the pointer (R28). **Worked around**: the action always shows, its `section` style names the band's colour, and the section headers no longer tint under the pointer; `TheRefreshActionSitsOnTheHeaderBand`, red under six mutations. **Open** until the pin holds R27 and R28. | Found by the customer in the window, 2026-12-14 |
 | F143 | While a Code tab is dragged, the poll's `RefreshDocumentStrip` finds the strip's live order differing from the editor tabs and reassigns `Tabs`, so the strip snaps back to its old order on every 50 ms tick until the drop. Found by reading, in the review of the TyControls 4.0 plan's task A7; nothing drags a tab in the suite. The per-tab state the strip now asks for is kept in the editor tabs' order, so whatever stops the snap-back must key that state to the tab, not to its index. **Open**: confirm in the window check, then fix. | TyControls 4.0, A7 review |
 
 ## Rulings in force
@@ -159,8 +169,8 @@ rulings follow them.
 TyControls is pinned at `57f78e35` since 2026-11-12, moved from `34903c0b` by
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md). That commit
 delivers every request TyFPCode had filed except R7 (rich text, `accepted`). R21 to R24 were found while
-moving to it, and R25 and R26 while building part B; [`tycontrols-requests.md`](../tycontrols-requests.md)
-lists those seven, in Chinese at the
+moving to it, R25 and R26 while building part B, and R27 and R28 by the customer in the window on
+2026-12-14; [`tycontrols-requests.md`](../tycontrols-requests.md) lists those nine, in Chinese at the
 customer's request, and keeps only what TyControls has not delivered. TyControls tracked the requests as
 its issues #208 to #219 and verified them without a window. Three were met in another form:
 - R18 (a control on a plain `TFrame` filled its corners with `clBtnFace`): themed containers now hand
@@ -189,11 +199,17 @@ The shell still carries these workarounds:
 - R26: after a mouse click on the activity bar's strip, the next poll tick moves the focus into the window
   now shown, or to the editor when the click collapsed the side bar, because the strip's `TabStop` also
   makes it take the focus on a press.
+- R27: the Folders section's actions always show (`eavAlways`), so a hover no longer resizes the action
+  area, and neither product theme tints a section header under the pointer, so the repaint that a hover
+  still causes changes nothing on screen. Restore `eavHoverOrFocus` and the hover rule with the fix.
+- R28: the refresh action's style class is `section`, written in both product themes: the header band's
+  colour by name, square corners and 2 px of padding, so the button fits inside the 26 px band and never
+  shows the panel's body colour. It goes back to `ghost` with the fix.
 
 Both product themes write their own `TyExPanel` rule, which hides the library's `embedded` look, so each
-repeats the library's `TyExPanel.embedded` rule and the light theme also the `TyExPanelHeader` focus,
-embedded and hover rules, copied from the themes at `57f78e35`. A later pin that changes those rules has to
-be copied again.
+repeats the library's `TyExPanel.embedded` rule and the `TyExPanelHeader` focus and embedded rules, copied
+from the themes at `57f78e35`; the library's hover rule is left out on purpose (R27). A later pin that
+changes those rules has to be copied again.
 
 Moving the pin turned two tests red, both in the quick pick, and both are recorded here because neither is
 in the requests list as delivered:
@@ -242,6 +258,15 @@ The plan makes six rulings, and its execution four more:
   handler to remove.
 - Ruling: the Command Center gains `Focus Activity Bar` — the editor takes Tab, so no keyboard route led
   from the editor to the strip — cost if wrong: one command to remove.
+
+Two more were made on 2026-12-14, fixing what the customer found in the window:
+- Ruling: the Folders refresh action always shows and a section header does not tint under the pointer —
+  the part B plan showed the action on hover or focus, but a hover re-lays out and repaints the whole
+  section (R27) and a `ghost` button there takes the panel's colour (R28); VS Code's pane headers do not
+  tint either — cost if wrong: one property and one theme rule to restore once the pin holds both fixes.
+- Ruling: a switch of Documents empties the Outline at once, and an outline answer counts only for the
+  request last sent — symbols of another file are wrong under the new tab, and so in the breadcrumb — cost
+  if wrong: the Outline is empty for the moment between a tab switch and the worker's answer.
 
 R1 (docking presentation) and R2 (terminal view) were already in the old pin: `TTyToolWindowBar`,
 `TTyToolWindowManager` and `TTyTerminalView`.

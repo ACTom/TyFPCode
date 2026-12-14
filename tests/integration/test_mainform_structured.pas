@@ -74,6 +74,7 @@ type
     procedure CtrlShiftEShowsExplorer;
     procedure ExplorerWithoutAFolderShowsNoDrives;
     procedure ExplorerHasARefreshAction;
+    procedure TheRefreshActionSitsOnTheHeaderBand;
     procedure ExplorerHoldsFoldersAndOutlineAsSections;
     procedure RevealingTheOutlineExpandsItsSection;
     procedure TheOutlineSectionHeaderTakesTheKeyboard;
@@ -120,7 +121,7 @@ type
 implementation
 
 uses
-  Types, Forms, Windows, tyControls.Menu, tyfpcode.app.quickpick;
+  Types, Forms, Windows, Graphics, tyControls.Menu, tyfpcode.app.quickpick;
 
 const
   StructuredTreeRemovalDeadlineMs = QWord(30000);
@@ -763,6 +764,68 @@ begin
     Pos('c.pas|', RootChildren) > 0);
 end;
 
+procedure TMainFormStructuredTests.TheRefreshActionSitsOnTheHeaderBand;
+var
+  Folders: TTyExPanel;
+  Actions: TWinControl;
+  Button: TTySpeedButton;
+  Band, Edge, Corner, Line, LineOverButton: TColor;
+  RestBand: TColor;
+  Spot: TPoint;
+
+  procedure Sample;
+  var
+    Bitmap: Graphics.TBitmap;
+    ButtonLeft, ButtonTop: Integer;
+  begin
+    Bitmap := Graphics.TBitmap.Create;
+    try
+      Bitmap.SetSize(Folders.Width, Actions.Top + Actions.Height);
+      Folders.PaintTo(Bitmap.Canvas, 0, 0);
+      ButtonLeft := Actions.Left + Button.Left;
+      ButtonTop := Actions.Top + Button.Top;
+      Band := Bitmap.Canvas.Pixels[Spot.X, Spot.Y];
+      Edge := Bitmap.Canvas.Pixels[ButtonLeft + 1,
+        ButtonTop + Button.Height div 2];
+      Corner := Bitmap.Canvas.Pixels[ButtonLeft, ButtonTop];
+      Line := Bitmap.Canvas.Pixels[Spot.X, 0];
+      LineOverButton := Bitmap.Canvas.Pixels[
+        ButtonLeft + Button.Width div 2, 0];
+    finally
+      Bitmap.Free;
+    end;
+  end;
+
+begin
+  ShowWithAPlainUnit;
+  Folders := Child('FoldersSection') as TTyExPanel;
+  Actions := Folders.HeaderActions;
+  Button := Child('ExplorerRefreshButton') as TTySpeedButton;
+  AssertTrue('the action area shows without a hover', Actions.Width > 0);
+  AssertTrue('the button starts below the band''s top line', Button.Top >= 1);
+  AssertTrue('and ends inside the band',
+    Button.Top + Button.Height <= Actions.Height);
+  Spot := Types.Point(Actions.Left - 8, Actions.Height div 2);
+  Sample;
+  RestBand := Band;
+  AssertEquals('at rest the button''s edge has the band''s colour',
+    IntToHex(Band, 6), IntToHex(Edge, 6));
+  AssertEquals('at rest the button''s corner has the band''s colour',
+    IntToHex(Band, 6), IntToHex(Corner, 6));
+  AssertEquals('the band''s top line runs on over the button',
+    IntToHex(Line, 6), IntToHex(LineOverButton, 6));
+  Windows.SendMessage(Folders.Handle, WM_MOUSEMOVE, 0,
+    MakeLParam(Word(Spot.X), Word(Spot.Y)));
+  AssertTrue('the header takes the pointer as a hover', Folders.HeaderHot);
+  Sample;
+  AssertEquals('a hover leaves the band''s colour alone',
+    IntToHex(RestBand, 6), IntToHex(Band, 6));
+  AssertEquals('under a hover the button''s edge has the band''s colour',
+    IntToHex(Band, 6), IntToHex(Edge, 6));
+  AssertEquals('under a hover the button''s corner has the band''s colour',
+    IntToHex(Band, 6), IntToHex(Corner, 6));
+end;
+
 procedure TMainFormStructuredTests.ExplorerHoldsFoldersAndOutlineAsSections;
 var
   Sections: TTyAccordion;
@@ -784,8 +847,8 @@ begin
     Outline.StyleClass);
   AssertTrue('the Folders header is a tab stop', Folders.TabStop);
   AssertTrue('the Outline header is a tab stop', Outline.TabStop);
-  AssertTrue('the Folders actions show on hover or focus',
-    Folders.ActionsVisibility = eavHoverOrFocus);
+  AssertTrue('the Folders actions always show, so a hover moves nothing',
+    Folders.ActionsVisibility = eavAlways);
   AssertFalse('Folders starts expanded', Folders.Collapsed);
   AssertFalse('Outline starts expanded', Outline.Collapsed);
   AssertTrue('the files frame is the Folders body',
