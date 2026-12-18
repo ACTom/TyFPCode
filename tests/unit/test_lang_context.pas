@@ -31,6 +31,10 @@ type
     procedure ContextWithoutACompilerIsIncomplete;
     procedure ContextWithoutAProjectIsIncomplete;
     procedure ContextWhoseRootIsGoneIsIncomplete;
+    procedure ALoneFileIsAnalysedFromItsOwnFolder;
+    procedure LoneFilesInOneFolderShareAContext;
+    procedure ALoneFilesScopeIsThePascalUnitsBesideIt;
+    procedure PascalSourcesAreKnownByTheirExtension;
   end;
 
 implementation
@@ -309,6 +313,87 @@ begin
   finally
     Project.Free;
   end;
+end;
+
+procedure TLangContextTests.ALoneFileIsAnalysedFromItsOwnFolder;
+var
+  Context: TTyAnalysisContext;
+  FailedPath, Folder, Reason: string;
+begin
+  Folder := ExcludeTrailingPathDelimiter(ExpandFileName(
+    CreateTestDirectory('tyfpcode-lone-')));
+  try
+    Context := TTyAnalysisContextBuilder.FromLoneFile(
+      Folder + PathDelim + 'solo.pas', SampleToolchain,
+      Default(TTyBuildContext), '', '');
+    AssertEquals('no project is named', '', Context.ProjectPath);
+    AssertEquals('the root is the file''s own folder', Folder,
+      Context.ProjectRoot);
+    AssertEquals('units are found there', Folder, Context.UnitPaths);
+    AssertEquals('and include files', Folder, Context.IncludePaths);
+    AssertEquals('it is the one source directory', Folder,
+      Context.SourceDirectories);
+    AssertEquals('the bound compiler analyses it', 'C:\fake\fpc.exe',
+      Context.CompilerPath);
+    AssertTrue('such a context is complete: ' + Reason,
+      Context.IsComplete(Reason));
+  finally
+    RemoveTestTree(Folder, GetTickCount64 + TestTreeRemovalDeadlineMs,
+      FailedPath);
+  end;
+end;
+
+procedure TLangContextTests.LoneFilesInOneFolderShareAContext;
+var
+  First, Other, Second: TTyAnalysisContext;
+begin
+  First := TTyAnalysisContextBuilder.FromLoneFile('C:\work\a\one.pas',
+    SampleToolchain, Default(TTyBuildContext), '', '');
+  Second := TTyAnalysisContextBuilder.FromLoneFile('C:\work\a\two.pas',
+    SampleToolchain, Default(TTyBuildContext), '', '');
+  Other := TTyAnalysisContextBuilder.FromLoneFile('C:\work\b\one.pas',
+    SampleToolchain, Default(TTyBuildContext), '', '');
+  AssertEquals('two files in one folder share a context, so a switch ' +
+    'between them keeps the worker', First.Identity, Second.Identity);
+  AssertTrue('a file in another folder has a context of its own',
+    First.Identity <> Other.Identity);
+end;
+
+procedure TLangContextTests.ALoneFilesScopeIsThePascalUnitsBesideIt;
+var
+  FailedPath, Folder: string;
+begin
+  Folder := IncludeTrailingPathDelimiter(ExpandFileName(
+    CreateTestDirectory('tyfpcode-lonescope-')));
+  try
+    WriteTestFile(Folder + 'gamma.lpr', 'program gamma;');
+    WriteTestFile(Folder + 'alpha.pas', 'unit alpha;');
+    WriteTestFile(Folder + 'beta.pp', 'unit beta;');
+    WriteTestFile(Folder + 'notes.txt', 'notes');
+    WriteTestFile(Folder + 'shared.inc', '{ shared }');
+    ForceDirectories(Folder + 'nested');
+    WriteTestFile(Folder + 'nested' + PathDelim + 'delta.pas', 'unit delta;');
+    AssertEquals('the units beside it, in name order, and nothing else',
+      Folder + 'alpha.pas' + AnalysisContextPathSeparator + Folder +
+      'beta.pp' + AnalysisContextPathSeparator + Folder + 'gamma.lpr',
+      TTyAnalysisContextBuilder.LoneFileScope(Folder + 'alpha.pas'));
+  finally
+    RemoveTestTree(Folder, GetTickCount64 + TestTreeRemovalDeadlineMs,
+      FailedPath);
+  end;
+end;
+
+procedure TLangContextTests.PascalSourcesAreKnownByTheirExtension;
+begin
+  AssertTrue('a unit', IsPascalSourcePath('C:\work\Main.PAS'));
+  AssertTrue('a .pp unit', IsPascalSourcePath('main.pp'));
+  AssertTrue('a .p unit', IsPascalSourcePath('main.p'));
+  AssertTrue('a program', IsPascalSourcePath('main.lpr'));
+  AssertTrue('a Delphi program', IsPascalSourcePath('main.dpr'));
+  AssertTrue('an include file', IsPascalSourcePath('main.inc'));
+  AssertFalse('a form', IsPascalSourcePath('main.lfm'));
+  AssertFalse('a project', IsPascalSourcePath('main.lpi'));
+  AssertFalse('a text file', IsPascalSourcePath('notes.txt'));
 end;
 
 initialization

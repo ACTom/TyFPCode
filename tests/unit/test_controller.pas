@@ -270,6 +270,8 @@ type
     function DriveRenameAnswer(const ATargetFile: string): Boolean;
     function LastRequestCorrelation: Int64;
     function ReadSource(const AName: string): string;
+    function LastRunnerBesideTheWorker: TFakeProcessRunner;
+    function ProcessesBesideTheWorker: Integer;
     function SourcePath(const AName: string): string;
     function WriteSource(const AName: string;
       const ABytes: RawByteString): string;
@@ -318,10 +320,15 @@ type
     procedure BuildWithAProjectRefusesWithoutLazBuild;
     procedure LanguageIsUnavailableWithoutAProject;
     procedure OpeningAProjectStartsTheLanguageWorker;
-    procedure NoLanguageRequestIsIssuedWithoutAProject;
+    procedure NoLanguageRequestIsIssuedForAFileThatIsNotPascal;
+    procedure ALonePascalFileIsAnalysedFromItsOwnFolder;
+    procedure GoToDefinitionInALoneFileAsksTheWorker;
+    procedure ReferencesInALoneFileSearchTheUnitsBesideIt;
+    procedure ALoneFileInAnotherFolderMovesTheAnalysisThere;
+    procedure ATabThatIsNotPascalKeepsTheWorkerRunning;
     procedure OpeningADocumentMirrorsItToTheWorker;
     procedure EditingADocumentSendsAVersionedChange;
-    procedure ClosingAProjectStopsAnalysing;
+    procedure ClosingAProjectLeavesItsMainUnitAnalysedAlone;
     procedure AWorkerThatCannotStartLeavesAnalysisUnavailable;
     procedure RunIsOfferedForABuiltProjectWithMainUnitOpen;
     procedure RunIsRefusedWhileAProjectUnitIsModified;
@@ -1300,6 +1307,28 @@ begin
     ChangeFileExt(AName, '.exe');
 end;
 
+function TControllerTests.LastRunnerBesideTheWorker: TFakeProcessRunner;
+var
+  Index: Integer;
+begin
+  for Index := FProcesses.CreatedCount - 1 downto 0 do
+    if not SameFileName(FProcesses.RunnerAt(Index).Spec.Executable,
+      FakeWorkerPathForTests) then
+      Exit(FProcesses.RunnerAt(Index));
+  Result := nil;
+end;
+
+function TControllerTests.ProcessesBesideTheWorker: Integer;
+var
+  Index: Integer;
+begin
+  Result := 0;
+  for Index := 0 to FProcesses.CreatedCount - 1 do
+    if not SameFileName(FProcesses.RunnerAt(Index).Spec.Executable,
+      FakeWorkerPathForTests) then
+      Inc(Result);
+end;
+
 function TControllerTests.SourcePath(const AName: string): string;
 begin
   Result := IncludeTrailingPathDelimiter(FTempDir) + AName;
@@ -1636,7 +1665,7 @@ begin
   FProcesses.FailEveryStart('');
   AssertTrue('a later build still starts', FController.Build);
   AssertEquals('the abandoned runner was released, not reused', 2,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
 end;
 
 procedure TControllerTests.RefusalsWithoutADocumentNameTheirReason;
@@ -2202,17 +2231,135 @@ begin
   AssertEquals('and there is nothing to explain', '', Reason);
 end;
 
-procedure TControllerTests.NoLanguageRequestIsIssuedWithoutAProject;
+function LanguageArgument(AFactory: TFakeProcessFactory;
+  const AName: string; out AValue: string): Boolean;
+var
+  Index: Integer;
+  Prefix: string;
+begin
+  AValue := '';
+  Result := False;
+  if not Assigned(AFactory.LastRunner) then
+    Exit;
+  Prefix := '--' + AName + '=';
+  for Index := 0 to High(AFactory.LastRunner.Spec.Arguments) do
+    if Pos(Prefix, AFactory.LastRunner.Spec.Arguments[Index]) = 1 then
+    begin
+      AValue := Copy(AFactory.LastRunner.Spec.Arguments[Index],
+        Length(Prefix) + 1, MaxInt);
+      Exit(True);
+    end;
+end;
+
+procedure TControllerTests.NoLanguageRequestIsIssuedForAFileThatIsNotPascal;
+var
+  Path: string;
+begin
+  Path := WriteSource('notes.txt', 'notes'#13#10);
+  AssertTrue('notes.txt must open', FController.OpenFile(Path));
+  FController.Poll;
+  FDialogs.Messages.Clear;
+  AssertFalse('go to definition is refused in a text file without a project',
+    FController.GoToDefinition(1, 1));
+  AssertTrue('and it says why',
+    Pos(AppMessageLanguageNeedsProject, FDialogs.Messages.Text) > 0);
+  AssertEquals('no worker was started for it', 0,
+    LanguageWrites(FProcesses, 'open'));
+end;
+
+procedure TControllerTests.ALonePascalFileIsAnalysedFromItsOwnFolder;
+var
+  Path, Project, Reason, Root: string;
+begin
+  Path := WriteSource('solo.pas', 'unit solo;'#13#10'end.'#13#10);
+  AssertTrue('solo.pas must open', FController.OpenFile(Path));
+  FController.Poll;
+  AssertTrue('a lone Pascal file is analysed: ' + Reason,
+    FController.LanguageAvailable(Reason));
+  AssertTrue('the worker was started',
+    LanguageArgument(FProcesses, 'root', Root));
+  AssertEquals('in the file''s own folder',
+    ExtractFileDir(ExpandFileName(Path)), Root);
+  LanguageArgument(FProcesses, 'project', Project);
+  AssertEquals('with no project named', '', Project);
+  AssertTrue('and the file reaches it as a mirror',
+    LanguageWrites(FProcesses, 'open') > 0);
+end;
+
+procedure TControllerTests.GoToDefinitionInALoneFileAsksTheWorker;
 var
   Path: string;
 begin
   Path := WriteSource('solo.pas', 'unit solo;'#13#10'end.'#13#10);
   AssertTrue('solo.pas must open', FController.OpenFile(Path));
+  FController.Poll;
   FDialogs.Messages.Clear;
-  AssertFalse('go to definition is refused without a project',
-    FController.GoToDefinition(1, 1));
-  AssertTrue('and it says why',
-    Pos(AppMessageLanguageNeedsProject, FDialogs.Messages.Text) > 0);
+  AssertTrue('go to definition is sent', FController.GoToDefinition(1, 6));
+  AssertEquals('one definition request reached the worker', 1,
+    LanguageWrites(FProcesses, 'definition'));
+  AssertEquals('and nothing was refused', '', Trim(FDialogs.Messages.Text));
+end;
+
+procedure TControllerTests.ReferencesInALoneFileSearchTheUnitsBesideIt;
+var
+  Index: Integer;
+  Path, Request: string;
+begin
+  Path := WriteSource('solo.pas', 'unit solo;'#13#10'end.'#13#10);
+  WriteSource('other.pas', 'unit other;'#13#10'end.'#13#10);
+  WriteSource('notes.txt', 'notes'#13#10);
+  AssertTrue('solo.pas must open', FController.OpenFile(Path));
+  FController.Poll;
+  AssertTrue('find references is sent',
+    FController.RequestReferences(1, 6));
+  Request := '';
+  for Index := 0 to FProcesses.LastRunner.Written.Count - 1 do
+    if Pos('"kind" : "references"',
+      FProcesses.LastRunner.Written[Index]) > 0 then
+      Request := FProcesses.LastRunner.Written[Index];
+  AssertTrue('the request searches the unit beside it: ' + Request,
+    Pos('other.pas', Request) > 0);
+  AssertTrue('and the file itself', Pos('solo.pas', Request) > 0);
+  AssertEquals('but not a text file', 0, Pos('notes.txt', Request));
+end;
+
+procedure TControllerTests.ALoneFileInAnotherFolderMovesTheAnalysisThere;
+var
+  FirstPath, Root, SecondPath: string;
+begin
+  FirstPath := WriteSource('solo.pas', 'unit solo;'#13#10'end.'#13#10);
+  ForceDirectories(SourcePath('elsewhere'));
+  SecondPath := WriteSource('elsewhere' + PathDelim + 'far.pas',
+    'unit far;'#13#10'end.'#13#10);
+  AssertTrue('the first file opens', FController.OpenFile(FirstPath));
+  FController.Poll;
+  AssertTrue('the second file opens', FController.OpenFile(SecondPath));
+  FController.Poll;
+  AssertTrue('a worker is running', LanguageArgument(FProcesses, 'root', Root));
+  AssertEquals('and it analyses the second file''s folder',
+    ExtractFileDir(ExpandFileName(SecondPath)), Root);
+end;
+
+procedure TControllerTests.ATabThatIsNotPascalKeepsTheWorkerRunning;
+var
+  Created: Integer;
+  NotesPath, Path, Reason: string;
+begin
+  Path := WriteSource('solo.pas', 'unit solo;'#13#10'end.'#13#10);
+  NotesPath := WriteSource('notes.txt', 'notes'#13#10);
+  AssertTrue('solo.pas must open', FController.OpenFile(Path));
+  FController.Poll;
+  AssertTrue('it is analysed', FController.LanguageAvailable(Reason));
+  Created := FProcesses.CreatedCount;
+  AssertTrue('notes.txt opens', FController.OpenFile(NotesPath));
+  FController.Poll;
+  AssertTrue('switching back to the unit', FController.ActivateDocument(0));
+  FController.Poll;
+  AssertTrue('it is still analysed', FController.LanguageAvailable(Reason));
+  AssertEquals('by the same worker, not a restarted one', Created,
+    FProcesses.CreatedCount);
+  AssertTrue('which was never asked to stop',
+    FProcesses.LastRunner.StopRequests = 0);
 end;
 
 procedure TControllerTests.OpeningADocumentMirrorsItToTheWorker;
@@ -2244,17 +2391,30 @@ begin
     LanguageWrites(FProcesses, 'change') > Before);
 end;
 
-procedure TControllerTests.ClosingAProjectStopsAnalysing;
+procedure TControllerTests.ClosingAProjectLeavesItsMainUnitAnalysedAlone;
 var
-  Reason: string;
+  Created: Integer;
+  Project, Reason: string;
 begin
   AssertTrue('the corpus project must open',
     FController.OpenProject(CopyCorpusProject));
+  FController.Poll;
   AssertTrue('analysis is available', FController.LanguageAvailable(Reason));
+  AssertTrue('the worker names the project',
+    LanguageArgument(FProcesses, 'project', Project) and (Project <> ''));
+  Created := FProcesses.CreatedCount;
   FController.CloseProject;
-  AssertFalse('closing the project ends analysis',
+  AssertEquals('the outline is cleared', 0, Length(FController.Outline));
+  FController.Poll;
+  AssertTrue('the main unit left open is still analysed: ' + Reason,
     FController.LanguageAvailable(Reason));
-  AssertEquals('the outline is cleared too', 0, Length(FController.Outline));
+  AssertEquals('a new worker is started for it', Created + 1,
+    FProcesses.CreatedCount);
+  AssertEquals('and asked for its outline', 1,
+    LanguageWrites(FProcesses, 'outline'));
+  LanguageArgument(FProcesses, 'project', Project);
+  AssertEquals('by a worker for a lone file, with no project named', '',
+    Project);
 end;
 
 procedure TControllerTests.AWorkerThatCannotStartLeavesAnalysisUnavailable;
@@ -3296,7 +3456,7 @@ begin
   FDialogs.Messages.Clear;
   AssertFalse('a failed build refuses to run', FController.Run);
   AssertEquals('no process is created for a refused run', 1,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   AssertEquals('the refusal names the missing build',
     AppMessageRunNeedsBuild, FDialogs.Messages[0]);
 
@@ -3314,7 +3474,7 @@ begin
 
   AssertFalse('a vanished artifact is not run', FController.Run);
 
-  AssertEquals('no process is created', 1, FProcesses.CreatedCount);
+  AssertEquals('no process is created', 1, ProcessesBesideTheWorker);
   AssertEquals('the state machine stays idle', Ord(aosIdle),
     Ord(FController.OperationState));
   AssertEquals('the refusal names the artifact it could not find', 1,
@@ -3336,7 +3496,7 @@ begin
   AssertFalse('a stale artifact is not offered', FController.CanRun);
   AssertFalse('a stale artifact is not run', FController.Run);
 
-  AssertEquals('no process is created', 1, FProcesses.CreatedCount);
+  AssertEquals('no process is created', 1, ProcessesBesideTheWorker);
   AssertEquals('the refusal names the stale artifact',
     AppMessageRunStaleArtifact, FDialogs.Messages[0]);
   AssertTrue('the artifact itself is still on disk',
@@ -3355,7 +3515,7 @@ begin
   AssertTrue('the run starts', FController.Run);
 
   AssertEquals('the run creates a second process', 2,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   Spec := FProcesses.LastRunner.Spec;
   AssertEquals('the run launches the compiled artifact',
     ArtifactPathFor('hello.lpr'), Spec.Executable);
@@ -3449,7 +3609,7 @@ begin
     AppMessageOpenWhileBusy, FDialogs.Messages[2]);
 
   AssertEquals('only the build and the run ever existed', 2,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
 
   FProcesses.LastRunner.QueueExit(0);
   DrainController;
@@ -3550,7 +3710,7 @@ begin
   AssertTrue('the workbench is usable again', FController.CanBuild);
   AssertTrue('the second run starts', FController.Run);
   AssertEquals('the abandoned runner is replaced, never reused', 3,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
 end;
 
 procedure TControllerTests.StopUnwindsABuildWhoseCompilerWillNotFinish;
@@ -5836,16 +5996,16 @@ begin
   Hooks.PreBuildTask := 'prep';
   FController.SetBuildHooks(Hooks);
   AssertTrue('the build starts its pre-hook', FController.Build);
-  AssertEquals('only the hook runner exists', 1, FProcesses.CreatedCount);
+  AssertEquals('only the hook runner exists', 1, ProcessesBesideTheWorker);
   AssertEquals('the build waits for the hook', Ord(aosIdle),
     Ord(FController.OperationState));
   FController.Poll;
   AssertEquals('a running hook starts no compiler', 1,
-    FProcesses.CreatedCount);
-  FProcesses.LastRunner.QueueExit(0);
+    ProcessesBesideTheWorker);
+  LastRunnerBesideTheWorker.QueueExit(0);
   FController.Poll;
   AssertEquals('hook success starts the compiler', 2,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   AssertEquals('the build is building', Ord(aosBuilding),
     Ord(FController.OperationState));
 end;
@@ -5869,7 +6029,7 @@ begin
   FProcesses.LastRunner.QueueExit(1);
   FController.Poll;
   AssertEquals('a failed hook starts no compiler', 1,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   AssertEquals('the operation returns to idle', Ord(aosIdle),
     Ord(FController.OperationState));
   AssertFalse('the failed hook fails the build',
@@ -5915,7 +6075,7 @@ begin
   FProcesses.LastRunner.QueueChunk('' + #10);
   FController.Poll;
   AssertEquals('the ready line starts the compiler with zero exits', 2,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   AssertEquals('the build is building', Ord(aosBuilding),
     Ord(FController.OperationState));
 end;
@@ -5941,7 +6101,7 @@ begin
   FProcesses.LastRunner.QueueChunk('still starting' + #10);
   FController.Poll;
   AssertEquals('a watching hook starts no compiler', 1,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   AssertEquals('the build still waits for the hook', Ord(aosIdle),
     Ord(FController.OperationState));
 end;
@@ -5968,7 +6128,7 @@ begin
   Sleep(60);
   FController.Poll;
   AssertEquals('a degraded hook starts no compiler', 1,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   AssertEquals('the operation returns to idle', Ord(aosIdle),
     Ord(FController.OperationState));
   AssertTrue('the refusal names the hook',
@@ -6000,7 +6160,7 @@ begin
   AssertTrue('the hook diagnostic reaches the shared output',
     FOutputSurface.Rows.IndexOf('gen.pas(1,2) Error: boom') >= 0);
   AssertEquals('hook success starts the compiler', 2,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
 end;
 
 procedure TControllerTests.PostBuildHookRunsAfterCompletion;
@@ -6019,12 +6179,12 @@ begin
   Hooks.PostBuildTask := 'notify';
   FController.SetBuildHooks(Hooks);
   AssertTrue('the build starts', FController.Build);
-  AssertEquals('only the compiler runs yet', 1, FProcesses.CreatedCount);
+  AssertEquals('only the compiler runs yet', 1, ProcessesBesideTheWorker);
   FProcesses.LastRunner.QueueExit(0);
   DrainController;
   AssertTrue('the build succeeded', FController.LastBuildSucceeded);
   AssertEquals('the post hook starts after completion', 2,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   FProcesses.LastRunner.QueueExit(0);
   FController.Poll;
   AssertTrue('a clean post hook stays silent',
@@ -6073,16 +6233,16 @@ begin
   Hooks.PreLaunchTask := 'warm';
   FController.SetLaunchHooks(Hooks);
   AssertTrue('the run starts its pre-launch hook', FController.Run);
-  AssertEquals('only the hook runner exists', 2, FProcesses.CreatedCount);
+  AssertEquals('only the hook runner exists', 2, ProcessesBesideTheWorker);
   AssertEquals('the run waits for the hook', Ord(aosIdle),
     Ord(FController.OperationState));
   FController.Poll;
   AssertEquals('a running hook starts no launcher', 2,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   FProcesses.LastRunner.QueueExit(0);
   FController.Poll;
   AssertEquals('hook success starts the launcher', 3,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   AssertEquals('the program is running', Ord(aosRunning),
     Ord(FController.OperationState));
 end;
@@ -6105,7 +6265,7 @@ begin
   FProcesses.LastRunner.QueueExit(1);
   FController.Poll;
   AssertEquals('a failed hook starts no launcher', 2,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   AssertEquals('the operation returns to idle', Ord(aosIdle),
     Ord(FController.OperationState));
   AssertTrue('the refusal names the hook',
@@ -6152,7 +6312,7 @@ begin
   FProcesses.LastRunner.QueueChunk('' + #10);
   FController.Poll;
   AssertEquals('the ready line starts the launcher with zero exits', 3,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   AssertEquals('the program is running', Ord(aosRunning),
     Ord(FController.OperationState));
 end;
@@ -6181,7 +6341,7 @@ begin
   AssertTrue('the hook diagnostic reaches the shared output',
     FOutputSurface.Rows.IndexOf('dev.pas(1,2) Error: boom') >= 0);
   AssertEquals('hook success starts the launcher', 3,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
 end;
 
 procedure TControllerTests.PostRunHookRunsAfterCompletion;
@@ -6199,12 +6359,12 @@ begin
   Hooks.PostRunTask := 'notify';
   FController.SetLaunchHooks(Hooks);
   AssertTrue('the run starts', FController.Run);
-  AssertEquals('only the launcher runs yet', 2, FProcesses.CreatedCount);
+  AssertEquals('only the launcher runs yet', 2, ProcessesBesideTheWorker);
   FProcesses.LastRunner.QueueExit(0);
   DrainController;
   AssertEquals('the program exit code arrives', 0, FController.LastExitCode);
   AssertEquals('the post hook starts after completion', 3,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   FProcesses.LastRunner.QueueExit(0);
   FController.Poll;
   AssertTrue('a clean post hook stays silent',
@@ -6255,7 +6415,7 @@ begin
   Profile := Default(TTyLaunchProfile);
   AssertFalse('a profile launch beside a pending hook refuses',
     FController.RunProfile(Profile, nil));
-  AssertEquals('no profile runner is created', 2, FProcesses.CreatedCount);
+  AssertEquals('no profile runner is created', 2, ProcessesBesideTheWorker);
 end;
 
 procedure TControllerTests.ImportedToolsLandInTheListWithEnvironmentCarried;
@@ -8827,7 +8987,7 @@ begin
   FProcesses.LastRunner.QueueExit(0);
   FController.Poll;
   AssertEquals('hook success starts the compiler', 2,
-    FProcesses.CreatedCount);
+    ProcessesBesideTheWorker);
   AssertTrue('the hook result is found',
     FController.LastTaskResultFor('prep', Entry));
   AssertEquals('the hook exit is kept', 0, Entry.ExitCode);

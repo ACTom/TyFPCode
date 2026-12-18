@@ -24,7 +24,14 @@ type
       const ABuildContext: TTyBuildContext; AGraph: TTyWorkspaceGraph;
       const AFpcSourceDirectory,
       ALazarusDirectory: string): TTyAnalysisContext; static;
+    class function FromLoneFile(const AFilePath: string;
+      const AToolchain: TFpcToolchain; const ABuildContext: TTyBuildContext;
+      const AFpcSourceDirectory,
+      ALazarusDirectory: string): TTyAnalysisContext; static;
+    class function LoneFileScope(const AFilePath: string): string; static;
   end;
+
+function IsPascalSourcePath(const APath: string): Boolean;
 
 implementation
 
@@ -131,6 +138,65 @@ begin
       Result.SourceDirectories := JoinedWith(Result.SourceDirectories,
         Package.Root);
   end;
+end;
+
+class function TTyAnalysisContextBuilder.FromLoneFile(const AFilePath: string;
+  const AToolchain: TFpcToolchain; const ABuildContext: TTyBuildContext;
+  const AFpcSourceDirectory,
+  ALazarusDirectory: string): TTyAnalysisContext;
+var
+  Directory: string;
+begin
+  Result := FromProjectWithContext(nil, AToolchain, ABuildContext, nil,
+    AFpcSourceDirectory, ALazarusDirectory);
+  Directory := ExtractFileDir(ExpandFileName(AFilePath));
+  Result.ProjectRoot := Directory;
+  Result.UnitPaths := Directory;
+  Result.IncludePaths := Directory;
+  Result.SourceDirectories := Directory;
+end;
+
+class function TTyAnalysisContextBuilder.LoneFileScope(
+  const AFilePath: string): string;
+var
+  Directory: string;
+  Found: TSearchRec;
+  Index: Integer;
+  Names: TStringList;
+begin
+  Result := '';
+  Directory := IncludeTrailingPathDelimiter(
+    ExtractFileDir(ExpandFileName(AFilePath)));
+  Names := TStringList.Create;
+  try
+    Names.Sorted := True;
+    if FindFirst(Directory + '*', faAnyFile, Found) = 0 then
+      try
+        repeat
+          if (Found.Attr and faDirectory) <> 0 then
+            Continue;
+          if IsPascalSourcePath(Found.Name) and
+            not SameText(ExtractFileExt(Found.Name), '.inc') then
+            Names.Add(Found.Name);
+        until FindNext(Found) <> 0;
+      finally
+        FindClose(Found);
+      end;
+    for Index := 0 to Names.Count - 1 do
+      Result := JoinedWith(Result, Directory + Names[Index]);
+  finally
+    Names.Free;
+  end;
+end;
+
+function IsPascalSourcePath(const APath: string): Boolean;
+var
+  Extension: string;
+begin
+  Extension := LowerCase(ExtractFileExt(APath));
+  Result := (Extension = '.pas') or (Extension = '.pp') or
+    (Extension = '.p') or (Extension = '.lpr') or (Extension = '.dpr') or
+    (Extension = '.inc');
 end;
 
 end.

@@ -329,7 +329,7 @@ type
     FBuildAllQueue: array of string;
     FBuildAllNext: Integer;
     FBuildAllInFlight: Boolean;
-    FAnalysisProjectPath: string;
+    FAnalysisKey: string;
     FBuildingConfiguration: string;
     FBuildStepsStarted: QWord;
     FTaskDiagnostics: TTyTaskDiagnosticArray;
@@ -562,6 +562,8 @@ type
     procedure PollTaskRuns;
     procedure PollTerminals;
     procedure RebuildAnalysisContext;
+    function AnalysisKey: string;
+    function LoneAnalysisPath: string;
     procedure ReleaseRunner;
     procedure RouteTaskDiagnostics;
     procedure StopActiveOperation;
@@ -1339,8 +1341,30 @@ begin
   FActiveProfileName := AName;
 end;
 
+function TAppController.LoneAnalysisPath: string;
+begin
+  Result := '';
+  if Assigned(AnalysisProject) or not Assigned(FStore.Active) then
+    Exit;
+  if IsPascalSourcePath(FStore.Active.Path) then
+    Result := FStore.Active.Path;
+end;
+
+function TAppController.AnalysisKey: string;
+var
+  Owner: TTyProject;
+begin
+  Owner := AnalysisProject;
+  if Assigned(Owner) then
+    Exit(Owner.Path);
+  Result := LoneAnalysisPath;
+  if Result <> '' then
+    Result := ExtractFileDir(ExpandFileName(Result));
+end;
+
 procedure TAppController.RebuildAnalysisContext;
 var
+  LonePath: string;
   Owner: TTyProject;
   BuildContext: TTyBuildContext;
   Context: TTyAnalysisContext;
@@ -1350,20 +1374,23 @@ begin
     Exit;
   Toolchain := FToolchains.Locate;
   Owner := AnalysisProject;
-  if Assigned(Owner) then
-    FAnalysisProjectPath := Owner.Path
-  else
-    FAnalysisProjectPath := '';
+  LonePath := LoneAnalysisPath;
+  FAnalysisKey := AnalysisKey;
   BuildContext := ActiveBuildContext;
   if Assigned(Owner) and (Owner <> FProject) then
   begin
     BuildContext.ProjectPath := Owner.Path;
     BuildContext.ConfigurationName := Owner.DefaultBuildModeName;
   end;
-  Context := TTyAnalysisContextBuilder.FromProjectWithContext(Owner,
-    Toolchain, BuildContext, FGraph,
-    DerivedFpcSourceDirectory(Toolchain.Executable),
-    DerivedLazarusDirectory(FToolchains.LocateLazBuild));
+  if LonePath <> '' then
+    Context := TTyAnalysisContextBuilder.FromLoneFile(LonePath, Toolchain,
+      BuildContext, DerivedFpcSourceDirectory(Toolchain.Executable),
+      DerivedLazarusDirectory(FToolchains.LocateLazBuild))
+  else
+    Context := TTyAnalysisContextBuilder.FromProjectWithContext(Owner,
+      Toolchain, BuildContext, FGraph,
+      DerivedFpcSourceDirectory(Toolchain.Executable),
+      DerivedLazarusDirectory(FToolchains.LocateLazBuild));
   FLanguage.SetContext(Context);
   if not Context.IsComplete(FLanguageReason) then
     Exit;
@@ -1373,7 +1400,7 @@ end;
 function TAppController.LanguageAvailable(out AReason: string): Boolean;
 begin
   AReason := '';
-  if not Assigned(FProject) then
+  if not Assigned(FProject) and (LoneAnalysisPath = '') then
   begin
     AReason := AppMessageLanguageNeedsProject;
     Exit(False);
@@ -1411,7 +1438,9 @@ begin
       if not FProject.Units[Index].FileExists then
         Continue;
       Append(FProject.Units[Index].Path);
-    end;
+    end
+  else if LoneAnalysisPath <> '' then
+    Append(TTyAnalysisContextBuilder.LoneFileScope(LoneAnalysisPath));
   if Assigned(FGraph) then
     for Index := 0 to FGraph.PackageCount - 1 do
       for Used := 0 to FGraph.Packages[Index].FileCount - 1 do
@@ -1452,7 +1481,7 @@ procedure TAppController.SynchroniseMirrors;
 var
   Index: Integer;
 begin
-  if not Assigned(FLanguage) or not Assigned(FProject) then
+  if not Assigned(FLanguage) or (FAnalysisKey = '') then
     Exit;
   for Index := 0 to FStore.Count - 1 do
   begin
@@ -7009,6 +7038,8 @@ begin
   ForgetArtifact;
   SetLength(FOutline, 0);
   Inc(FOutlineRevision);
+  FOutlineForPath := '';
+  FOutlineForVersion := 0;
   RebuildAnalysisContext;
 end;
 
@@ -7335,11 +7366,13 @@ begin
 end;
 
 procedure TAppController.Poll;
+var
+  Key: string;
 begin
   if Assigned(FLanguage) then
   begin
-    if Assigned(AnalysisProject) and
-      not SameProjectPath(AnalysisProject.Path, FAnalysisProjectPath) then
+    Key := AnalysisKey;
+    if (Key <> '') and not SameProjectPath(Key, FAnalysisKey) then
       RebuildAnalysisContext;
     SynchroniseMirrors;
     RefreshOutlineIfStale;
