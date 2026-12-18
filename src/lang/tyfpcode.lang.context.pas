@@ -56,7 +56,7 @@ begin
     AReason := AnalysisContextNeedsCompiler;
     Exit(False);
   end;
-  if ProjectPath = '' then
+  if (ProjectPath = '') and (ProjectRoot = '') then
   begin
     AReason := AnalysisContextNeedsProject;
     Exit(False);

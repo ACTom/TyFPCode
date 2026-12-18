@@ -61,3 +61,82 @@ first run, on 2026-12-18. The untracked `fpctest*.tmp` files in `tests/fixtures/
    from the repository root: the group is back with that project active.
 4. Rename the `.lpi` while the window is closed, start again and open the unit: a notification names the
    missing project and the Documents still open.
+
+## Task 2 — Pascal navigation without a Project (F125)
+
+**Version:** `0.9.405.0`. **Branch:** `feature/0.9-lone-file-navigation`, cut from `main` at `f66b5a9`.
+
+A Pascal file opened without a project got no Outline, completion, definition or references: the
+controller refused anything without a project, and an analysis context without a project path counted
+as incomplete. Now, when no project owns the active document and it is Pascal, it is analysed from its
+own folder with the compiler's defaults.
+
+- `TTyAnalysisContextBuilder.FromLoneFile` makes the file's folder the root, the unit and include path
+  and the one source directory, and names no project. Two files in one folder share a context, so a
+  switch between them keeps the worker.
+- `TTyAnalysisContext.IsComplete` accepts a context that names no project but has a root.
+- References and rename in a lone file search the Pascal units beside it (`LoneFileScope`), not
+  subfolders and not include files.
+- A tab that is not Pascal keeps the lone context and its worker; a text file with no project is still
+  refused with the old message.
+- Closing a project asks for its main unit's outline again, now as a lone file.
+
+Two defects found on the way are fixed in their own commits:
+- F147: a worker started by a switch of analysis context was sent none of the open documents, so every
+  request met `the worker holds no mirror for`. Lone files switch context with their folder, which made
+  it common; any switch of build mode, target or active project already did it.
+- F140: the worker ran in the folder it analyses, where CodeTools writes its `fpctestN.tmp` probes and
+  where Windows then refuses to delete the folder. With lone files that would be any folder a `.pas`
+  was opened from; the whole-suite run lost `TheWorkbenchStillConstructsExactlyOneCodeEditor` to it. The
+  worker now runs in `%TEMP%\tyfpcode-langworker`.
+
+Inherited tests changed, each named in a ruling in `docs/status/current.md`:
+`NoLanguageRequestIsIssuedWithoutAProject` (a lone `.pas` refused) became
+`NoLanguageRequestIsIssuedForAFileThatIsNotPascal`; `ClosingAProjectStopsAnalysing` became
+`ClosingAProjectLeavesItsMainUnitAnalysedAlone`; twenty-one controller tests that counted every process
+now count those beside the language worker; `PreBuildHookRunsBeforeTheCompilerStarts` now queues the
+hook's exit on the hook's runner rather than the last one created, which had become the worker.
+
+Tests: four in `TLangContextTests`, five new and two rewritten in `TControllerTests`, two in
+`TLangClientTests`, one against the real worker in `TLangWorkerTests`; the suite's floor moves from 3464
+to 3476. The real-worker test failed first on the worker built before the change, which refused a
+context without a project, and passed once the worker was rebuilt.
+
+Mutations, each made alone, rebuilt (the worker too where it shares the unit), run against the tests
+listed, and restored from git:
+
+| Mutation | Caught by |
+| --- | --- |
+| `IsComplete` requires a project path again (worker rebuilt) | `ALoneFileIsAnalysedFromItsOwnFolder`, `ALoneFileContextResolvesADefinitionBesideIt` |
+| `FromLoneFile` sets no unit path | `ALoneFileIsAnalysedFromItsOwnFolder` |
+| `LoneFileScope` takes include files | `ALoneFilesScopeIsThePascalUnitsBesideIt` |
+| `.pas` is not Pascal | `PascalSourcesAreKnownByTheirExtension`, `ALonePascalFileIsAnalysedFromItsOwnFolder` |
+| `LanguageAvailable` requires a project again | `ALonePascalFileIsAnalysedFromItsOwnFolder`, `GoToDefinitionInALoneFileAsksTheWorker` |
+| A text tab rebuilds the context | `ATabThatIsNotPascalKeepsTheWorkerRunning` |
+| The controller never builds a lone context | `ALonePascalFileIsAnalysedFromItsOwnFolder` |
+| References get no lone scope | `ReferencesInALoneFileSearchTheUnitsBesideIt` |
+| Mirrors are sent only with a project | `ALonePascalFileIsAnalysedFromItsOwnFolder` |
+| Closing a project keeps the outline's bookkeeping | `ClosingAProjectLeavesItsMainUnitAnalysedAlone` |
+| No resend after a context switch | `AWorkerStartedByAContextSwitchIsSentEveryOpenMirror` |
+| A text file counts as Pascal | `NoLanguageRequestIsIssuedForAFileThatIsNotPascal` |
+| A switch of folder is ignored | `ALoneFileInAnotherFolderMovesTheAnalysisThere` |
+| The worker runs in the analysed folder | `TheWorkerRunsInAFolderOfItsOwn`, `TheWorkbenchStillConstructsExactlyOneCodeEditor` |
+
+`NoLanguageRequestIsIssuedForAFileThatIsNotPascal` passed before the change too; it keeps the refusal
+for a file that is not Pascal. Not tested: a folder holding thousands of units. `LoneFileScope` lists
+the folder once per references or rename request, on the UI thread, and the worker parses units only as
+a request needs them.
+
+**Gate:** `tools/gate.ps1` passed at git `a35207a`, 0.9.405.0, 3476 tests, 0 errors, 0 failures, on its
+second run, on 2026-12-19. The first, at `0d58a89`, lost only `AClickOnTheTitleBoxThatClosesItDoesNotReopenIt`:
+the cursor was found at 1280,1035 after the test had put it at 1146,271, while the session had seen no
+input for 56 minutes; the test passed alone three times out of three (F142's pattern). Both runs left
+the 76 `fpctest*.tmp` files in `tests/fixtures/lpi` at 76.
+**Window check:** passed by the customer on 2026-12-19. **Accepted** 2026-12-19. Looked at:
+1. With no project open, open a `.pas` from a folder of units, such as `src/core/tyfpcode.core.session.pas`
+   from a fresh start: the Outline fills, F12 on a type from another unit in that folder jumps there,
+   completion offers its identifiers, and Find References lists uses in the units beside it.
+2. Switch to a `.md` or `.txt` tab and back: the Outline comes back without a pause.
+3. Open a project, close it: the main unit left open still has its Outline.
+4. Open a `.pas` from a scratch folder, use F12 there, close TyFPCode: the folder holds no
+   `fpctestN.tmp` and Explorer deletes it at once.

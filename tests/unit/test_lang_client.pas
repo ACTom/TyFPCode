@@ -43,6 +43,8 @@ type
     procedure AWorkerThatDiesIsRestartedOnTheNextRequest;
     procedure ARestartedWorkerIsResentEveryOpenMirror;
     procedure SwitchingContextRestartsTheWorkerWithNewArguments;
+    procedure AWorkerStartedByAContextSwitchIsSentEveryOpenMirror;
+    procedure TheWorkerRunsInAFolderOfItsOwn;
     procedure SameIdentitySetContextDoesNotRestartTheWorker;
     procedure TwoClientsWithDifferentContextsStartSeparateWorkers;
     procedure RenameRequestCarriesTheNewNameAndScope;
@@ -320,6 +322,40 @@ begin
     FProcesses.CreatedCount);
   AssertTrue('the second worker analyses the Release mode',
     SpecHasArgument(FProcesses.LastRunner.Spec, '--build-mode=Release'));
+end;
+
+procedure TLangClientTests.AWorkerStartedByAContextSwitchIsSentEveryOpenMirror;
+var
+  Index: Integer;
+  Opens: Integer;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  FClient.OpenDocument('C:\fake\unit2.pas', 1, 'unit unit2;');
+  FClient.SetContext(OtherContext);
+  FClient.RequestAt(lrkCompletion, 'C:\fake\unit1.pas', 1, 1, '', '');
+  AssertEquals('the switch starts a second worker', 2,
+    FProcesses.CreatedCount);
+  Opens := 0;
+  for Index := 0 to FProcesses.LastRunner.Written.Count - 1 do
+    if Pos('"kind" : "open"', FProcesses.LastRunner.Written[Index]) > 0 then
+      Inc(Opens);
+  AssertEquals('the new worker is told about every open document', 2, Opens);
+end;
+
+procedure TLangClientTests.TheWorkerRunsInAFolderOfItsOwn;
+var
+  Folder: string;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  Folder := FProcesses.LastRunner.Spec.WorkingDirectory;
+  AssertFalse('the worker does not run in the folder it analyses, which ' +
+    'Windows would then refuse to delete: ' + Folder,
+    SameFileName(ExcludeTrailingPathDelimiter(Folder),
+    ExcludeTrailingPathDelimiter(SampleContext.ProjectRoot)));
+  AssertEquals('it runs in a scratch folder of its own',
+    LanguageWorkerScratchDirectory, Folder);
+  AssertTrue('which exists, so the compiler probes it starts can write ' +
+    'there', DirectoryExists(Folder));
 end;
 
 procedure TLangClientTests.SameIdentitySetContextDoesNotRestartTheWorker;

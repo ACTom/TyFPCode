@@ -6,7 +6,9 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, test_support,
-  tyfpcode.core.process, tyfpcode.lang.context, tyfpcode.lang.protocol;
+  tyfpcode.core.buildcontext, tyfpcode.core.process, tyfpcode.core.toolchain,
+  tyfpcode.lang.client, tyfpcode.lang.context, tyfpcode.lang.contextbuilder,
+  tyfpcode.lang.protocol;
 
 type
   TTyWorkerHarness = class
@@ -69,6 +71,7 @@ type
     procedure RenameFromTheDeclarationListsTheSameOccurrences;
     procedure RenameRefusesACaretThatNamesNothing;
     procedure OutlineListsDeclarations;
+    procedure ALoneFileContextResolvesADefinitionBesideIt;
   end;
 
 implementation
@@ -143,7 +146,8 @@ begin
   Add('--source-directories=' + AContext.SourceDirectories);
   Add('--fpc-source=' + AContext.FpcSourceDirectory);
   Add('--lazarus=' + AContext.LazarusDirectory);
-  Spec.WorkingDirectory := AContext.ProjectRoot;
+  Spec.WorkingDirectory := LanguageWorkerScratchDirectory;
+  ForceDirectories(Spec.WorkingDirectory);
   Spec.MaxBufferedBytes := 0;
   Spec.KeepInputOpen := True;
 
@@ -764,6 +768,42 @@ begin
     Ord(Response.Outcome));
   AssertTrue('and there is more than one', Length(Response.Items) > 1);
   AssertTrue('each carries a position', Response.Items[0].Line > 0);
+end;
+
+procedure TLangWorkerTests.ALoneFileContextResolvesADefinitionBesideIt;
+var
+  Context: TTyAnalysisContext;
+  Request: TTyLangRequest;
+  Response, Startup: TTyLangResponse;
+  Toolchain: TFpcToolchain;
+begin
+  Toolchain := Default(TFpcToolchain);
+  Toolchain.Executable := RealCompilerPath;
+  Toolchain.Version := '3.2.2';
+  Toolchain.TargetCpu := 'x86_64';
+  Toolchain.TargetOs := 'win64';
+  Context := TTyAnalysisContextBuilder.FromLoneFile(
+    CorpusPath('refs_caller.pas'), Toolchain, Default(TTyBuildContext),
+    RealFpcSourceDirectory, RealLazarusDirectory);
+  AssertEquals('the context names no project', '', Context.ProjectPath);
+  AssertTrue('the worker binary must exist: ' + WorkerBinaryPath,
+    FileExists(WorkerBinaryPath));
+  AssertTrue('the worker starts for a lone file and greets',
+    FHarness.Start(Context, Startup));
+  AssertEquals('it accepts a context without a project', Ord(loOk),
+    Ord(Startup.Outcome));
+  OpenMirror('refs_caller.pas', 1,
+    ReadTestFile(CorpusPath('refs_caller.pas')));
+
+  Request := RequestFor(lrkDefinition, 'refs_caller.pas', 1);
+  Request.Line := 21;
+  Request.Column := 22;
+  AssertTrue('definition must answer', FHarness.Ask(Request, Response));
+  AssertEquals('the declaration is found: ' + Response.Reason, Ord(loOk),
+    Ord(Response.Outcome));
+  AssertEquals('in the unit beside the file', 'refs_target.pas',
+    ExtractFileName(Response.Items[0].Path));
+  AssertEquals('on the declaring line', 10, Response.Items[0].Line);
 end;
 
 initialization
