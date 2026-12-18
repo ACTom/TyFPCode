@@ -11,7 +11,8 @@ uses
   tyfpcode.core.document, tyfpcode.core.documentstore,
   tyfpcode.core.journal, tyfpcode.core.settings, tyfpcode.core.workspace,
   tyfpcode.app.editortabs, tyfpcode.app.notifications, tyfpcode.mainform,
-  tyfpcode.app.controller, test_support, test_controller;
+  tyfpcode.app.controller, tyfpcode.ui.projectsframe, tyControls.TreeView,
+  test_support, test_controller;
 
 type
   TTySessionControlAccess = class(TControl);
@@ -31,6 +32,10 @@ type
     function WriteOrphanJournal(const APath, AText: string): string;
     function WriteSource(const AName, AText: string): string;
     function AnswerDiscard(AAnswer: Boolean): TFakeAppDialogs;
+    function ProjectFolder(const AName: string): string;
+    function ProjectsTreeShows(const APrefix: string): Boolean;
+    function SessionNotification(out ANotification: TTyNotification): Boolean;
+    function WriteProject(const AFolder, AName: string): string;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
   protected
@@ -58,6 +63,11 @@ type
     procedure AcknowledgingTheNotificationKeepsTheJournalForNextTime;
     procedure AnOrderlyExitDropsTheJournalOfWorkTheUserDiscarded;
     procedure AnOrderlyExitKeepsAJournalTheUserHasNotActedOn;
+    procedure ARestartReopensTheProjectBeforeItsDocuments;
+    procedure ARestoredProjectLeavesItsClosedMainUnitClosed;
+    procedure ARestartReopensTheGroupAndItsActiveProject;
+    procedure AProjectThatHasGoneIsNamedAndItsDocumentsStillOpen;
+    procedure OpeningAProjectNamesItInTheSessionAtOnce;
   end;
 
 implementation
@@ -83,6 +93,202 @@ begin
   AssertEquals('both documents are back', 2, FForm.Controller.Documents.Count);
   AssertEquals('and the file just opened is the active one',
     ExpandFileName(SecondPath), FForm.Controller.Document.Path);
+end;
+
+function TMainFormSessionTests.ProjectFolder(const AName: string): string;
+var
+  FailedPath: string;
+  Workspace: TTyWorkspace;
+begin
+  Result := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+    'tyfpcode-formsession-' + AName + PathDelim;
+  ForceDirectories(Result);
+  Workspace := TTyWorkspace.Create;
+  try
+    AssertTrue('the project folder opens as a workspace',
+      Workspace.OpenFolder(ExcludeTrailingPathDelimiter(Result)));
+    RemoveTestTree(Workspace.StateDirectory,
+      GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
+  finally
+    Workspace.Free;
+  end;
+end;
+
+function TMainFormSessionTests.ProjectsTreeShows(const APrefix: string): Boolean;
+var
+  Frame: TTyProjectsFrame;
+  Index: Integer;
+begin
+  Frame := ChildNamed('ProjectsFrame') as TTyProjectsFrame;
+  for Index := 0 to Frame.ProjectsTree.Items.Count - 1 do
+    if Pos(APrefix, Frame.ProjectsTree.Items[Index].Text) = 1 then
+      Exit(True);
+  Result := False;
+end;
+
+function TMainFormSessionTests.SessionNotification(
+  out ANotification: TTyNotification): Boolean;
+var
+  Index: Integer;
+  Listed: TTyNotifications;
+begin
+  Result := False;
+  ANotification := Default(TTyNotification);
+  Listed := FForm.Notifications.ListNotifications;
+  for Index := 0 to High(Listed) do
+    if Listed[Index].Source = 'session' then
+    begin
+      ANotification := Listed[Index];
+      Exit(True);
+    end;
+end;
+
+function TMainFormSessionTests.WriteProject(const AFolder,
+  AName: string): string;
+begin
+  ForceDirectories(AFolder);
+  Result := AFolder + AName + '.lpi';
+  WriteTestFile(Result, '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectOptions><Version Value="12"/><General><Title Value="' +
+    AName + '"/></General><BuildModes Count="1"><Item1 Name="Default" ' +
+    'Default="True"/></BuildModes><MainUnit Value="0"/><Units Count="1">' +
+    '<Unit0><Filename Value="' + AName + '.lpr"/><IsPartOfProject ' +
+    'Value="True"/></Unit0></Units></ProjectOptions></CONFIG>'#10);
+  WriteTestFile(AFolder + AName + '.lpr',
+    'program ' + AName + ';'#10'begin'#10'end.'#10);
+end;
+
+procedure TMainFormSessionTests.ARestartReopensTheProjectBeforeItsDocuments;
+var
+  Folder, ProjectPath, Reason, UnitPath: string;
+begin
+  Folder := ProjectFolder('project');
+  ProjectPath := WriteProject(Folder, 'app');
+  UnitPath := Folder + 'helper.pas';
+  WriteTestFile(UnitPath, 'unit helper;'#10);
+  AssertTrue('the project opens', FForm.OpenDocument(ProjectPath));
+  AssertTrue('a unit beside it opens', FForm.OpenDocument(UnitPath));
+  AssertEquals('its main unit and the unit are open', 2,
+    FForm.Controller.Documents.Count);
+
+  FForm.Free;
+  FForm := TMainForm.Create(nil);
+
+  AssertEquals('the second workbench starts without a project', '',
+    FForm.Controller.ActiveProjectPath);
+  AssertTrue('opening the unit restores the session',
+    FForm.OpenDocument(UnitPath));
+  AssertEquals('the project is open again', ExpandFileName(ProjectPath),
+    FForm.Controller.ActiveProjectPath);
+  FForm.Controller.LanguageAvailable(Reason);
+  AssertTrue('so Pascal navigation no longer asks for a project: ' + Reason,
+    Reason <> AppMessageLanguageNeedsProject);
+  AssertTrue('the Projects view shows it', ProjectsTreeShows('app.lpi'));
+  AssertEquals('both documents are back and no other', 2,
+    FForm.Controller.Documents.Count);
+  AssertEquals('and the unit just opened stays active',
+    ExpandFileName(UnitPath), FForm.Controller.Document.Path);
+end;
+
+procedure TMainFormSessionTests.ARestoredProjectLeavesItsClosedMainUnitClosed;
+var
+  Folder, ProjectPath, UnitPath: string;
+begin
+  Folder := ProjectFolder('closedmain');
+  ProjectPath := WriteProject(Folder, 'app');
+  UnitPath := Folder + 'helper.pas';
+  WriteTestFile(UnitPath, 'unit helper;'#10);
+  AssertTrue('the project opens', FForm.OpenDocument(ProjectPath));
+  AssertTrue('a unit beside it opens', FForm.OpenDocument(UnitPath));
+  AssertTrue('the main unit is closed',
+    FForm.Controller.CloseDocument(FForm.Controller.Documents.IndexOfPath(
+    ExpandFileName(Folder + 'app.lpr'))));
+
+  FForm.Free;
+  FForm := TMainForm.Create(nil);
+
+  AssertTrue('opening the unit restores the session',
+    FForm.OpenDocument(UnitPath));
+  AssertEquals('the project is open again', ExpandFileName(ProjectPath),
+    FForm.Controller.ActiveProjectPath);
+  AssertEquals('and its main unit stays closed', 1,
+    FForm.Controller.Documents.Count);
+end;
+
+procedure TMainFormSessionTests.ARestartReopensTheGroupAndItsActiveProject;
+var
+  Folder, GroupPath, ToolPath, UnitPath: string;
+begin
+  Folder := ProjectFolder('group');
+  WriteProject(Folder + 'app' + PathDelim, 'app');
+  ToolPath := WriteProject(Folder + 'tool' + PathDelim, 'tool');
+  GroupPath := Folder + 'work.lpg';
+  WriteTestFile(GroupPath, '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectGroup FileVersion="2"><Targets>' +
+    '<Target FileName="app' + PathDelim + 'app.lpi"/>' +
+    '<Target FileName="tool' + PathDelim + 'tool.lpi"/>' +
+    '</Targets></ProjectGroup></CONFIG>'#10);
+  UnitPath := Folder + 'notes.pas';
+  WriteTestFile(UnitPath, 'unit notes;'#10);
+  AssertTrue('the group opens', FForm.OpenDocument(GroupPath));
+  AssertTrue('its second project becomes active',
+    FForm.OpenDocument(ToolPath));
+  AssertTrue('a unit beside the group opens', FForm.OpenDocument(UnitPath));
+
+  FForm.Free;
+  FForm := TMainForm.Create(nil);
+
+  AssertTrue('opening the unit restores the session',
+    FForm.OpenDocument(UnitPath));
+  AssertEquals('the group is open again', 1, FForm.Controller.Graph.GroupCount);
+  AssertEquals('it is the same group', ExpandFileName(GroupPath),
+    FForm.Controller.Graph.Groups[0].Path);
+  AssertEquals('and the project that was active is active again',
+    ExpandFileName(ToolPath), FForm.Controller.ActiveProjectPath);
+end;
+
+procedure TMainFormSessionTests.
+  AProjectThatHasGoneIsNamedAndItsDocumentsStillOpen;
+var
+  Folder, ProjectPath, UnitPath: string;
+  Notification: TTyNotification;
+begin
+  Folder := ProjectFolder('gone');
+  ProjectPath := WriteProject(Folder, 'app');
+  UnitPath := Folder + 'helper.pas';
+  WriteTestFile(UnitPath, 'unit helper;'#10);
+  AssertTrue('the project opens', FForm.OpenDocument(ProjectPath));
+  AssertTrue('a unit beside it opens', FForm.OpenDocument(UnitPath));
+
+  FForm.Free;
+  FForm := TMainForm.Create(nil);
+  AssertTrue('the project file is removed', SysUtils.DeleteFile(ProjectPath));
+
+  AssertTrue('opening the unit still restores the session',
+    FForm.OpenDocument(UnitPath));
+  AssertEquals('no project is open', '', FForm.Controller.ActiveProjectPath);
+  AssertEquals('both documents are back', 2,
+    FForm.Controller.Documents.Count);
+  AssertTrue('a notification says the project was not restored',
+    SessionNotification(Notification));
+  AssertTrue('and names the missing file: ' + Notification.Detail,
+    Pos(ExpandFileName(ProjectPath), Notification.Detail) > 0);
+end;
+
+procedure TMainFormSessionTests.OpeningAProjectNamesItInTheSessionAtOnce;
+var
+  Folder, ProjectPath, Saved, SessionPath: string;
+begin
+  Folder := ProjectFolder('named');
+  ProjectPath := WriteProject(Folder, 'app');
+  AssertTrue('the project opens', FForm.OpenDocument(ProjectPath));
+  SessionPath := IncludeTrailingPathDelimiter(
+    FForm.Workspace.StateDirectory) + 'session.cfg';
+  AssertTrue('the session is on disk before the window closes',
+    FileExists(SessionPath));
+  Saved := string(ReadTestFile(SessionPath));
+  AssertTrue('and it names the project: ' + Saved,
+    Pos('project=' + ExpandFileName(ProjectPath), Saved) > 0);
 end;
 
 procedure TMainFormSessionTests.SnapshotUserSettings;
