@@ -45,6 +45,7 @@ type
     FRestarts: Integer;
     FRunner: ITyProcessRunner;
     FStartFailureReason: string;
+    FResendOnStart: Boolean;
     FStarted: Boolean;
     FWorkerPath: string;
     function EnsureRunner: Boolean;
@@ -111,6 +112,8 @@ begin
     Exit;
   FContext := AContext;
   Stop;
+  if FStarted then
+    FResendOnStart := True;
   FStarted := False;
 end;
 
@@ -186,8 +189,9 @@ begin
     end;
   end;
   FStartFailureReason := '';
-  if FStarted then
+  if FStarted or FResendOnStart then
     ResendMirrors;
+  FResendOnStart := False;
   FStarted := True;
   Result := True;
 end;
