@@ -65,7 +65,7 @@ and the branch merged ([`tycontrols-4b.md`](../acceptance/tycontrols-4b.md), "Af
 Stage 2 has resumed with its first task on `feature/0.9-restore-project`: a restart reopens the session's
 Project Groups and active Project before its Documents (F124). Its record is
 [`stage-2.md`](../acceptance/stage-2.md). Its gate passed at `467dff1` (0.9.404.0, 3464 tests) on
-2026-12-18; the branch waits for the customer's window check.
+2026-12-18; the customer passed the window check that day and the branch merged.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
