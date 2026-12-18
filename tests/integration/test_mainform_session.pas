@@ -68,6 +68,7 @@ type
     procedure ARestartReopensTheGroupAndItsActiveProject;
     procedure AProjectThatHasGoneIsNamedAndItsDocumentsStillOpen;
     procedure OpeningAProjectNamesItInTheSessionAtOnce;
+    procedure AProjectOpenedOnPurposeWinsOverTheSessionsProject;
   end;
 
 implementation
@@ -289,6 +290,25 @@ begin
   Saved := string(ReadTestFile(SessionPath));
   AssertTrue('and it names the project: ' + Saved,
     Pos('project=' + ExpandFileName(ProjectPath), Saved) > 0);
+end;
+
+procedure TMainFormSessionTests.
+  AProjectOpenedOnPurposeWinsOverTheSessionsProject;
+var
+  AppPath, Folder, ToolPath: string;
+begin
+  Folder := ProjectFolder('purpose');
+  AppPath := WriteProject(Folder, 'app');
+  ToolPath := WriteProject(Folder, 'tool');
+  AssertTrue('the first project opens', FForm.OpenDocument(AppPath));
+
+  FForm.Free;
+  FForm := TMainForm.Create(nil);
+
+  AssertTrue('the other project in the same folder opens',
+    FForm.OpenDocument(ToolPath));
+  AssertEquals('it stays the active project', ExpandFileName(ToolPath),
+    FForm.Controller.ActiveProjectPath);
 end;
 
 procedure TMainFormSessionTests.SnapshotUserSettings;
