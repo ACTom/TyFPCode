@@ -127,7 +127,11 @@ for a file that is not Pascal. Not tested: a folder holding thousands of units. 
 the folder once per references or rename request, on the UI thread, and the worker parses units only as
 a request needs them.
 
-**Gate:** not yet run.
+**Gate:** `tools/gate.ps1` passed at git `a35207a`, 0.9.405.0, 3476 tests, 0 errors, 0 failures, on its
+second run, on 2026-12-19. The first, at `0d58a89`, lost only `AClickOnTheTitleBoxThatClosesItDoesNotReopenIt`:
+the cursor was found at 1280,1035 after the test had put it at 1146,271, while the session had seen no
+input for 56 minutes; the test passed alone three times out of three (F142's pattern). Both runs left
+the 76 `fpctest*.tmp` files in `tests/fixtures/lpi` at 76.
 **Window check:** waits for the customer. To look at:
 1. With no project open, open a `.pas` from a folder of units, such as `src/core/tyfpcode.core.session.pas`
    from a fresh start: the Outline fills, F12 on a type from another unit in that folder jumps there,

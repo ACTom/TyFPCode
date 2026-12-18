@@ -68,8 +68,9 @@ Project Groups and active Project before its Documents (F124). Its record is
 2026-12-18; the customer passed the window check that day and the branch merged.
 The second task is on `feature/0.9-lone-file-navigation`: a Pascal file opened without a project is
 analysed from its own folder (F125), the worker no longer runs in the folder it analyses (F140), and a
-worker started by a context switch is told about every open document (F147). It waits for its gate and
-the customer's window check.
+worker started by a context switch is told about every open document (F147). Its gate passed at
+`a35207a` (0.9.405.0, 3476 tests) on 2026-12-19, on its second run; the first lost one cursor test to
+something outside it. The branch waits for the customer's window check.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
