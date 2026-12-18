@@ -72,6 +72,7 @@ type
     procedure RenameRefusesACaretThatNamesNothing;
     procedure OutlineListsDeclarations;
     procedure ALoneFileContextResolvesADefinitionBesideIt;
+    procedure ANonAsciiLiteralDoesNotBreakTheOutline;
   end;
 
 implementation
@@ -804,6 +805,31 @@ begin
   AssertEquals('in the unit beside the file', 'refs_target.pas',
     ExtractFileName(Response.Items[0].Path));
   AssertEquals('on the declaring line', 10, Response.Items[0].Line);
+end;
+
+procedure TLangWorkerTests.ANonAsciiLiteralDoesNotBreakTheOutline;
+var
+  Request: TTyLangRequest;
+  Response: TTyLangResponse;
+begin
+  StartWorker;
+  OpenMirror('refs_target.pas', 1, 'unit refs_target;'#13#10 +
+    'interface'#13#10 +
+    'resourcestring'#13#10 +
+    '  Ellipsis = ''' + #$E2#$80#$A6 + ''';'#13#10 +
+    '  AfterIt = ''Close'';'#13#10 +
+    'type'#13#10 +
+    '  TAfterTheLiterals = class'#13#10 +
+    '  end;'#13#10 +
+    'implementation'#13#10 +
+    'end.'#13#10);
+  Request := RequestFor(lrkOutline, 'refs_target.pas', 1);
+  AssertTrue('outline must answer', FHarness.Ask(Request, Response));
+  AssertEquals('a UTF-8 literal is read as UTF-8 whatever the console ' +
+    'code page, so the unit still parses: ' + Response.Reason, Ord(loOk),
+    Ord(Response.Outcome));
+  AssertTrue('and the declaration after the literals is listed',
+    Pos('TAfterTheLiterals', Response.Items[High(Response.Items)].Text) > 0);
 end;
 
 initialization
