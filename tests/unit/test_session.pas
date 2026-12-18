@@ -27,6 +27,8 @@ type
     procedure AnEmptyStoreCapturesAnEmptySession;
     procedure TwoWorkspacesKeepSeparateSessions;
     procedure ADroppedPathBeforeTheActiveOneStillActivatesIt;
+    procedure TheProjectAndItsGroupsSurviveARestart;
+    procedure ASessionSavedBeforeProjectsWereNamedNamesNone;
   end;
 
 implementation
@@ -298,6 +300,60 @@ begin
     Dropped.Free;
     Restored.Free;
     Reloaded.Free;
+  end;
+end;
+
+procedure TSessionTests.TheProjectAndItsGroupsSurviveARestart;
+var
+  Folder: string;
+  Groups: TStringList;
+  Reloaded, Session: TTySession;
+begin
+  Folder := IncludeTrailingPathDelimiter(FRoot);
+  Groups := TStringList.Create;
+  Session := TTySession.Create(FWorkspace.StateDirectory);
+  try
+    Groups.Add(Folder + 'work.lpg');
+    Groups.Add(Folder + 'tools.lpg');
+    Session.CaptureProject(Folder + 'app.lpi', Groups);
+    Session.Save;
+  finally
+    Session.Free;
+    Groups.Free;
+  end;
+  Reloaded := TTySession.Create(FWorkspace.StateDirectory);
+  try
+    AssertTrue('the saved session loads', Reloaded.Load);
+    AssertEquals('the active project is named', Folder + 'app.lpi',
+      Reloaded.ProjectPath);
+    AssertEquals('both groups are named', 2, Reloaded.GroupCount);
+    AssertEquals('the first group comes first', Folder + 'work.lpg',
+      Reloaded.Groups[0]);
+    AssertEquals('and the second after it', Folder + 'tools.lpg',
+      Reloaded.Groups[1]);
+  finally
+    Reloaded.Free;
+  end;
+end;
+
+procedure TSessionTests.ASessionSavedBeforeProjectsWereNamedNamesNone;
+var
+  FirstPath: string;
+  Session: TTySession;
+begin
+  FirstPath := WriteSource('first.pas', FirstText);
+  ForceDirectories(FWorkspace.StateDirectory);
+  WriteTestFile(IncludeTrailingPathDelimiter(FWorkspace.StateDirectory) +
+    SessionFileName, RawByteString('schema=1'#13#10'open.0=' + FirstPath +
+    #13#10'active=0'#13#10));
+  Session := TTySession.Create(FWorkspace.StateDirectory);
+  try
+    AssertTrue('the older session loads', Session.Load);
+    AssertEquals('its document is still named', 1, Session.Count);
+    AssertEquals('it names no project', '', Session.ProjectPath);
+    AssertEquals('and no group', 0, Session.GroupCount);
+  finally
+    Session.Free;
   end;
 end;
 

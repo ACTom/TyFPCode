@@ -307,6 +307,7 @@ type
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
     procedure OpeningAProjectExposesIt;
     procedure OpeningAProjectOpensItsMainUnit;
+    procedure RestoringAProjectMakesItActiveAndOpensNoDocument;
     procedure OpeningAProjectWithNoMainUnitOnDiskOpensNoDocument;
     procedure OpeningAMalformedProjectReportsAndLeavesNone;
     procedure BuildWithAProjectSavesEveryModifiedProjectUnit;
@@ -2011,6 +2012,21 @@ begin
   AssertTrue('the main unit is open', Assigned(FController.Document));
   AssertTrue('the open document is the main unit',
     SameFileName(FController.Document.Path, MainPath));
+end;
+
+procedure TControllerTests.RestoringAProjectMakesItActiveAndOpensNoDocument;
+var
+  ProjectPath: string;
+begin
+  ProjectPath := CopyCorpusProject;
+  AssertTrue('the corpus project is restored',
+    FController.RestoreProject(ProjectPath));
+  AssertEquals('it is the active project', ExpandFileName(ProjectPath),
+    FController.ActiveProjectPath);
+  AssertTrue('its main unit is on disk',
+    FileExists(FController.Project.MainUnitPath));
+  AssertEquals('yet restoring it opens no document; the session does that',
+    0, FController.Documents.Count);
 end;
 
 procedure TControllerTests.OpeningAProjectWithNoMainUnitOnDiskOpensNoDocument;

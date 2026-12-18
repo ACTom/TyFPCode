@@ -408,6 +408,9 @@ type
     procedure HandleWelcomeOpenRecent(Sender: TObject; const APath: string);
     procedure HandleBuildClick(Sender: TObject);
     procedure AdoptWorkspaceFor(const APath: string);
+    procedure NoteSessionProjectMissing(const APath: string);
+    procedure RestoreSessionProject;
+    procedure SaveSession;
     procedure AnnounceDiscoveredToolchain;
     procedure AfterDocumentOpened(const APath: string);
     procedure AfterProjectOpened(const APath: string);
@@ -1072,6 +1075,7 @@ const
   CompletionPageRows = 8;
 
   RecoveryNotificationSource = 'recovery';
+  SessionNotificationSource = 'session';
 
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
@@ -1106,6 +1110,9 @@ resourcestring
   HelpWelcomeCaption = 'Welcome';
   RecoveryNotificationTitle = 'Unsaved work can be recovered';
   RecoveryNotificationDetailFormat = '%d files from an earlier session';
+  SessionProjectMissingTitle = 'A project was not reopened';
+  SessionProjectMissingDetailFormat =
+    '%s was not found where the last session left it.';
   RecoveryDiscardQuestionFormat =
     'Discard the unsaved work for %s? The journal is its only copy, and ' +
     'it cannot be recovered afterwards.';
@@ -1397,11 +1404,7 @@ begin
   FTabBodies.Free;
   FTabBodies := nil;
   DropHighlighters;
-  if Assigned(FSession) and Assigned(FController) then
-  begin
-    FSession.Capture(FController.Documents);
-    FSession.Save;
-  end;
+  SaveSession;
   if Assigned(FJournal) and Assigned(FController) then
     for Index := 0 to FController.Documents.Count - 1 do
       if FController.Documents[Index].Modified then
@@ -5971,6 +5974,7 @@ end;
 procedure TMainForm.AfterProjectOpened(const APath: string);
 begin
   AdoptWorkspaceFor(APath);
+  SaveSession;
   FSettings.NoteRecentFile(ExpandFileName(APath));
   FSettings.Save;
   RefreshRecentFiles;
@@ -5980,6 +5984,7 @@ end;
 procedure TMainForm.AfterGroupOpened(const APath: string);
 begin
   AdoptWorkspaceFor(APath);
+  SaveSession;
   FSettings.NoteRecentFile(ExpandFileName(APath));
   FSettings.Save;
   RefreshRecentFiles;
@@ -6001,11 +6006,7 @@ begin
   FSettings.NoteRecentFile(ExpandFileName(APath));
   FSettings.Save;
   RefreshRecentFiles;
-  if Assigned(FSession) then
-  begin
-    FSession.Capture(FController.Documents);
-    FSession.Save;
-  end;
+  SaveSession;
   ShowStartCenter(False);
   TryAutoOpenDesigner(APath);
 end;
@@ -6766,6 +6767,7 @@ begin
   OpenedPath := '';
   if Assigned(FController.Document) then
     OpenedPath := FController.Document.Path;
+  RestoreSessionProject;
   Dropped := TStringList.Create;
   try
     FSession.Restore(FController.Documents, Dropped);
@@ -6778,6 +6780,64 @@ begin
     FController.ActivateDocument(FController.Documents.ActiveIndex);
   RefreshRecovery;
   FController.BindWorkspaceTasks(FWorkspace.Root, TasksReason);
+end;
+
+procedure TMainForm.RestoreSessionProject;
+var
+  Index: Integer;
+  Path: string;
+  Restored: Boolean;
+begin
+  if (FController.ActiveProjectPath <> '') or
+    (FController.Graph.GroupCount > 0) then
+    Exit;
+  Restored := False;
+  for Index := 0 to FSession.GroupCount - 1 do
+  begin
+    Path := FSession.Groups[Index];
+    if FileExists(Path) then
+      Restored := FController.OpenGroup(Path) or Restored
+    else
+      NoteSessionProjectMissing(Path);
+  end;
+  Path := FSession.ProjectPath;
+  if Path <> '' then
+    if FileExists(Path) then
+      Restored := FController.RestoreProject(Path) or Restored
+    else
+      NoteSessionProjectMissing(Path);
+  if Restored then
+  begin
+    RefreshProjectExplorer;
+    RefreshOutline;
+  end;
+end;
+
+procedure TMainForm.NoteSessionProjectMissing(const APath: string);
+begin
+  FNotifications.Notify(ntBackgroundOutcome, SessionProjectMissingTitle,
+    Format(SessionProjectMissingDetailFormat, [APath]),
+    SessionNotificationSource);
+  RenderNotifications;
+end;
+
+procedure TMainForm.SaveSession;
+var
+  Groups: TStringList;
+  Index: Integer;
+begin
+  if not Assigned(FSession) or not Assigned(FController) then
+    Exit;
+  FSession.Capture(FController.Documents);
+  Groups := TStringList.Create;
+  try
+    for Index := 0 to FController.Graph.GroupCount - 1 do
+      Groups.Add(FController.Graph.Groups[Index].Path);
+    FSession.CaptureProject(FController.ActiveProjectPath, Groups);
+  finally
+    Groups.Free;
+  end;
+  FSession.Save;
 end;
 
 procedure TMainForm.RefreshRecentFiles;

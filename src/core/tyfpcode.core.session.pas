@@ -12,17 +12,23 @@ const
   SessionSchemaKey = 'schema';
   SessionSchemaValue = '1';
   SessionActiveKey = 'active';
+  SessionGroupPrefix = 'group.';
   SessionPathPrefix = 'open.';
+  SessionProjectKey = 'project';
   SessionTemporarySuffix = '.new';
 
 type
   TTySession = class
   private
     FActiveIndex: Integer;
+    FGroups: TStringList;
     FPaths: TStringList;
     FPath: string;
+    FProjectPath: string;
     FRoot: string;
     function GetCount: Integer;
+    function GetGroup(AIndex: Integer): string;
+    function GetGroupCount: Integer;
     function GetPath(AIndex: Integer): string;
   public
     constructor Create(const AStateDirectory: string);
@@ -31,10 +37,14 @@ type
     function Restore(AStore: TTyDocumentStore;
       ADropped: TStringList): Integer;
     procedure Capture(AStore: TTyDocumentStore);
+    procedure CaptureProject(const AProjectPath: string; AGroups: TStrings);
     procedure Save;
     property ActiveIndex: Integer read FActiveIndex;
     property Count: Integer read GetCount;
+    property GroupCount: Integer read GetGroupCount;
+    property Groups[AIndex: Integer]: string read GetGroup;
     property Paths[AIndex: Integer]: string read GetPath; default;
+    property ProjectPath: string read FProjectPath;
     property StatePath: string read FPath;
   end;
 
@@ -46,11 +56,13 @@ begin
   FRoot := IncludeTrailingPathDelimiter(AStateDirectory);
   FPath := FRoot + SessionFileName;
   FPaths := TStringList.Create;
+  FGroups := TStringList.Create;
   FActiveIndex := -1;
 end;
 
 destructor TTySession.Destroy;
 begin
+  FGroups.Free;
   FPaths.Free;
   inherited Destroy;
 end;
@@ -58,6 +70,27 @@ end;
 function TTySession.GetCount: Integer;
 begin
   Result := FPaths.Count;
+end;
+
+function TTySession.GetGroupCount: Integer;
+begin
+  Result := FGroups.Count;
+end;
+
+function TTySession.GetGroup(AIndex: Integer): string;
+begin
+  if (AIndex < 0) or (AIndex >= FGroups.Count) then
+    Exit('');
+  Result := FGroups[AIndex];
+end;
+
+procedure TTySession.CaptureProject(const AProjectPath: string;
+  AGroups: TStrings);
+begin
+  FProjectPath := AProjectPath;
+  FGroups.Clear;
+  if Assigned(AGroups) then
+    FGroups.AddStrings(AGroups);
 end;
 
 function TTySession.GetPath(AIndex: Integer): string;
@@ -84,6 +117,8 @@ var
   Value: string;
 begin
   FPaths.Clear;
+  FGroups.Clear;
+  FProjectPath := '';
   FActiveIndex := -1;
   if not FileExists(FPath) then
     Exit(True);
@@ -104,6 +139,15 @@ begin
       FPaths.Add(Value);
       Inc(I);
     until False;
+    I := 0;
+    repeat
+      Value := Entries.Values[SessionGroupPrefix + IntToStr(I)];
+      if Value = '' then
+        Break;
+      FGroups.Add(Value);
+      Inc(I);
+    until False;
+    FProjectPath := Entries.Values[SessionProjectKey];
     if not TryStrToInt(Entries.Values[SessionActiveKey], FActiveIndex) then
       FActiveIndex := -1;
   finally
@@ -127,6 +171,9 @@ begin
     for I := 0 to FPaths.Count - 1 do
       Entries.Values[SessionPathPrefix + IntToStr(I)] := FPaths[I];
     Entries.Values[SessionActiveKey] := IntToStr(FActiveIndex);
+    for I := 0 to FGroups.Count - 1 do
+      Entries.Values[SessionGroupPrefix + IntToStr(I)] := FGroups[I];
+    Entries.Values[SessionProjectKey] := FProjectPath;
     TemporaryPath := FPath + SessionTemporarySuffix;
     if FileExists(TemporaryPath) then
       SysUtils.DeleteFile(TemporaryPath);

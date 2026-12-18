@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.403.0`
-Test count: 3455
+Version: declared in the project files, currently `0.9.404.0`
+Test count: 3464
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -62,6 +62,11 @@ file's symbols after a switch to a file that has none (F144). Its gate passed at
 disconnected and lost seven tests that read the cursor. The customer passed the window check that day
 and the branch merged ([`tycontrols-4b.md`](../acceptance/tycontrols-4b.md), "After acceptance").
 
+Stage 2 has resumed with its first task on `feature/0.9-restore-project`: a restart reopens the session's
+Project Groups and active Project before its Documents (F124). Its record is
+[`stage-2.md`](../acceptance/stage-2.md). Its gate passed at `467dff1` (0.9.404.0, 3464 tests) on
+2026-12-18; the customer passed the window check that day and the branch merged.
+
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
 | 1 — a base worth building on | a clean clone reaches green with one command | the implementer |
@@ -96,7 +101,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F121 | `AGENTS.md` was a second copy of `CLAUDE.md` under another title, so every correction to one left the other stale. **Fixed** by making it a pointer to `CLAUDE.md`. | Found in review |
 | F122 | `DiagnosticsReportASyntaxErrorFromTheMirror` injected its syntax error by deleting `LineEnding + 'end.' + LineEnding` from a corpus file read from disk. Text files are stored with LF, so the test passed only where git converts them to CRLF on checkout: a Windows checkout with `core.autocrlf=false` failed it, and so would every Linux or macOS checkout. Found by the plan's Review Focus item 3, which no task had tested. **Fixed** by normalising the text with `AdjustLineBreaks` first; red before and green after in the same `autocrlf=false` clone. | Review Focus, found at stage exit |
 | F123 | The first window pass followed a checklist that opened a lone `.pas`, and steps 1, 2 and 4 failed. `TAppController.LanguageAvailable` refuses Pascal analysis without a Project, unchanged since the baseline, so the premise was wrong, not the frame. It exposed a real gap: `test_langworker` drives the worker directly and the form tests feed the Outline staged responses, so nothing covered `.lpi` to real worker to Outline to navigation, the shape of the `0.1.4.5` defect. **Fixed** by `OpeningAProjectFillsTheOutlineFromTheRealWorker`, proved by two mutations (unwired double-click: access violation; no outline request: `nothing to show`), and by a run with the worker binary moved aside, which reports `Pascal analysis is unavailable: Could not start process ...`. | Found by the window pass |
-| F124 | The session restores Documents and never a Project: `tyfpcode.core.session` does not name one. After a restart the main unit's tab is back and the Outline says `Open a Lazarus project before using Pascal navigation.` Inherited. **Open**, a Stage 2 item: self-hosting restarts constantly. | Found by the window pass |
+| F124 | The session restores Documents and never a Project: `tyfpcode.core.session` does not name one. After a restart the main unit's tab is back and the Outline says `Open a Lazarus project before using Pascal navigation.` Inherited. **Fixed** by Stage 2's first task: the session also names the open Project Groups and the active Project, and the window opens them before it restores the Documents, without reopening a main unit the user had closed. A group or project that has gone is named in a notification and the Documents still open. Pinned by `TSessionTests`, `RestoringAProjectMakesItActiveAndOpensNoDocument` and six `TMainFormSessionTests`. | Found by the window pass |
 | F125 | A lone Pascal file gets no Outline, completion, definition or references. Lazarus offers those without a project, so this sits under the anti-goal. The refusal text is also cut off by the narrow panel, and every tool window repeats its own title in a second header (`Outline` over `Outline`). Inherited. **Open**: the first for Stage 2, the rest for Stage 3. | Found by the window pass |
 | F126 | The README, the documents index and the Stage 1 plan said Lazarus 4.8; `lazbuild --version` on the only machine that has ever built this says 4.4. **Fixed**: 4.4 is what the evidence covers. | Found by the window pass |
 | F127 | The project could not be built without its scripts: a fresh clone gave `Broken dependency: tyfpcode_core` under plain `lazbuild`, because every dependency and the generated version include came from PowerShell. The customer asked for Lazarus idiom on the first day, and Stage 1 kept the scripts. **Fixed**: own packages through `DefaultFilename`, external ones by name, the version in the project files (SCR-8), `.lpg`, and thin wrappers. See `2026-11-05-tyfpcode-lazarus-native.md`. | Customer review |
@@ -118,6 +123,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F144 | The Outline kept the previous file's symbols after a switch to a file with none, such as a `.lpr` holding only `begin` and `end`. The language worker answers an empty outline with `loEmpty`, and `TAppController.HandleLanguageResponse` had no branch for it; nor did a switch of Documents drop the old items, so the breadcrumb read them too. A late answer for the previous file could also land under the new one. **Fixed**: `NoteOutlineResponse` takes `loEmpty`, a switch empties the outline before the request goes out, and an answer counts only for the request last sent; `AnEmptyOutlineAnswerClearsTheOutline`, `SwitchingDocumentsDropsTheOtherFilesOutline` and `AnOutlineAnswerToAnEarlierRequestIsIgnored`, each red under its own mutation. | Found by the customer in the window, 2026-12-14 |
 | F145 | The Folders section's refresh action came up slowly and on a dark block. Both causes are in TyControls. A change of the header's hover re-lays out the action area and repaints the whole section with the tree in its body: 45 to 180 ms per change on an idle machine and 230 to 390 ms under load, Debug, 400 files (R27). A `ghost` button in the action area fills with the panel's body colour, `#1F1F1F`, on a band that is `#313131` under the pointer (R28). **Worked around**: the action always shows, its `section` style names the band's colour, and the section headers no longer tint under the pointer; `TheRefreshActionSitsOnTheHeaderBand`, red under six mutations. **Open** until the pin holds R27 and R28. | Found by the customer in the window, 2026-12-14 |
 | F143 | While a Code tab is dragged, the poll's `RefreshDocumentStrip` finds the strip's live order differing from the editor tabs and reassigns `Tabs`, so the strip snaps back to its old order on every 50 ms tick until the drop. Found by reading, in the review of the TyControls 4.0 plan's task A7; nothing drags a tab in the suite. The per-tab state the strip now asks for is kept in the editor tabs' order, so whatever stops the snap-back must key that state to the tab, not to its index. **Open**: confirm in the window check, then fix. | TyControls 4.0, A7 review |
+| F146 | The workspace is the folder of the first file opened, and its session is restored only by opening something in that folder first. Opening `tyfpcode.lpg` makes the repository root the workspace; after a restart, opening a recent `.pas` from `ide/` adopts `ide/` and restores nothing. The Start Center and Welcome list recent files, where the product design (Start Center) promises recent Workspaces. Found while fixing F124. **Open**: Stage 2's third task, opening TyFPCode in TyFPCode, decides it. | Stage 2, task 1 |
 
 ## Rulings in force
 
@@ -267,6 +273,17 @@ Two more were made on 2026-12-14, fixing what the customer found in the window:
 - Ruling: a switch of Documents empties the Outline at once, and an outline answer counts only for the
   request last sent — symbols of another file are wrong under the new tab, and so in the breadcrumb — cost
   if wrong: the Outline is empty for the moment between a tab switch and the worker's answer.
+
+Three more were made on 2026-12-18, in Stage 2's first task:
+- Ruling: the session's groups and project are restored only into a window that has none open yet — a
+  project the user opens on purpose in the same folder must not be replaced by the one the session names —
+  cost if wrong: a restart that should have added the session's project beside another needs it opened
+  by hand.
+- Ruling: a restored project does not open its main unit — the session restores the Documents it
+  captured, and a main unit the user had closed stays closed — cost if wrong: one argument to flip.
+- Ruling: a group or project the session names but that has gone is reported as a background-outcome
+  notification, not a dialog — the user did not ask for anything at that moment, and the Documents still
+  open — cost if wrong: the notification's kind changes.
 
 R1 (docking presentation) and R2 (terminal view) were already in the old pin: `TTyToolWindowBar`,
 `TTyToolWindowManager` and `TTyTerminalView`.

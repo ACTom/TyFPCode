@@ -404,6 +404,8 @@ type
     procedure ClearGroupProblem(const APath: string);
     function FindLoadedPackage(const APath: string): TTyPackage;
     procedure ReleaseActiveProject;
+    function ActivateProject(const APath: string;
+      ALoadMainUnit: Boolean): Boolean;
     function GroupListsPackage(const AName: string): Boolean;
     function GetArtifactAvailable: Boolean;
     function GetDocument: TTyDocument;
@@ -635,6 +637,7 @@ type
     function OpenFile: Boolean; overload;
     function OpenFile(const APath: string): Boolean; overload;
     function OpenProject(const APath: string): Boolean;
+    function RestoreProject(const APath: string): Boolean;
     function OpenGroup(const APath: string): Boolean;
     function GroupTargetProblem(const APath: string): string;
     function SetActiveProject(const APath: string): Boolean;
@@ -6579,6 +6582,17 @@ begin
 end;
 
 function TAppController.OpenProject(const APath: string): Boolean;
+begin
+  Result := ActivateProject(APath, True);
+end;
+
+function TAppController.RestoreProject(const APath: string): Boolean;
+begin
+  Result := ActivateProject(APath, False);
+end;
+
+function TAppController.ActivateProject(const APath: string;
+  ALoadMainUnit: Boolean): Boolean;
 var
   ErrorReason: string;
   MainPath: string;
@@ -6605,7 +6619,7 @@ begin
   Result := True;
   FStartupProjectPath := FProject.Path;
   MainPath := FProject.MainUnitPath;
-  if (MainPath <> '') and FileExists(MainPath) then
+  if ALoadMainUnit and (MainPath <> '') and FileExists(MainPath) then
     LoadDocument(MainPath);
   ForgetArtifact;
   RebuildAnalysisContext;
