@@ -189,6 +189,7 @@ end;
 procedure ProjectPackages(AProject: TTyProject; AProjectOptions: TDOMElement);
 var
   Container: TDOMElement;
+  DefaultPath: string;
   Index: Integer;
   ItemElement: TDOMElement;
   PackageName: string;
@@ -198,8 +199,12 @@ begin
   begin
     ItemElement := ListItem(Container, 'Item', Index, 1);
     PackageName := ChildValue(ItemElement, 'PackageName');
-    if PackageName <> '' then
-      AProject.AddPackage(PackageName);
+    if PackageName = '' then
+      Continue;
+    DefaultPath := ChildValue(ItemElement, 'DefaultFilename');
+    if DefaultPath <> '' then
+      DefaultPath := ResolvedAgainst(AProject.Root, DefaultPath);
+    AProject.AddPackage(PackageName, DefaultPath);
   end;
 end;
 

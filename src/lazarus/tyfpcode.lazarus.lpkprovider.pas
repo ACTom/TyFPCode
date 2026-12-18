@@ -14,6 +14,19 @@ type
       out AErrorReason: string): Boolean; static;
   end;
 
+  TTyPackageLinks = class
+  private
+    FGlobal: TStringList;
+    FUser: TStringList;
+    FUserLastUsed: TStringList;
+    procedure ReadGlobalLinks(const ALazarusDirectory: string);
+    procedure ReadUserLinks(const AConfigDirectory: string);
+  public
+    constructor Create(const ALazarusDirectory, AConfigDirectory: string);
+    destructor Destroy; override;
+    function Locate(const AName: string): string;
+  end;
+
 implementation
 
 uses
@@ -155,9 +168,101 @@ begin
   end;
 end;
 
+function PackageWidgetType: string;
+begin
+  {$IFDEF WINDOWS}
+  Result := 'win32';
+  {$ELSE}
+  {$IFDEF DARWIN}
+  Result := 'cocoa';
+  {$ELSE}
+  Result := 'gtk2';
+  {$ENDIF}
+  {$ENDIF}
+end;
+
+function ExpandedPackageMacros(const ADeclared: string;
+  out AExpanded: string): Boolean;
+var
+  Close, Open: Integer;
+  MacroName, Value: string;
+begin
+  AExpanded := ADeclared;
+  repeat
+    Open := Pos('$(', AExpanded);
+    if Open = 0 then
+      Exit(True);
+    Close := Pos(')', Copy(AExpanded, Open, MaxInt));
+    if Close = 0 then
+      Exit(False);
+    Close := Open + Close - 1;
+    MacroName := LowerCase(Copy(AExpanded, Open + 2, Close - Open - 2));
+    if MacroName = 'lclwidgettype' then
+      Value := PackageWidgetType
+    else if MacroName = 'targetos' then
+      Value := LowerCase({$I %FPCTARGETOS%})
+    else if MacroName = 'targetcpu' then
+      Value := LowerCase({$I %FPCTARGETCPU%})
+    else if MacroName = 'srcos' then
+      {$IFDEF WINDOWS}
+      Value := 'win'
+      {$ELSE}
+      Value := 'unix'
+      {$ENDIF}
+    else
+      Exit(False);
+    AExpanded := Copy(AExpanded, 1, Open - 1) + Value +
+      Copy(AExpanded, Close + 1, MaxInt);
+  until False;
+end;
+
+procedure PackageSearchPaths(APackage: TTyPackage;
+  APackageElement: TDOMElement);
+var
+  Container: TDOMElement;
+
+  procedure AddEach(const ADeclared: string; AAsInclude: Boolean);
+  var
+    Cut: Integer;
+    Expanded, Piece, Rest: string;
+  begin
+    Rest := ADeclared;
+    while Rest <> '' do
+    begin
+      Cut := Pos(';', Rest);
+      if Cut = 0 then
+      begin
+        Piece := Rest;
+        Rest := '';
+      end
+      else
+      begin
+        Piece := Copy(Rest, 1, Cut - 1);
+        Delete(Rest, 1, Cut);
+      end;
+      Piece := Trim(Piece);
+      if (Piece = '') or not ExpandedPackageMacros(Piece, Expanded) then
+        Continue;
+      if AAsInclude then
+        APackage.AddIncludePath(ResolvedAgainst(APackage.Root, Expanded))
+      else
+        APackage.AddUnitPath(ResolvedAgainst(APackage.Root, Expanded));
+    end;
+  end;
+
+begin
+  Container := ChildElement(ChildElement(APackageElement, 'CompilerOptions'),
+    'SearchPaths');
+  if not Assigned(Container) then
+    Exit;
+  AddEach(ChildValue(Container, 'IncludeFiles'), True);
+  AddEach(ChildValue(Container, 'OtherUnitFiles'), False);
+end;
+
 procedure PackageRequires(APackage: TTyPackage; APackageElement: TDOMElement);
 var
   Container: TDOMElement;
+  DefaultPath: string;
   Index: Integer;
   ItemElement: TDOMElement;
   RequiredName: string;
@@ -169,9 +274,118 @@ begin
     if not Assigned(ItemElement) then
       Continue;
     RequiredName := ChildValue(ItemElement, 'PackageName');
-    if RequiredName <> '' then
-      APackage.AddRequired(RequiredName);
+    if RequiredName = '' then
+      Continue;
+    DefaultPath := ChildValue(ItemElement, 'DefaultFilename');
+    if DefaultPath <> '' then
+      DefaultPath := ResolvedAgainst(APackage.Root, DefaultPath);
+    APackage.AddRequired(RequiredName, DefaultPath);
   end;
+end;
+
+constructor TTyPackageLinks.Create(const ALazarusDirectory,
+  AConfigDirectory: string);
+begin
+  inherited Create;
+  FGlobal := TStringList.Create;
+  FUser := TStringList.Create;
+  FUserLastUsed := TStringList.Create;
+  if ALazarusDirectory <> '' then
+    ReadGlobalLinks(ALazarusDirectory);
+  if AConfigDirectory <> '' then
+    ReadUserLinks(AConfigDirectory);
+end;
+
+destructor TTyPackageLinks.Destroy;
+begin
+  FUserLastUsed.Free;
+  FUser.Free;
+  FGlobal.Free;
+  inherited Destroy;
+end;
+
+procedure TTyPackageLinks.ReadGlobalLinks(const ALazarusDirectory: string);
+var
+  Base, Folder, LinkName, Target: string;
+  Cut: Integer;
+  Found: TSearchRec;
+  Lines: TStringList;
+begin
+  Folder := IncludeTrailingPathDelimiter(ALazarusDirectory) + 'packager' +
+    PathDelim + 'globallinks' + PathDelim;
+  if FindFirst(Folder + '*.lpl', faAnyFile, Found) <> 0 then
+    Exit;
+  Lines := TStringList.Create;
+  try
+    repeat
+      Base := ChangeFileExt(Found.Name, '');
+      Cut := LastDelimiter('-', Base);
+      if Cut > 1 then
+        LinkName := LowerCase(Copy(Base, 1, Cut - 1))
+      else
+        LinkName := LowerCase(Base);
+      try
+        Lines.LoadFromFile(Folder + Found.Name);
+      except
+        on E: Exception do
+          Continue;
+      end;
+      if Lines.Count = 0 then
+        Continue;
+      Target := StringReplace(Trim(Lines[0]), '$(LazarusDir)',
+        ExcludeTrailingPathDelimiter(ALazarusDirectory),
+        [rfReplaceAll, rfIgnoreCase]);
+      FGlobal.Values[LinkName] := ExpandFileName(SetDirSeparators(Target));
+    until FindNext(Found) <> 0;
+  finally
+    FindClose(Found);
+    Lines.Free;
+  end;
+end;
+
+procedure TTyPackageLinks.ReadUserLinks(const AConfigDirectory: string);
+var
+  Container, ItemElement: TDOMElement;
+  Index: Integer;
+  LastUsed, LinkName, Target: string;
+  LinksFile: TTyLpiFile;
+begin
+  LinksFile := TTyLpiFile.Create;
+  try
+    if not LinksFile.LoadFromFile(IncludeTrailingPathDelimiter(
+      AConfigDirectory) + 'packagefiles.xml') then
+      Exit;
+    Container := ChildElement(LinksFile.Document.DocumentElement,
+      'UserPkgLinks');
+    for Index := 0 to ListItemCount(Container, 'Item') - 1 do
+    begin
+      ItemElement := ListItem(Container, 'Item', Index, 1);
+      if not Assigned(ItemElement) then
+        Continue;
+      LinkName := LowerCase(ChildValue(ItemElement, 'Name'));
+      Target := ChildValue(ItemElement, 'Filename');
+      LastUsed := ChildValue(ItemElement, 'LastUsed');
+      if (LinkName = '') or (Target = '') or not FileExists(Target) then
+        Continue;
+      if (FUser.IndexOfName(LinkName) >= 0) and
+        (FUserLastUsed.Values[LinkName] >= LastUsed) then
+        Continue;
+      FUser.Values[LinkName] := ExpandFileName(Target);
+      FUserLastUsed.Values[LinkName] := LastUsed;
+    end;
+  finally
+    LinksFile.Free;
+  end;
+end;
+
+function TTyPackageLinks.Locate(const AName: string): string;
+begin
+  Result := FUser.Values[LowerCase(AName)];
+  if Result <> '' then
+    Exit;
+  Result := FGlobal.Values[LowerCase(AName)];
+  if (Result <> '') and not FileExists(Result) then
+    Result := '';
 end;
 
 class function TTyLpkProvider.TryOpen(const APath: string;
@@ -206,6 +420,7 @@ begin
     APackage.SetPackageKind(ChildValue(PackageElement, 'Type'));
     PackageFiles(APackage, PackageElement);
     PackageRequires(APackage, PackageElement);
+    PackageSearchPaths(APackage, PackageElement);
   finally
     LpkFile.Free;
   end;

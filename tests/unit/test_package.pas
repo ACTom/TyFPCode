@@ -17,6 +17,8 @@ type
     procedure PackageReadsAFileListThatDeclaresNoCount;
     procedure PackageKeepsTheOriginalBytesForUnrepresentedContent;
     procedure PackageOfMalformedXmlReportsAndYieldsNoPackage;
+    procedure PackageReadsItsSearchPathsAndWhereItsRequirementsAre;
+    procedure PackageLinksPreferTheUserLinkThenTheLazarusOne;
   end;
 
 implementation
@@ -87,6 +89,99 @@ begin
       Package.RequiredCount);
   finally
     Package.Free;
+  end;
+end;
+
+procedure TPackageTests.PackageReadsItsSearchPathsAndWhereItsRequirementsAre;
+var
+  ErrorReason, FailedPath, Path, Root: string;
+  Package: TTyPackage;
+begin
+  Root := IncludeTrailingPathDelimiter(CreateTestDirectory('tyfpcode-lpk-paths-'));
+  try
+    Path := Root + 'demo.lpk';
+    WriteTestFile(Path, '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+      '<CONFIG><Package Version="5"><Name Value="demo"/>' +
+      '<CompilerOptions><SearchPaths>' +
+      '<IncludeFiles Value="include"/>' +
+      '<OtherUnitFiles Value="forms;$(LCLWidgetType);$(NoSuchMacro)\x"/>' +
+      '</SearchPaths></CompilerOptions>' +
+      '<RequiredPkgs Count="2">' +
+      '<Item1><PackageName Value="sibling"/>' +
+      '<DefaultFilename Value="sibling.lpk"/></Item1>' +
+      '<Item2><PackageName Value="LCLBase"/></Item2>' +
+      '</RequiredPkgs></Package></CONFIG>'#10);
+    AssertTrue('the package opens',
+      TTyLpkProvider.TryOpen(Path, Package, ErrorReason));
+    try
+      AssertEquals('two unit paths survive; one names an unknown macro', 2,
+        Package.UnitPathCount);
+      AssertEquals('a plain path resolves against the package folder',
+        Root + 'forms', Package.UnitPaths[0]);
+      AssertEquals('the widget type is this platform''s',
+        Root + 'win32', Package.UnitPaths[1]);
+      AssertEquals('one include path', 1, Package.IncludePathCount);
+      AssertEquals('resolved the same way', Root + 'include',
+        Package.IncludePaths[0]);
+      AssertEquals('a requirement names where its package is',
+        Root + 'sibling.lpk', Package.RequiredDefaultPaths[0]);
+      AssertEquals('or nowhere', '', Package.RequiredDefaultPaths[1]);
+    finally
+      Package.Free;
+    end;
+  finally
+    RemoveTestTree(Root, GetTickCount64 + TestTreeRemovalDeadlineMs,
+      FailedPath);
+  end;
+end;
+
+procedure TPackageTests.PackageLinksPreferTheUserLinkThenTheLazarusOne;
+var
+  Config, FailedPath, Lazarus, Root: string;
+  Links: TTyPackageLinks;
+begin
+  Root := IncludeTrailingPathDelimiter(CreateTestDirectory('tyfpcode-pkglinks-'));
+  try
+    Lazarus := Root + 'lazarus' + PathDelim;
+    Config := Root + 'config' + PathDelim;
+    ForceDirectories(Lazarus + 'packager' + PathDelim + 'globallinks');
+    ForceDirectories(Lazarus + 'comp');
+    ForceDirectories(Config + 'mine');
+    WriteTestFile(Lazarus + 'comp' + PathDelim + 'shared.lpk', '<CONFIG/>');
+    WriteTestFile(Lazarus + 'comp' + PathDelim + 'onlyglobal.lpk', '<CONFIG/>');
+    WriteTestFile(Config + 'mine' + PathDelim + 'shared.lpk', '<CONFIG/>');
+    WriteTestFile(Lazarus + 'packager' + PathDelim + 'globallinks' +
+      PathDelim + 'shared-1.2.lpl', '$(LazarusDir)/comp/shared.lpk'#10);
+    WriteTestFile(Lazarus + 'packager' + PathDelim + 'globallinks' +
+      PathDelim + 'onlyglobal-0.lpl', '$(LazarusDir)/comp/onlyglobal.lpk'#10);
+    WriteTestFile(Config + 'packagefiles.xml',
+      '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+      '<CONFIG><UserPkgLinks Version="3" Count="3">' +
+      '<Item1><Name Value="Shared"/><Filename Value="' + Config + 'mine' +
+      PathDelim + 'shared.lpk"/><LastUsed Value="2026/12/01 10:00:00"/></Item1>' +
+      '<Item2><Name Value="onlyglobal"/><Filename Value="' + Config +
+      'gone' + PathDelim + 'onlyglobal.lpk"/>' +
+      '<LastUsed Value="2026/12/02 10:00:00"/></Item2>' +
+      '<Item3><Name Value="userless"/><Filename Value="' + Config + 'mine' +
+      PathDelim + 'shared.lpk"/><LastUsed Value="2026/12/03 10:00:00"/></Item3>' +
+      '</UserPkgLinks></CONFIG>'#10);
+    Links := TTyPackageLinks.Create(Lazarus, Config);
+    try
+      AssertEquals('a user link wins, whatever the case of its name',
+        Config + 'mine' + PathDelim + 'shared.lpk', Links.Locate('shared'));
+      AssertEquals('a user link to a file that is gone gives way to ' +
+        'Lazarus''s own', Lazarus + 'comp' + PathDelim + 'onlyglobal.lpk',
+        Links.Locate('OnlyGlobal'));
+      AssertEquals('a package only the user links is found',
+        Config + 'mine' + PathDelim + 'shared.lpk', Links.Locate('userless'));
+      AssertEquals('an unknown name finds nothing', '',
+        Links.Locate('nowhere'));
+    finally
+      Links.Free;
+    end;
+  finally
+    RemoveTestTree(Root, GetTickCount64 + TestTreeRemovalDeadlineMs,
+      FailedPath);
   end;
 end;
 

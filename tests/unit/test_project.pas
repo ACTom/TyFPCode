@@ -26,6 +26,7 @@ type
     procedure ProjectionReadsAUnitListThatDeclaresNoCount;
     procedure ProjectionReadsModesAndPackagesThatDeclareNoCount;
     procedure ProjectionReadsIndexedItemsWhenTheContainerDeclaresNoCount;
+    procedure ProjectionReadsTheDefaultFilenameOfARequiredPackage;
   end;
 
 implementation
@@ -77,6 +78,40 @@ begin
       Project.DefaultBuildModeName);
   finally
     Project.Free;
+  end;
+end;
+
+procedure TProjectTests.ProjectionReadsTheDefaultFilenameOfARequiredPackage;
+var
+  ErrorReason, FailedPath, Path, Root: string;
+  Project: TTyProject;
+begin
+  Root := IncludeTrailingPathDelimiter(CreateTestDirectory('tyfpcode-lpi-default-'));
+  try
+    ForceDirectories(Root + 'app');
+    Path := Root + 'app' + PathDelim + 'app.lpi';
+    WriteTestFile(Path, '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+      '<CONFIG><ProjectOptions><Version Value="12"/>' +
+      '<RequiredPackages Count="2">' +
+      '<Item1><PackageName Value="own_core"/>' +
+      '<DefaultFilename Value="../packages/own_core.lpk"/></Item1>' +
+      '<Item2><PackageName Value="LCL"/></Item2>' +
+      '</RequiredPackages></ProjectOptions></CONFIG>'#10);
+    AssertTrue('the project opens',
+      TTyLpiProvider.TryOpen(Path, Project, ErrorReason));
+    try
+      AssertEquals('both packages are named', 2, Project.PackageCount);
+      AssertEquals('the first names where its package is, against the root',
+        Root + 'packages' + PathDelim + 'own_core.lpk',
+        Project.PackageDefaultPaths[0]);
+      AssertEquals('the second names nowhere', '',
+        Project.PackageDefaultPaths[1]);
+    finally
+      Project.Free;
+    end;
+  finally
+    RemoveTestTree(Root, GetTickCount64 + TestTreeRemovalDeadlineMs,
+      FailedPath);
   end;
 end;
 
