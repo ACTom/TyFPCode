@@ -50,7 +50,8 @@ Found while doing it: the workspace is the folder of the first file opened, so a
 session only when the first thing opened is in that same folder; the Start Center lists recent files, not
 recent workspaces (F146).
 
-**Gate:** not yet run.
+**Gate:** `tools/gate.ps1` passed at git `467dff1`, 0.9.404.0, 3464 tests, 0 errors, 0 failures, on its
+first run, on 2026-12-18. The untracked `fpctest*.tmp` files in `tests/fixtures/lpi` now number 73 (F140).
 **Window check:** waits for the customer. To look at:
 1. Open `ide/tyfpcode.lpi`, open a unit beside it, close the window. Start again and open that unit from
    Welcome's recent list: the Projects view shows the project, the Outline fills, and the Documents are
