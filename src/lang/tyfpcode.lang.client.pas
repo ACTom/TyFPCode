@@ -87,7 +87,15 @@ type
     property StartFailureReason: string read FStartFailureReason;
   end;
 
+function LanguageWorkerScratchDirectory: string;
+
 implementation
+
+function LanguageWorkerScratchDirectory: string;
+begin
+  Result := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+    'tyfpcode-langworker';
+end;
 
 constructor TTyLanguageClient.Create(const AProcesses: ITyProcessFactory;
   const AWorkerPath: string);
@@ -141,7 +149,8 @@ begin
   Add('--source-directories=' + FContext.SourceDirectories);
   Add('--fpc-source=' + FContext.FpcSourceDirectory);
   Add('--lazarus=' + FContext.LazarusDirectory);
-  Result.WorkingDirectory := FContext.ProjectRoot;
+  Result.WorkingDirectory := LanguageWorkerScratchDirectory;
+  ForceDirectories(Result.WorkingDirectory);
   Result.MaxBufferedBytes := 0;
   Result.KeepInputOpen := True;
 end;

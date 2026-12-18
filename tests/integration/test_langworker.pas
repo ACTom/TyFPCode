@@ -7,7 +7,8 @@ interface
 uses
   Classes, SysUtils, fpcunit, testregistry, test_support,
   tyfpcode.core.buildcontext, tyfpcode.core.process, tyfpcode.core.toolchain,
-  tyfpcode.lang.context, tyfpcode.lang.contextbuilder, tyfpcode.lang.protocol;
+  tyfpcode.lang.client, tyfpcode.lang.context, tyfpcode.lang.contextbuilder,
+  tyfpcode.lang.protocol;
 
 type
   TTyWorkerHarness = class
@@ -145,7 +146,8 @@ begin
   Add('--source-directories=' + AContext.SourceDirectories);
   Add('--fpc-source=' + AContext.FpcSourceDirectory);
   Add('--lazarus=' + AContext.LazarusDirectory);
-  Spec.WorkingDirectory := AContext.ProjectRoot;
+  Spec.WorkingDirectory := LanguageWorkerScratchDirectory;
+  ForceDirectories(Spec.WorkingDirectory);
   Spec.MaxBufferedBytes := 0;
   Spec.KeepInputOpen := True;
 
