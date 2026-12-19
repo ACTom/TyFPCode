@@ -26,6 +26,7 @@ type
     procedure ABuildThatWroteANewArtifactKeepsIt;
     procedure CopiesNothingHoldsAreRemovedAndOthersStay;
     procedure AnOldFileWithNoArtifactBesideItIsLeftAlone;
+    procedure AFileThatOnlyStartsLikeACopyIsLeftAlone;
   end;
 
 implementation
@@ -182,6 +183,21 @@ begin
   AssertEquals('nothing is removed', 0, RemoveSetAsideCopies(Artifact));
   AssertTrue('a .old file whose artifact is absent is not ours to delete',
     FileExists(Artifact + '.old'));
+end;
+
+procedure TSetAsideTests.AFileThatOnlyStartsLikeACopyIsLeftAlone;
+var
+  Artifact: string;
+begin
+  Artifact := FRoot + 'app.exe';
+  WriteTestFile(Artifact, 'the current build');
+  WriteTestFile(Artifact + '.older', 'not a copy');
+  WriteTestFile(Artifact + '.old.txt', 'not a copy either');
+  AssertEquals('nothing is removed', 0, RemoveSetAsideCopies(Artifact));
+  AssertTrue('a name that goes on past .old stays',
+    FileExists(Artifact + '.older'));
+  AssertTrue('and so does one with its own extension',
+    FileExists(Artifact + '.old.txt'));
 end;
 
 initialization
