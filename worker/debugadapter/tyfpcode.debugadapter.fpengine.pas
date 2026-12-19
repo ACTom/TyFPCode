@@ -70,6 +70,7 @@ type
     procedure ReleaseController;
     procedure FreeBreakpointHandles;
     procedure ApplyBreakpoints(AIndex: Integer);
+    function BreakpointStates(AIndex: Integer): TTyDebugBreakpointSet;
     function BreakpointIndex(const AFileName: string): Integer;
     function IsUserBreakpoint(ABreakpoint: TFpDbgBreakpoint): Boolean;
     procedure HandleLaunch(const ARequest: TTyDebugRequest);
@@ -474,6 +475,27 @@ begin
       FBreakpoints[AIndex].FileName, FBreakpoints[AIndex].Lines[LineIndex]);
 end;
 
+function TTyFpDebugEngine.BreakpointStates(
+  AIndex: Integer): TTyDebugBreakpointSet;
+var
+  LineIndex: Integer;
+begin
+  Result := Default(TTyDebugBreakpointSet);
+  Result.FileName := FBreakpoints[AIndex].FileName;
+  SetLength(Result.Lines, Length(FBreakpoints[AIndex].Lines));
+  for LineIndex := 0 to High(Result.Lines) do
+  begin
+    Result.Lines[LineIndex].Line := FBreakpoints[AIndex].Lines[LineIndex];
+    Result.Lines[LineIndex].State := dbsPending;
+    if (LineIndex <= High(FBreakpoints[AIndex].Handles)) and
+      Assigned(FBreakpoints[AIndex].Handles[LineIndex]) then
+      case FBreakpoints[AIndex].Handles[LineIndex].State of
+        bksOk: Result.Lines[LineIndex].State := dbsVerified;
+        bksFailed: Result.Lines[LineIndex].State := dbsFailed;
+      end;
+  end;
+end;
+
 function TTyFpDebugEngine.IsUserBreakpoint(
   ABreakpoint: TFpDbgBreakpoint): Boolean;
 var
@@ -572,16 +594,7 @@ begin
   for LineIndex := 0 to High(Requested.Lines) do
     FBreakpoints[At].Lines[LineIndex] := Requested.Lines[LineIndex].Line;
   ApplyBreakpoints(At);
-  States := Requested;
-  for LineIndex := 0 to High(States.Lines) do
-  begin
-    States.Lines[LineIndex].State := dbsPending;
-    if Assigned(FBreakpoints[At].Handles[LineIndex]) then
-      case FBreakpoints[At].Handles[LineIndex].State of
-        bksOk: States.Lines[LineIndex].State := dbsVerified;
-        bksFailed: States.Lines[LineIndex].State := dbsFailed;
-      end;
-  end;
+  States := BreakpointStates(At);
   Response := Answer(ARequest);
   Response.Payload := EncodeDebugBreakpointSet(States);
   FWriter.Send(Response);
@@ -930,9 +943,18 @@ end;
 procedure TTyFpDebugEngine.DoCreateProcess(var AContinue: Boolean);
 var
   Index: Integer;
+  Report: TTyDebugResponse;
 begin
   for Index := 0 to High(FBreakpoints) do
+  begin
     ApplyBreakpoints(Index);
+    Report := Default(TTyDebugResponse);
+    Report.Outcome := dbgOk;
+    Report.SessionId := FSessionId;
+    Report.Event := dbeBreakpoints;
+    Report.Payload := EncodeDebugBreakpointSet(BreakpointStates(Index));
+    FWriter.Send(Report);
+  end;
   FreeAndNil(FRaiseBreakpoint);
   FRaiseBreakpoint := FController.CurrentProcess.AddBreak(
     'FPC_RAISEEXCEPTION');

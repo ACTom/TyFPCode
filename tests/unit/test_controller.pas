@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, Process, fpcunit, testregistry,
-  tyfpcode.app.controller, tyfpcode.core.setaside, tyfpcode.app.externalchange,
+  tyfpcode.app.controller, tyfpcode.core.setaside, tyfpcode.debug.protocol,
+  tyfpcode.debug.payload, tyfpcode.debug.client, tyfpcode.app.externalchange,
   tyfpcode.app.startcenter, tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
   tyfpcode.core.buildcontext,
   tyfpcode.core.document, tyfpcode.core.process, tyfpcode.core.toolchain,
@@ -271,6 +272,11 @@ type
     function LastRequestCorrelation: Int64;
     function ReadSource(const AName: string): string;
     function LastRunnerBesideTheWorker: TFakeProcessRunner;
+    function DebugAdapterRunner: TFakeProcessRunner;
+    function DebugRequest(AIndex: Integer): TTyDebugRequest;
+    procedure FeedDebug(AEvent: TTyDebugEvent; const APayload: string;
+      AEpoch: Int64; ACorrelation: Int64 = 0);
+    procedure BuildHelloForDebugging;
     function ProcessesBesideTheWorker: Integer;
     function WriteProjectWithOwnPackages: string;
     function SourcePath(const AName: string): string;
@@ -445,6 +451,14 @@ type
     procedure ABuildMovesTheRunningArtifactAsideAndKeepsTheNewOne;
     procedure AFailedBuildPutsTheRunningArtifactBack;
     procedure RebuildingTheRunningExecutableOffersARelaunch;
+    procedure ToggleBreakpointAddsAndRemovesALine;
+    procedure DebuggingNeedsABuiltProgram;
+    procedure DebuggingLaunchesTheBuiltProgramWithItsBreakpoints;
+    procedure AStopOpensTheFileAtItsLineAndAsksForTheStackAndLocals;
+    procedure TheDebuggedProgramsOutputReachesTheRunChannel;
+    procedure StoppingDebuggingTerminatesTheAdapter;
+    procedure RunWaitsWhileAProgramIsDebugged;
+    procedure ADebugAdapterThatDiesIsReported;
     procedure ProblemsRenderAtMostOnceASecondWhileBuilding;
     procedure TerminalOpenRoutesWorkingDirectoryScrollbackAndRunning;
     procedure TerminalStopCoversOpenSessionThroughEscalation;
@@ -1324,6 +1338,56 @@ begin
       FakeWorkerPathForTests) then
       Exit(FProcesses.RunnerAt(Index));
   Result := nil;
+end;
+
+function TControllerTests.DebugAdapterRunner: TFakeProcessRunner;
+var
+  Index: Integer;
+begin
+  for Index := FProcesses.CreatedCount - 1 downto 0 do
+    if SameText(ExtractFileName(FProcesses.RunnerAt(Index).Spec.Executable),
+      'tyfpcode-debugadapter.exe') then
+      Exit(FProcesses.RunnerAt(Index));
+  Result := nil;
+end;
+
+function TControllerTests.DebugRequest(AIndex: Integer): TTyDebugRequest;
+var
+  Reason: string;
+begin
+  AssertTrue('the debug adapter runs', Assigned(DebugAdapterRunner));
+  AssertTrue('request ' + IntToStr(AIndex) + ' was written',
+    AIndex < DebugAdapterRunner.Written.Count);
+  AssertTrue('and decodes', TTyDebugProtocol.DecodeRequest(
+    DebugAdapterRunner.Written[AIndex], Result, Reason));
+end;
+
+procedure TControllerTests.FeedDebug(AEvent: TTyDebugEvent;
+  const APayload: string; AEpoch: Int64; ACorrelation: Int64);
+var
+  Response: TTyDebugResponse;
+begin
+  Response := Default(TTyDebugResponse);
+  Response.Outcome := dbgOk;
+  Response.Event := AEvent;
+  Response.Correlation := ACorrelation;
+  Response.StopEpoch := AEpoch;
+  Response.Payload := APayload;
+  DebugAdapterRunner.QueueChunk(UTF8String(
+    TTyDebugProtocol.EncodeResponse(Response) + #10));
+  FController.Poll;
+end;
+
+procedure TControllerTests.BuildHelloForDebugging;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'  WriteLn(1);'#10 +
+    '  WriteLn(2);'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build starts', FController.Build);
+  WriteBytes(ArtifactPathFor('hello.lpr'), 'stand-in artifact');
+  LastRunnerBesideTheWorker.QueueExit(0);
+  DrainController;
+  AssertTrue('the build succeeded', FController.LastBuildSucceeded);
 end;
 
 function TControllerTests.ProcessesBesideTheWorker: Integer;
@@ -4882,6 +4946,144 @@ begin
     SourcePath('hello.lpr'), Spec.Arguments[1]);
   AssertEquals('and lets it go so it outlives this window', 1,
     Relauncher.Detaches);
+end;
+
+procedure TControllerTests.ToggleBreakpointAddsAndRemovesALine;
+begin
+  AssertTrue('a first toggle sets a breakpoint',
+    FController.ToggleBreakpoint('D:\work\app.lpr', 4));
+  FController.ToggleBreakpoint('D:\work\app.lpr', 9);
+  AssertEquals('both lines are kept', 2,
+    Length(FController.BreakpointLines('D:\WORK\app.lpr')));
+  AssertFalse('a second toggle clears it',
+    FController.ToggleBreakpoint('D:\work\app.lpr', 4));
+  AssertEquals('one line is left', 1,
+    Length(FController.BreakpointLines('D:\work\app.lpr')));
+  AssertEquals('it is the other line', 9,
+    FController.BreakpointLines('D:\work\app.lpr')[0]);
+  AssertEquals('another file has none', 0,
+    Length(FController.BreakpointLines('D:\work\other.pas')));
+end;
+
+procedure TControllerTests.DebuggingNeedsABuiltProgram;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertFalse('debugging is refused before a build',
+    FController.StartDebugging);
+  AssertTrue('and says why: ' + FDialogs.Messages.Text,
+    Pos(AppMessageRunNeedsBuild, FDialogs.Messages.Text) > 0);
+  AssertFalse('no adapter starts', Assigned(DebugAdapterRunner));
+end;
+
+procedure TControllerTests.DebuggingLaunchesTheBuiltProgramWithItsBreakpoints;
+var
+  Breakpoints: TTyDebugBreakpointSet;
+  Launch: TTyDebugLaunch;
+  Reason: string;
+begin
+  BuildHelloForDebugging;
+  FController.ToggleBreakpoint(SourcePath('hello.lpr'), 3);
+  AssertTrue('debugging starts', FController.StartDebugging);
+  AssertTrue('the adapter beside the workers runs',
+    SameFileName(DebugAdapterRunner.Spec.Executable,
+    ExtractFilePath(FakeWorkerPathForTests) + 'tyfpcode-debugadapter.exe'));
+  AssertTrue('the breakpoints go first', DebugRequest(0).Verb =
+    dbgBreakpoints);
+  AssertTrue('for the source', DecodeDebugBreakpointSet(DebugRequest(0).Payload,
+    Breakpoints, Reason) and SameFileName(Breakpoints.FileName,
+    SourcePath('hello.lpr')) and (Breakpoints.Lines[0].Line = 3));
+  AssertTrue('then the launch', DebugRequest(1).Verb = dbgLaunch);
+  AssertTrue('of the built program', DecodeDebugLaunch(DebugRequest(1).Payload,
+    Launch, Reason) and SameFileName(Launch.ExecutablePath,
+    ArtifactPathFor('hello.lpr')));
+  AssertTrue('with a file for its output', Launch.OutputPath <> '');
+  AssertTrue('the controller is debugging', FController.Debugging);
+end;
+
+procedure TControllerTests.AStopOpensTheFileAtItsLineAndAsksForTheStackAndLocals;
+var
+  Stop: TTyDebugStop;
+  Written: Integer;
+begin
+  BuildHelloForDebugging;
+  AssertTrue('debugging starts', FController.StartDebugging);
+  FeedDebug(dbeNone, '', 0, DebugRequest(DebugAdapterRunner.Written.Count -
+    1).Correlation);
+  Written := DebugAdapterRunner.Written.Count;
+  Stop := Default(TTyDebugStop);
+  Stop.Reason := dsrBreakpoint;
+  Stop.FileName := SourcePath('hello.lpr');
+  Stop.Line := 4;
+  FeedDebug(dbeStopped, EncodeDebugStop(Stop), 1);
+  AssertTrue('the session stops', FController.DebugState = dcsStopped);
+  AssertTrue('the file is the document', SameFileName(
+    FController.Document.Path, SourcePath('hello.lpr')));
+  AssertEquals('at the line the program stopped on', 3,
+    FEditorSurface.CaretLine);
+  AssertTrue('the stack is asked for', DebugRequest(Written).Verb = dbgStack);
+  AssertTrue('and the locals of the top frame',
+    (DebugRequest(Written + 1).Verb = dbgVariables) and
+    (DebugRequest(Written + 1).FrameId = 0));
+end;
+
+procedure TControllerTests.TheDebuggedProgramsOutputReachesTheRunChannel;
+var
+  Launch: TTyDebugLaunch;
+  Reason: string;
+begin
+  BuildHelloForDebugging;
+  AssertTrue('debugging starts', FController.StartDebugging);
+  AssertTrue('the launch names an output file', DecodeDebugLaunch(
+    DebugRequest(DebugAdapterRunner.Written.Count - 1).Payload, Launch,
+    Reason));
+  WriteBytes(Launch.OutputPath, 'printed under the debugger'#13#10);
+  FController.Poll;
+  AssertTrue('what the program printed is in the run channel',
+    FController.OutputChannels.View(tocRun).RowText(
+    FController.OutputChannels.View(tocRun).RowCount - 1) =
+    'printed under the debugger');
+  SysUtils.DeleteFile(Launch.OutputPath);
+end;
+
+procedure TControllerTests.StoppingDebuggingTerminatesTheAdapter;
+begin
+  BuildHelloForDebugging;
+  AssertTrue('debugging starts', FController.StartDebugging);
+  FeedDebug(dbeNone, '', 0, DebugRequest(DebugAdapterRunner.Written.Count -
+    1).Correlation);
+  FController.StopDebugging;
+  AssertTrue('a terminate is sent', DebugRequest(
+    DebugAdapterRunner.Written.Count - 1).Verb = dbgTerminate);
+  DebugAdapterRunner.QueueExit(0);
+  FController.Poll;
+  AssertFalse('the controller is no longer debugging', FController.Debugging);
+end;
+
+procedure TControllerTests.RunWaitsWhileAProgramIsDebugged;
+begin
+  BuildHelloForDebugging;
+  AssertTrue('debugging starts', FController.StartDebugging);
+  FDialogs.Messages.Clear;
+  AssertFalse('a run is refused while debugging', FController.Run);
+  AssertTrue('and says why: ' + FDialogs.Messages.Text,
+    Pos(AppMessageRunWhileDebugging, FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.ADebugAdapterThatDiesIsReported;
+begin
+  BuildHelloForDebugging;
+  AssertTrue('debugging starts', FController.StartDebugging);
+  FeedDebug(dbeNone, '', 0, DebugRequest(DebugAdapterRunner.Written.Count -
+    1).Correlation);
+  FDialogs.Messages.Clear;
+  DebugAdapterRunner.QueueExit(3);
+  FController.Poll;
+  AssertTrue('the session fails', FController.DebugState = dcsFailed);
+  AssertTrue('and the user is told: ' + FDialogs.Messages.Text,
+    Pos('debug adapter stopped unexpectedly', FDialogs.Messages.Text) > 0);
+  FController.Poll;
+  AssertEquals('once', 1, FDialogs.Messages.Count);
 end;
 
 procedure TControllerTests.ProblemsRenderAtMostOnceASecondWhileBuilding;

@@ -7,6 +7,7 @@ interface
 uses
   Classes, SysUtils, Process, fpcunit, testregistry,
   tyfpcode.core.process, tyfpcode.debug.protocol, tyfpcode.debug.payload,
+  tyfpcode.debug.client,
   test_support;
 
 type
@@ -72,6 +73,7 @@ type
     procedure AClientThatGoesAwayLeavesNothingRunning;
     procedure AProgramInAFolderWithAChineseNameRuns;
     procedure ALaunchOfAMissingProgramIsRefusedByName;
+    procedure TheClientDebugsARealProgramWithoutWaiting;
   end;
 
 function DebuggeeSourcePath: string;
@@ -346,6 +348,14 @@ begin
   Result := EncodeDebugLaunch(Launch);
 end;
 
+function DecodedLaunch(const APayload: string): TTyDebugLaunch;
+var
+  Reason: string;
+begin
+  if not DecodeDebugLaunch(APayload, Result, Reason) then
+    raise Exception.Create(Reason);
+end;
+
 function TDebugWorkerTests.BreakpointsPayload(const AFile: string;
   const ALines: array of Integer): string;
 var
@@ -385,7 +395,10 @@ var
   Reason: string;
 begin
   AStop := Default(TTyDebugStop);
-  Result := FHarness.NextEvent(Event) and (Event.Event = dbeStopped) and
+  repeat
+    Result := FHarness.NextEvent(Event);
+  until not Result or (Event.Event <> dbeBreakpoints);
+  Result := Result and (Event.Event = dbeStopped) and
     DecodeDebugStop(Event.Payload, AStop, Reason);
 end;
 
@@ -848,6 +861,70 @@ begin
   AssertTrue('the adapter still answers', FHarness.Ask(dbgPause, '',
     Answer) and (Answer.Outcome = dbgOk));
   AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.TheClientDebugsARealProgramWithoutWaiting;
+var
+  Client: TTyDebugClient;
+  Factory: ITyProcessFactory;
+  Line: Integer;
+
+  function PollUntil(AState: TTyDebugClientState): Boolean;
+  var
+    Deadline: QWord;
+  begin
+    Deadline := GetTickCount64 + 30000;
+    repeat
+      Client.Poll;
+      if Client.State = AState then
+        Exit(True);
+      Sleep(5);
+    until GetTickCount64 > Deadline;
+    Result := False;
+  end;
+
+  function PollForFrames: Boolean;
+  var
+    Deadline: QWord;
+  begin
+    Deadline := GetTickCount64 + 30000;
+    repeat
+      Client.Poll;
+      if (Length(Client.Frames) > 0) and (Length(Client.Variables) > 0) then
+        Exit(True);
+      Sleep(5);
+    until GetTickCount64 > Deadline;
+    Result := False;
+  end;
+
+begin
+  Line := DebuggeeLineOf('Total := Add(ACount, Length(AText));');
+  Factory := TProcessSessionFactory.Create;
+  Client := TTyDebugClient.Create(Factory, ExtractFilePath(ParamStr(0)) +
+    AdapterBinaryName);
+  try
+    Client.SetBreakpoints(DebuggeeSourcePath, [Line]);
+    AssertTrue('the client launches', Client.Launch(
+      DecodedLaunch(LaunchPayload(''))));
+    AssertTrue('the program stops: ' + Client.Reason, PollUntil(dcsStopped));
+    AssertEquals('on the breakpoint''s line', Line, Client.Stop.Line);
+    AssertTrue('the breakpoint is verified', Client.BreakpointState(
+      DebuggeeSourcePath, Line) = dbsVerified);
+    Client.RequestStack;
+    Client.RequestVariables(0);
+    AssertTrue('the stack and locals arrive', PollForFrames);
+    Client.StepOver;
+    AssertTrue('the step runs', PollUntil(dcsRunning) or
+      (Client.State = dcsStopped));
+    AssertTrue('and stops', PollUntil(dcsStopped));
+    AssertEquals('on the next line', Line + 1, Client.Stop.Line);
+    Client.Continue_;
+    AssertTrue('the program ends', PollUntil(dcsExited));
+    AssertEquals('normally', 0, Client.ExitCode);
+    AssertEquals('with no failure', '', Client.Reason);
+  finally
+    Client.Free;
+  end;
 end;
 
 initialization

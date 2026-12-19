@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.408.0`
-Test count: 3525
+Version: declared in the project files, currently `0.9.409.0`
+Test count: 3551
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -85,6 +85,10 @@ The fifth task is on `feature/0.9-real-debugger`, stacked on the fourth: `worker
 FpDebug behind the adapter protocol (launch, breakpoints, stop events, step, stack, locals, evaluate,
 pause, terminate), proved against a small program and against TyFPCode's own Debug build; the stub stays
 behind `--backend=stub`.
+The sixth task is on `feature/0.9-debug-in-window`, stacked on the fifth: breakpoints set in the gutter or
+with F5, Shift+F9 to debug the startup project's build, a marked current line, F7, F8 and Shift+F8 to
+step, and a Run and Debug view in the side bar with the stack, the locals and an evaluation box. The
+shortcuts the workbench lists now reach their commands (F151).
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -147,6 +151,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F148 | A project's required packages never reached the analysis or the graph. `.lpi` `RequiredPackages` were read as names only, their `DefaultFilename` ignored, and a package's own search paths never read, so from the main form a unit of `tyfpcode_core` was `unit not found`, and `tyfpcode.lpg` loaded ten projects and no packages. Found opening TyFPCode in TyFPCode. **Fixed**: a project loads the packages its `.lpi` gives a default file for, and theirs in turn; the analysis gets the unit, include and file folders of every package the project needs, resolved through the graph, the default file, then Lazarus's package links, user links first; `OpeningAProjectLoadsThePackagesItSaysWhereToFind`, `APackagesFoldersReachTheWorker`, `AProjectReachesTheFoldersOfEveryPackageItNeeds`, `PackageLinksPreferTheUserLinkThenTheLazarusOne`. | Stage 2, task 3 |
 | F149 | The language worker read its standard input in the system code page. On this machine's Chinese locale (code page 936) a request holding a non-ASCII character, such as the `…` in a `resourcestring`, reached CodeTools mangled, and the main form's Outline failed with `expected ;, but AfterIt found`. **Fixed** for the language worker: its standard streams are UTF-8; `ANonAsciiLiteralDoesNotBreakTheOutline`. The debug adapter was fixed in Stage 2's fifth task, where a program in a folder with a Chinese name could not even be launched: its streams and its system and file-system code pages are UTF-8 (`AProgramInAFolderWithAChineseNameRuns`). **Open**: the other workers that read requests as text (docworker, designerhost, testadapter, diagcollector, extdemo, cli) have the same exposure and the same remedy. | Stage 2, task 3 |
 | F150 | A build of TyFPCode from the window never finished: after 23 minutes it had shown 1601 of the 7213 lines lazbuild prints in 118 s on its own. Every poll re-rendered the Problems tree, and the render asked the projection for each group and row separately, each answer regrouping every problem and checking it against every project unit: about P²·U work, seconds per poll with two thousand hints and four hundred units, while lazbuild waited on a full pipe. Behind it, two TyControls costs grow with the content: an append to `TTyMemo` (R29) and a rebuild of `TTyTreeView`'s items (R30). **Fixed**: the projection groups once per render (`HundredsOfProblemsInABigProjectRenderInsideAPoll`: 17.3 s before, 0.16 s after); build output reaches the output pane at most every 250 ms and the Problems tree re-renders at most once a second while a build runs (`ChunksInsideOnePaceReachTheOutputTogether`, `ProblemsRenderAtMostOnceASecondWhileBuilding`). From the window, Debug and Release builds of `ide/tyfpcode.lpi` that recompile every package now take 124 s and 141 s. | Stage 2, task 3 |
+| F151 | Shortcuts the workbench registers were never dispatched. The key-binding registry fed only the key-bindings overlay, and the form's key handler knew a few chords by hand, so F9, Ctrl+F9, Ctrl+F2, Ctrl+S, Ctrl+O and Ctrl+F did nothing in the window. Found adding debug keys. **Fixed**: a dispatcher at the end of the form's key handler sends these chords and the debug keys to their commands; `F5TogglesABreakpointOnTheCaretLine`, `CtrlSSavesTheActiveDocument`, `DebuggingInTheWindowShowsTheLineStackAndLocals` (Shift+F9). **Open**: the dispatcher is a table beside the registry rather than read from it, so a binding changed in the registry does not move the key. | Stage 2, task 6 |
 
 ## Rulings in force
 
@@ -391,6 +396,25 @@ Six more were made on 2026-12-19, in Stage 2's fifth task:
   and its destructor never runs the debug loop — any one of the three prevents the spin found when a
   client vanished, and `AClientThatGoesAwayLeavesNothingRunning` fails only with all three removed — cost
   if wrong: none beyond the redundancy.
+
+Six more were made on 2026-12-19, in Stage 2's sixth task:
+- Ruling: debugging lives in a Run and Debug tool window in the side bar, as in VS Code, with Variables,
+  Call Stack and Evaluate in an accordion under a toolbar; Breakpoints and Watch sections wait, and the
+  gutter is the breakpoint list — cost if wrong: a breakpoint in a file that is not open is removed only by
+  opening it.
+- Ruling: the keys are Lazarus's, as the workbench's already were — F9 runs or, while stopped, continues;
+  Ctrl+F9 builds; Ctrl+F2 stops; F5 toggles a breakpoint; F7, F8 and Shift+F8 step — and Shift+F9 starts
+  debugging, because F9 runs without the debugger — cost if wrong: one table to change.
+- Ruling: debugging needs a project build; a lone file is built without debug information, so it runs but
+  no breakpoint holds, while a project's Debug mode carries DWARF, TyFPCode's included — cost if wrong:
+  lone programs need `-gw3` in the direct build.
+- Ruling: the stack is a `TTyDrawGrid` and the evaluated value a `TTyLabel`, because `TTyStringGrid` and
+  `TTyMemo` each add a memo that the Gate 0 test counts — cost if wrong: none.
+- Ruling: breakpoints are kept by the controller for the session and not yet saved with it — cost if
+  wrong: they are gone after a restart.
+- Ruling: the old text debug view and the three `Debug*` methods are superseded by the Run and Debug view;
+  deleting them is decided in Task 7 with the `Test*` group, whose test-debug link calls `DebugNoteStopped`
+  — cost if wrong: dead code for one more task.
 
 R1 (docking presentation) and R2 (terminal view) were already in the old pin: `TTyToolWindowBar`,
 `TTyToolWindowManager` and `TTyTerminalView`.

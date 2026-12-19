@@ -1,0 +1,176 @@
+object TyRunDebugFrame: TTyRunDebugFrame
+  Left = 0
+  Height = 480
+  Top = 0
+  Width = 280
+  ClientHeight = 480
+  ClientWidth = 280
+  TabOrder = 0
+  object DebugToolBar: TTyToolBar
+    Left = 0
+    Height = 30
+    Top = 0
+    Width = 280
+    TabOrder = 0
+    object StartButton: TTySpeedButton
+      Left = 4
+      Height = 22
+      Top = 4
+      Width = 24
+      Caption = ''
+      GlyphName = 'play'
+      Hint = 'Start Debugging (Shift+F9) or Continue (F9)'
+      ShowCaption = False
+      ShowHint = True
+    end
+    object PauseButton: TTySpeedButton
+      Left = 30
+      Height = 22
+      Top = 4
+      Width = 24
+      Caption = ''
+      GlyphName = 'pause'
+      Hint = 'Pause'
+      ShowCaption = False
+      ShowHint = True
+    end
+    object StepOverButton: TTySpeedButton
+      Left = 56
+      Height = 22
+      Top = 4
+      Width = 24
+      Caption = ''
+      GlyphName = 'redo-2'
+      Hint = 'Step Over (F8)'
+      ShowCaption = False
+      ShowHint = True
+    end
+    object StepIntoButton: TTySpeedButton
+      Left = 82
+      Height = 22
+      Top = 4
+      Width = 24
+      Caption = ''
+      GlyphName = 'arrow-down-to-line'
+      Hint = 'Step Into (F7)'
+      ShowCaption = False
+      ShowHint = True
+    end
+    object StepOutButton: TTySpeedButton
+      Left = 108
+      Height = 22
+      Top = 4
+      Width = 24
+      Caption = ''
+      GlyphName = 'arrow-up-from-line'
+      Hint = 'Step Out (Shift+F8)'
+      ShowCaption = False
+      ShowHint = True
+    end
+    object DebugStopButton: TTySpeedButton
+      Left = 134
+      Height = 22
+      Top = 4
+      Width = 24
+      Caption = ''
+      GlyphName = 'square'
+      Hint = 'Stop Debugging (Ctrl+F2)'
+      ShowCaption = False
+      ShowHint = True
+    end
+  end
+  object StateLabel: TTyLabel
+    Left = 6
+    Height = 20
+    Top = 32
+    Width = 268
+    Align = alTop
+    BorderSpacing.Left = 6
+    BorderSpacing.Top = 2
+    BorderSpacing.Right = 6
+    Caption = ''
+  end
+  object DebugSections: TTyAccordion
+    Left = 0
+    Height = 426
+    Top = 54
+    Width = 280
+    Align = alClient
+    TabOrder = 1
+    object VariablesSection: TTyExPanel
+      Left = 0
+      Height = 196
+      Top = 0
+      Width = 280
+      Caption = 'Variables'
+      StyleClass = 'embedded'
+      TabOrder = 0
+      TabStop = True
+      ExpandedHeight = 200
+      object VariablesEditor: TTyValueListEditor
+        Left = 0
+        Height = 170
+        Top = 26
+        Width = 280
+        Align = alClient
+        ReadOnly = True
+        TabOrder = 0
+      end
+    end
+    object StackSection: TTyExPanel
+      Left = 0
+      Height = 156
+      Top = 200
+      Width = 280
+      Caption = 'Call Stack'
+      StyleClass = 'embedded'
+      TabOrder = 1
+      TabStop = True
+      ExpandedHeight = 160
+      object StackGrid: TTyDrawGrid
+        Left = 0
+        Height = 130
+        Top = 26
+        Width = 280
+        Align = alClient
+        TabOrder = 0
+      end
+    end
+    object EvaluateSection: TTyExPanel
+      Left = 0
+      Height = 66
+      Top = 360
+      Width = 280
+      Caption = 'Evaluate'
+      StyleClass = 'embedded'
+      TabOrder = 2
+      TabStop = True
+      ExpandedHeight = 120
+      object ExpressionCombo: TTyMRUComboBox
+        Left = 4
+        Height = 28
+        Top = 30
+        Width = 272
+        Align = alTop
+        BorderSpacing.Left = 4
+        BorderSpacing.Top = 4
+        BorderSpacing.Right = 4
+        TabOrder = 0
+      end
+      object ValueLabel: TTyLabel
+        Left = 4
+        Height = 60
+        Top = 62
+        Width = 272
+        Align = alClient
+        BorderSpacing.Left = 4
+        BorderSpacing.Top = 4
+        BorderSpacing.Right = 4
+        BorderSpacing.Bottom = 4
+        Caption = ''
+        Layout = tlTop
+        WordWrap = True
+      end
+    end
+  end
+end

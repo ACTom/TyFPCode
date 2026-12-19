@@ -133,6 +133,13 @@ begin
   AssertTrue('an exit decodes', TTyDebugProtocol.DecodeResponse(
     TTyDebugProtocol.EncodeResponse(Response), Decoded, Reason));
   AssertTrue('an exit survives', Decoded.Event = dbeExited);
+  Response.Event := dbeBreakpoints;
+  Line := TTyDebugProtocol.EncodeResponse(Response);
+  AssertTrue('breakpoint states are named on the wire: ' + Line,
+    Pos('"event" : "breakpoints"', Line) > 0);
+  AssertTrue('they decode', TTyDebugProtocol.DecodeResponse(Line, Decoded,
+    Reason));
+  AssertTrue('and survive', Decoded.Event = dbeBreakpoints);
   Response.Event := dbeNone;
   AssertTrue('an answer decodes', TTyDebugProtocol.DecodeResponse(
     TTyDebugProtocol.EncodeResponse(Response), Decoded, Reason));
