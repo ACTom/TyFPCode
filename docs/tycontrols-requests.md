@@ -206,8 +206,24 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
   - 实际：250 个 145 毫秒，500 个 224 毫秒，1000 个 354 毫秒，2000 个 598 毫秒。按文件分组（每 20 个节点一个头节点，
     子节点挂在头节点下）时数字几乎相同：250 个 135 毫秒，2000 个 594 毫秒。之后 `Repaint` 一次 57–78 毫秒。
     250 个就要一百多毫秒，说明除了每个节点约 0.23 毫秒，还有一段固定开销。
-- 希望：条目模式批量重建的开销降到和虚拟模式相近；`BeginUpdate` 期间的 `AddChild` 只记账，`EndUpdate` 时一次同步。
-- 在此之前：TyFPCode 在构建进行中每秒最多重画一次 Problems 树，构建结束时立刻补画一次。
+- 根因（2026-12-20 查到）：虚拟模式也一样慢。`SetChildCount`（`AddChild` 和 `RootNodeCount` 都走它）和
+  `DeleteNode` 每次都调 `InvalidateTreeLayout`（`source/tyControls.TreeView.pas` 第 4014 行），它每次都
+  `UpdateScrollBars` 再 `Invalidate`；树没有给结构变更用的 `BeginUpdate`，条目模式的 `EndUpdate` 物化时也是一个节点
+  一次。所以开销跟改动的节点数成正比，每个约 0.1 毫秒：
+  - 步骤：同上的窗体，虚拟模式，`NodeDataSize = 4`，挂 `OnGetText`。逐个 `AddChild` 建 200 组、每组 11 个子节点
+    （2400 个）并展开；再在同一棵树上 `Clear`。Debug 构建。
+  - 实际：2400 个节点逐个 `AddChild` 390 毫秒，4800 个 578 毫秒，9600 个 1125 毫秒，和条目模式（266 / 578 /
+    1157 毫秒）一样；4800 个节点 `Clear` 641 毫秒，`RootNodeCount := 0` 也是 641 毫秒。改成 `RootNodeCount := 400`
+    加每组 `InitNode`、`Expanded := True`，由 `OnInitChildren` 给出 11 个子节点，4800 个节点 109–203 毫秒；
+    400 组各加一个子节点（`SetChildCount`）47 毫秒，收起 400 组 47 毫秒。
+  - 在窗口里：用 TyFPCode 自己构建时的真实输出（6928 行，5774 条提示）回放，Problems 树 2500 行时重画一次 1.5 秒、
+    3100 行时 1.9 秒，构建期间窗口几乎一直在重画，拖动窗口也卡。
+- 希望：条目模式批量重建的开销降到和虚拟模式相近；结构变更有 `BeginUpdate` / `EndUpdate`，期间的 `AddChild` /
+  `SetChildCount` / `DeleteNode` 只记账，`EndUpdate` 时一次同步布局和滚动条。
+- 在此之前：TyFPCode 的 Problems 树改用虚拟模式（`TTyVirtualTreeSurface`），按位置复用节点：每次重画只把各层的子节点数
+  调到新值、同步展开状态，文本和图标由 `OnGetText` / `OnGetImageIndex` 现取。构建中多出的问题只新增节点，4800 行
+  的树再画一次在 250 毫秒以内（`FourThousandProblemsRerenderInsideAPoll`）；构建进行中仍然每秒最多重画一次。
+  筛选让行数大减时，删节点的开销仍按个数计。
 - 状态：`requested`。
 
 ## 不请求的内容（留在 TyFPCode，列在这里以免重复提出）
