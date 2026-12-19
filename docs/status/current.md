@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.407.0`
-Test count: 3500
+Version: declared in the project files, currently `0.9.408.0`
+Test count: 3525
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -81,6 +81,10 @@ The fourth task is on `feature/0.9-rebuild-while-running`, stacked on the third:
 artifact aside to `<name>.old` before linking and puts it back if the build leaves nothing, so TyFPCode
 can rebuild itself and its workers while they run; after a build that replaced its own executable, the
 window offers Relaunch, which reopens the workspace in the new build.
+The fifth task is on `feature/0.9-real-debugger`, stacked on the fourth: `worker/debugadapter` debugs with
+FpDebug behind the adapter protocol (launch, breakpoints, stop events, step, stack, locals, evaluate,
+pause, terminate), proved against a small program and against TyFPCode's own Debug build; the stub stays
+behind `--backend=stub`.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -141,7 +145,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F146 | The workspace is the folder of the first file opened, and its session is restored only by opening something in that folder first. Opening `tyfpcode.lpg` makes the repository root the workspace; after a restart, opening a recent `.pas` from `ide/` adopts `ide/` and restores nothing. The Start Center and Welcome list recent files, where the product design (Start Center) promises recent Workspaces. Found while fixing F124. **Partly fixed** in Stage 2's third task: a file opened while no workspace is open joins the workspace whose saved session lists it, the latest saved if several do, and otherwise its own folder as before; `AFileJoinsTheWorkspaceWhoseSessionLastListedIt`. **Open**: the Start Center and Welcome still list recent files, not recent Workspaces. | Stage 2, task 1 |
 | F147 | A worker started by a switch of analysis context was told about no open document. `SetContext` marked the client as never started, so the new worker was not sent the mirrors, while the client still listed them and so sent nothing else either; every request then met `the worker holds no mirror for`. Any switch of build mode, target or active project did this, and lone files switch context with their folder. Found by reading, while fixing F125. **Fixed**: a worker started after a switch is sent every open mirror; `AWorkerStartedByAContextSwitchIsSentEveryOpenMirror`. | Stage 2, task 2 |
 | F148 | A project's required packages never reached the analysis or the graph. `.lpi` `RequiredPackages` were read as names only, their `DefaultFilename` ignored, and a package's own search paths never read, so from the main form a unit of `tyfpcode_core` was `unit not found`, and `tyfpcode.lpg` loaded ten projects and no packages. Found opening TyFPCode in TyFPCode. **Fixed**: a project loads the packages its `.lpi` gives a default file for, and theirs in turn; the analysis gets the unit, include and file folders of every package the project needs, resolved through the graph, the default file, then Lazarus's package links, user links first; `OpeningAProjectLoadsThePackagesItSaysWhereToFind`, `APackagesFoldersReachTheWorker`, `AProjectReachesTheFoldersOfEveryPackageItNeeds`, `PackageLinksPreferTheUserLinkThenTheLazarusOne`. | Stage 2, task 3 |
-| F149 | The language worker read its standard input in the system code page. On this machine's Chinese locale (code page 936) a request holding a non-ASCII character, such as the `…` in a `resourcestring`, reached CodeTools mangled, and the main form's Outline failed with `expected ;, but AfterIt found`. **Fixed** for the language worker: its standard streams are UTF-8; `ANonAsciiLiteralDoesNotBreakTheOutline`. **Open**: the other workers that read requests as text (docworker, designerhost, testadapter, diagcollector, extdemo, cli) have the same exposure and the same remedy; the debug adapter takes it in Stage 2's fifth task. | Stage 2, task 3 |
+| F149 | The language worker read its standard input in the system code page. On this machine's Chinese locale (code page 936) a request holding a non-ASCII character, such as the `…` in a `resourcestring`, reached CodeTools mangled, and the main form's Outline failed with `expected ;, but AfterIt found`. **Fixed** for the language worker: its standard streams are UTF-8; `ANonAsciiLiteralDoesNotBreakTheOutline`. The debug adapter was fixed in Stage 2's fifth task, where a program in a folder with a Chinese name could not even be launched: its streams and its system and file-system code pages are UTF-8 (`AProgramInAFolderWithAChineseNameRuns`). **Open**: the other workers that read requests as text (docworker, designerhost, testadapter, diagcollector, extdemo, cli) have the same exposure and the same remedy. | Stage 2, task 3 |
 | F150 | A build of TyFPCode from the window never finished: after 23 minutes it had shown 1601 of the 7213 lines lazbuild prints in 118 s on its own. Every poll re-rendered the Problems tree, and the render asked the projection for each group and row separately, each answer regrouping every problem and checking it against every project unit: about P²·U work, seconds per poll with two thousand hints and four hundred units, while lazbuild waited on a full pipe. Behind it, two TyControls costs grow with the content: an append to `TTyMemo` (R29) and a rebuild of `TTyTreeView`'s items (R30). **Fixed**: the projection groups once per render (`HundredsOfProblemsInABigProjectRenderInsideAPoll`: 17.3 s before, 0.16 s after); build output reaches the output pane at most every 250 ms and the Problems tree re-renders at most once a second while a build runs (`ChunksInsideOnePaceReachTheOutputTogether`, `ProblemsRenderAtMostOnceASecondWhileBuilding`). From the window, Debug and Release builds of `ide/tyfpcode.lpi` that recompile every package now take 124 s and 141 s. | Stage 2, task 3 |
 
 ## Rulings in force
@@ -363,6 +367,30 @@ Four more were made on 2026-12-19, in Stage 2's fourth task:
   through the ordinary process session (no job object) and lets it go, then closes, all on the poll tick
   rather than in the toast's click — cost if wrong: two windows of one workspace if the old one fails to
   close.
+
+Six more were made on 2026-12-19, in Stage 2's fifth task:
+- Ruling: one debug thread owns FpDebug's controller and runs every call to it; the main thread reads
+  requests and, while the program runs, calls only `Pause` and `Stop`, and a breakpoint edit then pauses,
+  applies and continues; other requests are refused until the program stops — FpDebug's Windows debug loop
+  hangs unless the thread that started the program runs it — cost if wrong: a client must pause before it
+  can ask for the stack.
+- Ruling: the debuggee's standard input is `NUL`, its output goes to a file the client names and its
+  error output beside it with `.err` — otherwise it inherits the adapter's pipes and writes into the
+  protocol — cost if wrong: a program that reads standard input sees its end under the debugger.
+- Ruling: values are printed by FpDebug's Pascal pretty-printer, cut at 4096 characters with a marker,
+  and every text from the debuggee is made valid UTF-8 when encoded — `FormCreate`'s locals printed as
+  951 KB with stray bytes before; 24.7 KB after — cost if wrong: a long value has to be evaluated in
+  parts.
+- Ruling: Pascal exceptions stop at `FPC_RAISEEXCEPTION`, every raise whether handled or not —
+  separating them needs Lazarus's exception-stepping machinery — cost if wrong: a program that raises and
+  handles exceptions often stops often.
+- Ruling: FpDebug is named as the `fpdebug` package of the user's Lazarus, like CodeTools, not pinned and
+  not in the licence manifest; only the adapter, a separate GPL process, links it, and the gate already
+  refuses its names in `src/` and `ide/` — cost if wrong: a different Lazarus may debug differently.
+- Ruling: the adapter frees its controller on the debug thread in every case, its writer never raises,
+  and its destructor never runs the debug loop — any one of the three prevents the spin found when a
+  client vanished, and `AClientThatGoesAwayLeavesNothingRunning` fails only with all three removed — cost
+  if wrong: none beyond the redundancy.
 
 R1 (docking presentation) and R2 (terminal view) were already in the old pin: `TTyToolWindowBar`,
 `TTyToolWindowManager` and `TTyTerminalView`.
