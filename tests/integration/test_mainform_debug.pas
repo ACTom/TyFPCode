@@ -6,6 +6,7 @@ interface
 
 uses
   Classes, SysUtils, Controls, LCLType, fpcunit, testregistry, ATSynEdit,
+  ATSynEdit_Commands,
   tyControls.ToolWindows, tyControls.ValueListEditor, tyControls.Grid,
   tyControls.MRUComboBox, tyControls.ToolBar,
   tyfpcode.core.settings, tyfpcode.core.workspace, tyfpcode.mainform,
@@ -33,6 +34,7 @@ type
     procedure TheRunAndDebugViewSitsInTheSideBar;
     procedure AGutterClickTogglesABreakpointAndMarksIt;
     procedure F5TogglesABreakpointOnTheCaretLine;
+    procedure CtrlSSavesTheActiveDocument;
     procedure TheDebugCommandsWaitForASession;
     procedure DebuggingInTheWindowShowsTheLineStackAndLocals;
   end;
@@ -193,6 +195,24 @@ begin
     Length(FForm.Controller.BreakpointLines(Path)));
   AssertEquals('on the caret''s line', 2,
     FForm.Controller.BreakpointLines(Path)[0]);
+end;
+
+procedure TMainFormDebugTests.CtrlSSavesTheActiveDocument;
+var
+  Path: string;
+begin
+  Path := WriteUnit('saved.pas', 'unit saved;'#10'interface'#10 +
+    'implementation'#10'end.'#10);
+  AssertTrue('the unit opens', FForm.OpenDocument(Path));
+  CodeEditor.DoCaretSingle(0, 0);
+  CodeEditor.DoCommand(cCommand_TextInsert, TATCommandInvoke.Internal,
+    UnicodeString('{typed}'));
+  FForm.Poll;
+  AssertTrue('the document is modified', FForm.Controller.Document.Modified);
+  PressKey(VK_S, [ssCtrl]);
+  AssertFalse('Ctrl+S saves it', FForm.Controller.Document.Modified);
+  AssertTrue('to disk', Pos('{typed}unit saved;',
+    string(ReadTestFile(Path))) > 0);
 end;
 
 procedure TMainFormDebugTests.TheDebugCommandsWaitForASession;

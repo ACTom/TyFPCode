@@ -633,7 +633,7 @@ type
     procedure ApplyDebugMarks(AEditor: TATSynEdit; const ALines: array of Integer;
       ACurrentLine: Integer);
     function DebugStateText: string;
-    function DispatchBoundFunctionKey(AKey: Word; AShift: TShiftState): Boolean;
+    function DispatchBoundKey(AKey: Word; AShift: TShiftState): Boolean;
     procedure HandleTerminalClick(Sender: TObject);
     procedure HandleTerminalNewTabClick(Sender: TObject);
     procedure HandleTerminalTabClick(Sender: TObject);
@@ -5823,7 +5823,7 @@ begin
     StartRename;
     Exit;
   end;
-  if DispatchBoundFunctionKey(Key, Shift) then
+  if DispatchBoundKey(Key, Shift) then
   begin
     Key := 0;
     Exit;
@@ -7738,7 +7738,7 @@ begin
   FDebugFrame.ShowEvaluation(Evaluation);
 end;
 
-function TMainForm.DispatchBoundFunctionKey(AKey: Word;
+function TMainForm.DispatchBoundKey(AKey: Word;
   AShift: TShiftState): Boolean;
 begin
   Result := True;
@@ -7758,6 +7758,12 @@ begin
     HandleDebugStepIntoClick(Self)
   else if (AKey = VK_F8) and (AShift = [ssShift]) then
     HandleDebugStepOutClick(Self)
+  else if (AKey = VK_S) and (AShift = [ssCtrl]) then
+    HandleSaveClick(Self)
+  else if (AKey = VK_O) and (AShift = [ssCtrl]) then
+    HandleOpenClick(Self)
+  else if (AKey = VK_F) and (AShift = [ssCtrl]) then
+    HandleFindClick(Self)
   else
     Result := False;
 end;
