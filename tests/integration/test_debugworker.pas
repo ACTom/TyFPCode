@@ -70,6 +70,8 @@ type
     procedure ACrashStopsAndTheProgramThenEnds;
     procedure AValueTooLongToShowIsCut;
     procedure AClientThatGoesAwayLeavesNothingRunning;
+    procedure AProgramInAFolderWithAChineseNameRuns;
+    procedure ALaunchOfAMissingProgramIsRefusedByName;
   end;
 
 function DebuggeeSourcePath: string;
@@ -800,6 +802,52 @@ begin
       Adapter.Terminate(9);
     Adapter.Free;
   end;
+end;
+
+procedure TDebugWorkerTests.AProgramInAFolderWithAChineseNameRuns;
+var
+  Answer, Event: TTyDebugResponse;
+  Folder: UnicodeString;
+  Launch: TTyDebugLaunch;
+  Target: string;
+begin
+  Folder := UnicodeString(FRoot) + #$8C03#$8BD5;
+  AssertTrue('a folder with a Chinese name is made',
+    ForceDirectories(UTF8Encode(Folder)));
+  Target := UTF8Encode(Folder + PathDelim + 'target.exe');
+  CopyTestFile(DebuggeePath, Target);
+  StartAdapter;
+  Launch := Default(TTyDebugLaunch);
+  Launch.ExecutablePath := Target;
+  Launch.WorkingDirectory := UTF8Encode(Folder);
+  Launch.OutputPath := UTF8Encode(Folder + PathDelim + 'output.txt');
+  AssertTrue('the launch is answered', FHarness.Ask(dbgLaunch,
+    EncodeDebugLaunch(Launch), Answer));
+  AssertTrue('the program in that folder starts: ' + Answer.Reason,
+    Answer.Outcome = dbgOk);
+  AssertTrue('and runs to its end', FHarness.NextEvent(Event) and
+    (Event.Event = dbeExited));
+  AssertTrue('writing its output in that folder',
+    FileExists(UTF8Encode(Folder + PathDelim + 'output.txt')));
+  AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.ALaunchOfAMissingProgramIsRefusedByName;
+var
+  Answer: TTyDebugResponse;
+  Launch: TTyDebugLaunch;
+begin
+  StartAdapter;
+  Launch := Default(TTyDebugLaunch);
+  Launch.ExecutablePath := FRoot + 'absent.exe';
+  AssertTrue('the launch is answered', FHarness.Ask(dbgLaunch,
+    EncodeDebugLaunch(Launch), Answer));
+  AssertTrue('as a refusal', Answer.Outcome = dbgProtocolError);
+  AssertTrue('that names the program: ' + Answer.Reason,
+    Pos('absent.exe', Answer.Reason) > 0);
+  AssertTrue('the adapter still answers', FHarness.Ask(dbgPause, '',
+    Answer) and (Answer.Outcome = dbgOk));
+  AssertNoStrayLines;
 end;
 
 initialization

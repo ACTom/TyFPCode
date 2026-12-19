@@ -109,6 +109,7 @@ resourcestring
   EngineNoProgram = 'no program is being debugged.';
   EngineAlreadyDebugging = 'a program is already being debugged.';
   EngineLaunchFailed = 'the program could not be started: ';
+  EngineProgramMissingFormat = 'the program %s does not exist.';
   EngineLaunched = 'the program started.';
   EnginePausing = 'the program is being paused.';
   EngineAlreadyStopped = 'the program is already stopped.';
@@ -502,6 +503,12 @@ begin
   if not DecodeDebugLaunch(ARequest.Payload, Launch, Reason) then
   begin
     Refuse(ARequest, Reason);
+    Exit;
+  end;
+  if not FileExists(Launch.ExecutablePath) then
+  begin
+    Refuse(ARequest, Format(EngineProgramMissingFormat,
+      [Launch.ExecutablePath]));
     Exit;
   end;
   FreeController;

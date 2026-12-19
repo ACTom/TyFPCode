@@ -109,6 +109,10 @@ var
   StubEngine: TTyDebugAdapterEngine;
   Writer: TTyDebugWriter;
 begin
+  SetMultiByteConversionCodePage(CP_UTF8);
+  SetMultiByteRTLFileSystemCodePage(CP_UTF8);
+  SetTextCodePage(Input, CP_UTF8);
+  SetTextCodePage(Output, CP_UTF8);
   if (ParamCount = 1) and (ParamStr(1) = '--selftest') then
   begin
     WriteLn(DebugProtocolName, ' ', DebugProtocolVersion);
