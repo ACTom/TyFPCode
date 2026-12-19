@@ -406,6 +406,8 @@ second run, on 2026-12-19, in 20 minutes. The first run, at `87e0153`, lost `Sta
 `InvokingFormSelectsThroughTheSelectionPathAndDismisses` to a recent file that a window probe stopped by
 force had left in the test program's settings (F137); `4ff56b2` starts the Command Center suite with no
 recent files. The untracked `fpctest*.tmp` files in `tests/fixtures/lpi` stay at 76 (F140).
+**Window check:** passed by the customer on 2026-12-19. **Accepted** 2026-12-19; the five branches merge
+in order.
 
 **Window check for Tasks 3 to 7**, in TyFPCode built from `feature/0.9-unreachable-methods`:
 1. Open `tyfpcode.lpg`, then `ide/tyfpcode.mainform.pas`. F12 on `TAppController` lands in

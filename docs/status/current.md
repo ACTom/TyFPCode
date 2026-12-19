@@ -94,7 +94,7 @@ no window path reached is wired, deleted or moved to its stage (rulings below), 
 that such a method does not count as delivered.
 The gate for the five stacked branches passed at `dd2c8af` (0.9.410.0, 3548 tests) on 2026-12-19, on its
 second run; the first lost two Command Center tests to a recent file a stopped probe left behind (F137).
-The window check is the customer's next.
+The customer passed the window check that day and the five branches merged in order.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
