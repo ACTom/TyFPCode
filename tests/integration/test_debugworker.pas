@@ -68,6 +68,8 @@ type
     procedure RequestsThatNeedAStopWaitWhileTheProgramRuns;
     procedure ARaisedExceptionStopsWithItsClassAndMessage;
     procedure ACrashStopsAndTheProgramThenEnds;
+    procedure AValueTooLongToShowIsCut;
+    procedure AClientThatGoesAwayLeavesNothingRunning;
   end;
 
 function DebuggeeSourcePath: string;
@@ -531,7 +533,7 @@ begin
     Answer) and (Answer.Outcome = dbgOk));
   AssertTrue('the step over stops', NextStop(Stop));
   AssertEquals('on the next line with code, past the empty one',
-    DebuggeeLineOf('Counter := Total;'), Stop.Line);
+    DebuggeeLineOf('Counter := Total'), Stop.Line);
   AssertTrue('a continue is accepted', FHarness.Ask(dbgContinue, '',
     Answer) and (Answer.Outcome = dbgOk));
   AssertTrue('the program ends', FHarness.NextEvent(Event));
@@ -678,6 +680,126 @@ begin
     Reason));
   AssertTrue('that is not a normal end: ' + IntToStr(Code), Code <> 0);
   AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.AValueTooLongToShowIsCut;
+var
+  Answer: TTyDebugResponse;
+  Found: Boolean;
+  Index: Integer;
+  Reason: string;
+  Stop: TTyDebugStop;
+  Variables: TTyDebugVariables;
+begin
+  StartAdapter;
+  FHarness.Ask(dbgBreakpoints, BreakpointsPayload(DebuggeeSourcePath,
+    [DebuggeeLineOf('Total := Add(ACount, Length(AText));')]), Answer);
+  LaunchTarget('');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertTrue('the locals are answered', FHarness.Ask(dbgVariables, '',
+    Answer, 0) and DecodeDebugVariables(Answer.Payload, Variables, Reason));
+  Found := False;
+  for Index := 0 to High(Variables) do
+    if SameText(Variables[Index].Name, 'Long') then
+    begin
+      Found := True;
+      AssertTrue('a ten-thousand-character string is cut: ' +
+        IntToStr(Length(Variables[Index].Value)),
+        Length(Variables[Index].Value) <= DebugValueTextLimit +
+        Length(DebugValueCutMarker));
+      AssertTrue('and says so', Copy(Variables[Index].Value,
+        Length(Variables[Index].Value) - Length(DebugValueCutMarker) + 1,
+        MaxInt) = DebugValueCutMarker);
+    end;
+  AssertTrue('the string is listed', Found);
+  AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.AClientThatGoesAwayLeavesNothingRunning;
+var
+  Adapter: TProcess;
+  Buffer: string;
+  Chunk: array[0..4095] of Char;
+  Deadline: QWord;
+  Got: LongInt;
+  ProgramId: Int64;
+  Reason: string;
+  Request: TTyDebugRequest;
+  Response: TTyDebugResponse;
+
+  procedure SendLine(AVerb: TTyDebugVerb; const APayload: string);
+  var
+    Line: string;
+  begin
+    Request := Default(TTyDebugRequest);
+    Request.Verb := AVerb;
+    Request.Correlation := Ord(AVerb);
+    Request.Payload := APayload;
+    Line := TTyDebugProtocol.EncodeRequest(Request) + #10;
+    Adapter.Input.WriteBuffer(Line[1], Length(Line));
+  end;
+
+  function WaitForLine(const ANeedle: string): string;
+  var
+    Cut: Integer;
+  begin
+    Result := '';
+    Deadline := GetTickCount64 + 30000;
+    while GetTickCount64 < Deadline do
+    begin
+      Cut := Pos(#10, Buffer);
+      while Cut > 0 do
+      begin
+        Result := Copy(Buffer, 1, Cut - 1);
+        Delete(Buffer, 1, Cut);
+        if Pos(ANeedle, Result) > 0 then
+          Exit;
+        Cut := Pos(#10, Buffer);
+      end;
+      if Adapter.Output.NumBytesAvailable > 0 then
+      begin
+        Got := Adapter.Output.Read(Chunk[0], SizeOf(Chunk));
+        if Got > 0 then
+          Buffer := Buffer + Copy(Chunk, 0, Got);
+      end
+      else
+        Sleep(5);
+    end;
+    Result := '';
+  end;
+
+begin
+  Buffer := '';
+  Adapter := TProcess.Create(nil);
+  try
+    Adapter.Executable := ExtractFilePath(ParamStr(0)) + AdapterBinaryName;
+    Adapter.Parameters.Add('--session=test');
+    Adapter.Options := [poUsePipes, poNoConsole, poStderrToOutPut];
+    Adapter.Execute;
+    AssertTrue('the adapter starts', WaitForLine('adapter started') <> '');
+    SendLine(dbgBreakpoints, BreakpointsPayload(DebuggeeSourcePath,
+      [DebuggeeLineOf('Total := Add(ACount, Length(AText));')]));
+    SendLine(dbgLaunch, LaunchPayload(''));
+    AssertTrue('the launch is answered', TTyDebugProtocol.DecodeResponse(
+      WaitForLine('program started'), Response, Reason));
+    ProgramId := Response.ProcessId;
+    AssertTrue('the program runs', CheckProcessAlive(DWord(ProgramId)));
+    AssertTrue('and stops', WaitForLine('"stopped"') <> '');
+    Adapter.CloseOutput;
+    SendLine(dbgStack, '');
+    Sleep(500);
+    Adapter.CloseInput;
+    Deadline := GetTickCount64 + 15000;
+    while Adapter.Running and (GetTickCount64 < Deadline) do
+      Sleep(20);
+    AssertFalse('the adapter ends when its client has gone', Adapter.Running);
+    AssertFalse('and takes the program with it',
+      CheckProcessAlive(DWord(ProgramId)));
+  finally
+    if Adapter.Running then
+      Adapter.Terminate(9);
+    Adapter.Free;
+  end;
 end;
 
 initialization

@@ -17,6 +17,7 @@ type
     procedure BreakpointStatesRoundTrip;
     procedure AValueAndAnExitCodeRoundTrip;
     procedure AMalformedPayloadIsATypedRefusal;
+    procedure TextThatIsNotUtf8IsMadeSafe;
   end;
 
 implementation
@@ -169,6 +170,22 @@ begin
   AssertFalse('an object where a list belongs refuses',
     DecodeDebugFrames('{"frames":{}}', Frames, Reason));
   AssertFalse('an empty text refuses', DecodeDebugStop('', Stop, Reason));
+end;
+
+procedure TDebugPayloadTests.TextThatIsNotUtf8IsMadeSafe;
+var
+  Decoded, Variables: TTyDebugVariables;
+  Reason: string;
+begin
+  SetLength(Variables, 1);
+  Variables[0].Name := 'Garbage';
+  Variables[0].Value := 'ab'#$A7'cd'#$C3'' + #$A9;
+  AssertTrue('it still decodes: ' + Reason, DecodeDebugVariables(
+    EncodeDebugVariables(Variables), Decoded, Reason));
+  AssertEquals('a byte that starts no character becomes a question mark, ' +
+    'a whole character stays', 'ab?cd'#$C3#$A9, Decoded[0].Value);
+  AssertEquals('a text that is already safe is left as it is', 'é',
+    Utf8Safe('é'));
 end;
 
 initialization

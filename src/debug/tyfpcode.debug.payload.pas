@@ -7,6 +7,10 @@ interface
 uses
   Classes, SysUtils;
 
+const
+  DebugValueTextLimit = 4096;
+  DebugValueCutMarker = ' ...';
+
 type
   TTyDebugStopReason = (dsrUnknown, dsrEntry, dsrBreakpoint, dsrStep,
     dsrPause, dsrException);
@@ -62,6 +66,7 @@ type
     TypeName: string;
   end;
 
+function Utf8Safe(const AText: string): string;
 function DebugStopReasonName(AReason: TTyDebugStopReason): string;
 function DebugBreakpointStateName(AState: TTyDebugBreakpointState): string;
 function EncodeDebugLaunch(const ALaunch: TTyDebugLaunch): string;
@@ -102,6 +107,46 @@ const
     ('unknown', 'entry', 'breakpoint', 'step', 'pause', 'exception');
   BreakpointStateNames: array[TTyDebugBreakpointState] of string =
     ('unknown', 'verified', 'pending', 'failed');
+
+function Utf8Safe(const AText: string): string;
+var
+  Index, Length_, Need, Step: Integer;
+  Lead: Byte;
+  Valid: Boolean;
+begin
+  Result := '';
+  Length_ := Length(AText);
+  Index := 1;
+  while Index <= Length_ do
+  begin
+    Lead := Byte(AText[Index]);
+    if Lead < $80 then
+      Need := 0
+    else if (Lead and $E0) = $C0 then
+      Need := 1
+    else if (Lead and $F0) = $E0 then
+      Need := 2
+    else if (Lead and $F8) = $F0 then
+      Need := 3
+    else
+      Need := -1;
+    Valid := (Need >= 0) and (Index + Need <= Length_);
+    if Valid then
+      for Step := 1 to Need do
+        if (Byte(AText[Index + Step]) and $C0) <> $80 then
+          Valid := False;
+    if Valid then
+    begin
+      Result := Result + Copy(AText, Index, Need + 1);
+      Inc(Index, Need + 1);
+    end
+    else
+    begin
+      Result := Result + '?';
+      Inc(Index);
+    end;
+  end;
+end;
 
 function DebugStopReasonName(AReason: TTyDebugStopReason): string;
 begin
@@ -271,10 +316,10 @@ begin
   try
     Document.Add('reason', StopReasonNames[AStop.Reason]);
     Document.Add('thread', AStop.ThreadId);
-    Document.Add('file', AStop.FileName);
+    Document.Add('file', Utf8Safe(AStop.FileName));
     Document.Add('line', AStop.Line);
-    Document.Add('function', AStop.FunctionName);
-    Document.Add('exception', AStop.ExceptionText);
+    Document.Add('function', Utf8Safe(AStop.FunctionName));
+    Document.Add('exception', Utf8Safe(AStop.ExceptionText));
     Result := Document.AsJSON;
   finally
     Document.Free;
@@ -315,8 +360,8 @@ begin
     begin
       Item := TJSONObject.Create;
       Item.Add('index', AFrames[Index].Index);
-      Item.Add('function', AFrames[Index].FunctionName);
-      Item.Add('file', AFrames[Index].FileName);
+      Item.Add('function', Utf8Safe(AFrames[Index].FunctionName));
+      Item.Add('file', Utf8Safe(AFrames[Index].FileName));
       Item.Add('line', AFrames[Index].Line);
       Frames.Add(Item);
     end;
@@ -370,9 +415,9 @@ begin
     for Index := 0 to High(AVariables) do
     begin
       Item := TJSONObject.Create;
-      Item.Add('name', AVariables[Index].Name);
-      Item.Add('type', AVariables[Index].TypeName);
-      Item.Add('value', AVariables[Index].Value);
+      Item.Add('name', Utf8Safe(AVariables[Index].Name));
+      Item.Add('type', Utf8Safe(AVariables[Index].TypeName));
+      Item.Add('value', Utf8Safe(AVariables[Index].Value));
       Item.Add('parameter', AVariables[Index].IsParameter);
       Variables.Add(Item);
     end;
@@ -476,8 +521,8 @@ var
 begin
   Document := TJSONObject.Create;
   try
-    Document.Add('value', AValue.Value);
-    Document.Add('type', AValue.TypeName);
+    Document.Add('value', Utf8Safe(AValue.Value));
+    Document.Add('type', Utf8Safe(AValue.TypeName));
     Result := Document.AsJSON;
   finally
     Document.Free;

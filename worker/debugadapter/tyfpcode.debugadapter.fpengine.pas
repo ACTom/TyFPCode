@@ -14,6 +14,7 @@ uses
 type
   TTyDebugWriter = class
   private
+    FBroken: Boolean;
     FLock: TCriticalSection;
   public
     constructor Create;
@@ -66,6 +67,7 @@ type
     function ProcessAlive: Boolean;
     procedure CreateController;
     procedure FreeController;
+    procedure ReleaseController;
     procedure FreeBreakpointHandles;
     procedure ApplyBreakpoints(AIndex: Integer);
     function BreakpointIndex(const AFileName: string): Integer;
@@ -124,6 +126,14 @@ begin
   Result := TDbgController.ClassName;
 end;
 
+function CutValue(const AText: string): string;
+begin
+  if Length(AText) <= DebugValueTextLimit then
+    Result := AText
+  else
+    Result := Copy(AText, 1, DebugValueTextLimit) + DebugValueCutMarker;
+end;
+
 constructor TTyDebugWriter.Create;
 begin
   inherited Create;
@@ -140,9 +150,16 @@ procedure TTyDebugWriter.Send(const AResponse: TTyDebugResponse);
 begin
   FLock.Acquire;
   try
-    Write(TTyDebugProtocol.EncodeResponse(AResponse));
-    Write(DebugProtocolLineTerminator);
-    Flush(Output);
+    if FBroken then
+      Exit;
+    try
+      Write(TTyDebugProtocol.EncodeResponse(AResponse));
+      Write(DebugProtocolLineTerminator);
+      Flush(Output);
+    except
+      on EInOutError do
+        FBroken := True;
+    end;
   finally
     FLock.Release;
   end;
@@ -169,7 +186,7 @@ var
   Index: Integer;
   List: TList;
 begin
-  FreeController;
+  ReleaseController;
   List := FQueue.LockList;
   try
     for Index := 0 to List.Count - 1 do
@@ -309,23 +326,27 @@ procedure TTyFpDebugEngine.Execute;
 var
   Request: TTyDebugRequest;
 begin
-  while not Terminated do
-  begin
-    FWake.WaitFor(INFINITE);
-    while TakeRequest(Request) do
+  try
+    while not Terminated do
     begin
-      try
-        Handle(Request);
-      except
-        on E: Exception do
-          Refuse(Request, E.ClassName + ': ' + E.Message);
-      end;
-      if Request.Verb = dbgTerminate then
+      FWake.WaitFor(INFINITE);
+      while TakeRequest(Request) do
       begin
-        Terminate;
-        Break;
+        try
+          Handle(Request);
+        except
+          on E: Exception do
+            Refuse(Request, E.ClassName + ': ' + E.Message);
+        end;
+        if Request.Verb = dbgTerminate then
+        begin
+          Terminate;
+          Break;
+        end;
       end;
     end;
+  finally
+    FreeController;
   end;
 end;
 
@@ -394,6 +415,11 @@ begin
     while ProcessAlive do
       RunUntilStop;
   end;
+  ReleaseController;
+end;
+
+procedure TTyFpDebugEngine.ReleaseController;
+begin
   FreeBreakpointHandles;
   FreeAndNil(FController);
   FreeAndNil(FMemManager);
@@ -675,7 +701,7 @@ begin
             Text := '';
           if IsError(Member.LastError) then
             Text := ErrorHandler.ErrorAsString(Member.LastError);
-          Variables[Count].Value := Text;
+          Variables[Count].Value := CutValue(Text);
           Variables[Count].IsParameter :=
             sfParameter in Member.DbgSymbol.Flags;
           Inc(Count);
@@ -740,7 +766,7 @@ begin
     end;
     if not GetTypeName(TypeName, Value.TypeInfo) then
       TypeName := '';
-    Result_.Value := Text;
+    Result_.Value := CutValue(Text);
     Result_.TypeName := TypeName;
   finally
     Expression.Free;

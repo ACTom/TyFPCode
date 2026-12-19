@@ -22,14 +22,16 @@ procedure Work(const AText: string; ACount: Integer);
 var
   Total: Integer;
   Point: TPoint3;
+  Long: string;
 begin
+  Long := StringOfChar('x', 10000);
   Point.X := 1;
   Point.Y := 2;
   Point.Z := 3;
   Total := Add(ACount, Length(AText));
   WriteLn(AText, ' ', Total, ' ', Point.Y);
 
-  Counter := Total;
+  Counter := Total + Length(Long) - Length(Long);
 end;
 
 procedure Spin;
