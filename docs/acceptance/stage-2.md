@@ -140,3 +140,61 @@ the 76 `fpctest*.tmp` files in `tests/fixtures/lpi` at 76.
 3. Open a project, close it: the main unit left open still has its Outline.
 4. Open a `.pas` from a scratch folder, use F12 there, close TyFPCode: the folder holds no
    `fpctestN.tmp` and Explorer deletes it at once.
+
+## Task 3 — open and build TyFPCode in TyFPCode
+
+**Version:** `0.9.406.0`. **Branch:** `feature/0.9-self-host-trial`, cut from `main` at `e465033`.
+
+The task is "what breaks when you try". A probe drove the real `TMainForm` headless: open
+`tyfpcode.lpg` and `ide/tyfpcode.lpi`, open the main form, go to a definition in another package, list
+references, build Debug and Release, open a diagnostic from a package unit. Four things broke; each is
+fixed in its own commits and recorded in `docs/status/current.md`.
+
+- F148: the group loaded ten projects and no packages, and the main form could not see `tyfpcode_core`.
+  A project now loads the packages its `.lpi` gives a default file for, and the analysis gets the
+  folders of every package it needs, found through Lazarus's package links where there is no default.
+- F149: the main form's Outline failed on the `…` in a `resourcestring`, because the language worker
+  read its input in code page 936. Its standard streams are UTF-8 now.
+- F150: the Debug build had shown 1601 of 7213 lines after 23 minutes. The Problems render was about
+  P²·U per poll; it now groups once. Build output and Problems renders are paced while a build streams,
+  because `TTyMemo` appends (R29) and `TTyTreeView` rebuilds (R30) cost time in proportion to their
+  content.
+- F146: a file reopened after a restart rejoins the workspace whose session listed it, the latest saved
+  if several do. The Start Center still lists recent files rather than Workspaces; that part stays open.
+
+Measured in the window after the fixes, on TyFPCode's 228 units: the group opens in 0.9–1.0 s; a
+definition in another package lands in 0.6–0.7 s; references list 133 rows in 1.0–1.1 s; a Debug build
+that recompiles every package takes 124 s and a Release one 141 s (lazbuild alone: 118 s); the first
+Problems row from a package opens `src/core/tyfpcode.core.document.pas`. The references measurement
+decides S9: no index is needed, and `G0-E` conjuncts 4 and 5 are retired by a ruling.
+
+Two TyControls costs went to `docs/tycontrols-requests.md` with their measurements before the
+workarounds: R29 (`TTyMemo`, 13 ms per five-line append at 500 lines, 46 ms at 2000) and R30
+(`TTyTreeView`'s items, 598 ms to rebuild 2000 nodes).
+
+Tests: eleven new — one against the real worker in `TLangWorkerTests`, one in `TProjectTests`, two in
+`TPackageTests`, one in `TLangContextTests`, four in `TControllerTests`, one in `TWorkspaceTests`, one in
+`TProblemsViewTests`; the suite's floor moves from 3476 to 3487. Each failed first: the worker test on
+the worker built before the change, the Problems test at 17,281 ms against its 500 ms budget, the
+workspace test against the first rule tried, under which `%TEMP%`'s saved session took the file, the
+pacing tests on their own assertions.
+
+Mutations, each made alone, rebuilt, run against the tests listed, and restored from git:
+
+| Mutation | Caught by |
+| --- | --- |
+| The analysis gets no package folders | `APackagesFoldersReachTheWorker` |
+| Opening a project loads no default packages | `OpeningAProjectLoadsThePackagesItSaysWhereToFind` |
+| A package's own requirements are not followed | `AProjectReachesTheFoldersOfEveryPackageItNeeds` |
+| Global package links win over the user's | `PackageLinksPreferTheUserLinkThenTheLazarusOne` |
+| A file never joins a workspace above | `AFileJoinsTheWorkspaceWhoseSessionLastListedIt` |
+| The farthest listing session wins, not the latest | `AFileJoinsTheWorkspaceWhoseSessionLastListedIt` |
+| The Problems grouping ignores the project scope | `OpeningAProjectNarrowsProblemsToProjectFiles`, `ContextPlusProjectScopeCompose`, `FullContextPlusProjectScopePlusProfileCompose` |
+| Output is never held back | `ChunksInsideOnePaceReachTheOutputTogether` |
+| Held output is never flushed by a poll | `ChunksInsideOnePaceReachTheOutputTogether` |
+| Held output is not flushed before the completion line | `ChunksInsideOnePaceReachTheOutputTogether` |
+| A new operation inherits the last one's pace | `ARunLeavesTheBuildChannelsRows` |
+| The Problems pace is due only after more than a second | `ProblemsRenderAtMostOnceASecondWhileBuilding` |
+
+Not tested in the suite: the main form's use of the Problems pace (a ruling), and the window builds
+themselves, which the probe measured and the window check repeats.
