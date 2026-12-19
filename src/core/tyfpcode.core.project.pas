@@ -27,6 +27,7 @@ type
     FIncludePaths: array of string;
     FOriginalBytes: RawByteString;
     FUnitPaths: array of string;
+    FPackageDefaults: array of string;
     FPackages: array of string;
     FPath: string;
     FRoot: string;
@@ -43,6 +44,7 @@ type
     function GetUnitPathCount: Integer;
     function GetPackage(AIndex: Integer): string;
     function GetPackageCount: Integer;
+    function GetPackageDefaultPath(AIndex: Integer): string;
     function GetUnit(AIndex: Integer): TTyProjectUnit;
     function GetUnitCount: Integer;
   public
@@ -56,7 +58,8 @@ type
       const ATargetPath: string);
     procedure AddDefine(const AName: string);
     procedure AddIncludePath(const APath: string);
-    procedure AddPackage(const AName: string);
+    procedure AddPackage(const AName: string;
+      const ADefaultPath: string = '');
     procedure AddUnitPath(const APath: string);
     procedure AddUnit(const APath, AUnitName: string; AFileExists: Boolean);
     procedure SetTargetPath(const AValue: string);
@@ -71,6 +74,8 @@ type
     property OriginalBytes: RawByteString read FOriginalBytes;
     property PackageCount: Integer read GetPackageCount;
     property Packages[AIndex: Integer]: string read GetPackage;
+    property PackageDefaultPaths[AIndex: Integer]: string
+      read GetPackageDefaultPath;
     property Path: string read FPath;
     property Root: string read FRoot;
     property TargetPath: string read FTargetPath;
@@ -110,6 +115,11 @@ end;
 function TTyProject.GetPackageCount: Integer;
 begin
   Result := Length(FPackages);
+end;
+
+function TTyProject.GetPackageDefaultPath(AIndex: Integer): string;
+begin
+  Result := FPackageDefaults[AIndex];
 end;
 
 function TTyProject.GetUnit(AIndex: Integer): TTyProjectUnit;
@@ -221,10 +231,13 @@ begin
   FUnitPaths[High(FUnitPaths)] := APath;
 end;
 
-procedure TTyProject.AddPackage(const AName: string);
+procedure TTyProject.AddPackage(const AName: string;
+  const ADefaultPath: string);
 begin
   SetLength(FPackages, Length(FPackages) + 1);
   FPackages[High(FPackages)] := AName;
+  SetLength(FPackageDefaults, Length(FPackageDefaults) + 1);
+  FPackageDefaults[High(FPackageDefaults)] := ADefaultPath;
 end;
 
 procedure TTyProject.AddUnit(const APath, AUnitName: string;

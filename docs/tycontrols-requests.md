@@ -175,6 +175,41 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
   内边距 2 像素；再加上 R27 那条变通里去掉的标题带悬停变色，按钮和标题带在任何状态下颜色一致。
 - 状态：`requested`。
 
+## R29：往 `TTyMemo` 末尾追加几行，花的时间跟已有的行数成正比，长日志越写越慢
+
+- 场景：TyFPCode 的输出面板是一个只读的 `TTyMemo`（`WordWrap = False`），构建时每次轮询把子进程新吐出的几行用
+  `Lines.Add` 追加到末尾（包在 `Lines.BeginUpdate` / `Lines.EndUpdate` 里），再 `SetTopLine(MaxTopLine)` 跟到底部。
+  `57f78e35` 版里，任何经过 `Lines` 的修改都会进 `LinesChanged`（`source/tyControls.Memo.pas` 第 1808 行），
+  它调 `InvalidateVisualRows`，接下来的 `MaxTopLine` 经 `EnsureVisualRows`（第 3701 行）对**全部**行重建可视行
+  （`BuildVisualRows`，第 3573 行），最宽行的宽度也作废重量。
+  - 步骤：窗体 1000×600，`TTyMemo` 1000×300、`ReadOnly`、`WordWrap = False`、已显示。每次 `Lines.BeginUpdate`，
+    `Lines.Add` 5 行（lazbuild 的真实输出），`Lines.EndUpdate`，`SetTopLine(MaxTopLine)`，再 `Repaint`；追加到 2000 行。
+    Debug 构建，`GetTickCount64` 计时，每 500 行取平均。
+  - 期望：追加的代价只跟追加的行数有关，跟已有多少行无关；5 行在 1 毫秒量级。
+  - 实际：每次追加 5 行，500 行时 13.3 毫秒，1000 行时 25.7 毫秒，1500 行时 35.3 毫秒，2000 行时 45.6 毫秒，基本是
+    已有行数的线性函数；`Repaint` 一直在 19–22 毫秒，不随行数变化。构建 TyFPCode 自己时输出约 7200 行，面板保留最近
+    2000 行，所以后半程每次轮询光追加就要 45 毫秒以上。
+- 希望：在末尾追加（以及从开头删行）时增量更新可视行和最宽行宽度，而不是整体重建；或者提供一个专门的追加接口。
+- 在此之前：TyFPCode 的输出面板改成攒一批再写：子进程的输出照常立刻进输出模型（诊断解析和 Problems 不等），但写进
+  `TTyMemo` 的动作每 250 毫秒最多一次。
+- 状态：`requested`。
+
+## R30：`TTyTreeView` 的条目模式下清空再加 2000 个节点要 0.6 秒
+
+- 场景：TyFPCode 的 Problems 视图用 `TTyTreeView` 的条目模式（`Items`），按文件分组：每个文件一个头节点，下面是它的
+  诊断。内容变了就在 `Items.BeginUpdate` / `Items.EndUpdate` 里 `Items.Clear`，再逐个 `Items.AddChild`。构建 TyFPCode
+  时诊断有两千多条，构建过程中每次有新诊断都要重来一遍。
+  - 步骤：同 R29 的窗体，`TTyTreeView` 1000×300、已显示，不挂任何事件，不设图标。每轮
+    `Items.BeginUpdate; Items.Clear;` 加 N 个根节点（`Items.AddChild(nil, 文本)`），`Items.EndUpdate`，三轮取平均。
+    Debug 构建。
+  - 期望：加一个节点在微秒量级；2000 个节点几十毫秒以内，和 VirtualTreeView 的虚拟模式同一个数量级。
+  - 实际：250 个 145 毫秒，500 个 224 毫秒，1000 个 354 毫秒，2000 个 598 毫秒。按文件分组（每 20 个节点一个头节点，
+    子节点挂在头节点下）时数字几乎相同：250 个 135 毫秒，2000 个 594 毫秒。之后 `Repaint` 一次 57–78 毫秒。
+    250 个就要一百多毫秒，说明除了每个节点约 0.23 毫秒，还有一段固定开销。
+- 希望：条目模式批量重建的开销降到和虚拟模式相近；`BeginUpdate` 期间的 `AddChild` 只记账，`EndUpdate` 时一次同步。
+- 在此之前：TyFPCode 在构建进行中每秒最多重画一次 Problems 树，构建结束时立刻补画一次。
+- 状态：`requested`。
+
 ## 不请求的内容（留在 TyFPCode，列在这里以免重复提出）
 
 - Logical Layout Graph、View Registry、Window Manager、模式叠加层、布局的导入导出与迁移、按显示器恢复。

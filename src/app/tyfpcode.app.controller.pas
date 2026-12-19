@@ -16,7 +16,7 @@ uses
   tyfpcode.core.process, tyfpcode.core.project, tyfpcode.core.projectgroup,
   tyfpcode.core.settings,
   tyfpcode.core.workspaceedit, tyfpcode.core.workspacegraph,
-  tyfpcode.core.workspacesearch,
+  tyfpcode.core.workspacesearch, tyfpcode.lazarus.lpkprovider,
   tyfpcode.term.session, tyfpcode.term.store, tyfpcode.term.task,
   tyfpcode.term.commandtask, tyfpcode.term.history, tyfpcode.term.variables,
   tyfpcode.term.tools, tyfpcode.term.crashledger,
@@ -37,6 +37,8 @@ uses
   tyfpcode.app.externalchange;
 
 const
+  OutputPaceMs = QWord(250);
+  ProblemsBuildPaceMs = QWord(1000);
   ControllerShutdownMarginMs = QWord(500);
   ControllerShutdownDeadlineMs = ProcessStopRequestDeadlineMs +
     ProcessStopForcedDeadlineMs + ControllerShutdownMarginMs;
@@ -170,6 +172,11 @@ const
 
 type
   TAppOperationState = (aosIdle, aosBuilding, aosRunning, aosStopping);
+
+  TTyPendingOutput = record
+    Text: UTF8String;
+    IsStdErr: Boolean;
+  end;
   TTyOpenReason = (orUser, orNavigation);
   TTyStatusItem = (siBranch, siProblems, siOperations, siBuildContext,
     siLaunch, siToolchain, siCaret, siEncoding, siLineEnding, siLanguage,
@@ -274,6 +281,8 @@ type
     FDialogs: ITyAppDialogs;
     FEditorView: TTyEditorView;
     FExitObserved: Boolean;
+    FPendingOutput: array of TTyPendingOutput;
+    FOutputFlushedAt: QWord;
     FExternalTools: array of TTyExternalTool;
     FGraph: TTyWorkspaceGraph;
     FHealth: TTyPackageHealth;
@@ -308,6 +317,9 @@ type
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
     FProject: TTyProject;
+    FDependencies: TStringList;
+    FPackageLinks: TTyPackageLinks;
+    FPackageLinksKey: string;
     FRepositories: TTyRepositoryRegistry;
     FRepositoryAhead: Integer;
     FRepositoryBehind: Integer;
@@ -404,6 +416,10 @@ type
     procedure ClearGroupProblem(const APath: string);
     function FindLoadedPackage(const APath: string): TTyPackage;
     procedure ReleaseActiveProject;
+    procedure LoadDefaultPackages(AProject: TTyProject);
+    function PackageLinks: TTyPackageLinks;
+    function ResolveAnalysisPackage(const AName,
+      ADefaultPath: string): TTyPackage;
     function ActivateProject(const APath: string;
       ALoadMainUnit: Boolean): Boolean;
     function GroupListsPackage(const AName: string): Boolean;
@@ -556,6 +572,7 @@ type
     procedure ForgetArtifact;
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
+    procedure FlushPendingOutput;
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
     procedure NoteOutlineResponse(const AResponse: TTyLangResponse);
     procedure NoteRenameResponse(const AResponse: TTyLangResponse);
@@ -879,12 +896,22 @@ type
     property FpdocBuildCount: Integer read GetFpdocBuildCount;
   end;
 
+function ProblemsRenderDue(ABuilding: Boolean;
+  ALastRender, ANow: QWord): Boolean;
+
 implementation
 
 uses
   tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
-  tyfpcode.lazarus.lpkprovider, tyfpcode.term.import,
+  tyfpcode.term.import,
   tyfpcode.create.lazarusimport;
+
+function ProblemsRenderDue(ABuilding: Boolean;
+  ALastRender, ANow: QWord): Boolean;
+begin
+  Result := not ABuilding or (ALastRender = 0) or
+    (ANow - ALastRender >= ProblemsBuildPaceMs);
+end;
 
 function SameProjectPath(const ALeft, ARight: string): Boolean;
 begin
@@ -1100,6 +1127,8 @@ begin
   FPrimaryConfigPath := APrimaryConfigPath;
   FWorkerPath := AWorkerPath;
   FLanguage := TTyLanguageClient.Create(AProcesses, AWorkerPath);
+  FDependencies := TStringList.Create;
+  FDependencies.OwnsObjects := True;
   FLanguage.OnResponse := @HandleLanguageResponse;
   FProductVersion := AProductVersion;
   FOperationState := aosIdle;
@@ -1141,6 +1170,8 @@ var
   Index: Integer;
 begin
   StopActiveOperation;
+  FreeAndNil(FDependencies);
+  FreeAndNil(FPackageLinks);
   for Index := 0 to High(FTerminals) do
     FTerminals[Index].Free;
   SetLength(FTerminals, 0);
@@ -1387,10 +1418,14 @@ begin
       BuildContext, DerivedFpcSourceDirectory(Toolchain.Executable),
       DerivedLazarusDirectory(FToolchains.LocateLazBuild))
   else
+  begin
     Context := TTyAnalysisContextBuilder.FromProjectWithContext(Owner,
       Toolchain, BuildContext, FGraph,
       DerivedFpcSourceDirectory(Toolchain.Executable),
       DerivedLazarusDirectory(FToolchains.LocateLazBuild));
+    TTyAnalysisContextBuilder.AddRequiredPackageFolders(Context, Owner,
+      @ResolveAnalysisPackage);
+  end;
   FLanguage.SetContext(Context);
   if not Context.IsComplete(FLanguageReason) then
     Exit;
@@ -6645,6 +6680,7 @@ begin
     FProject := Opened;
     FGraph.AddProject(Opened);
   end;
+  LoadDefaultPackages(FProject);
   Result := True;
   FStartupProjectPath := FProject.Path;
   MainPath := FProject.MainUnitPath;
@@ -6710,6 +6746,7 @@ begin
     else if TTyLpiProvider.TryOpen(TargetPath, Loaded, ErrorReason) then
     begin
       FGraph.AddProject(Loaded);
+      LoadDefaultPackages(Loaded);
       if not Assigned(First) then
         First := Loaded;
     end
@@ -6959,6 +6996,89 @@ begin
       Exit(FGraph.Packages[Index]);
 end;
 
+procedure TAppController.LoadDefaultPackages(AProject: TTyProject);
+var
+  Defaults: TStringList;
+  ErrorReason: string;
+  Index, Next: Integer;
+  Loaded: TTyPackage;
+  Names: TStringList;
+begin
+  if not Assigned(AProject) then
+    Exit;
+  Names := TStringList.Create;
+  Defaults := TStringList.Create;
+  try
+    for Index := 0 to AProject.PackageCount - 1 do
+    begin
+      Names.Add(AProject.Packages[Index]);
+      Defaults.Add(AProject.PackageDefaultPaths[Index]);
+    end;
+    Next := 0;
+    while Next < Names.Count do
+    begin
+      if (Defaults[Next] <> '') and FileExists(Defaults[Next]) and
+        not Assigned(FGraph.FindPackage(Names[Next])) and
+        TTyLpkProvider.TryOpen(Defaults[Next], Loaded, ErrorReason) then
+      begin
+        FGraph.AddPackage(Loaded);
+        for Index := 0 to Loaded.RequiredCount - 1 do
+        begin
+          Names.Add(Loaded.Required[Index]);
+          Defaults.Add(Loaded.RequiredDefaultPaths[Index]);
+        end;
+      end;
+      Inc(Next);
+    end;
+  finally
+    Defaults.Free;
+    Names.Free;
+  end;
+end;
+
+function TAppController.PackageLinks: TTyPackageLinks;
+var
+  ConfigDirectory, Key, LazarusDirectory: string;
+begin
+  LazarusDirectory := DerivedLazarusDirectory(FToolchains.LocateLazBuild);
+  ConfigDirectory := FPrimaryConfigPath;
+  if ConfigDirectory = '' then
+    ConfigDirectory := DefaultLazarusConfigDirectory;
+  Key := LazarusDirectory + '|' + ConfigDirectory;
+  if not Assigned(FPackageLinks) or (Key <> FPackageLinksKey) then
+  begin
+    FreeAndNil(FPackageLinks);
+    FDependencies.Clear;
+    FPackageLinks := TTyPackageLinks.Create(LazarusDirectory,
+      ConfigDirectory);
+    FPackageLinksKey := Key;
+  end;
+  Result := FPackageLinks;
+end;
+
+function TAppController.ResolveAnalysisPackage(const AName,
+  ADefaultPath: string): TTyPackage;
+var
+  ErrorReason, Path: string;
+  Found: Integer;
+  Links: TTyPackageLinks;
+begin
+  Result := FGraph.FindPackage(AName);
+  if Assigned(Result) then
+    Exit;
+  Links := PackageLinks;
+  Found := FDependencies.IndexOf(AName);
+  if Found >= 0 then
+    Exit(TTyPackage(FDependencies.Objects[Found]));
+  Path := ADefaultPath;
+  if (Path = '') or not FileExists(Path) then
+    Path := Links.Locate(AName);
+  if (Path = '') or
+    not TTyLpkProvider.TryOpen(Path, Result, ErrorReason) then
+    Result := nil;
+  FDependencies.AddObject(AName, Result);
+end;
+
 procedure TAppController.ReleaseActiveProject;
 begin
   if not Assigned(FProject) then
@@ -7047,6 +7167,8 @@ function TAppController.StartRunner(const ASpec: TProcessSpec;
   AChannel: TTyOutputChannel): Boolean;
 begin
   Result := False;
+  FPendingOutput := nil;
+  FOutputFlushedAt := 0;
   FRunner := FProcesses.CreateRunner;
   FRunner.SetOnChunk(@HandleChunk);
   FRunner.SetOnExit(@HandleExit);
@@ -7262,15 +7384,37 @@ end;
 
 procedure TAppController.HandleChunk(Sender: TObject; const AText: UTF8String;
   AIsStdErr: Boolean);
+var
+  Last: Integer;
 begin
   if AText = ProcessTruncationMarker then
     Exit;
-  if AIsStdErr then
-    FOutputChannels.View(OperationChannel).AppendText(AText,
-      tooStandardError)
+  Last := High(FPendingOutput);
+  if (Last >= 0) and (FPendingOutput[Last].IsStdErr = AIsStdErr) then
+    FPendingOutput[Last].Text := FPendingOutput[Last].Text + AText
   else
-    FOutputChannels.View(OperationChannel).AppendText(AText,
-      tooStandardOutput);
+  begin
+    SetLength(FPendingOutput, Last + 2);
+    FPendingOutput[Last + 1].Text := AText;
+    FPendingOutput[Last + 1].IsStdErr := AIsStdErr;
+  end;
+  if GetTickCount64 - FOutputFlushedAt >= OutputPaceMs then
+    FlushPendingOutput;
+end;
+
+procedure TAppController.FlushPendingOutput;
+var
+  Index: Integer;
+begin
+  FOutputFlushedAt := GetTickCount64;
+  for Index := 0 to High(FPendingOutput) do
+    if FPendingOutput[Index].IsStdErr then
+      FOutputChannels.View(OperationChannel).AppendText(
+        FPendingOutput[Index].Text, tooStandardError)
+    else
+      FOutputChannels.View(OperationChannel).AppendText(
+        FPendingOutput[Index].Text, tooStandardOutput);
+  FPendingOutput := nil;
 end;
 
 procedure TAppController.HandleExit(Sender: TObject; AExitCode: Integer);
@@ -7287,6 +7431,7 @@ begin
   FExitObserved := False;
   if Assigned(FRunner) then
     FLastStopOutcome := FRunner.StopOutcome;
+  FlushPendingOutput;
   FOutputChannels.View(OperationChannel).Flush;
   FinishedBuild := InterruptedOperation = aosBuilding;
   FinishedRun := InterruptedOperation = aosRunning;
@@ -7316,6 +7461,7 @@ procedure TAppController.AbandonOperation;
 begin
   FExitObserved := False;
   FLastStopOutcome := psoDeadlineExceeded;
+  FlushPendingOutput;
   FOutputChannels.View(OperationChannel).Flush;
   WriteQuietLine(OperationChannel, AbandonmentText(InterruptedOperation));
   FOperationState := aosIdle;
@@ -7327,6 +7473,7 @@ procedure TAppController.ReleaseRunner;
 begin
   if not Assigned(FRunner) then
     Exit;
+  FlushPendingOutput;
   FRunner.SetOnChunk(nil);
   FRunner.SetOnExit(nil);
   FRunner := nil;
@@ -7397,6 +7544,9 @@ begin
   if not Assigned(FRunner) then
     Exit;
   FRunner.Poll;
+  if (Length(FPendingOutput) > 0) and
+    (GetTickCount64 - FOutputFlushedAt >= OutputPaceMs) then
+    FlushPendingOutput;
   if FExitObserved then
     CompleteOperation
   else if (FOperationState = aosStopping) and

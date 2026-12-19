@@ -41,6 +41,33 @@ type
     Fixes: array of string;
   end;
 
+  TTyProblemsScope = (psAll, psProject, psFullContext, psProducer,
+    psLifecycle);
+
+  TTyProblemsQuery = record
+    Scope: TTyProblemsScope;
+    Severities: TCompilerDiagnosticSeverities;
+    ProjectUnits: TStrings;
+    ProjectPath, ConfigurationName, TargetCpu, TargetOs, WidgetSet,
+      SubTarget, ToolchainFingerprint, ProfileName, Producer,
+      Lifetime: string;
+  end;
+
+  TTyProblemsGroupEntry = record
+    Diagnostic: TCompilerDiagnostic;
+    OutputRow: Integer;
+    Text: string;
+  end;
+
+  TTyProblemsGroup = record
+    FileName: string;
+    HeaderText: string;
+    Collapsed: Boolean;
+    Entries: array of TTyProblemsGroupEntry;
+  end;
+
+  TTyProblemsGroups = array of TTyProblemsGroup;
+
   TTyProblemsProjection = class
   private
     FEntries: array of TTyProblemEntry;
@@ -122,6 +149,7 @@ type
     procedure SetGroupCollapsed(const AFileName: string;
       ACollapsed: Boolean);
     function IsGroupCollapsed(const AFileName: string): Boolean;
+    function Grouped(const AQuery: TTyProblemsQuery): TTyProblemsGroups;
     function ToggleGroupCollapsed(const AFileName: string): Boolean;
     function ToggleMemoHeader(AMemoLine: Integer;
       const ASeverities: TCompilerDiagnosticSeverities): Boolean;
@@ -1122,6 +1150,98 @@ function TTyProblemsProjection.IsGroupCollapsed(
   const AFileName: string): Boolean;
 begin
   Result := IsCollapsedFile(AFileName);
+end;
+
+function TTyProblemsProjection.Grouped(
+  const AQuery: TTyProblemsQuery): TTyProblemsGroups;
+var
+  Counts: array of Integer;
+  Files, Units: TStringList;
+  Group, Index, Slot: Integer;
+  Name: string;
+
+  function InScope(const AEntry: TTyProblemEntry): Boolean;
+  var
+    Found: Integer;
+  begin
+    if Assigned(Units) and
+      not Units.Find(AEntry.Diagnostic.FileName, Found) then
+      Exit(False);
+    with AQuery do
+      case Scope of
+        psFullContext:
+          Result := InFullContext(AEntry, ProjectPath, ConfigurationName,
+            TargetCpu, TargetOs, WidgetSet, SubTarget, ToolchainFingerprint,
+            ProfileName);
+        psProducer:
+          Result := InProducer(AEntry, ProjectPath, ConfigurationName,
+            TargetCpu, TargetOs, WidgetSet, SubTarget, ToolchainFingerprint,
+            ProfileName, Producer);
+        psLifecycle:
+          Result := InLifecycle(AEntry, ProjectPath, ConfigurationName,
+            TargetCpu, TargetOs, WidgetSet, SubTarget, ToolchainFingerprint,
+            ProfileName, Producer, Lifetime);
+      else
+        Result := True;
+      end;
+  end;
+
+begin
+  Result := nil;
+  Units := nil;
+  Files := TStringList.Create;
+  try
+    Files.Sorted := True;
+    if Assigned(AQuery.ProjectUnits) and (AQuery.Scope <> psAll) then
+    begin
+      Units := TStringList.Create;
+      Units.CaseSensitive := FileNameCaseSensitive;
+      Units.Sorted := True;
+      Units.Duplicates := dupIgnore;
+      for Index := 0 to AQuery.ProjectUnits.Count - 1 do
+        if AQuery.ProjectUnits[Index] <> '' then
+          Units.Add(AQuery.ProjectUnits[Index]);
+    end;
+    for Index := 0 to High(FEntries) do
+    begin
+      if not (FEntries[Index].Diagnostic.Severity in AQuery.Severities) then
+        Continue;
+      if not InScope(FEntries[Index]) then
+        Continue;
+      Name := FEntries[Index].Diagnostic.FileName;
+      if Files.Find(Name, Slot) then
+        Group := PtrInt(Files.Objects[Slot])
+      else
+      begin
+        Group := Length(Result);
+        SetLength(Result, Group + 1);
+        SetLength(Counts, Group + 1);
+        Result[Group].FileName := Name;
+        Result[Group].Collapsed := IsCollapsedFile(Name);
+        Counts[Group] := 0;
+        Files.AddObject(Name, TObject(PtrInt(Group)));
+      end;
+      if Name <> Result[Group].FileName then
+        Continue;
+      if Counts[Group] >= Length(Result[Group].Entries) then
+        SetLength(Result[Group].Entries, Counts[Group] * 2 + 4);
+      Result[Group].Entries[Counts[Group]].Diagnostic :=
+        FEntries[Index].Diagnostic;
+      Result[Group].Entries[Counts[Group]].OutputRow :=
+        FEntries[Index].OutputRow;
+      Result[Group].Entries[Counts[Group]].Text := EntryText(FEntries[Index]);
+      Inc(Counts[Group]);
+    end;
+    for Group := 0 to High(Result) do
+    begin
+      SetLength(Result[Group].Entries, Counts[Group]);
+      Result[Group].HeaderText := Result[Group].FileName + ' (' +
+        IntToStr(Counts[Group]) + ')' + CollapsedSuffix(Result[Group].FileName);
+    end;
+  finally
+    Units.Free;
+    Files.Free;
+  end;
 end;
 
 function TTyProblemsProjection.ToggleGroupCollapsed(

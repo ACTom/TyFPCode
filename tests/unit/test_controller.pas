@@ -272,6 +272,7 @@ type
     function ReadSource(const AName: string): string;
     function LastRunnerBesideTheWorker: TFakeProcessRunner;
     function ProcessesBesideTheWorker: Integer;
+    function WriteProjectWithOwnPackages: string;
     function SourcePath(const AName: string): string;
     function WriteSource(const AName: string;
       const ABytes: RawByteString): string;
@@ -309,6 +310,8 @@ type
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
     procedure OpeningAProjectExposesIt;
     procedure OpeningAProjectOpensItsMainUnit;
+    procedure OpeningAProjectLoadsThePackagesItSaysWhereToFind;
+    procedure APackagesFoldersReachTheWorker;
     procedure RestoringAProjectMakesItActiveAndOpensNoDocument;
     procedure OpeningAProjectWithNoMainUnitOnDiskOpensNoDocument;
     procedure OpeningAMalformedProjectReportsAndLeavesNone;
@@ -438,6 +441,8 @@ type
     procedure AnAnswerAfterCancelIsDropped;
     procedure ACommitAgainstAnEditedDocumentRefusesWithItsReason;
     procedure PollStaysInsideTheTickBudget;
+    procedure ChunksInsideOnePaceReachTheOutputTogether;
+    procedure ProblemsRenderAtMostOnceASecondWhileBuilding;
     procedure TerminalOpenRoutesWorkingDirectoryScrollbackAndRunning;
     procedure TerminalStopCoversOpenSessionThroughEscalation;
     procedure TerminalFocusLeavesRunTargetUnchanged;
@@ -2043,6 +2048,51 @@ begin
     SameFileName(FController.Document.Path, MainPath));
 end;
 
+function TControllerTests.WriteProjectWithOwnPackages: string;
+begin
+  ForceDirectories(SourcePath('app'));
+  ForceDirectories(SourcePath('packages'));
+  ForceDirectories(SourcePath('core'));
+  WriteSource('app' + PathDelim + 'app.lpr', 'program app;'#10'begin'#10'end.'#10);
+  WriteSource('core' + PathDelim + 'coreunit.pas', 'unit coreunit;'#10'end.'#10);
+  WriteSource('packages' + PathDelim + 'own_core.lpk',
+    '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><Package Version="5"><Name Value="own_core"/>' +
+    '<CompilerOptions><SearchPaths><OtherUnitFiles Value="..\core"/>' +
+    '</SearchPaths></CompilerOptions>' +
+    '<Files Count="1"><Item1><Filename Value="..\core\coreunit.pas"/>' +
+    '<UnitName Value="coreunit"/></Item1></Files></Package></CONFIG>'#10);
+  WriteSource('packages' + PathDelim + 'own_ui.lpk',
+    '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><Package Version="5"><Name Value="own_ui"/>' +
+    '<RequiredPkgs Count="1"><Item1><PackageName Value="own_core"/>' +
+    '<DefaultFilename Value="own_core.lpk"/></Item1></RequiredPkgs>' +
+    '</Package></CONFIG>'#10);
+  Result := WriteSource('app' + PathDelim + 'app.lpi',
+    '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectOptions><Version Value="12"/><BuildModes Count="1">' +
+    '<Item1 Name="Default" Default="True"/></BuildModes>' +
+    '<RequiredPackages Count="2">' +
+    '<Item1><PackageName Value="own_ui"/>' +
+    '<DefaultFilename Value="..\packages\own_ui.lpk"/></Item1>' +
+    '<Item2><PackageName Value="LCL"/></Item2></RequiredPackages>' +
+    '<Units Count="1"><Unit0><Filename Value="app.lpr"/>' +
+    '<IsPartOfProject Value="True"/></Unit0></Units>' +
+    '</ProjectOptions></CONFIG>'#10);
+end;
+
+procedure TControllerTests.OpeningAProjectLoadsThePackagesItSaysWhereToFind;
+begin
+  AssertTrue('the project opens',
+    FController.OpenProject(WriteProjectWithOwnPackages));
+  AssertTrue('the package it names with a default file is loaded',
+    Assigned(FController.Graph.FindPackage('own_ui')));
+  AssertTrue('and the one that package names in turn',
+    Assigned(FController.Graph.FindPackage('own_core')));
+  AssertEquals('a package named without a file is not invented', 2,
+    FController.Graph.PackageCount);
+end;
+
 procedure TControllerTests.RestoringAProjectMakesItActiveAndOpensNoDocument;
 var
   ProjectPath: string;
@@ -2249,6 +2299,20 @@ begin
         Length(Prefix) + 1, MaxInt);
       Exit(True);
     end;
+end;
+
+procedure TControllerTests.APackagesFoldersReachTheWorker;
+var
+  UnitPaths: string;
+begin
+  AssertTrue('the project opens',
+    FController.OpenProject(WriteProjectWithOwnPackages));
+  FController.Poll;
+  AssertTrue('the worker was started',
+    LanguageArgument(FProcesses, 'unit-paths', UnitPaths));
+  AssertTrue('and searches the folder of a package the project needs: ' +
+    UnitPaths, Pos(LowerCase(ExcludeTrailingPathDelimiter(
+    SourcePath('core'))), LowerCase(UnitPaths)) > 0);
 end;
 
 procedure TControllerTests.NoLanguageRequestIsIssuedForAFileThatIsNotPascal;
@@ -4679,6 +4743,50 @@ begin
     UnicodeString('const OldName = 2;'#10), FController.Document.Text);
   AssertEquals('the file on disk is untouched',
     'const OldName = 1;'#10, ReadSource('renametarget.pas'));
+end;
+
+procedure TControllerTests.ChunksInsideOnePaceReachTheOutputTogether;
+var
+  Rows: Integer;
+  Runner: TFakeProcessRunner;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build starts', FController.Build);
+  Runner := LastRunnerBesideTheWorker;
+  Runner.QueueChunk(UTF8String('first line'#13#10));
+  FController.Poll;
+  AssertTrue('the first chunk of an operation shows at once',
+    BuildChannelHolds('first line'));
+  Rows := FController.OutputChannels.View(tocBuild).RowCount;
+  Runner.QueueChunk(UTF8String('second line'#13#10));
+  FController.Poll;
+  AssertEquals('a chunk inside the pace waits for it', Rows,
+    FController.OutputChannels.View(tocBuild).RowCount);
+  Sleep(OutputPaceMs + 50);
+  FController.Poll;
+  AssertTrue('once the pace has passed it shows',
+    BuildChannelHolds('second line'));
+  Runner.QueueChunk(UTF8String('last line'#13#10));
+  Runner.QueueExit(0);
+  DrainController;
+  Rows := FController.OutputChannels.View(tocBuild).RowCount;
+  AssertEquals('what waits when the operation ends shows before its end',
+    'last line', FController.OutputChannels.View(tocBuild).RowText(Rows - 2));
+  AssertEquals('and the surface holds every row',
+    FController.OutputChannels.View(tocBuild).RowCount,
+    FOutputSurface.Rows.Count);
+end;
+
+procedure TControllerTests.ProblemsRenderAtMostOnceASecondWhileBuilding;
+begin
+  AssertTrue('the first render is due', ProblemsRenderDue(True, 0, 5));
+  AssertFalse('a render inside a second of the last waits while building',
+    ProblemsRenderDue(True, 10000, 10000 + ProblemsBuildPaceMs - 1));
+  AssertTrue('a second after the last it is due',
+    ProblemsRenderDue(True, 10000, 10000 + ProblemsBuildPaceMs));
+  AssertTrue('when nothing builds a render is always due',
+    ProblemsRenderDue(False, 10000, 10001));
 end;
 
 procedure TControllerTests.PollStaysInsideTheTickBudget;

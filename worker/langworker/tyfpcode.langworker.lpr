@@ -91,6 +91,8 @@ var
   Failure: string;
   Startup: TTyLangResponse;
 begin
+  SetTextCodePage(Input, CP_UTF8);
+  SetTextCodePage(Output, CP_UTF8);
   if (ParamCount = 1) and (ParamStr(1) = '--selftest') then
   begin
     WriteLn(ProtocolName, ' ', ProtocolVersion);
