@@ -92,6 +92,9 @@ shortcuts the workbench lists now reach their commands (F151).
 The seventh task is on `feature/0.9-unreachable-methods`, stacked on the sixth: every `TMainForm` method
 no window path reached is wired, deleted or moved to its stage (rulings below), and `CLAUDE.md` now holds
 that such a method does not count as delivered.
+The gate for the five stacked branches passed at `dd2c8af` (0.9.410.0, 3548 tests) on 2026-12-19, on its
+second run; the first lost two Command Center tests to a recent file a stopped probe left behind (F137).
+The window check is the customer's next.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |

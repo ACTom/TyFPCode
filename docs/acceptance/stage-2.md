@@ -401,6 +401,12 @@ packages, builds itself in both modes from the window, debugs a program with bre
 stack, locals and evaluation, and relaunches itself after rebuilding. Task 8, living in it, is use rather
 than a change; what it turns up becomes findings.
 
+**Gate:** `tools/gate.ps1` passed at git `dd2c8af`, 0.9.410.0, 3548 tests, 0 errors, 0 failures, on its
+second run, on 2026-12-19, in 20 minutes. The first run, at `87e0153`, lost `StagedFormFiltersToOneRow` and
+`InvokingFormSelectsThroughTheSelectionPathAndDismisses` to a recent file that a window probe stopped by
+force had left in the test program's settings (F137); `4ff56b2` starts the Command Center suite with no
+recent files. The untracked `fpctest*.tmp` files in `tests/fixtures/lpi` stay at 76 (F140).
+
 **Window check for Tasks 3 to 7**, in TyFPCode built from `feature/0.9-unreachable-methods`:
 1. Open `tyfpcode.lpg`, then `ide/tyfpcode.mainform.pas`. F12 on `TAppController` lands in
    `src/app/tyfpcode.app.controller.pas`; Find References on a type lists its uses within a second or two.
