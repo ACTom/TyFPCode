@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.409.0`
-Test count: 3551
+Version: declared in the project files, currently `0.9.410.0`
+Test count: 3548
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -89,6 +89,9 @@ The sixth task is on `feature/0.9-debug-in-window`, stacked on the fifth: breakp
 with F5, Shift+F9 to debug the startup project's build, a marked current line, F7, F8 and Shift+F8 to
 step, and a Run and Debug view in the side bar with the stack, the locals and an evaluation box. The
 shortcuts the workbench lists now reach their commands (F151).
+The seventh task is on `feature/0.9-unreachable-methods`, stacked on the sixth: every `TMainForm` method
+no window path reached is wired, deleted or moved to its stage (rulings below), and `CLAUDE.md` now holds
+that such a method does not count as delivered.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -415,6 +418,31 @@ Six more were made on 2026-12-19, in Stage 2's sixth task:
 - Ruling: the old text debug view and the three `Debug*` methods are superseded by the Run and Debug view;
   deleting them is decided in Task 7 with the `Test*` group, whose test-debug link calls `DebugNoteStopped`
   — cost if wrong: dead code for one more task.
+
+Seven more were made on 2026-12-19, in Stage 2's seventh task. A scan of `TMainForm`'s public methods
+found 150 that nothing in the program calls; 102 of them are test seams (`*ForTest`,
+`FilterCommandCenter`, `NoteSourceSnapshot` and the like) and one, `OpenFromCommandLine`, is called from
+`tyfpcode.lpr`. The rest were decided by group, under the rule that a method no window path reaches is not
+delivered:
+- Ruling: the three `Debug*` methods and the text debug view behind them are deleted, with the four tests
+  that drove them — the Run and Debug view replaced them in Task 6, and keeping both would leave two debug
+  views — cost if wrong: the test-debug link loses its only exercised path until the Test group is built.
+- Ruling: `OpenKeybindings` is wired to a Command Center command, Keyboard Shortcuts, and the Operations
+  command now goes through `OpenOperations` — both open real overlays that only tests reached — cost if
+  wrong: none.
+- Ruling: the overlay of key bindings lists the seven debug commands, so two inherited tests now count 28
+  commands where they counted 21 — the debug commands ship with keys — cost if wrong: two numbers.
+- Ruling: the twenty-two `Designer*` methods move to Stage 3 with the design-time package work — the
+  takeover design puts design-time `.lpk` installation there — cost if wrong: the designer stays
+  unreachable for longer.
+- Ruling: the three `Ext*` and five `Sdk*` methods move to Stage 3 with the extension surface (S8) —
+  nothing real sits behind them yet; they print text into the output pane — cost if wrong: as above.
+- Ruling: the four `Test*` and seven `Diag*` methods move to Stage 3 — self-hosting runs TyFPCode's suite
+  through its own executable and needs neither a test explorer nor a leak view, and the test adapter is
+  a stub — cost if wrong: a test explorer is missed while living in TyFPCode.
+- Ruling: the twelve `Ops*` methods move to Stage 4 with the licence manifest, release gates, bundle and
+  command line — real logic sits in `src/ops`, but the views print text into the output pane — cost if
+  wrong: release checks are run by script until then.
 
 R1 (docking presentation) and R2 (terminal view) were already in the old pin: `TTyToolWindowBar`,
 `TTyToolWindowManager` and `TTyTerminalView`.

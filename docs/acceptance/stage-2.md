@@ -359,3 +359,30 @@ changed, not the test.
 
 Not tested: breakpoints across a restart (not kept yet), and the look of the marks, which the window check
 judges.
+
+## Task 7 — decide the remaining unreachable methods
+
+**Version:** `0.9.410.0`. **Branch:** `feature/0.9-unreachable-methods`, cut from
+`feature/0.9-debug-in-window` at `ae935e6`.
+
+A scan of `TMainForm`'s public methods found 150 that nothing in the program calls. 102 are test seams and
+one is called from the program file. The 47 feature-shaped ones were decided by group; each decision is a
+ruling in `docs/status/current.md`, and `CLAUDE.md` now holds the rule that a method no window path
+reaches does not count as delivered.
+
+| Group | Methods | Decision |
+| --- | --- | --- |
+| `Debug*` | 3, and the text debug view | Deleted, with their four tests; Task 6's Run and Debug view replaced them |
+| `OpenKeybindings`, `OpenOperations` | 2 | Wired: Keyboard Shortcuts in the Command Center; the Operations command goes through `OpenOperations` |
+| `Designer*` | 22 | Moved to Stage 3, with design-time packages |
+| `Ext*`, `Sdk*` | 8 | Moved to Stage 3, with the extension surface (S8) |
+| `Test*`, `Diag*` | 11 | Moved to Stage 3 |
+| `Ops*` | 12 | Moved to Stage 4, with the licence manifest and release gates |
+
+The overlay of key bindings now lists the seven debug commands as well; two inherited tests count 28
+commands instead of 21.
+
+Tests: one new (`TheCommandCenterOpensTheKeyboardShortcuts`), four deleted with the debug view, two
+inherited counts changed; the floor moves from 3551 to 3548. Mutations: removing the command's mapping
+fails `TheCommandCenterOpensTheKeyboardShortcuts`; leaving the step-over binding out fails
+`TheOverlayListsEveryShippedCommand`.
