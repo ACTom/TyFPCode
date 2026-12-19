@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.app.keybindings, tyfpcode.core.settings, tyfpcode.mainform,
+  tyfpcode.app.keybindings, tyfpcode.app.quickpick, tyfpcode.core.settings,
+  tyfpcode.mainform,
   test_support;
 
 type
@@ -27,19 +28,24 @@ type
     procedure TheOverlayListsEveryShippedCommand;
     procedure SeededConflictSurfacesRowPlusMovesEffectiveBinding;
     procedure DismissingChangesNothing;
+    procedure TheCommandCenterOpensTheKeyboardShortcuts;
   end;
 
 implementation
 
 const
-  ShippedCommandIds: array[0..20] of string = (
+  ShippedCommandIds: array[0..27] of string = (
     'workbench.open', 'workbench.save', 'workbench.build',
     'workbench.run', 'workbench.stop', 'workbench.startcenter',
     'workbench.bindtoolchain', 'workbench.find', 'workbench.complete',
     'workbench.definition', 'workbench.references', 'workbench.terminal',
     'workbench.runprofile', 'workbench.buildcontext', 'workbench.launch',
     'workbench.toolchain', 'workbench.operations', 'workbench.rename',
-    'workbench.notifications', 'workbench.newitem', 'workbench.deploy');
+    'workbench.notifications', 'workbench.newitem', 'workbench.deploy',
+    'workbench.debug.start', 'workbench.debug.pause',
+    'workbench.debug.stepover', 'workbench.debug.stepinto',
+    'workbench.debug.stepout', 'workbench.debug.stop',
+    'workbench.debug.togglebreakpoint');
 
 procedure TMainFormKeybindingsTests.SnapshotUserSettings;
 begin
@@ -106,7 +112,7 @@ var
   I: Integer;
 begin
   FForm.OpenKeybindings;
-  AssertEquals('every shipped command lists', 21,
+  AssertEquals('every shipped command lists', 28,
     Length(FForm.QuickPickTitlesForTest));
   for I := 0 to High(ShippedCommandIds) do
     AssertTrue('the shipped command lists: ' + ShippedCommandIds[I],
@@ -116,6 +122,10 @@ begin
   AssertTrue('the rename default chord lists',
     Pos('F2 workbench.rename', RowsText) > 0);
   AssertTrue('unbound commands list as unbound', Pos('unbound', RowsText) > 0);
+  AssertTrue('the step over chord lists',
+    Pos('F8 workbench.debug.stepover', RowsText) > 0);
+  AssertTrue('the start debugging chord lists',
+    Pos('Shift+F9 workbench.debug.start', RowsText) > 0);
   AssertTrue('the overlay is visible', FForm.QuickPickShowing);
 end;
 
@@ -133,7 +143,7 @@ begin
   AssertEquals('the seeded record moves the effective binding',
     'Ctrl+Shift+O', Found.Chord);
   FForm.OpenKeybindings;
-  AssertEquals('twenty-one commands plus one conflict row', 22,
+  AssertEquals('twenty-eight commands plus one conflict row', 29,
     Length(FForm.QuickPickTitlesForTest));
   AssertTrue('the conflict row names the winner',
     Pos('workbench.quickopen', RowsText) > 0);
@@ -160,6 +170,14 @@ begin
   FForm.CloseQuickPick;
   AssertEquals('closing rebinds nothing', CountBefore,
     FForm.Keybindings.BindingCount);
+end;
+
+procedure TMainFormKeybindingsTests.TheCommandCenterOpensTheKeyboardShortcuts;
+begin
+  FForm.FilterCommandCenter(CommandTitleKeybindings);
+  FForm.InvokeQuickPickItemForTest('workbench.keybindings');
+  AssertTrue('the Command Center opens the keyboard shortcuts',
+    FForm.QuickPickListForTest = qplKeybindings);
 end;
 
 initialization

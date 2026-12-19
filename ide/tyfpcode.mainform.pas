@@ -75,7 +75,7 @@ uses
   tyfpcode.test.debuglink;
 
 type
-  TTyShippedCommands = array[0..20] of string;
+  TTyShippedCommands = array[0..27] of string;
 
   TTyDocumentTabState = record
     Modified: Boolean;
@@ -1069,6 +1069,7 @@ resourcestring
   CommandTitleDebugStop = 'Stop Debugging';
   CommandTitleToggleBreakpoint = 'Toggle Breakpoint';
   CommandTitleShowDebug = 'Show Run and Debug';
+  CommandTitleKeybindings = 'Keyboard Shortcuts';
   CommandDebugNeedsAStop = 'Available while a debugged program is stopped.';
   CommandDebugNeedsARun = 'Available while a debugged program runs.';
   CommandDebugNeedsASession = 'Available while a program is debugged.';
@@ -3087,6 +3088,8 @@ begin
     CommandTitleToggleBreakpoint, 'Debug');
   FCenterRegistry.RegisterCommand('workbench.debug.view',
     CommandTitleShowDebug, 'Debug');
+  FCenterRegistry.RegisterCommand('workbench.keybindings',
+    CommandTitleKeybindings, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.reloadfromdisk',
     CommandTitleReloadFromDisk, 'File');
   FCenterRegistry.RegisterCommand('workbench.keepmine',
@@ -4744,6 +4747,16 @@ begin
     'editor', '', 0, 'default');
   FKeybindings.RegisterBinding('workbench.rename', 'F2', 'editor', '', 0,
     'default');
+  FKeybindings.RegisterBinding('workbench.debug.start', 'Shift+F9', '', '', 0,
+    'default');
+  FKeybindings.RegisterBinding('workbench.debug.stepover', 'F8', '', '', 0,
+    'default');
+  FKeybindings.RegisterBinding('workbench.debug.stepinto', 'F7', '', '', 0,
+    'default');
+  FKeybindings.RegisterBinding('workbench.debug.stepout', 'Shift+F8', '', '',
+    0, 'default');
+  FKeybindings.RegisterBinding('workbench.debug.togglebreakpoint', 'F5',
+    'editor', '', 0, 'default');
 end;
 
 procedure TMainForm.ShippedCommandIds(out ACommandIds: TTyShippedCommands);
@@ -4769,6 +4782,13 @@ begin
   ACommandIds[18] := 'workbench.notifications';
   ACommandIds[19] := 'workbench.newitem';
   ACommandIds[20] := 'workbench.deploy';
+  ACommandIds[21] := 'workbench.debug.start';
+  ACommandIds[22] := 'workbench.debug.pause';
+  ACommandIds[23] := 'workbench.debug.stepover';
+  ACommandIds[24] := 'workbench.debug.stepinto';
+  ACommandIds[25] := 'workbench.debug.stepout';
+  ACommandIds[26] := 'workbench.debug.stop';
+  ACommandIds[27] := 'workbench.debug.togglebreakpoint';
 end;
 
 procedure TMainForm.OpenKeybindings;
@@ -4840,7 +4860,9 @@ begin
   else if AId = 'workbench.toolchain' then
     OpenQuickPick(qplToolchain)
   else if AId = 'workbench.operations' then
-    OpenQuickPick(qplOperations)
+    OpenOperations
+  else if AId = 'workbench.keybindings' then
+    OpenKeybindings
   else if AId = 'workbench.rename' then
     StartRename
   else if AId = 'workbench.notifications' then
