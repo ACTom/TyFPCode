@@ -1277,6 +1277,22 @@ begin
   until Rest = '';
 end;
 
+function DesignerReasonMissingClass(const AReason: string): string;
+const
+  Marker = 'missing component class "';
+var
+  Start: Integer;
+begin
+  Result := '';
+  Start := Pos(Marker, AReason);
+  if Start = 0 then
+    Exit;
+  Result := Copy(AReason, Start + Length(Marker), MaxInt);
+  if Pos('"', Result) = 0 then
+    Exit('');
+  Result := Copy(Result, 1, Pos('"', Result) - 1);
+end;
+
 const
   PascalSourceFilter =
     'Pascal source and Lazarus projects (*.lpr;*.pas;*.pp;*.lpi;*.lpg;*.lpk)' +
@@ -11872,7 +11888,7 @@ begin
         MissingClass := '';
         DesignerWorkbenchMissingClass(AResponse.Payload, MissingClass);
         if MissingClass = '' then
-          DesignerWorkbenchMissingClass(AResponse.Reason, MissingClass);
+          MissingClass := DesignerReasonMissingClass(AResponse.Reason);
         FDesignerSession.NoteMissing(MissingClass, AResponse.Reason);
         ActionText := '';
         if Assigned(FDesignerCatalog) then
