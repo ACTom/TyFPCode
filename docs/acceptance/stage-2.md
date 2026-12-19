@@ -307,3 +307,55 @@ clean six times in a row in about six seconds each, leaving no process behind.
 
 The last row needed all three at once; each alone left the test green, which is the redundancy a ruling
 records. Not tested here: the window, which is Task 6.
+
+## Task 6 — debugging in the window
+
+**Version:** `0.9.409.0`. **Branch:** `feature/0.9-debug-in-window`, cut from `feature/0.9-real-debugger`
+at `3daf3bd`.
+
+- `TTyDebugClient` (`src/debug`, no LCL) runs the adapter, sends requests with correlation ids, keeps the
+  state (starting, running, stopped, exited, failed), drops answers about an earlier stop, and never waits:
+  everything happens on the poll. The adapter now also reports breakpoint states once the program exists,
+  through a new `breakpoints` event.
+- The controller keeps breakpoints per file, starts debugging the same build Run would launch (the checks
+  moved into `ResolveLaunchTarget`), streams the program's output file into the Run channel, and on every
+  stop opens the file at its line and asks for the stack and the locals of the top frame. Run waits while
+  a program is debugged; an adapter that dies is reported once.
+- The window: a Run and Debug tool window in the side bar (`TTyRunDebugFrame`, a designer frame) with a
+  `TTyToolBar`, Variables in a `TTyValueListEditor`, the Call Stack in a `TTyDrawGrid` and Evaluate in a
+  `TTyMRUComboBox`, all four new to the project; gutter clicks and F5 set breakpoints, shown as red dots;
+  the current line gets an arrow and a tint; Command Center commands with reasons when disabled.
+- F151, found adding the keys: the shortcuts the workbench lists did nothing in the window. A dispatcher
+  now sends them, and Ctrl+S saves.
+
+Proved end to end twice with the real lazbuild and the real adapter: through the controller
+(`RealDebuggingStopsAtABreakpointInAProject`, 3.3 s) and through the window
+(`DebuggingInTheWindowShowsTheLineStackAndLocals`, 2.5 s), which builds a staged project, presses Shift+F9,
+sees the current-line mark, the routine on the stack, the parameter and the local among the variables,
+evaluates `ACount * 3` to `12`, steps with the toolbar and stops with it.
+
+Tests: twenty-six new — ten in `TDebugClientTests` (new), eight in `TControllerTests`, one each in
+`TDebugWorkerTests` and `TControllerBuildIntegrationTests`, six in `TMainFormDebugTests` (new); the floor
+moves from 3525 to 3551. The client tests and `CtrlSSavesTheActiveDocument` failed first on their
+assertions; the controller and window tests were written with their code and are proven by the mutations
+below. A first draft of the view added two memos and broke the Gate 0 test that counts them; the view was
+changed, not the test.
+
+| Mutation | Caught by |
+| --- | --- |
+| The gutter click is not wired | `AGutterClickTogglesABreakpointAndMarksIt` |
+| Breakpoints get no gutter mark | `AGutterClickTogglesABreakpointAndMarksIt` |
+| F5 is not dispatched | `F5TogglesABreakpointOnTheCaretLine` |
+| Stepping is always enabled | `TheDebugCommandsWaitForASession` |
+| The locals are not shown | `DebuggingInTheWindowShowsTheLineStackAndLocals` |
+| The current line is not marked | `DebuggingInTheWindowShowsTheLineStackAndLocals` |
+| A stop does not move the caret | `AStopOpensTheFileAtItsLineAndAsksForTheStackAndLocals` |
+| A stop does not ask for the stack | `AStopOpensTheFileAtItsLineAndAsksForTheStackAndLocals` |
+| The program's output is not read | `TheDebuggedProgramsOutputReachesTheRunChannel` |
+| Run is allowed while debugging | `RunWaitsWhileAProgramIsDebugged` |
+| An adapter failure is not reported | `ADebugAdapterThatDiesIsReported` |
+| The breakpoints are not handed to the client | `DebuggingLaunchesTheBuiltProgramWithItsBreakpoints` |
+| A toggle never clears | `ToggleBreakpointAddsAndRemovesALine` |
+
+Not tested: breakpoints across a restart (not kept yet), and the look of the marks, which the window check
+judges.
