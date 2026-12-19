@@ -169,6 +169,7 @@ PowerShell：每个入口点都设 `$ErrorActionPreference = 'Stop'`，始终使
 - 工作按 takeover design 中发布阶梯的阶段来规划，每个阶段一份计划和一份验收记录，放在 `docs/plans` 和 `docs/acceptance` 下。
   把设计中的每一项承诺都追踪到一个任务。
 - TDD 是字面意义上的：引用失败的断言，分清 fixture 错误和有效的 RED，并用变异证明回归测试有效。
+- 没有任何窗口路径能到达的方法不算已交付：测试能调用它不等于用户能用到它。每个功能至少要有一条从窗口（菜单、命令中心、快捷键、按钮或视图）走到它的路径。
 - 持久的状态写进 `docs/status/current.md`。
   偏离按 `Ruling: <decision> — <justification> — cost if wrong: <consequence>.` 的格式记录。
 - spec 只能由客户决定修改，记录在 `docs/status/spec-change-requests.md`。
