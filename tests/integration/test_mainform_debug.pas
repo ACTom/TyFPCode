@@ -1,0 +1,293 @@
+unit test_mainform_debug;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, Controls, LCLType, fpcunit, testregistry, ATSynEdit,
+  tyControls.ToolWindows, tyControls.ValueListEditor, tyControls.Grid,
+  tyControls.MRUComboBox, tyControls.ToolBar,
+  tyfpcode.core.settings, tyfpcode.core.workspace, tyfpcode.mainform,
+  tyfpcode.app.controller, tyfpcode.debug.client, tyfpcode.ui.debugframe,
+  test_support;
+
+type
+  TMainFormDebugTests = class(TTestCase)
+  private
+    FForm: TMainForm;
+    FRoot: string;
+    FSettingsExisted: Boolean;
+    FSettingsPath: string;
+    FSettingsSnapshot: RawByteString;
+    function CodeEditor: TATSynEdit;
+    function MarkKindAt(ALine: Integer): Integer;
+    function WriteUnit(const AName, AText: string): string;
+    function DriveUntil(AState: TTyDebugClientState): Boolean;
+    procedure DriveUntilFramesArrive;
+    procedure PressKey(AKey: Word; AShift: TShiftState);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TheRunAndDebugViewSitsInTheSideBar;
+    procedure AGutterClickTogglesABreakpointAndMarksIt;
+    procedure F5TogglesABreakpointOnTheCaretLine;
+    procedure TheDebugCommandsWaitForASession;
+    procedure DebuggingInTheWindowShowsTheLineStackAndLocals;
+  end;
+
+implementation
+
+const
+  DebugTimeoutMs = QWord(120000);
+
+procedure TMainFormDebugTests.SetUp;
+begin
+  inherited SetUp;
+  FSettingsPath := TyFPCodeUserDataDirectory + UserSettingsFileName;
+  FSettingsExisted := FileExists(FSettingsPath);
+  FSettingsSnapshot := '';
+  if FSettingsExisted then
+    FSettingsSnapshot := ReadTestFile(FSettingsPath);
+  FRoot := IncludeTrailingPathDelimiter(CreateTestDirectory('tyfpcode-dbgform-'));
+  FForm := TMainForm.Create(nil);
+end;
+
+procedure TMainFormDebugTests.TearDown;
+var
+  FailedPath, StateDirectory: string;
+  Removed: Boolean;
+begin
+  StateDirectory := '';
+  if Assigned(FForm) and FForm.Workspace.IsOpen then
+    StateDirectory := FForm.Workspace.StateDirectory;
+  FForm.Free;
+  FForm := nil;
+  if StateDirectory <> '' then
+    RemoveTestTree(StateDirectory, GetTickCount64 + TestTreeRemovalDeadlineMs,
+      FailedPath);
+  if FSettingsExisted then
+    WriteTestFile(FSettingsPath, FSettingsSnapshot)
+  else if FileExists(FSettingsPath) then
+    SysUtils.DeleteFile(FSettingsPath);
+  Removed := RemoveTestTree(FRoot, GetTickCount64 + 10000, FailedPath);
+  inherited TearDown;
+  AssertTrue('the debug form test tree is removed: ' + FailedPath, Removed);
+end;
+
+function TMainFormDebugTests.CodeEditor: TATSynEdit;
+begin
+  Result := FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit;
+end;
+
+function TMainFormDebugTests.MarkKindAt(ALine: Integer): Integer;
+var
+  Index: Integer;
+begin
+  Index := CodeEditor.Strings.Bookmarks.Find(ALine - 1);
+  if Index < 0 then
+    Exit(0);
+  Result := CodeEditor.Strings.Bookmarks[Index]^.Data.Kind;
+end;
+
+function TMainFormDebugTests.WriteUnit(const AName, AText: string): string;
+begin
+  Result := FRoot + AName;
+  WriteTestFile(Result, AText);
+end;
+
+function TMainFormDebugTests.DriveUntil(AState: TTyDebugClientState): Boolean;
+var
+  Deadline: QWord;
+begin
+  Deadline := GetTickCount64 + DebugTimeoutMs;
+  while (FForm.Controller.DebugState <> AState) and
+    (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Sleep(10);
+  end;
+  FForm.Poll;
+  Result := FForm.Controller.DebugState = AState;
+end;
+
+procedure TMainFormDebugTests.DriveUntilFramesArrive;
+var
+  Deadline: QWord;
+begin
+  Deadline := GetTickCount64 + DebugTimeoutMs;
+  while ((Length(FForm.Controller.DebugFrames) = 0) or
+    (Length(FForm.Controller.DebugVariables) = 0)) and
+    (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Sleep(10);
+  end;
+  FForm.Poll;
+end;
+
+procedure TMainFormDebugTests.PressKey(AKey: Word; AShift: TShiftState);
+var
+  Key: Word;
+begin
+  Key := AKey;
+  FForm.OnKeyDown(FForm, Key, AShift);
+  AssertEquals('the shortcut is consumed', 0, Key);
+end;
+
+procedure TMainFormDebugTests.TheRunAndDebugViewSitsInTheSideBar;
+var
+  Window: TComponent;
+begin
+  Window := FindOwnedComponent(FForm, 'DebugWin');
+  AssertTrue('a Run and Debug tool window exists', Window is TTyToolWindow);
+  AssertEquals('named for what it does', DebugWindowCaption,
+    TTyToolWindow(Window).Caption);
+  AssertTrue('its view is a designer frame', Assigned(FForm.DebugFrame));
+  AssertTrue('inside the tool window',
+    FForm.DebugFrame.Parent = TTyToolWindow(Window));
+  AssertTrue('locals in a value list', FForm.DebugFrame.VariablesEditor is
+    TTyValueListEditor);
+  AssertTrue('the stack in a grid', FForm.DebugFrame.StackGrid is
+    TTyDrawGrid);
+  AssertTrue('expressions in a history combo',
+    FForm.DebugFrame.ExpressionCombo is TTyMRUComboBox);
+  AssertTrue('commands on a toolbar', FForm.DebugFrame.DebugToolBar is
+    TTyToolBar);
+  AssertFalse('stepping waits for a session',
+    FForm.DebugFrame.StepOverButton.Enabled);
+end;
+
+procedure TMainFormDebugTests.AGutterClickTogglesABreakpointAndMarksIt;
+var
+  Path: string;
+begin
+  Path := WriteUnit('marked.pas', 'unit marked;'#10'interface'#10 +
+    'implementation'#10'end.'#10);
+  AssertTrue('the unit opens', FForm.OpenDocument(Path));
+  FForm.ClickGutterForTest(2);
+  AssertEquals('a click sets a breakpoint', 1,
+    Length(FForm.Controller.BreakpointLines(Path)));
+  AssertEquals('on the clicked line', 3,
+    FForm.Controller.BreakpointLines(Path)[0]);
+  FForm.Poll;
+  AssertEquals('the gutter marks it', DebugMarkBreakpoint, MarkKindAt(3));
+  FForm.ClickGutterForTest(2);
+  FForm.Poll;
+  AssertEquals('a second click clears it', 0,
+    Length(FForm.Controller.BreakpointLines(Path)));
+  AssertEquals('and its mark', 0, MarkKindAt(3));
+end;
+
+procedure TMainFormDebugTests.F5TogglesABreakpointOnTheCaretLine;
+var
+  Path: string;
+begin
+  Path := WriteUnit('caret.pas', 'unit caret;'#10'interface'#10 +
+    'implementation'#10'end.'#10);
+  AssertTrue('the unit opens', FForm.OpenDocument(Path));
+  CodeEditor.DoCaretSingle(0, 1);
+  PressKey(VK_F5, []);
+  AssertEquals('F5 sets a breakpoint', 1,
+    Length(FForm.Controller.BreakpointLines(Path)));
+  AssertEquals('on the caret''s line', 2,
+    FForm.Controller.BreakpointLines(Path)[0]);
+end;
+
+procedure TMainFormDebugTests.TheDebugCommandsWaitForASession;
+var
+  Details, Titles: TStringArray;
+  Found, Index: Integer;
+begin
+  FForm.FilterCommandCenter(CommandTitleDebugStepOver);
+  Titles := FForm.QuickPickTitlesForTest;
+  Details := FForm.QuickPickDetailsForTest;
+  Found := -1;
+  for Index := 0 to High(Titles) do
+    if Titles[Index] = CommandTitleDebugStepOver then
+      Found := Index;
+  AssertTrue('the Command Center offers Step Over', Found >= 0);
+  AssertTrue('and says it waits for a stopped program: ' + Details[Found],
+    Pos(CommandDebugNeedsAStop, Details[Found]) > 0);
+end;
+
+procedure TMainFormDebugTests.DebuggingInTheWindowShowsTheLineStackAndLocals;
+var
+  Deadline: QWord;
+  Index, Line: Integer;
+  Names, ProjectPath, SourcePath: string;
+begin
+  ProjectPath := FRoot + 'demo.lpi';
+  CopyTestFile(LpiFixturePath('lazarus_generated.lpi'), ProjectPath);
+  SourcePath := WriteUnit('generated.lpr', 'program generated;'#10#10 +
+    '{$mode objfpc}{$H+}'#10#10'procedure Work(ACount: Integer);'#10'var'#10 +
+    '  Total: Integer;'#10'begin'#10'  Total := ACount + 1;'#10 +
+    '  Total := Total * 2;'#10'  WriteLn(''total '', Total);'#10'end;'#10#10 +
+    'begin'#10'  Work(4);'#10'end.'#10);
+  Line := 10;
+  AssertTrue('the project opens', FForm.OpenDocument(ProjectPath));
+  AssertTrue('its program opens', FForm.OpenDocument(SourcePath));
+  FForm.Controller.ToggleBreakpoint(SourcePath, Line);
+  AssertTrue('the project builds', FForm.Controller.Build);
+  Deadline := GetTickCount64 + DebugTimeoutMs;
+  while (FForm.Controller.OperationState <> aosIdle) and
+    (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Sleep(20);
+  end;
+  AssertTrue('and succeeds', FForm.Controller.LastBuildSucceeded);
+  PressKey(VK_F9, [ssShift]);
+  AssertTrue('Shift+F9 debugs it: ' + FForm.Controller.DebugReason,
+    FForm.Controller.Debugging);
+  AssertTrue('the program stops', DriveUntil(dcsStopped));
+  DriveUntilFramesArrive;
+  AssertEquals('the gutter marks the current line', DebugMarkCurrent or
+    DebugMarkBreakpoint, MarkKindAt(Line));
+  AssertTrue('the stack shows the routine: ' +
+    FForm.DebugFrame.StackCellText(0, 0),
+    Pos('WORK', UpperCase(FForm.DebugFrame.StackCellText(0, 0))) > 0);
+  AssertEquals('one grid row a frame', Length(FForm.Controller.DebugFrames),
+    FForm.DebugFrame.StackGrid.RowCount);
+  Names := '';
+  for Index := 0 to FForm.DebugFrame.VariablesEditor.RowCount - 1 do
+    Names := Names + UpperCase(FForm.DebugFrame.VariablesEditor.Keys[Index]) +
+      ' ';
+  AssertTrue('the locals show the parameter and the local: ' + Names,
+    (Pos('ACOUNT', Names) > 0) and (Pos('TOTAL', Names) > 0));
+  FForm.DebugFrame.ExpressionCombo.Text := 'ACount * 3';
+  FForm.EvaluateDebugExpressionForTest;
+  Deadline := GetTickCount64 + DebugTimeoutMs;
+  while (FForm.DebugFrame.ValueLabel.Caption = '') and
+    (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Sleep(10);
+  end;
+  AssertEquals('an expression evaluates in the view', '12',
+    Trim(FForm.DebugFrame.ValueLabel.Caption));
+  FForm.DebugFrame.StepOverButton.Click;
+  AssertTrue('a step runs', DriveUntil(dcsRunning) or
+    (FForm.Controller.DebugState = dcsStopped));
+  AssertTrue('and stops', DriveUntil(dcsStopped));
+  AssertEquals('the current line moves', DebugMarkCurrent, MarkKindAt(Line + 1));
+  AssertEquals('leaving the breakpoint marked', DebugMarkBreakpoint,
+    MarkKindAt(Line));
+  FForm.DebugFrame.DebugStopButton.Click;
+  Deadline := GetTickCount64 + DebugTimeoutMs;
+  while FForm.Controller.Debugging and (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Sleep(10);
+  end;
+  FForm.Poll;
+  AssertFalse('the stop button ends the session', FForm.Controller.Debugging);
+  AssertEquals('and the current line is no longer marked', 0,
+    MarkKindAt(Line + 1));
+end;
+
+initialization
+  RegisterTest(TMainFormDebugTests);
+
+end.

@@ -13,7 +13,7 @@ uses
   tyControls.ActivityIndicator, tyControls.Types,
   tyControls.ToolWindows, tyControls.ToolWindows.Manager, tyControls.TreeView,
   tyControls.Icons.Lucide, tyControls.PageControl, tyControls.TabSheet,
-  ATSynEdit, ATSynEdit_Carets, ATStringProc,
+  ATSynEdit, ATSynEdit_Carets, ATSynEdit_Bookmarks, ATStringProc,
   tyfpcode.app.controller, tyfpcode.lang.protocol, tyfpcode.app.recovery,
   tyfpcode.app.startcenter, tyfpcode.app.commandcenter,
   tyfpcode.app.operations, tyfpcode.app.notifications,
@@ -50,6 +50,7 @@ uses
   tyControls.Popover, tyfpcode.app.quickpick, tyfpcode.ui.quickpickframe,
   tyfpcode.ui.mergeframe, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe,
   tyfpcode.ui.explorersectionsframe, tyfpcode.ui.searchframe,
+  tyfpcode.ui.debugframe, tyfpcode.debug.client, tyfpcode.debug.payload,
   tyfpcode.ui.problemsframe, tyfpcode.ui.problemsview, tyfpcode.core.treesurface,
   tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
   tyfpcode.ui.projectview,
@@ -359,6 +360,11 @@ type
     FTerminalWin: TTyToolWindow;
     FTasksWin: TTyToolWindow;
     FSourceControlWin: TTyToolWindow;
+    FDebugWin: TTyToolWindow;
+    FDebugFrame: TTyRunDebugFrame;
+    FDebugMarks: string;
+    FDebugViewChanges: Integer;
+    FDebugViewState: TTyDebugClientState;
     FTerminalControl: TControl;
     FTerminalLastLinkReport: string;
     FTerminalLastLinkOpen: string;
@@ -604,6 +610,30 @@ type
     procedure HandleRunClick(Sender: TObject);
     procedure HandleSaveClick(Sender: TObject);
     procedure HandleStopClick(Sender: TObject);
+    procedure HandleDebugStartClick(Sender: TObject);
+    procedure HandleDebugPauseClick(Sender: TObject);
+    procedure HandleDebugStepOverClick(Sender: TObject);
+    procedure HandleDebugStepIntoClick(Sender: TObject);
+    procedure HandleDebugStepOutClick(Sender: TObject);
+    procedure HandleDebugStopClick(Sender: TObject);
+    procedure HandleDebugFrameSelect(Sender: TObject; ACol, ARow: Integer);
+    procedure HandleDebugExpressionKey(Sender: TObject; var Key: Word;
+      Shift: TShiftState);
+    procedure HandleCodeGutterClick(Sender: TObject; ABand: Integer;
+      ALineNum: Integer; var AHandled: Boolean);
+    procedure HandleDrawDebugMark(Sender: TObject; C: TCanvas;
+      ALineIndex: Integer; const ARect: TRect; ABookmarkKind: Word;
+      var AHandled: Boolean);
+    procedure HandleDebugMarkColor(Sender: TObject; ABookmarkKind: Integer;
+      var AColor: TColor);
+    procedure ToggleBreakpointAtCaret;
+    procedure EvaluateDebugExpression;
+    procedure RefreshDebug;
+    procedure RefreshDebugMarks;
+    procedure ApplyDebugMarks(AEditor: TATSynEdit; const ALines: array of Integer;
+      ACurrentLine: Integer);
+    function DebugStateText: string;
+    function DispatchBoundFunctionKey(AKey: Word; AShift: TShiftState): Boolean;
     procedure HandleTerminalClick(Sender: TObject);
     procedure HandleTerminalNewTabClick(Sender: TObject);
     procedure HandleTerminalTabClick(Sender: TObject);
@@ -762,6 +792,9 @@ type
     procedure ToggleRightBar;
     procedure FilterCommandCenter(const AQuery: string);
     function RelaunchOpenPath: string;
+    procedure ClickGutterForTest(ALine: Integer);
+    procedure EvaluateDebugExpressionForTest;
+    property DebugFrame: TTyRunDebugFrame read FDebugFrame;
     procedure OpenOperations;
     function CompletionRowsForTest: TStringArray;
     function CompletionSelectedForTest: Integer;
@@ -1020,8 +1053,32 @@ type
 var
   MainForm: TMainForm;
 
+const
+  DebugMarkBreakpoint = 1;
+  DebugMarkCurrent = 2;
+  DebugMarkTag = 7301;
+
 resourcestring
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
+  DebugWindowCaption = 'Run and Debug';
+  CommandTitleDebugStart = 'Start Debugging';
+  CommandTitleDebugPause = 'Pause';
+  CommandTitleDebugStepOver = 'Step Over';
+  CommandTitleDebugStepInto = 'Step Into';
+  CommandTitleDebugStepOut = 'Step Out';
+  CommandTitleDebugStop = 'Stop Debugging';
+  CommandTitleToggleBreakpoint = 'Toggle Breakpoint';
+  CommandTitleShowDebug = 'Show Run and Debug';
+  CommandDebugNeedsAStop = 'Available while a debugged program is stopped.';
+  CommandDebugNeedsARun = 'Available while a debugged program runs.';
+  CommandDebugNeedsASession = 'Available while a program is debugged.';
+  CommandToggleBreakpointNeedsDocument = 'Open a file to set a breakpoint in.';
+  DebugStateIdle = 'Not debugging.';
+  DebugStateStarting = 'Starting the program...';
+  DebugStateRunning = 'Running.';
+  DebugStateStoppedFormat = 'Stopped (%s) at %s:%d';
+  DebugStateExitedFormat = 'The program exited with code %d.';
+  DebugStateFailedFormat = 'Debugging failed: %s';
   CommandTitleRelaunch = 'Relaunch TyFPCode';
   CommandRelaunchUnavailable =
     'Available once a build has replaced this TyFPCode''s own executable.';
@@ -1956,6 +2013,18 @@ begin
   FTasksFrame.Align := alClient;
 
 
+  FDebugFrame := TTyRunDebugFrame.Create(Self);
+  FDebugFrame.Name := 'DebugFrame';
+  FDebugFrame.Parent := Surface;
+  FDebugFrame.Align := alClient;
+  FDebugFrame.StartButton.OnClick := @HandleDebugStartClick;
+  FDebugFrame.PauseButton.OnClick := @HandleDebugPauseClick;
+  FDebugFrame.StepOverButton.OnClick := @HandleDebugStepOverClick;
+  FDebugFrame.StepIntoButton.OnClick := @HandleDebugStepIntoClick;
+  FDebugFrame.StepOutButton.OnClick := @HandleDebugStepOutClick;
+  FDebugFrame.DebugStopButton.OnClick := @HandleDebugStopClick;
+  FDebugFrame.StackGrid.OnClickCell := @HandleDebugFrameSelect;
+  FDebugFrame.ExpressionCombo.OnKeyDown := @HandleDebugExpressionKey;
   FSourceControlFrame := TTySourceControlFrame.Create(Self);
   FSourceControlFrame.Name := 'SourceControlFrame';
   FSourceControlFrame.Parent := Surface;
@@ -2173,6 +2242,15 @@ begin
   FCodeEditor.OnKeyDown := @HandleCodeEditorKey;
   FSecondEditor.OnKeyDown := @HandleCodeEditorKey;
   FThirdEditor.OnKeyDown := @HandleCodeEditorKey;
+  FCodeEditor.OnClickGutter := @HandleCodeGutterClick;
+  FSecondEditor.OnClickGutter := @HandleCodeGutterClick;
+  FThirdEditor.OnClickGutter := @HandleCodeGutterClick;
+  FCodeEditor.OnDrawBookmarkIcon := @HandleDrawDebugMark;
+  FSecondEditor.OnDrawBookmarkIcon := @HandleDrawDebugMark;
+  FThirdEditor.OnDrawBookmarkIcon := @HandleDrawDebugMark;
+  FCodeEditor.OnCalcBookmarkColor := @HandleDebugMarkColor;
+  FSecondEditor.OnCalcBookmarkColor := @HandleDebugMarkColor;
+  FThirdEditor.OnCalcBookmarkColor := @HandleDebugMarkColor;
   ApplyEditorThemes;
   FSnippetCatalog := TTySnippetCatalog.Create;
   SeedDefaultSnippets(FSnippetCatalog);
@@ -2472,6 +2550,7 @@ begin
     FToolImages.Names.Add('folder');
     FToolImages.Names.Add('files');
     FToolImages.Names.Add('search');
+    FToolImages.Names.Add('bug');
     FToolImages.Names.Add('square-pen');
     FToolImages.Names.Add('scroll-text');
     FToolImages.Names.Add('triangle-alert');
@@ -2575,6 +2654,13 @@ begin
   FSourceControlWin.Parent := FLeftBar;
   FSourceControlFrame.Parent := FSourceControlWin;
   FSourceControlFrame.Align := alClient;
+  FDebugWin := TTyToolWindow.Create(Self);
+  FDebugWin.Name := 'DebugWin';
+  FDebugWin.Caption := DebugWindowCaption;
+  FDebugWin.ImageName := 'bug';
+  FDebugWin.Parent := FLeftBar;
+  FDebugFrame.Parent := FDebugWin;
+  FDebugFrame.Align := alClient;
   FOutputWin := TTyToolWindow.Create(Self);
   FOutputWin.Name := 'OutputWin';
   FOutputWin.Caption := 'Output';
@@ -2985,6 +3071,22 @@ begin
     CommandTitleDeploy, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.relaunch',
     CommandTitleRelaunch, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.debug.start',
+    CommandTitleDebugStart, 'Debug');
+  FCenterRegistry.RegisterCommand('workbench.debug.pause',
+    CommandTitleDebugPause, 'Debug');
+  FCenterRegistry.RegisterCommand('workbench.debug.stepover',
+    CommandTitleDebugStepOver, 'Debug');
+  FCenterRegistry.RegisterCommand('workbench.debug.stepinto',
+    CommandTitleDebugStepInto, 'Debug');
+  FCenterRegistry.RegisterCommand('workbench.debug.stepout',
+    CommandTitleDebugStepOut, 'Debug');
+  FCenterRegistry.RegisterCommand('workbench.debug.stop',
+    CommandTitleDebugStop, 'Debug');
+  FCenterRegistry.RegisterCommand('workbench.debug.togglebreakpoint',
+    CommandTitleToggleBreakpoint, 'Debug');
+  FCenterRegistry.RegisterCommand('workbench.debug.view',
+    CommandTitleShowDebug, 'Debug');
   FCenterRegistry.RegisterCommand('workbench.reloadfromdisk',
     CommandTitleReloadFromDisk, 'File');
   FCenterRegistry.RegisterCommand('workbench.keepmine',
@@ -3019,6 +3121,36 @@ begin
   else
     FCenterRegistry.SetEnabled('workbench.build', False,
       AppMessageBuildNeedsDocument);
+  if FController.Debugging then
+    FCenterRegistry.SetEnabled('workbench.debug.stop', True, '')
+  else
+    FCenterRegistry.SetEnabled('workbench.debug.stop', False,
+      CommandDebugNeedsASession);
+  if FController.DebugState = dcsRunning then
+    FCenterRegistry.SetEnabled('workbench.debug.pause', True, '')
+  else
+    FCenterRegistry.SetEnabled('workbench.debug.pause', False,
+      CommandDebugNeedsARun);
+  if FController.DebugState = dcsStopped then
+  begin
+    FCenterRegistry.SetEnabled('workbench.debug.stepover', True, '');
+    FCenterRegistry.SetEnabled('workbench.debug.stepinto', True, '');
+    FCenterRegistry.SetEnabled('workbench.debug.stepout', True, '');
+  end
+  else
+  begin
+    FCenterRegistry.SetEnabled('workbench.debug.stepover', False,
+      CommandDebugNeedsAStop);
+    FCenterRegistry.SetEnabled('workbench.debug.stepinto', False,
+      CommandDebugNeedsAStop);
+    FCenterRegistry.SetEnabled('workbench.debug.stepout', False,
+      CommandDebugNeedsAStop);
+  end;
+  if Assigned(FController.Document) then
+    FCenterRegistry.SetEnabled('workbench.debug.togglebreakpoint', True, '')
+  else
+    FCenterRegistry.SetEnabled('workbench.debug.togglebreakpoint', False,
+      CommandToggleBreakpointNeedsDocument);
   if FController.RelaunchAvailable then
     FCenterRegistry.SetEnabled('workbench.relaunch', True, '')
   else
@@ -4661,6 +4793,22 @@ begin
     HandleBuildClick(Self)
   else if AId = 'workbench.relaunch' then
     FRelaunchRequested := True
+  else if AId = 'workbench.debug.start' then
+    HandleDebugStartClick(Self)
+  else if AId = 'workbench.debug.pause' then
+    HandleDebugPauseClick(Self)
+  else if AId = 'workbench.debug.stepover' then
+    HandleDebugStepOverClick(Self)
+  else if AId = 'workbench.debug.stepinto' then
+    HandleDebugStepIntoClick(Self)
+  else if AId = 'workbench.debug.stepout' then
+    HandleDebugStepOutClick(Self)
+  else if AId = 'workbench.debug.stop' then
+    HandleDebugStopClick(Self)
+  else if AId = 'workbench.debug.togglebreakpoint' then
+    ToggleBreakpointAtCaret
+  else if AId = 'workbench.debug.view' then
+    RevealSideWindow(FDebugWin, SideWindowFocus(FDebugWin))
   else if AId = 'workbench.run' then
     HandleRunClick(Self)
   else if AId = 'workbench.stop' then
@@ -5675,6 +5823,11 @@ begin
     StartRename;
     Exit;
   end;
+  if DispatchBoundFunctionKey(Key, Shift) then
+  begin
+    Key := 0;
+    Exit;
+  end;
   if (Key = VK_ESCAPE) and (Shift = []) and not CompletionOpen then
     FController.CancelCompletion;
   if not CompletionOpen then
@@ -5822,6 +5975,8 @@ begin
     Result := FSearchFrame.QueryEdit
   else if AWindow = FSourceControlWin then
     Result := FSourceControlFrame.MessageMemo
+  else if AWindow = FDebugWin then
+    Result := FDebugFrame.VariablesEditor
   else if AWindow = FProjectWin then
     Result := FProjectsFrame.ProjectsTree;
 end;
@@ -7317,6 +7472,12 @@ end;
 
 procedure TMainForm.HandleRunClick(Sender: TObject);
 begin
+  if FController.DebugState = dcsStopped then
+  begin
+    FController.DebugContinue;
+    RefreshCommandState;
+    Exit;
+  end;
   if FController.Run then
   begin
     FOpenOperationKind := aosRunning;
@@ -7329,8 +7490,275 @@ end;
 
 procedure TMainForm.HandleStopClick(Sender: TObject);
 begin
-  FController.Stop;
+  if FController.Debugging then
+    FController.StopDebugging
+  else
+    FController.Stop;
   RefreshCommandState;
+end;
+
+procedure TMainForm.HandleDebugStartClick(Sender: TObject);
+begin
+  if FController.DebugState = dcsStopped then
+    FController.DebugContinue
+  else if not FController.Debugging then
+  begin
+    if FController.StartDebugging then
+      RevealSideWindow(FDebugWin, SideWindowFocus(FDebugWin));
+  end;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleDebugPauseClick(Sender: TObject);
+begin
+  FController.DebugPause;
+end;
+
+procedure TMainForm.HandleDebugStepOverClick(Sender: TObject);
+begin
+  FController.DebugStepOver;
+end;
+
+procedure TMainForm.HandleDebugStepIntoClick(Sender: TObject);
+begin
+  FController.DebugStepInto;
+end;
+
+procedure TMainForm.HandleDebugStepOutClick(Sender: TObject);
+begin
+  FController.DebugStepOut;
+end;
+
+procedure TMainForm.HandleDebugStopClick(Sender: TObject);
+begin
+  FController.StopDebugging;
+end;
+
+procedure TMainForm.HandleDebugFrameSelect(Sender: TObject; ACol,
+  ARow: Integer);
+begin
+  if ARow <> FController.DebugFrame then
+    FController.SelectDebugFrame(ARow);
+end;
+
+procedure TMainForm.HandleDebugExpressionKey(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+begin
+  if (Key = VK_RETURN) and (Shift = []) then
+  begin
+    Key := 0;
+    EvaluateDebugExpression;
+  end;
+end;
+
+procedure TMainForm.EvaluateDebugExpression;
+var
+  Expression: string;
+begin
+  Expression := Trim(FDebugFrame.ExpressionCombo.Text);
+  if Expression = '' then
+    Exit;
+  FDebugFrame.ExpressionCombo.AddToHistory(Expression);
+  FDebugFrame.ShowEvaluation('');
+  FController.DebugEvaluate(Expression);
+end;
+
+procedure TMainForm.EvaluateDebugExpressionForTest;
+begin
+  EvaluateDebugExpression;
+end;
+
+procedure TMainForm.ToggleBreakpointAtCaret;
+begin
+  if not Assigned(FController.Document) or (FCodeEditor.Carets.Count = 0) then
+    Exit;
+  FController.ToggleBreakpoint(FController.Document.Path,
+    FCodeEditor.Carets[0].PosY + 1);
+  RefreshDebugMarks;
+end;
+
+procedure TMainForm.HandleCodeGutterClick(Sender: TObject; ABand: Integer;
+  ALineNum: Integer; var AHandled: Boolean);
+begin
+  if not Assigned(FController.Document) or (ALineNum < 0) then
+    Exit;
+  FController.ToggleBreakpoint(FController.Document.Path, ALineNum + 1);
+  AHandled := True;
+  RefreshDebugMarks;
+end;
+
+procedure TMainForm.ClickGutterForTest(ALine: Integer);
+var
+  Handled: Boolean;
+begin
+  Handled := False;
+  HandleCodeGutterClick(FCodeEditor, 0, ALine, Handled);
+end;
+
+procedure TMainForm.HandleDrawDebugMark(Sender: TObject; C: TCanvas;
+  ALineIndex: Integer; const ARect: TRect; ABookmarkKind: Word;
+  var AHandled: Boolean);
+var
+  Centre, Radius: Integer;
+  Arrow: array[0..2] of TPoint;
+begin
+  if (ABookmarkKind and (DebugMarkBreakpoint or DebugMarkCurrent)) = 0 then
+    Exit;
+  AHandled := True;
+  Radius := (ARect.Bottom - ARect.Top) div 3;
+  Centre := (ARect.Top + ARect.Bottom) div 2;
+  if (ABookmarkKind and DebugMarkBreakpoint) <> 0 then
+  begin
+    C.Brush.Color := TColor($3333E5);
+    C.Pen.Color := TColor($3333E5);
+    C.Ellipse(ARect.Left + 2, Centre - Radius, ARect.Left + 2 + 2 * Radius,
+      Centre + Radius);
+  end;
+  if (ABookmarkKind and DebugMarkCurrent) <> 0 then
+  begin
+    Arrow[0] := Point(ARect.Left + 2, Centre - Radius);
+    Arrow[1] := Point(ARect.Left + 2 + 2 * Radius, Centre);
+    Arrow[2] := Point(ARect.Left + 2, Centre + Radius);
+    C.Brush.Color := TColor($33CCFF);
+    C.Pen.Color := TColor($1A99CC);
+    C.Polygon(Arrow);
+  end;
+end;
+
+procedure TMainForm.HandleDebugMarkColor(Sender: TObject;
+  ABookmarkKind: Integer; var AColor: TColor);
+begin
+  if (ABookmarkKind and DebugMarkCurrent) <> 0 then
+  begin
+    if ActiveProductTheme = ptDark then
+      AColor := TColor($19464C)
+    else
+      AColor := TColor($BEF7FF);
+  end
+  else if (ABookmarkKind and DebugMarkBreakpoint) <> 0 then
+    AColor := clNone;
+end;
+
+procedure TMainForm.ApplyDebugMarks(AEditor: TATSynEdit;
+  const ALines: array of Integer; ACurrentLine: Integer);
+var
+  Index, Kind: Integer;
+  Marked: Boolean;
+begin
+  if not Assigned(AEditor) then
+    Exit;
+  while AEditor.BookmarkDeleteByTag(DebugMarkTag) do
+    ;
+  Marked := False;
+  for Index := 0 to High(ALines) do
+  begin
+    Kind := DebugMarkBreakpoint;
+    if ALines[Index] = ACurrentLine then
+    begin
+      Kind := Kind or DebugMarkCurrent;
+      Marked := True;
+    end;
+    if (ALines[Index] >= 1) and (ALines[Index] <= AEditor.Strings.Count) then
+      AEditor.BookmarkSetForLine(ALines[Index] - 1, Kind, '',
+        TATBookmarkAutoDelete.ByOption, False, DebugMarkTag);
+  end;
+  if not Marked and (ACurrentLine >= 1) and
+    (ACurrentLine <= AEditor.Strings.Count) then
+    AEditor.BookmarkSetForLine(ACurrentLine - 1, DebugMarkCurrent, '',
+      TATBookmarkAutoDelete.ByOption, False, DebugMarkTag);
+  AEditor.Update;
+end;
+
+procedure TMainForm.RefreshDebugMarks;
+var
+  CurrentLine, Index: Integer;
+  Lines: TTyBreakpointLines;
+  Path, Signature: string;
+begin
+  Path := '';
+  if Assigned(FController.Document) then
+    Path := FController.Document.Path;
+  Lines := FController.BreakpointLines(Path);
+  CurrentLine := 0;
+  if (FController.DebugState = dcsStopped) and
+    SameFileName(FController.DebugStop.FileName, Path) then
+    CurrentLine := FController.DebugStop.Line;
+  Signature := Path + '|' + IntToStr(CurrentLine) + '|' +
+    IntToStr(FCodeEditor.Strings.Count);
+  for Index := 0 to High(Lines) do
+    Signature := Signature + ',' + IntToStr(Lines[Index]);
+  if Signature = FDebugMarks then
+    Exit;
+  FDebugMarks := Signature;
+  ApplyDebugMarks(FCodeEditor, Lines, CurrentLine);
+  ApplyDebugMarks(FSecondEditor, Lines, CurrentLine);
+  ApplyDebugMarks(FThirdEditor, Lines, CurrentLine);
+end;
+
+function TMainForm.DebugStateText: string;
+begin
+  case FController.DebugState of
+    dcsStarting: Result := DebugStateStarting;
+    dcsRunning: Result := DebugStateRunning;
+    dcsStopped:
+      Result := Format(DebugStateStoppedFormat, [
+        DebugStopReasonName(FController.DebugStop.Reason),
+        ExtractFileName(FController.DebugStop.FileName),
+        FController.DebugStop.Line]);
+    dcsExited:
+      Result := Format(DebugStateExitedFormat, [0]);
+    dcsFailed:
+      Result := Format(DebugStateFailedFormat, [FController.DebugReason]);
+  else
+    Result := DebugStateIdle;
+  end;
+end;
+
+procedure TMainForm.RefreshDebug;
+var
+  Evaluation: string;
+begin
+  if not Assigned(FDebugFrame) then
+    Exit;
+  RefreshDebugMarks;
+  if (FController.DebugChanges = FDebugViewChanges) and
+    (FController.DebugState = FDebugViewState) then
+    Exit;
+  FDebugViewChanges := FController.DebugChanges;
+  FDebugViewState := FController.DebugState;
+  FDebugFrame.ShowState(DebugStateText, FController.Debugging,
+    FController.DebugState = dcsRunning, FController.DebugState = dcsStopped);
+  FDebugFrame.ShowVariables(FController.DebugVariables);
+  FDebugFrame.ShowFrames(FController.DebugFrames, FController.DebugFrame);
+  if FController.DebugEvaluationError <> '' then
+    Evaluation := FController.DebugEvaluationError
+  else
+    Evaluation := FController.DebugEvaluation.Value;
+  FDebugFrame.ShowEvaluation(Evaluation);
+end;
+
+function TMainForm.DispatchBoundFunctionKey(AKey: Word;
+  AShift: TShiftState): Boolean;
+begin
+  Result := True;
+  if (AKey = VK_F5) and (AShift = []) then
+    ToggleBreakpointAtCaret
+  else if (AKey = VK_F9) and (AShift = [ssShift]) then
+    HandleDebugStartClick(Self)
+  else if (AKey = VK_F9) and (AShift = []) then
+    HandleRunClick(Self)
+  else if (AKey = VK_F9) and (AShift = [ssCtrl]) then
+    HandleBuildClick(Self)
+  else if (AKey = VK_F2) and (AShift = [ssCtrl]) then
+    HandleStopClick(Self)
+  else if (AKey = VK_F8) and (AShift = []) then
+    HandleDebugStepOverClick(Self)
+  else if (AKey = VK_F7) and (AShift = []) then
+    HandleDebugStepIntoClick(Self)
+  else if (AKey = VK_F8) and (AShift = [ssShift]) then
+    HandleDebugStepOutClick(Self)
+  else
+    Result := False;
 end;
 
 procedure TMainForm.HandleTerminalClick(Sender: TObject);
@@ -12629,6 +13057,7 @@ begin
   RefreshWelcomePage;
   RefreshToasts;
   RefreshDocumentStrip;
+  RefreshDebug;
   RefreshCommandState;
   NoteControllerTransition(PreviousState, FController.OperationState,
     FController.LastBuildSucceeded, FController.LastExitCode,
