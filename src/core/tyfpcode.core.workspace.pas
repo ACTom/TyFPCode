@@ -35,7 +35,7 @@ function WorkspaceIdForRoot(const ARoot: string): string;
 implementation
 
 uses
-  tyfpcode.core.settings;
+  tyfpcode.core.session, tyfpcode.core.settings;
 
 const
   Fnv1aOffsetBasis = QWord($CBF29CE484222325);
@@ -67,6 +67,35 @@ begin
     LowerCase(IntToHex(Int64(Fnv1a64(Normalized)), 16));
 end;
 
+function StateDirectoryForId(const AId: string): string;
+begin
+  Result := IncludeTrailingPathDelimiter(
+    IncludeTrailingPathDelimiter(TyFPCodeUserDataDirectory) +
+    WorkspaceStateFolderName + PathDelim + AId);
+end;
+
+function SavedSessionAgeListing(const AFolder, AFilePath: string): LongInt;
+var
+  Index: Integer;
+  StateDirectory: string;
+  Saved: TTySession;
+begin
+  Result := -1;
+  StateDirectory := StateDirectoryForId(WorkspaceIdForRoot(AFolder));
+  if not DirectoryExists(StateDirectory) then
+    Exit;
+  Saved := TTySession.Create(StateDirectory);
+  try
+    if not Saved.Load then
+      Exit;
+    for Index := 0 to Saved.Count - 1 do
+      if SameFileName(ExpandFileName(Saved[Index]), AFilePath) then
+        Exit(FileAge(Saved.StatePath));
+  finally
+    Saved.Free;
+  end;
+end;
+
 function TTyWorkspace.GetIsOpen: Boolean;
 begin
   Result := FRoot <> '';
@@ -85,20 +114,37 @@ begin
   FRoot := IncludeTrailingPathDelimiter(Expanded);
   FId := WorkspaceIdForRoot(Expanded);
   FDisplayName := ExtractFileName(Expanded);
-  FStateDirectory := IncludeTrailingPathDelimiter(
-    IncludeTrailingPathDelimiter(TyFPCodeUserDataDirectory) +
-    WorkspaceStateFolderName + PathDelim + FId);
+  FStateDirectory := StateDirectoryForId(FId);
   Result := True;
 end;
 
 function TTyWorkspace.OpenForFile(const APath: string): Boolean;
+var
+  Age, Newest: LongInt;
+  FilePath, Folder, Owner, Parent: string;
 begin
   Result := False;
   if APath = '' then
     Exit;
-  if not FileExists(ExpandFileName(APath)) then
+  FilePath := ExpandFileName(APath);
+  if not FileExists(FilePath) then
     Exit;
-  Result := OpenFolder(ExtractFileDir(ExpandFileName(APath)));
+  Owner := ExtractFileDir(FilePath);
+  Newest := -1;
+  Folder := Owner;
+  repeat
+    Age := SavedSessionAgeListing(Folder, FilePath);
+    if Age > Newest then
+    begin
+      Newest := Age;
+      Owner := Folder;
+    end;
+    Parent := ExtractFileDir(Folder);
+    if (Parent = '') or SameText(Parent, Folder) then
+      Break;
+    Folder := Parent;
+  until False;
+  Result := OpenFolder(Owner);
 end;
 
 procedure TTyWorkspace.Close;

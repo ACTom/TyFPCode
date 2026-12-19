@@ -6,13 +6,17 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
+  tyfpcode.core.documentstore, tyfpcode.core.session,
   tyfpcode.core.workspace, test_support;
 
 type
   TWorkspaceTests = class(TTestCase)
   private
     FRoot: string;
+    FStateDirectories: TStringList;
     FWorkspace: TTyWorkspace;
+    procedure SaveSessionListing(const AFolder, AFilePath: string;
+      AAge: TDateTime);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -26,6 +30,7 @@ type
     procedure TheDisplayNameIsTheFolderName;
     procedure OpeningAMissingFolderReportsFailureAndStaysClosed;
     procedure ClosingReturnsToTheUnopenedState;
+    procedure AFileJoinsTheWorkspaceWhoseSessionLastListedIt;
   end;
 
 implementation
@@ -35,15 +40,22 @@ begin
   inherited SetUp;
   FRoot := CreateTestDirectory('tyfpcode-workspace-');
   FWorkspace := TTyWorkspace.Create;
+  FStateDirectories := TStringList.Create;
 end;
 
 procedure TWorkspaceTests.TearDown;
 var
   FailedPath: string;
+  Index: Integer;
   Removed: Boolean;
 begin
   FWorkspace.Free;
   FWorkspace := nil;
+  for Index := 0 to FStateDirectories.Count - 1 do
+    RemoveTestTree(FStateDirectories[Index],
+      GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
+  FStateDirectories.Free;
+  FStateDirectories := nil;
   Removed := RemoveTestTree(FRoot,
     GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
   inherited TearDown;
@@ -188,6 +200,67 @@ begin
   AssertFalse('a closed workspace is not open', FWorkspace.IsOpen);
   AssertEquals('a closed workspace has no root', '', FWorkspace.Root);
   AssertEquals('a closed workspace has no id', '', FWorkspace.Id);
+end;
+
+procedure TWorkspaceTests.SaveSessionListing(const AFolder,
+  AFilePath: string; AAge: TDateTime);
+var
+  Listed: TTyDocumentStore;
+  Owner: TTyWorkspace;
+  Saved: TTySession;
+begin
+  Owner := TTyWorkspace.Create;
+  Listed := TTyDocumentStore.Create;
+  try
+    AssertTrue('the listing folder opens', Owner.OpenFolder(AFolder));
+    FStateDirectories.Add(Owner.StateDirectory);
+    Saved := TTySession.Create(Owner.StateDirectory);
+    try
+      if AFilePath <> '' then
+        Listed.Open(AFilePath);
+      Saved.Capture(Listed);
+      Saved.CaptureProject(AFolder + 'first.lpi', nil);
+      Saved.Save;
+      AssertEquals('the session is dated', 0,
+        FileSetDate(Saved.StatePath, DateTimeToFileDate(AAge)));
+    finally
+      Saved.Free;
+    end;
+  finally
+    Listed.Free;
+    Owner.Free;
+  end;
+end;
+
+procedure TWorkspaceTests.AFileJoinsTheWorkspaceWhoseSessionLastListedIt;
+var
+  FilePath, Inner, Outer: string;
+begin
+  Outer := IncludeTrailingPathDelimiter(ExpandFileName(FRoot));
+  Inner := Outer + 'ide' + PathDelim;
+  AssertTrue('create the inner folder', ForceDirectories(Inner));
+  FilePath := Inner + 'first.pas';
+  WriteTestFile(FilePath, 'unit first;');
+  SaveSessionListing(Outer, '', Now);
+  AssertTrue('opening for the file succeeds',
+    FWorkspace.OpenForFile(FilePath));
+  AssertEquals('a session above that holds only a project takes no file',
+    Inner, FWorkspace.Root);
+  SaveSessionListing(Outer, FilePath, Now - 1 / 24);
+  AssertTrue('opening for the file again succeeds',
+    FWorkspace.OpenForFile(FilePath));
+  AssertEquals('a file joins the workspace above whose session lists it',
+    Outer, FWorkspace.Root);
+  SaveSessionListing(Inner, FilePath, Now - 2 / 24);
+  AssertTrue('opening for the file a third time succeeds',
+    FWorkspace.OpenForFile(FilePath));
+  AssertEquals('of two sessions that list it the later one wins',
+    Outer, FWorkspace.Root);
+  SaveSessionListing(Inner, FilePath, Now);
+  AssertTrue('opening for the file a fourth time succeeds',
+    FWorkspace.OpenForFile(FilePath));
+  AssertEquals('so its own folder wins once its session is the later',
+    Inner, FWorkspace.Root);
 end;
 
 initialization
