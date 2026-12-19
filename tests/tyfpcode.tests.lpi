@@ -120,6 +120,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="unit/test_setaside.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="unit/test_buildplan.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
