@@ -16,7 +16,10 @@ const
 
 type
   TTyDebugVerb = (dbgUnknown, dbgLaunch, dbgBreak, dbgContinue, dbgStack,
-    dbgVariables, dbgEvaluate, dbgTerminate);
+    dbgVariables, dbgEvaluate, dbgTerminate, dbgPause, dbgStepOver,
+    dbgStepInto, dbgStepOut, dbgBreakpoints);
+
+  TTyDebugEvent = (dbeNone, dbeStopped, dbeExited);
 
   TTyDebugOutcome = (dbgUnknownOutcome, dbgOk, dbgStale, dbgProtocolError);
 
@@ -43,6 +46,7 @@ type
     Reason: string;
     Payload: string;
     PayloadIsFile: Boolean;
+    Event: TTyDebugEvent;
   end;
 
   TTyDebugProtocol = class
@@ -71,7 +75,10 @@ uses
 const
   DebugVerbNames: array[TTyDebugVerb] of string =
     ('unknown', 'launch', 'break', 'continue', 'stack',
-    'variables', 'evaluate', 'terminate');
+    'variables', 'evaluate', 'terminate', 'pause', 'step-over', 'step-into',
+    'step-out', 'breakpoints');
+  DebugEventNames: array[TTyDebugEvent] of string =
+    ('', 'stopped', 'exited');
   DebugOutcomeNames: array[TTyDebugOutcome] of string =
     ('unknown', 'ok', 'stale', 'protocol-error');
 
@@ -88,6 +95,16 @@ begin
     if DebugVerbNames[Verb] = AName then
       Exit(Verb);
   Result := dbgUnknown;
+end;
+
+function DebugEventFromName(const AName: string): TTyDebugEvent;
+var
+  Event: TTyDebugEvent;
+begin
+  for Event := Low(TTyDebugEvent) to High(TTyDebugEvent) do
+    if DebugEventNames[Event] = AName then
+      Exit(Event);
+  Result := dbeNone;
 end;
 
 function DebugOutcomeName(AOutcome: TTyDebugOutcome): string;
@@ -221,6 +238,8 @@ begin
     Document.Add('reason', AResponse.Reason);
     Document.Add('payload', AResponse.Payload);
     Document.Add('payloadisfile', AResponse.PayloadIsFile);
+    if AResponse.Event <> dbeNone then
+      Document.Add('event', DebugEventNames[AResponse.Event]);
     Result := Document.AsJSON;
   finally
     Document.Free;
@@ -262,6 +281,8 @@ begin
     AResponse.Payload := GetString(TJSONObject(Document), 'payload');
     AResponse.PayloadIsFile := GetFlag(TJSONObject(Document),
       'payloadisfile');
+    AResponse.Event := DebugEventFromName(
+      GetString(TJSONObject(Document), 'event'));
     Result := True;
   finally
     Document.Free;

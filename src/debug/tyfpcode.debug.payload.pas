@@ -1,0 +1,533 @@
+unit tyfpcode.debug.payload;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils;
+
+type
+  TTyDebugStopReason = (dsrUnknown, dsrEntry, dsrBreakpoint, dsrStep,
+    dsrPause, dsrException);
+
+  TTyDebugBreakpointState = (dbsUnknown, dbsVerified, dbsPending, dbsFailed);
+
+  TTyDebugLaunch = record
+    ExecutablePath: string;
+    Arguments: TStringArray;
+    WorkingDirectory: string;
+    OutputPath: string;
+  end;
+
+  TTyDebugStop = record
+    Reason: TTyDebugStopReason;
+    ThreadId: Int64;
+    FileName: string;
+    Line: Integer;
+    FunctionName: string;
+    ExceptionText: string;
+  end;
+
+  TTyDebugFrame = record
+    Index: Integer;
+    FunctionName: string;
+    FileName: string;
+    Line: Integer;
+  end;
+
+  TTyDebugFrames = array of TTyDebugFrame;
+
+  TTyDebugVariable = record
+    Name: string;
+    TypeName: string;
+    Value: string;
+    IsParameter: Boolean;
+  end;
+
+  TTyDebugVariables = array of TTyDebugVariable;
+
+  TTyDebugBreakpointLine = record
+    Line: Integer;
+    State: TTyDebugBreakpointState;
+  end;
+
+  TTyDebugBreakpointSet = record
+    FileName: string;
+    Lines: array of TTyDebugBreakpointLine;
+  end;
+
+  TTyDebugValue = record
+    Value: string;
+    TypeName: string;
+  end;
+
+function DebugStopReasonName(AReason: TTyDebugStopReason): string;
+function DebugBreakpointStateName(AState: TTyDebugBreakpointState): string;
+function EncodeDebugLaunch(const ALaunch: TTyDebugLaunch): string;
+function DecodeDebugLaunch(const AText: string; out ALaunch: TTyDebugLaunch;
+  out AReason: string): Boolean;
+function EncodeDebugStop(const AStop: TTyDebugStop): string;
+function DecodeDebugStop(const AText: string; out AStop: TTyDebugStop;
+  out AReason: string): Boolean;
+function EncodeDebugFrames(const AFrames: TTyDebugFrames): string;
+function DecodeDebugFrames(const AText: string; out AFrames: TTyDebugFrames;
+  out AReason: string): Boolean;
+function EncodeDebugVariables(const AVariables: TTyDebugVariables): string;
+function DecodeDebugVariables(const AText: string;
+  out AVariables: TTyDebugVariables; out AReason: string): Boolean;
+function EncodeDebugBreakpointSet(
+  const ABreakpoints: TTyDebugBreakpointSet): string;
+function DecodeDebugBreakpointSet(const AText: string;
+  out ABreakpoints: TTyDebugBreakpointSet; out AReason: string): Boolean;
+function EncodeDebugValue(const AValue: TTyDebugValue): string;
+function DecodeDebugValue(const AText: string; out AValue: TTyDebugValue;
+  out AReason: string): Boolean;
+function EncodeDebugExitCode(ACode: Integer): string;
+function DecodeDebugExitCode(const AText: string; out ACode: Integer;
+  out AReason: string): Boolean;
+
+implementation
+
+uses
+  fpjson, jsonparser, jsonscanner;
+
+resourcestring
+  DebugPayloadMalformed = 'the debug payload is not valid JSON: ';
+  DebugPayloadNotObject = 'the debug payload is not a JSON object.';
+  DebugPayloadNoList = 'the debug payload has no "%s" list.';
+
+const
+  StopReasonNames: array[TTyDebugStopReason] of string =
+    ('unknown', 'entry', 'breakpoint', 'step', 'pause', 'exception');
+  BreakpointStateNames: array[TTyDebugBreakpointState] of string =
+    ('unknown', 'verified', 'pending', 'failed');
+
+function DebugStopReasonName(AReason: TTyDebugStopReason): string;
+begin
+  Result := StopReasonNames[AReason];
+end;
+
+function DebugBreakpointStateName(AState: TTyDebugBreakpointState): string;
+begin
+  Result := BreakpointStateNames[AState];
+end;
+
+function StopReasonFromName(const AName: string): TTyDebugStopReason;
+var
+  Reason: TTyDebugStopReason;
+begin
+  for Reason := Low(TTyDebugStopReason) to High(TTyDebugStopReason) do
+    if StopReasonNames[Reason] = AName then
+      Exit(Reason);
+  Result := dsrUnknown;
+end;
+
+function BreakpointStateFromName(const AName: string): TTyDebugBreakpointState;
+var
+  State: TTyDebugBreakpointState;
+begin
+  for State := Low(TTyDebugBreakpointState) to High(TTyDebugBreakpointState) do
+    if BreakpointStateNames[State] = AName then
+      Exit(State);
+  Result := dbsUnknown;
+end;
+
+function ParseObject(const AText: string; out AObject: TJSONObject;
+  out AReason: string): Boolean;
+var
+  Parsed: TJSONData;
+begin
+  AObject := nil;
+  AReason := '';
+  Result := False;
+  try
+    Parsed := GetJSON(AText);
+  except
+    on E: Exception do
+    begin
+      AReason := DebugPayloadMalformed + E.Message;
+      Exit;
+    end;
+  end;
+  if not (Parsed is TJSONObject) then
+  begin
+    Parsed.Free;
+    AReason := DebugPayloadNotObject;
+    Exit;
+  end;
+  AObject := TJSONObject(Parsed);
+  Result := True;
+end;
+
+function TextOf(AObject: TJSONObject; const AKey: string): string;
+var
+  Found: TJSONData;
+begin
+  Found := AObject.Find(AKey);
+  if Assigned(Found) and (Found.JSONType = jtString) then
+    Result := Found.AsString
+  else
+    Result := '';
+end;
+
+function NumberOf(AObject: TJSONObject; const AKey: string): Int64;
+var
+  Found: TJSONData;
+begin
+  Found := AObject.Find(AKey);
+  if Assigned(Found) and (Found.JSONType = jtNumber) then
+    Result := Found.AsInt64
+  else
+    Result := 0;
+end;
+
+function FlagOf(AObject: TJSONObject; const AKey: string): Boolean;
+var
+  Found: TJSONData;
+begin
+  Found := AObject.Find(AKey);
+  Result := Assigned(Found) and (Found.JSONType = jtBoolean) and
+    Found.AsBoolean;
+end;
+
+function ListOf(AObject: TJSONObject; const AKey: string;
+  out AList: TJSONArray; out AReason: string): Boolean;
+var
+  Found: TJSONData;
+begin
+  Found := AObject.Find(AKey);
+  Result := Assigned(Found) and (Found.JSONType = jtArray);
+  if Result then
+    AList := TJSONArray(Found)
+  else
+  begin
+    AList := nil;
+    AReason := Format(DebugPayloadNoList, [AKey]);
+  end;
+end;
+
+function ItemObject(AList: TJSONArray; AIndex: Integer): TJSONObject;
+begin
+  if AList.Items[AIndex] is TJSONObject then
+    Result := TJSONObject(AList.Items[AIndex])
+  else
+    Result := nil;
+end;
+
+function EncodeDebugLaunch(const ALaunch: TTyDebugLaunch): string;
+var
+  Document: TJSONObject;
+  Arguments: TJSONArray;
+  Index: Integer;
+begin
+  Document := TJSONObject.Create;
+  try
+    Document.Add('program', ALaunch.ExecutablePath);
+    Arguments := TJSONArray.Create;
+    for Index := 0 to High(ALaunch.Arguments) do
+      Arguments.Add(ALaunch.Arguments[Index]);
+    Document.Add('arguments', Arguments);
+    Document.Add('cwd', ALaunch.WorkingDirectory);
+    Document.Add('output', ALaunch.OutputPath);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugLaunch(const AText: string; out ALaunch: TTyDebugLaunch;
+  out AReason: string): Boolean;
+var
+  Arguments: TJSONArray;
+  Document: TJSONObject;
+  Index: Integer;
+begin
+  ALaunch := Default(TTyDebugLaunch);
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    Result := ListOf(Document, 'arguments', Arguments, AReason);
+    if not Result then
+      Exit;
+    ALaunch.ExecutablePath := TextOf(Document, 'program');
+    SetLength(ALaunch.Arguments, Arguments.Count);
+    for Index := 0 to Arguments.Count - 1 do
+      if Arguments.Items[Index].JSONType = jtString then
+        ALaunch.Arguments[Index] := Arguments.Items[Index].AsString;
+    ALaunch.WorkingDirectory := TextOf(Document, 'cwd');
+    ALaunch.OutputPath := TextOf(Document, 'output');
+  finally
+    Document.Free;
+  end;
+end;
+
+function EncodeDebugStop(const AStop: TTyDebugStop): string;
+var
+  Document: TJSONObject;
+begin
+  Document := TJSONObject.Create;
+  try
+    Document.Add('reason', StopReasonNames[AStop.Reason]);
+    Document.Add('thread', AStop.ThreadId);
+    Document.Add('file', AStop.FileName);
+    Document.Add('line', AStop.Line);
+    Document.Add('function', AStop.FunctionName);
+    Document.Add('exception', AStop.ExceptionText);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugStop(const AText: string; out AStop: TTyDebugStop;
+  out AReason: string): Boolean;
+var
+  Document: TJSONObject;
+begin
+  AStop := Default(TTyDebugStop);
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    AStop.Reason := StopReasonFromName(TextOf(Document, 'reason'));
+    AStop.ThreadId := NumberOf(Document, 'thread');
+    AStop.FileName := TextOf(Document, 'file');
+    AStop.Line := NumberOf(Document, 'line');
+    AStop.FunctionName := TextOf(Document, 'function');
+    AStop.ExceptionText := TextOf(Document, 'exception');
+  finally
+    Document.Free;
+  end;
+end;
+
+function EncodeDebugFrames(const AFrames: TTyDebugFrames): string;
+var
+  Document, Item: TJSONObject;
+  Frames: TJSONArray;
+  Index: Integer;
+begin
+  Document := TJSONObject.Create;
+  try
+    Frames := TJSONArray.Create;
+    for Index := 0 to High(AFrames) do
+    begin
+      Item := TJSONObject.Create;
+      Item.Add('index', AFrames[Index].Index);
+      Item.Add('function', AFrames[Index].FunctionName);
+      Item.Add('file', AFrames[Index].FileName);
+      Item.Add('line', AFrames[Index].Line);
+      Frames.Add(Item);
+    end;
+    Document.Add('frames', Frames);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugFrames(const AText: string; out AFrames: TTyDebugFrames;
+  out AReason: string): Boolean;
+var
+  Document, Item: TJSONObject;
+  Frames: TJSONArray;
+  Index: Integer;
+begin
+  AFrames := nil;
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    Result := ListOf(Document, 'frames', Frames, AReason);
+    if not Result then
+      Exit;
+    SetLength(AFrames, Frames.Count);
+    for Index := 0 to Frames.Count - 1 do
+    begin
+      Item := ItemObject(Frames, Index);
+      if not Assigned(Item) then
+        Continue;
+      AFrames[Index].Index := NumberOf(Item, 'index');
+      AFrames[Index].FunctionName := TextOf(Item, 'function');
+      AFrames[Index].FileName := TextOf(Item, 'file');
+      AFrames[Index].Line := NumberOf(Item, 'line');
+    end;
+  finally
+    Document.Free;
+  end;
+end;
+
+function EncodeDebugVariables(const AVariables: TTyDebugVariables): string;
+var
+  Document, Item: TJSONObject;
+  Variables: TJSONArray;
+  Index: Integer;
+begin
+  Document := TJSONObject.Create;
+  try
+    Variables := TJSONArray.Create;
+    for Index := 0 to High(AVariables) do
+    begin
+      Item := TJSONObject.Create;
+      Item.Add('name', AVariables[Index].Name);
+      Item.Add('type', AVariables[Index].TypeName);
+      Item.Add('value', AVariables[Index].Value);
+      Item.Add('parameter', AVariables[Index].IsParameter);
+      Variables.Add(Item);
+    end;
+    Document.Add('variables', Variables);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugVariables(const AText: string;
+  out AVariables: TTyDebugVariables; out AReason: string): Boolean;
+var
+  Document, Item: TJSONObject;
+  Variables: TJSONArray;
+  Index: Integer;
+begin
+  AVariables := nil;
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    Result := ListOf(Document, 'variables', Variables, AReason);
+    if not Result then
+      Exit;
+    SetLength(AVariables, Variables.Count);
+    for Index := 0 to Variables.Count - 1 do
+    begin
+      Item := ItemObject(Variables, Index);
+      if not Assigned(Item) then
+        Continue;
+      AVariables[Index].Name := TextOf(Item, 'name');
+      AVariables[Index].TypeName := TextOf(Item, 'type');
+      AVariables[Index].Value := TextOf(Item, 'value');
+      AVariables[Index].IsParameter := FlagOf(Item, 'parameter');
+    end;
+  finally
+    Document.Free;
+  end;
+end;
+
+function EncodeDebugBreakpointSet(
+  const ABreakpoints: TTyDebugBreakpointSet): string;
+var
+  Document, Item: TJSONObject;
+  Lines: TJSONArray;
+  Index: Integer;
+begin
+  Document := TJSONObject.Create;
+  try
+    Document.Add('file', ABreakpoints.FileName);
+    Lines := TJSONArray.Create;
+    for Index := 0 to High(ABreakpoints.Lines) do
+    begin
+      Item := TJSONObject.Create;
+      Item.Add('line', ABreakpoints.Lines[Index].Line);
+      Item.Add('state', BreakpointStateNames[ABreakpoints.Lines[Index].State]);
+      Lines.Add(Item);
+    end;
+    Document.Add('lines', Lines);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugBreakpointSet(const AText: string;
+  out ABreakpoints: TTyDebugBreakpointSet; out AReason: string): Boolean;
+var
+  Document, Item: TJSONObject;
+  Lines: TJSONArray;
+  Index: Integer;
+begin
+  ABreakpoints := Default(TTyDebugBreakpointSet);
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    Result := ListOf(Document, 'lines', Lines, AReason);
+    if not Result then
+      Exit;
+    ABreakpoints.FileName := TextOf(Document, 'file');
+    SetLength(ABreakpoints.Lines, Lines.Count);
+    for Index := 0 to Lines.Count - 1 do
+    begin
+      Item := ItemObject(Lines, Index);
+      if not Assigned(Item) then
+        Continue;
+      ABreakpoints.Lines[Index].Line := NumberOf(Item, 'line');
+      ABreakpoints.Lines[Index].State :=
+        BreakpointStateFromName(TextOf(Item, 'state'));
+    end;
+  finally
+    Document.Free;
+  end;
+end;
+
+function EncodeDebugValue(const AValue: TTyDebugValue): string;
+var
+  Document: TJSONObject;
+begin
+  Document := TJSONObject.Create;
+  try
+    Document.Add('value', AValue.Value);
+    Document.Add('type', AValue.TypeName);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugValue(const AText: string; out AValue: TTyDebugValue;
+  out AReason: string): Boolean;
+var
+  Document: TJSONObject;
+begin
+  AValue := Default(TTyDebugValue);
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    AValue.Value := TextOf(Document, 'value');
+    AValue.TypeName := TextOf(Document, 'type');
+  finally
+    Document.Free;
+  end;
+end;
+
+function EncodeDebugExitCode(ACode: Integer): string;
+var
+  Document: TJSONObject;
+begin
+  Document := TJSONObject.Create;
+  try
+    Document.Add('exitcode', ACode);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugExitCode(const AText: string; out ACode: Integer;
+  out AReason: string): Boolean;
+var
+  Document: TJSONObject;
+begin
+  ACode := 0;
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    ACode := NumberOf(Document, 'exitcode');
+  finally
+    Document.Free;
+  end;
+end;
+
+end.

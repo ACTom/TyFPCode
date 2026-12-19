@@ -492,6 +492,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="unit/test_debugpayload.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="unit/test_debugbreakpoints.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
