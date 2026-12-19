@@ -5,8 +5,8 @@ unit test_controller;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.app.controller, tyfpcode.app.externalchange,
+  Classes, SysUtils, Process, fpcunit, testregistry,
+  tyfpcode.app.controller, tyfpcode.core.setaside, tyfpcode.app.externalchange,
   tyfpcode.app.startcenter, tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
   tyfpcode.core.buildcontext,
   tyfpcode.core.document, tyfpcode.core.process, tyfpcode.core.toolchain,
@@ -442,6 +442,9 @@ type
     procedure ACommitAgainstAnEditedDocumentRefusesWithItsReason;
     procedure PollStaysInsideTheTickBudget;
     procedure ChunksInsideOnePaceReachTheOutputTogether;
+    procedure ABuildMovesTheRunningArtifactAsideAndKeepsTheNewOne;
+    procedure AFailedBuildPutsTheRunningArtifactBack;
+    procedure RebuildingTheRunningExecutableOffersARelaunch;
     procedure ProblemsRenderAtMostOnceASecondWhileBuilding;
     procedure TerminalOpenRoutesWorkingDirectoryScrollbackAndRunning;
     procedure TerminalStopCoversOpenSessionThroughEscalation;
@@ -4776,6 +4779,109 @@ begin
   AssertEquals('and the surface holds every row',
     FController.OutputChannels.View(tocBuild).RowCount,
     FOutputSurface.Rows.Count);
+end;
+
+procedure TControllerTests.ABuildMovesTheRunningArtifactAsideAndKeepsTheNewOne;
+var
+  Artifact: string;
+  Running: TProcess;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Artifact := ArtifactPathFor('hello.lpr');
+  Running := StartRunningCopyOfTheTests(Artifact);
+  try
+    AssertTrue('the old build runs', Running.Running);
+    AssertTrue('the build starts', FController.Build);
+    AssertTrue('the running artifact was moved aside',
+      FileExists(Artifact + SetAsideSuffix));
+    AssertFalse('so the linker finds its name free', FileExists(Artifact));
+    AssertTrue('the build output says so', BuildChannelHolds(
+      Format(AppOutputSetAsideFormat, [ExtractFileName(Artifact),
+      Artifact + SetAsideSuffix])));
+    WriteBytes(Artifact, 'the new build');
+    LastRunnerBesideTheWorker.QueueExit(0);
+    DrainController;
+    AssertTrue('the build succeeded', FController.LastBuildSucceeded);
+    AssertEquals('the new artifact stays', 'the new build',
+      string(ReadTestFile(Artifact)));
+    AssertTrue('the old build keeps running from beside it', Running.Running);
+  finally
+    StopRunningCopy(Running);
+  end;
+  AssertTrue('the next build starts', FController.Build);
+  AssertFalse('and clears away the copy nothing runs any more',
+    FileExists(Artifact + SetAsideSuffix));
+  LastRunnerBesideTheWorker.QueueExit(0);
+  DrainController;
+end;
+
+procedure TControllerTests.AFailedBuildPutsTheRunningArtifactBack;
+var
+  Artifact: string;
+  Running: TProcess;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Artifact := ArtifactPathFor('hello.lpr');
+  Running := StartRunningCopyOfTheTests(Artifact);
+  try
+    AssertTrue('the build starts', FController.Build);
+    AssertFalse('the running artifact is out of the way', FileExists(Artifact));
+    LastRunnerBesideTheWorker.QueueExit(1);
+    DrainController;
+    AssertFalse('the build failed', FController.LastBuildSucceeded);
+    AssertTrue('the running artifact is back at its name',
+      FileExists(Artifact));
+    AssertFalse('and no longer aside', FileExists(Artifact + SetAsideSuffix));
+    AssertTrue('the build output says so', BuildChannelHolds(
+      Format(AppOutputSetAsideRestoredFormat, [ExtractFileName(Artifact)])));
+  finally
+    StopRunningCopy(Running);
+  end;
+end;
+
+procedure TControllerTests.RebuildingTheRunningExecutableOffersARelaunch;
+var
+  Artifact: string;
+  Relauncher: TFakeProcessRunner;
+  Spec: TProcessSpec;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  Artifact := ArtifactPathFor('hello.lpr');
+  FController.SetRunningExecutable(Artifact + '.elsewhere.exe', []);
+  AssertTrue('a build starts', FController.Build);
+  WriteBytes(Artifact, 'a build of something else');
+  LastRunnerBesideTheWorker.QueueExit(0);
+  DrainController;
+  AssertFalse('building another program offers no relaunch',
+    FController.RelaunchAvailable);
+  FController.SetRunningExecutable(Artifact, ['--lang=zh_CN']);
+  AssertTrue('a failing build starts', FController.Build);
+  LastRunnerBesideTheWorker.QueueExit(1);
+  DrainController;
+  AssertFalse('a failed build offers no relaunch',
+    FController.RelaunchAvailable);
+  AssertTrue('a build of the running executable starts', FController.Build);
+  WriteBytes(Artifact, 'the new build of itself');
+  LastRunnerBesideTheWorker.QueueExit(0);
+  DrainController;
+  AssertTrue('rebuilding the running executable offers a relaunch',
+    FController.RelaunchAvailable);
+  AssertTrue('the relaunch starts',
+    FController.Relaunch(SourcePath('hello.lpr')));
+  Relauncher := LastRunnerBesideTheWorker;
+  Spec := Relauncher.Spec;
+  AssertEquals('it starts the executable that was rebuilt', Artifact,
+    Spec.Executable);
+  AssertEquals('with the switches the window was started with and a file',
+    2, Length(Spec.Arguments));
+  AssertEquals('the same switch', '--lang=zh_CN', Spec.Arguments[0]);
+  AssertEquals('and last the file that brings its workspace back',
+    SourcePath('hello.lpr'), Spec.Arguments[1]);
+  AssertEquals('and lets it go so it outlives this window', 1,
+    Relauncher.Detaches);
 end;
 
 procedure TControllerTests.ProblemsRenderAtMostOnceASecondWhileBuilding;

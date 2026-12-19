@@ -38,6 +38,7 @@ uses
   test_toolchain,
   test_diagnostics,
   test_process,
+  test_setaside,
   test_buildplan,
   test_build_run,
   test_controller,

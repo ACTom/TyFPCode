@@ -17,6 +17,7 @@ uses
   tyfpcode.core.settings,
   tyfpcode.core.workspaceedit, tyfpcode.core.workspacegraph,
   tyfpcode.core.workspacesearch, tyfpcode.lazarus.lpkprovider,
+  tyfpcode.core.setaside,
   tyfpcode.term.session, tyfpcode.term.store, tyfpcode.term.task,
   tyfpcode.term.commandtask, tyfpcode.term.history, tyfpcode.term.variables,
   tyfpcode.term.tools, tyfpcode.term.crashledger,
@@ -97,6 +98,10 @@ resourcestring
   AppMessageDeployOverwritesBuild =
     'The destination would overwrite the build output: ';
   AppOutputDeployPrefix = 'Deploy: ';
+  AppOutputSetAsideFormat =
+    'The running %s was moved to %s so the build can replace it.';
+  AppOutputSetAsideRestoredFormat =
+    'The build left no new %s, so the running one was put back.';
 
 const
   AppMessageToolchainMissing =
@@ -282,6 +287,10 @@ type
     FEditorView: TTyEditorView;
     FExitObserved: Boolean;
     FPendingOutput: array of TTyPendingOutput;
+    FRelaunchArguments: array of string;
+    FRelaunchAvailable: Boolean;
+    FRunningExecutable: string;
+    FSetAside: TTySetAside;
     FOutputFlushedAt: QWord;
     FExternalTools: array of TTyExternalTool;
     FGraph: TTyWorkspaceGraph;
@@ -573,6 +582,8 @@ type
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
     procedure FlushPendingOutput;
+    function StartCompilerRunner(const APlan: TBuildPlan): Boolean;
+    procedure RestoreSetAsideArtifact;
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
     procedure NoteOutlineResponse(const AResponse: TTyLangResponse);
     procedure NoteRenameResponse(const AResponse: TTyLangResponse);
@@ -663,6 +674,10 @@ type
     function BuildProject(const AProjectPath: string;
       AIntent: TBuildIntent): Boolean;
     function BuildAll: Boolean;
+    procedure SetRunningExecutable(const APath: string;
+      const AArguments: array of string);
+    function Relaunch(const AOpenPath: string): Boolean;
+    property RelaunchAvailable: Boolean read FRelaunchAvailable;
     function BuildAllRemaining: Integer;
     function BuildContextProject: TTyProject;
     function BuildStepsStarted: QWord;
@@ -3774,10 +3789,9 @@ begin
     begin
       if FHookRun.Readiness = rsReady then
       begin
-        WriteQuietLine(tocBuild, FPendingBuildPlan.DisplayCommand);
         FHookPhase := bhpNone;
         FHookRun := nil;
-        if not StartRunner(FPendingBuildPlan.ProcessSpec, tocBuild) then
+        if not StartCompilerRunner(FPendingBuildPlan) then
           Exit;
         FOperationState := aosBuilding;
       end
@@ -3796,10 +3810,9 @@ begin
       Exit;
     if FHookRun.ExitCode = 0 then
     begin
-      WriteQuietLine(tocBuild, FPendingBuildPlan.DisplayCommand);
       FHookPhase := bhpNone;
       FHookRun := nil;
-      if not StartRunner(FPendingBuildPlan.ProcessSpec, tocBuild) then
+      if not StartCompilerRunner(FPendingBuildPlan) then
         Exit;
       FOperationState := aosBuilding;
     end
@@ -6637,9 +6650,7 @@ begin
     Result := True;
     Exit;
   end;
-  WriteQuietLine(tocBuild, Plan.DisplayCommand);
-
-  if not StartRunner(Plan.ProcessSpec, tocBuild) then
+  if not StartCompilerRunner(Plan) then
     Exit;
   FOperationState := aosBuilding;
   Result := True;
@@ -6885,6 +6896,78 @@ begin
     FActiveConfiguration := SavedConfiguration;
     FBuildIntent := biBuild;
   end;
+end;
+
+procedure TAppController.SetRunningExecutable(const APath: string;
+  const AArguments: array of string);
+var
+  Index: Integer;
+begin
+  FRunningExecutable := APath;
+  SetLength(FRelaunchArguments, Length(AArguments));
+  for Index := 0 to High(AArguments) do
+    FRelaunchArguments[Index] := AArguments[Index];
+end;
+
+function TAppController.Relaunch(const AOpenPath: string): Boolean;
+var
+  Index: Integer;
+  Launcher: ITyProcessRunner;
+  Spec: TProcessSpec;
+begin
+  Result := False;
+  if not FRelaunchAvailable or (FRunningExecutable = '') then
+    Exit;
+  Spec := Default(TProcessSpec);
+  Spec.Executable := FRunningExecutable;
+  SetLength(Spec.Arguments, Length(FRelaunchArguments));
+  for Index := 0 to High(FRelaunchArguments) do
+    Spec.Arguments[Index] := FRelaunchArguments[Index];
+  if AOpenPath <> '' then
+  begin
+    SetLength(Spec.Arguments, Length(Spec.Arguments) + 1);
+    Spec.Arguments[High(Spec.Arguments)] := AOpenPath;
+  end;
+  Spec.WorkingDirectory := GetCurrentDir;
+  Launcher := FProcesses.CreateRunner;
+  try
+    Launcher.Start(Spec);
+  except
+    on E: Exception do
+    begin
+      FDialogs.ReportMessage(E.Message);
+      Exit;
+    end;
+  end;
+  Launcher.Detach;
+  Result := True;
+end;
+
+function TAppController.StartCompilerRunner(const APlan: TBuildPlan): Boolean;
+begin
+  FSetAside := Default(TTySetAside);
+  if FArtifactPath <> '' then
+  begin
+    RemoveSetAsideCopies(FArtifactPath);
+    FSetAside := SetAsideArtifact(FArtifactPath);
+    if FSetAside.Path <> '' then
+      WriteQuietLine(tocBuild, Format(AppOutputSetAsideFormat,
+        [ExtractFileName(FArtifactPath), FSetAside.Path]))
+    else if FSetAside.Failed then
+      WriteQuietLine(tocBuild, FSetAside.Reason);
+  end;
+  WriteQuietLine(tocBuild, APlan.DisplayCommand);
+  Result := StartRunner(APlan.ProcessSpec, tocBuild);
+  if not Result then
+    RestoreSetAsideArtifact;
+end;
+
+procedure TAppController.RestoreSetAsideArtifact;
+begin
+  if (FSetAside.Path <> '') and RestoreSetAside(FArtifactPath, FSetAside) then
+    WriteQuietLine(tocBuild, Format(AppOutputSetAsideRestoredFormat,
+      [ExtractFileName(FArtifactPath)]));
+  FSetAside := Default(TTySetAside);
 end;
 
 function TAppController.BuildAll: Boolean;
@@ -7438,7 +7521,13 @@ begin
   if FinishedBuild then
   begin
     FBuildSucceeded := FLastExitCode = 0;
+    RestoreSetAsideArtifact;
     FArtifactPublished := (FArtifactPath <> '') and FileExists(FArtifactPath);
+    if FBuildSucceeded and FArtifactPublished and
+      (FRunningExecutable <> '') and
+      SameFileName(ExpandFileName(FArtifactPath),
+      ExpandFileName(FRunningExecutable)) then
+      FRelaunchAvailable := True;
     if FBuildingProjectPath <> '' then
     begin
       if FBuildSucceeded and FArtifactPublished then
@@ -7463,6 +7552,8 @@ begin
   FLastStopOutcome := psoDeadlineExceeded;
   FlushPendingOutput;
   FOutputChannels.View(OperationChannel).Flush;
+  if InterruptedOperation = aosBuilding then
+    RestoreSetAsideArtifact;
   WriteQuietLine(OperationChannel, AbandonmentText(InterruptedOperation));
   FOperationState := aosIdle;
   ReleaseRunner;

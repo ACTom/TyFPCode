@@ -15,8 +15,8 @@
     </CompilerOptions>
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="406"/>
-    <Files Count="153">
+    <Version Major="0" Minor="9" Release="407"/>
+    <Files Count="154">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
         <UnitName Value="tyfpcode.core.buildcontext"/>
@@ -629,6 +629,10 @@
         <Filename Value="..\src\core\tyfpcode.core.listsurface.pas"/>
         <UnitName Value="tyfpcode.core.listsurface"/>
       </Item153>
+      <Item154>
+        <Filename Value="..\src\core\tyfpcode.core.setaside.pas"/>
+        <UnitName Value="tyfpcode.core.setaside"/>
+      </Item154>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

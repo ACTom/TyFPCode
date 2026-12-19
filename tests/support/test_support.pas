@@ -5,7 +5,7 @@ unit test_support;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, tyfpcode.core.process;
+  Classes, SysUtils, Process, fpcunit, tyfpcode.core.process;
 
 const
   TestTreeRemovalDeadlineMs = QWord(2000);
@@ -29,6 +29,8 @@ function RemoveTestTree(const APath: string; ADeadline: QWord;
   out AFailedPath: string): Boolean;
 procedure CopyTestFile(const ASource, ADestination: string);
 procedure WriteTestFile(const APath: string; const ABytes: RawByteString);
+function StartRunningCopyOfTheTests(const APath: string): TProcess;
+procedure StopRunningCopy(var AProcess: TProcess);
 function RunTestGit(const ADirectory: string;
   const AArguments: array of string; out AOutput: UTF8String): Integer;
 procedure BuildTestConflictRepo(const ARoot: string;
@@ -36,6 +38,40 @@ procedure BuildTestConflictRepo(const ARoot: string;
   const ABase, AOurs, ATheirs: RawByteString);
 
 implementation
+
+function StartRunningCopyOfTheTests(const APath: string): TProcess;
+var
+  Source, Target: TFileStream;
+begin
+  Source := TFileStream.Create(ParamStr(0), fmOpenRead or fmShareDenyNone);
+  try
+    Target := TFileStream.Create(APath, fmCreate);
+    try
+      Target.CopyFrom(Source, 0);
+    finally
+      Target.Free;
+    end;
+  finally
+    Source.Free;
+  end;
+  Result := TProcess.Create(nil);
+  Result.Executable := APath;
+  Result.Parameters.Add('--ty-tree-sleeper');
+  Result.Options := [poNoConsole];
+  Result.Execute;
+end;
+
+procedure StopRunningCopy(var AProcess: TProcess);
+begin
+  if not Assigned(AProcess) then
+    Exit;
+  if AProcess.Running then
+  begin
+    AProcess.Terminate(0);
+    AProcess.WaitOnExit;
+  end;
+  FreeAndNil(AProcess);
+end;
 
 function CountOwnedComponents(AOwner: TComponent;
   AClass: TComponentClass): Integer;
