@@ -80,6 +80,8 @@ type
   private
     FEntries: array of TTyProblemEntry;
     FCollapsed: array of string;
+    FGroupings: Integer;
+    FRevision: Int64;
     FNextBatchIdentity: Integer;
     FTargetPrefix: string;
     FLocalPrefix: string;
@@ -173,6 +175,8 @@ type
       ACollapsed: Boolean);
     function IsGroupCollapsed(const AFileName: string): Boolean;
     function Grouped(const AQuery: TTyProblemsQuery): TTyProblemsGroups;
+    property Groupings: Integer read FGroupings;
+    property Revision: Int64 read FRevision;
     function ToggleGroupCollapsed(const AFileName: string): Boolean;
     function ToggleMemoHeader(AMemoLine: Integer;
       const ASeverities: TCompilerDiagnosticSeverities): Boolean;
@@ -884,6 +888,7 @@ end;
 
 procedure TTyProblemsProjection.Clear;
 begin
+  Inc(FRevision);
   SetLength(FEntries, 0);
   SetLength(FCollapsed, 0);
   FNextBatchIdentity := 1;
@@ -915,6 +920,7 @@ begin
   if Result = 0 then
     Exit;
   SetLength(FEntries, Kept);
+  Inc(FRevision);
   for FileIndex := High(FCollapsed) downto 0 do
   begin
     HasEntry := False;
@@ -986,6 +992,7 @@ begin
   if Result = 0 then
     Exit;
   SetLength(FEntries, Kept);
+  Inc(FRevision);
   for FileIndex := High(FCollapsed) downto 0 do
   begin
     HasEntry := False;
@@ -1041,10 +1048,12 @@ procedure TTyProblemsProjection.SetTargetMapping(const ATargetPrefix,
 begin
   FTargetPrefix := ATargetPrefix;
   FLocalPrefix := ALocalPrefix;
+  Inc(FRevision);
 end;
 
 procedure TTyProblemsProjection.ClearTargetMapping;
 begin
+  Inc(FRevision);
   FTargetPrefix := '';
   FLocalPrefix := '';
 end;
@@ -1152,6 +1161,7 @@ var
   Slot: Integer;
   I: Integer;
 begin
+  Inc(FRevision);
   Slot := CollapsedIndex(AFileName);
   if ACollapsed then
   begin
@@ -1212,6 +1222,7 @@ var
   end;
 
 begin
+  Inc(FGroupings);
   Result := nil;
   Units := nil;
   Files := TStringList.Create;
@@ -1611,6 +1622,7 @@ begin
   Mapped.FileName := MapTargetPath(ADiagnostic.FileName);
   Slot := Length(FEntries);
   SetLength(FEntries, Slot + 1);
+  Inc(FRevision);
   FEntries[Slot].Diagnostic := Mapped;
   FEntries[Slot].OutputRow := AOutputRow;
   FEntries[Slot].BatchIdentity := FNextBatchIdentity;
@@ -1647,6 +1659,7 @@ begin
   Mapped.FileName := MapTargetPath(ADiagnostic.FileName);
   Slot := Length(FEntries);
   SetLength(FEntries, Slot + 1);
+  Inc(FRevision);
   FEntries[Slot].Diagnostic := Mapped;
   FEntries[Slot].OutputRow := AOutputRow;
   FEntries[Slot].BatchIdentity := FNextBatchIdentity;
@@ -1685,6 +1698,7 @@ begin
   Mapped.FileName := MapTargetPath(ADiagnostic.FileName);
   Slot := Length(FEntries);
   SetLength(FEntries, Slot + 1);
+  Inc(FRevision);
   FEntries[Slot].Diagnostic := Mapped;
   FEntries[Slot].OutputRow := AOutputRow;
   FEntries[Slot].BatchIdentity := FNextBatchIdentity;
@@ -1730,6 +1744,7 @@ begin
   Mapped.FileName := MapTargetPath(ADiagnostic.FileName);
   Slot := Length(FEntries);
   SetLength(FEntries, Slot + 1);
+  Inc(FRevision);
   FEntries[Slot].Diagnostic := Mapped;
   FEntries[Slot].OutputRow := AOutputRow;
   FEntries[Slot].BatchIdentity := FNextBatchIdentity;
@@ -1778,6 +1793,7 @@ begin
   Mapped.FileName := MapTargetPath(ADiagnostic.FileName);
   Slot := Length(FEntries);
   SetLength(FEntries, Slot + 1);
+  Inc(FRevision);
   FEntries[Slot].Diagnostic := Mapped;
   FEntries[Slot].OutputRow := AOutputRow;
   FEntries[Slot].BatchIdentity := FNextBatchIdentity;
@@ -1829,6 +1845,7 @@ begin
   MappedDiagnostic.FileName := MapTargetPath(ADiagnostic.FileName);
   Slot := Length(FEntries);
   SetLength(FEntries, Slot + 1);
+  Inc(FRevision);
   FEntries[Slot].Diagnostic := MappedDiagnostic;
   FEntries[Slot].OutputRow := AOutputRow;
   FEntries[Slot].BatchIdentity := FNextBatchIdentity;

@@ -32,6 +32,7 @@ type
     procedure NothingMatchingShowsNoNodes;
     procedure HundredsOfProblemsInABigProjectRenderInsideAPoll;
     procedure OpeningTheLastProblemOfABigBuildTakesOnePass;
+    procedure TheRevisionMovesOnlyWhenTheProblemsChange;
   end;
 
 implementation
@@ -272,6 +273,31 @@ begin
   finally
     Units.Free;
   end;
+end;
+
+procedure TProblemsViewTests.TheRevisionMovesOnlyWhenTheProblemsChange;
+var
+  Before: Int64;
+  Diagnostic: TCompilerDiagnostic;
+  IsHeader: Boolean;
+  OutputRow: Integer;
+begin
+  Before := FProjection.Revision;
+  Render(AllFilter);
+  FProjection.TryMemoLine(1, AllFilter.Severities, IsHeader, Diagnostic,
+    OutputRow);
+  AssertEquals('reading leaves the revision', Before, FProjection.Revision);
+  AddProblem('D:\work\gamma.pas', 1, cdsHint, 'Gamma hint');
+  AssertTrue('a new problem moves it', FProjection.Revision > Before);
+  Before := FProjection.Revision;
+  FProjection.ToggleGroupCollapsed('D:\work\alpha.pas');
+  AssertTrue('collapsing a file moves it', FProjection.Revision > Before);
+  Before := FProjection.Revision;
+  FProjection.SetTargetMapping('/remote/', 'D:\work\');
+  AssertTrue('a target mapping moves it', FProjection.Revision > Before);
+  Before := FProjection.Revision;
+  FProjection.Clear;
+  AssertTrue('clearing moves it', FProjection.Revision > Before);
 end;
 
 initialization

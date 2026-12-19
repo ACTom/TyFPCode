@@ -883,6 +883,7 @@ type
       AMaxLines: Integer);
     function FlushMultilineForTest: Boolean;
     procedure ActivateProblemsRowForTest(ARow: Integer);
+    function ProblemsGroupingsForTest: Integer;
     function ProblemsBatchIdentityForTest(ARow: Integer): Integer;
     function ProblemsStableIdentityForTest(ARow: Integer): string;
     function ProblemsCodeForTest(ARow: Integer): string;
@@ -9418,12 +9419,16 @@ begin
     Context.ToolchainFingerprint := BuildToolchainFingerprint;
     Context.ProfileName := BuildProfileName;
     Filter := ProblemsFilterNow;
-    Signature := IntToStr(FProblemsFrame.View.RowTotal(FProblems, Filter,
-      Context)) + '|' + SeverityKey(Filter.Severities) + '|' +
+    Signature := IntToStr(FProblems.Revision) + '|' +
+      SeverityKey(Filter.Severities) + '|' +
       BoolToStr(Filter.ProjectOnly, True) +
       BoolToStr(Filter.BuildContextOnly, True) +
       BoolToStr(Filter.ProducerOnly, True) +
-      BoolToStr(Filter.LifecycleOnly, True) + '|' + Filter.Text;
+      BoolToStr(Filter.LifecycleOnly, True) + '|' + Filter.Text + '|' +
+      BuildProjectPath + '|' + BuildConfiguration + '|' + BuildTargetCpu +
+      '|' + BuildTargetOs + '|' + BuildWidgetSet + '|' + BuildSubTarget +
+      '|' + BuildToolchainFingerprint + '|' + BuildProfileName + '|' +
+      Units.Text;
     if (not Cleared) and (FProblemsSignature = Signature) then
       Exit;
     if (not Cleared) and not ProblemsRenderDue(
@@ -9788,6 +9793,11 @@ begin
     Exit;
   Result := FMultilineAccumulator.Flush;
   DrainMultilineCompletedForTest;
+end;
+
+function TMainForm.ProblemsGroupingsForTest: Integer;
+begin
+  Result := FProblems.Groupings;
 end;
 
 procedure TMainForm.ActivateProblemsRowForTest(ARow: Integer);

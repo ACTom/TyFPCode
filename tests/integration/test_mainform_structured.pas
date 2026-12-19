@@ -103,6 +103,7 @@ type
     procedure CtrlShiftGShowsSourceControl;
     procedure ProblemsIsATreeWithFilters;
     procedure RowActivationStillNavigates;
+    procedure AnIdlePollLeavesTheProblemsUngrouped;
     procedure DoubleClickingAProblemNavigates;
     procedure TheChevronCollapsesTheModelGroup;
     procedure ThePopoverFiltersErrors;
@@ -1417,6 +1418,25 @@ begin
   for Name in GoneCombos do
     AssertNull(Name + ' is gone', FindOwnedComponent(FForm, Name));
   AssertNull('no problems memo is left', FindOwnedComponent(FForm, 'ProblemsMemo'));
+end;
+
+procedure TMainFormStructuredTests.AnIdlePollLeavesTheProblemsUngrouped;
+var
+  First, Second: string;
+  Groupings: Integer;
+begin
+  StageTwoProblemFiles(First, Second);
+  FForm.Poll;
+  Groupings := FForm.ProblemsGroupingsForTest;
+  FForm.Poll;
+  FForm.Poll;
+  AssertEquals('polls with nothing new group nothing', Groupings,
+    FForm.ProblemsGroupingsForTest);
+  FForm.StageOutputLineForTest('probalpha.pas(5,1) Hint: A new hint');
+  FForm.Poll;
+  AssertTrue('a new problem is grouped',
+    FForm.ProblemsGroupingsForTest > Groupings);
+  AssertEquals('and shown under its file', 5, Problems.View.RowCount);
 end;
 
 procedure TMainFormStructuredTests.RowActivationStillNavigates;
