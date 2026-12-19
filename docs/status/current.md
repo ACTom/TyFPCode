@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.406.0`
-Test count: 3487
+Version: declared in the project files, currently `0.9.407.0`
+Test count: 3500
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -77,6 +77,10 @@ across the tree (F148); the language worker reads and writes UTF-8 on any locale
 after a restart rejoins the workspace whose session listed it (F146, partly); and a build from the window,
 which never finished, now takes about as long as lazbuild alone (F150). Find-references needs no index
 (the S9 ruling below).
+The fourth task is on `feature/0.9-rebuild-while-running`, stacked on the third: a build moves a running
+artifact aside to `<name>.old` before linking and puts it back if the build leaves nothing, so TyFPCode
+can rebuild itself and its workers while they run; after a build that replaced its own executable, the
+window offers Relaunch, which reopens the workspace in the new build.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -339,6 +343,26 @@ Five more were made on 2026-12-19, in Stage 2's third task:
   and its effect measured by building in the window — a real build inside a main-form test costs more than
   the one condition it guards — cost if wrong: a regression in that line shows only as slower window
   builds.
+
+Four more were made on 2026-12-19, in Stage 2's fourth task:
+- Ruling: a build moves its running artifact aside rather than TyFPCode running from a stable copy —
+  Windows refuses to link over a running image but lets it be renamed, the workers sit beside the
+  executable and would all need copying, and the paths the session, the toolchain and the debugger use stay
+  as they are — cost if wrong: if TyFPCode itself is killed between the move and the link, its executable
+  is left at `tyfpcode.exe.old` until renamed back by hand.
+- Ruling: copies are named `<artifact>.old`, `.old2` and so on, and removed at the next build of that
+  artifact and when TyFPCode starts, only when nothing holds them and the artifact they came from still
+  exists — that keeps a user's own `.old` files — cost if wrong: copies of an artifact since deleted stay
+  until removed by hand.
+- Ruling: Relaunch is offered only when a build replaced the very executable that runs, and reopens the
+  active document, else the first project group, else the active project, with only the switches the
+  window was started with — a relaunched TyFPCode otherwise starts on the Start Center, and the document
+  brings its workspace back through F146's rule — cost if wrong: a window with nothing open relaunches to
+  the Start Center; a Release build made while running Debug offers no relaunch.
+- Ruling: the relaunch asks about unsaved documents first, saves the session, starts the new process
+  through the ordinary process session (no job object) and lets it go, then closes, all on the poll tick
+  rather than in the toast's click — cost if wrong: two windows of one workspace if the old one fails to
+  close.
 
 R1 (docking presentation) and R2 (terminal view) were already in the old pin: `TTyToolWindowBar`,
 `TTyToolWindowManager` and `TTyTerminalView`.

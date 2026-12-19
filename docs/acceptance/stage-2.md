@@ -198,3 +198,52 @@ Mutations, each made alone, rebuilt, run against the tests listed, and restored 
 
 Not tested in the suite: the main form's use of the Problems pace (a ruling), and the window builds
 themselves, which the probe measured and the window check repeats.
+
+## Task 4 — rebuild while running
+
+**Version:** `0.9.407.0`. **Branch:** `feature/0.9-rebuild-while-running`, cut from
+`feature/0.9-self-host-trial` at `1a844d6`.
+
+The spike came first, with a small program: linking over the running `.exe` failed with
+`Can't create object file: sleeper.exe (error code: 5)`; renaming the running `.exe` aside succeeded, the
+next build linked, and the old process kept running. That decided the approach against running from a
+stable copy, which would have had to copy every worker as well.
+
+- `tyfpcode.core.setaside`: an artifact a running process holds (it cannot be opened for writing) moves
+  to `<artifact>.old`, or `.old2` and on when an earlier copy still runs. A build that leaves no artifact
+  gets the old one back. Copies nothing holds are removed, but only beside an artifact that exists, and
+  only names of exactly that form.
+- Every place the controller starts the compiler goes through `StartCompilerRunner`: it removes idle
+  copies, moves the running artifact aside and says so in the build output, then starts the build.
+  Finishing or abandoning a build puts the old artifact back when the build left none, and says so.
+- The controller knows which executable runs and with which switches. A build that publishes exactly that
+  executable makes Relaunch available; `Relaunch` starts it through an ordinary process session, which
+  has no job object, and detaches it.
+- The window registers `Relaunch TyFPCode` in the Command Center (disabled, with the reason, until a
+  self-rebuild), and after a successful self-rebuild shows a toast that stays until closed; clicking it
+  asks about unsaved documents, saves the session, relaunches with the active document so the new window
+  rejoins the workspace, and closes. Starting TyFPCode removes copies of itself nothing holds any more.
+
+Tests: thirteen new — eight in `TSetAsideTests` (a new suite, registered in the program and the project),
+three in `TControllerTests`, two in `TMainFormSessionTests`; the floor moves from 3487 to 3500. The
+set-aside and controller tests run a real copy of the test program in its `--ty-tree-sleeper` mode, so
+"in use" is the real loader's lock, not a simulation. The core and controller tests failed first on their
+own assertions; the two window tests were written with the window code and are proven by the mutations
+below, as is `AFileThatOnlyStartsLikeACopyIsLeftAlone`, added when the first round left a mutation alive.
+
+| Mutation | Caught by |
+| --- | --- |
+| Nothing is ever in use | `ARunningArtifactIsMovedAsideSoANewOneCanBeWritten` and two more |
+| Copies are removed with no artifact beside them | `AnOldFileWithNoArtifactBesideItIsLeftAlone` |
+| A restore replaces a new build | `ABuildThatWroteANewArtifactKeepsIt` |
+| Any name starting with `.old` counts as a copy | `AFileThatOnlyStartsLikeACopyIsLeftAlone` |
+| The build does not move the artifact aside | `ABuildMovesTheRunningArtifactAsideAndKeepsTheNewOne` |
+| A finished build does not restore | `AFailedBuildPutsTheRunningArtifactBack` |
+| A build does not clear idle copies | `ABuildMovesTheRunningArtifactAsideAndKeepsTheNewOne` |
+| Any successful build offers a relaunch | `RebuildingTheRunningExecutableOffersARelaunch` |
+| The relaunched process is not let go | `RebuildingTheRunningExecutableOffersARelaunch` |
+| The Command Center has no Relaunch | `RelaunchWaitsForABuildThatReplacedItself` |
+| Relaunch reopens no document | `RelaunchReopensWhatBringsTheWorkspaceBack` |
+
+Not tested in the suite: the real TyFPCode relaunching itself, which would open a second window; the
+window check covers it.
