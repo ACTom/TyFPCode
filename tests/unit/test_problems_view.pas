@@ -31,6 +31,7 @@ type
     procedure SeverityPicksTheIcon;
     procedure NothingMatchingShowsNoNodes;
     procedure HundredsOfProblemsInABigProjectRenderInsideAPoll;
+    procedure OpeningTheLastProblemOfABigBuildTakesOnePass;
   end;
 
 implementation
@@ -227,6 +228,47 @@ begin
       FSurface.TextOf(FView.NodeForRow(11)));
     AssertTrue('four hundred problems in a two-hundred-unit project count ' +
       'and render inside a poll: ' + IntToStr(Elapsed) + 'ms', Elapsed < 500);
+  finally
+    Units.Free;
+  end;
+end;
+
+procedure TProblemsViewTests.OpeningTheLastProblemOfABigBuildTakesOnePass;
+var
+  Diagnostic: TCompilerDiagnostic;
+  Elapsed, Started: QWord;
+  Index, LastRow, OutputRow: Integer;
+  IsHeader: Boolean;
+  Severities: TCompilerDiagnosticSeverities;
+  Units: TStringList;
+begin
+  FProjection.Clear;
+  for Index := 0 to 1999 do
+    AddProblem('D:\work\unit' + IntToStr(Index mod 200) + '.pas', Index + 1,
+      cdsHint, 'Hint number ' + IntToStr(Index));
+  Severities := AllFilter.Severities;
+  LastRow := 200 + 2000 - 1;
+  Units := TStringList.Create;
+  try
+    for Index := 0 to 199 do
+      Units.Add('D:\work\unit' + IntToStr(Index) + '.pas');
+    Started := GetTickCount64;
+    AssertTrue('the last row is a problem', FProjection.TryMemoLine(LastRow,
+      Severities, IsHeader, Diagnostic, OutputRow));
+    AssertFalse('and not a header', IsHeader);
+    AssertEquals('the last hint of the last file', 'Hint number 1999',
+      Diagnostic.MessageText);
+    AssertTrue('the project scope finds it too',
+      FProjection.TryMemoLineInProject(LastRow, Severities, Units, IsHeader,
+      Diagnostic, OutputRow));
+    AssertEquals('the same hint', 'Hint number 1999', Diagnostic.MessageText);
+    AssertTrue('the last header toggles',
+      FProjection.ToggleMemoHeader(LastRow - 10, Severities));
+    Elapsed := GetTickCount64 - Started;
+    AssertTrue('the last file is collapsed',
+      FProjection.IsGroupCollapsed('D:\work\unit199.pas'));
+    AssertTrue('two thousand problems in two hundred files are looked up ' +
+      'inside a poll: ' + IntToStr(Elapsed) + 'ms', Elapsed < 500);
   finally
     Units.Free;
   end;
