@@ -420,9 +420,10 @@ Six more were made on 2026-12-19, in Stage 2's sixth task:
   — cost if wrong: dead code for one more task.
 
 Seven more were made on 2026-12-19, in Stage 2's seventh task. A scan of `TMainForm`'s public methods
-found 150 that nothing in the program calls; 102 of them are test seams (`*ForTest`,
+found 150 that nothing in the program calls; 92 of them are test seams (`*ForTest`,
 `FilterCommandCenter`, `NoteSourceSnapshot` and the like) and one, `OpenFromCommandLine`, is called from
-`tyfpcode.lpr`. The rest were decided by group, under the rule that a method no window path reaches is not
+`tyfpcode.lpr`. The other 57, with `DebugEvaluate`, which the scan missed because the controller has a
+method of that name, were decided by group, under the rule that a method no window path reaches is not
 delivered:
 - Ruling: the three `Debug*` methods and the text debug view behind them are deleted, with the four tests
   that drove them — the Run and Debug view replaced them in Task 6, and keeping both would leave two debug

@@ -365,8 +365,9 @@ judges.
 **Version:** `0.9.410.0`. **Branch:** `feature/0.9-unreachable-methods`, cut from
 `feature/0.9-debug-in-window` at `ae935e6`.
 
-A scan of `TMainForm`'s public methods found 150 that nothing in the program calls. 102 are test seams and
-one is called from the program file. The 47 feature-shaped ones were decided by group; each decision is a
+A scan of `TMainForm`'s public methods found 150 that nothing in the program calls. 92 are test seams and
+one is called from the program file. The other 57, with `DebugEvaluate`, which the scan missed because the
+controller has a method of that name, were decided by group; each decision is a
 ruling in `docs/status/current.md`, and `CLAUDE.md` now holds the rule that a method no window path
 reaches does not count as delivered.
 
@@ -374,7 +375,7 @@ reaches does not count as delivered.
 | --- | --- | --- |
 | `Debug*` | 3, and the text debug view | Deleted, with their four tests; Task 6's Run and Debug view replaced them |
 | `OpenKeybindings`, `OpenOperations` | 2 | Wired: Keyboard Shortcuts in the Command Center; the Operations command goes through `OpenOperations` |
-| `Designer*` | 22 | Moved to Stage 3, with design-time packages |
+| `Designer*` | 22, two of them test hooks for the designer | Moved to Stage 3, with design-time packages |
 | `Ext*`, `Sdk*` | 8 | Moved to Stage 3, with the extension surface (S8) |
 | `Test*`, `Diag*` | 11 | Moved to Stage 3 |
 | `Ops*` | 12 | Moved to Stage 4, with the licence manifest and release gates |
