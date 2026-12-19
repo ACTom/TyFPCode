@@ -51,39 +51,15 @@ begin
 end;
 
 function TSetAsideTests.StartRunningCopy(const APath: string): Boolean;
-var
-  Source, Target: TFileStream;
 begin
-  Source := TFileStream.Create(ParamStr(0), fmOpenRead or fmShareDenyNone);
-  try
-    Target := TFileStream.Create(APath, fmCreate);
-    try
-      Target.CopyFrom(Source, 0);
-    finally
-      Target.Free;
-    end;
-  finally
-    Source.Free;
-  end;
   StopRunningCopy;
-  FRunning := TProcess.Create(nil);
-  FRunning.Executable := APath;
-  FRunning.Parameters.Add('--ty-tree-sleeper');
-  FRunning.Options := [poNoConsole];
-  FRunning.Execute;
+  FRunning := StartRunningCopyOfTheTests(APath);
   Result := FRunning.Running;
 end;
 
 procedure TSetAsideTests.StopRunningCopy;
 begin
-  if not Assigned(FRunning) then
-    Exit;
-  if FRunning.Running then
-  begin
-    FRunning.Terminate(0);
-    FRunning.WaitOnExit;
-  end;
-  FreeAndNil(FRunning);
+  test_support.StopRunningCopy(FRunning);
 end;
 
 procedure TSetAsideTests.AnArtifactNothingHoldsStaysWhereItIs;
