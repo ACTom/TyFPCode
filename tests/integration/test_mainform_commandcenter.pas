@@ -83,12 +83,27 @@ type
 implementation
 
 procedure TMainFormCommandCenterTests.SnapshotUserSettings;
+var
+  Index: Integer;
+  Lines: TStringList;
 begin
   FSettingsPath := TyFPCodeUserDataDirectory + UserSettingsFileName;
   FSettingsExisted := FileExists(FSettingsPath);
   FSettingsSnapshot := '';
-  if FSettingsExisted then
-    FSettingsSnapshot := ReadTestFile(FSettingsPath);
+  if not FSettingsExisted then
+    Exit;
+  FSettingsSnapshot := ReadTestFile(FSettingsPath);
+  Lines := TStringList.Create;
+  try
+    Lines.Text := string(FSettingsSnapshot);
+    for Index := Lines.Count - 1 downto 0 do
+      if Copy(Lines[Index], 1, Length(UserSettingsRecentPrefix)) =
+        UserSettingsRecentPrefix then
+        Lines.Delete(Index);
+    WriteTestFile(FSettingsPath, RawByteString(Lines.Text));
+  finally
+    Lines.Free;
+  end;
 end;
 
 procedure TMainFormCommandCenterTests.RestoreUserSettings;
