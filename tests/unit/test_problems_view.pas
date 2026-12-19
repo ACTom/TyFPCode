@@ -30,6 +30,7 @@ type
     procedure TheTextFilterMatchesTheFileName;
     procedure SeverityPicksTheIcon;
     procedure NothingMatchingShowsNoNodes;
+    procedure HundredsOfProblemsInABigProjectRenderInsideAPoll;
   end;
 
 implementation
@@ -187,6 +188,48 @@ begin
     FSurface.Count);
   AssertEquals('the model still counts its rows', 5, FView.RowCount);
   AssertEquals('none of which has a node', TyNoTreeNode, FView.NodeForRow(0));
+end;
+
+procedure TProblemsViewTests.HundredsOfProblemsInABigProjectRenderInsideAPoll;
+var
+  Context: TTyProblemsContext;
+  Elapsed, Started: QWord;
+  Filter: TTyProblemsFilter;
+  Index: Integer;
+  Units: TStringList;
+begin
+  FProjection.Clear;
+  Units := TStringList.Create;
+  try
+    for Index := 0 to 199 do
+      Units.Add('D:\work\unit' + IntToStr(Index) + '.pas');
+    for Index := 0 to 399 do
+      AddProblem('D:\work\unit' + IntToStr(Index mod 40) + '.pas', Index + 1,
+        cdsHint, 'Hint number ' + IntToStr(Index));
+    Filter := AllFilter;
+    Filter.ProjectOnly := True;
+    Context := Default(TTyProblemsContext);
+    Context.ProjectUnits := Units;
+    Started := GetTickCount64;
+    AssertEquals('forty headers and four hundred entries', 440,
+      FView.RowTotal(FProjection, Filter, Context));
+    FView.Render(FProjection, Filter, Context);
+    Elapsed := GetTickCount64 - Started;
+    AssertEquals('every row is rendered', 440, FView.RowCount);
+    AssertEquals('row 0 is the first file''s header',
+      FProjection.GroupHeaderTextInProject(0, Filter.Severities, Units),
+      FSurface.TextOf(FView.NodeForRow(0)));
+    AssertEquals('row 1 is the first hint of the first file',
+      FProjection.GroupedRowTextInProject(0, 0, Filter.Severities, Units),
+      FSurface.TextOf(FView.NodeForRow(1)));
+    AssertEquals('row 11 is the second file''s header',
+      FProjection.GroupHeaderTextInProject(1, Filter.Severities, Units),
+      FSurface.TextOf(FView.NodeForRow(11)));
+    AssertTrue('four hundred problems in a two-hundred-unit project count ' +
+      'and render inside a poll: ' + IntToStr(Elapsed) + 'ms', Elapsed < 500);
+  finally
+    Units.Free;
+  end;
 end;
 
 initialization

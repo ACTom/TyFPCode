@@ -34,13 +34,7 @@ type
     FRowCount: Integer;
     FSurface: ITyTreeSurface;
     function Units: TStrings;
-    function GroupCount: Integer;
-    function GroupFile(AGroup: Integer): string;
-    function EntryCount(AGroup: Integer): Integer;
-    function HeaderText(AGroup: Integer): string;
-    function RowText(AGroup, AEntry: Integer): string;
-    function TryEntry(AGroup, AEntry: Integer;
-      out ADiagnostic: TCompilerDiagnostic): Boolean;
+    function Query: TTyProblemsQuery;
     procedure Note(ANode: TTyTreeNodeId; ARow: Integer; const AFile: string);
     procedure Bind(AProjection: TTyProblemsProjection;
       const AFilter: TTyProblemsFilter; const AContext: TTyProblemsContext);
@@ -88,153 +82,6 @@ begin
     Result := nil;
 end;
 
-function TTyProblemsView.GroupCount: Integer;
-begin
-  with FContext do
-    if FFilter.LifecycleOnly then
-      Result := FProjection.GroupCountInLifecycle(FFilter.Severities, Units,
-        ProjectPath, ConfigurationName, TargetCpu, TargetOs, WidgetSet,
-        SubTarget, ToolchainFingerprint, ProfileName, FFilter.ProducerName,
-        FFilter.LifecycleName)
-    else if FFilter.ProducerOnly then
-      Result := FProjection.GroupCountInProducer(FFilter.Severities, Units,
-        ProjectPath, ConfigurationName, TargetCpu, TargetOs, WidgetSet,
-        SubTarget, ToolchainFingerprint, ProfileName, FFilter.ProducerName)
-    else if FFilter.BuildContextOnly then
-      Result := FProjection.GroupCountInFullContext(FFilter.Severities, Units,
-        ProjectPath, ConfigurationName, TargetCpu, TargetOs, WidgetSet,
-        SubTarget, ToolchainFingerprint, ProfileName)
-    else if FFilter.ProjectOnly then
-      Result := FProjection.GroupCountInProject(FFilter.Severities, Units)
-    else
-      Result := FProjection.GroupCount(FFilter.Severities);
-end;
-
-function TTyProblemsView.GroupFile(AGroup: Integer): string;
-begin
-  with FContext do
-    if FFilter.LifecycleOnly then
-      Result := FProjection.GroupFileNameInLifecycle(AGroup,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName,
-        FFilter.ProducerName, FFilter.LifecycleName)
-    else if FFilter.ProducerOnly then
-      Result := FProjection.GroupFileNameInProducer(AGroup,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName,
-        FFilter.ProducerName)
-    else if FFilter.BuildContextOnly then
-      Result := FProjection.GroupFileNameInFullContext(AGroup,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName)
-    else if FFilter.ProjectOnly then
-      Result := FProjection.GroupFileNameInProject(AGroup,
-        FFilter.Severities, Units)
-    else
-      Result := FProjection.GroupFileName(AGroup, FFilter.Severities);
-end;
-
-function TTyProblemsView.EntryCount(AGroup: Integer): Integer;
-begin
-  with FContext do
-    if FFilter.LifecycleOnly then
-      Result := FProjection.GroupEntryCountInLifecycle(AGroup,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName,
-        FFilter.ProducerName, FFilter.LifecycleName)
-    else if FFilter.ProducerOnly then
-      Result := FProjection.GroupEntryCountInProducer(AGroup,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName,
-        FFilter.ProducerName)
-    else if FFilter.BuildContextOnly then
-      Result := FProjection.GroupEntryCountInFullContext(AGroup,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName)
-    else if FFilter.ProjectOnly then
-      Result := FProjection.GroupEntryCountInProject(AGroup,
-        FFilter.Severities, Units)
-    else
-      Result := FProjection.GroupEntryCount(AGroup, FFilter.Severities);
-end;
-
-function TTyProblemsView.HeaderText(AGroup: Integer): string;
-begin
-  with FContext do
-    if FFilter.LifecycleOnly then
-      Result := FProjection.GroupHeaderTextInLifecycle(AGroup,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName,
-        FFilter.ProducerName, FFilter.LifecycleName)
-    else if FFilter.ProducerOnly then
-      Result := FProjection.GroupHeaderTextInProducer(AGroup,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName,
-        FFilter.ProducerName)
-    else if FFilter.BuildContextOnly then
-      Result := FProjection.GroupHeaderTextInFullContext(AGroup,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName)
-    else if FFilter.ProjectOnly then
-      Result := FProjection.GroupHeaderTextInProject(AGroup,
-        FFilter.Severities, Units)
-    else
-      Result := FProjection.GroupHeaderText(AGroup, FFilter.Severities);
-end;
-
-function TTyProblemsView.RowText(AGroup, AEntry: Integer): string;
-begin
-  with FContext do
-    if FFilter.LifecycleOnly then
-      Result := FProjection.GroupedRowTextInLifecycle(AGroup, AEntry,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName,
-        FFilter.ProducerName, FFilter.LifecycleName)
-    else if FFilter.ProducerOnly then
-      Result := FProjection.GroupedRowTextInProducer(AGroup, AEntry,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName,
-        FFilter.ProducerName)
-    else if FFilter.BuildContextOnly then
-      Result := FProjection.GroupedRowTextInFullContext(AGroup, AEntry,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName)
-    else if FFilter.ProjectOnly then
-      Result := FProjection.GroupedRowTextInProject(AGroup, AEntry,
-        FFilter.Severities, Units)
-    else
-      Result := FProjection.GroupedRowText(AGroup, AEntry, FFilter.Severities);
-end;
-
-function TTyProblemsView.TryEntry(AGroup, AEntry: Integer;
-  out ADiagnostic: TCompilerDiagnostic): Boolean;
-var
-  OutputRow: Integer;
-begin
-  with FContext do
-    if FFilter.LifecycleOnly then
-      Result := FProjection.GroupedEntryInLifecycle(AGroup, AEntry,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName,
-        FFilter.ProducerName, FFilter.LifecycleName, ADiagnostic, OutputRow)
-    else if FFilter.ProducerOnly then
-      Result := FProjection.GroupedEntryInProducer(AGroup, AEntry,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName,
-        FFilter.ProducerName, ADiagnostic, OutputRow)
-    else if FFilter.BuildContextOnly then
-      Result := FProjection.GroupedEntryInFullContext(AGroup, AEntry,
-        FFilter.Severities, Units, ProjectPath, ConfigurationName, TargetCpu,
-        TargetOs, WidgetSet, SubTarget, ToolchainFingerprint, ProfileName,
-        ADiagnostic, OutputRow)
-    else if FFilter.ProjectOnly then
-      Result := FProjection.GroupedEntryInProject(AGroup, AEntry,
-        FFilter.Severities, Units, ADiagnostic, OutputRow)
-    else
-      Result := FProjection.GroupedEntry(AGroup, AEntry, FFilter.Severities,
-        ADiagnostic, OutputRow);
-end;
-
 function SeverityIcon(ASeverity: TCompilerDiagnosticSeverity): string;
 begin
   case ASeverity of
@@ -261,21 +108,50 @@ begin
     FRowNodes[ARow] := ANode;
 end;
 
+function TTyProblemsView.Query: TTyProblemsQuery;
+begin
+  Result := Default(TTyProblemsQuery);
+  if FFilter.LifecycleOnly then
+    Result.Scope := psLifecycle
+  else if FFilter.ProducerOnly then
+    Result.Scope := psProducer
+  else if FFilter.BuildContextOnly then
+    Result.Scope := psFullContext
+  else if FFilter.ProjectOnly then
+    Result.Scope := psProject
+  else
+    Result.Scope := psAll;
+  Result.Severities := FFilter.Severities;
+  Result.ProjectUnits := Units;
+  Result.ProjectPath := FContext.ProjectPath;
+  Result.ConfigurationName := FContext.ConfigurationName;
+  Result.TargetCpu := FContext.TargetCpu;
+  Result.TargetOs := FContext.TargetOs;
+  Result.WidgetSet := FContext.WidgetSet;
+  Result.SubTarget := FContext.SubTarget;
+  Result.ToolchainFingerprint := FContext.ToolchainFingerprint;
+  Result.ProfileName := FContext.ProfileName;
+  Result.Producer := FFilter.ProducerName;
+  Result.Lifetime := FFilter.LifecycleName;
+end;
+
 function TTyProblemsView.RowTotal(AProjection: TTyProblemsProjection;
   const AFilter: TTyProblemsFilter;
   const AContext: TTyProblemsContext): Integer;
 var
   Group: Integer;
+  Groups: TTyProblemsGroups;
 begin
   Bind(AProjection, AFilter, AContext);
   Result := 0;
   if not Assigned(FProjection) then
     Exit;
-  for Group := 0 to GroupCount - 1 do
+  Groups := FProjection.Grouped(Query);
+  for Group := 0 to High(Groups) do
   begin
     Inc(Result);
-    if not FProjection.IsGroupCollapsed(GroupFile(Group)) then
-      Inc(Result, EntryCount(Group));
+    if not Groups[Group].Collapsed then
+      Inc(Result, Length(Groups[Group].Entries));
   end;
 end;
 
@@ -285,11 +161,9 @@ var
   Group, Entry, Entries, Row, HeaderRow, EntryRow, Index: Integer;
   FileName, Needle: string;
   Collapsed, AnyShown: Boolean;
-  Texts: array of string;
+  Groups: TTyProblemsGroups;
   Shown: array of Boolean;
   Header, Node: TTyTreeNodeId;
-  Diagnostic: TCompilerDiagnostic;
-  Icon: string;
 begin
   FRowCount := RowTotal(AProjection, AFilter, AContext);
   SetLength(FRowNodes, FRowCount);
@@ -304,22 +178,21 @@ begin
     FSurface.Clear;
     if not Assigned(FProjection) then
       Exit;
+    Groups := FProjection.Grouped(Query);
     Row := 0;
-    for Group := 0 to GroupCount - 1 do
+    for Group := 0 to High(Groups) do
     begin
-      FileName := GroupFile(Group);
-      Collapsed := FProjection.IsGroupCollapsed(FileName);
+      FileName := Groups[Group].FileName;
+      Collapsed := Groups[Group].Collapsed;
       HeaderRow := Row;
       Inc(Row);
-      Entries := EntryCount(Group);
-      SetLength(Texts, Entries);
+      Entries := Length(Groups[Group].Entries);
       SetLength(Shown, Entries);
       AnyShown := Entries = 0;
       for Entry := 0 to Entries - 1 do
       begin
-        Texts[Entry] := RowText(Group, Entry);
         Shown[Entry] := (Needle = '') or
-          (Pos(Needle, LowerCase(Texts[Entry])) > 0) or
+          (Pos(Needle, LowerCase(Groups[Group].Entries[Entry].Text)) > 0) or
           (Pos(Needle, LowerCase(FileName)) > 0);
         AnyShown := AnyShown or Shown[Entry];
       end;
@@ -331,8 +204,8 @@ begin
           Inc(Row, Entries);
         Continue;
       end;
-      Header := FSurface.AddNode(TyNoTreeNode, HeaderText(Group), 'file',
-        not Collapsed);
+      Header := FSurface.AddNode(TyNoTreeNode, Groups[Group].HeaderText,
+        'file', not Collapsed);
       Note(Header, HeaderRow, FileName);
       for Entry := 0 to Entries - 1 do
       begin
@@ -344,10 +217,9 @@ begin
         end;
         if not Shown[Entry] then
           Continue;
-        Icon := 'info';
-        if TryEntry(Group, Entry, Diagnostic) then
-          Icon := SeverityIcon(Diagnostic.Severity);
-        Node := FSurface.AddNode(Header, Texts[Entry], Icon, False);
+        Node := FSurface.AddNode(Header, Groups[Group].Entries[Entry].Text,
+          SeverityIcon(Groups[Group].Entries[Entry].Diagnostic.Severity),
+          False);
         Note(Node, EntryRow, '');
       end;
     end;
