@@ -500,6 +500,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="unit/test_debugclient.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="unit/test_debugbreakpoints.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>

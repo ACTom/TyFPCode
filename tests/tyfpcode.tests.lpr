@@ -135,6 +135,7 @@ uses
   test_designprofiles,
   test_debugprotocol,
   test_debugpayload,
+  test_debugclient,
   test_debugbreakpoints,
   test_debugsession,
   test_debugsourcemap,

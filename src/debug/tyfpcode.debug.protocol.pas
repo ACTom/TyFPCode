@@ -19,7 +19,7 @@ type
     dbgVariables, dbgEvaluate, dbgTerminate, dbgPause, dbgStepOver,
     dbgStepInto, dbgStepOut, dbgBreakpoints);
 
-  TTyDebugEvent = (dbeNone, dbeStopped, dbeExited);
+  TTyDebugEvent = (dbeNone, dbeStopped, dbeExited, dbeBreakpoints);
 
   TTyDebugOutcome = (dbgUnknownOutcome, dbgOk, dbgStale, dbgProtocolError);
 
@@ -78,7 +78,7 @@ const
     'variables', 'evaluate', 'terminate', 'pause', 'step-over', 'step-into',
     'step-out', 'breakpoints');
   DebugEventNames: array[TTyDebugEvent] of string =
-    ('', 'stopped', 'exited');
+    ('', 'stopped', 'exited', 'breakpoints');
   DebugOutcomeNames: array[TTyDebugOutcome] of string =
     ('unknown', 'ok', 'stale', 'protocol-error');
 

@@ -1,0 +1,507 @@
+unit tyfpcode.debug.client;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, tyfpcode.core.process, tyfpcode.debug.protocol,
+  tyfpcode.debug.payload;
+
+type
+  TTyDebugClientState = (dcsIdle, dcsStarting, dcsRunning, dcsStopped,
+    dcsExited, dcsFailed);
+
+  TTyDebugClientBreakpoints = record
+    FileName: string;
+    Lines: array of TTyDebugBreakpointLine;
+  end;
+
+  TTyDebugPendingRequest = record
+    Correlation: Int64;
+    Verb: TTyDebugVerb;
+    Expression: string;
+    Frame: Integer;
+  end;
+
+  TTyDebugClient = class
+  private
+    FAdapterPath: string;
+    FBreakpoints: array of TTyDebugClientBreakpoints;
+    FBuffer: string;
+    FChanges: Integer;
+    FEvaluation: TTyDebugValue;
+    FEvaluationError: string;
+    FEvaluationExpression: string;
+    FExitCode: Integer;
+    FFrames: TTyDebugFrames;
+    FNextCorrelation: Int64;
+    FPending: array of TTyDebugPendingRequest;
+    FProcesses: ITyProcessFactory;
+    FReason: string;
+    FRunner: ITyProcessRunner;
+    FRunnerExited: Boolean;
+    FRunnerExitCode: Integer;
+    FSessionId: string;
+    FState: TTyDebugClientState;
+    FStop: TTyDebugStop;
+    FStopEpoch: Int64;
+    FTerminating: Boolean;
+    FVariables: TTyDebugVariables;
+    FVariablesFrame: Integer;
+    function GetActive: Boolean;
+    procedure HandleChunk(Sender: TObject; const AText: UTF8String;
+      AIsStdErr: Boolean);
+    procedure HandleExit(Sender: TObject; AExitCode: Integer);
+    procedure Changed;
+    function Send(AVerb: TTyDebugVerb; const APayload: string;
+      AFrame: Integer): Int64;
+    function TakePending(ACorrelation: Int64;
+      out APending: TTyDebugPendingRequest): Boolean;
+    function BreakpointIndex(const AFileName: string): Integer;
+    function BreakpointPayload(AIndex: Integer): string;
+    procedure ApplyBreakpointStates(const APayload: string);
+    procedure HandleEvent(const AResponse: TTyDebugResponse);
+    procedure HandleAnswer(const AResponse: TTyDebugResponse);
+  public
+    constructor Create(const AProcesses: ITyProcessFactory;
+      const AAdapterPath: string);
+    destructor Destroy; override;
+    function Launch(const ALaunch: TTyDebugLaunch): Boolean;
+    procedure SetBreakpoints(const AFileName: string;
+      const ALines: array of Integer);
+    procedure Continue_;
+    procedure StepOver;
+    procedure StepInto;
+    procedure StepOut;
+    procedure Pause;
+    procedure Terminate;
+    procedure RequestStack;
+    procedure RequestVariables(AFrame: Integer);
+    procedure Evaluate(const AExpression: string; AFrame: Integer);
+    procedure Poll;
+    function BreakpointState(const AFileName: string;
+      ALine: Integer): TTyDebugBreakpointState;
+    property Active: Boolean read GetActive;
+    property Changes: Integer read FChanges;
+    property Evaluation: TTyDebugValue read FEvaluation;
+    property EvaluationError: string read FEvaluationError;
+    property EvaluationExpression: string read FEvaluationExpression;
+    property ExitCode: Integer read FExitCode;
+    property Frames: TTyDebugFrames read FFrames;
+    property Reason: string read FReason;
+    property State: TTyDebugClientState read FState;
+    property Stop: TTyDebugStop read FStop;
+    property StopEpoch: Int64 read FStopEpoch;
+    property Variables: TTyDebugVariables read FVariables;
+    property VariablesFrame: Integer read FVariablesFrame;
+  end;
+
+implementation
+
+resourcestring
+  DebugClientAdapterDiedFormat =
+    'the debug adapter stopped unexpectedly (exit code %d).';
+  DebugClientStartFailed = 'the debug adapter could not start: ';
+
+const
+  DebugClientSessionPrefix = 'debug-';
+
+var
+  DebugClientSessions: Integer = 0;
+
+constructor TTyDebugClient.Create(const AProcesses: ITyProcessFactory;
+  const AAdapterPath: string);
+begin
+  inherited Create;
+  FProcesses := AProcesses;
+  FAdapterPath := AAdapterPath;
+  FState := dcsIdle;
+end;
+
+destructor TTyDebugClient.Destroy;
+begin
+  if Assigned(FRunner) and FRunner.IsRunning then
+    FRunner.RequestStop;
+  if Assigned(FRunner) then
+  begin
+    FRunner.SetOnChunk(nil);
+    FRunner.SetOnExit(nil);
+  end;
+  FRunner := nil;
+  inherited Destroy;
+end;
+
+function TTyDebugClient.GetActive: Boolean;
+begin
+  Result := FState in [dcsStarting, dcsRunning, dcsStopped];
+end;
+
+procedure TTyDebugClient.HandleChunk(Sender: TObject; const AText: UTF8String;
+  AIsStdErr: Boolean);
+begin
+  if AIsStdErr then
+    Exit;
+  FBuffer := FBuffer + string(AText);
+end;
+
+procedure TTyDebugClient.HandleExit(Sender: TObject; AExitCode: Integer);
+begin
+  FRunnerExited := True;
+  FRunnerExitCode := AExitCode;
+end;
+
+procedure TTyDebugClient.Changed;
+begin
+  Inc(FChanges);
+end;
+
+function TTyDebugClient.Send(AVerb: TTyDebugVerb; const APayload: string;
+  AFrame: Integer): Int64;
+var
+  Request: TTyDebugRequest;
+  Slot: Integer;
+begin
+  Result := 0;
+  if not Assigned(FRunner) or not FRunner.IsRunning then
+    Exit;
+  Inc(FNextCorrelation);
+  Result := FNextCorrelation;
+  Request := Default(TTyDebugRequest);
+  Request.Verb := AVerb;
+  Request.Correlation := Result;
+  Request.SessionId := FSessionId;
+  Request.StopEpoch := FStopEpoch;
+  Request.FrameId := AFrame;
+  Request.Payload := APayload;
+  FRunner.WriteLine(TTyDebugProtocol.EncodeRequest(Request));
+  Slot := Length(FPending);
+  SetLength(FPending, Slot + 1);
+  FPending[Slot].Correlation := Result;
+  FPending[Slot].Verb := AVerb;
+  FPending[Slot].Expression := '';
+  FPending[Slot].Frame := AFrame;
+  if AVerb = dbgEvaluate then
+    FPending[Slot].Expression := APayload;
+end;
+
+function TTyDebugClient.TakePending(ACorrelation: Int64;
+  out APending: TTyDebugPendingRequest): Boolean;
+var
+  Index, Shift: Integer;
+begin
+  Result := False;
+  for Index := 0 to High(FPending) do
+    if FPending[Index].Correlation = ACorrelation then
+    begin
+      APending := FPending[Index];
+      for Shift := Index to High(FPending) - 1 do
+        FPending[Shift] := FPending[Shift + 1];
+      SetLength(FPending, Length(FPending) - 1);
+      Exit(True);
+    end;
+end;
+
+function TTyDebugClient.BreakpointIndex(const AFileName: string): Integer;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FBreakpoints) do
+    if SameFileName(FBreakpoints[Index].FileName, AFileName) then
+      Exit(Index);
+  Result := -1;
+end;
+
+function TTyDebugClient.BreakpointPayload(AIndex: Integer): string;
+var
+  Breakpoints: TTyDebugBreakpointSet;
+  Line: Integer;
+begin
+  Breakpoints := Default(TTyDebugBreakpointSet);
+  Breakpoints.FileName := FBreakpoints[AIndex].FileName;
+  SetLength(Breakpoints.Lines, Length(FBreakpoints[AIndex].Lines));
+  for Line := 0 to High(FBreakpoints[AIndex].Lines) do
+    Breakpoints.Lines[Line] := FBreakpoints[AIndex].Lines[Line];
+  Result := EncodeDebugBreakpointSet(Breakpoints);
+end;
+
+function TTyDebugClient.Launch(const ALaunch: TTyDebugLaunch): Boolean;
+var
+  Index: Integer;
+  Spec: TProcessSpec;
+begin
+  Result := False;
+  if Active then
+    Exit;
+  FReason := '';
+  FBuffer := '';
+  FPending := nil;
+  FFrames := nil;
+  FVariables := nil;
+  FStop := Default(TTyDebugStop);
+  FStopEpoch := 0;
+  FExitCode := 0;
+  FTerminating := False;
+  FRunnerExited := False;
+  FEvaluation := Default(TTyDebugValue);
+  FEvaluationError := '';
+  FEvaluationExpression := '';
+  Inc(DebugClientSessions);
+  FSessionId := DebugClientSessionPrefix + IntToStr(DebugClientSessions);
+  Spec := Default(TProcessSpec);
+  Spec.Executable := FAdapterPath;
+  SetLength(Spec.Arguments, 1);
+  Spec.Arguments[0] := '--session=' + FSessionId;
+  Spec.KeepInputOpen := True;
+  FRunner := FProcesses.CreateRunner;
+  FRunner.SetOnChunk(@HandleChunk);
+  FRunner.SetOnExit(@HandleExit);
+  try
+    FRunner.Start(Spec);
+  except
+    on E: Exception do
+    begin
+      FRunner := nil;
+      FState := dcsFailed;
+      FReason := DebugClientStartFailed + E.Message;
+      Changed;
+      Exit;
+    end;
+  end;
+  FState := dcsStarting;
+  for Index := 0 to High(FBreakpoints) do
+    Send(dbgBreakpoints, BreakpointPayload(Index), 0);
+  Send(dbgLaunch, EncodeDebugLaunch(ALaunch), 0);
+  Changed;
+  Result := True;
+end;
+
+procedure TTyDebugClient.SetBreakpoints(const AFileName: string;
+  const ALines: array of Integer);
+var
+  At, Index: Integer;
+begin
+  At := BreakpointIndex(AFileName);
+  if At < 0 then
+  begin
+    At := Length(FBreakpoints);
+    SetLength(FBreakpoints, At + 1);
+    FBreakpoints[At].FileName := AFileName;
+  end;
+  SetLength(FBreakpoints[At].Lines, Length(ALines));
+  for Index := 0 to High(ALines) do
+  begin
+    FBreakpoints[At].Lines[Index].Line := ALines[Index];
+    FBreakpoints[At].Lines[Index].State := dbsPending;
+  end;
+  if Active then
+    Send(dbgBreakpoints, BreakpointPayload(At), 0);
+  Changed;
+end;
+
+procedure TTyDebugClient.Continue_;
+begin
+  if FState = dcsStopped then
+    Send(dbgContinue, '', 0);
+end;
+
+procedure TTyDebugClient.StepOver;
+begin
+  if FState = dcsStopped then
+    Send(dbgStepOver, '', 0);
+end;
+
+procedure TTyDebugClient.StepInto;
+begin
+  if FState = dcsStopped then
+    Send(dbgStepInto, '', 0);
+end;
+
+procedure TTyDebugClient.StepOut;
+begin
+  if FState = dcsStopped then
+    Send(dbgStepOut, '', 0);
+end;
+
+procedure TTyDebugClient.Pause;
+begin
+  if FState = dcsRunning then
+    Send(dbgPause, '', 0);
+end;
+
+procedure TTyDebugClient.Terminate;
+begin
+  if not Active then
+    Exit;
+  FTerminating := True;
+  Send(dbgTerminate, '', 0);
+end;
+
+procedure TTyDebugClient.RequestStack;
+begin
+  if FState = dcsStopped then
+    Send(dbgStack, '', 0);
+end;
+
+procedure TTyDebugClient.RequestVariables(AFrame: Integer);
+begin
+  if FState = dcsStopped then
+    Send(dbgVariables, '', AFrame);
+end;
+
+procedure TTyDebugClient.Evaluate(const AExpression: string; AFrame: Integer);
+begin
+  if FState = dcsStopped then
+    Send(dbgEvaluate, AExpression, AFrame);
+end;
+
+procedure TTyDebugClient.ApplyBreakpointStates(const APayload: string);
+var
+  At, Index, Known: Integer;
+  Reason_: string;
+  States: TTyDebugBreakpointSet;
+begin
+  if not DecodeDebugBreakpointSet(APayload, States, Reason_) then
+    Exit;
+  At := BreakpointIndex(States.FileName);
+  if At < 0 then
+    Exit;
+  for Index := 0 to High(States.Lines) do
+    for Known := 0 to High(FBreakpoints[At].Lines) do
+      if FBreakpoints[At].Lines[Known].Line = States.Lines[Index].Line then
+        FBreakpoints[At].Lines[Known].State := States.Lines[Index].State;
+end;
+
+procedure TTyDebugClient.HandleEvent(const AResponse: TTyDebugResponse);
+var
+  Reason_: string;
+  Stop_: TTyDebugStop;
+begin
+  case AResponse.Event of
+    dbeStopped:
+      if DecodeDebugStop(AResponse.Payload, Stop_, Reason_) then
+      begin
+        FStop := Stop_;
+        FStopEpoch := AResponse.StopEpoch;
+        FFrames := nil;
+        FVariables := nil;
+        FState := dcsStopped;
+      end;
+    dbeExited:
+      begin
+        if not DecodeDebugExitCode(AResponse.Payload, FExitCode, Reason_) then
+          FExitCode := 0;
+        FState := dcsExited;
+      end;
+    dbeBreakpoints:
+      ApplyBreakpointStates(AResponse.Payload);
+  end;
+end;
+
+procedure TTyDebugClient.HandleAnswer(const AResponse: TTyDebugResponse);
+var
+  Pending: TTyDebugPendingRequest;
+  Reason_: string;
+begin
+  if not TakePending(AResponse.Correlation, Pending) then
+    Exit;
+  if AResponse.Outcome <> dbgOk then
+  begin
+    if Pending.Verb = dbgEvaluate then
+    begin
+      FEvaluationExpression := Pending.Expression;
+      FEvaluationError := AResponse.Reason;
+      FEvaluation := Default(TTyDebugValue);
+    end
+    else
+    begin
+      FReason := AResponse.Reason;
+      if Pending.Verb = dbgLaunch then
+        FState := dcsFailed;
+    end;
+    Exit;
+  end;
+  case Pending.Verb of
+    dbgLaunch:
+      if FState = dcsStarting then
+        FState := dcsRunning;
+    dbgContinue, dbgStepOver, dbgStepInto, dbgStepOut:
+      if FState = dcsStopped then
+        FState := dcsRunning;
+    dbgStack:
+      if AResponse.StopEpoch = FStopEpoch then
+        DecodeDebugFrames(AResponse.Payload, FFrames, Reason_);
+    dbgVariables:
+      if AResponse.StopEpoch = FStopEpoch then
+        if DecodeDebugVariables(AResponse.Payload, FVariables, Reason_) then
+          FVariablesFrame := Pending.Frame;
+    dbgEvaluate:
+      if AResponse.StopEpoch = FStopEpoch then
+      begin
+        FEvaluationExpression := Pending.Expression;
+        FEvaluationError := '';
+        DecodeDebugValue(AResponse.Payload, FEvaluation, Reason_);
+      end;
+    dbgBreakpoints:
+      ApplyBreakpointStates(AResponse.Payload);
+  end;
+end;
+
+procedure TTyDebugClient.Poll;
+var
+  Cut: Integer;
+  Line, Reason_: string;
+  Response: TTyDebugResponse;
+begin
+  if not Assigned(FRunner) then
+    Exit;
+  FRunner.Poll;
+  Cut := Pos(#10, FBuffer);
+  while Cut > 0 do
+  begin
+    Line := StringReplace(Copy(FBuffer, 1, Cut - 1), #13, '', [rfReplaceAll]);
+    Delete(FBuffer, 1, Cut);
+    if TTyDebugProtocol.DecodeResponse(Line, Response, Reason_) then
+    begin
+      if Response.Event <> dbeNone then
+        HandleEvent(Response)
+      else
+        HandleAnswer(Response);
+      Changed;
+    end;
+    Cut := Pos(#10, FBuffer);
+  end;
+  if FRunnerExited then
+  begin
+    FRunnerExited := False;
+    FRunner := nil;
+    if Active then
+    begin
+      if FTerminating then
+        FState := dcsExited
+      else
+      begin
+        FState := dcsFailed;
+        FReason := Format(DebugClientAdapterDiedFormat, [FRunnerExitCode]);
+      end;
+    end;
+    FPending := nil;
+    Changed;
+  end;
+end;
+
+function TTyDebugClient.BreakpointState(const AFileName: string;
+  ALine: Integer): TTyDebugBreakpointState;
+var
+  At, Index: Integer;
+begin
+  Result := dbsUnknown;
+  At := BreakpointIndex(AFileName);
+  if At < 0 then
+    Exit;
+  for Index := 0 to High(FBreakpoints[At].Lines) do
+    if FBreakpoints[At].Lines[Index].Line = ALine then
+      Exit(FBreakpoints[At].Lines[Index].State);
+end;
+
+end.
