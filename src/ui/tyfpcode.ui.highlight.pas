@@ -28,6 +28,8 @@ type
       ALine, AItemCount: Integer); override;
     procedure OnEditorChange(Sender: TObject); override;
     function ColourOf(AKind: TTyTokenKind): TColor;
+    function TryTokenAt(AEditor: TATSynEdit; ALineIndex, ACaretX: Integer;
+      out AToken: TTyToken): Boolean;
     property Lexer: TTyLineLexer read FLexer;
   end;
 
@@ -152,6 +154,27 @@ begin
     AParts[Count].FontStyles := FStyles[Tokens[Index].Kind];
     Inc(Count);
   end;
+end;
+
+function TTyLexerHighlighter.TryTokenAt(AEditor: TATSynEdit;
+  ALineIndex, ACaretX: Integer; out AToken: TTyToken): Boolean;
+var
+  Index, StateOut: Integer;
+  Tokens: TTyTokens;
+begin
+  Result := False;
+  AToken := Default(TTyToken);
+  if not AEditor.Strings.IsIndexValid(ALineIndex) then
+    Exit;
+  Tokens := FLexer.Tokenize(AEditor.Strings.Lines[ALineIndex],
+    StartStateOf(AEditor, ALineIndex), StateOut);
+  for Index := 0 to High(Tokens) do
+    if (ACaretX + 1 >= Tokens[Index].Start) and
+      (ACaretX + 1 < Tokens[Index].Start + Tokens[Index].Length) then
+    begin
+      AToken := Tokens[Index];
+      Exit(True);
+    end;
 end;
 
 procedure TTyLexerHighlighter.OnEditorChangeEx(Sender: TObject;

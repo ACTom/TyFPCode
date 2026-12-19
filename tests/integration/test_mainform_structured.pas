@@ -29,6 +29,9 @@ type
     FSettingsSnapshot: RawByteString;
     function Child(const AName: string): TComponent;
     function Editor: TATSynEdit;
+    function OpenLinkedUnit: string;
+    procedure HoverWithCtrl(ALine, AColumn: Integer);
+    function UnderlinedText: string;
     function OpenWithOutline: string;
     function TreeItem(ATree: TTyTreeView; const AText: string): TTyTreeNodeItem;
     function MakeWorkspace: string;
@@ -103,6 +106,10 @@ type
     procedure CtrlShiftGShowsSourceControl;
     procedure ProblemsIsATreeWithFilters;
     procedure RowActivationStillNavigates;
+    procedure CtrlOverAnIdentifierUnderlinesIt;
+    procedure ReleasingCtrlTakesTheUnderlineAway;
+    procedure CtrlClickMovesTheCaretInsteadOfAddingOne;
+    procedure CtrlClickGoesToTheDefinition;
     procedure AnIdlePollLeavesTheProblemsUngrouped;
     procedure DoubleClickingAProblemNavigates;
     procedure TheChevronCollapsesTheModelGroup;
@@ -122,7 +129,8 @@ type
 implementation
 
 uses
-  Types, Forms, Windows, Graphics, tyControls.Menu, tyfpcode.app.quickpick;
+  Types, Forms, Windows, Graphics, tyControls.Menu, tyfpcode.app.quickpick,
+  ATStringProc, ATSynEdit_LineParts;
 
 const
   StructuredTreeRemovalDeadlineMs = QWord(30000);
@@ -243,6 +251,44 @@ end;
 function TMainFormStructuredTests.Editor: TATSynEdit;
 begin
   Result := Child('CodeEditor') as TATSynEdit;
+end;
+
+function TMainFormStructuredTests.OpenLinkedUnit: string;
+begin
+  Result := FRoot + 'linked.pas';
+  WriteTestFile(Result, 'unit linked;'#13#10'interface'#13#10 +
+    'procedure Target;'#13#10'implementation'#13#10 +
+    'procedure Target;'#13#10'begin'#13#10'end;'#13#10 +
+    'procedure Caller;'#13#10'begin'#13#10'  Target;'#13#10'end;'#13#10 +
+    'end.'#13#10);
+  AssertTrue('the unit opens', FForm.OpenDocument(Result));
+  FForm.Show;
+  FForm.Poll;
+end;
+
+procedure TMainFormStructuredTests.HoverWithCtrl(ALine, AColumn: Integer);
+var
+  Spot: TATPoint;
+begin
+  Spot := Editor.CaretPosToClientPos(Types.Point(AColumn, ALine));
+  AssertTrue('the editor moves the mouse to the window',
+    Assigned(Editor.OnMouseMove));
+  Editor.OnMouseMove(Editor, [ssCtrl], Spot.X + 2, Spot.Y + 2);
+end;
+
+function TMainFormStructuredTests.UnderlinedText: string;
+var
+  Index: Integer;
+  Line: string;
+begin
+  Result := '';
+  for Index := 0 to Editor.Attribs.Count - 1 do
+    if Editor.Attribs[Index].LinePart.BorderDown = TATLineStyle.Solid then
+    begin
+      Line := Editor.Strings.Lines[Editor.Attribs[Index].PosY];
+      Result := Result + Copy(Line, Editor.Attribs[Index].PosX + 1,
+        Editor.Attribs[Index].SelX);
+    end;
 end;
 
 function SharedProjectFolder(const AName: string): string;
@@ -1448,6 +1494,67 @@ begin
   AssertTrue('a new problem is grouped',
     FForm.ProblemsGroupingsForTest > Groupings);
   AssertEquals('and shown under its file', 5, Problems.View.RowCount);
+end;
+
+procedure TMainFormStructuredTests.CtrlOverAnIdentifierUnderlinesIt;
+begin
+  OpenLinkedUnit;
+  HoverWithCtrl(9, 4);
+  AssertEquals('Ctrl over an identifier underlines it', 'Target',
+    UnderlinedText);
+  AssertEquals('and shows a hand', crHandPoint, Editor.Cursor);
+  HoverWithCtrl(8, 1);
+  AssertEquals('a keyword is no link', '', UnderlinedText);
+end;
+
+procedure TMainFormStructuredTests.ReleasingCtrlTakesTheUnderlineAway;
+var
+  Key: Word;
+begin
+  OpenLinkedUnit;
+  HoverWithCtrl(9, 4);
+  AssertEquals('the link is shown', 'Target', UnderlinedText);
+  Key := VK_CONTROL;
+  AssertTrue('the editor tells the window a key went up',
+    Assigned(Editor.OnKeyUp));
+  Editor.OnKeyUp(Editor, Key, []);
+  AssertEquals('releasing Ctrl takes it away', '', UnderlinedText);
+  AssertTrue('and the hand', Editor.Cursor <> crHandPoint);
+end;
+
+procedure TMainFormStructuredTests.CtrlClickMovesTheCaretInsteadOfAddingOne;
+var
+  Index: Integer;
+begin
+  OpenLinkedUnit;
+  for Index := 0 to High(Editor.MouseActions) do
+    if Editor.MouseActions[Index].MouseState = [ssLeft, ssCtrl] then
+      AssertTrue('Ctrl+click is a click, as in Lazarus',
+        Editor.MouseActions[Index].MouseActionId =
+        TATEditorMouseAction.ClickSimple);
+end;
+
+procedure TMainFormStructuredTests.CtrlClickGoesToTheDefinition;
+var
+  Deadline: QWord;
+  Handled: Boolean;
+begin
+  OpenLinkedUnit;
+  HoverWithCtrl(9, 4);
+  Handled := False;
+  AssertTrue('the editor reports clicks to the window',
+    Assigned(Editor.OnClickBefore));
+  Editor.OnClickBefore(Editor, 4, 9, Handled);
+  AssertFalse('the click still moves the caret', Handled);
+  Deadline := GetTickCount64 + 30000;
+  while (Editor.Carets[0].PosY = 0) and (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Sleep(20);
+  end;
+  AssertTrue('Ctrl+click lands on the declaration: ' +
+    Editor.Strings.Lines[Editor.Carets[0].PosY],
+    Pos('procedure Target', Editor.Strings.Lines[Editor.Carets[0].PosY]) > 0);
 end;
 
 procedure TMainFormStructuredTests.RowActivationStillNavigates;
