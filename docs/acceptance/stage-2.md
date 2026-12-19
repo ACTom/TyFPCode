@@ -168,6 +168,9 @@ that recompiles every package takes 124 s and a Release one 141 s (lazbuild alon
 Problems row from a package opens `src/core/tyfpcode.core.document.pas`. The references measurement
 decides S9: no index is needed, and `G0-E` conjuncts 4 and 5 are retired by a ruling.
 
+These timings were taken while a helper process the implementer had left running held one processor
+core busy, found and stopped during Task 5; the comparisons stand, and absolute times may be lower.
+
 Two TyControls costs went to `docs/tycontrols-requests.md` with their measurements before the
 workarounds: R29 (`TTyMemo`, 13 ms per five-line append at 500 lines, 46 ms at 2000) and R30
 (`TTyTreeView`'s items, 598 ms to rebuild 2000 nodes).
@@ -247,3 +250,60 @@ below, as is `AFileThatOnlyStartsLikeACopyIsLeftAlone`, added when the first rou
 
 Not tested in the suite: the real TyFPCode relaunching itself, which would open a second window; the
 window check covers it.
+
+## Task 5 — a real debugger
+
+**Version:** `0.9.408.0`. **Branch:** `feature/0.9-real-debugger`, cut from
+`feature/0.9-rebuild-while-running` at `e1524d8`.
+
+The spike came before the task: a probe adapter, built against copies of the installed FpDebug units,
+exercised launch, breakpoints, stepping, stack, locals, evaluation, pause, kill and Pascal exceptions on
+this machine and produced the guide the engine follows. Its main warnings all held: the debug loop must
+stay on the thread that started the program, the debuggee inherits the adapter's pipes unless redirected,
+breakpoints set before the process exists stay pending, and a Pascal `raise` is invisible unless
+`FPC_RAISEEXCEPTION` carries a breakpoint.
+
+- The protocol gained, append-only, the verbs `pause`, `step-over`, `step-into`, `step-out` and
+  `breakpoints`, an `event` field for `stopped` and `exited`, and typed payloads in
+  `tyfpcode.debug.payload` (launch, stop, frames, variables, breakpoint states, value, exit code). Nothing
+  in `src/` names the backend.
+- `tyfpcode.debugadapter.fpengine` runs FpDebug in one debug thread; the program reads requests on the main
+  thread, which may only pause or stop a running program. Breakpoints are kept per file and applied when
+  the process appears, at once when stopped, and through a brief pause while running. Stops report the
+  reason, thread, file, line, routine and, for an exception, its class and message.
+- `--backend=stub` keeps the old stub for tests. `--selftest` names the linked controller.
+
+Measured on TyFPCode's own Debug build, a 115 MB executable, from a script driving the adapter: the first
+breakpoint in `tyfpcode.lpr` stops 1.7 s after launch; continuing to `TMainForm.FormCreate` takes 0.1 s;
+its stack, eight frames through the LCL and TyControls with parameters, comes back at once; its locals in
+0.17 s; `Self.Name` evaluates to `'MainForm'` and `Self.Width` to `1100` in 0.01 s; step over and
+terminate work, and nothing is left running. No window appeared, because the run ended before
+`Application.Run`.
+
+Defects found in the new code on the way, each fixed before it was committed or in its own commit:
+- Locals were 951 KB with bytes that are not UTF-8, which broke a strict reader: values are cut at 4096
+  characters and made valid UTF-8.
+- When the client vanished, the next write failed, the debug thread died and the destructor ran the debug
+  loop on the wrong thread, spinning for minutes: three independent layers now prevent it.
+- A path that is not ASCII reached FpDebug mangled and crashed its loader with an access violation, and so
+  did a missing program: the adapter is UTF-8 throughout and refuses a missing program by name.
+
+Tests: twenty-five new — fifteen in `TDebugWorkerTests` (a new suite against the real adapter and a
+fixture program the suite compiles with `-gw3`), eight in `TDebugPayloadTests` (new), two in
+`TDebugProtocolTests`; the floor moves from 3500 to 3525. All failed first against the stub or the code
+before each fix. `TheStubBackendStaysAvailable` passed before the change, as a guard. The worker suite ran
+clean six times in a row in about six seconds each, leaving no process behind.
+
+| Mutation (adapter rebuilt each time) | Caught by |
+| --- | --- |
+| Long values are not cut | `AValueTooLongToShowIsCut` |
+| A breakpoint edit while running applies nothing | `ABreakpointSetWhileRunningIsHit` |
+| No breakpoint on `FPC_RAISEEXCEPTION` | `ARaisedExceptionStopsWithItsClassAndMessage` |
+| The program's output is not redirected | `StepsAndContinueRunTheProgramToItsEnd` |
+| The adapter's code pages stay the system's | `AProgramInAFolderWithAChineseNameRuns` |
+| No check that the program exists | `ALaunchOfAMissingProgramIsRefusedByName` |
+| `Utf8Safe` changes nothing | `TextThatIsNotUtf8IsMadeSafe` |
+| The writer raises, the thread frees nothing, the destructor runs the loop | `AClientThatGoesAwayLeavesNothingRunning` |
+
+The last row needed all three at once; each alone left the test green, which is the redundancy a ruling
+records. Not tested here: the window, which is Task 6.

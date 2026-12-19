@@ -14,6 +14,8 @@ type
     procedure StaleEpochRefusesByName;
     procedure UnknownVerbRefusesNamingTheVerb;
     procedure LargePayloadRequiresFileReference;
+    procedure TheSteppingAndBreakpointVerbsRoundTripByName;
+    procedure AnEventResponseRoundTrips;
   end;
 
 implementation
@@ -85,6 +87,56 @@ begin
     TTyDebugProtocol.PayloadUsesFile(4096));
   AssertTrue('a large payload requires a file',
     TTyDebugProtocol.PayloadUsesFile(4097));
+end;
+
+procedure TDebugProtocolTests.TheSteppingAndBreakpointVerbsRoundTripByName;
+const
+  Names: array[0..4] of string = ('pause', 'step-over', 'step-into',
+    'step-out', 'breakpoints');
+  Verbs: array[0..4] of TTyDebugVerb = (dbgPause, dbgStepOver, dbgStepInto,
+    dbgStepOut, dbgBreakpoints);
+var
+  Decoded: TTyDebugRequest;
+  Index: Integer;
+  Line, Reason: string;
+  Request: TTyDebugRequest;
+begin
+  for Index := 0 to High(Verbs) do
+  begin
+    Request := Default(TTyDebugRequest);
+    Request.Verb := Verbs[Index];
+    Line := TTyDebugProtocol.EncodeRequest(Request);
+    AssertTrue(Names[Index] + ' is named on the wire: ' + Line,
+      Pos('"kind" : "' + Names[Index] + '"', Line) > 0);
+    AssertTrue(Names[Index] + ' decodes',
+      TTyDebugProtocol.DecodeRequest(Line, Decoded, Reason));
+    AssertTrue(Names[Index] + ' survives', Decoded.Verb = Verbs[Index]);
+  end;
+end;
+
+procedure TDebugProtocolTests.AnEventResponseRoundTrips;
+var
+  Decoded, Response: TTyDebugResponse;
+  Line, Reason: string;
+begin
+  Response := Default(TTyDebugResponse);
+  Response.Outcome := dbgOk;
+  Response.Event := dbeStopped;
+  Response.StopEpoch := 4;
+  Line := TTyDebugProtocol.EncodeResponse(Response);
+  AssertTrue('the event is named on the wire: ' + Line,
+    Pos('"event" : "stopped"', Line) > 0);
+  AssertTrue('it decodes', TTyDebugProtocol.DecodeResponse(Line, Decoded,
+    Reason));
+  AssertTrue('a stop survives', Decoded.Event = dbeStopped);
+  Response.Event := dbeExited;
+  AssertTrue('an exit decodes', TTyDebugProtocol.DecodeResponse(
+    TTyDebugProtocol.EncodeResponse(Response), Decoded, Reason));
+  AssertTrue('an exit survives', Decoded.Event = dbeExited);
+  Response.Event := dbeNone;
+  AssertTrue('an answer decodes', TTyDebugProtocol.DecodeResponse(
+    TTyDebugProtocol.EncodeResponse(Response), Decoded, Reason));
+  AssertTrue('an answer is no event', Decoded.Event = dbeNone);
 end;
 
 initialization
