@@ -169,6 +169,9 @@ type
     FProblemsBuiltRows: Integer;
     FProblemsSignature: string;
     FProblemsRenderedAt: QWord;
+    FRelaunchOffered: Boolean;
+    FRelaunchRequested: Boolean;
+    FRelaunching: Boolean;
     FOutputSplitter: TTySplitter;
     FProjectsFrame: TTyProjectsFrame;
     FProjectSplitter: TTySplitter;
@@ -734,6 +737,9 @@ type
     function OperationContextText: string;
     procedure ShowToast(const ATitle, AContext: string;
       AType: TTyNotificationType);
+    procedure ShowRelaunchToast;
+    procedure HandleRelaunchToastClick(Sender: TObject);
+    procedure RelaunchNow;
     function GetToastCard(AIndex: Integer): tyControls.Notification.TTyNotification;
     procedure RevealFailedBuildShelf;
     procedure RegisterKeybindingDefaults;
@@ -755,6 +761,7 @@ type
     procedure TogglePanel;
     procedure ToggleRightBar;
     procedure FilterCommandCenter(const AQuery: string);
+    function RelaunchOpenPath: string;
     procedure OpenOperations;
     function CompletionRowsForTest: TStringArray;
     function CompletionSelectedForTest: Integer;
@@ -1015,6 +1022,9 @@ var
 
 resourcestring
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
+  CommandTitleRelaunch = 'Relaunch TyFPCode';
+  CommandRelaunchUnavailable =
+    'Available once a build has replaced this TyFPCode''s own executable.';
   ReloadFromDiskUnavailable =
     'Available while the active file has newer text on disk.';
   KeepMineUnavailable = 'Available while the active file has changed on disk.';
@@ -1034,7 +1044,7 @@ uses
   tyfpcode.create.plan,
   tyfpcode.run.deploy, tyfpcode.term.task, tyfpcode.term.history,
   tyfpcode.term.variables, tyfpcode.term.links,
-  tyfpcode.core.textsurface, tyfpcode.ui.editorview;
+  tyfpcode.core.textsurface, tyfpcode.ui.editorview, tyfpcode.core.setaside;
 
 {$R *.lfm}
 
@@ -1123,6 +1133,8 @@ resourcestring
   FileExportLazarusCaption = 'Export as Lazarus Template...';
   CommandTitleNewItem = 'New Item';
   CommandTitleDeploy = 'Deploy';
+  ToastRelaunchTitle = 'TyFPCode was rebuilt';
+  ToastRelaunchMessage = 'Click here to relaunch it with the new build.';
   CommandTitleReloadFromDisk = 'Reload from Disk';
   CommandTitleDiscardAndReloadFromDisk = 'Discard and Reload from Disk';
   CommandTitleKeepMine = 'Keep Mine';
@@ -1142,6 +1154,19 @@ resourcestring
   ApplyRenameCaption = 'Apply';
   DiscardRenameCaption = 'Discard';
   CommandCenterCaptionEmpty = 'Search';
+
+function CommandLineSwitches: TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  for Index := 1 to ParamCount do
+    if Copy(ParamStr(Index), 1, 1) = '-' then
+    begin
+      SetLength(Result, Length(Result) + 1);
+      Result[High(Result)] := ParamStr(Index);
+    end;
+end;
 
 function StripStatusSeparator(const AText: string): string;
 begin
@@ -2273,6 +2298,8 @@ begin
   FController := TAppController.Create(EditorView, FOutputChannels,
     FDialogs, FToolchains,
     TProcessSessionFactory.Create, ShortProductVersion, '', WorkerPath);
+  FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
+  RemoveSetAsideCopies(ParamStr(0));
 
   FProjectView := FProjectsFrame.View;
   FSearchView := FSearchFrame.View;
@@ -2762,6 +2789,11 @@ var
   Coordinator: TTyOpsShutdown;
   SnapshotsFirst, OwnershipReleased: Boolean;
 begin
+  if FRelaunching then
+  begin
+    CanClose := True;
+    Exit;
+  end;
   Coordinator := TTyOpsShutdown.Create;
   try
     Coordinator.TryClose(FController.Documents.ModifiedCount > 0, False,
@@ -2951,6 +2983,8 @@ begin
     CommandTitleNewItem, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.deploy',
     CommandTitleDeploy, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.relaunch',
+    CommandTitleRelaunch, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.reloadfromdisk',
     CommandTitleReloadFromDisk, 'File');
   FCenterRegistry.RegisterCommand('workbench.keepmine',
@@ -2985,6 +3019,11 @@ begin
   else
     FCenterRegistry.SetEnabled('workbench.build', False,
       AppMessageBuildNeedsDocument);
+  if FController.RelaunchAvailable then
+    FCenterRegistry.SetEnabled('workbench.relaunch', True, '')
+  else
+    FCenterRegistry.SetEnabled('workbench.relaunch', False,
+      CommandRelaunchUnavailable);
   if FController.CanRun then
     FCenterRegistry.SetEnabled('workbench.run', True, '')
   else
@@ -4422,6 +4461,59 @@ begin
     Card.Show;
 end;
 
+procedure TMainForm.ShowRelaunchToast;
+var
+  Card: tyControls.Notification.TTyNotification;
+begin
+  FRelaunchOffered := True;
+  Card := tyControls.Notification.TTyNotification.Create(Self);
+  Card.Title := ToastRelaunchTitle;
+  Card.Message := ToastRelaunchMessage;
+  Card.NotificationType := atInfo;
+  Card.Duration := 0;
+  Card.Position := npBottomRight;
+  Card.HostForm := Self;
+  Card.OnGetHostArea := @HandleToastHostArea;
+  Card.OnClose := @HandleToastClosed;
+  Card.OnClick := @HandleRelaunchToastClick;
+  FToastCards.Add(Card);
+  if not Visible then
+    Exit;
+  if PopoverShowing then
+    FHeldToasts.Add(Card)
+  else
+    Card.Show;
+end;
+
+procedure TMainForm.HandleRelaunchToastClick(Sender: TObject);
+begin
+  FRelaunchRequested := True;
+end;
+
+function TMainForm.RelaunchOpenPath: string;
+begin
+  Result := '';
+  if Assigned(FController.Document) and (FController.Document.Path <> '') then
+    Result := FController.Document.Path
+  else if FController.Graph.GroupCount > 0 then
+    Result := FController.Graph.Groups[0].Path
+  else if FController.ActiveProjectPath <> '' then
+    Result := FController.ActiveProjectPath;
+end;
+
+procedure TMainForm.RelaunchNow;
+begin
+  if not FController.RelaunchAvailable then
+    Exit;
+  if not FController.ConfirmClose then
+    Exit;
+  SaveSession;
+  if not FController.Relaunch(RelaunchOpenPath) then
+    Exit;
+  FRelaunching := True;
+  Close;
+end;
+
 procedure TMainForm.RevealFailedBuildShelf;
 begin
   if not Assigned(FLayout) then
@@ -4469,6 +4561,8 @@ begin
     begin
       FOperations.FinishOperation(FOpenOperationId, opsSucceeded, Detail);
       ShowToast(ToastBuildSucceeded, Started.Context, atSuccess);
+      if FController.RelaunchAvailable and not FRelaunchOffered then
+        ShowRelaunchToast;
     end
     else
     begin
@@ -4565,6 +4659,8 @@ begin
     HandleSaveClick(Self)
   else if AId = 'workbench.build' then
     HandleBuildClick(Self)
+  else if AId = 'workbench.relaunch' then
+    FRelaunchRequested := True
   else if AId = 'workbench.run' then
     HandleRunClick(Self)
   else if AId = 'workbench.stop' then
@@ -12467,6 +12563,13 @@ procedure TMainForm.Poll;
 var
   PreviousState: TAppOperationState;
 begin
+  if FRelaunchRequested then
+  begin
+    FRelaunchRequested := False;
+    RelaunchNow;
+    if FRelaunching then
+      Exit;
+  end;
   RunPendingQuickPick;
   RunPendingStripClick;
   PreviousState := FController.OperationState;

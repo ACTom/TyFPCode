@@ -69,6 +69,8 @@ type
     procedure AProjectThatHasGoneIsNamedAndItsDocumentsStillOpen;
     procedure OpeningAProjectNamesItInTheSessionAtOnce;
     procedure AProjectOpenedOnPurposeWinsOverTheSessionsProject;
+    procedure RelaunchWaitsForABuildThatReplacedItself;
+    procedure RelaunchReopensWhatBringsTheWorkspaceBack;
   end;
 
 implementation
@@ -274,6 +276,40 @@ begin
     SessionNotification(Notification));
   AssertTrue('and names the missing file: ' + Notification.Detail,
     Pos(ExpandFileName(ProjectPath), Notification.Detail) > 0);
+end;
+
+procedure TMainFormSessionTests.RelaunchWaitsForABuildThatReplacedItself;
+var
+  Details, Titles: TStringArray;
+  Index, Found: Integer;
+begin
+  FForm.FilterCommandCenter(CommandTitleRelaunch);
+  Titles := FForm.QuickPickTitlesForTest;
+  Details := FForm.QuickPickDetailsForTest;
+  Found := -1;
+  for Index := 0 to High(Titles) do
+    if Titles[Index] = CommandTitleRelaunch then
+      Found := Index;
+  AssertTrue('the Command Center offers a relaunch', Found >= 0);
+  AssertTrue('and says it waits for a build that replaced this TyFPCode: ' +
+    Details[Found], Pos(CommandRelaunchUnavailable, Details[Found]) > 0);
+  AssertFalse('nothing has been rebuilt', FForm.Controller.RelaunchAvailable);
+end;
+
+procedure TMainFormSessionTests.RelaunchReopensWhatBringsTheWorkspaceBack;
+var
+  Folder, ProjectPath, UnitPath: string;
+begin
+  AssertEquals('with nothing open there is nothing to reopen', '',
+    FForm.RelaunchOpenPath);
+  Folder := ProjectFolder('relaunched');
+  ProjectPath := WriteProject(Folder, 'app');
+  AssertTrue('the project opens', FForm.OpenDocument(ProjectPath));
+  UnitPath := IncludeTrailingPathDelimiter(Folder) + 'helper.pas';
+  WriteTestFile(UnitPath, 'unit helper;'#10'interface'#10'implementation'#10'end.');
+  AssertTrue('a unit opens', FForm.OpenDocument(UnitPath));
+  AssertEquals('the active document brings the workspace back', UnitPath,
+    FForm.RelaunchOpenPath);
 end;
 
 procedure TMainFormSessionTests.OpeningAProjectNamesItInTheSessionAtOnce;
