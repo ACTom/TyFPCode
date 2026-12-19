@@ -423,3 +423,38 @@ in order.
    program stops with an arrow on the line, the Run and Debug view shows the variables and the call stack,
    an expression typed into Evaluate and Enter shows its value, F8 steps, F9 continues, Ctrl+F2 stops.
 6. Ctrl+S saves the active file. The Command Center's Keyboard Shortcuts lists the debug keys.
+
+## After acceptance
+
+Step 1 of the check above was wrong: F12 switches code and form, as the spec has it. After the merge the
+customer reported three problems from the check; each is fixed on `feature/0.9-window-check-fixes`, one
+commit each, at 0.9.411.0.
+
+- **No mouse path to a definition (F152).** With Ctrl held, the identifier under the mouse is underlined in
+  the link colour and the pointer is a hand; clicking it asks for its definition, and Ctrl+click no longer
+  adds a caret. Four tests pin it; the definition request taken out of the click fails
+  `CtrlClickGoesToTheDefinition`, Ctrl+click left as a new caret fails
+  `CtrlClickMovesTheCaretInsteadOfAddingOne`, and the underline taken away on Shift instead of Ctrl
+  fails `ReleasingCtrlTakesTheUnderlineAway`.
+- **The design view offered `Add ""` (F153).** The action names the class the designer host's refusal
+  names; without that reading `TheHostsRefusalNamesTheMissingClassInItsAction` fails. The main form stays
+  unresolved, since drawing real forms is Stage 3.
+- **A stalled window while building TyFPCode (F154).** Measured by replaying TyFPCode's own lazbuild output
+  through the window. Three changes: a row is found in one pass over the problems
+  (`OpeningTheLastProblemOfABigBuildTakesOnePass`, which fails on the old code after 266 s and on a row
+  taken from the wrong place); the window regroups the problems only when they or the filter change
+  (`AnIdlePollLeavesTheProblemsUngrouped` fails when the revision is left out of the signature); and the
+  tree renders through `TTyTreeView`'s virtual mode with its nodes kept by position
+  (`FourThousandProblemsRerenderInsideAPoll` takes 1188 ms with the old surface). The virtual surface has
+  five contract tests of its own. R30 now records why the tree is slow: every structural change redoes the
+  scroll bars.
+
+Tests: fourteen new, none removed. The figures from the replay are in F154.
+
+**Window check after acceptance**, in TyFPCode built from `feature/0.9-window-check-fixes`:
+1. Open `tyfpcode.lpg`, then `ide/tyfpcode.mainform.pas`. Hold Ctrl over `TAppController`: it is
+   underlined and the pointer is a hand; releasing Ctrl takes both away. Ctrl+click it:
+   `src/app/tyfpcode.app.controller.pas` opens at its declaration. F12 still switches code and form.
+2. The main form's design view names `TMainForm` in its action.
+3. Ctrl+F9 builds `ide/tyfpcode.lpi`. While the Problems view fills, the window can be dragged and typed
+   in. After the build, double-click several problems in a row: each opens at once.
