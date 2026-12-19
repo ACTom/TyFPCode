@@ -676,7 +676,7 @@ type
     function BuildAll: Boolean;
     procedure SetRunningExecutable(const APath: string;
       const AArguments: array of string);
-    function Relaunch: Boolean;
+    function Relaunch(const AOpenPath: string): Boolean;
     property RelaunchAvailable: Boolean read FRelaunchAvailable;
     function BuildAllRemaining: Integer;
     function BuildContextProject: TTyProject;
@@ -6909,7 +6909,7 @@ begin
     FRelaunchArguments[Index] := AArguments[Index];
 end;
 
-function TAppController.Relaunch: Boolean;
+function TAppController.Relaunch(const AOpenPath: string): Boolean;
 var
   Index: Integer;
   Launcher: ITyProcessRunner;
@@ -6923,6 +6923,11 @@ begin
   SetLength(Spec.Arguments, Length(FRelaunchArguments));
   for Index := 0 to High(FRelaunchArguments) do
     Spec.Arguments[Index] := FRelaunchArguments[Index];
+  if AOpenPath <> '' then
+  begin
+    SetLength(Spec.Arguments, Length(Spec.Arguments) + 1);
+    Spec.Arguments[High(Spec.Arguments)] := AOpenPath;
+  end;
   Spec.WorkingDirectory := GetCurrentDir;
   Launcher := FProcesses.CreateRunner;
   try

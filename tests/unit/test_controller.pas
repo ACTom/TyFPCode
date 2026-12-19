@@ -4869,14 +4869,17 @@ begin
   DrainController;
   AssertTrue('rebuilding the running executable offers a relaunch',
     FController.RelaunchAvailable);
-  AssertTrue('the relaunch starts', FController.Relaunch);
+  AssertTrue('the relaunch starts',
+    FController.Relaunch(SourcePath('hello.lpr')));
   Relauncher := LastRunnerBesideTheWorker;
   Spec := Relauncher.Spec;
   AssertEquals('it starts the executable that was rebuilt', Artifact,
     Spec.Executable);
-  AssertEquals('with the arguments the window was started with', 1,
-    Length(Spec.Arguments));
-  AssertEquals('the same argument', '--lang=zh_CN', Spec.Arguments[0]);
+  AssertEquals('with the switches the window was started with and a file',
+    2, Length(Spec.Arguments));
+  AssertEquals('the same switch', '--lang=zh_CN', Spec.Arguments[0]);
+  AssertEquals('and last the file that brings its workspace back',
+    SourcePath('hello.lpr'), Spec.Arguments[1]);
   AssertEquals('and lets it go so it outlives this window', 1,
     Relauncher.Detaches);
 end;
