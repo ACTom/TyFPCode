@@ -61,7 +61,7 @@ uses
   tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow, tyfpcode.ui.deployflow,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
   tyfpcode.ui.designerview, tyfpcode.ui.designinspector,
-  tyfpcode.ui.debugview, tyfpcode.ui.testview, tyfpcode.ui.diagview,
+  tyfpcode.ui.testview, tyfpcode.ui.diagview,
   tyfpcode.ui.extview, tyfpcode.ui.extsdkview, tyfpcode.ui.opsview, tyfpcode.ui.layout,
   tyfpcode.build.outputsurface, tyfpcode.build.outputchannels,
   tyfpcode.ui.outputview, tyfpcode.ui.problems, tyfpcode.ui.quickfix,
@@ -280,7 +280,6 @@ type
     FDesignRenameButton: TTyButton;
     FDesignMemo: TTyMemo;
     FDesignView: TTyDesignerView;
-    FDebugView: TTyDebugView;
     FTestView: TTyTestView;
     FDiagView: TTyDiagView;
     FExtView: TTyExtView;
@@ -988,12 +987,6 @@ type
     function DesignerSelectedPrimary: string;
     procedure StageDesignerSceneForTest(const ARootName, ARootClass,
       AScenePayload: string);
-    function DebugNoteStopped(const ASessionId, ALocation, AStack,
-      ALocals: string; AEpoch: Int64): Boolean;
-    function DebugTryAcceptResult(const ASessionId: string; AEpoch: Int64;
-      out AReason: string): Boolean;
-    function DebugEvaluate(const AExpression: string;
-      out AReason: string): Boolean;
     function TestNoteRun(const ASuite, AResult: string): Boolean;
     function TestApplyFilter(const AFilter: string): Boolean;
     function TestNoteSourceChanged(const ASuite, ATest: string): Boolean;
@@ -1528,8 +1521,6 @@ begin
   FSourceRefresh.Free;
   FSourceRefresh := nil;
   FreeDesigner;
-  FDebugView.Free;
-  FDebugView := nil;
   FTestView.Free;
   FTestView := nil;
   FDiagView.Free;
@@ -2134,7 +2125,6 @@ begin
 
   FDesignView := TTyDesignerView.Create(FDesignMemo);
   FDesignView.RenderEmpty;
-  FDebugView := TTyDebugView.Create(FOutputMemo);
   FTestView := TTyTestView.Create(FOutputMemo);
   FDiagView := TTyDiagView.Create(FOutputMemo);
   FExtView := TTyExtView.Create(FOutputMemo);
@@ -12352,38 +12342,6 @@ begin
   Result := DesignerSafeDiagnosticsText(FSafeActiveKey, FSafeMinimalKey,
     FSafeFailingClass, FSafeFailingPackage, FSafeLoadDetail,
     FSafeLogPath, FDesignerLfmVersion);
-end;
-
-function TMainForm.DebugNoteStopped(const ASessionId, ALocation, AStack,
-  ALocals: string; AEpoch: Int64): Boolean;
-begin
-  Result := False;
-  if not Assigned(FDebugView) then
-    Exit;
-  Result := FDebugView.RenderStopped(ASessionId, ALocation, AStack,
-    ALocals, AEpoch, '', '');
-  if Result and Assigned(FTestDebugLink) then
-    FTestDebugLink.NoteDebugStopped(ASessionId);
-end;
-
-function TMainForm.DebugTryAcceptResult(const ASessionId: string;
-  AEpoch: Int64; out AReason: string): Boolean;
-begin
-  Result := False;
-  AReason := '';
-  if not Assigned(FDebugView) then
-    Exit;
-  Result := FDebugView.TryAcceptResult(ASessionId, AEpoch, AReason);
-end;
-
-function TMainForm.DebugEvaluate(const AExpression: string;
-  out AReason: string): Boolean;
-begin
-  Result := False;
-  AReason := '';
-  if not Assigned(FDebugView) then
-    Exit;
-  Result := FDebugView.TryEvaluate(AExpression, AReason);
 end;
 
 function TMainForm.TestNoteRun(const ASuite, AResult: string): Boolean;
