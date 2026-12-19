@@ -63,6 +63,9 @@
     </RunParams>
     <RequiredPackages>
       <Item>
+        <PackageName Value="fpdebug"/>
+      </Item>
+      <Item>
         <PackageName Value="FCL"/>
       </Item>
     </RequiredPackages>
@@ -73,6 +76,10 @@
       </Unit>
       <Unit>
         <Filename Value="tyfpcode.debugadapter.engine.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.debugadapter.fpengine.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
     </Units>

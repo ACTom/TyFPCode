@@ -74,6 +74,7 @@ uses
   test_lang_protocol,
   test_lang_context,
   test_langworker,
+  test_debugworker,
   test_lang_client,
   test_outline_view,
   test_projectgroup,

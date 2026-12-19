@@ -1,0 +1,690 @@
+unit test_debugworker;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, Process, fpcunit, testregistry,
+  tyfpcode.core.process, tyfpcode.debug.protocol, tyfpcode.debug.payload,
+  test_support;
+
+type
+  TTyDebugHarness = class
+  private
+    FBadLines: TStringList;
+    FBuffer: string;
+    FEvents: array of TTyDebugResponse;
+    FExited: Boolean;
+    FFactory: ITyProcessFactory;
+    FNextCorrelation: Int64;
+    FRunner: ITyProcessRunner;
+    procedure HandleChunk(Sender: TObject; const AText: UTF8String;
+      AIsStdErr: Boolean);
+    procedure HandleExit(Sender: TObject; AExitCode: Integer);
+    function NextResponse(out AResponse: TTyDebugResponse;
+      ATimeoutMs: QWord): Boolean;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    function Start(const AArguments: array of string;
+      out AStartup: TTyDebugResponse): Boolean;
+    function Send(AVerb: TTyDebugVerb; const APayload: string;
+      AFrame: Int64 = 0): Int64;
+    function Answer(ACorrelation: Int64;
+      out AResponse: TTyDebugResponse): Boolean;
+    function Ask(AVerb: TTyDebugVerb; const APayload: string;
+      out AResponse: TTyDebugResponse; AFrame: Int64 = 0): Boolean;
+    function NextEvent(out AResponse: TTyDebugResponse): Boolean;
+    function WaitForExit(ATimeoutMs: QWord): Boolean;
+    procedure Stop;
+    property BadLines: TStringList read FBadLines;
+  end;
+
+  TDebugWorkerTests = class(TTestCase)
+  private
+    FHarness: TTyDebugHarness;
+    FRoot: string;
+    function OutputPath: string;
+    function LaunchPayload(const AArgument: string): string;
+    function BreakpointsPayload(const AFile: string;
+      const ALines: array of Integer): string;
+    procedure StartAdapter;
+    procedure LaunchTarget(const AArgument: string);
+    function NextStop(out AStop: TTyDebugStop): Boolean;
+    procedure AssertNoStrayLines;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TheAdapterSaysWhichBackendItLinks;
+    procedure TheStubBackendStaysAvailable;
+    procedure ABreakpointStopsTheProgramWhereItWasSet;
+    procedure AStoppedProgramShowsItsStackLocalsAndValues;
+    procedure StepsAndContinueRunTheProgramToItsEnd;
+    procedure BreakpointsSayWhereThereIsNoCode;
+    procedure ARunningProgramPausesAndTerminates;
+    procedure ABreakpointSetWhileRunningIsHit;
+    procedure RequestsThatNeedAStopWaitWhileTheProgramRuns;
+    procedure ARaisedExceptionStopsWithItsClassAndMessage;
+    procedure ACrashStopsAndTheProgramThenEnds;
+  end;
+
+function DebuggeeSourcePath: string;
+function DebuggeePath: string;
+function DebuggeeLineOf(const ASnippet: string): Integer;
+
+implementation
+
+const
+  AdapterBinaryName = 'tyfpcode-debugadapter.exe';
+  RealCompilerPath = 'C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe';
+  AdapterReplyTimeoutMs = QWord(30000);
+  AdapterPollMs = 5;
+
+var
+  CompiledDebuggee: string;
+  DebuggeeFolder: string;
+
+function DebuggeeSourcePath: string;
+begin
+  Result := ExpandFileName(TestsDirectory + 'fixtures' + PathDelim +
+    'debug' + PathDelim + 'target.lpr');
+end;
+
+function DebuggeePath: string;
+var
+  Output: string;
+begin
+  if CompiledDebuggee <> '' then
+    Exit(CompiledDebuggee);
+  DebuggeeFolder := CreateTestDirectory('tyfpcode-debuggee-');
+  ForceDirectories(IncludeTrailingPathDelimiter(DebuggeeFolder) + 'lib');
+  if not RunCommand(RealCompilerPath, ['-MObjFPC', '-Scghi', '-O-', '-gw3',
+    '-gl', '-FE' + DebuggeeFolder,
+    '-FU' + IncludeTrailingPathDelimiter(DebuggeeFolder) + 'lib',
+    DebuggeeSourcePath], Output, [poNoConsole]) then
+    raise Exception.Create('the debuggee did not compile: ' + Output);
+  CompiledDebuggee := IncludeTrailingPathDelimiter(DebuggeeFolder) +
+    'target.exe';
+  if not FileExists(CompiledDebuggee) then
+    raise Exception.Create('the debuggee was not written: ' + Output);
+  Result := CompiledDebuggee;
+end;
+
+procedure RemoveDebuggeeFolder;
+var
+  FailedPath: string;
+begin
+  RemoveTestTree(DebuggeeFolder, GetTickCount64 + 5000, FailedPath);
+end;
+
+function DebuggeeLineOf(const ASnippet: string): Integer;
+var
+  Index: Integer;
+  Lines: TStringList;
+begin
+  Lines := TStringList.Create;
+  try
+    Lines.LoadFromFile(DebuggeeSourcePath);
+    for Index := 0 to Lines.Count - 1 do
+      if Pos(ASnippet, Lines[Index]) > 0 then
+        Exit(Index + 1);
+  finally
+    Lines.Free;
+  end;
+  raise Exception.Create('the debuggee has no line holding ' + ASnippet);
+end;
+
+constructor TTyDebugHarness.Create;
+begin
+  inherited Create;
+  FFactory := TProcessSessionFactory.Create;
+  FBadLines := TStringList.Create;
+end;
+
+destructor TTyDebugHarness.Destroy;
+begin
+  Stop;
+  FRunner := nil;
+  FFactory := nil;
+  FBadLines.Free;
+  inherited Destroy;
+end;
+
+procedure TTyDebugHarness.HandleChunk(Sender: TObject;
+  const AText: UTF8String; AIsStdErr: Boolean);
+begin
+  if AIsStdErr then
+    FBadLines.Add('stderr: ' + string(AText))
+  else
+    FBuffer := FBuffer + string(AText);
+end;
+
+procedure TTyDebugHarness.HandleExit(Sender: TObject; AExitCode: Integer);
+begin
+  FExited := True;
+end;
+
+function TTyDebugHarness.Start(const AArguments: array of string;
+  out AStartup: TTyDebugResponse): Boolean;
+var
+  Index: Integer;
+  Spec: TProcessSpec;
+begin
+  Spec := Default(TProcessSpec);
+  Spec.Executable := ExtractFilePath(ParamStr(0)) + AdapterBinaryName;
+  SetLength(Spec.Arguments, Length(AArguments));
+  for Index := 0 to High(AArguments) do
+    Spec.Arguments[Index] := AArguments[Index];
+  Spec.KeepInputOpen := True;
+  FRunner := FFactory.CreateRunner;
+  FRunner.SetOnChunk(@HandleChunk);
+  FRunner.SetOnExit(@HandleExit);
+  FRunner.Start(Spec);
+  Result := NextResponse(AStartup, AdapterReplyTimeoutMs);
+end;
+
+function TTyDebugHarness.NextResponse(out AResponse: TTyDebugResponse;
+  ATimeoutMs: QWord): Boolean;
+var
+  Cut: Integer;
+  Deadline: QWord;
+  Line, Reason: string;
+begin
+  AResponse := Default(TTyDebugResponse);
+  Deadline := GetTickCount64 + ATimeoutMs;
+  repeat
+    Cut := Pos(#10, FBuffer);
+    while Cut > 0 do
+    begin
+      Line := StringReplace(Copy(FBuffer, 1, Cut - 1), #13, '',
+        [rfReplaceAll]);
+      Delete(FBuffer, 1, Cut);
+      if TTyDebugProtocol.DecodeResponse(Line, AResponse, Reason) then
+        Exit(True);
+      FBadLines.Add(Line);
+      Cut := Pos(#10, FBuffer);
+    end;
+    if Assigned(FRunner) then
+      FRunner.Poll;
+    Sleep(AdapterPollMs);
+  until GetTickCount64 >= Deadline;
+  Result := False;
+end;
+
+function TTyDebugHarness.Send(AVerb: TTyDebugVerb; const APayload: string;
+  AFrame: Int64): Int64;
+var
+  Request: TTyDebugRequest;
+begin
+  Inc(FNextCorrelation);
+  Result := FNextCorrelation;
+  Request := Default(TTyDebugRequest);
+  Request.Verb := AVerb;
+  Request.Correlation := Result;
+  Request.SessionId := 'test';
+  Request.FrameId := AFrame;
+  Request.Payload := APayload;
+  FRunner.WriteLine(TTyDebugProtocol.EncodeRequest(Request));
+end;
+
+function TTyDebugHarness.Answer(ACorrelation: Int64;
+  out AResponse: TTyDebugResponse): Boolean;
+begin
+  repeat
+    Result := NextResponse(AResponse, AdapterReplyTimeoutMs);
+    if not Result then
+      Exit;
+    if AResponse.Event <> dbeNone then
+    begin
+      SetLength(FEvents, Length(FEvents) + 1);
+      FEvents[High(FEvents)] := AResponse;
+      Continue;
+    end;
+    if AResponse.Correlation = ACorrelation then
+      Exit(True);
+  until False;
+end;
+
+function TTyDebugHarness.Ask(AVerb: TTyDebugVerb; const APayload: string;
+  out AResponse: TTyDebugResponse; AFrame: Int64): Boolean;
+begin
+  Result := Answer(Send(AVerb, APayload, AFrame), AResponse);
+end;
+
+function TTyDebugHarness.NextEvent(out AResponse: TTyDebugResponse): Boolean;
+var
+  Index: Integer;
+begin
+  if Length(FEvents) > 0 then
+  begin
+    AResponse := FEvents[0];
+    for Index := 0 to High(FEvents) - 1 do
+      FEvents[Index] := FEvents[Index + 1];
+    SetLength(FEvents, Length(FEvents) - 1);
+    Exit(True);
+  end;
+  repeat
+    Result := NextResponse(AResponse, AdapterReplyTimeoutMs);
+  until not Result or (AResponse.Event <> dbeNone);
+end;
+
+function TTyDebugHarness.WaitForExit(ATimeoutMs: QWord): Boolean;
+var
+  Deadline: QWord;
+begin
+  Deadline := GetTickCount64 + ATimeoutMs;
+  while not FExited and (GetTickCount64 < Deadline) do
+  begin
+    if Assigned(FRunner) then
+      FRunner.Poll;
+    Sleep(AdapterPollMs);
+  end;
+  Result := FExited;
+end;
+
+procedure TTyDebugHarness.Stop;
+var
+  Deadline: QWord;
+begin
+  if not Assigned(FRunner) then
+    Exit;
+  if FRunner.IsRunning then
+  begin
+    FRunner.RequestStop;
+    Deadline := GetTickCount64 + 5000;
+    while FRunner.IsRunning and (GetTickCount64 < Deadline) do
+    begin
+      FRunner.Poll;
+      Sleep(AdapterPollMs);
+    end;
+  end;
+  FRunner := nil;
+end;
+
+procedure TDebugWorkerTests.SetUp;
+begin
+  inherited SetUp;
+  DebuggeePath;
+  FRoot := IncludeTrailingPathDelimiter(CreateTestDirectory('tyfpcode-dbg-'));
+  FHarness := TTyDebugHarness.Create;
+end;
+
+procedure TDebugWorkerTests.TearDown;
+var
+  FailedPath: string;
+  Removed: Boolean;
+begin
+  FHarness.Free;
+  FHarness := nil;
+  Removed := RemoveTestTree(FRoot, GetTickCount64 + 10000, FailedPath);
+  inherited TearDown;
+  AssertTrue('the debug test tree is removed, so no debuggee holds it: ' +
+    FailedPath, Removed);
+end;
+
+function TDebugWorkerTests.OutputPath: string;
+begin
+  Result := FRoot + 'program output.txt';
+end;
+
+function TDebugWorkerTests.LaunchPayload(const AArgument: string): string;
+var
+  Launch: TTyDebugLaunch;
+begin
+  Launch := Default(TTyDebugLaunch);
+  Launch.ExecutablePath := DebuggeePath;
+  if AArgument <> '' then
+    Launch.Arguments := [AArgument];
+  Launch.WorkingDirectory := FRoot;
+  Launch.OutputPath := OutputPath;
+  Result := EncodeDebugLaunch(Launch);
+end;
+
+function TDebugWorkerTests.BreakpointsPayload(const AFile: string;
+  const ALines: array of Integer): string;
+var
+  Breakpoints: TTyDebugBreakpointSet;
+  Index: Integer;
+begin
+  Breakpoints := Default(TTyDebugBreakpointSet);
+  Breakpoints.FileName := AFile;
+  SetLength(Breakpoints.Lines, Length(ALines));
+  for Index := 0 to High(ALines) do
+    Breakpoints.Lines[Index].Line := ALines[Index];
+  Result := EncodeDebugBreakpointSet(Breakpoints);
+end;
+
+procedure TDebugWorkerTests.StartAdapter;
+var
+  Startup: TTyDebugResponse;
+begin
+  AssertTrue('the adapter starts', FHarness.Start(['--session=test'],
+    Startup));
+  AssertTrue('and says so', Startup.Outcome = dbgOk);
+end;
+
+procedure TDebugWorkerTests.LaunchTarget(const AArgument: string);
+var
+  Answer: TTyDebugResponse;
+begin
+  AssertTrue('the launch is answered', FHarness.Ask(dbgLaunch,
+    LaunchPayload(AArgument), Answer));
+  AssertTrue('the launch succeeds: ' + Answer.Reason,
+    Answer.Outcome = dbgOk);
+end;
+
+function TDebugWorkerTests.NextStop(out AStop: TTyDebugStop): Boolean;
+var
+  Event: TTyDebugResponse;
+  Reason: string;
+begin
+  AStop := Default(TTyDebugStop);
+  Result := FHarness.NextEvent(Event) and (Event.Event = dbeStopped) and
+    DecodeDebugStop(Event.Payload, AStop, Reason);
+end;
+
+procedure TDebugWorkerTests.AssertNoStrayLines;
+begin
+  AssertEquals('every line the adapter wrote is protocol: ' +
+    FHarness.BadLines.Text, 0, FHarness.BadLines.Count);
+end;
+
+procedure TDebugWorkerTests.TheAdapterSaysWhichBackendItLinks;
+var
+  Output: string;
+begin
+  AssertTrue('the self-test runs', RunCommand(ExtractFilePath(ParamStr(0)) +
+    AdapterBinaryName, ['--selftest'], Output, [poNoConsole]));
+  AssertTrue('it names the protocol: ' + Output,
+    Pos('tyfpcode-debug 1', Output) > 0);
+  AssertTrue('and the debugger it links: ' + Output,
+    Pos('debugger backend linked: TDbgController', Output) > 0);
+end;
+
+procedure TDebugWorkerTests.TheStubBackendStaysAvailable;
+var
+  Answer, Startup: TTyDebugResponse;
+begin
+  AssertTrue('the stub adapter starts', FHarness.Start(['--session=test',
+    '--backend=stub'], Startup));
+  AssertTrue('a launch is answered', FHarness.Ask(dbgLaunch, '', Answer));
+  AssertEquals('by the stub', 'the stub backend launched.', Answer.Reason);
+end;
+
+procedure TDebugWorkerTests.ABreakpointStopsTheProgramWhereItWasSet;
+var
+  Answer: TTyDebugResponse;
+  Line: Integer;
+  Set_: TTyDebugBreakpointSet;
+  Reason: string;
+  Stop: TTyDebugStop;
+begin
+  Line := DebuggeeLineOf('Total := Add(ACount, Length(AText));');
+  StartAdapter;
+  AssertTrue('the breakpoints are answered', FHarness.Ask(dbgBreakpoints,
+    BreakpointsPayload(DebuggeeSourcePath, [Line]), Answer));
+  AssertTrue('they are accepted: ' + Answer.Reason, Answer.Outcome = dbgOk);
+  AssertTrue('their states decode', DecodeDebugBreakpointSet(Answer.Payload,
+    Set_, Reason));
+  AssertTrue('before a launch they wait for the program',
+    Set_.Lines[0].State = dbsPending);
+  LaunchTarget('');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertTrue('on the breakpoint', Stop.Reason = dsrBreakpoint);
+  AssertTrue('in the file it was set in: ' + Stop.FileName,
+    SameFileName(Stop.FileName, DebuggeeSourcePath));
+  AssertEquals('on its line', Line, Stop.Line);
+  AssertTrue('inside the routine: ' + Stop.FunctionName,
+    Pos('WORK', UpperCase(Stop.FunctionName)) > 0);
+  AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.AStoppedProgramShowsItsStackLocalsAndValues;
+var
+  Answer: TTyDebugResponse;
+  Frames: TTyDebugFrames;
+  Index: Integer;
+  Names, Reason: string;
+  Stop: TTyDebugStop;
+  Value: TTyDebugValue;
+  Variables: TTyDebugVariables;
+begin
+  StartAdapter;
+  FHarness.Ask(dbgBreakpoints, BreakpointsPayload(DebuggeeSourcePath,
+    [DebuggeeLineOf('Total := Add(ACount, Length(AText));')]), Answer);
+  LaunchTarget('');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertTrue('the stack is answered', FHarness.Ask(dbgStack, '', Answer));
+  AssertTrue('the stack decodes: ' + Answer.Reason, (Answer.Outcome = dbgOk)
+    and DecodeDebugFrames(Answer.Payload, Frames, Reason));
+  AssertTrue('it has the routine and its caller', Length(Frames) >= 2);
+  AssertTrue('the routine is on top: ' + Frames[0].FunctionName,
+    Pos('WORK', UpperCase(Frames[0].FunctionName)) > 0);
+  AssertEquals('the caller is the program''s line',
+    DebuggeeLineOf('Work(''hello'', 5);'), Frames[1].Line);
+  AssertTrue('the locals are answered', FHarness.Ask(dbgVariables, '',
+    Answer, 0));
+  AssertTrue('the locals decode: ' + Answer.Reason, (Answer.Outcome = dbgOk)
+    and DecodeDebugVariables(Answer.Payload, Variables, Reason));
+  Names := '';
+  for Index := 0 to High(Variables) do
+  begin
+    Names := Names + Variables[Index].Name + '=' + Variables[Index].Value + ' ';
+    if SameText(Variables[Index].Name, 'AText') then
+    begin
+      AssertEquals('a string parameter shows its text', '''hello''',
+        Variables[Index].Value);
+      AssertTrue('and is a parameter', Variables[Index].IsParameter);
+    end;
+    if SameText(Variables[Index].Name, 'ACount') then
+      AssertEquals('an integer shows its value', '5', Variables[Index].Value);
+  end;
+  AssertTrue('the parameters are listed: ' + Names,
+    (Pos('AText=', Names) > 0) and (Pos('ACount=', Names) > 0));
+  AssertTrue('and a record local: ' + Names, Pos('Point=', Names) > 0);
+  AssertTrue('an expression is answered', FHarness.Ask(dbgEvaluate,
+    'ACount * 2 + Point.Y', Answer));
+  AssertTrue('it evaluates: ' + Answer.Reason, (Answer.Outcome = dbgOk) and
+    DecodeDebugValue(Answer.Payload, Value, Reason));
+  AssertEquals('to its value', '12', Value.Value);
+  AssertTrue('an unknown name is answered', FHarness.Ask(dbgEvaluate,
+    'NoSuchName', Answer));
+  AssertTrue('as a refusal', Answer.Outcome = dbgProtocolError);
+  AssertTrue('that names it: ' + Answer.Reason,
+    Pos('NoSuchName', Answer.Reason) > 0);
+  AssertTrue('a global evaluates in the caller''s frame', FHarness.Ask(
+    dbgEvaluate, 'Counter', Answer, 1));
+  AssertTrue('to its value: ' + Answer.Reason, (Answer.Outcome = dbgOk) and
+    DecodeDebugValue(Answer.Payload, Value, Reason) and (Value.Value = '0'));
+  AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.StepsAndContinueRunTheProgramToItsEnd;
+var
+  Answer, Event: TTyDebugResponse;
+  Code, Line: Integer;
+  Printed: TStringList;
+  Reason: string;
+  Stop: TTyDebugStop;
+begin
+  Line := DebuggeeLineOf('Total := Add(ACount, Length(AText));');
+  StartAdapter;
+  FHarness.Ask(dbgBreakpoints, BreakpointsPayload(DebuggeeSourcePath,
+    [Line]), Answer);
+  LaunchTarget('');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertTrue('a step into is accepted', FHarness.Ask(dbgStepInto, '',
+    Answer) and (Answer.Outcome = dbgOk));
+  AssertTrue('the step stops', NextStop(Stop));
+  AssertTrue('as a step', Stop.Reason = dsrStep);
+  AssertTrue('inside the function the line calls: ' + Stop.FunctionName,
+    Pos('ADD', UpperCase(Stop.FunctionName)) > 0);
+  AssertTrue('a step out is accepted', FHarness.Ask(dbgStepOut, '',
+    Answer) and (Answer.Outcome = dbgOk));
+  AssertTrue('it stops back in the routine', NextStop(Stop));
+  AssertTrue('in Work: ' + Stop.FunctionName,
+    Pos('WORK', UpperCase(Stop.FunctionName)) > 0);
+  AssertEquals('at the start of the next line', Line + 1, Stop.Line);
+  AssertTrue('a step over is accepted', FHarness.Ask(dbgStepOver, '',
+    Answer) and (Answer.Outcome = dbgOk));
+  AssertTrue('the step over stops', NextStop(Stop));
+  AssertEquals('on the next line with code, past the empty one',
+    DebuggeeLineOf('Counter := Total;'), Stop.Line);
+  AssertTrue('a continue is accepted', FHarness.Ask(dbgContinue, '',
+    Answer) and (Answer.Outcome = dbgOk));
+  AssertTrue('the program ends', FHarness.NextEvent(Event));
+  AssertTrue('as an exit', Event.Event = dbeExited);
+  AssertTrue('with its exit code', DecodeDebugExitCode(Event.Payload, Code,
+    Reason));
+  AssertEquals('of a normal end', 0, Code);
+  Printed := TStringList.Create;
+  try
+    Printed.LoadFromFile(OutputPath);
+    AssertTrue('what it printed went to its file: ' + Printed.Text,
+      Pos('hello 10 2', Printed.Text) > 0);
+  finally
+    Printed.Free;
+  end;
+  AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.BreakpointsSayWhereThereIsNoCode;
+var
+  Answer: TTyDebugResponse;
+  Line: Integer;
+  Reason: string;
+  Set_: TTyDebugBreakpointSet;
+  Stop: TTyDebugStop;
+begin
+  Line := DebuggeeLineOf('Total := Add(ACount, Length(AText));');
+  StartAdapter;
+  FHarness.Ask(dbgBreakpoints, BreakpointsPayload(DebuggeeSourcePath,
+    [Line]), Answer);
+  LaunchTarget('');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertTrue('new breakpoints are answered', FHarness.Ask(dbgBreakpoints,
+    BreakpointsPayload(DebuggeeSourcePath,
+    [Line, DebuggeeLineOf('WriteLn(AText, ''') + 1]), Answer));
+  AssertTrue('they decode', DecodeDebugBreakpointSet(Answer.Payload, Set_,
+    Reason));
+  AssertTrue('a line with code is verified', Set_.Lines[0].State =
+    dbsVerified);
+  AssertTrue('an empty line has no code to stop on', Set_.Lines[1].State =
+    dbsFailed);
+  AssertTrue('a file the program does not have is answered', FHarness.Ask(
+    dbgBreakpoints, BreakpointsPayload('D:\nowhere\absent.pas', [10]),
+    Answer));
+  AssertTrue('it decodes', DecodeDebugBreakpointSet(Answer.Payload, Set_,
+    Reason));
+  AssertTrue('and waits', Set_.Lines[0].State = dbsPending);
+  AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.ARunningProgramPausesAndTerminates;
+var
+  Answer, Event: TTyDebugResponse;
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  LaunchTarget('spin');
+  Sleep(500);
+  AssertTrue('a pause is accepted', FHarness.Ask(dbgPause, '', Answer) and
+    (Answer.Outcome = dbgOk));
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertTrue('because it was paused', Stop.Reason = dsrPause);
+  AssertTrue('a terminate is answered', FHarness.Ask(dbgTerminate, '',
+    Answer));
+  AssertTrue('and succeeds: ' + Answer.Reason, Answer.Outcome = dbgOk);
+  AssertTrue('the adapter exits', FHarness.WaitForExit(10000));
+  if FHarness.NextEvent(Event) then
+    AssertTrue('anything left is the program''s exit',
+      Event.Event = dbeExited);
+  AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.ABreakpointSetWhileRunningIsHit;
+var
+  Answer: TTyDebugResponse;
+  Line: Integer;
+  Stop: TTyDebugStop;
+begin
+  Line := DebuggeeLineOf('Sleep(20);');
+  StartAdapter;
+  LaunchTarget('spin');
+  Sleep(300);
+  AssertTrue('a breakpoint set while running is answered', FHarness.Ask(
+    dbgBreakpoints, BreakpointsPayload(DebuggeeSourcePath, [Line]), Answer));
+  AssertTrue('and accepted: ' + Answer.Reason, Answer.Outcome = dbgOk);
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertTrue('on that breakpoint', Stop.Reason = dsrBreakpoint);
+  AssertEquals('on its line', Line, Stop.Line);
+  AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.RequestsThatNeedAStopWaitWhileTheProgramRuns;
+var
+  Answer: TTyDebugResponse;
+begin
+  StartAdapter;
+  LaunchTarget('spin');
+  AssertTrue('a stack request while running is answered', FHarness.Ask(
+    dbgStack, '', Answer));
+  AssertTrue('as a refusal', Answer.Outcome = dbgProtocolError);
+  AssertTrue('that says the program runs: ' + Answer.Reason,
+    Pos('running', Answer.Reason) > 0);
+  AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.ARaisedExceptionStopsWithItsClassAndMessage;
+var
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  LaunchTarget('raise');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertTrue('on the exception', Stop.Reason = dsrException);
+  AssertTrue('naming its class: ' + Stop.ExceptionText,
+    Pos('EConvertError', Stop.ExceptionText) > 0);
+  AssertTrue('and its message: ' + Stop.ExceptionText,
+    Pos('boom from Raiser', Stop.ExceptionText) > 0);
+  AssertEquals('where it was raised',
+    DebuggeeLineOf('raise EConvertError.Create'), Stop.Line);
+  AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.ACrashStopsAndTheProgramThenEnds;
+var
+  Answer, Event: TTyDebugResponse;
+  Code: Integer;
+  Reason: string;
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  LaunchTarget('crash');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertTrue('on the crash', Stop.Reason = dsrException);
+  AssertTrue('naming it: ' + Stop.ExceptionText,
+    Pos('ACCESS VIOLATION', UpperCase(Stop.ExceptionText)) > 0);
+  AssertTrue('a continue is accepted', FHarness.Ask(dbgContinue, '',
+    Answer) and (Answer.Outcome = dbgOk));
+  repeat
+    AssertTrue('the program goes on to its end', FHarness.NextEvent(Event));
+    if Event.Event = dbeStopped then
+      FHarness.Ask(dbgContinue, '', Answer);
+  until Event.Event = dbeExited;
+  AssertTrue('with an exit code', DecodeDebugExitCode(Event.Payload, Code,
+    Reason));
+  AssertTrue('that is not a normal end: ' + IntToStr(Code), Code <> 0);
+  AssertNoStrayLines;
+end;
+
+initialization
+  RegisterTest(TDebugWorkerTests);
+
+finalization
+  if DebuggeeFolder <> '' then
+    RemoveDebuggeeFolder;
+
+end.

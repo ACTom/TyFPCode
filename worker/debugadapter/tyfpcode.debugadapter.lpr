@@ -3,8 +3,10 @@ program tyfpcode.debugadapter;
 {$mode objfpc}{$H+}
 
 uses
+  {$IFDEF UNIX}cthreads,{$ENDIF}
   SysUtils, Classes,
-  tyfpcode.debug.protocol, tyfpcode.debugadapter.engine;
+  tyfpcode.debug.protocol, tyfpcode.debugadapter.engine,
+  tyfpcode.debugadapter.fpengine;
 
 {$R *.res}
 
@@ -21,14 +23,8 @@ begin
         Length(ParamStr(Index)) - Length(Prefix)));
 end;
 
-procedure Respond(const AResponse: TTyDebugResponse);
-begin
-  Write(TTyDebugProtocol.EncodeResponse(AResponse));
-  Write(DebugProtocolLineTerminator);
-  Flush(Output);
-end;
-
-procedure RunLoop(AEngine: TTyDebugAdapterEngine);
+procedure RunStubLoop(AEngine: TTyDebugAdapterEngine;
+  AWriter: TTyDebugWriter);
 var
   Line: string;
   Reason: string;
@@ -45,7 +41,7 @@ begin
     if not TTyDebugProtocol.DecodeRequest(Line, Request, Reason) then
     begin
       Response.Reason := Reason;
-      Respond(Response);
+      AWriter.Send(Response);
       Continue;
     end;
     try
@@ -59,35 +55,89 @@ begin
         Response.Reason := E.ClassName + ': ' + E.Message;
       end;
     end;
-    Respond(Response);
+    AWriter.Send(Response);
     if Request.Verb = dbgTerminate then
       Break;
   end;
 end;
 
+procedure RunDebuggerLoop(const ASessionId: string; AWriter: TTyDebugWriter);
 var
-  Engine: TTyDebugAdapterEngine;
+  Engine: TTyFpDebugEngine;
+  Line: string;
+  Reason: string;
+  Request: TTyDebugRequest;
+  Response: TTyDebugResponse;
+  Terminated: Boolean;
+begin
+  Terminated := False;
+  Engine := TTyFpDebugEngine.Create(ASessionId, AWriter);
+  try
+    while not Eof(Input) do
+    begin
+      ReadLn(Input, Line);
+      if Trim(Line) = '' then
+        Continue;
+      if not TTyDebugProtocol.DecodeRequest(Line, Request, Reason) then
+      begin
+        Response := Default(TTyDebugResponse);
+        Response.Outcome := dbgProtocolError;
+        Response.SessionId := ASessionId;
+        Response.Reason := Reason;
+        AWriter.Send(Response);
+        Continue;
+      end;
+      Engine.Submit(Request);
+      if Request.Verb = dbgTerminate then
+      begin
+        Terminated := True;
+        Break;
+      end;
+    end;
+    if not Terminated then
+      Engine.Shutdown;
+    Engine.WaitFor;
+  finally
+    Engine.Free;
+  end;
+end;
+
+var
+  Backend: string;
   SessionId: string;
   Startup: TTyDebugResponse;
+  StubEngine: TTyDebugAdapterEngine;
+  Writer: TTyDebugWriter;
 begin
   if (ParamCount = 1) and (ParamStr(1) = '--selftest') then
   begin
     WriteLn(DebugProtocolName, ' ', DebugProtocolVersion);
-    WriteLn('stub backend linked');
+    WriteLn('debugger backend linked: ', DebuggerBackendName);
     Halt(0);
   end;
   SessionId := ArgumentValue('session');
   if SessionId = '' then
     SessionId := 'debug-1';
-  Engine := TTyDebugAdapterEngine.Create(SessionId);
+  Backend := ArgumentValue('backend');
+  Writer := TTyDebugWriter.Create;
   try
     Startup := Default(TTyDebugResponse);
     Startup.Outcome := dbgOk;
     Startup.SessionId := SessionId;
     Startup.Reason := 'the debug adapter started.';
-    Respond(Startup);
-    RunLoop(Engine);
+    Writer.Send(Startup);
+    if Backend = 'stub' then
+    begin
+      StubEngine := TTyDebugAdapterEngine.Create(SessionId);
+      try
+        RunStubLoop(StubEngine, Writer);
+      finally
+        StubEngine.Free;
+      end;
+    end
+    else
+      RunDebuggerLoop(SessionId, Writer);
   finally
-    Engine.Free;
+    Writer.Free;
   end;
 end.
