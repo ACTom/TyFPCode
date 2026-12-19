@@ -27,6 +27,8 @@ type
     function Locate(const AName: string): string;
   end;
 
+function DefaultLazarusConfigDirectory: string;
+
 implementation
 
 uses
@@ -281,6 +283,17 @@ begin
       DefaultPath := ResolvedAgainst(APackage.Root, DefaultPath);
     APackage.AddRequired(RequiredName, DefaultPath);
   end;
+end;
+
+function DefaultLazarusConfigDirectory: string;
+begin
+  {$IFDEF WINDOWS}
+  Result := GetEnvironmentVariable('LOCALAPPDATA');
+  if Result <> '' then
+    Result := IncludeTrailingPathDelimiter(Result) + 'lazarus';
+  {$ELSE}
+  Result := IncludeTrailingPathDelimiter(GetUserDir) + '.lazarus';
+  {$ENDIF}
 end;
 
 constructor TTyPackageLinks.Create(const ALazarusDirectory,

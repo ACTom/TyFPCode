@@ -272,6 +272,7 @@ type
     function ReadSource(const AName: string): string;
     function LastRunnerBesideTheWorker: TFakeProcessRunner;
     function ProcessesBesideTheWorker: Integer;
+    function WriteProjectWithOwnPackages: string;
     function SourcePath(const AName: string): string;
     function WriteSource(const AName: string;
       const ABytes: RawByteString): string;
@@ -309,6 +310,8 @@ type
     procedure DiagnosticActivationNavigatesOnlyTheActiveSource;
     procedure OpeningAProjectExposesIt;
     procedure OpeningAProjectOpensItsMainUnit;
+    procedure OpeningAProjectLoadsThePackagesItSaysWhereToFind;
+    procedure APackagesFoldersReachTheWorker;
     procedure RestoringAProjectMakesItActiveAndOpensNoDocument;
     procedure OpeningAProjectWithNoMainUnitOnDiskOpensNoDocument;
     procedure OpeningAMalformedProjectReportsAndLeavesNone;
@@ -2043,6 +2046,51 @@ begin
     SameFileName(FController.Document.Path, MainPath));
 end;
 
+function TControllerTests.WriteProjectWithOwnPackages: string;
+begin
+  ForceDirectories(SourcePath('app'));
+  ForceDirectories(SourcePath('packages'));
+  ForceDirectories(SourcePath('core'));
+  WriteSource('app' + PathDelim + 'app.lpr', 'program app;'#10'begin'#10'end.'#10);
+  WriteSource('core' + PathDelim + 'coreunit.pas', 'unit coreunit;'#10'end.'#10);
+  WriteSource('packages' + PathDelim + 'own_core.lpk',
+    '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><Package Version="5"><Name Value="own_core"/>' +
+    '<CompilerOptions><SearchPaths><OtherUnitFiles Value="..\core"/>' +
+    '</SearchPaths></CompilerOptions>' +
+    '<Files Count="1"><Item1><Filename Value="..\core\coreunit.pas"/>' +
+    '<UnitName Value="coreunit"/></Item1></Files></Package></CONFIG>'#10);
+  WriteSource('packages' + PathDelim + 'own_ui.lpk',
+    '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><Package Version="5"><Name Value="own_ui"/>' +
+    '<RequiredPkgs Count="1"><Item1><PackageName Value="own_core"/>' +
+    '<DefaultFilename Value="own_core.lpk"/></Item1></RequiredPkgs>' +
+    '</Package></CONFIG>'#10);
+  Result := WriteSource('app' + PathDelim + 'app.lpi',
+    '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectOptions><Version Value="12"/><BuildModes Count="1">' +
+    '<Item1 Name="Default" Default="True"/></BuildModes>' +
+    '<RequiredPackages Count="2">' +
+    '<Item1><PackageName Value="own_ui"/>' +
+    '<DefaultFilename Value="..\packages\own_ui.lpk"/></Item1>' +
+    '<Item2><PackageName Value="LCL"/></Item2></RequiredPackages>' +
+    '<Units Count="1"><Unit0><Filename Value="app.lpr"/>' +
+    '<IsPartOfProject Value="True"/></Unit0></Units>' +
+    '</ProjectOptions></CONFIG>'#10);
+end;
+
+procedure TControllerTests.OpeningAProjectLoadsThePackagesItSaysWhereToFind;
+begin
+  AssertTrue('the project opens',
+    FController.OpenProject(WriteProjectWithOwnPackages));
+  AssertTrue('the package it names with a default file is loaded',
+    Assigned(FController.Graph.FindPackage('own_ui')));
+  AssertTrue('and the one that package names in turn',
+    Assigned(FController.Graph.FindPackage('own_core')));
+  AssertEquals('a package named without a file is not invented', 2,
+    FController.Graph.PackageCount);
+end;
+
 procedure TControllerTests.RestoringAProjectMakesItActiveAndOpensNoDocument;
 var
   ProjectPath: string;
@@ -2249,6 +2297,20 @@ begin
         Length(Prefix) + 1, MaxInt);
       Exit(True);
     end;
+end;
+
+procedure TControllerTests.APackagesFoldersReachTheWorker;
+var
+  UnitPaths: string;
+begin
+  AssertTrue('the project opens',
+    FController.OpenProject(WriteProjectWithOwnPackages));
+  FController.Poll;
+  AssertTrue('the worker was started',
+    LanguageArgument(FProcesses, 'unit-paths', UnitPaths));
+  AssertTrue('and searches the folder of a package the project needs: ' +
+    UnitPaths, Pos(LowerCase(ExcludeTrailingPathDelimiter(
+    SourcePath('core'))), LowerCase(UnitPaths)) > 0);
 end;
 
 procedure TControllerTests.NoLanguageRequestIsIssuedForAFileThatIsNotPascal;

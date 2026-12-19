@@ -10,6 +10,9 @@ uses
   tyfpcode.core.workspacegraph, tyfpcode.lang.context;
 
 type
+  TTyPackageResolver = function(const AName,
+    ADefaultPath: string): TTyPackage of object;
+
   TTyAnalysisContextBuilder = class
   public
     class function FromProject(AProject: TTyProject;
@@ -29,6 +32,9 @@ type
       const AFpcSourceDirectory,
       ALazarusDirectory: string): TTyAnalysisContext; static;
     class function LoneFileScope(const AFilePath: string): string; static;
+    class procedure AddRequiredPackageFolders(
+      var AContext: TTyAnalysisContext; AProject: TTyProject;
+      AResolve: TTyPackageResolver); static;
   end;
 
 function IsPascalSourcePath(const APath: string): Boolean;
@@ -185,6 +191,75 @@ begin
     for Index := 0 to Names.Count - 1 do
       Result := JoinedWith(Result, Directory + Names[Index]);
   finally
+    Names.Free;
+  end;
+end;
+
+class procedure TTyAnalysisContextBuilder.AddRequiredPackageFolders(
+  var AContext: TTyAnalysisContext; AProject: TTyProject;
+  AResolve: TTyPackageResolver);
+var
+  Defaults, Names, Visited: TStringList;
+  Index, Next: Integer;
+  Package: TTyPackage;
+
+  procedure AddFolder(const AFolder: string; AUnitsToo: Boolean);
+  var
+    Folder: string;
+  begin
+    Folder := ExcludeTrailingPathDelimiter(AFolder);
+    if Folder = '' then
+      Exit;
+    if not ContainsPath(AContext.IncludePaths, Folder) then
+      AContext.IncludePaths := JoinedWith(AContext.IncludePaths, Folder);
+    if not AUnitsToo then
+      Exit;
+    if not ContainsPath(AContext.UnitPaths, Folder) then
+      AContext.UnitPaths := JoinedWith(AContext.UnitPaths, Folder);
+    if not ContainsPath(AContext.SourceDirectories, Folder) then
+      AContext.SourceDirectories := JoinedWith(AContext.SourceDirectories,
+        Folder);
+  end;
+
+begin
+  if not Assigned(AProject) or not Assigned(AResolve) then
+    Exit;
+  Names := TStringList.Create;
+  Defaults := TStringList.Create;
+  Visited := TStringList.Create;
+  try
+    for Index := 0 to AProject.PackageCount - 1 do
+    begin
+      Names.Add(AProject.Packages[Index]);
+      Defaults.Add(AProject.PackageDefaultPaths[Index]);
+    end;
+    Next := 0;
+    while Next < Names.Count do
+    begin
+      if Visited.IndexOf(Names[Next]) < 0 then
+      begin
+        Visited.Add(Names[Next]);
+        Package := AResolve(Names[Next], Defaults[Next]);
+        if Assigned(Package) then
+        begin
+          for Index := 0 to Package.UnitPathCount - 1 do
+            AddFolder(Package.UnitPaths[Index], True);
+          for Index := 0 to Package.FileCount - 1 do
+            AddFolder(ExtractFileDir(Package.Files[Index].Path), True);
+          for Index := 0 to Package.IncludePathCount - 1 do
+            AddFolder(Package.IncludePaths[Index], False);
+          for Index := 0 to Package.RequiredCount - 1 do
+          begin
+            Names.Add(Package.Required[Index]);
+            Defaults.Add(Package.RequiredDefaultPaths[Index]);
+          end;
+        end;
+      end;
+      Inc(Next);
+    end;
+  finally
+    Visited.Free;
+    Defaults.Free;
     Names.Free;
   end;
 end;

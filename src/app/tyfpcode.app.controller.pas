@@ -16,7 +16,7 @@ uses
   tyfpcode.core.process, tyfpcode.core.project, tyfpcode.core.projectgroup,
   tyfpcode.core.settings,
   tyfpcode.core.workspaceedit, tyfpcode.core.workspacegraph,
-  tyfpcode.core.workspacesearch,
+  tyfpcode.core.workspacesearch, tyfpcode.lazarus.lpkprovider,
   tyfpcode.term.session, tyfpcode.term.store, tyfpcode.term.task,
   tyfpcode.term.commandtask, tyfpcode.term.history, tyfpcode.term.variables,
   tyfpcode.term.tools, tyfpcode.term.crashledger,
@@ -308,6 +308,9 @@ type
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
     FProject: TTyProject;
+    FDependencies: TStringList;
+    FPackageLinks: TTyPackageLinks;
+    FPackageLinksKey: string;
     FRepositories: TTyRepositoryRegistry;
     FRepositoryAhead: Integer;
     FRepositoryBehind: Integer;
@@ -404,6 +407,10 @@ type
     procedure ClearGroupProblem(const APath: string);
     function FindLoadedPackage(const APath: string): TTyPackage;
     procedure ReleaseActiveProject;
+    procedure LoadDefaultPackages(AProject: TTyProject);
+    function PackageLinks: TTyPackageLinks;
+    function ResolveAnalysisPackage(const AName,
+      ADefaultPath: string): TTyPackage;
     function ActivateProject(const APath: string;
       ALoadMainUnit: Boolean): Boolean;
     function GroupListsPackage(const AName: string): Boolean;
@@ -883,7 +890,7 @@ implementation
 
 uses
   tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
-  tyfpcode.lazarus.lpkprovider, tyfpcode.term.import,
+  tyfpcode.term.import,
   tyfpcode.create.lazarusimport;
 
 function SameProjectPath(const ALeft, ARight: string): Boolean;
@@ -1100,6 +1107,8 @@ begin
   FPrimaryConfigPath := APrimaryConfigPath;
   FWorkerPath := AWorkerPath;
   FLanguage := TTyLanguageClient.Create(AProcesses, AWorkerPath);
+  FDependencies := TStringList.Create;
+  FDependencies.OwnsObjects := True;
   FLanguage.OnResponse := @HandleLanguageResponse;
   FProductVersion := AProductVersion;
   FOperationState := aosIdle;
@@ -1141,6 +1150,8 @@ var
   Index: Integer;
 begin
   StopActiveOperation;
+  FreeAndNil(FDependencies);
+  FreeAndNil(FPackageLinks);
   for Index := 0 to High(FTerminals) do
     FTerminals[Index].Free;
   SetLength(FTerminals, 0);
@@ -1387,10 +1398,14 @@ begin
       BuildContext, DerivedFpcSourceDirectory(Toolchain.Executable),
       DerivedLazarusDirectory(FToolchains.LocateLazBuild))
   else
+  begin
     Context := TTyAnalysisContextBuilder.FromProjectWithContext(Owner,
       Toolchain, BuildContext, FGraph,
       DerivedFpcSourceDirectory(Toolchain.Executable),
       DerivedLazarusDirectory(FToolchains.LocateLazBuild));
+    TTyAnalysisContextBuilder.AddRequiredPackageFolders(Context, Owner,
+      @ResolveAnalysisPackage);
+  end;
   FLanguage.SetContext(Context);
   if not Context.IsComplete(FLanguageReason) then
     Exit;
@@ -6645,6 +6660,7 @@ begin
     FProject := Opened;
     FGraph.AddProject(Opened);
   end;
+  LoadDefaultPackages(FProject);
   Result := True;
   FStartupProjectPath := FProject.Path;
   MainPath := FProject.MainUnitPath;
@@ -6710,6 +6726,7 @@ begin
     else if TTyLpiProvider.TryOpen(TargetPath, Loaded, ErrorReason) then
     begin
       FGraph.AddProject(Loaded);
+      LoadDefaultPackages(Loaded);
       if not Assigned(First) then
         First := Loaded;
     end
@@ -6957,6 +6974,89 @@ begin
   for Index := 0 to FGraph.PackageCount - 1 do
     if SameProjectPath(FGraph.Packages[Index].Path, APath) then
       Exit(FGraph.Packages[Index]);
+end;
+
+procedure TAppController.LoadDefaultPackages(AProject: TTyProject);
+var
+  Defaults: TStringList;
+  ErrorReason: string;
+  Index, Next: Integer;
+  Loaded: TTyPackage;
+  Names: TStringList;
+begin
+  if not Assigned(AProject) then
+    Exit;
+  Names := TStringList.Create;
+  Defaults := TStringList.Create;
+  try
+    for Index := 0 to AProject.PackageCount - 1 do
+    begin
+      Names.Add(AProject.Packages[Index]);
+      Defaults.Add(AProject.PackageDefaultPaths[Index]);
+    end;
+    Next := 0;
+    while Next < Names.Count do
+    begin
+      if (Defaults[Next] <> '') and FileExists(Defaults[Next]) and
+        not Assigned(FGraph.FindPackage(Names[Next])) and
+        TTyLpkProvider.TryOpen(Defaults[Next], Loaded, ErrorReason) then
+      begin
+        FGraph.AddPackage(Loaded);
+        for Index := 0 to Loaded.RequiredCount - 1 do
+        begin
+          Names.Add(Loaded.Required[Index]);
+          Defaults.Add(Loaded.RequiredDefaultPaths[Index]);
+        end;
+      end;
+      Inc(Next);
+    end;
+  finally
+    Defaults.Free;
+    Names.Free;
+  end;
+end;
+
+function TAppController.PackageLinks: TTyPackageLinks;
+var
+  ConfigDirectory, Key, LazarusDirectory: string;
+begin
+  LazarusDirectory := DerivedLazarusDirectory(FToolchains.LocateLazBuild);
+  ConfigDirectory := FPrimaryConfigPath;
+  if ConfigDirectory = '' then
+    ConfigDirectory := DefaultLazarusConfigDirectory;
+  Key := LazarusDirectory + '|' + ConfigDirectory;
+  if not Assigned(FPackageLinks) or (Key <> FPackageLinksKey) then
+  begin
+    FreeAndNil(FPackageLinks);
+    FDependencies.Clear;
+    FPackageLinks := TTyPackageLinks.Create(LazarusDirectory,
+      ConfigDirectory);
+    FPackageLinksKey := Key;
+  end;
+  Result := FPackageLinks;
+end;
+
+function TAppController.ResolveAnalysisPackage(const AName,
+  ADefaultPath: string): TTyPackage;
+var
+  ErrorReason, Path: string;
+  Found: Integer;
+  Links: TTyPackageLinks;
+begin
+  Result := FGraph.FindPackage(AName);
+  if Assigned(Result) then
+    Exit;
+  Links := PackageLinks;
+  Found := FDependencies.IndexOf(AName);
+  if Found >= 0 then
+    Exit(TTyPackage(FDependencies.Objects[Found]));
+  Path := ADefaultPath;
+  if (Path = '') or not FileExists(Path) then
+    Path := Links.Locate(AName);
+  if (Path = '') or
+    not TTyLpkProvider.TryOpen(Path, Result, ErrorReason) then
+    Result := nil;
+  FDependencies.AddObject(AName, Result);
 end;
 
 procedure TAppController.ReleaseActiveProject;

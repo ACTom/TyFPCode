@@ -13,6 +13,15 @@ uses
   tyfpcode.lazarus.lpiprovider;
 
 type
+  TTestPackageShelf = class
+  private
+    FPackages: array of TTyPackage;
+  public
+    destructor Destroy; override;
+    function Add(const AName, ARoot: string): TTyPackage;
+    function Resolve(const AName, ADefaultPath: string): TTyPackage;
+  end;
+
   TLangContextTests = class(TTestCase)
   private
     function OpenCorpusProject: TTyProject;
@@ -35,9 +44,38 @@ type
     procedure LoneFilesInOneFolderShareAContext;
     procedure ALoneFilesScopeIsThePascalUnitsBesideIt;
     procedure PascalSourcesAreKnownByTheirExtension;
+    procedure AProjectReachesTheFoldersOfEveryPackageItNeeds;
   end;
 
 implementation
+
+destructor TTestPackageShelf.Destroy;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FPackages) do
+    FPackages[Index].Free;
+  inherited Destroy;
+end;
+
+function TTestPackageShelf.Add(const AName, ARoot: string): TTyPackage;
+begin
+  Result := TTyPackage.Create(ARoot + PathDelim + AName + '.lpk', ARoot, '');
+  Result.SetName(AName);
+  SetLength(FPackages, Length(FPackages) + 1);
+  FPackages[High(FPackages)] := Result;
+end;
+
+function TTestPackageShelf.Resolve(const AName,
+  ADefaultPath: string): TTyPackage;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FPackages) do
+    if SameText(FPackages[Index].Name, AName) then
+      Exit(FPackages[Index]);
+  Result := nil;
+end;
 
 function TLangContextTests.OpenCorpusProject: TTyProject;
 var
@@ -394,6 +432,58 @@ begin
   AssertFalse('a form', IsPascalSourcePath('main.lfm'));
   AssertFalse('a project', IsPascalSourcePath('main.lpi'));
   AssertFalse('a text file', IsPascalSourcePath('notes.txt'));
+end;
+
+procedure TLangContextTests.AProjectReachesTheFoldersOfEveryPackageItNeeds;
+var
+  Base, Own: TTyPackage;
+  Context: TTyAnalysisContext;
+  Project: TTyProject;
+  Shelf: TTestPackageShelf;
+
+  function Holds(const AList, APath: string): Boolean;
+  begin
+    Result := Pos(';' + LowerCase(APath) + ';',
+      ';' + LowerCase(AList) + ';') > 0;
+  end;
+
+begin
+  Shelf := TTestPackageShelf.Create;
+  Project := TTyProject.Create('C:\work\app\app.lpi', 'C:\work\app', '');
+  try
+    Project.AddPackage('own', 'C:\work\packages\own.lpk');
+    Project.AddPackage('missing');
+    Own := Shelf.Add('own', 'C:\work\packages');
+    Own.AddUnitPath('C:\work\src\core');
+    Own.AddIncludePath('C:\work\src\inc');
+    Own.AddFile('C:\work\src\app\a.pas', 'a', True);
+    Own.AddRequired('base');
+    Base := Shelf.Add('base', 'C:\lib\base');
+    Base.AddFile('C:\lib\base\b.pas', 'b', True);
+    Base.AddRequired('own');
+    Context := TTyAnalysisContextBuilder.FromProject(Project,
+      SampleToolchain, 'Debug');
+    TTyAnalysisContextBuilder.AddRequiredPackageFolders(Context, Project,
+      @Shelf.Resolve);
+    AssertTrue('a package''s declared unit path is searched: ' +
+      Context.UnitPaths, Holds(Context.UnitPaths, 'C:\work\src\core'));
+    AssertTrue('and the folder of each of its files',
+      Holds(Context.UnitPaths, 'C:\work\src\app'));
+    AssertTrue('a package it needs in turn is reached too',
+      Holds(Context.UnitPaths, 'C:\lib\base'));
+    AssertTrue('its include path is searched for include files',
+      Holds(Context.IncludePaths, 'C:\work\src\inc'));
+    AssertTrue('the package folders are source directories, so their own ' +
+      'units resolve what they use', Holds(Context.SourceDirectories,
+      'C:\work\src\core') and Holds(Context.SourceDirectories,
+      'C:\lib\base'));
+    AssertEquals('a folder reached twice is listed once', 1,
+      Length(Context.UnitPaths) - Length(StringReplace(Context.UnitPaths,
+      'C:\lib\base', 'C:\lib\bas', [rfReplaceAll])));
+  finally
+    Project.Free;
+    Shelf.Free;
+  end;
 end;
 
 initialization
