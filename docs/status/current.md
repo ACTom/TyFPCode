@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.409.0`
-Test count: 3551
+Version: declared in the project files, currently `0.9.410.0`
+Test count: 3548
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -89,6 +89,12 @@ The sixth task is on `feature/0.9-debug-in-window`, stacked on the fifth: breakp
 with F5, Shift+F9 to debug the startup project's build, a marked current line, F7, F8 and Shift+F8 to
 step, and a Run and Debug view in the side bar with the stack, the locals and an evaluation box. The
 shortcuts the workbench lists now reach their commands (F151).
+The seventh task is on `feature/0.9-unreachable-methods`, stacked on the sixth: every `TMainForm` method
+no window path reached is wired, deleted or moved to its stage (rulings below), and `CLAUDE.md` now holds
+that such a method does not count as delivered.
+The gate for the five stacked branches passed at `dd2c8af` (0.9.410.0, 3548 tests) on 2026-12-19, on its
+second run; the first lost two Command Center tests to a recent file a stopped probe left behind (F137).
+The customer passed the window check that day and the five branches merged in order.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -137,7 +143,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F134 | Every launch ran the compiler on the UI thread: the controller's constructor resolved a toolchain, and when that was removed `ActiveBuildContext`, a query, did the same on its first call. A slow or hanging FPC would have held the window back, against Golden Journey 1's promise, and background discovery was already running beside it. **Fixed**: `Known` answers from what is already known and starts nothing, `Locate` may probe and is used when something is about to compile, and the form hands discovery's result to the controller. The status says `Checking FPC` until then. Creating the window fell from about 680 ms to about 270 ms. The rest is mostly `TTyLucideImageList` rendering fifteen icons, which is in TyControls. | Measuring the suite |
 | F135 | The gate was 5,200 lines: 1,164 assertions matching text in named source files, 1,002 confirming that a named test ran, and about 150 that judged behaviour. It broke on every refactor (F108, F115) while proving little that the suite's floor did not. **Fixed**: under 400 lines that build both modes, run the suite and script suites, run every program's self-test, and check boundaries, the version stamp and the licence manifest. The manual checklist moved to `docs/acceptance/manual-checklist.md`. F108 is closed by this. | Decision D1 |
 | F136 | The design's i18n rule had no mechanism behind it (F119). **Fixed**: `resourcestring` plus per-unit catalogs in `languages/`, loaded by `tyfpcode.ui.language`, proved on the Outline in Simplified Chinese, and the gate refuses a literal in a unit that has moved. The window does not follow the system locale until the Stage 5 sweep. | Decision D2 |
-| F137 | Integration tests share state through the test program's own data directory (`%LOCALAPPDATA%\tyfpcode.tests`): a test that opens a file in `%TEMP%` adopts `%TEMP%` as its workspace and restores whatever session an earlier test left there, eleven stale Documents in one run. The developer's real IDE data is untouched. Tests that care now close or activate what they check. By 2026-12-19 the directory held 27,749 workspace state folders, one of them for `%TEMP%` itself listing 53 test files and naming a project; that is why F146's fix follows only sessions that list the file. **Open**: each test should start from an empty session. | Workbench shell phase 2 |
+| F137 | Integration tests share state through the test program's own data directory (`%LOCALAPPDATA%\tyfpcode.tests`): a test that opens a file in `%TEMP%` adopts `%TEMP%` as its workspace and restores whatever session an earlier test left there, eleven stale Documents in one run. The developer's real IDE data is untouched. Tests that care now close or activate what they check. By 2026-12-19 the directory held 27,749 workspace state folders, one of them for `%TEMP%` itself listing 53 test files and naming a project; that is why F146's fix follows only sessions that list the file. On 2026-12-19 the gate of Stage 2's stacked tasks lost `StagedFormFiltersToOneRow` and `InvokingFormSelectsThroughTheSelectionPathAndDismisses` to it: a window probe the implementer had stopped by force never restored the settings, so `ide\tyfpcode.mainform.pas` stayed among the recent files and matched the Command Center's `mainform`; putting that path back reproduced the failure exactly. The Command Center suite now starts every test with no recent files. **Open**: each test should start from an empty session. | Workbench shell phase 2 |
 | F138 | Opening a file whose folder restores a session made the session's remembered Document active instead of the file just opened. **Fixed**: the opened file stays active; `OpeningAFileThatRestoresASessionKeepsThatFileActive`. An inherited test asserted the old behaviour as a side remark; its editor-consistency check stays. Confirmed by the customer on 2026-11-06. | Workbench shell phase 2 |
 | F139 | Source Control can show `No repository is open.` for a real repository. With git's global `core.autocrlf=true`, the Windows default and this machine's setting, and no `core.autocrlf=false` in the repository, `TTySnapshotRefresh` either stays running without an error while an untracked file exists or fails with `git.exe returned a diff the snapshot cannot map`. Inherited: the memo used the same refresh. The phase 3 window tests set `core.autocrlf=false` in their repositories, as the views suite already did, so they do not show it. **Open**: a scratch repository for the window check needs `git config core.autocrlf false` until it is fixed. | Workbench shell phase 3 |
 | F140 | The language worker runs FPC's probes in the project's own folder. Stopped mid-probe, as when the window closes, it leaves an empty `fpctestN.tmp` there, and on a loaded machine the folder stays busy for more than ten seconds after the window has gone. The Outline window tests littered `tests/fixtures/lpi` this way and once failed teardown; they now use a folder no teardown removes. Phase 4 part A's new tests open copies in `%TEMP%` too, yet a whole-suite run still leaves an `fpctestN.tmp` in `tests/fixtures/lpi`, which no suite run alone does; `TMainFormStartCenterTests` still opens `build_modes.lpi` there, as on `main`. Phase 4 part B's gate failed three times before it passed, each time on a teardown that could not remove a folder within two seconds, and once a `ppcx64 -iTO` probe stayed blocked for more than fifteen minutes after its parent had gone. **Fixed** at its cause by Stage 2's second task: CodeTools names its probe `fpctest.pas` relative to the working directory, and the worker now runs in `%TEMP%\tyfpcode-langworker` instead of the analysed folder, so no project or file folder is held or littered. Pinned by `TheWorkerRunsInAFolderOfItsOwn`. The gate run of `0d58a89` left the 76 files already in `tests/fixtures/lpi` at 76, untracked and untouched, and its 14 abandoned probes in the scratch folder. A blocked probe was seen again in that run: a real `ppcx64 -iTP` started during the suite, its parent gone, idle at 520 MB with a child of its own; what started it is not known. | Workbench shell phase 3 |
@@ -415,6 +421,32 @@ Six more were made on 2026-12-19, in Stage 2's sixth task:
 - Ruling: the old text debug view and the three `Debug*` methods are superseded by the Run and Debug view;
   deleting them is decided in Task 7 with the `Test*` group, whose test-debug link calls `DebugNoteStopped`
   — cost if wrong: dead code for one more task.
+
+Seven more were made on 2026-12-19, in Stage 2's seventh task. A scan of `TMainForm`'s public methods
+found 150 that nothing in the program calls; 92 of them are test seams (`*ForTest`,
+`FilterCommandCenter`, `NoteSourceSnapshot` and the like) and one, `OpenFromCommandLine`, is called from
+`tyfpcode.lpr`. The other 57, with `DebugEvaluate`, which the scan missed because the controller has a
+method of that name, were decided by group, under the rule that a method no window path reaches is not
+delivered:
+- Ruling: the three `Debug*` methods and the text debug view behind them are deleted, with the four tests
+  that drove them — the Run and Debug view replaced them in Task 6, and keeping both would leave two debug
+  views — cost if wrong: the test-debug link loses its only exercised path until the Test group is built.
+- Ruling: `OpenKeybindings` is wired to a Command Center command, Keyboard Shortcuts, and the Operations
+  command now goes through `OpenOperations` — both open real overlays that only tests reached — cost if
+  wrong: none.
+- Ruling: the overlay of key bindings lists the seven debug commands, so two inherited tests now count 28
+  commands where they counted 21 — the debug commands ship with keys — cost if wrong: two numbers.
+- Ruling: the twenty-two `Designer*` methods move to Stage 3 with the design-time package work — the
+  takeover design puts design-time `.lpk` installation there — cost if wrong: the designer stays
+  unreachable for longer.
+- Ruling: the three `Ext*` and five `Sdk*` methods move to Stage 3 with the extension surface (S8) —
+  nothing real sits behind them yet; they print text into the output pane — cost if wrong: as above.
+- Ruling: the four `Test*` and seven `Diag*` methods move to Stage 3 — self-hosting runs TyFPCode's suite
+  through its own executable and needs neither a test explorer nor a leak view, and the test adapter is
+  a stub — cost if wrong: a test explorer is missed while living in TyFPCode.
+- Ruling: the twelve `Ops*` methods move to Stage 4 with the licence manifest, release gates, bundle and
+  command line — real logic sits in `src/ops`, but the views print text into the output pane — cost if
+  wrong: release checks are run by script until then.
 
 R1 (docking presentation) and R2 (terminal view) were already in the old pin: `TTyToolWindowBar`,
 `TTyToolWindowManager` and `TTyTerminalView`.

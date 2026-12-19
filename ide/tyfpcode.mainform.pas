@@ -61,7 +61,7 @@ uses
   tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow, tyfpcode.ui.deployflow,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
   tyfpcode.ui.designerview, tyfpcode.ui.designinspector,
-  tyfpcode.ui.debugview, tyfpcode.ui.testview, tyfpcode.ui.diagview,
+  tyfpcode.ui.testview, tyfpcode.ui.diagview,
   tyfpcode.ui.extview, tyfpcode.ui.extsdkview, tyfpcode.ui.opsview, tyfpcode.ui.layout,
   tyfpcode.build.outputsurface, tyfpcode.build.outputchannels,
   tyfpcode.ui.outputview, tyfpcode.ui.problems, tyfpcode.ui.quickfix,
@@ -75,7 +75,7 @@ uses
   tyfpcode.test.debuglink;
 
 type
-  TTyShippedCommands = array[0..20] of string;
+  TTyShippedCommands = array[0..27] of string;
 
   TTyDocumentTabState = record
     Modified: Boolean;
@@ -280,7 +280,6 @@ type
     FDesignRenameButton: TTyButton;
     FDesignMemo: TTyMemo;
     FDesignView: TTyDesignerView;
-    FDebugView: TTyDebugView;
     FTestView: TTyTestView;
     FDiagView: TTyDiagView;
     FExtView: TTyExtView;
@@ -988,12 +987,6 @@ type
     function DesignerSelectedPrimary: string;
     procedure StageDesignerSceneForTest(const ARootName, ARootClass,
       AScenePayload: string);
-    function DebugNoteStopped(const ASessionId, ALocation, AStack,
-      ALocals: string; AEpoch: Int64): Boolean;
-    function DebugTryAcceptResult(const ASessionId: string; AEpoch: Int64;
-      out AReason: string): Boolean;
-    function DebugEvaluate(const AExpression: string;
-      out AReason: string): Boolean;
     function TestNoteRun(const ASuite, AResult: string): Boolean;
     function TestApplyFilter(const AFilter: string): Boolean;
     function TestNoteSourceChanged(const ASuite, ATest: string): Boolean;
@@ -1069,6 +1062,7 @@ resourcestring
   CommandTitleDebugStop = 'Stop Debugging';
   CommandTitleToggleBreakpoint = 'Toggle Breakpoint';
   CommandTitleShowDebug = 'Show Run and Debug';
+  CommandTitleKeybindings = 'Keyboard Shortcuts';
   CommandDebugNeedsAStop = 'Available while a debugged program is stopped.';
   CommandDebugNeedsARun = 'Available while a debugged program runs.';
   CommandDebugNeedsASession = 'Available while a program is debugged.';
@@ -1527,8 +1521,6 @@ begin
   FSourceRefresh.Free;
   FSourceRefresh := nil;
   FreeDesigner;
-  FDebugView.Free;
-  FDebugView := nil;
   FTestView.Free;
   FTestView := nil;
   FDiagView.Free;
@@ -2133,7 +2125,6 @@ begin
 
   FDesignView := TTyDesignerView.Create(FDesignMemo);
   FDesignView.RenderEmpty;
-  FDebugView := TTyDebugView.Create(FOutputMemo);
   FTestView := TTyTestView.Create(FOutputMemo);
   FDiagView := TTyDiagView.Create(FOutputMemo);
   FExtView := TTyExtView.Create(FOutputMemo);
@@ -3087,6 +3078,8 @@ begin
     CommandTitleToggleBreakpoint, 'Debug');
   FCenterRegistry.RegisterCommand('workbench.debug.view',
     CommandTitleShowDebug, 'Debug');
+  FCenterRegistry.RegisterCommand('workbench.keybindings',
+    CommandTitleKeybindings, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.reloadfromdisk',
     CommandTitleReloadFromDisk, 'File');
   FCenterRegistry.RegisterCommand('workbench.keepmine',
@@ -4744,6 +4737,16 @@ begin
     'editor', '', 0, 'default');
   FKeybindings.RegisterBinding('workbench.rename', 'F2', 'editor', '', 0,
     'default');
+  FKeybindings.RegisterBinding('workbench.debug.start', 'Shift+F9', '', '', 0,
+    'default');
+  FKeybindings.RegisterBinding('workbench.debug.stepover', 'F8', '', '', 0,
+    'default');
+  FKeybindings.RegisterBinding('workbench.debug.stepinto', 'F7', '', '', 0,
+    'default');
+  FKeybindings.RegisterBinding('workbench.debug.stepout', 'Shift+F8', '', '',
+    0, 'default');
+  FKeybindings.RegisterBinding('workbench.debug.togglebreakpoint', 'F5',
+    'editor', '', 0, 'default');
 end;
 
 procedure TMainForm.ShippedCommandIds(out ACommandIds: TTyShippedCommands);
@@ -4769,6 +4772,13 @@ begin
   ACommandIds[18] := 'workbench.notifications';
   ACommandIds[19] := 'workbench.newitem';
   ACommandIds[20] := 'workbench.deploy';
+  ACommandIds[21] := 'workbench.debug.start';
+  ACommandIds[22] := 'workbench.debug.pause';
+  ACommandIds[23] := 'workbench.debug.stepover';
+  ACommandIds[24] := 'workbench.debug.stepinto';
+  ACommandIds[25] := 'workbench.debug.stepout';
+  ACommandIds[26] := 'workbench.debug.stop';
+  ACommandIds[27] := 'workbench.debug.togglebreakpoint';
 end;
 
 procedure TMainForm.OpenKeybindings;
@@ -4840,7 +4850,9 @@ begin
   else if AId = 'workbench.toolchain' then
     OpenQuickPick(qplToolchain)
   else if AId = 'workbench.operations' then
-    OpenQuickPick(qplOperations)
+    OpenOperations
+  else if AId = 'workbench.keybindings' then
+    OpenKeybindings
   else if AId = 'workbench.rename' then
     StartRename
   else if AId = 'workbench.notifications' then
@@ -12330,38 +12342,6 @@ begin
   Result := DesignerSafeDiagnosticsText(FSafeActiveKey, FSafeMinimalKey,
     FSafeFailingClass, FSafeFailingPackage, FSafeLoadDetail,
     FSafeLogPath, FDesignerLfmVersion);
-end;
-
-function TMainForm.DebugNoteStopped(const ASessionId, ALocation, AStack,
-  ALocals: string; AEpoch: Int64): Boolean;
-begin
-  Result := False;
-  if not Assigned(FDebugView) then
-    Exit;
-  Result := FDebugView.RenderStopped(ASessionId, ALocation, AStack,
-    ALocals, AEpoch, '', '');
-  if Result and Assigned(FTestDebugLink) then
-    FTestDebugLink.NoteDebugStopped(ASessionId);
-end;
-
-function TMainForm.DebugTryAcceptResult(const ASessionId: string;
-  AEpoch: Int64; out AReason: string): Boolean;
-begin
-  Result := False;
-  AReason := '';
-  if not Assigned(FDebugView) then
-    Exit;
-  Result := FDebugView.TryAcceptResult(ASessionId, AEpoch, AReason);
-end;
-
-function TMainForm.DebugEvaluate(const AExpression: string;
-  out AReason: string): Boolean;
-begin
-  Result := False;
-  AReason := '';
-  if not Assigned(FDebugView) then
-    Exit;
-  Result := FDebugView.TryEvaluate(AExpression, AReason);
 end;
 
 function TMainForm.TestNoteRun(const ASuite, AResult: string): Boolean;

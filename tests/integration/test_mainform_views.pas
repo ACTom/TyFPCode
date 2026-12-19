@@ -169,10 +169,6 @@ type
     procedure ResolvingGenerationReopensMissingFormReady;
     procedure SafeModeRendersMinimalKeyWithFailingClassAndLog;
     procedure DesignStructureTextNamesTheButton;
-    procedure DebugStopRendersLocationPlusStackPlusLocals;
-    procedure DebugLateEpochNeverRepaints;
-    procedure DebugConsoleEvaluationWithCallsRefuses;
-    procedure TestDebugLinkKeepsRunningTestWhileStopped;
     procedure TestRunRendersGroupedResults;
     procedure TestFilterNarrowsByState;
     procedure TestStaleMarksAfterEdit;
@@ -3041,71 +3037,6 @@ begin
   DesignAnswerScene(2, 2, ScenePayload);
   AssertTrue('the structure names the button',
     Pos('M19Button2', FForm.DesignerStructureText('M19')) > 0);
-end;
-
-procedure TMainFormViewsTests.DebugStopRendersLocationPlusStackPlusLocals;
-var
-  MemoText: string;
-begin
-  AssertTrue('the debug stop renders',
-    FForm.DebugNoteStopped('session-1', 'main.pas(42)', 'main::Run',
-      'Counter=1', 1));
-  MemoText := (ChildNamed('OutputMemo') as TTyMemo).Lines.Text;
-  AssertTrue('the stop renders the location',
-    Pos('main.pas(42)', MemoText) > 0);
-  AssertTrue('the stop renders the shallow stack',
-    Pos('main::Run', MemoText) > 0);
-  AssertTrue('the stop renders locals',
-    Pos('Counter=1', MemoText) > 0);
-  AssertTrue('the location precedes the stack',
-    Pos('main.pas(42)', MemoText) < Pos('main::Run', MemoText));
-  AssertTrue('the stack precedes locals',
-    Pos('main::Run', MemoText) < Pos('Counter=1', MemoText));
-end;
-
-procedure TMainFormViewsTests.DebugLateEpochNeverRepaints;
-var
-  BeforeText, MemoText: string;
-  Reason: string;
-begin
-  AssertTrue('the fresh stop renders',
-    FForm.DebugNoteStopped('session-1', 'main.pas(42)', 'main::Run',
-      'Counter=1', 2));
-  BeforeText := (ChildNamed('OutputMemo') as TTyMemo).Lines.Text;
-  AssertFalse('a late result from the prior epoch never accepts',
-    FForm.DebugTryAcceptResult('session-1', 1, Reason));
-  AssertTrue('the refusal names StopEpoch',
-    Pos('StopEpoch', Reason) > 0);
-  MemoText := (ChildNamed('OutputMemo') as TTyMemo).Lines.Text;
-  AssertEquals('a late epoch never repaints', BeforeText, MemoText);
-end;
-
-procedure TMainFormViewsTests.DebugConsoleEvaluationWithCallsRefuses;
-var
-  Reason: string;
-begin
-  AssertFalse('console evaluation with calls refuses',
-    FForm.DebugEvaluate('Foo(1)', Reason));
-  AssertTrue('the refusal names the call policy',
-    Pos('call', Reason) > 0);
-end;
-
-procedure TMainFormViewsTests.TestDebugLinkKeepsRunningTestWhileStopped;
-var
-  MemoText: string;
-begin
-  AssertTrue('the test run renders',
-    FForm.TestNoteRun('TMathTests', 'TMathTests.Adds=passed'));
-  AssertTrue('the debug link binds its session',
-    FForm.TestDebugLink('TMathTests.Adds', 'dbg-1'));
-  AssertTrue('the debug stop renders',
-    FForm.DebugNoteStopped('dbg-1', 'main.pas(42)', 'main::Run',
-      'Counter=1', 1));
-  MemoText := (ChildNamed('OutputMemo') as TTyMemo).Lines.Text;
-  AssertTrue('the stopped test stays linked',
-    FForm.TestDebugLinkedTest = 'TMathTests.Adds');
-  AssertTrue('the stop renders the location',
-    Pos('main.pas(42)', MemoText) > 0);
 end;
 
 procedure TMainFormViewsTests.TestRunRendersGroupedResults;

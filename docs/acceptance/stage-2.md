@@ -359,3 +359,67 @@ changed, not the test.
 
 Not tested: breakpoints across a restart (not kept yet), and the look of the marks, which the window check
 judges.
+
+## Task 7 — decide the remaining unreachable methods
+
+**Version:** `0.9.410.0`. **Branch:** `feature/0.9-unreachable-methods`, cut from
+`feature/0.9-debug-in-window` at `ae935e6`.
+
+A scan of `TMainForm`'s public methods found 150 that nothing in the program calls. 92 are test seams and
+one is called from the program file. The other 57, with `DebugEvaluate`, which the scan missed because the
+controller has a method of that name, were decided by group; each decision is a
+ruling in `docs/status/current.md`, and `CLAUDE.md` now holds the rule that a method no window path
+reaches does not count as delivered.
+
+| Group | Methods | Decision |
+| --- | --- | --- |
+| `Debug*` | 3, and the text debug view | Deleted, with their four tests; Task 6's Run and Debug view replaced them |
+| `OpenKeybindings`, `OpenOperations` | 2 | Wired: Keyboard Shortcuts in the Command Center; the Operations command goes through `OpenOperations` |
+| `Designer*` | 22, two of them test hooks for the designer | Moved to Stage 3, with design-time packages |
+| `Ext*`, `Sdk*` | 8 | Moved to Stage 3, with the extension surface (S8) |
+| `Test*`, `Diag*` | 11 | Moved to Stage 3 |
+| `Ops*` | 12 | Moved to Stage 4, with the licence manifest and release gates |
+
+The overlay of key bindings now lists the seven debug commands as well; two inherited tests count 28
+commands instead of 21.
+
+Tests: one new (`TheCommandCenterOpensTheKeyboardShortcuts`), four deleted with the debug view, two
+inherited counts changed; the floor moves from 3551 to 3548. Mutations: removing the command's mapping
+fails `TheCommandCenterOpensTheKeyboardShortcuts`; leaving the step-over binding out fails
+`TheOverlayListsEveryShippedCommand`.
+
+## Tasks 3 to 7 together
+
+The five tasks sit on five branches stacked in order: `feature/0.9-self-host-trial`,
+`feature/0.9-rebuild-while-running`, `feature/0.9-real-debugger`, `feature/0.9-debug-in-window` and
+`feature/0.9-unreachable-methods`. Each carries its own version, records and mutations; the gate and the
+window check are run once for all of them, at the customer's request, and the branches merge in that order
+after sign-off.
+
+Stage 2's goal now holds in the implementer's hands: TyFPCode opens `tyfpcode.lpg`, navigates across its
+packages, builds itself in both modes from the window, debugs a program with breakpoints, stepping, the
+stack, locals and evaluation, and relaunches itself after rebuilding. Task 8, living in it, is use rather
+than a change; what it turns up becomes findings.
+
+**Gate:** `tools/gate.ps1` passed at git `dd2c8af`, 0.9.410.0, 3548 tests, 0 errors, 0 failures, on its
+second run, on 2026-12-19, in 20 minutes. The first run, at `87e0153`, lost `StagedFormFiltersToOneRow` and
+`InvokingFormSelectsThroughTheSelectionPathAndDismisses` to a recent file that a window probe stopped by
+force had left in the test program's settings (F137); `4ff56b2` starts the Command Center suite with no
+recent files. The untracked `fpctest*.tmp` files in `tests/fixtures/lpi` stay at 76 (F140).
+**Window check:** passed by the customer on 2026-12-19. **Accepted** 2026-12-19; the five branches merge
+in order.
+
+**Window check for Tasks 3 to 7**, in TyFPCode built from `feature/0.9-unreachable-methods`:
+1. Open `tyfpcode.lpg`, then `ide/tyfpcode.mainform.pas`. F12 on `TAppController` lands in
+   `src/app/tyfpcode.app.controller.pas`; Find References on a type lists its uses within a second or two.
+2. Ctrl+F9 builds `ide/tyfpcode.lpi`. The Problems view stays responsive while hints arrive; opening a
+   problem from a package unit opens that unit. Switch the build mode to Release and build again.
+3. Close TyFPCode, start it, and open a recent `.pas` from `ide/` on the Start Center: the group, the
+   project and the open files come back.
+4. With TyFPCode running from `build/Debug/bin`, build `ide/tyfpcode.lpi` in Debug: the build output says
+   the running `tyfpcode.exe` was moved aside, the build succeeds, and a toast offers a relaunch. Clicking
+   it closes this window and opens the new build on the same workspace.
+5. Debug a small console project: click the gutter (or F5) to set a red breakpoint, press Shift+F9. The
+   program stops with an arrow on the line, the Run and Debug view shows the variables and the call stack,
+   an expression typed into Evaluate and Enter shows its value, F8 steps, F9 continues, Ctrl+F2 stops.
+6. Ctrl+S saves the active file. The Command Center's Keyboard Shortcuts lists the debug keys.
