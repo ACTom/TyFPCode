@@ -7592,7 +7592,8 @@ var
   Handled: Boolean;
 begin
   Handled := False;
-  HandleCodeGutterClick(FCodeEditor, 0, ALine, Handled);
+  if Assigned(FCodeEditor.OnClickGutter) then
+    FCodeEditor.OnClickGutter(FCodeEditor, 0, ALine, Handled);
 end;
 
 procedure TMainForm.HandleDrawDebugMark(Sender: TObject; C: TCanvas;
