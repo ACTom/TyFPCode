@@ -441,6 +441,8 @@ type
     procedure AnAnswerAfterCancelIsDropped;
     procedure ACommitAgainstAnEditedDocumentRefusesWithItsReason;
     procedure PollStaysInsideTheTickBudget;
+    procedure ChunksInsideOnePaceReachTheOutputTogether;
+    procedure ProblemsRenderAtMostOnceASecondWhileBuilding;
     procedure TerminalOpenRoutesWorkingDirectoryScrollbackAndRunning;
     procedure TerminalStopCoversOpenSessionThroughEscalation;
     procedure TerminalFocusLeavesRunTargetUnchanged;
@@ -4741,6 +4743,49 @@ begin
     UnicodeString('const OldName = 2;'#10), FController.Document.Text);
   AssertEquals('the file on disk is untouched',
     'const OldName = 1;'#10, ReadSource('renametarget.pas'));
+end;
+
+procedure TControllerTests.ChunksInsideOnePaceReachTheOutputTogether;
+var
+  Rows: Integer;
+  Runner: TFakeProcessRunner;
+begin
+  WriteSource('hello.lpr', 'program hello;'#10'begin'#10'end.');
+  AssertTrue('open the source', FController.OpenFile(SourcePath('hello.lpr')));
+  AssertTrue('the build starts', FController.Build);
+  Runner := LastRunnerBesideTheWorker;
+  Runner.QueueChunk(UTF8String('first line'#13#10));
+  FController.Poll;
+  AssertTrue('the first chunk of an operation shows at once',
+    BuildChannelHolds('first line'));
+  Rows := FController.OutputChannels.View(tocBuild).RowCount;
+  Runner.QueueChunk(UTF8String('second line'#13#10));
+  FController.Poll;
+  AssertEquals('a chunk inside the pace waits for it', Rows,
+    FController.OutputChannels.View(tocBuild).RowCount);
+  Sleep(OutputPaceMs + 50);
+  FController.Poll;
+  AssertTrue('once the pace has passed it shows',
+    BuildChannelHolds('second line'));
+  Runner.QueueChunk(UTF8String('last line'#13#10));
+  Runner.QueueExit(0);
+  DrainController;
+  AssertTrue('what waits when the operation ends still shows',
+    BuildChannelHolds('last line'));
+  AssertEquals('and the surface holds every row',
+    FController.OutputChannels.View(tocBuild).RowCount,
+    FOutputSurface.Rows.Count);
+end;
+
+procedure TControllerTests.ProblemsRenderAtMostOnceASecondWhileBuilding;
+begin
+  AssertTrue('the first render is due', ProblemsRenderDue(True, 0, 5));
+  AssertFalse('a render inside a second of the last waits while building',
+    ProblemsRenderDue(True, 10000, 10000 + ProblemsBuildPaceMs - 1));
+  AssertTrue('a second after the last it is due',
+    ProblemsRenderDue(True, 10000, 10000 + ProblemsBuildPaceMs));
+  AssertTrue('when nothing builds a render is always due',
+    ProblemsRenderDue(False, 10000, 10001));
 end;
 
 procedure TControllerTests.PollStaysInsideTheTickBudget;

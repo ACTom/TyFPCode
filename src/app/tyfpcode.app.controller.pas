@@ -37,6 +37,8 @@ uses
   tyfpcode.app.externalchange;
 
 const
+  OutputPaceMs = QWord(250);
+  ProblemsBuildPaceMs = QWord(1000);
   ControllerShutdownMarginMs = QWord(500);
   ControllerShutdownDeadlineMs = ProcessStopRequestDeadlineMs +
     ProcessStopForcedDeadlineMs + ControllerShutdownMarginMs;
@@ -170,6 +172,11 @@ const
 
 type
   TAppOperationState = (aosIdle, aosBuilding, aosRunning, aosStopping);
+
+  TTyPendingOutput = record
+    Text: UTF8String;
+    IsStdErr: Boolean;
+  end;
   TTyOpenReason = (orUser, orNavigation);
   TTyStatusItem = (siBranch, siProblems, siOperations, siBuildContext,
     siLaunch, siToolchain, siCaret, siEncoding, siLineEnding, siLanguage,
@@ -274,6 +281,8 @@ type
     FDialogs: ITyAppDialogs;
     FEditorView: TTyEditorView;
     FExitObserved: Boolean;
+    FPendingOutput: array of TTyPendingOutput;
+    FOutputFlushedAt: QWord;
     FExternalTools: array of TTyExternalTool;
     FGraph: TTyWorkspaceGraph;
     FHealth: TTyPackageHealth;
@@ -563,6 +572,7 @@ type
     procedure ForgetArtifact;
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
+    procedure FlushPendingOutput;
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
     procedure NoteOutlineResponse(const AResponse: TTyLangResponse);
     procedure NoteRenameResponse(const AResponse: TTyLangResponse);
@@ -886,12 +896,22 @@ type
     property FpdocBuildCount: Integer read GetFpdocBuildCount;
   end;
 
+function ProblemsRenderDue(ABuilding: Boolean;
+  ALastRender, ANow: QWord): Boolean;
+
 implementation
 
 uses
   tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
   tyfpcode.term.import,
   tyfpcode.create.lazarusimport;
+
+function ProblemsRenderDue(ABuilding: Boolean;
+  ALastRender, ANow: QWord): Boolean;
+begin
+  Result := not ABuilding or (ALastRender = 0) or
+    (ANow - ALastRender >= ProblemsBuildPaceMs);
+end;
 
 function SameProjectPath(const ALeft, ARight: string): Boolean;
 begin
@@ -7147,6 +7167,8 @@ function TAppController.StartRunner(const ASpec: TProcessSpec;
   AChannel: TTyOutputChannel): Boolean;
 begin
   Result := False;
+  FPendingOutput := nil;
+  FOutputFlushedAt := 0;
   FRunner := FProcesses.CreateRunner;
   FRunner.SetOnChunk(@HandleChunk);
   FRunner.SetOnExit(@HandleExit);
@@ -7362,15 +7384,37 @@ end;
 
 procedure TAppController.HandleChunk(Sender: TObject; const AText: UTF8String;
   AIsStdErr: Boolean);
+var
+  Last: Integer;
 begin
   if AText = ProcessTruncationMarker then
     Exit;
-  if AIsStdErr then
-    FOutputChannels.View(OperationChannel).AppendText(AText,
-      tooStandardError)
+  Last := High(FPendingOutput);
+  if (Last >= 0) and (FPendingOutput[Last].IsStdErr = AIsStdErr) then
+    FPendingOutput[Last].Text := FPendingOutput[Last].Text + AText
   else
-    FOutputChannels.View(OperationChannel).AppendText(AText,
-      tooStandardOutput);
+  begin
+    SetLength(FPendingOutput, Last + 2);
+    FPendingOutput[Last + 1].Text := AText;
+    FPendingOutput[Last + 1].IsStdErr := AIsStdErr;
+  end;
+  if GetTickCount64 - FOutputFlushedAt >= OutputPaceMs then
+    FlushPendingOutput;
+end;
+
+procedure TAppController.FlushPendingOutput;
+var
+  Index: Integer;
+begin
+  FOutputFlushedAt := GetTickCount64;
+  for Index := 0 to High(FPendingOutput) do
+    if FPendingOutput[Index].IsStdErr then
+      FOutputChannels.View(OperationChannel).AppendText(
+        FPendingOutput[Index].Text, tooStandardError)
+    else
+      FOutputChannels.View(OperationChannel).AppendText(
+        FPendingOutput[Index].Text, tooStandardOutput);
+  FPendingOutput := nil;
 end;
 
 procedure TAppController.HandleExit(Sender: TObject; AExitCode: Integer);
@@ -7387,6 +7431,7 @@ begin
   FExitObserved := False;
   if Assigned(FRunner) then
     FLastStopOutcome := FRunner.StopOutcome;
+  FlushPendingOutput;
   FOutputChannels.View(OperationChannel).Flush;
   FinishedBuild := InterruptedOperation = aosBuilding;
   FinishedRun := InterruptedOperation = aosRunning;
@@ -7416,6 +7461,7 @@ procedure TAppController.AbandonOperation;
 begin
   FExitObserved := False;
   FLastStopOutcome := psoDeadlineExceeded;
+  FlushPendingOutput;
   FOutputChannels.View(OperationChannel).Flush;
   WriteQuietLine(OperationChannel, AbandonmentText(InterruptedOperation));
   FOperationState := aosIdle;
@@ -7427,6 +7473,7 @@ procedure TAppController.ReleaseRunner;
 begin
   if not Assigned(FRunner) then
     Exit;
+  FlushPendingOutput;
   FRunner.SetOnChunk(nil);
   FRunner.SetOnExit(nil);
   FRunner := nil;
@@ -7497,6 +7544,9 @@ begin
   if not Assigned(FRunner) then
     Exit;
   FRunner.Poll;
+  if (Length(FPendingOutput) > 0) and
+    (GetTickCount64 - FOutputFlushedAt >= OutputPaceMs) then
+    FlushPendingOutput;
   if FExitObserved then
     CompleteOperation
   else if (FOperationState = aosStopping) and

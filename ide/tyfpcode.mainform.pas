@@ -168,6 +168,7 @@ type
     FMultilineBound: Integer;
     FProblemsBuiltRows: Integer;
     FProblemsSignature: string;
+    FProblemsRenderedAt: QWord;
     FOutputSplitter: TTySplitter;
     FProjectsFrame: TTyProjectsFrame;
     FProjectSplitter: TTySplitter;
@@ -8882,7 +8883,12 @@ begin
       BoolToStr(Filter.LifecycleOnly, True) + '|' + Filter.Text;
     if (not Cleared) and (FProblemsSignature = Signature) then
       Exit;
+    if (not Cleared) and not ProblemsRenderDue(
+      FController.OperationState = aosBuilding, FProblemsRenderedAt,
+      GetTickCount64) then
+      Exit;
     FProblemsSignature := Signature;
+    FProblemsRenderedAt := GetTickCount64;
     FProblemsFrame.View.Render(FProblems, Filter, Context);
   finally
     Units.Free;
