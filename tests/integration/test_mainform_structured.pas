@@ -531,14 +531,25 @@ end;
 
 function TMainFormStructuredTests.ProblemsShown: string;
 var
+  Entry, Header: PTyTreeNode;
   Tree: TTyTreeView;
-  Index: Integer;
 begin
   Tree := Problems.ProblemsTree;
   Result := '';
-  for Index := 0 to Tree.Items.Count - 1 do
-    if (Tree.Items[Index].Parent = nil) or Tree.Items[Index].Parent.Expanded then
-      Result := Result + Tree.Items[Index].Text + '|';
+  Header := Tree.GetFirstChild(nil);
+  while Header <> nil do
+  begin
+    Result := Result + Tree.NodeText[Header] + '|';
+    Entry := nil;
+    if Tree.Expanded[Header] then
+      Entry := Tree.GetFirstChild(Header);
+    while Entry <> nil do
+    begin
+      Result := Result + Tree.NodeText[Entry] + '|';
+      Entry := Tree.GetNextSibling(Entry);
+    end;
+    Header := Tree.GetNextSibling(Header);
+  end;
 end;
 
 procedure TMainFormStructuredTests.StageTwoProblemFiles(out AFirst,
@@ -1456,12 +1467,12 @@ end;
 procedure TMainFormStructuredTests.DoubleClickingAProblemNavigates;
 var
   First, Second: string;
-  Item: TTyTreeNodeItem;
+  Node: PTyTreeNode;
 begin
   StageTwoProblemFiles(First, Second);
-  Item := Problems.Surface.NodeForTest(Problems.View.NodeForRow(3));
-  Problems.ProblemsTree.Selected := Item.Node;
-  Problems.ProblemsTree.OnNodeDblClick(Problems.ProblemsTree, Item.Node);
+  Node := Problems.Surface.TreeNodeOf(Problems.View.NodeForRow(3));
+  Problems.ProblemsTree.Selected := Node;
+  Problems.ProblemsTree.OnNodeDblClick(Problems.ProblemsTree, Node);
   AssertTrue('the second file opens',
     SameFileName(Second, FForm.Controller.Document.Path));
   AssertEquals('at the warning''s line', 2, Editor.Carets[0].PosY);

@@ -33,7 +33,7 @@ type
   private
     FChanging: Integer;
     FOnFilterChange: TNotifyEvent;
-    FSurface: TTyTreeViewSurface;
+    FSurface: TTyVirtualTreeSurface;
     FSurfaceRef: ITyTreeSurface;
     FView: TTyProblemsView;
     procedure HandleFilterButtonClick(Sender: TObject);
@@ -46,7 +46,7 @@ type
     function RowAt(ANode: PTyTreeNode): Integer;
     procedure ChooseSeverities(AChoice: Integer);
     procedure ChooseOption(ACheck: TTyCheckBox; AChecked: Boolean);
-    property Surface: TTyTreeViewSurface read FSurface;
+    property Surface: TTyVirtualTreeSurface read FSurface;
     property View: TTyProblemsView read FView;
     property OnFilterChange: TNotifyEvent read FOnFilterChange
       write FOnFilterChange;
@@ -69,7 +69,7 @@ begin
   ContextCheck.OnChange := @HandleOptionChange;
   ProducerCheck.OnChange := @HandleOptionChange;
   LifecycleCheck.OnChange := @HandleOptionChange;
-  FSurface := TTyTreeViewSurface.Create(ProblemsTree);
+  FSurface := TTyVirtualTreeSurface.Create(ProblemsTree);
   FSurfaceRef := FSurface;
   FView := TTyProblemsView.Create(FSurfaceRef);
 end;

@@ -272,6 +272,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="integration/test_treesurface.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="unit/test_lang_client.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>

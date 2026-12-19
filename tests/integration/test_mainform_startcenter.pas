@@ -223,15 +223,22 @@ end;
 
 function TProblemsRows.GetLines: TStrings;
 var
-  Index: Integer;
-  Item: TTyTreeNodeItem;
+  Entry, Header: PTyTreeNode;
 begin
   FLines.Clear;
-  for Index := 0 to FTree.Items.Count - 1 do
+  Header := FTree.GetFirstChild(nil);
+  while Header <> nil do
   begin
-    Item := FTree.Items[Index];
-    if (Item.Parent = nil) or Item.Parent.Expanded then
-      FLines.Add(Item.Text);
+    FLines.Add(FTree.NodeText[Header]);
+    Entry := nil;
+    if FTree.Expanded[Header] then
+      Entry := FTree.GetFirstChild(Header);
+    while Entry <> nil do
+    begin
+      FLines.Add(FTree.NodeText[Entry]);
+      Entry := FTree.GetNextSibling(Entry);
+    end;
+    Header := FTree.GetNextSibling(Header);
   end;
   Result := FLines;
 end;
