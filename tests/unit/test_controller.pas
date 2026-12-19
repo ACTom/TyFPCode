@@ -4770,8 +4770,9 @@ begin
   Runner.QueueChunk(UTF8String('last line'#13#10));
   Runner.QueueExit(0);
   DrainController;
-  AssertTrue('what waits when the operation ends still shows',
-    BuildChannelHolds('last line'));
+  Rows := FController.OutputChannels.View(tocBuild).RowCount;
+  AssertEquals('what waits when the operation ends shows before its end',
+    'last line', FController.OutputChannels.View(tocBuild).RowText(Rows - 2));
   AssertEquals('and the surface holds every row',
     FController.OutputChannels.View(tocBuild).RowCount,
     FOutputSurface.Rows.Count);
