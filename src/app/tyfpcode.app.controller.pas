@@ -17,7 +17,7 @@ uses
   tyfpcode.core.settings,
   tyfpcode.core.workspaceedit, tyfpcode.core.workspacegraph,
   tyfpcode.core.workspacesearch, tyfpcode.lazarus.lpkprovider,
-  tyfpcode.core.setaside,
+  tyfpcode.core.setaside, tyfpcode.debug.client, tyfpcode.debug.payload,
   tyfpcode.term.session, tyfpcode.term.store, tyfpcode.term.task,
   tyfpcode.term.commandtask, tyfpcode.term.history, tyfpcode.term.variables,
   tyfpcode.term.tools, tyfpcode.term.crashledger,
@@ -98,6 +98,11 @@ resourcestring
   AppMessageDeployOverwritesBuild =
     'The destination would overwrite the build output: ';
   AppOutputDeployPrefix = 'Deploy: ';
+  AppMessageRunWhileDebugging =
+    'A program is being debugged; stop debugging before running.';
+  AppMessageDebugAlreadyRunning = 'A program is already being debugged.';
+  AppOutputDebugStartFormat = 'Debugging %s';
+  AppOutputDebugExitedFormat = 'The debugged program exited with code %d.';
   AppOutputSetAsideFormat =
     'The running %s was moved to %s so the build can replace it.';
   AppOutputSetAsideRestoredFormat =
@@ -181,6 +186,13 @@ type
   TTyPendingOutput = record
     Text: UTF8String;
     IsStdErr: Boolean;
+  end;
+
+  TTyBreakpointLines = array of Integer;
+
+  TTyFileBreakpoints = record
+    FileName: string;
+    Lines: TTyBreakpointLines;
   end;
   TTyOpenReason = (orUser, orNavigation);
   TTyStatusItem = (siBranch, siProblems, siOperations, siBuildContext,
@@ -291,6 +303,15 @@ type
     FRelaunchAvailable: Boolean;
     FRunningExecutable: string;
     FSetAside: TTySetAside;
+    FDebug: TTyDebugClient;
+    FDebugBreakpoints: array of TTyFileBreakpoints;
+    FDebugFrame: Integer;
+    FDebugOutputPath: string;
+    FDebugOutputRead: Int64;
+    FDebugReported: Boolean;
+    FDebugSeenChanges: Integer;
+    FDebugSeenEpoch: Int64;
+    FDebugSessions: Integer;
     FOutputFlushedAt: QWord;
     FExternalTools: array of TTyExternalTool;
     FGraph: TTyWorkspaceGraph;
@@ -583,6 +604,20 @@ type
       AIsStdErr: Boolean);
     procedure FlushPendingOutput;
     function StartCompilerRunner(const APlan: TBuildPlan): Boolean;
+    function ResolveLaunchTarget(out AArtifact, ARoot: string): Boolean;
+    function DebugAdapterPath: string;
+    function DebugBreakpointIndex(const AFileName: string): Integer;
+    procedure PollDebugging;
+    procedure ReadDebugOutput;
+    function GetDebugging: Boolean;
+    function GetDebugState: TTyDebugClientState;
+    function GetDebugStop: TTyDebugStop;
+    function GetDebugFrames: TTyDebugFrames;
+    function GetDebugVariables: TTyDebugVariables;
+    function GetDebugEvaluation: TTyDebugValue;
+    function GetDebugEvaluationError: string;
+    function GetDebugReason: string;
+    function GetDebugChanges: Integer;
     procedure RestoreSetAsideArtifact;
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
     procedure NoteOutlineResponse(const AResponse: TTyLangResponse);
@@ -674,6 +709,30 @@ type
     function BuildProject(const AProjectPath: string;
       AIntent: TBuildIntent): Boolean;
     function BuildAll: Boolean;
+    function ToggleBreakpoint(const AFileName: string;
+      ALine: Integer): Boolean;
+    function BreakpointLines(const AFileName: string): TTyBreakpointLines;
+    function BreakpointStateAt(const AFileName: string;
+      ALine: Integer): TTyDebugBreakpointState;
+    function StartDebugging: Boolean;
+    procedure DebugContinue;
+    procedure DebugStepOver;
+    procedure DebugStepInto;
+    procedure DebugStepOut;
+    procedure DebugPause;
+    procedure StopDebugging;
+    procedure SelectDebugFrame(AFrame: Integer);
+    procedure DebugEvaluate(const AExpression: string);
+    property Debugging: Boolean read GetDebugging;
+    property DebugState: TTyDebugClientState read GetDebugState;
+    property DebugStop: TTyDebugStop read GetDebugStop;
+    property DebugFrames: TTyDebugFrames read GetDebugFrames;
+    property DebugFrame: Integer read FDebugFrame;
+    property DebugVariables: TTyDebugVariables read GetDebugVariables;
+    property DebugEvaluation: TTyDebugValue read GetDebugEvaluation;
+    property DebugEvaluationError: string read GetDebugEvaluationError;
+    property DebugReason: string read GetDebugReason;
+    property DebugChanges: Integer read GetDebugChanges;
     procedure SetRunningExecutable(const APath: string;
       const AArguments: array of string);
     function Relaunch(const AOpenPath: string): Boolean;
@@ -1185,6 +1244,7 @@ var
   Index: Integer;
 begin
   StopActiveOperation;
+  FreeAndNil(FDebug);
   FreeAndNil(FDependencies);
   FreeAndNil(FPackageLinks);
   for Index := 0 to High(FTerminals) do
@@ -6943,6 +7003,323 @@ begin
   Result := True;
 end;
 
+function TAppController.DebugAdapterPath: string;
+begin
+  Result := ExtractFilePath(FWorkerPath) + 'tyfpcode-debugadapter.exe';
+end;
+
+function TAppController.DebugBreakpointIndex(const AFileName: string): Integer;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FDebugBreakpoints) do
+    if SameFileName(FDebugBreakpoints[Index].FileName, AFileName) then
+      Exit(Index);
+  Result := -1;
+end;
+
+function TAppController.ToggleBreakpoint(const AFileName: string;
+  ALine: Integer): Boolean;
+var
+  At, Found, Index: Integer;
+  Lines: TTyBreakpointLines;
+begin
+  At := DebugBreakpointIndex(AFileName);
+  if At < 0 then
+  begin
+    At := Length(FDebugBreakpoints);
+    SetLength(FDebugBreakpoints, At + 1);
+    FDebugBreakpoints[At].FileName := AFileName;
+  end;
+  Lines := FDebugBreakpoints[At].Lines;
+  Found := -1;
+  for Index := 0 to High(Lines) do
+    if Lines[Index] = ALine then
+      Found := Index;
+  Result := Found < 0;
+  if Result then
+  begin
+    SetLength(Lines, Length(Lines) + 1);
+    Lines[High(Lines)] := ALine;
+  end
+  else
+  begin
+    for Index := Found to High(Lines) - 1 do
+      Lines[Index] := Lines[Index + 1];
+    SetLength(Lines, Length(Lines) - 1);
+  end;
+  FDebugBreakpoints[At].Lines := Lines;
+  if Assigned(FDebug) then
+    FDebug.SetBreakpoints(FDebugBreakpoints[At].FileName, Lines);
+end;
+
+function TAppController.BreakpointLines(
+  const AFileName: string): TTyBreakpointLines;
+var
+  At: Integer;
+begin
+  Result := nil;
+  At := DebugBreakpointIndex(AFileName);
+  if At >= 0 then
+    Result := Copy(FDebugBreakpoints[At].Lines);
+end;
+
+function TAppController.BreakpointStateAt(const AFileName: string;
+  ALine: Integer): TTyDebugBreakpointState;
+begin
+  if Assigned(FDebug) and FDebug.Active then
+    Result := FDebug.BreakpointState(AFileName, ALine)
+  else
+    Result := dbsPending;
+end;
+
+function TAppController.StartDebugging: Boolean;
+var
+  Artifact, RunRoot: string;
+  Index: Integer;
+  Launch: TTyDebugLaunch;
+  Plan: TRunPlan;
+begin
+  Result := False;
+  if Debugging then
+  begin
+    FDialogs.ReportMessage(AppMessageDebugAlreadyRunning);
+    Exit;
+  end;
+  if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) then
+  begin
+    FDialogs.ReportMessage(AppMessageRunWhileBusy);
+    Exit;
+  end;
+  if not ResolveLaunchTarget(Artifact, RunRoot) then
+    Exit;
+  Plan := TLocalRunPlanner.Plan(Artifact, RunRoot);
+  Inc(FDebugSessions);
+  FDebugOutputPath := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+    Format('tyfpcode-debug-%d-%d.txt', [GetProcessID, FDebugSessions]);
+  if FileExists(FDebugOutputPath) then
+    SysUtils.DeleteFile(FDebugOutputPath);
+  FDebugOutputRead := 0;
+  Launch := Default(TTyDebugLaunch);
+  Launch.ExecutablePath := Plan.ProcessSpec.Executable;
+  Launch.Arguments := Copy(Plan.ProcessSpec.Arguments);
+  Launch.WorkingDirectory := Plan.ProcessSpec.WorkingDirectory;
+  Launch.OutputPath := FDebugOutputPath;
+  if not Assigned(FDebug) then
+    FDebug := TTyDebugClient.Create(FProcesses, DebugAdapterPath);
+  for Index := 0 to High(FDebugBreakpoints) do
+    FDebug.SetBreakpoints(FDebugBreakpoints[Index].FileName,
+      FDebugBreakpoints[Index].Lines);
+  FOutputChannels.View(tocRun).Clear;
+  WriteCommandLine(tocRun, Format(AppOutputDebugStartFormat,
+    [Plan.DisplayCommand]));
+  FDebugFrame := 0;
+  FDebugSeenEpoch := 0;
+  FDebugReported := False;
+  Result := FDebug.Launch(Launch);
+  if not Result then
+    FDialogs.ReportMessage(FDebug.Reason);
+end;
+
+procedure TAppController.DebugContinue;
+begin
+  if Assigned(FDebug) then
+    FDebug.Continue_;
+end;
+
+procedure TAppController.DebugStepOver;
+begin
+  if Assigned(FDebug) then
+    FDebug.StepOver;
+end;
+
+procedure TAppController.DebugStepInto;
+begin
+  if Assigned(FDebug) then
+    FDebug.StepInto;
+end;
+
+procedure TAppController.DebugStepOut;
+begin
+  if Assigned(FDebug) then
+    FDebug.StepOut;
+end;
+
+procedure TAppController.DebugPause;
+begin
+  if Assigned(FDebug) then
+    FDebug.Pause;
+end;
+
+procedure TAppController.StopDebugging;
+begin
+  if Assigned(FDebug) then
+    FDebug.Terminate;
+end;
+
+procedure TAppController.SelectDebugFrame(AFrame: Integer);
+begin
+  if not Assigned(FDebug) or (FDebug.State <> dcsStopped) then
+    Exit;
+  FDebugFrame := AFrame;
+  FDebug.RequestVariables(AFrame);
+end;
+
+procedure TAppController.DebugEvaluate(const AExpression: string);
+begin
+  if Assigned(FDebug) then
+    FDebug.Evaluate(AExpression, FDebugFrame);
+end;
+
+function TAppController.GetDebugging: Boolean;
+begin
+  Result := Assigned(FDebug) and FDebug.Active;
+end;
+
+function TAppController.GetDebugState: TTyDebugClientState;
+begin
+  if Assigned(FDebug) then
+    Result := FDebug.State
+  else
+    Result := dcsIdle;
+end;
+
+function TAppController.GetDebugStop: TTyDebugStop;
+begin
+  if Assigned(FDebug) then
+    Result := FDebug.Stop
+  else
+    Result := Default(TTyDebugStop);
+end;
+
+function TAppController.GetDebugFrames: TTyDebugFrames;
+begin
+  if Assigned(FDebug) then
+    Result := FDebug.Frames
+  else
+    Result := nil;
+end;
+
+function TAppController.GetDebugVariables: TTyDebugVariables;
+begin
+  if Assigned(FDebug) then
+    Result := FDebug.Variables
+  else
+    Result := nil;
+end;
+
+function TAppController.GetDebugEvaluation: TTyDebugValue;
+begin
+  if Assigned(FDebug) then
+    Result := FDebug.Evaluation
+  else
+    Result := Default(TTyDebugValue);
+end;
+
+function TAppController.GetDebugEvaluationError: string;
+begin
+  if Assigned(FDebug) then
+    Result := FDebug.EvaluationError
+  else
+    Result := '';
+end;
+
+function TAppController.GetDebugReason: string;
+begin
+  if Assigned(FDebug) then
+    Result := FDebug.Reason
+  else
+    Result := '';
+end;
+
+function TAppController.GetDebugChanges: Integer;
+begin
+  if Assigned(FDebug) then
+    Result := FDebug.Changes
+  else
+    Result := 0;
+end;
+
+procedure TAppController.ReadDebugOutput;
+var
+  Bytes: Int64;
+  Chunk: UTF8String;
+  Stream: TFileStream;
+begin
+  if (FDebugOutputPath = '') or not FileExists(FDebugOutputPath) then
+    Exit;
+  try
+    Stream := TFileStream.Create(FDebugOutputPath,
+      fmOpenRead or fmShareDenyNone);
+  except
+    Exit;
+  end;
+  try
+    Bytes := Stream.Size - FDebugOutputRead;
+    if Bytes <= 0 then
+      Exit;
+    if Bytes > ProcessReadLimitPerPollBytes then
+      Bytes := ProcessReadLimitPerPollBytes;
+    SetLength(Chunk, Bytes);
+    Stream.Position := FDebugOutputRead;
+    Bytes := Stream.Read(Chunk[1], Bytes);
+    SetLength(Chunk, Bytes);
+    Inc(FDebugOutputRead, Bytes);
+  finally
+    Stream.Free;
+  end;
+  if Chunk <> '' then
+    FOutputChannels.View(tocRun).AppendText(Chunk, tooStandardOutput);
+end;
+
+procedure TAppController.PollDebugging;
+var
+  StoppedAt: TTyDebugStop;
+begin
+  if not Assigned(FDebug) then
+    Exit;
+  FDebug.Poll;
+  ReadDebugOutput;
+  if FDebug.Changes = FDebugSeenChanges then
+    Exit;
+  FDebugSeenChanges := FDebug.Changes;
+  case FDebug.State of
+    dcsStopped:
+      if FDebug.StopEpoch <> FDebugSeenEpoch then
+      begin
+        FDebugSeenEpoch := FDebug.StopEpoch;
+        FDebugFrame := 0;
+        StoppedAt := FDebug.Stop;
+        if (StoppedAt.FileName <> '') and FileExists(StoppedAt.FileName) then
+        begin
+          if not Assigned(FStore.Active) or
+            not SameFileName(FStore.Active.Path, StoppedAt.FileName) then
+            OpenFile(StoppedAt.FileName);
+          if Assigned(FStore.Active) and
+            SameFileName(FStore.Active.Path, StoppedAt.FileName) then
+            NavigateTo(StoppedAt.Line, 1);
+        end;
+        FDebug.RequestStack;
+        FDebug.RequestVariables(0);
+      end;
+    dcsExited:
+      if not FDebugReported then
+      begin
+        FDebugReported := True;
+        ReadDebugOutput;
+        FOutputChannels.View(tocRun).Flush;
+        WriteQuietLine(tocRun, Format(AppOutputDebugExitedFormat,
+          [FDebug.ExitCode]));
+      end;
+    dcsFailed:
+      if not FDebugReported then
+      begin
+        FDebugReported := True;
+        FDialogs.ReportMessage(FDebug.Reason);
+      end;
+  end;
+end;
+
 function TAppController.StartCompilerRunner(const APlan: TBuildPlan): Boolean;
 begin
   FSetAside := Default(TTySetAside);
@@ -7269,20 +7646,15 @@ begin
   Result := True;
 end;
 
-function TAppController.Run: Boolean;
+function TAppController.ResolveLaunchTarget(out AArtifact,
+  ARoot: string): Boolean;
 var
-  HookRun: TTyTaskRun;
-  Hooks: TTyLaunchHooks;
-  Plan: TRunPlan;
-  TargetPath, Artifact, RunRoot: string;
+  Artifact, RunRoot, TargetPath: string;
   Target: TTyProject;
 begin
   Result := False;
-  if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) then
-  begin
-    FDialogs.ReportMessage(AppMessageRunWhileBusy);
-    Exit;
-  end;
+  AArtifact := '';
+  ARoot := '';
   TargetPath := RunTargetPath;
   if TargetPath <> '' then
   begin
@@ -7331,6 +7703,31 @@ begin
     Artifact := FArtifactPath;
     RunRoot := ExtractFileDir(FStore.Active.Path);
   end;
+  AArtifact := Artifact;
+  ARoot := RunRoot;
+  Result := True;
+end;
+
+function TAppController.Run: Boolean;
+var
+  HookRun: TTyTaskRun;
+  Hooks: TTyLaunchHooks;
+  Plan: TRunPlan;
+  Artifact, RunRoot: string;
+begin
+  Result := False;
+  if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) then
+  begin
+    FDialogs.ReportMessage(AppMessageRunWhileBusy);
+    Exit;
+  end;
+  if Debugging then
+  begin
+    FDialogs.ReportMessage(AppMessageRunWhileDebugging);
+    Exit;
+  end;
+  if not ResolveLaunchTarget(Artifact, RunRoot) then
+    Exit;
 
   FLastExitCode := 0;
   FLastStopOutcome := psoNone;
@@ -7616,6 +8013,7 @@ begin
     RefreshOutlineIfStale;
     FLanguage.Poll;
   end;
+  PollDebugging;
   PollDocClient;
   PollFpdocBuilds;
   PollTerminals;

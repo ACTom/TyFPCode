@@ -9,6 +9,7 @@ uses
   tyfpcode.app.controller, tyfpcode.build.diagnostics,
   tyfpcode.core.process, tyfpcode.core.toolchain, tyfpcode.core.textsurface,
   tyfpcode.build.outputsurface, tyfpcode.build.outputchannels,
+  tyfpcode.debug.client, tyfpcode.debug.payload,
   test_controller, test_editor_binding, test_support;
 
 type
@@ -25,6 +26,8 @@ type
     FOutputView: TTyOutputView;
     FRoot: string;
     function DriveToIdle(ATimeoutMs: QWord): Boolean;
+    function DriveUntilDebug(AState: TTyDebugClientState): Boolean;
+    function DriveUntilRunChannelHolds(const AText: string): Boolean;
     function DriveUntilRowContains(const AMarker: string;
       ATimeoutMs: QWord): Boolean;
     function StageCorpusProject(const ALprText: RawByteString): string;
@@ -39,6 +42,7 @@ type
     procedure RealLazBuildOfABrokenProjectNavigatesIntoTheNamedUnit;
     procedure RealHelloRunsTheEditedProgramAndReportsExitZero;
     procedure RealLoopIsStoppedAndItsTerminationIsObserved;
+    procedure RealDebuggingStopsAtABreakpointInAProject;
   end;
 
 implementation
@@ -129,6 +133,39 @@ begin
     Sleep(RealBuildPollMs);
   end;
   Result := FController.OperationState = aosIdle;
+end;
+
+function TControllerBuildIntegrationTests.DriveUntilDebug(
+  AState: TTyDebugClientState): Boolean;
+var
+  Deadline: QWord;
+begin
+  Deadline := GetTickCount64 + RealBuildTimeoutMs;
+  while (FController.DebugState <> AState) and
+    (GetTickCount64 < Deadline) do
+  begin
+    FController.Poll;
+    Sleep(RealBuildPollMs);
+  end;
+  Result := FController.DebugState = AState;
+end;
+
+function TControllerBuildIntegrationTests.DriveUntilRunChannelHolds(
+  const AText: string): Boolean;
+var
+  Deadline: QWord;
+  Index: Integer;
+begin
+  Deadline := GetTickCount64 + 10000;
+  repeat
+    FController.Poll;
+    for Index := 0 to FController.OutputChannels.View(tocRun).RowCount - 1 do
+      if Pos(AText, FController.OutputChannels.View(tocRun).RowText(
+        Index)) > 0 then
+        Exit(True);
+    Sleep(RealBuildPollMs);
+  until GetTickCount64 > Deadline;
+  Result := False;
 end;
 
 function TControllerBuildIntegrationTests.DriveUntilRowContains(
@@ -359,6 +396,61 @@ begin
     'Run finished with exit code ' + IntToStr(ProcessTerminationExitCode),
     FOutputSurface.Rows[FOutputSurface.Rows.Count - 1]);
   AssertTrue('the workbench is usable again', FController.CanBuild);
+end;
+
+procedure TControllerBuildIntegrationTests.
+  RealDebuggingStopsAtABreakpointInAProject;
+var
+  Deadline: QWord;
+  Line: Integer;
+  ProjectPath, SourcePath: string;
+begin
+  ProjectPath := StageCorpusProject('program generated;'#10#10 +
+    '{$mode objfpc}{$H+}'#10#10'var'#10'  Total: Integer;'#10#10'begin'#10 +
+    '  Total := 41;'#10'  Total := Total + 1;'#10 +
+    '  WriteLn(''generated '', Total);'#10'end.'#10);
+  SourcePath := IncludeTrailingPathDelimiter(FRoot) + 'generated.lpr';
+  Line := 10;
+  AssertTrue('the project opens', FController.OpenProject(ProjectPath));
+  FController.ToggleBreakpoint(SourcePath, Line);
+  AssertTrue('the project builds', FController.Build);
+  AssertTrue('lazbuild finishes', DriveToIdle(RealBuildTimeoutMs));
+  AssertEquals('and succeeds', 0, FController.LastExitCode);
+  AssertTrue('debugging starts', FController.StartDebugging);
+  AssertTrue('the program stops: ' + FController.DebugReason,
+    DriveUntilDebug(dcsStopped));
+  AssertEquals('on the breakpoint', Line, FController.DebugStop.Line);
+  AssertTrue('its file is the document', SameFileName(
+    FController.Document.Path, SourcePath));
+  AssertEquals('with the caret on the line', Line - 1,
+    FEditorSurface.CaretLine);
+  Deadline := GetTickCount64 + RealBuildTimeoutMs;
+  while (Length(FController.DebugFrames) = 0) and
+    (GetTickCount64 < Deadline) do
+  begin
+    FController.Poll;
+    Sleep(RealBuildPollMs);
+  end;
+  AssertTrue('the stack arrives', Length(FController.DebugFrames) > 0);
+  FController.DebugEvaluate('Total');
+  Deadline := GetTickCount64 + RealBuildTimeoutMs;
+  while (FController.DebugEvaluation.Value = '') and
+    (FController.DebugEvaluationError = '') and (GetTickCount64 < Deadline) do
+  begin
+    FController.Poll;
+    Sleep(RealBuildPollMs);
+  end;
+  AssertEquals('a global evaluates: ' + FController.DebugEvaluationError, '41',
+    FController.DebugEvaluation.Value);
+  FController.DebugStepOver;
+  AssertTrue('the step runs and stops', DriveUntilDebug(dcsRunning) or
+    (FController.DebugState = dcsStopped));
+  AssertTrue('it stops again', DriveUntilDebug(dcsStopped));
+  AssertEquals('on the next line', Line + 1, FController.DebugStop.Line);
+  FController.DebugContinue;
+  AssertTrue('the program ends', DriveUntilDebug(dcsExited));
+  AssertTrue('what it printed reaches the run channel',
+    DriveUntilRunChannelHolds('generated 42'));
 end;
 
 initialization
