@@ -387,3 +387,31 @@ Tests: one new (`TheCommandCenterOpensTheKeyboardShortcuts`), four deleted with 
 inherited counts changed; the floor moves from 3551 to 3548. Mutations: removing the command's mapping
 fails `TheCommandCenterOpensTheKeyboardShortcuts`; leaving the step-over binding out fails
 `TheOverlayListsEveryShippedCommand`.
+
+## Tasks 3 to 7 together
+
+The five tasks sit on five branches stacked in order: `feature/0.9-self-host-trial`,
+`feature/0.9-rebuild-while-running`, `feature/0.9-real-debugger`, `feature/0.9-debug-in-window` and
+`feature/0.9-unreachable-methods`. Each carries its own version, records and mutations; the gate and the
+window check are run once for all of them, at the customer's request, and the branches merge in that order
+after sign-off.
+
+Stage 2's goal now holds in the implementer's hands: TyFPCode opens `tyfpcode.lpg`, navigates across its
+packages, builds itself in both modes from the window, debugs a program with breakpoints, stepping, the
+stack, locals and evaluation, and relaunches itself after rebuilding. Task 8, living in it, is use rather
+than a change; what it turns up becomes findings.
+
+**Window check for Tasks 3 to 7**, in TyFPCode built from `feature/0.9-unreachable-methods`:
+1. Open `tyfpcode.lpg`, then `ide/tyfpcode.mainform.pas`. F12 on `TAppController` lands in
+   `src/app/tyfpcode.app.controller.pas`; Find References on a type lists its uses within a second or two.
+2. Ctrl+F9 builds `ide/tyfpcode.lpi`. The Problems view stays responsive while hints arrive; opening a
+   problem from a package unit opens that unit. Switch the build mode to Release and build again.
+3. Close TyFPCode, start it, and open a recent `.pas` from `ide/` on the Start Center: the group, the
+   project and the open files come back.
+4. With TyFPCode running from `build/Debug/bin`, build `ide/tyfpcode.lpi` in Debug: the build output says
+   the running `tyfpcode.exe` was moved aside, the build succeeds, and a toast offers a relaunch. Clicking
+   it closes this window and opens the new build on the same workspace.
+5. Debug a small console project: click the gutter (or F5) to set a red breakpoint, press Shift+F9. The
+   program stops with an arrow on the line, the Run and Debug view shows the variables and the call stack,
+   an expression typed into Evaluate and Enter shows its value, F8 steps, F9 continues, Ctrl+F2 stops.
+6. Ctrl+S saves the active file. The Command Center's Keyboard Shortcuts lists the debug keys.
