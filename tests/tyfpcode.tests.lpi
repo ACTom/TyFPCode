@@ -280,6 +280,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="unit/test_designscene.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="unit/test_lang_client.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>

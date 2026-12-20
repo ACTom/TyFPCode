@@ -78,6 +78,7 @@ uses
   test_mainform_debug,
   test_treesurface,
   test_designerworker,
+  test_designscene,
   test_lang_client,
   test_outline_view,
   test_projectgroup,
