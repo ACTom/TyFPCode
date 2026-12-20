@@ -60,6 +60,7 @@ type
     procedure TheFrameIsRealPixels;
     procedure TheSceneGivesEveryControlItsPlaceInTheImage;
     procedure TheFormNeverShowsOnTheScreen;
+    procedure TheInspectorReadsTheRealProperties;
   end;
 
 implementation
@@ -538,6 +539,39 @@ begin
   AssertTrue('the host runs', Search.ProcessId <> 0);
   EnumWindows(@CountHostWindowOnScreen, LPARAM(@Search));
   AssertEquals('no host window is on the user''s screen', 0, Search.OnScreen);
+end;
+
+procedure TDesignerWorkerTests.TheInspectorReadsTheRealProperties;
+var
+  Path: string;
+  Request: TTyDesignerRequest;
+  Response: TTyDesignerResponse;
+  Snapshot: TTyDesignerInspectorSnapshot;
+  Index: Integer;
+  Reason, Values: string;
+begin
+  Path := WriteForm('inspected.lfm', 'object Form1: TTyForm'#10 +
+    '  Width = 400'#10'  Height = 300'#10 +
+    '  object Panel1: TTyPanel'#10'    Left = 40'#10'    Height = 100'#10 +
+    '    Top = 30'#10'    Width = 200'#10'    Caption = ''Banner'''#10 +
+    '  end'#10'end'#10);
+  AssertTrue('the open is answered', Open(Path, Response));
+  AssertTrue('the form loads: ' + Response.Reason, Response.Outcome = dvoOk);
+  Request := Default(TTyDesignerRequest);
+  Request.Verb := dsvInspector;
+  Request.Component := 'Panel1';
+  AssertTrue('the inspector read is answered', FHarness.Ask(Request,
+    Response));
+  AssertTrue('and succeeds: ' + Response.Reason, Response.Outcome = dvoOk);
+  AssertTrue('the snapshot decodes: ' + Reason,
+    DecodeDesignerInspectorSnapshot(PayloadText(Response), Snapshot, Reason));
+  Values := '';
+  for Index := 0 to High(Snapshot.Entries) do
+    Values := Values + Snapshot.Entries[Index].Path + '=' +
+      Snapshot.Entries[Index].CurrentValue + ';';
+  AssertTrue('the real width: ' + Values, Pos('Width=200;', Values) > 0);
+  AssertTrue('the real left: ' + Values, Pos('Left=40;', Values) > 0);
+  AssertTrue('the real caption: ' + Values, Pos('Caption=Banner;', Values) > 0);
 end;
 
 initialization

@@ -137,7 +137,7 @@ procedure RunDesignerHostSelfTest;
 implementation
 
 uses
-  Windows, Forms, Controls, Graphics, IntfGraphics, FPImage, TypInfo,
+  Windows, Variants, Forms, Controls, Graphics, IntfGraphics, FPImage, TypInfo,
   tyControls.Form, tyControls.Frame, tyControls.Dialogs, ATButtons;
 
 const
@@ -1940,10 +1940,17 @@ begin
     (AName = 'TabOrder') or (AName = 'TabStop');
 end;
 
+const
+  DesignerInspectorProperties: array[0..9] of string = ('Caption', 'Text',
+    'Left', 'Top', 'Width', 'Height', 'Enabled', 'Visible', 'TabOrder',
+    'TabStop');
+
 function DesignerHostInspectorSnapshot(AEngine: TTyDesignerHostEngine;
   const AComponent: string; out ASnapshotText: string): Boolean;
 var
+  Count, Index: Integer;
   Found: TComponent;
+  Info: PPropInfo;
   Snapshot: TTyDesignerInspectorSnapshot;
 begin
   ASnapshotText := '';
@@ -1958,15 +1965,33 @@ begin
   Snapshot := Default(TTyDesignerInspectorSnapshot);
   Snapshot.Component := Found.Name;
   Snapshot.DesignRevision := AEngine.DesignRevision;
-  SetLength(Snapshot.Entries, 2);
-  Snapshot.Entries[0].Path := 'Caption';
-  Snapshot.Entries[0].Kind := 'text';
-  Snapshot.Entries[0].CurrentValue := Found.Name;
-  Snapshot.Entries[0].ReadOnlyReason := '';
-  Snapshot.Entries[1].Path := 'Left';
-  Snapshot.Entries[1].Kind := 'number';
-  Snapshot.Entries[1].CurrentValue := '24';
-  Snapshot.Entries[1].ReadOnlyReason := '';
+  SetLength(Snapshot.Entries, Length(DesignerInspectorProperties) + 1);
+  Count := 0;
+  Snapshot.Entries[Count].Path := 'Name';
+  Snapshot.Entries[Count].Kind := 'text';
+  Snapshot.Entries[Count].CurrentValue := Found.Name;
+  Snapshot.Entries[Count].ReadOnlyReason := '';
+  Inc(Count);
+  for Index := 0 to High(DesignerInspectorProperties) do
+  begin
+    Info := GetPropInfo(Found, DesignerInspectorProperties[Index]);
+    if Info = nil then
+      Continue;
+    Snapshot.Entries[Count].Path := DesignerInspectorProperties[Index];
+    case Info^.PropType^.Kind of
+      tkInteger, tkInt64, tkFloat:
+        Snapshot.Entries[Count].Kind := 'number';
+      tkBool, tkEnumeration:
+        Snapshot.Entries[Count].Kind := 'boolean';
+    else
+      Snapshot.Entries[Count].Kind := 'text';
+    end;
+    Snapshot.Entries[Count].CurrentValue :=
+      VarToStr(GetPropValue(Found, Info, True));
+    Snapshot.Entries[Count].ReadOnlyReason := '';
+    Inc(Count);
+  end;
+  SetLength(Snapshot.Entries, Count);
   ASnapshotText := Snapshot.Encode;
   Result := True;
 end;
