@@ -79,6 +79,7 @@ uses
   test_treesurface,
   test_designerworker,
   test_designscene,
+  test_designcanvas,
   test_lang_client,
   test_outline_view,
   test_projectgroup,
