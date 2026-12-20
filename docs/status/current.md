@@ -98,7 +98,9 @@ The customer passed the window check that day and the five branches merged in or
 After the merge the customer reported three problems from that check: no Ctrl+click to a definition
 (F152), a design view action naming an empty class (F153), and a window that stalled while building
 TyFPCode and when opening its problems (F154). They are fixed on `feature/0.9-window-check-fixes`, recorded
-under "After acceptance" in [`stage-2.md`](../acceptance/stage-2.md).
+under "After acceptance" in [`stage-2.md`](../acceptance/stage-2.md). Their gate passed at `f37a7fe`
+(0.9.411.0, 3562 tests) on 2026-12-20, on its second run; the first lost the toolchain flake of F142. The
+window check is the customer's next.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
