@@ -456,6 +456,7 @@ second run, on 2026-12-20, in 17 minutes. The first run lost `EmptyPathEntrySear
 teardown, its fake compiler still held by a probe (F142); the suite passed alone three times out of three.
 That run left two `ppcx64.exe` probes, `-iTP` and `-iTO`, idle at 520 MB each with their parents gone
 (F140); the second run left none.
+**Window check:** passed by the customer on 2026-12-20. **Accepted** 2026-12-20; the branch merges.
 
 **Window check after acceptance**, in TyFPCode built from `feature/0.9-window-check-fixes`:
 1. Open `tyfpcode.lpg`, then `ide/tyfpcode.mainform.pas`. Hold Ctrl over `TAppController`: it is
