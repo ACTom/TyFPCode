@@ -42,7 +42,7 @@ type
   end;
 
   TTyProblemsScope = (psAll, psProject, psFullContext, psProducer,
-    psLifecycle);
+    psLifecycle, psBuildContext);
 
   TTyProblemsQuery = record
     Scope: TTyProblemsScope;
@@ -68,10 +68,20 @@ type
 
   TTyProblemsGroups = array of TTyProblemsGroup;
 
+  TTyProblemsSlotGroup = record
+    FileName: string;
+    Collapsed: Boolean;
+    Slots: array of Integer;
+  end;
+
+  TTyProblemsSlotGroups = array of TTyProblemsSlotGroup;
+
   TTyProblemsProjection = class
   private
     FEntries: array of TTyProblemEntry;
     FCollapsed: array of string;
+    FGroupings: Integer;
+    FRevision: Int64;
     FNextBatchIdentity: Integer;
     FTargetPrefix: string;
     FLocalPrefix: string;
@@ -129,6 +139,21 @@ type
       AToolchainFingerprint, AProfileName, AProducer, ALifetime: string;
       AFiles: TStrings);
     function EntryText(const AEntry: TTyProblemEntry): string;
+    function GroupedSlots(
+      const AQuery: TTyProblemsQuery): TTyProblemsSlotGroups;
+    function TryRowSlot(const AQuery: TTyProblemsQuery; ARow: Integer;
+      out AFileName: string; out AIsHeader: Boolean;
+      out ASlot: Integer): Boolean;
+    function TryQueryLine(const AQuery: TTyProblemsQuery; ARow: Integer;
+      out AIsHeader: Boolean; out ADiagnostic: TCompilerDiagnostic;
+      out AOutputRow: Integer): Boolean;
+    function ToggleQueryHeader(const AQuery: TTyProblemsQuery;
+      ARow: Integer): Boolean;
+    function ScopeQuery(AScope: TTyProblemsScope;
+      const ASeverities: TCompilerDiagnosticSeverities;
+      AProjectUnits: TStrings; const AProjectPath, AConfigurationName,
+      ATargetCpu, ATargetOs, AWidgetSet, ASubTarget, AToolchainFingerprint,
+      AProfileName, AProducer, ALifetime: string): TTyProblemsQuery;
     function SeverityName(
       ASeverity: TCompilerDiagnosticSeverity): string;
   public
@@ -150,6 +175,8 @@ type
       ACollapsed: Boolean);
     function IsGroupCollapsed(const AFileName: string): Boolean;
     function Grouped(const AQuery: TTyProblemsQuery): TTyProblemsGroups;
+    property Groupings: Integer read FGroupings;
+    property Revision: Int64 read FRevision;
     function ToggleGroupCollapsed(const AFileName: string): Boolean;
     function ToggleMemoHeader(AMemoLine: Integer;
       const ASeverities: TCompilerDiagnosticSeverities): Boolean;
@@ -861,6 +888,7 @@ end;
 
 procedure TTyProblemsProjection.Clear;
 begin
+  Inc(FRevision);
   SetLength(FEntries, 0);
   SetLength(FCollapsed, 0);
   FNextBatchIdentity := 1;
@@ -892,6 +920,7 @@ begin
   if Result = 0 then
     Exit;
   SetLength(FEntries, Kept);
+  Inc(FRevision);
   for FileIndex := High(FCollapsed) downto 0 do
   begin
     HasEntry := False;
@@ -963,6 +992,7 @@ begin
   if Result = 0 then
     Exit;
   SetLength(FEntries, Kept);
+  Inc(FRevision);
   for FileIndex := High(FCollapsed) downto 0 do
   begin
     HasEntry := False;
@@ -1018,10 +1048,12 @@ procedure TTyProblemsProjection.SetTargetMapping(const ATargetPrefix,
 begin
   FTargetPrefix := ATargetPrefix;
   FLocalPrefix := ALocalPrefix;
+  Inc(FRevision);
 end;
 
 procedure TTyProblemsProjection.ClearTargetMapping;
 begin
+  Inc(FRevision);
   FTargetPrefix := '';
   FLocalPrefix := '';
 end;
@@ -1129,6 +1161,7 @@ var
   Slot: Integer;
   I: Integer;
 begin
+  Inc(FRevision);
   Slot := CollapsedIndex(AFileName);
   if ACollapsed then
   begin
@@ -1152,8 +1185,8 @@ begin
   Result := IsCollapsedFile(AFileName);
 end;
 
-function TTyProblemsProjection.Grouped(
-  const AQuery: TTyProblemsQuery): TTyProblemsGroups;
+function TTyProblemsProjection.GroupedSlots(
+  const AQuery: TTyProblemsQuery): TTyProblemsSlotGroups;
 var
   Counts: array of Integer;
   Files, Units: TStringList;
@@ -1181,12 +1214,15 @@ var
           Result := InLifecycle(AEntry, ProjectPath, ConfigurationName,
             TargetCpu, TargetOs, WidgetSet, SubTarget, ToolchainFingerprint,
             ProfileName, Producer, Lifetime);
+        psBuildContext:
+          Result := InBuildContext(AEntry, ProjectPath, ConfigurationName);
       else
         Result := True;
       end;
   end;
 
 begin
+  Inc(FGroupings);
   Result := nil;
   Units := nil;
   Files := TStringList.Create;
@@ -1223,25 +1259,128 @@ begin
       end;
       if Name <> Result[Group].FileName then
         Continue;
-      if Counts[Group] >= Length(Result[Group].Entries) then
-        SetLength(Result[Group].Entries, Counts[Group] * 2 + 4);
-      Result[Group].Entries[Counts[Group]].Diagnostic :=
-        FEntries[Index].Diagnostic;
-      Result[Group].Entries[Counts[Group]].OutputRow :=
-        FEntries[Index].OutputRow;
-      Result[Group].Entries[Counts[Group]].Text := EntryText(FEntries[Index]);
+      if Counts[Group] >= Length(Result[Group].Slots) then
+        SetLength(Result[Group].Slots, Counts[Group] * 2 + 4);
+      Result[Group].Slots[Counts[Group]] := Index;
       Inc(Counts[Group]);
     end;
     for Group := 0 to High(Result) do
-    begin
-      SetLength(Result[Group].Entries, Counts[Group]);
-      Result[Group].HeaderText := Result[Group].FileName + ' (' +
-        IntToStr(Counts[Group]) + ')' + CollapsedSuffix(Result[Group].FileName);
-    end;
+      SetLength(Result[Group].Slots, Counts[Group]);
   finally
     Units.Free;
     Files.Free;
   end;
+end;
+
+function TTyProblemsProjection.Grouped(
+  const AQuery: TTyProblemsQuery): TTyProblemsGroups;
+var
+  Entry, Group, Slot: Integer;
+  Slots: TTyProblemsSlotGroups;
+begin
+  Slots := GroupedSlots(AQuery);
+  SetLength(Result, Length(Slots));
+  for Group := 0 to High(Slots) do
+  begin
+    Result[Group].FileName := Slots[Group].FileName;
+    Result[Group].Collapsed := Slots[Group].Collapsed;
+    SetLength(Result[Group].Entries, Length(Slots[Group].Slots));
+    for Entry := 0 to High(Slots[Group].Slots) do
+    begin
+      Slot := Slots[Group].Slots[Entry];
+      Result[Group].Entries[Entry].Diagnostic := FEntries[Slot].Diagnostic;
+      Result[Group].Entries[Entry].OutputRow := FEntries[Slot].OutputRow;
+      Result[Group].Entries[Entry].Text := EntryText(FEntries[Slot]);
+    end;
+    Result[Group].HeaderText := Result[Group].FileName + ' (' +
+      IntToStr(Length(Slots[Group].Slots)) + ')' +
+      CollapsedSuffix(Result[Group].FileName);
+  end;
+end;
+
+function TTyProblemsProjection.TryRowSlot(const AQuery: TTyProblemsQuery;
+  ARow: Integer; out AFileName: string; out AIsHeader: Boolean;
+  out ASlot: Integer): Boolean;
+var
+  Cursor, EntryCount, Group: Integer;
+  Groups: TTyProblemsSlotGroups;
+begin
+  Result := False;
+  AFileName := '';
+  AIsHeader := False;
+  ASlot := -1;
+  if ARow < 0 then
+    Exit;
+  Groups := GroupedSlots(AQuery);
+  Cursor := 0;
+  for Group := 0 to High(Groups) do
+  begin
+    if Cursor = ARow then
+    begin
+      AFileName := Groups[Group].FileName;
+      AIsHeader := True;
+      Exit(True);
+    end;
+    Inc(Cursor);
+    if Groups[Group].Collapsed then
+      Continue;
+    EntryCount := Length(Groups[Group].Slots);
+    if ARow < Cursor + EntryCount then
+    begin
+      AFileName := Groups[Group].FileName;
+      ASlot := Groups[Group].Slots[ARow - Cursor];
+      Exit(True);
+    end;
+    Inc(Cursor, EntryCount);
+  end;
+end;
+
+function TTyProblemsProjection.TryQueryLine(const AQuery: TTyProblemsQuery;
+  ARow: Integer; out AIsHeader: Boolean;
+  out ADiagnostic: TCompilerDiagnostic; out AOutputRow: Integer): Boolean;
+var
+  FileName: string;
+  Slot: Integer;
+begin
+  Result := TryRowSlot(AQuery, ARow, FileName, AIsHeader, Slot);
+  if not Result or AIsHeader then
+    Exit;
+  ADiagnostic := FEntries[Slot].Diagnostic;
+  AOutputRow := FEntries[Slot].OutputRow;
+end;
+
+function TTyProblemsProjection.ToggleQueryHeader(
+  const AQuery: TTyProblemsQuery; ARow: Integer): Boolean;
+var
+  FileName: string;
+  IsHeader: Boolean;
+  Slot: Integer;
+begin
+  Result := TryRowSlot(AQuery, ARow, FileName, IsHeader, Slot) and IsHeader;
+  if Result then
+    ToggleGroupCollapsed(FileName);
+end;
+
+function TTyProblemsProjection.ScopeQuery(AScope: TTyProblemsScope;
+  const ASeverities: TCompilerDiagnosticSeverities; AProjectUnits: TStrings;
+  const AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
+  ASubTarget, AToolchainFingerprint, AProfileName, AProducer,
+  ALifetime: string): TTyProblemsQuery;
+begin
+  Result := Default(TTyProblemsQuery);
+  Result.Scope := AScope;
+  Result.Severities := ASeverities;
+  Result.ProjectUnits := AProjectUnits;
+  Result.ProjectPath := AProjectPath;
+  Result.ConfigurationName := AConfigurationName;
+  Result.TargetCpu := ATargetCpu;
+  Result.TargetOs := ATargetOs;
+  Result.WidgetSet := AWidgetSet;
+  Result.SubTarget := ASubTarget;
+  Result.ToolchainFingerprint := AToolchainFingerprint;
+  Result.ProfileName := AProfileName;
+  Result.Producer := AProducer;
+  Result.Lifetime := ALifetime;
 end;
 
 function TTyProblemsProjection.ToggleGroupCollapsed(
@@ -1253,33 +1392,9 @@ end;
 
 function TTyProblemsProjection.ToggleMemoHeader(AMemoLine: Integer;
   const ASeverities: TCompilerDiagnosticSeverities): Boolean;
-var
-  Cursor: Integer;
-  Entry: Integer;
-  Group: Integer;
-  Wanted: string;
 begin
-  Result := False;
-  Cursor := 0;
-  for Group := 0 to GroupCount(ASeverities) - 1 do
-  begin
-    Wanted := GroupFileName(Group, ASeverities);
-    if Cursor = AMemoLine then
-    begin
-      ToggleGroupCollapsed(Wanted);
-      Result := True;
-      Exit;
-    end;
-    Inc(Cursor);
-    if IsCollapsedFile(Wanted) then
-      Continue;
-    for Entry := 0 to GroupEntryCount(Group, ASeverities) - 1 do
-    begin
-      if Cursor = AMemoLine then
-        Exit;
-      Inc(Cursor);
-    end;
-  end;
+  Result := ToggleQueryHeader(ScopeQuery(psProject, ASeverities, nil, '', '',
+    '', '', '', '', '', '', '', ''), AMemoLine);
 end;
 
 function TTyProblemsProjection.TryMemoBatchIdentity(AMemoLine: Integer;
@@ -1507,6 +1622,7 @@ begin
   Mapped.FileName := MapTargetPath(ADiagnostic.FileName);
   Slot := Length(FEntries);
   SetLength(FEntries, Slot + 1);
+  Inc(FRevision);
   FEntries[Slot].Diagnostic := Mapped;
   FEntries[Slot].OutputRow := AOutputRow;
   FEntries[Slot].BatchIdentity := FNextBatchIdentity;
@@ -1543,6 +1659,7 @@ begin
   Mapped.FileName := MapTargetPath(ADiagnostic.FileName);
   Slot := Length(FEntries);
   SetLength(FEntries, Slot + 1);
+  Inc(FRevision);
   FEntries[Slot].Diagnostic := Mapped;
   FEntries[Slot].OutputRow := AOutputRow;
   FEntries[Slot].BatchIdentity := FNextBatchIdentity;
@@ -1581,6 +1698,7 @@ begin
   Mapped.FileName := MapTargetPath(ADiagnostic.FileName);
   Slot := Length(FEntries);
   SetLength(FEntries, Slot + 1);
+  Inc(FRevision);
   FEntries[Slot].Diagnostic := Mapped;
   FEntries[Slot].OutputRow := AOutputRow;
   FEntries[Slot].BatchIdentity := FNextBatchIdentity;
@@ -1626,6 +1744,7 @@ begin
   Mapped.FileName := MapTargetPath(ADiagnostic.FileName);
   Slot := Length(FEntries);
   SetLength(FEntries, Slot + 1);
+  Inc(FRevision);
   FEntries[Slot].Diagnostic := Mapped;
   FEntries[Slot].OutputRow := AOutputRow;
   FEntries[Slot].BatchIdentity := FNextBatchIdentity;
@@ -1674,6 +1793,7 @@ begin
   Mapped.FileName := MapTargetPath(ADiagnostic.FileName);
   Slot := Length(FEntries);
   SetLength(FEntries, Slot + 1);
+  Inc(FRevision);
   FEntries[Slot].Diagnostic := Mapped;
   FEntries[Slot].OutputRow := AOutputRow;
   FEntries[Slot].BatchIdentity := FNextBatchIdentity;
@@ -1725,6 +1845,7 @@ begin
   MappedDiagnostic.FileName := MapTargetPath(ADiagnostic.FileName);
   Slot := Length(FEntries);
   SetLength(FEntries, Slot + 1);
+  Inc(FRevision);
   FEntries[Slot].Diagnostic := MappedDiagnostic;
   FEntries[Slot].OutputRow := AOutputRow;
   FEntries[Slot].BatchIdentity := FNextBatchIdentity;
@@ -2290,73 +2411,19 @@ function TTyProblemsProjection.TryMemoLineInProject(AMemoLine: Integer;
   AProjectUnits: TStrings;
   out AIsHeader: Boolean; out ADiagnostic: TCompilerDiagnostic;
   out AOutputRow: Integer): Boolean;
-var
-  Cursor: Integer;
-  Entry: Integer;
-  Group: Integer;
-  Wanted: string;
 begin
-  Result := False;
-  Cursor := 0;
-  for Group := 0 to GroupCountInProject(ASeverities, AProjectUnits) - 1 do
-  begin
-    Wanted := GroupFileNameInProject(Group, ASeverities, AProjectUnits);
-    if Cursor = AMemoLine then
-    begin
-      AIsHeader := True;
-      Result := True;
-      Exit;
-    end;
-    Inc(Cursor);
-    if IsCollapsedFile(Wanted) then
-      Continue;
-    for Entry := 0 to GroupEntryCountInProject(Group, ASeverities,
-      AProjectUnits) - 1 do
-    begin
-      if Cursor = AMemoLine then
-      begin
-        Result := GroupedEntryInProject(Group, Entry, ASeverities,
-          AProjectUnits, ADiagnostic, AOutputRow);
-        AIsHeader := not Result;
-        Exit;
-      end;
-      Inc(Cursor);
-    end;
-  end;
+  Result := TryQueryLine(ScopeQuery(psProject, ASeverities, AProjectUnits, '',
+    '', '', '', '', '', '', '', '', ''), AMemoLine, AIsHeader, ADiagnostic,
+    AOutputRow);
 end;
 
 function TTyProblemsProjection.ToggleMemoHeaderInProject(
   AMemoLine: Integer;
   const ASeverities: TCompilerDiagnosticSeverities;
   AProjectUnits: TStrings): Boolean;
-var
-  Cursor: Integer;
-  Entry: Integer;
-  Group: Integer;
-  Wanted: string;
 begin
-  Result := False;
-  Cursor := 0;
-  for Group := 0 to GroupCountInProject(ASeverities, AProjectUnits) - 1 do
-  begin
-    Wanted := GroupFileNameInProject(Group, ASeverities, AProjectUnits);
-    if Cursor = AMemoLine then
-    begin
-      ToggleGroupCollapsed(Wanted);
-      Result := True;
-      Exit;
-    end;
-    Inc(Cursor);
-    if IsCollapsedFile(Wanted) then
-      Continue;
-    for Entry := 0 to GroupEntryCountInProject(Group, ASeverities,
-      AProjectUnits) - 1 do
-    begin
-      if Cursor = AMemoLine then
-        Exit;
-      Inc(Cursor);
-    end;
-  end;
+  Result := ToggleQueryHeader(ScopeQuery(psProject, ASeverities,
+    AProjectUnits, '', '', '', '', '', '', '', '', '', ''), AMemoLine);
 end;
 
 function TTyProblemsProjection.TryMemoBatchIdentityInProject(
@@ -2836,42 +2903,10 @@ function TTyProblemsProjection.TryMemoLineInBuildContext(AMemoLine: Integer;
   AConfigurationName: string;
   out AIsHeader: Boolean; out ADiagnostic: TCompilerDiagnostic;
   out AOutputRow: Integer): Boolean;
-var
-  Cursor: Integer;
-  Entry: Integer;
-  Group: Integer;
-  Wanted: string;
 begin
-  Result := False;
-  Cursor := 0;
-  for Group := 0 to GroupCountInBuildContext(ASeverities, AProjectUnits,
-    AProjectPath, AConfigurationName) - 1 do
-  begin
-    Wanted := GroupFileNameInBuildContext(Group, ASeverities, AProjectUnits,
-      AProjectPath, AConfigurationName);
-    if Cursor = AMemoLine then
-    begin
-      AIsHeader := True;
-      Result := True;
-      Exit;
-    end;
-    Inc(Cursor);
-    if IsCollapsedFile(Wanted) then
-      Continue;
-    for Entry := 0 to GroupEntryCountInBuildContext(Group, ASeverities,
-      AProjectUnits, AProjectPath, AConfigurationName) - 1 do
-    begin
-      if Cursor = AMemoLine then
-      begin
-        Result := GroupedEntryInBuildContext(Group, Entry, ASeverities,
-          AProjectUnits, AProjectPath, AConfigurationName, ADiagnostic,
-          AOutputRow);
-        AIsHeader := not Result;
-        Exit;
-      end;
-      Inc(Cursor);
-    end;
-  end;
+  Result := TryQueryLine(ScopeQuery(psBuildContext, ASeverities,
+    AProjectUnits, AProjectPath, AConfigurationName, '', '', '', '', '', '',
+    '', ''), AMemoLine, AIsHeader, ADiagnostic, AOutputRow);
 end;
 
 function TTyProblemsProjection.ToggleMemoHeaderInBuildContext(
@@ -2879,36 +2914,10 @@ function TTyProblemsProjection.ToggleMemoHeaderInBuildContext(
   const ASeverities: TCompilerDiagnosticSeverities;
   AProjectUnits: TStrings; const AProjectPath,
   AConfigurationName: string): Boolean;
-var
-  Cursor: Integer;
-  Entry: Integer;
-  Group: Integer;
-  Wanted: string;
 begin
-  Result := False;
-  Cursor := 0;
-  for Group := 0 to GroupCountInBuildContext(ASeverities, AProjectUnits,
-    AProjectPath, AConfigurationName) - 1 do
-  begin
-    Wanted := GroupFileNameInBuildContext(Group, ASeverities, AProjectUnits,
-      AProjectPath, AConfigurationName);
-    if Cursor = AMemoLine then
-    begin
-      ToggleGroupCollapsed(Wanted);
-      Result := True;
-      Exit;
-    end;
-    Inc(Cursor);
-    if IsCollapsedFile(Wanted) then
-      Continue;
-    for Entry := 0 to GroupEntryCountInBuildContext(Group, ASeverities,
-      AProjectUnits, AProjectPath, AConfigurationName) - 1 do
-    begin
-      if Cursor = AMemoLine then
-        Exit;
-      Inc(Cursor);
-    end;
-  end;
+  Result := ToggleQueryHeader(ScopeQuery(psBuildContext, ASeverities,
+    AProjectUnits, AProjectPath, AConfigurationName, '', '', '', '', '', '',
+    '', ''), AMemoLine);
 end;
 
 function TTyProblemsProjection.TryMemoBatchIdentityInBuildContext(
@@ -3418,47 +3427,11 @@ function TTyProblemsProjection.TryMemoLineInFullContext(AMemoLine: Integer;
   AToolchainFingerprint, AProfileName: string;
   out AIsHeader: Boolean; out ADiagnostic: TCompilerDiagnostic;
   out AOutputRow: Integer): Boolean;
-var
-  Cursor: Integer;
-  Entry: Integer;
-  Group: Integer;
-  Wanted: string;
 begin
-  Result := False;
-  Cursor := 0;
-  for Group := 0 to GroupCountInFullContext(ASeverities, AProjectUnits,
-    AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
-    ASubTarget, AToolchainFingerprint, AProfileName) - 1 do
-  begin
-    Wanted := GroupFileNameInFullContext(Group, ASeverities, AProjectUnits,
-      AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
-      ASubTarget, AToolchainFingerprint, AProfileName);
-    if Cursor = AMemoLine then
-    begin
-      AIsHeader := True;
-      Result := True;
-      Exit;
-    end;
-    Inc(Cursor);
-    if IsCollapsedFile(Wanted) then
-      Continue;
-    for Entry := 0 to GroupEntryCountInFullContext(Group, ASeverities,
-      AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu,
-      ATargetOs, AWidgetSet, ASubTarget, AToolchainFingerprint,
-      AProfileName) - 1 do
-    begin
-      if Cursor = AMemoLine then
-      begin
-        Result := GroupedEntryInFullContext(Group, Entry, ASeverities,
-          AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu,
-          ATargetOs, AWidgetSet, ASubTarget, AToolchainFingerprint,
-          AProfileName, ADiagnostic, AOutputRow);
-        AIsHeader := not Result;
-        Exit;
-      end;
-      Inc(Cursor);
-    end;
-  end;
+  Result := TryQueryLine(ScopeQuery(psFullContext, ASeverities,
+    AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu, ATargetOs,
+    AWidgetSet, ASubTarget, AToolchainFingerprint, AProfileName, '', ''),
+    AMemoLine, AIsHeader, ADiagnostic, AOutputRow);
 end;
 
 function TTyProblemsProjection.ToggleMemoHeaderInFullContext(
@@ -3467,40 +3440,11 @@ function TTyProblemsProjection.ToggleMemoHeaderInFullContext(
   AProjectUnits: TStrings; const AProjectPath, AConfigurationName,
   ATargetCpu, ATargetOs, AWidgetSet, ASubTarget,
   AToolchainFingerprint, AProfileName: string): Boolean;
-var
-  Cursor: Integer;
-  Entry: Integer;
-  Group: Integer;
-  Wanted: string;
 begin
-  Result := False;
-  Cursor := 0;
-  for Group := 0 to GroupCountInFullContext(ASeverities, AProjectUnits,
-    AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
-    ASubTarget, AToolchainFingerprint, AProfileName) - 1 do
-  begin
-    Wanted := GroupFileNameInFullContext(Group, ASeverities, AProjectUnits,
-      AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
-      ASubTarget, AToolchainFingerprint, AProfileName);
-    if Cursor = AMemoLine then
-    begin
-      ToggleGroupCollapsed(Wanted);
-      Result := True;
-      Exit;
-    end;
-    Inc(Cursor);
-    if IsCollapsedFile(Wanted) then
-      Continue;
-    for Entry := 0 to GroupEntryCountInFullContext(Group, ASeverities,
-      AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu,
-      ATargetOs, AWidgetSet, ASubTarget, AToolchainFingerprint,
-      AProfileName) - 1 do
-    begin
-      if Cursor = AMemoLine then
-        Exit;
-      Inc(Cursor);
-    end;
-  end;
+  Result := ToggleQueryHeader(ScopeQuery(psFullContext, ASeverities,
+    AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu, ATargetOs,
+    AWidgetSet, ASubTarget, AToolchainFingerprint, AProfileName, '', ''),
+    AMemoLine);
 end;
 
 function TTyProblemsProjection.TryMemoBatchIdentityInFullContext(
@@ -4047,47 +3991,11 @@ function TTyProblemsProjection.TryMemoLineInProducer(AMemoLine: Integer;
   AToolchainFingerprint, AProfileName, AProducer: string;
   out AIsHeader: Boolean; out ADiagnostic: TCompilerDiagnostic;
   out AOutputRow: Integer): Boolean;
-var
-  Cursor: Integer;
-  Entry: Integer;
-  Group: Integer;
-  Wanted: string;
 begin
-  Result := False;
-  Cursor := 0;
-  for Group := 0 to GroupCountInProducer(ASeverities, AProjectUnits,
+  Result := TryQueryLine(ScopeQuery(psProducer, ASeverities, AProjectUnits,
     AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
-    ASubTarget, AToolchainFingerprint, AProfileName, AProducer) - 1 do
-  begin
-    Wanted := GroupFileNameInProducer(Group, ASeverities, AProjectUnits,
-      AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
-      ASubTarget, AToolchainFingerprint, AProfileName, AProducer);
-    if Cursor = AMemoLine then
-    begin
-      AIsHeader := True;
-      Result := True;
-      Exit;
-    end;
-    Inc(Cursor);
-    if IsCollapsedFile(Wanted) then
-      Continue;
-    for Entry := 0 to GroupEntryCountInProducer(Group, ASeverities,
-      AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu,
-      ATargetOs, AWidgetSet, ASubTarget, AToolchainFingerprint,
-      AProfileName, AProducer) - 1 do
-    begin
-      if Cursor = AMemoLine then
-      begin
-        Result := GroupedEntryInProducer(Group, Entry, ASeverities,
-          AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu,
-          ATargetOs, AWidgetSet, ASubTarget, AToolchainFingerprint,
-          AProfileName, AProducer, ADiagnostic, AOutputRow);
-        AIsHeader := not Result;
-        Exit;
-      end;
-      Inc(Cursor);
-    end;
-  end;
+    ASubTarget, AToolchainFingerprint, AProfileName, AProducer, ''),
+    AMemoLine, AIsHeader, ADiagnostic, AOutputRow);
 end;
 
 function TTyProblemsProjection.ToggleMemoHeaderInProducer(
@@ -4096,40 +4004,11 @@ function TTyProblemsProjection.ToggleMemoHeaderInProducer(
   AProjectUnits: TStrings; const AProjectPath, AConfigurationName,
   ATargetCpu, ATargetOs, AWidgetSet, ASubTarget,
   AToolchainFingerprint, AProfileName, AProducer: string): Boolean;
-var
-  Cursor: Integer;
-  Entry: Integer;
-  Group: Integer;
-  Wanted: string;
 begin
-  Result := False;
-  Cursor := 0;
-  for Group := 0 to GroupCountInProducer(ASeverities, AProjectUnits,
-    AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
-    ASubTarget, AToolchainFingerprint, AProfileName, AProducer) - 1 do
-  begin
-    Wanted := GroupFileNameInProducer(Group, ASeverities, AProjectUnits,
-      AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
-      ASubTarget, AToolchainFingerprint, AProfileName, AProducer);
-    if Cursor = AMemoLine then
-    begin
-      ToggleGroupCollapsed(Wanted);
-      Result := True;
-      Exit;
-    end;
-    Inc(Cursor);
-    if IsCollapsedFile(Wanted) then
-      Continue;
-    for Entry := 0 to GroupEntryCountInProducer(Group, ASeverities,
-      AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu,
-      ATargetOs, AWidgetSet, ASubTarget, AToolchainFingerprint,
-      AProfileName, AProducer) - 1 do
-    begin
-      if Cursor = AMemoLine then
-        Exit;
-      Inc(Cursor);
-    end;
-  end;
+  Result := ToggleQueryHeader(ScopeQuery(psProducer, ASeverities,
+    AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu, ATargetOs,
+    AWidgetSet, ASubTarget, AToolchainFingerprint, AProfileName, AProducer,
+    ''), AMemoLine);
 end;
 
 function TTyProblemsProjection.TryMemoBatchIdentityInProducer(
@@ -4686,49 +4565,11 @@ function TTyProblemsProjection.TryMemoLineInLifecycle(AMemoLine: Integer;
   ALifetime: string;
   out AIsHeader: Boolean; out ADiagnostic: TCompilerDiagnostic;
   out AOutputRow: Integer): Boolean;
-var
-  Cursor: Integer;
-  Entry: Integer;
-  Group: Integer;
-  Wanted: string;
 begin
-  Result := False;
-  Cursor := 0;
-  for Group := 0 to GroupCountInLifecycle(ASeverities, AProjectUnits,
+  Result := TryQueryLine(ScopeQuery(psLifecycle, ASeverities, AProjectUnits,
     AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
-    ASubTarget, AToolchainFingerprint, AProfileName, AProducer,
-    ALifetime) - 1 do
-  begin
-    Wanted := GroupFileNameInLifecycle(Group, ASeverities, AProjectUnits,
-      AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
-      ASubTarget, AToolchainFingerprint, AProfileName, AProducer,
-      ALifetime);
-    if Cursor = AMemoLine then
-    begin
-      AIsHeader := True;
-      Result := True;
-      Exit;
-    end;
-    Inc(Cursor);
-    if IsCollapsedFile(Wanted) then
-      Continue;
-    for Entry := 0 to GroupEntryCountInLifecycle(Group, ASeverities,
-      AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu,
-      ATargetOs, AWidgetSet, ASubTarget, AToolchainFingerprint,
-      AProfileName, AProducer, ALifetime) - 1 do
-    begin
-      if Cursor = AMemoLine then
-      begin
-        Result := GroupedEntryInLifecycle(Group, Entry, ASeverities,
-          AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu,
-          ATargetOs, AWidgetSet, ASubTarget, AToolchainFingerprint,
-          AProfileName, AProducer, ALifetime, ADiagnostic, AOutputRow);
-        AIsHeader := not Result;
-        Exit;
-      end;
-      Inc(Cursor);
-    end;
-  end;
+    ASubTarget, AToolchainFingerprint, AProfileName, AProducer, ALifetime),
+    AMemoLine, AIsHeader, ADiagnostic, AOutputRow);
 end;
 
 function TTyProblemsProjection.ToggleMemoHeaderInLifecycle(
@@ -4738,42 +4579,11 @@ function TTyProblemsProjection.ToggleMemoHeaderInLifecycle(
   ATargetCpu, ATargetOs, AWidgetSet, ASubTarget,
   AToolchainFingerprint, AProfileName, AProducer,
   ALifetime: string): Boolean;
-var
-  Cursor: Integer;
-  Entry: Integer;
-  Group: Integer;
-  Wanted: string;
 begin
-  Result := False;
-  Cursor := 0;
-  for Group := 0 to GroupCountInLifecycle(ASeverities, AProjectUnits,
-    AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
-    ASubTarget, AToolchainFingerprint, AProfileName, AProducer,
-    ALifetime) - 1 do
-  begin
-    Wanted := GroupFileNameInLifecycle(Group, ASeverities, AProjectUnits,
-      AProjectPath, AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet,
-      ASubTarget, AToolchainFingerprint, AProfileName, AProducer,
-      ALifetime);
-    if Cursor = AMemoLine then
-    begin
-      ToggleGroupCollapsed(Wanted);
-      Result := True;
-      Exit;
-    end;
-    Inc(Cursor);
-    if IsCollapsedFile(Wanted) then
-      Continue;
-    for Entry := 0 to GroupEntryCountInLifecycle(Group, ASeverities,
-      AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu,
-      ATargetOs, AWidgetSet, ASubTarget, AToolchainFingerprint,
-      AProfileName, AProducer, ALifetime) - 1 do
-    begin
-      if Cursor = AMemoLine then
-        Exit;
-      Inc(Cursor);
-    end;
-  end;
+  Result := ToggleQueryHeader(ScopeQuery(psLifecycle, ASeverities,
+    AProjectUnits, AProjectPath, AConfigurationName, ATargetCpu, ATargetOs,
+    AWidgetSet, ASubTarget, AToolchainFingerprint, AProfileName, AProducer,
+    ALifetime), AMemoLine);
 end;
 
 function TTyProblemsProjection.TryMemoBatchIdentityInLifecycle(

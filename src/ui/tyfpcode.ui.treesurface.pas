@@ -48,6 +48,59 @@ type
     property Tree: TTyTreeView read FTree;
   end;
 
+  TTyVirtualTreeSurface = class(TInterfacedObject, ITyTreeSurface)
+  private
+    FChildren: array of TTyTreeNodeIds;
+    FCount: Integer;
+    FEmphasised: array of Boolean;
+    FExpanded: array of Boolean;
+    FIcons: array of string;
+    FImageIndexes: array of Integer;
+    FImages: TTyLucideImageList;
+    FIndexes: array of Integer;
+    FOnNodeExpandChanged: TTyTreeNodeExpandEvent;
+    FParents: array of TTyTreeNodeId;
+    FRebuilding: Boolean;
+    FTexts: array of string;
+    FTree: TTyTreeView;
+    FUpdating: Integer;
+    function ChildrenOf(AParent: TTyTreeNodeId): TTyTreeNodeIds;
+    function ImageIndexOf(const AIcon: string): Integer;
+    procedure Sync(AParentNode: PTyTreeNode; AParent: TTyTreeNodeId);
+    procedure SyncTree;
+    procedure HandleGetText(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+      var Text: string);
+    procedure HandleGetImageIndex(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode; Kind: TTyVTImageKind; Column: Integer;
+      var Ghosted: Boolean; var ImageIndex: Integer);
+    procedure HandlePaintText(Sender: TTyCustomTreeView;
+      const TargetCanvas: TCanvas; Node: PTyTreeNode; Column: Integer;
+      TextType: TTyVSTTextType);
+    procedure HandleCollapsed(Sender: TTyCustomTreeView; Node: PTyTreeNode);
+    procedure HandleExpanded(Sender: TTyCustomTreeView; Node: PTyTreeNode);
+    procedure NotifyExpand(Node: PTyTreeNode; AExpanded: Boolean);
+  public
+    constructor Create(ATree: TTyTreeView);
+    procedure Detach;
+    procedure BeginUpdate;
+    procedure Clear;
+    function AddNode(AParent: TTyTreeNodeId; const AText, AIcon: string;
+      AExpanded: Boolean): TTyTreeNodeId;
+    procedure EndUpdate;
+    function SelectedNode: TTyTreeNodeId;
+    function NodeOf(ANode: PTyTreeNode): TTyTreeNodeId;
+    function TreeNodeOf(ANode: TTyTreeNodeId): PTyTreeNode;
+    function TextOf(ANode: TTyTreeNodeId): string;
+    function IconOf(ANode: TTyTreeNodeId): string;
+    procedure SelectNode(ANode: TTyTreeNodeId);
+    procedure EmphasiseNode(ANode: TTyTreeNodeId);
+    function NodeEmphasised(ANode: TTyTreeNodeId): Boolean;
+    property Count: Integer read FCount;
+    property OnNodeExpandChanged: TTyTreeNodeExpandEvent
+      read FOnNodeExpandChanged write FOnNodeExpandChanged;
+    property Tree: TTyTreeView read FTree;
+  end;
+
 implementation
 
 constructor TTyTreeViewSurface.Create(ATree: TTyTreeView);
@@ -201,6 +254,298 @@ begin
 end;
 
 procedure TTyTreeViewSurface.HandleCollapsed(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+begin
+  NotifyExpand(Node, False);
+end;
+
+constructor TTyVirtualTreeSurface.Create(ATree: TTyTreeView);
+begin
+  inherited Create;
+  FTree := ATree;
+  if FTree.Images is TTyLucideImageList then
+    FImages := TTyLucideImageList(FTree.Images)
+  else
+  begin
+    FImages := TTyLucideImageList.Create(FTree);
+    FTree.Images := FImages;
+  end;
+  SetLength(FChildren, 1);
+  FTree.OnGetText := @HandleGetText;
+  FTree.OnGetImageIndex := @HandleGetImageIndex;
+  FTree.OnExpanded := @HandleExpanded;
+  FTree.OnCollapsed := @HandleCollapsed;
+  FTree.OnPaintText := @HandlePaintText;
+end;
+
+procedure TTyVirtualTreeSurface.Detach;
+begin
+  if FTree = nil then
+    Exit;
+  FTree.OnGetText := nil;
+  FTree.OnGetImageIndex := nil;
+  FTree.OnExpanded := nil;
+  FTree.OnCollapsed := nil;
+  FTree.OnPaintText := nil;
+  FTree := nil;
+end;
+
+function TTyVirtualTreeSurface.ChildrenOf(
+  AParent: TTyTreeNodeId): TTyTreeNodeIds;
+begin
+  Result := nil;
+  if (AParent >= TyNoTreeNode) and (AParent + 1 < Length(FChildren)) then
+    Result := FChildren[AParent + 1];
+end;
+
+function TTyVirtualTreeSurface.ImageIndexOf(const AIcon: string): Integer;
+begin
+  Result := -1;
+  if AIcon = '' then
+    Exit;
+  Result := FImages.Names.IndexOf(AIcon);
+  if Result < 0 then
+    Result := FImages.Names.Add(AIcon);
+end;
+
+procedure TTyVirtualTreeSurface.BeginUpdate;
+begin
+  Inc(FUpdating);
+end;
+
+procedure TTyVirtualTreeSurface.Clear;
+begin
+  FCount := 0;
+  SetLength(FChildren, 1);
+  FChildren[0] := nil;
+  FEmphasised := nil;
+  if FUpdating = 0 then
+    SyncTree;
+end;
+
+function TTyVirtualTreeSurface.AddNode(AParent: TTyTreeNodeId;
+  const AText, AIcon: string; AExpanded: Boolean): TTyTreeNodeId;
+var
+  Slot: Integer;
+begin
+  if (AParent < 0) or (AParent >= FCount) then
+    AParent := TyNoTreeNode;
+  if FCount = Length(FTexts) then
+  begin
+    SetLength(FTexts, FCount * 2 + 16);
+    SetLength(FIcons, Length(FTexts));
+    SetLength(FImageIndexes, Length(FTexts));
+    SetLength(FExpanded, Length(FTexts));
+    SetLength(FParents, Length(FTexts));
+    SetLength(FIndexes, Length(FTexts));
+  end;
+  Result := FCount;
+  Inc(FCount);
+  FTexts[Result] := AText;
+  FIcons[Result] := AIcon;
+  FImageIndexes[Result] := ImageIndexOf(AIcon);
+  FExpanded[Result] := AExpanded;
+  FParents[Result] := AParent;
+  if Length(FChildren) < FCount + 1 then
+    SetLength(FChildren, FCount * 2 + 16);
+  FChildren[Result + 1] := nil;
+  Slot := Length(FChildren[AParent + 1]);
+  SetLength(FChildren[AParent + 1], Slot + 1);
+  FChildren[AParent + 1][Slot] := Result;
+  FIndexes[Result] := Slot;
+  if FUpdating = 0 then
+    SyncTree;
+end;
+
+procedure TTyVirtualTreeSurface.EndUpdate;
+begin
+  if FUpdating > 0 then
+    Dec(FUpdating);
+  if FUpdating = 0 then
+    SyncTree;
+end;
+
+procedure TTyVirtualTreeSurface.SyncTree;
+begin
+  if FTree = nil then
+    Exit;
+  FRebuilding := True;
+  try
+    Sync(nil, TyNoTreeNode);
+  finally
+    FRebuilding := False;
+  end;
+  FTree.Invalidate;
+end;
+
+procedure TTyVirtualTreeSurface.Sync(AParentNode: PTyTreeNode;
+  AParent: TTyTreeNodeId);
+var
+  Id: TTyTreeNodeId;
+  Ids: TTyTreeNodeIds;
+  Index: Integer;
+  Node: PTyTreeNode;
+begin
+  Ids := ChildrenOf(AParent);
+  if AParentNode = nil then
+    FTree.RootNodeCount := Length(Ids)
+  else
+    FTree.SetChildCount(AParentNode, Length(Ids));
+  Node := FTree.GetFirstChild(AParentNode);
+  for Index := 0 to High(Ids) do
+  begin
+    Id := Ids[Index];
+    if Length(ChildrenOf(Id)) > 0 then
+    begin
+      FTree.HasChildren[Node] := True;
+      Sync(Node, Id);
+      FTree.Expanded[Node] := FExpanded[Id];
+    end
+    else
+    begin
+      FTree.HasChildren[Node] := False;
+      if FTree.GetFirstChild(Node) <> nil then
+        FTree.SetChildCount(Node, 0);
+    end;
+    Node := FTree.GetNextSibling(Node);
+  end;
+end;
+
+function TTyVirtualTreeSurface.NodeOf(ANode: PTyTreeNode): TTyTreeNodeId;
+var
+  Ids: TTyTreeNodeIds;
+  Parent: PTyTreeNode;
+  ParentId: TTyTreeNodeId;
+begin
+  Result := TyNoTreeNode;
+  if (ANode = nil) or (FTree = nil) then
+    Exit;
+  Parent := FTree.GetParent(ANode);
+  ParentId := TyNoTreeNode;
+  if Parent <> nil then
+  begin
+    ParentId := NodeOf(Parent);
+    if ParentId = TyNoTreeNode then
+      Exit;
+  end;
+  Ids := ChildrenOf(ParentId);
+  if ANode^.Index < Cardinal(Length(Ids)) then
+    Result := Ids[ANode^.Index];
+end;
+
+function TTyVirtualTreeSurface.TreeNodeOf(ANode: TTyTreeNodeId): PTyTreeNode;
+var
+  Index: Integer;
+  Parent: PTyTreeNode;
+begin
+  Result := nil;
+  if (ANode < 0) or (ANode >= FCount) or (FTree = nil) then
+    Exit;
+  Parent := nil;
+  if FParents[ANode] <> TyNoTreeNode then
+  begin
+    Parent := TreeNodeOf(FParents[ANode]);
+    if Parent = nil then
+      Exit;
+  end;
+  Result := FTree.GetFirstChild(Parent);
+  for Index := 1 to FIndexes[ANode] do
+    if Result <> nil then
+      Result := FTree.GetNextSibling(Result);
+end;
+
+function TTyVirtualTreeSurface.TextOf(ANode: TTyTreeNodeId): string;
+begin
+  Result := '';
+  if (ANode >= 0) and (ANode < FCount) then
+    Result := FTexts[ANode];
+end;
+
+function TTyVirtualTreeSurface.IconOf(ANode: TTyTreeNodeId): string;
+begin
+  Result := '';
+  if (ANode >= 0) and (ANode < FCount) then
+    Result := FIcons[ANode];
+end;
+
+function TTyVirtualTreeSurface.SelectedNode: TTyTreeNodeId;
+begin
+  Result := TyNoTreeNode;
+  if FTree <> nil then
+    Result := NodeOf(FTree.Selected);
+end;
+
+procedure TTyVirtualTreeSurface.SelectNode(ANode: TTyTreeNodeId);
+begin
+  if FTree <> nil then
+    FTree.Selected := TreeNodeOf(ANode);
+end;
+
+procedure TTyVirtualTreeSurface.EmphasiseNode(ANode: TTyTreeNodeId);
+begin
+  if (ANode < 0) or (ANode >= FCount) then
+    Exit;
+  if Length(FEmphasised) < FCount then
+    SetLength(FEmphasised, FCount);
+  FEmphasised[ANode] := True;
+  if FTree <> nil then
+    FTree.Invalidate;
+end;
+
+function TTyVirtualTreeSurface.NodeEmphasised(ANode: TTyTreeNodeId): Boolean;
+begin
+  Result := (ANode >= 0) and (ANode < Length(FEmphasised)) and
+    FEmphasised[ANode];
+end;
+
+procedure TTyVirtualTreeSurface.HandleGetText(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode; var Text: string);
+begin
+  Text := TextOf(NodeOf(Node));
+end;
+
+procedure TTyVirtualTreeSurface.HandleGetImageIndex(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode; Kind: TTyVTImageKind; Column: Integer;
+  var Ghosted: Boolean; var ImageIndex: Integer);
+var
+  Id: TTyTreeNodeId;
+begin
+  if not (Kind in [ikNormal, ikSelected]) then
+    Exit;
+  Id := NodeOf(Node);
+  if (Id >= 0) and (Id < FCount) then
+    ImageIndex := FImageIndexes[Id];
+end;
+
+procedure TTyVirtualTreeSurface.HandlePaintText(Sender: TTyCustomTreeView;
+  const TargetCanvas: TCanvas; Node: PTyTreeNode; Column: Integer;
+  TextType: TTyVSTTextType);
+begin
+  if NodeEmphasised(NodeOf(Node)) then
+    TargetCanvas.Font.Style := TargetCanvas.Font.Style + [fsBold];
+end;
+
+procedure TTyVirtualTreeSurface.NotifyExpand(Node: PTyTreeNode;
+  AExpanded: Boolean);
+var
+  Id: TTyTreeNodeId;
+begin
+  if FRebuilding or not Assigned(FOnNodeExpandChanged) then
+    Exit;
+  Id := NodeOf(Node);
+  if Id = TyNoTreeNode then
+    Exit;
+  FExpanded[Id] := AExpanded;
+  FOnNodeExpandChanged(Id, AExpanded);
+end;
+
+procedure TTyVirtualTreeSurface.HandleExpanded(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+begin
+  NotifyExpand(Node, True);
+end;
+
+procedure TTyVirtualTreeSurface.HandleCollapsed(Sender: TTyCustomTreeView;
   Node: PTyTreeNode);
 begin
   NotifyExpand(Node, False);

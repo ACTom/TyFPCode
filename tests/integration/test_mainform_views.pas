@@ -166,6 +166,7 @@ type
     procedure DesignStaleEventRefusesWithNothingWritten;
     procedure DesignRenameSwapsBothFilesAndUndoesBoth;
     procedure DesignMissingClassRendersUnresolvedWithMutationDisabled;
+    procedure TheHostsRefusalNamesTheMissingClassInItsAction;
     procedure ResolvingGenerationReopensMissingFormReady;
     procedure SafeModeRendersMinimalKeyWithFailingClassAndLog;
     procedure DesignStructureTextNamesTheButton;
@@ -2671,7 +2672,8 @@ begin
   Response.SessionGeneration := FForm.DesignerClient.SessionGeneration;
   Response.LfmDocumentVersion := FForm.DesignerLfmVersion;
   Response.Reason :=
-    'the lfm names a missing component class "TNoSuchClass".';
+    'the lfm names a missing component class "TNoSuchClass" at ' +
+    '"object Ghost: TNoSuchClass" and the form is unresolved.';
   Response.Payload := APayload;
   FDesignProcesses.LastRunner.QueueChunk(
     UTF8String(Response.Encode + #10));
@@ -2929,6 +2931,24 @@ begin
     Pos('Unresolved', FForm.DesignerStateName) > 0);
   AssertTrue('the missing class is offered as an action',
     Pos('TNoSuchClass', DesignMemoText) > 0);
+end;
+
+procedure TMainFormViewsTests.TheHostsRefusalNamesTheMissingClassInItsAction;
+var
+  PasPath: string;
+begin
+  FRoot := CreateTestDirectory('tyfpcode views designrefusal ');
+  PasPath := WriteFormFixture(FRoot, 'unit1');
+  InstallDesignHost;
+  AssertTrue('the fixture opens', FForm.OpenDocument(PasPath));
+  AssertTrue('the form unit opens its design side',
+    FForm.DesignerOpenActiveDocument);
+  FForm.Poll;
+  DesignAnswerMissing(LastDesignCorrelation(0), '');
+  AssertTrue('the host''s refusal leaves the design unresolved',
+    Pos('Unresolved', FForm.DesignerStateName) > 0);
+  AssertTrue('the action names the class the host named: ' + DesignMemoText,
+    Pos('Add "TNoSuchClass"', DesignMemoText) > 0);
 end;
 
 procedure TMainFormViewsTests.ResolvingGenerationReopensMissingFormReady;

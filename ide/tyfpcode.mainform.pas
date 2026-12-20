@@ -360,6 +360,10 @@ type
     FTasksWin: TTyToolWindow;
     FSourceControlWin: TTyToolWindow;
     FDebugWin: TTyToolWindow;
+    FDefinitionLink: Boolean;
+    FDefinitionLinkLength: Integer;
+    FDefinitionLinkLine: Integer;
+    FDefinitionLinkStart: Integer;
     FDebugFrame: TTyRunDebugFrame;
     FDebugMarks: string;
     FDebugViewChanges: Integer;
@@ -620,6 +624,15 @@ type
       Shift: TShiftState);
     procedure HandleCodeGutterClick(Sender: TObject; ABand: Integer;
       ALineNum: Integer; var AHandled: Boolean);
+    procedure HandleCodeEditorMouseMove(Sender: TObject; Shift: TShiftState;
+      X, Y: Integer);
+    procedure HandleCodeEditorMouseLeave(Sender: TObject);
+    procedure HandleCodeEditorKeyUp(Sender: TObject; var Key: Word;
+      Shift: TShiftState);
+    procedure HandleCodeClickBefore(Sender: TObject; AX, AY: Integer;
+      var AHandled: Boolean);
+    procedure ShowDefinitionLink(X, Y: Integer);
+    procedure HideDefinitionLink;
     procedure HandleDrawDebugMark(Sender: TObject; C: TCanvas;
       ALineIndex: Integer; const ARect: TRect; ABookmarkKind: Word;
       var AHandled: Boolean);
@@ -883,6 +896,7 @@ type
       AMaxLines: Integer);
     function FlushMultilineForTest: Boolean;
     procedure ActivateProblemsRowForTest(ARow: Integer);
+    function ProblemsGroupingsForTest: Integer;
     function ProblemsBatchIdentityForTest(ARow: Integer): Integer;
     function ProblemsStableIdentityForTest(ARow: Integer): string;
     function ProblemsCodeForTest(ARow: Integer): string;
@@ -1050,6 +1064,7 @@ const
   DebugMarkBreakpoint = 1;
   DebugMarkCurrent = 2;
   DebugMarkTag = 7301;
+  DefinitionLinkTag = 7302;
 
 resourcestring
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
@@ -1095,7 +1110,8 @@ uses
   tyfpcode.create.plan,
   tyfpcode.run.deploy, tyfpcode.term.task, tyfpcode.term.history,
   tyfpcode.term.variables, tyfpcode.term.links,
-  tyfpcode.core.textsurface, tyfpcode.ui.editorview, tyfpcode.core.setaside;
+  tyfpcode.core.textsurface, tyfpcode.ui.editorview, tyfpcode.core.setaside,
+  ATSynEdit_LineParts, ATSynEdit_Markers;
 
 {$R *.lfm}
 
@@ -1274,6 +1290,22 @@ begin
     AClassName := FoundClass;
     Exit(True);
   until Rest = '';
+end;
+
+function DesignerReasonMissingClass(const AReason: string): string;
+const
+  Marker = 'missing component class "';
+var
+  Start: Integer;
+begin
+  Result := '';
+  Start := Pos(Marker, AReason);
+  if Start = 0 then
+    Exit;
+  Result := Copy(AReason, Start + Length(Marker), MaxInt);
+  if Pos('"', Result) = 0 then
+    Exit('');
+  Result := Copy(Result, 1, Pos('"', Result) - 1);
 end;
 
 const
@@ -1945,6 +1977,7 @@ var
   TerminalProvider: ITyTerminalProvider;
   TerminalPty: TTyTerminalWindowsPty;
   ManageCommand: TTyToolWindowCommand;
+  MouseActions: TATEditorMouseActions;
 begin
   BuildWorkbenchMenu;
   AssignMenuActions;
@@ -2242,6 +2275,12 @@ begin
   FCodeEditor.OnCalcBookmarkColor := @HandleDebugMarkColor;
   FSecondEditor.OnCalcBookmarkColor := @HandleDebugMarkColor;
   FThirdEditor.OnCalcBookmarkColor := @HandleDebugMarkColor;
+  InitEditorMouseActions(MouseActions, True);
+  FCodeEditor.MouseActions := MouseActions;
+  FCodeEditor.OnMouseMove := @HandleCodeEditorMouseMove;
+  FCodeEditor.OnMouseLeave := @HandleCodeEditorMouseLeave;
+  FCodeEditor.OnKeyUp := @HandleCodeEditorKeyUp;
+  FCodeEditor.OnClickBefore := @HandleCodeClickBefore;
   ApplyEditorThemes;
   FSnippetCatalog := TTySnippetCatalog.Create;
   SeedDefaultSnippets(FSnippetCatalog);
@@ -7589,6 +7628,90 @@ begin
   RefreshDebugMarks;
 end;
 
+procedure TMainForm.ShowDefinitionLink(X, Y: Integer);
+var
+  Details: TATEditorPosDetails;
+  Highlighter: TTyLexerHighlighter;
+  Part: TATLinePart;
+  Reason: string;
+  Spot: TPoint;
+  Token: TTyToken;
+begin
+  if not (FCodeEditor.AdapterForHilite is TTyLexerHighlighter) or
+    not FController.LanguageAvailable(Reason) then
+  begin
+    HideDefinitionLink;
+    Exit;
+  end;
+  Highlighter := TTyLexerHighlighter(FCodeEditor.AdapterForHilite);
+  Spot := FCodeEditor.ClientPosToCaretPos(ATPoint(X, Y), Details);
+  if (Spot.Y < 0) or not Highlighter.TryTokenAt(FCodeEditor, Spot.Y,
+    Spot.X, Token) or (Token.Kind <> tkIdentifier) then
+  begin
+    HideDefinitionLink;
+    Exit;
+  end;
+  if FDefinitionLink and (FDefinitionLinkLine = Spot.Y) and
+    (FDefinitionLinkStart = Token.Start - 1) then
+    Exit;
+  HideDefinitionLink;
+  InitLinePart(Part);
+  Part.ColorFont := Highlighter.ColourOf(tkLink);
+  Part.ColorBG := clNone;
+  Part.ColorBorder := Part.ColorFont;
+  Part.BorderDown := TATLineStyle.Solid;
+  FCodeEditor.Attribs.Add(Point(Token.Start - 1, Spot.Y),
+    Point(Token.Length, 0), TATMarkerTags.Init(DefinitionLinkTag, 0), @Part);
+  FDefinitionLink := True;
+  FDefinitionLinkLine := Spot.Y;
+  FDefinitionLinkStart := Token.Start - 1;
+  FDefinitionLinkLength := Token.Length;
+  FCodeEditor.Cursor := crHandPoint;
+  FCodeEditor.Invalidate;
+end;
+
+procedure TMainForm.HideDefinitionLink;
+begin
+  if not FDefinitionLink then
+    Exit;
+  FDefinitionLink := False;
+  FCodeEditor.Attribs.DeleteWithTag(DefinitionLinkTag);
+  FCodeEditor.Cursor := crIBeam;
+  FCodeEditor.Invalidate;
+end;
+
+procedure TMainForm.HandleCodeEditorMouseMove(Sender: TObject;
+  Shift: TShiftState; X, Y: Integer);
+begin
+  if (ssCtrl in Shift) and not (ssShift in Shift) and not (ssAlt in Shift) then
+    ShowDefinitionLink(X, Y)
+  else
+    HideDefinitionLink;
+end;
+
+procedure TMainForm.HandleCodeEditorMouseLeave(Sender: TObject);
+begin
+  HideDefinitionLink;
+end;
+
+procedure TMainForm.HandleCodeEditorKeyUp(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+begin
+  if Key = VK_CONTROL then
+    HideDefinitionLink;
+end;
+
+procedure TMainForm.HandleCodeClickBefore(Sender: TObject; AX, AY: Integer;
+  var AHandled: Boolean);
+begin
+  if not FDefinitionLink or (AY <> FDefinitionLinkLine) or
+    (AX < FDefinitionLinkStart) or
+    (AX > FDefinitionLinkStart + FDefinitionLinkLength) then
+    Exit;
+  HideDefinitionLink;
+  FController.GoToDefinition(AY + 1, AX + 1);
+end;
+
 procedure TMainForm.HandleCodeGutterClick(Sender: TObject; ABand: Integer;
   ALineNum: Integer; var AHandled: Boolean);
 begin
@@ -9418,12 +9541,16 @@ begin
     Context.ToolchainFingerprint := BuildToolchainFingerprint;
     Context.ProfileName := BuildProfileName;
     Filter := ProblemsFilterNow;
-    Signature := IntToStr(FProblemsFrame.View.RowTotal(FProblems, Filter,
-      Context)) + '|' + SeverityKey(Filter.Severities) + '|' +
+    Signature := IntToStr(FProblems.Revision) + '|' +
+      SeverityKey(Filter.Severities) + '|' +
       BoolToStr(Filter.ProjectOnly, True) +
       BoolToStr(Filter.BuildContextOnly, True) +
       BoolToStr(Filter.ProducerOnly, True) +
-      BoolToStr(Filter.LifecycleOnly, True) + '|' + Filter.Text;
+      BoolToStr(Filter.LifecycleOnly, True) + '|' + Filter.Text + '|' +
+      BuildProjectPath + '|' + BuildConfiguration + '|' + BuildTargetCpu +
+      '|' + BuildTargetOs + '|' + BuildWidgetSet + '|' + BuildSubTarget +
+      '|' + BuildToolchainFingerprint + '|' + BuildProfileName + '|' +
+      Units.Text;
     if (not Cleared) and (FProblemsSignature = Signature) then
       Exit;
     if (not Cleared) and not ProblemsRenderDue(
@@ -9788,6 +9915,11 @@ begin
     Exit;
   Result := FMultilineAccumulator.Flush;
   DrainMultilineCompletedForTest;
+end;
+
+function TMainForm.ProblemsGroupingsForTest: Integer;
+begin
+  Result := FProblems.Groupings;
 end;
 
 procedure TMainForm.ActivateProblemsRowForTest(ARow: Integer);
@@ -11862,7 +11994,7 @@ begin
         MissingClass := '';
         DesignerWorkbenchMissingClass(AResponse.Payload, MissingClass);
         if MissingClass = '' then
-          DesignerWorkbenchMissingClass(AResponse.Reason, MissingClass);
+          MissingClass := DesignerReasonMissingClass(AResponse.Reason);
         FDesignerSession.NoteMissing(MissingClass, AResponse.Reason);
         ActionText := '';
         if Assigned(FDesignerCatalog) then
