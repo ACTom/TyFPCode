@@ -61,6 +61,7 @@ type
     procedure TheSceneGivesEveryControlItsPlaceInTheImage;
     procedure TheFormNeverShowsOnTheScreen;
     procedure TheInspectorReadsTheRealProperties;
+    procedure EveryFormOfTyFPCodeOpensAndDraws;
   end;
 
 implementation
@@ -157,12 +158,12 @@ begin
   ARequest.Correlation := FNextCorrelation;
   ARequest.SessionId := FLast.SessionId;
   ARequest.SessionGeneration := FLast.SessionGeneration;
-  if ARequest.Verb <> dsvOpen then
-  begin
+  ARequest.DesignRevision := FLast.DesignRevision;
+  ARequest.FrameGeneration := FLast.FrameGeneration;
+  if ARequest.Verb = dsvOpen then
+    ARequest.LfmDocumentVersion := FLast.LfmDocumentVersion + 1
+  else
     ARequest.LfmDocumentVersion := FLast.LfmDocumentVersion;
-    ARequest.DesignRevision := FLast.DesignRevision;
-    ARequest.FrameGeneration := FLast.FrameGeneration;
-  end;
   FRunner.WriteLine(ARequest.Encode);
   repeat
     Result := NextResponse(AResponse);
@@ -572,6 +573,45 @@ begin
   AssertTrue('the real width: ' + Values, Pos('Width=200;', Values) > 0);
   AssertTrue('the real left: ' + Values, Pos('Left=40;', Values) > 0);
   AssertTrue('the real caption: ' + Values, Pos('Caption=Banner;', Values) > 0);
+end;
+
+procedure TDesignerWorkerTests.EveryFormOfTyFPCodeOpensAndDraws;
+var
+  Failures: TStringList;
+  Found: TSearchRec;
+  Folders: array[0..1] of string;
+  Folder: string;
+  Opened: Integer;
+  Response: TTyDesignerResponse;
+begin
+  Folders[0] := RepositoryRoot + 'ide' + PathDelim;
+  Folders[1] := RepositoryRoot + 'src' + PathDelim + 'ui' + PathDelim;
+  Failures := TStringList.Create;
+  try
+    Opened := 0;
+    for Folder in Folders do
+      if FindFirst(Folder + '*.lfm', faAnyFile, Found) = 0 then
+      try
+        repeat
+          Inc(Opened);
+          if not Open(Folder + Found.Name, Response) or
+            (Response.Outcome <> dvoOk) then
+            Failures.Add(Found.Name + ': ' + Response.Reason)
+          else if not Ask(dsvFrame, Response) or
+            (Response.Outcome <> dvoOk) or
+            (Pos('"pixels":true', PayloadText(Response)) = 0) then
+            Failures.Add(Found.Name + ' draws no picture: ' +
+              Response.Reason);
+        until FindNext(Found) <> 0;
+      finally
+        SysUtils.FindClose(Found);
+      end;
+    AssertTrue('the forms were found', Opened >= 20);
+    AssertEquals('every form opens and draws: ' + Failures.Text, 0,
+      Failures.Count);
+  finally
+    Failures.Free;
+  end;
 end;
 
 initialization
