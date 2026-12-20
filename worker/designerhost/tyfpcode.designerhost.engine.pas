@@ -242,7 +242,8 @@ begin
   begin
     if not DesignerHeaderClass(Lines[Index], Name, AClassName) then
       Continue;
-    if (AClassName = 'TTyForm') or (AClassName = 'TATButton') then
+    if (AClassName = 'TTyForm') or (AClassName = 'TATButton') or
+      (GetClass(AClassName) <> nil) then
       Continue;
     AHeaderLine := Trim(Lines[Index]);
     Exit(True);

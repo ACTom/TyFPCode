@@ -27,7 +27,7 @@
             <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-designerhost"/>
           </Target>
           <SearchPaths>
-            <OtherUnitFiles Value="../../src/design"/>
+            <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime"/>
             <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-designerhost"/>
           </SearchPaths>
           <CodeGeneration>
@@ -63,6 +63,15 @@
     </RunParams>
     <RequiredPackages>
       <Item>
+        <PackageName Value="IDEIntf"/>
+      </Item>
+      <Item>
+        <PackageName Value="SynEdit"/>
+      </Item>
+      <Item>
+        <PackageName Value="tycontrols_db"/>
+      </Item>
+      <Item>
         <PackageName Value="atflatcontrols_package"/>
       </Item>
       <Item>
@@ -84,6 +93,10 @@
         <Filename Value="tyfpcode.designerhost.engine.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.profile.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -92,7 +105,7 @@
       <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-designerhost"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="../../src/design"/>
+      <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime"/>
       <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-designerhost"/>
     </SearchPaths>
     <CodeGeneration>
