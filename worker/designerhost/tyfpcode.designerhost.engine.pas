@@ -16,11 +16,14 @@ type
 
   TTyDesignerHostEngine = class
   private
+    FDeclaredClass: string;
     FDesignRevision: Int64;
     FEventHandlers: array of TTyDesignerEventBinding;
     FFrameGeneration: Int64;
+    FLfmPath: string;
     FLfmVersion: Int64;
     FLfmText: string;
+    FLoadReason: string;
     FMissingClass: string;
     FProfileKey: string;
     FRoot: TComponent;
@@ -37,6 +40,9 @@ type
     function GetRootName: string;
     function GetRootWidth: Integer;
     function LoadTextToRoot(const ALfmText: string): Boolean;
+    function CreateDesignRoot(const ARootClass: string;
+      out ARoot: TComponent): Boolean;
+    function RefusalFor(const ALfmText, AFallback: string): string;
     function MergeEventHandlers(const ALfmText: string): string;
     function MissingClassReason(const ALfmText: string;
       out AReason: string): Boolean;
@@ -127,7 +133,8 @@ procedure RunDesignerHostSelfTest;
 implementation
 
 uses
-  Forms, Controls, TypInfo, tyControls.Form, ATButtons;
+  Forms, Controls, TypInfo, tyControls.Form, tyControls.Frame,
+  tyControls.Dialogs, ATButtons;
 
 type
   TTyDesignerTextLines = array of string;
@@ -233,15 +240,22 @@ var
   Index: Integer;
   Lines: TTyDesignerTextLines;
   Name: string;
+  RootSeen: Boolean;
 begin
   AClassName := '';
   AHeaderLine := '';
   Result := False;
+  RootSeen := False;
   DesignerSplitLines(ALfmText, Lines);
   for Index := 0 to High(Lines) do
   begin
     if not DesignerHeaderClass(Lines[Index], Name, AClassName) then
       Continue;
+    if not RootSeen then
+    begin
+      RootSeen := True;
+      Continue;
+    end;
     if (AClassName = 'TTyForm') or (AClassName = 'TATButton') or
       (GetClass(AClassName) <> nil) then
       Continue;
@@ -389,10 +403,12 @@ end;
 
 function TTyDesignerHostEngine.GetRootClassName: string;
 begin
-  if Assigned(FRoot) then
-    Result := FRoot.ClassName
+  if not Assigned(FRoot) then
+    Result := ''
+  else if FDeclaredClass <> '' then
+    Result := FDeclaredClass
   else
-    Result := '';
+    Result := FRoot.ClassName;
 end;
 
 function TTyDesignerHostEngine.GetRootName: string;
@@ -515,6 +531,11 @@ begin
       if TextStream.Size > 0 then
         TextStream.ReadBuffer(Raw[1], TextStream.Size);
       ALfmText := string(Raw);
+      if (FDeclaredClass <> '') and
+        (Pos(': ' + FRoot.ClassName, ALfmText) > 0) and
+        (Pos(': ' + FRoot.ClassName, ALfmText) < Pos(#10, ALfmText + #10)) then
+        ALfmText := StringReplace(ALfmText, ': ' + FRoot.ClassName,
+          ': ' + FDeclaredClass, []);
       ALfmText := MergeEventHandlers(ALfmText);
       Result := True;
     finally
@@ -525,6 +546,125 @@ begin
   end;
 end;
 
+type
+  TTyDesignComponentAccess = class(TComponent);
+
+function DesignerUnitAncestor(const AUnitText, AClassName: string;
+  out AAncestor: string): Boolean;
+var
+  Lower, Needle: string;
+  Index, Start: Integer;
+begin
+  AAncestor := '';
+  Result := False;
+  Lower := LowerCase(AUnitText);
+  Needle := LowerCase(AClassName);
+  Index := Pos(Needle, Lower);
+  while Index > 0 do
+  begin
+    Start := Index + Length(Needle);
+    if ((Index = 1) or not (Lower[Index - 1] in ['a'..'z', '0'..'9', '_']))
+      and (Start <= Length(Lower)) and
+      not (Lower[Start] in ['a'..'z', '0'..'9', '_']) then
+    begin
+      while (Start <= Length(Lower)) and (Lower[Start] in [' ', #9, #10, #13]) do
+        Inc(Start);
+      if (Start <= Length(Lower)) and (Lower[Start] = '=') then
+      begin
+        Inc(Start);
+        while (Start <= Length(Lower)) and
+          (Lower[Start] in [' ', #9, #10, #13]) do
+          Inc(Start);
+        if Copy(Lower, Start, 5) = 'class' then
+        begin
+          Inc(Start, 5);
+          while (Start <= Length(Lower)) and
+            (Lower[Start] in [' ', #9, #10, #13]) do
+            Inc(Start);
+          if (Start <= Length(Lower)) and (Lower[Start] = '(') then
+          begin
+            Inc(Start);
+            while (Start <= Length(Lower)) and
+              (Lower[Start] in [' ', #9, #10, #13]) do
+              Inc(Start);
+            Index := Start;
+            while (Start <= Length(Lower)) and
+              (Lower[Start] in ['a'..'z', '0'..'9', '_', '.']) do
+              Inc(Start);
+            AAncestor := Copy(AUnitText, Index, Start - Index);
+            if Pos('.', AAncestor) > 0 then
+              AAncestor := Copy(AAncestor, LastDelimiter('.', AAncestor) + 1,
+                MaxInt);
+            Exit(AAncestor <> '');
+          end;
+        end;
+      end;
+    end;
+    Index := Pos(Needle, Lower, Index + 1);
+  end;
+end;
+
+function DesignerIsBaseClass(AClass: TPersistentClass): Boolean;
+begin
+  Result := (AClass <> nil) and (AClass.InheritsFrom(TCustomForm) or
+    AClass.InheritsFrom(TCustomFrame) or AClass.InheritsFrom(TDataModule));
+end;
+
+function TTyDesignerHostEngine.CreateDesignRoot(const ARootClass: string;
+  out ARoot: TComponent): Boolean;
+var
+  Ancestor, UnitPath, UnitText: string;
+  BaseClass: TPersistentClass;
+begin
+  ARoot := nil;
+  Result := False;
+  UnitPath := '';
+  if FLfmPath <> '' then
+  begin
+    UnitPath := ChangeFileExt(FLfmPath, '.pas');
+    if not FileExists(UnitPath) then
+      UnitPath := ChangeFileExt(FLfmPath, '.pp');
+  end;
+  if (UnitPath = '') or not FileExists(UnitPath) then
+  begin
+    FLoadReason := 'the unit declaring ' + ARootClass +
+      ' was not found beside "' + FLfmPath + '" and the form is unresolved.';
+    Exit;
+  end;
+  if not ReadFileText(UnitPath, UnitText) or
+    not DesignerUnitAncestor(UnitText, ARootClass, Ancestor) then
+  begin
+    FLoadReason := 'the unit "' + UnitPath + '" declares no ' + ARootClass +
+      ' = class(...) and the form is unresolved.';
+    Exit;
+  end;
+  BaseClass := GetClass(Ancestor);
+  if not DesignerIsBaseClass(BaseClass) then
+  begin
+    FLoadReason := 'the ancestor ' + Ancestor + ' of ' + ARootClass +
+      ' is not a designer base class in this profile and the form is ' +
+      'unresolved.';
+    Exit;
+  end;
+  ARoot := TComponent(BaseClass.NewInstance);
+  TTyDesignComponentAccess(ARoot).SetDesigning(True);
+  TTyDesignComponentAccess(ARoot).SetDesignInstance(True);
+  if ARoot is TCustomForm then
+    TCustomForm(ARoot).CreateNew(nil)
+  else
+    ARoot.Create(nil);
+  Result := True;
+end;
+
+function TTyDesignerHostEngine.RefusalFor(const ALfmText,
+  AFallback: string): string;
+begin
+  if FLoadReason <> '' then
+    Result := FLoadReason
+  else if not MissingClassReason(ALfmText, Result) then
+    Result := AFallback;
+end;
+
 function TTyDesignerHostEngine.LoadTextToRoot(
   const ALfmText: string): Boolean;
 var
@@ -533,12 +673,16 @@ var
   Reader: TReader;
   Raw: UTF8String;
   NewRoot: TComponent;
+  HeaderClass, HeaderName: string;
 begin
   Result := False;
+  FLoadReason := '';
   if Trim(ALfmText) = '' then
     Exit;
-  RegisterClass(TTyForm);
-  RegisterClass(TATButton);
+  RegisterClasses([TForm, TFrame, TDataModule, TTyForm, TTyFrame, TTyDialog,
+    TATButton]);
+  DesignerHeaderClass(Copy(ALfmText, 1, Pos(#10, ALfmText + #10)), HeaderName,
+    HeaderClass);
   BackText := TMemoryStream.Create;
   try
     Raw := UTF8String(ALfmText);
@@ -552,21 +696,37 @@ begin
         Exit;
       end;
       BackBin.Position := 0;
+      NewRoot := nil;
+      if (HeaderClass <> '') and (GetClass(HeaderClass) = nil) and
+        not CreateDesignRoot(HeaderClass, NewRoot) then
+        Exit;
       Reader := TReader.Create(BackBin, 4096);
       try
         Reader.OnFindMethod := @BindUnknownMethod;
         try
-          NewRoot := Reader.ReadRootComponent(nil);
+          NewRoot := Reader.ReadRootComponent(NewRoot);
         except
-          NewRoot := nil;
+          on E: Exception do
+          begin
+            if GetClass(HeaderClass) = nil then
+              NewRoot.Free;
+            NewRoot := nil;
+            if not MissingClassReason(ALfmText, FLoadReason) then
+              FLoadReason := 'the lfm could not be read: ' + E.Message;
+          end;
         end;
       finally
         Reader.Free;
       end;
       if not Assigned(NewRoot) then
         Exit;
+      if (NewRoot.Name = '') and (HeaderName <> '') then
+        NewRoot.Name := HeaderName;
       FRoot.Free;
       FRoot := NewRoot;
+      FDeclaredClass := '';
+      if GetClass(HeaderClass) = nil then
+        FDeclaredClass := HeaderClass;
       SyncEventMapFromText(ALfmText);
       Result := True;
     finally
@@ -583,8 +743,7 @@ begin
   AReason := '';
   if not LoadTextToRoot(ALfmText) then
   begin
-    if not MissingClassReason(ALfmText, AReason) then
-      AReason := 'the lfm text is invalid and was refused.';
+    AReason := RefusalFor(ALfmText, 'the lfm text is invalid and was refused.');
     Exit(False);
   end;
   FLfmText := ALfmText;
@@ -682,6 +841,8 @@ procedure TTyDesignerHostEngine.AnswerOpen(
 var
   LoadedText: string;
 begin
+  if ARequest.Path <> '' then
+    FLfmPath := ARequest.Path;
   if ARequest.Payload <> '' then
   begin
     if ARequest.PayloadIsFile then
@@ -707,9 +868,8 @@ begin
   if not LoadTextToRoot(LoadedText) then
   begin
     AResponse.Outcome := dvoProtocolError;
-    if not MissingClassReason(LoadedText, AResponse.Reason) then
-      AResponse.Reason :=
-        'the lfm text is invalid and the last valid preview is kept.';
+    AResponse.Reason := RefusalFor(LoadedText,
+      'the lfm text is invalid and the last valid preview is kept.');
     Exit;
   end;
   FLfmText := LoadedText;

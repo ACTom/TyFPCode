@@ -46,6 +46,12 @@ type
     procedure TearDown; override;
   published
     procedure AFormOfTyControlsLoadsInTheHost;
+    procedure TheMainFormLoadsAsItsAncestor;
+    procedure AFrameLoadsAsItsAncestor;
+    procedure AFormWithoutItsUnitSaysWhy;
+    procedure AnAncestorTheProfileLacksIsNamed;
+    procedure AMissingChildIsNamedNotTheRoot;
+    procedure AChangeKeepsTheDeclaredRootClass;
   end;
 
 implementation
@@ -248,6 +254,111 @@ begin
     Pos('"name":"Label1"', Response.Payload) > 0);
   AssertTrue('and the LCL menu item: ' + Response.Payload,
     Pos('"class":"TMenuItem"', Response.Payload) > 0);
+end;
+
+procedure TDesignerWorkerTests.TheMainFormLoadsAsItsAncestor;
+var
+  Response: TTyDesignerResponse;
+begin
+  AssertTrue('the open is answered', Open(RepositoryRoot +
+    'ide' + PathDelim + 'tyfpcode.mainform.lfm', Response));
+  AssertTrue('TyFPCode''s main form loads: ' + Response.Reason,
+    Response.Outcome = dvoOk);
+  AssertTrue('as MainForm: ' + Response.Payload,
+    Pos('"name":"MainForm"', Response.Payload) > 0);
+  AssertTrue('of its declared class: ' + Response.Payload,
+    Pos('"class":"TMainForm"', Response.Payload) > 0);
+  AssertTrue('with its title bar: ' + Response.Payload,
+    Pos('"name":"AppTitleBar"', Response.Payload) > 0);
+end;
+
+procedure TDesignerWorkerTests.AFrameLoadsAsItsAncestor;
+var
+  Response: TTyDesignerResponse;
+begin
+  AssertTrue('the open is answered', Open(RepositoryRoot + 'src' +
+    PathDelim + 'ui' + PathDelim + 'tyfpcode.ui.problemsframe.lfm',
+    Response));
+  AssertTrue('the Problems frame loads: ' + Response.Reason,
+    Response.Outcome = dvoOk);
+  AssertTrue('with its tree: ' + Response.Payload,
+    Pos('"name":"ProblemsTree"', Response.Payload) > 0);
+end;
+
+procedure TDesignerWorkerTests.AFormWithoutItsUnitSaysWhy;
+var
+  Path: string;
+  Response: TTyDesignerResponse;
+begin
+  Path := WriteForm('lonely.lfm', 'object Lonely: TLonelyForm'#10 +
+    '  Width = 200'#10'  Height = 100'#10'end'#10);
+  AssertTrue('the open is answered', Open(Path, Response));
+  AssertTrue('the form is refused', Response.Outcome <> dvoOk);
+  AssertTrue('naming the unit it looked for: ' + Response.Reason,
+    Pos('the unit declaring TLonelyForm was not found', Response.Reason) > 0);
+end;
+
+procedure TDesignerWorkerTests.AnAncestorTheProfileLacksIsNamed;
+var
+  Path: string;
+  Response: TTyDesignerResponse;
+begin
+  Path := WriteForm('odd.lfm', 'object Odd: TOddForm'#10 +
+    '  Width = 200'#10'  Height = 100'#10'end'#10);
+  WriteTestFile(FRoot + 'odd.pas', 'unit odd;'#10'interface'#10 +
+    'type'#10'  TOddForm = class(TNoSuchBase)'#10'  end;'#10 +
+    'implementation'#10'end.'#10);
+  AssertTrue('the open is answered', Open(Path, Response));
+  AssertTrue('the form is refused', Response.Outcome <> dvoOk);
+  AssertTrue('naming the ancestor: ' + Response.Reason,
+    Pos('the ancestor TNoSuchBase of TOddForm', Response.Reason) > 0);
+end;
+
+procedure TDesignerWorkerTests.AMissingChildIsNamedNotTheRoot;
+var
+  Path: string;
+  Response: TTyDesignerResponse;
+begin
+  Path := WriteForm('ghost.lfm', 'object Ghostly: TGhostForm'#10 +
+    '  Width = 200'#10'  Height = 100'#10 +
+    '  object Ghost: TNoSuchControl'#10'  end'#10'end'#10);
+  WriteTestFile(FRoot + 'ghost.pas', 'unit ghost;'#10'interface'#10 +
+    'uses tyControls.Form;'#10'type'#10 +
+    '  TGhostForm = class(TTyForm)'#10'  end;'#10 +
+    'implementation'#10'end.'#10);
+  AssertTrue('the open is answered', Open(Path, Response));
+  AssertTrue('the form is refused', Response.Outcome <> dvoOk);
+  AssertTrue('naming the missing child: ' + Response.Reason,
+    Pos('missing component class "TNoSuchControl"', Response.Reason) > 0);
+end;
+
+procedure TDesignerWorkerTests.AChangeKeepsTheDeclaredRootClass;
+var
+  Path: string;
+  Request: TTyDesignerRequest;
+  Response: TTyDesignerResponse;
+begin
+  Path := WriteForm('kept.lfm', 'object Kept: TKeptForm'#10 +
+    '  Width = 200'#10'  Height = 100'#10 +
+    '  object Panel1: TTyPanel'#10'    Width = 50'#10'    Height = 20'#10 +
+    '  end'#10'end'#10);
+  WriteTestFile(FRoot + 'kept.pas', 'unit kept;'#10'interface'#10 +
+    'uses tyControls.Form;'#10'type'#10 +
+    '  TKeptForm = class(TTyForm)'#10'  end;'#10 +
+    'implementation'#10'end.'#10);
+  AssertTrue('the open is answered', Open(Path, Response));
+  AssertTrue('the form loads: ' + Response.Reason, Response.Outcome = dvoOk);
+  Request := Default(TTyDesignerRequest);
+  Request.Verb := dsvRename;
+  Request.Component := 'Panel1';
+  Request.NewName := 'Banner';
+  AssertTrue('the rename is answered', FHarness.Ask(Request, Response));
+  AssertTrue('the rename succeeds: ' + Response.Reason,
+    Response.Outcome = dvoOk);
+  AssertTrue('the new text keeps the declared root class: ' +
+    Response.Payload, Pos('object Kept: TKeptForm', Response.Payload) = 1);
+  AssertTrue('and carries the new name: ' + Response.Payload,
+    Pos('object Banner: TTyPanel', Response.Payload) > 0);
 end;
 
 initialization
