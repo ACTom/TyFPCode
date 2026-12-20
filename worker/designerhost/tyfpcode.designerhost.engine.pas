@@ -18,6 +18,8 @@ type
   private
     FDeclaredClass: string;
     FDesignRevision: Int64;
+    FFrameFiles: TStringList;
+    FStage: TComponent;
     FEventHandlers: array of TTyDesignerEventBinding;
     FFrameGeneration: Int64;
     FLfmPath: string;
@@ -42,6 +44,8 @@ type
     function LoadTextToRoot(const ALfmText: string): Boolean;
     function CreateDesignRoot(const ARootClass: string;
       out ARoot: TComponent): Boolean;
+    function RenderFrameFile(out APath: string): Boolean;
+    procedure StageRoot;
     function RefusalFor(const ALfmText, AFallback: string): string;
     function MergeEventHandlers(const ALfmText: string): string;
     function MissingClassReason(const ALfmText: string;
@@ -133,8 +137,19 @@ procedure RunDesignerHostSelfTest;
 implementation
 
 uses
-  Forms, Controls, TypInfo, tyControls.Form, tyControls.Frame,
-  tyControls.Dialogs, ATButtons;
+  Windows, Forms, Controls, Graphics, IntfGraphics, FPImage, TypInfo,
+  tyControls.Form, tyControls.Frame, tyControls.Dialogs, ATButtons;
+
+const
+  DesignerStageSize = 4096;
+  DesignerStageOrigin = -32000;
+  DesignerFramesKept = 2;
+
+function DesignerJsonText(const AText: string): string;
+begin
+  Result := StringReplace(AText, '\', '\\', [rfReplaceAll]);
+  Result := StringReplace(Result, '"', '\"', [rfReplaceAll]);
+end;
 
 type
   TTyDesignerTextLines = array of string;
@@ -373,15 +388,110 @@ begin
   if FSessionGeneration <= 0 then
     FSessionGeneration := 1;
   FProfileKey := AProfileKey;
+  FFrameFiles := TStringList.Create;
   FDesignRevision := 0;
   FFrameGeneration := 0;
   FLfmVersion := 0;
 end;
 
 destructor TTyDesignerHostEngine.Destroy;
+var
+  Index: Integer;
 begin
   FRoot.Free;
+  FStage.Free;
+  for Index := 0 to FFrameFiles.Count - 1 do
+    SysUtils.DeleteFile(FFrameFiles[Index]);
+  FFrameFiles.Free;
   inherited Destroy;
+end;
+
+procedure TTyDesignerHostEngine.StageRoot;
+var
+  Stage: TForm;
+begin
+  if not (FRoot is TControl) then
+    Exit;
+  if not Assigned(FStage) then
+  begin
+    Stage := TForm.CreateNew(nil);
+    Stage.BorderStyle := bsNone;
+    Stage.ShowInTaskBar := stNever;
+    Stage.SetBounds(DesignerStageOrigin, DesignerStageOrigin,
+      DesignerStageSize, DesignerStageSize);
+    Stage.HandleNeeded;
+    SetWindowLong(Stage.Handle, GWL_EXSTYLE, GetWindowLong(Stage.Handle,
+      GWL_EXSTYLE) or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW);
+    Stage.Visible := True;
+    FStage := Stage;
+  end;
+  TControl(FRoot).Parent := TForm(FStage);
+end;
+
+function TTyDesignerHostEngine.RenderFrameFile(out APath: string): Boolean;
+var
+  Bitmap: TBitmap;
+  Bytes: array of Byte;
+  Colour: TFPColor;
+  Control: TWinControl;
+  Folder: string;
+  Image: TLazIntfImage;
+  Offset, X, Y: Integer;
+  Stream: TFileStream;
+begin
+  APath := '';
+  Result := False;
+  if not (FRoot is TWinControl) then
+    Exit;
+  StageRoot;
+  Control := TWinControl(FRoot);
+  Application.ProcessMessages;
+  Bitmap := TBitmap.Create;
+  try
+    Bitmap.PixelFormat := pf32bit;
+    Bitmap.SetSize(Control.Width, Control.Height);
+    Control.PaintTo(Bitmap.Canvas, 0, 0);
+    Image := Bitmap.CreateIntfImage;
+    try
+      SetLength(Bytes, Control.Width * Control.Height * 4);
+      Offset := 0;
+      for Y := 0 to Control.Height - 1 do
+        for X := 0 to Control.Width - 1 do
+        begin
+          Colour := Image.Colors[X, Y];
+          Bytes[Offset] := Colour.Blue shr 8;
+          Bytes[Offset + 1] := Colour.Green shr 8;
+          Bytes[Offset + 2] := Colour.Red shr 8;
+          Bytes[Offset + 3] := 255;
+          Inc(Offset, 4);
+        end;
+    finally
+      Image.Free;
+    end;
+  finally
+    Bitmap.Free;
+  end;
+  Folder := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+    'tyfpcode-designer';
+  ForceDirectories(Folder);
+  APath := IncludeTrailingPathDelimiter(Folder) + FSessionId + '-' +
+    IntToStr(GetProcessID) + '-' + IntToStr(FDesignRevision) + '-' +
+    IntToStr(FFrameGeneration) + '.bgra';
+  Stream := TFileStream.Create(APath, fmCreate);
+  try
+    if Length(Bytes) > 0 then
+      Stream.WriteBuffer(Bytes[0], Length(Bytes));
+  finally
+    Stream.Free;
+  end;
+  if FFrameFiles.IndexOf(APath) < 0 then
+    FFrameFiles.Add(APath);
+  while FFrameFiles.Count > DesignerFramesKept do
+  begin
+    SysUtils.DeleteFile(FFrameFiles[0]);
+    FFrameFiles.Delete(0);
+  end;
+  Result := True;
 end;
 
 procedure TTyDesignerHostEngine.BumpRevisions;
@@ -619,6 +729,18 @@ begin
   ARoot := nil;
   Result := False;
   UnitPath := '';
+  BaseClass := GetClass(ARootClass);
+  if DesignerIsBaseClass(BaseClass) then
+  begin
+    ARoot := TComponent(BaseClass.NewInstance);
+    TTyDesignComponentAccess(ARoot).SetDesigning(True);
+    TTyDesignComponentAccess(ARoot).SetDesignInstance(True);
+    if ARoot is TCustomForm then
+      TCustomForm(ARoot).CreateNew(nil)
+    else
+      ARoot.Create(nil);
+    Exit(True);
+  end;
   if FLfmPath <> '' then
   begin
     UnitPath := ChangeFileExt(FLfmPath, '.pas');
@@ -697,7 +819,8 @@ begin
       end;
       BackBin.Position := 0;
       NewRoot := nil;
-      if (HeaderClass <> '') and (GetClass(HeaderClass) = nil) and
+      if (HeaderClass <> '') and ((GetClass(HeaderClass) = nil) or
+        DesignerIsBaseClass(GetClass(HeaderClass))) and
         not CreateDesignRoot(HeaderClass, NewRoot) then
         Exit;
       Reader := TReader.Create(BackBin, 4096);
@@ -708,7 +831,8 @@ begin
         except
           on E: Exception do
           begin
-            if GetClass(HeaderClass) = nil then
+            if (GetClass(HeaderClass) = nil) or
+              DesignerIsBaseClass(GetClass(HeaderClass)) then
               NewRoot.Free;
             NewRoot := nil;
             if not MissingClassReason(ALfmText, FLoadReason) then
@@ -727,6 +851,7 @@ begin
       FDeclaredClass := '';
       if GetClass(HeaderClass) = nil then
         FDeclaredClass := HeaderClass;
+      StageRoot;
       SyncEventMapFromText(ALfmText);
       Result := True;
     finally
@@ -770,30 +895,66 @@ end;
 
 function TTyDesignerHostEngine.BuildSceneObject: string;
 var
-  Index: Integer;
   Child: TComponent;
+  Control: TControl;
   Entry: string;
+  Index: Integer;
+  Origin: TPoint;
+  Place: TPoint;
+  ParentName: string;
+  Window: TRect;
 begin
+  Origin := Classes.Point(0, 0);
+  if (FRoot is TWinControl) and TWinControl(FRoot).HandleAllocated then
+  begin
+    GetWindowRect(TWinControl(FRoot).Handle, Window);
+    Windows.ClientToScreen(TWinControl(FRoot).Handle, Origin);
+    Origin := Classes.Point(Origin.X - Window.Left, Origin.Y - Window.Top);
+  end;
   Result := '{"design":' + IntToStr(FDesignRevision) +
     ',"frame":' + IntToStr(FFrameGeneration) +
     ',"revision":' + IntToStr(FDesignRevision) +
     ',"root":{"class":"' + RootClassName +
-    '","name":"' + RootName +
-    '","width":' + IntToStr(RootWidth) +
+    '","name":"' + RootName + '"';
+  if FRoot is TControl then
+    Result := Result + ',"left":' + IntToStr(TControl(FRoot).Left) +
+      ',"top":' + IntToStr(TControl(FRoot).Top) +
+      ',"clientX":' + IntToStr(Origin.X) + ',"clientY":' + IntToStr(Origin.Y);
+  Result := Result + ',"width":' + IntToStr(RootWidth) +
     ',"height":' + IntToStr(RootHeight) + '},"children":[';
   for Index := 0 to ChildCount - 1 do
   begin
     Child := FRoot.Components[Index];
     if Child is TControl then
+    begin
+      Control := TControl(Child);
+      ParentName := '';
+      Place := Classes.Point(Control.Left, Control.Top);
+      if Assigned(Control.Parent) then
+      begin
+        ParentName := Control.Parent.Name;
+        if (Control.Parent <> FRoot) and (FRoot is TWinControl) then
+          Place := Control.Parent.ClientToParent(Place,
+            TWinControl(FRoot));
+      end;
       Entry := '{"class":"' + Child.ClassName +
         '","name":"' + Child.Name +
-        '","left":' + IntToStr(TControl(Child).Left) +
-        ',"top":' + IntToStr(TControl(Child).Top) +
-        ',"width":' + IntToStr(TControl(Child).Width) +
-        ',"height":' + IntToStr(TControl(Child).Height) + '}'
+        '","parent":"' + ParentName +
+        '","left":' + IntToStr(Control.Left) +
+        ',"top":' + IntToStr(Control.Top) +
+        ',"width":' + IntToStr(Control.Width) +
+        ',"height":' + IntToStr(Control.Height) +
+        ',"x":' + IntToStr(Origin.X + Place.X) +
+        ',"y":' + IntToStr(Origin.Y + Place.Y) +
+        ',"visible":' + LowerCase(BoolToStr(Control.Visible, True));
+      if Assigned(Control.Parent) then
+        Entry := Entry + ',"z":' +
+          IntToStr(Control.Parent.GetControlIndex(Control));
+      Entry := Entry + '}';
+    end
     else
       Entry := '{"class":"' + Child.ClassName +
-        '","name":"' + Child.Name + '"}';
+        '","name":"' + Child.Name + '","parent":""}';
     if Index > 0 then
       Result := Result + ',';
     Result := Result + Entry;
@@ -887,6 +1048,8 @@ end;
 
 procedure TTyDesignerHostEngine.AnswerFrame(
   const ARequest: TTyDesignerRequest; var AResponse: TTyDesignerResponse);
+var
+  FramePath: string;
 begin
   if not Assigned(FRoot) then
   begin
@@ -898,7 +1061,16 @@ begin
   AResponse.LfmDocumentVersion := FLfmVersion;
   AResponse.DesignRevision := FDesignRevision;
   AResponse.FrameGeneration := FFrameGeneration;
-  AResponse.Payload := BuildFrameObject;
+  if RenderFrameFile(FramePath) then
+    AResponse.Payload := '{"design":' + IntToStr(FDesignRevision) +
+      ',"frame":' + IntToStr(FFrameGeneration) +
+      ',"revision":' + IntToStr(FDesignRevision) +
+      ',"width":' + IntToStr(RootWidth) +
+      ',"height":' + IntToStr(RootHeight) +
+      ',"format":"BGRA","bytes":' + IntToStr(RootWidth * RootHeight * 4) +
+      ',"pixels":true,"file":"' + DesignerJsonText(FramePath) + '"}'
+  else
+    AResponse.Payload := BuildFrameObject;
   AResponse.PayloadIsFile :=
     TTyDesignerProtocol.PayloadUsesFile(Length(AResponse.Payload));
 end;
@@ -1652,8 +1824,8 @@ begin
     end
     else
       LoadedText := ARequest.Payload;
-    RegisterClass(TTyForm);
-    RegisterClass(TATButton);
+    Classes.RegisterClass(TTyForm);
+    Classes.RegisterClass(TATButton);
   end
   else
     LoadedText := FLfmText;

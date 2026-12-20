@@ -29,6 +29,7 @@ type
     function Ask(var ARequest: TTyDesignerRequest;
       out AResponse: TTyDesignerResponse): Boolean;
     procedure Stop;
+    function HostProcessId: DWord;
     property BadLines: TStringList read FBadLines;
   end;
 
@@ -41,6 +42,10 @@ type
     function Ask(AVerb: TTyDesignerVerb;
       out AResponse: TTyDesignerResponse): Boolean;
     function WriteForm(const AName, AText: string): string;
+    function PayloadText(const AResponse: TTyDesignerResponse): string;
+    function JsonNumber(const AText, AKey: string): Integer;
+    function JsonText(const AText, AKey: string): string;
+    function SceneEntry(const AScene, AName: string): string;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -52,9 +57,15 @@ type
     procedure AnAncestorTheProfileLacksIsNamed;
     procedure AMissingChildIsNamedNotTheRoot;
     procedure AChangeKeepsTheDeclaredRootClass;
+    procedure TheFrameIsRealPixels;
+    procedure TheSceneGivesEveryControlItsPlaceInTheImage;
+    procedure TheFormNeverShowsOnTheScreen;
   end;
 
 implementation
+
+uses
+  Windows;
 
 const
   HostBinaryName = 'tyfpcode-designerhost.exe';
@@ -155,6 +166,13 @@ begin
   repeat
     Result := NextResponse(AResponse);
   until not Result or (AResponse.Correlation = ARequest.Correlation);
+end;
+
+function TTyDesignerHarness.HostProcessId: DWord;
+begin
+  Result := 0;
+  if Assigned(FRunner) then
+    Result := FRunner.OwnedProcessId;
 end;
 
 procedure TTyDesignerHarness.Stop;
@@ -359,6 +377,167 @@ begin
     Response.Payload, Pos('object Kept: TKeptForm', Response.Payload) = 1);
   AssertTrue('and carries the new name: ' + Response.Payload,
     Pos('object Banner: TTyPanel', Response.Payload) > 0);
+end;
+
+function TDesignerWorkerTests.PayloadText(
+  const AResponse: TTyDesignerResponse): string;
+begin
+  Result := AResponse.Payload;
+  if AResponse.PayloadIsFile then
+    Result := string(ReadTestFile(AResponse.Payload));
+end;
+
+function TDesignerWorkerTests.JsonNumber(const AText, AKey: string): Integer;
+var
+  Start, Finish: Integer;
+begin
+  Start := Pos('"' + AKey + '":', AText);
+  AssertTrue('the JSON names ' + AKey + ': ' + AText, Start > 0);
+  Start := Start + Length(AKey) + 3;
+  Finish := Start;
+  while (Finish <= Length(AText)) and (AText[Finish] in ['-', '0'..'9']) do
+    Inc(Finish);
+  Result := StrToInt(Copy(AText, Start, Finish - Start));
+end;
+
+function TDesignerWorkerTests.JsonText(const AText, AKey: string): string;
+var
+  Start: Integer;
+begin
+  Start := Pos('"' + AKey + '":"', AText);
+  AssertTrue('the JSON names ' + AKey + ': ' + AText, Start > 0);
+  Result := Copy(AText, Start + Length(AKey) + 4, MaxInt);
+  Result := Copy(Result, 1, Pos('"', Result) - 1);
+  Result := StringReplace(Result, '\\', '\', [rfReplaceAll]);
+end;
+
+function TDesignerWorkerTests.SceneEntry(const AScene, AName: string): string;
+var
+  Start: Integer;
+begin
+  Start := Pos('"name":"' + AName + '"', AScene);
+  AssertTrue('the scene lists ' + AName + ': ' + AScene, Start > 0);
+  while (Start > 1) and (AScene[Start] <> '{') do
+    Dec(Start);
+  Result := Copy(AScene, Start, MaxInt);
+  Result := Copy(Result, 1, Pos('}', Result));
+end;
+
+procedure TDesignerWorkerTests.TheFrameIsRealPixels;
+var
+  Bytes: RawByteString;
+  Colours: TStringList;
+  FilePath, Frame: string;
+  Height, Index, Width: Integer;
+  Response: TTyDesignerResponse;
+begin
+  AssertTrue('the open is answered', Open(RepositoryRoot + 'src' +
+    PathDelim + 'ui' + PathDelim + 'tyfpcode.ui.problemsframe.lfm',
+    Response));
+  AssertTrue('the frame loads: ' + Response.Reason, Response.Outcome = dvoOk);
+  AssertTrue('the frame is answered', Ask(dsvFrame, Response));
+  AssertTrue('a frame is drawn: ' + Response.Reason, Response.Outcome = dvoOk);
+  Frame := PayloadText(Response);
+  AssertTrue('of real pixels: ' + Frame, Pos('"pixels":true', Frame) > 0);
+  Width := JsonNumber(Frame, 'width');
+  Height := JsonNumber(Frame, 'height');
+  FilePath := JsonText(Frame, 'file');
+  AssertTrue('in a file the window can read: ' + FilePath,
+    FileExists(FilePath));
+  Bytes := ReadTestFile(FilePath);
+  AssertEquals('four bytes a pixel', Width * Height * 4, Length(Bytes));
+  Colours := TStringList.Create;
+  try
+    Colours.Sorted := True;
+    Colours.Duplicates := dupIgnore;
+    Index := 1;
+    while Index + 3 <= Length(Bytes) do
+    begin
+      Colours.Add(IntToHex(Ord(Bytes[Index]), 2) +
+        IntToHex(Ord(Bytes[Index + 1]), 2) + IntToHex(Ord(Bytes[Index + 2]), 2));
+      Inc(Index, 4 * 7);
+    end;
+    AssertTrue('the controls are drawn, not one flat colour: ' +
+      IntToStr(Colours.Count) + ' colours', Colours.Count > 8);
+  finally
+    Colours.Free;
+  end;
+end;
+
+procedure TDesignerWorkerTests.TheSceneGivesEveryControlItsPlaceInTheImage;
+var
+  LabelEntry, PanelEntry, Path, Scene: string;
+  Response: TTyDesignerResponse;
+begin
+  Path := WriteForm('placed.lfm', 'object Form1: TTyForm'#10 +
+    '  Left = 300'#10'  Height = 300'#10'  Top = 200'#10'  Width = 400'#10 +
+    '  object Panel1: TTyPanel'#10'    Left = 40'#10'    Height = 100'#10 +
+    '    Top = 30'#10'    Width = 200'#10 +
+    '    object Label1: TTyLabel'#10'      Left = 10'#10'      Height = 20'#10 +
+    '      Top = 12'#10'      Width = 80'#10'      Caption = ''Hello'''#10 +
+    '    end'#10'  end'#10'end'#10);
+  AssertTrue('the open is answered', Open(Path, Response));
+  AssertTrue('the form loads: ' + Response.Reason, Response.Outcome = dvoOk);
+  AssertTrue('the scene is answered', Ask(dsvScene, Response));
+  Scene := PayloadText(Response);
+  PanelEntry := SceneEntry(Scene, 'Panel1');
+  LabelEntry := SceneEntry(Scene, 'Label1');
+  AssertEquals('the label sits in the panel: ' + LabelEntry, 'Panel1',
+    JsonText(LabelEntry, 'parent'));
+  AssertEquals('the panel sits on the form: ' + PanelEntry, 'Form1',
+    JsonText(PanelEntry, 'parent'));
+  AssertTrue('the image places the label inside the panel: ' + Scene,
+    (JsonNumber(LabelEntry, 'x') >= JsonNumber(PanelEntry, 'x') + 10) and
+    (JsonNumber(LabelEntry, 'y') >= JsonNumber(PanelEntry, 'y') + 12));
+  AssertTrue('below the form''s caption: ' + PanelEntry,
+    JsonNumber(PanelEntry, 'y') > 30);
+  AssertTrue('the form keeps its own place: ' + Scene,
+    (Pos('"left":300', Scene) > 0) and (Pos('"top":200', Scene) > 0));
+end;
+
+type
+  TTyHostWindowSearch = record
+    ProcessId: DWord;
+    OnScreen: Integer;
+  end;
+  PTyHostWindowSearch = ^TTyHostWindowSearch;
+
+function CountHostWindowOnScreen(AWindow: HWND; AData: LPARAM): BOOL; stdcall;
+var
+  Desktop, Overlap, Bounds: TRect;
+  Owner: DWord;
+  Search: PTyHostWindowSearch;
+begin
+  Result := True;
+  Search := PTyHostWindowSearch(AData);
+  Owner := 0;
+  GetWindowThreadProcessId(AWindow, @Owner);
+  if (Owner <> Search^.ProcessId) or not IsWindowVisible(AWindow) then
+    Exit;
+  GetWindowRect(AWindow, Bounds);
+  Desktop := Classes.Rect(GetSystemMetrics(SM_XVIRTUALSCREEN),
+    GetSystemMetrics(SM_YVIRTUALSCREEN),
+    GetSystemMetrics(SM_XVIRTUALSCREEN) + GetSystemMetrics(SM_CXVIRTUALSCREEN),
+    GetSystemMetrics(SM_YVIRTUALSCREEN) + GetSystemMetrics(SM_CYVIRTUALSCREEN));
+  if IntersectRect(Overlap, Bounds, Desktop) then
+    Inc(Search^.OnScreen);
+end;
+
+procedure TDesignerWorkerTests.TheFormNeverShowsOnTheScreen;
+var
+  Response: TTyDesignerResponse;
+  Search: TTyHostWindowSearch;
+begin
+  AssertTrue('the open is answered', Open(RepositoryRoot +
+    'ide' + PathDelim + 'tyfpcode.mainform.lfm', Response));
+  AssertTrue('the form loads: ' + Response.Reason, Response.Outcome = dvoOk);
+  AssertTrue('a frame is drawn', Ask(dsvFrame, Response) and
+    (Response.Outcome = dvoOk));
+  Search.ProcessId := FHarness.HostProcessId;
+  Search.OnScreen := 0;
+  AssertTrue('the host runs', Search.ProcessId <> 0);
+  EnumWindows(@CountHostWindowOnScreen, LPARAM(@Search));
+  AssertEquals('no host window is on the user''s screen', 0, Search.OnScreen);
 end;
 
 initialization
