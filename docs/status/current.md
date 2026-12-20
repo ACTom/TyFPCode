@@ -172,7 +172,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F151 | Shortcuts the workbench registers were never dispatched. The key-binding registry fed only the key-bindings overlay, and the form's key handler knew a few chords by hand, so F9, Ctrl+F9, Ctrl+F2, Ctrl+S, Ctrl+O and Ctrl+F did nothing in the window. Found adding debug keys. **Fixed**: a dispatcher at the end of the form's key handler sends these chords and the debug keys to their commands; `F5TogglesABreakpointOnTheCaretLine`, `CtrlSSavesTheActiveDocument`, `DebuggingInTheWindowShowsTheLineStackAndLocals` (Shift+F9). **Open**: the dispatcher is a table beside the registry rather than read from it, so a binding changed in the registry does not move the key. | Stage 2, task 6 |
 | F152 | Go to definition had no mouse path. Ctrl+click added a caret, ATSynEdit's default, and Ctrl over an identifier showed nothing, where Lazarus and VS Code underline it and jump to its declaration on the click; only Edit > Definition and the Command Center reached it. The Stage 2 window check told the customer to press F12, which by the spec switches code and form as in Lazarus (workbench shell design, Anti-goals): the check was wrong, not F12. **Fixed**: with Ctrl held, the identifier under the mouse is underlined in the link colour and the pointer becomes a hand; clicking it asks for its definition; Ctrl+click is a plain click. Pinned by `CtrlOverAnIdentifierUnderlinesIt`, `ReleasingCtrlTakesTheUnderlineAway`, `CtrlClickMovesTheCaretInsteadOfAddingOne` and `CtrlClickGoesToTheDefinition`. **Open**: only the main code view; the split views keep ATSynEdit's Ctrl+click. | Stage 2 window check |
 | F153 | Opening `ide/tyfpcode.mainform.pas` opens its design view, which says the lfm names a missing component class `TMainForm` and offers `Add "" to the palette catalog`. The designer host names the class only in its reason, and the window looked for it in an lfm header. Drawing real forms is Stage 3 (workbench shell design, Out of scope) and the palette catalog holds two demonstration classes, so the main form stays unresolved until then. **Fixed**: the action names the class the host named (`TheHostsRefusalNamesTheMissingClassInItsAction`). The rest is **fixed** by Stage 3's first phase: the designer starts only when Design is chosen, and the main form and every frame of TyFPCode open and draw (`OpeningAFormUnitStaysOnCode`, `EveryFormOfTyFPCodeOpensAndDraws`). | Stage 2 window check |
-| F154 | Building TyFPCode from the window kept the window busy, dragging it included, and opening a problem afterwards took seconds. Replaying TyFPCode's real lazbuild output (6928 lines, 5774 hints and notes) through the window found three causes. The Problems tree was rebuilt whole for each render, 1.5 s at 2500 rows and 1.9 s at 3100 (R30), and the once-a-second pace counted from the start of a render, so renders ran back to back. Every 50 ms poll regrouped every problem to learn that nothing had changed, 30 to 47 ms each, also after the build. Finding the problem behind a row collected the files again for each group, 2.7 to 9 s a double-click. **Fixed**: a row is found in one pass (`OpeningTheLastProblemOfABigBuildTakesOnePass`: 266 s before, 0.05 s after, for 2000 problems in 200 files); the projection keeps a revision and the window regroups only when it or the filter changes (`TheRevisionMovesOnlyWhenTheProblemsChange`, `AnIdlePollLeavesTheProblemsUngrouped`); the tree renders through `TTyTreeView`'s virtual mode and keeps its nodes by position (`FourThousandProblemsRerenderInsideAPoll`: 1188 ms before, under 250 ms after). The same replay now runs 296 polls in 30 s, the slowest 297 ms plus 203 ms of painting and none over a second, where it ran 87 with six over a second and one of 17 s; an idle poll takes 0 ms, where it took 125 to 860; opening a problem takes 47 to 78 ms. **Open**: build output still appends to `TTyMemo` at a cost that grows with its lines (R29), and a filter that drops thousands of rows deletes their nodes one at a time (R30). | Stage 2 window check |
+| F154 | Building TyFPCode from the window kept the window busy, dragging it included, and opening a problem afterwards took seconds. Replaying TyFPCode's real lazbuild output (6928 lines, 5774 hints and notes) through the window found three causes. The Problems tree was rebuilt whole for each render, 1.5 s at 2500 rows and 1.9 s at 3100 (R30), and the once-a-second pace counted from the start of a render, so renders ran back to back. Every 50 ms poll regrouped every problem to learn that nothing had changed, 30 to 47 ms each, also after the build. Finding the problem behind a row collected the files again for each group, 2.7 to 9 s a double-click. **Fixed**: a row is found in one pass (`OpeningTheLastProblemOfABigBuildTakesOnePass`: 266 s before, 0.05 s after, for 2000 problems in 200 files); the projection keeps a revision and the window regroups only when it or the filter changes (`TheRevisionMovesOnlyWhenTheProblemsChange`, `AnIdlePollLeavesTheProblemsUngrouped`); the tree renders through `TTyTreeView`'s virtual mode and keeps its nodes by position (`FourThousandProblemsRerenderInsideAPoll`: 1188 ms before, under 250 ms after). The same replay now runs 296 polls in 30 s, the slowest 297 ms plus 203 ms of painting and none over a second, where it ran 87 with six over a second and one of 17 s; an idle poll takes 0 ms, where it took 125 to 860; opening a problem takes 47 to 78 ms. **Open**: build output still appends to `TTyMemo` at a cost that grows with its lines (R29), and a filter that drops thousands of rows deletes their nodes one at a time (R30, delivered upstream in `0b3f18a99` and waiting for the pin). | Stage 2 window check |
 | F155 | The designer host showed the form it loaded on the user's screen. A form read by the host became a top-level window at its own `Left` and `Top`, with a taskbar button, so opening a unit put a stray copy of the form on the desktop. Found by a test of Stage 3's first phase that enumerates the host's windows. **Fixed**: the host parents every root into a stage window it shows off-screen at -32000 with `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, after reading, so the form's own position is kept for the lfm (`TheFormNeverShowsOnTheScreen`). | Stage 3, phase 1 |
 | F156 | The host's inspector answered with placeholders: `Caption` was the component's name and `Left` was always 24. **Fixed**: the snapshot reads `Name` and the published `Caption`, `Text`, `Left`, `Top`, `Width`, `Height`, `Enabled`, `Visible`, `TabOrder` and `TabStop` through RTTI (`TheInspectorReadsTheRealProperties`). | Stage 3, phase 1 |
 
@@ -226,9 +226,10 @@ rulings follow them.
 TyControls is pinned at `57f78e35` since 2026-11-12, moved from `34903c0b` by
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md). That commit
 delivers every request TyFPCode had filed except R7 (rich text, `accepted`). R21 to R24 were found while
-moving to it, R25 and R26 while building part B, and R27 and R28 by the customer in the window on
-2026-12-14; [`tycontrols-requests.md`](../tycontrols-requests.md) lists those nine, in Chinese at the
-customer's request, and keeps only what TyControls has not delivered. TyControls tracked the requests as
+moving to it, R25 and R26 while building part B, R27 and R28 by the customer in the window on
+2026-12-14, and R29 and R30 in Stage 2's builds; [`tycontrols-requests.md`](../tycontrols-requests.md)
+lists those still open, in Chinese at the customer's request, and keeps only what TyControls has not
+delivered. TyControls tracked the requests as
 its issues #208 to #219 and verified them without a window. Three were met in another form:
 - R18 (a control on a plain `TFrame` filled its corners with `clBtnFace`): themed containers now hand
   their background to the LCL `Color` at runtime, instead of plain containers being treated as
@@ -246,6 +247,20 @@ sections do not fit; colour images are never tinted; `ItemEnabled` changes only 
 where it was when its host is minimised. One behaviour TyControls left as it was may need a request: a
 popover stays open when another application is clicked (the plan's Review Focus 6).
 
+On 2026-12-20 TyControls reviewed R21 to R30 against its `main` at `d8a3faf58`, 1347 commits past the pin
+and carrying 4.0's breaking changes. Three are delivered there and left the requests list; their
+workarounds below stay until the pin moves:
+- R7: rich text is `TTyRichEdit`.
+- R21 (`a608affbe`): a selection set inside a list view batch survives `EndUpdate`. TyControls checked
+  TyFPCode's `Items.Clear` case by reading the code only, so after the move `EnterRunsTheSelectedCommand`
+  and `TypingNarrowsTheCompletion` must pass with `TTyListViewSurface`'s held selection removed.
+- R30 (`0b3f18a99`): `TTyTreeView.BeginUpdate` and `EndUpdate` batch structural changes, and items mode
+  materialises once at the outermost `EndUpdate`. TyControls measured on its `main`: clearing and adding
+  2000 nodes in items mode 0 to 5 ms, and 4800 virtual-mode `AddChild` calls under 16 ms inside
+  `BeginUpdate` against 437 ms without.
+
+R22 to R29 are accepted as TyControls issues #615 to #622.
+
 The shell still carries these workarounds:
 - R22 (was R16): toasts are held while a popover shows. A5 could not remove it: showing a toast still
   activates its window for a moment, and the open popover closes as if clicked outside.
@@ -262,6 +277,9 @@ The shell still carries these workarounds:
 - R28: the refresh action's style class is `section`, written in both product themes: the header band's
   colour by name, square corners and 2 px of padding, so the button fits inside the 26 px band and never
   shows the panel's body colour. It goes back to `ghost` with the fix.
+- R30: the Problems tree renders through virtual mode (`TTyVirtualTreeSurface`) and keeps its nodes by
+  position. With the fix, its structural changes go inside `BeginUpdate` and `EndUpdate`, so a filter
+  that drops thousands of rows no longer deletes their nodes one at a time.
 
 Both product themes write their own `TyExPanel` rule, which hides the library's `embedded` look, so each
 repeats the library's `TyExPanel.embedded` rule and the `TyExPanelHeader` focus and embedded rules, copied

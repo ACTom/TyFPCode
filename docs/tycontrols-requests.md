@@ -9,35 +9,11 @@ TyControls 实现了的请求从本文件删除，编号不再复用；下一个
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
 #208–#219），本项目固定的版本已挪到这个提交；R7 还没有实现。R21 到 R24 是同一天接入这个版本时发现的，R25 和 R26 是 2026-12-14 用上图标条的键盘操作时发现的，
 R27 和 R28 是同一天客户在窗口里用 Explorer 的节标题时发现的。
+2026-12-20 TyControls 对照它的 `main`（`d8a3faf58`）审过 R21 到 R30：R7（类名 `TTyRichEdit`）、R21（`a608affbe`）和 R30（`0b3f18a99`）已在上游实现，从本文件删除，变通办法记在 current.md，等固定版本挪过去；其余八条已被接受，是 TyControls 的 issue #615–#622。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
 依据：产品规格 24.6。
-
-## R7：富文本编辑控件
-
-- 规格：24.3（Document Views）。设计：Rich text 标签类型。
-- 维护者说过 `RichMemo` 会加入 TyControls。记在这里，好让这个标签类型写得出交付后的类名。
-- 状态：`accepted`。
-
-## R21：在 `BeginUpdate` 和 `EndUpdate` 之间设的选中行，到 `EndUpdate` 时丢了
-
-- 设计："Overlays"，Command Center 和补全列表随输入过滤，过滤后第一行选中，回车运行或插入选中的那一行。
-- `57f78e35` 版的 `TTyCustomListView.EndUpdate` 调用 `ItemsChanged`，在 Items 模式下又调用 `RemapRowsToItems`
-  （`source/tyControls.ListView.pas`）。它用批量更新**开始之前**的行表 `FRowItems`，把 `FItemIndex`、`FSelected`、
-  `FAnchor` 和 `FHot` 换算成新的行号。批量里的 `Items.Clear` 把旧行表的每一项置成 nil；之后 `Items.Add`，再设
-  `ItemIndex := 0`，这个 0 指的是新的第 0 行，却被当作旧的第 0 行去换算，于是成了 -1。这是 `6ea39e60`（选中跟着条目走）
-  带来的，`34903c0b` 版没有。
-  - 步骤：一个已有几行、`ItemIndex = 0` 的 `TTyListView`；执行
-    `BeginUpdate; Items.Clear; Items.Add.Caption := 'a'; ItemIndex := 0; EndUpdate;`。
-  - 期望：`ItemIndex = 0`。批量更新里设的选中，指的是设它那一刻的行。
-  - 实际：`ItemIndex = -1`。在批量更新之外设的选中没有问题。
-  - 在 TyFPCode 里：Command Center 里输入 `workbench.find`，列表只剩 Find 一行，但没有选中，回车什么也不做
-    （`EnterRunsTheSelectedCommand`）；补全列表输入过滤后也没有选中行。
-- 希望：批量更新里设的选中、焦点行和锚点，在设的那一刻就对应到条目（比如立即记下 `Items[AValue]`），或者 `EndUpdate`
-  换算时不动批量期间新设的值。
-- 在此之前：TyFPCode 的 `TTyListViewSurface` 在批量更新期间只记下要选的行，`EndUpdate` 之后再设。
-- 状态：`requested`。
 
 ## R22：通知卡片显示时仍会激活自己的窗口，打开着的弹出框因此关闭
 
@@ -55,7 +31,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
   - 实际：弹出框关闭，`HideReason = phrClickOutside`；卡片显示的那一刻，`Screen.ActiveCustomForm` 是 `TTyNotificationWindow`。
     TyFPCode 的测试 `AToastWhileTheQuickPickShowsLeavesItOpen` 在断开的远程会话里观察到；机制见上面两处源码，与会话无关。
 - 在此之前：TyFPCode 在弹出框显示期间先把卡片攒着，弹出框关闭后再显示（`FHeldToasts`）。
-- 状态：`requested`。
+- 状态：`accepted`，TyControls [#615](https://github.com/TyControls/TyControls/issues/615)（2026-12-20）。
 
 ## R23：标签条每次重绘按标签数的平方重排布局，30 个标签时重绘一次约半秒
 
@@ -70,7 +46,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
   - 期望：标题、字体、宽度和 DPI 都没变时，一次重绘只排一次布局，复用上一次的结果；30 个标签的重绘在一帧（16 毫秒）以内。
   - 实际：如上。悬停会触发重绘，所以鼠标划过标签条时应当会卡；这一点留给窗口检查确认。
 - 在此之前：没有变通办法，TyFPCode 没法替标签条缓存布局。
-- 状态：`requested`。
+- 状态：`accepted`，TyControls [#616](https://github.com/TyControls/TyControls/issues/616)（2026-12-20）；维护者在上游 `main` 上测得 30 个标签画一次 383 毫秒。
 
 ## R24：`TTyAlert` 的操作没法单独设外观
 
@@ -81,7 +57,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
   - 期望：每个操作可以有自己的 `StyleClass`（比如 `primary`），或者有一个 `Primary` 标志，由主题给首选操作强调的外观。
   - 实际：三个操作看起来一样。
 - 在此之前：TyFPCode 接受三个操作外观相同，Merge 仍排在最前。
-- 状态：`requested`。
+- 状态：`accepted`，TyControls [#617](https://github.com/TyControls/TyControls/issues/617)（2026-12-20）；做成每个操作一个 `StyleClass`，内置主题带 `TyAlertAction.primary`，不加 `Primary` 布尔值。
 
 ## R25：焦点从图标条自己的内容回到图标条时，键盘焦点项停在旧的图标上
 
@@ -99,7 +75,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
   跟过去。
 - 在此之前：TyFPCode 的 Focus Activity Bar 命令在 `SetFocus` 之后自己调用 `FocusStop`，把焦点项挪到当前窗口的图标上；
   按 Shift+Tab 回到图标条的路径没有变通办法。从栏外面（标题栏）按 Tab 进入图标条时是对的。
-- 状态：`requested`。
+- 状态：`accepted`，TyControls [#618](https://github.com/TyControls/TyControls/issues/618)（2026-12-20）。
 
 ## R26：图标条打开 `TabStop` 之后，鼠标点图标会把焦点留在图标条上
 
@@ -116,7 +92,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
     以前会把焦点带进 B，现在也停在图标条上。
 - 希望：把"进入 Tab 顺序"和"鼠标按下取得焦点"分开（比如一个 `FocusOnClick` 选项），或者鼠标切换窗口之后把焦点送进新窗口。
 - 在此之前：TyFPCode 在鼠标点过图标条之后的下一个轮询 tick 把焦点挪走：显示着窗口就进它的内容，侧栏收起了就回编辑器。
-- 状态：`requested`。
+- 状态：`accepted`，TyControls [#619](https://github.com/TyControls/TyControls/issues/619)（2026-12-20）；不加 `FocusOnClick` 选项，改成鼠标在图标条上按下一律不把焦点挪到栏本身，`TabStop` 只决定键盘能不能到。
 
 ## R27：鼠标进出 `TTyExPanel` 的标题带一次，整个节连同正文里的控件都重排、重画
 
@@ -151,7 +127,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
   或者不经过会触发布局的 `SetBounds`。
 - 在此之前：TyFPCode 把 Folders 节设成 `eavAlways`，按钮一直显示，悬停不再改变布局；并在自己的主题里去掉标题带悬停时的
   变色，这样悬停时那次多余的重画不改变任何看得见的东西。升级到修好的版本后恢复 `eavHoverOrFocus`。
-- 状态：`requested`。
+- 状态：`accepted`，TyControls [#620](https://github.com/TyControls/TyControls/issues/620)（2026-12-20）。
 
 ## R28：`TTyExPanelActions` 里背景透明的按钮，填的是面板正文的底色，不是标题带的颜色
 
@@ -173,7 +149,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
   `TyStyledBackdropFill` 认得它）。
 - 在此之前：TyFPCode 的主题给这个按钮一个专用的样式类 `section`，底色明确写成标题带的颜色（`--surface-chrome`）、直角、
   内边距 2 像素；再加上 R27 那条变通里去掉的标题带悬停变色，按钮和标题带在任何状态下颜色一致。
-- 状态：`requested`。
+- 状态：`accepted`，TyControls [#621](https://github.com/TyControls/TyControls/issues/621)（2026-12-20）。
 
 ## R29：往 `TTyMemo` 末尾追加几行，花的时间跟已有的行数成正比，长日志越写越慢
 
@@ -192,39 +168,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 - 希望：在末尾追加（以及从开头删行）时增量更新可视行和最宽行宽度，而不是整体重建；或者提供一个专门的追加接口。
 - 在此之前：TyFPCode 的输出面板改成攒一批再写：子进程的输出照常立刻进输出模型（诊断解析和 Problems 不等），但写进
   `TTyMemo` 的动作每 250 毫秒最多一次。
-- 状态：`requested`。
-
-## R30：`TTyTreeView` 的条目模式下清空再加 2000 个节点要 0.6 秒
-
-- 场景：TyFPCode 的 Problems 视图用 `TTyTreeView` 的条目模式（`Items`），按文件分组：每个文件一个头节点，下面是它的
-  诊断。内容变了就在 `Items.BeginUpdate` / `Items.EndUpdate` 里 `Items.Clear`，再逐个 `Items.AddChild`。构建 TyFPCode
-  时诊断有两千多条，构建过程中每次有新诊断都要重来一遍。
-  - 步骤：同 R29 的窗体，`TTyTreeView` 1000×300、已显示，不挂任何事件，不设图标。每轮
-    `Items.BeginUpdate; Items.Clear;` 加 N 个根节点（`Items.AddChild(nil, 文本)`），`Items.EndUpdate`，三轮取平均。
-    Debug 构建。
-  - 期望：加一个节点在微秒量级；2000 个节点几十毫秒以内，和 VirtualTreeView 的虚拟模式同一个数量级。
-  - 实际：250 个 145 毫秒，500 个 224 毫秒，1000 个 354 毫秒，2000 个 598 毫秒。按文件分组（每 20 个节点一个头节点，
-    子节点挂在头节点下）时数字几乎相同：250 个 135 毫秒，2000 个 594 毫秒。之后 `Repaint` 一次 57–78 毫秒。
-    250 个就要一百多毫秒，说明除了每个节点约 0.23 毫秒，还有一段固定开销。
-- 根因（2026-12-20 查到）：虚拟模式也一样慢。`SetChildCount`（`AddChild` 和 `RootNodeCount` 都走它）和
-  `DeleteNode` 每次都调 `InvalidateTreeLayout`（`source/tyControls.TreeView.pas` 第 4014 行），它每次都
-  `UpdateScrollBars` 再 `Invalidate`；树没有给结构变更用的 `BeginUpdate`，条目模式的 `EndUpdate` 物化时也是一个节点
-  一次。所以开销跟改动的节点数成正比，每个约 0.1 毫秒：
-  - 步骤：同上的窗体，虚拟模式，`NodeDataSize = 4`，挂 `OnGetText`。逐个 `AddChild` 建 200 组、每组 11 个子节点
-    （2400 个）并展开；再在同一棵树上 `Clear`。Debug 构建。
-  - 实际：2400 个节点逐个 `AddChild` 390 毫秒，4800 个 578 毫秒，9600 个 1125 毫秒，和条目模式（266 / 578 /
-    1157 毫秒）一样；4800 个节点 `Clear` 641 毫秒，`RootNodeCount := 0` 也是 641 毫秒。改成 `RootNodeCount := 400`
-    加每组 `InitNode`、`Expanded := True`，由 `OnInitChildren` 给出 11 个子节点，4800 个节点 109–203 毫秒；
-    400 组各加一个子节点（`SetChildCount`）47 毫秒，收起 400 组 47 毫秒。
-  - 在窗口里：用 TyFPCode 自己构建时的真实输出（6928 行，5774 条提示）回放，Problems 树 2500 行时重画一次 1.5 秒、
-    3100 行时 1.9 秒，构建期间窗口几乎一直在重画，拖动窗口也卡。
-- 希望：条目模式批量重建的开销降到和虚拟模式相近；结构变更有 `BeginUpdate` / `EndUpdate`，期间的 `AddChild` /
-  `SetChildCount` / `DeleteNode` 只记账，`EndUpdate` 时一次同步布局和滚动条。
-- 在此之前：TyFPCode 的 Problems 树改用虚拟模式（`TTyVirtualTreeSurface`），按位置复用节点：每次重画只把各层的子节点数
-  调到新值、同步展开状态，文本和图标由 `OnGetText` / `OnGetImageIndex` 现取。构建中多出的问题只新增节点，4800 行
-  的树再画一次在 250 毫秒以内（`FourThousandProblemsRerenderInsideAPoll`）；构建进行中仍然每秒最多重画一次。
-  筛选让行数大减时，删节点的开销仍按个数计。
-- 状态：`requested`。
+- 状态：`accepted`，TyControls [#622](https://github.com/TyControls/TyControls/issues/622)（2026-12-20）；不加专门的追加接口，让 `Lines.Add` 本身变快。
 
 ## 不请求的内容（留在 TyFPCode，列在这里以免重复提出）
 
