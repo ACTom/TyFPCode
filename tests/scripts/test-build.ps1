@@ -174,10 +174,10 @@ try {
     Remove-Item Env:\TYFPCODE_LAZARUS_CONFIG -ErrorAction SilentlyContinue
     Register-TyFPCodePinnedDependencies -LazBuild $recordingLazBuild -RepoRoot $linkRoot -ConfigPath $linkConfig
     $callText = Get-Content -Raw -LiteralPath $recordingLog
-    foreach ($pinnedFile in 'encconv_package.lpk', 'bgrabitmappack.lpk', 'atflatcontrols_package.lpk', 'atsynedit_package.lpk', 'tycontrols.lpk') {
+    foreach ($pinnedFile in 'encconv_package.lpk', 'bgrabitmappack.lpk', 'atflatcontrols_package.lpk', 'atsynedit_package.lpk', 'tycontrols.lpk', 'tycontrols_db.lpk') {
         if ($callText -notmatch [regex]::Escape($pinnedFile)) { throw "The pinned dependency must be registered: $pinnedFile" }
     }
-    Set-Content -LiteralPath (Join-Path $linkConfig 'packagefiles.xml') -Value '"encconv_package" "BGRABitmapPack" "atflatcontrols_package" "atsynedit_package" "tycontrols"'
+    Set-Content -LiteralPath (Join-Path $linkConfig 'packagefiles.xml') -Value '"encconv_package" "BGRABitmapPack" "atflatcontrols_package" "atsynedit_package" "tycontrols" "tycontrols_db"'
     Remove-Item -LiteralPath $recordingLog
     Register-TyFPCodePinnedDependencies -LazBuild $recordingLazBuild -RepoRoot $linkRoot -ConfigPath $linkConfig
     Assert-Equal (Test-Path -LiteralPath $recordingLog) $false 'A pin already registered is not registered again'
