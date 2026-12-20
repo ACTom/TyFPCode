@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, Forms, Controls, ExtCtrls, StdCtrls, Graphics, Menus, LCLType,
-  tyControls.Notification, tyControls.Alert,
+  tyControls.Notification, tyControls.Alert, tyControls.ValueListEditor,
+  tyfpcode.ui.designcanvas, tyfpcode.design.scene,
   tyControls.Form, tyControls.Panel, tyControls.Button, tyControls.GlyphButtons,
   tyControls.Menu, tyControls.Edit, tyControls.ComboBox, tyControls.ListBox,
   tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
@@ -272,6 +273,8 @@ type
     FWelcomeKey: string;
     FStartCenterView: TTyStartCenterView;
     FDesignHost: TTyPanel;
+    FDesignCanvas: TTyDesignCanvasFrame;
+    FDesignInspectorGrid: TTyValueListEditor;
     FDesignActions: TTyPanel;
     FDesignRestartButton: TTyButton;
     FDesignPreviousButton: TTyButton;
@@ -543,6 +546,12 @@ type
     procedure BuildTabBodies;
     function ActiveTabShowsCode: Boolean;
     procedure HandleModuleSwitchChange(Sender: TObject);
+    procedure HandleDesignCanvasSelect(Sender: TObject; const AName: string);
+    procedure ShowDesignInspector(
+      const ASnapshot: TTyDesignerInspectorSnapshot);
+    function DesignerPayloadText(
+      const AResponse: TTyDesignerResponse): string;
+    procedure ShowDesignerCanvasState;
     procedure HandleCrumbClick(Sender: TObject; AIndex: Integer);
     procedure HandleSplitEditorClick(Sender: TObject);
     procedure RefreshBreadcrumb;
@@ -1211,6 +1220,8 @@ resourcestring
   SettingsSaveFailed = 'The settings file could not be written: %s';
   SettingsOpenFailed = 'The settings file could not be opened: %s';
   ModuleViewLfmCaption = 'LFM';
+  ModuleViewDesignCaption = 'Design';
+  DesignCanvasPreparingFormat = 'Preparing the design of %s...';
   TabMenuCloseOthersCaption = 'Close Others';
   TabMenuCloseRightCaption = 'Close to the Right';
   TabMenuCloseSavedCaption = 'Close Saved';
@@ -2149,7 +2160,8 @@ begin
   FDesignMemo := TTyMemo.Create(Self);
   FDesignMemo.Name := 'DesignMemo';
   FDesignMemo.Parent := FDesignHost;
-  FDesignMemo.Align := alClient;
+  FDesignMemo.Align := alTop;
+  FDesignMemo.Height := Scale96ToForm(112);
   FDesignMemo.Font.Name := 'Consolas';
   FDesignMemo.Font.Size := 10;
   FDesignMemo.ReadOnly := True;
@@ -2158,6 +2170,12 @@ begin
 
   FDesignView := TTyDesignerView.Create(FDesignMemo);
   FDesignView.RenderEmpty;
+
+  FDesignInspectorGrid := TTyValueListEditor.Create(Self);
+  FDesignInspectorGrid.Name := 'DesignInspectorGrid';
+  FDesignInspectorGrid.Parent := FDesignHost;
+  FDesignInspectorGrid.Align := alClient;
+  FDesignInspectorGrid.ReadOnly := True;
   FTestView := TTyTestView.Create(FOutputMemo);
   FDiagView := TTyDiagView.Create(FOutputMemo);
   FExtView := TTyExtView.Create(FOutputMemo);
@@ -2302,13 +2320,21 @@ begin
   FModuleBar.Align := alBottom;
   FModuleBar.Height := Scale96ToForm(30);
   FModuleBar.Visible := False;
+  FDesignCanvas := TTyDesignCanvasFrame.Create(Self);
+  FDesignCanvas.Name := 'DesignCanvas';
+  FDesignCanvas.Parent := FCodeHost;
+  FDesignCanvas.Align := alClient;
+  FDesignCanvas.Visible := False;
+  FDesignCanvas.OnSelect := @HandleDesignCanvasSelect;
+
   FModuleSwitch := TTySegmented.Create(Self);
   FModuleSwitch.Name := 'ModuleSwitch';
   FModuleSwitch.Parent := FModuleBar;
   FModuleSwitch.Align := alLeft;
-  FModuleSwitch.Width := Scale96ToForm(128);
+  FModuleSwitch.Width := Scale96ToForm(192);
   FModuleSwitch.BorderSpacing.Around := Scale96ToForm(3);
   FModuleSwitch.Items.Add(ModuleViewCodeCaption);
+  FModuleSwitch.Items.Add(ModuleViewDesignCaption);
   FModuleSwitch.Items.Add(ModuleViewLfmCaption);
   FModuleSwitch.ItemIndex := 0;
   FModuleSwitch.OnChange := @HandleModuleSwitchChange;
@@ -5838,10 +5864,10 @@ begin
     (FEditorTabs[FEditorTabs.Active].Kind = etkModule) then
   begin
     Key := 0;
-    if FEditorTabs[FEditorTabs.Active].View = mvCode then
-      ShowModuleView(mvLfm)
+    if FEditorTabs[FEditorTabs.Active].View = mvDesign then
+      ShowModuleView(mvCode)
     else
-      ShowModuleView(mvCode);
+      ShowModuleView(mvDesign);
     Exit;
   end;
   if (Key = VK_F4) and (Shift = [ssCtrl]) then
@@ -6311,7 +6337,6 @@ begin
   RefreshRecentFiles;
   SaveSession;
   ShowStartCenter(False);
-  TryAutoOpenDesigner(APath);
 end;
 
 procedure TMainForm.SyncEditorTabs;
@@ -6379,7 +6404,7 @@ begin
       begin
         if SameFileName(FController.Document.Path, FEditorTabs[TabIndex].FormPath) then
           FEditorTabs.SetView(TabIndex, mvLfm)
-        else
+        else if FEditorTabs[TabIndex].View = mvLfm then
           FEditorTabs.SetView(TabIndex, mvCode);
       end;
     end;
@@ -6598,11 +6623,31 @@ begin
   RefreshCommandState;
 end;
 
+function ModuleViewAt(AIndex: Integer): TTyModuleView;
+begin
+  case AIndex of
+    1: Result := mvDesign;
+    2: Result := mvLfm;
+  else
+    Result := mvCode;
+  end;
+end;
+
+function ModuleSwitchIndex(AView: TTyModuleView): Integer;
+begin
+  case AView of
+    mvDesign: Result := 1;
+    mvLfm: Result := 2;
+  else
+    Result := 0;
+  end;
+end;
+
 procedure TMainForm.HandleModuleSwitchChange(Sender: TObject);
 begin
   if FDocumentTabsBusy then
     Exit;
-  ShowModuleView(TTyModuleView(FModuleSwitch.ItemIndex));
+  ShowModuleView(ModuleViewAt(FModuleSwitch.ItemIndex));
 end;
 
 procedure TMainForm.ShowModuleView(AView: TTyModuleView);
@@ -6625,6 +6670,10 @@ begin
   end;
   FController.ActivateDocument(FController.Documents.IndexOfPath(Path));
   FEditorTabs.SetView(Index, AView);
+  if (AView = mvDesign) and (not Assigned(FDesignerSession) or
+    not SameFileName(FDesignerLfmPath, FEditorTabs[Index].FormPath) or
+    (FDesignerSession.State = dssClosed)) then
+    DesignerOpenActiveDocument;
   RefreshDocumentStrip;
   RefreshCommandState;
 end;
@@ -6732,21 +6781,30 @@ begin
     FForm.FModuleBar.Visible := True;
     FForm.FModuleSwitch.Visible := True;
   end;
-  if FForm.FModuleSwitch.ItemIndex <> Ord(ATab.View) then
+  if FForm.FModuleSwitch.ItemIndex <> ModuleSwitchIndex(ATab.View) then
   begin
     FForm.FDocumentTabsBusy := True;
     try
-      FForm.FModuleSwitch.ItemIndex := Ord(ATab.View);
+      FForm.FModuleSwitch.ItemIndex := ModuleSwitchIndex(ATab.View);
     finally
       FForm.FDocumentTabsBusy := False;
     end;
   end;
+  if ATab.View = mvDesign then
+  begin
+    FForm.FCodeEditor.Visible := False;
+    FForm.FDesignCanvas.Visible := True;
+    FForm.FDesignCanvas.BringToFront;
+  end
+  else if FForm.FDesignCanvas.Visible then
+    FForm.FDesignCanvas.Visible := False;
 end;
 
 procedure TMainFormModuleBody.HideBody;
 begin
   FForm.FModuleBar.Visible := False;
   FForm.FModuleSwitch.Visible := False;
+  FForm.FDesignCanvas.Visible := False;
   inherited HideBody;
 end;
 
@@ -11871,6 +11929,14 @@ begin
   if not SameFileName(FDesignerLfmPath, LfmPath) then
   begin
     FDesignerSession.Provision;
+    FDesignCanvas.Clear;
+  end;
+  if (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkModule) and
+    (FEditorTabs[FEditorTabs.Active].View <> mvDesign) then
+  begin
+    FEditorTabs.SetView(FEditorTabs.Active, mvDesign);
+    RefreshDocumentStrip;
   end;
   FDesignerPasPath := PasPath;
   FDesignerLfmPath := LfmPath;
@@ -11967,6 +12033,8 @@ end;
 procedure TMainForm.HandleDesignerResponse(Sender: TObject;
   AVerb: TTyDesignerVerb; const AResponse: TTyDesignerResponse);
 var
+  Frame: TTyDesignFrame;
+  Scene: TTyDesignScene;
   ActionText: string;
   EventList: TTyDesignerEventList;
   EventReason: string;
@@ -12008,6 +12076,15 @@ begin
     dsvFrame, dsvScene:
       if AResponse.Outcome = dvoOk then
       begin
+        if AVerb = dsvFrame then
+        begin
+          if not DecodeDesignFrame(DesignerPayloadText(AResponse), Frame,
+            Reason) or not FDesignCanvas.ShowPicture(Frame, Reason) then
+            FDesignCanvas.ShowState(Reason, atWarning);
+        end
+        else if DecodeDesignScene(DesignerPayloadText(AResponse), Scene,
+          Reason) then
+          FDesignCanvas.ShowScene(Scene);
         if (AVerb = dsvScene) and Assigned(FDesignerStructure) then
           FDesignerStructure.BuildFromScene(FDesignerFormName,
             'TTyForm', AResponse.Payload);
@@ -12032,12 +12109,21 @@ begin
         DropDesignerPending(AResponse.Correlation);
         FDesignerSession.Degrade(AResponse.Reason);
       end;
+    dsvSelect:
+      if AResponse.Outcome = dvoOk then
+        FDesignerClient.RequestInspector(FDesignCanvas.Selected)
+      else
+        FDesignCanvas.Select('');
     dsvInspector:
       if AResponse.Outcome = dvoOk then
       begin
         if DecodeDesignerInspectorSnapshot(AResponse.Payload, Snapshot,
-          SnapshotReason) and Assigned(FDesignerInspector) then
-          FDesignerInspector.RenderSnapshot(Snapshot);
+          SnapshotReason) then
+        begin
+          if Assigned(FDesignerInspector) then
+            FDesignerInspector.RenderSnapshot(Snapshot);
+          ShowDesignInspector(Snapshot);
+        end;
       end
       else if AResponse.Outcome = dvoStale then
         FDesignerSession.Degrade(AResponse.Reason);
@@ -12055,6 +12141,61 @@ begin
       end
       else if AResponse.Outcome = dvoStale then
         FDesignerSession.Degrade(AResponse.Reason);
+  end;
+end;
+
+function TMainForm.DesignerPayloadText(
+  const AResponse: TTyDesignerResponse): string;
+begin
+  Result := AResponse.Payload;
+  if AResponse.PayloadIsFile and FileExists(AResponse.Payload) then
+    Result := string(ReadDesignerFileBytes(AResponse.Payload));
+end;
+
+procedure TMainForm.HandleDesignCanvasSelect(Sender: TObject;
+  const AName: string);
+begin
+  if Assigned(FDesignerClient) then
+    FDesignerClient.SelectComponent(AName);
+end;
+
+procedure TMainForm.ShowDesignInspector(
+  const ASnapshot: TTyDesignerInspectorSnapshot);
+var
+  Index: Integer;
+begin
+  FDesignInspectorGrid.BeginUpdate;
+  try
+    FDesignInspectorGrid.Clear;
+    for Index := 0 to High(ASnapshot.Entries) do
+      FDesignInspectorGrid.AddRow(ASnapshot.Entries[Index].Path,
+        ASnapshot.Entries[Index].CurrentValue);
+  finally
+    FDesignInspectorGrid.EndUpdate;
+  end;
+end;
+
+procedure TMainForm.ShowDesignerCanvasState;
+begin
+  if not Assigned(FDesignerSession) then
+    Exit;
+  case FDesignerSession.State of
+    dssClosed:
+      FDesignCanvas.HideState;
+    dssProvisioning, dssLoading, dssRestarting:
+      if not FDesignCanvas.HasPicture then
+        FDesignCanvas.ShowState(Format(DesignCanvasPreparingFormat,
+          [FDesignerFormName]), atInfo);
+    dssReady, dssGesture, dssResynchronizing:
+      if not FDesignCanvas.Stale then
+        FDesignCanvas.HideState;
+    dssDegraded, dssDisconnected, dssFailed:
+      begin
+        FDesignCanvas.MarkStale;
+        FDesignCanvas.ShowState(FDesignerSession.LastReason, atWarning);
+      end;
+    dssUnresolved:
+      FDesignCanvas.ShowState(FDesignerSession.LastReason, atError);
   end;
 end;
 
@@ -12989,6 +13130,9 @@ begin
     Exit;
   if not Assigned(FController.Document) then
     Exit;
+  if (FEditorTabs.Active < 0) or
+    (FEditorTabs[FEditorTabs.Active].View <> mvDesign) then
+    Exit;
   Result := SameFileName(FController.Document.Path, FDesignerPasPath);
 end;
 
@@ -13019,6 +13163,7 @@ var
 begin
   if not Assigned(FDesignView) or not Assigned(FDesignerSession) then
     Exit;
+  ShowDesignerCanvasState;
   if FSafeLogPath <> '' then
   begin
     FDesignView.RenderSafeMode(FSafeActiveKey, FSafeMinimalKey,
