@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.411.0`
-Test count: 3562
+Version: declared in the project files, currently `0.9.412.0`
+Test count: 3589
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -101,6 +101,12 @@ TyFPCode and when opening its problems (F154). They are fixed on `feature/0.9-wi
 under "After acceptance" in [`stage-2.md`](../acceptance/stage-2.md). Their gate passed at `f37a7fe`
 (0.9.411.0, 3562 tests) on 2026-12-20, on its second run; the first lost the toolchain flake of F142. The
 customer passed the window check that day and the branch merged.
+Stage 3 has begun with its designer, before Stage 2's Task 8, at the customer's request of 2026-12-20; its
+plan is [`2026-12-20-tyfpcode-stage-3-designer.md`](../plans/2026-12-20-tyfpcode-stage-3-designer.md) and its
+record [`stage-3.md`](../acceptance/stage-3.md). Phase 1 is on `feature/0.9-designer-real-forms`: the host
+loads TyControls' and the LCL's classes, opens custom forms and frames as their base class, draws them for
+real off-screen, and a form unit's Module tab reads `Code | Design | LFM`, with the picture, selection and a
+read-only inspector in Design (F153, F155, F156).
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -165,8 +171,10 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F150 | A build of TyFPCode from the window never finished: after 23 minutes it had shown 1601 of the 7213 lines lazbuild prints in 118 s on its own. Every poll re-rendered the Problems tree, and the render asked the projection for each group and row separately, each answer regrouping every problem and checking it against every project unit: about P²·U work, seconds per poll with two thousand hints and four hundred units, while lazbuild waited on a full pipe. Behind it, two TyControls costs grow with the content: an append to `TTyMemo` (R29) and a rebuild of `TTyTreeView`'s items (R30). **Fixed**: the projection groups once per render (`HundredsOfProblemsInABigProjectRenderInsideAPoll`: 17.3 s before, 0.16 s after); build output reaches the output pane at most every 250 ms and the Problems tree re-renders at most once a second while a build runs (`ChunksInsideOnePaceReachTheOutputTogether`, `ProblemsRenderAtMostOnceASecondWhileBuilding`). From the window, Debug and Release builds of `ide/tyfpcode.lpi` that recompile every package now take 124 s and 141 s. | Stage 2, task 3 |
 | F151 | Shortcuts the workbench registers were never dispatched. The key-binding registry fed only the key-bindings overlay, and the form's key handler knew a few chords by hand, so F9, Ctrl+F9, Ctrl+F2, Ctrl+S, Ctrl+O and Ctrl+F did nothing in the window. Found adding debug keys. **Fixed**: a dispatcher at the end of the form's key handler sends these chords and the debug keys to their commands; `F5TogglesABreakpointOnTheCaretLine`, `CtrlSSavesTheActiveDocument`, `DebuggingInTheWindowShowsTheLineStackAndLocals` (Shift+F9). **Open**: the dispatcher is a table beside the registry rather than read from it, so a binding changed in the registry does not move the key. | Stage 2, task 6 |
 | F152 | Go to definition had no mouse path. Ctrl+click added a caret, ATSynEdit's default, and Ctrl over an identifier showed nothing, where Lazarus and VS Code underline it and jump to its declaration on the click; only Edit > Definition and the Command Center reached it. The Stage 2 window check told the customer to press F12, which by the spec switches code and form as in Lazarus (workbench shell design, Anti-goals): the check was wrong, not F12. **Fixed**: with Ctrl held, the identifier under the mouse is underlined in the link colour and the pointer becomes a hand; clicking it asks for its definition; Ctrl+click is a plain click. Pinned by `CtrlOverAnIdentifierUnderlinesIt`, `ReleasingCtrlTakesTheUnderlineAway`, `CtrlClickMovesTheCaretInsteadOfAddingOne` and `CtrlClickGoesToTheDefinition`. **Open**: only the main code view; the split views keep ATSynEdit's Ctrl+click. | Stage 2 window check |
-| F153 | Opening `ide/tyfpcode.mainform.pas` opens its design view, which says the lfm names a missing component class `TMainForm` and offers `Add "" to the palette catalog`. The designer host names the class only in its reason, and the window looked for it in an lfm header. Drawing real forms is Stage 3 (workbench shell design, Out of scope) and the palette catalog holds two demonstration classes, so the main form stays unresolved until then. **Fixed**: the action names the class the host named (`TheHostsRefusalNamesTheMissingClassInItsAction`). **Open**: the design view still opens itself for any form whose lfm mentions `TTyForm`, only to say it cannot draw it. | Stage 2 window check |
+| F153 | Opening `ide/tyfpcode.mainform.pas` opens its design view, which says the lfm names a missing component class `TMainForm` and offers `Add "" to the palette catalog`. The designer host names the class only in its reason, and the window looked for it in an lfm header. Drawing real forms is Stage 3 (workbench shell design, Out of scope) and the palette catalog holds two demonstration classes, so the main form stays unresolved until then. **Fixed**: the action names the class the host named (`TheHostsRefusalNamesTheMissingClassInItsAction`). The rest is **fixed** by Stage 3's first phase: the designer starts only when Design is chosen, and the main form and every frame of TyFPCode open and draw (`OpeningAFormUnitStaysOnCode`, `EveryFormOfTyFPCodeOpensAndDraws`). | Stage 2 window check |
 | F154 | Building TyFPCode from the window kept the window busy, dragging it included, and opening a problem afterwards took seconds. Replaying TyFPCode's real lazbuild output (6928 lines, 5774 hints and notes) through the window found three causes. The Problems tree was rebuilt whole for each render, 1.5 s at 2500 rows and 1.9 s at 3100 (R30), and the once-a-second pace counted from the start of a render, so renders ran back to back. Every 50 ms poll regrouped every problem to learn that nothing had changed, 30 to 47 ms each, also after the build. Finding the problem behind a row collected the files again for each group, 2.7 to 9 s a double-click. **Fixed**: a row is found in one pass (`OpeningTheLastProblemOfABigBuildTakesOnePass`: 266 s before, 0.05 s after, for 2000 problems in 200 files); the projection keeps a revision and the window regroups only when it or the filter changes (`TheRevisionMovesOnlyWhenTheProblemsChange`, `AnIdlePollLeavesTheProblemsUngrouped`); the tree renders through `TTyTreeView`'s virtual mode and keeps its nodes by position (`FourThousandProblemsRerenderInsideAPoll`: 1188 ms before, under 250 ms after). The same replay now runs 296 polls in 30 s, the slowest 297 ms plus 203 ms of painting and none over a second, where it ran 87 with six over a second and one of 17 s; an idle poll takes 0 ms, where it took 125 to 860; opening a problem takes 47 to 78 ms. **Open**: build output still appends to `TTyMemo` at a cost that grows with its lines (R29), and a filter that drops thousands of rows deletes their nodes one at a time (R30). | Stage 2 window check |
+| F155 | The designer host showed the form it loaded on the user's screen. A form read by the host became a top-level window at its own `Left` and `Top`, with a taskbar button, so opening a unit put a stray copy of the form on the desktop. Found by a test of Stage 3's first phase that enumerates the host's windows. **Fixed**: the host parents every root into a stage window it shows off-screen at -32000 with `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, after reading, so the form's own position is kept for the lfm (`TheFormNeverShowsOnTheScreen`). | Stage 3, phase 1 |
+| F156 | The host's inspector answered with placeholders: `Caption` was the component's name and `Left` was always 24. **Fixed**: the snapshot reads `Name` and the published `Caption`, `Text`, `Left`, `Top`, `Width`, `Height`, `Enabled`, `Visible`, `TabOrder` and `TabStop` through RTTI (`TheInspectorReadsTheRealProperties`). | Stage 3, phase 1 |
 
 ## Rulings in force
 
@@ -462,6 +470,32 @@ R1 (docking presentation) and R2 (terminal view) were already in the old pin: `T
 - Ruling: R1 counts as delivered although floating windows, auto-hide and arbitrary splits are not — the
   stage 1 plan already called it delivered, and the workbench design makes floating windows a non-goal —
   cost if wrong: a new request is filed when floating windows are planned.
+
+Stage 3's first phase made these, on 2026-12-20:
+
+- Ruling: the designer host compiles TyControls' design-time units from `$PkgDir(tycontrols)/designtime`
+  and requires IDEIntf, SynEdit and `tycontrols_db` by name, because Lazarus refuses a design-time package
+  as a program's dependency — the project still names packages, never locations — cost if wrong:
+  TyControls moving its `designtime` folder breaks the host's build until the path follows it.
+- Ruling: the host calls TyControls' `Register` through a minimal IDE bridge, empty project-descriptor and
+  new-item registries, as spec §26.15 allows — the registration then runs whole — cost if wrong: a later
+  TyControls registration that needs another IDE global fails at host start and its classes go missing,
+  which the host reports in its start-up reason.
+- Ruling: frames travel as a BGRA file named in the frame answer, the spec's bounded-copy fallback (§26.4),
+  keeping the last two; shared memory waits for a measured need — cost if wrong: large forms redraw more
+  slowly than the spec's frame plane would.
+- Ruling: lazbuild writes `tycontrols_db.pas` into `deps/tycontrols` when it compiles that package, as it
+  already does `tycontrols.pas`; both are ignored there — cost if wrong: a stricter reading of "never write
+  into `deps/`" needs the package compiled from a copy.
+- Ruling: until Phase 2 brings the Components and Object Inspector tool windows, the right-hand design
+  panel holds the designer's state rows and a read-only `TTyValueListEditor` inspector, and opening the
+  design side switches the Module tab to Design — cost if wrong: the panel moves into tool windows then.
+- Ruling: the host's own frames and inherited forms wait for Phase 3; a root whose ancestor is not a
+  designer base class stays unresolved, naming the ancestor — cost if wrong: an inherited form is read-only
+  until then.
+- Ruling: no new pinned work enters the licence manifest: IDEIntf and SynEdit come with Lazarus, and
+  `tycontrols_db` and the design-time units are TyControls' — cost if wrong: the manifest under-reports the
+  host's binary.
 
 ## F109 — the integration suite assumed a flat Workbench
 

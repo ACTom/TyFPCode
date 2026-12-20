@@ -28,8 +28,8 @@ Measured on 2026-12-20.
 1. **A default Designer Profile with real classes** (§22.8, §26.8, §26.15). The host links TyControls'
    design-time registration and calls it through a minimal IDE bridge: `RegisterComponentsProc` and
    `RegisterNoIconProc` collect the catalog and register each class, and empty project-descriptor
-   registries stand in for the IDE's. LCL's standard component classes are registered too. The catalog
-   replaces the two hard-coded entries.
+   registries stand in for the IDE's. LCL's standard component classes are registered too. The window's
+   catalog, still two hard-coded entries, gives way to the profile's in Phase 2 with the Palette.
 2. **Custom roots, frames and missing classes** (§26.19, §26.20). The open request names the unit; the
    host reads the root's ancestor from its class declaration, creates a design-mode instance of that
    designer base class (`TForm`, `TTyForm`, `TTyDialog`, `TFrame`, `TTyFrame`, `TDataModule`), reads the
@@ -70,7 +70,7 @@ clipboard (§26.9), inherited forms and data modules (§26.20), profile restart 
   for the stage.
 - No Design action writes the lfm except an accepted transaction (§26.18); opening, switching and
   restarting never do.
-- New packages the host links are added to the licence manifest the gate checks.
+- The licence manifest the gate checks covers what the host links: a new pinned work is added to it.
 
 ## Review focus
 
