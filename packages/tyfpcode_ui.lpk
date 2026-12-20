@@ -15,7 +15,7 @@
     </CompilerOptions>
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="411"/>
+    <Version Major="0" Minor="9" Release="412"/>
     <Files Count="62">
       <Item1>
         <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
