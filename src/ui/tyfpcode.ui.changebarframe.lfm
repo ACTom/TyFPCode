@@ -17,6 +17,7 @@ object TyChangeBarFrame: TTyChangeBarFrame
     Actions = <
       item
         Caption = 'Merge'
+        StyleClass = 'primary'
         Tag = 1
       end
       item

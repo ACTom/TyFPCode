@@ -175,6 +175,7 @@ type
     procedure CtrlTabInTheTerminalSwitchesTheEditorTab;
     procedure NoReconcileMemoRemains;
     procedure AMergeableChangeOffersMerge;
+    procedure MergeIsDrawnAsTheRecommendedAction;
     procedure AConflictOffersNoMergeAndNamesTheLine;
     procedure ADeletedFileOffersOnlyKeepMine;
     procedure KeepMineFromTheBarHidesItUntilTheFileChanges;
@@ -189,7 +190,7 @@ type
 implementation
 
 uses
-  LazUTF8;
+  LazUTF8, Types, Graphics;
 
 const
   OverlaysTreeRemovalDeadlineMs = QWord(30000);
@@ -2458,6 +2459,50 @@ begin
   AssertEquals('it says the edits do not overlap',
     'merge.pas changed on disk. Your edits do not overlap the changes.',
     ChangeBar.ChangeAlert.Message);
+end;
+
+procedure TMainFormOverlaysTests.MergeIsDrawnAsTheRecommendedAction;
+var
+  Path: string;
+  Merge, Reload: TRect;
+  Bitmap: Graphics.TBitmap;
+  Middle: Integer;
+  Bar, MergeEdge, ReloadEdge: TColor;
+begin
+  ShowForm;
+  Path := OpenChangeUnit('primary.pas',
+    'one'#10'two'#10'three'#10'four'#10'five'#10);
+  FForm.Controller.CommitActiveViewEdit(FForm.Controller.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
+  WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
+  FForm.Poll;
+  AssertTrue('merge is offered', ChangeBar.MergeAction.Visible);
+  AssertEquals('Merge is the recommended choice', 'primary',
+    ChangeBar.MergeAction.StyleClass);
+  AssertEquals('Reload is a plain action', '',
+    ChangeBar.ReloadAction.StyleClass);
+  ChangeBar.Width := 640;
+  ChangeBar.ReAlign;
+  Merge := ChangeBar.ChangeAlert.ActionRect(ChangeBar.MergeAction.Index);
+  Reload := ChangeBar.ChangeAlert.ActionRect(ChangeBar.ReloadAction.Index);
+  Types.OffsetRect(Merge, ChangeBar.ChangeAlert.Left, ChangeBar.ChangeAlert.Top);
+  Types.OffsetRect(Reload, ChangeBar.ChangeAlert.Left,
+    ChangeBar.ChangeAlert.Top);
+  Middle := (Merge.Top + Merge.Bottom) div 2;
+  Bitmap := Graphics.TBitmap.Create;
+  try
+    Bitmap.SetSize(ChangeBar.Width, ChangeBar.Height);
+    ChangeBar.PaintTo(Bitmap.Canvas, 0, 0);
+    MergeEdge := Bitmap.Canvas.Pixels[Merge.Left, Middle];
+    ReloadEdge := Bitmap.Canvas.Pixels[Reload.Left, Middle];
+    Bar := Bitmap.Canvas.Pixels[Reload.Left - 2, Middle];
+  finally
+    Bitmap.Free;
+  end;
+  AssertEquals('a plain action draws no frame', IntToHex(Bar, 6),
+    IntToHex(ReloadEdge, 6));
+  AssertTrue('Merge draws one: ' + IntToHex(MergeEdge, 6),
+    MergeEdge <> Bar);
 end;
 
 procedure TMainFormOverlaysTests.AConflictOffersNoMergeAndNamesTheLine;
