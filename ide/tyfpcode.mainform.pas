@@ -342,7 +342,6 @@ type
     FToasts: TTyToastCenter;
     FToastCards: TList;
     FClosedToasts: TList;
-    FHeldToasts: TList;
     FKeybindings: TTyKeybindingRegistry;
     FLeftBar: TTyToolWindowBar;
     FRightBar: TTyToolWindowBar;
@@ -1586,8 +1585,6 @@ begin
   FToastCards := nil;
   FClosedToasts.Free;
   FClosedToasts := nil;
-  FHeldToasts.Free;
-  FHeldToasts := nil;
   FToasts.Free;
   FToasts := nil;
   FNotifications.Free;
@@ -2511,7 +2508,6 @@ begin
   FToasts := TTyToastCenter.Create;
   FToastCards := TList.Create;
   FClosedToasts := TList.Create;
-  FHeldToasts := TList.Create;
 
   FKeybindings := TTyKeybindingRegistry.Create;
   RegisterKeybindingDefaults;
@@ -3775,11 +3771,6 @@ begin
     Card.Free;
   end;
   FClosedToasts.Clear;
-  if (FHeldToasts.Count = 0) or not Visible or PopoverShowing then
-    Exit;
-  for Index := 0 to FHeldToasts.Count - 1 do
-    tyControls.Notification.TTyNotification(FHeldToasts[Index]).Show;
-  FHeldToasts.Clear;
 end;
 
 function TMainForm.PopoverShowing: Boolean;
@@ -4643,11 +4634,7 @@ begin
   Card.OnGetHostArea := @HandleToastHostArea;
   Card.OnClose := @HandleToastClosed;
   FToastCards.Add(Card);
-  if not Visible then
-    Exit;
-  if PopoverShowing then
-    FHeldToasts.Add(Card)
-  else
+  if Visible then
     Card.Show;
 end;
 
@@ -4667,11 +4654,7 @@ begin
   Card.OnClose := @HandleToastClosed;
   Card.OnClick := @HandleRelaunchToastClick;
   FToastCards.Add(Card);
-  if not Visible then
-    Exit;
-  if PopoverShowing then
-    FHeldToasts.Add(Card)
-  else
+  if Visible then
     Card.Show;
 end;
 
