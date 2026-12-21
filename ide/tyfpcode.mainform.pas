@@ -3606,8 +3606,6 @@ end;
 procedure TMainForm.RememberOpenedFrom(var AOpenedFrom: TWinControl);
 begin
   AOpenedFrom := ActiveControl;
-  if (AOpenedFrom = FLeftBar) and FStripClickPending then
-    AOpenedFrom := nil;
   if Assigned(AOpenedFrom) then
     AOpenedFrom.FreeNotification(Self);
 end;
@@ -6044,7 +6042,7 @@ end;
 procedure TMainForm.HandleLeftBarMouseUp(Sender: TObject;
   Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
-  if Button = mbLeft then
+  if (Button = mbLeft) and Assigned(FLeftBar.WindowAtPos(X, Y)) then
     FStripClickPending := True;
 end;
 
@@ -6063,8 +6061,6 @@ begin
   if PopoverShowing or Assigned(ActivePopupMenu) then
     Exit;
   FStripClickPending := False;
-  if not FLeftBar.Focused then
-    Exit;
   if FLeftBar.Collapsed or not Assigned(FLeftBar.ActiveWindow) then
     Target := FCodeEditor
   else
