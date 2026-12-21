@@ -1,12 +1,12 @@
 {
     "schema":  "tyfpcode-license-manifest/v1",
-    "revision":  "522437124a27fec766976f7b82fa2d1eb6a2ab2a",
-    "dependencyFingerprint":  "bbb55ad870547c0e1bcc344820e32eaa472a02aa33c91c685bc3253e5cbc6d36",
+    "revision":  "09f2685257cc0fad51ab0b7bb632c462410de960",
+    "dependencyFingerprint":  "cfe8cb7a771413f9892812d9af61f41667b663ba5756b224c05facff153c5430",
     "works":  [
                   {
                       "id":  "TyControls",
                       "url":  "https://github.com/ACTom/TyControls.git",
-                      "revision":  "57f78e35cfc48013a411559a794682426fdb7697",
+                      "revision":  "0d791c741cf76154ddf18da19407cc24e33e977f",
                       "license":  "Modified LGPL-2.1-or-later with static-linking exception"
                   },
                   {
