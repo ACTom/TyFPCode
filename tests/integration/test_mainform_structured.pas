@@ -904,8 +904,8 @@ begin
     Outline.StyleClass);
   AssertTrue('the Folders header is a tab stop', Folders.TabStop);
   AssertTrue('the Outline header is a tab stop', Outline.TabStop);
-  AssertTrue('the Folders actions always show, so a hover moves nothing',
-    Folders.ActionsVisibility = eavAlways);
+  AssertTrue('the Folders actions show under a hover or the focus',
+    Folders.ActionsVisibility = eavHoverOrFocus);
   AssertFalse('Folders starts expanded', Folders.Collapsed);
   AssertFalse('Outline starts expanded', Outline.Collapsed);
   AssertTrue('the files frame is the Folders body',
