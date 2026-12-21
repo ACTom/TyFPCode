@@ -23,6 +23,7 @@ object TyExplorerSectionsFrame: TTyExplorerSectionsFrame
       TabOrder = 0
       TabStop = True
       ExpandedHeight = 300
+      ActionsVisibility = eavHoverOrFocus
       object FoldersActions: TTyExPanelActions
         Left = 248
         Height = 26
@@ -41,7 +42,7 @@ object TyExplorerSectionsFrame: TTyExplorerSectionsFrame
           Hint = 'Refresh Explorer'
           ShowCaption = False
           ShowHint = True
-          StyleClass = 'section'
+          StyleClass = 'ghost'
         end
       end
     end

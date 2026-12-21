@@ -77,7 +77,7 @@ type
     procedure CtrlShiftEShowsExplorer;
     procedure ExplorerWithoutAFolderShowsNoDrives;
     procedure ExplorerHasARefreshAction;
-    procedure TheRefreshActionSitsOnTheHeaderBand;
+    procedure TheRefreshActionShowsOnTheHeaderBandUnderAHover;
     procedure ExplorerHoldsFoldersAndOutlineAsSections;
     procedure RevealingTheOutlineExpandsItsSection;
     procedure TheOutlineSectionHeaderTakesTheKeyboard;
@@ -822,7 +822,7 @@ begin
     Pos('c.pas|', RootChildren) > 0);
 end;
 
-procedure TMainFormStructuredTests.TheRefreshActionSitsOnTheHeaderBand;
+procedure TMainFormStructuredTests.TheRefreshActionShowsOnTheHeaderBandUnderAHover;
 var
   Folders: TTyExPanel;
   Actions: TWinControl;
@@ -859,29 +859,28 @@ begin
   Folders := Child('FoldersSection') as TTyExPanel;
   Actions := Folders.HeaderActions;
   Button := Child('ExplorerRefreshButton') as TTySpeedButton;
-  AssertTrue('the action area shows without a hover', Actions.Width > 0);
-  AssertTrue('the button starts below the band''s top line', Button.Top >= 1);
-  AssertTrue('and ends inside the band',
-    Button.Top + Button.Height <= Actions.Height);
-  Spot := Types.Point(Actions.Left - 8, Actions.Height div 2);
+  AssertEquals('the refresh action is a ghost button', 'ghost',
+    Button.StyleClass);
+  AssertEquals('at rest the action area takes no room', 0, Actions.Width);
+  Spot := Types.Point(Folders.Width div 2, Actions.Top + Actions.Height div 2);
   Sample;
   RestBand := Band;
-  AssertEquals('at rest the button''s edge has the band''s colour',
-    IntToHex(Band, 6), IntToHex(Edge, 6));
-  AssertEquals('at rest the button''s corner has the band''s colour',
-    IntToHex(Band, 6), IntToHex(Corner, 6));
-  AssertEquals('the band''s top line runs on over the button',
-    IntToHex(Line, 6), IntToHex(LineOverButton, 6));
   Windows.SendMessage(Folders.Handle, WM_MOUSEMOVE, 0,
     MakeLParam(Word(Spot.X), Word(Spot.Y)));
   AssertTrue('the header takes the pointer as a hover', Folders.HeaderHot);
+  AssertTrue('the action area shows under a hover', Actions.Width > 0);
+  AssertTrue('the button starts below the band''s top line', Button.Top >= 1);
+  AssertTrue('and ends inside the band',
+    Button.Top + Button.Height <= Actions.Height);
+  Spot := Types.Point(Actions.Left - 8, Actions.Top + Actions.Height div 2);
   Sample;
-  AssertEquals('a hover leaves the band''s colour alone',
-    IntToHex(RestBand, 6), IntToHex(Band, 6));
+  AssertTrue('a hover tints the band', RestBand <> Band);
   AssertEquals('under a hover the button''s edge has the band''s colour',
     IntToHex(Band, 6), IntToHex(Edge, 6));
   AssertEquals('under a hover the button''s corner has the band''s colour',
     IntToHex(Band, 6), IntToHex(Corner, 6));
+  AssertEquals('the band''s top line runs on over the button',
+    IntToHex(Line, 6), IntToHex(LineOverButton, 6));
 end;
 
 procedure TMainFormStructuredTests.ExplorerHoldsFoldersAndOutlineAsSections;
