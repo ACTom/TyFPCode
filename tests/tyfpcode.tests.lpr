@@ -77,6 +77,7 @@ uses
   test_debugworker,
   test_mainform_debug,
   test_treesurface,
+  test_outputsurface,
   test_designerworker,
   test_designscene,
   test_designcanvas,

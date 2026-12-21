@@ -276,6 +276,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="integration/test_outputsurface.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="integration/test_designerworker.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
