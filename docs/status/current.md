@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.412.0`
-Test count: 3589
+Version: declared in the project files, currently `0.9.413.0`
+Test count: 3592
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -107,6 +107,10 @@ record [`stage-3.md`](../acceptance/stage-3.md). Phase 1 is on `feature/0.9-desi
 loads TyControls' and the LCL's classes, opens custom forms and frames as their base class, draws them for
 real off-screen, and a form unit's Module tab reads `Code | Design | LFM`, with the picture, selection and a
 read-only inspector in Design (F153, F155, F156).
+The TyControls pin moved from `57f78e35` to `f472b1080`, TyControls `main` after 4.0.0-alpha1, on
+`feature/0.9-tycontrols-4-alpha`, stacked on the designer branch, at the customer's request of
+2026-12-21; every workaround for a TyControls request went with it. Its record is
+[`tycontrols-4c.md`](../acceptance/tycontrols-4c.md).
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -162,7 +166,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F141 | Both editor-tabs suites create a folder in `%TEMP%` for every test and never remove it: `TMainFormEditorTabsTests` (`tyfpcode-edtabs-*`) and `TEditorTabsTests` (`tyfpcode-tabs-*`). By 2026-11-11 they had left 5773 folders holding 8074 files, 7.9 MB. Inherited from phase 2. **Open**: their TearDowns should remove the tree, restoring the settings file first, as the other suites do. | Workbench shell phase 4 |
 | F142 | `TToolchainTests.TimedOutProbeReturnsTypedFailureAndStops` allows 100 ms beyond the 5000 ms probe timeout for starting, stopping and cleaning up the slow fake compiler. On 2026-11-11 it passed at 4.83 s in two gate runs of `168e0a9`, failed at 5125 ms in the third, and failed in every run alone at 5.12 to 5.44 s. The runs alone were a fixture defect: the timer started before the first `FakeCompilerPath` call, which copies the 151 MB test program four times. **Fixed** for them: the copy happens before the timer starts, and the test passes alone three times out of three. The whole-suite overrun is not explained: the suite had already made the copies, terminating the fake takes 12 to 33 ms, 15.7 GB of memory was free and the 31 left-over `ppcx64.exe` processes hold 6 MB, so it does not reproduce. The assertion now carries the probe's error reason, which says whether the owned process outlived the 200 ms cleanup reserve. The same day two teardown flakes of F140 struck the first two runs: `AFailedPreHookIsShownInTheFlow` and `TheCaseButtonNarrowsTheSearch`, each passing alone three times. On 2026-12-14 two other probe tests overran in gate runs of `b8e8347` while other sessions were compiling TyControls worktrees on the machine: `QuotedPathEntryIsDiscoveredWhenEnvironmentIsUnset` at 6.2 s and `EmptyPathEntrySearchesCurrentDirectory` at 4.99 s, each 1.5 s alone; the third run, on a quiet machine, passed. So the overruns follow machine load, and every probe test shares the 5 s budget. **Open**: read the reason when it next fails, before widening the margin; run the gate on a quiet machine. | R20 icon ink |
 | F144 | The Outline kept the previous file's symbols after a switch to a file with none, such as a `.lpr` holding only `begin` and `end`. The language worker answers an empty outline with `loEmpty`, and `TAppController.HandleLanguageResponse` had no branch for it; nor did a switch of Documents drop the old items, so the breadcrumb read them too. A late answer for the previous file could also land under the new one. **Fixed**: `NoteOutlineResponse` takes `loEmpty`, a switch empties the outline before the request goes out, and an answer counts only for the request last sent; `AnEmptyOutlineAnswerClearsTheOutline`, `SwitchingDocumentsDropsTheOtherFilesOutline` and `AnOutlineAnswerToAnEarlierRequestIsIgnored`, each red under its own mutation. | Found by the customer in the window, 2026-12-14 |
-| F145 | The Folders section's refresh action came up slowly and on a dark block. Both causes are in TyControls. A change of the header's hover re-lays out the action area and repaints the whole section with the tree in its body: 45 to 180 ms per change on an idle machine and 230 to 390 ms under load, Debug, 400 files (R27). A `ghost` button in the action area fills with the panel's body colour, `#1F1F1F`, on a band that is `#313131` under the pointer (R28). **Worked around**: the action always shows, its `section` style names the band's colour, and the section headers no longer tint under the pointer; `TheRefreshActionSitsOnTheHeaderBand`, red under six mutations. **Open** until the pin holds R27 and R28. | Found by the customer in the window, 2026-12-14 |
+| F145 | The Folders section's refresh action came up slowly and on a dark block. Both causes are in TyControls. A change of the header's hover re-lays out the action area and repaints the whole section with the tree in its body: 45 to 180 ms per change on an idle machine and 230 to 390 ms under load, Debug, 400 files (R27). A `ghost` button in the action area fills with the panel's body colour, `#1F1F1F`, on a band that is `#313131` under the pointer (R28). **Worked around**: the action always shows, its `section` style names the band's colour, and the section headers no longer tint under the pointer; `TheRefreshActionSitsOnTheHeaderBand`, red under six mutations. **Fixed** by the pin `f472b1080`: the action shows on hover or focus as a `ghost` button on a band that tints under the pointer (`TheRefreshActionShowsOnTheHeaderBandUnderAHover`). | Found by the customer in the window, 2026-12-14 |
 | F143 | While a Code tab is dragged, the poll's `RefreshDocumentStrip` finds the strip's live order differing from the editor tabs and reassigns `Tabs`, so the strip snaps back to its old order on every 50 ms tick until the drop. Found by reading, in the review of the TyControls 4.0 plan's task A7; nothing drags a tab in the suite. The per-tab state the strip now asks for is kept in the editor tabs' order, so whatever stops the snap-back must key that state to the tab, not to its index. **Open**: confirm in the window check, then fix. | TyControls 4.0, A7 review |
 | F146 | The workspace is the folder of the first file opened, and its session is restored only by opening something in that folder first. Opening `tyfpcode.lpg` makes the repository root the workspace; after a restart, opening a recent `.pas` from `ide/` adopts `ide/` and restores nothing. The Start Center and Welcome list recent files, where the product design (Start Center) promises recent Workspaces. Found while fixing F124. **Partly fixed** in Stage 2's third task: a file opened while no workspace is open joins the workspace whose saved session lists it, the latest saved if several do, and otherwise its own folder as before; `AFileJoinsTheWorkspaceWhoseSessionLastListedIt`. **Open**: the Start Center and Welcome still list recent files, not recent Workspaces. | Stage 2, task 1 |
 | F147 | A worker started by a switch of analysis context was told about no open document. `SetContext` marked the client as never started, so the new worker was not sent the mirrors, while the client still listed them and so sent nothing else either; every request then met `the worker holds no mirror for`. Any switch of build mode, target or active project did this, and lone files switch context with their folder. Found by reading, while fixing F125. **Fixed**: a worker started after a switch is sent every open mirror; `AWorkerStartedByAContextSwitchIsSentEveryOpenMirror`. | Stage 2, task 2 |
@@ -172,7 +176,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F151 | Shortcuts the workbench registers were never dispatched. The key-binding registry fed only the key-bindings overlay, and the form's key handler knew a few chords by hand, so F9, Ctrl+F9, Ctrl+F2, Ctrl+S, Ctrl+O and Ctrl+F did nothing in the window. Found adding debug keys. **Fixed**: a dispatcher at the end of the form's key handler sends these chords and the debug keys to their commands; `F5TogglesABreakpointOnTheCaretLine`, `CtrlSSavesTheActiveDocument`, `DebuggingInTheWindowShowsTheLineStackAndLocals` (Shift+F9). **Open**: the dispatcher is a table beside the registry rather than read from it, so a binding changed in the registry does not move the key. | Stage 2, task 6 |
 | F152 | Go to definition had no mouse path. Ctrl+click added a caret, ATSynEdit's default, and Ctrl over an identifier showed nothing, where Lazarus and VS Code underline it and jump to its declaration on the click; only Edit > Definition and the Command Center reached it. The Stage 2 window check told the customer to press F12, which by the spec switches code and form as in Lazarus (workbench shell design, Anti-goals): the check was wrong, not F12. **Fixed**: with Ctrl held, the identifier under the mouse is underlined in the link colour and the pointer becomes a hand; clicking it asks for its definition; Ctrl+click is a plain click. Pinned by `CtrlOverAnIdentifierUnderlinesIt`, `ReleasingCtrlTakesTheUnderlineAway`, `CtrlClickMovesTheCaretInsteadOfAddingOne` and `CtrlClickGoesToTheDefinition`. **Open**: only the main code view; the split views keep ATSynEdit's Ctrl+click. | Stage 2 window check |
 | F153 | Opening `ide/tyfpcode.mainform.pas` opens its design view, which says the lfm names a missing component class `TMainForm` and offers `Add "" to the palette catalog`. The designer host names the class only in its reason, and the window looked for it in an lfm header. Drawing real forms is Stage 3 (workbench shell design, Out of scope) and the palette catalog holds two demonstration classes, so the main form stays unresolved until then. **Fixed**: the action names the class the host named (`TheHostsRefusalNamesTheMissingClassInItsAction`). The rest is **fixed** by Stage 3's first phase: the designer starts only when Design is chosen, and the main form and every frame of TyFPCode open and draw (`OpeningAFormUnitStaysOnCode`, `EveryFormOfTyFPCodeOpensAndDraws`). | Stage 2 window check |
-| F154 | Building TyFPCode from the window kept the window busy, dragging it included, and opening a problem afterwards took seconds. Replaying TyFPCode's real lazbuild output (6928 lines, 5774 hints and notes) through the window found three causes. The Problems tree was rebuilt whole for each render, 1.5 s at 2500 rows and 1.9 s at 3100 (R30), and the once-a-second pace counted from the start of a render, so renders ran back to back. Every 50 ms poll regrouped every problem to learn that nothing had changed, 30 to 47 ms each, also after the build. Finding the problem behind a row collected the files again for each group, 2.7 to 9 s a double-click. **Fixed**: a row is found in one pass (`OpeningTheLastProblemOfABigBuildTakesOnePass`: 266 s before, 0.05 s after, for 2000 problems in 200 files); the projection keeps a revision and the window regroups only when it or the filter changes (`TheRevisionMovesOnlyWhenTheProblemsChange`, `AnIdlePollLeavesTheProblemsUngrouped`); the tree renders through `TTyTreeView`'s virtual mode and keeps its nodes by position (`FourThousandProblemsRerenderInsideAPoll`: 1188 ms before, under 250 ms after). The same replay now runs 296 polls in 30 s, the slowest 297 ms plus 203 ms of painting and none over a second, where it ran 87 with six over a second and one of 17 s; an idle poll takes 0 ms, where it took 125 to 860; opening a problem takes 47 to 78 ms. **Open** until the pin moves, both delivered upstream: build output still appends to `TTyMemo` at a cost that grows with its lines (R29, `7ab36cdab`), and a filter that drops thousands of rows deletes their nodes one at a time (R30, `0b3f18a99`). | Stage 2 window check |
+| F154 | Building TyFPCode from the window kept the window busy, dragging it included, and opening a problem afterwards took seconds. Replaying TyFPCode's real lazbuild output (6928 lines, 5774 hints and notes) through the window found three causes. The Problems tree was rebuilt whole for each render, 1.5 s at 2500 rows and 1.9 s at 3100 (R30), and the once-a-second pace counted from the start of a render, so renders ran back to back. Every 50 ms poll regrouped every problem to learn that nothing had changed, 30 to 47 ms each, also after the build. Finding the problem behind a row collected the files again for each group, 2.7 to 9 s a double-click. **Fixed**: a row is found in one pass (`OpeningTheLastProblemOfABigBuildTakesOnePass`: 266 s before, 0.05 s after, for 2000 problems in 200 files); the projection keeps a revision and the window regroups only when it or the filter changes (`TheRevisionMovesOnlyWhenTheProblemsChange`, `AnIdlePollLeavesTheProblemsUngrouped`); the tree renders through `TTyTreeView`'s virtual mode and keeps its nodes by position (`FourThousandProblemsRerenderInsideAPoll`: 1188 ms before, under 250 ms after). The same replay now runs 296 polls in 30 s, the slowest 297 ms plus 203 ms of painting and none over a second, where it ran 87 with six over a second and one of 17 s; an idle poll takes 0 ms, where it took 125 to 860; opening a problem takes 47 to 78 ms. **Fixed** with the pin `f472b1080`: appending to a long output costs little (R29, `AppendingToALongOutputStaysFast`), and a filter that drops thousands of rows changes the tree in one batch (R30, `DroppingThousandsOfRowsTakesOneLayout`). | Stage 2 window check |
 | F155 | The designer host showed the form it loaded on the user's screen. A form read by the host became a top-level window at its own `Left` and `Top`, with a taskbar button, so opening a unit put a stray copy of the form on the desktop. Found by a test of Stage 3's first phase that enumerates the host's windows. **Fixed**: the host parents every root into a stage window it shows off-screen at -32000 with `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, after reading, so the form's own position is kept for the lfm (`TheFormNeverShowsOnTheScreen`). | Stage 3, phase 1 |
 | F156 | The host's inspector answered with placeholders: `Caption` was the component's name and `Left` was always 24. **Fixed**: the snapshot reads `Name` and the published `Caption`, `Text`, `Left`, `Top`, `Width`, `Height`, `Enabled`, `Visible`, `TabOrder` and `TabStop` through RTTI (`TheInspectorReadsTheRealProperties`). | Stage 3, phase 1 |
 
@@ -220,16 +224,14 @@ rulings follow them.
 - Ruling: the tests of a deleted view go with it, and each acceptance record lists them by name — a test of a view that no window shows proves nothing about the product — cost if wrong: a behaviour the view's tests pinned is lost unnoticed; part A removed 11 (`workbench-shell-phase-4a.md`).
 - Ruling: Merge is a line-aligned three-way merge, and a side with more than 1000 changed lines is a conflict — a positional merge lost edits after an insert or delete and Merge saves its result; a bound keeps the diff's cost known — cost if wrong: a large disjoint rewrite on disk must be resolved by Reload or Keep Mine.
 - Ruling: in the terminal the form acts only on the chords `TerminalPassesShortcut` passes — the design says the shell keeps its keys, and one predicate decides whichever path a key arrives by — cost if wrong: Ctrl+F4 and F12 from the terminal are asked for back.
-- Ruling: toasts are held while a popover is showing and posted when it closes — showing a `TTyNotification` activates its window, which closes the popover (R16, still so at `57f78e35` and filed again as R22) — cost if wrong: a toast arrives a moment late.
 - Ruling: undo of a rename, merge or reload is not offered in part A — the rename applies to files, not as edits in the editor — cost if wrong: Ctrl+Z cannot undo a rename until a follow-up.
 
-TyControls is pinned at `57f78e35` since 2026-11-12, moved from `34903c0b` by
+TyControls is pinned at `f472b1080` since 2026-12-22 (below). Before it, `57f78e35` was pinned from 2026-11-12, moved from `34903c0b` by
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md). That commit
 delivers every request TyFPCode had filed except R7 (rich text, `accepted`). R21 to R24 were found while
 moving to it, R25 and R26 while building part B, R27 and R28 by the customer in the window on
 2026-12-14, and R29 and R30 in Stage 2's builds; [`tycontrols-requests.md`](../tycontrols-requests.md)
-lists those still open, in Chinese at the customer's request, and keeps only what TyControls has not
-delivered. TyControls tracked the requests as
+is in Chinese at the customer's request and keeps only what TyControls has not delivered. TyControls tracked the requests as
 its issues #208 to #219 and verified them without a window. Three were met in another form:
 - R18 (a control on a plain `TFrame` filled its corners with `clBtnFace`): themed containers now hand
   their background to the LCL `Color` at runtime, instead of plain containers being treated as
@@ -247,59 +249,39 @@ sections do not fit; colour images are never tinted; `ItemEnabled` changes only 
 where it was when its host is minimised. One behaviour TyControls left as it was may need a request: a
 popover stays open when another application is clicked (the plan's Review Focus 6).
 
-On 2026-12-20 TyControls reviewed R21 to R30 against its `main` at `d8a3faf58`, and on 2026-12-21 its
-`main` at `7ab36cdab`, 1355 commits past the pin and carrying 4.0's breaking changes, holds every request
-TyFPCode has filed. All of them left the requests list, which is now empty; the workarounds below stay
-until the pin moves. TyControls built and ran R22 to R29 on Windows with Lazarus 4.4 but did not try them
-with a mouse in a real window; what the move turns up is filed from R31 on.
-- R7: rich text is `TTyRichEdit`.
-- R21 (`a608affbe`): a selection set inside a list view batch survives `EndUpdate`. TyControls checked
-  TyFPCode's `Items.Clear` case by reading the code only, so after the move `EnterRunsTheSelectedCommand`
-  and `TypingNarrowsTheCompletion` must pass with `TTyListViewSurface`'s held selection removed.
-- R30 (`0b3f18a99`): `TTyTreeView.BeginUpdate` and `EndUpdate` batch structural changes, and items mode
-  materialises once at the outermost `EndUpdate`. TyControls measured on its `main`: clearing and adding
-  2000 nodes in items mode 0 to 5 ms, and 4800 virtual-mode `AddChild` calls under 16 ms inside
-  `BeginUpdate` against 437 ms without.
-- R22 (#615, `5ed42f838`): on Windows, showing a toast (`TyShowPassive(w, False)`) no longer activates its
-  window, so an open popover stays open. Qt, GTK and macOS are unchanged.
-- R23 (#616, `a32bbf7ce`): a tab strip of 30 tabs paints in about 2 ms instead of about 400. A caption or
-  state that `OnGetTabState` changes in the middle of a paint shows at the next paint.
-- R24 (#617, `dd12794dc`): each alert action has a published `StyleClass`; the built-in themes carry
-  `primary`, an outline in the alert kind's colour rather than a fill (`Action.StyleClass := 'primary'`).
-- R25 (#618, `623e3b9ae`): the keyboard stop is the current window's icon when the focus comes back from
-  a window.
-- R26 (#619, `afec7a187`): a mouse press on the icon strip never takes the focus; `TabStop` governs the
-  keyboard only.
-- R27 (#620, `4b62808f6`): hovering or focusing a section header repaints the header band alone.
-- R28 (#621, `9aa903c5e`): a control without a background in the header actions shows the header band.
-- R29 (#622, `7ab36cdab`): appending 5 lines to a memo of 8000 takes about 1.6 ms instead of about 580.
-  Only appending at the end and deleting from the start take the fast path; inserting or changing lines
-  in the middle still recomputes the whole memo.
-
-The shell still carries these workarounds:
-- R22 (was R16): toasts are held while a popover shows. A5 could not remove it: showing a toast still
-  activates its window for a moment, and the open popover closes as if clicked outside.
-- R21: `TTyListViewSurface` applies a selection made inside a batch when the batch ends.
-- R25: the Focus Activity Bar command calls `FocusStop` after `SetFocus`, because the bar keeps a stale
-  keyboard stop when the focus comes back to it from its own content. Shift+Tab back to the strip has no
-  workaround.
-- R26: after a mouse click on the activity bar's strip, the next poll tick moves the focus into the window
-  now shown, or to the editor when the click collapsed the side bar, because the strip's `TabStop` also
-  makes it take the focus on a press.
-- R27: the Folders section's actions always show (`eavAlways`), so a hover no longer resizes the action
-  area, and neither product theme tints a section header under the pointer, so the repaint that a hover
-  still causes changes nothing on screen. Restore `eavHoverOrFocus` and the hover rule with the fix.
-- R28: the refresh action's style class is `section`, written in both product themes: the header band's
-  colour by name, square corners and 2 px of padding, so the button fits inside the 26 px band and never
-  shows the panel's body colour. It goes back to `ghost` with the fix.
-- R30: the Problems tree renders through virtual mode (`TTyVirtualTreeSurface`) and keeps its nodes by
-  position. With the fix, its structural changes go inside `BeginUpdate` and `EndUpdate`, so a filter
-  that drops thousands of rows no longer deletes their nodes one at a time.
+TyControls moved again on 2026-12-22, to `f472b1080`, on `feature/0.9-tycontrols-4-alpha`
+([`tycontrols-4c.md`](../acceptance/tycontrols-4c.md)). TyControls had reviewed R21 to R30 against its
+`main` at `d8a3faf58` on 2026-12-20, and its `main` at `7ab36cdab` held every request TyFPCode had filed
+on 2026-12-21; `f472b1080` is that `main` two fixes later, 1362 commits past `57f78e35` and carrying
+4.0's breaking changes. [`tycontrols-requests.md`](../tycontrols-requests.md) is empty; what the move turns
+up is filed from R31 on. Every workaround the shell carried for a request is gone:
+- R21 (`a608affbe`): `TTyListViewSurface` sets a selection inside a batch at once; TyControls had only
+  read TyFPCode's case, and `EnterRunsTheSelectedCommand` and `TypingNarrowsTheCompletion` pass without
+  the held selection.
+- R22 (#615, `5ed42f838`): a toast shows while a popover is open, and the popover stays open
+  (`AToastShowsWhileTheQuickPickStaysOpen`). Windows only; Qt, GTK and macOS still activate.
+- R23 (#616, `a32bbf7ce`): nothing to remove; a strip of 30 tabs paints in about 2 ms instead of about
+  400, by TyControls' measurement.
+- R24 (#617, `dd12794dc`): Merge is the change bar's `primary` action, outlined in the bar's ink
+  (`MergeIsDrawnAsTheRecommendedAction`).
+- R25 (#618, `623e3b9ae`): the Focus Activity Bar command no longer picks the keyboard stop.
+- R26 (#619, `afec7a187`): a press on the strip never takes the focus, so the poll-tick move of the focus
+  into the window shown now follows every click on a window icon, not only one that left the strip
+  focused; a click on the gear no longer counts as one.
+- R27 and R28 (#620, `4b62808f6`; #621, `9aa903c5e`): the Folders actions show on hover or focus again,
+  the refresh action is a `ghost` button, and the band tints under the pointer
+  (`TheRefreshActionShowsOnTheHeaderBandUnderAHover`); the `section` style is gone from both themes.
+- R29 (#622, `7ab36cdab`): build output appends at the end through `Lines`, the path TyControls made fast
+  (`AppendingToALongOutputStaysFast`).
+- R30 (`0b3f18a99`): the virtual tree surface makes its structural changes inside
+  `TTyTreeView.BeginUpdate` and `EndUpdate` (`DroppingThousandsOfRowsTakesOneLayout`: 1265 ms before,
+  under 35 ms after).
+- R7: rich text is `TTyRichEdit`; the Rich text tab kind still waits for content (ruling above).
 
 Both product themes write their own `TyExPanel` rule, which hides the library's `embedded` look, so each
-repeats the library's `TyExPanel.embedded` rule and the `TyExPanelHeader` focus and embedded rules, copied
-from the themes at `57f78e35`; the library's hover rule is left out on purpose (R27). A later pin that
-changes those rules has to be copied again.
+repeats the library's `TyExPanel.embedded` rule and the `TyExPanelHeader` focus, embedded and embedded hover
+rules, copied from the themes at `57f78e35` and unchanged at `f472b1080`. A later pin that changes those
+rules has to be copied again.
 
 Moving the pin turned two tests red, both in the quick pick, and both are recorded here because neither is
 in the requests list as delivered:
@@ -310,8 +292,8 @@ in the requests list as delivered:
 - `EnterRunsTheSelectedCommand`: after the query narrowed the list, no row was selected, so Enter ran
   nothing. A selection set between `BeginUpdate` and `EndUpdate` is mapped through the rows as they were
   before the batch and lost when the batch cleared them, a defect `6ea39e60` brought in; it is filed as
-  R21. Until it is fixed, `TTyListViewSurface` holds a selection made inside a batch and applies it when
-  the batch ends. Completion had the same defect unseen; `TypingNarrowsTheCompletion` now asserts the
+  R21. Until `f472b1080`, `TTyListViewSurface` held a selection made inside a batch and applied it when
+  the batch ended. Completion had the same defect unseen; `TypingNarrowsTheCompletion` now asserts the
   remaining row is selected. Both were red before the fix and red again under the mutation that removes it.
 
 The plan makes six rulings, and its execution four more:
@@ -343,17 +325,15 @@ The plan makes six rulings, and its execution four more:
   menu, command or click ever revealed the old Outline window, and a keyboard user needs a way to the
   section — cost if wrong: one command to remove.
 - Ruling: a mouse click on an activity bar icon moves the focus into the window it shows, or to the editor
-  when it collapses the side bar, while Enter on the strip leaves the focus there — VS Code does the same,
-  and the library keeps the focus on the strip once `TabStop` is on (R26) — cost if wrong: one poll-tick
-  handler to remove.
+  when it collapses the side bar, while Enter on the strip leaves the focus there — VS Code does the same;
+  since `f472b1080` a press leaves the focus where it was (R26), so the move follows every click on a
+  window icon — cost if wrong: one poll-tick handler to remove.
 - Ruling: the Command Center gains `Focus Activity Bar` — the editor takes Tab, so no keyboard route led
   from the editor to the strip — cost if wrong: one command to remove.
 
 Two more were made on 2026-12-14, fixing what the customer found in the window:
-- Ruling: the Folders refresh action always shows and a section header does not tint under the pointer —
-  the part B plan showed the action on hover or focus, but a hover re-lays out and repaints the whole
-  section (R27) and a `ghost` button there takes the panel's colour (R28); VS Code's pane headers do not
-  tint either — cost if wrong: one property and one theme rule to restore once the pin holds both fixes.
+- Ruling (replaced on 2026-12-22, below): the Folders refresh action always showed and a section header
+  did not tint under the pointer while R27 and R28 were open.
 - Ruling: a switch of Documents empties the Outline at once, and an outline answer counts only for the
   request last sent — symbols of another file are wrong under the new tab, and so in the breadcrumb — cost
   if wrong: the Outline is empty for the moment between a tab switch and the worker's answer.
@@ -402,8 +382,9 @@ Five more were made on 2026-12-19, in Stage 2's third task:
   package installed some other way resolves to another copy.
 - Ruling: build output is paced at 250 ms and Problems renders at most once a second while a build
   runs; the first chunk of each operation shows at once and what waits shows before the completion line —
-  the output pane and the tree cost time in proportion to their content until TyControls delivers R29 and
-  R30 — cost if wrong: output appears in quarter-second steps.
+  a build prints thousands of lines a second, and before `f472b1080` the output pane and the tree also
+  cost time in proportion to their content (R29, R30) — cost if wrong: output appears in quarter-second
+  steps.
 - Ruling: the main form's use of the Problems pace has no window test; the pace is tested as a function
   and its effect measured by building in the window — a real build inside a main-form test costs more than
   the one condition it guards — cost if wrong: a regression in that line shows only as slower window
@@ -529,6 +510,22 @@ Stage 3's first phase made these, on 2026-12-20:
 - Ruling: no new pinned work enters the licence manifest: IDEIntf and SynEdit come with Lazarus, and
   `tycontrols_db` and the design-time units are TyControls' — cost if wrong: the manifest under-reports the
   host's binary.
+
+The TyControls move of 2026-12-22 made five more:
+- Ruling: the move has no plan of its own — it repeats part A of the 2026-11-12 plan, one commit for the
+  pin, one for the manifest and one for each workaround, and its record says what each became — cost if
+  wrong: none beyond a thinner record.
+- Ruling: the Folders actions show on hover or focus and a section header tints under the pointer — the
+  part B plan's design, which R27 and R28 had blocked, and the library's own `embedded` look — cost if
+  wrong: one property and one theme line per theme if VS Code's untinted header is preferred.
+- Ruling: the main form keeps its `TTyFormSurface`, deprecated in TyControls 4.0 — it loads and runs as
+  before until 5.0, and taking it out reparents every control the workbench builds in code — cost if
+  wrong: one compiler warning until a follow-up removes it before TyControls 5.0.
+- Ruling: the main form sets `TitleHeight = 35` — in 4.0 an unset title height follows the theme's
+  density, 32 px here, and the design's title bar is 35 px — cost if wrong: one property.
+- Ruling: `TSetAsideTests` gives its tree 30 s to go, not the shared 2 s — a 182 MB running copy of the
+  test program could not be deleted within 2 s of its exit, in the full suite and alone — cost if wrong: a
+  leaked file is reported 28 s later.
 
 ## F109 — the integration suite assumed a flat Workbench
 
