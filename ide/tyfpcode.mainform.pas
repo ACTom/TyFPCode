@@ -6070,23 +6070,9 @@ begin
 end;
 
 procedure TMainForm.FocusActivityBar;
-var
-  Stops: TTyToolWindowStripStops;
-  Wanted: TTyToolWindowStripStop;
-  I: Integer;
 begin
-  if not FLeftBar.CanSetFocus then
-    Exit;
-  FLeftBar.SetFocus;
-  Stops := FLeftBar.StripStops;
-  if Length(Stops) = 0 then
-    Exit;
-  Wanted := Stops[0];
-  for I := 0 to High(Stops) do
-    if (Stops[I].Kind = twskWindow) and
-      (Stops[I].Window = FLeftBar.ActiveWindow) then
-      Wanted := Stops[I];
-  FLeftBar.FocusStop(Wanted);
+  if FLeftBar.CanSetFocus then
+    FLeftBar.SetFocus;
 end;
 
 procedure TMainForm.HandleOutlineActivate(Sender: TTyCustomTreeView;
