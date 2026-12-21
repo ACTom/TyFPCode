@@ -370,9 +370,11 @@ begin
   if FTree = nil then
     Exit;
   FRebuilding := True;
+  FTree.BeginUpdate;
   try
     Sync(nil, TyNoTreeNode);
   finally
+    FTree.EndUpdate;
     FRebuilding := False;
   end;
   FTree.Invalidate;
