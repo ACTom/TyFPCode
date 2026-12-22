@@ -56,6 +56,7 @@ type
     FPackageIds: array of string;
     FPackageRoots: array of string;
     FPackageVersions: array of string;
+    FRevision: Int64;
     FVisitCounter: Integer;
     FVisitKeys: array of string;
     FVisitNames: array of string;
@@ -112,6 +113,7 @@ type
     function CommandsFor(const AQualifiedName: string;
       out ACommands: TTyApiCommands; out AError: string): Boolean;
     function Search(const AQuery: string): TTyApiNodes;
+    property Revision: Int64 read FRevision;
   end;
 
 function ApiNodeKindName(AKind: TTyApiNodeKind): string;
@@ -552,6 +554,7 @@ procedure TTyApiExplorer.AddPackage(const APackageId, APackageVersion,
 var
   Slot: Integer;
 begin
+  Inc(FRevision);
   Slot := IndexOfPackage(APackageId);
   if Slot < 0 then
   begin
@@ -572,6 +575,7 @@ var
   Index: Integer;
   Version: string;
 begin
+  Inc(FRevision);
   if IndexOfPackage(APackageId) < 0 then
     AddPackage(APackageId, '', ExtractFilePath(AUnitPath));
   Version := GetPackageVersion(APackageId);
@@ -619,6 +623,7 @@ begin
     Exit;
   if Length(ADefinition.Items) = 0 then
     Exit;
+  Inc(FRevision);
   for Index := 0 to High(ADefinition.Items) do
   begin
     if OutlineMatch(AOutline, ADefinition.Items[Index].Path,
@@ -661,6 +666,7 @@ var
   Index: Integer;
   Slot: Integer;
 begin
+  Inc(FRevision);
   Slot := IndexOfDoc(ASymbolName);
   if Slot < 0 then
   begin

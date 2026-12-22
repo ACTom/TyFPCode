@@ -846,6 +846,7 @@ type
       AUnitPath: string; const AOutline: TTyLangItems);
     function ExplorerSearch(const AQuery: string): TTyApiNodes;
     function ExplorerNodeCount: Integer;
+    function ExplorerRevision: Int64;
     function ExplorerNodeAt(AIndex: Integer): TTyApiNode;
     function OpenExplorerMember(const AQualifiedName: string;
       out AError: string): Boolean;
@@ -3400,6 +3401,13 @@ begin
   Result := 0;
   if Assigned(FExplorer) then
     Result := FExplorer.NodeCount;
+end;
+
+function TAppController.ExplorerRevision: Int64;
+begin
+  Result := 0;
+  if Assigned(FExplorer) then
+    Result := FExplorer.Revision;
 end;
 
 function TAppController.ExplorerNodeAt(AIndex: Integer): TTyApiNode;

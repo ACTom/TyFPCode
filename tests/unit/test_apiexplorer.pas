@@ -43,6 +43,7 @@ type
     procedure DetailLessMemberCarriesEmptyVisibility;
     procedure ExplorerBuildsNoSecondParserOrTypeIndex;
     procedure RefreshUnitOutlineReplacesMovedMembersWithoutDuplicating;
+    procedure TheRevisionMovesOnlyWhenTheGraphIsWritten;
     procedure RefreshUnitOutlineKeepsTheUnitNode;
     procedure RefreshUnitOutlineKeepsOtherUnits;
     procedure RefreshUnitOutlineKeepsSameNamedUnitInOtherPackage;
@@ -616,6 +617,32 @@ begin
       Pos('ttydocsource', Lowered) > 0);
   finally
     Lines.Free;
+  end;
+end;
+
+procedure TApiExplorerTests.TheRevisionMovesOnlyWhenTheGraphIsWritten;
+var
+  Count: Integer;
+  Explorer: TTyApiExplorer;
+  Before: Int64;
+begin
+  Explorer := NewExplorer;
+  try
+    Explorer.AddUnitOutline(PackageId, 'refs_target',
+      DeclPath, RefsOutline);
+    Before := Explorer.Revision;
+    Count := Explorer.NodeCount;
+    Explorer.Search('Wanted');
+    Explorer.NoteVisit('TRefsTarget.Wanted');
+    AssertEquals('a search leaves the revision alone', Before,
+      Explorer.Revision);
+    Explorer.RefreshUnitOutline(PackageId, 'refs_target',
+      DeclPath, MovedRefsOutline);
+    AssertEquals('the moved outline has as many nodes', Count,
+      Explorer.NodeCount);
+    AssertTrue('and still moves the revision', Explorer.Revision > Before);
+  finally
+    Explorer.Free;
   end;
 end;
 

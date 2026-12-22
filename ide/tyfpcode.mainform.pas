@@ -243,7 +243,7 @@ type
     FDeployFrame: TTyDeployFlowFrame;
     FExplorerFrame: TTyApiExplorerFrame;
     FExplorerView: TTyApiExplorerView;
-    FExplorerKey: string;
+    FExplorerRevision: Int64;
     FLayout: TTyLayoutModel;
     FDialogs: ITyAppDialogs;
     FStatusBar: TTyStatusBar;
@@ -720,7 +720,6 @@ type
     procedure EndMergeTab(AIndex: Integer);
     procedure CloseAcceptedMergeTab;
     procedure RefreshMerge;
-    function ExplorerRevisionKey: string;
     procedure RefreshExplorer;
     procedure UpdateSourceRefresh;
     function TasksRevisionKey: string;
@@ -2540,7 +2539,7 @@ begin
   FSourceControlView.Render(nil);
   FSourceKey := SourceRevisionKey(nil);
   FExplorerView := FExplorerFrame.View;
-  FExplorerKey := ExplorerRevisionKey;
+  FExplorerRevision := FController.ExplorerRevision;
   FSplitKey := SplitRevisionKey;
   FSplitViewsLive := False;
   FSecondCaption := '';
@@ -9035,27 +9034,16 @@ begin
     FMergeFrame.Refresh;
 end;
 
-function TMainForm.ExplorerRevisionKey: string;
-var
-  Listed: TTyApiNodes;
-begin
-  Listed := FController.ExplorerSearch('Wanted');
-  Result := IntToStr(FController.ExplorerNodeCount) + '/' +
-    IntToStr(Length(Listed));
-end;
-
 procedure TMainForm.RefreshExplorer;
 var
   I: Integer;
-  Key: string;
   Listed: TTyApiNodes;
 begin
-  if not Assigned(FExplorerView) then
+  if not Assigned(FExplorerView) or not FExplorerFrame.Visible then
     Exit;
-  Key := ExplorerRevisionKey;
-  if Key = FExplorerKey then
+  if FController.ExplorerRevision = FExplorerRevision then
     Exit;
-  FExplorerKey := Key;
+  FExplorerRevision := FController.ExplorerRevision;
   SetLength(Listed, FController.ExplorerNodeCount);
   for I := 0 to FController.ExplorerNodeCount - 1 do
     Listed[I] := FController.ExplorerNodeAt(I);
