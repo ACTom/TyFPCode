@@ -5,7 +5,8 @@ unit tyfpcode.app.designdocuments;
 interface
 
 uses
-  Classes, SysUtils, tyfpcode.app.controller, tyfpcode.app.designer;
+  Classes, SysUtils, tyfpcode.app.controller, tyfpcode.app.designer,
+  tyfpcode.app.projectunits;
 
 type
   TTyDesignDocuments = class(TInterfacedObject, ITyDesignerDocuments)
@@ -22,6 +23,8 @@ type
     procedure Redo(const APath: string);
     function Folders(const APath: string): TStringArray;
     function LazarusFolder: string;
+    function Frames(const AUnitPath: string): TTyProjectForms;
+    procedure NeedPackage(const AUnitPath, AName, AComponentUnit: string);
   end;
 
 implementation
@@ -89,6 +92,17 @@ end;
 function TTyDesignDocuments.LazarusFolder: string;
 begin
   Result := FController.LazarusFolder;
+end;
+
+function TTyDesignDocuments.Frames(const AUnitPath: string): TTyProjectForms;
+begin
+  Result := FController.FramesFor(AUnitPath);
+end;
+
+procedure TTyDesignDocuments.NeedPackage(const AUnitPath, AName,
+  AComponentUnit: string);
+begin
+  FController.NeedPackage(AUnitPath, AName, AComponentUnit);
 end;
 
 end.

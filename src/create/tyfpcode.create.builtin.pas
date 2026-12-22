@@ -19,6 +19,11 @@ const
   BuiltinUnitWithTestId = 'builtin.unit-with-test';
   BuiltinVisualApplicationId = 'builtin.tycontrols-application';
   BuiltinVisualFormId = 'builtin.form';
+  BuiltinLclApplicationId = 'builtin.lcl-application';
+  BuiltinLclFormId = 'builtin.lcl-form';
+  BuiltinFrameId = 'builtin.frame';
+  BuiltinDataModuleId = 'builtin.data-module';
+  BuiltinInheritedFormId = 'builtin.inherited-form';
   BuiltinDesignerHostRefusal =
     'Visual templates require a Designer Host, which is not available in this row (Ruling 103).';
 
@@ -81,6 +86,7 @@ type
   ITyCreatedDocumentOpener = interface
     ['{7A1B4C2D-8E3F-4A5B-9C6D-1E2F3A4B5C6D}']
     procedure OpenDocument(const AFullPath: string);
+    procedure OpenDesigner(const AFullPath: string);
   end;
 
   TTyTemplateManifestArray = array of TTyTemplateManifest;
@@ -129,9 +135,26 @@ type
     function Input(AIndex: Integer): TTyResolvedParameter;
   end;
 
+  TTyBuiltinNames = record
+    UnitName: string;
+    FormName: string;
+    FrameName: string;
+    DataModuleName: string;
+    Ancestors: array of string;
+  end;
+
 procedure RegisterBuiltinTemplates(ACatalog: TTyTemplateCatalog);
+procedure SuggestBuiltinNames(ACatalog: TTyTemplateCatalog;
+  const ANames: TTyBuiltinNames);
+
+resourcestring
+  BuiltinInheritedFormNeedsAForm = 'Open a project that has a form, a ' +
+    'frame or a data module to inherit from.';
 
 implementation
+
+const
+  FormUnits = 'Classes, SysUtils, Forms, Controls, Graphics, Dialogs';
 
 type
   TTyResolvedArray = array of TTyResolvedParameter;
@@ -334,145 +357,233 @@ begin
   APlan.AddPostAction(PostActionOpenDocument, UnitName + '.pas');
 end;
 
+function Lines(const ALines: array of string): string;
+var
+  Line: string;
+begin
+  Result := '';
+  for Line in ALines do
+    Result := Result + Line + #13#10;
+end;
+
+procedure EmitDesignedUnit(const APlan: TTyGenerationPlan;
+  const AUnit, AName, AAncestor, AUses, AObject: string;
+  const ABody: array of string);
+var
+  Body: string;
+begin
+  APlan.AddTextFile(AUnit + '.pas', PlanTextEncodingUtf8,
+    PlanLineEndingCrlf, Lines([
+    'unit ' + AUnit + ';',
+    '',
+    '{$mode objfpc}{$H+}',
+    '',
+    'interface',
+    '',
+    'uses',
+    '  ' + AUses + ';',
+    '',
+    'type',
+    '  T' + AName + ' = class(' + AAncestor + ')',
+    '  private',
+    '',
+    '  public',
+    '',
+    '  end;',
+    '',
+    'var',
+    '  ' + AName + ': T' + AName + ';',
+    '',
+    'implementation',
+    '',
+    '{$R *.lfm}',
+    '',
+    'end.']));
+  Body := Lines(ABody);
+  APlan.AddTextFile(AUnit + '.lfm', PlanTextEncodingUtf8,
+    PlanLineEndingCrlf, AObject + ' ' + AName + ': T' + AName + #13#10 +
+    Body + 'end' + #13#10);
+end;
+
+procedure EmitForm(const APlan: TTyGenerationPlan; const AUnit, AName,
+  ACaption, AAncestor, AUses: string);
+begin
+  EmitDesignedUnit(APlan, AUnit, AName, AAncestor, AUses, 'object', [
+    '  Left = 100',
+    '  Height = 320',
+    '  Top = 100',
+    '  Width = 480',
+    '  Caption = ''' + ACaption + '''',
+    '  ClientHeight = 320',
+    '  ClientWidth = 480']);
+end;
+
 procedure EmitVisualApplication(const APlan: TTyGenerationPlan;
-  const AEffective: TTyResolvedArray);
+  const AEffective: TTyResolvedArray; const AAncestor, AUses,
+  AProgramUses, APackage: string);
 var
   Project: string;
 begin
   Project := ValueOf(AEffective, 'ProjectName', 'MyApp');
   APlan.AddTextFile(Project + '.lpi', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    '<?xml version="1.0" encoding="UTF-8"?>' + #13#10 +
-    '<CONFIG>' + #13#10 +
-    '  <ProjectOptions>' + #13#10 +
-    '    <Version Value="12"/>' + #13#10 +
-    '    <General>' + #13#10 +
-    '      <Title Value="' + Project + '"/>' + #13#10 +
-    '    </General>' + #13#10 +
-    '    <BuildModes Count="1">' + #13#10 +
-    '      <Item1 Name="Default" Default="True"/>' + #13#10 +
-    '    </BuildModes>' + #13#10 +
-    '    <RequiredPackages Count="1">' + #13#10 +
-    '      <Item1><PackageName Value="tycontrols"/></Item1>' +
-    #13#10 +
-    '    </RequiredPackages>' + #13#10 +
-    '    <Units Count="2">' + #13#10 +
-    '      <Unit0>' + #13#10 +
-    '        <Filename Value="' + Project + '.lpr"/>' + #13#10 +
-    '        <IsPartOfProject Value="True"/>' + #13#10 +
-    '      </Unit0>' + #13#10 +
-    '      <Unit1>' + #13#10 +
-    '        <Filename Value="unit1.pas"/>' + #13#10 +
-    '        <IsPartOfProject Value="True"/>' + #13#10 +
-    '        <UnitName Value="unit1"/>' + #13#10 +
-    '      </Unit1>' + #13#10 +
-    '    </Units>' + #13#10 +
-    '  </ProjectOptions>' + #13#10 +
-    '  <CompilerOptions>' + #13#10 +
-    '    <Version Value="11"/>' + #13#10 +
-    '    <Target>' + #13#10 +
-    '      <Filename Value="' + Project + '"/>' + #13#10 +
-    '    </Target>' + #13#10 +
-    '  </CompilerOptions>' + #13#10 +
-    '</CONFIG>' + #13#10);
+    PlanLineEndingCrlf, Lines([
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<CONFIG>',
+    '  <ProjectOptions>',
+    '    <Version Value="12"/>',
+    '    <General>',
+    '      <SessionStorage Value="InProjectDir"/>',
+    '      <Title Value="' + Project + '"/>',
+    '      <Scaled Value="True"/>',
+    '      <ResourceType Value="res"/>',
+    '      <UseXPManifest Value="True"/>',
+    '      <XPManifest>',
+    '        <DpiAware Value="True"/>',
+    '      </XPManifest>',
+    '    </General>',
+    '    <BuildModes>',
+    '      <Item Name="Default" Default="True"/>',
+    '    </BuildModes>',
+    '    <PublishOptions>',
+    '      <Version Value="2"/>',
+    '      <UseFileFilters Value="True"/>',
+    '    </PublishOptions>',
+    '    <RunParams>',
+    '      <FormatVersion Value="2"/>',
+    '    </RunParams>',
+    '    <RequiredPackages>',
+    '      <Item>',
+    '        <PackageName Value="' + APackage + '"/>',
+    '      </Item>',
+    '    </RequiredPackages>',
+    '    <Units>',
+    '      <Unit>',
+    '        <Filename Value="' + Project + '.lpr"/>',
+    '        <IsPartOfProject Value="True"/>',
+    '      </Unit>',
+    '      <Unit>',
+    '        <Filename Value="unit1.pas"/>',
+    '        <IsPartOfProject Value="True"/>',
+    '        <ComponentName Value="Form1"/>',
+    '        <HasResources Value="True"/>',
+    '        <ResourceBaseClass Value="Form"/>',
+    '      </Unit>',
+    '    </Units>',
+    '  </ProjectOptions>',
+    '  <CompilerOptions>',
+    '    <Version Value="11"/>',
+    '    <Target>',
+    '      <Filename Value="' + Project + '"/>',
+    '    </Target>',
+    '    <SearchPaths>',
+    '      <IncludeFiles Value="$(ProjOutDir)"/>',
+    '      <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>',
+    '    </SearchPaths>',
+    '    <Linking>',
+    '      <Debugging>',
+    '        <DebugInfoType Value="dsDwarf3"/>',
+    '      </Debugging>',
+    '      <Options>',
+    '        <Win32>',
+    '          <GraphicApplication Value="True"/>',
+    '        </Win32>',
+    '      </Options>',
+    '    </Linking>',
+    '  </CompilerOptions>',
+    '  <Debugging>',
+    '    <Exceptions>',
+    '      <Item>',
+    '        <Name Value="EAbort"/>',
+    '      </Item>',
+    '      <Item>',
+    '        <Name Value="ECodetoolError"/>',
+    '      </Item>',
+    '      <Item>',
+    '        <Name Value="EFOpenError"/>',
+    '      </Item>',
+    '    </Exceptions>',
+    '  </Debugging>',
+    '</CONFIG>']));
   APlan.AddTextFile(Project + '.lpr', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    'program ' + Project + ';' + #13#10 +
-    '{$mode objfpc}{$H+}' + #13#10 +
-    #13#10 +
-    'uses' + #13#10 +
-    '  Interfaces,' + #13#10 +
-    '  Forms,' + #13#10 +
-    '  tyControls.Form,' + #13#10 +
-    '  unit1 in ''unit1.pas'';' + #13#10 +
-    #13#10 +
-    '{$R *.res}' + #13#10 +
-    #13#10 +
-    'begin' + #13#10 +
-    '  Application.Initialize;' + #13#10 +
-    '  Application.CreateForm(TForm1, Form1);' + #13#10 +
-    '  Application.Run;' + #13#10 +
-    'end.' + #13#10);
-  APlan.AddTextFile('unit1.pas', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    'unit unit1;' + #13#10 +
-    '{$mode objfpc}{$H+}' + #13#10 +
-    #13#10 +
-    'interface' + #13#10 +
-    #13#10 +
-    'uses' + #13#10 +
-    '  Classes, SysUtils, Forms, tyControls.Form;' + #13#10 +
-    #13#10 +
-    'type' + #13#10 +
-    '  TForm1 = class(TTyForm)' + #13#10 +
-    '  end;' + #13#10 +
-    #13#10 +
-    'var' + #13#10 +
-    '  Form1: TForm1;' + #13#10 +
-    #13#10 +
-    'implementation' + #13#10 +
-    #13#10 +
-    '{$R *.lfm}' + #13#10 +
-    #13#10 +
-    'end.' + #13#10);
-  APlan.AddTextFile('unit1.lfm', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    'object Form1: TForm1' + #13#10 +
-    '  Left = 100' + #13#10 +
-    '  Height = 320' + #13#10 +
-    '  Top = 100' + #13#10 +
-    '  Width = 480' + #13#10 +
-    '  Caption = ''' + Project + '''' + #13#10 +
-    '  ClientHeight = 320' + #13#10 +
-    '  ClientWidth = 480' + #13#10 +
-    'end' + #13#10);
+    PlanLineEndingCrlf, Lines([
+    'program ' + Project + ';',
+    '',
+    '{$mode objfpc}{$H+}',
+    '',
+    'uses',
+    '  {$IFDEF UNIX}',
+    '  cthreads,',
+    '  {$ENDIF}',
+    '  ' + AProgramUses + ', unit1;',
+    '',
+    '{$R *.res}',
+    '',
+    'begin',
+    '  RequireDerivedFormResource := True;',
+    '  Application.Scaled := True;',
+    '  Application.Initialize;',
+    '  Application.CreateForm(TForm1, Form1);',
+    '  Application.Run;',
+    'end.']));
+  EmitForm(APlan, 'unit1', 'Form1', Project, AAncestor, AUses);
   APlan.AddGraphEdit('unit1.pas', 'unit1');
-  APlan.AddDependency('tycontrols', '');
-  APlan.AddPostAction(PostActionOpenDocument, Project + '.lpr');
+  APlan.AddDependency(APackage, '');
+  APlan.AddPostAction(PostActionOpenDocument, Project + '.lpi');
   APlan.AddPostAction(PostActionOpenDesigner, 'unit1.pas');
 end;
 
-procedure EmitVisualForm(const APlan: TTyGenerationPlan;
-  const AEffective: TTyResolvedArray);
+procedure EmitDesignedItem(const APlan: TTyGenerationPlan;
+  const AEffective: TTyResolvedArray; const ATemplateId: string);
 var
-  UnitName: string;
+  Ancestor, Name_, Unit_: string;
+  Dot: Integer;
 begin
-  UnitName := ValueOf(AEffective, 'UnitName', 'MyForm');
-  APlan.AddTextFile(UnitName + '.pas', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    'unit ' + UnitName + ';' + #13#10 +
-    '{$mode objfpc}{$H+}' + #13#10 +
-    #13#10 +
-    'interface' + #13#10 +
-    #13#10 +
-    'uses' + #13#10 +
-    '  Classes, SysUtils, Forms, tyControls.Form;' + #13#10 +
-    #13#10 +
-    'type' + #13#10 +
-    '  TForm1 = class(TTyForm)' + #13#10 +
-    '  end;' + #13#10 +
-    #13#10 +
-    'var' + #13#10 +
-    '  Form1: TForm1;' + #13#10 +
-    #13#10 +
-    'implementation' + #13#10 +
-    #13#10 +
-    '{$R *.lfm}' + #13#10 +
-    #13#10 +
-    'end.' + #13#10);
-  APlan.AddTextFile(UnitName + '.lfm', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    'object Form1: TForm1' + #13#10 +
-    '  Left = 100' + #13#10 +
-    '  Height = 320' + #13#10 +
-    '  Top = 100' + #13#10 +
-    '  Width = 480' + #13#10 +
-    '  Caption = ''' + UnitName + '''' + #13#10 +
-    '  ClientHeight = 320' + #13#10 +
-    '  ClientWidth = 480' + #13#10 +
-    'end' + #13#10);
-  APlan.AddGraphEdit(UnitName + '.pas', UnitName);
-  APlan.AddPostAction(PostActionOpenDesigner, UnitName + '.pas');
+  Unit_ := ValueOf(AEffective, 'UnitName', 'unit2');
+  Name_ := ValueOf(AEffective, 'FormName', 'Form2');
+  case ATemplateId of
+    BuiltinVisualFormId:
+      begin
+        EmitForm(APlan, Unit_, Name_, Name_, 'TTyForm',
+          FormUnits + ',' + #13#10 + '  tyControls.Form');
+        APlan.AddDependency('tycontrols', '');
+      end;
+    BuiltinLclFormId:
+      begin
+        EmitForm(APlan, Unit_, Name_, Name_, 'TForm', FormUnits);
+        APlan.AddDependency('LCL', '');
+      end;
+    BuiltinFrameId:
+      begin
+        EmitDesignedUnit(APlan, Unit_, Name_, 'TFrame',
+          'Classes, SysUtils, Forms, Controls', 'object', [
+          '  Left = 0',
+          '  Height = 240',
+          '  Top = 0',
+          '  Width = 320',
+          '  ClientHeight = 240',
+          '  ClientWidth = 320',
+          '  TabOrder = 0']);
+        APlan.AddDependency('LCL', '');
+      end;
+    BuiltinDataModuleId:
+      EmitDesignedUnit(APlan, Unit_, Name_, 'TDataModule',
+        'Classes, SysUtils', 'object', [
+        '  OldCreateOrder = False',
+        '  Height = 240',
+        '  HorizontalOffset = 100',
+        '  VerticalOffset = 100',
+        '  Width = 320']);
+    BuiltinInheritedFormId:
+      begin
+        Ancestor := ValueOf(AEffective, 'Ancestor', 'unit1.TForm1');
+        Dot := LastDelimiter('.', Ancestor);
+        EmitDesignedUnit(APlan, Unit_, Name_,
+          Copy(Ancestor, Dot + 1, MaxInt), FormUnits + ',' + #13#10 + '  ' +
+          Copy(Ancestor, 1, Dot - 1), 'inherited', []);
+      end;
+  end;
+  APlan.AddGraphEdit(Unit_ + '.pas', Unit_);
+  APlan.AddPostAction(PostActionOpenDesigner, Unit_ + '.pas');
 end;
 
 class function TTyBuiltinPostActionPolicy.IsScriptTarget(
@@ -884,9 +995,18 @@ begin
     else if SameText(FSelected.TemplateId, BuiltinUnitWithTestId) then
       EmitUnitWithTest(Plan, Effective)
     else if SameText(FSelected.TemplateId, BuiltinVisualApplicationId) then
-      EmitVisualApplication(Plan, Effective)
-    else if SameText(FSelected.TemplateId, BuiltinVisualFormId) then
-      EmitVisualForm(Plan, Effective)
+      EmitVisualApplication(Plan, Effective, 'TTyForm',
+        FormUnits + ',' + #13#10 + '  tyControls.Form',
+        'Interfaces, Forms, tyControls.Form', 'tycontrols')
+    else if SameText(FSelected.TemplateId, BuiltinLclApplicationId) then
+      EmitVisualApplication(Plan, Effective, 'TForm', FormUnits,
+        'Interfaces, Forms', 'LCL')
+    else if SameText(FSelected.TemplateId, BuiltinVisualFormId) or
+      SameText(FSelected.TemplateId, BuiltinLclFormId) or
+      SameText(FSelected.TemplateId, BuiltinFrameId) or
+      SameText(FSelected.TemplateId, BuiltinDataModuleId) or
+      SameText(FSelected.TemplateId, BuiltinInheritedFormId) then
+      EmitDesignedItem(Plan, Effective, FSelected.TemplateId)
     else
     begin
       AError := 'Template "' + FSelected.TemplateId +
@@ -988,7 +1108,11 @@ begin
       begin
         Full := IncludeTrailingPathDelimiter(ATargetDir) +
           RelToNative(APlan.PostActions[Index].Target);
-        FOpener.OpenDocument(Full);
+        if SameText(APlan.PostActions[Index].Kind,
+          PostActionOpenDesigner) then
+          FOpener.OpenDesigner(Full)
+        else
+          FOpener.OpenDocument(Full);
       end;
       Inc(Result.OpenedDocuments);
     end
@@ -1028,6 +1152,23 @@ procedure AddBuiltinParam(AManifest: TTyTemplateManifest;
   const ADefault, ADisplay: string);
 begin
   AManifest.AddParameter(AName, AKind, ADefault, ADisplay, True, True);
+end;
+
+procedure RegisterDesignedItem(ACatalog: TTyTemplateCatalog;
+  const ATemplateId, ADisplayName, ADescription, AName,
+  ANameCaption: string);
+var
+  Manifest: TTyTemplateManifest;
+begin
+  Manifest := TTyTemplateManifest.Create(ATemplateId, ADisplayName,
+    TemplateSourceBuiltin, BuiltinTemplateVersion, takItem);
+  Manifest.SetDescription(ADescription);
+  Manifest.SetAuthor('TyFPCode');
+  Manifest.SetLicense('MIT');
+  AddBuiltinParam(Manifest, 'UnitName', tikUnitName, 'unit2', 'Unit name');
+  AddBuiltinParam(Manifest, 'FormName', tikPascalIdentifier, AName,
+    ANameCaption);
+  ACatalog.Register(Manifest);
 end;
 
 procedure RegisterBuiltinTemplates(ACatalog: TTyTemplateCatalog);
@@ -1110,14 +1251,68 @@ begin
   AddBuiltinParam(Manifest, 'ProjectName', tikPascalIdentifier,
     'MyApp', 'Project name');
   ACatalog.Register(Manifest);
-  Manifest := TTyTemplateManifest.Create(BuiltinVisualFormId,
-    'Form', TemplateSourceBuiltin, BuiltinTemplateVersion, takItem);
-  Manifest.SetDescription('Creates a form.');
+  Manifest := TTyTemplateManifest.Create(BuiltinLclApplicationId,
+    'LCL Application', TemplateSourceBuiltin,
+    BuiltinTemplateVersion, takProject);
+  Manifest.SetDescription('Creates an application whose form is a plain ' +
+    'TForm.');
   Manifest.SetAuthor('TyFPCode');
   Manifest.SetLicense('MIT');
-  AddBuiltinParam(Manifest, 'UnitName', tikUnitName, 'MyForm',
-    'Unit name');
+  AddBuiltinParam(Manifest, 'ProjectName', tikPascalIdentifier,
+    'MyApp', 'Project name');
   ACatalog.Register(Manifest);
+  RegisterDesignedItem(ACatalog, BuiltinVisualFormId, 'Form',
+    'Creates a TyControls form and lets the project create it.', 'Form2',
+    'Form name');
+  RegisterDesignedItem(ACatalog, BuiltinLclFormId, 'LCL Form',
+    'Creates a plain TForm and lets the project create it.', 'Form2',
+    'Form name');
+  RegisterDesignedItem(ACatalog, BuiltinFrameId, 'Frame',
+    'Creates a frame to be placed on forms.', 'Frame2', 'Frame name');
+  RegisterDesignedItem(ACatalog, BuiltinDataModuleId, 'Data Module',
+    'Creates a data module for components that are not seen.',
+    'DataModule2', 'Data module name');
+  RegisterDesignedItem(ACatalog, BuiltinInheritedFormId, 'Inherited Form',
+    'Creates a form that takes over everything of another one of the ' +
+    'project.', 'Form2', 'Form name');
+  Manifest := ACatalog.FindById(BuiltinInheritedFormId);
+  AddBuiltinParam(Manifest, 'Ancestor', tikChoice, '', 'Inherits from');
+  Manifest.SetUnavailableReason(BuiltinInheritedFormNeedsAForm);
+end;
+
+procedure SuggestBuiltinNames(ACatalog: TTyTemplateCatalog;
+  const ANames: TTyBuiltinNames);
+
+  procedure Suggest(const ATemplateId, AName: string);
+  var
+    Manifest: TTyTemplateManifest;
+  begin
+    Manifest := ACatalog.FindById(ATemplateId);
+    if Manifest = nil then
+      Exit;
+    Manifest.SetParameterDefault('UnitName', ANames.UnitName);
+    Manifest.SetParameterDefault('FormName', AName);
+  end;
+
+var
+  Manifest: TTyTemplateManifest;
+begin
+  Suggest(BuiltinVisualFormId, ANames.FormName);
+  Suggest(BuiltinLclFormId, ANames.FormName);
+  Suggest(BuiltinFrameId, ANames.FrameName);
+  Suggest(BuiltinDataModuleId, ANames.DataModuleName);
+  Suggest(BuiltinInheritedFormId, ANames.FormName);
+  Manifest := ACatalog.FindById(BuiltinInheritedFormId);
+  if Manifest = nil then
+    Exit;
+  Manifest.SetParameterChoices('Ancestor', ANames.Ancestors);
+  if Length(ANames.Ancestors) = 0 then
+    Manifest.SetUnavailableReason(BuiltinInheritedFormNeedsAForm)
+  else
+  begin
+    Manifest.SetUnavailableReason('');
+    Manifest.SetParameterDefault('Ancestor', ANames.Ancestors[0]);
+  end;
 end;
 
 end.

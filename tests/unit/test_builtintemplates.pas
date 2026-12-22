@@ -12,10 +12,12 @@ uses
 type
   TRecordingOpener = class(TInterfacedObject, ITyCreatedDocumentOpener)
   public
+    Designed: TStringList;
     Opened: TStringList;
     constructor Create;
     destructor Destroy; override;
     procedure OpenDocument(const AFullPath: string);
+    procedure OpenDesigner(const AFullPath: string);
   end;
 
   TFailingGraphTarget = class(TInterfacedObject, ITyGraphApplyTarget)
@@ -56,6 +58,7 @@ type
     procedure BuiltinDependenciesAreVersionless;
     procedure TyControlsApplicationValidatesClean;
     procedure GeneratedFormLfmLoadsInTask4Host;
+    procedure EveryDesignedItemLoadsInTheHost;
     procedure NonTyControlsVisualStillRefusesNamingTheHost;
   end;
 
@@ -65,12 +68,19 @@ constructor TRecordingOpener.Create;
 begin
   inherited Create;
   Opened := TStringList.Create;
+  Designed := TStringList.Create;
 end;
 
 destructor TRecordingOpener.Destroy;
 begin
+  Designed.Free;
   Opened.Free;
   inherited Destroy;
+end;
+
+procedure TRecordingOpener.OpenDesigner(const AFullPath: string);
+begin
+  Designed.Add(AFullPath);
 end;
 
 procedure TRecordingOpener.OpenDocument(const AFullPath: string);
@@ -222,10 +232,11 @@ end;
 
 procedure TBuiltinTemplatesTests.AllAvailableBuiltinsValidateClean;
 const
-  Ids: array[0..8] of string = (BuiltinConsoleId, BuiltinLibraryId,
+  Ids: array[0..13] of string = (BuiltinConsoleId, BuiltinLibraryId,
     BuiltinPackageId, BuiltinTestProjectId, BuiltinEmptyProjectId,
     BuiltinUnitId, BuiltinUnitWithTestId, BuiltinVisualApplicationId,
-    BuiltinVisualFormId);
+    BuiltinVisualFormId, BuiltinLclApplicationId, BuiltinLclFormId,
+    BuiltinFrameId, BuiltinDataModuleId, BuiltinInheritedFormId);
 var
   Catalog: TTyTemplateCatalog;
   Error: string;
@@ -233,13 +244,24 @@ var
   Graph: TTyMemoryGraphTarget;
   GraphIntf: ITyGraphApplyTarget;
   Index: Integer;
+  Names: TTyBuiltinNames;
   Opener: TRecordingOpener;
   OpenerIntf: ITyCreatedDocumentOpener;
   Plan: TTyGenerationPlan;
 begin
   Catalog := NewCatalog;
   try
-    AssertEquals('all nine builtins register', 9, Catalog.Count);
+    AssertEquals('every builtin registers', Length(Ids), Catalog.Count);
+    Names := Default(TTyBuiltinNames);
+    Names.UnitName := 'unit7';
+    Names.FormName := 'Form7';
+    Names.FrameName := 'Frame7';
+    Names.DataModuleName := 'DataModule7';
+    AssertFalse('nothing to inherit from yet',
+      Catalog.FindById(BuiltinInheritedFormId).IsAvailable);
+    SetLength(Names.Ancestors, 1);
+    Names.Ancestors[0] := 'unit1.TForm1';
+    SuggestBuiltinNames(Catalog, Names);
     Graph := TTyMemoryGraphTarget.Create;
     GraphIntf := Graph;
     Opener := TRecordingOpener.Create;
@@ -795,7 +817,7 @@ begin
       AssertTrue('search finds the unit by stable id',
         Length(Found) >= 1);
       Found := Flow.SearchTemplates('');
-      AssertEquals('an empty query lists every asset', 9,
+      AssertEquals('an empty query lists every asset', Catalog.Count,
         Length(Found));
       Found := Flow.SearchTemplates('no-such-template-xyz');
       AssertEquals('an unknown query finds nothing', 0,
@@ -1246,6 +1268,69 @@ begin
     end;
   finally
     Catalog.Free;
+  end;
+end;
+
+procedure TBuiltinTemplatesTests.EveryDesignedItemLoadsInTheHost;
+const
+  Ids: array[0..5] of string = (BuiltinVisualFormId, BuiltinLclFormId,
+    BuiltinFrameId, BuiltinDataModuleId, BuiltinInheritedFormId,
+    BuiltinLclApplicationId);
+  Ancestors: array[0..5] of string = ('TTyForm', 'TForm', 'TFrame',
+    'TDataModule', 'TForm1', 'TForm');
+var
+  Catalog: TTyTemplateCatalog;
+  Error, FormText, UnitText: string;
+  Flow: TTyCreationFlow;
+  Host: TTyDesignerHarness;
+  Index, Place: Integer;
+  Names: TTyBuiltinNames;
+  Plan: TTyGenerationPlan;
+begin
+  ForceDirectories(TargetDir);
+  WriteTestFile(IncludeTrailingPathDelimiter(TargetDir) + 'unit1.lfm',
+    'object Form1: TForm1'#10'  Width = 300'#10'end'#10);
+  WriteTestFile(IncludeTrailingPathDelimiter(TargetDir) + 'unit1.pas',
+    'unit unit1;'#10'interface'#10'uses Forms;'#10'type'#10 +
+    '  TForm1 = class(TForm)'#10'  end;'#10'implementation'#10'end.'#10);
+  Names := Default(TTyBuiltinNames);
+  Names.UnitName := 'unit7';
+  Names.FormName := 'View7';
+  Names.FrameName := 'View7';
+  Names.DataModuleName := 'View7';
+  SetLength(Names.Ancestors, 1);
+  Names.Ancestors[0] := 'unit1.TForm1';
+  Host := TTyDesignerHarness.Create;
+  Catalog := NewCatalog;
+  Flow := TTyCreationFlow.Create(Catalog, nil, nil);
+  try
+    SuggestBuiltinNames(Catalog, Names);
+    AssertTrue('the designer host starts', Host.Start);
+    for Index := 0 to High(Ids) do
+    begin
+      AssertTrue(Flow.SelectTemplate(Ids[Index], Error));
+      Plan := Flow.BuildPlan(Error);
+      try
+        for Place := 0 to Plan.FileCount - 1 do
+          if ExtractFileExt(Plan.Files[Place].RelPath) = '.lfm' then
+            FormText := Plan.Files[Place].Content
+          else if ExtractFileExt(Plan.Files[Place].RelPath) = '.pas' then
+            UnitText := Plan.Files[Place].Content;
+      finally
+        Plan.Free;
+      end;
+      AssertTrue(Ids[Index] + ' names its ancestor', Pos('= class(' +
+        Ancestors[Index] + ')', UnitText) > 0);
+      AssertTrue(Ids[Index] + ' opens: ' + Host.Reason, Host.Open(FormText,
+        IncludeTrailingPathDelimiter(TargetDir) + 'unit7.lfm', UnitText,
+        IncludeTrailingPathDelimiter(TargetDir)));
+      AssertTrue(Ids[Index] + ' can be changed: ' + Host.Reason,
+        Host.CreateOn('TTimer', Host.Scene.RootName, 8, 8));
+    end;
+  finally
+    Flow.Free;
+    Catalog.Free;
+    Host.Free;
   end;
 end;
 

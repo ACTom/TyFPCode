@@ -56,6 +56,7 @@ type
     procedure VerbsAreOfferedAndRun;
     procedure ATabOfAPageControlTakesAPress;
     procedure AStaleRequestIsRefused;
+    procedure OpeningAndTheCatalogNeedNoRevision;
     procedure EveryFormOfTyFPCodeOpensAndDraws;
     procedure EveryComponentCanBePlacedShownAndDeleted;
     procedure AChangeAndItsOppositeLeaveTheText;
@@ -793,6 +794,22 @@ begin
   AssertFalse('an unknown component cannot be changed',
     FHost.Change('set', 'NoSuchThing', 'Width', '5'));
   AssertHas('and is named', 'NoSuchThing', FHost.Reason);
+end;
+
+procedure TDesignerWorkerTests.OpeningAndTheCatalogNeedNoRevision;
+var
+  Items: TTyDesignComponents;
+begin
+  OpenSample;
+  FHost.Unaware := True;
+  try
+    AssertTrue('the catalog is asked for before the first answer: ' +
+      FHost.Reason, FHost.Catalog(Items));
+    AssertTrue('and another form while a change is on its way: ' +
+      FHost.Reason, FHost.Open(Sample, FRoot + 'sample.lfm', SampleUnit));
+  finally
+    FHost.Unaware := False;
+  end;
 end;
 
 procedure TDesignerWorkerTests.EveryFormOfTyFPCodeOpensAndDraws;

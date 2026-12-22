@@ -8,12 +8,15 @@ uses
   Classes, SysUtils, Types, fpcunit, testregistry, test_controller,
   test_fakedesigner_support, tyfpcode.core.process,
   tyfpcode.design.protocol, tyfpcode.design.details,
-  tyfpcode.design.layout, tyfpcode.app.designer;
+  tyfpcode.design.layout, tyfpcode.app.designer,
+  tyfpcode.app.projectunits;
 
 type
   TMemoryDesignDocuments = class(TInterfacedObject, ITyDesignerDocuments)
   private
     FDone: TStringList;
+    FFrames: TTyProjectForms;
+    FPackages: TStringList;
     FTexts: TStringList;
     FUndone: TStringList;
     FVersions: TStringList;
@@ -31,8 +34,11 @@ type
     procedure Redo(const APath: string);
     function Folders(const APath: string): TStringArray;
     function LazarusFolder: string;
+    function Frames(const AUnitPath: string): TTyProjectForms;
+    procedure NeedPackage(const AUnitPath, AName, AComponentUnit: string);
     procedure TypeText(const APath, AText: string);
     function TextOf(const APath: string): string;
+    property Packages: TStringList read FPackages;
     property Writes: TStringList read FWrites;
   end;
 
@@ -150,10 +156,12 @@ begin
   FDone := TStringList.Create;
   FUndone := TStringList.Create;
   FWrites := TStringList.Create;
+  FPackages := TStringList.Create;
 end;
 
 destructor TMemoryDesignDocuments.Destroy;
 begin
+  FPackages.Free;
   FWrites.Free;
   FUndone.Free;
   FDone.Free;
@@ -248,6 +256,19 @@ end;
 function TMemoryDesignDocuments.LazarusFolder: string;
 begin
   Result := 'C:\lazarus\';
+end;
+
+function TMemoryDesignDocuments.Frames(
+  const AUnitPath: string): TTyProjectForms;
+begin
+  Result := FFrames;
+end;
+
+procedure TMemoryDesignDocuments.NeedPackage(const AUnitPath, AName,
+  AComponentUnit: string);
+begin
+  FPackages.Add(ExtractFileName(AUnitPath) + ' ' + AName + ' ' +
+    AComponentUnit);
 end;
 
 procedure TDesignerTests.SetUp;
@@ -573,6 +594,7 @@ begin
   SetLength(Catalog.Items, 1);
   Catalog.Items[0].ClassText := 'TCheckBox';
   Catalog.Items[0].UnitText := 'StdCtrls';
+  Catalog.Items[0].PackageText := 'LCLBase';
   FHost.Answer(Request, dvoOk, EncodeDesignComponents(Catalog));
   Settle;
   if FDesigner.State <> tdsReady then
@@ -590,6 +612,8 @@ begin
     Pos('CheckBox1: TCheckBox;', FDocuments.TextOf(UnitPath)) > 0);
   AssertTrue('and the unit is used: ' + FDocuments.TextOf(UnitPath),
     Pos('StdCtrls', FDocuments.TextOf(UnitPath)) > 0);
+  AssertEquals('and the project is told of its package',
+    ExtractFileName(UnitPath) + ' LCLBase StdCtrls', Trim(FDocuments.Packages.Text));
 end;
 
 procedure TDesignerTests.ADeletedComponentLosesItsField;

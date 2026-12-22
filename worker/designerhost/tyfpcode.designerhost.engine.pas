@@ -22,6 +22,7 @@ type
     FDesignRevision: Int64;
     FEnvironment: TTyDesignEnvironment;
     FFrameFiles: TStringList;
+    FIconFile: string;
     FFrameNumber: Int64;
     FForms: TTyDesignForms;
     FHandling: Boolean;
@@ -129,6 +130,8 @@ begin
   for Index := 0 to FFrameFiles.Count - 1 do
     SysUtils.DeleteFile(FFrameFiles[Index]);
   FFrameFiles.Free;
+  if FIconFile <> '' then
+    SysUtils.DeleteFile(FIconFile);
   inherited Destroy;
 end;
 
@@ -598,8 +601,7 @@ begin
   finally
     Icons.Free;
   end;
-  if FFrameFiles.IndexOf(Items.IconFile) < 0 then
-    FFrameFiles.Insert(0, Items.IconFile);
+  FIconFile := Items.IconFile;
   Items.Problems := DesignRegistry.Problems.ToStringArray;
   AResponse.Payload := EncodeDesignComponents(Items);
   AResponse.Outcome := dvoOk;
@@ -725,7 +727,7 @@ function TTyDesignerHostEngine.Handle(
   const ARequest: TTyDesignerRequest): TTyDesignerResponse;
 var
   Index: Integer;
-  KnownVersion: Int64;
+  KnownRevision, KnownVersion: Int64;
   Reason: string;
 begin
   Result := Default(TTyDesignerResponse);
@@ -749,10 +751,14 @@ begin
     Exit;
   end;
   KnownVersion := FLfmVersion;
+  KnownRevision := FDesignRevision;
   if ARequest.Verb in [dsvOpen, dsvCatalog] then
+  begin
     KnownVersion := 0;
+    KnownRevision := 0;
+  end;
   if DesignerRequestIsStale(ARequest, FSessionId, FSessionGeneration,
-    KnownVersion, FDesignRevision, Reason) then
+    KnownVersion, KnownRevision, Reason) then
   begin
     Result.Outcome := dvoStale;
     Result.Reason := Reason;

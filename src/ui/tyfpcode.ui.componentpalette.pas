@@ -23,7 +23,6 @@ type
     FClosedPages: TStringList;
     FDesigner: TTyDesigner;
     FDragging: Boolean;
-    FFrames: TStringArray;
     FIcons: TTyDesignIcons;
     FPressed: string;
     FPressedAt: TPoint;
@@ -61,7 +60,6 @@ type
     function ShownClasses: TStringArray;
     function PlaceOf(const AClassText: string; out AGroup,
       AItem: Integer): Boolean;
-    property Frames: TStringArray read FFrames write FFrames;
     property Recent: TStringList read FRecent;
   end;
 
@@ -69,14 +67,14 @@ resourcestring
   PaletteRecentPage = 'Recent';
   PaletteFramesPage = 'Frames of the project';
   PaletteItemHint = '%s' + LineEnding + 'unit %s, package %s';
-  PaletteFrameHint = '%s' + LineEnding + 'a frame of the project';
+  PaletteFrameHint = '%s' + LineEnding + 'a frame of the project, in %s';
 
 implementation
 
 {$R *.lfm}
 
 uses
-  LCLIntf, tyControls.Icons.Lucide;
+  tyfpcode.app.projectunits, LCLIntf, tyControls.Icons.Lucide;
 
 const
   FirstPages: array[0..8] of string = ('Standard', 'Additional',
@@ -178,12 +176,16 @@ end;
 function TTyComponentPaletteFrame.HintFor(const AClassText: string): string;
 var
   Component: TTyDesignComponent;
+  Frame: TTyProjectForm;
 begin
+  for Frame in FDesigner.Frames do
+    if Frame.ClassText = AClassText then
+      Exit(Format(PaletteFrameHint, [AClassText, Frame.UnitText]));
   for Component in FDesigner.Catalog.Items do
     if Component.ClassText = AClassText then
       Exit(Format(PaletteItemHint, [AClassText, Component.UnitText,
         Component.PackageText]));
-  Result := Format(PaletteFrameHint, [AClassText]);
+  Result := AClassText;
 end;
 
 procedure TTyComponentPaletteFrame.AddPage(const ACaption: string;
@@ -209,7 +211,8 @@ var
   Classes_: TStringArray;
   Component: TTyDesignComponent;
   Found: Boolean;
-  FrameName, Page, Sought: string;
+  Frame: TTyProjectForm;
+  Page, Sought: string;
   Pages: TStringList;
 
   function Fits(const AName: string): Boolean;
@@ -232,9 +235,9 @@ begin
     if Sought <> '' then
       Palette.Groups[0].Visible := False;
     Classes_ := nil;
-    for FrameName in FFrames do
-      if Fits(FrameName) then
-        Classes_ := Concat(Classes_, [FrameName]);
+    for Frame in FDesigner.Frames do
+      if Fits(Frame.ClassText) then
+        Classes_ := Concat(Classes_, [Frame.ClassText]);
     AddPage(PaletteFramesPage, Classes_, (Sought <> '') or
       (FClosedPages.IndexOf(PaletteFramesPage) < 0));
     for Page in FirstPages do

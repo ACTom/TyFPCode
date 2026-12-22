@@ -276,6 +276,7 @@ type
     FStoodRight: TTyCustomToolWindow;
     FStoodRightCollapsed: Boolean;
     FWantedView: Integer;
+    FSeenProjectRevision: Integer;
     FTestView: TTyTestView;
     FDiagView: TTyDiagView;
     FExtView: TTyExtView;
@@ -376,6 +377,11 @@ type
     procedure HandleApiExplorerClick(Sender: TObject);
     procedure OpenApiExplorer;
     procedure HandleNewItemClick(Sender: TObject);
+    procedure HandleNewFormClick(Sender: TObject);
+    procedure HandleNewFrameClick(Sender: TObject);
+    procedure HandleNewDataModuleClick(Sender: TObject);
+    procedure CreateItem(const ATemplateId: string);
+    procedure RefreshCreated;
     procedure HandleExportFlowClick(Sender: TObject);
     procedure OpenNewItem(const ATemplateId: string);
     procedure OpenExportFlow;
@@ -1027,7 +1033,7 @@ uses
   tyfpcode.build.directfpc,
   tyfpcode.core.toolchain,
   tyfpcode.core.version,
-  tyfpcode.create.plan,
+  tyfpcode.create.builtin, tyfpcode.create.plan,
   tyfpcode.run.deploy, tyfpcode.term.task, tyfpcode.term.history,
   tyfpcode.term.variables, tyfpcode.term.links,
   tyfpcode.core.textsurface, tyfpcode.ui.editorview, tyfpcode.core.setaside,
@@ -1123,6 +1129,9 @@ resourcestring
   FileNewItemCaption = 'New Item...';
   FileExportLazarusCaption = 'Export as Lazarus Template...';
   CommandTitleNewItem = 'New Item';
+  CommandTitleNewForm = 'New Form';
+  CommandTitleNewFrame = 'New Frame';
+  CommandTitleNewDataModule = 'New Data Module';
   CommandTitleDeploy = 'Deploy';
   ToastRelaunchTitle = 'TyFPCode was rebuilt';
   ToastRelaunchMessage = 'Click here to relaunch it with the new build.';
@@ -1483,6 +1492,10 @@ begin
   FileTop := TMenuItem.Create(FMainMenu);
   FileTop.Caption := '&File';
   FileTop.Add(NewMenuLeaf(FileNewItemCaption, @HandleNewItemClick));
+  FileTop.Add(NewMenuLeaf(CommandTitleNewForm, @HandleNewFormClick));
+  FileTop.Add(NewMenuLeaf(CommandTitleNewFrame, @HandleNewFrameClick));
+  FileTop.Add(NewMenuLeaf(CommandTitleNewDataModule,
+    @HandleNewDataModuleClick));
   FileTop.Add(NewMenuLeaf('Open', @HandleOpenClick));
   FileTop.Add(NewMenuLeaf('Save', @HandleSaveClick));
   FileTop.Add(NewMenuLeaf(FileExportLazarusCaption,
@@ -2984,6 +2997,12 @@ begin
     CommandTitleNotifications, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.newitem',
     CommandTitleNewItem, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.newform',
+    CommandTitleNewForm, 'File');
+  FCenterRegistry.RegisterCommand('workbench.newframe',
+    CommandTitleNewFrame, 'File');
+  FCenterRegistry.RegisterCommand('workbench.newdatamodule',
+    CommandTitleNewDataModule, 'File');
   FCenterRegistry.RegisterCommand('workbench.deploy',
     CommandTitleDeploy, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.relaunch',
@@ -3110,6 +3129,9 @@ begin
   FCenterRegistry.SetEnabled('workbench.operations', True, '');
   FCenterRegistry.SetEnabled('workbench.notifications', True, '');
   FCenterRegistry.SetEnabled('workbench.newitem', True, '');
+  FCenterRegistry.SetEnabled('workbench.newform', True, '');
+  FCenterRegistry.SetEnabled('workbench.newframe', True, '');
+  FCenterRegistry.SetEnabled('workbench.newdatamodule', True, '');
   FCenterRegistry.SetEnabled('workbench.deploy', True, '');
   SetChangeCommandEnabled('workbench.reloadfromdisk', cbsReload,
     ReloadFromDiskUnavailable);
@@ -4757,6 +4779,12 @@ begin
     ToggleNotifications
   else if AId = 'workbench.newitem' then
     OpenNewItem('')
+  else if AId = 'workbench.newform' then
+    CreateItem(BuiltinVisualFormId)
+  else if AId = 'workbench.newframe' then
+    CreateItem(BuiltinFrameId)
+  else if AId = 'workbench.newdatamodule' then
+    CreateItem(BuiltinDataModuleId)
   else if AId = 'workbench.deploy' then
     OpenDeployFlow
   else if AId = 'workbench.reloadfromdisk' then
@@ -7468,6 +7496,55 @@ end;
 procedure TMainForm.HandleNewItemClick(Sender: TObject);
 begin
   OpenNewItem('');
+end;
+
+procedure TMainForm.HandleNewFormClick(Sender: TObject);
+begin
+  CreateItem(BuiltinVisualFormId);
+end;
+
+procedure TMainForm.HandleNewFrameClick(Sender: TObject);
+begin
+  CreateItem(BuiltinFrameId);
+end;
+
+procedure TMainForm.HandleNewDataModuleClick(Sender: TObject);
+begin
+  CreateItem(BuiltinDataModuleId);
+end;
+
+procedure TMainForm.CreateItem(const ATemplateId: string);
+begin
+  if not Assigned(FController.Project) or
+    (FEditorTabs.IndexOfFlow(NewItemTabId) >= 0) then
+  begin
+    OpenNewItem(ATemplateId);
+    Exit;
+  end;
+  FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
+  FNewItemFrame.Reset(FlowDefaultFolder);
+  if not FNewItemFrame.CreateAtOnce(ATemplateId) then
+    ActivateTab(FEditorTabs.OpenFlow(NewItemTabId, NewItemTabTitle));
+  PollSoon;
+end;
+
+procedure TMainForm.RefreshCreated;
+var
+  Path: string;
+begin
+  Path := FController.TakeCreatedProject;
+  if Path <> '' then
+    OpenDocument(Path);
+  if FController.ProjectRevision <> FSeenProjectRevision then
+  begin
+    FSeenProjectRevision := FController.ProjectRevision;
+    RefreshProjectExplorer;
+  end;
+  Path := FController.TakeCreatedDesign;
+  if Path = '' then
+    Exit;
+  OpenDocument(Path);
+  ShowModuleView(mvDesign);
 end;
 
 procedure TMainForm.HandleExportFlowClick(Sender: TObject);
@@ -12200,6 +12277,7 @@ begin
   RefreshSourceControl;
   RefreshMerge;
   RefreshFlows;
+  RefreshCreated;
   RefreshExplorer;
   NoteRenameAnswer;
   if FCompletionActivated then

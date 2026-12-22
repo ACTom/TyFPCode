@@ -162,7 +162,8 @@ begin
       Continue;
     Resolved := ResolvedAgainst(AProject.Root, Declared);
     AProject.AddUnit(Resolved, ChildValue(UnitElement, 'UnitName'),
-      FileExists(Resolved));
+      FileExists(Resolved), ChildValue(UnitElement, 'ComponentName'),
+      ChildValue(UnitElement, 'ResourceBaseClass'));
   end;
 end;
 

@@ -29,6 +29,7 @@ type
     procedure AFolderIsAddedOnce;
     procedure AProjectWithoutSearchPathsGetsThem;
     procedure TheComponentOfAUnitIsRenamed;
+    procedure FlagsAreReadWithTheirDefaults;
     procedure CommentsAreNoElements;
     procedure NamesAreEscaped;
     procedure WindowsLineEndsStay;
@@ -283,6 +284,18 @@ begin
     'ComponentName Value="MainForm"', []), FLpi.Text);
   AssertFalse('a unit the project does not list',
     FLpi.RenameComponent('nowhere.pas', 'Form9'));
+end;
+
+procedure TLpiTextTests.FlagsAreReadWithTheirDefaults;
+begin
+  Load(Plain);
+  AssertTrue('a project without flags', FLpi.Flag('MainUnitHasUses', True));
+  Load(StringReplace(Plain, '    <Version Value="12"/>'#10,
+    '    <Version Value="12"/>'#10'    <General>'#10'      <Flags>'#10 +
+    '        <MainUnitHasUses Value="False"/>'#10'      </Flags>'#10 +
+    '    </General>'#10, []));
+  AssertFalse('a flag that is off', FLpi.Flag('MainUnitHasUses', True));
+  AssertTrue('and one that is not named', FLpi.Flag('Other', True));
 end;
 
 procedure TLpiTextTests.CommentsAreNoElements;

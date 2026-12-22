@@ -11,6 +11,7 @@ uses
 type
   TTyDesignerHarness = class
   private
+    FUnaware: Boolean;
     FBadLines: TStringList;
     FBuffer: string;
     FChange: TTyDesignChange;
@@ -50,6 +51,7 @@ type
       const AExpanded: string = ''): Boolean;
     function ValueOf(const AComponents, APath: string): string;
     procedure Stop;
+    property Unaware: Boolean read FUnaware write FUnaware;
     function HostProcessId: DWord;
     property BadLines: TStringList read FBadLines;
     property Exited: Boolean read FExited;
@@ -158,7 +160,8 @@ begin
   ARequest.Correlation := FNextCorrelation;
   ARequest.SessionId := FLast.SessionId;
   ARequest.SessionGeneration := FLast.SessionGeneration;
-  ARequest.DesignRevision := FLast.DesignRevision;
+  if not Unaware then
+    ARequest.DesignRevision := FLast.DesignRevision;
   if ARequest.Verb = dsvOpen then
     ARequest.LfmDocumentVersion := FLast.LfmDocumentVersion + 1
   else

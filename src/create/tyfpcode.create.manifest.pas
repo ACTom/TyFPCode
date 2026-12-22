@@ -90,6 +90,7 @@ type
     procedure SetLocalizedDisplayName(const ALocale, AValue: string);
     procedure SetParameterChoices(const AName: string;
       const AChoices: array of string);
+    procedure SetParameterDefault(const AName, AValue: string);
     procedure SetUnavailableReason(const AValue: string);
     property AssetKind: TTyTemplateAssetKind read FAssetKind;
     property Author: string read FAuthor;
@@ -425,6 +426,16 @@ begin
   SetLength(FParameters[Index].Choices, Length(AChoices));
   for Slot := 0 to High(AChoices) do
     FParameters[Index].Choices[Slot] := AChoices[Slot];
+end;
+
+procedure TTyTemplateManifest.SetParameterDefault(const AName,
+  AValue: string);
+var
+  Index: Integer;
+begin
+  Index := IndexOfParameter(AName);
+  if Index >= 0 then
+    FParameters[Index].DefaultValue := AValue;
 end;
 
 procedure TTyTemplateManifest.SetUnavailableReason(const AValue: string);

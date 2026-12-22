@@ -49,6 +49,7 @@ type
     function AddPackage(const AName: string): Boolean;
     function AddUnitFolder(const AFolder: string): Boolean;
     function RenameComponent(const APath, AName: string): Boolean;
+    function Flag(const AName: string; ADefault: Boolean): Boolean;
     property Problem: string read FProblem;
     property Text: string read FText;
   end;
@@ -295,7 +296,11 @@ var
 begin
   AIndex := -1;
   if FElements = nil then
-    Exit(Fail('the project file is not readable.'));
+  begin
+    if FProblem = '' then
+      Fail('the project file is empty.');
+    Exit(False);
+  end;
   FProblem := '';
   Root := Child(-1, RootName);
   if Root >= 0 then
@@ -504,6 +509,24 @@ begin
     Inc(Element);
   end;
   Result := True;
+end;
+
+function TTyLpiText.Flag(const AName: string; ADefault: Boolean): Boolean;
+var
+  Element, Project: Integer;
+  Value: string;
+begin
+  Result := ADefault;
+  if not Options(Project) then
+    Exit;
+  Element := Child(Project, 'General');
+  if Element >= 0 then
+    Element := Child(Element, 'Flags');
+  if Element < 0 then
+    Exit;
+  Value := ValueOf(Element, AName);
+  if Value <> '' then
+    Result := SameText(Value, 'True');
 end;
 
 function TTyLpiText.RenameComponent(const APath, AName: string): Boolean;

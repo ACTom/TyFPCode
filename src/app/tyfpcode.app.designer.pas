@@ -7,7 +7,8 @@ interface
 uses
   Classes, SysUtils, Types, tyfpcode.core.process,
   tyfpcode.design.protocol, tyfpcode.design.client, tyfpcode.design.details,
-  tyfpcode.design.scene, tyfpcode.design.layout;
+  tyfpcode.design.scene, tyfpcode.design.layout,
+  tyfpcode.app.projectunits;
 
 type
   TTyDesignerState = (tdsClosed, tdsLoading, tdsReady, tdsRefused,
@@ -28,6 +29,8 @@ type
     procedure Redo(const APath: string);
     function Folders(const APath: string): TStringArray;
     function LazarusFolder: string;
+    function Frames(const AUnitPath: string): TTyProjectForms;
+    procedure NeedPackage(const AUnitPath, AName, AComponentUnit: string);
   end;
 
   TTyDesignerPartsEvent = procedure(Sender: TObject;
@@ -56,6 +59,7 @@ type
     FDocuments: ITyDesignerDocuments;
     FExpanded: TStringList;
     FFrame: TTyDesignFrame;
+    FFrames: TTyProjectForms;
     FInFlight: Boolean;
     FInFlightSince: QWord;
     FKnownVersion: QWord;
@@ -82,7 +86,8 @@ type
     FUnitPath: string;
     FVerbs: TTyDesignVerbs;
     FVerbsFor: string;
-    function CatalogUnit(const AClassText: string): string;
+    function UnitOfClass(const AClassText: string;
+      out APackage: string): string;
     function GetCanChange: Boolean;
     function GetPrimary: string;
     function GetWaiting: Boolean;
@@ -175,6 +180,7 @@ type
     property Client: TTyDesignerClient read FClient;
     property Expanded: TStringList read FExpanded;
     property Frame: TTyDesignFrame read FFrame;
+    property Frames: TTyProjectForms read FFrames;
     property LfmPath: string read FLfmPath;
     property LfmText: string read FLfmText;
     property Message: string read FMessage;
@@ -319,7 +325,8 @@ begin
   FRows := Default(TTyDesignRows);
   FVerbs := nil;
   FMessage := '';
-  Note([tdpPicture, tdpScene, tdpSelection, tdpRows, tdpVerbs]);
+  FFrames := FDocuments.Frames(AUnitPath);
+  Note([tdpPicture, tdpScene, tdpSelection, tdpRows, tdpVerbs, tdpCatalog]);
   if not FDocuments.Read(ALfmPath, Text) then
   begin
     SetState(tdsRefused, 'The lfm could not be read.');
@@ -542,7 +549,9 @@ begin
   end;
   if ARequest.Verb = dsvCatalog then
   begin
-    if DecodeDesignComponents(AResponse.Payload, FCatalog, Problem) then
+    FCatalogAsked := DecodeDesignComponents(AResponse.Payload, FCatalog,
+      Problem);
+    if FCatalogAsked then
       Note([tdpCatalog]);
     Exit;
   end;
@@ -699,13 +708,21 @@ begin
   FShowAfter := '';
 end;
 
-function TTyDesigner.CatalogUnit(const AClassText: string): string;
+function TTyDesigner.UnitOfClass(const AClassText: string;
+  out APackage: string): string;
 var
   Index: Integer;
 begin
+  APackage := '';
+  for Index := 0 to High(FFrames) do
+    if SameText(FFrames[Index].ClassText, AClassText) then
+      Exit(FFrames[Index].UnitText);
   for Index := 0 to High(FCatalog.Items) do
     if SameText(FCatalog.Items[Index].ClassText, AClassText) then
+    begin
+      APackage := FCatalog.Items[Index].PackageText;
       Exit(FCatalog.Items[Index].UnitText);
+    end;
   Result := '';
 end;
 
@@ -786,7 +803,7 @@ procedure TTyDesigner.FollowInUnit(const ABefore, AAfter: string;
   const AChange: TTyDesignChange; const ARequest: TTyDesignerRequest);
 var
   AfterFields, BeforeFields: TTyLfmFields;
-  FormClass, OldName, RootName, UnitName_, UnitText: string;
+  FormClass, OldName, Package, RootName, UnitName_, UnitText: string;
   FormUnit: TTyFormUnit;
   Handler: string;
   Index: Integer;
@@ -842,9 +859,11 @@ begin
       begin
         FormUnit.AddField(FormClass, AfterFields[Index].Name,
           AfterFields[Index].ClassText);
-        UnitName_ := CatalogUnit(AfterFields[Index].ClassText);
+        UnitName_ := UnitOfClass(AfterFields[Index].ClassText, Package);
         if UnitName_ <> '' then
           FormUnit.AddUnit(UnitName_);
+        if Package <> '' then
+          FDocuments.NeedPackage(FUnitPath, Package, UnitName_);
       end;
     for Index := 0 to High(AChange.Methods) do
     begin
