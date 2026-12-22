@@ -35,6 +35,7 @@ type
 
   TTyDesignForms = class
   private
+    FResolving: Boolean;
     FAdded: TFPList;
     FMethods: TTyDesignMethods;
     FOnStage: TTyStageEvent;
@@ -50,6 +51,7 @@ type
       AInline, AStaged: Boolean): TComponent;
     function ClassOf(ASource: TTyFormSource): TComponentClass;
     function FindGlobal(const AName: string): TComponent;
+    procedure ResolveReferences(ARoot: TComponent);
     function FindSource(const AClassName: string): TTyFormSource;
     function LocateClass(const AClassName: string;
       AFrom: TTyFormSource): TTyFormSource;
@@ -592,7 +594,7 @@ begin
   try
     ASource.Building := True;
     try
-      if AStaged and Assigned(FOnStage) then
+      if (AStaged or (Result is TCustomForm)) and Assigned(FOnStage) then
         FOnStage(Result);
       if not AInline then
       begin
@@ -622,6 +624,33 @@ begin
   Result := ASource.Sample;
 end;
 
+procedure TTyDesignForms.ResolveReferences(ARoot: TComponent);
+var
+  Name: string;
+  Names: TStringList;
+  Source: TTyFormSource;
+begin
+  Names := TStringList.Create;
+  try
+    GetFixupReferenceNames(ARoot, Names);
+    for Name in Names do
+      if (Name <> '') and not SameText(Name, FRootSource.RootName) then
+      begin
+        Source := LocateRoot(Name, FRootSource);
+        if Assigned(Source) then
+          SampleOf(Source);
+      end;
+  finally
+    Names.Free;
+  end;
+  FResolving := True;
+  try
+    GlobalFixupReferences;
+  finally
+    FResolving := False;
+  end;
+end;
+
 function TTyDesignForms.FindGlobal(const AName: string): TComponent;
 var
   Source: TTyFormSource;
@@ -630,7 +659,11 @@ begin
   if not Assigned(FRootSource) or SameText(AName, FRootSource.RootName) then
     Exit;
   Source := LocateRoot(AName, FRootSource);
-  if Assigned(Source) then
+  if not Assigned(Source) then
+    Exit;
+  if FResolving or Assigned(FReadingFrom) then
+    Result := Source.Sample
+  else
     Result := SampleOf(Source);
 end;
 
@@ -690,7 +723,7 @@ begin
   try
     try
       Result := Build(Source, nil, False, True);
-      GlobalFixupReferences;
+      ResolveReferences(Result);
       GetFixupInstanceNames(Result, '', FUnresolved);
       for Index := FUnresolved.Count - 1 downto 0 do
         if FUnresolved[Index] = '' then
@@ -895,7 +928,7 @@ begin
         Binary.Free;
       end;
     end;
-    GlobalFixupReferences;
+    ResolveReferences(ARoot);
     RemoveFixupReferences(ARoot, '');
     for Index := 0 to AFound.Count - 1 do
       if (TComponent(AFound[Index]) is TControl) and

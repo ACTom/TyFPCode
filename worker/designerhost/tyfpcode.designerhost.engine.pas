@@ -162,6 +162,8 @@ begin
       GWL_EXSTYLE) or WS_EX_NOACTIVATE or WS_EX_TOOLWINDOW);
     FStage.Visible := True;
   end;
+  if ARoot is TCustomForm then
+    TCustomForm(ARoot).Designer := FEnvironment.Designer;
   TControl(ARoot).Parent := FStage;
 end;
 

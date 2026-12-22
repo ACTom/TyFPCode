@@ -48,6 +48,7 @@ implementation
 
 uses
   TypInfo, Forms, ActnList, ProjectIntf, NewItemIntf, IDEWindowIntf,
+  IDEOptEditorIntf,
   Controls, Process, DB, BufDataset, CSVDataset, FPJSONDataset, SimpleIPC, XMLConf,
   EventLog, ServiceManager, ComponentEditors,
   FormEditingIntf, LazIDEIntf, SrcEditorIntf, MacroIntf, RegisterLCL, FCLLaz, IDEIntf, LazControls,
@@ -622,6 +623,7 @@ begin
   FormEditingHook.RegisterDesignerBaseClass(TForm);
   FormEditingHook.RegisterDesignerBaseClass(TFrame);
   FormEditingHook.RegisterDesignerBaseClass(TDataModule);
+  FormEditingHook.RegisterDesignerBaseClass(TAbstractIDEOptionsEditor);
   RunPackages;
   FPackage := 'FCL';
   CollectFreePascalComponents;

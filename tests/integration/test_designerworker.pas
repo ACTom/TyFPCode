@@ -34,6 +34,8 @@ type
     procedure AFrameOfTheProjectStandsInAForm;
     procedure AnAncestorNobodyHasIsNamed;
     procedure FramesThatHoldEachOtherAreRefused;
+    procedure AFormThatNamesItsActiveControlOpens;
+    procedure FormsThatReferToEachOtherOpen;
     procedure AMissingClassIsNamed;
     procedure TextThatIsNoFormIsRefusedWithItsLine;
     procedure TheFrameIsRealPixels;
@@ -388,6 +390,48 @@ begin
   AssertTrue('and the designer goes on: ' + FHost.Reason, FHost.Open(
     ReadTestFile(FRoot + 'one.lfm'), FRoot + 'one.lfm',
     ReadTestFile(FRoot + 'one.pas'), FRoot));
+end;
+
+procedure TDesignerWorkerTests.AFormThatNamesItsActiveControlOpens;
+var
+  Text: string;
+begin
+  Text := StringReplace(Sample, '  object Panel1',
+    '  ActiveControl = Button1'#10'  object Panel1', []);
+  AssertTrue('the form opens: ' + FHost.Reason, FHost.Open(Text,
+    FRoot + 'sample.lfm', SampleUnit));
+  AssertTrue('and keeps it through a change: ' + FHost.Reason,
+    FHost.Change('set', 'Form1', 'Tag', '1'));
+  AssertHas('as it was', '  ActiveControl = Button1'#10, FHost.Lfm);
+  AssertTrue('another control can take its place: ' + FHost.Reason,
+    FHost.Change('set', 'Form1', 'ActiveControl', 'Edit1'));
+  AssertHas('as in Lazarus', '  ActiveControl = Edit1'#10, FHost.Lfm);
+end;
+
+procedure TDesignerWorkerTests.FormsThatReferToEachOtherOpen;
+
+  procedure PutModule(const AUnit, AName, AOther: string);
+  begin
+    WriteTestFile(FRoot + AUnit + '.pas', 'unit ' + AUnit + ';'#10 +
+      'interface'#10'uses Classes, one, two;'#10'type'#10'  T' + AName +
+      ' = class(TDataModule)'#10'  end;'#10'implementation'#10'end.'#10);
+    WriteTestFile(FRoot + AUnit + '.lfm', 'object ' + AName + ': T' + AName +
+      #10'  Height = 60'#10'  Width = 120'#10'  object Items' + AName +
+      ': TImageList'#10'    Left = 8'#10'    Top = 8'#10'  end'#10 +
+      '  object Actions' + AName + ': TActionList'#10'    Images = ' +
+      AOther + '.Items' + AOther + #10'    Left = 40'#10'    Top = 8'#10 +
+      '  end'#10'end'#10);
+  end;
+
+begin
+  PutModule('one', 'One', 'Two');
+  PutModule('two', 'Two', 'One');
+  AssertTrue('a module opens: ' + FHost.Reason, FHost.Open(
+    ReadTestFile(FRoot + 'one.lfm'), FRoot + 'one.lfm',
+    ReadTestFile(FRoot + 'one.pas'), FRoot));
+  AssertEquals('and every reference is found', '', FHost.Reason);
+  AssertTrue(FHost.Change('set', 'One', 'Tag', '1'));
+  AssertHas('and kept', '    Images = Two.ItemsTwo'#10, FHost.Lfm);
 end;
 
 procedure TDesignerWorkerTests.AMissingClassIsNamed;
