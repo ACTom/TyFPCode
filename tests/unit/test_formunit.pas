@@ -49,6 +49,12 @@ type
     procedure AUnitMovesUpFromTheImplementation;
     procedure AUsedUnitIsNotAddedAgain;
     procedure ALongUsesClauseWraps;
+    procedure ALineCommentAfterTheLastUnitStays;
+    procedure AUnitJoinsAProgram;
+    procedure AProgramWithoutUsesGetsThem;
+    procedure AFormIsCreatedByTheProgram;
+    procedure TheFirstFormIsCreatedBeforeTheApplicationRuns;
+    procedure ACreatedFormIsRenamed;
     procedure RenamingTheFormRenamesItsClassAndVariable;
     procedure UnixLineEndsAreKept;
     procedure AMissingClassSaysSo;
@@ -461,6 +467,89 @@ begin
   AssertLines('on a new line past 80 columns', ['unit a;', 'interface', 'uses',
     '  Classes, SysUtils, Forms, Controls, Graphics, Dialogs, StdCtrls, ExtCtrls,',
     '  ComCtrls;', 'implementation', 'end.']);
+end;
+
+procedure TFormUnitTests.ALineCommentAfterTheLastUnitStays;
+begin
+  Use(['unit a;', 'interface', 'uses', '  Classes, // lists',
+    '  SysUtils // text', '  ;', 'implementation', 'end.']);
+  AssertTrue(FUnit.AddUnit('Forms'));
+  AssertLines('the unit is no part of the comment', ['unit a;', 'interface',
+    'uses', '  Classes, // lists', '  SysUtils, Forms // text', '  ;',
+    'implementation', 'end.']);
+end;
+
+procedure TFormUnitTests.AUnitJoinsAProgram;
+begin
+  Use(['program demo;', '', '{$mode objfpc}{$H+}', '', 'uses',
+    '  {$IFDEF UNIX}', '  cthreads,', '  {$ENDIF}',
+    '  Interfaces, // this includes the LCL widgetset', '  Forms, Unit1',
+    '  { you can add units after this };', '', 'begin', 'end.']);
+  AssertTrue(FUnit.AddProgramUnit('Unit2'));
+  AssertTrue('once', FUnit.AddProgramUnit('unit2'));
+  AssertLines('where Lazarus puts it', ['program demo;', '',
+    '{$mode objfpc}{$H+}', '', 'uses', '  {$IFDEF UNIX}', '  cthreads,',
+    '  {$ENDIF}', '  Interfaces, // this includes the LCL widgetset',
+    '  Forms, Unit1, Unit2', '  { you can add units after this };', '',
+    'begin', 'end.']);
+  Use(['program demo;', 'uses', '  Forms{$IFDEF X}, Extra{$ENDIF};', 'begin',
+    'end.']);
+  AssertTrue(FUnit.AddProgramUnit('Unit2'));
+  AssertLines('outside what is compiled on a condition', ['program demo;',
+    'uses', '  Forms{$IFDEF X}, Extra{$ENDIF}, Unit2;', 'begin', 'end.']);
+  Use(['unit a;', 'interface', 'implementation', 'end.']);
+  AssertFalse('a unit is no program', FUnit.AddProgramUnit('Unit2'));
+end;
+
+procedure TFormUnitTests.AProgramWithoutUsesGetsThem;
+begin
+  Use(['program demo;', 'begin', 'end.']);
+  AssertTrue(FUnit.AddProgramUnit('Unit2'));
+  AssertLines('under its heading', ['program demo;', '', 'uses', '  Unit2;',
+    'begin', 'end.']);
+end;
+
+procedure TFormUnitTests.AFormIsCreatedByTheProgram;
+begin
+  Use(['program demo;', 'uses Forms, Unit1;', 'begin',
+    '  Application.Initialize;',
+    '  Application.CreateForm(TForm1, Form1);', '  Application.Run;',
+    'end.']);
+  AssertTrue(FUnit.AddCreateForm('TForm2', 'Form2'));
+  AssertTrue('once', FUnit.AddCreateForm('TForm2', 'Form2'));
+  AssertLines('after the others', ['program demo;', 'uses Forms, Unit1;',
+    'begin', '  Application.Initialize;',
+    '  Application.CreateForm(TForm1, Form1);',
+    '  Application.CreateForm(TForm2, Form2);', '  Application.Run;',
+    'end.']);
+end;
+
+procedure TFormUnitTests.TheFirstFormIsCreatedBeforeTheApplicationRuns;
+begin
+  Use(['program demo;', 'uses Forms;', 'begin', '  Application.Initialize;',
+    '  Application.Run;', 'end.']);
+  AssertTrue(FUnit.AddCreateForm('TForm1', 'Form1'));
+  AssertLines('there', ['program demo;', 'uses Forms;', 'begin',
+    '  Application.Initialize;', '  Application.CreateForm(TForm1, Form1);',
+    '  Application.Run;', 'end.']);
+  Use(['program demo;', 'begin', 'end.']);
+  AssertFalse('a program without an application',
+    FUnit.AddCreateForm('TForm1', 'Form1'));
+  AssertEquals('the program does not run the application, so Form1 is not ' +
+    'created at its start.', FUnit.Problem);
+end;
+
+procedure TFormUnitTests.ACreatedFormIsRenamed;
+begin
+  Use(['program demo;', 'uses Forms, Form1;', 'begin',
+    '  Application.CreateForm(Form1.TForm1, Form1.Form1);',
+    '  Application.Run;', 'end.']);
+  AssertTrue(FUnit.RenameCreatedForm('Form1', 'MainForm'));
+  AssertLines('and its unit keeps its name', ['program demo;',
+    'uses Forms, Form1;', 'begin',
+    '  Application.CreateForm(Form1.TMainForm, Form1.MainForm);',
+    '  Application.Run;', 'end.']);
+  AssertFalse('nothing of that name', FUnit.RenameCreatedForm('Form1', 'A'));
 end;
 
 procedure TFormUnitTests.RenamingTheFormRenamesItsClassAndVariable;

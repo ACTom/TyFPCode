@@ -90,6 +90,10 @@ type
       out ABody: TTyBodyPlace): Boolean;
     function SectionIndex(const AWord: string): Integer;
     function UsesAfter(ASection: Integer): Integer;
+    function UsesUnit(AUses: Integer; const AUnit: string): Boolean;
+    procedure AppendUsedUnit(AUses: Integer; const AUnit: string);
+    function CreatedForm(AIndex: Integer; out AClass,
+      AName: Integer): Boolean;
     function UnitNameAt(var AIndex: Integer): string;
     function RemoveUsedUnit(AUses: Integer; const AUnit: string): Boolean;
     procedure InsertMember(const AClass: TTyClassPlace; AAfter: Integer;
@@ -114,6 +118,9 @@ type
     function RemoveEmptyMethod(const AClass, AName: string): Boolean;
     function RenameMethod(const AClass, AOld, ANew: string): Boolean;
     function AddUnit(const AUnit: string): Boolean;
+    function AddProgramUnit(const AUnit: string): Boolean;
+    function AddCreateForm(const AClass, AName: string): Boolean;
+    function RenameCreatedForm(const AOld, ANew: string): Boolean;
     function RenameForm(const AOld, ANew: string): Boolean;
     property Problem: string read FProblem;
     property Text: UnicodeString read FText;
@@ -1290,26 +1297,14 @@ end;
 function TTyFormUnit.AddUnit(const AUnit: string): Boolean;
 var
   Clause, Index, Section, Stop: Integer;
-  Separator: UnicodeString;
 begin
   FProblem := '';
   Section := SectionIndex('interface');
   if Section < 0 then
     Exit(Fail('the unit has no interface to name ' + AUnit + ' in.'));
   Clause := UsesAfter(Section);
-  if Clause >= 0 then
-  begin
-    Index := Clause + 1;
-    while (Index <= High(FTokens)) and not Is_(Index, ';') do
-    begin
-      if SameText(UnitNameAt(Index), AUnit) then
-        Exit(True);
-      while (Index <= High(FTokens)) and not OneOf(Index, [',', ';']) do
-        Inc(Index);
-      if Is_(Index, ',') then
-        Inc(Index);
-    end;
-  end;
+  if UsesUnit(Clause, AUnit) then
+    Exit(True);
   RemoveUsedUnit(UsesAfter(SectionIndex('implementation')), AUnit);
   Section := SectionIndex('interface');
   Clause := UsesAfter(Section);
@@ -1324,12 +1319,139 @@ begin
       Replace(Stop, NextLine(Stop) - Stop, '');
     Exit(True);
   end;
-  Stop := FTokens[SkipTo(Clause, ';')].Start;
+  AppendUsedUnit(Clause, AUnit);
+  Result := True;
+end;
+
+function TTyFormUnit.UsesUnit(AUses: Integer; const AUnit: string): Boolean;
+var
+  Index: Integer;
+begin
+  Result := False;
+  if AUses < 0 then
+    Exit;
+  Index := AUses + 1;
+  while (Index <= High(FTokens)) and not Is_(Index, ';') do
+  begin
+    if SameText(UnitNameAt(Index), AUnit) then
+      Exit(True);
+    while (Index <= High(FTokens)) and not OneOf(Index, [',', ';']) do
+      Inc(Index);
+    if Is_(Index, ',') then
+      Inc(Index);
+  end;
+end;
+
+procedure TTyFormUnit.AppendUsedUnit(AUses: Integer; const AUnit: string);
+var
+  Last, Stop: Integer;
+  Separator: UnicodeString;
+begin
+  Stop := SkipTo(AUses, ';');
+  Last := TokenEnd(Stop - 1);
+  Stop := FTokens[Stop].Start;
+  if Pos('{$', Copy(FText, Last, Stop - Last)) = 0 then
+    Stop := Last;
   Separator := ', ';
   if Stop - LineStart(Stop) + Length(AUnit) + 3 > UsesColumns then
     Separator := ',' + FLineEnd + '  ';
   Replace(Stop, 0, Separator + UnicodeString(AUnit));
+end;
+
+function TTyFormUnit.AddProgramUnit(const AUnit: string): Boolean;
+var
+  Clause, Stop: Integer;
+begin
+  FProblem := '';
+  if not OneOf(0, ['program', 'library']) then
+    Exit(Fail('the project file is no program to name ' + AUnit + ' in.'));
+  Stop := SkipTo(0, ';');
+  if Stop > High(FTokens) then
+    Exit(Fail('the program has no heading to name ' + AUnit + ' under.'));
+  Clause := UsesAfter(Stop);
+  if UsesUnit(Clause, AUnit) then
+    Exit(True);
+  if Clause >= 0 then
+    AppendUsedUnit(Clause, AUnit)
+  else
+    Replace(LineStop(TokenEnd(Stop)), 0, FLineEnd + FLineEnd + 'uses' +
+      FLineEnd + '  ' + UnicodeString(AUnit) + ';');
   Result := True;
+end;
+
+function TTyFormUnit.CreatedForm(AIndex: Integer; out AClass,
+  AName: Integer): Boolean;
+begin
+  AClass := AIndex + 2;
+  AName := AIndex + 2;
+  Result := Is_(AIndex, 'createform') and Is_(AIndex + 1, '(');
+  if not Result then
+    Exit;
+  while Is_(AClass + 1, '.') do
+    Inc(AClass, 2);
+  Result := Is_(AClass + 1, ',');
+  AName := AClass + 2;
+  while Is_(AName + 1, '.') do
+    Inc(AName, 2);
+  Result := Result and Is_(AName + 1, ')');
+end;
+
+function TTyFormUnit.AddCreateForm(const AClass, AName: string): Boolean;
+var
+  ClassIndex, Index, Last, NameIndex, Run: Integer;
+  Line: UnicodeString;
+begin
+  FProblem := '';
+  Last := -1;
+  Run := -1;
+  for Index := 0 to High(FTokens) do
+    if CreatedForm(Index, ClassIndex, NameIndex) then
+    begin
+      if Is_(NameIndex, AName) then
+        Exit(True);
+      Last := Index;
+    end
+    else if Is_(Index, 'run') and Is_(Index - 1, '.') and
+      Is_(Index - 2, 'application') and (Run < 0) then
+      Run := Index - 2;
+  Line := UnicodeString('Application.CreateForm(' + AClass + ', ' + AName +
+    ');');
+  if Last >= 0 then
+  begin
+    Index := SkipTo(Last, ';');
+    if Index > High(FTokens) then
+      Index := High(FTokens);
+    Run := FTokens[Last].Start;
+    Replace(LineStop(TokenEnd(Index)), 0, FLineEnd + IndentOf(Run) + Line);
+    Exit(True);
+  end;
+  if Run < 0 then
+    Exit(Fail('the program does not run the application, so ' + AName +
+      ' is not created at its start.'));
+  Run := FTokens[Run].Start;
+  Replace(LineStart(Run), 0, IndentOf(Run) + Line + FLineEnd);
+  Result := True;
+end;
+
+function TTyFormUnit.RenameCreatedForm(const AOld, ANew: string): Boolean;
+var
+  ClassIndex, Index, NameIndex: Integer;
+begin
+  FProblem := '';
+  Result := False;
+  for Index := High(FTokens) downto 0 do
+    if CreatedForm(Index, ClassIndex, NameIndex) and
+      Is_(NameIndex, AOld) then
+    begin
+      Replace(FTokens[NameIndex].Start, FTokens[NameIndex].Length,
+        UnicodeString(ANew));
+      if Is_(ClassIndex, 'T' + AOld) then
+        Replace(FTokens[ClassIndex].Start, FTokens[ClassIndex].Length,
+          UnicodeString('T' + ANew));
+      Result := True;
+    end;
+  if not Result then
+    Fail('the program does not create ' + AOld + '.');
 end;
 
 function TTyFormUnit.RenameForm(const AOld, ANew: string): Boolean;
