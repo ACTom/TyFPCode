@@ -7,6 +7,7 @@ interface
 uses
   Classes, SysUtils, Controls, Types, BGRABitmap, BGRABitmapTypes,
   tyControls.Alert, tyControls.ScrollBox, tyControls.PaintPanel,
+  tyControls.TyLabel, tyControls.GearActivityIndicator,
   tyControls.Painter, tyControls.Frame, tyfpcode.design.scene;
 
 type
@@ -17,6 +18,8 @@ type
     StateAlert: TTyAlert;
     CanvasScroll: TTyScrollBox;
     CanvasSurface: TTyPaintPanel;
+    PreparingGear: TTyGearActivityIndicator;
+    PreparingLabel: TTyLabel;
   private
     FContentOrigin: TPoint;
     FOnSelect: TTyDesignSelectEvent;
@@ -28,6 +31,7 @@ type
       const AContent: TRect);
     procedure HandleSurfaceMouseDown(Sender: TObject; Button: TMouseButton;
       Shift: TShiftState; X, Y: Integer);
+    procedure HidePreparing;
     procedure PaintSelection(APainter: TTyPainter);
   public
     constructor Create(AOwner: TComponent); override;
@@ -36,6 +40,7 @@ type
       out AReason: string): Boolean;
     procedure ShowScene(const AScene: TTyDesignScene);
     procedure ShowState(const AText: string; AType: TTyAlertType);
+    procedure ShowPreparing(const AText: string);
     procedure HideState;
     procedure MarkStale;
     procedure Clear;
@@ -124,6 +129,7 @@ begin
   FPicture.Free;
   FPicture := Picture;
   FStale := False;
+  HidePreparing;
   CanvasSurface.SetBounds(0, 0, AFrame.Width + 2 * DesignCanvasMargin,
     AFrame.Height + 2 * DesignCanvasMargin);
   if StateAlert.Visible and (StateAlert.Message = DesignCanvasStaleText) then
@@ -142,9 +148,31 @@ begin
   CanvasSurface.Invalidate;
 end;
 
+procedure TTyDesignCanvasFrame.ShowPreparing(const AText: string);
+begin
+  if PreparingLabel.Visible and (PreparingLabel.Caption = AText) then
+    Exit;
+  HideState;
+  PreparingLabel.Caption := AText;
+  CanvasSurface.SetBounds(0, 0,
+    PreparingLabel.Left + PreparingLabel.Width + PreparingGear.Left,
+    2 * PreparingGear.Top + PreparingGear.Height);
+  PreparingGear.Active := True;
+  PreparingGear.Visible := True;
+  PreparingLabel.Visible := True;
+end;
+
+procedure TTyDesignCanvasFrame.HidePreparing;
+begin
+  PreparingGear.Active := False;
+  PreparingGear.Visible := False;
+  PreparingLabel.Visible := False;
+end;
+
 procedure TTyDesignCanvasFrame.ShowState(const AText: string;
   AType: TTyAlertType);
 begin
+  HidePreparing;
   StateAlert.AlertType := AType;
   StateAlert.Message := AText;
   StateAlert.Visible := True;
@@ -166,6 +194,7 @@ end;
 procedure TTyDesignCanvasFrame.Clear;
 begin
   FreeAndNil(FPicture);
+  HidePreparing;
   FScene := Default(TTyDesignScene);
   FSelected := '';
   FStale := False;
