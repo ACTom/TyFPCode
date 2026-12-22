@@ -61,7 +61,7 @@ shell 是 Windows PowerShell 5.1；没有安装 `pwsh`，也不能让它成为�
 ide/          GUI 程序和 TMainForm
 src/core      文档、会话、日志（journal）、工作区、工具链、进程接缝、设置、版本
 src/build     诊断解析器、构建规划器、输出模型
-src/lazarus   .lpi/.lpk/.lpg 提供者（原始字节加 DOM，从不写回）
+src/lazarus   .lpi/.lpk/.lpg 提供者（原始字节加 DOM，从不写回）；lpitext 按行改 .lpi 文本，只动需要的行
 src/lang      语言协议与客户端
 src/app       TAppController 和各模型：全部策略，无 LCL，不属于 GUI 程序
 src/ui        LCL 视图和设计器 frame

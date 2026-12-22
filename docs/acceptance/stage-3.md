@@ -42,3 +42,91 @@ Tests: 27 new, three switcher tests rewritten for `Code | Design | LFM`; 3589 in
    the right lists its real properties (Width, Height, Caption...).
 4. Open `src/ui/tyfpcode.ui.problemsframe.pas` and choose Design: the Problems frame is drawn, filter box,
    check boxes and all.
+
+## Phase 2 — editing in the designer
+
+Branch `feature/0.9-designer-editing`, 0.9.416.0, stacked on `feature/0.9-tycontrols-4-alpha`. Design:
+[`2026-12-23-tyfpcode-designer-editing-design.md`](../specs/2026-12-23-tyfpcode-designer-editing-design.md);
+plan: [`2026-12-23-tyfpcode-stage-3-designer-editing.md`](../plans/2026-12-23-tyfpcode-stage-3-designer-editing.md).
+The customer asked on 2026-12-22 for a designer as usable as Lazarus's and Delphi's, and left design,
+implementation and tests to the implementer until it is.
+
+What there was: a read-only inspector of ten property names, no palette in the window, and change requests
+no window path reached. What there is:
+
+| In the window | Is |
+| --- | --- |
+| Components, right | every component the packages register, by page with its icon, a search box, the last used and the project's frames; placed by a click, by drawing, by double click |
+| Object Inspector, left | the component tree; Properties and Events with Lazarus's own property editors behind them, for one component or several; a filter; the handlers that fit an event |
+| Canvas | selection, band, eight handles, grid and guidelines with a size hint, keys, cut, copy, paste, delete, tab order, align, size, order, parent, the component's own actions, page tabs, the form's size |
+| Menu editor | under the canvas when a menu is selected, and the menu bar drawn on the form |
+| Unit | fields, `uses`, handlers and renames follow the form; the lfm changes only where the design did |
+| File menu | New Form, New Frame, New Data Module; New Item adds LCL Form, Inherited Form and LCL Application. A new form joins the `.lpi` and the `.lpr` and opens in Design |
+| Designer Packages | the component packages installed in Lazarus, or any `.lpk`, built into a designer of the user's own in the background |
+
+### The ten points
+
+| # | Point | Evidence |
+| --- | --- | --- |
+| 1 | Every component of a fresh Lazarus and of TyControls can be found and placed | 457 components on the palette's pages and 184 more that come with them, of 14 packages; `EveryPackageRegisters`, and `EveryComponentCanBePlacedShownAndDeleted` places, draws and deletes each one and finds the text as before. One package is left out of the delivered host for its licence (ruling in `current.md`) and can be added |
+| 2 | The inspector shows the rows Lazarus's would | the rows come from IDEIntf's `GetPersistentProperties` and the registered editors; `TheInspectorReadsTheRealProperties`, `SeveralComponentsShowWhatTheyShare`, `ASubPropertyIsSet`, `ResettingRemovesTheLine`. A script ran every verb and every dialog property of every component: the editors open, answer and close |
+| 3 | Events with fitting handlers; double click makes one | the event tests of `TMainFormDesignEditingTests`; `AnEventIsAssignedCreatedAndCleared` |
+| 4 | Components appear in, change in and leave the unit | `TFormUnitTests`, `TDesignerTests`, `ARenamedFormIsFollowedWhenItIsSaved` |
+| 5 | The unit compiles | `ManyComponentsWithEveryKindOfEventCompile`: 40 components of 8 packages with a handler for every kind of event, built by lazbuild from the window; `ANewApplicationIsDesignedAndBuilt` |
+| 6 | Undo, redo, save, discard | the changes are Document edits; the undo tests of both suites, `NothingIsLoadedWhileDesignIsHidden` |
+| 7 | A form read and written keeps its text | 653 forms of Lazarus's examples and packages and of TyControls' examples were opened and one property set: 641 changed in that one line, the other 12 as Lazarus itself would write them (older SynEdit gutters, a badge that moves to its target's parent, one file holding the same form four times). `EveryFormOfTyFPCodeOpensAndDraws`, `AChangeAndItsOppositeLeaveTheText` |
+| 8 | Frames, inherited forms, data modules | `AFormInheritsFromOneOfTheProject`, `ANewFrameIsPlacedFromThePalette`, `ANewDataModuleTakesComponentsThatAreNotSeen`, `AFormInheritsFromAnotherForm`, `FormsThatReferToEachOtherOpen`, `FramesThatHoldEachOtherAreRefused` |
+| 9 | A crash, a missing class or invalid text costs no work | `AKilledHostComesBackWithTheWork`, `AHostThatDiesAgainIsLeftAlone` (F161), `TheDesignerIsRestartedByACommand`, `AMissingClassSaysSoAndOffersTheText`, `TextThatIsNoFormIsRefusedWithItsLine` |
+| 10 | Quick | see below |
+
+Timings, Debug builds, on the development machine with the designer already running: from the request to the
+new picture and rows on screen, best of eight; a drag step is the mean of eighty.
+
+| Operation | Main form | `richedit` example, 446 components | `admin` example, 217 components, 1500 px wide |
+| --- | --- | --- | --- |
+| Switch from Code to Design, window blocked | 94 ms | 94 ms | 94 ms |
+| Form loaded, after the switch | 344 ms | 594 ms | 1187 ms |
+| Form drawn, after the switch | 344 ms | 844 ms | 1578 ms |
+| Select a component | 31 ms | 47 ms | 31 ms |
+| Set a property | 94 ms | 218 ms | 297 ms |
+| Create, delete | 109, 125 ms | 234, 234 ms | 312, 296 ms |
+| Undo | 157 ms | 438 ms | 906 ms |
+| One step of a drag | 16 ms | 14 ms | 18 ms |
+
+The 200 ms of the design hold for the main form and not for the two largest forms of TyControls' examples.
+
+### Third-party components
+
+With the pinned configuration, `AChosenPackageBringsItsComponents` builds a designer with a package the
+standard one lacks and uses its component on a form. By hand, a designer was built with the 26 component
+packages installed in the customer's own Lazarus (JVCL, Virtual TreeView, BGLControls, LNet, ATSynEdit and
+others): it was built in 220 s, passed its check, and offered 175 more components. All but three were placed,
+inspected and deleted; the three wizard route maps refuse a parent that is not a wizard.
+
+### Found while doing it
+
+F175 to F182 in [`current.md`](../status/current.md), all fixed; the first two were in the product before.
+Requests R43 to R47 went to [`tycontrols-requests.md`](../tycontrols-requests.md). Controls used for the
+first time: `TTyListGroupPanel` as a palette, `TTyTabSet` in the inspector, `TTySearchBox`,
+`TTyTransfer`, `TTyAdvancedComboBox`, `TTyGearActivityIndicator`, `TTyEmpty`, `TTyAlert`'s actions.
+
+### Not in this phase
+
+- Dragging in the component tree, a live preview inside a running property dialog, and several forms side by
+  side.
+- A designer with other packages needs the sources of TyFPCode beside it, as a clone has them. An Artifact
+  does not carry them yet; the page says so.
+
+**Window check for Phase 2**, in TyFPCode built from `feature/0.9-designer-editing`:
+1. File > New Item > TyControls Application, a name and an empty folder: the project opens and its form is
+   in Design, with the component tree and properties on the left and Components on the right.
+2. Place a few components: click one in the list and then the form; draw a rectangle for another; double
+   click a third. Move and size them with the mouse and the arrow keys; the guidelines show when edges meet.
+3. Change Caption, Color, Font (the dialog opens over the window), Anchors; select three controls and set
+   one property for all. Ctrl+Z steps back through all of it.
+4. Double click a button: the unit shows its new handler. Back in Design, the Events page lists it.
+5. Place a TMainMenu: the menu editor opens under the form. Add a few items, move them, give one a shortcut.
+6. File > New Form, then Build and Run: the program runs and creates both forms.
+7. The box icon beside the search box opens Designer Packages. Move a package you use to the right and
+   choose Build Designer; go on working. When it is ready its components are in the list.
+8. Open a form of your own with those components and change something; `git diff` shows only that change.

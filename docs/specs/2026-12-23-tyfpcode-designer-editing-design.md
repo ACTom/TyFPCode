@@ -91,6 +91,24 @@ Delete, cut, copy, paste, Undo; double click for the default event or editor; a 
 component's actions, align, order, tab order and the rest; components without a window as icons; drop from
 the palette by click, by drawing a rectangle, and by double click.
 
+**Menus.** The menu bar of a form is drawn above its client area. Selecting a menu or one of its items opens
+the menu editor under the canvas: the items as a tree, with add, submenu, separator, move, indent and delete.
+Its changes are the same `create`, `order`, `parent` and `delete` as on the canvas, so Undo knows them.
+
+**New forms.** New Form, New Frame and New Data Module in the File menu write the unit and its `.lfm`, add
+the unit to the project and open it in Design. `tyfpcode.lazarus.lpitext` edits the `.lpi` as text and
+`formunit` the `.lpr`, each only in the lines the change needs; the providers still only read. The package
+that owns a placed component joins the project's requirements. A form renamed in Design is renamed in the
+`.lpi` and the `.lpr` when it is saved. Without a project the same items open the flow of New Item.
+
+**Designers with other packages.** The delivered host links the packages of a fresh Lazarus and TyControls.
+The Designer Packages page lists the packages installed in the user's Lazarus (`staticpackages.inc`), takes
+any other `.lpk`, and builds a host that requires them with the user's own lazbuild, in the background, into
+`%LOCALAPPDATA%\tyfpcode\designers\<key>`. The key covers the delivered host, the Lazarus folder and the
+`.lpk` files of the chosen packages, so an update of any of them asks for a new build; a package whose units
+changed and whose `.lpk` did not is built again with the page's button. A new host must pass its own check before the designer switches to it; until then, and
+whenever it is missing, the delivered one serves. The page needs the sources of TyFPCode beside the program.
+
 ## Checked against Lazarus
 
 The acceptance record goes through this list on TyFPCode's own forms and on forms of the Lazarus examples.

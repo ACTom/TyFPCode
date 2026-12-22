@@ -3,7 +3,8 @@
 **Goal, architecture, rulings:** [`2026-12-23-tyfpcode-designer-editing-design.md`](../specs/2026-12-23-tyfpcode-designer-editing-design.md).
 It carries out Phases 2 and 3 of [`2026-12-20-tyfpcode-stage-3-designer.md`](2026-12-20-tyfpcode-stage-3-designer.md).
 Branch `feature/0.9-designer-editing`, stacked on `feature/0.9-tycontrols-4-alpha`. Executed inline by the
-implementer; the ledger is the commits and the acceptance record.
+implementer; the ledger is the commits and the acceptance record. All twelve tasks are done; the evidence is
+in "Phase 2" of [`stage-3.md`](../acceptance/stage-3.md). The gate and the customer's window check follow.
 
 ## Tasks
 
