@@ -29,6 +29,7 @@ type
     function CountEditors: Integer;
     function ToolManager: TTyToolWindowManager;
     procedure NoteCoveredPaint(Sender: TObject);
+    function ReadSettingsDocument: RawByteString;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
   protected
@@ -100,6 +101,7 @@ type
     procedure FileLinkCtrlClickOpensTheDocument;
     procedure TogglingTheSideBarLeavesCoveredHostsAlone;
     procedure TheEditorHostsHaveNoFrameToDraw;
+    procedure TheLayoutIsWrittenAfterTheClickNotDuringIt;
     procedure SearchTreeLivesInsideSearchWin;
     procedure SearchSelectionStaysAddressable;
     procedure TheRenameBoxIsAFrameInAPopover;
@@ -573,6 +575,7 @@ begin
   AssertNotNull('the bottom bar keeps an active window',
     BottomBar.ActiveWindow);
   ExpectedActive := BottomBar.ActiveWindow.Name;
+  FreeAndNil(FForm);
   SecondForm := TMainForm.Create(nil);
   try
     Found := SecondForm.FindComponent('ToolMgr');
@@ -2039,6 +2042,13 @@ begin
   end;
 end;
 
+function TMainFormToolWindowTests.ReadSettingsDocument: RawByteString;
+begin
+  Result := '';
+  if FileExists(FSettingsPath) then
+    Result := ReadTestFile(FSettingsPath);
+end;
+
 procedure TMainFormToolWindowTests.NoteCoveredPaint(Sender: TObject);
 begin
   Inc(FCoveredPaints);
@@ -2079,6 +2089,19 @@ procedure TMainFormToolWindowTests.TheEditorHostsHaveNoFrameToDraw;
 begin
   Check('EditorHost');
   Check('CodeHost');
+end;
+
+procedure TMainFormToolWindowTests.TheLayoutIsWrittenAfterTheClickNotDuringIt;
+var
+  Before: RawByteString;
+begin
+  Before := ReadSettingsDocument;
+  FForm.ToggleSideBar;
+  AssertTrue('the click does not write the settings file',
+    ReadSettingsDocument = Before);
+  FreeAndNil(FForm);
+  AssertTrue('closing the window writes what is pending',
+    ReadSettingsDocument <> Before);
 end;
 
 procedure TMainFormToolWindowTests.SearchTreeLivesInsideSearchWin;

@@ -343,6 +343,8 @@ type
     FOpenOperationKind: TAppOperationState;
     FNotificationsFrame: TTyNotificationsFrame;
     FNotificationsPopover: TTyPopover;
+    FLayoutUnsaved: Boolean;
+    FLayoutWriteAt: QWord;
     FNotificationsOpenedFrom: TWinControl;
     FNotificationsShown: TTyNotifications;
     FToasts: TTyToastCenter;
@@ -396,6 +398,7 @@ type
     procedure ApplyLayout;
     procedure ToggleBar(ABar: TTyToolWindowBar);
     procedure StoreLayout;
+    procedure WriteLayout;
     procedure RestoreExplorerSections;
     procedure HandleExplorerSectionsChanged(Sender: TObject);
     procedure HandleToolWindowMoved(Sender: TObject; AWindow: TTyCustomToolWindow;
@@ -1179,6 +1182,8 @@ const
   CompletionCaretGap = 18;
   CompletionPageRows = 8;
 
+  LayoutWriteDelayMs = 1000;
+
   RecoveryNotificationSource = 'recovery';
   SessionNotificationSource = 'session';
 
@@ -1550,6 +1555,7 @@ begin
   FTabBodies := nil;
   DropHighlighters;
   SaveSession;
+  WriteLayout;
   if Assigned(FJournal) and Assigned(FController) then
     for Index := 0 to FController.Documents.Count - 1 do
       if FController.Documents[Index].Modified then
@@ -1754,6 +1760,15 @@ begin
   if Assigned(FExplorerSections) then
     FSettings.ExplorerSections :=
       FExplorerSections.Sections.SaveLayoutToString;
+  FLayoutUnsaved := True;
+  FLayoutWriteAt := GetTickCount64 + LayoutWriteDelayMs;
+end;
+
+procedure TMainForm.WriteLayout;
+begin
+  if not FLayoutUnsaved then
+    Exit;
+  FLayoutUnsaved := False;
   FSettings.Save;
 end;
 
@@ -4742,6 +4757,7 @@ begin
   if not FController.ConfirmClose then
     Exit;
   SaveSession;
+  WriteLayout;
   if not FController.Relaunch(RelaunchOpenPath) then
     Exit;
   FRelaunching := True;
@@ -13468,6 +13484,8 @@ begin
   NoteControllerTransition(PreviousState, FController.OperationState,
     FController.LastBuildSucceeded, FController.LastExitCode,
     FController.LastStopOutcome <> psoNone);
+  if FLayoutUnsaved and (GetTickCount64 >= FLayoutWriteAt) then
+    WriteLayout;
 end;
 
 end.
