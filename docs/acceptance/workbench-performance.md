@@ -220,78 +220,72 @@ with its boundary checks, has not run.
 
 ## The machine itself
 
-The largest single cause is outside the program. Windows in this virtual machine reads its high-resolution
-clock through the hypervisor:
+The largest single cause was outside the program. Windows in this virtual machine read its high-resolution
+clock through the hypervisor. "After" is the same machine with the remedy below:
 
-| Measured | Here | Usual |
-| --- | --- | --- |
-| One `QueryPerformanceCounter` | 8 to 11.5 us | well below 1 us |
-| `GetForegroundWindow` | 37 to 55 us | below 1 us |
-| `GetCursorPos`, `PeekMessage` | 92 us | a few us |
-| `GetDC` and `ReleaseDC` | 168 us | a few us |
-| Move / resize one child window | 1.5 / 2.0 ms | tens of us |
-| Create and destroy one child window | 7.9 ms | below 0.5 ms |
-| A plain system call | 0.16 to 0.23 us | the same |
+| Measured | Before | After | Usual |
+| --- | --- | --- | --- |
+| One `QueryPerformanceCounter` | 8 to 11.5 us | 0.024 us | well below 1 us |
+| `GetForegroundWindow` | 37 to 55 us | 0.59 us | below 1 us |
+| `GetCursorPos`, `PeekMessage` | 92 us | 1.0, 1.5 us | a few us |
+| `GetDC` and `ReleaseDC` | 168 us | 11 us | a few us |
+| Move / resize one child window | 1.5 / 2.0 ms | 0.15 / 0.14 ms | tens of us |
+| Create and destroy one child window | 7.9 ms | 1.1 ms | below 0.5 ms |
+| A plain system call | 0.16 to 0.23 us | 0.15 us | the same |
 
 The "usual" column is experience, not a measurement on this hardware.
 
-**Cause, corrected after the round.** Windows runs under its own Hyper-V inside the KVM virtual machine, so
-it is a guest within a guest. The hypervisor above Windows names itself `Microsoft Hv` build 19041, gives this
-Windows the right to create partitions, and shows no KVM signature; virtualization-based security is running,
-with none of its services on. That inner Hyper-V offers no reference clock page (`TscSequence` is 0) and the
-processor reports no invariant clock, so each reading leaves through both hypervisors: a bare `CPUID` costs
-8.4 to 10.5 us, the same as one clock reading. The first version of this section blamed the clock of the KVM
+**Cause, corrected after the round.** Windows ran under its own Hyper-V inside the KVM virtual machine, so
+it was a guest within a guest. The hypervisor above Windows named itself `Microsoft Hv` build 19041, gave this
+Windows the right to create partitions, and showed no KVM signature; virtualization-based security was running,
+with none of its services on. That inner Hyper-V offered no reference clock page (`TscSequence` was 0), so each
+reading left through both hypervisors: a bare `CPUID` cost 8.4 to 10.5 us, the same as one clock reading. With
+the inner Hyper-V off it costs 1.0 us, KVM's signature shows, and the clock page is valid. The first version of this section blamed the clock of the KVM
 host; nothing measured showed that.
 
-Window calls also wait for one another: with 16 threads calling, `GetForegroundWindow` takes 219 instead of
-37 us. That fits a session-wide window lock held longer because of the slow clock, which would explain why any
-other busy window program slows every window down; it is an inference, not proven.
+Window calls also wait for one another: with 16 threads calling, `GetForegroundWindow` took 219 instead of
+37 us, and takes 14 instead of 0.6 us now. So any other busy window program slowed every window down.
 
-The remedy, not applied yet, so its gain is not measured:
-
-1. Turn the inner Hyper-V off, as an administrator: `bcdedit /set hypervisorlaunchtype off`, then restart.
-   `auto` turns it on again. Both WSL distributions here are version 1 and do not need it; WSL 2, Hyper-V
-   machines, Windows Sandbox and Claude's Cowork machine would.
-2. Proxmox adds `hv_time` by itself when the machine's OS type is a Windows one;
-   `qm showcmd <VMID> --pretty` shows it.
-3. If the clock is still slow after that, look at the host: `current_clocksource` should say `tsc`.
-4. To keep the inner Hyper-V instead, QEMU's documentation asks for `hv-frequencies` with
-   `hv-reenlightenment`. Proxmox accepts them, and `invtsc`, only in a custom model in
-   `/etc/pve/virtual-guest/cpu-models.conf`. Not tried here.
+The remedy, applied by the customer on 2026-12-22 at 22:20: `bcdedit /set hypervisorlaunchtype off` as an
+administrator, then a restart. `auto` turns the inner Hyper-V on again. Both WSL distributions here are
+version 1 and do not need it; WSL 2, Hyper-V machines, Windows Sandbox and Claude's Cowork machine would. To
+keep it, QEMU's documentation asks for `hv-frequencies` with `hv-reenlightenment`, which Proxmox accepts only
+in a custom model in `/etc/pve/virtual-guest/cpu-models.conf`. Not tried here.
 
 ## Results
 
 Release build, the same window and probe. "Before" is 0.9.414.0, the end of the first round. Old and new ran
-in turn on the same evening; each value is the best of two or three rounds, elapsed / CPU milliseconds.
+in turn on the same evening; each value is the best of two or three rounds, elapsed / CPU milliseconds. "Clock
+repaired" is 0.9.415.0 again after the restart, the best of two rounds.
 
-| Operation | Expected | Before | After |
-| --- | --- | --- | --- |
-| Switch to a small unit | 100 | 123 / 118 | 68 / 57 |
-| Hide the side bar | 100 | 329 / 331 | 199 / 148 |
-| Show the side bar | 100 | 308 / 306 | 234 / 201 |
-| Hide the panel | 100 | 147 / 153 | 141 / 92 |
-| Show the panel | 100 | 184 / 178 | 77 / 72 |
-| One step of resizing the window | 33 | 418 / 317 | 203 / 143 |
-| Command Center, open | 100 | 202 / 169 | 163 / 108 |
-| Command Center, open again | 100 | 115 / 96 | 61 / 45 |
-| Command Center, type a file query | 50 | 49 / 51 | 48 / 38 |
-| Project page | 100 | 179 / 142 | 165 / 105 |
-| Search page | 100 | 160 / 121 | 99 / 76 |
-| Source Control page | 100 | 215 / 183 | 188 / 142 |
-| Debug page | 100 | 96 / 90 | 116 / 79 |
-| Explorer page | 100 | 173 / 144 | 130 / 100 |
-| Problems page | 100 | 159 / 120 | 102 / 71 |
-| Output page | 100 | 55 / 54 | 42 / 34 |
-| Terminal page | 100 | 209 / 174 | 169 / 104 |
-| Tasks page | 100 | 155 / 131 | 89 / 75 |
-| Theme, dark to light | 500 | 545 / 570 | 476 / 372 |
-| Theme, light to dark | 500 | 431 / 440 | 376 / 294 |
-| First Design, the main form | 1000 | 621 / 377 | 441 / 207 |
-| Back to Code, the main form | 100 | 224 / 203 | 112 / 89 |
-| Design again, the main form | 100 | 321 / 253 | 210 / 142 |
-| LFM view, the main form | 200 | 349 / 244 | 152 / 95 |
-| Create the window | 270 | 595 / 511 | 615 / 439 |
-| First paint of the window | 100 | 659 / 472 | 558 / 305 |
+| Operation | Expected | Before | After | Clock repaired |
+| --- | --- | --- | --- | --- |
+| Switch to a small unit | 100 | 123 / 118 | 68 / 57 | 42 / 44 |
+| Hide the side bar | 100 | 329 / 331 | 199 / 148 | 93 / 96 |
+| Show the side bar | 100 | 308 / 306 | 234 / 201 | 93 / 97 |
+| Hide the panel | 100 | 147 / 153 | 141 / 92 | 68 / 69 |
+| Show the panel | 100 | 184 / 178 | 77 / 72 | 50 / 52 |
+| One step of resizing the window | 33 | 418 / 317 | 203 / 143 | 102 / 102 |
+| Command Center, open | 100 | 202 / 169 | 163 / 108 | 74 / 67 |
+| Command Center, open again | 100 | 115 / 96 | 61 / 45 | 39 / 40 |
+| Command Center, type a file query | 50 | 49 / 51 | 48 / 38 | 34 / 36 |
+| Project page | 100 | 179 / 142 | 165 / 105 | 58 / 51 |
+| Search page | 100 | 160 / 121 | 99 / 76 | 32 / 27 |
+| Source Control page | 100 | 215 / 183 | 188 / 142 | 99 / 103 |
+| Debug page | 100 | 96 / 90 | 116 / 79 | 38 / 39 |
+| Explorer page | 100 | 173 / 144 | 130 / 100 | 51 / 52 |
+| Problems page | 100 | 159 / 120 | 102 / 71 | 29 / 27 |
+| Output page | 100 | 55 / 54 | 42 / 34 | 20 / 21 |
+| Terminal page | 100 | 209 / 174 | 169 / 104 | 57 / 40 |
+| Tasks page | 100 | 155 / 131 | 89 / 75 | 28 / 29 |
+| Theme, dark to light | 500 | 545 / 570 | 476 / 372 | 223 / 229 |
+| Theme, light to dark | 500 | 431 / 440 | 376 / 294 | 193 / 200 |
+| First Design, the main form | 1000 | 621 / 377 | 441 / 207 | 140 / 105 |
+| Back to Code, the main form | 100 | 224 / 203 | 112 / 89 | 43 / 45 |
+| Design again, the main form | 100 | 321 / 253 | 210 / 142 | 75 / 78 |
+| LFM view, the main form | 200 | 349 / 244 | 152 / 95 | 53 / 55 |
+| Create the window | 270 | 595 / 511 | 615 / 439 | 275 / 236 |
+| First paint of the window | 100 | 659 / 472 | 558 / 305 | 169 / 138 |
 
 The probe acts without a pause, so it opens the pages before the window has built them in advance. A user who
 starts to work ten seconds after the start finds them built. The editor's own operations cost what they did
@@ -300,24 +294,24 @@ before.
 The probe had no steps for the operations below in the first round. "Before" is one round of the same code
 taken when the steps were added, so read small differences with care.
 
-| Operation | Expected | Before | After |
-| --- | --- | --- | --- |
-| Workspace search, 40 hits | 300 | 1429 / 1588, window blocked | 6 / 4 until the window is free; the hits follow within about 0.5 s |
-| Workspace search, many hits | 1000 | 1378 / 1304, window blocked | 3 / 3, the same |
-| Go to definition, first | 200 | 726 / 210 | 686 / 254, the worker reads the project |
-| Go to definition, again | 100 | 134 / 84 | 144 / 91 |
-| Completion, first | 150 | 291 / 82 | 255 / 66 |
-| Completion, again | 150 | 133 / 43 | 140 / 41 |
-| References | 500 | 571 / 145 | 514 / 101 |
-| Find bar, open / close | 100 | 283 / 207 | 161 / 99 |
-| Notifications, open | 100 | 756 / 149 | 82 / 71 |
-| Open the File menu | 100 | 81 / 59 | 57 / 47 |
-| Click a row in the folder tree | 50 | 136 / 104 | 113 / 99 |
-| Click a row in the project tree | 50 | 55 / 48 | 33 / 32 |
-| Settings tab, open | 300 | 556 / 391 | 229 / 236 |
-| Welcome tab, open | 200 | 300 / 206 | 74 / 67 |
-| API Explorer tab, open | 200 | 342 / 266 | 171 / 151 |
-| Close a tab | 100 | 114 / 88 | 54 / 51 |
+| Operation | Expected | Before | After | Clock repaired |
+| --- | --- | --- | --- | --- |
+| Workspace search, 40 hits | 300 | 1429 / 1588, window blocked | 6 / 4 until the window is free; the hits follow within about 0.5 s | 2 / 2 |
+| Workspace search, many hits | 1000 | 1378 / 1304, window blocked | 3 / 3, the same | 2 / 2 |
+| Go to definition, first | 200 | 726 / 210 | 686 / 254, the worker reads the project | 519 / 91 |
+| Go to definition, again | 100 | 134 / 84 | 144 / 91 | 60 / 41 |
+| Completion, first | 150 | 291 / 82 | 255 / 66 | 197 / 23 |
+| Completion, again | 150 | 133 / 43 | 140 / 41 | 91 / 13 |
+| References | 500 | 571 / 145 | 514 / 101 | 312 / 42 |
+| Find bar, open / close | 100 | 283 / 207 | 161 / 99 | 54 / 47 |
+| Notifications, open | 100 | 756 / 149 | 82 / 71 | 27 / 23 |
+| Open the File menu | 100 | 81 / 59 | 57 / 47 | 13 / 13 |
+| Click a row in the folder tree | 50 | 136 / 104 | 113 / 99 | 41 / 40 |
+| Click a row in the project tree | 50 | 55 / 48 | 33 / 32 | 20 / 21 |
+| Settings tab, open | 300 | 556 / 391 | 229 / 236 | 184 / 185 |
+| Welcome tab, open | 200 | 300 / 206 | 74 / 67 | 39 / 40 |
+| API Explorer tab, open | 200 | 342 / 266 | 171 / 151 | 129 / 131 |
+| Close a tab | 100 | 114 / 88 | 54 / 51 | 30 / 31 |
 
 The find bar row gives elapsed time only, open and close.
 
@@ -342,15 +336,16 @@ side, there is one.
 
 ## What is still over its budget
 
-- **Resizing (143 ms of CPU a step), the side bar (148 and 201) and the first show of some pages.** About half
-  of a resize step is `SetWindowPos`, slowed by the clock above. The rest is painting: tool window bars render
-  their whole area for a visible strip (R38), and icon buttons bake their icon when first shown (R33).
-- **Switch to Welcome (200 ms).** Half is ATSynEdit copying its old picture pixel by pixel when it grows.
-  ATSynEdit stays as it is, at the customer's request.
-- **Clicking a row in the folder tree (99 ms)** redraws the whole side bar as the focus enters it (R38), and
-  the tree in full (R42).
-- **Start-up, about 1.2 s**: creating the window handles (R36) and the first paint.
-- **Go to definition the first time**: the language worker reads the project; the window stays free.
+With the clock repaired, the side bar, the panel, every page and the folder tree are within their budgets.
+These are not:
+
+- **Resizing, 102 ms a step against 33.** Tool window bars render their whole area for a visible strip (R38).
+  Before the restart about half of a step was `SetWindowPos`; the step has not been sampled again since.
+- **Switch to Welcome, 200 ms against 100.** The restart did not change it. Half is ATSynEdit copying its old
+  picture pixel by pixel when it grows. ATSynEdit stays as it is, at the customer's request.
+- **First paint of the window, 169 ms against 100**, after 275 ms for creating the window handles (R36).
+- **The first answer of the language worker**: go to definition 519 ms against 200, completion 197 against
+  150. The worker reads the project; the window stays free.
 
 ## Tests of the second round
 
