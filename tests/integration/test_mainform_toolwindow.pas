@@ -18,6 +18,7 @@ type
 
   TMainFormToolWindowTests = class(TTestCase)
   private
+    FCoveredPaints: Integer;
     FForm: TMainForm;
     FSettingsExisted: Boolean;
     FSettingsPath: string;
@@ -27,6 +28,7 @@ type
     function CountMemos: Integer;
     function CountEditors: Integer;
     function ToolManager: TTyToolWindowManager;
+    procedure NoteCoveredPaint(Sender: TObject);
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
   protected
@@ -96,6 +98,7 @@ type
     procedure Osc8HyperlinkReportsIt;
     procedure UrlCtrlClickOpensBrowserTarget;
     procedure FileLinkCtrlClickOpensTheDocument;
+    procedure TogglingTheSideBarLeavesCoveredHostsAlone;
     procedure SearchTreeLivesInsideSearchWin;
     procedure SearchSelectionStaysAddressable;
     procedure TheRenameBoxIsAFrameInAPopover;
@@ -2032,6 +2035,26 @@ begin
         TestTreeRemovalDeadlineMs, FailedPath) then
         Fail('the fixture tree is removed: ' + FailedPath);
   end;
+end;
+
+procedure TMainFormToolWindowTests.NoteCoveredPaint(Sender: TObject);
+begin
+  Inc(FCoveredPaints);
+end;
+
+procedure TMainFormToolWindowTests.TogglingTheSideBarLeavesCoveredHostsAlone;
+begin
+  FForm.Show;
+  Application.ProcessMessages;
+  (ChildNamed('EditorHost') as TTyPanel).OnPaint := @NoteCoveredPaint;
+  (ChildNamed('CodeHost') as TTyPanel).OnPaint := @NoteCoveredPaint;
+  FCoveredPaints := 0;
+  FForm.ToggleSideBar;
+  Application.ProcessMessages;
+  FForm.ToggleSideBar;
+  Application.ProcessMessages;
+  AssertEquals('hosts whose children cover them are not painted', 0,
+    FCoveredPaints);
 end;
 
 procedure TMainFormToolWindowTests.SearchTreeLivesInsideSearchWin;

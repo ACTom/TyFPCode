@@ -60,6 +60,7 @@ uses
   test_paths,
   test_backgroundrefresh,
   test_backgroundsearch,
+  test_coveredpaint,
   test_backgroundstart,
   test_documentstore,
   test_workspace,
