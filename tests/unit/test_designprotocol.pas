@@ -22,14 +22,9 @@ type
     procedure AnUnknownVerbIsNoError;
     procedure AStaleRequestSaysWhatIsBehind;
     procedure AFreshRequestIsNeverRefused;
-    procedure AProfileKeyNamesItsPartsInOrder;
   end;
 
 implementation
-
-const
-  ProfileKey = 'm19profile/v1|os=win64|cpu=x86_64|widgetset=win32|' +
-    'fpc=3.2.2|lazarus=4.4|pkgs=tycontrols@0e2f47580|opts=-O1';
 
 function TDesignerProtocolTests.Sample: TTyDesignerRequest;
 begin
@@ -205,15 +200,6 @@ begin
   AssertFalse('newer ones as well', DesignerRequestIsStale(Sample,
     'session-1', 2, 6, 10, Reason));
   AssertEquals('without a reason', '', Reason);
-end;
-
-procedure TDesignerProtocolTests.AProfileKeyNamesItsPartsInOrder;
-begin
-  AssertTrue('a whole key', DesignerProfileKeyIsValid(ProfileKey));
-  AssertFalse('another prefix', DesignerProfileKeyIsValid('x' + ProfileKey));
-  AssertFalse('a part missing', DesignerProfileKeyIsValid(StringReplace(
-    ProfileKey, '|cpu=x86_64', '', [])));
-  AssertFalse('nothing', DesignerProfileKeyIsValid(''));
 end;
 
 initialization

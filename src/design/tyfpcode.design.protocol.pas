@@ -12,7 +12,6 @@ const
   DesignerProtocolName = 'tyfpcode-designer';
   DesignerProtocolVersion = 2;
   DesignerProtocolLineTerminator = #10;
-  TyDesignerProfileKeyPrefix = 'm19profile/v1';
 
 type
   TTyDesignerVerb = (dsvUnknown, dsvOpen, dsvFrame, dsvScene, dsvCatalog,
@@ -70,7 +69,6 @@ function DecodeDesignerResponse(const ALine: string;
 function DesignerRequestIsStale(const ARequest: TTyDesignerRequest;
   const ASessionId: string; ASessionGeneration, ALfmVersion,
   ADesignRevision: Int64; out AReason: string): Boolean;
-function DesignerProfileKeyIsValid(const AKey: string): Boolean;
 
 implementation
 
@@ -316,51 +314,6 @@ begin
     ASessionGeneration) or
     Behind('LfmDocumentVersion', ARequest.LfmDocumentVersion, ALfmVersion) or
     Behind('DesignRevision', ARequest.DesignRevision, ADesignRevision);
-end;
-
-function OrderedProfileMarks(const AKey: string; out AReason: string): Boolean;
-var
-  PrefixMark: Integer;
-  OsMark: Integer;
-  CpuMark: Integer;
-  WidgetMark: Integer;
-  FpcMark: Integer;
-  LazarusMark: Integer;
-  PackagesMark: Integer;
-  OptionsMark: Integer;
-begin
-  AReason := '';
-  Result := False;
-  if Copy(AKey, 1, Length(TyDesignerProfileKeyPrefix) + 1) <>
-    TyDesignerProfileKeyPrefix + '|' then
-  begin
-    AReason := 'the profile key does not start with m19profile/v1';
-    Exit;
-  end;
-  PrefixMark := Length(TyDesignerProfileKeyPrefix) + 1;
-  OsMark := Pos('|os=', AKey);
-  CpuMark := Pos('|cpu=', AKey);
-  WidgetMark := Pos('|widgetset=', AKey);
-  FpcMark := Pos('|fpc=', AKey);
-  LazarusMark := Pos('|lazarus=', AKey);
-  PackagesMark := Pos('|pkgs=', AKey);
-  OptionsMark := Pos('|opts=', AKey);
-  if (OsMark <> PrefixMark) or (CpuMark <= OsMark) or
-    (WidgetMark <= CpuMark) or (FpcMark <= WidgetMark) or
-    (LazarusMark <= FpcMark) or (PackagesMark <= LazarusMark) or
-    (OptionsMark <= PackagesMark) then
-  begin
-    AReason := 'the profile key does not carry the eight fields in order';
-    Exit;
-  end;
-  Result := True;
-end;
-
-function DesignerProfileKeyIsValid(const AKey: string): Boolean;
-var
-  Reason: string;
-begin
-  Result := OrderedProfileMarks(AKey, Reason);
 end;
 
 end.
