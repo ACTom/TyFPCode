@@ -37,6 +37,7 @@ type
   private
     FHarness: TTyDesignerHarness;
     FRoot: string;
+    FStartupReason: string;
     function Open(const APath: string;
       out AResponse: TTyDesignerResponse): Boolean;
     function Ask(AVerb: TTyDesignerVerb;
@@ -51,6 +52,7 @@ type
     procedure TearDown; override;
   published
     procedure AFormOfTyControlsLoadsInTheHost;
+    procedure ARichEditActionLoadsInTheHost;
     procedure TheMainFormLoadsAsItsAncestor;
     procedure AFrameLoadsAsItsAncestor;
     procedure AFormWithoutItsUnitSaysWhy;
@@ -207,6 +209,7 @@ begin
   AssertTrue('the designer host starts', FHarness.Start(Startup));
   AssertTrue('and says it is ready: ' + Startup.Reason,
     Startup.Outcome = dvoOk);
+  FStartupReason := Startup.Reason;
 end;
 
 procedure TDesignerWorkerTests.TearDown;
@@ -274,6 +277,23 @@ begin
     Pos('"name":"Label1"', Response.Payload) > 0);
   AssertTrue('and the LCL menu item: ' + Response.Payload,
     Pos('"class":"TMenuItem"', Response.Payload) > 0);
+end;
+
+procedure TDesignerWorkerTests.ARichEditActionLoadsInTheHost;
+var
+  Path: string;
+  Response: TTyDesignerResponse;
+begin
+  AssertEquals('the design-time registration runs to its end', '',
+    FStartupReason);
+  Path := WriteForm('actions.lfm', 'object Form1: TTyForm'#10 +
+    '  Left = 0'#10'  Height = 300'#10'  Top = 0'#10'  Width = 400'#10 +
+    '  object Actions1: TActionList'#10 +
+    '    object Bold1: TTyRichEditBold'#10'      Caption = ''Bold'''#10 +
+    '    end'#10'  end'#10'end'#10);
+  AssertTrue('the open is answered', Open(Path, Response));
+  AssertTrue('a rich edit action loads: ' + Response.Reason,
+    Response.Outcome = dvoOk);
 end;
 
 procedure TDesignerWorkerTests.TheMainFormLoadsAsItsAncestor;
