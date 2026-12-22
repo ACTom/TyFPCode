@@ -39,6 +39,7 @@ uses
 
 const
   OutputPaceMs = QWord(250);
+  LanguageSettleMs = QWord(250);
   ProblemsBuildPaceMs = QWord(1000);
   ControllerShutdownMarginMs = QWord(500);
   ControllerShutdownDeadlineMs = ProcessStopRequestDeadlineMs +
@@ -422,6 +423,9 @@ type
     FHookStartReason: string;
     FTerminals: array of TTyTerminalSession;
     FToolchains: ITyToolchainSource;
+    FTypedDocument: TTyDocument;
+    FTypedTick: QWord;
+    FTypedVersion: QWord;
     FToolchainSettled: Boolean;
     FToolchainVersion: string;
     FTaskWorkspaceRoot: string;
@@ -632,6 +636,7 @@ type
     procedure StopActiveOperation;
     procedure RefreshOutlineIfStale;
     procedure SynchroniseMirrors;
+    function TypingHasSettled: Boolean;
   public
     constructor Create(AEditorView: TTyEditorView;
       AOutputChannels: TTyOutputChannels; const ADialogs: ITyAppDialogs;
@@ -1588,6 +1593,27 @@ begin
   FOutlineForPath := FStore.Active.Path;
   FOutlineForVersion := FStore.Active.Version;
   RequestOutline;
+end;
+
+function TAppController.TypingHasSettled: Boolean;
+begin
+  if FTypedDocument <> FStore.Active then
+  begin
+    FTypedDocument := FStore.Active;
+    FTypedTick := 0;
+    if Assigned(FTypedDocument) then
+      FTypedVersion := FTypedDocument.Version;
+  end
+  else if Assigned(FTypedDocument) and
+    (FTypedVersion <> FTypedDocument.Version) then
+  begin
+    FTypedVersion := FTypedDocument.Version;
+    FTypedTick := GetTickCount64;
+  end;
+  Result := (FTypedTick = 0) or
+    (GetTickCount64 - FTypedTick >= LanguageSettleMs);
+  if Result then
+    FTypedTick := 0;
 end;
 
 procedure TAppController.SynchroniseMirrors;
@@ -8019,8 +8045,11 @@ begin
     Key := AnalysisKey;
     if (Key <> '') and not SameProjectPath(Key, FAnalysisKey) then
       RebuildAnalysisContext;
-    SynchroniseMirrors;
-    RefreshOutlineIfStale;
+    if TypingHasSettled then
+    begin
+      SynchroniseMirrors;
+      RefreshOutlineIfStale;
+    end;
     FLanguage.Poll;
   end;
   PollDebugging;

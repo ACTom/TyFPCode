@@ -336,6 +336,8 @@ type
     procedure ALoneFileInAnotherFolderMovesTheAnalysisThere;
     procedure ATabThatIsNotPascalKeepsTheWorkerRunning;
     procedure OpeningADocumentMirrorsItToTheWorker;
+    procedure TypingReachesTheWorkerOnceItSettles;
+    procedure ACompletionTakesTheTypedTextAtOnce;
     procedure EditingADocumentSendsAVersionedChange;
     procedure ClosingAProjectLeavesItsMainUnitAnalysedAlone;
     procedure AWorkerThatCannotStartLeavesAnalysisUnavailable;
@@ -2517,6 +2519,8 @@ begin
   Before := LanguageWrites(FProcesses, 'change');
 
   FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+  FController.Poll;
+  Sleep(LanguageSettleMs + 50);
   FController.Poll;
   AssertTrue('an edit sends a fresh mirror',
     LanguageWrites(FProcesses, 'change') > Before);
@@ -11486,6 +11490,54 @@ begin
     Document.ExternallyChanged);
   AssertEquals('the pulled bytes reach memory', 'pulled bytes',
     string(Document.Text));
+end;
+
+procedure TControllerTests.TypingReachesTheWorkerOnceItSettles;
+var
+  Changes, Outlines, Typed: Integer;
+  Path: string;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  Path := FController.Project.Units[0].Path;
+  AssertTrue('a project unit must open', FController.OpenFile(Path));
+  FController.Poll;
+  Changes := LanguageWrites(FProcesses, 'change');
+  Outlines := LanguageWrites(FProcesses, 'outline');
+  for Typed := 1 to 3 do
+  begin
+    FController.Document.ReplaceText(FController.Document.Text + '/');
+    FController.Poll;
+  end;
+  AssertEquals('typing sends the whole text on no keystroke', Changes,
+    LanguageWrites(FProcesses, 'change'));
+  AssertEquals('and asks for no outline', Outlines,
+    LanguageWrites(FProcesses, 'outline'));
+  Sleep(LanguageSettleMs + 50);
+  FController.Poll;
+  FController.Poll;
+  AssertEquals('the settled text is sent once', Changes + 1,
+    LanguageWrites(FProcesses, 'change'));
+  AssertEquals('with one outline', Outlines + 1,
+    LanguageWrites(FProcesses, 'outline'));
+end;
+
+procedure TControllerTests.ACompletionTakesTheTypedTextAtOnce;
+var
+  Changes: Integer;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('a project unit must open',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FController.Poll;
+  Changes := LanguageWrites(FProcesses, 'change');
+  FController.Document.ReplaceText(FController.Document.Text + '/');
+  FController.Poll;
+  AssertTrue('the completion is asked for',
+    FController.RequestCompletion(1, 1, ''));
+  AssertEquals('against the text just typed', Changes + 1,
+    LanguageWrites(FProcesses, 'change'));
 end;
 
 procedure TControllerTests.ReloadAdvancesVersionSoMirrorsResync;
