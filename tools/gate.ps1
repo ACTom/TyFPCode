@@ -331,7 +331,7 @@ try {
     $selfTests = @(
         @{ Name = 'tyfpcode-langworker'; Arguments = @('--selftest'); Expect = @('tyfpcode-lang 1', 'codetools linked: TRUE') },
         @{ Name = 'tyfpcode-docworker'; Arguments = @('--selftest'); Expect = @('tyfpcode-doc 1', 'codetools linked: FALSE') },
-        @{ Name = 'tyfpcode-designerhost'; Arguments = @('--selftest'); Expect = @('DESIGNERHOST-ROUNDTRIP MATCH', 'match=TRUE', 'class=TTyForm', 'class=TATButton') },
+        @{ Name = 'tyfpcode-designerhost'; Arguments = @('--selftest'); Expect = @('DESIGNERHOST-ROUNDTRIP MATCH', 'problems=0', 'class=TTyForm', 'class=TTyButton') },
         @{ Name = 'tyfpcode-debugadapter'; Arguments = @('--selftest'); Expect = @('tyfpcode-debug 1') },
         @{ Name = 'tyfpcode-testadapter'; Arguments = @('--selftest'); Expect = @('tyfpcode-test 1') },
         @{ Name = 'tyfpcode-diagcollector'; Arguments = @('--selftest'); Expect = @('tyfpcode-diag 1') },
@@ -359,7 +359,8 @@ try {
     Assert-TyFPCodeNothingNames -Roots $productRoots -Pattern $codeToolsNames -Rule 'CodeTools stays inside worker/, a licence boundary'
     Assert-TyFPCodeNothingNames -Roots (Join-Path $repoRoot 'worker/docworker') -Pattern $codeToolsNames -Rule 'the documentation worker links no CodeTools'
     Assert-TyFPCodeNothingNames -Roots (Join-Path $repoRoot 'src/core') -Pattern '\btyfpcode\.(?!core\.|version\.inc\b)[a-z]+\.[a-z]+' -Rule 'src/core names only src/core'
-    Assert-TyFPCodeNothingNames -Roots $productRoots -Pattern 'ATButtons|TATButton|tyfpcode\.designerhost\.engine' -Rule 'the designer host units stay inside worker/'
+    Assert-TyFPCodeNothingNames -Roots $productRoots -Pattern 'tyfpcode\.designerhost\.[a-z]+' -Rule 'the designer host units stay inside worker/'
+    Assert-TyFPCodeNothingNames -Roots $productRoots -Pattern '\b(PropEdits|ComponentEditors|FormEditingIntf|LazIDEIntf|IDEOptEditorIntf)\b' -Rule 'the design-time interfaces of Lazarus stay inside worker/'
     Assert-TyFPCodeNothingNames -Roots $productRoots -Pattern 'tyfpcode\.debugadapter\.engine|FpDebug|GDBMI|DbgInfo' -Rule 'debugger backends stay inside worker/'
     Assert-TyFPCodeNothingNames -Roots $productRoots -Pattern 'tyfpcode\.testadapter\.engine|TyTestBridge' -Rule 'the test provider stays inside worker/'
     Assert-TyFPCodeNothingNames -Roots $productRoots -Pattern 'tyfpcode\.diagcollector\.engine|TTyDiagCollectorEngine' -Rule 'the diagnostics provider stays inside worker/'
@@ -369,7 +370,7 @@ try {
     $nativeControls = @(Find-TyFPCodeNativeControl -Roots @((Join-Path $repoRoot 'ide'), (Join-Path $repoRoot 'src/ui')))
     Assert-TyFPCodeSmoke -Condition ($nativeControls.Count -eq 0) -Message ('the window uses TyControls, never native LCL controls: ' + ($nativeControls -join ', '))
     Write-Output 'Smoke boundary: the window uses TyControls, never native LCL controls.'
-    $memoExceptions = @('OutputMemo', 'MergeMemo', 'MergeResultMemo', 'ExplorerMemo', 'DesignMemo', 'MessageMemo')
+    $memoExceptions = @('OutputMemo', 'MergeMemo', 'MergeResultMemo', 'ExplorerMemo', 'MessageMemo')
     $strayMemos = @(Find-TyFPCodeMemoView -Roots @((Join-Path $repoRoot 'ide'), (Join-Path $repoRoot 'src/ui')) -Exceptions $memoExceptions)
     Assert-TyFPCodeSmoke -Condition ($strayMemos.Count -eq 0) -Message ('A view writes into a memo outside the exception list: ' + ($strayMemos -join ', '))
     Write-Output 'Smoke boundary: only the listed text views write into a memo.'

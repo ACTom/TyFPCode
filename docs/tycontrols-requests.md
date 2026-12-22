@@ -3,7 +3,7 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R43。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R48。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
@@ -11,6 +11,7 @@ TyControls 实现了的请求从本文件删除，编号不再复用；下一个
 R27 和 R28 是同一天客户在窗口里用 Explorer 的节标题时发现的。
 2026-12-20 TyControls 对照它的 `main`（`d8a3faf58`）审过 R21 到 R30：R7（类名 `TTyRichEdit`）、R21（`a608affbe`）和 R30（`0b3f18a99`）已在上游实现；R22 到 R29 作为 TyControls 的 issue #615–#622，2026-12-21 在上游 `main`（`7ab36cdab`）全部实现。这些都从本文件删除，变通办法记在 current.md，等固定版本挪过去；2026-12-22 本项目固定的版本挪到了 `f472b1080`，同一天又挪到 `0e2f47580`，这些变通办法都已去掉。
 R31 到 R42 是 2026-12-22 逐页测量 Workbench 性能时发现的，都是性能问题；测量条件写在「性能请求」一节的开头。
+R43 到 R47 是 2026-12-23 用 TyControls 做窗体设计器（组件面板、对象查看器、组件树、画布）时发现的，写在「控件请求」一节。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -192,3 +193,68 @@ R31～R42 的数字都是在这台虚拟机时钟异常时测的（F168），当
 - **影响**：悬停换行、滚动条出现、被别的窗口遮挡后露出一角，付的都是整棵树的价钱；悬停的预算是 16 ms。
 - **建议**：`RenderTo` 开始时取剪裁框，跳过剪裁框外的行、列和表头；`TTyListView` 同理。
 - **变通**：没有。
+
+## 控件请求
+
+依据：产品规格 26.8、26.12、26.13。都在 TyControls `0e2f47580` 上确认过。
+
+### R43 量出来的最小尺寸写进了 `.lfm`
+
+状态：`requested`
+
+- **复现**：在窗体上放一个 `TTyButton`，什么都不改，存盘，看 `.lfm`；换一种主题或缩放比例再打开、再存盘。
+- **期望**：`.lfm` 里只有开发者设过的值。控件自己量出来的尺寸不属于窗体。
+- **实际**：控件把量出来的结果写进 published 的 `Constraints.MinWidth` / `Constraints.MinHeight`
+  （`tyControls.Button.pas:1289`、`:1300`，`tyControls.CheckBox.pas:768`、`:773`，`tyControls.ButtonGroup.pas:2266`），
+  流式写出时它们和开发者设的值分不出来，于是 `.lfm` 多出 `Constraints.MinHeight = 28` 这样的行，换主题之后值还会变。
+- **影响**：打开窗体改一个属性，版本库里多出一串无关的改动；这些值跟着 `.lfm` 到了别的主题下就是错的，控件缩不回去。
+- **建议**：量出来的下限放在控件自己的字段里，在 `ConstrainedResize` 或 `CalculatePreferredSize` 里生效，不去改 `Constraints`；
+  或者让 `Constraints` 只在开发者改过时才写出。
+- **变通**：设计器宿主写 `.lfm` 时去掉这两项，除非改的正是 `Constraints`。
+
+### R44 `TTyTreeView` 不能从代码选中几个节点
+
+状态：`requested`
+
+- **复现**：`Options` 含 `toMultiSelect` 的树，依次执行 `NodeSelected[A] := True` 和 `NodeSelected[B] := True`。
+- **期望**：两个节点都选中，和按住 Ctrl 点出来的一样。LCL 的 `TTreeView` 可以用 `Node.MultiSelected`。
+- **实际**：第二句把第一个取消了：`SetSelected` 先调用 `ClearSelectedNode`。能加选的只有名字带 `Internal` 的 `InternalSetSelected`，
+  它不重画、不触发 `OnChange`，文档里也没有。
+- **影响**：画布上选了几个控件，组件树要跟着显示同样的几个，这是设计器的基本要求。
+- **建议**：给一个公开的 `AddToSelection(Node)` 或 `SelectNodes([...])`，一次触发一个 `OnChange`。
+- **变通**：先用 `NodeSelected` 选中主要的那个，其余的用 `InternalSetSelected`，再 `Invalidate`。
+
+### R45 `TTyTreeView` 的图标位只有一级缩进那么宽
+
+状态：`requested`
+
+- **复现**：`Indent = 16`，`Images` 是 24×24 的图标列表，给节点设图标。
+- **期望**：图标占的宽度等于图标列表的宽度，文字从图标右边开始。
+- **实际**：图标位的宽度取 `Indent`（`tyControls.TreeView.pas:2431`），24 像素的图标盖住文字的前 8 个像素；
+  把 `Indent` 加到 24，每一级又都缩进得太深。
+- **影响**：Lazarus 的组件图标是 24 像素的，组件树只好另外缩一份 16 像素的。
+- **建议**：图标位宽取 `max(Indent, Images 的宽度)`，或者加一个 `ImageSlotWidth`。
+- **变通**：`tyfpcode.ui.designicons` 里另存一份缩到 16 像素的图标给树用。
+
+### R46 `TTyValueListEditor` 没有公开的方法结束单元格编辑
+
+状态：`requested`
+
+- **复现**：用户正在改一行的值，这时别处选了另一个组件，宿主要把整张表换成那个组件的属性。
+- **期望**：公开的 `EndEdit(ACommit)`，宿主先提交或放弃，再换数据。
+- **实际**：`BeginEdit` 是公开的，`EndEdit` 在 `protected` 里（`tyControls.ValueListEditor.pas:431`），宿主只能靠抢走焦点来结束它。
+- **影响**：不先结束，改到一半的字会落到新组件的同名行上。
+- **建议**：把 `EndEdit` 放到 `public`。
+- **变通**：在同一个单元里声明子类 `TTyValueListAccess` 借它的受保护方法。
+
+### R47 `TTyValueListEditor` 的一行不能既有下拉列表又有「…」按钮
+
+状态：`requested`
+
+- **复现**：显示一个既有取值列表又有对话框的属性，例如 `TMenuItem.ShortCut`（它的属性编辑器是
+  `paValueList` 加 `paDialog`）。Lazarus 的对象查看器在这样的行上同时显示下拉箭头和「…」。
+- **期望**：`vekEnum` 的行可以再带一个「…」，点它触发 `OnEditRow`。
+- **实际**：「…」只属于 `vekFont` 和 `vekDialog`（`tyControls.ValueListEditor.pas:2514`），选了下拉就没有按钮。
+- **影响**：这类属性在属性列表里看不出还有编辑对话框。
+- **建议**：给 `TTyValueRow` 加一个 `HasDialog: Boolean`，和 `EditorKind` 互不相关。
+- **变通**：显示下拉列表，双击行名或按 Ctrl+Enter 打开对话框。
