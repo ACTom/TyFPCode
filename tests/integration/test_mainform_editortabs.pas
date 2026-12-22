@@ -30,6 +30,8 @@ type
     procedure ShowForm;
     procedure MiddleClickTab(AIndex: Integer);
     function MakeUnit(const AName: string): string;
+    procedure ShowTwoUnitsAndSettle;
+    procedure AssertSwitchingBackPaintsOnce;
     procedure NoteEditorPaint(Sender: TObject; C: TCanvas; const ARect: TRect);
     procedure Press(AKey: Word; AShift: TShiftState);
     procedure StartClean;
@@ -47,6 +49,7 @@ type
   published
     procedure OpeningTwoFilesShowsTwoTabs;
     procedure SwitchingTabsPaintsTheEditorOnce;
+    procedure SwitchingToAFileWithABreakpointPaintsItOnce;
     procedure ClickingATabActivatesItsDocument;
     procedure CancelAtTheSavePromptKeepsTheTab;
     procedure ADefinitionJumpOpensAPreviewThatTypingPromotes;
@@ -158,7 +161,7 @@ begin
   Inc(FEditorPaints);
 end;
 
-procedure TMainFormEditorTabsTests.SwitchingTabsPaintsTheEditorOnce;
+procedure TMainFormEditorTabsTests.ShowTwoUnitsAndSettle;
 var
   Deadline: QWord;
   Longer: string;
@@ -177,6 +180,10 @@ begin
     Application.ProcessMessages;
     Sleep(5);
   end;
+end;
+
+procedure TMainFormEditorTabsTests.AssertSwitchingBackPaintsOnce;
+begin
   (FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit)
     .OnDrawEditorBefore := @NoteEditorPaint;
   FEditorPaints := 0;
@@ -186,6 +193,22 @@ begin
   FForm.Poll;
   Application.ProcessMessages;
   AssertEquals('and is not drawn again on the next tick', 1, FEditorPaints);
+end;
+
+procedure TMainFormEditorTabsTests.SwitchingTabsPaintsTheEditorOnce;
+begin
+  ShowTwoUnitsAndSettle;
+  AssertSwitchingBackPaintsOnce;
+end;
+
+procedure TMainFormEditorTabsTests.SwitchingToAFileWithABreakpointPaintsItOnce;
+begin
+  ShowTwoUnitsAndSettle;
+  FForm.Controller.ToggleBreakpoint(FForm.Controller.Documents[0].Path, 1);
+  AssertSwitchingBackPaintsOnce;
+  AssertEquals('with its breakpoint in the gutter', 1,
+    (FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit)
+    .Strings.Bookmarks.Count);
 end;
 
 procedure TMainFormEditorTabsTests.OpeningTwoFilesShowsTwoTabs;
