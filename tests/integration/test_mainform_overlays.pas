@@ -5,7 +5,8 @@ unit test_mainform_overlays;
 interface
 
 uses
-  Windows, Classes, SysUtils, Controls, Forms, fpcunit, testregistry,
+  Windows, Classes, SysUtils, Controls, ExtCtrls, Forms, fpcunit,
+  testregistry,
   ATSynEdit, ATSynEdit_Commands, LCLType, tyControls.Types, tyControls.Base,
   tyControls.ListView, tyControls.Edit, tyControls.StatusBar,
   tyControls.ActivityIndicator, tyControls.ToolWindows, tyControls.Popover,
@@ -108,6 +109,7 @@ type
     procedure TheCommandCenterDropsFromTheTitleBar;
     procedure DownMovesTheSelectionFromTheQuery;
     procedure EnterRunsTheSelectedCommand;
+    procedure AChosenCommandDoesNotWaitForTheTick;
     procedure CtrlPOpensQuickOpen;
     procedure EscapeReturnsFocusToTheEditor;
     procedure EscapeFromTheQuickPickReturnsToTheTerminal;
@@ -753,6 +755,25 @@ begin
   FForm.Poll;
   AssertTrue('Enter runs Find', FindBar.Visible);
   AssertFalse('and closes the quick pick', FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.AChosenCommandDoesNotWaitForTheTick;
+var
+  Deadline: QWord;
+  FindBar: TControl;
+begin
+  FindBar := Child('FindBar') as TControl;
+  FForm.OpenCommandCenter;
+  TypeInto(QueryEdit, 'workbench.find');
+  (Child('PollTimer') as TTimer).Enabled := False;
+  SendKeyTo(QueryEdit, VK_RETURN);
+  Deadline := GetTickCount64 + 5000;
+  while not FindBar.Visible and (GetTickCount64 < Deadline) do
+  begin
+    Application.ProcessMessages;
+    Sleep(1);
+  end;
+  AssertTrue('the command runs once the key is handled', FindBar.Visible);
 end;
 
 procedure TMainFormOverlaysTests.CtrlPOpensQuickOpen;

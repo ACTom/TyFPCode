@@ -19,3 +19,9 @@ msgstr ""
 #, object-pascal-format
 msgid "No results for \"%s\"."
 msgstr ""
+
+#: tyfpcode.ui.searchview.searchrunningformat
+#, object-pascal-format
+msgid "Searching for \"%s\"..."
+msgstr ""
+

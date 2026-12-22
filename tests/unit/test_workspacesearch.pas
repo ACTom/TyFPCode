@@ -54,7 +54,8 @@ function TWorkspaceSearchTests.SearchResults(const ANeedle: UnicodeString;
   AGraph: TTyWorkspaceGraph;
   AStore: TTyDocumentStore): TTyWorkspaceSearchReport;
 begin
-  Result := TTyWorkspaceSearch.Execute(ANeedle, [], AGraph, AStore);
+  Result := TTyWorkspaceSearch.Run(
+    TTyWorkspaceSearch.Request(ANeedle, [], AGraph, AStore));
 end;
 
 procedure TWorkspaceSearchTests.SearchFindsMatchesAcrossTwoFiles;

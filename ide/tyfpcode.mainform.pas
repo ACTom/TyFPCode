@@ -195,7 +195,8 @@ type
     FRefactorPreviewWin: TTyToolWindow;
     FSearchFrame: TTySearchFrame;
     FSearchView: TTySearchView;
-    FLastSearchReport: TTyWorkspaceSearchReport;
+    FSearchedNeedle: UnicodeString;
+    FSearchNoticeAt: QWord;
     FOutlineFrame: TTyOutlineFrame;
     FFilesFrame: TTyExplorerFrame;
     FFilesFolder: string;
@@ -292,6 +293,8 @@ type
     FDesignerProcesses: ITyProcessFactory;
     FDesignerBaseProfileKey: string;
     FDesignerLoadStarted: QWord;
+    FAnswerTimer: TTimer;
+    FPollWanted: Boolean;
     FDesignAnswerTimer: TTimer;
     FShownTab: string;
     FDesignerSessionId: string;
@@ -483,6 +486,7 @@ type
     procedure HandleDefinitionClick(Sender: TObject);
     procedure HandleReferencesClick(Sender: TObject);
     procedure HandleSearchClick(Sender: TObject);
+    procedure RefreshSearch;
     procedure HandleSearchActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
     procedure RevealSearch;
@@ -745,6 +749,10 @@ type
     procedure WarmDesigner;
     procedure PollDesigner;
     procedure HandleDesignerRequest(Sender: TObject);
+    procedure HandleAnswerTimer(Sender: TObject);
+    procedure HandleActionWanted(Sender: TObject);
+    procedure ExpectAnswer;
+    procedure PollSoon;
     procedure HandleDesignAnswerTimer(Sender: TObject);
     procedure ShowPreparingWhenSlow;
     procedure HandleDesignerResponse(Sender: TObject;
@@ -1343,9 +1351,11 @@ const
     'opts=-MObjFPC -Scghi -O1 -gw3 -gl -l -vewnhibq -dLCL -dLCLwin32';
   MainFormCommandLineMissingFormat =
     'The file named on the command line was not found: %s';
+  AnswerIntervalMs = 10;
   DesignAnswerIntervalMs = 10;
   DesignPreparingAfterMs = 400;
   PollIntervalMs = 50;
+  SearchNoticeAfterMs = 300;
 
 type
   TWorkbenchDialogs = class(TInterfacedObject, ITyAppDialogs)
@@ -1519,6 +1529,8 @@ begin
     FPollTimer.Enabled := False;
   if Assigned(FDesignAnswerTimer) then
     FDesignAnswerTimer.Enabled := False;
+  if Assigned(FAnswerTimer) then
+    FAnswerTimer.Enabled := False;
   if Assigned(FQuickPick) then
   begin
     FQuickPick.OnHide := nil;
@@ -2377,6 +2389,7 @@ begin
   FWelcomeFrame.Parent := FCodeHost;
   FWelcomeFrame.Align := alClient;
   FWelcomeFrame.Visible := False;
+  FWelcomeFrame.OnActionWanted := @HandleActionWanted;
   FWelcomeFrame.OnOpenFile := @HandleOpenClick;
   FWelcomeFrame.OnNewFromTemplate := @HandleWelcomeTemplateClick;
   FWelcomeFrame.OnOpenRecent := @HandleWelcomeOpenRecent;
@@ -2621,9 +2634,15 @@ begin
   RefreshRecovery;
 
   FPollTimer := TTimer.Create(Self);
+  FPollTimer.Name := 'PollTimer';
   FPollTimer.Interval := PollIntervalMs;
   FPollTimer.OnTimer := @HandlePollTimer;
   FPollTimer.Enabled := True;
+  FAnswerTimer := TTimer.Create(Self);
+  FAnswerTimer.Name := 'AnswerTimer';
+  FAnswerTimer.Enabled := False;
+  FAnswerTimer.Interval := AnswerIntervalMs;
+  FAnswerTimer.OnTimer := @HandleAnswerTimer;
   FDesignAnswerTimer := TTimer.Create(Self);
   FDesignAnswerTimer.Name := 'DesignAnswerTimer';
   FDesignAnswerTimer.Enabled := False;
@@ -3624,11 +3643,13 @@ end;
 procedure TMainForm.HandleQuickPickInvokeRequest(Sender: TObject);
 begin
   FQuickPickInvokeWanted := True;
+  PollSoon;
 end;
 
 procedure TMainForm.HandleQuickPickCloseRequest(Sender: TObject);
 begin
   FQuickPickCloseWanted := True;
+  PollSoon;
 end;
 
 procedure TMainForm.HandleQuickPickShow(Sender: TObject);
@@ -5164,6 +5185,7 @@ procedure TMainForm.HandleCompletionActivate(ARow: TTyListRowId);
 begin
   FCompletionSurface.SelectRow(ARow);
   FCompletionActivated := True;
+  PollSoon;
 end;
 
 procedure TMainForm.RunPendingCompletion;
@@ -5176,6 +5198,7 @@ end;
 procedure TMainForm.HandleCompletionEditorExit(Sender: TObject);
 begin
   FCompletionDismiss := True;
+  PollSoon;
 end;
 
 function TMainForm.CompletionOpen: Boolean;
@@ -5246,6 +5269,7 @@ begin
     Exit;
   FController.GoToDefinition(FCodeEditor.Carets[0].PosY + 1,
     FCodeEditor.Carets[0].PosX + 1);
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleReferencesClick(Sender: TObject);
@@ -5261,14 +5285,29 @@ begin
     Exit;
   FController.RequestReferences(FCodeEditor.Carets[0].PosY + 1,
     FCodeEditor.Carets[0].PosX + 1);
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleSearchClick(Sender: TObject);
 begin
-  FLastSearchReport := FController.SearchWorkspace(
-    UnicodeString(FSearchFrame.QueryEdit.Text), FSearchFrame.Options);
-  FSearchView.Render(FLastSearchReport,
-    UnicodeString(FSearchFrame.QueryEdit.Text));
+  FSearchedNeedle := UnicodeString(FSearchFrame.QueryEdit.Text);
+  FSearchNoticeAt := GetTickCount64 + SearchNoticeAfterMs;
+  FController.StartSearch(FSearchedNeedle, FSearchFrame.Options);
+  ExpectAnswer;
+end;
+
+procedure TMainForm.RefreshSearch;
+var
+  Report: TTyWorkspaceSearchReport;
+begin
+  if FController.TakeSearchReport(Report) then
+    FSearchView.Render(Report, FSearchedNeedle)
+  else if FController.SearchPending and (FSearchNoticeAt > 0) and
+    (GetTickCount64 >= FSearchNoticeAt) then
+  begin
+    FSearchNoticeAt := 0;
+    FSearchView.RenderSearching(FSearchedNeedle);
+  end;
 end;
 
 procedure TMainForm.HandleSearchActivate(Sender: TTyCustomTreeView;
@@ -5348,16 +5387,19 @@ end;
 procedure TMainForm.HandleRenameApplyRequest(Sender: TObject);
 begin
   FRenameWanted := rsApply;
+  PollSoon;
 end;
 
 procedure TMainForm.HandleRenamePreviewRequest(Sender: TObject);
 begin
   FRenameWanted := rsPreview;
+  PollSoon;
 end;
 
 procedure TMainForm.HandleRenameCancelRequest(Sender: TObject);
 begin
   FRenameWanted := rsCancel;
+  PollSoon;
 end;
 
 procedure TMainForm.HandleRenameShow(Sender: TObject);
@@ -5431,8 +5473,10 @@ end;
 
 procedure TMainForm.RequestChangeStep(AStep: TTyChangeStep);
 begin
-  if ChangeBarOffers(AStep) then
-    FChangeWanted := AStep;
+  if not ChangeBarOffers(AStep) then
+    Exit;
+  FChangeWanted := AStep;
+  PollSoon;
 end;
 
 procedure TMainForm.RunPendingChange;
@@ -5525,6 +5569,7 @@ begin
   end;
   FRenameAwaiting := Step;
   FRenameFrame.ShowFinding;
+  ExpectAnswer;
 end;
 
 procedure TMainForm.NoteRenameAnswer;
@@ -5819,6 +5864,7 @@ begin
   FCompletionStart := FCodeEditor.Carets[0].PosX - Length(FCompletionPrefix);
   FController.RequestCompletion(FCompletionLine,
     FCodeEditor.Carets[0].PosX + 1, FCompletionPrefix);
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleCompletionKey(Sender: TObject; var Key: Word;
@@ -6102,7 +6148,10 @@ procedure TMainForm.HandleLeftBarMouseUp(Sender: TObject;
   Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   if (Button = mbLeft) and Assigned(FLeftBar.WindowAtPos(X, Y)) then
+  begin
     FStripClickPending := True;
+    PollSoon;
+  end;
 end;
 
 procedure TMainForm.HandleLeftBarKeyDown(Sender: TObject; var Key: Word;
@@ -7820,6 +7869,7 @@ begin
     Exit;
   HideDefinitionLink;
   FController.GoToDefinition(AY + 1, AX + 1);
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleCodeGutterClick(Sender: TObject; ABand: Integer;
@@ -13297,6 +13347,38 @@ begin
   FDesignAnswerTimer.Enabled := FDesignerClient.PendingCount > 0;
 end;
 
+procedure TMainForm.ExpectAnswer;
+begin
+  FAnswerTimer.Enabled := True;
+end;
+
+procedure TMainForm.PollSoon;
+begin
+  FPollWanted := True;
+  ExpectAnswer;
+end;
+
+procedure TMainForm.HandleActionWanted(Sender: TObject);
+begin
+  PollSoon;
+end;
+
+procedure TMainForm.HandleAnswerTimer(Sender: TObject);
+begin
+  FAnswerTimer.Enabled := False;
+  if FController.PollLanguageAnswer or FPollWanted then
+  begin
+    FPollWanted := False;
+    Poll;
+    if FRelaunching then
+      Exit;
+  end
+  else
+    RefreshSearch;
+  if FPollWanted or FController.AwaitsAnswer then
+    ExpectAnswer;
+end;
+
 procedure TMainForm.ShowPreparingWhenSlow;
 begin
   if (FDesignerSession.State in [dssProvisioning, dssLoading,
@@ -13329,6 +13411,7 @@ begin
   AnnounceDiscoveredToolchain;
   ApplyLayout;
   RefreshOutline;
+  RefreshSearch;
   RefreshFilesFolder;
   if FController.BuildStepsStarted <> FSeenBuildSteps then
   begin

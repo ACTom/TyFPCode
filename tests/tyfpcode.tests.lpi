@@ -204,6 +204,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="unit/test_backgroundsearch.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="unit/test_backgroundstart.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>

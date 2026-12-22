@@ -5,7 +5,7 @@ unit test_mainform_structured;
 interface
 
 uses
-  Classes, SysUtils, Controls, fpcunit, testregistry, ATSynEdit,
+  Classes, SysUtils, Controls, ExtCtrls, fpcunit, testregistry, ATSynEdit,
   LCLType, tyControls.TreeView, tyControls.ToolWindows, tyControls.FileSystem,
   tyControls.ShellTreeView, tyControls.GlyphButtons, tyfpcode.app.controller,
   tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe, tyControls.Edit,
@@ -30,6 +30,7 @@ type
     function Child(const AName: string): TComponent;
     function Editor: TATSynEdit;
     function OpenLinkedUnit: string;
+    procedure StopTheTick;
     procedure HoverWithCtrl(ALine, AColumn: Integer);
     function UnderlinedText: string;
     function OpenWithOutline: string;
@@ -95,6 +96,7 @@ type
     procedure FocusActivityBarFromExplorerAfterASwitch;
     procedure SearchIsATreeWithOptions;
     procedure EnterInTheQuerySearches;
+    procedure ASearchAnswersWithoutTheTick;
     procedure TheCaseButtonNarrowsTheSearch;
     procedure ActivatingAHitNavigates;
     procedure AHitPastTheEndOfAnEditedDocumentStillLands;
@@ -110,6 +112,7 @@ type
     procedure ReleasingCtrlTakesTheUnderlineAway;
     procedure CtrlClickMovesTheCaretInsteadOfAddingOne;
     procedure CtrlClickGoesToTheDefinition;
+    procedure ADefinitionArrivesWithoutTheTick;
     procedure AnIdlePollLeavesTheProblemsUngrouped;
     procedure DoubleClickingAProblemNavigates;
     procedure TheChevronCollapsesTheModelGroup;
@@ -413,6 +416,7 @@ end;
 
 procedure TMainFormStructuredTests.SearchFor(const ANeedle: string);
 var
+  Deadline: QWord;
   Key: Word;
 begin
   Search.QueryEdit.Text := ANeedle;
@@ -420,6 +424,15 @@ begin
   Key := VK_RETURN;
   Search.QueryEdit.OnKeyDown(Search.QueryEdit, Key, []);
   AssertEquals('Enter is taken by the query', 0, Key);
+  AssertTrue('the window goes on while the files are read',
+    FForm.Controller.SearchPending);
+  Deadline := GetTickCount64 + 20000;
+  while FForm.Controller.SearchPending and (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Sleep(1);
+  end;
+  AssertFalse('the search answers', FForm.Controller.SearchPending);
 end;
 
 function TMainFormStructuredTests.HitsUnder(const AFileName: string): Integer;
@@ -1312,6 +1325,31 @@ begin
     HitsUnder('helper.pas'));
 end;
 
+procedure TMainFormStructuredTests.StopTheTick;
+begin
+  (Child('PollTimer') as TTimer).Enabled := False;
+end;
+
+procedure TMainFormStructuredTests.ASearchAnswersWithoutTheTick;
+var
+  Deadline: QWord;
+  Key: Word;
+begin
+  OpenSearchProject;
+  StopTheTick;
+  Search.QueryEdit.Text := 'Foo';
+  Key := VK_RETURN;
+  Search.QueryEdit.OnKeyDown(Search.QueryEdit, Key, []);
+  Deadline := GetTickCount64 + 5000;
+  while (HitsUnder('helper.pas') = 0) and (GetTickCount64 < Deadline) do
+  begin
+    Application.ProcessMessages;
+    Sleep(1);
+  end;
+  AssertEquals('the hits show as soon as they are found', 2,
+    HitsUnder('helper.pas'));
+end;
+
 procedure TMainFormStructuredTests.TheCaseButtonNarrowsTheSearch;
 begin
   OpenSearchProject;
@@ -1553,6 +1591,26 @@ begin
   end;
   AssertTrue('Ctrl+click lands on the declaration: ' +
     Editor.Strings.Lines[Editor.Carets[0].PosY],
+    Pos('procedure Target', Editor.Strings.Lines[Editor.Carets[0].PosY]) > 0);
+end;
+
+procedure TMainFormStructuredTests.ADefinitionArrivesWithoutTheTick;
+var
+  Deadline: QWord;
+  Handled: Boolean;
+begin
+  OpenLinkedUnit;
+  HoverWithCtrl(9, 4);
+  StopTheTick;
+  Handled := False;
+  Editor.OnClickBefore(Editor, 4, 9, Handled);
+  Deadline := GetTickCount64 + 30000;
+  while (Editor.Carets[0].PosY = 0) and (GetTickCount64 < Deadline) do
+  begin
+    Application.ProcessMessages;
+    Sleep(1);
+  end;
+  AssertTrue('the caret moves as soon as the answer is there',
     Pos('procedure Target', Editor.Strings.Lines[Editor.Carets[0].PosY]) > 0);
 end;
 

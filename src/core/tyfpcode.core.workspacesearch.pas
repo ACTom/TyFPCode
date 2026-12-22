@@ -28,11 +28,28 @@ type
     Results: TTyWorkspaceSearchResults;
   end;
 
+  TTyOpenDocumentText = record
+    Path: string;
+    Text: UnicodeString;
+    Version: QWord;
+  end;
+
+  TTyWorkspaceSearchRequest = record
+    Needle: UnicodeString;
+    OpenDocuments: array of TTyOpenDocumentText;
+    Options: TTyFindOptions;
+    Paths: TTyWorkspaceSearchFiles;
+  end;
+
+  TTyStillWanted = function: Boolean of object;
+
   TTyWorkspaceSearch = class
   public
-    class function Execute(const ANeedle: UnicodeString;
+    class function Request(const ANeedle: UnicodeString;
       AOptions: TTyFindOptions; AGraph: TTyWorkspaceGraph;
-      AStore: TTyDocumentStore): TTyWorkspaceSearchReport; static;
+      AStore: TTyDocumentStore): TTyWorkspaceSearchRequest; static;
+    class function Run(const ARequest: TTyWorkspaceSearchRequest;
+      AStillWanted: TTyStillWanted = nil): TTyWorkspaceSearchReport; static;
   end;
 
 implementation
@@ -126,23 +143,21 @@ begin
   SetLength(Result, Count);
 end;
 
-function TryOpenText(const APath: string; AStore: TTyDocumentStore;
-  out AText: UnicodeString; out AVersion: QWord): Boolean;
+function TryOpenText(const APath: string;
+  const ARequest: TTyWorkspaceSearchRequest; out AText: UnicodeString;
+  out AVersion: QWord): Boolean;
 var
   Document: TTyDocument;
-  Stored: Integer;
+  Index: Integer;
 begin
   Result := False;
-  if Assigned(AStore) then
-  begin
-    Stored := AStore.IndexOfPath(APath);
-    if Stored >= 0 then
+  for Index := 0 to High(ARequest.OpenDocuments) do
+    if SameFileName(ARequest.OpenDocuments[Index].Path, APath) then
     begin
-      AText := AStore.Documents[Stored].Text;
-      AVersion := AStore.Documents[Stored].Version;
+      AText := ARequest.OpenDocuments[Index].Text;
+      AVersion := ARequest.OpenDocuments[Index].Version;
       Exit(True);
     end;
-  end;
   try
     Document := TTyDocument.Load(APath);
   except
@@ -160,9 +175,30 @@ begin
   Result := True;
 end;
 
-class function TTyWorkspaceSearch.Execute(const ANeedle: UnicodeString;
+class function TTyWorkspaceSearch.Request(const ANeedle: UnicodeString;
   AOptions: TTyFindOptions; AGraph: TTyWorkspaceGraph;
-  AStore: TTyDocumentStore): TTyWorkspaceSearchReport;
+  AStore: TTyDocumentStore): TTyWorkspaceSearchRequest;
+var
+  Index: Integer;
+begin
+  Result := Default(TTyWorkspaceSearchRequest);
+  Result.Needle := ANeedle;
+  Result.Options := AOptions;
+  Result.Paths := GraphFiles(AGraph);
+  if not Assigned(AStore) then
+    Exit;
+  SetLength(Result.OpenDocuments, AStore.Count);
+  for Index := 0 to AStore.Count - 1 do
+  begin
+    Result.OpenDocuments[Index].Path := AStore[Index].Path;
+    Result.OpenDocuments[Index].Text := AStore[Index].Text;
+    Result.OpenDocuments[Index].Version := AStore[Index].Version;
+  end;
+end;
+
+class function TTyWorkspaceSearch.Run(
+  const ARequest: TTyWorkspaceSearchRequest;
+  AStillWanted: TTyStillWanted): TTyWorkspaceSearchReport;
 var
   Count, Index: Integer;
   Finder: TTyFinder;
@@ -171,18 +207,20 @@ var
   Version: QWord;
 begin
   Result := Default(TTyWorkspaceSearchReport);
-  Result.Files := DistinctFiles(GraphFiles(AGraph));
-  if System.Length(ANeedle) = 0 then
+  Result.Files := DistinctFiles(ARequest.Paths);
+  if System.Length(ARequest.Needle) = 0 then
     Exit;
   Count := 0;
   Finder := TTyFinder.Create;
   try
     for Index := 0 to High(Result.Files) do
     begin
-      if not TryOpenText(Result.Files[Index], AStore, Text, Version) then
+      if Assigned(AStillWanted) and not AStillWanted() then
+        Break;
+      if not TryOpenText(Result.Files[Index], ARequest, Text, Version) then
         Continue;
       Finder.Text := Text;
-      for Match in Finder.FindAll(ANeedle, AOptions) do
+      for Match in Finder.FindAll(ARequest.Needle, ARequest.Options) do
       begin
         if Count = Length(Result.Results) then
           SetLength(Result.Results, Count * 2 + 64);

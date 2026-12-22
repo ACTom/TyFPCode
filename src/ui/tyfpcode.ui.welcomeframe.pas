@@ -30,6 +30,7 @@ type
   private
     FRecentPaths: TStringList;
     FHealthRows: TStringList;
+    FOnActionWanted: TNotifyEvent;
     FOnOpenFile: TNotifyEvent;
     FOnNewFromTemplate: TNotifyEvent;
     FOnOpenRecent: TTyWelcomeOpenEvent;
@@ -53,6 +54,8 @@ type
     procedure RunPendingAction;
     property PendingAction: TTyWelcomeAction read FPendingAction;
     property HealthRows: TStringList read FHealthRows;
+    property OnActionWanted: TNotifyEvent read FOnActionWanted
+      write FOnActionWanted;
     property OnOpenFile: TNotifyEvent read FOnOpenFile write FOnOpenFile;
     property OnNewFromTemplate: TNotifyEvent read FOnNewFromTemplate
       write FOnNewFromTemplate;
@@ -168,6 +171,8 @@ begin
   end;
   FPendingIndex := Index;
   FPendingAction := Requested;
+  if Assigned(FOnActionWanted) then
+    FOnActionWanted(Self);
 end;
 
 procedure TTyWelcomeFrame.ClickLinkForTest(const AHref: string);

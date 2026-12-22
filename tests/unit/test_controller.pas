@@ -443,7 +443,7 @@ type
     procedure ActiveContextCarriesProfileName;
     procedure OpenFileKeepsTargetAndProfile;
     procedure ProfileChangeKeepsArtifactIdentity;
-    procedure SearchWorkspaceFindsAcrossProjectAndPackage;
+    procedure ASearchFindsAcrossProjectAndPackage;
     procedure RenameResponseBuildsAPreviewThatCommits;
     procedure RenameCancelClearsThePreview;
     procedure AnAnswerAfterCancelIsDropped;
@@ -4698,7 +4698,23 @@ begin
   AssertEquals('a profile switch never re-identifies', Before, After);
 end;
 
-procedure TControllerTests.SearchWorkspaceFindsAcrossProjectAndPackage;
+procedure TControllerTests.ASearchFindsAcrossProjectAndPackage;
+
+  function SearchedFor(const ANeedle: UnicodeString):
+    TTyWorkspaceSearchReport;
+  var
+    Deadline: QWord;
+  begin
+    FController.StartSearch(ANeedle, []);
+    AssertTrue('the search is on its way', FController.SearchPending);
+    Deadline := GetTickCount64 + 20000;
+    while not FController.TakeSearchReport(Result) do
+    begin
+      AssertTrue('the search answers', GetTickCount64 < Deadline);
+      Sleep(1);
+    end;
+  end;
+
 var
   FoundPackage, FoundProject: Boolean;
   Index: Integer;
@@ -4708,13 +4724,13 @@ begin
     FController.OpenProject(CopyCorpusProject));
   AssertTrue('a workspace package must open',
     FController.OpenPackage(LpkFixturePath('minimal.lpk')));
-  Report := FController.SearchWorkspace(UnicodeString('HelperValue'), []);
+  Report := SearchedFor('HelperValue');
   FoundProject := False;
   for Index := 0 to High(Report.Results) do
     if Pos('helper.pas', Report.Results[Index].Path) > 0 then
       FoundProject := True;
   AssertTrue('a project unit match is found', FoundProject);
-  Report := FController.SearchWorkspace(UnicodeString('UnitOne'), []);
+  Report := SearchedFor('UnitOne');
   FoundPackage := False;
   for Index := 0 to High(Report.Results) do
     if Pos('unitone.pas', LowerCase(Report.Results[Index].Path)) > 0 then

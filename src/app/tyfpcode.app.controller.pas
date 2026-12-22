@@ -16,7 +16,8 @@ uses
   tyfpcode.core.process, tyfpcode.core.project, tyfpcode.core.projectgroup,
   tyfpcode.core.settings,
   tyfpcode.core.workspaceedit, tyfpcode.core.workspacegraph,
-  tyfpcode.core.workspacesearch, tyfpcode.lazarus.lpkprovider,
+  tyfpcode.core.backgroundsearch, tyfpcode.core.workspacesearch,
+  tyfpcode.lazarus.lpkprovider,
   tyfpcode.core.setaside, tyfpcode.debug.client, tyfpcode.debug.payload,
   tyfpcode.term.session, tyfpcode.term.store, tyfpcode.term.task,
   tyfpcode.term.commandtask, tyfpcode.term.history, tyfpcode.term.variables,
@@ -320,6 +321,7 @@ type
     FHealthFindings: TTyPackageHealthFindings;
     FLastExitCode: Integer;
     FLanguage: TTyLanguageClient;
+    FSearch: TTyBackgroundSearch;
     FLanguageReason: string;
     FLastStopOutcome: TProcessStopOutcome;
     FMergeSessions: array of TTyMergeSession;
@@ -694,8 +696,12 @@ type
     function RequestRename(ALine, AColumn: Integer;
       const ANewName: UnicodeString): Boolean;
     function CommitRename(out AReason: string): Boolean;
-    function SearchWorkspace(const ANeedle: UnicodeString;
-      AOptions: TTyFindOptions): TTyWorkspaceSearchReport;
+    function AwaitsAnswer: Boolean;
+    function PollLanguageAnswer: Boolean;
+    function SearchPending: Boolean;
+    function TakeSearchReport(out AReport: TTyWorkspaceSearchReport): Boolean;
+    procedure StartSearch(const ANeedle: UnicodeString;
+      AOptions: TTyFindOptions);
     function NavigateDiagnostic(ARow: Integer): Boolean;
     function NavigateDiagnosticRecord(
       const ADiagnostic: TCompilerDiagnostic): Boolean;
@@ -1209,6 +1215,7 @@ begin
   FPrimaryConfigPath := APrimaryConfigPath;
   FWorkerPath := AWorkerPath;
   FLanguage := TTyLanguageClient.Create(AProcesses, AWorkerPath);
+  FSearch := TTyBackgroundSearch.Create;
   FDependencies := TStringList.Create;
   FDependencies.OwnsObjects := True;
   FLanguage.OnResponse := @HandleLanguageResponse;
@@ -1252,6 +1259,7 @@ var
   Index: Integer;
 begin
   StopActiveOperation;
+  FreeAndNil(FSearch);
   FreeAndNil(FDebug);
   FreeAndNil(FDependencies);
   FreeAndNil(FPackageLinks);
@@ -1925,10 +1933,37 @@ begin
   FRenameRequestPending := False;
 end;
 
-function TAppController.SearchWorkspace(const ANeedle: UnicodeString;
-  AOptions: TTyFindOptions): TTyWorkspaceSearchReport;
+procedure TAppController.StartSearch(const ANeedle: UnicodeString;
+  AOptions: TTyFindOptions);
 begin
-  Result := TTyWorkspaceSearch.Execute(ANeedle, AOptions, FGraph, FStore);
+  FSearch.Start(TTyWorkspaceSearch.Request(ANeedle, AOptions, FGraph,
+    FStore));
+end;
+
+function TAppController.AwaitsAnswer: Boolean;
+begin
+  Result := FSearch.Pending or
+    (Assigned(FLanguage) and FLanguage.AwaitsAnswer);
+end;
+
+function TAppController.PollLanguageAnswer: Boolean;
+begin
+  Result := Assigned(FLanguage) and FLanguage.AwaitsAnswer;
+  if not Result then
+    Exit;
+  FLanguage.Poll;
+  Result := not FLanguage.AwaitsAnswer;
+end;
+
+function TAppController.SearchPending: Boolean;
+begin
+  Result := FSearch.Pending;
+end;
+
+function TAppController.TakeSearchReport(
+  out AReport: TTyWorkspaceSearchReport): Boolean;
+begin
+  Result := FSearch.TryTake(AReport);
 end;
 
 function TAppController.ModifiedProjectUnitCount: Integer;
