@@ -29,6 +29,9 @@ type
     TabOrder: Integer;
     Text: string;
     IsIcon: Boolean;
+    IsMenu: Boolean;
+    IsMenuItem: Boolean;
+    ShortcutText: string;
   end;
 
   TTyDesignHandler = record
@@ -40,6 +43,7 @@ type
   TTyDesignScene = record
     RootName: string;
     RootClass: string;
+    MenuName: string;
     Width: Integer;
     Height: Integer;
     Left: Integer;
@@ -73,6 +77,8 @@ procedure DesignSceneMove(var AScene: TTyDesignScene; const AName: string;
   ALeft, ATop, AWidth, AHeight: Integer);
 function DesignSceneBounds(const AScene: TTyDesignScene; const AName: string;
   out ABounds: TRect): Boolean;
+function DesignSceneChildren(const AScene: TTyDesignScene;
+  const AParent: string): TStringArray;
 function DesignSceneNextTab(const AScene: TTyDesignScene;
   const AParent: string; const AWithout: array of string): Integer;
 
@@ -130,6 +136,7 @@ begin
     Root := TJSONObject(Data);
     AScene.RootName := Root.Get('name', '');
     AScene.RootClass := Root.Get('class', '');
+    AScene.MenuName := Root.Get('menu', '');
     AScene.Width := Root.Get('width', 0);
     AScene.Height := Root.Get('height', 0);
     AScene.Left := Root.Get('left', 0);
@@ -164,6 +171,9 @@ begin
         AScene.Items[Count].Inline_ := Child.Get('inline', False);
         AScene.Items[Count].TabOrder := Child.Get('tab', -1);
         AScene.Items[Count].Text := Child.Get('text', '');
+        AScene.Items[Count].IsMenu := Child.Get('menu', False);
+        AScene.Items[Count].IsMenuItem := Child.Get('menuitem', False);
+        AScene.Items[Count].ShortcutText := Child.Get('shortcut', '');
         if not AScene.Items[Count].IsControl and
           (AScene.Items[Count].ParentName = '') then
         begin
@@ -302,6 +312,30 @@ function DesignSceneContainer(const AScene: TTyDesignScene; AX, AY: Integer;
   const AWithout: array of string): string;
 begin
   Result := TopmostAt(AScene, AX, AY, True, AWithout);
+end;
+
+function DesignSceneChildren(const AScene: TTyDesignScene;
+  const AParent: string): TStringArray;
+var
+  Index, Place: Integer;
+  Orders: array of Integer;
+begin
+  Result := nil;
+  Orders := nil;
+  for Index := 0 to High(AScene.Items) do
+  begin
+    if not SameText(AScene.Items[Index].ParentName, AParent) then
+      Continue;
+    Place := Length(Result);
+    if AScene.Items[Index].IsMenuItem then
+      while (Place > 0) and (Orders[Place - 1] > AScene.Items[Index].Z) do
+        Dec(Place);
+    Insert(AScene.Items[Index].Name, Result, Place);
+    if AScene.Items[Index].IsMenuItem then
+      Insert(AScene.Items[Index].Z, Orders, Place)
+    else
+      Insert(-1, Orders, Place);
+  end;
 end;
 
 function DesignSceneNextTab(const AScene: TTyDesignScene;

@@ -40,6 +40,7 @@ type
     procedure ARenameReachesTheUnit;
     procedure TheTreeSelectsAndIsSelected;
     procedure AligningAndOrderingFromTheMenu;
+    procedure AMenuIsBuiltItemByItem;
     procedure TheTabOrderIsClicked;
     procedure ATabOfAPageControlIsShown;
     procedure TextTypedInTheLfmChangesTheDesign;
@@ -55,6 +56,7 @@ uses
   tyControls.TabSet, tyControls.TabStrip,
   tyfpcode.app.designer, tyfpcode.app.editortabs, tyfpcode.design.details,
   tyfpcode.design.scene, tyfpcode.ui.designcanvas, tyfpcode.ui.designmenu,
+  tyfpcode.ui.menueditor,
   test_support;
 
 function TMainFormDesignEditingTests.Selected: string;
@@ -473,6 +475,9 @@ begin
   Click('Edit1');
   AssertEquals('the tree follows the design', 1,
     Inspector.ComponentTree.SelectedCount);
+  Click('Button1', [ssShift]);
+  AssertEquals('with everything that is selected', 2,
+    Inspector.ComponentTree.SelectedCount);
   Inspector.PickInTree('Button2');
   Settle;
   AssertEquals('and the design the tree', 'Button2', Selected);
@@ -499,6 +504,66 @@ begin
   RunMenu('Change Parent>Panel1: TPanel');
   AssertTrue('the button moves into the panel',
     Has('    object Button2: TButton'#10, LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.AMenuIsBuiltItemByItem;
+var
+  Editor: TTyMenuEditorFrame;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Editor := Form.DesignDesk.MenuEditor;
+  AssertFalse('no menu, no menu editor', Editor.Visible);
+  PickComponent('TMainMenu');
+  MouseDown(200, 200);
+  MouseUp(200, 200);
+  Settle;
+  AssertTrue('a menu brings its editor', Editor.Visible);
+  AssertTrue('the form takes the menu', Has('  Menu = MainMenu1'#10,
+    LfmText));
+  Editor.ItemButton.Click;
+  Settle;
+  AssertEquals('the new item is selected', 'MenuItem1', Selected);
+  TypeValue('Caption', '&File');
+  Editor.ChildButton.Click;
+  Settle;
+  TypeValue('Caption', '&Open...');
+  TypeValue('ShortCut', 'Ctrl+O');
+  Editor.LineButton.Click;
+  Settle;
+  Editor.ItemButton.Click;
+  Settle;
+  TypeValue('Caption', 'E&xit');
+  KeepPicture('AMenuIsBuiltItemByItem-items');
+  AssertEquals('the items stand in order',
+    'MenuItem1,MenuItem2,Separator1,MenuItem3', JoinNames(Editor.Names));
+  AssertTrue('and are written like Lazarus writes them',
+    Has('    object MenuItem1: TMenuItem'#10 +
+    '      Caption = ''&File'''#10 +
+    '      object MenuItem2: TMenuItem'#10 +
+    '        Caption = ''&Open...'''#10 +
+    '        ShortCut = 16463'#10'      end'#10 +
+    '      object Separator1: TMenuItem'#10 +
+    '        Caption = ''-'''#10'      end'#10, LfmText));
+  Editor.UpButton.Click;
+  Settle;
+  AssertEquals('an item moves up',
+    'MenuItem1,MenuItem2,MenuItem3,Separator1', JoinNames(Editor.Names));
+  Editor.OutButton.Click;
+  Settle;
+  AssertEquals('and out of its submenu', 'MenuItem1', JoinNames(
+    [Designer.Scene.Items[DesignSceneIndexOf(Designer.Scene,
+    'MenuItem1')].Name]));
+  AssertEquals('to the menu itself', 'MainMenu1', Designer.Scene.Items[
+    DesignSceneIndexOf(Designer.Scene, 'MenuItem3')].ParentName);
+  Editor.DeleteButton.Click;
+  Settle;
+  AssertFalse('and goes', Has('MenuItem3', LfmText));
+  Editor.Pick('MenuItem2');
+  Settle;
+  Editor.ClickButton.Click;
+  Settle;
+  AssertTrue('its handler is made',
+    Has('procedure TForm1.MenuItem2Click(Sender: TObject);', UnitText));
 end;
 
 procedure TMainFormDesignEditingTests.TheTabOrderIsClicked;

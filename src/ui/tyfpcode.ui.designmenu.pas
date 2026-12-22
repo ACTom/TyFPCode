@@ -199,7 +199,7 @@ procedure TTyDesignMenu.Fill(ARoot: TMenuItem);
 var
   Change, Chosen: Boolean;
   Index: Integer;
-  Item, Sub: TMenuItem;
+  Item, Outer, Sub: TMenuItem;
   RootChosen: Boolean;
 
   function Submenu(const ACaption: string; AEnabled: Boolean): TMenuItem;
@@ -217,11 +217,15 @@ begin
   Change := FDesigner.CanChange;
   RootChosen := SameText(FDesigner.Primary, FDesigner.Scene.RootName);
   Chosen := (Length(FDesigner.Selection) > 0) and not RootChosen;
+  Outer := ARoot;
   for Index := 0 to High(FDesigner.Verbs) do
   begin
+    Sub := ARoot;
+    if FDesigner.Verbs[Index].Depth > 0 then
+      Sub := Outer;
     if FDesigner.Verbs[Index].Caption = '-' then
     begin
-      AddLine(ARoot);
+      AddLine(Sub);
       Continue;
     end;
     Item := TMenuItem.Create(ARoot);
@@ -230,7 +234,9 @@ begin
     Item.Checked := FDesigner.Verbs[Index].Checked;
     Item.Tag := Index;
     Item.OnClick := @HandleVerb;
-    ARoot.Add(Item);
+    Sub.Add(Item);
+    if Sub = ARoot then
+      Outer := Item;
   end;
   AddLine(ARoot);
   Add(ARoot, tdmUndo, DesignMenuUndo, FDesigner.CanUndo,
@@ -378,7 +384,8 @@ end;
 
 procedure TTyDesignMenu.HandleVerb(Sender: TObject);
 begin
-  FCanvas.RunVerb(TMenuItem(Sender).Tag);
+  if TMenuItem(Sender).Count = 0 then
+    FCanvas.RunVerb(FDesigner.Verbs[TMenuItem(Sender).Tag].Action);
 end;
 
 end.

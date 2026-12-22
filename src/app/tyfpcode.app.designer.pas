@@ -153,7 +153,9 @@ type
     procedure EditProperty(const APath: string; const ADesk: TRect);
     procedure SetEvent(const APath, AHandler: string);
     procedure OpenEvent(const APath: string);
-    procedure RunVerb(AIndex: Integer; const ADesk: TRect);
+    procedure RunVerb(const AAction: string; const ADesk: TRect);
+    procedure AddMenuItem(const AParent, ACaption: string; APlace: Integer);
+    procedure MoveMenuItem(const AName, AParent: string; APlace: Integer);
     procedure EditDefault(const ADesk: TRect);
     procedure Press(const AName: string; AX, AY: Integer);
     procedure RaiseDialog;
@@ -1391,12 +1393,35 @@ begin
   Queue(Request);
 end;
 
-procedure TTyDesigner.RunVerb(AIndex: Integer; const ADesk: TRect);
+procedure TTyDesigner.AddMenuItem(const AParent, ACaption: string;
+  APlace: Integer);
+var
+  Request: TTyDesignerRequest;
+begin
+  Request := ChangeRequest('menuadd', nil);
+  Request.ParentName := AParent;
+  Request.Name := ACaption;
+  Request.Value := IntToStr(APlace);
+  Queue(Request);
+end;
+
+procedure TTyDesigner.MoveMenuItem(const AName, AParent: string;
+  APlace: Integer);
+var
+  Request: TTyDesignerRequest;
+begin
+  Request := ChangeRequest('menumove', [AName]);
+  Request.ParentName := AParent;
+  Request.Value := IntToStr(APlace);
+  Queue(Request);
+end;
+
+procedure TTyDesigner.RunVerb(const AAction: string; const ADesk: TRect);
 var
   Request: TTyDesignerRequest;
 begin
   Request := ChangeRequest('verb', FSelection);
-  Request.Value := IntToStr(AIndex);
+  Request.Value := AAction;
   SetDesk(Request, ADesk);
   Queue(Request);
 end;

@@ -80,7 +80,7 @@ type
 implementation
 
 uses
-  Windows, TypInfo, Graphics, ComCtrls, Menus, LCLType, LMessages,
+  Windows, TypInfo, Graphics, ComCtrls, Menus, LCLProc, LCLType, LMessages,
   tyfpcode.design.lfmtext, tyfpcode.designerhost.classes, tyfpcode.designerhost.profile,
   tyfpcode.designerhost.images;
 
@@ -349,8 +349,17 @@ var
       begin
         Entry.Add('left', LeftOf(AComponent));
         Entry.Add('top', TopOf(AComponent));
+        if AComponent is TMenu then
+          Entry.Add('menu', True);
         if AComponent is TMenuItem then
+        begin
+          Entry.Add('menuitem', True);
+          Entry.Add('z', TMenuItem(AComponent).MenuIndex);
           Entry.Add('text', TMenuItem(AComponent).Caption);
+          if TMenuItem(AComponent).ShortCut <> 0 then
+            Entry.Add('shortcut',
+              ShortCutToText(TMenuItem(AComponent).ShortCut));
+        end;
       end;
     end;
     if csInline in AComponent.ComponentState then
@@ -373,6 +382,8 @@ begin
     begin
       RootEntry.Add('name', FRoot.Name);
       RootEntry.Add('class', FRoot.ClassName);
+      if (FRoot is TCustomForm) and Assigned(TCustomForm(FRoot).Menu) then
+        RootEntry.Add('menu', TCustomForm(FRoot).Menu.Name);
       if FRoot is TControl then
       begin
         RootEntry.Add('left', TControl(FRoot).Left);

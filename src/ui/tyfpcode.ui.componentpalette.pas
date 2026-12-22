@@ -76,7 +76,7 @@ implementation
 {$R *.lfm}
 
 uses
-  LCLIntf;
+  LCLIntf, tyControls.Icons.Lucide;
 
 const
   FirstPages: array[0..8] of string = ('Standard', 'Additional',
@@ -90,6 +90,7 @@ const
 constructor TTyComponentPaletteFrame.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  IconsButton.IconFont := TyLucideFont;
   FClosedPages := TStringList.Create;
   FClosedPages.Add('+' + FirstPages[0]);
   FRecent := TStringList.Create;

@@ -5,7 +5,7 @@ unit tyfpcode.designerhost.changes;
 interface
 
 uses
-  Classes, SysUtils, TypInfo, Controls, PropEdits, PropEditUtils,
+  Classes, SysUtils, TypInfo, Controls, Menus, PropEdits, PropEditUtils,
   tyfpcode.design.details, tyfpcode.designerhost.forms,
   tyfpcode.designerhost.bridge, tyfpcode.designerhost.inspector;
 
@@ -47,6 +47,9 @@ type
     procedure ChangeProperty(const ARequest: TTyDesignRequest);
     procedure ChangeRename(const ARequest: TTyDesignRequest);
     procedure ChangeTabOrder(const ARequest: TTyDesignRequest);
+    function MenuAt(const APath: string): TMenuItem;
+    procedure ChangeMenuAdd(const ARequest: TTyDesignRequest);
+    procedure ChangeMenuMove(const ARequest: TTyDesignRequest);
     procedure ChangeVerb(const ARequest: TTyDesignRequest);
     procedure Place(AComponent: TComponent; ALeft, ATop: Integer);
     procedure Remove(AComponent: TComponent);
@@ -69,7 +72,7 @@ function TopOf(AComponent: TComponent): Integer;
 implementation
 
 uses
-  Forms, Menus, ComponentEditors, tyfpcode.designerhost.classes;
+  Forms, ComponentEditors, tyfpcode.designerhost.classes;
 
 type
   TTyControlAccess = class(TControl);
@@ -89,6 +92,7 @@ resourcestring
   ChangeNameTaken = 'the name "%s" is taken.';
   ChangeNameInvalid = '"%s" is not a name.';
   ChangeNoSuchValue = '%s does not take the value "%s".';
+  ChangeNoMenu = '%s is no menu.';
   ChangeNoVerb = '%s offers no such action.';
 
 function LeftOf(AComponent: TComponent): Integer;
@@ -676,23 +680,122 @@ begin
   FEnvironment.NoteChange;
 end;
 
+function TTyDesignChanges.MenuAt(const APath: string): TMenuItem;
+var
+  Component: TComponent;
+begin
+  Component := ComponentAt(APath);
+  if Component is TMenu then
+    Exit(TMenu(Component).Items);
+  if Component is TMenuItem then
+    Exit(TMenuItem(Component));
+  raise ETyDesignChange.CreateFmt(ChangeNoMenu, [APath]);
+end;
+
+procedure TTyDesignChanges.ChangeMenuAdd(const ARequest: TTyDesignRequest);
+var
+  Item, Parent: TMenuItem;
+  Position: Integer;
+begin
+  Parent := MenuAt(ARequest.Parent);
+  Item := TMenuItem.Create(FEnvironment.Root);
+  try
+    if ARequest.Name = '-' then
+      Item.Name := FEnvironment.UniqueName('TSeparator', FEnvironment.Root)
+    else
+      Item.Name := FEnvironment.UniqueName(Item.ClassName,
+        FEnvironment.Root);
+    Item.Caption := ARequest.Name;
+    if Item.Caption = '' then
+      Item.Caption := Item.Name;
+    Position := StrToIntDef(ARequest.Value, Parent.Count);
+    if (Position < 0) or (Position > Parent.Count) then
+      Position := Parent.Count;
+    Parent.Insert(Position, Item);
+  except
+    Item.Free;
+    raise;
+  end;
+  FEnvironment.Hook.PersistentAdded(Item, True);
+  FEnvironment.Select([Item]);
+  FLabel := 'Create ' + Item.Name;
+  FEnvironment.NoteChange;
+end;
+
+procedure TTyDesignChanges.ChangeMenuMove(const ARequest: TTyDesignRequest);
+var
+  Item, Outer, Parent: TMenuItem;
+  Position: Integer;
+begin
+  Item := MenuAt(ARequest.Selection[0]);
+  Parent := MenuAt(ARequest.Parent);
+  Outer := Parent;
+  while Assigned(Outer) do
+  begin
+    if Outer = Item then
+      raise ETyDesignChange.CreateFmt(ChangeIntoItself, [Item.Name]);
+    Outer := Outer.Parent;
+  end;
+  if not Assigned(Item.Parent) then
+    raise ETyDesignChange.CreateFmt(ChangeNoMenu, [ARequest.Selection[0]]);
+  Position := StrToIntDef(ARequest.Value, Parent.Count);
+  if Item.Parent = Parent then
+  begin
+    if Position >= Parent.Count then
+      Position := Parent.Count - 1;
+    if Position < 0 then
+      Position := 0;
+    Item.MenuIndex := Position;
+  end
+  else
+  begin
+    if (Position < 0) or (Position > Parent.Count) then
+      Position := Parent.Count;
+    Item.Parent.Remove(Item);
+    Parent.Insert(Position, Item);
+  end;
+  FEnvironment.Select([Item]);
+  FLabel := 'Move ' + Item.Name;
+  FEnvironment.NoteChange;
+end;
+
 procedure TTyDesignChanges.ChangeVerb(const ARequest: TTyDesignRequest);
 var
+  Child, Cut: Integer;
   Component: TComponent;
   Editor: TBaseComponentEditor;
   Index: Integer;
+  Item: TMenuItem;
 begin
   Component := ComponentAt(ARequest.Selection[0]);
   Chosen(ARequest);
   Editor := GetComponentEditor(Component, FEnvironment.Designer);
-  Index := StrToIntDef(ARequest.Value, -1);
+  Cut := Pos('/', ARequest.Value);
+  Child := -1;
+  if Cut > 0 then
+    Child := StrToIntDef(Copy(ARequest.Value, Cut + 1, MaxInt), -1)
+  else
+    Cut := Length(ARequest.Value) + 1;
+  Index := StrToIntDef(Copy(ARequest.Value, 1, Cut - 1), -1);
   try
     if not Assigned(Editor) or (Index < 0) or (Index >= Editor.GetVerbCount)
     then
       raise ETyDesignChange.CreateFmt(ChangeNoVerb, [ARequest.Selection[0]]);
     FLabel := StringReplace(Editor.GetVerb(Index), '&', '', [rfReplaceAll]) +
       ' (' + ARequest.Selection[0] + ')';
-    Editor.ExecuteVerb(Index);
+    if Child < 0 then
+      Editor.ExecuteVerb(Index)
+    else
+    begin
+      Item := TMenuItem.Create(nil);
+      try
+        Editor.PrepareItem(Index, Item);
+        if Child < Item.Count then
+          Item.Items[Child].Click;
+      finally
+        Item.Free;
+      end;
+    end;
   finally
     Editor.Free;
   end;
@@ -720,6 +823,7 @@ begin
   FLabel := '';
   FRenames := nil;
   if (Length(ARequest.Selection) = 0) and (ARequest.Operation <> 'create') and
+    (ARequest.Operation <> 'menuadd') and
     (ARequest.Operation <> 'paste') then
     raise ETyDesignChange.CreateFmt(ChangeUnknownComponent, ['']);
   case ARequest.Operation of
@@ -733,6 +837,8 @@ begin
     'taborder': ChangeTabOrder(ARequest);
     'paste': ChangePaste(ARequest);
     'verb': ChangeVerb(ARequest);
+    'menuadd': ChangeMenuAdd(ARequest);
+    'menumove': ChangeMenuMove(ARequest);
     'default': ChangeDefault(ARequest);
     'renamemethod':
       begin
@@ -758,9 +864,26 @@ end;
 function TTyDesignChanges.Verbs(
   const ASelection: TStringArray): TTyDesignVerbs;
 var
+  Child: Integer;
   Editor: TBaseComponentEditor;
   Index: Integer;
   Item: TMenuItem;
+
+  procedure Offer(AItem: TMenuItem; ADepth: Integer; const AAction: string);
+  var
+    Verb: TTyDesignVerb;
+  begin
+    if not AItem.Visible then
+      Exit;
+    Verb.Caption := AItem.Caption;
+    Verb.Enabled := AItem.Enabled;
+    Verb.Checked := AItem.Checked;
+    Verb.Depth := ADepth;
+    Verb.Action := AAction;
+    SetLength(Result, Length(Result) + 1);
+    Result[High(Result)] := Verb;
+  end;
+
 begin
   Result := nil;
   if Length(ASelection) <> 1 then
@@ -770,16 +893,16 @@ begin
   if not Assigned(Editor) then
     Exit;
   try
-    SetLength(Result, Editor.GetVerbCount);
-    for Index := 0 to High(Result) do
+    for Index := 0 to Editor.GetVerbCount - 1 do
     begin
       Item := TMenuItem.Create(nil);
       try
         Item.Caption := Editor.GetVerb(Index);
         Editor.PrepareItem(Index, Item);
-        Result[Index].Caption := Item.Caption;
-        Result[Index].Enabled := Item.Enabled and Item.Visible;
-        Result[Index].Checked := Item.Checked;
+        Offer(Item, 0, IntToStr(Index));
+        for Child := 0 to Item.Count - 1 do
+          Offer(Item.Items[Child], 1, IntToStr(Index) + '/' +
+            IntToStr(Child));
       finally
         Item.Free;
       end;

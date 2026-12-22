@@ -249,7 +249,7 @@ begin
   Result := AScene.RootName + ':' + AScene.RootClass;
   for Item in AScene.Items do
     Result := Result + #10 + Item.ParentName + '/' + Item.Name + ':' +
-      Item.ClassName;
+      Item.ClassName + IntToStr(Ord(Item.IsMenuItem) * Item.Z);
 end;
 
 procedure TTyObjectInspectorFrame.AddTreeItem(AParent: TTyTreeNodeItem;
@@ -271,14 +271,13 @@ var
 
   procedure AddChildren(AParent: TTyTreeNodeItem; const AParentName: string);
   var
-    Index: Integer;
+    Child: string;
     Item: TTyDesignSceneItem;
   begin
-    for Index := 0 to High(FDesigner.Scene.Items) do
+    for Child in DesignSceneChildren(FDesigner.Scene, AParentName) do
     begin
-      Item := FDesigner.Scene.Items[Index];
-      if not SameText(Item.ParentName, AParentName) then
-        Continue;
+      Item := FDesigner.Scene.Items[DesignSceneIndexOf(FDesigner.Scene,
+        Child)];
       AddTreeItem(AParent, Item.Name, Item.Name + ': ' + Item.ClassName,
         Item.ClassName);
       AddChildren(FItems[High(FItems)], Item.Name);
@@ -324,12 +323,15 @@ begin
     First := nil;
     ComponentTree.ClearSelection;
     for Index := 0 to High(FNames) do
-      if FDesigner.IsSelected(FNames[Index]) then
+      if SameText(FNames[Index], FDesigner.Primary) then
       begin
-        ComponentTree.NodeSelected[FItems[Index].Node] := True;
-        if SameText(FNames[Index], FDesigner.Primary) then
-          First := FItems[Index].Node;
+        First := FItems[Index].Node;
+        ComponentTree.NodeSelected[First] := True;
       end;
+    for Index := 0 to High(FNames) do
+      if FDesigner.IsSelected(FNames[Index]) then
+        ComponentTree.InternalSetSelected(FItems[Index].Node, True);
+    ComponentTree.Invalidate;
     if Assigned(First) then
       ComponentTree.ScrollIntoView(First);
   finally

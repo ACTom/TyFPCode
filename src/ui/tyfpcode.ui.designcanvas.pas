@@ -23,6 +23,12 @@ type
     Target: TRect;
   end;
 
+  TTyMenuBarPart = record
+    Name: string;
+    Caption: string;
+    Area: TRect;
+  end;
+
   TTyDesignOptions = record
     ShowGrid: Boolean;
     SnapToGrid: Boolean;
@@ -65,6 +71,8 @@ type
     FOrdering: Boolean;
     FOrderParent: string;
     FPicture: TBGRABitmap;
+    FMenuBar: array of TTyMenuBarPart;
+    FMenuBarHeight: Integer;
     FPressedName: string;
     FSides: TTySides;
     FStale: Boolean;
@@ -75,6 +83,7 @@ type
     function DesignPoint(AX, AY: Integer): TPoint;
     function GestureBounds: TRect;
     function GestureText: string;
+    function MenuBarHit(AX, AY: Integer): string;
     function HandlePoints(const ABounds: TRect): TTyHandlePoints;
     function SidesAt(const APoint: TPoint): TTySides;
     function SnapFor(const AParent: string): TTySnap;
@@ -102,8 +111,10 @@ type
       const AText: string);
     procedure PaintGesture(APainter: TTyPainter);
     procedure PaintIcons(APainter: TTyPainter);
+    procedure PaintMenuBar(APainter: TTyPainter);
     procedure PaintOrder(APainter: TTyPainter);
     procedure PaintSelection(APainter: TTyPainter);
+    procedure ReadMenuBar;
     procedure RememberStart;
     procedure SetOptions(const AValue: TTyDesignOptions);
     procedure ShowCursorAt(const APoint: TPoint);
@@ -124,7 +135,7 @@ type
     procedure Arm(const AClassText: string; AStays: Boolean);
     procedure StartOrdering;
     procedure StopOrdering;
-    procedure RunVerb(AIndex: Integer);
+    procedure RunVerb(const AAction: string);
     procedure TakeFocus;
     function DropAt(const AScreen: TPoint; const AClassText: string): Boolean;
     function HasPicture: Boolean;
@@ -169,6 +180,8 @@ const
   HandleReach = 5;
   DragThreshold = 4;
   SmallestDrawn = 6;
+  MenuBarSize = 22;
+  MenuBarFont = 'Segoe UI';
 
   ArrowCursors: array[Boolean, Boolean] of TCursor = ((crDefault, crSizeNS),
     (crSizeWE, crSizeNWSE));
@@ -253,6 +266,7 @@ begin
   if tdpScene in AParts then
   begin
     FGridStale := True;
+    ReadMenuBar;
     SizeSurface;
   end;
   if tdpPicture in AParts then
@@ -361,7 +375,7 @@ begin
         end;
     end;
   Inc(Width_, 2 * DesignCanvasMargin);
-  Inc(Height_, 2 * DesignCanvasMargin);
+  Inc(Height_, 2 * DesignCanvasMargin + FMenuBarHeight);
   if (CanvasSurface.Width <> Width_) or (CanvasSurface.Height <> Height_) then
     CanvasSurface.SetBounds(CanvasSurface.Left, CanvasSurface.Top, Width_,
       Height_);
@@ -726,6 +740,12 @@ begin
   FDown := DesignPoint(X, Y);
   FNow := FDown;
   Named := DesignSceneHit(FDesigner.Scene, FDown.X, FDown.Y);
+  if (Button = mbLeft) and (FArmedClass = '') and not FOrdering and
+    (MenuBarHit(X, Y) <> '') then
+  begin
+    FDesigner.Select([MenuBarHit(X, Y)]);
+    Exit;
+  end;
   FPressedName := Named;
   if Button = mbRight then
   begin
@@ -951,9 +971,9 @@ begin
     Result := FOnDesk();
 end;
 
-procedure TTyDesignCanvasFrame.RunVerb(AIndex: Integer);
+procedure TTyDesignCanvasFrame.RunVerb(const AAction: string);
 begin
-  FDesigner.RunVerb(AIndex, DeskRect);
+  FDesigner.RunVerb(AAction, DeskRect);
 end;
 
 procedure TTyDesignCanvasFrame.HandleSurfaceDblClick(Sender: TObject);
@@ -1234,6 +1254,71 @@ begin
     taCenter, tlCenter, False);
 end;
 
+procedure TTyDesignCanvasFrame.ReadMenuBar;
+var
+  Index: Integer;
+begin
+  FMenuBar := nil;
+  FMenuBarHeight := 0;
+  if FDesigner.Scene.MenuName = '' then
+    Exit;
+  FMenuBarHeight := MenuBarSize;
+  for Index := 0 to High(FDesigner.Scene.Items) do
+    with FDesigner.Scene.Items[Index] do
+      if IsMenuItem and SameText(ParentName, FDesigner.Scene.MenuName) then
+      begin
+        if Z >= Length(FMenuBar) then
+          SetLength(FMenuBar, Z + 1);
+        FMenuBar[Z].Name := Name;
+        FMenuBar[Z].Caption := StringReplace(Text, '&', '', []);
+      end;
+end;
+
+procedure TTyDesignCanvasFrame.PaintMenuBar(APainter: TTyPainter);
+var
+  Area: TRect;
+  Extent: TSize;
+  Index, Left_: Integer;
+begin
+  if FMenuBarHeight = 0 then
+    Exit;
+  Area := Types.Bounds(FContentOrigin.X, FContentOrigin.Y - FMenuBarHeight,
+    FDesigner.Scene.Width, FMenuBarHeight);
+  APainter.Bitmap.FillRect(Area, BGRA(250, 250, 250), dmSet);
+  Left_ := Area.Left;
+  for Index := 0 to High(FMenuBar) do
+  begin
+    Extent := APainter.MeasureText(FMenuBar[Index].Caption, MenuBarFont, 9,
+      400);
+    FMenuBar[Index].Area := Types.Bounds(Left_, Area.Top, Extent.cx + 16,
+      FMenuBarHeight);
+    if FDesigner.IsSelected(FMenuBar[Index].Name) then
+      APainter.Bitmap.FillRect(FMenuBar[Index].Area, Ink('--accent', 60),
+        dmDrawWithTransparency);
+    APainter.DrawText(FMenuBar[Index].Area, FMenuBar[Index].Caption,
+      MenuBarFont, 9, 400, TyRGB(30, 30, 30), taCenter, tlCenter, False);
+    Inc(Left_, Extent.cx + 16);
+  end;
+  if FDesigner.IsSelected(FDesigner.Scene.MenuName) then
+    APainter.Bitmap.Rectangle(Area, Ink('--accent'), dmSet);
+end;
+
+function TTyDesignCanvasFrame.MenuBarHit(AX, AY: Integer): string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  if (FMenuBarHeight = 0) or (AY >= FContentOrigin.Y) or
+    (AY < FContentOrigin.Y - FMenuBarHeight) or (AX < FContentOrigin.X) or
+    (AX >= FContentOrigin.X + FDesigner.Scene.Width) then
+    Exit;
+  for Index := 0 to High(FMenuBar) do
+    if (AX >= FMenuBar[Index].Area.Left) and
+      (AX < FMenuBar[Index].Area.Right) then
+      Exit(FMenuBar[Index].Name);
+  Result := FDesigner.Scene.MenuName;
+end;
+
 procedure TTyDesignCanvasFrame.PaintIcons(APainter: TTyPainter);
 var
   Area: TRect;
@@ -1368,7 +1453,7 @@ procedure TTyDesignCanvasFrame.HandlePaintSurface(Sender: TObject;
   APainter: TTyPainter; const AContent: TRect);
 begin
   FContentOrigin := Point(AContent.Left + DesignCanvasMargin,
-    AContent.Top + DesignCanvasMargin);
+    AContent.Top + DesignCanvasMargin + FMenuBarHeight);
   if not Assigned(FDesigner) or PreparingLabel.Visible then
     Exit;
   if Assigned(FPicture) then
@@ -1386,6 +1471,7 @@ begin
       DesignCanvasNoWindow);
   if FDesigner.State <> tdsReady then
     Exit;
+  PaintMenuBar(APainter);
   PaintIcons(APainter);
   PaintGesture(APainter);
   if FOrdering then

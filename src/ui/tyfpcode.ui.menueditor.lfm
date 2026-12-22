@@ -1,0 +1,194 @@
+object TyMenuEditorFrame: TTyMenuEditorFrame
+  Left = 0
+  Height = 200
+  Top = 0
+  Width = 420
+  ClientHeight = 200
+  ClientWidth = 420
+  TabOrder = 0
+  object ActionsBar: TTyPanel
+    Left = 0
+    Height = 30
+    Top = 0
+    Width = 420
+    Align = alTop
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 0
+    object MenuLabel: TTyLabel
+      Left = 8
+      Height = 30
+      Top = 0
+      Width = 120
+      Align = alLeft
+      AutoSize = False
+      BorderSpacing.Left = 8
+      Caption = 'Menu'
+      Layout = tlCenter
+    end
+    object ItemButton: TTySpeedButton
+      Left = 132
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alLeft
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 2
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'plus'
+      Hint = 'Add an item after this one (Ins)'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      OnClick = ItemButtonClick
+    end
+    object ChildButton: TTySpeedButton
+      Left = 158
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alLeft
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 2
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'corner-down-right'
+      Hint = 'Add an item inside this one (Ctrl+Ins)'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      OnClick = ChildButtonClick
+    end
+    object LineButton: TTySpeedButton
+      Left = 184
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alLeft
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 2
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'separator-horizontal'
+      Hint = 'Add a separator after this one'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      OnClick = LineButtonClick
+    end
+    object DeleteButton: TTySpeedButton
+      Left = 210
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alLeft
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 2
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'trash-2'
+      Hint = 'Delete (Del)'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      OnClick = DeleteButtonClick
+    end
+    object UpButton: TTySpeedButton
+      Left = 236
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alLeft
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 2
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'arrow-up'
+      Hint = 'Move up (Ctrl+Up)'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      OnClick = UpButtonClick
+    end
+    object DownButton: TTySpeedButton
+      Left = 262
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alLeft
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 2
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'arrow-down'
+      Hint = 'Move down (Ctrl+Down)'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      OnClick = DownButtonClick
+    end
+    object OutButton: TTySpeedButton
+      Left = 288
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alLeft
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 2
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'indent-decrease'
+      Hint = 'Move out of its submenu (Ctrl+Left)'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      OnClick = OutButtonClick
+    end
+    object InButton: TTySpeedButton
+      Left = 314
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alLeft
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 2
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'indent-increase'
+      Hint = 'Move into the item above (Ctrl+Right)'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      OnClick = InButtonClick
+    end
+    object ClickButton: TTySpeedButton
+      Left = 340
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alLeft
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 2
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'zap'
+      Hint = 'Go to its OnClick handler (Enter)'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      OnClick = ClickButtonClick
+    end
+  end
+  object ItemTree: TTyTreeView
+    Left = 0
+    Height = 170
+    Top = 30
+    Width = 420
+    Align = alClient
+    DefaultNodeHeight = 22
+    HideSelection = False
+    Options = [toEditable, toFullRowSelect, toNodeDrag]
+    TabOrder = 1
+  end
+end

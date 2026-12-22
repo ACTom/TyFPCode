@@ -81,6 +81,7 @@ type
   private
     FBases: TFPList;
     FEnvironment: TTyDesignEnvironment;
+    FInspector: TObjectInspectorDlg;
     FMediators: TFPList;
   protected
     function GetDesigner(Index: Integer): TIDesigner; override;
@@ -164,11 +165,13 @@ type
     procedure SaveComponentAsPascal(aDesigner: TIDesigner;
       Writer: TCompWriterPas); override;
     function GetCurrentObjectInspector: TObjectInspectorDlg; override;
+    procedure DropInspector(Data: PtrInt);
   end;
 
   TTyDesignEnvironment = class
   private
     FChanged: Boolean;
+    FDesignedForm: TCustomForm;
     FDesigner: TTyHostDesigner;
     FEditorForm: TTyHostFormEditor;
     FForms: TTyDesignForms;
@@ -179,8 +182,10 @@ type
     FSelection: TPersistentSelectionList;
     FSelectionMoved: Boolean;
     FShowMethod: string;
+    FStandIn: TForm;
     FUnitsWanted: TStringList;
     FWanted: TTyWantedMethods;
+    function DesignerFormOf(APersistent: TPersistent): TCustomForm;
     function HookCreateMethod(const AName: ShortString; ATypeInfo: PTypeInfo;
       APersistent: TPersistent; const APropertyPath: string): TMethod;
     function HookGetMethodName(const AMethod: TMethod; ACheckOwner: TObject;
@@ -588,6 +593,8 @@ end;
 
 destructor TTyHostFormEditor.Destroy;
 begin
+  Application.RemoveAsyncCalls(Self);
+  FInspector.Free;
   FMediators.Free;
   FBases.Free;
   inherited Destroy;
@@ -885,7 +892,19 @@ end;
 
 function TTyHostFormEditor.GetCurrentObjectInspector: TObjectInspectorDlg;
 begin
-  Result := nil;
+  if not Assigned(FInspector) then
+  begin
+    FInspector := TObjectInspectorDlg.Create(nil);
+    FInspector.PropertyEditorHook := GlobalDesignHook;
+    Application.QueueAsyncCall(@DropInspector, 0);
+  end;
+  FInspector.Selection := FEnvironment.Selection;
+  Result := FInspector;
+end;
+
+procedure TTyHostFormEditor.DropInspector(Data: PtrInt);
+begin
+  FreeAndNil(FInspector);
 end;
 
 procedure TTyDesignEnvironment.WantUnitsOf(AComponent: TComponent);
@@ -893,13 +912,8 @@ var
   Needs: TComponentRequirements;
 begin
   Needs := GetComponentRequirements(TComponentClass(AComponent.ClassType));
-  if not Assigned(Needs) then
-    Exit;
-  try
+  if Assigned(Needs) then
     Needs.RequiredUnits(FUnitsWanted);
-  finally
-    Needs.Free;
-  end;
 end;
 
 constructor TTyDesignEnvironment.Create(AForms: TTyDesignForms);
@@ -933,11 +947,14 @@ begin
   FDesigner := TTyHostDesigner.Create(Self);
   FEditorForm := TTyHostFormEditor.Create(Self);
   FormEditingHook := FEditorForm;
+  OnGetDesignerForm := @DesignerFormOf;
 end;
 
 destructor TTyDesignEnvironment.Destroy;
 begin
   Detach;
+  OnGetDesignerForm := nil;
+  FStandIn.Free;
   if FormEditingHook = FEditorForm then
     FormEditingHook := nil;
   if GlobalDesignHook = FHook then
@@ -950,18 +967,28 @@ begin
   inherited Destroy;
 end;
 
+function TTyDesignEnvironment.DesignerFormOf(
+  APersistent: TPersistent): TCustomForm;
+begin
+  Result := FDesignedForm;
+end;
+
 procedure TTyDesignEnvironment.Attach(ARoot: TComponent;
   AStage: TCustomForm);
 begin
   FRoot := ARoot;
   FHook.LookupRoot := ARoot;
+  FDesignedForm := AStage;
   if ARoot is TCustomForm then
+    FDesignedForm := TCustomForm(ARoot);
+  if not Assigned(FDesignedForm) then
   begin
-    FDesigner.Attach(ARoot, TCustomForm(ARoot));
-    TCustomForm(ARoot).Designer := FDesigner;
-  end
-  else
-    FDesigner.Attach(ARoot, AStage);
+    if not Assigned(FStandIn) then
+      FStandIn := TForm.CreateNew(nil);
+    FDesignedForm := FStandIn;
+  end;
+  FDesigner.Attach(ARoot, FDesignedForm);
+  FDesignedForm.Designer := FDesigner;
   if Assigned(AStage) then
     AStage.Designer := FDesigner;
   FSelection.Clear;
@@ -969,9 +996,28 @@ begin
 end;
 
 procedure TTyDesignEnvironment.Detach;
+var
+  EditorForm: TObject;
+  Index: Integer;
 begin
+  if Assigned(FRoot) then
+    for Index := FRoot.ComponentCount - 1 downto 0 do
+    begin
+      EditorForm := FindEditorForm(FRoot.Components[Index]);
+      if EditorForm is TCustomForm then
+        EditorForm.Free;
+    end;
+  if Assigned(FStandIn) then
+    FStandIn.Designer := nil;
+  FDesignedForm := nil;
   if FRoot is TCustomForm then
     TCustomForm(FRoot).Designer := nil;
+  if Assigned(FRoot) and Assigned(FHook) then
+  begin
+    for Index := FRoot.ComponentCount - 1 downto 0 do
+      FHook.PersistentDeleting(FRoot.Components[Index]);
+    FHook.PersistentDeleting(FRoot);
+  end;
   FRoot := nil;
   FSelection.Clear;
   if Assigned(FHook) then

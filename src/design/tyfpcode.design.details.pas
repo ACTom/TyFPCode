@@ -54,6 +54,8 @@ type
     Caption: string;
     Enabled: Boolean;
     Checked: Boolean;
+    Depth: Integer;
+    Action: string;
   end;
 
   TTyDesignVerbs = array of TTyDesignVerb;
@@ -350,7 +352,8 @@ begin
   Root := TJSONArray.Create;
   for Index := 0 to High(AVerbs) do
     Root.Add(TJSONArray.Create([AVerbs[Index].Caption,
-      Ord(AVerbs[Index].Enabled), Ord(AVerbs[Index].Checked)]));
+      Ord(AVerbs[Index].Enabled), Ord(AVerbs[Index].Checked),
+      AVerbs[Index].Depth, AVerbs[Index].Action]));
   Result := Finish(Root);
 end;
 
@@ -375,6 +378,8 @@ begin
           TJSONArray(Data).Arrays[Index].Integers[1] <> 0;
         AVerbs[Index].Checked :=
           TJSONArray(Data).Arrays[Index].Integers[2] <> 0;
+        AVerbs[Index].Depth := TJSONArray(Data).Arrays[Index].Integers[3];
+        AVerbs[Index].Action := TJSONArray(Data).Arrays[Index].Strings[4];
       end;
     except
       on E: Exception do

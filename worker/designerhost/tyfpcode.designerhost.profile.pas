@@ -48,9 +48,9 @@ implementation
 
 uses
   TypInfo, Forms, ActnList, ProjectIntf, NewItemIntf, IDEWindowIntf,
-  Process, DB, BufDataset, CSVDataset, FPJSONDataset, SimpleIPC, XMLConf,
+  Controls, Process, DB, BufDataset, CSVDataset, FPJSONDataset, SimpleIPC, XMLConf,
   EventLog, ServiceManager, ComponentEditors,
-  FormEditingIntf, LazIDEIntf, MacroIntf, RegisterLCL, FCLLaz, IDEIntf, LazControls,
+  FormEditingIntf, LazIDEIntf, SrcEditorIntf, MacroIntf, RegisterLCL, FCLLaz, IDEIntf, LazControls,
   LazControlDsgn, AllSynEdit, AllSynEditDsgn, DateTimeCtrls,
   DateTimeCtrlsDsgn, RunTimeTypeInfoControls, TAChartLazarusPkg, SQLDBLaz,
   DBFLaz, MemDSLaz, SDFLaz, TurboPowerIPro, TurboPowerIProDsgn,
@@ -133,7 +133,19 @@ type
     function IsMacro(const Name: string): Boolean; override;
   end;
 
+  TTyBridgeSourceEditors = class(TSourceEditorManagerInterface)
+  protected
+    function GetActiveEditor: TSourceEditorInterface; override;
+    function GetActiveSourceWindow: TSourceEditorWindowInterface; override;
+  public
+    function GetEditorControlSettings(
+      AEditor: TControl): Boolean; override;
+    function GetHighlighterSettings(AHighlighter: TObject): Boolean; override;
+    function SourceEditorCount: Integer; override;
+  end;
+
 var
+  BridgeEditors: TSourceEditorManagerInterface;
   BridgeIde: TLazIDEInterface;
   BridgeMacros: TIDEMacros;
   Registry: TTyDesignRegistry;
@@ -349,6 +361,34 @@ begin
   Result := nil;
 end;
 
+function TTyBridgeSourceEditors.GetActiveEditor: TSourceEditorInterface;
+begin
+  Result := nil;
+end;
+
+function TTyBridgeSourceEditors.GetActiveSourceWindow:
+  TSourceEditorWindowInterface;
+begin
+  Result := nil;
+end;
+
+function TTyBridgeSourceEditors.GetEditorControlSettings(
+  AEditor: TControl): Boolean;
+begin
+  Result := False;
+end;
+
+function TTyBridgeSourceEditors.GetHighlighterSettings(
+  AHighlighter: TObject): Boolean;
+begin
+  Result := False;
+end;
+
+function TTyBridgeSourceEditors.SourceEditorCount: Integer;
+begin
+  Result := 0;
+end;
+
 function TTyBridgeMacros.StrHasMacros(const s: string): Boolean;
 begin
   Result := Pos('$', s) > 0;
@@ -447,6 +487,13 @@ begin
     BridgeIde := TTyBridgeIde.Create(nil);
     {$POP}
     LazarusIDE := BridgeIde;
+  end;
+  if SourceEditorManagerIntf = nil then
+  begin
+    {$PUSH}{$WARN 4046 OFF}
+    BridgeEditors := TTyBridgeSourceEditors.Create(nil);
+    {$POP}
+    SourceEditorManagerIntf := BridgeEditors;
   end;
   if IDEMacros = nil then
   begin
@@ -595,6 +642,9 @@ finalization
   if LazarusIDE = BridgeIde then
     LazarusIDE := nil;
   BridgeIde.Free;
+  if SourceEditorManagerIntf = BridgeEditors then
+    SourceEditorManagerIntf := nil;
+  BridgeEditors.Free;
   if IDEMacros = BridgeMacros then
     IDEMacros := nil;
   BridgeMacros.Free;

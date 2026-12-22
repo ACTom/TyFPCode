@@ -124,12 +124,16 @@ begin
   Given[0].Enabled := True;
   Given[1].Caption := 'Delete Page';
   Given[1].Checked := True;
+  Given[1].Depth := 1;
+  Given[1].Action := '0/3';
   AssertTrue(DecodeDesignVerbs(EncodeDesignVerbs(Given), Back, Reason));
   AssertEquals('two', 2, Length(Back));
   AssertEquals('by caption', 'Edit &Items...', Back[0].Caption);
   AssertTrue('one can be chosen', Back[0].Enabled and
     not Back[1].Enabled);
   AssertTrue('one is checked', Back[1].Checked);
+  AssertEquals('one is inside the other', 1, Back[1].Depth);
+  AssertEquals('and knows how it is run', '0/3', Back[1].Action);
 end;
 
 procedure TDesignDetailsTests.AChangeComesBack;

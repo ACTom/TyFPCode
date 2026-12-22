@@ -15,6 +15,7 @@ object TyObjectInspectorFrame: TTyObjectInspectorFrame
     TabOrder = 0
     Options = [toMultiSelect, toFullRowSelect]
     DefaultNodeHeight = 22
+    HideSelection = False
   end
   object TreeSplitter: TTySplitter
     Cursor = crVSplit

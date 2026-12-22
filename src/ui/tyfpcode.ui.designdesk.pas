@@ -5,9 +5,10 @@ unit tyfpcode.ui.designdesk;
 interface
 
 uses
-  Classes, SysUtils, Types, ExtCtrls, tyControls.Alert,
+  Classes, SysUtils, Types, Controls, ExtCtrls, tyControls.Alert,
   tyfpcode.core.process, tyfpcode.app.designer, tyfpcode.ui.designcanvas,
   tyfpcode.ui.designicons, tyfpcode.ui.designmenu,
+  tyfpcode.ui.menueditor,
   tyfpcode.ui.objectinspector, tyfpcode.ui.componentpalette;
 
 type
@@ -23,6 +24,7 @@ type
     FInspector: TTyObjectInspectorFrame;
     FLoadStarted: QWord;
     FMenu: TTyDesignMenu;
+    FMenuEditor: TTyMenuEditorFrame;
     FMessageShown: Boolean;
     FOnEditText: TNotifyEvent;
     FPalette: TTyComponentPaletteFrame;
@@ -52,6 +54,7 @@ type
     property Designer: TTyDesigner read FDesigner;
     property Icons: TTyDesignIcons read FIcons;
     property Menu: TTyDesignMenu read FMenu;
+    property MenuEditor: TTyMenuEditorFrame read FMenuEditor;
     property Trouble: TTyDesignTrouble read FTrouble;
     property OnEditText: TNotifyEvent read FOnEditText write FOnEditText;
   end;
@@ -115,6 +118,12 @@ begin
   FInspector.TreeMenu := FCanvas.ComponentMenu;
   FInspector.OnCommandKey := @HandleKey;
   FPalette.Bind(FDesigner, FIcons, FCanvas);
+  FMenuEditor := TTyMenuEditorFrame.Create(FCanvas);
+  FMenuEditor.Name := 'MenuEditor';
+  FMenuEditor.Visible := False;
+  FMenuEditor.Parent := FCanvas;
+  FMenuEditor.Align := alBottom;
+  FMenuEditor.Bind(FDesigner);
 end;
 
 destructor TTyDesignDesk.Destroy;
@@ -123,6 +132,7 @@ begin
   FCanvas.Unbind;
   FInspector.Unbind;
   FPalette.Unbind;
+  FMenuEditor.Free;
   FMenu.Free;
   FDesigner.Free;
   FIcons.Free;
@@ -180,6 +190,7 @@ begin
   FCanvas.ShowParts(AParts);
   FInspector.ShowParts(AParts);
   FPalette.ShowParts(AParts);
+  FMenuEditor.ShowParts(AParts);
   ShowTrouble;
 end;
 
