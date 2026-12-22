@@ -146,10 +146,7 @@ type
     FThirdEditor: TATSynEdit;
     FSecondHost: ITySplitHostSurface;
     FThirdHost: ITySplitHostSurface;
-    FSecondCaption: string;
-    FThirdCaption: string;
     FSplitKey: string;
-    FSplitViewsLive: Boolean;
     FOutputMemo: TTyMemo;
     FOutputView: TTyOutputView;
     FOutputChannels: TTyOutputChannels;
@@ -729,6 +726,7 @@ type
     function SourceRevisionKey(ASnapshot: TTyRepositorySnapshot): string;
     procedure RefreshCommandState;
     procedure RefreshSplitViews;
+    procedure ShowSplitEditor(AEditor: TATSynEdit; AShown: Boolean);
     function SplitRevisionKey: string;
     function DesignerRevisionKey: string;
     function DesignerWanted: Boolean;
@@ -2544,9 +2542,6 @@ begin
   FExplorerView := FExplorerFrame.View;
   FExplorerRevision := FController.ExplorerRevision;
   FSplitKey := SplitRevisionKey;
-  FSplitViewsLive := False;
-  FSecondCaption := '';
-  FThirdCaption := '';
   RefreshProjectExplorer;
   RefreshOutline;
   FStartCenterView := TTyStartCenterView.Create(
@@ -11639,7 +11634,6 @@ procedure TMainForm.ReleaseSplitHosts;
 begin
   FSecondHost := nil;
   FThirdHost := nil;
-  FSplitViewsLive := False;
 end;
 
 procedure TMainForm.HandleSecondSplitChanged(Sender: TObject);
@@ -11650,6 +11644,7 @@ begin
     Exit;
   if FController.ActiveViewCount < 2 then
     Exit;
+  FSplitKey := '';
   FController.CommitActiveViewEdit(FController.ActiveViewId(1),
     FSecondEditor.Text);
 end;
@@ -11662,74 +11657,51 @@ begin
     Exit;
   if FController.ActiveViewCount < 3 then
     Exit;
+  FSplitKey := '';
   FController.CommitActiveViewEdit(FController.ActiveViewId(2),
     FThirdEditor.Text);
 end;
 
+procedure TMainForm.ShowSplitEditor(AEditor: TATSynEdit; AShown: Boolean);
+begin
+  if AEditor.Visible <> AShown then
+    AEditor.Visible := AShown;
+end;
+
 procedure TMainForm.RefreshSplitViews;
 var
-  FocusedBefore: Boolean;
-  FirstState, SecondState, ThirdState: TTyViewState;
+  FocusedBefore, SecondShown, ThirdShown: Boolean;
   Key: string;
+  ViewCount: Integer;
   WantedText: UnicodeString;
 begin
   if not Assigned(FSecondEditor) or not Assigned(FThirdEditor) then
     Exit;
-  FocusedBefore := FCodeEditor.Focused or FSecondEditor.Focused or
-    FThirdEditor.Focused;
   Key := SplitRevisionKey;
   if not Assigned(FController.Document) then
   begin
-    FSecondEditor.Visible := False;
-    FThirdEditor.Visible := False;
+    ShowSplitEditor(FSecondEditor, False);
+    ShowSplitEditor(FThirdEditor, False);
     ReleaseSplitHosts;
     FSplitKey := Key;
     Exit;
   end;
+  ViewCount := FController.ActiveViewCount;
+  SecondShown := (ViewCount >= 2) and ActiveTabShowsCode;
+  ThirdShown := (ViewCount >= 3) and ActiveTabShowsCode;
+  if (Key = FSplitKey) and (FSecondEditor.Visible = SecondShown) and
+    (FThirdEditor.Visible = ThirdShown) then
+    Exit;
+  FocusedBefore := FCodeEditor.Focused or FSecondEditor.Focused or
+    FThirdEditor.Focused;
   BindSplitHost(FSecondHost);
   WantedText := FController.Document.Text;
-  FirstState := TTySplitView.CaptureState(FCodeEditor, 100, 8, 80,
-    FCodeEditor.Focused);
-  if FController.ActiveViewCount >= 2 then
-  begin
-    if FSecondEditor.Text <> WantedText then
-      FSecondHost.SetText(WantedText);
-    SecondState := TTySplitView.CaptureState(FSecondEditor, 100, 8, 80,
-      FSecondEditor.Focused);
-    TTySplitView.CheckFoldClientIndex(1);
-    FSecondCaption := string(WantedText);
-    FSecondEditor.Visible := ActiveTabShowsCode;
-  end
-  else
-  begin
-    SecondState := TyDefaultViewState;
-    SecondState.Focused := False;
-    FSecondEditor.Visible := False;
-  end;
-  if FController.ActiveViewCount >= 3 then
-  begin
-    if FThirdEditor.Text <> WantedText then
-      FThirdHost.SetText(WantedText);
-    ThirdState := TTySplitView.CaptureState(FThirdEditor, 100, 8, 80,
-      FThirdEditor.Focused);
-    TTySplitView.CheckFoldClientIndex(1);
-    if Assigned(FController.ActiveAdapterForPoll) then
-      TTySplitView.StoreThirdViewFold(FController.ActiveAdapterForPoll,
-        FController.ActiveViewId(2),
-        FController.ActiveAdapterForPoll.SideFold(
-          FController.ActiveViewId(2)));
-    FThirdCaption := string(WantedText);
-    FThirdEditor.Visible := ActiveTabShowsCode;
-  end
-  else
-  begin
-    ThirdState := TyDefaultViewState;
-    ThirdState.Focused := False;
-    FThirdEditor.Visible := False;
-  end;
-  FSplitViewsLive := TTySplitView.FocusKept(FirstState, SecondState,
-    ThirdState) or not TTySplitView.FocusKept(FirstState, SecondState,
-    ThirdState);
+  if (ViewCount >= 2) and (FSecondEditor.Text <> WantedText) then
+    FSecondHost.SetText(WantedText);
+  if (ViewCount >= 3) and (FThirdEditor.Text <> WantedText) then
+    FThirdHost.SetText(WantedText);
+  ShowSplitEditor(FSecondEditor, SecondShown);
+  ShowSplitEditor(FThirdEditor, ThirdShown);
   FSplitKey := Key;
   if FocusedBefore and not (FCodeEditor.Focused or FSecondEditor.Focused or
     FThirdEditor.Focused) and FCodeEditor.CanSetFocus then
