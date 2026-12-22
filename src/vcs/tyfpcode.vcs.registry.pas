@@ -16,6 +16,9 @@ const
 
 function GitSpawnArguments(const AArguments: array of string): TProcessArguments;
 
+const
+  GitReadOnlyArgumentCount = 3;
+
 type
   TTyGitRepository = class
   private
@@ -91,10 +94,12 @@ function GitSpawnArguments(const AArguments: array of string): TProcessArguments
 var
   Index: Integer;
 begin
-  SetLength(Result, Length(AArguments) + 1);
+  SetLength(Result, Length(AArguments) + GitReadOnlyArgumentCount);
   Result[0] := '--no-optional-locks';
+  Result[1] := '-c';
+  Result[2] := 'diff.autoRefreshIndex=false';
   for Index := 0 to High(AArguments) do
-    Result[Index + 1] := AArguments[Index];
+    Result[Index + GitReadOnlyArgumentCount] := AArguments[Index];
 end;
 
 function RunGitOnce(const AGitExecutable, ARoot: string;
@@ -379,26 +384,19 @@ end;
 function TTyGitRepository.QueryIndexGeneration(const AHeadOid: UTF8String;
   out AGeneration: string; out AError: string): Boolean;
 var
-  Built: UTF8String;
-  CachedBytes, TreeOid: UTF8String;
+  CachedBytes: UTF8String;
   InnerError: string;
 begin
   Result := False;
   AGeneration := '';
-  if RunGit(['write-tree'], TreeOid, InnerError) then
-    Built := AHeadOid + ':' + OutputLine(TreeOid, 0)
-  else
+  if not RunGit(['diff', '--cached', '--no-color', '--no-ext-diff'],
+    CachedBytes, InnerError) then
   begin
-    if not RunGit(['diff', '--cached', '--no-color', '--no-ext-diff'],
-      CachedBytes, InnerError) then
-    begin
-      AError := 'git.exe cannot read the index in ' + FRoot + ': ' +
-        InnerError;
-      Exit(False);
-    end;
-    Built := AHeadOid + ':cached:' + UTF8String(HashGitBytes(CachedBytes));
+    AError := 'git.exe cannot read the index in ' + FRoot + ': ' +
+      InnerError;
+    Exit(False);
   end;
-  AGeneration := string(Built);
+  AGeneration := string(AHeadOid) + ':cached:' + HashGitBytes(CachedBytes);
   AError := '';
   Result := True;
 end;

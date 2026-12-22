@@ -40,6 +40,7 @@ type
     procedure ARequestRefreshesWithoutAChange;
     procedure TheFallbackRefreshesWithoutAChange;
     procedure FreeingARunningRefreshEndsIt;
+    procedure ARefreshWritesNothingIntoTheRepository;
     procedure AWarningFromGitIsNotPartOfTheDiff;
     procedure AFolderWithoutARepositoryNamesTheError;
     procedure GitsOwnLocksAndObjectsAreNotChanges;
@@ -220,6 +221,26 @@ begin
   FreeAndNil(FRefresh);
   AssertTrue('ending a running refresh takes under two seconds',
     GetTickCount64 - Start < 2000);
+end;
+
+procedure TBackgroundRefreshTests.ARefreshWritesNothingIntoTheRepository;
+var
+  Before: string;
+  Output: UTF8String;
+begin
+  WriteTestFile(FRoot + 'staged.txt', 'staged'#10);
+  AssertEquals('a new file is staged', 0,
+    RunTestGit(FRoot, ['add', 'staged.txt'], Output));
+  AssertEquals('a committed file gets a new time and the same text', 0,
+    FileSetDate(FRoot + 'kept.txt', DateTimeToFileDate(Now - 1)));
+  Before := TreeContents(FRoot + '.git');
+  StartRefresh(NoFallbackMs);
+  AssertTrue('a refresh completes', Completes(1));
+  AssertEquals('without an error', '', FRefresh.Error);
+  FreeAndNil(FRefresh);
+  AssertEquals('git holds the index lock while it writes, so a refresh ' +
+    'cut short by closing the window would block every later commit',
+    Before, TreeContents(FRoot + '.git'));
 end;
 
 procedure TBackgroundRefreshTests.AWarningFromGitIsNotPartOfTheDiff;

@@ -39,6 +39,7 @@ type
   published
     procedure DiscoveryFindsTheNestedRoot;
     procedure UnchangedGenerationsReuseTheSnapshot;
+    procedure ARefreshWritesNothingIntoTheRepository;
     procedure StagedVersusUnstagedSplitMatchesTheFixture;
     procedure NonAsciiPathsSurviveTheZSplit;
     procedure WorktreeDiffArrivesAsHunksWithLineMapping;
@@ -270,6 +271,26 @@ begin
     Assigned(Second));
   AssertTrue('unchanged generations reuse the snapshot',
     Second = First);
+end;
+
+procedure TGitStatusTests.ARefreshWritesNothingIntoTheRepository;
+var
+  Before, ErrorText, Kept, Metadata: string;
+  Repository: TTyGitRepository;
+begin
+  Kept := IncludeTrailingPathDelimiter(FNestedRoot) + 'nested.txt';
+  Metadata := IncludeTrailingPathDelimiter(FNestedRoot) + '.git';
+  WriteAsciiFile(IncludeTrailingPathDelimiter(FNestedRoot) + 'staged.txt',
+    'staged'#10);
+  RunFixtureGit(FNestedRoot, ['add', 'staged.txt']);
+  AssertEquals('a committed file gets a new time and the same text', 0,
+    FileSetDate(Kept, DateTimeToFileDate(Now - 1)));
+  FRegistry.Discover(FOuterRoot);
+  AssertTrue('the nested root is registered',
+    FRegistry.TryFind(FNestedRoot, Repository));
+  Before := TreeContents(Metadata);
+  AssertNotNull('the repository refreshes', Repository.Refresh(ErrorText));
+  AssertEquals('a refresh only reads', Before, TreeContents(Metadata));
 end;
 
 procedure TGitStatusTests.StagedVersusUnstagedSplitMatchesTheFixture;

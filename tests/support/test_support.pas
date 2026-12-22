@@ -10,6 +10,7 @@ uses
 const
   TestTreeRemovalDeadlineMs = QWord(2000);
 
+function TreeContents(const ARoot: string): string;
 function CountOwnedComponents(AOwner: TComponent;
   AClass: TComponentClass): Integer;
 function FindOwnedComponent(AOwner: TComponent;
@@ -38,6 +39,9 @@ procedure BuildTestConflictRepo(const ARoot: string;
   const ABase, AOurs, ATheirs: RawByteString);
 
 implementation
+
+uses
+  md5;
 
 function StartRunningCopyOfTheTests(const APath: string): TProcess;
 var
@@ -71,6 +75,43 @@ begin
     AProcess.WaitOnExit;
   end;
   FreeAndNil(AProcess);
+end;
+
+function TreeContents(const ARoot: string): string;
+var
+  Files: TStringList;
+
+  procedure Collect(const AFolder: string);
+  var
+    Entry: TSearchRec;
+    Path: string;
+  begin
+    if FindFirst(AFolder + '*', faAnyFile, Entry) = 0 then
+      try
+        repeat
+          if (Entry.Name = '.') or (Entry.Name = '..') then
+            Continue;
+          Path := AFolder + Entry.Name;
+          if (Entry.Attr and faDirectory) <> 0 then
+            Collect(IncludeTrailingPathDelimiter(Path))
+          else
+            Files.Add(ExtractRelativePath(ARoot, Path) + ' ' +
+              MD5Print(MD5String(ReadTestFile(Path))));
+        until FindNext(Entry) <> 0;
+      finally
+        FindClose(Entry);
+      end;
+  end;
+
+begin
+  Files := TStringList.Create;
+  try
+    Collect(IncludeTrailingPathDelimiter(ARoot));
+    Files.Sort;
+    Result := Files.Text;
+  finally
+    Files.Free;
+  end;
 end;
 
 function CountOwnedComponents(AOwner: TComponent;

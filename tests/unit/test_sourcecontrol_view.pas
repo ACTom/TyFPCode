@@ -78,10 +78,8 @@ type
     FFactoryRef: ITyProcessFactory;
     FWorker: TTySnapshotRefresh;
     function WorktreeDiff: UTF8String;
-    procedure DriveWorkerToComplete(const ABranch: string;
-      AWriteTreeExit: Integer);
-    procedure FeedCurrentStep(const ABranch: string;
-      AWriteTreeExit: Integer);
+    procedure DriveWorkerToComplete(const ABranch: string);
+    procedure FeedCurrentStep(const ABranch: string);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -89,7 +87,7 @@ type
     procedure StartSchedulesTheFirstStepWithoutWaiting;
     procedure CompletionAppliesTheSnapshotOnALaterPoll;
     procedure ReplacementRefreshReplacesTheCachedSnapshot;
-    procedure WriteTreeFallbackKeepsTheIndexGeneration;
+    procedure TheIndexGenerationComesFromTheCachedDiff;
     procedure FailedStatusCompletesWithAnError;
   end;
 
@@ -705,8 +703,7 @@ begin
     '+added-line'#10;
 end;
 
-procedure TSnapshotRefreshTests.FeedCurrentStep(const ABranch: string;
-  AWriteTreeExit: Integer);
+procedure TSnapshotRefreshTests.FeedCurrentStep(const ABranch: string);
 var
   Args: TProcessArguments;
   Runner: TFakeProcessRunner;
@@ -718,17 +715,11 @@ begin
   AssertEquals('a background refresh must never hold the index lock, or ' +
     'closing the Workbench can leave it behind', '--no-optional-locks',
     Args[0]);
-  Args := Copy(Args, 1, Length(Args) - 1);
+  Args := Copy(Args, Length(GitSpawnArguments([])), Length(Args));
   if Args[0] = 'status' then
     Runner.QueueChunk(' M edited.txt'#0'?? new.txt'#0)
   else if Args[0] = 'rev-parse' then
     Runner.QueueChunk('abc123def'#10 + UTF8String(ABranch) + #10)
-  else if Args[0] = 'write-tree' then
-  begin
-    if AWriteTreeExit = 0 then
-      Runner.QueueChunk(
-        'treeoid0123456789abcdef0123456789abcdef01'#10);
-  end
   else if Args[0] = 'diff' then
   begin
     if (Length(Args) > 1) and (Args[1] = '--cached') then
@@ -740,15 +731,12 @@ begin
     Runner.QueueChunk('1'#9'2'#10)
   else
     Fail('the refresh step names a known git command: ' + Args[0]);
-  if Args[0] = 'write-tree' then
-    Runner.QueueExit(AWriteTreeExit)
-  else
-    Runner.QueueExit(0);
+  Runner.QueueExit(0);
   FWorker.Poll;
 end;
 
 procedure TSnapshotRefreshTests.DriveWorkerToComplete(
-  const ABranch: string; AWriteTreeExit: Integer);
+  const ABranch: string);
 var
   Guard: Integer;
 begin
@@ -758,7 +746,7 @@ begin
     if Guard >= 20 then
       Fail('the refresh worker stalls instead of completing');
     Inc(Guard);
-    FeedCurrentStep(ABranch, AWriteTreeExit);
+    FeedCurrentStep(ABranch);
   end;
 end;
 
@@ -782,7 +770,7 @@ end;
 procedure TSnapshotRefreshTests.CompletionAppliesTheSnapshotOnALaterPoll;
 begin
   FWorker.Start;
-  DriveWorkerToComplete('main', 0);
+  DriveWorkerToComplete('main');
   AssertTrue('the worker completes', FWorker.Phase = srpComplete);
   AssertEquals('a completed refresh names no error', '', FWorker.Error);
   AssertNotNull('completion caches a snapshot', FWorker.Snapshot);
@@ -805,24 +793,24 @@ var
   First: TTyRepositorySnapshot;
 begin
   FWorker.Start;
-  DriveWorkerToComplete('main', 0);
+  DriveWorkerToComplete('main');
   First := FWorker.Snapshot;
   AssertNotNull('the first refresh caches a snapshot', First);
   FWorker.Start;
-  DriveWorkerToComplete('feature', 0);
+  DriveWorkerToComplete('feature');
   AssertTrue('a replacement refresh swaps the cached snapshot',
     FWorker.Snapshot <> First);
   AssertEquals('the swapped cache carries the new branch', 'feature',
     string(FWorker.Snapshot.Branch));
 end;
 
-procedure TSnapshotRefreshTests.WriteTreeFallbackKeepsTheIndexGeneration;
+procedure TSnapshotRefreshTests.TheIndexGenerationComesFromTheCachedDiff;
 begin
   FWorker.Start;
-  DriveWorkerToComplete('main', 1);
-  AssertTrue('the fallback completes', FWorker.Phase = srpComplete);
-  AssertNotNull('the fallback caches a snapshot', FWorker.Snapshot);
-  AssertTrue('the fallback generation names the cached diff',
+  DriveWorkerToComplete('main');
+  AssertTrue('the refresh completes', FWorker.Phase = srpComplete);
+  AssertNotNull('the refresh caches a snapshot', FWorker.Snapshot);
+  AssertTrue('the generation names the cached diff',
     Pos(':cached:', FWorker.Snapshot.IndexGeneration) > 0);
 end;
 
