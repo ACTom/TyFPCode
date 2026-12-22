@@ -9418,6 +9418,8 @@ end;
 procedure TMainForm.CollectProblemsFullContext(out AProjectPath,
   AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet, ASubTarget,
   AToolchainFingerprint, AProfileName: string);
+var
+  Current: TTyBuildContext;
 begin
   AProjectPath := '';
   AConfigurationName := '';
@@ -9429,14 +9431,15 @@ begin
   AProfileName := '';
   if not Assigned(FController) then
     Exit;
-  AProjectPath := FController.ActiveBuildContext.ProjectPath;
-  AConfigurationName := FController.ActiveBuildContext.ConfigurationName;
-  ATargetCpu := FController.ActiveBuildContext.Target.TargetCpu;
-  ATargetOs := FController.ActiveBuildContext.Target.TargetOs;
-  AWidgetSet := FController.ActiveBuildContext.Target.WidgetSet;
-  ASubTarget := FController.ActiveBuildContext.Target.SubTarget;
-  AToolchainFingerprint := FController.ActiveBuildContext.ToolchainFingerprint;
-  AProfileName := FController.ActiveBuildContext.ProfileName;
+  Current := FController.ActiveBuildContext;
+  AProjectPath := Current.ProjectPath;
+  AConfigurationName := Current.ConfigurationName;
+  ATargetCpu := Current.Target.TargetCpu;
+  ATargetOs := Current.Target.TargetOs;
+  AWidgetSet := Current.Target.WidgetSet;
+  ASubTarget := Current.Target.SubTarget;
+  AToolchainFingerprint := Current.ToolchainFingerprint;
+  AProfileName := Current.ProfileName;
 end;
 
 procedure TMainForm.CollectProblemsProjectUnits(AList: TStrings);
