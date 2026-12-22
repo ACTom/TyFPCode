@@ -17,9 +17,11 @@ type
     FProcessesRef: ITyProcessFactory;
     FReceived: TStringList;
     FReceivedVerbs: TStringList;
+    FRequests: Integer;
     function LastWritten: string;
     function SpecCarries(const AFragment: string): Boolean;
     function WrittenCount: Integer;
+    procedure HandleRequest(Sender: TObject);
     procedure HandleResponse(Sender: TObject; AVerb: TTyDesignerVerb;
       const AResponse: TTyDesignerResponse);
     procedure Reply(ACorrelation: Int64; AOutcome: TTyDesignerOutcome);
@@ -32,6 +34,9 @@ type
     procedure ProfileSwitchKeepsTheSessionId;
     procedure StalePrepareIsRefusedBeforeSend;
     procedure FirstRequestReachesTheHost;
+    procedure AWarmedHostRunsBeforeAnythingIsAsked;
+    procedure AWarmedHostThatDiesWaitsForTheFirstRequest;
+    procedure EveryRequestAnnouncesItself;
     procedure CorrelationsAreFreshForEveryRequest;
     procedure UnknownCorrelationIsDiscardedNotCounted;
     procedure RollbackRestoresThePreviousProfile;
@@ -221,6 +226,52 @@ begin
   AssertEquals('and exactly one line reaches the host', 1, WrittenCount);
   AssertTrue('and it is the open', Pos('"kind" : "open"', LastWritten)
     > 0);
+end;
+
+procedure TDesignerClientTests.HandleRequest(Sender: TObject);
+begin
+  Inc(FRequests);
+end;
+
+procedure TDesignerClientTests.AWarmedHostRunsBeforeAnythingIsAsked;
+begin
+  AssertFalse('no host runs before it is wanted', FClient.IsRunning);
+  FClient.WarmHost;
+  AssertTrue('warming starts the host', FClient.IsRunning);
+  AssertEquals('without asking it anything', 0, WrittenCount);
+  FClient.WarmHost;
+  FClient.OpenForm(SampleLfmPath, 7);
+  AssertEquals('the first request goes to the host that already runs', 1,
+    FProcesses.CreatedCount);
+  AssertEquals('as its first line', 1, WrittenCount);
+end;
+
+procedure TDesignerClientTests.AWarmedHostThatDiesWaitsForTheFirstRequest;
+begin
+  FClient.WarmHost;
+  FProcesses.LastRunner.QueueExit(1);
+  FClient.Poll;
+  FClient.Poll;
+  AssertEquals('no host is started again while nothing is asked', 1,
+    FProcesses.CreatedCount);
+  AssertFalse('so none runs', FClient.IsRunning);
+  FClient.OpenForm(SampleLfmPath, 7);
+  AssertEquals('the first request starts one', 2, FProcesses.CreatedCount);
+  AssertEquals('and reaches it', 1, WrittenCount);
+  FProcesses.LastRunner.QueueExit(1);
+  FClient.Poll;
+  AssertEquals('a host that dies at work is started again', 3,
+    FProcesses.CreatedCount);
+end;
+
+procedure TDesignerClientTests.EveryRequestAnnouncesItself;
+begin
+  FClient.OnRequest := @HandleRequest;
+  FClient.WarmHost;
+  AssertEquals('warming asks nothing', 0, FRequests);
+  FClient.OpenForm(SampleLfmPath, 7);
+  FClient.RequestFrame;
+  AssertEquals('each request is announced', 2, FRequests);
 end;
 
 procedure TDesignerClientTests.CorrelationsAreFreshForEveryRequest;
