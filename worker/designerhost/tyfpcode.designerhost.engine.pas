@@ -45,7 +45,8 @@ type
     function CreateDesignRoot(const ARootClass: string;
       out ARoot: TComponent): Boolean;
     function RenderFrameFile(out APath: string): Boolean;
-    procedure StageRoot;
+    procedure ConstructOnStage(ARoot: TComponent);
+    procedure StageOn(ARoot: TComponent);
     function RefusalFor(const ALfmText, AFallback: string): string;
     function MergeEventHandlers(const ALfmText: string): string;
     function MissingClassReason(const ALfmText: string;
@@ -407,11 +408,11 @@ begin
   inherited Destroy;
 end;
 
-procedure TTyDesignerHostEngine.StageRoot;
+procedure TTyDesignerHostEngine.StageOn(ARoot: TComponent);
 var
   Stage: TForm;
 begin
-  if not (FRoot is TControl) then
+  if not (ARoot is TControl) then
     Exit;
   if not Assigned(FStage) then
   begin
@@ -426,7 +427,7 @@ begin
     Stage.Visible := True;
     FStage := Stage;
   end;
-  TControl(FRoot).Parent := TForm(FStage);
+  TControl(ARoot).Parent := TForm(FStage);
 end;
 
 function TTyDesignerHostEngine.RenderFrameFile(out APath: string): Boolean;
@@ -443,7 +444,7 @@ begin
   Result := False;
   if not (FRoot is TWinControl) then
     Exit;
-  StageRoot;
+  StageOn(FRoot);
   Control := TWinControl(FRoot);
   Application.ProcessMessages;
   Bitmap := TBitmap.Create;
@@ -715,6 +716,19 @@ begin
     AClass.InheritsFrom(TCustomFrame) or AClass.InheritsFrom(TDataModule));
 end;
 
+procedure TTyDesignerHostEngine.ConstructOnStage(ARoot: TComponent);
+begin
+  TTyDesignComponentAccess(ARoot).SetDesigning(True);
+  TTyDesignComponentAccess(ARoot).SetDesignInstance(True);
+  if ARoot is TControl then
+    TControl(ARoot).DisableAutoSizing;
+  if ARoot is TCustomForm then
+    TCustomForm(ARoot).CreateNew(nil)
+  else
+    ARoot.Create(nil);
+  StageOn(ARoot);
+end;
+
 function TTyDesignerHostEngine.CreateDesignRoot(const ARootClass: string;
   out ARoot: TComponent): Boolean;
 var
@@ -728,12 +742,7 @@ begin
   if DesignerIsBaseClass(BaseClass) then
   begin
     ARoot := TComponent(BaseClass.NewInstance);
-    TTyDesignComponentAccess(ARoot).SetDesigning(True);
-    TTyDesignComponentAccess(ARoot).SetDesignInstance(True);
-    if ARoot is TCustomForm then
-      TCustomForm(ARoot).CreateNew(nil)
-    else
-      ARoot.Create(nil);
+    ConstructOnStage(ARoot);
     Exit(True);
   end;
   if FLfmPath <> '' then
@@ -764,12 +773,7 @@ begin
     Exit;
   end;
   ARoot := TComponent(BaseClass.NewInstance);
-  TTyDesignComponentAccess(ARoot).SetDesigning(True);
-  TTyDesignComponentAccess(ARoot).SetDesignInstance(True);
-  if ARoot is TCustomForm then
-    TCustomForm(ARoot).CreateNew(nil)
-  else
-    ARoot.Create(nil);
+  ConstructOnStage(ARoot);
   Result := True;
 end;
 
@@ -790,6 +794,7 @@ var
   Reader: TReader;
   Raw: UTF8String;
   NewRoot: TComponent;
+  Constructed: Boolean;
   HeaderClass, HeaderName: string;
 begin
   Result := False;
@@ -814,9 +819,10 @@ begin
       end;
       BackBin.Position := 0;
       NewRoot := nil;
-      if (HeaderClass <> '') and ((GetClass(HeaderClass) = nil) or
-        DesignerIsBaseClass(GetClass(HeaderClass))) and
-        not CreateDesignRoot(HeaderClass, NewRoot) then
+      Constructed := (HeaderClass <> '') and
+        ((GetClass(HeaderClass) = nil) or
+        DesignerIsBaseClass(GetClass(HeaderClass)));
+      if Constructed and not CreateDesignRoot(HeaderClass, NewRoot) then
         Exit;
       Reader := TReader.Create(BackBin, 4096);
       try
@@ -826,8 +832,7 @@ begin
         except
           on E: Exception do
           begin
-            if (GetClass(HeaderClass) = nil) or
-              DesignerIsBaseClass(GetClass(HeaderClass)) then
+            if Constructed then
               NewRoot.Free;
             NewRoot := nil;
             if not MissingClassReason(ALfmText, FLoadReason) then
@@ -839,6 +844,9 @@ begin
       end;
       if not Assigned(NewRoot) then
         Exit;
+      StageOn(NewRoot);
+      if Constructed and (NewRoot is TControl) then
+        TControl(NewRoot).EnableAutoSizing;
       if (NewRoot.Name = '') and (HeaderName <> '') then
         NewRoot.Name := HeaderName;
       FRoot.Free;
@@ -846,7 +854,6 @@ begin
       FDeclaredClass := '';
       if GetClass(HeaderClass) = nil then
         FDeclaredClass := HeaderClass;
-      StageRoot;
       SyncEventMapFromText(ALfmText);
       Result := True;
     finally
@@ -1991,6 +1998,44 @@ begin
   Result := True;
 end;
 
+type
+  TDesignerWindowCounter = class(TCustomControl)
+  protected
+    procedure CreateWnd; override;
+  end;
+
+var
+  DesignerWindowsBuilt: Integer;
+
+procedure TDesignerWindowCounter.CreateWnd;
+begin
+  Inc(DesignerWindowsBuilt);
+  inherited CreateWnd;
+end;
+
+procedure ReportDesignerWindows;
+var
+  Engine: TTyDesignerHostEngine;
+  Reason: string;
+begin
+  RegisterClasses([TDesignerWindowCounter]);
+  DesignerWindowsBuilt := 0;
+  Engine := TTyDesignerHostEngine.Create('selftest', 1, '');
+  try
+    if not Engine.LoadLfm('object M19Counted: TTyForm' + LineEnding +
+      '  Left = 100' + LineEnding + '  Top = 100' + LineEnding +
+      '  Width = 200' + LineEnding + '  Height = 120' + LineEnding +
+      '  object Counter: TDesignerWindowCounter' + LineEnding +
+      '    Left = 8' + LineEnding + '    Top = 8' + LineEnding +
+      '    Width = 80' + LineEnding + '    Height = 24' + LineEnding +
+      '  end' + LineEnding + 'end' + LineEnding, 7, Reason) then
+      WriteLn('DESIGNERHOST-WINDOWS failed: ', Reason);
+    WriteLn('DESIGNERHOST-WINDOWS built=', DesignerWindowsBuilt);
+  finally
+    Engine.Free;
+  end;
+end;
+
 procedure RunDesignerHostSelfTest;
 var
   StartedTick: QWord;
@@ -2045,6 +2090,7 @@ begin
     HostForm.Free;
   end;
   WriteLn('DESIGNERHOST-LFM bytes=', Length(LfmText));
+  ReportDesignerWindows;
   Engine := TTyDesignerHostEngine.Create('selftest', 1, '');
   try
     RoundTrip := 'MISMATCH';

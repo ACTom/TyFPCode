@@ -708,6 +708,8 @@ begin
   AssertTrue('the lfm round-trips', Pos('ROUNDTRIP MATCH', Output) > 0);
   AssertTrue('frame and scene revisions match',
     Pos('match=TRUE', Output) > 0);
+  AssertTrue('each control of a form gets its window once: ' + Output,
+    Pos('WINDOWS built=1', Output) > 0);
 end;
 
 procedure TDesignerHostTests.CrashFlagExitsNonzero;
