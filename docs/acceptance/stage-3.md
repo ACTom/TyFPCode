@@ -103,9 +103,12 @@ list box borders, a form with nested pages, panels and groups in the shine of a 
 
 ### Suites
 
-3796 tests in all, run suite by suite rather than by the gate. Two failed under load and passed alone. In the
-last run the desktop was locked, and eight tests of `TMainFormOverlaysTests` and `TMainFormStructuredTests`
-that need the real cursor failed; they had passed earlier that day. The gate has to run on an unlocked desktop.
+3796 tests in all, run suite by suite rather than by the gate, on `c2654ae`. The 186 suites without a window
+passed. Of the window suites nine tests failed: one passes alone and lost the focus to a window of another
+suite; eight, in `TMainFormOverlaysTests` and `TMainFormStructuredTests`, need the real cursor, and the
+desktop was locked. Those eight had passed earlier that day, before the last changes to the designer. Every
+other step of the gate passed on the same commit: both builds, the script suites, the smoke runs, the
+boundaries and the licence manifest. The gate itself has to run on an unlocked desktop.
 
 ### Third-party components
 
@@ -124,7 +127,7 @@ first time: `TTyListGroupPanel` as a palette, `TTyTabSet` in the inspector, `TTy
 
 ### Not in this phase
 
-- Several forms side by side.
+- Several forms side by side; like Delphi, the window shows the form of the active tab.
 - A designer with other packages needs the sources of TyFPCode beside it, as Lazarus needs its own to install a
   package. A clone has them; nothing cuts an Artifact yet, and whatever will has to carry them.
 
