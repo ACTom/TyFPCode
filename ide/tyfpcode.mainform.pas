@@ -2220,7 +2220,7 @@ begin
 
   FCodeHost := TTyPanel.Create(Self);
   FCodeHost.Name := 'CodeHost';
-  FCodeHost.StyleClass := 'square';
+  FCodeHost.StyleClass := 'plain';
   FCodeHost.Parent := Surface;
   FCodeHost.Align := alClient;
 
@@ -2711,7 +2711,7 @@ begin
   FRightBar.OnExpand := @HandleRightBarCollapseChange;
   FEditorHost := TTyPanel.Create(Self);
   FEditorHost.Name := 'EditorHost';
-  FEditorHost.StyleClass := 'square';
+  FEditorHost.StyleClass := 'plain';
   FEditorHost.Caption := '';
   FEditorHost.Parent := Surface;
   FEditorHost.Align := alClient;

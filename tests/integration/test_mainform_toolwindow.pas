@@ -99,6 +99,7 @@ type
     procedure UrlCtrlClickOpensBrowserTarget;
     procedure FileLinkCtrlClickOpensTheDocument;
     procedure TogglingTheSideBarLeavesCoveredHostsAlone;
+    procedure TheEditorHostsHaveNoFrameToDraw;
     procedure SearchTreeLivesInsideSearchWin;
     procedure SearchSelectionStaysAddressable;
     procedure TheRenameBoxIsAFrameInAPopover;
@@ -147,7 +148,8 @@ implementation
 
 uses
   StdCtrls, tyControls.Button, tyControls.GlyphButtons, tyControls.IconFont,
-  tyControls.PageControl, tyControls.Panel, tyControls.ToolWindows,
+  tyControls.Base, tyControls.PageControl, tyControls.Panel,
+  tyControls.ToolWindows,
   tyControls.Terminal,
   tyfpcode.app.controller,
   tyfpcode.core.workspacesearch,
@@ -2055,6 +2057,28 @@ begin
   Application.ProcessMessages;
   AssertEquals('hosts whose children cover them are not painted', 0,
     FCoveredPaints);
+end;
+
+procedure TMainFormToolWindowTests.TheEditorHostsHaveNoFrameToDraw;
+
+  procedure Check(const AName: string);
+  var
+    Free: TRect;
+    Host: ITyChromeHost;
+    Panel: TControl;
+  begin
+    Panel := ChildNamed(AName);
+    AssertTrue(AName + ' can carry a frame',
+      Supports(Panel, ITyChromeHost, Host));
+    Free := Host.ChromeFreeRect;
+    AssertEquals(AName + ' leaves its left edge to its children', 0,
+      Free.Left);
+    AssertEquals('and its bottom', Panel.Height, Free.Bottom);
+  end;
+
+begin
+  Check('EditorHost');
+  Check('CodeHost');
 end;
 
 procedure TMainFormToolWindowTests.SearchTreeLivesInsideSearchWin;
