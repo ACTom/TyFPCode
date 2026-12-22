@@ -2107,6 +2107,7 @@ begin
 
   FDesignHost := TTyPanel.Create(Self);
   FDesignHost.Name := 'DesignHost';
+  FDesignHost.StyleClass := 'square';
   FDesignHost.Caption := '';
   FDesignHost.Parent := Surface;
   FDesignHost.Align := alRight;
@@ -2116,6 +2117,7 @@ begin
 
   FDesignActions := TTyPanel.Create(Self);
   FDesignActions.Name := 'DesignActions';
+  FDesignActions.StyleClass := 'square';
   FDesignActions.Caption := '';
   FDesignActions.Parent := FDesignHost;
   FDesignActions.Height := 36;
@@ -2180,6 +2182,7 @@ begin
 
   FCodeHost := TTyPanel.Create(Self);
   FCodeHost.Name := 'CodeHost';
+  FCodeHost.StyleClass := 'square';
   FCodeHost.Parent := Surface;
   FCodeHost.Align := alClient;
 
@@ -2207,6 +2210,7 @@ begin
   FDocumentTabs.Visible := False;
   FEditorToolbar := TTyPanel.Create(Self);
   FEditorToolbar.Name := 'EditorToolbar';
+  FEditorToolbar.StyleClass := 'square';
   FEditorToolbar.Caption := '';
   FEditorToolbar.Parent := FCodeHost;
   FEditorToolbar.Align := alTop;
@@ -2310,6 +2314,7 @@ begin
   FChangeBar.OnKeepRequest := @HandleChangeKeepRequest;
   FModuleBar := TTyPanel.Create(Self);
   FModuleBar.Name := 'ModuleBar';
+  FModuleBar.StyleClass := 'square';
   FModuleBar.Caption := '';
   FModuleBar.Parent := FCodeHost;
   FModuleBar.Align := alBottom;
@@ -2374,6 +2379,7 @@ begin
 
   FFindBar := TTyPanel.Create(Self);
   FFindBar.Name := 'FindBar';
+  FFindBar.StyleClass := 'square';
   FFindBar.Caption := '';
   FFindBar.Parent := FCodeHost;
   FFindBar.Height := 28;
@@ -2648,6 +2654,7 @@ begin
   FRightBar.OnExpand := @HandleRightBarCollapseChange;
   FEditorHost := TTyPanel.Create(Self);
   FEditorHost.Name := 'EditorHost';
+  FEditorHost.StyleClass := 'square';
   FEditorHost.Caption := '';
   FEditorHost.Parent := Surface;
   FEditorHost.Align := alClient;

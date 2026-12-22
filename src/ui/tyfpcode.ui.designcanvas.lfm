@@ -21,6 +21,7 @@ object TyDesignCanvasFrame: TTyDesignCanvasFrame
     Height = 448
     Top = 32
     Width = 640
+    StyleClass = 'square'
     Align = alClient
     TabOrder = 1
     object CanvasSurface: TTyPaintPanel

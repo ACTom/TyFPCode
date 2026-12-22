@@ -7,7 +7,8 @@ interface
 uses
   Classes, SysUtils, Controls, Forms, Graphics, Menus, ExtCtrls, LCLType,
   fpcunit, testregistry, ATSynEdit, tyControls.Types, tyControls.Base,
-  tyControls.Form, tyControls.Frame, tyControls.Button,
+  tyControls.Form, tyControls.Frame, tyControls.Button, tyControls.Panel,
+  tyControls.ScrollBox,
   tyControls.GlyphButtons, tyControls.ToolWindows,
   tyControls.ToolWindows.Manager, tyControls.Memo, tyControls.StatusBar,
   tyControls.ComboBox, tyControls.TreeView, tyControls.ListView,
@@ -55,6 +56,7 @@ type
     procedure CollectControlsOnFrames(AParent: TWinControl; AFound: TFPList);
     procedure CollectIconLists(AParent: TWinControl; AControls, ALists: TFPList);
     procedure CheckFramesBelow(AOwner: TComponent);
+    procedure CollectRoundedHolders(AParent: TWinControl; AFound: TStrings);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -72,6 +74,7 @@ type
     procedure TheRightToggleShowsOnlyWithARightWindow;
     procedure NoViewRepeatsItsContainersTitle;
     procedure TheEditorAreaHasNoTitle;
+    procedure ThePanelsThatHoldTheWorkbenchAreSquare;
     procedure TheRightSideBarStartsEmptyAndHidden;
     procedure SearchIsOnTheLeftAndRefactorPreviewIsTransient;
     procedure ALayoutSavedBeforeTheShellIsIgnored;
@@ -455,6 +458,40 @@ begin
       end;
   finally
     Found.Free;
+  end;
+end;
+
+procedure TMainFormShellTests.CollectRoundedHolders(AParent: TWinControl;
+  AFound: TStrings);
+var
+  Corners: TTyCorners;
+  Index: Integer;
+  Holder: TTyStyledControlAccess;
+begin
+  if (AParent is TTyPanel) or (AParent is TTyScrollBox) then
+  begin
+    Holder := TTyStyledControlAccess(AParent);
+    Corners := TyEffectiveCorners(Holder.CurrentStyle);
+    if (Corners.TL > 0) or (Corners.TR > 0) or (Corners.BL > 0) or
+      (Corners.BR > 0) then
+      AFound.Add(Holder.Parent.Name + '.' + Holder.Name);
+  end;
+  for Index := 0 to AParent.ControlCount - 1 do
+    if AParent.Controls[Index] is TWinControl then
+      CollectRoundedHolders(TWinControl(AParent.Controls[Index]), AFound);
+end;
+
+procedure TMainFormShellTests.ThePanelsThatHoldTheWorkbenchAreSquare;
+var
+  Rounded: TStringList;
+begin
+  Rounded := TStringList.Create;
+  try
+    CollectRoundedHolders(FForm, Rounded);
+    AssertEquals('a rounded panel makes everything on it repaint its corners',
+      '', Trim(Rounded.CommaText));
+  finally
+    Rounded.Free;
   end;
 end;
 
