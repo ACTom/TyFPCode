@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.414.0`
-Test count: 3592
+Version: declared in the project files, currently `0.9.415.0`
+Test count: 3691
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -115,6 +115,9 @@ On 2026-12-22 the customer asked for TyControls' latest `main` again (`0e2f47580
 for an analysis of a window that felt slow everywhere and opened a design unbearably slowly. The pin and
 the performance work are on the same branch; every operation measured, what it should take, what it took
 before and after and why is in [`workbench-performance.md`](../acceptance/workbench-performance.md).
+The same day they asked for the waits in every operation but the editor, whose speed is enough and whose
+ATSynEdit stays as it is. The second round is 0.9.415.0 on the same branch, recorded at the end of the same
+document. No gate and no window check yet for either branch.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -194,6 +197,13 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F165 | Closing the window could leave `.git/index.lock` in the user's repository, and every later commit failed until it was deleted by hand. The Source Control refresh ran `git write-tree`, and `git diff` after a file's time changed, and both write the index whatever `--no-optional-locks` says; closing the window ends a running Git. Found when a commit in this repository met a lock left by a probe that had just closed. The defect is older than this work. **Fixed**: the refresh reads the cached diff instead and turns the automatic index refresh off (`ARefreshWritesNothingIntoTheRepository`, in both refresh suites). | Performance, 2026-12-22 |
 | F166 | With `core.autocrlf` on, Source Control showed "git.exe returned a diff the snapshot cannot map" as soon as a file with LF endings was edited: Git's warning on stderr was read as part of the diff. **Fixed** (`AWarningFromGitIsNotPartOfTheDiff`). | Performance, 2026-12-22 |
 | F167 | Three tests fail when the whole machine is busy and pass alone: `SpewFixtureLeavesAFilledPipeAfterOneBoundedPoll` needs the child to fill its pipe within one interval, `FourThousandProblemsRerenderInsideAPoll` and `AppendingToALongOutputStaysFast` hold elapsed time to 250 and 100 ms. Open: count work or CPU instead of elapsed time. | Performance, 2026-12-22 |
+| F168 | Reading the high-resolution clock takes 8 to 11.5 us in the development virtual machine, because the hypervisor's reference clock page is not valid, and window calls take 10 to 100 times their usual time. It slows every window program, and most of all while another one is busy. Open: only the KVM host can repair it; the steps are in the performance record. | Performance, 2026-12-22 |
+| F169 | A workspace search held the window for 1.2 to 1.5 s, and missed a hit that touches the one before it. **Fixed**: it runs on a thread in one pass over each file (`StartingReturnsBeforeTheFilesAreRead`, `HitsThatTouchEachOtherAreAllFound`). | Performance, 2026-12-22 |
+| F170 | Answers of workers and threads, and a command chosen in the Command Center, waited for the next 50 ms tick. **Fixed**: a 10 ms timer runs while an answer is due (`ADefinitionArrivesWithoutTheTick`, `ASearchAnswersWithoutTheTick`, `AChosenCommandDoesNotWaitForTheTick`). | Performance, 2026-12-22 |
+| F171 | Showing a bar, resizing and changing tabs painted containers their children cover, framed hosts as whole pictures, the tab strip nine times and the editor twice. **Fixed** (`TogglingTheSideBarLeavesCoveredHostsAlone`, `TheEditorHostsHaveNoFrameToDraw`, `SwitchingTabsPaintsTheEditorOnce`, `SwitchingToAFileWithABreakpointPaintsItOnce`). | Performance, 2026-12-22 |
+| F172 | The Command Center, the rename box and the notifications built all their windows at each opening, and a page did on the click that first shows it. **Fixed**: popovers keep their windows, and both are built while nobody acts (`ThePopoversKeepTheirWindowsBetweenShows`, `HiddenPagesAreBuiltWhileNobodyActs`). | Performance, 2026-12-22 |
+| F173 | Each change of tab emptied the Outline and asked the worker for it again. **Fixed** (`ReturningToAFileShowsItsOutlineAtOnce`). | Performance, 2026-12-22 |
+| F174 | Opening the settings always showed "changed on disk": the file was noted among the recent files, which are kept in that same file. **Fixed** (`TheSettingsDocumentIsNotARecentFile`, `FileSettingsWritesThePendingLayoutFirst`). Open: changing a bar while the settings are on screen still shows it, because the workbench does write its layout there. | Performance, 2026-12-22 |
 
 ## Rulings in force
 
@@ -270,7 +280,7 @@ TyControls moved again on 2026-12-22, to `f472b1080`, on `feature/0.9-tycontrols
 on 2026-12-21; `f472b1080` is that `main` two fixes later, 1362 commits past `57f78e35` and carrying
 4.0's breaking changes. It moved once more the same day, to `0e2f47580`, five commits later (the clipboard,
 the focus state and a combo box), with no theme rule changed.
-[`tycontrols-requests.md`](../tycontrols-requests.md) holds R31 to R36, all performance, filed that day. Every workaround the shell carried for a request is gone:
+[`tycontrols-requests.md`](../tycontrols-requests.md) holds R31 to R36, all performance, filed that day, and R37 to R42 from the second round of the performance work. Every workaround the shell carried for a request is gone:
 - R21 (`a608affbe`): `TTyListViewSurface` sets a selection inside a batch at once; TyControls had only
   read TyFPCode's case, and `EnterRunsTheSelectedCommand` and `TypingNarrowsTheCompletion` pass without
   the held selection.
@@ -564,6 +574,20 @@ The performance work of 2026-12-22 made eight more:
 - Ruling: Source Control tells one staged state from another by the head commit and the cached diff, not by
   the tree `git write-tree` names — a refresh must only read the user's repository — cost if wrong: a very
   large staged diff is read and hashed for each refresh, which the snapshot already did.
+
+The second round of that work made six more:
+- Ruling: the layout is written one second after its last change, and on closing or relaunching, instead of
+  during the click — cost if wrong: a crash within that second loses the last change of a bar.
+- Ruling: hidden pages and popovers are built after 700 ms without input, one control at a time, with a
+  pause of 100 ms or twice the last step — cost if wrong: about 200 window handles more for a user who
+  never opens those pages.
+- Ruling: a popover keeps its content between showings, and gives it back only while the window changes its
+  scale — cost if wrong: a control that looks for its parent form finds the popup window while hidden.
+- Ruling: the hosts around the editor have no frame — cost if wrong: one style class to change back.
+- Ruling: the document tabs do not animate — cost if wrong: one property.
+- Ruling: a file that comes back with the same text and the same project settings shows the outline it had,
+  and the worker is not asked again; an edit forgets every remembered outline — cost if wrong: an outline
+  that depends on another file changed on disk stays old until the next edit.
 
 ## F109 — the integration suite assumed a flat Workbench
 

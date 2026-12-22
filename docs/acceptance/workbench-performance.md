@@ -2,8 +2,12 @@
 
 **Asked for:** by the customer on 2026-12-22: everything feels sluggish and opening the designer is
 unbearably slow; analyse each page and each operation, its bottleneck, its expected and its actual value.
-**Version:** `0.9.414.0`. **Branch:** `feature/0.9-tycontrols-4-alpha`.
+**Version:** `0.9.414.0`, second round `0.9.415.0`. **Branch:** `feature/0.9-tycontrols-4-alpha`.
 **Gate:** not run, at the customer's request. **Window check:** not done yet.
+
+The customer then asked for the rest: the editor is fast enough and ATSynEdit stays as it is, but every other
+operation still stutters and makes them wait. The second round, at the end, answers that. It also corrects
+what the first round blamed for the side bar, the panel and resizing.
 
 ## How it was measured
 
@@ -29,7 +33,7 @@ unbearably slow; analyse each page and each operation, its bottleneck, its expec
 | Operation | Expected | Before | After | CPU before | CPU after | Where the time goes |
 | --- | --- | --- | --- | --- | --- | --- |
 | Create the window | 270 | 1071 | 744 | 675 | 530 | Icon lists grew by one icon at a time and told every control each time; panels painted rounded corners nobody sees |
-| First paint of the window | 100 | 637 | 610 | 446 | 425 | About 250 window handles, one per TyControls button and scroll bar (R36); a full software paint of 2540x1248 |
+| First paint of the window | 100 | 637 | 610 | 446 | 425 | Creating about 250 window handles, one per TyControls button and scroll bar (R36); a full software paint of 2540x1248 |
 | Open the project group | 2000 | 658 | 415 | 548 | 441 | Git ran on the UI thread; the Problems and API Explorer views redrew on every poll |
 
 ### Code editor, a 122-line unit
@@ -60,7 +64,7 @@ unbearably slow; analyse each page and each operation, its bottleneck, its expec
 | --- | --- | --- | --- | --- | --- | --- |
 | Switch to Welcome | 100 | 437 | 249 | 374 | 276 | The editor area gives way to the page: a layout and a repaint of that area |
 | Switch to a unit | 100 | 186 | 107 | 157 | 98 | The editor comes back and repaints |
-| Hide the side bar | 100 | 936 | 372 | 674 | 306 | Every control to the right moves: SetWindowPos on each handle, then a repaint; before, two layouts and a copy of the old editor picture pixel by pixel |
+| Hide the side bar | 100 | 936 | 372 | 674 | 306 | Painting hosts nobody sees and a picture of the whole host for each thin frame (corrected in the second round); before, also two layouts and a copy of the old editor picture pixel by pixel |
 | Show the side bar | 100 | 963 | 438 | 698 | 360 | The same, with the views in the side bar |
 | Hide the panel | 100 | 432 | 169 | 377 | 170 | The same, less to move |
 | Show the panel | 100 | 409 | 139 | 292 | 128 | The same |
@@ -184,13 +188,13 @@ when the window closes (F165) and Git's warnings taken for a diff (F166).
 
 - **Caret, typing, scrolling: about 25 to 40 ms against 16.** ATSynEdit repaints its whole surface each
   time. Repainting only the changed lines is work for ATSynEdit (F163).
-- **Side bar, panel and window resizing.** The window has about 250 window handles, because each TyControls
-  button and scroll bar owns one; moving them costs as much as painting them. R36 asks TyControls for
-  buttons without a handle; R31 to R35 ask for the painting costs.
-- **Start-up, theme and the first show of a page** follow from the same two: handles and software painting.
+- **Side bar, panel and window resizing.** This record first blamed moving about 250 window handles. That was
+  wrong: a side bar toggle moves 13 windows. See the second round.
+- **Start-up, theme and the first show of a page**: creating window handles (R36) and software painting (R31
+  to R35).
 - **At rest: 1 to 2% of one core against 1%.** What is left is mostly the message loop around a 50 ms timer.
 
-## Tests
+## Tests of the first round
 
 The full suite holds 3650 tests, 58 more than at 0.9.413.0. It ran at git `947c91c`, suite by suite, six at
 a time, the two suites that move the real cursor on their own at the end: 3647 passed. The other three
@@ -209,3 +213,156 @@ with its boundary checks, has not run.
 4. In Source Control, edit a file, see it listed with its change, close the window, and commit from a
    terminal: no `index.lock` is in the way.
 5. Look at the workbench's panels in both themes: they are square, and nothing else is drawn differently.
+
+# Second round — everything but the editor
+
+**Version:** `0.9.415.0`. **Gate:** not run. **Window check:** not done yet.
+
+## The machine itself
+
+The largest single cause is outside the program. Windows in this virtual machine reads its high-resolution
+clock through the hypervisor:
+
+| Measured | Here | Usual |
+| --- | --- | --- |
+| One `QueryPerformanceCounter` | 8 to 11.5 us | well below 1 us |
+| `GetForegroundWindow` | 37 to 55 us | below 1 us |
+| `GetCursorPos`, `PeekMessage` | 92 us | a few us |
+| `GetDC` and `ReleaseDC` | 168 us | a few us |
+| Move / resize one child window | 1.5 / 2.0 ms | tens of us |
+| Create and destroy one child window | 7.9 ms | below 0.5 ms |
+| A plain system call | 0.16 to 0.23 us | the same |
+
+The "usual" column is experience, not a measurement on this hardware. The hypervisor's reference clock page
+says it is not valid (`TscSequence` is 0), so each reading leaves the virtual machine. Window calls also wait
+for one another: with 16 threads calling, `GetForegroundWindow` takes 219 instead of 37 us. That fits a
+session-wide window lock held longer because of the slow clock, which would explain why any other busy window
+program slows every window down; it is an inference, not proven. Nothing inside the guest can repair this. On
+the KVM host:
+
+1. `cat /sys/devices/system/clocksource/clocksource0/current_clocksource` should say `tsc`;
+   `dmesg | grep -iE 'tsc|clocksource'` says why if it does not.
+2. If it is `hpet` or `acpi_pm`, go back to `tsc` (kernel parameters `clocksource=tsc tsc=reliable`, or the
+   firmware's setting), and give the guest CPU type `host` with `+invtsc` and `hv_time`.
+3. Power the virtual machine off fully and start it again, so that the new processor settings apply. A host that
+   already says `tsc` can still have left the page invalid after a suspend, a snapshot or a migration; a full
+   power-off is worth trying there too.
+
+## Results
+
+Release build, the same window and probe. "Before" is 0.9.414.0, the end of the first round. Old and new ran
+in turn on the same evening; each value is the best of two or three rounds, elapsed / CPU milliseconds.
+
+| Operation | Expected | Before | After |
+| --- | --- | --- | --- |
+| Switch to a small unit | 100 | 123 / 118 | 68 / 57 |
+| Hide the side bar | 100 | 329 / 331 | 199 / 148 |
+| Show the side bar | 100 | 308 / 306 | 234 / 201 |
+| Hide the panel | 100 | 147 / 153 | 141 / 92 |
+| Show the panel | 100 | 184 / 178 | 77 / 72 |
+| One step of resizing the window | 33 | 418 / 317 | 203 / 143 |
+| Command Center, open | 100 | 202 / 169 | 163 / 108 |
+| Command Center, open again | 100 | 115 / 96 | 61 / 45 |
+| Command Center, type a file query | 50 | 49 / 51 | 48 / 38 |
+| Project page | 100 | 179 / 142 | 165 / 105 |
+| Search page | 100 | 160 / 121 | 99 / 76 |
+| Source Control page | 100 | 215 / 183 | 188 / 142 |
+| Debug page | 100 | 96 / 90 | 116 / 79 |
+| Explorer page | 100 | 173 / 144 | 130 / 100 |
+| Problems page | 100 | 159 / 120 | 102 / 71 |
+| Output page | 100 | 55 / 54 | 42 / 34 |
+| Terminal page | 100 | 209 / 174 | 169 / 104 |
+| Tasks page | 100 | 155 / 131 | 89 / 75 |
+| Theme, dark to light | 500 | 545 / 570 | 476 / 372 |
+| Theme, light to dark | 500 | 431 / 440 | 376 / 294 |
+| First Design, the main form | 1000 | 621 / 377 | 441 / 207 |
+| Back to Code, the main form | 100 | 224 / 203 | 112 / 89 |
+| Design again, the main form | 100 | 321 / 253 | 210 / 142 |
+| LFM view, the main form | 200 | 349 / 244 | 152 / 95 |
+| Create the window | 270 | 595 / 511 | 615 / 439 |
+| First paint of the window | 100 | 659 / 472 | 558 / 305 |
+
+The probe acts without a pause, so it opens the pages before the window has built them in advance. A user who
+starts to work ten seconds after the start finds them built. The editor's own operations cost what they did
+before.
+
+The probe had no steps for the operations below in the first round. "Before" is one round of the same code
+taken when the steps were added, so read small differences with care.
+
+| Operation | Expected | Before | After |
+| --- | --- | --- | --- |
+| Workspace search, 40 hits | 300 | 1429 / 1588, window blocked | 6 / 4 until the window is free; the hits follow within about 0.5 s |
+| Workspace search, many hits | 1000 | 1378 / 1304, window blocked | 3 / 3, the same |
+| Go to definition, first | 200 | 726 / 210 | 686 / 254, the worker reads the project |
+| Go to definition, again | 100 | 134 / 84 | 144 / 91 |
+| Completion, first | 150 | 291 / 82 | 255 / 66 |
+| Completion, again | 150 | 133 / 43 | 140 / 41 |
+| References | 500 | 571 / 145 | 514 / 101 |
+| Find bar, open / close | 100 | 283 / 207 | 161 / 99 |
+| Notifications, open | 100 | 756 / 149 | 82 / 71 |
+| Open the File menu | 100 | 81 / 59 | 57 / 47 |
+| Click a row in the folder tree | 50 | 136 / 104 | 113 / 99 |
+| Click a row in the project tree | 50 | 55 / 48 | 33 / 32 |
+| Settings tab, open | 300 | 556 / 391 | 229 / 236 |
+| Welcome tab, open | 200 | 300 / 206 | 74 / 67 |
+| API Explorer tab, open | 200 | 342 / 266 | 171 / 151 |
+| Close a tab | 100 | 114 / 88 | 54 / 51 |
+
+The find bar row gives elapsed time only, open and close.
+
+## What was wrong and is fixed
+
+| Cause | Fix |
+| --- | --- |
+| A workspace search read and searched every file on the UI thread, found where each hit is by counting from the start of the file, and missed a hit that touches the one before | One pass over each file, on a thread; a newer search ends the older one (`abb0446`, `c4e0b29`) |
+| An answer from a worker or a thread waited for the next 50 ms tick, and a chosen command too | A 10 ms timer runs only while an answer is due (`c4e0b29`) |
+| Panels and frames were painted in full although their children cover them | They are not painted (`66ec954`, `9e643d7`) |
+| A framed host builds a picture of its whole area for a frame one pixel wide at every change of size (R40) | The two hosts around the editor have no frame (`765e314`) |
+| The chosen document tab faded in over nine repaints | It shows at once (`fdd8519`) |
+| Choosing a tab drew the editor twice, the second time for debug marks that had not changed | Once (`b833c42`, `9683557`) |
+| The outline emptied and was asked for again at each change of tab | A file shows the outline it had (`d48ee6d`) |
+| Popovers built all their windows at each opening (R41), and a page on the click that first shows it | Both are built while nobody acts, and popovers keep them (`9b0fc93`, `32f40b8`) |
+| Each toggle or change of page wrote the settings file during the click | It is written a second later, and on closing; a file that cannot be written is tried again and named in the notifications (`ca2ef24`, `6505607`) |
+| The Problems tree looked nodes up one by one (`68b6fe5`), and each new row of a list was looked up (`afc71dd`) | An index by place; the row's number is known |
+| Opening the settings noted that file as a recent file, which changed it under the editor: a "changed on disk" bar and a second drawing | The settings file is not a recent file, and what is pending is written first (`54ad9ef`, `34f187d`) |
+
+One thing looks different: where a host's frame and its neighbour's edge drew two separator lines side by
+side, there is one.
+
+## What is still over its budget
+
+- **Resizing (143 ms of CPU a step), the side bar (148 and 201) and the first show of some pages.** About half
+  of a resize step is `SetWindowPos`, slowed by the clock above. The rest is painting: tool window bars render
+  their whole area for a visible strip (R38), and icon buttons bake their icon when first shown (R33).
+- **Switch to Welcome (200 ms).** Half is ATSynEdit copying its old picture pixel by pixel when it grows.
+  ATSynEdit stays as it is, at the customer's request.
+- **Clicking a row in the folder tree (99 ms)** redraws the whole side bar as the focus enters it (R38), and
+  the tree in full (R42).
+- **Start-up, about 1.2 s**: creating the window handles (R36) and the first paint.
+- **Go to definition the first time**: the language worker reads the project; the window stays free.
+
+## Tests of the second round
+
+The full suite holds 3691 tests, 41 more than in the first round. It ran suite by suite, several at a time.
+The suites without a window ran at git `f9fdd6b`: 2890 of 2891 passed, and `AppendingToALongOutputStaysFast`
+(F167: 110 instead of 100 ms on a full machine) passed alone. The window suites passed at the same commit,
+700 of 700. The overlays ran after the last change to the product: 98 of 98 in one process; run one by one
+beside each other, one test found no project open, and passed alone twice. Two tests came with that last
+change, about a settings file that cannot be written, and passed with the three that touch the same code.
+
+Each fix was seen to fail its test first, or was taken out again to see the test fail, except the row number
+of a list (`afc71dd`), which only saves a look-up and has no test of its own. The tests that type
+now send the key press before the character, as a keyboard does: a popover that keeps its windows drops a
+character without a key press after Escape.
+
+The script suites `test-build.ps1` and `test-gate.ps1` pass. The gate itself has not run.
+
+## Window check of the second round
+
+1. Switch between tabs, toggle the side bar (Ctrl+B) and the panel (Ctrl+Shift+J), and drag the window's edge.
+2. Search the workspace for a common word: the window stays usable, and the hits arrive while you look.
+3. Open the Command Center twice, and rename a symbol with F2 twice; type at once each time: no letter is lost.
+4. Hide the side bar, open Settings at once: no bar says that the file changed on disk.
+5. Wait ten seconds after the start, then open each page of the side bar and the panel for the first time.
+6. If a second monitor has another scale, move the window there and open the Command Center: it has the right
+   size.
