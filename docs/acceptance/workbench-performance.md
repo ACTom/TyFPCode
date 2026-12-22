@@ -233,20 +233,31 @@ clock through the hypervisor:
 | Create and destroy one child window | 7.9 ms | below 0.5 ms |
 | A plain system call | 0.16 to 0.23 us | the same |
 
-The "usual" column is experience, not a measurement on this hardware. The hypervisor's reference clock page
-says it is not valid (`TscSequence` is 0), so each reading leaves the virtual machine. Window calls also wait
-for one another: with 16 threads calling, `GetForegroundWindow` takes 219 instead of 37 us. That fits a
-session-wide window lock held longer because of the slow clock, which would explain why any other busy window
-program slows every window down; it is an inference, not proven. Nothing inside the guest can repair this. On
-the KVM host:
+The "usual" column is experience, not a measurement on this hardware.
 
-1. `cat /sys/devices/system/clocksource/clocksource0/current_clocksource` should say `tsc`;
-   `dmesg | grep -iE 'tsc|clocksource'` says why if it does not.
-2. If it is `hpet` or `acpi_pm`, go back to `tsc` (kernel parameters `clocksource=tsc tsc=reliable`, or the
-   firmware's setting), and give the guest CPU type `host` with `+invtsc` and `hv_time`.
-3. Power the virtual machine off fully and start it again, so that the new processor settings apply. A host that
-   already says `tsc` can still have left the page invalid after a suspend, a snapshot or a migration; a full
-   power-off is worth trying there too.
+**Cause, corrected after the round.** Windows runs under its own Hyper-V inside the KVM virtual machine, so
+it is a guest within a guest. The hypervisor above Windows names itself `Microsoft Hv` build 19041, gives this
+Windows the right to create partitions, and shows no KVM signature; virtualization-based security is running,
+with none of its services on. That inner Hyper-V offers no reference clock page (`TscSequence` is 0) and the
+processor reports no invariant clock, so each reading leaves through both hypervisors: a bare `CPUID` costs
+8.4 to 10.5 us, the same as one clock reading. The first version of this section blamed the clock of the KVM
+host; nothing measured showed that.
+
+Window calls also wait for one another: with 16 threads calling, `GetForegroundWindow` takes 219 instead of
+37 us. That fits a session-wide window lock held longer because of the slow clock, which would explain why any
+other busy window program slows every window down; it is an inference, not proven.
+
+The remedy, not applied yet, so its gain is not measured:
+
+1. Turn the inner Hyper-V off, as an administrator: `bcdedit /set hypervisorlaunchtype off`, then restart.
+   `auto` turns it on again. Both WSL distributions here are version 1 and do not need it; WSL 2, Hyper-V
+   machines, Windows Sandbox and Claude's Cowork machine would.
+2. Proxmox adds `hv_time` by itself when the machine's OS type is a Windows one;
+   `qm showcmd <VMID> --pretty` shows it.
+3. If the clock is still slow after that, look at the host: `current_clocksource` should say `tsc`.
+4. To keep the inner Hyper-V instead, QEMU's documentation asks for `hv-frequencies` with
+   `hv-reenlightenment`. Proxmox accepts them, and `invtsc`, only in a custom model in
+   `/etc/pve/virtual-guest/cpu-models.conf`. Not tried here.
 
 ## Results
 
