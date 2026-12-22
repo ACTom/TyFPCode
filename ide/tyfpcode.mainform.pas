@@ -298,6 +298,9 @@ type
     FDesignerHostPath: string;
     FDesignerPasPath: string;
     FDesignerLfmPath: string;
+    FDesignerSettledPath: string;
+    FDesignerSettledStamp: TTyDiskStamp;
+    FDesignerSettledText: string;
     FDesignerFormName: string;
     FDesignerLfmVersion: Int64;
     FDesignerOpenId: Int64;
@@ -12995,17 +12998,28 @@ end;
 procedure TMainForm.DetectExternalDesignerLfm;
 var
   CurrentText: string;
+  Stamp: TTyDiskStamp;
   Stored: Integer;
 begin
   if not Assigned(FDesignerSession) then
     Exit;
   if FDesignerLfmPath = '' then
     Exit;
-  if not FileExists(FDesignerLfmPath) then
+  Stamp := ReadDiskStamp(FDesignerLfmPath);
+  if not Stamp.Exists then
+    Exit;
+  if (FDesignerSettledPath = FDesignerLfmPath) and
+    not DiskStampChanged(FDesignerSettledStamp, Stamp) and
+    (FDesignerSettledText = FDesignerSession.LastValidLfm) then
     Exit;
   CurrentText := DesignerCurrentLfmText;
   if CurrentText = FDesignerSession.LastValidLfm then
+  begin
+    FDesignerSettledPath := FDesignerLfmPath;
+    FDesignerSettledStamp := Stamp;
+    FDesignerSettledText := FDesignerSession.LastValidLfm;
     Exit;
+  end;
   if CurrentText = '' then
     Exit;
   if TryEnterDesignerUnresolved(CurrentText) then
