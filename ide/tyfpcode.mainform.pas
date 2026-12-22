@@ -28,11 +28,9 @@ uses
   tyfpcode.core.documentstore, tyfpcode.core.workspaceedit,
   tyfpcode.core.document,
   tyfpcode.ops.shutdown,
-  tyfpcode.design.client, tyfpcode.design.protocol,
-  tyfpcode.design.session, tyfpcode.design.transaction,
-  tyfpcode.design.history, tyfpcode.design.selection,
-  tyfpcode.design.catalog, tyfpcode.design.events,
-  tyfpcode.design.structure,
+  tyfpcode.app.designer, tyfpcode.app.designdocuments,
+  tyfpcode.ui.designdesk,
+  tyfpcode.ui.objectinspector, tyfpcode.ui.componentpalette,
   tyfpcode.term.session,
   tyfpcode.term.tabs,
   tyfpcode.term.tools,
@@ -62,7 +60,6 @@ uses
   tyfpcode.ui.tasksframe,
   tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow, tyfpcode.ui.deployflow,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
-  tyfpcode.ui.designerview, tyfpcode.ui.designinspector,
   tyfpcode.ui.testview, tyfpcode.ui.diagview,
   tyfpcode.ui.extview, tyfpcode.ui.extsdkview, tyfpcode.ui.opsview, tyfpcode.ui.layout,
   tyfpcode.build.outputsurface, tyfpcode.build.outputchannels,
@@ -91,14 +88,6 @@ type
   TTyRenameStep = (rsNone, rsApply, rsPreview, rsCancel);
 
   TTyChangeStep = (cbsNone, cbsMerge, cbsReload, cbsKeep);
-
-  TTyDesignerPendingCommit = record
-    Correlation: Int64;
-    LabelText: string;
-    BaseVersion: Int64;
-    BeforeText: string;
-    Component: string;
-  end;
 
   TMainForm = class(TTyForm)
     AppTitleBar: TTyTitleBar;
@@ -271,17 +260,22 @@ type
     FWelcomeRecent: array of string;
     FWelcomeKey: string;
     FStartCenterView: TTyStartCenterView;
-    FDesignHost: TTyPanel;
     FDesignCanvas: TTyDesignCanvasFrame;
-    FDesignInspectorGrid: TTyValueListEditor;
-    FDesignActions: TTyPanel;
-    FDesignRestartButton: TTyButton;
-    FDesignPreviousButton: TTyButton;
-    FDesignSafeButton: TTyButton;
-    FDesignEventButton: TTyButton;
-    FDesignRenameButton: TTyButton;
-    FDesignMemo: TTyMemo;
-    FDesignView: TTyDesignerView;
+    FDesignDesk: TTyDesignDesk;
+    FDesignHostPath: string;
+    FDesignProcesses: ITyProcessFactory;
+    FDesignWindowsShown: Boolean;
+    FInspectorFrame: TTyObjectInspectorFrame;
+    FInspectorOnRight: Boolean;
+    FInspectorWin: TTyToolWindow;
+    FPaletteFrame: TTyComponentPaletteFrame;
+    FPaletteOnLeft: Boolean;
+    FPaletteWin: TTyToolWindow;
+    FStoodLeft: TTyCustomToolWindow;
+    FStoodLeftCollapsed: Boolean;
+    FStoodRight: TTyCustomToolWindow;
+    FStoodRightCollapsed: Boolean;
+    FWantedView: Integer;
     FTestView: TTyTestView;
     FDiagView: TTyDiagView;
     FExtView: TTyExtView;
@@ -289,43 +283,9 @@ type
     FOpsView: TTyOpsView;
     FShutdownReport: string;
     FTestDebugLink: TTyTestDebugLink;
-    FDesignerSession: TTyDesignerSession;
-    FDesignerClient: TTyDesignerClient;
-    FDesignerProcesses: ITyProcessFactory;
-    FDesignerBaseProfileKey: string;
-    FDesignerLoadStarted: QWord;
     FAnswerTimer: TTimer;
     FPollWanted: Boolean;
-    FDesignAnswerTimer: TTimer;
     FShownTab: string;
-    FDesignerSessionId: string;
-    FDesignerHostPath: string;
-    FDesignerPasPath: string;
-    FDesignerLfmPath: string;
-    FDesignerSettledPath: string;
-    FDesignerSettledStamp: TTyDiskStamp;
-    FDesignerSettledText: string;
-    FDesignerFormName: string;
-    FDesignerLfmVersion: Int64;
-    FDesignerOpenId: Int64;
-    FDesignerRestartsSeen: Integer;
-    FDesignerKey: string;
-    FDesignerLfmStore: TTyDocumentStore;
-    FSafeActiveKey: string;
-    FSafeMinimalKey: string;
-    FSafeFailingClass: string;
-    FSafeFailingPackage: string;
-    FSafeLoadDetail: string;
-    FSafeLogPath: string;
-    FDesignerTransaction: TTyDesignerTransaction;
-    FDesignerHistory: TTyDesignerHistory;
-    FDesignerSelection: TTyDesignerSelectionModel;
-    FDesignerCatalog: TTyDesignerCatalog;
-    FDesignerInspector: TTyDesignerInspectorView;
-    FDesignerStructure: TTyDesignerStructure;
-    FDesignerEvents: TTyDesignerEventList;
-    FDesignerHasEvents: Boolean;
-    FDesignerPending: array of TTyDesignerPendingCommit;
     FToolchains: ITyToolchainSource;
     FCenterRegistry: TTyCommandRegistry;
     FCenterEngine: TTyCommandCenter;
@@ -411,9 +371,6 @@ type
     procedure HandleLeftBarCollapseChange(Sender: TObject);
     procedure HandleRightBarCollapseChange(Sender: TObject);
     function GetTerminalOpen: Boolean;
-    function GetDesignerDesignRevision: Int64;
-    function GetDesignerFrameGeneration: Int64;
-    function GetDesignerLastValidLfm: string;
     procedure HandleBindToolchainClick(Sender: TObject);
     procedure HandleStartCenterClick(Sender: TObject);
     procedure HandleApiExplorerClick(Sender: TObject);
@@ -562,12 +519,17 @@ type
     procedure BuildTabBodies;
     function ActiveTabShowsCode: Boolean;
     procedure HandleModuleSwitchChange(Sender: TObject);
-    procedure HandleDesignCanvasSelect(Sender: TObject; const AName: string);
-    procedure ShowDesignInspector(
-      const ASnapshot: TTyDesignerInspectorSnapshot);
-    function DesignerPayloadText(
-      const AResponse: TTyDesignerResponse): string;
-    procedure ShowDesignerCanvasState;
+    function DesignDeskRect: TRect;
+    function DesignShown: Boolean;
+    procedure HandleDesignEditText(Sender: TObject);
+    procedure HandleDesignOptions(Sender: TObject);
+    procedure HandleDesignShowPlace(Sender: TObject; const APath: string;
+      ALine, AColumn: Integer);
+    procedure OpenActiveDesign;
+    procedure ReadDesignOptions;
+    procedure RefreshDesign;
+    procedure RequireDesignDesk;
+    procedure ShowDesignWindows(AShown: Boolean);
     procedure HandleCrumbClick(Sender: TObject; AIndex: Integer);
     procedure HandleSplitEditorClick(Sender: TObject);
     procedure RefreshBreadcrumb;
@@ -745,44 +707,10 @@ type
     procedure RefreshSplitViews;
     procedure ShowSplitEditor(AEditor: TATSynEdit; AShown: Boolean);
     function SplitRevisionKey: string;
-    function DesignerRevisionKey: string;
-    function DesignerWanted: Boolean;
-    function ResolvedDesignerHostPath: string;
-    procedure EnsureDesignerClient;
-    procedure EnsureDesignerObjects;
-    procedure FreeDesigner;
-    procedure RenderDesigner;
-    procedure RefreshDesigner;
-    procedure WarmDesigner;
-    procedure PollDesigner;
-    procedure HandleDesignerRequest(Sender: TObject);
     procedure HandleAnswerTimer(Sender: TObject);
     procedure HandleActionWanted(Sender: TObject);
     procedure ExpectAnswer;
     procedure PollSoon;
-    procedure HandleDesignAnswerTimer(Sender: TObject);
-    procedure ShowPreparingWhenSlow;
-    procedure HandleDesignerResponse(Sender: TObject;
-      AVerb: TTyDesignerVerb; const AResponse: TTyDesignerResponse);
-    procedure RememberDesignerPending(ACorrelation: Int64;
-      const ALabel: string; ABaseVersion: Int64; const ABeforeText,
-      AComponent: string);
-    function TakeDesignerPending(ACorrelation: Int64; out ALabel: string;
-      out ABaseVersion: Int64; out ABeforeText, AComponent: string): Boolean;
-    procedure DropDesignerPending(ACorrelation: Int64);
-    function DesignerCurrentLfmText: string;
-    function DesignerCurrentPasText: string;
-    function TryEnterDesignerUnresolved(const ACurrentText: string): Boolean;
-    procedure SyncDesignerAfterCommit(const ALabel, AAfterText,
-      AComponent: string; ABaseVersion: Int64; ADesignRevision,
-      AFrameGeneration, ACorrelation: Int64);
-    procedure DetectExternalDesignerLfm;
-    procedure SweepStaleDesignerPending;
-    procedure HandleDesignRestartClick(Sender: TObject);
-    procedure HandleDesignPreviousClick(Sender: TObject);
-    procedure HandleDesignSafeClick(Sender: TObject);
-    procedure HandleDesignEventClick(Sender: TObject);
-    procedure HandleDesignRenameClick(Sender: TObject);
     procedure HandleSecondSplitChanged(Sender: TObject);
     procedure HandleThirdSplitChanged(Sender: TObject);
     procedure BindSplitHost(ASurface: ITySplitHostSurface);
@@ -994,50 +922,13 @@ type
     procedure CloseSavedTabs;
     procedure ActivateTab(AIndex: Integer);
     property EditorTabs: TTyEditorTabs read FEditorTabs;
+    property DesignCanvas: TTyDesignCanvasFrame read FDesignCanvas;
+    property DesignDesk: TTyDesignDesk read FDesignDesk;
+    property InspectorFrame: TTyObjectInspectorFrame read FInspectorFrame;
+    property PaletteFrame: TTyComponentPaletteFrame read FPaletteFrame;
+    procedure InstallDesignerHost(const AFactory: ITyProcessFactory;
+      const AHostPath: string);
     property WelcomeFrame: TTyWelcomeFrame read FWelcomeFrame;
-    procedure InstallDesignerTestHost(
-      const AFactory: ITyProcessFactory;
-      const AHostPath, ASessionId, AProfileKey: string);
-    function DesignerOpenActiveDocument: Boolean;
-    function DesignerRestart: Boolean;
-    function DesignerUsePreviousProfile: Boolean;
-    function DesignerEnterSafeMode: Boolean;
-    function DesignerHasDesign: Boolean;
-    function DesignerStateName: string;
-    function DesignerCanMutate: Boolean;
-    function DesignerCreateComponent(const AClassName, AComponent,
-      AParent: string): Int64;
-    function DesignerDeleteComponent(const AComponent: string): Int64;
-    function DesignerResizeComponent(const AComponent: string; AWidth,
-      AHeight: Integer): Int64;
-    function DesignerMoveComponent(const AComponent: string; ADeltaX,
-      ADeltaY: Integer): Int64;
-    function DesignerSetProperty(const AComponent, APropertyName,
-      APropertyValue: string): Int64;
-    function DesignerRequestInspector(const AComponent: string): Int64;
-    function DesignerRequestEvents(const AComponent: string): Int64;
-    function DesignerCreateEvent(const AComponent,
-      AEventName: string): Int64;
-    function DesignerAssignEvent(const AComponent, AEventName,
-      AHandlerName: string): Int64;
-    function DesignerClearEvent(const AComponent,
-      AEventName: string): Int64;
-    function DesignerRenameComponent(const AComponent,
-      ANewName: string): Int64;
-    function DesignerStructureText(const AFilter: string): string;
-    function DesignerApplyResolvingGeneration(const AMissingClass,
-      ANewProfileKey: string; ALfmVersion: Int64): Boolean;
-    function DesignerShowSafeDiagnostics(const AActiveKey, AMinimalKey,
-      AFailingClass, AFailingPackage, ALoadDetail, ALogPath: string): Boolean;
-    function DesignerSafeDiagnostics: string;
-    function DesignerUndo: Boolean;
-    function DesignerRedo: Boolean;
-    function DesignerInspectorText: string;
-    function DesignerHistoryCanUndo: Boolean;
-    function DesignerHistoryCanRedo: Boolean;
-    function DesignerSelectedPrimary: string;
-    procedure StageDesignerSceneForTest(const ARootName, ARootClass,
-      AScenePayload: string);
     function TestNoteRun(const ASuite, AResult: string): Boolean;
     function TestApplyFilter(const AFilter: string): Boolean;
     function TestNoteSourceChanged(const ASuite, ATest: string): Boolean;
@@ -1079,14 +970,6 @@ type
     function OpsRenderLicense(const AConclusion: string): Boolean;
     function TestDebugLink(const ATest, ASession: string): Boolean;
     function TestDebugLinkedTest: string;
-    property DesignerClient: TTyDesignerClient read FDesignerClient;
-    property DesignerView: TTyDesignerView read FDesignView;
-    property DesignerInspector: TTyDesignerInspectorView
-      read FDesignerInspector;
-    property DesignerDesignRevision: Int64 read GetDesignerDesignRevision;
-    property DesignerFrameGeneration: Int64 read GetDesignerFrameGeneration;
-    property DesignerLfmVersion: Int64 read FDesignerLfmVersion;
-    property DesignerLastValidLfm: string read GetDesignerLastValidLfm;
     property Controller: TAppController read FController;
     property OutputChannelCombo: TTyComboBox read FOutputChannelCombo;
     property Settings: TTyUserSettings read FSettings;
@@ -1253,7 +1136,8 @@ resourcestring
   SettingsOpenFailed = 'The settings file could not be opened: %s';
   ModuleViewLfmCaption = 'LFM';
   ModuleViewDesignCaption = 'Design';
-  DesignCanvasPreparingFormat = 'Preparing the design of %s...';
+  ObjectInspectorWindowCaption = 'Object Inspector';
+  ComponentsWindowCaption = 'Components';
   TabMenuCloseOthersCaption = 'Close Others';
   TabMenuCloseRightCaption = 'Close to the Right';
   TabMenuCloseSavedCaption = 'Close Saved';
@@ -1287,70 +1171,6 @@ begin
     [rfReplaceAll]);
 end;
 
-function DesignerWorkbenchMissingClass(const ALfmText: string;
-  out AClassName: string): Boolean;
-var
-  Colon: Integer;
-  Cut: Integer;
-  FoundClass: string;
-  FoundName: string;
-  Line: string;
-  Rest: string;
-begin
-  Result := False;
-  AClassName := '';
-  Rest := ALfmText;
-  repeat
-    Cut := Pos(#10, Rest);
-    if Cut = 0 then
-    begin
-      Line := Rest;
-      Rest := '';
-    end
-    else
-    begin
-      Line := Copy(Rest, 1, Cut - 1);
-      Delete(Rest, 1, Cut);
-    end;
-    Line := Trim(Line);
-    if (Copy(LowerCase(Line), 1, 7) = 'object ') then
-      Delete(Line, 1, 7)
-    else if (Copy(LowerCase(Line), 1, 10) = 'inherited ') then
-      Delete(Line, 1, 10)
-    else
-      Continue;
-    Colon := Pos(':', Line);
-    if Colon <= 0 then
-      Continue;
-    FoundName := Trim(Copy(Line, 1, Colon - 1));
-    FoundClass := Trim(Copy(Line, Colon + 1, MaxInt));
-    if Pos(' ', FoundClass) > 0 then
-      FoundClass := Copy(FoundClass, 1, Pos(' ', FoundClass) - 1);
-    if (FoundName = '') or (FoundClass = '') then
-      Continue;
-    if (FoundClass = 'TTyForm') or (FoundClass = 'TATButton') then
-      Continue;
-    AClassName := FoundClass;
-    Exit(True);
-  until Rest = '';
-end;
-
-function DesignerReasonMissingClass(const AReason: string): string;
-const
-  Marker = 'missing component class "';
-var
-  Start: Integer;
-begin
-  Result := '';
-  Start := Pos(Marker, AReason);
-  if Start = 0 then
-    Exit;
-  Result := Copy(AReason, Start + Length(Marker), MaxInt);
-  if Pos('"', Result) = 0 then
-    Exit('');
-  Result := Copy(Result, 1, Pos('"', Result) - 1);
-end;
-
 const
   PascalSourceFilter =
     'Pascal source and Lazarus projects (*.lpr;*.pas;*.pp;*.lpi;*.lpg;*.lpk)' +
@@ -1359,15 +1179,9 @@ const
   CenterWorkspaceFileLimit = 100;
   GroupFileExtension = '.lpg';
   PackageFileExtension = '.lpk';
-  DesignerBaseProfileKey =
-    'm19profile/v1|os=win64|cpu=x86_64|widgetset=win32|fpc=3.2.2|' +
-    'lazarus=4.8|pkgs=tycontrols@9bb358fd62488a14aefbf9c4bad59e2f12e45ed4|' +
-    'opts=-MObjFPC -Scghi -O1 -gw3 -gl -l -vewnhibq -dLCL -dLCLwin32';
   MainFormCommandLineMissingFormat =
     'The file named on the command line was not found: %s';
   AnswerIntervalMs = 10;
-  DesignAnswerIntervalMs = 10;
-  DesignPreparingAfterMs = 400;
   PollIntervalMs = 50;
   SearchNoticeAfterMs = 300;
 
@@ -1520,29 +1334,12 @@ begin
     Result := Copy(Result, 1, Space - 1);
 end;
 
-function ReadDesignerFileBytes(const APath: string): RawByteString;
-var
-  Stream: TFileStream;
-begin
-  Result := '';
-  Stream := TFileStream.Create(APath, fmOpenRead or fmShareDenyNone);
-  try
-    SetLength(Result, Stream.Size);
-    if Stream.Size > 0 then
-      Stream.ReadBuffer(Result[1], Stream.Size);
-  finally
-    Stream.Free;
-  end;
-end;
-
 destructor TMainForm.Destroy;
 var
   Index: Integer;
 begin
   if Assigned(FPollTimer) then
     FPollTimer.Enabled := False;
-  if Assigned(FDesignAnswerTimer) then
-    FDesignAnswerTimer.Enabled := False;
   if Assigned(FAnswerTimer) then
     FAnswerTimer.Enabled := False;
   Application.RemoveOnUserInputHandler(@NoteUserInput);
@@ -1566,6 +1363,8 @@ begin
   FTabBodies := nil;
   DropHighlighters;
   SaveSession;
+  if FDesignWindowsShown then
+    ShowDesignWindows(False);
   WriteLayout;
   if Assigned(FJournal) and Assigned(FController) then
     for Index := 0 to FController.Documents.Count - 1 do
@@ -1573,6 +1372,7 @@ begin
         FJournal.Discard(FController.Documents[Index]);
   if Assigned(FMergeFrame) then
     FMergeFrame.Unbind;
+  FreeAndNil(FDesignDesk);
   FController.Free;
   FController := nil;
   FOutputView := nil;
@@ -1605,7 +1405,6 @@ begin
   FSourceControlView := nil;
   FSourceRefresh.Free;
   FSourceRefresh := nil;
-  FreeDesigner;
   FTestView.Free;
   FTestView := nil;
   FDiagView.Free;
@@ -1618,8 +1417,6 @@ begin
   FOpsView := nil;
   FTestDebugLink.Free;
   FTestDebugLink := nil;
-  FDesignView.Free;
-  FDesignView := nil;
   FOperations.Free;
   FOperations := nil;
   FNotificationProducer.Free;
@@ -1766,7 +1563,8 @@ begin
   FSettings.LayoutBottomCollapsed := FLayout.BottomCollapsed;
   FSettings.LayoutLeftCollapsed := FLayout.LeftCollapsed;
   FSettings.LayoutRightCollapsed := FLayout.RightCollapsed;
-  if Assigned(FToolMgr) and not Assigned(FRefactorPreviewWin) then
+  if Assigned(FToolMgr) and not Assigned(FRefactorPreviewWin) and
+    not FDesignWindowsShown then
     FSettings.ToolWindowLayout := FToolMgr.SaveLayoutToString;
   if Assigned(FExplorerSections) then
     FSettings.ExplorerSections :=
@@ -2201,76 +1999,6 @@ begin
   FSearchFrame.Parent := Surface;
   FSearchFrame.Align := alClient;
   FSearchFrame.ResultsTree.OnNodeDblClick := @HandleSearchActivate;
-
-
-  FDesignHost := TTyPanel.Create(Self);
-  FDesignHost.Name := 'DesignHost';
-  FDesignHost.StyleClass := 'square';
-  FDesignHost.Caption := '';
-  FDesignHost.Parent := Surface;
-  FDesignHost.Align := alRight;
-  FDesignHost.Width := 380;
-  FDesignHost.Visible := False;
-
-
-  FDesignActions := TTyPanel.Create(Self);
-  FDesignActions.Name := 'DesignActions';
-  FDesignActions.StyleClass := 'square';
-  FDesignActions.Caption := '';
-  FDesignActions.Parent := FDesignHost;
-  FDesignActions.Height := 36;
-  FDesignActions.Align := alTop;
-  FDesignActions.Visible := False;
-
-  FDesignRestartButton := TTyButton.Create(Self);
-  FDesignRestartButton.Name := 'DesignRestartButton';
-  FDesignRestartButton.Caption := 'Restart';
-  FDesignRestartButton.Parent := FDesignActions;
-  FDesignRestartButton.SetBounds(8, 5, 84, 26);
-
-  FDesignPreviousButton := TTyButton.Create(Self);
-  FDesignPreviousButton.Name := 'DesignPreviousButton';
-  FDesignPreviousButton.Caption := 'Previous Profile';
-  FDesignPreviousButton.Parent := FDesignActions;
-  FDesignPreviousButton.SetBounds(100, 5, 120, 26);
-
-  FDesignSafeButton := TTyButton.Create(Self);
-  FDesignSafeButton.Name := 'DesignSafeButton';
-  FDesignSafeButton.Caption := 'Safe Mode';
-  FDesignSafeButton.Parent := FDesignActions;
-  FDesignSafeButton.SetBounds(228, 5, 96, 26);
-
-  FDesignEventButton := TTyButton.Create(Self);
-  FDesignEventButton.Name := 'DesignEventButton';
-  FDesignEventButton.Caption := 'Create Event';
-  FDesignEventButton.Parent := FDesignActions;
-  FDesignEventButton.SetBounds(332, 5, 104, 26);
-
-  FDesignRenameButton := TTyButton.Create(Self);
-  FDesignRenameButton.Name := 'DesignRenameButton';
-  FDesignRenameButton.Caption := 'Rename';
-  FDesignRenameButton.Parent := FDesignActions;
-  FDesignRenameButton.SetBounds(444, 5, 84, 26);
-
-  FDesignMemo := TTyMemo.Create(Self);
-  FDesignMemo.Name := 'DesignMemo';
-  FDesignMemo.Parent := FDesignHost;
-  FDesignMemo.Align := alTop;
-  FDesignMemo.Height := Scale96ToForm(112);
-  FDesignMemo.Font.Name := 'Consolas';
-  FDesignMemo.Font.Size := 10;
-  FDesignMemo.ReadOnly := True;
-  FDesignMemo.WordWrap := False;
-  FDesignMemo.ScrollBars := ssAutoBoth;
-
-  FDesignView := TTyDesignerView.Create(FDesignMemo);
-  FDesignView.RenderEmpty;
-
-  FDesignInspectorGrid := TTyValueListEditor.Create(Self);
-  FDesignInspectorGrid.Name := 'DesignInspectorGrid';
-  FDesignInspectorGrid.Parent := FDesignHost;
-  FDesignInspectorGrid.Align := alClient;
-  FDesignInspectorGrid.ReadOnly := True;
   FTestView := TTyTestView.Create(FOutputMemo);
   FDiagView := TTyDiagView.Create(FOutputMemo);
   FExtView := TTyExtView.Create(FOutputMemo);
@@ -2430,7 +2158,6 @@ begin
   FDesignCanvas.Parent := FCodeHost;
   FDesignCanvas.Align := alClient;
   FDesignCanvas.Visible := False;
-  FDesignCanvas.OnSelect := @HandleDesignCanvasSelect;
 
   FModuleSwitch := TTySegmented.Create(Self);
   FModuleSwitch.Name := 'ModuleSwitch';
@@ -2685,11 +2412,6 @@ begin
   FTasksFrame.OnTaskSelect := @HandleTaskSelect;
   FFindNextButton.OnClick := @HandleFindNextClick;
   FSearchFrame.OnSearch := @HandleSearchClick;
-  FDesignRestartButton.OnClick := @HandleDesignRestartClick;
-  FDesignPreviousButton.OnClick := @HandleDesignPreviousClick;
-  FDesignSafeButton.OnClick := @HandleDesignSafeClick;
-  FDesignEventButton.OnClick := @HandleDesignEventClick;
-  FDesignRenameButton.OnClick := @HandleDesignRenameClick;
   RefreshRecentFiles;
   RefreshRecovery;
 
@@ -2703,11 +2425,6 @@ begin
   FAnswerTimer.Enabled := False;
   FAnswerTimer.Interval := AnswerIntervalMs;
   FAnswerTimer.OnTimer := @HandleAnswerTimer;
-  FDesignAnswerTimer := TTimer.Create(Self);
-  FDesignAnswerTimer.Name := 'DesignAnswerTimer';
-  FDesignAnswerTimer.Enabled := False;
-  FDesignAnswerTimer.Interval := DesignAnswerIntervalMs;
-  FDesignAnswerTimer.OnTimer := @HandleDesignAnswerTimer;
 
   FToolMgr := TTyToolWindowManager.Create(Self);
   FToolMgr.Name := 'ToolMgr';
@@ -2729,6 +2446,8 @@ begin
     FToolImages.Names.Add('list-checks');
     FToolImages.Names.Add('git-branch');
     FToolImages.Names.Add('settings');
+    FToolImages.Names.Add('sliders-horizontal');
+    FToolImages.Names.Add('component');
   finally
     FToolImages.Names.EndUpdate;
   end;
@@ -2787,6 +2506,23 @@ begin
   FBottomBar.ActiveIndex := 0;
   FBottomBar.Manager := FToolMgr;
   FBottomBar.OnChange := @HandleBottomBarChange;
+  FInspectorWin := TTyToolWindow.Create(Self);
+  FInspectorWin.Name := 'ObjectInspectorWin';
+  FInspectorWin.Caption := ObjectInspectorWindowCaption;
+  FInspectorWin.ImageName := 'sliders-horizontal';
+  FInspectorFrame := TTyObjectInspectorFrame.Create(Self);
+  FInspectorFrame.Name := 'ObjectInspector';
+  FInspectorFrame.Parent := FInspectorWin;
+  FInspectorFrame.Align := alClient;
+  FPaletteWin := TTyToolWindow.Create(Self);
+  FPaletteWin.Name := 'ComponentsWin';
+  FPaletteWin.Caption := ComponentsWindowCaption;
+  FPaletteWin.ImageName := 'component';
+  FPaletteFrame := TTyComponentPaletteFrame.Create(Self);
+  FPaletteFrame.Name := 'ComponentPalette';
+  FPaletteFrame.Parent := FPaletteWin;
+  FPaletteFrame.Align := alClient;
+  FWantedView := -1;
   FFilesWin := TTyToolWindow.Create(Self);
   FFilesWin.Name := 'FilesWin';
   FFilesWin.Caption := FilesWindowCaption;
@@ -3035,6 +2771,8 @@ begin
       FLeftBar.ActiveWindow := FFilesWin;
   end;
   RestoreExplorerSections;
+  ReadDesignOptions;
+  FDesignCanvas.OnOptionsChange := @HandleDesignOptions;
   ApplyLayout;
   ShowRightBarToggle;
   FToolWindowsLoading := False;
@@ -3392,8 +3130,6 @@ var
   CatalogTemplates: TTyCenterCatalogEntries;
   DesignerComponents: TTyCenterDesignerEntries;
   DesignerForms: TTyCenterDesignerEntries;
-  DesignerNode: TTyDesignerStructureNode;
-  DesignerNames: TStringList;
   Docs: array of string;
   LayoutPages: TTyCenterLayoutEntries;
   TestEntry: TTyTestExplorerEntry;
@@ -3498,38 +3234,22 @@ begin
   end;
   SetLength(DesignerForms, 0);
   SetLength(DesignerComponents, 0);
-  if Assigned(FDesignerStructure) then
-  begin
-    DesignerNames := FDesignerStructure.SearchByText('');
-    try
-      for I := 0 to DesignerNames.Count - 1 do
+  if Assigned(FDesignDesk) then
+    with FDesignDesk.Designer.Scene do
+      if RootName <> '' then
       begin
-        if not FDesignerStructure.FindByName(DesignerNames[I],
-          DesignerNode) then
-          Continue;
-        if DesignerNode.ParentName = '' then
+        SetLength(DesignerForms, 1);
+        DesignerForms[0].Name := RootName;
+        DesignerForms[0].ClassName := RootClass;
+        DesignerForms[0].Identity := RootName;
+        SetLength(DesignerComponents, Length(Items));
+        for I := 0 to High(Items) do
         begin
-          SetLength(DesignerForms, Length(DesignerForms) + 1);
-          DesignerForms[High(DesignerForms)].Name := DesignerNode.Name;
-          DesignerForms[High(DesignerForms)].ClassName :=
-            DesignerNode.ClassName;
-          DesignerForms[High(DesignerForms)].Identity := DesignerNode.Name;
-        end
-        else
-        begin
-          SetLength(DesignerComponents, Length(DesignerComponents) + 1);
-          DesignerComponents[High(DesignerComponents)].Name :=
-            DesignerNode.Name;
-          DesignerComponents[High(DesignerComponents)].ClassName :=
-            DesignerNode.ClassName;
-          DesignerComponents[High(DesignerComponents)].Identity :=
-            DesignerNode.Name;
+          DesignerComponents[I].Name := Items[I].Name;
+          DesignerComponents[I].ClassName := Items[I].ClassName;
+          DesignerComponents[I].Identity := Items[I].Name;
         end;
       end;
-    finally
-      DesignerNames.Free;
-    end;
-  end;
   SetLength(LayoutPages, 5);
   LayoutPages[0].Caption := 'Output';
   LayoutPages[0].PageId := LayoutPageOutput;
@@ -5048,7 +4768,6 @@ end;
 
 procedure TMainForm.RunCenterItem(const AChosen: TTyCenterItem);
 var
-  DesignerNode: TTyDesignerStructureNode;
   ExplorerError: string;
 begin
   case AChosen.Kind of
@@ -5066,9 +4785,12 @@ begin
     cikWorkspaceSymbol:
       FController.OpenExplorerMember(AChosen.Title, ExplorerError);
     cikForm, cikComponent:
-      if Assigned(FDesignerSelection) and Assigned(FDesignerStructure) and
-        FDesignerStructure.FindByName(AChosen.Id, DesignerNode) then
-        FDesignerSelection.SetSingle(AChosen.Id, 'center');
+      if Assigned(FDesignDesk) then
+      begin
+        OpenDocument(FDesignDesk.Designer.UnitPath);
+        ShowModuleView(mvDesign);
+        FDesignDesk.Designer.Select([AChosen.Id]);
+      end;
     cikLayout:
       if AChosen.Id = ApiExplorerTabId then
         OpenApiExplorer
@@ -6813,12 +6535,221 @@ begin
   end;
   FController.ActivateDocument(FController.Documents.IndexOfPath(Path));
   FEditorTabs.SetView(Index, AView);
-  if (AView = mvDesign) and (not Assigned(FDesignerSession) or
-    not SameFileName(FDesignerLfmPath, FEditorTabs[Index].FormPath) or
-    (FDesignerSession.State = dssClosed)) then
-    DesignerOpenActiveDocument;
+  if AView = mvDesign then
+    OpenActiveDesign;
   RefreshDocumentStrip;
   RefreshCommandState;
+end;
+
+procedure TMainForm.InstallDesignerHost(const AFactory: ITyProcessFactory;
+  const AHostPath: string);
+begin
+  FreeAndNil(FDesignDesk);
+  FDesignProcesses := AFactory;
+  FDesignHostPath := AHostPath;
+end;
+
+procedure TMainForm.RequireDesignDesk;
+var
+  Host: string;
+  Processes: ITyProcessFactory;
+begin
+  if Assigned(FDesignDesk) then
+    Exit;
+  Host := FDesignHostPath;
+  if Host = '' then
+    Host := ExtractFilePath(ParamStr(0)) + 'tyfpcode-designerhost.exe';
+  Processes := FDesignProcesses;
+  if not Assigned(Processes) then
+    Processes := TTyBackgroundStartFactory.Create(
+      TProcessSessionFactory.Create);
+  FDesignDesk := TTyDesignDesk.Create(Processes,
+    TTyDesignDocuments.Create(FController), Host,
+    'designer-' + IntToStr(GetTickCount64), FDesignCanvas, FInspectorFrame,
+    FPaletteFrame);
+  FDesignDesk.OnEditText := @HandleDesignEditText;
+  FDesignDesk.Designer.OnShowPlace := @HandleDesignShowPlace;
+  FDesignCanvas.OnDesk := @DesignDeskRect;
+  FInspectorFrame.OnDesk := @DesignDeskRect;
+end;
+
+function TMainForm.DesignDeskRect: TRect;
+begin
+  Result.TopLeft := ClientToScreen(Point(0, 0));
+  Result.BottomRight := ClientToScreen(Point(ClientWidth, ClientHeight));
+end;
+
+function TMainForm.DesignShown: Boolean;
+begin
+  Result := (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkModule) and
+    (FEditorTabs[FEditorTabs.Active].View = mvDesign);
+end;
+
+procedure TMainForm.OpenActiveDesign;
+var
+  Tab: TTyEditorTab;
+begin
+  if not DesignShown then
+    Exit;
+  Tab := FEditorTabs[FEditorTabs.Active];
+  RequireDesignDesk;
+  FDesignDesk.Open(Tab.FormPath, Tab.Path);
+end;
+
+procedure TMainForm.RefreshDesign;
+var
+  Wanted: TTyModuleView;
+begin
+  if FWantedView >= 0 then
+  begin
+    Wanted := TTyModuleView(FWantedView);
+    FWantedView := -1;
+    ShowModuleView(Wanted);
+  end;
+  if DesignShown then
+  begin
+    OpenActiveDesign;
+    FDesignDesk.Designer.Showing := True;
+  end
+  else if Assigned(FDesignDesk) then
+    FDesignDesk.Designer.Showing := False
+  else if (FEditorTabs.Active >= 0) and
+    (FEditorTabs[FEditorTabs.Active].Kind = etkModule) then
+  begin
+    RequireDesignDesk;
+    if FileExists(FDesignDesk.Designer.Client.HostPath) then
+      FDesignDesk.Warm;
+  end;
+  if Assigned(FDesignDesk) then
+    FDesignDesk.Poll;
+end;
+
+procedure TMainForm.HandleDesignEditText(Sender: TObject);
+begin
+  FWantedView := Ord(mvLfm);
+  PollSoon;
+end;
+
+procedure TMainForm.HandleDesignShowPlace(Sender: TObject;
+  const APath: string; ALine, AColumn: Integer);
+var
+  Index: Integer;
+begin
+  Index := FEditorTabs.IndexOfPath(APath);
+  if Index < 0 then
+    Exit;
+  if FEditorTabs.Active <> Index then
+    ActivateTab(Index);
+  ShowModuleView(mvCode);
+  FController.NavigateTo(ALine, AColumn);
+  if FCodeEditor.CanFocus then
+    FCodeEditor.SetFocus;
+end;
+
+procedure TMainForm.ReadDesignOptions;
+var
+  Options: TTyDesignOptions;
+  Parts: TStringArray;
+begin
+  if not Assigned(FSettings) or (FSettings.DesignOptions = '') then
+    Exit;
+  Parts := FSettings.DesignOptions.Split([',']);
+  if Length(Parts) < 6 then
+    Exit;
+  Options.ShowGrid := Parts[0] = '1';
+  Options.SnapToGrid := Parts[1] = '1';
+  Options.SnapToGuides := Parts[2] = '1';
+  Options.GridSize := StrToIntDef(Parts[3], DefaultDesignOptions.GridSize);
+  FInspectorOnRight := Parts[4] = '1';
+  FPaletteOnLeft := Parts[5] = '1';
+  FDesignCanvas.Options := Options;
+end;
+
+procedure TMainForm.HandleDesignOptions(Sender: TObject);
+const
+  Flags: array[Boolean] of string = ('0', '1');
+begin
+  if not Assigned(FSettings) then
+    Exit;
+  FSettings.DesignOptions := Flags[FDesignCanvas.Options.ShowGrid] + ',' +
+    Flags[FDesignCanvas.Options.SnapToGrid] + ',' +
+    Flags[FDesignCanvas.Options.SnapToGuides] + ',' +
+    IntToStr(FDesignCanvas.Options.GridSize) + ',' +
+    Flags[FInspectorOnRight] + ',' + Flags[FPaletteOnLeft];
+  FLayoutUnsaved := True;
+  FLayoutWriteAt := GetTickCount64 + LayoutWriteDelayMs;
+end;
+
+procedure TMainForm.ShowDesignWindows(AShown: Boolean);
+
+  procedure Put(AWindow: TTyToolWindow; ABar: TTyToolWindowBar);
+  begin
+    AWindow.Parent := ABar;
+    ABar.ActiveWindow := AWindow;
+    ABar.Collapsed := False;
+  end;
+
+  function BarFor(ARight: Boolean): TTyToolWindowBar;
+  begin
+    Result := FLeftBar;
+    if ARight then
+      Result := FRightBar;
+  end;
+
+  procedure Return(ABar: TTyToolWindowBar; AStood: TTyCustomToolWindow;
+    ACollapsed, AWasOurs: Boolean);
+  begin
+    if not AWasOurs then
+      Exit;
+    if Assigned(AStood) and (AStood.Parent = ABar) then
+      ABar.ActiveWindow := AStood;
+    ABar.Collapsed := ACollapsed;
+  end;
+
+var
+  OursLeft, OursRight: Boolean;
+begin
+  if AShown = FDesignWindowsShown then
+    Exit;
+  FToolWindowsLoading := True;
+  DisableAutoSizing;
+  try
+    if AShown then
+    begin
+      StoreLayout;
+      FStoodLeft := FLeftBar.ActiveWindow;
+      FStoodLeftCollapsed := FLeftBar.Collapsed;
+      FStoodRight := FRightBar.ActiveWindow;
+      FStoodRightCollapsed := FRightBar.Collapsed;
+      Put(FInspectorWin, BarFor(FInspectorOnRight));
+      Put(FPaletteWin, BarFor(not FPaletteOnLeft));
+      FDesignWindowsShown := True;
+    end
+    else
+    begin
+      FInspectorOnRight := FInspectorWin.Parent = FRightBar;
+      FPaletteOnLeft := FPaletteWin.Parent = FLeftBar;
+      OursLeft := (FLeftBar.ActiveWindow = FInspectorWin) or
+        (FLeftBar.ActiveWindow = FPaletteWin);
+      OursRight := (FRightBar.ActiveWindow = FInspectorWin) or
+        (FRightBar.ActiveWindow = FPaletteWin);
+      FInspectorWin.Parent := nil;
+      FPaletteWin.Parent := nil;
+      FDesignWindowsShown := False;
+      Return(FLeftBar, FStoodLeft, FStoodLeftCollapsed, OursLeft);
+      Return(FRightBar, FStoodRight, FStoodRightCollapsed, OursRight);
+    end;
+  finally
+    EnableAutoSizing;
+    FToolWindowsLoading := False;
+  end;
+  if not AShown then
+  begin
+    HandleDesignOptions(Self);
+    StoreLayout;
+  end;
+  ShowRightBarToggle;
 end;
 
 function TMainForm.ActiveTabShowsCode: Boolean;
@@ -7073,7 +7004,7 @@ begin
   DisableAutoSizing;
   try
     FTabBodies.Show(ATab);
-    FDesignHost.Visible := DesignerWanted;
+    ShowDesignWindows(ATab.View = mvDesign);
   finally
     EnableAutoSizing;
   end;
@@ -7741,7 +7672,7 @@ end;
 
 procedure TMainForm.HandleSaveClick(Sender: TObject);
 begin
-  FController.Save;
+  FController.SaveModule;
   RefreshCommandState;
 end;
 
@@ -11896,858 +11827,6 @@ begin
   Poll;
 end;
 
-function TMainForm.GetDesignerDesignRevision: Int64;
-begin
-  Result := 0;
-  if Assigned(FDesignerSession) then
-    Result := FDesignerSession.DesignRevision;
-end;
-
-function TMainForm.GetDesignerFrameGeneration: Int64;
-begin
-  Result := 0;
-  if Assigned(FDesignerSession) then
-    Result := FDesignerSession.FrameGeneration;
-end;
-
-function TMainForm.GetDesignerLastValidLfm: string;
-begin
-  Result := '';
-  if Assigned(FDesignerSession) then
-    Result := FDesignerSession.LastValidLfm;
-end;
-
-function TMainForm.DesignerHasDesign: Boolean;
-begin
-  Result := Assigned(FDesignerSession) and (FDesignerLfmPath <> '');
-end;
-
-function TMainForm.DesignerStateName: string;
-begin
-  if not Assigned(FDesignerSession) then
-    Exit('None');
-  Result := DesignerSessionStateName(FDesignerSession.State);
-end;
-
-function TMainForm.ResolvedDesignerHostPath: string;
-begin
-  if FDesignerHostPath <> '' then
-    Exit(FDesignerHostPath);
-  Result := ExtractFilePath(ParamStr(0)) + 'tyfpcode-designerhost.exe';
-end;
-
-procedure TMainForm.EnsureDesignerClient;
-var
-  Factory: ITyProcessFactory;
-begin
-  if FDesignerSessionId = '' then
-    FDesignerSessionId := 'designer-' + IntToStr(GetTickCount64);
-  if Assigned(FDesignerClient) then
-    Exit;
-  if Assigned(FDesignerProcesses) then
-    Factory := FDesignerProcesses
-  else
-  begin
-    Factory := TTyBackgroundStartFactory.Create(
-      TProcessSessionFactory.Create);
-    FDesignerProcesses := Factory;
-  end;
-  if FDesignerBaseProfileKey = '' then
-    FDesignerBaseProfileKey := DesignerBaseProfileKey;
-  FDesignerClient := TTyDesignerClient.Create(Factory,
-    ResolvedDesignerHostPath, FDesignerSessionId,
-    FDesignerBaseProfileKey);
-  FDesignerClient.OnRequest := @HandleDesignerRequest;
-  FDesignerClient.OnResponse := @HandleDesignerResponse;
-end;
-
-procedure TMainForm.EnsureDesignerObjects;
-begin
-  EnsureDesignerClient;
-  if not Assigned(FDesignerSession) then
-  begin
-    FDesignerSession := TTyDesignerSession.Create(FDesignerSessionId);
-    FDesignerSession.Provision;
-  end;
-  if not Assigned(FDesignerLfmStore) then
-    FDesignerLfmStore := TTyDocumentStore.Create;
-  if not Assigned(FDesignerTransaction) then
-    FDesignerTransaction := TTyDesignerTransaction.Create(FDesignerLfmStore);
-  if not Assigned(FDesignerHistory) then
-    FDesignerHistory := TTyDesignerHistory.Create;
-  if not Assigned(FDesignerSelection) then
-    FDesignerSelection := TTyDesignerSelectionModel.Create;
-  if not Assigned(FDesignerCatalog) then
-    FDesignerCatalog := TTyDesignerCatalog.Create;
-  if not Assigned(FDesignerInspector) then
-  begin
-    FDesignerInspector := TTyDesignerInspectorView.Create;
-    FDesignerInspector.RenderEmpty;
-  end;
-  if not Assigned(FDesignerStructure) then
-    FDesignerStructure := TTyDesignerStructure.Create;
-  FDesignerHasEvents := False;
-end;
-
-procedure TMainForm.FreeDesigner;
-begin
-  FDesignerClient.Free;
-  FDesignerClient := nil;
-  FDesignerSession.Free;
-  FDesignerSession := nil;
-  FDesignerTransaction.Free;
-  FDesignerTransaction := nil;
-  FDesignerHistory.Free;
-  FDesignerHistory := nil;
-  FDesignerSelection.Free;
-  FDesignerSelection := nil;
-  FDesignerCatalog.Free;
-  FDesignerCatalog := nil;
-  FDesignerInspector.Free;
-  FDesignerInspector := nil;
-  FDesignerStructure.Free;
-  FDesignerStructure := nil;
-  FDesignerHasEvents := False;
-  FDesignerLfmStore.Free;
-  FDesignerLfmStore := nil;
-  SetLength(FDesignerPending, 0);
-  FDesignerProcesses := nil;
-  FSafeActiveKey := '';
-  FSafeMinimalKey := '';
-  FSafeFailingClass := '';
-  FSafeFailingPackage := '';
-  FSafeLoadDetail := '';
-  FSafeLogPath := '';
-  FDesignerPasPath := '';
-  FDesignerLfmPath := '';
-  FDesignerFormName := '';
-  FDesignerLfmVersion := 0;
-  FDesignerOpenId := 0;
-  FDesignerRestartsSeen := 0;
-  FDesignerKey := '';
-  if Assigned(FDesignHost) then
-    FDesignHost.Visible := False;
-end;
-
-procedure TMainForm.InstallDesignerTestHost(
-  const AFactory: ITyProcessFactory;
-  const AHostPath, ASessionId, AProfileKey: string);
-begin
-  FreeDesigner;
-  FDesignerProcesses := AFactory;
-  FDesignerHostPath := AHostPath;
-  FDesignerSessionId := ASessionId;
-  FDesignerBaseProfileKey := AProfileKey;
-end;
-
-function TMainForm.DesignerOpenActiveDocument: Boolean;
-var
-  LfmBytes: RawByteString;
-  LfmPath, LfmText, PasPath: string;
-begin
-  Result := False;
-  if not Assigned(FController.Document) then
-    Exit;
-  PasPath := FController.Document.Path;
-  if not SameText(ExtractFileExt(PasPath), '.pas') then
-    Exit;
-  LfmPath := ChangeFileExt(PasPath, '.lfm');
-  if not FileExists(LfmPath) then
-    Exit;
-  EnsureDesignerObjects;
-  if not SameFileName(FDesignerLfmPath, LfmPath) then
-  begin
-    FDesignerSession.Provision;
-    FDesignCanvas.Clear;
-  end;
-  if (FEditorTabs.Active >= 0) and
-    (FEditorTabs[FEditorTabs.Active].Kind = etkModule) and
-    (FEditorTabs[FEditorTabs.Active].View <> mvDesign) then
-  begin
-    FEditorTabs.SetView(FEditorTabs.Active, mvDesign);
-    RefreshDocumentStrip;
-  end;
-  FDesignerPasPath := PasPath;
-  FDesignerLfmPath := LfmPath;
-  FDesignerFormName := ChangeFileExt(ExtractFileName(PasPath), '');
-  LfmBytes := ReadDesignerFileBytes(LfmPath);
-  LfmText := string(LfmBytes);
-  if Assigned(FDesignerLfmStore) then
-  begin
-    FDesignerLfmStore.Clear;
-    FDesignerLfmStore.Open(LfmPath);
-    if FDesignerLfmStore.Count > 0 then
-      FDesignerLfmVersion := Int64(FDesignerLfmStore.Documents[0].Version);
-  end;
-  SetLength(FDesignerPending, 0);
-  if Assigned(FDesignerHistory) then
-  begin
-    FDesignerHistory.Free;
-    FDesignerHistory := TTyDesignerHistory.Create;
-  end;
-  if Assigned(FDesignerSelection) then
-  begin
-    FDesignerSelection.Free;
-    FDesignerSelection := TTyDesignerSelectionModel.Create;
-  end;
-  if Assigned(FDesignerInspector) then
-    FDesignerInspector.RenderEmpty;
-  FDesignerLoadStarted := GetTickCount64;
-  FDesignerSession.BeginLoad(FDesignerLfmVersion);
-  if not FDesignerSession.ApplyLfm(LfmText, FDesignerLfmVersion) then
-  begin
-    FDesignerKey := '';
-    RefreshDesigner;
-    Exit;
-  end;
-  FDesignerRestartsSeen := FDesignerClient.Restarts;
-  FDesignerOpenId := FDesignerClient.OpenForm(LfmPath, FDesignerLfmVersion);
-  Result := FDesignerOpenId > 0;
-end;
-
-function TMainForm.DesignerRestart: Boolean;
-begin
-  Result := False;
-  if not Assigned(FDesignerSession) or not Assigned(FDesignerClient) then
-    Exit;
-  if FDesignerLfmPath = '' then
-    Exit;
-  FDesignerSession.Restart;
-  FDesignerSession.FinishRestart;
-  FDesignerLoadStarted := GetTickCount64;
-  FDesignerSession.BeginLoad(FDesignerLfmVersion);
-  FDesignerRestartsSeen := FDesignerClient.Restarts;
-  FDesignerOpenId := FDesignerClient.OpenForm(FDesignerLfmPath,
-    FDesignerLfmVersion);
-  Result := FDesignerOpenId > 0;
-end;
-
-function TMainForm.DesignerUsePreviousProfile: Boolean;
-begin
-  Result := False;
-  if not Assigned(FDesignerSession) or not Assigned(FDesignerClient) then
-    Exit;
-  if FDesignerLfmPath = '' then
-    Exit;
-  if FDesignerClient.PreviousProfileKey = '' then
-    Exit;
-  FDesignerSession.Restart;
-  FDesignerSession.FinishRestart;
-  FDesignerLoadStarted := GetTickCount64;
-  FDesignerSession.BeginLoad(FDesignerLfmVersion);
-  if not FDesignerClient.RollbackProfile then
-    Exit;
-  FDesignerRestartsSeen := FDesignerClient.Restarts;
-  FDesignerOpenId := FDesignerClient.OpenForm(FDesignerLfmPath,
-    FDesignerLfmVersion);
-  Result := FDesignerOpenId > 0;
-end;
-
-function TMainForm.DesignerEnterSafeMode: Boolean;
-begin
-  Result := False;
-  if not Assigned(FDesignerSession) or not Assigned(FDesignerClient) then
-    Exit;
-  if FDesignerLfmPath = '' then
-    Exit;
-  FDesignerSession.Restart;
-  FDesignerSession.FinishRestart;
-  FDesignerLoadStarted := GetTickCount64;
-  FDesignerSession.BeginLoad(FDesignerLfmVersion);
-  if FDesignerClient.ActiveProfileKey <> FDesignerBaseProfileKey then
-    if not FDesignerClient.SwitchProfile(FDesignerBaseProfileKey) then
-      Exit;
-  FDesignerRestartsSeen := FDesignerClient.Restarts;
-  FDesignerOpenId := FDesignerClient.OpenForm(FDesignerLfmPath,
-    FDesignerLfmVersion);
-  Result := FDesignerOpenId > 0;
-end;
-
-procedure TMainForm.HandleDesignerResponse(Sender: TObject;
-  AVerb: TTyDesignerVerb; const AResponse: TTyDesignerResponse);
-var
-  Frame: TTyDesignFrame;
-  Scene: TTyDesignScene;
-  ActionText: string;
-  EventList: TTyDesignerEventList;
-  EventReason: string;
-  MissingClass: string;
-  Reason: string;
-  Snapshot: TTyDesignerInspectorSnapshot;
-  SnapshotReason: string;
-begin
-  if not Assigned(FDesignerSession) then
-    Exit;
-  case AVerb of
-    dsvOpen:
-      if AResponse.Outcome = dvoOk then
-      begin
-        FDesignerSession.ResolveMissing(FDesignerSession.LfmVersion);
-        FDesignerSession.FinishLoad(AResponse.DesignRevision,
-          AResponse.FrameGeneration, AResponse.Payload);
-        FDesignerClient.RequestFrame;
-        FDesignerClient.RequestScene;
-      end
-      else if AResponse.Outcome = dvoStale then
-        FDesignerSession.Degrade(AResponse.Reason)
-      else if Pos('missing component class', AResponse.Reason) > 0 then
-      begin
-        MissingClass := '';
-        DesignerWorkbenchMissingClass(AResponse.Payload, MissingClass);
-        if MissingClass = '' then
-          MissingClass := DesignerReasonMissingClass(AResponse.Reason);
-        FDesignerSession.NoteMissing(MissingClass, AResponse.Reason);
-        ActionText := '';
-        if Assigned(FDesignerCatalog) then
-          ActionText := FDesignerCatalog.ActionForClass(MissingClass);
-        if Assigned(FDesignView) then
-          FDesignView.RenderUnresolved(AResponse.Reason, ActionText,
-            FDesignerLfmVersion);
-      end
-      else
-        FDesignerSession.Degrade(AResponse.Reason);
-    dsvFrame, dsvScene:
-      if AResponse.Outcome = dvoOk then
-      begin
-        if AVerb = dsvFrame then
-        begin
-          if not DecodeDesignFrame(DesignerPayloadText(AResponse), Frame,
-            Reason) or not FDesignCanvas.ShowPicture(Frame, Reason) then
-            FDesignCanvas.ShowState(Reason, atWarning);
-        end
-        else if DecodeDesignScene(DesignerPayloadText(AResponse), Scene,
-          Reason) then
-          FDesignCanvas.ShowScene(Scene);
-        if (AVerb = dsvScene) and Assigned(FDesignerStructure) then
-          FDesignerStructure.BuildFromScene(FDesignerFormName,
-            'TTyForm', AResponse.Payload);
-        FDesignerSession.TryAcceptFrame(AResponse.DesignRevision,
-          AResponse.FrameGeneration, AResponse.Payload, Reason);
-      end
-      else if AResponse.Outcome = dvoStale then
-        FDesignerSession.Degrade(AResponse.Reason);
-    dsvCreate, dsvDelete, dsvResize, dsvMove, dsvSetProp, dsvPrepare,
-    dsvGesture, dsvRename, dsvAssignEvent:
-      if AResponse.Outcome = dvoOk then
-        SyncDesignerAfterCommit('', AResponse.Payload, '',
-          FDesignerLfmVersion, AResponse.DesignRevision,
-          AResponse.FrameGeneration, AResponse.Correlation)
-      else if AResponse.Outcome = dvoStale then
-      begin
-        DropDesignerPending(AResponse.Correlation);
-        FDesignerSession.Degrade(AResponse.Reason);
-      end
-      else
-      begin
-        DropDesignerPending(AResponse.Correlation);
-        FDesignerSession.Degrade(AResponse.Reason);
-      end;
-    dsvSelect:
-      if AResponse.Outcome = dvoOk then
-        FDesignerClient.RequestInspector(FDesignCanvas.Selected)
-      else
-        FDesignCanvas.Select('');
-    dsvInspector:
-      if AResponse.Outcome = dvoOk then
-      begin
-        if DecodeDesignerInspectorSnapshot(AResponse.Payload, Snapshot,
-          SnapshotReason) then
-        begin
-          if Assigned(FDesignerInspector) then
-            FDesignerInspector.RenderSnapshot(Snapshot);
-          ShowDesignInspector(Snapshot);
-        end;
-      end
-      else if AResponse.Outcome = dvoStale then
-        FDesignerSession.Degrade(AResponse.Reason);
-    dsvEvents:
-      if AResponse.Outcome = dvoOk then
-      begin
-        if DecodeDesignerEventList(AResponse.Payload, EventList,
-          EventReason) then
-        begin
-          FDesignerEvents := EventList;
-          FDesignerHasEvents := True;
-          if Assigned(FDesignerInspector) then
-            FDesignerInspector.RenderEvents(EventList);
-        end;
-      end
-      else if AResponse.Outcome = dvoStale then
-        FDesignerSession.Degrade(AResponse.Reason);
-  end;
-end;
-
-function TMainForm.DesignerPayloadText(
-  const AResponse: TTyDesignerResponse): string;
-begin
-  Result := AResponse.Payload;
-  if AResponse.PayloadIsFile and FileExists(AResponse.Payload) then
-    Result := string(ReadDesignerFileBytes(AResponse.Payload));
-end;
-
-procedure TMainForm.HandleDesignCanvasSelect(Sender: TObject;
-  const AName: string);
-begin
-  if Assigned(FDesignerClient) then
-    FDesignerClient.SelectComponent(AName);
-end;
-
-procedure TMainForm.ShowDesignInspector(
-  const ASnapshot: TTyDesignerInspectorSnapshot);
-var
-  Index: Integer;
-begin
-  FDesignInspectorGrid.BeginUpdate;
-  try
-    FDesignInspectorGrid.Clear;
-    for Index := 0 to High(ASnapshot.Entries) do
-      FDesignInspectorGrid.AddRow(ASnapshot.Entries[Index].Path,
-        ASnapshot.Entries[Index].CurrentValue);
-  finally
-    FDesignInspectorGrid.EndUpdate;
-  end;
-end;
-
-procedure TMainForm.ShowDesignerCanvasState;
-begin
-  if not Assigned(FDesignerSession) then
-    Exit;
-  case FDesignerSession.State of
-    dssClosed:
-      FDesignCanvas.HideState;
-    dssProvisioning, dssLoading, dssRestarting:
-      ShowPreparingWhenSlow;
-    dssReady, dssGesture, dssResynchronizing:
-      if not FDesignCanvas.Stale then
-        FDesignCanvas.HideState;
-    dssDegraded, dssDisconnected, dssFailed:
-      begin
-        FDesignCanvas.MarkStale;
-        FDesignCanvas.ShowState(FDesignerSession.LastReason, atWarning);
-      end;
-    dssUnresolved:
-      FDesignCanvas.ShowState(FDesignerSession.LastReason, atError);
-  end;
-end;
-
-function TMainForm.DesignerCurrentLfmText: string;
-var
-  LfmBytes: RawByteString;
-begin
-  Result := '';
-  if FDesignerLfmPath = '' then
-    Exit;
-  if not FileExists(FDesignerLfmPath) then
-    Exit;
-  LfmBytes := ReadDesignerFileBytes(FDesignerLfmPath);
-  Result := string(LfmBytes);
-end;
-
-function TMainForm.DesignerCurrentPasText: string;
-var
-  PasBytes: RawByteString;
-begin
-  Result := '';
-  if FDesignerPasPath = '' then
-    Exit;
-  if not FileExists(FDesignerPasPath) then
-    Exit;
-  PasBytes := ReadDesignerFileBytes(FDesignerPasPath);
-  Result := string(PasBytes);
-end;
-
-function TMainForm.TryEnterDesignerUnresolved(
-  const ACurrentText: string): Boolean;
-var
-  ActionText: string;
-  FoundClass: string;
-begin
-  Result := False;
-  if not DesignerWorkbenchMissingClass(ACurrentText, FoundClass) then
-    Exit;
-  if Assigned(FDesignerLfmStore) then
-  begin
-    FDesignerLfmStore.Clear;
-    FDesignerLfmStore.Open(FDesignerLfmPath);
-    if FDesignerLfmStore.Count > 0 then
-      FDesignerLfmVersion :=
-        Int64(FDesignerLfmStore.Documents[0].Version);
-  end;
-  FDesignerSession.NoteMissing(FoundClass,
-    'the lfm names a missing component class "' + FoundClass + '".');
-  ActionText := '';
-  if Assigned(FDesignerCatalog) then
-    ActionText := FDesignerCatalog.ActionForClass(FoundClass);
-  if Assigned(FDesignView) then
-    FDesignView.RenderUnresolved(FDesignerSession.LastReason, ActionText,
-      FDesignerLfmVersion);
-  if Assigned(FDesignerClient) then
-    FDesignerClient.NoteLfmChanged(FDesignerLfmVersion);
-  Result := True;
-end;
-
-function TMainForm.DesignerCanMutate: Boolean;
-begin
-  Result := False;
-  if not Assigned(FDesignerSession) or not Assigned(FDesignerClient) then
-    Exit;
-  if FDesignerLfmPath = '' then
-    Exit;
-  if not (FDesignerSession.State in [dssReady, dssGesture]) then
-    Exit;
-  if not DesignerLfmIsValid(DesignerCurrentLfmText) then
-    Exit;
-  Result := True;
-end;
-
-procedure TMainForm.RememberDesignerPending(ACorrelation: Int64;
-  const ALabel: string; ABaseVersion: Int64; const ABeforeText,
-  AComponent: string);
-begin
-  if ACorrelation <= 0 then
-    Exit;
-  SetLength(FDesignerPending, Length(FDesignerPending) + 1);
-  FDesignerPending[High(FDesignerPending)].Correlation := ACorrelation;
-  FDesignerPending[High(FDesignerPending)].LabelText := ALabel;
-  FDesignerPending[High(FDesignerPending)].BaseVersion := ABaseVersion;
-  FDesignerPending[High(FDesignerPending)].BeforeText := ABeforeText;
-  FDesignerPending[High(FDesignerPending)].Component := AComponent;
-end;
-
-function TMainForm.TakeDesignerPending(ACorrelation: Int64;
-  out ALabel: string; out ABaseVersion: Int64; out ABeforeText,
-  AComponent: string): Boolean;
-var
-  Index: Integer;
-begin
-  for Index := 0 to High(FDesignerPending) do
-    if FDesignerPending[Index].Correlation = ACorrelation then
-    begin
-      ALabel := FDesignerPending[Index].LabelText;
-      ABaseVersion := FDesignerPending[Index].BaseVersion;
-      ABeforeText := FDesignerPending[Index].BeforeText;
-      AComponent := FDesignerPending[Index].Component;
-      DropDesignerPending(ACorrelation);
-      Exit(True);
-    end;
-  Result := False;
-end;
-
-procedure TMainForm.DropDesignerPending(ACorrelation: Int64);
-var
-  Index, Found: Integer;
-begin
-  Found := -1;
-  for Index := 0 to High(FDesignerPending) do
-    if FDesignerPending[Index].Correlation = ACorrelation then
-    begin
-      Found := Index;
-      Break;
-    end;
-  if Found < 0 then
-    Exit;
-  for Index := Found to High(FDesignerPending) - 1 do
-    FDesignerPending[Index] := FDesignerPending[Index + 1];
-  SetLength(FDesignerPending, Length(FDesignerPending) - 1);
-end;
-
-procedure TMainForm.SyncDesignerAfterCommit(const ALabel, AAfterText,
-  AComponent: string; ABaseVersion: Int64; ADesignRevision,
-  AFrameGeneration, ACorrelation: Int64);
-var
-  BeforeText: string;
-  Component: string;
-  CommittedLabel: string;
-  CommittedVersion: QWord;
-  PendingBase: Int64;
-  Reason: string;
-  Stored: Integer;
-begin
-  if not TakeDesignerPending(ACorrelation, CommittedLabel, PendingBase,
-    BeforeText, Component) then
-  begin
-    CommittedLabel := ALabel;
-    PendingBase := ABaseVersion;
-    BeforeText := DesignerCurrentLfmText;
-    Component := AComponent;
-  end;
-  if CommittedLabel = '' then
-    if Component <> '' then
-      CommittedLabel := 'Set ' + Component
-    else
-      CommittedLabel := 'Set design';
-  if not Assigned(FDesignerTransaction) or not Assigned(FDesignerLfmStore) then
-  begin
-    FDesignerSession.Degrade('the designer commit path is missing.');
-    Exit;
-  end;
-  if not FDesignerTransaction.Commit(FDesignerLfmPath, AAfterText,
-    PendingBase, CommittedLabel, CommittedVersion, Reason) then
-  begin
-    FDesignerSession.Degrade(Reason);
-    Exit;
-  end;
-  Stored := FDesignerLfmStore.IndexOfPath(FDesignerLfmPath);
-  if Stored >= 0 then
-    FDesignerLfmStore.Documents[Stored].Save;
-  FDesignerLfmVersion := Int64(CommittedVersion);
-  FDesignerSession.ApplyLfm(AAfterText, FDesignerLfmVersion);
-  FDesignerSession.BeginGesture;
-  FDesignerSession.EndGesture(ADesignRevision, AFrameGeneration);
-  if Assigned(FDesignerHistory) then
-    FDesignerHistory.PushCommitted(CommittedLabel, BeforeText, AAfterText,
-      CommittedVersion);
-  if Assigned(FDesignerSelection) and (Component <> '') then
-    FDesignerSelection.SetSingle(Component, 'canvas');
-  FDesignerClient.NoteLfmChanged(FDesignerLfmVersion);
-end;
-
-function TMainForm.DesignerCreateComponent(const AClassName, AComponent,
-  AParent: string): Int64;
-var
-  CatalogReason: string;
-begin
-  Result := 0;
-  if not DesignerCanMutate then
-    Exit;
-  if Assigned(FDesignerCatalog) and
-    not FDesignerCatalog.ValidateCreate(AClassName, CatalogReason) then
-    Exit;
-  Result := FDesignerClient.CreateComponent(AComponent, AClassName,
-    AParent, FDesignerLfmVersion);
-  RememberDesignerPending(Result, 'Create ' + AComponent,
-    FDesignerLfmVersion, DesignerCurrentLfmText, AComponent);
-end;
-
-function TMainForm.DesignerDeleteComponent(const AComponent: string): Int64;
-begin
-  Result := 0;
-  if not DesignerCanMutate then
-    Exit;
-  Result := FDesignerClient.DeleteComponent(AComponent,
-    FDesignerLfmVersion);
-  RememberDesignerPending(Result, 'Delete ' + AComponent,
-    FDesignerLfmVersion, DesignerCurrentLfmText, AComponent);
-end;
-
-function TMainForm.DesignerResizeComponent(const AComponent: string;
-  AWidth, AHeight: Integer): Int64;
-begin
-  Result := 0;
-  if not DesignerCanMutate then
-    Exit;
-  Result := FDesignerClient.ResizeComponent(AComponent, AWidth, AHeight,
-    FDesignerLfmVersion);
-  RememberDesignerPending(Result, 'Resize ' + AComponent,
-    FDesignerLfmVersion, DesignerCurrentLfmText, AComponent);
-end;
-
-function TMainForm.DesignerMoveComponent(const AComponent: string;
-  ADeltaX, ADeltaY: Integer): Int64;
-begin
-  Result := 0;
-  if not DesignerCanMutate then
-    Exit;
-  Result := FDesignerClient.PrepareMove(AComponent, ADeltaX, ADeltaY,
-    FDesignerLfmVersion);
-  RememberDesignerPending(Result, 'Move ' + AComponent,
-    FDesignerLfmVersion, DesignerCurrentLfmText, AComponent);
-end;
-
-function TMainForm.DesignerSetProperty(const AComponent, APropertyName,
-  APropertyValue: string): Int64;
-begin
-  Result := 0;
-  if not DesignerCanMutate then
-    Exit;
-  Result := FDesignerClient.PrepareSetProp(AComponent, APropertyName,
-    APropertyValue, FDesignerLfmVersion);
-  RememberDesignerPending(Result, 'Set ' + AComponent + '.' + APropertyName,
-    FDesignerLfmVersion, DesignerCurrentLfmText, AComponent);
-end;
-
-function TMainForm.DesignerRequestInspector(
-  const AComponent: string): Int64;
-begin
-  Result := 0;
-  if not Assigned(FDesignerSession) or not Assigned(FDesignerClient) then
-    Exit;
-  if FDesignerLfmPath = '' then
-    Exit;
-  if not (FDesignerSession.State in
-    [dssReady, dssGesture, dssResynchronizing]) then
-    Exit;
-  Result := FDesignerClient.RequestInspector(AComponent);
-end;
-
-function TMainForm.DesignerRequestEvents(const AComponent: string): Int64;
-begin
-  Result := 0;
-  if not Assigned(FDesignerSession) or not Assigned(FDesignerClient) then
-    Exit;
-  if FDesignerLfmPath = '' then
-    Exit;
-  if not (FDesignerSession.State in
-    [dssReady, dssGesture, dssResynchronizing]) then
-    Exit;
-  Result := FDesignerClient.RequestEvents(AComponent,
-    FDesignerLfmVersion);
-end;
-
-function TMainForm.DesignerCreateEvent(const AComponent,
-  AEventName: string): Int64;
-var
-  HandlerName: string;
-  PasText: string;
-begin
-  Result := 0;
-  if not DesignerCanMutate then
-    Exit;
-  if (AComponent = '') or (AEventName = '') then
-    Exit;
-  if not Assigned(FDesignerClient) then
-    Exit;
-  PasText := DesignerCurrentPasText;
-  HandlerName := TTyDesignerEventPlanner.ProposeHandlerName(AComponent,
-    AEventName, PasText);
-  Result := FDesignerClient.AssignEvent(AComponent, AEventName,
-    HandlerName, FDesignerLfmVersion);
-  RememberDesignerPending(Result, 'Create ' + HandlerName,
-    FDesignerLfmVersion, DesignerCurrentLfmText, AComponent);
-end;
-
-function TMainForm.DesignerAssignEvent(const AComponent, AEventName,
-  AHandlerName: string): Int64;
-begin
-  Result := 0;
-  if not DesignerCanMutate then
-    Exit;
-  if not Assigned(FDesignerClient) then
-    Exit;
-  Result := FDesignerClient.AssignEvent(AComponent, AEventName,
-    AHandlerName, FDesignerLfmVersion);
-  RememberDesignerPending(Result, 'Assign ' + AEventName,
-    FDesignerLfmVersion, DesignerCurrentLfmText, AComponent);
-end;
-
-function TMainForm.DesignerClearEvent(const AComponent,
-  AEventName: string): Int64;
-begin
-  Result := 0;
-  if not DesignerCanMutate then
-    Exit;
-  if not Assigned(FDesignerClient) then
-    Exit;
-  Result := FDesignerClient.ClearEvent(AComponent, AEventName,
-    FDesignerLfmVersion);
-  RememberDesignerPending(Result, 'Clear ' + AEventName,
-    FDesignerLfmVersion, DesignerCurrentLfmText, AComponent);
-end;
-
-function TMainForm.DesignerRenameComponent(const AComponent,
-  ANewName: string): Int64;
-begin
-  Result := 0;
-  if not DesignerCanMutate then
-    Exit;
-  if not Assigned(FDesignerClient) then
-    Exit;
-  Result := FDesignerClient.RenameComponent(AComponent, ANewName,
-    FDesignerLfmVersion);
-  RememberDesignerPending(Result, 'Rename ' + AComponent,
-    FDesignerLfmVersion, DesignerCurrentLfmText, AComponent);
-end;
-
-function TMainForm.DesignerStructureText(const AFilter: string): string;
-var
-  Found: TStringList;
-  Index: Integer;
-begin
-  Result := '';
-  if not Assigned(FDesignerStructure) then
-    Exit;
-  Found := FDesignerStructure.SearchByText(AFilter);
-  try
-    for Index := 0 to Found.Count - 1 do
-    begin
-      if Index > 0 then
-        Result := Result + #10;
-      Result := Result + Found[Index];
-    end;
-  finally
-    Found.Free;
-  end;
-end;
-
-function TMainForm.DesignerApplyResolvingGeneration(const AMissingClass,
-  ANewProfileKey: string; ALfmVersion: Int64): Boolean;
-var
-  Cancelled: string;
-  ResolvedText: string;
-begin
-  Result := False;
-  if not Assigned(FDesignerSession) or not Assigned(FDesignerClient) then
-    Exit;
-  if FDesignerSession.State <> dssUnresolved then
-    Exit;
-  if FDesignerSession.MissingClass <> AMissingClass then
-    Exit;
-  ResolvedText := DesignerCurrentLfmText;
-  if (ANewProfileKey <> FDesignerClient.ActiveProfileKey) and
-    not FDesignerClient.SwitchProfile(ANewProfileKey) then
-    Exit;
-  if not FDesignerSession.ReopenOnGeneration(ANewProfileKey, ALfmVersion,
-    Cancelled) then
-    Exit;
-  FSafeActiveKey := '';
-  FSafeMinimalKey := '';
-  FSafeFailingClass := '';
-  FSafeFailingPackage := '';
-  FSafeLoadDetail := '';
-  FSafeLogPath := '';
-  FDesignerLfmVersion := ALfmVersion;
-  FDesignerSession.ResolveMissing(ALfmVersion);
-  if (ResolvedText <> '') and
-    not FDesignerSession.ApplyLfm(ResolvedText, ALfmVersion) then
-    Exit;
-  FDesignerOpenId := FDesignerClient.OpenForm(FDesignerLfmPath,
-    FDesignerLfmVersion);
-  Result := FDesignerOpenId > 0;
-end;
-
-function TMainForm.DesignerShowSafeDiagnostics(const AActiveKey,
-  AMinimalKey, AFailingClass, AFailingPackage, ALoadDetail,
-  ALogPath: string): Boolean;
-begin
-  Result := False;
-  if not Assigned(FDesignView) or not Assigned(FDesignerSession) then
-    Exit;
-  if FDesignerLfmPath = '' then
-    Exit;
-  FDesignerSession.NoteMissing(AFailingClass,
-    'the active profile "' + AActiveKey + '" failed on class "' +
-    AFailingClass + '" package "' + AFailingPackage + '" load "' +
-    ALoadDetail + '" log "' + ALogPath + '".');
-  FDesignView.RenderSafeMode(AActiveKey, AMinimalKey, AFailingClass,
-    AFailingPackage, ALoadDetail, ALogPath, FDesignerLfmVersion);
-  FSafeActiveKey := AActiveKey;
-  FSafeMinimalKey := AMinimalKey;
-  FSafeFailingClass := AFailingClass;
-  FSafeFailingPackage := AFailingPackage;
-  FSafeLoadDetail := ALoadDetail;
-  FSafeLogPath := ALogPath;
-  FDesignerKey := DesignerRevisionKey + '|safe:' + AActiveKey + '|' +
-    AMinimalKey + '|' + AFailingClass + '|' + ALogPath;
-  Result := True;
-end;
-
-function TMainForm.DesignerSafeDiagnostics: string;
-begin
-  Result := DesignerSafeDiagnosticsText(FSafeActiveKey, FSafeMinimalKey,
-    FSafeFailingClass, FSafeFailingPackage, FSafeLoadDetail,
-    FSafeLogPath, FDesignerLfmVersion);
-end;
-
 function TMainForm.TestNoteRun(const ASuite, AResult: string): Boolean;
 begin
   Result := False;
@@ -13049,378 +12128,6 @@ begin
   Result := FTestDebugLink.LinkedTest;
 end;
 
-function TMainForm.DesignerUndo: Boolean;
-var
-  HistoryLabel, HistoryText: string;
-  HistoryVersion: QWord;
-  Reason: string;
-  SecondPath, SecondText: string;
-  SecondStored: Integer;
-  Stored: Integer;
-begin
-  Result := False;
-  if not Assigned(FDesignerHistory) or not Assigned(FDesignerLfmStore) or
-    not Assigned(FDesignerSession) or not Assigned(FDesignerClient) then
-    Exit;
-  if FDesignerLfmPath = '' then
-    Exit;
-  if not FDesignerHistory.UndoTwoFiles(HistoryLabel, HistoryText,
-    HistoryVersion, SecondPath, SecondText, Reason) then
-    Exit;
-  Stored := FDesignerLfmStore.IndexOfPath(FDesignerLfmPath);
-  if Stored < 0 then
-    Exit;
-  FDesignerLfmStore.Documents[Stored].ReplaceText(HistoryText);
-  FDesignerLfmStore.Documents[Stored].Save;
-  if SecondPath <> '' then
-  begin
-    SecondStored := FDesignerLfmStore.IndexOfPath(SecondPath);
-    if SecondStored >= 0 then
-    begin
-      FDesignerLfmStore.Documents[SecondStored].ReplaceText(SecondText);
-      FDesignerLfmStore.Documents[SecondStored].Save;
-    end;
-  end;
-  FDesignerLfmVersion := Int64(FDesignerLfmStore.Documents[Stored].Version);
-  FDesignerSession.ApplyLfm(HistoryText, FDesignerLfmVersion);
-  FDesignerClient.NoteLfmChanged(FDesignerLfmVersion);
-  FDesignerClient.OpenForm(FDesignerLfmPath, FDesignerLfmVersion);
-  Result := True;
-end;
-
-function TMainForm.DesignerRedo: Boolean;
-var
-  HistoryLabel, HistoryText: string;
-  HistoryVersion: QWord;
-  Reason: string;
-  SecondPath, SecondText: string;
-  SecondStored: Integer;
-  Stored: Integer;
-begin
-  Result := False;
-  if not Assigned(FDesignerHistory) or not Assigned(FDesignerLfmStore) or
-    not Assigned(FDesignerSession) or not Assigned(FDesignerClient) then
-    Exit;
-  if FDesignerLfmPath = '' then
-    Exit;
-  if not FDesignerHistory.RedoTwoFiles(HistoryLabel, HistoryText,
-    HistoryVersion, SecondPath, SecondText, Reason) then
-    Exit;
-  Stored := FDesignerLfmStore.IndexOfPath(FDesignerLfmPath);
-  if Stored < 0 then
-    Exit;
-  FDesignerLfmStore.Documents[Stored].ReplaceText(HistoryText);
-  FDesignerLfmStore.Documents[Stored].Save;
-  if SecondPath <> '' then
-  begin
-    SecondStored := FDesignerLfmStore.IndexOfPath(SecondPath);
-    if SecondStored >= 0 then
-    begin
-      FDesignerLfmStore.Documents[SecondStored].ReplaceText(SecondText);
-      FDesignerLfmStore.Documents[SecondStored].Save;
-    end;
-  end;
-  FDesignerLfmVersion := Int64(FDesignerLfmStore.Documents[Stored].Version);
-  FDesignerSession.ApplyLfm(HistoryText, FDesignerLfmVersion);
-  FDesignerClient.NoteLfmChanged(FDesignerLfmVersion);
-  FDesignerClient.OpenForm(FDesignerLfmPath, FDesignerLfmVersion);
-  Result := True;
-end;
-
-function TMainForm.DesignerInspectorText: string;
-begin
-  Result := '';
-  if Assigned(FDesignerInspector) then
-    Result := FDesignerInspector.InspectorText;
-end;
-
-function TMainForm.DesignerHistoryCanUndo: Boolean;
-begin
-  Result := Assigned(FDesignerHistory) and FDesignerHistory.CanUndo;
-end;
-
-function TMainForm.DesignerHistoryCanRedo: Boolean;
-begin
-  Result := Assigned(FDesignerHistory) and FDesignerHistory.CanRedo;
-end;
-
-function TMainForm.DesignerSelectedPrimary: string;
-begin
-  Result := '';
-  if Assigned(FDesignerSelection) then
-    Result := FDesignerSelection.Primary;
-end;
-
-procedure TMainForm.StageDesignerSceneForTest(const ARootName, ARootClass,
-  AScenePayload: string);
-begin
-  EnsureDesignerObjects;
-  FDesignerStructure.BuildFromScene(ARootName, ARootClass, AScenePayload);
-end;
-
-procedure TMainForm.DetectExternalDesignerLfm;
-var
-  CurrentText: string;
-  Stamp: TTyDiskStamp;
-  Stored: Integer;
-begin
-  if not Assigned(FDesignerSession) then
-    Exit;
-  if FDesignerLfmPath = '' then
-    Exit;
-  Stamp := ReadDiskStamp(FDesignerLfmPath);
-  if not Stamp.Exists then
-    Exit;
-  if (FDesignerSettledPath = FDesignerLfmPath) and
-    not DiskStampChanged(FDesignerSettledStamp, Stamp) and
-    (FDesignerSettledText = FDesignerSession.LastValidLfm) then
-    Exit;
-  CurrentText := DesignerCurrentLfmText;
-  if CurrentText = FDesignerSession.LastValidLfm then
-  begin
-    FDesignerSettledPath := FDesignerLfmPath;
-    FDesignerSettledStamp := Stamp;
-    FDesignerSettledText := FDesignerSession.LastValidLfm;
-    Exit;
-  end;
-  if CurrentText = '' then
-    Exit;
-  if TryEnterDesignerUnresolved(CurrentText) then
-    Exit;
-  if not Assigned(FDesignerLfmStore) then
-    Exit;
-  Stored := FDesignerLfmStore.IndexOfPath(FDesignerLfmPath);
-  if Stored < 0 then
-  begin
-    FDesignerLfmStore.Open(FDesignerLfmPath);
-    Stored := FDesignerLfmStore.IndexOfPath(FDesignerLfmPath);
-    if Stored < 0 then
-      Exit;
-    FDesignerLfmVersion := Int64(FDesignerLfmStore.Documents[Stored].Version);
-  end
-  else if DesignerLfmIsValid(CurrentText) then
-  begin
-    FDesignerLfmStore.Documents[Stored].ReplaceText(CurrentText);
-    FDesignerLfmVersion := Int64(FDesignerLfmStore.Documents[Stored].Version);
-  end
-  else
-  begin
-    Inc(FDesignerLfmVersion);
-    FDesignerSession.ApplyLfm(CurrentText, FDesignerLfmVersion);
-    Exit;
-  end;
-  if not FDesignerSession.ApplyLfm(CurrentText, FDesignerLfmVersion) then
-    Exit;
-  if Assigned(FDesignerHistory) then
-    FDesignerHistory.ClearOnExternalLfm;
-  if Assigned(FDesignerSelection) then
-    FDesignerSelection.Rebind([]);
-  FDesignerClient.NoteLfmChanged(FDesignerLfmVersion);
-end;
-
-procedure TMainForm.SweepStaleDesignerPending;
-var
-  Index: Integer;
-  StaleLabel: string;
-begin
-  if not Assigned(FDesignerSession) then
-    Exit;
-  if Length(FDesignerPending) = 0 then
-    Exit;
-  for Index := High(FDesignerPending) downto 0 do
-    if FDesignerPending[Index].BaseVersion <> FDesignerLfmVersion then
-    begin
-      StaleLabel := FDesignerPending[Index].LabelText;
-      DropDesignerPending(FDesignerPending[Index].Correlation);
-      FDesignerSession.Degrade('stale LfmDocumentVersion for ' +
-        StaleLabel + ' was refused.');
-    end;
-end;
-
-procedure TMainForm.HandleDesignRestartClick(Sender: TObject);
-begin
-  DesignerRestart;
-end;
-
-procedure TMainForm.HandleDesignPreviousClick(Sender: TObject);
-begin
-  DesignerUsePreviousProfile;
-end;
-
-procedure TMainForm.HandleDesignSafeClick(Sender: TObject);
-begin
-  DesignerEnterSafeMode;
-end;
-
-procedure TMainForm.HandleDesignEventClick(Sender: TObject);
-begin
-  DesignerCreateEvent(DesignerSelectedPrimary, 'OnClick');
-end;
-
-procedure TMainForm.HandleDesignRenameClick(Sender: TObject);
-begin
-  DesignerRenameComponent(DesignerSelectedPrimary,
-    DesignerSelectedPrimary + 'Renamed');
-end;
-
-function TMainForm.DesignerWanted: Boolean;
-begin
-  Result := False;
-  if not Assigned(FDesignerSession) then
-    Exit;
-  if FDesignerLfmPath = '' then
-    Exit;
-  if not Assigned(FController.Document) then
-    Exit;
-  if (FEditorTabs.Active < 0) or
-    (FEditorTabs[FEditorTabs.Active].View <> mvDesign) then
-    Exit;
-  Result := SameFileName(FController.Document.Path, FDesignerPasPath);
-end;
-
-function TMainForm.DesignerRevisionKey: string;
-var
-  HasPrevious: Boolean;
-  MissingClass: string;
-begin
-  HasPrevious := Assigned(FDesignerClient) and
-    (FDesignerClient.PreviousProfileKey <> '');
-  MissingClass := '';
-  if Assigned(FDesignerSession) then
-    MissingClass := FDesignerSession.MissingClass;
-  Result := FDesignerFormName + '|' +
-    IntToStr(Ord(FDesignerSession.State)) + '|' +
-    IntToStr(FDesignerSession.DesignRevision) + '|' +
-    IntToStr(FDesignerSession.FrameGeneration) + '|' +
-    IntToStr(FDesignerLfmVersion) + '|' +
-    IntToStr(FDesignerClient.Restarts) + '|' +
-    BoolToStr(HasPrevious, True) + '|' + FDesignerSession.LastReason +
-    '|' + MissingClass;
-end;
-
-procedure TMainForm.RenderDesigner;
-var
-  ActionText: string;
-  HasPrevious: Boolean;
-begin
-  if not Assigned(FDesignView) or not Assigned(FDesignerSession) then
-    Exit;
-  ShowDesignerCanvasState;
-  if FSafeLogPath <> '' then
-  begin
-    FDesignView.RenderSafeMode(FSafeActiveKey, FSafeMinimalKey,
-      FSafeFailingClass, FSafeFailingPackage, FSafeLoadDetail,
-      FSafeLogPath, FDesignerLfmVersion);
-    Exit;
-  end;
-  case FDesignerSession.State of
-    dssClosed:
-      FDesignView.RenderEmpty;
-    dssProvisioning, dssLoading, dssRestarting:
-      FDesignView.RenderLoading(FDesignerFormName);
-    dssReady, dssGesture, dssResynchronizing:
-      FDesignView.RenderReady(FDesignerFormName,
-        FDesignerSession.DesignRevision,
-        FDesignerSession.FrameGeneration);
-    dssDegraded, dssDisconnected, dssFailed:
-      begin
-        HasPrevious := Assigned(FDesignerClient) and
-          (FDesignerClient.PreviousProfileKey <> '');
-        FDesignView.RenderDegraded(FDesignerSession.LastReason,
-          FDesignerLfmVersion, HasPrevious);
-      end;
-    dssUnresolved:
-      begin
-        ActionText := '';
-        if Assigned(FDesignerCatalog) then
-          ActionText := FDesignerCatalog.ActionForClass(
-            FDesignerSession.MissingClass);
-        FDesignView.RenderUnresolved(FDesignerSession.LastReason,
-          ActionText, FDesignerLfmVersion);
-      end;
-  end;
-end;
-
-procedure TMainForm.RefreshDesigner;
-var
-  Key: string;
-begin
-  if not Assigned(FDesignView) then
-    Exit;
-  if not DesignerWanted then
-  begin
-    if Assigned(FDesignHost) and FDesignHost.Visible then
-      FDesignHost.Visible := False;
-    FDesignerKey := '';
-    WarmDesigner;
-    if Assigned(FDesignerClient) and not Assigned(FDesignerSession) then
-      PollDesigner;
-    Exit;
-  end;
-  if not Assigned(FDesignerClient) then
-    Exit;
-  PollDesigner;
-  DetectExternalDesignerLfm;
-  SweepStaleDesignerPending;
-  if FDesignerClient.Restarts > FDesignerRestartsSeen then
-  begin
-    FDesignerRestartsSeen := FDesignerClient.Restarts;
-    FDesignerSession.NotifyDisconnected;
-  end;
-  Key := DesignerRevisionKey;
-  if Key <> FDesignerKey then
-  begin
-    FDesignerKey := Key;
-    RenderDesigner;
-  end;
-  ShowPreparingWhenSlow;
-  FDesignHost.Visible := True;
-  FDesignActions.Visible := FDesignerSession.State in
-    [dssDegraded, dssDisconnected, dssFailed, dssUnresolved];
-end;
-
-procedure TMainForm.WarmDesigner;
-begin
-  if Assigned(FDesignerClient) or (FEditorTabs.Active < 0) or
-    (FEditorTabs[FEditorTabs.Active].Kind <> etkModule) or
-    not FileExists(ResolvedDesignerHostPath) then
-    Exit;
-  EnsureDesignerClient;
-  FDesignerClient.WarmHost;
-end;
-
-procedure TMainForm.PollDesigner;
-begin
-  try
-    FDesignerClient.Poll;
-  except
-    on E: Exception do
-      if Assigned(FDesignerSession) then
-        FDesignerSession.Degrade(E.Message);
-  end;
-end;
-
-procedure TMainForm.HandleDesignerRequest(Sender: TObject);
-begin
-  FDesignAnswerTimer.Enabled := True;
-end;
-
-procedure TMainForm.HandleDesignAnswerTimer(Sender: TObject);
-var
-  Pending: Integer;
-begin
-  if not Assigned(FDesignerClient) or not DesignerWanted then
-  begin
-    FDesignAnswerTimer.Enabled := False;
-    Exit;
-  end;
-  Pending := FDesignerClient.PendingCount;
-  PollDesigner;
-  if FDesignerClient.PendingCount <> Pending then
-    RefreshDesigner;
-  FDesignAnswerTimer.Enabled := FDesignerClient.PendingCount > 0;
-end;
-
 procedure TMainForm.ExpectAnswer;
 begin
   FAnswerTimer.Enabled := True;
@@ -13451,15 +12158,6 @@ begin
     RefreshSearch;
   if FPollWanted or FController.AwaitsAnswer then
     ExpectAnswer;
-end;
-
-procedure TMainForm.ShowPreparingWhenSlow;
-begin
-  if (FDesignerSession.State in [dssProvisioning, dssLoading,
-    dssRestarting]) and not FDesignCanvas.HasPicture and
-    (GetTickCount64 >= FDesignerLoadStarted + DesignPreparingAfterMs) then
-    FDesignCanvas.ShowPreparing(Format(DesignCanvasPreparingFormat,
-      [FDesignerFormName]));
 end;
 
 procedure TMainForm.Poll;
@@ -13495,7 +12193,7 @@ begin
   end;
   RefreshSplitViews;
   RefreshChangeBar;
-  RefreshDesigner;
+  RefreshDesign;
   RefreshTerminal;
   RefreshTasks;
   RefreshSourceControl;

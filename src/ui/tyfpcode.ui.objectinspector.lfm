@@ -1,0 +1,112 @@
+object TyObjectInspectorFrame: TTyObjectInspectorFrame
+  Left = 0
+  Height = 640
+  Top = 0
+  Width = 300
+  ClientHeight = 640
+  ClientWidth = 300
+  TabOrder = 0
+  object ComponentTree: TTyTreeView
+    Left = 0
+    Height = 200
+    Top = 0
+    Width = 300
+    Align = alTop
+    TabOrder = 0
+    Options = [toMultiSelect, toFullRowSelect]
+    DefaultNodeHeight = 22
+  end
+  object TreeSplitter: TTySplitter
+    Cursor = crVSplit
+    Left = 0
+    Height = 5
+    Top = 200
+    Width = 300
+    Align = alTop
+    AutoSnap = False
+    MinSize = 60
+  end
+  object PageTabs: TTyTabSet
+    Left = 0
+    Height = 28
+    Top = 205
+    Width = 300
+    Align = alTop
+    Tabs.Strings = (
+      'Properties'
+      'Events'
+    )
+    TabIndex = 0
+    TabOrder = 1
+  end
+  object FilterBox: TTySearchBox
+    Left = 4
+    Height = 26
+    Top = 237
+    Width = 292
+    Align = alTop
+    BorderSpacing.Around = 4
+    SearchDelay = 120
+    TextHint = 'Filter'
+    TabOrder = 2
+  end
+  object RowGrid: TTyValueListEditor
+    Left = 0
+    Height = 325
+    Top = 267
+    Width = 300
+    Align = alClient
+    KeyColumnWidth = 130
+    PopupMenu = RowMenu
+    TabOrder = 3
+  end
+  object InfoLabel: TTyLabel
+    Left = 6
+    Height = 44
+    Top = 592
+    Width = 288
+    Align = alBottom
+    AutoSize = False
+    BorderSpacing.Left = 6
+    BorderSpacing.Right = 6
+    BorderSpacing.Bottom = 4
+    Caption = ''
+    Layout = tlTop
+    WordWrap = True
+  end
+  object RowMenu: TTyPopupMenu
+    Left = 32
+    Top = 304
+    object EditItem: TMenuItem
+      Caption = 'Edit...'
+      ShortCut = 16397
+      OnClick = EditItemClick
+    end
+    object HandlerItem: TMenuItem
+      Caption = 'Go to Handler'
+      OnClick = HandlerItemClick
+    end
+    object RowSeparator: TMenuItem
+      Caption = '-'
+    end
+    object ResetItem: TMenuItem
+      Caption = 'Set to Default'
+      OnClick = ResetItemClick
+    end
+    object RowSeparator2: TMenuItem
+      Caption = '-'
+    end
+    object CopyNameItem: TMenuItem
+      Caption = 'Copy Name'
+      OnClick = CopyNameItemClick
+    end
+    object CopyValueItem: TMenuItem
+      Caption = 'Copy Value'
+      OnClick = CopyValueItemClick
+    end
+    object PasteValueItem: TMenuItem
+      Caption = 'Paste Value'
+      OnClick = PasteValueItemClick
+    end
+  end
+end

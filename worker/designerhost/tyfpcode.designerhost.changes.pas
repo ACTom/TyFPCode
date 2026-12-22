@@ -1,0 +1,834 @@
+unit tyfpcode.designerhost.changes;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, TypInfo, Controls, PropEdits, PropEditUtils,
+  tyfpcode.design.details, tyfpcode.designerhost.forms,
+  tyfpcode.designerhost.bridge, tyfpcode.designerhost.inspector;
+
+type
+  ETyDesignChange = class(Exception);
+
+  TTyDesignRequest = record
+    Operation: string;
+    Selection: TStringArray;
+    Name: string;
+    Value: string;
+    Parent: string;
+    ClassText: string;
+    Left, Top, Width, Height: Integer;
+    Text: string;
+  end;
+
+  TTyDesignChanges = class
+  private
+    FEnvironment: TTyDesignEnvironment;
+    FInspector: TTyDesignInspector;
+    FLabel: string;
+    FRenames: array of TTyDesignRename;
+    function Chosen(const ARequest: TTyDesignRequest): TPersistentSelectionList;
+    function ComponentAt(const APath: string): TComponent;
+    function ParentFor(AClass: TClass; AStart: TComponent): TComponent;
+    function PropertyLabel(const ARequest: TTyDesignRequest): string;
+    procedure ApplyValue(AEditor: TPropertyEditor; AData: Pointer);
+    procedure ApplyDefault(AEditor: TPropertyEditor; AData: Pointer);
+    procedure ApplyEvent(AEditor: TPropertyEditor; AData: Pointer);
+    procedure ApplyDialog(AEditor: TPropertyEditor; AData: Pointer);
+    procedure ChangeBounds(const ARequest: TTyDesignRequest);
+    procedure ChangeCreate(const ARequest: TTyDesignRequest);
+    procedure ChangeDefault(const ARequest: TTyDesignRequest);
+    procedure ChangeDelete(const ARequest: TTyDesignRequest);
+    procedure ChangeOrder(const ARequest: TTyDesignRequest);
+    procedure ChangeParent(const ARequest: TTyDesignRequest);
+    procedure ChangePaste(const ARequest: TTyDesignRequest);
+    procedure ChangeProperty(const ARequest: TTyDesignRequest);
+    procedure ChangeRename(const ARequest: TTyDesignRequest);
+    procedure ChangeTabOrder(const ARequest: TTyDesignRequest);
+    procedure ChangeVerb(const ARequest: TTyDesignRequest);
+    procedure Place(AComponent: TComponent; ALeft, ATop: Integer);
+    procedure Remove(AComponent: TComponent);
+    procedure RenameHandlers(AComponent: TComponent; const AOld, ANew,
+      AOldClass: string);
+    procedure SelectComponents(AComponents: TFPList);
+  public
+    constructor Create(AEnvironment: TTyDesignEnvironment;
+      AInspector: TTyDesignInspector);
+    procedure Run(const ARequest: TTyDesignRequest);
+    function Verbs(const ASelection: TStringArray): TTyDesignVerbs;
+    function Copy_(const ASelection: TStringArray): string;
+    property LabelText: string read FLabel;
+    function Renames: TTyDesignChange;
+  end;
+
+function LeftOf(AComponent: TComponent): Integer;
+function TopOf(AComponent: TComponent): Integer;
+
+implementation
+
+uses
+  Forms, Menus, ComponentEditors, tyfpcode.designerhost.classes;
+
+type
+  TTyControlAccess = class(TControl);
+  TTyWinControlAccess = class(TWinControl);
+
+resourcestring
+  ChangeUnknownComponent = 'the form has no component "%s".';
+  ChangeUnknownClass = 'the class %s is not registered.';
+  ChangeUnknownProperty = 'the selection has no property "%s".';
+  ChangeKeepsRoot = 'the form itself cannot be deleted.';
+  ChangeKeepsInherited =
+    '%s comes from the ancestor and can only be deleted there.';
+  ChangeKeepsInFrame =
+    '%s belongs to the frame and can only be deleted there.';
+  ChangeNoParent = '%s cannot be placed on %s.';
+  ChangeIntoItself = '%s cannot move into itself.';
+  ChangeNameTaken = 'the name "%s" is taken.';
+  ChangeNameInvalid = '"%s" is not a name.';
+  ChangeNoSuchValue = '%s does not take the value "%s".';
+  ChangeNoVerb = '%s offers no such action.';
+
+function LeftOf(AComponent: TComponent): Integer;
+begin
+  Result := LongRec(AComponent.DesignInfo).Lo;
+  Result := SmallInt(Result);
+end;
+
+function TopOf(AComponent: TComponent): Integer;
+begin
+  Result := LongRec(AComponent.DesignInfo).Hi;
+  Result := SmallInt(Result);
+end;
+
+constructor TTyDesignChanges.Create(AEnvironment: TTyDesignEnvironment;
+  AInspector: TTyDesignInspector);
+begin
+  inherited Create;
+  FEnvironment := AEnvironment;
+  FInspector := AInspector;
+end;
+
+function TTyDesignChanges.ComponentAt(const APath: string): TComponent;
+var
+  Found: TPersistent;
+begin
+  Found := FEnvironment.PersistentAt(APath);
+  if not (Found is TComponent) then
+    raise ETyDesignChange.CreateFmt(ChangeUnknownComponent, [APath]);
+  Result := TComponent(Found);
+end;
+
+function TTyDesignChanges.Chosen(
+  const ARequest: TTyDesignRequest): TPersistentSelectionList;
+var
+  Found: TPersistent;
+  Path: string;
+begin
+  Result := FEnvironment.Selection;
+  Result.BeginUpdate;
+  try
+    Result.Clear;
+    for Path in ARequest.Selection do
+    begin
+      Found := FEnvironment.PersistentAt(Path);
+      if not Assigned(Found) then
+        raise ETyDesignChange.CreateFmt(ChangeUnknownComponent, [Path]);
+      Result.Add(Found);
+    end;
+  finally
+    Result.EndUpdate;
+  end;
+end;
+
+procedure TTyDesignChanges.SelectComponents(AComponents: TFPList);
+var
+  Index: Integer;
+  Items: array of TPersistent;
+begin
+  SetLength(Items, AComponents.Count);
+  for Index := 0 to AComponents.Count - 1 do
+    Items[Index] := TPersistent(AComponents[Index]);
+  FEnvironment.Select(Items);
+end;
+
+function TTyDesignChanges.PropertyLabel(
+  const ARequest: TTyDesignRequest): string;
+begin
+  if Length(ARequest.Selection) = 1 then
+    Result := 'Set ' + ARequest.Selection[0] + '.' + ARequest.Name
+  else
+    Result := 'Set ' + ARequest.Name + ' of ' +
+      IntToStr(Length(ARequest.Selection)) + ' components';
+end;
+
+procedure TTyDesignChanges.Place(AComponent: TComponent; ALeft,
+  ATop: Integer);
+begin
+  AComponent.DesignInfo := LongInt(LongWord(Word(ALeft)) or
+    (LongWord(Word(ATop)) shl 16));
+end;
+
+procedure TTyDesignChanges.ChangeBounds(const ARequest: TTyDesignRequest);
+var
+  Component: TComponent;
+  Index: Integer;
+  Places: TTyDesignPlaces;
+  Reason: string;
+begin
+  if not DecodeDesignPlaces(ARequest.Text, Places, Reason) then
+    raise ETyDesignChange.Create(Reason);
+  for Index := 0 to High(Places) do
+  begin
+    Component := ComponentAt(Places[Index].Name);
+    if Component = FEnvironment.Root then
+    begin
+      if Component is TControl then
+        TControl(Component).SetBounds(TControl(Component).Left,
+          TControl(Component).Top, Places[Index].Width, Places[Index].Height);
+    end
+    else if Component is TControl then
+      TControl(Component).SetBounds(Places[Index].Left, Places[Index].Top,
+        Places[Index].Width, Places[Index].Height)
+    else
+      Place(Component, Places[Index].Left, Places[Index].Top);
+  end;
+  FLabel := ARequest.Value;
+  if FLabel = '' then
+    FLabel := 'Move';
+  if Length(Places) = 1 then
+    FLabel := FLabel + ' ' + Places[0].Name
+  else
+    FLabel := FLabel + ' ' + IntToStr(Length(Places)) + ' components';
+  FEnvironment.NoteChange;
+end;
+
+function TTyDesignChanges.ParentFor(AClass: TClass;
+  AStart: TComponent): TComponent;
+begin
+  Result := AStart;
+  if not AClass.InheritsFrom(TControl) then
+    Exit(FEnvironment.Root);
+  while Assigned(Result) and (Result <> FEnvironment.Root) and
+    (not FEnvironment.AcceptsChildren(Result) or
+    (Result.Owner <> FEnvironment.Root) or
+    (csInline in Result.ComponentState)) do
+    if Result is TControl then
+      Result := TControl(Result).Parent
+    else
+      Result := FEnvironment.Root;
+  if not Assigned(Result) then
+    Result := FEnvironment.Root;
+end;
+
+procedure TTyDesignChanges.ChangeCreate(const ARequest: TTyDesignRequest);
+var
+  ClassRef: TPersistentClass;
+  Component, Parent: TComponent;
+  Control: TControl;
+  Height, Width: Integer;
+begin
+  ClassRef := GetClass(ARequest.ClassText);
+  Parent := FEnvironment.Root;
+  if ARequest.Parent <> '' then
+    Parent := ComponentAt(ARequest.Parent);
+  if Assigned(ClassRef) and not ClassRef.InheritsFrom(TComponent) then
+    raise ETyDesignChange.CreateFmt(ChangeUnknownClass, [ARequest.ClassText]);
+  if not Assigned(ClassRef) or IsDesignerBase(ClassRef) then
+  begin
+    Parent := ParentFor(TControl, Parent);
+    if not FEnvironment.AcceptsChildren(Parent) then
+      raise ETyDesignChange.CreateFmt(ChangeNoParent, [ARequest.ClassText,
+        Parent.Name]);
+    Component := FEnvironment.Forms.CreateFrame(ARequest.ClassText,
+      FEnvironment.Root);
+  end
+  else
+  begin
+    Parent := ParentFor(ClassRef, Parent);
+    if ClassRef.InheritsFrom(TControl) and
+      not FEnvironment.AcceptsChildren(Parent) then
+      raise ETyDesignChange.CreateFmt(ChangeNoParent, [ARequest.ClassText,
+        Parent.Name]);
+    Component := TComponent(ClassRef.NewInstance);
+    TTyDesignState.Mark(Component, False);
+    TTyDesignState.LeaveDesignInstance(Component);
+    Component.Create(FEnvironment.Root);
+  end;
+  try
+    Component.Name := FEnvironment.UniqueName(Component.ClassName,
+      FEnvironment.Root);
+    if Component is TControl then
+    begin
+      Control := TControl(Component);
+      Width := ARequest.Width;
+      if Width <= 0 then
+        Width := Control.Width;
+      Height := ARequest.Height;
+      if Height <= 0 then
+        Height := Control.Height;
+      Control.SetBounds(ARequest.Left, ARequest.Top, Width, Height);
+      Control.Parent := TWinControl(Parent);
+      Control.SetBounds(ARequest.Left, ARequest.Top, Width, Height);
+    end
+    else
+      Place(Component, ARequest.Left, ARequest.Top);
+  except
+    Component.Free;
+    raise;
+  end;
+  FEnvironment.Hook.PersistentAdded(Component, True);
+  FEnvironment.WantUnitsOf(Component);
+  FEnvironment.Select([Component]);
+  FLabel := 'Create ' + Component.Name;
+  FEnvironment.NoteChange;
+end;
+
+procedure TTyDesignChanges.Remove(AComponent: TComponent);
+var
+  Child: TComponent;
+  Children, Leftovers: TFPList;
+  Index: Integer;
+
+  function Lives(ACandidate: Pointer): Boolean;
+  var
+    Position: Integer;
+  begin
+    for Position := 0 to FEnvironment.Root.ComponentCount - 1 do
+      if Pointer(FEnvironment.Root.Components[Position]) = ACandidate then
+        Exit(True);
+    Result := False;
+  end;
+
+begin
+  Children := TFPList.Create;
+  try
+    for Index := 0 to FEnvironment.Root.ComponentCount - 1 do
+    begin
+      Child := FEnvironment.Root.Components[Index];
+      if Child.HasParent and (Child.GetParentComponent = AComponent) and
+        not ((Child is TWinControl) and
+        TWinControl(Child).IsSpecialSubControl) then
+        Children.Add(Child);
+    end;
+    for Index := Children.Count - 1 downto 0 do
+      if Lives(Children[Index]) then
+        Remove(TComponent(Children[Index]));
+  finally
+    Children.Free;
+  end;
+  Leftovers := TFPList.Create;
+  try
+    if AComponent is TWinControl then
+      for Index := 0 to TWinControl(AComponent).ControlCount - 1 do
+        if (TWinControl(AComponent).Controls[Index] is TWinControl) and
+          TWinControl(TWinControl(AComponent).Controls[Index]).
+          IsSpecialSubControl then
+          Leftovers.Add(TWinControl(AComponent).Controls[Index]);
+    FEnvironment.Hook.PersistentDeleting(AComponent);
+    FEnvironment.Selection.Remove(AComponent);
+    AComponent.Free;
+    for Index := 0 to Leftovers.Count - 1 do
+      if Lives(Leftovers[Index]) then
+        TComponent(Leftovers[Index]).Free;
+  finally
+    Leftovers.Free;
+  end;
+end;
+
+procedure TTyDesignChanges.ChangeDelete(const ARequest: TTyDesignRequest);
+var
+  Component, Heir: TComponent;
+  Index: Integer;
+  Path: string;
+  Victims: TFPList;
+begin
+  Victims := TFPList.Create;
+  try
+    Heir := nil;
+    for Path in ARequest.Selection do
+    begin
+      Component := ComponentAt(Path);
+      if Component = FEnvironment.Root then
+        raise ETyDesignChange.Create(ChangeKeepsRoot);
+      if csAncestor in Component.ComponentState then
+        if Component.Owner <> FEnvironment.Root then
+          raise ETyDesignChange.CreateFmt(ChangeKeepsInFrame, [Path])
+        else
+          raise ETyDesignChange.CreateFmt(ChangeKeepsInherited, [Path]);
+      Victims.Add(Component);
+    end;
+    if Victims.Count > 0 then
+    begin
+      Heir := TComponent(Victims[0]).GetParentComponent;
+      while Assigned(Heir) and (Victims.IndexOf(Heir) >= 0) do
+        Heir := Heir.GetParentComponent;
+      if not Assigned(Heir) then
+        Heir := FEnvironment.Root;
+    end;
+    if Victims.Count = 1 then
+      FLabel := 'Delete ' + ARequest.Selection[0]
+    else
+      FLabel := 'Delete ' + IntToStr(Victims.Count) + ' components';
+    for Index := 0 to High(ARequest.Selection) do
+    begin
+      Component := TComponent(FEnvironment.PersistentAt(
+        ARequest.Selection[Index]));
+      if Assigned(Component) then
+        Remove(Component);
+    end;
+    if Assigned(Heir) and (Heir.Owner <> FEnvironment.Root) and
+      (Heir <> FEnvironment.Root) then
+      Heir := FEnvironment.Root;
+    FEnvironment.Select([Heir]);
+  finally
+    Victims.Free;
+  end;
+  FEnvironment.NoteChange;
+end;
+
+type
+  PTyValue = ^string;
+
+procedure TTyDesignChanges.ApplyValue(AEditor: TPropertyEditor;
+  AData: Pointer);
+begin
+  if (AEditor.ClassType = TEnumPropertyEditor) and
+    (GetEnumValue(AEditor.GetPropType, PTyValue(AData)^) < 0) then
+    raise ETyDesignChange.CreateFmt(ChangeNoSuchValue, [AEditor.GetName,
+      PTyValue(AData)^]);
+  AEditor.SetValue(PTyValue(AData)^);
+end;
+
+procedure TTyDesignChanges.ApplyDefault(AEditor: TPropertyEditor;
+  AData: Pointer);
+var
+  Nothing: TMethod;
+begin
+  if AEditor is TMethodPropertyEditor then
+  begin
+    Nothing.Code := nil;
+    Nothing.Data := nil;
+    AEditor.SetMethodValue(Nothing);
+  end
+  else if AEditor.IsRevertableToInherited then
+    AEditor.RevertToInherited
+  else if (AEditor is TPersistentPropertyEditor) then
+    AEditor.SetPtrValue(nil)
+  else
+    AEditor.SetValue(AEditor.GetDefaultValue);
+end;
+
+procedure TTyDesignChanges.ApplyEvent(AEditor: TPropertyEditor;
+  AData: Pointer);
+begin
+  if PTyValue(AData)^ = '' then
+    AEditor.SetMethodValue(FEnvironment.Forms.Methods.MethodNamed(''))
+  else
+    AEditor.SetMethodValue(FEnvironment.Hook.CreateMethod(PTyValue(AData)^,
+      AEditor.GetPropType, nil, ''));
+end;
+
+procedure TTyDesignChanges.ApplyDialog(AEditor: TPropertyEditor;
+  AData: Pointer);
+begin
+  AEditor.Edit;
+end;
+
+procedure TTyDesignChanges.ChangeProperty(const ARequest: TTyDesignRequest);
+var
+  Action: TTyPropertyAction;
+  Value: string;
+begin
+  case ARequest.Operation of
+    'reset': Action := @ApplyDefault;
+    'event': Action := @ApplyEvent;
+    'edit': Action := @ApplyDialog;
+  else
+    Action := @ApplyValue;
+  end;
+  Value := ARequest.Value;
+  FLabel := PropertyLabel(ARequest);
+  if not FInspector.WithEditor(Chosen(ARequest), ARequest.Name, Action,
+    @Value) then
+    raise ETyDesignChange.CreateFmt(ChangeUnknownProperty, [ARequest.Name]);
+end;
+
+procedure TTyDesignChanges.RenameHandlers(AComponent: TComponent;
+  const AOld, ANew, AOldClass: string);
+var
+  Count, Index: Integer;
+  Current, Expected, Wanted: string;
+  Properties: PPropList;
+begin
+  Count := GetPropList(AComponent, Properties);
+  try
+    for Index := 0 to Count - 1 do
+    begin
+      if Properties^[Index]^.PropType^.Kind <> tkMethod then
+        Continue;
+      Current := DesignMethodName(GetMethodProp(AComponent,
+        Properties^[Index]));
+      if Current = '' then
+        Continue;
+      Expected := TMethodPropertyEditor.GetDefaultMethodName(
+        FEnvironment.Root, AComponent, AOldClass, AOld,
+        Properties^[Index]^.Name);
+      Wanted := TMethodPropertyEditor.GetDefaultMethodName(
+        FEnvironment.Root, AComponent, FEnvironment.Root.ClassName, ANew,
+        Properties^[Index]^.Name);
+      if not SameText(Current, Expected) or SameText(Current, Wanted) then
+        Continue;
+      FEnvironment.Forms.Methods.Rename(Current, Wanted);
+      SetLength(FRenames, Length(FRenames) + 1);
+      FRenames[High(FRenames)].FromName := Current;
+      FRenames[High(FRenames)].ToName := Wanted;
+    end;
+  finally
+    if Count > 0 then
+      FreeMem(Properties);
+  end;
+end;
+
+procedure TTyDesignChanges.ChangeRename(const ARequest: TTyDesignRequest);
+var
+  Component: TComponent;
+  NewClass, OldClass, OldName: string;
+begin
+  Component := ComponentAt(ARequest.Selection[0]);
+  OldName := Component.Name;
+  if not IsValidIdent(ARequest.Value) then
+    raise ETyDesignChange.CreateFmt(ChangeNameInvalid, [ARequest.Value]);
+  if not SameText(OldName, ARequest.Value) and
+    (Assigned(FEnvironment.Root.FindComponent(ARequest.Value)) or
+    SameText(FEnvironment.Root.Name, ARequest.Value)) then
+    raise ETyDesignChange.CreateFmt(ChangeNameTaken, [ARequest.Value]);
+  OldClass := FEnvironment.Root.ClassName;
+  if Component = FEnvironment.Root then
+  begin
+    NewClass := OldClass;
+    if SameText(OldClass, 'T' + OldName) then
+      NewClass := 'T' + ARequest.Value;
+    FEnvironment.Forms.RenameRoot(Component, ARequest.Value, NewClass);
+  end
+  else
+  begin
+    Component.Name := ARequest.Value;
+    RenameHandlers(Component, OldName, ARequest.Value, OldClass);
+  end;
+  FEnvironment.Hook.ComponentRenamed(Component);
+  FEnvironment.Select([Component]);
+  FLabel := 'Rename ' + OldName + ' to ' + ARequest.Value;
+  FEnvironment.NoteChange;
+end;
+
+procedure TTyDesignChanges.ChangeParent(const ARequest: TTyDesignRequest);
+var
+  Component, Outer, Parent: TComponent;
+  Index: Integer;
+  Places: TTyDesignPlaces;
+  Reason: string;
+begin
+  if not DecodeDesignPlaces(ARequest.Text, Places, Reason) then
+    raise ETyDesignChange.Create(Reason);
+  Parent := ComponentAt(ARequest.Parent);
+  if not FEnvironment.AcceptsChildren(Parent) then
+    raise ETyDesignChange.CreateFmt(ChangeNoParent,
+      [JoinNames(ARequest.Selection), Parent.Name]);
+  for Index := 0 to High(Places) do
+  begin
+    Component := ComponentAt(Places[Index].Name);
+    if not (Component is TControl) or (Component = FEnvironment.Root) or
+      (csAncestor in Component.ComponentState) then
+      raise ETyDesignChange.CreateFmt(ChangeNoParent, [Places[Index].Name,
+        Parent.Name]);
+    Outer := Parent;
+    while Outer is TControl do
+    begin
+      if Outer = Component then
+        raise ETyDesignChange.CreateFmt(ChangeIntoItself,
+          [Places[Index].Name]);
+      Outer := TControl(Outer).Parent;
+    end;
+    TControl(Component).Parent := TWinControl(Parent);
+    TControl(Component).SetBounds(Places[Index].Left, Places[Index].Top,
+      Places[Index].Width, Places[Index].Height);
+  end;
+  FLabel := 'Move to ' + Parent.Name;
+  FEnvironment.NoteChange;
+end;
+
+procedure TTyDesignChanges.ChangeOrder(const ARequest: TTyDesignRequest);
+var
+  Component: TComponent;
+  Control: TControl;
+  Path: string;
+  Position: Integer;
+begin
+  for Path in ARequest.Selection do
+  begin
+    Component := ComponentAt(Path);
+    if (Component is TControl) and Assigned(TControl(Component).Parent) then
+    begin
+      Control := TControl(Component);
+      Position := Control.Parent.GetControlIndex(Control);
+      case ARequest.Value of
+        'front': Control.BringToFront;
+        'back': Control.SendToBack;
+        'forward': Control.Parent.SetControlIndex(Control, Position + 1);
+        'backward':
+          if Position > 0 then
+            Control.Parent.SetControlIndex(Control, Position - 1);
+      end;
+    end
+    else
+    begin
+      Position := Component.ComponentIndex;
+      case ARequest.Value of
+        'front': Component.ComponentIndex :=
+          FEnvironment.Root.ComponentCount - 1;
+        'back': Component.ComponentIndex := 0;
+        'forward': Component.ComponentIndex := Position + 1;
+        'backward':
+          if Position > 0 then
+            Component.ComponentIndex := Position - 1;
+      end;
+    end;
+  end;
+  FLabel := 'Reorder ' + JoinNames(ARequest.Selection);
+  FEnvironment.NoteChange;
+end;
+
+procedure TTyDesignChanges.ChangeTabOrder(const ARequest: TTyDesignRequest);
+var
+  Component: TComponent;
+  Index: Integer;
+begin
+  for Index := 0 to High(ARequest.Selection) do
+  begin
+    Component := ComponentAt(ARequest.Selection[Index]);
+    if Component is TWinControl then
+      TWinControl(Component).TabOrder := TTabOrder(Index);
+  end;
+  FLabel := 'Set the tab order';
+  FEnvironment.NoteChange;
+end;
+
+procedure TTyDesignChanges.ChangePaste(const ARequest: TTyDesignRequest);
+var
+  Added: TFPList;
+  Component, Parent: TComponent;
+  Control: TControl;
+  Index, Step: Integer;
+
+  function Taken: Boolean;
+  var
+    Other: TControl;
+    Position: Integer;
+  begin
+    for Position := 0 to Control.Parent.ControlCount - 1 do
+    begin
+      Other := Control.Parent.Controls[Position];
+      if (Added.IndexOf(Other) < 0) and (Other.Left = Control.Left) and
+        (Other.Top = Control.Top) then
+        Exit(True);
+    end;
+    Result := False;
+  end;
+
+begin
+  Parent := FEnvironment.Root;
+  if ARequest.Parent <> '' then
+    Parent := ParentFor(TControl, ComponentAt(ARequest.Parent));
+  Added := TFPList.Create;
+  try
+    FEnvironment.Forms.ReadChildren(FEnvironment.Root, Parent, ARequest.Text,
+      Added);
+    for Index := 0 to Added.Count - 1 do
+    begin
+      Component := TComponent(Added[Index]);
+      FEnvironment.WantUnitsOf(Component);
+      if not (Component is TControl) then
+      begin
+        Place(Component, LeftOf(Component) + 8, TopOf(Component) + 8);
+        Continue;
+      end;
+      Control := TControl(Component);
+      Step := 0;
+      while Assigned(Control.Parent) and (Control.Align = alNone) and Taken
+        and (Step < 100) do
+      begin
+        Control.SetBounds(Control.Left + 8, Control.Top + 8, Control.Width,
+          Control.Height);
+        Inc(Step);
+      end;
+    end;
+    SelectComponents(Added);
+    if Added.Count = 1 then
+      FLabel := 'Paste ' + TComponent(Added[0]).Name
+    else
+      FLabel := 'Paste ' + IntToStr(Added.Count) + ' components';
+  finally
+    Added.Free;
+  end;
+  FEnvironment.NoteChange;
+end;
+
+procedure TTyDesignChanges.ChangeVerb(const ARequest: TTyDesignRequest);
+var
+  Component: TComponent;
+  Editor: TBaseComponentEditor;
+  Index: Integer;
+begin
+  Component := ComponentAt(ARequest.Selection[0]);
+  Chosen(ARequest);
+  Editor := GetComponentEditor(Component, FEnvironment.Designer);
+  Index := StrToIntDef(ARequest.Value, -1);
+  try
+    if not Assigned(Editor) or (Index < 0) or (Index >= Editor.GetVerbCount)
+    then
+      raise ETyDesignChange.CreateFmt(ChangeNoVerb, [ARequest.Selection[0]]);
+    FLabel := StringReplace(Editor.GetVerb(Index), '&', '', [rfReplaceAll]) +
+      ' (' + ARequest.Selection[0] + ')';
+    Editor.ExecuteVerb(Index);
+  finally
+    Editor.Free;
+  end;
+end;
+
+procedure TTyDesignChanges.ChangeDefault(const ARequest: TTyDesignRequest);
+var
+  Editor: TBaseComponentEditor;
+begin
+  Chosen(ARequest);
+  FLabel := 'Edit ' + ARequest.Selection[0];
+  Editor := GetComponentEditor(ComponentAt(ARequest.Selection[0]),
+    FEnvironment.Designer);
+  if not Assigned(Editor) then
+    Exit;
+  try
+    Editor.Edit;
+  finally
+    Editor.Free;
+  end;
+end;
+
+procedure TTyDesignChanges.Run(const ARequest: TTyDesignRequest);
+begin
+  FLabel := '';
+  FRenames := nil;
+  if (Length(ARequest.Selection) = 0) and (ARequest.Operation <> 'create') and
+    (ARequest.Operation <> 'paste') then
+    raise ETyDesignChange.CreateFmt(ChangeUnknownComponent, ['']);
+  case ARequest.Operation of
+    'bounds': ChangeBounds(ARequest);
+    'create': ChangeCreate(ARequest);
+    'delete': ChangeDelete(ARequest);
+    'set', 'reset', 'event', 'edit': ChangeProperty(ARequest);
+    'rename': ChangeRename(ARequest);
+    'parent': ChangeParent(ARequest);
+    'order': ChangeOrder(ARequest);
+    'taborder': ChangeTabOrder(ARequest);
+    'paste': ChangePaste(ARequest);
+    'verb': ChangeVerb(ARequest);
+    'default': ChangeDefault(ARequest);
+    'renamemethod':
+      begin
+        FEnvironment.Forms.Methods.Rename(ARequest.Name, ARequest.Value);
+        SetLength(FRenames, 1);
+        FRenames[0].FromName := ARequest.Name;
+        FRenames[0].ToName := ARequest.Value;
+        FLabel := 'Rename ' + ARequest.Name + ' to ' + ARequest.Value;
+        FEnvironment.NoteChange;
+      end;
+  else
+    raise ETyDesignChange.Create('the host does not know the operation "' +
+      ARequest.Operation + '".');
+  end;
+end;
+
+function TTyDesignChanges.Renames: TTyDesignChange;
+begin
+  Result := Default(TTyDesignChange);
+  Result.Renames := FRenames;
+end;
+
+function TTyDesignChanges.Verbs(
+  const ASelection: TStringArray): TTyDesignVerbs;
+var
+  Editor: TBaseComponentEditor;
+  Index: Integer;
+  Item: TMenuItem;
+begin
+  Result := nil;
+  if Length(ASelection) <> 1 then
+    Exit;
+  Editor := GetComponentEditor(ComponentAt(ASelection[0]),
+    FEnvironment.Designer);
+  if not Assigned(Editor) then
+    Exit;
+  try
+    SetLength(Result, Editor.GetVerbCount);
+    for Index := 0 to High(Result) do
+    begin
+      Item := TMenuItem.Create(nil);
+      try
+        Item.Caption := Editor.GetVerb(Index);
+        Editor.PrepareItem(Index, Item);
+        Result[Index].Caption := Item.Caption;
+        Result[Index].Enabled := Item.Enabled and Item.Visible;
+        Result[Index].Checked := Item.Checked;
+      finally
+        Item.Free;
+      end;
+    end;
+  finally
+    Editor.Free;
+  end;
+end;
+
+function TTyDesignChanges.Copy_(const ASelection: TStringArray): string;
+var
+  Component, Parent: TComponent;
+  Path: string;
+
+  function ParentIsChosen: Boolean;
+  var
+    Other: string;
+    Outer: TComponent;
+  begin
+    Outer := Component.GetParentComponent;
+    while Assigned(Outer) do
+    begin
+      for Other in ASelection do
+        if FEnvironment.PersistentAt(Other) = Outer then
+          Exit(True);
+      Outer := Outer.GetParentComponent;
+    end;
+    Result := False;
+  end;
+
+begin
+  Result := '';
+  Parent := nil;
+  for Path in ASelection do
+  begin
+    Component := ComponentAt(Path);
+    if (Component = FEnvironment.Root) or
+      (Component.Owner <> FEnvironment.Root) or ParentIsChosen then
+      Continue;
+    if Component is TControl then
+    begin
+      if not Assigned(Parent) then
+        Parent := TControl(Component).Parent
+      else if TControl(Component).Parent <> Parent then
+        Continue;
+    end;
+    Result := Result + FEnvironment.Forms.WriteOne(FEnvironment.Root,
+      Component);
+  end;
+end;
+
+end.

@@ -16,7 +16,9 @@ type
 
   TTyLfmFields = array of TTyLfmField;
 
-function PatchLfm(const AOriginal, ABefore, AAfter: string): string;
+function PatchLfm(const AOriginal, ABefore, AAfter: string): string; overload;
+function PatchLfm(const AOriginal, ABefore, AAfter: string;
+  const AComputed: TStringArray): string; overload;
 function LfmFields(const AText: string): TTyLfmFields;
 function LfmRoot(const AText: string; out AName, AClassText: string): Boolean;
 function LfmLineOf(const AText, AName: string): Integer;
@@ -327,7 +329,19 @@ begin
   end;
 end;
 
-procedure PatchNode(ATarget, ABefore, AAfter: TTyLfmNode);
+function IsComputed(const AName: string;
+  const AComputed: TStringArray): Boolean;
+var
+  Name: string;
+begin
+  for Name in AComputed do
+    if SameText(Name, AName) then
+      Exit(True);
+  Result := False;
+end;
+
+procedure PatchNode(ATarget, ABefore, AAfter: TTyLfmNode;
+  const AComputed: TStringArray);
 var
   Index, Known, Place, Previous: Integer;
   Inner, Kept, Old: TTyLfmNode;
@@ -341,7 +355,8 @@ begin
     ATarget.Name := AAfter.Name;
   end;
   for Index := 0 to High(ABefore.Properties) do
-    if AAfter.IndexOf(ABefore.Properties[Index].Name) < 0 then
+    if (AAfter.IndexOf(ABefore.Properties[Index].Name) < 0) and
+      not IsComputed(ABefore.Properties[Index].Name, AComputed) then
     begin
       Place := ATarget.IndexOf(ABefore.Properties[Index].Name);
       if Place >= 0 then
@@ -349,6 +364,8 @@ begin
     end;
   for Index := 0 to High(AAfter.Properties) do
   begin
+    if IsComputed(AAfter.Properties[Index].Name, AComputed) then
+      Continue;
     Known := ABefore.IndexOf(AAfter.Properties[Index].Name);
     if (Known >= 0) and
       (ABefore.Properties[Known].Raw = AAfter.Properties[Index].Raw) then
@@ -377,7 +394,7 @@ begin
       Old := ABefore.Child(Inner.Name);
       if (Inner.Name <> '') and Assigned(Kept) and Assigned(Old) then
       begin
-        PatchNode(Kept, Old, Inner);
+        PatchNode(Kept, Old, Inner, AComputed);
         Order.Add(Kept);
         Continue;
       end;
@@ -409,6 +426,12 @@ begin
 end;
 
 function PatchLfm(const AOriginal, ABefore, AAfter: string): string;
+begin
+  Result := PatchLfm(AOriginal, ABefore, AAfter, nil);
+end;
+
+function PatchLfm(const AOriginal, ABefore, AAfter: string;
+  const AComputed: TStringArray): string;
 var
   After, Before, Target: TTyLfmNode;
   LineEnd: string;
@@ -424,7 +447,7 @@ begin
     if not Assigned(Target) or not Assigned(Before) or
       not Assigned(After) then
       Exit;
-    PatchNode(Target, Before, After);
+    PatchNode(Target, Before, After, AComputed);
     Result := Target.Text;
   finally
     After.Free;

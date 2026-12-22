@@ -5,65 +5,60 @@ unit test_designerworker;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, tyfpcode.core.process,
-  tyfpcode.design.protocol, test_support;
+  Classes, SysUtils, fpcunit, testregistry, tyfpcode.design.protocol,
+  tyfpcode.design.details, tyfpcode.design.scene, test_designerharness,
+  test_support;
 
 type
-  TTyDesignerHarness = class
-  private
-    FBadLines: TStringList;
-    FBuffer: string;
-    FExited: Boolean;
-    FFactory: ITyProcessFactory;
-    FLast: TTyDesignerResponse;
-    FNextCorrelation: Int64;
-    FRunner: ITyProcessRunner;
-    procedure HandleChunk(Sender: TObject; const AText: UTF8String;
-      AIsStdErr: Boolean);
-    procedure HandleExit(Sender: TObject; AExitCode: Integer);
-    function NextResponse(out AResponse: TTyDesignerResponse): Boolean;
-  public
-    constructor Create;
-    destructor Destroy; override;
-    function Start(out AStartup: TTyDesignerResponse): Boolean;
-    function Ask(var ARequest: TTyDesignerRequest;
-      out AResponse: TTyDesignerResponse): Boolean;
-    procedure Stop;
-    function HostProcessId: DWord;
-    property BadLines: TStringList read FBadLines;
-  end;
-
   TDesignerWorkerTests = class(TTestCase)
   private
-    FHarness: TTyDesignerHarness;
+    FHost: TTyDesignerHarness;
     FRoot: string;
-    FStartupReason: string;
-    function Open(const APath: string;
-      out AResponse: TTyDesignerResponse): Boolean;
-    function Ask(AVerb: TTyDesignerVerb;
-      out AResponse: TTyDesignerResponse): Boolean;
-    function WriteForm(const AName, AText: string): string;
-    function PayloadText(const AResponse: TTyDesignerResponse): string;
-    function JsonNumber(const AText, AKey: string): Integer;
-    function JsonText(const AText, AKey: string): string;
-    function SceneEntry(const AScene, AName: string): string;
+    function LfmOf(const APath: string): string;
+    function OpenFile(const APath: string): Boolean;
+    function UnitOf(const APath: string): string;
+    procedure AssertHas(const AMessage, APart, AText: string);
+    procedure AssertLines(const AMessage, ABefore, AAfter: string;
+      const ARemoved, AAdded: array of string);
+    procedure OpenSample;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
   published
-    procedure AFormOfTyControlsLoadsInTheHost;
-    procedure ARichEditActionLoadsInTheHost;
+    procedure AFormOfTyControlsLoads;
+    procedure EveryPackageRegisters;
     procedure TheMainFormLoadsAsItsAncestor;
     procedure AFrameLoadsAsItsAncestor;
-    procedure AFormWithoutItsUnitSaysWhy;
-    procedure AnAncestorTheProfileLacksIsNamed;
-    procedure AMissingChildIsNamedNotTheRoot;
-    procedure AChangeKeepsTheDeclaredRootClass;
+    procedure ADataModuleLoads;
+    procedure AFormInheritsFromAnotherForm;
+    procedure AFrameOfTheProjectStandsInAForm;
+    procedure AnAncestorNobodyHasIsNamed;
+    procedure AMissingClassIsNamed;
+    procedure TextThatIsNoFormIsRefusedWithItsLine;
     procedure TheFrameIsRealPixels;
-    procedure TheSceneGivesEveryControlItsPlaceInTheImage;
+    procedure TheSceneGivesEveryControlItsPlace;
     procedure TheFormNeverShowsOnTheScreen;
     procedure TheInspectorReadsTheRealProperties;
+    procedure SeveralComponentsShowWhatTheyShare;
+    procedure ASetPropertyTouchesOneLine;
+    procedure AValueOutsideItsTypeIsRefused;
+    procedure ASubPropertyIsSet;
+    procedure ResettingRemovesTheLine;
+    procedure MovingTouchesTheLinesOfThePlace;
+    procedure CreatingAndDeletingLeavesTheTextAsItWas;
+    procedure AComponentIsNamedLikeInLazarus;
+    procedure RenamingTakesTheHandlersAlong;
+    procedure AnEventIsAssignedCreatedAndCleared;
+    procedure AssigningAnotherParentKeepsTheComponent;
+    procedure OrderAndTabOrderChange;
+    procedure CopyAndPasteMakesNamesOfItsOwn;
+    procedure TheHandlersOfAFormAreReported;
+    procedure VerbsAreOfferedAndRun;
+    procedure ATabOfAPageControlTakesAPress;
+    procedure AStaleRequestIsRefused;
     procedure EveryFormOfTyFPCodeOpensAndDraws;
+    procedure EveryComponentCanBePlacedShownAndDeleted;
+    procedure AChangeAndItsOppositeLeaveTheText;
   end;
 
 implementation
@@ -72,144 +67,49 @@ uses
   Windows;
 
 const
-  HostBinaryName = 'tyfpcode-designerhost.exe';
-  HostReplyTimeoutMs = QWord(30000);
-  HostPollMs = 5;
+  Sample =
+    'object Form1: TForm1'#10 +
+    '  Left = 300'#10'  Height = 300'#10'  Top = 200'#10'  Width = 400'#10 +
+    '  Caption = ''Form1'''#10 +
+    '  ClientHeight = 300'#10'  ClientWidth = 400'#10 +
+    '  LCLVersion = ''4.4.0.0'''#10 +
+    '  object Panel1: TPanel'#10 +
+    '    Left = 40'#10'    Height = 100'#10'    Top = 30'#10 +
+    '    Width = 200'#10'    Caption = ''Banner'''#10 +
+    '    ClientHeight = 100'#10'    ClientWidth = 200'#10 +
+    '    TabOrder = 0'#10 +
+    '    object Label1: TLabel'#10 +
+    '      Left = 10'#10'      Height = 15'#10'      Top = 12'#10 +
+    '      Width = 28'#10'      Caption = ''Hello'''#10'    end'#10 +
+    '  end'#10 +
+    '  object Button1: TButton'#10 +
+    '    Left = 260'#10'    Height = 25'#10'    Top = 30'#10 +
+    '    Width = 75'#10'    Caption = ''Button1'''#10 +
+    '    OnClick = Button1Click'#10'    TabOrder = 1'#10'  end'#10 +
+    '  object Edit1: TEdit'#10 +
+    '    Left = 260'#10'    Height = 23'#10'    Top = 80'#10 +
+    '    Width = 80'#10'    TabOrder = 2'#10'    Text = ''Edit1'''#10 +
+    '  end'#10'end'#10;
+  SampleUnit =
+    'unit sample;'#10'interface'#10'uses Forms;'#10'type'#10 +
+    '  TForm1 = class(TForm)'#10'  end;'#10'implementation'#10'end.'#10;
 
-constructor TTyDesignerHarness.Create;
-begin
-  inherited Create;
-  FFactory := TProcessSessionFactory.Create;
-  FBadLines := TStringList.Create;
-end;
-
-destructor TTyDesignerHarness.Destroy;
-begin
-  Stop;
-  FRunner := nil;
-  FFactory := nil;
-  FBadLines.Free;
-  inherited Destroy;
-end;
-
-procedure TTyDesignerHarness.HandleChunk(Sender: TObject;
-  const AText: UTF8String; AIsStdErr: Boolean);
-begin
-  if AIsStdErr then
-    FBadLines.Add('stderr: ' + string(AText))
-  else
-    FBuffer := FBuffer + string(AText);
-end;
-
-procedure TTyDesignerHarness.HandleExit(Sender: TObject; AExitCode: Integer);
-begin
-  FExited := True;
-end;
-
-function TTyDesignerHarness.NextResponse(
-  out AResponse: TTyDesignerResponse): Boolean;
 var
-  Cut: Integer;
-  Deadline: QWord;
-  Line, Reason: string;
-begin
-  AResponse := Default(TTyDesignerResponse);
-  Deadline := GetTickCount64 + HostReplyTimeoutMs;
-  repeat
-    Cut := Pos(#10, FBuffer);
-    while Cut > 0 do
-    begin
-      Line := StringReplace(Copy(FBuffer, 1, Cut - 1), #13, '',
-        [rfReplaceAll]);
-      Delete(FBuffer, 1, Cut);
-      if DecodeDesignerResponse(Line, AResponse, Reason) then
-      begin
-        FLast := AResponse;
-        Exit(True);
-      end;
-      FBadLines.Add(Line);
-      Cut := Pos(#10, FBuffer);
-    end;
-    if Assigned(FRunner) then
-      FRunner.Poll;
-    Sleep(HostPollMs);
-  until FExited or (GetTickCount64 >= Deadline);
-  Result := False;
-end;
-
-function TTyDesignerHarness.Start(out AStartup: TTyDesignerResponse): Boolean;
-var
-  Spec: TProcessSpec;
-begin
-  Spec := Default(TProcessSpec);
-  Spec.Executable := ExtractFilePath(ParamStr(0)) + HostBinaryName;
-  Spec.Arguments := ['--session=designer-test', '--generation=1'];
-  Spec.WorkingDirectory := ExtractFileDir(Spec.Executable);
-  Spec.KeepInputOpen := True;
-  FRunner := FFactory.CreateRunner;
-  FRunner.SetOnChunk(@HandleChunk);
-  FRunner.SetOnExit(@HandleExit);
-  FRunner.Start(Spec);
-  Result := NextResponse(AStartup);
-end;
-
-function TTyDesignerHarness.Ask(var ARequest: TTyDesignerRequest;
-  out AResponse: TTyDesignerResponse): Boolean;
-begin
-  Inc(FNextCorrelation);
-  ARequest.Correlation := FNextCorrelation;
-  ARequest.SessionId := FLast.SessionId;
-  ARequest.SessionGeneration := FLast.SessionGeneration;
-  ARequest.DesignRevision := FLast.DesignRevision;
-  ARequest.FrameGeneration := FLast.FrameGeneration;
-  if ARequest.Verb = dsvOpen then
-    ARequest.LfmDocumentVersion := FLast.LfmDocumentVersion + 1
-  else
-    ARequest.LfmDocumentVersion := FLast.LfmDocumentVersion;
-  FRunner.WriteLine(ARequest.Encode);
-  repeat
-    Result := NextResponse(AResponse);
-  until not Result or (AResponse.Correlation = ARequest.Correlation);
-end;
-
-function TTyDesignerHarness.HostProcessId: DWord;
-begin
-  Result := 0;
-  if Assigned(FRunner) then
-    Result := FRunner.OwnedProcessId;
-end;
-
-procedure TTyDesignerHarness.Stop;
-var
-  Deadline: QWord;
-begin
-  if not Assigned(FRunner) then
-    Exit;
-  if FRunner.IsRunning then
-  begin
-    FRunner.RequestStop;
-    Deadline := GetTickCount64 + 5000;
-    while FRunner.IsRunning and (GetTickCount64 < Deadline) do
-    begin
-      FRunner.Poll;
-      Sleep(HostPollMs);
-    end;
-  end;
-  FRunner := nil;
-end;
+  SharedHost: TTyDesignerHarness = nil;
 
 procedure TDesignerWorkerTests.SetUp;
-var
-  Startup: TTyDesignerResponse;
 begin
   inherited SetUp;
   FRoot := IncludeTrailingPathDelimiter(
     CreateTestDirectory('tyfpcode-designer-'));
-  FHarness := TTyDesignerHarness.Create;
-  AssertTrue('the designer host starts', FHarness.Start(Startup));
-  AssertTrue('and says it is ready: ' + Startup.Reason,
-    Startup.Outcome = dvoOk);
-  FStartupReason := Startup.Reason;
+  if Assigned(SharedHost) and SharedHost.Exited then
+    FreeAndNil(SharedHost);
+  if not Assigned(SharedHost) then
+  begin
+    SharedHost := TTyDesignerHarness.Create;
+    AssertTrue('the designer host starts', SharedHost.Start);
+  end;
+  FHost := SharedHost;
 end;
 
 procedure TDesignerWorkerTests.TearDown;
@@ -217,257 +117,287 @@ var
   FailedPath: string;
   Removed: Boolean;
 begin
-  FHarness.Free;
-  FHarness := nil;
+  FHost := nil;
   Removed := RemoveTestTree(FRoot, GetTickCount64 + 10000, FailedPath);
   inherited TearDown;
   AssertTrue('the designer test tree is removed: ' + FailedPath, Removed);
 end;
 
-function TDesignerWorkerTests.WriteForm(const AName, AText: string): string;
+procedure TDesignerWorkerTests.AssertHas(const AMessage, APart,
+  AText: string);
 begin
-  Result := FRoot + AName;
-  WriteTestFile(Result, RawByteString(AText));
+  AssertTrue(AMessage + ': "' + APart + '" in ' + AText,
+    Pos(APart, AText) > 0);
 end;
 
-function TDesignerWorkerTests.Open(const APath: string;
-  out AResponse: TTyDesignerResponse): Boolean;
+procedure TDesignerWorkerTests.AssertLines(const AMessage, ABefore,
+  AAfter: string; const ARemoved, AAdded: array of string);
 var
-  Request: TTyDesignerRequest;
+  After, Before: TStringList;
+  Added, Removed, Wanted: string;
+  Index, Place: Integer;
 begin
-  Request := Default(TTyDesignerRequest);
-  Request.Verb := dsvOpen;
-  Request.Path := APath;
-  Request.LfmDocumentVersion := 1;
-  Result := FHarness.Ask(Request, AResponse);
+  Before := TStringList.Create;
+  After := TStringList.Create;
+  try
+    Before.Text := ABefore;
+    After.Text := AAfter;
+    for Index := Before.Count - 1 downto 0 do
+    begin
+      Place := After.IndexOf(Before[Index]);
+      if Place < 0 then
+        Continue;
+      After.Delete(Place);
+      Before.Delete(Index);
+    end;
+    Removed := '';
+    for Index := 0 to Before.Count - 1 do
+      Removed := Removed + Trim(Before[Index]) + '|';
+    Added := '';
+    for Index := 0 to After.Count - 1 do
+      Added := Added + Trim(After[Index]) + '|';
+    Wanted := '';
+    for Index := 0 to High(ARemoved) do
+      Wanted := Wanted + ARemoved[Index] + '|';
+    AssertEquals(AMessage + ', lines taken out', Wanted, Removed);
+    Wanted := '';
+    for Index := 0 to High(AAdded) do
+      Wanted := Wanted + AAdded[Index] + '|';
+    AssertEquals(AMessage + ', lines put in', Wanted, Added);
+  finally
+    After.Free;
+    Before.Free;
+  end;
 end;
 
-function TDesignerWorkerTests.Ask(AVerb: TTyDesignerVerb;
-  out AResponse: TTyDesignerResponse): Boolean;
-var
-  Request: TTyDesignerRequest;
+function TDesignerWorkerTests.LfmOf(const APath: string): string;
 begin
-  Request := Default(TTyDesignerRequest);
-  Request.Verb := AVerb;
-  Result := FHarness.Ask(Request, AResponse);
+  Result := string(ReadTestFile(APath));
 end;
 
-procedure TDesignerWorkerTests.AFormOfTyControlsLoadsInTheHost;
-var
-  Path: string;
-  Response: TTyDesignerResponse;
+function TDesignerWorkerTests.UnitOf(const APath: string): string;
 begin
-  Path := WriteForm('controls.lfm', 'object Form1: TTyForm'#10 +
+  Result := '';
+  if FileExists(ChangeFileExt(APath, '.pas')) then
+    Result := string(ReadTestFile(ChangeFileExt(APath, '.pas')));
+end;
+
+function TDesignerWorkerTests.OpenFile(const APath: string): Boolean;
+begin
+  Result := FHost.Open(LfmOf(APath), APath, UnitOf(APath));
+end;
+
+procedure TDesignerWorkerTests.OpenSample;
+begin
+  AssertTrue('the sample opens: ' + FHost.Reason,
+    FHost.Open(Sample, FRoot + 'sample.lfm', SampleUnit));
+end;
+
+procedure TDesignerWorkerTests.AFormOfTyControlsLoads;
+begin
+  AssertTrue('the form loads: ' + FHost.Reason, FHost.Open(
+    'object Form1: TTyForm'#10 +
     '  Left = 0'#10'  Height = 300'#10'  Top = 0'#10'  Width = 400'#10 +
-    '  Caption = ''Form1'''#10 +
     '  object Panel1: TTyPanel'#10'    Left = 8'#10'    Height = 100'#10 +
     '    Top = 8'#10'    Width = 200'#10 +
     '    object Label1: TTyLabel'#10'      Left = 4'#10'      Height = 20'#10 +
-    '      Top = 4'#10'      Width = 80'#10'      Caption = ''Hello'''#10 +
-    '    end'#10'  end'#10 +
-    '  object Tree1: TTyTreeView'#10'    Left = 220'#10'    Height = 100'#10 +
-    '    Top = 8'#10'    Width = 150'#10'  end'#10 +
+    '      Top = 4'#10'      Width = 80'#10'    end'#10'  end'#10 +
     '  object Menu1: TTyPopupMenu'#10 +
     '    object Item1: TMenuItem'#10'      Caption = ''Item'''#10 +
-    '    end'#10'  end'#10'end'#10);
-  AssertTrue('the open is answered', Open(Path, Response));
-  AssertTrue('TyControls classes load in the host: ' + Response.Reason,
-    Response.Outcome = dvoOk);
-  AssertTrue('the scene lists the nested label: ' + Response.Payload,
-    Pos('"name":"Label1"', Response.Payload) > 0);
-  AssertTrue('and the LCL menu item: ' + Response.Payload,
-    Pos('"class":"TMenuItem"', Response.Payload) > 0);
+    '    end'#10'  end'#10'end'#10));
+  AssertTrue('the nested label is there',
+    DesignSceneIndexOf(FHost.Scene, 'Label1') >= 0);
+  AssertTrue('and the menu item',
+    DesignSceneIndexOf(FHost.Scene, 'Item1') >= 0);
 end;
 
-procedure TDesignerWorkerTests.ARichEditActionLoadsInTheHost;
+procedure TDesignerWorkerTests.EveryPackageRegisters;
+const
+  SomeOfEachPackage: array[0..23] of string = ('TButton', 'TMainMenu',
+    'TStringGrid', 'TPageControl', 'TOpenDialog', 'TTimer', 'TBufDataset',
+    'TSQLQuery', 'TDBGrid', 'TSynEdit', 'TChart', 'TDateTimePicker',
+    'TTIEdit', 'TTreeView', 'TProcess', 'TDbf', 'TIpHtmlPanel',
+    'TActionList', 'TImageList', 'TTyButton', 'TTyDrawGrid', 'TTyTreeView',
+    'TTyRibbon', 'TFrame');
 var
-  Path: string;
-  Response: TTyDesignerResponse;
+  ClassText, Missing: string;
+  Found: Boolean;
+  Index: Integer;
+  Items: TTyDesignComponents;
 begin
-  AssertEquals('the design-time registration runs to its end', '',
-    FStartupReason);
-  Path := WriteForm('actions.lfm', 'object Form1: TTyForm'#10 +
-    '  Left = 0'#10'  Height = 300'#10'  Top = 0'#10'  Width = 400'#10 +
-    '  object Actions1: TActionList'#10 +
-    '    object Bold1: TTyRichEditBold'#10'      Caption = ''Bold'''#10 +
-    '    end'#10'  end'#10'end'#10);
-  AssertTrue('the open is answered', Open(Path, Response));
-  AssertTrue('a rich edit action loads: ' + Response.Reason,
-    Response.Outcome = dvoOk);
+  AssertTrue('the catalog comes', FHost.Catalog(Items));
+  AssertEquals('no package failed to register', '',
+    string.Join('; ', Items.Problems));
+  AssertTrue('a fresh Lazarus and TyControls: ' +
+    IntToStr(Length(Items.Items)), Length(Items.Items) > 500);
+  Missing := '';
+  for ClassText in SomeOfEachPackage do
+  begin
+    Found := False;
+    for Index := 0 to High(Items.Items) do
+      if Items.Items[Index].ClassText = ClassText then
+      begin
+        Found := True;
+        AssertTrue(ClassText + ' names its unit',
+          Items.Items[Index].UnitText <> '');
+        AssertTrue(ClassText + ' has a page', Items.Items[Index].Page <> '');
+      end;
+    if not Found then
+      Missing := Missing + ' ' + ClassText;
+  end;
+  AssertEquals('components of each package are there', '', Missing);
+  for Index := 0 to High(Items.Items) do
+    AssertTrue(Items.Items[Index].ClassText + ' has an icon',
+      (Items.Items[Index].Page = '') or (Items.Items[Index].Icon >= 0));
+  AssertEquals('in one strip of pixels', Items.IconSize * Items.IconSize * 4 *
+    Items.IconCount, Length(ReadTestFile(Items.IconFile)));
 end;
 
 procedure TDesignerWorkerTests.TheMainFormLoadsAsItsAncestor;
-var
-  Response: TTyDesignerResponse;
 begin
-  AssertTrue('the open is answered', Open(RepositoryRoot +
-    'ide' + PathDelim + 'tyfpcode.mainform.lfm', Response));
-  AssertTrue('TyFPCode''s main form loads: ' + Response.Reason,
-    Response.Outcome = dvoOk);
-  AssertTrue('as MainForm: ' + Response.Payload,
-    Pos('"name":"MainForm"', Response.Payload) > 0);
-  AssertTrue('of its declared class: ' + Response.Payload,
-    Pos('"class":"TMainForm"', Response.Payload) > 0);
-  AssertTrue('with its title bar: ' + Response.Payload,
-    Pos('"name":"AppTitleBar"', Response.Payload) > 0);
+  AssertTrue('TyFPCode''s main form loads: ' + FHost.Reason,
+    OpenFile(RepositoryRoot + 'ide' + PathDelim + 'tyfpcode.mainform.lfm'));
+  AssertEquals('as MainForm', 'MainForm', FHost.Scene.RootName);
+  AssertEquals('of its declared class', 'TMainForm', FHost.Scene.RootClass);
+  AssertTrue('with its title bar',
+    DesignSceneIndexOf(FHost.Scene, 'AppTitleBar') >= 0);
 end;
 
 procedure TDesignerWorkerTests.AFrameLoadsAsItsAncestor;
-var
-  Response: TTyDesignerResponse;
 begin
-  AssertTrue('the open is answered', Open(RepositoryRoot + 'src' +
-    PathDelim + 'ui' + PathDelim + 'tyfpcode.ui.problemsframe.lfm',
-    Response));
-  AssertTrue('the Problems frame loads: ' + Response.Reason,
-    Response.Outcome = dvoOk);
-  AssertTrue('with its tree: ' + Response.Payload,
-    Pos('"name":"ProblemsTree"', Response.Payload) > 0);
+  AssertTrue('the Problems frame loads: ' + FHost.Reason,
+    OpenFile(RepositoryRoot + 'src' + PathDelim + 'ui' + PathDelim +
+    'tyfpcode.ui.problemsframe.lfm'));
+  AssertTrue('with its tree',
+    DesignSceneIndexOf(FHost.Scene, 'ProblemsTree') >= 0);
 end;
 
-procedure TDesignerWorkerTests.AFormWithoutItsUnitSaysWhy;
-var
-  Path: string;
-  Response: TTyDesignerResponse;
+procedure TDesignerWorkerTests.ADataModuleLoads;
 begin
-  Path := WriteForm('lonely.lfm', 'object Lonely: TLonelyForm'#10 +
-    '  Width = 200'#10'  Height = 100'#10'end'#10);
-  AssertTrue('the open is answered', Open(Path, Response));
-  AssertTrue('the form is refused', Response.Outcome <> dvoOk);
-  AssertTrue('naming the unit it looked for: ' + Response.Reason,
-    Pos('the unit declaring TLonelyForm was not found', Response.Reason) > 0);
+  AssertTrue('a data module loads: ' + FHost.Reason, FHost.Open(
+    'object Data1: TData1'#10'  OldCreateOrder = False'#10 +
+    '  Height = 150'#10'  HorizontalOffset = 0'#10 +
+    '  VerticalOffset = 0'#10'  Width = 150'#10 +
+    '  object Timer1: TTimer'#10'    Left = 40'#10'    Top = 24'#10 +
+    '  end'#10'end'#10, FRoot + 'data.lfm',
+    'unit data;'#10'interface'#10'uses Classes;'#10'type'#10 +
+    '  TData1 = class(TDataModule)'#10'    Timer1: TTimer;'#10'  end;'#10 +
+    'implementation'#10'end.'#10));
+  AssertTrue('its timer is an icon', FHost.Scene.Items[0].IsIcon);
+  AssertEquals('at its place', 40, FHost.Scene.Items[0].X);
+  AssertTrue('a component can be added: ' + FHost.Reason,
+    FHost.CreateOn('TOpenDialog', '', 80, 24));
+  AssertHas('and is written', '  object OpenDialog1: TOpenDialog'#10 +
+    '    Left = 80'#10'    Top = 24'#10'  end'#10, FHost.Lfm);
 end;
 
-procedure TDesignerWorkerTests.AnAncestorTheProfileLacksIsNamed;
-var
-  Path: string;
-  Response: TTyDesignerResponse;
+procedure TDesignerWorkerTests.AFormInheritsFromAnotherForm;
 begin
-  Path := WriteForm('odd.lfm', 'object Odd: TOddForm'#10 +
-    '  Width = 200'#10'  Height = 100'#10'end'#10);
-  WriteTestFile(FRoot + 'odd.pas', 'unit odd;'#10'interface'#10 +
-    'type'#10'  TOddForm = class(TNoSuchBase)'#10'  end;'#10 +
-    'implementation'#10'end.'#10);
-  AssertTrue('the open is answered', Open(Path, Response));
-  AssertTrue('the form is refused', Response.Outcome <> dvoOk);
-  AssertTrue('naming the ancestor: ' + Response.Reason,
-    Pos('the ancestor TNoSuchBase of TOddForm', Response.Reason) > 0);
+  WriteTestFile(FRoot + 'base.lfm', 'object BaseForm: TBaseForm'#10 +
+    '  Left = 0'#10'  Height = 200'#10'  Top = 0'#10'  Width = 300'#10 +
+    '  object OkButton: TButton'#10'    Left = 8'#10'    Height = 25'#10 +
+    '    Top = 8'#10'    Width = 75'#10'    Caption = ''OK'''#10 +
+    '    TabOrder = 0'#10'  end'#10'end'#10);
+  WriteTestFile(FRoot + 'base.pas', 'unit base;'#10'interface'#10 +
+    'uses Forms, StdCtrls;'#10'type'#10'  TBaseForm = class(TForm)'#10 +
+    '    OkButton: TButton;'#10'  end;'#10'implementation'#10'end.'#10);
+  AssertTrue('the descendant loads: ' + FHost.Reason, FHost.Open(
+    'inherited Child: TChild'#10'  Caption = ''Child'''#10 +
+    '  inherited OkButton: TButton'#10'    Left = 100'#10'  end'#10 +
+    'end'#10, FRoot + 'child.lfm', 'unit child;'#10'interface'#10 +
+    'uses base;'#10'type'#10'  TChild = class(TBaseForm)'#10'  end;'#10 +
+    'implementation'#10'end.'#10));
+  AssertEquals('the ancestor''s button is moved', 100,
+    FHost.Scene.Items[0].X);
+  AssertTrue('and known as inherited', FHost.Scene.Items[0].Inherited_);
+  AssertFalse('it cannot be deleted here',
+    FHost.Change('delete', 'OkButton'));
+  AssertHas('and the answer says why', 'ancestor', FHost.Reason);
+  AssertTrue('its caption changes: ' + FHost.Reason,
+    FHost.Change('set', 'OkButton', 'Caption', 'Go'));
+  AssertHas('only the difference is written',
+    '  inherited OkButton: TButton'#10'    Left = 100'#10 +
+    '    Caption = ''Go'''#10'  end'#10, FHost.Lfm);
 end;
 
-procedure TDesignerWorkerTests.AMissingChildIsNamedNotTheRoot;
-var
-  Path: string;
-  Response: TTyDesignerResponse;
+procedure TDesignerWorkerTests.AFrameOfTheProjectStandsInAForm;
 begin
-  Path := WriteForm('ghost.lfm', 'object Ghostly: TGhostForm'#10 +
-    '  Width = 200'#10'  Height = 100'#10 +
-    '  object Ghost: TNoSuchControl'#10'  end'#10'end'#10);
-  WriteTestFile(FRoot + 'ghost.pas', 'unit ghost;'#10'interface'#10 +
-    'uses tyControls.Form;'#10'type'#10 +
-    '  TGhostForm = class(TTyForm)'#10'  end;'#10 +
-    'implementation'#10'end.'#10);
-  AssertTrue('the open is answered', Open(Path, Response));
-  AssertTrue('the form is refused', Response.Outcome <> dvoOk);
-  AssertTrue('naming the missing child: ' + Response.Reason,
-    Pos('missing component class "TNoSuchControl"', Response.Reason) > 0);
+  WriteTestFile(FRoot + 'part.lfm', 'object Part: TPart'#10 +
+    '  Left = 0'#10'  Height = 60'#10'  Top = 0'#10'  Width = 120'#10 +
+    '  ClientHeight = 60'#10'  ClientWidth = 120'#10'  TabOrder = 0'#10 +
+    '  object Go: TButton'#10'    Left = 8'#10'    Height = 25'#10 +
+    '    Top = 8'#10'    Width = 75'#10'    Caption = ''Go'''#10 +
+    '    TabOrder = 0'#10'  end'#10'end'#10);
+  WriteTestFile(FRoot + 'part.pas', 'unit part;'#10'interface'#10 +
+    'uses Forms, StdCtrls;'#10'type'#10'  TPart = class(TFrame)'#10 +
+    '    Go: TButton;'#10'  end;'#10'implementation'#10'end.'#10);
+  AssertTrue('the form opens: ' + FHost.Reason, FHost.Open(Sample,
+    FRoot + 'sample.lfm', SampleUnit, FRoot));
+  AssertTrue('the frame is placed: ' + FHost.Reason,
+    FHost.CreateOn('TPart', 'Form1', 40, 160));
+  AssertHas('inline', '  inline Part1: TPart'#10'    Left = 40'#10,
+    FHost.Lfm);
+  AssertTrue('with what is in it',
+    DesignSceneIndexOf(FHost.Scene, 'Part1.Go') >= 0);
+  AssertTrue('whose properties can be changed here: ' + FHost.Reason,
+    FHost.Change('set', 'Part1.Go', 'Caption', 'Run'));
+  AssertHas('as an override', '    inherited Go: TButton'#10 +
+    '      Caption = ''Run'''#10'    end'#10, FHost.Lfm);
 end;
 
-procedure TDesignerWorkerTests.AChangeKeepsTheDeclaredRootClass;
-var
-  Path: string;
-  Request: TTyDesignerRequest;
-  Response: TTyDesignerResponse;
+procedure TDesignerWorkerTests.AnAncestorNobodyHasIsNamed;
 begin
-  Path := WriteForm('kept.lfm', 'object Kept: TKeptForm'#10 +
-    '  Width = 200'#10'  Height = 100'#10 +
-    '  object Panel1: TTyPanel'#10'    Width = 50'#10'    Height = 20'#10 +
-    '  end'#10'end'#10);
-  WriteTestFile(FRoot + 'kept.pas', 'unit kept;'#10'interface'#10 +
-    'uses tyControls.Form;'#10'type'#10 +
-    '  TKeptForm = class(TTyForm)'#10'  end;'#10 +
-    'implementation'#10'end.'#10);
-  AssertTrue('the open is answered', Open(Path, Response));
-  AssertTrue('the form loads: ' + Response.Reason, Response.Outcome = dvoOk);
-  Request := Default(TTyDesignerRequest);
-  Request.Verb := dsvRename;
-  Request.Component := 'Panel1';
-  Request.NewName := 'Banner';
-  AssertTrue('the rename is answered', FHarness.Ask(Request, Response));
-  AssertTrue('the rename succeeds: ' + Response.Reason,
-    Response.Outcome = dvoOk);
-  AssertTrue('the new text keeps the declared root class: ' +
-    Response.Payload, Pos('object Kept: TKeptForm', Response.Payload) = 1);
-  AssertTrue('and carries the new name: ' + Response.Payload,
-    Pos('object Banner: TTyPanel', Response.Payload) > 0);
+  AssertFalse('the form is refused', FHost.Open('object Odd: TOddForm'#10 +
+    '  Width = 200'#10'  Height = 100'#10'end'#10, FRoot + 'odd.lfm',
+    'unit odd;'#10'interface'#10'type'#10 +
+    '  TOddForm = class(TNoSuchBase)'#10'  end;'#10 +
+    'implementation'#10'end.'#10));
+  AssertHas('naming the ancestor', 'TNoSuchBase', FHost.Reason);
 end;
 
-function TDesignerWorkerTests.PayloadText(
-  const AResponse: TTyDesignerResponse): string;
+procedure TDesignerWorkerTests.AMissingClassIsNamed;
 begin
-  Result := AResponse.Payload;
-  if AResponse.PayloadIsFile then
-    Result := string(ReadTestFile(AResponse.Payload));
+  AssertFalse('the form is refused', FHost.Open(
+    'object Form1: TForm1'#10'  Width = 200'#10'  Height = 100'#10 +
+    '  object Ghost: TNoSuchControl'#10'  end'#10'end'#10,
+    FRoot + 'sample.lfm', SampleUnit));
+  AssertHas('naming the class', 'TNoSuchControl', FHost.Reason);
+  AssertEquals('by itself, for the window to act on', 'TNoSuchControl',
+    FHost.Response.MissingClass);
 end;
 
-function TDesignerWorkerTests.JsonNumber(const AText, AKey: string): Integer;
-var
-  Start, Finish: Integer;
+procedure TDesignerWorkerTests.TextThatIsNoFormIsRefusedWithItsLine;
 begin
-  Start := Pos('"' + AKey + '":', AText);
-  AssertTrue('the JSON names ' + AKey + ': ' + AText, Start > 0);
-  Start := Start + Length(AKey) + 3;
-  Finish := Start;
-  while (Finish <= Length(AText)) and (AText[Finish] in ['-', '0'..'9']) do
-    Inc(Finish);
-  Result := StrToInt(Copy(AText, Start, Finish - Start));
-end;
-
-function TDesignerWorkerTests.JsonText(const AText, AKey: string): string;
-var
-  Start: Integer;
-begin
-  Start := Pos('"' + AKey + '":"', AText);
-  AssertTrue('the JSON names ' + AKey + ': ' + AText, Start > 0);
-  Result := Copy(AText, Start + Length(AKey) + 4, MaxInt);
-  Result := Copy(Result, 1, Pos('"', Result) - 1);
-  Result := StringReplace(Result, '\\', '\', [rfReplaceAll]);
-end;
-
-function TDesignerWorkerTests.SceneEntry(const AScene, AName: string): string;
-var
-  Start: Integer;
-begin
-  Start := Pos('"name":"' + AName + '"', AScene);
-  AssertTrue('the scene lists ' + AName + ': ' + AScene, Start > 0);
-  while (Start > 1) and (AScene[Start] <> '{') do
-    Dec(Start);
-  Result := Copy(AScene, Start, MaxInt);
-  Result := Copy(Result, 1, Pos('}', Result));
+  AssertFalse('broken text is refused', FHost.Open(
+    'object Form1: TForm1'#10'  Width = 200'#10'  Height ='#10'end'#10,
+    FRoot + 'sample.lfm', SampleUnit));
+  AssertHas('the reason says where', 'Form1.Height', FHost.Reason);
+  AssertFalse('text without an end is refused',
+    FHost.Open('object Form1: TForm1'#10'  Width = 200'#10,
+    FRoot + 'sample.lfm', SampleUnit));
+  AssertHas('the reason names the line', '3', FHost.Reason);
+  OpenSample;
 end;
 
 procedure TDesignerWorkerTests.TheFrameIsRealPixels;
 var
+  Answer: TTyDesignerResponse;
   Bytes: RawByteString;
   Colours: TStringList;
-  FilePath, Frame: string;
-  Height, Index, Width: Integer;
-  Response: TTyDesignerResponse;
+  Frame: TTyDesignFrame;
+  Index: Integer;
+  Problem: string;
 begin
-  AssertTrue('the open is answered', Open(RepositoryRoot + 'src' +
-    PathDelim + 'ui' + PathDelim + 'tyfpcode.ui.problemsframe.lfm',
-    Response));
-  AssertTrue('the frame loads: ' + Response.Reason, Response.Outcome = dvoOk);
-  AssertTrue('the frame is answered', Ask(dsvFrame, Response));
-  AssertTrue('a frame is drawn: ' + Response.Reason, Response.Outcome = dvoOk);
-  Frame := PayloadText(Response);
-  AssertTrue('of real pixels: ' + Frame, Pos('"pixels":true', Frame) > 0);
-  Width := JsonNumber(Frame, 'width');
-  Height := JsonNumber(Frame, 'height');
-  FilePath := JsonText(Frame, 'file');
-  AssertTrue('in a file the window can read: ' + FilePath,
-    FileExists(FilePath));
-  Bytes := ReadTestFile(FilePath);
-  AssertEquals('four bytes a pixel', Width * Height * 4, Length(Bytes));
+  AssertTrue('the frame loads: ' + FHost.Reason, OpenFile(RepositoryRoot +
+    'src' + PathDelim + 'ui' + PathDelim + 'tyfpcode.ui.problemsframe.lfm'));
+  AssertTrue('a frame is drawn', FHost.AskFor(dsvFrame, Answer));
+  AssertTrue('and described', DecodeDesignFrame(Answer.Payload, Frame,
+    Problem));
+  AssertTrue('of real pixels', Frame.Pixels);
+  AssertEquals('as wide as the scene', FHost.Scene.Width, Frame.Width);
+  Bytes := ReadTestFile(Frame.FilePath);
+  AssertEquals('four bytes a pixel', Frame.Width * Frame.Height * 4,
+    Length(Bytes));
   Colours := TStringList.Create;
   try
     Colours.Sorted := True;
@@ -476,7 +406,8 @@ begin
     while Index + 3 <= Length(Bytes) do
     begin
       Colours.Add(IntToHex(Ord(Bytes[Index]), 2) +
-        IntToHex(Ord(Bytes[Index + 1]), 2) + IntToHex(Ord(Bytes[Index + 2]), 2));
+        IntToHex(Ord(Bytes[Index + 1]), 2) +
+        IntToHex(Ord(Bytes[Index + 2]), 2));
       Inc(Index, 4 * 7);
     end;
     AssertTrue('the controls are drawn, not one flat colour: ' +
@@ -486,35 +417,22 @@ begin
   end;
 end;
 
-procedure TDesignerWorkerTests.TheSceneGivesEveryControlItsPlaceInTheImage;
+procedure TDesignerWorkerTests.TheSceneGivesEveryControlItsPlace;
 var
-  LabelEntry, PanelEntry, Path, Scene: string;
-  Response: TTyDesignerResponse;
+  Bounds: TRect;
 begin
-  Path := WriteForm('placed.lfm', 'object Form1: TTyForm'#10 +
-    '  Left = 300'#10'  Height = 300'#10'  Top = 200'#10'  Width = 400'#10 +
-    '  object Panel1: TTyPanel'#10'    Left = 40'#10'    Height = 100'#10 +
-    '    Top = 30'#10'    Width = 200'#10 +
-    '    object Label1: TTyLabel'#10'      Left = 10'#10'      Height = 20'#10 +
-    '      Top = 12'#10'      Width = 80'#10'      Caption = ''Hello'''#10 +
-    '    end'#10'  end'#10'end'#10);
-  AssertTrue('the open is answered', Open(Path, Response));
-  AssertTrue('the form loads: ' + Response.Reason, Response.Outcome = dvoOk);
-  AssertTrue('the scene is answered', Ask(dsvScene, Response));
-  Scene := PayloadText(Response);
-  PanelEntry := SceneEntry(Scene, 'Panel1');
-  LabelEntry := SceneEntry(Scene, 'Label1');
-  AssertEquals('the label sits in the panel: ' + LabelEntry, 'Panel1',
-    JsonText(LabelEntry, 'parent'));
-  AssertEquals('the panel sits on the form: ' + PanelEntry, 'Form1',
-    JsonText(PanelEntry, 'parent'));
-  AssertTrue('the image places the label inside the panel: ' + Scene,
-    (JsonNumber(LabelEntry, 'x') >= JsonNumber(PanelEntry, 'x') + 10) and
-    (JsonNumber(LabelEntry, 'y') >= JsonNumber(PanelEntry, 'y') + 12));
-  AssertTrue('below the form''s caption: ' + PanelEntry,
-    JsonNumber(PanelEntry, 'y') > 30);
-  AssertTrue('the form keeps its own place: ' + Scene,
-    (Pos('"left":300', Scene) > 0) and (Pos('"top":200', Scene) > 0));
+  OpenSample;
+  AssertEquals('the form keeps its width', 400, FHost.Scene.Width);
+  AssertEquals('and its place on the screen', 300, FHost.Scene.Left);
+  AssertTrue('the panel is placed', DesignSceneBounds(FHost.Scene, 'Panel1',
+    Bounds));
+  AssertEquals('where the picture shows it', 40, Bounds.Left);
+  AssertTrue('the label is placed', DesignSceneBounds(FHost.Scene, 'Label1',
+    Bounds));
+  AssertTrue('inside the panel: ' + IntToStr(Bounds.Left) + ',' +
+    IntToStr(Bounds.Top), (Bounds.Left >= 50) and (Bounds.Top >= 42));
+  AssertEquals('a point on the label finds it', 'Label1',
+    DesignSceneHit(FHost.Scene, Bounds.Left + 2, Bounds.Top + 2));
 end;
 
 type
@@ -547,81 +465,359 @@ end;
 
 procedure TDesignerWorkerTests.TheFormNeverShowsOnTheScreen;
 var
-  Response: TTyDesignerResponse;
+  Answer: TTyDesignerResponse;
   Search: TTyHostWindowSearch;
 begin
-  AssertTrue('the open is answered', Open(RepositoryRoot +
-    'ide' + PathDelim + 'tyfpcode.mainform.lfm', Response));
-  AssertTrue('the form loads: ' + Response.Reason, Response.Outcome = dvoOk);
-  AssertTrue('a frame is drawn', Ask(dsvFrame, Response) and
-    (Response.Outcome = dvoOk));
-  Search.ProcessId := FHarness.HostProcessId;
+  AssertTrue('the form loads: ' + FHost.Reason, OpenFile(RepositoryRoot +
+    'ide' + PathDelim + 'tyfpcode.mainform.lfm'));
+  AssertTrue('a frame is drawn', FHost.AskFor(dsvFrame, Answer));
+  Search.ProcessId := FHost.HostProcessId;
   Search.OnScreen := 0;
   AssertTrue('the host runs', Search.ProcessId <> 0);
   EnumWindows(@CountHostWindowOnScreen, LPARAM(@Search));
-  AssertEquals('no host window is on the user''s screen', 0, Search.OnScreen);
+  AssertEquals('no host window is on the user''s screen', 0,
+    Search.OnScreen);
 end;
 
 procedure TDesignerWorkerTests.TheInspectorReadsTheRealProperties;
 var
-  Path: string;
-  Request: TTyDesignerRequest;
-  Response: TTyDesignerResponse;
-  Snapshot: TTyDesignerInspectorSnapshot;
-  Index: Integer;
-  Reason, Values: string;
+  Events, Index, Lists: Integer;
+  Rows: TTyDesignRows;
 begin
-  Path := WriteForm('inspected.lfm', 'object Form1: TTyForm'#10 +
-    '  Width = 400'#10'  Height = 300'#10 +
-    '  object Panel1: TTyPanel'#10'    Left = 40'#10'    Height = 100'#10 +
-    '    Top = 30'#10'    Width = 200'#10'    Caption = ''Banner'''#10 +
-    '  end'#10'end'#10);
-  AssertTrue('the open is answered', Open(Path, Response));
-  AssertTrue('the form loads: ' + Response.Reason, Response.Outcome = dvoOk);
+  OpenSample;
+  AssertTrue('the button is inspected', FHost.Rows('Button1', Rows));
+  AssertEquals('it names the class', 'TButton', Rows.ClassText);
+  Events := 0;
+  Lists := 0;
+  for Index := 0 to High(Rows.Rows) do
+  begin
+    if Rows.Rows[Index].Kind = drkEvent then
+      Inc(Events);
+    if Rows.Rows[Index].List >= 0 then
+      Inc(Lists);
+  end;
+  AssertTrue('Lazarus shows many properties: ' +
+    IntToStr(Length(Rows.Rows) - Events), Length(Rows.Rows) - Events > 30);
+  AssertTrue('and events: ' + IntToStr(Events), Events > 15);
+  AssertTrue('with their value lists: ' + IntToStr(Lists), Lists > 10);
+  AssertEquals('the real width', '75', FHost.ValueOf('Button1', 'Width'));
+  AssertEquals('the real caption', 'Button1',
+    FHost.ValueOf('Button1', 'Caption'));
+  AssertEquals('the handler', 'Button1Click',
+    FHost.ValueOf('Button1', 'OnClick'));
+end;
+
+procedure TDesignerWorkerTests.SeveralComponentsShowWhatTheyShare;
+var
+  Index: Integer;
+  Mixed: Boolean;
+  Rows: TTyDesignRows;
+begin
+  OpenSample;
+  AssertTrue('two are inspected', FHost.Rows('Button1,Edit1', Rows));
+  Mixed := False;
+  for Index := 0 to High(Rows.Rows) do
+  begin
+    AssertTrue('a name belongs to one component', Rows.Rows[Index].Name <>
+      'Text');
+    if (Rows.Rows[Index].Name = 'Width') and
+      (drfMixed in Rows.Rows[Index].Flags) then
+      Mixed := True;
+  end;
+  AssertTrue('their widths differ', Mixed);
+  AssertTrue('one value is given to both: ' + FHost.Reason,
+    FHost.Change('set', 'Button1,Edit1', 'Width', '90'));
+  AssertLines('both take it', Sample, FHost.Lfm, ['Width = 75',
+    'Width = 80'], ['Width = 90', 'Width = 90']);
+end;
+
+procedure TDesignerWorkerTests.ASetPropertyTouchesOneLine;
+begin
+  OpenSample;
+  AssertTrue('the caption is set: ' + FHost.Reason,
+    FHost.Change('set', 'Button1', 'Caption', 'Save it'));
+  AssertLines('nothing else moves', Sample, FHost.Lfm,
+    ['Caption = ''Button1'''], ['Caption = ''Save it''']);
+  AssertEquals('Undo has a name for it', 'Set Button1.Caption',
+    FHost.LastChange.LabelText);
+end;
+
+procedure TDesignerWorkerTests.AValueOutsideItsTypeIsRefused;
+begin
+  OpenSample;
+  AssertFalse('a word is no width',
+    FHost.Change('set', 'Button1', 'Width', 'wide'));
+  AssertTrue('the reason is given', FHost.Reason <> '');
+  AssertEquals('and the value stays', '75',
+    FHost.ValueOf('Button1', 'Width'));
+  AssertFalse('an unknown alignment is refused',
+    FHost.Change('set', 'Button1', 'Align', 'alSideways'));
+  AssertEquals('and stays as well', 'alNone',
+    FHost.ValueOf('Button1', 'Align'));
+end;
+
+procedure TDesignerWorkerTests.ASubPropertyIsSet;
+begin
+  OpenSample;
+  AssertTrue('a font size is set: ' + FHost.Reason,
+    FHost.Change('set', 'Button1', 'Font.Size', '14'));
+  AssertHas('with the font', 'Font.Height = ', FHost.Lfm);
+  OpenSample;
+  AssertTrue('an anchor is added: ' + FHost.Reason,
+    FHost.Change('set', 'Button1', 'Anchors.akRight', 'True'));
+  AssertLines('as one set', Sample, FHost.Lfm, [],
+    ['Anchors = [akTop, akLeft, akRight]']);
+end;
+
+procedure TDesignerWorkerTests.ResettingRemovesTheLine;
+begin
+  AssertTrue('a hidden button opens: ' + FHost.Reason, FHost.Open(
+    StringReplace(Sample, '    TabOrder = 1'#10,
+    '    TabOrder = 1'#10'    Visible = False'#10, []),
+    FRoot + 'sample.lfm', SampleUnit));
+  AssertTrue('Visible goes back to its default: ' + FHost.Reason,
+    FHost.Change('reset', 'Button1', 'Visible'));
+  AssertEquals('and leaves the text', Sample, FHost.Lfm);
+end;
+
+procedure TDesignerWorkerTests.MovingTouchesTheLinesOfThePlace;
+begin
+  OpenSample;
+  AssertTrue('the button moves: ' + FHost.Reason,
+    FHost.Place('Button1', 248, 40, 75, 25));
+  AssertLines('two lines change', Sample, FHost.Lfm,
+    ['Top = 30', 'Left = 260'], ['Left = 248', 'Top = 40']);
+end;
+
+procedure TDesignerWorkerTests.CreatingAndDeletingLeavesTheTextAsItWas;
+begin
+  OpenSample;
+  AssertTrue('a check box is placed: ' + FHost.Reason,
+    FHost.CreateOn('TCheckBox', 'Panel1', 16, 48));
+  AssertHas('in the panel', '    object CheckBox1: TCheckBox'#10 +
+    '      Left = 16'#10, FHost.Lfm);
+  AssertEquals('it is selected', 'CheckBox1',
+    FHost.LastChange.Selection[0]);
+  AssertTrue('it goes again: ' + FHost.Reason,
+    FHost.Change('delete', 'CheckBox1'));
+  AssertEquals('and leaves no trace', Sample, FHost.Lfm);
+end;
+
+procedure TDesignerWorkerTests.AComponentIsNamedLikeInLazarus;
+begin
+  OpenSample;
+  AssertTrue(FHost.CreateOn('TButton', 'Form1', 8, 200));
+  AssertHas('the next free number', 'object Button2: TButton', FHost.Lfm);
+  AssertTrue(FHost.CreateOn('TTyButton', 'Form1', 8, 240));
+  AssertHas('without the T', 'object TyButton1: TTyButton', FHost.Lfm);
+end;
+
+procedure TDesignerWorkerTests.RenamingTakesTheHandlersAlong;
+begin
+  OpenSample;
+  AssertTrue('the button is renamed: ' + FHost.Reason,
+    FHost.Change('rename', 'Button1', '', 'SaveButton'));
+  AssertHas('in the text', 'object SaveButton: TButton', FHost.Lfm);
+  AssertHas('its handler follows', 'OnClick = SaveButtonClick', FHost.Lfm);
+  AssertEquals('one method to rename', 1,
+    Length(FHost.LastChange.Renames));
+  AssertFalse('a taken name is refused',
+    FHost.Change('rename', 'SaveButton', '', 'Edit1'));
+  AssertFalse('and so is no name',
+    FHost.Change('rename', 'SaveButton', '', '1st'));
+  AssertTrue('the form is renamed: ' + FHost.Reason,
+    FHost.Change('rename', 'Form1', '', 'MainWindow'));
+  AssertHas('with its class', 'object MainWindow: TMainWindow', FHost.Lfm);
+end;
+
+procedure TDesignerWorkerTests.AnEventIsAssignedCreatedAndCleared;
+begin
+  OpenSample;
+  AssertTrue('an existing method is chosen: ' + FHost.Reason,
+    FHost.Change('event', 'Edit1', 'OnDblClick', 'Button1Click'));
+  AssertHas('and written', 'OnDblClick = Button1Click', FHost.Lfm);
+  AssertTrue('a double click makes one: ' + FHost.Reason,
+    FHost.Change('edit', 'Edit1', 'OnKeyDown'));
+  AssertHas('named like in Lazarus', 'OnKeyDown = Edit1KeyDown', FHost.Lfm);
+  AssertEquals('the window is told to show it', 'Edit1KeyDown',
+    FHost.LastChange.ShowMethod);
+  AssertEquals('and what to declare', 'procedure(Sender: TObject; ' +
+    'var Key: Word; Shift: TShiftState)',
+    FHost.LastChange.Methods[0].Signature);
+  AssertTrue('the event is cleared: ' + FHost.Reason,
+    FHost.Change('event', 'Edit1', 'OnKeyDown', ''));
+  AssertTrue('and gone', Pos('Edit1KeyDown', FHost.Lfm) = 0);
+end;
+
+procedure TDesignerWorkerTests.AssigningAnotherParentKeepsTheComponent;
+var
+  Places: TTyDesignPlaces;
+  Request: TTyDesignerRequest;
+begin
+  OpenSample;
+  SetLength(Places, 1);
+  Places[0].Name := 'Button1';
+  Places[0].Left := 8;
+  Places[0].Top := 60;
+  Places[0].Width := 75;
+  Places[0].Height := 25;
   Request := Default(TTyDesignerRequest);
-  Request.Verb := dsvInspector;
-  Request.Component := 'Panel1';
-  AssertTrue('the inspector read is answered', FHarness.Ask(Request,
-    Response));
-  AssertTrue('and succeeds: ' + Response.Reason, Response.Outcome = dvoOk);
-  AssertTrue('the snapshot decodes: ' + Reason,
-    DecodeDesignerInspectorSnapshot(PayloadText(Response), Snapshot, Reason));
-  Values := '';
-  for Index := 0 to High(Snapshot.Entries) do
-    Values := Values + Snapshot.Entries[Index].Path + '=' +
-      Snapshot.Entries[Index].CurrentValue + ';';
-  AssertTrue('the real width: ' + Values, Pos('Width=200;', Values) > 0);
-  AssertTrue('the real left: ' + Values, Pos('Left=40;', Values) > 0);
-  AssertTrue('the real caption: ' + Values, Pos('Caption=Banner;', Values) > 0);
+  Request.Operation := 'parent';
+  Request.Components := 'Button1';
+  Request.ParentName := 'Panel1';
+  Request.Payload := EncodeDesignPlaces(Places);
+  AssertTrue('the button moves into the panel: ' + FHost.Reason,
+    FHost.ChangeAs(Request));
+  AssertHas('and stands there', '    object Button1: TButton'#10 +
+    '      Left = 8'#10, FHost.Lfm);
+  AssertHas('with its handler', 'OnClick = Button1Click', FHost.Lfm);
+end;
+
+procedure TDesignerWorkerTests.OrderAndTabOrderChange;
+var
+  Edit: Integer;
+begin
+  OpenSample;
+  AssertTrue('the tab order is given: ' + FHost.Reason,
+    FHost.Change('taborder', 'Edit1,Button1,Panel1'));
+  Edit := DesignSceneIndexOf(FHost.Scene, 'Edit1');
+  AssertEquals('the edit comes first', 0, FHost.Scene.Items[Edit].TabOrder);
+  AssertTrue('the panel comes to the front: ' + FHost.Reason,
+    FHost.Change('order', 'Panel1', '', 'front'));
+  AssertTrue('and is written last', Pos('object Panel1', FHost.Lfm) >
+    Pos('object Edit1', FHost.Lfm));
+end;
+
+procedure TDesignerWorkerTests.CopyAndPasteMakesNamesOfItsOwn;
+var
+  Answer: TTyDesignerResponse;
+  Copied: string;
+  Request: TTyDesignerRequest;
+begin
+  OpenSample;
+  Request := Default(TTyDesignerRequest);
+  Request.Verb := dsvCopy;
+  Request.Components := 'Panel1';
+  AssertTrue('the panel is copied', FHost.Ask(Request, Answer) and
+    (Answer.Outcome = dvoOk));
+  Copied := Answer.Payload;
+  AssertHas('as text with its children', 'object Label1: TLabel', Copied);
+  Request := Default(TTyDesignerRequest);
+  Request.Operation := 'paste';
+  Request.ParentName := 'Form1';
+  Request.Payload := Copied;
+  AssertTrue('it is pasted: ' + FHost.Reason, FHost.ChangeAs(Request));
+  AssertHas('under a free name', 'object Panel2: TPanel', FHost.Lfm);
+  AssertHas('and so is its child', 'object Label2: TLabel', FHost.Lfm);
+  AssertEquals('the copy is selected', 'Panel2',
+    FHost.LastChange.Selection[0]);
+end;
+
+procedure TDesignerWorkerTests.TheHandlersOfAFormAreReported;
+begin
+  OpenSample;
+  AssertEquals('the form has one handler', 1, Length(FHost.Scene.Handlers));
+  AssertEquals('by name', 'Button1Click', FHost.Scene.Handlers[0].Name);
+  AssertEquals('and by what it takes', 'procedure(Sender: TObject)',
+    FHost.Scene.Handlers[0].Signature);
+end;
+
+procedure TDesignerWorkerTests.VerbsAreOfferedAndRun;
+var
+  Answer: TTyDesignerResponse;
+  Index: Integer;
+  Problem: string;
+  Request: TTyDesignerRequest;
+  Verbs: TTyDesignVerbs;
+begin
+  OpenSample;
+  AssertTrue(FHost.CreateOn('TPageControl', 'Form1', 8, 160));
+  Request := Default(TTyDesignerRequest);
+  Request.Verb := dsvVerbs;
+  Request.Components := 'PageControl1';
+  AssertTrue('the page control has verbs', FHost.Ask(Request, Answer) and
+    DecodeDesignVerbs(Answer.Payload, Verbs, Problem));
+  AssertTrue('Lazarus''s own editor offers several: ' +
+    IntToStr(Length(Verbs)), Length(Verbs) > 3);
+  for Index := 0 to High(Verbs) do
+    if Pos('Add', Verbs[Index].Caption) > 0 then
+    begin
+      AssertTrue('adding a page works: ' + FHost.Reason,
+        FHost.Change('verb', 'PageControl1', '', IntToStr(Index)));
+      Break;
+    end;
+  AssertHas('the page is written', 'object TabSheet1: TTabSheet', FHost.Lfm);
+end;
+
+procedure TDesignerWorkerTests.ATabOfAPageControlTakesAPress;
+var
+  Answer: TTyDesignerResponse;
+  Change: TTyDesignChange;
+  Problem: string;
+  Request: TTyDesignerRequest;
+begin
+  AssertTrue('two pages open: ' + FHost.Reason, FHost.Open(
+    'object Form1: TForm1'#10'  Left = 0'#10'  Height = 200'#10 +
+    '  Top = 0'#10'  Width = 300'#10 +
+    '  object Pages: TPageControl'#10'    Left = 0'#10'    Height = 150'#10 +
+    '    Top = 0'#10'    Width = 280'#10'    ActivePage = First'#10 +
+    '    TabIndex = 0'#10'    TabOrder = 0'#10 +
+    '    object First: TTabSheet'#10'      Caption = ''First'''#10 +
+    '    end'#10'    object Second: TTabSheet'#10 +
+    '      Caption = ''Second'''#10'    end'#10'  end'#10'end'#10,
+    FRoot + 'sample.lfm', SampleUnit));
+  Request := Default(TTyDesignerRequest);
+  Request.Verb := dsvPress;
+  Request.Components := 'Pages';
+  Request.Left := 60;
+  Request.Top := 8;
+  AssertTrue('the press is answered', FHost.Ask(Request, Answer) and
+    (Answer.Outcome = dvoOk));
+  AssertTrue('the tab took it: ' + Answer.Reason, Answer.Payload <> '');
+  AssertTrue('and says what changed', DecodeDesignChange(Answer.Payload,
+    Change, Problem));
+  AssertHas('the second page shows', 'ActivePage = Second', Change.Lfm);
+end;
+
+procedure TDesignerWorkerTests.AStaleRequestIsRefused;
+var
+  Answer: TTyDesignerResponse;
+  Request: TTyDesignerRequest;
+begin
+  OpenSample;
+  Request := Default(TTyDesignerRequest);
+  Request.Verb := dsvInspect;
+  Request.Components := 'NoSuchThing';
+  AssertTrue('an unknown name answers without rows', FHost.Ask(Request,
+    Answer) and (Answer.Outcome = dvoOk));
+  AssertFalse('an unknown component cannot be changed',
+    FHost.Change('set', 'NoSuchThing', 'Width', '5'));
+  AssertHas('and is named', 'NoSuchThing', FHost.Reason);
 end;
 
 procedure TDesignerWorkerTests.EveryFormOfTyFPCodeOpensAndDraws;
 var
+  Answer: TTyDesignerResponse;
   Failures: TStringList;
-  Found: TSearchRec;
-  Folders: array[0..1] of string;
   Folder: string;
+  Found: TSearchRec;
   Opened: Integer;
-  Response: TTyDesignerResponse;
 begin
-  Folders[0] := RepositoryRoot + 'ide' + PathDelim;
-  Folders[1] := RepositoryRoot + 'src' + PathDelim + 'ui' + PathDelim;
   Failures := TStringList.Create;
   try
     Opened := 0;
-    for Folder in Folders do
+    for Folder in [RepositoryRoot + 'ide' + PathDelim, RepositoryRoot +
+      'src' + PathDelim + 'ui' + PathDelim] do
       if FindFirst(Folder + '*.lfm', faAnyFile, Found) = 0 then
       try
         repeat
           Inc(Opened);
-          if not Open(Folder + Found.Name, Response) or
-            (Response.Outcome <> dvoOk) then
-            Failures.Add(Found.Name + ': ' + Response.Reason)
-          else if not Ask(dsvFrame, Response) or
-            (Response.Outcome <> dvoOk) or
-            (Pos('"pixels":true', PayloadText(Response)) = 0) then
+          if not OpenFile(Folder + Found.Name) then
+            Failures.Add(Found.Name + ': ' + FHost.Reason)
+          else if not FHost.AskFor(dsvFrame, Answer) or
+            (Pos('"pixels":true', Answer.Payload) = 0) then
             Failures.Add(Found.Name + ' draws no picture: ' +
-              Response.Reason);
+              Answer.Reason);
         until FindNext(Found) <> 0;
       finally
         SysUtils.FindClose(Found);
@@ -634,6 +830,69 @@ begin
   end;
 end;
 
+procedure TDesignerWorkerTests.EveryComponentCanBePlacedShownAndDeleted;
+const
+  NeedsWhatIsNotHere = ' TPQTEventMonitor TFBEventMonitor TFrame ';
+var
+  Before, Failures: string;
+  Index, Placed: Integer;
+  Items: TTyDesignComponents;
+  Rows: TTyDesignRows;
+begin
+  AssertTrue('the catalog comes', FHost.Catalog(Items));
+  OpenSample;
+  Before := FHost.Lfm;
+  Failures := '';
+  Placed := 0;
+  for Index := 0 to High(Items.Items) do
+  begin
+    if (Items.Items[Index].Page = '') or
+      (Pos(' ' + Items.Items[Index].ClassText + ' ',
+      NeedsWhatIsNotHere) > 0) then
+      Continue;
+    if not FHost.CreateOn(Items.Items[Index].ClassText, 'Form1', 8, 160) then
+      Failures := Failures + Items.Items[Index].ClassText +
+        ' cannot be placed: ' + FHost.Reason + LineEnding
+    else if not FHost.Rows(FHost.LastChange.Selection[0], Rows) or
+      (Length(Rows.Rows) = 0) then
+      Failures := Failures + Items.Items[Index].ClassText +
+        ' shows no properties: ' + FHost.Reason + LineEnding
+    else if not FHost.Change('delete', FHost.LastChange.Selection[0]) then
+      Failures := Failures + Items.Items[Index].ClassText +
+        ' cannot be deleted: ' + FHost.Reason + LineEnding
+    else if FHost.Lfm <> Before then
+      Failures := Failures + Items.Items[Index].ClassText +
+        ' leaves something behind' + LineEnding
+    else
+      Inc(Placed);
+    if FHost.Exited then
+      Break;
+    if FHost.Lfm <> Before then
+      AssertTrue('the form opens again', FHost.Open(Before,
+        FRoot + 'sample.lfm', SampleUnit));
+  end;
+  AssertEquals('every component of the palette works', '', Failures);
+  AssertTrue('and there are many: ' + IntToStr(Placed), Placed > 400);
+end;
+
+procedure TDesignerWorkerTests.AChangeAndItsOppositeLeaveTheText;
+var
+  Before: string;
+begin
+  AssertTrue('a frame of TyFPCode opens: ' + FHost.Reason,
+    OpenFile(RepositoryRoot + 'src' + PathDelim + 'ui' + PathDelim +
+    'tyfpcode.ui.tasksframe.lfm'));
+  Before := FHost.Lfm;
+  AssertTrue('a tag is given: ' + FHost.Reason,
+    FHost.Change('set', FHost.Scene.RootName, 'Tag', '7'));
+  AssertTrue('and written', Pos('Tag = 7', FHost.Lfm) > 0);
+  AssertTrue('and taken back: ' + FHost.Reason,
+    FHost.Change('set', FHost.Scene.RootName, 'Tag', '0'));
+  AssertEquals('the text is as it was', Before, FHost.Lfm);
+end;
+
 initialization
   RegisterTest(TDesignerWorkerTests);
+finalization
+  SharedHost.Free;
 end.

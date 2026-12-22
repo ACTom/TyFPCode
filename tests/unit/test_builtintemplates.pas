@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.create.manifest, tyfpcode.create.plan,
-  tyfpcode.create.builtin, tyfpcode.designerhost.engine, test_support;
+  tyfpcode.create.builtin, test_designerharness, test_support;
 
 type
   TRecordingOpener = class(TInterfacedObject, ITyCreatedDocumentOpener)
@@ -1149,8 +1149,10 @@ begin
           Pos('TTyForm', PasText) > 0);
         AssertTrue('the pas uses tyControls.Form',
           Pos('tyControls.Form', PasText) > 0);
-        AssertTrue('the lfm roots TTyForm',
-          Pos('TTyForm', LfmText) > 0);
+        AssertTrue('the unit gives the form a class of its own',
+          Pos('TForm1 = class(TTyForm)', PasText) > 0);
+        AssertTrue('and the lfm is of that class',
+          Pos('object Form1: TForm1', LfmText) = 1);
         for Index := 0 to Plan.FileCount - 1 do
         begin
           Rel := LowerCase(Plan.Files[Index].RelPath);
@@ -1189,7 +1191,7 @@ end;
 procedure TBuiltinTemplatesTests.GeneratedFormLfmLoadsInTask4Host;
 var
   Catalog: TTyTemplateCatalog;
-  Engine: TTyDesignerHostEngine;
+  Host: TTyDesignerHarness;
   Error: string;
   Flow: TTyCreationFlow;
   Graph: TTyMemoryGraphTarget;
@@ -1199,7 +1201,7 @@ var
   Opener: TRecordingOpener;
   OpenerIntf: ITyCreatedDocumentOpener;
   Plan: TTyGenerationPlan;
-  Reason: string = '';
+  UnitText: string = '';
 begin
   Catalog := NewCatalog;
   try
@@ -1220,21 +1222,21 @@ begin
         LfmText := '';
         for Index := 0 to Plan.FileCount - 1 do
           if LowerCase(Plan.Files[Index].RelPath) = 'unit1.lfm' then
-            LfmText := string(Plan.Files[Index].Content);
+            LfmText := string(Plan.Files[Index].Content)
+          else if LowerCase(Plan.Files[Index].RelPath) = 'unit1.pas' then
+            UnitText := string(Plan.Files[Index].Content);
         AssertTrue('the plan carries unit1.lfm', LfmText <> '');
-        Engine := TTyDesignerHostEngine.Create('task6-template', 1,
-          '');
+        Host := TTyDesignerHarness.Create;
         try
+          AssertTrue('the designer host starts', Host.Start);
           AssertTrue('the generated lfm loads in the Host: ' +
-            Reason, Engine.LoadLfm(LfmText, 1, Reason));
-          AssertTrue('the Host constructs a real root',
-            Engine.HasRoot);
-          AssertEquals('the generated root is a TTyForm', 'TTyForm',
-            Engine.RootClassName);
+            Host.Reason, Host.Open(LfmText, 'unit1.lfm', UnitText));
+          AssertEquals('the generated root has its own class', 'TForm1',
+            Host.Scene.RootClass);
           AssertEquals('the generated root keeps its name', 'Form1',
-            Engine.RootName);
+            Host.Scene.RootName);
         finally
-          Engine.Free;
+          Host.Free;
         end;
       finally
         Plan.Free;

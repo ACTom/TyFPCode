@@ -10,12 +10,16 @@ uses
   tyfpcode.core.settings, tyfpcode.doc.help, tyfpcode.doc.sources,
   tyfpcode.doc.symbolid, tyfpcode.lang.protocol, tyfpcode.mainform,
   tyfpcode.create.plan, tyfpcode.create.manifest, tyfpcode.doc.explorer,
-  test_support;
+  tyfpcode.core.process, tyControls.Segmented, test_controller,
+  test_fakedesigner_support, test_support;
 
 type
   TMainFormCommandCenterTests = class(TTestCase)
   private
+    FDesignFactory: TFakeProcessFactory;
+    FDesignFactoryRef: ITyProcessFactory;
     FForm: TMainForm;
+    FHost: TTyFakeDesignerHost;
     FRoot: string;
     FSettingsExisted: Boolean;
     FSettingsPath: string;
@@ -27,6 +31,7 @@ type
     function TemplateIdNamed(const ADisplayName: string): string;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
+    procedure StageDesign;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -135,6 +140,9 @@ begin
     StateDirectory := FForm.Workspace.StateDirectory;
   FForm.Free;
   FForm := nil;
+  FreeAndNil(FHost);
+  FDesignFactoryRef := nil;
+  FDesignFactory := nil;
   if StateDirectory <> '' then
     RemoveTestTree(StateDirectory,
       GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
@@ -698,14 +706,32 @@ begin
 end;
 
 const
-  CenterDesignerScenePayload =
-    '{"children":[{"class":"TATButton","name":"SaveButton",' +
-    '"caption":"Save"}]}';
+  CenterDesignerScene =
+    '{"root":{"name":"MainForm","class":"TTyForm","width":200,' +
+    '"height":100},"children":[{"class":"TATButton","name":"SaveButton",' +
+    '"parent":"MainForm","x":8,"y":8,"width":75,"height":25}]}';
+
+procedure TMainFormCommandCenterTests.StageDesign;
+begin
+  FDesignFactory := TFakeProcessFactory.Create;
+  FDesignFactoryRef := FDesignFactory;
+  FForm.InstallDesignerHost(FDesignFactoryRef, 'C:\fake\designerhost.exe');
+  FHost := TTyFakeDesignerHost.Create(FDesignFactory, CenterDesignerScene);
+  WriteTestFile(FRoot + PathDelim + 'designed.lfm', 'object MainForm: TTyForm'#10 +
+    'end'#10);
+  WriteTestFile(FRoot + PathDelim + 'designed.pas', 'unit designed;'#10'interface'#10 +
+    'implementation'#10'end.'#10);
+  AssertTrue('the form unit opens', FForm.OpenDocument(FRoot +
+    PathDelim + 'designed.pas'));
+  (FForm.FindComponent('ModuleSwitch') as TTySegmented).ItemIndex := 1;
+  FForm.Poll;
+  FHost.AnswerAll;
+  FForm.Poll;
+end;
 
 procedure TMainFormCommandCenterTests.StagedFormFiltersToOneRow;
 begin
-  FForm.StageDesignerSceneForTest('MainForm', 'TTyForm',
-    CenterDesignerScenePayload);
+  StageDesign;
   FForm.FilterCommandCenter('mainform');
   AssertEquals('only the staged form matches', 1, RowCount);
   AssertTrue('the form row survives', HasTitle('MainForm'));
@@ -714,20 +740,18 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingFormSelectsThroughTheSelectionPathAndDismisses;
 begin
-  FForm.StageDesignerSceneForTest('MainForm', 'TTyForm',
-    CenterDesignerScenePayload);
+  StageDesign;
   FForm.FilterCommandCenter('mainform');
   AssertEquals('only the staged form matches', 1, RowCount);
   FForm.InvokeQuickPickItemForTest('MainForm');
   AssertEquals('invoking selects through the selection path', 'MainForm',
-    FForm.DesignerSelectedPrimary);
+    FForm.DesignDesk.Designer.Primary);
   AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.StagedComponentFiltersToOneRowByClassName;
 begin
-  FForm.StageDesignerSceneForTest('MainForm', 'TTyForm',
-    CenterDesignerScenePayload);
+  StageDesign;
   FForm.FilterCommandCenter('tatbutton');
   AssertEquals('only the staged component matches', 1, RowCount);
   AssertTrue('the component row survives', HasTitle('SaveButton'));
@@ -737,13 +761,12 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingComponentSelectsAndDismisses;
 begin
-  FForm.StageDesignerSceneForTest('MainForm', 'TTyForm',
-    CenterDesignerScenePayload);
+  StageDesign;
   FForm.FilterCommandCenter('savebutton');
   AssertEquals('only the staged component matches', 1, RowCount);
   FForm.InvokeQuickPickItemForTest('SaveButton');
   AssertEquals('invoking selects through the selection path', 'SaveButton',
-    FForm.DesignerSelectedPrimary);
+    FForm.DesignDesk.Designer.Primary);
   AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 

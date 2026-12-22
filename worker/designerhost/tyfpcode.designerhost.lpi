@@ -27,7 +27,7 @@
             <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-designerhost"/>
           </Target>
           <SearchPaths>
-            <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime"/>
+            <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime;$(LazarusDir)/components/lazcontrols/design;$(LazarusDir)/components/synedit/design;$(LazarusDir)/components/datetimectrls/design;$(LazarusDir)/components/turbopower_ipro/design"/>
             <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-designerhost"/>
           </SearchPaths>
           <CodeGeneration>
@@ -63,6 +63,36 @@
     </RunParams>
     <RequiredPackages>
       <Item>
+        <PackageName Value="Printer4Lazarus"/>
+      </Item>
+      <Item>
+        <PackageName Value="TurboPowerIPro"/>
+      </Item>
+      <Item>
+        <PackageName Value="SDFLaz"/>
+      </Item>
+      <Item>
+        <PackageName Value="MemDSLaz"/>
+      </Item>
+      <Item>
+        <PackageName Value="DBFLaz"/>
+      </Item>
+      <Item>
+        <PackageName Value="SQLDBLaz"/>
+      </Item>
+      <Item>
+        <PackageName Value="TAChartLazarusPkg"/>
+      </Item>
+      <Item>
+        <PackageName Value="RunTimeTypeInfoControls"/>
+      </Item>
+      <Item>
+        <PackageName Value="DateTimeCtrls"/>
+      </Item>
+      <Item>
+        <PackageName Value="LazControls"/>
+      </Item>
+      <Item>
         <PackageName Value="IDEIntf"/>
       </Item>
       <Item>
@@ -70,9 +100,6 @@
       </Item>
       <Item>
         <PackageName Value="tycontrols_db"/>
-      </Item>
-      <Item>
-        <PackageName Value="atflatcontrols_package"/>
       </Item>
       <Item>
         <PackageName Value="tycontrols"/>
@@ -97,6 +124,38 @@
         <Filename Value="tyfpcode.designerhost.profile.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.classes.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.forms.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.images.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.inspector.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.changes.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.loop.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.selftest.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.bridge.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -105,7 +164,7 @@
       <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-designerhost"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime"/>
+      <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime;$(LazarusDir)/components/lazcontrols/design;$(LazarusDir)/components/synedit/design;$(LazarusDir)/components/datetimectrls/design;$(LazarusDir)/components/turbopower_ipro/design"/>
       <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-designerhost"/>
     </SearchPaths>
     <CodeGeneration>

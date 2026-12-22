@@ -28,6 +28,7 @@ type
     procedure FieldsLeaveOutWhatIsInsideAFrame;
     procedure TheRootIsNamed;
     procedure AComponentIsFoundAtItsLine;
+    procedure WhatAControlComputesStaysOut;
   end;
 
 implementation
@@ -232,6 +233,19 @@ begin
     'end']);
   AssertEquals(3, LfmLineOf(Text, 'button1'));
   AssertEquals(0, LfmLineOf(Text, 'B'));
+end;
+
+procedure TLfmTextTests.WhatAControlComputesStaysOut;
+var
+  Before: string;
+begin
+  Before := Lines(['object B: TTyButton', '  Caption = ''a''',
+    '  Constraints.MinWidth = 9', 'end']);
+  AssertEquals(Lines(['object B: TTyButton', '  Caption = ''ab''',
+    '  Constraints.MinWidth = 9', 'end']), PatchLfm(Before, Before,
+    Lines(['object B: TTyButton', '  Caption = ''ab''',
+    '  Constraints.MinHeight = 4', '  Constraints.MinWidth = 12', 'end']),
+    ['Constraints.MinWidth', 'Constraints.MinHeight']));
 end;
 
 initialization

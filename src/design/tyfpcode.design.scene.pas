@@ -19,6 +19,22 @@ type
     Visible: Boolean;
     Z: Integer;
     IsControl: Boolean;
+    Left: Integer;
+    Top: Integer;
+    Align: Integer;
+    AutoSize: Boolean;
+    Container: Boolean;
+    Inherited_: Boolean;
+    Inline_: Boolean;
+    TabOrder: Integer;
+    Text: string;
+    IsIcon: Boolean;
+  end;
+
+  TTyDesignHandler = record
+    Name: string;
+    Signature: string;
+    Units: string;
   end;
 
   TTyDesignScene = record
@@ -26,9 +42,10 @@ type
     RootClass: string;
     Width: Integer;
     Height: Integer;
-    ClientX: Integer;
-    ClientY: Integer;
+    Left: Integer;
+    Top: Integer;
     Items: array of TTyDesignSceneItem;
+    Handlers: array of TTyDesignHandler;
   end;
 
   TTyDesignFrame = record
@@ -38,13 +55,26 @@ type
     Pixels: Boolean;
   end;
 
+const
+  DesignSceneIconSize = 28;
+
 function DecodeDesignScene(const APayload: string; out AScene: TTyDesignScene;
   out AReason: string): Boolean;
 function DecodeDesignFrame(const APayload: string; out AFrame: TTyDesignFrame;
   out AReason: string): Boolean;
 function DesignSceneHit(const AScene: TTyDesignScene; AX, AY: Integer): string;
+function DesignSceneIndexOf(const AScene: TTyDesignScene;
+  const AName: string): Integer;
+function DesignSceneContainer(const AScene: TTyDesignScene; AX, AY: Integer;
+  const AWithout: array of string): string;
+function DesignSceneInside(const AScene: TTyDesignScene; const AName,
+  AOuter: string): Boolean;
+procedure DesignSceneMove(var AScene: TTyDesignScene; const AName: string;
+  ALeft, ATop, AWidth, AHeight: Integer);
 function DesignSceneBounds(const AScene: TTyDesignScene; const AName: string;
   out ABounds: TRect): Boolean;
+function DesignSceneNextTab(const AScene: TTyDesignScene;
+  const AParent: string; const AWithout: array of string): Integer;
 
 implementation
 
@@ -102,8 +132,8 @@ begin
     AScene.RootClass := Root.Get('class', '');
     AScene.Width := Root.Get('width', 0);
     AScene.Height := Root.Get('height', 0);
-    AScene.ClientX := Root.Get('clientX', 0);
-    AScene.ClientY := Root.Get('clientY', 0);
+    AScene.Left := Root.Get('left', 0);
+    AScene.Top := Root.Get('top', 0);
     Data := Scene.Find('children');
     if Data is TJSONArray then
     begin
@@ -125,9 +155,41 @@ begin
         AScene.Items[Count].Height := Child.Get('height', 0);
         AScene.Items[Count].Visible := Child.Get('visible', True);
         AScene.Items[Count].Z := Child.Get('z', 0);
+        AScene.Items[Count].Left := Child.Get('left', 0);
+        AScene.Items[Count].Top := Child.Get('top', 0);
+        AScene.Items[Count].Align := Child.Get('align', 0);
+        AScene.Items[Count].AutoSize := Child.Get('autosize', False);
+        AScene.Items[Count].Container := Child.Get('container', False);
+        AScene.Items[Count].Inherited_ := Child.Get('inherited', False);
+        AScene.Items[Count].Inline_ := Child.Get('inline', False);
+        AScene.Items[Count].TabOrder := Child.Get('tab', -1);
+        AScene.Items[Count].Text := Child.Get('text', '');
+        if not AScene.Items[Count].IsControl and
+          (AScene.Items[Count].ParentName = '') then
+        begin
+          AScene.Items[Count].IsIcon := True;
+          AScene.Items[Count].X := AScene.Items[Count].Left;
+          AScene.Items[Count].Y := AScene.Items[Count].Top;
+          AScene.Items[Count].Width := DesignSceneIconSize;
+          AScene.Items[Count].Height := DesignSceneIconSize;
+        end;
         Inc(Count);
       end;
       SetLength(AScene.Items, Count);
+    end;
+    Data := Scene.Find('handlers');
+    if Data is TJSONArray then
+    begin
+      SetLength(AScene.Handlers, Data.Count);
+      for Index := 0 to Data.Count - 1 do
+      begin
+        AScene.Handlers[Index].Name :=
+          TJSONArray(Data).Arrays[Index].Strings[0];
+        AScene.Handlers[Index].Signature :=
+          TJSONArray(Data).Arrays[Index].Strings[1];
+        AScene.Handlers[Index].Units :=
+          TJSONArray(Data).Arrays[Index].Strings[2];
+      end;
     end;
     Result := True;
   finally
@@ -155,60 +217,164 @@ begin
   end;
 end;
 
-function IndexOfItem(const AScene: TTyDesignScene; const AName: string): Integer;
+function DesignSceneIndexOf(const AScene: TTyDesignScene;
+  const AName: string): Integer;
 begin
   for Result := 0 to High(AScene.Items) do
-    if AScene.Items[Result].Name = AName then
+    if SameText(AScene.Items[Result].Name, AName) then
       Exit;
   Result := -1;
 end;
 
-function DepthIfShown(const AScene: TTyDesignScene; AIndex: Integer): Integer;
+function Holds(const AItem: TTyDesignSceneItem; AX, AY: Integer): Boolean;
+begin
+  Result := (AX >= AItem.X) and (AY >= AItem.Y) and
+    (AX < AItem.X + AItem.Width) and (AY < AItem.Y + AItem.Height);
+end;
+
+function DepthAt(const AScene: TTyDesignScene; AIndex, AX,
+  AY: Integer): Integer;
 var
-  Guard, Parent: Integer;
+  Guard: Integer;
 begin
   Result := 0;
   Guard := 0;
   while (AIndex >= 0) and (Guard <= Length(AScene.Items)) do
   begin
-    if not AScene.Items[AIndex].Visible then
+    if not AScene.Items[AIndex].Visible or
+      not Holds(AScene.Items[AIndex], AX, AY) then
       Exit(-1);
     Inc(Result);
-    Parent := IndexOfItem(AScene, AScene.Items[AIndex].ParentName);
-    AIndex := Parent;
+    AIndex := DesignSceneIndexOf(AScene, AScene.Items[AIndex].ParentName);
     Inc(Guard);
   end;
 end;
 
-function DesignSceneHit(const AScene: TTyDesignScene; AX, AY: Integer): string;
+function TopmostAt(const AScene: TTyDesignScene; AX, AY: Integer;
+  AContainersOnly: Boolean; const AWithout: array of string): string;
 var
-  BestDepth, BestZ, Depth, Index: Integer;
+  BestDepth, BestZ, Depth, Index, Skip: Integer;
   Item: TTyDesignSceneItem;
+  Left_: Boolean;
 begin
-  Result := '';
-  if (AX < 0) or (AY < 0) or (AX >= AScene.Width) or (AY >= AScene.Height) then
-    Exit;
   Result := AScene.RootName;
+  if not AContainersOnly then
+    for Index := High(AScene.Items) downto 0 do
+      if AScene.Items[Index].IsIcon and Holds(AScene.Items[Index], AX, AY) then
+        Exit(AScene.Items[Index].Name);
   BestDepth := 0;
   BestZ := -1;
   for Index := 0 to High(AScene.Items) do
   begin
     Item := AScene.Items[Index];
-    if not Item.IsControl then
+    if not Item.IsControl or not Holds(Item, AX, AY) then
       Continue;
-    if (AX < Item.X) or (AY < Item.Y) or (AX >= Item.X + Item.Width) or
-      (AY >= Item.Y + Item.Height) then
-      Continue;
-    Depth := DepthIfShown(AScene, Index);
-    if Depth < 0 then
-      Continue;
-    if (Depth > BestDepth) or ((Depth = BestDepth) and (Item.Z > BestZ)) then
+    if AContainersOnly then
+    begin
+      Left_ := not Item.Container or Item.Inline_ or
+        (Pos('.', Item.Name) > 0);
+      for Skip := 0 to High(AWithout) do
+        Left_ := Left_ or DesignSceneInside(AScene, Item.Name,
+          AWithout[Skip]);
+      if Left_ then
+        Continue;
+    end;
+    Depth := DepthAt(AScene, Index, AX, AY);
+    if (Depth > BestDepth) or ((Depth = BestDepth) and (Depth > 0) and
+      (Item.Z > BestZ)) then
     begin
       BestDepth := Depth;
       BestZ := Item.Z;
       Result := Item.Name;
     end;
   end;
+end;
+
+function DesignSceneHit(const AScene: TTyDesignScene; AX, AY: Integer): string;
+begin
+  Result := '';
+  if (AX < 0) or (AY < 0) or (AX >= AScene.Width) or (AY >= AScene.Height) then
+    Exit;
+  Result := TopmostAt(AScene, AX, AY, False, []);
+end;
+
+function DesignSceneContainer(const AScene: TTyDesignScene; AX, AY: Integer;
+  const AWithout: array of string): string;
+begin
+  Result := TopmostAt(AScene, AX, AY, True, AWithout);
+end;
+
+function DesignSceneNextTab(const AScene: TTyDesignScene;
+  const AParent: string; const AWithout: array of string): Integer;
+var
+  Index: Integer;
+  Name: string;
+  Taken: Boolean;
+begin
+  Result := -1;
+  for Index := 0 to High(AScene.Items) do
+  begin
+    if (AScene.Items[Index].TabOrder < 0) or
+      not SameText(AScene.Items[Index].ParentName, AParent) then
+      Continue;
+    Taken := False;
+    for Name in AWithout do
+      Taken := Taken or SameText(Name, AScene.Items[Index].Name);
+    if not Taken and ((Result < 0) or
+      (AScene.Items[Index].TabOrder < AScene.Items[Result].TabOrder)) then
+      Result := Index;
+  end;
+end;
+
+function DesignSceneInside(const AScene: TTyDesignScene; const AName,
+  AOuter: string): Boolean;
+var
+  Guard: Integer;
+  Name: string;
+begin
+  Name := AName;
+  Guard := 0;
+  while (Name <> '') and (Guard <= Length(AScene.Items)) do
+  begin
+    if SameText(Name, AOuter) then
+      Exit(True);
+    if DesignSceneIndexOf(AScene, Name) < 0 then
+      Exit(False);
+    Name := AScene.Items[DesignSceneIndexOf(AScene, Name)].ParentName;
+    Inc(Guard);
+  end;
+  Result := False;
+end;
+
+procedure DesignSceneMove(var AScene: TTyDesignScene; const AName: string;
+  ALeft, ATop, AWidth, AHeight: Integer);
+var
+  AcrossBy, DownBy, Index, Moved: Integer;
+begin
+  if SameText(AName, AScene.RootName) then
+  begin
+    AScene.Width := AWidth;
+    AScene.Height := AHeight;
+    Exit;
+  end;
+  Moved := DesignSceneIndexOf(AScene, AName);
+  if Moved < 0 then
+    Exit;
+  AcrossBy := ALeft - AScene.Items[Moved].Left;
+  DownBy := ATop - AScene.Items[Moved].Top;
+  for Index := 0 to High(AScene.Items) do
+    if (AScene.Items[Index].IsControl or (Index = Moved)) and
+      DesignSceneInside(AScene, AScene.Items[Index].Name, AName) then
+    begin
+      Inc(AScene.Items[Index].X, AcrossBy);
+      Inc(AScene.Items[Index].Y, DownBy);
+    end;
+  AScene.Items[Moved].Left := ALeft;
+  AScene.Items[Moved].Top := ATop;
+  if not AScene.Items[Moved].IsControl then
+    Exit;
+  AScene.Items[Moved].Width := AWidth;
+  AScene.Items[Moved].Height := AHeight;
 end;
 
 function DesignSceneBounds(const AScene: TTyDesignScene; const AName: string;
@@ -222,8 +388,9 @@ begin
     ABounds := Rect(0, 0, AScene.Width, AScene.Height);
     Exit(True);
   end;
-  Index := IndexOfItem(AScene, AName);
-  Result := (Index >= 0) and AScene.Items[Index].IsControl;
+  Index := DesignSceneIndexOf(AScene, AName);
+  Result := (Index >= 0) and (AScene.Items[Index].IsControl or
+    AScene.Items[Index].IsIcon);
   if Result then
     ABounds := Rect(AScene.Items[Index].X, AScene.Items[Index].Y,
       AScene.Items[Index].X + AScene.Items[Index].Width,

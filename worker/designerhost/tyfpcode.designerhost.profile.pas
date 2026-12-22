@@ -5,17 +5,57 @@ unit tyfpcode.designerhost.profile;
 interface
 
 uses
-  Classes, SysUtils;
+  Classes, SysUtils, Contnrs, LazarusPackageIntf;
 
-function LoadDefaultDesignerProfile(out AReason: string): Boolean;
-function DesignerProfileCatalog: TStrings;
+type
+  TTyRegisteredComponent = class
+  public
+    ClassRef: TComponentClass;
+    PackageName: string;
+    Page: string;
+    UnitText: string;
+  end;
+
+  TTyDesignRegistry = class
+  private
+    FItems: TFPObjectList;
+    FPackage: string;
+    FProblems: TStringList;
+    function GetCount: Integer;
+    function GetItem(AIndex: Integer): TTyRegisteredComponent;
+    procedure HandleUnit(const TheUnitName: string;
+      RegisterProc: TRegisterProc);
+    procedure RunPackages;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure Load;
+    procedure Add(const APage: string; AClass: TComponentClass);
+    function Find(const AClassName: string): TTyRegisteredComponent;
+    property Count: Integer read GetCount;
+    property Items[AIndex: Integer]: TTyRegisteredComponent read GetItem;
+      default;
+    property Problems: TStringList read FProblems;
+  end;
+
+function DesignRegistry: TTyDesignRegistry;
+function ComponentUnit(AClass: TClass): string;
+
+var
+  DesignFolder: string;
 
 implementation
 
 uses
-  Contnrs, Controls, Forms, StdCtrls, ExtCtrls, Buttons, ComCtrls, Menus,
-  Grids, ActnList, Dialogs, Spin, CheckLst, ProjectIntf, NewItemIntf,
-  tyControls.Design;
+  TypInfo, Forms, ActnList, ProjectIntf, NewItemIntf, IDEWindowIntf,
+  Process, DB, BufDataset, CSVDataset, FPJSONDataset, SimpleIPC, XMLConf,
+  EventLog, ServiceManager, ComponentEditors,
+  FormEditingIntf, LazIDEIntf, MacroIntf, RegisterLCL, FCLLaz, IDEIntf, LazControls,
+  LazControlDsgn, AllSynEdit, AllSynEditDsgn, DateTimeCtrls,
+  DateTimeCtrlsDsgn, RunTimeTypeInfoControls, TAChartLazarusPkg, SQLDBLaz,
+  DBFLaz, MemDSLaz, SDFLaz, TurboPowerIPro, TurboPowerIProDsgn,
+  Printer4Lazarus, tyControls.Design;
+
 
 type
   TTyBridgeFileDescriptors = class(TProjectFileDescriptors)
@@ -80,8 +120,23 @@ type
       AErrorOnNotFound: Boolean): TNewIDEItemCategory; override;
   end;
 
+type
+  TTyBridgeIde = class(TLazIDEInterface)
+  protected
+    function GetActiveProject: TLazProject; override;
+  end;
+
+  TTyBridgeMacros = class(TIDEMacros)
+  public
+    function StrHasMacros(const s: string): Boolean; override;
+    function SubstituteMacros(var s: string): Boolean; override;
+    function IsMacro(const Name: string): Boolean; override;
+  end;
+
 var
-  Catalog: TStringList;
+  BridgeIde: TLazIDEInterface;
+  BridgeMacros: TIDEMacros;
+  Registry: TTyDesignRegistry;
   BridgeFiles: TTyBridgeFileDescriptors;
   BridgeProjects: TTyBridgeProjectDescriptors;
   BridgeItems: TTyBridgeNewItems;
@@ -289,16 +344,66 @@ begin
   Result := FindByName(APath);
 end;
 
+function TTyBridgeIde.GetActiveProject: TLazProject;
+begin
+  Result := nil;
+end;
+
+function TTyBridgeMacros.StrHasMacros(const s: string): Boolean;
+begin
+  Result := Pos('$', s) > 0;
+end;
+
+function TTyBridgeMacros.SubstituteMacros(var s: string): Boolean;
+var
+  Cut, Stop: Integer;
+begin
+  Cut := Pos('$', s);
+  while Cut > 0 do
+  begin
+    Stop := Cut + 1;
+    while (Stop <= Length(s)) and (s[Stop] in ['A'..'Z', 'a'..'z', '0'..'9',
+      '_', '(', ')']) do
+      Inc(Stop);
+    Delete(s, Cut, Stop - Cut);
+    Insert(DesignFolder, s, Cut);
+    Cut := Pos('$', s);
+  end;
+  Result := True;
+end;
+
+function TTyBridgeMacros.IsMacro(const Name: string): Boolean;
+begin
+  Result := False;
+end;
+
 procedure CollectComponents(const APage: string;
   AComponentClasses: array of TComponentClass);
 var
   Index: Integer;
 begin
   for Index := 0 to High(AComponentClasses) do
-  begin
-    RegisterClass(AComponentClasses[Index]);
-    Catalog.Add(APage + '=' + AComponentClasses[Index].ClassName);
+    Registry.Add(APage, AComponentClasses[Index]);
+end;
+
+type
+  TTyDatasetNeeds = class(TComponentRequirements)
+    procedure RequiredUnits(AUnits: TStrings); override;
   end;
+
+procedure TTyDatasetNeeds.RequiredUnits(AUnits: TStrings);
+begin
+  AUnits.Add('DB');
+end;
+
+procedure CollectFreePascalComponents;
+begin
+  CollectComponents('Data Access', [TDataSource, TBufDataset, TCSVDataset,
+    TJSONDataset]);
+  RegisterComponentRequirements([TBufDataset, TCSVDataset, TJSONDataset],
+    TTyDatasetNeeds);
+  CollectComponents('System', [TSimpleIPCClient, TSimpleIPCServer,
+    TXMLConfig, TEventLog, TServiceManager, TProcess]);
 end;
 
 procedure CollectNoIcon(AComponentClasses: array of TComponentClass);
@@ -306,7 +411,7 @@ var
   Index: Integer;
 begin
   for Index := 0 to High(AComponentClasses) do
-    RegisterClass(AComponentClasses[Index]);
+    Registry.Add('', AComponentClasses[Index]);
 end;
 
 procedure CollectActions(const ACategory: string;
@@ -316,23 +421,7 @@ var
   Index: Integer;
 begin
   for Index := 0 to High(AActionClasses) do
-    RegisterClass(AActionClasses[Index]);
-end;
-
-procedure RegisterLclClasses;
-begin
-  CollectComponents('Standard', [TMainMenu, TPopupMenu, TButton, TLabel,
-    TEdit, TMemo, TToggleBox, TCheckBox, TRadioButton, TListBox, TComboBox,
-    TScrollBar, TGroupBox, TRadioGroup, TCheckGroup, TPanel, TFrame,
-    TActionList]);
-  CollectComponents('Additional', [TBitBtn, TSpeedButton, TStaticText,
-    TImage, TShape, TBevel, TPaintBox, TSplitter, TScrollBox,
-    TCheckListBox, TStringGrid, TDrawGrid]);
-  CollectComponents('Common Controls', [TTrackBar, TProgressBar,
-    TTreeView, TListView, TStatusBar, TToolBar, TUpDown, TPageControl,
-    TImageList, TSpinEdit, TFloatSpinEdit]);
-  CollectComponents('System', [TTimer, TIdleTimer]);
-  CollectNoIcon([TMenuItem, TAction, TTabSheet, TToolButton]);
+    Registry.Add('', AActionClasses[Index]);
 end;
 
 procedure InstallBridge;
@@ -352,37 +441,150 @@ begin
     BridgeItems := TTyBridgeNewItems.Create;
     NewIDEItems := BridgeItems;
   end;
+  if LazarusIDE = nil then
+  begin
+    {$PUSH}{$WARN 4046 OFF}
+    BridgeIde := TTyBridgeIde.Create(nil);
+    {$POP}
+    LazarusIDE := BridgeIde;
+  end;
+  if IDEMacros = nil then
+  begin
+    BridgeMacros := TTyBridgeMacros.Create;
+    IDEMacros := BridgeMacros;
+  end;
+  if IDEDialogLayoutList = nil then
+    IDEDialogLayoutList := TIDEDialogLayoutList.Create;
 end;
 
-function LoadDefaultDesignerProfile(out AReason: string): Boolean;
+function ComponentUnit(AClass: TClass): string;
+var
+  Info: PTypeInfo;
 begin
-  AReason := '';
-  Catalog.Clear;
-  RegisterLclClasses;
-  InstallBridge;
-  RegisterComponentsProc := @CollectComponents;
-  RegisterNoIconProc := @CollectNoIcon;
-  RegisterActionsProc := @CollectActions;
+  Result := '';
+  Info := AClass.ClassInfo;
+  if Assigned(Info) then
+    Result := GetTypeData(Info)^.UnitName;
+end;
+
+function DesignRegistry: TTyDesignRegistry;
+begin
+  Result := Registry;
+end;
+
+constructor TTyDesignRegistry.Create;
+begin
+  inherited Create;
+  FItems := TFPObjectList.Create(True);
+  FProblems := TStringList.Create;
+end;
+
+destructor TTyDesignRegistry.Destroy;
+begin
+  FItems.Free;
+  FProblems.Free;
+  inherited Destroy;
+end;
+
+function TTyDesignRegistry.GetCount: Integer;
+begin
+  Result := FItems.Count;
+end;
+
+function TTyDesignRegistry.GetItem(AIndex: Integer): TTyRegisteredComponent;
+begin
+  Result := TTyRegisteredComponent(FItems[AIndex]);
+end;
+
+function TTyDesignRegistry.Find(
+  const AClassName: string): TTyRegisteredComponent;
+var
+  Index: Integer;
+begin
+  for Index := 0 to Count - 1 do
+    if SameText(Items[Index].ClassRef.ClassName, AClassName) then
+      Exit(Items[Index]);
+  Result := nil;
+end;
+
+procedure TTyDesignRegistry.Add(const APage: string;
+  AClass: TComponentClass);
+var
+  Item: TTyRegisteredComponent;
+begin
+  Classes.RegisterClass(AClass);
+  Item := Find(AClass.ClassName);
+  if Assigned(Item) then
+  begin
+    if Item.Page = '' then
+      Item.Page := APage;
+    Exit;
+  end;
+  Item := TTyRegisteredComponent.Create;
+  Item.ClassRef := AClass;
+  Item.Page := APage;
+  Item.PackageName := FPackage;
+  Item.UnitText := ComponentUnit(AClass);
+  FItems.Add(Item);
+end;
+
+procedure TTyDesignRegistry.HandleUnit(const TheUnitName: string;
+  RegisterProc: TRegisterProc);
+begin
+  if not Assigned(RegisterProc) then
+    Exit;
   try
-    tyControls.Design.Register;
-    Result := True;
+    RegisterProc();
   except
     on E: Exception do
-    begin
-      AReason := 'the TyControls design-time registration raised ' +
-        E.ClassName + ': ' + E.Message;
-      Result := False;
-    end;
+      FProblems.Add(FPackage + '.' + TheUnitName + ': ' + E.ClassName + ': ' +
+        E.Message);
   end;
 end;
 
-function DesignerProfileCatalog: TStrings;
+procedure TTyDesignRegistry.RunPackages;
+var
+  Index: Integer;
+  Package: PRegisteredPackage;
 begin
-  Result := Catalog;
+  if not Assigned(RegisteredPackages) then
+    Exit;
+  for Index := 0 to RegisteredPackages.Count - 1 do
+  begin
+    Package := PRegisteredPackage(RegisteredPackages[Index]);
+    FPackage := Package^.Name;
+    if Assigned(Package^.RegisterProc) then
+      try
+        Package^.RegisterProc();
+      except
+        on E: Exception do
+          FProblems.Add(FPackage + ': ' + E.ClassName + ': ' + E.Message);
+      end;
+  end;
+end;
+
+procedure TTyDesignRegistry.Load;
+begin
+  FItems.Clear;
+  FProblems.Clear;
+  InstallBridge;
+  RegisterUnitProc := @HandleUnit;
+  RegisterComponentsProc := @CollectComponents;
+  RegisterNoIconProc := @CollectNoIcon;
+  RegisterActionsProc := @CollectActions;
+  FormEditingHook.RegisterDesignerBaseClass(TForm);
+  FormEditingHook.RegisterDesignerBaseClass(TFrame);
+  FormEditingHook.RegisterDesignerBaseClass(TDataModule);
+  RunPackages;
+  FPackage := 'FCL';
+  CollectFreePascalComponents;
+  FPackage := 'tycontrols_dt';
+  HandleUnit('tyControls.Design', @tyControls.Design.Register);
 end;
 
 initialization
-  Catalog := TStringList.Create;
+  Registry := TTyDesignRegistry.Create;
+  RegisterLCLBase;
 finalization
   if ProjectFileDescriptors = BridgeFiles then
     ProjectFileDescriptors := nil;
@@ -390,8 +592,14 @@ finalization
     ProjectDescriptors := nil;
   if NewIDEItems = BridgeItems then
     NewIDEItems := nil;
+  if LazarusIDE = BridgeIde then
+    LazarusIDE := nil;
+  BridgeIde.Free;
+  if IDEMacros = BridgeMacros then
+    IDEMacros := nil;
+  BridgeMacros.Free;
   BridgeFiles.Free;
   BridgeProjects.Free;
   BridgeItems.Free;
-  Catalog.Free;
+  Registry.Free;
 end.

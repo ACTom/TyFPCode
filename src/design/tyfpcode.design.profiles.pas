@@ -128,7 +128,7 @@ begin
     AReason := 'the fingerprint is missing and was refused.';
     Exit;
   end;
-  if not TTyDesignerProtocol.ProfileKeyIsValid(AFingerprint) then
+  if not DesignerProfileKeyIsValid(AFingerprint) then
   begin
     AReason := 'the profile key "' + AFingerprint +
       '" is not a valid m19profile/v1 key and was refused.';

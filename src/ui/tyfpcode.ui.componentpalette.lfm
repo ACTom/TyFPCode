@@ -1,0 +1,70 @@
+object TyComponentPaletteFrame: TTyComponentPaletteFrame
+  Left = 0
+  Height = 560
+  Top = 0
+  Width = 280
+  ClientHeight = 560
+  ClientWidth = 280
+  TabOrder = 0
+  object SearchBar: TTyPanel
+    Left = 0
+    Height = 34
+    Top = 0
+    Width = 280
+    Align = alTop
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 0
+    object IconsButton: TTySpeedButton
+      Left = 252
+      Height = 26
+      Top = 4
+      Width = 24
+      Align = alRight
+      AllowAllUp = True
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 4
+      BorderSpacing.Bottom = 4
+      Caption = ''
+      GlyphName = 'layout-grid'
+      GroupIndex = 1
+      Hint = 'Show icons only'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      OnClick = IconsButtonClick
+    end
+    object SearchBox: TTySearchBox
+      Left = 4
+      Height = 26
+      Top = 4
+      Width = 244
+      Align = alClient
+      BorderSpacing.Around = 4
+      SearchDelay = 120
+      TextHint = 'Search components'
+      TabOrder = 0
+    end
+  end
+  object Palette: TTyListGroupPanel
+    Left = 0
+    Height = 526
+    Top = 34
+    Width = 280
+    Align = alClient
+    ItemHeight = 28
+    ShowHint = True
+    ShowScrollBar = True
+    StyleOverride = '--listgroup-item-indent: 0px;'
+    TabOrder = 1
+  end
+  object NothingFound: TTyEmpty
+    Left = 0
+    Height = 526
+    Top = 34
+    Width = 280
+    Align = alClient
+    Description = 'No component has this name.'
+    Visible = False
+  end
+end

@@ -390,7 +390,7 @@ begin
     #13#10 +
     'begin' + #13#10 +
     '  Application.Initialize;' + #13#10 +
-    '  Application.CreateForm(TTyForm, Form1);' + #13#10 +
+    '  Application.CreateForm(TForm1, Form1);' + #13#10 +
     '  Application.Run;' + #13#10 +
     'end.' + #13#10);
   APlan.AddTextFile('unit1.pas', PlanTextEncodingUtf8,
@@ -403,8 +403,12 @@ begin
     'uses' + #13#10 +
     '  Classes, SysUtils, Forms, tyControls.Form;' + #13#10 +
     #13#10 +
+    'type' + #13#10 +
+    '  TForm1 = class(TTyForm)' + #13#10 +
+    '  end;' + #13#10 +
+    #13#10 +
     'var' + #13#10 +
-    '  Form1: TTyForm;' + #13#10 +
+    '  Form1: TForm1;' + #13#10 +
     #13#10 +
     'implementation' + #13#10 +
     #13#10 +
@@ -413,7 +417,7 @@ begin
     'end.' + #13#10);
   APlan.AddTextFile('unit1.lfm', PlanTextEncodingUtf8,
     PlanLineEndingCrlf,
-    'object Form1: TTyForm' + #13#10 +
+    'object Form1: TForm1' + #13#10 +
     '  Left = 100' + #13#10 +
     '  Height = 320' + #13#10 +
     '  Top = 100' + #13#10 +
@@ -444,8 +448,12 @@ begin
     'uses' + #13#10 +
     '  Classes, SysUtils, Forms, tyControls.Form;' + #13#10 +
     #13#10 +
+    'type' + #13#10 +
+    '  TForm1 = class(TTyForm)' + #13#10 +
+    '  end;' + #13#10 +
+    #13#10 +
     'var' + #13#10 +
-    '  Form1: TTyForm;' + #13#10 +
+    '  Form1: TForm1;' + #13#10 +
     #13#10 +
     'implementation' + #13#10 +
     #13#10 +
@@ -454,7 +462,7 @@ begin
     'end.' + #13#10);
   APlan.AddTextFile(UnitName + '.lfm', PlanTextEncodingUtf8,
     PlanLineEndingCrlf,
-    'object Form1: TTyForm' + #13#10 +
+    'object Form1: TForm1' + #13#10 +
     '  Left = 100' + #13#10 +
     '  Height = 320' + #13#10 +
     '  Top = 100' + #13#10 +
