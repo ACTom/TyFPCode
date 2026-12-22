@@ -21,6 +21,8 @@ type
     procedure FindNextWrapsToTheStart;
     procedure FindPreviousWalksBackwardsAndWraps;
     procedure CaseSensitivityIsOptional;
+    procedure LettersBeyondAsciiFoldTheirCaseToo;
+    procedure FindAllGivesEveryMatchItsLineAndColumn;
     procedure WholeWordRejectsAnEmbeddedMatch;
     procedure WholeWordRejectsAMatchThatEndsInsideAWord;
     procedure WholeWordRejectsAMatchThatStartsInsideAWord;
@@ -142,6 +144,37 @@ begin
   AssertTrue('a sensitive search for the capitalised needle skips it',
     FFinder.FindNext('Sample', [tfoCaseSensitive], 1, 1, Match));
   AssertEquals('and lands on the declaration', 3, Match.Line);
+end;
+
+procedure TFindTests.LettersBeyondAsciiFoldTheirCaseToo;
+var
+  Match: TTyFindMatch;
+begin
+  FFinder.Text := UnicodeString('x ') + WideChar($00E9) + 't' +
+    WideChar($00E9);
+  AssertTrue('a lower case letter answers its capital',
+    FFinder.FindNext(UnicodeString(WideChar($00C9)) + 'T', [], 1, 1, Match));
+  AssertEquals('where it stands', 3, Match.Column);
+  AssertFalse('unless the case counts',
+    FFinder.FindNext(UnicodeString(WideChar($00C9)) + 'T',
+    [tfoCaseSensitive], 1, 1, Match));
+end;
+
+procedure TFindTests.FindAllGivesEveryMatchItsLineAndColumn;
+var
+  Matches: TTyFindMatches;
+begin
+  Matches := FFinder.FindAll('sample', []);
+  AssertEquals('all four are found', 4, Length(Matches));
+  AssertEquals('the first line', 1, Matches[0].Line);
+  AssertEquals('the first column', 6, Matches[0].Column);
+  AssertEquals('the second line', 3, Matches[1].Line);
+  AssertEquals('the second column', 5, Matches[1].Column);
+  AssertEquals('two share a line', 5, Matches[2].Line);
+  AssertEquals('two share a line', 5, Matches[3].Line);
+  AssertEquals('the last column', 17, Matches[3].Column);
+  AssertEquals('an empty needle finds nothing', 0,
+    Length(FFinder.FindAll('', [])));
 end;
 
 procedure TFindTests.WholeWordRejectsAnEmbeddedMatch;

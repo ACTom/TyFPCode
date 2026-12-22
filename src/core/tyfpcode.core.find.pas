@@ -20,6 +20,8 @@ type
     function IsEmpty: Boolean;
   end;
 
+  TTyFindMatches = array of TTyFindMatch;
+
   TTyFinder = class
   private
     FText: UnicodeString;
@@ -31,6 +33,8 @@ type
   public
     function CountAll(const ANeedle: UnicodeString;
       AOptions: TTyFindOptions): Integer;
+    function FindAll(const ANeedle: UnicodeString;
+      AOptions: TTyFindOptions): TTyFindMatches;
     function FindNext(const ANeedle: UnicodeString;
       AOptions: TTyFindOptions; ALine, AColumn: Integer;
       out AMatch: TTyFindMatch): Boolean;
@@ -61,22 +65,24 @@ begin
     ((AChar >= '0') and (AChar <= '9')) or (AChar = '_');
 end;
 
-function UpperWide(AChar: WideChar): WideChar;
+function UpperBeyondAscii(AChar: WideChar): WideChar;
 var
   Folded: UnicodeString;
 begin
-  if AChar < #128 then
-  begin
-    if (AChar >= 'a') and (AChar <= 'z') then
-      Result := WideChar(Ord(AChar) - 32)
-    else
-      Result := AChar;
-    Exit;
-  end;
   Folded := UnicodeString(WideUpperCase(UnicodeString(AChar)));
   if System.Length(Folded) = 0 then
     Exit(AChar);
   Result := Folded[1];
+end;
+
+function UpperWide(AChar: WideChar): WideChar;
+begin
+  if AChar >= #128 then
+    Result := UpperBeyondAscii(AChar)
+  else if (AChar >= 'a') and (AChar <= 'z') then
+    Result := WideChar(Ord(AChar) - 32)
+  else
+    Result := AChar;
 end;
 
 function OffsetForPosition(const AText: UnicodeString;
@@ -157,11 +163,25 @@ function TTyFinder.NextOffset(const ANeedle: UnicodeString;
   AOptions: TTyFindOptions; AFrom: Integer): Integer;
 var
   I: Integer;
+  First, FirstLower: WideChar;
 begin
-  for I := AFrom to System.Length(FText) do
-    if MatchAt(ANeedle, AOptions, I) then
-      Exit(I);
   Result := 0;
+  if System.Length(ANeedle) = 0 then
+    Exit;
+  First := ANeedle[1];
+  FirstLower := First;
+  if not (tfoCaseSensitive in AOptions) then
+  begin
+    First := UpperWide(First);
+    if (First >= 'A') and (First <= 'Z') then
+      FirstLower := WideChar(Ord(First) + 32)
+    else
+      FirstLower := First;
+  end;
+  for I := AFrom to System.Length(FText) - System.Length(ANeedle) + 1 do
+    if ((FText[I] = First) or (FText[I] = FirstLower) or
+      (FText[I] >= #128)) and MatchAt(ANeedle, AOptions, I) then
+      Exit(I);
 end;
 
 function TTyFinder.FindNext(const ANeedle: UnicodeString;
@@ -232,6 +252,40 @@ begin
     else
       Inc(I);
   end;
+end;
+
+function TTyFinder.FindAll(const ANeedle: UnicodeString;
+  AOptions: TTyFindOptions): TTyFindMatches;
+var
+  Count, Found, Line, LineStart, Seen: Integer;
+begin
+  Result := nil;
+  Count := 0;
+  Line := 1;
+  LineStart := 1;
+  Seen := 1;
+  Found := NextOffset(ANeedle, AOptions, 1);
+  while Found > 0 do
+  begin
+    while Seen < Found do
+    begin
+      if FText[Seen] = #10 then
+      begin
+        Inc(Line);
+        LineStart := Seen + 1;
+      end;
+      Inc(Seen);
+    end;
+    if Count = System.Length(Result) then
+      SetLength(Result, Count * 2 + 8);
+    Result[Count].Line := Line;
+    Result[Count].Column := Found - LineStart + 1;
+    Result[Count].Offset := Found;
+    Result[Count].Length := System.Length(ANeedle);
+    Inc(Count);
+    Found := NextOffset(ANeedle, AOptions, Found + System.Length(ANeedle));
+  end;
+  SetLength(Result, Count);
 end;
 
 function TTyFinder.ReplaceOne(const AMatch: TTyFindMatch;

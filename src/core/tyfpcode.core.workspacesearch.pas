@@ -40,70 +40,90 @@ implementation
 const
   SearchPreviewLimit = 200;
 
-type
-  TTySearchLineStarts = array of Integer;
-
-procedure IndexLines(const AText: UnicodeString;
-  out AStarts: TTySearchLineStarts);
-var
-  Index, Count: Integer;
-begin
-  AStarts := nil;
-  SetLength(AStarts, 16);
-  AStarts[0] := 1;
-  Count := 1;
-  Index := 1;
-  while Index <= System.Length(AText) do
-  begin
-    if (AText[Index] = #13) or (AText[Index] = #10) then
-    begin
-      if (AText[Index] = #13) and (Index < System.Length(AText)) and
-        (AText[Index + 1] = #10) then
-        Inc(Index);
-      if Count = System.Length(AStarts) then
-        SetLength(AStarts, Count * 2);
-      AStarts[Count] := Index + 1;
-      Inc(Count);
-    end;
-    Inc(Index);
-  end;
-  SetLength(AStarts, Count);
-end;
-
 function LinePreview(const AText: UnicodeString;
-  const AStarts: TTySearchLineStarts; ALine: Integer): UnicodeString;
+  AOffset: Integer): UnicodeString;
 var
   First, Stop: Integer;
 begin
-  Result := '';
-  if (ALine < 1) or (ALine > System.Length(AStarts)) then
-    Exit;
-  First := AStarts[ALine - 1];
-  Stop := First;
+  First := AOffset;
+  while (First > 1) and (AText[First - 1] <> #13) and
+    (AText[First - 1] <> #10) do
+    Dec(First);
+  Stop := AOffset;
   while (Stop <= System.Length(AText)) and (AText[Stop] <> #13) and
     (AText[Stop] <> #10) do
     Inc(Stop);
   while (First < Stop) and ((AText[First] = ' ') or (AText[First] = #9)) do
     Inc(First);
+  if Stop - First > SearchPreviewLimit then
+    Stop := First + SearchPreviewLimit;
   Result := Copy(AText, First, Stop - First);
-  if System.Length(Result) > SearchPreviewLimit then
-    SetLength(Result, SearchPreviewLimit);
 end;
 
-procedure CollectFile(var AFiles: TTyWorkspaceSearchFiles;
-  const APath: string);
-var
-  Index: Integer;
-  Resolved: string;
+function FileNameKey(const APath: string): string;
 begin
-  Resolved := ExpandFileName(APath);
-  if not FileExists(Resolved) then
-    Exit;
-  for Index := 0 to High(AFiles) do
-    if SameFileName(AFiles[Index], Resolved) then
-      Exit;
-  SetLength(AFiles, Length(AFiles) + 1);
-  AFiles[High(AFiles)] := Resolved;
+  if FileNameCaseSensitive then
+    Result := APath
+  else
+    Result := AnsiLowerCase(APath);
+end;
+
+function DistinctFiles(const APaths: array of string):
+  TTyWorkspaceSearchFiles;
+var
+  Count, Index: Integer;
+  Resolved: string;
+  Seen: TStringList;
+begin
+  Result := nil;
+  SetLength(Result, Length(APaths));
+  Count := 0;
+  Seen := TStringList.Create;
+  try
+    Seen.UseLocale := False;
+    Seen.CaseSensitive := True;
+    Seen.Sorted := True;
+    for Index := 0 to High(APaths) do
+    begin
+      Resolved := ExpandFileName(APaths[Index]);
+      if (Seen.IndexOf(FileNameKey(Resolved)) >= 0) or
+        not FileExists(Resolved) then
+        Continue;
+      Seen.Add(FileNameKey(Resolved));
+      Result[Count] := Resolved;
+      Inc(Count);
+    end;
+  finally
+    Seen.Free;
+  end;
+  SetLength(Result, Count);
+end;
+
+function GraphFiles(AGraph: TTyWorkspaceGraph): TTyWorkspaceSearchFiles;
+var
+  Count, Owner, Used: Integer;
+
+  procedure Take(const APath: string);
+  begin
+    if Count = Length(Result) then
+      SetLength(Result, Count * 2 + 64);
+    Result[Count] := APath;
+    Inc(Count);
+  end;
+
+begin
+  Result := nil;
+  Count := 0;
+  if Assigned(AGraph) then
+  begin
+    for Owner := 0 to AGraph.ProjectCount - 1 do
+      for Used := 0 to AGraph.Projects[Owner].UnitCount - 1 do
+        Take(AGraph.Projects[Owner].Units[Used].Path);
+    for Owner := 0 to AGraph.PackageCount - 1 do
+      for Used := 0 to AGraph.Packages[Owner].FileCount - 1 do
+        Take(AGraph.Packages[Owner].Files[Used].Path);
+  end;
+  SetLength(Result, Count);
 end;
 
 function TryOpenText(const APath: string; AStore: TTyDocumentStore;
@@ -144,66 +164,41 @@ class function TTyWorkspaceSearch.Execute(const ANeedle: UnicodeString;
   AOptions: TTyFindOptions; AGraph: TTyWorkspaceGraph;
   AStore: TTyDocumentStore): TTyWorkspaceSearchReport;
 var
-  Column: Integer;
-  Files: TTyWorkspaceSearchFiles;
+  Count, Index: Integer;
   Finder: TTyFinder;
-  Index: Integer;
-  LastEnd: Integer;
-  Line: Integer;
-  LineStarts: TTySearchLineStarts;
   Match: TTyFindMatch;
-  Project: Integer;
   Text: UnicodeString;
-  Used: Integer;
   Version: QWord;
 begin
   Result := Default(TTyWorkspaceSearchReport);
-  Files := nil;
-  if Assigned(AGraph) then
-  begin
-    for Project := 0 to AGraph.ProjectCount - 1 do
-      for Used := 0 to AGraph.Projects[Project].UnitCount - 1 do
-        CollectFile(Files, AGraph.Projects[Project].Units[Used].Path);
-    for Project := 0 to AGraph.PackageCount - 1 do
-      for Used := 0 to AGraph.Packages[Project].FileCount - 1 do
-        CollectFile(Files, AGraph.Packages[Project].Files[Used].Path);
-  end;
-  Result.Files := Files;
+  Result.Files := DistinctFiles(GraphFiles(AGraph));
   if System.Length(ANeedle) = 0 then
     Exit;
+  Count := 0;
   Finder := TTyFinder.Create;
   try
-    for Index := 0 to High(Files) do
+    for Index := 0 to High(Result.Files) do
     begin
-      if not TryOpenText(Files[Index], AStore, Text, Version) then
+      if not TryOpenText(Result.Files[Index], AStore, Text, Version) then
         Continue;
       Finder.Text := Text;
-      LineStarts := nil;
-      Line := 1;
-      Column := 1;
-      LastEnd := 0;
-      while Finder.FindNext(ANeedle, AOptions, Line, Column, Match) do
+      for Match in Finder.FindAll(ANeedle, AOptions) do
       begin
-        if Match.Offset <= LastEnd then
-          Break;
-        SetLength(Result.Results, Length(Result.Results) + 1);
-        Result.Results[High(Result.Results)].Path := Files[Index];
-        Result.Results[High(Result.Results)].Line := Match.Line;
-        Result.Results[High(Result.Results)].Column := Match.Column;
-        Result.Results[High(Result.Results)].Length := Match.Length;
-        Result.Results[High(Result.Results)].DocumentVersion := Version;
-        if LineStarts = nil then
-          IndexLines(Text, LineStarts);
-        Result.Results[High(Result.Results)].Preview :=
-          LinePreview(Text, LineStarts, Match.Line);
-        LastEnd := Match.Offset + Match.Length;
-        Line := Match.Line;
-        Column := Match.Column + Match.Length;
+        if Count = Length(Result.Results) then
+          SetLength(Result.Results, Count * 2 + 64);
+        Result.Results[Count].Path := Result.Files[Index];
+        Result.Results[Count].Line := Match.Line;
+        Result.Results[Count].Column := Match.Column;
+        Result.Results[Count].Length := Match.Length;
+        Result.Results[Count].DocumentVersion := Version;
+        Result.Results[Count].Preview := LinePreview(Text, Match.Offset);
+        Inc(Count);
       end;
     end;
   finally
     Finder.Free;
   end;
+  SetLength(Result.Results, Count);
 end;
 
 end.
