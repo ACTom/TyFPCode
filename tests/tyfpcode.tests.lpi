@@ -304,6 +304,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="integration/test_icons.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="integration/test_mainform_idle.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>

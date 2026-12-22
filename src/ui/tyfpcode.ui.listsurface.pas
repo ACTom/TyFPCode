@@ -6,18 +6,16 @@ interface
 
 uses
   Classes, SysUtils, tyControls.ListView, tyControls.ListView.Layout,
-  tyControls.Columns, tyControls.Icons.Lucide, tyfpcode.core.listsurface;
+  tyControls.Columns, tyfpcode.core.listsurface;
 
 type
   TTyListRowActivateEvent = procedure(ARow: TTyListRowId) of object;
 
   TTyListViewSurface = class(TInterfacedObject, ITyListSurface)
   private
-    FImages: TTyLucideImageList;
     FList: TTyListView;
     FOnRowActivate: TTyListRowActivateEvent;
     procedure EnsureColumns(ACount: Integer);
-    procedure EnsureIcon(const AIcon: string);
     procedure HandleItemActivate(Sender: TObject; AIndex: Integer);
   public
     constructor Create(AList: TTyListView);
@@ -37,6 +35,9 @@ type
 
 implementation
 
+uses
+  tyfpcode.ui.icons;
+
 const
   DetailColumnWidth = 96;
 
@@ -44,13 +45,7 @@ constructor TTyListViewSurface.Create(AList: TTyListView);
 begin
   inherited Create;
   FList := AList;
-  if FList.SmallImages is TTyLucideImageList then
-    FImages := TTyLucideImageList(FList.SmallImages)
-  else
-  begin
-    FImages := TTyLucideImageList.Create(FList);
-    FList.SmallImages := FImages;
-  end;
+  FList.SmallImages := TyFPCodeIcons.Images;
   FList.ViewStyle := lvsReport;
   FList.ShowColumnHeaders := False;
   FList.Header.Options := FList.Header.Options + [hoAutoResize];
@@ -77,14 +72,9 @@ begin
   end;
 end;
 
-procedure TTyListViewSurface.EnsureIcon(const AIcon: string);
-begin
-  if (AIcon <> '') and (FImages.Names.IndexOf(AIcon) < 0) then
-    FImages.Names.Add(AIcon);
-end;
-
 procedure TTyListViewSurface.BeginUpdate;
 begin
+  TyFPCodeIcons.BeginUpdate;
   FList.BeginUpdate;
 end;
 
@@ -100,7 +90,7 @@ var
   Column: Integer;
 begin
   EnsureColumns(Length(ATexts));
-  EnsureIcon(AIcon);
+  TyFPCodeIcons.IndexOf(AIcon);
   Item := FList.Items.Add;
   if Length(ATexts) > 0 then
     Item.Caption := ATexts[0];
@@ -114,6 +104,7 @@ end;
 
 procedure TTyListViewSurface.EndUpdate;
 begin
+  TyFPCodeIcons.EndUpdate;
   FList.EndUpdate;
 end;
 

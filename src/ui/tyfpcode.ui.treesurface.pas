@@ -5,7 +5,7 @@ unit tyfpcode.ui.treesurface;
 interface
 
 uses
-  Classes, SysUtils, Graphics, tyControls.TreeView, tyControls.Icons.Lucide,
+  Classes, SysUtils, Graphics, tyControls.TreeView,
   tyfpcode.core.treesurface;
 
 type
@@ -16,12 +16,10 @@ type
   private
     FCount: Integer;
     FEmphasised: array of Boolean;
-    FImages: TTyLucideImageList;
     FItems: array of TTyTreeNodeItem;
     FOnNodeExpandChanged: TTyTreeNodeExpandEvent;
     FRebuilding: Boolean;
     FTree: TTyTreeView;
-    procedure EnsureIcon(const AIcon: string);
     procedure HandlePaintText(Sender: TTyCustomTreeView;
       const TargetCanvas: TCanvas; Node: PTyTreeNode; Column: Integer;
       TextType: TTyVSTTextType);
@@ -56,7 +54,6 @@ type
     FExpanded: array of Boolean;
     FIcons: array of string;
     FImageIndexes: array of Integer;
-    FImages: TTyLucideImageList;
     FIndexes: array of Integer;
     FOnNodeExpandChanged: TTyTreeNodeExpandEvent;
     FParents: array of TTyTreeNodeId;
@@ -65,7 +62,6 @@ type
     FTree: TTyTreeView;
     FUpdating: Integer;
     function ChildrenOf(AParent: TTyTreeNodeId): TTyTreeNodeIds;
-    function ImageIndexOf(const AIcon: string): Integer;
     procedure Sync(AParentNode: PTyTreeNode; AParent: TTyTreeNodeId);
     procedure SyncTree;
     procedure HandleGetText(Sender: TTyCustomTreeView; Node: PTyTreeNode;
@@ -103,17 +99,14 @@ type
 
 implementation
 
+uses
+  tyfpcode.ui.icons;
+
 constructor TTyTreeViewSurface.Create(ATree: TTyTreeView);
 begin
   inherited Create;
   FTree := ATree;
-  if FTree.Images is TTyLucideImageList then
-    FImages := TTyLucideImageList(FTree.Images)
-  else
-  begin
-    FImages := TTyLucideImageList.Create(FTree);
-    FTree.Images := FImages;
-  end;
+  FTree.Images := TyFPCodeIcons.Images;
   FTree.OnExpanded := @HandleExpanded;
   FTree.OnCollapsed := @HandleCollapsed;
   FTree.OnPaintText := @HandlePaintText;
@@ -128,14 +121,9 @@ begin
   FTree.OnPaintText := nil;
 end;
 
-procedure TTyTreeViewSurface.EnsureIcon(const AIcon: string);
-begin
-  if (AIcon <> '') and (FImages.Names.IndexOf(AIcon) < 0) then
-    FImages.Names.Add(AIcon);
-end;
-
 procedure TTyTreeViewSurface.BeginUpdate;
 begin
+  TyFPCodeIcons.BeginUpdate;
   FTree.Items.BeginUpdate;
 end;
 
@@ -154,7 +142,7 @@ begin
   ParentItem := nil;
   if (AParent >= 0) and (AParent < FCount) then
     ParentItem := FItems[AParent];
-  EnsureIcon(AIcon);
+  TyFPCodeIcons.IndexOf(AIcon);
   Item := FTree.Items.AddChild(ParentItem, AText);
   Item.ImageName := AIcon;
   Item.Expanded := AExpanded;
@@ -168,6 +156,7 @@ end;
 
 procedure TTyTreeViewSurface.EndUpdate;
 begin
+  TyFPCodeIcons.EndUpdate;
   FRebuilding := True;
   try
     FTree.Items.EndUpdate;
@@ -263,13 +252,7 @@ constructor TTyVirtualTreeSurface.Create(ATree: TTyTreeView);
 begin
   inherited Create;
   FTree := ATree;
-  if FTree.Images is TTyLucideImageList then
-    FImages := TTyLucideImageList(FTree.Images)
-  else
-  begin
-    FImages := TTyLucideImageList.Create(FTree);
-    FTree.Images := FImages;
-  end;
+  FTree.Images := TyFPCodeIcons.Images;
   SetLength(FChildren, 1);
   FTree.OnGetText := @HandleGetText;
   FTree.OnGetImageIndex := @HandleGetImageIndex;
@@ -298,18 +281,9 @@ begin
     Result := FChildren[AParent + 1];
 end;
 
-function TTyVirtualTreeSurface.ImageIndexOf(const AIcon: string): Integer;
-begin
-  Result := -1;
-  if AIcon = '' then
-    Exit;
-  Result := FImages.Names.IndexOf(AIcon);
-  if Result < 0 then
-    Result := FImages.Names.Add(AIcon);
-end;
-
 procedure TTyVirtualTreeSurface.BeginUpdate;
 begin
+  TyFPCodeIcons.BeginUpdate;
   Inc(FUpdating);
 end;
 
@@ -343,7 +317,7 @@ begin
   Inc(FCount);
   FTexts[Result] := AText;
   FIcons[Result] := AIcon;
-  FImageIndexes[Result] := ImageIndexOf(AIcon);
+  FImageIndexes[Result] := TyFPCodeIcons.IndexOf(AIcon);
   FExpanded[Result] := AExpanded;
   FParents[Result] := AParent;
   if Length(FChildren) < FCount + 1 then
@@ -360,7 +334,10 @@ end;
 procedure TTyVirtualTreeSurface.EndUpdate;
 begin
   if FUpdating > 0 then
+  begin
     Dec(FUpdating);
+    TyFPCodeIcons.EndUpdate;
+  end;
   if FUpdating = 0 then
     SyncTree;
 end;
