@@ -240,11 +240,12 @@ it was a guest within a guest. The hypervisor above Windows named itself `Micros
 Windows the right to create partitions, and showed no KVM signature; virtualization-based security was running,
 with none of its services on. That inner Hyper-V offered no reference clock page (`TscSequence` was 0), so each
 reading left through both hypervisors: a bare `CPUID` cost 8.4 to 10.5 us, the same as one clock reading. With
-the inner Hyper-V off it costs 1.0 us, KVM's signature shows, and the clock page is valid. The first version of this section blamed the clock of the KVM
-host; nothing measured showed that.
+the inner Hyper-V off it costs 1.0 us, KVM's signature shows, and the clock page is valid.
+The first version of this section blamed the clock of the KVM host; nothing measured showed that.
 
 Window calls also wait for one another: with 16 threads calling, `GetForegroundWindow` took 219 instead of
-37 us, and takes 14 instead of 0.6 us now. So any other busy window program slowed every window down.
+37 us, and takes 14 instead of 0.6 us now. That fits any
+other busy window program slowing every window down, which was not measured directly.
 
 The remedy, applied by the customer on 2026-12-22 at 22:20: `bcdedit /set hypervisorlaunchtype off` as an
 administrator, then a restart. `auto` turns the inner Hyper-V on again. Both WSL distributions here are
