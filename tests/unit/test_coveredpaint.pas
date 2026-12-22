@@ -6,9 +6,15 @@ interface
 
 uses
   Classes, SysUtils, Controls, Forms, fpcunit, testregistry,
-  tyControls.Panel, tyfpcode.ui.coveredpaint;
+  tyControls.Panel, tyfpcode.ui.coveredpaint, tyfpcode.ui.outlineframe;
 
 type
+  TCountingFrame = class(TTyOutlineFrame)
+  public
+    Paints: Integer;
+    procedure Paint; override;
+  end;
+
   TCoveredPaintTests = class(TTestCase)
   private
     FCover: TTyPanel;
@@ -22,12 +28,19 @@ type
     procedure TearDown; override;
   published
     procedure APanelNothingOfWhichShowsIsNotPainted;
+    procedure ACoveredFrameIsNotPaintedEither;
     procedure APanelThatShowsAgainIsPainted;
     procedure GuardingTwiceChangesNothing;
     procedure AFreedPanelTakesItsGuardAlong;
   end;
 
 implementation
+
+procedure TCountingFrame.Paint;
+begin
+  Inc(Paints);
+  inherited Paint;
+end;
 
 procedure TCoveredPaintTests.SetUp;
 begin
@@ -71,6 +84,23 @@ begin
   Application.ProcessMessages;
   AssertEquals('the cover follows its holder', FHolder.Width, FCover.Width);
   AssertEquals('a resize leaves a covered panel alone', 0, FPaints);
+end;
+
+procedure TCoveredPaintTests.ACoveredFrameIsNotPaintedEither;
+var
+  Frame: TCountingFrame;
+begin
+  Frame := TCountingFrame.Create(FForm);
+  Frame.Parent := FCover;
+  Frame.Align := alClient;
+  SkipCoveredPaintsIn(FForm);
+  Application.ProcessMessages;
+  Frame.Paints := 0;
+  FForm.Width := FForm.Width + 60;
+  Application.ProcessMessages;
+  AssertEquals('the tree on it follows', Frame.Width,
+    Frame.OutlineTree.Width);
+  AssertEquals('a resize leaves a covered frame alone', 0, Frame.Paints);
 end;
 
 procedure TCoveredPaintTests.APanelThatShowsAgainIsPainted;

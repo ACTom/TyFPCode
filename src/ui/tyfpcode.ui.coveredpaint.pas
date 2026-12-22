@@ -12,8 +12,8 @@ procedure SkipCoveredPaintsIn(ARoot: TWinControl);
 implementation
 
 uses
-  LCLIntf, LCLType, LMessages, Types, tyControls.Panel,
-  tyControls.ToolWindows;
+  LCLIntf, LCLType, LMessages, Types, tyControls.FormSurface,
+  tyControls.Frame, tyControls.Panel, tyControls.ToolWindows;
 
 type
   TTyCoveredPaintGuard = class(TComponent)
@@ -62,7 +62,8 @@ end;
 
 function HoldsOtherControls(AControl: TWinControl): Boolean;
 begin
-  Result := (AControl is TTyCustomPanel) or
+  Result := (AControl is TTyCustomPanel) or (AControl is TTyFrame) or
+    (AControl is TTyCustomFormSurface) or
     (AControl is TTyCustomToolWindow) or
     (AControl is TTyCustomToolWindowBar);
 end;
