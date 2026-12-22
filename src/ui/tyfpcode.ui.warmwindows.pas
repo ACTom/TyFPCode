@@ -10,7 +10,7 @@ uses
 const
   WarmQuietMs = 700;
   WarmPauseMs = 100;
-  WarmLongestStepMs = 150;
+  WarmRestShare = 2;
 
 type
   TTyReadyPopover = class(TTyPopover)
@@ -27,7 +27,6 @@ type
   TTyWindowWarmer = class
   private
     FDone: Boolean;
-    FLongestStepMs: Integer;
     FNextAt: QWord;
     FPopovers: TFPList;
     FRoot: TWinControl;
@@ -39,13 +38,12 @@ type
     procedure NoteInput(ANow: QWord);
     function Step(ANow: QWord): Boolean;
     property Done: Boolean read FDone;
-    property LongestStepMs: Integer read FLongestStepMs write FLongestStepMs;
   end;
 
 implementation
 
 uses
-  SysUtils, Forms;
+  Math, SysUtils, Forms;
 
 function TTyReadyPopover.HoldsContent: Boolean;
 begin
@@ -117,7 +115,6 @@ begin
   inherited Create;
   FPopovers := TFPList.Create;
   FRoot := ARoot;
-  FLongestStepMs := WarmLongestStepMs;
 end;
 
 destructor TTyWindowWarmer.Destroy;
@@ -172,8 +169,9 @@ begin
     Exit;
   Began := GetTickCount64;
   Result := BuildNext;
-  FDone := not Result or (GetTickCount64 - Began >= FLongestStepMs);
-  FNextAt := ANow + WarmPauseMs;
+  FDone := not Result;
+  FNextAt := ANow + Max(WarmPauseMs,
+    WarmRestShare * (GetTickCount64 - Began));
 end;
 
 end.

@@ -2097,8 +2097,7 @@ var
   Deadline: QWord;
   Page, Query: TWinControl;
 begin
-  FForm.Warmer.LongestStepMs := High(Integer);
-  Page := ChildNamed('ProblemsWin') as TWinControl;
+  Page := ChildNamed('DesignHost') as TWinControl;
   Query := FindOwnedComponent(FindOwnedComponent(FForm, 'QuickPickFrame'),
     'QueryEdit') as TWinControl;
   AssertFalse('a page nobody opened has no window', Page.HandleAllocated);

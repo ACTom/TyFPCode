@@ -26,7 +26,7 @@ type
     procedure ThePauseStartsWithTheFirstStep;
     procedure InputPutsItOff;
     procedure ItIsDoneWhenEveryControlHasItsWindow;
-    procedure AMachineTooBusyToBuildUnseenEndsIt;
+    procedure ASlowStepIsFollowedByALongerPause;
     procedure APreparedPopoverHoldsItsContentWithoutShowing;
     procedure APreparedPopoverKeepsItsContentsWindows;
     procedure AReturnedPopoverGivesItsContentBack;
@@ -34,8 +34,21 @@ type
 
 implementation
 
+type
+  TSlowPanel = class(TTyPanel)
+  protected
+    procedure CreateWnd; override;
+  end;
+
 const
   Start = 5000;
+  SlowMs = 120;
+
+procedure TSlowPanel.CreateWnd;
+begin
+  inherited CreateWnd;
+  Sleep(SlowMs);
+end;
 
 procedure TWarmWindowsTests.SetUp;
 begin
@@ -51,7 +64,6 @@ begin
   Application.ProcessMessages;
   FWarmer := TTyWindowWarmer.Create(FForm);
   FWarmer.NoteInput(Start);
-  FWarmer.LongestStepMs := High(Integer);
   FShown := 0;
 end;
 
@@ -112,7 +124,7 @@ var
 begin
   Now := Start + WarmQuietMs;
   while FWarmer.Step(Now) do
-    Inc(Now, WarmPauseMs);
+    Inc(Now, 60000);
   AssertTrue('nothing is left to build', FWarmer.Done);
   AssertTrue('the page has its window', FEdit.HandleAllocated);
 end;
@@ -129,19 +141,25 @@ begin
   AssertFalse('still hidden', FHidden.Visible);
 end;
 
-procedure TWarmWindowsTests.AMachineTooBusyToBuildUnseenEndsIt;
+procedure TWarmWindowsTests.ASlowStepIsFollowedByALongerPause;
 var
   Later: TTyPanel;
+  Slow: TSlowPanel;
 begin
+  FHidden.HandleNeeded;
+  Slow := TSlowPanel.Create(FForm);
+  Slow.Visible := False;
+  Slow.Parent := FForm;
   Later := TTyPanel.Create(FForm);
   Later.Visible := False;
   Later.Parent := FForm;
-  FWarmer.LongestStepMs := 0;
-  AssertTrue('one page is built', FWarmer.Step(Start + WarmQuietMs));
-  AssertTrue('and took too long for a second', FWarmer.Done);
-  AssertFalse('so the next one waits until it is shown',
-    FWarmer.Step(Start + 2 * WarmQuietMs));
-  AssertFalse('without a window', Later.HandleAllocated);
+  AssertTrue('the slow page is built', FWarmer.Step(Start + WarmQuietMs));
+  AssertTrue('and it is the one', Slow.HandleAllocated);
+  AssertFalse('a page that took long is not followed at once',
+    FWarmer.Step(Start + WarmQuietMs + 2 * WarmPauseMs));
+  AssertFalse('so the next one waits', Later.HandleAllocated);
+  AssertTrue('but not for ever', FWarmer.Step(Start + 60000));
+  AssertTrue('and gets its window', Later.HandleAllocated);
 end;
 
 procedure TWarmWindowsTests.APreparedPopoverHoldsItsContentWithoutShowing;

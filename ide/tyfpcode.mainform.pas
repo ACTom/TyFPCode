@@ -859,7 +859,6 @@ type
     procedure InvokeQuickPickItemForTest(const AId: string);
     procedure StartOperationForTest(const AKind, ATitle, AContext: string);
     property Operations: TTyOperationCenter read FOperations;
-    property Warmer: TTyWindowWarmer read FWarmer;
     procedure OpenNotifications;
     procedure CloseNotifications;
     procedure ToggleNotifications;
