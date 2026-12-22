@@ -81,8 +81,7 @@ var
   Bytes: TMemoryStream;
   Picture: TBGRABitmap;
   Source: PByte;
-  Target: PBGRAPixel;
-  X, Y: Integer;
+  Y: Integer;
 begin
   AReason := '';
   Result := False;
@@ -113,17 +112,11 @@ begin
     Source := Bytes.Memory;
     for Y := 0 to AFrame.Height - 1 do
     begin
-      Target := Picture.ScanLine[Y];
-      for X := 0 to AFrame.Width - 1 do
-      begin
-        Target^.blue := Source[0];
-        Target^.green := Source[1];
-        Target^.red := Source[2];
-        Target^.alpha := Source[3];
-        Inc(Source, 4);
-        Inc(Target);
-      end;
+      Move(Source^, Picture.ScanLine[Y]^, AFrame.Width * SizeOf(TBGRAPixel));
+      Inc(Source, AFrame.Width * SizeOf(TBGRAPixel));
     end;
+    if TBGRAPixel_RGBAOrder then
+      Picture.SwapRedBlue;
     Picture.InvalidateBitmap;
   finally
     Bytes.Free;

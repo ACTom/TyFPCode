@@ -137,13 +137,14 @@ procedure RunDesignerHostSelfTest;
 implementation
 
 uses
-  Windows, Variants, Forms, Controls, Graphics, IntfGraphics, FPImage, TypInfo,
+  Windows, Variants, Forms, Controls, Graphics, TypInfo,
   tyControls.Form, tyControls.Frame, tyControls.Dialogs, ATButtons;
 
 const
   DesignerStageSize = 4096;
   DesignerStageOrigin = -32000;
   DesignerFramesKept = 2;
+  OpaqueBgra = LongWord($FF000000);
 
 function DesignerJsonText(const AText: string): string;
 begin
@@ -431,13 +432,12 @@ end;
 function TTyDesignerHostEngine.RenderFrameFile(out APath: string): Boolean;
 var
   Bitmap: TBitmap;
-  Bytes: array of Byte;
-  Colour: TFPColor;
   Control: TWinControl;
   Folder: string;
-  Image: TLazIntfImage;
-  Offset, X, Y: Integer;
+  Pixels: array of LongWord;
+  Source, Target: PLongWord;
   Stream: TFileStream;
+  X, Y: Integer;
 begin
   APath := '';
   Result := False;
@@ -451,22 +451,17 @@ begin
     Bitmap.PixelFormat := pf32bit;
     Bitmap.SetSize(Control.Width, Control.Height);
     Control.PaintTo(Bitmap.Canvas, 0, 0);
-    Image := Bitmap.CreateIntfImage;
-    try
-      SetLength(Bytes, Control.Width * Control.Height * 4);
-      Offset := 0;
-      for Y := 0 to Control.Height - 1 do
-        for X := 0 to Control.Width - 1 do
-        begin
-          Colour := Image.Colors[X, Y];
-          Bytes[Offset] := Colour.Blue shr 8;
-          Bytes[Offset + 1] := Colour.Green shr 8;
-          Bytes[Offset + 2] := Colour.Red shr 8;
-          Bytes[Offset + 3] := 255;
-          Inc(Offset, 4);
-        end;
-    finally
-      Image.Free;
+    SetLength(Pixels, Control.Width * Control.Height);
+    Target := Pointer(Pixels);
+    for Y := 0 to Control.Height - 1 do
+    begin
+      Source := Bitmap.ScanLine[Y];
+      for X := 0 to Control.Width - 1 do
+      begin
+        Target^ := Source^ or OpaqueBgra;
+        Inc(Source);
+        Inc(Target);
+      end;
     end;
   finally
     Bitmap.Free;
@@ -479,8 +474,8 @@ begin
     IntToStr(FFrameGeneration) + '.bgra';
   Stream := TFileStream.Create(APath, fmCreate);
   try
-    if Length(Bytes) > 0 then
-      Stream.WriteBuffer(Bytes[0], Length(Bytes));
+    if Length(Pixels) > 0 then
+      Stream.WriteBuffer(Pixels[0], Length(Pixels) * SizeOf(LongWord));
   finally
     Stream.Free;
   end;
