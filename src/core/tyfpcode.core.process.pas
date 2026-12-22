@@ -9,8 +9,10 @@ uses
 
 const
   ProcessReadLimitPerPollBytes = SizeUInt(64 * 1024);
+  ProcessPassLimitPerPollBytes = SizeUInt(1024 * 1024);
   ProcessPipeBufferBytes = ProcessReadLimitPerPollBytes * 2;
   ProcessRetentionDefaultBytes = SizeUInt(1024 * 1024);
+  ProcessPassesOutput = High(SizeUInt);
   ProcessStopRequestDeadlineMs = QWord(2000);
   ProcessStopForcedDeadlineMs = QWord(3000);
   ProcessTerminationExitCode = 1;
@@ -471,6 +473,8 @@ procedure TProcessSession.Retain(var AText: UTF8String;
 var
   Allowance, MarkerBytes, TextBytes: SizeUInt;
 begin
+  if FMaxBufferedBytes = ProcessPassesOutput then
+    Exit;
   AText := AText + AChunk;
   TextBytes := SizeUInt(Length(AText));
   if not ATruncated and (TextBytes <= FMaxBufferedBytes) then
@@ -492,6 +496,8 @@ var
   Remaining: SizeUInt;
 begin
   Remaining := ProcessReadLimitPerPollBytes;
+  if FMaxBufferedBytes = ProcessPassesOutput then
+    Remaining := ProcessPassLimitPerPollBytes;
   while Remaining > 0 do
   begin
     if AIsStdErr then

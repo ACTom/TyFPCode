@@ -110,7 +110,7 @@ begin
   if FLazarusFolder <> '' then
     Add('--lazarus=' + FLazarusFolder);
   Result.WorkingDirectory := '';
-  Result.MaxBufferedBytes := 0;
+  Result.MaxBufferedBytes := ProcessPassesOutput;
   Result.KeepInputOpen := True;
 end;
 

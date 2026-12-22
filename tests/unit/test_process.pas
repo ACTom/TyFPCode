@@ -20,7 +20,10 @@ type
 
   TProcessSessionTests = class(TTestCase)
   private
+    FPassed: UTF8String;
     FTempDir: string;
+    procedure TakeChunk(Sender: TObject; const AText: UTF8String;
+      AIsStdErr: Boolean);
     function CaptureStartFailure(const ASpec: TProcessSpec): string;
     function EchoSpec: TProcessSpec;
     function EmptySpec: TProcessSpec;
@@ -42,6 +45,7 @@ type
     procedure DeadProcessAnswersFalse;
     procedure WritingToAChildThatDoesNotReadReturnsAtOnce;
     procedure WhatIsWrittenArrivesWholeAndInOrder;
+    procedure APassingSessionHandsOnEveryByte;
     procedure EndingTheInputDeliversWhatWasWrittenFirst;
     procedure FreeingASessionWithUnreadInputIsPrompt;
     procedure DetachingWithUnreadInputIsPrompt;
@@ -375,6 +379,54 @@ begin
       '', [rfReplaceAll])));
     AssertTrue('in the order it was written', Expected =
       StringReplace(string(Session.StdOutText), #13, '', [rfReplaceAll]));
+  finally
+    Session.Free;
+  end;
+end;
+
+procedure TProcessSessionTests.TakeChunk(Sender: TObject;
+  const AText: UTF8String; AIsStdErr: Boolean);
+begin
+  if not AIsStdErr then
+    FPassed := FPassed + AText;
+end;
+
+procedure TProcessSessionTests.APassingSessionHandsOnEveryByte;
+const
+  LineBytes = 200;
+var
+  Deadline: QWord;
+  Expected, Line: UTF8String;
+  Index: Integer;
+  Session: TDetachProbeSession;
+  Spec: TProcessSpec;
+begin
+  FPassed := '';
+  Expected := '';
+  Spec := EchoSpec;
+  Spec.MaxBufferedBytes := ProcessPassesOutput;
+  Session := TDetachProbeSession.Create;
+  try
+    Session.OnChunk := @TakeChunk;
+    Session.Start(Spec);
+    for Index := 1 to 3 * Integer(ProcessRetentionDefaultBytes) div LineBytes do
+    begin
+      Line := Format('%.8d', [Index]) + StringOfChar('x', LineBytes - 10);
+      Expected := Expected + Line + #13#10;
+      Session.WriteLine(Line + #13);
+    end;
+    Session.EndInput;
+    Deadline := GetTickCount64 + EchoDeadlineMs;
+    while Session.Running and (GetTickCount64 < Deadline) do
+    begin
+      Session.Poll;
+      Sleep(1);
+    end;
+    AssertEquals('every byte arrives', Length(Expected), Length(FPassed));
+    AssertTrue('and nothing of ours stands between them',
+      FPassed = Expected);
+    AssertEquals('nothing is kept beside it', '',
+      string(Session.StdOutText));
   finally
     Session.Free;
   end;

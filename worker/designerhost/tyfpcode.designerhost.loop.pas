@@ -5,7 +5,7 @@ unit tyfpcode.designerhost.loop;
 interface
 
 uses
-  Classes, SysUtils, Forms, tyfpcode.design.protocol,
+  Classes, SysUtils, Forms, InterfaceBase, tyfpcode.design.protocol,
   tyfpcode.designerhost.engine;
 
 type
@@ -14,13 +14,18 @@ type
     FEngine: TTyDesignerHostEngine;
     FFinished: Boolean;
     FAnswers: THandle;
+    FEnded: Boolean;
+    FGuard: TRTLCriticalSection;
+    FHandler: PEventHandler;
     FLines: TStringList;
+    FSignal: THandle;
+    FTaken: TStringList;
     procedure AnswerLine(const ALine: string);
     procedure AnswerWhileBusy;
-    procedure HandleEnd(Data: PtrInt);
     procedure HandleException(Sender: TObject; E: Exception);
     procedure HandleFormShown(Sender: TObject; Form: TCustomForm);
-    procedure HandleLine(Data: PtrInt);
+    procedure HandleSignal(AData: PtrInt; AFlags: DWord);
+    procedure RaiseDialog(const ARequest: TTyDesignerRequest);
     procedure HandleNotice(Sender: TObject;
       const AResponse: TTyDesignerResponse);
   public
@@ -28,12 +33,14 @@ type
     destructor Destroy; override;
     procedure Respond(const AResponse: TTyDesignerResponse);
     procedure Run;
+    procedure Take(const ALine: string);
+    procedure TakeEnd;
   end;
 
 implementation
 
 uses
-  Windows;
+  Windows, LCLIntf;
 
 type
   TTyLineReader = class(TThread)
@@ -43,10 +50,6 @@ type
     procedure Execute; override;
   public
     constructor Create(ALoop: TTyDesignerHostLoop);
-  end;
-
-  TTyLine = class
-    Text: string;
   end;
 
 constructor TTyLineReader.Create(ALoop: TTyDesignerHostLoop);
@@ -61,7 +64,6 @@ var
   Buffer: array[0..65535] of Char;
   Cut: SizeInt;
   Got: DWord;
-  Line: TTyLine;
   Rest, Part: string;
 begin
   Rest := '';
@@ -74,14 +76,12 @@ begin
     Cut := Pos(DesignerProtocolLineTerminator, Rest);
     while Cut > 0 do
     begin
-      Line := TTyLine.Create;
-      Line.Text := Copy(Rest, 1, Cut - 1);
+      FLoop.Take(Copy(Rest, 1, Cut - 1));
       Delete(Rest, 1, Cut);
-      Application.QueueAsyncCall(@FLoop.HandleLine, PtrInt(Line));
       Cut := Pos(DesignerProtocolLineTerminator, Rest);
     end;
   end;
-  Application.QueueAsyncCall(@FLoop.HandleEnd, 0);
+  FLoop.TakeEnd;
 end;
 
 constructor TTyDesignerHostLoop.Create(AEngine: TTyDesignerHostEngine);
@@ -89,6 +89,10 @@ begin
   inherited Create;
   FEngine := AEngine;
   FLines := TStringList.Create;
+  FTaken := TStringList.Create;
+  InitCriticalSection(FGuard);
+  FSignal := CreateEvent(nil, False, False, nil);
+  FHandler := AddEventHandler(FSignal, 0, @HandleSignal, 0);
   FAnswers := GetStdHandle(STD_OUTPUT_HANDLE);
   TextRec(Output).Handle := TextRec(ErrOutput).Handle;
   TextRec(StdOut).Handle := TextRec(StdErr).Handle;
@@ -104,14 +108,56 @@ begin
   Screen.RemoveAllHandlersOfObject(Self);
   Application.OnException := nil;
   FEngine.OnNotice := nil;
+  RemoveEventHandler(FHandler);
+  CloseHandle(FSignal);
+  DoneCriticalSection(FGuard);
+  FTaken.Free;
   FLines.Free;
   inherited Destroy;
 end;
 
-procedure TTyDesignerHostLoop.HandleEnd(Data: PtrInt);
+procedure TTyDesignerHostLoop.Take(const ALine: string);
+var
+  Reason: string;
+  Request: TTyDesignerRequest;
 begin
-  FFinished := True;
-  Application.Terminate;
+  if (Pos('"' + DesignerVerbName(dsvRaise) + '"', ALine) > 0) and
+    DecodeDesignerRequest(ALine, Request, Reason) and
+    (Request.Verb = dsvRaise) then
+  begin
+    RaiseDialog(Request);
+    Exit;
+  end;
+  EnterCriticalSection(FGuard);
+  try
+    FTaken.Add(ALine);
+  finally
+    LeaveCriticalSection(FGuard);
+  end;
+  SetEvent(FSignal);
+end;
+
+procedure TTyDesignerHostLoop.TakeEnd;
+begin
+  FEnded := True;
+  SetEvent(FSignal);
+end;
+
+procedure TTyDesignerHostLoop.RaiseDialog(
+  const ARequest: TTyDesignerRequest);
+var
+  Response: TTyDesignerResponse;
+begin
+  FEngine.RaiseWindow;
+  Response := Default(TTyDesignerResponse);
+  Response.Verb := ARequest.Verb;
+  Response.Correlation := ARequest.Correlation;
+  Response.SessionId := FEngine.SessionId;
+  Response.SessionGeneration := FEngine.SessionGeneration;
+  Response.LfmDocumentVersion := ARequest.LfmDocumentVersion;
+  Response.DesignRevision := ARequest.DesignRevision;
+  Response.Outcome := dvoOk;
+  Respond(Response);
 end;
 
 procedure TTyDesignerHostLoop.HandleException(Sender: TObject; E: Exception);
@@ -136,12 +182,23 @@ begin
   SetForegroundWindow(Form.Handle);
 end;
 
-procedure TTyDesignerHostLoop.HandleLine(Data: PtrInt);
+procedure TTyDesignerHostLoop.HandleSignal(AData: PtrInt; AFlags: DWord);
 var
   Line: string;
 begin
-  FLines.Add(TTyLine(Data).Text);
-  TTyLine(Data).Free;
+  EnterCriticalSection(FGuard);
+  try
+    FLines.AddStrings(FTaken);
+    FTaken.Clear;
+  finally
+    LeaveCriticalSection(FGuard);
+  end;
+  if FEnded then
+  begin
+    FFinished := True;
+    Application.Terminate;
+    Exit;
+  end;
   if FEngine.Handling then
   begin
     AnswerWhileBusy;
@@ -157,22 +214,14 @@ end;
 
 procedure TTyDesignerHostLoop.AnswerWhileBusy;
 var
-  Index: Integer;
   Line: string;
-  Reason: string;
-  Request: TTyDesignerRequest;
 begin
-  Index := 0;
-  while Index < FLines.Count do
-    if FEngine.DialogOpen or (DecodeDesignerRequest(FLines[Index], Request,
-      Reason) and (Request.Verb = dsvRaise)) then
-    begin
-      Line := FLines[Index];
-      FLines.Delete(Index);
-      AnswerLine(Line);
-    end
-    else
-      Inc(Index);
+  while (FLines.Count > 0) and FEngine.DialogOpen do
+  begin
+    Line := FLines[0];
+    FLines.Delete(0);
+    AnswerLine(Line);
+  end;
 end;
 
 procedure TTyDesignerHostLoop.AnswerLine(const ALine: string);
@@ -224,12 +273,17 @@ var
 begin
   Line := AResponse.Encode + DesignerProtocolLineTerminator;
   Place := 1;
-  while Place <= Length(Line) do
-  begin
-    if not WriteFile(FAnswers, Line[Place],
-      Length(Line) - Place + 1, Written, nil) or (Written = 0) then
-      Exit;
-    Inc(Place, Written);
+  EnterCriticalSection(FGuard);
+  try
+    while Place <= Length(Line) do
+    begin
+      if not WriteFile(FAnswers, Line[Place],
+        Length(Line) - Place + 1, Written, nil) or (Written = 0) then
+        Exit;
+      Inc(Place, Written);
+    end;
+  finally
+    LeaveCriticalSection(FGuard);
   end;
 end;
 

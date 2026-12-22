@@ -67,6 +67,7 @@ type
     function Handle(const ARequest: TTyDesignerRequest): TTyDesignerResponse;
     function DialogOpen: Boolean;
     function WindowOpen: Boolean;
+    procedure RaiseWindow;
     function IsDialog(AForm: TCustomForm): Boolean;
     function Scene: string;
     property Desk: TRect read FDesk;
@@ -681,6 +682,7 @@ type
     Stage: HWND;
     Found: Boolean;
     ClassText: string;
+    Window: HWND;
   end;
   PTyDialogSearch = ^TTyDialogSearch;
 
@@ -699,6 +701,8 @@ begin
     Search^.Found := (Bounds.Right > Bounds.Left) and
       (Bounds.Bottom > Bounds.Top) and ((Search^.ClassText = '') or
       (Search^.ClassText = Named));
+    if Search^.Found then
+      Search^.Window := AWindow;
   end;
   Result := not Search^.Found;
 end;
@@ -711,6 +715,18 @@ end;
 function TTyDesignerHostEngine.WindowOpen: Boolean;
 begin
   Result := WindowSeen('');
+end;
+
+procedure TTyDesignerHostEngine.RaiseWindow;
+var
+  Search: TTyDialogSearch;
+begin
+  Search := Default(TTyDialogSearch);
+  if Assigned(FStage) and FStage.HandleAllocated then
+    Search.Stage := FStage.Handle;
+  EnumThreadWindows(MainThreadID, @NoteDialog, LPARAM(@Search));
+  if Search.Found then
+    SetForegroundWindow(Search.Window);
 end;
 
 function TTyDesignerHostEngine.WindowSeen(const AClass: string): Boolean;
@@ -759,7 +775,6 @@ end;
 function TTyDesignerHostEngine.Handle(
   const ARequest: TTyDesignerRequest): TTyDesignerResponse;
 var
-  Index: Integer;
   KnownRevision, KnownVersion: Int64;
   Reason: string;
 begin
@@ -768,15 +783,6 @@ begin
   Result.Correlation := ARequest.Correlation;
   Result.Outcome := dvoProtocolError;
   Describe(Result);
-  if ARequest.Verb = dsvRaise then
-  begin
-    for Index := 0 to Screen.CustomFormCount - 1 do
-      if Screen.CustomForms[Index].Visible and
-        IsDialog(Screen.CustomForms[Index]) then
-        SetForegroundWindow(Screen.CustomForms[Index].Handle);
-    Result.Outcome := dvoOk;
-    Exit;
-  end;
   if FHandling then
   begin
     Result.Outcome := dvoBusy;
