@@ -200,6 +200,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="unit/test_backgroundrefresh.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="unit/test_documentstore.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>

@@ -53,6 +53,7 @@ type
     destructor Destroy; override;
     procedure Start;
     procedure Poll;
+    function TakeSnapshot: TTyRepositorySnapshot;
     property Error: string read FError;
     property Phase: TTySnapshotRefreshPhase read FPhase;
     property Root: string read FRoot;
@@ -524,6 +525,12 @@ begin
     FRunner.RequestStop;
     FailRefresh(FStepCommand + ' timed out in ' + FRoot);
   end;
+end;
+
+function TTySnapshotRefresh.TakeSnapshot: TTyRepositorySnapshot;
+begin
+  Result := FSnapshot;
+  FSnapshot := nil;
 end;
 
 end.

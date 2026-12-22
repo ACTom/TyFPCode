@@ -37,7 +37,7 @@ uses
   tyfpcode.term.tabs,
   tyfpcode.term.tools,
   tyfpcode.vcs.merge, tyfpcode.vcs.snapshot,
-  tyfpcode.vcs.snapshotrefresh,
+  tyfpcode.vcs.backgroundrefresh,
   tyfpcode.multiview.registry,
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.apiexplorerframe, tyfpcode.ui.theme,
@@ -231,8 +231,7 @@ type
     FSourceControlView: TTySourceControlView;
     FSourceSnapshot: TTyRepositorySnapshot;
     FSourceKey: string;
-    FSourceRefresh: TTySnapshotRefresh;
-    FSourceRefreshDoneTick: QWord;
+    FSourceRefresh: TTyBackgroundRefresh;
     FMergeFrame: TTyMergeFrame;
     FNewItemFrame: TTyNewItemFlowFrame;
     FExportFrame: TTyExportFlowFrame;
@@ -1333,7 +1332,6 @@ const
   MainFormCommandLineMissingFormat =
     'The file named on the command line was not found: %s';
   PollIntervalMs = 50;
-  SourceRefreshIntervalMs = QWord(2000);
 
 type
   TWorkbenchDialogs = class(TInterfacedObject, ITyAppDialogs)
@@ -8420,45 +8418,21 @@ end;
 
 procedure TMainForm.UpdateSourceRefresh;
 var
-  NowTick: QWord;
   Root: string;
 begin
   Root := '';
   if FWorkspace.IsOpen then
     Root := FWorkspace.Root;
-  if Root = '' then
-  begin
-    FSourceRefresh.Free;
-    FSourceRefresh := nil;
-    FSourceRefreshDoneTick := 0;
-    Exit;
-  end;
   if Assigned(FSourceRefresh) and
     not SameText(FSourceRefresh.Root, Root) then
-  begin
-    FSourceRefresh.Free;
-    FSourceRefresh := nil;
-    FSourceRefreshDoneTick := 0;
-  end;
+    FreeAndNil(FSourceRefresh);
+  if Root = '' then
+    Exit;
   if not Assigned(FSourceRefresh) then
-    FSourceRefresh := TTySnapshotRefresh.Create(
+    FSourceRefresh := TTyBackgroundRefresh.Create(
       TProcessSessionFactory.Create, Root,
       FController.RepositoryRegistry.GitExecutable);
   FSourceRefresh.Poll;
-  if FSourceRefresh.Phase = srpIdle then
-    FSourceRefresh.Start
-  else if FSourceRefresh.Phase = srpComplete then
-  begin
-    NowTick := GetTickCount64;
-    if FSourceRefreshDoneTick = 0 then
-      FSourceRefreshDoneTick := NowTick
-    else if NowTick - FSourceRefreshDoneTick >=
-      SourceRefreshIntervalMs then
-    begin
-      FSourceRefreshDoneTick := 0;
-      FSourceRefresh.Start;
-    end;
-  end;
 end;
 
 function LatestTaskRun(AController: TAppController;
@@ -8832,9 +8806,8 @@ end;
 
 procedure TMainForm.RequestSourceRefresh;
 begin
-  FSourceRefreshDoneTick := 0;
-  if Assigned(FSourceRefresh) and (FSourceRefresh.Phase <> srpRunning) then
-    FSourceRefresh.Start;
+  if Assigned(FSourceRefresh) then
+    FSourceRefresh.Request;
 end;
 
 procedure TMainForm.HandleSourceControlOpen(Sender: TTyCustomTreeView;
