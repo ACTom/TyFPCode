@@ -59,6 +59,7 @@ uses
   test_mainform_startcenter,
   test_paths,
   test_backgroundrefresh,
+  test_backgroundstart,
   test_documentstore,
   test_workspace,
   test_session,
