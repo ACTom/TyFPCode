@@ -53,8 +53,11 @@ New verbs, appended:
 | `copy` | the selection as lfm text | text |
 | `raise` | the open dialog in front | |
 
+While a modal dialog is open the host also sends a `frame` nobody asked for, when what the user did in the
+dialog changed the picture, as an Apply button does. The text follows when the dialog closes.
+
 `change` operations: `bounds`, `create`, `delete`, `set`, `reset`, `edit`, `verb`, `default`, `event`,
-`rename`, `parent`, `order`, `align`, `size`, `scale`, `mirror`, `taborder`, `paste`. The host may also send
+`rename`, `parent`, `order`, `place`, `align`, `size`, `scale`, `mirror`, `taborder`, `paste`. The host may also send
 a change nobody asked for, from an editor window that stays open, such as the collection editor.
 
 Ruling: one `change` per finished gesture replaces the spec's Begin, Update, Prepare, Accept and Abort —

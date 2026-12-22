@@ -43,6 +43,7 @@ type
     procedure ARenameReachesTheUnit;
     procedure TheTreeSelectsAndIsSelected;
     procedure ComponentsAreDraggedInTheTree;
+    procedure MenuItemsAreDraggedInTheTree;
     procedure AligningAndOrderingFromTheMenu;
     procedure AMenuIsBuiltItemByItem;
     procedure ACollectionIsEditedInItsOwnWindow;
@@ -562,6 +563,31 @@ begin
   Settle;
   AssertEquals('each drop is one step of undo', SampleLfm, LfmText);
   KeepPicture('ComponentsAreDraggedInTheTree');
+end;
+
+procedure TMainFormDesignEditingTests.MenuItemsAreDraggedInTheTree;
+const
+  MenuLfm = 'object Form1: TForm1'#10'  Left = 300'#10'  Height = 200'#10 +
+    '  Top = 200'#10'  Width = 300'#10'  ClientHeight = 200'#10 +
+    '  ClientWidth = 300'#10'  LCLVersion = ''4.4.0.0'''#10 +
+    '  object Menu1: TPopupMenu'#10'    Left = 20'#10'    Top = 20'#10 +
+    '    object ItemA: TMenuItem'#10'      Caption = ''A'''#10'    end'#10 +
+    '    object ItemB: TMenuItem'#10'      Caption = ''B'''#10'    end'#10 +
+    '    object ItemC: TMenuItem'#10'      Caption = ''C'''#10'    end'#10 +
+    '  end'#10'end'#10;
+begin
+  OpenDesign(MenuLfm, SampleUnit);
+  DragInTree('ItemC', 'ItemA', 0);
+  AssertEquals('above another', 'Form1,Menu1,ItemC,ItemA,ItemB',
+    JoinNames(Inspector.TreeNames));
+  DragInTree('ItemC', 'ItemA', 2);
+  AssertEquals('below another', 'Form1,Menu1,ItemA,ItemC,ItemB',
+    JoinNames(Inspector.TreeNames));
+  DragInTree('ItemB', 'ItemA', 1);
+  AssertEquals('into another', 'Form1,Menu1,ItemA,ItemB,ItemC',
+    JoinNames(Inspector.TreeNames));
+  AssertTrue('as a submenu', Has('      object ItemB: TMenuItem'#10,
+    LfmText));
 end;
 
 procedure TMainFormDesignEditingTests.AligningAndOrderingFromTheMenu;

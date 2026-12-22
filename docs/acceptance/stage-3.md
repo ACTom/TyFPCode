@@ -57,7 +57,7 @@ no window path reached. What there is:
 | In the window | Is |
 | --- | --- |
 | Components, right | every component the packages register, by page with its icon, a search box, the last used and the project's frames; placed by a click, by drawing, by double click |
-| Object Inspector, left | the component tree; Properties and Events with Lazarus's own property editors behind them, for one component or several; a filter; the handlers that fit an event |
+| Object Inspector, left | the component tree, where dragging moves components into or beside others; Properties and Events with Lazarus's own property editors behind them, for one component or several; a filter; the handlers that fit an event |
 | Canvas | selection, band, eight handles, grid and guidelines with a size hint, keys, cut, copy, paste, delete, tab order, align, size, order, parent, the component's own actions, page tabs, the form's size |
 | Menu editor | under the canvas when a menu is selected, and the menu bar drawn on the form |
 | Unit | fields, `uses`, handlers and renames follow the form; the lfm changes only where the design did |
@@ -103,7 +103,7 @@ list box borders, a form with nested pages, panels and groups in the shine of a 
 
 ### Suites
 
-3790 tests in all, run suite by suite rather than by the gate. Two failed under load and passed alone. In the
+3796 tests in all, run suite by suite rather than by the gate. Two failed under load and passed alone. In the
 last run the desktop was locked, and eight tests of `TMainFormOverlaysTests` and `TMainFormStructuredTests`
 that need the real cursor failed; they had passed earlier that day. The gate has to run on an unlocked desktop.
 
@@ -124,10 +124,9 @@ first time: `TTyListGroupPanel` as a palette, `TTyTabSet` in the inspector, `TTy
 
 ### Not in this phase
 
-- Dragging in the component tree, a live preview inside a running property dialog, and several forms side by
-  side.
-- A designer with other packages needs the sources of TyFPCode beside it, as a clone has them. An Artifact
-  does not carry them yet; the page says so.
+- Several forms side by side.
+- A designer with other packages needs the sources of TyFPCode beside it, as Lazarus needs its own to install a
+  package. A clone has them; nothing cuts an Artifact yet, and whatever will has to carry them.
 
 **Window check for Phase 2**, in TyFPCode built from `feature/0.9-designer-editing`:
 1. File > New Item > TyControls Application, a name and an empty folder: the project opens and its form is
