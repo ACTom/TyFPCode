@@ -42,6 +42,10 @@ type
     procedure ChangeDefault(const ARequest: TTyDesignRequest);
     procedure ChangeDelete(const ARequest: TTyDesignRequest);
     procedure ChangeOrder(const ARequest: TTyDesignRequest);
+    procedure ChangePlace(const ARequest: TTyDesignRequest);
+    procedure PlaceBeside(AComponent, AAnchor: TComponent;
+      ABefore: Boolean);
+    procedure TakeInto(AComponent, AParent: TComponent);
     procedure ChangeParent(const ARequest: TTyDesignRequest);
     procedure ChangePaste(const ARequest: TTyDesignRequest);
     procedure ChangeProperty(const ARequest: TTyDesignRequest);
@@ -93,6 +97,7 @@ resourcestring
   ChangeNameInvalid = '"%s" is not a name.';
   ChangeNoSuchValue = '%s does not take the value "%s".';
   ChangeNoMenu = '%s is no menu.';
+  ChangeNotBeside = '%s cannot stand beside %s.';
   ChangeNoVerb = '%s offers no such action.';
 
 function LeftOf(AComponent: TComponent): Integer;
@@ -528,9 +533,100 @@ begin
   FEnvironment.NoteChange;
 end;
 
+procedure TTyDesignChanges.TakeInto(AComponent, AParent: TComponent);
+var
+  Outer: TComponent;
+begin
+  if not (AComponent is TControl) or (AComponent = FEnvironment.Root) or
+    (csAncestor in AComponent.ComponentState) or
+    not FEnvironment.AcceptsChildren(AParent) then
+    raise ETyDesignChange.CreateFmt(ChangeNoParent, [AComponent.Name,
+      AParent.Name]);
+  Outer := AParent;
+  while Outer is TControl do
+  begin
+    if Outer = AComponent then
+      raise ETyDesignChange.CreateFmt(ChangeIntoItself, [AComponent.Name]);
+    Outer := TControl(Outer).Parent;
+  end;
+  TControl(AComponent).Parent := TWinControl(AParent);
+end;
+
+function SteppedTo(AFrom, AAnchor: Integer; ABefore: Boolean): Integer;
+begin
+  Result := AAnchor;
+  if ABefore and (AFrom < AAnchor) then
+    Dec(Result)
+  else if not ABefore and (AFrom > AAnchor) then
+    Inc(Result);
+end;
+
+procedure TTyDesignChanges.PlaceBeside(AComponent, AAnchor: TComponent;
+  ABefore: Boolean);
+var
+  Parent: TWinControl;
+begin
+  if (AComponent is TControl) <> (AAnchor is TControl) then
+    raise ETyDesignChange.CreateFmt(ChangeNotBeside, [AComponent.Name,
+      AAnchor.Name]);
+  if not (AComponent is TControl) then
+  begin
+    AComponent.ComponentIndex := SteppedTo(AComponent.ComponentIndex,
+      AAnchor.ComponentIndex, ABefore);
+    Exit;
+  end;
+  if IsPublishedProp(AComponent, 'PageIndex') and
+    IsPublishedProp(AAnchor, 'PageIndex') then
+  begin
+    SetOrdProp(AComponent, 'PageIndex', SteppedTo(GetOrdProp(AComponent,
+      'PageIndex'), GetOrdProp(AAnchor, 'PageIndex'), ABefore));
+    Exit;
+  end;
+  Parent := TControl(AComponent).Parent;
+  if not Assigned(Parent) or (TControl(AAnchor).Parent <> Parent) then
+    raise ETyDesignChange.CreateFmt(ChangeNotBeside, [AComponent.Name,
+      AAnchor.Name]);
+  Parent.SetControlIndex(TControl(AComponent), SteppedTo(
+    Parent.GetControlIndex(TControl(AComponent)),
+    Parent.GetControlIndex(TControl(AAnchor)), ABefore));
+end;
+
+procedure TTyDesignChanges.ChangePlace(const ARequest: TTyDesignRequest);
+var
+  Anchor, Component, Parent: TComponent;
+  Before: Boolean;
+  Index: Integer;
+  Places: TTyDesignPlaces;
+  Reason: string;
+begin
+  if not DecodeDesignPlaces(ARequest.Text, Places, Reason) then
+    raise ETyDesignChange.Create(Reason);
+  Parent := ComponentAt(ARequest.Parent);
+  Anchor := nil;
+  if ARequest.Name <> '' then
+    Anchor := ComponentAt(ARequest.Name);
+  Before := ARequest.Value = 'before';
+  for Index := 0 to High(Places) do
+  begin
+    Component := ComponentAt(Places[Index].Name);
+    if (Component is TControl) and (TControl(Component).Parent <> Parent) then
+    begin
+      TakeInto(Component, Parent);
+      TControl(Component).SetBounds(Places[Index].Left, Places[Index].Top,
+        Places[Index].Width, Places[Index].Height);
+    end;
+    if Assigned(Anchor) and (Anchor <> Component) then
+      PlaceBeside(Component, Anchor, Before);
+    Anchor := Component;
+    Before := False;
+  end;
+  FLabel := 'Move ' + JoinNames(ARequest.Selection);
+  FEnvironment.NoteChange;
+end;
+
 procedure TTyDesignChanges.ChangeParent(const ARequest: TTyDesignRequest);
 var
-  Component, Outer, Parent: TComponent;
+  Component, Parent: TComponent;
   Index: Integer;
   Places: TTyDesignPlaces;
   Reason: string;
@@ -544,19 +640,7 @@ begin
   for Index := 0 to High(Places) do
   begin
     Component := ComponentAt(Places[Index].Name);
-    if not (Component is TControl) or (Component = FEnvironment.Root) or
-      (csAncestor in Component.ComponentState) then
-      raise ETyDesignChange.CreateFmt(ChangeNoParent, [Places[Index].Name,
-        Parent.Name]);
-    Outer := Parent;
-    while Outer is TControl do
-    begin
-      if Outer = Component then
-        raise ETyDesignChange.CreateFmt(ChangeIntoItself,
-          [Places[Index].Name]);
-      Outer := TControl(Outer).Parent;
-    end;
-    TControl(Component).Parent := TWinControl(Parent);
+    TakeInto(Component, Parent);
     TControl(Component).SetBounds(Places[Index].Left, Places[Index].Top,
       Places[Index].Width, Places[Index].Height);
   end;
@@ -834,6 +918,7 @@ begin
     'rename': ChangeRename(ARequest);
     'parent': ChangeParent(ARequest);
     'order': ChangeOrder(ARequest);
+    'place': ChangePlace(ARequest);
     'taborder': ChangeTabOrder(ARequest);
     'paste': ChangePaste(ARequest);
     'verb': ChangeVerb(ARequest);

@@ -13,7 +13,7 @@ object TyObjectInspectorFrame: TTyObjectInspectorFrame
     Width = 300
     Align = alTop
     TabOrder = 0
-    Options = [toMultiSelect, toFullRowSelect]
+    Options = [toMultiSelect, toFullRowSelect, toNodeDrag]
     DefaultNodeHeight = 22
     HideSelection = False
   end

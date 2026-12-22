@@ -317,7 +317,7 @@ end;
 function DesignSceneChildren(const AScene: TTyDesignScene;
   const AParent: string): TStringArray;
 var
-  Index, Place: Integer;
+  Index, Order, Place: Integer;
   Orders: array of Integer;
 begin
   Result := nil;
@@ -326,15 +326,14 @@ begin
   begin
     if not SameText(AScene.Items[Index].ParentName, AParent) then
       Continue;
+    Order := MaxInt;
+    if AScene.Items[Index].IsMenuItem or AScene.Items[Index].IsControl then
+      Order := AScene.Items[Index].Z;
     Place := Length(Result);
-    if AScene.Items[Index].IsMenuItem then
-      while (Place > 0) and (Orders[Place - 1] > AScene.Items[Index].Z) do
-        Dec(Place);
+    while (Place > 0) and (Orders[Place - 1] > Order) do
+      Dec(Place);
     Insert(AScene.Items[Index].Name, Result, Place);
-    if AScene.Items[Index].IsMenuItem then
-      Insert(AScene.Items[Index].Z, Orders, Place)
-    else
-      Insert(-1, Orders, Place);
+    Insert(Order, Orders, Place);
   end;
 end;
 

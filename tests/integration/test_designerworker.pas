@@ -45,6 +45,7 @@ type
     procedure TextThatIsNoFormIsRefusedWithItsLine;
     procedure TheFrameIsRealPixels;
     procedure StandardControlsFollowTheSystemTheme;
+    procedure AComponentIsPlacedBesideAnother;
     procedure APanelDrawsItsOwnCaption;
     procedure TheUpperControlCoversTheLower;
     procedure TheSceneGivesEveryControlItsPlace;
@@ -498,6 +499,86 @@ begin
     FRoot + 'sample.lfm', SampleUnit));
   AssertHas('the reason names the line', '3', FHost.Reason);
   OpenSample;
+end;
+
+procedure TDesignerWorkerTests.AComponentIsPlacedBesideAnother;
+
+  function PlaceAt(const AName, AParent, ABeside, AWhere: string): Boolean;
+  var
+    Places: TTyDesignPlaces;
+    Request: TTyDesignerRequest;
+  begin
+    SetLength(Places, 1);
+    Places[0].Name := AName;
+    Places[0].Left := 12;
+    Places[0].Top := 50;
+    Places[0].Width := 60;
+    Places[0].Height := 23;
+    Request := Default(TTyDesignerRequest);
+    Request.Operation := 'place';
+    Request.Components := AName;
+    Request.ParentName := AParent;
+    Request.Name := ABeside;
+    Request.Value := AWhere;
+    Request.Payload := EncodeDesignPlaces(Places);
+    Result := FHost.ChangeAs(Request);
+  end;
+
+  function Order(const ANames: array of string): Boolean;
+  var
+    Index, Last, Place: Integer;
+  begin
+    Last := 0;
+    for Index := 0 to High(ANames) do
+    begin
+      Place := Pos('object ' + ANames[Index] + ':', FHost.Lfm);
+      if Place <= Last then
+        Exit(False);
+      Last := Place;
+    end;
+    Result := True;
+  end;
+
+begin
+  AssertTrue('the form opens: ' + FHost.Reason, FHost.Open(
+    'object Form1: TForm1'#10'  Left = 0'#10'  Height = 200'#10 +
+    '  Top = 0'#10'  Width = 300'#10'  ClientHeight = 200'#10 +
+    '  ClientWidth = 300'#10 +
+    '  object Panel1: TPanel'#10'    Left = 8'#10'    Height = 90'#10 +
+    '    Top = 8'#10'    Width = 120'#10'    TabOrder = 0'#10 +
+    '    object Edit1: TEdit'#10'      Left = 4'#10'      Height = 23'#10 +
+    '      Top = 4'#10'      Width = 60'#10'      TabOrder = 0'#10 +
+    '    end'#10'  end'#10 +
+    '  object Button1: TButton'#10'    Left = 150'#10'    Height = 25'#10 +
+    '    Top = 8'#10'    Width = 60'#10'    TabOrder = 1'#10'  end'#10 +
+    '  object Pages1: TPageControl'#10'    Left = 8'#10'    Height = 90'#10 +
+    '    Top = 104'#10'    Width = 200'#10'    ActivePage = Sheet1'#10 +
+    '    TabIndex = 0'#10'    TabOrder = 2'#10 +
+    '    object Sheet1: TTabSheet'#10'      Caption = ''1'''#10'    end'#10 +
+    '    object Sheet2: TTabSheet'#10'      Caption = ''2'''#10'    end'#10 +
+    '  end'#10 +
+    '  object Timer1: TTimer'#10'    Left = 220'#10'    Top = 8'#10 +
+    '  end'#10 +
+    '  object Timer2: TTimer'#10'    Left = 250'#10'    Top = 8'#10 +
+    '  end'#10'end'#10, FRoot + 'sample.lfm', SampleUnit));
+  AssertTrue('a control goes into the panel: ' + FHost.Reason,
+    PlaceAt('Button1', 'Panel1', 'Edit1', 'before'));
+  AssertHas('at the place given', '    object Button1: TButton'#10 +
+    '      Left = 12'#10, FHost.Lfm);
+  AssertTrue('before the other', Order(['Panel1', 'Button1', 'Edit1']));
+  AssertEquals('as one step', 'Move Button1', FHost.LastChange.LabelText);
+  AssertTrue('and behind it: ' + FHost.Reason,
+    PlaceAt('Button1', 'Panel1', 'Edit1', 'after'));
+  AssertTrue('without moving elsewhere', Order(['Panel1', 'Edit1',
+    'Button1']));
+  AssertTrue('pages change places: ' + FHost.Reason,
+    PlaceAt('Sheet2', 'Pages1', 'Sheet1', 'before'));
+  AssertTrue('the second is first', Order(['Pages1', 'Sheet2', 'Sheet1']));
+  AssertTrue('so do components that are not seen: ' + FHost.Reason,
+    PlaceAt('Timer2', 'Form1', 'Timer1', 'before'));
+  AssertTrue('the second timer is first', Order(['Timer2', 'Timer1']));
+  AssertFalse('a control does not go into itself',
+    PlaceAt('Panel1', 'Panel1', '', ''));
 end;
 
 function TDesignerWorkerTests.Drawn(AX, AY: Integer): LongWord;

@@ -19,6 +19,7 @@ type
     procedure PickComponent(const AClassText: string;
       AShift: Boolean = False);
     procedure RunMenu(const APath: string);
+    procedure DragInTree(const AName, ATarget: string; AThird: Integer);
     procedure SaveAll;
   published
     procedure APropertyIsChangedSavedAndTakenBack;
@@ -41,6 +42,7 @@ type
     procedure CutCopyAndPasteKeepTheComponent;
     procedure ARenameReachesTheUnit;
     procedure TheTreeSelectsAndIsSelected;
+    procedure ComponentsAreDraggedInTheTree;
     procedure AligningAndOrderingFromTheMenu;
     procedure AMenuIsBuiltItemByItem;
     procedure ACollectionIsEditedInItsOwnWindow;
@@ -58,12 +60,15 @@ implementation
 
 uses
   Windows, Types, Forms, Menus, Clipbrd, Process, tyControls.Alert,
-  tyControls.TabSet, tyControls.TabStrip,
+  tyControls.TabSet, tyControls.TabStrip, tyControls.TreeView,
   tyfpcode.app.designer, tyfpcode.app.editortabs, tyfpcode.app.quickpick,
   tyfpcode.design.details,
   tyfpcode.design.scene, tyfpcode.ui.designcanvas, tyfpcode.ui.designmenu,
   tyfpcode.ui.menueditor,
   test_support;
+
+type
+  TTyTreeAccess = class(TTyTreeView);
 
 function TMainFormDesignEditingTests.Selected: string;
 begin
@@ -487,6 +492,70 @@ begin
   Inspector.PickInTree('Button2');
   Settle;
   AssertEquals('and the design the tree', 'Button2', Selected);
+end;
+
+procedure TMainFormDesignEditingTests.DragInTree(const AName,
+  ATarget: string; AThird: Integer);
+var
+  From, Onto: TRect;
+  Tree: TTyTreeAccess;
+
+  function RowOfName(const AText: string): TRect;
+  var
+    Node: PTyTreeNode;
+  begin
+    Result := Rect(0, 0, 0, 0);
+    Node := Tree.GetFirst;
+    while Assigned(Node) do
+    begin
+      if Pos(AText + ':', Tree.NodeItem[Node].Text) = 1 then
+      begin
+        AssertTrue(AText + ' is in view', Tree.GetCellRect(Node,
+          Tree.Header.MainColumn, Result));
+        Exit;
+      end;
+      Node := Tree.GetNext(Node);
+    end;
+    Fail('the tree shows ' + AText);
+  end;
+
+begin
+  Tree := TTyTreeAccess(Inspector.ComponentTree);
+  From := RowOfName(AName);
+  Onto := RowOfName(ATarget);
+  Tree.MouseDown(mbLeft, [ssLeft], 80, (From.Top + From.Bottom) div 2);
+  Tree.MouseMove([ssLeft], 84, (From.Top + From.Bottom) div 2 + 6);
+  Tree.MouseMove([ssLeft], 84, Onto.Top + (Onto.Bottom - Onto.Top) *
+    (2 * AThird + 1) div 6);
+  Tree.MouseUp(mbLeft, [], 84, Onto.Top + (Onto.Bottom - Onto.Top) *
+    (2 * AThird + 1) div 6);
+  Application.ProcessMessages;
+  Settle;
+end;
+
+procedure TMainFormDesignEditingTests.ComponentsAreDraggedInTheTree;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  DragInTree('Button1', 'Panel1', 1);
+  AssertTrue('dropped on a panel it moves into it', Has(
+    '    object Button1: TButton'#10, LfmText));
+  AssertEquals('the tree shows where it is',
+    'Form1,Panel1,Edit1,Button1,Button2,Timer1',
+    JoinNames(Inspector.TreeNames));
+  AssertEquals('it is selected', 'Button1', Selected);
+  DragInTree('Button1', 'Edit1', 0);
+  AssertTrue('dropped above another it stands before it',
+    Pos('object Button1', LfmText) < Pos('object Edit1', LfmText));
+  DragInTree('Timer1', 'Panel1', 1);
+  AssertEquals('what cannot be there stays',
+    'Form1,Panel1,Button1,Edit1,Button2,Timer1',
+    JoinNames(Inspector.TreeNames));
+  Designer.Undo;
+  Settle;
+  Designer.Undo;
+  Settle;
+  AssertEquals('each drop is one step of undo', SampleLfm, LfmText);
+  KeepPicture('ComponentsAreDraggedInTheTree');
 end;
 
 procedure TMainFormDesignEditingTests.AligningAndOrderingFromTheMenu;

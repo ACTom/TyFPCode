@@ -43,6 +43,7 @@ type
     const AText: string) of object;
 
   TTyDesignerStep = (tdtForward, tdtBackward);
+  TTyTreeDrop = (ttdBefore, ttdInside, ttdAfter);
 
   TTyDesignerLeft = record
     LfmPath: string;
@@ -151,6 +152,10 @@ type
     procedure Reorder(const ATo: string);
     procedure MoveToParent(const AParent: string;
       const APlaces: TTyDesignPlaces);
+    function CanDrop(const ANames: array of string; const ATarget: string;
+      ADrop: TTyTreeDrop): Boolean;
+    procedure Drop(const ANames: array of string; const ATarget: string;
+      ADrop: TTyTreeDrop);
     procedure SetTabOrder(const ANames: TStringArray);
     procedure Delete_;
     procedure CopySelection(ACut: Boolean);
@@ -230,6 +235,7 @@ const
   LossesAllowed = 1;
   DialogOperations = '|edit|verb|default|';
   RetryMs = 300;
+  DroppedIndent = 8;
   CutMark = 'cut';
 
 constructor TTyDesigner.Create(const AProcesses: ITyProcessFactory;
@@ -1275,6 +1281,163 @@ begin
   Request := ChangeRequest('parent', FSelection);
   Request.ParentName := AParent;
   Request.Payload := EncodeDesignPlaces(APlaces);
+  Queue(Request);
+end;
+
+function DropParent(const AScene: TTyDesignScene; const ATarget: string;
+  ADrop: TTyTreeDrop): string;
+var
+  Index: Integer;
+begin
+  if ADrop = ttdInside then
+    Exit(ATarget);
+  Index := DesignSceneIndexOf(AScene, ATarget);
+  if Index < 0 then
+    Exit('');
+  Result := AScene.Items[Index].ParentName;
+  if Result = '' then
+    Result := AScene.RootName;
+end;
+
+function OutermostOf(const AScene: TTyDesignScene;
+  const ANames: array of string): TStringArray;
+var
+  Covered: Boolean;
+  Name, Other: string;
+begin
+  Result := nil;
+  for Name in ANames do
+  begin
+    Covered := False;
+    for Other in ANames do
+      Covered := Covered or (not SameText(Name, Other) and
+        DesignSceneInside(AScene, Name, Other));
+    if not Covered then
+      Result := Concat(Result, [Name]);
+  end;
+end;
+
+function TTyDesigner.CanDrop(const ANames: array of string;
+  const ATarget: string; ADrop: TTyTreeDrop): Boolean;
+var
+  Item, Parent, Target: TTyDesignSceneItem;
+  Name, ParentName: string;
+  ParentPlace, Place: Integer;
+
+  function StandsIn: string;
+  begin
+    Result := Item.ParentName;
+    if Result = '' then
+      Result := FScene.RootName;
+  end;
+
+begin
+  Result := False;
+  ParentName := DropParent(FScene, ATarget, ADrop);
+  if not CanChange or (Length(ANames) = 0) or (ParentName = '') or
+    (Pos('.', ParentName) > 0) then
+    Exit;
+  Parent := Default(TTyDesignSceneItem);
+  ParentPlace := DesignSceneIndexOf(FScene, ParentName);
+  if ParentPlace >= 0 then
+    Parent := FScene.Items[ParentPlace]
+  else
+    Parent.Container := SameText(ParentName, FScene.RootName);
+  Target := Default(TTyDesignSceneItem);
+  if ADrop <> ttdInside then
+    Target := FScene.Items[DesignSceneIndexOf(FScene, ATarget)];
+  for Name in OutermostOf(FScene, ANames) do
+  begin
+    Place := DesignSceneIndexOf(FScene, Name);
+    if (Place < 0) or (Pos('.', Name) > 0) or
+      DesignSceneInside(FScene, ParentName, Name) or
+      SameText(Name, ATarget) then
+      Exit;
+    Item := FScene.Items[Place];
+    if Item.Inherited_ and not SameText(StandsIn, ParentName) then
+      Exit;
+    if Item.IsMenuItem then
+    begin
+      if (Length(ANames) > 1) or not (Parent.IsMenu or Parent.IsMenuItem) then
+        Exit;
+    end
+    else if (ADrop <> ttdInside) and
+      ((Target.IsControl <> Item.IsControl) or Target.IsMenuItem) then
+      Exit
+    else if Item.IsControl and not Parent.Container then
+      Exit
+    else if not Item.IsControl and ((ADrop = ttdInside) or
+      not SameText(ParentName, FScene.RootName)) then
+      Exit
+    else if (ADrop = ttdInside) and SameText(StandsIn, ParentName) then
+      Exit;
+  end;
+  Result := True;
+end;
+
+procedure TTyDesigner.Drop(const ANames: array of string;
+  const ATarget: string; ADrop: TTyTreeDrop);
+var
+  Bounds, Inside: TRect;
+  Child: string;
+  Index, Place: Integer;
+  Item: TTyDesignSceneItem;
+  Moved: TTyDesignPlace;
+  Name, ParentName: string;
+  Names: TStringArray;
+  Places: TTyDesignPlaces;
+  Request: TTyDesignerRequest;
+begin
+  if not CanDrop(ANames, ATarget, ADrop) then
+    Exit;
+  ParentName := DropParent(FScene, ATarget, ADrop);
+  Names := OutermostOf(FScene, ANames);
+  Item := FScene.Items[DesignSceneIndexOf(FScene, Names[0])];
+  if Item.IsMenuItem then
+  begin
+    Place := MaxInt;
+    if ADrop <> ttdInside then
+    begin
+      Place := 0;
+      for Child in DesignSceneChildren(FScene, ParentName) do
+        if SameText(Child, ATarget) then
+          Break
+        else if not SameText(Child, Names[0]) then
+          Inc(Place);
+      Inc(Place, Ord(ADrop = ttdAfter));
+    end;
+    MoveMenuItem(Names[0], ParentName, Place);
+    Exit;
+  end;
+  if not DesignSceneBounds(FScene, ParentName, Inside) then
+    Inside := Rect(0, 0, FScene.Width, FScene.Height);
+  Places := nil;
+  for Name in Names do
+  begin
+    Index := DesignSceneIndexOf(FScene, Name);
+    Item := FScene.Items[Index];
+    Moved.Name := Item.Name;
+    Moved.Left := Item.X - Inside.Left;
+    Moved.Top := Item.Y - Inside.Top;
+    Moved.Width := Item.Width;
+    Moved.Height := Item.Height;
+    Bounds := Rect(Moved.Left, Moved.Top, Moved.Left + 1, Moved.Top + 1);
+    if (Bounds.Left < 0) or (Bounds.Top < 0) or
+      (Bounds.Right >= Inside.Right - Inside.Left) or
+      (Bounds.Bottom >= Inside.Bottom - Inside.Top) then
+    begin
+      Moved.Left := DroppedIndent * (Length(Places) + 1);
+      Moved.Top := Moved.Left;
+    end;
+    Places := Concat(Places, [Moved]);
+  end;
+  Request := ChangeRequest('place', Names);
+  Request.ParentName := ParentName;
+  Request.Payload := EncodeDesignPlaces(Places);
+  if ADrop <> ttdInside then
+    Request.Name := ATarget;
+  if ADrop = ttdBefore then
+    Request.Value := 'before';
   Queue(Request);
 end;
 

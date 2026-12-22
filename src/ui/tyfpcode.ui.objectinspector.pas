@@ -36,6 +36,10 @@ type
     procedure ResetItemClick(Sender: TObject);
   private
     FCollapsed: TStringList;
+    FDragged: TStringArray;
+    FDrop: TTyTreeDrop;
+    FDropPending: Boolean;
+    FDropTarget: string;
     FDesigner: TTyDesigner;
     FEditPressedAt: QWord;
     FEditPressedPath: string;
@@ -53,6 +57,7 @@ type
     FShownPage: Integer;
     FTreeMenu: TPopupMenu;
     function DeskRect: TRect;
+    function NameOfNode(ANode: PTyTreeNode): string;
     function EventsShown: Boolean;
     function IndexOfRow(ARow: TTyValueRow): Integer;
     function RowsKeepTheirShape: Boolean;
@@ -83,6 +88,11 @@ type
     procedure HandleRowMenu(Sender: TObject);
     procedure HandleTreeCollapsed(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
+    procedure HandleTreeDragOver(Sender: TTyCustomTreeView; Src,
+      Target: PTyTreeNode; Mode: TTyTreeDropMode; var Allowed: Boolean);
+    procedure HandleTreeMoved(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure TakeDrop(Data: PtrInt);
     procedure HandleTreeDblClick(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
     procedure HandleTreeKeyDown(Sender: TObject; var Key: Word;
@@ -124,7 +134,7 @@ implementation
 {$R *.lfm}
 
 uses
-  Clipbrd, Graphics, LCLType, LCLIntf, tyControls.Edit;
+  Clipbrd, Forms, Graphics, LCLType, LCLIntf, tyControls.Edit;
 
 type
   TTyControlAccess = class(TControl);
@@ -144,6 +154,8 @@ begin
   ComponentTree.OnCollapsed := @HandleTreeCollapsed;
   ComponentTree.OnExpanded := @HandleTreeCollapsed;
   ComponentTree.OnNodeDblClick := @HandleTreeDblClick;
+  ComponentTree.OnNodeDragOver := @HandleTreeDragOver;
+  ComponentTree.OnNodeMoved := @HandleTreeMoved;
   ComponentTree.OnKeyDown := @HandleTreeKeyDown;
   ComponentTree.OnMouseUp := @HandleTreeMouseUp;
   PageTabs.OnChange := @HandlePageChange;
@@ -163,6 +175,7 @@ end;
 
 destructor TTyObjectInspectorFrame.Destroy;
 begin
+  Application.RemoveAsyncCalls(Self);
   FOpenPaths.Free;
   FCollapsed.Free;
   inherited Destroy;
@@ -233,7 +246,8 @@ procedure TTyObjectInspectorFrame.ShowParts(AParts: TTyDesignerParts);
 begin
   if not Assigned(FDesigner) then
     Exit;
-  if (tdpScene in AParts) or (tdpCatalog in AParts) then
+  if (tdpScene in AParts) or (tdpCatalog in AParts) or
+    ((FShape = '') and (tdpMessage in AParts)) then
     ShowTree;
   if AParts * [tdpScene, tdpSelection, tdpCatalog] <> [] then
     ShowSelection;
@@ -249,7 +263,7 @@ begin
   Result := AScene.RootName + ':' + AScene.RootClass;
   for Item in AScene.Items do
     Result := Result + #10 + Item.ParentName + '/' + Item.Name + ':' +
-      Item.ClassName + IntToStr(Ord(Item.IsMenuItem) * Item.Z);
+      Item.ClassName + IntToStr(Item.Z);
 end;
 
 procedure TTyObjectInspectorFrame.AddTreeItem(AParent: TTyTreeNodeItem;
@@ -400,6 +414,60 @@ begin
     FCollapsed.Delete(Place)
   else if not ComponentTree.Expanded[Node] and (Place < 0) then
     FCollapsed.Add(FNames[Index]);
+end;
+
+function TTyObjectInspectorFrame.NameOfNode(ANode: PTyTreeNode): string;
+var
+  Place: Integer;
+begin
+  Result := '';
+  if not Assigned(ANode) or not Assigned(ComponentTree.NodeItem[ANode]) then
+    Exit;
+  Place := Integer(PtrUInt(ComponentTree.NodeItem[ANode].Data)) - 1;
+  if (Place >= 0) and (Place <= High(FNames)) then
+    Result := FNames[Place];
+end;
+
+procedure TTyObjectInspectorFrame.HandleTreeDragOver(
+  Sender: TTyCustomTreeView; Src, Target: PTyTreeNode;
+  Mode: TTyTreeDropMode; var Allowed: Boolean);
+begin
+  Allowed := Allowed and Assigned(FDesigner) and not FDropPending and
+    (Mode <> dmNone);
+  if not Allowed then
+    Exit;
+  FDragged := [NameOfNode(Src)];
+  if FDesigner.IsSelected(FDragged[0]) then
+    FDragged := Copy(FDesigner.Selection);
+  FDropTarget := NameOfNode(Target);
+  case Mode of
+    dmAbove: FDrop := ttdBefore;
+    dmBelow: FDrop := ttdAfter;
+  else
+    FDrop := ttdInside;
+  end;
+  Allowed := FDesigner.CanDrop(FDragged, FDropTarget, FDrop);
+end;
+
+procedure TTyObjectInspectorFrame.HandleTreeMoved(
+  Sender: TTyCustomTreeView; Node: PTyTreeNode);
+begin
+  if FDropPending then
+    Exit;
+  FDropPending := True;
+  Application.QueueAsyncCall(@TakeDrop, 0);
+end;
+
+procedure TTyObjectInspectorFrame.TakeDrop(Data: PtrInt);
+begin
+  FDropPending := False;
+  FShape := '';
+  if not Assigned(FDesigner) then
+    Exit;
+  if FDesigner.CanDrop(FDragged, FDropTarget, FDrop) then
+    FDesigner.Drop(FDragged, FDropTarget, FDrop)
+  else
+    ShowTree;
 end;
 
 procedure TTyObjectInspectorFrame.HandleTreeDblClick(

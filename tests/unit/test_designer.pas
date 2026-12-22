@@ -91,6 +91,8 @@ type
     procedure SelectionFollowsWhatIsStillThere;
     procedure ParentsAndNeighboursAreSelected;
     procedure ABandSelectsWhatItTouches;
+    procedure WhatMayBeDroppedInTheTree;
+    procedure ADroppedControlKeepsItsPlaceOnTheForm;
     procedure CopyingAnswersWithText;
     procedure CuttingDeletesAfterTheTextCame;
     procedure PastingTakesOnlyComponents;
@@ -806,6 +808,66 @@ begin
   FDesigner.SelectWithin(Rect(350, 100, 360, 110), 'Form1', False);
   AssertEquals('nothing means the form', 'Form1',
     JoinNames(FDesigner.Selection));
+end;
+
+procedure TDesignerTests.WhatMayBeDroppedInTheTree;
+begin
+  FDesigner.Open(LfmPath, UnitPath);
+  Settle;
+  AssertTrue('a control goes into a container',
+    FDesigner.CanDrop(['Edit1'], 'Panel1', ttdInside));
+  AssertTrue('and out of it', FDesigner.CanDrop(['Button1'], 'Form1',
+    ttdInside));
+  AssertTrue('and beside another', FDesigner.CanDrop(['Button1'], 'Edit1',
+    ttdBefore));
+  AssertFalse('not where it is already', FDesigner.CanDrop(['Edit1'],
+    'Form1', ttdInside));
+  AssertFalse('not into itself', FDesigner.CanDrop(['Panel1'], 'Button1',
+    ttdAfter));
+  AssertFalse('not into a control that holds none',
+    FDesigner.CanDrop(['Button1'], 'Edit1', ttdInside));
+  AssertFalse('a component that is not seen stays with the form',
+    FDesigner.CanDrop(['Timer1'], 'Panel1', ttdInside));
+  AssertFalse('and does not stand among controls',
+    FDesigner.CanDrop(['Edit1'], 'Timer1', ttdBefore));
+  AssertFalse('the form stays where it is', FDesigner.CanDrop(['Form1'],
+    'Panel1', ttdInside));
+  AssertFalse('nothing stands beside the form',
+    FDesigner.CanDrop(['Edit1'], 'Form1', ttdAfter));
+end;
+
+procedure TDesignerTests.ADroppedControlKeepsItsPlaceOnTheForm;
+var
+  Places: TTyDesignPlaces;
+  Reason: string;
+  Request: TTyDesignerRequest;
+begin
+  FDesigner.Open(LfmPath, UnitPath);
+  Settle;
+  FDesigner.Drop(['Panel1', 'Button1'], 'Edit1', ttdAfter);
+  Request := NextOf(dsvChange);
+  AssertEquals('what is inside goes with its container', 'Panel1',
+    Request.Components);
+  AnswerChange(Request, FormText, 'Move', 'Panel1');
+  Settle;
+  FDesigner.Drop(['Button1'], 'Edit1', ttdBefore);
+  Request := NextOf(dsvChange);
+  AssertEquals('one operation', 'place', Request.Operation);
+  AssertEquals('into the form', 'Form1', Request.ParentName);
+  AssertEquals('beside the target', 'before Edit1', Request.Value + ' ' +
+    Request.Name);
+  AssertTrue('with its place', DecodeDesignPlaces(Request.Payload, Places,
+    Reason));
+  AssertEquals('that it had on the form', '16,16', IntToStr(Places[0].Left) +
+    ',' + IntToStr(Places[0].Top));
+  AnswerChange(Request, FormText, 'Move', 'Button1');
+  Settle;
+  FDesigner.Drop(['Edit1'], 'Panel1', ttdInside);
+  Request := NextOf(dsvChange);
+  AssertTrue('places again', DecodeDesignPlaces(Request.Payload, Places,
+    Reason));
+  AssertEquals('or one inside when that would be outside', '8,8',
+    IntToStr(Places[0].Left) + ',' + IntToStr(Places[0].Top));
 end;
 
 procedure TDesignerTests.CopyingAnswersWithText;
