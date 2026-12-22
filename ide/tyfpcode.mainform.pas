@@ -6740,7 +6740,8 @@ end;
 
 procedure TMainFormModuleBody.ShowTab(const ATab: TTyEditorTab);
 begin
-  inherited ShowTab(ATab);
+  if ATab.View <> mvDesign then
+    inherited ShowTab(ATab);
   if not FForm.FModuleBar.Visible then
   begin
     FForm.FModuleBar.Visible := True;
@@ -6757,9 +6758,15 @@ begin
   end;
   if ATab.View = mvDesign then
   begin
-    FForm.FCodeEditor.Visible := False;
-    FForm.FDesignCanvas.Visible := True;
-    FForm.FDesignCanvas.BringToFront;
+    if not FForm.FEditorToolbar.Visible then
+      FForm.FEditorToolbar.Visible := True;
+    if FForm.FCodeEditor.Visible then
+      FForm.FCodeEditor.Visible := False;
+    if not FForm.FDesignCanvas.Visible then
+    begin
+      FForm.FDesignCanvas.Visible := True;
+      FForm.FDesignCanvas.BringToFront;
+    end;
   end
   else if FForm.FDesignCanvas.Visible then
     FForm.FDesignCanvas.Visible := False;

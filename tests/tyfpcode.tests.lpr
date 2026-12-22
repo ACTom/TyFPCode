@@ -82,6 +82,7 @@ uses
   test_designscene,
   test_designcanvas,
   test_mainform_design,
+  test_mainform_idle,
   test_lang_client,
   test_outline_view,
   test_projectgroup,
