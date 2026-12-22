@@ -10,6 +10,7 @@
       <SessionStorage Value="InProjectDir"/>
       <Title Value="tyfpcode-designerhost"/>
       <ResourceType Value="res"/>
+      <UseXPManifest Value="True"/>
     </General>
     <VersionInfo>
       <UseVersionInfo Value="True"/>
@@ -151,6 +152,10 @@
       </Unit>
       <Unit>
         <Filename Value="tyfpcode.designerhost.bridge.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.painter.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
     </Units>

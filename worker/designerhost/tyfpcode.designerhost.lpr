@@ -7,6 +7,7 @@ uses
   tyfpcode.designerhost.engine, tyfpcode.designerhost.profile,
   tyfpcode.designerhost.classes, tyfpcode.designerhost.forms,
   tyfpcode.designerhost.bridge, tyfpcode.designerhost.images,
+  tyfpcode.designerhost.painter,
   tyfpcode.designerhost.inspector, tyfpcode.designerhost.changes,
   tyfpcode.designerhost.loop, tyfpcode.designerhost.selftest;
 

@@ -13,7 +13,11 @@ type
   TDesignerWorkerTests = class(TTestCase)
   private
     FHost: TTyDesignerHarness;
+    FPicture: RawByteString;
+    FPictureWidth: Integer;
     FRoot: string;
+    procedure Draw;
+    function Drawn(AX, AY: Integer): LongWord;
     function LfmOf(const APath: string): string;
     function OpenFile(const APath: string): Boolean;
     function UnitOf(const APath: string): string;
@@ -40,6 +44,9 @@ type
     procedure AMissingClassIsNamed;
     procedure TextThatIsNoFormIsRefusedWithItsLine;
     procedure TheFrameIsRealPixels;
+    procedure StandardControlsFollowTheSystemTheme;
+    procedure APanelDrawsItsOwnCaption;
+    procedure TheUpperControlCoversTheLower;
     procedure TheSceneGivesEveryControlItsPlace;
     procedure TheFormNeverShowsOnTheScreen;
     procedure TheInspectorReadsTheRealProperties;
@@ -491,6 +498,72 @@ begin
     FRoot + 'sample.lfm', SampleUnit));
   AssertHas('the reason names the line', '3', FHost.Reason);
   OpenSample;
+end;
+
+function TDesignerWorkerTests.Drawn(AX, AY: Integer): LongWord;
+begin
+  Result := PLongWord(@FPicture[1 + (AY * FPictureWidth + AX) * 4])^ and
+    $FFFFFF;
+end;
+
+procedure TDesignerWorkerTests.Draw;
+var
+  Answer: TTyDesignerResponse;
+  Frame: TTyDesignFrame;
+  Problem: string;
+begin
+  AssertTrue('a frame is drawn', FHost.AskFor(dsvFrame, Answer));
+  AssertTrue('and described', DecodeDesignFrame(Answer.Payload, Frame,
+    Problem));
+  FPicture := ReadTestFile(Frame.FilePath);
+  FPictureWidth := Frame.Width;
+end;
+
+procedure TDesignerWorkerTests.StandardControlsFollowTheSystemTheme;
+begin
+  OpenSample;
+  Draw;
+  AssertTrue('the face of a button is not the form''s own grey, as it is ' +
+    'without the system theme', Drawn(260 + 8, 30 + 12) <> Drawn(250, 200));
+end;
+
+procedure TDesignerWorkerTests.APanelDrawsItsOwnCaption;
+var
+  Dark, X, Y: Integer;
+begin
+  OpenSample;
+  Draw;
+  Dark := 0;
+  for Y := 30 + 40 to 30 + 60 do
+    for X := 40 + 60 to 40 + 140 do
+      if Drawn(X, Y) and $FF < $60 then
+        Inc(Dark);
+  AssertTrue('the caption stands in the middle of the panel: ' +
+    IntToStr(Dark) + ' dark pixels', Dark > 20);
+end;
+
+procedure TDesignerWorkerTests.TheUpperControlCoversTheLower;
+
+  function Coloured(const AName, AColor: string; ALeft: Integer): string;
+  begin
+    Result := '  object ' + AName + ': TPanel'#10'    Left = ' +
+      IntToStr(ALeft) + #10'    Height = 60'#10'    Top = 20'#10 +
+      '    Width = 80'#10'    BevelOuter = bvNone'#10'    Color = ' + AColor +
+      #10'    ParentBackground = False'#10'    ParentColor = False'#10 +
+      '  end'#10;
+  end;
+
+begin
+  AssertTrue('the form opens: ' + FHost.Reason, FHost.Open(
+    'object Form1: TForm1'#10'  Left = 0'#10'  Height = 200'#10 +
+    '  Top = 0'#10'  Width = 300'#10'  ClientHeight = 200'#10 +
+    '  ClientWidth = 300'#10 + Coloured('Lower', 'clRed', 20) +
+    Coloured('Upper', 'clBlue', 60) + 'end'#10, FRoot + 'sample.lfm',
+    SampleUnit));
+  Draw;
+  AssertEquals('the lower one shows where it is alone', $FF0000,
+    Drawn(30, 40));
+  AssertEquals('the later one is on top', $0000FF, Drawn(80, 40));
 end;
 
 procedure TDesignerWorkerTests.TheFrameIsRealPixels;

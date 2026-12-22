@@ -42,7 +42,6 @@ type
       const ALabel: string): string;
     function FolderForFrames: string;
     function Handlers: TJSONArray;
-    function ClientOrigin: TPoint;
     function RenderFrame: string;
     function WindowSeen(const AClass: string): Boolean;
     procedure AnswerCatalog(var AResponse: TTyDesignerResponse);
@@ -89,7 +88,7 @@ implementation
 uses
   Windows, TypInfo, Graphics, ComCtrls, Menus, LCLProc, LCLType, LMessages,
   tyfpcode.design.lfmtext, tyfpcode.designerhost.classes, tyfpcode.designerhost.profile,
-  tyfpcode.designerhost.images;
+  tyfpcode.designerhost.images, tyfpcode.designerhost.painter;
 
 const
   StageSize = 4096;
@@ -252,7 +251,6 @@ var
   Bitmap: TBitmap;
   Control: TWinControl;
   Index, Y: Integer;
-  Origin: TPoint;
   Path: string;
   Pixels: array of LongWord;
   Stream: TFileStream;
@@ -273,8 +271,7 @@ begin
   try
     Bitmap.PixelFormat := pf32bit;
     Bitmap.SetSize(Control.Width, Control.Height);
-    Origin := ClientOrigin;
-    Control.PaintTo(Bitmap.Canvas, -Origin.X, -Origin.Y);
+    PaintDesignTo(Control, Bitmap.Canvas);
     SetLength(Pixels, Control.Width * Control.Height);
     for Y := 0 to Control.Height - 1 do
       Move(Bitmap.ScanLine[Y]^, Pixels[Y * Control.Width],
@@ -298,22 +295,6 @@ begin
   Result := '{"design":' + IntToStr(FDesignRevision) + ',"width":' +
     IntToStr(Control.Width) + ',"height":' + IntToStr(Control.Height) +
     ',"pixels":true,"file":"' + StringToJSONString(Path) + '"}';
-end;
-
-function TTyDesignerHostEngine.ClientOrigin: TPoint;
-var
-  Bounds: TRect;
-  Place: Windows.TPoint;
-begin
-  Result := Classes.Point(0, 0);
-  if not (FRoot is TWinControl) or
-    not TWinControl(FRoot).HandleAllocated then
-    Exit;
-  GetWindowRect(TWinControl(FRoot).Handle, Bounds);
-  Place.X := 0;
-  Place.Y := 0;
-  Windows.ClientToScreen(TWinControl(FRoot).Handle, Place);
-  Result := Classes.Point(Place.X - Bounds.Left, Place.Y - Bounds.Top);
 end;
 
 function TTyDesignerHostEngine.Handlers: TJSONArray;
