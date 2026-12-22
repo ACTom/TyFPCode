@@ -1,6 +1,6 @@
 # TyControls after 4.0.0-alpha1 (the pin moves, the last workarounds go) — acceptance record
 
-**Version:** `0.9.413.0`. **Branch:** `feature/0.9-tycontrols-4-alpha`, stacked on
+**Version:** `0.9.413.0`; the branch has since moved to `0.9.414.0` (below). **Branch:** `feature/0.9-tycontrols-4-alpha`, stacked on
 `feature/0.9-designer-real-forms`.
 **Asked for:** by the customer on 2026-12-21: move TyControls to its latest `main`.
 **Plan:** none of its own (ruling in `docs/status/current.md`); the work repeats part A of
@@ -51,6 +51,15 @@ Debug build, 96 PPI, read through each test's own clock:
 - The main form's `TTyFormSurface` is deprecated in 4.0 and gives one compiler warning; it stays (ruling).
 - TyControls #629 moves the focus into a tool window when its header is clicked; TyFPCode had no code of
   its own for that, so nothing went.
+
+## The second move, and the performance work
+
+On 2026-12-22 the customer asked for TyControls' latest `main` again, for some performance changes, and
+for no gate. The pin went from `f472b1080` to `0e2f47580`, five commits: the clipboard while another
+program holds it, the focus state (two), a combo box's tab stop, and a document. Nothing in TyFPCode had to change. The same
+branch then took the performance work, 0.9.414.0; its record is
+[`workbench-performance.md`](workbench-performance.md), with its own window check. The gate and the window
+check of this record are still to come and cover both.
 
 ## Window check
 

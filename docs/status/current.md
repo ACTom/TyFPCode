@@ -3,7 +3,7 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.413.0`
+Version: declared in the project files, currently `0.9.414.0`
 Test count: 3592
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
@@ -111,6 +111,10 @@ The TyControls pin moved from `57f78e35` to `f472b1080`, TyControls `main` after
 `feature/0.9-tycontrols-4-alpha`, stacked on the designer branch, at the customer's request of
 2026-12-21; every workaround for a TyControls request went with it. Its record is
 [`tycontrols-4c.md`](../acceptance/tycontrols-4c.md).
+On 2026-12-22 the customer asked for TyControls' latest `main` again (`0e2f47580`), without a gate, and
+for an analysis of a window that felt slow everywhere and opened a design unbearably slowly. The pin and
+the performance work are on the same branch; every operation measured, what it should take, what it took
+before and after and why is in [`workbench-performance.md`](../acceptance/workbench-performance.md).
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -179,6 +183,17 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F154 | Building TyFPCode from the window kept the window busy, dragging it included, and opening a problem afterwards took seconds. Replaying TyFPCode's real lazbuild output (6928 lines, 5774 hints and notes) through the window found three causes. The Problems tree was rebuilt whole for each render, 1.5 s at 2500 rows and 1.9 s at 3100 (R30), and the once-a-second pace counted from the start of a render, so renders ran back to back. Every 50 ms poll regrouped every problem to learn that nothing had changed, 30 to 47 ms each, also after the build. Finding the problem behind a row collected the files again for each group, 2.7 to 9 s a double-click. **Fixed**: a row is found in one pass (`OpeningTheLastProblemOfABigBuildTakesOnePass`: 266 s before, 0.05 s after, for 2000 problems in 200 files); the projection keeps a revision and the window regroups only when it or the filter changes (`TheRevisionMovesOnlyWhenTheProblemsChange`, `AnIdlePollLeavesTheProblemsUngrouped`); the tree renders through `TTyTreeView`'s virtual mode and keeps its nodes by position (`FourThousandProblemsRerenderInsideAPoll`: 1188 ms before, under 250 ms after). The same replay now runs 296 polls in 30 s, the slowest 297 ms plus 203 ms of painting and none over a second, where it ran 87 with six over a second and one of 17 s; an idle poll takes 0 ms, where it took 125 to 860; opening a problem takes 47 to 78 ms. **Fixed** with the pin `f472b1080`: appending to a long output costs little (R29, `AppendingToALongOutputStaysFast`), and a filter that drops thousands of rows changes the tree in one batch (R30, `DroppingThousandsOfRowsTakesOneLayout`). | Stage 2 window check |
 | F155 | The designer host showed the form it loaded on the user's screen. A form read by the host became a top-level window at its own `Left` and `Top`, with a taskbar button, so opening a unit put a stray copy of the form on the desktop. Found by a test of Stage 3's first phase that enumerates the host's windows. **Fixed**: the host parents every root into a stage window it shows off-screen at -32000 with `WS_EX_NOACTIVATE` and `WS_EX_TOOLWINDOW`, after reading, so the form's own position is kept for the lfm (`TheFormNeverShowsOnTheScreen`). | Stage 3, phase 1 |
 | F156 | The host's inspector answered with placeholders: `Caption` was the component's name and `Left` was always 24. **Fixed**: the snapshot reads `Name` and the published `Caption`, `Text`, `Left`, `Top`, `Width`, `Height`, `Enabled`, `Visible`, `TabOrder` and `TabStop` through RTTI (`TheInspectorReadsTheRealProperties`). | Stage 3, phase 1 |
+| F157 | The window hung for good while the language worker was busy. The UI thread wrote a request into the worker's input pipe while the worker, not reading, wrote an answer nobody read; both pipes filled and each side waited for the other. **Fixed**: a thread per child writes its input (`WritingToAChildThatDoesNotReadReturnsAtOnce`). | Performance, 2026-12-22 |
+| F158 | Undo kept two whole copies of the text for each step, about 100 MB after 40 edits of a 13,000-line unit. **Fixed**: a step holds the lines that differ, under 8 MB for the same edits (`TypingIntoALargeDocumentKeepsTheHistorySmall`). | Performance, 2026-12-22 |
+| F159 | The first Design froze the window for 0.8 to 2.9 s in Debug. The host was a 203 MB executable with its debug symbols inside, and `CreateProcess` on the UI thread waits until Windows and the virus scanner have read a file they have not seen. **Fixed**: symbols go into a file beside each executable (18.6 MB left), the host starts on a thread, and it starts when a form unit's code is shown (`StartReturnsWhileTheChildIsStillBeingCreated`, `AFormUnitStartsTheDesignerHostWhileItsCodeIsShown`). | Performance, 2026-12-22 |
+| F160 | The designer host's design-time registration stopped half way since the pin moved to TyControls 4.0, whose rich edit registers actions: the host had no `RegisterActionsProc`, so property and component editors were never registered and a form with a rich edit action did not open. The host reported the reason at start and nothing read it. **Fixed** (`ARichEditActionLoadsInTheHost`). | Performance, 2026-12-22 |
+| F161 | A designed form that crashes the host is opened again in a new host without end: the client restarts a host that dies at work and the window reopens the form each time. Open: it needs a limit and a state the user can act on. | Performance, 2026-12-22 |
+| F162 | `TDebugWorkerTests.StepsAndContinueRunTheProgramToItsEnd` failed once with `EFOpenError` on its own output file while the machine was loaded, and passed when run again. Open. | Performance, 2026-12-22 |
+| F163 | ATSynEdit repaints its whole surface for each caret step and keystroke, about 30 ms of CPU for a maximised editor (2243x861) after ligatures went, against the 16 ms of spec 31.17. Open: it needs an upstream change that repaints only the changed lines. | Performance, 2026-12-22 |
+| F164 | The code editor came back for one poll at a time under an open design tab, and drew over it. **Fixed** (`ADesignTabLeavesTheCodeEditorAloneBetweenPolls`). | Performance, 2026-12-22 |
+| F165 | Closing the window could leave `.git/index.lock` in the user's repository, and every later commit failed until it was deleted by hand. The Source Control refresh ran `git write-tree`, and `git diff` after a file's time changed, and both write the index whatever `--no-optional-locks` says; closing the window ends a running Git. Found when a commit in this repository met a lock left by a probe that had just closed. The defect is older than this work. **Fixed**: the refresh reads the cached diff instead and turns the automatic index refresh off (`ARefreshWritesNothingIntoTheRepository`, in both refresh suites). | Performance, 2026-12-22 |
+| F166 | With `core.autocrlf` on, Source Control showed "git.exe returned a diff the snapshot cannot map" as soon as a file with LF endings was edited: Git's warning on stderr was read as part of the diff. **Fixed** (`AWarningFromGitIsNotPartOfTheDiff`). | Performance, 2026-12-22 |
+| F167 | Three tests fail when the whole machine is busy and pass alone: `SpewFixtureLeavesAFilledPipeAfterOneBoundedPoll` needs the child to fill its pipe within one interval, `FourThousandProblemsRerenderInsideAPoll` and `AppendingToALongOutputStaysFast` hold elapsed time to 250 and 100 ms. Open: count work or CPU instead of elapsed time. | Performance, 2026-12-22 |
 
 ## Rulings in force
 
@@ -226,7 +241,7 @@ rulings follow them.
 - Ruling: in the terminal the form acts only on the chords `TerminalPassesShortcut` passes — the design says the shell keeps its keys, and one predicate decides whichever path a key arrives by — cost if wrong: Ctrl+F4 and F12 from the terminal are asked for back.
 - Ruling: undo of a rename, merge or reload is not offered in part A — the rename applies to files, not as edits in the editor — cost if wrong: Ctrl+Z cannot undo a rename until a follow-up.
 
-TyControls is pinned at `f472b1080` since 2026-12-22 (below). Before it, `57f78e35` was pinned from 2026-11-12, moved from `34903c0b` by
+TyControls is pinned at `0e2f47580` since 2026-12-22 (below). Before it, `57f78e35` was pinned from 2026-11-12, moved from `34903c0b` by
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md). That commit
 delivers every request TyFPCode had filed except R7 (rich text, `accepted`). R21 to R24 were found while
 moving to it, R25 and R26 while building part B, R27 and R28 by the customer in the window on
@@ -253,8 +268,9 @@ TyControls moved again on 2026-12-22, to `f472b1080`, on `feature/0.9-tycontrols
 ([`tycontrols-4c.md`](../acceptance/tycontrols-4c.md)). TyControls had reviewed R21 to R30 against its
 `main` at `d8a3faf58` on 2026-12-20, and its `main` at `7ab36cdab` held every request TyFPCode had filed
 on 2026-12-21; `f472b1080` is that `main` two fixes later, 1362 commits past `57f78e35` and carrying
-4.0's breaking changes. [`tycontrols-requests.md`](../tycontrols-requests.md) is empty; what the move turns
-up is filed from R31 on. Every workaround the shell carried for a request is gone:
+4.0's breaking changes. It moved once more the same day, to `0e2f47580`, five commits later (the clipboard,
+the focus state and a combo box), with no theme rule changed.
+[`tycontrols-requests.md`](../tycontrols-requests.md) holds R31 to R36, all performance, filed that day. Every workaround the shell carried for a request is gone:
 - R21 (`a608affbe`): `TTyListViewSurface` sets a selection inside a batch at once; TyControls had only
   read TyFPCode's case, and `EnterRunsTheSelectedCommand` and `TypingNarrowsTheCompletion` pass without
   the held selection.
@@ -280,7 +296,7 @@ up is filed from R31 on. Every workaround the shell carried for a request is gon
 
 Both product themes write their own `TyExPanel` rule, which hides the library's `embedded` look, so each
 repeats the library's `TyExPanel.embedded` rule and the `TyExPanelHeader` focus, embedded and embedded hover
-rules, copied from the themes at `57f78e35` and unchanged at `f472b1080`. A later pin that changes those
+rules, copied from the themes at `57f78e35` and unchanged at `0e2f47580`. A later pin that changes those
 rules has to be copied again.
 
 Moving the pin turned two tests red, both in the quick pick, and both are recorded here because neither is
@@ -526,6 +542,28 @@ The TyControls move of 2026-12-22 made five more:
 - Ruling: `TSetAsideTests` gives its tree 30 s to go, not the shared 2 s — a 182 MB running copy of the
   test program could not be deleted within 2 s of its exit, in the full suite and alone — cost if wrong: a
   leaked file is reported 28 s later.
+
+The performance work of 2026-12-22 made eight more:
+- Ruling: each executable's debug symbols are a file beside it (`-Xg`) — a 203 MB Debug designer host took
+  seconds to start for the first time — cost if wrong: a crash report needs the `.dbg` file kept with the
+  executable.
+- Ruling: the designer host starts when a form unit's Module tab is shown, before Design is chosen — the
+  first Design then waits only for the form — cost if wrong: one idle process of 5 MB (15 MB working set) for a
+  user who never opens Design.
+- Ruling: a designer host that dies before anything was asked of it is not started again until the first
+  request — cost if wrong: the first Design after such a death waits for the start.
+- Ruling: typed text reaches the language worker 250 ms after the last key, and at once when a completion
+  or another request needs it — cost if wrong: diagnostics come 250 ms later.
+- Ruling: Source Control refreshes after a change on disk or on request, with a 60 s fallback, instead of
+  on a fixed clock — cost if wrong: a change the watcher misses shows at the fallback.
+- Ruling: all views share one icon list baked at one size — cost if wrong: an LCL consumer that wants
+  another size gets a stretched icon; TyControls' controls draw from the vector.
+- Ruling: the panels that hold the workbench are square, by a `square` style class in both themes — R31
+  makes a rounded one cost about 39 ms per repaint at window size, and their corners were never seen —
+  cost if wrong: one style class to remove.
+- Ruling: Source Control tells one staged state from another by the head commit and the cached diff, not by
+  the tree `git write-tree` names — a refresh must only read the user's repository — cost if wrong: a very
+  large staged diff is read and hashed for each refresh, which the snapshot already did.
 
 ## F109 — the integration suite assumed a flat Workbench
 
