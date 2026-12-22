@@ -9454,14 +9454,16 @@ end;
 procedure TMainForm.CollectProblemsProjectUnits(AList: TStrings);
 var
   Index: Integer;
+  Project: TTyProject;
 begin
   AList.Clear;
   if not Assigned(FController) then
     Exit;
-  if not Assigned(FController.BuildContextProject) then
+  Project := FController.BuildContextProject;
+  if not Assigned(Project) then
     Exit;
-  for Index := 0 to FController.BuildContextProject.UnitCount - 1 do
-    AList.Add(FController.BuildContextProject.Units[Index].Path);
+  for Index := 0 to Project.UnitCount - 1 do
+    AList.Add(Project.Units[Index].Path);
 end;
 
 function TMainForm.ProblemsFilterNow: TTyProblemsFilter;
