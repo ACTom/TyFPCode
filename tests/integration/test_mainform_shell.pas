@@ -63,6 +63,7 @@ type
   published
     procedure SwitchingThemeRecoloursEveryEditorAtOnce;
     procedure EveryEditorUsesSquareScrollbarsInBothThemes;
+    procedure NoEditorShapesLigaturesItsFontDoesNotHave;
     procedure EditorScrollbarsTrackBothAxesAndReachTheLastPixel;
     procedure HugeScrollRangesKeepBothEndpoints;
     procedure TheThemeMenuShowsTheActiveTheme;
@@ -244,6 +245,19 @@ begin
       CheckBar(View.ScrollbarImplVert.Control, sbVertical);
       CheckBar(View.ScrollbarImplHorz.Control, sbHorizontal);
     end;
+  end;
+end;
+
+procedure TMainFormShellTests.NoEditorShapesLigaturesItsFontDoesNotHave;
+var
+  Name: string;
+begin
+  for Name in EditorNames do
+  begin
+    AssertEquals(Name + ' uses a font without ligatures', 'Consolas',
+      Editor(Name).Font.Name);
+    AssertFalse(Name + ' does not look for them in every word it paints',
+      Editor(Name).OptShowFontLigatures);
   end;
 end;
 

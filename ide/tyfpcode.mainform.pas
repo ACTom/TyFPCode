@@ -2252,6 +2252,7 @@ begin
   FCodeEditor.Font.Size := 10;
   FCodeEditor.OptRulerVisible := False;
   FCodeEditor.OptUnprintedVisible := False;
+  FCodeEditor.OptShowFontLigatures := False;
   FCodeEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
   InstallEditorScrollbars(FCodeEditor);
 
@@ -2264,6 +2265,7 @@ begin
   FSecondEditor.Font.Size := 10;
   FSecondEditor.OptRulerVisible := False;
   FSecondEditor.OptUnprintedVisible := False;
+  FSecondEditor.OptShowFontLigatures := False;
   FSecondEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
   InstallEditorScrollbars(FSecondEditor);
   FSecondEditor.Visible := False;
@@ -2277,6 +2279,7 @@ begin
   FThirdEditor.Font.Size := 10;
   FThirdEditor.OptRulerVisible := False;
   FThirdEditor.OptUnprintedVisible := False;
+  FThirdEditor.OptShowFontLigatures := False;
   FThirdEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
   InstallEditorScrollbars(FThirdEditor);
   FThirdEditor.Visible := False;
