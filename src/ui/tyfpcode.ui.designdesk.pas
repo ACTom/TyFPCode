@@ -174,8 +174,6 @@ begin
     FIcons.Load(FDesigner.Catalog);
   if tdpMessage in AParts then
     FMessageShown := FDesigner.Message <> '';
-  if (tdpScene in AParts) and not (tdpMessage in AParts) then
-    FMessageShown := False;
   if tdpState in AParts then
     if FDesigner.State = tdsLoading then
       FLoadStarted := GetTickCount64;

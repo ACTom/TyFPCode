@@ -13,6 +13,9 @@ type
   private
     FEngine: TTyDesignerHostEngine;
     FFinished: Boolean;
+    FLines: TStringList;
+    procedure AnswerLine(const ALine: string);
+    procedure AnswerWhileBusy;
     procedure HandleEnd(Data: PtrInt);
     procedure HandleException(Sender: TObject; E: Exception);
     procedure HandleFormShown(Sender: TObject; Form: TCustomForm);
@@ -84,6 +87,7 @@ constructor TTyDesignerHostLoop.Create(AEngine: TTyDesignerHostEngine);
 begin
   inherited Create;
   FEngine := AEngine;
+  FLines := TStringList.Create;
   FEngine.OnNotice := @HandleNotice;
   Application.OnException := @HandleException;
   Screen.AddHandlerFormVisibleChanged(@HandleFormShown);
@@ -95,6 +99,7 @@ begin
   Screen.RemoveAllHandlersOfObject(Self);
   Application.OnException := nil;
   FEngine.OnNotice := nil;
+  FLines.Free;
   inherited Destroy;
 end;
 
@@ -129,17 +134,53 @@ end;
 procedure TTyDesignerHostLoop.HandleLine(Data: PtrInt);
 var
   Line: string;
+begin
+  FLines.Add(TTyLine(Data).Text);
+  TTyLine(Data).Free;
+  if FEngine.Handling then
+  begin
+    AnswerWhileBusy;
+    Exit;
+  end;
+  while FLines.Count > 0 do
+  begin
+    Line := FLines[0];
+    FLines.Delete(0);
+    AnswerLine(Line);
+  end;
+end;
+
+procedure TTyDesignerHostLoop.AnswerWhileBusy;
+var
+  Index: Integer;
+  Line: string;
+  Reason: string;
+  Request: TTyDesignerRequest;
+begin
+  Index := 0;
+  while Index < FLines.Count do
+    if FEngine.DialogOpen or (DecodeDesignerRequest(FLines[Index], Request,
+      Reason) and (Request.Verb = dsvRaise)) then
+    begin
+      Line := FLines[Index];
+      FLines.Delete(Index);
+      AnswerLine(Line);
+    end
+    else
+      Inc(Index);
+end;
+
+procedure TTyDesignerHostLoop.AnswerLine(const ALine: string);
+var
   Reason: string;
   Request: TTyDesignerRequest;
   Response: TTyDesignerResponse;
 begin
-  Line := TTyLine(Data).Text;
-  TTyLine(Data).Free;
-  if Trim(Line) = '' then
+  if Trim(ALine) = '' then
     Exit;
   Response := Default(TTyDesignerResponse);
   Response.Outcome := dvoProtocolError;
-  if not DecodeDesignerRequest(Line, Request, Reason) then
+  if not DecodeDesignerRequest(ALine, Request, Reason) then
   begin
     Response.Reason := Reason;
     Respond(Response);

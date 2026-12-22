@@ -107,6 +107,7 @@ type
     function RowIndexOf(const APath: string): Integer;
     function RowFor(const APath: string): TTyValueRow;
     function TreeNames: TStringArray;
+    procedure PickInTree(const AName: string);
     property OnCommandKey: TTyDesignKeyEvent read FOnCommandKey
       write FOnCommandKey;
     property OnDesk: TTyDesignDeskEvent read FOnDesk write FOnDesk;
@@ -404,6 +405,25 @@ procedure TTyObjectInspectorFrame.HandleTreeDblClick(
 begin
   if Assigned(FDesigner) then
     FDesigner.EditDefault(DeskRect);
+end;
+
+procedure TTyObjectInspectorFrame.PickInTree(const AName: string);
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FNames) do
+    if SameText(FNames[Index], AName) then
+    begin
+      FSelecting := True;
+      try
+        ComponentTree.ClearSelection;
+        ComponentTree.NodeSelected[FItems[Index].Node] := True;
+      finally
+        FSelecting := False;
+      end;
+      HandleTreeSelection(ComponentTree);
+      Exit;
+    end;
 end;
 
 function TTyObjectInspectorFrame.TreeNames: TStringArray;

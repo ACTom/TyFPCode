@@ -94,6 +94,7 @@ type
     procedure AskFrame;
     procedure CommitLeft(const AChange: TTyDesignChange;
       const ARequest: TTyDesignerRequest);
+    procedure ClearMessage;
     procedure Commit(const AChange: TTyDesignChange;
       const ARequest: TTyDesignerRequest);
     procedure DropMissingSelection;
@@ -649,6 +650,14 @@ begin
   end;
 end;
 
+procedure TTyDesigner.ClearMessage;
+begin
+  if FMessage = '' then
+    Exit;
+  FMessage := '';
+  Note([tdpMessage]);
+end;
+
 procedure TTyDesigner.Commit(const AChange: TTyDesignChange;
   const ARequest: TTyDesignerRequest);
 var
@@ -675,6 +684,7 @@ begin
   else if Length(AChange.Methods) > 0 then
     FollowInUnit(FLfmText, FLfmText, AChange, ARequest);
   FLosses := 0;
+  ClearMessage;
   if Length(AChange.Selection) > 0 then
     FSelection := AChange.Selection;
   TakeScene(AChange.Scene);
@@ -968,6 +978,7 @@ begin
   for Index := 0 to High(ANames) do
     FSelection[Index] := ANames[Index];
   Note([tdpSelection]);
+  ClearMessage;
   AskAboutSelection;
   FlushParts;
 end;
@@ -1046,7 +1057,7 @@ var
   Names: TStringArray;
 begin
   Names := nil;
-  if AAdd then
+  if AAdd and not SameText(Primary, FScene.RootName) then
     Names := Copy(FSelection);
   for Index := 0 to High(FScene.Items) do
   begin

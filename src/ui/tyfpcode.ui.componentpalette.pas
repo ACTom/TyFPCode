@@ -91,6 +91,7 @@ constructor TTyComponentPaletteFrame.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FClosedPages := TStringList.Create;
+  FClosedPages.Add('+' + FirstPages[0]);
   FRecent := TStringList.Create;
   Palette.OnItemClick := @HandleItemClick;
   Palette.OnItemDblClick := @HandleDblClick;

@@ -89,6 +89,7 @@ uses
   test_treesurface,
   test_outputsurface,
   test_mainform_design,
+  test_mainform_designediting,
   test_mainform_idle,
   test_icons,
   test_lang_client,

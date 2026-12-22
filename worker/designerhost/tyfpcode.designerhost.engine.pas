@@ -69,6 +69,7 @@ type
     property DesignRevision: Int64 read FDesignRevision;
     property Environment: TTyDesignEnvironment read FEnvironment;
     property Forms_: TTyDesignForms read FForms;
+    property Handling: Boolean read FHandling;
     property Root: TComponent read FRoot;
     property SessionGeneration: Int64 read FSessionGeneration;
     property SessionId: string read FSessionId;
@@ -651,15 +652,38 @@ begin
     (GetParentForm(AForm) = AForm) and not Assigned(AForm.Parent);
 end;
 
+type
+  TTyDialogSearch = record
+    Stage: HWND;
+    Found: Boolean;
+  end;
+  PTyDialogSearch = ^TTyDialogSearch;
+
+function NoteDialog(AWindow: HWND; AData: LPARAM): BOOL; stdcall;
+var
+  Bounds: TRect;
+  Search: PTyDialogSearch;
+begin
+  Search := PTyDialogSearch(AData);
+  if (AWindow <> Search^.Stage) and IsWindowVisible(AWindow) then
+  begin
+    GetWindowRect(AWindow, Bounds);
+    if (Bounds.Right > Bounds.Left) and (Bounds.Bottom > Bounds.Top) then
+      Search^.Found := True;
+  end;
+  Result := not Search^.Found;
+end;
+
 function TTyDesignerHostEngine.DialogOpen: Boolean;
 var
-  Index: Integer;
+  Search: TTyDialogSearch;
 begin
-  for Index := 0 to Screen.CustomFormCount - 1 do
-    if Screen.CustomForms[Index].Visible and
-      IsDialog(Screen.CustomForms[Index]) then
-      Exit(True);
-  Result := False;
+  Search.Found := False;
+  Search.Stage := 0;
+  if Assigned(FStage) and FStage.HandleAllocated then
+    Search.Stage := FStage.Handle;
+  EnumThreadWindows(GetCurrentThreadId, @NoteDialog, LPARAM(@Search));
+  Result := Search.Found;
 end;
 
 procedure TTyDesignerHostEngine.HandleEnvironmentChange(Sender: TObject);

@@ -763,10 +763,10 @@ begin
     FDesigner.Select([FDesigner.Scene.RootName]);
     Exit;
   end;
-  if ssShift in Shift then
+  if (ssShift in Shift) and
+    not SameText(Named, FDesigner.Scene.RootName) then
   begin
-    if not SameText(Named, FDesigner.Scene.RootName) then
-      FDesigner.ToggleSelected(Named);
+    FDesigner.ToggleSelected(Named);
     Exit;
   end;
   FBandParent := DesignSceneContainer(FDesigner.Scene, FDown.X, FDown.Y, []);
@@ -924,11 +924,11 @@ begin
         if (ssCtrl in Shift) and
           not SameText(FPressedName, FDesigner.Scene.RootName) then
           FDesigner.ToggleSelected(FPressedName)
-        else
+        else if not (ssShift in Shift) then
           FDesigner.Select([FDesigner.Scene.RootName]);
       end
       else
-        FDesigner.SelectWithin(BandRect, FBandParent, ssCtrl in Shift);
+        FDesigner.SelectWithin(BandRect, FBandParent, ssShift in Shift);
     tcgPressed:
       if FSides = [] then
       begin

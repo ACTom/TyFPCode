@@ -1,0 +1,614 @@
+unit test_mainform_designediting;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, Controls, LCLType, fpcunit, testregistry,
+  test_design_support;
+
+type
+  TMainFormDesignEditingTests = class(TTyDesignWindowTestCase)
+  private
+    function Selected: string;
+    function TabUnsaved: Boolean;
+    function Has(const APart, AText: string): Boolean;
+    procedure PickComponent(const AClassText: string;
+      AShift: Boolean = False);
+    procedure RunMenu(const APath: string);
+    procedure SaveAll;
+  published
+    procedure APropertyIsChangedSavedAndTakenBack;
+    procedure ASetElementAndASubPropertyAreChanged;
+    procedure SeveralComponentsTakeOneValue;
+    procedure AWrongValueIsRefusedWithAReason;
+    procedure AnEventIsMadeByADoubleClickOnTheControl;
+    procedure AnEventIsChosenRenamedAndCleared;
+    procedure AComponentIsPlacedByTwoClicks;
+    procedure AComponentIsPlacedByDrawing;
+    procedure AComponentWithoutAWindowIsPlacedAndMoved;
+    procedure ADoubleClickInThePalettePlacesIntoTheSelection;
+    procedure ThePaletteFindsByName;
+    procedure DraggingMovesInOneStep;
+    procedure HandlesChangeTheSize;
+    procedure TheFormItselfIsResized;
+    procedure TheBandAndShiftSelect;
+    procedure KeysMoveSizeAndWalk;
+    procedure DeletingAndUndoingBringsEverythingBack;
+    procedure CutCopyAndPasteKeepTheComponent;
+    procedure ARenameReachesTheUnit;
+    procedure TheTreeSelectsAndIsSelected;
+    procedure AligningAndOrderingFromTheMenu;
+    procedure TheTabOrderIsClicked;
+    procedure ATabOfAPageControlIsShown;
+    procedure TextTypedInTheLfmChangesTheDesign;
+    procedure AMissingClassSaysSoAndOffersTheText;
+    procedure AKilledHostComesBackWithTheWork;
+    procedure TheGridOptionsAreRemembered;
+  end;
+
+implementation
+
+uses
+  Types, Forms, Menus, Clipbrd, Process, tyControls.Alert,
+  tyControls.TabSet, tyControls.TabStrip,
+  tyfpcode.app.designer, tyfpcode.app.editortabs, tyfpcode.design.details,
+  tyfpcode.design.scene, tyfpcode.ui.designcanvas, tyfpcode.ui.designmenu,
+  test_support;
+
+function TMainFormDesignEditingTests.Selected: string;
+begin
+  Result := JoinNames(Designer.Selection);
+end;
+
+function TMainFormDesignEditingTests.TabUnsaved: Boolean;
+begin
+  Result := (FindOwnedComponent(Form, 'DocumentTabs') as TTyTabSet).
+    TabSlotMark(Form.EditorTabs.Active) = tsmModified;
+end;
+
+function TMainFormDesignEditingTests.Has(const APart,
+  AText: string): Boolean;
+begin
+  Result := Pos(APart, AText) > 0;
+end;
+
+procedure TMainFormDesignEditingTests.PickComponent(
+  const AClassText: string; AShift: Boolean);
+var
+  Group, Item: Integer;
+begin
+  AssertTrue('the palette offers ' + AClassText,
+    Palette.PlaceOf(AClassText, Group, Item));
+  Palette.Palette.Expanded[Group] := True;
+  Palette.Palette.SelectItem(Group, Item);
+  AssertEquals('it is ready to be placed', AClassText, Canvas.ArmedClass);
+end;
+
+procedure TMainFormDesignEditingTests.RunMenu(const APath: string);
+var
+  Index: Integer;
+  Item: TMenuItem;
+  Part, Rest: string;
+begin
+  Canvas.ComponentMenu.OnPopup(Canvas.ComponentMenu);
+  Item := Canvas.ComponentMenu.Items;
+  Rest := APath;
+  while Rest <> '' do
+  begin
+    Index := Pos('>', Rest);
+    if Index = 0 then
+      Index := Length(Rest) + 1;
+    Part := Copy(Rest, 1, Index - 1);
+    Delete(Rest, 1, Index);
+    for Index := 0 to Item.Count - 1 do
+      if Item.Items[Index].Caption = Part then
+        Break
+      else if Index = Item.Count - 1 then
+        Fail('the menu has no "' + Part + '"');
+    Item := Item.Items[Index];
+  end;
+  AssertTrue('"' + APath + '" can be chosen', Item.Enabled);
+  Item.Click;
+  Settle;
+end;
+
+procedure TMainFormDesignEditingTests.SaveAll;
+begin
+  AssertTrue('there is something to save', Form.Controller.CanSave);
+  AssertTrue('both files are saved', Form.Controller.SaveModule);
+  AssertEquals('the lfm on disk', LfmText, LfmOnDisk);
+  AssertEquals('the unit on disk', UnitText, UnitOnDisk);
+end;
+
+procedure TMainFormDesignEditingTests.APropertyIsChangedSavedAndTakenBack;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button1');
+  TypeValue('Caption', 'Save it');
+  AssertTrue('the text has the caption', Has('Caption = ''Save it''',
+    LfmText));
+  AssertEquals('and so has the inspector', 'Save it',
+    PropertyText('Caption'));
+  AssertEquals('the disk does not yet', SampleLfm, LfmOnDisk);
+  AssertTrue('the tab shows it is unsaved', TabUnsaved);
+  SaveAll;
+  Form.Poll;
+  AssertFalse('then it is saved', TabUnsaved);
+  Key(VK_Z, [ssCtrl]);
+  AssertEquals('Undo brings back the very text', SampleLfm, LfmText);
+  AssertEquals('and the inspector follows', 'Button1',
+    PropertyText('Caption'));
+  Key(VK_Z, [ssCtrl, ssShift]);
+  AssertTrue('Redo does it again', Has('Caption = ''Save it''', LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.ASetElementAndASubPropertyAreChanged;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button1');
+  Designer.SetExpanded('Anchors', True);
+  Designer.SetExpanded('Font', True);
+  Settle;
+  AssertEquals('an anchor is a row of its own', 'False',
+    PropertyText('Anchors.akRight'));
+  TypeValue('Anchors.akRight', 'True');
+  AssertTrue('it is written', Has('Anchors = [akTop, akLeft, akRight]',
+    LfmText));
+  AssertEquals('and shown', 'True', PropertyText('Anchors.akRight'));
+  TypeValue('Font.Size', '14');
+  AssertTrue('the font follows', Has('Font.Height', LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.SeveralComponentsTakeOneValue;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button1');
+  Click('Button2', [ssShift]);
+  AssertEquals('two are selected', 'Button1,Button2', Selected);
+  AssertTrue('their widths differ', drfMixed in RowOf('Width').Flags);
+  TypeValue('Width', '90');
+  AssertEquals('both are as wide', LineOf(LfmText, 'Width = 75'), -1);
+  AssertEquals('and neither is 99', LineOf(LfmText, 'Width = 99'), -1);
+  AssertEquals('they are still selected', 'Button1,Button2', Selected);
+end;
+
+procedure TMainFormDesignEditingTests.AWrongValueIsRefusedWithAReason;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button1');
+  TypeValue('Width', 'wide');
+  AssertEquals('the text stays', SampleLfm, LfmText);
+  AssertEquals('the row shows what holds', '75', PropertyText('Width'));
+  AssertTrue('the reason is shown', Canvas.StateAlert.Visible);
+  AssertTrue('in words: ' + Canvas.StateAlert.Message,
+    Canvas.StateAlert.Message <> '');
+end;
+
+procedure TMainFormDesignEditingTests.AnEventIsMadeByADoubleClickOnTheControl;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  DoubleClick('Button2');
+  AssertTrue('the event is in the text', Has('OnClick = Button2Click',
+    LfmText));
+  AssertTrue('the method is declared',
+    Has('    procedure Button2Click(Sender: TObject);'#10, UnitText));
+  AssertTrue('and has a body',
+    Has('procedure TForm1.Button2Click(Sender: TObject);'#10'begin'#10,
+    UnitText));
+  AssertTrue('the window goes to the code', Form.EditorTabs[
+    Form.EditorTabs.Active].View = mvCode);
+  AssertEquals('of the unit', Designer.UnitPath,
+    Form.Controller.Document.Path);
+  SaveAll;
+end;
+
+procedure TMainFormDesignEditingTests.AnEventIsChosenRenamedAndCleared;
+var
+  Handlers: TStringArray;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button2');
+  ShowEvents;
+  AssertEquals('nothing is assigned', '', PropertyText('OnClick'));
+  Handlers := Designer.FittingHandlers(Inspector.RowIndexOf('OnClick'));
+  AssertEquals('the other handler fits', 'Button1Click',
+    JoinNames(Handlers));
+  AssertEquals('but not to a key event', '', JoinNames(
+    Designer.FittingHandlers(Inspector.RowIndexOf('OnKeyDown'))));
+  TypeValue('OnClick', 'Button1Click');
+  AssertEquals('it is shared', 'Button1Click', PropertyText('OnClick'));
+  TypeValue('OnClick', 'AnyClick');
+  AssertTrue('a new name renames the method',
+    Has('procedure TForm1.AnyClick(Sender: TObject);', UnitText));
+  AssertTrue('for both buttons', not Has('Button1Click', LfmText));
+  TypeValue('OnEnter', 'Button2In');
+  AssertTrue('an unknown name makes a method',
+    Has('procedure TForm1.Button2In(Sender: TObject);', UnitText));
+  ModuleSwitch.ItemIndex := 1;
+  Settle;
+  TypeValue('OnEnter', '');
+  AssertFalse('a cleared event takes its empty method along',
+    Has('Button2In', UnitText));
+  AssertTrue('a method with code stays', Has('Caption := Edit1.Text;',
+    UnitText));
+end;
+
+procedure TMainFormDesignEditingTests.AComponentIsPlacedByTwoClicks;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  PickComponent('TCheckBox');
+  MouseDown(50, 70);
+  MouseUp(50, 70);
+  Settle;
+  AssertTrue('it is on the panel under the mouse',
+    Has('    object CheckBox1: TCheckBox'#10, LfmText));
+  AssertTrue('on the grid of the panel', Has('      Left = 32'#10, LfmText));
+  AssertEquals('it is selected', 'CheckBox1', Selected);
+  AssertEquals('the palette lets go', '', Canvas.ArmedClass);
+  AssertTrue('the class has a field', Has('    CheckBox1: TCheckBox;'#10,
+    UnitText));
+  PickComponent('TDateTimePicker');
+  MouseDown(20, 200);
+  MouseUp(20, 200);
+  Settle;
+  AssertTrue('the unit of a component is used',
+    Has('DateTimePicker', Copy(UnitText, 1, Pos('type', UnitText))));
+  PickComponent('TSpeedButton', True);
+  Canvas.Arm('TSpeedButton', True);
+  MouseDown(20, 240);
+  MouseUp(20, 240);
+  Settle;
+  AssertEquals('Shift keeps the component for the next', 'TSpeedButton',
+    Canvas.ArmedClass);
+  Key(VK_ESCAPE);
+  AssertEquals('until Esc', '', Canvas.ArmedClass);
+end;
+
+procedure TMainFormDesignEditingTests.AComponentIsPlacedByDrawing;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  PickComponent('TMemo');
+  Drag(15, 137, 210, 270);
+  AssertTrue('a memo', Has('  object Memo1: TMemo'#10'    Left = 16'#10 +
+    '    Height = 136'#10'    Top = 136'#10'    Width = 192'#10, LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.AComponentWithoutAWindowIsPlacedAndMoved;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  PickComponent('TOpenDialog');
+  MouseDown(100, 200);
+  MouseUp(100, 200);
+  Settle;
+  AssertTrue('it is written with its place',
+    Has('  object OpenDialog1: TOpenDialog'#10'    Left = 104'#10 +
+    '    Top = 200'#10, LfmText));
+  AssertEquals('and selected', 'OpenDialog1', Selected);
+  Click('Timer1');
+  AssertEquals('a click on an icon selects it', 'Timer1', Selected);
+  AssertEquals('with its properties', '1000', PropertyText('Interval'));
+  Drag(330, 210, 354, 234);
+  AssertTrue('an icon is moved', Has('  object Timer1: TTimer'#10 +
+    '    Left = 344'#10'    Top = 224'#10, LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.ADoubleClickInThePalettePlacesIntoTheSelection;
+var
+  Group, Item: Integer;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Panel1');
+  AssertTrue(Palette.PlaceOf('TLabel', Group, Item));
+  Palette.Palette.OnItemDblClick(Palette.Palette, Group, Item);
+  Settle;
+  AssertTrue('the panel gets the label',
+    Has('    object Label1: TLabel'#10, LfmText));
+  AssertEquals('it is among the recent ones', 'TLabel',
+    Palette.Recent[0]);
+end;
+
+procedure TMainFormDesignEditingTests.ThePaletteFindsByName;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  AssertTrue('hundreds of components: ' +
+    IntToStr(Length(Palette.ShownClasses)),
+    Length(Palette.ShownClasses) > 400);
+  Palette.SearchBox.Text := 'listview';
+  Palette.ShowPages;
+  AssertTrue('a few are left', Length(Palette.ShownClasses) < 10);
+  AssertEquals('Lazarus''s own first', 'TListView',
+    Palette.ShownClasses[0]);
+  Palette.SearchBox.Text := 'no such thing';
+  Palette.ShowPages;
+  AssertTrue('nothing is found, and that is said',
+    Palette.NothingFound.Visible);
+end;
+
+procedure TMainFormDesignEditingTests.DraggingMovesInOneStep;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Drag(250, 80, 262, 140);
+  AssertEquals('the button is selected by it', 'Button2', Selected);
+  AssertTrue('it stands on the grid', Has('  object Button2: TButton'#10 +
+    '    Left = 256'#10'    Height = 25'#10'    Top = 136'#10, LfmText));
+  AssertEquals('the inspector shows the place', '256',
+    PropertyText('Left'));
+  Key(VK_Z, [ssCtrl]);
+  AssertEquals('one step takes it back', SampleLfm, LfmText);
+  Click('Button1');
+  Click('Button2', [ssShift]);
+  Drag(250, 80, 258, 88);
+  AssertTrue('two move together', Has('    Left = 248'#10 +
+    '    Height = 25'#10'    Top = 32'#10, LfmText) and
+    Has('    Left = 248'#10'    Height = 25'#10'    Top = 80'#10, LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.HandlesChangeTheSize;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button1');
+  Drag(314, 48, 330, 57);
+  AssertTrue('the lower right one takes both sides',
+    Has('  object Button1: TButton'#10'    Left = 240'#10 +
+    '    Height = 32'#10'    Top = 24'#10'    Width = 88'#10, LfmText));
+  Drag(240, 40, 224, 40);
+  AssertTrue('the left one keeps the right side',
+    Has('    Left = 224'#10'    Height = 32'#10'    Top = 24'#10 +
+    '    Width = 104'#10, LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.TheFormItselfIsResized;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Form1');
+  Drag(399, 299, 439, 331);
+  AssertTrue('the form is wider', Has('  Height = 328'#10, LfmText) or
+    Has('  Height = 336'#10, LfmText));
+  AssertTrue('and higher', Has('  Width = 440'#10, LfmText));
+  AssertEquals('the picture as well', 440, Canvas.PictureWidth);
+end;
+
+procedure TMainFormDesignEditingTests.TheBandAndShiftSelect;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Drag(230, 10, 360, 110);
+  AssertEquals('a band takes both buttons', 'Button1,Button2', Selected);
+  Click('Button1', [ssShift]);
+  AssertEquals('Shift takes one away', 'Button2', Selected);
+  Click('Edit1');
+  AssertEquals('a click takes the innermost', 'Edit1', Selected);
+  Key(VK_ESCAPE);
+  AssertEquals('Esc goes to its parent', 'Panel1', Selected);
+  Key(VK_ESCAPE);
+  AssertEquals('and on to the form', 'Form1', Selected);
+  Drag(20, 60, 200, 110, [ssCtrl]);
+  AssertEquals('Ctrl draws a band inside a panel', 'Panel1', Selected);
+  Drag(20, 20, 200, 110, [ssCtrl]);
+  AssertEquals('around what is in it', 'Edit1', Selected);
+end;
+
+procedure TMainFormDesignEditingTests.KeysMoveSizeAndWalk;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button1');
+  Key(VK_RIGHT, [ssCtrl]);
+  AssertEquals('Ctrl moves by one', '241', PropertyText('Left'));
+  Key(VK_DOWN, [ssCtrl, ssShift]);
+  AssertEquals('with Shift by the grid', '32', PropertyText('Top'));
+  Key(VK_RIGHT, [ssShift]);
+  AssertEquals('Shift changes the size', '76', PropertyText('Width'));
+  Key(VK_DOWN);
+  AssertEquals('an arrow walks to the next one below', 'Button2', Selected);
+  Key(VK_TAB);
+  AssertEquals('Tab to the next', 'Timer1', Selected);
+  Key(VK_TAB, [ssShift]);
+  AssertEquals('and back', 'Button2', Selected);
+end;
+
+procedure TMainFormDesignEditingTests.DeletingAndUndoingBringsEverythingBack;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Panel1');
+  Key(VK_DELETE);
+  AssertFalse('the panel is gone', Has('Panel1', LfmText));
+  AssertFalse('with what was in it', Has('Edit1: TEdit', UnitText));
+  AssertFalse('and its field', Has('Panel1: TPanel', UnitText));
+  AssertEquals('the form is selected', 'Form1', Selected);
+  Key(VK_Z, [ssCtrl]);
+  AssertEquals('Undo brings back the text', SampleLfm, LfmText);
+  AssertTrue('and the fields', Has('Panel1: TPanel', UnitText) and
+    Has('Edit1: TEdit', UnitText));
+  AssertTrue('the form is drawn again', Canvas.HasPicture);
+end;
+
+procedure TMainFormDesignEditingTests.CutCopyAndPasteKeepTheComponent;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button1');
+  Key(VK_C, [ssCtrl]);
+  AssertTrue('the clipboard has it as text',
+    Has('object Button1: TButton', Clipboard.AsText));
+  Key(VK_V, [ssCtrl]);
+  AssertTrue('a copy with a name of its own',
+    Has('object Button3: TButton', LfmText));
+  AssertEquals('is selected', 'Button3', Selected);
+  AssertTrue('and has a field', Has('Button3: TButton;', UnitText));
+  Key(VK_X, [ssCtrl]);
+  AssertFalse('cutting takes it away', Has('Button3', LfmText));
+  Click('Panel1');
+  Key(VK_V, [ssCtrl]);
+  AssertTrue('and puts it into the panel',
+    Has('    object Button3: TButton'#10, LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.ARenameReachesTheUnit;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button1');
+  TypeValue('Name', 'SaveButton');
+  AssertTrue('the text', Has('object SaveButton: TButton', LfmText));
+  AssertTrue('the field', Has('    SaveButton: TButton;'#10, UnitText));
+  AssertTrue('the handler', Has(
+    'procedure TForm1.SaveButtonClick(Sender: TObject);', UnitText));
+  AssertTrue('its event', Has('OnClick = SaveButtonClick', LfmText));
+  AssertEquals('it is still selected', 'SaveButton', Selected);
+  Click('Form1');
+  TypeValue('Name', 'MainWindow');
+  AssertTrue('a form takes its class along',
+    Has('object MainWindow: TMainWindow', LfmText));
+  AssertTrue('in the unit too', Has('TMainWindow = class(TForm)',
+    UnitText) and Has('  MainWindow: TMainWindow;'#10, UnitText));
+  AssertTrue('and its methods', Has(
+    'procedure TMainWindow.SaveButtonClick(', UnitText));
+end;
+
+procedure TMainFormDesignEditingTests.TheTreeSelectsAndIsSelected;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  AssertEquals('everything is in the tree',
+    'Form1,Panel1,Edit1,Button1,Button2,Timer1',
+    JoinNames(Inspector.TreeNames));
+  Click('Edit1');
+  AssertEquals('the tree follows the design', 1,
+    Inspector.ComponentTree.SelectedCount);
+  Inspector.PickInTree('Button2');
+  Settle;
+  AssertEquals('and the design the tree', 'Button2', Selected);
+end;
+
+procedure TMainFormDesignEditingTests.AligningAndOrderingFromTheMenu;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button1');
+  Click('Panel1', [ssShift]);
+  RunMenu('Align>Align Tops');
+  AssertTrue('the panel is as high as the button', Has(
+    '    Left = 16'#10'    Height = 104'#10'    Top = 24'#10, LfmText));
+  Click('Button1');
+  Click('Button2', [ssShift]);
+  RunMenu('Size>Make Same Width');
+  AssertEquals('the second is as wide as the first', -1, LineOf(LfmText,
+    'Width = 99'));
+  Click('Panel1');
+  RunMenu('Z-order>Bring to Front');
+  AssertTrue('the panel is drawn last', Pos('object Panel1', LfmText) >
+    Pos('object Button2', LfmText));
+  Click('Button2');
+  RunMenu('Change Parent>Panel1: TPanel');
+  AssertTrue('the button moves into the panel',
+    Has('    object Button2: TButton'#10, LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.TheTabOrderIsClicked;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  RunMenu('Tab Order (click the controls in order)');
+  AssertTrue('the numbers show', Canvas.Ordering);
+  Click('Button2');
+  AssertTrue('the first click is the first one', Has(
+    '    Caption = ''Button2'''#10'    TabOrder = 0'#10, LfmText));
+  Click('Button1');
+  AssertTrue('the second the second', Has(
+    '    TabOrder = 1'#10, LfmText));
+  Key(VK_ESCAPE);
+  AssertFalse('Esc ends it', Canvas.Ordering);
+end;
+
+procedure TMainFormDesignEditingTests.ATabOfAPageControlIsShown;
+var
+  Bounds: TRect;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  PickComponent('TPageControl');
+  Drag(16, 136, 312, 280);
+  RunMenu('Add Page');
+  Click('PageControl1');
+  RunMenu('Add Page');
+  AssertTrue('two pages', Has('object TabSheet2: TTabSheet', LfmText));
+  AssertTrue(DesignSceneBounds(Designer.Scene, 'PageControl1', Bounds));
+  MouseDown(Bounds.Left + 20, Bounds.Top + 8);
+  MouseUp(Bounds.Left + 20, Bounds.Top + 8);
+  Settle;
+  AssertTrue('a click on a tab shows its page',
+    Has('ActivePage = TabSheet1', LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.TextTypedInTheLfmChangesTheDesign;
+var
+  Bounds: TRect;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button1');
+  ModuleSwitch.ItemIndex := 2;
+  Form.Poll;
+  Form.Controller.CommitDocumentEdit(Form.Controller.Document,
+    UTF8Decode(StringReplace(SampleLfm, 'Left = 240', 'Left = 120', [])));
+  ModuleSwitch.ItemIndex := 1;
+  WaitForDesign;
+  AssertTrue(DesignSceneBounds(Designer.Scene, 'Button1', Bounds));
+  AssertEquals('the button stands where the text says', 120, Bounds.Left);
+  AssertEquals('and is still selected', 'Button1', Selected);
+end;
+
+procedure TMainFormDesignEditingTests.AMissingClassSaysSoAndOffersTheText;
+begin
+  WriteTestFile(Root + 'ghost.lfm', StringReplace(SampleLfm, 'TEdit',
+    'TGhostEdit', []));
+  WriteTestFile(Root + 'ghost.pas', StringReplace(SampleUnit, 'unit1',
+    'ghost', []));
+  OpenExisting(Root + 'ghost.pas');
+  AssertTrue('the form is refused', Designer.State = tdsRefused);
+  AssertTrue('the bar names the class: ' + Canvas.StateAlert.Message,
+    Has('TGhostEdit', Canvas.StateAlert.Message));
+  AssertEquals('and offers a way on', 'Edit as Text',
+    Canvas.StateAlert.Actions[0].Caption);
+  Canvas.StateAlert.OnAction(Canvas.StateAlert,
+    Canvas.StateAlert.Actions[0]);
+  Hold(100);
+  AssertTrue('which leads to the text', Form.EditorTabs[
+    Form.EditorTabs.Active].View = mvLfm);
+end;
+
+procedure TMainFormDesignEditingTests.AKilledHostComesBackWithTheWork;
+var
+  Answer: string;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button1');
+  TypeValue('Caption', 'Kept');
+  RunCommand('taskkill', ['/F', '/PID',
+    IntToStr(Designer.Client.HostProcessId)], Answer, [poNoConsole]);
+  Hold(500);
+  WaitForDesign;
+  AssertTrue('another host works on', Designer.State = tdsReady);
+  AssertEquals('two hosts ran', 2, Designer.Client.Starts);
+  AssertTrue('nothing is lost', Has('Caption = ''Kept''', LfmText));
+  AssertTrue('the user is told: ' + Canvas.StateAlert.Message,
+    Canvas.StateAlert.Visible);
+  Click('Button2');
+  TypeValue('Caption', 'Works');
+  AssertTrue('and it can be used', Has('Caption = ''Works''', LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.TheGridOptionsAreRemembered;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  AssertTrue('a grid at first', Canvas.Options.ShowGrid and
+    Canvas.Options.SnapToGrid);
+  RunMenu('Grid and Guide Lines>Snap to Grid');
+  AssertFalse('it is off', Canvas.Options.SnapToGrid);
+  Click('Button1');
+  Canvas.Options := Canvas.Options;
+  RunMenu('Grid and Guide Lines>Snap to Guide Lines');
+  Drag(250, 30, 253, 47);
+  AssertTrue('a drag stops anywhere: ' + PropertyText('Left'),
+    PropertyText('Left') = '243');
+  AssertTrue('the settings know', Has('1,0,0,8',
+    Form.Settings.DesignOptions));
+end;
+
+initialization
+  RegisterTest(TMainFormDesignEditingTests);
+end.

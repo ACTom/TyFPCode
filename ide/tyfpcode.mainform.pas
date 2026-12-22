@@ -2762,6 +2762,7 @@ begin
   FTasksFrame.ActionsBar.Width := Scale96ToForm(130);
   FTasksFrame.ActionsBar.Height := Scale96ToForm(22);
   ApplyLayout;
+  FLeftBar.ActiveWindow := FFilesWin;
   if Assigned(FToolMgr) then
     FToolMgr.CaptureDefaultLayout;
   if Assigned(FToolMgr) and Assigned(FSettings) and (FSettings.ToolWindowLayout <> '') then
