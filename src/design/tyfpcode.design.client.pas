@@ -215,6 +215,8 @@ begin
       FPending[Index] := FPending[Index + 1];
     SetLength(FPending, Length(FPending) - 1);
   end
+  else if Response.Verb = dsvFrame then
+    Request.Verb := dsvFrame
   else if Response.Verb <> dsvNotice then
     Exit;
   if Response.DesignRevision > FDesignRevision then

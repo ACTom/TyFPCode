@@ -47,6 +47,7 @@ type
     procedure AMenuIsBuiltItemByItem;
     procedure ACollectionIsEditedInItsOwnWindow;
     procedure ADialogOfTheDesignerIsPointedAt;
+    procedure WhatADialogAppliesIsSeenAtOnce;
     procedure TheTabOrderIsClicked;
     procedure ATabOfAPageControlIsShown;
     procedure TextTypedInTheLfmChangesTheDesign;
@@ -69,6 +70,11 @@ uses
 
 type
   TTyTreeAccess = class(TTyTreeView);
+
+  TButtonSearch = record
+    Buttons: TStringList;
+  end;
+  PButtonSearch = ^TButtonSearch;
 
 function TMainFormDesignEditingTests.Selected: string;
 begin
@@ -766,6 +772,92 @@ begin
   AssertFalse('the notice goes with the dialog',
     Canvas.StateAlert.Visible);
   AssertEquals('nothing is changed by closing it', SampleLfm, LfmText);
+end;
+
+function TakeButton(AWindow: HWND; AData: LPARAM): BOOL; stdcall;
+var
+  Bounds: TRect;
+  Caption, Kind: array[0..63] of WideChar;
+begin
+  Result := True;
+  Caption[0] := #0;
+  Kind[0] := #0;
+  GetWindowTextW(AWindow, @Caption[0], Length(Caption));
+  GetClassNameW(AWindow, @Kind[0], Length(Kind));
+  if not SameText(string(UnicodeString(PWideChar(@Kind[0]))), 'Button') or
+    not IsWindowVisible(AWindow) or not GetWindowRect(AWindow, Bounds) then
+    Exit;
+  PButtonSearch(AData)^.Buttons.AddObject(Format('%.6d %s', [Bounds.Left +
+    100000, UTF8Encode(UnicodeString(PWideChar(@Caption[0])))]),
+    TObject(AWindow));
+end;
+
+procedure PressButton(ADialog: HWND; const ACaption: string;
+  APlace: Integer = 0);
+var
+  Index: Integer;
+  Search: TButtonSearch;
+begin
+  Search.Buttons := TStringList.Create;
+  try
+    EnumChildWindows(ADialog, @TakeButton, LPARAM(@Search));
+    Search.Buttons.Sort;
+    for Index := 0 to Search.Buttons.Count - 1 do
+    begin
+      if Copy(Search.Buttons[Index], 8, MaxInt) <> ACaption then
+        Continue;
+      if APlace = 0 then
+      begin
+        PostMessage(HWND(Search.Buttons.Objects[Index]), BM_CLICK, 0, 0);
+        Exit;
+      end;
+      Dec(APlace);
+    end;
+    TAssert.Fail('the dialog has a button "' + ACaption + '" among ' +
+      Search.Buttons.CommaText);
+  finally
+    Search.Buttons.Free;
+  end;
+end;
+
+procedure TMainFormDesignEditingTests.WhatADialogAppliesIsSeenAtOnce;
+const
+  GridLfm = 'object Form1: TForm1'#10'  Left = 300'#10'  Height = 200'#10 +
+    '  Top = 200'#10'  Width = 300'#10'  ClientHeight = 200'#10 +
+    '  ClientWidth = 300'#10'  LCLVersion = ''4.4.0.0'''#10 +
+    '  object Grid1: TStringGrid'#10'    Left = 8'#10 +
+    '    Height = 120'#10'    Top = 8'#10'    Width = 200'#10 +
+    '    ColCount = 2'#10'    RowCount = 2'#10'    TabOrder = 0'#10 +
+    '    Cells = ('#10'      1'#10'      1'#10'      1'#10 +
+    '      ''Hello'''#10'    )'#10'  end'#10'end'#10;
+  ApplyPlace = 2;
+var
+  Before: string;
+  Dialog: HWND;
+begin
+  OpenDesign(GridLfm, SampleUnit);
+  Click('Grid1');
+  Before := Designer.Frame.FilePath;
+  Designer.EditDefault(Rect(0, 0, 800, 600));
+  Dialog := HostWindow;
+  AssertTrue('the dialog opens', Dialog <> 0);
+  Hold(800);
+  AssertEquals('the picture stays while nothing is applied', Before,
+    Designer.Frame.FilePath);
+  PressButton(Dialog, 'Clean');
+  PressButton(Dialog, '', ApplyPlace);
+  Hold(1500);
+  AssertTrue('the dialog is still open', Designer.Waiting);
+  AssertTrue('and the form shows what it applied',
+    Designer.Frame.FilePath <> Before);
+  AssertEquals('the text waits for the dialog to close', GridLfm, LfmText);
+  PostMessage(Dialog, WM_CLOSE, 0, 0);
+  Settle;
+  Hold(300);
+  AssertFalse('then the text has it', Has('Hello', LfmText));
+  Designer.Undo;
+  Settle;
+  AssertEquals('as one step', GridLfm, LfmText);
 end;
 
 procedure TMainFormDesignEditingTests.TheTabOrderIsClicked;

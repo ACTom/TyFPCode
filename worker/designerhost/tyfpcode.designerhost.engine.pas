@@ -5,7 +5,7 @@ unit tyfpcode.designerhost.engine;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, fpjson, tyfpcode.design.protocol,
+  Classes, SysUtils, Forms, Controls, ExtCtrls, fpjson, tyfpcode.design.protocol,
   tyfpcode.design.details, tyfpcode.designerhost.forms,
   tyfpcode.designerhost.bridge, tyfpcode.designerhost.inspector,
   tyfpcode.designerhost.changes;
@@ -13,6 +13,8 @@ uses
 type
   TTyDesignerNotice = procedure(Sender: TObject;
     const AResponse: TTyDesignerResponse) of object;
+
+  TTyDesignPixels = array of LongWord;
 
   TTyDesignerHostEngine = class
   private
@@ -22,7 +24,10 @@ type
     FDesignRevision: Int64;
     FEnvironment: TTyDesignEnvironment;
     FFrameFiles: TStringList;
+    FDrawn: TTyDesignPixels;
     FFrameFolder: string;
+    FTouched: Boolean;
+    FWatch: TTimer;
     FIconFile: string;
     FFrameNumber: Int64;
     FForms: TTyDesignForms;
@@ -60,6 +65,10 @@ type
     procedure RestoreText;
     procedure SendNotice(Data: PtrInt);
     procedure StageRoot(ARoot: TComponent);
+    procedure Draw;
+    function FrameWritten: string;
+    procedure HandleInput(Sender: TObject; Msg: Cardinal);
+    procedure HandleWatch(Sender: TObject);
   public
     constructor Create(const ASessionId: string;
       ASessionGeneration: Int64);
@@ -94,6 +103,7 @@ const
   StageSize = 4096;
   StageOrigin = -32000;
   FramesKept = 2;
+  WatchMs = 200;
   OpaqueBgra = LongWord($FF000000);
   SystemDialogClass = '#32770';
 
@@ -117,6 +127,11 @@ begin
   FEnvironment.OnChange := @HandleEnvironmentChange;
   FInspector := TTyDesignInspector.Create(FEnvironment);
   FChanges := TTyDesignChanges.Create(FEnvironment, FInspector);
+  FWatch := TTimer.Create(nil);
+  FWatch.Enabled := False;
+  FWatch.Interval := WatchMs;
+  FWatch.OnTimer := @HandleWatch;
+  Application.AddOnUserInputHandler(@HandleInput);
 end;
 
 destructor TTyDesignerHostEngine.Destroy;
@@ -124,6 +139,8 @@ var
   Index: Integer;
 begin
   Application.RemoveAsyncCalls(Self);
+  Application.RemoveOnUserInputHandler(@HandleInput);
+  FWatch.Free;
   FEnvironment.OnChange := nil;
   FreeRoot;
   FChanges.Free;
@@ -246,20 +263,39 @@ begin
       RDW_NOERASE or RDW_NOFRAME or RDW_NOINTERNALPAINT);
 end;
 
-function TTyDesignerHostEngine.RenderFrame: string;
+procedure TTyDesignerHostEngine.HandleInput(Sender: TObject; Msg: Cardinal);
+begin
+  FTouched := True;
+end;
+
+procedure TTyDesignerHostEngine.HandleWatch(Sender: TObject);
 var
-  Bitmap: TBitmap;
-  Control: TWinControl;
-  Index, Y: Integer;
-  Path: string;
-  Pixels: array of LongWord;
-  Stream: TFileStream;
+  Before: TTyDesignPixels;
+  Response: TTyDesignerResponse;
+begin
+  if not FTouched or (Application.ModalLevel = 0) or
+    not Assigned(FOnNotice) or not (FRoot is TWinControl) then
+    Exit;
+  FTouched := False;
+  Before := FDrawn;
+  Draw;
+  if (Length(Before) = Length(FDrawn)) and ((Length(FDrawn) = 0) or
+    (CompareDWord(Before[0], FDrawn[0], Length(FDrawn)) = 0)) then
+    Exit;
+  Response := Default(TTyDesignerResponse);
+  Response.Verb := dsvFrame;
+  Response.Outcome := dvoOk;
+  Response.Payload := FrameWritten;
+  Describe(Response);
+  FOnNotice(Self, Response);
+end;
+
+function TTyDesignerHostEngine.RenderFrame: string;
 begin
   if not (FRoot is TWinControl) then
     Exit('{"design":' + IntToStr(FDesignRevision) +
       ',"width":0,"height":0,"pixels":false}');
-  Control := TWinControl(FRoot);
-  Control.HandleNeeded;
+  TWinControl(FRoot).HandleNeeded;
   DropPaints;
   FPumping := True;
   try
@@ -267,33 +303,53 @@ begin
   finally
     FPumping := False;
   end;
+  Draw;
+  Result := FrameWritten;
+end;
+
+procedure TTyDesignerHostEngine.Draw;
+var
+  Bitmap: TBitmap;
+  Control: TWinControl;
+  Index, Y: Integer;
+begin
+  Control := TWinControl(FRoot);
+  FDrawn := nil;
+  SetLength(FDrawn, Control.Width * Control.Height);
   Bitmap := TBitmap.Create;
   try
     Bitmap.PixelFormat := pf32bit;
     Bitmap.SetSize(Control.Width, Control.Height);
     PaintDesignTo(Control, Bitmap.Canvas);
-    SetLength(Pixels, Control.Width * Control.Height);
     for Y := 0 to Control.Height - 1 do
-      Move(Bitmap.ScanLine[Y]^, Pixels[Y * Control.Width],
+      Move(Bitmap.ScanLine[Y]^, FDrawn[Y * Control.Width],
         Control.Width * SizeOf(LongWord));
   finally
     Bitmap.Free;
   end;
-  for Index := 0 to High(Pixels) do
-    Pixels[Index] := Pixels[Index] or OpaqueBgra;
+  for Index := 0 to High(FDrawn) do
+    FDrawn[Index] := FDrawn[Index] or OpaqueBgra;
+end;
+
+function TTyDesignerHostEngine.FrameWritten: string;
+var
+  Path: string;
+  Stream: TFileStream;
+begin
   Inc(FFrameNumber);
   Path := FolderForFrames + FSessionId + '-' + IntToStr(FFrameNumber) +
     '.bgra';
   Stream := TFileStream.Create(Path, fmCreate);
   try
-    if Length(Pixels) > 0 then
-      Stream.WriteBuffer(Pixels[0], Length(Pixels) * SizeOf(LongWord));
+    if Length(FDrawn) > 0 then
+      Stream.WriteBuffer(FDrawn[0], Length(FDrawn) * SizeOf(LongWord));
   finally
     Stream.Free;
   end;
   KeepOneFrameFile(Path);
   Result := '{"design":' + IntToStr(FDesignRevision) + ',"width":' +
-    IntToStr(Control.Width) + ',"height":' + IntToStr(Control.Height) +
+    IntToStr(TWinControl(FRoot).Width) + ',"height":' +
+    IntToStr(TWinControl(FRoot).Height) +
     ',"pixels":true,"file":"' + StringToJSONString(Path) + '"}';
 end;
 
@@ -585,6 +641,8 @@ begin
     FDesk := Classes.Bounds(Request.Left, Request.Top, Request.Width,
       Request.Height);
   FEnvironment.BeginChange;
+  FTouched := False;
+  FWatch.Enabled := True;
   try
     FChanges.Run(Request);
     AResponse.Payload := ChangeAnswer(FChanges.Renames, FChanges.LabelText);
@@ -597,6 +655,7 @@ begin
       RestoreText;
     end;
   end;
+  FWatch.Enabled := False;
 end;
 
 procedure TTyDesignerHostEngine.AnswerInspect(
