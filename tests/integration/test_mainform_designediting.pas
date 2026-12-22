@@ -50,6 +50,7 @@ type
     procedure TextTypedInTheLfmChangesTheDesign;
     procedure AMissingClassSaysSoAndOffersTheText;
     procedure AKilledHostComesBackWithTheWork;
+    procedure TheDesignerIsRestartedByACommand;
     procedure TheGridOptionsAreRemembered;
   end;
 
@@ -58,7 +59,8 @@ implementation
 uses
   Windows, Types, Forms, Menus, Clipbrd, Process, tyControls.Alert,
   tyControls.TabSet, tyControls.TabStrip,
-  tyfpcode.app.designer, tyfpcode.app.editortabs, tyfpcode.design.details,
+  tyfpcode.app.designer, tyfpcode.app.editortabs, tyfpcode.app.quickpick,
+  tyfpcode.design.details,
   tyfpcode.design.scene, tyfpcode.ui.designcanvas, tyfpcode.ui.designmenu,
   tyfpcode.ui.menueditor,
   test_support;
@@ -767,6 +769,20 @@ begin
   Hold(100);
   AssertTrue('which leads to the text', Form.EditorTabs[
     Form.EditorTabs.Active].View = mvLfm);
+end;
+
+procedure TMainFormDesignEditingTests.TheDesignerIsRestartedByACommand;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Button1');
+  TypeValue('Caption', 'Kept');
+  Form.OpenQuickPick(qplCommands);
+  Form.InvokeQuickPickItemForTest('workbench.restartdesigner');
+  Hold(100);
+  WaitForDesign;
+  AssertTrue('it is back: ' + Designer.Reason, Designer.State = tdsReady);
+  AssertEquals('in a new process', 2, Designer.Client.Starts);
+  AssertTrue('with the work', Has('Caption = ''Kept''', LfmText));
 end;
 
 procedure TMainFormDesignEditingTests.AKilledHostComesBackWithTheWork;

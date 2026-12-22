@@ -1145,6 +1145,8 @@ resourcestring
   FileExportLazarusCaption = 'Export as Lazarus Template...';
   CommandTitleNewItem = 'New Item';
   CommandTitleDesignerPackages = 'Designer Packages...';
+  CommandTitleRestartDesigner = 'Restart the Designer';
+  RestartDesignerUnavailable = 'No form has been designed yet.';
   CommandTitleNewForm = 'New Form';
   CommandTitleNewFrame = 'New Frame';
   CommandTitleNewDataModule = 'New Data Module';
@@ -3018,6 +3020,8 @@ begin
     CommandTitleNewItem, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.designerpackages',
     CommandTitleDesignerPackages, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.restartdesigner',
+    CommandTitleRestartDesigner, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.newform',
     CommandTitleNewForm, 'File');
   FCenterRegistry.RegisterCommand('workbench.newframe',
@@ -3152,6 +3156,11 @@ begin
   FCenterRegistry.SetEnabled('workbench.newitem', True, '');
   FCenterRegistry.SetEnabled('workbench.newform', True, '');
   FCenterRegistry.SetEnabled('workbench.designerpackages', True, '');
+  if Assigned(FDesignDesk) then
+    FCenterRegistry.SetEnabled('workbench.restartdesigner', True, '')
+  else
+    FCenterRegistry.SetEnabled('workbench.restartdesigner', False,
+      RestartDesignerUnavailable);
   FCenterRegistry.SetEnabled('workbench.newframe', True, '');
   FCenterRegistry.SetEnabled('workbench.newdatamodule', True, '');
   FCenterRegistry.SetEnabled('workbench.deploy', True, '');
@@ -4803,6 +4812,11 @@ begin
     OpenNewItem('')
   else if AId = 'workbench.designerpackages' then
     HandleDesignerPackagesClick(Self)
+  else if AId = 'workbench.restartdesigner' then
+  begin
+    if Assigned(FDesignDesk) then
+      FDesignDesk.Designer.Restart(False);
+  end
   else if AId = 'workbench.newform' then
     CreateItem(BuiltinVisualFormId)
   else if AId = 'workbench.newframe' then
