@@ -101,6 +101,12 @@ The form's picture was compared, pixel by pixel, with the window the same contro
 controls of the LCL and TyControls on one form differ in 1090 of 481 600 pixels, all in the shade of three
 list box borders, a form with nested pages, panels and groups in the shine of a progress bar.
 
+### Suites
+
+3790 tests in all, run suite by suite rather than by the gate. Two failed under load and passed alone. In the
+last run the desktop was locked, and eight tests of `TMainFormOverlaysTests` and `TMainFormStructuredTests`
+that need the real cursor failed; they had passed earlier that day. The gate has to run on an unlocked desktop.
+
 ### Third-party components
 
 With the pinned configuration, `AChosenPackageBringsItsComponents` builds a designer with a package the
