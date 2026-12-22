@@ -13,6 +13,7 @@ type
   private
     FImages: TImageList;
     FIndexes: TFPDataHashTable;
+    FLoaded: string;
     FSize: Integer;
     FSmallImages: TImageList;
     FStrip: TBGRABitmap;
@@ -35,7 +36,6 @@ uses
 
 const
   FrameClassText = 'TFrame';
-  SmallSize = 16;
 
 constructor TTyDesignIcons.Create;
 begin
@@ -43,8 +43,8 @@ begin
   FIndexes := TFPDataHashTable.Create;
   FImages := TImageList.Create(nil);
   FSmallImages := TImageList.Create(nil);
-  FSmallImages.Width := SmallSize;
-  FSmallImages.Height := SmallSize;
+  FSmallImages.Width := DesignSmallIconSize;
+  FSmallImages.Height := DesignSmallIconSize;
   FSize := 24;
   FImages.Width := FSize;
   FImages.Height := FSize;
@@ -59,15 +59,44 @@ begin
   inherited Destroy;
 end;
 
+function StripFrom(ASource: PByte; ASize, ACount: Integer): TBGRABitmap;
+var
+  Y: Integer;
+begin
+  Result := TBGRABitmap.Create(ASize, ASize * ACount);
+  for Y := 0 to Result.Height - 1 do
+  begin
+    Move(ASource^, Result.ScanLine[Y]^, ASize * SizeOf(TBGRAPixel));
+    Inc(ASource, ASize * SizeOf(TBGRAPixel));
+  end;
+  if TBGRAPixel_RGBAOrder then
+    Result.SwapRedBlue;
+  Result.InvalidateBitmap;
+end;
+
+procedure Fill(AList: TImageList; AStrip: TBGRABitmap; ACount: Integer);
+begin
+  AList.BeginUpdate;
+  try
+    AList.Clear;
+    AList.Width := AStrip.Width;
+    AList.Height := AStrip.Width;
+    AList.AddSliced(AStrip.Bitmap, 1, ACount);
+  finally
+    AList.EndUpdate;
+  end;
+end;
+
 function TTyDesignIcons.Load(const ACatalog: TTyDesignComponents): Boolean;
 var
   Bytes: TMemoryStream;
-  Index, Y: Integer;
+  Index: Integer;
+  Large: Int64;
   Small: TBGRABitmap;
-  Source: PByte;
 begin
   Result := False;
-  if (ACatalog.IconSize <= 0) or (ACatalog.IconCount <= 0) then
+  if (ACatalog.IconSize <= 0) or (ACatalog.IconCount <= 0) or
+    (ACatalog.IconFile = FLoaded) then
     Exit;
   Bytes := TMemoryStream.Create;
   try
@@ -77,49 +106,31 @@ begin
       on EStreamError do
         Exit;
     end;
-    if Bytes.Size <> Int64(ACatalog.IconSize) * ACatalog.IconSize * 4 *
-      ACatalog.IconCount then
+    Large := Int64(ACatalog.IconSize) * ACatalog.IconSize * 4 *
+      ACatalog.IconCount;
+    if Bytes.Size <> Large + Int64(DesignSmallIconSize) *
+      DesignSmallIconSize * 4 * ACatalog.IconCount then
       Exit;
     FSize := ACatalog.IconSize;
     FStrip.Free;
-    FStrip := TBGRABitmap.Create(FSize, FSize * ACatalog.IconCount);
-    Source := Bytes.Memory;
-    for Y := 0 to FStrip.Height - 1 do
-    begin
-      Move(Source^, FStrip.ScanLine[Y]^, FSize * SizeOf(TBGRAPixel));
-      Inc(Source, FSize * SizeOf(TBGRAPixel));
+    FStrip := StripFrom(Bytes.Memory, FSize, ACatalog.IconCount);
+    Fill(FImages, FStrip, ACatalog.IconCount);
+    Small := StripFrom(PByte(Bytes.Memory) + Large, DesignSmallIconSize,
+      ACatalog.IconCount);
+    try
+      Fill(FSmallImages, Small, ACatalog.IconCount);
+    finally
+      Small.Free;
     end;
-    if TBGRAPixel_RGBAOrder then
-      FStrip.SwapRedBlue;
-    FStrip.InvalidateBitmap;
   finally
     Bytes.Free;
-  end;
-  FImages.BeginUpdate;
-  try
-    FImages.Clear;
-    FImages.Width := FSize;
-    FImages.Height := FSize;
-    FImages.AddSliced(FStrip.Bitmap, 1, ACatalog.IconCount);
-  finally
-    FImages.EndUpdate;
-  end;
-  FStrip.ResampleFilter := rfLinear;
-  Small := FStrip.Resample(SmallSize, SmallSize * ACatalog.IconCount,
-    rmFineResample);
-  FSmallImages.BeginUpdate;
-  try
-    FSmallImages.Clear;
-    FSmallImages.AddSliced(Small.Bitmap, 1, ACatalog.IconCount);
-  finally
-    FSmallImages.EndUpdate;
-    Small.Free;
   end;
   FIndexes.Clear;
   for Index := 0 to High(ACatalog.Items) do
     if not Assigned(FIndexes[UpperCase(ACatalog.Items[Index].ClassText)]) then
       FIndexes.Add(UpperCase(ACatalog.Items[Index].ClassText),
         Pointer(PtrUInt(ACatalog.Items[Index].Icon + 2)));
+  FLoaded := ACatalog.IconFile;
   Result := True;
 end;
 

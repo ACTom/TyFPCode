@@ -9,6 +9,7 @@ uses
 
 const
   DesignUnknownUnit = '?';
+  DesignSmallIconSize = 16;
 
 type
   TTyDesignRowKind = (drkText, drkBoolean, drkList, drkColor, drkSet,

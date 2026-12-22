@@ -13,6 +13,7 @@ const
 procedure LoadLazarusImages(const ALazarusFolder: string);
 function LazarusFolderFrom(const AGiven: string): string;
 function WriteComponentIcon(AClass: TClass; ATarget: TStream): Boolean;
+procedure AppendSmallIcons(AIcons: TStream; ACount, ASize: Integer);
 
 implementation
 
@@ -100,6 +101,74 @@ begin
   Result := GetDefaultGlyph('tcomponent', 100, True);
   if not Assigned(Result) then
     Result := GetDefaultGlyph('pkg_component', 100, True);
+end;
+
+procedure AppendSmallIcons(AIcons: TStream; ACount, ASize: Integer);
+type
+  TStrip = array of LongWord;
+var
+  Alpha, Channel, Row, Share, SourceX, SourceY, Total, X, Y: Integer;
+  Large, Small: TStrip;
+  Pixel: LongWord;
+  Sums: array[0..3] of Integer;
+
+  function Overlap(ASource, ATarget: Integer): Integer;
+  var
+    First, Last: Integer;
+  begin
+    First := ATarget * DesignIconSize;
+    Last := First + DesignIconSize;
+    if ASource * ASize > First then
+      First := ASource * ASize;
+    if (ASource + 1) * ASize < Last then
+      Last := (ASource + 1) * ASize;
+    Result := Last - First;
+  end;
+
+begin
+  Large := nil;
+  Small := nil;
+  SetLength(Large, ACount * DesignIconSize * DesignIconSize);
+  SetLength(Small, ACount * ASize * ASize);
+  if ACount = 0 then
+    Exit;
+  AIcons.Position := 0;
+  AIcons.ReadBuffer(Large[0], Length(Large) * SizeOf(LongWord));
+  for Row := 0 to ACount * ASize - 1 do
+    for X := 0 to ASize - 1 do
+    begin
+      FillChar(Sums, SizeOf(Sums), 0);
+      Total := 0;
+      Y := Row mod ASize;
+      for SourceY := Y * DesignIconSize div ASize to
+        ((Y + 1) * DesignIconSize - 1) div ASize do
+        for SourceX := X * DesignIconSize div ASize to
+          ((X + 1) * DesignIconSize - 1) div ASize do
+        begin
+          Share := Overlap(SourceX, X) * Overlap(SourceY, Y);
+          Pixel := Large[((Row div ASize) * DesignIconSize + SourceY) *
+            DesignIconSize + SourceX];
+          Alpha := Integer(Pixel shr 24);
+          Inc(Total, Share);
+          Inc(Sums[3], Share * Alpha);
+          for Channel := 0 to 2 do
+            Inc(Sums[Channel], Share * Alpha *
+              Integer((Pixel shr (8 * Channel)) and $FF) div 255);
+        end;
+      if Sums[3] = 0 then
+        Continue;
+      Pixel := LongWord((Sums[3] + Total div 2) div Total) shl 24;
+      for Channel := 0 to 2 do
+      begin
+        Alpha := Int64(Sums[Channel]) * 255 div Sums[3];
+        if Alpha > 255 then
+          Alpha := 255;
+        Pixel := Pixel or (LongWord(Alpha) shl (8 * Channel));
+      end;
+      Small[Row * ASize + X] := Pixel;
+    end;
+  AIcons.Position := AIcons.Size;
+  AIcons.WriteBuffer(Small[0], Length(Small) * SizeOf(LongWord));
 end;
 
 function WriteComponentIcon(AClass: TClass; ATarget: TStream): Boolean;

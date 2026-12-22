@@ -619,6 +619,7 @@ begin
         end;
       end;
     end;
+    AppendSmallIcons(Icons, Items.IconCount, DesignSmallIconSize);
   finally
     Icons.Free;
   end;
