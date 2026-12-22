@@ -14,6 +14,7 @@ const
 type
   TDetachProbeSession = class(TProcessSession)
   public
+    procedure EndInput;
     function OwnedPid: DWord;
   end;
 
@@ -21,7 +22,9 @@ type
   private
     FTempDir: string;
     function CaptureStartFailure(const ASpec: TProcessSpec): string;
+    function EchoSpec: TProcessSpec;
     function EmptySpec: TProcessSpec;
+    function UnreadSpec: TProcessSpec;
     function SleeperSpec: TProcessSpec;
     function PidIsAlive(APid: DWord): Boolean;
     procedure KillPid(APid: DWord);
@@ -37,9 +40,25 @@ type
     procedure DetachReleasesARunningChildWithoutTerminatingIt;
     procedure AliveProcessAnswersTrue;
     procedure DeadProcessAnswersFalse;
+    procedure WritingToAChildThatDoesNotReadReturnsAtOnce;
+    procedure WhatIsWrittenArrivesWholeAndInOrder;
+    procedure EndingTheInputDeliversWhatWasWrittenFirst;
+    procedure FreeingASessionWithUnreadInputIsPrompt;
+    procedure DetachingWithUnreadInputIsPrompt;
   end;
 
 implementation
+
+const
+  UnreadBytes = 4 * 1024 * 1024;
+  PromptMs = QWord(1000);
+  EchoDeadlineMs = QWord(20000);
+  EchoedLines = 400;
+
+procedure TDetachProbeSession.EndInput;
+begin
+  CloseOwnedInput;
+end;
 
 function TDetachProbeSession.OwnedPid: DWord;
 begin
@@ -51,6 +70,23 @@ begin
   inherited SetUp;
   FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
     'ty fpcode process' + PathDelim;
+end;
+
+function TProcessSessionTests.UnreadSpec: TProcessSpec;
+begin
+  Result := SleeperSpec;
+  Result.KeepInputOpen := True;
+end;
+
+function TProcessSessionTests.EchoSpec: TProcessSpec;
+begin
+  Result := EmptySpec;
+  Result.Executable := SysUtils.GetEnvironmentVariable('SystemRoot') +
+    '\System32\findstr.exe';
+  SetLength(Result.Arguments, 1);
+  Result.Arguments[0] := '^';
+  Result.KeepInputOpen := True;
+  Result.MaxBufferedBytes := UnreadBytes;
 end;
 
 function TProcessSessionTests.EmptySpec: TProcessSpec;
@@ -287,6 +323,127 @@ begin
   AssertTrue('the helper is reaped', WaitForPidDeath(ChildPid));
   AssertFalse('a reaped child verifies dead',
     CheckProcessAlive(ChildPid));
+end;
+
+procedure TProcessSessionTests.WritingToAChildThatDoesNotReadReturnsAtOnce;
+var
+  Began: QWord;
+  Session: TProcessSession;
+begin
+  Session := TProcessSession.Create;
+  try
+    Session.Start(UnreadSpec);
+    Began := GetTickCount64;
+    Session.WriteLine(StringOfChar('x', UnreadBytes));
+    Session.WriteBytes(StringOfChar('y', UnreadBytes));
+    AssertTrue('writing more than the pipe holds does not wait for the ' +
+      'child', GetTickCount64 - Began < PromptMs);
+    AssertTrue('and the child still runs', Session.Running);
+  finally
+    Session.Free;
+  end;
+end;
+
+procedure TProcessSessionTests.WhatIsWrittenArrivesWholeAndInOrder;
+var
+  Deadline: QWord;
+  Expected: string;
+  Index: Integer;
+  Line: string;
+  Session: TDetachProbeSession;
+begin
+  Expected := '';
+  Session := TDetachProbeSession.Create;
+  try
+    Session.Start(EchoSpec);
+    for Index := 1 to EchoedLines do
+    begin
+      Line := IntToStr(Index) + StringOfChar('z', 1500);
+      Expected := Expected + Line + #10;
+      Session.WriteLine(Line);
+    end;
+    Session.EndInput;
+    Deadline := GetTickCount64 + EchoDeadlineMs;
+    while Session.Running and (GetTickCount64 < Deadline) do
+    begin
+      Session.Poll;
+      Sleep(1);
+    end;
+    AssertFalse('the echo ends with its input', Session.Running);
+    AssertEquals('every byte came back',
+      Length(Expected), Length(StringReplace(string(Session.StdOutText), #13,
+      '', [rfReplaceAll])));
+    AssertTrue('in the order it was written', Expected =
+      StringReplace(string(Session.StdOutText), #13, '', [rfReplaceAll]));
+  finally
+    Session.Free;
+  end;
+end;
+
+procedure TProcessSessionTests.EndingTheInputDeliversWhatWasWrittenFirst;
+var
+  Deadline: QWord;
+  Session: TDetachProbeSession;
+begin
+  Session := TDetachProbeSession.Create;
+  try
+    Session.Start(EchoSpec);
+    Session.WriteLine('last words');
+    Session.EndInput;
+    Deadline := GetTickCount64 + EchoDeadlineMs;
+    while Session.Running and (GetTickCount64 < Deadline) do
+    begin
+      Session.Poll;
+      Sleep(1);
+    end;
+    AssertFalse('the echo ends with its input', Session.Running);
+    AssertEquals('the line written before the end arrives', 'last words',
+      Trim(string(Session.StdOutText)));
+  finally
+    Session.Free;
+  end;
+end;
+
+procedure TProcessSessionTests.FreeingASessionWithUnreadInputIsPrompt;
+var
+  Began: QWord;
+  Session: TProcessSession;
+begin
+  Session := TProcessSession.Create;
+  try
+    Session.Start(UnreadSpec);
+    Session.WriteLine(StringOfChar('x', UnreadBytes));
+    Sleep(50);
+    Began := GetTickCount64;
+  finally
+    Session.Free;
+  end;
+  AssertTrue('freeing does not wait for the child to read',
+    GetTickCount64 - Began < PromptMs);
+end;
+
+procedure TProcessSessionTests.DetachingWithUnreadInputIsPrompt;
+var
+  Began: QWord;
+  ChildPid: DWord;
+  Session: TDetachProbeSession;
+begin
+  Session := TDetachProbeSession.Create;
+  try
+    Session.Start(UnreadSpec);
+    ChildPid := Session.OwnedPid;
+    Session.WriteLine(StringOfChar('x', UnreadBytes));
+    Sleep(50);
+    Began := GetTickCount64;
+    Session.Detach;
+    AssertTrue('detaching does not wait for the child to read',
+      GetTickCount64 - Began < PromptMs);
+    AssertTrue('and leaves it running', PidIsAlive(ChildPid));
+  finally
+    Session.Free;
+    KillPid(ChildPid);
+  end;
+  AssertTrue('the helper is reaped', WaitForPidDeath(ChildPid));
 end;
 
 initialization

@@ -16,7 +16,7 @@
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="413"/>
-    <Files Count="160">
+    <Files Count="161">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
         <UnitName Value="tyfpcode.core.buildcontext"/>
@@ -657,6 +657,10 @@
         <Filename Value="..\src\vcs\tyfpcode.vcs.backgroundrefresh.pas"/>
         <UnitName Value="tyfpcode.vcs.backgroundrefresh"/>
       </Item160>
+      <Item161>
+        <Filename Value="..\src\core\tyfpcode.core.pipewriter.pas"/>
+        <UnitName Value="tyfpcode.core.pipewriter"/>
+      </Item161>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">
