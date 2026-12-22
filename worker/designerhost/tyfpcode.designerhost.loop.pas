@@ -242,6 +242,7 @@ begin
   end;
   try
     Response := FEngine.Handle(Request);
+    FEngine.DropPaints;
   except
     on E: Exception do
     begin

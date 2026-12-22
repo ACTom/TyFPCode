@@ -53,7 +53,6 @@ type
 
   TTyDesigner = class
   private
-    FAddHandlers: Boolean;
     FCatalog: TTyDesignComponents;
     FCatalogAsked: Boolean;
     FChanges: array of TTyDesignerRequest;
@@ -71,6 +70,7 @@ type
     FLosses: Integer;
     FMessage: string;
     FMissingClass: string;
+    FNewHandlers: TStringList;
     FOnCopied: TTyDesignerTextEvent;
     FOpensDialog: Boolean;
     FOnParts: TTyDesignerPartsEvent;
@@ -95,6 +95,7 @@ type
     function GetPrimary: string;
     function GetWaiting: Boolean;
     procedure AddMissingHandlers;
+    procedure NoteNewHandlers(const ABefore, AAfter: string);
     procedure AskCatalog;
     procedure AskAboutSelection;
     function InspectedNames: string;
@@ -238,6 +239,8 @@ begin
   inherited Create;
   FDocuments := ADocuments;
   FExpanded := TStringList.Create;
+  FNewHandlers := TStringList.Create;
+  FNewHandlers.CaseSensitive := False;
   FExpanded.CaseSensitive := False;
   FClient := TTyDesignerClient.Create(AProcesses, AHostPath, ASessionId);
   FClient.OnAnswer := @HandleAnswer;
@@ -248,6 +251,7 @@ destructor TTyDesigner.Destroy;
 begin
   FOnParts := nil;
   FClient.Free;
+  FNewHandlers.Free;
   FExpanded.Free;
   FDocuments := nil;
   inherited Destroy;
@@ -582,8 +586,7 @@ begin
       end;
       TakeScene(AResponse.Payload);
       SetState(tdsReady, '');
-      if FAddHandlers then
-        AddMissingHandlers;
+      AddMissingHandlers;
       if Length(FSelection) = 0 then
       begin
         FSelection := [FScene.RootName];
@@ -1554,7 +1557,8 @@ var
   FormUnit: TTyFormUnit;
   Index: Integer;
 begin
-  FAddHandlers := False;
+  if FNewHandlers.Count = 0 then
+    Exit;
   if (FUnitPath = '') or not FDocuments.Read(FUnitPath, UnitText) or
     not LfmRoot(FLfmText, RootName, FormClass) then
     Exit;
@@ -1562,6 +1566,8 @@ begin
   try
     for Index := 0 to High(FScene.Handlers) do
     begin
+      if FNewHandlers.IndexOf(FScene.Handlers[Index].Name) < 0 then
+        Continue;
       FormUnit.AddMethod(FormClass, FScene.Handlers[Index].Name,
         FScene.Handlers[Index].Signature);
       for UnitName_ in SplitNames(FScene.Handlers[Index].Units) do
@@ -1571,6 +1577,25 @@ begin
       FDocuments.Write(FUnitPath, UTF8Encode(FormUnit.Text));
   finally
     FormUnit.Free;
+  end;
+  FNewHandlers.Clear;
+end;
+
+procedure TTyDesigner.NoteNewHandlers(const ABefore, AAfter: string);
+var
+  Handler: string;
+  NewHandlers, OldHandlers: TStringList;
+begin
+  OldHandlers := HandlersIn(ABefore);
+  NewHandlers := HandlersIn(AAfter);
+  try
+    FNewHandlers.Clear;
+    for Handler in NewHandlers do
+      if OldHandlers.IndexOf(Handler) < 0 then
+        FNewHandlers.Add(Handler);
+  finally
+    NewHandlers.Free;
+    OldHandlers.Free;
   end;
 end;
 
@@ -1587,7 +1612,7 @@ begin
   FollowInUnit(Before, After, Default(TTyDesignChange),
     Default(TTyDesignerRequest));
   LoadText(After);
-  FAddHandlers := True;
+  NoteNewHandlers(Before, After);
 end;
 
 procedure TTyDesigner.Redo;
@@ -1603,7 +1628,7 @@ begin
   FollowInUnit(Before, After, Default(TTyDesignChange),
     Default(TTyDesignerRequest));
   LoadText(After);
-  FAddHandlers := True;
+  NoteNewHandlers(Before, After);
 end;
 
 end.

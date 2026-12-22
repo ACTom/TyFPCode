@@ -68,6 +68,7 @@ type
     function DialogOpen: Boolean;
     function WindowOpen: Boolean;
     procedure RaiseWindow;
+    procedure DropPaints;
     function IsDialog(AForm: TCustomForm): Boolean;
     function Scene: string;
     property Desk: TRect read FDesk;
@@ -185,6 +186,13 @@ begin
   end;
 end;
 
+procedure TTyDesignerHostEngine.DropPaints;
+begin
+  if Assigned(FStage) and FStage.HandleAllocated then
+    RedrawWindow(FStage.Handle, nil, 0, RDW_VALIDATE or RDW_ALLCHILDREN or
+      RDW_NOERASE or RDW_NOFRAME or RDW_NOINTERNALPAINT);
+end;
+
 function TTyDesignerHostEngine.RenderFrame: string;
 var
   Bitmap: TBitmap;
@@ -200,6 +208,7 @@ begin
       ',"width":0,"height":0,"pixels":false}');
   Control := TWinControl(FRoot);
   Control.HandleNeeded;
+  DropPaints;
   FPumping := True;
   try
     Application.ProcessMessages;
