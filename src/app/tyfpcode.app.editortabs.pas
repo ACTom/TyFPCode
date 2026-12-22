@@ -71,6 +71,9 @@ resourcestring
 
 implementation
 
+uses
+  tyfpcode.core.paths;
+
 const
   UnitExtensions: array[0..1] of string = ('.pas', '.pp');
 
@@ -382,9 +385,9 @@ begin
     for Index := 0 to High(FTabs) do
       if FTabs[Index].Kind in [etkMerge, etkFlow] then
         Continue
-      else if SameFileName(FTabs[Index].Path, APath) or
+      else if SameExpandedPath(FTabs[Index].Path, APath) or
         ((FTabs[Index].FormPath <> '') and
-        SameFileName(FTabs[Index].FormPath, APath)) then
+        SameExpandedPath(FTabs[Index].FormPath, APath)) then
         Exit(Index);
   Result := -1;
 end;

@@ -34,6 +34,9 @@ type
 
 implementation
 
+uses
+  tyfpcode.core.paths;
+
 constructor TTyDocumentStore.Create;
 begin
   inherited Create;
@@ -68,7 +71,7 @@ var
   Expanded: string;
   I: Integer;
 begin
-  Expanded := ExpandFileName(APath);
+  Expanded := ExpandedPath(APath);
   for I := 0 to High(FDocuments) do
     if SameText(FDocuments[I].Path, Expanded) then
       Exit(I);

@@ -91,6 +91,9 @@ function LanguageWorkerScratchDirectory: string;
 
 implementation
 
+uses
+  tyfpcode.core.paths;
+
 function LanguageWorkerScratchDirectory: string;
 begin
   Result := IncludeTrailingPathDelimiter(GetTempDir(False)) +
@@ -221,9 +224,9 @@ var
   Index: Integer;
   Wanted: string;
 begin
-  Wanted := ExpandFileName(APath);
+  Wanted := ExpandedPath(APath);
   for Index := 0 to High(FMirrors) do
-    if SameFileName(FMirrors[Index].Path, Wanted) then
+    if SameExpandedPath(FMirrors[Index].Path, Wanted) then
       Exit(Index);
   Result := -1;
 end;

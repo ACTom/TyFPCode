@@ -16,7 +16,7 @@
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="413"/>
-    <Files Count="157">
+    <Files Count="158">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
         <UnitName Value="tyfpcode.core.buildcontext"/>
@@ -645,6 +645,10 @@
         <Filename Value="..\src\design\tyfpcode.design.scene.pas"/>
         <UnitName Value="tyfpcode.design.scene"/>
       </Item157>
+      <Item158>
+        <Filename Value="..\src\core\tyfpcode.core.paths.pas"/>
+        <UnitName Value="tyfpcode.core.paths"/>
+      </Item158>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

@@ -20,14 +20,24 @@ type
     FSettingsSnapshot: RawByteString;
     procedure NoteFlip(Sender: TObject);
     procedure OpenFormUnit;
+    procedure OpenProjectOfUnits(ACount: Integer);
+    function ProcessorMsPerPoll(APolls: Integer): Double;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
   published
     procedure ADesignTabLeavesTheCodeEditorAloneBetweenPolls;
+    procedure AnIdlePollOfALargeProjectIsCheap;
   end;
 
 implementation
+
+uses
+  Windows;
+
+const
+  IdleUnitCount = 120;
+  IdlePollBudgetMs = 1.5;
 
 procedure TMainFormIdleTests.SetUp;
 begin
@@ -82,6 +92,59 @@ begin
   FForm.Poll;
 end;
 
+procedure TMainFormIdleTests.OpenProjectOfUnits(ACount: Integer);
+var
+  Index: Integer;
+  Name, UnitList: string;
+begin
+  UnitList := '';
+  for Index := 0 to ACount do
+  begin
+    if Index = 0 then
+      Name := 'idle.lpr'
+    else
+    begin
+      Name := Format('idleunit%d.pas', [Index]);
+      WriteTestFile(FRoot + Name, RawByteString(Format(
+        'unit idleunit%d;'#10'interface'#10'implementation'#10'end.'#10,
+        [Index])));
+    end;
+    UnitList := UnitList + Format(
+      '      <Unit%d><Filename Value="%s"/><IsPartOfProject Value="True"/>' +
+      '</Unit%d>'#10, [Index, Name, Index]);
+  end;
+  WriteTestFile(FRoot + 'idle.lpr', 'program idle;'#10'begin'#10'end.'#10);
+  WriteTestFile(FRoot + 'idle.lpi', RawByteString(
+    '<?xml version="1.0" encoding="UTF-8"?>'#10'<CONFIG>'#10 +
+    '  <ProjectOptions>'#10'    <Version Value="12"/>'#10 +
+    '    <General><MainUnit Value="0"/></General>'#10 +
+    '    <Units Count="' + IntToStr(ACount + 1) + '">'#10 + UnitList +
+    '    </Units>'#10'  </ProjectOptions>'#10'</CONFIG>'#10));
+  AssertTrue('the project opens', FForm.OpenDocument(FRoot + 'idle.lpi'));
+  AssertTrue('the unit opens',
+    FForm.OpenDocument(FRoot + 'idleunit1.pas'));
+end;
+
+function TMainFormIdleTests.ProcessorMsPerPoll(APolls: Integer): Double;
+
+  function Spent: Double;
+  var
+    Created, Exited, Kernel, User: TFileTime;
+  begin
+    GetThreadTimes(GetCurrentThread, Created, Exited, Kernel, User);
+    Result := (QWord(Kernel) + QWord(User)) / 10000.0;
+  end;
+
+var
+  Before: Double;
+  Index: Integer;
+begin
+  Before := Spent;
+  for Index := 1 to APolls do
+    FForm.Poll;
+  Result := (Spent - Before) / APolls;
+end;
+
 procedure TMainFormIdleTests.ADesignTabLeavesTheCodeEditorAloneBetweenPolls;
 var
   Editor, DesignCanvas: TControl;
@@ -104,6 +167,18 @@ begin
   end;
   AssertEquals('two polls of an open design show and hide nothing', '',
     Trim(FFlips.CommaText));
+end;
+
+procedure TMainFormIdleTests.AnIdlePollOfALargeProjectIsCheap;
+var
+  Spent: Double;
+begin
+  OpenProjectOfUnits(IdleUnitCount);
+  ProcessorMsPerPoll(20);
+  Spent := ProcessorMsPerPoll(200);
+  AssertTrue(Format('an idle poll of %d units takes %.2f ms of processor ' +
+    'time, over the %.2f ms budget', [IdleUnitCount, Spent, IdlePollBudgetMs]),
+    Spent <= IdlePollBudgetMs);
 end;
 
 initialization

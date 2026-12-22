@@ -977,7 +977,7 @@ function ProblemsRenderDue(ABuilding: Boolean;
 implementation
 
 uses
-  tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
+  tyfpcode.core.paths, tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
   tyfpcode.term.import,
   tyfpcode.create.lazarusimport;
 
@@ -990,8 +990,10 @@ end;
 
 function SameProjectPath(const ALeft, ARight: string): Boolean;
 begin
-  Result := (ALeft <> '') and (ARight <> '') and
-    SameFileName(ExpandFileName(ALeft), ExpandFileName(ARight));
+  if (ALeft = '') or (ARight = '') then
+    Exit(False);
+  Result := (ALeft = ARight) or
+    SameExpandedPath(ExpandedPath(ALeft), ExpandedPath(ARight));
 end;
 
 const

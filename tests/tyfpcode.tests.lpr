@@ -57,6 +57,7 @@ uses
   test_startcenter_view,
   test_startcenter_model,
   test_mainform_startcenter,
+  test_paths,
   test_documentstore,
   test_workspace,
   test_session,
