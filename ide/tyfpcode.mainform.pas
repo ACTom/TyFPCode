@@ -346,6 +346,7 @@ type
     FNotificationsPopover: TTyReadyPopover;
     FWarmer: TTyWindowWarmer;
     FLayoutUnsaved: Boolean;
+    FLayoutRefused: Boolean;
     FLayoutWriteAt: QWord;
     FNotificationsOpenedFrom: TWinControl;
     FNotificationsShown: TTyNotifications;
@@ -1192,6 +1193,7 @@ const
 
   RecoveryNotificationSource = 'recovery';
   SessionNotificationSource = 'session';
+  LayoutNotificationSource = 'layout';
 
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
@@ -1226,6 +1228,7 @@ resourcestring
   HelpWelcomeCaption = 'Welcome';
   RecoveryNotificationTitle = 'Unsaved work can be recovered';
   RecoveryNotificationDetailFormat = '%d files from an earlier session';
+  LayoutNotSavedTitle = 'The layout is not saved';
   SessionProjectMissingTitle = 'A project was not reopened';
   SessionProjectMissingDetailFormat =
     '%s was not found where the last session left it.';
@@ -1776,8 +1779,23 @@ procedure TMainForm.WriteLayout;
 begin
   if not FLayoutUnsaved then
     Exit;
-  FLayoutUnsaved := False;
-  FSettings.Save;
+  try
+    FSettings.Save;
+    FLayoutUnsaved := False;
+    FLayoutRefused := False;
+  except
+    on E: Exception do
+    begin
+      FLayoutWriteAt := GetTickCount64 + LayoutWriteDelayMs;
+      if not FLayoutRefused and not (csDestroying in ComponentState) then
+      begin
+        FNotifications.Notify(ntBackgroundOutcome, LayoutNotSavedTitle,
+          Format(SettingsSaveFailed, [E.Message]), LayoutNotificationSource);
+        RenderNotifications;
+      end;
+      FLayoutRefused := True;
+    end;
+  end;
 end;
 
 procedure TMainForm.NoteUserInput(Sender: TObject; Msg: Cardinal);

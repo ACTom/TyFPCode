@@ -29,6 +29,7 @@ type
     function CountEditors: Integer;
     function ToolManager: TTyToolWindowManager;
     procedure NoteCoveredPaint(Sender: TObject);
+    procedure PollUntilTheLayoutIsDue;
     function ReadSettingsDocument: RawByteString;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
@@ -103,6 +104,8 @@ type
     procedure TheEditorHostsHaveNoFrameToDraw;
     procedure HiddenPagesAreBuiltWhileNobodyActs;
     procedure TheLayoutIsWrittenAfterTheClickNotDuringIt;
+    procedure ALayoutThatCannotBeWrittenIsTriedAgain;
+    procedure ALayoutThatCannotBeWrittenDoesNotStopClosing;
     procedure SearchTreeLivesInsideSearchWin;
     procedure SearchSelectionStaysAddressable;
     procedure TheRenameBoxIsAFrameInAPopover;
@@ -2129,6 +2132,58 @@ begin
   FreeAndNil(FForm);
   AssertTrue('closing the window writes what is pending',
     ReadSettingsDocument <> Before);
+end;
+
+procedure TMainFormToolWindowTests.PollUntilTheLayoutIsDue;
+var
+  Deadline: QWord;
+begin
+  Deadline := GetTickCount64 + 1500;
+  while GetTickCount64 < Deadline do
+  begin
+    FForm.Poll;
+    Sleep(20);
+  end;
+end;
+
+procedure TMainFormToolWindowTests.ALayoutThatCannotBeWrittenIsTriedAgain;
+var
+  Before: RawByteString;
+  Holder: TFileStream;
+  Told: Integer;
+begin
+  FForm.Settings.Save;
+  Before := ReadSettingsDocument;
+  Told := FForm.Notifications.ActiveCount;
+  Holder := TFileStream.Create(FSettingsPath, fmOpenRead or fmShareDenyWrite);
+  try
+    FForm.ToggleSideBar;
+    PollUntilTheLayoutIsDue;
+    AssertEquals('the user is told, once', Told + 1,
+      FForm.Notifications.ActiveCount);
+  finally
+    Holder.Free;
+  end;
+  AssertTrue('nothing was written while the file was held',
+    ReadSettingsDocument = Before);
+  PollUntilTheLayoutIsDue;
+  AssertTrue('the layout is written once the file is free',
+    ReadSettingsDocument <> Before);
+end;
+
+procedure TMainFormToolWindowTests.ALayoutThatCannotBeWrittenDoesNotStopClosing;
+var
+  Holder: TFileStream;
+begin
+  FForm.Settings.Save;
+  Holder := TFileStream.Create(FSettingsPath, fmOpenRead or fmShareDenyWrite);
+  try
+    FForm.ToggleSideBar;
+    FreeAndNil(FForm);
+  finally
+    Holder.Free;
+  end;
+  AssertNull('the window closes all the same', FForm);
 end;
 
 procedure TMainFormToolWindowTests.SearchTreeLivesInsideSearchWin;
