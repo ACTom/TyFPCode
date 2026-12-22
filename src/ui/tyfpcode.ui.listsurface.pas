@@ -99,7 +99,7 @@ begin
   Item.ImageName := AIcon;
   if not AEnabled then
     Item.States := Item.States + [lisDisabled];
-  Result := Item.Index;
+  Result := FList.Items.Count - 1;
 end;
 
 procedure TTyListViewSurface.EndUpdate;
