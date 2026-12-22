@@ -27,6 +27,7 @@ type
   published
     procedure AFormOfTyControlsLoads;
     procedure EveryPackageRegisters;
+    procedure PicturesOfEndedDesignersAreCleared;
     procedure TheMainFormLoadsAsItsAncestor;
     procedure AFrameLoadsAsItsAncestor;
     procedure ADataModuleLoads;
@@ -256,6 +257,39 @@ begin
   AssertEquals('in a strip of pixels of each size', (Items.IconSize *
     Items.IconSize + DesignSmallIconSize * DesignSmallIconSize) * 4 *
     Items.IconCount, Length(ReadTestFile(Items.IconFile)));
+end;
+
+procedure TDesignerWorkerTests.PicturesOfEndedDesignersAreCleared;
+const
+  NoProcess = '4294967292';
+var
+  Ended, Folder, Running: string;
+  Host: TTyDesignerHarness;
+  Items: TTyDesignComponents;
+begin
+  Folder := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+    'tyfpcode-designer' + PathDelim;
+  Ended := Folder + NoProcess + PathDelim;
+  Running := Folder + IntToStr(GetProcessID) + PathDelim;
+  AssertTrue('the folders are made', ForceDirectories(Ended) and
+    ForceDirectories(Running));
+  WriteTestFile(Ended + 'icons.bgra', 'old');
+  WriteTestFile(Running + 'icons.bgra', 'in use');
+  Host := TTyDesignerHarness.Create;
+  try
+    AssertTrue('the designer host starts', Host.Start);
+    AssertTrue('and lists its components', Host.Catalog(Items));
+    AssertFalse('what an ended designer left is gone',
+      DirectoryExists(Ended));
+    AssertTrue('what belongs to a running one stays',
+      FileExists(Running + 'icons.bgra'));
+    AssertEquals('each designer writes to a folder of its own', Folder +
+      IntToStr(Host.HostProcessId) + PathDelim, ExtractFilePath(Items.IconFile));
+  finally
+    Host.Free;
+    SysUtils.DeleteFile(Running + 'icons.bgra');
+    RemoveDir(Running);
+  end;
 end;
 
 procedure TDesignerWorkerTests.TheMainFormLoadsAsItsAncestor;

@@ -22,6 +22,7 @@ type
     FDesignRevision: Int64;
     FEnvironment: TTyDesignEnvironment;
     FFrameFiles: TStringList;
+    FFrameFolder: string;
     FIconFile: string;
     FFrameNumber: Int64;
     FForms: TTyDesignForms;
@@ -138,6 +139,8 @@ begin
   FFrameFiles.Free;
   if FIconFile <> '' then
     SysUtils.DeleteFile(FIconFile);
+  if FFrameFolder <> '' then
+    RemoveDir(FFrameFolder);
   inherited Destroy;
 end;
 
@@ -169,11 +172,62 @@ begin
   TControl(ARoot).Parent := FStage;
 end;
 
-function TTyDesignerHostEngine.FolderForFrames: string;
+function ProcessRuns(AProcessId: DWORD): Boolean;
+var
+  Process: THandle;
 begin
-  Result := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'tyfpcode-designer' + PathDelim;
-  ForceDirectories(Result);
+  Process := OpenProcess(SYNCHRONIZE, False, AProcessId);
+  if Process = 0 then
+    Exit(GetLastError = ERROR_ACCESS_DENIED);
+  Result := WaitForSingleObject(Process, 0) = WAIT_TIMEOUT;
+  CloseHandle(Process);
+end;
+
+procedure RemoveFramesIn(const AFolder: string);
+var
+  Found: TSearchRec;
+begin
+  if SysUtils.FindFirst(AFolder + '*.bgra', faAnyFile, Found) = 0 then
+    try
+      repeat
+        SysUtils.DeleteFile(AFolder + Found.Name);
+      until SysUtils.FindNext(Found) <> 0;
+    finally
+      SysUtils.FindClose(Found);
+    end;
+  RemoveDir(AFolder);
+end;
+
+procedure RemoveFramesOfEndedHosts(const AFolder: string);
+var
+  Found: TSearchRec;
+  Owner: LongWord;
+begin
+  if SysUtils.FindFirst(AFolder + '*', faDirectory, Found) = 0 then
+    try
+      repeat
+        if (Found.Attr and faDirectory <> 0) and
+          TryStrToDWord(Found.Name, Owner) and not ProcessRuns(Owner) then
+          RemoveFramesIn(AFolder + Found.Name + PathDelim);
+      until SysUtils.FindNext(Found) <> 0;
+    finally
+      SysUtils.FindClose(Found);
+    end;
+end;
+
+function TTyDesignerHostEngine.FolderForFrames: string;
+var
+  Shared: string;
+begin
+  if FFrameFolder = '' then
+  begin
+    Shared := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+      'tyfpcode-designer' + PathDelim;
+    RemoveFramesOfEndedHosts(Shared);
+    FFrameFolder := Shared + IntToStr(GetProcessID) + PathDelim;
+  end;
+  ForceDirectories(FFrameFolder);
+  Result := FFrameFolder;
 end;
 
 procedure TTyDesignerHostEngine.KeepOneFrameFile(const APath: string);
@@ -231,8 +285,8 @@ begin
   for Index := 0 to High(Pixels) do
     Pixels[Index] := Pixels[Index] or OpaqueBgra;
   Inc(FFrameNumber);
-  Path := FolderForFrames + FSessionId + '-' + IntToStr(GetProcessID) + '-' +
-    IntToStr(FFrameNumber) + '.bgra';
+  Path := FolderForFrames + FSessionId + '-' + IntToStr(FFrameNumber) +
+    '.bgra';
   Stream := TFileStream.Create(Path, fmCreate);
   try
     if Length(Pixels) > 0 then
@@ -595,8 +649,7 @@ var
   Items: TTyDesignComponents;
 begin
   Items := Default(TTyDesignComponents);
-  Items.IconFile := FolderForFrames + 'icons-' + IntToStr(GetProcessID) +
-    '.bgra';
+  Items.IconFile := FolderForFrames + 'icons.bgra';
   Items.IconSize := DesignIconSize;
   Icons := TFileStream.Create(Items.IconFile, fmCreate);
   try
