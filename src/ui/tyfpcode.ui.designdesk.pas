@@ -27,6 +27,7 @@ type
     FMenuEditor: TTyMenuEditorFrame;
     FMessageShown: Boolean;
     FOnEditText: TNotifyEvent;
+    FOnPackages: TNotifyEvent;
     FPalette: TTyComponentPaletteFrame;
     FTimer: TTimer;
     FTrouble: TTyDesignTrouble;
@@ -57,6 +58,7 @@ type
     property MenuEditor: TTyMenuEditorFrame read FMenuEditor;
     property Trouble: TTyDesignTrouble read FTrouble;
     property OnEditText: TNotifyEvent read FOnEditText write FOnEditText;
+    property OnPackages: TNotifyEvent read FOnPackages write FOnPackages;
   end;
 
 resourcestring
@@ -70,6 +72,7 @@ resourcestring
   DeskActionRaise = 'Show It';
   DeskActionRestart = 'Restart the Designer';
   DeskActionText = 'Edit as Text';
+  DeskActionPackages = 'Designer Packages...';
 
 implementation
 
@@ -84,6 +87,7 @@ const
   RaiseTag = 1;
   RestartTag = 2;
   TextTag = 3;
+  PackagesTag = 4;
 
 function AllowSetForegroundWindow(AProcessId: DWORD): BOOL; stdcall;
   external 'user32.dll' name 'AllowSetForegroundWindow';
@@ -283,7 +287,12 @@ begin
     case Trouble_ of
       tdqDialog: Offer(DeskActionRaise, RaiseTag);
       tdqSilent: Offer(DeskActionRestart, RestartTag);
-      tdqRefused: Offer(DeskActionText, TextTag);
+      tdqRefused:
+        begin
+          if (FDesigner.MissingClass <> '') and Assigned(FOnPackages) then
+            Offer(DeskActionPackages, PackagesTag);
+          Offer(DeskActionText, TextTag);
+        end;
       tdqStopped:
         begin
           Offer(DeskActionRestart, RestartTag);
@@ -306,6 +315,7 @@ begin
       end;
     RestartTag: FDesigner.Restart(False);
     TextTag: HandleEditText(Self);
+    PackagesTag: FOnPackages(Self);
   end;
 end;
 

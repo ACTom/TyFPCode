@@ -44,6 +44,8 @@ end;
 
 function ResolvedAgainst(const ARoot, ADeclared: string): string;
 begin
+  if ExtractFileDrive(SetDirSeparators(ADeclared)) <> '' then
+    Exit(ExpandFileName(SetDirSeparators(ADeclared)));
   Result := ExpandFileName(IncludeTrailingPathDelimiter(ARoot) +
     SetDirSeparators(ADeclared));
 end;

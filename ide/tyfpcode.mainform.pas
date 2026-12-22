@@ -29,7 +29,8 @@ uses
   tyfpcode.core.document,
   tyfpcode.ops.shutdown,
   tyfpcode.app.designer, tyfpcode.app.designdocuments,
-  tyfpcode.ui.designdesk,
+  tyfpcode.ui.designdesk, tyfpcode.app.designerpackages,
+  tyfpcode.ui.designerpackages,
   tyfpcode.ui.objectinspector, tyfpcode.ui.componentpalette,
   tyfpcode.term.session,
   tyfpcode.term.tabs,
@@ -229,6 +230,10 @@ type
     FExportFrame: TTyExportFlowFrame;
     FMergeClosePath: string;
     FDeployFrame: TTyDeployFlowFrame;
+    FDesignerHosts: TTyDesignerHosts;
+    FDesignerPackagesFrame: TTyDesignerPackagesFrame;
+    FDesignerConfigFolder: string;
+    FFlowBody: TObject;
     FExplorerFrame: TTyApiExplorerFrame;
     FExplorerView: TTyApiExplorerView;
     FExplorerRevision: Int64;
@@ -277,6 +282,7 @@ type
     FStoodRightCollapsed: Boolean;
     FWantedView: Integer;
     FSeenProjectRevision: Integer;
+    FPackagesWanted: Boolean;
     FTestView: TTyTestView;
     FDiagView: TTyDiagView;
     FExtView: TTyExtView;
@@ -382,6 +388,10 @@ type
     procedure HandleNewDataModuleClick(Sender: TObject);
     procedure CreateItem(const ATemplateId: string);
     procedure RefreshCreated;
+    procedure OpenDesignerPackages;
+    procedure HandleDesignerPackagesClick(Sender: TObject);
+    procedure HandleDesignerPackagesChosen(Sender: TObject);
+    procedure RefreshDesignerHosts;
     procedure HandleExportFlowClick(Sender: TObject);
     procedure OpenNewItem(const ATemplateId: string);
     procedure OpenExportFlow;
@@ -930,6 +940,11 @@ type
     property EditorTabs: TTyEditorTabs read FEditorTabs;
     property DesignCanvas: TTyDesignCanvasFrame read FDesignCanvas;
     property DesignDesk: TTyDesignDesk read FDesignDesk;
+    function DesignerHosts: TTyDesignerHosts;
+    property DesignerPackagesFrame: TTyDesignerPackagesFrame
+      read FDesignerPackagesFrame;
+    property DesignerConfigFolder: string read FDesignerConfigFolder
+      write FDesignerConfigFolder;
     property InspectorFrame: TTyObjectInspectorFrame read FInspectorFrame;
     property PaletteFrame: TTyComponentPaletteFrame read FPaletteFrame;
     procedure InstallDesignerHost(const AFactory: ITyProcessFactory;
@@ -1129,6 +1144,7 @@ resourcestring
   FileNewItemCaption = 'New Item...';
   FileExportLazarusCaption = 'Export as Lazarus Template...';
   CommandTitleNewItem = 'New Item';
+  CommandTitleDesignerPackages = 'Designer Packages...';
   CommandTitleNewForm = 'New Form';
   CommandTitleNewFrame = 'New Frame';
   CommandTitleNewDataModule = 'New Data Module';
@@ -1382,6 +1398,7 @@ begin
   if Assigned(FMergeFrame) then
     FMergeFrame.Unbind;
   FreeAndNil(FDesignDesk);
+  FreeAndNil(FDesignerHosts);
   FController.Free;
   FController := nil;
   FOutputView := nil;
@@ -1523,6 +1540,8 @@ begin
   ViewTop := TMenuItem.Create(FMainMenu);
   ViewTop.Caption := '&View';
   ViewTop.Add(NewMenuLeaf('Bind Toolchain', @HandleBindToolchainClick));
+  ViewTop.Add(NewMenuLeaf(CommandTitleDesignerPackages,
+    @HandleDesignerPackagesClick));
   ViewTop.Add(NewMenuLeaf('Move Left', @HandleMoveWindowLeftClick));
   ViewTop.Add(NewMenuLeaf('Move Right', @HandleMoveWindowRightClick));
   ViewTop.Add(NewMenuLeaf('Reset Layout', @HandleResetLayoutClick));
@@ -2997,6 +3016,8 @@ begin
     CommandTitleNotifications, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.newitem',
     CommandTitleNewItem, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.designerpackages',
+    CommandTitleDesignerPackages, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.newform',
     CommandTitleNewForm, 'File');
   FCenterRegistry.RegisterCommand('workbench.newframe',
@@ -3130,6 +3151,7 @@ begin
   FCenterRegistry.SetEnabled('workbench.notifications', True, '');
   FCenterRegistry.SetEnabled('workbench.newitem', True, '');
   FCenterRegistry.SetEnabled('workbench.newform', True, '');
+  FCenterRegistry.SetEnabled('workbench.designerpackages', True, '');
   FCenterRegistry.SetEnabled('workbench.newframe', True, '');
   FCenterRegistry.SetEnabled('workbench.newdatamodule', True, '');
   FCenterRegistry.SetEnabled('workbench.deploy', True, '');
@@ -4779,6 +4801,8 @@ begin
     ToggleNotifications
   else if AId = 'workbench.newitem' then
     OpenNewItem('')
+  else if AId = 'workbench.designerpackages' then
+    HandleDesignerPackagesClick(Self)
   else if AId = 'workbench.newform' then
     CreateItem(BuiltinVisualFormId)
   else if AId = 'workbench.newframe' then
@@ -6574,8 +6598,63 @@ procedure TMainForm.InstallDesignerHost(const AFactory: ITyProcessFactory;
   const AHostPath: string);
 begin
   FreeAndNil(FDesignDesk);
+  FreeAndNil(FDesignerHosts);
   FDesignProcesses := AFactory;
   FDesignHostPath := AHostPath;
+end;
+
+function TMainForm.DesignerHosts: TTyDesignerHosts;
+var
+  Places: TTyDesignerPlaces;
+begin
+  if not Assigned(FDesignerHosts) then
+  begin
+    Places := Default(TTyDesignerPlaces);
+    Places.StandardHost := FDesignHostPath;
+    if Places.StandardHost = '' then
+      Places.StandardHost := ExtractFilePath(ParamStr(0)) +
+        'tyfpcode-designerhost.exe';
+    Places.SourceFolder := FindDesignerSources(ExtractFilePath(ParamStr(0)));
+    Places.OutputFolder := TyFPCodeUserDataDirectory + 'designers';
+    Places.LazBuild := FController.LocatedLazBuild;
+    Places.LazarusFolder := FController.LazarusFolder;
+    Places.ConfigFolder := FDesignerConfigFolder;
+    FDesignerHosts := TTyDesignerHosts.Create(
+      TTyBackgroundStartFactory.Create(TProcessSessionFactory.Create),
+      Places);
+    FDesignerHosts.Choose(DesignerPackagesFromText(
+      FSettings.DesignPackages));
+  end;
+  Result := FDesignerHosts;
+end;
+
+procedure TMainForm.HandleDesignerPackagesClick(Sender: TObject);
+begin
+  FPackagesWanted := True;
+  PollSoon;
+end;
+
+procedure TMainForm.HandleDesignerPackagesChosen(Sender: TObject);
+begin
+  FSettings.DesignPackages := DesignerPackagesToText(DesignerHosts.Chosen);
+  FSettings.Save;
+  PollSoon;
+end;
+
+procedure TMainForm.RefreshDesignerHosts;
+begin
+  if FPackagesWanted then
+  begin
+    FPackagesWanted := False;
+    OpenDesignerPackages;
+  end;
+  if not Assigned(FDesignerHosts) then
+    Exit;
+  FDesignerHosts.Poll;
+  if Assigned(FDesignerPackagesFrame) then
+    FDesignerPackagesFrame.Refresh_;
+  if Assigned(FDesignDesk) and not FDesignerHosts.Busy then
+    FDesignDesk.Designer.UseHost(FDesignerHosts.HostPath);
 end;
 
 procedure TMainForm.RequireDesignDesk;
@@ -6585,9 +6664,7 @@ var
 begin
   if Assigned(FDesignDesk) then
     Exit;
-  Host := FDesignHostPath;
-  if Host = '' then
-    Host := ExtractFilePath(ParamStr(0)) + 'tyfpcode-designerhost.exe';
+  Host := DesignerHosts.HostPath;
   Processes := FDesignProcesses;
   if not Assigned(Processes) then
     Processes := TTyBackgroundStartFactory.Create(
@@ -6597,6 +6674,8 @@ begin
     'designer-' + IntToStr(GetTickCount64), FDesignCanvas, FInspectorFrame,
     FPaletteFrame);
   FDesignDesk.OnEditText := @HandleDesignEditText;
+  FDesignDesk.OnPackages := @HandleDesignerPackagesClick;
+  FPaletteFrame.OnPackages := @HandleDesignerPackagesClick;
   FDesignDesk.Designer.OnShowPlace := @HandleDesignShowPlace;
   FDesignCanvas.OnDesk := @DesignDeskRect;
   FInspectorFrame.OnDesk := @DesignDeskRect;
@@ -7016,6 +7095,26 @@ begin
   FTabBodies.Register(etkText, TextBody);
   FTabBodies.Register(etkMerge, TMainFormMergeBody.Create(Self));
   FTabBodies.Register(etkFlow, FlowBody);
+  FFlowBody := FlowBody;
+end;
+
+procedure TMainForm.OpenDesignerPackages;
+begin
+  if not Assigned(FDesignerPackagesFrame) then
+  begin
+    FDesignerPackagesFrame := TTyDesignerPackagesFrame.Create(Self);
+    FDesignerPackagesFrame.Name := 'DesignerPackagesFrame';
+    FDesignerPackagesFrame.Visible := False;
+    FDesignerPackagesFrame.Parent := FCodeHost;
+    FDesignerPackagesFrame.Align := alClient;
+    FDesignerPackagesFrame.OnChosen := @HandleDesignerPackagesChosen;
+    TMainFormTextBody(FFlowBody).AddFrame(DesignerPackagesTabId, FDesignerPackagesFrame);
+  end;
+  FDesignerPackagesFrame.Bind(DesignerHosts);
+  if FEditorTabs.IndexOfFlow(DesignerPackagesTabId) < 0 then
+    FDesignerPackagesFrame.Reset;
+  ActivateTab(FEditorTabs.OpenFlow(DesignerPackagesTabId,
+    DesignerPackagesTabTitle));
 end;
 
 procedure TMainForm.ShowTabBody(const ATab: TTyEditorTab);
@@ -7622,6 +7721,7 @@ begin
   CloseFinishedFlow(ExportFlowTabId, FExportFrame.Finished);
   FDeployFrame.Refresh;
   CloseFinishedFlow(DeployFlowTabId, FDeployFrame.Finished);
+  RefreshDesignerHosts;
 end;
 
 procedure TMainForm.HandleWelcomeOpenRecent(Sender: TObject;

@@ -55,7 +55,7 @@ type
     property DesignRevision: Int64 read FDesignRevision;
     property ExitCode: Integer read FExitCode;
     property Failure: string read FFailure;
-    property HostPath: string read FHostPath;
+    property HostPath: string read FHostPath write FHostPath;
     property LazarusFolder: string read FLazarusFolder write FLazarusFolder;
     property LfmVersion: Int64 read FLfmVersion write FLfmVersion;
     property OnAnswer: TTyDesignerAnswerEvent read FOnAnswer write FOnAnswer;

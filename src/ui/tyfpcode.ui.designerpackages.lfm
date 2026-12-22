@@ -1,0 +1,118 @@
+object TyDesignerPackagesFrame: TTyDesignerPackagesFrame
+  Left = 0
+  Height = 460
+  Top = 0
+  Width = 640
+  ClientHeight = 460
+  ClientWidth = 640
+  TabOrder = 0
+  object IntroLabel: TTyLabel
+    Left = 16
+    Height = 44
+    Top = 12
+    Width = 608
+    Align = alTop
+    AutoSize = False
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 12
+    BorderSpacing.Right = 16
+    BorderSpacing.Bottom = 4
+    Caption = 'Component packages you installed in Lazarus can be used on forms here too. TyFPCode builds a designer of its own with them in the background; Lazarus and its packages are not changed.'
+    WordWrap = True
+  end
+  object FooterPanel: TTyPanel
+    Left = 0
+    Height = 44
+    Top = 416
+    Width = 640
+    Align = alBottom
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 1
+    object BuildButton: TTyButton
+      Left = 508
+      Height = 28
+      Top = 8
+      Width = 120
+      Align = alRight
+      BorderSpacing.Top = 8
+      BorderSpacing.Right = 12
+      BorderSpacing.Bottom = 8
+      Caption = 'Build Designer'
+      StyleClass = 'primary'
+      TabOrder = 0
+    end
+    object AddFileButton: TTyButton
+      Left = 16
+      Height = 28
+      Top = 8
+      Width = 150
+      Align = alLeft
+      BorderSpacing.Left = 16
+      BorderSpacing.Top = 8
+      BorderSpacing.Bottom = 8
+      Caption = 'Add Package File...'
+      TabOrder = 1
+    end
+    object BuildingGear: TTyGearActivityIndicator
+      Left = 180
+      Height = 24
+      Top = 10
+      Width = 24
+      Align = alLeft
+      Active = False
+      BorderSpacing.Left = 14
+      BorderSpacing.Top = 10
+      BorderSpacing.Bottom = 10
+      Visible = False
+    end
+    object ProgressLabel: TTyLabel
+      Left = 212
+      Height = 44
+      Top = 0
+      Width = 284
+      Align = alClient
+      AutoSize = False
+      BorderSpacing.Left = 8
+      BorderSpacing.Right = 12
+      Caption = ''
+      Layout = tlCenter
+    end
+  end
+  object ErrorList: TTyListBox
+    Left = 16
+    Height = 96
+    Top = 312
+    Width = 608
+    Align = alBottom
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 8
+    BorderSpacing.Right = 16
+    TabOrder = 2
+    Visible = False
+  end
+  object StateAlert: TTyAlert
+    Left = 16
+    Height = 40
+    Top = 264
+    Width = 608
+    Align = alBottom
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 8
+    BorderSpacing.Right = 16
+    Closable = False
+    Message = ''
+  end
+  object PackageTransfer: TTyTransfer
+    Left = 16
+    Height = 192
+    Top = 60
+    Width = 608
+    Align = alClient
+    BorderSpacing.Left = 16
+    BorderSpacing.Right = 16
+    LeftTitle = 'Installed in Lazarus'
+    RightTitle = 'In the designer'
+    TabOrder = 0
+  end
+end

@@ -125,6 +125,7 @@ type
     procedure Open(const ALfmPath, AUnitPath: string);
     procedure Close;
     procedure Restart(ASafeMode: Boolean);
+    procedure UseHost(const APath: string);
     procedure Warm;
     procedure Poll;
     procedure FlushParts;
@@ -388,6 +389,15 @@ begin
     Exit;
   FState := tdsClosed;
   LoadText(Text);
+end;
+
+procedure TTyDesigner.UseHost(const APath: string);
+begin
+  if SameFileName(FClient.HostPath, APath) then
+    Exit;
+  FClient.Stop;
+  FClient.HostPath := APath;
+  Restart(False);
 end;
 
 procedure TTyDesigner.AskCatalog;

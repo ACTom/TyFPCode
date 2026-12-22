@@ -34,11 +34,28 @@ object TyComponentPaletteFrame: TTyComponentPaletteFrame
       StyleClass = 'ghost'
       OnClick = IconsButtonClick
     end
+    object PackagesButton: TTySpeedButton
+      Left = 224
+      Height = 26
+      Top = 4
+      Width = 24
+      Align = alRight
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 2
+      BorderSpacing.Bottom = 4
+      Caption = ''
+      GlyphName = 'package-plus'
+      Hint = 'Designer packages'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      OnClick = PackagesButtonClick
+    end
     object SearchBox: TTySearchBox
       Left = 4
       Height = 26
       Top = 4
-      Width = 244
+      Width = 216
       Align = alClient
       BorderSpacing.Around = 4
       SearchDelay = 120

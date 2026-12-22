@@ -713,6 +713,7 @@ type
     function TakeCreatedDesign: string;
     property ProjectRevision: Integer read FProjectRevision;
     function LazarusFolder: string;
+    function LocatedLazBuild: string;
     function ActiveNeedsReconciliation: Boolean;
     function ReconcileActiveDocument(const ABaseBytes: RawByteString;
       const ARemoteBytes: RawByteString): TTyReconcileResult;
@@ -2857,6 +2858,11 @@ begin
   FViewGraphs[RequireViewGraph(ADocument)].Undo.Redo;
   if ADocument = FStore.Active then
     RefreshActiveEditor;
+end;
+
+function TAppController.LocatedLazBuild: string;
+begin
+  Result := FToolchains.LocateLazBuild;
 end;
 
 function TAppController.LazarusFolder: string;

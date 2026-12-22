@@ -143,6 +143,8 @@ end;
 
 function ResolvedAgainst(const ARoot, ADeclared: string): string;
 begin
+  if ExtractFileDrive(SetDirSeparators(ADeclared)) <> '' then
+    Exit(ExpandFileName(SetDirSeparators(ADeclared)));
   Result := ExpandFileName(IncludeTrailingPathDelimiter(ARoot) +
     SetDirSeparators(ADeclared));
 end;
@@ -166,7 +168,8 @@ begin
       Continue;
     Resolved := ResolvedAgainst(APackage.Root, Declared);
     APackage.AddFile(Resolved, ChildValue(ItemElement, 'UnitName'),
-      FileExists(Resolved));
+      FileExists(Resolved),
+      ChildValue(ItemElement, 'HasRegisterProc') = 'True');
   end;
 end;
 

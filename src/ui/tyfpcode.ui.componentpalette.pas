@@ -14,15 +14,18 @@ type
   TTyComponentPaletteFrame = class(TTyFrame)
     SearchBar: TTyPanel;
     IconsButton: TTySpeedButton;
+    PackagesButton: TTySpeedButton;
     SearchBox: TTySearchBox;
     Palette: TTyListGroupPanel;
     NothingFound: TTyEmpty;
     procedure IconsButtonClick(Sender: TObject);
+    procedure PackagesButtonClick(Sender: TObject);
   private
     FCanvas: TTyDesignCanvasFrame;
     FClosedPages: TStringList;
     FDesigner: TTyDesigner;
     FDragging: Boolean;
+    FOnPackages: TNotifyEvent;
     FIcons: TTyDesignIcons;
     FPressed: string;
     FPressedAt: TPoint;
@@ -61,6 +64,7 @@ type
     function PlaceOf(const AClassText: string; out AGroup,
       AItem: Integer): Boolean;
     property Recent: TStringList read FRecent;
+    property OnPackages: TNotifyEvent read FOnPackages write FOnPackages;
   end;
 
 resourcestring
@@ -89,6 +93,7 @@ constructor TTyComponentPaletteFrame.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   IconsButton.IconFont := TyLucideFont;
+  PackagesButton.IconFont := TyLucideFont;
   FClosedPages := TStringList.Create;
   FClosedPages.Add('+' + FirstPages[0]);
   FRecent := TStringList.Create;
@@ -291,6 +296,12 @@ end;
 procedure TTyComponentPaletteFrame.HandleSearch(Sender: TObject);
 begin
   ShowPages;
+end;
+
+procedure TTyComponentPaletteFrame.PackagesButtonClick(Sender: TObject);
+begin
+  if Assigned(FOnPackages) then
+    FOnPackages(Self);
 end;
 
 procedure TTyComponentPaletteFrame.IconsButtonClick(Sender: TObject);

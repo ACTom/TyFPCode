@@ -26,6 +26,7 @@ const
   UserSettingsLayoutBottomPageDefault = 'output';
   UserSettingsThemeKey = 'appearance.theme';
   UserSettingsDesignOptionsKey = 'designer.options';
+  UserSettingsDesignPackagesKey = 'designer.packages';
 
 type
   TTyUserSettings = class
@@ -45,6 +46,7 @@ type
     function GetToolWindowLayout: string;
     function GetExplorerSections: string;
     function GetDesignOptions: string;
+    function GetDesignPackages: string;
     function GetTheme: string;
     function LayoutCollapsedValue(const AKey: string): Boolean;
     procedure SetLayoutBottomPage(const AValue: string);
@@ -54,6 +56,8 @@ type
     procedure SetToolWindowLayout(const AValue: string);
     procedure SetExplorerSections(const AValue: string);
     procedure SetDesignOptions(const AValue: string);
+    procedure SetDesignPackages(const AValue: string);
+    procedure StoreText(const AKey, AValue: string);
     procedure SetTheme(const AValue: string);
     procedure StoreLayoutCollapsed(const AKey: string; AValue: Boolean);
     procedure SetDefaultToolchainId(const AValue: string);
@@ -81,6 +85,8 @@ type
       write SetExplorerSections;
     property DesignOptions: string read GetDesignOptions
       write SetDesignOptions;
+    property DesignPackages: string read GetDesignPackages
+      write SetDesignPackages;
     property Theme: string read GetTheme write SetTheme;
     property RecentFiles: TStringList read GetRecentFiles;
     property WorkspaceDefaultToolchainId[const AWorkspaceId: string]:
@@ -297,15 +303,30 @@ begin
 end;
 
 procedure TTyUserSettings.SetDesignOptions(const AValue: string);
+begin
+  StoreText(UserSettingsDesignOptionsKey, AValue);
+end;
+
+function TTyUserSettings.GetDesignPackages: string;
+begin
+  Result := FEntries.Values[UserSettingsDesignPackagesKey];
+end;
+
+procedure TTyUserSettings.SetDesignPackages(const AValue: string);
+begin
+  StoreText(UserSettingsDesignPackagesKey, AValue);
+end;
+
+procedure TTyUserSettings.StoreText(const AKey, AValue: string);
 var
   Existing: Integer;
 begin
   if AValue <> '' then
   begin
-    FEntries.Values[UserSettingsDesignOptionsKey] := AValue;
+    FEntries.Values[AKey] := AValue;
     Exit;
   end;
-  Existing := FEntries.IndexOfName(UserSettingsDesignOptionsKey);
+  Existing := FEntries.IndexOfName(AKey);
   if Existing >= 0 then
     FEntries.Delete(Existing);
 end;
