@@ -74,7 +74,7 @@ no window path reached. What there is:
 | 4 | Components appear in, change in and leave the unit | `TFormUnitTests`, `TDesignerTests`, `ARenamedFormIsFollowedWhenItIsSaved` |
 | 5 | The unit compiles | `ManyComponentsWithEveryKindOfEventCompile`: 40 components of 8 packages with a handler for every kind of event, built by lazbuild from the window; `ANewApplicationIsDesignedAndBuilt` |
 | 6 | Undo, redo, save, discard | the changes are Document edits; the undo tests of both suites, `NothingIsLoadedWhileDesignIsHidden` |
-| 7 | A form read and written keeps its text | 653 forms of Lazarus's examples and packages and of TyControls' examples were opened and one property set: 641 changed in that one line, the other 12 as Lazarus itself would write them (older SynEdit gutters, a badge that moves to its target's parent, one file holding the same form four times). `EveryFormOfTyFPCodeOpensAndDraws`, `AChangeAndItsOppositeLeaveTheText` |
+| 7 | A form read and written keeps its text | 820 forms of Lazarus, its packages and examples and of TyControls' examples were opened and one property set: 798 changed in that one line. The other 22 hold older or hand-written text that the components write anew (SynEdit gutters, a computed scroll bar page, a badge that moves to its target's parent, one file with the same form four times). `EveryFormOfTyFPCodeOpensAndDraws`, `AChangeAndItsOppositeLeaveTheText` |
 | 8 | Frames, inherited forms, data modules | `AFormInheritsFromOneOfTheProject`, `ANewFrameIsPlacedFromThePalette`, `ANewDataModuleTakesComponentsThatAreNotSeen`, `AFormInheritsFromAnotherForm`, `FormsThatReferToEachOtherOpen`, `FramesThatHoldEachOtherAreRefused` |
 | 9 | A crash, a missing class or invalid text costs no work | `AKilledHostComesBackWithTheWork`, `AHostThatDiesAgainIsLeftAlone` (F161), `TheDesignerIsRestartedByACommand`, `AMissingClassSaysSoAndOffersTheText`, `TextThatIsNoFormIsRefusedWithItsLine` |
 | 10 | Quick | see below |
@@ -95,6 +95,12 @@ new picture and rows on screen, best of eight; a drag step is the mean of eighty
 
 The 200 ms of the design hold for the main form and not for the two largest forms of TyControls' examples.
 
+### The picture
+
+The form's picture was compared, pixel by pixel, with the window the same controls paint on the desktop: 45
+controls of the LCL and TyControls on one form differ in 1090 of 481 600 pixels, all in the shade of three
+list box borders, a form with nested pages, panels and groups in the shine of a progress bar.
+
 ### Third-party components
 
 With the pinned configuration, `AChosenPackageBringsItsComponents` builds a designer with a package the
@@ -105,7 +111,7 @@ inspected and deleted; the three wizard route maps refuse a parent that is not a
 
 ### Found while doing it
 
-F175 to F182 in [`current.md`](../status/current.md), all fixed; the first two were in the product before.
+F175 to F183 in [`current.md`](../status/current.md), all fixed; the first two were in the product before.
 Requests R43 to R47 went to [`tycontrols-requests.md`](../tycontrols-requests.md). Controls used for the
 first time: `TTyListGroupPanel` as a palette, `TTyTabSet` in the inspector, `TTySearchBox`,
 `TTyTransfer`, `TTyAdvancedComboBox`, `TTyGearActivityIndicator`, `TTyEmpty`, `TTyAlert`'s actions.

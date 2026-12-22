@@ -4,7 +4,7 @@ This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
 Version: declared in the project files, currently `0.9.416.0`
-Test count: 3787
+Test count: 3790
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -221,6 +221,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F180 | A component that writes to the console wrote into the designer's answers. **Fixed**: what components print goes to the error stream (the component of `AChosenPackageBringsItsComponents` prints). | Stage 3, phase 2 |
 | F181 | Opening a form of 446 components took 4 s and each change of it a second: the LCL asks for a global component by each name it reads, and the host searched the units on disk each time; the off-screen window was painted for real before the picture was; and the window shrank 640 icons on its own thread at every opening. **Fixed**: 0.3 s and 0.2 s, and the switch to Design blocks the window for 94 ms instead of 670. | Stage 3, phase 2 |
 | F182 | Every designer host that was ended rather than closed left its last pictures and the palette's icons in the temporary folder, some 2 MB a run. **Fixed**: each host writes to a folder of its own, and the next one clears the folders of processes that are gone (`PicturesOfEndedDesignersAreCleared`). | Stage 3, phase 2 |
+| F183 | A designed form did not look like its window: standard controls were drawn without the system theme, and of two controls that overlap the lower one was on top, which also hid the arrows of a spin edit. The host had no theme manifest, and the way it took its picture (`WM_PRINT` with children) reverses the order; with the theme on, the LCL also leaves out panels and group boxes there. **Fixed**: the host carries the manifest and paints window by window, from the bottom up (`StandardControlsFollowTheSystemTheme`, `APanelDrawsItsOwnCaption`, `TheUpperControlCoversTheLower`). | Stage 3, phase 2 |
 
 ## Rulings in force
 
