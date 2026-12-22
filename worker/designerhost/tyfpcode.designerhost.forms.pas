@@ -51,6 +51,7 @@ type
       AInline, AStaged: Boolean): TComponent;
     function ClassOf(ASource: TTyFormSource): TComponentClass;
     function FindGlobal(const AName: string): TComponent;
+    function SampleNamed(const AName: string): TComponent;
     procedure ResolveReferences(ARoot: TComponent);
     function FindSource(const AClassName: string): TTyFormSource;
     function LocateClass(const AClassName: string;
@@ -651,6 +652,16 @@ begin
   end;
 end;
 
+function TTyDesignForms.SampleNamed(const AName: string): TComponent;
+var
+  Index: Integer;
+begin
+  for Index := 0 to FSources.Count - 1 do
+    if SameText(TTyFormSource(FSources[Index]).RootName, AName) then
+      Exit(TTyFormSource(FSources[Index]).Sample);
+  Result := nil;
+end;
+
 function TTyDesignForms.FindGlobal(const AName: string): TComponent;
 var
   Source: TTyFormSource;
@@ -658,12 +669,10 @@ begin
   Result := nil;
   if not Assigned(FRootSource) or SameText(AName, FRootSource.RootName) then
     Exit;
-  Source := LocateRoot(AName, FRootSource);
-  if not Assigned(Source) then
-    Exit;
   if FResolving or Assigned(FReadingFrom) then
-    Result := Source.Sample
-  else
+    Exit(SampleNamed(AName));
+  Source := LocateRoot(AName, FRootSource);
+  if Assigned(Source) then
     Result := SampleOf(Source);
 end;
 
