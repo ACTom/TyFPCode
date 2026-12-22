@@ -14,6 +14,8 @@ type
     function Selected: string;
     function TabUnsaved: Boolean;
     function Has(const APart, AText: string): Boolean;
+    function HostWindow: PtrUInt;
+    procedure PressAt(AWindow: PtrUInt; AX, AY: Integer);
     procedure PickComponent(const AClassText: string;
       AShift: Boolean = False);
     procedure RunMenu(const APath: string);
@@ -41,6 +43,8 @@ type
     procedure TheTreeSelectsAndIsSelected;
     procedure AligningAndOrderingFromTheMenu;
     procedure AMenuIsBuiltItemByItem;
+    procedure ACollectionIsEditedInItsOwnWindow;
+    procedure ADialogOfTheDesignerIsPointedAt;
     procedure TheTabOrderIsClicked;
     procedure ATabOfAPageControlIsShown;
     procedure TextTypedInTheLfmChangesTheDesign;
@@ -52,7 +56,7 @@ type
 implementation
 
 uses
-  Types, Forms, Menus, Clipbrd, Process, tyControls.Alert,
+  Windows, Types, Forms, Menus, Clipbrd, Process, tyControls.Alert,
   tyControls.TabSet, tyControls.TabStrip,
   tyfpcode.app.designer, tyfpcode.app.editortabs, tyfpcode.design.details,
   tyfpcode.design.scene, tyfpcode.ui.designcanvas, tyfpcode.ui.designmenu,
@@ -564,6 +568,133 @@ begin
   Settle;
   AssertTrue('its handler is made',
     Has('procedure TForm1.MenuItem2Click(Sender: TObject);', UnitText));
+end;
+
+type
+  THostWindowSearch = record
+    ProcessId: DWORD;
+    Found: HWND;
+  end;
+  PHostWindowSearch = ^THostWindowSearch;
+
+function TakeHostWindow(AWindow: HWND; ASearch: LPARAM): WINBOOL; stdcall;
+var
+  Owner: DWORD;
+  Bounds: TRect;
+begin
+  Result := True;
+  Owner := 0;
+  GetWindowThreadProcessId(AWindow, @Owner);
+  if (Owner <> PHostWindowSearch(ASearch)^.ProcessId) or
+    not IsWindowVisible(AWindow) or not GetWindowRect(AWindow, Bounds) or
+    (Bounds.Right <= Bounds.Left) or (Bounds.Left < -20000) then
+    Exit;
+  PHostWindowSearch(ASearch)^.Found := AWindow;
+  Result := False;
+end;
+
+function TMainFormDesignEditingTests.HostWindow: PtrUInt;
+var
+  Deadline: QWord;
+  Search: THostWindowSearch;
+begin
+  Search.ProcessId := Designer.Client.HostProcessId;
+  Search.Found := 0;
+  Deadline := GetTickCount64 + 15000;
+  repeat
+    Hold(50);
+    EnumWindows(@TakeHostWindow, LPARAM(@Search));
+  until (Search.Found <> 0) or (GetTickCount64 >= Deadline);
+  Result := Search.Found;
+end;
+
+procedure TMainFormDesignEditingTests.PressAt(AWindow: PtrUInt; AX,
+  AY: Integer);
+var
+  Bounds: TRect;
+  Before: TPoint;
+begin
+  Before := Default(TPoint);
+  GetCursorPos(Before);
+  AssertTrue('the window has a place', GetWindowRect(AWindow, Bounds));
+  SetCursorPos(Bounds.Left + AX, Bounds.Top + AY);
+  try
+    Hold(150);
+    PostMessage(AWindow, WM_MOUSEMOVE, 0, MakeLong(AX, AY));
+    PostMessage(AWindow, WM_LBUTTONDOWN, MK_LBUTTON, MakeLong(AX, AY));
+    PostMessage(AWindow, WM_LBUTTONUP, 0, MakeLong(AX, AY));
+    Hold(600);
+  finally
+    SetCursorPos(Before.X, Before.Y);
+  end;
+end;
+
+procedure TMainFormDesignEditingTests.ACollectionIsEditedInItsOwnWindow;
+const
+  StatusLfm = 'object Form1: TForm1'#10'  Left = 300'#10'  Height = 200'#10 +
+    '  Top = 200'#10'  Width = 300'#10'  ClientHeight = 200'#10 +
+    '  ClientWidth = 300'#10'  object StatusBar1: TStatusBar'#10 +
+    '    Left = 0'#10'    Height = 23'#10'    Top = 177'#10 +
+    '    Width = 300'#10'    Panels = <>'#10'    SimplePanel = False'#10 +
+    '  end'#10'end'#10;
+var
+  Editor, Tools: HWND;
+begin
+  OpenDesign(StatusLfm, SampleUnit);
+  Click('StatusBar1');
+  Inspector.RowGrid.OnEditRow(Inspector.RowGrid,
+    Inspector.RowFor('Panels'));
+  Editor := HostWindow;
+  AssertTrue('the editor of the collection opens', Editor <> 0);
+  Settle;
+  AssertFalse('it does not keep the designer waiting', Designer.Waiting);
+  Tools := FindWindowEx(Editor, 0, 'Window', 'ToolBar1');
+  AssertTrue('it has its buttons', Tools <> 0);
+  PressAt(Tools, 22, 20);
+  Settle;
+  AssertTrue('what it adds is in the form', Has('    Panels = <    '#10 +
+    '      item'#10, LfmText));
+  AssertEquals('and is selected', 'StatusBar1.Panels[0]', Selected);
+  TypeValue('Text', 'Ready');
+  AssertTrue('its properties are changed in the inspector',
+    Has('        Text = ''Ready'''#10, LfmText));
+  PostMessage(Editor, WM_CLOSE, 0, 0);
+  Hold(300);
+  Designer.Undo;
+  Settle;
+  AssertFalse('and undone', Has('Ready', LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.ADialogOfTheDesignerIsPointedAt;
+var
+  Dialog: HWND;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Edit1');
+  Inspector.RowGrid.OnEditRow(Inspector.RowGrid,
+    Inspector.RowFor('Font'));
+  Dialog := HostWindow;
+  AssertTrue('the dialog opens', Dialog <> 0);
+  Hold(1500);
+  AssertTrue('the designer waits for it', Designer.Waiting);
+  AssertTrue('and the canvas says so', Canvas.StateAlert.Visible);
+  AssertEquals('An editor of the designer is open in its own window.',
+    Canvas.StateAlert.Message);
+  AssertEquals('it can be brought to the front', 'Show It',
+    Canvas.StateAlert.Actions[0].Caption);
+  MouseDown(245, 30);
+  MouseUp(245, 30);
+  AssertEquals('another component can be selected meanwhile', 'Button1',
+    Selected);
+  PostMessage(Dialog, WM_CLOSE, 0, 0);
+  Settle;
+  Hold(500);
+  Settle;
+  AssertEquals('and is inspected when the dialog closes', 'Button1',
+    PropertyText('Name'));
+  AssertFalse('the notice goes with the dialog',
+    Canvas.StateAlert.Visible);
+  AssertEquals('nothing is changed by closing it', SampleLfm, LfmText);
 end;
 
 procedure TMainFormDesignEditingTests.TheTabOrderIsClicked;

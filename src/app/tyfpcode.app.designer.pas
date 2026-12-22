@@ -80,6 +80,7 @@ type
     FRows: TTyDesignRows;
     FScene: TTyDesignScene;
     FSelection: TStringArray;
+    FSentSelection: string;
     FShowAfter: string;
     FShowing: Boolean;
     FState: TTyDesignerState;
@@ -606,6 +607,8 @@ begin
   end;
   if AResponse.Outcome <> dvoOk then
   begin
+    if (AResponse.Outcome = dvoBusy) and (FRetryAt = 0) then
+      FRetryAt := GetTickCount64 + RetryMs;
     SendNext;
     Exit;
   end;
@@ -696,7 +699,8 @@ begin
     FollowInUnit(FLfmText, FLfmText, AChange, ARequest);
   FLosses := 0;
   ClearMessage;
-  if Length(AChange.Selection) > 0 then
+  if (Length(AChange.Selection) > 0) and ((ARequest.Verb = dsvUnknown) or
+    (JoinNames(FSelection) = FSentSelection)) then
     FSelection := AChange.Selection;
   TakeScene(AChange.Scene);
   Note([tdpSelection]);
@@ -942,6 +946,7 @@ begin
   SetLength(FChanges, Length(FChanges) - 1);
   FInFlight := True;
   FInFlightSince := GetTickCount64;
+  FSentSelection := JoinNames(FSelection);
   FOpensDialog := Pos('|' + Request.Operation + '|', DialogOperations) > 0;
   Note([tdpWaiting]);
   Request.Path := FLfmPath;
@@ -957,7 +962,9 @@ begin
   begin
     FRetryAt := 0;
     if (FState = tdsLoading) and FDocuments.Read(FLfmPath, Text) then
-      LoadText(Text);
+      LoadText(Text)
+    else if FState = tdsReady then
+      AskAboutForm;
   end;
   if FShowing and (FLfmPath <> '') and (FState <> tdsClosed) and
     (FRetryAt = 0) and not FInFlight and (FDocuments.Version(FLfmPath) <> FKnownVersion) and

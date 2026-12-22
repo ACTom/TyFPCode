@@ -33,6 +33,7 @@ type
     procedure AFormInheritsFromAnotherForm;
     procedure AFrameOfTheProjectStandsInAForm;
     procedure AnAncestorNobodyHasIsNamed;
+    procedure FramesThatHoldEachOtherAreRefused;
     procedure AMissingClassIsNamed;
     procedure TextThatIsNoFormIsRefusedWithItsLine;
     procedure TheFrameIsRealPixels;
@@ -354,6 +355,39 @@ begin
     '  TOddForm = class(TNoSuchBase)'#10'  end;'#10 +
     'implementation'#10'end.'#10));
   AssertHas('naming the ancestor', 'TNoSuchBase', FHost.Reason);
+end;
+
+procedure TDesignerWorkerTests.FramesThatHoldEachOtherAreRefused;
+
+  procedure PutFrame(const AUnit, AUses, AName, AHeld: string);
+  begin
+    WriteTestFile(FRoot + AUnit + '.pas', 'unit ' + AUnit + ';'#10 +
+      'interface'#10'uses Forms, ' + AUses + ';'#10'type'#10'  T' + AName +
+      ' = class(TFrame)'#10'  end;'#10'implementation'#10'end.'#10);
+    WriteTestFile(FRoot + AUnit + '.lfm', 'object ' + AName + ': T' + AName +
+      #10'  Height = 60'#10'  Width = 120'#10 + AHeld + 'end'#10);
+  end;
+
+begin
+  PutFrame('one', 'Classes', 'One', '');
+  PutFrame('two', 'one', 'Two', '  inline One1: TOne'#10'    Height = 20'#10 +
+    '    Width = 40'#10'  end'#10);
+  AssertTrue('the inner frame opens: ' + FHost.Reason, FHost.Open(
+    ReadTestFile(FRoot + 'one.lfm'), FRoot + 'one.lfm',
+    ReadTestFile(FRoot + 'one.pas'), FRoot));
+  AssertFalse('it does not take the one that holds it',
+    FHost.CreateOn('TTwo', 'One', 8, 8));
+  AssertHas('and says so', 'TOne would contain itself.', FHost.Reason);
+  PutFrame('one', 'two', 'One', '  inline Two1: TTwo'#10'    Height = 20'#10 +
+    '    Width = 40'#10'  end'#10);
+  AssertFalse('written that way by hand it is refused', FHost.Open(
+    ReadTestFile(FRoot + 'one.lfm'), FRoot + 'one.lfm',
+    ReadTestFile(FRoot + 'one.pas'), FRoot));
+  AssertHas('for the same reason', 'would contain itself.', FHost.Reason);
+  PutFrame('one', 'Classes', 'One', '');
+  AssertTrue('and the designer goes on: ' + FHost.Reason, FHost.Open(
+    ReadTestFile(FRoot + 'one.lfm'), FRoot + 'one.lfm',
+    ReadTestFile(FRoot + 'one.pas'), FRoot));
 end;
 
 procedure TDesignerWorkerTests.AMissingClassIsNamed;

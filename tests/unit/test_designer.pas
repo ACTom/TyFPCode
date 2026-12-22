@@ -100,6 +100,8 @@ type
     procedure ARestartBringsTheFormBack;
     procedure AChangeOfAFormLeftBehindReachesItsDocument;
     procedure AHostBusyWithADialogIsAskedAgain;
+    procedure RowsABusyHostRefusedAreAskedForAgain;
+    procedure WhatWasSelectedMeanwhileStaysSelected;
   end;
 
 implementation
@@ -945,6 +947,44 @@ begin
   Settle;
   AssertTrue('and is shown', FDesigner.State = tdsReady);
   AssertEquals('it is the one', OtherLfm, FDesigner.LfmPath);
+end;
+
+procedure TDesignerTests.RowsABusyHostRefusedAreAskedForAgain;
+var
+  Request: TTyDesignerRequest;
+begin
+  FDesigner.Open(LfmPath, UnitPath);
+  Settle;
+  FDesigner.Select(['Edit1']);
+  Request := NextOf(dsvInspect);
+  FHost.Answer(Request, dvoBusy, '', 'a dialog is open');
+  FDesigner.Poll;
+  AssertTrue('not at once', NothingAsked(dsvInspect));
+  Sleep(350);
+  FDesigner.Poll;
+  AssertEquals('but a little later', 'Edit1',
+    NextOf(dsvInspect).Components);
+end;
+
+procedure TDesignerTests.WhatWasSelectedMeanwhileStaysSelected;
+var
+  Request: TTyDesignerRequest;
+begin
+  FDesigner.Open(LfmPath, UnitPath);
+  Settle;
+  FDesigner.Select(['Edit1']);
+  FDesigner.SetProperty('Left', '208');
+  Request := NextOf(dsvChange);
+  FDesigner.Select(['Button1']);
+  AnswerChange(Request, StringReplace(FormText, '200', '208', []),
+    'Move', 'Edit1');
+  AssertEquals('the newer selection counts', 'Button1', FDesigner.Primary);
+  FDesigner.SetProperty('Left', '16');
+  Request := NextOf(dsvChange);
+  AnswerChange(Request, StringReplace(FormText, 'Left = 8'#10'    end',
+    'Left = 16'#10'    end', []), 'Create', 'Panel1');
+  AssertEquals('what a change selects is taken otherwise', 'Panel1',
+    FDesigner.Primary);
 end;
 
 procedure TDesignerTests.AHostBusyWithADialogIsAskedAgain;

@@ -29,6 +29,7 @@ type
     FInspector: TTyDesignInspector;
     FLfmVersion: Int64;
     FNoticePending: Boolean;
+    FPumping: Boolean;
     FOnNotice: TTyDesignerNotice;
     FRoot: TComponent;
     FSessionGeneration: Int64;
@@ -42,6 +43,7 @@ type
     function Handlers: TJSONArray;
     function ClientOrigin: TPoint;
     function RenderFrame: string;
+    function WindowSeen(const AClass: string): Boolean;
     procedure AnswerCatalog(var AResponse: TTyDesignerResponse);
     procedure AnswerChange(const ARequest: TTyDesignerRequest;
       var AResponse: TTyDesignerResponse);
@@ -64,6 +66,7 @@ type
     destructor Destroy; override;
     function Handle(const ARequest: TTyDesignerRequest): TTyDesignerResponse;
     function DialogOpen: Boolean;
+    function WindowOpen: Boolean;
     function IsDialog(AForm: TCustomForm): Boolean;
     function Scene: string;
     property Desk: TRect read FDesk;
@@ -90,6 +93,7 @@ const
   StageOrigin = -32000;
   FramesKept = 2;
   OpaqueBgra = LongWord($FF000000);
+  SystemDialogClass = '#32770';
 
 type
   TTyControlAccess = class(TControl);
@@ -193,7 +197,12 @@ begin
       ',"width":0,"height":0,"pixels":false}');
   Control := TWinControl(FRoot);
   Control.HandleNeeded;
-  Application.ProcessMessages;
+  FPumping := True;
+  try
+    Application.ProcessMessages;
+  finally
+    FPumping := False;
+  end;
   Bitmap := TBitmap.Create;
   try
     Bitmap.PixelFormat := pf32bit;
@@ -669,29 +678,45 @@ type
   TTyDialogSearch = record
     Stage: HWND;
     Found: Boolean;
+    ClassText: string;
   end;
   PTyDialogSearch = ^TTyDialogSearch;
 
 function NoteDialog(AWindow: HWND; AData: LPARAM): BOOL; stdcall;
 var
   Bounds: TRect;
+  Named: string;
   Search: PTyDialogSearch;
 begin
   Search := PTyDialogSearch(AData);
   if (AWindow <> Search^.Stage) and IsWindowVisible(AWindow) then
   begin
     GetWindowRect(AWindow, Bounds);
-    if (Bounds.Right > Bounds.Left) and (Bounds.Bottom > Bounds.Top) then
-      Search^.Found := True;
+    SetLength(Named, 64);
+    SetLength(Named, GetClassName(AWindow, PChar(Named), Length(Named)));
+    Search^.Found := (Bounds.Right > Bounds.Left) and
+      (Bounds.Bottom > Bounds.Top) and ((Search^.ClassText = '') or
+      (Search^.ClassText = Named));
   end;
   Result := not Search^.Found;
 end;
 
 function TTyDesignerHostEngine.DialogOpen: Boolean;
+begin
+  Result := (Application.ModalLevel > 0) or WindowSeen(SystemDialogClass);
+end;
+
+function TTyDesignerHostEngine.WindowOpen: Boolean;
+begin
+  Result := WindowSeen('');
+end;
+
+function TTyDesignerHostEngine.WindowSeen(const AClass: string): Boolean;
 var
   Search: TTyDialogSearch;
 begin
   Search.Found := False;
+  Search.ClassText := AClass;
   Search.Stage := 0;
   if Assigned(FStage) and FStage.HandleAllocated then
     Search.Stage := FStage.Handle;
@@ -701,7 +726,8 @@ end;
 
 procedure TTyDesignerHostEngine.HandleEnvironmentChange(Sender: TObject);
 begin
-  if FHandling or FNoticePending or not Assigned(FOnNotice) then
+  if (FHandling and not FPumping) or FNoticePending or
+    not Assigned(FOnNotice) then
     Exit;
   FNoticePending := True;
   Application.QueueAsyncCall(@SendNotice, 0);
@@ -711,8 +737,13 @@ procedure TTyDesignerHostEngine.SendNotice(Data: PtrInt);
 var
   Response: TTyDesignerResponse;
 begin
+  if FHandling and Assigned(FRoot) then
+  begin
+    Application.QueueAsyncCall(@SendNotice, 0);
+    Exit;
+  end;
   FNoticePending := False;
-  if not Assigned(FRoot) or FHandling then
+  if not Assigned(FRoot) then
     Exit;
   Response := Default(TTyDesignerResponse);
   Response.Verb := dsvNotice;

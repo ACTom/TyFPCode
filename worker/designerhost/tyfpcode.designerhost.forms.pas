@@ -27,6 +27,7 @@ type
     ClassRef: TComponentClass;
     Ancestor: TTyFormSource;
     Sample: TComponent;
+    Building: Boolean;
     destructor Destroy; override;
   end;
 
@@ -117,6 +118,9 @@ implementation
 
 uses
   Forms, Controls, LResources, LazFileUtils, tyfpcode.design.formunit;
+
+const
+  FormContainsItself = '%s would contain itself.';
 
 type
   TTyControlAccess = class(TControl);
@@ -406,6 +410,9 @@ var
 begin
   if Assigned(ASource.ClassRef) then
     Exit(ASource.ClassRef);
+  if ASource.Building then
+    raise ETyDesignForm.Create(Format(FormContainsItself,
+      [ASource.ClassText]));
   FormUnit := TTyFormUnit.Create(UTF8Decode(ASource.UnitText));
   try
     AncestorName := FormUnit.AncestorOf(ASource.ClassText);
@@ -426,7 +433,12 @@ begin
       raise ETyDesignForm.Create('the ancestor ' + AncestorName + ' of ' +
         ASource.ClassText + ' is not a designer base class in this profile ' +
         'and the form is unresolved.');
-    Result := ClassOf(ASource.Ancestor);
+    ASource.Building := True;
+    try
+      Result := ClassOf(ASource.Ancestor);
+    finally
+      ASource.Building := False;
+    end;
   end;
   Result := DesignedClass(Result, ASource.ClassText,
     ExtractFileNameOnly(ASource.UnitPath));
@@ -564,6 +576,9 @@ var
   end;
 
 begin
+  if ASource.Building then
+    raise ETyDesignForm.Create(Format(FormContainsItself,
+      [ASource.ClassText]));
   ClassRef := ClassOf(ASource);
   Previous := FReadingFrom;
   Result := TComponent(ClassRef.NewInstance);
@@ -575,6 +590,7 @@ begin
   else
     Result.Create(AOwner);
   try
+    ASource.Building := True;
     try
       if AStaged and Assigned(FOnStage) then
         FOnStage(Result);
@@ -589,6 +605,7 @@ begin
         MarkAncestors(Result);
     finally
       FReadingFrom := Previous;
+      ASource.Building := False;
     end;
     if Result is TControl then
       TControl(Result).EnableAutoSizing;
@@ -910,7 +927,12 @@ begin
       '.');
   if SameText(AClassName, FRootSource.ClassText) then
     raise ETyDesignForm.Create('a frame cannot hold itself.');
-  Result := Build(Source, AOwner, True, False);
+  FRootSource.Building := True;
+  try
+    Result := Build(Source, AOwner, True, False);
+  finally
+    FRootSource.Building := False;
+  end;
 end;
 
 function TTyDesignForms.LocateInFolders(

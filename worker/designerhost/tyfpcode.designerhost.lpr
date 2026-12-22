@@ -44,6 +44,7 @@ begin
     WriteLn('DESIGNERHOST-CRASH the injected crash exits before startup');
     Halt(1);
   end;
+  Application.Title := 'TyFPCode Designer';
   Application.Initialize;
   Engine := TTyDesignerHostEngine.Create(ArgumentValue('session'),
     StrToInt64Def(ArgumentValue('generation'), 1));

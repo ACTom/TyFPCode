@@ -112,7 +112,7 @@ end;
 procedure TTyDesignerHostLoop.HandleException(Sender: TObject; E: Exception);
 begin
   WriteLn(StdErr, E.ClassName, ': ', E.Message);
-  if FEngine.DialogOpen then
+  if FEngine.WindowOpen then
     Application.ShowException(E);
 end;
 
