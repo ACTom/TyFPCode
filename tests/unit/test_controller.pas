@@ -719,6 +719,8 @@ type
     procedure OutlineResponseWithNoRequestedPathFeedsNothing;
     procedure AnEmptyOutlineAnswerClearsTheOutline;
     procedure SwitchingDocumentsDropsTheOtherFilesOutline;
+    procedure ReturningToAFileShowsItsOutlineAtOnce;
+    procedure AFileChangedSinceIsOutlinedAgain;
     procedure AnOutlineAnswerToAnEarlierRequestIsIgnored;
     procedure FpdocSkeletonThroughController;
     procedure WorkerLookupReplyLandsAsViewableContent;
@@ -12538,6 +12540,76 @@ begin
     FController.OutlineForPath);
   AssertTrue('and the views hear of it',
     FController.OutlineRevision > Before);
+end;
+
+procedure TControllerTests.ReturningToAFileShowsItsOutlineAtOnce;
+var
+  Asked, AskedSecond: Int64;
+  First, Second: string;
+  Response: TTyLangResponse;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  First := FController.Project.Units[0].Path;
+  AssertTrue('a project unit must open', FController.OpenFile(First));
+  FController.Poll;
+  Asked := LastOutlineCorrelation(FProcesses);
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.Correlation := Asked;
+  Response.AddItem('TFirst', 'Type(TObject)', First, 4, 5, 0);
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  Second := WriteSource('other_program.lpr',
+    'program other_program;'#10'begin'#10'end.'#10);
+  AssertTrue('another file opens', FController.OpenFile(Second));
+  FController.Poll;
+  AskedSecond := LastOutlineCorrelation(FProcesses);
+  AssertTrue('the other file is asked about', AskedSecond > Asked);
+  AssertTrue('the first file comes back',
+    FController.ActivateDocument(FController.Documents.IndexOfPath(First)));
+  AssertEquals('with the outline it had', 1, Length(FController.Outline));
+  AssertEquals('its own', First, FController.OutlineForPath);
+  FController.Poll;
+  AssertEquals('and nothing is asked again', AskedSecond,
+    LastOutlineCorrelation(FProcesses));
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.Correlation := AskedSecond;
+  Response.AddItem('OtherOne', 'procedure', Second, 1, 1, 0);
+  Response.AddItem('OtherTwo', 'procedure', Second, 2, 1, 0);
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  AssertEquals('a late answer about the other file is not shown', 1,
+    Length(FController.Outline));
+end;
+
+procedure TControllerTests.AFileChangedSinceIsOutlinedAgain;
+var
+  Asked: Int64;
+  First: string;
+  Response: TTyLangResponse;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  First := FController.Project.Units[0].Path;
+  AssertTrue('a project unit must open', FController.OpenFile(First));
+  FController.Poll;
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.Correlation := LastOutlineCorrelation(FProcesses);
+  Response.AddItem('TFirst', 'Type(TObject)', First, 4, 5, 0);
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  AssertTrue('the file closes', FController.CloseDocument(
+    FController.Documents.IndexOfPath(First)));
+  FController.Poll;
+  Asked := LastOutlineCorrelation(FProcesses);
+  WriteTestFile(First, 'unit replaced;'#10'interface'#10 +
+    'implementation'#10'end.'#10);
+  AssertTrue('and opens with other text', FController.OpenFile(First));
+  FController.Poll;
+  AssertEquals('the old outline does not come back', 0,
+    Length(FController.Outline));
+  AssertTrue('the new text is asked about',
+    LastOutlineCorrelation(FProcesses) > Asked);
 end;
 
 procedure TControllerTests.AnOutlineAnswerToAnEarlierRequestIsIgnored;

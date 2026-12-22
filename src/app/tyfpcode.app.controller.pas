@@ -41,6 +41,7 @@ uses
 const
   OutputPaceMs = QWord(250);
   LanguageSettleMs = QWord(250);
+  OutlineRecalled = Int64(-1);
   ProblemsBuildPaceMs = QWord(1000);
   ControllerShutdownMarginMs = QWord(500);
   ControllerShutdownDeadlineMs = ProcessStopRequestDeadlineMs +
@@ -272,6 +273,13 @@ type
     property WorkspaceId: string read GetWorkspaceId write SetWorkspaceId;
   end;
 
+  TTyRememberedOutline = record
+    Path: string;
+    AnalysisKey: string;
+    Text: UnicodeString;
+    Items: TTyLangItems;
+  end;
+
   TAppController = class
   private
     FLastOpenReason: TTyOpenReason;
@@ -338,6 +346,8 @@ type
     FOutlineCorrelation: Int64;
     FOutlineForVersion: QWord;
     FOutlineRevision: QWord;
+    FAskedOutline: TTyRememberedOutline;
+    FRememberedOutlines: array of TTyRememberedOutline;
     FOutputChannels: TTyOutputChannels;
     FPendingRename: TTyWorkspaceEdit;
     FPendingRenameName: UnicodeString;
@@ -605,6 +615,9 @@ type
     function HandleBuildProjectCommand(const ACommandId, AParentOpId: string;
       out AError: string): Boolean;
     procedure FeedExplorerFromOutline(const AOutline: TTyLangItems);
+    procedure ForgetOutlines;
+    procedure RememberOutline(const AItems: TTyLangItems);
+    function RecallOutline: Boolean;
     procedure ForgetArtifact;
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
@@ -631,6 +644,7 @@ type
     procedure PollTaskRuns;
     procedure PollTerminals;
     procedure RebuildAnalysisContext;
+    procedure RenewAnalysisContext;
     function AnalysisKey: string;
     function LoneAnalysisPath: string;
     procedure ReleaseRunner;
@@ -1436,7 +1450,7 @@ begin
   if FActiveConfiguration = AName then
     Exit;
   FActiveConfiguration := AName;
-  RebuildAnalysisContext;
+  RenewAnalysisContext;
   SynchroniseMirrors;
   FOutlineForPath := '';
   FOutlineForVersion := 0;
@@ -1446,7 +1460,7 @@ end;
 procedure TAppController.SetActiveTarget(const ATarget: TTyBuildTarget);
 begin
   FActiveTarget := ATarget;
-  RebuildAnalysisContext;
+  RenewAnalysisContext;
   SynchroniseMirrors;
   FOutlineForPath := '';
   FOutlineForVersion := 0;
@@ -1482,6 +1496,12 @@ begin
   Result := LoneAnalysisPath;
   if Result <> '' then
     Result := ExtractFileDir(ExpandFileName(Result));
+end;
+
+procedure TAppController.RenewAnalysisContext;
+begin
+  ForgetOutlines;
+  RebuildAnalysisContext;
 end;
 
 procedure TAppController.RebuildAnalysisContext;
@@ -1592,8 +1612,11 @@ begin
   if SameFileName(FOutlineForPath, FStore.Active.Path) and
     (FOutlineForVersion = FStore.Active.Version) then
     Exit;
-  if not SameFileName(FOutlineForPath, FStore.Active.Path) and
-    (Length(FOutline) > 0) then
+  if SameFileName(FOutlineForPath, FStore.Active.Path) then
+    ForgetOutlines
+  else if RecallOutline then
+    Exit
+  else if Length(FOutline) > 0 then
   begin
     SetLength(FOutline, 0);
     Inc(FOutlineRevision);
@@ -1714,6 +1737,7 @@ begin
         FOutline := Copy(AResponse.Items, 0, Length(AResponse.Items));
         Inc(FOutlineRevision);
         FeedExplorerFromOutline(FOutline);
+        RememberOutline(FOutline);
       end;
     loUnknown, loContextIncomplete:
       if AResponse.Reason <> '' then
@@ -1813,6 +1837,51 @@ begin
     ALine, AColumn, APrefix, '') > 0;
 end;
 
+procedure TAppController.ForgetOutlines;
+begin
+  SetLength(FRememberedOutlines, 0);
+end;
+
+procedure TAppController.RememberOutline(const AItems: TTyLangItems);
+var
+  Index, Kept: Integer;
+begin
+  if (FOutlineCorrelation <= 0) or
+    not SameFileName(FAskedOutline.Path, FOutlineForPath) then
+    Exit;
+  Kept := 0;
+  for Index := 0 to High(FRememberedOutlines) do
+    if not SameFileName(FRememberedOutlines[Index].Path,
+      FAskedOutline.Path) and
+      (FStore.IndexOfPath(FRememberedOutlines[Index].Path) >= 0) then
+    begin
+      FRememberedOutlines[Kept] := FRememberedOutlines[Index];
+      Inc(Kept);
+    end;
+  SetLength(FRememberedOutlines, Kept + 1);
+  FRememberedOutlines[Kept] := FAskedOutline;
+  FRememberedOutlines[Kept].Items := AItems;
+end;
+
+function TAppController.RecallOutline: Boolean;
+var
+  Index: Integer;
+begin
+  Result := False;
+  for Index := 0 to High(FRememberedOutlines) do
+    if SameFileName(FRememberedOutlines[Index].Path, FStore.Active.Path) and
+      (FRememberedOutlines[Index].AnalysisKey = AnalysisKey) and
+      (FRememberedOutlines[Index].Text = FStore.Active.Text) then
+    begin
+      FOutline := FRememberedOutlines[Index].Items;
+      FOutlineForPath := FStore.Active.Path;
+      FOutlineForVersion := FStore.Active.Version;
+      FOutlineCorrelation := OutlineRecalled;
+      Inc(FOutlineRevision);
+      Exit(True);
+    end;
+end;
+
 function TAppController.RequestOutline: Boolean;
 var
   Reason: string;
@@ -1823,6 +1892,9 @@ begin
   if not Assigned(FStore.Active) then
     Exit;
   SynchroniseMirrors;
+  FAskedOutline.Path := FStore.Active.Path;
+  FAskedOutline.AnalysisKey := AnalysisKey;
+  FAskedOutline.Text := FStore.Active.Text;
   FOutlineCorrelation := FLanguage.RequestAt(lrkOutline, FStore.Active.Path,
     0, 0, '', '');
   Result := FOutlineCorrelation > 0;
@@ -2343,6 +2415,8 @@ begin
   begin
     FEditorView.BindDocument(FStore.Active);
     Inc(FFocusRevision);
+    if not SameFileName(FOutlineForPath, FStore.Active.Path) then
+      RecallOutline;
   end;
 end;
 
@@ -6829,7 +6903,7 @@ begin
   if ALoadMainUnit and (MainPath <> '') and FileExists(MainPath) then
     LoadDocument(MainPath);
   ForgetArtifact;
-  RebuildAnalysisContext;
+  RenewAnalysisContext;
   SynchroniseMirrors;
 end;
 
@@ -6903,7 +6977,7 @@ begin
     FActiveConfiguration := '';
     FStartupProjectPath := First.Path;
     ForgetArtifact;
-    RebuildAnalysisContext;
+    RenewAnalysisContext;
     SynchroniseMirrors;
   end
   else if (FStartupProjectPath = '') and (Group.TargetCount > 0) then
@@ -6997,7 +7071,7 @@ begin
     Exit;
   FProject := Target;
   FActiveConfiguration := '';
-  RebuildAnalysisContext;
+  RenewAnalysisContext;
   SynchroniseMirrors;
 end;
 
@@ -7691,7 +7765,7 @@ begin
   Inc(FOutlineRevision);
   FOutlineForPath := '';
   FOutlineForVersion := 0;
-  RebuildAnalysisContext;
+  RenewAnalysisContext;
 end;
 
 function TAppController.StartRunner(const ASpec: TProcessSpec;
