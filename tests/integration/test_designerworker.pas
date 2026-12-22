@@ -217,10 +217,10 @@ end;
 
 procedure TDesignerWorkerTests.EveryPackageRegisters;
 const
-  SomeOfEachPackage: array[0..23] of string = ('TButton', 'TMainMenu',
+  SomeOfEachPackage: array[0..22] of string = ('TButton', 'TMainMenu',
     'TStringGrid', 'TPageControl', 'TOpenDialog', 'TTimer', 'TBufDataset',
     'TSQLQuery', 'TDBGrid', 'TSynEdit', 'TChart', 'TDateTimePicker',
-    'TTIEdit', 'TTreeView', 'TProcess', 'TDbf', 'TIpHtmlPanel',
+    'TTIEdit', 'TTreeView', 'TProcess', 'TDbf',
     'TActionList', 'TImageList', 'TTyButton', 'TTyDrawGrid', 'TTyTreeView',
     'TTyRibbon', 'TFrame');
 var
@@ -253,7 +253,8 @@ begin
   for Index := 0 to High(Items.Items) do
     AssertTrue(Items.Items[Index].ClassText + ' has an icon',
       (Items.Items[Index].Page = '') or (Items.Items[Index].Icon >= 0));
-  AssertEquals('in one strip of pixels', Items.IconSize * Items.IconSize * 4 *
+  AssertEquals('in a strip of pixels of each size', (Items.IconSize *
+    Items.IconSize + DesignSmallIconSize * DesignSmallIconSize) * 4 *
     Items.IconCount, Length(ReadTestFile(Items.IconFile)));
 end;
 

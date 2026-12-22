@@ -106,9 +106,8 @@ const
   ReadyName = 'ready';
   RunTimeKind = 'RunTime';
   ErrorsKept = 50;
-  OwnPackages: array[0..5] of string = ('tycontrols_dt', 'SynEditDsgn',
-    'AllSynEditDsgn', 'LazControlDsgn', 'DateTimeCtrlsDsgn',
-    'TurboPowerIProDsgn');
+  OwnPackages: array[0..4] of string = ('tycontrols_dt', 'SynEditDsgn',
+    'AllSynEditDsgn', 'LazControlDsgn', 'DateTimeCtrlsDsgn');
 
 function FindDesignerSources(const AFrom: string): string;
 var

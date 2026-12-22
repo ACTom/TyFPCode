@@ -77,6 +77,28 @@ The consequence is confined by the process boundary. `tyfpcode.exe` links no Cod
 `tools/smoke-0.1.4.ps1` fails the build if any unit under `src/` or `ide/` names one. Should the
 Workbench's licensing ever need to change, that boundary is what keeps the question answerable
 rather than foreclosed.
+## Works linked into `build/Release/bin/tyfpcode-designerhost.exe`
+
+The designer host loads the forms a user designs, so it links the components it offers and the
+design-time interfaces of Lazarus their editors need. It is a process of its own, and `tools/gate.ps1`
+fails if a unit under `src/` or `ide/` names it or one of those interfaces.
+
+| Work | Upstream | Version | Declared licence |
+| --- | --- | --- | --- |
+| TyControls with its design-time units, BGRABitmap | as above | the pins above | as above |
+| Lazarus LCL, LazUtils, LazControls, LazEdit, IDEIntf, BuildIntf, DateTimeCtrls, TAChart, SQLDBLaz | https://gitlab.com/freepascal.org/lazarus/lazarus — Lazarus 4.4 | released IDE 4.4 | Modified LGPL — LGPL-2-or-later with the linking exception. The unit `registersqldb` of SQLDBLaz is **GPL-2-or-later** |
+| Lazarus CodeTools and DebuggerIntf, which IDEIntf uses | as above | as above | **GNU General Public License, version 2 or later** |
+| Printer4Lazarus, SDFLaz, MemDSLaz, RunTimeTypeInfoControls | as above | as above | LGPL, per each package file |
+| tdbf (`DBFLaz`) | as above | as above | LGPL with the linking exception |
+| SynEdit | as above | as above | MPL-1.1 **or GPL-2-or-later**, at the recipient's choice; taken under the GPL here |
+| Free Pascal RTL, FCL and packages | https://www.freepascal.org/ — FPC 3.2.2 | released compiler 3.2.2 | LGPL-2.1-or-later with the FPC static-linking exception |
+
+The binary is distributed under the **GNU General Public License, version 2 or later**, which every work
+in the table permits. TurboPower Internet Professional (`TurboPowerIPro`), whose components Lazarus also
+installs, is MPL-1.1 only and cannot be combined with the GPL works above, so the delivered host leaves it
+out. A user can add it, like any other package, on the Designer Packages page: that builds a host on the
+user's own machine, which TyFPCode does not distribute.
+
 ## Bundled material inside a linked work
 
 TyControls carries its own `THIRD-PARTY-NOTICES.md` for the Lucide icon font embedded in

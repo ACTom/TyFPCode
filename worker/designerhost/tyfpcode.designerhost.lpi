@@ -27,7 +27,7 @@
             <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-designerhost"/>
           </Target>
           <SearchPaths>
-            <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime;$(LazarusDir)/components/lazcontrols/design;$(LazarusDir)/components/synedit/design;$(LazarusDir)/components/datetimectrls/design;$(LazarusDir)/components/turbopower_ipro/design"/>
+            <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime;$(LazarusDir)/components/lazcontrols/design;$(LazarusDir)/components/synedit/design;$(LazarusDir)/components/datetimectrls/design"/>
             <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-designerhost"/>
           </SearchPaths>
           <CodeGeneration>
@@ -64,9 +64,6 @@
     <RequiredPackages>
       <Item>
         <PackageName Value="Printer4Lazarus"/>
-      </Item>
-      <Item>
-        <PackageName Value="TurboPowerIPro"/>
       </Item>
       <Item>
         <PackageName Value="SDFLaz"/>
@@ -164,7 +161,7 @@
       <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-designerhost"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime;$(LazarusDir)/components/lazcontrols/design;$(LazarusDir)/components/synedit/design;$(LazarusDir)/components/datetimectrls/design;$(LazarusDir)/components/turbopower_ipro/design"/>
+      <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime;$(LazarusDir)/components/lazcontrols/design;$(LazarusDir)/components/synedit/design;$(LazarusDir)/components/datetimectrls/design"/>
       <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-designerhost"/>
     </SearchPaths>
     <CodeGeneration>

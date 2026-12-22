@@ -54,7 +54,7 @@ uses
   FormEditingIntf, LazIDEIntf, SrcEditorIntf, MacroIntf, RegisterLCL, FCLLaz, IDEIntf, LazControls,
   LazControlDsgn, AllSynEdit, AllSynEditDsgn, DateTimeCtrls,
   DateTimeCtrlsDsgn, RunTimeTypeInfoControls, TAChartLazarusPkg, SQLDBLaz,
-  DBFLaz, MemDSLaz, SDFLaz, TurboPowerIPro, TurboPowerIProDsgn,
+  DBFLaz, MemDSLaz, SDFLaz,
   Printer4Lazarus, tyControls.Design;
 
 
