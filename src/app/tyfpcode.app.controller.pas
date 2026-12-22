@@ -308,6 +308,7 @@ type
     FCreatingItem: Boolean;
     FProjectRevision: Integer;
     FProjectUnits: TTyProjectUnits;
+    FTexts: ITyProjectTexts;
     FPendingDocLookups: array of TTyPendingDocLookup;
     FDeployProviders: array of IDeployProvider;
     FDeployTarget: TTyDeployTarget;
@@ -457,6 +458,8 @@ type
     procedure FollowSavedForm(const AFormPath: string);
     function ProjectOfUnit(const APath: string): TTyProject;
     function PackageOfUnit(const APackage, AUnit: string): string;
+    function PackagesFrom(const APackage: string): TStringList;
+    function SourceOfUnit(APackages: TStrings; const AUnit: string): string;
     procedure NavigateEditorTo(ALine, AColumn: Integer);
     procedure DropViewGraph(ADocument: TTyDocument);
     function KeepIsCurrent(ADocument: TTyDocument): Boolean;
@@ -709,6 +712,8 @@ type
     function DesignFolders(const AFormPath: string): TStringArray;
     function FramesFor(const AUnitPath: string): TTyProjectForms;
     procedure NeedPackage(const AUnitPath, AName, AComponentUnit: string);
+    function UnitOfType(const AType, AComponentUnit,
+      APackage: string): string;
     function TakeCreatedProject: string;
     function TakeCreatedDesign: string;
     property ProjectRevision: Integer read FProjectRevision;
@@ -1035,7 +1040,7 @@ implementation
 
 uses
   tyfpcode.core.paths, tyfpcode.app.editortabs,
-  tyfpcode.design.lfmtext,
+  tyfpcode.design.formunit, tyfpcode.design.lfmtext,
   tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
   tyfpcode.term.import,
   tyfpcode.create.lazarusimport;
@@ -1408,7 +1413,8 @@ begin
   FCatalog := TTyTemplateCatalog.Create;
   RegisterBuiltinTemplates(FCatalog);
   FOpener := TTyControllerDocumentOpener.Create(Self);
-  FProjectUnits := TTyProjectUnits.Create(TTyControllerTexts.Create(Self));
+  FTexts := TTyControllerTexts.Create(Self);
+  FProjectUnits := TTyProjectUnits.Create(FTexts);
   FFlow := TTyCreationFlow.Create(FCatalog,
     TTyControllerGraphTarget.Create(Self), FOpener);
   FDocChain := TTyDocChain.Create;
@@ -1459,6 +1465,7 @@ begin
   FreeAndNil(FDocChain);
   FreeAndNil(FFlow);
   FreeAndNil(FProjectUnits);
+  FTexts := nil;
   FOpener := nil;
   FreeAndNil(FCatalog);
   FreeAndNil(FLanguage);
@@ -3641,36 +3648,142 @@ begin
   Result := nil;
 end;
 
+function TAppController.PackagesFrom(const APackage: string): TStringList;
+var
+  Index, Next: Integer;
+  Package: TTyPackage;
+begin
+  Result := TStringList.Create;
+  Result.CaseSensitive := False;
+  Result.Add(APackage);
+  Next := 0;
+  while Next < Result.Count do
+  begin
+    Package := ResolveAnalysisPackage(Result[Next], '');
+    if Assigned(Package) then
+      for Index := 0 to Package.RequiredCount - 1 do
+        if Result.IndexOf(Package.Required[Index]) < 0 then
+          Result.Add(Package.Required[Index]);
+    Inc(Next);
+  end;
+end;
+
+function TAppController.SourceOfUnit(APackages: TStrings;
+  const AUnit: string): string;
+var
+  Index: Integer;
+  Name: string;
+  Package: TTyPackage;
+begin
+  for Name in APackages do
+  begin
+    Package := ResolveAnalysisPackage(Name, '');
+    if not Assigned(Package) then
+      Continue;
+    for Index := 0 to Package.FileCount - 1 do
+      if Package.Files[Index].FileExists and
+        (SameText(Package.Files[Index].UnitName, AUnit) or
+        SameText(ChangeFileExt(ExtractFileName(Package.Files[Index].Path),
+        ''), AUnit)) then
+        Exit(Package.Files[Index].Path);
+  end;
+  Result := '';
+end;
+
+function DeclaresType(const AText, AType: string): Boolean;
+var
+  Place, Stop: SizeInt;
+  Lowered, Sought: string;
+begin
+  Lowered := LowerCase(AText);
+  Sought := LowerCase(AType);
+  Place := Pos(Sought, Lowered);
+  while Place > 0 do
+  begin
+    Stop := Place + Length(Sought);
+    if (Place = 1) or not (Lowered[Place - 1] in ['a'..'z', '0'..'9', '_',
+      '.']) then
+    begin
+      while (Stop <= Length(Lowered)) and (Lowered[Stop] in [' ', #9]) do
+        Inc(Stop);
+      if (Stop <= Length(Lowered)) and (Lowered[Stop] = '=') then
+        Exit(True);
+    end;
+    Place := Pos(Sought, Lowered, Place + 1);
+  end;
+  Result := False;
+end;
+
+function TAppController.UnitOfType(const AType, AComponentUnit,
+  APackage: string): string;
+const
+  Steps = 2;
+var
+  Fresh, Level, Seen, Packages: TStringList;
+  Name, Path, Text, Used: string;
+  Source: TTyFormUnit;
+  Step: Integer;
+begin
+  Result := '';
+  if AComponentUnit = '' then
+    Exit;
+  Packages := PackagesFrom(APackage);
+  Seen := TStringList.Create;
+  Level := TStringList.Create;
+  Fresh := TStringList.Create;
+  try
+    Seen.CaseSensitive := False;
+    Level.Add(AComponentUnit);
+    for Step := 0 to Steps do
+    begin
+      Fresh.Clear;
+      for Name in Level do
+      begin
+        if Seen.IndexOf(Name) >= 0 then
+          Continue;
+        Seen.Add(Name);
+        Path := SourceOfUnit(Packages, Name);
+        if (Path = '') or not FTexts.Read(Path, Text) then
+          Continue;
+        if DeclaresType(Text, AType) then
+          Exit(Name);
+        Source := TTyFormUnit.Create(UTF8Decode(Text));
+        try
+          for Used in Source.UsedUnits do
+            Fresh.Add(Used);
+        finally
+          Source.Free;
+        end;
+      end;
+      Level.Assign(Fresh);
+    end;
+  finally
+    Fresh.Free;
+    Level.Free;
+    Seen.Free;
+    Packages.Free;
+  end;
+end;
+
 function TAppController.PackageOfUnit(const APackage,
   AUnit: string): string;
 var
-  Index, Next: Integer;
-  Names: TStringList;
-  Package: TTyPackage;
+  Name: string;
+  Only, Packages: TStringList;
 begin
-  Names := TStringList.Create;
+  Packages := PackagesFrom(APackage);
+  Only := TStringList.Create;
   try
-    Names.CaseSensitive := False;
-    Names.Add(APackage);
-    Next := 0;
-    while Next < Names.Count do
+    for Name in Packages do
     begin
-      Package := ResolveAnalysisPackage(Names[Next], '');
-      if Assigned(Package) then
-      begin
-        for Index := 0 to Package.FileCount - 1 do
-          if SameText(Package.Files[Index].UnitName, AUnit) or
-            SameText(ChangeFileExt(ExtractFileName(
-            Package.Files[Index].Path), ''), AUnit) then
-            Exit(Package.Name);
-        for Index := 0 to Package.RequiredCount - 1 do
-          if Names.IndexOf(Package.Required[Index]) < 0 then
-            Names.Add(Package.Required[Index]);
-      end;
-      Inc(Next);
+      Only.Clear;
+      Only.Add(Name);
+      if SourceOfUnit(Only, AUnit) <> '' then
+        Exit(ResolveAnalysisPackage(Name, '').Name);
     end;
   finally
-    Names.Free;
+    Only.Free;
+    Packages.Free;
   end;
   Result := APackage;
 end;

@@ -16,6 +16,8 @@ type
     procedure OpenDemo;
     procedure ShowDesignOf(const AName: string);
     procedure StartItem(const ATemplate: string);
+    procedure BuildIt;
+    procedure StartApplication(const AName: string);
     procedure PlaceComponent(const AClass: string; ALeft, ATop: Integer);
     procedure Press(AButton: TTyButton);
     function Flow: TTyNewItemFlowFrame;
@@ -29,12 +31,14 @@ type
     procedure ThePackageOfAComponentJoinsTheProject;
     procedure WithoutAProjectTheFlowAsksForTheFolder;
     procedure ANewApplicationIsDesignedAndBuilt;
+    procedure ManyComponentsWithEveryKindOfEventCompile;
   end;
 
 implementation
 
 uses
   Forms, Controls, test_support, tyControls.ListGroupPanel,
+  tyControls.Memo, tyfpcode.design.details,
   tyfpcode.app.controller, tyfpcode.app.designer, tyfpcode.app.editortabs,
   tyfpcode.design.scene;
 
@@ -292,13 +296,11 @@ begin
   AssertEquals('with the form chosen', 'builtin.form', Flow.ChosenId);
 end;
 
-procedure TMainFormNewFormsTests.ANewApplicationIsDesignedAndBuilt;
-var
-  Deadline: QWord;
+procedure TMainFormNewFormsTests.StartApplication(const AName: string);
 begin
   Form.Show;
   StartItem('LCL Application');
-  Flow.InputEdit('ProjectName').Text := 'Hello';
+  Flow.InputEdit('ProjectName').Text := AName;
   Flow.TargetFolderEdit.Text := ExcludeTrailingPathDelimiter(Root);
   Press(Flow.NextButton);
   Press(Flow.NextButton);
@@ -306,12 +308,70 @@ begin
   Application.ProcessMessages;
   Form.Poll;
   AssertNotNull('the project is open', Form.Controller.Project);
-  AssertEquals('Hello.lpi', ExtractFileName(Form.Controller.Project.Path));
+  AssertEquals(AName + '.lpi', ExtractFileName(
+    Form.Controller.Project.Path));
   ShowDesignOf('Form1');
-  PlaceComponent('TButton', 40, 40);
-  DoubleClick('Button1');
-  AssertHas('its handler is made',
-    'procedure TForm1.Button1Click(Sender: TObject);', UnitText);
+end;
+
+procedure TMainFormNewFormsTests.
+  ManyComponentsWithEveryKindOfEventCompile;
+const
+  Classes_: array[0..39] of string = ('TButton', 'TLabel', 'TEdit', 'TMemo',
+    'TCheckBox', 'TRadioButton', 'TListBox', 'TComboBox', 'TScrollBar',
+    'TGroupBox', 'TRadioGroup', 'TPanel', 'TActionList', 'TMainMenu',
+    'TPopupMenu', 'TBitBtn', 'TSpeedButton', 'TImage', 'TStringGrid',
+    'TSplitter', 'TTrackBar', 'TProgressBar', 'TTreeView', 'TListView',
+    'TStatusBar', 'TPageControl', 'TImageList', 'TUpDown', 'TOpenDialog',
+    'TFindDialog', 'TTimer', 'TTrayIcon', 'TDBGrid', 'TDataSource',
+    'TBufDataset', 'TSQLQuery', 'TSynEdit', 'TChart', 'TDateTimePicker',
+    'TProcess');
+var
+  Events, Index, Row: Integer;
+  Names, Seen: TStringList;
+begin
+  StartApplication('Many');
+  Events := 0;
+  Names := TStringList.Create;
+  Seen := TStringList.Create;
+  try
+    for Index := 0 to High(Classes_) do
+    begin
+      Designer.CreateComponent(Classes_[Index], 'Form1',
+        8 + (Index mod 8) * 56, 8 + (Index div 8) * 56, 0, 0);
+      Settle;
+      AssertEquals(Classes_[Index] + ' is placed: ' + Designer.Message, '',
+        Designer.Message);
+      Names.Clear;
+      for Row := 0 to High(Designer.Rows.Rows) do
+        if (Designer.Rows.Rows[Row].Kind = drkEvent) and
+          (Designer.Rows.Rows[Row].Depth = 0) and
+          (Seen.IndexOf(Designer.Rows.Rows[Row].Signature) < 0) then
+        begin
+          Seen.Add(Designer.Rows.Rows[Row].Signature);
+          Names.Add(Designer.Rows.Rows[Row].Name);
+        end;
+      for Row := 0 to Names.Count - 1 do
+        Designer.SetEvent(Names[Row], Designer.NewHandlerName(Names[Row]));
+      Settle;
+      AssertEquals(Classes_[Index] + ' takes its handlers: ' +
+        Designer.Message, '', Designer.Message);
+      Inc(Events, Names.Count);
+    end;
+  finally
+    Seen.Free;
+    Names.Free;
+  end;
+  AssertTrue('every kind of event: ' + IntToStr(Events), Events > 90);
+  AssertHas('the packages came along', '<PackageName Value="SynEdit"/>',
+    OnDisk('Many.lpi'));
+  BuildIt;
+  AssertTrue('into a program', FileExists(Root + 'Many.exe'));
+end;
+
+procedure TMainFormNewFormsTests.BuildIt;
+var
+  Deadline: QWord;
+begin
   AssertTrue('the build starts', Form.Controller.Build);
   Deadline := GetTickCount64 + 180000;
   while (Form.Controller.OperationState <> aosIdle) and
@@ -322,9 +382,22 @@ begin
     Sleep(10);
   end;
   if Form.Controller.LastExitCode <> 0 then
-    KeepPicture('ANewApplicationIsDesignedAndBuilt-output');
+  begin
+    WriteLn((Form.FindComponent('OutputMemo') as TTyMemo).Text);
+    KeepPicture(TestName + '-output');
+  end;
   AssertEquals('what was designed compiles', 0,
     Form.Controller.LastExitCode);
+end;
+
+procedure TMainFormNewFormsTests.ANewApplicationIsDesignedAndBuilt;
+begin
+  StartApplication('Hello');
+  PlaceComponent('TButton', 40, 40);
+  DoubleClick('Button1');
+  AssertHas('its handler is made',
+    'procedure TForm1.Button1Click(Sender: TObject);', UnitText);
+  BuildIt;
   AssertTrue('into a program', FileExists(Root + 'Hello.exe'));
 end;
 

@@ -31,6 +31,8 @@ type
     function LazarusFolder: string;
     function Frames(const AUnitPath: string): TTyProjectForms;
     procedure NeedPackage(const AUnitPath, AName, AComponentUnit: string);
+    function UnitOfType(const AType, AComponentUnit,
+      APackage: string): string;
   end;
 
   TTyDesignerPartsEvent = procedure(Sender: TObject;
@@ -813,6 +815,16 @@ begin
   Result := Places = 1;
 end;
 
+function FirstName(const ANames: string): string;
+var
+  Names: TStringArray;
+begin
+  Names := SplitNames(ANames);
+  Result := '';
+  if Length(Names) > 0 then
+    Result := Names[0];
+end;
+
 procedure TTyDesigner.FollowInUnit(const ABefore, AAfter: string;
   const AChange: TTyDesignChange; const ARequest: TTyDesignerRequest);
 var
@@ -833,6 +845,26 @@ var
         SameText(AFields[Place].ClassText, AClassText) then
         Exit(True);
     Result := False;
+  end;
+
+  procedure UseUnit(const AName: string);
+  var
+    Owner, Package_, Unit_: string;
+    Place: Integer;
+  begin
+    Unit_ := AName;
+    if Pos(DesignUnknownUnit, AName) = 1 then
+    begin
+      Owner := '';
+      Place := DesignSceneIndexOf(FScene, FirstName(ARequest.Components));
+      if Place >= 0 then
+        Owner := FScene.Items[Place].ClassName;
+      Unit_ := UnitOfClass(Owner, Package_);
+      Unit_ := FDocuments.UnitOfType(Copy(AName,
+        Length(DesignUnknownUnit) + 1, MaxInt), Unit_, Package_);
+    end;
+    if Unit_ <> '' then
+      FormUnit.AddUnit(Unit_);
   end;
 
 begin
@@ -884,7 +916,7 @@ begin
       FormUnit.AddMethod(FormClass, AChange.Methods[Index].Name,
         AChange.Methods[Index].Signature);
       for UnitName_ in AChange.Methods[Index].Units do
-        FormUnit.AddUnit(UnitName_);
+        UseUnit(UnitName_);
     end;
     for UnitName_ in AChange.Units do
       FormUnit.AddUnit(UnitName_);

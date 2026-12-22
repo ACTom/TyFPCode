@@ -25,6 +25,8 @@ type
     function LazarusFolder: string;
     function Frames(const AUnitPath: string): TTyProjectForms;
     procedure NeedPackage(const AUnitPath, AName, AComponentUnit: string);
+    function UnitOfType(const AType, AComponentUnit,
+      APackage: string): string;
   end;
 
 implementation
@@ -103,6 +105,12 @@ procedure TTyDesignDocuments.NeedPackage(const AUnitPath, AName,
   AComponentUnit: string);
 begin
   FController.NeedPackage(AUnitPath, AName, AComponentUnit);
+end;
+
+function TTyDesignDocuments.UnitOfType(const AType, AComponentUnit,
+  APackage: string): string;
+begin
+  Result := FController.UnitOfType(AType, AComponentUnit, APackage);
 end;
 
 end.

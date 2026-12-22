@@ -8,6 +8,7 @@ uses
   Classes, SysUtils, TypInfo, Forms, Controls, LCLType, LMessages,
   PropEdits, PropEditUtils, ComponentEditors, ComponentReg, FormEditingIntf,
   ObjectInspector, UnitResources, CompWriterPas,
+  tyfpcode.design.details,
   tyfpcode.designerhost.classes, tyfpcode.designerhost.forms;
 
 type
@@ -243,6 +244,25 @@ implementation
 type
   PPPTypeInfo = ^PPTypeInfo;
 
+function IsCommonType(const AName: string): Boolean;
+const
+  Common: array[0..38] of string = ('Byte', 'ShortInt', 'SmallInt', 'Word',
+    'Cardinal', 'LongWord', 'LongInt', 'Integer', 'Int64', 'QWord',
+    'PtrInt', 'PtrUInt', 'NativeInt', 'NativeUInt', 'SizeInt', 'Boolean',
+    'ByteBool', 'WordBool', 'LongBool', 'Char', 'AnsiChar', 'WideChar',
+    'AnsiString', 'ShortString', 'WideString', 'UnicodeString',
+    'UTF8String', 'RawByteString', 'Single', 'Double', 'Extended',
+    'Currency', 'Comp', 'Pointer', 'Variant', 'OleVariant', 'TDateTime',
+    'TPoint', 'TRect');
+var
+  Name: string;
+begin
+  for Name in Common do
+    if SameText(Name, AName) then
+      Exit(True);
+  Result := AName = '';
+end;
+
 function MethodSignature(ATypeInfo: PTypeInfo; out AUnits: string): string;
 var
   Count, Index: Integer;
@@ -289,7 +309,11 @@ var
       SetLength(UnitName_, Name_^);
       if Name_^ > 0 then
         Move((Name_ + 1)^, UnitName_[1], Name_^);
-    end;
+    end
+    else if Info^.Kind in [tkInterface, tkInterfaceRaw] then
+      UnitName_ := Data_^.IntfUnit;
+    if (UnitName_ = '') and not IsCommonType(Info^.Name) then
+      UnitName_ := DesignUnknownUnit + Info^.Name;
     if (UnitName_ = '') or SameText(UnitName_, 'System') or
       (Pos(',' + UnitName_ + ',', ',' + AUnits + ',') > 0) then
       Exit;

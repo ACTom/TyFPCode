@@ -185,7 +185,9 @@ begin
   if SameText(Result, 'LongInt') then
     Result := 'Integer'
   else if SameText(Result, 'AnsiString') then
-    Result := 'string';
+    Result := 'string'
+  else if SameText(Result, 'TGraphicsColor') then
+    Result := 'TColor';
 end;
 
 function ReadSignature(const ASignature: string; out AIsFunction: Boolean;

@@ -7,6 +7,9 @@ interface
 uses
   Classes, SysUtils;
 
+const
+  DesignUnknownUnit = '?';
+
 type
   TTyDesignRowKind = (drkText, drkBoolean, drkList, drkColor, drkSet,
     drkClass, drkEvent);

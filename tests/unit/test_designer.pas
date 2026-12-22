@@ -36,6 +36,8 @@ type
     function LazarusFolder: string;
     function Frames(const AUnitPath: string): TTyProjectForms;
     procedure NeedPackage(const AUnitPath, AName, AComponentUnit: string);
+    function UnitOfType(const AType, AComponentUnit,
+      APackage: string): string;
     procedure TypeText(const APath, AText: string);
     function TextOf(const APath: string): string;
     property Packages: TStringList read FPackages;
@@ -271,6 +273,12 @@ procedure TMemoryDesignDocuments.NeedPackage(const AUnitPath, AName,
 begin
   FPackages.Add(ExtractFileName(AUnitPath) + ' ' + AName + ' ' +
     AComponentUnit);
+end;
+
+function TMemoryDesignDocuments.UnitOfType(const AType, AComponentUnit,
+  APackage: string): string;
+begin
+  Result := AType + 'Unit';
 end;
 
 procedure TDesignerTests.SetUp;

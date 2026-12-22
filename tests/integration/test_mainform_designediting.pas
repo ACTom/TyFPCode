@@ -758,10 +758,12 @@ begin
   AssertTrue('the form is refused', Designer.State = tdsRefused);
   AssertTrue('the bar names the class: ' + Canvas.StateAlert.Message,
     Has('TGhostEdit', Canvas.StateAlert.Message));
-  AssertEquals('and offers a way on', 'Edit as Text',
+  AssertEquals('and offers a way on', 'Designer Packages...',
     Canvas.StateAlert.Actions[0].Caption);
+  AssertEquals('and another', 'Edit as Text',
+    Canvas.StateAlert.Actions[1].Caption);
   Canvas.StateAlert.OnAction(Canvas.StateAlert,
-    Canvas.StateAlert.Actions[0]);
+    Canvas.StateAlert.Actions[1]);
   Hold(100);
   AssertTrue('which leads to the text', Form.EditorTabs[
     Form.EditorTabs.Active].View = mvLfm);

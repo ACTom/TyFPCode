@@ -735,6 +735,7 @@ type
     procedure FpdocBuildHasOwnedShutdown;
     procedure MergeSessionHasOwnedShutdown;
     procedure StartCenterCreateEntriesNameCatalogRoute;
+    procedure ATypeIsFoundInTheUnitsOfItsPackage;
     procedure SplitActiveViewKeepsOneDocumentWithThreeViews;
     procedure ActiveViewEditConvergesOneVersionWithOneUndoEntry;
     procedure CloseActiveViewKeepsDocumentAlive;
@@ -12973,6 +12974,31 @@ begin
   finally
     Snapshot.Free;
   end;
+end;
+
+procedure TControllerTests.ATypeIsFoundInTheUnitsOfItsPackage;
+begin
+  WriteSource('gauges.lpk', '<CONFIG><Package Version="5">' +
+    '<Name Value="gauges"/><Files><Item><Filename Value="gauge.pas"/>' +
+    '<UnitName Value="gauge"/></Item><Item>' +
+    '<Filename Value="gaugetypes.pas"/><UnitName Value="gaugetypes"/>' +
+    '</Item></Files></Package></CONFIG>');
+  WriteSource('gauge.pas', 'unit gauge;'#10'interface'#10 +
+    'uses Classes, gaugetypes;'#10'type'#10 +
+    '  TGaugeEvent = procedure(ALevel: gaugetypes.TLevel) of object;'#10 +
+    'implementation'#10'end.'#10);
+  WriteSource('gaugetypes.pas', 'unit gaugetypes;'#10'interface'#10 +
+    'type'#10'  TLevel = type Integer;'#10'implementation'#10'end.'#10);
+  AssertTrue('the package opens',
+    FController.OpenPackage(SourcePath('gauges.lpk')));
+  AssertEquals('in the unit itself', 'gauge',
+    FController.UnitOfType('TGaugeEvent', 'gauge', 'gauges'));
+  AssertEquals('in a unit it uses', 'gaugetypes',
+    FController.UnitOfType('TLevel', 'gauge', 'gauges'));
+  AssertEquals('or nowhere', '',
+    FController.UnitOfType('TNowhere', 'gauge', 'gauges'));
+  AssertEquals('without a unit there is nothing to search', '',
+    FController.UnitOfType('TLevel', '', 'gauges'));
 end;
 
 procedure TControllerTests.StartCenterCreateEntriesNameCatalogRoute;
