@@ -8,7 +8,7 @@ uses
   Windows, Classes, SysUtils, Controls, Forms, Graphics, LCLType, fpcunit, testregistry,
   tyControls.TabSet, tyControls.TabStrip, tyControls.Types,
   tyfpcode.app.controller, tyfpcode.app.editortabs,
-  tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
+  tyfpcode.app.externalchange, tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.app.startcenter, tyfpcode.ui.welcomeframe, Menus, ATSynEdit,
   tyControls.Segmented, tyControls.Breadcrumb, tyControls.GlyphButtons,
   tyControls.HtmlLabel, tyControls.Card, tyfpcode.core.capability,
@@ -77,6 +77,7 @@ type
     procedure WelcomeContainersDrawNoFrame;
     procedure HelpWelcomeReopensTheWelcomeTab;
     procedure FileSettingsOpensTheSettingsFile;
+    procedure FileSettingsWritesThePendingLayoutFirst;
     procedure FileSettingsOnAFreshProfileWritesAndOpensTheFile;
     procedure ACenterSettingRowOnAFreshProfileWritesAndOpensTheFile;
     procedure OpeningTheActiveFileFromWelcomeShowsIt;
@@ -718,6 +719,28 @@ begin
   AssertTrue('as a Code tab', FForm.EditorTabs[Index].Kind = etkCode);
   AssertEquals('and shows it', Index, FForm.EditorTabs.Active);
   AssertFalse('so Welcome is not over it', WelcomeShowing);
+end;
+
+procedure TMainFormEditorTabsTests.FileSettingsWritesThePendingLayoutFirst;
+var
+  Deadline: QWord;
+  Menu: TMainMenu;
+begin
+  FForm.Settings.Save;
+  FForm.ToggleSideBar;
+  Menu := FForm.FindComponent('MainMenu') as TMainMenu;
+  Menu.Items.Find('&File').Find('Settings').Click;
+  Deadline := GetTickCount64 + 1500;
+  while GetTickCount64 < Deadline do
+  begin
+    FForm.Poll;
+    Application.ProcessMessages;
+    Sleep(20);
+  end;
+  AssertEquals('the settings are shown', FForm.Settings.Path,
+    FForm.Controller.Document.Path);
+  AssertTrue('and the workbench does not take its own late write for a change '
+    + 'on disk', FForm.Controller.ActiveExternalChange.Kind = eckNone);
 end;
 
 procedure TMainFormEditorTabsTests.FileSettingsOnAFreshProfileWritesAndOpensTheFile;

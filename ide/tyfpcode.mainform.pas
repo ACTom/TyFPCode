@@ -7674,9 +7674,10 @@ end;
 
 procedure TMainForm.OpenSettingsFile;
 begin
-  if not FileExists(FSettings.Path) then
   try
-    FSettings.Save;
+    WriteLayout;
+    if not FileExists(FSettings.Path) then
+      FSettings.Save;
   except
     on E: Exception do
     begin
