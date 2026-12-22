@@ -146,6 +146,7 @@ uses
   test_designstructure,
   test_designevents,
   test_formunit,
+  test_lfmtext,
   test_designprofile,
   test_designpackageset,
   test_designprofiles,
