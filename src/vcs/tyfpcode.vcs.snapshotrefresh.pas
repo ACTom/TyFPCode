@@ -225,7 +225,8 @@ end;
 procedure TTySnapshotRefresh.HandleChunk(Sender: TObject;
   const AText: UTF8String; AIsStdErr: Boolean);
 begin
-  FStepOutput := FStepOutput + AText;
+  if not AIsStdErr then
+    FStepOutput := FStepOutput + AText;
 end;
 
 procedure TTySnapshotRefresh.HandleExit(Sender: TObject;

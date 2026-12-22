@@ -40,6 +40,7 @@ type
     procedure ARequestRefreshesWithoutAChange;
     procedure TheFallbackRefreshesWithoutAChange;
     procedure FreeingARunningRefreshEndsIt;
+    procedure AWarningFromGitIsNotPartOfTheDiff;
     procedure AFolderWithoutARepositoryNamesTheError;
     procedure GitsOwnLocksAndObjectsAreNotChanges;
   end;
@@ -219,6 +220,21 @@ begin
   FreeAndNil(FRefresh);
   AssertTrue('ending a running refresh takes under two seconds',
     GetTickCount64 - Start < 2000);
+end;
+
+procedure TBackgroundRefreshTests.AWarningFromGitIsNotPartOfTheDiff;
+var
+  Output: UTF8String;
+begin
+  AssertEquals('the repository turns line endings round', 0,
+    RunTestGit(FRoot, ['config', 'core.autocrlf', 'true'], Output));
+  WriteTestFile(FRoot + 'kept.txt', 'kept'#10'and more'#10);
+  StartRefresh(NoFallbackMs);
+  AssertTrue('a refresh completes', Completes(1));
+  AssertEquals('a warning about line endings is no error', '',
+    FRefresh.Error);
+  AssertEquals('the edited file is in the snapshot', 1,
+    Length(FRefresh.Snapshot.DiffFiles));
 end;
 
 procedure TBackgroundRefreshTests.AFolderWithoutARepositoryNamesTheError;
