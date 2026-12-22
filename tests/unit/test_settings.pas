@@ -33,6 +33,7 @@ type
     procedure RecentFilesAreOrderedMostRecentFirst;
     procedure ReNotingAPathMovesItToTheFrontWithoutDuplicating;
     procedure RecentFilesAreCappedAtTheLimit;
+    procedure TheSettingsDocumentIsNotARecentFile;
     procedure LayoutKeysSurviveAReload;
     procedure AnUnknownLayoutPageSurvivesTheFile;
     procedure CorruptLayoutBooleansReadAsDefaults;
@@ -310,6 +311,21 @@ begin
   try
     AssertEquals('re-noting adds no duplicate', 2, Recent.Count);
     AssertEquals('the re-noted path is first', 'C:\a\first.pas', Recent[0]);
+  finally
+    Recent.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.TheSettingsDocumentIsNotARecentFile;
+var
+  Recent: TStringList;
+begin
+  FSettings.Load;
+  FSettings.NoteRecentFile(FSettings.Path);
+  Recent := FSettings.RecentFiles;
+  try
+    AssertEquals('reading the settings does not rewrite them', 0,
+      Recent.Count);
   finally
     Recent.Free;
   end;
