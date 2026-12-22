@@ -5,7 +5,7 @@ unit test_mainform_design;
 interface
 
 uses
-  Classes, SysUtils, Controls, LCLType, fpcunit, testregistry,
+  Classes, SysUtils, Controls, ExtCtrls, LCLType, fpcunit, testregistry,
   tyControls.Segmented, tyControls.ValueListEditor,
   tyfpcode.core.settings, tyfpcode.mainform, tyfpcode.app.editortabs,
   tyfpcode.ui.designcanvas, test_support;
@@ -13,6 +13,7 @@ uses
 type
   TMainFormDesignTests = class(TTestCase)
   private
+    FCanvasSizes: string;
     FForm: TMainForm;
     FRoot: string;
     FSettingsExisted: Boolean;
@@ -24,6 +25,7 @@ type
     function OpenMainFormCopy: string;
     procedure ChooseDesign;
     procedure PressKey(AKey: Word; AShift: TShiftState);
+    procedure NoteCanvasSize(Sender: TObject);
     function WaitForPicture: Boolean;
     function WaitForInspector: Boolean;
   protected
@@ -35,6 +37,10 @@ type
     procedure ChoosingDesignDrawsTheRealForm;
     procedure ClickingAControlSelectsItAndShowsItsProperties;
     procedure F12SwitchesBetweenCodeAndDesign;
+    procedure AFormUnitStartsTheDesignerHostWhileItsCodeIsShown;
+    procedure AUnitWithoutAFormStartsNoDesignerHost;
+    procedure OpeningADesignLaysItsCanvasOutOnce;
+    procedure DesignerAnswersAreAwaitedMoreOftenThanThePoll;
   end;
 
 implementation
@@ -161,6 +167,79 @@ begin
     FForm.EditorTabs.Active].View = mvCode);
   AssertEquals('and no designer starts on its own', 'None',
     FForm.DesignerStateName);
+end;
+
+procedure TMainFormDesignTests.NoteCanvasSize(Sender: TObject);
+var
+  Size: string;
+begin
+  Size := IntToStr(Canvas.CanvasScroll.Width) + 'x' +
+    IntToStr(Canvas.CanvasScroll.Height);
+  if FCanvasSizes <> Size then
+    FCanvasSizes := Trim(FCanvasSizes + ' ' + Size);
+end;
+
+procedure TMainFormDesignTests.AFormUnitStartsTheDesignerHostWhileItsCodeIsShown;
+begin
+  OpenMainFormCopy;
+  AssertNotNull('the host is on its way before Design is chosen',
+    FForm.DesignerClient);
+  AssertTrue('and counts as running', FForm.DesignerClient.IsRunning);
+  AssertEquals('nothing was asked of it', 0,
+    FForm.DesignerClient.PendingCount);
+  AssertFalse('the designer side stays closed',
+    (FForm.FindComponent('DesignHost') as TControl).Visible);
+end;
+
+procedure TMainFormDesignTests.AUnitWithoutAFormStartsNoDesignerHost;
+begin
+  WriteTestFile(FRoot + 'plain.pas', 'unit plain;' + LineEnding +
+    'interface' + LineEnding + 'implementation' + LineEnding + 'end.');
+  FForm.Show;
+  AssertTrue('the plain unit opens', FForm.OpenDocument(FRoot + 'plain.pas'));
+  FForm.Poll;
+  AssertNull('no host is started for it', FForm.DesignerClient);
+end;
+
+procedure TMainFormDesignTests.OpeningADesignLaysItsCanvasOutOnce;
+begin
+  OpenMainFormCopy;
+  FCanvasSizes := '';
+  Canvas.CanvasScroll.AddHandlerOnResize(@NoteCanvasSize);
+  try
+    ChooseDesign;
+    AssertTrue('the form is drawn: ' + FForm.DesignerStateName,
+      WaitForPicture);
+    FForm.Poll;
+    Application.ProcessMessages;
+  finally
+    Canvas.CanvasScroll.RemoveHandlerOnResize(@NoteCanvasSize);
+  end;
+  AssertEquals('the canvas takes its final size at once',
+    IntToStr(Canvas.CanvasScroll.Width) + 'x' +
+    IntToStr(Canvas.CanvasScroll.Height), FCanvasSizes);
+end;
+
+procedure TMainFormDesignTests.DesignerAnswersAreAwaitedMoreOftenThanThePoll;
+var
+  Waiting: TTimer;
+begin
+  OpenMainFormCopy;
+  Waiting := FForm.FindComponent('DesignAnswerTimer') as TTimer;
+  AssertNotNull('the window has a timer for designer answers', Waiting);
+  AssertFalse('it rests while nothing is asked', Waiting.Enabled);
+  AssertTrue('it is quicker than the poll', Waiting.Interval <= 15);
+  ChooseDesign;
+  AssertTrue('it runs once the design is asked for', Waiting.Enabled);
+  AssertTrue('the form is drawn: ' + FForm.DesignerStateName, WaitForPicture);
+  while FForm.DesignerClient.PendingCount > 0 do
+  begin
+    FForm.Poll;
+    Application.ProcessMessages;
+    Sleep(5);
+  end;
+  FForm.Poll;
+  AssertFalse('and rests again after the last answer', Waiting.Enabled);
 end;
 
 procedure TMainFormDesignTests.TheSwitchOffersCodeDesignAndLfm;

@@ -24,7 +24,7 @@ uses
   tyfpcode.core.launchprofile, tyfpcode.core.session,
   tyfpcode.core.settings, tyfpcode.core.toolchainregistry,
   tyfpcode.core.workspace, tyfpcode.core.workspacesearch,
-  tyfpcode.core.process,
+  tyfpcode.core.process, tyfpcode.core.backgroundstart,
   tyfpcode.core.documentstore, tyfpcode.core.workspaceedit,
   tyfpcode.core.document,
   tyfpcode.ops.shutdown,
@@ -291,6 +291,9 @@ type
     FDesignerClient: TTyDesignerClient;
     FDesignerProcesses: ITyProcessFactory;
     FDesignerBaseProfileKey: string;
+    FDesignerLoadStarted: QWord;
+    FDesignAnswerTimer: TTimer;
+    FShownTab: string;
     FDesignerSessionId: string;
     FDesignerHostPath: string;
     FDesignerPasPath: string;
@@ -542,6 +545,7 @@ type
     procedure HandleDocumentTabState(Sender: TObject; AIndex: Integer;
       var AState: TTyTabState);
     procedure ShowActiveTabBody;
+    procedure ShowTabBody(const ATab: TTyEditorTab);
     procedure HideCodeBody;
     procedure BuildTabBodies;
     function ActiveTabShowsCode: Boolean;
@@ -732,11 +736,16 @@ type
     function DesignerRevisionKey: string;
     function DesignerWanted: Boolean;
     function ResolvedDesignerHostPath: string;
+    procedure EnsureDesignerClient;
     procedure EnsureDesignerObjects;
     procedure FreeDesigner;
     procedure RenderDesigner;
     procedure RefreshDesigner;
-    procedure TryAutoOpenDesigner(const APath: string);
+    procedure WarmDesigner;
+    procedure PollDesigner;
+    procedure HandleDesignerRequest(Sender: TObject);
+    procedure HandleDesignAnswerTimer(Sender: TObject);
+    procedure ShowPreparingWhenSlow;
     procedure HandleDesignerResponse(Sender: TObject;
       AVerb: TTyDesignerVerb; const AResponse: TTyDesignerResponse);
     procedure RememberDesignerPending(ACorrelation: Int64;
@@ -1333,6 +1342,8 @@ const
     'opts=-MObjFPC -Scghi -O1 -gw3 -gl -l -vewnhibq -dLCL -dLCLwin32';
   MainFormCommandLineMissingFormat =
     'The file named on the command line was not found: %s';
+  DesignAnswerIntervalMs = 10;
+  DesignPreparingAfterMs = 400;
   PollIntervalMs = 50;
 
 type
@@ -1505,6 +1516,8 @@ var
 begin
   if Assigned(FPollTimer) then
     FPollTimer.Enabled := False;
+  if Assigned(FDesignAnswerTimer) then
+    FDesignAnswerTimer.Enabled := False;
   if Assigned(FQuickPick) then
   begin
     FQuickPick.OnHide := nil;
@@ -2599,6 +2612,11 @@ begin
   FPollTimer.Interval := PollIntervalMs;
   FPollTimer.OnTimer := @HandlePollTimer;
   FPollTimer.Enabled := True;
+  FDesignAnswerTimer := TTimer.Create(Self);
+  FDesignAnswerTimer.Name := 'DesignAnswerTimer';
+  FDesignAnswerTimer.Enabled := False;
+  FDesignAnswerTimer.Interval := DesignAnswerIntervalMs;
+  FDesignAnswerTimer.OnTimer := @HandleDesignAnswerTimer;
 
   FToolMgr := TTyToolWindowManager.Create(Self);
   FToolMgr.Name := 'ToolMgr';
@@ -6909,6 +6927,27 @@ begin
   FTabBodies.Register(etkFlow, FlowBody);
 end;
 
+procedure TMainForm.ShowTabBody(const ATab: TTyEditorTab);
+var
+  Shown: string;
+begin
+  Shown := IntToStr(Ord(ATab.Kind)) + ' ' + IntToStr(Ord(ATab.View)) + ' ' +
+    ATab.Path;
+  if Shown = FShownTab then
+  begin
+    FTabBodies.Show(ATab);
+    Exit;
+  end;
+  FShownTab := Shown;
+  DisableAutoSizing;
+  try
+    FTabBodies.Show(ATab);
+    FDesignHost.Visible := DesignerWanted;
+  finally
+    EnableAutoSizing;
+  end;
+end;
+
 procedure TMainForm.ShowActiveTabBody;
 var
   SplitAtLimit: Boolean;
@@ -6916,7 +6955,7 @@ begin
   if not Assigned(FTabBodies) then
     Exit;
   if FEditorTabs.Active >= 0 then
-    FTabBodies.Show(FEditorTabs[FEditorTabs.Active])
+    ShowTabBody(FEditorTabs[FEditorTabs.Active])
   else
   begin
     FTabBodies.HideAll;
@@ -11761,32 +11800,38 @@ begin
   Result := ExtractFilePath(ParamStr(0)) + 'tyfpcode-designerhost.exe';
 end;
 
-procedure TMainForm.EnsureDesignerObjects;
+procedure TMainForm.EnsureDesignerClient;
 var
   Factory: ITyProcessFactory;
 begin
   if FDesignerSessionId = '' then
     FDesignerSessionId := 'designer-' + IntToStr(GetTickCount64);
+  if Assigned(FDesignerClient) then
+    Exit;
+  if Assigned(FDesignerProcesses) then
+    Factory := FDesignerProcesses
+  else
+  begin
+    Factory := TTyBackgroundStartFactory.Create(
+      TProcessSessionFactory.Create);
+    FDesignerProcesses := Factory;
+  end;
+  if FDesignerBaseProfileKey = '' then
+    FDesignerBaseProfileKey := DesignerBaseProfileKey;
+  FDesignerClient := TTyDesignerClient.Create(Factory,
+    ResolvedDesignerHostPath, FDesignerSessionId,
+    FDesignerBaseProfileKey);
+  FDesignerClient.OnRequest := @HandleDesignerRequest;
+  FDesignerClient.OnResponse := @HandleDesignerResponse;
+end;
+
+procedure TMainForm.EnsureDesignerObjects;
+begin
+  EnsureDesignerClient;
   if not Assigned(FDesignerSession) then
   begin
     FDesignerSession := TTyDesignerSession.Create(FDesignerSessionId);
     FDesignerSession.Provision;
-  end;
-  if not Assigned(FDesignerClient) then
-  begin
-    if Assigned(FDesignerProcesses) then
-      Factory := FDesignerProcesses
-    else
-    begin
-      Factory := TProcessSessionFactory.Create;
-      FDesignerProcesses := Factory;
-    end;
-    if FDesignerBaseProfileKey = '' then
-      FDesignerBaseProfileKey := DesignerBaseProfileKey;
-    FDesignerClient := TTyDesignerClient.Create(Factory,
-      ResolvedDesignerHostPath, FDesignerSessionId,
-      FDesignerBaseProfileKey);
-    FDesignerClient.OnResponse := @HandleDesignerResponse;
   end;
   if not Assigned(FDesignerLfmStore) then
     FDesignerLfmStore := TTyDocumentStore.Create;
@@ -11911,6 +11956,7 @@ begin
   end;
   if Assigned(FDesignerInspector) then
     FDesignerInspector.RenderEmpty;
+  FDesignerLoadStarted := GetTickCount64;
   FDesignerSession.BeginLoad(FDesignerLfmVersion);
   if not FDesignerSession.ApplyLfm(LfmText, FDesignerLfmVersion) then
   begin
@@ -11932,6 +11978,7 @@ begin
     Exit;
   FDesignerSession.Restart;
   FDesignerSession.FinishRestart;
+  FDesignerLoadStarted := GetTickCount64;
   FDesignerSession.BeginLoad(FDesignerLfmVersion);
   FDesignerRestartsSeen := FDesignerClient.Restarts;
   FDesignerOpenId := FDesignerClient.OpenForm(FDesignerLfmPath,
@@ -11950,6 +11997,7 @@ begin
     Exit;
   FDesignerSession.Restart;
   FDesignerSession.FinishRestart;
+  FDesignerLoadStarted := GetTickCount64;
   FDesignerSession.BeginLoad(FDesignerLfmVersion);
   if not FDesignerClient.RollbackProfile then
     Exit;
@@ -11968,6 +12016,7 @@ begin
     Exit;
   FDesignerSession.Restart;
   FDesignerSession.FinishRestart;
+  FDesignerLoadStarted := GetTickCount64;
   FDesignerSession.BeginLoad(FDesignerLfmVersion);
   if FDesignerClient.ActiveProfileKey <> FDesignerBaseProfileKey then
     if not FDesignerClient.SwitchProfile(FDesignerBaseProfileKey) then
@@ -12131,9 +12180,7 @@ begin
     dssClosed:
       FDesignCanvas.HideState;
     dssProvisioning, dssLoading, dssRestarting:
-      if not FDesignCanvas.HasPicture then
-        FDesignCanvas.ShowState(Format(DesignCanvasPreparingFormat,
-          [FDesignerFormName]), atInfo);
+      ShowPreparingWhenSlow;
     dssReady, dssGesture, dssResynchronizing:
       if not FDesignCanvas.Stale then
         FDesignCanvas.HideState;
@@ -13169,11 +13216,14 @@ begin
     if Assigned(FDesignHost) and FDesignHost.Visible then
       FDesignHost.Visible := False;
     FDesignerKey := '';
+    WarmDesigner;
+    if Assigned(FDesignerClient) and not Assigned(FDesignerSession) then
+      PollDesigner;
     Exit;
   end;
   if not Assigned(FDesignerClient) then
     Exit;
-  FDesignerClient.Poll;
+  PollDesigner;
   DetectExternalDesignerLfm;
   SweepStaleDesignerPending;
   if FDesignerClient.Restarts > FDesignerRestartsSeen then
@@ -13187,27 +13237,61 @@ begin
     FDesignerKey := Key;
     RenderDesigner;
   end;
+  ShowPreparingWhenSlow;
   FDesignHost.Visible := True;
   FDesignActions.Visible := FDesignerSession.State in
     [dssDegraded, dssDisconnected, dssFailed, dssUnresolved];
 end;
 
-procedure TMainForm.TryAutoOpenDesigner(const APath: string);
-var
-  LfmBytes: RawByteString;
-  LfmPath: string;
+procedure TMainForm.WarmDesigner;
 begin
-  if not SameText(ExtractFileExt(APath), '.pas') then
+  if Assigned(FDesignerClient) or (FEditorTabs.Active < 0) or
+    (FEditorTabs[FEditorTabs.Active].Kind <> etkModule) or
+    not FileExists(ResolvedDesignerHostPath) then
     Exit;
-  LfmPath := ChangeFileExt(APath, '.lfm');
-  if not FileExists(LfmPath) then
+  EnsureDesignerClient;
+  FDesignerClient.WarmHost;
+end;
+
+procedure TMainForm.PollDesigner;
+begin
+  try
+    FDesignerClient.Poll;
+  except
+    on E: Exception do
+      if Assigned(FDesignerSession) then
+        FDesignerSession.Degrade(E.Message);
+  end;
+end;
+
+procedure TMainForm.HandleDesignerRequest(Sender: TObject);
+begin
+  FDesignAnswerTimer.Enabled := True;
+end;
+
+procedure TMainForm.HandleDesignAnswerTimer(Sender: TObject);
+var
+  Pending: Integer;
+begin
+  if not Assigned(FDesignerClient) or not DesignerWanted then
+  begin
+    FDesignAnswerTimer.Enabled := False;
     Exit;
-  if not FileExists(ResolvedDesignerHostPath) then
-    Exit;
-  LfmBytes := ReadDesignerFileBytes(LfmPath);
-  if Pos('TTyForm', string(LfmBytes)) = 0 then
-    Exit;
-  DesignerOpenActiveDocument;
+  end;
+  Pending := FDesignerClient.PendingCount;
+  PollDesigner;
+  if FDesignerClient.PendingCount <> Pending then
+    RefreshDesigner;
+  FDesignAnswerTimer.Enabled := FDesignerClient.PendingCount > 0;
+end;
+
+procedure TMainForm.ShowPreparingWhenSlow;
+begin
+  if (FDesignerSession.State in [dssProvisioning, dssLoading,
+    dssRestarting]) and not FDesignCanvas.HasPicture and
+    (GetTickCount64 >= FDesignerLoadStarted + DesignPreparingAfterMs) then
+    FDesignCanvas.ShowPreparing(Format(DesignCanvasPreparingFormat,
+      [FDesignerFormName]));
 end;
 
 procedure TMainForm.Poll;
