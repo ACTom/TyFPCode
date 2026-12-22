@@ -44,6 +44,8 @@ type
     FSettingsPath: string;
     FSettingsExisted: Boolean;
     FSettingsSnapshot: RawByteString;
+    FEditorAreaSizes: string;
+    procedure NoteEditorAreaSize(Sender: TObject);
     function Editor(const AName: string): TATSynEdit;
     function ThemeItem(const ACaption: string): TMenuItem;
     function Named(const AName: string): TComponent;
@@ -72,6 +74,7 @@ type
     procedure TheCommandCenterButtonOpensTheCommandCenter;
     procedure TheCommandCenterButtonSitsInTheTitleBar;
     procedure LayoutTogglesCollapseAndRestore;
+    procedure TogglingABarLaysTheEditorAreaOutOnce;
     procedure ShortcutsToggleTheBarsFromTheKeyboard;
     procedure TheRightToggleShowsOnlyWithARightWindow;
     procedure NoViewRepeatsItsContainersTitle;
@@ -436,6 +439,44 @@ begin
     Button.Parent = Named('AppTitleBar'));
   AssertEquals('the title bar is 35 high at 96 DPI', 35,
     FForm.ScaleFormTo96((Named('AppTitleBar') as TControl).Height));
+end;
+
+procedure TMainFormShellTests.NoteEditorAreaSize(Sender: TObject);
+var
+  Area: TControl;
+begin
+  Area := Sender as TControl;
+  FEditorAreaSizes := FEditorAreaSizes + Format(' %dx%d',
+    [Area.Width, Area.Height]);
+end;
+
+procedure TMainFormShellTests.TogglingABarLaysTheEditorAreaOutOnce;
+const
+  Buttons: array[0..1] of string = ('ToggleSideBarButton',
+    'TogglePanelButton');
+var
+  Area: TWinControl;
+  ButtonName, Step: string;
+begin
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  Application.ProcessMessages;
+  Area := Editor('CodeEditor').Parent;
+  Area.AddHandlerOnResize(@NoteEditorAreaSize);
+  try
+    for ButtonName in Buttons do
+      for Step in ['first', 'second'] do
+      begin
+        FEditorAreaSizes := '';
+        (Named(ButtonName) as TTySpeedButton).Click;
+        Application.ProcessMessages;
+        AssertEquals('the ' + Step + ' press of ' + ButtonName +
+          ' gives the editor area its final size at once',
+          Format(' %dx%d', [Area.Width, Area.Height]), FEditorAreaSizes);
+      end;
+  finally
+    Area.RemoveHandlerOnResize(@NoteEditorAreaSize);
+  end;
 end;
 
 procedure TMainFormShellTests.LayoutTogglesCollapseAndRestore;

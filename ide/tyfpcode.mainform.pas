@@ -391,6 +391,7 @@ type
     function PageIdForBottomWindow(AWindow: TTyCustomToolWindow): string;
     procedure SelectBottomPage(const APageId: string);
     procedure ApplyLayout;
+    procedure ToggleBar(ABar: TTyToolWindowBar);
     procedure StoreLayout;
     procedure RestoreExplorerSections;
     procedure HandleExplorerSectionsChanged(Sender: TObject);
@@ -1853,19 +1854,29 @@ begin
   ToggleRightBar;
 end;
 
+procedure TMainForm.ToggleBar(ABar: TTyToolWindowBar);
+begin
+  DisableAutoSizing;
+  try
+    ABar.Collapsed := not ABar.Collapsed;
+  finally
+    EnableAutoSizing;
+  end;
+end;
+
 procedure TMainForm.ToggleSideBar;
 begin
-  FLeftBar.Collapsed := not FLeftBar.Collapsed;
+  ToggleBar(FLeftBar);
 end;
 
 procedure TMainForm.TogglePanel;
 begin
-  FBottomBar.Collapsed := not FBottomBar.Collapsed;
+  ToggleBar(FBottomBar);
 end;
 
 procedure TMainForm.ToggleRightBar;
 begin
-  FRightBar.Collapsed := not FRightBar.Collapsed;
+  ToggleBar(FRightBar);
 end;
 
 procedure TMainForm.ApplyLayout;
