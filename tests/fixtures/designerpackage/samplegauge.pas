@@ -23,6 +23,7 @@ begin
   inherited Create(AOwner);
   FLevel := 50;
   SetInitialBounds(0, 0, 80, 20);
+  WriteLn('a component that writes to the console');
 end;
 procedure TSampleGauge.Paint;
 begin

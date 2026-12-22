@@ -13,6 +13,7 @@ type
   private
     FEngine: TTyDesignerHostEngine;
     FFinished: Boolean;
+    FAnswers: THandle;
     FLines: TStringList;
     procedure AnswerLine(const ALine: string);
     procedure AnswerWhileBusy;
@@ -88,6 +89,10 @@ begin
   inherited Create;
   FEngine := AEngine;
   FLines := TStringList.Create;
+  FAnswers := GetStdHandle(STD_OUTPUT_HANDLE);
+  TextRec(Output).Handle := TextRec(ErrOutput).Handle;
+  TextRec(StdOut).Handle := TextRec(StdErr).Handle;
+  SetStdHandle(STD_OUTPUT_HANDLE, GetStdHandle(STD_ERROR_HANDLE));
   FEngine.OnNotice := @HandleNotice;
   Application.OnException := @HandleException;
   Screen.AddHandlerFormVisibleChanged(@HandleFormShown);
@@ -221,7 +226,7 @@ begin
   Place := 1;
   while Place <= Length(Line) do
   begin
-    if not WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), Line[Place],
+    if not WriteFile(FAnswers, Line[Place],
       Length(Line) - Place + 1, Written, nil) or (Written = 0) then
       Exit;
     Inc(Place, Written);
