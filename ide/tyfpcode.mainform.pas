@@ -144,6 +144,7 @@ type
     FCodeEditor: TATSynEdit;
     FSecondEditor: TATSynEdit;
     FThirdEditor: TATSynEdit;
+    FPaintedEditorSizes: array[0..2] of TPoint;
     FSecondHost: ITySplitHostSurface;
     FThirdHost: ITySplitHostSurface;
     FSplitKey: string;
@@ -461,6 +462,7 @@ type
       const APath: string);
     procedure HandleCompletionKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
+    procedure HandleEditorResize(Sender: TObject);
     procedure HandleCodeEditorKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
     procedure CommitCompletion;
@@ -2255,6 +2257,7 @@ begin
   FCodeEditor.OptShowFontLigatures := False;
   FCodeEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
   InstallEditorScrollbars(FCodeEditor);
+  FCodeEditor.OnResize := @HandleEditorResize;
 
   FSecondEditor := TATSynEdit.Create(Self);
   FSecondEditor.Name := 'SecondEditor';
@@ -2268,6 +2271,7 @@ begin
   FSecondEditor.OptShowFontLigatures := False;
   FSecondEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
   InstallEditorScrollbars(FSecondEditor);
+  FSecondEditor.OnResize := @HandleEditorResize;
   FSecondEditor.Visible := False;
 
   FThirdEditor := TATSynEdit.Create(Self);
@@ -2282,6 +2286,7 @@ begin
   FThirdEditor.OptShowFontLigatures := False;
   FThirdEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
   InstallEditorScrollbars(FThirdEditor);
+  FThirdEditor.OnResize := @HandleEditorResize;
   FThirdEditor.Visible := False;
   FCodeEditor.OnKeyDown := @HandleCodeEditorKey;
   FSecondEditor.OnKeyDown := @HandleCodeEditorKey;
@@ -5928,6 +5933,24 @@ begin
         CommitCompletion;
       end;
   end;
+end;
+
+procedure TMainForm.HandleEditorResize(Sender: TObject);
+var
+  Slot: Integer;
+  View: TATSynEdit;
+begin
+  View := Sender as TATSynEdit;
+  Slot := 0;
+  if View = FSecondEditor then
+    Slot := 1
+  else if View = FThirdEditor then
+    Slot := 2;
+  if (View.Width <= FPaintedEditorSizes[Slot].X) and
+    (View.Height <= FPaintedEditorSizes[Slot].Y) then
+    Exit;
+  FPaintedEditorSizes[Slot] := Point(View.Width, View.Height);
+  View.DoDeallocateHeavyBitmap;
 end;
 
 procedure TMainForm.HandleCodeEditorKey(Sender: TObject; var Key: Word;

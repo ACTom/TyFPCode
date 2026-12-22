@@ -64,6 +64,7 @@ type
     procedure SwitchingThemeRecoloursEveryEditorAtOnce;
     procedure EveryEditorUsesSquareScrollbarsInBothThemes;
     procedure NoEditorShapesLigaturesItsFontDoesNotHave;
+    procedure AnEditorThatGrowsCarriesNoOldPictureOver;
     procedure EditorScrollbarsTrackBothAxesAndReachTheLastPixel;
     procedure HugeScrollRangesKeepBothEndpoints;
     procedure TheThemeMenuShowsTheActiveTheme;
@@ -100,6 +101,11 @@ uses
 
 type
   TTyStyledControlAccess = class(TTyCustomControl);
+
+function QueryPerformanceCounter(out ACount: Int64): LongBool; stdcall;
+  external 'kernel32.dll';
+function QueryPerformanceFrequency(out AFrequency: Int64): LongBool; stdcall;
+  external 'kernel32.dll';
 
 const
   EditorNames: array[0..2] of string = ('CodeEditor', 'SecondEditor',
@@ -258,6 +264,63 @@ begin
       Editor(Name).Font.Name);
     AssertFalse(Name + ' does not look for them in every word it paints',
       Editor(Name).OptShowFontLigatures);
+  end;
+end;
+
+procedure TMainFormShellTests.AnEditorThatGrowsCarriesNoOldPictureOver;
+const
+  Rounds = 5;
+var
+  View: TATSynEdit;
+  Round: Integer;
+  Grown, Same, Elapsed: Int64;
+  Directory, FailedPath: string;
+
+  function PaintMicroseconds: Int64;
+  var
+    Frequency, Started, Finished: Int64;
+  begin
+    View.Invalidate;
+    QueryPerformanceFrequency(Frequency);
+    QueryPerformanceCounter(Started);
+    View.Repaint;
+    QueryPerformanceCounter(Finished);
+    Result := (Finished - Started) * 1000000 div Frequency;
+  end;
+
+begin
+  Directory := CreateTestDirectory('tyfpcode-grow-');
+  try
+    WriteTestFile(IncludeTrailingPathDelimiter(Directory) + 'plain.txt',
+      'text');
+    AssertTrue('the text opens', FForm.OpenDocument(
+      IncludeTrailingPathDelimiter(Directory) + 'plain.txt'));
+    FForm.SetBounds(0, 0, 1280, 800);
+    FForm.Show;
+    Application.ProcessMessages;
+    View := Editor('CodeEditor');
+    AssertTrue('the editor is on show', View.IsVisible);
+    View.Align := alNone;
+    View.SetBounds(0, 0, 1500, 700);
+    View.Repaint;
+    Grown := High(Int64);
+    Same := High(Int64);
+    for Round := 1 to Rounds do
+    begin
+      View.SetBounds(0, 0, 1500 + Round * 60, 700 + Round * 40);
+      Elapsed := PaintMicroseconds;
+      if Elapsed < Grown then
+        Grown := Elapsed;
+      Elapsed := PaintMicroseconds;
+      if Elapsed < Same then
+        Same := Elapsed;
+    end;
+    AssertTrue(Format('growing paints about as fast as staying: %d us against %d us',
+      [Grown, Same]), Grown < Same * 8);
+  finally
+    AssertTrue('the test tree is removed: ' + FailedPath,
+      RemoveTestTree(Directory, GetTickCount64 +
+        TestTreeRemovalDeadlineMs, FailedPath));
   end;
 end;
 
