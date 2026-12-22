@@ -14,6 +14,7 @@ type
   TTyDocument = class
   private
     FPath: string;
+    FGivenText: UnicodeString;
     FText: UnicodeString;
     FVersion: QWord;
     FSavedVersion: QWord;
@@ -33,6 +34,7 @@ type
     procedure Reload;
     procedure DiscardAndReload;
     procedure ReplaceText(const AText: UnicodeString);
+    function TookText(const AText: UnicodeString): Boolean;
     procedure Save;
     procedure SaveOverwritingExternalChanges;
     procedure SaveRecreatingMissingFile;
@@ -224,6 +226,42 @@ begin
   Result := tleLf;
 end;
 
+function LineFeedsAs(const AText, AEnding: UnicodeString): UnicodeString;
+var
+  Left, LineFeeds, Run: SizeInt;
+  Read, Write: PWideChar;
+begin
+  LineFeeds := 0;
+  Read := PWideChar(AText);
+  Left := Length(AText);
+  Run := IndexWord(Read^, Left, 10);
+  while Run >= 0 do
+  begin
+    Inc(LineFeeds);
+    Inc(Read, Run + 1);
+    Dec(Left, Run + 1);
+    Run := IndexWord(Read^, Left, 10);
+  end;
+  if LineFeeds = 0 then
+    Exit(AText);
+  SetLength(Result, Length(AText) + LineFeeds * (Length(AEnding) - 1));
+  Write := PWideChar(Result);
+  Read := PWideChar(AText);
+  Left := Length(AText);
+  Run := IndexWord(Read^, Left, 10);
+  while Run >= 0 do
+  begin
+    Move(Read^, Write^, Run * SizeOf(WideChar));
+    Inc(Write, Run);
+    Move(AEnding[1], Write^, Length(AEnding) * SizeOf(WideChar));
+    Inc(Write, Length(AEnding));
+    Inc(Read, Run + 1);
+    Dec(Left, Run + 1);
+    Run := IndexWord(Read^, Left, 10);
+  end;
+  Move(Read^, Write^, Left * SizeOf(WideChar));
+end;
+
 function ConvertLineEndings(const AText: UnicodeString;
   const ALineEnding: TTyLineEnding): UnicodeString;
 var
@@ -259,6 +297,12 @@ begin
   end;
   if AText = '' then
     Exit('');
+  if IndexWord(AText[1], Length(AText), 13) < 0 then
+  begin
+    if Ending = #10 then
+      Exit(AText);
+    Exit(LineFeedsAs(AText, Ending));
+  end;
   Changes := 0;
   Endings := 0;
   Kept := 0;
@@ -388,6 +432,7 @@ var
   PayloadStart: Integer;
   Utf8Payload: UTF8String;
 begin
+  FGivenText := '';
   FreshBytes := ReadAllBytes(FPath);
   FOriginalBytes := FreshBytes;
   if (Length(FOriginalBytes) >= 3) and
@@ -428,7 +473,13 @@ begin
     FText := AText
   else
     FText := ConvertLineEndings(AText, FLineEnding);
+  FGivenText := AText;
   Inc(FVersion);
+end;
+
+function TTyDocument.TookText(const AText: UnicodeString): Boolean;
+begin
+  Result := (AText <> '') and (Pointer(AText) = Pointer(FGivenText));
 end;
 
 function TTyDocument.SerializeText: RawByteString;

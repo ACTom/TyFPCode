@@ -44,6 +44,7 @@ type
     FSurface: TFakeTextSurface;
     FView: TTyEditorView;
     procedure CommitAndRebind(const AText: UnicodeString);
+    procedure RefuseAndRebind(const AText: UnicodeString);
     procedure CommitUpperCaseAndRebind(const AText: UnicodeString);
     function LoadDocument(const AName: string;
       const ABytes: RawByteString): TTyDocument;
@@ -64,6 +65,7 @@ type
     procedure ACrLfDocumentIsRecognisedAgainstTheSurfacesLfText;
     procedure TypingReadsTheSurfaceOnce;
     procedure ACommitThatChangesTheTextReachesTheSurface;
+    procedure ARefusedCommitPutsTheDocumentBackOnTheSurface;
     procedure LinesAreComparedWhateverTheirEndings;
     procedure ComparingLinesAgreesWithNormalisingBoth;
     procedure ReplacingTextConvertsEveryMixOfEndings;
@@ -151,6 +153,11 @@ end;
 procedure TEditorBindingTests.CommitAndRebind(const AText: UnicodeString);
 begin
   FView.Document.ReplaceText(AText);
+  FView.BindDocument(FView.Document);
+end;
+
+procedure TEditorBindingTests.RefuseAndRebind(const AText: UnicodeString);
+begin
   FView.BindDocument(FView.Document);
 end;
 
@@ -409,6 +416,27 @@ begin
     AssertEquals('the surface takes the committed text', 'AB',
       string(FSurface.Text));
     AssertEquals('exactly once', 2, FSurface.SetTextCount);
+  finally
+    FView.Unbind;
+    Document.Free;
+  end;
+end;
+
+procedure TEditorBindingTests.ARefusedCommitPutsTheDocumentBackOnTheSurface;
+var
+  Document: TTyDocument;
+begin
+  Document := LoadDocument('refused.txt', UTF8String('a'));
+  try
+    FView.SetOnCommit(@CommitAndRebind);
+    FView.BindDocument(Document);
+    FSurface.SimulateUserEdit(UnicodeString('ab'));
+    FView.SetOnCommit(@RefuseAndRebind);
+    FSurface.SimulateUserEdit(UnicodeString('abc'));
+    AssertEquals('the surface shows the document again', 'ab',
+      string(FSurface.Text));
+    AssertEquals('and the document kept its text', 'ab',
+      string(Document.Text));
   finally
     FView.Unbind;
     Document.Free;

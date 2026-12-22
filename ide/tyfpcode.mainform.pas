@@ -11665,8 +11665,9 @@ begin
   if (Key = FSplitKey) and (FSecondEditor.Visible = SecondShown) and
     (FThirdEditor.Visible = ThirdShown) then
     Exit;
-  FocusedBefore := FCodeEditor.Focused or FSecondEditor.Focused or
-    FThirdEditor.Focused;
+  FocusedBefore := ((FSecondEditor.Visible <> SecondShown) or
+    (FThirdEditor.Visible <> ThirdShown)) and (FCodeEditor.Focused or
+    FSecondEditor.Focused or FThirdEditor.Focused);
   BindSplitHost(FSecondHost);
   WantedText := FController.Document.Text;
   if (ViewCount >= 2) and (FSecondEditor.Text <> WantedText) then

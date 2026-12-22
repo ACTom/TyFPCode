@@ -184,7 +184,8 @@ end;
 function TTyEditorView.SurfaceHolds(const AText: UnicodeString): Boolean;
 begin
   if FCommitting then
-    Result := HoldSameLines(FCommitted, AText)
+    Result := FDocument.TookText(FCommitted) or
+      HoldSameLines(FCommitted, AText)
   else
     Result := HoldSameLines(FSurface.GetText, AText);
 end;

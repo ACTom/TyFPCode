@@ -22,22 +22,26 @@ type
     procedure OpenFormUnit;
     procedure OpenProjectOfUnits(ACount: Integer);
     function ProcessorMsPerPoll(APolls: Integer): Double;
+    function ProcessorMs: Double;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
   published
     procedure ADesignTabLeavesTheCodeEditorAloneBetweenPolls;
     procedure AnIdlePollOfALargeProjectIsCheap;
+    procedure TypingIntoALargeUnitIsCheap;
   end;
 
 implementation
 
 uses
-  Windows;
+  Windows, ATSynEdit, ATSynEdit_Commands;
 
 const
   IdleUnitCount = 120;
   IdlePollBudgetMs = 1.5;
+  TypedCharacters = 40;
+  TypingBudgetMs = 8.0;
 
 procedure TMainFormIdleTests.SetUp;
 begin
@@ -125,24 +129,23 @@ begin
     FForm.OpenDocument(FRoot + 'idleunit1.pas'));
 end;
 
+function TMainFormIdleTests.ProcessorMs: Double;
+var
+  Created, Exited, Kernel, User: TFileTime;
+begin
+  GetThreadTimes(GetCurrentThread, Created, Exited, Kernel, User);
+  Result := (QWord(Kernel) + QWord(User)) / 10000.0;
+end;
+
 function TMainFormIdleTests.ProcessorMsPerPoll(APolls: Integer): Double;
-
-  function Spent: Double;
-  var
-    Created, Exited, Kernel, User: TFileTime;
-  begin
-    GetThreadTimes(GetCurrentThread, Created, Exited, Kernel, User);
-    Result := (QWord(Kernel) + QWord(User)) / 10000.0;
-  end;
-
 var
   Before: Double;
   Index: Integer;
 begin
-  Before := Spent;
+  Before := ProcessorMs;
   for Index := 1 to APolls do
     FForm.Poll;
-  Result := (Spent - Before) / APolls;
+  Result := (ProcessorMs - Before) / APolls;
 end;
 
 procedure TMainFormIdleTests.ADesignTabLeavesTheCodeEditorAloneBetweenPolls;
@@ -179,6 +182,30 @@ begin
   AssertTrue(Format('an idle poll of %d units takes %.2f ms of processor ' +
     'time, over the %.2f ms budget', [IdleUnitCount, Spent, IdlePollBudgetMs]),
     Spent <= IdlePollBudgetMs);
+end;
+
+procedure TMainFormIdleTests.TypingIntoALargeUnitIsCheap;
+var
+  Before, Spent: Double;
+  Editor: TATSynEdit;
+  Index: Integer;
+begin
+  OpenFormUnit;
+  Editor := FForm.FindComponent('CodeEditor') as TATSynEdit;
+  Editor.DoCaretSingle(0, 40);
+  Before := ProcessorMs;
+  for Index := 1 to TypedCharacters do
+  begin
+    Editor.DoCommand(cCommand_TextInsert, TATCommandInvoke.Internal, 'x');
+    FForm.Poll;
+  end;
+  Spent := (ProcessorMs - Before) / TypedCharacters;
+  AssertEquals('every character lands',
+    UnicodeString(StringOfChar('x', TypedCharacters)),
+    Copy(Editor.Strings.Lines[40], 1, TypedCharacters));
+  AssertTrue(Format('a character typed into %d lines takes %.2f ms of ' +
+    'processor time before painting, over the %.2f ms budget',
+    [Editor.Strings.Count, Spent, TypingBudgetMs]), Spent <= TypingBudgetMs);
 end;
 
 initialization
