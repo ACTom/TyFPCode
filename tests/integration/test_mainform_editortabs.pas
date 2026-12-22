@@ -5,7 +5,7 @@ unit test_mainform_editortabs;
 interface
 
 uses
-  Windows, Classes, SysUtils, Controls, Forms, LCLType, fpcunit, testregistry,
+  Windows, Classes, SysUtils, Controls, Forms, Graphics, LCLType, fpcunit, testregistry,
   tyControls.TabSet, tyControls.TabStrip, tyControls.Types,
   tyfpcode.app.controller, tyfpcode.app.editortabs,
   tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
@@ -24,11 +24,13 @@ type
     FSettingsPath: string;
     FSettingsExisted: Boolean;
     FSettingsSnapshot: RawByteString;
+    FEditorPaints: Integer;
     FLastClickTick: QWord;
     function Strip: TTyTabSet;
     procedure ShowForm;
     procedure MiddleClickTab(AIndex: Integer);
     function MakeUnit(const AName: string): string;
+    procedure NoteEditorPaint(Sender: TObject; C: TCanvas; const ARect: TRect);
     procedure Press(AKey: Word; AShift: TShiftState);
     procedure StartClean;
     function WelcomeShowing: Boolean;
@@ -44,6 +46,7 @@ type
     procedure TearDown; override;
   published
     procedure OpeningTwoFilesShowsTwoTabs;
+    procedure SwitchingTabsPaintsTheEditorOnce;
     procedure ClickingATabActivatesItsDocument;
     procedure CancelAtTheSavePromptKeepsTheTab;
     procedure ADefinitionJumpOpensAPreviewThatTypingPromotes;
@@ -147,6 +150,42 @@ begin
   Key := AKey;
   FForm.OnKeyDown(FForm, Key, AShift);
   AssertEquals('the shortcut is consumed', 0, Key);
+end;
+
+procedure TMainFormEditorTabsTests.NoteEditorPaint(Sender: TObject;
+  C: TCanvas; const ARect: TRect);
+begin
+  Inc(FEditorPaints);
+end;
+
+procedure TMainFormEditorTabsTests.SwitchingTabsPaintsTheEditorOnce;
+var
+  Deadline: QWord;
+  Longer: string;
+begin
+  AssertTrue('a opens', FForm.OpenDocument(MakeUnit('a.pas')));
+  DropWelcome;
+  Longer := MakeUnit('b.pas');
+  WriteTestFile(Longer, 'unit b;'#13#10#13#10'interface'#13#10#13#10 +
+    'implementation'#13#10#13#10'end.'#13#10);
+  AssertTrue('b opens', FForm.OpenDocument(Longer));
+  ShowForm;
+  Deadline := GetTickCount64 + 500;
+  while GetTickCount64 < Deadline do
+  begin
+    FForm.Poll;
+    Application.ProcessMessages;
+    Sleep(5);
+  end;
+  (FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit)
+    .OnDrawEditorBefore := @NoteEditorPaint;
+  FEditorPaints := 0;
+  Strip.TabIndex := 0;
+  Application.ProcessMessages;
+  AssertEquals('the other file shows', 1, FEditorPaints);
+  FForm.Poll;
+  Application.ProcessMessages;
+  AssertEquals('and is not drawn again on the next tick', 1, FEditorPaints);
 end;
 
 procedure TMainFormEditorTabsTests.OpeningTwoFilesShowsTwoTabs;

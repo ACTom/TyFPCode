@@ -7045,6 +7045,7 @@ begin
   Path := FEditorTabs.ShownPath(AIndex);
   if (Path <> '') and (FController.Documents.IndexOfPath(Path) >= 0) then
     FController.ActivateDocument(FController.Documents.IndexOfPath(Path));
+  RefreshDebugMarks;
   RefreshDocumentStrip;
   RefreshCommandState;
 end;
@@ -7940,12 +7941,13 @@ procedure TMainForm.ApplyDebugMarks(AEditor: TATSynEdit;
   const ALines: array of Integer; ACurrentLine: Integer);
 var
   Index, Kind: Integer;
-  Marked: Boolean;
+  Marked, Touched: Boolean;
 begin
   if not Assigned(AEditor) then
     Exit;
+  Touched := (Length(ALines) > 0) or (ACurrentLine >= 1);
   while AEditor.BookmarkDeleteByTag(DebugMarkTag) do
-    ;
+    Touched := True;
   Marked := False;
   for Index := 0 to High(ALines) do
   begin
@@ -7963,7 +7965,8 @@ begin
     (ACurrentLine <= AEditor.Strings.Count) then
     AEditor.BookmarkSetForLine(ACurrentLine - 1, DebugMarkCurrent, '',
       TATBookmarkAutoDelete.ByOption, False, DebugMarkTag);
-  AEditor.Update;
+  if Touched then
+    AEditor.Update;
 end;
 
 procedure TMainForm.RefreshDebugMarks;
