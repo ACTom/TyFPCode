@@ -157,6 +157,8 @@ begin
   AssertEquals('two tabs', 2, Strip.Tabs.Count);
   AssertEquals('named by file', 'a.pas', Strip.Tabs[0]);
   AssertEquals('in order', 'b.pas', Strip.Tabs[1]);
+  AssertFalse('a tab shows at once instead of fading in',
+    Strip.AnimationsEnabled);
   AssertEquals('the newest is selected', 1, Strip.TabIndex);
 end;
 

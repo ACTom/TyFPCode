@@ -2227,6 +2227,7 @@ begin
   FDocumentTabs.Height := Scale96ToForm(35);
   FDocumentTabs.Top := 0;
   FDocumentTabs.TabsClosable := True;
+  FDocumentTabs.AnimationsEnabled := False;
   FDocumentTabs.ShowHint := True;
   FDocumentTabs.OnGetTabState := @HandleDocumentTabState;
   FDocumentTabs.OnTabClose := @HandleDocumentPageClose;
