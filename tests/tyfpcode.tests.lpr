@@ -61,6 +61,7 @@ uses
   test_backgroundrefresh,
   test_backgroundsearch,
   test_coveredpaint,
+  test_warmwindows,
   test_backgroundstart,
   test_documentstore,
   test_workspace,

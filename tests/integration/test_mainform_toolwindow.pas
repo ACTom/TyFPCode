@@ -101,6 +101,7 @@ type
     procedure FileLinkCtrlClickOpensTheDocument;
     procedure TogglingTheSideBarLeavesCoveredHostsAlone;
     procedure TheEditorHostsHaveNoFrameToDraw;
+    procedure HiddenPagesAreBuiltWhileNobodyActs;
     procedure TheLayoutIsWrittenAfterTheClickNotDuringIt;
     procedure SearchTreeLivesInsideSearchWin;
     procedure SearchSelectionStaysAddressable;
@@ -2089,6 +2090,33 @@ procedure TMainFormToolWindowTests.TheEditorHostsHaveNoFrameToDraw;
 begin
   Check('EditorHost');
   Check('CodeHost');
+end;
+
+procedure TMainFormToolWindowTests.HiddenPagesAreBuiltWhileNobodyActs;
+var
+  Deadline: QWord;
+  Page, Query: TWinControl;
+begin
+  FForm.Warmer.LongestStepMs := High(Integer);
+  Page := ChildNamed('ProblemsWin') as TWinControl;
+  Query := FindOwnedComponent(FindOwnedComponent(FForm, 'QuickPickFrame'),
+    'QueryEdit') as TWinControl;
+  AssertFalse('a page nobody opened has no window', Page.HandleAllocated);
+  AssertFalse('nor has the Command Center', Query.HandleAllocated);
+  FForm.Show;
+  Application.ProcessMessages;
+  Deadline := GetTickCount64 + 60000;
+  while not (Page.HandleAllocated and Query.HandleAllocated) and
+    (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Application.ProcessMessages;
+    Sleep(5);
+  end;
+  AssertTrue('the page is built before anyone asks', Page.HandleAllocated);
+  AssertTrue('and so is the Command Center', Query.HandleAllocated);
+  AssertFalse('the page stays hidden', Page.IsVisible);
+  AssertFalse('and so does the Command Center', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormToolWindowTests.TheLayoutIsWrittenAfterTheClickNotDuringIt;

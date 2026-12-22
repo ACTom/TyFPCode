@@ -110,6 +110,8 @@ type
     procedure DownMovesTheSelectionFromTheQuery;
     procedure EnterRunsTheSelectedCommand;
     procedure AChosenCommandDoesNotWaitForTheTick;
+    procedure ThePopoversKeepTheirWindowsBetweenShows;
+    procedure ThePopoversScaleWithTheWindow;
     procedure CtrlPOpensQuickOpen;
     procedure EscapeReturnsFocusToTheEditor;
     procedure EscapeFromTheQuickPickReturnsToTheTerminal;
@@ -683,9 +685,15 @@ procedure TMainFormOverlaysTests.TypeInto(AControl: TWinControl;
   const AText: string);
 var
   Index: Integer;
+  Key: Word;
 begin
   for Index := 1 to Length(AText) do
+  begin
+    Key := Lo(Windows.VkKeyScanW(WideChar(AText[Index])));
+    Windows.SendMessage(AControl.Handle, WM_KEYDOWN, Key, 0);
     Windows.SendMessage(AControl.Handle, WM_CHAR, Ord(AText[Index]), 0);
+    Windows.SendMessage(AControl.Handle, WM_KEYUP, Key, LPARAM($C0000000));
+  end;
 end;
 
 procedure TMainFormOverlaysTests.OpenPlainUnit;
@@ -755,6 +763,51 @@ begin
   FForm.Poll;
   AssertTrue('Enter runs Find', FindBar.Visible);
   AssertFalse('and closes the quick pick', FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.ThePopoversScaleWithTheWindow;
+var
+  Before, Dots: Integer;
+  Frame: TWinControl;
+begin
+  FForm.OpenCommandCenter;
+  FForm.CloseCommandCenter;
+  Frame := Child('QuickPickFrame') as TWinControl;
+  Before := Frame.Width;
+  Dots := FForm.PixelsPerInch;
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, Dots, Dots * 2,
+    FForm.Width, FForm.Width * 2);
+  AssertEquals('a hidden popover grows with a window that moves to a ' +
+    'finer screen', Before * 2, Frame.Width);
+end;
+
+procedure TMainFormOverlaysTests.ThePopoversKeepTheirWindowsBetweenShows;
+var
+  List: TWinControl;
+  QueryHandle, ListHandle: THandle;
+begin
+  FForm.OpenCommandCenter;
+  FForm.CloseCommandCenter;
+  FForm.OpenCommandCenter;
+  QueryHandle := QueryEdit.Handle;
+  FForm.CloseCommandCenter;
+  AssertTrue('a closed Command Center keeps its query box',
+    QueryEdit.HandleAllocated);
+  FForm.OpenCommandCenter;
+  AssertTrue('the query box is not built again',
+    QueryEdit.Handle = QueryHandle);
+  AssertTrue('and still takes the keyboard', QueryHoldsTheFocus);
+  FForm.CloseCommandCenter;
+
+  List := Child('NotificationsList') as TWinControl;
+  FForm.OpenNotifications;
+  FForm.CloseNotifications;
+  FForm.OpenNotifications;
+  ListHandle := List.Handle;
+  FForm.CloseNotifications;
+  FForm.OpenNotifications;
+  AssertTrue('the notification list is not built again',
+    List.Handle = ListHandle);
 end;
 
 procedure TMainFormOverlaysTests.AChosenCommandDoesNotWaitForTheTick;

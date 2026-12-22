@@ -58,6 +58,7 @@ uses
   tyfpcode.ui.renameframe, tyfpcode.ui.refactorpreview,
   tyfpcode.ui.refactorpreviewframe, tyfpcode.ui.searchview,
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.coveredpaint, tyfpcode.ui.tasksview,
+  tyfpcode.ui.warmwindows,
   tyfpcode.ui.tasksframe,
   tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow, tyfpcode.ui.deployflow,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
@@ -182,7 +183,7 @@ type
     FRenameFrame: TTyRenameFrame;
     FRenameLine: Integer;
     FRenameOldName: string;
-    FRenamePopover: TTyPopover;
+    FRenamePopover: TTyReadyPopover;
     FRenameTextPath: string;
     FRenameText: UnicodeString;
     FRenameWanted: TTyRenameStep;
@@ -329,7 +330,7 @@ type
     FCenterRegistry: TTyCommandRegistry;
     FCenterEngine: TTyCommandCenter;
     FCenterItems: TTyCenterItems;
-    FQuickPick: TTyPopover;
+    FQuickPick: TTyReadyPopover;
     FQuickPickFrame: TTyQuickPickFrame;
     FQuickPickList: TTyQuickPickList;
     FQuickPickItems: TTyPickItems;
@@ -342,7 +343,8 @@ type
     FOpenOperationId: string;
     FOpenOperationKind: TAppOperationState;
     FNotificationsFrame: TTyNotificationsFrame;
-    FNotificationsPopover: TTyPopover;
+    FNotificationsPopover: TTyReadyPopover;
+    FWarmer: TTyWindowWarmer;
     FLayoutUnsaved: Boolean;
     FLayoutWriteAt: QWord;
     FNotificationsOpenedFrom: TWinControl;
@@ -399,6 +401,7 @@ type
     procedure ToggleBar(ABar: TTyToolWindowBar);
     procedure StoreLayout;
     procedure WriteLayout;
+    procedure NoteUserInput(Sender: TObject; Msg: Cardinal);
     procedure RestoreExplorerSections;
     procedure HandleExplorerSectionsChanged(Sender: TObject);
     procedure HandleToolWindowMoved(Sender: TObject; AWindow: TTyCustomToolWindow;
@@ -826,6 +829,9 @@ type
       Operation: TOperation); override;
   public
     destructor Destroy; override;
+    procedure AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
+      const AFromPPI, AToPPI, AOldFormWidth,
+      ANewFormWidth: Integer); override;
     procedure OpenCommandCenter;
     procedure CloseCommandCenter;
     procedure SelectTheme(ATheme: TTyProductTheme);
@@ -853,6 +859,7 @@ type
     procedure InvokeQuickPickItemForTest(const AId: string);
     procedure StartOperationForTest(const AKind, ATitle, AContext: string);
     property Operations: TTyOperationCenter read FOperations;
+    property Warmer: TTyWindowWarmer read FWarmer;
     procedure OpenNotifications;
     procedure CloseNotifications;
     procedure ToggleNotifications;
@@ -1536,6 +1543,8 @@ begin
     FDesignAnswerTimer.Enabled := False;
   if Assigned(FAnswerTimer) then
     FAnswerTimer.Enabled := False;
+  Application.RemoveOnUserInputHandler(@NoteUserInput);
+  FreeAndNil(FWarmer);
   if Assigned(FQuickPick) then
   begin
     FQuickPick.OnHide := nil;
@@ -1770,6 +1779,25 @@ begin
     Exit;
   FLayoutUnsaved := False;
   FSettings.Save;
+end;
+
+procedure TMainForm.NoteUserInput(Sender: TObject; Msg: Cardinal);
+begin
+  if Assigned(FWarmer) then
+    FWarmer.NoteInput(GetTickCount64);
+end;
+
+procedure TMainForm.AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
+  const AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth: Integer);
+begin
+  if Assigned(FQuickPick) then
+    FQuickPick.ReturnContent;
+  if Assigned(FRenamePopover) then
+    FRenamePopover.ReturnContent;
+  if Assigned(FNotificationsPopover) then
+    FNotificationsPopover.ReturnContent;
+  inherited AutoAdjustLayout(AMode, AFromPPI, AToPPI, AOldFormWidth,
+    ANewFormWidth);
 end;
 
 procedure TMainForm.RestoreExplorerSections;
@@ -2517,7 +2545,7 @@ begin
   FQuickPickFrame.OnQueryChange := @HandleQuickPickQueryChange;
   FQuickPickFrame.OnInvokeRequest := @HandleQuickPickInvokeRequest;
   FQuickPickFrame.OnCloseRequest := @HandleQuickPickCloseRequest;
-  FQuickPick := TTyPopover.Create(Self);
+  FQuickPick := TTyReadyPopover.Create(Self);
   FQuickPick.Name := 'QuickPickPopover';
   FQuickPick.ShowArrow := False;
   FQuickPick.AnimationsEnabled := False;
@@ -2533,7 +2561,7 @@ begin
   FRenameFrame.OnApplyRequest := @HandleRenameApplyRequest;
   FRenameFrame.OnPreviewRequest := @HandleRenamePreviewRequest;
   FRenameFrame.OnCancelRequest := @HandleRenameCancelRequest;
-  FRenamePopover := TTyPopover.Create(Self);
+  FRenamePopover := TTyReadyPopover.Create(Self);
   FRenamePopover.Name := 'RenamePopover';
   FRenamePopover.CloseOnEscape := False;
   FRenamePopover.ShowArrow := True;
@@ -2556,7 +2584,7 @@ begin
   FNotificationsFrame.Parent := Surface;
   FNotificationsFrame.OnRowActivate := @HandleNotificationsRowActivate;
   FNotificationsFrame.OnClearRequest := @HandleNotificationsClear;
-  FNotificationsPopover := TTyPopover.Create(Self);
+  FNotificationsPopover := TTyReadyPopover.Create(Self);
   FNotificationsPopover.Name := 'NotificationsPopover';
   FNotificationsPopover.ShowArrow := True;
   FNotificationsPopover.Placement := ppTopRight;
@@ -2994,6 +3022,11 @@ begin
   ShowRightBarToggle;
   FToolWindowsLoading := False;
   SkipCoveredPaintsIn(Self);
+  FWarmer := TTyWindowWarmer.Create(Self);
+  FWarmer.AddPopover(FQuickPick);
+  FWarmer.AddPopover(FNotificationsPopover);
+  FWarmer.AddPopover(FRenamePopover);
+  Application.AddOnUserInputHandler(@NoteUserInput);
 
   RefreshCommandState;
 end;
@@ -3614,6 +3647,7 @@ begin
   RenderQuickPick;
   Anchor := CommandCenterButton.ClientToScreen(Point(0, 0));
   FQuickPick.Target := QuickPickOpener(AList);
+  FQuickPick.Prepare;
   FQuickPick.ShowAt(Rect(Anchor.X, Anchor.Y,
     Anchor.X + CommandCenterButton.Width,
     Anchor.Y + CommandCenterButton.Height));
@@ -3922,6 +3956,7 @@ begin
   Cell := FStatusBar.PanelRect(PanelOfItem(siNotifications));
   Origin := FStatusBar.ClientToScreen(Point(0, 0));
   FNotificationsPopover.Target := FStatusBar;
+  FNotificationsPopover.Prepare;
   FNotificationsPopover.ShowAt(Rect(Origin.X + Cell.Left, Origin.Y,
     Origin.X + Cell.Right, Origin.Y + FStatusBar.Height));
 end;
@@ -5396,6 +5431,7 @@ begin
   end;
   Anchor := FCodeEditor.ClientToScreen(Point(Integer(First.X),
     Integer(First.Y)));
+  FRenamePopover.Prepare;
   FRenamePopover.ShowAt(Rect(Anchor.X, Anchor.Y,
     Anchor.X + Integer(Last.X - First.X),
     Anchor.Y + FCodeEditor.TextCharSize.Y));
@@ -13486,6 +13522,8 @@ begin
     FController.LastStopOutcome <> psoNone);
   if FLayoutUnsaved and (GetTickCount64 >= FLayoutWriteAt) then
     WriteLayout;
+  if Assigned(FWarmer) then
+    FWarmer.Step(GetTickCount64);
 end;
 
 end.
