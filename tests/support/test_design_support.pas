@@ -50,6 +50,8 @@ type
     procedure OpenDesign(const ALfm, AUnit: RawByteString;
       const AName: string = 'unit1');
     procedure OpenExisting(const APath: string);
+    procedure RunMenu(const APath: string);
+    procedure DragInTree(const AName, ATarget: string; AThird: Integer);
     procedure Settle;
     procedure ShowEvents;
     procedure ShowProperties;
@@ -150,12 +152,13 @@ const
 implementation
 
 uses
-  Graphics,
+  Graphics, Menus, tyControls.TreeView,
   tyControls.ValueListEditor, tyfpcode.core.document, tyfpcode.design.scene,
   test_support;
 
 type
   TTyControlAccess = class(TControl);
+  TTyTreeAccess = class(TTyTreeView);
 
 procedure TTyDesignWindowTestCase.SetUp;
 begin
@@ -461,6 +464,73 @@ begin
   Row := Inspector.RowFor(APath);
   AssertNotNull('the inspector shows ' + APath, Row);
   Inspector.RowGrid.SetRowValue(Row, AText);
+  Settle;
+end;
+
+procedure TTyDesignWindowTestCase.RunMenu(const APath: string);
+var
+  Index: Integer;
+  Item: TMenuItem;
+  Part, Rest: string;
+begin
+  Canvas.ComponentMenu.OnPopup(Canvas.ComponentMenu);
+  Item := Canvas.ComponentMenu.Items;
+  Rest := APath;
+  while Rest <> '' do
+  begin
+    Index := Pos('>', Rest);
+    if Index = 0 then
+      Index := Length(Rest) + 1;
+    Part := Copy(Rest, 1, Index - 1);
+    Delete(Rest, 1, Index);
+    for Index := 0 to Item.Count - 1 do
+      if Item.Items[Index].Caption = Part then
+        Break
+      else if Index = Item.Count - 1 then
+        Fail('the menu has no "' + Part + '"');
+    Item := Item.Items[Index];
+  end;
+  AssertTrue('"' + APath + '" can be chosen', Item.Enabled);
+  Item.Click;
+  Settle;
+end;
+
+procedure TTyDesignWindowTestCase.DragInTree(const AName,
+  ATarget: string; AThird: Integer);
+var
+  From, Onto: TRect;
+  Tree: TTyTreeAccess;
+
+  function RowOfName(const AText: string): TRect;
+  var
+    Node: PTyTreeNode;
+  begin
+    Result := Rect(0, 0, 0, 0);
+    Node := Tree.GetFirst;
+    while Assigned(Node) do
+    begin
+      if Pos(AText + ':', Tree.NodeItem[Node].Text) = 1 then
+      begin
+        AssertTrue(AText + ' is in view', Tree.GetCellRect(Node,
+          Tree.Header.MainColumn, Result));
+        Exit;
+      end;
+      Node := Tree.GetNext(Node);
+    end;
+    Fail('the tree shows ' + AText);
+  end;
+
+begin
+  Tree := TTyTreeAccess(Inspector.ComponentTree);
+  From := RowOfName(AName);
+  Onto := RowOfName(ATarget);
+  Tree.MouseDown(mbLeft, [ssLeft], 80, (From.Top + From.Bottom) div 2);
+  Tree.MouseMove([ssLeft], 84, (From.Top + From.Bottom) div 2 + 6);
+  Tree.MouseMove([ssLeft], 84, Onto.Top + (Onto.Bottom - Onto.Top) *
+    (2 * AThird + 1) div 6);
+  Tree.MouseUp(mbLeft, [], 84, Onto.Top + (Onto.Bottom - Onto.Top) *
+    (2 * AThird + 1) div 6);
+  Application.ProcessMessages;
   Settle;
 end;
 

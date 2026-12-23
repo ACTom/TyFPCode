@@ -17,7 +17,9 @@ type
     procedure ShowDesignOf(const AName: string);
     procedure StartItem(const ATemplate: string);
     procedure BuildIt;
-    procedure StartApplication(const AName: string);
+    procedure RunsAndShows(const AProgram, ATitle: string);
+    procedure StartApplication(const AName: string;
+      const ATemplate: string = 'LCL Application');
     procedure PlaceComponent(const AClass: string; ALeft, ATop: Integer);
     procedure Press(AButton: TTyButton);
     function Flow: TTyNewItemFlowFrame;
@@ -31,19 +33,26 @@ type
     procedure ThePackageOfAComponentJoinsTheProject;
     procedure WithoutAProjectTheFlowAsksForTheFolder;
     procedure ANewApplicationIsDesignedAndBuilt;
+    procedure TheChecklistIsWalkedInOneGo;
     procedure ManyComponentsWithEveryKindOfEventCompile;
   end;
 
 implementation
 
 uses
-  Forms, Controls, test_support, tyControls.ListGroupPanel,
+  Windows, LCLType, Process, Forms, Controls, test_support, tyControls.ListGroupPanel,
   tyControls.Memo, tyfpcode.design.details,
   tyfpcode.app.controller, tyfpcode.app.designer, tyfpcode.app.editortabs,
   tyfpcode.design.scene;
 
 type
   TTyControlAccess = class(TControl);
+
+  TTitleSearch = record
+    ProcessId: DWORD;
+    Titles: string;
+  end;
+  PTitleSearch = ^TTitleSearch;
 
 const
   DemoLpi =
@@ -296,10 +305,11 @@ begin
   AssertEquals('with the form chosen', 'builtin.form', Flow.ChosenId);
 end;
 
-procedure TMainFormNewFormsTests.StartApplication(const AName: string);
+procedure TMainFormNewFormsTests.StartApplication(const AName,
+  ATemplate: string);
 begin
   Form.Show;
-  StartItem('LCL Application');
+  StartItem(ATemplate);
   Flow.InputEdit('ProjectName').Text := AName;
   Flow.TargetFolderEdit.Text := ExcludeTrailingPathDelimiter(Root);
   Press(Flow.NextButton);
@@ -388,6 +398,196 @@ begin
   end;
   AssertEquals('what was designed compiles', 0,
     Form.Controller.LastExitCode);
+end;
+
+function TakeText(AWindow: HWND; AData: LPARAM): BOOL; stdcall;
+var
+  Text: array[0..511] of WideChar;
+begin
+  Result := True;
+  Text[0] := #0;
+  GetWindowTextW(AWindow, @Text[0], Length(Text));
+  if Text[0] <> #0 then
+    PTitleSearch(AData)^.Titles := PTitleSearch(AData)^.Titles + ' <' +
+      UTF8Encode(UnicodeString(PWideChar(@Text[0]))) + '>';
+end;
+
+function TakeTitle(AWindow: HWND; AData: LPARAM): BOOL; stdcall;
+var
+  Owner: DWORD;
+  Text: array[0..127] of WideChar;
+begin
+  Result := True;
+  Owner := 0;
+  GetWindowThreadProcessId(AWindow, Owner);
+  if (Owner <> PTitleSearch(AData)^.ProcessId) or
+    not IsWindowVisible(AWindow) then
+    Exit;
+  Text[0] := #0;
+  GetWindowTextW(AWindow, @Text[0], Length(Text));
+  PTitleSearch(AData)^.Titles := PTitleSearch(AData)^.Titles + '|' +
+    UTF8Encode(UnicodeString(PWideChar(@Text[0])));
+  EnumChildWindows(AWindow, @TakeText, AData);
+end;
+
+procedure TMainFormNewFormsTests.RunsAndShows(const AProgram,
+  ATitle: string);
+var
+  Deadline: QWord;
+  Running: TProcess;
+  Search: TTitleSearch;
+begin
+  Running := TProcess.Create(nil);
+  try
+    Running.Executable := AProgram;
+    Running.Options := [poNoConsole];
+    Running.Execute;
+    Search.ProcessId := Running.ProcessID;
+    Deadline := GetTickCount64 + 60000;
+    repeat
+      Sleep(100);
+      Search.Titles := '';
+      EnumWindows(@TakeTitle, LPARAM(@Search));
+    until (Pos('|' + ATitle, Search.Titles) > 0) or not Running.Running or
+      (GetTickCount64 >= Deadline);
+    AssertTrue('the program runs and shows ' + ATitle + ', not ' +
+      Search.Titles, Running.Running and
+      (Pos('|' + ATitle, Search.Titles) > 0));
+  finally
+    Running.Terminate(0);
+    Running.WaitOnExit;
+    Running.Free;
+  end;
+end;
+
+procedure TMainFormNewFormsTests.TheChecklistIsWalkedInOneGo;
+var
+  Group, Item: Integer;
+  Untouched: string;
+
+  function PlaceOf(const AName: string): string;
+  var
+    Index: Integer;
+  begin
+    Index := DesignSceneIndexOf(Designer.Scene, AName);
+    AssertTrue(AName + ' is on the form', Index >= 0);
+    with Designer.Scene.Items[Index] do
+      Result := Format('%d,%d,%d,%d', [Left, Top, Width, Height]);
+  end;
+
+begin
+  StartApplication('Walk', 'TyControls Application');
+  AssertTrue('the inspector shows with the design', Inspector.IsVisible);
+  AssertTrue('and the components', Palette.IsVisible);
+  KeepPicture('Walk-1-start');
+
+  PlaceComponent('TTyPanel', 24, 60);
+  Palette.PlaceOf('TTyMemo', Group, Item);
+  Palette.Palette.Expanded[Group] := True;
+  Palette.Palette.SelectItem(Group, Item);
+  Drag(240, 64, 400, 160);
+  Click(Designer.Scene.RootName);
+  Palette.PlaceOf('TTyButton', Group, Item);
+  Palette.Palette.OnItemDblClick(Palette.Palette, Group, Item);
+  Settle;
+  AssertEquals('three ways to place', '240,64,160,96', PlaceOf('TyMemo1'));
+  Click('TyButton1');
+  Designer.MoveSelection(40, 200, 0, 0);
+  Settle;
+  Untouched := PlaceOf('TyButton1');
+  Key(VK_RIGHT, [ssCtrl]);
+  Key(VK_DOWN, [ssShift]);
+  AssertTrue('the arrows move and size', PlaceOf('TyButton1') <> Untouched);
+  KeepPicture('Walk-2-placed');
+
+  Untouched := LfmText;
+  TypeValue('Caption', 'Press me');
+  AssertHas('the caption is set', 'Caption = ''Press me''', LfmText);
+  Click('TyPanel1');
+  Click('TyMemo1', [ssShift]);
+  Click('TyButton1', [ssShift]);
+  TypeValue('Hint', 'All of them');
+  AssertEquals('one value for three', 3, Length(LfmText.Split(
+    ['Hint = ''All of them'''])) - 1);
+  Designer.Undo;
+  Settle;
+  Designer.Undo;
+  Settle;
+  AssertEquals('undo steps back through it', Untouched, LfmText);
+  Designer.Redo;
+  Settle;
+  AssertHas('and forth', 'Press me', LfmText);
+
+  Click('TyButton1');
+  DoubleClick('TyButton1');
+  AssertTrue('a double click goes to the code',
+    Form.EditorTabs[Form.EditorTabs.Active].View = mvCode);
+  AssertHas('with a handler', 'procedure TForm1.TyButton1Click(', UnitText);
+  ModuleSwitch.ItemIndex := 1;
+  Form.Poll;
+  WaitForDesign;
+  Click('TyButton1');
+  ShowEvents;
+  Settle;
+  AssertEquals('the events list it', 'TyButton1Click',
+    PropertyText('OnClick'));
+  ShowProperties;
+
+  PlaceComponent('TMainMenu', 300, 240);
+  Form.DesignDesk.MenuEditor.ItemButton.Click;
+  Settle;
+  TypeValue('Caption', '&File');
+  Form.DesignDesk.MenuEditor.ChildButton.Click;
+  Settle;
+  TypeValue('Caption', 'E&xit');
+  TypeValue('ShortCut', 'Ctrl+Q');
+  KeepPicture('Walk-5-menu');
+  PlaceComponent('TTyMenuBar', 200, 280);
+  TypeValue('Menu', 'MainMenu1');
+  AssertHas('the menu bar shows the menu', 'Menu = MainMenu1', LfmText);
+  Designer.Select([Designer.Scene.RootName]);
+  Settle;
+  TypeValue('MenuBar', 'TyMenuBar1');
+  AssertHas('the form knows its menu bar', 'MenuBar = TyMenuBar1', LfmText);
+  AssertTrue('nothing computed is written', Pos('Constraints', LfmText) = 0);
+  KeepPicture('Walk-5-menubar');
+
+  Click('TyButton1');
+  RunMenu('Anchor Editor');
+  AssertTrue('the anchor editor takes the place of the menu editor',
+    Form.DesignDesk.AnchorEditor.Visible and
+    not Form.DesignDesk.MenuEditor.Visible);
+  Form.DesignDesk.AnchorEditor.LeftTarget.ItemIndex :=
+    Form.DesignDesk.AnchorEditor.LeftTarget.Items.IndexOf('TyPanel1');
+  Settle;
+  AssertHas('the button hangs on the panel',
+    'AnchorSideLeft.Control = TyPanel1', LfmText);
+  KeepPicture('Walk-9-anchors');
+  RunMenu('Anchor Editor');
+  RunMenu('Change Class...');
+  AssertTrue(Form.DesignDesk.ChangeClass.Pick('TTySpeedButton'));
+  Form.DesignDesk.ChangeClass.ChangeButton.Click;
+  Settle;
+  AssertHas('the button is of another class',
+    'object TyButton1: TTySpeedButton', LfmText);
+  AssertHas('and keeps its handler', 'OnClick = TyButton1Click', LfmText);
+  PlaceComponent('TTyCheckBox', 40, 340);
+  DragInTree('TyCheckBox1', 'TyPanel1', 1);
+  AssertHas('the check box moved into the panel',
+    '    object TyCheckBox1: TTyCheckBox', LfmText);
+
+  ChooseFromFileMenu('New Form');
+  ShowDesignOf('Form2');
+  PlaceComponent('TButton', 40, 40);
+  KeepPicture('Walk-6-second');
+  BuildIt;
+  RunsAndShows(Root + 'Walk.exe', 'Walk <Press me>');
+  AssertTrue('the first form is as it was left',
+    Form.OpenDocument(Root + 'unit1.pas'));
+  ModuleSwitch.ItemIndex := 1;
+  Form.Poll;
+  ShowDesignOf('Form1');
+  KeepPicture('Walk-end');
 end;
 
 procedure TMainFormNewFormsTests.ANewApplicationIsDesignedAndBuilt;
