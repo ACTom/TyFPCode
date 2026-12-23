@@ -70,7 +70,11 @@ resourcestring
   CommandTitleMoveLineDown = 'Move Line Down';
   CommandTitleUppercase = 'Uppercase';
   CommandTitleLowercase = 'Lowercase';
-  CommandTitleComplete = 'Complete';
+  CommandTitleComplete = 'Suggest';
+  CommandTitleParameters = 'Parameter Hints';
+  CommandTitleQuickInfo = 'Quick Info';
+  CommandTitleCompleteCode = 'Complete Code';
+  CommandTitleDeclarationBody = 'Declaration or Body';
 
   CommandTitleFind = 'Find...';
   CommandTitleFindNext = 'Find Next';
@@ -234,6 +238,11 @@ begin
   Edit('editor.lowercase', CommandTitleLowercase, '', '');
   Edit('workbench.complete', CommandTitleComplete, '',
     'Ctrl+Space|Ctrl+J');
+  Edit('workbench.parameters', CommandTitleParameters, '',
+    'Ctrl+Shift+Space');
+  Edit('workbench.quickinfo', CommandTitleQuickInfo, '', 'Ctrl+Alt+I');
+  Edit('workbench.completecode', CommandTitleCompleteCode, '',
+    'Ctrl+Shift+C');
 
   Category := CategorySearch;
   Add('workbench.find', CommandTitleFind, 'search', 'Ctrl+F');
@@ -245,6 +254,8 @@ begin
   Add('workbench.gotoline', CommandTitleGoToLine, '', 'Ctrl+G');
   Add('workbench.definition', CommandTitleDefinition, '', 'Alt+Up',
     PlaceEditor);
+  Add('workbench.declarationbody', CommandTitleDeclarationBody, '',
+    'Ctrl+Shift+Up', PlaceEditor);
   Add('workbench.references', CommandTitleReferences, '', 'Ctrl+Shift+I',
     PlaceEditor);
   Add('workbench.rename', CommandTitleRenameSymbol, '', 'F2', PlaceEditor);

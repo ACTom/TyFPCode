@@ -46,7 +46,7 @@ uses
   tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
   tyControls.ListView, tyfpcode.core.listsurface,
-  tyfpcode.ui.listsurface, tyfpcode.ui.completionview,
+  tyfpcode.ui.listsurface, tyfpcode.ui.codehints, tyfpcode.core.lexer,
   tyControls.Popover, tyfpcode.app.quickpick, tyfpcode.ui.quickpickframe,
   tyfpcode.ui.mergeframe, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe,
   tyfpcode.ui.explorersectionsframe, tyfpcode.ui.searchframe,
@@ -224,16 +224,7 @@ type
     FSeenBuildSteps: QWord;
     FOutlineView: TTyOutlineView;
     FOutlineKey: string;
-    FCompletionDismiss: Boolean;
-    FCompletionActivated: Boolean;
-    FCompletionItems: TTyLangItems;
-    FCompletionLine: Integer;
-    FCompletionList: TTyListView;
-    FCompletionPrefix: string;
-    FCompletionStart: Integer;
-    FCompletionSurface: TTyListViewSurface;
-    FCompletionSurfaceRef: ITyListSurface;
-    FCompletionView: TTyCompletionView;
+    FHints: TTyCodeHints;
     FSnippetCatalog: TTySnippetCatalog;
     FSnippetKeys: TTySnippetKeyAdapter;
     FTerminalSession: TTyTerminalSession;
@@ -482,17 +473,23 @@ type
     procedure HandleEditorResize(Sender: TObject);
     procedure HandleCodeEditorKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
-    procedure CommitCompletion;
-    procedure RunPendingCompletion;
-    procedure ShowCompletion(const AItems: TTyLangItems);
-    procedure HideCompletion;
-    procedure RequestCompletion;
     procedure HandleCompleteClick(Sender: TObject);
-    procedure HandleCompletionActivate(ARow: TTyListRowId);
-    procedure HandleCompletionEditorExit(Sender: TObject);
-    procedure HandleCodeCaretChange(Sender: TObject);
-    procedure UpdateCompletionAtCaret;
-    function CompletionOpen: Boolean;
+    procedure HandleHintCommand(Sender: TObject; ACommand: Integer;
+      AInvoke: TATCommandInvoke; const AText: string;
+      var AHandled: Boolean);
+    procedure HandleHintCommandAfter(Sender: TObject; ACommand: Integer;
+      const AText: string);
+    procedure HandleHintCaret(Sender: TObject);
+    procedure HandleHintExit(Sender: TObject);
+    procedure HandleHintWake(Sender: TObject);
+    procedure HandleParametersClick(Sender: TObject);
+    procedure HandleQuickInfoClick(Sender: TObject);
+    procedure HandleCompleteCodeClick(Sender: TObject);
+    procedure HandleDeclarationBodyClick(Sender: TObject);
+    procedure HookHints(AEditor: TATSynEdit);
+    function ExpandSnippetAtCarets(AEditor: TATSynEdit): Boolean;
+    function HintToken(AEditor: TATSynEdit; ALine, AX: Integer;
+      out AToken: TTyToken): Boolean;
     procedure HandleDefinitionClick(Sender: TObject);
     procedure HandleReferencesClick(Sender: TObject);
     procedure HandleSearchClick(Sender: TObject);
@@ -1039,6 +1036,7 @@ type
       APlatform: string; APriority: Integer; const ASource: string);
     property Keybindings: TTyKeybindingRegistry read FKeybindings;
     property Commands: TTyCommandRegistry read FCenterRegistry;
+    property Hints: TTyCodeHints read FHints;
     property FindBar: TTyFindBarFrame read FFindBar;
     property Preferences: TTyPreferences read FPreferences;
     property SettingsFrame: TTyOptionsFrame read FSettingsFrame;
@@ -1181,7 +1179,8 @@ resourcestring
 implementation
 
 uses
-  Math, Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyControls.Terminal.Buffer, tyfpcode.core.lexer,
+  Math, Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyControls.Terminal.Buffer,
+  ATSynEdit_Commands,
   tyfpcode.app.commands, tyfpcode.app.keychords,
   tyfpcode.lang.contextbuilder, tyControls.Controller,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
@@ -1228,10 +1227,6 @@ end;
 {$ENDIF}
 
 const
-  CompletionListWidth = 360;
-  CompletionListHeight = 200;
-  CompletionCaretGap = 18;
-  CompletionPageRows = 8;
 
   LayoutWriteDelayMs = 1000;
 
@@ -1539,10 +1534,7 @@ begin
   FStartCenterView := nil;
   FProjectView := nil;
   FSearchView := nil;
-  FCompletionView.Free;
-  FCompletionView := nil;
-  FCompletionSurfaceRef := nil;
-  FCompletionSurface := nil;
+  FreeAndNil(FHints);
   FOutlineView := nil;
   FSnippetKeys.Free;
   FSnippetKeys := nil;
@@ -1689,6 +1681,10 @@ begin
   On_('workbench.export', @HandleExportFlowClick);
   On_('workbench.exit', @HandleExitClick);
   On_('workbench.complete', @HandleCompleteClick);
+  On_('workbench.parameters', @HandleParametersClick);
+  On_('workbench.quickinfo', @HandleQuickInfoClick);
+  On_('workbench.completecode', @HandleCompleteCodeClick);
+  On_('workbench.declarationbody', @HandleDeclarationBodyClick);
   On_('workbench.find', @HandleFindClick);
   On_('workbench.findnext', @HandleFindNextClick);
   On_('workbench.findprevious', @HandleFindPreviousClick);
@@ -2018,7 +2014,9 @@ begin
       NeedChange(cbsMerge, MergeFromDiskUnavailable);
     'workbench.find', 'workbench.findnext', 'workbench.findprevious',
     'workbench.replace', 'workbench.gotoline', 'workbench.definition',
-    'workbench.references', 'workbench.rename', 'workbench.complete':
+    'workbench.references', 'workbench.rename', 'workbench.complete',
+    'workbench.parameters', 'workbench.quickinfo',
+    'workbench.completecode', 'workbench.declarationbody':
       Need(HasFile, CommandNeedsFile);
     'workbench.split':
       begin
@@ -3106,8 +3104,6 @@ begin
   FThirdEditor.OnCalcBookmarkColor := @HandleDebugMarkColor;
   InitEditorMouseActions(MouseActions, True);
   FCodeEditor.MouseActions := MouseActions;
-  FCodeEditor.OnMouseMove := @HandleCodeEditorMouseMove;
-  FCodeEditor.OnMouseLeave := @HandleCodeEditorMouseLeave;
   FCodeEditor.OnKeyUp := @HandleCodeEditorKeyUp;
   FCodeEditor.OnClickBefore := @HandleCodeClickBefore;
   ApplyEditorThemes;
@@ -3241,16 +3237,6 @@ begin
 
   FProjectView := FProjectsFrame.View;
   FSearchView := FSearchFrame.View;
-  FCompletionList := TTyListView.Create(Self);
-  FCompletionList.Name := 'CompletionList';
-  FCompletionList.Parent := FCodeHost;
-  FCompletionList.Align := alNone;
-  FCompletionList.SetBounds(0, 0, CompletionListWidth, CompletionListHeight);
-  FCompletionList.TabStop := False;
-  FCompletionList.Visible := False;
-  FCompletionSurface := TTyListViewSurface.Create(FCompletionList);
-  FCompletionSurfaceRef := FCompletionSurface;
-  FCompletionView := TTyCompletionView.Create(FCompletionSurfaceRef);
 
   FQuickPickFrame := TTyQuickPickFrame.Create(Self);
   FQuickPickFrame.Name := 'QuickPickFrame';
@@ -3317,9 +3303,16 @@ begin
 
   KeyPreview := True;
   OnKeyDown := @HandleCompletionKey;
-  FCompletionSurface.OnRowActivate := @HandleCompletionActivate;
-  FCodeEditor.OnExit := @HandleCompletionEditorExit;
-  FCodeEditor.OnChangeCaretPos := @HandleCodeCaretChange;
+  FHints := TTyCodeHints.Create(Self, FCodeHost, FController, FPreferences,
+    FSnippetCatalog);
+  FHints.OnActiveEditor := @FocusedEditor;
+  FHints.OnExpandSnippet := @ExpandSnippetAtCarets;
+  FHints.OnReason := @ShowLanguageReason;
+  FHints.OnToken := @HintToken;
+  FHints.OnWake := @HandleHintWake;
+  HookHints(FCodeEditor);
+  HookHints(FSecondEditor);
+  HookHints(FThirdEditor);
 
   FOutlineView := FOutlineFrame.View;
   TerminalProfile := ShellProfile;
@@ -5616,80 +5609,109 @@ begin
   AColumn := AOffset - LineStart;
 end;
 
-procedure TMainForm.HandleCompletionActivate(ARow: TTyListRowId);
+procedure TMainForm.HookHints(AEditor: TATSynEdit);
 begin
-  FCompletionSurface.SelectRow(ARow);
-  FCompletionActivated := True;
-  PollSoon;
+  AEditor.OnExit := @HandleHintExit;
+  AEditor.OnCommand := @HandleHintCommand;
+  AEditor.OnCommandAfter := @HandleHintCommandAfter;
+  AEditor.OnChangeCaretPos := @HandleHintCaret;
+  AEditor.OnMouseMove := @HandleCodeEditorMouseMove;
+  AEditor.OnMouseLeave := @HandleCodeEditorMouseLeave;
 end;
 
-procedure TMainForm.RunPendingCompletion;
-begin
-  FCompletionActivated := False;
-  FCompletionDismiss := False;
-  CommitCompletion;
-end;
-
-procedure TMainForm.HandleCompletionEditorExit(Sender: TObject);
+procedure TMainForm.HandleHintExit(Sender: TObject);
 begin
   FLeaving := True;
-  FCompletionDismiss := True;
+  FHints.EditorLeft(Sender as TATSynEdit);
+end;
+
+procedure TMainForm.HandleHintCommand(Sender: TObject; ACommand: Integer;
+  AInvoke: TATCommandInvoke; const AText: string; var AHandled: Boolean);
+begin
+  if ACommand = cCommand_TextInsert then
+    FHints.BeforeTyping(Sender as TATSynEdit, AText);
+end;
+
+procedure TMainForm.HandleHintCommandAfter(Sender: TObject;
+  ACommand: Integer; const AText: string);
+begin
+  if ACommand = cCommand_TextInsert then
+    FHints.AfterTyping(Sender as TATSynEdit, AText)
+  else if ACommand = cCommand_KeyBackspace then
+    FHints.AfterErasing(Sender as TATSynEdit);
+end;
+
+procedure TMainForm.HandleHintCaret(Sender: TObject);
+begin
+  if Assigned(FController) and Assigned(FHints) then
+    FHints.CaretMoved(Sender as TATSynEdit);
+end;
+
+procedure TMainForm.HandleHintWake(Sender: TObject);
+begin
   PollSoon;
 end;
 
-function TMainForm.CompletionOpen: Boolean;
-begin
-  Result := Assigned(FCompletionList) and FCompletionList.Visible;
-end;
-
-procedure TMainForm.HandleCodeCaretChange(Sender: TObject);
-begin
-  if not Assigned(FController) then
-    Exit;
-  if FCodeEditor.Carets.Count = 0 then
-    Exit;
-  FController.NoteCaretLine(FCodeEditor.Carets[0].PosY + 1);
-  if CompletionOpen then
-    UpdateCompletionAtCaret;
-end;
-
-procedure TMainForm.UpdateCompletionAtCaret;
-var
-  Prefix: string;
-begin
-  Prefix := IdentifierPrefixAt(FCodeEditor);
-  if (FCodeEditor.Carets.Count = 0) or
-    (FCodeEditor.Carets[0].PosY + 1 <> FCompletionLine) or
-    (FCodeEditor.Carets[0].PosX - Length(Prefix) <> FCompletionStart) then
-  begin
-    HideCompletion;
-    Exit;
-  end;
-  FCompletionPrefix := Prefix;
-  if FCompletionView.Render(FCompletionItems, Prefix) = 0 then
-    HideCompletion;
-end;
-
-function TMainForm.CompletionRowsForTest: TStringArray;
+function TMainForm.HintToken(AEditor: TATSynEdit; ALine, AX: Integer;
+  out AToken: TTyToken): Boolean;
 var
   Index: Integer;
 begin
-  Result := nil;
-  if not CompletionOpen then
+  AToken := Default(TTyToken);
+  Result := False;
+  for Index := 0 to 2 do
+    if Assigned(FHighlighters[Index]) and
+      (AEditor.AdapterForHilite = FHighlighters[Index]) then
+      Exit(FHighlighters[Index].TryTokenAt(AEditor, ALine, AX, AToken));
+end;
+
+procedure TMainForm.HandleParametersClick(Sender: TObject);
+begin
+  FHints.ShowParameters(FocusedEditor);
+end;
+
+procedure TMainForm.HandleQuickInfoClick(Sender: TObject);
+begin
+  FHints.ShowInfo(FocusedEditor);
+end;
+
+procedure TMainForm.HandleCompleteCodeClick(Sender: TObject);
+begin
+  FHints.CompleteCode(FocusedEditor);
+end;
+
+procedure TMainForm.HandleDeclarationBodyClick(Sender: TObject);
+var
+  Editor: TATSynEdit;
+  Reason: string;
+begin
+  Editor := FocusedEditor;
+  if not Assigned(Editor) or (Editor.Carets.Count = 0) then
     Exit;
-  SetLength(Result, FCompletionList.Items.Count);
-  for Index := 0 to FCompletionList.Items.Count - 1 do
-    Result[Index] := FCompletionList.Items[Index].Caption;
+  if not FController.LanguageAvailable(Reason) then
+  begin
+    ShowLanguageReason(Reason);
+    Exit;
+  end;
+  LeavePlace(Sender);
+  FController.RequestJump(Editor.Carets[0].PosY + 1,
+    Editor.Carets[0].PosX + 1);
+  ExpectAnswer;
+end;
+
+function TMainForm.CompletionRowsForTest: TStringArray;
+begin
+  Result := FHints.List.Titles;
 end;
 
 function TMainForm.CompletionSelectedForTest: Integer;
 begin
-  Result := FCompletionSurface.SelectedRow;
+  Result := FHints.List.Selected;
 end;
 
 procedure TMainForm.HandleCompleteClick(Sender: TObject);
 begin
-  RequestCompletion;
+  FHints.Suggest(FocusedEditor);
 end;
 
 procedure TMainForm.HandleDefinitionClick(Sender: TObject);
@@ -6210,99 +6232,6 @@ begin
     OffsetLineColumn(SourceText, AOffset, Result, Column);
 end;
 
-procedure TMainForm.HideCompletion;
-begin
-  if not Assigned(FCompletionList) then
-    Exit;
-  FCompletionList.Visible := False;
-  FCompletionPrefix := '';
-  FCompletionItems := nil;
-  FCompletionDismiss := False;
-  FController.CancelCompletion;
-end;
-
-procedure TMainForm.ShowCompletion(const AItems: TTyLangItems);
-var
-  Anchor: TATPoint;
-  CaretTop, ListTop: Integer;
-  Prefix: string;
-begin
-  if not Assigned(FCompletionList) then
-    Exit;
-  if FCodeEditor.Carets.Count = 0 then
-  begin
-    HideCompletion;
-    Exit;
-  end;
-  Prefix := IdentifierPrefixAt(FCodeEditor);
-  if (FCodeEditor.Carets[0].PosY + 1 <> FCompletionLine) or
-    (FCodeEditor.Carets[0].PosX - Length(Prefix) <> FCompletionStart) then
-  begin
-    HideCompletion;
-    Exit;
-  end;
-  FCompletionItems := Copy(AItems, 0, Length(AItems));
-  FCompletionPrefix := Prefix;
-  if FCompletionView.Render(FCompletionItems, Prefix) = 0 then
-  begin
-    HideCompletion;
-    Exit;
-  end;
-  Anchor := FCodeEditor.CaretPosToClientPos(
-    Point(FCodeEditor.Carets[0].PosX, FCodeEditor.Carets[0].PosY));
-  FCompletionList.Left := FCodeEditor.Left + Anchor.X;
-  if FCompletionList.Left + FCompletionList.Width > FCodeHost.ClientWidth then
-    FCompletionList.Left := FCodeHost.ClientWidth - FCompletionList.Width;
-  if FCompletionList.Left < 0 then
-    FCompletionList.Left := 0;
-  CaretTop := FCodeEditor.Top + Anchor.Y;
-  ListTop := CaretTop + CompletionCaretGap;
-  if ListTop + FCompletionList.Height > FCodeHost.ClientHeight then
-    ListTop := CaretTop - FCompletionList.Height;
-  if ListTop + FCompletionList.Height > FCodeHost.ClientHeight then
-    ListTop := FCodeHost.ClientHeight - FCompletionList.Height;
-  if ListTop < 0 then
-    ListTop := 0;
-  FCompletionList.Top := ListTop;
-  FCompletionList.Visible := True;
-  FCompletionList.BringToFront;
-end;
-
-procedure TMainForm.CommitCompletion;
-var
-  Chosen, Prefix: string;
-begin
-  if not CompletionOpen then
-    Exit;
-  if not FCompletionView.TrySelectedText(Chosen) then
-    Exit;
-  Prefix := FCompletionPrefix;
-  HideCompletion;
-  if Length(Chosen) > Length(Prefix) then
-    FCodeEditor.TextInsertAtCarets(
-      UnicodeString(Copy(Chosen, Length(Prefix) + 1, Length(Chosen))),
-      False, False, False);
-end;
-
-procedure TMainForm.RequestCompletion;
-var
-  Reason: string;
-begin
-  if not FController.LanguageAvailable(Reason) then
-  begin
-    ShowLanguageReason(Reason);
-    Exit;
-  end;
-  if FCodeEditor.Carets.Count = 0 then
-    Exit;
-  FCompletionPrefix := IdentifierPrefixAt(FCodeEditor);
-  FCompletionLine := FCodeEditor.Carets[0].PosY + 1;
-  FCompletionStart := FCodeEditor.Carets[0].PosX - Length(FCompletionPrefix);
-  FController.RequestCompletion(FCompletionLine,
-    FCodeEditor.Carets[0].PosX + 1, FCompletionPrefix);
-  ExpectAnswer;
-end;
-
 procedure TMainForm.HandleCompletionKey(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
@@ -6327,53 +6256,16 @@ begin
     Exit;
   end;
   if (Key = VK_ESCAPE) and (Shift = []) and FFindBar.Visible and
-    not CompletionOpen and (ActiveControl is TATSynEdit) then
+    not FHints.ListOpen and (ActiveControl is TATSynEdit) then
   begin
     Key := 0;
     FFindBar.CloseBar;
     Exit;
   end;
+  if (ActiveControl is TATSynEdit) and FHints.HandleKey(Key, Shift) then
+    Exit;
   if DispatchBoundKey(Key, Shift) then
-  begin
     Key := 0;
-    Exit;
-  end;
-  if (Key = VK_ESCAPE) and (Shift = []) and not CompletionOpen then
-    FController.CancelCompletion;
-  if not CompletionOpen then
-    Exit;
-  case Key of
-    VK_ESCAPE:
-      begin
-        Key := 0;
-        HideCompletion;
-      end;
-    VK_UP:
-      begin
-        Key := 0;
-        FCompletionSurface.MoveSelection(-1);
-      end;
-    VK_DOWN:
-      begin
-        Key := 0;
-        FCompletionSurface.MoveSelection(1);
-      end;
-    VK_PRIOR:
-      begin
-        Key := 0;
-        FCompletionSurface.MoveSelection(-CompletionPageRows);
-      end;
-    VK_NEXT:
-      begin
-        Key := 0;
-        FCompletionSurface.MoveSelection(CompletionPageRows);
-      end;
-    VK_RETURN, VK_TAB:
-      begin
-        Key := 0;
-        CommitCompletion;
-      end;
-  end;
 end;
 
 procedure TMainForm.HandleEditorResize(Sender: TObject);
@@ -6397,35 +6289,37 @@ end;
 procedure TMainForm.HandleCodeEditorKey(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 var
-  CaretIndex: Integer;
-  Doc: TTyDocument;
-  Editor: TATSynEdit;
   ErrorText: string;
-  Offsets: array of Integer;
 begin
   if Assigned(FSnippetKeys) then
     if FSnippetKeys.RouteEditorKey(Key, Shift, ErrorText) then
       Exit;
-  if (Key = VK_TAB) and (Shift = []) and Assigned(FSnippetKeys) and
-    (Sender is TATSynEdit) then
-  begin
-    Editor := TATSynEdit(Sender);
-    if Editor.Carets.Count < 1 then
-      Exit;
-    Doc := FController.Document;
-    if not Assigned(Doc) then
-      Exit;
-    SetLength(Offsets, Editor.Carets.Count);
-    for CaretIndex := 0 to Editor.Carets.Count - 1 do
-      Offsets[CaretIndex] := SnippetOffsetFromLineColumn(Doc.Text,
-        Editor.Carets[CaretIndex].PosY + 1,
-        Editor.Carets[CaretIndex].PosX + 1);
-    if FSnippetKeys.ExpandTriggerWordAtCarets(Doc, Offsets, ErrorText) then
-    begin
-      FController.RefreshActiveEditor;
-      Key := 0;
-    end;
-  end;
+  if (Key = VK_TAB) and (Shift = []) and (Sender is TATSynEdit) and
+    ExpandSnippetAtCarets(TATSynEdit(Sender)) then
+    Key := 0;
+end;
+
+function TMainForm.ExpandSnippetAtCarets(AEditor: TATSynEdit): Boolean;
+var
+  CaretIndex: Integer;
+  Doc: TTyDocument;
+  ErrorText: string;
+  Offsets: array of Integer;
+begin
+  Result := False;
+  Doc := FController.Document;
+  if not Assigned(FSnippetKeys) or (AEditor.Carets.Count < 1) or
+    not Assigned(Doc) then
+    Exit;
+  Offsets := nil;
+  SetLength(Offsets, AEditor.Carets.Count);
+  for CaretIndex := 0 to AEditor.Carets.Count - 1 do
+    Offsets[CaretIndex] := SnippetOffsetFromLineColumn(Doc.Text,
+      AEditor.Carets[CaretIndex].PosY + 1,
+      AEditor.Carets[CaretIndex].PosX + 1);
+  Result := FSnippetKeys.ExpandTriggerWordAtCarets(Doc, Offsets, ErrorText);
+  if Result then
+    FController.RefreshActiveEditor;
 end;
 
 procedure TMainForm.RefreshOutline;
@@ -9051,14 +8945,20 @@ end;
 procedure TMainForm.HandleCodeEditorMouseMove(Sender: TObject;
   Shift: TShiftState; X, Y: Integer);
 begin
-  if (ssCtrl in Shift) and not (ssShift in Shift) and not (ssAlt in Shift) then
+  if (Sender = FCodeEditor) and (ssCtrl in Shift) and
+    not (ssShift in Shift) and not (ssAlt in Shift) then
     ShowDefinitionLink(X, Y)
   else
     HideDefinitionLink;
+  if Shift * [ssLeft, ssRight, ssMiddle, ssCtrl] = [] then
+    FHints.MouseOver(Sender as TATSynEdit, X, Y)
+  else
+    FHints.HideInfo;
 end;
 
 procedure TMainForm.HandleCodeEditorMouseLeave(Sender: TObject);
 begin
+  FHints.HideInfo;
   HideDefinitionLink;
 end;
 
@@ -13389,15 +13289,7 @@ begin
   RefreshCreated;
   RefreshExplorer;
   NoteRenameAnswer;
-  if FCompletionActivated then
-    RunPendingCompletion
-  else if FCompletionDismiss then
-  begin
-    FCompletionDismiss := False;
-    HideCompletion;
-  end
-  else if FController.CompletionPending then
-    ShowCompletion(FController.TakeCompletion);
+  FHints.Poll;
   if Assigned(FJournal) and Assigned(FController.Document) then
   begin
     FJournal.NoteDocument(FController.Document);

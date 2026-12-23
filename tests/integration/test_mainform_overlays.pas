@@ -5,6 +5,7 @@ unit test_mainform_overlays;
 interface
 
 uses
+  tyfpcode.app.preferences, tyfpcode.core.options,
   Windows, Classes, SysUtils, Controls, ExtCtrls, Forms, fpcunit,
   testregistry,
   ATSynEdit, ATSynEdit_Commands, LCLType, tyControls.Types, tyControls.Base,
@@ -44,6 +45,7 @@ type
     procedure OpenUnitWithPrefix(const APrefix: string);
     procedure Answer;
     procedure OpenCompletion(const APrefix: string);
+    function CompletionFrame: TControl;
     function QueryEdit: TTyEdit;
     procedure SendKeyTo(AControl: TWinControl; AKey: Word);
     procedure SendChordTo(AControl: TWinControl; AKey: Word;
@@ -99,7 +101,7 @@ type
     procedure ADoubleClickedRowInsertsAndRefocusesTheEditor;
     procedure NearTheBottomTheListOpensAboveTheCaret;
     procedure UpAndDownMoveTheSelection;
-    procedure AnAnswerAfterTheTextChangedShowsNothing;
+    procedure AnAnswerAfterMoreLettersIsNarrowed;
     procedure AnAnswerAfterEscapeShowsNothing;
     procedure AnAnswerForAnotherDocumentShowsNothing;
     procedure CtrlSpaceInTheSearchBoxIsLeftToIt;
@@ -302,6 +304,8 @@ begin
   AssertTrue('the unit opens', FForm.OpenDocument(Path));
   Editor.DoCaretSingle(Length(APrefix), 1);
   FForm.ActiveControl := Editor;
+  FForm.Preferences.Put(PrefHintKeywords, OptionOff);
+  FForm.Preferences.Put(PrefHintSnippets, OptionOff);
 end;
 
 procedure TMainFormOverlaysTests.Answer;
@@ -332,13 +336,11 @@ begin
   OpenCompletion('F');
   List := Child('CompletionList');
   AssertTrue('the completion is a list view', List is TTyListView);
-  AssertTrue('it is shown', TTyListView(List).Visible);
+  AssertTrue('it is shown', CompletionFrame.Visible);
   AssertTrue('inside the code host',
-    TTyListView(List).Parent = Child('CodeHost'));
-  AssertNull('no completion host is left',
-    FindOwnedComponent(FForm, 'CompletionHost'));
-  AssertEquals('360 wide', 360, TTyListView(List).Width);
-  AssertEquals('200 tall', 200, TTyListView(List).Height);
+    CompletionFrame.Parent = Child('CodeHost'));
+  AssertEquals('480 wide', 480, CompletionFrame.Width);
+  AssertTrue('as high as its rows need', CompletionFrame.Height < 120);
   Rows := FForm.CompletionRowsForTest;
   AssertEquals('Foo and FooBar match F', 2, Length(Rows));
   AssertEquals('in answer order', 'Foo', Rows[0]);
@@ -375,7 +377,7 @@ begin
   OpenCompletion('F');
   Press(VK_ESCAPE, []);
   AssertFalse('the list is closed',
-    (Child('CompletionList') as TTyListView).Visible);
+    CompletionFrame.Visible);
   AssertEquals('the text is as typed', 'F', TypedLineText);
 end;
 
@@ -391,7 +393,7 @@ begin
   Press(VK_SPACE, [ssCtrl]);
   Answer;
   List := Child('CompletionList') as TTyListView;
-  AssertTrue('the list is open', List.Visible);
+  AssertTrue('the list is open', CompletionFrame.Visible);
   AssertFalse('the list does not take the tab stop', List.TabStop);
   AssertFalse('the list does not hold focus', List.Focused);
   AssertTrue('the active control is unchanged', FForm.ActiveControl = Before);
@@ -405,17 +407,18 @@ begin
   ShowForm;
   OpenCompletion('F');
   List := Child('CompletionList') as TTyListView;
-  AssertTrue('the list is open', List.Visible);
+  AssertTrue('the list is open', CompletionFrame.Visible);
   RowY := 0;
   while (RowY < List.ClientHeight) and (List.GetItemAt(40, RowY) <> 1) do
     Inc(RowY);
   AssertTrue('the second row is on screen', RowY < List.ClientHeight);
   DoubleClickAt(List, 40, RowY);
-  AssertTrue('the list outlives its own activation', List.Visible);
+  AssertTrue('the list outlives its own activation',
+    CompletionFrame.Visible);
   FForm.Poll;
   AssertEquals('the double-clicked row completes the word', 'FooBar',
     TypedLineText);
-  AssertFalse('the list closes', List.Visible);
+  AssertFalse('the list closes', CompletionFrame.Visible);
   AssertTrue('and the editor is the active control',
     FForm.ActiveControl = Editor);
 end;
@@ -425,7 +428,7 @@ var
   Body, Path: string;
   CaretTop, Index, Line: Integer;
   Host: TWinControl;
-  List: TTyListView;
+  List: TControl;
 begin
   ShowForm;
   OpenUnitWithPrefix('F');
@@ -443,7 +446,7 @@ begin
   FForm.ActiveControl := Editor;
   Press(VK_SPACE, [ssCtrl]);
   Answer;
-  List := Child('CompletionList') as TTyListView;
+  List := CompletionFrame;
   Host := Child('CodeHost') as TWinControl;
   AssertTrue('the list is open', List.Visible);
   CaretTop := Editor.Top + Editor.CaretPosToClientPos(Point(1, Line)).Y;
@@ -476,15 +479,17 @@ begin
     FForm.CompletionSelectedForTest);
 end;
 
-procedure TMainFormOverlaysTests.AnAnswerAfterTheTextChangedShowsNothing;
+procedure TMainFormOverlaysTests.AnAnswerAfterMoreLettersIsNarrowed;
 begin
   OpenUnitWithPrefix('F');
   Press(VK_SPACE, [ssCtrl]);
-  FForm.Controller.Document.ReplaceText(
-    UnicodeString('unit typed;'#10'Fx'#10'end.'#10));
+  Type_('o');
+  Type_('o');
+  Type_('B');
   Answer;
-  AssertEquals('a stale answer shows nothing', 0,
+  AssertEquals('an answer that comes while typing goes on is narrowed', 1,
     Length(FForm.CompletionRowsForTest));
+  AssertEquals('FooBar', FForm.CompletionRowsForTest[0]);
 end;
 
 procedure TMainFormOverlaysTests.AnAnswerAfterEscapeShowsNothing;
@@ -556,7 +561,12 @@ begin
   Type_('z');
   AssertEquals('no row matches Fz', 0, Length(FForm.CompletionRowsForTest));
   AssertFalse('so the list is closed',
-    (Child('CompletionList') as TTyListView).Visible);
+    CompletionFrame.Visible);
+end;
+
+function TMainFormOverlaysTests.CompletionFrame: TControl;
+begin
+  Result := Child('CompletionFrame') as TControl;
 end;
 
 function TMainFormOverlaysTests.QueryEdit: TTyEdit;

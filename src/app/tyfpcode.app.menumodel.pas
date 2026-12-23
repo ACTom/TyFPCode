@@ -134,7 +134,8 @@ begin
   Commands(['editor.uppercase', 'editor.lowercase']);
   Close;
   Line;
-  Commands(['workbench.complete']);
+  Commands(['workbench.complete', 'workbench.parameters',
+    'workbench.quickinfo', 'workbench.completecode']);
   Close;
 
   Open('search', MenuSearch);
@@ -143,7 +144,8 @@ begin
     'workbench.findinfiles']);
   Line;
   Commands(['workbench.quickopen', 'workbench.gotoline',
-    'workbench.definition', 'workbench.references', 'workbench.rename']);
+    'workbench.definition', 'workbench.declarationbody',
+    'workbench.references', 'workbench.rename']);
   Line;
   Commands(['workbench.back', 'workbench.forward']);
   Line;

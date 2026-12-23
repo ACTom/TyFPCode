@@ -68,6 +68,7 @@ type
     function HasMirror(const APath: string): Boolean;
     function IsRunning: Boolean;
     function AwaitsAnswer: Boolean;
+    function Awaits(ACorrelation: Int64): Boolean;
     function MirrorCount: Integer;
     function OpenDocument(const APath: string; AVersion: Int64;
       const AText: string): Int64;
@@ -241,6 +242,11 @@ begin
       lrkRename, lrkSignature, lrkHover, lrkCompleteCode, lrkJump] then
       Exit(True);
   Result := False;
+end;
+
+function TTyLanguageClient.Awaits(ACorrelation: Int64): Boolean;
+begin
+  Result := IndexOfPending(ACorrelation) >= 0;
 end;
 
 function TTyLanguageClient.IndexOfPending(ACorrelation: Int64): Integer;

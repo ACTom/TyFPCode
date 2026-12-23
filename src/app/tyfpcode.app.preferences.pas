@@ -12,6 +12,7 @@ const
   PageDisplay = 'display';
   PageTyping = 'typing';
   PageFiles = 'files';
+  PageHints = 'hints';
   PageBuild = 'build';
   PageDesigner = 'designer';
   PageTerminal = 'terminal';
@@ -45,6 +46,18 @@ const
   PrefAutoSaveDelay = 'files.auto-save-delay';
   PrefAutoReload = 'files.auto-reload';
   PrefRestoreSession = 'files.restore-session';
+  PrefHintCompletion = 'hints.completion';
+  PrefHintLetters = 'hints.completion-letters';
+  PrefHintDelay = 'hints.completion-delay';
+  PrefHintKeywords = 'hints.keywords';
+  PrefHintSnippets = 'hints.snippets';
+  PrefHintBrackets = 'hints.brackets';
+  PrefHintEnter = 'hints.enter-accepts';
+  PrefHintParameters = 'hints.parameters';
+  PrefHintInfo = 'hints.quick-info';
+  PrefHintInfoDelay = 'hints.quick-info-delay';
+  PrefHintSyntax = 'hints.syntax';
+  PrefHintSyntaxDelay = 'hints.syntax-delay';
   PrefBuildFirst = 'run.build-first';
   PrefShowOutput = 'build.show-output';
   PrefLazarusFolder = 'build.lazarus-folder';
@@ -120,6 +133,7 @@ resourcestring
   PageDisplayTitle = 'Editor Display';
   PageTypingTitle = 'Editor Typing';
   PageFilesTitle = 'Files';
+  PageHintsTitle = 'Code Hints';
   PageBuildTitle = 'Build and Run';
   PageDesignerTitle = 'Designer';
   PageTerminalTitle = 'Terminal';
@@ -212,6 +226,35 @@ resourcestring
   PrefRestoreSessionTitle = 'Reopen the last session';
   PrefRestoreSessionDetail = 'Opening a folder or project brings back the ' +
     'files that were open in it.';
+
+  PrefHintCompletionTitle = 'Offer names while typing';
+  PrefHintCompletionDetail = 'Opens the list by itself after letters and ' +
+    'after a dot. Suggest in the Edit menu opens it at any time.';
+  PrefHintLettersTitle = 'Letters before the list opens';
+  PrefHintDelayTitle = 'Pause before the list opens';
+  PrefHintDelayDetail = 'In milliseconds after the last key.';
+  PrefHintKeywordsTitle = 'Offer keywords';
+  PrefHintSnippetsTitle = 'Offer snippets';
+  PrefHintSnippetsDetail = 'Texts with places to fill in, such as a loop ' +
+    'with its begin and end.';
+  PrefHintBracketsTitle = 'Add brackets after a routine';
+  PrefHintBracketsDetail = 'When the routine takes parameters. The caret ' +
+    'goes between them.';
+  PrefHintEnterTitle = 'Enter accepts the chosen name';
+  PrefHintEnterDetail = 'When off, only Tab does until you move in the ' +
+    'list.';
+  PrefHintParametersTitle = 'Show the parameters of a call';
+  PrefHintParametersDetail = 'After an opening bracket and a comma.';
+  PrefHintInfoTitle = 'Explain the name under the mouse';
+  PrefHintInfoDetail = 'Shows its declaration and comment, or its value ' +
+    'while a program is stopped in the debugger.';
+  PrefHintInfoDelayTitle = 'Pause before it is explained';
+  PrefHintInfoDelayDetail = 'In milliseconds the mouse rests.';
+  PrefHintSyntaxTitle = 'Check the syntax while typing';
+  PrefHintSyntaxDetail = 'Underlines the place where the unit cannot be ' +
+    'read further. The compiler has the last word.';
+  PrefHintSyntaxDelayTitle = 'Pause before the check';
+  PrefHintSyntaxDelayDetail = 'In milliseconds after the last change.';
 
   PrefBuildFirstTitle = 'Build before running';
   PrefBuildFirstDetail = 'Run and Debug build first when a source changed ' +
@@ -337,6 +380,29 @@ begin
     False);
   FBook.Switch(PrefRestoreSession, PrefRestoreSessionTitle,
     PrefRestoreSessionDetail, True);
+
+  FBook.Page(PageHints, PageHintsTitle, 'lightbulb');
+  FBook.Switch(PrefHintCompletion, PrefHintCompletionTitle,
+    PrefHintCompletionDetail, True);
+  FBook.Number(PrefHintLetters, PrefHintLettersTitle, '', 1, 1, 9);
+  FBook.Number(PrefHintDelay, PrefHintDelayTitle, PrefHintDelayDetail, 150,
+    0, 5000);
+  FBook.Switch(PrefHintKeywords, PrefHintKeywordsTitle, '', True);
+  FBook.Switch(PrefHintSnippets, PrefHintSnippetsTitle,
+    PrefHintSnippetsDetail, True);
+  FBook.Switch(PrefHintBrackets, PrefHintBracketsTitle,
+    PrefHintBracketsDetail, True);
+  FBook.Switch(PrefHintEnter, PrefHintEnterTitle, PrefHintEnterDetail,
+    True);
+  FBook.Switch(PrefHintParameters, PrefHintParametersTitle,
+    PrefHintParametersDetail, True);
+  FBook.Switch(PrefHintInfo, PrefHintInfoTitle, PrefHintInfoDetail, True);
+  FBook.Number(PrefHintInfoDelay, PrefHintInfoDelayTitle,
+    PrefHintInfoDelayDetail, 500, 100, 5000);
+  FBook.Switch(PrefHintSyntax, PrefHintSyntaxTitle, PrefHintSyntaxDetail,
+    True);
+  FBook.Number(PrefHintSyntaxDelay, PrefHintSyntaxDelayTitle,
+    PrefHintSyntaxDelayDetail, 1000, 200, 30000);
 
   FBook.Page(PageBuild, PageBuildTitle, 'hammer');
   FBook.Switch(PrefBuildFirst, PrefBuildFirstTitle, PrefBuildFirstDetail,

@@ -389,9 +389,9 @@ type
     procedure StatusSaysCheckingUntilDiscoveryFinishes;
     procedure TheToolchainItemSaysCheckingUntilDiscoveryFinishes;
     procedure ADefinitionJumpOpensForNavigation;
-    procedure ACompletionForAnOlderVersionIsDropped;
-    procedure ACompletionFromAnotherLineIsDropped;
-    procedure ACompletionForTheCurrentTextIsKept;
+    procedure AnAnswerForAnOlderVersionIsDropped;
+    procedure AnAnswerNobodyWaitsForIsDropped;
+    procedure AnAnswerForTheCurrentTextIsKept;
     procedure AnOpenFromTheDialogAfterAJumpIsTheUsers;
     procedure ClosingAProjectRemovesItFromTheStatus;
     procedure StatusNamesTheDefaultModeNotTheFirstOne;
@@ -4393,53 +4393,64 @@ begin
     FController.StatusItemText(siBuildContext));
 end;
 
-procedure TControllerTests.ACompletionForTheCurrentTextIsKept;
+procedure TControllerTests.AnAnswerForTheCurrentTextIsKept;
 var
-  Path: string;
-  Response: TTyLangResponse;
+  Response, Taken: TTyLangResponse;
 begin
-  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
-  AssertTrue('the unit opens', FController.OpenFile(Path));
-  FController.RequestCompletion(2, 1, 'e');
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the unit opens',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FController.AskLanguage(lrkSignature, 2, 1, 'e');
   Response := Default(TTyLangResponse);
   Response.Outcome := loOk;
   Response.AddItem('end', '', '', 0, 0, 0);
-  FController.HandleLanguageResponse(nil, lrkCompletion, Response);
-  AssertTrue('the answer is pending', FController.CompletionPending);
-  AssertEquals('and whole', 1, Length(FController.TakeCompletion));
+  FController.HandleLanguageResponse(nil, lrkSignature, Response);
+  AssertTrue('the answer is there', FController.TakeAnswer(lrkSignature,
+    Taken));
+  AssertEquals('and whole', 1, Length(Taken.Items));
+  AssertFalse('it is taken once', FController.TakeAnswer(lrkSignature,
+    Taken));
 end;
 
-procedure TControllerTests.ACompletionForAnOlderVersionIsDropped;
+procedure TControllerTests.AnAnswerForAnOlderVersionIsDropped;
 var
-  Path: string;
-  Response: TTyLangResponse;
+  Response, Taken: TTyLangResponse;
 begin
-  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
-  AssertTrue('the unit opens', FController.OpenFile(Path));
-  FController.RequestCompletion(2, 1, 'e');
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the unit opens',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FController.AskLanguage(lrkSignature, 2, 1, 'e');
+  FController.AskLanguage(lrkCompletion, 2, 1, 'e');
   FController.Document.ReplaceText(UnicodeString('unit here;'#10'end;'#10));
   Response := Default(TTyLangResponse);
   Response.Outcome := loOk;
   Response.AddItem('end', '', '', 0, 0, 0);
+  FController.HandleLanguageResponse(nil, lrkSignature, Response);
+  AssertFalse('the edit made the answer stale',
+    FController.TakeAnswer(lrkSignature, Taken));
   FController.HandleLanguageResponse(nil, lrkCompletion, Response);
-  AssertFalse('the edit made the answer stale', FController.CompletionPending);
-  AssertEquals('so nothing is taken', 0, Length(FController.TakeCompletion));
+  AssertTrue('the names stay the same while a word is typed on',
+    FController.TakeAnswer(lrkCompletion, Taken));
 end;
 
-procedure TControllerTests.ACompletionFromAnotherLineIsDropped;
+procedure TControllerTests.AnAnswerNobodyWaitsForIsDropped;
 var
-  Path: string;
-  Response: TTyLangResponse;
+  Response, Taken: TTyLangResponse;
 begin
-  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
-  AssertTrue('the unit opens', FController.OpenFile(Path));
-  FController.RequestCompletion(2, 1, 'e');
-  FController.NoteCaretLine(1);
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the unit opens',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FController.AskLanguage(lrkCompletion, 2, 1, 'e');
+  FController.ForgetAnswer(lrkCompletion);
   Response := Default(TTyLangResponse);
   Response.Outcome := loOk;
   Response.AddItem('end', '', '', 0, 0, 0);
   FController.HandleLanguageResponse(nil, lrkCompletion, Response);
-  AssertFalse('the caret left the line', FController.CompletionPending);
+  AssertFalse('nobody waits for it any more',
+    FController.TakeAnswer(lrkCompletion, Taken));
 end;
 
 procedure TControllerTests.ADefinitionJumpOpensForNavigation;
@@ -11944,7 +11955,7 @@ begin
   FController.Document.ReplaceText(FController.Document.Text + '/');
   FController.Poll;
   AssertTrue('the completion is asked for',
-    FController.RequestCompletion(1, 1, ''));
+    FController.AskLanguage(lrkCompletion, 1, 1, ''));
   AssertEquals('against the text just typed', Changes + 1,
     LanguageWrites(FProcesses, 'change'));
 end;

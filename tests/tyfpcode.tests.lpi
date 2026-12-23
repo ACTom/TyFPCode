@@ -820,10 +820,6 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
-        <Filename Value="unit/test_completion_view.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
         <Filename Value="integration/test_mainform_overlays.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
@@ -997,6 +993,18 @@
       </Unit>
       <Unit>
         <Filename Value="unit/test_match.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_completion.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_parameters.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_mainform_codehints.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
     </Units>

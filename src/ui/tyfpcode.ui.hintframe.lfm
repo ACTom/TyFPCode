@@ -1,0 +1,46 @@
+object TyHintFrame: TTyHintFrame
+  Left = 0
+  Height = 80
+  Top = 0
+  Width = 480
+  ClientHeight = 80
+  ClientWidth = 480
+  TabOrder = 0
+  Visible = False
+  object BackPanel: TTyPanel
+    Left = 0
+    Height = 80
+    Top = 0
+    Width = 480
+    Align = alClient
+    Caption = ''
+    StyleClass = 'popup'
+    TabOrder = 0
+    object HeadLabel: TTyHtmlLabel
+      Left = 10
+      Height = 20
+      Top = 6
+      Width = 460
+      Html = ''
+    end
+    object NoteLabel: TTyLabel
+      Left = 10
+      Height = 20
+      Top = 30
+      Width = 460
+      AutoSize = False
+      Caption = ''
+      WordWrap = True
+    end
+    object PlaceLabel: TTyLabel
+      Left = 10
+      Height = 18
+      Top = 56
+      Width = 460
+      AutoSize = False
+      Caption = ''
+      Layout = tlCenter
+      StyleClass = 'muted'
+    end
+  end
+end

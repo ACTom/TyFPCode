@@ -300,6 +300,15 @@ type
     Items: TTyLangItems;
   end;
 
+  TTyAskedLanguage = record
+    Asked: Boolean;
+    Answered: Boolean;
+    Correlation: Int64;
+    Path: string;
+    Version: QWord;
+    Answer: TTyLangResponse;
+  end;
+
   TTySaveInputsFunc = function: Boolean of object;
   TTyDocumentEvent = procedure(ADocument: TTyDocument) of object;
 
@@ -366,13 +375,7 @@ type
     FLastStopOutcome: TProcessStopOutcome;
     FMergeSessions: array of TTyMergeSession;
     FOperationState: TAppOperationState;
-    FCompletion: TTyLangItems;
-    FCompletionPending: Boolean;
-    FCompletionAsked: Boolean;
-    FCompletionAskedLine: Integer;
-    FCompletionAskedVersion: QWord;
-    FCompletionAskedDocument: TTyDocument;
-    FCompletionAskedPath: string;
+    FAsked: array[TTyLangRequestKind] of TTyAskedLanguage;
     FOutline: TTyLangItems;
     FOutlineForPath: string;
     FOutlineCorrelation: Int64;
@@ -698,6 +701,8 @@ type
     procedure RestoreSetAsideArtifact;
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
     procedure NoteOutlineResponse(const AResponse: TTyLangResponse);
+    procedure NoteAnswer(AKind: TTyLangRequestKind;
+      const AResponse: TTyLangResponse);
     procedure NoteRenameResponse(const AResponse: TTyLangResponse);
     procedure PollTaskRuns;
     procedure PollTerminals;
@@ -790,12 +795,13 @@ type
     function ExternalChangeReadCountForTest: Integer;
     function LanguageAvailable(out AReason: string): Boolean;
     function GoToDefinition(ALine, AColumn: Integer): Boolean;
-    function CompletionPending: Boolean;
-    function TakeCompletion: TTyLangItems;
-    procedure CancelCompletion;
-    procedure NoteCaretLine(ALine: Integer);
-    function RequestCompletion(ALine, AColumn: Integer;
-      const APrefix: string): Boolean;
+    function AskLanguage(AKind: TTyLangRequestKind; ALine,
+      AColumn: Integer; const APrefix: string): Boolean;
+    function TakeAnswer(AKind: TTyLangRequestKind;
+      out AResponse: TTyLangResponse): Boolean;
+    function AnswerIsComing(AKind: TTyLangRequestKind): Boolean;
+    procedure ForgetAnswer(AKind: TTyLangRequestKind);
+    function RequestJump(ALine, AColumn: Integer): Boolean;
     function RequestOutline: Boolean;
     procedure SetOutlineForTest(const APath: string; AVersion: QWord;
       const AItems: TTyLangItems);
@@ -843,6 +849,9 @@ type
     procedure StopDebugging;
     procedure SelectDebugFrame(AFrame: Integer);
     procedure DebugEvaluate(const AExpression: string);
+    function PeekValue(const AExpression: string): Boolean;
+    function TakePeek(const AExpression: string;
+      out AValue: string): Boolean;
     property Debugging: Boolean read GetDebugging;
     property DebugState: TTyDebugClientState read GetDebugState;
     property DebugStop: TTyDebugStop read GetDebugStop;
@@ -2005,23 +2014,19 @@ begin
     NoteOutlineResponse(AResponse);
     Exit;
   end;
+  if AKind in [lrkCompletion, lrkSignature, lrkHover, lrkDiagnostics,
+    lrkCompleteCode] then
+  begin
+    NoteAnswer(AKind, AResponse);
+    Exit;
+  end;
   case AResponse.Outcome of
     loOk:
       begin
         if Length(AResponse.Items) = 0 then
           Exit;
         case AKind of
-          lrkCompletion:
-            if FCompletionAsked and Assigned(FStore.Active) and
-              (FStore.Active = FCompletionAskedDocument) and
-              SameFileName(FStore.Active.Path, FCompletionAskedPath) and
-              (FStore.Active.Version = FCompletionAskedVersion) then
-            begin
-              FCompletionAsked := False;
-              FCompletion := AResponse.Items;
-              FCompletionPending := True;
-            end;
-          lrkDefinition:
+          lrkDefinition, lrkJump:
             if AResponse.Items[0].Path <> '' then
               if Assigned(FStore.Active) and
                 (SameFileName(AResponse.Items[0].Path, FStore.Active.Path) or
@@ -2038,7 +2043,7 @@ begin
     loUnknown, loContextIncomplete:
       begin
         if AResponse.Reason <> '' then
-          if AKind in [lrkDefinition, lrkReferences] then
+          if AKind in [lrkDefinition, lrkJump, lrkReferences] then
             WriteCommandLine(tocLanguage, AResponse.Reason)
           else
             WriteQuietLine(tocLanguage, AResponse.Reason);
@@ -2110,52 +2115,71 @@ begin
     ALine, AColumn, '', '') > 0;
 end;
 
-function TAppController.CompletionPending: Boolean;
-begin
-  Result := FCompletionPending;
-end;
-
-function TAppController.TakeCompletion: TTyLangItems;
-begin
-  Result := FCompletion;
-  FCompletionPending := False;
-end;
-
-procedure TAppController.CancelCompletion;
-begin
-  FCompletionAsked := False;
-  FCompletionAskedDocument := nil;
-  FCompletionPending := False;
-  FCompletion := nil;
-end;
-
-procedure TAppController.NoteCaretLine(ALine: Integer);
-begin
-  if (FCompletionAsked or FCompletionPending) and
-    (ALine <> FCompletionAskedLine) then
-    CancelCompletion;
-end;
-
-function TAppController.RequestCompletion(ALine, AColumn: Integer;
-  const APrefix: string): Boolean;
+function TAppController.AskLanguage(AKind: TTyLangRequestKind; ALine,
+  AColumn: Integer; const APrefix: string): Boolean;
 var
   Reason: string;
 begin
-  Result := False;
-  FCompletionPending := False;
-  FCompletionAsked := False;
-  if not Assigned(FStore.Active) then
-    Exit;
-  FCompletionAsked := True;
-  FCompletionAskedLine := ALine;
-  FCompletionAskedVersion := FStore.Active.Version;
-  FCompletionAskedDocument := FStore.Active;
-  FCompletionAskedPath := FStore.Active.Path;
-  if not LanguageAvailable(Reason) then
+  ForgetAnswer(AKind);
+  Result := Assigned(FStore.Active) and LanguageAvailable(Reason);
+  if not Result then
     Exit;
   SynchroniseMirrors;
-  Result := FLanguage.RequestAt(lrkCompletion, FStore.Active.Path,
-    ALine, AColumn, APrefix, '') > 0;
+  FAsked[AKind].Correlation := FLanguage.RequestAt(AKind,
+    FStore.Active.Path, ALine, AColumn, APrefix, '');
+  Result := FAsked[AKind].Correlation > 0;
+  FAsked[AKind].Asked := Result;
+  FAsked[AKind].Path := FStore.Active.Path;
+  FAsked[AKind].Version := FStore.Active.Version;
+end;
+
+function TAppController.TakeAnswer(AKind: TTyLangRequestKind;
+  out AResponse: TTyLangResponse): Boolean;
+begin
+  AResponse := Default(TTyLangResponse);
+  Result := FAsked[AKind].Answered;
+  if not Result then
+    Exit;
+  AResponse := FAsked[AKind].Answer;
+  ForgetAnswer(AKind);
+end;
+
+function TAppController.AnswerIsComing(
+  AKind: TTyLangRequestKind): Boolean;
+begin
+  Result := FAsked[AKind].Asked and (FAsked[AKind].Answered or
+    (Assigned(FLanguage) and FLanguage.Awaits(FAsked[AKind].Correlation)));
+end;
+
+procedure TAppController.ForgetAnswer(AKind: TTyLangRequestKind);
+begin
+  FAsked[AKind] := Default(TTyAskedLanguage);
+end;
+
+procedure TAppController.NoteAnswer(AKind: TTyLangRequestKind;
+  const AResponse: TTyLangResponse);
+begin
+  if not FAsked[AKind].Asked or not Assigned(FStore.Active) or
+    not SameFileName(FStore.Active.Path, FAsked[AKind].Path) or
+    ((AResponse.Correlation <> 0) and
+    (AResponse.Correlation <> FAsked[AKind].Correlation)) or
+    ((AKind <> lrkCompletion) and
+    (FStore.Active.Version <> FAsked[AKind].Version)) then
+    Exit;
+  FAsked[AKind].Answered := True;
+  FAsked[AKind].Answer := AResponse;
+end;
+
+function TAppController.RequestJump(ALine, AColumn: Integer): Boolean;
+var
+  Reason: string;
+begin
+  Result := Assigned(FStore.Active) and LanguageAvailable(Reason);
+  if not Result then
+    Exit;
+  SynchroniseMirrors;
+  Result := FLanguage.RequestAt(lrkJump, FStore.Active.Path, ALine,
+    AColumn, '', '') > 0;
 end;
 
 procedure TAppController.ForgetOutlines;
@@ -8353,6 +8377,23 @@ begin
     Exit;
   FDebugFrame := AFrame;
   FDebug.RequestVariables(AFrame);
+end;
+
+function TAppController.PeekValue(const AExpression: string): Boolean;
+begin
+  Result := Assigned(FDebug) and (FDebug.State = dcsStopped);
+  if Result then
+    FDebug.Peek(AExpression, FDebugFrame);
+end;
+
+function TAppController.TakePeek(const AExpression: string;
+  out AValue: string): Boolean;
+begin
+  AValue := '';
+  Result := Assigned(FDebug) and (FDebug.State = dcsStopped) and
+    (AExpression <> '') and (FDebug.PeekedExpression = AExpression);
+  if Result then
+    AValue := FDebug.Peeked.Value;
 end;
 
 procedure TAppController.DebugEvaluate(const AExpression: string);

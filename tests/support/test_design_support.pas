@@ -42,6 +42,8 @@ type
     procedure Hold(AMilliseconds: Integer);
     procedure KeepPicture(const AName: string);
     procedure KeepPictureOf(AControl: TWinControl; const AName: string);
+    procedure KeepPictureOf(AControl: TWinControl; const AName: string;
+      const AInFront: array of TWinControl);
     procedure Key(AKey: Word; AShift: TShiftState = []);
     procedure MouseDown(AX, AY: Integer; AShift: TShiftState = [];
       AButton: TMouseButton = mbLeft);
@@ -205,8 +207,16 @@ end;
 
 procedure TTyDesignWindowTestCase.KeepPictureOf(AControl: TWinControl;
   const AName: string);
+begin
+  KeepPictureOf(AControl, AName, []);
+end;
+
+procedure TTyDesignWindowTestCase.KeepPictureOf(AControl: TWinControl;
+  const AName: string; const AInFront: array of TWinControl);
 var
   Folder: string;
+  Front: TWinControl;
+  Place: TPoint;
   Picture: Graphics.TBitmap;
   Portable: TPortableNetworkGraphic;
   X, Y: Integer;
@@ -220,6 +230,12 @@ begin
     Picture.PixelFormat := pf32bit;
     Picture.SetSize(AControl.Width, AControl.Height);
     AControl.PaintTo(Picture.Canvas, 0, 0);
+    for Front in AInFront do
+      if Front.Visible then
+      begin
+        Place := AControl.ScreenToClient(Front.ClientToScreen(Point(0, 0)));
+        Front.PaintTo(Picture.Canvas, Place.X, Place.Y);
+      end;
     for Y := 0 to Picture.Height - 1 do
       for X := 0 to Picture.Width - 1 do
         PLongWord(Picture.ScanLine[Y] + X * 4)^ :=
