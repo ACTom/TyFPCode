@@ -602,7 +602,8 @@ The designer's editing phase of 2026-12-23 made these:
 - Ruling: a test that waits until something has happened gives it 60 s, and the refresh of Source Control eight
   refreshes more, because it rests twice as long as the last one took — the gate runs of 2026-12-23 shared the
   machine with other builds, and starting any program took up to 23 s — cost if wrong: a hang is reported a
-  minute later. Budgets that are requirements, such as the five seconds of a compiler probe, stay as they are.
+  minute later. Budgets that are requirements, such as the five seconds of a compiler probe, stay as they are;
+  the fake compilers are started once before they are timed, because a program just written starts late.
 - Ruling: the units for designer profiles, package sets and generations are gone — nothing used them, and
   `tyfpcode.app.designerpackages` does what they were for — cost if wrong: none.
 
