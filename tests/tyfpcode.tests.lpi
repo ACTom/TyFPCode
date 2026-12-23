@@ -208,10 +208,6 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
-        <Filename Value="unit/test_coveredpaint.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
         <Filename Value="unit/test_warmwindows.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>

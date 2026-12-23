@@ -57,7 +57,7 @@ uses
   tyfpcode.ui.projectview,
   tyfpcode.ui.renameframe, tyfpcode.ui.refactorpreview,
   tyfpcode.ui.refactorpreviewframe, tyfpcode.ui.searchview,
-  tyfpcode.ui.sourcecontrolview, tyfpcode.ui.coveredpaint, tyfpcode.ui.tasksview,
+  tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
   tyfpcode.ui.warmwindows,
   tyfpcode.ui.tasksframe,
   tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow, tyfpcode.ui.deployflow,
@@ -2845,7 +2845,6 @@ begin
   ApplyLayout;
   ShowRightBarToggle;
   FToolWindowsLoading := False;
-  SkipCoveredPaintsIn(Self);
   FWarmer := TTyWindowWarmer.Create(Self);
   FWarmer.AddPopover(FQuickPick);
   FWarmer.AddPopover(FNotificationsPopover);

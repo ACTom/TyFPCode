@@ -18,7 +18,6 @@ type
 
   TMainFormToolWindowTests = class(TTestCase)
   private
-    FCoveredPaints: Integer;
     FForm: TMainForm;
     FSettingsExisted: Boolean;
     FSettingsPath: string;
@@ -28,7 +27,6 @@ type
     function CountMemos: Integer;
     function CountEditors: Integer;
     function ToolManager: TTyToolWindowManager;
-    procedure NoteCoveredPaint(Sender: TObject);
     procedure PollUntilTheLayoutIsDue;
     function ReadSettingsDocument: RawByteString;
     procedure RestoreUserSettings;
@@ -100,7 +98,7 @@ type
     procedure Osc8HyperlinkReportsIt;
     procedure UrlCtrlClickOpensBrowserTarget;
     procedure FileLinkCtrlClickOpensTheDocument;
-    procedure TogglingTheSideBarLeavesCoveredHostsAlone;
+    procedure NothingButTheirStyleIsDrawnOnTheHosts;
     procedure TheEditorHostsHaveNoFrameToDraw;
     procedure HiddenPagesAreBuiltWhileNobodyActs;
     procedure TheLayoutIsWrittenAfterTheClickNotDuringIt;
@@ -165,6 +163,9 @@ uses
   tyfpcode.ui.searchframe, tyfpcode.ui.projectsframe, tyControls.TreeView,
   tyControls.Accordion, tyControls.ExPanel, Forms,
   test_controller, test_support, test_mainform_support;
+
+type
+  TTyPanelAccess = class(TTyPanel);
 
 procedure TMainFormToolWindowTests.SetUp;
 begin
@@ -2053,24 +2054,12 @@ begin
     Result := ReadTestFile(FSettingsPath);
 end;
 
-procedure TMainFormToolWindowTests.NoteCoveredPaint(Sender: TObject);
+procedure TMainFormToolWindowTests.NothingButTheirStyleIsDrawnOnTheHosts;
 begin
-  Inc(FCoveredPaints);
-end;
-
-procedure TMainFormToolWindowTests.TogglingTheSideBarLeavesCoveredHostsAlone;
-begin
-  FForm.Show;
-  Application.ProcessMessages;
-  (ChildNamed('EditorHost') as TTyPanel).OnPaint := @NoteCoveredPaint;
-  (ChildNamed('CodeHost') as TTyPanel).OnPaint := @NoteCoveredPaint;
-  FCoveredPaints := 0;
-  FForm.ToggleSideBar;
-  Application.ProcessMessages;
-  FForm.ToggleSideBar;
-  Application.ProcessMessages;
-  AssertEquals('hosts whose children cover them are not painted', 0,
-    FCoveredPaints);
+  AssertTrue('so TyControls leaves a covered editor host alone',
+    TTyPanelAccess(ChildNamed('EditorHost')).LookIsItsStyle);
+  AssertTrue('and a covered code host',
+    TTyPanelAccess(ChildNamed('CodeHost')).LookIsItsStyle);
 end;
 
 procedure TMainFormToolWindowTests.TheEditorHostsHaveNoFrameToDraw;

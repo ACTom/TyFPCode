@@ -16,7 +16,7 @@
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="418"/>
-    <Files Count="74">
+    <Files Count="73">
       <Item1>
         <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
         <UnitName Value="tyfpcode.ui.apiexplorerview"/>
@@ -306,13 +306,9 @@
         <UnitName Value="tyfpcode.ui.icons"/>
       </Item72>
       <Item73>
-        <Filename Value="..\src\ui\tyfpcode.ui.coveredpaint.pas"/>
-        <UnitName Value="tyfpcode.ui.coveredpaint"/>
-      </Item73>
-      <Item74>
         <Filename Value="..\src\ui\tyfpcode.ui.warmwindows.pas"/>
         <UnitName Value="tyfpcode.ui.warmwindows"/>
-      </Item74>
+      </Item73>
     </Files>
     <i18n>
       <EnableI18N Value="True"/>
