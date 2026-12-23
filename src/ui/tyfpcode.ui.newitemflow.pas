@@ -62,6 +62,10 @@ type
     FChosenId: string;
     FController: TAppController;
     FFinished: Boolean;
+    FFolderTyped: Boolean;
+    FItemFolder: string;
+    FProjectsFolder: string;
+    FSettingFolder: Boolean;
     FGroups: TTyTemplateGroups;
     FInputControls: TList;
     FInputEdits: TStringList;
@@ -78,6 +82,11 @@ type
     procedure EnterDetails;
     procedure EnterPreview;
     procedure CreateNow;
+    function FreeName(const AName: string): string;
+    procedure HandleFolderChange(Sender: TObject);
+    procedure HandleNameChange(Sender: TObject);
+    procedure ProposeFolder;
+    procedure PutFolder(const AFolder: string);
     procedure HandleBackClick(Sender: TObject);
     procedure HandleBrowseClick(Sender: TObject);
     procedure HandleItemClick(Sender: TObject; AGroupIndex,
@@ -100,6 +109,8 @@ type
     function InputCount: Integer;
     property ChosenId: string read FChosenId;
     property Finished: Boolean read FFinished;
+    property ProjectsFolder: string read FProjectsFolder
+      write FProjectsFolder;
     property StagingRoot: string read FStagingRoot;
     property Step: Integer read FStep;
   end;
@@ -128,6 +139,7 @@ begin
   FPlanSurfaceRef := FPlanSurface;
   FPlanView := TTyCreationPlanView.Create(FPlanSurfaceRef);
   TemplateGroups.OnItemClick := @HandleItemClick;
+  TargetFolderEdit.OnChange := @HandleFolderChange;
   NextButton.OnClick := @HandleNextClick;
   BackButton.OnClick := @HandleBackClick;
   BrowseButton.OnClick := @HandleBrowseClick;
@@ -154,8 +166,60 @@ procedure TTyNewItemFlowFrame.Bind(AController: TAppController;
 begin
   FController := AController;
   FStagingRoot := AStagingRoot;
-  if Trim(TargetFolderEdit.Text) = '' then
-    TargetFolderEdit.Text := ADefaultFolder;
+  if Trim(TargetFolderEdit.Text) <> '' then
+    Exit;
+  FItemFolder := ADefaultFolder;
+  PutFolder(ADefaultFolder);
+end;
+
+procedure TTyNewItemFlowFrame.PutFolder(const AFolder: string);
+begin
+  FSettingFolder := True;
+  try
+    TargetFolderEdit.Text := AFolder;
+  finally
+    FSettingFolder := False;
+  end;
+end;
+
+procedure TTyNewItemFlowFrame.HandleFolderChange(Sender: TObject);
+begin
+  if not FSettingFolder then
+    FFolderTyped := True;
+end;
+
+procedure TTyNewItemFlowFrame.HandleNameChange(Sender: TObject);
+begin
+  ProposeFolder;
+end;
+
+function TTyNewItemFlowFrame.FreeName(const AName: string): string;
+var
+  Number: Integer;
+begin
+  Result := AName;
+  Number := 2;
+  while (FProjectsFolder <> '') and DirectoryExists(
+    IncludeTrailingPathDelimiter(FProjectsFolder) + Result) do
+  begin
+    Result := AName + IntToStr(Number);
+    Inc(Number);
+  end;
+end;
+
+procedure TTyNewItemFlowFrame.ProposeFolder;
+var
+  Manifest: TTyTemplateManifest;
+begin
+  if FFolderTyped or not Assigned(FController) then
+    Exit;
+  Manifest := FController.TemplateCatalog.FindById(FChosenId);
+  if Assigned(Manifest) and (Manifest.AssetKind = takProject) and
+    (FProjectsFolder <> '') and (FInputEdits.Count > 0) then
+    PutFolder(IncludeTrailingPathDelimiter(FProjectsFolder) +
+      Trim(InputValue(0)))
+  else
+    PutFolder(FItemFolder);
 end;
 
 procedure TTyNewItemFlowFrame.Reset(const ADefaultFolder: string);
@@ -166,7 +230,9 @@ begin
   FChosenId := '';
   FFinished := False;
   FBlocked := False;
-  TargetFolderEdit.Text := ADefaultFolder;
+  FFolderTyped := False;
+  FItemFolder := ADefaultFolder;
+  PutFolder(ADefaultFolder);
   DetailsMessageLabel.Caption := '';
   PreviewStatusLabel.Caption := '';
   DescriptionLabel.Caption := '';
@@ -325,6 +391,11 @@ begin
       Edit := TTyEdit.Create(Self);
       Edit.Parent := InputsBox;
       Edit.Text := Parameter.DefaultValue;
+      if (Row = 0) and (AManifest.AssetKind = takProject) then
+      begin
+        Edit.Text := FreeName(Parameter.DefaultValue);
+        Edit.OnChange := @HandleNameChange;
+      end;
       Input := Edit;
     end;
     Input.SetBounds(164, 8 + Row * RowHeight, 260, 28);
@@ -421,6 +492,7 @@ begin
     FController.SuggestNames(Trim(TargetFolderEdit.Text));
   if FBuiltFor <> FChosenId then
     BuildInputs(Manifest);
+  ProposeFolder;
   DescriptionLabel.Caption := Manifest.Description;
   DetailsMessageLabel.Caption := '';
   ShowStep(NewItemStepDetails);

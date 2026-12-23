@@ -118,6 +118,7 @@ type
     procedure NextWaitsForATemplate;
     procedure TemplatesListByCategory;
     procedure InputsFollowTheChosenTemplate;
+    procedure ANewProjectGetsAFolderOfItsOwn;
     procedure TheFolderDialogFillsTheTargetFolder;
     procedure CreatingWritesTheFilesAndClosesTheTab;
     procedure AConflictingFileDisablesCreate;
@@ -1156,6 +1157,44 @@ begin
   Press(Frame.NextButton);
   AssertEquals('a returning template starts from its default again',
     'MyConsole', Frame.InputEdit('ProjectName').Text);
+end;
+
+procedure TMainFormFlowTabsTests.ANewProjectGetsAFolderOfItsOwn;
+var
+  Frame: TTyNewItemFlowFrame;
+  Projects, Usual: string;
+begin
+  ChooseFromMenu('&File', 'New Item...');
+  Frame := NewItemFrame;
+  Usual := Frame.TargetFolderEdit.Text;
+  Projects := FRoot + 'projects' + PathDelim;
+  ForceDirectories(Projects + 'MyLibrary');
+  Frame.ProjectsFolder := Projects;
+  ChooseTemplate('Console Project');
+  Press(Frame.NextButton);
+  AssertEquals('named after the project', Projects + 'MyConsole',
+    Frame.TargetFolderEdit.Text);
+  Frame.InputEdit('ProjectName').Text := 'Tool';
+  AssertEquals('and following its name', Projects + 'Tool',
+    Frame.TargetFolderEdit.Text);
+  Press(Frame.BackButton);
+  ChooseTemplate('Library Project');
+  Press(Frame.NextButton);
+  AssertEquals('a name that is taken is not offered', 'MyLibrary2',
+    Frame.InputEdit('LibraryName').Text);
+  AssertEquals(Projects + 'MyLibrary2', Frame.TargetFolderEdit.Text);
+  Press(Frame.BackButton);
+  ChooseTemplate('Pascal Unit');
+  Press(Frame.NextButton);
+  AssertEquals('a unit stays where it was', Usual,
+    Frame.TargetFolderEdit.Text);
+  Press(Frame.BackButton);
+  ChooseTemplate('Console Project');
+  Press(Frame.NextButton);
+  Frame.TargetFolderEdit.Text := FRoot + 'mine';
+  Frame.InputEdit('ProjectName').Text := 'Other';
+  AssertEquals('a folder that was typed stays', FRoot + 'mine',
+    Frame.TargetFolderEdit.Text);
 end;
 
 procedure TMainFormFlowTabsTests.TheFolderDialogFillsTheTargetFolder;

@@ -40,6 +40,7 @@ type
     procedure ToolWindowLayoutDefaultsEmpty;
     procedure ToolWindowLayoutRoundTripsOpaqueString;
     procedure TheStoredThemeSurvivesARestart;
+    procedure WhatAProjectIsBuiltForSurvivesARestart;
   end;
 
 implementation
@@ -452,6 +453,36 @@ begin
       'TYTOOLLAYOUT/1|bar=bottom|a=b|c', Reloaded.ToolWindowLayout);
   finally
     Reloaded.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.WhatAProjectIsBuiltForSurvivesARestart;
+var
+  Settings: TTyUserSettings;
+begin
+  Settings := TTyUserSettings.Create(FRoot);
+  try
+    AssertEquals('nothing is chosen at first', '',
+      Settings.ProjectChoice['D:\Work\Demo.lpi']);
+    Settings.ProjectChoice['D:\Work\Demo.lpi'] := 'Release|aarch64-linux';
+    Settings.ProjectChoice['D:\Work\a=b.lpi'] := '|i386-win32';
+    Settings.ProjectsFolder := 'D:\Work';
+    Settings.CrossCompilers := 'D:\up\fpc.exe;E:\fpc.exe';
+    Settings.Save;
+  finally
+    Settings.Free;
+  end;
+  Settings := TTyUserSettings.Create(FRoot);
+  try
+    AssertTrue(Settings.Load);
+    AssertEquals('a path is the same in any case', 'Release|aarch64-linux',
+      Settings.ProjectChoice['d:\work\DEMO.lpi']);
+    AssertEquals('whatever is in it', '|i386-win32',
+      Settings.ProjectChoice['D:\Work\a=b.lpi']);
+    AssertEquals('D:\Work', Settings.ProjectsFolder);
+    AssertEquals('D:\up\fpc.exe;E:\fpc.exe', Settings.CrossCompilers);
+  finally
+    Settings.Free;
   end;
 end;
 

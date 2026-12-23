@@ -400,6 +400,8 @@ type
     procedure OpenDeployFlow;
     function FlowStagingRoot: string;
     function FlowDefaultFolder: string;
+    function ProjectsFolder: string;
+    procedure NoteProjectsFolder(const AProjectPath: string);
     procedure CloseFinishedFlow(const AId: string; AFinished: Boolean);
     procedure RefreshFlows;
     procedure HandleSettingsClick(Sender: TObject);
@@ -7676,6 +7678,7 @@ begin
     OpenNewItem(ATemplateId);
     Exit;
   end;
+  FNewItemFrame.ProjectsFolder := ProjectsFolder;
   FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
   FNewItemFrame.Reset(FlowDefaultFolder);
   if not FNewItemFrame.CreateAtOnce(ATemplateId) then
@@ -7689,7 +7692,10 @@ var
 begin
   Path := FController.TakeCreatedProject;
   if Path <> '' then
+  begin
+    NoteProjectsFolder(Path);
     OpenDocument(Path);
+  end;
   if FController.ProjectRevision <> FSeenProjectRevision then
   begin
     FSeenProjectRevision := FController.ProjectRevision;
@@ -7726,8 +7732,33 @@ begin
     Result := GetUserDir;
 end;
 
+function TMainForm.ProjectsFolder: string;
+const
+  ProjectsFolderName = 'TyFPCodeProjects';
+begin
+  Result := FSettings.ProjectsFolder;
+  if Result = '' then
+    Result := IncludeTrailingPathDelimiter(GetUserDir) +
+      ProjectsFolderName;
+end;
+
+procedure TMainForm.NoteProjectsFolder(const AProjectPath: string);
+var
+  Folder: string;
+begin
+  Folder := ExtractFileDir(AProjectPath);
+  if SameFileName(ExtractFileName(Folder), ChangeFileExt(ExtractFileName(
+    AProjectPath), '')) then
+    Folder := ExtractFileDir(Folder);
+  if (Folder = '') or (FSettings.ProjectsFolder = Folder) then
+    Exit;
+  FSettings.ProjectsFolder := Folder;
+  FSettings.Save;
+end;
+
 procedure TMainForm.OpenNewItem(const ATemplateId: string);
 begin
+  FNewItemFrame.ProjectsFolder := ProjectsFolder;
   FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
   if FEditorTabs.IndexOfFlow(NewItemTabId) < 0 then
     FNewItemFrame.Reset(FlowDefaultFolder);
