@@ -25,12 +25,9 @@ object MainForm: TMainForm
       Top = 0
       Width = 1100
       Align = alTop
+      ParentCaption = False
       ShowIcon = True
       object CommandCenterButton: TTyButton
-        AnchorSideLeft.Control = AppTitleBar
-        AnchorSideLeft.Side = asrCenter
-        AnchorSideTop.Control = AppTitleBar
-        AnchorSideTop.Side = asrCenter
         Left = 390
         Height = 24
         Top = 5

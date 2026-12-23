@@ -92,6 +92,7 @@ uses
   test_mainform_design,
   test_mainform_designediting,
   test_mainform_newforms,
+  test_mainform_runbar,
   test_newprojects,
   test_mainform_designerpackages,
   test_mainform_idle,

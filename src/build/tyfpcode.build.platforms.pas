@@ -20,6 +20,7 @@ type
   TTyPlatforms = array of TTyPlatform;
 
 function CompilersIn(const AFolders: array of string): TStringArray;
+function CompilersNear(const AFolder: string): TStringArray;
 function FillBuildMacros(const AText, AMode, ACpu, AOs: string): string;
 function FindPlatforms(const ACompilers: array of string): TTyPlatforms;
 function PlatformCaption(const ACpu, AOs: string): string;
@@ -259,6 +260,19 @@ begin
     for Version in VersionFolders(Base) do
       CollectHosts(Version, Result);
   end;
+end;
+
+function CompilersNear(const AFolder: string): TStringArray;
+var
+  Folder: string;
+begin
+  Folder := IncludeTrailingPathDelimiter(ExpandFileName(AFolder));
+  if FileExists(Folder + 'fpc' + ProgramEnding) then
+    Exit([Folder + 'fpc' + ProgramEnding]);
+  Result := nil;
+  CollectHosts(Folder, Result);
+  if Result = nil then
+    Result := CompilersIn([Folder]);
 end;
 
 function UsualCompilerFolders: TStringArray;

@@ -30,6 +30,8 @@ type
     procedure TheGroupHoldsItsTargetsInOrder;
     procedure AProjectHasModesFilesAndPackages;
     procedure ActiveAndStartupAreMarked;
+    procedure TheActiveModeAndPlatformAreMarked;
+    procedure WhatWasOpenedStaysOpen;
     procedure ABrokenTargetShowsItsReason;
     procedure ALoneProjectIsAGroupOfOne;
     procedure AMissingFileIsMarked;
@@ -178,6 +180,78 @@ begin
     FSurface.IconOf(Targets[0]));
   AssertTrue('the active one does not',
     FSurface.IconOf(Targets[1]) <> 'play');
+end;
+
+procedure TProjectViewTests.TheActiveModeAndPlatformAreMarked;
+var
+  Modes, Platforms, Project: TTyTreeNodeId;
+  Nodes: TTyTreeNodeIds;
+  Path: string;
+  Shown: TTyProjectGroupFacts;
+begin
+  AddProject('app');
+  AddProject('tool');
+  Shown := Facts('D:\work\work.lpg', ['D:\work\app\app.lpi',
+    'D:\work\tool\tool.lpi']);
+  Shown.ActivePath := 'D:\work\app\app.lpi';
+  Shown.ActiveMode := 'Release';
+  SetLength(Shown.Platforms, 2);
+  Shown.Platforms[0].Cpu := 'x86_64';
+  Shown.Platforms[0].Os := 'win64';
+  Shown.Platforms[1].Cpu := 'aarch64';
+  Shown.Platforms[1].Os := 'linux';
+  Shown.ActivePlatform := 'aarch64-linux';
+  FView.Render(Shown, FGraph);
+  Nodes := FSurface.ChildrenOf(FSurface.ChildrenOf(TyNoTreeNode)[0]);
+  Project := Nodes[0];
+  Modes := ChildNamed(Project, ProjectSectionBuildModes);
+  AssertEquals('the closed section says the mode', 'Build Modes (Release)',
+    FSurface.TextOf(Modes));
+  AssertFalse(FSurface.EmphasisedOf(FSurface.ChildrenOf(Modes)[0]));
+  AssertTrue('the active mode is emphasised',
+    FSurface.EmphasisedOf(FSurface.ChildrenOf(Modes)[1]));
+  AssertTrue(FView.TryPathForNode(FSurface.ChildrenOf(Modes)[1], Path));
+  AssertEquals('a mode knows its name', 'Release', Path);
+  AssertEquals('and its project', 'D:\work\app\app.lpi',
+    FView.OwnerOf(FSurface.ChildrenOf(Modes)[1]));
+  Platforms := ChildNamed(Project, ProjectSectionPlatforms);
+  AssertEquals('Target Platforms (Linux ARM64)', FSurface.TextOf(Platforms));
+  Nodes := FSurface.ChildrenOf(Platforms);
+  AssertEquals('the platforms and a way to more', 3, Length(Nodes));
+  AssertEquals('Windows 64-bit', FSurface.TextOf(Nodes[0]));
+  AssertTrue(FView.NodeKind(Nodes[1]) = pnkPlatform);
+  AssertTrue('the active platform is emphasised',
+    FSurface.EmphasisedOf(Nodes[1]));
+  AssertTrue(FView.TryPathForNode(Nodes[1], Path));
+  AssertEquals('aarch64-linux', Path);
+  AssertTrue(FView.NodeKind(Nodes[2]) = pnkAddCompiler);
+  Nodes := FSurface.ChildrenOf(FSurface.ChildrenOf(TyNoTreeNode)[0]);
+  AssertEquals('another project says its own mode', 'Build Modes (Debug)',
+    FSurface.TextOf(ChildNamed(Nodes[1], ProjectSectionBuildModes)));
+end;
+
+procedure TProjectViewTests.WhatWasOpenedStaysOpen;
+var
+  Project: TTyTreeNodeId;
+  Shown: TTyProjectGroupFacts;
+begin
+  AddProject('app');
+  Shown := Facts('', ['D:\work\app\app.lpi']);
+  Shown.ActivePath := 'D:\work\app\app.lpi';
+  FView.Render(Shown, FGraph);
+  Project := FSurface.ChildrenOf(FSurface.ChildrenOf(TyNoTreeNode)[0])[0];
+  AssertFalse('sections start closed', FSurface.ExpandedOf(ChildNamed(
+    Project, ProjectSectionBuildModes)));
+  FView.NoteExpanded(ChildNamed(Project, ProjectSectionBuildModes), True);
+  Shown.ActiveMode := 'Release';
+  FView.Render(Shown, FGraph);
+  Project := FSurface.ChildrenOf(FSurface.ChildrenOf(TyNoTreeNode)[0])[0];
+  AssertTrue('an opened one stays open whatever it says now',
+    FSurface.ExpandedOf(ChildNamed(Project, ProjectSectionBuildModes)));
+  FView.NoteExpanded(Project, False);
+  FView.Render(Shown, FGraph);
+  Project := FSurface.ChildrenOf(FSurface.ChildrenOf(TyNoTreeNode)[0])[0];
+  AssertFalse('a closed project stays closed', FSurface.ExpandedOf(Project));
 end;
 
 procedure TProjectViewTests.ABrokenTargetShowsItsReason;

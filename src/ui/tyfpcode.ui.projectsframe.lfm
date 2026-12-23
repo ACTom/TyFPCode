@@ -34,5 +34,8 @@ object TyProjectsFrame: TTyProjectsFrame
     object OpenItem: TMenuItem
       Caption = 'Open'
     end
+    object AddCompilerItem: TMenuItem
+      Caption = 'Add Cross Compiler...'
+    end
   end
 end

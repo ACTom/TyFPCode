@@ -2676,6 +2676,10 @@ begin
   AssertEquals('nothing runs yet', Ord(tlkNone),
     Ord(FController.TakeLaunched));
   FinishLastBuild(0);
+  AssertEquals('the build ends first', Ord(aosIdle),
+    Ord(FController.OperationState));
+  AssertTrue('with the program still to come', FController.LaunchPending);
+  FController.Poll;
   AssertEquals('then the program runs', Ord(aosRunning),
     Ord(FController.OperationState));
   AssertEquals('the one that was built', FController.ArtifactPath,
@@ -2689,7 +2693,10 @@ procedure TControllerTests.LaunchOnce;
 begin
   AssertTrue('the program is launched', FController.Launch(tlkRun));
   if FController.OperationState = aosBuilding then
+  begin
     FinishLastBuild(0);
+    FController.Poll;
+  end;
   AssertEquals('it runs', Ord(aosRunning), Ord(FController.OperationState));
   FProcesses.LastRunner.QueueExit(0);
   DrainController;
@@ -2744,16 +2751,22 @@ begin
   AssertTrue('the corpus project must open',
     FController.OpenProject(CopyCorpusProject));
   AssertTrue(FController.Launch(tlkRun));
+  FDialogs.Messages.Clear;
   FinishLastBuild(1);
+  FController.Poll;
   AssertEquals('a failed build launches nothing', Ord(aosIdle),
     Ord(FController.OperationState));
+  AssertEquals('and the output says why, not a message', '',
+    FDialogs.Messages.Text);
   AssertTrue(FController.Launch(tlkRun));
   FController.Stop;
   DrainController;
+  FController.Poll;
   AssertEquals('nor does a stopped one', Ord(aosIdle),
     Ord(FController.OperationState));
   AssertTrue('a build of its own', FController.Build);
   FinishLastBuild(0);
+  FController.Poll;
   AssertEquals('launches nothing either', Ord(aosIdle),
     Ord(FController.OperationState));
 end;

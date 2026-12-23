@@ -992,6 +992,8 @@ type
     procedure SetCompilers(const AFolders, ACompilers: TStringArray);
     function CanLaunch: Boolean;
     function Launch(AKind: TTyLaunchKind): Boolean;
+    function LaunchObstacle: string;
+    function LaunchPending: Boolean;
     function TakeLaunched: TTyLaunchKind;
     property CompilerFolders: TStringArray read FCompilerFolders
       write FCompilerFolders;
@@ -7767,9 +7769,28 @@ begin
   Result := (FHookPhase = bhpNone) and (CanBuild or CanRun);
 end;
 
-function TAppController.Launch(AKind: TTyLaunchKind): Boolean;
+function TAppController.LaunchObstacle: string;
 var
   Platform: TTyPlatform;
+  Target: TTyProject;
+begin
+  Result := '';
+  Target := FindLoadedProject(RunTargetPath);
+  if not Assigned(Target) then
+    Exit;
+  Platform := ActivePlatform;
+  if Target.IsLibrary then
+    Result := Format(AppMessageLibraryNotLaunchedFormat,
+      [ExtractFileName(Target.Path)])
+  else if (Platform.Os <> '') and not RunsHere(Platform.Cpu,
+    Platform.Os) then
+    Result := Format(AppMessageForeignProgramFormat,
+      [ExtractFileName(Target.Path), Platform.Caption]);
+end;
+
+function TAppController.Launch(AKind: TTyLaunchKind): Boolean;
+var
+  Obstacle: string;
   Target: TTyProject;
 begin
   Result := False;
@@ -7780,17 +7801,10 @@ begin
     Exit(StartLaunch(AKind));
   if Assigned(Target) then
   begin
-    Platform := ActivePlatform;
-    if Target.IsLibrary then
+    Obstacle := LaunchObstacle;
+    if Obstacle <> '' then
     begin
-      FDialogs.ReportMessage(Format(AppMessageLibraryNotLaunchedFormat,
-        [ExtractFileName(Target.Path)]));
-      Exit;
-    end;
-    if not RunsHere(Platform.Cpu, Platform.Os) then
-    begin
-      FDialogs.ReportMessage(Format(AppMessageForeignProgramFormat,
-        [ExtractFileName(Target.Path), Platform.Caption]));
+      FDialogs.ReportMessage(Obstacle);
       Exit;
     end;
     if LaunchIsFresh(Target) then
@@ -7811,6 +7825,11 @@ begin
     Result := Run;
   if Result then
     FLaunched := AKind;
+end;
+
+function TAppController.LaunchPending: Boolean;
+begin
+  Result := FLaunchAfterBuild <> tlkNone;
 end;
 
 function TAppController.TakeLaunched: TTyLaunchKind;
@@ -8996,10 +9015,7 @@ begin
     (GetTickCount64 - FOutputFlushedAt >= OutputPaceMs) then
     FlushPendingOutput;
   if FExitObserved then
-  begin
-    CompleteOperation;
-    ContinueLaunch;
-  end
+    CompleteOperation
   else if (FOperationState = aosStopping) and
     (FRunner.StopOutcome = psoDeadlineExceeded) then
     AbandonOperation;

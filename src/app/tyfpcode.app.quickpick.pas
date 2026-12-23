@@ -5,7 +5,8 @@ unit tyfpcode.app.quickpick;
 interface
 
 uses
-  tyfpcode.app.commandcenter, tyfpcode.core.buildcontext;
+  tyfpcode.app.commandcenter, tyfpcode.build.platforms,
+  tyfpcode.core.buildcontext;
 
 type
   TTyQuickPickList = (qplCommands, qplQuickOpen, qplBuildContext, qplLaunch,
@@ -25,8 +26,8 @@ function FilterPickItems(const AItems: TTyPickItems;
   const AQuery: string): TTyPickItems;
 function BuildContextPickItems(const AProjects: array of string;
   const AActiveProject: string; const AModes: array of string;
-  const AActiveMode: string; const ATarget: TTyBuildTarget;
-  const AQuery: string): TTyPickItems;
+  const AActiveMode: string; const APlatforms: TTyPlatforms;
+  const ATarget: TTyBuildTarget; const AQuery: string): TTyPickItems;
 function LaunchPickItems(const AProjects: array of string;
   const AStartup: string; const AProfiles: array of string;
   const AActiveProfile: string): TTyPickItems;
@@ -48,9 +49,6 @@ resourcestring
   PickTitleProjectDefault = '(Project default)';
 
 const
-  OfferedTargets: array[0..7] of string = ('x86_64-win64', 'i386-win32',
-    'x86_64-linux', 'i386-linux', 'aarch64-linux', 'arm-linux',
-    'x86_64-darwin', 'aarch64-darwin');
   CenterKindIcons: array[TTyCenterItemKind] of string = ('zap', 'file-text',
     'history', 'file-code', 'file', 'braces', 'boxes', 'package',
     'layout-template', 'book-open', 'app-window', 'component', 'panel-bottom',
@@ -180,8 +178,8 @@ end;
 
 function BuildContextPickItems(const AProjects: array of string;
   const AActiveProject: string; const AModes: array of string;
-  const AActiveMode: string; const ATarget: TTyBuildTarget;
-  const AQuery: string): TTyPickItems;
+  const AActiveMode: string; const APlatforms: TTyPlatforms;
+  const ATarget: TTyBuildTarget; const AQuery: string): TTyPickItems;
 var
   Active: string;
   Index: Integer;
@@ -201,12 +199,12 @@ begin
   AppendPick(Result, MakePick('target:', PickTitleProjectDefault,
     PickDetailTarget, 'cpu', Active = ''));
   Listed := False;
-  for Index := 0 to High(OfferedTargets) do
+  for Index := 0 to High(APlatforms) do
   begin
-    AppendPick(Result, MakePick('target:' + OfferedTargets[Index],
-      OfferedTargets[Index], PickDetailTarget, 'cpu',
-      OfferedTargets[Index] = Active));
-    Listed := Listed or (OfferedTargets[Index] = AQuery);
+    AppendPick(Result, MakePick('target:' + APlatforms[Index].Name,
+      APlatforms[Index].Caption, PickDetailTarget, 'cpu',
+      APlatforms[Index].Name = Active));
+    Listed := Listed or (APlatforms[Index].Name = AQuery);
   end;
   if LooksLikeTarget(AQuery) and not Listed then
     AppendPick(Result, MakePick('target:' + AQuery, AQuery,

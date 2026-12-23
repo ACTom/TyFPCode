@@ -41,6 +41,7 @@ type
       AShift: TShiftState = []);
     procedure Hold(AMilliseconds: Integer);
     procedure KeepPicture(const AName: string);
+    procedure KeepPictureOf(AControl: TWinControl; const AName: string);
     procedure Key(AKey: Word; AShift: TShiftState = []);
     procedure MouseDown(AX, AY: Integer; AShift: TShiftState = [];
       AButton: TMouseButton = mbLeft);
@@ -197,6 +198,13 @@ begin
 end;
 
 procedure TTyDesignWindowTestCase.KeepPicture(const AName: string);
+begin
+  if Assigned(FForm) and FForm.Visible then
+    KeepPictureOf(FForm, AName);
+end;
+
+procedure TTyDesignWindowTestCase.KeepPictureOf(AControl: TWinControl;
+  const AName: string);
 var
   Folder: string;
   Picture: Graphics.TBitmap;
@@ -204,14 +212,14 @@ var
   X, Y: Integer;
 begin
   Folder := SysUtils.GetEnvironmentVariable('TYFPCODE_TEST_PICTURES');
-  if (Folder = '') or not Assigned(FForm) or not FForm.Visible then
+  if Folder = '' then
     Exit;
   Picture := Graphics.TBitmap.Create;
   Portable := TPortableNetworkGraphic.Create;
   try
     Picture.PixelFormat := pf32bit;
-    Picture.SetSize(FForm.Width, FForm.Height);
-    FForm.PaintTo(Picture.Canvas, 0, 0);
+    Picture.SetSize(AControl.Width, AControl.Height);
+    AControl.PaintTo(Picture.Canvas, 0, 0);
     for Y := 0 to Picture.Height - 1 do
       for X := 0 to Picture.Width - 1 do
         PLongWord(Picture.ScanLine[Y] + X * 4)^ :=

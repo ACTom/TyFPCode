@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, tyfpcode.app.commandcenter,
-  tyfpcode.app.quickpick, tyfpcode.core.buildcontext, tyfpcode.core.listsurface,
+  tyfpcode.app.quickpick, tyfpcode.build.platforms,
+  tyfpcode.core.buildcontext, tyfpcode.core.listsurface,
   tyfpcode.ui.quickpickview, test_list_support;
 
 type
@@ -208,6 +209,15 @@ begin
   end;
 end;
 
+function Offered: TTyPlatforms;
+begin
+  SetLength(Result, 2);
+  Result[0].Cpu := 'x86_64';
+  Result[0].Os := 'win64';
+  Result[1].Cpu := 'i386';
+  Result[1].Os := 'linux';
+end;
+
 procedure TQuickPickTests.ContextItemsListProjectsModesAndTargets;
 var
   Items: TTyPickItems;
@@ -215,7 +225,7 @@ var
 begin
   Target := Default(TTyBuildTarget);
   Items := BuildContextPickItems(['C:\w\alpha.lpi', 'C:\w\beta.lpi'],
-    'C:\w\beta.lpi', ['Debug', 'Release'], 'Release', Target, '');
+    'C:\w\beta.lpi', ['Debug', 'Release'], 'Release', Offered, Target, '');
   AssertTrue('the first project lists', IndexOfId(Items, 'project:C:\w\alpha.lpi') >= 0);
   AssertEquals('the second project is current', True,
     Items[IndexOfId(Items, 'project:C:\w\beta.lpi')].Current);
@@ -236,22 +246,20 @@ begin
     Items[IndexOfId(Items, 'target:')].Current);
   AssertEquals('a target reads Target', 'Target',
     Items[IndexOfId(Items, 'target:x86_64-win64')].Detail);
-  AssertTrue('every offered target lists',
-    (IndexOfId(Items, 'target:i386-win32') >= 0) and
-    (IndexOfId(Items, 'target:x86_64-linux') >= 0) and
-    (IndexOfId(Items, 'target:i386-linux') >= 0) and
-    (IndexOfId(Items, 'target:aarch64-linux') >= 0) and
-    (IndexOfId(Items, 'target:arm-linux') >= 0) and
-    (IndexOfId(Items, 'target:x86_64-darwin') >= 0) and
-    (IndexOfId(Items, 'target:aarch64-darwin') >= 0));
+  AssertEquals('by the name people know', 'Windows 64-bit',
+    Items[IndexOfId(Items, 'target:x86_64-win64')].Title);
+  AssertEquals('what has no compiler is not offered', -1,
+    IndexOfId(Items, 'target:aarch64-darwin'));
   Target.TargetCpu := 'i386';
   Target.TargetOs := 'linux';
-  Items := BuildContextPickItems([], '', [], '', Target, '');
+  Items := BuildContextPickItems([], '', [], '', Offered, Target,
+    '');
   AssertEquals('the active target is current', True,
     Items[IndexOfId(Items, 'target:i386-linux')].Current);
   AssertEquals('so the default is not', False,
     Items[IndexOfId(Items, 'target:')].Current);
-  Items := BuildContextPickItems([], '', ['Debug'], '', Target, '');
+  Items := BuildContextPickItems([], '', ['Debug'], '', Offered, Target,
+    '');
   AssertEquals('with no mode active the default mode is current', True,
     Items[IndexOfId(Items, 'mode:')].Current);
 end;
@@ -262,19 +270,24 @@ var
   Target: TTyBuildTarget;
 begin
   Target := Default(TTyBuildTarget);
-  Items := BuildContextPickItems([], '', [], '', Target, 'riscv64-linux');
+  Items := BuildContextPickItems([], '', [], '', Offered, Target,
+    'riscv64-linux');
   AssertTrue('the typed target lists',
     IndexOfId(Items, 'target:riscv64-linux') >= 0);
   AssertEquals('under Target', 'Target',
     Items[IndexOfId(Items, 'target:riscv64-linux')].Detail);
-  Items := BuildContextPickItems([], '', [], '', Target, 'hello');
-  AssertEquals('a word adds nothing', 10, Length(Items));
-  Items := BuildContextPickItems([], '', [], '', Target, 'i386-linux');
-  AssertEquals('a listed target is not offered twice', 10, Length(Items));
-  Items := BuildContextPickItems([], '', [], '', Target, 'a-b-c');
-  AssertEquals('three parts add nothing', 10, Length(Items));
-  Items := BuildContextPickItems([], '', [], '', Target, '-linux');
-  AssertEquals('a missing cpu adds nothing', 10, Length(Items));
+  Items := BuildContextPickItems([], '', [], '', Offered, Target,
+    'hello');
+  AssertEquals('a word adds nothing', 4, Length(Items));
+  Items := BuildContextPickItems([], '', [], '', Offered, Target,
+    'i386-linux');
+  AssertEquals('a listed target is not offered twice', 4, Length(Items));
+  Items := BuildContextPickItems([], '', [], '', Offered, Target,
+    'a-b-c');
+  AssertEquals('three parts add nothing', 4, Length(Items));
+  Items := BuildContextPickItems([], '', [], '', Offered, Target,
+    '-linux');
+  AssertEquals('a missing cpu adds nothing', 4, Length(Items));
 end;
 
 procedure TQuickPickTests.LaunchItemsListStartupAndProfiles;

@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, tyfpcode.core.project, tyfpcode.core.package,
   tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
-  tyfpcode.core.treesurface;
+  tyfpcode.core.treesurface, tyfpcode.build.platforms;
 
 resourcestring
   ProjectHeadingNoProject = 'No project is open.';
@@ -15,6 +15,9 @@ resourcestring
   ProjectSectionUnits = 'Files';
   ProjectSectionPackages = 'Required Packages';
   ProjectSectionBuildModes = 'Build Modes';
+  ProjectSectionPlatforms = 'Target Platforms';
+  ProjectSectionChoiceFormat = '%s (%s)';
+  ProjectAddCompiler = 'Add Cross Compiler...';
   ProjectMissingSuffix = ' - missing';
   ProjectDefaultSuffix = ' - default';
   ProjectNotLoaded = 'This target is not loaded.';
@@ -49,21 +52,28 @@ type
     GroupPath: string;
     Targets: array of TTyProjectTarget;
     ActivePath, StartupPath: string;
+    ActiveMode, ActivePlatform: string;
+    Platforms: TTyPlatforms;
   end;
 
   TTyProjectNodeKind = (pnkGroup, pnkProject, pnkPackage, pnkBuildMode,
-    pnkFile, pnkRequiredPackage, pnkSection, pnkProblem);
+    pnkFile, pnkRequiredPackage, pnkSection, pnkProblem, pnkPlatform,
+    pnkAddCompiler);
 
   TTyProjectView = class
   private
     FGraph: TTyWorkspaceGraph;
+    FKeys: array of string;
     FKinds: array of TTyProjectNodeKind;
     FNodeCount: Integer;
+    FOpened: TStringList;
+    FOwner: string;
+    FOwners: array of string;
     FPaths: array of string;
     FSurface: ITyTreeSurface;
     function Add(AParent: TTyTreeNodeId; const AText, AIcon: string;
       AExpanded: Boolean; AKind: TTyProjectNodeKind;
-      const APath: string): TTyTreeNodeId;
+      const APath: string; const AKey: string = ''): TTyTreeNodeId;
     function FindProject(const APath: string): TTyProject;
     function FindPackageFile(const APath: string): TTyPackage;
     procedure AddRequired(AParent: TTyTreeNodeId; const AName: string);
@@ -81,6 +91,8 @@ type
       AGraph: TTyWorkspaceGraph; const AFindings: TTyPackageHealthFindings;
       const AGenerations: TTyDesignerGenerationRows); overload;
     function NodeKind(ANode: TTyTreeNodeId): TTyProjectNodeKind;
+    function OwnerOf(ANode: TTyTreeNodeId): string;
+    procedure NoteExpanded(ANode: TTyTreeNodeId; AExpanded: Boolean);
     function TryPathForNode(ANode: TTyTreeNodeId; out APath: string): Boolean;
   end;
 
@@ -90,11 +102,13 @@ constructor TTyProjectView.Create(const ASurface: ITyTreeSurface);
 begin
   inherited Create;
   FSurface := ASurface;
+  FOpened := TStringList.Create;
 end;
 
 destructor TTyProjectView.Destroy;
 begin
   FSurface := nil;
+  FOpened.Free;
   inherited Destroy;
 end;
 
@@ -106,15 +120,30 @@ end;
 
 function TTyProjectView.Add(AParent: TTyTreeNodeId; const AText,
   AIcon: string; AExpanded: Boolean; AKind: TTyProjectNodeKind;
-  const APath: string): TTyTreeNodeId;
+  const APath: string; const AKey: string): TTyTreeNodeId;
+var
+  Key: string;
+  Place: Integer;
 begin
+  Key := AKey;
+  if Key = '' then
+    Key := AText;
+  if (AParent >= 0) and (AParent < FNodeCount) then
+    Key := FKeys[AParent] + '/' + Key;
+  Place := FOpened.IndexOfName(Key);
+  if Place >= 0 then
+    AExpanded := FOpened.ValueFromIndex[Place] = '1';
   Result := FSurface.AddNode(AParent, AText, AIcon, AExpanded);
   if Result >= Length(FKinds) then
   begin
+    SetLength(FKeys, Result * 2 + 16);
     SetLength(FKinds, Result * 2 + 16);
+    SetLength(FOwners, Result * 2 + 16);
     SetLength(FPaths, Result * 2 + 16);
   end;
+  FKeys[Result] := Key;
   FKinds[Result] := AKind;
+  FOwners[Result] := FOwner;
   FPaths[Result] := APath;
   if Result >= FNodeCount then
     FNodeCount := Result + 1;
@@ -163,30 +192,67 @@ end;
 procedure TTyProjectView.AddProject(AParent: TTyTreeNodeId;
   AProject: TTyProject; const AFacts: TTyProjectGroupFacts);
 var
-  Node, Section: TTyTreeNodeId;
+  Child, Node, Section: TTyTreeNodeId;
   Index: Integer;
-  Text, Icon, Suffix: string;
+  Text, Icon, Mode, Suffix: string;
+  IsActive: Boolean;
+
+  function Chosen(const ASection, AChoice: string): string;
+  begin
+    Result := ASection;
+    if AChoice <> '' then
+      Result := Format(ProjectSectionChoiceFormat, [ASection, AChoice]);
+  end;
+
 begin
   Text := ExtractFileName(AProject.Path);
+  FOwner := AProject.Path;
+  IsActive := SamePath(AProject.Path, AFacts.ActivePath);
+  Mode := AProject.DefaultBuildModeName;
+  if IsActive and (AFacts.ActiveMode <> '') then
+    Mode := AFacts.ActiveMode;
   if SamePath(AProject.Path, AFacts.StartupPath) then
     Icon := 'play'
   else
     Icon := 'app-window';
   Node := Add(AParent, Text, Icon, True, pnkProject, AProject.Path);
-  if SamePath(AProject.Path, AFacts.ActivePath) then
+  if IsActive then
     FSurface.EmphasiseNode(Node);
   if AProject.BuildModeCount > 0 then
   begin
-    Section := Add(Node, ProjectSectionBuildModes, 'sliders-horizontal',
-      False, pnkSection, '');
+    Section := Add(Node, Chosen(ProjectSectionBuildModes, Mode),
+      'sliders-horizontal', False, pnkSection, '',
+      ProjectSectionBuildModes);
     for Index := 0 to AProject.BuildModeCount - 1 do
     begin
       Suffix := '';
       if AProject.BuildModes[Index].IsDefault then
         Suffix := ProjectDefaultSuffix;
-      Add(Section, AProject.BuildModes[Index].Name + Suffix, '', False,
-        pnkBuildMode, '');
+      Child := Add(Section, AProject.BuildModes[Index].Name + Suffix, '',
+        False, pnkBuildMode, AProject.BuildModes[Index].Name);
+      if SameText(AProject.BuildModes[Index].Name, Mode) then
+        FSurface.EmphasiseNode(Child);
     end;
+  end;
+  if IsActive and (Length(AFacts.Platforms) > 0) then
+  begin
+    Index := High(AFacts.Platforms);
+    while (Index >= 0) and
+      (AFacts.Platforms[Index].Name <> AFacts.ActivePlatform) do
+      Dec(Index);
+    Suffix := AFacts.ActivePlatform;
+    if Index >= 0 then
+      Suffix := AFacts.Platforms[Index].Caption;
+    Section := Add(Node, Chosen(ProjectSectionPlatforms, Suffix), 'cpu',
+      False, pnkSection, '', ProjectSectionPlatforms);
+    for Index := 0 to High(AFacts.Platforms) do
+    begin
+      Child := Add(Section, AFacts.Platforms[Index].Caption, '', False,
+        pnkPlatform, AFacts.Platforms[Index].Name);
+      if AFacts.Platforms[Index].Name = AFacts.ActivePlatform then
+        FSurface.EmphasiseNode(Child);
+    end;
+    Add(Section, ProjectAddCompiler, 'plus', False, pnkAddCompiler, '');
   end;
   if AProject.UnitCount > 0 then
   begin
@@ -290,7 +356,10 @@ var
   GroupText: string;
 begin
   FGraph := AGraph;
+  FKeys := nil;
   FKinds := nil;
+  FOwner := '';
+  FOwners := nil;
   FPaths := nil;
   FNodeCount := 0;
   FSurface.BeginUpdate;
@@ -378,6 +447,20 @@ begin
   finally
     FSurface.EndUpdate;
   end;
+end;
+
+function TTyProjectView.OwnerOf(ANode: TTyTreeNodeId): string;
+begin
+  Result := '';
+  if (ANode >= 0) and (ANode < FNodeCount) then
+    Result := FOwners[ANode];
+end;
+
+procedure TTyProjectView.NoteExpanded(ANode: TTyTreeNodeId;
+  AExpanded: Boolean);
+begin
+  if (ANode >= 0) and (ANode < FNodeCount) then
+    FOpened.Values[FKeys[ANode]] := IntToStr(Ord(AExpanded));
 end;
 
 function TTyProjectView.NodeKind(ANode: TTyTreeNodeId): TTyProjectNodeKind;

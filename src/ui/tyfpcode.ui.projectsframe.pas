@@ -18,6 +18,7 @@ type
     CompileItem: TMenuItem;
     BuildItem: TMenuItem;
     OpenItem: TMenuItem;
+    AddCompilerItem: TMenuItem;
   private
     FSurface: TTyTreeViewSurface;
     FSurfaceRef: ITyTreeSurface;
@@ -30,6 +31,7 @@ type
       out APath: string): Boolean;
     function TrySelected(out AKind: TTyProjectNodeKind;
       out APath: string): Boolean;
+    function OwnerAt(ANode: PTyTreeNode): string;
     property Surface: TTyTreeViewSurface read FSurface;
     property View: TTyProjectView read FView;
   end;
@@ -44,6 +46,7 @@ begin
   FSurface := TTyTreeViewSurface.Create(ProjectsTree);
   FSurfaceRef := FSurface;
   FView := TTyProjectView.Create(FSurfaceRef);
+  FSurface.OnNodeExpandChanged := @FView.NoteExpanded;
   ProjectMenu.OnPopup := @HandleMenuPopup;
 end;
 
@@ -68,6 +71,11 @@ begin
   Result := Id <> TyNoTreeNode;
 end;
 
+function TTyProjectsFrame.OwnerAt(ANode: PTyTreeNode): string;
+begin
+  Result := FView.OwnerOf(FSurface.NodeOf(ANode));
+end;
+
 function TTyProjectsFrame.TrySelected(out AKind: TTyProjectNodeKind;
   out APath: string): Boolean;
 begin
@@ -84,7 +92,10 @@ begin
   IsProject := Found and (Kind = pnkProject);
   Openable := Found and (Path <> '') and
     (Kind in [pnkProject, pnkPackage, pnkFile, pnkRequiredPackage]);
-  ActivateItem.Visible := IsProject;
+  ActivateItem.Visible := IsProject or (Found and
+    (Kind in [pnkBuildMode, pnkPlatform]));
+  AddCompilerItem.Visible := Found and
+    (Kind in [pnkPlatform, pnkAddCompiler]);
   StartupItem.Visible := IsProject;
   CompileItem.Visible := IsProject;
   BuildItem.Visible := IsProject;

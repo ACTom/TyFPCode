@@ -39,9 +39,8 @@ implementation
 uses
   Process, tyfpcode.build.platforms, tyfpcode.core.toolchain,
   tyfpcode.create.builtin, tyfpcode.create.projectfile,
-  tyfpcode.core.buildcontext, tyfpcode.create.manifest,
-  tyfpcode.create.plan, tyfpcode.lang.contextbuilder,
-  tyfpcode.lazarus.lpiprovider, test_support;
+  tyfpcode.core.buildcontext, tyfpcode.lang.contextbuilder,
+  tyfpcode.lazarus.lpiprovider, test_project_support, test_support;
 
 const
   BuildDeadlineMs = 120000;
@@ -86,37 +85,8 @@ begin
 end;
 
 procedure TNewProjectsTests.CreateProject(const ATemplateId, AName: string);
-var
-  Catalog: TTyTemplateCatalog;
-  Done: TTyCreationResult;
-  Flow: TTyCreationFlow;
-  Input, Reason: string;
-  Plan: TTyGenerationPlan;
 begin
-  Input := 'ProjectName';
-  if ATemplateId = BuiltinLibraryId then
-    Input := 'LibraryName'
-  else if ATemplateId = BuiltinPackageId then
-    Input := 'PackageName';
-  Catalog := TTyTemplateCatalog.Create;
-  Flow := TTyCreationFlow.Create(Catalog, nil, nil);
-  try
-    RegisterBuiltinTemplates(Catalog);
-    AssertTrue(Flow.SelectTemplate(ATemplateId, Reason));
-    AssertTrue(Flow.SetInput(Input, AName, Reason));
-    Plan := Flow.BuildPlan(Reason);
-    try
-      AssertNotNull(AName + ' is planned: ' + Reason, Plan);
-      Done := Flow.CommitPlan(Plan, Folder('staging-' + AName),
-        Folder(AName), nil);
-      AssertTrue(AName + ' is created: ' + Done.Error, Done.Success);
-    finally
-      Plan.Free;
-    end;
-  finally
-    Flow.Free;
-    Catalog.Free;
-  end;
+  CreateTemplateProject(ATemplateId, AName, Folder(AName));
 end;
 
 function TNewProjectsTests.OpenProject(const AName: string): TTyProject;
