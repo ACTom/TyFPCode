@@ -14,9 +14,9 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="418"/>
+      <RevisionNr Value="419"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode language worker" InternalName="tyfpcode-langworker" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-langworker.exe" ProductName="TyFPCode" ProductVersion="0.9.418.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode language worker" InternalName="tyfpcode-langworker" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-langworker.exe" ProductName="TyFPCode" ProductVersion="0.9.419.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>
