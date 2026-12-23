@@ -227,7 +227,8 @@ begin
   Edit('editor.selectall', CommandTitleSelectAll, '', 'Ctrl+A');
   Edit('editor.togglecomment', CommandTitleToggleComment, '', 'Ctrl+/');
   Edit('editor.indent', CommandTitleIndent, 'indent-increase', 'Ctrl+I');
-  Edit('editor.unindent', CommandTitleUnindent, 'indent-decrease', 'Ctrl+U');
+  Edit('editor.unindent', CommandTitleUnindent, 'indent-decrease',
+    'Ctrl+U|Shift+Tab');
   Edit('editor.duplicateline', CommandTitleDuplicateLine, '', 'Ctrl+D');
   Edit('editor.deleteline', CommandTitleDeleteLine, '', 'Ctrl+Y');
   Edit('editor.movelineup', CommandTitleMoveLineUp, '',
@@ -294,8 +295,10 @@ begin
   Add('workbench.resetlayout', CommandTitleResetLayout, '', '');
   Add('workbench.theme.dark', CommandTitleThemeDark, '', '');
   Add('workbench.theme.light', CommandTitleThemeLight, '', '');
-  Add('editor.zoomin', CommandTitleZoomIn, 'zoom-in', 'Ctrl+=');
-  Add('editor.zoomout', CommandTitleZoomOut, 'zoom-out', 'Ctrl+-');
+  Add('editor.zoomin', CommandTitleZoomIn, 'zoom-in',
+    'Ctrl+=|Ctrl+NumPlus');
+  Add('editor.zoomout', CommandTitleZoomOut, 'zoom-out',
+    'Ctrl+-|Ctrl+NumMinus');
   Add('editor.zoomreset', CommandTitleZoomReset, '', 'Ctrl+0');
   Add('workbench.split', CommandTitleSplitEditor, 'columns-2', '');
   Add('editor.wrap', CommandTitleWrap, '', '');

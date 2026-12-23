@@ -50,6 +50,7 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    procedure Refill;
     procedure Bind(AAssignments: TTyKeyAssignments;
       AKeys: TTyKeybindingRegistry);
     procedure Filter(const AText: string);
@@ -64,6 +65,8 @@ resourcestring
   KeyboardConflictFormat = '%s is taken by %s. The one with your own key ' +
     'comes first.';
   KeyboardNoCommand = 'Select a command to give it a key.';
+  KeyboardTypes = '%s is needed for typing. Add Ctrl or Alt, or take a ' +
+    'function key.';
 
 implementation
 
@@ -229,8 +232,13 @@ var
   Rival: string;
   Spec: TTyCommandSpec;
 begin
-  AssignButton.Enabled := (FSelected <> '') and (Chord <> '') and
+  AssignButton.Enabled := (FSelected <> '') and IsCommandChord(Chord) and
     (Chord <> FKeys.ChordOf(FSelected));
+  if (Chord <> '') and not IsCommandChord(Chord) then
+  begin
+    ConflictLabel.Caption := Format(KeyboardTypes, [Chord]);
+    Exit;
+  end;
   Names := '';
   if FSelected <> '' then
     for Rival in FAssignments.Rivals(FSelected, Chord) do
@@ -251,6 +259,14 @@ procedure TTyKeyboardFrame.HandleKeyChange(Sender: TObject);
 begin
   if Assigned(FAssignments) then
     ShowConflict;
+end;
+
+procedure TTyKeyboardFrame.Refill;
+begin
+  if not Assigned(FAssignments) then
+    Exit;
+  Fill;
+  ShowCommand;
 end;
 
 procedure TTyKeyboardFrame.Changed;

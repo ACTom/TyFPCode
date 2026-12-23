@@ -59,7 +59,7 @@ var
 begin
   FKeys.Forget(ASpec.Id, KeySourceUser);
   Kept := FSettings.Values[KeySettingPrefix + ASpec.Id];
-  if (Kept = '') or ((Kept <> KeyTakenAway) and (NormalChord(Kept) = '')) then
+  if (Kept <> KeyTakenAway) and not IsCommandChord(Kept) then
     Exit;
   if Kept = KeyTakenAway then
     Kept := '';
@@ -83,12 +83,15 @@ end;
 
 function TTyKeyAssignments.Assign(const AId, AChord: string): Boolean;
 var
-  Chord: string;
+  Chord, Rival: string;
 begin
   Chord := NormalChord(AChord);
-  Result := (Chord <> '') and (SpecOf(AId).Id <> '');
+  Result := IsCommandChord(Chord) and (SpecOf(AId).Id <> '');
   if not Result then
     Exit;
+  for Rival in Rivals(AId, Chord) do
+    if NormalChord(FSettings.Values[KeySettingPrefix + Rival]) = Chord then
+      Write(Rival, '');
   if Chord = SpecOf(AId).Keys then
     Chord := '';
   Write(AId, Chord);
