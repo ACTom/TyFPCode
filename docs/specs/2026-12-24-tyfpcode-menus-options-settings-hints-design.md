@@ -51,7 +51,7 @@ and the registry runs them.
 | Search | Find, Find Next, Find Previous, Replace, Find in Files, Go to File, Go to Line, Go to Definition, Declaration or Body, References, Rename, Back, Forward, Next and Previous Problem |
 | View | Command Center, the side windows, the panel's pages, Object Inspector, Components, Form or Unit, Editor (wrap, line numbers, white space, minimap, zoom, split), Appearance (bars, theme, moving a window, Reset Layout), API Explorer, Notifications |
 | Project | New, Open, Add File, Remove File, View Source, Build Mode, Target Platform, Add Cross Compiler, Startup Project, Project Options |
-| Run | Run, Debug, Pause, Stop, the steps, Toggle Breakpoint, Build, Rebuild, Clean, Build All, Run Parameters, Run Profile, Deploy |
+| Run | Run, Debug, Pause, Stop, the steps, Toggle Breakpoint, Build, Rebuild, Build All, Run Parameters, Run Profile, Deploy |
 | Tools | Terminal, Tasks, Toolchain, Designer Packages, Restart Designer, Keyboard Shortcuts, Settings, Open Settings File |
 | Help | Welcome, Keyboard Shortcuts, About |
 
@@ -60,14 +60,17 @@ commands when it opens. Recent files, build modes and platforms are lists filled
 
 **What the entries need and did not exist.** A find bar with case, whole word, previous, next, a count and
 replace; Go to Line in the quick pick; back and forward over the places the user jumped from; Save As, Save All,
-Close All and Close Project from the window; adding a file to the project and taking one out; Rebuild and Clean;
-an About box.
+Close All and Close Project from the window; adding a file to the project and taking one out; Rebuild; an About
+box.
 
 Ruling: the keys are Lazarus's where Lazarus has one, as the workbench's already are, and VS Code's otherwise —
 cost if wrong: one table to change, and the user can change each of them.
 
 Ruling: chords are single strokes; ATSynEdit's own two-stroke keys keep working in the editor — cost if wrong:
 VS Code's Ctrl+K pairs are asked for.
+
+Ruling: there is no Clean — `lazbuild` has none, and which files of an output folder are the build's cannot be
+told safely when it is the source folder; Rebuild compiles everything again — cost if wrong: one command more.
 
 Ruling: the build commands are in Run, as in Lazarus, not in a menu of their own — the bar shares the title bar
 with the Command Center and the run bar — cost if wrong: one table to change.

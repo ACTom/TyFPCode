@@ -17,7 +17,7 @@ record in [`stage-3.md`](../acceptance/stage-3.md). Four stacked branches, one g
 | 4 | Edit commands on the editor, the design and a text field | Each entry changes what has the focus, and is greyed where it cannot act |
 | 5 | Find bar with options, previous, count and replace | Used through the window; replacing is one undo step |
 | 6 | Go to Line, Back and Forward, next and previous problem | Used through the window |
-| 7 | Save As, Save All, Close All, Close Project, recent files, Rebuild, Clean, adding and removing a file, About | Used through the window; the project file keeps every other line |
+| 7 | Save As, Save All, Close All, Close Project, recent files, Rebuild, adding and removing a file, About | Used through the window; the project file keeps every other line |
 
 ### `feature/0.9-settings` (0.9.421.0)
 
