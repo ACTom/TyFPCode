@@ -3583,6 +3583,7 @@ begin
   Names.UnitName := FProjectUnits.FreeName(FProject, AFolder, 'unit');
   Names.FormName := FProjectUnits.FreeName(FProject, AFolder, 'Form');
   Names.FrameName := FProjectUnits.FreeName(FProject, AFolder, 'Frame');
+  Names.DialogName := FProjectUnits.FreeName(FProject, AFolder, 'Dialog');
   Names.DataModuleName := FProjectUnits.FreeName(FProject, AFolder,
     'DataModule');
   for Form in FProjectUnits.Forms(FProject) do

@@ -27,6 +27,7 @@ type
   published
     procedure ANewFormJoinsTheProjectAndOpensInTheDesigner;
     procedure ANewFrameIsPlacedFromThePalette;
+    procedure ANewDialogIsATyControlsDialog;
     procedure ANewDataModuleTakesComponentsThatAreNotSeen;
     procedure AFormInheritsFromOneOfTheProject;
     procedure ARenamedFormIsFollowedWhenItIsSaved;
@@ -185,7 +186,9 @@ begin
     Form.EditorTabs[Form.EditorTabs.Active].View = mvDesign);
   ShowDesignOf('Form2');
   AssertEquals('of its own class', 'TForm2', Designer.Scene.RootClass);
-  PlaceComponent('TTyButton', 40, 40);
+  AssertTrue('its title bar is drawn',
+    DesignSceneIndexOf(Designer.Scene, 'TyTitleBar1') >= 0);
+  PlaceComponent('TTyButton', 40, 60);
   AssertHas('and takes a component', 'object TyButton1: TTyButton', LfmText);
   AssertTrue('the project knows the unit',
     Form.Controller.Project.IndexOfUnitPath(Root + 'unit2.pas') >= 0);
@@ -200,6 +203,8 @@ begin
   OpenDemo;
   ChooseFromFileMenu('New Frame');
   ShowDesignOf('Frame1');
+  AssertHas('it descends from the frame of TyControls',
+    'TFrame1 = class(TTyFrame)', UnitText);
   AssertEquals('a frame is not created by the program', 0,
     Pos('TFrame1', OnDisk('demo.lpr')));
   PlaceComponent('TButton', 24, 24);
@@ -217,6 +222,22 @@ begin
   AssertEquals('and what is in it is drawn', 'TButton', Designer.Scene.Items[
     DesignSceneIndexOf(Designer.Scene, Designer.Primary + '.Button1')]
     .ClassName);
+end;
+
+procedure TMainFormNewFormsTests.ANewDialogIsATyControlsDialog;
+begin
+  OpenDemo;
+  ChooseFromFileMenu('New Dialog');
+  ShowDesignOf('Dialog1');
+  AssertHas('it descends from the dialog of TyControls',
+    'TDialog1 = class(TTyDialog)', UnitText);
+  AssertHas('the project calls it a form',
+    '<ResourceBaseClass Value="Form"/>', OnDisk('demo.lpi'));
+  AssertHas('and has its package', '<PackageName Value="tycontrols"/>',
+    OnDisk('demo.lpi'));
+  PlaceComponent('TTyEdit', 40, 80);
+  AssertHas('it takes a component', 'object TyEdit1: TTyEdit', LfmText);
+  KeepPicture('NewDialog-1');
 end;
 
 procedure TMainFormNewFormsTests.ANewDataModuleTakesComponentsThatAreNotSeen;
@@ -477,6 +498,9 @@ var
 
 begin
   StartApplication('Walk', 'TyControls Application');
+  AssertHas('the form has its title bar', 'TitleBar = TyTitleBar1', LfmText);
+  AssertHas('and its style controller', 'Controller = TyStyleController1',
+    LfmText);
   AssertTrue('the inspector shows with the design', Inspector.IsVisible);
   AssertTrue('and the components', Palette.IsVisible);
   KeepPicture('Walk-1-start');
@@ -486,10 +510,13 @@ begin
   Palette.Palette.Expanded[Group] := True;
   Palette.Palette.SelectItem(Group, Item);
   Drag(240, 64, 400, 160);
-  Click(Designer.Scene.RootName);
+  Designer.Select([Designer.Scene.RootName]);
+  Settle;
   Palette.PlaceOf('TTyButton', Group, Item);
   Palette.Palette.OnItemDblClick(Palette.Palette, Group, Item);
   Settle;
+  AssertTrue('a double click places below the title bar',
+    PlaceOf('TyButton1').StartsWith('8,40,'));
   AssertEquals('three ways to place', '240,64,160,96', PlaceOf('TyMemo1'));
   Click('TyButton1');
   Designer.MoveSelection(40, 200, 0, 0);

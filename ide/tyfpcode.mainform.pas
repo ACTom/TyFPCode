@@ -384,6 +384,7 @@ type
     procedure OpenApiExplorer;
     procedure HandleNewItemClick(Sender: TObject);
     procedure HandleNewFormClick(Sender: TObject);
+    procedure HandleNewDialogClick(Sender: TObject);
     procedure HandleNewFrameClick(Sender: TObject);
     procedure HandleNewDataModuleClick(Sender: TObject);
     procedure CreateItem(const ATemplateId: string);
@@ -1150,6 +1151,7 @@ resourcestring
   CommandTitleAnchorEditor = 'Anchor Editor';
   RestartDesignerUnavailable = 'No form has been designed yet.';
   CommandTitleNewForm = 'New Form';
+  CommandTitleNewDialog = 'New Dialog';
   CommandTitleNewFrame = 'New Frame';
   CommandTitleNewDataModule = 'New Data Module';
   CommandTitleDeploy = 'Deploy';
@@ -1514,6 +1516,7 @@ begin
   FileTop.Caption := '&File';
   FileTop.Add(NewMenuLeaf(FileNewItemCaption, @HandleNewItemClick));
   FileTop.Add(NewMenuLeaf(CommandTitleNewForm, @HandleNewFormClick));
+  FileTop.Add(NewMenuLeaf(CommandTitleNewDialog, @HandleNewDialogClick));
   FileTop.Add(NewMenuLeaf(CommandTitleNewFrame, @HandleNewFrameClick));
   FileTop.Add(NewMenuLeaf(CommandTitleNewDataModule,
     @HandleNewDataModuleClick));
@@ -3029,6 +3032,8 @@ begin
     CommandTitleRestartDesigner, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.newform',
     CommandTitleNewForm, 'File');
+  FCenterRegistry.RegisterCommand('workbench.newdialog',
+    CommandTitleNewDialog, 'File');
   FCenterRegistry.RegisterCommand('workbench.newframe',
     CommandTitleNewFrame, 'File');
   FCenterRegistry.RegisterCommand('workbench.newdatamodule',
@@ -3160,6 +3165,7 @@ begin
   FCenterRegistry.SetEnabled('workbench.notifications', True, '');
   FCenterRegistry.SetEnabled('workbench.newitem', True, '');
   FCenterRegistry.SetEnabled('workbench.newform', True, '');
+  FCenterRegistry.SetEnabled('workbench.newdialog', True, '');
   FCenterRegistry.SetEnabled('workbench.designerpackages', True, '');
   if Assigned(FDesignDesk) then
     FCenterRegistry.SetEnabled('workbench.anchoreditor', True, '')
@@ -4834,6 +4840,8 @@ begin
   end
   else if AId = 'workbench.newform' then
     CreateItem(BuiltinVisualFormId)
+  else if AId = 'workbench.newdialog' then
+    CreateItem(BuiltinDialogId)
   else if AId = 'workbench.newframe' then
     CreateItem(BuiltinFrameId)
   else if AId = 'workbench.newdatamodule' then
@@ -7643,6 +7651,11 @@ end;
 procedure TMainForm.HandleNewFormClick(Sender: TObject);
 begin
   CreateItem(BuiltinVisualFormId);
+end;
+
+procedure TMainForm.HandleNewDialogClick(Sender: TObject);
+begin
+  CreateItem(BuiltinDialogId);
 end;
 
 procedure TMainForm.HandleNewFrameClick(Sender: TObject);

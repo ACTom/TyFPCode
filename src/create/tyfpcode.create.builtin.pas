@@ -24,6 +24,8 @@ const
   BuiltinFrameId = 'builtin.frame';
   BuiltinDataModuleId = 'builtin.data-module';
   BuiltinInheritedFormId = 'builtin.inherited-form';
+  BuiltinDialogId = 'builtin.dialog';
+  BuiltinLclFrameId = 'builtin.lcl-frame';
   BuiltinDesignerHostRefusal =
     'Visual templates require a Designer Host, which is not available in this row (Ruling 103).';
 
@@ -140,6 +142,7 @@ type
     FormName: string;
     FrameName: string;
     DataModuleName: string;
+    DialogName: string;
     Ancestors: array of string;
   end;
 
@@ -158,6 +161,17 @@ const
 
 type
   TTyResolvedArray = array of TTyResolvedParameter;
+
+  TTyDesignedItem = record
+    UnitName: string;
+    Name: string;
+    Ancestor: string;
+    Units: string;
+    Keyword: string;
+    Fields: TStringArray;
+    Body: TStringArray;
+    HasVariable: Boolean;
+  end;
 
 function RelToNative(const ARelPath: string): string;
 var
@@ -366,65 +380,165 @@ begin
     Result := Result + Line + #13#10;
 end;
 
-procedure EmitDesignedUnit(const APlan: TTyGenerationPlan;
-  const AUnit, AName, AAncestor, AUses, AObject: string;
-  const ABody: array of string);
+function Joined(const AFirst, ASecond: array of string): TStringArray;
 var
-  Body: string;
+  Index: Integer;
 begin
-  APlan.AddTextFile(AUnit + '.pas', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf, Lines([
-    'unit ' + AUnit + ';',
+  SetLength(Result, Length(AFirst) + Length(ASecond));
+  for Index := 0 to High(AFirst) do
+    Result[Index] := AFirst[Index];
+  for Index := 0 to High(ASecond) do
+    Result[Length(AFirst) + Index] := ASecond[Index];
+end;
+
+procedure EmitDesignedUnit(const APlan: TTyGenerationPlan;
+  const AItem: TTyDesignedItem);
+var
+  Tail: TStringArray;
+begin
+  Tail := nil;
+  if AItem.HasVariable then
+    Tail := ['var', '  ' + AItem.Name + ': T' + AItem.Name + ';', ''];
+  APlan.AddTextFile(AItem.UnitName + '.pas', PlanTextEncodingUtf8,
+    PlanLineEndingCrlf, Lines(Joined(Joined(Joined([
+    'unit ' + AItem.UnitName + ';',
     '',
     '{$mode objfpc}{$H+}',
     '',
     'interface',
     '',
     'uses',
-    '  ' + AUses + ';',
+    '  ' + AItem.Units + ';',
     '',
     'type',
-    '  T' + AName + ' = class(' + AAncestor + ')',
+    '  T' + AItem.Name + ' = class(' + AItem.Ancestor + ')'],
+    AItem.Fields), Joined([
     '  private',
     '',
     '  public',
     '',
     '  end;',
-    '',
-    'var',
-    '  ' + AName + ': T' + AName + ';',
-    '',
+    ''], Tail)), [
     'implementation',
     '',
     '{$R *.lfm}',
     '',
-    'end.']));
-  Body := Lines(ABody);
-  APlan.AddTextFile(AUnit + '.lfm', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf, AObject + ' ' + AName + ': T' + AName + #13#10 +
-    Body + 'end' + #13#10);
+    'end.'])));
+  APlan.AddTextFile(AItem.UnitName + '.lfm', PlanTextEncodingUtf8,
+    PlanLineEndingCrlf, Lines(Joined(Joined([AItem.Keyword + ' ' +
+    AItem.Name + ': T' + AItem.Name], AItem.Body), ['end'])));
 end;
 
-procedure EmitForm(const APlan: TTyGenerationPlan; const AUnit, AName,
-  ACaption, AAncestor, AUses: string);
+function DesignedItem(const AUnitName, AName, AAncestor, AUnits: string
+  ): TTyDesignedItem;
 begin
-  EmitDesignedUnit(APlan, AUnit, AName, AAncestor, AUses, 'object', [
-    '  Left = 100',
+  Result := Default(TTyDesignedItem);
+  Result.UnitName := AUnitName;
+  Result.Name := AName;
+  Result.Ancestor := AAncestor;
+  Result.Units := AUnits;
+  Result.Keyword := 'object';
+  Result.HasVariable := True;
+end;
+
+function LclForm(const AUnitName, AName, ACaption: string): TTyDesignedItem;
+begin
+  Result := DesignedItem(AUnitName, AName, 'TForm', FormUnits);
+  Result.Body := [
+    '  Left = 300',
     '  Height = 320',
-    '  Top = 100',
+    '  Top = 200',
     '  Width = 480',
     '  Caption = ''' + ACaption + '''',
     '  ClientHeight = 320',
-    '  ClientWidth = 480']);
+    '  ClientWidth = 480'];
+end;
+
+function TyControlsForm(const AUnitName, AName, ACaption: string;
+  AWithController: Boolean): TTyDesignedItem;
+var
+  BarStyle, FormStyle, Style: TStringArray;
+begin
+  Result := DesignedItem(AUnitName, AName, 'TTyForm', FormUnits + ',' +
+    #13#10 + '  tyControls.Form');
+  Result.Fields := ['    TyTitleBar1: TTyTitleBar;'];
+  BarStyle := nil;
+  FormStyle := nil;
+  Style := nil;
+  if AWithController then
+  begin
+    Result.Units := Result.Units + ', tyControls.Controller';
+    Result.Fields := Joined(Result.Fields, [
+      '    TyStyleController1: TTyStyleController;']);
+    FormStyle := ['  Controller = TyStyleController1'];
+    BarStyle := ['    Controller = TyStyleController1'];
+    Style := [
+      '  object TyStyleController1: TTyStyleController',
+      '    Left = 64',
+      '    Top = 48',
+      '  end'];
+  end;
+  Result.Body := Joined(Joined(Joined([
+    '  Left = 300',
+    '  Height = 320',
+    '  Top = 200',
+    '  Width = 480',
+    '  Caption = ''' + ACaption + ''''],
+    FormStyle), Joined([
+    '  TitleBar = TyTitleBar1',
+    '  object TyTitleBar1: TTyTitleBar',
+    '    Left = 0',
+    '    Height = 32',
+    '    Top = 0',
+    '    Width = 480',
+    '    Align = alTop'],
+    BarStyle)), Joined(['  end'], Style));
+end;
+
+function TyControlsDialog(const AUnitName, AName: string): TTyDesignedItem;
+begin
+  Result := DesignedItem(AUnitName, AName, 'TTyDialog', FormUnits + ',' +
+    #13#10 + '  tyControls.Form, tyControls.Dialogs');
+  Result.Body := [
+    '  Left = 300',
+    '  Height = 320',
+    '  Top = 200',
+    '  Width = 480',
+    '  BorderIcons = [biSystemMenu]',
+    '  Caption = ''' + AName + ''''];
+end;
+
+function FrameItem(const AUnitName, AName, AAncestor, AUnits: string
+  ): TTyDesignedItem;
+begin
+  Result := DesignedItem(AUnitName, AName, AAncestor, AUnits);
+  Result.HasVariable := False;
+  Result.Body := [
+    '  Left = 0',
+    '  Height = 240',
+    '  Top = 0',
+    '  Width = 320',
+    '  ClientHeight = 240',
+    '  ClientWidth = 320',
+    '  TabOrder = 0'];
 end;
 
 procedure EmitVisualApplication(const APlan: TTyGenerationPlan;
-  const AEffective: TTyResolvedArray; const AAncestor, AUses,
-  AProgramUses, APackage: string);
+  const AEffective: TTyResolvedArray; AStyled: Boolean);
 var
-  Project: string;
+  Package, ProgramUnits, Project: string;
+  Themes: TStringArray;
 begin
   Project := ValueOf(AEffective, 'ProjectName', 'MyApp');
+  Package := 'LCL';
+  ProgramUnits := 'Interfaces, Forms';
+  Themes := nil;
+  if AStyled then
+  begin
+    Package := 'tycontrols';
+    ProgramUnits := 'Interfaces, Forms, tyControls.BuiltinThemes';
+    Themes := ['  TyRegisterBuiltinThemes;'];
+  end;
   APlan.AddTextFile(Project + '.lpi', PlanTextEncodingUtf8,
     PlanLineEndingCrlf, Lines([
     '<?xml version="1.0" encoding="UTF-8"?>',
@@ -453,7 +567,7 @@ begin
     '    </RunParams>',
     '    <RequiredPackages>',
     '      <Item>',
-    '        <PackageName Value="' + APackage + '"/>',
+    '        <PackageName Value="' + Package + '"/>',
     '      </Item>',
     '    </RequiredPackages>',
     '    <Units>',
@@ -505,7 +619,7 @@ begin
     '  </Debugging>',
     '</CONFIG>']));
   APlan.AddTextFile(Project + '.lpr', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf, Lines([
+    PlanLineEndingCrlf, Lines(Joined(Joined([
     'program ' + Project + ';',
     '',
     '{$mode objfpc}{$H+}',
@@ -514,20 +628,27 @@ begin
     '  {$IFDEF UNIX}',
     '  cthreads,',
     '  {$ENDIF}',
-    '  ' + AProgramUses + ', unit1;',
+    '  ' + ProgramUnits + ', unit1;',
     '',
     '{$R *.res}',
     '',
     'begin',
     '  RequireDerivedFormResource := True;',
     '  Application.Scaled := True;',
-    '  Application.Initialize;',
+    '  {$PUSH}{$WARN 5044 OFF}',
+    '  Application.MainFormOnTaskbar := True;',
+    '  {$POP}',
+    '  Application.Initialize;'],
+    Themes), [
     '  Application.CreateForm(TForm1, Form1);',
     '  Application.Run;',
-    'end.']));
-  EmitForm(APlan, 'unit1', 'Form1', Project, AAncestor, AUses);
+    'end.'])));
+  if AStyled then
+    EmitDesignedUnit(APlan, TyControlsForm('unit1', 'Form1', Project, True))
+  else
+    EmitDesignedUnit(APlan, LclForm('unit1', 'Form1', Project));
   APlan.AddGraphEdit('unit1.pas', 'unit1');
-  APlan.AddDependency(APackage, '');
+  APlan.AddDependency(Package, '');
   APlan.AddPostAction(PostActionOpenDocument, Project + '.lpi');
   APlan.AddPostAction(PostActionOpenDesigner, 'unit1.pas');
 end;
@@ -535,55 +656,55 @@ end;
 procedure EmitDesignedItem(const APlan: TTyGenerationPlan;
   const AEffective: TTyResolvedArray; const ATemplateId: string);
 var
-  Ancestor, Name_, Unit_: string;
+  Ancestor, NameText, UnitName: string;
   Dot: Integer;
+  Item: TTyDesignedItem;
 begin
-  Unit_ := ValueOf(AEffective, 'UnitName', 'unit2');
-  Name_ := ValueOf(AEffective, 'FormName', 'Form2');
+  UnitName := ValueOf(AEffective, 'UnitName', 'unit2');
+  NameText := ValueOf(AEffective, 'FormName', 'Form2');
   case ATemplateId of
     BuiltinVisualFormId:
-      begin
-        EmitForm(APlan, Unit_, Name_, Name_, 'TTyForm',
-          FormUnits + ',' + #13#10 + '  tyControls.Form');
-        APlan.AddDependency('tycontrols', '');
-      end;
-    BuiltinLclFormId:
-      begin
-        EmitForm(APlan, Unit_, Name_, Name_, 'TForm', FormUnits);
-        APlan.AddDependency('LCL', '');
-      end;
+      Item := TyControlsForm(UnitName, NameText, NameText, False);
+    BuiltinDialogId:
+      Item := TyControlsDialog(UnitName, NameText);
     BuiltinFrameId:
-      begin
-        EmitDesignedUnit(APlan, Unit_, Name_, 'TFrame',
-          'Classes, SysUtils, Forms, Controls', 'object', [
-          '  Left = 0',
-          '  Height = 240',
-          '  Top = 0',
-          '  Width = 320',
-          '  ClientHeight = 240',
-          '  ClientWidth = 320',
-          '  TabOrder = 0']);
-        APlan.AddDependency('LCL', '');
-      end;
+      Item := FrameItem(UnitName, NameText, 'TTyFrame',
+        'Classes, SysUtils, Forms, Controls, tyControls.Frame');
+    BuiltinLclFormId:
+      Item := LclForm(UnitName, NameText, NameText);
+    BuiltinLclFrameId:
+      Item := FrameItem(UnitName, NameText, 'TFrame',
+        'Classes, SysUtils, Forms, Controls');
     BuiltinDataModuleId:
-      EmitDesignedUnit(APlan, Unit_, Name_, 'TDataModule',
-        'Classes, SysUtils', 'object', [
-        '  OldCreateOrder = False',
-        '  Height = 240',
-        '  HorizontalOffset = 100',
-        '  VerticalOffset = 100',
-        '  Width = 320']);
+      begin
+        Item := DesignedItem(UnitName, NameText, 'TDataModule',
+          'Classes, SysUtils');
+        Item.Body := [
+          '  OldCreateOrder = False',
+          '  Height = 240',
+          '  HorizontalOffset = 100',
+          '  VerticalOffset = 100',
+          '  Width = 320'];
+      end;
     BuiltinInheritedFormId:
       begin
         Ancestor := ValueOf(AEffective, 'Ancestor', 'unit1.TForm1');
         Dot := LastDelimiter('.', Ancestor);
-        EmitDesignedUnit(APlan, Unit_, Name_,
-          Copy(Ancestor, Dot + 1, MaxInt), FormUnits + ',' + #13#10 + '  ' +
-          Copy(Ancestor, 1, Dot - 1), 'inherited', []);
+        Item := DesignedItem(UnitName, NameText, Copy(Ancestor, Dot + 1,
+          MaxInt), FormUnits + ',' + #13#10 + '  ' + Copy(Ancestor, 1,
+          Dot - 1));
+        Item.Keyword := 'inherited';
       end;
   end;
-  APlan.AddGraphEdit(Unit_ + '.pas', Unit_);
-  APlan.AddPostAction(PostActionOpenDesigner, Unit_ + '.pas');
+  EmitDesignedUnit(APlan, Item);
+  case ATemplateId of
+    BuiltinVisualFormId, BuiltinDialogId, BuiltinFrameId:
+      APlan.AddDependency('tycontrols', '');
+    BuiltinLclFormId, BuiltinLclFrameId:
+      APlan.AddDependency('LCL', '');
+  end;
+  APlan.AddGraphEdit(UnitName + '.pas', UnitName);
+  APlan.AddPostAction(PostActionOpenDesigner, UnitName + '.pas');
 end;
 
 class function TTyBuiltinPostActionPolicy.IsScriptTarget(
@@ -995,15 +1116,14 @@ begin
     else if SameText(FSelected.TemplateId, BuiltinUnitWithTestId) then
       EmitUnitWithTest(Plan, Effective)
     else if SameText(FSelected.TemplateId, BuiltinVisualApplicationId) then
-      EmitVisualApplication(Plan, Effective, 'TTyForm',
-        FormUnits + ',' + #13#10 + '  tyControls.Form',
-        'Interfaces, Forms, tyControls.Form', 'tycontrols')
+      EmitVisualApplication(Plan, Effective, True)
     else if SameText(FSelected.TemplateId, BuiltinLclApplicationId) then
-      EmitVisualApplication(Plan, Effective, 'TForm', FormUnits,
-        'Interfaces, Forms', 'LCL')
+      EmitVisualApplication(Plan, Effective, False)
     else if SameText(FSelected.TemplateId, BuiltinVisualFormId) or
       SameText(FSelected.TemplateId, BuiltinLclFormId) or
       SameText(FSelected.TemplateId, BuiltinFrameId) or
+      SameText(FSelected.TemplateId, BuiltinDialogId) or
+      SameText(FSelected.TemplateId, BuiltinLclFrameId) or
       SameText(FSelected.TemplateId, BuiltinDataModuleId) or
       SameText(FSelected.TemplateId, BuiltinInheritedFormId) then
       EmitDesignedItem(Plan, Effective, FSelected.TemplateId)
@@ -1245,7 +1365,8 @@ begin
   Manifest := TTyTemplateManifest.Create(BuiltinVisualApplicationId,
     'TyControls Application', TemplateSourceBuiltin,
     BuiltinTemplateVersion, takProject);
-  Manifest.SetDescription('Creates a TyControls application.');
+  Manifest.SetDescription('Creates a TyControls application. Its main form ' +
+    'has a title bar and a style controller.');
   Manifest.SetAuthor('TyFPCode');
   Manifest.SetLicense('MIT');
   AddBuiltinParam(Manifest, 'ProjectName', tikPascalIdentifier,
@@ -1261,14 +1382,20 @@ begin
   AddBuiltinParam(Manifest, 'ProjectName', tikPascalIdentifier,
     'MyApp', 'Project name');
   ACatalog.Register(Manifest);
-  RegisterDesignedItem(ACatalog, BuiltinVisualFormId, 'Form',
-    'Creates a TyControls form and lets the project create it.', 'Form2',
-    'Form name');
+  RegisterDesignedItem(ACatalog, BuiltinVisualFormId, 'TyControls Form',
+    'Creates a TyControls form with its title bar.', 'Form2', 'Form name');
+  RegisterDesignedItem(ACatalog, BuiltinDialogId, 'TyControls Dialog',
+    'Creates a TyControls dialog. It brings its own title bar and button ' +
+    'bar.', 'Dialog2', 'Dialog name');
+  RegisterDesignedItem(ACatalog, BuiltinFrameId, 'TyControls Frame',
+    'Creates a frame to be placed on forms. It shows the theme of the ' +
+    'form it is on.', 'Frame2', 'Frame name');
   RegisterDesignedItem(ACatalog, BuiltinLclFormId, 'LCL Form',
     'Creates a plain TForm and lets the project create it.', 'Form2',
     'Form name');
-  RegisterDesignedItem(ACatalog, BuiltinFrameId, 'Frame',
-    'Creates a frame to be placed on forms.', 'Frame2', 'Frame name');
+  RegisterDesignedItem(ACatalog, BuiltinLclFrameId, 'LCL Frame',
+    'Creates a plain TFrame to be placed on forms.', 'Frame2',
+    'Frame name');
   RegisterDesignedItem(ACatalog, BuiltinDataModuleId, 'Data Module',
     'Creates a data module for components that are not seen.',
     'DataModule2', 'Data module name');
@@ -1300,6 +1427,8 @@ begin
   Suggest(BuiltinVisualFormId, ANames.FormName);
   Suggest(BuiltinLclFormId, ANames.FormName);
   Suggest(BuiltinFrameId, ANames.FrameName);
+  Suggest(BuiltinLclFrameId, ANames.FrameName);
+  Suggest(BuiltinDialogId, ANames.DialogName);
   Suggest(BuiltinDataModuleId, ANames.DataModuleName);
   Suggest(BuiltinInheritedFormId, ANames.FormName);
   Manifest := ACatalog.FindById(BuiltinInheritedFormId);

@@ -31,7 +31,7 @@
             <Filename Value="../build/$(BuildMode)/bin/tyfpcode.tests"/>
           </Target>
           <SearchPaths>
-            <OtherUnitFiles Value="unit;support;integration;../ide;../worker/cli;../worker/debugadapter;../worker/diagcollector;../worker/docworker;../worker/extdemo;../worker/langworker;../worker/testadapter"/>
+            <OtherUnitFiles Value="unit;support;integration;../ide;../worker/cli;../worker/debugadapter;../worker/diagcollector;../worker/docworker;../worker/extdemo;../worker/langworker;../worker/testadapter;$PkgDir(tycontrols)/designtime"/>
             <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode.tests"/>
           </SearchPaths>
           <CodeGeneration>
@@ -931,7 +931,7 @@
       <Filename Value="../build/$(BuildMode)/bin/tyfpcode.tests"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="unit;support;integration;../ide;../worker/cli;../worker/debugadapter;../worker/diagcollector;../worker/docworker;../worker/extdemo;../worker/langworker;../worker/testadapter"/>
+      <OtherUnitFiles Value="unit;support;integration;../ide;../worker/cli;../worker/debugadapter;../worker/diagcollector;../worker/docworker;../worker/extdemo;../worker/langworker;../worker/testadapter;$PkgDir(tycontrols)/designtime"/>
       <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode.tests"/>
     </SearchPaths>
     <CodeGeneration>
