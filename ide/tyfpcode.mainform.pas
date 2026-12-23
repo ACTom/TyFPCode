@@ -2514,7 +2514,6 @@ begin
   FToolWindowsLoading := True;
   FToolImages := TTyLucideImageList.Create(Self);
   FToolImages.Name := 'ToolImages';
-  FToolImages.MultiResolution := False;
   FToolImages.Names.BeginUpdate;
   try
     FToolImages.Names.Add('folder');

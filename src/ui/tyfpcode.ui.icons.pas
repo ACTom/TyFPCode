@@ -45,7 +45,6 @@ begin
   inherited Create;
   FIndexes := TFPDataHashTable.Create;
   FImages := TTyLucideImageList.Create(nil);
-  FImages.MultiResolution := False;
 end;
 
 destructor TTyIconStore.Destroy;
