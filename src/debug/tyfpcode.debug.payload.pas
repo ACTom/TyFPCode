@@ -22,6 +22,7 @@ type
     Arguments: TStringArray;
     WorkingDirectory: string;
     OutputPath: string;
+    Environment: TStringArray;
   end;
 
   TTyDebugStop = record
@@ -263,7 +264,7 @@ end;
 function EncodeDebugLaunch(const ALaunch: TTyDebugLaunch): string;
 var
   Document: TJSONObject;
-  Arguments: TJSONArray;
+  Arguments, Environment: TJSONArray;
   Index: Integer;
 begin
   Document := TJSONObject.Create;
@@ -275,6 +276,10 @@ begin
     Document.Add('arguments', Arguments);
     Document.Add('cwd', ALaunch.WorkingDirectory);
     Document.Add('output', ALaunch.OutputPath);
+    Environment := TJSONArray.Create;
+    for Index := 0 to High(ALaunch.Environment) do
+      Environment.Add(ALaunch.Environment[Index]);
+    Document.Add('environment', Environment);
     Result := Document.AsJSON;
   finally
     Document.Free;
@@ -284,7 +289,7 @@ end;
 function DecodeDebugLaunch(const AText: string; out ALaunch: TTyDebugLaunch;
   out AReason: string): Boolean;
 var
-  Arguments: TJSONArray;
+  Arguments, Environment: TJSONArray;
   Document: TJSONObject;
   Index: Integer;
 begin
@@ -303,6 +308,13 @@ begin
         ALaunch.Arguments[Index] := Arguments.Items[Index].AsString;
     ALaunch.WorkingDirectory := TextOf(Document, 'cwd');
     ALaunch.OutputPath := TextOf(Document, 'output');
+    Result := ListOf(Document, 'environment', Environment, AReason);
+    if not Result then
+      Exit;
+    SetLength(ALaunch.Environment, Environment.Count);
+    for Index := 0 to Environment.Count - 1 do
+      if Environment.Items[Index].JSONType = jtString then
+        ALaunch.Environment[Index] := Environment.Items[Index].AsString;
   finally
     Document.Free;
   end;

@@ -9,7 +9,8 @@ uses
   tyfpcode.app.controller, tyfpcode.core.setaside, tyfpcode.debug.protocol,
   tyfpcode.debug.payload, tyfpcode.debug.client, tyfpcode.app.externalchange,
   tyfpcode.app.startcenter, tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
-  tyfpcode.core.buildcontext,
+  tyfpcode.core.buildcontext, tyfpcode.core.options,
+  tyfpcode.app.projectoptions, tyfpcode.lazarus.lpibook,
   tyfpcode.core.document, tyfpcode.core.process, tyfpcode.core.toolchain,
   tyfpcode.core.launchprofile, tyfpcode.core.workspacegraph,
   tyfpcode.core.workspacesearch,
@@ -354,6 +355,9 @@ type
     procedure LaunchingRunsWhatIsUpToDate;
     procedure LaunchingBuildsAgainWhenASourceChanged;
     procedure LaunchingBuildsAgainForAnotherMode;
+    procedure RunParametersOfTheProjectAreUsed;
+    procedure OptionsAreSavedAndReadAgain;
+    procedure AProjectChangedOutsideIsReadAgain;
     procedure AFailedOrStoppedBuildLaunchesNothing;
     procedure AProgramForAnotherSystemIsNotLaunched;
     procedure StatusNamesTheProjectAndItsBuildMode;
@@ -2836,6 +2840,98 @@ begin
   AssertTrue('and is the one that runs: ' +
     FProcesses.LastRunner.Spec.Executable, Pos('release',
     FProcesses.LastRunner.Spec.Executable) > 0);
+end;
+
+function RunVariable(const ASpec: TProcessSpec; const AName: string):
+  string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  for Index := 0 to High(ASpec.Environment) do
+    if ASpec.Environment[Index].Name = AName then
+      Result := ASpec.Environment[Index].Value;
+end;
+
+procedure TControllerTests.RunParametersOfTheProjectAreUsed;
+var
+  Options: TTyProjectOptions;
+  Reason: string;
+  Spec: TProcessSpec;
+  Store: ITyOptionStore;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  LaunchOnce;
+  AssertEquals('none at first', 0,
+    Length(FProcesses.LastRunner.Spec.Arguments));
+  Options := FController.NewProjectOptions;
+  Store := Options;
+  AssertTrue(Options.SetValue(OptParameters,
+    '--fast "two words" $(ProjPath)', Reason));
+  AssertTrue(Options.SetValue(OptWorkingFolder, 'data', Reason));
+  AssertTrue(Options.SetValue(OptEnvironment, 'MODE=a=b'#10'LANG=de',
+    Reason));
+  AssertTrue(Reason, Options.Save(Reason));
+  AssertTrue(FController.RereadProject(FController.Project));
+  LaunchOnce;
+  AssertEquals('they do not make the program out of date', 1,
+    LazBuildRunCount);
+  Spec := FProcesses.LastRunner.Spec;
+  AssertEquals(3, Length(Spec.Arguments));
+  AssertEquals('--fast', Spec.Arguments[0]);
+  AssertEquals('two words', Spec.Arguments[1]);
+  AssertEquals(ExcludeTrailingPathDelimiter(SourcePath('')),
+    Spec.Arguments[2]);
+  AssertEquals(SourcePath('data'), Spec.WorkingDirectory);
+  AssertEquals('a=b', RunVariable(Spec, 'MODE'));
+  AssertEquals('de', RunVariable(Spec, 'LANG'));
+  Store := nil;
+end;
+
+procedure TControllerTests.OptionsAreSavedAndReadAgain;
+var
+  Before: Integer;
+  Options: TTyProjectOptions;
+  Reason: string;
+  Store: ITyOptionStore;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  LaunchOnce;
+  FController.SetActiveConfiguration('Release');
+  Before := FController.ProjectRevision;
+  Options := FController.NewProjectOptions;
+  Store := Options;
+  AssertTrue(Options.SetValue(OptTitle, 'Renamed', Reason));
+  AssertTrue(Options.Lpi.RenameMode('Release', 'Shipped', Reason));
+  AssertTrue(Reason, Options.Save(Reason));
+  AssertTrue(FController.RereadProject(FController.Project));
+  AssertEquals('Renamed', FController.Project.Title);
+  AssertEquals('a mode that is gone is not the active one', '',
+    FController.ActiveConfiguration);
+  AssertTrue('the window hears of it',
+    FController.ProjectRevision > Before);
+  LaunchOnce;
+  AssertEquals('the program is built again', 2, LazBuildRunCount);
+  Store := nil;
+end;
+
+procedure TControllerTests.AProjectChangedOutsideIsReadAgain;
+var
+  Path, Text: string;
+begin
+  Path := CopyCorpusProject;
+  AssertTrue('the corpus project must open', FController.OpenProject(Path));
+  FController.Poll;
+  Text := ReadTestFile(Path);
+  AssertTrue('it has a title to change', Pos('<Title Value="', Text) > 0);
+  Insert('Outside ', Text, Pos('<Title Value="', Text) +
+    Length('<Title Value="'));
+  WriteBytes(Path, Text);
+  Sleep(1100);
+  FController.Poll;
+  AssertEquals('Outside ', Copy(FController.Project.Title, 1, 8));
 end;
 
 procedure TControllerTests.AFailedOrStoppedBuildLaunchesNothing;

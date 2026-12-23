@@ -32,6 +32,7 @@ begin
   Launch.Arguments := ['first argument', '--flag="quoted"'];
   Launch.WorkingDirectory := 'C:\My Programs';
   Launch.OutputPath := 'C:\Temp\app output.txt';
+  Launch.Environment := ['LANG=de', 'EMPTY='];
   AssertTrue('a launch decodes: ' + Reason, DecodeDebugLaunch(
     EncodeDebugLaunch(Launch), Decoded, Reason));
   AssertEquals('the executable survives', Launch.ExecutablePath,
@@ -43,6 +44,8 @@ begin
     Decoded.WorkingDirectory);
   AssertEquals('the output file survives', Launch.OutputPath,
     Decoded.OutputPath);
+  AssertEquals('so do the variables', 'LANG=de EMPTY=',
+    string.Join(' ', Decoded.Environment));
 end;
 
 procedure TDebugPayloadTests.AStopRoundTrips;

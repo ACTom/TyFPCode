@@ -33,20 +33,31 @@ type
     Output: TTyProjectOutput;
   end;
 
+  TTyProjectUnitList = array of TTyProjectUnit;
+  TTyProjectBuildModes = array of TTyProjectBuildMode;
+
+  TTyProjectRun = record
+    Parameters: string;
+    WorkingFolder: string;
+    HostProgram: string;
+    Environment: TStringArray;
+  end;
+
   TTyProject = class
   private
-    FBuildModes: array of TTyProjectBuildMode;
-    FDefines: array of string;
-    FIncludePaths: array of string;
+    FBuildModes: TTyProjectBuildModes;
+    FDefines: TStringArray;
+    FIncludePaths: TStringArray;
     FOriginalBytes: RawByteString;
     FOutput: TTyProjectOutput;
-    FUnitPaths: array of string;
-    FPackageDefaults: array of string;
-    FPackages: array of string;
+    FUnitPaths: TStringArray;
+    FPackageDefaults: TStringArray;
+    FPackages: TStringArray;
     FPath: string;
     FRoot: string;
+    FRun: TTyProjectRun;
     FTitle: string;
-    FUnits: array of TTyProjectUnit;
+    FUnits: TTyProjectUnitList;
     function GetBuildMode(AIndex: Integer): TTyProjectBuildMode;
     function GetBuildModeCount: Integer;
     function GetDefine(AIndex: Integer): string;
@@ -63,6 +74,7 @@ type
   public
     constructor Create(const APath, ARoot: string;
       const AOriginalBytes: RawByteString);
+    procedure Assume(const AOther: TTyProject);
     function DefaultBuildModeName: string;
     function DefinesFor(const AModeName: string): TStringArray;
     function IndexOfUnitPath(const APath: string): Integer;
@@ -82,6 +94,7 @@ type
       const AComponentName: string = ''; const ABaseClass: string = '');
     procedure RemoveUnit(AIndex: Integer);
     procedure SetComponentName(AIndex: Integer; const AName: string);
+    procedure SetRun(const ARun: TTyProjectRun);
     procedure SetTitle(const AValue: string);
     property BuildModeCount: Integer read GetBuildModeCount;
     property BuildModes[AIndex: Integer]: TTyProjectBuildMode
@@ -97,6 +110,7 @@ type
       read GetPackageDefaultPath;
     property Path: string read FPath;
     property Root: string read FRoot;
+    property Run: TTyProjectRun read FRun;
     property Title: string read FTitle;
     property UnitCount: Integer read GetUnitCount;
     property UnitPathCount: Integer read GetUnitPathCount;
@@ -116,6 +130,21 @@ begin
   FPath := APath;
   FRoot := ExcludeTrailingPathDelimiter(ARoot);
   FOriginalBytes := AOriginalBytes;
+end;
+
+procedure TTyProject.Assume(const AOther: TTyProject);
+begin
+  FBuildModes := AOther.FBuildModes;
+  FDefines := AOther.FDefines;
+  FIncludePaths := AOther.FIncludePaths;
+  FOriginalBytes := AOther.FOriginalBytes;
+  FOutput := AOther.FOutput;
+  FUnitPaths := AOther.FUnitPaths;
+  FPackageDefaults := AOther.FPackageDefaults;
+  FPackages := AOther.FPackages;
+  FRun := AOther.FRun;
+  FTitle := AOther.FTitle;
+  FUnits := AOther.FUnits;
 end;
 
 function TTyProject.GetBuildMode(AIndex: Integer): TTyProjectBuildMode;
@@ -318,6 +347,11 @@ begin
   FUnits[High(FUnits)].FileExists := AFileExists;
   FUnits[High(FUnits)].ComponentName := AComponentName;
   FUnits[High(FUnits)].BaseClass := ABaseClass;
+end;
+
+procedure TTyProject.SetRun(const ARun: TTyProjectRun);
+begin
+  FRun := ARun;
 end;
 
 procedure TTyProject.SetTitle(const AValue: string);

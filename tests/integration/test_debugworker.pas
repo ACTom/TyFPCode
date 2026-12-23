@@ -72,6 +72,7 @@ type
     procedure AValueTooLongToShowIsCut;
     procedure AClientThatGoesAwayLeavesNothingRunning;
     procedure AProgramInAFolderWithAChineseNameRuns;
+    procedure VariablesOfTheLaunchReachTheProgram;
     procedure ALaunchOfAMissingProgramIsRefusedByName;
     procedure TheClientDebugsARealProgramWithoutWaiting;
   end;
@@ -843,6 +844,30 @@ begin
   AssertTrue('writing its output in that folder',
     FileExists(UTF8Encode(Folder + PathDelim + 'output.txt')));
   AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.VariablesOfTheLaunchReachTheProgram;
+var
+  Answer, Event: TTyDebugResponse;
+  Launch: TTyDebugLaunch;
+  Printed: string;
+begin
+  StartAdapter;
+  Launch := Default(TTyDebugLaunch);
+  Launch.ExecutablePath := SysUtils.GetEnvironmentVariable('ComSpec');
+  Launch.Arguments := ['/c', 'echo', '%TYFPCODE_LAUNCHED%-%SystemRoot%'];
+  Launch.Environment := ['TYFPCODE_LAUNCHED=yes=1'];
+  Launch.WorkingDirectory := FRoot;
+  Launch.OutputPath := OutputPath;
+  AssertTrue('the launch is answered', FHarness.Ask(dbgLaunch,
+    EncodeDebugLaunch(Launch), Answer));
+  AssertTrue('and succeeds: ' + Answer.Reason, Answer.Outcome = dbgOk);
+  AssertTrue('it runs to its end', FHarness.NextEvent(Event) and
+    (Event.Event = dbeExited));
+  Printed := ReadTestFile(OutputPath);
+  AssertTrue('the program sees it, next to those of the system: ' + Printed,
+    Pos('yes=1-' + SysUtils.GetEnvironmentVariable('SystemRoot'), Printed)
+    > 0);
 end;
 
 procedure TDebugWorkerTests.ALaunchOfAMissingProgramIsRefusedByName;

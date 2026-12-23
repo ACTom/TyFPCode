@@ -142,7 +142,7 @@ resourcestring
   LpiParameters = 'Parameters';
   LpiParametersDetail = 'What the program gets on its command line.';
   LpiWorkingFolder = 'Working folder';
-  LpiWorkingFolderDetail = 'When empty, the folder of the program.';
+  LpiWorkingFolderDetail = 'When empty, the folder of the project.';
   LpiHostProgram = 'Program that starts it';
   LpiHostProgramDetail = 'For a library, or a program that runs inside ' +
     'another one.';

@@ -17,10 +17,12 @@ type
 implementation
 
 uses
-  laz2_DOM, tyfpcode.lazarus.lpifile;
+  laz2_DOM, tyfpcode.core.options, tyfpcode.lazarus.lpibook,
+  tyfpcode.lazarus.lpifile, tyfpcode.lazarus.lpioptions;
 
 const
   ProjectPathMacro = '$(ProjPath)';
+  RunElement = '<RunParams';
 
 function ChildElement(AParent: TDOMNode; const AName: string): TDOMElement;
 var
@@ -302,6 +304,22 @@ begin
     AProject.AddDefine(Name);
 end;
 
+procedure ProjectRun(AProject: TTyProject; const AText: string);
+var
+  Run: TTyProjectRun;
+  Values: TStringArray;
+begin
+  if Pos(RunElement, AText) = 0 then
+    Exit;
+  Values := LpiValues(AText, [OptParameters, OptWorkingFolder,
+    OptHostProgram, OptEnvironment]);
+  Run.Parameters := Values[0];
+  Run.WorkingFolder := Values[1];
+  Run.HostProgram := Values[2];
+  Run.Environment := SplitOptionList(Values[3]);
+  AProject.SetRun(Run);
+end;
+
 class function TTyLpiProvider.TryOpen(const APath: string;
   out AProject: TTyProject; out AErrorReason: string): Boolean;
 var
@@ -342,6 +360,7 @@ begin
     AProject.SetOutput(OutputOf(CompilerOptions, AProject.Root));
     ProjectSearchPaths(AProject, CompilerOptions);
     ProjectDefines(AProject, CompilerOptions);
+    ProjectRun(AProject, string(LpiFile.OriginalBytes));
   finally
     LpiFile.Free;
   end;

@@ -78,6 +78,9 @@ type
   end;
 
 function LpiValue(const AText, AId: string): string;
+function LpiValues(const AText: string;
+  const AIds: array of string): TStringArray;
+function WithoutRunParameters(const AText: string): string;
 
 resourcestring
   LpiDiffers = '(differs between the build modes)';
@@ -461,19 +464,43 @@ begin
   end;
 end;
 
-function LpiValue(const AText, AId: string): string;
+function LpiValues(const AText: string;
+  const AIds: array of string): TStringArray;
 var
   Book: TTyOptionBook;
+  Index: Integer;
   Lpi: TTyLpiText;
 begin
+  Result := nil;
+  SetLength(Result, Length(AIds));
   Book := TTyOptionBook.Create;
   Lpi := TTyLpiText.Create(AText);
   try
     DescribeLpiOptions(Book);
-    Result := ReadValue(Lpi, '', Book.Options[Book.IndexOf(AId)]);
+    for Index := 0 to High(AIds) do
+      Result[Index] := ReadValue(Lpi, '',
+        Book.Options[Book.IndexOf(AIds[Index])]);
   finally
     Lpi.Free;
     Book.Free;
+  end;
+end;
+
+function LpiValue(const AText, AId: string): string;
+begin
+  Result := LpiValues(AText, [AId])[0];
+end;
+
+function WithoutRunParameters(const AText: string): string;
+var
+  Lpi: TTyLpiText;
+begin
+  Lpi := TTyLpiText.Create(AText);
+  try
+    Lpi.DeleteAt('ProjectOptions/RunParams');
+    Result := Lpi.Text;
+  finally
+    Lpi.Free;
   end;
 end;
 
