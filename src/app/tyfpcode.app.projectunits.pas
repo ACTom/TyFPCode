@@ -55,6 +55,7 @@ resourcestring
   ProjectNotChanged = 'The unit was not added to %s: %s';
   ProjectUnitNotRemoved = 'The file was not taken out of %s: %s';
   ProjectPackageNotAdded = '%s was not added to the packages of %s: %s';
+  ProjectIconNotCopied = 'The icon %s could not be copied.';
   ProjectFormNotRenamed = 'The form was not renamed in %s: %s';
 
 implementation

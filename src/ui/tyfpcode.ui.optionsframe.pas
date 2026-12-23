@@ -340,7 +340,7 @@ var
   Row: TTyOptionRowFrame;
 begin
   for Row in FShown do
-    if Row.Kind in [okNumber, okText, okFolder, okFile] then
+    if Row.Kind in [okNumber, okText, okFolder, okFile, okPath] then
       Row.Commit;
 end;
 

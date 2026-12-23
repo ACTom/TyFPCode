@@ -53,6 +53,13 @@ type
   TTyMethodPlaces = array of TTyMethodPlace;
   TTyBodyPlaces = array of TTyBodyPlace;
 
+  TTyCreatedForm = record
+    Name: string;
+    ClassText: string;
+  end;
+
+  TTyCreatedForms = array of TTyCreatedForm;
+
   TTyFormUnit = class
   private
     FLineEnd: UnicodeString;
@@ -94,7 +101,10 @@ type
     procedure AppendUsedUnit(AUses: Integer; const AUnit: string);
     function CreatedForm(AIndex: Integer; out AClass,
       AName: Integer): Boolean;
+    function ApplicationValue(const AName: string; out AFirst,
+      AStop: Integer): Boolean;
     function UnitNameAt(var AIndex: Integer): string;
+    procedure TakeOut(AFirst, AStop: Integer);
     function RemoveUsedUnit(AUses: Integer; const AUnit: string): Boolean;
     procedure InsertMember(const AClass: TTyClassPlace; AAfter: Integer;
       const ALine: string);
@@ -123,6 +133,9 @@ type
     function RenameCreatedForm(const AOld, ANew: string): Boolean;
     function RemoveProgramUnit(const AUnit: string): Boolean;
     function RemoveCreateForm(const AName: string): Boolean;
+    function CreatedForms: TTyCreatedForms;
+    function SetCreatedForms(const AForms: TTyCreatedForms): Boolean;
+    function SetApplicationValue(const AName, AValue: string): Boolean;
     function UnitTitle: string;
     function RenameForm(const AOld, ANew: string): Boolean;
     property Problem: string read FProblem;
@@ -1464,6 +1477,18 @@ begin
     Fail('the program does not name ' + AUnit + '.');
 end;
 
+procedure TTyFormUnit.TakeOut(AFirst, AStop: Integer);
+begin
+  if (Trim(UTF8Encode(Copy(FText, LineStart(FTokens[AFirst].Start),
+    FTokens[AFirst].Start - LineStart(FTokens[AFirst].Start)))) = '') and
+    (Trim(UTF8Encode(Copy(FText, TokenEnd(AStop),
+    LineStop(TokenEnd(AStop)) - TokenEnd(AStop)))) = '') then
+    RemoveLines(FTokens[AFirst].Start, TokenEnd(AStop))
+  else
+    Replace(FTokens[AFirst].Start, TokenEnd(AStop) - FTokens[AFirst].Start,
+      '');
+end;
+
 function TTyFormUnit.RemoveCreateForm(const AName: string): Boolean;
 var
   ClassIndex, First, Index, NameIndex, Stop: Integer;
@@ -1480,17 +1505,106 @@ begin
     Stop := SkipTo(Index, ';');
     if Stop > High(FTokens) then
       Stop := High(FTokens);
-    if (Trim(UTF8Encode(Copy(FText, LineStart(FTokens[First].Start),
-      FTokens[First].Start - LineStart(FTokens[First].Start)))) = '') and
-      (Trim(UTF8Encode(Copy(FText, TokenEnd(Stop),
-      LineStop(TokenEnd(Stop)) - TokenEnd(Stop)))) = '') then
-      RemoveLines(FTokens[First].Start, TokenEnd(Stop))
-    else
-      Replace(FTokens[First].Start, TokenEnd(Stop) - FTokens[First].Start,
-        '');
+    TakeOut(First, Stop);
     Exit(True);
   end;
   Result := Fail('the program does not create ' + AName + '.');
+end;
+
+function TTyFormUnit.CreatedForms: TTyCreatedForms;
+var
+  ClassIndex, Index, NameIndex: Integer;
+  Form: TTyCreatedForm;
+begin
+  Result := nil;
+  for Index := 0 to High(FTokens) do
+    if CreatedForm(Index, ClassIndex, NameIndex) then
+    begin
+      Form.ClassText := Word_(ClassIndex);
+      Form.Name := Word_(NameIndex);
+      Result := Concat(Result, [Form]);
+    end;
+end;
+
+function TTyFormUnit.SetCreatedForms(const AForms: TTyCreatedForms):
+  Boolean;
+var
+  ClassIndex, Index, NameIndex, Number: Integer;
+  Form, Kept: TTyCreatedForm;
+  Wanted: Boolean;
+begin
+  for Form in CreatedForms do
+  begin
+    Wanted := False;
+    for Kept in AForms do
+      Wanted := Wanted or SameText(Kept.Name, Form.Name);
+    if not Wanted and not RemoveCreateForm(Form.Name) then
+      Exit(False);
+  end;
+  for Form in AForms do
+    if not AddCreateForm(Form.ClassText, Form.Name) then
+      Exit(False);
+  Number := High(AForms);
+  for Index := High(FTokens) downto 0 do
+    if CreatedForm(Index, ClassIndex, NameIndex) and (Number >= 0) then
+    begin
+      if not Is_(NameIndex, AForms[Number].Name) then
+        Replace(FTokens[ClassIndex].Start, TokenEnd(NameIndex) -
+          FTokens[ClassIndex].Start, UnicodeString(AForms[Number].ClassText +
+          ', ' + AForms[Number].Name));
+      Dec(Number);
+    end;
+  Result := True;
+end;
+
+function TTyFormUnit.ApplicationValue(const AName: string; out AFirst,
+  AStop: Integer): Boolean;
+var
+  Index: Integer;
+begin
+  AFirst := -1;
+  AStop := -1;
+  Result := False;
+  for Index := 0 to High(FTokens) - 5 do
+    if Is_(Index, 'application') and Is_(Index + 1, '.') and
+      Is_(Index + 2, AName) and Is_(Index + 3, ':') and
+      Is_(Index + 4, '=') then
+    begin
+      AFirst := Index;
+      AStop := SkipTo(Index, ';');
+      Exit(AStop <= High(FTokens));
+    end;
+end;
+
+function TTyFormUnit.SetApplicationValue(const AName,
+  AValue: string): Boolean;
+var
+  First, Index, Stop: Integer;
+  Line: UnicodeString;
+begin
+  FProblem := '';
+  if ApplicationValue(AName, First, Stop) then
+  begin
+    if AValue = '' then
+      TakeOut(First, Stop)
+    else
+      Replace(FTokens[First + 5].Start, FTokens[Stop].Start -
+        FTokens[First + 5].Start, UTF8Decode(AValue));
+    Exit(True);
+  end;
+  if AValue = '' then
+    Exit(True);
+  for Index := 0 to High(FTokens) - 2 do
+    if Is_(Index, 'application') and Is_(Index + 1, '.') and
+      Is_(Index + 2, 'initialize') then
+    begin
+      First := FTokens[Index].Start;
+      Line := UTF8Decode('Application.' + AName + ':=' + AValue + ';');
+      Replace(LineStart(First), 0, IndentOf(First) + Line + FLineEnd);
+      Exit(True);
+    end;
+  Result := Fail('the program does not initialize the application, so ' +
+    AName + ' is not set at its start.');
 end;
 
 function TTyFormUnit.RenameCreatedForm(const AOld, ANew: string): Boolean;

@@ -335,7 +335,8 @@ var
   FailedPath, Path, Root: string;
   Index: Integer;
 begin
-  Root := CreateTestDirectory('tyfpcode-lpivalues-');
+  Root := IncludeTrailingPathDelimiter(
+    CreateTestDirectory('tyfpcode-lpivalues-'));
   try
     Path := Root + 'demo.lpi';
     Load(PlainText);

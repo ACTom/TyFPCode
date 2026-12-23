@@ -418,20 +418,31 @@ procedure TTyLpiText.AddListed(AList: Integer; const AName: string;
   AFirst: Integer; const ALines: TStringArray);
 var
   Block: TStringArray;
-  Count_, Index: Integer;
+  Before, Count_, Element, Index: Integer;
   Number: string;
 begin
   Number := '';
+  Before := -1;
+  for Element := AList + 1 to High(FElements) do
+    if (FElements[Element].Parent = AList) and
+      (Copy(FElements[Element].Name, 1, Length(AName)) = AName) then
+      Before := Element;
   Count_ := StrToIntDef(Attribute(AList, 'Count'), -1);
   if Count_ >= 0 then
     Number := IntToStr(Count_ + AFirst);
   Block := nil;
-  SetLength(Block, Length(ALines) + 2);
-  Block[0] := '<' + AName + Number + '>';
+  if Length(ALines) = 0 then
+    Block := ['<' + AName + Number + '/>']
+  else
+    SetLength(Block, Length(ALines) + 2);
   for Index := 0 to High(ALines) do
     Block[Index + 1] := '  ' + ALines[Index];
-  Block[High(Block)] := '</' + AName + Number + '>';
-  InsertInside(AList, LastChild(AList), Block);
+  if Length(ALines) > 0 then
+  begin
+    Block[0] := '<' + AName + Number + '>';
+    Block[High(Block)] := '</' + AName + Number + '>';
+  end;
+  InsertInside(AList, Before, Block);
   if Count_ >= 0 then
     SetAttribute(AList, 'Count', IntToStr(Count_ + 1));
 end;
@@ -538,7 +549,10 @@ begin
     Replace(Start, Length_, Written);
     Exit;
   end;
-  if (AName = 'Value') or (AName = 'Use') or (AName = 'Name') then
+  if (AName = 'Value') and
+    AttributePlace(AElement, 'Name', Start, Length_) then
+    Place := Start + Length_ + 1
+  else if (AName = 'Value') or (AName = 'Use') or (AName = 'Name') then
     Place := FElements[AElement].Start + 1 + Length(FElements[AElement].Name)
   else
   begin

@@ -55,6 +55,8 @@ type
     procedure AFormIsCreatedByTheProgram;
     procedure TheFirstFormIsCreatedBeforeTheApplicationRuns;
     procedure ACreatedFormIsRenamed;
+    procedure TheCreatedFormsAreReadAndPutInOrder;
+    procedure ThePropertiesOfTheApplicationAreSet;
     procedure RenamingTheFormRenamesItsClassAndVariable;
     procedure UnixLineEndsAreKept;
     procedure AMissingClassSaysSo;
@@ -550,6 +552,51 @@ begin
     '  Application.CreateForm(Form1.TMainForm, Form1.MainForm);',
     '  Application.Run;', 'end.']);
   AssertFalse('nothing of that name', FUnit.RenameCreatedForm('Form1', 'A'));
+end;
+
+procedure TFormUnitTests.TheCreatedFormsAreReadAndPutInOrder;
+
+  function Form(const AName: string): TTyCreatedForm;
+  begin
+    Result.Name := AName;
+    Result.ClassText := 'T' + AName;
+  end;
+
+begin
+  Use(['program demo;', 'begin', '  Application.Initialize;',
+    '  Application.CreateForm(TA, A);', '  // the second one',
+    '  Application.CreateForm(TB, B);', '  Application.Run;', 'end.']);
+  AssertEquals(2, Length(FUnit.CreatedForms));
+  AssertEquals('B', FUnit.CreatedForms[1].Name);
+  AssertEquals('TB', FUnit.CreatedForms[1].ClassText);
+  AssertTrue(FUnit.SetCreatedForms([Form('B'), Form('C'), Form('A')]));
+  AssertLines('in the new order', ['program demo;', 'begin',
+    '  Application.Initialize;', '  Application.CreateForm(TB, B);',
+    '  // the second one', '  Application.CreateForm(TC, C);',
+    '  Application.CreateForm(TA, A);', '  Application.Run;', 'end.']);
+  AssertTrue(FUnit.SetCreatedForms([Form('C')]));
+  AssertLines('without the others', ['program demo;', 'begin',
+    '  Application.Initialize;', '  // the second one',
+    '  Application.CreateForm(TC, C);', '  Application.Run;', 'end.']);
+end;
+
+procedure TFormUnitTests.ThePropertiesOfTheApplicationAreSet;
+begin
+  Use(['program demo;', 'begin', '  Application.Scaled := False;',
+    '  Application.Initialize;', '  Application.Run;', 'end.']);
+  AssertTrue(FUnit.SetApplicationValue('Title', '''It''''s'''));
+  AssertTrue(FUnit.SetApplicationValue('Scaled', 'True'));
+  AssertLines('one is added, the other changed', ['program demo;', 'begin',
+    '  Application.Scaled := True;', '  Application.Title:=''It''''s'';',
+    '  Application.Initialize;', '  Application.Run;', 'end.']);
+  AssertTrue(FUnit.SetApplicationValue('Title', ''));
+  AssertTrue('taking out what is not there', FUnit.SetApplicationValue(
+    'Title', ''));
+  AssertLines('taken out', ['program demo;', 'begin',
+    '  Application.Scaled := True;', '  Application.Initialize;',
+    '  Application.Run;', 'end.']);
+  Use(['program demo;', 'begin', 'end.']);
+  AssertFalse(FUnit.SetApplicationValue('Title', '''a'''));
 end;
 
 procedure TFormUnitTests.RenamingTheFormRenamesItsClassAndVariable;
