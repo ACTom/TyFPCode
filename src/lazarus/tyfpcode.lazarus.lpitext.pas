@@ -55,7 +55,7 @@ type
     function PathOf(AElement: Integer): string;
   public
     constructor Create(const AText: string);
-    function CountAt(const APath: string): Integer;
+    function CountAt(const APath: string; const AName: string = ''): Integer;
     function HasAt(const APath: string): Boolean;
     function NamesAt(const APath: string): TStringArray;
     function ValueAt(const APath: string;
@@ -249,6 +249,25 @@ begin
   Result := True;
 end;
 
+function IsNumbered(const AText, AName: string): Boolean;
+var
+  Index: Integer;
+begin
+  Result := Copy(AText, 1, Length(AName)) = AName;
+  for Index := Length(AName) + 1 to Length(AText) do
+    Result := Result and (AText[Index] in ['0'..'9']);
+end;
+
+function EndsQuoted(const ALine: string; AQuoted: Boolean): Boolean;
+var
+  Sign: Char;
+begin
+  Result := AQuoted;
+  for Sign in ALine do
+    if Sign = '"' then
+      Result := not Result;
+end;
+
 function TTyLpiText.Child(AParent: Integer; const AName: string): Integer;
 begin
   for Result := AParent + 1 to High(FElements) do
@@ -389,6 +408,7 @@ var
   Block, Indent, Line: string;
   Head: string;
   Place: Integer;
+  Quoted: Boolean;
 begin
   Indent := IndentOf(AParent);
   if AAfter >= 0 then
@@ -398,8 +418,15 @@ begin
   else
     Block := Indent + '  ';
   Head := '';
+  Quoted := False;
   for Line in ALines do
-    Head := Head + FLineEnd + Block + Line;
+  begin
+    if Quoted then
+      Head := Head + FLineEnd + Line
+    else
+      Head := Head + FLineEnd + Block + Line;
+    Quoted := EndsQuoted(Line, Quoted);
+  end;
   if FElements[AParent].TailStart = FElements[AParent].Stop then
   begin
     Place := FElements[AParent].HeadStop - 2;
@@ -420,6 +447,7 @@ var
   Block: TStringArray;
   Before, Count_, Element, Index: Integer;
   Number: string;
+  Quoted: Boolean;
 begin
   Number := '';
   Before := -1;
@@ -435,8 +463,15 @@ begin
     Block := ['<' + AName + Number + '/>']
   else
     SetLength(Block, Length(ALines) + 2);
+  Quoted := False;
   for Index := 0 to High(ALines) do
-    Block[Index + 1] := '  ' + ALines[Index];
+  begin
+    if Quoted then
+      Block[Index + 1] := ALines[Index]
+    else
+      Block[Index + 1] := '  ' + ALines[Index];
+    Quoted := EndsQuoted(ALines[Index], Quoted);
+  end;
   if Length(ALines) > 0 then
   begin
     Block[0] := '<' + AName + Number + '>';
@@ -479,7 +514,8 @@ begin
   Index := AList + 1;
   while Index <= High(FElements) do
   begin
-    if FElements[Index].Parent = AList then
+    if (FElements[Index].Parent = AList) and
+      IsNumbered(FElements[Index].Name, AName) then
     begin
       Wanted := AName + IntToStr(Number);
       Inc(Number);
@@ -639,7 +675,8 @@ begin
   AName := Copy(APath, Mark + 1, Length(APath));
 end;
 
-function TTyLpiText.CountAt(const APath: string): Integer;
+function TTyLpiText.CountAt(const APath: string;
+  const AName: string): Integer;
 var
   Deepest, Element, Index: Integer;
   Missing: string;
@@ -652,7 +689,8 @@ begin
   begin
     if FElements[Index].Parent < Element then
       Break;
-    if FElements[Index].Parent = Element then
+    if (FElements[Index].Parent = Element) and ((AName = '') or
+      IsNumbered(FElements[Index].Name, AName)) then
       Inc(Result);
   end;
 end;
@@ -769,6 +807,7 @@ function TTyLpiText.BlockAt(const APath: string): TStringArray;
 var
   Deepest, Element, Index: Integer;
   Indent, Missing: string;
+  Open, Quoted: Boolean;
 begin
   Result := nil;
   Element := Find(APath, Deepest, Missing);
@@ -777,9 +816,15 @@ begin
   Indent := IndentOf(Element);
   Result := Copy(FText, FElements[Element].Start, FElements[Element].Stop -
     FElements[Element].Start).Split([FLineEnd]);
-  for Index := 1 to High(Result) do
-    if Copy(Result[Index], 1, Length(Indent)) = Indent then
+  Quoted := False;
+  for Index := 0 to High(Result) do
+  begin
+    Open := Quoted;
+    Quoted := EndsQuoted(Result[Index], Quoted);
+    if (Index > 0) and not Open and
+      (Copy(Result[Index], 1, Length(Indent)) = Indent) then
       Delete(Result[Index], 1, Length(Indent));
+  end;
 end;
 
 procedure TTyLpiText.PutBlockAt(const APath: string;

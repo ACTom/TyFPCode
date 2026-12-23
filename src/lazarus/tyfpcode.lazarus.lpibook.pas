@@ -33,6 +33,8 @@ const
   OptIcon = 'ProjectOptions/General/Icon/Value';
   OptManifest = 'ProjectOptions/General/UseXPManifest/Value';
   OptDpiAware = 'ProjectOptions/General/XPManifest/DpiAware/Value';
+  OptExecutionLevel =
+    'ProjectOptions/General/XPManifest/ExecutionLevel/Value';
   OptUseVersion = 'ProjectOptions/VersionInfo/UseVersionInfo/Value';
   OptMajor = 'ProjectOptions/VersionInfo/MajorVersionNr/Value';
   OptCompany = 'ProjectOptions/VersionInfo/StringTable/CompanyName';
@@ -46,12 +48,15 @@ const
   OptUnitOutput = AnyMode + 'SearchPaths/UnitOutputDirectory/Value';
   OptTargetOS = AnyMode + 'CodeGeneration/TargetOS/Value';
   OptSyntaxMode = AnyMode + 'Parsing/SyntaxOptions/SyntaxMode/Value';
+  OptAnsiStrings = AnyMode + 'Parsing/SyntaxOptions/UseAnsiStrings/Value';
   OptRangeChecks = AnyMode + 'CodeGeneration/Checks/RangeChecks/Value';
   OptOptimization = AnyMode +
     'CodeGeneration/Optimizations/OptimizationLevel/Value';
   OptDebugInfo = AnyMode + 'Linking/Debugging/GenerateDebugInfo/Value';
+  OptDebugKind = AnyMode + 'Linking/Debugging/DebugInfoType/Value';
   OptCustom = AnyMode + 'Other/CustomOptions/Value';
   OptHiddenMessages = AnyMode + 'Other/CompilerMessages/IgnoredMessages';
+  OptErrorCount = AnyMode + 'Other/ConfigFile/StopAfterErrCount/Value';
   OptCommandBefore = AnyMode + 'Other/ExecuteBefore/Command/Value';
   OptSession = 'ProjectOptions/General/SessionStorage/Value';
 

@@ -135,6 +135,7 @@ type
     function RenameCreatedForm(const AOld, ANew: string): Boolean;
     function RemoveProgramUnit(const AUnit: string): Boolean;
     function RemoveCreateForm(const AName: string): Boolean;
+    function LinkResources: Boolean;
     function CreatedForms: TTyCreatedForms;
     function SetCreatedForms(const AForms: TTyCreatedForms): Boolean;
     function SetApplicationValue(const AName, AValue: string): Boolean;
@@ -1421,6 +1422,24 @@ begin
     Replace(LineStop(TokenEnd(Stop)), 0, FLineEnd + FLineEnd + 'uses' +
       FLineEnd + '  ' + UnicodeString(AUnit) + ';');
   Result := True;
+end;
+
+function TTyFormUnit.LinkResources: Boolean;
+var
+  Clause, Stop: Integer;
+begin
+  FProblem := '';
+  Result := OneOf(0, ['program', 'library']);
+  if not Result or (Pos('.res}', LowerCase(UTF8Encode(FText))) > 0) then
+    Exit;
+  Stop := SkipTo(0, ';');
+  Clause := UsesAfter(Stop);
+  if Clause >= 0 then
+    Stop := SkipTo(Clause, ';');
+  Result := Stop <= High(FTokens);
+  if Result then
+    Replace(LineStop(TokenEnd(Stop)), 0, FLineEnd + FLineEnd +
+      '{$R *.res}');
 end;
 
 function TTyFormUnit.CreatedForm(AIndex: Integer; out AClass,

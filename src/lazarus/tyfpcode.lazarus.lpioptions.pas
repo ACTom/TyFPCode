@@ -90,6 +90,10 @@ resourcestring
   LpiModeUnnamed = 'Type a name for the build mode.';
   LpiModeTakenFormat = 'There is already a build mode %s.';
   LpiModeLast = 'A project needs one build mode.';
+  LpiNumbersOnly = 'Messages are told by their numbers, such as 5024.';
+  LpiOldFormat = 'An older Lazarus saved this project and kept this option ' +
+    'in another way. Open and save the project in Lazarus once, then the ' +
+    'option can be changed here.';
 
 implementation
 
@@ -111,6 +115,10 @@ const
   LastVersionWithOneRun = 10;
   RunFormat = '2';
   OptionsFormat = '11';
+  NewestOptions = 11;
+  FirstWithAnsiStrings = 9;
+  FirstReadableOptions = 8;
+  LastVersionWithLevels = 9;
 
 function WayOf(const AOption: TTyOption): TTyLpiWay;
 begin
@@ -148,7 +156,7 @@ end;
 
 function ListedModes(ALpi: TTyLpiText): Integer;
 begin
-  Result := ALpi.CountAt(ModesList) - Ord(ALpi.HasAt(SharedMatrix));
+  Result := ALpi.CountAt(ModesList, 'Item');
 end;
 
 function ModesOf(ALpi: TTyLpiText): TStringArray;
@@ -291,6 +299,59 @@ begin
     ALpi.SetValueAt(APath + '/' + NumberPrefix + Number, OptionOn);
 end;
 
+function OptionsVersion(ALpi: TTyLpiText; const AMode: string): Integer;
+var
+  Path: string;
+begin
+  Path := OptionsOf(ALpi, AMode);
+  if ALpi.CountAt(Path) = 0 then
+    Exit(NewestOptions);
+  Result := StrToIntDef(ALpi.ValueAt(Path + '/Version/Value'), 0);
+end;
+
+function KeptOtherwise(ALpi: TTyLpiText; const AMode, AId: string): Boolean;
+var
+  Version: Integer;
+begin
+  if (AId = OptDpiAware) or (AId = OptExecutionLevel) then
+    Exit(StrToIntDef(ALpi.ValueAt('ProjectOptions/Version/Value'), 0) <=
+      LastVersionWithLevels);
+  if not StartsStr(AnyMode, AId) then
+    Exit(False);
+  Version := OptionsVersion(ALpi, AMode);
+  Result := (Version < FirstReadableOptions) or
+    ((Version < FirstWithAnsiStrings) and (AId = OptAnsiStrings)) or
+    ((Version < NewestOptions) and ((AId = OptDebugInfo) or
+    (AId = OptDebugKind)));
+end;
+
+function OldValue(ALpi: TTyLpiText; const APath, AMode: string;
+  const AOption: TTyOption): string;
+var
+  Options: string;
+
+  function Holds_(const AName, ADefault: string): Boolean;
+  begin
+    Result := SameText(ALpi.ValueAt(Options + '/Linking/Debugging/' + AName +
+      '/Value', ADefault), OptionOn);
+  end;
+
+begin
+  Options := OptionsOf(ALpi, AMode);
+  Result := ALpi.ValueAt(APath, AOption.Default);
+  if AOption.Id = OptExecutionLevel then
+    case ALpi.ValueAt(APath, '0') of
+      '0'..'2': Result := AOption.Choices[StrToInt(ALpi.ValueAt(APath,
+        '0'))];
+    end
+  else if AOption.Id = OptAnsiStrings then
+    Result := ALpi.ValueAt(APath, OptionOff)
+  else if AOption.Id = OptDebugInfo then
+    Result := SwitchText(Holds_('GenerateDebugInfo', OptionOff) or
+      Holds_('UseLineInfoUnit', OptionOn) or
+      Holds_('UseHeaptrc', OptionOff) or Holds_('UseValgrind', OptionOff));
+end;
+
 function ReadValue(ALpi: TTyLpiText; const AMode: string;
   const AOption: TTyOption): string;
 var
@@ -303,7 +364,10 @@ begin
     lwVariables:
       Exit(ReadVariables(ALpi, Path));
   end;
-  Result := ALpi.ValueAt(Path, AOption.Default);
+  if KeptOtherwise(ALpi, AMode, AOption.Id) then
+    Result := OldValue(ALpi, Path, AMode, AOption)
+  else
+    Result := ALpi.ValueAt(Path, AOption.Default);
   case WayOf(AOption) of
     lwPath:
       Result := SetDirSeparators(Result);
@@ -341,6 +405,10 @@ var
 begin
   if StartsStr(RunMode, AOption.Id) and (AValue <> AOption.Default) then
     NeedRunMode(ALpi);
+  if StartsStr(AnyMode, AOption.Id) and (AValue <> AOption.Default) and
+    (ALpi.CountAt(OptionsOf(ALpi, AMode)) = 0) then
+    ALpi.SetValueAt(OptionsOf(ALpi, AMode) + '/Version/Value',
+      OptionsFormat);
   Path := PathOf(ALpi, AMode, AOption.Id);
   Written := AValue;
   case WayOf(AOption) of
@@ -757,9 +825,28 @@ begin
     AddStep(lskValue, AMode, AOption.Id, AValue);
 end;
 
+function MessageNumbers(const AValue: string; out ANumbers: string): Boolean;
+var
+  Number: Integer;
+  Part: string;
+  Parts: TStringArray;
+begin
+  Result := True;
+  Parts := nil;
+  for Part in AValue.Split([#10, #13, ',', ';', ' ']) do
+    if Part <> '' then
+    begin
+      Result := Result and TryStrToInt(Part, Number) and (Number > 0);
+      if Result and not Holds(Parts, IntToStr(Number)) then
+        Parts := Concat(Parts, [IntToStr(Number)]);
+    end;
+  ANumbers := JoinOptionList(Parts);
+end;
+
 function TTyLpiOptions.SetValue(const AId, AValue: string;
   out AReason: string): Boolean;
 var
+  Given: string;
   Item, Name: string;
   Kept: TStringArray;
   Option: TTyOption;
@@ -769,7 +856,20 @@ begin
   Result := CheckOption(Option, AValue, AReason);
   if not Result then
     Exit;
-  Wanted := SplitOptionList(Tidy(Option, AValue));
+  for Name in ShownModes(AId) do
+    if KeptOtherwise(FWork, Name, AId) then
+    begin
+      AReason := LpiOldFormat;
+      Exit(False);
+    end;
+  Given := AValue;
+  if (WayOf(Option) = lwNumbers) and
+    not MessageNumbers(AValue, Given) then
+  begin
+    AReason := LpiNumbersOnly;
+    Exit(False);
+  end;
+  Wanted := SplitOptionList(Tidy(Option, Given));
   Shown := SplitOptionList(Value(AId));
   if IsList(Option) and Differs(AId) then
     for Name in ShownModes(AId) do
@@ -784,7 +884,7 @@ begin
       SetStep(Name, Option, JoinOptionList(Kept));
     end
   else
-    Put(AId, Tidy(Option, AValue));
+    Put(AId, Tidy(Option, Given));
   Work;
 end;
 
