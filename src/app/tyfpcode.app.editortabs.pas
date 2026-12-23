@@ -223,6 +223,11 @@ begin
   Result := IndexOfFlow(AId);
   if Result >= 0 then
   begin
+    if FTabs[Result].Title <> ATitle then
+    begin
+      FTabs[Result].Title := ATitle;
+      Changed;
+    end;
     SetActive(Result);
     Exit;
   end;

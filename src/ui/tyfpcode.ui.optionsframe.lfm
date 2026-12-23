@@ -73,6 +73,17 @@ object TyOptionsFrame: TTyOptionsFrame
         Layout = tlCenter
       end
     end
+    object ToolHost: TTyPanel
+      Left = 0
+      Height = 40
+      Top = 44
+      Width = 640
+      Align = alTop
+      Caption = ''
+      StyleClass = 'plain'
+      TabOrder = 4
+      Visible = False
+    end
     object FooterPanel: TTyPanel
       Left = 0
       Height = 44

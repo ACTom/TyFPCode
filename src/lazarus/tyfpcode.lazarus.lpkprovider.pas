@@ -25,6 +25,7 @@ type
     constructor Create(const ALazarusDirectory, AConfigDirectory: string);
     destructor Destroy; override;
     function Locate(const AName: string): string;
+    function Known: TStringArray;
   end;
 
 function DefaultLazarusConfigDirectory: string;
@@ -391,6 +392,42 @@ begin
     end;
   finally
     LinksFile.Free;
+  end;
+end;
+
+function TTyPackageLinks.Known: TStringArray;
+var
+  Names: TStringList;
+
+  procedure Take(ALinks: TStringList);
+  var
+    Index: Integer;
+    Path: string;
+  begin
+    for Index := 0 to ALinks.Count - 1 do
+    begin
+      Path := Locate(ALinks.Names[Index]);
+      if Path = '' then
+        Continue;
+      Path := ChangeFileExt(ExtractFileName(Path), '');
+      if SameText(Path, ALinks.Names[Index]) then
+        Names.Add(Path)
+      else
+        Names.Add(ALinks.Names[Index]);
+    end;
+  end;
+
+begin
+  Names := TStringList.Create;
+  try
+    Names.CaseSensitive := False;
+    Names.Sorted := True;
+    Names.Duplicates := dupIgnore;
+    Take(FUser);
+    Take(FGlobal);
+    Result := Names.ToStringArray;
+  finally
+    Names.Free;
   end;
 end;
 

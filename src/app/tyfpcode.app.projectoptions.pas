@@ -19,10 +19,14 @@ type
     FIconRevision: Integer;
     FLpi: TTyLpiOptions;
     FLpiStore: ITyOptionStore;
-    FProject: TTyProject;
+    FMainUnit: string;
+    FPath: string;
     FTexts: ITyProjectTexts;
+    FUnitForms: TTyCreatedForms;
     function IconPath: string;
     function ProgramForms: TTyCreatedForms;
+    procedure Know(AProject: TTyProject);
+    procedure TakeFiles;
     function SaveProgram(const ABefore, AAfter: string;
       out AReason: string): Boolean;
   public
@@ -41,11 +45,11 @@ type
     procedure SetForms(const AForms: TTyCreatedForms);
     function Modified: Boolean;
     procedure Discard;
-    procedure Reread;
+    procedure Reread(AProject: TTyProject);
     function Save(out AReason: string): Boolean;
     property Forms: TTyCreatedForms read FForms;
     property Lpi: TTyLpiOptions read FLpi;
-    property Project: TTyProject read FProject;
+    property Path: string read FPath;
   end;
 
 implementation
@@ -83,7 +87,8 @@ var
 begin
   inherited Create;
   FTexts := ATexts;
-  FProject := AProject;
+  FPath := AProject.Path;
+  Know(AProject);
   if not FTexts.Read(AProject.Path, Text) then
     Text := string(AProject.OriginalBytes);
   FLpi := TTyLpiOptions.Create(Text, AProject.Root);
@@ -98,9 +103,26 @@ begin
   inherited Destroy;
 end;
 
+procedure TTyProjectOptions.Know(AProject: TTyProject);
+var
+  Form: TTyCreatedForm;
+  Index: Integer;
+begin
+  FMainUnit := AProject.MainUnitPath;
+  FUnitForms := nil;
+  for Index := 0 to AProject.UnitCount - 1 do
+  begin
+    Form.Name := AProject.Units[Index].ComponentName;
+    Form.ClassText := 'T' + Form.Name;
+    if (Form.Name <> '') and
+      not SameText(AProject.Units[Index].BaseClass, FrameBase) then
+      FUnitForms := Concat(FUnitForms, [Form]);
+  end;
+end;
+
 function TTyProjectOptions.IconPath: string;
 begin
-  Result := ChangeFileExt(FProject.Path, '.ico');
+  Result := ChangeFileExt(FPath, '.ico');
 end;
 
 function TTyProjectOptions.ProgramForms: TTyCreatedForms;
@@ -109,8 +131,8 @@ var
   Text: string;
 begin
   Result := nil;
-  if (FProject.MainUnitPath = '') or
-    not FTexts.Read(FProject.MainUnitPath, Text) then
+  if (FMainUnit = '') or
+    not FTexts.Read(FMainUnit, Text) then
     Exit;
   Source := TTyFormUnit.Create(UTF8Decode(Text));
   try
@@ -191,18 +213,11 @@ end;
 function TTyProjectOptions.OtherForms: TTyCreatedForms;
 var
   Form: TTyCreatedForm;
-  Index: Integer;
 begin
   Result := nil;
-  for Index := 0 to FProject.UnitCount - 1 do
-  begin
-    Form.Name := FProject.Units[Index].ComponentName;
-    Form.ClassText := 'T' + Form.Name;
-    if (Form.Name <> '') and
-      not SameText(FProject.Units[Index].BaseClass, FrameBase) and
-      not Listed(FForms, Form.Name) then
+  for Form in FUnitForms do
+    if not Listed(FForms, Form.Name) then
       Result := Concat(Result, [Form]);
-  end;
   for Form in FBaseForms do
     if not Listed(FForms, Form.Name) and not Listed(Result, Form.Name) then
       Result := Concat(Result, [Form]);
@@ -228,12 +243,18 @@ begin
   Inc(FFormsRevision);
 end;
 
-procedure TTyProjectOptions.Reread;
+procedure TTyProjectOptions.Reread(AProject: TTyProject);
+begin
+  Know(AProject);
+  TakeFiles;
+end;
+
+procedure TTyProjectOptions.TakeFiles;
 var
   Text: string;
   WasChanged: Boolean;
 begin
-  if FTexts.Read(FProject.Path, Text) then
+  if FTexts.Read(FPath, Text) then
     FLpi.Rebase(Text);
   WasChanged := not SameForms(FForms, FBaseForms);
   FBaseForms := ProgramForms;
@@ -257,8 +278,8 @@ var
 begin
   AReason := '';
   Result := True;
-  if (FProject.MainUnitPath = '') or
-    not FTexts.Read(FProject.MainUnitPath, Text) then
+  if (FMainUnit = '') or
+    not FTexts.Read(FMainUnit, Text) then
     Exit;
   Source := TTyFormUnit.Create(UTF8Decode(Text));
   try
@@ -282,7 +303,7 @@ begin
       Exit(False);
     end;
     if UTF8Encode(Source.Text) <> Text then
-      Result := FTexts.Write(FProject.MainUnitPath,
+      Result := FTexts.Write(FMainUnit,
         UTF8Encode(Source.Text), AReason);
   finally
     Source.Free;
@@ -294,9 +315,9 @@ var
   After, Before: string;
 begin
   AReason := '';
-  if not FTexts.Read(FProject.Path, Before) then
+  if not FTexts.Read(FPath, Before) then
   begin
-    AReason := Format(ProjectNotRead, [FProject.Path]);
+    AReason := Format(ProjectNotRead, [FPath]);
     Exit(False);
   end;
   After := FLpi.AppliedTo(Before);
@@ -306,13 +327,13 @@ begin
     Exit(False);
   end;
   Result := SaveProgram(Before, After, AReason) and
-    ((After = Before) or FTexts.Write(FProject.Path, After, AReason));
+    ((After = Before) or FTexts.Write(FPath, After, AReason));
   if not Result then
     Exit;
   FIcon := '';
   FLpi.Discard;
   FBaseForms := FForms;
-  Reread;
+  TakeFiles;
 end;
 
 end.

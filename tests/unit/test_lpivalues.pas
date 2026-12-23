@@ -29,13 +29,14 @@ type
     procedure AListGrowsAndShrinks;
     procedure AListWithCountsKeepsThem;
     procedure LazarusReadsWhatIsWritten;
+    procedure EveryOptionIsWrittenAsLazarusWritesIt;
     procedure TheProjectsAroundKeepTheirText;
   end;
 
 implementation
 
 uses
-  FileUtil, laz2_DOM, laz2_XMLRead, laz2_XMLWrite, Laz2_XMLCfg, test_support;
+  FileUtil, tyfpcode.core.options, tyfpcode.lazarus.lpibook, laz2_DOM, laz2_XMLRead, laz2_XMLWrite, Laz2_XMLCfg, test_support;
 
 const
   Plain: array[0..22] of string = (
@@ -360,6 +361,50 @@ begin
       Config.Free;
     end;
   finally
+    RemoveTestTree(Root, GetTickCount64 + TestTreeRemovalDeadlineMs,
+      FailedPath);
+  end;
+end;
+
+procedure TLpiValueTests.EveryOptionIsWrittenAsLazarusWritesIt;
+var
+  Book: TTyOptionBook;
+  Config: TXMLConfig;
+  FailedPath, Other, Path, Root: string;
+  Option: TTyOption;
+begin
+  Root := IncludeTrailingPathDelimiter(
+    CreateTestDirectory('tyfpcode-lpivalues-'));
+  Book := TTyOptionBook.Create;
+  Load(PlainText);
+  WriteTestFile(Root + 'demo.lpi', PlainText);
+  Config := TXMLConfig.Create(Root + 'demo.lpi');
+  try
+    DescribeLpiOptions(Book);
+    for Option in Book.Options do
+    begin
+      if (Pos(RunMode, Option.Id) = 1) or (Option.Id = OptHiddenMessages)
+        then
+        Continue;
+      Path := StringReplace(Option.Id, AnyMode, 'CompilerOptions/', []);
+      Other := 'other';
+      if Option.Kind = okSwitch then
+        Other := SwitchText(Option.Default = OptionOff);
+      Config.SetDeleteValue(Path, Other, Option.Default);
+      FLpi.SetValueAt(Path, Other);
+    end;
+    Config.Flush;
+    AssertEquals('all of them at once', DocumentOf(ReadTestFile(Root +
+      'demo.lpi')), DocumentOf(FLpi.Text));
+    for Option in Book.Options do
+      FLpi.DeleteValueAt(StringReplace(Option.Id, AnyMode,
+        'CompilerOptions/', []));
+    AssertEquals('and out again', StringReplace(PlainText,
+      '    <General>'#10'      <Title Value="demo"/>'#10 +
+      '    </General>'#10, '', []), FLpi.Text);
+  finally
+    Config.Free;
+    Book.Free;
     RemoveTestTree(Root, GetTickCount64 + TestTreeRemovalDeadlineMs,
       FailedPath);
   end;

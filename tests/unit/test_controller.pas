@@ -236,6 +236,7 @@ type
 
   TControllerTests = class(TTestCase)
   private
+    FAskedToSave: Integer;
     FController: TAppController;
     FCommandParentSeen: string;
     FDialogs: TFakeAppDialogs;
@@ -260,6 +261,7 @@ type
     function CrossFolder: string;
     function LazBuildRunCount: Integer;
     procedure LaunchOnce;
+    function SaveNothing: Boolean;
     function LastLazBuildArguments: string;
     procedure FinishLastBuild(AExitCode: Integer);
     function DemoEffectCommand(const ACommandId, AParentOpId: string;
@@ -357,6 +359,7 @@ type
     procedure LaunchingBuildsAgainForAnotherMode;
     procedure RunParametersOfTheProjectAreUsed;
     procedure OptionsAreSavedAndReadAgain;
+    procedure WhatTheWindowKeepsIsSavedBeforeABuild;
     procedure AProjectChangedOutsideIsReadAgain;
     procedure AFailedOrStoppedBuildLaunchesNothing;
     procedure AProgramForAnotherSystemIsNotLaunched;
@@ -2915,6 +2918,26 @@ begin
   LaunchOnce;
   AssertEquals('the program is built again', 2, LazBuildRunCount);
   Store := nil;
+end;
+
+function TControllerTests.SaveNothing: Boolean;
+begin
+  Inc(FAskedToSave);
+  Result := False;
+end;
+
+procedure TControllerTests.WhatTheWindowKeepsIsSavedBeforeABuild;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  LaunchOnce;
+  FAskedToSave := 0;
+  FController.OnSaveInputs := @SaveNothing;
+  AssertFalse('what cannot be saved is not run',
+    FController.Launch(tlkRun));
+  AssertEquals('it was asked for', 1, FAskedToSave);
+  AssertFalse('nor built', FController.Build);
+  AssertEquals(1, LazBuildRunCount);
 end;
 
 procedure TControllerTests.AProjectChangedOutsideIsReadAgain;

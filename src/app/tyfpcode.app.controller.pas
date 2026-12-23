@@ -300,6 +300,7 @@ type
     Items: TTyLangItems;
   end;
 
+  TTySaveInputsFunc = function: Boolean of object;
   TTyDocumentEvent = procedure(ADocument: TTyDocument) of object;
 
   TAppController = class
@@ -390,6 +391,7 @@ type
     FPrimaryConfigPath: string;
     FBuildsBeforeLaunch: Boolean;
     FOnBeforeSave: TTyDocumentEvent;
+    FOnSaveInputs: TTySaveInputsFunc;
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
     FProject: TTyProject;
@@ -499,7 +501,6 @@ type
     procedure FreeViewGraphs;
     procedure HandleEditorCommit(const AText: UnicodeString);
     procedure NoteGroupProblem(const APath, AReason: string);
-    function FindLoadedProject(const APath: string): TTyProject;
     function RecordedArtifact(const AProjectPath: string): string;
     procedure RecordArtifact(const AProjectPath, AArtifact: string);
     function BuildChoiceOf(AProject: TTyProject): string;
@@ -588,6 +589,7 @@ type
       AGraph: TTyWorkspaceGraph): string;
     function ResolveToolchain(out AToolchain: TFpcToolchain): Boolean;
     function SaveAffectedInputs: Boolean;
+    function SaveOutside: Boolean;
     function TaskIsRunning: Boolean;
     function TerminalIsRunning: Boolean;
     function ToolchainBanner(const AToolchain: TFpcToolchain): string;
@@ -757,6 +759,9 @@ type
       APackage: string): string;
     function AddToProject(const APath: string): Boolean;
     function RemoveFromProject(const APath: string): Boolean;
+    function KnownPackages: TStringArray;
+    function PackageNameOf(const AKnown: string): string;
+    function FindLoadedProject(const APath: string): TTyProject;
     function NewProjectOptions: TTyProjectOptions;
     function RereadProject(AProject: TTyProject): Boolean;
     function SaveAll: Boolean;
@@ -769,6 +774,8 @@ type
     property PrimaryConfigPath: string read FPrimaryConfigPath;
     property OnBeforeSave: TTyDocumentEvent read FOnBeforeSave
       write FOnBeforeSave;
+    property OnSaveInputs: TTySaveInputsFunc read FOnSaveInputs
+      write FOnSaveInputs;
     function LazarusFolder: string;
     function LocatedLazBuild: string;
     function ActiveNeedsReconciliation: Boolean;
@@ -3820,6 +3827,25 @@ begin
     if FStore.Documents[Index].Modified and
       not SaveDocument(FStore.Documents[Index]) then
       Exit(False);
+end;
+
+function TAppController.KnownPackages: TStringArray;
+begin
+  Result := PackageLinks.Known;
+end;
+
+function TAppController.PackageNameOf(const AKnown: string): string;
+var
+  Package: TTyPackage;
+  Reason: string;
+begin
+  Result := AKnown;
+  if not TTyLpkProvider.TryOpen(PackageLinks.Locate(AKnown), Package,
+    Reason) then
+    Exit;
+  if Package.Name <> '' then
+    Result := Package.Name;
+  Package.Free;
 end;
 
 function TAppController.NewProjectOptions: TTyProjectOptions;
@@ -7590,6 +7616,11 @@ begin
   Result := True;
 end;
 
+function TAppController.SaveOutside: Boolean;
+begin
+  Result := not Assigned(FOnSaveInputs) or FOnSaveInputs();
+end;
+
 function TAppController.SaveAffectedInputs: Boolean;
 var
   Half: TTyDocument;
@@ -7676,7 +7707,7 @@ begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
   end;
-  if not SaveAffectedInputs then
+  if not SaveOutside or not SaveAffectedInputs then
     Exit;
   if not ResolveToolchain(Toolchain) then
   begin
@@ -7968,6 +7999,8 @@ var
 begin
   Result := False;
   FLaunchAfterBuild := tlkNone;
+  if not SaveOutside then
+    Exit;
   Target := FindLoadedProject(RunTargetPath);
   if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) or
     Debugging or (not Assigned(Target) and CanRun) then

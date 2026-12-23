@@ -62,6 +62,7 @@ type
     procedure Reset(const AId: string);
     function Revision: Integer;
     function Modes: TStringArray;
+    function ListsModes: Boolean;
     function AddMode(const AName, ACopyOf: string;
       out AReason: string): Boolean;
     function RenameMode(const AName, ANew: string;
@@ -591,6 +592,11 @@ end;
 function TTyLpiOptions.Modes: TStringArray;
 begin
   Result := ModesOf(FWork);
+end;
+
+function TTyLpiOptions.ListsModes: Boolean;
+begin
+  Result := ListedModes(FWork) > 0;
 end;
 
 procedure TTyLpiOptions.SetMode(const AMode: string);

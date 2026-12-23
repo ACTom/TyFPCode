@@ -115,7 +115,7 @@ TyEdit.embedded:focus   { border-color: transparent; outline: 0px transparent; }
 TyCheckBox {
   background: var(--input-bg);
   color: var(--on-surface);
-  border-color: var(--border);
+  border-color: alpha(var(--on-surface), 0.4);
   border-width: var(--input-border-width);
   border-radius: var(--radius-sm);
   padding: 4px;

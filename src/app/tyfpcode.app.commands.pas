@@ -143,6 +143,8 @@ resourcestring
   CommandTitleBuild = 'Build';
   CommandTitleRebuild = 'Rebuild';
   CommandTitleBuildAll = 'Build All Projects';
+  CommandTitleProjectOptions = 'Project Options...';
+  CommandTitleRunParameters = 'Run Parameters...';
   CommandTitleRunProfile = 'Run Active Profile';
   CommandTitleDeploy = 'Deploy...';
 
@@ -302,6 +304,8 @@ begin
   Add('workbench.buildcontext', CommandTitleBuildContext, '', '');
   Add('workbench.addcompiler', CommandTitleAddCompiler, '', '');
   Add('workbench.launch', CommandTitleLaunch, '', '');
+  Add('workbench.projectoptions', CommandTitleProjectOptions, 'file-cog',
+    'Ctrl+Shift+F11');
 
   Category := CategoryRun;
   Add('workbench.run', CommandTitleRun, 'play', 'F9');
@@ -310,6 +314,7 @@ begin
   Add('workbench.rebuild', CommandTitleRebuild, '', '');
   Add('workbench.buildall', CommandTitleBuildAll, '', '');
   Add('workbench.runprofile', CommandTitleRunProfile, '', '');
+  Add('workbench.runparameters', CommandTitleRunParameters, '', '');
   Add('workbench.deploy', CommandTitleDeploy, 'upload', '');
 
   Category := CategoryDebug;
