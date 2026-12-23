@@ -40,9 +40,7 @@ type
     FEditor: TATSynEdit;
     FHost: TWinControl;
     FInfo: TTyHintFrame;
-    FInfoAgainAt: QWord;
     FInfoAt: QWord;
-    FInfoTries: Integer;
     FInfoEditor: TATSynEdit;
     FInfoLine: Integer;
     FInfoStart: Integer;
@@ -89,7 +87,6 @@ type
       AStop: Integer): string;
     procedure Accept(ABrackets: Boolean);
     procedure AskCompletion;
-    procedure AskInfo;
     procedure AskSignature(AEditor: TATSynEdit);
     procedure BeginSession(AEditor: TATSynEdit; AAuto: Boolean);
     procedure CheckSyntax;
@@ -164,7 +161,6 @@ const
   AskAgainMs = 300;
   CallWaitMs = 60;
   CallTries = 3;
-  InfoTries = 3;
   FurthestCallLines = 40;
   WordsAround = 1500;
   ShortestWord = 3;
@@ -989,17 +985,6 @@ begin
   PlaceBeside(FInfo, FInfoEditor, FInfoLine, FInfoStart, False);
 end;
 
-procedure TTyCodeHints.AskInfo;
-begin
-  FInfoAgainAt := GetTickCount64 + AskAgainMs;
-  FInfoAsked := IsPascal and (FInfoTries > 0) and
-    FInfoEditor.Strings.IsIndexValid(FInfoLine);
-  Dec(FInfoTries);
-  if FInfoAsked then
-    FController.AskLanguage(lrkHover, FInfoLine + 1,
-      FInfoStart + 1, '');
-end;
-
 procedure TTyCodeHints.TakeHover;
 var
   Answer: TTyLangResponse;
@@ -1025,10 +1010,8 @@ begin
       FInfoAsked := FController.PeekValue(FInfoValue);
     end
     else
-    begin
-      FInfoTries := InfoTries;
-      AskInfo;
-    end;
+      FInfoAsked := IsPascal and FController.AskLanguage(lrkHover,
+        FInfoLine + 1, FInfoStart + 1, '');
     if FInfoAsked then
       Wake;
     Exit;
@@ -1043,13 +1026,7 @@ begin
     Exit;
   end;
   if not FController.TakeAnswer(lrkHover, Answer) then
-  begin
-    if (FController.DebugState <> dcsStopped) and
-      not FController.AnswerIsComing(lrkHover) and
-      (GetTickCount64 >= FInfoAgainAt) then
-      AskInfo;
     Exit;
-  end;
   FInfoAsked := False;
   if Length(Answer.Items) = 0 then
     Exit;
