@@ -134,7 +134,8 @@ projects that copy Lazarus's values, no target platforms in the project tree, an
 colours. The first two and the last are fixed on the same branch (F188 to F190); the others are on
 `feature/0.9-run-and-targets` (0.9.417.0), stacked on it. Their design is
 [`2026-12-23-tyfpcode-projects-targets-run-design.md`](../specs/2026-12-23-tyfpcode-projects-targets-run-design.md),
-their record "After the window check" in [`stage-3.md`](../acceptance/stage-3.md).
+their record "After the window check" in [`stage-3.md`](../acceptance/stage-3.md). The gate passed at `031d958`
+(3856 tests) on 2026-12-23 and covers the four stacked branches; the customer's second window check is due.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |

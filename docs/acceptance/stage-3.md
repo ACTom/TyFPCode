@@ -181,7 +181,8 @@ inspector sets through a subclass until then.
 
 ### Gate
 
-The gate has not run on this branch yet.
+The gate passed at `031d958` (0.9.417.0, 3856 tests, no failure) on 2026-12-23, in one run on an unlocked
+desktop. The branch holds the three below it, so the run covers all four.
 
 **Window check**, in TyFPCode built from `feature/0.9-run-and-targets`:
 1. File > New Item > TyControls Application. The folder follows the name. The form opens with its title bar
