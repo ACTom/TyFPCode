@@ -23,6 +23,8 @@ type
   public
     constructor Create;
     destructor Destroy; override;
+    procedure Launch(const AContext: TTyAnalysisContext);
+    function Greeted(out AStartup: TTyLangResponse): Boolean;
     function Start(const AContext: TTyAnalysisContext;
       out AStartup: TTyLangResponse): Boolean;
     function Ask(const ARequest: TTyLangRequest;
@@ -86,6 +88,7 @@ type
     procedure ALoneFileContextResolvesADefinitionBesideIt;
     procedure ANonAsciiLiteralDoesNotBreakTheOutline;
     procedure ColumnsCountCharacters;
+    procedure WorkersThatStartTogetherDoNotDisturbEachOther;
   end;
 
 implementation
@@ -133,9 +136,21 @@ end;
 
 function TTyWorkerHarness.Start(const AContext: TTyAnalysisContext;
   out AStartup: TTyLangResponse): Boolean;
+begin
+  Launch(AContext);
+  Result := Greeted(AStartup);
+end;
+
+function TTyWorkerHarness.Greeted(out AStartup: TTyLangResponse): Boolean;
 var
   Line: string;
   Reason: string;
+begin
+  Result := NextLine(Line) and DecodeResponse(Line, AStartup, Reason);
+end;
+
+procedure TTyWorkerHarness.Launch(const AContext: TTyAnalysisContext);
+var
   Spec: TProcessSpec;
 
   procedure Add(const AValue: string);
@@ -169,7 +184,6 @@ begin
   FRunner.SetOnChunk(@HandleChunk);
   FRunner.SetOnExit(@HandleExit);
   FRunner.Start(Spec);
-  Result := NextLine(Line) and DecodeResponse(Line, AStartup, Reason);
 end;
 
 function TTyWorkerHarness.NextLine(out ALine: string): Boolean;
@@ -672,6 +686,42 @@ begin
   AssertPlaces('rename', AskAt(lrkRename, WideUnit, ' } Total := 1; Tot'));
 end;
 
+procedure TLangWorkerTests.WorkersThatStartTogetherDoNotDisturbEachOther;
+const
+  Together = 6;
+var
+  Answer: TTyLangResponse;
+  Index: Integer;
+  Request: TTyLangRequest;
+  Workers: array[1..Together] of TTyWorkerHarness;
+begin
+  FillChar(Workers, SizeOf(Workers), 0);
+  try
+    for Index := 1 to Together do
+    begin
+      Workers[Index] := TTyWorkerHarness.Create;
+      Workers[Index].Launch(CorpusContext);
+    end;
+    for Index := 1 to Together do
+      AssertTrue('each of them greets', Workers[Index].Greeted(Answer));
+    for Index := 1 to Together do
+    begin
+      Request := RequestFor(lrkOpen, 'hints.pas', 1);
+      Request.Text := HintUnit;
+      AssertTrue(Workers[Index].Ask(Request, Answer));
+      Request := RequestFor(lrkCompletion, 'hints.pas', 1);
+      Request.Line := 32;
+      Request.Column := 10;
+      AssertTrue(Workers[Index].Ask(Request, Answer));
+      AssertEquals(Format('worker %d knows the compiler: %s', [Index,
+        Answer.Reason]), Ord(loOk), Ord(Answer.Outcome));
+    end;
+  finally
+    for Index := 1 to Together do
+      Workers[Index].Free;
+  end;
+end;
+
 procedure TLangWorkerTests.CompletionItemsCarryTheirDeclaration;
 var
   Answer: TTyLangResponse;
@@ -700,11 +750,20 @@ begin
 end;
 
 procedure TLangWorkerTests.CompletionMatchesHumpsAndMiddles;
+
+  procedure AssertFirst(const APrefix: string);
+  var
+    Answer: TTyLangResponse;
+  begin
+    Answer := AskAt(lrkCompletion, HintUnit, '  AThing.', APrefix);
+    AssertEquals(APrefix + ' has an answer: ' + Answer.Reason, Ord(loOk),
+      Ord(Answer.Outcome));
+    AssertEquals('SetLongName', Answer.Items[0].Text);
+  end;
+
 begin
-  AssertEquals('SetLongName', AskAt(lrkCompletion, HintUnit, '  AThing.',
-    'sln').Items[0].Text);
-  AssertEquals('SetLongName', AskAt(lrkCompletion, HintUnit, '  AThing.',
-    'ngna').Items[0].Text);
+  AssertFirst('sln');
+  AssertFirst('ngna');
 end;
 
 procedure TLangWorkerTests.SignatureNamesTheOverloadsAndTheParameter;

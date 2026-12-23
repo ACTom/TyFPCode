@@ -134,6 +134,12 @@ begin
   end;
 end;
 
+function TrialFileOfThisWorker: string;
+begin
+  Result := Format('%styfpcode-trial-%d.pas', [IncludeTrailingPathDelimiter(
+    GetTempDir(False)), GetProcessID]);
+end;
+
 function TTyWorkerEngine.Initialise(const AContext: TTyAnalysisContext;
   out AReason: string): Boolean;
 var
@@ -156,6 +162,7 @@ begin
       Options.TargetOS := FContext.TargetOs;
     if FContext.TargetCpu <> '' then
       Options.TargetProcessor := FContext.TargetCpu;
+    Options.TestPascalFile := TrialFileOfThisWorker;
     try
       CodeToolBoss.Init(Options);
     except
