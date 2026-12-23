@@ -29,6 +29,7 @@ type
     procedure WhatIsBuiltStaysOutOfTheSources;
     procedure AWindowIsSharpOnEveryMonitor;
     procedure EveryProjectBuildsInBothModes;
+    procedure AWindowedProgramShowsItsWindow;
     procedure TheModesAreWhatTheirNamesSay;
     procedure APackageIsBuiltByLazarus;
     procedure EveryPlatformOfThisMachineBuilds;
@@ -137,8 +138,7 @@ begin
       Variant := Place mod Length(AArguments);
       Builds[Place] := TProcess.Create(nil);
       Builds[Place].Executable := GetEnvironmentVariable('ComSpec');
-      Builds[Place].Parameters.AddStrings(['/c', LazBuild,
-        '--pcp=' + RepositoryRoot + 'build' + PathDelim + 'lazarus-config']);
+      Builds[Place].Parameters.AddStrings(['/c', LazBuild]);
       Builds[Place].Parameters.AddStrings(AArguments[Variant]);
       Builds[Place].Parameters.AddStrings([Folder(ChangeFileExt(
         AProjects[Index], '')) + AProjects[Index], '>', LogOf(Place),
@@ -277,6 +277,7 @@ var
 begin
   for Index := 0 to 3 do
     CreateProject(ProjectIds[Index], ProjectNames[Index]);
+  BuildAll(['Checks.lpi'], ['Debug']);
   BuildAll(['Tool.lpi', 'Shared.lpi', 'Checks.lpi', 'Bare.lpi'],
     ['Debug', 'Release']);
   for Mode in TStringArray.Create('Debug', 'Release') do
@@ -290,6 +291,26 @@ begin
     AssertTrue('the library is a library', FileExists(Folder('Shared') +
       Native + Mode + PathDelim + 'Shared.dll'));
   end;
+end;
+
+procedure TNewProjectsTests.AWindowedProgramShowsItsWindow;
+var
+  Index: Integer;
+  Mode, Seen: string;
+  Shown: Boolean;
+begin
+  for Index := 4 to 5 do
+    CreateProject(ProjectIds[Index], ProjectNames[Index]);
+  BuildAll(['Styled.lpi'], ['Debug']);
+  BuildAll(['Styled.lpi', 'Plain.lpi'], ['Debug', 'Release']);
+  for Index := 4 to 5 do
+    for Mode in TStringArray.Create('Debug', 'Release') do
+    begin
+      Shown := ProgramShows(Folder(ProjectNames[Index]) + Native + Mode +
+        PathDelim + ProjectNames[Index] + '.exe', ProjectNames[Index], Seen);
+      AssertTrue(ProjectNames[Index] + ' in ' + Mode + ' shows its window, ' +
+        'not ' + Seen, Shown);
+    end;
 end;
 
 procedure TNewProjectsTests.TheModesAreWhatTheirNamesSay;

@@ -41,7 +41,8 @@ type
 implementation
 
 uses
-  Windows, LCLType, Process, Forms, Controls, test_support, tyControls.ListGroupPanel,
+  Windows, LCLType, Process, Forms, Controls, test_project_support, test_support,
+  tyControls.ListGroupPanel,
   tyControls.Memo, tyfpcode.design.details,
   tyfpcode.app.controller, tyfpcode.app.designer, tyfpcode.app.editortabs,
   tyfpcode.design.scene;
@@ -49,13 +50,8 @@ uses
 type
   TTyControlAccess = class(TControl);
 
-  TTitleSearch = record
-    ProcessId: DWORD;
-    Titles: string;
-  end;
-  PTitleSearch = ^TTitleSearch;
-
 const
+  DebugFolder = 'build\win64-x86_64\Debug\';
   DemoLpi =
     '<?xml version="1.0" encoding="UTF-8"?>'#10'<CONFIG>'#10 +
     '  <ProjectOptions>'#10'    <Version Value="12"/>'#10 +
@@ -396,7 +392,7 @@ begin
   AssertHas('the packages came along', '<PackageName Value="SynEdit"/>',
     OnDisk('Many.lpi'));
   BuildIt;
-  AssertTrue('into a program', FileExists(Root + 'Many.exe'));
+  AssertTrue('into a program', FileExists(Root + DebugFolder + 'Many.exe'));
 end;
 
 procedure TMainFormNewFormsTests.BuildIt;
@@ -421,64 +417,15 @@ begin
     Form.Controller.LastExitCode);
 end;
 
-function TakeText(AWindow: HWND; AData: LPARAM): BOOL; stdcall;
-var
-  Text: array[0..511] of WideChar;
-begin
-  Result := True;
-  Text[0] := #0;
-  GetWindowTextW(AWindow, @Text[0], Length(Text));
-  if Text[0] <> #0 then
-    PTitleSearch(AData)^.Titles := PTitleSearch(AData)^.Titles + ' <' +
-      UTF8Encode(UnicodeString(PWideChar(@Text[0]))) + '>';
-end;
-
-function TakeTitle(AWindow: HWND; AData: LPARAM): BOOL; stdcall;
-var
-  Owner: DWORD;
-  Text: array[0..127] of WideChar;
-begin
-  Result := True;
-  Owner := 0;
-  GetWindowThreadProcessId(AWindow, Owner);
-  if (Owner <> PTitleSearch(AData)^.ProcessId) or
-    not IsWindowVisible(AWindow) then
-    Exit;
-  Text[0] := #0;
-  GetWindowTextW(AWindow, @Text[0], Length(Text));
-  PTitleSearch(AData)^.Titles := PTitleSearch(AData)^.Titles + '|' +
-    UTF8Encode(UnicodeString(PWideChar(@Text[0])));
-  EnumChildWindows(AWindow, @TakeText, AData);
-end;
-
 procedure TMainFormNewFormsTests.RunsAndShows(const AProgram,
   ATitle: string);
 var
-  Deadline: QWord;
-  Running: TProcess;
-  Search: TTitleSearch;
+  Seen: string;
+  Shown: Boolean;
 begin
-  Running := TProcess.Create(nil);
-  try
-    Running.Executable := AProgram;
-    Running.Options := [poNoConsole];
-    Running.Execute;
-    Search.ProcessId := Running.ProcessID;
-    Deadline := GetTickCount64 + 60000;
-    repeat
-      Sleep(100);
-      Search.Titles := '';
-      EnumWindows(@TakeTitle, LPARAM(@Search));
-    until (Pos('|' + ATitle, Search.Titles) > 0) or not Running.Running or
-      (GetTickCount64 >= Deadline);
-    AssertTrue('the program runs and shows ' + ATitle + ', not ' +
-      Search.Titles, Running.Running and
-      (Pos('|' + ATitle, Search.Titles) > 0));
-  finally
-    Running.Terminate(0);
-    Running.WaitOnExit;
-    Running.Free;
-  end;
+  Shown := ProgramShows(AProgram, ATitle, Seen);
+  AssertTrue('the program runs and shows ' + ATitle + ', not ' + Seen,
+    Shown);
 end;
 
 procedure TMainFormNewFormsTests.TheChecklistIsWalkedInOneGo;
@@ -608,7 +555,7 @@ begin
   PlaceComponent('TButton', 40, 40);
   KeepPicture('Walk-6-second');
   BuildIt;
-  RunsAndShows(Root + 'Walk.exe', 'Walk <Press me>');
+  RunsAndShows(Root + DebugFolder + 'Walk.exe', 'Walk <Press me>');
   AssertTrue('the first form is as it was left',
     Form.OpenDocument(Root + 'unit1.pas'));
   ModuleSwitch.ItemIndex := 1;
@@ -625,7 +572,7 @@ begin
   AssertHas('its handler is made',
     'procedure TForm1.Button1Click(Sender: TObject);', UnitText);
   BuildIt;
-  AssertTrue('into a program', FileExists(Root + 'Hello.exe'));
+  AssertTrue('into a program', FileExists(Root + DebugFolder + 'Hello.exe'));
 end;
 
 initialization
