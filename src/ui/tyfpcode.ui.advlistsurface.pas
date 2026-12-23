@@ -6,15 +6,13 @@ interface
 
 uses
   Classes, SysUtils, LCLType, tyControls.AdvancedListBox,
-  tyControls.Icons.Lucide, tyfpcode.core.listsurface, tyfpcode.ui.listsurface;
+  tyfpcode.core.listsurface, tyfpcode.ui.listsurface;
 
 type
   TTyAdvancedListBoxSurface = class(TInterfacedObject, ITyListSurface)
   private
-    FImages: TTyLucideImageList;
     FList: TTyAdvancedListBox;
     FOnRowActivate: TTyListRowActivateEvent;
-    function EnsureIcon(const AIcon: string): Integer;
     procedure HandleDoubleClick(Sender: TObject);
     procedure HandleKeyDown(Sender: TObject; var Key: Word;
       Shift: TShiftState);
@@ -38,17 +36,14 @@ type
 
 implementation
 
+uses
+  tyfpcode.ui.icons;
+
 constructor TTyAdvancedListBoxSurface.Create(AList: TTyAdvancedListBox);
 begin
   inherited Create;
   FList := AList;
-  if FList.Images is TTyLucideImageList then
-    FImages := TTyLucideImageList(FList.Images)
-  else
-  begin
-    FImages := TTyLucideImageList.Create(FList);
-    FList.Images := FImages;
-  end;
+  FList.Images := TyFPCodeIcons.Images;
   FList.OnDblClick := @HandleDoubleClick;
   FList.OnKeyDown := @HandleKeyDown;
 end;
@@ -61,17 +56,9 @@ begin
   FList.OnKeyDown := nil;
 end;
 
-function TTyAdvancedListBoxSurface.EnsureIcon(const AIcon: string): Integer;
-begin
-  if AIcon = '' then
-    Exit(-1);
-  Result := FImages.Names.IndexOf(AIcon);
-  if Result < 0 then
-    Result := FImages.Names.Add(AIcon);
-end;
-
 procedure TTyAdvancedListBoxSurface.BeginUpdate;
 begin
+  TyFPCodeIcons.BeginUpdate;
   FList.Items.BeginUpdate;
 end;
 
@@ -91,13 +78,14 @@ begin
     Title := ATexts[0];
   if Length(ATexts) > 1 then
     Subtitle := ATexts[1];
-  FList.AddItem(Title, Subtitle, EnsureIcon(AIcon));
+  FList.AddItem(Title, Subtitle, TyFPCodeIcons.IndexOf(AIcon));
   Result := FList.Items.Count - 1;
   FList.ItemEnabled[Result] := AEnabled;
 end;
 
 procedure TTyAdvancedListBoxSurface.EndUpdate;
 begin
+  TyFPCodeIcons.EndUpdate;
   FList.Items.EndUpdate;
 end;
 
@@ -139,8 +127,8 @@ var
 begin
   Result := '';
   Index := FList.ImageIndexOf(ARow);
-  if (Index >= 0) and (Index < FImages.Names.Count) then
-    Result := FImages.Names[Index];
+  if (Index >= 0) and (Index < TyFPCodeIcons.Images.Names.Count) then
+    Result := TyFPCodeIcons.Images.Names[Index];
 end;
 
 procedure TTyAdvancedListBoxSurface.ActivateSelected;

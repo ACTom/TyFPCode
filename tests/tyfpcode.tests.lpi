@@ -18,9 +18,9 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="412"/>
+      <RevisionNr Value="415"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode test suite" InternalName="tyfpcode.tests" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode.tests.exe" ProductName="TyFPCode" ProductVersion="0.9.412.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode test suite" InternalName="tyfpcode.tests" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode.tests.exe" ProductName="TyFPCode" ProductVersion="0.9.415.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>
@@ -196,6 +196,30 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="unit/test_paths.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_backgroundrefresh.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_backgroundsearch.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_coveredpaint.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_warmwindows.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_backgroundstart.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="unit/test_documentstore.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
@@ -276,6 +300,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="integration/test_outputsurface.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="integration/test_designerworker.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
@@ -289,6 +317,14 @@
       </Unit>
       <Unit>
         <Filename Value="integration/test_mainform_design.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_icons.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_mainform_idle.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
@@ -900,6 +936,7 @@
     <Linking>
       <Debugging>
         <DebugInfoType Value="dsDwarf3"/>
+        <UseExternalDbgSyms Value="True"/>
       </Debugging>
     </Linking>
   </CompilerOptions>

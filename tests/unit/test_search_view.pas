@@ -20,6 +20,7 @@ type
     procedure TearDown; override;
   published
     procedure HitsGroupUnderTheirFile;
+    procedure ASlowSearchSaysWhatItLooksFor;
     procedure AHitNodeLeadsToItsLocation;
     procedure AFileNodeLeadsNowhere;
     procedure NothingFoundSaysTheNeedle;
@@ -66,6 +67,22 @@ begin
   FView := nil;
   FSurfaceRef := nil;
   FSurface := nil;
+end;
+
+procedure TSearchViewTests.ASlowSearchSaysWhatItLooksFor;
+var
+  Column, Line: Integer;
+  Path: string;
+  Rows: TTyTreeNodeIds;
+begin
+  FView.Render(ThreeHitReport, 'x');
+  FView.RenderSearching('needle');
+  Rows := FSurface.ChildrenOf(TyNoTreeNode);
+  AssertEquals('one row', 1, Length(Rows));
+  AssertEquals('names the needle', 'Searching for "needle"...',
+    FSurface.TextOf(Rows[0]));
+  AssertFalse('and leads nowhere',
+    FView.TryHitForNode(Rows[0], Path, Line, Column));
 end;
 
 procedure TSearchViewTests.HitsGroupUnderTheirFile;

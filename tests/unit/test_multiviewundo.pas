@@ -25,6 +25,9 @@ type
     procedure EditUndoRedoConvergesAllViews;
     procedure SavePointSurvivesUndo;
     procedure RedoAfterNewEditIsRefused;
+    procedure TypingIntoALargeDocumentKeepsTheHistorySmall;
+    procedure EveryStepRestoresExactlyWhatWasThere;
+    procedure UndoRestoresTheRecordedTextAfterAReload;
   end;
 
 implementation
@@ -182,6 +185,107 @@ begin
     FViews.SeenText(SecondId) = UnicodeString(UndoThirdText));
   AssertTrue('the refused redo converges the version',
     FViews.SeenVersion(SecondId) = FDocument.Version);
+end;
+
+procedure TMultiViewUndoTests.TypingIntoALargeDocumentKeepsTheHistorySmall;
+const
+  LargeCharacters = 500000;
+  TypedCharacters = 100;
+  HistoryBudgetBytes = 8 * 1024 * 1024;
+var
+  Before, Grown: Int64;
+  Id, Index: Integer;
+  Text: UnicodeString;
+begin
+  Id := FViews.AttachView(TyDefaultViewState);
+  Text := UnicodeString(StringOfChar('x', LargeCharacters));
+  FUndo.CommitEdit(Id, Text);
+  Before := GetFPCHeapStatus.CurrHeapUsed;
+  for Index := 1 to TypedCharacters do
+  begin
+    Insert('y', Text, LargeCharacters div 2);
+    FUndo.CommitEdit(Id, Text);
+  end;
+  Grown := Int64(GetFPCHeapStatus.CurrHeapUsed) - Before;
+  AssertEquals('every character is a step', TypedCharacters + 2,
+    FUndo.HistoryCount);
+  AssertTrue(Format('%d characters typed into a document of %d keep %d ' +
+    'bytes of history', [TypedCharacters, LargeCharacters, Grown]),
+    Grown < HistoryBudgetBytes);
+end;
+
+procedure TMultiViewUndoTests.EveryStepRestoresExactlyWhatWasThere;
+const
+  Edits = 400;
+  Alphabet: UnicodeString = 'ab'#10;
+var
+  At, Current, Id, Index, Removed: Integer;
+  Reference: array of UnicodeString;
+  Text: UnicodeString;
+begin
+  RandSeed := 20261222;
+  Id := FViews.AttachView(TyDefaultViewState);
+  SetLength(Reference, 1);
+  Reference[0] := FDocument.Text;
+  Current := 0;
+  for Index := 1 to Edits do
+  begin
+    case Random(4) of
+      0:
+        if FUndo.CanUndo then
+        begin
+          FUndo.Undo;
+          Dec(Current);
+        end;
+      1:
+        if FUndo.CanRedo then
+        begin
+          FUndo.Redo;
+          Inc(Current);
+        end;
+    else
+      Text := Reference[Current];
+      At := 1 + Random(Length(Text) + 1);
+      Removed := Random(6);
+      Delete(Text, At, Removed);
+      if Random(3) > 0 then
+        Insert(Alphabet[1 + Random(Length(Alphabet))] +
+          Copy(Text, 1, Random(4)), Text, At);
+      FUndo.CommitEdit(Id, Text);
+      Inc(Current);
+      SetLength(Reference, Current + 1);
+      Reference[Current] := Text;
+    end;
+    AssertEquals(Format('step %d stands where it should', [Index]), Current,
+      FUndo.CurrentIndex);
+    AssertEquals(Format('step %d keeps every state', [Index]),
+      Length(Reference), FUndo.HistoryCount);
+    AssertTrue(Format('step %d holds the text of state %d', [Index,
+      Current]), FDocument.Text = Reference[Current]);
+  end;
+  while FUndo.CanUndo do
+    FUndo.Undo;
+  AssertTrue('undoing everything returns to the start',
+    FDocument.Text = Reference[0]);
+end;
+
+procedure TMultiViewUndoTests.UndoRestoresTheRecordedTextAfterAReload;
+var
+  Id: Integer;
+begin
+  Id := FViews.AttachView(TyDefaultViewState);
+  FUndo.CommitEdit(Id, UnicodeString(UndoSecondText));
+  FDocument.DiscardAndReload;
+  AssertTrue('the reload brings the disk back',
+    FDocument.Text = UnicodeString(UndoFirstText));
+  WriteTestFile(FPath, 'other'#10);
+  FDocument.DiscardAndReload;
+  FUndo.Undo;
+  AssertTrue('undo restores the recorded text, not a patch of the new one',
+    FDocument.Text = UnicodeString(UndoFirstText));
+  FUndo.Redo;
+  AssertTrue('and so does redo',
+    FDocument.Text = UnicodeString(UndoSecondText));
 end;
 
 initialization

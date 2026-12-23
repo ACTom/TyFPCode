@@ -5,7 +5,7 @@ unit test_mainform_structured;
 interface
 
 uses
-  Classes, SysUtils, Controls, fpcunit, testregistry, ATSynEdit,
+  Classes, SysUtils, Controls, ExtCtrls, fpcunit, testregistry, ATSynEdit,
   LCLType, tyControls.TreeView, tyControls.ToolWindows, tyControls.FileSystem,
   tyControls.ShellTreeView, tyControls.GlyphButtons, tyfpcode.app.controller,
   tyfpcode.ui.explorerframe, tyfpcode.ui.searchframe, tyControls.Edit,
@@ -30,6 +30,7 @@ type
     function Child(const AName: string): TComponent;
     function Editor: TATSynEdit;
     function OpenLinkedUnit: string;
+    procedure StopTheTick;
     procedure HoverWithCtrl(ALine, AColumn: Integer);
     function UnderlinedText: string;
     function OpenWithOutline: string;
@@ -77,7 +78,7 @@ type
     procedure CtrlShiftEShowsExplorer;
     procedure ExplorerWithoutAFolderShowsNoDrives;
     procedure ExplorerHasARefreshAction;
-    procedure TheRefreshActionSitsOnTheHeaderBand;
+    procedure TheRefreshActionShowsOnTheHeaderBandUnderAHover;
     procedure ExplorerHoldsFoldersAndOutlineAsSections;
     procedure RevealingTheOutlineExpandsItsSection;
     procedure TheOutlineSectionHeaderTakesTheKeyboard;
@@ -95,6 +96,7 @@ type
     procedure FocusActivityBarFromExplorerAfterASwitch;
     procedure SearchIsATreeWithOptions;
     procedure EnterInTheQuerySearches;
+    procedure ASearchAnswersWithoutTheTick;
     procedure TheCaseButtonNarrowsTheSearch;
     procedure ActivatingAHitNavigates;
     procedure AHitPastTheEndOfAnEditedDocumentStillLands;
@@ -110,6 +112,7 @@ type
     procedure ReleasingCtrlTakesTheUnderlineAway;
     procedure CtrlClickMovesTheCaretInsteadOfAddingOne;
     procedure CtrlClickGoesToTheDefinition;
+    procedure ADefinitionArrivesWithoutTheTick;
     procedure AnIdlePollLeavesTheProblemsUngrouped;
     procedure DoubleClickingAProblemNavigates;
     procedure TheChevronCollapsesTheModelGroup;
@@ -413,6 +416,7 @@ end;
 
 procedure TMainFormStructuredTests.SearchFor(const ANeedle: string);
 var
+  Deadline: QWord;
   Key: Word;
 begin
   Search.QueryEdit.Text := ANeedle;
@@ -420,6 +424,15 @@ begin
   Key := VK_RETURN;
   Search.QueryEdit.OnKeyDown(Search.QueryEdit, Key, []);
   AssertEquals('Enter is taken by the query', 0, Key);
+  AssertTrue('the window goes on while the files are read',
+    FForm.Controller.SearchPending);
+  Deadline := GetTickCount64 + 20000;
+  while FForm.Controller.SearchPending and (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Sleep(1);
+  end;
+  AssertFalse('the search answers', FForm.Controller.SearchPending);
 end;
 
 function TMainFormStructuredTests.HitsUnder(const AFileName: string): Integer;
@@ -822,7 +835,7 @@ begin
     Pos('c.pas|', RootChildren) > 0);
 end;
 
-procedure TMainFormStructuredTests.TheRefreshActionSitsOnTheHeaderBand;
+procedure TMainFormStructuredTests.TheRefreshActionShowsOnTheHeaderBandUnderAHover;
 var
   Folders: TTyExPanel;
   Actions: TWinControl;
@@ -859,29 +872,28 @@ begin
   Folders := Child('FoldersSection') as TTyExPanel;
   Actions := Folders.HeaderActions;
   Button := Child('ExplorerRefreshButton') as TTySpeedButton;
-  AssertTrue('the action area shows without a hover', Actions.Width > 0);
-  AssertTrue('the button starts below the band''s top line', Button.Top >= 1);
-  AssertTrue('and ends inside the band',
-    Button.Top + Button.Height <= Actions.Height);
-  Spot := Types.Point(Actions.Left - 8, Actions.Height div 2);
+  AssertEquals('the refresh action is a ghost button', 'ghost',
+    Button.StyleClass);
+  AssertEquals('at rest the action area takes no room', 0, Actions.Width);
+  Spot := Types.Point(Folders.Width div 2, Actions.Top + Actions.Height div 2);
   Sample;
   RestBand := Band;
-  AssertEquals('at rest the button''s edge has the band''s colour',
-    IntToHex(Band, 6), IntToHex(Edge, 6));
-  AssertEquals('at rest the button''s corner has the band''s colour',
-    IntToHex(Band, 6), IntToHex(Corner, 6));
-  AssertEquals('the band''s top line runs on over the button',
-    IntToHex(Line, 6), IntToHex(LineOverButton, 6));
   Windows.SendMessage(Folders.Handle, WM_MOUSEMOVE, 0,
     MakeLParam(Word(Spot.X), Word(Spot.Y)));
   AssertTrue('the header takes the pointer as a hover', Folders.HeaderHot);
+  AssertTrue('the action area shows under a hover', Actions.Width > 0);
+  AssertTrue('the button starts below the band''s top line', Button.Top >= 1);
+  AssertTrue('and ends inside the band',
+    Button.Top + Button.Height <= Actions.Height);
+  Spot := Types.Point(Actions.Left - 8, Actions.Top + Actions.Height div 2);
   Sample;
-  AssertEquals('a hover leaves the band''s colour alone',
-    IntToHex(RestBand, 6), IntToHex(Band, 6));
+  AssertTrue('a hover tints the band', RestBand <> Band);
   AssertEquals('under a hover the button''s edge has the band''s colour',
     IntToHex(Band, 6), IntToHex(Edge, 6));
   AssertEquals('under a hover the button''s corner has the band''s colour',
     IntToHex(Band, 6), IntToHex(Corner, 6));
+  AssertEquals('the band''s top line runs on over the button',
+    IntToHex(Line, 6), IntToHex(LineOverButton, 6));
 end;
 
 procedure TMainFormStructuredTests.ExplorerHoldsFoldersAndOutlineAsSections;
@@ -905,8 +917,8 @@ begin
     Outline.StyleClass);
   AssertTrue('the Folders header is a tab stop', Folders.TabStop);
   AssertTrue('the Outline header is a tab stop', Outline.TabStop);
-  AssertTrue('the Folders actions always show, so a hover moves nothing',
-    Folders.ActionsVisibility = eavAlways);
+  AssertTrue('the Folders actions show under a hover or the focus',
+    Folders.ActionsVisibility = eavHoverOrFocus);
   AssertFalse('Folders starts expanded', Folders.Collapsed);
   AssertFalse('Outline starts expanded', Outline.Collapsed);
   AssertTrue('the files frame is the Folders body',
@@ -1313,6 +1325,31 @@ begin
     HitsUnder('helper.pas'));
 end;
 
+procedure TMainFormStructuredTests.StopTheTick;
+begin
+  (Child('PollTimer') as TTimer).Enabled := False;
+end;
+
+procedure TMainFormStructuredTests.ASearchAnswersWithoutTheTick;
+var
+  Deadline: QWord;
+  Key: Word;
+begin
+  OpenSearchProject;
+  StopTheTick;
+  Search.QueryEdit.Text := 'Foo';
+  Key := VK_RETURN;
+  Search.QueryEdit.OnKeyDown(Search.QueryEdit, Key, []);
+  Deadline := GetTickCount64 + 5000;
+  while (HitsUnder('helper.pas') = 0) and (GetTickCount64 < Deadline) do
+  begin
+    Application.ProcessMessages;
+    Sleep(1);
+  end;
+  AssertEquals('the hits show as soon as they are found', 2,
+    HitsUnder('helper.pas'));
+end;
+
 procedure TMainFormStructuredTests.TheCaseButtonNarrowsTheSearch;
 begin
   OpenSearchProject;
@@ -1554,6 +1591,26 @@ begin
   end;
   AssertTrue('Ctrl+click lands on the declaration: ' +
     Editor.Strings.Lines[Editor.Carets[0].PosY],
+    Pos('procedure Target', Editor.Strings.Lines[Editor.Carets[0].PosY]) > 0);
+end;
+
+procedure TMainFormStructuredTests.ADefinitionArrivesWithoutTheTick;
+var
+  Deadline: QWord;
+  Handled: Boolean;
+begin
+  OpenLinkedUnit;
+  HoverWithCtrl(9, 4);
+  StopTheTick;
+  Handled := False;
+  Editor.OnClickBefore(Editor, 4, 9, Handled);
+  Deadline := GetTickCount64 + 30000;
+  while (Editor.Carets[0].PosY = 0) and (GetTickCount64 < Deadline) do
+  begin
+    Application.ProcessMessages;
+    Sleep(1);
+  end;
+  AssertTrue('the caret moves as soon as the answer is there',
     Pos('procedure Target', Editor.Strings.Lines[Editor.Carets[0].PosY]) > 0);
 end;
 

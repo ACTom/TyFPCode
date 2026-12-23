@@ -67,6 +67,7 @@ type
     function CurrentVersion(const APath: string): Int64;
     function HasMirror(const APath: string): Boolean;
     function IsRunning: Boolean;
+    function AwaitsAnswer: Boolean;
     function MirrorCount: Integer;
     function OpenDocument(const APath: string; AVersion: Int64;
       const AText: string): Int64;
@@ -90,6 +91,9 @@ type
 function LanguageWorkerScratchDirectory: string;
 
 implementation
+
+uses
+  tyfpcode.core.paths;
 
 function LanguageWorkerScratchDirectory: string;
 begin
@@ -221,11 +225,22 @@ var
   Index: Integer;
   Wanted: string;
 begin
-  Wanted := ExpandFileName(APath);
+  Wanted := ExpandedPath(APath);
   for Index := 0 to High(FMirrors) do
-    if SameFileName(FMirrors[Index].Path, Wanted) then
+    if SameExpandedPath(FMirrors[Index].Path, Wanted) then
       Exit(Index);
   Result := -1;
+end;
+
+function TTyLanguageClient.AwaitsAnswer: Boolean;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FPending) do
+    if FPending[Index].Kind in [lrkCompletion, lrkDefinition, lrkReferences,
+      lrkRename] then
+      Exit(True);
+  Result := False;
 end;
 
 function TTyLanguageClient.IndexOfPending(ACorrelation: Int64): Integer;

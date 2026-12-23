@@ -10,6 +10,7 @@ uses
 resourcestring
   SearchHeadingEmpty = 'Type a search term and press Enter.';
   SearchNothingFoundFormat = 'No results for "%s".';
+  SearchRunningFormat = 'Searching for "%s"...';
   SearchFileFormat = '%s  %s';
   SearchHitFormat = '%d: %s';
 
@@ -28,6 +29,7 @@ type
     procedure Render(const AReport: TTyWorkspaceSearchReport;
       const ANeedle: UnicodeString);
     procedure RenderNothingFound(const ANeedle: UnicodeString);
+    procedure RenderSearching(const ANeedle: UnicodeString);
     function TryHitForNode(ANode: TTyTreeNodeId; out APath: string;
       out ALine, AColumn: Integer): Boolean;
   end;
@@ -118,6 +120,11 @@ end;
 procedure TTySearchView.RenderNothingFound(const ANeedle: UnicodeString);
 begin
   RenderMessage(Format(SearchNothingFoundFormat, [string(ANeedle)]));
+end;
+
+procedure TTySearchView.RenderSearching(const ANeedle: UnicodeString);
+begin
+  RenderMessage(Format(SearchRunningFormat, [string(ANeedle)]));
 end;
 
 function TTySearchView.TryHitForNode(ANode: TTyTreeNodeId; out APath: string;

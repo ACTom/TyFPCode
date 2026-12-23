@@ -88,6 +88,9 @@ type
 
 implementation
 
+uses
+  tyfpcode.core.paths;
+
 constructor TTyProject.Create(const APath, ARoot: string;
   const AOriginalBytes: RawByteString);
 begin
@@ -149,9 +152,9 @@ var
   Index: Integer;
   Wanted: string;
 begin
-  Wanted := ExpandFileName(APath);
+  Wanted := ExpandedPath(APath);
   for Index := 0 to High(FUnits) do
-    if SameFileName(FUnits[Index].Path, Wanted) then
+    if SameExpandedPath(FUnits[Index].Path, Wanted) then
       Exit(Index);
   Result := -1;
 end;

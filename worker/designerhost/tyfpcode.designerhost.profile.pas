@@ -309,6 +309,16 @@ begin
     RegisterClass(AComponentClasses[Index]);
 end;
 
+procedure CollectActions(const ACategory: string;
+  const AActionClasses: array of TBasicActionClass;
+  AResource: TComponentClass);
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(AActionClasses) do
+    RegisterClass(AActionClasses[Index]);
+end;
+
 procedure RegisterLclClasses;
 begin
   CollectComponents('Standard', [TMainMenu, TPopupMenu, TButton, TLabel,
@@ -352,6 +362,7 @@ begin
   InstallBridge;
   RegisterComponentsProc := @CollectComponents;
   RegisterNoIconProc := @CollectNoIcon;
+  RegisterActionsProc := @CollectActions;
   try
     tyControls.Design.Register;
     Result := True;

@@ -18,6 +18,7 @@ type
 
   TMainFormToolWindowTests = class(TTestCase)
   private
+    FCoveredPaints: Integer;
     FForm: TMainForm;
     FSettingsExisted: Boolean;
     FSettingsPath: string;
@@ -27,6 +28,9 @@ type
     function CountMemos: Integer;
     function CountEditors: Integer;
     function ToolManager: TTyToolWindowManager;
+    procedure NoteCoveredPaint(Sender: TObject);
+    procedure PollUntilTheLayoutIsDue;
+    function ReadSettingsDocument: RawByteString;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
   protected
@@ -96,6 +100,12 @@ type
     procedure Osc8HyperlinkReportsIt;
     procedure UrlCtrlClickOpensBrowserTarget;
     procedure FileLinkCtrlClickOpensTheDocument;
+    procedure TogglingTheSideBarLeavesCoveredHostsAlone;
+    procedure TheEditorHostsHaveNoFrameToDraw;
+    procedure HiddenPagesAreBuiltWhileNobodyActs;
+    procedure TheLayoutIsWrittenAfterTheClickNotDuringIt;
+    procedure ALayoutThatCannotBeWrittenIsTriedAgain;
+    procedure ALayoutThatCannotBeWrittenDoesNotStopClosing;
     procedure SearchTreeLivesInsideSearchWin;
     procedure SearchSelectionStaysAddressable;
     procedure TheRenameBoxIsAFrameInAPopover;
@@ -144,7 +154,8 @@ implementation
 
 uses
   StdCtrls, tyControls.Button, tyControls.GlyphButtons, tyControls.IconFont,
-  tyControls.PageControl, tyControls.Panel, tyControls.ToolWindows,
+  tyControls.Base, tyControls.PageControl, tyControls.Panel,
+  tyControls.ToolWindows,
   tyControls.Terminal,
   tyfpcode.app.controller,
   tyfpcode.core.workspacesearch,
@@ -568,6 +579,7 @@ begin
   AssertNotNull('the bottom bar keeps an active window',
     BottomBar.ActiveWindow);
   ExpectedActive := BottomBar.ActiveWindow.Name;
+  FreeAndNil(FForm);
   SecondForm := TMainForm.Create(nil);
   try
     Found := SecondForm.FindComponent('ToolMgr');
@@ -2032,6 +2044,146 @@ begin
         TestTreeRemovalDeadlineMs, FailedPath) then
         Fail('the fixture tree is removed: ' + FailedPath);
   end;
+end;
+
+function TMainFormToolWindowTests.ReadSettingsDocument: RawByteString;
+begin
+  Result := '';
+  if FileExists(FSettingsPath) then
+    Result := ReadTestFile(FSettingsPath);
+end;
+
+procedure TMainFormToolWindowTests.NoteCoveredPaint(Sender: TObject);
+begin
+  Inc(FCoveredPaints);
+end;
+
+procedure TMainFormToolWindowTests.TogglingTheSideBarLeavesCoveredHostsAlone;
+begin
+  FForm.Show;
+  Application.ProcessMessages;
+  (ChildNamed('EditorHost') as TTyPanel).OnPaint := @NoteCoveredPaint;
+  (ChildNamed('CodeHost') as TTyPanel).OnPaint := @NoteCoveredPaint;
+  FCoveredPaints := 0;
+  FForm.ToggleSideBar;
+  Application.ProcessMessages;
+  FForm.ToggleSideBar;
+  Application.ProcessMessages;
+  AssertEquals('hosts whose children cover them are not painted', 0,
+    FCoveredPaints);
+end;
+
+procedure TMainFormToolWindowTests.TheEditorHostsHaveNoFrameToDraw;
+
+  procedure Check(const AName: string);
+  var
+    Free: TRect;
+    Host: ITyChromeHost;
+    Panel: TControl;
+  begin
+    Panel := ChildNamed(AName);
+    AssertTrue(AName + ' can carry a frame',
+      Supports(Panel, ITyChromeHost, Host));
+    Free := Host.ChromeFreeRect;
+    AssertEquals(AName + ' leaves its left edge to its children', 0,
+      Free.Left);
+    AssertEquals('and its bottom', Panel.Height, Free.Bottom);
+  end;
+
+begin
+  Check('EditorHost');
+  Check('CodeHost');
+end;
+
+procedure TMainFormToolWindowTests.HiddenPagesAreBuiltWhileNobodyActs;
+var
+  Deadline: QWord;
+  Page, Query: TWinControl;
+begin
+  Page := ChildNamed('DesignHost') as TWinControl;
+  Query := FindOwnedComponent(FindOwnedComponent(FForm, 'QuickPickFrame'),
+    'QueryEdit') as TWinControl;
+  AssertFalse('a page nobody opened has no window', Page.HandleAllocated);
+  AssertFalse('nor has the Command Center', Query.HandleAllocated);
+  FForm.Show;
+  Application.ProcessMessages;
+  Deadline := GetTickCount64 + 60000;
+  while not (Page.HandleAllocated and Query.HandleAllocated) and
+    (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Application.ProcessMessages;
+    Sleep(5);
+  end;
+  AssertTrue('the page is built before anyone asks', Page.HandleAllocated);
+  AssertTrue('and so is the Command Center', Query.HandleAllocated);
+  AssertFalse('the page stays hidden', Page.IsVisible);
+  AssertFalse('and so does the Command Center', FForm.QuickPickShowing);
+end;
+
+procedure TMainFormToolWindowTests.TheLayoutIsWrittenAfterTheClickNotDuringIt;
+var
+  Before: RawByteString;
+begin
+  Before := ReadSettingsDocument;
+  FForm.ToggleSideBar;
+  AssertTrue('the click does not write the settings file',
+    ReadSettingsDocument = Before);
+  FreeAndNil(FForm);
+  AssertTrue('closing the window writes what is pending',
+    ReadSettingsDocument <> Before);
+end;
+
+procedure TMainFormToolWindowTests.PollUntilTheLayoutIsDue;
+var
+  Deadline: QWord;
+begin
+  Deadline := GetTickCount64 + 1500;
+  while GetTickCount64 < Deadline do
+  begin
+    FForm.Poll;
+    Sleep(20);
+  end;
+end;
+
+procedure TMainFormToolWindowTests.ALayoutThatCannotBeWrittenIsTriedAgain;
+var
+  Before: RawByteString;
+  Holder: TFileStream;
+  Told: Integer;
+begin
+  FForm.Settings.Save;
+  Before := ReadSettingsDocument;
+  Told := FForm.Notifications.ActiveCount;
+  Holder := TFileStream.Create(FSettingsPath, fmOpenRead or fmShareDenyWrite);
+  try
+    FForm.ToggleSideBar;
+    PollUntilTheLayoutIsDue;
+    AssertEquals('the user is told, once', Told + 1,
+      FForm.Notifications.ActiveCount);
+  finally
+    Holder.Free;
+  end;
+  AssertTrue('nothing was written while the file was held',
+    ReadSettingsDocument = Before);
+  PollUntilTheLayoutIsDue;
+  AssertTrue('the layout is written once the file is free',
+    ReadSettingsDocument <> Before);
+end;
+
+procedure TMainFormToolWindowTests.ALayoutThatCannotBeWrittenDoesNotStopClosing;
+var
+  Holder: TFileStream;
+begin
+  FForm.Settings.Save;
+  Holder := TFileStream.Create(FSettingsPath, fmOpenRead or fmShareDenyWrite);
+  try
+    FForm.ToggleSideBar;
+    FreeAndNil(FForm);
+  finally
+    Holder.Free;
+  end;
+  AssertNull('the window closes all the same', FForm);
 end;
 
 procedure TMainFormToolWindowTests.SearchTreeLivesInsideSearchWin;

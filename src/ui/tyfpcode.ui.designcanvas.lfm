@@ -21,6 +21,7 @@ object TyDesignCanvasFrame: TTyDesignCanvasFrame
     Height = 448
     Top = 32
     Width = 640
+    StyleClass = 'square'
     Align = alClient
     TabOrder = 1
     object CanvasSurface: TTyPaintPanel
@@ -29,6 +30,22 @@ object TyDesignCanvasFrame: TTyDesignCanvasFrame
       Top = 0
       Width = 105
       TabOrder = 0
+      object PreparingGear: TTyGearActivityIndicator
+        Left = 24
+        Height = 24
+        Top = 24
+        Width = 24
+        Active = False
+        Visible = False
+      end
+      object PreparingLabel: TTyLabel
+        Left = 60
+        Height = 24
+        Top = 24
+        Width = 480
+        Caption = 'Preparing the design...'
+        Visible = False
+      end
     end
   end
 end

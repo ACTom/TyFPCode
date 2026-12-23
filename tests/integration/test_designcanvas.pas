@@ -25,6 +25,7 @@ type
     procedure APictureFillsTheCanvas;
     procedure AClickSelectsTheControlUnderIt;
     procedure AStaleFrameSaysSoUntilTheNextArrives;
+    procedure PreparingADesignMovesNothingAndEndsWithThePicture;
     procedure AShortFileIsRefused;
   end;
 
@@ -154,6 +155,29 @@ begin
     FCanvas.ShowPicture(WritePicture(120, 90), Reason));
   AssertFalse('and is no longer stale', FCanvas.Stale);
   AssertFalse('so the notice goes', FCanvas.StateAlert.Visible);
+end;
+
+procedure TDesignCanvasTests.PreparingADesignMovesNothingAndEndsWithThePicture;
+var
+  Before: TRect;
+  Reason: string;
+begin
+  Before := FCanvas.CanvasScroll.BoundsRect;
+  FCanvas.ShowPreparing('Preparing the design of unit1...');
+  AssertTrue('the gear turns', FCanvas.PreparingGear.Visible and
+    FCanvas.PreparingGear.Active);
+  AssertEquals('the canvas names what it prepares',
+    'Preparing the design of unit1...', FCanvas.PreparingLabel.Caption);
+  AssertTrue('where it can be read', FCanvas.PreparingLabel.Visible);
+  AssertEquals('the canvas keeps its top', Before.Top,
+    FCanvas.CanvasScroll.Top);
+  AssertEquals('and its height', Before.Bottom - Before.Top,
+    FCanvas.CanvasScroll.Height);
+  AssertTrue('the picture loads',
+    FCanvas.ShowPicture(WritePicture(120, 90), Reason));
+  AssertFalse('the picture takes the place of the gear',
+    FCanvas.PreparingGear.Visible or FCanvas.PreparingGear.Active);
+  AssertFalse('and of the text', FCanvas.PreparingLabel.Visible);
 end;
 
 procedure TDesignCanvasTests.AShortFileIsRefused;

@@ -36,8 +36,6 @@ type
     FStepOutput: UTF8String;
     FStepStartedTick: QWord;
     FTriedBranchFallback: Boolean;
-    FTreeOid: UTF8String;
-    FWriteTreeFailed: Boolean;
     procedure CompleteRefresh;
     procedure FailRefresh(const AReason: string);
     procedure FinishStep;
@@ -53,6 +51,7 @@ type
     destructor Destroy; override;
     procedure Start;
     procedure Poll;
+    function TakeSnapshot: TTyRepositorySnapshot;
     property Error: string read FError;
     property Phase: TTySnapshotRefreshPhase read FPhase;
     property Root: string read FRoot;
@@ -68,9 +67,8 @@ const
   RefreshStepStatus = 0;
   RefreshStepRevision = 1;
   RefreshStepCached = 2;
-  RefreshStepWriteTree = 3;
-  RefreshStepDiff = 4;
-  RefreshStepAheadBehind = 5;
+  RefreshStepDiff = 3;
+  RefreshStepAheadBehind = 4;
 
 function RefreshOutputLine(const AOutput: UTF8String;
   AIndex: Integer): UTF8String;
@@ -224,7 +222,8 @@ end;
 procedure TTySnapshotRefresh.HandleChunk(Sender: TObject;
   const AText: UTF8String; AIsStdErr: Boolean);
 begin
-  FStepOutput := FStepOutput + AText;
+  if not AIsStdErr then
+    FStepOutput := FStepOutput + AText;
 end;
 
 procedure TTySnapshotRefresh.HandleExit(Sender: TObject;
@@ -270,11 +269,6 @@ begin
         Args[1] := '--cached';
         Args[2] := '--no-color';
         Args[3] := '--no-ext-diff';
-      end;
-    RefreshStepWriteTree:
-      begin
-        SetLength(Args, 1);
-        Args[0] := 'write-tree';
       end;
     RefreshStepDiff:
       begin
@@ -394,13 +388,6 @@ begin
         end;
         FStagedBytes := FStepOutput;
       end;
-    RefreshStepWriteTree:
-      begin
-        if FExitCode <> 0 then
-          FWriteTreeFailed := True
-        else
-          FTreeOid := RefreshOutputLine(FStepOutput, 0);
-      end;
     RefreshStepDiff:
       begin
         if FExitCode <> 0 then
@@ -465,11 +452,8 @@ begin
       'in ' + FRoot);
     Exit;
   end;
-  if FWriteTreeFailed then
-    FIndexGeneration := string(FHeadOid) + ':cached:' +
-      UTF8String(RefreshHashBytes(FStagedBytes))
-  else
-    FIndexGeneration := string(FHeadOid) + ':' + string(FTreeOid);
+  FIndexGeneration := string(FHeadOid) + ':cached:' +
+    RefreshHashBytes(FStagedBytes);
   FScanGeneration := IntToStr(Length(FDiffBytes)) + ':' +
     RefreshHashBytes(FDiffBytes);
   RefreshConflictStages(Paths, Conflicts);
@@ -491,11 +475,9 @@ begin
   FError := '';
   FStep := 0;
   FTriedBranchFallback := False;
-  FWriteTreeFailed := False;
   FStatusBytes := '';
   FStagedBytes := '';
   FDiffBytes := '';
-  FTreeOid := '';
   FHeadOid := '';
   FBranch := '';
   FAhead := 0;
@@ -524,6 +506,12 @@ begin
     FRunner.RequestStop;
     FailRefresh(FStepCommand + ' timed out in ' + FRoot);
   end;
+end;
+
+function TTySnapshotRefresh.TakeSnapshot: TTyRepositorySnapshot;
+begin
+  Result := FSnapshot;
+  FSnapshot := nil;
 end;
 
 end.

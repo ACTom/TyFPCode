@@ -14,6 +14,7 @@ type
   TTyDocument = class
   private
     FPath: string;
+    FGivenText: UnicodeString;
     FText: UnicodeString;
     FVersion: QWord;
     FSavedVersion: QWord;
@@ -33,6 +34,7 @@ type
     procedure Reload;
     procedure DiscardAndReload;
     procedure ReplaceText(const AText: UnicodeString);
+    function TookText(const AText: UnicodeString): Boolean;
     procedure Save;
     procedure SaveOverwritingExternalChanges;
     procedure SaveRecreatingMissingFile;
@@ -224,11 +226,68 @@ begin
   Result := tleLf;
 end;
 
+function LineFeedsAs(const AText, AEnding: UnicodeString): UnicodeString;
+var
+  Left, LineFeeds, Run: SizeInt;
+  Read, Write: PWideChar;
+begin
+  LineFeeds := 0;
+  Read := PWideChar(AText);
+  Left := Length(AText);
+  Run := IndexWord(Read^, Left, 10);
+  while Run >= 0 do
+  begin
+    Inc(LineFeeds);
+    Inc(Read, Run + 1);
+    Dec(Left, Run + 1);
+    Run := IndexWord(Read^, Left, 10);
+  end;
+  if LineFeeds = 0 then
+    Exit(AText);
+  SetLength(Result, Length(AText) + LineFeeds * (Length(AEnding) - 1));
+  Write := PWideChar(Result);
+  Read := PWideChar(AText);
+  Left := Length(AText);
+  Run := IndexWord(Read^, Left, 10);
+  while Run >= 0 do
+  begin
+    Move(Read^, Write^, Run * SizeOf(WideChar));
+    Inc(Write, Run);
+    Move(AEnding[1], Write^, Length(AEnding) * SizeOf(WideChar));
+    Inc(Write, Length(AEnding));
+    Inc(Read, Run + 1);
+    Dec(Left, Run + 1);
+    Run := IndexWord(Read^, Left, 10);
+  end;
+  Move(Read^, Write^, Left * SizeOf(WideChar));
+end;
+
 function ConvertLineEndings(const AText: UnicodeString;
   const ALineEnding: TTyLineEnding): UnicodeString;
 var
-  I, EndingIndex, WriteIndex, TextLength, EndingLength: Integer;
+  Changes, Endings: Integer;
   Ending: UnicodeString;
+  Finish, Read, RunStart, Write: PWideChar;
+
+  function EndingLengthAt(AAt: PWideChar): Integer;
+  begin
+    if (AAt^ = #13) and ((AAt + 1)^ = #10) then
+      Result := 2
+    else
+      Result := Ord((AAt^ = #13) or (AAt^ = #10));
+  end;
+
+  procedure CopyRun;
+  begin
+    if Read > RunStart then
+    begin
+      Move(RunStart^, Write^, (Read - RunStart) * SizeOf(WideChar));
+      Inc(Write, Read - RunStart);
+    end;
+  end;
+
+var
+  Found, Kept: Integer;
 begin
   case ALineEnding of
     tleCrLf: Ending := #13#10;
@@ -236,32 +295,63 @@ begin
   else
     Ending := #10;
   end;
-
-  TextLength := Length(AText);
-  EndingLength := Length(Ending);
-  SetLength(Result, TextLength * EndingLength);
-  I := 1;
-  WriteIndex := 1;
-  while I <= TextLength do
+  if AText = '' then
+    Exit('');
+  if IndexWord(AText[1], Length(AText), 13) < 0 then
   begin
-    if (AText[I] = #13) or (AText[I] = #10) then
+    if Ending = #10 then
+      Exit(AText);
+    Exit(LineFeedsAs(AText, Ending));
+  end;
+  Changes := 0;
+  Endings := 0;
+  Kept := 0;
+  Read := PWideChar(AText);
+  Finish := Read + Length(AText);
+  while Read < Finish do
+    if Read^ > #13 then
     begin
-      if (AText[I] = #13) and (I < TextLength) and (AText[I + 1] = #10) then
-        Inc(I);
-      for EndingIndex := 1 to EndingLength do
-      begin
-        Result[WriteIndex] := Ending[EndingIndex];
-        Inc(WriteIndex);
-      end;
+      Inc(Read);
+      Inc(Kept);
     end
     else
     begin
-      Result[WriteIndex] := AText[I];
-      Inc(WriteIndex);
+      Found := EndingLengthAt(Read);
+      if Found = 0 then
+      begin
+        Inc(Read);
+        Inc(Kept);
+        Continue;
+      end;
+      Inc(Endings);
+      if (Found <> Length(Ending)) or (Read^ <> Ending[1]) then
+        Inc(Changes);
+      Inc(Read, Found);
     end;
-    Inc(I);
+  if Changes = 0 then
+    Exit(AText);
+  SetLength(Result, Kept + Endings * Length(Ending));
+  Write := PWideChar(Result);
+  Read := PWideChar(AText);
+  RunStart := Read;
+  while Read < Finish do
+  begin
+    if Read^ > #13 then
+      Found := 0
+    else
+      Found := EndingLengthAt(Read);
+    if Found = 0 then
+    begin
+      Inc(Read);
+      Continue;
+    end;
+    CopyRun;
+    Move(Ending[1], Write^, Length(Ending) * SizeOf(WideChar));
+    Inc(Write, Length(Ending));
+    Inc(Read, Found);
+    RunStart := Read;
   end;
-  SetLength(Result, WriteIndex - 1);
+  CopyRun;
 end;
 
 class function TTyDocument.Load(const APath: string): TTyDocument;
@@ -342,6 +432,7 @@ var
   PayloadStart: Integer;
   Utf8Payload: UTF8String;
 begin
+  FGivenText := '';
   FreshBytes := ReadAllBytes(FPath);
   FOriginalBytes := FreshBytes;
   if (Length(FOriginalBytes) >= 3) and
@@ -382,7 +473,13 @@ begin
     FText := AText
   else
     FText := ConvertLineEndings(AText, FLineEnding);
+  FGivenText := AText;
   Inc(FVersion);
+end;
+
+function TTyDocument.TookText(const AText: UnicodeString): Boolean;
+begin
+  Result := (AText <> '') and (Pointer(AText) = Pointer(FGivenText));
 end;
 
 function TTyDocument.SerializeText: RawByteString;

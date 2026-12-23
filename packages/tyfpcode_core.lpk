@@ -15,8 +15,8 @@
     </CompilerOptions>
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="412"/>
-    <Files Count="157">
+    <Version Major="0" Minor="9" Release="415"/>
+    <Files Count="163">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
         <UnitName Value="tyfpcode.core.buildcontext"/>
@@ -645,6 +645,30 @@
         <Filename Value="..\src\design\tyfpcode.design.scene.pas"/>
         <UnitName Value="tyfpcode.design.scene"/>
       </Item157>
+      <Item158>
+        <Filename Value="..\src\core\tyfpcode.core.paths.pas"/>
+        <UnitName Value="tyfpcode.core.paths"/>
+      </Item158>
+      <Item159>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.worktreewatch.pas"/>
+        <UnitName Value="tyfpcode.vcs.worktreewatch"/>
+      </Item159>
+      <Item160>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.backgroundrefresh.pas"/>
+        <UnitName Value="tyfpcode.vcs.backgroundrefresh"/>
+      </Item160>
+      <Item161>
+        <Filename Value="..\src\core\tyfpcode.core.pipewriter.pas"/>
+        <UnitName Value="tyfpcode.core.pipewriter"/>
+      </Item161>
+      <Item162>
+        <Filename Value="..\src\core\tyfpcode.core.backgroundstart.pas"/>
+        <UnitName Value="tyfpcode.core.backgroundstart"/>
+      </Item162>
+      <Item163>
+        <Filename Value="..\src\core\tyfpcode.core.backgroundsearch.pas"/>
+        <UnitName Value="tyfpcode.core.backgroundsearch"/>
+      </Item163>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

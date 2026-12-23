@@ -5,10 +5,10 @@ unit test_mainform_editortabs;
 interface
 
 uses
-  Windows, Classes, SysUtils, Controls, Forms, LCLType, fpcunit, testregistry,
+  Windows, Classes, SysUtils, Controls, Forms, Graphics, LCLType, fpcunit, testregistry,
   tyControls.TabSet, tyControls.TabStrip, tyControls.Types,
   tyfpcode.app.controller, tyfpcode.app.editortabs,
-  tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
+  tyfpcode.app.externalchange, tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.app.startcenter, tyfpcode.ui.welcomeframe, Menus, ATSynEdit,
   tyControls.Segmented, tyControls.Breadcrumb, tyControls.GlyphButtons,
   tyControls.HtmlLabel, tyControls.Card, tyfpcode.core.capability,
@@ -24,11 +24,15 @@ type
     FSettingsPath: string;
     FSettingsExisted: Boolean;
     FSettingsSnapshot: RawByteString;
+    FEditorPaints: Integer;
     FLastClickTick: QWord;
     function Strip: TTyTabSet;
     procedure ShowForm;
     procedure MiddleClickTab(AIndex: Integer);
     function MakeUnit(const AName: string): string;
+    procedure ShowTwoUnitsAndSettle;
+    procedure AssertSwitchingBackPaintsOnce;
+    procedure NoteEditorPaint(Sender: TObject; C: TCanvas; const ARect: TRect);
     procedure Press(AKey: Word; AShift: TShiftState);
     procedure StartClean;
     function WelcomeShowing: Boolean;
@@ -44,6 +48,8 @@ type
     procedure TearDown; override;
   published
     procedure OpeningTwoFilesShowsTwoTabs;
+    procedure SwitchingTabsPaintsTheEditorOnce;
+    procedure SwitchingToAFileWithABreakpointPaintsItOnce;
     procedure ClickingATabActivatesItsDocument;
     procedure CancelAtTheSavePromptKeepsTheTab;
     procedure ADefinitionJumpOpensAPreviewThatTypingPromotes;
@@ -71,6 +77,7 @@ type
     procedure WelcomeContainersDrawNoFrame;
     procedure HelpWelcomeReopensTheWelcomeTab;
     procedure FileSettingsOpensTheSettingsFile;
+    procedure FileSettingsWritesThePendingLayoutFirst;
     procedure FileSettingsOnAFreshProfileWritesAndOpensTheFile;
     procedure ACenterSettingRowOnAFreshProfileWritesAndOpensTheFile;
     procedure OpeningTheActiveFileFromWelcomeShowsIt;
@@ -149,6 +156,62 @@ begin
   AssertEquals('the shortcut is consumed', 0, Key);
 end;
 
+procedure TMainFormEditorTabsTests.NoteEditorPaint(Sender: TObject;
+  C: TCanvas; const ARect: TRect);
+begin
+  Inc(FEditorPaints);
+end;
+
+procedure TMainFormEditorTabsTests.ShowTwoUnitsAndSettle;
+var
+  Deadline: QWord;
+  Longer: string;
+begin
+  AssertTrue('a opens', FForm.OpenDocument(MakeUnit('a.pas')));
+  DropWelcome;
+  Longer := MakeUnit('b.pas');
+  WriteTestFile(Longer, 'unit b;'#13#10#13#10'interface'#13#10#13#10 +
+    'implementation'#13#10#13#10'end.'#13#10);
+  AssertTrue('b opens', FForm.OpenDocument(Longer));
+  ShowForm;
+  Deadline := GetTickCount64 + 500;
+  while GetTickCount64 < Deadline do
+  begin
+    FForm.Poll;
+    Application.ProcessMessages;
+    Sleep(5);
+  end;
+end;
+
+procedure TMainFormEditorTabsTests.AssertSwitchingBackPaintsOnce;
+begin
+  (FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit)
+    .OnDrawEditorBefore := @NoteEditorPaint;
+  FEditorPaints := 0;
+  Strip.TabIndex := 0;
+  Application.ProcessMessages;
+  AssertEquals('the other file shows', 1, FEditorPaints);
+  FForm.Poll;
+  Application.ProcessMessages;
+  AssertEquals('and is not drawn again on the next tick', 1, FEditorPaints);
+end;
+
+procedure TMainFormEditorTabsTests.SwitchingTabsPaintsTheEditorOnce;
+begin
+  ShowTwoUnitsAndSettle;
+  AssertSwitchingBackPaintsOnce;
+end;
+
+procedure TMainFormEditorTabsTests.SwitchingToAFileWithABreakpointPaintsItOnce;
+begin
+  ShowTwoUnitsAndSettle;
+  FForm.Controller.ToggleBreakpoint(FForm.Controller.Documents[0].Path, 1);
+  AssertSwitchingBackPaintsOnce;
+  AssertEquals('with its breakpoint in the gutter', 1,
+    (FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit)
+    .Strings.Bookmarks.Count);
+end;
+
 procedure TMainFormEditorTabsTests.OpeningTwoFilesShowsTwoTabs;
 begin
   AssertTrue('a opens', FForm.OpenDocument(MakeUnit('a.pas')));
@@ -157,6 +220,8 @@ begin
   AssertEquals('two tabs', 2, Strip.Tabs.Count);
   AssertEquals('named by file', 'a.pas', Strip.Tabs[0]);
   AssertEquals('in order', 'b.pas', Strip.Tabs[1]);
+  AssertFalse('a tab shows at once instead of fading in',
+    Strip.AnimationsEnabled);
   AssertEquals('the newest is selected', 1, Strip.TabIndex);
 end;
 
@@ -654,6 +719,28 @@ begin
   AssertTrue('as a Code tab', FForm.EditorTabs[Index].Kind = etkCode);
   AssertEquals('and shows it', Index, FForm.EditorTabs.Active);
   AssertFalse('so Welcome is not over it', WelcomeShowing);
+end;
+
+procedure TMainFormEditorTabsTests.FileSettingsWritesThePendingLayoutFirst;
+var
+  Deadline: QWord;
+  Menu: TMainMenu;
+begin
+  FForm.Settings.Save;
+  FForm.ToggleSideBar;
+  Menu := FForm.FindComponent('MainMenu') as TMainMenu;
+  Menu.Items.Find('&File').Find('Settings').Click;
+  Deadline := GetTickCount64 + 1500;
+  while GetTickCount64 < Deadline do
+  begin
+    FForm.Poll;
+    Application.ProcessMessages;
+    Sleep(20);
+  end;
+  AssertEquals('the settings are shown', FForm.Settings.Path,
+    FForm.Controller.Document.Path);
+  AssertTrue('and the workbench does not take its own late write for a change '
+    + 'on disk', FForm.Controller.ActiveExternalChange.Kind = eckNone);
 end;
 
 procedure TMainFormEditorTabsTests.FileSettingsOnAFreshProfileWritesAndOpensTheFile;

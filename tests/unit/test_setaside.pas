@@ -31,6 +31,9 @@ type
 
 implementation
 
+const
+  SetAsideTreeRemovalDeadlineMs = QWord(30000);
+
 procedure TSetAsideTests.SetUp;
 begin
   inherited SetUp;
@@ -45,7 +48,7 @@ var
 begin
   StopRunningCopy;
   Removed := RemoveTestTree(FRoot,
-    GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
+    GetTickCount64 + SetAsideTreeRemovalDeadlineMs, FailedPath);
   inherited TearDown;
   AssertTrue('the set-aside temp directory is removed: ' + FailedPath,
     Removed);

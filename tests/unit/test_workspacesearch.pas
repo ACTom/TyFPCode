@@ -26,6 +26,8 @@ type
     procedure AnEmptyNeedleFindsNothing;
     procedure AHitCarriesItsLinePreview;
     procedure ALongLinePreviewStopsAtTwoHundredCharacters;
+    procedure HitsThatTouchEachOtherAreAllFound;
+    procedure AFileListedUnderAnotherSpellingIsSearchedOnce;
   end;
 
 implementation
@@ -52,7 +54,8 @@ function TWorkspaceSearchTests.SearchResults(const ANeedle: UnicodeString;
   AGraph: TTyWorkspaceGraph;
   AStore: TTyDocumentStore): TTyWorkspaceSearchReport;
 begin
-  Result := TTyWorkspaceSearch.Execute(ANeedle, [], AGraph, AStore);
+  Result := TTyWorkspaceSearch.Run(
+    TTyWorkspaceSearch.Request(ANeedle, [], AGraph, AStore));
 end;
 
 procedure TWorkspaceSearchTests.SearchFindsMatchesAcrossTwoFiles;
@@ -253,6 +256,58 @@ begin
     AssertEquals('one hit', 1, Length(Report.Results));
     AssertEquals('the preview is cut at 200 characters', 200,
       Length(Report.Results[0].Preview));
+  finally
+    Store.Free;
+    Graph.Free;
+  end;
+end;
+
+procedure TWorkspaceSearchTests.HitsThatTouchEachOtherAreAllFound;
+var
+  DocumentIndex: Integer;
+  Graph: TTyWorkspaceGraph;
+  Report: TTyWorkspaceSearchReport;
+  Store: TTyDocumentStore;
+begin
+  Graph := TTyWorkspaceGraph.Create;
+  Store := TTyDocumentStore.Create;
+  try
+    Graph.AddProject(SearchProject);
+    DocumentIndex := Store.Open(FixturePath('alpha.pas'));
+    Store.Documents[DocumentIndex].ReplaceText(
+      'unit Alpha;'#10'zqzqzq'#10'zq'#10);
+    Report := SearchResults('zq', Graph, Store);
+    AssertEquals('every hit is reported', 4, Length(Report.Results));
+    AssertEquals('the second starts where the first ends', 3,
+      Report.Results[1].Column);
+    AssertEquals('the last is on its own line', 3, Report.Results[3].Line);
+  finally
+    Store.Free;
+    Graph.Free;
+  end;
+end;
+
+procedure TWorkspaceSearchTests.AFileListedUnderAnotherSpellingIsSearchedOnce;
+var
+  Graph: TTyWorkspaceGraph;
+  Package: TTyPackage;
+  Report: TTyWorkspaceSearchReport;
+  Store: TTyDocumentStore;
+begin
+  Package := TTyPackage.Create(
+    IncludeTrailingPathDelimiter(ExtractFileDir(FixturePath('alpha.pas'))) +
+    'search.lpk', ExtractFileDir(FixturePath('alpha.pas')), '');
+  Package.SetName('SearchPkg');
+  Package.AddFile(UpperCase(FixturePath('alpha.pas')), 'Alpha', True);
+  Graph := TTyWorkspaceGraph.Create;
+  Store := TTyDocumentStore.Create;
+  try
+    Graph.AddProject(SearchProject);
+    Graph.AddPackage(Package);
+    Report := SearchResults('tyfpcode_search_marker', Graph, Store);
+    AssertEquals('the file is searched under one spelling', 2,
+      Length(Report.Files));
+    AssertEquals('and its hits are not doubled', 3, Length(Report.Results));
   finally
     Store.Free;
     Graph.Free;

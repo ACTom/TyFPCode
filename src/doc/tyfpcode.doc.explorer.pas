@@ -52,10 +52,14 @@ type
     FDocSourceIds: array of string;
     FDocSymbols: array of string;
     FDocTexts: array of string;
+    FFirstAtPlace: array of Integer;
+    FIndexedNodes: Integer;
+    FNextAtPlace: array of Integer;
     FNodes: TTyApiNodes;
     FPackageIds: array of string;
     FPackageRoots: array of string;
     FPackageVersions: array of string;
+    FRevision: Int64;
     FVisitCounter: Integer;
     FVisitKeys: array of string;
     FVisitNames: array of string;
@@ -65,6 +69,7 @@ type
     function IndexOfNode(const AQualifiedName: string): Integer;
     function IndexOfNodeAt(const AQualifiedName, APath: string;
       ALine, AColumn: Integer): Integer;
+    procedure IndexNewNodes;
     function IndexOfPackage(const APackageId: string): Integer;
     function IndexOfUnitNode(const APackageId,
       AUnitName: string): Integer;
@@ -112,6 +117,7 @@ type
     function CommandsFor(const AQualifiedName: string;
       out ACommands: TTyApiCommands; out AError: string): Boolean;
     function Search(const AQuery: string): TTyApiNodes;
+    property Revision: Int64 read FRevision;
   end;
 
 function ApiNodeKindName(AKind: TTyApiNodeKind): string;
@@ -121,6 +127,7 @@ implementation
 const
   ApiKindNames: array[TTyApiNodeKind] of string = ('package', 'unit',
     'type', 'member');
+  PlaceBuckets = 4096;
 
 function ApiNodeKindName(AKind: TTyApiNodeKind): string;
 begin
@@ -241,18 +248,50 @@ begin
   Result := -1;
 end;
 
+function PlaceBucket(ALine, AColumn: Integer): Integer;
+begin
+  Result := (Int64(ALine) * 61 + AColumn) and (PlaceBuckets - 1);
+end;
+
 function TTyApiExplorer.IndexOfNodeAt(const AQualifiedName,
   APath: string; ALine, AColumn: Integer): Integer;
 var
   Index: Integer;
 begin
-  for Index := 0 to High(FNodes) do
-    if SameText(FNodes[Index].QualifiedName, AQualifiedName) and
-      SameFileName(FNodes[Index].DeclarationPath, APath) and
-      (FNodes[Index].DeclarationLine = ALine) and
-      (FNodes[Index].DeclarationColumn = AColumn) then
-      Exit(Index);
+  IndexNewNodes;
   Result := -1;
+  Index := FFirstAtPlace[PlaceBucket(ALine, AColumn)];
+  while Index >= 0 do
+  begin
+    if (FNodes[Index].DeclarationLine = ALine) and
+      (FNodes[Index].DeclarationColumn = AColumn) and
+      SameText(FNodes[Index].QualifiedName, AQualifiedName) and
+      SameFileName(FNodes[Index].DeclarationPath, APath) then
+      Result := Index;
+    Index := FNextAtPlace[Index];
+  end;
+end;
+
+procedure TTyApiExplorer.IndexNewNodes;
+var
+  Bucket, Index: Integer;
+begin
+  if FIndexedNodes = 0 then
+  begin
+    SetLength(FFirstAtPlace, PlaceBuckets);
+    for Bucket := 0 to High(FFirstAtPlace) do
+      FFirstAtPlace[Bucket] := -1;
+  end;
+  if Length(FNextAtPlace) < Length(FNodes) then
+    SetLength(FNextAtPlace, Length(FNodes) * 2);
+  for Index := FIndexedNodes to High(FNodes) do
+  begin
+    Bucket := PlaceBucket(FNodes[Index].DeclarationLine,
+      FNodes[Index].DeclarationColumn);
+    FNextAtPlace[Index] := FFirstAtPlace[Bucket];
+    FFirstAtPlace[Bucket] := Index;
+  end;
+  FIndexedNodes := Length(FNodes);
 end;
 
 function TTyApiExplorer.IndexOfPackage(
@@ -552,6 +591,7 @@ procedure TTyApiExplorer.AddPackage(const APackageId, APackageVersion,
 var
   Slot: Integer;
 begin
+  Inc(FRevision);
   Slot := IndexOfPackage(APackageId);
   if Slot < 0 then
   begin
@@ -572,6 +612,7 @@ var
   Index: Integer;
   Version: string;
 begin
+  Inc(FRevision);
   if IndexOfPackage(APackageId) < 0 then
     AddPackage(APackageId, '', ExtractFilePath(AUnitPath));
   Version := GetPackageVersion(APackageId);
@@ -604,6 +645,7 @@ begin
     Inc(Kept);
   end;
   SetLength(FNodes, Kept);
+  FIndexedNodes := 0;
   AddUnitOutline(APackageId, AUnitName, AUnitPath, AOutline);
 end;
 
@@ -619,6 +661,7 @@ begin
     Exit;
   if Length(ADefinition.Items) = 0 then
     Exit;
+  Inc(FRevision);
   for Index := 0 to High(ADefinition.Items) do
   begin
     if OutlineMatch(AOutline, ADefinition.Items[Index].Path,
@@ -661,6 +704,7 @@ var
   Index: Integer;
   Slot: Integer;
 begin
+  Inc(FRevision);
   Slot := IndexOfDoc(ASymbolName);
   if Slot < 0 then
   begin

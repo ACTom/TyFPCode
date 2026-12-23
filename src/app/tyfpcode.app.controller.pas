@@ -16,7 +16,8 @@ uses
   tyfpcode.core.process, tyfpcode.core.project, tyfpcode.core.projectgroup,
   tyfpcode.core.settings,
   tyfpcode.core.workspaceedit, tyfpcode.core.workspacegraph,
-  tyfpcode.core.workspacesearch, tyfpcode.lazarus.lpkprovider,
+  tyfpcode.core.backgroundsearch, tyfpcode.core.workspacesearch,
+  tyfpcode.lazarus.lpkprovider,
   tyfpcode.core.setaside, tyfpcode.debug.client, tyfpcode.debug.payload,
   tyfpcode.term.session, tyfpcode.term.store, tyfpcode.term.task,
   tyfpcode.term.commandtask, tyfpcode.term.history, tyfpcode.term.variables,
@@ -39,6 +40,8 @@ uses
 
 const
   OutputPaceMs = QWord(250);
+  LanguageSettleMs = QWord(250);
+  OutlineRecalled = Int64(-1);
   ProblemsBuildPaceMs = QWord(1000);
   ControllerShutdownMarginMs = QWord(500);
   ControllerShutdownDeadlineMs = ProcessStopRequestDeadlineMs +
@@ -270,6 +273,13 @@ type
     property WorkspaceId: string read GetWorkspaceId write SetWorkspaceId;
   end;
 
+  TTyRememberedOutline = record
+    Path: string;
+    AnalysisKey: string;
+    Text: UnicodeString;
+    Items: TTyLangItems;
+  end;
+
   TAppController = class
   private
     FLastOpenReason: TTyOpenReason;
@@ -319,6 +329,7 @@ type
     FHealthFindings: TTyPackageHealthFindings;
     FLastExitCode: Integer;
     FLanguage: TTyLanguageClient;
+    FSearch: TTyBackgroundSearch;
     FLanguageReason: string;
     FLastStopOutcome: TProcessStopOutcome;
     FMergeSessions: array of TTyMergeSession;
@@ -335,6 +346,8 @@ type
     FOutlineCorrelation: Int64;
     FOutlineForVersion: QWord;
     FOutlineRevision: QWord;
+    FAskedOutline: TTyRememberedOutline;
+    FRememberedOutlines: array of TTyRememberedOutline;
     FOutputChannels: TTyOutputChannels;
     FPendingRename: TTyWorkspaceEdit;
     FPendingRenameName: UnicodeString;
@@ -422,6 +435,9 @@ type
     FHookStartReason: string;
     FTerminals: array of TTyTerminalSession;
     FToolchains: ITyToolchainSource;
+    FTypedDocument: TTyDocument;
+    FTypedTick: QWord;
+    FTypedVersion: QWord;
     FToolchainSettled: Boolean;
     FToolchainVersion: string;
     FTaskWorkspaceRoot: string;
@@ -599,6 +615,9 @@ type
     function HandleBuildProjectCommand(const ACommandId, AParentOpId: string;
       out AError: string): Boolean;
     procedure FeedExplorerFromOutline(const AOutline: TTyLangItems);
+    procedure ForgetOutlines;
+    procedure RememberOutline(const AItems: TTyLangItems);
+    function RecallOutline: Boolean;
     procedure ForgetArtifact;
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
@@ -625,6 +644,7 @@ type
     procedure PollTaskRuns;
     procedure PollTerminals;
     procedure RebuildAnalysisContext;
+    procedure RenewAnalysisContext;
     function AnalysisKey: string;
     function LoneAnalysisPath: string;
     procedure ReleaseRunner;
@@ -632,6 +652,7 @@ type
     procedure StopActiveOperation;
     procedure RefreshOutlineIfStale;
     procedure SynchroniseMirrors;
+    function TypingHasSettled: Boolean;
   public
     constructor Create(AEditorView: TTyEditorView;
       AOutputChannels: TTyOutputChannels; const ADialogs: ITyAppDialogs;
@@ -689,8 +710,12 @@ type
     function RequestRename(ALine, AColumn: Integer;
       const ANewName: UnicodeString): Boolean;
     function CommitRename(out AReason: string): Boolean;
-    function SearchWorkspace(const ANeedle: UnicodeString;
-      AOptions: TTyFindOptions): TTyWorkspaceSearchReport;
+    function AwaitsAnswer: Boolean;
+    function PollLanguageAnswer: Boolean;
+    function SearchPending: Boolean;
+    function TakeSearchReport(out AReport: TTyWorkspaceSearchReport): Boolean;
+    procedure StartSearch(const ANeedle: UnicodeString;
+      AOptions: TTyFindOptions);
     function NavigateDiagnostic(ARow: Integer): Boolean;
     function NavigateDiagnosticRecord(
       const ADiagnostic: TCompilerDiagnostic): Boolean;
@@ -846,6 +871,7 @@ type
       AUnitPath: string; const AOutline: TTyLangItems);
     function ExplorerSearch(const AQuery: string): TTyApiNodes;
     function ExplorerNodeCount: Integer;
+    function ExplorerRevision: Int64;
     function ExplorerNodeAt(AIndex: Integer): TTyApiNode;
     function OpenExplorerMember(const AQualifiedName: string;
       out AError: string): Boolean;
@@ -976,7 +1002,7 @@ function ProblemsRenderDue(ABuilding: Boolean;
 implementation
 
 uses
-  tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
+  tyfpcode.core.paths, tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
   tyfpcode.term.import,
   tyfpcode.create.lazarusimport;
 
@@ -989,8 +1015,10 @@ end;
 
 function SameProjectPath(const ALeft, ARight: string): Boolean;
 begin
-  Result := (ALeft <> '') and (ARight <> '') and
-    SameFileName(ExpandFileName(ALeft), ExpandFileName(ARight));
+  if (ALeft = '') or (ARight = '') then
+    Exit(False);
+  Result := (ALeft = ARight) or
+    SameExpandedPath(ExpandedPath(ALeft), ExpandedPath(ARight));
 end;
 
 const
@@ -1201,6 +1229,7 @@ begin
   FPrimaryConfigPath := APrimaryConfigPath;
   FWorkerPath := AWorkerPath;
   FLanguage := TTyLanguageClient.Create(AProcesses, AWorkerPath);
+  FSearch := TTyBackgroundSearch.Create;
   FDependencies := TStringList.Create;
   FDependencies.OwnsObjects := True;
   FLanguage.OnResponse := @HandleLanguageResponse;
@@ -1244,6 +1273,7 @@ var
   Index: Integer;
 begin
   StopActiveOperation;
+  FreeAndNil(FSearch);
   FreeAndNil(FDebug);
   FreeAndNil(FDependencies);
   FreeAndNil(FPackageLinks);
@@ -1420,7 +1450,7 @@ begin
   if FActiveConfiguration = AName then
     Exit;
   FActiveConfiguration := AName;
-  RebuildAnalysisContext;
+  RenewAnalysisContext;
   SynchroniseMirrors;
   FOutlineForPath := '';
   FOutlineForVersion := 0;
@@ -1430,7 +1460,7 @@ end;
 procedure TAppController.SetActiveTarget(const ATarget: TTyBuildTarget);
 begin
   FActiveTarget := ATarget;
-  RebuildAnalysisContext;
+  RenewAnalysisContext;
   SynchroniseMirrors;
   FOutlineForPath := '';
   FOutlineForVersion := 0;
@@ -1466,6 +1496,12 @@ begin
   Result := LoneAnalysisPath;
   if Result <> '' then
     Result := ExtractFileDir(ExpandFileName(Result));
+end;
+
+procedure TAppController.RenewAnalysisContext;
+begin
+  ForgetOutlines;
+  RebuildAnalysisContext;
 end;
 
 procedure TAppController.RebuildAnalysisContext;
@@ -1576,8 +1612,11 @@ begin
   if SameFileName(FOutlineForPath, FStore.Active.Path) and
     (FOutlineForVersion = FStore.Active.Version) then
     Exit;
-  if not SameFileName(FOutlineForPath, FStore.Active.Path) and
-    (Length(FOutline) > 0) then
+  if SameFileName(FOutlineForPath, FStore.Active.Path) then
+    ForgetOutlines
+  else if RecallOutline then
+    Exit
+  else if Length(FOutline) > 0 then
   begin
     SetLength(FOutline, 0);
     Inc(FOutlineRevision);
@@ -1585,6 +1624,27 @@ begin
   FOutlineForPath := FStore.Active.Path;
   FOutlineForVersion := FStore.Active.Version;
   RequestOutline;
+end;
+
+function TAppController.TypingHasSettled: Boolean;
+begin
+  if FTypedDocument <> FStore.Active then
+  begin
+    FTypedDocument := FStore.Active;
+    FTypedTick := 0;
+    if Assigned(FTypedDocument) then
+      FTypedVersion := FTypedDocument.Version;
+  end
+  else if Assigned(FTypedDocument) and
+    (FTypedVersion <> FTypedDocument.Version) then
+  begin
+    FTypedVersion := FTypedDocument.Version;
+    FTypedTick := GetTickCount64;
+  end;
+  Result := (FTypedTick = 0) or
+    (GetTickCount64 - FTypedTick >= LanguageSettleMs);
+  if Result then
+    FTypedTick := 0;
 end;
 
 procedure TAppController.SynchroniseMirrors;
@@ -1677,6 +1737,7 @@ begin
         FOutline := Copy(AResponse.Items, 0, Length(AResponse.Items));
         Inc(FOutlineRevision);
         FeedExplorerFromOutline(FOutline);
+        RememberOutline(FOutline);
       end;
     loUnknown, loContextIncomplete:
       if AResponse.Reason <> '' then
@@ -1776,6 +1837,51 @@ begin
     ALine, AColumn, APrefix, '') > 0;
 end;
 
+procedure TAppController.ForgetOutlines;
+begin
+  SetLength(FRememberedOutlines, 0);
+end;
+
+procedure TAppController.RememberOutline(const AItems: TTyLangItems);
+var
+  Index, Kept: Integer;
+begin
+  if (FOutlineCorrelation <= 0) or
+    not SameFileName(FAskedOutline.Path, FOutlineForPath) then
+    Exit;
+  Kept := 0;
+  for Index := 0 to High(FRememberedOutlines) do
+    if not SameFileName(FRememberedOutlines[Index].Path,
+      FAskedOutline.Path) and
+      (FStore.IndexOfPath(FRememberedOutlines[Index].Path) >= 0) then
+    begin
+      FRememberedOutlines[Kept] := FRememberedOutlines[Index];
+      Inc(Kept);
+    end;
+  SetLength(FRememberedOutlines, Kept + 1);
+  FRememberedOutlines[Kept] := FAskedOutline;
+  FRememberedOutlines[Kept].Items := AItems;
+end;
+
+function TAppController.RecallOutline: Boolean;
+var
+  Index: Integer;
+begin
+  Result := False;
+  for Index := 0 to High(FRememberedOutlines) do
+    if SameFileName(FRememberedOutlines[Index].Path, FStore.Active.Path) and
+      (FRememberedOutlines[Index].AnalysisKey = AnalysisKey) and
+      (FRememberedOutlines[Index].Text = FStore.Active.Text) then
+    begin
+      FOutline := FRememberedOutlines[Index].Items;
+      FOutlineForPath := FStore.Active.Path;
+      FOutlineForVersion := FStore.Active.Version;
+      FOutlineCorrelation := OutlineRecalled;
+      Inc(FOutlineRevision);
+      Exit(True);
+    end;
+end;
+
 function TAppController.RequestOutline: Boolean;
 var
   Reason: string;
@@ -1786,6 +1892,9 @@ begin
   if not Assigned(FStore.Active) then
     Exit;
   SynchroniseMirrors;
+  FAskedOutline.Path := FStore.Active.Path;
+  FAskedOutline.AnalysisKey := AnalysisKey;
+  FAskedOutline.Text := FStore.Active.Text;
   FOutlineCorrelation := FLanguage.RequestAt(lrkOutline, FStore.Active.Path,
     0, 0, '', '');
   Result := FOutlineCorrelation > 0;
@@ -1896,10 +2005,37 @@ begin
   FRenameRequestPending := False;
 end;
 
-function TAppController.SearchWorkspace(const ANeedle: UnicodeString;
-  AOptions: TTyFindOptions): TTyWorkspaceSearchReport;
+procedure TAppController.StartSearch(const ANeedle: UnicodeString;
+  AOptions: TTyFindOptions);
 begin
-  Result := TTyWorkspaceSearch.Execute(ANeedle, AOptions, FGraph, FStore);
+  FSearch.Start(TTyWorkspaceSearch.Request(ANeedle, AOptions, FGraph,
+    FStore));
+end;
+
+function TAppController.AwaitsAnswer: Boolean;
+begin
+  Result := FSearch.Pending or
+    (Assigned(FLanguage) and FLanguage.AwaitsAnswer);
+end;
+
+function TAppController.PollLanguageAnswer: Boolean;
+begin
+  Result := Assigned(FLanguage) and FLanguage.AwaitsAnswer;
+  if not Result then
+    Exit;
+  FLanguage.Poll;
+  Result := not FLanguage.AwaitsAnswer;
+end;
+
+function TAppController.SearchPending: Boolean;
+begin
+  Result := FSearch.Pending;
+end;
+
+function TAppController.TakeSearchReport(
+  out AReport: TTyWorkspaceSearchReport): Boolean;
+begin
+  Result := FSearch.TryTake(AReport);
 end;
 
 function TAppController.ModifiedProjectUnitCount: Integer;
@@ -2279,6 +2415,8 @@ begin
   begin
     FEditorView.BindDocument(FStore.Active);
     Inc(FFocusRevision);
+    if not SameFileName(FOutlineForPath, FStore.Active.Path) then
+      RecallOutline;
   end;
 end;
 
@@ -3400,6 +3538,13 @@ begin
   Result := 0;
   if Assigned(FExplorer) then
     Result := FExplorer.NodeCount;
+end;
+
+function TAppController.ExplorerRevision: Int64;
+begin
+  Result := 0;
+  if Assigned(FExplorer) then
+    Result := FExplorer.Revision;
 end;
 
 function TAppController.ExplorerNodeAt(AIndex: Integer): TTyApiNode;
@@ -6758,7 +6903,7 @@ begin
   if ALoadMainUnit and (MainPath <> '') and FileExists(MainPath) then
     LoadDocument(MainPath);
   ForgetArtifact;
-  RebuildAnalysisContext;
+  RenewAnalysisContext;
   SynchroniseMirrors;
 end;
 
@@ -6832,7 +6977,7 @@ begin
     FActiveConfiguration := '';
     FStartupProjectPath := First.Path;
     ForgetArtifact;
-    RebuildAnalysisContext;
+    RenewAnalysisContext;
     SynchroniseMirrors;
   end
   else if (FStartupProjectPath = '') and (Group.TargetCount > 0) then
@@ -6926,7 +7071,7 @@ begin
     Exit;
   FProject := Target;
   FActiveConfiguration := '';
-  RebuildAnalysisContext;
+  RenewAnalysisContext;
   SynchroniseMirrors;
 end;
 
@@ -7620,7 +7765,7 @@ begin
   Inc(FOutlineRevision);
   FOutlineForPath := '';
   FOutlineForVersion := 0;
-  RebuildAnalysisContext;
+  RenewAnalysisContext;
 end;
 
 function TAppController.StartRunner(const ASpec: TProcessSpec;
@@ -8009,8 +8154,11 @@ begin
     Key := AnalysisKey;
     if (Key <> '') and not SameProjectPath(Key, FAnalysisKey) then
       RebuildAnalysisContext;
-    SynchroniseMirrors;
-    RefreshOutlineIfStale;
+    if TypingHasSettled then
+    begin
+      SynchroniseMirrors;
+      RefreshOutlineIfStale;
+    end;
     FLanguage.Poll;
   end;
   PollDebugging;

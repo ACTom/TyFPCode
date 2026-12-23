@@ -172,7 +172,7 @@ var
   I: Integer;
   Recent: TStringList;
 begin
-  if APath = '' then
+  if (APath = '') or SameFileName(APath, FPath) then
     Exit;
   Recent := GetRecentFiles;
   try

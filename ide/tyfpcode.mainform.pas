@@ -24,7 +24,7 @@ uses
   tyfpcode.core.launchprofile, tyfpcode.core.session,
   tyfpcode.core.settings, tyfpcode.core.toolchainregistry,
   tyfpcode.core.workspace, tyfpcode.core.workspacesearch,
-  tyfpcode.core.process,
+  tyfpcode.core.process, tyfpcode.core.backgroundstart,
   tyfpcode.core.documentstore, tyfpcode.core.workspaceedit,
   tyfpcode.core.document,
   tyfpcode.ops.shutdown,
@@ -37,7 +37,7 @@ uses
   tyfpcode.term.tabs,
   tyfpcode.term.tools,
   tyfpcode.vcs.merge, tyfpcode.vcs.snapshot,
-  tyfpcode.vcs.snapshotrefresh,
+  tyfpcode.vcs.backgroundrefresh,
   tyfpcode.multiview.registry,
   tyfpcode.multiview.adapter,
   tyfpcode.ui.apiexplorerview, tyfpcode.ui.apiexplorerframe, tyfpcode.ui.theme,
@@ -57,7 +57,8 @@ uses
   tyfpcode.ui.projectview,
   tyfpcode.ui.renameframe, tyfpcode.ui.refactorpreview,
   tyfpcode.ui.refactorpreviewframe, tyfpcode.ui.searchview,
-  tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
+  tyfpcode.ui.sourcecontrolview, tyfpcode.ui.coveredpaint, tyfpcode.ui.tasksview,
+  tyfpcode.ui.warmwindows,
   tyfpcode.ui.tasksframe,
   tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow, tyfpcode.ui.deployflow,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
@@ -144,12 +145,10 @@ type
     FCodeEditor: TATSynEdit;
     FSecondEditor: TATSynEdit;
     FThirdEditor: TATSynEdit;
+    FPaintedEditorSizes: array[0..2] of TPoint;
     FSecondHost: ITySplitHostSurface;
     FThirdHost: ITySplitHostSurface;
-    FSecondCaption: string;
-    FThirdCaption: string;
     FSplitKey: string;
-    FSplitViewsLive: Boolean;
     FOutputMemo: TTyMemo;
     FOutputView: TTyOutputView;
     FOutputChannels: TTyOutputChannels;
@@ -184,7 +183,7 @@ type
     FRenameFrame: TTyRenameFrame;
     FRenameLine: Integer;
     FRenameOldName: string;
-    FRenamePopover: TTyPopover;
+    FRenamePopover: TTyReadyPopover;
     FRenameTextPath: string;
     FRenameText: UnicodeString;
     FRenameWanted: TTyRenameStep;
@@ -197,7 +196,8 @@ type
     FRefactorPreviewWin: TTyToolWindow;
     FSearchFrame: TTySearchFrame;
     FSearchView: TTySearchView;
-    FLastSearchReport: TTyWorkspaceSearchReport;
+    FSearchedNeedle: UnicodeString;
+    FSearchNoticeAt: QWord;
     FOutlineFrame: TTyOutlineFrame;
     FFilesFrame: TTyExplorerFrame;
     FFilesFolder: string;
@@ -234,8 +234,7 @@ type
     FSourceControlView: TTySourceControlView;
     FSourceSnapshot: TTyRepositorySnapshot;
     FSourceKey: string;
-    FSourceRefresh: TTySnapshotRefresh;
-    FSourceRefreshDoneTick: QWord;
+    FSourceRefresh: TTyBackgroundRefresh;
     FMergeFrame: TTyMergeFrame;
     FNewItemFrame: TTyNewItemFlowFrame;
     FExportFrame: TTyExportFlowFrame;
@@ -243,7 +242,7 @@ type
     FDeployFrame: TTyDeployFlowFrame;
     FExplorerFrame: TTyApiExplorerFrame;
     FExplorerView: TTyApiExplorerView;
-    FExplorerKey: string;
+    FExplorerRevision: Int64;
     FLayout: TTyLayoutModel;
     FDialogs: ITyAppDialogs;
     FStatusBar: TTyStatusBar;
@@ -294,10 +293,18 @@ type
     FDesignerClient: TTyDesignerClient;
     FDesignerProcesses: ITyProcessFactory;
     FDesignerBaseProfileKey: string;
+    FDesignerLoadStarted: QWord;
+    FAnswerTimer: TTimer;
+    FPollWanted: Boolean;
+    FDesignAnswerTimer: TTimer;
+    FShownTab: string;
     FDesignerSessionId: string;
     FDesignerHostPath: string;
     FDesignerPasPath: string;
     FDesignerLfmPath: string;
+    FDesignerSettledPath: string;
+    FDesignerSettledStamp: TTyDiskStamp;
+    FDesignerSettledText: string;
     FDesignerFormName: string;
     FDesignerLfmVersion: Int64;
     FDesignerOpenId: Int64;
@@ -323,7 +330,7 @@ type
     FCenterRegistry: TTyCommandRegistry;
     FCenterEngine: TTyCommandCenter;
     FCenterItems: TTyCenterItems;
-    FQuickPick: TTyPopover;
+    FQuickPick: TTyReadyPopover;
     FQuickPickFrame: TTyQuickPickFrame;
     FQuickPickList: TTyQuickPickList;
     FQuickPickItems: TTyPickItems;
@@ -336,13 +343,16 @@ type
     FOpenOperationId: string;
     FOpenOperationKind: TAppOperationState;
     FNotificationsFrame: TTyNotificationsFrame;
-    FNotificationsPopover: TTyPopover;
+    FNotificationsPopover: TTyReadyPopover;
+    FWarmer: TTyWindowWarmer;
+    FLayoutUnsaved: Boolean;
+    FLayoutRefused: Boolean;
+    FLayoutWriteAt: QWord;
     FNotificationsOpenedFrom: TWinControl;
     FNotificationsShown: TTyNotifications;
     FToasts: TTyToastCenter;
     FToastCards: TList;
     FClosedToasts: TList;
-    FHeldToasts: TList;
     FKeybindings: TTyKeybindingRegistry;
     FLeftBar: TTyToolWindowBar;
     FRightBar: TTyToolWindowBar;
@@ -389,7 +399,10 @@ type
     function PageIdForBottomWindow(AWindow: TTyCustomToolWindow): string;
     procedure SelectBottomPage(const APageId: string);
     procedure ApplyLayout;
+    procedure ToggleBar(ABar: TTyToolWindowBar);
     procedure StoreLayout;
+    procedure WriteLayout;
+    procedure NoteUserInput(Sender: TObject; Msg: Cardinal);
     procedure RestoreExplorerSections;
     procedure HandleExplorerSectionsChanged(Sender: TObject);
     procedure HandleToolWindowMoved(Sender: TObject; AWindow: TTyCustomToolWindow;
@@ -463,6 +476,7 @@ type
       const APath: string);
     procedure HandleCompletionKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
+    procedure HandleEditorResize(Sender: TObject);
     procedure HandleCodeEditorKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
     procedure CommitCompletion;
@@ -479,6 +493,7 @@ type
     procedure HandleDefinitionClick(Sender: TObject);
     procedure HandleReferencesClick(Sender: TObject);
     procedure HandleSearchClick(Sender: TObject);
+    procedure RefreshSearch;
     procedure HandleSearchActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
     procedure RevealSearch;
@@ -542,6 +557,7 @@ type
     procedure HandleDocumentTabState(Sender: TObject; AIndex: Integer;
       var AState: TTyTabState);
     procedure ShowActiveTabBody;
+    procedure ShowTabBody(const ATab: TTyEditorTab);
     procedure HideCodeBody;
     procedure BuildTabBodies;
     function ActiveTabShowsCode: Boolean;
@@ -721,22 +737,31 @@ type
     procedure EndMergeTab(AIndex: Integer);
     procedure CloseAcceptedMergeTab;
     procedure RefreshMerge;
-    function ExplorerRevisionKey: string;
     procedure RefreshExplorer;
     procedure UpdateSourceRefresh;
     function TasksRevisionKey: string;
     function SourceRevisionKey(ASnapshot: TTyRepositorySnapshot): string;
     procedure RefreshCommandState;
     procedure RefreshSplitViews;
+    procedure ShowSplitEditor(AEditor: TATSynEdit; AShown: Boolean);
     function SplitRevisionKey: string;
     function DesignerRevisionKey: string;
     function DesignerWanted: Boolean;
     function ResolvedDesignerHostPath: string;
+    procedure EnsureDesignerClient;
     procedure EnsureDesignerObjects;
     procedure FreeDesigner;
     procedure RenderDesigner;
     procedure RefreshDesigner;
-    procedure TryAutoOpenDesigner(const APath: string);
+    procedure WarmDesigner;
+    procedure PollDesigner;
+    procedure HandleDesignerRequest(Sender: TObject);
+    procedure HandleAnswerTimer(Sender: TObject);
+    procedure HandleActionWanted(Sender: TObject);
+    procedure ExpectAnswer;
+    procedure PollSoon;
+    procedure HandleDesignAnswerTimer(Sender: TObject);
+    procedure ShowPreparingWhenSlow;
     procedure HandleDesignerResponse(Sender: TObject;
       AVerb: TTyDesignerVerb; const AResponse: TTyDesignerResponse);
     procedure RememberDesignerPending(ACorrelation: Int64;
@@ -805,6 +830,9 @@ type
       Operation: TOperation); override;
   public
     destructor Destroy; override;
+    procedure AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
+      const AFromPPI, AToPPI, AOldFormWidth,
+      ANewFormWidth: Integer); override;
     procedure OpenCommandCenter;
     procedure CloseCommandCenter;
     procedure SelectTheme(ATheme: TTyProductTheme);
@@ -1161,8 +1189,11 @@ const
   CompletionCaretGap = 18;
   CompletionPageRows = 8;
 
+  LayoutWriteDelayMs = 1000;
+
   RecoveryNotificationSource = 'recovery';
   SessionNotificationSource = 'session';
+  LayoutNotificationSource = 'layout';
 
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
@@ -1197,6 +1228,7 @@ resourcestring
   HelpWelcomeCaption = 'Welcome';
   RecoveryNotificationTitle = 'Unsaved work can be recovered';
   RecoveryNotificationDetailFormat = '%d files from an earlier session';
+  LayoutNotSavedTitle = 'The layout is not saved';
   SessionProjectMissingTitle = 'A project was not reopened';
   SessionProjectMissingDetailFormat =
     '%s was not found where the last session left it.';
@@ -1333,8 +1365,11 @@ const
     'opts=-MObjFPC -Scghi -O1 -gw3 -gl -l -vewnhibq -dLCL -dLCLwin32';
   MainFormCommandLineMissingFormat =
     'The file named on the command line was not found: %s';
+  AnswerIntervalMs = 10;
+  DesignAnswerIntervalMs = 10;
+  DesignPreparingAfterMs = 400;
   PollIntervalMs = 50;
-  SourceRefreshIntervalMs = QWord(2000);
+  SearchNoticeAfterMs = 300;
 
 type
   TWorkbenchDialogs = class(TInterfacedObject, ITyAppDialogs)
@@ -1506,6 +1541,12 @@ var
 begin
   if Assigned(FPollTimer) then
     FPollTimer.Enabled := False;
+  if Assigned(FDesignAnswerTimer) then
+    FDesignAnswerTimer.Enabled := False;
+  if Assigned(FAnswerTimer) then
+    FAnswerTimer.Enabled := False;
+  Application.RemoveOnUserInputHandler(@NoteUserInput);
+  FreeAndNil(FWarmer);
   if Assigned(FQuickPick) then
   begin
     FQuickPick.OnHide := nil;
@@ -1525,6 +1566,7 @@ begin
   FTabBodies := nil;
   DropHighlighters;
   SaveSession;
+  WriteLayout;
   if Assigned(FJournal) and Assigned(FController) then
     for Index := 0 to FController.Documents.Count - 1 do
       if FController.Documents[Index].Modified then
@@ -1586,8 +1628,6 @@ begin
   FToastCards := nil;
   FClosedToasts.Free;
   FClosedToasts := nil;
-  FHeldToasts.Free;
-  FHeldToasts := nil;
   FToasts.Free;
   FToasts := nil;
   FNotifications.Free;
@@ -1731,7 +1771,50 @@ begin
   if Assigned(FExplorerSections) then
     FSettings.ExplorerSections :=
       FExplorerSections.Sections.SaveLayoutToString;
-  FSettings.Save;
+  FLayoutUnsaved := True;
+  FLayoutWriteAt := GetTickCount64 + LayoutWriteDelayMs;
+end;
+
+procedure TMainForm.WriteLayout;
+begin
+  if not FLayoutUnsaved then
+    Exit;
+  try
+    FSettings.Save;
+    FLayoutUnsaved := False;
+    FLayoutRefused := False;
+  except
+    on E: Exception do
+    begin
+      FLayoutWriteAt := GetTickCount64 + LayoutWriteDelayMs;
+      if not FLayoutRefused and not (csDestroying in ComponentState) then
+      begin
+        FNotifications.Notify(ntBackgroundOutcome, LayoutNotSavedTitle,
+          Format(SettingsSaveFailed, [E.Message]), LayoutNotificationSource);
+        RenderNotifications;
+      end;
+      FLayoutRefused := True;
+    end;
+  end;
+end;
+
+procedure TMainForm.NoteUserInput(Sender: TObject; Msg: Cardinal);
+begin
+  if Assigned(FWarmer) then
+    FWarmer.NoteInput(GetTickCount64);
+end;
+
+procedure TMainForm.AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
+  const AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth: Integer);
+begin
+  if Assigned(FQuickPick) then
+    FQuickPick.ReturnContent;
+  if Assigned(FRenamePopover) then
+    FRenamePopover.ReturnContent;
+  if Assigned(FNotificationsPopover) then
+    FNotificationsPopover.ReturnContent;
+  inherited AutoAdjustLayout(AMode, AFromPPI, AToPPI, AOldFormWidth,
+    ANewFormWidth);
 end;
 
 procedure TMainForm.RestoreExplorerSections;
@@ -1843,19 +1926,29 @@ begin
   ToggleRightBar;
 end;
 
+procedure TMainForm.ToggleBar(ABar: TTyToolWindowBar);
+begin
+  DisableAutoSizing;
+  try
+    ABar.Collapsed := not ABar.Collapsed;
+  finally
+    EnableAutoSizing;
+  end;
+end;
+
 procedure TMainForm.ToggleSideBar;
 begin
-  FLeftBar.Collapsed := not FLeftBar.Collapsed;
+  ToggleBar(FLeftBar);
 end;
 
 procedure TMainForm.TogglePanel;
 begin
-  FBottomBar.Collapsed := not FBottomBar.Collapsed;
+  ToggleBar(FBottomBar);
 end;
 
 procedure TMainForm.ToggleRightBar;
 begin
-  FRightBar.Collapsed := not FRightBar.Collapsed;
+  ToggleBar(FRightBar);
 end;
 
 procedure TMainForm.ApplyLayout;
@@ -2112,6 +2205,7 @@ begin
 
   FDesignHost := TTyPanel.Create(Self);
   FDesignHost.Name := 'DesignHost';
+  FDesignHost.StyleClass := 'square';
   FDesignHost.Caption := '';
   FDesignHost.Parent := Surface;
   FDesignHost.Align := alRight;
@@ -2121,6 +2215,7 @@ begin
 
   FDesignActions := TTyPanel.Create(Self);
   FDesignActions.Name := 'DesignActions';
+  FDesignActions.StyleClass := 'square';
   FDesignActions.Caption := '';
   FDesignActions.Parent := FDesignHost;
   FDesignActions.Height := 36;
@@ -2185,6 +2280,7 @@ begin
 
   FCodeHost := TTyPanel.Create(Self);
   FCodeHost.Name := 'CodeHost';
+  FCodeHost.StyleClass := 'plain';
   FCodeHost.Parent := Surface;
   FCodeHost.Align := alClient;
 
@@ -2203,6 +2299,7 @@ begin
   FDocumentTabs.Height := Scale96ToForm(35);
   FDocumentTabs.Top := 0;
   FDocumentTabs.TabsClosable := True;
+  FDocumentTabs.AnimationsEnabled := False;
   FDocumentTabs.ShowHint := True;
   FDocumentTabs.OnGetTabState := @HandleDocumentTabState;
   FDocumentTabs.OnTabClose := @HandleDocumentPageClose;
@@ -2212,6 +2309,7 @@ begin
   FDocumentTabs.Visible := False;
   FEditorToolbar := TTyPanel.Create(Self);
   FEditorToolbar.Name := 'EditorToolbar';
+  FEditorToolbar.StyleClass := 'square';
   FEditorToolbar.Caption := '';
   FEditorToolbar.Parent := FCodeHost;
   FEditorToolbar.Align := alTop;
@@ -2253,8 +2351,10 @@ begin
   FCodeEditor.Font.Size := 10;
   FCodeEditor.OptRulerVisible := False;
   FCodeEditor.OptUnprintedVisible := False;
+  FCodeEditor.OptShowFontLigatures := False;
   FCodeEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
   InstallEditorScrollbars(FCodeEditor);
+  FCodeEditor.OnResize := @HandleEditorResize;
 
   FSecondEditor := TATSynEdit.Create(Self);
   FSecondEditor.Name := 'SecondEditor';
@@ -2265,8 +2365,10 @@ begin
   FSecondEditor.Font.Size := 10;
   FSecondEditor.OptRulerVisible := False;
   FSecondEditor.OptUnprintedVisible := False;
+  FSecondEditor.OptShowFontLigatures := False;
   FSecondEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
   InstallEditorScrollbars(FSecondEditor);
+  FSecondEditor.OnResize := @HandleEditorResize;
   FSecondEditor.Visible := False;
 
   FThirdEditor := TATSynEdit.Create(Self);
@@ -2278,8 +2380,10 @@ begin
   FThirdEditor.Font.Size := 10;
   FThirdEditor.OptRulerVisible := False;
   FThirdEditor.OptUnprintedVisible := False;
+  FThirdEditor.OptShowFontLigatures := False;
   FThirdEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
   InstallEditorScrollbars(FThirdEditor);
+  FThirdEditor.OnResize := @HandleEditorResize;
   FThirdEditor.Visible := False;
   FCodeEditor.OnKeyDown := @HandleCodeEditorKey;
   FSecondEditor.OnKeyDown := @HandleCodeEditorKey;
@@ -2315,6 +2419,7 @@ begin
   FChangeBar.OnKeepRequest := @HandleChangeKeepRequest;
   FModuleBar := TTyPanel.Create(Self);
   FModuleBar.Name := 'ModuleBar';
+  FModuleBar.StyleClass := 'square';
   FModuleBar.Caption := '';
   FModuleBar.Parent := FCodeHost;
   FModuleBar.Align := alBottom;
@@ -2344,6 +2449,7 @@ begin
   FWelcomeFrame.Parent := FCodeHost;
   FWelcomeFrame.Align := alClient;
   FWelcomeFrame.Visible := False;
+  FWelcomeFrame.OnActionWanted := @HandleActionWanted;
   FWelcomeFrame.OnOpenFile := @HandleOpenClick;
   FWelcomeFrame.OnNewFromTemplate := @HandleWelcomeTemplateClick;
   FWelcomeFrame.OnOpenRecent := @HandleWelcomeOpenRecent;
@@ -2379,6 +2485,7 @@ begin
 
   FFindBar := TTyPanel.Create(Self);
   FFindBar.Name := 'FindBar';
+  FFindBar.StyleClass := 'square';
   FFindBar.Caption := '';
   FFindBar.Parent := FCodeHost;
   FFindBar.Height := 28;
@@ -2455,7 +2562,7 @@ begin
   FQuickPickFrame.OnQueryChange := @HandleQuickPickQueryChange;
   FQuickPickFrame.OnInvokeRequest := @HandleQuickPickInvokeRequest;
   FQuickPickFrame.OnCloseRequest := @HandleQuickPickCloseRequest;
-  FQuickPick := TTyPopover.Create(Self);
+  FQuickPick := TTyReadyPopover.Create(Self);
   FQuickPick.Name := 'QuickPickPopover';
   FQuickPick.ShowArrow := False;
   FQuickPick.AnimationsEnabled := False;
@@ -2471,7 +2578,7 @@ begin
   FRenameFrame.OnApplyRequest := @HandleRenameApplyRequest;
   FRenameFrame.OnPreviewRequest := @HandleRenamePreviewRequest;
   FRenameFrame.OnCancelRequest := @HandleRenameCancelRequest;
-  FRenamePopover := TTyPopover.Create(Self);
+  FRenamePopover := TTyReadyPopover.Create(Self);
   FRenamePopover.Name := 'RenamePopover';
   FRenamePopover.CloseOnEscape := False;
   FRenamePopover.ShowArrow := True;
@@ -2494,7 +2601,7 @@ begin
   FNotificationsFrame.Parent := Surface;
   FNotificationsFrame.OnRowActivate := @HandleNotificationsRowActivate;
   FNotificationsFrame.OnClearRequest := @HandleNotificationsClear;
-  FNotificationsPopover := TTyPopover.Create(Self);
+  FNotificationsPopover := TTyReadyPopover.Create(Self);
   FNotificationsPopover.Name := 'NotificationsPopover';
   FNotificationsPopover.ShowArrow := True;
   FNotificationsPopover.Placement := ppTopRight;
@@ -2511,7 +2618,6 @@ begin
   FToasts := TTyToastCenter.Create;
   FToastCards := TList.Create;
   FClosedToasts := TList.Create;
-  FHeldToasts := TList.Create;
 
   FKeybindings := TTyKeybindingRegistry.Create;
   RegisterKeybindingDefaults;
@@ -2544,11 +2650,8 @@ begin
   FSourceControlView.Render(nil);
   FSourceKey := SourceRevisionKey(nil);
   FExplorerView := FExplorerFrame.View;
-  FExplorerKey := ExplorerRevisionKey;
+  FExplorerRevision := FController.ExplorerRevision;
   FSplitKey := SplitRevisionKey;
-  FSplitViewsLive := False;
-  FSecondCaption := '';
-  FThirdCaption := '';
   RefreshProjectExplorer;
   RefreshOutline;
   FStartCenterView := TTyStartCenterView.Create(
@@ -2591,9 +2694,20 @@ begin
   RefreshRecovery;
 
   FPollTimer := TTimer.Create(Self);
+  FPollTimer.Name := 'PollTimer';
   FPollTimer.Interval := PollIntervalMs;
   FPollTimer.OnTimer := @HandlePollTimer;
   FPollTimer.Enabled := True;
+  FAnswerTimer := TTimer.Create(Self);
+  FAnswerTimer.Name := 'AnswerTimer';
+  FAnswerTimer.Enabled := False;
+  FAnswerTimer.Interval := AnswerIntervalMs;
+  FAnswerTimer.OnTimer := @HandleAnswerTimer;
+  FDesignAnswerTimer := TTimer.Create(Self);
+  FDesignAnswerTimer.Name := 'DesignAnswerTimer';
+  FDesignAnswerTimer.Enabled := False;
+  FDesignAnswerTimer.Interval := DesignAnswerIntervalMs;
+  FDesignAnswerTimer.OnTimer := @HandleDesignAnswerTimer;
 
   FToolMgr := TTyToolWindowManager.Create(Self);
   FToolMgr.Name := 'ToolMgr';
@@ -2601,6 +2715,7 @@ begin
   FToolWindowsLoading := True;
   FToolImages := TTyLucideImageList.Create(Self);
   FToolImages.Name := 'ToolImages';
+  FToolImages.MultiResolution := False;
   FToolImages.Names.BeginUpdate;
   try
     FToolImages.Names.Add('folder');
@@ -2656,6 +2771,7 @@ begin
   FRightBar.OnExpand := @HandleRightBarCollapseChange;
   FEditorHost := TTyPanel.Create(Self);
   FEditorHost.Name := 'EditorHost';
+  FEditorHost.StyleClass := 'plain';
   FEditorHost.Caption := '';
   FEditorHost.Parent := Surface;
   FEditorHost.Align := alClient;
@@ -2922,6 +3038,12 @@ begin
   ApplyLayout;
   ShowRightBarToggle;
   FToolWindowsLoading := False;
+  SkipCoveredPaintsIn(Self);
+  FWarmer := TTyWindowWarmer.Create(Self);
+  FWarmer.AddPopover(FQuickPick);
+  FWarmer.AddPopover(FNotificationsPopover);
+  FWarmer.AddPopover(FRenamePopover);
+  Application.AddOnUserInputHandler(@NoteUserInput);
 
   RefreshCommandState;
 end;
@@ -3542,6 +3664,7 @@ begin
   RenderQuickPick;
   Anchor := CommandCenterButton.ClientToScreen(Point(0, 0));
   FQuickPick.Target := QuickPickOpener(AList);
+  FQuickPick.Prepare;
   FQuickPick.ShowAt(Rect(Anchor.X, Anchor.Y,
     Anchor.X + CommandCenterButton.Width,
     Anchor.Y + CommandCenterButton.Height));
@@ -3587,11 +3710,13 @@ end;
 procedure TMainForm.HandleQuickPickInvokeRequest(Sender: TObject);
 begin
   FQuickPickInvokeWanted := True;
+  PollSoon;
 end;
 
 procedure TMainForm.HandleQuickPickCloseRequest(Sender: TObject);
 begin
   FQuickPickCloseWanted := True;
+  PollSoon;
 end;
 
 procedure TMainForm.HandleQuickPickShow(Sender: TObject);
@@ -3610,8 +3735,6 @@ end;
 procedure TMainForm.RememberOpenedFrom(var AOpenedFrom: TWinControl);
 begin
   AOpenedFrom := ActiveControl;
-  if (AOpenedFrom = FLeftBar) and FStripClickPending then
-    AOpenedFrom := nil;
   if Assigned(AOpenedFrom) then
     AOpenedFrom.FreeNotification(Self);
 end;
@@ -3775,11 +3898,6 @@ begin
     Card.Free;
   end;
   FClosedToasts.Clear;
-  if (FHeldToasts.Count = 0) or not Visible or PopoverShowing then
-    Exit;
-  for Index := 0 to FHeldToasts.Count - 1 do
-    tyControls.Notification.TTyNotification(FHeldToasts[Index]).Show;
-  FHeldToasts.Clear;
 end;
 
 function TMainForm.PopoverShowing: Boolean;
@@ -3855,6 +3973,7 @@ begin
   Cell := FStatusBar.PanelRect(PanelOfItem(siNotifications));
   Origin := FStatusBar.ClientToScreen(Point(0, 0));
   FNotificationsPopover.Target := FStatusBar;
+  FNotificationsPopover.Prepare;
   FNotificationsPopover.ShowAt(Rect(Origin.X + Cell.Left, Origin.Y,
     Origin.X + Cell.Right, Origin.Y + FStatusBar.Height));
 end;
@@ -4643,11 +4762,7 @@ begin
   Card.OnGetHostArea := @HandleToastHostArea;
   Card.OnClose := @HandleToastClosed;
   FToastCards.Add(Card);
-  if not Visible then
-    Exit;
-  if PopoverShowing then
-    FHeldToasts.Add(Card)
-  else
+  if Visible then
     Card.Show;
 end;
 
@@ -4667,11 +4782,7 @@ begin
   Card.OnClose := @HandleToastClosed;
   Card.OnClick := @HandleRelaunchToastClick;
   FToastCards.Add(Card);
-  if not Visible then
-    Exit;
-  if PopoverShowing then
-    FHeldToasts.Add(Card)
-  else
+  if Visible then
     Card.Show;
 end;
 
@@ -4698,6 +4809,7 @@ begin
   if not FController.ConfirmClose then
     Exit;
   SaveSession;
+  WriteLayout;
   if not FController.Relaunch(RelaunchOpenPath) then
     Exit;
   FRelaunching := True;
@@ -5142,6 +5254,7 @@ procedure TMainForm.HandleCompletionActivate(ARow: TTyListRowId);
 begin
   FCompletionSurface.SelectRow(ARow);
   FCompletionActivated := True;
+  PollSoon;
 end;
 
 procedure TMainForm.RunPendingCompletion;
@@ -5154,6 +5267,7 @@ end;
 procedure TMainForm.HandleCompletionEditorExit(Sender: TObject);
 begin
   FCompletionDismiss := True;
+  PollSoon;
 end;
 
 function TMainForm.CompletionOpen: Boolean;
@@ -5224,6 +5338,7 @@ begin
     Exit;
   FController.GoToDefinition(FCodeEditor.Carets[0].PosY + 1,
     FCodeEditor.Carets[0].PosX + 1);
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleReferencesClick(Sender: TObject);
@@ -5239,14 +5354,29 @@ begin
     Exit;
   FController.RequestReferences(FCodeEditor.Carets[0].PosY + 1,
     FCodeEditor.Carets[0].PosX + 1);
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleSearchClick(Sender: TObject);
 begin
-  FLastSearchReport := FController.SearchWorkspace(
-    UnicodeString(FSearchFrame.QueryEdit.Text), FSearchFrame.Options);
-  FSearchView.Render(FLastSearchReport,
-    UnicodeString(FSearchFrame.QueryEdit.Text));
+  FSearchedNeedle := UnicodeString(FSearchFrame.QueryEdit.Text);
+  FSearchNoticeAt := GetTickCount64 + SearchNoticeAfterMs;
+  FController.StartSearch(FSearchedNeedle, FSearchFrame.Options);
+  ExpectAnswer;
+end;
+
+procedure TMainForm.RefreshSearch;
+var
+  Report: TTyWorkspaceSearchReport;
+begin
+  if FController.TakeSearchReport(Report) then
+    FSearchView.Render(Report, FSearchedNeedle)
+  else if FController.SearchPending and (FSearchNoticeAt > 0) and
+    (GetTickCount64 >= FSearchNoticeAt) then
+  begin
+    FSearchNoticeAt := 0;
+    FSearchView.RenderSearching(FSearchedNeedle);
+  end;
 end;
 
 procedure TMainForm.HandleSearchActivate(Sender: TTyCustomTreeView;
@@ -5318,6 +5448,7 @@ begin
   end;
   Anchor := FCodeEditor.ClientToScreen(Point(Integer(First.X),
     Integer(First.Y)));
+  FRenamePopover.Prepare;
   FRenamePopover.ShowAt(Rect(Anchor.X, Anchor.Y,
     Anchor.X + Integer(Last.X - First.X),
     Anchor.Y + FCodeEditor.TextCharSize.Y));
@@ -5326,16 +5457,19 @@ end;
 procedure TMainForm.HandleRenameApplyRequest(Sender: TObject);
 begin
   FRenameWanted := rsApply;
+  PollSoon;
 end;
 
 procedure TMainForm.HandleRenamePreviewRequest(Sender: TObject);
 begin
   FRenameWanted := rsPreview;
+  PollSoon;
 end;
 
 procedure TMainForm.HandleRenameCancelRequest(Sender: TObject);
 begin
   FRenameWanted := rsCancel;
+  PollSoon;
 end;
 
 procedure TMainForm.HandleRenameShow(Sender: TObject);
@@ -5409,8 +5543,10 @@ end;
 
 procedure TMainForm.RequestChangeStep(AStep: TTyChangeStep);
 begin
-  if ChangeBarOffers(AStep) then
-    FChangeWanted := AStep;
+  if not ChangeBarOffers(AStep) then
+    Exit;
+  FChangeWanted := AStep;
+  PollSoon;
 end;
 
 procedure TMainForm.RunPendingChange;
@@ -5503,6 +5639,7 @@ begin
   end;
   FRenameAwaiting := Step;
   FRenameFrame.ShowFinding;
+  ExpectAnswer;
 end;
 
 procedure TMainForm.NoteRenameAnswer;
@@ -5797,6 +5934,7 @@ begin
   FCompletionStart := FCodeEditor.Carets[0].PosX - Length(FCompletionPrefix);
   FController.RequestCompletion(FCompletionLine,
     FCodeEditor.Carets[0].PosX + 1, FCompletionPrefix);
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleCompletionKey(Sender: TObject; var Key: Word;
@@ -5943,6 +6081,24 @@ begin
   end;
 end;
 
+procedure TMainForm.HandleEditorResize(Sender: TObject);
+var
+  Slot: Integer;
+  View: TATSynEdit;
+begin
+  View := Sender as TATSynEdit;
+  Slot := 0;
+  if View = FSecondEditor then
+    Slot := 1
+  else if View = FThirdEditor then
+    Slot := 2;
+  if (View.Width <= FPaintedEditorSizes[Slot].X) and
+    (View.Height <= FPaintedEditorSizes[Slot].Y) then
+    Exit;
+  FPaintedEditorSizes[Slot] := Point(View.Width, View.Height);
+  View.DoDeallocateHeavyBitmap;
+end;
+
 procedure TMainForm.HandleCodeEditorKey(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 var
@@ -6061,8 +6217,11 @@ end;
 procedure TMainForm.HandleLeftBarMouseUp(Sender: TObject;
   Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
-  if Button = mbLeft then
+  if (Button = mbLeft) and Assigned(FLeftBar.WindowAtPos(X, Y)) then
+  begin
     FStripClickPending := True;
+    PollSoon;
+  end;
 end;
 
 procedure TMainForm.HandleLeftBarKeyDown(Sender: TObject; var Key: Word;
@@ -6080,8 +6239,6 @@ begin
   if PopoverShowing or Assigned(ActivePopupMenu) then
     Exit;
   FStripClickPending := False;
-  if not FLeftBar.Focused then
-    Exit;
   if FLeftBar.Collapsed or not Assigned(FLeftBar.ActiveWindow) then
     Target := FCodeEditor
   else
@@ -6091,23 +6248,9 @@ begin
 end;
 
 procedure TMainForm.FocusActivityBar;
-var
-  Stops: TTyToolWindowStripStops;
-  Wanted: TTyToolWindowStripStop;
-  I: Integer;
 begin
-  if not FLeftBar.CanSetFocus then
-    Exit;
-  FLeftBar.SetFocus;
-  Stops := FLeftBar.StripStops;
-  if Length(Stops) = 0 then
-    Exit;
-  Wanted := Stops[0];
-  for I := 0 to High(Stops) do
-    if (Stops[I].Kind = twskWindow) and
-      (Stops[I].Window = FLeftBar.ActiveWindow) then
-      Wanted := Stops[I];
-  FLeftBar.FocusStop(Wanted);
+  if FLeftBar.CanSetFocus then
+    FLeftBar.SetFocus;
 end;
 
 procedure TMainForm.HandleOutlineActivate(Sender: TTyCustomTreeView;
@@ -6775,7 +6918,8 @@ end;
 
 procedure TMainFormModuleBody.ShowTab(const ATab: TTyEditorTab);
 begin
-  inherited ShowTab(ATab);
+  if ATab.View <> mvDesign then
+    inherited ShowTab(ATab);
   if not FForm.FModuleBar.Visible then
   begin
     FForm.FModuleBar.Visible := True;
@@ -6792,9 +6936,15 @@ begin
   end;
   if ATab.View = mvDesign then
   begin
-    FForm.FCodeEditor.Visible := False;
-    FForm.FDesignCanvas.Visible := True;
-    FForm.FDesignCanvas.BringToFront;
+    if not FForm.FEditorToolbar.Visible then
+      FForm.FEditorToolbar.Visible := True;
+    if FForm.FCodeEditor.Visible then
+      FForm.FCodeEditor.Visible := False;
+    if not FForm.FDesignCanvas.Visible then
+    begin
+      FForm.FDesignCanvas.Visible := True;
+      FForm.FDesignCanvas.BringToFront;
+    end;
   end
   else if FForm.FDesignCanvas.Visible then
     FForm.FDesignCanvas.Visible := False;
@@ -6908,6 +7058,27 @@ begin
   FTabBodies.Register(etkFlow, FlowBody);
 end;
 
+procedure TMainForm.ShowTabBody(const ATab: TTyEditorTab);
+var
+  Shown: string;
+begin
+  Shown := IntToStr(Ord(ATab.Kind)) + ' ' + IntToStr(Ord(ATab.View)) + ' ' +
+    ATab.Path;
+  if Shown = FShownTab then
+  begin
+    FTabBodies.Show(ATab);
+    Exit;
+  end;
+  FShownTab := Shown;
+  DisableAutoSizing;
+  try
+    FTabBodies.Show(ATab);
+    FDesignHost.Visible := DesignerWanted;
+  finally
+    EnableAutoSizing;
+  end;
+end;
+
 procedure TMainForm.ShowActiveTabBody;
 var
   SplitAtLimit: Boolean;
@@ -6915,7 +7086,7 @@ begin
   if not Assigned(FTabBodies) then
     Exit;
   if FEditorTabs.Active >= 0 then
-    FTabBodies.Show(FEditorTabs[FEditorTabs.Active])
+    ShowTabBody(FEditorTabs[FEditorTabs.Active])
   else
   begin
     FTabBodies.HideAll;
@@ -6943,6 +7114,7 @@ begin
   Path := FEditorTabs.ShownPath(AIndex);
   if (Path <> '') and (FController.Documents.IndexOfPath(Path) >= 0) then
     FController.ActivateDocument(FController.Documents.IndexOfPath(Path));
+  RefreshDebugMarks;
   RefreshDocumentStrip;
   RefreshCommandState;
 end;
@@ -7520,9 +7692,10 @@ end;
 
 procedure TMainForm.OpenSettingsFile;
 begin
-  if not FileExists(FSettings.Path) then
   try
-    FSettings.Save;
+    WriteLayout;
+    if not FileExists(FSettings.Path) then
+      FSettings.Save;
   except
     on E: Exception do
     begin
@@ -7768,6 +7941,7 @@ begin
     Exit;
   HideDefinitionLink;
   FController.GoToDefinition(AY + 1, AX + 1);
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleCodeGutterClick(Sender: TObject; ABand: Integer;
@@ -7837,12 +8011,13 @@ procedure TMainForm.ApplyDebugMarks(AEditor: TATSynEdit;
   const ALines: array of Integer; ACurrentLine: Integer);
 var
   Index, Kind: Integer;
-  Marked: Boolean;
+  Marked, Touched: Boolean;
 begin
   if not Assigned(AEditor) then
     Exit;
+  Touched := (Length(ALines) > 0) or (ACurrentLine >= 1);
   while AEditor.BookmarkDeleteByTag(DebugMarkTag) do
-    ;
+    Touched := True;
   Marked := False;
   for Index := 0 to High(ALines) do
   begin
@@ -7860,7 +8035,8 @@ begin
     (ACurrentLine <= AEditor.Strings.Count) then
     AEditor.BookmarkSetForLine(ACurrentLine - 1, DebugMarkCurrent, '',
       TATBookmarkAutoDelete.ByOption, False, DebugMarkTag);
-  AEditor.Update;
+  if Touched then
+    AEditor.Update;
 end;
 
 procedure TMainForm.RefreshDebugMarks;
@@ -8451,45 +8627,21 @@ end;
 
 procedure TMainForm.UpdateSourceRefresh;
 var
-  NowTick: QWord;
   Root: string;
 begin
   Root := '';
   if FWorkspace.IsOpen then
     Root := FWorkspace.Root;
-  if Root = '' then
-  begin
-    FSourceRefresh.Free;
-    FSourceRefresh := nil;
-    FSourceRefreshDoneTick := 0;
-    Exit;
-  end;
   if Assigned(FSourceRefresh) and
     not SameText(FSourceRefresh.Root, Root) then
-  begin
-    FSourceRefresh.Free;
-    FSourceRefresh := nil;
-    FSourceRefreshDoneTick := 0;
-  end;
+    FreeAndNil(FSourceRefresh);
+  if Root = '' then
+    Exit;
   if not Assigned(FSourceRefresh) then
-    FSourceRefresh := TTySnapshotRefresh.Create(
+    FSourceRefresh := TTyBackgroundRefresh.Create(
       TProcessSessionFactory.Create, Root,
       FController.RepositoryRegistry.GitExecutable);
   FSourceRefresh.Poll;
-  if FSourceRefresh.Phase = srpIdle then
-    FSourceRefresh.Start
-  else if FSourceRefresh.Phase = srpComplete then
-  begin
-    NowTick := GetTickCount64;
-    if FSourceRefreshDoneTick = 0 then
-      FSourceRefreshDoneTick := NowTick
-    else if NowTick - FSourceRefreshDoneTick >=
-      SourceRefreshIntervalMs then
-    begin
-      FSourceRefreshDoneTick := 0;
-      FSourceRefresh.Start;
-    end;
-  end;
 end;
 
 function LatestTaskRun(AController: TAppController;
@@ -8863,9 +9015,8 @@ end;
 
 procedure TMainForm.RequestSourceRefresh;
 begin
-  FSourceRefreshDoneTick := 0;
-  if Assigned(FSourceRefresh) and (FSourceRefresh.Phase <> srpRunning) then
-    FSourceRefresh.Start;
+  if Assigned(FSourceRefresh) then
+    FSourceRefresh.Request;
 end;
 
 procedure TMainForm.HandleSourceControlOpen(Sender: TTyCustomTreeView;
@@ -9063,27 +9214,16 @@ begin
     FMergeFrame.Refresh;
 end;
 
-function TMainForm.ExplorerRevisionKey: string;
-var
-  Listed: TTyApiNodes;
-begin
-  Listed := FController.ExplorerSearch('Wanted');
-  Result := IntToStr(FController.ExplorerNodeCount) + '/' +
-    IntToStr(Length(Listed));
-end;
-
 procedure TMainForm.RefreshExplorer;
 var
   I: Integer;
-  Key: string;
   Listed: TTyApiNodes;
 begin
-  if not Assigned(FExplorerView) then
+  if not Assigned(FExplorerView) or not FExplorerFrame.Visible then
     Exit;
-  Key := ExplorerRevisionKey;
-  if Key = FExplorerKey then
+  if FController.ExplorerRevision = FExplorerRevision then
     Exit;
-  FExplorerKey := Key;
+  FExplorerRevision := FController.ExplorerRevision;
   SetLength(Listed, FController.ExplorerNodeCount);
   for I := 0 to FController.ExplorerNodeCount - 1 do
     Listed[I] := FController.ExplorerNodeAt(I);
@@ -9458,6 +9598,8 @@ end;
 procedure TMainForm.CollectProblemsFullContext(out AProjectPath,
   AConfigurationName, ATargetCpu, ATargetOs, AWidgetSet, ASubTarget,
   AToolchainFingerprint, AProfileName: string);
+var
+  Current: TTyBuildContext;
 begin
   AProjectPath := '';
   AConfigurationName := '';
@@ -9469,27 +9611,30 @@ begin
   AProfileName := '';
   if not Assigned(FController) then
     Exit;
-  AProjectPath := FController.ActiveBuildContext.ProjectPath;
-  AConfigurationName := FController.ActiveBuildContext.ConfigurationName;
-  ATargetCpu := FController.ActiveBuildContext.Target.TargetCpu;
-  ATargetOs := FController.ActiveBuildContext.Target.TargetOs;
-  AWidgetSet := FController.ActiveBuildContext.Target.WidgetSet;
-  ASubTarget := FController.ActiveBuildContext.Target.SubTarget;
-  AToolchainFingerprint := FController.ActiveBuildContext.ToolchainFingerprint;
-  AProfileName := FController.ActiveBuildContext.ProfileName;
+  Current := FController.ActiveBuildContext;
+  AProjectPath := Current.ProjectPath;
+  AConfigurationName := Current.ConfigurationName;
+  ATargetCpu := Current.Target.TargetCpu;
+  ATargetOs := Current.Target.TargetOs;
+  AWidgetSet := Current.Target.WidgetSet;
+  ASubTarget := Current.Target.SubTarget;
+  AToolchainFingerprint := Current.ToolchainFingerprint;
+  AProfileName := Current.ProfileName;
 end;
 
 procedure TMainForm.CollectProblemsProjectUnits(AList: TStrings);
 var
   Index: Integer;
+  Project: TTyProject;
 begin
   AList.Clear;
   if not Assigned(FController) then
     Exit;
-  if not Assigned(FController.BuildContextProject) then
+  Project := FController.BuildContextProject;
+  if not Assigned(Project) then
     Exit;
-  for Index := 0 to FController.BuildContextProject.UnitCount - 1 do
-    AList.Add(FController.BuildContextProject.Units[Index].Path);
+  for Index := 0 to Project.UnitCount - 1 do
+    AList.Add(Project.Units[Index].Path);
 end;
 
 function TMainForm.ProblemsFilterNow: TTyProblemsFilter;
@@ -11671,7 +11816,6 @@ procedure TMainForm.ReleaseSplitHosts;
 begin
   FSecondHost := nil;
   FThirdHost := nil;
-  FSplitViewsLive := False;
 end;
 
 procedure TMainForm.HandleSecondSplitChanged(Sender: TObject);
@@ -11682,6 +11826,7 @@ begin
     Exit;
   if FController.ActiveViewCount < 2 then
     Exit;
+  FSplitKey := '';
   FController.CommitActiveViewEdit(FController.ActiveViewId(1),
     FSecondEditor.Text);
 end;
@@ -11694,74 +11839,52 @@ begin
     Exit;
   if FController.ActiveViewCount < 3 then
     Exit;
+  FSplitKey := '';
   FController.CommitActiveViewEdit(FController.ActiveViewId(2),
     FThirdEditor.Text);
 end;
 
+procedure TMainForm.ShowSplitEditor(AEditor: TATSynEdit; AShown: Boolean);
+begin
+  if AEditor.Visible <> AShown then
+    AEditor.Visible := AShown;
+end;
+
 procedure TMainForm.RefreshSplitViews;
 var
-  FocusedBefore: Boolean;
-  FirstState, SecondState, ThirdState: TTyViewState;
+  FocusedBefore, SecondShown, ThirdShown: Boolean;
   Key: string;
+  ViewCount: Integer;
   WantedText: UnicodeString;
 begin
   if not Assigned(FSecondEditor) or not Assigned(FThirdEditor) then
     Exit;
-  FocusedBefore := FCodeEditor.Focused or FSecondEditor.Focused or
-    FThirdEditor.Focused;
   Key := SplitRevisionKey;
   if not Assigned(FController.Document) then
   begin
-    FSecondEditor.Visible := False;
-    FThirdEditor.Visible := False;
+    ShowSplitEditor(FSecondEditor, False);
+    ShowSplitEditor(FThirdEditor, False);
     ReleaseSplitHosts;
     FSplitKey := Key;
     Exit;
   end;
+  ViewCount := FController.ActiveViewCount;
+  SecondShown := (ViewCount >= 2) and ActiveTabShowsCode;
+  ThirdShown := (ViewCount >= 3) and ActiveTabShowsCode;
+  if (Key = FSplitKey) and (FSecondEditor.Visible = SecondShown) and
+    (FThirdEditor.Visible = ThirdShown) then
+    Exit;
+  FocusedBefore := ((FSecondEditor.Visible <> SecondShown) or
+    (FThirdEditor.Visible <> ThirdShown)) and (FCodeEditor.Focused or
+    FSecondEditor.Focused or FThirdEditor.Focused);
   BindSplitHost(FSecondHost);
   WantedText := FController.Document.Text;
-  FirstState := TTySplitView.CaptureState(FCodeEditor, 100, 8, 80,
-    FCodeEditor.Focused);
-  if FController.ActiveViewCount >= 2 then
-  begin
-    if FSecondEditor.Text <> WantedText then
-      FSecondHost.SetText(WantedText);
-    SecondState := TTySplitView.CaptureState(FSecondEditor, 100, 8, 80,
-      FSecondEditor.Focused);
-    TTySplitView.CheckFoldClientIndex(1);
-    FSecondCaption := string(WantedText);
-    FSecondEditor.Visible := ActiveTabShowsCode;
-  end
-  else
-  begin
-    SecondState := TyDefaultViewState;
-    SecondState.Focused := False;
-    FSecondEditor.Visible := False;
-  end;
-  if FController.ActiveViewCount >= 3 then
-  begin
-    if FThirdEditor.Text <> WantedText then
-      FThirdHost.SetText(WantedText);
-    ThirdState := TTySplitView.CaptureState(FThirdEditor, 100, 8, 80,
-      FThirdEditor.Focused);
-    TTySplitView.CheckFoldClientIndex(1);
-    if Assigned(FController.ActiveAdapterForPoll) then
-      TTySplitView.StoreThirdViewFold(FController.ActiveAdapterForPoll,
-        FController.ActiveViewId(2),
-        FController.ActiveAdapterForPoll.SideFold(
-          FController.ActiveViewId(2)));
-    FThirdCaption := string(WantedText);
-    FThirdEditor.Visible := ActiveTabShowsCode;
-  end
-  else
-  begin
-    ThirdState := TyDefaultViewState;
-    ThirdState.Focused := False;
-    FThirdEditor.Visible := False;
-  end;
-  FSplitViewsLive := TTySplitView.FocusKept(FirstState, SecondState,
-    ThirdState) or not TTySplitView.FocusKept(FirstState, SecondState,
-    ThirdState);
+  if (ViewCount >= 2) and (FSecondEditor.Text <> WantedText) then
+    FSecondHost.SetText(WantedText);
+  if (ViewCount >= 3) and (FThirdEditor.Text <> WantedText) then
+    FThirdHost.SetText(WantedText);
+  ShowSplitEditor(FSecondEditor, SecondShown);
+  ShowSplitEditor(FThirdEditor, ThirdShown);
   FSplitKey := Key;
   if FocusedBefore and not (FCodeEditor.Focused or FSecondEditor.Focused or
     FThirdEditor.Focused) and FCodeEditor.CanSetFocus then
@@ -11813,32 +11936,38 @@ begin
   Result := ExtractFilePath(ParamStr(0)) + 'tyfpcode-designerhost.exe';
 end;
 
-procedure TMainForm.EnsureDesignerObjects;
+procedure TMainForm.EnsureDesignerClient;
 var
   Factory: ITyProcessFactory;
 begin
   if FDesignerSessionId = '' then
     FDesignerSessionId := 'designer-' + IntToStr(GetTickCount64);
+  if Assigned(FDesignerClient) then
+    Exit;
+  if Assigned(FDesignerProcesses) then
+    Factory := FDesignerProcesses
+  else
+  begin
+    Factory := TTyBackgroundStartFactory.Create(
+      TProcessSessionFactory.Create);
+    FDesignerProcesses := Factory;
+  end;
+  if FDesignerBaseProfileKey = '' then
+    FDesignerBaseProfileKey := DesignerBaseProfileKey;
+  FDesignerClient := TTyDesignerClient.Create(Factory,
+    ResolvedDesignerHostPath, FDesignerSessionId,
+    FDesignerBaseProfileKey);
+  FDesignerClient.OnRequest := @HandleDesignerRequest;
+  FDesignerClient.OnResponse := @HandleDesignerResponse;
+end;
+
+procedure TMainForm.EnsureDesignerObjects;
+begin
+  EnsureDesignerClient;
   if not Assigned(FDesignerSession) then
   begin
     FDesignerSession := TTyDesignerSession.Create(FDesignerSessionId);
     FDesignerSession.Provision;
-  end;
-  if not Assigned(FDesignerClient) then
-  begin
-    if Assigned(FDesignerProcesses) then
-      Factory := FDesignerProcesses
-    else
-    begin
-      Factory := TProcessSessionFactory.Create;
-      FDesignerProcesses := Factory;
-    end;
-    if FDesignerBaseProfileKey = '' then
-      FDesignerBaseProfileKey := DesignerBaseProfileKey;
-    FDesignerClient := TTyDesignerClient.Create(Factory,
-      ResolvedDesignerHostPath, FDesignerSessionId,
-      FDesignerBaseProfileKey);
-    FDesignerClient.OnResponse := @HandleDesignerResponse;
   end;
   if not Assigned(FDesignerLfmStore) then
     FDesignerLfmStore := TTyDocumentStore.Create;
@@ -11963,6 +12092,7 @@ begin
   end;
   if Assigned(FDesignerInspector) then
     FDesignerInspector.RenderEmpty;
+  FDesignerLoadStarted := GetTickCount64;
   FDesignerSession.BeginLoad(FDesignerLfmVersion);
   if not FDesignerSession.ApplyLfm(LfmText, FDesignerLfmVersion) then
   begin
@@ -11984,6 +12114,7 @@ begin
     Exit;
   FDesignerSession.Restart;
   FDesignerSession.FinishRestart;
+  FDesignerLoadStarted := GetTickCount64;
   FDesignerSession.BeginLoad(FDesignerLfmVersion);
   FDesignerRestartsSeen := FDesignerClient.Restarts;
   FDesignerOpenId := FDesignerClient.OpenForm(FDesignerLfmPath,
@@ -12002,6 +12133,7 @@ begin
     Exit;
   FDesignerSession.Restart;
   FDesignerSession.FinishRestart;
+  FDesignerLoadStarted := GetTickCount64;
   FDesignerSession.BeginLoad(FDesignerLfmVersion);
   if not FDesignerClient.RollbackProfile then
     Exit;
@@ -12020,6 +12152,7 @@ begin
     Exit;
   FDesignerSession.Restart;
   FDesignerSession.FinishRestart;
+  FDesignerLoadStarted := GetTickCount64;
   FDesignerSession.BeginLoad(FDesignerLfmVersion);
   if FDesignerClient.ActiveProfileKey <> FDesignerBaseProfileKey then
     if not FDesignerClient.SwitchProfile(FDesignerBaseProfileKey) then
@@ -12183,9 +12316,7 @@ begin
     dssClosed:
       FDesignCanvas.HideState;
     dssProvisioning, dssLoading, dssRestarting:
-      if not FDesignCanvas.HasPicture then
-        FDesignCanvas.ShowState(Format(DesignCanvasPreparingFormat,
-          [FDesignerFormName]), atInfo);
+      ShowPreparingWhenSlow;
     dssReady, dssGesture, dssResynchronizing:
       if not FDesignCanvas.Stale then
         FDesignCanvas.HideState;
@@ -13030,17 +13161,28 @@ end;
 procedure TMainForm.DetectExternalDesignerLfm;
 var
   CurrentText: string;
+  Stamp: TTyDiskStamp;
   Stored: Integer;
 begin
   if not Assigned(FDesignerSession) then
     Exit;
   if FDesignerLfmPath = '' then
     Exit;
-  if not FileExists(FDesignerLfmPath) then
+  Stamp := ReadDiskStamp(FDesignerLfmPath);
+  if not Stamp.Exists then
+    Exit;
+  if (FDesignerSettledPath = FDesignerLfmPath) and
+    not DiskStampChanged(FDesignerSettledStamp, Stamp) and
+    (FDesignerSettledText = FDesignerSession.LastValidLfm) then
     Exit;
   CurrentText := DesignerCurrentLfmText;
   if CurrentText = FDesignerSession.LastValidLfm then
+  begin
+    FDesignerSettledPath := FDesignerLfmPath;
+    FDesignerSettledStamp := Stamp;
+    FDesignerSettledText := FDesignerSession.LastValidLfm;
     Exit;
+  end;
   if CurrentText = '' then
     Exit;
   if TryEnterDesignerUnresolved(CurrentText) then
@@ -13210,11 +13352,14 @@ begin
     if Assigned(FDesignHost) and FDesignHost.Visible then
       FDesignHost.Visible := False;
     FDesignerKey := '';
+    WarmDesigner;
+    if Assigned(FDesignerClient) and not Assigned(FDesignerSession) then
+      PollDesigner;
     Exit;
   end;
   if not Assigned(FDesignerClient) then
     Exit;
-  FDesignerClient.Poll;
+  PollDesigner;
   DetectExternalDesignerLfm;
   SweepStaleDesignerPending;
   if FDesignerClient.Restarts > FDesignerRestartsSeen then
@@ -13228,27 +13373,93 @@ begin
     FDesignerKey := Key;
     RenderDesigner;
   end;
+  ShowPreparingWhenSlow;
   FDesignHost.Visible := True;
   FDesignActions.Visible := FDesignerSession.State in
     [dssDegraded, dssDisconnected, dssFailed, dssUnresolved];
 end;
 
-procedure TMainForm.TryAutoOpenDesigner(const APath: string);
-var
-  LfmBytes: RawByteString;
-  LfmPath: string;
+procedure TMainForm.WarmDesigner;
 begin
-  if not SameText(ExtractFileExt(APath), '.pas') then
+  if Assigned(FDesignerClient) or (FEditorTabs.Active < 0) or
+    (FEditorTabs[FEditorTabs.Active].Kind <> etkModule) or
+    not FileExists(ResolvedDesignerHostPath) then
     Exit;
-  LfmPath := ChangeFileExt(APath, '.lfm');
-  if not FileExists(LfmPath) then
+  EnsureDesignerClient;
+  FDesignerClient.WarmHost;
+end;
+
+procedure TMainForm.PollDesigner;
+begin
+  try
+    FDesignerClient.Poll;
+  except
+    on E: Exception do
+      if Assigned(FDesignerSession) then
+        FDesignerSession.Degrade(E.Message);
+  end;
+end;
+
+procedure TMainForm.HandleDesignerRequest(Sender: TObject);
+begin
+  FDesignAnswerTimer.Enabled := True;
+end;
+
+procedure TMainForm.HandleDesignAnswerTimer(Sender: TObject);
+var
+  Pending: Integer;
+begin
+  if not Assigned(FDesignerClient) or not DesignerWanted then
+  begin
+    FDesignAnswerTimer.Enabled := False;
     Exit;
-  if not FileExists(ResolvedDesignerHostPath) then
-    Exit;
-  LfmBytes := ReadDesignerFileBytes(LfmPath);
-  if Pos('TTyForm', string(LfmBytes)) = 0 then
-    Exit;
-  DesignerOpenActiveDocument;
+  end;
+  Pending := FDesignerClient.PendingCount;
+  PollDesigner;
+  if FDesignerClient.PendingCount <> Pending then
+    RefreshDesigner;
+  FDesignAnswerTimer.Enabled := FDesignerClient.PendingCount > 0;
+end;
+
+procedure TMainForm.ExpectAnswer;
+begin
+  FAnswerTimer.Enabled := True;
+end;
+
+procedure TMainForm.PollSoon;
+begin
+  FPollWanted := True;
+  ExpectAnswer;
+end;
+
+procedure TMainForm.HandleActionWanted(Sender: TObject);
+begin
+  PollSoon;
+end;
+
+procedure TMainForm.HandleAnswerTimer(Sender: TObject);
+begin
+  FAnswerTimer.Enabled := False;
+  if FController.PollLanguageAnswer or FPollWanted then
+  begin
+    FPollWanted := False;
+    Poll;
+    if FRelaunching then
+      Exit;
+  end
+  else
+    RefreshSearch;
+  if FPollWanted or FController.AwaitsAnswer then
+    ExpectAnswer;
+end;
+
+procedure TMainForm.ShowPreparingWhenSlow;
+begin
+  if (FDesignerSession.State in [dssProvisioning, dssLoading,
+    dssRestarting]) and not FDesignCanvas.HasPicture and
+    (GetTickCount64 >= FDesignerLoadStarted + DesignPreparingAfterMs) then
+    FDesignCanvas.ShowPreparing(Format(DesignCanvasPreparingFormat,
+      [FDesignerFormName]));
 end;
 
 procedure TMainForm.Poll;
@@ -13274,6 +13485,7 @@ begin
   AnnounceDiscoveredToolchain;
   ApplyLayout;
   RefreshOutline;
+  RefreshSearch;
   RefreshFilesFolder;
   if FController.BuildStepsStarted <> FSeenBuildSteps then
   begin
@@ -13326,6 +13538,10 @@ begin
   NoteControllerTransition(PreviousState, FController.OperationState,
     FController.LastBuildSucceeded, FController.LastExitCode,
     FController.LastStopOutcome <> psoNone);
+  if FLayoutUnsaved and (GetTickCount64 >= FLayoutWriteAt) then
+    WriteLayout;
+  if Assigned(FWarmer) then
+    FWarmer.Step(GetTickCount64);
 end;
 
 end.

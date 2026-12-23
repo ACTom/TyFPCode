@@ -29,12 +29,14 @@ type
     FBuffer: string;
     FDesignRevision: Int64;
     FDroppedStale: Integer;
+    FAsked: Boolean;
     FExited: Boolean;
     FFrameGeneration: Int64;
     FHostPath: string;
     FLastRefusal: string;
     FLfmDocumentVersion: Int64;
     FNextCorrelation: Int64;
+    FOnRequest: TNotifyEvent;
     FOnResponse: TTyDesignerResponseEvent;
     FPath: string;
     FPending: array of TTyDesignerPending;
@@ -106,6 +108,7 @@ type
     procedure NoteLfmChanged(ANewVersion: Int64);
     procedure Poll;
     procedure Stop;
+    procedure WarmHost;
     property ActiveProfileKey: string read FActiveProfileKey;
     property DesignRevision: Int64 read FDesignRevision;
     property DroppedStale: Integer read FDroppedStale;
@@ -113,6 +116,7 @@ type
     property HostPath: string read FHostPath;
     property LastRefusal: string read FLastRefusal;
     property LfmDocumentVersion: Int64 read FLfmDocumentVersion;
+    property OnRequest: TNotifyEvent read FOnRequest write FOnRequest;
     property OnResponse: TTyDesignerResponseEvent read FOnResponse
       write FOnResponse;
     property PreviousProfileKey: string read FPreviousProfileKey;
@@ -293,8 +297,11 @@ begin
   FPending[High(FPending)].Verb := ARequest.Verb;
   FPending[High(FPending)].LfmDocumentVersion :=
     ARequest.LfmDocumentVersion;
+  FAsked := True;
   FRunner.WriteLine(ARequest.Encode);
   Result := ARequest.Correlation;
+  if Assigned(FOnRequest) then
+    FOnRequest(Self);
 end;
 
 procedure TTyDesignerClient.DispatchLine(const ALine: string);
@@ -346,7 +353,7 @@ begin
     if Trim(Line) <> '' then
       DispatchLine(Line);
   until False;
-  if FStarted and FExited then
+  if FStarted and FExited and FAsked then
     RestartHost;
 end;
 
@@ -356,6 +363,11 @@ begin
     FRunner.RequestStop;
   FRunner := nil;
   FExited := True;
+end;
+
+procedure TTyDesignerClient.WarmHost;
+begin
+  EnsureHost;
 end;
 
 function TTyDesignerClient.OpenForm(const APath: string;

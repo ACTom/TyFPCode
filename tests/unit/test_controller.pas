@@ -336,6 +336,8 @@ type
     procedure ALoneFileInAnotherFolderMovesTheAnalysisThere;
     procedure ATabThatIsNotPascalKeepsTheWorkerRunning;
     procedure OpeningADocumentMirrorsItToTheWorker;
+    procedure TypingReachesTheWorkerOnceItSettles;
+    procedure ACompletionTakesTheTypedTextAtOnce;
     procedure EditingADocumentSendsAVersionedChange;
     procedure ClosingAProjectLeavesItsMainUnitAnalysedAlone;
     procedure AWorkerThatCannotStartLeavesAnalysisUnavailable;
@@ -441,7 +443,7 @@ type
     procedure ActiveContextCarriesProfileName;
     procedure OpenFileKeepsTargetAndProfile;
     procedure ProfileChangeKeepsArtifactIdentity;
-    procedure SearchWorkspaceFindsAcrossProjectAndPackage;
+    procedure ASearchFindsAcrossProjectAndPackage;
     procedure RenameResponseBuildsAPreviewThatCommits;
     procedure RenameCancelClearsThePreview;
     procedure AnAnswerAfterCancelIsDropped;
@@ -717,6 +719,8 @@ type
     procedure OutlineResponseWithNoRequestedPathFeedsNothing;
     procedure AnEmptyOutlineAnswerClearsTheOutline;
     procedure SwitchingDocumentsDropsTheOtherFilesOutline;
+    procedure ReturningToAFileShowsItsOutlineAtOnce;
+    procedure AFileChangedSinceIsOutlinedAgain;
     procedure AnOutlineAnswerToAnEarlierRequestIsIgnored;
     procedure FpdocSkeletonThroughController;
     procedure WorkerLookupReplyLandsAsViewableContent;
@@ -2517,6 +2521,8 @@ begin
   Before := LanguageWrites(FProcesses, 'change');
 
   FEditorSurface.SimulateUserEdit(UnicodeString('unit edited;'));
+  FController.Poll;
+  Sleep(LanguageSettleMs + 50);
   FController.Poll;
   AssertTrue('an edit sends a fresh mirror',
     LanguageWrites(FProcesses, 'change') > Before);
@@ -4694,7 +4700,23 @@ begin
   AssertEquals('a profile switch never re-identifies', Before, After);
 end;
 
-procedure TControllerTests.SearchWorkspaceFindsAcrossProjectAndPackage;
+procedure TControllerTests.ASearchFindsAcrossProjectAndPackage;
+
+  function SearchedFor(const ANeedle: UnicodeString):
+    TTyWorkspaceSearchReport;
+  var
+    Deadline: QWord;
+  begin
+    FController.StartSearch(ANeedle, []);
+    AssertTrue('the search is on its way', FController.SearchPending);
+    Deadline := GetTickCount64 + 20000;
+    while not FController.TakeSearchReport(Result) do
+    begin
+      AssertTrue('the search answers', GetTickCount64 < Deadline);
+      Sleep(1);
+    end;
+  end;
+
 var
   FoundPackage, FoundProject: Boolean;
   Index: Integer;
@@ -4704,13 +4726,13 @@ begin
     FController.OpenProject(CopyCorpusProject));
   AssertTrue('a workspace package must open',
     FController.OpenPackage(LpkFixturePath('minimal.lpk')));
-  Report := FController.SearchWorkspace(UnicodeString('HelperValue'), []);
+  Report := SearchedFor('HelperValue');
   FoundProject := False;
   for Index := 0 to High(Report.Results) do
     if Pos('helper.pas', Report.Results[Index].Path) > 0 then
       FoundProject := True;
   AssertTrue('a project unit match is found', FoundProject);
-  Report := FController.SearchWorkspace(UnicodeString('UnitOne'), []);
+  Report := SearchedFor('UnitOne');
   FoundPackage := False;
   for Index := 0 to High(Report.Results) do
     if Pos('unitone.pas', LowerCase(Report.Results[Index].Path)) > 0 then
@@ -11488,6 +11510,54 @@ begin
     string(Document.Text));
 end;
 
+procedure TControllerTests.TypingReachesTheWorkerOnceItSettles;
+var
+  Changes, Outlines, Typed: Integer;
+  Path: string;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  Path := FController.Project.Units[0].Path;
+  AssertTrue('a project unit must open', FController.OpenFile(Path));
+  FController.Poll;
+  Changes := LanguageWrites(FProcesses, 'change');
+  Outlines := LanguageWrites(FProcesses, 'outline');
+  for Typed := 1 to 3 do
+  begin
+    FController.Document.ReplaceText(FController.Document.Text + '/');
+    FController.Poll;
+  end;
+  AssertEquals('typing sends the whole text on no keystroke', Changes,
+    LanguageWrites(FProcesses, 'change'));
+  AssertEquals('and asks for no outline', Outlines,
+    LanguageWrites(FProcesses, 'outline'));
+  Sleep(LanguageSettleMs + 50);
+  FController.Poll;
+  FController.Poll;
+  AssertEquals('the settled text is sent once', Changes + 1,
+    LanguageWrites(FProcesses, 'change'));
+  AssertEquals('with one outline', Outlines + 1,
+    LanguageWrites(FProcesses, 'outline'));
+end;
+
+procedure TControllerTests.ACompletionTakesTheTypedTextAtOnce;
+var
+  Changes: Integer;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('a project unit must open',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FController.Poll;
+  Changes := LanguageWrites(FProcesses, 'change');
+  FController.Document.ReplaceText(FController.Document.Text + '/');
+  FController.Poll;
+  AssertTrue('the completion is asked for',
+    FController.RequestCompletion(1, 1, ''));
+  AssertEquals('against the text just typed', Changes + 1,
+    LanguageWrites(FProcesses, 'change'));
+end;
+
 procedure TControllerTests.ReloadAdvancesVersionSoMirrorsResync;
 var
   After: QWord;
@@ -12470,6 +12540,76 @@ begin
     FController.OutlineForPath);
   AssertTrue('and the views hear of it',
     FController.OutlineRevision > Before);
+end;
+
+procedure TControllerTests.ReturningToAFileShowsItsOutlineAtOnce;
+var
+  Asked, AskedSecond: Int64;
+  First, Second: string;
+  Response: TTyLangResponse;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  First := FController.Project.Units[0].Path;
+  AssertTrue('a project unit must open', FController.OpenFile(First));
+  FController.Poll;
+  Asked := LastOutlineCorrelation(FProcesses);
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.Correlation := Asked;
+  Response.AddItem('TFirst', 'Type(TObject)', First, 4, 5, 0);
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  Second := WriteSource('other_program.lpr',
+    'program other_program;'#10'begin'#10'end.'#10);
+  AssertTrue('another file opens', FController.OpenFile(Second));
+  FController.Poll;
+  AskedSecond := LastOutlineCorrelation(FProcesses);
+  AssertTrue('the other file is asked about', AskedSecond > Asked);
+  AssertTrue('the first file comes back',
+    FController.ActivateDocument(FController.Documents.IndexOfPath(First)));
+  AssertEquals('with the outline it had', 1, Length(FController.Outline));
+  AssertEquals('its own', First, FController.OutlineForPath);
+  FController.Poll;
+  AssertEquals('and nothing is asked again', AskedSecond,
+    LastOutlineCorrelation(FProcesses));
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.Correlation := AskedSecond;
+  Response.AddItem('OtherOne', 'procedure', Second, 1, 1, 0);
+  Response.AddItem('OtherTwo', 'procedure', Second, 2, 1, 0);
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  AssertEquals('a late answer about the other file is not shown', 1,
+    Length(FController.Outline));
+end;
+
+procedure TControllerTests.AFileChangedSinceIsOutlinedAgain;
+var
+  Asked: Int64;
+  First: string;
+  Response: TTyLangResponse;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  First := FController.Project.Units[0].Path;
+  AssertTrue('a project unit must open', FController.OpenFile(First));
+  FController.Poll;
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.Correlation := LastOutlineCorrelation(FProcesses);
+  Response.AddItem('TFirst', 'Type(TObject)', First, 4, 5, 0);
+  FController.HandleLanguageResponse(nil, lrkOutline, Response);
+  AssertTrue('the file closes', FController.CloseDocument(
+    FController.Documents.IndexOfPath(First)));
+  FController.Poll;
+  Asked := LastOutlineCorrelation(FProcesses);
+  WriteTestFile(First, 'unit replaced;'#10'interface'#10 +
+    'implementation'#10'end.'#10);
+  AssertTrue('and opens with other text', FController.OpenFile(First));
+  FController.Poll;
+  AssertEquals('the old outline does not come back', 0,
+    Length(FController.Outline));
+  AssertTrue('the new text is asked about',
+    LastOutlineCorrelation(FProcesses) > Asked);
 end;
 
 procedure TControllerTests.AnOutlineAnswerToAnEarlierRequestIsIgnored;

@@ -5,7 +5,7 @@ unit tyfpcode.core.process;
 interface
 
 uses
-  Classes, SysUtils, Process;
+  Classes, SysUtils, Process, tyfpcode.core.pipewriter;
 
 const
   ProcessReadLimitPerPollBytes = SizeUInt(64 * 1024);
@@ -64,12 +64,14 @@ type
     FStdOutTruncated: Boolean;
     FStopDeadline: QWord;
     FStopOutcome: TProcessStopOutcome;
+    FWriter: TTyPipeWriter;
     function GetRunning: Boolean;
     function GetOwnedProcessId: DWord;
     function GetStdErrText: UTF8String;
     function GetStdOutText: UTF8String;
     function HasBufferedOutput: Boolean;
     procedure DrainStream(AIsStdErr: Boolean);
+    procedure EndChildInput;
     procedure EscalateStop; virtual;
     procedure ForceTerminateOwnedChild;
     procedure ObserveExit;
@@ -427,6 +429,7 @@ begin
       if FProcess.Running then
         ForceTerminateOwnedChild;
     end;
+    FreeAndNil(FWriter);
     FProcess.Free;
   end;
   inherited Destroy;
@@ -550,10 +553,19 @@ begin
     Result := 0;
 end;
 
+procedure TProcessSession.EndChildInput;
+begin
+  FProcess.CloseInput;
+end;
+
 procedure TProcessSession.CloseOwnedInput;
 begin
-  if Assigned(FProcess) then
-    FProcess.CloseInput;
+  if not Assigned(FProcess) then
+    Exit;
+  if Assigned(FWriter) then
+    FWriter.EndAfterQueue
+  else
+    EndChildInput;
 end;
 
 procedure TProcessSession.SetStopOutcome(AValue: TProcessStopOutcome);
@@ -609,6 +621,7 @@ procedure TProcessSession.Detach;
 begin
   if not GetRunning then
     Exit;
+  FreeAndNil(FWriter);
   FreeAndNil(FProcess);
   FForcedTermination := False;
   FStopDeadline := 0;
@@ -647,15 +660,8 @@ begin
 end;
 
 procedure TProcessSession.WriteLine(const AText: string);
-var
-  Payload: UTF8String;
 begin
-  if not Running then
-    raise ETyProcessError.Create(
-      'No process is running in this session to write to');
-  Payload := UTF8String(AText) + #10;
-  if Length(Payload) > 0 then
-    FProcess.Input.WriteBuffer(Payload[1], Length(Payload));
+  WriteBytes(UTF8String(AText) + #10);
 end;
 
 procedure TProcessSession.WriteBytes(const AData: UTF8String);
@@ -663,9 +669,11 @@ begin
   if not Running then
     raise ETyProcessError.Create(
       'No process is running in this session to write to');
-  if Length(AData) > 0 then
-    FProcess.Input.WriteBuffer(AData[1], Length(AData));
+  if not Assigned(FWriter) then
+    FWriter := TTyPipeWriter.Create(FProcess.Input, @EndChildInput);
+  FWriter.Enqueue(AData);
 end;
+
 procedure ApplySpecEnvironment(AProcess: TProcess;
   const ASpec: TProcessSpec);
 var
@@ -699,6 +707,7 @@ begin
     raise ETyProcessError.Create(
       'Cannot start a process without an executable');
 
+  FreeAndNil(FWriter);
   FreeAndNil(FProcess);
   FExitCode := 0;
   FExitObserved := False;

@@ -7,7 +7,8 @@ interface
 uses
   Classes, SysUtils, Controls, Forms, Graphics, Menus, ExtCtrls, LCLType,
   fpcunit, testregistry, ATSynEdit, tyControls.Types, tyControls.Base,
-  tyControls.Form, tyControls.Frame, tyControls.Button,
+  tyControls.Form, tyControls.Frame, tyControls.Button, tyControls.Panel,
+  tyControls.ScrollBox,
   tyControls.GlyphButtons, tyControls.ToolWindows,
   tyControls.ToolWindows.Manager, tyControls.Memo, tyControls.StatusBar,
   tyControls.ComboBox, tyControls.TreeView, tyControls.ListView,
@@ -43,6 +44,8 @@ type
     FSettingsPath: string;
     FSettingsExisted: Boolean;
     FSettingsSnapshot: RawByteString;
+    FEditorAreaSizes: string;
+    procedure NoteEditorAreaSize(Sender: TObject);
     function Editor(const AName: string): TATSynEdit;
     function ThemeItem(const ACaption: string): TMenuItem;
     function Named(const AName: string): TComponent;
@@ -55,12 +58,15 @@ type
     procedure CollectControlsOnFrames(AParent: TWinControl; AFound: TFPList);
     procedure CollectIconLists(AParent: TWinControl; AControls, ALists: TFPList);
     procedure CheckFramesBelow(AOwner: TComponent);
+    procedure CollectRoundedHolders(AParent: TWinControl; AFound: TStrings);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
   published
     procedure SwitchingThemeRecoloursEveryEditorAtOnce;
     procedure EveryEditorUsesSquareScrollbarsInBothThemes;
+    procedure NoEditorShapesLigaturesItsFontDoesNotHave;
+    procedure AnEditorThatGrowsCarriesNoOldPictureOver;
     procedure EditorScrollbarsTrackBothAxesAndReachTheLastPixel;
     procedure HugeScrollRangesKeepBothEndpoints;
     procedure TheThemeMenuShowsTheActiveTheme;
@@ -68,10 +74,12 @@ type
     procedure TheCommandCenterButtonOpensTheCommandCenter;
     procedure TheCommandCenterButtonSitsInTheTitleBar;
     procedure LayoutTogglesCollapseAndRestore;
+    procedure TogglingABarLaysTheEditorAreaOutOnce;
     procedure ShortcutsToggleTheBarsFromTheKeyboard;
     procedure TheRightToggleShowsOnlyWithARightWindow;
     procedure NoViewRepeatsItsContainersTitle;
     procedure TheEditorAreaHasNoTitle;
+    procedure ThePanelsThatHoldTheWorkbenchAreSquare;
     procedure TheRightSideBarStartsEmptyAndHidden;
     procedure SearchIsOnTheLeftAndRefactorPreviewIsTransient;
     procedure ALayoutSavedBeforeTheShellIsIgnored;
@@ -96,6 +104,11 @@ uses
 
 type
   TTyStyledControlAccess = class(TTyCustomControl);
+
+function QueryPerformanceCounter(out ACount: Int64): LongBool; stdcall;
+  external 'kernel32.dll';
+function QueryPerformanceFrequency(out AFrequency: Int64): LongBool; stdcall;
+  external 'kernel32.dll';
 
 const
   EditorNames: array[0..2] of string = ('CodeEditor', 'SecondEditor',
@@ -244,6 +257,76 @@ begin
   end;
 end;
 
+procedure TMainFormShellTests.NoEditorShapesLigaturesItsFontDoesNotHave;
+var
+  Name: string;
+begin
+  for Name in EditorNames do
+  begin
+    AssertEquals(Name + ' uses a font without ligatures', 'Consolas',
+      Editor(Name).Font.Name);
+    AssertFalse(Name + ' does not look for them in every word it paints',
+      Editor(Name).OptShowFontLigatures);
+  end;
+end;
+
+procedure TMainFormShellTests.AnEditorThatGrowsCarriesNoOldPictureOver;
+const
+  Rounds = 5;
+var
+  View: TATSynEdit;
+  Round: Integer;
+  Grown, Same, Elapsed: Int64;
+  Directory, FailedPath: string;
+
+  function PaintMicroseconds: Int64;
+  var
+    Frequency, Started, Finished: Int64;
+  begin
+    View.Invalidate;
+    QueryPerformanceFrequency(Frequency);
+    QueryPerformanceCounter(Started);
+    View.Repaint;
+    QueryPerformanceCounter(Finished);
+    Result := (Finished - Started) * 1000000 div Frequency;
+  end;
+
+begin
+  Directory := CreateTestDirectory('tyfpcode-grow-');
+  try
+    WriteTestFile(IncludeTrailingPathDelimiter(Directory) + 'plain.txt',
+      'text');
+    AssertTrue('the text opens', FForm.OpenDocument(
+      IncludeTrailingPathDelimiter(Directory) + 'plain.txt'));
+    FForm.SetBounds(0, 0, 1280, 800);
+    FForm.Show;
+    Application.ProcessMessages;
+    View := Editor('CodeEditor');
+    AssertTrue('the editor is on show', View.IsVisible);
+    View.Align := alNone;
+    View.SetBounds(0, 0, 1500, 700);
+    View.Repaint;
+    Grown := High(Int64);
+    Same := High(Int64);
+    for Round := 1 to Rounds do
+    begin
+      View.SetBounds(0, 0, 1500 + Round * 60, 700 + Round * 40);
+      Elapsed := PaintMicroseconds;
+      if Elapsed < Grown then
+        Grown := Elapsed;
+      Elapsed := PaintMicroseconds;
+      if Elapsed < Same then
+        Same := Elapsed;
+    end;
+    AssertTrue(Format('growing paints about as fast as staying: %d us against %d us',
+      [Grown, Same]), Grown < Same * 8);
+  finally
+    AssertTrue('the test tree is removed: ' + FailedPath,
+      RemoveTestTree(Directory, GetTickCount64 +
+        TestTreeRemovalDeadlineMs, FailedPath));
+  end;
+end;
+
 procedure TMainFormShellTests.EditorScrollbarsTrackBothAxesAndReachTheLastPixel;
 var
   View: TATSynEdit;
@@ -358,6 +441,44 @@ begin
     FForm.ScaleFormTo96((Named('AppTitleBar') as TControl).Height));
 end;
 
+procedure TMainFormShellTests.NoteEditorAreaSize(Sender: TObject);
+var
+  Area: TControl;
+begin
+  Area := Sender as TControl;
+  FEditorAreaSizes := FEditorAreaSizes + Format(' %dx%d',
+    [Area.Width, Area.Height]);
+end;
+
+procedure TMainFormShellTests.TogglingABarLaysTheEditorAreaOutOnce;
+const
+  Buttons: array[0..1] of string = ('ToggleSideBarButton',
+    'TogglePanelButton');
+var
+  Area: TWinControl;
+  ButtonName, Step: string;
+begin
+  FForm.SetBounds(0, 0, 1280, 800);
+  FForm.Show;
+  Application.ProcessMessages;
+  Area := Editor('CodeEditor').Parent;
+  Area.AddHandlerOnResize(@NoteEditorAreaSize);
+  try
+    for ButtonName in Buttons do
+      for Step in ['first', 'second'] do
+      begin
+        FEditorAreaSizes := '';
+        (Named(ButtonName) as TTySpeedButton).Click;
+        Application.ProcessMessages;
+        AssertEquals('the ' + Step + ' press of ' + ButtonName +
+          ' gives the editor area its final size at once',
+          Format(' %dx%d', [Area.Width, Area.Height]), FEditorAreaSizes);
+      end;
+  finally
+    Area.RemoveHandlerOnResize(@NoteEditorAreaSize);
+  end;
+end;
+
 procedure TMainFormShellTests.LayoutTogglesCollapseAndRestore;
 var
   Pairs: array[0..1] of record ButtonName, BarName: string; end;
@@ -455,6 +576,40 @@ begin
       end;
   finally
     Found.Free;
+  end;
+end;
+
+procedure TMainFormShellTests.CollectRoundedHolders(AParent: TWinControl;
+  AFound: TStrings);
+var
+  Corners: TTyCorners;
+  Index: Integer;
+  Holder: TTyStyledControlAccess;
+begin
+  if (AParent is TTyPanel) or (AParent is TTyScrollBox) then
+  begin
+    Holder := TTyStyledControlAccess(AParent);
+    Corners := TyEffectiveCorners(Holder.CurrentStyle);
+    if (Corners.TL > 0) or (Corners.TR > 0) or (Corners.BL > 0) or
+      (Corners.BR > 0) then
+      AFound.Add(Holder.Parent.Name + '.' + Holder.Name);
+  end;
+  for Index := 0 to AParent.ControlCount - 1 do
+    if AParent.Controls[Index] is TWinControl then
+      CollectRoundedHolders(TWinControl(AParent.Controls[Index]), AFound);
+end;
+
+procedure TMainFormShellTests.ThePanelsThatHoldTheWorkbenchAreSquare;
+var
+  Rounded: TStringList;
+begin
+  Rounded := TStringList.Create;
+  try
+    CollectRoundedHolders(FForm, Rounded);
+    AssertEquals('a rounded panel makes everything on it repaint its corners',
+      '', Trim(Rounded.CommaText));
+  finally
+    Rounded.Free;
   end;
 end;
 

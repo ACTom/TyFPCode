@@ -10,6 +10,7 @@ object MainForm: TMainForm
   OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
   TitleBar = AppTitleBar
+  TitleHeight = 35
   LCLVersion = '4.4.0.0'
   object Surface: TTyFormSurface
     Left = 0

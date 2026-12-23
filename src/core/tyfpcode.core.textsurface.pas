@@ -24,10 +24,13 @@ type
   private
     FSurface: ITyTextSurface;
     FDocument: TTyDocument;
+    FCommitted: UnicodeString;
+    FCommitting: Boolean;
     FRefreshing: Boolean;
     FOnCommit: TTyEditorCommit;
     procedure AttachSurface(const ASurface: ITyTextSurface);
     procedure SurfaceChanged(Sender: TObject);
+    function SurfaceHolds(const AText: UnicodeString): Boolean;
   public
     constructor Create(const ASurface: ITyTextSurface);
     destructor Destroy; override;
@@ -39,17 +42,40 @@ type
     property Document: TTyDocument read FDocument;
   end;
 
+function HoldSameLines(const AFirst, ASecond: UnicodeString): Boolean;
+
 implementation
 
-function WithLfLines(const AText: UnicodeString): UnicodeString;
-begin
-  Result := UnicodeStringReplace(UnicodeStringReplace(AText, #13#10, #10,
-    [rfReplaceAll]), #13, #10, [rfReplaceAll]);
-end;
-
 function HoldSameLines(const AFirst, ASecond: UnicodeString): Boolean;
+var
+  First, FirstEnd, Second, SecondEnd: PWideChar;
+
+  function StepOverEnding(var AAt: PWideChar): Boolean;
+  begin
+    Result := (AAt^ = #10) or (AAt^ = #13);
+    if not Result then
+      Exit;
+    if (AAt^ = #13) and ((AAt + 1)^ = #10) then
+      Inc(AAt);
+    Inc(AAt);
+  end;
+
 begin
-  Result := WithLfLines(AFirst) = WithLfLines(ASecond);
+  if Pointer(AFirst) = Pointer(ASecond) then
+    Exit(True);
+  First := PWideChar(AFirst);
+  Second := PWideChar(ASecond);
+  FirstEnd := First + Length(AFirst);
+  SecondEnd := Second + Length(ASecond);
+  while (First < FirstEnd) and (Second < SecondEnd) do
+    if (First^ = Second^) and (First^ <> #13) and (First^ <> #10) then
+    begin
+      Inc(First);
+      Inc(Second);
+    end
+    else if not StepOverEnding(First) or not StepOverEnding(Second) then
+      Exit(False);
+  Result := (First >= FirstEnd) and (Second >= SecondEnd);
 end;
 
 constructor TTyEditorView.Create(const ASurface: ITyTextSurface);
@@ -95,9 +121,15 @@ begin
   try
     FSurface.SetReadOnly(False);
     if not SameDocument then
-      FSurface.SetText(FDocument.Text)
-    else if not HoldSameLines(FSurface.GetText, FDocument.Text) then
+    begin
+      FCommitting := False;
+      FSurface.SetText(FDocument.Text);
+    end
+    else if not SurfaceHolds(FDocument.Text) then
+    begin
+      FCommitting := False;
       FSurface.ReplaceTextKeepingView(FDocument.Text);
+    end;
     FSurface.SetReadOnly(FDocument.Encoding = teUnsupported);
   finally
     FRefreshing := False;
@@ -136,10 +168,26 @@ begin
   if FRefreshing or not Assigned(FDocument) or
     (FDocument.Encoding = teUnsupported) then
     Exit;
-  if Assigned(FOnCommit) then
-    FOnCommit(FSurface.GetText)
+  FCommitted := FSurface.GetText;
+  FCommitting := True;
+  try
+    if Assigned(FOnCommit) then
+      FOnCommit(FCommitted)
+    else
+      FDocument.ReplaceText(FCommitted);
+  finally
+    FCommitting := False;
+    FCommitted := '';
+  end;
+end;
+
+function TTyEditorView.SurfaceHolds(const AText: UnicodeString): Boolean;
+begin
+  if FCommitting then
+    Result := FDocument.TookText(FCommitted) or
+      HoldSameLines(FCommitted, AText)
   else
-    FDocument.ReplaceText(FSurface.GetText);
+    Result := HoldSameLines(FSurface.GetText, AText);
 end;
 
 procedure TTyEditorView.SetOnCommit(AHandler: TTyEditorCommit);

@@ -31,6 +31,7 @@ type
     procedure ARenderRaisesNoExpandEventsButTheChevronDoes;
     procedure SelectingANodeSelectsItsTreeNode;
     procedure FourThousandProblemsRerenderInsideAPoll;
+    procedure DroppingThousandsOfRowsTakesOneLayout;
   end;
 
 implementation
@@ -226,6 +227,31 @@ begin
   finally
     Projection.Free;
   end;
+end;
+
+procedure TTreeSurfaceTests.DroppingThousandsOfRowsTakesOneLayout;
+var
+  Big, Small: array of Integer;
+  Elapsed, Started: QWord;
+  Index: Integer;
+begin
+  FForm.Show;
+  SetLength(Big, 400);
+  for Index := 0 to High(Big) do
+    Big[Index] := 11;
+  RenderGroups(Big);
+  Application.ProcessMessages;
+  SetLength(Small, 10);
+  for Index := 0 to High(Small) do
+    Small[Index] := 1;
+  Started := GetTickCount64;
+  RenderGroups(Small);
+  Elapsed := GetTickCount64 - Started;
+  AssertEquals('ten groups are left', 10, Integer(FTree.RootNodeCount));
+  AssertEquals('each with one entry', 1,
+    Integer(FSurface.TreeNodeOf(0)^.ChildCount));
+  AssertTrue('dropping 4780 of 4800 rows takes one layout: ' +
+    IntToStr(Elapsed) + 'ms', Elapsed < 100);
 end;
 
 initialization

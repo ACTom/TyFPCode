@@ -5,7 +5,8 @@ unit test_mainform_overlays;
 interface
 
 uses
-  Windows, Classes, SysUtils, Controls, Forms, fpcunit, testregistry,
+  Windows, Classes, SysUtils, Controls, ExtCtrls, Forms, fpcunit,
+  testregistry,
   ATSynEdit, ATSynEdit_Commands, LCLType, tyControls.Types, tyControls.Base,
   tyControls.ListView, tyControls.Edit, tyControls.StatusBar,
   tyControls.ActivityIndicator, tyControls.ToolWindows, tyControls.Popover,
@@ -108,6 +109,9 @@ type
     procedure TheCommandCenterDropsFromTheTitleBar;
     procedure DownMovesTheSelectionFromTheQuery;
     procedure EnterRunsTheSelectedCommand;
+    procedure AChosenCommandDoesNotWaitForTheTick;
+    procedure ThePopoversKeepTheirWindowsBetweenShows;
+    procedure ThePopoversScaleWithTheWindow;
     procedure CtrlPOpensQuickOpen;
     procedure EscapeReturnsFocusToTheEditor;
     procedure EscapeFromTheQuickPickReturnsToTheTerminal;
@@ -116,7 +120,7 @@ type
     procedure CtrlShiftPInTheQuickPickClosesIt;
     procedure TheTitleBoxClosesAnOpenQuickPick;
     procedure ThePollTickLeavesItOpen;
-    procedure AToastWaitsForTheQuickPickToClose;
+    procedure AToastShowsWhileTheQuickPickStaysOpen;
     procedure AToastStaysInsideTheWindow;
     procedure NoOverlayPanelsRemain;
     procedure AClickOnTheTitleBoxThatClosesItDoesNotReopenIt;
@@ -175,6 +179,7 @@ type
     procedure CtrlTabInTheTerminalSwitchesTheEditorTab;
     procedure NoReconcileMemoRemains;
     procedure AMergeableChangeOffersMerge;
+    procedure MergeIsDrawnAsTheRecommendedAction;
     procedure AConflictOffersNoMergeAndNamesTheLine;
     procedure ADeletedFileOffersOnlyKeepMine;
     procedure KeepMineFromTheBarHidesItUntilTheFileChanges;
@@ -189,7 +194,7 @@ type
 implementation
 
 uses
-  LazUTF8;
+  LazUTF8, Types, Graphics;
 
 const
   OverlaysTreeRemovalDeadlineMs = QWord(30000);
@@ -680,9 +685,15 @@ procedure TMainFormOverlaysTests.TypeInto(AControl: TWinControl;
   const AText: string);
 var
   Index: Integer;
+  Key: Word;
 begin
   for Index := 1 to Length(AText) do
+  begin
+    Key := Lo(Windows.VkKeyScanW(WideChar(AText[Index])));
+    Windows.SendMessage(AControl.Handle, WM_KEYDOWN, Key, 0);
     Windows.SendMessage(AControl.Handle, WM_CHAR, Ord(AText[Index]), 0);
+    Windows.SendMessage(AControl.Handle, WM_KEYUP, Key, LPARAM($C0000000));
+  end;
 end;
 
 procedure TMainFormOverlaysTests.OpenPlainUnit;
@@ -752,6 +763,70 @@ begin
   FForm.Poll;
   AssertTrue('Enter runs Find', FindBar.Visible);
   AssertFalse('and closes the quick pick', FForm.QuickPickShowing);
+end;
+
+procedure TMainFormOverlaysTests.ThePopoversScaleWithTheWindow;
+var
+  Before, Dots: Integer;
+  Frame: TWinControl;
+begin
+  FForm.OpenCommandCenter;
+  FForm.CloseCommandCenter;
+  Frame := Child('QuickPickFrame') as TWinControl;
+  Before := Frame.Width;
+  Dots := FForm.PixelsPerInch;
+  FForm.AutoAdjustLayout(lapAutoAdjustForDPI, Dots, Dots * 2,
+    FForm.Width, FForm.Width * 2);
+  AssertEquals('a hidden popover grows with a window that moves to a ' +
+    'finer screen', Before * 2, Frame.Width);
+end;
+
+procedure TMainFormOverlaysTests.ThePopoversKeepTheirWindowsBetweenShows;
+var
+  List: TWinControl;
+  QueryHandle, ListHandle: THandle;
+begin
+  FForm.OpenCommandCenter;
+  FForm.CloseCommandCenter;
+  FForm.OpenCommandCenter;
+  QueryHandle := QueryEdit.Handle;
+  FForm.CloseCommandCenter;
+  AssertTrue('a closed Command Center keeps its query box',
+    QueryEdit.HandleAllocated);
+  FForm.OpenCommandCenter;
+  AssertTrue('the query box is not built again',
+    QueryEdit.Handle = QueryHandle);
+  AssertTrue('and still takes the keyboard', QueryHoldsTheFocus);
+  FForm.CloseCommandCenter;
+
+  List := Child('NotificationsList') as TWinControl;
+  FForm.OpenNotifications;
+  FForm.CloseNotifications;
+  FForm.OpenNotifications;
+  ListHandle := List.Handle;
+  FForm.CloseNotifications;
+  FForm.OpenNotifications;
+  AssertTrue('the notification list is not built again',
+    List.Handle = ListHandle);
+end;
+
+procedure TMainFormOverlaysTests.AChosenCommandDoesNotWaitForTheTick;
+var
+  Deadline: QWord;
+  FindBar: TControl;
+begin
+  FindBar := Child('FindBar') as TControl;
+  FForm.OpenCommandCenter;
+  TypeInto(QueryEdit, 'workbench.find');
+  (Child('PollTimer') as TTimer).Enabled := False;
+  SendKeyTo(QueryEdit, VK_RETURN);
+  Deadline := GetTickCount64 + 5000;
+  while not FindBar.Visible and (GetTickCount64 < Deadline) do
+  begin
+    Application.ProcessMessages;
+    Sleep(1);
+  end;
+  AssertTrue('the command runs once the key is handled', FindBar.Visible);
 end;
 
 procedure TMainFormOverlaysTests.CtrlPOpensQuickOpen;
@@ -949,7 +1024,7 @@ begin
     'top %d', [Card.Bottom, StatusTop]), Card.Bottom <= StatusTop);
 end;
 
-procedure TMainFormOverlaysTests.AToastWaitsForTheQuickPickToClose;
+procedure TMainFormOverlaysTests.AToastShowsWhileTheQuickPickStaysOpen;
 begin
   ShowForm;
   OpenPlainUnit;
@@ -962,12 +1037,11 @@ begin
   AssertTrue('a toast leaves the quick pick open', FForm.QuickPickShowing);
   AssertTrue('and its focus', QueryHoldsTheFocus);
   AssertEquals('the toast is posted', 1, FForm.ToastCardCount);
-  AssertFalse('but its card waits', FForm.ToastCards[0].Showing);
-  SendKeyTo(QueryEdit, VK_ESCAPE);
-  AssertFalse('Escape closes the quick pick', FForm.QuickPickShowing);
+  AssertTrue('and its card shows at once', FForm.ToastCards[0].Showing);
+  Application.ProcessMessages;
   FForm.Poll;
-  AssertTrue('the card shows once the quick pick is closed',
-    FForm.ToastCards[0].Showing);
+  AssertTrue('the card leaves the quick pick open', FForm.QuickPickShowing);
+  AssertTrue('and its focus too', QueryHoldsTheFocus);
 end;
 
 procedure TMainFormOverlaysTests.NoOverlayPanelsRemain;
@@ -2459,6 +2533,50 @@ begin
   AssertEquals('it says the edits do not overlap',
     'merge.pas changed on disk. Your edits do not overlap the changes.',
     ChangeBar.ChangeAlert.Message);
+end;
+
+procedure TMainFormOverlaysTests.MergeIsDrawnAsTheRecommendedAction;
+var
+  Path: string;
+  Merge, Reload: TRect;
+  Bitmap: Graphics.TBitmap;
+  Middle: Integer;
+  Bar, MergeEdge, ReloadEdge: TColor;
+begin
+  ShowForm;
+  Path := OpenChangeUnit('primary.pas',
+    'one'#10'two'#10'three'#10'four'#10'five'#10);
+  FForm.Controller.CommitActiveViewEdit(FForm.Controller.ActiveViewId(0),
+    UnicodeString('one'#10'TWO'#10'three'#10'four'#10'five'#10));
+  WriteBehind(Path, 'one'#10'two'#10'three'#10'FOUR'#10'five'#10);
+  FForm.Poll;
+  AssertTrue('merge is offered', ChangeBar.MergeAction.Visible);
+  AssertEquals('Merge is the recommended choice', 'primary',
+    ChangeBar.MergeAction.StyleClass);
+  AssertEquals('Reload is a plain action', '',
+    ChangeBar.ReloadAction.StyleClass);
+  ChangeBar.Width := 640;
+  ChangeBar.ReAlign;
+  Merge := ChangeBar.ChangeAlert.ActionRect(ChangeBar.MergeAction.Index);
+  Reload := ChangeBar.ChangeAlert.ActionRect(ChangeBar.ReloadAction.Index);
+  Types.OffsetRect(Merge, ChangeBar.ChangeAlert.Left, ChangeBar.ChangeAlert.Top);
+  Types.OffsetRect(Reload, ChangeBar.ChangeAlert.Left,
+    ChangeBar.ChangeAlert.Top);
+  Middle := (Merge.Top + Merge.Bottom) div 2;
+  Bitmap := Graphics.TBitmap.Create;
+  try
+    Bitmap.SetSize(ChangeBar.Width, ChangeBar.Height);
+    ChangeBar.PaintTo(Bitmap.Canvas, 0, 0);
+    MergeEdge := Bitmap.Canvas.Pixels[Merge.Left, Middle];
+    ReloadEdge := Bitmap.Canvas.Pixels[Reload.Left, Middle];
+    Bar := Bitmap.Canvas.Pixels[Reload.Left - 2, Middle];
+  finally
+    Bitmap.Free;
+  end;
+  AssertEquals('a plain action draws no frame', IntToHex(Bar, 6),
+    IntToHex(ReloadEdge, 6));
+  AssertTrue('Merge draws one: ' + IntToHex(MergeEdge, 6),
+    MergeEdge <> Bar);
 end;
 
 procedure TMainFormOverlaysTests.AConflictOffersNoMergeAndNamesTheLine;
