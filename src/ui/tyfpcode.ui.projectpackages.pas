@@ -167,7 +167,8 @@ end;
 
 procedure TTyProjectPackagesFrame.HandleFilter(Sender: TObject);
 begin
-  ShowKnown;
+  if Assigned(FOptions) then
+    ShowKnown;
 end;
 
 procedure TTyProjectPackagesFrame.Filter(const AText: string);
@@ -190,7 +191,7 @@ end;
 
 procedure TTyProjectPackagesFrame.HandleAddClick(Sender: TObject);
 begin
-  if KnownList.ItemIndex < 0 then
+  if not Assigned(FOptions) or (KnownList.ItemIndex < 0) then
     Exit;
   FOptions.AddPackage(FNameOf(KnownList.Items[KnownList.ItemIndex]));
   Poll;

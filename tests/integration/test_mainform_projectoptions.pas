@@ -33,6 +33,9 @@ type
     procedure RevertTakesTheChangesBack;
     procedure ClosingAsksForWhatIsNotSaved;
     procedure ClosingTheWindowAsksToo;
+    procedure ClosingTheProjectAsksToo;
+    procedure OpeningAnotherProjectAsksToo;
+    procedure ANumberThatDiffersIsLeftAlone;
     procedure BuildingSavesTheOptionsFirst;
     procedure TheCompilerPagesFollowTheMode;
     procedure AModeIsAddedRenamedAndRemoved;
@@ -414,6 +417,65 @@ begin
   Press(VK_S, [ssCtrl]);
   AssertHas('one change', 'Name="Shipping"', Written('demo.lpi'));
   AssertHas('and the other', 'Title Value="better"', Written('demo.lpi'));
+end;
+
+procedure TMainFormProjectOptionsTests.ClosingTheProjectAsksToo;
+begin
+  OpenOptions;
+  TypeInto(OptTitle, 'better');
+  FDialogs.UnsavedChoice := tucCancel;
+  Form.Commands.Run('workbench.closeproject');
+  Form.Poll;
+  AssertNotNull('the project stays', Form.Controller.Project);
+  AssertTrue('with its options', TabIndex >= 0);
+  AssertEquals('better', TTyCustomEdit(Frame.RowOf(OptTitle).Editor).Text);
+  FDialogs.UnsavedChoice := tucSave;
+  Form.Commands.Run('workbench.closeproject');
+  Form.Poll;
+  AssertNull('it goes', Form.Controller.Project);
+  if Assigned(Form.ProjectPackagesFrame) then
+    Form.ProjectPackagesFrame.FilterBox.OnInvokeSearch(nil);
+  AssertEquals(-1, TabIndex);
+  AssertHas('and is saved', 'Title Value="better"', Written('demo.lpi'));
+end;
+
+procedure TMainFormProjectOptionsTests.OpeningAnotherProjectAsksToo;
+begin
+  OpenOptions;
+  WriteTestFile(Root + 'other.lpi', StringReplace(ProjectText,
+    'Title Value="demo"', 'Title Value="other"', []));
+  TypeInto(OptTitle, 'better');
+  FDialogs.UnsavedChoice := tucCancel;
+  AssertFalse(Form.OpenDocument(Root + 'other.lpi'));
+  AssertEquals('the project stays', Root + 'demo.lpi',
+    Form.Controller.Project.Path);
+  FDialogs.UnsavedChoice := tucSave;
+  AssertTrue(Form.OpenDocument(Root + 'other.lpi'));
+  AssertHas('it is saved', 'Title Value="better"', Written('demo.lpi'));
+end;
+
+procedure TMainFormProjectOptionsTests.ANumberThatDiffersIsLeftAlone;
+var
+  Reason: string;
+  Row: TTyOptionRowFrame;
+begin
+  OpenOptions;
+  Form.Show;
+  AssertTrue(Form.ProjectOptions.Lpi.AddMode('Other', 'Default', Reason));
+  AssertTrue(Form.ProjectOptions.SetValue(OptErrorCount, '5', Reason));
+  Form.ProjectOptions.Lpi.Mode := '';
+  Form.Poll;
+  Frame.OpenPage(PageMessages);
+  Form.Poll;
+  Row := Frame.RowOf(OptErrorCount);
+  AssertEquals('nothing is shown', '', TTyCustomEdit(Row.Editor).Text);
+  Form.ActiveControl := Row.Editor;
+  Form.ActiveControl := Frame.SearchBox;
+  AssertEquals('each mode keeps its own', '5',
+    Form.ProjectOptions.Lpi.ValueIn('Other', OptErrorCount));
+  AssertEquals('1', Form.ProjectOptions.Lpi.ValueIn(
+    Form.ProjectOptions.Lpi.Modes[0], OptErrorCount));
+  AssertFalse(Row.ReasonLabel.Visible);
 end;
 
 procedure TMainFormProjectOptionsTests.AnotherProjectBringsItsOwnOptions;

@@ -610,6 +610,7 @@ type
     procedure MakeProjectOptionsFrame;
     procedure DropProjectOptions;
     procedure PollProjectOptions;
+    function CloseProjectOptions: Boolean;
     function LeaveProjectOptions: Boolean;
     function ProjectOptionsShown: Boolean;
     function SaveProjectOptions: Boolean;
@@ -2356,7 +2357,7 @@ var
   Index: Integer;
   Path: string;
 begin
-  if not Assigned(FController.Project) then
+  if not Assigned(FController.Project) or not CloseProjectOptions then
     Exit;
   for Index := FEditorTabs.Count - 1 downto 0 do
   begin
@@ -5573,6 +5574,12 @@ end;
 
 function TMainForm.OpenDocument(const APath: string): Boolean;
 begin
+  if (SameText(ExtractFileExt(APath), GroupFileExtension) or
+    SameText(ExtractFileExt(APath), ProjectFileExtension)) and
+    not (Assigned(FProjectOptions) and
+    SameFileName(FProjectOptions.Path, APath)) and
+    not CloseProjectOptions then
+    Exit(False);
   if SameText(ExtractFileExt(APath), GroupFileExtension) then
   begin
     Result := FController.OpenGroup(APath);
@@ -7842,6 +7849,17 @@ begin
     FDialogs.ReportMessage(Reason);
   RefreshDocumentStrip;
   RefreshCommandState;
+end;
+
+function TMainForm.CloseProjectOptions: Boolean;
+var
+  Index: Integer;
+begin
+  Index := FEditorTabs.IndexOfFlow(ProjectOptionsTabId);
+  if Index >= 0 then
+    Result := CloseTab(Index)
+  else
+    Result := LeaveProjectOptions;
 end;
 
 function TMainForm.LeaveProjectOptions: Boolean;
