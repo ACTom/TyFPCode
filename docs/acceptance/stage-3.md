@@ -101,14 +101,14 @@ The form's picture was compared, pixel by pixel, with the window the same contro
 controls of the LCL and TyControls on one form differ in 1090 of 481 600 pixels, all in the shade of three
 list box borders, a form with nested pages, panels and groups in the shine of a progress bar.
 
-### Suites
+### Gate
 
-3796 tests in all, run suite by suite rather than by the gate, on `c2654ae`. The 186 suites without a window
-passed. Of the window suites nine tests failed at first: one had
-lost the focus to a window of another suite, and eight, in `TMainFormOverlaysTests` and
-`TMainFormStructuredTests`, need the real cursor while the desktop was locked. All nine passed on the same
-build once it was unlocked. Every other step of the gate passed on the same commit: both builds, the script
-suites, the smoke runs, the boundaries and the licence manifest. The gate itself, in one run, is still due.
+The gate passed at `84784e3` (0.9.416.0, 3801 tests) on 2026-12-23, in one run on an unlocked desktop. The
+branch holds the two below it, `feature/0.9-designer-real-forms` and `feature/0.9-tycontrols-4-alpha`, so the
+run covers all three. Four runs before it failed on one test each. Three of those tests had given up too early
+on a machine that other builds were using; the search for the reasons found three faults in the product, all
+older than the designer and all fixed: a merge that lost its base version (F184) and compilers left running by
+a closed window or a stopped build (F185, F186). The fourth waited for a window setting and polled too rarely.
 
 ### Third-party components
 
@@ -120,7 +120,7 @@ inspected and deleted; the three wizard route maps refuse a parent that is not a
 
 ### Found while doing it
 
-F175 to F183 in [`current.md`](../status/current.md), all fixed; the first two were in the product before.
+F175 to F186 in [`current.md`](../status/current.md), all fixed; F175, F176 and F184 to F186 were in the product before.
 Requests R43 to R47 went to [`tycontrols-requests.md`](../tycontrols-requests.md). Controls used for the
 first time: `TTyListGroupPanel` as a palette, `TTyTabSet` in the inspector, `TTySearchBox`,
 `TTyTransfer`, `TTyAdvancedComboBox`, `TTyGearActivityIndicator`, `TTyEmpty`, `TTyAlert`'s actions.
