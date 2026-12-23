@@ -67,6 +67,7 @@ type
     procedure EveryCaretGetsTheName;
     procedure SuggestSaysWhyThereIsNothing;
     procedure AKeyIsNotKeptWaitingByTheList;
+    procedure WithoutAnswersTheWordsOfTheTextAreOffered;
   end;
 
 implementation
@@ -287,6 +288,7 @@ begin
   AssertTrue('only members of the class', Pos('while',
     string.Join(' ', Form.Hints.List.Titles)) = 0);
   TypeText('sln');
+  Form.Poll;
   AssertEquals('humps are enough', 'SetLongName',
     Form.Hints.List.Titles[0]);
   AssertTrue('the row tells its declaration', Pos('(const AName: string; ' +
@@ -841,6 +843,25 @@ begin
   Form.Poll;
   AssertTrue('at the next tick it is narrower',
     Length(Form.Hints.List.Titles) < Before);
+end;
+
+procedure TMainFormCodeHintsTests.WithoutAnswersTheWordsOfTheTextAreOffered;
+var
+  Deadline: QWord;
+begin
+  OpenThings;
+  NewLineAfter('AThing.SetLongName(''');
+  TypeText('fna');
+  Press(VK_SPACE, [ssCtrl]);
+  Deadline := GetTickCount64 + 3000;
+  while (GetTickCount64 < Deadline) and not ListShown do
+  begin
+    Form.Controller.ForgetAnswer(lrkCompletion);
+    Form.Poll;
+    Sleep(10);
+  end;
+  AssertTrue('a worker that never answers is given up', ListShown);
+  AssertEquals('FName', Form.Hints.List.Titles[0]);
 end;
 
 initialization

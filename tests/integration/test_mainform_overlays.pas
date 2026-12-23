@@ -357,6 +357,7 @@ begin
   Type_('o');
   AssertEquals('Foo', 2, Length(FForm.CompletionRowsForTest));
   Type_('B');
+  FForm.Poll;
   AssertEquals('FooB leaves one', 1, Length(FForm.CompletionRowsForTest));
   AssertEquals('FooBar', 'FooBar', FForm.CompletionRowsForTest[0]);
   AssertEquals('and it is selected', 0, FForm.CompletionSelectedForTest);
@@ -559,6 +560,7 @@ procedure TMainFormOverlaysTests.TypingPastTheLastMatchClosesTheList;
 begin
   OpenCompletion('F');
   Type_('z');
+  FForm.Poll;
   AssertEquals('no row matches Fz', 0, Length(FForm.CompletionRowsForTest));
   AssertFalse('so the list is closed',
     CompletionFrame.Visible);

@@ -634,7 +634,7 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
 }
 
 TyPanel.plain, TyScrollBox.plain { border-width: 0; border-radius: 0; padding: 0; }
-TyPanel.popup { background: var(--input-bg); border-color: alpha(var(--on-surface), 0.28); border-width: 1px; border-radius: 4px; padding: 0; }
+TyPanel.popup { background: var(--input-bg); border-color: alpha(var(--on-surface), 0.28); border-width: 1px; border-radius: 0; padding: 0; }
 TyPanel.square, TyScrollBox.square { border-radius: 0; }
 TyExPanel.embedded { border-width: 0; border-radius: 0; }
 TyExPanelHeader { color: var(--on-surface); }

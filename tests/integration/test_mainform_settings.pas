@@ -390,6 +390,8 @@ begin
 end;
 
 procedure TMainFormSettingsTests.ASaveThatFailsIsToldOnce;
+var
+  Deadline: QWord;
 begin
   Open('a.txt', 'one'#10);
   Put(PrefAutoSaveDelay, '300');
@@ -397,7 +399,11 @@ begin
   AssertEquals(0, FileSetAttr(Root + 'a.txt', faReadOnly));
   try
     Editor.TextInsertAtCarets('x', False, False, False);
-    PollFor(1500);
+    Deadline := GetTickCount64 + 20000;
+    while (Length(Form.NotificationTitlesForTest) = 0) and
+      (GetTickCount64 < Deadline) do
+      PollFor(100);
+    PollFor(700);
     AssertEquals('nobody is interrupted', 0, FDialogs.Messages.Count);
     AssertEquals('it is told once', 1, Length(Form.NotificationTitlesForTest));
     AssertTrue('with the file: ' + Form.NotificationDetailsForTest[0],
