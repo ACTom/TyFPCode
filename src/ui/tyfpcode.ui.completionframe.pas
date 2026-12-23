@@ -28,7 +28,8 @@ type
     procedure ShowDetail;
   public
     constructor Create(AOwner: TComponent); override;
-    procedure ShowChoices(const AChoices: TTyChoices);
+    procedure ShowChoices(const AChoices: TTyChoices;
+      const AKept: string);
     procedure MoveSelection(ABy: Integer);
     function TryChosen(out AChoice: TTyChoice): Boolean;
     function Titles: TStringArray;
@@ -123,14 +124,20 @@ begin
     CompletionList.ScrollIntoView(ARow);
 end;
 
-procedure TTyCompletionFrame.ShowChoices(const AChoices: TTyChoices);
+procedure TTyCompletionFrame.ShowChoices(const AChoices: TTyChoices;
+  const AKept: string);
+var
+  Row: Integer;
 begin
   FChoices := AChoices;
   CompletionList.BeginUpdate;
   try
     CompletionList.ItemCount := Length(FChoices);
     CompletionList.ItemsChanged;
-    Select(Min(0, High(FChoices)));
+    Row := High(FChoices);
+    while (Row > 0) and ((AKept = '') or (FChoices[Row].Text <> AKept)) do
+      Dec(Row);
+    Select(Row);
   finally
     CompletionList.EndUpdate;
   end;

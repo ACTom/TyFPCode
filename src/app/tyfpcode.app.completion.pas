@@ -60,6 +60,8 @@ type
 const
   FurthestChoices = 1000;
   RememberedChoices = 50;
+
+resourcestring
   KindKeyword = 'Keyword';
   KindSnippet = 'Snippet';
   KindWord = 'Word';
@@ -147,9 +149,45 @@ begin
 end;
 
 function InUsesClause(const ABefore: string): Boolean;
+var
+  Index, Start: Integer;
+
+  procedure SkipTo(const AEnd: string);
+  begin
+    while (Index <= Length(ABefore)) and
+      (Copy(ABefore, Index, Length(AEnd)) <> AEnd) do
+      Inc(Index);
+    Inc(Index, Length(AEnd) - 1);
+  end;
+
 begin
-  Result := SameText(FirstWord(ABefore), 'uses') and
-    (Pos(';', ABefore) = 0);
+  Result := False;
+  Index := 1;
+  while Index <= Length(ABefore) do
+  begin
+    case ABefore[Index] of
+      '{': SkipTo('}');
+      '/':
+        if Copy(ABefore, Index, 2) = '//' then
+          SkipTo(#10);
+      '(':
+        if Copy(ABefore, Index, 2) = '(*' then
+          SkipTo('*)');
+      ';': Result := False;
+    else
+      if ABefore[Index] in WordParts then
+      begin
+        Start := Index;
+        while (Index < Length(ABefore)) and
+          (ABefore[Index + 1] in WordParts) do
+          Inc(Index);
+        if (Index < Length(ABefore)) and
+          SameText(Copy(ABefore, Start, Index - Start + 1), 'uses') then
+          Result := True;
+      end;
+    end;
+    Inc(Index);
+  end;
 end;
 
 function OpensByItself(const ABefore: string; ALetters: Integer): Boolean;

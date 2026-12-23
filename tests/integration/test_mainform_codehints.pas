@@ -60,13 +60,21 @@ type
     procedure NonAsciiTextBeforeTheCaretDoesNotShiftIt;
     procedure AnotherTabClosesEverything;
     procedure HintsLookRight;
+    procedure TheChosenRowStaysWhenTheWorkerAnswers;
+    procedure ACutAnswerIsAskedAgainWhenMoreWasTyped;
+    procedure HintsFollowTheTextThatScrolls;
+    procedure AKeywordInCapitalsIsComplete;
+    procedure EveryCaretGetsTheName;
+    procedure SuggestSaysWhyThereIsNothing;
   end;
 
 implementation
 
 uses
-  Windows, LCLType, Forms, ATSynEdit_Commands, tyfpcode.app.controller,
-  tyfpcode.app.preferences, tyfpcode.core.options, test_support;
+  Windows, LCLType, Forms, ATSynEdit_Commands, ATSynEdit_Carets,
+  tyfpcode.app.controller,
+  tyfpcode.app.completion, tyfpcode.app.preferences, tyfpcode.core.options,
+  test_support;
 
 const
   AnswerWithinMs = 30000;
@@ -688,6 +696,124 @@ begin
   WaitForInfo;
   AssertOnTop(Form.Hints.Info);
   KeepPictureOf(Form, 'hints-info', [Form.Hints.Info]);
+end;
+
+procedure TMainFormCodeHintsTests.TheChosenRowStaysWhenTheWorkerAnswers;
+var
+  Chosen: TTyChoice;
+  Wanted: string;
+begin
+  OpenThings;
+  NewLineAfter('AThing.SetLongName(''');
+  TypeText('e');
+  Press(VK_SPACE, [ssCtrl]);
+  AssertTrue('the keywords are there at once', ListShown);
+  Press(VK_DOWN);
+  Press(VK_DOWN);
+  AssertTrue(Form.Hints.List.TryChosen(Chosen));
+  Wanted := Chosen.Text;
+  WaitForList('EnumResTypeProc');
+  AssertTrue(Form.Hints.List.TryChosen(Chosen));
+  AssertEquals('what the user chose stays chosen', Wanted, Chosen.Text);
+  Press(VK_RETURN);
+  AssertEquals('  ' + Wanted, Line(Editor.Carets[0].PosY));
+end;
+
+procedure TMainFormCodeHintsTests.ACutAnswerIsAskedAgainWhenMoreWasTyped;
+var
+  Response: TTyLangResponse;
+begin
+  OpenThings;
+  NewLineAfter('AThing.SetLongName(''');
+  TypeText('s');
+  Press(VK_SPACE, [ssCtrl]);
+  TypeText('etlengt');
+  Response := Default(TTyLangResponse);
+  Response.Outcome := loOk;
+  Response.AddItem('SetLengthOfNothing', '', '', 0, 0, 0);
+  Response.Truncated := True;
+  Form.Controller.HandleLanguageResponse(nil, lrkCompletion, Response);
+  WaitForList('SetLength');
+end;
+
+procedure TMainFormCodeHintsTests.HintsFollowTheTextThatScrolls;
+var
+  Before: Integer;
+begin
+  OpenThings;
+  Form.Height := 480;
+  Form.Show;
+  NewLineAfter('AThing.SetLongName(''');
+  Editor.LineTop := Editor.Carets[0].PosY - 6;
+  Editor.Update;
+  TypeText('setlength(');
+  WaitForCall;
+  Before := Form.Hints.Call.Top;
+  AssertTrue('there is something to scroll', Editor.LineTop > 4);
+  Editor.LineTop := Editor.LineTop + 2;
+  Editor.Update;
+  Wait(100);
+  AssertTrue('the parameters move with their line',
+    CallShown and (Form.Hints.Call.Top < Before));
+  Editor.LineTop := 0;
+  Editor.Update;
+  Wait(100);
+  AssertFalse('and go when it is out of sight', CallShown);
+end;
+
+procedure TMainFormCodeHintsTests.AKeywordInCapitalsIsComplete;
+var
+  Before: Integer;
+begin
+  OpenThings;
+  NewLineAfter('AThing.SetLongName(''');
+  TypeText('BEGIN');
+  Press(VK_SPACE, [ssCtrl]);
+  Wait(300);
+  Before := Editor.Strings.Count;
+  Press(VK_RETURN);
+  AssertEquals('a new line', Before + 1, Editor.Strings.Count);
+  AssertEquals('the word as it was typed', 'BEGIN',
+    Trim(Line(Editor.Carets[0].PosY - 1)));
+end;
+
+procedure TMainFormCodeHintsTests.EveryCaretGetsTheName;
+var
+  First: Integer;
+begin
+  OpenThings;
+  NewLineAfter('AThing.SetLongName(''');
+  First := Editor.Carets[0].PosY;
+  TypeText('ath');
+  Editor.DoCommand(cCommand_KeyEnter, TATCommandInvoke.Internal);
+  TypeText('ath');
+  Editor.Carets.Add(5, First);
+  Press(VK_SPACE, [ssCtrl]);
+  WaitForList('AThing');
+  Press(VK_TAB);
+  AssertEquals('  AThing', Line(First));
+  AssertEquals('  AThing', Line(First + 1));
+  AssertEquals('they stay', 2, Editor.Carets.Count);
+  Editor.DoCommand(cCommand_Undo, TATCommandInvoke.MenuMain);
+  AssertEquals('one step', '  ath', Line(First));
+end;
+
+procedure TMainFormCodeHintsTests.SuggestSaysWhyThereIsNothing;
+var
+  Deadline: QWord;
+begin
+  OpenThings;
+  CaretAfter('  TThing = class');
+  Editor.TextInsertAtCarets(' ) ', False, False, False);
+  CaretAfter('AThing.');
+  Form.ClearOutputForTest;
+  Press(VK_SPACE, [ssCtrl]);
+  Deadline := GetTickCount64 + AnswerWithinMs;
+  while (Pos('expected', Form.OutputTextForTest) = 0) and
+    (GetTickCount64 < Deadline) do
+    Wait(20);
+  AssertTrue('the trouble is told: ' + Form.OutputTextForTest,
+    Pos('expected', Form.OutputTextForTest) > 0);
 end;
 
 initialization

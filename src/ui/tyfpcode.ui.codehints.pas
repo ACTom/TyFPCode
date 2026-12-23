@@ -24,6 +24,10 @@ type
     FAcceptWanted: Boolean;
     FAskedTyped: string;
     FAskAgainAt: QWord;
+    FAskTries: Integer;
+    FCallStamp: string;
+    FListStamp: string;
+    FInfoStamp: string;
     FAuto: Boolean;
     FCall: TTyHintFrame;
     FCallEditor: TATSynEdit;
@@ -98,9 +102,15 @@ type
     procedure PlaceBeside(AFrame: TControl; AEditor: TATSynEdit; ALine,
       AX: Integer; AAbove: Boolean);
     procedure SendSignature;
+    function IsTyped(const AChoice: TTyChoice): Boolean;
+    function LinesBefore(AEditor: TATSynEdit): string;
+    function StampOf(AEditor: TATSynEdit): string;
+    function InSight(AEditor: TATSynEdit; ALine: Integer): Boolean;
+    procedure AcceptEverywhere(const AText: string);
+    procedure FollowEditors;
     procedure ShowCall;
     procedure ShowInfoAt(const AHead, ANote, APlace: string);
-    procedure ShowList;
+    procedure ShowList(AKeepsRow: Boolean);
     procedure TakeCompletion;
     procedure TakeCode;
     function LanguageReady: Boolean;
@@ -154,13 +164,14 @@ uses
   LCLType, Graphics, Math, tyfpcode.app.parameters,
   tyfpcode.lang.contextbuilder,
   tyfpcode.debug.client, tyfpcode.ui.editorchange, tyfpcode.ui.theme,
-  ATSynEdit_LineParts, ATSynEdit_Markers;
+  ATSynEdit_Commands, ATSynEdit_LineParts, ATSynEdit_Markers;
 
 const
   JustOpenedMs = 150;
   AskAgainMs = 300;
   CallWaitMs = 60;
   CallTries = 3;
+  UsesLines = 80;
   FurthestCallLines = 40;
   WordsAround = 1500;
   ShortestWord = 3;
@@ -219,6 +230,17 @@ begin
   if Assigned(AEditor) and (AEditor.Carets.Count > 0) and
     AEditor.Strings.IsIndexValid(AEditor.Carets[0].PosY) then
     Result := Point(AEditor.Carets[0].PosX, AEditor.Carets[0].PosY);
+end;
+
+function TTyCodeHints.LinesBefore(AEditor: TATSynEdit): string;
+var
+  Index, Last: Integer;
+begin
+  Result := '';
+  Last := CaretOf(AEditor).Y;
+  for Index := Max(0, Last - UsesLines) to Last - 1 do
+    Result := Result + UTF8Encode(AEditor.Strings.Lines[Index]) + #10;
+  Result := Result + Before(AEditor);
 end;
 
 function TTyCodeHints.Before(AEditor: TATSynEdit): string;
@@ -381,12 +403,13 @@ begin
   FEditor := AEditor;
   FAuto := AAuto;
   FMoved := False;
+  FAskTries := CallTries;
   FLine := Caret.Y;
   FStart := Caret.X - Length(UTF8Decode(TypedWord(Before(AEditor))));
   FSession := True;
   FWaiting := False;
   FModel.Open(IsMemberAccess(Before(AEditor)));
-  if IsPascal and not InUsesClause(Before(AEditor)) then
+  if IsPascal and not InUsesClause(LinesBefore(AEditor)) then
   begin
     if FPreferences.Flag(PrefHintKeywords) then
       FModel.OfferKeywords;
@@ -403,7 +426,7 @@ begin
       Assigned(FOnReason) then
       FOnReason(Reason);
   end;
-  ShowList;
+  ShowList(False);
 end;
 
 procedure TTyCodeHints.AskCompletion;
@@ -460,24 +483,38 @@ begin
   end;
 end;
 
-procedure TTyCodeHints.ShowList;
+function TTyCodeHints.IsTyped(const AChoice: TTyChoice): Boolean;
 var
-  Count: Integer;
   Typed: string;
 begin
   Typed := TypedWord(Before(FEditor));
-  Count := FModel.Narrow(Typed);
-  if (Count = 0) or ((Count = 1) and (FModel.Shown[0].Text = Typed) and
-    (FModel.Shown[0].Source <> tcsSnippet)) then
+  Result := (AChoice.Source <> tcsSnippet) and ((AChoice.Text = Typed) or
+    ((AChoice.Source = tcsKeyword) and SameText(AChoice.Text, Typed)));
+end;
+
+procedure TTyCodeHints.ShowList(AKeepsRow: Boolean);
+var
+  After, Chosen: TTyChoice;
+  Count: Integer;
+  Kept: string;
+begin
+  Kept := '';
+  Chosen := Default(TTyChoice);
+  if FList.Visible and FList.TryChosen(Chosen) and AKeepsRow and FMoved then
+    Kept := Chosen.Text;
+  Count := FModel.Narrow(TypedWord(Before(FEditor)));
+  if (Count = 0) or ((Count = 1) and IsTyped(FModel.Shown[0])) then
   begin
     FList.Visible := False;
     Exit;
   end;
-  FMoved := FMoved and FList.Visible;
-  FList.ShowChoices(FModel.Shown);
-  if not FList.Visible then
+  FList.ShowChoices(FModel.Shown, Kept);
+  FList.TryChosen(After);
+  FMoved := (Kept <> '') and (After.Text = Kept);
+  if not FList.Visible or (AKeepsRow and (After.Text <> Chosen.Text)) then
     FShownAt := GetTickCount64;
   PlaceBeside(FList, FEditor, FLine, FStart, False);
+  FListStamp := StampOf(FEditor);
 end;
 
 procedure TTyCodeHints.TakeCompletion;
@@ -487,15 +524,32 @@ begin
   if FSession and FWaiting and
     not FController.AnswerIsComing(lrkCompletion) then
   begin
-    if GetTickCount64 >= FAskAgainAt then
+    if GetTickCount64 < FAskAgainAt then
+      Exit;
+    if TypedWord(Before(FEditor)) <> FAskedTyped then
+      FAskTries := CallTries;
+    if FAskTries > 0 then
+    begin
+      Dec(FAskTries);
       AskCompletion;
+      Exit;
+    end;
+    FWaiting := False;
+    OfferWords;
+    ShowList(True);
     Exit;
   end;
   if not FController.TakeAnswer(lrkCompletion, Answer) or not FSession then
     Exit;
   FWaiting := False;
   FModel.TakeAnswer(Answer.Items, Answer.Truncated);
-  ShowList;
+  ShowList(True);
+  if Answer.Truncated and
+    (TypedWord(Before(FEditor)) <> FAskedTyped) then
+    AskCompletion;
+  if not FAuto and not FList.Visible and (Answer.Reason <> '') and
+    Assigned(FOnReason) then
+    FOnReason(Answer.Reason);
 end;
 
 procedure TTyCodeHints.Suggest(AEditor: TATSynEdit);
@@ -514,8 +568,67 @@ var
 begin
   Result := FList.TryChosen(Chosen) and
     (FPreferences.Flag(PrefHintEnter) or FMoved) and
-    (Chosen.Text <> TypedWord(Before(FEditor))) and
+    not IsTyped(Chosen) and
     (not FAuto or FMoved or (GetTickCount64 - FShownAt >= JustOpenedMs));
+end;
+
+procedure TTyCodeHints.AcceptEverywhere(const AText: string);
+var
+  Editor: TATSynEdit;
+  Index: Integer;
+begin
+  Editor := FEditor;
+  FModel.NoteChosen(AText);
+  FAccepting := True;
+  try
+    Editor.Strings.BeginUndoGroup;
+    try
+      for Index := 1 to Length(UTF8Decode(TypedWord(Before(Editor)))) do
+        Editor.DoCommand(cCommand_KeyBackspace, TATCommandInvoke.Internal);
+      Editor.TextInsertAtCarets(UTF8Decode(AText), False, False, False);
+    finally
+      Editor.Strings.EndUndoGroup;
+    end;
+  finally
+    FAccepting := False;
+  end;
+  HideList;
+end;
+
+function TTyCodeHints.StampOf(AEditor: TATSynEdit): string;
+begin
+  Result := Format('%d:%d:%d:%d:%d', [AEditor.LineTop,
+    AEditor.ScrollHorz.SmoothPos, AEditor.ClientWidth, AEditor.ClientHeight,
+    AEditor.Left]);
+end;
+
+function TTyCodeHints.InSight(AEditor: TATSynEdit; ALine: Integer): Boolean;
+var
+  Top_: Integer;
+begin
+  Top_ := AEditor.CaretPosToClientPos(Point(0, ALine)).Y;
+  Result := AEditor.Visible and (ALine >= AEditor.LineTop) and
+    (Top_ >= 0) and (Top_ + AEditor.TextCharSize.Y div 2 <
+    AEditor.ClientHeight);
+end;
+
+procedure TTyCodeHints.FollowEditors;
+begin
+  if FList.Visible and (StampOf(FEditor) <> FListStamp) then
+    if InSight(FEditor, FLine) then
+    begin
+      PlaceBeside(FList, FEditor, FLine, FStart, False);
+      FListStamp := StampOf(FEditor);
+    end
+    else
+      HideList;
+  if FCall.Visible and (StampOf(FCallEditor) <> FCallStamp) then
+    if InSight(FCallEditor, CaretOf(FCallEditor).Y) then
+      ShowCall
+    else
+      FCall.Visible := False;
+  if FInfo.Visible and (StampOf(FInfoEditor) <> FInfoStamp) then
+    HideInfo;
 end;
 
 procedure TTyCodeHints.Accept(ABrackets: Boolean);
@@ -529,6 +642,11 @@ begin
   if not FList.Visible or not FList.TryChosen(Chosen) then
     Exit;
   Editor := FEditor;
+  if Editor.Carets.Count > 1 then
+  begin
+    AcceptEverywhere(Chosen.Text);
+    Exit;
+  end;
   WordAt(Editor, FLine, CaretOf(Editor).X, Start, Stop);
   Insertion := InsertionOf(Chosen, Before(Editor),
     UTF8Encode(Copy(Editor.Strings.Lines[FLine], Stop + 1, MaxInt)),
@@ -635,7 +753,7 @@ begin
     end;
     if FModel.Truncated and (TypedWord(Before(AEditor)) <> FAskedTyped) then
       AskCompletion;
-    ShowList;
+    ShowList(False);
   end;
 end;
 
@@ -708,8 +826,7 @@ begin
           Exit(False);
         end;
       VK_TAB:
-        if FList.TryChosen(Chosen) and (Chosen.Source <> tcsSnippet) and
-          (Chosen.Text = TypedWord(Before(FEditor))) then
+        if FList.TryChosen(Chosen) and IsTyped(Chosen) then
         begin
           HideList;
           Exit(False);
@@ -927,6 +1044,7 @@ begin
   FCall.ShowHint_(Head, Strong.Start + Lead, Strong.Length, '', '');
   PlaceBeside(FCall, FCallEditor, CaretOf(FCallEditor).Y,
     Max(0, CaretOf(FCallEditor).X - 1), True);
+  FCallStamp := StampOf(FCallEditor);
 end;
 
 procedure TTyCodeHints.MouseOver(AEditor: TATSynEdit; AX, AY: Integer);
@@ -983,6 +1101,7 @@ procedure TTyCodeHints.ShowInfoAt(const AHead, ANote, APlace: string);
 begin
   FInfo.ShowHint_(AHead, 0, 0, ANote, APlace);
   PlaceBeside(FInfo, FInfoEditor, FInfoLine, FInfoStart, False);
+  FInfoStamp := StampOf(FInfoEditor);
 end;
 
 procedure TTyCodeHints.TakeHover;
@@ -1127,6 +1246,7 @@ begin
     TakeCode;
   CheckSyntax;
   TakeTrouble;
+  FollowEditors;
 end;
 
 end.

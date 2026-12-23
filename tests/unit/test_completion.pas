@@ -254,6 +254,11 @@ begin
   AssertFalse(IsMemberAccess('  List'));
   AssertTrue(InUsesClause('uses Classes, Sys'));
   AssertFalse(InUsesClause('uses Classes; Sys'));
+  AssertTrue('on lines of its own', InUsesClause('interface'#10#10'uses'#10 +
+    '  Classes, { no ; here } SysUtils, // nor ; here'#10'  Fo'));
+  AssertFalse('after it', InUsesClause('uses'#10'  Classes;'#10#10'type'#10 +
+    '  T'));
+  AssertFalse('a word like it', InUsesClause('  MyUses, Fo'));
   AssertEquals('ad', TypedWord('  List.ad'));
 end;
 
