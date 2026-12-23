@@ -224,3 +224,94 @@ Each new test failed first: `ThePathIsTheOneLazarusUses`, `AProgramWithoutANameI
    Run again after closing it: it starts at once.
 2. With the form in Design, the title bar ends with side bar, panel and right side, in this order; also after
    changing the window's width and switching between Code and Design.
+
+## Menus, settings, project options and code hints
+
+The customer asked on 2026-12-24 for the menu bar, the project's properties, the IDE's settings and the code
+hints, designed and built without stopping for questions. Design:
+[`2026-12-24-tyfpcode-menus-options-settings-hints-design.md`](../specs/2026-12-24-tyfpcode-menus-options-settings-hints-design.md),
+plan: [`2026-12-24-tyfpcode-menus-options-settings-hints.md`](../plans/2026-12-24-tyfpcode-menus-options-settings-hints.md).
+Four stacked branches: `feature/0.9-commands-and-menus` (0.9.420.0), `feature/0.9-settings` (0.9.421.0),
+`feature/0.9-project-options` (0.9.422.0) and `feature/0.9-code-hints` (0.9.423.0).
+
+| Before | Now | Evidence |
+| --- | --- | --- |
+| 26 menu entries without keys, no undo, cut, copy, paste, Save As or recent files | Eight menus from one table, each entry with its key and greyed when it cannot act; a find bar with replace, Go to Line, Back and Forward, Save As, Save All, Close All, Close Project, Rebuild, files joining and leaving the project, About | `TMainFormCommandsTests` (38), `EveryCommandRunsSomething`, `KeysOfTheMenuAreNotRunTwice` |
+| Shortcuts were a table beside the registry (F151) | Every key goes through the registry; the Keyboard page records a new one, names who has it, and it works at once and after a restart | `TKeybindingRegistryTests`, `TKeyAssignmentTests`, `TMainFormKeybindingsTests`, `AKeyIsGivenOnTheKeyboardPage` |
+| Settings opened a text file | A page with 52 settings on eight pages, one for the keys, and a search over all of them; each acts at once | `TMainFormSettingsTests` (31) reads the effect of each, not its value; `TPreferenceTests` |
+| Project options needed Lazarus | A tab with 114 options of the `.lpi` on 16 pages, for one build mode or for all, forms in their order, packages, run parameters; the file keeps every other line | `TLpiValueTests` against Lazarus's own XML writer, over the projects of Lazarus, TyControls and TyFPCode; `TLpiOptionTests`, `TProjectOptionsTests`, `TMainFormProjectOptionsTests`; `LazarusGivesTheCompilerWhatWasChosen` builds with 30 options and reads the switches |
+| Completion on Ctrl+Space only, names without types | A list that opens by itself with declarations, keywords and snippets; parameters of a call; Quick Info under the mouse, or the value while debugging; a wave under a syntax error; Complete Code; Declaration or Body | `TMainFormCodeHintsTests` (34) with the real worker, `TCompletionModelTests`, `TParameterTests`, `TLangWorkerTests` |
+
+### Measured
+
+TyFPCode's own main form (13,500 lines) on the development machine, on a hidden desktop, Debug build; the
+numbers of the Release build are within a few milliseconds of these.
+
+| What | Budget | Measured |
+| --- | --- | --- |
+| The members of the controller (348) after a dot, from the last key; 150 ms of it is the rest | 350 ms | 265 to 330 ms; the first time after the project opened 750 to 920 ms |
+| All names after a letter, from the last key | 350 ms | 310 to 410 ms |
+| A key until its character is painted, with the list open | 16 ms | 10 to 13 ms; the list follows as a step of its own, 11 to 25 ms |
+| A key with the hints on, and off | the same | 13.6 ms and 15.5 ms; Release 10.5 ms and 11.1 ms |
+| The worker's own time for members, all names, parameters, an explanation | | 40, 110, 30 and 30 ms |
+
+The first version of the list was a second late, and a key with it open cost 80 ms, because its rows were items
+of a `TTyListView`. The virtual mode of that control, new to TyFPCode, asks only for the rows it draws. The rest
+came from sending the whole unit to the worker at every key and from drawing the list before the character.
+
+### Found while doing it
+
+- Going to another tab and back forgot the caret, the scroll place and the undo of a file (F198). Fixed.
+- The language worker counts bytes and the window characters. On a line with Chinese text before the name,
+  Go to Definition found nothing and Rename replaced the wrong characters without a word (F199). The worker now
+  answers in characters, and Rename refuses when a place does not hold the name.
+- A worker that restarted, as it does when a project's packages become known, forgot the questions it had not
+  answered yet (F200). They are asked once more.
+
+### The review
+
+Two fresh reviewers read the four branches, one the menus, keys and settings, one the project options and the
+hints. They found 8 critical and 26 important defects; each was checked in the code, and all are fixed with a
+test. The ones that would have hurt most:
+
+| What happened | Now |
+| --- | --- |
+| A file that saves itself and cannot be written opened a dialog every 50 ms | It is told once as a notification, and the next change is tried again (`ASaveThatFailsIsToldOnce`, `ARefusedVersionIsLeftAlone`) |
+| Reloading files that changed on disk could reload the tab chosen a moment later and lose its edits | Only the file that was looked at is reloaded, in the same step (`ReloadingTouchesOnlyTheFileThatChanged`) |
+| The Keyboard page ran the command of a key instead of recording it | The key field keeps its keys (`ARecordedKeyRunsNothing`, with a real key message) |
+| Save As on a unit with a form left the old tab showing the new file | The form goes along and the heading is renamed (`SaveAsTakesTheFormAlong`) |
+| Removing a build mode from a project with counted lists destroyed its additions and overrides | They stay (`RemovingAModeKeepsTheOverridesOfACountedList`) |
+| A hidden message that is no number made the project file unreadable | It is refused with a reason (`OnlyNumbersHideMessages`) |
+| Closing the project or opening another dropped unsaved options without a question | It asks (`ClosingTheProjectAsksToo`, `OpeningAnotherProjectAsksToo`) |
+| A form added while the Forms page had changes was no longer created by the program | Both changes are kept (`AFormThatJoinsMeanwhileIsCreated`) |
+
+Mutations, each failing the named test: nothing is shadowed (`AKeyThatWasTakenIsGoneFromItsOwner`), a jump keeps
+the way forward (`ANewJumpForgetsTheWayForward`), line ends always LF (`TheLastLineIsEnded`), the default mode
+is not special and the matrix keeps the old name (`TLpiOptionTests`), run parameters make a build old
+(`RunParametersOfTheProjectAreUsed`), Enter takes a list nobody saw (`EnterIsNotTakenByAListNobodySaw`), another
+tab keeps the hints (`AnotherTabClosesEverything`), a question is asked for ever
+(`AQuestionSurvivesAWorkerThatDiesOnlyOnce`), and one for each row of the table above but the sixth. A refused
+save that is tried again first passed; `ARefusedVersionIsLeftAlone` was added for it and fails.
+
+Left as they are: F201; jumps move the first of several views.
+
+### Gate
+
+Not run yet.
+
+**Window check**, in TyFPCode built from `feature/0.9-code-hints`:
+1. Open each menu: entries show their keys, and what cannot be done now is grey. Edit > Undo, Cut, Copy and Paste
+   work in the editor, in a search box and in the designer.
+2. Ctrl+F and Ctrl+R in a unit: the count, next and previous, replace all, one undo. Ctrl+G asks for a line;
+   Alt+Left goes back.
+3. Tools > Settings (Ctrl+,): change the font size, the line numbers and the theme; each acts at once. Search for
+   `tab`. Restart: the values are still there.
+4. Settings, Keyboard: give Build another key by pressing it in the field, use it, reset it.
+5. Project > Project Options (Ctrl+Shift+F11) in one of your projects: change the title, a define for one mode and
+   a check for all modes, save, build. Open the project in Lazarus: it shows the same.
+6. Project Options, Run: give parameters and run a program that shows them.
+7. In a unit type `Self.` and wait a moment: the list opens. Choose a method with parameters by Enter: its
+   parameters are shown. Rest the mouse on a name: its declaration and comment appear.
+8. Declare a method in a class and press Ctrl+Shift+C: its body is there; one Ctrl+Z takes it back.
+   Ctrl+Shift+Up goes between declaration and body.
+9. Leave out a `;` and wait: the place is underlined, and the mouse tells why.
