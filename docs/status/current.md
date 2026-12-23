@@ -117,7 +117,8 @@ the performance work are on the same branch; every operation measured, what it s
 before and after and why is in [`workbench-performance.md`](../acceptance/workbench-performance.md).
 The same day they asked for the waits in every operation but the editor, whose speed is enough and whose
 ATSynEdit stays as it is. The second round is 0.9.415.0 on the same branch, recorded at the end of the same
-document. No gate and no window check yet for either branch.
+document. Their gate is the one
+of the branch above them, below; their window checks are due.
 The same evening the customer asked for a form designer as usable as Lazarus's and Delphi's, with design,
 implementation and tests left to the implementer. It is on `feature/0.9-designer-editing` (0.9.416.0),
 stacked on the pin branch: the palette, the Object Inspector, editing on the canvas, menus, the unit that
