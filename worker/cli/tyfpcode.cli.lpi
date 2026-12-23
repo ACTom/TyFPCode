@@ -14,9 +14,9 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="419"/>
+      <RevisionNr Value="420"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode command line" InternalName="tyfpcode-cli" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-cli.exe" ProductName="TyFPCode" ProductVersion="0.9.419.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode command line" InternalName="tyfpcode-cli" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-cli.exe" ProductName="TyFPCode" ProductVersion="0.9.420.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>
