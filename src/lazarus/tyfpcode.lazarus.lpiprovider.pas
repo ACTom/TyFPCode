@@ -323,6 +323,9 @@ begin
     AProject.SetIsLibrary(SameText(ChildValue(ChildElement(ChildElement(
       CompilerOptions, 'Linking'), 'Options'), 'ExecutableType'),
       'Library'));
+    AProject.SetPlatform(ChildValue(ChildElement(CompilerOptions,
+      'CodeGeneration'), 'TargetCPU'), ChildValue(ChildElement(
+      CompilerOptions, 'CodeGeneration'), 'TargetOS'));
     ProjectSearchPaths(AProject, CompilerOptions);
     ProjectDefines(AProject, CompilerOptions);
   finally

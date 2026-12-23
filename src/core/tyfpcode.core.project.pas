@@ -36,6 +36,8 @@ type
     FPackages: array of string;
     FPath: string;
     FRoot: string;
+    FTargetCpu: string;
+    FTargetOs: string;
     FTargetPath: string;
     FTitle: string;
     FUnits: array of TTyProjectUnit;
@@ -66,6 +68,7 @@ type
     procedure AddIncludePath(const APath: string);
     procedure SetModeOptions(const ADefines: TStringArray);
     procedure SetIsLibrary(AValue: Boolean);
+    procedure SetPlatform(const ACpu, AOs: string);
     procedure AddPackage(const AName: string;
       const ADefaultPath: string = '');
     procedure AddUnitPath(const APath: string);
@@ -89,6 +92,8 @@ type
       read GetPackageDefaultPath;
     property Path: string read FPath;
     property Root: string read FRoot;
+    property TargetCpu: string read FTargetCpu;
+    property TargetOs: string read FTargetOs;
     property TargetPath: string read FTargetPath;
     property Title: string read FTitle;
     property UnitCount: Integer read GetUnitCount;
@@ -214,6 +219,12 @@ procedure TTyProject.SetModeOptions(const ADefines: TStringArray);
 begin
   FBuildModes[High(FBuildModes)].HasOptions := True;
   FBuildModes[High(FBuildModes)].Defines := ADefines;
+end;
+
+procedure TTyProject.SetPlatform(const ACpu, AOs: string);
+begin
+  FTargetCpu := ACpu;
+  FTargetOs := AOs;
 end;
 
 procedure TTyProject.SetIsLibrary(AValue: Boolean);

@@ -256,7 +256,9 @@ type
     function WriteGroupProject(const AFolder, ATitle: string;
       const ARequires: string = ''): string;
     function WriteGroup: string;
+    function CrossFolder: string;
     function LazBuildRunCount: Integer;
+    procedure LaunchOnce;
     function LastLazBuildArguments: string;
     procedure FinishLastBuild(AExitCode: Integer);
     function DemoEffectCommand(const ACommandId, AParentOpId: string;
@@ -343,6 +345,13 @@ type
     procedure AWorkerThatCannotStartLeavesAnalysisUnavailable;
     procedure RunIsOfferedForABuiltProjectWithMainUnitOpen;
     procedure RunIsRefusedWhileAProjectUnitIsModified;
+    procedure AChosenPlatformIsBuilt;
+    procedure LaunchingBuildsWhatWasNeverBuilt;
+    procedure LaunchingRunsWhatIsUpToDate;
+    procedure LaunchingBuildsAgainWhenASourceChanged;
+    procedure LaunchingBuildsAgainForAnotherMode;
+    procedure AFailedOrStoppedBuildLaunchesNothing;
+    procedure AProgramForAnotherSystemIsNotLaunched;
     procedure StatusNamesTheProjectAndItsBuildMode;
     procedure StatusNamesWhatRunWouldLaunch;
     procedure StatusWithoutAProjectIsUnchanged;
@@ -2605,6 +2614,163 @@ begin
     FController.Run);
   AssertTrue('the refusal names staleness',
     Pos(AppMessageRunStaleArtifact, FDialogs.Messages.Text) > 0);
+end;
+
+function TControllerTests.CrossFolder: string;
+var
+  Name: string;
+begin
+  Result := SourcePath('fpcupdeluxe');
+  ForceDirectories(Result + '\fpc\bin\i386-win32');
+  for Name in TStringArray.Create('fpc', 'ppc386', 'ppcrossa64') do
+    WriteBytes(Result + '\fpc\bin\i386-win32\' + Name + '.exe', '');
+  for Name in TStringArray.Create('i386-win32', 'aarch64-linux') do
+  begin
+    ForceDirectories(Result + '\fpc\units\' + Name + '\rtl');
+    WriteBytes(Result + '\fpc\units\' + Name + '\rtl\system.ppu', '');
+  end;
+end;
+
+procedure TControllerTests.AChosenPlatformIsBuilt;
+var
+  Index: Integer;
+  Names: string;
+begin
+  FController.CompilerFolders := [CrossFolder];
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  Names := '';
+  for Index := 0 to High(FController.Platforms) do
+    Names := Names + ' ' + FController.Platforms[Index].Name;
+  AssertEquals('the toolchain and what the other compiler adds',
+    ' i386-win32 x86_64-win64 aarch64-linux', Names);
+  AssertEquals('at first the toolchain decides', 'x86_64-win64',
+    FController.ActivePlatform.Name);
+  FController.ChoosePlatform('aarch64-linux');
+  AssertEquals('aarch64-linux', FController.ActivePlatform.Name);
+  AssertTrue('the build starts', FController.Build);
+  AssertTrue('for that platform: ' + LastLazBuildArguments, Pos(
+    '--os=linux --cpu=aarch64 --compiler=' + SourcePath('fpcupdeluxe') +
+    '\fpc\bin\i386-win32\fpc.exe ', LastLazBuildArguments) > 0);
+  AssertEquals('its program has no ending', '',
+    ExtractFileExt(FController.ArtifactPath));
+  FinishLastBuild(0);
+  FController.ChoosePlatform('x86_64-win64');
+  AssertTrue(FController.Build);
+  AssertEquals('the usual compiler is not named', 0, Pos('--compiler',
+    LastLazBuildArguments));
+  FinishLastBuild(0);
+  FController.ChoosePlatform('');
+  AssertTrue(FController.Build);
+  AssertEquals('without a choice nothing is', 0, Pos('--os',
+    LastLazBuildArguments));
+end;
+
+procedure TControllerTests.LaunchingBuildsWhatWasNeverBuilt;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('Run is offered before a build', FController.CanLaunch);
+  AssertTrue('and starts one', FController.Launch(tlkRun));
+  AssertEquals('building', Ord(aosBuilding), Ord(FController.OperationState));
+  AssertEquals('nothing runs yet', Ord(tlkNone),
+    Ord(FController.TakeLaunched));
+  FinishLastBuild(0);
+  AssertEquals('then the program runs', Ord(aosRunning),
+    Ord(FController.OperationState));
+  AssertEquals('the one that was built', FController.ArtifactPath,
+    FProcesses.LastRunner.Spec.Executable);
+  AssertEquals('and the window is told once', Ord(tlkRun),
+    Ord(FController.TakeLaunched));
+  AssertEquals(Ord(tlkNone), Ord(FController.TakeLaunched));
+end;
+
+procedure TControllerTests.LaunchOnce;
+begin
+  AssertTrue('the program is launched', FController.Launch(tlkRun));
+  if FController.OperationState = aosBuilding then
+    FinishLastBuild(0);
+  AssertEquals('it runs', Ord(aosRunning), Ord(FController.OperationState));
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  AssertEquals('and ends', Ord(aosIdle), Ord(FController.OperationState));
+end;
+
+procedure TControllerTests.LaunchingRunsWhatIsUpToDate;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  LaunchOnce;
+  AssertEquals('built once', 1, LazBuildRunCount);
+  LaunchOnce;
+  AssertEquals('and not again', 1, LazBuildRunCount);
+end;
+
+procedure TControllerTests.LaunchingBuildsAgainWhenASourceChanged;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  LaunchOnce;
+  WriteBytes(SourcePath('helper.pas'), 'unit helper;'#10'interface'#10 +
+    'implementation'#10'{changed by somebody else}'#10'end.'#10);
+  LaunchOnce;
+  AssertEquals('a changed unit is built', 2, LazBuildRunCount);
+  WriteBytes(SourcePath('unlisted.inc'), 'new');
+  LaunchOnce;
+  AssertEquals('so is a file the project does not list', 3,
+    LazBuildRunCount);
+  AssertTrue(FController.OpenFile(SourcePath('helper.pas')));
+  FEditorSurface.SimulateUserEdit(UnicodeString('unit helper; {typed}'));
+  LaunchOnce;
+  AssertEquals('and what is typed is saved and built', 4, LazBuildRunCount);
+  AssertFalse('saved', FController.Document.Modified);
+end;
+
+procedure TControllerTests.LaunchingBuildsAgainForAnotherMode;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  LaunchOnce;
+  FController.SetActiveConfiguration('Release');
+  LaunchOnce;
+  AssertEquals('Release is another program', 2, LazBuildRunCount);
+  AssertTrue('and is the one that runs: ' +
+    FProcesses.LastRunner.Spec.Executable, Pos('release',
+    FProcesses.LastRunner.Spec.Executable) > 0);
+end;
+
+procedure TControllerTests.AFailedOrStoppedBuildLaunchesNothing;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue(FController.Launch(tlkRun));
+  FinishLastBuild(1);
+  AssertEquals('a failed build launches nothing', Ord(aosIdle),
+    Ord(FController.OperationState));
+  AssertTrue(FController.Launch(tlkRun));
+  FController.Stop;
+  DrainController;
+  AssertEquals('nor does a stopped one', Ord(aosIdle),
+    Ord(FController.OperationState));
+  AssertTrue('a build of its own', FController.Build);
+  FinishLastBuild(0);
+  AssertEquals('launches nothing either', Ord(aosIdle),
+    Ord(FController.OperationState));
+end;
+
+procedure TControllerTests.AProgramForAnotherSystemIsNotLaunched;
+begin
+  FController.CompilerFolders := [CrossFolder];
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  FController.ChoosePlatform('aarch64-linux');
+  FDialogs.Messages.Clear;
+  AssertFalse('it cannot run here', FController.Launch(tlkRun));
+  AssertTrue('and that is said: ' + FDialogs.Messages.Text,
+    Pos('Linux ARM64', FDialogs.Messages.Text) > 0);
+  AssertEquals('nothing is built for nothing', 0, LazBuildRunCount);
+  FController.ChoosePlatform('i386-win32');
+  AssertTrue('a 32-bit program runs on Windows', FController.Launch(tlkRun));
 end;
 
 procedure TControllerTests.StatusNamesTheProjectAndItsBuildMode;
