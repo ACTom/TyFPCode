@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.build.directfpc, tyfpcode.core.process, tyfpcode.run.local;
+  tyfpcode.build.directfpc, tyfpcode.core.process, tyfpcode.core.project,
+  tyfpcode.run.local;
 
 type
   TBuildPlanTests = class(TTestCase)
@@ -37,6 +38,10 @@ type
     procedure RunPlanLaunchesTheArtifactWithoutArguments;
     procedure RunPlanRunsInTheSourceDirectory;
     procedure RunPlanDisplayCommandQuotesTheSpacedArtifact;
+    procedure ParametersAreSplitAsLazarusDoes;
+    procedure MacrosAreFilledInAsLazarusDoes;
+    procedure AnUnknownMacroIsTold;
+    procedure AMissingWorkingFolderIsTold;
   end;
 
 implementation
@@ -204,6 +209,58 @@ begin
   Plan := TLocalRunPlanner.Plan(FArtifactPath, FSourceDirectory);
   AssertEquals('presentation quotes the spaced artifact',
     '"' + FArtifactPath + '"', Plan.DisplayCommand);
+end;
+
+procedure TRunPlanTests.ParametersAreSplitAsLazarusDoes;
+begin
+  AssertEquals('one|two words|it''s|a "b" c||last', string.Join('|',
+    SplitParameters('one "two words"  "it''s" ''a "b" c'' "" la''''st')));
+end;
+
+procedure TRunPlanTests.MacrosAreFilledInAsLazarusDoes;
+var
+  Plan: TRunPlan;
+  Root: string;
+  Wanted: TTyProjectRun;
+begin
+  Root := IncludeTrailingPathDelimiter(GetTempDir(False));
+  Wanted := Default(TTyProjectRun);
+  Wanted.Parameters := '$(ProjPath)data $(projfile) $(TargetFile)';
+  Plan := TLocalRunPlanner.PlanProject(FArtifactPath, Root + 'demo.lpi',
+    Wanted);
+  AssertEquals('', Plan.Problem);
+  AssertEquals('the folder ends with its delimiter', Root + 'data',
+    Plan.ProcessSpec.Arguments[0]);
+  AssertEquals(Root + 'demo.lpi', Plan.ProcessSpec.Arguments[1]);
+  AssertEquals(FArtifactPath, Plan.ProcessSpec.Arguments[2]);
+end;
+
+procedure TRunPlanTests.AnUnknownMacroIsTold;
+var
+  Plan: TRunPlan;
+  Wanted: TTyProjectRun;
+begin
+  Wanted := Default(TTyProjectRun);
+  Wanted.Parameters := '--dir=$(LazarusDir)\\lcl';
+  Plan := TLocalRunPlanner.PlanProject(FArtifactPath, GetTempDir(False) +
+    'demo.lpi', Wanted);
+  AssertEquals('The run parameters of the project use $(LazarusDir), which ' +
+    'TyFPCode does not know. It knows $(ProjPath), $(ProjFile) and ' +
+    '$(TargetFile).', Plan.Problem);
+end;
+
+procedure TRunPlanTests.AMissingWorkingFolderIsTold;
+var
+  Plan: TRunPlan;
+  Wanted: TTyProjectRun;
+begin
+  Wanted := Default(TTyProjectRun);
+  Wanted.WorkingFolder := 'gone';
+  Plan := TLocalRunPlanner.PlanProject(FArtifactPath, GetTempDir(False) +
+    'demo.lpi', Wanted);
+  AssertEquals('The working folder of the project does not exist: ' +
+    ExcludeTrailingPathDelimiter(GetTempDir(False)) + PathDelim + 'gone',
+    Plan.Problem);
 end;
 
 initialization

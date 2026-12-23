@@ -400,6 +400,7 @@ type
     procedure DiagnosticNavigationKeepsTheProblemsList;
     procedure StoredRecordNavigatesAfterTheOutputRowsAreCleared;
     procedure StoredRelativeRecordResolvesAgainstTheProjectRoot;
+    procedure TheColumnOfTheCompilerCountsBytes;
     procedure StoredRecordWithAnEmptyFileNameRefuses;
     procedure StoredRecordForAMissingFileRefusesWithoutOpening;
     procedure PollFeedsOutputBeforeItTransitionsOnExit;
@@ -2884,6 +2885,7 @@ begin
     Reason));
   AssertTrue(Reason, Options.Save(Reason));
   AssertTrue(FController.RereadProject(FController.Project));
+  AssertTrue(ForceDirectories(SourcePath('data')));
   LaunchOnce;
   AssertEquals('they do not make the program out of date', 1,
     LazBuildRunCount);
@@ -2891,7 +2893,7 @@ begin
   AssertEquals(3, Length(Spec.Arguments));
   AssertEquals('--fast', Spec.Arguments[0]);
   AssertEquals('two words', Spec.Arguments[1]);
-  AssertEquals(ExcludeTrailingPathDelimiter(SourcePath('')),
+  AssertEquals(IncludeTrailingPathDelimiter(SourcePath('')),
     Spec.Arguments[2]);
   AssertEquals(SourcePath('data'), Spec.WorkingDirectory);
   AssertEquals('a=b', RunVariable(Spec, 'MODE'));
@@ -3180,6 +3182,23 @@ begin
     FEditorSurface.CaretLine);
   AssertEquals('the caret lands on the diagnostic column', 2,
     FEditorSurface.CaretColumn);
+end;
+
+procedure TControllerTests.TheColumnOfTheCompilerCountsBytes;
+var
+  Stored: TCompilerDiagnostic;
+begin
+  AssertTrue(FController.OpenFile(WriteSource('wide.pas',
+    'S := '''#$E5#$90#$8D#$E5#$AD#$97'''; Oops;'#10)));
+  FOutputView.DiagnosticsEnabled := True;
+  FOutputView.AppendLine(DiagnosticLine(SourcePath('wide.pas'), 1, 16,
+    'Identifier not found "Oops"'));
+  AssertTrue(FOutputView.TryDiagnosticAt(0, Stored));
+  AssertTrue(FController.NavigateDiagnosticRecord(Stored));
+  AssertEquals('the caret is before the name', 11,
+    FEditorSurface.CaretColumn);
+  AssertTrue(FController.NavigateDiagnostic(0));
+  AssertEquals('from the output too', 11, FEditorSurface.CaretColumn);
 end;
 
 procedure TControllerTests.StoredRelativeRecordResolvesAgainstTheProjectRoot;

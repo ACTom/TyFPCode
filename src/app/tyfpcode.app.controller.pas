@@ -517,6 +517,9 @@ type
     function BuildModeOf(AProject: TTyProject): string;
     function LaunchIsFresh(AProject: TTyProject): Boolean;
     function LaunchPlan(const AArtifact, ARoot: string): TRunPlan;
+    function MayLaunch(const AArtifact, ARoot: string;
+      out APlan: TRunPlan): Boolean;
+    procedure GoToCompilerPlace(ALine, AByteColumn: Integer);
     function MayBecome(ADocument: TTyDocument;
       const APath: string): Boolean;
     function StampOf(AProject: TTyProject): string;
@@ -2786,6 +2789,35 @@ begin
     if not SameFileName(FOutlineForPath, FStore.Active.Path) then
       RecallOutline;
   end;
+end;
+
+function LineOf(const AText: UnicodeString; ALine: Integer): UnicodeString;
+var
+  Start, Stop: SizeInt;
+begin
+  Start := 1;
+  while (ALine > 1) and (Start > 0) do
+  begin
+    Start := Pos(UnicodeString(#10), AText, Start);
+    if Start = 0 then
+      Exit('');
+    Inc(Start);
+    Dec(ALine);
+  end;
+  Stop := Pos(UnicodeString(#10), AText, Start);
+  if Stop = 0 then
+    Stop := Length(AText) + 1;
+  Result := Copy(AText, Start, Stop - Start);
+end;
+
+procedure TAppController.GoToCompilerPlace(ALine, AByteColumn: Integer);
+var
+  Before: string;
+begin
+  Before := Copy(UTF8Encode(LineOf(FStore.Active.Text, ALine)), 1,
+    AByteColumn - 1);
+  NavigateEditorTo(ALine, AByteColumn - Length(Before) +
+    Length(UTF8Decode(Before)));
 end;
 
 procedure TAppController.NavigateEditorTo(ALine, AColumn: Integer);
@@ -8414,9 +8446,9 @@ begin
     FDialogs.ReportMessage(AppMessageRunWhileBusy);
     Exit;
   end;
-  if not ResolveLaunchTarget(Artifact, RunRoot) then
+  if not ResolveLaunchTarget(Artifact, RunRoot) or
+    not MayLaunch(Artifact, RunRoot, Plan) then
     Exit;
-  Plan := LaunchPlan(Artifact, RunRoot);
   Inc(FDebugSessions);
   FDebugOutputPath := IncludeTrailingPathDelimiter(GetTempDir(False)) +
     Format('tyfpcode-debug-%d-%d.txt', [GetProcessID, FDebugSessions]);
@@ -9071,6 +9103,15 @@ begin
     Result := TLocalRunPlanner.Plan(AArtifact, ARoot);
 end;
 
+function TAppController.MayLaunch(const AArtifact, ARoot: string;
+  out APlan: TRunPlan): Boolean;
+begin
+  APlan := LaunchPlan(AArtifact, ARoot);
+  Result := APlan.Problem = '';
+  if not Result then
+    FDialogs.ReportMessage(APlan.Problem);
+end;
+
 function TAppController.Run: Boolean;
 var
   HookRun: TTyTaskRun;
@@ -9089,15 +9130,14 @@ begin
     FDialogs.ReportMessage(AppMessageRunWhileDebugging);
     Exit;
   end;
-  if not ResolveLaunchTarget(Artifact, RunRoot) then
+  if not ResolveLaunchTarget(Artifact, RunRoot) or
+    not MayLaunch(Artifact, RunRoot, Plan) then
     Exit;
 
   FLastExitCode := 0;
   FLastStopOutcome := psoNone;
   FExitObserved := False;
   FOutputChannels.View(tocRun).Clear;
-
-  Plan := LaunchPlan(Artifact, RunRoot);
 
   Hooks := FTaskStore.LaunchHooks;
   FPendingPostRun := Hooks.PostRunTask;
@@ -9504,7 +9544,7 @@ begin
     if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
       Exit;
   end;
-  NavigateEditorTo(Diagnostic.Line, Diagnostic.Column);
+  GoToCompilerPlace(Diagnostic.Line, Diagnostic.Column);
   Result := True;
 end;
 
@@ -9548,7 +9588,7 @@ begin
     if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
       Exit;
   end;
-  NavigateEditorTo(ADiagnostic.Line, ADiagnostic.Column);
+  GoToCompilerPlace(ADiagnostic.Line, ADiagnostic.Column);
   Result := True;
 end;
 
@@ -9611,7 +9651,7 @@ begin
     if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
       Exit;
   end;
-  NavigateEditorTo(Diagnostic.Line, Diagnostic.Column);
+  GoToCompilerPlace(Diagnostic.Line, Diagnostic.Column);
   Result := True;
 end;
 
