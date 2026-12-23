@@ -1757,9 +1757,16 @@ begin
 end;
 
 procedure TMainForm.ShowRightBarToggle;
+var
+  Wanted: Boolean;
 begin
-  if Assigned(FRightBar) then
-    ToggleRightBarButton.Visible := FRightBar.WindowCount > 0;
+  if not Assigned(FRightBar) then
+    Exit;
+  Wanted := FRightBar.WindowCount > 0;
+  if Wanted and not ToggleRightBarButton.Visible then
+    ToggleRightBarButton.Left := TogglePanelButton.Left +
+      TogglePanelButton.Width;
+  ToggleRightBarButton.Visible := Wanted;
 end;
 
 procedure TMainForm.RefreshCommandCenterCaption;
