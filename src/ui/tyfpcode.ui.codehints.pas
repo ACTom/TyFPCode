@@ -24,6 +24,7 @@ type
     FAcceptWanted: Boolean;
     FAskedTyped: string;
     FAskAgainAt: QWord;
+    FAskAt: QWord;
     FAskTries: Integer;
     FCallStamp: string;
     FListStamp: string;
@@ -354,6 +355,7 @@ begin
   FList.Visible := False;
   FSession := False;
   FWaiting := False;
+  FAskAt := 0;
   FOpenAt := 0;
   FMoved := False;
   FController.ForgetAnswer(lrkCompletion);
@@ -434,6 +436,7 @@ var
   Caret: TPoint;
 begin
   Caret := CaretOf(FEditor);
+  FAskAt := 0;
   FAskedTyped := TypedWord(Before(FEditor));
   FWaiting := True;
   FAskAgainAt := GetTickCount64 + AskAgainMs;
@@ -521,6 +524,8 @@ procedure TTyCodeHints.TakeCompletion;
 var
   Answer: TTyLangResponse;
 begin
+  if FSession and (FAskAt > 0) and (GetTickCount64 >= FAskAt) then
+    AskCompletion;
   if FSession and FWaiting and
     not FController.AnswerIsComing(lrkCompletion) then
   begin
@@ -752,7 +757,8 @@ begin
       Exit;
     end;
     if FModel.Truncated and (TypedWord(Before(AEditor)) <> FAskedTyped) then
-      AskCompletion;
+      FAskAt := GetTickCount64 +
+        QWord(FPreferences.Number(PrefHintDelay));
     ShowList(False);
   end;
 end;
