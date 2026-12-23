@@ -267,6 +267,8 @@ came from sending the whole unit to the worker at every key and from drawing the
   answers in characters, and Rename refuses when a place does not hold the name.
 - A worker that restarted, as it does when a project's packages become known, forgot the questions it had not
   answered yet (F200). They are asked once more.
+- Workers that started at the same moment took the same trial file, and one of them then knew no `TObject`
+  (F202). Each has its own now.
 
 ### The review
 

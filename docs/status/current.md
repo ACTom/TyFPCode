@@ -4,7 +4,7 @@ This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
 Version: declared in the project files, currently `0.9.423.0`
-Test count: 4159
+Test count: 4160
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -267,6 +267,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F199 | The language worker counts the bytes of a line and the window its characters. After Chinese text on a line, Go to Definition found nothing, and Rename replaced the characters beside the name without a word. **Fixed**: the worker is asked and answers in characters (`ColumnsCountCharacters`), Rename refuses a place that does not hold the name (`BuildRefusesAPlaceThatHoldsAnotherText`), and a message of the compiler leads to its character (`TheColumnOfTheCompilerCountsBytes`). | Code hints |
 | F200 | A language worker that restarts, as it does when the packages of a project become known, forgot the questions it had not answered; nothing happened after Ctrl+click or F2 then. **Fixed**: the client asks them once more (`AQuestionSurvivesAContextSwitch`, `AQuestionSurvivesAWorkerThatDiesOnlyOnce`). | Code hints |
 | F201 | Complete Code in a class that is declared in an include file leaves the change CodeTools made to that file in the worker's memory, so later answers about it are off until the worker restarts. The file and the editor are not touched. Open. | Review of the code hints |
+| F202 | Language workers that started at the same moment could disturb each other: CodeTools takes the first free `fpctestN.tmp` of the current folder to try the compiler on, and all workers share a folder. The loser did not know the system unit, answered `identifier not found: TObject` and stayed so until it was started again. Two windows, or a project whose packages become known while its worker starts, could meet it. **Fixed**: each worker tries the compiler on a file of its own (`WorkersThatStartTogetherDoNotDisturbEachOther`), and the `fpctest*.tmp` files no longer pile up. | Code hints, from one failure in a whole run |
 
 ## Rulings in force
 
