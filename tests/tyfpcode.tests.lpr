@@ -75,6 +75,7 @@ uses
   test_mainform_session,
   test_lpifile,
   test_lpitext,
+  test_lpivalues,
   test_lpiroundtrip,
   test_project,
   test_project_view,
