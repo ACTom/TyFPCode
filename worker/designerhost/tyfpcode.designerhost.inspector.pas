@@ -222,6 +222,9 @@ begin
         Include(Row.Flags, drfModified);
       if Editor.IsRevertableToInherited then
         Include(Row.Flags, drfInherited);
+      if (Editor is TComponentOneFormPropertyEditor) or
+        (Editor is TComponentPropertyEditor) then
+        Include(Row.Flags, drfReference);
     except
       on E: Exception do
       begin

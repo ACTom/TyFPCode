@@ -23,6 +23,7 @@ type
     procedure APropertyIsChangedSavedAndTakenBack;
     procedure ASetElementAndASubPropertyAreChanged;
     procedure SeveralComponentsTakeOneValue;
+    procedure TheRowsAreColouredByWhatTheyAre;
     procedure AWrongValueIsRefusedWithAReason;
     procedure AnEventIsMadeByADoubleClickOnTheControl;
     procedure AnEventIsChosenRenamedAndCleared;
@@ -63,7 +64,8 @@ type
 implementation
 
 uses
-  Windows, Types, Forms, Menus, Clipbrd, Process, tyControls.Alert,
+  Windows, Types, Math, Forms, Graphics, Menus, Clipbrd, Process,
+  tyControls.Alert, tyControls.ValueListEditor,
   tyControls.TabSet, tyControls.TabStrip, tyControls.TreeView,
   tyfpcode.app.designer, tyfpcode.app.editortabs, tyfpcode.app.quickpick,
   tyfpcode.design.details,
@@ -151,6 +153,97 @@ begin
   AssertEquals('and shown', 'True', PropertyText('Anchors.akRight'));
   TypeValue('Font.Size', '14');
   AssertTrue('the font follows', Has('Font.Height', LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.TheRowsAreColouredByWhatTheyAre;
+type
+  TTyLean = (tlNone, tlRed, tlGreen);
+const
+  LeanNames: array[TTyLean] of string = ('grey', 'red', 'green');
+
+  function LeanOf(const APath: string; AValue: Boolean): TTyLean;
+  var
+    Area: TRect;
+    Blue, Green, Index, Red, Split, X, Y: Integer;
+    Grid: TTyValueListEditor;
+    Ground, Pixel: LongWord;
+    Ink, ToGreen, ToRed: Int64;
+    Picture: Graphics.TBitmap;
+
+    function Beyond(AShift: Integer): Integer;
+    begin
+      Result := Integer((Pixel shr AShift) and $FF) -
+        Integer((Ground shr AShift) and $FF);
+    end;
+
+  begin
+    Grid := Inspector.RowGrid;
+    Index := Grid.DisplayIndexOf(Inspector.RowFor(APath));
+    AssertTrue(APath + ' is a row', Index >= 0);
+    Grid.TopIndex := Max(0, Index - 2);
+    Application.ProcessMessages;
+    Area := Grid.ItemRect(Index);
+    Split := Area.Left + Grid.Scale96ToFont(Grid.KeyColumnWidth) + 6;
+    if AValue then
+      Area.Left := Split
+    else
+      Area.Right := Split;
+    Ink := 0;
+    ToGreen := 0;
+    ToRed := 0;
+    Picture := Graphics.TBitmap.Create;
+    try
+      Picture.PixelFormat := pf32bit;
+      Picture.SetSize(Grid.Width, Grid.Height);
+      Grid.PaintTo(Picture.Canvas, 0, 0);
+      Ground := PLongWord(Picture.ScanLine[Area.Top + 1] +
+        (Area.Left + 1) * 4)^;
+      for Y := Area.Top to Area.Bottom - 1 do
+        for X := Area.Left to Min(Area.Right, Picture.Width) - 1 do
+        begin
+          Pixel := PLongWord(Picture.ScanLine[Y] + X * 4)^;
+          Red := Beyond(16);
+          Green := Beyond(8);
+          Blue := Beyond(0);
+          Inc(Ink, Max(Abs(Red), Max(Abs(Green), Abs(Blue))));
+          Inc(ToRed, Red - (Green + Blue) div 2);
+          Inc(ToGreen, Green - (Red + Blue) div 2);
+        end;
+    finally
+      Picture.Free;
+    end;
+    Result := tlNone;
+    AssertTrue(APath + ' has ink', Ink > 0);
+    if ToRed * 5 > Ink then
+      Result := tlRed
+    else if ToGreen * 5 > Ink then
+      Result := tlGreen;
+  end;
+
+  procedure AssertLean(const AMessage, APath: string; ALean: TTyLean;
+    AValue: Boolean = False);
+  begin
+    AssertEquals(AMessage, LeanNames[ALean], LeanNames[LeanOf(APath,
+      AValue)]);
+  end;
+
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Form.Width := 1200;
+  Form.Height := 900;
+  Click('Button2');
+  Designer.SetExpanded('Font', True);
+  Settle;
+  Inspector.RowGrid.ItemIndex := -1;
+  AssertLean('what points at another component is red', 'Action', tlRed);
+  AssertLean('like in Delphi', 'PopupMenu', tlRed);
+  AssertLean('what belongs to an object is green', 'Font.Size', tlGreen);
+  AssertLean('the object itself is not', 'Font', tlNone);
+  AssertLean('nor is a plain property', 'Hint', tlNone);
+  AssertLean('nor is a plain property that is changed', 'Caption', tlNone);
+  AssertLean('but its value stands out', 'Caption', tlRed, True);
+  AssertLean('a value nobody changed does not', 'Cursor', tlNone, True);
+  KeepPicture('Rows-dark');
 end;
 
 procedure TMainFormDesignEditingTests.SeveralComponentsTakeOneValue;

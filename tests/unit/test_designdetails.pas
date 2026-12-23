@@ -12,6 +12,7 @@ type
   published
     procedure RowsComeBackWithTheirListsAndFlags;
     procedure ARowKnowsItsPath;
+    procedure ARowKnowsItsLook;
     procedure ComponentsComeBack;
     procedure VerbsComeBack;
     procedure AChangeComesBack;
@@ -202,6 +203,42 @@ begin
   AssertFalse(DecodeDesignVerbs('{', Verbs, Reason));
   AssertFalse(DecodeDesignChange('', Change, Reason));
   AssertFalse(DecodeDesignPlaces('7', Places, Reason));
+end;
+
+procedure TDesignDetailsTests.ARowKnowsItsLook;
+var
+  Rows: TTyDesignRows;
+
+  procedure Add(const AName: string; ADepth: Integer;
+    AKind: TTyDesignRowKind; AFlags: TTyDesignRowFlags;
+    ALook: TTyDesignRowLook);
+  var
+    Place: Integer;
+  begin
+    Place := Length(Rows.Rows);
+    SetLength(Rows.Rows, Place + 1);
+    Rows.Rows[Place].Name := AName;
+    Rows.Rows[Place].Depth := ADepth;
+    Rows.Rows[Place].Kind := AKind;
+    Rows.Rows[Place].Flags := AFlags;
+    AssertEquals(AName, Ord(ALook), Ord(DesignRowLook(Rows, Place)));
+  end;
+
+begin
+  Rows := Default(TTyDesignRows);
+  Add('Action', 0, drkList, [drfReference, drfMore], drlReference);
+  Add('Caption of the action', 1, drkText, [], drlPart);
+  Add('Another reference in it', 1, drkList, [drfReference], drlReference);
+  Add('Anchors', 0, drkSet, [drfReadOnly, drfMore], drlPlain);
+  Add('akTop', 1, drkBoolean, [], drlPlain);
+  Add('Caption', 0, drkText, [drfModified], drlPlain);
+  Add('Font', 0, drkClass, [drfReadOnly, drfMore], drlPlain);
+  Add('Size', 1, drkText, [], drlPart);
+  Add('Style', 1, drkSet, [drfReadOnly, drfMore], drlPart);
+  Add('fsBold', 2, drkBoolean, [], drlPart);
+  Add('Version', 0, drkText, [drfReadOnly], drlFixed);
+  Add('Items', 0, drkText, [drfReadOnly, drfDialog], drlPlain);
+  Add('OnClick', 0, drkEvent, [], drlPlain);
 end;
 
 procedure TDesignDetailsTests.NamesAreJoinedAndSplit;

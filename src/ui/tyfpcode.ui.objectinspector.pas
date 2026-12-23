@@ -5,11 +5,13 @@ unit tyfpcode.ui.objectinspector;
 interface
 
 uses
-  Classes, SysUtils, Controls, Menus, tyControls.Frame, tyControls.TreeView,
+  Classes, SysUtils, Controls, Graphics, Menus, tyControls.Frame,
+  tyControls.TreeView,
   tyControls.Splitter, tyControls.TabSet, tyControls.SearchBox,
   tyControls.ValueListEditor, tyControls.TyLabel, tyControls.Menu,
+  tyfpcode.ui.rowink,
   tyfpcode.design.scene, tyfpcode.design.details, tyfpcode.app.designer,
-  tyfpcode.ui.designicons, tyfpcode.ui.designcanvas;
+  tyfpcode.ui.designicons, tyfpcode.ui.designcanvas, tyfpcode.ui.theme;
 
 type
   TTyObjectInspectorFrame = class(TTyFrame)
@@ -37,6 +39,7 @@ type
     procedure PasteValueItemClick(Sender: TObject);
     procedure ResetItemClick(Sender: TObject);
   private
+    FChangedInk: TColor;
     FCollapsed: TStringList;
     FDragged: TStringArray;
     FDrop: TTyTreeDrop;
@@ -48,6 +51,8 @@ type
     FEditorSeen: TControl;
     FFavorites: TStringList;
     FIcons: TTyDesignIcons;
+    FInks: array[TTyDesignRowLook] of TColor;
+    FInksOf: TTyProductTheme;
     FItems: array of TTyTreeNodeItem;
     FNames: TStringArray;
     FOnCommandKey: TTyDesignKeyEvent;
@@ -91,6 +96,7 @@ type
       Values: TStrings);
     procedure HandleRowColors(Sender: TObject; ARow: TTyValueRow;
       AColors: TStrings);
+    procedure HandleRowInk(ARow: TTyValueRow; var AName, AValue: TColor);
     procedure HandleRowMenu(Sender: TObject);
     procedure HandleTreeCollapsed(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
@@ -109,6 +115,7 @@ type
     procedure HandleValueChanging(Sender: TObject; ARow: TTyValueRow;
       var AText: string; var AAllow: Boolean);
     procedure ShowInfo;
+    procedure TakeInks;
     procedure ShowRows;
     procedure ShowSelection;
     procedure ShowTree;
@@ -144,7 +151,7 @@ implementation
 {$R *.lfm}
 
 uses
-  Clipbrd, Forms, Graphics, LCLType, LCLIntf, tyControls.Edit;
+  Clipbrd, Forms, LCLType, LCLIntf, tyControls.Edit;
 
 type
   TTyControlAccess = class(TControl);
@@ -182,6 +189,7 @@ begin
   RowGrid.OnValueChanging := @HandleValueChanging;
   RowGrid.OnGetPickList := @HandlePickList;
   RowGrid.OnGetRowColors := @HandleRowColors;
+  RowGrid.OnRowInk := @HandleRowInk;
   RowGrid.OnEditRow := @HandleEditRow;
   RowGrid.OnDblClick := @HandleGridDblClick;
   RowGrid.OnMouseUp := @HandleGridMouseUp;
@@ -190,6 +198,7 @@ begin
   RowGrid.OnChange := @HandleGridChange;
   RowMenu.OnPopup := @HandleRowMenu;
   InfoLabel.Caption := InspectorNothing;
+  TakeInks;
 end;
 
 destructor TTyObjectInspectorFrame.Destroy;
@@ -819,6 +828,41 @@ begin
   else if FDesigner.Rows.Rows[Index].List >= 0 then
     for Choice in FDesigner.Rows.Lists[FDesigner.Rows.Rows[Index].List] do
       Values.Add(Choice);
+end;
+
+procedure TTyObjectInspectorFrame.HandleRowInk(ARow: TTyValueRow;
+  var AName, AValue: TColor);
+var
+  Index: Integer;
+begin
+  Index := IndexOfRow(ARow);
+  if (Index < 0) or not Assigned(FDesigner) or
+    (Index > High(FDesigner.Rows.Rows)) then
+    Exit;
+  if FInksOf <> ActiveProductTheme then
+    TakeInks;
+  case DesignRowLook(FDesigner.Rows, Index) of
+    drlReference: AName := FInks[drlReference];
+    drlPart: AName := FInks[drlPart];
+    drlFixed:
+      begin
+        AName := FInks[drlFixed];
+        AValue := FInks[drlFixed];
+      end;
+  end;
+  if drfModified in FDesigner.Rows.Rows[Index].Flags then
+    AValue := FChangedInk
+  else if drfMixed in FDesigner.Rows.Rows[Index].Flags then
+    AValue := FInks[drlFixed];
+end;
+
+procedure TTyObjectInspectorFrame.TakeInks;
+begin
+  FInksOf := ActiveProductTheme;
+  FInks[drlReference] := ThemeTokenColor('--inspector-reference');
+  FInks[drlPart] := ThemeTokenColor('--inspector-part');
+  FInks[drlFixed] := ThemeTokenColor('--inspector-fixed');
+  FChangedInk := ThemeTokenColor('--inspector-changed');
 end;
 
 procedure TTyObjectInspectorFrame.HandleRowColors(Sender: TObject;

@@ -58,6 +58,7 @@ type
     procedure TheDesignerHasNoButtonOnTheTaskbar;
     procedure TheInspectorReadsTheRealProperties;
     procedure SeveralComponentsShowWhatTheyShare;
+    procedure PropertiesThatReferToComponentsAreTold;
     procedure ASetPropertyTouchesOneLine;
     procedure AValueOutsideItsTypeIsRefused;
     procedure ASubPropertyIsSet;
@@ -1000,6 +1001,22 @@ begin
     FHost.Change('set', 'Button1,Edit1', 'Width', '90'));
   AssertLines('both take it', Sample, FHost.Lfm, ['Width = 75',
     'Width = 80'], ['Width = 90', 'Width = 90']);
+end;
+
+procedure TDesignerWorkerTests.PropertiesThatReferToComponentsAreTold;
+var
+  Found: string;
+  Index: Integer;
+  Rows: TTyDesignRows;
+begin
+  OpenSample;
+  AssertTrue('the button is inspected', FHost.Rows('Button1', Rows));
+  Found := '';
+  for Index := 0 to High(Rows.Rows) do
+    if drfReference in Rows.Rows[Index].Flags then
+      Found := Found + ' ' + Rows.Rows[Index].Name;
+  AssertEquals('what points at another component, not what the button owns',
+    ' Action PopupMenu', Found);
 end;
 
 procedure TDesignerWorkerTests.ASetPropertyTouchesOneLine;

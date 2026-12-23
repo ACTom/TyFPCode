@@ -17,7 +17,10 @@ type
     drkClass, drkEvent);
 
   TTyDesignRowFlag = (drfReadOnly, drfModified, drfDialog, drfMore,
-    drfMixed, drfListOnly, drfInherited);
+    drfMixed, drfListOnly, drfInherited, drfReference);
+
+  TTyDesignRowLook = (drlPlain, drlReference, drlPart, drlFixed);
+
   TTyDesignRowFlags = set of TTyDesignRowFlag;
 
   TTyDesignRow = record
@@ -96,6 +99,8 @@ type
   TTyDesignPlaces = array of TTyDesignPlace;
 
 function EncodeDesignRows(const ARows: TTyDesignRows): string;
+function DesignRowLook(const ARows: TTyDesignRows; AIndex: Integer
+  ): TTyDesignRowLook;
 function DecodeDesignRows(const AText: string; out ARows: TTyDesignRows;
   out AReason: string): Boolean;
 function EncodeDesignComponents(const AItems: TTyDesignComponents): string;
@@ -284,6 +289,35 @@ begin
     end;
   finally
     Data.Free;
+  end;
+end;
+
+function DesignRowLook(const ARows: TTyDesignRows; AIndex: Integer
+  ): TTyDesignRowLook;
+var
+  Depth, Index: Integer;
+begin
+  Result := drlPlain;
+  with ARows.Rows[AIndex] do
+  begin
+    if drfReference in Flags then
+      Exit(drlReference);
+    if (Kind = drkText) and (drfReadOnly in Flags) and
+      (Flags * [drfDialog, drfMore] = []) then
+      Exit(drlFixed);
+  end;
+  Depth := ARows.Rows[AIndex].Depth;
+  Index := AIndex - 1;
+  while (Depth > 0) and (Index >= 0) do
+  begin
+    if ARows.Rows[Index].Depth < Depth then
+    begin
+      if (ARows.Rows[Index].Kind = drkClass) or
+        (drfReference in ARows.Rows[Index].Flags) then
+        Exit(drlPart);
+      Depth := ARows.Rows[Index].Depth;
+    end;
+    Dec(Index);
   end;
 end;
 
