@@ -702,7 +702,7 @@ function TTyGitProvider.ConflictInputs(
   const ASnapshot: TTyRepositorySnapshot; const APath: UTF8String;
   out ABase, AOurs, ATheirs: UTF8String; out AError: string): Boolean;
 var
-  StageError: string;
+  Stages: UTF8String;
 begin
   Result := False;
   ABase := '';
@@ -720,22 +720,19 @@ begin
     AError := 'a path is required for merge inputs in ' + FRoot;
     Exit(False);
   end;
-  if not RunGit(['show', ':2:' + string(APath)], AOurs, StageError) then
+  if not RunGit(['ls-files', '--unmerged', '-z', '--', ':(literal)' +
+    string(APath)], Stages, AError) then
+    Exit(False);
+  if (Pos(' 2'#9, Stages) = 0) or (Pos(' 3'#9, Stages) = 0) then
   begin
     AError := 'the path carries no merge conflict in ' + FRoot + ': ' +
       string(APath);
     Exit(False);
   end;
-  if not RunGit(['show', ':3:' + string(APath)], ATheirs, StageError) then
-  begin
-    AError := 'the path carries no merge conflict in ' + FRoot + ': ' +
-      string(APath);
-    Exit(False);
-  end;
-  if not RunGit(['show', ':1:' + string(APath)], ABase, StageError) then
-    ABase := '';
-  AError := '';
-  Result := True;
+  Result := RunGit(['show', ':2:' + string(APath)], AOurs, AError) and
+    RunGit(['show', ':3:' + string(APath)], ATheirs, AError) and
+    ((Pos(' 1'#9, Stages) = 0) or
+    RunGit(['show', ':1:' + string(APath)], ABase, AError));
 end;
 
 function TTyGitProvider.Fetch(out AError: string): Boolean;
