@@ -126,7 +126,7 @@ follows the form, new forms that join the project, and designers built with the 
 packages. Its design is
 [`2026-12-23-tyfpcode-designer-editing-design.md`](../specs/2026-12-23-tyfpcode-designer-editing-design.md),
 its plan [`2026-12-23-tyfpcode-stage-3-designer-editing.md`](../plans/2026-12-23-tyfpcode-stage-3-designer-editing.md),
-its record "Phase 2" in [`stage-3.md`](../acceptance/stage-3.md). The gate passed at `b41d349` (3808 tests)
+its record "Phase 2" in [`stage-3.md`](../acceptance/stage-3.md). The gate passed at `fae9b1c` (3810 tests)
 on 2026-12-23 and covers the three stacked branches; the customer's window check is due.
 
 | Stage | Ends when | Judged by |

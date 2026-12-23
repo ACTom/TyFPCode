@@ -104,10 +104,11 @@ list box borders, a form with nested pages, panels and groups in the shine of a 
 
 ### Gate
 
-The gate passed at `b41d349` (0.9.416.0, 3808 tests) on 2026-12-23, in one run on an unlocked desktop. The
+The gate passed at `fae9b1c` (0.9.416.0, 3810 tests) on 2026-12-23, in one run on an unlocked desktop. The
 branch holds the two below it, `feature/0.9-designer-real-forms` and `feature/0.9-tycontrols-4-alpha`, so the
 run covers all three. It had passed at `84784e3` (3801 tests) before the anchor editor, Change Class, Favorites
-and the hidden components were added. Five runs before and between them failed on one test each. Their reasons
+and the hidden components were added, and at `b41d349` (3808) before the checklist below was walked from end to
+end in one window, as `TheChecklistIsWalkedInOneGo` does now, down to the built program showing its form. Five runs before and between them failed on one test each. Their reasons
 were waits too short for a machine that other builds were using, a window polled too rarely, and a program timed
 at its first start; none was in the designer. The search for them found three faults in the product, all older
 than the designer and all fixed: a merge that lost its base version (F184) and compilers left running by a
