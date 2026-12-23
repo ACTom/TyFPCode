@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, tyfpcode.build.directfpc, tyfpcode.core.buildcontext,
-  tyfpcode.core.project;
+  tyfpcode.build.platforms, tyfpcode.core.project;
 
 const
   {$IFDEF WINDOWS}
@@ -21,6 +21,10 @@ type
     class function Plan(const ALazBuildPath: string; AProject: TTyProject;
       const ABuildModeName, APrimaryConfigPath: string;
       AIntent: TBuildIntent): TBuildPlan; static;
+    class function PlanOn(const ALazBuildPath: string;
+      AProject: TTyProject; const ABuildModeName, APrimaryConfigPath: string;
+      AIntent: TBuildIntent; const APlatform: TTyPlatform;
+      AChosen: Boolean): TBuildPlan; static;
     class function PlanWithContext(const ALazBuildPath: string;
       AProject: TTyProject; const AContext: TTyBuildContext;
       const APrimaryConfigPath: string;
@@ -43,7 +47,20 @@ class function TLazBuildPlanner.Plan(const ALazBuildPath: string;
   AProject: TTyProject; const ABuildModeName, APrimaryConfigPath: string;
   AIntent: TBuildIntent): TBuildPlan;
 var
-  Target: string;
+  Host: TTyPlatform;
+begin
+  Host.Cpu := {$I %FPCTARGETCPU%};
+  Host.Os := {$I %FPCTARGETOS%};
+  Host.Os := LowerCase(Host.Os);
+  Host.Compiler := '';
+  Result := PlanOn(ALazBuildPath, AProject, ABuildModeName,
+    APrimaryConfigPath, AIntent, Host, False);
+end;
+
+class function TLazBuildPlanner.PlanOn(const ALazBuildPath: string;
+  AProject: TTyProject; const ABuildModeName, APrimaryConfigPath: string;
+  AIntent: TBuildIntent; const APlatform: TTyPlatform;
+  AChosen: Boolean): TBuildPlan;
 begin
   Result.ProcessSpec.Executable := ALazBuildPath;
   SetLength(Result.ProcessSpec.Arguments, 0);
@@ -53,16 +70,24 @@ begin
   AppendArgument(Result.ProcessSpec.Arguments, '--bm=' + ABuildModeName);
   if AIntent = biRebuild then
     AppendArgument(Result.ProcessSpec.Arguments, '-B');
+  if AChosen then
+  begin
+    AppendArgument(Result.ProcessSpec.Arguments, '--os=' + APlatform.Os);
+    AppendArgument(Result.ProcessSpec.Arguments, '--cpu=' + APlatform.Cpu);
+    if APlatform.Compiler <> '' then
+      AppendArgument(Result.ProcessSpec.Arguments, '--compiler=' +
+        APlatform.Compiler);
+  end;
   AppendArgument(Result.ProcessSpec.Arguments, AProject.Path);
   Result.ProcessSpec.WorkingDirectory := AProject.Root;
   Result.ProcessSpec.MaxBufferedBytes := 0;
   Result.ProcessSpec.KeepInputOpen := False;
 
-  Target := AProject.TargetPathForMode(ABuildModeName);
-  if Target = '' then
-    Result.ArtifactPath := ''
-  else
-    Result.ArtifactPath := ChangeFileExt(Target, LazBuildArtifactExtension);
+  Result.ArtifactPath := AProject.TargetPathForMode(ABuildModeName);
+  if Result.ArtifactPath <> '' then
+    Result.ArtifactPath := ProgramFileName(FillBuildMacros(
+      Result.ArtifactPath, ABuildModeName, APlatform.Cpu, APlatform.Os),
+      APlatform.Os, AProject.IsLibrary);
   Result.UnitOutputPath := '';
   Result.DisplayCommand := FormatProcessCommand(Result.ProcessSpec);
 end;

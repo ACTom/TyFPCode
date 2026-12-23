@@ -19,6 +19,9 @@ implementation
 uses
   laz2_DOM, tyfpcode.lazarus.lpifile;
 
+const
+  ProjectPathMacro = '$(ProjPath)';
+
 function ChildElement(AParent: TDOMNode; const AName: string): TDOMElement;
 var
   Node: TDOMNode;
@@ -140,6 +143,9 @@ var
 begin
   Result := '';
   Declared := ChildValue(ChildElement(AParent, 'Target'), 'Filename');
+  if SameText(Copy(Declared, 1, Length(ProjectPathMacro)),
+    ProjectPathMacro) then
+    Delete(Declared, 1, Length(ProjectPathMacro));
   if Declared = '' then
     Exit;
   Result := ResolvedAgainst(ARoot, Declared);
@@ -169,12 +175,24 @@ begin
   end;
 end;
 
+function DefinesOf(ACompilerOptions: TDOMElement): TStringArray;
+var
+  Piece: string;
+begin
+  Result := nil;
+  for Piece in ChildValue(ChildElement(ACompilerOptions, 'Other'),
+    'CustomOptions').Split([' ', #9, #10, #13],
+    TStringSplitOptions.ExcludeEmpty) do
+    if (Copy(Piece, 1, 2) = '-d') and (Length(Piece) > 2) then
+      Result := Concat(Result, [Copy(Piece, 3, MaxInt)]);
+end;
+
 procedure ProjectBuildModes(AProject: TTyProject;
   AProjectOptions: TDOMElement);
 var
   Container: TDOMElement;
   Index: Integer;
-  ModeElement: TDOMElement;
+  ModeElement, Options: TDOMElement;
 begin
   Container := ChildElement(AProjectOptions, 'BuildModes');
   for Index := 0 to ListItemCount(Container, 'Item') - 1 do
@@ -182,10 +200,12 @@ begin
     ModeElement := ListItem(Container, 'Item', Index, 1);
     if not Assigned(ModeElement) then
       Continue;
+    Options := ChildElement(ModeElement, 'CompilerOptions');
     AProject.AddBuildMode(AttributeText(ModeElement, 'Name'),
       AttributeText(ModeElement, 'Default') = 'True',
-      TargetPath(ChildElement(ModeElement, 'CompilerOptions'),
-        AProject.Root));
+      TargetPath(Options, AProject.Root));
+    if Assigned(Options) then
+      AProject.SetModeOptions(DefinesOf(Options));
   end;
 end;
 
@@ -256,33 +276,10 @@ end;
 procedure ProjectDefines(AProject: TTyProject;
   ACompilerOptions: TDOMElement);
 var
-  Declared: string;
-  Cut: Integer;
-  Piece, Rest: string;
+  Name: string;
 begin
-  Declared := ChildValue(ChildElement(ACompilerOptions, 'Other'),
-    'CustomOptions');
-  Rest := Declared;
-  while Rest <> '' do
-  begin
-    Cut := Pos(' ', Rest);
-    if Cut = 0 then
-    begin
-      Piece := Rest;
-      Rest := '';
-    end
-    else
-    begin
-      Piece := Copy(Rest, 1, Cut - 1);
-      Delete(Rest, 1, Cut);
-    end;
-    Piece := Trim(Piece);
-    if Copy(Piece, 1, 2) <> '-d' then
-      Continue;
-    Piece := Copy(Piece, 3, Length(Piece) - 2);
-    if Piece <> '' then
-      AProject.AddDefine(Piece);
-  end;
+  for Name in DefinesOf(ACompilerOptions) do
+    AProject.AddDefine(Name);
 end;
 
 class function TTyLpiProvider.TryOpen(const APath: string;
@@ -323,6 +320,9 @@ begin
     CompilerOptions := ChildElement(LpiFile.Document.DocumentElement,
       'CompilerOptions');
     AProject.SetTargetPath(TargetPath(CompilerOptions, AProject.Root));
+    AProject.SetIsLibrary(SameText(ChildValue(ChildElement(ChildElement(
+      CompilerOptions, 'Linking'), 'Options'), 'ExecutableType'),
+      'Library'));
     ProjectSearchPaths(AProject, CompilerOptions);
     ProjectDefines(AProject, CompilerOptions);
   finally

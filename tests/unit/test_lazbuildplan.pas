@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, tyfpcode.build.directfpc,
-  tyfpcode.build.lazbuild, tyfpcode.core.project;
+  tyfpcode.build.lazbuild, tyfpcode.build.platforms, tyfpcode.core.project;
 
 type
   TLazBuildPlanTests = class(TTestCase)
@@ -21,6 +21,9 @@ type
     procedure PlanRunsInTheProjectRoot;
     procedure PlanNamesTheArtifactTheModeProduces;
     procedure PlanRendersADisplayCommand;
+    procedure AChosenPlatformIsNamedToLazbuild;
+    procedure TheProgramFollowsTheModeAndThePlatform;
+    procedure ALibraryIsNamedLikeItsSystem;
   end;
 
 implementation
@@ -183,6 +186,85 @@ begin
       Pos('lazbuild', Plan.DisplayCommand) > 0);
     AssertTrue('The display command names the project',
       Pos('demo.lpi', Plan.DisplayCommand) > 0);
+  finally
+    Project.Free;
+  end;
+end;
+
+function ArmLinux: TTyPlatform;
+begin
+  Result.Cpu := 'aarch64';
+  Result.Os := 'linux';
+  Result.Compiler := 'D:\up\fpc\bin\i386-win32\fpc.exe';
+end;
+
+procedure TLazBuildPlanTests.AChosenPlatformIsNamedToLazbuild;
+var
+  Own: TTyPlatform;
+  Plan: TBuildPlan;
+  Project: TTyProject;
+begin
+  Project := BuildProject;
+  try
+    Plan := TLazBuildPlanner.PlanOn('C:\lazarus\lazbuild.exe', Project,
+      'Release', '', biBuild, ArmLinux, True);
+    AssertEquals('the system, the processor and who compiles',
+      '--bm=Release --os=linux --cpu=aarch64 --compiler=' +
+      ArmLinux.Compiler + ' ' + Project.Path,
+      string.Join(' ', Plan.ProcessSpec.Arguments));
+    Own.Cpu := 'x86_64';
+    Own.Os := 'win64';
+    Own.Compiler := '';
+    Plan := TLazBuildPlanner.PlanOn('C:\lazarus\lazbuild.exe', Project,
+      'Release', '', biBuild, Own, True);
+    AssertEquals('the usual compiler is not named',
+      '--bm=Release --os=win64 --cpu=x86_64 ' + Project.Path,
+      string.Join(' ', Plan.ProcessSpec.Arguments));
+    Plan := TLazBuildPlanner.PlanOn('C:\lazarus\lazbuild.exe', Project,
+      'Release', '', biBuild, Own, False);
+    AssertEquals('without a choice the project decides',
+      '--bm=Release ' + Project.Path,
+      string.Join(' ', Plan.ProcessSpec.Arguments));
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLazBuildPlanTests.TheProgramFollowsTheModeAndThePlatform;
+var
+  Plan: TBuildPlan;
+  Project: TTyProject;
+begin
+  Project := TTyProject.Create('D:\work\demo\demo.lpi', 'D:\work\demo', '');
+  try
+    Project.SetTargetPath('D:\work\demo\build\$(TargetOS)-$(TargetCPU)\' +
+      '$(BuildMode)\demo');
+    Project.AddBuildMode('Debug', True, '');
+    Plan := TLazBuildPlanner.PlanOn('C:\lazarus\lazbuild.exe', Project,
+      'Debug', '', biBuild, ArmLinux, True);
+    AssertEquals('D:\work\demo\build\linux-aarch64\Debug\demo',
+      Plan.ArtifactPath);
+    Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
+      'Debug', '', biBuild);
+    AssertEquals('at home without a platform', 0, Pos('$(',
+      Plan.ArtifactPath));
+  finally
+    Project.Free;
+  end;
+end;
+
+procedure TLazBuildPlanTests.ALibraryIsNamedLikeItsSystem;
+var
+  Plan: TBuildPlan;
+  Project: TTyProject;
+begin
+  Project := BuildProject;
+  try
+    Project.SetIsLibrary(True);
+    Plan := TLazBuildPlanner.PlanOn('C:\lazarus\lazbuild.exe', Project,
+      'Release', '', biBuild, ArmLinux, True);
+    AssertEquals('D:\work\demo\bin\release\libdemo.so',
+      Plan.ArtifactPath);
   finally
     Project.Free;
   end;

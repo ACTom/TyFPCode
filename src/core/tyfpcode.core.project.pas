@@ -20,6 +20,8 @@ type
     Name: string;
     IsDefault: Boolean;
     TargetPath: string;
+    HasOptions: Boolean;
+    Defines: TStringArray;
   end;
 
   TTyProject = class
@@ -27,6 +29,7 @@ type
     FBuildModes: array of TTyProjectBuildMode;
     FDefines: array of string;
     FIncludePaths: array of string;
+    FIsLibrary: Boolean;
     FOriginalBytes: RawByteString;
     FUnitPaths: array of string;
     FPackageDefaults: array of string;
@@ -53,6 +56,7 @@ type
     constructor Create(const APath, ARoot: string;
       const AOriginalBytes: RawByteString);
     function DefaultBuildModeName: string;
+    function DefinesFor(const AModeName: string): TStringArray;
     function IndexOfUnitPath(const APath: string): Integer;
     function MainUnitPath: string;
     function TargetPathForMode(const AModeName: string): string;
@@ -60,6 +64,8 @@ type
       const ATargetPath: string);
     procedure AddDefine(const AName: string);
     procedure AddIncludePath(const APath: string);
+    procedure SetModeOptions(const ADefines: TStringArray);
+    procedure SetIsLibrary(AValue: Boolean);
     procedure AddPackage(const AName: string;
       const ADefaultPath: string = '');
     procedure AddUnitPath(const APath: string);
@@ -75,6 +81,7 @@ type
     property Defines[AIndex: Integer]: string read GetDefine;
     property IncludePathCount: Integer read GetIncludePathCount;
     property IncludePaths[AIndex: Integer]: string read GetIncludePath;
+    property IsLibrary: Boolean read FIsLibrary;
     property OriginalBytes: RawByteString read FOriginalBytes;
     property PackageCount: Integer read GetPackageCount;
     property Packages[AIndex: Integer]: string read GetPackage;
@@ -151,6 +158,19 @@ begin
   Result := '';
 end;
 
+function TTyProject.DefinesFor(const AModeName: string): TStringArray;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FBuildModes) do
+    if SameText(FBuildModes[Index].Name, AModeName) and
+      FBuildModes[Index].HasOptions then
+      Exit(FBuildModes[Index].Defines);
+  SetLength(Result, Length(FDefines));
+  for Index := 0 to High(FDefines) do
+    Result[Index] := FDefines[Index];
+end;
+
 function TTyProject.IndexOfUnitPath(const APath: string): Integer;
 var
   Index: Integer;
@@ -188,6 +208,17 @@ begin
   FBuildModes[High(FBuildModes)].Name := AName;
   FBuildModes[High(FBuildModes)].IsDefault := AIsDefault;
   FBuildModes[High(FBuildModes)].TargetPath := ATargetPath;
+end;
+
+procedure TTyProject.SetModeOptions(const ADefines: TStringArray);
+begin
+  FBuildModes[High(FBuildModes)].HasOptions := True;
+  FBuildModes[High(FBuildModes)].Defines := ADefines;
+end;
+
+procedure TTyProject.SetIsLibrary(AValue: Boolean);
+begin
+  FIsLibrary := AValue;
 end;
 
 function TTyProject.GetDefine(AIndex: Integer): string;

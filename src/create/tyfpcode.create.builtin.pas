@@ -156,6 +156,9 @@ resourcestring
 
 implementation
 
+uses
+  tyfpcode.create.projectfile;
+
 const
   FormUnits = 'Classes, SysUtils, Forms, Controls, Graphics, Dialogs';
 
@@ -194,133 +197,254 @@ begin
   Result := ADefault;
 end;
 
+function Lines(const ALines: array of string): string;
+var
+  Line: string;
+begin
+  Result := '';
+  for Line in ALines do
+    Result := Result + Line + #13#10;
+end;
+
+procedure EmitText(const APlan: TTyGenerationPlan; const AFile: string;
+  const ALines: array of string);
+begin
+  APlan.AddTextFile(AFile, PlanTextEncodingUtf8, PlanLineEndingCrlf,
+    Lines(ALines));
+end;
+
+function NewProject(const AName: string; AKind: TTyNewProjectKind
+  ): TTyNewProject;
+begin
+  Result := Default(TTyNewProject);
+  Result.Name := AName;
+  Result.Kind := AKind;
+end;
+
+procedure AddProjectUnit(var AProject: TTyNewProject;
+  const AUnitName: string; const AComponentName: string = '');
+var
+  Place: Integer;
+begin
+  Place := Length(AProject.Units);
+  SetLength(AProject.Units, Place + 1);
+  AProject.Units[Place].FileName := AUnitName + '.pas';
+  AProject.Units[Place].UnitName := AUnitName;
+  AProject.Units[Place].ComponentName := AComponentName;
+end;
+
+procedure EmitProject(const APlan: TTyGenerationPlan;
+  const AProject: TTyNewProject; const AProgram: array of string);
+begin
+  EmitText(APlan, AProject.Name + '.lpi', NewProjectFile(AProject));
+  EmitText(APlan, AProject.Name + '.lpr', AProgram);
+  if AProject.Kind = npkWindowed then
+    APlan.AddBinaryFile(AProject.Name + '.ico', NewProjectIcon);
+  EmitText(APlan, '.gitignore', NewIgnoreFile);
+end;
+
 procedure EmitConsole(const APlan: TTyGenerationPlan;
   const AEffective: TTyResolvedArray);
 var
-  Project: string;
+  Project: TTyNewProject;
 begin
-  Project := ValueOf(AEffective, 'ProjectName', 'MyConsole');
-  APlan.AddTextFile(Project + '.lpr', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    'program ' + Project + ';' + #13#10 +
-    'uses' + #13#10 +
-    '  mainunit;' + #13#10 +
-    'begin' + #13#10 +
-    '  WriteLn(''Hello'');' + #13#10 +
-    'end.' + #13#10);
-  APlan.AddTextFile('mainunit.pas', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    'unit mainunit;' + #13#10 +
-    'interface' + #13#10 +
-    'uses Classes, SysUtils;' + #13#10 +
-    'implementation' + #13#10 +
-    'end.' + #13#10);
-  APlan.AddTextFile('readme.md', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    '# ' + Project + #13#10 +
-    'Created from the Console Project template.' + #13#10);
+  Project := NewProject(ValueOf(AEffective, 'ProjectName', 'MyConsole'),
+    npkConsole);
+  AddProjectUnit(Project, 'mainunit');
+  EmitProject(APlan, Project, [
+    'program ' + Project.Name + ';',
+    '',
+    '{$mode objfpc}{$H+}',
+    '',
+    'uses',
+    '  {$IFDEF UNIX}',
+    '  cthreads,',
+    '  {$ENDIF}',
+    '  mainunit;',
+    '',
+    '{$R *.res}',
+    '',
+    'begin',
+    '  Run;',
+    'end.']);
+  EmitText(APlan, 'mainunit.pas', [
+    'unit mainunit;',
+    '',
+    '{$mode objfpc}{$H+}',
+    '',
+    'interface',
+    '',
+    'uses',
+    '  Classes, SysUtils;',
+    '',
+    'procedure Run;',
+    '',
+    'implementation',
+    '',
+    'procedure Run;',
+    'begin',
+    '  WriteLn(''Hello from ' + Project.Name + '.'');',
+    'end;',
+    '',
+    'end.']);
   APlan.AddGraphEdit('mainunit.pas', 'mainunit');
-  APlan.AddPostAction(PostActionOpenDocument, Project + '.lpr');
+  APlan.AddPostAction(PostActionOpenDocument, Project.Name + '.lpi');
 end;
 
 procedure EmitLibrary(const APlan: TTyGenerationPlan;
   const AEffective: TTyResolvedArray);
 var
-  LibraryName: string;
+  Project: TTyNewProject;
 begin
-  LibraryName := ValueOf(AEffective, 'LibraryName', 'MyLibrary');
-  APlan.AddTextFile(LibraryName + '.lpr', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    'library ' + LibraryName + ';' + #13#10 +
-    'uses' + #13#10 +
-    '  libunit;' + #13#10 +
-    'begin' + #13#10 +
-    'end.' + #13#10);
-  APlan.AddTextFile('libunit.pas', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    'unit libunit;' + #13#10 +
-    'interface' + #13#10 +
-    'uses Classes, SysUtils;' + #13#10 +
-    'implementation' + #13#10 +
-    'end.' + #13#10);
-  APlan.AddTextFile('readme.md', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    '# ' + LibraryName + #13#10 +
-    'Created from the Library Project template.' + #13#10);
+  Project := NewProject(ValueOf(AEffective, 'LibraryName', 'MyLibrary'),
+    npkLibrary);
+  AddProjectUnit(Project, 'libunit');
+  EmitProject(APlan, Project, [
+    'library ' + Project.Name + ';',
+    '',
+    '{$mode objfpc}{$H+}',
+    '',
+    'uses',
+    '  libunit;',
+    '',
+    '{$R *.res}',
+    '',
+    'exports',
+    '  AddNumbers;',
+    '',
+    'begin',
+    'end.']);
+  EmitText(APlan, 'libunit.pas', [
+    'unit libunit;',
+    '',
+    '{$mode objfpc}{$H+}',
+    '',
+    'interface',
+    '',
+    'function AddNumbers(ALeft, ARight: Integer): Integer; cdecl;',
+    '',
+    'implementation',
+    '',
+    'function AddNumbers(ALeft, ARight: Integer): Integer; cdecl;',
+    'begin',
+    '  Result := ALeft + ARight;',
+    'end;',
+    '',
+    'end.']);
   APlan.AddGraphEdit('libunit.pas', 'libunit');
-  APlan.AddPostAction(PostActionOpenDocument, LibraryName + '.lpr');
+  APlan.AddPostAction(PostActionOpenDocument, Project.Name + '.lpi');
 end;
 
 procedure EmitPackage(const APlan: TTyGenerationPlan;
   const AEffective: TTyResolvedArray);
 var
-  PackageName: string;
+  PackageName, UnitName: string;
 begin
   PackageName := ValueOf(AEffective, 'PackageName', 'MyPackage');
-  APlan.AddTextFile(PackageName + '.lpk', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    '<?xml version="1.0" encoding="UTF-8"?>' + #13#10 +
-    '<CONFIG>' + #13#10 +
-    '  <Package Version="4" Name="' + PackageName + '"/>' + #13#10 +
-    '</CONFIG>' + #13#10);
-  APlan.AddTextFile(PackageName + '.pas', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    'unit ' + PackageName + ';' + #13#10 +
-    'interface' + #13#10 +
-    'uses Classes, SysUtils;' + #13#10 +
-    'implementation' + #13#10 +
-    'end.' + #13#10);
-  APlan.AddTextFile('readme.md', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    '# ' + PackageName + #13#10 +
-    'Created from the Package Project template.' + #13#10);
-  APlan.AddGraphEdit(PackageName + '.pas', PackageName);
+  UnitName := LowerCase(PackageName) + 'unit';
+  EmitText(APlan, PackageName + '.lpk', NewPackageFile(PackageName,
+    UnitName));
+  EmitText(APlan, UnitName + '.pas', [
+    'unit ' + UnitName + ';',
+    '',
+    '{$mode objfpc}{$H+}',
+    '',
+    'interface',
+    '',
+    'uses',
+    '  Classes, SysUtils;',
+    '',
+    'implementation',
+    '',
+    'end.']);
+  EmitText(APlan, '.gitignore', NewIgnoreFile);
+  APlan.AddGraphEdit(UnitName + '.pas', UnitName);
   APlan.AddDependency('FCL', '');
-  APlan.AddPostAction(PostActionOpenDocument, PackageName + '.pas');
+  APlan.AddPostAction(PostActionOpenDocument, PackageName + '.lpk');
 end;
 
 procedure EmitTestProject(const APlan: TTyGenerationPlan;
   const AEffective: TTyResolvedArray);
 var
-  Project: string;
+  Project: TTyNewProject;
 begin
-  Project := ValueOf(AEffective, 'ProjectName', 'MyTest');
-  APlan.AddTextFile(Project + '.lpr', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    'program ' + Project + ';' + #13#10 +
-    'uses' + #13#10 +
-    '  testunit;' + #13#10 +
-    'begin' + #13#10 +
-    '  WriteLn(''Tests'');' + #13#10 +
-    'end.' + #13#10);
-  APlan.AddTextFile('testunit.pas', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    'unit testunit;' + #13#10 +
-    'interface' + #13#10 +
-    'uses Classes, SysUtils, fpcunit, testregistry;' + #13#10 +
-    'implementation' + #13#10 +
-    'end.' + #13#10);
-  APlan.AddTextFile('readme.md', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    '# ' + Project + #13#10 +
-    'Created from the Test Project template.' + #13#10);
+  Project := NewProject(ValueOf(AEffective, 'ProjectName', 'MyTest'),
+    npkConsole);
+  Project.Packages := ['FCL'];
+  AddProjectUnit(Project, 'testunit');
+  EmitProject(APlan, Project, [
+    'program ' + Project.Name + ';',
+    '',
+    '{$mode objfpc}{$H+}',
+    '',
+    'uses',
+    '  {$IFDEF UNIX}',
+    '  cthreads,',
+    '  {$ENDIF}',
+    '  Classes, consoletestrunner, testunit;',
+    '',
+    '{$R *.res}',
+    '',
+    'var',
+    '  Application: TTestRunner;',
+    '',
+    'begin',
+    '  DefaultRunAllTests := True;',
+    '  DefaultFormat := fPlain;',
+    '  Application := TTestRunner.Create(nil);',
+    '  Application.Initialize;',
+    '  Application.Title := ''' + Project.Name + ''';',
+    '  Application.Run;',
+    '  Application.Free;',
+    'end.']);
+  EmitText(APlan, 'testunit.pas', [
+    'unit testunit;',
+    '',
+    '{$mode objfpc}{$H+}',
+    '',
+    'interface',
+    '',
+    'uses',
+    '  Classes, SysUtils, fpcunit, testregistry;',
+    '',
+    'type',
+    '  TFirstTests = class(TTestCase)',
+    '  published',
+    '    procedure TwoAndTwoAreFour;',
+    '  end;',
+    '',
+    'implementation',
+    '',
+    'procedure TFirstTests.TwoAndTwoAreFour;',
+    'begin',
+    '  AssertEquals(''two and two'', 4, 2 + 2);',
+    'end;',
+    '',
+    'initialization',
+    '  RegisterTest(TFirstTests);',
+    'end.']);
   APlan.AddGraphEdit('testunit.pas', 'testunit');
-  APlan.AddDependency('FPCUnit', '');
-  APlan.AddPostAction(PostActionOpenDocument, Project + '.lpr');
+  APlan.AddDependency('FCL', '');
+  APlan.AddPostAction(PostActionOpenDocument, Project.Name + '.lpi');
 end;
 
 procedure EmitEmpty(const APlan: TTyGenerationPlan;
   const AEffective: TTyResolvedArray);
 var
-  Project: string;
+  Project: TTyNewProject;
 begin
-  Project := ValueOf(AEffective, 'ProjectName', 'MyProject');
-  APlan.AddDirectory('src');
-  APlan.AddTextFile('readme.md', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf,
-    '# ' + Project + #13#10 +
-    'Created from the Empty Project template.' + #13#10);
-  APlan.AddPostAction(PostActionOpenDocument, 'readme.md');
+  Project := NewProject(ValueOf(AEffective, 'ProjectName', 'MyProject'),
+    npkConsole);
+  EmitProject(APlan, Project, [
+    'program ' + Project.Name + ';',
+    '',
+    '{$mode objfpc}{$H+}',
+    '',
+    '{$R *.res}',
+    '',
+    'begin',
+    'end.']);
+  APlan.AddPostAction(PostActionOpenDocument, Project.Name + '.lpi');
 end;
 
 procedure EmitUnit(const APlan: TTyGenerationPlan;
@@ -369,15 +493,6 @@ begin
   APlan.AddGraphEdit('test_' + UnitName + '.pas',
     'test_' + UnitName);
   APlan.AddPostAction(PostActionOpenDocument, UnitName + '.pas');
-end;
-
-function Lines(const ALines: array of string): string;
-var
-  Line: string;
-begin
-  Result := '';
-  for Line in ALines do
-    Result := Result + Line + #13#10;
 end;
 
 function Joined(const AFirst, ASecond: array of string): TStringArray;
@@ -526,101 +641,28 @@ end;
 procedure EmitVisualApplication(const APlan: TTyGenerationPlan;
   const AEffective: TTyResolvedArray; AStyled: Boolean);
 var
-  Package, ProgramUnits, Project: string;
+  Main: TTyDesignedItem;
+  Package, ProgramUnits: string;
+  Project: TTyNewProject;
   Themes: TStringArray;
 begin
-  Project := ValueOf(AEffective, 'ProjectName', 'MyApp');
+  Project := NewProject(ValueOf(AEffective, 'ProjectName', 'MyApp'),
+    npkWindowed);
   Package := 'LCL';
   ProgramUnits := 'Interfaces, Forms';
   Themes := nil;
+  Main := LclForm('unit1', 'Form1', Project.Name);
   if AStyled then
   begin
     Package := 'tycontrols';
     ProgramUnits := 'Interfaces, Forms, tyControls.BuiltinThemes';
     Themes := ['  TyRegisterBuiltinThemes;'];
+    Main := TyControlsForm('unit1', 'Form1', Project.Name, True);
   end;
-  APlan.AddTextFile(Project + '.lpi', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf, Lines([
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<CONFIG>',
-    '  <ProjectOptions>',
-    '    <Version Value="12"/>',
-    '    <General>',
-    '      <SessionStorage Value="InProjectDir"/>',
-    '      <Title Value="' + Project + '"/>',
-    '      <Scaled Value="True"/>',
-    '      <ResourceType Value="res"/>',
-    '      <UseXPManifest Value="True"/>',
-    '      <XPManifest>',
-    '        <DpiAware Value="True"/>',
-    '      </XPManifest>',
-    '    </General>',
-    '    <BuildModes>',
-    '      <Item Name="Default" Default="True"/>',
-    '    </BuildModes>',
-    '    <PublishOptions>',
-    '      <Version Value="2"/>',
-    '      <UseFileFilters Value="True"/>',
-    '    </PublishOptions>',
-    '    <RunParams>',
-    '      <FormatVersion Value="2"/>',
-    '    </RunParams>',
-    '    <RequiredPackages>',
-    '      <Item>',
-    '        <PackageName Value="' + Package + '"/>',
-    '      </Item>',
-    '    </RequiredPackages>',
-    '    <Units>',
-    '      <Unit>',
-    '        <Filename Value="' + Project + '.lpr"/>',
-    '        <IsPartOfProject Value="True"/>',
-    '      </Unit>',
-    '      <Unit>',
-    '        <Filename Value="unit1.pas"/>',
-    '        <IsPartOfProject Value="True"/>',
-    '        <ComponentName Value="Form1"/>',
-    '        <HasResources Value="True"/>',
-    '        <ResourceBaseClass Value="Form"/>',
-    '      </Unit>',
-    '    </Units>',
-    '  </ProjectOptions>',
-    '  <CompilerOptions>',
-    '    <Version Value="11"/>',
-    '    <Target>',
-    '      <Filename Value="' + Project + '"/>',
-    '    </Target>',
-    '    <SearchPaths>',
-    '      <IncludeFiles Value="$(ProjOutDir)"/>',
-    '      <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>',
-    '    </SearchPaths>',
-    '    <Linking>',
-    '      <Debugging>',
-    '        <DebugInfoType Value="dsDwarf3"/>',
-    '      </Debugging>',
-    '      <Options>',
-    '        <Win32>',
-    '          <GraphicApplication Value="True"/>',
-    '        </Win32>',
-    '      </Options>',
-    '    </Linking>',
-    '  </CompilerOptions>',
-    '  <Debugging>',
-    '    <Exceptions>',
-    '      <Item>',
-    '        <Name Value="EAbort"/>',
-    '      </Item>',
-    '      <Item>',
-    '        <Name Value="ECodetoolError"/>',
-    '      </Item>',
-    '      <Item>',
-    '        <Name Value="EFOpenError"/>',
-    '      </Item>',
-    '    </Exceptions>',
-    '  </Debugging>',
-    '</CONFIG>']));
-  APlan.AddTextFile(Project + '.lpr', PlanTextEncodingUtf8,
-    PlanLineEndingCrlf, Lines(Joined(Joined([
-    'program ' + Project + ';',
+  Project.Packages := [Package];
+  AddProjectUnit(Project, 'unit1', 'Form1');
+  EmitProject(APlan, Project, Joined(Joined([
+    'program ' + Project.Name + ';',
     '',
     '{$mode objfpc}{$H+}',
     '',
@@ -634,6 +676,7 @@ begin
     '',
     'begin',
     '  RequireDerivedFormResource := True;',
+    '  Application.Title := ''' + Project.Name + ''';',
     '  Application.Scaled := True;',
     '  {$PUSH}{$WARN 5044 OFF}',
     '  Application.MainFormOnTaskbar := True;',
@@ -642,14 +685,11 @@ begin
     Themes), [
     '  Application.CreateForm(TForm1, Form1);',
     '  Application.Run;',
-    'end.'])));
-  if AStyled then
-    EmitDesignedUnit(APlan, TyControlsForm('unit1', 'Form1', Project, True))
-  else
-    EmitDesignedUnit(APlan, LclForm('unit1', 'Form1', Project));
+    'end.']));
+  EmitDesignedUnit(APlan, Main);
   APlan.AddGraphEdit('unit1.pas', 'unit1');
   APlan.AddDependency(Package, '');
-  APlan.AddPostAction(PostActionOpenDocument, Project + '.lpi');
+  APlan.AddPostAction(PostActionOpenDocument, Project.Name + '.lpi');
   APlan.AddPostAction(PostActionOpenDesigner, 'unit1.pas');
 end;
 

@@ -1122,6 +1122,8 @@ begin
     if FOwner.OpenProject(AFullPath) then
       FOwner.FCreatedProject := AFullPath;
   end
+  else if SameText(ExtractFileExt(AFullPath), '.lpk') then
+    FOwner.FCreatedProject := AFullPath
   else
     FOwner.OpenFile(AFullPath);
 end;

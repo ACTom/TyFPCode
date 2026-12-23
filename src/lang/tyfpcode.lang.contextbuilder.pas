@@ -71,7 +71,7 @@ class function TTyAnalysisContextBuilder.FromProject(AProject: TTyProject;
   const ABuildMode, AFpcSourceDirectory,
   ALazarusDirectory: string): TTyAnalysisContext;
 var
-  Directory: string;
+  Define, Directory: string;
   Index: Integer;
 begin
   Result.ProjectPath := '';
@@ -101,8 +101,8 @@ begin
   for Index := 0 to AProject.IncludePathCount - 1 do
     Result.IncludePaths := JoinedWith(Result.IncludePaths,
       AProject.IncludePaths[Index]);
-  for Index := 0 to AProject.DefineCount - 1 do
-    Result.Defines := JoinedWith(Result.Defines, AProject.Defines[Index]);
+  for Define in AProject.DefinesFor(ABuildMode) do
+    Result.Defines := JoinedWith(Result.Defines, Define);
 
   for Index := 0 to AProject.UnitCount - 1 do
   begin
