@@ -169,18 +169,18 @@ begin
   AssertEquals('and the platform', 'Windows 64-bit',
     Bar.PlatformButton.Caption);
   AssertTrue('a project that was never built can be run',
-    Bar.RunButton.Enabled);
-  AssertFalse('nothing can be stopped', Bar.StopButton.Enabled);
-  TTyControlAccess(Bar.RunButton).Click;
+    Bar.ProgramRunButton.Enabled);
+  AssertFalse('nothing can be stopped', Bar.ProgramStopButton.Enabled);
+  TTyControlAccess(Bar.ProgramRunButton).Click;
   AssertEquals('it is built first', Ord(aosBuilding),
     Ord(Form.Controller.OperationState));
-  AssertTrue('and can be stopped', Bar.StopButton.Enabled);
-  AssertFalse('but not started again', Bar.RunButton.Enabled);
+  AssertTrue('and can be stopped', Bar.ProgramStopButton.Enabled);
+  AssertFalse('but not started again', Bar.ProgramRunButton.Enabled);
   RunUntil('Hello from Tool.');
   AssertTrue('the program is where the project says', FileExists(Root +
     'Tool\build\win64-x86_64\Debug\Tool.exe'));
   Written := FileAge(Root + 'Tool\build\win64-x86_64\Debug\Tool.exe');
-  TTyControlAccess(Bar.RunButton).Click;
+  TTyControlAccess(Bar.ProgramRunButton).Click;
   AssertEquals('what is up to date runs at once', Ord(aosRunning),
     Ord(Form.Controller.OperationState));
   RunUntil('Hello from Tool.');
@@ -203,7 +203,7 @@ begin
   AssertEquals('Release', Form.Controller.ActiveConfiguration);
   AssertEquals('Release', Bar.ModeButton.Caption);
   AssertNotNull('the tree says so too', NodeWith('Build Modes (Release)'));
-  TTyControlAccess(Bar.RunButton).Click;
+  TTyControlAccess(Bar.ProgramRunButton).Click;
   RunUntil('Hello from Tool.');
   AssertTrue('and that is what is built', FileExists(Root +
     'Tool\build\win64-x86_64\Release\Tool.exe'));
@@ -230,10 +230,10 @@ begin
   Application.ProcessMessages;
   NodeWith('Build Modes (Debug)').Expanded := True;
   KeepPicture('RunBar-tree');
-  AssertFalse('it does not run here', Bar.RunButton.Enabled);
+  AssertFalse('it does not run here', Bar.ProgramRunButton.Enabled);
   AssertFalse('nor under the debugger', Bar.DebugButton.Enabled);
-  AssertTrue('and the button says why: ' + Bar.RunButton.Hint,
-    Pos('Linux ARM64', Bar.RunButton.Hint) > 0);
+  AssertTrue('and the button says why: ' + Bar.ProgramRunButton.Hint,
+    Pos('Linux ARM64', Bar.ProgramRunButton.Hint) > 0);
   AssertTrue('it can be built', Bar.BuildButton.Enabled);
   DoubleClickNode('Release');
   AssertEquals('Release', Bar.ModeButton.Caption);
@@ -291,16 +291,16 @@ begin
   Application.ProcessMessages;
   Form.Poll;
   AssertApart;
-  AssertEquals('Run is green', '#59A869', InkOf(Bar.RunButton));
-  AssertEquals('Stop is red', '#E55765', InkOf(Bar.StopButton));
+  AssertEquals('Run is green', '#59A869', InkOf(Bar.ProgramRunButton));
+  AssertEquals('Stop is red', '#E55765', InkOf(Bar.ProgramStopButton));
   AssertTrue('there is room for everything', Bar.PlatformButton.Visible and
     Bar.ModeButton.Visible);
   AssertTrue('in the order one reads: what, then where, then the buttons',
     (Bar.ModeButton.Left < Bar.PlatformButton.Left) and
     (Bar.PlatformButton.Left < Bar.BuildButton.Left) and
-    (Bar.BuildButton.Left < Bar.RunButton.Left) and
-    (Bar.RunButton.Left < Bar.DebugButton.Left) and
-    (Bar.DebugButton.Left < Bar.StopButton.Left));
+    (Bar.BuildButton.Left < Bar.ProgramRunButton.Left) and
+    (Bar.ProgramRunButton.Left < Bar.DebugButton.Left) and
+    (Bar.DebugButton.Left < Bar.ProgramStopButton.Left));
   AssertEquals('the search box is in the middle', Form.CommandCenterButton.
     Parent.ClientWidth div 2, Search.Left + Search.Width div 2);
   KeepPictureOf(Form.AppTitleBar, 'RunBar-wide');
@@ -312,7 +312,7 @@ begin
     AssertApart;
   end;
   AssertFalse('the platform gives way', Bar.PlatformButton.Visible);
-  AssertTrue('the buttons do not', Bar.RunButton.Visible);
+  AssertTrue('the buttons do not', Bar.ProgramRunButton.Visible);
   KeepPictureOf(Form.AppTitleBar, 'RunBar-narrow');
   Form.Width := 1100;
   Application.ProcessMessages;
@@ -346,13 +346,13 @@ begin
   Form.Poll;
   AssertFalse('no mode', Bar.ModeButton.Visible);
   AssertFalse('no platform', Bar.PlatformButton.Visible);
-  AssertFalse('nothing to run', Bar.RunButton.Enabled);
+  AssertFalse('nothing to run', Bar.ProgramRunButton.Enabled);
   WriteTestFile(Root + 'alone.lpr', 'program alone;'#10'begin'#10 +
     '  WriteLn(''one file'');'#10'end.'#10);
   AssertTrue(Form.OpenDocument(Root + 'alone.lpr'));
   Form.Poll;
-  AssertTrue('a single program can be run', Bar.RunButton.Enabled);
-  TTyControlAccess(Bar.RunButton).Click;
+  AssertTrue('a single program can be run', Bar.ProgramRunButton.Enabled);
+  TTyControlAccess(Bar.ProgramRunButton).Click;
   RunUntil('one file');
 end;
 

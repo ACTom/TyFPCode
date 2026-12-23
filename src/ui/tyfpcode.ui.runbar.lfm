@@ -48,7 +48,7 @@ object TyRunBarFrame: TTyRunBarFrame
     ShowHint = True
     OnClick = BuildButtonClick
   end
-  object RunButton: TTySpeedButton
+  object ProgramRunButton: TTySpeedButton
     Left = 264
     Height = 35
     Top = 0
@@ -72,7 +72,7 @@ object TyRunBarFrame: TTyRunBarFrame
     ShowHint = True
     OnClick = DebugButtonClick
   end
-  object StopButton: TTySpeedButton
+  object ProgramStopButton: TTySpeedButton
     Left = 328
     Height = 35
     Top = 0

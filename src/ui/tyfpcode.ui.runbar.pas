@@ -35,9 +35,9 @@ type
     ModeButton: TTyMenuButton;
     PlatformButton: TTyMenuButton;
     BuildButton: TTySpeedButton;
-    RunButton: TTySpeedButton;
+    ProgramRunButton: TTySpeedButton;
     DebugButton: TTySpeedButton;
-    StopButton: TTySpeedButton;
+    ProgramStopButton: TTySpeedButton;
     ModeMenu: TTyPopupMenu;
     PlatformMenu: TTyPopupMenu;
     procedure BuildButtonClick(Sender: TObject);
@@ -92,9 +92,9 @@ constructor TTyRunBarFrame.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   BuildButton.IconFont := TyLucideFont;
-  RunButton.IconFont := TyLucideFont;
+  ProgramRunButton.IconFont := TyLucideFont;
   DebugButton.IconFont := TyLucideFont;
-  StopButton.IconFont := TyLucideFont;
+  ProgramStopButton.IconFont := TyLucideFont;
   FRoom := MaxInt;
   TakeInk;
   Display(Default(TTyRunFacts));
@@ -103,9 +103,9 @@ end;
 procedure TTyRunBarFrame.TakeInk;
 begin
   FInkOf := ActiveProductTheme;
-  RunButton.GlyphColor := TyColorFromLCL(ThemeTokenColor('--run-ink'), 255);
-  DebugButton.GlyphColor := RunButton.GlyphColor;
-  StopButton.GlyphColor := TyColorFromLCL(ThemeTokenColor('--stop-ink'),
+  ProgramRunButton.GlyphColor := TyColorFromLCL(ThemeTokenColor('--run-ink'), 255);
+  DebugButton.GlyphColor := ProgramRunButton.GlyphColor;
+  ProgramStopButton.GlyphColor := TyColorFromLCL(ThemeTokenColor('--stop-ink'),
     255);
 end;
 
@@ -132,12 +132,12 @@ begin
     Hint_ := ContinueHint
   else if AFacts.Obstacle <> '' then
     Hint_ := AFacts.Obstacle;
-  if RunButton.Hint <> Hint_ then
-    RunButton.Hint := Hint_;
+  if ProgramRunButton.Hint <> Hint_ then
+    ProgramRunButton.Hint := Hint_;
   Put(BuildButton, AFacts.CanBuild);
-  Put(RunButton, AFacts.CanLaunch or AFacts.Paused);
+  Put(ProgramRunButton, AFacts.CanLaunch or AFacts.Paused);
   Put(DebugButton, AFacts.CanLaunch and not AFacts.Debugging);
-  Put(StopButton, AFacts.CanStop);
+  Put(ProgramStopButton, AFacts.CanStop);
   Arrange;
 end;
 
@@ -167,8 +167,8 @@ var
 
 begin
   Gap := Scale96ToFont(ButtonGap);
-  Fixed := Taken(BuildButton) + Taken(RunButton) + Taken(DebugButton) +
-    Taken(StopButton);
+  Fixed := Taken(BuildButton) + Taken(ProgramRunButton) + Taken(DebugButton) +
+    Taken(ProgramStopButton);
   WithMode := Fixed + Taken(ModeButton);
   WithPlatform := WithMode + Taken(PlatformButton);
   DisableAlign;
@@ -176,14 +176,14 @@ begin
     ModeButton.Visible := FFacts.HasProject and (FFacts.ActiveMode <> '') and
       (WithMode <= FRoom);
     PlatformButton.Visible := FFacts.HasProject and
-      (WithPlatform <= FRoom);
+      (FFacts.ActivePlatform.Os <> '') and (WithPlatform <= FRoom);
     Wanted := 0;
     Place(ModeButton);
     Place(PlatformButton);
     Place(BuildButton);
-    Place(RunButton);
+    Place(ProgramRunButton);
     Place(DebugButton);
-    Place(StopButton);
+    Place(ProgramStopButton);
     if Wanted <> Width then
       SetBounds(Left + Width - Wanted, Top, Wanted, Height);
   finally
