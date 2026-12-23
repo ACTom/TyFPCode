@@ -10,7 +10,7 @@ uses
 type
   TTyEditorTabKind = (etkWelcome, etkCode, etkModule, etkText, etkMerge,
     etkFlow);
-  TTyModuleView = (mvCode, mvLfm);
+  TTyModuleView = (mvCode, mvLfm, mvDesign);
   TTyIntegerArray = array of Integer;
 
   TTyEditorTab = record

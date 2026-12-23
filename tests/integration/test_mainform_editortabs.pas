@@ -78,7 +78,7 @@ type
     procedure AUnitWithAFormShowsTheSwitcher;
     procedure APlainUnitHidesTheSwitcher;
     procedure ChoosingLfmShowsTheFormText;
-    procedure F12TogglesCodeAndLfm;
+    procedure F12TogglesCodeAndDesign;
     procedure AnLfmEditSurvivesSwitchingBack;
     procedure ClosingTheModulePromptsForAnUnsavedLfm;
     procedure TheBreadcrumbNamesTheFileAndTheSymbol;
@@ -761,7 +761,8 @@ begin
   AssertTrue('the unit opens', FForm.OpenDocument(CopyModule));
   AssertTrue('a unit with a form shows the switch', ModuleSwitch.Visible);
   AssertEquals('it offers code first', 'Code', ModuleSwitch.Items[0]);
-  AssertEquals('then the form text', 'LFM', ModuleSwitch.Items[1]);
+  AssertEquals('then the design', 'Design', ModuleSwitch.Items[1]);
+  AssertEquals('then the form text', 'LFM', ModuleSwitch.Items[2]);
   AssertEquals('and starts on code', 0, ModuleSwitch.ItemIndex);
   AssertEquals('the module is one tab', 1, Strip.Tabs.Count);
 end;
@@ -775,7 +776,7 @@ end;
 procedure TMainFormEditorTabsTests.ChoosingLfmShowsTheFormText;
 begin
   FForm.OpenDocument(CopyModule);
-  ModuleSwitch.ItemIndex := 1;
+  ModuleSwitch.ItemIndex := 2;
   AssertTrue('the form text is the active document',
     SameFileName(FRoot + 'module_demo.lfm', FForm.Controller.Document.Path));
   AssertTrue('and the editor shows it', Pos('object ModuleDemoForm',
@@ -783,24 +784,25 @@ begin
   AssertEquals('still one tab', 1, Strip.Tabs.Count);
 end;
 
-procedure TMainFormEditorTabsTests.F12TogglesCodeAndLfm;
+procedure TMainFormEditorTabsTests.F12TogglesCodeAndDesign;
 begin
   FForm.OpenDocument(CopyModule);
   Press(VK_F12, []);
-  AssertTrue('F12 shows the form text',
-    SameFileName(FRoot + 'module_demo.lfm', FForm.Controller.Document.Path));
-  Press(VK_F12, []);
-  AssertTrue('F12 again shows the code',
+  AssertEquals('F12 shows the design, as in Lazarus', 1,
+    ModuleSwitch.ItemIndex);
+  AssertTrue('of the unit, not its form text',
     SameFileName(FRoot + 'module_demo.pas', FForm.Controller.Document.Path));
+  Press(VK_F12, []);
+  AssertEquals('F12 again shows the code', 0, ModuleSwitch.ItemIndex);
 end;
 
 procedure TMainFormEditorTabsTests.AnLfmEditSurvivesSwitchingBack;
 begin
   FForm.OpenDocument(CopyModule);
-  ModuleSwitch.ItemIndex := 1;
+  ModuleSwitch.ItemIndex := 2;
   FForm.Controller.Document.ReplaceText(UnicodeString('object Edited: TForm'#13#10'end'#13#10));
   ModuleSwitch.ItemIndex := 0;
-  ModuleSwitch.ItemIndex := 1;
+  ModuleSwitch.ItemIndex := 2;
   AssertTrue('the form edit is still there',
     Pos('Edited', UTF8Encode(FForm.Controller.Document.Text)) > 0);
   AssertEquals('and the module tab keeps its caption', 'module_demo.pas',
@@ -812,7 +814,7 @@ end;
 procedure TMainFormEditorTabsTests.ClosingTheModulePromptsForAnUnsavedLfm;
 begin
   FForm.OpenDocument(CopyModule);
-  ModuleSwitch.ItemIndex := 1;
+  ModuleSwitch.ItemIndex := 2;
   FForm.Controller.Document.ReplaceText(UnicodeString('object Edited: TForm'#13#10'end'#13#10));
   FDialogs.UnsavedChoice := tucCancel;
   AssertFalse('cancel at the form''s prompt keeps the module', FForm.CloseTab(0));

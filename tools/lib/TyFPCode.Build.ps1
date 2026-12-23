@@ -54,6 +54,7 @@ function Register-TyFPCodePinnedDependencies {
         atflatcontrols_package = 'deps/atflatcontrols/atflatcontrols/atflatcontrols_package.lpk'
         atsynedit_package = 'deps/atsynedit/atsynedit/atsynedit_package.lpk'
         tycontrols = 'deps/tycontrols/tycontrols.lpk'
+        tycontrols_db = 'deps/tycontrols/tycontrols_db.lpk'
     }
     foreach ($packageName in $pinnedPackages.Keys) {
         if ($registeredLinks -match [regex]::Escape('"' + $packageName + '"')) {

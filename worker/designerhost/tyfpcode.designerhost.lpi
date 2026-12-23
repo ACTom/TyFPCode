@@ -14,9 +14,9 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="411"/>
+      <RevisionNr Value="412"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode designer host" InternalName="tyfpcode-designerhost" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-designerhost.exe" ProductName="TyFPCode" ProductVersion="0.9.411.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode designer host" InternalName="tyfpcode-designerhost" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-designerhost.exe" ProductName="TyFPCode" ProductVersion="0.9.412.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>
@@ -27,7 +27,7 @@
             <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-designerhost"/>
           </Target>
           <SearchPaths>
-            <OtherUnitFiles Value="../../src/design"/>
+            <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime"/>
             <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-designerhost"/>
           </SearchPaths>
           <CodeGeneration>
@@ -63,6 +63,15 @@
     </RunParams>
     <RequiredPackages>
       <Item>
+        <PackageName Value="IDEIntf"/>
+      </Item>
+      <Item>
+        <PackageName Value="SynEdit"/>
+      </Item>
+      <Item>
+        <PackageName Value="tycontrols_db"/>
+      </Item>
+      <Item>
         <PackageName Value="atflatcontrols_package"/>
       </Item>
       <Item>
@@ -84,6 +93,10 @@
         <Filename Value="tyfpcode.designerhost.engine.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.profile.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -92,7 +105,7 @@
       <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-designerhost"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="../../src/design"/>
+      <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime"/>
       <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-designerhost"/>
     </SearchPaths>
     <CodeGeneration>

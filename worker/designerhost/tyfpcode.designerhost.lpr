@@ -4,7 +4,8 @@ program tyfpcode.designerhost;
 
 uses
   Interfaces, Forms, SysUtils, Classes,
-  tyfpcode.design.protocol, tyfpcode.designerhost.engine;
+  tyfpcode.design.protocol, tyfpcode.designerhost.engine,
+  tyfpcode.designerhost.profile;
 
 {$R *.res}
 
@@ -78,6 +79,7 @@ var
   GenerationText: string;
   Generation: Int64;
   ProfileKey: string;
+  ProfileReason: string;
   SessionId: string;
   Startup: TTyDesignerResponse;
 begin
@@ -93,6 +95,7 @@ begin
     Halt(1);
   end;
   Application.Initialize;
+  LoadDefaultDesignerProfile(ProfileReason);
   SessionId := ArgumentValue('session');
   if SessionId = '' then
     SessionId := 'designer-1';
@@ -111,6 +114,7 @@ begin
     Startup.LfmDocumentVersion := Engine.LfmDocumentVersion;
     Startup.DesignRevision := Engine.DesignRevision;
     Startup.FrameGeneration := Engine.FrameGeneration;
+    Startup.Reason := ProfileReason;
     Respond(Startup);
     RunLoop(Engine);
   finally
