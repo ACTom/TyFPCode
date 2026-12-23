@@ -250,7 +250,7 @@ numbers of the Release build are within a few milliseconds of these.
 | What | Budget | Measured |
 | --- | --- | --- |
 | The members of the controller (348) after a dot, from the last key; 150 ms of it is the rest | 350 ms | 265 to 330 ms; the first time after the project opened 750 to 920 ms |
-| All names after a letter, from the last key | 350 ms | 310 to 410 ms |
+| All names after a letter, from the last key | 350 ms | 150 ms for keywords and snippets, 310 to 410 ms for the worker's 500 names, so up to 60 ms over |
 | A key until its character is painted, with the list open | 16 ms | 10 to 13 ms; the list follows as a step of its own, 11 to 25 ms |
 | A key with the hints on, and off | the same | 13.6 ms and 15.5 ms; Release 10.5 ms and 11.1 ms |
 | The worker's own time for members, all names, parameters, an explanation | | 40, 110, 30 and 30 ms |
