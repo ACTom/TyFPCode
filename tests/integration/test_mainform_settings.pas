@@ -501,10 +501,21 @@ end;
 procedure TMainFormSettingsTests.ChangesOfTheSettingsFileActAtOnce;
 var
   Path: string;
+
+  procedure WaitFor(const AText: string);
+  var
+    Deadline: QWord;
+  begin
+    Deadline := GetTickCount64 + 20000;
+    while (not FileExists(Path) or (Pos(AText, ReadTestFile(Path)) = 0)) and
+      (GetTickCount64 < Deadline) do
+      PollFor(50);
+  end;
+
 begin
-  Put(PrefFontSize, '14');
-  PollFor(1300);
   Path := Form.Settings.Path;
+  Put(PrefFontSize, '14');
+  WaitFor(PrefFontSize + '=14');
   WriteTestFile(Path, StringReplace(ReadTestFile(Path), PrefFontSize + '=14',
     PrefFontSize + '=17', []) + 'keys.workbench.run=Ctrl+Alt+F9'#10);
   PollFor(1500);
@@ -512,7 +523,7 @@ begin
   AssertEquals('a key', 'Ctrl+Alt+F9',
     Form.Keybindings.ChordOf('workbench.run'));
   Put(PrefTabSize, '7');
-  PollFor(1300);
+  WaitFor(PrefTabSize + '=7');
   AssertTrue('and it is not written over', Pos(PrefFontSize + '=17',
     ReadTestFile(Path)) > 0);
 end;
