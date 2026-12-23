@@ -9,9 +9,11 @@ uses
   tyfpcode.worker.mirrors;
 
 const
-  WorkerCompletionCap = 200;
+  WorkerCompletionCap = 500;
   WorkerNoMirror = 'the worker holds no mirror for ';
   WorkerNotAnIdentifier = 'there is no identifier at that position';
+  WorkerNothingToComplete = 'there is nothing to complete at that position';
+  WorkerNoRoutine = 'there is no routine at that position';
   WorkerNotInitialised = 'the worker has no analysis context';
 
 type
@@ -27,6 +29,14 @@ type
     procedure AnswerCompletion(const ARequest: TTyLangRequest;
       var AResponse: TTyLangResponse);
     procedure AnswerDefinition(const ARequest: TTyLangRequest;
+      var AResponse: TTyLangResponse);
+    procedure AnswerSignature(const ARequest: TTyLangRequest;
+      var AResponse: TTyLangResponse);
+    procedure AnswerHover(const ARequest: TTyLangRequest;
+      var AResponse: TTyLangResponse);
+    procedure AnswerCompleteCode(const ARequest: TTyLangRequest;
+      var AResponse: TTyLangResponse);
+    procedure AnswerJump(const ARequest: TTyLangRequest;
       var AResponse: TTyLangResponse);
     procedure AnswerDiagnostics(const ARequest: TTyLangRequest;
       var AResponse: TTyLangResponse);
@@ -50,7 +60,7 @@ implementation
 uses
   CodeCache, CodeToolManager, CodeToolsConfig, CodeTree, CodeAtom,
   CustomCodeTool, PascalParserTool, FindDeclarationTool, IdentCompletionTool,
-  DefineTemplates, AVL_Tree;
+  DefineTemplates, AVL_Tree, tyfpcode.lang.match, tyfpcode.worker.hints;
 
 constructor TTyWorkerEngine.Create;
 begin
@@ -157,6 +167,11 @@ begin
     Options.Free;
   end;
 
+  with CodeToolBoss.SourceChangeCache.BeautifyCodeOptions do
+  begin
+    ClassHeaderComments := False;
+    ClassImplementationComments := False;
+  end;
   InstallContext;
   FInitialised := True;
   Result := True;
@@ -192,9 +207,10 @@ procedure TTyWorkerEngine.AnswerCompletion(const ARequest: TTyLangRequest;
 var
   Buffer: Pointer;
   Version: Int64;
-  Index, Shown: Integer;
+  Index: Integer;
   Item: TIdentifierListItem;
   Kind: string;
+  Match: TTyMatchKind;
 begin
   if not ResolveMirror(ARequest, Buffer, Version, AResponse) then
     Exit;
@@ -208,21 +224,32 @@ begin
     Exit;
   end;
 
-  CodeToolBoss.IdentifierList.Prefix := ARequest.Prefix;
-  Shown := CodeToolBoss.IdentifierList.GetFilteredCount;
-  if Shown > WorkerCompletionCap then
-  begin
-    AResponse.Truncated := True;
-    Shown := WorkerCompletionCap;
-  end;
-  for Index := 0 to Shown - 1 do
-  begin
-    Item := CodeToolBoss.IdentifierList.FilteredItems[Index];
-    Kind := '';
-    if Item.GetDesc <> ctnNone then
-      Kind := NodeDescriptionAsString(Item.GetDesc);
-    AResponse.AddItem(Item.Identifier, Kind, '', 0, 0, 0);
-  end;
+  CodeToolBoss.IdentifierList.Prefix := '';
+  for Match := High(TTyMatchKind) downto tmkMiddle do
+    for Index := 0 to CodeToolBoss.IdentifierList.GetFilteredCount - 1 do
+    begin
+      Item := CodeToolBoss.IdentifierList.FilteredItems[Index];
+      if MatchOf(Item.Identifier, ARequest.Prefix) <> Match then
+        Continue;
+      if Length(AResponse.Items) = WorkerCompletionCap then
+      begin
+        AResponse.Truncated := True;
+        Break;
+      end;
+      Kind := '';
+      if Item.GetDesc <> ctnNone then
+        Kind := NodeDescriptionAsString(Item.GetDesc);
+      AResponse.AddItem(Item.Identifier, Kind, '', 0, 0, Item.Level);
+      with AResponse.Items[High(AResponse.Items)] do
+      begin
+        Declaration := ItemDeclaration(Item);
+        TakesParameters := ItemTakesParameters(Item);
+        Fit := Ord(icompIncompatible) - Ord(Item.Compatibility);
+        if Item.Tool <> nil then
+          Origin := ChangeFileExt(ExtractFileName(
+            Item.Tool.MainFilename), '');
+      end;
+    end;
   if Length(AResponse.Items) = 0 then
     AResponse.Outcome := loEmpty
   else
@@ -247,6 +274,183 @@ begin
       AResponse.Outcome := loEmpty
     else
       AResponse.Outcome := loUnknown;
+    Exit;
+  end;
+  AResponse.AddItem(ExtractFileName(Target.Filename), '', Target.Filename,
+    NewY, NewX, 0);
+  AResponse.Outcome := loOk;
+end;
+
+procedure TTyWorkerEngine.AnswerSignature(const ARequest: TTyLangRequest;
+  var AResponse: TTyLangResponse);
+var
+  Buffer: Pointer;
+  Contexts: TCodeContextInfo;
+  Index: Integer;
+  Known: TStringList;
+  Routine: string;
+  Start: TCodeXYPosition;
+  Order: array of TCodeContextInfoItem;
+  Version: Int64;
+
+  procedure InSourceOrder(AContexts: TCodeContextInfo);
+  var
+    From, Place: Integer;
+  begin
+    SetLength(Order, AContexts.Count);
+    for From := 0 to High(Order) do
+    begin
+      Place := From;
+      while (Place > 0) and (AContexts[From].Expr.Context.Node <> nil) and
+        (Order[Place - 1].Expr.Context.Tool =
+        AContexts[From].Expr.Context.Tool) and
+        (Order[Place - 1].Expr.Context.Node.StartPos >
+        AContexts[From].Expr.Context.Node.StartPos) do
+      begin
+        Order[Place] := Order[Place - 1];
+        Dec(Place);
+      end;
+      Order[Place] := AContexts[From];
+    end;
+  end;
+
+begin
+  Order := nil;
+  if not ResolveMirror(ARequest, Buffer, Version, AResponse) then
+    Exit;
+  Contexts := nil;
+  Known := TStringList.Create;
+  try
+    if not CodeToolBoss.FindCodeContext(TCodeBuffer(Buffer),
+      ARequest.Column, ARequest.Line, Contexts) or (Contexts = nil) then
+    begin
+      AResponse.Outcome := loEmpty;
+      Exit;
+    end;
+    Start := CleanCodeXYPosition;
+    if Contexts.Tool <> nil then
+      Contexts.Tool.CleanPosToCaret(Contexts.ProcNameAtom.EndPos, Start);
+    InSourceOrder(Contexts);
+    for Index := 0 to High(Order) do
+    begin
+      Routine := RoutineOf(Order[Index]);
+      if (Routine = '') or (Known.IndexOf(Routine) >= 0) then
+        Continue;
+      Known.Add(Routine);
+      AResponse.AddItem(Routine, '', '', Start.Y, Start.X,
+        Contexts.ParameterIndex - 1);
+    end;
+  finally
+    Known.Free;
+    Contexts.Free;
+  end;
+  if Length(AResponse.Items) = 0 then
+    AResponse.Outcome := loEmpty
+  else
+    AResponse.Outcome := loOk;
+end;
+
+procedure TTyWorkerEngine.AnswerHover(const ARequest: TTyLangRequest;
+  var AResponse: TTyLangResponse);
+var
+  BlockBottom, BlockTop, NewTopLine, NewX, NewY: Integer;
+  Buffer: Pointer;
+  Hint: string;
+  Mark: Integer;
+  Target: TCodeBuffer;
+  Version: Int64;
+begin
+  if not ResolveMirror(ARequest, Buffer, Version, AResponse) then
+    Exit;
+  Hint := Trim(CodeToolBoss.FindSmartHint(TCodeBuffer(Buffer),
+    ARequest.Column, ARequest.Line));
+  Mark := LastDelimiter(#10#13, Hint);
+  if Mark > 0 then
+    Hint := Trim(Copy(Hint, 1, Mark))
+  else if Pos('.pas(', Hint) + Pos('.pp(', Hint) + Pos('.inc(', Hint) > 0
+    then
+    Hint := '';
+  if Hint = '' then
+  begin
+    AResponse.Outcome := loEmpty;
+    Exit;
+  end;
+  AResponse.AddItem(Spaced(Hint), '', '', 0, 0, 0);
+  if CodeToolBoss.FindDeclaration(TCodeBuffer(Buffer), ARequest.Column,
+    ARequest.Line, Target, NewX, NewY, NewTopLine, BlockTop, BlockBottom)
+    then
+    with AResponse.Items[0] do
+    begin
+      Path := Target.Filename;
+      Line := NewY;
+      Column := NewX;
+      Detail := CommentsAt(Target, NewX, NewY);
+    end;
+  AResponse.Outcome := loOk;
+end;
+
+procedure TTyWorkerEngine.AnswerCompleteCode(const ARequest: TTyLangRequest;
+  var AResponse: TTyLangResponse);
+var
+  Before: string;
+  BlockBottom, BlockTop, NewTopLine, NewX, NewY: Integer;
+  Buffer: Pointer;
+  Code, Target: TCodeBuffer;
+  Done: Boolean;
+  Version: Int64;
+begin
+  if not ResolveMirror(ARequest, Buffer, Version, AResponse) then
+    Exit;
+  Code := TCodeBuffer(Buffer);
+  Before := Code.Source;
+  with CodeToolBoss.SourceChangeCache.BeautifyCodeOptions do
+    if Pos(#13#10, Before) > 0 then
+      LineEnd := #13#10
+    else
+      LineEnd := #10;
+  try
+    Done := CodeToolBoss.CompleteCode(Code, ARequest.Column, ARequest.Line,
+      1, Target, NewX, NewY, NewTopLine, BlockTop, BlockBottom, False);
+    if not Done then
+    begin
+      AResponse.Outcome := loUnknown;
+      AResponse.Reason := CodeToolBoss.ErrorMessage;
+      if AResponse.Reason = '' then
+        AResponse.Reason := WorkerNothingToComplete;
+      Exit;
+    end;
+    if (Target <> Code) or (Code.Source = Before) then
+    begin
+      AResponse.Outcome := loEmpty;
+      Exit;
+    end;
+    AResponse.AddItem(Code.Source, '', ARequest.Path, NewY, NewX, 0);
+    AResponse.Outcome := loOk;
+  finally
+    if Code.Source <> Before then
+      Code.Source := Before;
+  end;
+end;
+
+procedure TTyWorkerEngine.AnswerJump(const ARequest: TTyLangRequest;
+  var AResponse: TTyLangResponse);
+var
+  BlockBottom, BlockTop, NewTopLine, NewX, NewY: Integer;
+  Buffer: Pointer;
+  Revertable: Boolean;
+  Target: TCodeBuffer;
+  Version: Int64;
+begin
+  if not ResolveMirror(ARequest, Buffer, Version, AResponse) then
+    Exit;
+  if not CodeToolBoss.JumpToMethod(TCodeBuffer(Buffer), ARequest.Column,
+    ARequest.Line, Target, NewX, NewY, NewTopLine, BlockTop, BlockBottom,
+    Revertable) then
+  begin
+    AResponse.Outcome := loUnknown;
+    AResponse.Reason := CodeToolBoss.ErrorMessage;
+    if AResponse.Reason = '' then
+      AResponse.Reason := WorkerNoRoutine;
     Exit;
   end;
   AResponse.AddItem(ExtractFileName(Target.Filename), '', Target.Filename,
@@ -607,6 +811,10 @@ begin
     lrkOutline: AnswerOutline(ARequest, Result);
     lrkReferences: AnswerReferences(ARequest, Result);
     lrkRename: AnswerRename(ARequest, Result);
+    lrkSignature: AnswerSignature(ARequest, Result);
+    lrkHover: AnswerHover(ARequest, Result);
+    lrkCompleteCode: AnswerCompleteCode(ARequest, Result);
+    lrkJump: AnswerJump(ARequest, Result);
     lrkShutdown: Result.Outcome := loOk;
   else
     Result.Outcome := loProtocolError;

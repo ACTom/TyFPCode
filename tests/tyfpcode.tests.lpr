@@ -77,6 +77,7 @@ uses
   test_lpitext,
   test_lpivalues,
   test_lpioptions,
+  test_match,
   test_lpiroundtrip,
   test_project,
   test_project_view,

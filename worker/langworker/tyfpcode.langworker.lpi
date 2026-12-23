@@ -72,6 +72,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="tyfpcode.worker.hints.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="tyfpcode.worker.mirrors.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>

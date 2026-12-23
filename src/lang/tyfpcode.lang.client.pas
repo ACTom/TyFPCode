@@ -238,7 +238,7 @@ var
 begin
   for Index := 0 to High(FPending) do
     if FPending[Index].Kind in [lrkCompletion, lrkDefinition, lrkReferences,
-      lrkRename] then
+      lrkRename, lrkSignature, lrkHover, lrkCompleteCode, lrkJump] then
       Exit(True);
   Result := False;
 end;
