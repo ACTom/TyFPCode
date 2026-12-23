@@ -18,6 +18,8 @@ type
     procedure Build(const AProjects: array of string;
       const AArguments: array of TStringArray);
     procedure BuildAll(const AProjects, AModes: array of string);
+    procedure BuildTogether(const AProjects: array of string;
+      const AArguments: TStringArray);
     function OutputOf(const AName, AMode: string): string;
     function OpenProject(const AName: string): TTyProject;
   protected
@@ -114,61 +116,67 @@ end;
 procedure TNewProjectsTests.Build(const AProjects: array of string;
   const AArguments: array of TStringArray);
 var
+  Arguments: TStringArray;
+begin
+  for Arguments in AArguments do
+    BuildTogether(AProjects, Arguments);
+end;
+
+procedure TNewProjectsTests.BuildTogether(const AProjects: array of string;
+  const AArguments: TStringArray);
+var
   Builds: array of TProcess;
   Deadline: QWord;
-  Index, Place, Variant: Integer;
+  Index: Integer;
   LazBuild: string;
   Origin: TTyToolchainOrigin;
   Reader: TStringList;
 
-  function LogOf(APlace: Integer): string;
+  function LogOf(AIndex: Integer): string;
   begin
     Result := IncludeTrailingPathDelimiter(FRoot) + 'build' +
-      IntToStr(APlace) + '.log';
+      IntToStr(AIndex) + '.log';
   end;
 
 begin
   LazBuild := FindLazBuildCandidate(Origin);
   AssertTrue('lazbuild is found', LazBuild <> '');
-  SetLength(Builds, Length(AProjects) * Length(AArguments));
+  SetLength(Builds, Length(AProjects));
   try
-    for Place := 0 to High(Builds) do
+    for Index := 0 to High(Builds) do
     begin
-      Index := Place div Length(AArguments);
-      Variant := Place mod Length(AArguments);
-      Builds[Place] := TProcess.Create(nil);
-      Builds[Place].Executable := GetEnvironmentVariable('ComSpec');
-      Builds[Place].Parameters.AddStrings(['/c', LazBuild]);
-      Builds[Place].Parameters.AddStrings(AArguments[Variant]);
-      Builds[Place].Parameters.AddStrings([Folder(ChangeFileExt(
-        AProjects[Index], '')) + AProjects[Index], '>', LogOf(Place),
+      Builds[Index] := TProcess.Create(nil);
+      Builds[Index].Executable := GetEnvironmentVariable('ComSpec');
+      Builds[Index].Parameters.AddStrings(['/c', LazBuild]);
+      Builds[Index].Parameters.AddStrings(AArguments);
+      Builds[Index].Parameters.AddStrings([Folder(ChangeFileExt(
+        AProjects[Index], '')) + AProjects[Index], '>', LogOf(Index),
         '2>&1']);
-      Builds[Place].Options := [poNoConsole];
-      Builds[Place].Execute;
+      Builds[Index].Options := [poNoConsole];
+      Builds[Index].Execute;
     end;
     Deadline := GetTickCount64 + BuildDeadlineMs;
-    for Place := 0 to High(Builds) do
+    for Index := 0 to High(Builds) do
     begin
-      while Builds[Place].Running and (GetTickCount64 < Deadline) do
+      while Builds[Index].Running and (GetTickCount64 < Deadline) do
         Sleep(20);
-      AssertFalse('the build ends', Builds[Place].Running);
+      AssertFalse('the build ends', Builds[Index].Running);
       Reader := TStringList.Create;
       try
-        Reader.LoadFromFile(LogOf(Place));
-        AssertEquals(AProjects[Place div Length(AArguments)] +
-          ' builds with ' + string.Join(' ', AArguments[Place mod
-          Length(AArguments)]) + ':'#10 + Reader.Text, 0,
-          Builds[Place].ExitCode);
+        Reader.LoadFromFile(LogOf(Index));
+        AssertEquals(AProjects[Index] + ' builds with ' +
+          string.Join(' ', AArguments) + ':'#10 + Reader.Text, 0,
+          Builds[Index].ExitCode);
       finally
         Reader.Free;
       end;
     end;
   finally
-    for Place := 0 to High(Builds) do
-      if Assigned(Builds[Place]) then
+    for Index := 0 to High(Builds) do
+      if Assigned(Builds[Index]) then
       begin
-        Builds[Place].WaitOnExit;
-        Builds[Place].Free;
+        Builds[Index].WaitOnExit;
+        Builds[Index].Free;
       end;
   end;
 end;
