@@ -36,6 +36,7 @@ type
     procedure TheProgramsExitEndsTheSession;
     procedure AnAdapterThatDiesFailsTheSessionAndSaysSo;
     procedure ARefusedEvaluationKeepsItsReason;
+    procedure APeekLeavesTheEvaluationAlone;
     procedure BreakpointStatesComeFromTheAnswer;
     procedure TerminatingEndsTheSessionWithoutAFailure;
     procedure BreakpointStatesFollowTheProgramsStart;
@@ -269,6 +270,32 @@ begin
   AssertEquals('a value replaces the refusal', '', FClient.EvaluationError);
   AssertEquals('and is kept', '10', FClient.Evaluation.Value);
   AssertEquals('for its expression', 'Total', FClient.EvaluationExpression);
+end;
+
+procedure TDebugClientTests.APeekLeavesTheEvaluationAlone;
+var
+  Value: TTyDebugValue;
+begin
+  LaunchAndRun;
+  StopAt(42, 1);
+  Value.Value := '10';
+  Value.TypeName := 'LongInt';
+  FClient.Evaluate('Total', 0);
+  Answer(LastRequest, dbgOk, EncodeDebugValue(Value), 1);
+  FClient.Peek('Count', 0);
+  AssertEquals('nothing is known yet', '', FClient.PeekedExpression);
+  Value.Value := '3';
+  Answer(LastRequest, dbgOk, EncodeDebugValue(Value), 1);
+  AssertEquals('Count', FClient.PeekedExpression);
+  AssertEquals('3', FClient.Peeked.Value);
+  AssertEquals('the asked one stays', 'Total',
+    FClient.EvaluationExpression);
+  AssertEquals('10', FClient.Evaluation.Value);
+  FClient.Peek('NoSuchName', 0);
+  Answer(LastRequest, dbgProtocolError, '', 1, 'Identifier not found');
+  AssertEquals('NoSuchName', FClient.PeekedExpression);
+  AssertEquals('an unknown name has no value', '', FClient.Peeked.Value);
+  AssertEquals('and no complaint', '', FClient.EvaluationError);
 end;
 
 procedure TDebugClientTests.BreakpointStatesComeFromTheAnswer;
