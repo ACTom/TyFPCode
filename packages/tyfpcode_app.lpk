@@ -16,7 +16,7 @@
     <Description Value="TyFPCode orchestration. Requires no widgetset, so it stays headlessly testable."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="423"/>
-    <Files Count="27">
+    <Files Count="28">
       <Item1>
         <Filename Value="..\src\app\tyfpcode.app.commandcenter.pas"/>
         <UnitName Value="tyfpcode.app.commandcenter"/>
@@ -125,6 +125,10 @@
         <Filename Value="..\src\app\tyfpcode.app.designdocuments.pas"/>
         <UnitName Value="tyfpcode.app.designdocuments"/>
       </Item27>
+      <Item28>
+        <Filename Value="..\src\app\tyfpcode.app.autosave.pas"/>
+        <UnitName Value="tyfpcode.app.autosave"/>
+      </Item28>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="1">

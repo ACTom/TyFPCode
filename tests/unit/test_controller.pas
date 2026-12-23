@@ -406,6 +406,13 @@ type
     procedure ArtifactPublishesOnlyOnExitZeroWithAnExistingFile;
     procedure SaveAsWritesTheChosenPathAndFollowsIt;
     procedure SaveAsCancelledByTheUserWritesNothing;
+    procedure SaveAsTakesTheFormAlong;
+    procedure SaveAsFromTheFormTakesTheUnitAlong;
+    procedure SaveAsAsksBeforeItReplacesAForm;
+    procedure SaveAsRefusesAFileThatIsOpen;
+    procedure SaveAsRefusesANameNoUnitCanHave;
+    procedure AClosedProjectIsNotRun;
+    procedure AQuietSaveSaysNothing;
     procedure SaveAsOverExistingTargetInvalidatesTheArtifact;
     procedure CloseIsRefusedWhenTheUserCancels;
     procedure ClosingIsRefusedAtTheFirstDocumentTheUserCancels;
@@ -3293,8 +3300,8 @@ begin
     FDialogs.SavePrompts);
   AssertEquals('the dialog is offered the current path',
     SourcePath('first.pas'), FDialogs.SuggestedSavePath);
-  AssertEquals('the chosen path receives the edited text', 'unit renamed;',
-    ReadSource('second.pas'));
+  AssertEquals('the chosen path receives the edited text under its name',
+    'unit second;', ReadSource('second.pas'));
   AssertEquals('the original file keeps the text it was opened with',
     'unit first;', ReadSource('first.pas'));
   AssertEquals('the document follows the chosen path',
@@ -3324,6 +3331,126 @@ begin
   AssertTrue('the unsaved edit survives', FController.Document.Modified);
 end;
 
+procedure TControllerTests.SaveAsTakesTheFormAlong;
+const
+  FormText = 'object Form1: TForm1'#10'end'#10;
+begin
+  WriteSource('first.pas', 'unit first;'#10'{$R *.lfm}'#10'end.');
+  WriteSource('first.lfm', FormText);
+  AssertTrue(FController.OpenFile(SourcePath('first.pas')));
+  FDialogs.AcceptSavePath(SourcePath('second.pas'));
+  AssertTrue(FController.SaveAs);
+  AssertEquals('the unit has its new name',
+    'unit second;'#10'{$R *.lfm}'#10'end.', ReadSource('second.pas'));
+  AssertEquals('a form that is not open is copied', FormText,
+    ReadSource('second.lfm'));
+
+  AssertTrue(FController.OpenFile(SourcePath('second.lfm')));
+  AssertTrue(FController.OpenFile(SourcePath('second.pas')));
+  FDialogs.AcceptSavePath(SourcePath('third.pas'));
+  AssertTrue(FController.SaveAs);
+  AssertEquals('one that is open goes along', FormText,
+    ReadSource('third.lfm'));
+  AssertTrue('and stays open under its new name',
+    FController.Documents.IndexOfPath(SourcePath('third.lfm')) >= 0);
+  AssertEquals('nothing is left of the old one', -1,
+    FController.Documents.IndexOfPath(SourcePath('second.lfm')));
+end;
+
+procedure TControllerTests.SaveAsFromTheFormTakesTheUnitAlong;
+begin
+  WriteSource('first.pas', 'unit first;'#10'{$R *.lfm}'#10'end.');
+  WriteSource('first.lfm', 'object Form1: TForm1'#10'end'#10);
+  AssertTrue(FController.OpenFile(SourcePath('first.pas')));
+  AssertTrue(FController.OpenFile(SourcePath('first.lfm')));
+  FDialogs.AcceptSavePath(SourcePath('second'));
+  AssertTrue(FController.SaveAs);
+  AssertEquals('the unit is asked for', SourcePath('first.pas'),
+    FDialogs.SuggestedSavePath);
+  AssertTrue('a missing extension is added',
+    FileExists(SourcePath('second.pas')));
+  AssertTrue(FileExists(SourcePath('second.lfm')));
+  AssertEquals('the form stays the shown half', SourcePath('second.lfm'),
+    FController.Document.Path);
+end;
+
+procedure TControllerTests.SaveAsAsksBeforeItReplacesAForm;
+begin
+  WriteSource('first.pas', 'unit first;'#10'{$R *.lfm}'#10'end.');
+  WriteSource('first.lfm', 'object Form1: TForm1'#10'end'#10);
+  WriteSource('second.lfm', 'object Other: TOther'#10'end'#10);
+  AssertTrue(FController.OpenFile(SourcePath('first.pas')));
+  FDialogs.AcceptSavePath(SourcePath('second.pas'));
+  FDialogs.ConfirmAnswer := False;
+  AssertFalse(FController.SaveAs);
+  AssertTrue('the form is named: ' + FDialogs.ConfirmQuestion,
+    Pos('second.lfm', FDialogs.ConfirmQuestion) > 0);
+  AssertFalse('nothing is written', FileExists(SourcePath('second.pas')));
+  AssertEquals('object Other: TOther'#10'end'#10, ReadSource('second.lfm'));
+end;
+
+procedure TControllerTests.SaveAsRefusesAFileThatIsOpen;
+begin
+  WriteSource('first.pas', 'unit first;');
+  WriteSource('second.pas', 'unit second;');
+  AssertTrue(FController.OpenFile(SourcePath('second.pas')));
+  AssertTrue(FController.OpenFile(SourcePath('first.pas')));
+  FDialogs.AcceptSavePath(SourcePath('second.pas'));
+  FDialogs.Messages.Clear;
+  AssertFalse('one file cannot be open twice', FController.SaveAs);
+  AssertEquals('the reason is told', 1, FDialogs.Messages.Count);
+  AssertTrue(FDialogs.Messages.Text,
+    Pos('second.pas', FDialogs.Messages.Text) > 0);
+  AssertEquals('unit second;', ReadSource('second.pas'));
+end;
+
+procedure TControllerTests.SaveAsRefusesANameNoUnitCanHave;
+begin
+  WriteSource('first.pas', 'unit first;');
+  WriteSource('notes.txt', 'words');
+  AssertTrue(FController.OpenFile(SourcePath('first.pas')));
+  FDialogs.AcceptSavePath(SourcePath('my unit.pas'));
+  FDialogs.Messages.Clear;
+  AssertFalse(FController.SaveAs);
+  AssertEquals(1, FDialogs.Messages.Count);
+  AssertFalse(FileExists(SourcePath('my unit.pas')));
+  AssertTrue(FController.OpenFile(SourcePath('notes.txt')));
+  FDialogs.AcceptSavePath(SourcePath('my notes.txt'));
+  AssertTrue('other files may have any name', FController.SaveAs);
+end;
+
+procedure TControllerTests.AClosedProjectIsNotRun;
+var
+  Path: string;
+begin
+  Path := CopyCorpusProject;
+  AssertTrue(FController.OpenProject(Path));
+  FController.SetStartupProject(Path);
+  FController.CloseProject;
+  AssertEquals('nothing is left to run', '',
+    FController.StartupProjectPath);
+  AssertTrue(FController.OpenProject(Path));
+  FController.SetStartupProject('D:\elsewhere\other.lpi');
+  FController.CloseProject;
+  AssertEquals('another one stays', 'D:\elsewhere\other.lpi',
+    FController.StartupProjectPath);
+end;
+
+procedure TControllerTests.AQuietSaveSaysNothing;
+var
+  Reason: string;
+begin
+  WriteSource('first.pas', 'unit first;');
+  AssertTrue(FController.OpenFile(SourcePath('first.pas')));
+  FEditorSurface.SimulateUserEdit('unit first; // edited');
+  WriteSource('first.pas', 'unit first; // by someone else');
+  FDialogs.Messages.Clear;
+  AssertFalse(FController.SaveQuietly(FController.Document, Reason));
+  AssertTrue('the reason is given back: ' + Reason,
+    Pos('changed on disk', Reason) > 0);
+  AssertEquals('and nobody is asked', 0, FDialogs.Messages.Count);
+end;
+
 procedure TControllerTests.SaveAsOverExistingTargetInvalidatesTheArtifact;
 begin
   WriteSource('first.pas', 'unit first;');
@@ -3337,7 +3464,7 @@ begin
   FDialogs.AcceptSavePath(SourcePath('second.pas'));
   AssertTrue('Save As over an existing target proceeds', FController.SaveAs);
 
-  AssertEquals('the existing target is overwritten', 'unit first;',
+  AssertEquals('the existing target is overwritten', 'unit second;',
     ReadSource('second.pas'));
   AssertFalse('the artifact of the old path is no longer offered',
     FController.ArtifactAvailable);

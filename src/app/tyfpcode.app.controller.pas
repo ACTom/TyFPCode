@@ -88,6 +88,12 @@ const
     'Open a Pascal source file before saving.';
 
 resourcestring
+  AppMessageSaveAsOpenFormat =
+    '%s is open in another tab. Close it before you save over it.';
+  AppMessageSaveAsNameFormat =
+    'A unit cannot be called "%s". Use letters, digits and underscores, ' +
+    'with a letter first.';
+  AppMessageSaveAsFormFormat = '%s exists already. Replace it?';
   AppMessageExternalNeedsDocument =
     'Open a file before reloading or merging it.';
   AppMessageReloadFailed = 'The file could not be reloaded: ';
@@ -310,7 +316,8 @@ type
   end;
 
   TTySaveInputsFunc = function: Boolean of object;
-  TTyDocumentEvent = procedure(ADocument: TTyDocument) of object;
+  TTyBeforeSaveEvent = procedure(ADocument: TTyDocument;
+    AByItself: Boolean) of object;
 
   TAppController = class
   private
@@ -393,7 +400,7 @@ type
     FRenameRequestPending: Boolean;
     FPrimaryConfigPath: string;
     FBuildsBeforeLaunch: Boolean;
-    FOnBeforeSave: TTyDocumentEvent;
+    FOnBeforeSave: TTyBeforeSaveEvent;
     FOnSaveInputs: TTySaveInputsFunc;
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
@@ -510,7 +517,11 @@ type
     function BuildModeOf(AProject: TTyProject): string;
     function LaunchIsFresh(AProject: TTyProject): Boolean;
     function LaunchPlan(const AArtifact, ARoot: string): TRunPlan;
+    function MayBecome(ADocument: TTyDocument;
+      const APath: string): Boolean;
     function StampOf(AProject: TTyProject): string;
+    function WriteDocument(ADocument: TTyDocument; AByItself: Boolean;
+      out AReason: string): Boolean;
     procedure PollProjectFile;
     function StartLaunch(AKind: TTyLaunchKind): Boolean;
     procedure ContinueLaunch;
@@ -777,7 +788,7 @@ type
     property BuildsBeforeLaunch: Boolean read FBuildsBeforeLaunch
       write FBuildsBeforeLaunch;
     property PrimaryConfigPath: string read FPrimaryConfigPath;
-    property OnBeforeSave: TTyDocumentEvent read FOnBeforeSave
+    property OnBeforeSave: TTyBeforeSaveEvent read FOnBeforeSave
       write FOnBeforeSave;
     property OnSaveInputs: TTySaveInputsFunc read FOnSaveInputs
       write FOnSaveInputs;
@@ -878,6 +889,9 @@ type
       AGraph: TTyWorkspaceGraph): Boolean;
     function Save: Boolean;
     function SaveAs: Boolean;
+    function SaveQuietly(ADocument: TTyDocument;
+      out AReason: string): Boolean;
+    function ReloadQuietly(out AError: string): Boolean;
     function Stop: Boolean;
     function OpenTerminal(const AId, AWorkingDirectory: string;
       const AProfile: TTyShellProfile; ACols, ARows: Integer;
@@ -3153,6 +3167,13 @@ begin
 end;
 
 function TAppController.ReloadActiveDocument(out AError: string): Boolean;
+begin
+  Result := ReloadQuietly(AError);
+  if not Result then
+    FDialogs.ReportMessage(AError);
+end;
+
+function TAppController.ReloadQuietly(out AError: string): Boolean;
 var
   Subject: TTyDocument;
   GraphIndex, ViewCount, Extra: Integer;
@@ -3163,7 +3184,6 @@ begin
   if not Assigned(Subject) then
   begin
     AError := AppMessageExternalNeedsDocument;
-    FDialogs.ReportMessage(AError);
     Exit;
   end;
   ViewCount := 1;
@@ -3175,8 +3195,7 @@ begin
     on E: Exception do
     begin
       AError := AppMessageReloadFailed + Subject.Path + ': ' + E.Message;
-      FDialogs.ReportMessage(AError);
-      Exit;
+        Exit;
     end;
   end;
   DropViewGraph(Subject);
@@ -7569,21 +7588,34 @@ end;
 
 function TAppController.SaveDocument(ADocument: TTyDocument): Boolean;
 var
+  Reason: string;
+begin
+  Result := WriteDocument(ADocument, False, Reason);
+  if not Result then
+    FDialogs.ReportMessage(Reason);
+end;
+
+function TAppController.SaveQuietly(ADocument: TTyDocument;
+  out AReason: string): Boolean;
+begin
+  Result := WriteDocument(ADocument, True, AReason);
+end;
+
+function TAppController.WriteDocument(ADocument: TTyDocument;
+  AByItself: Boolean; out AReason: string): Boolean;
+var
   GraphIndex: Integer;
 begin
   Result := False;
+  AReason := '';
   if ADocument.Encoding = teUnsupported then
-  begin
-    FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
+    AReason := AppMessageReadOnlyEncoding
+  else if not ADocument.CanSave then
+    AReason := AppMessageMixedLineEndings;
+  if AReason <> '' then
     Exit;
-  end;
-  if not ADocument.CanSave then
-  begin
-    FDialogs.ReportMessage(AppMessageMixedLineEndings);
-    Exit;
-  end;
   if Assigned(FOnBeforeSave) then
-    FOnBeforeSave(ADocument);
+    FOnBeforeSave(ADocument, AByItself);
   try
     if KeepIsCurrent(ADocument) then
       ADocument.SaveRecreatingMissingFile
@@ -7592,8 +7624,7 @@ begin
   except
     on E: Exception do
     begin
-      FDialogs.ReportMessage(AppMessageSaveFailed + ADocument.Path + ': ' +
-        E.Message);
+      AReason := AppMessageSaveFailed + ADocument.Path + ': ' + E.Message;
       Exit;
     end;
   end;
@@ -7604,33 +7635,115 @@ begin
   Result := True;
 end;
 
+function CopyBytes(const AFrom, ATo: string): Boolean;
+var
+  Bytes: TBytesStream;
+begin
+  Bytes := TBytesStream.Create;
+  try
+    Bytes.LoadFromFile(AFrom);
+    Bytes.SaveToFile(ATo);
+    Result := True;
+  finally
+    Bytes.Free;
+  end;
+end;
+
+function RenamedUnit(const AText: UnicodeString; const AName: string;
+  out ARenamed: UnicodeString): Boolean;
+var
+  Source: TTyFormUnit;
+begin
+  ARenamed := AText;
+  Source := TTyFormUnit.Create(AText);
+  try
+    Result := (Source.UnitHeading <> '') and
+      not SameText(Source.UnitHeading, AName) and
+      Source.SetUnitHeading(AName);
+    if Result then
+      ARenamed := Source.Text;
+  finally
+    Source.Free;
+  end;
+end;
+
+function TAppController.MayBecome(ADocument: TTyDocument;
+  const APath: string): Boolean;
+var
+  Name: string;
+  Renamed: UnicodeString;
+begin
+  Name := ChangeFileExt(ExtractFileName(APath), '');
+  Result := False;
+  if FStore.IndexOfPath(APath) >= 0 then
+    FDialogs.ReportMessage(Format(AppMessageSaveAsOpenFormat, [APath]))
+  else if IsPascalSourcePath(APath) and not IsValidIdent(Name, True) and
+    RenamedUnit(ADocument.Text, Name, Renamed) then
+    FDialogs.ReportMessage(Format(AppMessageSaveAsNameFormat, [Name]))
+  else
+    Result := True;
+end;
+
 function TAppController.SaveAs: Boolean;
 var
-  Path: string;
+  Form, Subject: TTyDocument;
+  FormPath, NewForm, Path: string;
+  Kept, Renamed: UnicodeString;
 begin
   Result := False;
-  if not Assigned(FStore.Active) then
+  Subject := FStore.Active;
+  if not Assigned(Subject) then
   begin
     FDialogs.ReportMessage(AppMessageSaveNeedsDocument);
     Exit;
   end;
-  if FStore.Active.Encoding = teUnsupported then
+  if UnitOfForm(Subject.Path, Path) and Assigned(DocumentOfPath(Path)) then
+    Subject := DocumentOfPath(Path);
+  if Subject.Encoding = teUnsupported then
   begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
   end;
-  if not FStore.Active.CanSave then
+  if not Subject.CanSave then
   begin
     FDialogs.ReportMessage(AppMessageMixedLineEndings);
     Exit;
   end;
-  if not FDialogs.AskSavePath(FStore.Active.Path, Path) then
+  if not FDialogs.AskSavePath(Subject.Path, Path) then
     Exit;
+  Path := ExpandFileName(Path);
+  if ExtractFileExt(Path) = '' then
+    Path := Path + ExtractFileExt(Subject.Path);
+  if SameFileName(Path, Subject.Path) then
+    Exit(SaveModule);
+  if not IsUnitWithForm(Subject.Path, FormPath) then
+    FormPath := '';
+  NewForm := ChangeFileExt(Path, ExtractFileExt(FormPath));
+  if not MayBecome(Subject, Path) or ((FormPath <> '') and
+    not MayBecome(Subject, NewForm)) then
+    Exit;
+  if (FormPath <> '') and FileExists(NewForm) and
+    not FDialogs.AskConfirmation(Format(AppMessageSaveAsFormFormat,
+    [NewForm])) then
+    Exit;
+  Form := DocumentOfPath(FormPath);
+  Kept := Subject.Text;
+  if IsPascalSourcePath(Path) and RenamedUnit(Kept,
+    ChangeFileExt(ExtractFileName(Path), ''), Renamed) then
+    CommitDocumentEdit(Subject, Renamed);
+  if Assigned(FOnBeforeSave) then
+    FOnBeforeSave(Subject, False);
   try
-    FStore.Active.SaveAs(Path);
+    Subject.SaveAs(Path);
+    if Assigned(Form) then
+      Form.SaveAs(NewForm)
+    else if FormPath <> '' then
+      CopyBytes(FormPath, NewForm);
   except
     on E: Exception do
     begin
+      if not SameFileName(Subject.Path, Path) then
+        CommitDocumentEdit(Subject, Kept);
       FDialogs.ReportMessage(AppMessageSaveFailed + Path + ': ' + E.Message);
       Exit;
     end;
@@ -8843,6 +8956,10 @@ end;
 
 procedure TAppController.CloseProject;
 begin
+  if Assigned(FProject) and SameProjectPath(FProject.Path,
+    FStartupProjectPath) then
+    FStartupProjectPath := '';
+  FLaunchAfterBuild := tlkNone;
   if Assigned(FProject) then
     FGraph.ExtractProject(FProject);
   FreeAndNil(FProject);

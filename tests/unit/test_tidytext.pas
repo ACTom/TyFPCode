@@ -13,6 +13,7 @@ type
     procedure BlanksAtTheEndOfLinesGo;
     procedure TheLastLineIsEnded;
     procedure WhatIsNotAskedForStays;
+    procedure LinesCanBeLeftAlone;
   end;
 
 implementation
@@ -40,6 +41,14 @@ end;
 procedure TTidyTextTests.WhatIsNotAskedForStays;
 begin
   AssertEquals('a  ', UTF8Encode(TidyText('a  ', False, False)));
+end;
+
+procedure TTidyTextTests.LinesCanBeLeftAlone;
+begin
+  AssertEquals('a'#10'b '#10'c'#10'd ', UTF8Encode(TidyText(
+    'a '#10'b '#10'c '#10'd ', True, False, [1, 3])));
+  AssertEquals('a'#13#10'b '#13#10'c', UTF8Encode(TidyText(
+    'a '#13#10'b '#13#10'c ', True, False, [1])));
 end;
 
 initialization
