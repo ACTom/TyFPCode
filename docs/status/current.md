@@ -143,7 +143,9 @@ on `feature/0.9-run-fixes` (0.9.418.0), recorded under "After the merge" in
 [`stage-3.md`](../acceptance/stage-3.md).
 The customer then asked for the TyControls upgrade. It is on `feature/0.9-tycontrols-performance` (0.9.419.0),
 stacked on the fixes: the pin `9556e311d` answers eleven of the twelve performance requests, and the workarounds
-for them are gone. Its record is [`tycontrols-4d.md`](../acceptance/tycontrols-4d.md).
+for them are gone. Its record is [`tycontrols-4d.md`](../acceptance/tycontrols-4d.md). The gate for both passed at
+`2a61886` (3855 tests) that night, on its second run; the customer passed the window check and the two branches
+merged in order.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |

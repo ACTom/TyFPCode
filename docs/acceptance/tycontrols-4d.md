@@ -3,8 +3,9 @@
 **Version:** `0.9.419.0`. **Branch:** `feature/0.9-tycontrols-performance`, stacked on `feature/0.9-run-fixes`.
 **Asked for:** by the customer on 2026-12-23, after the merge of 0.9.417.0: upgrade TyControls.
 **Plan:** none of its own, like the move before it ([`tycontrols-4c.md`](tycontrols-4c.md)).
-**Gate:** not run yet.
-**Window check:** not done yet.
+**Gate:** passed at `2a61886` (0.9.419.0, 3855 tests, no failure) on 2026-12-23, on its second run, in 37 minutes. It
+covers `feature/0.9-run-fixes` too.
+**Window check:** passed by the customer on 2026-12-23. **Accepted** 2026-12-23; the two branches merge in order.
 
 The pin went from `0e2f47580` to `9556e311d`, TyControls' `main` of that day, 49 commits. The licence manifest
 was regenerated and the notice names the new revision. All nine programs and the test program compiled without
@@ -86,6 +87,12 @@ is left for TyControls there is the number of windows, which is R36.
   had changed its scale. TyControls scales a kept content when the popover opens next, so the test opens it, and
   opens it again to see that it does not grow twice. Turning `KeepContent` off fails
   `ThePopoversKeepTheirWindowsBetweenShows`.
+- The first gate run, at `b24dd5c`, lost two tests. `CopyPathCopiesOnlyARealFile` read an older text from the
+  clipboard: it began in the second in which the remote session was connected again, and the remote client
+  most likely sent its own clipboard. `TypingIntoALargeUnitIsCheap` took 10.16 ms of its 8 while nine test
+  programs of other work ran; the old and the new pin side by side cost the same (42.5 and 41.2 ms for a
+  character with its painting). The two processor budgets of `TMainFormIdleTests` now take the best of five
+  rounds. Reading the whole text again for each character costs 9.77 ms and still fails; normal is about 4 ms.
 - `TNewProjectsTests` built Debug and Release of one project at the same time; now and then one of the two could
   not write the project's `.res`. The modes of one project are built one after the other now.
 
