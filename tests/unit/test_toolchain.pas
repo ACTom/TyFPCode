@@ -85,6 +85,22 @@ begin
     Windows.SetEnvironmentVariable(PChar(AName), PChar(AValue));
 end;
 
+procedure StartOnce(const AExecutable: string);
+var
+  First: TProcess;
+begin
+  First := TProcess.Create(nil);
+  try
+    First.Executable := AExecutable;
+    First.Parameters.Add('--ty-tree-flood');
+    First.Parameters.Add('0');
+    First.Options := [poNoConsole, poWaitOnExit];
+    First.Execute;
+  finally
+    First.Free;
+  end;
+end;
+
 function SharedFakeCompilerDirectory: string;
 const
   FakeNames: array[0..4] of string =
@@ -100,6 +116,9 @@ begin
         PChar(IncludeTrailingPathDelimiter(SharedFakeDirectory) +
         FakeNames[I] + '.exe'), False) then
         RaiseLastOSError;
+    for I := Low(FakeNames) to High(FakeNames) do
+      StartOnce(IncludeTrailingPathDelimiter(SharedFakeDirectory) +
+        FakeNames[I] + '.exe');
   end;
   Result := SharedFakeDirectory;
 end;
@@ -124,6 +143,7 @@ begin
   Result := IncludeTrailingPathDelimiter(ADirectory) + 'fpc.exe';
   AssertTrue('copy fake compiler to ' + Result,
     Windows.CopyFile(PChar(ParamStr(0)), PChar(Result), False));
+  StartOnce(Result);
 end;
 
 function TToolchainTests.TryReadFakePid(out APid: DWord): Boolean;
