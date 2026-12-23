@@ -32,6 +32,7 @@ type
     procedure AChangeIsToldOnce;
     procedure AnUnknownSettingIsAnError;
     procedure WordsFindASetting;
+    procedure ALazarusFolderWithoutLazbuildIsTold;
   end;
 
 implementation
@@ -214,6 +215,21 @@ begin
     if OptionMatches(Option, 'BRACKET close') then
       Found := Found + Option.Id + ';';
   AssertEquals(PrefPairs + ';', Found);
+end;
+
+procedure TPreferenceTests.ALazarusFolderWithoutLazbuildIsTold;
+var
+  Folder: string;
+begin
+  AssertEquals('', FPreferences.Remark(PrefLazarusFolder));
+  Folder := IncludeTrailingPathDelimiter(FRoot) + 'lazarus';
+  AssertTrue(ForceDirectories(Folder));
+  FPreferences.Put(PrefLazarusFolder, Folder);
+  AssertEquals('(not used: there is no lazbuild in it)',
+    FPreferences.Remark(PrefLazarusFolder));
+  WriteTestFile(IncludeTrailingPathDelimiter(Folder) + LazbuildProgram,
+    'x');
+  AssertEquals('', FPreferences.Remark(PrefLazarusFolder));
 end;
 
 initialization

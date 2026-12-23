@@ -50,6 +50,7 @@ type
     procedure TheFindBarClosesWithEscape;
     procedure GoToLineAsksForALine;
     procedure BackReturnsFromAJump;
+    procedure BackLeavesTheDesign;
     procedure ProblemsAreVisitedInTurn;
     procedure SaveAsGivesTheTabItsNewName;
     procedure SaveAsTakesTheFormAlong;
@@ -479,6 +480,21 @@ begin
   AssertEquals('and column', 2, Editor.Carets[0].PosX);
   Item('&Search > Forward').Click;
   AssertEquals('and forward again', 2, Editor.Carets[0].PosY);
+end;
+
+procedure TMainFormCommandsTests.BackLeavesTheDesign;
+begin
+  MakeFile('b.lfm', SampleLfm);
+  Open('b.pas', 'unit b;'#10'{$R *.lfm}'#10'end.'#10);
+  PickLine('3');
+  ModuleSwitch.ItemIndex := 1;
+  Form.Poll;
+  AssertTrue(Form.EditorTabs[Form.EditorTabs.Active].View = mvDesign);
+  Press(VK_LEFT, [ssAlt]);
+  Form.Poll;
+  AssertTrue('the line can be seen',
+    Form.EditorTabs[Form.EditorTabs.Active].View = mvCode);
+  AssertEquals(0, Editor.Carets[0].PosY);
 end;
 
 procedure TMainFormCommandsTests.ProblemsAreVisitedInTurn;

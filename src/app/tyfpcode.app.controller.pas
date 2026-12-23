@@ -323,6 +323,7 @@ type
   private
     FLastOpenReason: TTyOpenReason;
     FFocusRevision: QWord;
+    FJumps: QWord;
     FActiveConfiguration: string;
     FActiveProfileName: string;
     FActiveTarget: TTyBuildTarget;
@@ -721,7 +722,6 @@ type
     procedure PollTaskRuns;
     procedure PollTerminals;
     procedure RebuildAnalysisContext;
-    procedure RenewAnalysisContext;
     function AnalysisKey: string;
     function LoneAnalysisPath: string;
     procedure ReleaseRunner;
@@ -788,6 +788,7 @@ type
     function TakeCreatedDesign: string;
     property ProjectRevision: Integer read FProjectRevision;
     procedure UsePrimaryConfig(const APath: string);
+    procedure RenewAnalysisContext;
     property BuildsBeforeLaunch: Boolean read FBuildsBeforeLaunch
       write FBuildsBeforeLaunch;
     property PrimaryConfigPath: string read FPrimaryConfigPath;
@@ -1079,6 +1080,7 @@ type
     property Documents: TTyDocumentStore read FStore;
     property LastOpenReason: TTyOpenReason read FLastOpenReason;
     property FocusRevision: QWord read FFocusRevision;
+    property Jumps: QWord read FJumps;
     property LastBuildSucceeded: Boolean read FBuildSucceeded;
     property LastExitCode: Integer read FLastExitCode;
     property LastStopOutcome: TProcessStopOutcome read FLastStopOutcome;
@@ -2824,6 +2826,7 @@ procedure TAppController.NavigateEditorTo(ALine, AColumn: Integer);
 begin
   FEditorView.NavigateTo(ALine, AColumn);
   Inc(FFocusRevision);
+  Inc(FJumps);
 end;
 
 function TAppController.CloseDocument(AIndex: Integer): Boolean;

@@ -282,6 +282,7 @@ type
     FModuleSwitch: TTySegmented;
     FSyncedDocumentPath: string;
     FSyncedFocusRevision: QWord;
+    FSyncedJumps: QWord;
     FStartCenterModel: TTyStartCenterModel;
     FStartCenterRevision: QWord;
     FWelcomeRecent: array of string;
@@ -1854,7 +1855,10 @@ begin
       else
         FMainMenu.Images := nil;
     PrefLazarusFolder:
-      RefreshCommandState;
+      begin
+        FController.RenewAnalysisContext;
+        RefreshCommandState;
+      end;
     PrefConfigFolder:
       FController.UsePrimaryConfig(FPreferences.Value(PrefConfigFolder));
     PrefBuildFirst:
@@ -6826,7 +6830,7 @@ var
   Index, TabIndex: Integer;
   Tab: TTyEditorTab;
   Path: string;
-  AsPreview: Boolean;
+  AsPreview, Jumped: Boolean;
   Displaced: TStringList;
 begin
   for TabIndex := 0 to FEditorTabs.Count - 1 do
@@ -6875,6 +6879,8 @@ begin
     (not SameFileName(FController.Document.Path, FSyncedDocumentPath) or
     (FController.FocusRevision <> FSyncedFocusRevision)) then
   begin
+    Jumped := FController.Jumps <> FSyncedJumps;
+    FSyncedJumps := FController.Jumps;
     FSyncedDocumentPath := FController.Document.Path;
     FSyncedFocusRevision := FController.FocusRevision;
     TabIndex := FEditorTabs.IndexOfPath(FController.Document.Path);
@@ -6886,7 +6892,8 @@ begin
       begin
         if SameFileName(FController.Document.Path, FEditorTabs[TabIndex].FormPath) then
           FEditorTabs.SetView(TabIndex, mvLfm)
-        else if FEditorTabs[TabIndex].View = mvLfm then
+        else if (FEditorTabs[TabIndex].View = mvLfm) or (Jumped and
+          (FEditorTabs[TabIndex].View = mvDesign)) then
           FEditorTabs.SetView(TabIndex, mvCode);
       end;
     end;

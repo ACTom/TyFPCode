@@ -61,6 +61,7 @@ const
   PrefBuildFirst = 'run.build-first';
   PrefShowOutput = 'build.show-output';
   PrefLazarusFolder = 'build.lazarus-folder';
+  LazbuildProgram = {$IFDEF WINDOWS}'lazbuild.exe'{$ELSE}'lazbuild'{$ENDIF};
   PrefConfigFolder = 'build.config-folder';
   PrefCrossCompilers = UserSettingsCrossCompilersKey;
   PrefProjectsFolder = UserSettingsProjectsFolderKey;
@@ -262,6 +263,7 @@ resourcestring
   PrefShowOutputTitle = 'Show the output of a build';
   PrefShowOutputDetail = 'Opens the Output page when a build starts. A ' +
     'build that fails always shows its problems.';
+  PrefLazarusFolderUnused = '(not used: there is no lazbuild in it)';
   PrefLazarusFolderTitle = 'Lazarus folder';
   PrefLazarusFolderDetail = 'The folder with lazbuild. When empty, it is ' +
     'looked for in the usual places.';
@@ -560,6 +562,10 @@ end;
 function TTyPreferences.Remark(const AId: string): string;
 begin
   Result := '';
+  if (AId = PrefLazarusFolder) and (Value(AId) <> '') and
+    not FileExists(IncludeTrailingPathDelimiter(Value(AId)) +
+    LazbuildProgram) then
+    Result := PrefLazarusFolderUnused;
 end;
 
 function TTyPreferences.SetValue(const AId, AValue: string;
