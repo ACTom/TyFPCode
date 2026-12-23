@@ -224,6 +224,7 @@ uses
   test_preferences,
   test_keyassign,
   test_tidytext,
+  test_autosave,
   test_mainform_keybindings,
   test_mainform_commands,
   test_mainform_settings,
