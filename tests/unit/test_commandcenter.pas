@@ -12,7 +12,12 @@ type
   TCommandCenterTests = class(TTestCase)
   private
     FCenter: TTyCommandCenter;
+    FRan: string;
     FRegistry: TTyCommandRegistry;
+    FMayRun: Boolean;
+    procedure NoteEvent(Sender: TObject);
+    procedure NoteRun(const AId: string);
+    procedure TellState(const AId: string; var AState: TTyCommandState);
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -68,6 +73,11 @@ type
     procedure UnknownPrefixFallsBackToOrdinarySearch;
     procedure UppercasePrefixMatchesItsKind;
     procedure EmptyNeedleListsTheWholeKind;
+    procedure WordsMatchInAnyPlace;
+    procedure ACommandRunsWhatIsBoundToIt;
+    procedure ADisabledCommandDoesNotRun;
+    procedure ACommandCarriesItsIconAndCheckMark;
+    procedure ACommandIsAskedForItsStateBeforeItRuns;
   end;
 
 implementation
@@ -1088,6 +1098,91 @@ begin
   AssertEquals('an empty needle lists the whole kind', 2, Length(Items));
   AssertEquals(Ord(cikWorkspaceSymbol), Ord(Items[0].Kind));
   AssertEquals(Ord(cikWorkspaceSymbol), Ord(Items[1].Kind));
+end;
+
+procedure TCommandCenterTests.NoteRun(const AId: string);
+begin
+  FRan := FRan + AId + ';';
+end;
+
+procedure TCommandCenterTests.NoteEvent(Sender: TObject);
+begin
+  FRan := FRan + 'event;';
+end;
+
+procedure TCommandCenterTests.TellState(const AId: string;
+  var AState: TTyCommandState);
+begin
+  AState.Enabled := FMayRun;
+  AState.Checked := FMayRun;
+  if not FMayRun then
+    AState.Reason := 'Not now, ' + AId + '.';
+  AState.Title := 'Save this';
+end;
+
+procedure TCommandCenterTests.ACommandIsAskedForItsStateBeforeItRuns;
+var
+  Item: TTyCenterItem;
+begin
+  FRegistry.BindEvent('workbench.save', @NoteEvent, @TellState);
+  AssertFalse('it says no', FRegistry.Run('workbench.save'));
+  AssertTrue('found', FRegistry.TryFind('workbench.save', Item));
+  AssertEquals('and why', 'Not now, workbench.save.', Item.Reason);
+  FMayRun := True;
+  AssertTrue('it says yes', FRegistry.Run('workbench.save'));
+  AssertEquals('and ran', 'event;', FRan);
+  FMayRun := False;
+  FRegistry.RefreshAll;
+  AssertTrue('found again', FRegistry.TryFind('workbench.save', Item));
+  AssertFalse('all are asked at once', Item.Enabled or Item.Checked);
+  AssertEquals('and may change their title', 'Save this', Item.Title);
+end;
+
+procedure TCommandCenterTests.WordsMatchInAnyPlace;
+begin
+  FRegistry.RegisterCommand('workbench.newitem', 'New Project or Item...',
+    'File');
+  AssertEquals('two words of the title', 1, Length(FCenter.Query('new item',
+    [], [], [], [], [], [], [], [], [], [], [])));
+  AssertEquals('one that is not there', 0, Length(FCenter.Query(
+    'new nothing', [], [], [], [], [], [], [], [], [], [], [])));
+end;
+
+procedure TCommandCenterTests.ACommandRunsWhatIsBoundToIt;
+begin
+  AssertFalse('nothing is bound yet', FRegistry.IsBound('workbench.save'));
+  AssertFalse('so nothing runs', FRegistry.Run('workbench.save'));
+  FRegistry.Bind('workbench.save', @NoteRun);
+  AssertTrue('it runs', FRegistry.Run('workbench.save'));
+  AssertEquals('and is told which command it is', 'workbench.save;', FRan);
+  try
+    FRegistry.Bind('workbench.nothing', @NoteRun);
+    Fail('a command nobody registered is refused');
+  except
+    on E: EArgumentException do
+      AssertEquals('No command is registered as workbench.nothing.',
+        E.Message);
+  end;
+end;
+
+procedure TCommandCenterTests.ADisabledCommandDoesNotRun;
+begin
+  FRegistry.Bind('workbench.save', @NoteRun);
+  FRegistry.SetEnabled('workbench.save', False, 'No file is open.');
+  AssertFalse('it cannot run', FRegistry.CanRun('workbench.save'));
+  AssertFalse('and does not', FRegistry.Run('workbench.save'));
+  AssertEquals('', FRan);
+end;
+
+procedure TCommandCenterTests.ACommandCarriesItsIconAndCheckMark;
+var
+  Item: TTyCenterItem;
+begin
+  FRegistry.SetIcon('workbench.save', 'save');
+  FRegistry.SetChecked('workbench.save', True);
+  AssertTrue('found', FRegistry.TryFind('workbench.save', Item));
+  AssertEquals('save', Item.Icon);
+  AssertTrue('checked', Item.Checked);
 end;
 
 initialization

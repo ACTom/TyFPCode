@@ -11,6 +11,7 @@ type
   TTyCLexer = class(TTyLineLexer)
   public
     function Name: string; override;
+    function LineComment: UnicodeString; override;
     function Tokenize(const ALine: UnicodeString; AStateIn: Integer;
       out AStateOut: Integer): TTyTokens; override;
   end;
@@ -33,6 +34,11 @@ const
     'or or_eq override private protected public reinterpret_cast ' +
     'static_assert static_cast template this thread_local throw true try ' +
     'typeid typename using virtual wchar_t xor xor_eq ';
+
+function TTyCLexer.LineComment: UnicodeString;
+begin
+  Result := '//';
+end;
 
 function TTyCLexer.Name: string;
 begin

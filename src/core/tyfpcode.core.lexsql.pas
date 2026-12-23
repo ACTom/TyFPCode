@@ -11,6 +11,7 @@ type
   TTySqlLexer = class(TTyLineLexer)
   public
     function Name: string; override;
+    function LineComment: UnicodeString; override;
     function Tokenize(const ALine: UnicodeString; AStateIn: Integer;
       out AStateOut: Integer): TTyTokens; override;
   end;
@@ -47,6 +48,11 @@ const
     'VARYING VIEW WHEN WHENEVER WHERE WITH WORK WRITE YEAR ZONE LIMIT OFFSET ' +
     'RETURNING AUTOINCREMENT IF REPLACE RETURNS BLOB TEXT BOOLEAN VARIABLE ' +
     'SUSPEND BLOCK DO TRIGGER INDEX GENERATOR SEQUENCE ';
+
+function TTySqlLexer.LineComment: UnicodeString;
+begin
+  Result := '--';
+end;
 
 function TTySqlLexer.Name: string;
 begin

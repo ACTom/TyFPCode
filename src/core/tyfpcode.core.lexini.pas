@@ -11,11 +11,17 @@ type
   TTyIniLexer = class(TTyLineLexer)
   public
     function Name: string; override;
+    function LineComment: UnicodeString; override;
     function Tokenize(const ALine: UnicodeString; AStateIn: Integer;
       out AStateOut: Integer): TTyTokens; override;
   end;
 
 implementation
+
+function TTyIniLexer.LineComment: UnicodeString;
+begin
+  Result := ';';
+end;
 
 function TTyIniLexer.Name: string;
 begin

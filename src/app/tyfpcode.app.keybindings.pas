@@ -27,11 +27,13 @@ type
   end;
 
   TTyConflicts = array of TTyConflict;
+  TTyPlaces = array of string;
 
   TTyKeybindingRegistry = class
   private
     FItems: TTyKeybindings;
     FNext: Integer;
+    function InForce(const ABinding: TTyKeybinding): Boolean;
     function PlatformOverlaps(const ARecorded, AQueried: string): Boolean;
     function WhenOverlaps(const ARecorded, AQueried: string): Boolean;
     function WinnerOf(const AFirst, ASecond: TTyKeybinding): Integer;
@@ -44,9 +46,17 @@ type
       AWhen: string; out ABinding: TTyKeybinding): Boolean;
     function ListConflicts: TTyConflicts;
     function BindingCount: Integer;
+    function BindingsOf(const ACommandId: string): TTyKeybindings;
+    function ChordOf(const ACommandId: string): string;
+    function CommandsFor(const AChord: string;
+      const APlaces: array of string): TStringArray;
+    procedure Forget(const ACommandId, ASource: string);
   end;
 
 implementation
+
+uses
+  tyfpcode.app.keychords;
 
 constructor TTyKeybindingRegistry.Create;
 begin
@@ -88,7 +98,7 @@ var
 begin
   Inc(FNext);
   Current.CommandId := ACommandId;
-  Current.Chord := AChord;
+  Current.Chord := NormalChord(AChord);
   Current.WhenClause := AWhen;
   Current.Platform := APlatform;
   Current.Priority := APriority;
@@ -108,7 +118,8 @@ begin
   Best := -1;
   for I := 0 to High(FItems) do
   begin
-    if FItems[I].CommandId <> ACommandId then
+    if (FItems[I].CommandId <> ACommandId) or not InForce(FItems[I]) or
+      (FItems[I].Chord = '') then
       Continue;
     if PlatformOverlaps(FItems[I].Platform, APlatform) = False then
       Continue;
@@ -137,6 +148,9 @@ begin
   for I := 0 to High(FItems) do
     for J := I + 1 to High(FItems) do
     begin
+      if (FItems[I].Chord = '') or not InForce(FItems[I]) or
+        not InForce(FItems[J]) then
+        Continue;
       if FItems[I].CommandId = FItems[J].CommandId then
         Continue;
       if FItems[I].Chord <> FItems[J].Chord then
@@ -165,6 +179,107 @@ end;
 function TTyKeybindingRegistry.BindingCount: Integer;
 begin
   Result := Length(FItems);
+end;
+
+function TTyKeybindingRegistry.InForce(
+  const ABinding: TTyKeybinding): Boolean;
+var
+  Other: TTyKeybinding;
+begin
+  for Other in FItems do
+    if (Other.CommandId = ABinding.CommandId) and
+      (Other.Priority > ABinding.Priority) and
+      PlatformOverlaps(Other.Platform, ABinding.Platform) then
+      Exit(False);
+  Result := True;
+end;
+
+function TTyKeybindingRegistry.BindingsOf(
+  const ACommandId: string): TTyKeybindings;
+var
+  Binding: TTyKeybinding;
+begin
+  Result := nil;
+  for Binding in FItems do
+    if (Binding.CommandId = ACommandId) and (Binding.Chord <> '') and
+      InForce(Binding) then
+      Result := Concat(Result, [Binding]);
+end;
+
+function TTyKeybindingRegistry.ChordOf(const ACommandId: string): string;
+var
+  Bindings: TTyKeybindings;
+begin
+  Bindings := BindingsOf(ACommandId);
+  if Length(Bindings) = 0 then
+    Result := ''
+  else
+    Result := Bindings[0].Chord;
+end;
+
+function TTyKeybindingRegistry.CommandsFor(const AChord: string;
+  const APlaces: array of string): TStringArray;
+var
+  Binding: TTyKeybinding;
+  Found: TTyKeybindings;
+  Index, Place: Integer;
+  Wanted: string;
+
+  function Holds(const AWhen: string): Boolean;
+  var
+    Name: string;
+  begin
+    for Name in APlaces do
+      if Name = AWhen then
+        Exit(True);
+    Result := AWhen = '';
+  end;
+
+  function ComesFirst(const AFirst, ASecond: TTyKeybinding): Boolean;
+  begin
+    if AFirst.Priority <> ASecond.Priority then
+      Exit(AFirst.Priority > ASecond.Priority);
+    if (AFirst.WhenClause = '') <> (ASecond.WhenClause = '') then
+      Exit(AFirst.WhenClause <> '');
+    Result := AFirst.Sequence < ASecond.Sequence;
+  end;
+
+begin
+  Result := nil;
+  Found := nil;
+  Wanted := NormalChord(AChord);
+  if Wanted = '' then
+    Exit;
+  for Binding in FItems do
+    if (Binding.Chord = Wanted) and Holds(Binding.WhenClause) and
+      InForce(Binding) then
+    begin
+      Place := Length(Found);
+      while (Place > 0) and ComesFirst(Binding, Found[Place - 1]) do
+        Dec(Place);
+      SetLength(Found, Length(Found) + 1);
+      for Index := High(Found) downto Place + 1 do
+        Found[Index] := Found[Index - 1];
+      Found[Place] := Binding;
+    end;
+  SetLength(Result, Length(Found));
+  for Index := 0 to High(Found) do
+    Result[Index] := Found[Index].CommandId;
+end;
+
+procedure TTyKeybindingRegistry.Forget(const ACommandId, ASource: string);
+var
+  Index, Kept: Integer;
+begin
+  Kept := 0;
+  for Index := 0 to High(FItems) do
+    if (FItems[Index].CommandId <> ACommandId) or
+      (FItems[Index].Source <> ASource) then
+    begin
+      FItems[Kept] := FItems[Index];
+      Inc(Kept);
+    end;
+  SetLength(FItems, Kept);
 end;
 
 end.

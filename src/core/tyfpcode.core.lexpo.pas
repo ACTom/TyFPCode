@@ -11,11 +11,17 @@ type
   TTyPoLexer = class(TTyLineLexer)
   public
     function Name: string; override;
+    function LineComment: UnicodeString; override;
     function Tokenize(const ALine: UnicodeString; AStateIn: Integer;
       out AStateOut: Integer): TTyTokens; override;
   end;
 
 implementation
+
+function TTyPoLexer.LineComment: UnicodeString;
+begin
+  Result := '#';
+end;
 
 function TTyPoLexer.Name: string;
 begin

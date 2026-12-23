@@ -1,0 +1,221 @@
+unit tyfpcode.app.menumodel;
+
+{$mode objfpc}{$H+}
+
+interface
+
+type
+  TTyMenuPart = (mpOpen, mpClose, mpCommand, mpSeparator, mpList);
+
+  TTyMenuEntry = record
+    Part: TTyMenuPart;
+    Id: string;
+    Title: string;
+  end;
+
+  TTyMenuEntries = array of TTyMenuEntry;
+
+  TTyMenuListItem = record
+    Id: string;
+    Title: string;
+    Hint: string;
+    Checked: Boolean;
+  end;
+
+  TTyMenuListItems = array of TTyMenuListItem;
+
+const
+  MenuListRecent = 'recent';
+  MenuListModes = 'modes';
+  MenuListPlatforms = 'platforms';
+
+function WorkbenchMenu: TTyMenuEntries;
+
+resourcestring
+  MenuFile = '&File';
+  MenuEdit = '&Edit';
+  MenuSearch = '&Search';
+  MenuView = '&View';
+  MenuProject = '&Project';
+  MenuRun = '&Run';
+  MenuTools = '&Tools';
+  MenuHelp = '&Help';
+  MenuNew = 'New';
+  MenuOpenRecent = 'Open Recent';
+  MenuLines = 'Lines';
+  MenuEditorView = 'Editor';
+  MenuAppearance = 'Appearance';
+  MenuTheme = 'Theme';
+  MenuBuildMode = 'Build Mode';
+  MenuPlatform = 'Target Platform';
+
+implementation
+
+function WorkbenchMenu: TTyMenuEntries;
+var
+  Count: Integer;
+
+  procedure Add(APart: TTyMenuPart; const AId, ATitle: string);
+  begin
+    if Count = Length(Result) then
+      SetLength(Result, Count + 32);
+    Result[Count].Part := APart;
+    Result[Count].Id := AId;
+    Result[Count].Title := ATitle;
+    Inc(Count);
+  end;
+
+  procedure Open(const AId, ATitle: string);
+  begin
+    Add(mpOpen, AId, ATitle);
+  end;
+
+  procedure Close;
+  begin
+    Add(mpClose, '', '');
+  end;
+
+  procedure Line;
+  begin
+    Add(mpSeparator, '', '');
+  end;
+
+  procedure Commands(const AIds: array of string);
+  var
+    Id: string;
+  begin
+    for Id in AIds do
+      Add(mpCommand, Id, '');
+  end;
+
+  procedure List(const AId, ATitle: string);
+  begin
+    Open(AId, ATitle);
+    Add(mpList, AId, '');
+    Close;
+  end;
+
+begin
+  Result := nil;
+  Count := 0;
+
+  Open('file', MenuFile);
+  Open('new', MenuNew);
+  Commands(['workbench.newitem']);
+  Line;
+  Commands(['workbench.newunit', 'workbench.newform', 'workbench.newdialog',
+    'workbench.newframe', 'workbench.newdatamodule']);
+  Close;
+  Commands(['workbench.open']);
+  List(MenuListRecent, MenuOpenRecent);
+  Line;
+  Commands(['workbench.save', 'workbench.saveas', 'workbench.saveall',
+    'workbench.reloadfromdisk']);
+  Line;
+  Commands(['workbench.close', 'workbench.closeall',
+    'workbench.closeproject']);
+  Line;
+  Commands(['workbench.export']);
+  Line;
+  Commands(['workbench.exit']);
+  Close;
+
+  Open('edit', MenuEdit);
+  Commands(['editor.undo', 'editor.redo']);
+  Line;
+  Commands(['editor.cut', 'editor.copy', 'editor.paste',
+    'editor.selectall']);
+  Line;
+  Commands(['editor.togglecomment', 'editor.indent', 'editor.unindent']);
+  Open('lines', MenuLines);
+  Commands(['editor.duplicateline', 'editor.deleteline',
+    'editor.movelineup', 'editor.movelinedown']);
+  Line;
+  Commands(['editor.uppercase', 'editor.lowercase']);
+  Close;
+  Line;
+  Commands(['workbench.complete']);
+  Close;
+
+  Open('search', MenuSearch);
+  Commands(['workbench.find', 'workbench.findnext',
+    'workbench.findprevious', 'workbench.replace',
+    'workbench.findinfiles']);
+  Line;
+  Commands(['workbench.quickopen', 'workbench.gotoline',
+    'workbench.definition', 'workbench.references', 'workbench.rename']);
+  Line;
+  Commands(['workbench.back', 'workbench.forward']);
+  Line;
+  Commands(['workbench.nextproblem', 'workbench.previousproblem']);
+  Close;
+
+  Open('view', MenuView);
+  Commands(['workbench.commandcenter']);
+  Line;
+  Commands(['workbench.explorer', 'workbench.projects',
+    'workbench.sourcecontrol', 'workbench.debug.view',
+    'workbench.outline']);
+  Line;
+  Commands(['workbench.problems', 'workbench.output', 'workbench.terminal',
+    'workbench.tasks']);
+  Line;
+  Commands(['workbench.toggleform', 'workbench.inspector',
+    'workbench.components', 'workbench.anchoreditor']);
+  Line;
+  Open('editorview', MenuEditorView);
+  Commands(['workbench.split']);
+  Line;
+  Commands(['editor.zoomin', 'editor.zoomout', 'editor.zoomreset']);
+  Close;
+  Open('appearance', MenuAppearance);
+  Commands(['workbench.sidebar', 'workbench.panel', 'workbench.rightbar']);
+  Line;
+  Commands(['workbench.movewindowleft', 'workbench.movewindowright',
+    'workbench.resetlayout']);
+  Close;
+  Open('theme', MenuTheme);
+  Commands(['workbench.theme.dark', 'workbench.theme.light']);
+  Close;
+  Line;
+  Commands(['workbench.apiexplorer', 'workbench.notifications']);
+  Close;
+
+  Open('project', MenuProject);
+  Commands(['workbench.newitem', 'workbench.openproject',
+    'workbench.closeproject']);
+  Line;
+  Commands(['workbench.addfile', 'workbench.removefile',
+    'workbench.viewsource']);
+  Line;
+  List(MenuListModes, MenuBuildMode);
+  List(MenuListPlatforms, MenuPlatform);
+  Commands(['workbench.addcompiler', 'workbench.launch']);
+  Close;
+
+  Open('run', MenuRun);
+  Commands(['workbench.run', 'workbench.debug.start',
+    'workbench.debug.pause', 'workbench.stop']);
+  Line;
+  Commands(['workbench.debug.stepover', 'workbench.debug.stepinto',
+    'workbench.debug.stepout', 'workbench.debug.togglebreakpoint']);
+  Line;
+  Commands(['workbench.build', 'workbench.rebuild', 'workbench.buildall']);
+  Line;
+  Commands(['workbench.runprofile', 'workbench.deploy']);
+  Close;
+
+  Open('tools', MenuTools);
+  Commands(['workbench.toolchain', 'workbench.designerpackages',
+    'workbench.restartdesigner']);
+  Line;
+  Commands(['workbench.keybindings', 'workbench.settings']);
+  Close;
+
+  Open('help', MenuHelp);
+  Commands(['workbench.startcenter', 'workbench.about']);
+  Close;
+  SetLength(Result, Count);
+end;
+
+end.

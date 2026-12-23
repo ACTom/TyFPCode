@@ -11,6 +11,7 @@ type
   TTyBatchLexer = class(TTyLineLexer)
   public
     function Name: string; override;
+    function LineComment: UnicodeString; override;
     function Tokenize(const ALine: UnicodeString; AStateIn: Integer;
       out AStateOut: Integer): TTyTokens; override;
   end;
@@ -21,6 +22,11 @@ const
   BatchKeywordText = ' echo if else for in do goto call set setlocal endlocal ' +
     'exit not exist defined errorlevel shift pause cd pushd popd start ' +
     'equ neq lss leq gtr geq off on ';
+
+function TTyBatchLexer.LineComment: UnicodeString;
+begin
+  Result := 'rem ';
+end;
 
 function TTyBatchLexer.Name: string;
 begin

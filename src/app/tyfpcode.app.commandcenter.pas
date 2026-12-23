@@ -13,6 +13,17 @@ type
     cikApiMember, cikForm, cikComponent, cikLayout, cikTest, cikHelp,
     cikSetting, cikWorkspaceSymbol);
 
+  TTyCommandState = record
+    Enabled: Boolean;
+    Checked: Boolean;
+    Reason: string;
+    Title: string;
+  end;
+
+  TTyCommandRun = procedure(const AId: string) of object;
+  TTyCommandAsk = procedure(const AId: string;
+    var AState: TTyCommandState) of object;
+
   TTyCenterItem = record
     Kind: TTyCenterItemKind;
     Id: string;
@@ -23,6 +34,8 @@ type
     Detail: string;
     Line: Integer;
     Column: Integer;
+    Icon: string;
+    Checked: Boolean;
   end;
 
   TTyCenterItems = array of TTyCenterItem;
@@ -103,9 +116,25 @@ type
   TTyCommandRegistry = class
   private
     FItems: TTyCenterItems;
+    FAsks: array of TTyCommandAsk;
+    FEvents: array of TNotifyEvent;
+    FRuns: array of TTyCommandRun;
     function IndexOf(const AId: string): Integer;
+    function Require(const AId: string): Integer;
+    procedure RefreshAt(AIndex: Integer);
   public
     procedure RegisterCommand(const AId, ATitle, ACategory: string);
+    procedure SetIcon(const AId, AIcon: string);
+    procedure SetChecked(const AId: string; AChecked: Boolean);
+    procedure Bind(const AId: string; ARun: TTyCommandRun;
+      AAsk: TTyCommandAsk = nil);
+    procedure BindEvent(const AId: string; AEvent: TNotifyEvent;
+      AAsk: TTyCommandAsk = nil);
+    procedure Refresh(const AId: string);
+    procedure RefreshAll;
+    function IsBound(const AId: string): Boolean;
+    function CanRun(const AId: string): Boolean;
+    function Run(const AId: string): Boolean;
     procedure SetEnabled(const AId: string; AEnabled: Boolean;
       const AReason: string);
     procedure SetTitle(const AId, ATitle: string);
@@ -185,6 +214,9 @@ type
 
 implementation
 
+const
+  CommandUnknownFormat = 'No command is registered as %s.';
+
 function TTyCommandRegistry.IndexOf(const AId: string): Integer;
 var
   I: Integer;
@@ -211,8 +243,13 @@ begin
   Item.Detail := '';
   Item.Line := 0;
   Item.Column := 0;
+  Item.Icon := '';
+  Item.Checked := False;
   SetLength(FItems, Length(FItems) + 1);
   FItems[High(FItems)] := Item;
+  SetLength(FRuns, Length(FItems));
+  SetLength(FEvents, Length(FItems));
+  SetLength(FAsks, Length(FItems));
 end;
 
 procedure TTyCommandRegistry.SetEnabled(const AId: string; AEnabled: Boolean;
@@ -225,6 +262,119 @@ begin
     Exit;
   FItems[At].Enabled := AEnabled;
   FItems[At].Reason := AReason;
+end;
+
+procedure TTyCommandRegistry.SetIcon(const AId, AIcon: string);
+var
+  At: Integer;
+begin
+  At := IndexOf(AId);
+  if At >= 0 then
+    FItems[At].Icon := AIcon;
+end;
+
+procedure TTyCommandRegistry.SetChecked(const AId: string;
+  AChecked: Boolean);
+var
+  At: Integer;
+begin
+  At := IndexOf(AId);
+  if At >= 0 then
+    FItems[At].Checked := AChecked;
+end;
+
+function TTyCommandRegistry.Require(const AId: string): Integer;
+begin
+  Result := IndexOf(AId);
+  if Result < 0 then
+    raise EArgumentException.CreateFmt(CommandUnknownFormat, [AId]);
+end;
+
+procedure TTyCommandRegistry.Bind(const AId: string; ARun: TTyCommandRun;
+  AAsk: TTyCommandAsk);
+var
+  At: Integer;
+begin
+  At := Require(AId);
+  FRuns[At] := ARun;
+  FEvents[At] := nil;
+  FAsks[At] := AAsk;
+end;
+
+procedure TTyCommandRegistry.BindEvent(const AId: string;
+  AEvent: TNotifyEvent; AAsk: TTyCommandAsk);
+var
+  At: Integer;
+begin
+  At := Require(AId);
+  FRuns[At] := nil;
+  FEvents[At] := AEvent;
+  FAsks[At] := AAsk;
+end;
+
+procedure TTyCommandRegistry.RefreshAt(AIndex: Integer);
+var
+  State: TTyCommandState;
+begin
+  if not Assigned(FAsks[AIndex]) then
+    Exit;
+  State.Enabled := True;
+  State.Checked := False;
+  State.Reason := '';
+  State.Title := FItems[AIndex].Title;
+  FAsks[AIndex](FItems[AIndex].Id, State);
+  FItems[AIndex].Enabled := State.Enabled;
+  FItems[AIndex].Checked := State.Checked;
+  FItems[AIndex].Reason := State.Reason;
+  FItems[AIndex].Title := State.Title;
+end;
+
+procedure TTyCommandRegistry.Refresh(const AId: string);
+var
+  At: Integer;
+begin
+  At := IndexOf(AId);
+  if At >= 0 then
+    RefreshAt(At);
+end;
+
+procedure TTyCommandRegistry.RefreshAll;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FItems) do
+    RefreshAt(Index);
+end;
+
+function TTyCommandRegistry.IsBound(const AId: string): Boolean;
+var
+  At: Integer;
+begin
+  At := IndexOf(AId);
+  Result := (At >= 0) and (Assigned(FRuns[At]) or Assigned(FEvents[At]));
+end;
+
+function TTyCommandRegistry.CanRun(const AId: string): Boolean;
+begin
+  Result := IsBound(AId);
+  if not Result then
+    Exit;
+  Refresh(AId);
+  Result := FItems[IndexOf(AId)].Enabled;
+end;
+
+function TTyCommandRegistry.Run(const AId: string): Boolean;
+var
+  At: Integer;
+begin
+  Result := CanRun(AId);
+  if not Result then
+    Exit;
+  At := IndexOf(AId);
+  if Assigned(FRuns[At]) then
+    FRuns[At](AId)
+  else
+    FEvents[At](Self);
 end;
 
 procedure TTyCommandRegistry.SetTitle(const AId, ATitle: string);
@@ -267,10 +417,13 @@ begin
 end;
 
 function TTyCommandCenter.Matches(const AText, ANeedle: string): Boolean;
+var
+  Word: string;
 begin
-  if ANeedle = '' then
-    Exit(True);
-  Result := Pos(LowerCase(ANeedle), LowerCase(AText)) > 0;
+  for Word in LowerCase(ANeedle).Split([' ']) do
+    if (Word <> '') and (Pos(Word, LowerCase(AText)) = 0) then
+      Exit(False);
+  Result := True;
 end;
 
 function TTyCommandCenter.PrefixKind(const AHead: string;
@@ -428,6 +581,7 @@ var
   Needle: string;
 begin
   Result := nil;
+  Item := Default(TTyCenterItem);
   SplitQuery(AQuery, HasPrefix, PrefixFilter, Needle);
   for I := 0 to FRegistry.Count - 1 do
   begin
