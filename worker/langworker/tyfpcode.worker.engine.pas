@@ -25,6 +25,7 @@ type
     function ResolveMirror(const ARequest: TTyLangRequest;
       out ABuffer: Pointer; out AVersion: Int64;
       var AResponse: TTyLangResponse): Boolean;
+    function InBytes(const ARequest: TTyLangRequest): TTyLangRequest;
     procedure InstallContext;
     procedure AnswerCompletion(const ARequest: TTyLangRequest;
       var AResponse: TTyLangResponse);
@@ -60,7 +61,8 @@ implementation
 uses
   CodeCache, CodeToolManager, CodeToolsConfig, CodeTree, CodeAtom,
   CustomCodeTool, PascalParserTool, FindDeclarationTool, IdentCompletionTool,
-  DefineTemplates, AVL_Tree, tyfpcode.lang.match, tyfpcode.worker.hints;
+  DefineTemplates, AVL_Tree, tyfpcode.lang.match,
+  tyfpcode.worker.columns, tyfpcode.worker.hints;
 
 constructor TTyWorkerEngine.Create;
 begin
@@ -277,7 +279,7 @@ begin
     Exit;
   end;
   AResponse.AddItem(ExtractFileName(Target.Filename), '', Target.Filename,
-    NewY, NewX, 0);
+    NewY, CharacterColumn(Target, NewY, NewX), 0);
   AResponse.Outcome := loOk;
 end;
 
@@ -337,7 +339,8 @@ begin
       if (Routine = '') or (Known.IndexOf(Routine) >= 0) then
         Continue;
       Known.Add(Routine);
-      AResponse.AddItem(Routine, '', '', Start.Y, Start.X,
+      AResponse.AddItem(Routine, '', '', Start.Y,
+        CharacterColumn(Start.Code, Start.Y, Start.X),
         Contexts.ParameterIndex - 1);
     end;
   finally
@@ -383,7 +386,7 @@ begin
     begin
       Path := Target.Filename;
       Line := NewY;
-      Column := NewX;
+      Column := CharacterColumn(Target, NewY, NewX);
       Detail := CommentsAt(Target, NewX, NewY);
     end;
   AResponse.Outcome := loOk;
@@ -424,7 +427,8 @@ begin
       AResponse.Outcome := loEmpty;
       Exit;
     end;
-    AResponse.AddItem(Code.Source, '', ARequest.Path, NewY, NewX, 0);
+    AResponse.AddItem(Code.Source, '', ARequest.Path, NewY,
+      CharacterColumn(Code, NewY, NewX), 0);
     AResponse.Outcome := loOk;
   finally
     if Code.Source <> Before then
@@ -454,7 +458,7 @@ begin
     Exit;
   end;
   AResponse.AddItem(ExtractFileName(Target.Filename), '', Target.Filename,
-    NewY, NewX, 0);
+    NewY, CharacterColumn(Target, NewY, NewX), 0);
   AResponse.Outcome := loOk;
 end;
 
@@ -476,10 +480,11 @@ begin
     Exit;
   end;
   if ErrorCode = nil then
-    AResponse.AddItem(ErrorText, 'Error', ARequest.Path, ErrorY, ErrorX, 0)
+    AResponse.AddItem(ErrorText, 'Error', ARequest.Path, ErrorY,
+      CharacterColumn(TCodeBuffer(Buffer), ErrorY, ErrorX), 0)
   else
     AResponse.AddItem(ErrorText, 'Error', ErrorCode.Filename, ErrorY,
-      ErrorX, 0);
+      CharacterColumn(ErrorCode, ErrorY, ErrorX), 0);
   AResponse.Outcome := loOk;
 end;
 
@@ -535,7 +540,7 @@ begin
       Tool.CleanPosToCaret(Node.StartPos, Position) then
     begin
       Line := Position.Y;
-      Column := Position.X;
+      Column := CharacterColumn(Position.Code, Position.Y, Position.X);
       AResponse.AddItem(Description, NodeDescriptionAsString(Node.Desc),
         ARequest.Path, Line, Column, Depth);
     end;
@@ -654,7 +659,8 @@ begin
     begin
       Position := PCodeXYPosition(Node.Data);
       AResponse.AddItem(ExtractFileName(Position^.Code.Filename), '',
-        Position^.Code.Filename, Position^.Y, Position^.X, 0);
+        Position^.Code.Filename, Position^.Y,
+        CharacterColumn(Position^.Code, Position^.Y, Position^.X), 0);
       Node := Positions.FindSuccessor(Node);
     end;
     if Resolved or (Length(AResponse.Items) > 0) then
@@ -748,7 +754,8 @@ begin
     begin
       Position := PCodeXYPosition(Node.Data);
       AResponse.AddItem(ExtractFileName(Position^.Code.Filename), '',
-        Position^.Code.Filename, Position^.Y, Position^.X, 0);
+        Position^.Code.Filename, Position^.Y,
+        CharacterColumn(Position^.Code, Position^.Y, Position^.X), 0);
       AResponse.Items[High(AResponse.Items)].Length := IdentLength;
       Node := Positions.FindSuccessor(Node);
     end;
@@ -763,6 +770,17 @@ begin
     Positions.Free;
     Files.Free;
   end;
+end;
+
+function TTyWorkerEngine.InBytes(
+  const ARequest: TTyLangRequest): TTyLangRequest;
+var
+  Buffer: TCodeBuffer;
+  Version: Int64;
+begin
+  Result := ARequest;
+  if FInitialised and FMirrors.BufferFor(ARequest.Path, Buffer, Version) then
+    Result.Column := ByteColumn(Buffer, ARequest.Line, ARequest.Column);
 end;
 
 function TTyWorkerEngine.Handle(
@@ -805,16 +823,16 @@ begin
           Result.Reason := WorkerNoMirror + ARequest.Path;
         end;
       end;
-    lrkCompletion: AnswerCompletion(ARequest, Result);
-    lrkDefinition: AnswerDefinition(ARequest, Result);
+    lrkCompletion: AnswerCompletion(InBytes(ARequest), Result);
+    lrkDefinition: AnswerDefinition(InBytes(ARequest), Result);
     lrkDiagnostics: AnswerDiagnostics(ARequest, Result);
     lrkOutline: AnswerOutline(ARequest, Result);
-    lrkReferences: AnswerReferences(ARequest, Result);
-    lrkRename: AnswerRename(ARequest, Result);
-    lrkSignature: AnswerSignature(ARequest, Result);
-    lrkHover: AnswerHover(ARequest, Result);
-    lrkCompleteCode: AnswerCompleteCode(ARequest, Result);
-    lrkJump: AnswerJump(ARequest, Result);
+    lrkReferences: AnswerReferences(InBytes(ARequest), Result);
+    lrkRename: AnswerRename(InBytes(ARequest), Result);
+    lrkSignature: AnswerSignature(InBytes(ARequest), Result);
+    lrkHover: AnswerHover(InBytes(ARequest), Result);
+    lrkCompleteCode: AnswerCompleteCode(InBytes(ARequest), Result);
+    lrkJump: AnswerJump(InBytes(ARequest), Result);
     lrkShutdown: Result.Outcome := loOk;
   else
     Result.Outcome := loProtocolError;

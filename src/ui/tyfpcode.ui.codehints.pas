@@ -85,8 +85,6 @@ type
     function InText(AEditor: TATSynEdit; ALine, AX: Integer): Boolean;
     function IsPascal: Boolean;
     function NameUpTo(AEditor: TATSynEdit; ALine, AStop: Integer): string;
-    function LanguageColumn(AEditor: TATSynEdit; ALine,
-      AX: Integer): Integer;
     function WordAt(AEditor: TATSynEdit; ALine, AX: Integer; out AStart,
       AStop: Integer): string;
     procedure Accept(ABrackets: Boolean);
@@ -246,13 +244,6 @@ begin
   if Caret.Y >= 0 then
     Result := UTF8Encode(Copy(AEditor.Strings.Lines[Caret.Y], Caret.X + 1,
       MaxInt));
-end;
-
-function TTyCodeHints.LanguageColumn(AEditor: TATSynEdit; ALine,
-  AX: Integer): Integer;
-begin
-  Result := Length(UTF8Encode(Copy(AEditor.Strings.Lines[ALine], 1,
-    AX))) + 1;
 end;
 
 function TTyCodeHints.InText(AEditor: TATSynEdit; ALine,
@@ -428,7 +419,7 @@ begin
   FWaiting := True;
   FAskAgainAt := GetTickCount64 + AskAgainMs;
   FController.AskLanguage(lrkCompletion, Caret.Y + 1,
-    LanguageColumn(FEditor, Caret.Y, Caret.X), FAskedTyped);
+    Caret.X + 1, FAskedTyped);
   Wake;
 end;
 
@@ -774,7 +765,7 @@ begin
     Exit;
   FCallAgainAt := GetTickCount64 + AskAgainMs;
   FController.AskLanguage(lrkSignature, Caret.Y + 1,
-    LanguageColumn(FCallEditor, Caret.Y, Caret.X), '');
+    Caret.X + 1, '');
   Wake;
 end;
 
@@ -804,7 +795,7 @@ begin
   HideAll;
   FCodeEditor := AEditor;
   FController.AskLanguage(lrkCompleteCode, Caret.Y + 1,
-    LanguageColumn(AEditor, Caret.Y, Caret.X), '');
+    Caret.X + 1, '');
   Wake;
 end;
 
@@ -829,9 +820,8 @@ begin
     TakeEditorText(FCodeEditor, UTF8Decode(Answer.Items[0].Text));
     Line := Answer.Items[0].Line - 1;
     if FCodeEditor.Strings.IsIndexValid(Line) then
-      FCodeEditor.DoGotoPos(Point(Length(UTF8Decode(Copy(UTF8Encode(
-        FCodeEditor.Strings.Lines[Line]), 1, Answer.Items[0].Column - 1))),
-        Line), Point(-1, -1), 5, 5, True, TATEditorActionIfFolded.Unfold);
+      FCodeEditor.DoGotoPos(Point(Answer.Items[0].Column - 1, Line),
+        Point(-1, -1), 5, 5, True, TATEditorActionIfFolded.Unfold);
   finally
     FAccepting := False;
   end;
@@ -841,7 +831,7 @@ procedure TTyCodeHints.TakeSignature;
 var
   Answer: TTyLangResponse;
   Index: Integer;
-  Line: string;
+  Line: UnicodeString;
 begin
   if (FCallTries > 0) and not FController.AnswerIsComing(lrkSignature) then
   begin
@@ -866,11 +856,11 @@ begin
   for Index := 0 to High(FRoutines) do
     FRoutines[Index] := Answer.Items[Index].Text;
   FCallLine := Answer.Items[0].Line - 1;
-  Line := UTF8Encode(FCallEditor.Strings.Lines[FCallLine]);
-  Index := Answer.Items[0].Column;
-  while (Index <= Length(Line)) and not (Line[Index] in ['(', '[']) do
-    Inc(Index);
-  FCallStart := Length(UTF8Decode(Copy(Line, 1, Index)));
+  Line := FCallEditor.Strings.Lines[FCallLine];
+  FCallStart := Answer.Items[0].Column;
+  while (FCallStart <= Length(Line)) and (Line[FCallStart] <> '(') and
+    (Line[FCallStart] <> '[') do
+    Inc(FCallStart);
   FCallPick := FittingRoutine(FRoutines, Answer.Items[0].Depth, 0);
   FollowCall;
 end;
@@ -1007,7 +997,7 @@ begin
   Dec(FInfoTries);
   if FInfoAsked then
     FController.AskLanguage(lrkHover, FInfoLine + 1,
-      LanguageColumn(FInfoEditor, FInfoLine, FInfoStart), '');
+      FInfoStart + 1, '');
 end;
 
 procedure TTyCodeHints.TakeHover;
@@ -1110,9 +1100,7 @@ begin
   FTroubleEditor := FCheckEditor;
   FTroubleLine := Answer.Items[0].Line - 1;
   FTrouble := Answer.Items[0].Text;
-  FTroubleStart := Length(UTF8Decode(Copy(UTF8Encode(
-    FTroubleEditor.Strings.Lines[FTroubleLine]), 1,
-    Answer.Items[0].Column - 1)));
+  FTroubleStart := Answer.Items[0].Column - 1;
   Word := WordAt(FTroubleEditor, FTroubleLine, FTroubleStart, FTroubleStart,
     FTroubleStop);
   if Word = '' then

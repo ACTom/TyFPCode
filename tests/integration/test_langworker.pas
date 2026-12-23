@@ -85,6 +85,7 @@ type
     procedure OutlineListsDeclarations;
     procedure ALoneFileContextResolvesADefinitionBesideIt;
     procedure ANonAsciiLiteralDoesNotBreakTheOutline;
+    procedure ColumnsCountCharacters;
   end;
 
 implementation
@@ -597,6 +598,7 @@ const
 function TLangWorkerTests.AskAt(AKind: TTyLangRequestKind; const AText,
   AMark, APrefix: string): TTyLangResponse;
 var
+  Before: UnicodeString;
   Index: Integer;
   Request: TTyLangRequest;
 begin
@@ -608,16 +610,19 @@ begin
   Request := RequestFor(AKind, 'hints.pas', 1);
   Request.Prefix := APrefix;
   AssertTrue('the mark is in the text: ' + AMark, Pos(AMark, AText) > 0);
+  Before := UTF8Decode(Copy(AText, 1, Pos(AMark, AText) + Length(AMark) -
+    1));
   Request.Line := 1;
   Request.Column := 1;
-  for Index := 1 to Pos(AMark, AText) + Length(AMark) - 1 do
-    if AText[Index] = #10 then
+  for Index := 1 to Length(Before) do
+    if Before[Index] = #10 then
     begin
       Inc(Request.Line);
       Request.Column := 1;
     end
     else
       Inc(Request.Column);
+  Request.Scope := CorpusPath('hints.pas');
   AssertTrue('the worker answers', FHarness.Ask(Request, Result));
 end;
 
@@ -628,6 +633,43 @@ begin
     if Result.Text = AName then
       Exit;
   Result := Default(TTyLangItem);
+end;
+
+procedure TLangWorkerTests.ColumnsCountCharacters;
+const
+  TwoSigns = #$E5#$90#$8D#$E5#$AD#$97;
+  WideUnit = 'unit hints;'#10'interface'#10'implementation'#10 +
+    'procedure Go;'#10 +
+    'var { ' + TwoSigns + ' } Total: Integer;'#10 +
+    'begin'#10 +
+    '  { ' + TwoSigns + ' } Total := 1; Total := Total + 2;'#10 +
+    'end;'#10 +
+    'end.'#10;
+
+  procedure AssertPlaces(const AWhat: string;
+    const AAnswer: TTyLangResponse);
+  begin
+    AssertEquals(AWhat + ': ' + AAnswer.Reason, Ord(loOk),
+      Ord(AAnswer.Outcome));
+    AssertEquals(AWhat, 4, Length(AAnswer.Items));
+    AssertEquals(AWhat + ' from the last: read at', 31,
+      AAnswer.Items[0].Column);
+    AssertEquals(AWhat + ' set at', 22, AAnswer.Items[1].Column);
+    AssertEquals(AWhat + ' first set at', 10, AAnswer.Items[2].Column);
+    AssertEquals(AWhat + ' declared at', 12, AAnswer.Items[3].Column);
+  end;
+
+var
+  Answer: TTyLangResponse;
+begin
+  Answer := AskAt(lrkDefinition, WideUnit, ' } Total := 1; Tot');
+  AssertEquals('definition: ' + Answer.Reason, Ord(loOk),
+    Ord(Answer.Outcome));
+  AssertEquals('the declaration', 5, Answer.Items[0].Line);
+  AssertEquals('counted in characters', 12, Answer.Items[0].Column);
+  AssertPlaces('references', AskAt(lrkReferences, WideUnit,
+    ' } Total := 1; Tot'));
+  AssertPlaces('rename', AskAt(lrkRename, WideUnit, ' } Total := 1; Tot'));
 end;
 
 procedure TLangWorkerTests.CompletionItemsCarryTheirDeclaration;
