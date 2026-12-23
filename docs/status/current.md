@@ -118,7 +118,7 @@ before and after and why is in [`workbench-performance.md`](../acceptance/workbe
 The same day they asked for the waits in every operation but the editor, whose speed is enough and whose
 ATSynEdit stays as it is. The second round is 0.9.415.0 on the same branch, recorded at the end of the same
 document. Their gate is the one
-of the branch above them, below; their window checks are due.
+of the branch above them, below, and they were accepted with it.
 The same evening the customer asked for a form designer as usable as Lazarus's and Delphi's, with design,
 implementation and tests left to the implementer. It is on `feature/0.9-designer-editing` (0.9.416.0),
 stacked on the pin branch: the palette, the Object Inspector, editing on the canvas, menus, the unit that
@@ -135,7 +135,8 @@ colours. The first two and the last are fixed on the same branch (F188 to F190);
 `feature/0.9-run-and-targets` (0.9.417.0), stacked on it. Their design is
 [`2026-12-23-tyfpcode-projects-targets-run-design.md`](../specs/2026-12-23-tyfpcode-projects-targets-run-design.md),
 their record "After the window check" in [`stage-3.md`](../acceptance/stage-3.md). The gate passed at `031d958`
-(3856 tests) on 2026-12-23 and covers the four stacked branches; the customer's second window check is due.
+(3856 tests) on 2026-12-23 and covers the four stacked branches. The customer passed the second window check
+that day and the four branches merged in order.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
