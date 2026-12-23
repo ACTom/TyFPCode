@@ -104,11 +104,11 @@ list box borders, a form with nested pages, panels and groups in the shine of a 
 ### Suites
 
 3796 tests in all, run suite by suite rather than by the gate, on `c2654ae`. The 186 suites without a window
-passed. Of the window suites nine tests failed: one passes alone and lost the focus to a window of another
-suite; eight, in `TMainFormOverlaysTests` and `TMainFormStructuredTests`, need the real cursor, and the
-desktop was locked. Those eight had passed earlier that day, before the last changes to the designer. Every
-other step of the gate passed on the same commit: both builds, the script suites, the smoke runs, the
-boundaries and the licence manifest. The gate itself has to run on an unlocked desktop.
+passed. Of the window suites nine tests failed at first: one had
+lost the focus to a window of another suite, and eight, in `TMainFormOverlaysTests` and
+`TMainFormStructuredTests`, need the real cursor while the desktop was locked. All nine passed on the same
+build once it was unlocked. Every other step of the gate passed on the same commit: both builds, the script
+suites, the smoke runs, the boundaries and the licence manifest. The gate itself, in one run, is still due.
 
 ### Third-party components
 
