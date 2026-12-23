@@ -565,6 +565,9 @@ TyTagClose:hover { background: var(--overlay-hover); color: var(--on-surface); b
 TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,
 TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,
 TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,
+TyLabel.danger { color: var(--danger); }
+TyLabel.muted { color: var(--muted); }
+
 TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
   color: var(--on-titlebar);
 }

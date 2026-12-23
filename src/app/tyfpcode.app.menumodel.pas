@@ -166,6 +166,9 @@ begin
   Open('editorview', MenuEditorView);
   Commands(['workbench.split']);
   Line;
+  Commands(['editor.wrap', 'editor.linenumbers', 'editor.whitespace',
+    'editor.minimap']);
+  Line;
   Commands(['editor.zoomin', 'editor.zoomout', 'editor.zoomreset']);
   Close;
   Open('appearance', MenuAppearance);
@@ -209,7 +212,8 @@ begin
   Commands(['workbench.toolchain', 'workbench.designerpackages',
     'workbench.restartdesigner']);
   Line;
-  Commands(['workbench.keybindings', 'workbench.settings']);
+  Commands(['workbench.keybindings', 'workbench.settings',
+    'workbench.settingsfile']);
   Close;
 
   Open('help', MenuHelp);

@@ -114,6 +114,10 @@ resourcestring
   CommandTitleZoomOut = 'Zoom Out';
   CommandTitleZoomReset = 'Reset Zoom';
   CommandTitleSplitEditor = 'Split Editor';
+  CommandTitleWrap = 'Wrap Long Lines';
+  CommandTitleLineNumbers = 'Number Every Line';
+  CommandTitleWhiteSpace = 'Show Blanks and Tabs';
+  CommandTitleMinimap = 'Minimap';
   CommandTitleApiExplorer = 'API Explorer';
   CommandTitleNotifications = 'Show Notifications';
   CommandTitleOperations = 'Show Running Operations';
@@ -147,7 +151,8 @@ resourcestring
   CommandTitleDesignerPackages = 'Designer Packages...';
   CommandTitleRestartDesigner = 'Restart the Designer';
   CommandTitleKeybindings = 'Keyboard Shortcuts';
-  CommandTitleSettings = 'Settings';
+  CommandTitleSettings = 'Settings...';
+  CommandTitleSettingsFile = 'Open Settings File';
   CommandTitleRelaunch = 'Relaunch TyFPCode';
   CommandTitleWelcome = 'Welcome';
   CommandTitleAbout = 'About TyFPCode';
@@ -280,6 +285,10 @@ begin
   Add('editor.zoomout', CommandTitleZoomOut, 'zoom-out', 'Ctrl+-');
   Add('editor.zoomreset', CommandTitleZoomReset, '', 'Ctrl+0');
   Add('workbench.split', CommandTitleSplitEditor, 'columns-2', '');
+  Add('editor.wrap', CommandTitleWrap, '', '');
+  Add('editor.linenumbers', CommandTitleLineNumbers, '', '');
+  Add('editor.whitespace', CommandTitleWhiteSpace, '', '');
+  Add('editor.minimap', CommandTitleMinimap, '', '');
   Add('workbench.apiexplorer', CommandTitleApiExplorer, 'book-open', '');
   Add('workbench.notifications', CommandTitleNotifications, 'bell', '');
   Add('workbench.operations', CommandTitleOperations, '', '');
@@ -321,6 +330,7 @@ begin
   Add('workbench.restartdesigner', CommandTitleRestartDesigner, '', '');
   Add('workbench.keybindings', CommandTitleKeybindings, 'keyboard', '');
   Add('workbench.settings', CommandTitleSettings, 'settings', 'Ctrl+,');
+  Add('workbench.settingsfile', CommandTitleSettingsFile, '', '');
   Add('workbench.relaunch', CommandTitleRelaunch, '', '');
 
   Category := CategoryHelp;

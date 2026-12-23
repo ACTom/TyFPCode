@@ -58,7 +58,6 @@ resourcestring
   QuickPickLaunchHint = 'Select the startup project or a launch profile';
   QuickPickToolchainHint = 'Select a toolchain';
   QuickPickOperationsHint = 'Select a running operation to cancel it';
-  QuickPickKeybindingsHint = 'Search keybindings';
   QuickPickGoToLineHint = 'Line, or line:column';
 
 function QuickPickTextHint(AList: TTyQuickPickList): string;
@@ -70,7 +69,6 @@ begin
     qplLaunch: Result := QuickPickLaunchHint;
     qplToolchain: Result := QuickPickToolchainHint;
     qplOperations: Result := QuickPickOperationsHint;
-    qplKeybindings: Result := QuickPickKeybindingsHint;
     qplGoToLine: Result := QuickPickGoToLineHint;
   end;
 end;

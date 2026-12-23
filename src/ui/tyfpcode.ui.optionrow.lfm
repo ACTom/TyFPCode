@@ -1,0 +1,86 @@
+object TyOptionRowFrame: TTyOptionRowFrame
+  Left = 0
+  Height = 96
+  Top = 0
+  Width = 640
+  ClientHeight = 96
+  ClientWidth = 640
+  TabOrder = 0
+  object HeadPanel: TTyPanel
+    Left = 16
+    Height = 24
+    Top = 10
+    Width = 608
+    Align = alTop
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 10
+    BorderSpacing.Right = 16
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 0
+    object ResetButton: TTySpeedButton
+      Left = 584
+      Height = 24
+      Top = 0
+      Width = 24
+      Align = alRight
+      Caption = ''
+      GlyphName = 'undo-2'
+      Hint = 'Reset to the Default'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      Visible = False
+    end
+    object TitleLabel: TTyLabel
+      Left = 0
+      Height = 24
+      Top = 0
+      Width = 584
+      Align = alClient
+      AutoSize = False
+      Caption = ''
+      Font.Style = [fsBold]
+      Layout = tlCenter
+    end
+  end
+  object DetailLabel: TTyLabel
+    Left = 16
+    Height = 18
+    Top = 36
+    Width = 608
+    Align = alTop
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 2
+    BorderSpacing.Right = 16
+    Caption = ''
+    WordWrap = True
+  end
+  object EditorHost: TTyPanel
+    Left = 16
+    Height = 28
+    Top = 60
+    Width = 608
+    Align = alTop
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 6
+    BorderSpacing.Right = 16
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 1
+  end
+  object ReasonLabel: TTyLabel
+    Left = 16
+    Height = 18
+    Top = 92
+    Width = 608
+    Align = alTop
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 4
+    BorderSpacing.Right = 16
+    Caption = ''
+    StyleClass = 'danger'
+    Visible = False
+    WordWrap = True
+  end
+end

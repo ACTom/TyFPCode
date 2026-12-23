@@ -298,6 +298,8 @@ type
     Items: TTyLangItems;
   end;
 
+  TTyDocumentEvent = procedure(ADocument: TTyDocument) of object;
+
   TAppController = class
   private
     FLastOpenReason: TTyOpenReason;
@@ -382,6 +384,8 @@ type
     FRenameCorrelation: Int64;
     FRenameRequestPending: Boolean;
     FPrimaryConfigPath: string;
+    FBuildsBeforeLaunch: Boolean;
+    FOnBeforeSave: TTyDocumentEvent;
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
     FProject: TTyProject;
@@ -750,6 +754,12 @@ type
     function TakeCreatedProject: string;
     function TakeCreatedDesign: string;
     property ProjectRevision: Integer read FProjectRevision;
+    procedure UsePrimaryConfig(const APath: string);
+    property BuildsBeforeLaunch: Boolean read FBuildsBeforeLaunch
+      write FBuildsBeforeLaunch;
+    property PrimaryConfigPath: string read FPrimaryConfigPath;
+    property OnBeforeSave: TTyDocumentEvent read FOnBeforeSave
+      write FOnBeforeSave;
     function LazarusFolder: string;
     function LocatedLazBuild: string;
     function ActiveNeedsReconciliation: Boolean;
@@ -1085,6 +1095,7 @@ implementation
 uses
   tyfpcode.core.paths, tyfpcode.app.editortabs, tyfpcode.app.freshness,
   tyfpcode.design.formunit, tyfpcode.design.lfmtext,
+  tyfpcode.app.preferences,
   tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
   tyfpcode.term.import,
   tyfpcode.create.lazarusimport;
@@ -1344,11 +1355,22 @@ begin
   end;
 end;
 
+const
+  LazBuildProgram = 'lazbuild'{$IFDEF WINDOWS} + '.exe'{$ENDIF};
+
 function TFpcToolchainSource.LocateLazBuild: string;
 var
   Identity: TFpcToolchainIdentity;
   Origin: TTyToolchainOrigin;
 begin
+  if Assigned(FSettings) then
+  begin
+    Result := FSettings.Values[PrefLazarusFolder];
+    if Result <> '' then
+      Result := IncludeTrailingPathDelimiter(Result) + LazBuildProgram;
+    if (Result <> '') and FileExists(Result) then
+      Exit;
+  end;
   if Assigned(FRegistry) then
   begin
     if (BoundToolchainId <> '') and
@@ -1427,6 +1449,7 @@ begin
   FToolchains := AToolchains;
   FProcesses := AProcesses;
   FPrimaryConfigPath := APrimaryConfigPath;
+  FBuildsBeforeLaunch := True;
   FWorkerPath := AWorkerPath;
   FLanguage := TTyLanguageClient.Create(AProcesses, AWorkerPath);
   FSearch := TTyBackgroundSearch.Create;
@@ -7413,6 +7436,14 @@ begin
     Result := SaveDocument(Half);
 end;
 
+procedure TAppController.UsePrimaryConfig(const APath: string);
+begin
+  if APath = FPrimaryConfigPath then
+    Exit;
+  FPrimaryConfigPath := APath;
+  RenewAnalysisContext;
+end;
+
 function TAppController.SaveDocument(ADocument: TTyDocument): Boolean;
 var
   GraphIndex: Integer;
@@ -7428,6 +7459,8 @@ begin
     FDialogs.ReportMessage(AppMessageMixedLineEndings);
     Exit;
   end;
+  if Assigned(FOnBeforeSave) then
+    FOnBeforeSave(ADocument);
   try
     if KeepIsCurrent(ADocument) then
       ADocument.SaveRecreatingMissingFile
@@ -7873,7 +7906,8 @@ begin
       FDialogs.ReportMessage(Obstacle);
       Exit;
     end;
-    if LaunchIsFresh(Target) then
+    if LaunchIsFresh(Target) or (not FBuildsBeforeLaunch and
+      (RecordedArtifact(Target.Path) <> '')) then
       Exit(StartLaunch(AKind));
     Result := BuildProject(Target.Path, biBuild);
   end

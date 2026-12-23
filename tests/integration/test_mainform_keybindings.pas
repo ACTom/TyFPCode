@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.app.keybindings, tyfpcode.app.quickpick, tyfpcode.core.settings,
+  tyfpcode.app.preferences, tyfpcode.core.settings,
   tyfpcode.mainform, tyfpcode.app.commands,
   test_support;
 
@@ -18,17 +18,16 @@ type
     FSettingsExisted: Boolean;
     FSettingsPath: string;
     FSettingsSnapshot: RawByteString;
-    function RowsText: string;
+    function KeyOf(const AId: string): string;
     procedure RestoreUserSettings;
     procedure SnapshotUserSettings;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
   published
-    procedure TheOverlayListsEveryCommand;
-    procedure AConflictSurfacesARowOfItsOwn;
-    procedure DismissingChangesNothing;
-    procedure TheCommandCenterOpensTheKeyboardShortcuts;
+    procedure TheKeyboardPageListsEveryCommand;
+    procedure AKeyThatWasTakenIsGoneFromItsOwner;
+    procedure TheCommandCenterOpensTheKeyboardPage;
   end;
 
 implementation
@@ -82,86 +81,49 @@ begin
     Removed);
 end;
 
-function TMainFormKeybindingsTests.RowsText: string;
+function TMainFormKeybindingsTests.KeyOf(const AId: string): string;
 var
   Index: Integer;
-  Titles: TStringArray;
 begin
-  Titles := FForm.QuickPickTitlesForTest;
-  Result := '';
-  for Index := 0 to High(Titles) do
-    Result := Result + Titles[Index] + LineEnding;
+  for Index := 0 to High(FForm.KeyboardFrame.Ids) do
+    if FForm.KeyboardFrame.Ids[Index] = AId then
+      Exit(FForm.KeyboardFrame.CommandsList.Items[Index].SubItems[0]);
+  Result := 'not listed';
 end;
 
-procedure TMainFormKeybindingsTests.TheOverlayListsEveryCommand;
+procedure TMainFormKeybindingsTests.TheKeyboardPageListsEveryCommand;
 var
-  Spec: TTyCommandSpec;
+  Index: Integer;
 begin
   FForm.OpenKeybindings;
   AssertEquals('every command lists', Length(WorkbenchCommands),
-    Length(FForm.QuickPickTitlesForTest));
-  for Spec in WorkbenchCommands do
-    AssertTrue('the command lists: ' + Spec.Id,
-      Pos(Spec.Id, RowsText) > 0);
-  AssertTrue('the open default chord lists', Pos('Ctrl+O', RowsText) > 0);
-  AssertTrue('the rename default chord lists',
-    Pos('F2 workbench.rename', RowsText) > 0);
-  AssertTrue('unbound commands list as unbound', Pos('unbound', RowsText) > 0);
-  AssertTrue('the step over chord lists',
-    Pos('F8 workbench.debug.stepover', RowsText) > 0);
-  AssertTrue('the start debugging chord lists',
-    Pos('Shift+F9 workbench.debug.start', RowsText) > 0);
-  AssertTrue('the overlay is visible', FForm.QuickPickShowing);
+    Length(FForm.KeyboardFrame.Ids));
+  for Index := 0 to High(WorkbenchCommands) do
+    AssertEquals('in the order of the menus', WorkbenchCommands[Index].Id,
+      FForm.KeyboardFrame.Ids[Index]);
+  AssertEquals('Ctrl+O', KeyOf('workbench.open'));
+  AssertEquals('F8', KeyOf('workbench.debug.stepover'));
+  AssertEquals('Shift+F9', KeyOf('workbench.debug.start'));
+  AssertEquals('one without a key', '', KeyOf('workbench.buildall'));
 end;
 
-procedure TMainFormKeybindingsTests.AConflictSurfacesARowOfItsOwn;
-var
-  Found: TTyKeybinding;
+procedure TMainFormKeybindingsTests.AKeyThatWasTakenIsGoneFromItsOwner;
 begin
-  FForm.RegisterKeybindingForTest('workbench.open', 'Ctrl+Shift+O', '',
-    '', 10, 'user');
-  AssertTrue('the seeded binding resolves',
-    FForm.Keybindings.TryEffectiveBinding('workbench.open', '', '',
-      Found));
-  AssertEquals('the seeded record moves the effective binding',
-    'Ctrl+Shift+O', Found.Chord);
   FForm.RegisterKeybindingForTest('workbench.rebuild', 'Ctrl+S', '',
     '', 10, 'user');
   FForm.OpenKeybindings;
-  AssertEquals('every command plus one conflict row',
-    Length(WorkbenchCommands) + 1, Length(FForm.QuickPickTitlesForTest));
-  AssertTrue('the conflict row names winner and loser',
-    Pos('CONFLICT Ctrl+S: workbench.rebuild shadows workbench.save',
-    RowsText) > 0);
+  AssertEquals('the one that comes first', 'Ctrl+S',
+    KeyOf('workbench.rebuild'));
+  AssertEquals('Save has none left', '', KeyOf('workbench.save'));
 end;
 
-procedure TMainFormKeybindingsTests.DismissingChangesNothing;
-var
-  CountBefore: Integer;
-  Found: TTyKeybinding;
-begin
-  CountBefore := FForm.Keybindings.BindingCount;
-  FForm.OpenKeybindings;
-  FForm.InvokeQuickPickItemForTest('workbench.open');
-  AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
-  AssertEquals('invoking rebinds nothing', CountBefore,
-    FForm.Keybindings.BindingCount);
-  AssertTrue('the open binding survives',
-    FForm.Keybindings.TryEffectiveBinding('workbench.open', '', '',
-      Found));
-  AssertEquals('Ctrl+O', Found.Chord);
-  FForm.OpenKeybindings;
-  FForm.CloseQuickPick;
-  AssertEquals('closing rebinds nothing', CountBefore,
-    FForm.Keybindings.BindingCount);
-end;
-
-procedure TMainFormKeybindingsTests.TheCommandCenterOpensTheKeyboardShortcuts;
+procedure TMainFormKeybindingsTests.TheCommandCenterOpensTheKeyboardPage;
 begin
   FForm.FilterCommandCenter(CommandTitleKeybindings);
   FForm.InvokeQuickPickItemForTest('workbench.keybindings');
-  AssertTrue('the Command Center opens the keyboard shortcuts',
-    FForm.QuickPickListForTest = qplKeybindings);
+  AssertEquals('the Command Center opens the page', PageKeyboard,
+    FForm.SettingsFrame.Page);
+  AssertTrue('and shows it', FForm.KeyboardFrame.Visible);
 end;
 
 initialization

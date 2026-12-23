@@ -34,6 +34,7 @@ type
     FItems: TTyKeybindings;
     FNext: Integer;
     function InForce(const ABinding: TTyKeybinding): Boolean;
+    function IsShadowed(const ABinding: TTyKeybinding): Boolean;
     function PlatformOverlaps(const ARecorded, AQueried: string): Boolean;
     function WhenOverlaps(const ARecorded, AQueried: string): Boolean;
     function WinnerOf(const AFirst, ASecond: TTyKeybinding): Integer;
@@ -206,15 +207,30 @@ begin
       Result := Concat(Result, [Binding]);
 end;
 
+function TTyKeybindingRegistry.IsShadowed(
+  const ABinding: TTyKeybinding): Boolean;
+var
+  Other: TTyKeybinding;
+begin
+  for Other in FItems do
+    if (Other.Chord = ABinding.Chord) and
+      (Other.CommandId <> ABinding.CommandId) and
+      (Other.Priority > ABinding.Priority) and InForce(Other) and
+      PlatformOverlaps(Other.Platform, ABinding.Platform) and
+      ((Other.WhenClause = '') or
+      (Other.WhenClause = ABinding.WhenClause)) then
+      Exit(True);
+  Result := False;
+end;
+
 function TTyKeybindingRegistry.ChordOf(const ACommandId: string): string;
 var
-  Bindings: TTyKeybindings;
+  Binding: TTyKeybinding;
 begin
-  Bindings := BindingsOf(ACommandId);
-  if Length(Bindings) = 0 then
-    Result := ''
-  else
-    Result := Bindings[0].Chord;
+  for Binding in BindingsOf(ACommandId) do
+    if not IsShadowed(Binding) then
+      Exit(Binding.Chord);
+  Result := '';
 end;
 
 function TTyKeybindingRegistry.CommandsFor(const AChord: string;

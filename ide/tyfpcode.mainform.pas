@@ -72,8 +72,12 @@ uses
   tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalkeys,
   tyfpcode.ui.operations,
   tyfpcode.ui.notificationsframe, tyfpcode.ui.tabbody,
-  tyfpcode.ui.keybindings, tyfpcode.ui.commandmenu,
+  tyfpcode.ui.commandmenu,
   tyfpcode.ui.editorcommands, tyfpcode.ui.findbar,
+  tyfpcode.ui.optionsframe, tyfpcode.ui.keyboardframe,
+  tyfpcode.ui.editorlook, tyfpcode.ui.editorchange,
+  tyfpcode.core.tidytext, tyfpcode.app.preferences,
+  tyfpcode.app.keyassign, tyfpcode.core.options,
   tyfpcode.ui.about, tyfpcode.ui.icons, LMessages,
   tyfpcode.app.menumodel, tyfpcode.app.places,
   tyControls.Painter, BGRABitmap,
@@ -123,6 +127,15 @@ type
     FCommandMenu: TTyCommandMenu;
     FEditorCommands: TTyEditorCommands;
     FExitWanted: Boolean;
+    FPreferences: TTyPreferences;
+    FPreferenceStore: ITyOptionStore;
+    FKeyAssignments: TTyKeyAssignments;
+    FSettingsFrame: TTyOptionsFrame;
+    FKeyboardFrame: TTyKeyboardFrame;
+    FAutoSaveDocument: TTyDocument;
+    FAutoSaveVersion: QWord;
+    FAutoSaveSince: QWord;
+    FLeaving: Boolean;
     FPlaces: TTyPlaceHistory;
     FJournal: TTyJournal;
     FRecoveryModel: TTyRecoveryModel;
@@ -574,6 +587,19 @@ type
     function RecoveryRowOfLink(ALinkIndex: Integer): Integer;
     function RecoveryRowsPending: Integer;
     procedure BindCommands;
+    procedure CreatePreferences;
+    procedure HandlePreference(const AId: string);
+    procedure ApplyPreference(const AId: string);
+    procedure ApplyPreferences;
+    procedure ApplyEditorLooks;
+    procedure WriteSettingsSoon;
+    procedure OpenSettings(const APage: string);
+    procedure HandleSettingsFileClick(Sender: TObject);
+    procedure HandleEditorOption(const AId: string);
+    procedure HandleKeysChanged(Sender: TObject);
+    procedure HandleBeforeSave(ADocument: TTyDocument);
+    procedure RunAutoSave;
+    function ShellProfile: TTyShellProfile;
     procedure AskCommand(const AId: string; var AState: TTyCommandState);
     procedure FillMenuList(const AList: string; out AItems: TTyMenuListItems);
     procedure PickFromMenuList(const AList, AId: string);
@@ -801,6 +827,7 @@ type
     procedure HandleThirdSplitChanged(Sender: TObject);
     procedure BindSplitHost(ASurface: ITySplitHostSurface);
     procedure ReleaseSplitHosts;
+    function PreferenceEntries: TTyCenterSettingEntries;
     procedure QueryCenter(const AQuery: string);
     procedure RenderOperations;
     procedure RenderQuickPick;
@@ -892,6 +919,8 @@ type
     procedure MoveActiveBottomWindowForTest(ADelta: Integer);
     procedure ToggleStartCenterForTest;
     procedure ToggleFindForTest;
+    procedure NoteBuildStartedForTest;
+    function ShellProfileForTest: TTyShellProfile;
     function VisibleEditorCountForTest: Integer;
     procedure SelectBottomPageForTest(const APageId: string);
     procedure SelectTaskForTest(const AName: string);
@@ -990,6 +1019,9 @@ type
     property Keybindings: TTyKeybindingRegistry read FKeybindings;
     property Commands: TTyCommandRegistry read FCenterRegistry;
     property FindBar: TTyFindBarFrame read FFindBar;
+    property Preferences: TTyPreferences read FPreferences;
+    property SettingsFrame: TTyOptionsFrame read FSettingsFrame;
+    property KeyboardFrame: TTyKeyboardFrame read FKeyboardFrame;
     procedure NoteSourceSnapshot(const ASnapshot: TTyRepositorySnapshot);
     function OpenDocument: Boolean; overload;
     function OpenDocument(const APath: string): Boolean; overload;
@@ -1067,6 +1099,8 @@ var
   MainForm: TMainForm;
 
 const
+  SettingsTabId = 'settings';
+  CenterSettingPrefix = 'setting:';
   DebugMarkBreakpoint = 1;
   DebugMarkCurrent = 2;
   DebugMarkTag = 7301;
@@ -1076,6 +1110,7 @@ resourcestring
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
   DebugWindowCaption = 'Run and Debug';
   CommandNeedsFile = 'Open a file first.';
+  SettingsTabTitle = 'Settings';
   CommandNothingToSave = 'The file has no changes to save.';
   CommandNeedsTab = 'No tab is open.';
   CommandNeedsProject = 'Open a project first.';
@@ -1116,7 +1151,7 @@ implementation
 uses
   Math, Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyControls.Terminal.Buffer, tyfpcode.core.lexer,
   tyfpcode.app.commands, tyfpcode.app.keychords,
-  tyfpcode.lang.contextbuilder,
+  tyfpcode.lang.contextbuilder, tyControls.Controller,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
   tyfpcode.build.directfpc,
   tyfpcode.core.toolchain,
@@ -1527,6 +1562,7 @@ begin
   FSession.Free;
   FSession := nil;
   FreeAndNil(FEditorCommands);
+  FreeAndNil(FKeyAssignments);
   FreeAndNil(FPlaces);
   FToolchains := nil;
   FSettings.Free;
@@ -1674,9 +1710,206 @@ begin
   On_('workbench.restartdesigner', @HandleRestartDesignerClick);
   On_('workbench.keybindings', @HandleKeybindingsClick);
   On_('workbench.settings', @HandleSettingsClick);
+  On_('workbench.settingsfile', @HandleSettingsFileClick);
+  FCenterRegistry.Bind('editor.wrap', @HandleEditorOption, @AskCommand);
+  FCenterRegistry.Bind('editor.linenumbers', @HandleEditorOption,
+    @AskCommand);
+  FCenterRegistry.Bind('editor.whitespace', @HandleEditorOption,
+    @AskCommand);
+  FCenterRegistry.Bind('editor.minimap', @HandleEditorOption, @AskCommand);
   On_('workbench.relaunch', @HandleRelaunchClick);
   On_('workbench.startcenter', @HandleStartCenterClick);
   On_('workbench.about', @HandleAboutClick);
+end;
+
+procedure TMainForm.CreatePreferences;
+var
+  Names: TStringArray;
+  Profile: TTyShellProfile;
+begin
+  Names := nil;
+  for Profile in TTyShellProfiles.Detect do
+    Names := Concat(Names, [Profile.Name]);
+  FPreferences := TTyPreferences.Create(FSettings, Names);
+  FPreferenceStore := FPreferences;
+  FPreferences.OnChange := @HandlePreference;
+  FKeyAssignments := TTyKeyAssignments.Create(FKeybindings, FSettings);
+  FKeyAssignments.Load;
+end;
+
+function TMainForm.ShellProfile: TTyShellProfile;
+var
+  Index: Integer;
+  Profiles: TTyShellProfileArray;
+begin
+  Profiles := TTyShellProfiles.Detect;
+  Index := TTyShellProfiles.FindByName(Profiles,
+    FPreferences.Value(PrefShell));
+  if Index < 0 then
+    Index := 0;
+  Result := Profiles[Index];
+end;
+
+procedure TMainForm.WriteSettingsSoon;
+begin
+  FLayoutUnsaved := True;
+  FLayoutWriteAt := GetTickCount64 + LayoutWriteDelayMs;
+end;
+
+procedure TMainForm.HandlePreference(const AId: string);
+begin
+  ApplyPreference(AId);
+  WriteSettingsSoon;
+end;
+
+procedure TMainForm.ApplyEditorLooks;
+var
+  Path: string;
+begin
+  Path := '';
+  if Assigned(FController) and Assigned(FController.Document) then
+    Path := FController.Document.Path;
+  ApplyEditorPreferences(FCodeEditor, FPreferences, Path);
+  ApplyEditorPreferences(FSecondEditor, FPreferences, Path);
+  ApplyEditorPreferences(FThirdEditor, FPreferences, Path);
+end;
+
+procedure TMainForm.ApplyPreference(const AId: string);
+begin
+  case AId of
+    PrefTheme:
+      begin
+        ApplyProductTheme(ProductThemeFromName(
+          FPreferences.Value(PrefTheme)));
+        ApplyEditorThemes;
+        RefreshWelcomePage;
+      end;
+    PrefAnimations:
+      case FPreferences.Value(PrefAnimations) of
+        AnimateAlways: TyDefaultController.AnimationMode := tamAlways;
+        AnimateNever: TyDefaultController.AnimationMode := tamNever;
+      else
+        TyDefaultController.AnimationMode := tamFollowSystem;
+      end;
+    PrefMenuIcons:
+      if FPreferences.Flag(PrefMenuIcons) then
+        FMainMenu.Images := TyFPCodeIcons.Images
+      else
+        FMainMenu.Images := nil;
+    PrefLazarusFolder:
+      RefreshCommandState;
+    PrefConfigFolder:
+      FController.UsePrimaryConfig(FPreferences.Value(PrefConfigFolder));
+    PrefBuildFirst:
+      FController.BuildsBeforeLaunch := FPreferences.Flag(PrefBuildFirst);
+    PrefCrossCompilers:
+      begin
+        OfferCompilers;
+        RefreshProjectExplorer;
+        RefreshCommandState;
+      end;
+    PrefDesignGrid, PrefDesignGridSize, PrefDesignSnapGrid,
+    PrefDesignSnapGuides, PrefDesignIcons:
+      ReadDesignOptions;
+  else
+    if Pos('editor.', AId) = 1 then
+      ApplyEditorLooks;
+  end;
+end;
+
+procedure TMainForm.ApplyPreferences;
+begin
+  ApplyPreference(PrefAnimations);
+  ApplyPreference(PrefMenuIcons);
+  ApplyPreference(PrefBuildFirst);
+  if FPreferences.Value(PrefConfigFolder) <> '' then
+    ApplyPreference(PrefConfigFolder);
+  ApplyEditorLooks;
+end;
+
+procedure TMainForm.HandleSettingsFileClick(Sender: TObject);
+begin
+  OpenSettingsFile;
+end;
+
+procedure TMainForm.HandleKeysChanged(Sender: TObject);
+begin
+  WriteSettingsSoon;
+end;
+
+procedure TMainForm.HandleEditorOption(const AId: string);
+
+  procedure Swap(const APreference, AOn, AOff: string);
+  begin
+    if FPreferences.Value(APreference) = AOn then
+      FPreferences.Put(APreference, AOff)
+    else
+      FPreferences.Put(APreference, AOn);
+  end;
+
+begin
+  case AId of
+    'editor.wrap': Swap(PrefWrap, WrapAtWindow, WrapOff);
+    'editor.linenumbers':
+      Swap(PrefLineNumbers, LineNumbersAll, LineNumbersFifth);
+    'editor.whitespace': Swap(PrefWhiteSpace, WhiteSpaceAll,
+      WhiteSpaceNone);
+    'editor.minimap': FPreferences.Toggle(PrefMinimap);
+  end;
+end;
+
+procedure TMainForm.HandleBeforeSave(ADocument: TTyDocument);
+var
+  Tidied: UnicodeString;
+begin
+  if not FPreferences.Flag(PrefTrimSpaces) and
+    not FPreferences.Flag(PrefFinalLineEnd) then
+    Exit;
+  Tidied := TidyText(ADocument.Text, FPreferences.Flag(PrefTrimSpaces),
+    FPreferences.Flag(PrefFinalLineEnd));
+  if Tidied = ADocument.Text then
+    Exit;
+  if (ADocument = FController.Document) and FCodeEditor.Visible then
+    TakeEditorText(FCodeEditor, Tidied)
+  else
+    FController.CommitDocumentEdit(ADocument, Tidied);
+end;
+
+procedure TMainForm.RunAutoSave;
+var
+  Now_: QWord;
+  Wanted: string;
+begin
+  Wanted := FPreferences.Value(PrefAutoSave);
+  if (Wanted = AutoSaveOff) or not Assigned(FController.Document) or
+    not FController.Document.Modified or not FController.Document.CanSave or
+    (FController.ActiveExternalChange.Kind <> eckNone) then
+  begin
+    FLeaving := False;
+    FAutoSaveDocument := nil;
+    Exit;
+  end;
+  if Wanted = AutoSaveOnLeave then
+  begin
+    if FLeaving and not (ActiveControl is TATSynEdit) then
+      FController.SaveModule;
+    FLeaving := False;
+    Exit;
+  end;
+  Now_ := GetTickCount64;
+  if (FAutoSaveDocument <> FController.Document) or
+    (FAutoSaveVersion <> FController.Document.Version) then
+  begin
+    FAutoSaveDocument := FController.Document;
+    FAutoSaveVersion := FController.Document.Version;
+    FAutoSaveSince := Now_;
+  end
+  else if Now_ - FAutoSaveSince >=
+    QWord(FPreferences.Number(PrefAutoSaveDelay)) then
+  begin
+    FController.SaveModule;
+    FAutoSaveDocument := nil;
+  end;
 end;
 
 procedure TMainForm.AskCommand(const AId: string;
@@ -1801,6 +2034,15 @@ begin
         Need(FRightBar.WindowCount > 0, CommandRightBarEmpty);
         AState.Checked := AState.Enabled and not FRightBar.Collapsed;
       end;
+    'editor.wrap':
+      AState.Checked := FPreferences.Value(PrefWrap) <> WrapOff;
+    'editor.linenumbers':
+      AState.Checked := FPreferences.Value(PrefLineNumbers) =
+        LineNumbersAll;
+    'editor.whitespace':
+      AState.Checked := FPreferences.Value(PrefWhiteSpace) = WhiteSpaceAll;
+    'editor.minimap':
+      AState.Checked := FPreferences.Flag(PrefMinimap);
     'workbench.theme.dark':
       AState.Checked := ActiveProductTheme = ptDark;
     'workbench.theme.light':
@@ -2358,12 +2600,15 @@ begin
     Exit;
   DropHighlighters;
   FHighlightedPath := Path;
-  Lexer := LineLexerForFile(Path);
-  if (Path = '') or not Assigned(Lexer) then
-    Exit;
   Editors[0] := FCodeEditor;
   Editors[1] := FSecondEditor;
   Editors[2] := FThirdEditor;
+  for Index := 0 to 2 do
+    Editors[Index].OptTabSpaces := FPreferences.Flag(PrefTabSpaces) and
+      not NeedsTabs(Path);
+  Lexer := LineLexerForFile(Path);
+  if (Path = '') or not Assigned(Lexer) then
+    Exit;
   for Index := 0 to 2 do
   begin
     FHighlighters[Index] := TTyLexerHighlighter.Create(nil, Lexer);
@@ -2568,9 +2813,7 @@ var
   ProjectsCollapseButton: TTySpeedButton;
   EditorView: TTyEditorView;
   OutputChannel: TTyOutputChannel;
-  TerminalIndex: Integer;
   TerminalProfile: TTyShellProfile;
-  TerminalProfiles: TTyShellProfileArray;
   Placeholder: TTyPanel;
   TerminalProvider: ITyTerminalProvider;
   TerminalPty: TTyTerminalWindowsPty;
@@ -2779,12 +3022,7 @@ begin
   FCodeEditor.Name := 'CodeEditor';
   FCodeEditor.Parent := FCodeHost;
   FCodeEditor.Align := alClient;
-  FCodeEditor.Font.Name := 'Consolas';
-  FCodeEditor.Font.Size := 10;
   FCodeEditor.OptRulerVisible := False;
-  FCodeEditor.OptUnprintedVisible := False;
-  FCodeEditor.OptShowFontLigatures := False;
-  FCodeEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
   FCodeEditor.OptUndoForCaretJump := False;
   InstallEditorScrollbars(FCodeEditor);
   InstallEditorKeys(FCodeEditor);
@@ -2795,12 +3033,7 @@ begin
   FSecondEditor.Parent := FCodeHost;
   FSecondEditor.Align := alRight;
   FSecondEditor.Width := 360;
-  FSecondEditor.Font.Name := 'Consolas';
-  FSecondEditor.Font.Size := 10;
   FSecondEditor.OptRulerVisible := False;
-  FSecondEditor.OptUnprintedVisible := False;
-  FSecondEditor.OptShowFontLigatures := False;
-  FSecondEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
   FSecondEditor.OptUndoForCaretJump := False;
   InstallEditorScrollbars(FSecondEditor);
   InstallEditorKeys(FSecondEditor);
@@ -2812,12 +3045,7 @@ begin
   FThirdEditor.Parent := FCodeHost;
   FThirdEditor.Align := alRight;
   FThirdEditor.Width := 360;
-  FThirdEditor.Font.Name := 'Consolas';
-  FThirdEditor.Font.Size := 10;
   FThirdEditor.OptRulerVisible := False;
-  FThirdEditor.OptUnprintedVisible := False;
-  FThirdEditor.OptShowFontLigatures := False;
-  FThirdEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
   FThirdEditor.OptUndoForCaretJump := False;
   InstallEditorScrollbars(FThirdEditor);
   InstallEditorKeys(FThirdEditor);
@@ -2933,6 +3161,7 @@ begin
   FRegistry := TTyToolchainRegistry.Create;
   FSettings := TTyUserSettings.Create(TyFPCodeUserDataDirectory);
   FSettings.Load;
+  CreatePreferences;
   FLayout := TTyLayoutModel.Create;
   FLayout.SelectPage(FSettings.LayoutBottomPage);
   if FSettings.LayoutBottomCollapsed then
@@ -2963,6 +3192,7 @@ begin
   FController := TAppController.Create(EditorView, FOutputChannels,
     FDialogs, FToolchains,
     TTyProcessTreeFactory.Create, ShortProductVersion, '', WorkerPath);
+  FController.OnBeforeSave := @HandleBeforeSave;
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
   OfferCompilers;
@@ -3050,12 +3280,7 @@ begin
   FCodeEditor.OnChangeCaretPos := @HandleCodeCaretChange;
 
   FOutlineView := FOutlineFrame.View;
-  TerminalProfiles := TTyShellProfiles.Detect;
-  TerminalIndex := TTyShellProfiles.FindByName(TerminalProfiles,
-    TerminalProfileCmd);
-  if TerminalIndex < 0 then
-    TerminalIndex := 0;
-  TerminalProfile := TerminalProfiles[TerminalIndex];
+  TerminalProfile := ShellProfile;
   FTerminalTabs := TTyTerminalTabList.Create;
   TerminalProvider := CreateTerminalProvider;
   FTerminalBehindConPty :=
@@ -3466,6 +3691,7 @@ begin
   end;
   RestoreExplorerSections;
   ReadDesignOptions;
+  ApplyPreferences;
   FDesignCanvas.OnOptionsChange := @HandleDesignOptions;
   ApplyLayout;
   ShowRightBarToggle;
@@ -3796,25 +4022,9 @@ begin
       TestRuns[High(TestRuns)].Identity :=
         TestEntry.SuiteName + '|' + TestEntry.TestName;
     end;
-  SetLength(SettingEntries, 5);
-  SettingEntries[0].Name := UserSettingsDefaultToolchainKey;
-  SettingEntries[0].Group := 'toolchain';
-  SettingEntries[0].Identity := 'setting:' + UserSettingsDefaultToolchainKey;
-  SettingEntries[1].Name := UserSettingsLayoutBottomPageKey;
-  SettingEntries[1].Group := 'layout';
-  SettingEntries[1].Identity := 'setting:' + UserSettingsLayoutBottomPageKey;
-  SettingEntries[2].Name := UserSettingsLayoutBottomCollapsedKey;
-  SettingEntries[2].Group := 'layout';
-  SettingEntries[2].Identity :=
-    'setting:' + UserSettingsLayoutBottomCollapsedKey;
-  SettingEntries[3].Name := UserSettingsLayoutLeftCollapsedKey;
-  SettingEntries[3].Group := 'layout';
-  SettingEntries[3].Identity :=
-    'setting:' + UserSettingsLayoutLeftCollapsedKey;
-  SettingEntries[4].Name := UserSettingsLayoutRightCollapsedKey;
-  SettingEntries[4].Group := 'layout';
-  SettingEntries[4].Identity :=
-    'setting:' + UserSettingsLayoutRightCollapsedKey;
+  SettingEntries := nil;
+  if Trim(AQuery) <> '' then
+    SettingEntries := PreferenceEntries;
   SetLength(WorkspaceSymbols, 0);
   for I := 0 to FController.ExplorerNodeCount - 1 do
   begin
@@ -3847,6 +4057,26 @@ begin
     [], SettingEntries, WorkspaceSymbols);
 end;
 
+function TMainForm.PreferenceEntries: TTyCenterSettingEntries;
+var
+  Index: Integer;
+  Option: TTyOption;
+  Page: TTyOptionPage;
+begin
+  Result := nil;
+  SetLength(Result, Length(FPreferences.Options));
+  Index := 0;
+  for Option in FPreferences.Options do
+  begin
+    Result[Index].Name := Option.Title;
+    Result[Index].Identity := CenterSettingPrefix + Option.Id;
+    for Page in FPreferences.Pages do
+      if Page.Id = Option.Page then
+        Result[Index].Group := Page.Title;
+    Inc(Index);
+  end;
+end;
+
 procedure TMainForm.OpenCommandCenter;
 begin
   OpenQuickPick(qplCommands);
@@ -3859,9 +4089,6 @@ end;
 
 function TMainForm.QuickPickSourceItems(
   AList: TTyQuickPickList): TTyPickItems;
-var
-  CommandIds: TStringArray;
-  Spec: TTyCommandSpec;
 begin
   Result := nil;
   case AList of
@@ -3884,13 +4111,6 @@ begin
         FController.ActiveBuildContext.ToolchainId);
     qplOperations:
       Result := OperationPickItems(FOperations);
-    qplKeybindings:
-      begin
-        CommandIds := nil;
-        for Spec in WorkbenchCommands do
-          CommandIds := Concat(CommandIds, [Spec.Id]);
-        Result := KeybindingPickItems(FKeybindings, CommandIds);
-      end;
   end;
 end;
 
@@ -4470,18 +4690,11 @@ end;
 
 procedure TMainForm.OpenTerminalTabInForTest(const ADir: string);
 var
-  TerminalIndex: Integer;
   TerminalProfile: TTyShellProfile;
-  TerminalProfiles: TTyShellProfileArray;
 begin
   if not Assigned(FTerminalTabs) then
     Exit;
-  TerminalProfiles := TTyShellProfiles.Detect;
-  TerminalIndex := TTyShellProfiles.FindByName(TerminalProfiles,
-    TerminalProfileCmd);
-  if TerminalIndex < 0 then
-    TerminalIndex := 0;
-  TerminalProfile := TerminalProfiles[TerminalIndex];
+  TerminalProfile := ShellProfile;
   FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
     TerminalDefaultCols, TerminalDefaultRows, 0,
     CreateTerminalProvider, ADir);
@@ -5140,7 +5353,7 @@ end;
 
 procedure TMainForm.OpenKeybindings;
 begin
-  OpenQuickPick(qplKeybindings);
+  OpenSettings(PageKeyboard);
 end;
 
 procedure TMainForm.RegisterKeybindingForTest(const ACommandId, AChord,
@@ -5184,7 +5397,11 @@ begin
     cikTest:
       SelectBottomPage(LayoutPageOutput);
     cikSetting:
-      OpenSettingsFile;
+      begin
+        OpenSettings('');
+        FSettingsFrame.Reveal(Copy(AChosen.Id,
+          Length(CenterSettingPrefix) + 1, Length(AChosen.Id)));
+      end;
   else
     OpenDocument(AChosen.Id);
   end;
@@ -5373,6 +5590,7 @@ end;
 
 procedure TMainForm.HandleCompletionEditorExit(Sender: TObject);
 begin
+  FLeaving := True;
   FCompletionDismiss := True;
   PollSoon;
 end;
@@ -5696,6 +5914,12 @@ begin
     Exit;
   end;
   Modified := FController.Document.Modified;
+  if not Modified and (Change.Kind in [eckChanged, eckMergeable]) and
+    FPreferences.Flag(PrefAutoReload) then
+  begin
+    FChangeWanted := cbsReload;
+    Exit;
+  end;
   if not FChangeBar.Visible or (Change.Kind <> FChangeShown.Kind) or
     (Change.Path <> FChangeShown.Path) or
     (Change.ConflictLine <> FChangeShown.ConflictLine) or
@@ -6441,6 +6665,8 @@ begin
   FOpenOperationKind := aosBuilding;
   FOpenOperationId := FOperations.StartOperation('build', 'Build',
     OperationContextText);
+  if FPreferences.Flag(PrefShowOutput) then
+    SelectBottomPage(LayoutPageOutput);
   RenderOperations;
 end;
 
@@ -7072,8 +7298,8 @@ begin
     IntToStr(FDesignCanvas.Options.GridSize) + ',' +
     Flags[FInspectorOnRight] + ',' + Flags[FPaletteOnLeft] + ',' +
     Flags[FDesignCanvas.Options.ShowIcons];
-  FLayoutUnsaved := True;
-  FLayoutWriteAt := GetTickCount64 + LayoutWriteDelayMs;
+  FPreferences.Reread;
+  WriteSettingsSoon;
 end;
 
 procedure TMainForm.ShowDesignWindows(AShown: Boolean);
@@ -7385,6 +7611,28 @@ begin
   FFlowBody := FlowBody;
 end;
 
+procedure TMainForm.OpenSettings(const APage: string);
+begin
+  if not Assigned(FSettingsFrame) then
+  begin
+    FSettingsFrame := TTyOptionsFrame.Create(Self);
+    FSettingsFrame.Name := 'SettingsFrame';
+    FSettingsFrame.Visible := False;
+    FSettingsFrame.Parent := FCodeHost;
+    FSettingsFrame.Align := alClient;
+    FKeyboardFrame := TTyKeyboardFrame.Create(Self);
+    FKeyboardFrame.Name := 'KeyboardFrame';
+    FKeyboardFrame.OnChange := @HandleKeysChanged;
+    FKeyboardFrame.Bind(FKeyAssignments, FKeybindings);
+    FSettingsFrame.AddPage(PageKeyboard, FKeyboardFrame);
+    FSettingsFrame.Bind(FPreferenceStore);
+    TMainFormTextBody(FFlowBody).AddFrame(SettingsTabId, FSettingsFrame);
+  end;
+  if APage <> '' then
+    FSettingsFrame.OpenPage(APage);
+  ActivateTab(FEditorTabs.OpenFlow(SettingsTabId, SettingsTabTitle));
+end;
+
 procedure TMainForm.OpenDesignerPackages;
 begin
   if not Assigned(FDesignerPackagesFrame) then
@@ -7648,12 +7896,15 @@ begin
   OpenedPath := '';
   if Assigned(FController.Document) then
     OpenedPath := FController.Document.Path;
-  RestoreSessionProject;
-  Dropped := TStringList.Create;
-  try
-    FSession.Restore(FController.Documents, Dropped);
-  finally
-    Dropped.Free;
+  if FPreferences.Flag(PrefRestoreSession) then
+  begin
+    RestoreSessionProject;
+    Dropped := TStringList.Create;
+    try
+      FSession.Restore(FController.Documents, Dropped);
+    finally
+      Dropped.Free;
+    end;
   end;
   if (OpenedPath <> '') and (FController.Documents.IndexOfPath(OpenedPath) >= 0) then
     FController.ActivateDocument(FController.Documents.IndexOfPath(OpenedPath))
@@ -8109,7 +8360,7 @@ end;
 
 procedure TMainForm.HandleSettingsClick(Sender: TObject);
 begin
-  OpenSettingsFile;
+  OpenSettings('');
 end;
 
 procedure TMainForm.OpenSettingsFile;
@@ -8771,18 +9022,11 @@ end;
 procedure TMainForm.HandleTerminalClick(Sender: TObject);
 var
   ErrorText: string;
-  TerminalIndex: Integer;
   TerminalProfile: TTyShellProfile;
-  TerminalProfiles: TTyShellProfileArray;
 begin
   if not Assigned(FTerminalSession) then
   begin
-    TerminalProfiles := TTyShellProfiles.Detect;
-    TerminalIndex := TTyShellProfiles.FindByName(TerminalProfiles,
-      TerminalProfileCmd);
-    if TerminalIndex < 0 then
-      TerminalIndex := 0;
-    TerminalProfile := TerminalProfiles[TerminalIndex];
+    TerminalProfile := ShellProfile;
     FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
       TerminalDefaultCols, TerminalDefaultRows, 0,
       CreateTerminalProvider, TerminalInheritDirectory);
@@ -8869,18 +9113,11 @@ end;
 procedure TMainForm.HandleTerminalNewTabClick(Sender: TObject);
 var
   ErrorText: string;
-  TerminalIndex: Integer;
   TerminalProfile: TTyShellProfile;
-  TerminalProfiles: TTyShellProfileArray;
 begin
   if not Assigned(FTerminalTabs) then
     Exit;
-  TerminalProfiles := TTyShellProfiles.Detect;
-  TerminalIndex := TTyShellProfiles.FindByName(TerminalProfiles,
-    TerminalProfileCmd);
-  if TerminalIndex < 0 then
-    TerminalIndex := 0;
-  TerminalProfile := TerminalProfiles[TerminalIndex];
+  TerminalProfile := ShellProfile;
   FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
     TerminalDefaultCols, TerminalDefaultRows, 0,
     CreateTerminalProvider, TerminalInheritDirectory);
@@ -9000,6 +9237,16 @@ begin
   HandleStartCenterClick(Self);
 end;
 
+procedure TMainForm.NoteBuildStartedForTest;
+begin
+  NoteBuildStarted;
+end;
+
+function TMainForm.ShellProfileForTest: TTyShellProfile;
+begin
+  Result := ShellProfile;
+end;
+
 procedure TMainForm.ToggleFindForTest;
 begin
   if FFindBar.Visible then
@@ -9117,14 +9364,10 @@ end;
 
 procedure TMainForm.SelectTheme(ATheme: TTyProductTheme);
 begin
-  ApplyProductTheme(ATheme);
-  ApplyEditorThemes;
-  RefreshWelcomePage;
-  if Assigned(FSettings) then
-  begin
-    FSettings.Theme := ProductThemeName(ATheme);
-    FSettings.Save;
-  end;
+  if FPreferences.Value(PrefTheme) = ProductThemeName(ATheme) then
+    ApplyPreference(PrefTheme)
+  else
+    FPreferences.Put(PrefTheme, ProductThemeName(ATheme));
 end;
 
 procedure TMainForm.HandleResetLayoutClick(Sender: TObject);
@@ -12897,6 +13140,7 @@ begin
       NoteBuildStarted;
   end;
   RefreshSplitViews;
+  RunAutoSave;
   RefreshChangeBar;
   RefreshDesign;
   RefreshTerminal;
@@ -12933,6 +13177,8 @@ begin
     ActivateTab(FEditorTabs.OpenWelcome);
   end;
   FFindBar.Poll;
+  if Assigned(FSettingsFrame) and FSettingsFrame.Visible then
+    FSettingsFrame.Poll;
   RefreshProblems;
   RefreshStartCenter;
   RefreshWelcomePage;

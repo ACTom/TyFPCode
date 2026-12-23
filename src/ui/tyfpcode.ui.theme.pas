@@ -119,6 +119,11 @@ begin
   AEditor.Colors.RulerBG := ThemeTokenColor('--code-gutter-bg');
   AEditor.Colors.RulerFont := ThemeTokenColor('--code-gutter-ink');
   AEditor.Colors.BorderLine := ThemeTokenColor('--code-border');
+  AEditor.Colors.MarginRight := ThemeTokenColor('--code-gutter-separator');
+  AEditor.Colors.IndentVertLines :=
+    ThemeTokenColor('--code-gutter-separator');
+  AEditor.Colors.UnprintedFont := ThemeTokenColor('--code-gutter-ink');
+  AEditor.Colors.MinimapBorder := ThemeTokenColor('--code-border');
   AEditor.Invalidate;
 end;
 
