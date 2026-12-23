@@ -20,6 +20,12 @@ type
     procedure SetCaretPosition(AColumn, ALine: Integer);
   end;
 
+  ITyKeptTexts = interface
+    ['{3C0B8B0E-7F0B-4C1A-9D53-5A0E1B7C64D2}']
+    procedure ShowText(AOwner: TObject; const AText: UnicodeString);
+    procedure ForgetText(AOwner: TObject);
+  end;
+
   TTyEditorView = class
   private
     FSurface: ITyTextSurface;
@@ -36,6 +42,7 @@ type
     destructor Destroy; override;
     procedure BindDocument(ADocument: TTyDocument);
     procedure Unbind;
+    procedure Forget(ADocument: TTyDocument);
     procedure NavigateTo(ALine, AColumn: Integer);
     function SelectedText: UnicodeString;
     procedure SetOnCommit(AHandler: TTyEditorCommit);
@@ -107,6 +114,7 @@ end;
 
 procedure TTyEditorView.BindDocument(ADocument: TTyDocument);
 var
+  Kept: ITyKeptTexts;
   SameDocument: Boolean;
 begin
   if not Assigned(ADocument) then
@@ -123,7 +131,10 @@ begin
     if not SameDocument then
     begin
       FCommitting := False;
-      FSurface.SetText(FDocument.Text);
+      if Supports(FSurface, ITyKeptTexts, Kept) then
+        Kept.ShowText(FDocument, FDocument.Text)
+      else
+        FSurface.SetText(FDocument.Text);
     end
     else if not SurfaceHolds(FDocument.Text) then
     begin
@@ -141,6 +152,16 @@ begin
   FDocument := nil;
   if Assigned(FSurface) then
     FSurface.SetReadOnly(True);
+end;
+
+procedure TTyEditorView.Forget(ADocument: TTyDocument);
+var
+  Kept: ITyKeptTexts;
+begin
+  if FDocument = ADocument then
+    Unbind;
+  if Supports(FSurface, ITyKeptTexts, Kept) then
+    Kept.ForgetText(ADocument);
 end;
 
 procedure TTyEditorView.NavigateTo(ALine, AColumn: Integer);

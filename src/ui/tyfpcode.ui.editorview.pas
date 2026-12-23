@@ -15,7 +15,7 @@ procedure InstallEditorScrollbars(AEditor: TATSynEdit);
 implementation
 
 uses
-  Controls, Math, ATSynEdit_Scrollbar, tyControls.ScrollBar,
+  Controls, Math, ATStrings, ATSynEdit_Scrollbar, tyControls.ScrollBar,
   tyfpcode.ui.theme;
 
 type
@@ -35,15 +35,37 @@ type
       AIndentCorner: Boolean); override;
   end;
 
-  TATSynEditSurface = class(TInterfacedObject, ITyTextSurface)
+  TTyKeptText = class
+  public
+    Owner: TObject;
+    Lines: TATStrings;
+    Column: Integer;
+    Line: Integer;
+    EndColumn: Integer;
+    EndLine: Integer;
+    TopLine: Integer;
+    destructor Destroy; override;
+  end;
+
+  TATSynEditSurface = class(TInterfacedObject, ITyTextSurface, ITyKeptTexts)
   private
     FEditor: TATSynEdit;
+    FKept: TFPList;
+    FOwnLines: TATStrings;
+    FShown: TTyKeptText;
     FOnChange: TNotifyEvent;
     FPreviousOnChange: TNotifyEvent;
     procedure EditorChanged(Sender: TObject);
+    procedure Fill(const AText: UnicodeString);
+    function KeptFor(AOwner: TObject): Integer;
+    function NewLines: TATStrings;
+    procedure NotePlace;
+    procedure RestorePlace;
   public
     constructor Create(AEditor: TATSynEdit);
     destructor Destroy; override;
+    procedure ShowText(AOwner: TObject; const AText: UnicodeString);
+    procedure ForgetText(AOwner: TObject);
     function GetText: UnicodeString;
     function GetSelectedText: UnicodeString;
     procedure SetText(const AText: UnicodeString);
@@ -121,14 +143,141 @@ begin
     raise EArgumentNilException.Create('Editor must be assigned');
   FEditor := AEditor;
   FPreviousOnChange := FEditor.OnChange;
+  FKept := TFPList.Create;
+  FOwnLines := FEditor.Strings;
 end;
 
 destructor TATSynEditSurface.Destroy;
+var
+  Index: Integer;
 begin
   if Assigned(FEditor) then
+  begin
     FEditor.OnChange := FPreviousOnChange;
+    if FKept.Count > 0 then
+    begin
+      FEditor.Strings := nil;
+      FEditor.UpdateWrapInfo(True, False);
+    end;
+  end;
+  for Index := 0 to FKept.Count - 1 do
+    TTyKeptText(FKept[Index]).Free;
+  FKept.Free;
   FEditor := nil;
   inherited Destroy;
+end;
+
+destructor TTyKeptText.Destroy;
+begin
+  Lines.Free;
+  inherited Destroy;
+end;
+
+procedure TATSynEditSurface.Fill(const AText: UnicodeString);
+begin
+  FEditor.Text := AText;
+  FEditor.Strings.ClearUndo;
+end;
+
+function TATSynEditSurface.KeptFor(AOwner: TObject): Integer;
+begin
+  for Result := 0 to FKept.Count - 1 do
+    if TTyKeptText(FKept[Result]).Owner = AOwner then
+      Exit;
+  Result := -1;
+end;
+
+function TATSynEditSurface.NewLines: TATStrings;
+begin
+  Result := TATStrings.Create(FEditor.OptUndoLimit);
+  Result.OnGetCaretsArray := FOwnLines.OnGetCaretsArray;
+  Result.OnGetMarkersArray := FOwnLines.OnGetMarkersArray;
+  Result.OnGetAttribsArray := FOwnLines.OnGetAttribsArray;
+  Result.OnSetCaretsArray := FOwnLines.OnSetCaretsArray;
+  Result.OnSetMarkersArray := FOwnLines.OnSetMarkersArray;
+  Result.OnSetAttribsArray := FOwnLines.OnSetAttribsArray;
+  Result.OnProgress := FOwnLines.OnProgress;
+  Result.OnChangeEx := FOwnLines.OnChangeEx;
+  Result.OnChangeLog := FOwnLines.OnChangeLog;
+  Result.OnUndoTooLongLine := FOwnLines.OnUndoTooLongLine;
+  Result.OnUnfoldLine := FOwnLines.OnUnfoldLine;
+  Result.UndoLimit := FOwnLines.UndoLimit;
+end;
+
+procedure TATSynEditSurface.NotePlace;
+begin
+  if not Assigned(FShown) or (FEditor.Carets.Count = 0) then
+    Exit;
+  FShown.Column := FEditor.Carets[0].PosX;
+  FShown.Line := FEditor.Carets[0].PosY;
+  FShown.EndColumn := FEditor.Carets[0].EndX;
+  FShown.EndLine := FEditor.Carets[0].EndY;
+  FShown.TopLine := FEditor.LineTop;
+end;
+
+procedure TATSynEditSurface.RestorePlace;
+begin
+  FEditor.DoCaretSingle(FShown.Column, FShown.Line, FShown.EndColumn,
+    FShown.EndLine);
+  FEditor.LineTop := FShown.TopLine;
+end;
+
+procedure TATSynEditSurface.ShowText(AOwner: TObject;
+  const AText: UnicodeString);
+var
+  Index: Integer;
+  IsNew: Boolean;
+begin
+  NotePlace;
+  Index := KeptFor(AOwner);
+  IsNew := Index < 0;
+  if IsNew then
+  begin
+    FShown := TTyKeptText.Create;
+    FShown.Owner := AOwner;
+    FShown.Lines := NewLines;
+    FKept.Add(FShown);
+  end
+  else
+    FShown := TTyKeptText(FKept[Index]);
+  FEditor.Strings := FShown.Lines;
+  FEditor.ModeReadOnly := False;
+  if IsNew then
+  begin
+    Fill(AText);
+    Exit;
+  end;
+  if not HoldSameLines(FEditor.Text, AText) then
+    Fill(AText)
+  else
+  begin
+    FEditor.Markers.Clear;
+    FEditor.Attribs.Clear;
+    FEditor.UpdateWrapInfo(True, False);
+  end;
+  if not FEditor.Strings.IsIndexValid(FShown.Line) then
+    FShown.Line := FEditor.Strings.Count - 1;
+  RestorePlace;
+  FEditor.Update;
+end;
+
+procedure TATSynEditSurface.ForgetText(AOwner: TObject);
+var
+  Index: Integer;
+begin
+  Index := KeptFor(AOwner);
+  if Index < 0 then
+    Exit;
+  if FShown = TTyKeptText(FKept[Index]) then
+  begin
+    FShown := nil;
+    FEditor.Strings := nil;
+    FEditor.ModeReadOnly := True;
+    FEditor.UpdateWrapInfo(True, False);
+    FEditor.DoCaretSingle(0, 0);
+  end;
+  TTyKeptText(FKept[Index]).Free;
+  FKept.Delete(Index);
 end;
 
 function TATSynEditSurface.GetText: UnicodeString;
@@ -143,7 +292,7 @@ end;
 
 procedure TATSynEditSurface.SetText(const AText: UnicodeString);
 begin
-  FEditor.Text := AText;
+  Fill(AText);
 end;
 
 procedure TATSynEditSurface.ReplaceTextKeepingView(const AText: UnicodeString);
@@ -158,7 +307,7 @@ begin
     Line := FEditor.Carets[0].PosY;
   end;
   TopLine := FEditor.LineTop;
-  FEditor.Text := AText;
+  Fill(AText);
   LastLine := FEditor.Strings.Count - 1;
   if LastLine < 0 then
     LastLine := 0;

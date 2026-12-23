@@ -5,7 +5,7 @@ unit test_editor_surface;
 interface
 
 uses
-  Classes, SysUtils, Forms, fpcunit, testregistry, ATSynEdit,
+  Classes, SysUtils, Forms, fpcunit, testregistry, ATSynEdit, ATSynEdit_Commands,
   tyfpcode.core.document, tyfpcode.core.textsurface, tyfpcode.ui.editorview, test_support;
 
 type
@@ -24,6 +24,9 @@ type
     procedure BindDocumentFillsTheRealEditor;
     procedure ReadOnlyEditorRejectsTextAssignment;
     procedure UnsupportedDocumentLeavesTheRealEditorReadOnly;
+    procedure ADocumentShownAgainKeepsItsPlaceAndItsUndo;
+    procedure ADocumentChangedMeanwhileShowsItsNewText;
+    procedure AForgottenDocumentLeavesNothingBehind;
   end;
 
 implementation
@@ -53,6 +56,7 @@ begin
   FHost := TForm.CreateNew(nil);
   FEditor := TATSynEdit.Create(FHost);
   FEditor.Parent := FHost;
+  FEditor.OptUndoForCaretJump := False;
   FView := MakeEditorView(FEditor);
 end;
 
@@ -119,6 +123,83 @@ begin
       Document.Version = 0);
   finally
     Document.Free;
+  end;
+end;
+
+procedure TEditorSurfaceTests.ADocumentShownAgainKeepsItsPlaceAndItsUndo;
+var
+  First, Second: TTyDocument;
+begin
+  First := LoadDocument('first.pas', 'one'#10'two'#10'three'#10);
+  Second := LoadDocument('second.pas', 'other'#10);
+  try
+    FView.BindDocument(First);
+    AssertEquals('nothing to undo in a file just opened', 0,
+      FEditor.UndoCount);
+    FEditor.DoCaretSingle(2, 1);
+    FEditor.TextInsertAtCarets('x', False, False, False);
+    AssertEquals('the document follows', 'one'#10'twxo'#10'three'#10,
+      UTF8Encode(First.Text));
+    FView.BindDocument(Second);
+    AssertEquals('the other one is shown', 'other',
+      UTF8Encode(FEditor.Strings.Lines[0]));
+    AssertEquals('without the first one''s undo', 0, FEditor.UndoCount);
+    FView.BindDocument(First);
+    AssertEquals('the caret is where it was', 1, FEditor.Carets[0].PosY);
+    AssertEquals('to the letter', 3, FEditor.Carets[0].PosX);
+    FEditor.DoCommand(cCommand_Undo, TATCommandInvoke.MenuMain);
+    AssertEquals('and the change can be undone', 'one'#10'two'#10'three'#10,
+      UTF8Encode(First.Text));
+  finally
+    FreeAndNil(FView);
+    Second.Free;
+    First.Free;
+  end;
+end;
+
+procedure TEditorSurfaceTests.ADocumentChangedMeanwhileShowsItsNewText;
+var
+  First, Second: TTyDocument;
+begin
+  First := LoadDocument('first.pas', 'one'#10'two'#10'three'#10);
+  Second := LoadDocument('second.pas', 'other'#10);
+  try
+    FView.BindDocument(First);
+    FEditor.DoCaretSingle(1, 2);
+    FView.BindDocument(Second);
+    First.ReplaceText('one'#10);
+    FView.BindDocument(First);
+    AssertEquals('one', UTF8Encode(FEditor.Strings.Lines[0]));
+    AssertTrue('the caret stays inside', FEditor.Carets[0].PosY <= 1);
+    AssertEquals('the text is not changed by showing it', 'one'#10,
+      UTF8Encode(First.Text));
+  finally
+    FreeAndNil(FView);
+    Second.Free;
+    First.Free;
+  end;
+end;
+
+procedure TEditorSurfaceTests.AForgottenDocumentLeavesNothingBehind;
+var
+  First, Second: TTyDocument;
+begin
+  First := LoadDocument('first.pas', 'one'#10'two'#10);
+  Second := LoadDocument('second.pas', 'other'#10);
+  try
+    FView.BindDocument(First);
+    FEditor.DoCaretSingle(1, 1);
+    FView.Forget(First);
+    AssertNull('it is no longer shown', FView.Document);
+    AssertTrue('and cannot be typed into', FEditor.ModeReadOnly);
+    FView.BindDocument(Second);
+    AssertEquals('other', UTF8Encode(FEditor.Strings.Lines[0]));
+    FView.BindDocument(First);
+    AssertEquals('it starts anew', 0, FEditor.Carets[0].PosY);
+  finally
+    FreeAndNil(FView);
+    Second.Free;
+    First.Free;
   end;
 end;
 
