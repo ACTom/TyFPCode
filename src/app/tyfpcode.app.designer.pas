@@ -44,6 +44,7 @@ type
 
   TTyDesignerStep = (tdtForward, tdtBackward);
   TTyTreeDrop = (ttdBefore, ttdInside, ttdAfter);
+  TTyDesignComponentList = array of TTyDesignComponent;
 
   TTyDesignerLeft = record
     LfmPath: string;
@@ -156,6 +157,12 @@ type
       ADrop: TTyTreeDrop): Boolean;
     procedure Drop(const ANames: array of string; const ATarget: string;
       ADrop: TTyTreeDrop);
+    function SelectedControl(out AItem: TTyDesignSceneItem): Boolean;
+    function AnchorTargets: TStringArray;
+    procedure Anchor(AEdge: TTyAnchorEdge; const AAnchor: TTyDesignAnchor);
+    procedure SpaceAround(AValue: Integer);
+    function ClassesToChangeTo: TTyDesignComponentList;
+    procedure ChangeClass(const AName, AClassText: string);
     procedure SetTabOrder(const ANames: TStringArray);
     procedure Delete_;
     procedure CopySelection(ACut: Boolean);
@@ -1438,6 +1445,86 @@ begin
     Request.Name := ATarget;
   if ADrop = ttdBefore then
     Request.Value := 'before';
+  Queue(Request);
+end;
+
+function TTyDesigner.SelectedControl(
+  out AItem: TTyDesignSceneItem): Boolean;
+var
+  Index: Integer;
+begin
+  AItem := Default(TTyDesignSceneItem);
+  Index := DesignSceneIndexOf(FScene, Primary);
+  Result := CanChange and (Index >= 0) and FScene.Items[Index].IsControl;
+  if Result then
+    AItem := FScene.Items[Index];
+end;
+
+function TTyDesigner.AnchorTargets: TStringArray;
+var
+  Index: Integer;
+  Item: TTyDesignSceneItem;
+begin
+  Result := nil;
+  if not SelectedControl(Item) then
+    Exit;
+  Result := [Item.ParentName];
+  if Item.ParentName = '' then
+    Result := [FScene.RootName];
+  for Index := 0 to High(FScene.Items) do
+    if FScene.Items[Index].IsControl and
+      SameText(FScene.Items[Index].ParentName, Item.ParentName) and
+      not IsSelected(FScene.Items[Index].Name) then
+      Result := Concat(Result, [FScene.Items[Index].Name]);
+end;
+
+procedure TTyDesigner.Anchor(AEdge: TTyAnchorEdge;
+  const AAnchor: TTyDesignAnchor);
+var
+  Request: TTyDesignerRequest;
+begin
+  Request := ChangeRequest('anchor', FSelection);
+  Request.Name := IntToStr(Ord(AEdge));
+  Request.Payload := EncodeDesignAnchor(AAnchor);
+  Queue(Request);
+end;
+
+procedure TTyDesigner.SpaceAround(AValue: Integer);
+var
+  Request: TTyDesignerRequest;
+begin
+  Request := ChangeRequest('anchor', FSelection);
+  Request.Name := 'around';
+  Request.Value := IntToStr(AValue);
+  Queue(Request);
+end;
+
+function TTyDesigner.ClassesToChangeTo: TTyDesignComponentList;
+var
+  Index: Integer;
+  Item: TTyDesignSceneItem;
+begin
+  Result := nil;
+  Index := DesignSceneIndexOf(FScene, Primary);
+  if not CanChange or (Index < 0) or (Length(FSelection) <> 1) then
+    Exit;
+  Item := FScene.Items[Index];
+  if Item.Inherited_ or Item.Inline_ or Item.IsMenuItem or
+    (Pos('.', Item.Name) > 0) then
+    Exit;
+  for Index := 0 to High(FCatalog.Items) do
+    if (FCatalog.Items[Index].Page <> '') and
+      (FCatalog.Items[Index].IsControl = Item.IsControl) and
+      not SameText(FCatalog.Items[Index].ClassText, Item.ClassName) then
+      Result := Concat(Result, [FCatalog.Items[Index]]);
+end;
+
+procedure TTyDesigner.ChangeClass(const AName, AClassText: string);
+var
+  Request: TTyDesignerRequest;
+begin
+  Request := ChangeRequest('class', [AName]);
+  Request.ClassText := AClassText;
   Queue(Request);
 end;
 

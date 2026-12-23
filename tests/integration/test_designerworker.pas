@@ -46,6 +46,9 @@ type
     procedure TheFrameIsRealPixels;
     procedure StandardControlsFollowTheSystemTheme;
     procedure AComponentIsPlacedBesideAnother;
+    procedure AControlIsAnchoredToAnother;
+    procedure AComponentChangesItsClass;
+    procedure AClassThatCannotBeIsRefused;
     procedure APanelDrawsItsOwnCaption;
     procedure TheUpperControlCoversTheLower;
     procedure TheSceneGivesEveryControlItsPlace;
@@ -499,6 +502,117 @@ begin
     FRoot + 'sample.lfm', SampleUnit));
   AssertHas('the reason names the line', '3', FHost.Reason);
   OpenSample;
+end;
+
+procedure TDesignerWorkerTests.AControlIsAnchoredToAnother;
+
+  function Anchored(AEdge: TTyAnchorEdge; AHeld: Boolean;
+    const ATo: string; ASide, ASpace: Integer): Boolean;
+  var
+    Anchor: TTyDesignAnchor;
+    Request: TTyDesignerRequest;
+  begin
+    Anchor.Held := AHeld;
+    Anchor.ToName := ATo;
+    Anchor.Side := ASide;
+    Anchor.Space := ASpace;
+    Request := Default(TTyDesignerRequest);
+    Request.Operation := 'anchor';
+    Request.Components := 'Button1';
+    Request.Name := IntToStr(Ord(AEdge));
+    Request.Payload := EncodeDesignAnchor(Anchor);
+    Result := FHost.ChangeAs(Request);
+  end;
+
+  function Shown: TTyDesignAnchors;
+  begin
+    Result := FHost.Scene.Items[DesignSceneIndexOf(FHost.Scene,
+      'Button1')].Anchors;
+  end;
+
+begin
+  OpenSample;
+  AssertTrue('a control starts at the left and the top', Shown[tneLeft].Held
+    and Shown[tneTop].Held and not Shown[tneRight].Held);
+  AssertTrue('its left side goes to the panel''s right: ' + FHost.Reason,
+    Anchored(tneLeft, True, 'Panel1', 1, 6));
+  AssertHas('the control is named', 'AnchorSideLeft.Control = Panel1',
+    FHost.Lfm);
+  AssertHas('and the side', 'AnchorSideLeft.Side = asrBottom', FHost.Lfm);
+  AssertHas('and the space', 'BorderSpacing.Left = 6', FHost.Lfm);
+  AssertEquals('it moves there', 40 + 200 + 6, FHost.Scene.Items[
+    DesignSceneIndexOf(FHost.Scene, 'Button1')].Left);
+  AssertEquals('the scene tells what it is anchored to', 'Panel1 1 6',
+    Shown[tneLeft].ToName + ' ' + IntToStr(Shown[tneLeft].Side) + ' ' +
+    IntToStr(Shown[tneLeft].Space));
+  AssertTrue('its right side goes to the form: ' + FHost.Reason,
+    Anchored(tneRight, True, 'Form1', 1, 8));
+  AssertTrue('and holds', Shown[tneRight].Held);
+  AssertEquals('to the form', 'Form1', Shown[tneRight].ToName);
+  AssertTrue('a side is let go: ' + FHost.Reason,
+    Anchored(tneRight, False, '', 0, 0));
+  AssertFalse('and holds no more', Shown[tneRight].Held);
+  AssertFalse('a control inside another is no neighbour',
+    Anchored(tneLeft, True, 'Label1', 1, 0));
+  AssertHas('and the answer says so', 'Label1', FHost.Reason);
+end;
+
+procedure TDesignerWorkerTests.AComponentChangesItsClass;
+
+  function Become(const AName, AClassText: string): Boolean;
+  var
+    Request: TTyDesignerRequest;
+  begin
+    Request := Default(TTyDesignerRequest);
+    Request.Operation := 'class';
+    Request.Components := AName;
+    Request.ClassText := AClassText;
+    Result := FHost.ChangeAs(Request);
+  end;
+
+begin
+  OpenSample;
+  AssertTrue('a button becomes a bitmap button: ' + FHost.Reason,
+    Become('Button1', 'TBitBtn'));
+  AssertHas('with its place, caption and handler',
+    '  object Button1: TBitBtn'#10'    Left = 260'#10'    Height = 25'#10 +
+    '    Top = 30'#10'    Width = 75'#10'    Caption = ''Button1'''#10 +
+    '    OnClick = Button1Click'#10'    TabOrder = 1'#10'  end'#10,
+    FHost.Lfm);
+  AssertEquals('it stays selected', 'Button1',
+    JoinNames(FHost.LastChange.Selection));
+  AssertTrue('an edit becomes a memo: ' + FHost.Reason,
+    Become('Edit1', 'TMemo'));
+  AssertTrue('what a memo does not have goes',
+    Pos('Text = ''Edit1''', FHost.Lfm) = 0);
+  AssertTrue('a panel becomes a group: ' + FHost.Reason,
+    Become('Panel1', 'TGroupBox'));
+  AssertHas('with what stands in it', '    object Label1: TLabel'#10,
+    FHost.Lfm);
+  AssertTrue('the rest of the text is as it was',
+    Pos('  Caption = ''Form1'''#10, FHost.Lfm) > 0);
+end;
+
+procedure TDesignerWorkerTests.AClassThatCannotBeIsRefused;
+var
+  Before: string;
+  Request: TTyDesignerRequest;
+begin
+  OpenSample;
+  Before := FHost.Lfm;
+  Request := Default(TTyDesignerRequest);
+  Request.Operation := 'class';
+  Request.Components := 'Button1';
+  Request.ClassText := 'TNoSuchClass';
+  AssertFalse('an unknown class is refused', FHost.ChangeAs(Request));
+  AssertHas('by name', 'TNoSuchClass', FHost.Reason);
+  Request.Components := 'Form1';
+  Request.ClassText := 'TButton';
+  AssertFalse('the form keeps its class', FHost.ChangeAs(Request));
+  AssertTrue('the form is still there: ' + FHost.Reason,
+    FHost.Change('set', 'Button1', 'Tag', '5'));
+  AssertEquals('as it was', Before, StringReplace(FHost.Lfm,
+    '    Tag = 5'#10, '', []));
 end;
 
 procedure TDesignerWorkerTests.AComponentIsPlacedBesideAnother;

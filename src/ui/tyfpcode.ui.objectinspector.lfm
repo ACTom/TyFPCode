@@ -36,6 +36,7 @@ object TyObjectInspectorFrame: TTyObjectInspectorFrame
     Tabs.Strings = (
       'Properties'
       'Events'
+      'Favorites'
     )
     TabIndex = 0
     TabOrder = 1
@@ -93,6 +94,10 @@ object TyObjectInspectorFrame: TTyObjectInspectorFrame
     object ResetItem: TMenuItem
       Caption = 'Set to Default'
       OnClick = ResetItemClick
+    end
+    object FavoriteItem: TMenuItem
+      Caption = 'Add to Favorites'
+      OnClick = FavoriteItemClick
     end
     object RowSeparator2: TMenuItem
       Caption = '-'

@@ -16,7 +16,7 @@
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="416"/>
-    <Files Count="70">
+    <Files Count="72">
       <Item1>
         <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
         <UnitName Value="tyfpcode.ui.apiexplorerview"/>
@@ -278,25 +278,33 @@
         <UnitName Value="tyfpcode.ui.menueditor"/>
       </Item65>
       <Item66>
-        <Filename Value="..\src\ui\tyfpcode.ui.designerpackages.pas"/>
-        <UnitName Value="tyfpcode.ui.designerpackages"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.anchoreditor.pas"/>
+        <UnitName Value="tyfpcode.ui.anchoreditor"/>
       </Item66>
       <Item67>
-        <Filename Value="..\src\ui\tyfpcode.ui.designdesk.pas"/>
-        <UnitName Value="tyfpcode.ui.designdesk"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.changeclass.pas"/>
+        <UnitName Value="tyfpcode.ui.changeclass"/>
       </Item67>
       <Item68>
-        <Filename Value="..\src\ui\tyfpcode.ui.icons.pas"/>
-        <UnitName Value="tyfpcode.ui.icons"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.designerpackages.pas"/>
+        <UnitName Value="tyfpcode.ui.designerpackages"/>
       </Item68>
       <Item69>
-        <Filename Value="..\src\ui\tyfpcode.ui.coveredpaint.pas"/>
-        <UnitName Value="tyfpcode.ui.coveredpaint"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.designdesk.pas"/>
+        <UnitName Value="tyfpcode.ui.designdesk"/>
       </Item69>
       <Item70>
+        <Filename Value="..\src\ui\tyfpcode.ui.icons.pas"/>
+        <UnitName Value="tyfpcode.ui.icons"/>
+      </Item70>
+      <Item71>
+        <Filename Value="..\src\ui\tyfpcode.ui.coveredpaint.pas"/>
+        <UnitName Value="tyfpcode.ui.coveredpaint"/>
+      </Item71>
+      <Item72>
         <Filename Value="..\src\ui\tyfpcode.ui.warmwindows.pas"/>
         <UnitName Value="tyfpcode.ui.warmwindows"/>
-      </Item70>
+      </Item72>
     </Files>
     <i18n>
       <EnableI18N Value="True"/>

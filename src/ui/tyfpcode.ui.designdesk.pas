@@ -8,7 +8,8 @@ uses
   Classes, SysUtils, Types, Controls, ExtCtrls, tyControls.Alert,
   tyfpcode.core.process, tyfpcode.app.designer, tyfpcode.ui.designcanvas,
   tyfpcode.ui.designicons, tyfpcode.ui.designmenu,
-  tyfpcode.ui.menueditor,
+  tyfpcode.ui.menueditor, tyfpcode.ui.anchoreditor,
+  tyfpcode.ui.changeclass,
   tyfpcode.ui.objectinspector, tyfpcode.ui.componentpalette;
 
 type
@@ -17,6 +18,9 @@ type
 
   TTyDesignDesk = class
   private
+    FAnchorEditor: TTyAnchorEditorFrame;
+    FAnchorsWanted: Boolean;
+    FChangeClass: TTyChangeClassFrame;
     FCanvas: TTyDesignCanvasFrame;
     FDesigner: TTyDesigner;
     FFormTitle: string;
@@ -33,6 +37,10 @@ type
     FTrouble: TTyDesignTrouble;
     FTroubleText: string;
     function CurrentTrouble(out AText: string): TTyDesignTrouble;
+    procedure HandleAnchors(Sender: TObject);
+    procedure HandleChangeClass(Sender: TObject);
+    procedure HandleClassClosed(Sender: TObject);
+    procedure ShowAnchorEditor;
     procedure HandleAction(Sender: TObject; AAction: TTyAlertAction);
     procedure HandleAlertClose(Sender: TObject; var AllowClose: Boolean);
     procedure HandleCopied(Sender: TObject; const AText: string);
@@ -55,6 +63,9 @@ type
     property Designer: TTyDesigner read FDesigner;
     property Icons: TTyDesignIcons read FIcons;
     property Menu: TTyDesignMenu read FMenu;
+    procedure ToggleAnchorEditor;
+    property AnchorEditor: TTyAnchorEditorFrame read FAnchorEditor;
+    property ChangeClass: TTyChangeClassFrame read FChangeClass;
     property MenuEditor: TTyMenuEditorFrame read FMenuEditor;
     property Trouble: TTyDesignTrouble read FTrouble;
     property OnEditText: TNotifyEvent read FOnEditText write FOnEditText;
@@ -128,6 +139,22 @@ begin
   FMenuEditor.Parent := FCanvas;
   FMenuEditor.Align := alBottom;
   FMenuEditor.Bind(FDesigner);
+  FAnchorEditor := TTyAnchorEditorFrame.Create(FCanvas);
+  FAnchorEditor.Name := 'AnchorEditor';
+  FAnchorEditor.Visible := False;
+  FAnchorEditor.Parent := FCanvas;
+  FAnchorEditor.Align := alBottom;
+  FAnchorEditor.Bind(FDesigner);
+  FAnchorEditor.OnClose := @HandleAnchors;
+  FChangeClass := TTyChangeClassFrame.Create(FCanvas);
+  FChangeClass.Name := 'ChangeClass';
+  FChangeClass.Visible := False;
+  FChangeClass.Parent := FCanvas;
+  FChangeClass.Align := alBottom;
+  FChangeClass.Bind(FDesigner);
+  FChangeClass.OnClose := @HandleClassClosed;
+  FMenu.OnAnchors := @HandleAnchors;
+  FMenu.OnChangeClass := @HandleChangeClass;
 end;
 
 destructor TTyDesignDesk.Destroy;
@@ -137,6 +164,8 @@ begin
   FInspector.Unbind;
   FPalette.Unbind;
   FMenuEditor.Free;
+  FAnchorEditor.Free;
+  FChangeClass.Free;
   FMenu.Free;
   FDesigner.Free;
   FIcons.Free;
@@ -195,7 +224,45 @@ begin
   FInspector.ShowParts(AParts);
   FPalette.ShowParts(AParts);
   FMenuEditor.ShowParts(AParts);
+  ShowAnchorEditor;
+  FAnchorEditor.ShowParts(AParts);
+  FChangeClass.ShowParts(AParts);
   ShowTrouble;
+end;
+
+procedure TTyDesignDesk.ShowAnchorEditor;
+var
+  Wanted: Boolean;
+begin
+  Wanted := FAnchorsWanted and (FDesigner.State = tdsReady) and
+    not FMenuEditor.Visible;
+  if Wanted = FAnchorEditor.Visible then
+    Exit;
+  FAnchorEditor.Visible := Wanted;
+  FAnchorEditor.ShowParts([tdpScene]);
+end;
+
+procedure TTyDesignDesk.ToggleAnchorEditor;
+begin
+  FAnchorsWanted := not FAnchorsWanted;
+  FMenu.AnchorsShown := FAnchorsWanted;
+  ShowAnchorEditor;
+end;
+
+procedure TTyDesignDesk.HandleAnchors(Sender: TObject);
+begin
+  ToggleAnchorEditor;
+end;
+
+procedure TTyDesignDesk.HandleChangeClass(Sender: TObject);
+begin
+  FChangeClass.Offer;
+  FChangeClass.Visible := True;
+end;
+
+procedure TTyDesignDesk.HandleClassClosed(Sender: TObject);
+begin
+  FChangeClass.Visible := False;
 end;
 
 function TTyDesignDesk.CurrentTrouble(out AText: string): TTyDesignTrouble;

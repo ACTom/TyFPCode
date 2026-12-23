@@ -38,6 +38,7 @@ type
     FResolving: Boolean;
     FAdded: TFPList;
     FMethods: TTyDesignMethods;
+    FForgiving: Boolean;
     FOnStage: TTyStageEvent;
     FPasteRoot: TComponent;
     FReadingFrom: TTyFormSource;
@@ -75,6 +76,10 @@ type
       var Name: string);
     procedure MarkAncestors(ARoot: TComponent);
     procedure NoteAdded(Component: TComponent);
+    procedure PassOver(Reader: TReader; const Message: string;
+      var Handled: Boolean);
+    procedure PassOverProperty(Reader: TReader; Instance: TPersistent;
+      var PropName: string; IsPath: Boolean; var Handled, Skip: Boolean);
     procedure PrepareReader(AReader: TReader);
     procedure ReadInto(AInstance: TComponent; const AText: string);
     procedure ReadMethod(Reader: TReader; Instance: TPersistent;
@@ -86,6 +91,7 @@ type
     constructor Create;
     destructor Destroy; override;
     function Read(const AText, ALfmPath, AUnitText: string): TComponent;
+    property Forgiving: Boolean read FForgiving write FForgiving;
     function Write(ARoot: TComponent): string;
     function WriteOne(ARoot, AComponent: TComponent): string;
     procedure ReadChildren(ARoot, AParent: TComponent; const AText: string;
@@ -510,6 +516,24 @@ begin
   AReader.OnSetMethodProperty := @ReadMethod;
   AReader.OnFindComponentClass := @FindFormClass;
   AReader.OnCreateComponent := @CreateFrameWhenNeeded;
+  if not FForgiving then
+    Exit;
+  AReader.OnError := @PassOver;
+  AReader.OnPropertyNotFound := @PassOverProperty;
+end;
+
+procedure TTyDesignForms.PassOver(Reader: TReader; const Message: string;
+  var Handled: Boolean);
+begin
+  Handled := True;
+end;
+
+procedure TTyDesignForms.PassOverProperty(Reader: TReader;
+  Instance: TPersistent; var PropName: string; IsPath: Boolean;
+  var Handled, Skip: Boolean);
+begin
+  Skip := True;
+  Handled := True;
 end;
 
 procedure TextToBinary(const AText: string; ABinary: TStream);

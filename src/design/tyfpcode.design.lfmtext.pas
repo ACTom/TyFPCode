@@ -22,11 +22,12 @@ function PatchLfm(const AOriginal, ABefore, AAfter: string;
 function LfmFields(const AText: string): TTyLfmFields;
 function LfmRoot(const AText: string; out AName, AClassText: string): Boolean;
 function LfmLineOf(const AText, AName: string): Integer;
+function LfmWithClass(const AText, AName, AClassText: string): string;
 
 implementation
 
 uses
-  Contnrs;
+  Contnrs, StrUtils;
 
 type
   TTyLfmProperty = record
@@ -530,6 +531,30 @@ begin
   finally
     Root.Free;
   end;
+end;
+
+function LfmWithClass(const AText, AName, AClassText: string): string;
+var
+  From, Line, LineEnd: Integer;
+  Keyword, Name, OldClass: string;
+begin
+  Result := AText;
+  Line := LfmLineOf(AText, AName);
+  if Line <= 0 then
+    Exit;
+  From := 1;
+  while Line > 1 do
+  begin
+    From := PosEx(#10, AText, From) + 1;
+    Dec(Line);
+  end;
+  LineEnd := PosEx(#10, AText + #10, From);
+  if not ReadHeader(TrimRight(Copy(AText, From, LineEnd - From)), Keyword,
+    Name, OldClass) then
+    Exit;
+  From := RPosEx(OldClass, AText, LineEnd - 1);
+  Result := Copy(AText, 1, From - 1) + AClassText +
+    Copy(AText, From + Length(OldClass), MaxInt);
 end;
 
 end.

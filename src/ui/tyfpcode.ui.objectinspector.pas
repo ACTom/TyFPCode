@@ -24,6 +24,7 @@ type
     HandlerItem: TMenuItem;
     RowSeparator: TMenuItem;
     ResetItem: TMenuItem;
+    FavoriteItem: TMenuItem;
     RowSeparator2: TMenuItem;
     CopyNameItem: TMenuItem;
     CopyValueItem: TMenuItem;
@@ -31,6 +32,7 @@ type
     procedure CopyNameItemClick(Sender: TObject);
     procedure CopyValueItemClick(Sender: TObject);
     procedure EditItemClick(Sender: TObject);
+    procedure FavoriteItemClick(Sender: TObject);
     procedure HandlerItemClick(Sender: TObject);
     procedure PasteValueItemClick(Sender: TObject);
     procedure ResetItemClick(Sender: TObject);
@@ -44,11 +46,13 @@ type
     FEditPressedAt: QWord;
     FEditPressedPath: string;
     FEditorSeen: TControl;
+    FFavorites: TStringList;
     FIcons: TTyDesignIcons;
     FItems: array of TTyTreeNodeItem;
     FNames: TStringArray;
     FOnCommandKey: TTyDesignKeyEvent;
     FOnDesk: TTyDesignDeskEvent;
+    FOnFavorites: TNotifyEvent;
     FOpenPaths: TStringList;
     FRowMap: array of TTyValueRow;
     FSelecting: Boolean;
@@ -58,7 +62,9 @@ type
     FTreeMenu: TPopupMenu;
     function DeskRect: TRect;
     function NameOfNode(ANode: PTyTreeNode): string;
-    function EventsShown: Boolean;
+    function GetFavorites: string;
+    function PageHolds(AIndex: Integer): Boolean;
+    procedure SetFavorites(const AValue: string);
     function IndexOfRow(ARow: TTyValueRow): Integer;
     function RowsKeepTheirShape: Boolean;
     function ShapeOf(const AScene: TTyDesignScene): string;
@@ -120,6 +126,8 @@ type
     procedure PickInTree(const AName: string);
     property OnCommandKey: TTyDesignKeyEvent read FOnCommandKey
       write FOnCommandKey;
+    property Favorites: string read GetFavorites write SetFavorites;
+    property OnFavorites: TNotifyEvent read FOnFavorites write FOnFavorites;
     property OnDesk: TTyDesignDeskEvent read FOnDesk write FOnDesk;
     property TreeMenu: TPopupMenu read FTreeMenu write FTreeMenu;
   end;
@@ -128,6 +136,8 @@ resourcestring
   InspectorSeveral = '%d components';
   InspectorMixedValue = '(several values)';
   InspectorNothing = 'Open a form in Design to see its properties.';
+  InspectorAddFavorite = 'Add to Favorites';
+  InspectorRemoveFavorite = 'Remove from Favorites';
 
 implementation
 
@@ -142,10 +152,19 @@ type
 
 const
   DummyKey = '...';
+  FavoritesPage = 2;
+  NoFavorites = '-';
+  UsualFavorites = 'Name,Caption,Text,Align,Anchors,Enabled,Visible,Color,' +
+    'Font,Hint,ShowHint,Items,Lines,Checked,ReadOnly,PopupMenu,Images,' +
+    'ImageIndex,Left,Top,Width,Height,OnClick,OnChange,OnCreate,OnShow,' +
+    'OnClose,OnKeyDown,OnTimer';
 
 constructor TTyObjectInspectorFrame.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
+  FFavorites := TStringList.Create;
+  FFavorites.CaseSensitive := False;
+  FFavorites.CommaText := UsualFavorites;
   FCollapsed := TStringList.Create;
   FCollapsed.CaseSensitive := False;
   FOpenPaths := TStringList.Create;
@@ -176,6 +195,7 @@ end;
 destructor TTyObjectInspectorFrame.Destroy;
 begin
   Application.RemoveAsyncCalls(Self);
+  FFavorites.Free;
   FOpenPaths.Free;
   FCollapsed.Free;
   inherited Destroy;
@@ -237,9 +257,58 @@ begin
     Result := FOnDesk();
 end;
 
-function TTyObjectInspectorFrame.EventsShown: Boolean;
+function TTyObjectInspectorFrame.PageHolds(AIndex: Integer): Boolean;
+var
+  IsEvent: Boolean;
 begin
-  Result := PageTabs.TabIndex = 1;
+  IsEvent := FDesigner.Rows.Rows[AIndex].Kind = drkEvent;
+  case PageTabs.TabIndex of
+    0: Exit(not IsEvent);
+    1: Exit(IsEvent);
+  end;
+  while (AIndex > 0) and (FDesigner.Rows.Rows[AIndex].Depth > 0) do
+    Dec(AIndex);
+  Result := FFavorites.IndexOf(FDesigner.Rows.Rows[AIndex].Name) >= 0;
+end;
+
+function TTyObjectInspectorFrame.GetFavorites: string;
+begin
+  Result := FFavorites.CommaText;
+  if Result = '' then
+    Result := NoFavorites;
+end;
+
+procedure TTyObjectInspectorFrame.SetFavorites(const AValue: string);
+begin
+  if AValue = '' then
+    FFavorites.CommaText := UsualFavorites
+  else if AValue = NoFavorites then
+    FFavorites.Clear
+  else
+    FFavorites.CommaText := AValue;
+end;
+
+procedure TTyObjectInspectorFrame.FavoriteItemClick(Sender: TObject);
+var
+  Index, Place: Integer;
+begin
+  Index := IndexOfRow(RowGrid.SelectedRow);
+  if Index < 0 then
+    Exit;
+  while (Index > 0) and (FDesigner.Rows.Rows[Index].Depth > 0) do
+    Dec(Index);
+  Place := FFavorites.IndexOf(FDesigner.Rows.Rows[Index].Name);
+  if Place >= 0 then
+    FFavorites.Delete(Place)
+  else
+    FFavorites.Add(FDesigner.Rows.Rows[Index].Name);
+  if PageTabs.TabIndex = FavoritesPage then
+  begin
+    FShownPage := -1;
+    ShowRows;
+  end;
+  if Assigned(FOnFavorites) then
+    FOnFavorites(Self);
 end;
 
 procedure TTyObjectInspectorFrame.ShowParts(AParts: TTyDesignerParts);
@@ -612,7 +681,7 @@ begin
     for Index := 0 to High(FDesigner.Rows.Rows) do
       with FDesigner.Rows.Rows[Index] do
       begin
-        if (Kind = drkEvent) <> EventsShown then
+        if not PageHolds(Index) then
           Continue;
         if Depth = 0 then
           Row := RowGrid.AddRow(Name, Value)
@@ -911,6 +980,11 @@ begin
   HandlerItem.Visible := (Index >= 0) and (Row.Kind = drkEvent);
   ResetItem.Enabled := (Index >= 0) and ((drfModified in Row.Flags) or
     ((Row.Kind = drkEvent) and (Row.Value <> '')));
+  FavoriteItem.Enabled := Index >= 0;
+  FavoriteItem.Caption := InspectorAddFavorite;
+  if (Index >= 0) and (FFavorites.IndexOf(DesignRowPath(FDesigner.Rows,
+    Index).Split(['.'])[0]) >= 0) then
+    FavoriteItem.Caption := InspectorRemoveFavorite;
   CopyNameItem.Enabled := Index >= 0;
   CopyValueItem.Enabled := Index >= 0;
   PasteValueItem.Enabled := (Index >= 0) and

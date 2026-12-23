@@ -8,6 +8,17 @@ uses
   Classes, SysUtils, Types;
 
 type
+  TTyAnchorEdge = (tneLeft, tneTop, tneRight, tneBottom);
+
+  TTyDesignAnchor = record
+    Held: Boolean;
+    ToName: string;
+    Side: Integer;
+    Space: Integer;
+  end;
+
+  TTyDesignAnchors = array[TTyAnchorEdge] of TTyDesignAnchor;
+
   TTyDesignSceneItem = record
     Name: string;
     ClassName: string;
@@ -32,6 +43,8 @@ type
     IsMenu: Boolean;
     IsMenuItem: Boolean;
     ShortcutText: string;
+    Anchors: TTyDesignAnchors;
+    Around: Integer;
   end;
 
   TTyDesignHandler = record
@@ -66,7 +79,11 @@ function DecodeDesignScene(const APayload: string; out AScene: TTyDesignScene;
   out AReason: string): Boolean;
 function DecodeDesignFrame(const APayload: string; out AFrame: TTyDesignFrame;
   out AReason: string): Boolean;
-function DesignSceneHit(const AScene: TTyDesignScene; AX, AY: Integer): string;
+function DesignSceneHit(const AScene: TTyDesignScene; AX, AY: Integer;
+  AWithIcons: Boolean = True): string;
+function EncodeDesignAnchor(const AAnchor: TTyDesignAnchor): string;
+function DecodeDesignAnchor(const AText: string;
+  out AAnchor: TTyDesignAnchor; out AReason: string): Boolean;
 function DesignSceneIndexOf(const AScene: TTyDesignScene;
   const AName: string): Integer;
 function DesignSceneContainer(const AScene: TTyDesignScene; AX, AY: Integer;
@@ -111,6 +128,57 @@ begin
   end;
   AObject := TJSONObject(Parsed);
   Result := True;
+end;
+
+procedure ReadAnchor(AFrom: TJSONObject; out AAnchor: TTyDesignAnchor);
+begin
+  AAnchor.Held := AFrom.Get('held', False);
+  AAnchor.ToName := AFrom.Get('to', '');
+  AAnchor.Side := AFrom.Get('side', 0);
+  AAnchor.Space := AFrom.Get('space', 0);
+end;
+
+function EncodeDesignAnchor(const AAnchor: TTyDesignAnchor): string;
+var
+  Entry: TJSONObject;
+begin
+  Entry := TJSONObject.Create(['held', AAnchor.Held, 'to', AAnchor.ToName,
+    'side', AAnchor.Side, 'space', AAnchor.Space]);
+  try
+    Result := Entry.AsJSON;
+  finally
+    Entry.Free;
+  end;
+end;
+
+function DecodeDesignAnchor(const AText: string;
+  out AAnchor: TTyDesignAnchor; out AReason: string): Boolean;
+var
+  Entry: TJSONObject;
+begin
+  AAnchor := Default(TTyDesignAnchor);
+  Result := ParseObject(AText, 'anchor', Entry, AReason);
+  if not Result then
+    Exit;
+  try
+    ReadAnchor(Entry, AAnchor);
+  finally
+    Entry.Free;
+  end;
+end;
+
+procedure ReadAnchors(AFrom: TJSONData; var AItem: TTyDesignSceneItem);
+var
+  Edge: TTyAnchorEdge;
+begin
+  AItem.Anchors := Default(TTyDesignAnchors);
+  AItem.Anchors[tneLeft].Held := AItem.IsControl;
+  AItem.Anchors[tneTop].Held := AItem.IsControl;
+  if not (AFrom is TJSONArray) then
+    Exit;
+  for Edge in TTyAnchorEdge do
+    if Ord(Edge) < AFrom.Count then
+      ReadAnchor(TJSONArray(AFrom).Objects[Ord(Edge)], AItem.Anchors[Edge]);
 end;
 
 function DecodeDesignScene(const APayload: string; out AScene: TTyDesignScene;
@@ -174,6 +242,8 @@ begin
         AScene.Items[Count].IsMenu := Child.Get('menu', False);
         AScene.Items[Count].IsMenuItem := Child.Get('menuitem', False);
         AScene.Items[Count].ShortcutText := Child.Get('shortcut', '');
+        AScene.Items[Count].Around := Child.Get('around', 0);
+        ReadAnchors(Child.Find('anchors'), AScene.Items[Count]);
         if not AScene.Items[Count].IsControl and
           (AScene.Items[Count].ParentName = '') then
         begin
@@ -261,14 +331,15 @@ begin
 end;
 
 function TopmostAt(const AScene: TTyDesignScene; AX, AY: Integer;
-  AContainersOnly: Boolean; const AWithout: array of string): string;
+  AContainersOnly: Boolean; const AWithout: array of string;
+  AWithIcons: Boolean): string;
 var
   BestDepth, BestZ, Depth, Index, Skip: Integer;
   Item: TTyDesignSceneItem;
   Left_: Boolean;
 begin
   Result := AScene.RootName;
-  if not AContainersOnly then
+  if AWithIcons and not AContainersOnly then
     for Index := High(AScene.Items) downto 0 do
       if AScene.Items[Index].IsIcon and Holds(AScene.Items[Index], AX, AY) then
         Exit(AScene.Items[Index].Name);
@@ -300,18 +371,19 @@ begin
   end;
 end;
 
-function DesignSceneHit(const AScene: TTyDesignScene; AX, AY: Integer): string;
+function DesignSceneHit(const AScene: TTyDesignScene; AX, AY: Integer;
+  AWithIcons: Boolean): string;
 begin
   Result := '';
   if (AX < 0) or (AY < 0) or (AX >= AScene.Width) or (AY >= AScene.Height) then
     Exit;
-  Result := TopmostAt(AScene, AX, AY, False, []);
+  Result := TopmostAt(AScene, AX, AY, False, [], AWithIcons);
 end;
 
 function DesignSceneContainer(const AScene: TTyDesignScene; AX, AY: Integer;
   const AWithout: array of string): string;
 begin
-  Result := TopmostAt(AScene, AX, AY, True, AWithout);
+  Result := TopmostAt(AScene, AX, AY, True, AWithout, True);
 end;
 
 function DesignSceneChildren(const AScene: TTyDesignScene;

@@ -57,8 +57,9 @@ no window path reached. What there is:
 | In the window | Is |
 | --- | --- |
 | Components, right | every component the packages register, by page with its icon, a search box, the last used and the project's frames; placed by a click, by drawing, by double click |
-| Object Inspector, left | the component tree, where dragging moves components into or beside others; Properties and Events with Lazarus's own property editors behind them, for one component or several; a filter; the handlers that fit an event |
+| Object Inspector, left | the component tree, where dragging moves components into or beside others; Properties, Events and Favorites with Lazarus's own property editors behind them, for one component or several; a filter; the handlers that fit an event |
 | Canvas | selection, band, eight handles, grid and guidelines with a size hint, keys, cut, copy, paste, delete, tab order, align, size, order, parent, the component's own actions, page tabs, the form's size |
+| Anchor editor, Change Class | under the canvas, from its menu; the class of a component changes with its place, handlers and what stands in it |
 | Menu editor | under the canvas when a menu is selected, and the menu bar drawn on the form |
 | Unit | fields, `uses`, handlers and renames follow the form; the lfm changes only where the design did |
 | File menu | New Form, New Frame, New Data Module; New Item adds LCL Form, Inherited Form and LCL Application. A new form joins the `.lpi` and the `.lpr` and opens in Design |
@@ -123,7 +124,7 @@ inspected and deleted; the three wizard route maps refuse a parent that is not a
 F175 to F186 in [`current.md`](../status/current.md), all fixed; F175, F176 and F184 to F186 were in the product before.
 Requests R43 to R47 went to [`tycontrols-requests.md`](../tycontrols-requests.md). Controls used for the
 first time: `TTyListGroupPanel` as a palette, `TTyTabSet` in the inspector, `TTySearchBox`,
-`TTyTransfer`, `TTyAdvancedComboBox`, `TTyGearActivityIndicator`, `TTyEmpty`, `TTyAlert`'s actions.
+`TTyToggleSwitch`, `TTySpinEdit`, `TTyTreeSelect`, `TTyTransfer`, `TTyAdvancedComboBox`, `TTyGearActivityIndicator`, `TTyEmpty`, `TTyAlert`'s actions.
 
 ### Not in this phase
 
@@ -144,3 +145,5 @@ first time: `TTyListGroupPanel` as a palette, `TTyTabSet` in the inspector, `TTy
 7. The box icon beside the search box opens Designer Packages. Move a package you use to the right and
    choose Build Designer; go on working. When it is ready its components are in the list.
 8. Open a form of your own with those components and change something; `git diff` shows only that change.
+9. Right-click a button: Anchor Editor, then anchor its left side to a neighbour; Change Class makes it a
+   TBitBtn, in the unit too. Drag it onto a panel in the component tree.

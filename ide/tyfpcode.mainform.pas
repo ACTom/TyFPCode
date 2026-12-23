@@ -538,6 +538,7 @@ type
     function DesignDeskRect: TRect;
     function DesignShown: Boolean;
     procedure HandleDesignEditText(Sender: TObject);
+    procedure HandleDesignFavorites(Sender: TObject);
     procedure HandleDesignOptions(Sender: TObject);
     procedure HandleDesignShowPlace(Sender: TObject; const APath: string;
       ALine, AColumn: Integer);
@@ -1146,6 +1147,7 @@ resourcestring
   CommandTitleNewItem = 'New Item';
   CommandTitleDesignerPackages = 'Designer Packages...';
   CommandTitleRestartDesigner = 'Restart the Designer';
+  CommandTitleAnchorEditor = 'Anchor Editor';
   RestartDesignerUnavailable = 'No form has been designed yet.';
   CommandTitleNewForm = 'New Form';
   CommandTitleNewFrame = 'New Frame';
@@ -2547,6 +2549,7 @@ begin
   FInspectorFrame := TTyObjectInspectorFrame.Create(Self);
   FInspectorFrame.Name := 'ObjectInspector';
   FInspectorFrame.Parent := FInspectorWin;
+  FInspectorFrame.OnFavorites := @HandleDesignFavorites;
   FInspectorFrame.Align := alClient;
   FPaletteWin := TTyToolWindow.Create(Self);
   FPaletteWin.Name := 'ComponentsWin';
@@ -3020,6 +3023,8 @@ begin
     CommandTitleNewItem, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.designerpackages',
     CommandTitleDesignerPackages, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.anchoreditor',
+    CommandTitleAnchorEditor, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.restartdesigner',
     CommandTitleRestartDesigner, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.newform',
@@ -3156,6 +3161,11 @@ begin
   FCenterRegistry.SetEnabled('workbench.newitem', True, '');
   FCenterRegistry.SetEnabled('workbench.newform', True, '');
   FCenterRegistry.SetEnabled('workbench.designerpackages', True, '');
+  if Assigned(FDesignDesk) then
+    FCenterRegistry.SetEnabled('workbench.anchoreditor', True, '')
+  else
+    FCenterRegistry.SetEnabled('workbench.anchoreditor', False,
+      RestartDesignerUnavailable);
   if Assigned(FDesignDesk) then
     FCenterRegistry.SetEnabled('workbench.restartdesigner', True, '')
   else
@@ -4812,6 +4822,11 @@ begin
     OpenNewItem('')
   else if AId = 'workbench.designerpackages' then
     HandleDesignerPackagesClick(Self)
+  else if AId = 'workbench.anchoreditor' then
+  begin
+    if Assigned(FDesignDesk) then
+      FDesignDesk.ToggleAnchorEditor;
+  end
   else if AId = 'workbench.restartdesigner' then
   begin
     if Assigned(FDesignDesk) then
@@ -6774,7 +6789,10 @@ var
   Options: TTyDesignOptions;
   Parts: TStringArray;
 begin
-  if not Assigned(FSettings) or (FSettings.DesignOptions = '') then
+  if not Assigned(FSettings) then
+    Exit;
+  FInspectorFrame.Favorites := FSettings.DesignFavorites;
+  if FSettings.DesignOptions = '' then
     Exit;
   Parts := FSettings.DesignOptions.Split([',']);
   if Length(Parts) < 6 then
@@ -6783,9 +6801,19 @@ begin
   Options.SnapToGrid := Parts[1] = '1';
   Options.SnapToGuides := Parts[2] = '1';
   Options.GridSize := StrToIntDef(Parts[3], DefaultDesignOptions.GridSize);
+  Options.ShowIcons := (Length(Parts) < 7) or (Parts[6] <> '0');
   FInspectorOnRight := Parts[4] = '1';
   FPaletteOnLeft := Parts[5] = '1';
   FDesignCanvas.Options := Options;
+end;
+
+procedure TMainForm.HandleDesignFavorites(Sender: TObject);
+begin
+  if not Assigned(FSettings) then
+    Exit;
+  FSettings.DesignFavorites := FInspectorFrame.Favorites;
+  FLayoutUnsaved := True;
+  FLayoutWriteAt := GetTickCount64 + LayoutWriteDelayMs;
 end;
 
 procedure TMainForm.HandleDesignOptions(Sender: TObject);
@@ -6798,7 +6826,8 @@ begin
     Flags[FDesignCanvas.Options.SnapToGrid] + ',' +
     Flags[FDesignCanvas.Options.SnapToGuides] + ',' +
     IntToStr(FDesignCanvas.Options.GridSize) + ',' +
-    Flags[FInspectorOnRight] + ',' + Flags[FPaletteOnLeft];
+    Flags[FInspectorOnRight] + ',' + Flags[FPaletteOnLeft] + ',' +
+    Flags[FDesignCanvas.Options.ShowIcons];
   FLayoutUnsaved := True;
   FLayoutWriteAt := GetTickCount64 + LayoutWriteDelayMs;
 end;

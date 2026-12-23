@@ -64,6 +64,9 @@ type
     procedure KeepOneFrameFile(const APath: string);
     procedure RestoreText;
     procedure SendNotice(Data: PtrInt);
+    procedure ChangeClass(const AName, AClassText: string);
+    procedure Reread(const AText: string;
+      out AResponse: TTyDesignerResponse);
     procedure StageRoot(ARoot: TComponent);
     procedure Draw;
     function FrameWritten: string;
@@ -98,6 +101,10 @@ uses
   Windows, TypInfo, Graphics, ComCtrls, Menus, LCLProc, LCLType, LMessages,
   tyfpcode.design.lfmtext, tyfpcode.designerhost.classes, tyfpcode.designerhost.profile,
   tyfpcode.designerhost.images, tyfpcode.designerhost.painter;
+
+resourcestring
+  ClassStays = 'The class of %s cannot be changed.';
+  ClassUnknown = 'The designer has no class %s.';
 
 const
   StageSize = 4096;
@@ -408,6 +415,34 @@ var
       not (csNoDesignVisible in AControl.ControlStyle);
   end;
 
+  procedure DescribeAnchors(AControl: TControl; AEntry: TJSONObject);
+  var
+    Entries_: TJSONArray;
+    Kind: TAnchorKind;
+    Known: Boolean;
+    Target: string;
+  begin
+    Known := AControl.Anchors = [akLeft, akTop];
+    for Kind in DesignAnchorKinds do
+      Known := Known and not Assigned(AControl.AnchorSide[Kind].Control) and
+        (DesignSpacing(AControl, Kind) = 0);
+    if Known then
+      Exit;
+    Entries_ := TJSONArray.Create;
+    AEntry.Add('anchors', Entries_);
+    for Kind in DesignAnchorKinds do
+    begin
+      Target := '';
+      if AControl.AnchorSide[Kind].Control = FRoot then
+        Target := FRoot.Name
+      else if Assigned(AControl.AnchorSide[Kind].Control) then
+        Target := FEnvironment.PathOf(AControl.AnchorSide[Kind].Control);
+      Entries_.Add(TJSONObject.Create(['held', Kind in AControl.Anchors,
+        'to', Target, 'side', Ord(AControl.AnchorSide[Kind].Side),
+        'space', DesignSpacing(AControl, Kind)]));
+    end;
+  end;
+
   procedure Describe_(AComponent: TComponent; const APrefix: string);
   var
     Control: TControl;
@@ -451,6 +486,9 @@ var
           Entry.Add('z', Control.Parent.GetControlIndex(Control));
         if Control.Align <> alNone then
           Entry.Add('align', Ord(Control.Align));
+        if Control.BorderSpacing.Around <> 0 then
+          Entry.Add('around', Control.BorderSpacing.Around);
+        DescribeAnchors(Control, Entry);
         if TTyControlAccess(Control).AutoSize then
           Entry.Add('autosize', True);
         if FEnvironment.AcceptsChildren(Control) then
@@ -564,11 +602,18 @@ end;
 
 procedure TTyDesignerHostEngine.RestoreText;
 var
-  Request: TTyDesignerRequest;
   Response: TTyDesignerResponse;
 begin
+  Reread(FText, Response);
+end;
+
+procedure TTyDesignerHostEngine.Reread(const AText: string;
+  out AResponse: TTyDesignerResponse);
+var
+  Request: TTyDesignerRequest;
+begin
   Request := Default(TTyDesignerRequest);
-  Request.Payload := FText;
+  Request.Payload := AText;
   Request.LfmDocumentVersion := FLfmVersion;
   Request.Folders := JoinNames(FForms.SearchPaths.ToStringArray);
   if Assigned(FForms.RootSource) then
@@ -576,8 +621,72 @@ begin
     Request.Path := FForms.RootSource.LfmPath;
     Request.UnitText := FForms.RootSource.UnitText;
   end;
-  Response := Default(TTyDesignerResponse);
-  AnswerOpen(Request, Response);
+  AResponse := Default(TTyDesignerResponse);
+  AnswerOpen(Request, AResponse);
+end;
+
+procedure TTyDesignerHostEngine.ChangeClass(const AName, AClassText: string);
+var
+  Changed: TComponent;
+  OldText, OldWritten: string;
+  Response: TTyDesignerResponse;
+  Signatures: TStringList;
+
+  procedure ListEvents(AForgetOthers: Boolean);
+  var
+    Count, Index: Integer;
+    Old, Units: string;
+    Properties: PPropList;
+  begin
+    Count := GetPropList(Changed, Properties);
+    try
+      for Index := 0 to Count - 1 do
+      begin
+        if Properties^[Index]^.PropType^.Kind <> tkMethod then
+          Continue;
+        Old := MethodSignature(Properties^[Index]^.PropType, Units);
+        if not AForgetOthers then
+          Signatures.Values[Properties^[Index]^.Name] := Old
+        else if (DesignMethodName(GetMethodProp(Changed,
+          Properties^[Index])) <> '') and
+          (Signatures.Values[Properties^[Index]^.Name] <> Old) then
+          SetMethodProp(Changed, Properties^[Index], Default(TMethod));
+      end;
+    finally
+      if Count > 0 then
+        FreeMem(Properties);
+    end;
+  end;
+
+begin
+  Changed := FRoot.FindComponent(AName);
+  if not Assigned(Changed) or
+    (Changed.ComponentState * [csAncestor, csInline] <> []) then
+    raise ETyDesignChange.CreateFmt(ClassStays, [AName]);
+  if not Assigned(DesignRegistry.Find(AClassText)) then
+    raise ETyDesignChange.CreateFmt(ClassUnknown, [AClassText]);
+  OldText := FText;
+  OldWritten := FWritten;
+  Signatures := TStringList.Create;
+  try
+    ListEvents(False);
+    FForms.Forgiving := True;
+    try
+      Reread(LfmWithClass(OldText, AName, AClassText), Response);
+    finally
+      FForms.Forgiving := False;
+    end;
+    FText := OldText;
+    if Response.Outcome <> dvoOk then
+      raise ETyDesignChange.Create(Response.Reason);
+    FWritten := OldWritten;
+    FEnvironment.BeginChange;
+    Changed := FRoot.FindComponent(AName);
+    ListEvents(True);
+    FEnvironment.Select([Changed]);
+  finally
+    Signatures.Free;
+  end;
 end;
 
 function TTyDesignerHostEngine.ChangeAnswer(const ARenames: TTyDesignChange;
@@ -644,8 +753,18 @@ begin
   FTouched := False;
   FWatch.Enabled := True;
   try
-    FChanges.Run(Request);
-    AResponse.Payload := ChangeAnswer(FChanges.Renames, FChanges.LabelText);
+    if Request.Operation = 'class' then
+    begin
+      ChangeClass(ARequest.Components, Request.ClassText);
+      AResponse.Payload := ChangeAnswer(Default(TTyDesignChange),
+        'Change ' + ARequest.Components + ' to ' + Request.ClassText);
+    end
+    else
+    begin
+      FChanges.Run(Request);
+      AResponse.Payload := ChangeAnswer(FChanges.Renames,
+        FChanges.LabelText);
+    end;
     AResponse.Outcome := dvoOk;
   except
     on E: Exception do

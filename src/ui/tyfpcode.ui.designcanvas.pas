@@ -34,6 +34,7 @@ type
     SnapToGrid: Boolean;
     SnapToGuides: Boolean;
     GridSize: Integer;
+    ShowIcons: Boolean;
   end;
 
   TTyDesignDeskEvent = function: TRect of object;
@@ -159,7 +160,7 @@ type
 
 const
   DefaultDesignOptions: TTyDesignOptions = (ShowGrid: True;
-    SnapToGrid: True; SnapToGuides: True; GridSize: 8);
+    SnapToGrid: True; SnapToGuides: True; GridSize: 8; ShowIcons: True);
 
 resourcestring
   DesignCanvasPictureMissing =
@@ -739,7 +740,8 @@ begin
   FHeld := Shift;
   FDown := DesignPoint(X, Y);
   FNow := FDown;
-  Named := DesignSceneHit(FDesigner.Scene, FDown.X, FDown.Y);
+  Named := DesignSceneHit(FDesigner.Scene, FDown.X, FDown.Y,
+    FOptions.ShowIcons);
   if (Button = mbLeft) and (FArmedClass = '') and not FOrdering and
     (MenuBarHit(X, Y) <> '') then
   begin
@@ -1324,6 +1326,8 @@ var
   Area: TRect;
   Index: Integer;
 begin
+  if not FOptions.ShowIcons then
+    Exit;
   for Index := 0 to High(FDesigner.Scene.Items) do
     with FDesigner.Scene.Items[Index] do
     begin

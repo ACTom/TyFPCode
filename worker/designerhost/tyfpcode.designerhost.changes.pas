@@ -9,6 +9,10 @@ uses
   tyfpcode.design.details, tyfpcode.designerhost.forms,
   tyfpcode.designerhost.bridge, tyfpcode.designerhost.inspector;
 
+const
+  DesignAnchorKinds: array[0..3] of TAnchorKind = (akLeft, akTop, akRight,
+    akBottom);
+
 type
   ETyDesignChange = class(Exception);
 
@@ -43,6 +47,7 @@ type
     procedure ChangeDelete(const ARequest: TTyDesignRequest);
     procedure ChangeOrder(const ARequest: TTyDesignRequest);
     procedure ChangePlace(const ARequest: TTyDesignRequest);
+    procedure ChangeAnchor(const ARequest: TTyDesignRequest);
     procedure PlaceBeside(AComponent, AAnchor: TComponent;
       ABefore: Boolean);
     procedure TakeInto(AComponent, AParent: TComponent);
@@ -73,10 +78,12 @@ type
 function LeftOf(AComponent: TComponent): Integer;
 function TopOf(AComponent: TComponent): Integer;
 
+function DesignSpacing(AControl: TControl; AKind: TAnchorKind): Integer;
+
 implementation
 
 uses
-  Forms, ComponentEditors, tyfpcode.designerhost.classes;
+  Forms, ComponentEditors, tyfpcode.design.scene, tyfpcode.designerhost.classes;
 
 type
   TTyControlAccess = class(TControl);
@@ -98,6 +105,7 @@ resourcestring
   ChangeNoSuchValue = '%s does not take the value "%s".';
   ChangeNoMenu = '%s is no menu.';
   ChangeNotBeside = '%s cannot stand beside %s.';
+  ChangeNoAnchor = '%s can be anchored to its parent and to what stands in it, not to %s.';
   ChangeNoVerb = '%s offers no such action.';
 
 function LeftOf(AComponent: TComponent): Integer;
@@ -591,6 +599,83 @@ begin
     Parent.GetControlIndex(TControl(AAnchor)), ABefore));
 end;
 
+function DesignSpacing(AControl: TControl; AKind: TAnchorKind): Integer;
+begin
+  Result := 0;
+  case AKind of
+    akLeft: Result := AControl.BorderSpacing.Left;
+    akTop: Result := AControl.BorderSpacing.Top;
+    akRight: Result := AControl.BorderSpacing.Right;
+    akBottom: Result := AControl.BorderSpacing.Bottom;
+  end;
+end;
+
+procedure SetSpacing(AControl: TControl; AKind: TAnchorKind;
+  AValue: Integer);
+begin
+  case AKind of
+    akLeft: AControl.BorderSpacing.Left := AValue;
+    akTop: AControl.BorderSpacing.Top := AValue;
+    akRight: AControl.BorderSpacing.Right := AValue;
+    akBottom: AControl.BorderSpacing.Bottom := AValue;
+  end;
+end;
+
+procedure TTyDesignChanges.ChangeAnchor(const ARequest: TTyDesignRequest);
+var
+  Anchor: TTyDesignAnchor;
+  Control: TControl;
+  Edge: Integer;
+  Kind: TAnchorKind;
+  Path, Reason: string;
+  Target: TComponent;
+begin
+  Edge := StrToIntDef(ARequest.Name, -1);
+  if ARequest.Name = 'around' then
+  begin
+    for Path in ARequest.Selection do
+      if ComponentAt(Path) is TControl then
+        TControl(ComponentAt(Path)).BorderSpacing.Around :=
+          StrToIntDef(ARequest.Value, 0);
+    FLabel := 'Space ' + JoinNames(ARequest.Selection);
+    FEnvironment.NoteChange;
+    Exit;
+  end;
+  if (Edge < 0) or (Edge > High(DesignAnchorKinds)) or
+    not DecodeDesignAnchor(ARequest.Text, Anchor, Reason) then
+    raise ETyDesignChange.Create('the host knows no such side: ' +
+      ARequest.Name + ' ' + Reason);
+  Kind := DesignAnchorKinds[Edge];
+  Target := nil;
+  if Anchor.ToName <> '' then
+    Target := ComponentAt(Anchor.ToName);
+  for Path in ARequest.Selection do
+  begin
+    if not (ComponentAt(Path) is TControl) then
+      Continue;
+    Control := TControl(ComponentAt(Path));
+    if Assigned(Target) and (not (Target is TControl) or
+      (Target = Control) or ((Target <> Control.Parent) and
+      (TControl(Target).Parent <> Control.Parent))) then
+      raise ETyDesignChange.CreateFmt(ChangeNoAnchor, [Path,
+        Anchor.ToName]);
+    Control.DisableAutoSizing;
+    try
+      Control.AnchorSide[Kind].Control := TControl(Target);
+      Control.AnchorSide[Kind].Side := TAnchorSideReference(Anchor.Side);
+      SetSpacing(Control, Kind, Anchor.Space);
+      if Anchor.Held then
+        Control.Anchors := Control.Anchors + [Kind]
+      else
+        Control.Anchors := Control.Anchors - [Kind];
+    finally
+      Control.EnableAutoSizing;
+    end;
+  end;
+  FLabel := 'Anchor ' + JoinNames(ARequest.Selection);
+  FEnvironment.NoteChange;
+end;
+
 procedure TTyDesignChanges.ChangePlace(const ARequest: TTyDesignRequest);
 var
   Anchor, Component, Parent: TComponent;
@@ -919,6 +1004,7 @@ begin
     'parent': ChangeParent(ARequest);
     'order': ChangeOrder(ARequest);
     'place': ChangePlace(ARequest);
+    'anchor': ChangeAnchor(ARequest);
     'taborder': ChangeTabOrder(ARequest);
     'paste': ChangePaste(ARequest);
     'verb': ChangeVerb(ARequest);

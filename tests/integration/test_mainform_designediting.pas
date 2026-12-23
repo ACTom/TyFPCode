@@ -44,6 +44,10 @@ type
     procedure TheTreeSelectsAndIsSelected;
     procedure ComponentsAreDraggedInTheTree;
     procedure MenuItemsAreDraggedInTheTree;
+    procedure AControlIsAnchoredInTheAnchorEditor;
+    procedure AComponentIsChangedToAnotherClass;
+    procedure FavoritesHaveAPageOfTheirOwn;
+    procedure ComponentsThatAreNotSeenCanBeHidden;
     procedure AligningAndOrderingFromTheMenu;
     procedure AMenuIsBuiltItemByItem;
     procedure ACollectionIsEditedInItsOwnWindow;
@@ -66,7 +70,7 @@ uses
   tyfpcode.app.designer, tyfpcode.app.editortabs, tyfpcode.app.quickpick,
   tyfpcode.design.details,
   tyfpcode.design.scene, tyfpcode.ui.designcanvas, tyfpcode.ui.designmenu,
-  tyfpcode.ui.menueditor,
+  tyfpcode.ui.menueditor, tyfpcode.ui.anchoreditor, tyfpcode.ui.changeclass,
   test_support;
 
 type
@@ -588,6 +592,133 @@ begin
     JoinNames(Inspector.TreeNames));
   AssertTrue('as a submenu', Has('      object ItemB: TMenuItem'#10,
     LfmText));
+end;
+
+procedure TMainFormDesignEditingTests.AControlIsAnchoredInTheAnchorEditor;
+var
+  Editor: TTyAnchorEditorFrame;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Editor := Form.DesignDesk.AnchorEditor;
+  AssertFalse('it shows when it is asked for', Editor.Visible);
+  Click('Button1');
+  RunMenu('Anchor Editor');
+  AssertTrue('the menu shows it', Editor.Visible);
+  AssertTrue('the left side holds', Editor.LeftSwitch.Checked);
+  AssertFalse('the right one does not', Editor.RightSwitch.Checked);
+  AssertEquals('the parent and the neighbours are offered',
+    'Form1,Panel1,Button2', JoinNames(Editor.Targets));
+  Editor.LeftTarget.ItemIndex := 2;
+  Settle;
+  AssertTrue('the left side goes to the panel', Has(
+    '    AnchorSideLeft.Control = Panel1'#10 +
+    '    AnchorSideLeft.Side = asrBottom'#10, LfmText));
+  AssertEquals('to its right side, as one expects of a neighbour', 2,
+    Editor.LeftSide.ItemIndex);
+  Editor.LeftSpace.Value := 12;
+  Settle;
+  AssertTrue('with a space', Has('    BorderSpacing.Left = 12'#10, LfmText));
+  AssertEquals('the button stands there', 16 + 200 + 12, Designer.Scene.
+    Items[DesignSceneIndexOf(Designer.Scene, 'Button1')].Left);
+  Editor.RightSwitch.Checked := True;
+  Settle;
+  AssertTrue('the right side holds too', Has(
+    '    Anchors = [akTop, akLeft, akRight]'#10, LfmText));
+  KeepPicture('AControlIsAnchoredInTheAnchorEditor-editor');
+  Click('Button2');
+  AssertEquals('another control shows its own', 0,
+    Editor.LeftTarget.ItemIndex);
+  Designer.Undo;
+  Settle;
+  Designer.Undo;
+  Settle;
+  Designer.Undo;
+  Settle;
+  AssertEquals('each is one step', SampleLfm, LfmText);
+  RunMenu('Anchor Editor');
+  AssertFalse('and the menu takes it away', Editor.Visible);
+end;
+
+procedure TMainFormDesignEditingTests.AComponentIsChangedToAnotherClass;
+var
+  Frame: TTyChangeClassFrame;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Frame := Form.DesignDesk.ChangeClass;
+  Click('Button1');
+  RunMenu('Change Class...');
+  AssertTrue('the classes are offered', Frame.Visible);
+  AssertFalse('nothing is chosen yet', Frame.ChangeButton.Enabled);
+  AssertFalse('a timer is no control', Frame.Pick('TTimer'));
+  AssertTrue('a bitmap button is one', Frame.Pick('TBitBtn'));
+  KeepPicture('AComponentIsChangedToAnotherClass-offer');
+  Frame.ChangeButton.Click;
+  Settle;
+  AssertFalse('the offer goes', Frame.Visible);
+  AssertTrue('the form has the new class', Has(
+    '  object Button1: TBitBtn'#10, LfmText));
+  AssertTrue('with its handler', Has('    OnClick = Button1Click'#10,
+    LfmText));
+  AssertTrue('so does the unit', Has('    Button1: TBitBtn;'#10,
+    UnitText));
+  AssertFalse('and not the old one', Has('Button1: TButton', UnitText));
+  AssertTrue('which uses its unit', Has('Buttons', UnitText));
+  Designer.Undo;
+  Settle;
+  AssertEquals('as one step', SampleLfm, LfmText);
+end;
+
+procedure TMainFormDesignEditingTests.FavoritesHaveAPageOfTheirOwn;
+var
+  Kept: string;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Kept := Inspector.Favorites;
+  try
+    Click('Button1');
+    Inspector.PageTabs.TabIndex := 2;
+    Settle;
+    AssertNotNull('a usual property is there', Inspector.RowFor('Caption'));
+    AssertNotNull('and an event', Inspector.RowFor('OnClick'));
+    AssertNull('others are not', Inspector.RowFor('ModalResult'));
+    ShowProperties;
+    Inspector.RowGrid.ItemIndex := Inspector.RowGrid.DisplayIndexOf(
+      Inspector.RowFor('ModalResult'));
+    Inspector.RowMenu.OnPopup(Inspector.RowMenu);
+    AssertEquals('Add to Favorites', Inspector.FavoriteItem.Caption);
+    Inspector.FavoriteItem.Click;
+    Inspector.PageTabs.TabIndex := 2;
+    Settle;
+    AssertNotNull('what is added is there', Inspector.RowFor('ModalResult'));
+    AssertTrue('and is remembered', Has('ModalResult',
+      Form.Settings.DesignFavorites));
+    Inspector.RowGrid.ItemIndex := Inspector.RowGrid.DisplayIndexOf(
+      Inspector.RowFor('ModalResult'));
+    Inspector.RowMenu.OnPopup(Inspector.RowMenu);
+    AssertEquals('Remove from Favorites', Inspector.FavoriteItem.Caption);
+    Inspector.FavoriteItem.Click;
+    AssertNull('and goes again', Inspector.RowFor('ModalResult'));
+  finally
+    Inspector.Favorites := Kept;
+    ShowProperties;
+  end;
+end;
+
+procedure TMainFormDesignEditingTests.ComponentsThatAreNotSeenCanBeHidden;
+begin
+  OpenDesign(SampleLfm, SampleUnit);
+  Click('Timer1');
+  AssertEquals('a timer is selected by its icon', 'Timer1', Selected);
+  RunMenu('Show Non-Visual Components');
+  AssertFalse('the option is off', Canvas.Options.ShowIcons);
+  try
+    Click('Timer1');
+    AssertEquals('what is hidden is not clicked', 'Form1', Selected);
+  finally
+    RunMenu('Show Non-Visual Components');
+  end;
+  Click('Timer1');
+  AssertEquals('and is there again', 'Timer1', Selected);
 end;
 
 procedure TMainFormDesignEditingTests.AligningAndOrderingFromTheMenu;

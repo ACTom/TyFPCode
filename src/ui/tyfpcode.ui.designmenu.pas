@@ -11,13 +11,17 @@ uses
 type
   TTyDesignMenuCommand = (tdmUndo, tdmRedo, tdmCut, tdmCopy, tdmPaste,
     tdmDelete, tdmSelectAll, tdmTabOrder, tdmToFront, tdmToBack, tdmForward,
-    tdmBackward, tdmShowGrid, tdmSnapToGrid, tdmSnapToGuides, tdmViewText);
+    tdmBackward, tdmShowGrid, tdmSnapToGrid, tdmSnapToGuides, tdmViewText,
+    tdmAnchors, tdmChangeClass, tdmShowIcons);
 
   TTyDesignMenu = class
   private
     FCanvas: TTyDesignCanvasFrame;
     FDesigner: TTyDesigner;
     FMenus: TFPList;
+    FAnchorsShown: Boolean;
+    FOnAnchors: TNotifyEvent;
+    FOnChangeClass: TNotifyEvent;
     FOnViewText: TNotifyEvent;
     procedure Add(AParent: TMenuItem; ACommand: TTyDesignMenuCommand;
       const ACaption: string; AEnabled: Boolean; AShortCut: TShortCut = 0);
@@ -37,6 +41,10 @@ type
     procedure Attach(AMenu: TPopupMenu);
     procedure Fill(ARoot: TMenuItem);
     procedure Run(ACommand: TTyDesignMenuCommand);
+    property AnchorsShown: Boolean read FAnchorsShown write FAnchorsShown;
+    property OnAnchors: TNotifyEvent read FOnAnchors write FOnAnchors;
+    property OnChangeClass: TNotifyEvent read FOnChangeClass
+      write FOnChangeClass;
     property OnViewText: TNotifyEvent read FOnViewText write FOnViewText;
   end;
 
@@ -65,6 +73,9 @@ resourcestring
   DesignMenuSnapToGuides = 'Snap to Guide Lines';
   DesignMenuOptions = 'Grid and Guide Lines';
   DesignMenuViewText = 'View as Text';
+  DesignMenuAnchors = 'Anchor Editor';
+  DesignMenuChangeClass = 'Change Class...';
+  DesignMenuShowIcons = 'Show Non-Visual Components';
 
 implementation
 
@@ -141,6 +152,8 @@ begin
     tdmSnapToGrid: Item.Checked := FCanvas.Options.SnapToGrid;
     tdmSnapToGuides: Item.Checked := FCanvas.Options.SnapToGuides;
     tdmTabOrder: Item.Checked := FCanvas.Ordering;
+    tdmAnchors: Item.Checked := FAnchorsShown;
+    tdmShowIcons: Item.Checked := FCanvas.Options.ShowIcons;
   end;
   AParent.Add(Item);
 end;
@@ -297,12 +310,16 @@ begin
   Sub := Submenu(DesignMenuParent, Change and Chosen);
   if Sub.Enabled then
     FillParents(Sub);
+  Add(ARoot, tdmChangeClass, DesignMenuChangeClass, Change and
+    (Length(FDesigner.ClassesToChangeTo) > 0));
+  Add(ARoot, tdmAnchors, DesignMenuAnchors, True);
   Add(ARoot, tdmTabOrder, DesignMenuTabOrder, Change);
   AddLine(ARoot);
   Sub := Submenu(DesignMenuOptions, True);
   Add(Sub, tdmShowGrid, DesignMenuShowGrid, True);
   Add(Sub, tdmSnapToGrid, DesignMenuSnapToGrid, True);
   Add(Sub, tdmSnapToGuides, DesignMenuSnapToGuides, True);
+  Add(ARoot, tdmShowIcons, DesignMenuShowIcons, True);
   if Assigned(FOnViewText) then
     Add(ARoot, tdmViewText, DesignMenuViewText, True);
 end;
@@ -351,6 +368,17 @@ begin
         Options.SnapToGuides := not Options.SnapToGuides;
         FCanvas.Options := Options;
       end;
+    tdmShowIcons:
+      begin
+        Options.ShowIcons := not Options.ShowIcons;
+        FCanvas.Options := Options;
+      end;
+    tdmAnchors:
+      if Assigned(FOnAnchors) then
+        FOnAnchors(Self);
+    tdmChangeClass:
+      if Assigned(FOnChangeClass) then
+        FOnChangeClass(Self);
     tdmViewText:
       if Assigned(FOnViewText) then
         FOnViewText(Self);

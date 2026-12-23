@@ -27,6 +27,7 @@ const
   UserSettingsThemeKey = 'appearance.theme';
   UserSettingsDesignOptionsKey = 'designer.options';
   UserSettingsDesignPackagesKey = 'designer.packages';
+  UserSettingsDesignFavoritesKey = 'designer.favorites';
 
 type
   TTyUserSettings = class
@@ -46,6 +47,7 @@ type
     function GetToolWindowLayout: string;
     function GetExplorerSections: string;
     function GetDesignOptions: string;
+    function GetDesignFavorites: string;
     function GetDesignPackages: string;
     function GetTheme: string;
     function LayoutCollapsedValue(const AKey: string): Boolean;
@@ -56,6 +58,7 @@ type
     procedure SetToolWindowLayout(const AValue: string);
     procedure SetExplorerSections(const AValue: string);
     procedure SetDesignOptions(const AValue: string);
+    procedure SetDesignFavorites(const AValue: string);
     procedure SetDesignPackages(const AValue: string);
     procedure StoreText(const AKey, AValue: string);
     procedure SetTheme(const AValue: string);
@@ -85,6 +88,8 @@ type
       write SetExplorerSections;
     property DesignOptions: string read GetDesignOptions
       write SetDesignOptions;
+    property DesignFavorites: string read GetDesignFavorites
+      write SetDesignFavorites;
     property DesignPackages: string read GetDesignPackages
       write SetDesignPackages;
     property Theme: string read GetTheme write SetTheme;
@@ -305,6 +310,16 @@ end;
 procedure TTyUserSettings.SetDesignOptions(const AValue: string);
 begin
   StoreText(UserSettingsDesignOptionsKey, AValue);
+end;
+
+function TTyUserSettings.GetDesignFavorites: string;
+begin
+  Result := FEntries.Values[UserSettingsDesignFavoritesKey];
+end;
+
+procedure TTyUserSettings.SetDesignFavorites(const AValue: string);
+begin
+  StoreText(UserSettingsDesignFavoritesKey, AValue);
 end;
 
 function TTyUserSettings.GetDesignPackages: string;

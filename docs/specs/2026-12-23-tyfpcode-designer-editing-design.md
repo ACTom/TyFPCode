@@ -57,7 +57,8 @@ While a modal dialog is open the host also sends a `frame` nobody asked for, whe
 dialog changed the picture, as an Apply button does. The text follows when the dialog closes.
 
 `change` operations: `bounds`, `create`, `delete`, `set`, `reset`, `edit`, `verb`, `default`, `event`,
-`rename`, `parent`, `order`, `place`, `align`, `size`, `scale`, `mirror`, `taborder`, `paste`. The host may also send
+`rename`, `parent`, `order`, `place`,
+`anchor`, `class`, `align`, `size`, `scale`, `mirror`, `taborder`, `paste`. The host may also send
 a change nobody asked for, from an editor window that stays open, such as the collection editor.
 
 Ruling: one `change` per finished gesture replaces the spec's Begin, Update, Prepare, Accept and Abort —
@@ -97,6 +98,19 @@ the palette by click, by drawing a rectangle, and by double click.
 **Menus.** The menu bar of a form is drawn above its client area. Selecting a menu or one of its items opens
 the menu editor under the canvas: the items as a tree, with add, submenu, separator, move, indent and delete.
 Its changes are the same `create`, `order`, `parent` and `delete` as on the canvas, so Undo knows them.
+
+**Anchors.** Anchor Editor in the canvas menu opens a strip under the canvas, where Lazarus has a window: for
+each side whether it holds, the parent or neighbour it goes to, which side of it, and the space; and the space
+around. A neighbour is offered with its near side first. Each choice is one change, for all that is selected.
+
+**Another class.** Change Class offers the registered classes of the same kind by page. The host swaps the class
+in the text and reads it again, passing over what the new class does not have; events whose parameters differ
+are let go. The unit's field, its `uses` and the project's packages follow.
+
+**Checked against the source.** The menus of Lazarus's designer (`designer/designer.pp`) and Object Inspector
+were compared entry by entry on 2026-12-23. Left out on purpose: Save as XML; Center a Lost Window, which a
+form in a tab cannot become; the page of restricted properties; and the property help from the LCL's
+documentation, which is not installed with it.
 
 **New forms.** New Form, New Frame and New Data Module in the File menu write the unit and its `.lfm`, add
 the unit to the project and open it in Design. `tyfpcode.lazarus.lpitext` edits the `.lpi` as text and
