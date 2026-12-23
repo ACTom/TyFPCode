@@ -4522,7 +4522,7 @@ var
 begin
   Catalog := TTySnippetCatalog.Create;
   try
-    AssertEquals('fresh catalog seeds three', 3, SeedDefaultSnippets(Catalog));
+    AssertEquals('fresh catalog seeds them all', 14, SeedDefaultSnippets(Catalog));
     AssertTrue('the for trigger is known', Catalog.HasTrigger('for'));
     AssertTrue('the if trigger is known', Catalog.HasTrigger('if'));
     AssertTrue('the proc trigger is known', Catalog.HasTrigger('proc'));
@@ -4542,7 +4542,7 @@ begin
   Catalog := TTySnippetCatalog.Create;
   try
     First := SeedDefaultSnippets(Catalog);
-    AssertEquals('first seed lands three', 3, First);
+    AssertEquals('first seed lands them', 14, First);
     AssertEquals('second seed imports nothing', 0, SeedDefaultSnippets(Catalog));
     AssertTrue('the for trigger survives', Catalog.HasTrigger('for'));
     AssertTrue('the if trigger survives', Catalog.HasTrigger('if'));
@@ -4572,7 +4572,7 @@ begin
     AssertTrue('the fixture names the caret', Caret > 0);
     Catalog := TTySnippetCatalog.Create;
     try
-      AssertEquals('the seed lands three', 3, SeedDefaultSnippets(Catalog));
+      AssertEquals('the seed lands them', 14, SeedDefaultSnippets(Catalog));
       Adapter := TTySnippetKeyAdapter.Create(Catalog);
       try
         Doc.ReplaceText(Copy(Doc.Text, 1, Caret - 1) + 'for' +
@@ -4713,7 +4713,7 @@ var
 begin
   Catalog := TTySnippetCatalog.Create;
   try
-    AssertEquals('the fresh seed lands three', 3,
+    AssertEquals('the fresh seed lands them', 14,
       SeedDefaultSnippets(Catalog));
     AssertTrue('the for trigger is known',
       Catalog.HasTrigger('for'));

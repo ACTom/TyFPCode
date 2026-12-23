@@ -47,6 +47,7 @@ type
       out AError: string): Boolean;
     function BodyOf(const AName: string): UnicodeString;
     function HasTrigger(const ATrigger: string): Boolean;
+    function Triggers: TStringArray;
     function DescriptionOf(const AName: string): string;
     function ContextAt(ADocument: TTyDocument;
       ACaret: Integer): TTySnippetContext;
@@ -1888,6 +1889,16 @@ begin
   Result := False;
 end;
 
+function TTySnippetCatalog.Triggers: TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  SetLength(Result, Length(FNames));
+  for Index := 0 to High(FNames) do
+    Result[Index] := FNames[Index];
+end;
+
 function TTySnippetCatalog.HasTrigger(
   const ATrigger: string): Boolean;
 begin
@@ -1912,6 +1923,68 @@ begin
     '[proc | procedure skeleton]'#10 +
     'procedure ${1:DoWork};'#10 +
     'begin'#10 +
+    '  $Caret'#10 +
+    'end;'#10 +
+    '[func | function skeleton]'#10 +
+    'function ${1:Answer}: ${2:Integer};'#10 +
+    'begin'#10 +
+    '  Result := $Caret'#10 +
+    'end;'#10 +
+    '[ife | choice of two blocks]'#10 +
+    'if ${1:cond} then'#10 +
+    'begin'#10 +
+    '  $Caret'#10 +
+    'end'#10 +
+    'else'#10 +
+    'begin'#10 +
+    'end;'#10 +
+    '[forin | loop over the items of something]'#10 +
+    'for ${1:Item} in ${2:Items} do'#10 +
+    'begin'#10 +
+    '  $Caret'#10 +
+    'end;'#10 +
+    '[ford | loop counting down]'#10 +
+    'for ${1:i} := ${2:n} downto ${3:0} do'#10 +
+    'begin'#10 +
+    '  $Caret'#10 +
+    'end;'#10 +
+    '[whileb | loop with its condition first]'#10 +
+    'while ${1:cond} do'#10 +
+    'begin'#10 +
+    '  $Caret'#10 +
+    'end;'#10 +
+    '[repeatu | loop with its condition last]'#10 +
+    'repeat'#10 +
+    '  $Caret'#10 +
+    'until ${1:cond};'#10 +
+    '[caseof | choice of many]'#10 +
+    'case ${1:Value} of'#10 +
+    '  ${2:0}: $Caret'#10 +
+    'else'#10 +
+    'end;'#10 +
+    '[tryf | block with a cleanup]'#10 +
+    'try'#10 +
+    '  $Caret'#10 +
+    'finally'#10 +
+    '  ${1:Thing}.Free;'#10 +
+    'end;'#10 +
+    '[trye | block that handles errors]'#10 +
+    'try'#10 +
+    '  $Caret'#10 +
+    'except'#10 +
+    '  on E: ${1:Exception} do'#10 +
+    'end;'#10 +
+    '[createf | object that is freed again]'#10 +
+    '${1:Thing} := ${2:TThing}.Create;'#10 +
+    'try'#10 +
+    '  $Caret'#10 +
+    'finally'#10 +
+    '  ${1:Thing}.Free;'#10 +
+    'end;'#10 +
+    '[classd | class skeleton]'#10 +
+    '${1:TThing} = class(${2:TObject})'#10 +
+    'private'#10 +
+    'public'#10 +
     '  $Caret'#10 +
     'end;'#10);
 end;
