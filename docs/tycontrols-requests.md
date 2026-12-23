@@ -3,7 +3,7 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R48。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R50。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
@@ -11,7 +11,7 @@ TyControls 实现了的请求从本文件删除，编号不再复用；下一个
 R27 和 R28 是同一天客户在窗口里用 Explorer 的节标题时发现的。
 2026-12-20 TyControls 对照它的 `main`（`d8a3faf58`）审过 R21 到 R30：R7（类名 `TTyRichEdit`）、R21（`a608affbe`）和 R30（`0b3f18a99`）已在上游实现；R22 到 R29 作为 TyControls 的 issue #615–#622，2026-12-21 在上游 `main`（`7ab36cdab`）全部实现。这些都从本文件删除，变通办法记在 current.md，等固定版本挪过去；2026-12-22 本项目固定的版本挪到了 `f472b1080`，同一天又挪到 `0e2f47580`，这些变通办法都已去掉。
 R31 到 R42 是 2026-12-22 逐页测量 Workbench 性能时发现的，都是性能问题；测量条件写在「性能请求」一节的开头。
-R43 到 R47 是 2026-12-23 用 TyControls 做窗体设计器（组件面板、对象查看器、组件树、画布）时发现的，写在「控件请求」一节。
+R43 到 R49 是 2026-12-23 用 TyControls 做窗体设计器（组件面板、对象查看器、组件树、画布）时发现的，写在「控件请求」一节。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -274,3 +274,17 @@ R31～R42 的数字都是在这台虚拟机时钟异常时测的（F168），当
 - **影响**：习惯了 LCL 的人放下 `TMainMenu` 就有菜单，在 `TTyForm` 上做完这些步骤仍看不到菜单，不知道哪里错了。
 - **建议**：给一个和 `TTyTitleBar` 一致的初始位置（`Align = alTop`）和默认宽度，并在放上窗体时关联 `MenuBar`。
 - **变通**：没有做；在对象检查器里设 `Align = alTop` 和窗体的 `MenuBar`。
+
+### R49 `TTyValueListEditor` 的名字列不能逐行设颜色
+
+状态：`requested`
+
+- **复现**：做一个对象查看器：引用别的组件的属性（`Action`、`PopupMenu`）名字用红色，对象展开后的子属性名字用绿色，
+  只读的用灰色。Delphi 和 Lazarus 的对象查看器都是这样。
+- **期望**：`TTyValueRow` 有和 `TextColor` 对应的名字颜色；选中的行仍用主题的选中颜色。
+- **实际**：`TextColor` 只管值这一列（`tyControls.ValueListEditor.pas:60`、`:3357`），名字列的颜色只来自主题的
+  `TyValueListEditorKey`，整张表一个颜色。而且行被选中时 `TextColor` 照样盖过主题的选中文字颜色，红字会落在蓝底上。
+- **影响**：看不出哪些属性指向别的组件，而这是 Delphi、Lazarus 用户一眼就找的信息。
+- **建议**：给 `TTyValueRow` 加 `KeyColor: TColor`（默认 `clDefault`）；选中的行不用这两个颜色，或者给一个事件，
+  带上行的状态来问颜色。
+- **变通**：`tyfpcode.ui.rowink` 里的同名子类重写 `PaintItemContent`，把换了文字颜色的样式交给控件自己画，选中的行不换。
