@@ -39,7 +39,9 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 - **期望**：`TTySpeedButton` 像 LCL 的 `TSpeedButton` 和 TyControls 自己的 `TTyLabel` 一样，没有自己的窗口。
 - **实际**：`TTySpeedButton` 从 `TTyGlyphButtonBase` 往上是 `TTyCustomControl`，每个都要建窗口、单独收 `WM_PAINT`，
   移动和显隐也各是一次系统调用。
-- **影响**：建主窗体约 1 秒，采样里六成多花在建窗口句柄上。
+- **影响**：建主窗体时采样里六成多花在建窗口句柄上（这个比例是 `0e2f47580` 之前测的）。
+  固定版本挪到 `9556e311d` 之后，绘制已经不是瓶颈：缩放窗口一步约 91 ms（CPU，预算 33 ms），其中约 40% 是 Windows
+  逐个移动子窗口，TyControls 的全部绘制只占约 14%（2026-12-23，2540×1248，Release）。
 - **建议**：`TTySpeedButton` 改成 `TTyGraphicControl` 的后代，或者另外提供一个不带窗口的版本；滚动条在需要滚动之前不建句柄。
 - **变通**：没有。
 

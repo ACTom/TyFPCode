@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.418.0`
-Test count: 3862
+Version: declared in the project files, currently `0.9.419.0`
+Test count: 3855
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -141,6 +141,9 @@ Within the hour the customer ran a project of TyControls' examples from the titl
 first, after it had been built (F196), and found the button of the right side left of Run (F197). Both are fixed
 on `feature/0.9-run-fixes` (0.9.418.0), recorded under "After the merge" in
 [`stage-3.md`](../acceptance/stage-3.md).
+The customer then asked for the TyControls upgrade. It is on `feature/0.9-tycontrols-performance` (0.9.419.0),
+stacked on the fixes: the pin `9556e311d` answers eleven of the twelve performance requests, and the workarounds
+for them are gone. Its record is [`tycontrols-4d.md`](../acceptance/tycontrols-4d.md).
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -223,7 +226,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F168 | Reading the high-resolution clock took 8 to 11.5 us in the development virtual machine, because Windows ran under its own Hyper-V inside the KVM machine and that inner Hyper-V offered no reference clock page; window calls took 7 to 90 times as long as they do now. **Fixed** outside the program: the customer turned the inner Hyper-V off (`hypervisorlaunchtype off`) and restarted on 2026-12-22 at 22:20. Timings taken before that are not comparable with later ones. | Performance, 2026-12-22 |
 | F169 | A workspace search held the window for 1.2 to 1.5 s, and missed a hit that touches the one before it. **Fixed**: it runs on a thread in one pass over each file (`StartingReturnsBeforeTheFilesAreRead`, `HitsThatTouchEachOtherAreAllFound`). | Performance, 2026-12-22 |
 | F170 | Answers of workers and threads, and a command chosen in the Command Center, waited for the next 50 ms tick. **Fixed**: a 10 ms timer runs while an answer is due (`ADefinitionArrivesWithoutTheTick`, `ASearchAnswersWithoutTheTick`, `AChosenCommandDoesNotWaitForTheTick`). | Performance, 2026-12-22 |
-| F171 | Showing a bar, resizing and changing tabs painted containers their children cover, framed hosts as whole pictures, the tab strip nine times and the editor twice. **Fixed** (`TogglingTheSideBarLeavesCoveredHostsAlone`, `TheEditorHostsHaveNoFrameToDraw`, `SwitchingTabsPaintsTheEditorOnce`, `SwitchingToAFileWithABreakpointPaintsItOnce`). | Performance, 2026-12-22 |
+| F171 | Showing a bar, resizing and changing tabs painted containers their children cover, framed hosts as whole pictures, the tab strip nine times and the editor twice. **Fixed** (`NothingButTheirStyleIsDrawnOnTheHosts`, for TyControls leaves such hosts alone itself since `9556e311d`; `TheEditorHostsHaveNoFrameToDraw`, `SwitchingTabsPaintsTheEditorOnce`, `SwitchingToAFileWithABreakpointPaintsItOnce`). | Performance, 2026-12-22 |
 | F172 | The Command Center, the rename box and the notifications built all their windows at each opening, and a page did on the click that first shows it. **Fixed**: popovers keep their windows, and both are built while nobody acts (`ThePopoversKeepTheirWindowsBetweenShows`, `HiddenPagesAreBuiltWhileNobodyActs`). | Performance, 2026-12-22 |
 | F173 | Each change of tab emptied the Outline and asked the worker for it again. **Fixed** (`ReturningToAFileShowsItsOutlineAtOnce`). | Performance, 2026-12-22 |
 | F174 | Opening the settings always showed "changed on disk": the file was noted among the recent files, which are kept in that same file. **Fixed** (`TheSettingsDocumentIsNotARecentFile`, `FileSettingsWritesThePendingLayoutFirst`). Open: changing a bar while the settings are on screen still shows it, because the workbench does write its layout there. | Performance, 2026-12-22 |
@@ -297,7 +300,7 @@ rulings follow them.
 - Ruling: in the terminal the form acts only on the chords `TerminalPassesShortcut` passes — the design says the shell keeps its keys, and one predicate decides whichever path a key arrives by — cost if wrong: Ctrl+F4 and F12 from the terminal are asked for back.
 - Ruling: undo of a rename, merge or reload is not offered in part A — the rename applies to files, not as edits in the editor — cost if wrong: Ctrl+Z cannot undo a rename until a follow-up.
 
-TyControls is pinned at `0e2f47580` since 2026-12-22 (below). Before it, `57f78e35` was pinned from 2026-11-12, moved from `34903c0b` by
+TyControls is pinned at `9556e311d` since 2026-12-23 (below). Before it, `57f78e35` was pinned from 2026-11-12, moved from `34903c0b` by
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md). That commit
 delivers every request TyFPCode had filed except R7 (rich text, `accepted`). R21 to R24 were found while
 moving to it, R25 and R26 while building part B, R27 and R28 by the customer in the window on
@@ -350,9 +353,23 @@ the focus state and a combo box), with no theme rule changed.
   under 35 ms after).
 - R7: rich text is `TTyRichEdit`; the Rich text tab kind still waits for content (ruling above).
 
+It moved on 2026-12-23 from `0e2f47580` to `9556e311d`, its `main` of that day, 49 commits later, on
+`feature/0.9-tycontrols-performance` ([`tycontrols-4d.md`](../acceptance/tycontrols-4d.md)). That `main` holds R31
+to R35 and R37 to R42, all the performance requests but R36 (a window handle for each small button). R43 to R49
+were filed the same day and are not in it; each was looked up in the new source and still holds. What the
+shell carried for the others is gone:
+- R32 (`c5230b283`): the icon lists keep `MultiResolution`; a size is drawn when it is asked for. All views
+  still share one list.
+- R37 (#653, `406508981`; #645, `0c736f31b`): `tyfpcode.ui.coveredpaint` is deleted.
+- R39 (#657, `2218179d4`): the document tabs follow the system's animation setting, which is off in the
+  customer's remote session.
+- R41 (#658, `6862bcb37`): the popovers use `KeepContent` and `Prepare`; `TTyReadyPopover` and the main form's
+  `AutoAdjustLayout` are deleted.
+- R31 and R40 (#651): the square panels and the hosts without a frame stay, as the look of the workbench.
+
 Both product themes write their own `TyExPanel` rule, which hides the library's `embedded` look, so each
 repeats the library's `TyExPanel.embedded` rule and the `TyExPanelHeader` focus, embedded and embedded hover
-rules, copied from the themes at `57f78e35` and unchanged at `0e2f47580`. A later pin that changes those
+rules, copied from the themes at `57f78e35` and unchanged at `9556e311d`. A later pin that changes those
 rules has to be copied again.
 
 Moving the pin turned two tests red, both in the quick pick, and both are recorded here because neither is
@@ -644,11 +661,11 @@ The performance work of 2026-12-22 made eight more:
   or another request needs it — cost if wrong: diagnostics come 250 ms later.
 - Ruling: Source Control refreshes after a change on disk or on request, with a 60 s fallback, instead of
   on a fixed clock — cost if wrong: a change the watcher misses shows at the fallback.
-- Ruling: all views share one icon list baked at one size — cost if wrong: an LCL consumer that wants
-  another size gets a stretched icon; TyControls' controls draw from the vector.
-- Ruling: the panels that hold the workbench are square, by a `square` style class in both themes — R31
-  makes a rounded one cost about 39 ms per repaint at window size, and their corners were never seen —
-  cost if wrong: one style class to remove.
+- Ruling: all views share one icon list — cost if wrong: none known; the list draws other sizes when an LCL
+  consumer asks for them.
+- Ruling: the panels that hold the workbench are square, by a `square` style class in both themes — their
+  corners were never seen, and until R31 was answered a rounded one cost about 39 ms per repaint at window
+  size — cost if wrong: one style class to remove.
 - Ruling: Source Control tells one staged state from another by the head commit and the cached diff, not by
   the tree `git write-tree` names — a refresh must only read the user's repository — cost if wrong: a very
   large staged diff is read and hashed for each refresh, which the snapshot already did.
@@ -662,7 +679,8 @@ The second round of that work made six more:
 - Ruling: a popover keeps its content between showings, and gives it back only while the window changes its
   scale — cost if wrong: a control that looks for its parent form finds the popup window while hidden.
 - Ruling: the hosts around the editor have no frame — cost if wrong: one style class to change back.
-- Ruling: the document tabs do not animate — cost if wrong: one property.
+- Ruling: the document tabs animate where the system does, since R39 was answered; before, they never did —
+  cost if wrong: one property.
 - Ruling: a file that comes back with the same text and the same project settings shows the outline it had,
   and the worker is not asked again; an edit forgets every remembered outline — cost if wrong: an outline
   that depends on another file changed on disk stays old until the next edit.
