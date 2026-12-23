@@ -31,6 +31,7 @@ type
     procedure AUnitInAnotherFolderIsFoundByTheCompiler;
     procedure TheFlagsOfTheProjectAreFollowed;
     procedure AUnitJoinsOnce;
+    procedure OnlyAUnitIsUsedByTheProgram;
     procedure AProjectThatCannotBeReadSaysSo;
     procedure APackageIsAddedWhenItIsNeeded;
     procedure TheLclIsNotNamedNextToAnotherPackage;
@@ -220,6 +221,26 @@ begin
   AssertTrue(FUnits.AddUnit(FProject, FRoot + 'unit2.pas', 'unit2',
     FReason));
   AssertEquals('the program is left alone', Before, Text('demo.lpr'));
+end;
+
+procedure TProjectUnitsTests.OnlyAUnitIsUsedByTheProgram;
+begin
+  Put('defs.inc', ['const', '  Limit = 5;']);
+  Put('other.lpr', ['program other;', 'begin', 'end.']);
+  Put('plain.pas', ['{ first } unit plain;', 'interface',
+    'implementation', 'end.']);
+  AssertTrue(FReason, FUnits.AddUnit(FProject, FRoot + 'defs.inc', 'defs',
+    FReason));
+  AssertTrue(FReason, FUnits.AddUnit(FProject, FRoot + 'other.lpr', 'other',
+    FReason));
+  AssertHas('the file belongs to the project', 'defs.inc',
+    Text('demo.lpi'));
+  AssertEquals('the program does not use an include file', 0,
+    Pos('defs', Text('demo.lpr')));
+  AssertEquals('nor a program', 0, Pos('other', Text('demo.lpr')));
+  AssertTrue(FReason, FUnits.AddUnit(FProject, FRoot + 'plain.pas', 'plain',
+    FReason));
+  AssertHas('a unit is used', 'plain', Text('demo.lpr'));
 end;
 
 procedure TProjectUnitsTests.AUnitJoinsOnce;

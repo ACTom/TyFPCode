@@ -116,6 +116,8 @@ type
   public
     constructor Create(const AText: UnicodeString);
     function AncestorOf(const AClass: string): string;
+    function UnitHeading: string;
+    function SetUnitHeading(const AName: string): Boolean;
     function UsedUnits: TStringArray;
     function FieldNames(const AClass: string): TStringArray;
     function AddField(const AClass, AName, AType: string): Boolean;
@@ -920,6 +922,30 @@ begin
     Result := Result + '.' + Word_(AIndex + 1);
     Inc(AIndex, 2);
   end;
+end;
+
+function TTyFormUnit.UnitHeading: string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  Index := 1;
+  if Is_(0, 'unit') then
+    Result := UnitNameAt(Index);
+end;
+
+function TTyFormUnit.SetUnitHeading(const AName: string): Boolean;
+var
+  Index: Integer;
+begin
+  Result := UnitHeading <> '';
+  if not Result then
+    Exit;
+  Index := 1;
+  UnitNameAt(Index);
+  Dec(Index);
+  Replace(FTokens[1].Start, FTokens[Index].Start + FTokens[Index].Length -
+    FTokens[1].Start, UTF8Decode(AName));
 end;
 
 function TTyFormUnit.UsedUnits: TStringArray;
