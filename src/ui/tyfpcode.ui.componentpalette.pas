@@ -354,8 +354,7 @@ begin
   Parent_ := FDesigner.Primary;
   if Parent_ = '' then
     Parent_ := FDesigner.Scene.RootName;
-  FDesigner.CreateComponent(ClassText, Parent_, FCanvas.Options.GridSize,
-    FCanvas.Options.GridSize, 0, 0);
+  FDesigner.AddComponent(ClassText, Parent_, FCanvas.Options.GridSize);
   NoteUsed(ClassText);
   FCanvas.TakeFocus;
 end;

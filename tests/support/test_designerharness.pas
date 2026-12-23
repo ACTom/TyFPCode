@@ -44,6 +44,7 @@ type
     function ChangeAs(ARequest: TTyDesignerRequest): Boolean;
     function Place(const AName: string; ALeft, ATop, AWidth,
       AHeight: Integer): Boolean;
+    function AddTo(const AClassText, AParent: string): Boolean;
     function CreateOn(const AClassText, AParent: string; ALeft,
       ATop: Integer): Boolean;
     function Catalog(out AItems: TTyDesignComponents): Boolean;
@@ -271,6 +272,21 @@ begin
   Request.ParentName := AParent;
   Request.Left := ALeft;
   Request.Top := ATop;
+  Result := ChangeAs(Request);
+end;
+
+function TTyDesignerHarness.AddTo(const AClassText,
+  AParent: string): Boolean;
+var
+  Request: TTyDesignerRequest;
+begin
+  Request := Default(TTyDesignerRequest);
+  Request.Operation := 'create';
+  Request.ClassText := AClassText;
+  Request.ParentName := AParent;
+  Request.Left := 8;
+  Request.Top := 8;
+  Request.Value := DesignPlaceAnywhere;
   Result := ChangeAs(Request);
 end;
 

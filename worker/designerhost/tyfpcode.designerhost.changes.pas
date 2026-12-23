@@ -41,6 +41,8 @@ type
     procedure ApplyDefault(AEditor: TPropertyEditor; AData: Pointer);
     procedure ApplyEvent(AEditor: TPropertyEditor; AData: Pointer);
     procedure ApplyDialog(AEditor: TPropertyEditor; AData: Pointer);
+    procedure FindFreePlace(AParent: TComponent; AWithIcon: Boolean;
+      var APlace: TPoint);
     procedure ChangeBounds(const ARequest: TTyDesignRequest);
     procedure ChangeCreate(const ARequest: TTyDesignRequest);
     procedure ChangeDefault(const ARequest: TTyDesignRequest);
@@ -83,7 +85,8 @@ function DesignSpacing(AControl: TControl; AKind: TAnchorKind): Integer;
 implementation
 
 uses
-  Forms, ComponentEditors, tyfpcode.design.scene, tyfpcode.designerhost.classes;
+  Types, Math, Forms, ComponentEditors, tyfpcode.design.scene,
+  tyfpcode.designerhost.classes;
 
 type
   TTyControlAccess = class(TControl);
@@ -240,8 +243,57 @@ begin
     Result := FEnvironment.Root;
 end;
 
+procedure TTyDesignChanges.FindFreePlace(AParent: TComponent;
+  AWithIcon: Boolean; var APlace: TPoint);
+var
+  Index, Step, Strip: Integer;
+  Moved: Boolean;
+  Other: TControl;
+  Window: TWinControl;
+begin
+  Step := APlace.X;
+  if AParent is TWinControl then
+  begin
+    Window := TWinControl(AParent);
+    Strip := 0;
+    for Index := 0 to Window.ControlCount - 1 do
+    begin
+      Other := Window.Controls[Index];
+      if (Other.Align = alTop) and Other.Visible then
+        Strip := Max(Strip, Other.Top + Other.Height);
+    end;
+    Inc(APlace.Y, Strip);
+  end;
+  repeat
+    Moved := False;
+    if AWithIcon then
+    begin
+      for Index := 0 to FEnvironment.Root.ComponentCount - 1 do
+        if not (FEnvironment.Root.Components[Index] is TControl) and
+          (Abs(LeftOf(FEnvironment.Root.Components[Index]) - APlace.X) <
+          DesignSceneIconSize) and
+          (Abs(TopOf(FEnvironment.Root.Components[Index]) - APlace.Y) <
+          DesignSceneIconSize) then
+        begin
+          APlace.X := LeftOf(FEnvironment.Root.Components[Index]) +
+            DesignSceneIconSize + Step;
+          Moved := True;
+        end;
+    end
+    else if AParent is TWinControl then
+      for Index := 0 to Window.ControlCount - 1 do
+        if (Window.Controls[Index].Left = APlace.X) and
+          (Window.Controls[Index].Top = APlace.Y) then
+        begin
+          APlace.Offset(Step, Step);
+          Moved := True;
+        end;
+  until not Moved or (Step <= 0);
+end;
+
 procedure TTyDesignChanges.ChangeCreate(const ARequest: TTyDesignRequest);
 var
+  Spot: TPoint;
   ClassRef: TPersistentClass;
   Component, Parent: TComponent;
   Control: TControl;
@@ -275,6 +327,9 @@ begin
     Component.Create(FEnvironment.Root);
   end;
   try
+    Spot := Point(ARequest.Left, ARequest.Top);
+    if ARequest.Value = DesignPlaceAnywhere then
+      FindFreePlace(Parent, not (Component is TControl), Spot);
     Component.Name := FEnvironment.UniqueName(Component.ClassName,
       FEnvironment.Root);
     if Component is TControl then
@@ -286,12 +341,12 @@ begin
       Height := ARequest.Height;
       if Height <= 0 then
         Height := Control.Height;
-      Control.SetBounds(ARequest.Left, ARequest.Top, Width, Height);
+      Control.SetBounds(Spot.X, Spot.Y, Width, Height);
       Control.Parent := TWinControl(Parent);
-      Control.SetBounds(ARequest.Left, ARequest.Top, Width, Height);
+      Control.SetBounds(Spot.X, Spot.Y, Width, Height);
     end
     else
-      Place(Component, ARequest.Left, ARequest.Top);
+      Place(Component, Spot.X, Spot.Y);
   except
     Component.Free;
     raise;

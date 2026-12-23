@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, tyfpcode.design.protocol,
-  tyfpcode.design.details, tyfpcode.design.scene, test_designerharness,
+  tyfpcode.design.details, tyfpcode.design.scene,
+  tyControls.Design.FormTemplate, test_designerharness,
   test_support;
 
 type
@@ -64,6 +65,7 @@ type
     procedure MovingTouchesTheLinesOfThePlace;
     procedure CreatingAndDeletingLeavesTheTextAsItWas;
     procedure AComponentIsNamedLikeInLazarus;
+    procedure AnAddedComponentFindsAFreePlace;
     procedure RenamingTakesTheHandlersAlong;
     procedure AnEventIsAssignedCreatedAndCleared;
     procedure AssigningAnotherParentKeepsTheComponent;
@@ -1079,6 +1081,38 @@ begin
   AssertHas('the next free number', 'object Button2: TButton', FHost.Lfm);
   AssertTrue(FHost.CreateOn('TTyButton', 'Form1', 8, 240));
   AssertHas('without the T', 'object TyButton1: TTyButton', FHost.Lfm);
+end;
+
+procedure TDesignerWorkerTests.AnAddedComponentFindsAFreePlace;
+const
+  UnitHead = 'unit unit1;'#10'interface'#10'uses Forms, tyControls.Form, ' +
+    'tyControls.Dialogs;'#10'type'#10'  TForm1 = class(';
+  UnitTail = ')'#10'  end;'#10'implementation'#10'end.'#10;
+
+  procedure AssertPlace(const AMessage, AName: string; ALeft,
+    ATop: Integer);
+  begin
+    AssertEquals(AMessage, Format('%d,%d', [ALeft, ATop]),
+      FHost.ValueOf(AName, 'Left') + ',' + FHost.ValueOf(AName, 'Top'));
+  end;
+
+begin
+  AssertTrue('a form with a title bar opens: ' + FHost.Reason,
+    FHost.Open(TyFormTemplateLfm('Form1', True), 'unit1.lfm', UnitHead +
+    'TTyForm' + UnitTail));
+  AssertTrue(FHost.AddTo('TTyButton', 'Form1'));
+  AssertPlace('it stands below the title bar', 'TyButton1', 8, 40);
+  AssertTrue(FHost.AddTo('TTyEdit', 'Form1'));
+  AssertPlace('the next one leaves it in sight', 'TyEdit1', 16, 48);
+  AssertTrue(FHost.CreateOn('TTyLabel', 'Form1', 8, 8));
+  AssertPlace('a pointed place is taken as it is', 'TyLabel1', 8, 8);
+  AssertTrue('a dialog opens: ' + FHost.Reason, FHost.Open(
+    'object Form1: TForm1'#10'  Height = 320'#10'  Width = 480'#10 +
+    '  Caption = ''Form1'''#10'end'#10, 'unit1.lfm', UnitHead +
+    'TTyDialog' + UnitTail));
+  AssertTrue(FHost.AddTo('TTyButton', 'Form1'));
+  AssertPlace('below the title bar the dialog made itself', 'TyButton1', 8,
+    40);
 end;
 
 procedure TDesignerWorkerTests.RenamingTakesTheHandlersAlong;

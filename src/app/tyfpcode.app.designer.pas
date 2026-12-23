@@ -167,6 +167,8 @@ type
     procedure Delete_;
     procedure CopySelection(ACut: Boolean);
     procedure Paste(const AText: string);
+    procedure AddComponent(const AClassText, AParent: string;
+      AMargin: Integer);
     procedure CreateComponent(const AClassText, AParent: string;
       ALeft, ATop, AWidth, AHeight: Integer);
     procedure Rename(const AName, ANewName: string);
@@ -1565,6 +1567,20 @@ begin
   Request := ChangeRequest('paste', nil);
   Request.ParentName := Primary;
   Request.Payload := AText;
+  Queue(Request);
+end;
+
+procedure TTyDesigner.AddComponent(const AClassText, AParent: string;
+  AMargin: Integer);
+var
+  Request: TTyDesignerRequest;
+begin
+  Request := ChangeRequest('create', nil);
+  Request.ClassText := AClassText;
+  Request.ParentName := AParent;
+  Request.Left := AMargin;
+  Request.Top := AMargin;
+  Request.Value := DesignPlaceAnywhere;
   Queue(Request);
 end;
 

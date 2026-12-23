@@ -10,6 +10,7 @@ uses
 const
   DesignUnknownUnit = '?';
   DesignSmallIconSize = 16;
+  DesignPlaceAnywhere = 'anywhere';
 
 type
   TTyDesignRowKind = (drkText, drkBoolean, drkList, drkColor, drkSet,
