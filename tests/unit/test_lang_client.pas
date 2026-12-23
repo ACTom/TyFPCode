@@ -43,6 +43,7 @@ type
     procedure AWorkerThatDiesIsRestartedOnTheNextRequest;
     procedure ARestartedWorkerIsResentEveryOpenMirror;
     procedure AQuestionSurvivesAContextSwitch;
+    procedure AQuestionSurvivesEveryContextSwitch;
     procedure AQuestionSurvivesAWorkerThatDiesOnlyOnce;
     procedure AQuestionAboutAnOlderTextIsNotAskedAgain;
     procedure SwitchingContextRestartsTheWorkerWithNewArguments;
@@ -328,6 +329,28 @@ begin
   Reply(Correlation, loOk);
   AssertEquals('and its answer arrives', 1, FReceived.Count);
   AssertEquals('definition', FReceivedKinds[0]);
+end;
+
+procedure TLangClientTests.AQuestionSurvivesEveryContextSwitch;
+var
+  Correlation: Int64;
+  Round_: Integer;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  Correlation := FClient.RequestAt(lrkDefinition, 'C:\fake\unit1.pas', 1, 6,
+    '', '');
+  for Round_ := 1 to 3 do
+  begin
+    FClient.SetContext(OtherContext);
+    FClient.Poll;
+    FClient.SetContext(SampleContext);
+    FClient.Poll;
+  end;
+  AssertEquals('each switch starts a worker', 7, FProcesses.CreatedCount);
+  AssertTrue('and the last one is asked too', Pos('"kind" : "definition"',
+    LastWritten) > 0);
+  Reply(Correlation, loOk);
+  AssertEquals(1, FReceived.Count);
 end;
 
 procedure TLangClientTests.AQuestionSurvivesAWorkerThatDiesOnlyOnce;

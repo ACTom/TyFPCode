@@ -49,6 +49,7 @@ type
     FStartFailureReason: string;
     FResendOnStart: Boolean;
     FStarted: Boolean;
+    FSwitched: Boolean;
     FWorkerPath: string;
     function EnsureRunner: Boolean;
     function IndexOfMirror(const APath: string): Integer;
@@ -133,6 +134,7 @@ begin
   if FStarted and (FContext.Identity = AContext.Identity) then
     Exit;
   FContext := AContext;
+  FSwitched := FSwitched or IsRunning;
   Stop;
   if FStarted then
     FResendOnStart := True;
@@ -219,9 +221,10 @@ begin
   for Index := 0 to High(FPending) do
   begin
     FRunner.WriteLine(FPending[Index].Line);
-    FPending[Index].AskedAgain := True;
+    FPending[Index].AskedAgain := not FSwitched;
   end;
   FResendOnStart := False;
+  FSwitched := False;
   FStarted := True;
   Result := True;
 end;
