@@ -137,18 +137,38 @@ begin
     SetDirSeparators(ADeclared));
 end;
 
-function TargetPath(AParent: TDOMNode; const ARoot: string): string;
+function DeclaredPath(AParent: TDOMNode; const AName,
+  ARoot: string): string;
 var
   Declared: string;
 begin
   Result := '';
-  Declared := ChildValue(ChildElement(AParent, 'Target'), 'Filename');
+  Declared := ChildValue(AParent, AName);
   if SameText(Copy(Declared, 1, Length(ProjectPathMacro)),
     ProjectPathMacro) then
     Delete(Declared, 1, Length(ProjectPathMacro));
   if Declared = '' then
     Exit;
   Result := ResolvedAgainst(ARoot, Declared);
+end;
+
+function OutputOf(ACompilerOptions: TDOMElement;
+  const ARoot: string): TTyProjectOutput;
+var
+  Generation, Target: TDOMElement;
+begin
+  Generation := ChildElement(ACompilerOptions, 'CodeGeneration');
+  Target := ChildElement(ACompilerOptions, 'Target');
+  Result.TargetPath := DeclaredPath(Target, 'Filename', ARoot);
+  Result.UnitFolder := DeclaredPath(ChildElement(ACompilerOptions,
+    'SearchPaths'), 'UnitOutputDirectory', ARoot);
+  Result.KeepsName := SameText(AttributeText(ChildElement(Target,
+    'Filename'), 'ApplyConventions'), 'False');
+  Result.IsLibrary := SameText(ChildValue(ChildElement(ChildElement(
+    ACompilerOptions, 'Linking'), 'Options'), 'ExecutableType'),
+    'Library');
+  Result.Cpu := ChildValue(Generation, 'TargetCPU');
+  Result.Os := ChildValue(Generation, 'TargetOS');
 end;
 
 procedure ProjectUnits(AProject: TTyProject; AProjectOptions: TDOMElement);
@@ -202,10 +222,10 @@ begin
       Continue;
     Options := ChildElement(ModeElement, 'CompilerOptions');
     AProject.AddBuildMode(AttributeText(ModeElement, 'Name'),
-      AttributeText(ModeElement, 'Default') = 'True',
-      TargetPath(Options, AProject.Root));
+      AttributeText(ModeElement, 'Default') = 'True');
     if Assigned(Options) then
-      AProject.SetModeOptions(DefinesOf(Options));
+      AProject.SetModeOptions(DefinesOf(Options),
+        OutputOf(Options, AProject.Root));
   end;
 end;
 
@@ -319,13 +339,7 @@ begin
     ProjectPackages(AProject, ProjectOptions);
     CompilerOptions := ChildElement(LpiFile.Document.DocumentElement,
       'CompilerOptions');
-    AProject.SetTargetPath(TargetPath(CompilerOptions, AProject.Root));
-    AProject.SetIsLibrary(SameText(ChildValue(ChildElement(ChildElement(
-      CompilerOptions, 'Linking'), 'Options'), 'ExecutableType'),
-      'Library'));
-    AProject.SetPlatform(ChildValue(ChildElement(CompilerOptions,
-      'CodeGeneration'), 'TargetCPU'), ChildValue(ChildElement(
-      CompilerOptions, 'CodeGeneration'), 'TargetOS'));
+    AProject.SetOutput(OutputOf(CompilerOptions, AProject.Root));
     ProjectSearchPaths(AProject, CompilerOptions);
     ProjectDefines(AProject, CompilerOptions);
   finally

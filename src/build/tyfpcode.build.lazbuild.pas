@@ -61,6 +61,9 @@ class function TLazBuildPlanner.PlanOn(const ALazBuildPath: string;
   AProject: TTyProject; const ABuildModeName, APrimaryConfigPath: string;
   AIntent: TBuildIntent; const APlatform: TTyPlatform;
   AChosen: Boolean): TBuildPlan;
+var
+  Cpu, Os: string;
+  Output: TTyProjectOutput;
 begin
   Result.ProcessSpec.Executable := ALazBuildPath;
   SetLength(Result.ProcessSpec.Arguments, 0);
@@ -85,11 +88,18 @@ begin
   Result.ProcessSpec.MaxBufferedBytes := 0;
   Result.ProcessSpec.KeepInputOpen := False;
 
-  Result.ArtifactPath := AProject.TargetPathForMode(ABuildModeName);
-  if Result.ArtifactPath <> '' then
-    Result.ArtifactPath := ProgramFileName(FillBuildMacros(
-      Result.ArtifactPath, ABuildModeName, APlatform.Cpu, APlatform.Os),
-      APlatform.Os, AProject.IsLibrary);
+  Output := AProject.OutputFor(ABuildModeName);
+  Cpu := APlatform.Cpu;
+  Os := APlatform.Os;
+  if not AChosen and (Output.Cpu <> '') then
+    Cpu := Output.Cpu;
+  if not AChosen and (Output.Os <> '') then
+    Os := Output.Os;
+  Result.ArtifactPath := FillBuildMacros(Output.TargetPath, ABuildModeName,
+    Cpu, Os);
+  if (Result.ArtifactPath <> '') and not Output.KeepsName then
+    Result.ArtifactPath := ProgramFileName(Result.ArtifactPath, Os,
+      Output.IsLibrary);
   Result.UnitOutputPath := '';
   Result.DisplayCommand := FormatProcessCommand(Result.ProcessSpec);
 end;

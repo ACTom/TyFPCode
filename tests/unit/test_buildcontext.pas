@@ -24,14 +24,19 @@ type
 
 implementation
 
+uses
+  test_project_support;
+
 function TBuildContextTests.BuildProject: TTyProject;
 begin
   Result := TTyProject.Create('D:\work\demo\demo.lpi', 'D:\work\demo', '');
   Result.SetTitle('demo');
-  Result.SetTargetPath('D:\work\demo\bin\debug\demo');
+  Result.SetOutput(ProgramAt('D:\work\demo\bin\debug\demo'));
   Result.AddUnit('D:\work\demo\demo.lpr', '', True);
-  Result.AddBuildMode('Debug', True, '');
-  Result.AddBuildMode('Release', False, 'D:\work\demo\bin\release\demo');
+  Result.AddBuildMode('Debug', True);
+  Result.AddBuildMode('Release', False);
+  Result.SetModeOptions(nil,
+    ProgramAt('D:\work\demo\bin\release\demo'));
 end;
 
 function TBuildContextTests.ReleaseContext: TTyBuildContext;

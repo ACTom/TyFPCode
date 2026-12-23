@@ -222,7 +222,8 @@ begin
   try
     AssertEquals('DEBUG', DefinesIn('Debug'));
     AssertEquals('RELEASE', DefinesIn('Release'));
-    AssertTrue('a library is known as one', Project.IsLibrary);
+    AssertTrue('a library is known as one',
+      Project.OutputFor('Debug').IsLibrary);
   finally
     Project.Free;
   end;

@@ -5,11 +5,12 @@ unit test_project_support;
 interface
 
 uses
-  Classes, SysUtils;
+  Classes, SysUtils, tyfpcode.core.project;
 
 procedure CreateTemplateProject(const ATemplateId, AName, AFolder: string);
 function InstallFakeCompiler(const AFolder: string;
   const APlatforms: array of string): string;
+function ProgramAt(const APath: string): TTyProjectOutput;
 function ProgramShows(const AProgram, ATitle: string;
   out ASeen: string): Boolean;
 
@@ -18,6 +19,12 @@ implementation
 uses
   Windows, Process, fpcunit, tyfpcode.create.builtin, tyfpcode.create.manifest,
   tyfpcode.create.plan, test_support;
+
+function ProgramAt(const APath: string): TTyProjectOutput;
+begin
+  Result := Default(TTyProjectOutput);
+  Result.TargetPath := APath;
+end;
 
 procedure CreateTemplateProject(const ATemplateId, AName, AFolder: string);
 var

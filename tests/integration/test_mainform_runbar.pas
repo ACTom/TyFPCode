@@ -25,10 +25,12 @@ type
     procedure TearDown; override;
   published
     procedure TheTitleBarBuildsAndRuns;
+    procedure AProjectThatNamesNoProgramRuns;
     procedure TheModeIsChosenInTheTitleBar;
     procedure ThePlatformIsChosenInTheTree;
     procedure TheChoiceComesBackWithTheProject;
     procedure TheTitleBarMakesRoom;
+    procedure TheLayoutButtonsStandTogether;
     procedure AnAddedCompilerOffersItsPlatforms;
     procedure WithoutAProjectThereIsNothingToChoose;
   end;
@@ -193,6 +195,25 @@ begin
   KeepPicture('RunBar-ran');
 end;
 
+procedure TMainFormRunBarTests.AProjectThatNamesNoProgramRuns;
+var
+  First, Last: Integer;
+  Text: string;
+begin
+  CreateTemplateProject(BuiltinConsoleId, 'Tool', Root + 'Tool');
+  Text := ReadTestFile(ProjectPath);
+  while Pos('<Target>', Text) > 0 do
+  begin
+    First := Pos('<Target>', Text);
+    Last := Pos('</Target>', Text) + Length('</Target>');
+    Delete(Text, First, Last - First);
+  end;
+  WriteTestFile(ProjectPath, Text);
+  OpenTool;
+  TTyControlAccess(Bar.ProgramRunButton).Click;
+  RunUntil('Hello from Tool.');
+end;
+
 procedure TMainFormRunBarTests.TheModeIsChosenInTheTitleBar;
 begin
   OpenTool;
@@ -322,6 +343,40 @@ begin
     (Bar.ModeButton.Left < Bar.PlatformButton.Left) and
     (Bar.PlatformButton.Left < Bar.BuildButton.Left));
   KeepPictureOf(Form.AppTitleBar, 'RunBar-usual');
+end;
+
+procedure TMainFormRunBarTests.TheLayoutButtonsStandTogether;
+
+  procedure AssertOrder(const AWhen: string);
+  begin
+    Application.ProcessMessages;
+    Form.Poll;
+    AssertTrue(AWhen + ' the right side has something to toggle',
+      Form.ToggleRightBarButton.Visible);
+    AssertTrue(Format('%s the run bar %d, side bar %d, panel %d, right %d',
+      [AWhen, Bar.Left, Form.ToggleSideBarButton.Left,
+      Form.TogglePanelButton.Left, Form.ToggleRightBarButton.Left]),
+      (Bar.Left < Form.ToggleSideBarButton.Left) and
+      (Form.ToggleSideBarButton.Left < Form.TogglePanelButton.Left) and
+      (Form.TogglePanelButton.Left < Form.ToggleRightBarButton.Left));
+  end;
+
+begin
+  OpenTool;
+  AssertFalse('nothing is on the right at first',
+    Form.ToggleRightBarButton.Visible);
+  Form.Width := 1600;
+  Application.ProcessMessages;
+  OpenDesign(SampleLfm, SampleUnit);
+  WaitForDesign;
+  AssertOrder('with Components beside the design');
+  KeepPictureOf(Form.AppTitleBar, 'RunBar-design');
+  ModuleSwitch.ItemIndex := 0;
+  Application.ProcessMessages;
+  AssertFalse('they go with the design', Form.ToggleRightBarButton.Visible);
+  ModuleSwitch.ItemIndex := 1;
+  WaitForDesign;
+  AssertOrder('the second time');
 end;
 
 procedure TMainFormRunBarTests.AnAddedCompilerOffersItsPlatforms;

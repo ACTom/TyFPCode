@@ -94,6 +94,7 @@ uses
   test_mainform_newforms,
   test_mainform_runbar,
   test_newprojects,
+  test_programpath,
   test_mainform_designerpackages,
   test_mainform_idle,
   test_icons,

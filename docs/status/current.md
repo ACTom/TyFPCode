@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.417.0`
-Test count: 3856
+Version: declared in the project files, currently `0.9.418.0`
+Test count: 3862
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -137,6 +137,10 @@ colours. The first two and the last are fixed on the same branch (F188 to F190);
 their record "After the window check" in [`stage-3.md`](../acceptance/stage-3.md). The gate passed at `031d958`
 (3856 tests) on 2026-12-23 and covers the four stacked branches. The customer passed the second window check
 that day and the four branches merged in order.
+Within the hour the customer ran a project of TyControls' examples from the title bar and was told to build it
+first, after it had been built (F196), and found the button of the right side left of Run (F197). Both are fixed
+on `feature/0.9-run-fixes` (0.9.418.0), recorded under "After the merge" in
+[`stage-3.md`](../acceptance/stage-3.md).
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -244,6 +248,8 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F193 | Run and Debug refused before the first build of a session, and after a saved change they started the old program without a word. **Fixed**: they build first when nothing was built for this mode and platform or a source changed since (`LaunchingBuildsAgainWhenASourceChanged` and the five tests beside it). | Projects and targets |
 | F194 | Console, Library, Test and Empty projects were created without a project file, the package file could not be read by Lazarus, and a new project was written into the folder of the open one. **Fixed**: `TNewProjectsTests` creates every kind, builds it in both modes and runs it. | Projects and targets |
 | F195 | A library for Linux x64 cannot be linked with the libraries fpcupdeluxe installed on the development machine: their `libc.so` names `/lib64/ld-linux-x86-64.so.2`, which Windows does not have. `fpc` alone fails the same way; programs link. Outside TyFPCode. | Projects and targets |
+| F196 | Run built a project and then said to build it first, when the project file names no program. Lazarus then puts the program into the unit output folder under the main unit's name; TyFPCode looked nowhere. A mode of its own was also given the project's program name, platform and kind, and a name that takes no ending got one. Of 656 build modes in the 527 projects that come with Lazarus and TyControls, 273 had a wrong path or none. **Fixed** with Lazarus's own rule: all 656 agree with `lazbuild --get-expand-text=$(TargetFile)` (`ThePathIsTheOneLazarusUses` asks it for ten modes, `AProjectThatNamesNoProgramRuns` presses Run). A build that leaves no program now says where it looked. The launch tests had written the program to the path the controller named, so they could not see it. | Customer, after the merge |
+| F197 | The title bar's button for the right side stood left of the run bar. It is hidden while nothing is on the right, keeps the place it had in a narrower window, and the row orders its buttons by place when it shows. **Fixed**: it is put beside the panel's button first (`TheLayoutButtonsStandTogether`). | Customer, after the merge |
 
 ## Rulings in force
 

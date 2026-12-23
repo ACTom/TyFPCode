@@ -187,6 +187,8 @@ resourcestring
   AppMessageForeignProgramFormat =
     '%s is built for %s and cannot run on this machine. Build it and copy ' +
     'it there, or choose a platform of this machine.';
+  AppMessageBuiltProgramMissingFormat =
+    'The build succeeded, but there is no program at %s.';
   AppMessageLibraryNotLaunchedFormat =
     '%s is a library. A program that uses it can be run, the library cannot.';
 
@@ -493,6 +495,7 @@ type
     function RecordedArtifact(const AProjectPath: string): string;
     procedure RecordArtifact(const AProjectPath, AArtifact: string);
     function BuildChoiceOf(AProject: TTyProject): string;
+    function BuildModeOf(AProject: TTyProject): string;
     function LaunchIsFresh(AProject: TTyProject): Boolean;
     function StartLaunch(AKind: TTyLaunchKind): Boolean;
     procedure ContinueLaunch;
@@ -1715,6 +1718,7 @@ end;
 function TAppController.ActivePlatform: TTyPlatform;
 var
   Index: Integer;
+  Output: TTyProjectOutput;
   Toolchain: TFpcToolchain;
 begin
   Toolchain := FToolchains.Known;
@@ -1723,10 +1727,11 @@ begin
   Result.Compiler := '';
   if Assigned(FProject) then
   begin
-    if FProject.TargetCpu <> '' then
-      Result.Cpu := FProject.TargetCpu;
-    if FProject.TargetOs <> '' then
-      Result.Os := FProject.TargetOs;
+    Output := FProject.OutputFor(BuildModeOf(FProject));
+    if Output.Cpu <> '' then
+      Result.Cpu := Output.Cpu;
+    if Output.Os <> '' then
+      Result.Os := Output.Os;
   end;
   if FActiveTarget.TargetCpu <> '' then
     Result.Cpu := FActiveTarget.TargetCpu;
@@ -7472,10 +7477,7 @@ begin
     FDialogs.ReportMessage(AppMessageLazBuildMissing);
     Exit;
   end;
-  if FActiveConfiguration <> '' then
-    BuildMode := FActiveConfiguration
-  else
-    BuildMode := FProject.DefaultBuildModeName;
+  BuildMode := BuildModeOf(FProject);
   Platform := ActivePlatform;
   APlan := TLazBuildPlanner.PlanOn(LazBuildPath, FProject, BuildMode,
     FPrimaryConfigPath, FBuildIntent, Platform, FActiveTarget.HasDetails or
@@ -7744,12 +7746,16 @@ begin
       Exit(FBuilds[Index].Artifact);
 end;
 
-function TAppController.BuildChoiceOf(AProject: TTyProject): string;
+function TAppController.BuildModeOf(AProject: TTyProject): string;
 begin
   Result := FActiveConfiguration;
   if (AProject <> FProject) or (Result = '') then
     Result := AProject.DefaultBuildModeName;
-  Result := Result + '|' + ActivePlatform.Name;
+end;
+
+function TAppController.BuildChoiceOf(AProject: TTyProject): string;
+begin
+  Result := BuildModeOf(AProject) + '|' + ActivePlatform.Name;
 end;
 
 function TAppController.LaunchIsFresh(AProject: TTyProject): Boolean;
@@ -7782,7 +7788,7 @@ begin
   if not Assigned(Target) then
     Exit;
   Platform := ActivePlatform;
-  if Target.IsLibrary then
+  if Target.OutputFor(BuildModeOf(Target)).IsLibrary then
     Result := Format(AppMessageLibraryNotLaunchedFormat,
       [ExtractFileName(Target.Path)])
   else if (Platform.Os <> '') and not RunsHere(Platform.Cpu,
@@ -7850,7 +7856,12 @@ begin
     Exit;
   Kind := FLaunchAfterBuild;
   FLaunchAfterBuild := tlkNone;
-  if FBuildSucceeded and (FLastStopOutcome = psoNone) then
+  if not FBuildSucceeded or (FLastStopOutcome <> psoNone) then
+    Exit;
+  if (FArtifactPath <> '') and not FArtifactPublished then
+    FDialogs.ReportMessage(Format(AppMessageBuiltProgramMissingFormat,
+      [FArtifactPath]))
+  else
     StartLaunch(Kind);
 end;
 
