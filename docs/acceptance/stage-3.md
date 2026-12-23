@@ -197,3 +197,26 @@ branches merge in order.
 6. Select a button in Design: Action and PopupMenu are red; open Font: its rows are green; a changed value is bold.
 7. File > New Dialog, New Frame.
 8. Make the window narrow: the platform, the mode and then the search box give way, the buttons stay.
+
+## After the merge
+
+The customer went on with 0.9.417.0 on 2026-12-23 and found two things, fixed on `feature/0.9-run-fixes`
+(0.9.418.0).
+
+| What the customer said | Why | What there is now |
+| --- | --- | --- |
+| Run compiles and then says "Build the current source successfully before running it", and nothing runs | The project, `examples/modern/admin` of TyControls, names no program, and TyFPCode did not know Lazarus's rule for that (F196) | The program is found where Lazarus puts it, for every mode. If a build leaves none, the message names the place |
+| Why is the button of the right side bar left of Run? | It came back at the place it had when it was hidden (F197) | Side bar, panel, right side, in this order, right of the run bar |
+
+The rule was checked against Lazarus itself: `lazbuild --get-expand-text=$(TargetFile)` was asked for the 656
+build modes of the 527 projects under `C:\lazarus` and in the TyControls pin. Before, 249 had no path and 24 a
+wrong one; now all agree. A copy of the reported project was built and run from the title bar of the real window.
+Each new test failed first: `ThePathIsTheOneLazarusUses`, `AProgramWithoutANameIsFoundAndRun`,
+`ABuildThatLeavesNoProgramSaysWhereItLooked`, `TheModeNamesItsPlatform` and `TheLayoutButtonsStandTogether`;
+`AProjectThatNamesNoProgramRuns` was added after the fix and covers the same from the window.
+
+**Window check**, in TyFPCode built from `feature/0.9-run-fixes`:
+1. Open `examples/modern/admin/admin.lpi` of TyControls and press Run: it is built and its window opens. Press
+   Run again after closing it: it starts at once.
+2. With the form in Design, the title bar ends with side bar, panel and right side, in this order; also after
+   changing the window's width and switching between Code and Design.
