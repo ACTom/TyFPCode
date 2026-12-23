@@ -9,8 +9,10 @@ uses
 
 const
   ProcessReadLimitPerPollBytes = SizeUInt(64 * 1024);
+  ProcessPassLimitPerPollBytes = SizeUInt(1024 * 1024);
   ProcessPipeBufferBytes = ProcessReadLimitPerPollBytes * 2;
   ProcessRetentionDefaultBytes = SizeUInt(1024 * 1024);
+  ProcessPassesOutput = High(SizeUInt);
   ProcessStopRequestDeadlineMs = QWord(2000);
   ProcessStopForcedDeadlineMs = QWord(3000);
   ProcessTerminationExitCode = 1;
@@ -89,7 +91,7 @@ type
     procedure TerminateOwnedChild;
   public
     destructor Destroy; override;
-    procedure Detach;
+    procedure Detach; virtual;
     procedure Poll; virtual;
     procedure RequestStop; virtual;
     procedure Start(const ASpec: TProcessSpec); virtual;
@@ -161,6 +163,7 @@ type
   public
     constructor Create;
     destructor Destroy; override;
+    procedure Detach; override;
     procedure NoteDescendant(AProcessId: DWord; const AReason: string);
     procedure Poll; override;
     procedure RequestStop; override;
@@ -202,6 +205,11 @@ type
     function CreateRunner: ITyProcessRunner;
   end;
 
+  TTyProcessTreeFactory = class(TInterfacedObject, ITyProcessFactory)
+  public
+    function CreateRunner: ITyProcessRunner;
+  end;
+
 function FormatProcessCommand(const ASpec: TProcessSpec): string;
 function FormatTreeEscalationReport(
   const AReport: TTyTreeEscalationReport): string;
@@ -217,7 +225,7 @@ type
   private
     FSession: TProcessSession;
   public
-    constructor Create;
+    constructor Create(ASession: TProcessSession);
     destructor Destroy; override;
     function IsRunning: Boolean;
     function OwnedProcessId: DWord;
@@ -317,10 +325,10 @@ begin
     Result := '"' + AValue + '"';
 end;
 
-constructor TProcessSessionRunner.Create;
+constructor TProcessSessionRunner.Create(ASession: TProcessSession);
 begin
   inherited Create;
-  FSession := TProcessSession.Create;
+  FSession := ASession;
 end;
 
 destructor TProcessSessionRunner.Destroy;
@@ -381,7 +389,12 @@ end;
 
 function TProcessSessionFactory.CreateRunner: ITyProcessRunner;
 begin
-  Result := TProcessSessionRunner.Create;
+  Result := TProcessSessionRunner.Create(TProcessSession.Create);
+end;
+
+function TTyProcessTreeFactory.CreateRunner: ITyProcessRunner;
+begin
+  Result := TProcessSessionRunner.Create(TTyProcessTreeSession.Create);
 end;
 
 function CheckProcessAlive(APid: DWord): Boolean;
@@ -471,6 +484,8 @@ procedure TProcessSession.Retain(var AText: UTF8String;
 var
   Allowance, MarkerBytes, TextBytes: SizeUInt;
 begin
+  if FMaxBufferedBytes = ProcessPassesOutput then
+    Exit;
   AText := AText + AChunk;
   TextBytes := SizeUInt(Length(AText));
   if not ATruncated and (TextBytes <= FMaxBufferedBytes) then
@@ -492,6 +507,8 @@ var
   Remaining: SizeUInt;
 begin
   Remaining := ProcessReadLimitPerPollBytes;
+  if FMaxBufferedBytes = ProcessPassesOutput then
+    Remaining := ProcessPassLimitPerPollBytes;
   while Remaining > 0 do
   begin
     if AIsStdErr then
@@ -874,6 +891,25 @@ begin
     raise;
   end;
   {$ENDIF}
+end;
+
+procedure TTyProcessTreeSession.Detach;
+{$IFDEF WINDOWS}
+var
+  Limits: TTyJobExtendedLimits;
+{$ENDIF}
+begin
+  if not Running then
+    Exit;
+  {$IFDEF WINDOWS}
+  Limits := Default(TTyJobExtendedLimits);
+  if not SetInformationJobObject(FJob, TreeJobExtendedLimitClass, @Limits,
+    SizeOf(Limits)) then
+    RaiseJobFailure('let go of', 'the process');
+  {$ENDIF}
+  inherited Detach;
+  CloseOwnedJob;
+  FTreeStage := tssIdle;
 end;
 
 procedure TTyProcessTreeSession.KillProcessById(AProcessId: DWord);

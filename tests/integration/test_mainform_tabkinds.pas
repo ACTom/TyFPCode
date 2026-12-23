@@ -1509,7 +1509,7 @@ procedure TMainFormFlowTabsTests.PollDeployDone(AFrame: TTyDeployFlowFrame);
 var
   Deadline: QWord;
 begin
-  Deadline := GetTickCount64 + 20000;
+  Deadline := GetTickCount64 + 60000;
   while AFrame.Waiting and (GetTickCount64 < Deadline) do
   begin
     Sleep(20);

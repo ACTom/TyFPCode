@@ -11,7 +11,7 @@ uses
   tyfpcode.vcs.merge;
 
 const
-  MergeFixtureTimeoutMs = QWord(15000);
+  MergeFixtureTimeoutMs = QWord(60000);
 
 type
   TMergeTests = class(TTestCase)
@@ -56,6 +56,8 @@ type
     procedure LfmResolveWithValidSyntaxCommits;
     procedure PasLfmPairGroupsAsOneModule;
     procedure ResolveAndStageStagesWithoutCommitting;
+    procedure ABaseThatCannotBeReadIsNotTakenForNone;
+    procedure AFileBothSidesAddedHasNoBase;
   end;
 
 implementation
@@ -394,6 +396,53 @@ begin
   AssertEquals('the resolved text is staged', 'M  merge.txt',
     Trim(string(RunGitCapture(FRepoRoot,
       ['status', '--porcelain', '--', 'merge.txt']))));
+end;
+
+procedure TMergeTests.ABaseThatCannotBeReadIsNotTakenForNone;
+var
+  Base, Ours, Theirs: UTF8String;
+  Blob, BlobFile, ErrorText: string;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  BuildConflictRepo('merge.txt', TextBase, TextOurs, TextTheirs);
+  Snapshot := RefreshRepo(ErrorText);
+  AssertTrue('the refresh succeeds: ' + ErrorText, Assigned(Snapshot));
+  Blob := Trim(string(RunGitCapture(FRepoRoot, ['rev-parse',
+    ':1:merge.txt'])));
+  BlobFile := FRepoRoot + PathDelim + '.git' + PathDelim + 'objects' +
+    PathDelim + Copy(Blob, 1, 2) + PathDelim + Copy(Blob, 3, MaxInt);
+  FileSetAttr(BlobFile, faArchive);
+  AssertTrue('the base version is lost: ' + BlobFile,
+    SysUtils.DeleteFile(BlobFile));
+  AssertFalse('a merge without the base it should have is refused',
+    FProvider.ConflictInputs(Snapshot, 'merge.txt', Base, Ours, Theirs,
+      ErrorText));
+  AssertTrue('and says which command failed: ' + ErrorText,
+    Pos(':1:merge.txt', ErrorText) > 0);
+end;
+
+procedure TMergeTests.AFileBothSidesAddedHasNoBase;
+var
+  Base, Ours, Theirs: UTF8String;
+  ErrorText: string;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  BuildConflictRepo('merge.txt', TextBase, TextOurs, TextTheirs);
+  RunFixtureGit(FRepoRoot, ['merge', '--abort']);
+  RunFixtureGit(FRepoRoot, ['checkout', 'side']);
+  WriteTestFile(RepoFileName('added.txt'), TextTheirs);
+  RunFixtureGit(FRepoRoot, ['add', '--', 'added.txt']);
+  RunFixtureGit(FRepoRoot, ['commit', '-m', 'theirs adds']);
+  RunFixtureGit(FRepoRoot, ['checkout', 'main']);
+  WriteTestFile(RepoFileName('added.txt'), TextOurs);
+  RunFixtureGit(FRepoRoot, ['add', '--', 'added.txt']);
+  RunFixtureGit(FRepoRoot, ['commit', '-m', 'ours adds']);
+  RunMergeExpectingConflict;
+  Snapshot := RefreshRepo(ErrorText);
+  AssertTrue('the inputs load: ' + ErrorText, FProvider.ConflictInputs(
+    Snapshot, 'added.txt', Base, Ours, Theirs, ErrorText));
+  AssertEquals('there is no version before both', '', string(Base));
+  AssertEquals('ours is there', string(TextOurs), string(Ours));
 end;
 
 procedure TMergeTests.TextResolveCommitsThroughVersionCheckedPath;

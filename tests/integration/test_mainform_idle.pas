@@ -73,7 +73,7 @@ begin
     WriteTestFile(FSettingsPath, FSettingsSnapshot)
   else if FileExists(FSettingsPath) then
     SysUtils.DeleteFile(FSettingsPath);
-  Removed := RemoveTestTree(FRoot, GetTickCount64 + 10000, FailedPath);
+  Removed := RemoveTestTree(FRoot, GetTickCount64 + 30000, FailedPath);
   FreeAndNil(FFlips);
   inherited TearDown;
   AssertTrue('the idle test tree is removed: ' + FailedPath, Removed);

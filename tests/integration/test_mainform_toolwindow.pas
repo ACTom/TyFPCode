@@ -2100,7 +2100,7 @@ var
   Deadline: QWord;
   Page, Query: TWinControl;
 begin
-  Page := ChildNamed('DesignHost') as TWinControl;
+  Page := FindOwnedComponent(FForm, 'DesignCanvas') as TWinControl;
   Query := FindOwnedComponent(FindOwnedComponent(FForm, 'QuickPickFrame'),
     'QueryEdit') as TWinControl;
   AssertFalse('a page nobody opened has no window', Page.HandleAllocated);
@@ -2144,6 +2144,7 @@ begin
     FForm.Poll;
     Sleep(20);
   end;
+  FForm.Poll;
 end;
 
 procedure TMainFormToolWindowTests.ALayoutThatCannotBeWrittenIsTriedAgain;

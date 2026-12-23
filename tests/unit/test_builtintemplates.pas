@@ -7,15 +7,18 @@ interface
 uses
   Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.create.manifest, tyfpcode.create.plan,
-  tyfpcode.create.builtin, tyfpcode.designerhost.engine, test_support;
+  tyfpcode.create.builtin, tyControls.Design.FormTemplate,
+  test_designerharness, test_support;
 
 type
   TRecordingOpener = class(TInterfacedObject, ITyCreatedDocumentOpener)
   public
+    Designed: TStringList;
     Opened: TStringList;
     constructor Create;
     destructor Destroy; override;
     procedure OpenDocument(const AFullPath: string);
+    procedure OpenDesigner(const AFullPath: string);
   end;
 
   TFailingGraphTarget = class(TInterfacedObject, ITyGraphApplyTarget)
@@ -56,6 +59,8 @@ type
     procedure BuiltinDependenciesAreVersionless;
     procedure TyControlsApplicationValidatesClean;
     procedure GeneratedFormLfmLoadsInTask4Host;
+    procedure EveryDesignedItemLoadsInTheHost;
+    procedure TheTyControlsItemsAreTheOnesItRegisters;
     procedure NonTyControlsVisualStillRefusesNamingTheHost;
   end;
 
@@ -65,12 +70,19 @@ constructor TRecordingOpener.Create;
 begin
   inherited Create;
   Opened := TStringList.Create;
+  Designed := TStringList.Create;
 end;
 
 destructor TRecordingOpener.Destroy;
 begin
+  Designed.Free;
   Opened.Free;
   inherited Destroy;
+end;
+
+procedure TRecordingOpener.OpenDesigner(const AFullPath: string);
+begin
+  Designed.Add(AFullPath);
 end;
 
 procedure TRecordingOpener.OpenDocument(const AFullPath: string);
@@ -222,10 +234,12 @@ end;
 
 procedure TBuiltinTemplatesTests.AllAvailableBuiltinsValidateClean;
 const
-  Ids: array[0..8] of string = (BuiltinConsoleId, BuiltinLibraryId,
+  Ids: array[0..15] of string = (BuiltinConsoleId, BuiltinLibraryId,
     BuiltinPackageId, BuiltinTestProjectId, BuiltinEmptyProjectId,
     BuiltinUnitId, BuiltinUnitWithTestId, BuiltinVisualApplicationId,
-    BuiltinVisualFormId);
+    BuiltinVisualFormId, BuiltinLclApplicationId, BuiltinLclFormId,
+    BuiltinFrameId, BuiltinDataModuleId, BuiltinInheritedFormId,
+    BuiltinDialogId, BuiltinLclFrameId);
 var
   Catalog: TTyTemplateCatalog;
   Error: string;
@@ -233,13 +247,25 @@ var
   Graph: TTyMemoryGraphTarget;
   GraphIntf: ITyGraphApplyTarget;
   Index: Integer;
+  Names: TTyBuiltinNames;
   Opener: TRecordingOpener;
   OpenerIntf: ITyCreatedDocumentOpener;
   Plan: TTyGenerationPlan;
 begin
   Catalog := NewCatalog;
   try
-    AssertEquals('all nine builtins register', 9, Catalog.Count);
+    AssertEquals('every builtin registers', Length(Ids), Catalog.Count);
+    Names := Default(TTyBuiltinNames);
+    Names.UnitName := 'unit7';
+    Names.FormName := 'Form7';
+    Names.FrameName := 'Frame7';
+    Names.DialogName := 'Dialog7';
+    Names.DataModuleName := 'DataModule7';
+    AssertFalse('nothing to inherit from yet',
+      Catalog.FindById(BuiltinInheritedFormId).IsAvailable);
+    SetLength(Names.Ancestors, 1);
+    Names.Ancestors[0] := 'unit1.TForm1';
+    SuggestBuiltinNames(Catalog, Names);
     Graph := TTyMemoryGraphTarget.Create;
     GraphIntf := Graph;
     Opener := TRecordingOpener.Create;
@@ -795,7 +821,7 @@ begin
       AssertTrue('search finds the unit by stable id',
         Length(Found) >= 1);
       Found := Flow.SearchTemplates('');
-      AssertEquals('an empty query lists every asset', 9,
+      AssertEquals('an empty query lists every asset', Catalog.Count,
         Length(Found));
       Found := Flow.SearchTemplates('no-such-template-xyz');
       AssertEquals('an unknown query finds nothing', 0,
@@ -1149,8 +1175,10 @@ begin
           Pos('TTyForm', PasText) > 0);
         AssertTrue('the pas uses tyControls.Form',
           Pos('tyControls.Form', PasText) > 0);
-        AssertTrue('the lfm roots TTyForm',
-          Pos('TTyForm', LfmText) > 0);
+        AssertTrue('the unit gives the form a class of its own',
+          Pos('TForm1 = class(TTyForm)', PasText) > 0);
+        AssertTrue('and the lfm is of that class',
+          Pos('object Form1: TForm1', LfmText) = 1);
         for Index := 0 to Plan.FileCount - 1 do
         begin
           Rel := LowerCase(Plan.Files[Index].RelPath);
@@ -1189,7 +1217,7 @@ end;
 procedure TBuiltinTemplatesTests.GeneratedFormLfmLoadsInTask4Host;
 var
   Catalog: TTyTemplateCatalog;
-  Engine: TTyDesignerHostEngine;
+  Host: TTyDesignerHarness;
   Error: string;
   Flow: TTyCreationFlow;
   Graph: TTyMemoryGraphTarget;
@@ -1199,7 +1227,7 @@ var
   Opener: TRecordingOpener;
   OpenerIntf: ITyCreatedDocumentOpener;
   Plan: TTyGenerationPlan;
-  Reason: string = '';
+  UnitText: string = '';
 begin
   Catalog := NewCatalog;
   try
@@ -1220,21 +1248,21 @@ begin
         LfmText := '';
         for Index := 0 to Plan.FileCount - 1 do
           if LowerCase(Plan.Files[Index].RelPath) = 'unit1.lfm' then
-            LfmText := string(Plan.Files[Index].Content);
+            LfmText := string(Plan.Files[Index].Content)
+          else if LowerCase(Plan.Files[Index].RelPath) = 'unit1.pas' then
+            UnitText := string(Plan.Files[Index].Content);
         AssertTrue('the plan carries unit1.lfm', LfmText <> '');
-        Engine := TTyDesignerHostEngine.Create('task6-template', 1,
-          '');
+        Host := TTyDesignerHarness.Create;
         try
+          AssertTrue('the designer host starts', Host.Start);
           AssertTrue('the generated lfm loads in the Host: ' +
-            Reason, Engine.LoadLfm(LfmText, 1, Reason));
-          AssertTrue('the Host constructs a real root',
-            Engine.HasRoot);
-          AssertEquals('the generated root is a TTyForm', 'TTyForm',
-            Engine.RootClassName);
+            Host.Reason, Host.Open(LfmText, 'unit1.lfm', UnitText));
+          AssertEquals('the generated root has its own class', 'TForm1',
+            Host.Scene.RootClass);
           AssertEquals('the generated root keeps its name', 'Form1',
-            Engine.RootName);
+            Host.Scene.RootName);
         finally
-          Engine.Free;
+          Host.Free;
         end;
       finally
         Plan.Free;
@@ -1243,6 +1271,154 @@ begin
       Flow.Free;
     end;
   finally
+    Catalog.Free;
+  end;
+end;
+
+procedure TBuiltinTemplatesTests.EveryDesignedItemLoadsInTheHost;
+const
+  Ids: array[0..7] of string = (BuiltinVisualFormId, BuiltinLclFormId,
+    BuiltinFrameId, BuiltinDataModuleId, BuiltinInheritedFormId,
+    BuiltinLclApplicationId, BuiltinDialogId, BuiltinLclFrameId);
+  Ancestors: array[0..7] of string = ('TTyForm', 'TForm', 'TTyFrame',
+    'TDataModule', 'TForm1', 'TForm', 'TTyDialog', 'TFrame');
+var
+  Catalog: TTyTemplateCatalog;
+  Error, FormText, UnitText: string;
+  Flow: TTyCreationFlow;
+  Host: TTyDesignerHarness;
+  Index, Place: Integer;
+  Names: TTyBuiltinNames;
+  Plan: TTyGenerationPlan;
+begin
+  ForceDirectories(TargetDir);
+  WriteTestFile(IncludeTrailingPathDelimiter(TargetDir) + 'unit1.lfm',
+    'object Form1: TForm1'#10'  Width = 300'#10'end'#10);
+  WriteTestFile(IncludeTrailingPathDelimiter(TargetDir) + 'unit1.pas',
+    'unit unit1;'#10'interface'#10'uses Forms;'#10'type'#10 +
+    '  TForm1 = class(TForm)'#10'  end;'#10'implementation'#10'end.'#10);
+  Names := Default(TTyBuiltinNames);
+  Names.UnitName := 'unit7';
+  Names.FormName := 'View7';
+  Names.FrameName := 'View7';
+  Names.DialogName := 'View7';
+  Names.DataModuleName := 'View7';
+  SetLength(Names.Ancestors, 1);
+  Names.Ancestors[0] := 'unit1.TForm1';
+  Host := TTyDesignerHarness.Create;
+  Catalog := NewCatalog;
+  Flow := TTyCreationFlow.Create(Catalog, nil, nil);
+  try
+    SuggestBuiltinNames(Catalog, Names);
+    AssertTrue('the designer host starts', Host.Start);
+    for Index := 0 to High(Ids) do
+    begin
+      AssertTrue(Flow.SelectTemplate(Ids[Index], Error));
+      Plan := Flow.BuildPlan(Error);
+      try
+        for Place := 0 to Plan.FileCount - 1 do
+          if ExtractFileExt(Plan.Files[Place].RelPath) = '.lfm' then
+            FormText := Plan.Files[Place].Content
+          else if ExtractFileExt(Plan.Files[Place].RelPath) = '.pas' then
+            UnitText := Plan.Files[Place].Content;
+      finally
+        Plan.Free;
+      end;
+      AssertTrue(Ids[Index] + ' names its ancestor', Pos('= class(' +
+        Ancestors[Index] + ')', UnitText) > 0);
+      AssertTrue(Ids[Index] + ' opens: ' + Host.Reason, Host.Open(FormText,
+        IncludeTrailingPathDelimiter(TargetDir) + 'unit7.lfm', UnitText,
+        IncludeTrailingPathDelimiter(TargetDir)));
+      AssertTrue(Ids[Index] + ' can be changed: ' + Host.Reason,
+        Host.CreateOn('TTimer', Host.Scene.RootName, 8, 8));
+    end;
+  finally
+    Flow.Free;
+    Catalog.Free;
+    Host.Free;
+  end;
+end;
+
+procedure TBuiltinTemplatesTests.TheTyControlsItemsAreTheOnesItRegisters;
+var
+  Catalog: TTyTemplateCatalog;
+  Error, FormText, ProgramText, UnitText: string;
+  Flow: TTyCreationFlow;
+  Names: TTyBuiltinNames;
+
+  procedure Take(const ATemplateId: string);
+  var
+    Place: Integer;
+    Plan: TTyGenerationPlan;
+  begin
+    ProgramText := '';
+    AssertTrue(Flow.SelectTemplate(ATemplateId, Error));
+    Plan := Flow.BuildPlan(Error);
+    try
+      for Place := 0 to Plan.FileCount - 1 do
+        case ExtractFileExt(Plan.Files[Place].RelPath) of
+          '.lfm': FormText := AdjustLineBreaks(Plan.Files[Place].Content);
+          '.pas': UnitText := AdjustLineBreaks(Plan.Files[Place].Content);
+          '.lpr': ProgramText := AdjustLineBreaks(Plan.Files[Place].Content);
+        end;
+    finally
+      Plan.Free;
+    end;
+  end;
+
+  procedure AssertHas(const AMessage, APart, AText: string);
+  begin
+    AssertTrue(AMessage + ':'#10 + AText, Pos(AdjustLineBreaks(APart),
+      AText) > 0);
+  end;
+
+begin
+  Names := Default(TTyBuiltinNames);
+  Names.UnitName := 'unit7';
+  Names.FormName := 'Form7';
+  Names.FrameName := 'Frame7';
+  Names.DialogName := 'Dialog7';
+  Catalog := NewCatalog;
+  Flow := TTyCreationFlow.Create(Catalog, nil, nil);
+  try
+    SuggestBuiltinNames(Catalog, Names);
+    Take(BuiltinVisualApplicationId);
+    AssertEquals('the main form has its title bar and style controller',
+      StringReplace(TyFormTemplateLfm('Form1', True), 'Caption = ''Form1''',
+      'Caption = ''MyApp''', []), FormText);
+    AssertHas('its class declares both', 'TForm1 = class(TTyForm)'#10 +
+      TyFormTemplateFields(True) + '  private'#10, UnitText);
+    AssertHas('and uses their units', 'tyControls.Form, tyControls.Controller',
+      UnitText);
+    AssertHas('the program registers the themes before its forms',
+      '  TyRegisterBuiltinThemes;'#10 +
+      '  Application.CreateForm(TForm1, Form1);'#10, ProgramText);
+    AssertHas('has the unit they are in', 'tyControls.BuiltinThemes',
+      ProgramText);
+    AssertHas('and the main window on the taskbar',
+      '  Application.MainFormOnTaskbar := True;'#10, ProgramText);
+    Take(BuiltinVisualFormId);
+    AssertEquals('another form has its title bar',
+      TyFormTemplateLfm('Form7', False), FormText);
+    AssertHas('and declares it', 'TForm7 = class(TTyForm)'#10 +
+      TyFormTemplateFields(False) + '  private'#10, UnitText);
+    Take(BuiltinDialogId);
+    AssertEquals('a dialog brings its own title bar',
+      AdjustLineBreaks('object Dialog7: TDialog7'#10'  Left = 300'#10 +
+      '  Height = 320'#10'  Top = 200'#10'  Width = 480'#10 +
+      '  BorderIcons = [biSystemMenu]'#10'  Caption = ''Dialog7'''#10 +
+      'end'#10), FormText);
+    AssertHas('and descends from TTyDialog', 'TDialog7 = class(TTyDialog)',
+      UnitText);
+    AssertHas('in its unit', 'tyControls.Dialogs', UnitText);
+    Take(BuiltinFrameId);
+    AssertHas('a frame descends from TTyFrame', 'TFrame7 = class(TTyFrame)',
+      UnitText);
+    AssertHas('in its unit', 'tyControls.Frame', UnitText);
+    AssertEquals('and has no variable, for whoever places it owns it', 0,
+      Pos('Frame7: TFrame7', UnitText));
+  finally
+    Flow.Free;
     Catalog.Free;
   end;
 end;

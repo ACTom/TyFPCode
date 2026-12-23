@@ -8,6 +8,8 @@ uses
   Classes, SysUtils, Windows, Process, Forms,
   consoletestrunner,
   test_support,
+  test_designerharness,
+  test_design_support,
   test_tree_support,
   test_list_support,
   test_problems_view,
@@ -42,6 +44,7 @@ uses
   test_buildplan,
   test_build_run,
   test_controller,
+  test_fakedesigner_support,
   test_controller_build,
   test_mainform_layout,
   test_mainform_shell,
@@ -72,6 +75,7 @@ uses
   test_find,
   test_mainform_session,
   test_lpifile,
+  test_lpitext,
   test_lpiroundtrip,
   test_project,
   test_project_view,
@@ -80,14 +84,15 @@ uses
   test_lang_protocol,
   test_lang_context,
   test_langworker,
+  test_designerworker,
   test_debugworker,
   test_mainform_debug,
   test_treesurface,
   test_outputsurface,
-  test_designerworker,
-  test_designscene,
-  test_designcanvas,
   test_mainform_design,
+  test_mainform_designediting,
+  test_mainform_newforms,
+  test_mainform_designerpackages,
   test_mainform_idle,
   test_icons,
   test_lang_client,
@@ -135,19 +140,16 @@ uses
   test_multiviewadapter,
   test_splitview,
   test_layout,
+  test_formunit,
   test_designprotocol,
   test_designclient,
-  test_designsession,
-  test_designerhost,
-  test_designtransaction,
-  test_designhistory,
-  test_designselection,
-  test_designcatalog,
-  test_designstructure,
-  test_designevents,
-  test_designprofile,
-  test_designpackageset,
-  test_designprofiles,
+  test_designscene,
+  test_designlayout,
+  test_designdetails,
+  test_designer,
+  test_designerpackages,
+  test_projectunits,
+  test_lfmtext,
   test_debugprotocol,
   test_debugpayload,
   test_debugclient,
@@ -285,13 +287,29 @@ begin
   Halt(0);
 end;
 
+procedure WaitBehindAChild;
+var
+  Worker: TProcess;
+begin
+  Worker := TProcess.Create(nil);
+  Worker.Executable := ParamStr(0);
+  Worker.Parameters.Add('--ty-tree-sleeper');
+  Worker.Options := [poUsePipes, poNoConsole];
+  Worker.Execute;
+  WriteTreeHelperPid(SysUtils.GetEnvironmentVariable(
+    'TYFPCODE_FAKE_FPC_PID_FILE'), Worker.ProcessID);
+  Sleep(30000);
+end;
+
 function FakeFpcValue(const AExecutableName, AParameter: string): string;
 var
   Prefix: string;
 begin
   Prefix := LowerCase(ChangeFileExt(ExtractFileName(AExecutableName), ''));
-  if Prefix = 'slow-fpc' then
+  if (Prefix = 'slow-fpc') or (Prefix = 'parent-fpc') then
   begin
+    if Prefix = 'parent-fpc' then
+      WaitBehindAChild;
     Sleep(30000);
     Result := '';
     Exit;
@@ -334,7 +352,8 @@ begin
     Exit;
   PidFileName :=
     SysUtils.GetEnvironmentVariable('TYFPCODE_FAKE_FPC_PID_FILE');
-  if PidFileName <> '' then
+  if (PidFileName <> '') and (LowerCase(ExtractFileName(ParamStr(0))) <>
+    'parent-fpc.exe') then
   begin
     AssignFile(LogFile, PidFileName);
     Rewrite(LogFile);

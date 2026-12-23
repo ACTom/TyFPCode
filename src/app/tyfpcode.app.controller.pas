@@ -36,7 +36,7 @@ uses
   tyfpcode.build.outputchannels,
   tyfpcode.multiview.registry, tyfpcode.multiview.undo,
   tyfpcode.multiview.adapter, tyfpcode.multiview.reconcile,
-  tyfpcode.app.externalchange;
+  tyfpcode.app.externalchange, tyfpcode.app.projectunits;
 
 const
   OutputPaceMs = QWord(250);
@@ -302,6 +302,13 @@ type
     FFpdocDocs: array of TTyFpdocDocument;
     FHelpSessions: array of TTyHelpSession;
     FOpener: ITyCreatedDocumentOpener;
+    FCreatedDesign: string;
+    FCreatedProject: string;
+    FCreationFolder: string;
+    FCreatingItem: Boolean;
+    FProjectRevision: Integer;
+    FProjectUnits: TTyProjectUnits;
+    FTexts: ITyProjectTexts;
     FPendingDocLookups: array of TTyPendingDocLookup;
     FDeployProviders: array of IDeployProvider;
     FDeployTarget: TTyDeployTarget;
@@ -445,6 +452,14 @@ type
     function FindViewGraph(ADocument: TTyDocument;
       out AIndex: Integer): Boolean;
     function RequireViewGraph(ADocument: TTyDocument): Integer;
+    procedure JoinCreatedUnit(const ARelPath, AUnitName: string);
+    procedure JoinCreatedPackage(const AName: string);
+    procedure NoteProjectChanged;
+    procedure FollowSavedForm(const AFormPath: string);
+    function ProjectOfUnit(const APath: string): TTyProject;
+    function PackageOfUnit(const APackage, AUnit: string): string;
+    function PackagesFrom(const APackage: string): TStringList;
+    function SourceOfUnit(APackages: TStrings; const AUnit: string): string;
     procedure NavigateEditorTo(ALine, AColumn: Integer);
     procedure DropViewGraph(ADocument: TTyDocument);
     function KeepIsCurrent(ADocument: TTyDocument): Boolean;
@@ -683,6 +698,27 @@ type
     function CanRedoActiveView: Boolean;
     procedure UndoActiveView;
     procedure RedoActiveView;
+    function DocumentOfPath(const APath: string): TTyDocument;
+    function OpenBehind(const APath: string): Boolean;
+    procedure CommitDocumentEdit(ADocument: TTyDocument;
+      const AText: UnicodeString);
+    function CanUndoDocument(ADocument: TTyDocument): Boolean;
+    function CanRedoDocument(ADocument: TTyDocument): Boolean;
+    procedure UndoDocument(ADocument: TTyDocument);
+    procedure RedoDocument(ADocument: TTyDocument);
+    function SaveDocument(ADocument: TTyDocument): Boolean;
+    function SaveModule: Boolean;
+    function OtherHalf(const APath: string): TTyDocument;
+    function DesignFolders(const AFormPath: string): TStringArray;
+    function FramesFor(const AUnitPath: string): TTyProjectForms;
+    procedure NeedPackage(const AUnitPath, AName, AComponentUnit: string);
+    function UnitOfType(const AType, AComponentUnit,
+      APackage: string): string;
+    function TakeCreatedProject: string;
+    function TakeCreatedDesign: string;
+    property ProjectRevision: Integer read FProjectRevision;
+    function LazarusFolder: string;
+    function LocatedLazBuild: string;
     function ActiveNeedsReconciliation: Boolean;
     function ReconcileActiveDocument(const ABaseBytes: RawByteString;
       const ARemoteBytes: RawByteString): TTyReconcileResult;
@@ -834,6 +870,7 @@ type
       out AError: string): Boolean;
     function SetTemplateInput(const AName, AValue: string;
       out AError: string): Boolean;
+    procedure SuggestNames(const AFolder: string);
     function BuildCreationPlan(out AError: string): TTyGenerationPlan;
     function CommitCreationPlan(const APlan: TTyGenerationPlan;
       const AStagingDir, ATargetDir: string; out AError: string): Boolean;
@@ -1002,7 +1039,9 @@ function ProblemsRenderDue(ABuilding: Boolean;
 implementation
 
 uses
-  tyfpcode.core.paths, tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
+  tyfpcode.core.paths, tyfpcode.app.editortabs,
+  tyfpcode.design.formunit, tyfpcode.design.lfmtext,
+  tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
   tyfpcode.term.import,
   tyfpcode.create.lazarusimport;
 
@@ -1048,6 +1087,26 @@ type
   public
     constructor Create(AOwner: TAppController);
     procedure OpenDocument(const AFullPath: string);
+    procedure OpenDesigner(const AFullPath: string);
+  end;
+
+  TTyControllerGraphTarget = class(TInterfacedObject, ITyGraphApplyTarget)
+  private
+    FOwner: TAppController;
+  public
+    constructor Create(AOwner: TAppController);
+    procedure AddUnit(const ARelPath, AUnitName: string);
+    procedure AddDependency(const APackageId, AVersion: string);
+  end;
+
+  TTyControllerTexts = class(TInterfacedObject, ITyProjectTexts)
+  private
+    FOwner: TAppController;
+  public
+    constructor Create(AOwner: TAppController);
+    function Read(const APath: string; out AText: string): Boolean;
+    function Write(const APath, AText: string;
+      out AReason: string): Boolean;
   end;
 
 constructor TTyControllerDocumentOpener.Create(AOwner: TAppController);
@@ -1058,8 +1117,103 @@ end;
 
 procedure TTyControllerDocumentOpener.OpenDocument(const AFullPath: string);
 begin
-  if Assigned(FOwner) then
+  if SameText(ExtractFileExt(AFullPath), '.lpi') then
+  begin
+    if FOwner.OpenProject(AFullPath) then
+      FOwner.FCreatedProject := AFullPath;
+  end
+  else
     FOwner.OpenFile(AFullPath);
+end;
+
+procedure TTyControllerDocumentOpener.OpenDesigner(const AFullPath: string);
+begin
+  if FOwner.OpenFile(AFullPath) then
+    FOwner.FCreatedDesign := AFullPath;
+end;
+
+constructor TTyControllerGraphTarget.Create(AOwner: TAppController);
+begin
+  inherited Create;
+  FOwner := AOwner;
+end;
+
+procedure TTyControllerGraphTarget.AddUnit(const ARelPath,
+  AUnitName: string);
+begin
+  FOwner.JoinCreatedUnit(ARelPath, AUnitName);
+end;
+
+procedure TTyControllerGraphTarget.AddDependency(const APackageId,
+  AVersion: string);
+begin
+  FOwner.JoinCreatedPackage(APackageId);
+end;
+
+constructor TTyControllerTexts.Create(AOwner: TAppController);
+begin
+  inherited Create;
+  FOwner := AOwner;
+end;
+
+function TTyControllerTexts.Read(const APath: string;
+  out AText: string): Boolean;
+var
+  Document: TTyDocument;
+begin
+  AText := '';
+  Document := FOwner.DocumentOfPath(APath);
+  if Assigned(Document) then
+  begin
+    AText := UTF8Encode(Document.Text);
+    Exit(True);
+  end;
+  Result := FileExists(APath);
+  if not Result then
+    Exit;
+  try
+    Document := TTyDocument.Load(APath);
+    try
+      AText := UTF8Encode(Document.Text);
+    finally
+      Document.Free;
+    end;
+  except
+    on E: Exception do
+      Result := False;
+  end;
+end;
+
+function TTyControllerTexts.Write(const APath, AText: string;
+  out AReason: string): Boolean;
+var
+  Document: TTyDocument;
+  WasModified: Boolean;
+begin
+  AReason := '';
+  Result := False;
+  Document := FOwner.DocumentOfPath(APath);
+  try
+    if Assigned(Document) then
+    begin
+      WasModified := Document.Modified;
+      FOwner.CommitDocumentEdit(Document, UTF8Decode(AText));
+      if not WasModified then
+        Document.Save;
+      Exit(True);
+    end;
+    Document := TTyDocument.Load(APath);
+    try
+      Document.ReplaceText(UTF8Decode(AText));
+      Document.Save;
+    finally
+      Document.Free;
+    end;
+    Result := True;
+  except
+    on E: Exception do
+      AReason := E.Message;
+  end;
 end;
 
 constructor TFpcToolchainSource.Create;
@@ -1259,7 +1413,10 @@ begin
   FCatalog := TTyTemplateCatalog.Create;
   RegisterBuiltinTemplates(FCatalog);
   FOpener := TTyControllerDocumentOpener.Create(Self);
-  FFlow := TTyCreationFlow.Create(FCatalog, nil, FOpener);
+  FTexts := TTyControllerTexts.Create(Self);
+  FProjectUnits := TTyProjectUnits.Create(FTexts);
+  FFlow := TTyCreationFlow.Create(FCatalog,
+    TTyControllerGraphTarget.Create(Self), FOpener);
   FDocChain := TTyDocChain.Create;
   FDocClient := TTyDocClient.Create(AProcesses, DocWorkerPath);
   FDocClient.OnResponse := @HandleDocResponse;
@@ -1307,6 +1464,8 @@ begin
   FreeAndNil(FDocClient);
   FreeAndNil(FDocChain);
   FreeAndNil(FFlow);
+  FreeAndNil(FProjectUnits);
+  FTexts := nil;
   FOpener := nil;
   FreeAndNil(FCatalog);
   FreeAndNil(FLanguage);
@@ -1361,10 +1520,16 @@ begin
 end;
 
 function TAppController.CanSave: Boolean;
+var
+  Half: TTyDocument;
 begin
   Result := Assigned(FStore.Active) and FStore.Active.CanSave and
     (FStore.Active.Modified or
     (not FileExists(FStore.Active.Path) and KeepIsCurrent(FStore.Active)));
+  if Result or not Assigned(FStore.Active) then
+    Exit;
+  Half := OtherHalf(FStore.Active.Path);
+  Result := Assigned(Half) and Half.CanSave and Half.Modified;
 end;
 
 function TAppController.CanBuild: Boolean;
@@ -2038,6 +2203,15 @@ begin
   Result := FSearch.TryTake(AReport);
 end;
 
+function ProjectReads(AProject: TTyProject; const APath: string): Boolean;
+var
+  UnitPath: string;
+begin
+  Result := Assigned(AProject) and ((AProject.IndexOfUnitPath(APath) >= 0) or
+    (UnitOfForm(APath, UnitPath) and
+    (AProject.IndexOfUnitPath(UnitPath) >= 0)));
+end;
+
 function TAppController.ModifiedProjectUnitCount: Integer;
 var
   Index: Integer;
@@ -2047,7 +2221,7 @@ begin
     Exit;
   for Index := 0 to FStore.Count - 1 do
     if FStore[Index].Modified and
-      (FProject.IndexOfUnitPath(FStore[Index].Path) >= 0) then
+      ProjectReads(FProject, FStore[Index].Path) then
       Inc(Result);
 end;
 
@@ -2606,6 +2780,144 @@ begin
   GraphIndex := RequireViewGraph(FStore.Active);
   FViewGraphs[GraphIndex].Undo.Redo;
   RefreshActiveEditor;
+end;
+
+function TAppController.DocumentOfPath(const APath: string): TTyDocument;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  Index := FStore.IndexOfPath(APath);
+  if Index >= 0 then
+    Result := FStore[Index];
+end;
+
+function TAppController.OtherHalf(const APath: string): TTyDocument;
+var
+  Half: string;
+begin
+  Result := nil;
+  if UnitOfForm(APath, Half) or IsUnitWithForm(APath, Half) then
+    Result := DocumentOfPath(Half);
+end;
+
+function TAppController.OpenBehind(const APath: string): Boolean;
+var
+  Shown: Integer;
+begin
+  if FStore.IndexOfPath(APath) >= 0 then
+    Exit(True);
+  Result := False;
+  Shown := FStore.ActiveIndex;
+  try
+    FStore.Open(APath);
+  except
+    on E: Exception do
+    begin
+      FDialogs.ReportMessage(AppMessageOpenFailed + APath + ': ' + E.Message);
+      Exit;
+    end;
+  end;
+  if Shown >= 0 then
+    FStore.Activate(Shown)
+  else
+    FEditorView.BindDocument(FStore.Active);
+  Result := True;
+end;
+
+procedure TAppController.CommitDocumentEdit(ADocument: TTyDocument;
+  const AText: UnicodeString);
+var
+  GraphIndex: Integer;
+begin
+  GraphIndex := RequireViewGraph(ADocument);
+  FViewGraphs[GraphIndex].Undo.CommitEdit(FViewGraphs[GraphIndex].ViewIds[0],
+    AText);
+  if ADocument = FStore.Active then
+    RefreshActiveEditor;
+end;
+
+function TAppController.CanUndoDocument(ADocument: TTyDocument): Boolean;
+var
+  GraphIndex: Integer;
+begin
+  Result := FindViewGraph(ADocument, GraphIndex) and
+    FViewGraphs[GraphIndex].Undo.CanUndo;
+end;
+
+function TAppController.CanRedoDocument(ADocument: TTyDocument): Boolean;
+var
+  GraphIndex: Integer;
+begin
+  Result := FindViewGraph(ADocument, GraphIndex) and
+    FViewGraphs[GraphIndex].Undo.CanRedo;
+end;
+
+procedure TAppController.UndoDocument(ADocument: TTyDocument);
+begin
+  FViewGraphs[RequireViewGraph(ADocument)].Undo.Undo;
+  if ADocument = FStore.Active then
+    RefreshActiveEditor;
+end;
+
+procedure TAppController.RedoDocument(ADocument: TTyDocument);
+begin
+  FViewGraphs[RequireViewGraph(ADocument)].Undo.Redo;
+  if ADocument = FStore.Active then
+    RefreshActiveEditor;
+end;
+
+function TAppController.LocatedLazBuild: string;
+begin
+  Result := FToolchains.LocateLazBuild;
+end;
+
+function TAppController.LazarusFolder: string;
+begin
+  Result := DerivedLazarusDirectory(FToolchains.LocateLazBuild);
+end;
+
+function TAppController.DesignFolders(const AFormPath: string): TStringArray;
+var
+  Folders: TStringList;
+  Index: Integer;
+  Home: TTyProject;
+  UnitPath: string;
+
+  procedure Take(const AFolder: string);
+  begin
+    if (AFolder <> '') and DirectoryExists(AFolder) then
+      Folders.Add(IncludeTrailingPathDelimiter(ExpandFileName(AFolder)));
+  end;
+
+begin
+  Folders := TStringList.Create;
+  try
+    Folders.Duplicates := dupIgnore;
+    Folders.CaseSensitive := False;
+    Folders.Sorted := True;
+    Take(ExtractFilePath(AFormPath));
+    Home := nil;
+    if UnitOfForm(AFormPath, UnitPath) then
+      Home := ProjectOfUnit(UnitPath);
+    if not Assigned(Home) then
+      Home := FProject;
+    if Assigned(Home) then
+    begin
+      Take(ExtractFilePath(Home.Path));
+      for Index := 0 to Home.UnitCount - 1 do
+        Take(ExtractFilePath(Home.Units[Index].Path));
+      for Index := 0 to Home.UnitPathCount - 1 do
+        if Pos('$', Home.UnitPaths[Index]) = 0 then
+          if ExtractFileDrive(Home.UnitPaths[Index]) <> '' then
+            Take(Home.UnitPaths[Index])
+          else
+            Take(ExtractFilePath(Home.Path) + Home.UnitPaths[Index]);
+    end;
+    Result := Folders.ToStringArray;
+  finally
+    Folders.Free;
+  end;
 end;
 
 function TAppController.ActiveNeedsReconciliation: Boolean;
@@ -3262,6 +3574,273 @@ begin
     FDialogs.ReportMessage(AError);
 end;
 
+procedure TAppController.SuggestNames(const AFolder: string);
+var
+  Form: TTyProjectForm;
+  Names: TTyBuiltinNames;
+begin
+  Names := Default(TTyBuiltinNames);
+  Names.UnitName := FProjectUnits.FreeName(FProject, AFolder, 'unit');
+  Names.FormName := FProjectUnits.FreeName(FProject, AFolder, 'Form');
+  Names.FrameName := FProjectUnits.FreeName(FProject, AFolder, 'Frame');
+  Names.DialogName := FProjectUnits.FreeName(FProject, AFolder, 'Dialog');
+  Names.DataModuleName := FProjectUnits.FreeName(FProject, AFolder,
+    'DataModule');
+  for Form in FProjectUnits.Forms(FProject) do
+  begin
+    SetLength(Names.Ancestors, Length(Names.Ancestors) + 1);
+    Names.Ancestors[High(Names.Ancestors)] := Form.UnitText + '.' +
+      Form.ClassText;
+  end;
+  SuggestBuiltinNames(FCatalog, Names);
+end;
+
+procedure TAppController.JoinCreatedUnit(const ARelPath,
+  AUnitName: string);
+var
+  Reason: string;
+begin
+  if not FCreatingItem or not Assigned(FProject) then
+    Exit;
+  if not FProjectUnits.AddUnit(FProject, ExpandFileName(FCreationFolder +
+    SetDirSeparators(ARelPath)), AUnitName, Reason) then
+    raise EInvalidOperation.Create(Reason);
+  NoteProjectChanged;
+end;
+
+procedure TAppController.JoinCreatedPackage(const AName: string);
+var
+  Reason: string;
+begin
+  if not FCreatingItem or not Assigned(FProject) then
+    Exit;
+  if not FProjectUnits.AddPackage(FProject, AName, Reason) then
+    raise EInvalidOperation.Create(Reason);
+  NoteProjectChanged;
+end;
+
+procedure TAppController.NoteProjectChanged;
+begin
+  Inc(FProjectRevision);
+  RenewAnalysisContext;
+end;
+
+function TAppController.TakeCreatedProject: string;
+begin
+  Result := FCreatedProject;
+  FCreatedProject := '';
+end;
+
+function TAppController.TakeCreatedDesign: string;
+begin
+  Result := FCreatedDesign;
+  FCreatedDesign := '';
+end;
+
+function TAppController.ProjectOfUnit(const APath: string): TTyProject;
+var
+  Index: Integer;
+begin
+  if Assigned(FProject) and (FProject.IndexOfUnitPath(APath) >= 0) then
+    Exit(FProject);
+  for Index := 0 to FGraph.ProjectCount - 1 do
+    if FGraph.Projects[Index].IndexOfUnitPath(APath) >= 0 then
+      Exit(FGraph.Projects[Index]);
+  Result := nil;
+end;
+
+function TAppController.PackagesFrom(const APackage: string): TStringList;
+var
+  Index, Next: Integer;
+  Package: TTyPackage;
+begin
+  Result := TStringList.Create;
+  Result.CaseSensitive := False;
+  Result.Add(APackage);
+  Next := 0;
+  while Next < Result.Count do
+  begin
+    Package := ResolveAnalysisPackage(Result[Next], '');
+    if Assigned(Package) then
+      for Index := 0 to Package.RequiredCount - 1 do
+        if Result.IndexOf(Package.Required[Index]) < 0 then
+          Result.Add(Package.Required[Index]);
+    Inc(Next);
+  end;
+end;
+
+function TAppController.SourceOfUnit(APackages: TStrings;
+  const AUnit: string): string;
+var
+  Index: Integer;
+  Name: string;
+  Package: TTyPackage;
+begin
+  for Name in APackages do
+  begin
+    Package := ResolveAnalysisPackage(Name, '');
+    if not Assigned(Package) then
+      Continue;
+    for Index := 0 to Package.FileCount - 1 do
+      if Package.Files[Index].FileExists and
+        (SameText(Package.Files[Index].UnitName, AUnit) or
+        SameText(ChangeFileExt(ExtractFileName(Package.Files[Index].Path),
+        ''), AUnit)) then
+        Exit(Package.Files[Index].Path);
+  end;
+  Result := '';
+end;
+
+function DeclaresType(const AText, AType: string): Boolean;
+var
+  Place, Stop: SizeInt;
+  Lowered, Sought: string;
+begin
+  Lowered := LowerCase(AText);
+  Sought := LowerCase(AType);
+  Place := Pos(Sought, Lowered);
+  while Place > 0 do
+  begin
+    Stop := Place + Length(Sought);
+    if (Place = 1) or not (Lowered[Place - 1] in ['a'..'z', '0'..'9', '_',
+      '.']) then
+    begin
+      while (Stop <= Length(Lowered)) and (Lowered[Stop] in [' ', #9]) do
+        Inc(Stop);
+      if (Stop <= Length(Lowered)) and (Lowered[Stop] = '=') then
+        Exit(True);
+    end;
+    Place := Pos(Sought, Lowered, Place + 1);
+  end;
+  Result := False;
+end;
+
+function TAppController.UnitOfType(const AType, AComponentUnit,
+  APackage: string): string;
+const
+  Steps = 2;
+var
+  Fresh, Level, Seen, Packages: TStringList;
+  Name, Path, Text, Used: string;
+  Source: TTyFormUnit;
+  Step: Integer;
+begin
+  Result := '';
+  if AComponentUnit = '' then
+    Exit;
+  Packages := PackagesFrom(APackage);
+  Seen := TStringList.Create;
+  Level := TStringList.Create;
+  Fresh := TStringList.Create;
+  try
+    Seen.CaseSensitive := False;
+    Level.Add(AComponentUnit);
+    for Step := 0 to Steps do
+    begin
+      Fresh.Clear;
+      for Name in Level do
+      begin
+        if Seen.IndexOf(Name) >= 0 then
+          Continue;
+        Seen.Add(Name);
+        Path := SourceOfUnit(Packages, Name);
+        if (Path = '') or not FTexts.Read(Path, Text) then
+          Continue;
+        if DeclaresType(Text, AType) then
+          Exit(Name);
+        Source := TTyFormUnit.Create(UTF8Decode(Text));
+        try
+          for Used in Source.UsedUnits do
+            Fresh.Add(Used);
+        finally
+          Source.Free;
+        end;
+      end;
+      Level.Assign(Fresh);
+    end;
+  finally
+    Fresh.Free;
+    Level.Free;
+    Seen.Free;
+    Packages.Free;
+  end;
+end;
+
+function TAppController.PackageOfUnit(const APackage,
+  AUnit: string): string;
+var
+  Name: string;
+  Only, Packages: TStringList;
+begin
+  Packages := PackagesFrom(APackage);
+  Only := TStringList.Create;
+  try
+    for Name in Packages do
+    begin
+      Only.Clear;
+      Only.Add(Name);
+      if SourceOfUnit(Only, AUnit) <> '' then
+        Exit(ResolveAnalysisPackage(Name, '').Name);
+    end;
+  finally
+    Only.Free;
+    Packages.Free;
+  end;
+  Result := APackage;
+end;
+
+procedure TAppController.NeedPackage(const AUnitPath, AName,
+  AComponentUnit: string);
+var
+  Home: TTyProject;
+  Known: Integer;
+  Reason: string;
+begin
+  Home := ProjectOfUnit(AUnitPath);
+  if not Assigned(Home) then
+    Exit;
+  Known := Home.PackageCount;
+  if not FProjectUnits.AddPackage(Home, PackageOfUnit(AName,
+    AComponentUnit), Reason) then
+    FDialogs.ReportMessage(Reason)
+  else if Home.PackageCount <> Known then
+    NoteProjectChanged;
+end;
+
+function TAppController.FramesFor(const AUnitPath: string): TTyProjectForms;
+var
+  Form: TTyProjectForm;
+  Home: TTyProject;
+begin
+  Result := nil;
+  Home := ProjectOfUnit(AUnitPath);
+  for Form in FProjectUnits.Forms(Home) do
+    if (Form.BaseClass = FrameBase) and
+      not SameText(Form.UnitPath, AUnitPath) then
+      Result := Concat(Result, [Form]);
+end;
+
+procedure TAppController.FollowSavedForm(const AFormPath: string);
+var
+  ClassText, Known, Name, Reason, UnitPath: string;
+  Home: TTyProject;
+begin
+  if not UnitOfForm(AFormPath, UnitPath) then
+    Exit;
+  Home := ProjectOfUnit(UnitPath);
+  if not Assigned(Home) then
+    Exit;
+  Known := Home.Units[Home.IndexOfUnitPath(UnitPath)].ComponentName;
+  if (Known = '') or not LfmRoot(UTF8Encode(
+    DocumentOfPath(AFormPath).Text), Name, ClassText) or
+    SameText(Known, Name) then
+    Exit;
+  if FProjectUnits.RenameForm(Home, UnitPath, Known, Name, Reason) then
+    NoteProjectChanged
+  else
+    FDialogs.ReportMessage(Reason);
+end;
+
 function TAppController.BuildCreationPlan(
   out AError: string): TTyGenerationPlan;
 begin
@@ -3279,6 +3858,7 @@ function TAppController.CommitCreationPlan(
   const AStagingDir, ATargetDir: string; out AError: string): Boolean;
 var
   FlowResult: TTyCreationResult;
+  Template: TTyTemplateManifest;
 begin
   Result := False;
   if (APlan = nil) or not Assigned(FFlow) then
@@ -3287,15 +3867,22 @@ begin
     FDialogs.ReportMessage(AError);
     Exit;
   end;
+  Template := FCatalog.FindById(APlan.TemplateId);
+  FCreationFolder := IncludeTrailingPathDelimiter(ATargetDir);
+  FCreatingItem := Assigned(Template) and (Template.AssetKind = takItem);
   try
-    FlowResult := FFlow.CommitPlan(APlan, AStagingDir, ATargetDir, FStore);
-  except
-    on E: Exception do
-    begin
-      AError := E.Message;
-      FDialogs.ReportMessage(AError);
-      Exit;
+    try
+      FlowResult := FFlow.CommitPlan(APlan, AStagingDir, ATargetDir, FStore);
+    except
+      on E: Exception do
+      begin
+        AError := E.Message;
+        FDialogs.ReportMessage(AError);
+        Exit;
+      end;
     end;
+  finally
+    FCreatingItem := False;
   end;
   Result := FlowResult.Success;
   AError := FlowResult.Error;
@@ -6632,40 +7219,61 @@ begin
 end;
 
 function TAppController.Save: Boolean;
+begin
+  if not Assigned(FStore.Active) then
+  begin
+    FDialogs.ReportMessage(AppMessageSaveNeedsDocument);
+    Exit(False);
+  end;
+  Result := SaveDocument(FStore.Active);
+end;
+
+function TAppController.SaveModule: Boolean;
+var
+  Half: TTyDocument;
+begin
+  Half := nil;
+  if Assigned(FStore.Active) then
+    Half := OtherHalf(FStore.Active.Path);
+  if not Assigned(Half) or not Half.Modified then
+    Exit(Save);
+  Result := not FStore.Active.Modified or SaveDocument(FStore.Active);
+  if Result then
+    Result := SaveDocument(Half);
+end;
+
+function TAppController.SaveDocument(ADocument: TTyDocument): Boolean;
 var
   GraphIndex: Integer;
 begin
   Result := False;
-  if not Assigned(FStore.Active) then
-  begin
-    FDialogs.ReportMessage(AppMessageSaveNeedsDocument);
-    Exit;
-  end;
-  if FStore.Active.Encoding = teUnsupported then
+  if ADocument.Encoding = teUnsupported then
   begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
   end;
-  if not FStore.Active.CanSave then
+  if not ADocument.CanSave then
   begin
     FDialogs.ReportMessage(AppMessageMixedLineEndings);
     Exit;
   end;
   try
-    if KeepIsCurrent(FStore.Active) then
-      FStore.Active.SaveRecreatingMissingFile
+    if KeepIsCurrent(ADocument) then
+      ADocument.SaveRecreatingMissingFile
     else
-      FStore.Active.Save;
+      ADocument.Save;
   except
     on E: Exception do
     begin
-      FDialogs.ReportMessage(AppMessageSaveFailed + FStore.Active.Path + ': ' +
+      FDialogs.ReportMessage(AppMessageSaveFailed + ADocument.Path + ': ' +
         E.Message);
       Exit;
     end;
   end;
-  if FindViewGraph(FStore.Active, GraphIndex) then
+  if FindViewGraph(ADocument, GraphIndex) then
     FViewGraphs[GraphIndex].Undo.NoteSaved;
+  if SameText(ExtractFileExt(ADocument.Path), '.lfm') then
+    FollowSavedForm(ADocument.Path);
   Result := True;
 end;
 
@@ -6707,29 +7315,26 @@ end;
 
 function TAppController.SaveAffectedInputs: Boolean;
 var
-  Index, Restore: Integer;
+  Half: TTyDocument;
+  Index: Integer;
 begin
   Result := True;
   if not Assigned(FProject) then
   begin
-    if Assigned(FStore.Active) and FStore.Active.Modified then
+    if not Assigned(FStore.Active) then
+      Exit;
+    if FStore.Active.Modified then
       Result := Save;
+    Half := OtherHalf(FStore.Active.Path);
+    if Result and Assigned(Half) and Half.Modified then
+      Result := SaveDocument(Half);
     Exit;
   end;
-  Restore := FStore.ActiveIndex;
   for Index := 0 to FStore.Count - 1 do
-  begin
-    if not FStore[Index].Modified then
-      Continue;
-    if FProject.IndexOfUnitPath(FStore[Index].Path) < 0 then
-      Continue;
-    if not ActivateDocument(Index) then
+    if FStore[Index].Modified and
+      ProjectReads(FProject, FStore[Index].Path) and
+      not SaveDocument(FStore[Index]) then
       Exit(False);
-    if not Save then
-      Exit(False);
-  end;
-  if (Restore >= 0) and (Restore <> FStore.ActiveIndex) then
-    ActivateDocument(Restore);
 end;
 
 function TAppController.PlanProjectBuild(out APlan: TBuildPlan): Boolean;
@@ -7050,7 +7655,7 @@ begin
     Exit;
   for Index := 0 to FStore.Count - 1 do
     if FStore[Index].Modified and
-      (AProject.IndexOfUnitPath(FStore[Index].Path) >= 0) then
+      ProjectReads(AProject, FStore[Index].Path) then
       Inc(Result);
 end;
 

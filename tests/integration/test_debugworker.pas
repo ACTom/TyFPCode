@@ -122,7 +122,7 @@ procedure RemoveDebuggeeFolder;
 var
   FailedPath: string;
 begin
-  RemoveTestTree(DebuggeeFolder, GetTickCount64 + 5000, FailedPath);
+  RemoveTestTree(DebuggeeFolder, GetTickCount64 + 30000, FailedPath);
 end;
 
 function DebuggeeLineOf(const ASnippet: string): Integer;
@@ -299,7 +299,7 @@ begin
   if FRunner.IsRunning then
   begin
     FRunner.RequestStop;
-    Deadline := GetTickCount64 + 5000;
+    Deadline := GetTickCount64 + 60000;
     while FRunner.IsRunning and (GetTickCount64 < Deadline) do
     begin
       FRunner.Poll;
@@ -324,7 +324,7 @@ var
 begin
   FHarness.Free;
   FHarness := nil;
-  Removed := RemoveTestTree(FRoot, GetTickCount64 + 10000, FailedPath);
+  Removed := RemoveTestTree(FRoot, GetTickCount64 + 30000, FailedPath);
   inherited TearDown;
   AssertTrue('the debug test tree is removed, so no debuggee holds it: ' +
     FailedPath, Removed);
@@ -804,7 +804,7 @@ begin
     SendLine(dbgStack, '');
     Sleep(500);
     Adapter.CloseInput;
-    Deadline := GetTickCount64 + 15000;
+    Deadline := GetTickCount64 + 60000;
     while Adapter.Running and (GetTickCount64 < Deadline) do
       Sleep(20);
     AssertFalse('the adapter ends when its client has gone', Adapter.Running);

@@ -18,9 +18,9 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="415"/>
+      <RevisionNr Value="416"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode test suite" InternalName="tyfpcode.tests" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode.tests.exe" ProductName="TyFPCode" ProductVersion="0.9.415.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode test suite" InternalName="tyfpcode.tests" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode.tests.exe" ProductName="TyFPCode" ProductVersion="0.9.416.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>
@@ -31,7 +31,7 @@
             <Filename Value="../build/$(BuildMode)/bin/tyfpcode.tests"/>
           </Target>
           <SearchPaths>
-            <OtherUnitFiles Value="unit;support;integration;../ide;../worker/cli;../worker/debugadapter;../worker/designerhost;../worker/diagcollector;../worker/docworker;../worker/extdemo;../worker/langworker;../worker/testadapter"/>
+            <OtherUnitFiles Value="unit;support;integration;../ide;../worker/cli;../worker/debugadapter;../worker/diagcollector;../worker/docworker;../worker/extdemo;../worker/langworker;../worker/testadapter;$PkgDir(tycontrols)/designtime"/>
             <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode.tests"/>
           </SearchPaths>
           <CodeGeneration>
@@ -304,18 +304,6 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
-        <Filename Value="integration/test_designerworker.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designscene.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="integration/test_designcanvas.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
         <Filename Value="integration/test_mainform_design.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
@@ -497,58 +485,6 @@
       </Unit>
       <Unit>
         <Filename Value="unit/test_layout.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designprotocol.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designclient.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designsession.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designerhost.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designtransaction.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designhistory.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designselection.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designcatalog.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designstructure.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designevents.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designprofile.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designpackageset.pas"/>
-        <IsPartOfProject Value="True"/>
-      </Unit>
-      <Unit>
-        <Filename Value="unit/test_designprofiles.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
@@ -915,6 +851,78 @@
         <Filename Value="integration/test_mainform_tabkinds.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
+      <Unit>
+        <Filename Value="unit/test_formunit.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_lfmtext.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="support/test_design_support.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="support/test_fakedesigner_support.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="support/test_designerharness.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_designerworker.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_designprotocol.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_designclient.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_designscene.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_designlayout.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_designdetails.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_designer.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_mainform_designediting.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_lpitext.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_projectunits.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_mainform_newforms.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="unit/test_designerpackages.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="integration/test_mainform_designerpackages.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -923,7 +931,7 @@
       <Filename Value="../build/$(BuildMode)/bin/tyfpcode.tests"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="unit;support;integration;../ide;../worker/cli;../worker/debugadapter;../worker/designerhost;../worker/diagcollector;../worker/docworker;../worker/extdemo;../worker/langworker;../worker/testadapter"/>
+      <OtherUnitFiles Value="unit;support;integration;../ide;../worker/cli;../worker/debugadapter;../worker/diagcollector;../worker/docworker;../worker/extdemo;../worker/langworker;../worker/testadapter;$PkgDir(tycontrols)/designtime"/>
       <UnitOutputDirectory Value="../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode.tests"/>
     </SearchPaths>
     <CodeGeneration>

@@ -29,7 +29,9 @@ object TyDesignCanvasFrame: TTyDesignCanvasFrame
       Height = 105
       Top = 0
       Width = 105
+      StyleClass = 'square'
       TabOrder = 0
+      TabStop = True
       object PreparingGear: TTyGearActivityIndicator
         Left = 24
         Height = 24
@@ -47,5 +49,9 @@ object TyDesignCanvasFrame: TTyDesignCanvasFrame
         Visible = False
       end
     end
+  end
+  object ComponentMenu: TTyPopupMenu
+    Left = 560
+    Top = 56
   end
 end

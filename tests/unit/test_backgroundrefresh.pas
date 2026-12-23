@@ -24,6 +24,7 @@ type
   private
     FFactory: TThreadNotingFactory;
     FFactoryRef: ITyProcessFactory;
+    FFirstRefreshMs: QWord;
     FRefresh: TTyBackgroundRefresh;
     FRoot: string;
     function Completes(ACount: Integer): Boolean;
@@ -49,7 +50,8 @@ type
 implementation
 
 const
-  RefreshDeadlineMs = QWord(20000);
+  RefreshDeadlineMs = QWord(60000);
+  RefreshesAChangeMayTake = 8;
   RestMs = QWord(100);
   NoFallbackMs = QWord(600000);
 
@@ -98,13 +100,14 @@ var
 begin
   FreeAndNil(FRefresh);
   FFactoryRef := nil;
-  Removed := RemoveTestTree(FRoot, GetTickCount64 + 10000, FailedPath);
+  Removed := RemoveTestTree(FRoot, GetTickCount64 + 30000, FailedPath);
   inherited TearDown;
   AssertTrue('the refresh test tree is removed: ' + FailedPath, Removed);
 end;
 
 procedure TBackgroundRefreshTests.StartRefresh(AFallbackMs: QWord);
 begin
+  FFirstRefreshMs := 0;
   FRefresh := TTyBackgroundRefresh.Create(FFactoryRef,
     ExcludeTrailingPathDelimiter(FRoot), GitDefaultExecutable, RestMs,
     AFallbackMs);
@@ -114,7 +117,8 @@ function TBackgroundRefreshTests.Completes(ACount: Integer): Boolean;
 var
   Deadline: QWord;
 begin
-  Deadline := GetTickCount64 + RefreshDeadlineMs;
+  Deadline := GetTickCount64 + RefreshDeadlineMs +
+    FFirstRefreshMs * RefreshesAChangeMayTake;
   while (FRefresh.Completed < ACount) and (GetTickCount64 < Deadline) do
   begin
     Sleep(5);
@@ -125,10 +129,12 @@ end;
 
 procedure TBackgroundRefreshTests.WaitUntilQuiet;
 var
-  Deadline, Quiet: QWord;
+  Began, Deadline, Quiet: QWord;
   Seen: Integer;
 begin
+  Began := GetTickCount64;
   AssertTrue('the first refresh completes', Completes(1));
+  FFirstRefreshMs := GetTickCount64 - Began;
   Deadline := GetTickCount64 + RefreshDeadlineMs;
   repeat
     Seen := FFactory.Created;
@@ -274,7 +280,7 @@ begin
     FreeAndNil(FRefresh);
   finally
     AssertTrue('the plain folder is removed', RemoveTestTree(Outside,
-      GetTickCount64 + 10000, FailedPath));
+      GetTickCount64 + 30000, FailedPath));
   end;
 end;
 

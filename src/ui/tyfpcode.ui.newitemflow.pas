@@ -8,6 +8,7 @@ uses
   Classes, SysUtils, Forms, Controls, tyControls.Steps, tyControls.Panel,
   tyControls.Button, tyControls.Edit, tyControls.TyLabel, tyControls.ScrollBox,
   tyControls.ListGroupPanel, tyControls.TreeView,
+  tyControls.AdvancedComboBox,
   tyControls.Dialogs.SelectPath, tyfpcode.app.controller,
   tyfpcode.core.treesurface, tyfpcode.create.manifest, tyfpcode.create.plan,
   tyfpcode.ui.treesurface, tyfpcode.ui.creationplanview, tyControls.Frame;
@@ -72,6 +73,7 @@ type
     FStep: Integer;
     procedure BuildInputs(AManifest: TTyTemplateManifest);
     procedure ClearInputs;
+    function InputValue(AIndex: Integer): string;
     procedure DropPlan;
     procedure EnterDetails;
     procedure EnterPreview;
@@ -92,6 +94,8 @@ type
       const AStagingRoot, ADefaultFolder: string);
     procedure Reset(const ADefaultFolder: string);
     procedure ChooseTemplate(const ATemplateId: string);
+    function CreateAtOnce(const ATemplateId: string): Boolean;
+    function InputChoice(const AName: string): TTyAdvancedComboBox;
     function InputEdit(const AName: string): TTyEdit;
     function InputCount: Integer;
     property ChosenId: string read FChosenId;
@@ -181,6 +185,7 @@ begin
   FGroups := nil;
   if not Assigned(FController) then
     Exit;
+  FController.SuggestNames(Trim(TargetFolderEdit.Text));
   FGroups := GroupTemplatesByCategory(FController.TemplateCatalog);
   for Group := 0 to High(FGroups) do
   begin
@@ -272,10 +277,27 @@ procedure TTyNewItemFlowFrame.BuildInputs(AManifest: TTyTemplateManifest);
 const
   RowHeight = 36;
 var
+  Choice: TTyAdvancedComboBox;
   Edit: TTyEdit;
   Index, Row: Integer;
+  Input: TControl;
   Parameter: TTyTemplateParameter;
   Prompt: TTyLabel;
+
+  procedure AddChoices;
+  var
+    Cut, Place: Integer;
+  begin
+    for Place := 0 to High(Parameter.Choices) do
+    begin
+      Cut := LastDelimiter('.', Parameter.Choices[Place]);
+      Choice.AddItem(Copy(Parameter.Choices[Place], Cut + 1, MaxInt),
+        Copy(Parameter.Choices[Place], 1, Cut - 1), -1);
+      if Parameter.Choices[Place] = Parameter.DefaultValue then
+        Choice.ItemIndex := Place;
+    end;
+  end;
+
 begin
   ClearInputs;
   Row := 0;
@@ -291,14 +313,25 @@ begin
     else
       Prompt.Caption := Parameter.Name;
     Prompt.SetBounds(8, 8 + Row * RowHeight, 150, 28);
-    Edit := TTyEdit.Create(Self);
-    Edit.Parent := InputsBox;
-    Edit.Text := Parameter.DefaultValue;
-    Edit.SetBounds(164, 8 + Row * RowHeight, 260, 28);
-    Edit.Anchors := [akLeft, akTop, akRight];
+    if Parameter.InputKind = tikChoice then
+    begin
+      Choice := TTyAdvancedComboBox.Create(Self);
+      Choice.Parent := InputsBox;
+      AddChoices;
+      Input := Choice;
+    end
+    else
+    begin
+      Edit := TTyEdit.Create(Self);
+      Edit.Parent := InputsBox;
+      Edit.Text := Parameter.DefaultValue;
+      Input := Edit;
+    end;
+    Input.SetBounds(164, 8 + Row * RowHeight, 260, 28);
+    Input.Anchors := [akLeft, akTop, akRight];
     FInputControls.Add(Prompt);
-    FInputControls.Add(Edit);
-    FInputEdits.AddObject(Parameter.Name, Edit);
+    FInputControls.Add(Input);
+    FInputEdits.AddObject(Parameter.Name, Input);
     Inc(Row);
   end;
   FBuiltFor := AManifest.TemplateId;
@@ -309,9 +342,34 @@ var
   Slot: Integer;
 begin
   Slot := FInputEdits.IndexOf(AName);
-  if Slot < 0 then
+  if (Slot < 0) or not (FInputEdits.Objects[Slot] is TTyEdit) then
     Exit(nil);
   Result := TTyEdit(FInputEdits.Objects[Slot]);
+end;
+
+function TTyNewItemFlowFrame.InputChoice(
+  const AName: string): TTyAdvancedComboBox;
+var
+  Slot: Integer;
+begin
+  Slot := FInputEdits.IndexOf(AName);
+  if (Slot < 0) or
+    not (FInputEdits.Objects[Slot] is TTyAdvancedComboBox) then
+    Exit(nil);
+  Result := TTyAdvancedComboBox(FInputEdits.Objects[Slot]);
+end;
+
+function TTyNewItemFlowFrame.InputValue(AIndex: Integer): string;
+var
+  Choice: TTyAdvancedComboBox;
+begin
+  if FInputEdits.Objects[AIndex] is TTyEdit then
+    Exit(TTyEdit(FInputEdits.Objects[AIndex]).Text);
+  Choice := TTyAdvancedComboBox(FInputEdits.Objects[AIndex]);
+  if Choice.ItemIndex < 0 then
+    Exit('');
+  Result := Choice.SubtitleOf(Choice.ItemIndex) + '.' +
+    Choice.TitleOf(Choice.ItemIndex);
 end;
 
 function TTyNewItemFlowFrame.InputCount: Integer;
@@ -360,6 +418,8 @@ begin
   if Manifest = nil then
     Exit;
   if FBuiltFor <> FChosenId then
+    FController.SuggestNames(Trim(TargetFolderEdit.Text));
+  if FBuiltFor <> FChosenId then
     BuildInputs(Manifest);
   DescriptionLabel.Caption := Manifest.Description;
   DetailsMessageLabel.Caption := '';
@@ -382,7 +442,7 @@ begin
   end;
   for Index := 0 to FInputEdits.Count - 1 do
     if not FController.SetTemplateInput(FInputEdits[Index],
-      TTyEdit(FInputEdits.Objects[Index]).Text, Error) then
+      InputValue(Index), Error) then
     begin
       DetailsMessageLabel.Caption := Error;
       Exit;
@@ -443,6 +503,19 @@ begin
   end
   else
     PreviewStatusLabel.Caption := Error;
+end;
+
+function TTyNewItemFlowFrame.CreateAtOnce(
+  const ATemplateId: string): Boolean;
+begin
+  ChooseTemplate(ATemplateId);
+  if FChosenId = ATemplateId then
+    EnterDetails;
+  if FStep = NewItemStepDetails then
+    EnterPreview;
+  if FStep = NewItemStepPreview then
+    CreateNow;
+  Result := FFinished;
 end;
 
 procedure TTyNewItemFlowFrame.HandleNextClick(Sender: TObject);

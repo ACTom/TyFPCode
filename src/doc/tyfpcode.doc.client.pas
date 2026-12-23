@@ -101,7 +101,7 @@ begin
   SetLength(Result.Arguments, 0);
   SetLength(Result.Environment, 0);
   Result.WorkingDirectory := '';
-  Result.MaxBufferedBytes := 0;
+  Result.MaxBufferedBytes := ProcessPassesOutput;
   Result.KeepInputOpen := True;
 end;
 

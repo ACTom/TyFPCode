@@ -80,7 +80,7 @@ begin
   Spec.Executable := FCollectorPath;
   SetLength(Spec.Arguments, 0);
   Spec.WorkingDirectory := '';
-  Spec.MaxBufferedBytes := 0;
+  Spec.MaxBufferedBytes := ProcessPassesOutput;
   Spec.KeepInputOpen := True;
   SetLength(Spec.Environment, 0);
   FRunner.Start(Spec);

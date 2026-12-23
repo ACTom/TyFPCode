@@ -14,9 +14,9 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="415"/>
+      <RevisionNr Value="416"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode debug adapter" InternalName="tyfpcode-debugadapter" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-debugadapter.exe" ProductName="TyFPCode" ProductVersion="0.9.415.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode debug adapter" InternalName="tyfpcode-debugadapter" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-debugadapter.exe" ProductName="TyFPCode" ProductVersion="0.9.416.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>

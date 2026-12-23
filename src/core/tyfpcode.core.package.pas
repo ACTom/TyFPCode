@@ -12,6 +12,7 @@ type
     Path: string;
     UnitName: string;
     FileExists: Boolean;
+    Registers: Boolean;
   end;
 
   TTyPackage = class
@@ -38,7 +39,8 @@ type
   public
     constructor Create(const APath, ARoot: string;
       const AOriginalBytes: RawByteString);
-    procedure AddFile(const APath, AUnitName: string; AFileExists: Boolean);
+    procedure AddFile(const APath, AUnitName: string; AFileExists: Boolean;
+      ARegisters: Boolean = False);
     procedure AddIncludePath(const APath: string);
     procedure AddRequired(const AName: string;
       const ADefaultPath: string = '');
@@ -94,12 +96,13 @@ begin
 end;
 
 procedure TTyPackage.AddFile(const APath, AUnitName: string;
-  AFileExists: Boolean);
+  AFileExists: Boolean; ARegisters: Boolean);
 begin
   SetLength(FFiles, Length(FFiles) + 1);
   FFiles[High(FFiles)].Path := APath;
   FFiles[High(FFiles)].UnitName := AUnitName;
   FFiles[High(FFiles)].FileExists := AFileExists;
+  FFiles[High(FFiles)].Registers := ARegisters;
 end;
 
 procedure TTyPackage.AddRequired(const AName: string;

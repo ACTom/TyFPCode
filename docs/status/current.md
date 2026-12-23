@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.415.0`
-Test count: 3691
+Version: declared in the project files, currently `0.9.416.0`
+Test count: 3810
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -117,7 +117,17 @@ the performance work are on the same branch; every operation measured, what it s
 before and after and why is in [`workbench-performance.md`](../acceptance/workbench-performance.md).
 The same day they asked for the waits in every operation but the editor, whose speed is enough and whose
 ATSynEdit stays as it is. The second round is 0.9.415.0 on the same branch, recorded at the end of the same
-document. No gate and no window check yet for either branch.
+document. Their gate is the one
+of the branch above them, below; their window checks are due.
+The same evening the customer asked for a form designer as usable as Lazarus's and Delphi's, with design,
+implementation and tests left to the implementer. It is on `feature/0.9-designer-editing` (0.9.416.0),
+stacked on the pin branch: the palette, the Object Inspector, editing on the canvas, menus, the unit that
+follows the form, new forms that join the project, and designers built with the user's own component
+packages. Its design is
+[`2026-12-23-tyfpcode-designer-editing-design.md`](../specs/2026-12-23-tyfpcode-designer-editing-design.md),
+its plan [`2026-12-23-tyfpcode-stage-3-designer-editing.md`](../plans/2026-12-23-tyfpcode-stage-3-designer-editing.md),
+its record "Phase 2" in [`stage-3.md`](../acceptance/stage-3.md). The gate passed at `fae9b1c` (3810 tests)
+on 2026-12-23 and covers the three stacked branches; the customer's window check is due.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -178,7 +188,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F146 | The workspace is the folder of the first file opened, and its session is restored only by opening something in that folder first. Opening `tyfpcode.lpg` makes the repository root the workspace; after a restart, opening a recent `.pas` from `ide/` adopts `ide/` and restores nothing. The Start Center and Welcome list recent files, where the product design (Start Center) promises recent Workspaces. Found while fixing F124. **Partly fixed** in Stage 2's third task: a file opened while no workspace is open joins the workspace whose saved session lists it, the latest saved if several do, and otherwise its own folder as before; `AFileJoinsTheWorkspaceWhoseSessionLastListedIt`. **Open**: the Start Center and Welcome still list recent files, not recent Workspaces. | Stage 2, task 1 |
 | F147 | A worker started by a switch of analysis context was told about no open document. `SetContext` marked the client as never started, so the new worker was not sent the mirrors, while the client still listed them and so sent nothing else either; every request then met `the worker holds no mirror for`. Any switch of build mode, target or active project did this, and lone files switch context with their folder. Found by reading, while fixing F125. **Fixed**: a worker started after a switch is sent every open mirror; `AWorkerStartedByAContextSwitchIsSentEveryOpenMirror`. | Stage 2, task 2 |
 | F148 | A project's required packages never reached the analysis or the graph. `.lpi` `RequiredPackages` were read as names only, their `DefaultFilename` ignored, and a package's own search paths never read, so from the main form a unit of `tyfpcode_core` was `unit not found`, and `tyfpcode.lpg` loaded ten projects and no packages. Found opening TyFPCode in TyFPCode. **Fixed**: a project loads the packages its `.lpi` gives a default file for, and theirs in turn; the analysis gets the unit, include and file folders of every package the project needs, resolved through the graph, the default file, then Lazarus's package links, user links first; `OpeningAProjectLoadsThePackagesItSaysWhereToFind`, `APackagesFoldersReachTheWorker`, `AProjectReachesTheFoldersOfEveryPackageItNeeds`, `PackageLinksPreferTheUserLinkThenTheLazarusOne`. | Stage 2, task 3 |
-| F149 | The language worker read its standard input in the system code page. On this machine's Chinese locale (code page 936) a request holding a non-ASCII character, such as the `…` in a `resourcestring`, reached CodeTools mangled, and the main form's Outline failed with `expected ;, but AfterIt found`. **Fixed** for the language worker: its standard streams are UTF-8; `ANonAsciiLiteralDoesNotBreakTheOutline`. The debug adapter was fixed in Stage 2's fifth task, where a program in a folder with a Chinese name could not even be launched: its streams and its system and file-system code pages are UTF-8 (`AProgramInAFolderWithAChineseNameRuns`). **Open**: the other workers that read requests as text (docworker, designerhost, testadapter, diagcollector, extdemo, cli) have the same exposure and the same remedy. | Stage 2, task 3 |
+| F149 | The language worker read its standard input in the system code page. On this machine's Chinese locale (code page 936) a request holding a non-ASCII character, such as the `…` in a `resourcestring`, reached CodeTools mangled, and the main form's Outline failed with `expected ;, but AfterIt found`. **Fixed** for the language worker: its standard streams are UTF-8; `ANonAsciiLiteralDoesNotBreakTheOutline`. The debug adapter was fixed in Stage 2's fifth task, where a program in a folder with a Chinese name could not even be launched: its streams and its system and file-system code pages are UTF-8 (`AProgramInAFolderWithAChineseNameRuns`). The designer host reads its input as bytes and answers in UTF-8 since its editing phase; Chinese captions, unit names and folders were tried. **Open**: the other workers that read requests as text (docworker, testadapter, diagcollector, extdemo, cli) have the same exposure and the same remedy. | Stage 2, task 3 |
 | F150 | A build of TyFPCode from the window never finished: after 23 minutes it had shown 1601 of the 7213 lines lazbuild prints in 118 s on its own. Every poll re-rendered the Problems tree, and the render asked the projection for each group and row separately, each answer regrouping every problem and checking it against every project unit: about P²·U work, seconds per poll with two thousand hints and four hundred units, while lazbuild waited on a full pipe. Behind it, two TyControls costs grow with the content: an append to `TTyMemo` (R29) and a rebuild of `TTyTreeView`'s items (R30). **Fixed**: the projection groups once per render (`HundredsOfProblemsInABigProjectRenderInsideAPoll`: 17.3 s before, 0.16 s after); build output reaches the output pane at most every 250 ms and the Problems tree re-renders at most once a second while a build runs (`ChunksInsideOnePaceReachTheOutputTogether`, `ProblemsRenderAtMostOnceASecondWhileBuilding`). From the window, Debug and Release builds of `ide/tyfpcode.lpi` that recompile every package now take 124 s and 141 s. | Stage 2, task 3 |
 | F151 | Shortcuts the workbench registers were never dispatched. The key-binding registry fed only the key-bindings overlay, and the form's key handler knew a few chords by hand, so F9, Ctrl+F9, Ctrl+F2, Ctrl+S, Ctrl+O and Ctrl+F did nothing in the window. Found adding debug keys. **Fixed**: a dispatcher at the end of the form's key handler sends these chords and the debug keys to their commands; `F5TogglesABreakpointOnTheCaretLine`, `CtrlSSavesTheActiveDocument`, `DebuggingInTheWindowShowsTheLineStackAndLocals` (Shift+F9). **Open**: the dispatcher is a table beside the registry rather than read from it, so a binding changed in the registry does not move the key. | Stage 2, task 6 |
 | F152 | Go to definition had no mouse path. Ctrl+click added a caret, ATSynEdit's default, and Ctrl over an identifier showed nothing, where Lazarus and VS Code underline it and jump to its declaration on the click; only Edit > Definition and the Command Center reached it. The Stage 2 window check told the customer to press F12, which by the spec switches code and form as in Lazarus (workbench shell design, Anti-goals): the check was wrong, not F12. **Fixed**: with Ctrl held, the identifier under the mouse is underlined in the link colour and the pointer becomes a hand; clicking it asks for its definition; Ctrl+click is a plain click. Pinned by `CtrlOverAnIdentifierUnderlinesIt`, `ReleasingCtrlTakesTheUnderlineAway`, `CtrlClickMovesTheCaretInsteadOfAddingOne` and `CtrlClickGoesToTheDefinition`. **Open**: only the main code view; the split views keep ATSynEdit's Ctrl+click. | Stage 2 window check |
@@ -190,7 +200,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F158 | Undo kept two whole copies of the text for each step, about 100 MB after 40 edits of a 13,000-line unit. **Fixed**: a step holds the lines that differ, under 8 MB for the same edits (`TypingIntoALargeDocumentKeepsTheHistorySmall`). | Performance, 2026-12-22 |
 | F159 | The first Design froze the window for 0.8 to 2.9 s in Debug. The host was a 203 MB executable with its debug symbols inside, and `CreateProcess` on the UI thread waits until Windows and the virus scanner have read a file they have not seen. **Fixed**: symbols go into a file beside each executable (18.6 MB left), the host starts on a thread, and it starts when a form unit's code is shown (`StartReturnsWhileTheChildIsStillBeingCreated`, `AFormUnitStartsTheDesignerHostWhileItsCodeIsShown`). | Performance, 2026-12-22 |
 | F160 | The designer host's design-time registration stopped half way since the pin moved to TyControls 4.0, whose rich edit registers actions: the host had no `RegisterActionsProc`, so property and component editors were never registered and a form with a rich edit action did not open. The host reported the reason at start and nothing read it. **Fixed** (`ARichEditActionLoadsInTheHost`). | Performance, 2026-12-22 |
-| F161 | A designed form that crashes the host is opened again in a new host without end: the client restarts a host that dies at work and the window reopens the form each time. Open: it needs a limit and a state the user can act on. | Performance, 2026-12-22 |
+| F161 | A designed form that crashes the host is opened again in a new host without end: the client restarts a host that dies at work and the window reopens the form each time. **Fixed**: a host that dies at work is replaced once, with the work kept; when it dies again on the same form the canvas says so and offers a restart and the text (`AHostThatDiesAgainIsLeftAlone`, `AKilledHostComesBackWithTheWork`). | Performance, 2026-12-22 |
 | F162 | `TDebugWorkerTests.StepsAndContinueRunTheProgramToItsEnd` failed once with `EFOpenError` on its own output file while the machine was loaded, and passed when run again. Open. | Performance, 2026-12-22 |
 | F163 | ATSynEdit repaints its whole surface for each caret step and keystroke, about 30 ms of CPU for a maximised editor (2243x861) after ligatures went, against the 16 ms of spec 31.17. Open: it needs an upstream change that repaints only the changed lines. | Performance, 2026-12-22 |
 | F164 | The code editor came back for one poll at a time under an open design tab, and drew over it. **Fixed** (`ADesignTabLeavesTheCodeEditorAloneBetweenPolls`). | Performance, 2026-12-22 |
@@ -204,6 +214,19 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F172 | The Command Center, the rename box and the notifications built all their windows at each opening, and a page did on the click that first shows it. **Fixed**: popovers keep their windows, and both are built while nobody acts (`ThePopoversKeepTheirWindowsBetweenShows`, `HiddenPagesAreBuiltWhileNobodyActs`). | Performance, 2026-12-22 |
 | F173 | Each change of tab emptied the Outline and asked the worker for it again. **Fixed** (`ReturningToAFileShowsItsOutlineAtOnce`). | Performance, 2026-12-22 |
 | F174 | Opening the settings always showed "changed on disk": the file was noted among the recent files, which are kept in that same file. **Fixed** (`TheSettingsDocumentIsNotARecentFile`, `FileSettingsWritesThePendingLayoutFirst`). Open: changing a bar while the settings are on screen still shows it, because the workbench does write its layout there. | Performance, 2026-12-22 |
+| F175 | An answer of a background worker could be lost for good, and the window then waited for it without end. A process session keeps at most 1 MB of output; the first time a worker had said more than that, the session put its own line about discarded output into the middle of an answer, which was then no valid JSON. The designer reached it after some twenty changes to a large form, the language worker and the debug adapter whenever their answers added up to 1 MB. Older than the designer. **Fixed**: a session that carries a protocol passes its output on and keeps none (`APassingSessionHandsOnEveryByte`). | Stage 3, phase 2 |
+| F176 | A project, group or package file that names another file by an absolute path was read as if the path were relative, so the file was never found. **Fixed** (`TheProjectOfTheDesignerRequiresThePackages`). | Stage 3, phase 2 |
+| F177 | The palette stayed empty when a form was shown in Design before its designer had started: the request for the catalog went out with the one that opens the form, and the host refused it as stale. **Fixed** (`OpeningAndTheCatalogNeedNoRevision`). | Stage 3, phase 2 |
+| F178 | While an editor of the designer that stays open, such as the collection editor, was on screen, the inspector kept the old rows: the host took any window of its own for a dialog and answered busy. **Fixed**: only a modal dialog keeps it busy, what it refused is asked again, and a component selected meanwhile stays selected (`ACollectionIsEditedInItsOwnWindow`, `ADialogOfTheDesignerIsPointedAt`, `RowsABusyHostRefusedAreAskedForAgain`, `WhatWasSelectedMeanwhileStaysSelected`). | Stage 3, phase 2 |
+| F179 | Opening every form of Lazarus's and TyControls' examples found 167 that were refused because they name an `ActiveControl`, which the LCL checks against the top window, and two data modules that refer to each other and raised an access violation. **Fixed** (`AFormThatNamesItsActiveControlOpens`, `FormsThatReferToEachOtherOpen`). What is still refused needs a package the standard designer lacks. | Stage 3, phase 2 |
+| F180 | A component that writes to the console wrote into the designer's answers. **Fixed**: what components print goes to the error stream (the component of `AChosenPackageBringsItsComponents` prints). | Stage 3, phase 2 |
+| F181 | Opening a form of 446 components took 4 s and each change of it a second: the LCL asks for a global component by each name it reads, and the host searched the units on disk each time; the off-screen window was painted for real before the picture was; and the window shrank 640 icons on its own thread at every opening. **Fixed**: 0.3 s and 0.2 s, and the switch to Design blocks the window for 94 ms instead of 670. | Stage 3, phase 2 |
+| F182 | Every designer host that was ended rather than closed left its last pictures and the palette's icons in the temporary folder, some 2 MB a run. **Fixed**: each host writes to a folder of its own, and the next one clears the folders of processes that are gone (`PicturesOfEndedDesignersAreCleared`). | Stage 3, phase 2 |
+| F183 | A designed form did not look like its window: standard controls were drawn without the system theme, and of two controls that overlap the lower one was on top, which also hid the arrows of a spin edit. The host had no theme manifest, and the way it took its picture (`WM_PRINT` with children) reverses the order; with the theme on, the LCL also leaves out panels and group boxes there. **Fixed**: the host carries the manifest and paints window by window, from the bottom up (`StandardControlsFollowTheSystemTheme`, `APanelDrawsItsOwnCaption`, `TheUpperControlCoversTheLower`). | Stage 3, phase 2 |
+| F184 | A merge went on as if both sides had added the file whenever git could not give the version before them, for example because it took more than 15 s on a busy machine; the merge of a conflict without its base can lose or repeat lines, and Merge saves its result. Older than the designer, found by a test that failed under load. **Fixed**: the index says which versions exist, and one that exists and cannot be read refuses the merge with git's error (`ABaseThatCannotBeReadIsNotTakenForNone`, `AFileBothSidesAddedHasNoBase`). | Gate, 2026-12-23 |
+| F185 | A window closed while it still asked the compiler for its version left that compiler behind: only `fpc.exe` was ended, not the `ppcx64.exe` it had started, which then crashed on the closed pipe, and Windows' error reporting kept a processor core busy for minutes. Each gate run left four such pairs and slowed itself down. **Fixed**: the compiler's questions, the refresh of Source Control and the build of a designer end with everything they started (`ClosingTheWindowEndsTheCompilerItAsked`, `ARunnerOfTheTreeFactoryTakesTheTreeAlong`). | Gate, 2026-12-23 |
+| F186 | The same held for everything else the window starts: stopping a build or a task ended `lazbuild` and not its compiler, and a closed window left the compiler that the language worker was asking. In a gate run such a compiler held the output pipe of the test program, and the gate waited for it without end. **Fixed**: every process of the window is started as a tree, and one that is let go on purpose, as by Relaunch, lives on with what it started (`ADetachedTreeLivesOn`). | Gate, 2026-12-23 |
+| F187 | A TyControls button placed in the designer carried the least size it had computed from its theme into the `.lfm`; the rule that leaves such values out held only for controls that were there before. Copied text carried them too. **Fixed**: they are left out unless somebody wrote them (`WhatAControlComputesIsNotWritten`). Found by walking the window check from end to end in one window, which is now a test (`TheChecklistIsWalkedInOneGo`). | Stage 3, phase 2 |
 
 ## Rulings in force
 
@@ -232,9 +255,9 @@ rulings follow them.
 - Ruling: Ops, Diagnostics, Extensions, Extension SDK, Debug and Testing get no window — no real feature
   stands behind any of them. Their six views still render into `OutputMemo`, from tests only, until Stage 2
   task 7 wires or deletes them. The keybindings list lives in the quick pick, but nothing opens it until keys
-  are dispatched through the registry. The designer's status panel (`DesignHost`, `DesignMemo`) stays until
-  Stage 3's designer draws real forms. The gate's memo list is exactly `OutputMemo`, `ExplorerMemo`,
-  `MergeMemo`, `MergeResultMemo`, `DesignMemo` and `MessageMemo` — cost if wrong: a window to bring back
+  are dispatched through the registry. The designer's status panel (`DesignHost`, `DesignMemo`) went with
+  Stage 3's editing phase. The gate's memo list is exactly `OutputMemo`, `ExplorerMemo`,
+  `MergeMemo`, `MergeResultMemo` and `MessageMemo` — cost if wrong: a window to bring back
   for a feature that turns out to be wanted before Stage 2 task 7.
 - Ruling: the Settings, Keybindings, Rich text and HTML tab kinds wait for content —
   `TTyEditorTabKind` is append-only, so adding them later costs nothing — cost if wrong: none.
@@ -552,6 +575,38 @@ The TyControls move of 2026-12-22 made five more:
 - Ruling: `TSetAsideTests` gives its tree 30 s to go, not the shared 2 s — a 182 MB running copy of the
   test program could not be deleted within 2 s of its exit, in the full suite and alone — cost if wrong: a
   leaked file is reported 28 s later.
+
+The designer's editing phase of 2026-12-23 made these:
+- Ruling: one change per finished gesture, instead of the spec's Begin, Update, Prepare, Accept and Abort —
+  the canvas previews from the scene and the last picture — cost if wrong: a control whose layout reacts
+  while it is dragged shows it only on release.
+- Ruling: the Object Inspector takes the left side, not the right as the shell design says — a side shows one
+  window at a time, and both it and Components are needed — cost if wrong: one line of layout.
+- Ruling: a new unit is written into the `.lpi` and the `.lpr` at once, line by line, by
+  `tyfpcode.lazarus.lpitext`; the providers still only read — a unit no project lists does not compile with
+  it, and only the lines it needs change — cost if wrong: two lines to take out when the new form is not
+  wanted.
+- Ruling: the project follows a renamed form when the form is saved, not when it is renamed — an undone or
+  discarded rename then never reaches the `.lpr` — cost if wrong: a build saves first, so none.
+- Ruling: the package of a component joins the project when the component is placed, and stays when the
+  component goes, as in Lazarus — cost if wrong: one unused requirement.
+- Ruling: TurboPower Internet Professional is not in the delivered designer, though Lazarus shows its
+  components — it is MPL-1.1 only and the host links GPL code — cost if wrong: its users add it on the
+  Designer Packages page.
+- Ruling: a designer with the user's packages is built by lazbuild into `%LOCALAPPDATA%\tyfpcode\designers`,
+  checks itself before it is used, and is not rebuilt on its own when TyFPCode or a package changed; the
+  standard one serves until the user asks — a build takes minutes of the whole machine — cost if wrong: one
+  click after an update.
+- Ruling: `Constraints.MinWidth` and `Constraints.MinHeight` that TyControls computes are left out of the lfm
+  (R43) — they change with the theme and nobody typed them — cost if wrong: a value typed equal to the
+  computed one is not written until `Constraints` is edited.
+- Ruling: a test that waits until something has happened gives it 60 s, and the refresh of Source Control eight
+  refreshes more, because it rests twice as long as the last one took — the gate runs of 2026-12-23 shared the
+  machine with other builds, and starting any program took up to 23 s — cost if wrong: a hang is reported a
+  minute later. Budgets that are requirements, such as the five seconds of a compiler probe, stay as they are;
+  the fake compilers are started once before they are timed, because a program just written starts late.
+- Ruling: the units for designer profiles, package sets and generations are gone — nothing used them, and
+  `tyfpcode.app.designerpackages` does what they were for — cost if wrong: none.
 
 The performance work of 2026-12-22 made eight more:
 - Ruling: each executable's debug symbols are a file beside it (`-Xg`) — a 203 MB Debug designer host took

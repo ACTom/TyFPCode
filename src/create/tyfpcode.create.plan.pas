@@ -581,7 +581,8 @@ begin
     Trimmed := Copy(Trimmed, 2, Length(Trimmed) - 1);
   Upper := UpperCase(Trimmed);
   Result := (Length(Upper) >= 10) and
-    (Copy(Upper, 1, 7) = 'OBJECT ') and
+    ((Copy(Upper, 1, 7) = 'OBJECT ') or
+    (Copy(Upper, 1, 10) = 'INHERITED ')) and
     (Copy(Upper, Length(Upper) - 2, 3) = 'END');
 end;
 

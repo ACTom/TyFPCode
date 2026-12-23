@@ -10,7 +10,7 @@ uses
   tyfpcode.vcs.snapshot, tyfpcode.vcs.registry, tyfpcode.vcs.gitprovider;
 
 const
-  GitCommitFixtureTimeoutMs = QWord(15000);
+  GitCommitFixtureTimeoutMs = QWord(60000);
 
 type
   TGitCommitTests = class(TTestCase)

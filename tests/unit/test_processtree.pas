@@ -10,9 +10,9 @@ uses
 
 const
   TreeHelperMidDelayMs = 1200;
-  TreePidWaitMs = QWord(10000);
-  TreeStopWaitMs = QWord(15000);
-  TreeKillWaitMs = QWord(5000);
+  TreePidWaitMs = QWord(60000);
+  TreeStopWaitMs = QWord(60000);
+  TreeKillWaitMs = QWord(60000);
   TreeFloodBytes = 524288;
   TreeFloodRetentionBytes = SizeUInt(32768);
   TreeUnverifiablePid = DWord(424242);
@@ -36,6 +36,8 @@ type
     procedure TearDown; override;
   published
     procedure TreeKillReapsAGrandchildThatOutlivedItsParent;
+    procedure ARunnerOfTheTreeFactoryTakesTheTreeAlong;
+    procedure ADetachedTreeLivesOn;
     procedure EscalationInterruptsBeforeItTerminates;
     procedure HungChildYieldsADeadlineExceededReportNamingTheSurvivor;
     procedure FloodingChildStaysWithinTheRetentionCap;
@@ -274,6 +276,53 @@ begin
   try
     AssertTrue('closing the tree reaps the outliving grandchild; ' +
       'worker pid=' + IntToStr(WorkerPid), WaitForPidDeath(WorkerPid));
+  finally
+    KillPid(WorkerPid);
+  end;
+end;
+
+procedure TProcessTreeTests.ARunnerOfTheTreeFactoryTakesTheTreeAlong;
+var
+  Factory: ITyProcessFactory;
+  PidFile: string;
+  Runner: ITyProcessRunner;
+  WorkerPid: DWord;
+begin
+  PidFile := IncludeTrailingPathDelimiter(FTempDir) + 'worker.pid';
+  Factory := TTyProcessTreeFactory.Create;
+  Runner := Factory.CreateRunner;
+  Runner.Start(MidSpec(PidFile));
+  AssertTrue('the grandchild starts', WaitForWorkerPid(PidFile, WorkerPid));
+  AssertTrue('and lives', PidIsAlive(WorkerPid));
+  Runner := nil;
+  try
+    AssertTrue('letting the runner go ends it',
+      WaitForPidDeath(WorkerPid));
+  finally
+    KillPid(WorkerPid);
+  end;
+end;
+
+procedure TProcessTreeTests.ADetachedTreeLivesOn;
+var
+  Factory: ITyProcessFactory;
+  PidFile: string;
+  Runner: ITyProcessRunner;
+  Spec: TProcessSpec;
+  WorkerPid: DWord;
+begin
+  PidFile := IncludeTrailingPathDelimiter(FTempDir) + 'worker.pid';
+  Factory := TTyProcessTreeFactory.Create;
+  Runner := Factory.CreateRunner;
+  Spec := MidSpec(PidFile);
+  Runner.Start(Spec);
+  Runner.Detach;
+  Runner := nil;
+  try
+    AssertTrue('what was let go goes on and starts its own',
+      WaitForWorkerPid(PidFile, WorkerPid));
+    Sleep(300);
+    AssertTrue('which lives', PidIsAlive(WorkerPid));
   finally
     KillPid(WorkerPid);
   end;

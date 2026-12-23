@@ -28,7 +28,7 @@ produces, which is what is delivered.
 
 | Work | Upstream | Pinned revision | Declared licence | Licence text |
 | --- | --- | --- | --- | --- |
-| TyControls | https://github.com/ACTom/TyControls.git | `9bb358fd62488a14aefbf9c4bad59e2f12e45ed4` | Modified LGPL — LGPL-2.1-or-later with the static-linking exception, stated explicitly in `COPYING.modifiedLGPL.txt` | `COPYING.modifiedLGPL.txt` and `COPYING.LGPL.txt` at the repository root; stated in `README.en.md` |
+| TyControls | https://github.com/ACTom/TyControls.git | `0e2f475802c83a6d2f3b1e484d45cfdce12e390d` | Modified LGPL — LGPL-2.1-or-later with the static-linking exception, stated explicitly in `COPYING.modifiedLGPL.txt` | `COPYING.modifiedLGPL.txt` and `COPYING.LGPL.txt` at the repository root; stated in `README.en.md` |
 | ATSynEdit | https://github.com/Alexey-T/ATSynEdit.git | `09d35b25e5d737f48c50e63ae0ab53bd7d6f58f5` | MPL-2.0 or LGPL, at the recipient's choice | `license.txt` at the repository root; repeated in the header of each unit |
 | BGRABitmap | https://github.com/bgrabitmap/bgrabitmap.git | `44a65262e214feb89605d4bb555771f1a3f2df29` | Modified LGPL — **LGPL-3** with the static-linking exception; see open question 3 | `COPYING.modifiedLGPL.txt` and `COPYING.LGPL.txt` at the repository root; `<License>` in `bgrabitmap/bgrabitmappack.lpk` |
 | EncConv | https://github.com/Alexey-T/EncConv.git | `8caaa6b9838b2587d1d0a007dbc4a728a1306a72` | "same as for Lazarus" — see the open question below | `readme.txt` at the repository root |
@@ -77,6 +77,28 @@ The consequence is confined by the process boundary. `tyfpcode.exe` links no Cod
 `tools/smoke-0.1.4.ps1` fails the build if any unit under `src/` or `ide/` names one. Should the
 Workbench's licensing ever need to change, that boundary is what keeps the question answerable
 rather than foreclosed.
+## Works linked into `build/Release/bin/tyfpcode-designerhost.exe`
+
+The designer host loads the forms a user designs, so it links the components it offers and the
+design-time interfaces of Lazarus their editors need. It is a process of its own, and `tools/gate.ps1`
+fails if a unit under `src/` or `ide/` names it or one of those interfaces.
+
+| Work | Upstream | Version | Declared licence |
+| --- | --- | --- | --- |
+| TyControls with its design-time units, BGRABitmap | as above | the pins above | as above |
+| Lazarus LCL, LazUtils, LazControls, LazEdit, IDEIntf, BuildIntf, DateTimeCtrls, TAChart, SQLDBLaz | https://gitlab.com/freepascal.org/lazarus/lazarus — Lazarus 4.4 | released IDE 4.4 | Modified LGPL — LGPL-2-or-later with the linking exception. The unit `registersqldb` of SQLDBLaz is **GPL-2-or-later** |
+| Lazarus CodeTools and DebuggerIntf, which IDEIntf uses | as above | as above | **GNU General Public License, version 2 or later** |
+| Printer4Lazarus, SDFLaz, MemDSLaz, RunTimeTypeInfoControls | as above | as above | LGPL, per each package file |
+| tdbf (`DBFLaz`) | as above | as above | LGPL with the linking exception |
+| SynEdit | as above | as above | MPL-1.1 **or GPL-2-or-later**, at the recipient's choice; taken under the GPL here |
+| Free Pascal RTL, FCL and packages | https://www.freepascal.org/ — FPC 3.2.2 | released compiler 3.2.2 | LGPL-2.1-or-later with the FPC static-linking exception |
+
+The binary is distributed under the **GNU General Public License, version 2 or later**, which every work
+in the table permits. TurboPower Internet Professional (`TurboPowerIPro`), whose components Lazarus also
+installs, is MPL-1.1 only and cannot be combined with the GPL works above, so the delivered host leaves it
+out. A user can add it, like any other package, on the Designer Packages page: that builds a host on the
+user's own machine, which TyFPCode does not distribute.
+
 ## Bundled material inside a linked work
 
 TyControls carries its own `THIRD-PARTY-NOTICES.md` for the Lucide icon font embedded in

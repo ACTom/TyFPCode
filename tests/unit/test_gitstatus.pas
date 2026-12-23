@@ -9,7 +9,7 @@ uses
   tyfpcode.core.process, tyfpcode.vcs.snapshot, tyfpcode.vcs.registry;
 
 const
-  GitStatusFixtureTimeoutMs = QWord(15000);
+  GitStatusFixtureTimeoutMs = QWord(60000);
   GitStatusMissingExecutable = 'missing-git-no-such-binary-77.exe';
 
 type

@@ -12,6 +12,8 @@ type
     Path: string;
     UnitName: string;
     FileExists: Boolean;
+    ComponentName: string;
+    BaseClass: string;
   end;
 
   TTyProjectBuildMode = record
@@ -61,7 +63,9 @@ type
     procedure AddPackage(const AName: string;
       const ADefaultPath: string = '');
     procedure AddUnitPath(const APath: string);
-    procedure AddUnit(const APath, AUnitName: string; AFileExists: Boolean);
+    procedure AddUnit(const APath, AUnitName: string; AFileExists: Boolean;
+      const AComponentName: string = ''; const ABaseClass: string = '');
+    procedure SetComponentName(AIndex: Integer; const AName: string);
     procedure SetTargetPath(const AValue: string);
     procedure SetTitle(const AValue: string);
     property BuildModeCount: Integer read GetBuildModeCount;
@@ -243,13 +247,21 @@ begin
   FPackageDefaults[High(FPackageDefaults)] := ADefaultPath;
 end;
 
+procedure TTyProject.SetComponentName(AIndex: Integer; const AName: string);
+begin
+  FUnits[AIndex].ComponentName := AName;
+end;
+
 procedure TTyProject.AddUnit(const APath, AUnitName: string;
-  AFileExists: Boolean);
+  AFileExists: Boolean; const AComponentName: string;
+  const ABaseClass: string);
 begin
   SetLength(FUnits, Length(FUnits) + 1);
   FUnits[High(FUnits)].Path := APath;
   FUnits[High(FUnits)].UnitName := AUnitName;
   FUnits[High(FUnits)].FileExists := AFileExists;
+  FUnits[High(FUnits)].ComponentName := AComponentName;
+  FUnits[High(FUnits)].BaseClass := ABaseClass;
 end;
 
 procedure TTyProject.SetTargetPath(const AValue: string);

@@ -155,7 +155,7 @@ begin
   Add('--lazarus=' + FContext.LazarusDirectory);
   Result.WorkingDirectory := LanguageWorkerScratchDirectory;
   ForceDirectories(Result.WorkingDirectory);
-  Result.MaxBufferedBytes := 0;
+  Result.MaxBufferedBytes := ProcessPassesOutput;
   Result.KeepInputOpen := True;
 end;
 

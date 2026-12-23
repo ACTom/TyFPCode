@@ -1,0 +1,388 @@
+object TyAnchorEditorFrame: TTyAnchorEditorFrame
+  Left = 0
+  Height = 158
+  Top = 0
+  Width = 470
+  ClientHeight = 158
+  ClientWidth = 470
+  TabOrder = 0
+  object HeadBar: TTyPanel
+    Left = 0
+    Height = 30
+    Top = 0
+    Width = 470
+    Align = alTop
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 0
+    object HeadLabel: TTyLabel
+      Left = 8
+      Height = 30
+      Top = 0
+      Width = 280
+      Align = alClient
+      AutoSize = False
+      BorderSpacing.Left = 8
+      Caption = 'Anchors'
+      Layout = tlCenter
+    end
+    object AroundLabel: TTyLabel
+      Left = 300
+      Height = 30
+      Top = 0
+      Width = 60
+      Align = alRight
+      AutoSize = False
+      Caption = 'Around'
+      Layout = tlCenter
+    end
+    object AroundSpin: TTySpinEdit
+      Left = 364
+      Height = 24
+      Hint = 'Space kept free on every side'
+      Top = 3
+      Width = 72
+      Align = alRight
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Right = 2
+      BorderSpacing.Top = 3
+      MaxValue = 9999
+      ShowHint = True
+      TabOrder = 0
+      OnValueChange = AroundSpinValueChange
+    end
+    object CloseButton: TTySpeedButton
+      Left = 440
+      Height = 24
+      Hint = 'Close the anchor editor'
+      Top = 3
+      Width = 24
+      Align = alRight
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Right = 6
+      BorderSpacing.Top = 3
+      Caption = ''
+      GlyphName = 'x'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+      OnClick = CloseButtonClick
+    end
+  end
+  object LeftRow: TTyPanel
+    Left = 0
+    Height = 30
+    Top = 30
+    Width = 470
+    Align = alTop
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 1
+    object LeftSwitch: TTyToggleSwitch
+      Tag = 0
+      Left = 8
+      Height = 24
+      Hint = 'Keep this side where it is anchored'
+      Top = 3
+      Width = 98
+      Align = alLeft
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 3
+      Caption = 'Left'
+      ShowHint = True
+      TabOrder = 0
+      OnChange = SwitchChange
+    end
+    object LeftTarget: TTyComboBox
+      Tag = 0
+      Left = 112
+      Height = 24
+      Hint = 'The parent or the neighbour this side goes to'
+      Top = 3
+      Width = 80
+      Align = alClient
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 2
+      BorderSpacing.Top = 3
+      ShowHint = True
+      Style = csDropDownList
+      TabOrder = 1
+      OnChange = TargetChange
+    end
+    object LeftSide: TTySegmented
+      Tag = 0
+      Left = 190
+      Height = 24
+      Hint = 'The side of it this side goes to'
+      Top = 3
+      Width = 204
+      Align = alRight
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 2
+      BorderSpacing.Top = 3
+      Items.Strings = (
+        'Left'
+        'Center'
+        'Right'
+      )
+      ShowHint = True
+      TabOrder = 2
+      OnChange = SideChange
+    end
+    object LeftSpace: TTySpinEdit
+      Tag = 0
+      Left = 398
+      Height = 24
+      Hint = 'Space kept free on this side'
+      Top = 3
+      Width = 62
+      Align = alRight
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 2
+      BorderSpacing.Right = 6
+      BorderSpacing.Top = 3
+      MaxValue = 9999
+      ShowHint = True
+      TabOrder = 3
+      OnValueChange = SpaceValueChange
+    end
+  end
+  object TopRow: TTyPanel
+    Left = 0
+    Height = 30
+    Top = 60
+    Width = 470
+    Align = alTop
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 2
+    object TopSwitch: TTyToggleSwitch
+      Tag = 1
+      Left = 8
+      Height = 24
+      Hint = 'Keep this side where it is anchored'
+      Top = 3
+      Width = 98
+      Align = alLeft
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 3
+      Caption = 'Top'
+      ShowHint = True
+      TabOrder = 0
+      OnChange = SwitchChange
+    end
+    object TopTarget: TTyComboBox
+      Tag = 1
+      Left = 112
+      Height = 24
+      Hint = 'The parent or the neighbour this side goes to'
+      Top = 3
+      Width = 80
+      Align = alClient
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 2
+      BorderSpacing.Top = 3
+      ShowHint = True
+      Style = csDropDownList
+      TabOrder = 1
+      OnChange = TargetChange
+    end
+    object TopSide: TTySegmented
+      Tag = 1
+      Left = 190
+      Height = 24
+      Hint = 'The side of it this side goes to'
+      Top = 3
+      Width = 204
+      Align = alRight
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 2
+      BorderSpacing.Top = 3
+      Items.Strings = (
+        'Top'
+        'Center'
+        'Bottom'
+      )
+      ShowHint = True
+      TabOrder = 2
+      OnChange = SideChange
+    end
+    object TopSpace: TTySpinEdit
+      Tag = 1
+      Left = 398
+      Height = 24
+      Hint = 'Space kept free on this side'
+      Top = 3
+      Width = 62
+      Align = alRight
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 2
+      BorderSpacing.Right = 6
+      BorderSpacing.Top = 3
+      MaxValue = 9999
+      ShowHint = True
+      TabOrder = 3
+      OnValueChange = SpaceValueChange
+    end
+  end
+  object RightRow: TTyPanel
+    Left = 0
+    Height = 30
+    Top = 90
+    Width = 470
+    Align = alTop
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 3
+    object RightSwitch: TTyToggleSwitch
+      Tag = 2
+      Left = 8
+      Height = 24
+      Hint = 'Keep this side where it is anchored'
+      Top = 3
+      Width = 98
+      Align = alLeft
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 3
+      Caption = 'Right'
+      ShowHint = True
+      TabOrder = 0
+      OnChange = SwitchChange
+    end
+    object RightTarget: TTyComboBox
+      Tag = 2
+      Left = 112
+      Height = 24
+      Hint = 'The parent or the neighbour this side goes to'
+      Top = 3
+      Width = 80
+      Align = alClient
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 2
+      BorderSpacing.Top = 3
+      ShowHint = True
+      Style = csDropDownList
+      TabOrder = 1
+      OnChange = TargetChange
+    end
+    object RightSide: TTySegmented
+      Tag = 2
+      Left = 190
+      Height = 24
+      Hint = 'The side of it this side goes to'
+      Top = 3
+      Width = 204
+      Align = alRight
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 2
+      BorderSpacing.Top = 3
+      Items.Strings = (
+        'Left'
+        'Center'
+        'Right'
+      )
+      ShowHint = True
+      TabOrder = 2
+      OnChange = SideChange
+    end
+    object RightSpace: TTySpinEdit
+      Tag = 2
+      Left = 398
+      Height = 24
+      Hint = 'Space kept free on this side'
+      Top = 3
+      Width = 62
+      Align = alRight
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 2
+      BorderSpacing.Right = 6
+      BorderSpacing.Top = 3
+      MaxValue = 9999
+      ShowHint = True
+      TabOrder = 3
+      OnValueChange = SpaceValueChange
+    end
+  end
+  object BottomRow: TTyPanel
+    Left = 0
+    Height = 30
+    Top = 120
+    Width = 470
+    Align = alTop
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 4
+    object BottomSwitch: TTyToggleSwitch
+      Tag = 3
+      Left = 8
+      Height = 24
+      Hint = 'Keep this side where it is anchored'
+      Top = 3
+      Width = 98
+      Align = alLeft
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 3
+      Caption = 'Bottom'
+      ShowHint = True
+      TabOrder = 0
+      OnChange = SwitchChange
+    end
+    object BottomTarget: TTyComboBox
+      Tag = 3
+      Left = 112
+      Height = 24
+      Hint = 'The parent or the neighbour this side goes to'
+      Top = 3
+      Width = 80
+      Align = alClient
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 2
+      BorderSpacing.Top = 3
+      ShowHint = True
+      Style = csDropDownList
+      TabOrder = 1
+      OnChange = TargetChange
+    end
+    object BottomSide: TTySegmented
+      Tag = 3
+      Left = 190
+      Height = 24
+      Hint = 'The side of it this side goes to'
+      Top = 3
+      Width = 204
+      Align = alRight
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 2
+      BorderSpacing.Top = 3
+      Items.Strings = (
+        'Top'
+        'Center'
+        'Bottom'
+      )
+      ShowHint = True
+      TabOrder = 2
+      OnChange = SideChange
+    end
+    object BottomSpace: TTySpinEdit
+      Tag = 3
+      Left = 398
+      Height = 24
+      Hint = 'Space kept free on this side'
+      Top = 3
+      Width = 62
+      Align = alRight
+      BorderSpacing.Bottom = 3
+      BorderSpacing.Left = 2
+      BorderSpacing.Right = 6
+      BorderSpacing.Top = 3
+      MaxValue = 9999
+      ShowHint = True
+      TabOrder = 3
+      OnValueChange = SpaceValueChange
+    end
+  end
+end

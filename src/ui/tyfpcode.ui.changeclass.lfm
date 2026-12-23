@@ -1,0 +1,67 @@
+object TyChangeClassFrame: TTyChangeClassFrame
+  Left = 0
+  Height = 36
+  Top = 0
+  Width = 470
+  ClientHeight = 36
+  ClientWidth = 470
+  TabOrder = 0
+  object WhatLabel: TTyLabel
+    Left = 8
+    Height = 36
+    Top = 0
+    Width = 160
+    Align = alLeft
+    AutoSize = False
+    BorderSpacing.Left = 8
+    Caption = 'Change to'
+    Layout = tlCenter
+  end
+  object ClassPick: TTyTreeSelect
+    Left = 172
+    Height = 28
+    Top = 4
+    Width = 180
+    Align = alClient
+    BorderSpacing.Bottom = 4
+    BorderSpacing.Left = 4
+    BorderSpacing.Top = 4
+    DropDownHeight = 280
+    DropDownWidth = 240
+    TabOrder = 0
+    TextHint = 'Choose a component'
+    OnChange = ClassPickChange
+  end
+  object ChangeButton: TTyButton
+    Left = 356
+    Height = 28
+    Top = 4
+    Width = 80
+    Align = alRight
+    BorderSpacing.Bottom = 4
+    BorderSpacing.Left = 4
+    BorderSpacing.Top = 4
+    Caption = 'Change'
+    StyleClass = 'primary'
+    TabOrder = 1
+    OnClick = ChangeButtonClick
+  end
+  object CloseButton: TTySpeedButton
+    Left = 440
+    Height = 24
+    Hint = 'Keep the component as it is'
+    Top = 6
+    Width = 24
+    Align = alRight
+    BorderSpacing.Bottom = 6
+    BorderSpacing.Left = 2
+    BorderSpacing.Right = 6
+    BorderSpacing.Top = 6
+    Caption = ''
+    GlyphName = 'x'
+    ShowCaption = False
+    ShowHint = True
+    StyleClass = 'ghost'
+    OnClick = CloseButtonClick
+  end
+end

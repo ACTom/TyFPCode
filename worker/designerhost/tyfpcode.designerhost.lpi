@@ -10,13 +10,14 @@
       <SessionStorage Value="InProjectDir"/>
       <Title Value="tyfpcode-designerhost"/>
       <ResourceType Value="res"/>
+      <UseXPManifest Value="True"/>
     </General>
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="415"/>
+      <RevisionNr Value="416"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode designer host" InternalName="tyfpcode-designerhost" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-designerhost.exe" ProductName="TyFPCode" ProductVersion="0.9.415.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode designer host" InternalName="tyfpcode-designerhost" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-designerhost.exe" ProductName="TyFPCode" ProductVersion="0.9.416.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>
@@ -27,7 +28,7 @@
             <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-designerhost"/>
           </Target>
           <SearchPaths>
-            <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime"/>
+            <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime;$(LazarusDir)/components/lazcontrols/design;$(LazarusDir)/components/synedit/design;$(LazarusDir)/components/datetimectrls/design"/>
             <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-designerhost"/>
           </SearchPaths>
           <CodeGeneration>
@@ -63,6 +64,33 @@
     </RunParams>
     <RequiredPackages>
       <Item>
+        <PackageName Value="Printer4Lazarus"/>
+      </Item>
+      <Item>
+        <PackageName Value="SDFLaz"/>
+      </Item>
+      <Item>
+        <PackageName Value="MemDSLaz"/>
+      </Item>
+      <Item>
+        <PackageName Value="DBFLaz"/>
+      </Item>
+      <Item>
+        <PackageName Value="SQLDBLaz"/>
+      </Item>
+      <Item>
+        <PackageName Value="TAChartLazarusPkg"/>
+      </Item>
+      <Item>
+        <PackageName Value="RunTimeTypeInfoControls"/>
+      </Item>
+      <Item>
+        <PackageName Value="DateTimeCtrls"/>
+      </Item>
+      <Item>
+        <PackageName Value="LazControls"/>
+      </Item>
+      <Item>
         <PackageName Value="IDEIntf"/>
       </Item>
       <Item>
@@ -70,9 +98,6 @@
       </Item>
       <Item>
         <PackageName Value="tycontrols_db"/>
-      </Item>
-      <Item>
-        <PackageName Value="atflatcontrols_package"/>
       </Item>
       <Item>
         <PackageName Value="tycontrols"/>
@@ -97,6 +122,42 @@
         <Filename Value="tyfpcode.designerhost.profile.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.classes.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.forms.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.images.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.inspector.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.changes.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.loop.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.selftest.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.bridge.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
+        <Filename Value="tyfpcode.designerhost.painter.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
@@ -105,7 +166,7 @@
       <Filename Value="../../build/$(BuildMode)/bin/tyfpcode-designerhost"/>
     </Target>
     <SearchPaths>
-      <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime"/>
+      <OtherUnitFiles Value="../../src/design;$PkgDir(tycontrols)/designtime;$(LazarusDir)/components/lazcontrols/design;$(LazarusDir)/components/synedit/design;$(LazarusDir)/components/datetimectrls/design"/>
       <UnitOutputDirectory Value="../../build/$(BuildMode)/lib/$(TargetCPU)-$(TargetOS)/tyfpcode-designerhost"/>
     </SearchPaths>
     <CodeGeneration>
