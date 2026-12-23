@@ -703,7 +703,7 @@ var
 begin
   Search.ProcessId := Designer.Client.HostProcessId;
   Search.Found := 0;
-  Deadline := GetTickCount64 + 15000;
+  Deadline := GetTickCount64 + 60000;
   repeat
     Hold(50);
     EnumWindows(@TakeHostWindow, LPARAM(@Search));

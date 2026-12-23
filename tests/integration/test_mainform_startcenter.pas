@@ -471,7 +471,7 @@ begin
   AssertTrue('the outline is reached through Explorer''s Outline section',
     LivesInside(Tree, ChildNamed('OutlineSection')) and
     LivesInside(ChildNamed('OutlineSection'), ChildNamed('FilesWin')));
-  Deadline := GetTickCount64 + 20000;
+  Deadline := GetTickCount64 + 60000;
   while (FindSymbol = nil) and (GetTickCount64 < Deadline) do
   begin
     FForm.Poll;

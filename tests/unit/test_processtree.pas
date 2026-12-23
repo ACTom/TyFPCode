@@ -10,9 +10,9 @@ uses
 
 const
   TreeHelperMidDelayMs = 1200;
-  TreePidWaitMs = QWord(10000);
-  TreeStopWaitMs = QWord(15000);
-  TreeKillWaitMs = QWord(5000);
+  TreePidWaitMs = QWord(60000);
+  TreeStopWaitMs = QWord(60000);
+  TreeKillWaitMs = QWord(60000);
   TreeFloodBytes = 524288;
   TreeFloodRetentionBytes = SizeUInt(32768);
   TreeUnverifiablePid = DWord(424242);

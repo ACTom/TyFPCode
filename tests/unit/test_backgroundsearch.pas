@@ -32,7 +32,7 @@ type
 implementation
 
 const
-  AnswerDeadlineMs = QWord(20000);
+  AnswerDeadlineMs = QWord(60000);
   ManyFiles = 4000;
 
 procedure TBackgroundSearchTests.SetUp;

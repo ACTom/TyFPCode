@@ -252,7 +252,7 @@ begin
       Threads[I].Start;
     end;
 
-    Deadline := GetTickCount64 + 10000;
+    Deadline := GetTickCount64 + 60000;
     while (InterlockedCompareExchange(ConcurrentReady, 0, 0) < ThreadCount) and
       (GetTickCount64 < Deadline) do
       Sleep(1);

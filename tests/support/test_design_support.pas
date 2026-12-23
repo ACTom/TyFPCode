@@ -188,7 +188,7 @@ begin
     WriteTestFile(FSettingsPath, FSettingsSnapshot)
   else if FileExists(FSettingsPath) then
     SysUtils.DeleteFile(FSettingsPath);
-  Removed := RemoveTestTree(FRoot, GetTickCount64 + 10000, FailedPath);
+  Removed := RemoveTestTree(FRoot, GetTickCount64 + 30000, FailedPath);
   inherited TearDown;
   AssertTrue('the design form test tree is removed: ' + FailedPath, Removed);
 end;

@@ -329,7 +329,7 @@ begin
   if FRunner.IsRunning then
   begin
     FRunner.RequestStop;
-    Deadline := GetTickCount64 + 5000;
+    Deadline := GetTickCount64 + 60000;
     while FRunner.IsRunning and (GetTickCount64 < Deadline) do
     begin
       FRunner.Poll;

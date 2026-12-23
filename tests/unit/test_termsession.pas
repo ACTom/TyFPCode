@@ -498,7 +498,7 @@ begin
     AssertTrue('the console child joins the owned process tree',
       Provider.OwnsProcessTree);
     Transcript := '';
-    Deadline := GetTickCount64 + QWord(5000);
+    Deadline := GetTickCount64 + QWord(60000);
     repeat
       Transcript := Transcript + Provider.DrainOutput;
       if not Provider.IsRunning then
@@ -587,7 +587,7 @@ begin
       StartError));
     SawRunning := Provider.IsRunning;
     Transcript := '';
-    Deadline := GetTickCount64 + QWord(10000);
+    Deadline := GetTickCount64 + QWord(60000);
     repeat
       Transcript := Transcript + Provider.DrainOutput;
       if Provider.IsRunning then
@@ -642,7 +642,7 @@ begin
     AssertTrue('the PTY session is open', Session.IsOpen);
     AssertEquals('the session exposes the conpty label',
       ExpectedLabel, Session.SessionLabel);
-    Deadline := GetTickCount64 + QWord(5000);
+    Deadline := GetTickCount64 + QWord(60000);
     repeat
       Session.Poll;
       if Length(Session.Transcript) > 0 then

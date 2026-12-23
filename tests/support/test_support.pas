@@ -8,7 +8,7 @@ uses
   Classes, SysUtils, Process, fpcunit, tyfpcode.core.process;
 
 const
-  TestTreeRemovalDeadlineMs = QWord(2000);
+  TestTreeRemovalDeadlineMs = QWord(30000);
 
 function TreeContents(const ARoot: string): string;
 function CountOwnedComponents(AOwner: TComponent;

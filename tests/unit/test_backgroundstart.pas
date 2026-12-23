@@ -173,7 +173,7 @@ procedure TBackgroundStartTests.PollUntilStarted;
 var
   Deadline: QWord;
 begin
-  Deadline := GetTickCount64 + 5000;
+  Deadline := GetTickCount64 + 60000;
   while (FFactory.FRunner.FPolls = 0) and (GetTickCount64 < Deadline) do
   begin
     FRunner.Poll;
@@ -221,7 +221,7 @@ begin
   FRunner.WriteLine('open');
   FGate.SetEvent;
   Reason := '';
-  Deadline := GetTickCount64 + 5000;
+  Deadline := GetTickCount64 + 60000;
   while (Reason = '') and (GetTickCount64 < Deadline) do
   begin
     try

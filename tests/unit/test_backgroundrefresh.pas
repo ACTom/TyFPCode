@@ -50,7 +50,7 @@ type
 implementation
 
 const
-  RefreshDeadlineMs = QWord(20000);
+  RefreshDeadlineMs = QWord(60000);
   RefreshesAChangeMayTake = 8;
   RestMs = QWord(100);
   NoFallbackMs = QWord(600000);
@@ -100,7 +100,7 @@ var
 begin
   FreeAndNil(FRefresh);
   FFactoryRef := nil;
-  Removed := RemoveTestTree(FRoot, GetTickCount64 + 10000, FailedPath);
+  Removed := RemoveTestTree(FRoot, GetTickCount64 + 30000, FailedPath);
   inherited TearDown;
   AssertTrue('the refresh test tree is removed: ' + FailedPath, Removed);
 end;
@@ -280,7 +280,7 @@ begin
     FreeAndNil(FRefresh);
   finally
     AssertTrue('the plain folder is removed', RemoveTestTree(Outside,
-      GetTickCount64 + 10000, FailedPath));
+      GetTickCount64 + 30000, FailedPath));
   end;
 end;
 

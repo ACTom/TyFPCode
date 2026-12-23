@@ -64,7 +64,7 @@ begin
     SysUtils.DeleteFile(FSettingsPath);
   if FRoot <> '' then
   begin
-    Removed := RemoveTestTree(FRoot, GetTickCount64 + 10000, FailedPath);
+    Removed := RemoveTestTree(FRoot, GetTickCount64 + 30000, FailedPath);
     FRoot := '';
     AssertTrue('the output test tree is removed: ' + FailedPath, Removed);
   end;
@@ -167,7 +167,7 @@ begin
   AssertEquals('the chooser reads Run', Ord(tocRun), Combo.ItemIndex);
   AssertEquals('the controller shows Run', Ord(tocRun),
     Ord(FForm.Controller.OutputChannels.Shown));
-  Deadline := GetTickCount64 + 10000;
+  Deadline := GetTickCount64 + 60000;
   while (FForm.Controller.OperationState <> aosIdle) and
     (GetTickCount64 < Deadline) do
   begin

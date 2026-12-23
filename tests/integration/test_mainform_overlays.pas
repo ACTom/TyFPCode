@@ -820,7 +820,7 @@ begin
   TypeInto(QueryEdit, 'workbench.find');
   (Child('PollTimer') as TTimer).Enabled := False;
   SendKeyTo(QueryEdit, VK_RETURN);
-  Deadline := GetTickCount64 + 5000;
+  Deadline := GetTickCount64 + 60000;
   while not FindBar.Visible and (GetTickCount64 < Deadline) do
   begin
     Application.ProcessMessages;

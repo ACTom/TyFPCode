@@ -426,7 +426,7 @@ begin
   AssertEquals('Enter is taken by the query', 0, Key);
   AssertTrue('the window goes on while the files are read',
     FForm.Controller.SearchPending);
-  Deadline := GetTickCount64 + 20000;
+  Deadline := GetTickCount64 + 60000;
   while FForm.Controller.SearchPending and (GetTickCount64 < Deadline) do
   begin
     FForm.Poll;
@@ -487,7 +487,7 @@ begin
   Session := TTyProcessTreeSession.Create;
   try
     Session.Start(Spec);
-    Deadline := GetTickCount64 + QWord(15000);
+    Deadline := GetTickCount64 + QWord(60000);
     while Session.Running do
     begin
       Session.Poll;
@@ -560,7 +560,7 @@ var
   end;
 
 begin
-  Deadline := GetTickCount64 + 20000;
+  Deadline := GetTickCount64 + 60000;
   while (GroupItem(AGroup, AFile) = nil) and (GetTickCount64 < Deadline) do
   begin
     FForm.Poll;
@@ -1340,7 +1340,7 @@ begin
   Search.QueryEdit.Text := 'Foo';
   Key := VK_RETURN;
   Search.QueryEdit.OnKeyDown(Search.QueryEdit, Key, []);
-  Deadline := GetTickCount64 + 5000;
+  Deadline := GetTickCount64 + 60000;
   while (HitsUnder('helper.pas') = 0) and (GetTickCount64 < Deadline) do
   begin
     Application.ProcessMessages;

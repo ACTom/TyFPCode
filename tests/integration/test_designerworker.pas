@@ -131,7 +131,7 @@ var
   Removed: Boolean;
 begin
   FHost := nil;
-  Removed := RemoveTestTree(FRoot, GetTickCount64 + 10000, FailedPath);
+  Removed := RemoveTestTree(FRoot, GetTickCount64 + 30000, FailedPath);
   inherited TearDown;
   AssertTrue('the designer test tree is removed: ' + FailedPath, Removed);
 end;

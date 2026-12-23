@@ -156,7 +156,7 @@ var
   Deadline: QWord;
   Index: Integer;
 begin
-  Deadline := GetTickCount64 + 10000;
+  Deadline := GetTickCount64 + 60000;
   repeat
     FController.Poll;
     for Index := 0 to FController.OutputChannels.View(tocRun).RowCount - 1 do

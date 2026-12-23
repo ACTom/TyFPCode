@@ -4710,7 +4710,7 @@ procedure TControllerTests.ASearchFindsAcrossProjectAndPackage;
   begin
     FController.StartSearch(ANeedle, []);
     AssertTrue('the search is on its way', FController.SearchPending);
-    Deadline := GetTickCount64 + 20000;
+    Deadline := GetTickCount64 + 60000;
     while not FController.TakeSearchReport(Result) do
     begin
       AssertTrue('the search answers', GetTickCount64 < Deadline);

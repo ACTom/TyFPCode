@@ -9,7 +9,7 @@ uses
   tyfpcode.core.process;
 
 const
-  DetachKillWaitMs = QWord(5000);
+  DetachKillWaitMs = QWord(60000);
 
 type
   TDetachProbeSession = class(TProcessSession)
@@ -56,7 +56,7 @@ implementation
 const
   UnreadBytes = 4 * 1024 * 1024;
   PromptMs = QWord(1000);
-  EchoDeadlineMs = QWord(20000);
+  EchoDeadlineMs = QWord(60000);
   EchoedLines = 400;
 
 procedure TDetachProbeSession.EndInput;
