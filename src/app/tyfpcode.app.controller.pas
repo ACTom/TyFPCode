@@ -744,6 +744,9 @@ type
     procedure NeedPackage(const AUnitPath, AName, AComponentUnit: string);
     function UnitOfType(const AType, AComponentUnit,
       APackage: string): string;
+    function AddToProject(const APath: string): Boolean;
+    function RemoveFromProject(const APath: string): Boolean;
+    function SaveAll: Boolean;
     function TakeCreatedProject: string;
     function TakeCreatedDesign: string;
     property ProjectRevision: Integer read FProjectRevision;
@@ -2731,6 +2734,7 @@ begin
   Closing := FStore[AIndex];
   DropViewGraph(Closing);
   FWatcher.Forget(Closing);
+  FEditorView.Forget(Closing);
   Result := FStore.Close(AIndex);
   if not Result then
     Exit;
@@ -3731,6 +3735,59 @@ begin
   if not FProjectUnits.AddPackage(FProject, AName, Reason) then
     raise EInvalidOperation.Create(Reason);
   NoteProjectChanged;
+end;
+
+function TAppController.AddToProject(const APath: string): Boolean;
+var
+  Name, Reason: string;
+  Source: TTyFormUnit;
+begin
+  Result := False;
+  if not Assigned(FProject) then
+    Exit;
+  Name := '';
+  if Assigned(DocumentOfPath(APath)) then
+  begin
+    Source := TTyFormUnit.Create(DocumentOfPath(APath).Text);
+    try
+      Name := Source.UnitTitle;
+    finally
+      Source.Free;
+    end;
+  end;
+  if Name = '' then
+    Name := ChangeFileExt(ExtractFileName(APath), '');
+  Result := FProjectUnits.AddUnit(FProject, APath, Name, Reason);
+  if Result then
+    NoteProjectChanged
+  else
+    FDialogs.ReportMessage(Reason);
+end;
+
+function TAppController.RemoveFromProject(const APath: string): Boolean;
+var
+  Home: TTyProject;
+  Reason: string;
+begin
+  Home := ProjectOfUnit(APath);
+  if not Assigned(Home) then
+    Exit(False);
+  Result := FProjectUnits.RemoveUnit(Home, APath, Reason);
+  if Result then
+    NoteProjectChanged
+  else
+    FDialogs.ReportMessage(Reason);
+end;
+
+function TAppController.SaveAll: Boolean;
+var
+  Index: Integer;
+begin
+  Result := True;
+  for Index := 0 to FStore.Count - 1 do
+    if FStore.Documents[Index].Modified and
+      not SaveDocument(FStore.Documents[Index]) then
+      Exit(False);
 end;
 
 procedure TAppController.NoteProjectChanged;

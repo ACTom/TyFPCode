@@ -396,7 +396,7 @@ begin
   FForm.FilterCommandCenter('fpdoc');
   AssertEquals('no fpdoc layout row', 0,
     Length(FForm.QuickPickTitlesForTest));
-  FForm.FilterCommandCenter('help');
+  FForm.FilterCommandCenter('help:');
   AssertEquals('no help layout row', 0,
     Length(FForm.QuickPickTitlesForTest));
 end;
@@ -842,7 +842,7 @@ begin
   ChooseViewMenu('API Explorer');
   PollTwiceKeepingTheSplitHidden('API Explorer', ExplorerFrame);
   Menu := FForm.FindComponent('MainMenu') as TMainMenu;
-  Menu.Items.Find('&File').Find('New Item...').Click;
+  Menu.Items.Find('&Project').Find('New Project or Item...').Click;
   FForm.Poll;
   AssertTrue('New Item opened a flow tab',
     FForm.EditorTabs[FForm.EditorTabs.Active].Kind = etkFlow);
@@ -1042,7 +1042,7 @@ procedure TMainFormFlowTabsTests.ToPreview(const AProjectName: string);
 var
   Frame: TTyNewItemFlowFrame;
 begin
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   Frame := NewItemFrame;
   ChooseTemplate('Console Project');
   Press(Frame.NextButton);
@@ -1055,7 +1055,7 @@ procedure TMainFormFlowTabsTests.NewItemOpensAFlowTab;
 var
   Frame: TTyNewItemFlowFrame;
 begin
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   Frame := NewItemFrame;
   AssertTrue('the active tab is a flow tab',
     FForm.EditorTabs[FForm.EditorTabs.Active].Kind = etkFlow);
@@ -1086,10 +1086,10 @@ begin
   Index := FForm.EditorTabs.IndexOfFlow('new-item');
   AssertTrue('the command opens the flow', Index >= 0);
   AssertTrue('the tab closes again', FForm.CloseTab(Index));
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   AssertTrue('the menu opens the flow',
     FForm.EditorTabs.IndexOfFlow('new-item') >= 0);
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   Count := 0;
   for Index := 0 to FForm.EditorTabs.Count - 1 do
     if FForm.EditorTabs[Index].Kind = etkFlow then
@@ -1101,7 +1101,7 @@ procedure TMainFormFlowTabsTests.NextWaitsForATemplate;
 var
   Frame: TTyNewItemFlowFrame;
 begin
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   Frame := NewItemFrame;
   AssertFalse('Next is disabled with no template', Frame.NextButton.Enabled);
   AssertFalse('Back is disabled on the first step', Frame.BackButton.Enabled);
@@ -1121,7 +1121,7 @@ procedure TMainFormFlowTabsTests.TemplatesListByCategory;
 var
   Panel: TTyListGroupPanel;
 begin
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   Panel := NewItemFrame.TemplateGroups;
   AssertEquals('projects and items', 2, Panel.GroupCount);
   AssertEquals('projects first', 'Projects', Panel.GroupCaption[0]);
@@ -1135,7 +1135,7 @@ procedure TMainFormFlowTabsTests.InputsFollowTheChosenTemplate;
 var
   Frame: TTyNewItemFlowFrame;
 begin
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   Frame := NewItemFrame;
   ChooseTemplate('Console Project');
   Press(Frame.NextButton);
@@ -1164,7 +1164,7 @@ var
   Frame: TTyNewItemFlowFrame;
   Projects, Usual: string;
 begin
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   Frame := NewItemFrame;
   Usual := Frame.TargetFolderEdit.Text;
   Projects := FRoot + 'projects' + PathDelim;
@@ -1201,7 +1201,7 @@ procedure TMainFormFlowTabsTests.TheFolderDialogFillsTheTargetFolder;
 var
   Frame: TTyNewItemFlowFrame;
 begin
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   Frame := NewItemFrame;
   Frame.TargetFolderEdit.Text := FRoot + 'before';
   BrowseAnswer := FRoot + 'chosen';
@@ -1299,7 +1299,7 @@ var
   Index: Integer;
   TemplateId: string;
 begin
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   Frame := NewItemFrame;
   AssertEquals('no template yet', '', Frame.ChosenId);
   for Index := 0 to FForm.Controller.TemplateCatalog.Count - 1 do
@@ -1326,7 +1326,7 @@ begin
     'Project name', True, True);
   Manifest.AddParameter('2nd value', tikFileName, 'second', '', True, True);
   FForm.Controller.TemplateCatalog.Register(Manifest);
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   Frame := NewItemFrame;
   ChooseTemplate('Dashed Item');
   Press(Frame.NextButton);
@@ -1352,7 +1352,7 @@ begin
   Manifest.AddParameter('Name', tikFileName, 'upper', '', True, True);
   Manifest.AddParameter('name', tikFileName, 'lower', '', True, True);
   FForm.Controller.TemplateCatalog.Register(Manifest);
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   Frame := NewItemFrame;
   ChooseTemplate('Cased Item');
   Press(Frame.NextButton);
@@ -1373,7 +1373,7 @@ begin
     TemplateSourceBuiltin, '1.0.0', takItem);
   Manifest.SetUnavailableReason('the Designer Host is missing');
   FForm.Controller.TemplateCatalog.Register(Manifest);
-  ChooseFromMenu('&File', 'New Item...');
+  ChooseFromMenu('&Project', 'New Project or Item...');
   Frame := NewItemFrame;
   ChooseTemplate('Needs A Host (unavailable)');
   AssertFalse('Next stays disabled', Frame.NextButton.Enabled);
@@ -1878,7 +1878,7 @@ begin
   FForm.FilterCommandCenter('deploy');
   Rows := FForm.QuickPickTitlesForTest;
   AssertEquals('only the command matches', 1, Length(Rows));
-  AssertEquals('and it is the Deploy command', 'Deploy', Rows[0]);
+  AssertEquals('and it is the Deploy command', 'Deploy...', Rows[0]);
 end;
 
 

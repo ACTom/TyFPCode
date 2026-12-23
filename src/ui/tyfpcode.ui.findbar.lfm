@@ -1,0 +1,172 @@
+object TyFindBarFrame: TTyFindBarFrame
+  Left = 0
+  Height = 64
+  Top = 0
+  Width = 640
+  ClientHeight = 64
+  ClientWidth = 640
+  TabOrder = 0
+  object FindRow: TTyPanel
+    Left = 0
+    Height = 32
+    Top = 0
+    Width = 640
+    Align = alTop
+    Caption = ''
+    StyleClass = 'square'
+    TabOrder = 0
+    object FindEdit: TTyEdit
+      Left = 8
+      Height = 24
+      Top = 4
+      Width = 260
+      Align = alLeft
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 4
+      BorderSpacing.Bottom = 4
+      TabOrder = 0
+      TextHint = 'Find'
+    end
+    object CaseButton: TTySpeedButton
+      Left = 272
+      Height = 24
+      Top = 4
+      Width = 24
+      Align = alLeft
+      AllowAllUp = True
+      BorderSpacing.Left = 4
+      BorderSpacing.Top = 4
+      BorderSpacing.Bottom = 4
+      Caption = ''
+      GlyphName = 'case-sensitive'
+      GroupIndex = 1
+      Hint = 'Match Case'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object WordButton: TTySpeedButton
+      Left = 300
+      Height = 24
+      Top = 4
+      Width = 24
+      Align = alLeft
+      AllowAllUp = True
+      BorderSpacing.Left = 4
+      BorderSpacing.Top = 4
+      BorderSpacing.Bottom = 4
+      Caption = ''
+      GlyphName = 'whole-word'
+      GroupIndex = 2
+      Hint = 'Match Whole Word'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object PreviousButton: TTySpeedButton
+      Left = 332
+      Height = 24
+      Top = 4
+      Width = 24
+      Align = alLeft
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 4
+      BorderSpacing.Bottom = 4
+      Caption = ''
+      GlyphName = 'arrow-up'
+      Hint = 'Previous Match'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object FindNextButton: TTySpeedButton
+      Left = 360
+      Height = 24
+      Top = 4
+      Width = 24
+      Align = alLeft
+      BorderSpacing.Left = 4
+      BorderSpacing.Top = 4
+      BorderSpacing.Bottom = 4
+      Caption = ''
+      GlyphName = 'arrow-down'
+      Hint = 'Next Match'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object CloseButton: TTySpeedButton
+      Left = 612
+      Height = 24
+      Top = 4
+      Width = 24
+      Align = alRight
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 4
+      BorderSpacing.Bottom = 4
+      Caption = ''
+      GlyphName = 'x'
+      Hint = 'Close'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object CountLabel: TTyLabel
+      Left = 396
+      Height = 32
+      Top = 0
+      Width = 212
+      Align = alClient
+      AutoSize = False
+      BorderSpacing.Left = 12
+      Caption = ''
+      Layout = tlCenter
+    end
+  end
+  object ReplaceRow: TTyPanel
+    Left = 0
+    Height = 32
+    Top = 32
+    Width = 640
+    Align = alTop
+    Caption = ''
+    StyleClass = 'square'
+    TabOrder = 1
+    object ReplaceEdit: TTyEdit
+      Left = 8
+      Height = 24
+      Top = 4
+      Width = 260
+      Align = alLeft
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 4
+      BorderSpacing.Bottom = 4
+      TabOrder = 0
+      TextHint = 'Replace with'
+    end
+    object ReplaceButton: TTyButton
+      Left = 276
+      Height = 24
+      Top = 4
+      Width = 84
+      Align = alLeft
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 4
+      BorderSpacing.Bottom = 4
+      Caption = 'Replace'
+      TabOrder = 1
+    end
+    object ReplaceAllButton: TTyButton
+      Left = 368
+      Height = 24
+      Top = 4
+      Width = 84
+      Align = alLeft
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 4
+      BorderSpacing.Bottom = 4
+      Caption = 'Replace All'
+      TabOrder = 2
+    end
+  end
+end

@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, Forms, fpcunit, testregistry, ATSynEdit, ATSynEdit_Commands,
-  tyfpcode.core.document, tyfpcode.core.textsurface, tyfpcode.ui.editorview, test_support;
+  tyfpcode.core.document, tyfpcode.core.textsurface, tyfpcode.ui.editorview, tyfpcode.ui.editorchange,
+  test_support;
 
 type
   TEditorSurfaceTests = class(TTestCase)
@@ -27,6 +28,7 @@ type
     procedure ADocumentShownAgainKeepsItsPlaceAndItsUndo;
     procedure ADocumentChangedMeanwhileShowsItsNewText;
     procedure AForgottenDocumentLeavesNothingBehind;
+    procedure ANewTextIsTakenAsOneStep;
   end;
 
 implementation
@@ -200,6 +202,42 @@ begin
     FreeAndNil(FView);
     Second.Free;
     First.Free;
+  end;
+end;
+
+procedure TEditorSurfaceTests.ANewTextIsTakenAsOneStep;
+const
+  Before = 'one'#10'two'#10'three'#10'four'#10;
+  Texts: array[0..8] of string = ('one'#10'2'#10'three'#10'four'#10,
+    'one'#10'two'#10'new'#10'newer'#10'three'#10'four'#10,
+    'one'#10'four'#10, 'zero'#10'one'#10'two'#10'three'#10'four'#10,
+    'one'#10'two'#10'three'#10'four'#10'five'#10, 'one'#10'two'#10'three',
+    'one'#10'two'#10'three'#10'four', 'x',
+    'one'#10'2'#10'three'#10'4'#10'5'#10);
+var
+  Index: Integer;
+  Steps: Integer;
+begin
+  FEditor.ModeReadOnly := False;
+  for Index := 0 to High(Texts) do
+  begin
+    FEditor.Text := Before;
+    FEditor.Strings.ClearUndo;
+    FEditor.DoCaretSingle(1, 0);
+    TakeEditorText(FEditor, UTF8Decode(Texts[Index]));
+    AssertEquals('the text ' + IntToStr(Index), Texts[Index],
+      StringReplace(UTF8Encode(FEditor.Text), #13, '', [rfReplaceAll]));
+    AssertTrue('the caret stays on the first line or follows it',
+      FEditor.Carets[0].PosY <= 1);
+    Steps := 0;
+    while (FEditor.UndoCount > 0) and (Steps < 9) do
+    begin
+      FEditor.DoCommand(cCommand_Undo, TATCommandInvoke.MenuMain);
+      Inc(Steps);
+    end;
+    AssertEquals('one undo takes it back', 1, Steps);
+    AssertEquals('to what was there', Before,
+      StringReplace(UTF8Encode(FEditor.Text), #13, '', [rfReplaceAll]));
   end;
 end;
 

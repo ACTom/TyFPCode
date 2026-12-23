@@ -159,6 +159,7 @@ begin
   AssertNotNull('the View menu exists', ViewTop);
   ThemeTop := ViewTop.Find('Theme');
   AssertNotNull('View has a Theme menu', ThemeTop);
+  ThemeTop.OnClick(ThemeTop);
   Result := ThemeTop.Find(ACaption);
   AssertNotNull('Theme offers ' + ACaption, Result);
 end;

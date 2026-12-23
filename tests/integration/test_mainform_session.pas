@@ -10,7 +10,7 @@ uses
   ATSynEdit, tyControls.PageControl,
   tyfpcode.core.document, tyfpcode.core.documentstore,
   tyfpcode.core.journal, tyfpcode.core.settings, tyfpcode.core.workspace,
-  tyfpcode.app.editortabs, tyfpcode.app.notifications, tyfpcode.mainform,
+  tyfpcode.app.editortabs, tyfpcode.app.notifications, tyfpcode.mainform, tyfpcode.app.commands,
   tyfpcode.app.controller, tyfpcode.ui.projectsframe, tyControls.TreeView,
   test_support, test_controller;
 

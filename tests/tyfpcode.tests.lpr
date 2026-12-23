@@ -216,6 +216,7 @@ uses
   test_linecomment,
   test_places,
   test_mainform_keybindings,
+  test_mainform_commands,
   test_presentation,
   test_mainform_toolwindow,
   test_mainform_terminallinks,
