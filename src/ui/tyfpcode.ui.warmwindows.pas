@@ -13,17 +13,6 @@ const
   WarmRestShare = 2;
 
 type
-  TTyReadyPopover = class(TTyPopover)
-  private
-    FHome: TWinControl;
-    function HoldsContent: Boolean;
-    procedure OpenWindowUnseen;
-  public
-    procedure Prepare;
-    procedure ReturnContent;
-    property PopupWindow;
-  end;
-
   TTyWindowWarmer = class
   private
     FDone: Boolean;
@@ -34,7 +23,7 @@ type
   public
     constructor Create(ARoot: TWinControl);
     destructor Destroy; override;
-    procedure AddPopover(APopover: TTyReadyPopover);
+    procedure AddPopover(APopover: TTyPopover);
     procedure NoteInput(ANow: QWord);
     function Step(ANow: QWord): Boolean;
     property Done: Boolean read FDone;
@@ -44,54 +33,6 @@ implementation
 
 uses
   Math, SysUtils, Forms;
-
-function TTyReadyPopover.HoldsContent: Boolean;
-begin
-  Result := Assigned(PopupWindow) and (Content.Parent = PopupWindow);
-end;
-
-procedure TTyReadyPopover.OpenWindowUnseen;
-var
-  Hidden, Shown: TNotifyEvent;
-begin
-  Shown := OnShow;
-  Hidden := OnHide;
-  OnShow := nil;
-  OnHide := nil;
-  try
-    BeginShowing(Rect(0, 0, 0, 0), Screen.WorkAreaRect,
-      Screen.PixelsPerInch);
-    Hide;
-  finally
-    OnShow := Shown;
-    OnHide := Hidden;
-  end;
-end;
-
-procedure TTyReadyPopover.Prepare;
-var
-  Window: TCustomForm;
-begin
-  if Showing or not Assigned(Content) then
-    Exit;
-  Window := GetParentForm(Content);
-  if not Assigned(Window) then
-    Exit;
-  if not Assigned(PopupWindow) then
-    OpenWindowUnseen;
-  if HoldsContent or
-    (Window.PixelsPerInch <> PopupWindow.PixelsPerInch) then
-    Exit;
-  FHome := Content.Parent;
-  Content.Parent := PopupWindow;
-end;
-
-procedure TTyReadyPopover.ReturnContent;
-begin
-  if Showing or not Assigned(Content) or not HoldsContent then
-    Exit;
-  Content.Parent := FHome;
-end;
 
 function NextWithoutWindow(AControl: TWinControl): TWinControl;
 var
@@ -123,7 +64,7 @@ begin
   inherited Destroy;
 end;
 
-procedure TTyWindowWarmer.AddPopover(APopover: TTyReadyPopover);
+procedure TTyWindowWarmer.AddPopover(APopover: TTyPopover);
 begin
   FPopovers.Add(APopover);
 end;
@@ -135,17 +76,21 @@ end;
 
 function TTyWindowWarmer.BuildNext: Boolean;
 var
+  Content, Next: TWinControl;
   Index: Integer;
-  Next: TWinControl;
-  Popover: TTyReadyPopover;
 begin
   Next := nil;
   for Index := 0 to FPopovers.Count - 1 do
   begin
-    Popover := TTyReadyPopover(FPopovers[Index]);
-    Popover.Prepare;
-    if Popover.HoldsContent then
-      Next := NextWithoutWindow(Popover.PopupWindow);
+    Content := TTyPopover(FPopovers[Index]).Content as TWinControl;
+    if not Content.HandleAllocated then
+    begin
+      TTyPopover(FPopovers[Index]).Prepare;
+      if Content.HandleAllocated then
+        Exit(True);
+    end
+    else
+      Next := NextWithoutWindow(Content);
     if Assigned(Next) then
       Break;
   end;

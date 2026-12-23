@@ -181,7 +181,7 @@ type
     FRenameFrame: TTyRenameFrame;
     FRenameLine: Integer;
     FRenameOldName: string;
-    FRenamePopover: TTyReadyPopover;
+    FRenamePopover: TTyPopover;
     FRenameTextPath: string;
     FRenameText: UnicodeString;
     FRenameWanted: TTyRenameStep;
@@ -305,7 +305,7 @@ type
     FCenterRegistry: TTyCommandRegistry;
     FCenterEngine: TTyCommandCenter;
     FCenterItems: TTyCenterItems;
-    FQuickPick: TTyReadyPopover;
+    FQuickPick: TTyPopover;
     FQuickPickFrame: TTyQuickPickFrame;
     FQuickPickList: TTyQuickPickList;
     FQuickPickItems: TTyPickItems;
@@ -318,7 +318,7 @@ type
     FOpenOperationId: string;
     FOpenOperationKind: TAppOperationState;
     FNotificationsFrame: TTyNotificationsFrame;
-    FNotificationsPopover: TTyReadyPopover;
+    FNotificationsPopover: TTyPopover;
     FWarmer: TTyWindowWarmer;
     FLayoutUnsaved: Boolean;
     FLayoutRefused: Boolean;
@@ -803,9 +803,6 @@ type
       Operation: TOperation); override;
   public
     destructor Destroy; override;
-    procedure AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
-      const AFromPPI, AToPPI, AOldFormWidth,
-      ANewFormWidth: Integer); override;
     procedure OpenCommandCenter;
     procedure CloseCommandCenter;
     procedure SelectTheme(ATheme: TTyProductTheme);
@@ -1675,19 +1672,6 @@ begin
     FWarmer.NoteInput(GetTickCount64);
 end;
 
-procedure TMainForm.AutoAdjustLayout(AMode: TLayoutAdjustmentPolicy;
-  const AFromPPI, AToPPI, AOldFormWidth, ANewFormWidth: Integer);
-begin
-  if Assigned(FQuickPick) then
-    FQuickPick.ReturnContent;
-  if Assigned(FRenamePopover) then
-    FRenamePopover.ReturnContent;
-  if Assigned(FNotificationsPopover) then
-    FNotificationsPopover.ReturnContent;
-  inherited AutoAdjustLayout(AMode, AFromPPI, AToPPI, AOldFormWidth,
-    ANewFormWidth);
-end;
-
 procedure TMainForm.RestoreExplorerSections;
 begin
   if not Assigned(FExplorerSections) then
@@ -2370,13 +2354,14 @@ begin
   FQuickPickFrame.OnQueryChange := @HandleQuickPickQueryChange;
   FQuickPickFrame.OnInvokeRequest := @HandleQuickPickInvokeRequest;
   FQuickPickFrame.OnCloseRequest := @HandleQuickPickCloseRequest;
-  FQuickPick := TTyReadyPopover.Create(Self);
+  FQuickPick := TTyPopover.Create(Self);
   FQuickPick.Name := 'QuickPickPopover';
   FQuickPick.ShowArrow := False;
   FQuickPick.AnimationsEnabled := False;
   FQuickPick.CloseOnEscape := True;
   FQuickPick.CloseOnClickOutside := True;
   FQuickPick.Content := FQuickPickFrame;
+  FQuickPick.KeepContent := True;
   FQuickPick.OnShow := @HandleQuickPickShow;
   FQuickPick.OnHide := @HandleQuickPickHide;
   FRenameFrame := TTyRenameFrame.Create(Self);
@@ -2386,13 +2371,14 @@ begin
   FRenameFrame.OnApplyRequest := @HandleRenameApplyRequest;
   FRenameFrame.OnPreviewRequest := @HandleRenamePreviewRequest;
   FRenameFrame.OnCancelRequest := @HandleRenameCancelRequest;
-  FRenamePopover := TTyReadyPopover.Create(Self);
+  FRenamePopover := TTyPopover.Create(Self);
   FRenamePopover.Name := 'RenamePopover';
   FRenamePopover.CloseOnEscape := False;
   FRenamePopover.ShowArrow := True;
   FRenamePopover.Placement := ppBottomLeft;
   FRenamePopover.AnimationsEnabled := False;
   FRenamePopover.Content := FRenameFrame;
+  FRenamePopover.KeepContent := True;
   FRenamePopover.OnShow := @HandleRenameShow;
   FRenamePopover.OnHide := @HandleRenameHide;
 
@@ -2409,7 +2395,7 @@ begin
   FNotificationsFrame.Parent := Surface;
   FNotificationsFrame.OnRowActivate := @HandleNotificationsRowActivate;
   FNotificationsFrame.OnClearRequest := @HandleNotificationsClear;
-  FNotificationsPopover := TTyReadyPopover.Create(Self);
+  FNotificationsPopover := TTyPopover.Create(Self);
   FNotificationsPopover.Name := 'NotificationsPopover';
   FNotificationsPopover.ShowArrow := True;
   FNotificationsPopover.Placement := ppTopRight;
@@ -2417,6 +2403,7 @@ begin
   FNotificationsPopover.CloseOnEscape := True;
   FNotificationsPopover.CloseOnClickOutside := True;
   FNotificationsPopover.Content := FNotificationsFrame;
+  FNotificationsPopover.KeepContent := True;
   FNotificationsPopover.OnShow := @HandleNotificationsShow;
   FNotificationsPopover.OnHide := @HandleNotificationsHide;
   FNotificationProducer := TTyNotificationProducer.Create(FNotifications);
@@ -3505,7 +3492,6 @@ begin
   RenderQuickPick;
   Anchor := CommandCenterButton.ClientToScreen(Point(0, 0));
   FQuickPick.Target := QuickPickOpener(AList);
-  FQuickPick.Prepare;
   FQuickPick.ShowAt(Rect(Anchor.X, Anchor.Y,
     Anchor.X + CommandCenterButton.Width,
     Anchor.Y + CommandCenterButton.Height));

@@ -27,9 +27,7 @@ type
     procedure InputPutsItOff;
     procedure ItIsDoneWhenEveryControlHasItsWindow;
     procedure ASlowStepIsFollowedByALongerPause;
-    procedure APreparedPopoverHoldsItsContentWithoutShowing;
-    procedure APreparedPopoverKeepsItsContentsWindows;
-    procedure AReturnedPopoverGivesItsContentBack;
+    procedure APopoverIsMadeReadyWithoutShowing;
   end;
 
 implementation
@@ -129,18 +127,6 @@ begin
   AssertTrue('the page has its window', FEdit.HandleAllocated);
 end;
 
-procedure TWarmWindowsTests.AReturnedPopoverGivesItsContentBack;
-var
-  Popover: TTyReadyPopover;
-begin
-  Popover := TTyReadyPopover.Create(FForm);
-  Popover.Content := FHidden;
-  Popover.Prepare;
-  Popover.ReturnContent;
-  AssertTrue('the content is home again', FHidden.Parent = FForm);
-  AssertFalse('still hidden', FHidden.Visible);
-end;
-
 procedure TWarmWindowsTests.ASlowStepIsFollowedByALongerPause;
 var
   Later: TTyPanel;
@@ -162,39 +148,29 @@ begin
   AssertTrue('and gets its window', Later.HandleAllocated);
 end;
 
-procedure TWarmWindowsTests.APreparedPopoverHoldsItsContentWithoutShowing;
+procedure TWarmWindowsTests.APopoverIsMadeReadyWithoutShowing;
 var
-  Popover: TTyReadyPopover;
-begin
-  Popover := TTyReadyPopover.Create(FForm);
-  Popover.Content := FHidden;
-  Popover.OnShow := @NoteShow;
-  Popover.OnHide := @NoteShow;
-  Popover.Prepare;
-  AssertFalse('it does not show', Popover.Showing);
-  AssertNotNull('its window stands ready', Popover.PopupWindow);
-  AssertFalse('unseen', Popover.PopupWindow.Visible);
-  AssertTrue('and holds the content', FHidden.Parent = Popover.PopupWindow);
-  AssertFalse('which stays hidden', FHidden.Visible);
-  AssertEquals('nobody is told of a show', 0, FShown);
-end;
-
-procedure TWarmWindowsTests.APreparedPopoverKeepsItsContentsWindows;
-var
-  Popover: TTyReadyPopover;
+  Popover: TTyPopover;
   Before: THandle;
 begin
-  Popover := TTyReadyPopover.Create(FForm);
+  Popover := TTyPopover.Create(FForm);
   Popover.AnimationsEnabled := False;
   Popover.Content := FHidden;
-  Popover.Prepare;
-  Popover.ShowAt(Rect(60, 60, 80, 80));
-  AssertTrue('the content shows', FEdit.IsVisible);
+  Popover.KeepContent := True;
+  Popover.OnShow := @NoteShow;
+  Popover.OnHide := @NoteShow;
+  FWarmer.AddPopover(Popover);
+  AssertTrue('the popover is built first', FWarmer.Step(Start + WarmQuietMs));
+  AssertTrue('with what is in it', FEdit.HandleAllocated);
+  AssertFalse('it does not show', Popover.Showing);
+  AssertEquals('and nobody is told of a show', 0, FShown);
+  AssertFalse('then there is nothing left',
+    FWarmer.Step(Start + 60000));
+  AssertTrue(FWarmer.Done);
   Before := FEdit.Handle;
-  Popover.Hide;
-  AssertFalse('it is gone', FHidden.Visible);
   Popover.ShowAt(Rect(60, 60, 80, 80));
-  AssertTrue('the same window comes back', FEdit.Handle = Before);
+  AssertTrue('it shows', FEdit.IsVisible);
+  AssertTrue('the window made ahead', FEdit.Handle = Before);
   Popover.Hide;
 end;
 
