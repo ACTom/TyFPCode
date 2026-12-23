@@ -66,6 +66,7 @@ type
     procedure AKeywordInCapitalsIsComplete;
     procedure EveryCaretGetsTheName;
     procedure SuggestSaysWhyThereIsNothing;
+    procedure AKeyIsNotKeptWaitingByTheList;
   end;
 
 implementation
@@ -814,6 +815,32 @@ begin
     Wait(20);
   AssertTrue('the trouble is told: ' + Form.OutputTextForTest,
     Pos('expected', Form.OutputTextForTest) > 0);
+end;
+
+procedure TMainFormCodeHintsTests.AKeyIsNotKeptWaitingByTheList;
+var
+  Before: Integer;
+begin
+  OpenThings;
+  NewLineAfter('AThing.SetLongName(''');
+  TypeText('s');
+  Press(VK_SPACE, [ssCtrl]);
+  WaitForList('SetLength');
+  Before := Length(Form.Hints.List.Titles);
+  TypeText('etlen');
+  AssertEquals('the list follows after the key', Before,
+    Length(Form.Hints.List.Titles));
+  Press(VK_TAB);
+  AssertEquals('but what is accepted fits what was typed',
+    '  SetLength()', Line(Editor.Carets[0].PosY));
+  NewLineAfter('SetLength(');
+  TypeText('s');
+  Press(VK_SPACE, [ssCtrl]);
+  WaitForList('SetLength');
+  TypeText('etlen');
+  Form.Poll;
+  AssertTrue('at the next tick it is narrower',
+    Length(Form.Hints.List.Titles) < Before);
 end;
 
 initialization

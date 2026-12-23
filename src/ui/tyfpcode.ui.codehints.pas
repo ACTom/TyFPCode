@@ -25,6 +25,7 @@ type
     FAskedTyped: string;
     FAskAgainAt: QWord;
     FAskAt: QWord;
+    FNarrows: Boolean;
     FAskTries: Integer;
     FCallStamp: string;
     FListStamp: string;
@@ -112,6 +113,7 @@ type
     procedure ShowCall;
     procedure ShowInfoAt(const AHead, ANote, APlace: string);
     procedure ShowList(AKeepsRow: Boolean);
+    procedure NarrowNow;
     procedure TakeCompletion;
     procedure TakeCode;
     function LanguageReady: Boolean;
@@ -319,12 +321,12 @@ end;
 procedure TTyCodeHints.PlaceBeside(AFrame: TControl; AEditor: TATSynEdit;
   ALine, AX: Integer; AAbove: Boolean);
 var
-  LineHeight, Room, Top_: Integer;
+  Left_, LineHeight, Room, Top_: Integer;
   Place: TATPoint;
 begin
   Place := AEditor.CaretPosToClientPos(Point(AX, ALine));
   LineHeight := AEditor.TextCharSize.Y;
-  AFrame.Left := EnsureRange(AEditor.Left + Place.X, 0,
+  Left_ := EnsureRange(AEditor.Left + Place.X, 0,
     Max(0, FHost.ClientWidth - AFrame.Width));
   Room := FHost.ClientHeight;
   if AAbove then
@@ -340,7 +342,10 @@ begin
       (AEditor.Top + Place.Y - AFrame.Height - 2 >= 0) then
       Top_ := AEditor.Top + Place.Y - AFrame.Height - 2;
   end;
-  AFrame.Top := EnsureRange(Top_, 0, Max(0, Room - AFrame.Height));
+  Top_ := EnsureRange(Top_, 0, Max(0, Room - AFrame.Height));
+  AFrame.SetBounds(Left_, Top_, AFrame.Width, AFrame.Height);
+  if AFrame.Visible then
+    Exit;
   AFrame.Visible := True;
   AFrame.BringToFront;
 end;
@@ -356,6 +361,7 @@ begin
   FSession := False;
   FWaiting := False;
   FAskAt := 0;
+  FNarrows := False;
   FOpenAt := 0;
   FMoved := False;
   FController.ForgetAnswer(lrkCompletion);
@@ -520,10 +526,18 @@ begin
   FListStamp := StampOf(FEditor);
 end;
 
+procedure TTyCodeHints.NarrowNow;
+begin
+  if FNarrows and FSession then
+    ShowList(False);
+  FNarrows := False;
+end;
+
 procedure TTyCodeHints.TakeCompletion;
 var
   Answer: TTyLangResponse;
 begin
+  NarrowNow;
   if FSession and (FAskAt > 0) and (GetTickCount64 >= FAskAt) then
     AskCompletion;
   if FSession and FWaiting and
@@ -644,6 +658,7 @@ var
   Shift, After: TPoint;
   Start, Stop: Integer;
 begin
+  NarrowNow;
   if not FList.Visible or not FList.TryChosen(Chosen) then
     Exit;
   Editor := FEditor;
@@ -688,6 +703,8 @@ procedure TTyCodeHints.BeforeTyping(AEditor: TATSynEdit;
   const AText: string);
 begin
   HideInfo;
+  if FMoved then
+    NarrowNow;
   if not FList.Visible or not FMoved or (AEditor <> FEditor) or
     (Length(AText) <> 1) or not (AText[1] in AcceptingSigns) then
     Exit;
@@ -759,7 +776,8 @@ begin
     if FModel.Truncated and (TypedWord(Before(AEditor)) <> FAskedTyped) then
       FAskAt := GetTickCount64 +
         QWord(FPreferences.Number(PrefHintDelay));
-    ShowList(False);
+    FNarrows := True;
+    Wake;
   end;
 end;
 
@@ -796,6 +814,7 @@ var
   Chosen: TTyChoice;
 begin
   Result := True;
+  NarrowNow;
   if (AKey = VK_ESCAPE) and (AShift = []) then
   begin
     if not FList.Visible and not FCall.Visible and not FInfo.Visible then
