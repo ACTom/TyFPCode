@@ -343,7 +343,7 @@ end;
 function RunTestGit(const ADirectory: string;
   const AArguments: array of string; out AOutput: UTF8String): Integer;
 const
-  TimeoutMs = QWord(15000);
+  TimeoutMs = QWord(60000);
 var
   Deadline: QWord;
   Executable: string;

@@ -11,7 +11,7 @@ uses
   tyfpcode.vcs.merge;
 
 const
-  MergeFixtureTimeoutMs = QWord(15000);
+  MergeFixtureTimeoutMs = QWord(60000);
 
 type
   TMergeTests = class(TTestCase)

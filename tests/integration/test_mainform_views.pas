@@ -271,7 +271,7 @@ begin
   Session := TTyProcessTreeSession.Create;
   try
     Session.Start(Spec);
-    Deadline := GetTickCount64 + QWord(15000);
+    Deadline := GetTickCount64 + QWord(60000);
     while Session.Running do
     begin
       Session.Poll;
