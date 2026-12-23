@@ -163,10 +163,7 @@ begin
     ShowReason('');
     case FKind of
       okNumber:
-        begin
-          TTyNumericEdit(FEditor).MinValue := AOption.Least;
-          TTyNumericEdit(FEditor).MaxValue := AOption.Most;
-        end;
+        TTyNumericEdit(FEditor).EmptyAllowed := True;
       okChoice:
         begin
           TTyComboBox(FEditor).Items.Clear;

@@ -14,7 +14,14 @@ procedure TakeEditorText(AEditor: TATSynEdit; const AText: UnicodeString);
 implementation
 
 uses
-  Classes, tyfpcode.core.linecomment;
+  Classes, Math, tyfpcode.core.linecomment;
+
+type
+  TTyCaretPlace = record
+    Caret, Finish: TPoint;
+  end;
+
+  TTyCaretPlaces = array of TTyCaretPlace;
 
 procedure Finish(AEditor: TATSynEdit; ALine: Integer);
 begin
@@ -23,20 +30,30 @@ begin
   AEditor.Update(True);
 end;
 
-procedure ReplaceEditorLines(AEditor: TATSynEdit; AFirst: Integer;
-  const ALines: array of UnicodeString);
+function PutLines(AEditor: TATSynEdit; AFirst: Integer;
+  const ALines: array of UnicodeString): Boolean;
 var
   Index: Integer;
 begin
+  Result := False;
   AEditor.Strings.BeginUndoGroup;
   try
     for Index := 0 to High(ALines) do
       if AEditor.Strings.Lines[AFirst + Index] <> ALines[Index] then
+      begin
         AEditor.Strings.Lines[AFirst + Index] := ALines[Index];
+        Result := True;
+      end;
   finally
     AEditor.Strings.EndUndoGroup;
   end;
-  Finish(AEditor, AFirst);
+end;
+
+procedure ReplaceEditorLines(AEditor: TATSynEdit; AFirst: Integer;
+  const ALines: array of UnicodeString);
+begin
+  if PutLines(AEditor, AFirst, ALines) then
+    Finish(AEditor, AFirst);
 end;
 
 function SplitLines(const AText: UnicodeString): TTyTextLines;
@@ -75,10 +92,55 @@ begin
   end;
 end;
 
+function ReadCarets(AEditor: TATSynEdit): TTyCaretPlaces;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  SetLength(Result, AEditor.Carets.Count);
+  for Index := 0 to High(Result) do
+  begin
+    Result[Index].Caret := Point(AEditor.Carets[Index].PosX,
+      AEditor.Carets[Index].PosY);
+    Result[Index].Finish := Point(AEditor.Carets[Index].EndX,
+      AEditor.Carets[Index].EndY);
+  end;
+end;
+
+procedure PutCarets(AEditor: TATSynEdit; const APlaces: TTyCaretPlaces;
+  ALastOld, AMoved: Integer);
+
+  function Moved(const APlace: TPoint): TPoint;
+  begin
+    Result := APlace;
+    if Result.Y < 0 then
+      Exit;
+    if Result.Y > ALastOld then
+      Inc(Result.Y, AMoved);
+    Result.Y := Min(Result.Y, AEditor.Strings.Count - 1);
+    Result.X := Min(Result.X, AEditor.Strings.LinesLen[Result.Y]);
+  end;
+
+var
+  Finish_, Start: TPoint;
+  Index: Integer;
+begin
+  for Index := 0 to High(APlaces) do
+  begin
+    Start := Moved(APlaces[Index].Caret);
+    Finish_ := Moved(APlaces[Index].Finish);
+    if Index = 0 then
+      AEditor.DoCaretSingle(Start.X, Start.Y, Finish_.X, Finish_.Y)
+    else
+      AEditor.Carets.Add(Start.X, Start.Y, Finish_.X, Finish_.Y);
+  end;
+end;
+
 procedure TakeEditorText(AEditor: TATSynEdit; const AText: UnicodeString);
 var
   After, Shift: TPoint;
-  CaretX, CaretY, First, LastNew, LastOld, Top: Integer;
+  Carets: TTyCaretPlaces;
+  First, LastNew, LastOld, Top: Integer;
   Lines: TTyTextLines;
 begin
   Lines := SplitLines(AText);
@@ -96,52 +158,45 @@ begin
   end;
   if (LastOld < First) and (LastNew < First) then
     Exit;
-  CaretX := 0;
-  CaretY := 0;
-  if AEditor.Carets.Count > 0 then
-  begin
-    CaretX := AEditor.Carets[0].PosX;
-    CaretY := AEditor.Carets[0].PosY;
-  end;
+  Carets := ReadCarets(AEditor);
   Top := AEditor.LineTop;
-  AEditor.Strings.BeginUndoGroup;
-  try
-    if LastOld < First then
-    begin
-      if First < AEditor.Strings.Count then
-        AEditor.Strings.TextReplaceRange(0, First, 0, First,
-          Joined(Lines, First, LastNew) + #10, Shift, After, False)
+  if LastOld = LastNew then
+    PutLines(AEditor, First, Copy(Lines, First, LastNew - First + 1))
+  else
+  begin
+    AEditor.Strings.BeginUndoGroup;
+    try
+      if LastOld < First then
+      begin
+        if First < AEditor.Strings.Count then
+          AEditor.Strings.TextReplaceRange(0, First, 0, First,
+            Joined(Lines, First, LastNew) + #10, Shift, After, False)
+        else
+          AEditor.Strings.TextReplaceRange(
+            AEditor.Strings.LinesLen[First - 1], First - 1,
+            AEditor.Strings.LinesLen[First - 1], First - 1,
+            #10 + Joined(Lines, First, LastNew), Shift, After, False);
+      end
+      else if LastNew < First then
+      begin
+        if LastOld + 1 < AEditor.Strings.Count then
+          AEditor.Strings.TextReplaceRange(0, First, 0, LastOld + 1, '',
+            Shift, After, False)
+        else if First > 0 then
+          AEditor.Strings.TextReplaceRange(
+            AEditor.Strings.LinesLen[First - 1], First - 1,
+            AEditor.Strings.LinesLen[LastOld], LastOld, '', Shift, After,
+            False);
+      end
       else
-        AEditor.Strings.TextReplaceRange(
-          AEditor.Strings.LinesLen[First - 1], First - 1,
-          AEditor.Strings.LinesLen[First - 1], First - 1,
-          #10 + Joined(Lines, First, LastNew), Shift, After, False);
-    end
-    else if LastNew < First then
-    begin
-      if LastOld + 1 < AEditor.Strings.Count then
-        AEditor.Strings.TextReplaceRange(0, First, 0, LastOld + 1, '',
-          Shift, After, False)
-      else if First > 0 then
-        AEditor.Strings.TextReplaceRange(
-          AEditor.Strings.LinesLen[First - 1], First - 1,
-          AEditor.Strings.LinesLen[LastOld], LastOld, '', Shift, After,
-          False);
-    end
-    else
-      AEditor.Strings.TextReplaceRange(0, First,
-        AEditor.Strings.LinesLen[LastOld], LastOld,
-        Joined(Lines, First, LastNew), Shift, After, False);
-  finally
-    AEditor.Strings.EndUndoGroup;
+        AEditor.Strings.TextReplaceRange(0, First,
+          AEditor.Strings.LinesLen[LastOld], LastOld,
+          Joined(Lines, First, LastNew), Shift, After, False);
+    finally
+      AEditor.Strings.EndUndoGroup;
+    end;
   end;
-  if CaretY > LastOld then
-    Inc(CaretY, LastNew - LastOld);
-  if CaretY >= AEditor.Strings.Count then
-    CaretY := AEditor.Strings.Count - 1;
-  if CaretX > AEditor.Strings.LinesLen[CaretY] then
-    CaretX := AEditor.Strings.LinesLen[CaretY];
-  AEditor.DoCaretSingle(CaretX, CaretY);
+  PutCarets(AEditor, Carets, LastOld, LastNew - LastOld);
   Finish(AEditor, First);
   AEditor.LineTop := Top;
 end;

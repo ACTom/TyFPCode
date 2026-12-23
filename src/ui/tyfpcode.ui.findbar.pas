@@ -10,6 +10,8 @@ uses
   tyControls.GlyphButtons, tyControls.TyLabel, tyfpcode.core.find;
 
 type
+  TTyFocusedEditorFunc = function: TATSynEdit of object;
+
   TTyFindTextFunc = function(out AText: UnicodeString;
     out AVersion: QWord): Boolean of object;
 
@@ -27,7 +29,10 @@ type
     ReplaceButton: TTyButton;
     ReplaceAllButton: TTyButton;
   private
+    FCloseWanted: Boolean;
     FEditor: TATSynEdit;
+    FHome: TATSynEdit;
+    FOnFocused: TTyFocusedEditorFunc;
     FFinder: TTyFinder;
     FMatches: TTyFindMatches;
     FNeedle: string;
@@ -53,16 +58,19 @@ type
     procedure Select(AIndex: Integer);
     procedure ShowCount;
     procedure ShowReplace(AShown: Boolean);
+    procedure TakeEditor;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    procedure Bind(AEditor: TATSynEdit; AText: TTyFindTextFunc);
+    procedure Bind(AEditor: TATSynEdit; AFocused: TTyFocusedEditorFunc;
+      AText: TTyFindTextFunc);
     procedure Open(AReplace: Boolean);
     procedure CloseBar;
     procedure Poll;
     procedure Step(AForward: Boolean);
     procedure ReplaceCurrent;
     procedure ReplaceAll;
+    property Editor: TATSynEdit read FEditor;
     property OnClosed: TNotifyEvent read FOnClosed write FOnClosed;
     property OnJump: TNotifyEvent read FOnJump write FOnJump;
   end;
@@ -108,10 +116,24 @@ begin
   inherited Destroy;
 end;
 
-procedure TTyFindBarFrame.Bind(AEditor: TATSynEdit; AText: TTyFindTextFunc);
+procedure TTyFindBarFrame.Bind(AEditor: TATSynEdit;
+  AFocused: TTyFocusedEditorFunc; AText: TTyFindTextFunc);
 begin
+  FHome := AEditor;
   FEditor := AEditor;
+  FOnFocused := AFocused;
   FOnText := AText;
+end;
+
+procedure TTyFindBarFrame.TakeEditor;
+var
+  Wanted: TATSynEdit;
+begin
+  Wanted := FOnFocused();
+  if Assigned(Wanted) then
+    FEditor := Wanted
+  else if not FEditor.Visible then
+    FEditor := FHome;
 end;
 
 function TTyFindBarFrame.Options: TTyFindOptions;
@@ -133,6 +155,8 @@ procedure TTyFindBarFrame.Open(AReplace: Boolean);
 var
   Selected: string;
 begin
+  TakeEditor;
+  FCloseWanted := False;
   Selected := UTF8Encode(FEditor.TextSelected);
   if (Selected <> '') and (Pos(#10, Selected) = 0) and
     (Pos(#13, Selected) = 0) then
@@ -147,6 +171,7 @@ end;
 
 procedure TTyFindBarFrame.CloseBar;
 begin
+  FCloseWanted := False;
   Visible := False;
   if Assigned(FOnClosed) then
     FOnClosed(Self);
@@ -227,6 +252,7 @@ procedure TTyFindBarFrame.Step(AForward: Boolean);
 var
   Index: Integer;
 begin
+  TakeEditor;
   if not Gather then
   begin
     ShowCount;
@@ -260,8 +286,11 @@ var
   Content: UnicodeString;
   Stamp: QWord;
 begin
+  if FCloseWanted then
+    CloseBar;
   if not Visible then
     Exit;
+  TakeEditor;
   Stamp := 0;
   if Assigned(FOnText) then
     FOnText(Content, Stamp);
@@ -361,7 +390,7 @@ end;
 
 procedure TTyFindBarFrame.HandleCloseClick(Sender: TObject);
 begin
-  CloseBar;
+  FCloseWanted := True;
 end;
 
 procedure TTyFindBarFrame.HandleKeyDown(Sender: TObject; var Key: Word;
@@ -375,7 +404,7 @@ begin
   else if (Key = VK_RETURN) and ((Shift = []) or (Shift = [ssShift])) then
     Step(Shift = [])
   else if (Key = VK_ESCAPE) and (Shift = []) then
-    CloseBar
+    FCloseWanted := True
   else
     Exit;
   Key := 0;

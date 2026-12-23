@@ -49,7 +49,7 @@ resourcestring
 implementation
 
 uses
-  SysUtils, LCLType, tyControls.Edit, tyControls.Memo, tyControls.Terminal,
+  Math, SysUtils, LCLType, tyControls.Edit, tyControls.Memo, tyControls.Terminal,
   ATStringProc, ATSynEdit_Commands, ATSynEdit_Keymap,
   ATSynEdit_Keymap_Init, ATSynEdit_Carets, tyfpcode.core.linecomment,
   tyfpcode.ui.editorchange;
@@ -136,6 +136,9 @@ begin
       EditorKeys[Index].Keys1.Clear;
       EditorKeys[Index].Keys2.Clear;
     end;
+    Index := EditorKeys.IndexOf(cCommand_ToggleWordWrap);
+    if Index >= 0 then
+      EditorKeys[Index].Keys1.Clear;
   end;
   AEditor.Keymap := EditorKeys;
 end;
@@ -307,33 +310,40 @@ end;
 
 procedure TTyEditorCommands.ToggleComment(AEditor: TATSynEdit);
 var
-  Caret: TATCaretItem;
-  First, Index, Last: Integer;
+  First, Index, Last, Line, Next: Integer;
   Lines: TTyTextLines;
   Selected: Boolean;
   X1, X2, Y1, Y2: Integer;
 begin
-  if AEditor.Carets.Count = 0 then
-    Exit;
-  Caret := AEditor.Carets[0];
-  Caret.GetRange(X1, Y1, X2, Y2, Selected);
-  First := Caret.PosY;
-  Last := First;
-  if Selected then
-  begin
-    First := Y1;
-    Last := Y2;
-    if (X2 = 0) and (Last > First) then
-      Dec(Last);
+  Next := 0;
+  AEditor.Strings.BeginUndoGroup;
+  try
+    for Index := 0 to AEditor.Carets.Count - 1 do
+    begin
+      AEditor.Carets[Index].GetRange(X1, Y1, X2, Y2, Selected);
+      First := AEditor.Carets[Index].PosY;
+      Last := First;
+      if Selected then
+      begin
+        First := Y1;
+        Last := Y2;
+        if (X2 = 0) and (Last > First) then
+          Dec(Last);
+      end;
+      First := Max(First, Next);
+      if (First > Last) or not AEditor.Strings.IsIndexValid(First) or
+        not AEditor.Strings.IsIndexValid(Last) then
+        Continue;
+      Next := Last + 1;
+      Lines := nil;
+      SetLength(Lines, Last - First + 1);
+      for Line := 0 to High(Lines) do
+        Lines[Line] := AEditor.Strings.Lines[First + Line];
+      ReplaceEditorLines(AEditor, First, ToggleLineComment(Lines, FMark()));
+    end;
+  finally
+    AEditor.Strings.EndUndoGroup;
   end;
-  if not AEditor.Strings.IsIndexValid(First) or
-    not AEditor.Strings.IsIndexValid(Last) then
-    Exit;
-  Lines := nil;
-  SetLength(Lines, Last - First + 1);
-  for Index := 0 to High(Lines) do
-    Lines[Index] := AEditor.Strings.Lines[First + Index];
-  ReplaceEditorLines(AEditor, First, ToggleLineComment(Lines, FMark()));
 end;
 
 procedure TTyEditorCommands.Run(const AId: string);
