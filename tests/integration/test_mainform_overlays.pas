@@ -777,8 +777,13 @@ begin
   Dots := FForm.PixelsPerInch;
   FForm.AutoAdjustLayout(lapAutoAdjustForDPI, Dots, Dots * 2,
     FForm.Width, FForm.Width * 2);
-  AssertEquals('a hidden popover grows with a window that moves to a ' +
+  FForm.OpenCommandCenter;
+  AssertEquals('a popover opens at the size of a window that moved to a ' +
     'finer screen', Before * 2, Frame.Width);
+  FForm.CloseCommandCenter;
+  FForm.OpenCommandCenter;
+  AssertEquals('and does not grow again', Before * 2, Frame.Width);
+  FForm.CloseCommandCenter;
 end;
 
 procedure TMainFormOverlaysTests.ThePopoversKeepTheirWindowsBetweenShows;
