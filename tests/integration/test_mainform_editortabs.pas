@@ -12,7 +12,7 @@ uses
   tyfpcode.app.startcenter, tyfpcode.ui.welcomeframe, Menus, ATSynEdit,
   tyControls.Segmented, tyControls.Breadcrumb, tyControls.GlyphButtons,
   tyControls.HtmlLabel, tyControls.Card, tyfpcode.core.capability,
-  tyfpcode.ui.theme, tyControls.Base,
+  tyfpcode.ui.theme, tyControls.Base, tyControls.Controller,
   test_support, test_mainform_support, test_controller;
 
 type
@@ -220,8 +220,9 @@ begin
   AssertEquals('two tabs', 2, Strip.Tabs.Count);
   AssertEquals('named by file', 'a.pas', Strip.Tabs[0]);
   AssertEquals('in order', 'b.pas', Strip.Tabs[1]);
-  AssertFalse('a tab shows at once instead of fading in',
-    Strip.AnimationsEnabled);
+  AssertTrue('a tab may fade in', Strip.AnimationsEnabled);
+  AssertEquals('but only where the system animates',
+    Ord(tamFollowSystem), Ord(TyDefaultController.AnimationMode));
   AssertEquals('the newest is selected', 1, Strip.TabIndex);
 end;
 
