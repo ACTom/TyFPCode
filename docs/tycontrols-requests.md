@@ -207,7 +207,10 @@ R31～R42 的数字都是在这台虚拟机时钟异常时测的（F168），当
 - **实际**：控件把量出来的结果写进 published 的 `Constraints.MinWidth` / `Constraints.MinHeight`
   （`tyControls.Button.pas:1289`、`:1300`，`tyControls.CheckBox.pas:768`、`:773`，`tyControls.ButtonGroup.pas:2266`），
   流式写出时它们和开发者设的值分不出来，于是 `.lfm` 多出 `Constraints.MinHeight = 28` 这样的行，换主题之后值还会变。
+  反过来，开发者设过的值也保不住：`.lfm` 里写着 `Constraints.MinHeight = 50`、`Constraints.MinWidth = 150` 的 `TTyButton`，
+  载入之后是 19 和 29（2026-12-23，`0e2f47580`，标题 `Ok`）。
 - **影响**：打开窗体改一个属性，版本库里多出一串无关的改动；这些值跟着 `.lfm` 到了别的主题下就是错的，控件缩不回去。
+  开发者想让按钮至少多宽，运行时不起作用。
 - **建议**：量出来的下限放在控件自己的字段里，在 `ConstrainedResize` 或 `CalculatePreferredSize` 里生效，不去改 `Constraints`；
   或者让 `Constraints` 只在开发者改过时才写出。
 - **变通**：设计器宿主写 `.lfm` 时去掉这两项，除非改的正是 `Constraints`。
@@ -258,3 +261,16 @@ R31～R42 的数字都是在这台虚拟机时钟异常时测的（F168），当
 - **影响**：这类属性在属性列表里看不出还有编辑对话框。
 - **建议**：给 `TTyValueRow` 加一个 `HasDialog: Boolean`，和 `EditorKind` 互不相关。
 - **变通**：显示下拉列表，双击行名或按 Ctrl+Enter 打开对话框。
+
+### R48 `TTyMenuBar` 放到窗体上看不见，也不会自动关联
+
+状态：`requested`
+
+- **复现**：在 `TTyForm` 上放一个 `TMainMenu`（加几个菜单项），再放一个 `TTyMenuBar`，把它的 `Menu` 指向这个菜单。
+- **期望**：放下就看得见，像 `TTyTitleBar` 那样靠顶、占满宽度；窗体的 `MenuBar` 自动指向它，和 `TitleBar` 一样；
+  如果窗体上只有一个 `TMainMenu`，`Menu` 也可以一起填好。
+- **实际**：放下时宽度是 0（`.lfm` 里写成 `Width = 0`、`Height = 28`），设了 `Menu` 之后仍然是 0，画布上什么都没有，只能从组件树里选中它。
+  `TitleBar` 会自动关联，`MenuBar` 要自己设，不设的话快捷键不起作用。
+- **影响**：习惯了 LCL 的人放下 `TMainMenu` 就有菜单，在 `TTyForm` 上做完这些步骤仍看不到菜单，不知道哪里错了。
+- **建议**：给一个和 `TTyTitleBar` 一致的初始位置（`Align = alTop`）和默认宽度，并在放上窗体时关联 `MenuBar`。
+- **变通**：没有做；在对象检查器里设 `Align = alTop` 和窗体的 `MenuBar`。

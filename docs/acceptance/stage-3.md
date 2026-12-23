@@ -123,8 +123,8 @@ inspected and deleted; the three wizard route maps refuse a parent that is not a
 
 ### Found while doing it
 
-F175 to F186 in [`current.md`](../status/current.md), all fixed; F175, F176 and F184 to F186 were in the product before.
-Requests R43 to R47 went to [`tycontrols-requests.md`](../tycontrols-requests.md). Controls used for the
+F175 to F187 in [`current.md`](../status/current.md), all fixed; F175, F176 and F184 to F186 were in the product before.
+Requests R43 to R48 went to [`tycontrols-requests.md`](../tycontrols-requests.md). Controls used for the
 first time: `TTyListGroupPanel` as a palette, `TTyTabSet` in the inspector, `TTySearchBox`,
 `TTyToggleSwitch`, `TTySpinEdit`, `TTyTreeSelect`, `TTyTransfer`, `TTyAdvancedComboBox`, `TTyGearActivityIndicator`, `TTyEmpty`, `TTyAlert`'s actions.
 
@@ -142,7 +142,8 @@ first time: `TTyListGroupPanel` as a palette, `TTyTabSet` in the inspector, `TTy
 3. Change Caption, Color, Font (the dialog opens over the window), Anchors; select three controls and set
    one property for all. Ctrl+Z steps back through all of it.
 4. Double click a button: the unit shows its new handler. Back in Design, the Events page lists it.
-5. Place a TMainMenu: the menu editor opens under the form. Add a few items, move them, give one a shortcut.
+5. Place a TMainMenu: the menu editor opens under the form. Add a few items, move them, give one a shortcut. A
+   TyControls form shows it through a TTyMenuBar: set its Align to alTop and its Menu, and the form's MenuBar (R48).
 6. File > New Form, then Build and Run: the program runs and creates both forms.
 7. The box icon beside the search box opens Designer Packages. Move a package you use to the right and
    choose Build Designer; go on working. When it is ready its components are in the list.

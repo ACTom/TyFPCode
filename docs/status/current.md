@@ -4,7 +4,7 @@ This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
 Version: declared in the project files, currently `0.9.416.0`
-Test count: 3808
+Test count: 3810
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -226,6 +226,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F184 | A merge went on as if both sides had added the file whenever git could not give the version before them, for example because it took more than 15 s on a busy machine; the merge of a conflict without its base can lose or repeat lines, and Merge saves its result. Older than the designer, found by a test that failed under load. **Fixed**: the index says which versions exist, and one that exists and cannot be read refuses the merge with git's error (`ABaseThatCannotBeReadIsNotTakenForNone`, `AFileBothSidesAddedHasNoBase`). | Gate, 2026-12-23 |
 | F185 | A window closed while it still asked the compiler for its version left that compiler behind: only `fpc.exe` was ended, not the `ppcx64.exe` it had started, which then crashed on the closed pipe, and Windows' error reporting kept a processor core busy for minutes. Each gate run left four such pairs and slowed itself down. **Fixed**: the compiler's questions, the refresh of Source Control and the build of a designer end with everything they started (`ClosingTheWindowEndsTheCompilerItAsked`, `ARunnerOfTheTreeFactoryTakesTheTreeAlong`). | Gate, 2026-12-23 |
 | F186 | The same held for everything else the window starts: stopping a build or a task ended `lazbuild` and not its compiler, and a closed window left the compiler that the language worker was asking. In a gate run such a compiler held the output pipe of the test program, and the gate waited for it without end. **Fixed**: every process of the window is started as a tree, and one that is let go on purpose, as by Relaunch, lives on with what it started (`ADetachedTreeLivesOn`). | Gate, 2026-12-23 |
+| F187 | A TyControls button placed in the designer carried the least size it had computed from its theme into the `.lfm`; the rule that leaves such values out held only for controls that were there before. Copied text carried them too. **Fixed**: they are left out unless somebody wrote them (`WhatAControlComputesIsNotWritten`). Found by walking the window check from end to end in one window, which is now a test (`TheChecklistIsWalkedInOneGo`). | Stage 3, phase 2 |
 
 ## Rulings in force
 
