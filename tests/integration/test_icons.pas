@@ -23,7 +23,7 @@ type
     procedure ListsAndTreesShareOneIconList;
     procedure ARenderOfNewIconsTellsTheControlsOnce;
     procedure ARenderOfKnownIconsTellsNobody;
-    procedure IconsAreBakedAtOneSize;
+    procedure AnotherSizeIsDrawnWhenItIsAskedFor;
     procedure ARowKeepsTheIconItWasGiven;
   end;
 
@@ -109,10 +109,21 @@ begin
   AssertEquals('known icons change nothing', 0, FChanges);
 end;
 
-procedure TIconStoreTests.IconsAreBakedAtOneSize;
+procedure TIconStoreTests.AnotherSizeIsDrawnWhenItIsAskedFor;
+var
+  Fresh: TTyIconStore;
 begin
-  AssertFalse('the controls draw every size from the font themselves',
-    TyFPCodeIcons.Images.MultiResolution);
+  Fresh := TTyIconStore.Create;
+  try
+    AssertEquals(0, Fresh.IndexOf('folder'));
+    AssertEquals('an icon is drawn at one size', 1,
+      Fresh.Images.ResolutionCount);
+    AssertEquals('a finer screen gets its own', Fresh.Images.Width * 2,
+      Fresh.Images.ResolutionForPPI[0, 192, 1].Width);
+    AssertEquals('and only that one more', 2, Fresh.Images.ResolutionCount);
+  finally
+    Fresh.Free;
+  end;
 end;
 
 procedure TIconStoreTests.ARowKeepsTheIconItWasGiven;

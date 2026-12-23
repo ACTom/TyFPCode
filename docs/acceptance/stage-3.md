@@ -215,6 +215,10 @@ Each new test failed first: `ThePathIsTheOneLazarusUses`, `AProgramWithoutANameI
 `ABuildThatLeavesNoProgramSaysWhereItLooked`, `TheModeNamesItsPlatform` and `TheLayoutButtonsStandTogether`;
 `AProjectThatNamesNoProgramRuns` was added after the fix and covers the same from the window.
 
+**Gate:** the one at `2a61886` (0.9.419.0), run on the branch stacked on this one
+([`tycontrols-4d.md`](tycontrols-4d.md)). **Window check:** passed by the customer on 2026-12-23. **Accepted**
+2026-12-23.
+
 **Window check**, in TyFPCode built from `feature/0.9-run-fixes`:
 1. Open `examples/modern/admin/admin.lpi` of TyControls and press Run: it is built and its window opens. Press
    Run again after closing it: it starts at once.
