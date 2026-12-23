@@ -36,6 +36,8 @@ type
   TTyUserSettings = class
   private
     FEntries: TStringList;
+    FKnown: TStringList;
+    FStamp: string;
     FLoadFailure: string;
     FPath: string;
     FRoot: string;
@@ -54,6 +56,7 @@ type
     function GetDesignPackages: string;
     function GetTheme: string;
     function LayoutCollapsedValue(const AKey: string): Boolean;
+    function Merge: TStringArray;
     procedure SetLayoutBottomPage(const AValue: string);
     procedure SetLayoutBottomCollapsed(AValue: Boolean);
     procedure SetLayoutLeftCollapsed(AValue: Boolean);
@@ -82,6 +85,7 @@ type
     function Load: Boolean;
     procedure NoteRecentFile(const APath: string);
     procedure Save;
+    function TakeChanges(out AKeys: TStringArray): Boolean;
     property DefaultToolchainId: string read GetDefaultToolchainId
       write SetDefaultToolchainId;
     property LayoutBottomPage: string read GetLayoutBottomPage
@@ -137,6 +141,22 @@ begin
   Result := IncludeTrailingPathDelimiter(GetAppConfigDir(False));
 end;
 
+function StampOnDisk(const APath: string): string;
+var
+  Found: TSearchRec;
+begin
+  Result := '';
+  if SysUtils.FindFirst(APath, faAnyFile, Found) <> 0 then
+    Exit;
+  {$IFDEF WINDOWS}
+  Result := IntToStr(Int64(Found.FindData.ftLastWriteTime)) + ':' +
+    IntToStr(Found.Size);
+  {$ELSE}
+  Result := IntToStr(Found.Time) + ':' + IntToStr(Found.Size);
+  {$ENDIF}
+  SysUtils.FindClose(Found);
+end;
+
 procedure ReplaceSettingsDocument(const ATemporaryPath,
   ADestination: string);
 begin
@@ -157,11 +177,13 @@ begin
   FRoot := IncludeTrailingPathDelimiter(ARootDirectory);
   FPath := FRoot + UserSettingsFileName;
   FEntries := TStringList.Create;
+  FKnown := TStringList.Create;
   FEntries.NameValueSeparator := '=';
 end;
 
 destructor TTyUserSettings.Destroy;
 begin
+  FKnown.Free;
   FEntries.Free;
   inherited Destroy;
 end;
@@ -465,11 +487,14 @@ end;
 function TTyUserSettings.Load: Boolean;
 begin
   FEntries.Clear;
+  FKnown.Clear;
   FLoadFailure := '';
+  FStamp := StampOnDisk(FPath);
   if not FileExists(FPath) then
     Exit(True);
   try
     FEntries.LoadFromFile(FPath);
+    FKnown.Assign(FEntries);
   except
     on E: Exception do
     begin
@@ -481,12 +506,90 @@ begin
   Result := True;
 end;
 
+procedure PutEntry(AEntries: TStringList; const AKey, AValue: string);
+var
+  Existing: Integer;
+begin
+  if AValue <> '' then
+    AEntries.Values[AKey] := AValue
+  else
+  begin
+    Existing := AEntries.IndexOfName(AKey);
+    if Existing >= 0 then
+      AEntries.Delete(Existing);
+  end;
+end;
+
+function TTyUserSettings.Merge: TStringArray;
+var
+  Found, Merged, Names: TStringList;
+  Index: Integer;
+  Name: string;
+
+  procedure Collect(AEntries: TStringList);
+  var
+    Entry: Integer;
+  begin
+    for Entry := 0 to AEntries.Count - 1 do
+      if (AEntries.Names[Entry] <> '') and
+        (Names.IndexOf(AEntries.Names[Entry]) < 0) then
+        Names.Add(AEntries.Names[Entry]);
+  end;
+
+begin
+  Result := nil;
+  if not FileExists(FPath) then
+    Exit;
+  Found := TStringList.Create;
+  Merged := TStringList.Create;
+  Names := TStringList.Create;
+  try
+    try
+      Found.LoadFromFile(FPath);
+    except
+      on EStreamError do
+        Exit;
+    end;
+    if Found.Text = FKnown.Text then
+      Exit;
+    Merged.Assign(Found);
+    Collect(FKnown);
+    Collect(FEntries);
+    Collect(Found);
+    for Index := 0 to Names.Count - 1 do
+    begin
+      Name := Names[Index];
+      if FEntries.Values[Name] <> FKnown.Values[Name] then
+        PutEntry(Merged, Name, FEntries.Values[Name]);
+      if Merged.Values[Name] <> FEntries.Values[Name] then
+        Result := Concat(Result, [Name]);
+    end;
+    FEntries.Assign(Merged);
+    FKnown.Assign(Found);
+  finally
+    Names.Free;
+    Merged.Free;
+    Found.Free;
+  end;
+end;
+
+function TTyUserSettings.TakeChanges(out AKeys: TStringArray): Boolean;
+begin
+  AKeys := nil;
+  if StampOnDisk(FPath) = FStamp then
+    Exit(False);
+  FStamp := StampOnDisk(FPath);
+  AKeys := Merge;
+  Result := AKeys <> nil;
+end;
+
 procedure TTyUserSettings.Save;
 var
   TemporaryPath: string;
 begin
   if not ForceDirectories(FRoot) then
     RaiseLastOSError;
+  Merge;
   if FEntries.Values[UserSettingsSchemaKey] = '' then
     FEntries.Values[UserSettingsSchemaKey] := UserSettingsSchemaValue;
   TemporaryPath := FPath + UserSettingsTemporarySuffix;
@@ -494,6 +597,8 @@ begin
     SysUtils.DeleteFile(TemporaryPath);
   FEntries.SaveToFile(TemporaryPath);
   ReplaceSettingsDocument(TemporaryPath, FPath);
+  FKnown.Assign(FEntries);
+  FStamp := StampOnDisk(FPath);
 end;
 
 end.

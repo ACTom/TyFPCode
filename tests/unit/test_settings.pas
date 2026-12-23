@@ -41,6 +41,8 @@ type
     procedure ToolWindowLayoutRoundTripsOpaqueString;
     procedure TheStoredThemeSurvivesARestart;
     procedure WhatAProjectIsBuiltForSurvivesARestart;
+    procedure SavingKeepsWhatAnotherWindowWrote;
+    procedure ChangesOfTheFileAreTaken;
   end;
 
 implementation
@@ -484,6 +486,55 @@ begin
   finally
     Settings.Free;
   end;
+end;
+
+procedure TUserSettingsTests.SavingKeepsWhatAnotherWindowWrote;
+var
+  Other: TTyUserSettings;
+begin
+  FSettings.Values['a'] := '1';
+  FSettings.Values['b'] := '1';
+  FSettings.Values['c'] := '1';
+  FSettings.Save;
+  Other := TTyUserSettings.Create(FRoot);
+  try
+    Other.Load;
+    Other.Values['a'] := '2';
+    Other.Values['b'] := '';
+    Other.Values['d'] := '2';
+    Other.Save;
+    FSettings.Values['c'] := '3';
+    FSettings.Save;
+    Other.Load;
+    AssertEquals('changed there', '2', Other.Values['a']);
+    AssertEquals('taken out there', '', Other.Values['b']);
+    AssertEquals('changed here', '3', Other.Values['c']);
+    AssertEquals('added there', '2', Other.Values['d']);
+    AssertEquals('and known here', '2', FSettings.Values['a']);
+  finally
+    Other.Free;
+  end;
+end;
+
+procedure TUserSettingsTests.ChangesOfTheFileAreTaken;
+var
+  Changed: TStringArray;
+begin
+  FSettings.Values['a'] := '1';
+  FSettings.Values['b'] := '1';
+  FSettings.Save;
+  AssertFalse('nothing changed', FSettings.TakeChanges(Changed));
+  WriteTestFile(FSettings.Path, 'schema=1'#10'; by hand'#10'a=22'#10'c=3'#10);
+  FSettings.Values['e'] := '5';
+  AssertTrue('the file did', FSettings.TakeChanges(Changed));
+  AssertEquals('each change is named', 'a,b,c', string.Join(',', Changed));
+  AssertEquals('22', FSettings.Values['a']);
+  AssertEquals('', FSettings.Values['b']);
+  AssertEquals('what is not saved yet stays', '5', FSettings.Values['e']);
+  AssertFalse('once', FSettings.TakeChanges(Changed));
+  FSettings.Save;
+  AssertTrue('a line of the user stays', Pos('; by hand', ReadDocument) > 0);
+  AssertTrue(Pos('e=5', ReadDocument) > 0);
 end;
 
 initialization
