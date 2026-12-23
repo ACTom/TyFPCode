@@ -41,11 +41,14 @@ type
       const ALines: TStringArray);
     procedure AddListed(AList: Integer; const AName: string;
       AFirst: Integer; const ALines: TStringArray);
+    procedure RemoveListed(AList, AElement: Integer; const AName: string;
+      AFirst: Integer);
     procedure AddFolderTo(ACompilerOptions: Integer; const AFolder: string);
   public
     constructor Create(const AText: string);
     function AddUnit(const APath, AUnitName, AComponentName,
       ABaseClass: string): Boolean;
+    function RemoveUnit(const APath: string): Boolean;
     function AddPackage(const AName: string): Boolean;
     function AddUnitFolder(const AFolder: string): Boolean;
     function RenameComponent(const APath, AName: string): Boolean;
@@ -386,6 +389,46 @@ begin
     SetAttribute(AList, 'Count', IntToStr(Count_ + 1));
 end;
 
+procedure TTyLpiText.RemoveListed(AList, AElement: Integer;
+  const AName: string; AFirst: Integer);
+var
+  Count_, Index, Number, Start, Stop: Integer;
+  Wanted: string;
+begin
+  Start := FElements[AElement].Start - Length(IndentOf(AElement));
+  Stop := FElements[AElement].Stop;
+  if (Start > 1) and (FText[Start - 1] = #10) then
+  begin
+    Dec(Start);
+    if (Start > 1) and (FText[Start - 1] = #13) then
+      Dec(Start);
+  end;
+  Replace(Start, Stop - Start, '');
+  Count_ := StrToIntDef(Attribute(AList, 'Count'), -1);
+  if Count_ < 0 then
+    Exit;
+  SetAttribute(AList, 'Count', IntToStr(Count_ - 1));
+  Number := AFirst;
+  Index := AList + 1;
+  while Index <= High(FElements) do
+  begin
+    if FElements[Index].Parent = AList then
+    begin
+      Wanted := AName + IntToStr(Number);
+      Inc(Number);
+      if FElements[Index].Name <> Wanted then
+      begin
+        if FElements[Index].TailStart < FElements[Index].Stop then
+          Replace(FElements[Index].TailStart + 2,
+            Length(FElements[Index].Name), Wanted);
+        Replace(FElements[Index].Start + 1, Length(FElements[Index].Name),
+          Wanted);
+      end;
+    end;
+    Inc(Index);
+  end;
+end;
+
 function TTyLpiText.UnitOf(AUnits: Integer; const APath: string): Integer;
 begin
   for Result := AUnits + 1 to High(FElements) do
@@ -420,6 +463,22 @@ begin
   if ChangeFileExt(ExtractFileName(APath), '') <> AUnitName then
     Lines := Concat(Lines, [ValueElement('UnitName', AUnitName)]);
   AddListed(Units, 'Unit', 0, Lines);
+  Result := True;
+end;
+
+function TTyLpiText.RemoveUnit(const APath: string): Boolean;
+var
+  Element, Project, Units: Integer;
+begin
+  if not Options(Project) then
+    Exit(False);
+  Units := Child(Project, 'Units');
+  Element := -1;
+  if Units >= 0 then
+    Element := UnitOf(Units, APath);
+  if Element < 0 then
+    Exit(Fail('the project does not list ' + APath + '.'));
+  RemoveListed(Units, Element, 'Unit', 0);
   Result := True;
 end;
 
