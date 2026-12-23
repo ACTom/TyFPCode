@@ -54,6 +54,7 @@ type
     procedure TheUpperControlCoversTheLower;
     procedure TheSceneGivesEveryControlItsPlace;
     procedure TheFormNeverShowsOnTheScreen;
+    procedure TheDesignerHasNoButtonOnTheTaskbar;
     procedure TheInspectorReadsTheRealProperties;
     procedure SeveralComponentsShowWhatTheyShare;
     procedure ASetPropertyTouchesOneLine;
@@ -910,6 +911,40 @@ begin
   AssertTrue('the host runs', Search.ProcessId <> 0);
   EnumWindows(@CountHostWindowOnScreen, LPARAM(@Search));
   AssertEquals('no host window is on the user''s screen', 0,
+    Search.OnScreen);
+end;
+
+function CountHostTaskbarButton(AWindow: HWND; AData: LPARAM): BOOL; stdcall;
+var
+  Owner: DWord;
+  Search: PTyHostWindowSearch;
+  Style: LONG;
+begin
+  Result := True;
+  Search := PTyHostWindowSearch(AData);
+  Owner := 0;
+  GetWindowThreadProcessId(AWindow, @Owner);
+  if (Owner <> Search^.ProcessId) or not IsWindowVisible(AWindow) then
+    Exit;
+  Style := GetWindowLong(AWindow, GWL_EXSTYLE);
+  if (Style and WS_EX_APPWINDOW <> 0) or
+    ((GetWindow(AWindow, GW_OWNER) = 0) and
+    (Style and WS_EX_TOOLWINDOW = 0)) then
+    Inc(Search^.OnScreen);
+end;
+
+procedure TDesignerWorkerTests.TheDesignerHasNoButtonOnTheTaskbar;
+var
+  Answer: TTyDesignerResponse;
+  Search: TTyHostWindowSearch;
+begin
+  OpenSample;
+  AssertTrue('a frame is drawn', FHost.AskFor(dsvFrame, Answer));
+  Search.ProcessId := FHost.HostProcessId;
+  Search.OnScreen := 0;
+  AssertTrue('the host runs', Search.ProcessId <> 0);
+  EnumWindows(@CountHostTaskbarButton, LPARAM(@Search));
+  AssertEquals('no window of the host has a taskbar button', 0,
     Search.OnScreen);
 end;
 

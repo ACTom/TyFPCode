@@ -46,6 +46,7 @@ begin
     Halt(1);
   end;
   Application.Title := 'TyFPCode Designer';
+  Application.MainFormOnTaskBar := True;
   Application.Initialize;
   Engine := TTyDesignerHostEngine.Create(ArgumentValue('session'),
     StrToInt64Def(ArgumentValue('generation'), 1));
