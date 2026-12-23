@@ -4,7 +4,7 @@ This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
 Version: declared in the project files, currently `0.9.416.0`
-Test count: 3796
+Test count: 3798
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -222,6 +222,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F181 | Opening a form of 446 components took 4 s and each change of it a second: the LCL asks for a global component by each name it reads, and the host searched the units on disk each time; the off-screen window was painted for real before the picture was; and the window shrank 640 icons on its own thread at every opening. **Fixed**: 0.3 s and 0.2 s, and the switch to Design blocks the window for 94 ms instead of 670. | Stage 3, phase 2 |
 | F182 | Every designer host that was ended rather than closed left its last pictures and the palette's icons in the temporary folder, some 2 MB a run. **Fixed**: each host writes to a folder of its own, and the next one clears the folders of processes that are gone (`PicturesOfEndedDesignersAreCleared`). | Stage 3, phase 2 |
 | F183 | A designed form did not look like its window: standard controls were drawn without the system theme, and of two controls that overlap the lower one was on top, which also hid the arrows of a spin edit. The host had no theme manifest, and the way it took its picture (`WM_PRINT` with children) reverses the order; with the theme on, the LCL also leaves out panels and group boxes there. **Fixed**: the host carries the manifest and paints window by window, from the bottom up (`StandardControlsFollowTheSystemTheme`, `APanelDrawsItsOwnCaption`, `TheUpperControlCoversTheLower`). | Stage 3, phase 2 |
+| F184 | A merge went on as if both sides had added the file whenever git could not give the version before them, for example because it took more than 15 s on a busy machine; the merge of a conflict without its base can lose or repeat lines, and Merge saves its result. Older than the designer, found by a test that failed under load. **Fixed**: the index says which versions exist, and one that exists and cannot be read refuses the merge with git's error (`ABaseThatCannotBeReadIsNotTakenForNone`, `AFileBothSidesAddedHasNoBase`). | Gate, 2026-12-23 |
 
 ## Rulings in force
 
