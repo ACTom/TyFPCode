@@ -15,7 +15,7 @@
     </CompilerOptions>
     <Description Value="TyFPCode orchestration. Requires no widgetset, so it stays headlessly testable."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="420"/>
+    <Version Major="0" Minor="9" Release="421"/>
     <Files Count="24">
       <Item1>
         <Filename Value="..\src\app\tyfpcode.app.commandcenter.pas"/>
