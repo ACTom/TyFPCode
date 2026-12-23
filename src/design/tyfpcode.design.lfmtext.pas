@@ -17,8 +17,11 @@ type
   TTyLfmFields = array of TTyLfmField;
 
 function PatchLfm(const AOriginal, ABefore, AAfter: string): string; overload;
+function LfmWithoutComputed(const AText, AWritten: string;
+  const AComputed: TStringArray): string;
 function PatchLfm(const AOriginal, ABefore, AAfter: string;
-  const AComputed: TStringArray): string; overload;
+  const AComputed: TStringArray;
+  const AKept: string = ''): string; overload;
 function LfmFields(const AText: string): TTyLfmFields;
 function LfmRoot(const AText: string; out AName, AClassText: string): Boolean;
 function LfmLineOf(const AText, AName: string): Integer;
@@ -341,8 +344,41 @@ begin
   Result := False;
 end;
 
-procedure PatchNode(ATarget, ABefore, AAfter: TTyLfmNode;
-  const AComputed: TStringArray);
+function NodeNamed(ANode: TTyLfmNode; const AName: string): TTyLfmNode;
+var
+  Index: Integer;
+begin
+  if SameText(ANode.Name, AName) then
+    Exit(ANode);
+  for Index := 0 to ANode.Children.Count - 1 do
+  begin
+    Result := NodeNamed(TTyLfmNode(ANode.Children[Index]), AName);
+    if Assigned(Result) then
+      Exit;
+  end;
+  Result := nil;
+end;
+
+procedure DropComputed(ANode, AWritten: TTyLfmNode;
+  const AComputed: TStringArray; const AKept: string);
+var
+  Index: Integer;
+  Written: TTyLfmNode;
+begin
+  Written := NodeNamed(AWritten, ANode.Name);
+  for Index := High(ANode.Properties) downto 0 do
+    if IsComputed(ANode.Properties[Index].Name, AComputed) and
+      ((AKept = '') or (Pos(Trim(ANode.Properties[Index].Raw), AKept) = 0)) and
+      (not Assigned(Written) or
+      (Written.IndexOf(ANode.Properties[Index].Name) < 0)) then
+      ANode.DeleteAt(Index);
+  for Index := 0 to ANode.Children.Count - 1 do
+    DropComputed(TTyLfmNode(ANode.Children[Index]), AWritten, AComputed,
+      AKept);
+end;
+
+procedure PatchNode(ATarget, ABefore, AAfter, AWritten: TTyLfmNode;
+  const AComputed: TStringArray; const AKept: string);
 var
   Index, Known, Place, Previous: Integer;
   Inner, Kept, Old: TTyLfmNode;
@@ -395,13 +431,14 @@ begin
       Old := ABefore.Child(Inner.Name);
       if (Inner.Name <> '') and Assigned(Kept) and Assigned(Old) then
       begin
-        PatchNode(Kept, Old, Inner, AComputed);
+        PatchNode(Kept, Old, Inner, AWritten, AComputed, AKept);
         Order.Add(Kept);
         Continue;
       end;
       Reader := TTyLfmReader.Create(Inner.Text);
       try
         Order.Add(Reader.ReadNode(0));
+        DropComputed(TTyLfmNode(Order.Last), AWritten, AComputed, AKept);
       finally
         Reader.Free;
       end;
@@ -432,9 +469,9 @@ begin
 end;
 
 function PatchLfm(const AOriginal, ABefore, AAfter: string;
-  const AComputed: TStringArray): string;
+  const AComputed: TStringArray; const AKept: string): string;
 var
-  After, Before, Target: TTyLfmNode;
+  After, Before, Target, Written: TTyLfmNode;
   LineEnd: string;
 begin
   LineEnd := #10;
@@ -442,18 +479,51 @@ begin
     LineEnd := #13#10;
   Result := WithLineEnds(AAfter, LineEnd);
   Target := ParseLfm(AOriginal);
+  Written := ParseLfm(AOriginal);
   Before := ParseLfm(WithLineEnds(ABefore, LineEnd));
   After := ParseLfm(Result);
   try
     if not Assigned(Target) or not Assigned(Before) or
       not Assigned(After) then
       Exit;
-    PatchNode(Target, Before, After, AComputed);
+    PatchNode(Target, Before, After, Written, AComputed, AKept);
     Result := Target.Text;
   finally
     After.Free;
     Before.Free;
     Target.Free;
+    Written.Free;
+  end;
+end;
+
+function LfmWithoutComputed(const AText, AWritten: string;
+  const AComputed: TStringArray): string;
+var
+  Node, Written: TTyLfmNode;
+  Reader: TTyLfmReader;
+begin
+  Result := '';
+  Written := ParseLfm(AWritten);
+  if not Assigned(Written) then
+    Exit(AText);
+  Reader := TTyLfmReader.Create(AText);
+  try
+    repeat
+      Node := Reader.ReadNode(0);
+      if not Assigned(Node) then
+        Break;
+      try
+        DropComputed(Node, Written, AComputed, '');
+        Result := Result + Node.Text;
+      finally
+        Node.Free;
+      end;
+    until False;
+    if not Reader.AtLineEnd then
+      Result := AText;
+  finally
+    Reader.Free;
+    Written.Free;
   end;
 end;
 

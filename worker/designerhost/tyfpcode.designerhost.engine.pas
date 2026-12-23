@@ -26,6 +26,7 @@ type
     FFrameFiles: TStringList;
     FDrawn: TTyDesignPixels;
     FFrameFolder: string;
+    FKept: string;
     FTouched: Boolean;
     FWatch: TTimer;
     FIconFile: string;
@@ -193,6 +194,11 @@ begin
   if ARoot is TCustomForm then
     TCustomForm(ARoot).Designer := FEnvironment.Designer;
   TControl(ARoot).Parent := FStage;
+end;
+
+function DesignComputed: TStringArray;
+begin
+  Result := ['Constraints.MinHeight', 'Constraints.MinWidth'];
 end;
 
 function ProcessRuns(AProcessId: DWORD): Boolean;
@@ -701,7 +707,7 @@ begin
   Change.Changed := Written <> FWritten;
   if Change.Changed then
   begin
-    FText := PatchLfm(FText, FWritten, Written, FComputed);
+    FText := PatchLfm(FText, FWritten, Written, FComputed, FKept);
     FWritten := Written;
     Inc(FDesignRevision);
     Change.Lfm := FText;
@@ -742,7 +748,10 @@ begin
   Request.Width := ARequest.Width;
   Request.Height := ARequest.Height;
   Request.Text := ARequest.Payload;
-  FComputed := ['Constraints.MinHeight', 'Constraints.MinWidth'];
+  FComputed := DesignComputed;
+  FKept := '';
+  if Request.Operation = 'paste' then
+    FKept := Request.Text;
   if Pos('Constraints', Request.Name) = 1 then
     FComputed := nil;
   if (Request.Operation = 'edit') or (Request.Operation = 'verb') or
@@ -1066,7 +1075,8 @@ begin
         end;
       dsvCopy:
         begin
-          Result.Payload := FChanges.Copy_(SplitNames(ARequest.Components));
+          Result.Payload := LfmWithoutComputed(FChanges.Copy_(SplitNames(
+            ARequest.Components)), FText, DesignComputed);
           Result.Outcome := dvoOk;
         end;
     else

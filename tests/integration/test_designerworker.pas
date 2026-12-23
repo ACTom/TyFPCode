@@ -46,6 +46,7 @@ type
     procedure TheFrameIsRealPixels;
     procedure StandardControlsFollowTheSystemTheme;
     procedure AComponentIsPlacedBesideAnother;
+    procedure WhatAControlComputesIsNotWritten;
     procedure AControlIsAnchoredToAnother;
     procedure AComponentChangesItsClass;
     procedure AClassThatCannotBeIsRefused;
@@ -502,6 +503,57 @@ begin
     FRoot + 'sample.lfm', SampleUnit));
   AssertHas('the reason names the line', '3', FHost.Reason);
   OpenSample;
+end;
+
+procedure TDesignerWorkerTests.WhatAControlComputesIsNotWritten;
+var
+  Copied: TTyDesignerResponse;
+  Places: TTyDesignPlaces;
+  Request: TTyDesignerRequest;
+begin
+  OpenSample;
+  AssertTrue('a TyControls button is placed: ' + FHost.Reason,
+    FHost.CreateOn('TTyButton', 'Form1', 8, 200));
+  AssertHas('it is there', 'object TyButton1: TTyButton', FHost.Lfm);
+  AssertTrue('without the least size it computes from its theme',
+    Pos('Constraints', FHost.Lfm) = 0);
+  AssertTrue('inside a panel too: ' + FHost.Reason,
+    FHost.CreateOn('TTyButton', 'Panel1', 8, 40));
+  AssertTrue('nothing computed', Pos('Constraints', FHost.Lfm) = 0);
+  AssertTrue('a size somebody wants is written: ' + FHost.Reason,
+    FHost.Change('set', 'TyButton1', 'Constraints.MinWidth', '150'));
+  AssertHas('by its name', 'Constraints.MinWidth = 150', FHost.Lfm);
+  Request := Default(TTyDesignerRequest);
+  Request.Operation := 'parent';
+  Request.Components := 'TyButton1';
+  Request.ParentName := 'Panel1';
+  SetLength(Places, 1);
+  Places[0].Name := 'TyButton1';
+  Places[0].Left := 4;
+  Places[0].Top := 4;
+  Places[0].Width := 150;
+  Places[0].Height := 31;
+  Request.Payload := EncodeDesignPlaces(Places);
+  AssertTrue('the button moves into the panel: ' + FHost.Reason,
+    FHost.ChangeAs(Request));
+  AssertHas('and keeps the size somebody wants',
+    '      Constraints.MinWidth = 150', FHost.Lfm);
+  AssertTrue('so does a button of the LCL: ' + FHost.Reason,
+    FHost.Change('set', 'Button1', 'Constraints.MinWidth', '60'));
+  Request := Default(TTyDesignerRequest);
+  Request.Verb := dsvCopy;
+  Request.Components := 'Button1,TyButton2';
+  AssertTrue('both are copied', FHost.Ask(Request, Copied) and
+    (Copied.Outcome = dvoOk));
+  Request := Default(TTyDesignerRequest);
+  Request.Operation := 'paste';
+  Request.ParentName := 'Form1';
+  Request.Payload := Copied.Payload;
+  AssertTrue('and pasted: ' + FHost.Reason, FHost.ChangeAs(Request));
+  AssertEquals('with the size somebody wanted', 2, Length(FHost.Lfm.Split(
+    ['Constraints.MinWidth = 60'])) - 1);
+  AssertEquals('and nothing computed', 3, Length(FHost.Lfm.Split(
+    ['Constraints.'])) - 1);
 end;
 
 procedure TDesignerWorkerTests.AControlIsAnchoredToAnother;
