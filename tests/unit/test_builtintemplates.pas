@@ -214,8 +214,8 @@ begin
           Result.OpenedDocuments);
         AssertEquals('the opener records one document', 1,
           Opener.Opened.Count);
-        AssertTrue('the opened document is the program',
-          Pos('MyConsole.lpr', Opener.Opened[0]) > 0);
+        AssertTrue('the opened document is the project',
+          Pos('MyConsole.lpi', Opener.Opened[0]) > 0);
         AssertTrue('the program lands on disk',
           FileExists(IncludeTrailingPathDelimiter(TargetDir) +
           'MyConsole.lpr'));
@@ -881,7 +881,7 @@ begin
         AssertFalse('the readme is gone',
           FileExists(IncludeTrailingPathDelimiter(TargetDir) +
           'readme.md'));
-        AssertEquals('all three file steps roll back', 3,
+        AssertEquals('all four file steps roll back', 4,
           Result.StepsRolledBack);
         AssertEquals('nothing applies through the failing seam', 0,
           Result.GraphApplied);
@@ -900,7 +900,7 @@ begin
               (Pos('"status":"failed"', Journal[Index]) > 0) then
               FoundGraphFailure := True;
           end;
-          AssertEquals('the journal shows every rollback', 3,
+          AssertEquals('the journal shows every rollback', 4,
             RolledBack);
           AssertTrue('the journal names the graph failure',
             FoundGraphFailure);
@@ -1066,7 +1066,7 @@ begin
         AssertTrue('the test plan builds', Plan <> nil);
         AssertEquals('the test plan carries one dependency', 1,
           Plan.DependencyCount);
-        AssertEquals('the test plan depends on FPCUnit', 'FPCUnit',
+        AssertEquals('the test plan depends on what has FPCUnit', 'FCL',
           Plan.Dependencies[0].PackageId);
         AssertEquals('the test dependency is versionless', '',
           Plan.Dependencies[0].Version);
@@ -1188,6 +1188,7 @@ begin
             (ExtractFileExt(Rel) = '.lpr') or
             (ExtractFileExt(Rel) = '.pas') or
             (ExtractFileExt(Rel) = '.lfm') or
+            (Rel = 'myapp.ico') or (Rel = '.gitignore') or
             (Pos('.tyfpcode/', Rel) = 1) or
             (Pos('.tyfpcode\', Rel) = 1));
         end;

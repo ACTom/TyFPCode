@@ -3,7 +3,9 @@
 **Asked for:** by the customer on 2026-12-22: everything feels sluggish and opening the designer is
 unbearably slow; analyse each page and each operation, its bottleneck, its expected and its actual value.
 **Version:** `0.9.414.0`, second round `0.9.415.0`. **Branch:** `feature/0.9-tycontrols-4-alpha`.
-**Gate:** not run, at the customer's request. **Window check:** not done yet.
+**Gate:** not run for this branch, at the customer's request; covered by the one at `031d958` (0.9.417.0),
+which holds both rounds. **Accepted** 2026-12-23 with the window check of 0.9.417.0
+([`stage-3.md`](stage-3.md)).
 
 The customer then asked for the rest: the editor is fast enough and ATSynEdit stays as it is, but every other
 operation still stutters and makes them wait. The second round, at the end, answers that. It also corrects
@@ -216,7 +218,7 @@ with its boundary checks, has not run.
 
 # Second round — everything but the editor
 
-**Version:** `0.9.415.0`. **Gate:** not run. **Window check:** not done yet.
+**Version:** `0.9.415.0`. **Gate** and **window check:** as at the top of this document.
 
 ## The machine itself
 

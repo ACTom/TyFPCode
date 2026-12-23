@@ -1811,6 +1811,9 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
   --inspector-fixed:     #8A8A8A;
   --inspector-changed:   #A31515;
 
+  --run-ink:             #208A3C;
+  --stop-ink:            #C62828;
+
   --welcome-muted:       #6E6E6E;
   --welcome-ready:       #388A34;
   --welcome-warning:     #BF8803;

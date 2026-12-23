@@ -1,8 +1,8 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8"
 
-#: tyfpcode.ui.projectview.projectactivesuffix
-msgid " (active)"
+#: tyfpcode.ui.projectview.projectaddcompiler
+msgid "Add Cross Compiler..."
 msgstr ""
 
 #: tyfpcode.ui.projectview.projectdefaultsuffix
@@ -47,8 +47,17 @@ msgstr ""
 msgid "Build Modes"
 msgstr ""
 
+#: tyfpcode.ui.projectview.projectsectionchoiceformat
+#, object-pascal-format
+msgid "%s (%s)"
+msgstr ""
+
 #: tyfpcode.ui.projectview.projectsectionpackages
 msgid "Required Packages"
+msgstr ""
+
+#: tyfpcode.ui.projectview.projectsectionplatforms
+msgid "Target Platforms"
 msgstr ""
 
 #: tyfpcode.ui.projectview.projectsectionunits

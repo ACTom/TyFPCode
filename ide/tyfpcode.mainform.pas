@@ -52,7 +52,8 @@ uses
   tyfpcode.ui.explorersectionsframe, tyfpcode.ui.searchframe,
   tyfpcode.ui.debugframe, tyfpcode.debug.client, tyfpcode.debug.payload,
   tyfpcode.ui.problemsframe, tyfpcode.ui.problemsview, tyfpcode.core.treesurface,
-  tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe, tyfpcode.core.project,
+  tyfpcode.ui.sourcecontrolframe, tyfpcode.ui.projectsframe,
+  tyfpcode.ui.runbar, tyfpcode.build.platforms, tyfpcode.core.project,
   tyfpcode.ui.projectview,
   tyfpcode.ui.renameframe, tyfpcode.ui.refactorpreview,
   tyfpcode.ui.refactorpreviewframe, tyfpcode.ui.searchview,
@@ -165,6 +166,13 @@ type
     FRelaunching: Boolean;
     FOutputSplitter: TTySplitter;
     FProjectsFrame: TTyProjectsFrame;
+    FRunBar: TTyRunBarFrame;
+    FChoiceFor: string;
+    FPendingChoice: record
+      Waiting: Boolean;
+      Project, Name: string;
+      Kind: TTyProjectNodeKind;
+    end;
     FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
     FRenameAwaiting: TTyRenameStep;
@@ -400,6 +408,8 @@ type
     procedure OpenDeployFlow;
     function FlowStagingRoot: string;
     function FlowDefaultFolder: string;
+    function ProjectsFolder: string;
+    procedure NoteProjectsFolder(const AProjectPath: string);
     procedure CloseFinishedFlow(const AId: string; AFinished: Boolean);
     procedure RefreshFlows;
     procedure HandleSettingsClick(Sender: TObject);
@@ -616,6 +626,23 @@ type
     procedure RefreshProblems;
     procedure HandlePollTimer(Sender: TObject);
     procedure HandleRunClick(Sender: TObject);
+    function RunFacts: TTyRunFacts;
+    procedure CreateRunBar;
+    procedure ArrangeTitleBar(Sender: TObject);
+    procedure HandleRunCommand(Sender: TObject; ACommand: TTyRunCommand);
+    procedure HandleChooseMode(Sender: TObject; const AName: string);
+    procedure HandleChoosePlatform(Sender: TObject; const AName: string);
+    procedure HandleAddCompiler(Sender: TObject);
+    procedure ChooseIn(const AProject: string; AKind: TTyProjectNodeKind;
+      const AName: string);
+    procedure ChooseLater(const AProject: string; AKind: TTyProjectNodeKind;
+      const AName: string);
+    procedure RunPendingChoice;
+    procedure FollowProjectChoice;
+    procedure KeepProjectChoice;
+    procedure OfferCompilers;
+    procedure NoteLaunched;
+    procedure StartLaunch(AKind: TTyLaunchKind);
     procedure HandleSaveClick(Sender: TObject);
     procedure HandleStopClick(Sender: TObject);
     procedure HandleDebugStartClick(Sender: TObject);
@@ -1045,7 +1072,7 @@ resourcestring
 implementation
 
 uses
-  Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyControls.Terminal.Buffer, tyfpcode.core.lexer,
+  Math, Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyControls.Terminal.Buffer, tyfpcode.core.lexer,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
   tyfpcode.build.directfpc,
   tyfpcode.core.toolchain,
@@ -1150,6 +1177,12 @@ resourcestring
   CommandTitleRestartDesigner = 'Restart the Designer';
   CommandTitleAnchorEditor = 'Anchor Editor';
   RestartDesignerUnavailable = 'No form has been designed yet.';
+  AddCompilerTitle = 'Folder of the Cross Compiler';
+  AddCompilerNothingFormat = 'No compiler for another platform was found in ' +
+    '%s. Choose the folder it is installed in, for example the one of ' +
+    'fpcupdeluxe.';
+  AddCompilerDone = 'Platforms added';
+  CommandTitleAddCompiler = 'Add Cross Compiler...';
   CommandTitleNewForm = 'New Form';
   CommandTitleNewDialog = 'New Dialog';
   CommandTitleNewFrame = 'New Frame';
@@ -1584,6 +1617,7 @@ begin
   FMenuBar.Parent := AppTitleBar;
   FMenuBar.Align := alLeft;
   FMenuBar.AutoSizeWidth := True;
+  CreateRunBar;
   MenuBar := FMenuBar;
   {$IFNDEF DARWIN}
   Menu := nil;
@@ -2012,6 +2046,7 @@ begin
   FProjectsFrame.CompileItem.OnClick := @HandleProjectsCompile;
   FProjectsFrame.BuildItem.OnClick := @HandleProjectsBuild;
   FProjectsFrame.OpenItem.OnClick := @HandleProjectsOpen;
+  FProjectsFrame.AddCompilerItem.OnClick := @HandleAddCompiler;
 
   FOutlineFrame := TTyOutlineFrame.Create(Self);
   FOutlineFrame.Name := 'OutlineFrame';
@@ -2307,6 +2342,7 @@ begin
     TTyProcessTreeFactory.Create, ShortProductVersion, '', WorkerPath);
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
+  OfferCompilers;
 
   FProjectView := FProjectsFrame.View;
   FSearchView := FSearchFrame.View;
@@ -2864,6 +2900,12 @@ var
   Units: TStringList;
   Warnings: Integer;
 begin
+  FollowProjectChoice;
+  if Assigned(FRunBar) then
+  begin
+    FRunBar.Display(RunFacts);
+    ArrangeTitleBar(nil);
+  end;
   RefreshCommandCenterCaption;
   RefreshHighlighters;
   RefreshBreadcrumb;
@@ -3030,6 +3072,8 @@ begin
     CommandTitleAnchorEditor, 'Workbench');
   FCenterRegistry.RegisterCommand('workbench.restartdesigner',
     CommandTitleRestartDesigner, 'Workbench');
+  FCenterRegistry.RegisterCommand('workbench.addcompiler',
+    CommandTitleAddCompiler, 'Build');
   FCenterRegistry.RegisterCommand('workbench.newform',
     CommandTitleNewForm, 'File');
   FCenterRegistry.RegisterCommand('workbench.newdialog',
@@ -3129,7 +3173,7 @@ begin
   else
     FCenterRegistry.SetEnabled('workbench.relaunch', False,
       CommandRelaunchUnavailable);
-  if FController.CanRun then
+  if FController.CanLaunch then
     FCenterRegistry.SetEnabled('workbench.run', True, '')
   else
     FCenterRegistry.SetEnabled('workbench.run', False,
@@ -3164,6 +3208,7 @@ begin
   FCenterRegistry.SetEnabled('workbench.operations', True, '');
   FCenterRegistry.SetEnabled('workbench.notifications', True, '');
   FCenterRegistry.SetEnabled('workbench.newitem', True, '');
+  FCenterRegistry.SetEnabled('workbench.addcompiler', True, '');
   FCenterRegistry.SetEnabled('workbench.newform', True, '');
   FCenterRegistry.SetEnabled('workbench.newdialog', True, '');
   FCenterRegistry.SetEnabled('workbench.designerpackages', True, '');
@@ -3422,7 +3467,8 @@ begin
     qplBuildContext:
       Result := BuildContextPickItems(LoadedProjectPaths(False),
         FController.ActiveProjectPath, BuildModeNames,
-        FController.ActiveConfiguration, FController.ActiveTarget, '');
+        FController.ActiveConfiguration, FController.Platforms,
+        FController.ActiveTarget, '');
     qplLaunch:
       Result := LaunchPickItems(LoadedProjectPaths(True),
         FController.StartupProjectPath, LaunchProfileNames,
@@ -3485,7 +3531,8 @@ begin
     if FQuickPickList = qplBuildContext then
       FQuickPickItems := BuildContextPickItems(LoadedProjectPaths(False),
         FController.ActiveProjectPath, BuildModeNames,
-        FController.ActiveConfiguration, FController.ActiveTarget,
+        FController.ActiveConfiguration, FController.Platforms,
+        FController.ActiveTarget,
         Trim(FQuickPickFrame.QueryEdit.Text));
     FQuickPickFrame.View.Render(FilterPickItems(FQuickPickItems,
       Trim(FQuickPickFrame.QueryEdit.Text)));
@@ -4454,8 +4501,6 @@ end;
 procedure TMainForm.ApplyPickedContext(const AId: string);
 var
   Rest: string;
-  Target: TTyBuildTarget;
-  Dash: Integer;
 
   function Takes(const APrefix: string): Boolean;
   begin
@@ -4468,18 +4513,9 @@ begin
   if Takes('project:') then
     FController.SetActiveProject(Rest)
   else if Takes('mode:') then
-    FController.SetActiveConfiguration(Rest)
+    ChooseIn('', pnkBuildMode, Rest)
   else if Takes('target:') then
-  begin
-    Target := Default(TTyBuildTarget);
-    Dash := Pos('-', Rest);
-    if Dash > 0 then
-    begin
-      Target.TargetCpu := Copy(Rest, 1, Dash - 1);
-      Target.TargetOs := Copy(Rest, Dash + 1, Length(Rest));
-    end;
-    FController.SetActiveTarget(Target);
-  end
+    ChooseIn('', pnkPlatform, Rest)
   else if Takes('startup:') then
     FController.SetStartupProject(Rest)
   else if Takes('profile:') then
@@ -4838,6 +4874,8 @@ begin
     if Assigned(FDesignDesk) then
       FDesignDesk.Designer.Restart(False);
   end
+  else if AId = 'workbench.addcompiler' then
+    HandleAddCompiler(Self)
   else if AId = 'workbench.newform' then
     CreateItem(BuiltinVisualFormId)
   else if AId = 'workbench.newdialog' then
@@ -6125,6 +6163,12 @@ begin
   end;
   Result.ActivePath := FController.ActiveProjectPath;
   Result.StartupPath := FController.StartupProjectPath;
+  Result.ActiveMode := FController.ActiveConfiguration;
+  if Assigned(FController.Project) then
+  begin
+    Result.Platforms := FController.Platforms;
+    Result.ActivePlatform := FController.ActivePlatform.Name;
+  end;
 end;
 
 function TMainForm.GraphProject(const APath: string): TTyProject;
@@ -6170,8 +6214,14 @@ var
   Kind: TTyProjectNodeKind;
   Path: string;
 begin
-  if FProjectsFrame.TryNodeAt(Node, Kind, Path) and (Kind = pnkFile) then
-    OpenProjectNodePath(Kind, Path);
+  if not FProjectsFrame.TryNodeAt(Node, Kind, Path) then
+    Exit;
+  case Kind of
+    pnkFile: OpenProjectNodePath(Kind, Path);
+    pnkBuildMode, pnkPlatform: ChooseLater(FProjectsFrame.OwnerAt(Node),
+      Kind, Path);
+    pnkAddCompiler: HandleAddCompiler(Sender);
+  end;
 end;
 
 procedure TMainForm.HandleProjectsActivate(Sender: TObject);
@@ -6179,9 +6229,14 @@ var
   Kind: TTyProjectNodeKind;
   Path: string;
 begin
-  if FProjectsFrame.TrySelected(Kind, Path) and (Kind = pnkProject) and
-    FController.SetActiveProject(Path) then
+  if not FProjectsFrame.TrySelected(Kind, Path) then
+    Exit;
+  if Kind in [pnkBuildMode, pnkPlatform] then
+    ChooseLater(FProjectsFrame.OwnerAt(FProjectsFrame.ProjectsTree.Selected),
+      Kind, Path)
+  else if (Kind = pnkProject) and FController.SetActiveProject(Path) then
   begin
+    FollowProjectChoice;
     RefreshProjectExplorer;
     RefreshCommandState;
   end;
@@ -7391,6 +7446,7 @@ begin
     Exit;
   FToolchainAnnounced := True;
   FController.ToolchainDiscoveryFinished(FRegistry.TryFirstValid(Identity));
+  RefreshProjectExplorer;
 end;
 
 procedure TMainForm.AdoptWorkspaceFor(const APath: string);
@@ -7676,6 +7732,7 @@ begin
     OpenNewItem(ATemplateId);
     Exit;
   end;
+  FNewItemFrame.ProjectsFolder := ProjectsFolder;
   FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
   FNewItemFrame.Reset(FlowDefaultFolder);
   if not FNewItemFrame.CreateAtOnce(ATemplateId) then
@@ -7689,7 +7746,10 @@ var
 begin
   Path := FController.TakeCreatedProject;
   if Path <> '' then
+  begin
+    NoteProjectsFolder(Path);
     OpenDocument(Path);
+  end;
   if FController.ProjectRevision <> FSeenProjectRevision then
   begin
     FSeenProjectRevision := FController.ProjectRevision;
@@ -7726,8 +7786,33 @@ begin
     Result := GetUserDir;
 end;
 
+function TMainForm.ProjectsFolder: string;
+const
+  ProjectsFolderName = 'TyFPCodeProjects';
+begin
+  Result := FSettings.ProjectsFolder;
+  if Result = '' then
+    Result := IncludeTrailingPathDelimiter(GetUserDir) +
+      ProjectsFolderName;
+end;
+
+procedure TMainForm.NoteProjectsFolder(const AProjectPath: string);
+var
+  Folder: string;
+begin
+  Folder := ExtractFileDir(AProjectPath);
+  if SameFileName(ExtractFileName(Folder), ChangeFileExt(ExtractFileName(
+    AProjectPath), '')) then
+    Folder := ExtractFileDir(Folder);
+  if (Folder = '') or (FSettings.ProjectsFolder = Folder) then
+    Exit;
+  FSettings.ProjectsFolder := Folder;
+  FSettings.Save;
+end;
+
 procedure TMainForm.OpenNewItem(const ATemplateId: string);
 begin
+  FNewItemFrame.ProjectsFolder := ProjectsFolder;
   FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
   if FEditorTabs.IndexOfFlow(NewItemTabId) < 0 then
     FNewItemFrame.Reset(FlowDefaultFolder);
@@ -7925,14 +8010,241 @@ begin
     RefreshCommandState;
     Exit;
   end;
-  if FController.Run then
-  begin
-    FOpenOperationKind := aosRunning;
-    FOpenOperationId := FOperations.StartOperation('run', 'Run',
-      OperationContextText);
-    RenderOperations;
-  end;
+  StartLaunch(tlkRun);
+end;
+
+procedure TMainForm.StartLaunch(AKind: TTyLaunchKind);
+begin
+  if FController.Launch(AKind) and FController.LaunchPending then
+    NoteBuildStarted;
+  NoteLaunched;
   RefreshCommandState;
+end;
+
+procedure TMainForm.NoteLaunched;
+begin
+  case FController.TakeLaunched of
+    tlkRun:
+      begin
+        FOpenOperationKind := aosRunning;
+        FOpenOperationId := FOperations.StartOperation('run', 'Run',
+          OperationContextText);
+        RenderOperations;
+      end;
+    tlkDebug: RevealSideWindow(FDebugWin, SideWindowFocus(FDebugWin));
+  end;
+end;
+
+procedure TMainForm.CreateRunBar;
+begin
+  FRunBar := TTyRunBarFrame.Create(Self);
+  FRunBar.Name := 'RunBar';
+  FRunBar.Parent := AppTitleBar;
+  FRunBar.Left := ToggleSideBarButton.Left - FRunBar.Width - 1;
+  FRunBar.Align := alRight;
+  FRunBar.OnCommand := @HandleRunCommand;
+  FRunBar.OnChooseMode := @HandleChooseMode;
+  FRunBar.OnChoosePlatform := @HandleChoosePlatform;
+  AppTitleBar.OnResize := @ArrangeTitleBar;
+end;
+
+function TMainForm.RunFacts: TTyRunFacts;
+begin
+  Result := Default(TTyRunFacts);
+  Result.HasProject := Assigned(FController.Project);
+  if Result.HasProject then
+  begin
+    Result.Modes := BuildModeNames;
+    Result.ActiveMode := FController.ActiveConfiguration;
+    if Result.ActiveMode = '' then
+      Result.ActiveMode := FController.Project.DefaultBuildModeName;
+    Result.Platforms := FController.Platforms;
+    Result.ActivePlatform := FController.ActivePlatform;
+  end;
+  Result.CanBuild := FController.CanBuild;
+  Result.Debugging := FController.Debugging;
+  Result.Obstacle := FController.LaunchObstacle;
+  Result.CanLaunch := FController.CanLaunch and not Result.Debugging and
+    (Result.Obstacle = '');
+  Result.CanStop := FController.CanStop or Result.Debugging;
+  Result.Paused := FController.DebugState = dcsStopped;
+end;
+
+procedure TMainForm.ArrangeTitleBar(Sender: TObject);
+const
+  Gap = 8;
+  LeastSearch = 180;
+  NarrowSearch = 60;
+  UsualSearch = 320;
+var
+  Middle, Start, Stop, Wanted: Integer;
+
+  function Px(AValue: Integer): Integer;
+  begin
+    Result := Scale96ToFont(AValue);
+  end;
+
+begin
+  if not Assigned(FRunBar) or not Assigned(FMenuBar) then
+    Exit;
+  Start := FMenuBar.Left + FMenuBar.Width + Px(Gap);
+  Stop := ToggleSideBarButton.Left;
+  FRunBar.Fit(Stop - Start - Px(LeastSearch) - Px(Gap));
+  Dec(Stop, FRunBar.Width + Px(Gap));
+  Wanted := Min(Px(UsualSearch), Stop - Start);
+  CommandCenterButton.Visible := Wanted >= Max(Px(NarrowSearch),
+    CommandCenterButton.Constraints.MinWidth);
+  if not CommandCenterButton.Visible then
+    Exit;
+  Middle := (AppTitleBar.ClientWidth - Wanted) div 2;
+  Middle := Max(Start, Min(Middle, Stop - Wanted));
+  CommandCenterButton.SetBounds(Middle, (AppTitleBar.ClientHeight -
+    CommandCenterButton.Height) div 2, Wanted, CommandCenterButton.Height);
+end;
+
+procedure TMainForm.HandleRunCommand(Sender: TObject;
+  ACommand: TTyRunCommand);
+begin
+  case ACommand of
+    trcBuild: HandleBuildClick(Sender);
+    trcRun: HandleRunClick(Sender);
+    trcDebug: HandleDebugStartClick(Sender);
+    trcStop: HandleStopClick(Sender);
+    trcAddCompiler: HandleAddCompiler(Sender);
+  end;
+end;
+
+procedure TMainForm.HandleChooseMode(Sender: TObject; const AName: string);
+begin
+  ChooseIn('', pnkBuildMode, AName);
+end;
+
+procedure TMainForm.HandleChoosePlatform(Sender: TObject;
+  const AName: string);
+begin
+  ChooseIn('', pnkPlatform, AName);
+end;
+
+procedure TMainForm.ChooseIn(const AProject: string;
+  AKind: TTyProjectNodeKind; const AName: string);
+begin
+  if (AProject <> '') and
+    not SameFileName(AProject, FController.ActiveProjectPath) then
+  begin
+    FController.SetActiveProject(AProject);
+    FollowProjectChoice;
+  end;
+  if AKind = pnkBuildMode then
+    FController.SetActiveConfiguration(AName)
+  else
+    FController.ChoosePlatform(AName);
+  KeepProjectChoice;
+  RefreshProjectExplorer;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.ChooseLater(const AProject: string;
+  AKind: TTyProjectNodeKind; const AName: string);
+begin
+  FPendingChoice.Waiting := True;
+  FPendingChoice.Project := AProject;
+  FPendingChoice.Kind := AKind;
+  FPendingChoice.Name := AName;
+end;
+
+procedure TMainForm.RunPendingChoice;
+begin
+  if not FPendingChoice.Waiting then
+    Exit;
+  FPendingChoice.Waiting := False;
+  ChooseIn(FPendingChoice.Project, FPendingChoice.Kind,
+    FPendingChoice.Name);
+end;
+
+procedure TMainForm.KeepProjectChoice;
+var
+  Choice: string;
+begin
+  if not Assigned(FController.Project) then
+    Exit;
+  Choice := FController.ActiveConfiguration + '|';
+  if FController.ActiveTarget.HasDetails then
+    Choice := Choice + FController.ActiveTarget.TargetCpu + '-' +
+      FController.ActiveTarget.TargetOs;
+  if Choice = '|' then
+    Choice := '';
+  if FSettings.ProjectChoice[FController.Project.Path] = Choice then
+    Exit;
+  FSettings.ProjectChoice[FController.Project.Path] := Choice;
+  FSettings.Save;
+end;
+
+procedure TMainForm.FollowProjectChoice;
+var
+  Bar, Index: Integer;
+  Choice, Mode: string;
+begin
+  if FController.ActiveProjectPath = FChoiceFor then
+    Exit;
+  FChoiceFor := FController.ActiveProjectPath;
+  if not Assigned(FController.Project) then
+    Exit;
+  Choice := FSettings.ProjectChoice[FChoiceFor];
+  Bar := Pos('|', Choice);
+  if Bar = 0 then
+    Exit;
+  Mode := Copy(Choice, 1, Bar - 1);
+  for Index := 0 to FController.Project.BuildModeCount - 1 do
+    if FController.Project.BuildModes[Index].Name = Mode then
+      FController.SetActiveConfiguration(Mode);
+  FController.ChoosePlatform(Copy(Choice, Bar + 1, MaxInt));
+end;
+
+procedure TMainForm.OfferCompilers;
+begin
+  FController.SetCompilers(UsualCompilerFolders,
+    FSettings.CrossCompilers.Split([';'],
+    TStringSplitOptions.ExcludeEmpty));
+end;
+
+procedure TMainForm.HandleAddCompiler(Sender: TObject);
+var
+  Compiler, Folder, Kept, Names: string;
+  Found: TStringArray;
+  Index: Integer;
+  Known, New: TTyPlatforms;
+begin
+  if not BrowseNewItemFolder(AddCompilerTitle, '', Folder) then
+    Exit;
+  Found := CompilersNear(Folder);
+  Known := FController.Platforms;
+  New := FindPlatforms(Found);
+  Names := '';
+  for Index := 0 to High(New) do
+    if PlatformIndex(Known, New[Index].Cpu, New[Index].Os) < 0 then
+    begin
+      if Names <> '' then
+        Names := Names + ', ';
+      Names := Names + New[Index].Caption;
+    end;
+  if Names = '' then
+  begin
+    FDialogs.ReportMessage(Format(AddCompilerNothingFormat, [Folder]));
+    Exit;
+  end;
+  Kept := FSettings.CrossCompilers;
+  for Compiler in Found do
+  begin
+    if Kept <> '' then
+      Kept := Kept + ';';
+    Kept := Kept + Compiler;
+  end;
+  FSettings.CrossCompilers := Kept;
+  FSettings.Save;
+  OfferCompilers;
+  RefreshProjectExplorer;
+  RefreshCommandState;
+  ShowToast(AddCompilerDone, Names, atSuccess);
 end;
 
 procedure TMainForm.HandleStopClick(Sender: TObject);
@@ -7950,8 +8262,7 @@ begin
     FController.DebugContinue
   else if not FController.Debugging then
   begin
-    if FController.StartDebugging then
-      RevealSideWindow(FDebugWin, SideWindowFocus(FDebugWin));
+    StartLaunch(tlkDebug);
   end;
   RefreshCommandState;
 end;
@@ -12406,6 +12717,7 @@ begin
       Exit;
   end;
   RunPendingQuickPick;
+  RunPendingChoice;
   RunPendingStripClick;
   PreviousState := FController.OperationState;
   FController.Poll;
@@ -12471,6 +12783,7 @@ begin
   NoteControllerTransition(PreviousState, FController.OperationState,
     FController.LastBuildSucceeded, FController.LastExitCode,
     FController.LastStopOutcome <> psoNone);
+  NoteLaunched;
   if FLayoutUnsaved and (GetTickCount64 >= FLayoutWriteAt) then
     WriteLayout;
   if Assigned(FWarmer) then

@@ -13,6 +13,9 @@ const
   UserSettingsSchemaValue = '1';
   UserSettingsDefaultToolchainKey = 'default-toolchain-id';
   UserSettingsWorkspacePrefix = 'workspace.';
+  UserSettingsCrossCompilersKey = 'cross.compilers';
+  UserSettingsProjectsFolderKey = 'projects.folder';
+  UserSettingsProjectChoicePrefix = 'project.choice:';
   UserSettingsWorkspaceSuffix = '.default-toolchain-id';
   UserSettingsRecentPrefix = 'recent.';
   UserSettingsRecentLimit = 10;
@@ -62,6 +65,12 @@ type
     procedure SetDesignPackages(const AValue: string);
     procedure StoreText(const AKey, AValue: string);
     procedure SetTheme(const AValue: string);
+    function GetCrossCompilers: string;
+    function GetProjectChoice(const APath: string): string;
+    function GetProjectsFolder: string;
+    procedure SetCrossCompilers(const AValue: string);
+    procedure SetProjectChoice(const APath, AValue: string);
+    procedure SetProjectsFolder(const AValue: string);
     procedure StoreLayoutCollapsed(const AKey: string; AValue: Boolean);
     procedure SetDefaultToolchainId(const AValue: string);
     procedure SetWorkspaceDefaultToolchainId(const AWorkspaceId,
@@ -92,6 +101,12 @@ type
       write SetDesignFavorites;
     property DesignPackages: string read GetDesignPackages
       write SetDesignPackages;
+    property CrossCompilers: string read GetCrossCompilers
+      write SetCrossCompilers;
+    property ProjectChoice[const APath: string]: string
+      read GetProjectChoice write SetProjectChoice;
+    property ProjectsFolder: string read GetProjectsFolder
+      write SetProjectsFolder;
     property Theme: string read GetTheme write SetTheme;
     property RecentFiles: TStringList read GetRecentFiles;
     property WorkspaceDefaultToolchainId[const AWorkspaceId: string]:
@@ -330,6 +345,42 @@ end;
 procedure TTyUserSettings.SetDesignPackages(const AValue: string);
 begin
   StoreText(UserSettingsDesignPackagesKey, AValue);
+end;
+
+function TTyUserSettings.GetCrossCompilers: string;
+begin
+  Result := FEntries.Values[UserSettingsCrossCompilersKey];
+end;
+
+procedure TTyUserSettings.SetCrossCompilers(const AValue: string);
+begin
+  StoreText(UserSettingsCrossCompilersKey, AValue);
+end;
+
+function TTyUserSettings.GetProjectsFolder: string;
+begin
+  Result := FEntries.Values[UserSettingsProjectsFolderKey];
+end;
+
+procedure TTyUserSettings.SetProjectsFolder(const AValue: string);
+begin
+  StoreText(UserSettingsProjectsFolderKey, AValue);
+end;
+
+function ProjectChoiceKey(const APath: string): string;
+begin
+  Result := UserSettingsProjectChoicePrefix + StringReplace(
+    UTF8Encode(WideLowerCase(UTF8Decode(APath))), '=', '?', [rfReplaceAll]);
+end;
+
+function TTyUserSettings.GetProjectChoice(const APath: string): string;
+begin
+  Result := FEntries.Values[ProjectChoiceKey(APath)];
+end;
+
+procedure TTyUserSettings.SetProjectChoice(const APath, AValue: string);
+begin
+  StoreText(ProjectChoiceKey(APath), AValue);
 end;
 
 procedure TTyUserSettings.StoreText(const AKey, AValue: string);

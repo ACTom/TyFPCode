@@ -1,0 +1,95 @@
+object TyRunBarFrame: TTyRunBarFrame
+  Left = 0
+  Height = 35
+  Top = 0
+  Width = 372
+  ClientHeight = 35
+  ClientWidth = 372
+  TabOrder = 0
+  object ModeButton: TTyMenuButton
+    Left = 2
+    Height = 25
+    Top = 5
+    Width = 92
+    AutoSize = True
+    Caption = 'Debug'
+    DropDownMenu = ModeMenu
+    Hint = 'Build Mode'
+    ShowHint = True
+    StyleClass = 'ghost'
+    TabOrder = 0
+    TabStop = False
+    OnDropDown = ModeButtonDropDown
+  end
+  object PlatformButton: TTyMenuButton
+    Left = 98
+    Height = 25
+    Top = 5
+    Width = 132
+    AutoSize = True
+    Caption = 'Windows 64-bit'
+    DropDownMenu = PlatformMenu
+    Hint = 'Target Platform'
+    ShowHint = True
+    StyleClass = 'ghost'
+    TabOrder = 1
+    TabStop = False
+    OnDropDown = PlatformButtonDropDown
+  end
+  object BuildButton: TTySpeedButton
+    Left = 232
+    Height = 35
+    Top = 0
+    Width = 32
+    GlyphName = 'hammer'
+    ShowCaption = False
+    StyleClass = 'ghost'
+    Hint = 'Build (Ctrl+F9)'
+    ShowHint = True
+    OnClick = BuildButtonClick
+  end
+  object ProgramRunButton: TTySpeedButton
+    Left = 264
+    Height = 35
+    Top = 0
+    Width = 32
+    GlyphName = 'play'
+    ShowCaption = False
+    StyleClass = 'ghost'
+    Hint = 'Run (F9)'
+    ShowHint = True
+    OnClick = RunButtonClick
+  end
+  object DebugButton: TTySpeedButton
+    Left = 296
+    Height = 35
+    Top = 0
+    Width = 32
+    GlyphName = 'bug-play'
+    ShowCaption = False
+    StyleClass = 'ghost'
+    Hint = 'Debug (Shift+F9)'
+    ShowHint = True
+    OnClick = DebugButtonClick
+  end
+  object ProgramStopButton: TTySpeedButton
+    Left = 328
+    Height = 35
+    Top = 0
+    Width = 32
+    GlyphName = 'square'
+    ShowCaption = False
+    StyleClass = 'ghost'
+    Hint = 'Stop (Ctrl+F2)'
+    ShowHint = True
+    OnClick = StopButtonClick
+  end
+  object ModeMenu: TTyPopupMenu
+    Left = 24
+    Top = 40
+  end
+  object PlatformMenu: TTyPopupMenu
+    Left = 120
+    Top = 40
+  end
+end

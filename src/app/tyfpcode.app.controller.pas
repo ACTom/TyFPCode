@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils,
   tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
-  tyfpcode.build.lazbuild,
+  tyfpcode.build.lazbuild, tyfpcode.build.platforms,
   tyfpcode.core.buildcontext,
   tyfpcode.core.document, tyfpcode.core.documentstore,
   tyfpcode.core.find,
@@ -183,8 +183,24 @@ const
   AppStatusProjectPrefix = 'Project: ';
   AppStatusNothingBuilt = 'not built yet';
 
+resourcestring
+  AppMessageForeignProgramFormat =
+    '%s is built for %s and cannot run on this machine. Build it and copy ' +
+    'it there, or choose a platform of this machine.';
+  AppMessageLibraryNotLaunchedFormat =
+    '%s is a library. A program that uses it can be run, the library cannot.';
+
 type
   TAppOperationState = (aosIdle, aosBuilding, aosRunning, aosStopping);
+
+  TTyLaunchKind = (tlkNone, tlkRun, tlkDebug);
+
+  TTyRecordedBuild = record
+    ProjectPath: string;
+    Artifact: string;
+    Choice: string;
+    Sources: string;
+  end;
 
   TTyPendingOutput = record
     Text: UTF8String;
@@ -384,8 +400,7 @@ type
     FStartupProjectPath: string;
     FGroupProblemPaths: array of string;
     FGroupProblemReasons: array of string;
-    FArtifactProjects: array of string;
-    FArtifactFiles: array of string;
+    FBuilds: array of TTyRecordedBuild;
     FBuildIntent: TBuildIntent;
     FBuildingProjectPath: string;
     FBuildAllQueue: array of string;
@@ -393,6 +408,14 @@ type
     FBuildAllInFlight: Boolean;
     FAnalysisKey: string;
     FBuildingConfiguration: string;
+    FBuildingChoice: string;
+    FBuildingSources: string;
+    FCompilerFolders: TStringArray;
+    FCompilers: TStringArray;
+    FLaunchAfterBuild: TTyLaunchKind;
+    FLaunched: TTyLaunchKind;
+    FPlatforms: TTyPlatforms;
+    FPlatformsFor: string;
     FBuildStepsStarted: QWord;
     FTaskDiagnostics: TTyTaskDiagnosticArray;
     FTaskGraph: TTyTaskGraph;
@@ -469,6 +492,10 @@ type
     function FindLoadedProject(const APath: string): TTyProject;
     function RecordedArtifact(const AProjectPath: string): string;
     procedure RecordArtifact(const AProjectPath, AArtifact: string);
+    function BuildChoiceOf(AProject: TTyProject): string;
+    function LaunchIsFresh(AProject: TTyProject): Boolean;
+    function StartLaunch(AKind: TTyLaunchKind): Boolean;
+    procedure ContinueLaunch;
     function ModifiedUnitCountOf(AProject: TTyProject): Integer;
     function RunTargetPath: string;
     procedure ContinueBuildAll;
@@ -959,6 +986,17 @@ type
     procedure CancelRename;
     procedure SetActiveConfiguration(const AName: string);
     procedure SetActiveTarget(const ATarget: TTyBuildTarget);
+    function ActivePlatform: TTyPlatform;
+    function Platforms: TTyPlatforms;
+    procedure ChoosePlatform(const AName: string);
+    procedure SetCompilers(const AFolders, ACompilers: TStringArray);
+    function CanLaunch: Boolean;
+    function Launch(AKind: TTyLaunchKind): Boolean;
+    function LaunchObstacle: string;
+    function LaunchPending: Boolean;
+    function TakeLaunched: TTyLaunchKind;
+    property CompilerFolders: TStringArray read FCompilerFolders
+      write FCompilerFolders;
     procedure SetDeployTarget(const ATarget: TTyDeployTarget);
     procedure SetRepositoryStatus(const ABranch: string;
       AAhead, ABehind: Integer);
@@ -1039,7 +1077,7 @@ function ProblemsRenderDue(ABuilding: Boolean;
 implementation
 
 uses
-  tyfpcode.core.paths, tyfpcode.app.editortabs,
+  tyfpcode.core.paths, tyfpcode.app.editortabs, tyfpcode.app.freshness,
   tyfpcode.design.formunit, tyfpcode.design.lfmtext,
   tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
   tyfpcode.term.import,
@@ -1122,6 +1160,8 @@ begin
     if FOwner.OpenProject(AFullPath) then
       FOwner.FCreatedProject := AFullPath;
   end
+  else if SameText(ExtractFileExt(AFullPath), '.lpk') then
+    FOwner.FCreatedProject := AFullPath
   else
     FOwner.OpenFile(AFullPath);
 end;
@@ -1632,6 +1672,72 @@ begin
   RefreshOutlineIfStale;
 end;
 
+procedure TAppController.ChoosePlatform(const AName: string);
+var
+  Dash: Integer;
+  Target: TTyBuildTarget;
+begin
+  Target := Default(TTyBuildTarget);
+  Dash := Pos('-', AName);
+  if Dash > 0 then
+  begin
+    Target.TargetCpu := Copy(AName, 1, Dash - 1);
+    Target.TargetOs := Copy(AName, Dash + 1, MaxInt);
+  end;
+  SetActiveTarget(Target);
+end;
+
+procedure TAppController.SetCompilers(const AFolders,
+  ACompilers: TStringArray);
+begin
+  FCompilerFolders := AFolders;
+  FCompilers := ACompilers;
+end;
+
+function TAppController.Platforms: TTyPlatforms;
+var
+  Key: string;
+  Toolchain: TFpcToolchain;
+begin
+  Toolchain := FToolchains.Known;
+  Key := Toolchain.Executable + '|' + string.Join('|', FCompilers) + '|' +
+    string.Join('|', FCompilerFolders);
+  if Key <> FPlatformsFor then
+  begin
+    FPlatforms := WithOwnPlatform(FindPlatforms(Concat(
+      [Toolchain.Executable], FCompilers, CompilersIn(FCompilerFolders))),
+      Toolchain.Executable, Toolchain.TargetCpu, Toolchain.TargetOs);
+    FPlatformsFor := Key;
+  end;
+  Result := FPlatforms;
+end;
+
+function TAppController.ActivePlatform: TTyPlatform;
+var
+  Index: Integer;
+  Toolchain: TFpcToolchain;
+begin
+  Toolchain := FToolchains.Known;
+  Result.Cpu := Toolchain.TargetCpu;
+  Result.Os := Toolchain.TargetOs;
+  Result.Compiler := '';
+  if Assigned(FProject) then
+  begin
+    if FProject.TargetCpu <> '' then
+      Result.Cpu := FProject.TargetCpu;
+    if FProject.TargetOs <> '' then
+      Result.Os := FProject.TargetOs;
+  end;
+  if FActiveTarget.TargetCpu <> '' then
+    Result.Cpu := FActiveTarget.TargetCpu;
+  if FActiveTarget.TargetOs <> '' then
+    Result.Os := FActiveTarget.TargetOs;
+  Index := PlatformIndex(Platforms, Result.Cpu, Result.Os);
+  if (Index >= 0) and not SameFileName(FPlatforms[Index].Compiler,
+    Toolchain.Executable) then
+    Result.Compiler := FPlatforms[Index].Compiler;
+end;
+
 procedure TAppController.SetStartupProject(const APath: string);
 begin
   FStartupProjectPath := APath;
@@ -1671,7 +1777,7 @@ end;
 
 procedure TAppController.RebuildAnalysisContext;
 var
-  LonePath: string;
+  CrossCompiler, LonePath: string;
   Owner: TTyProject;
   BuildContext: TTyBuildContext;
   Context: TTyAnalysisContext;
@@ -1702,6 +1808,9 @@ begin
     TTyAnalysisContextBuilder.AddRequiredPackageFolders(Context, Owner,
       @ResolveAnalysisPackage);
   end;
+  CrossCompiler := ActivePlatform.Compiler;
+  if CrossCompiler <> '' then
+    Context.CompilerPath := CrossCompiler;
   FLanguage.SetContext(Context);
   if not Context.IsComplete(FLanguageReason) then
     Exit;
@@ -7341,6 +7450,7 @@ function TAppController.PlanProjectBuild(out APlan: TBuildPlan): Boolean;
 var
   BuildMode, MissingPackage: string;
   LazBuildPath: string;
+  Platform: TTyPlatform;
 begin
   Result := False;
   if FProject.UnitCount = 0 then
@@ -7366,9 +7476,13 @@ begin
     BuildMode := FActiveConfiguration
   else
     BuildMode := FProject.DefaultBuildModeName;
-  APlan := TLazBuildPlanner.Plan(LazBuildPath, FProject,
-    BuildMode, FPrimaryConfigPath, FBuildIntent);
+  Platform := ActivePlatform;
+  APlan := TLazBuildPlanner.PlanOn(LazBuildPath, FProject, BuildMode,
+    FPrimaryConfigPath, FBuildIntent, Platform, FActiveTarget.HasDetails or
+    (Platform.Compiler <> ''));
   FBuildingConfiguration := BuildMode;
+  FBuildingChoice := BuildChoiceOf(FProject);
+  FBuildingSources := SourcesMark(FProject, FGraph);
   Result := True;
 end;
 
@@ -7625,25 +7739,138 @@ var
   Index: Integer;
 begin
   Result := '';
-  for Index := 0 to High(FArtifactProjects) do
-    if SameProjectPath(FArtifactProjects[Index], AProjectPath) then
-      Exit(FArtifactFiles[Index]);
+  for Index := 0 to High(FBuilds) do
+    if SameProjectPath(FBuilds[Index].ProjectPath, AProjectPath) then
+      Exit(FBuilds[Index].Artifact);
+end;
+
+function TAppController.BuildChoiceOf(AProject: TTyProject): string;
+begin
+  Result := FActiveConfiguration;
+  if (AProject <> FProject) or (Result = '') then
+    Result := AProject.DefaultBuildModeName;
+  Result := Result + '|' + ActivePlatform.Name;
+end;
+
+function TAppController.LaunchIsFresh(AProject: TTyProject): Boolean;
+var
+  Index: Integer;
+begin
+  Result := False;
+  if ModifiedUnitCountOf(AProject) > 0 then
+    Exit;
+  for Index := 0 to High(FBuilds) do
+    if SameProjectPath(FBuilds[Index].ProjectPath, AProject.Path) then
+      Exit((FBuilds[Index].Artifact <> '') and
+        FileExists(FBuilds[Index].Artifact) and
+        (FBuilds[Index].Choice = BuildChoiceOf(AProject)) and
+        (FBuilds[Index].Sources = SourcesMark(AProject, FGraph)));
+end;
+
+function TAppController.CanLaunch: Boolean;
+begin
+  Result := (FHookPhase = bhpNone) and (CanBuild or CanRun);
+end;
+
+function TAppController.LaunchObstacle: string;
+var
+  Platform: TTyPlatform;
+  Target: TTyProject;
+begin
+  Result := '';
+  Target := FindLoadedProject(RunTargetPath);
+  if not Assigned(Target) then
+    Exit;
+  Platform := ActivePlatform;
+  if Target.IsLibrary then
+    Result := Format(AppMessageLibraryNotLaunchedFormat,
+      [ExtractFileName(Target.Path)])
+  else if (Platform.Os <> '') and not RunsHere(Platform.Cpu,
+    Platform.Os) then
+    Result := Format(AppMessageForeignProgramFormat,
+      [ExtractFileName(Target.Path), Platform.Caption]);
+end;
+
+function TAppController.Launch(AKind: TTyLaunchKind): Boolean;
+var
+  Obstacle: string;
+  Target: TTyProject;
+begin
+  Result := False;
+  FLaunchAfterBuild := tlkNone;
+  Target := FindLoadedProject(RunTargetPath);
+  if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) or
+    Debugging or (not Assigned(Target) and CanRun) then
+    Exit(StartLaunch(AKind));
+  if Assigned(Target) then
+  begin
+    Obstacle := LaunchObstacle;
+    if Obstacle <> '' then
+    begin
+      FDialogs.ReportMessage(Obstacle);
+      Exit;
+    end;
+    if LaunchIsFresh(Target) then
+      Exit(StartLaunch(AKind));
+    Result := BuildProject(Target.Path, biBuild);
+  end
+  else
+    Result := Build;
+  if Result then
+    FLaunchAfterBuild := AKind;
+end;
+
+function TAppController.StartLaunch(AKind: TTyLaunchKind): Boolean;
+begin
+  if AKind = tlkDebug then
+    Result := StartDebugging
+  else
+    Result := Run;
+  if Result then
+    FLaunched := AKind;
+end;
+
+function TAppController.LaunchPending: Boolean;
+begin
+  Result := FLaunchAfterBuild <> tlkNone;
+end;
+
+function TAppController.TakeLaunched: TTyLaunchKind;
+begin
+  Result := FLaunched;
+  FLaunched := tlkNone;
+end;
+
+procedure TAppController.ContinueLaunch;
+var
+  Kind: TTyLaunchKind;
+begin
+  if (FLaunchAfterBuild = tlkNone) or (FOperationState <> aosIdle) or
+    (FHookPhase <> bhpNone) then
+    Exit;
+  Kind := FLaunchAfterBuild;
+  FLaunchAfterBuild := tlkNone;
+  if FBuildSucceeded and (FLastStopOutcome = psoNone) then
+    StartLaunch(Kind);
 end;
 
 procedure TAppController.RecordArtifact(const AProjectPath, AArtifact: string);
 var
   Index: Integer;
 begin
-  for Index := 0 to High(FArtifactProjects) do
-    if SameProjectPath(FArtifactProjects[Index], AProjectPath) then
-    begin
-      FArtifactFiles[Index] := AArtifact;
-      Exit;
-    end;
-  SetLength(FArtifactProjects, Length(FArtifactProjects) + 1);
-  SetLength(FArtifactFiles, Length(FArtifactFiles) + 1);
-  FArtifactProjects[High(FArtifactProjects)] := AProjectPath;
-  FArtifactFiles[High(FArtifactFiles)] := AArtifact;
+  Index := High(FBuilds);
+  while (Index >= 0) and not SameProjectPath(FBuilds[Index].ProjectPath,
+    AProjectPath) do
+    Dec(Index);
+  if Index < 0 then
+  begin
+    SetLength(FBuilds, Length(FBuilds) + 1);
+    Index := High(FBuilds);
+    FBuilds[Index].ProjectPath := AProjectPath;
+  end;
+  FBuilds[Index].Artifact := AArtifact;
+  FBuilds[Index].Choice := FBuildingChoice;
+  FBuilds[Index].Sources := FBuildingSources;
 end;
 
 function TAppController.ModifiedUnitCountOf(AProject: TTyProject): Integer;
@@ -7827,7 +8054,7 @@ function TAppController.StartDebugging: Boolean;
 var
   Artifact, RunRoot: string;
   Index: Integer;
-  Launch: TTyDebugLaunch;
+  Request: TTyDebugLaunch;
   Plan: TRunPlan;
 begin
   Result := False;
@@ -7850,11 +8077,11 @@ begin
   if FileExists(FDebugOutputPath) then
     SysUtils.DeleteFile(FDebugOutputPath);
   FDebugOutputRead := 0;
-  Launch := Default(TTyDebugLaunch);
-  Launch.ExecutablePath := Plan.ProcessSpec.Executable;
-  Launch.Arguments := Copy(Plan.ProcessSpec.Arguments);
-  Launch.WorkingDirectory := Plan.ProcessSpec.WorkingDirectory;
-  Launch.OutputPath := FDebugOutputPath;
+  Request := Default(TTyDebugLaunch);
+  Request.ExecutablePath := Plan.ProcessSpec.Executable;
+  Request.Arguments := Copy(Plan.ProcessSpec.Arguments);
+  Request.WorkingDirectory := Plan.ProcessSpec.WorkingDirectory;
+  Request.OutputPath := FDebugOutputPath;
   if not Assigned(FDebug) then
     FDebug := TTyDebugClient.Create(FProcesses, DebugAdapterPath);
   for Index := 0 to High(FDebugBreakpoints) do
@@ -7866,7 +8093,7 @@ begin
   FDebugFrame := 0;
   FDebugSeenEpoch := 0;
   FDebugReported := False;
-  Result := FDebug.Launch(Launch);
+  Result := FDebug.Launch(Request);
   if not Result then
     FDialogs.ReportMessage(FDebug.Reason);
 end;
@@ -8783,6 +9010,7 @@ begin
       FBuildAllNext := 0;
     end;
   end;
+  ContinueLaunch;
   if not Assigned(FRunner) then
     Exit;
   FRunner.Poll;

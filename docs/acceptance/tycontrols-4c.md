@@ -5,9 +5,9 @@
 **Asked for:** by the customer on 2026-12-21: move TyControls to its latest `main`.
 **Plan:** none of its own (ruling in `docs/status/current.md`); the work repeats part A of
 [`2026-11-12-tyfpcode-tycontrols-4.md`](../plans/2026-11-12-tyfpcode-tycontrols-4.md).
-**Gate:** not run yet. The full suite passed at git `5041bff`, 0.9.413.0: 3592 tests, 0 errors, 0
+**Gate:** not run for this branch; covered by the one at `031d958` (0.9.417.0). The full suite passed at git `5041bff`, 0.9.413.0: 3592 tests, 0 errors, 0
 failures, on an interactive desktop.
-**Window check:** not done yet.
+**Window check:** passed with the one of 0.9.417.0. **Accepted** 2026-12-23 ([`stage-3.md`](stage-3.md)).
 
 ## What the move delivered
 
@@ -58,8 +58,8 @@ On 2026-12-22 the customer asked for TyControls' latest `main` again, for some p
 for no gate. The pin went from `f472b1080` to `0e2f47580`, five commits: the clipboard while another
 program holds it, the focus state (two), a combo box's tab stop, and a document. Nothing in TyFPCode had to change. The same
 branch then took the performance work, 0.9.414.0; its record is
-[`workbench-performance.md`](workbench-performance.md), with its own window check. The gate and the window
-check of this record are still to come and cover both.
+[`workbench-performance.md`](workbench-performance.md), with its own window check. One gate and one window
+check, those of 0.9.417.0, cover both.
 
 ## Window check
 
