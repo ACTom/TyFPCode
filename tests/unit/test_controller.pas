@@ -346,6 +346,7 @@ type
     procedure RunIsOfferedForABuiltProjectWithMainUnitOpen;
     procedure RunIsRefusedWhileAProjectUnitIsModified;
     procedure AChosenPlatformIsBuilt;
+    procedure TheAnalysisAsksTheCompilerOfThePlatform;
     procedure LaunchingBuildsWhatWasNeverBuilt;
     procedure LaunchingRunsWhatIsUpToDate;
     procedure LaunchingBuildsAgainWhenASourceChanged;
@@ -2664,6 +2665,25 @@ begin
   AssertTrue(FController.Build);
   AssertEquals('without a choice nothing is', 0, Pos('--os',
     LastLazBuildArguments));
+end;
+
+procedure TControllerTests.TheAnalysisAsksTheCompilerOfThePlatform;
+var
+  Value: string;
+begin
+  FController.CompilerFolders := [CrossFolder];
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  FController.Poll;
+  AssertTrue(LanguageArgument(FProcesses, 'compiler', Value));
+  AssertEquals('the usual one at first', FakeCompilerPath, Value);
+  FController.ChoosePlatform('aarch64-linux');
+  FController.Poll;
+  AssertTrue(LanguageArgument(FProcesses, 'compiler', Value));
+  AssertEquals('then the one that has the units of the platform',
+    SourcePath('fpcupdeluxe') + '\fpc\bin\i386-win32\fpc.exe', Value);
+  AssertTrue(LanguageArgument(FProcesses, 'os', Value));
+  AssertEquals('linux', Value);
 end;
 
 procedure TControllerTests.LaunchingBuildsWhatWasNeverBuilt;

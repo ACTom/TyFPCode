@@ -74,6 +74,8 @@ begin
   begin
     AppendArgument(Result.ProcessSpec.Arguments, '--os=' + APlatform.Os);
     AppendArgument(Result.ProcessSpec.Arguments, '--cpu=' + APlatform.Cpu);
+    if SameText(APlatform.Os, 'darwin') then
+      AppendArgument(Result.ProcessSpec.Arguments, '--ws=cocoa');
     if APlatform.Compiler <> '' then
       AppendArgument(Result.ProcessSpec.Arguments, '--compiler=' +
         APlatform.Compiler);

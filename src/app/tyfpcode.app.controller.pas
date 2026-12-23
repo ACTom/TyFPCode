@@ -1777,7 +1777,7 @@ end;
 
 procedure TAppController.RebuildAnalysisContext;
 var
-  LonePath: string;
+  CrossCompiler, LonePath: string;
   Owner: TTyProject;
   BuildContext: TTyBuildContext;
   Context: TTyAnalysisContext;
@@ -1808,6 +1808,9 @@ begin
     TTyAnalysisContextBuilder.AddRequiredPackageFolders(Context, Owner,
       @ResolveAnalysisPackage);
   end;
+  CrossCompiler := ActivePlatform.Compiler;
+  if CrossCompiler <> '' then
+    Context.CompilerPath := CrossCompiler;
   FLanguage.SetContext(Context);
   if not Context.IsComplete(FLanguageReason) then
     Exit;

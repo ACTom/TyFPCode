@@ -220,6 +220,14 @@ begin
     AssertEquals('the usual compiler is not named',
       '--bm=Release --os=win64 --cpu=x86_64 ' + Project.Path,
       string.Join(' ', Plan.ProcessSpec.Arguments));
+    Own.Cpu := 'x86_64';
+    Own.Os := 'darwin';
+    Plan := TLazBuildPlanner.PlanOn('C:\lazarus\lazbuild.exe', Project,
+      'Release', '', biBuild, Own, True);
+    AssertEquals('lazbuild would take carbon, which has no 64 bits',
+      '--bm=Release --os=darwin --cpu=x86_64 --ws=cocoa ' + Project.Path,
+      string.Join(' ', Plan.ProcessSpec.Arguments));
+    Own.Os := 'win64';
     Plan := TLazBuildPlanner.PlanOn('C:\lazarus\lazbuild.exe', Project,
       'Release', '', biBuild, Own, False);
     AssertEquals('without a choice the project decides',
