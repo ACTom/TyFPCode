@@ -2418,7 +2418,7 @@ begin
   FStartCenterView := TTyStartCenterView.Create(
     MakeWelcomeHealthSurface(FWelcomeFrame, StartCenterHeadingTitle));
   FStartCenterModel := TTyStartCenterModel.Create(
-    TTyToolchainDiscovery.Create(TProcessSessionFactory.Create), FRegistry,
+    TTyToolchainDiscovery.Create(TTyProcessTreeFactory.Create), FRegistry,
     FToolchains);
   FStartCenterModel.StartDiscovery;
   FStartCenterRevision := High(QWord);
@@ -6634,7 +6634,7 @@ begin
     Places.LazarusFolder := FController.LazarusFolder;
     Places.ConfigFolder := FDesignerConfigFolder;
     FDesignerHosts := TTyDesignerHosts.Create(
-      TTyBackgroundStartFactory.Create(TProcessSessionFactory.Create),
+      TTyBackgroundStartFactory.Create(TTyProcessTreeFactory.Create),
       Places);
     FDesignerHosts.Choose(DesignerPackagesFromText(
       FSettings.DesignPackages));
@@ -8762,7 +8762,7 @@ begin
     Exit;
   if not Assigned(FSourceRefresh) then
     FSourceRefresh := TTyBackgroundRefresh.Create(
-      TProcessSessionFactory.Create, Root,
+      TTyProcessTreeFactory.Create, Root,
       FController.RepositoryRegistry.GitExecutable);
   FSourceRefresh.Poll;
 end;

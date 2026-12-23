@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, Windows, Process, fpcunit, testregistry,
-  tyfpcode.core.toolchain, test_support;
+  tyfpcode.core.toolchain, tyfpcode.core.settings, tyfpcode.mainform,
+  test_support;
 
 const
   FakePidPollIntervalMs = 5;
@@ -42,6 +43,7 @@ type
     procedure EmptyPathEntrySearchesCurrentDirectory;
     procedure MissingExplicitCompilerReturnsTypedFailure;
     procedure TimedOutProbeReturnsTypedFailureAndStops;
+    procedure ClosingTheWindowEndsTheCompilerItAsked;
     procedure ImpersonationRefusesOutsideALiveFixtureDirectory;
   end;
 
@@ -85,8 +87,8 @@ end;
 
 function SharedFakeCompilerDirectory: string;
 const
-  FakeNames: array[0..3] of string =
-    ('explicit-fpc', 'env-fpc', 'fpc', 'slow-fpc');
+  FakeNames: array[0..4] of string =
+    ('explicit-fpc', 'env-fpc', 'fpc', 'slow-fpc', 'parent-fpc');
 var
   I: Integer;
 begin
@@ -384,6 +386,42 @@ begin
       FindThread.Free;
     end;
     SetEnvironment('TYFPCODE_FAKE_FPC_PID_FILE', FOriginalFakePidFile);
+  end;
+end;
+
+procedure TToolchainTests.ClosingTheWindowEndsTheCompilerItAsked;
+var
+  Child: DWord;
+  Form: TMainForm;
+  Kept: RawByteString;
+  Process: THandle;
+  SettingsPath: string;
+begin
+  SetEnvironment('TYFPCODE_FAKE_FPC_PID_FILE', FPidFileName);
+  SetEnvironment('TYFPCODE_FPC', FakeCompilerPath('parent-fpc'));
+  SettingsPath := TyFPCodeUserDataDirectory + UserSettingsFileName;
+  Kept := '';
+  if FileExists(SettingsPath) then
+    Kept := ReadTestFile(SettingsPath);
+  Process := 0;
+  Form := TMainForm.Create(nil);
+  try
+    AssertTrue('the compiler the window asks has started another',
+      WaitForFakePid(Child));
+    Process := Windows.OpenProcess(SYNCHRONIZE or PROCESS_TERMINATE, False,
+      Child);
+    AssertTrue('it runs', Process <> 0);
+  finally
+    Form.Free;
+    if Kept <> '' then
+      WriteTestFile(SettingsPath, Kept);
+  end;
+  try
+    AssertEquals('both end with the window', QWord(WAIT_OBJECT_0),
+      QWord(Windows.WaitForSingleObject(Process, 5000)));
+  finally
+    Windows.TerminateProcess(Process, 1);
+    Windows.CloseHandle(Process);
   end;
 end;
 

@@ -287,13 +287,29 @@ begin
   Halt(0);
 end;
 
+procedure WaitBehindAChild;
+var
+  Worker: TProcess;
+begin
+  Worker := TProcess.Create(nil);
+  Worker.Executable := ParamStr(0);
+  Worker.Parameters.Add('--ty-tree-sleeper');
+  Worker.Options := [poUsePipes, poNoConsole];
+  Worker.Execute;
+  WriteTreeHelperPid(SysUtils.GetEnvironmentVariable(
+    'TYFPCODE_FAKE_FPC_PID_FILE'), Worker.ProcessID);
+  Sleep(30000);
+end;
+
 function FakeFpcValue(const AExecutableName, AParameter: string): string;
 var
   Prefix: string;
 begin
   Prefix := LowerCase(ChangeFileExt(ExtractFileName(AExecutableName), ''));
-  if Prefix = 'slow-fpc' then
+  if (Prefix = 'slow-fpc') or (Prefix = 'parent-fpc') then
   begin
+    if Prefix = 'parent-fpc' then
+      WaitBehindAChild;
     Sleep(30000);
     Result := '';
     Exit;
@@ -336,7 +352,8 @@ begin
     Exit;
   PidFileName :=
     SysUtils.GetEnvironmentVariable('TYFPCODE_FAKE_FPC_PID_FILE');
-  if PidFileName <> '' then
+  if (PidFileName <> '') and (LowerCase(ExtractFileName(ParamStr(0))) <>
+    'parent-fpc.exe') then
   begin
     AssignFile(LogFile, PidFileName);
     Rewrite(LogFile);

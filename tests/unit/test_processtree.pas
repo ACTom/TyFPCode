@@ -36,6 +36,7 @@ type
     procedure TearDown; override;
   published
     procedure TreeKillReapsAGrandchildThatOutlivedItsParent;
+    procedure ARunnerOfTheTreeFactoryTakesTheTreeAlong;
     procedure EscalationInterruptsBeforeItTerminates;
     procedure HungChildYieldsADeadlineExceededReportNamingTheSurvivor;
     procedure FloodingChildStaysWithinTheRetentionCap;
@@ -274,6 +275,28 @@ begin
   try
     AssertTrue('closing the tree reaps the outliving grandchild; ' +
       'worker pid=' + IntToStr(WorkerPid), WaitForPidDeath(WorkerPid));
+  finally
+    KillPid(WorkerPid);
+  end;
+end;
+
+procedure TProcessTreeTests.ARunnerOfTheTreeFactoryTakesTheTreeAlong;
+var
+  Factory: ITyProcessFactory;
+  PidFile: string;
+  Runner: ITyProcessRunner;
+  WorkerPid: DWord;
+begin
+  PidFile := IncludeTrailingPathDelimiter(FTempDir) + 'worker.pid';
+  Factory := TTyProcessTreeFactory.Create;
+  Runner := Factory.CreateRunner;
+  Runner.Start(MidSpec(PidFile));
+  AssertTrue('the grandchild starts', WaitForWorkerPid(PidFile, WorkerPid));
+  AssertTrue('and lives', PidIsAlive(WorkerPid));
+  Runner := nil;
+  try
+    AssertTrue('letting the runner go ends it',
+      WaitForPidDeath(WorkerPid));
   finally
     KillPid(WorkerPid);
   end;

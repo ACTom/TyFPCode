@@ -204,6 +204,11 @@ type
     function CreateRunner: ITyProcessRunner;
   end;
 
+  TTyProcessTreeFactory = class(TInterfacedObject, ITyProcessFactory)
+  public
+    function CreateRunner: ITyProcessRunner;
+  end;
+
 function FormatProcessCommand(const ASpec: TProcessSpec): string;
 function FormatTreeEscalationReport(
   const AReport: TTyTreeEscalationReport): string;
@@ -219,7 +224,7 @@ type
   private
     FSession: TProcessSession;
   public
-    constructor Create;
+    constructor Create(ASession: TProcessSession);
     destructor Destroy; override;
     function IsRunning: Boolean;
     function OwnedProcessId: DWord;
@@ -319,10 +324,10 @@ begin
     Result := '"' + AValue + '"';
 end;
 
-constructor TProcessSessionRunner.Create;
+constructor TProcessSessionRunner.Create(ASession: TProcessSession);
 begin
   inherited Create;
-  FSession := TProcessSession.Create;
+  FSession := ASession;
 end;
 
 destructor TProcessSessionRunner.Destroy;
@@ -383,7 +388,12 @@ end;
 
 function TProcessSessionFactory.CreateRunner: ITyProcessRunner;
 begin
-  Result := TProcessSessionRunner.Create;
+  Result := TProcessSessionRunner.Create(TProcessSession.Create);
+end;
+
+function TTyProcessTreeFactory.CreateRunner: ITyProcessRunner;
+begin
+  Result := TProcessSessionRunner.Create(TTyProcessTreeSession.Create);
 end;
 
 function CheckProcessAlive(APid: DWord): Boolean;
