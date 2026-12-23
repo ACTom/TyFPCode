@@ -25,6 +25,7 @@ type
     procedure TearDown; override;
   published
     procedure TheTitleBarBuildsAndRuns;
+    procedure AProjectThatNamesNoProgramRuns;
     procedure TheModeIsChosenInTheTitleBar;
     procedure ThePlatformIsChosenInTheTree;
     procedure TheChoiceComesBackWithTheProject;
@@ -191,6 +192,25 @@ begin
     Ord(Form.Controller.OperationState));
   RunUntil('Tool');
   KeepPicture('RunBar-ran');
+end;
+
+procedure TMainFormRunBarTests.AProjectThatNamesNoProgramRuns;
+var
+  First, Last: Integer;
+  Text: string;
+begin
+  CreateTemplateProject(BuiltinConsoleId, 'Tool', Root + 'Tool');
+  Text := ReadTestFile(ProjectPath);
+  while Pos('<Target>', Text) > 0 do
+  begin
+    First := Pos('<Target>', Text);
+    Last := Pos('</Target>', Text) + Length('</Target>');
+    Delete(Text, First, Last - First);
+  end;
+  WriteTestFile(ProjectPath, Text);
+  OpenTool;
+  TTyControlAccess(Bar.ProgramRunButton).Click;
+  RunUntil('Hello from Tool.');
 end;
 
 procedure TMainFormRunBarTests.TheModeIsChosenInTheTitleBar;

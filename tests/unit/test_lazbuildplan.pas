@@ -28,14 +28,19 @@ type
 
 implementation
 
+uses
+  test_project_support;
+
 function TLazBuildPlanTests.BuildProject: TTyProject;
 begin
   Result := TTyProject.Create('D:\work\demo\demo.lpi', 'D:\work\demo', '');
   Result.SetTitle('demo');
-  Result.SetTargetPath('D:\work\demo\bin\debug\demo');
+  Result.SetOutput(ProgramAt('D:\work\demo\bin\debug\demo'));
   Result.AddUnit('D:\work\demo\demo.lpr', '', True);
-  Result.AddBuildMode('Debug', True, '');
-  Result.AddBuildMode('Release', False, 'D:\work\demo\bin\release\demo');
+  Result.AddBuildMode('Debug', True);
+  Result.AddBuildMode('Release', False);
+  Result.SetModeOptions(nil,
+    ProgramAt('D:\work\demo\bin\release\demo'));
 end;
 
 procedure TLazBuildPlanTests.PlanInvokesLazBuildOnTheProjectFile;
@@ -165,7 +170,7 @@ begin
 
     Plan := TLazBuildPlanner.Plan('C:\lazarus\lazbuild.exe', Project,
       'Debug', 'D:\work\config', biBuild);
-    AssertEquals('Debug falls back to the project target',
+    AssertEquals('Debug takes the target of the project',
       'D:\work\demo\bin\debug\demo' + LazBuildArtifactExtension,
       Plan.ArtifactPath);
   finally
@@ -245,9 +250,9 @@ var
 begin
   Project := TTyProject.Create('D:\work\demo\demo.lpi', 'D:\work\demo', '');
   try
-    Project.SetTargetPath('D:\work\demo\build\$(TargetOS)-$(TargetCPU)\' +
-      '$(BuildMode)\demo');
-    Project.AddBuildMode('Debug', True, '');
+    Project.SetOutput(ProgramAt('D:\work\demo\build\$(TargetOS)-' +
+      '$(TargetCPU)\$(BuildMode)\demo'));
+    Project.AddBuildMode('Debug', True);
     Plan := TLazBuildPlanner.PlanOn('C:\lazarus\lazbuild.exe', Project,
       'Debug', '', biBuild, ArmLinux, True);
     AssertEquals('D:\work\demo\build\linux-aarch64\Debug\demo',
@@ -265,12 +270,16 @@ procedure TLazBuildPlanTests.ALibraryIsNamedLikeItsSystem;
 var
   Plan: TBuildPlan;
   Project: TTyProject;
+  Shared: TTyProjectOutput;
 begin
   Project := BuildProject;
   try
-    Project.SetIsLibrary(True);
+    Shared := ProgramAt('D:\work\demo\bin\release\demo');
+    Shared.IsLibrary := True;
+    Project.AddBuildMode('Shared', False);
+    Project.SetModeOptions(nil, Shared);
     Plan := TLazBuildPlanner.PlanOn('C:\lazarus\lazbuild.exe', Project,
-      'Release', '', biBuild, ArmLinux, True);
+      'Shared', '', biBuild, ArmLinux, True);
     AssertEquals('D:\work\demo\bin\release\libdemo.so',
       Plan.ArtifactPath);
   finally

@@ -348,6 +348,9 @@ type
     procedure AChosenPlatformIsBuilt;
     procedure TheAnalysisAsksTheCompilerOfThePlatform;
     procedure LaunchingBuildsWhatWasNeverBuilt;
+    procedure AProgramWithoutANameIsFoundAndRun;
+    procedure ABuildThatLeavesNoProgramSaysWhereItLooked;
+    procedure TheModeNamesItsPlatform;
     procedure LaunchingRunsWhatIsUpToDate;
     procedure LaunchingBuildsAgainWhenASourceChanged;
     procedure LaunchingBuildsAgainForAnotherMode;
@@ -2721,6 +2724,75 @@ begin
   FProcesses.LastRunner.QueueExit(0);
   DrainController;
   AssertEquals('and ends', Ord(aosIdle), Ord(FController.OperationState));
+end;
+
+procedure TControllerTests.AProgramWithoutANameIsFoundAndRun;
+var
+  Built: string;
+begin
+  WriteSource('admin.lpr', 'program admin;'#10'begin'#10'end.'#10);
+  AssertTrue('a project that names no program opens', FController.OpenProject(
+    WriteSource('admin.lpi', '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectOptions><Version Value="12"/>' +
+    '<BuildModes><Item Name="Default" Default="True"/></BuildModes>' +
+    '<Units><Unit><Filename Value="admin.lpr"/></Unit></Units>' +
+    '</ProjectOptions><CompilerOptions><SearchPaths><UnitOutputDirectory ' +
+    'Value="lib/$(TargetCPU)-$(TargetOS)"/></SearchPaths>' +
+    '</CompilerOptions></CONFIG>'#10)));
+  Built := SourcePath('lib\x86_64-win64\admin.exe');
+  AssertTrue('Run builds it', FController.Launch(tlkRun));
+  ForceDirectories(ExtractFileDir(Built));
+  WriteBytes(Built, 'where Lazarus puts it');
+  FDialogs.Messages.Clear;
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  FController.Poll;
+  AssertEquals('nobody is told to build it first', '',
+    FDialogs.Messages.Text);
+  AssertEquals('it runs', Ord(aosRunning), Ord(FController.OperationState));
+  AssertEquals(Built, FProcesses.LastRunner.Spec.Executable);
+end;
+
+procedure TControllerTests.ABuildThatLeavesNoProgramSaysWhereItLooked;
+begin
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue(FController.Launch(tlkRun));
+  FDialogs.Messages.Clear;
+  FProcesses.LastRunner.QueueExit(0);
+  DrainController;
+  FController.Poll;
+  AssertEquals('nothing runs', Ord(aosIdle),
+    Ord(FController.OperationState));
+  AssertEquals('and the place is named, not another build asked for',
+    Format(AppMessageBuiltProgramMissingFormat,
+    [SourcePath('bin\debug\build_modes.exe')]),
+    Trim(FDialogs.Messages.Text));
+end;
+
+procedure TControllerTests.TheModeNamesItsPlatform;
+begin
+  WriteSource('tool.lpr', 'program tool;'#10'begin'#10'end.'#10);
+  AssertTrue('the project opens', FController.OpenProject(
+    WriteSource('tool.lpi', '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<CONFIG><ProjectOptions><Version Value="12"/><BuildModes>' +
+    '<Item Name="Here" Default="True"/><Item Name="There">' +
+    '<CompilerOptions><CodeGeneration><TargetCPU Value="aarch64"/>' +
+    '<TargetOS Value="linux"/></CodeGeneration></CompilerOptions></Item>' +
+    '<Item Name="Shared"><CompilerOptions><Linking><Options>' +
+    '<ExecutableType Value="Library"/></Options></Linking>' +
+    '</CompilerOptions></Item></BuildModes>' +
+    '<Units><Unit><Filename Value="tool.lpr"/></Unit></Units>' +
+    '</ProjectOptions><CompilerOptions/></CONFIG>'#10)));
+  AssertEquals('x86_64-win64', FController.ActivePlatform.Name);
+  AssertEquals('the program can run', '', FController.LaunchObstacle);
+  FController.SetActiveConfiguration('There');
+  AssertEquals('aarch64-linux', FController.ActivePlatform.Name);
+  AssertTrue('and that program is not run here',
+    Pos('Linux ARM64', FController.LaunchObstacle) > 0);
+  FController.SetActiveConfiguration('Shared');
+  AssertTrue('a library of one mode is not run either',
+    Pos('library', FController.LaunchObstacle) > 0);
 end;
 
 procedure TControllerTests.LaunchingRunsWhatIsUpToDate;

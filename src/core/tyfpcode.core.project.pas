@@ -16,12 +16,21 @@ type
     BaseClass: string;
   end;
 
+  TTyProjectOutput = record
+    TargetPath: string;
+    UnitFolder: string;
+    KeepsName: Boolean;
+    IsLibrary: Boolean;
+    Cpu: string;
+    Os: string;
+  end;
+
   TTyProjectBuildMode = record
     Name: string;
     IsDefault: Boolean;
-    TargetPath: string;
     HasOptions: Boolean;
     Defines: TStringArray;
+    Output: TTyProjectOutput;
   end;
 
   TTyProject = class
@@ -29,16 +38,13 @@ type
     FBuildModes: array of TTyProjectBuildMode;
     FDefines: array of string;
     FIncludePaths: array of string;
-    FIsLibrary: Boolean;
     FOriginalBytes: RawByteString;
+    FOutput: TTyProjectOutput;
     FUnitPaths: array of string;
     FPackageDefaults: array of string;
     FPackages: array of string;
     FPath: string;
     FRoot: string;
-    FTargetCpu: string;
-    FTargetOs: string;
-    FTargetPath: string;
     FTitle: string;
     FUnits: array of TTyProjectUnit;
     function GetBuildMode(AIndex: Integer): TTyProjectBuildMode;
@@ -61,21 +67,20 @@ type
     function DefinesFor(const AModeName: string): TStringArray;
     function IndexOfUnitPath(const APath: string): Integer;
     function MainUnitPath: string;
+    function OutputFor(const AModeName: string): TTyProjectOutput;
     function TargetPathForMode(const AModeName: string): string;
-    procedure AddBuildMode(const AName: string; AIsDefault: Boolean;
-      const ATargetPath: string);
+    procedure AddBuildMode(const AName: string; AIsDefault: Boolean);
     procedure AddDefine(const AName: string);
     procedure AddIncludePath(const APath: string);
-    procedure SetModeOptions(const ADefines: TStringArray);
-    procedure SetIsLibrary(AValue: Boolean);
-    procedure SetPlatform(const ACpu, AOs: string);
+    procedure SetModeOptions(const ADefines: TStringArray;
+      const AOutput: TTyProjectOutput);
+    procedure SetOutput(const AOutput: TTyProjectOutput);
     procedure AddPackage(const AName: string;
       const ADefaultPath: string = '');
     procedure AddUnitPath(const APath: string);
     procedure AddUnit(const APath, AUnitName: string; AFileExists: Boolean;
       const AComponentName: string = ''; const ABaseClass: string = '');
     procedure SetComponentName(AIndex: Integer; const AName: string);
-    procedure SetTargetPath(const AValue: string);
     procedure SetTitle(const AValue: string);
     property BuildModeCount: Integer read GetBuildModeCount;
     property BuildModes[AIndex: Integer]: TTyProjectBuildMode
@@ -84,7 +89,6 @@ type
     property Defines[AIndex: Integer]: string read GetDefine;
     property IncludePathCount: Integer read GetIncludePathCount;
     property IncludePaths[AIndex: Integer]: string read GetIncludePath;
-    property IsLibrary: Boolean read FIsLibrary;
     property OriginalBytes: RawByteString read FOriginalBytes;
     property PackageCount: Integer read GetPackageCount;
     property Packages[AIndex: Integer]: string read GetPackage;
@@ -92,9 +96,6 @@ type
       read GetPackageDefaultPath;
     property Path: string read FPath;
     property Root: string read FRoot;
-    property TargetCpu: string read FTargetCpu;
-    property TargetOs: string read FTargetOs;
-    property TargetPath: string read FTargetPath;
     property Title: string read FTitle;
     property UnitCount: Integer read GetUnitCount;
     property UnitPathCount: Integer read GetUnitPathCount;
@@ -195,41 +196,48 @@ begin
   Result := FUnits[0].Path;
 end;
 
-function TTyProject.TargetPathForMode(const AModeName: string): string;
+function TTyProject.OutputFor(const AModeName: string): TTyProjectOutput;
 var
+  Folder: string;
   Index: Integer;
 begin
+  Result := FOutput;
   for Index := 0 to High(FBuildModes) do
     if SameText(FBuildModes[Index].Name, AModeName) and
-      (FBuildModes[Index].TargetPath <> '') then
-      Exit(FBuildModes[Index].TargetPath);
-  Result := FTargetPath;
+      FBuildModes[Index].HasOptions then
+      Result := FBuildModes[Index].Output;
+  if (Result.TargetPath <> '') or (MainUnitPath = '') then
+    Exit;
+  Folder := Result.UnitFolder;
+  if Folder = '' then
+    Folder := FRoot;
+  Result.TargetPath := IncludeTrailingPathDelimiter(Folder) +
+    ChangeFileExt(ExtractFileName(MainUnitPath), '');
 end;
 
-procedure TTyProject.AddBuildMode(const AName: string; AIsDefault: Boolean;
-  const ATargetPath: string);
+function TTyProject.TargetPathForMode(const AModeName: string): string;
+begin
+  Result := OutputFor(AModeName).TargetPath;
+end;
+
+procedure TTyProject.AddBuildMode(const AName: string; AIsDefault: Boolean);
 begin
   SetLength(FBuildModes, Length(FBuildModes) + 1);
   FBuildModes[High(FBuildModes)].Name := AName;
   FBuildModes[High(FBuildModes)].IsDefault := AIsDefault;
-  FBuildModes[High(FBuildModes)].TargetPath := ATargetPath;
 end;
 
-procedure TTyProject.SetModeOptions(const ADefines: TStringArray);
+procedure TTyProject.SetModeOptions(const ADefines: TStringArray;
+  const AOutput: TTyProjectOutput);
 begin
   FBuildModes[High(FBuildModes)].HasOptions := True;
   FBuildModes[High(FBuildModes)].Defines := ADefines;
+  FBuildModes[High(FBuildModes)].Output := AOutput;
 end;
 
-procedure TTyProject.SetPlatform(const ACpu, AOs: string);
+procedure TTyProject.SetOutput(const AOutput: TTyProjectOutput);
 begin
-  FTargetCpu := ACpu;
-  FTargetOs := AOs;
-end;
-
-procedure TTyProject.SetIsLibrary(AValue: Boolean);
-begin
-  FIsLibrary := AValue;
+  FOutput := AOutput;
 end;
 
 function TTyProject.GetDefine(AIndex: Integer): string;
@@ -304,11 +312,6 @@ begin
   FUnits[High(FUnits)].FileExists := AFileExists;
   FUnits[High(FUnits)].ComponentName := AComponentName;
   FUnits[High(FUnits)].BaseClass := ABaseClass;
-end;
-
-procedure TTyProject.SetTargetPath(const AValue: string);
-begin
-  FTargetPath := AValue;
 end;
 
 procedure TTyProject.SetTitle(const AValue: string);

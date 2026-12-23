@@ -71,8 +71,8 @@ begin
   Result.SetTitle(AName + ' title');
   Result.AddUnit('D:\work\' + AName + '\' + AName + '.lpr', '', True);
   Result.AddUnit('D:\work\' + AName + '\helper.pas', 'helper', True);
-  Result.AddBuildMode('Debug', True, '');
-  Result.AddBuildMode('Release', False, '');
+  Result.AddBuildMode('Debug', True);
+  Result.AddBuildMode('Release', False);
   Result.AddPackage('LCL');
   FGraph.AddProject(Result);
 end;
