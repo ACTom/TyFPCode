@@ -68,7 +68,8 @@ Compilers are looked for in this order; the first that has a platform builds it:
 3. `fpcupdeluxe` and `lazarus` folders at the root of fixed drives and in the user's folder.
 
 The build stays with the user's `lazbuild`, its configuration and packages: `--os`, `--cpu` and, when another
-compiler has the platform, `--compiler`. The widgetset is Lazarus's default for the system.
+compiler has the platform, `--compiler`. The widgetset is Lazarus's default for the system, except on macOS,
+where `lazbuild` would take carbon, which has no 64-bit processors: there it is `--ws=cocoa`.
 
 The project tree shows *Build Modes* and *Target Platforms* with the active one emphasised; a double click
 makes another one active. The choice belongs to the project and is remembered in the user's settings. The

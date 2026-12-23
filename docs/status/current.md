@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.416.0`
-Test count: 3810
+Version: declared in the project files, currently `0.9.417.0`
+Test count: 3856
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -127,7 +127,14 @@ packages. Its design is
 [`2026-12-23-tyfpcode-designer-editing-design.md`](../specs/2026-12-23-tyfpcode-designer-editing-design.md),
 its plan [`2026-12-23-tyfpcode-stage-3-designer-editing.md`](../plans/2026-12-23-tyfpcode-stage-3-designer-editing.md),
 its record "Phase 2" in [`stage-3.md`](../acceptance/stage-3.md). The gate passed at `fae9b1c` (3810 tests)
-on 2026-12-23 and covers the three stacked branches; the customer's window check is due.
+on 2026-12-23 and covers the three stacked branches.
+In the window check that day the customer found six things: an empty designer window on the taskbar, new
+TyControls forms without title bar and style controller, no build and run buttons in the title bar, new
+projects that copy Lazarus's values, no target platforms in the project tree, and an Object Inspector without
+colours. The first two and the last are fixed on the same branch (F188 to F190); the others are on
+`feature/0.9-run-and-targets` (0.9.417.0), stacked on it. Their design is
+[`2026-12-23-tyfpcode-projects-targets-run-design.md`](../specs/2026-12-23-tyfpcode-projects-targets-run-design.md),
+their record "After the window check" in [`stage-3.md`](../acceptance/stage-3.md).
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -227,6 +234,14 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F185 | A window closed while it still asked the compiler for its version left that compiler behind: only `fpc.exe` was ended, not the `ppcx64.exe` it had started, which then crashed on the closed pipe, and Windows' error reporting kept a processor core busy for minutes. Each gate run left four such pairs and slowed itself down. **Fixed**: the compiler's questions, the refresh of Source Control and the build of a designer end with everything they started (`ClosingTheWindowEndsTheCompilerItAsked`, `ARunnerOfTheTreeFactoryTakesTheTreeAlong`). | Gate, 2026-12-23 |
 | F186 | The same held for everything else the window starts: stopping a build or a task ended `lazbuild` and not its compiler, and a closed window left the compiler that the language worker was asking. In a gate run such a compiler held the output pipe of the test program, and the gate waited for it without end. **Fixed**: every process of the window is started as a tree, and one that is let go on purpose, as by Relaunch, lives on with what it started (`ADetachedTreeLivesOn`). | Gate, 2026-12-23 |
 | F187 | A TyControls button placed in the designer carried the least size it had computed from its theme into the `.lfm`; the rule that leaves such values out held only for controls that were there before. Copied text carried them too. **Fixed**: they are left out unless somebody wrote them (`WhatAControlComputesIsNotWritten`). Found by walking the window check from end to end in one window, which is now a test (`TheChecklistIsWalkedInOneGo`). | Stage 3, phase 2 |
+| F188 | The designer's process showed an empty window on the taskbar that did nothing when clicked: without a main form the LCL shows its application window. The test for windows on the screen missed it, because it has no size. **Fixed** (`TheDesignerHasNoButtonOnTheTaskbar`). | Customer, window check of 2026-12-23 |
+| F189 | The forms and the application TyFPCode created for TyControls were bare: no title bar, no style controller, no built-in themes; dialogs were missing and frames were plain `TFrame`s. TyControls registers its own in Lazarus. **Fixed**: the same text, compared with TyControls' own template unit so that a new pin cannot part them (`TheTyControlsItemsAreTheOnesItRegisters`). | Customer, window check of 2026-12-23 |
+| F190 | A component added by a double click in the palette was put at 8, 8, on the title bar of a TyControls form, and the next one on top of it. **Fixed**: below whatever is aligned to the top, beside what is there (`AnAddedComponentFindsAFreePlace`). | Walking the checklist |
+| F191 | A target platform chosen in the status bar was shown, given to the analysis and not to the build. **Fixed** (`AChosenPlatformIsBuilt`). | Projects and targets |
+| F192 | The program's path was taken from the project as written: with `$(BuildMode)` or `$(TargetOS)` in it, as in TyFPCode's own project, Run found no file, and `my.app` was looked for as `my.exe`. **Fixed**: the macros are filled in and the name follows Lazarus's rules (`TheProgramFollowsTheModeAndThePlatform`, `ProgramsAreNamedLikeTheirSystem`). | Projects and targets |
+| F193 | Run and Debug refused before the first build of a session, and after a saved change they started the old program without a word. **Fixed**: they build first when nothing was built for this mode and platform or a source changed since (`LaunchingBuildsAgainWhenASourceChanged` and the five tests beside it). | Projects and targets |
+| F194 | Console, Library, Test and Empty projects were created without a project file, the package file could not be read by Lazarus, and a new project was written into the folder of the open one. **Fixed**: `TNewProjectsTests` creates every kind, builds it in both modes and runs it. | Projects and targets |
+| F195 | A library for Linux x64 cannot be linked with the libraries fpcupdeluxe installed on the development machine: their `libc.so` names `/lib64/ld-linux-x86-64.so.2`, which Windows does not have. `fpc` alone fails the same way; programs link. Outside TyFPCode. | Projects and targets |
 
 ## Rulings in force
 

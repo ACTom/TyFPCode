@@ -151,3 +151,46 @@ first time: `TTyListGroupPanel` as a palette, `TTyTabSet` in the inspector, `TTy
 8. Open a form of your own with those components and change something; `git diff` shows only that change.
 9. Right-click a button: Anchor Editor, then anchor its left side to a neighbour; Change Class makes it a
    TBitBtn, in the unit too. Drag it onto a panel in the component tree.
+
+## After the window check
+
+The customer looked at 0.9.416.0 on 2026-12-23 and found six things. The designer's three are on
+`feature/0.9-designer-editing`; the other three are on `feature/0.9-run-and-targets` (0.9.417.0), stacked on it.
+Design of those: [`2026-12-23-tyfpcode-projects-targets-run-design.md`](../specs/2026-12-23-tyfpcode-projects-targets-run-design.md).
+
+| # | What the customer said | What there is now | Evidence |
+| --- | --- | --- | --- |
+| 1 | A TyFPCode Designer window on the taskbar that does nothing | None of the designer's windows has a taskbar button (F188) | `TheDesignerHasNoButtonOnTheTaskbar` |
+| 2 | A new TyControls application has a blank form; TyControls registers its own | Application, form, dialog and frame are TyControls' own templates, letter by letter, the program registers the built-in themes; File > New Dialog; LCL Form and LCL Frame stay under New Item (F189) | `TheTyControlsItemsAreTheOnesItRegisters`, `EveryDesignedItemLoadsInTheHost`, `TheChecklistIsWalkedInOneGo` builds and runs one |
+| 3 | The title bar should build, run and switch the mode, as in IDEA | Mode and platform lists, Build, Run, Debug and Stop at the right of the title bar. Run and Debug build first when it is needed (F193) | `TMainFormRunBarTests`; seven tests of launching in `TControllerTests` |
+| 4 | Do not copy Lazarus's values for a new project | Debug and Release, products in `build/<system>-<processor>/<mode>`, per-monitor high DPI, version, icon, `.gitignore`, a folder of its own. Console, Library, Test, Empty and Package projects are real projects now (F194) | `TNewProjectsTests` creates each kind, builds it in both modes and runs it; `TheModesAreWhatTheirNamesSay` compiles a program that says which checks it has |
+| 5 | The project tree should switch between Win32, Win64, Linux x64, Linux ARM64, where there is a cross compiler | *Target Platforms* under each project with every platform that has a compiler and units, the active one bold; a double click switches; the choice is remembered for the project. *Add Cross Compiler...* takes another installation (F191) | `ThePlatformIsChosenInTheTree`, `TheChoiceComesBackWithTheProject`, `AnAddedCompilerOffersItsPlatforms`; `EveryPlatformOfThisMachineBuilds` built Windows 32-bit, Windows 64-bit, Linux x64, Linux ARM64 and macOS x64 programs on the development machine |
+| 6 | Properties that refer to components should be red, and the other colours | Red for references, green for what belongs to an object, grey for what cannot be changed, changed values bold and coloured, in both themes | `TheRowsAreColouredByWhatTheyAre` reads the pixels; `ARowKnowsItsLook` |
+
+The programs for Linux and macOS were built, not run: there is no such machine here. A windowed LCL
+application was built by hand for all five platforms too, with its packages compiled into a scratch folder; the
+first build for a new platform compiles the LCL and takes half a minute to a minute and a half. A library for
+Linux does not link with this machine's cross libraries (F195).
+
+Running what was built found one fault that reading the project file had not: the first version of the icon
+held small sizes as PNG, which the LCL refuses, so every new application began with an error message.
+`AWindowedProgramShowsItsWindow` now starts both kinds of application in both modes.
+
+`TTyMenuButton` is new to TyFPCode. Request R49 asks TyControls for a colour of the name column, which the
+inspector sets through a subclass until then.
+
+### Gate
+
+The gate has not run on this branch yet.
+
+**Window check**, in TyFPCode built from `feature/0.9-run-and-targets`:
+1. File > New Item > TyControls Application. The folder follows the name. The form opens with its title bar
+   and style controller; the taskbar shows no window of the designer.
+2. The green button in the title bar builds and runs it. Its window has the TyControls title bar.
+3. Switch Debug to Release in the title bar and run again: `build/win64-x86_64` holds both.
+4. In Projects, open Target Platforms. Double click Windows 32-bit and run; double click Linux ARM64 and build:
+   the program is in `build/linux-aarch64/Debug`, and Run is grey.
+5. Close and open the project: mode and platform are as they were.
+6. Select a button in Design: Action and PopupMenu are red; open Font: its rows are green; a changed value is bold.
+7. File > New Dialog, New Frame.
+8. Make the window narrow: the platform, the mode and then the search box give way, the buttons stay.
