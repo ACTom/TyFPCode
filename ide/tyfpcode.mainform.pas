@@ -2299,7 +2299,7 @@ begin
   FDialogs := TWorkbenchDialogs.Create(Self);
   FController := TAppController.Create(EditorView, FOutputChannels,
     FDialogs, FToolchains,
-    TProcessSessionFactory.Create, ShortProductVersion, '', WorkerPath);
+    TTyProcessTreeFactory.Create, ShortProductVersion, '', WorkerPath);
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
 
@@ -6682,7 +6682,7 @@ begin
   Processes := FDesignProcesses;
   if not Assigned(Processes) then
     Processes := TTyBackgroundStartFactory.Create(
-      TProcessSessionFactory.Create);
+      TTyProcessTreeFactory.Create);
   FDesignDesk := TTyDesignDesk.Create(Processes,
     TTyDesignDocuments.Create(FController), Host,
     'designer-' + IntToStr(GetTickCount64), FDesignCanvas, FInspectorFrame,

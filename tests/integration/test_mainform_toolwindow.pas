@@ -2144,6 +2144,7 @@ begin
     FForm.Poll;
     Sleep(20);
   end;
+  FForm.Poll;
 end;
 
 procedure TMainFormToolWindowTests.ALayoutThatCannotBeWrittenIsTriedAgain;

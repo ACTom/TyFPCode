@@ -91,7 +91,7 @@ type
     procedure TerminateOwnedChild;
   public
     destructor Destroy; override;
-    procedure Detach;
+    procedure Detach; virtual;
     procedure Poll; virtual;
     procedure RequestStop; virtual;
     procedure Start(const ASpec: TProcessSpec); virtual;
@@ -163,6 +163,7 @@ type
   public
     constructor Create;
     destructor Destroy; override;
+    procedure Detach; override;
     procedure NoteDescendant(AProcessId: DWord; const AReason: string);
     procedure Poll; override;
     procedure RequestStop; override;
@@ -890,6 +891,25 @@ begin
     raise;
   end;
   {$ENDIF}
+end;
+
+procedure TTyProcessTreeSession.Detach;
+{$IFDEF WINDOWS}
+var
+  Limits: TTyJobExtendedLimits;
+{$ENDIF}
+begin
+  if not Running then
+    Exit;
+  {$IFDEF WINDOWS}
+  Limits := Default(TTyJobExtendedLimits);
+  if not SetInformationJobObject(FJob, TreeJobExtendedLimitClass, @Limits,
+    SizeOf(Limits)) then
+    RaiseJobFailure('let go of', 'the process');
+  {$ENDIF}
+  inherited Detach;
+  CloseOwnedJob;
+  FTreeStage := tssIdle;
 end;
 
 procedure TTyProcessTreeSession.KillProcessById(AProcessId: DWord);

@@ -37,6 +37,7 @@ type
   published
     procedure TreeKillReapsAGrandchildThatOutlivedItsParent;
     procedure ARunnerOfTheTreeFactoryTakesTheTreeAlong;
+    procedure ADetachedTreeLivesOn;
     procedure EscalationInterruptsBeforeItTerminates;
     procedure HungChildYieldsADeadlineExceededReportNamingTheSurvivor;
     procedure FloodingChildStaysWithinTheRetentionCap;
@@ -297,6 +298,31 @@ begin
   try
     AssertTrue('letting the runner go ends it',
       WaitForPidDeath(WorkerPid));
+  finally
+    KillPid(WorkerPid);
+  end;
+end;
+
+procedure TProcessTreeTests.ADetachedTreeLivesOn;
+var
+  Factory: ITyProcessFactory;
+  PidFile: string;
+  Runner: ITyProcessRunner;
+  Spec: TProcessSpec;
+  WorkerPid: DWord;
+begin
+  PidFile := IncludeTrailingPathDelimiter(FTempDir) + 'worker.pid';
+  Factory := TTyProcessTreeFactory.Create;
+  Runner := Factory.CreateRunner;
+  Spec := MidSpec(PidFile);
+  Runner.Start(Spec);
+  Runner.Detach;
+  Runner := nil;
+  try
+    AssertTrue('what was let go goes on and starts its own',
+      WaitForWorkerPid(PidFile, WorkerPid));
+    Sleep(300);
+    AssertTrue('which lives', PidIsAlive(WorkerPid));
   finally
     KillPid(WorkerPid);
   end;
