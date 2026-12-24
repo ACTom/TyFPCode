@@ -29,6 +29,7 @@ type
     procedure AFileThatCannotBeWrittenTakesAllTheOthersBack;
     procedure UndoLeavesAFileSomebodyChanged;
     procedure AnEditKeepsTheEncodingAndMixedLineEnds;
+    procedure AnEditTakesTheLineEndsOfItsFile;
     procedure ManySpansAreSplicedInTheirOrder;
   end;
 
@@ -366,6 +367,29 @@ begin
   finally
     Transaction.Free;
     SetFallbackCodePage(0);
+  end;
+end;
+
+procedure TWorkspaceEditTests.AnEditTakesTheLineEndsOfItsFile;
+var
+  Edit: TTyWorkspaceEdit;
+  Reason: string;
+  Transaction: TTyWorkspaceEditTransaction;
+begin
+  WriteTestFile(FilePath('crlf.pas'), 'one'#13#10'alpha'#13#10);
+  Edit := Default(TTyWorkspaceEdit);
+  SetLength(Edit.Files, 1);
+  Edit.Files[0].Path := FilePath('crlf.pas');
+  SetLength(Edit.Files[0].Spans, 1);
+  Edit.Files[0].Spans[0] := SpanEdit(6, 5, 'alpha', 'two'#10'three');
+  Transaction := TTyWorkspaceEditTransaction.Create(nil);
+  try
+    AssertTrue('the edit is made', Transaction.Commit(Edit, Reason));
+    AssertEquals('no line of another kind comes in',
+      'one'#13#10'two'#13#10'three'#13#10,
+      ReadTestFile(FilePath('crlf.pas')));
+  finally
+    Transaction.Free;
   end;
 end;
 

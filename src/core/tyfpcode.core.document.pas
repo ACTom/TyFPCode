@@ -44,7 +44,7 @@ type
     procedure SaveOverwritingExternalChanges;
     procedure SaveRecreatingMissingFile;
     procedure SaveAs(const APath: string);
-    procedure SaveExactly(const AText: UnicodeString);
+    procedure SaveText(const AText: UnicodeString);
     function ReadAs(const ACoding: TTyTextCoding;
       out AReason: string): Boolean;
     procedure WriteAs(const ACoding: TTyTextCoding);
@@ -467,14 +467,17 @@ begin
   Result := BytesOf(ConvertLineEndings(FText, FLineEnding));
 end;
 
-procedure TTyDocument.SaveExactly(const AText: UnicodeString);
+procedure TTyDocument.SaveText(const AText: UnicodeString);
 begin
   if FCoding.Encoding = teUnsupported then
     raise ETyDocumentError.Create('Unsupported document encoding is read-only');
   if ExternallyChanged then
     raise ETyDocumentError.Create(
       'The file changed on disk since it was opened: ' + FPath);
-  WriteAtomically(FPath, BytesOf(AText));
+  if FLineEnding = tleMixed then
+    WriteAtomically(FPath, BytesOf(AText))
+  else
+    WriteAtomically(FPath, BytesOf(ConvertLineEndings(AText, FLineEnding)));
   LoadFromDisk;
 end;
 

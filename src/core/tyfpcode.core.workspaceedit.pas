@@ -343,7 +343,7 @@ begin
   begin
     Document := TTyDocument.Load(AFileEdit.Path);
     try
-      Document.SaveExactly(Text);
+      Document.SaveText(Text);
       Snapshot.ResultBytes := Document.BaseBytes;
     finally
       Document.Free;
@@ -394,7 +394,7 @@ begin
   begin
     Document := TTyDocument.Load(ASnapshot.Path);
     try
-      Document.SaveExactly(ASnapshot.Text);
+      Document.SaveText(ASnapshot.Text);
     finally
       Document.Free;
     end;
