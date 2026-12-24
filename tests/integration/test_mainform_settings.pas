@@ -587,7 +587,8 @@ begin
   Open('b.txt', 'two'#10);
   Form.CloseTab(Form.EditorTabs.IndexOfKind(etkWelcome));
   Put(PrefRestoreSession, OptionOff);
-  PollFor(1200);
+  PollUntilWritten(TyFPCodeUserDataDirectory + UserSettingsFileName,
+    PrefRestoreSession + '=' + OptionOff);
   Form.Close;
   Next := TMainForm.Create(nil);
   try
