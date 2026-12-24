@@ -113,19 +113,18 @@ procedure TTyTestingDesk.Poll;
 begin
   if not Assigned(FTesting) then
     Exit;
-  if GraphKey <> FGraphKey then
+  if (GraphKey <> FGraphKey) or (FController.SaveCount <> FSaves) then
   begin
     FGraphKey := GraphKey;
+    FSaves := FController.SaveCount;
     FTesting.Refresh;
-  end
-  else if FController.SaveCount <> FSaves then
-    FTesting.RescanSources;
-  FSaves := FController.SaveCount;
+  end;
   FTesting.Poll;
-  if FTesting.Revision = FSeen then
-    Exit;
-  FSeen := FTesting.Revision;
-  FFrame.Render;
+  if FTesting.Revision <> FSeen then
+  begin
+    FSeen := FTesting.Revision;
+    FFrame.Render;
+  end;
   ShowButtons;
 end;
 
