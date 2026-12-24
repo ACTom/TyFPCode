@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.425.0`
-Test count: 4176
+Version: declared in the project files, currently `0.9.431.0`
+Test count: 4489
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -162,7 +162,20 @@ decided that Settings, Project Options, New, Export and Deploy are dialogs (SCR-
 check that day and the four branches merged in order.
 With that approval the customer said that the icons of the title bar and the menus look too big. They are resized on
 `feature/0.9-icon-sizes` (0.9.425.0), recorded under "After the merge: icon sizes" in
-[`stage-3.md`](../acceptance/stage-3.md).
+[`stage-3.md`](../acceptance/stage-3.md). That branch still waits for the customer's window check.
+
+On 2026-12-25 the customer asked what TyFPCode lacks against Delphi and Lazarus, and then for all of its daily gaps
+and high priorities, sixteen items, without questions in between: encodings, folding, bookmarks, patterns and
+replacing in files, adding a unit, going to a symbol, a difference view, daily work with Git, breakpoints with
+conditions, watches, running to the cursor, changing values, ignored exceptions, editing project groups and
+packages, and a test runner. They are on five branches stacked on `feature/0.9-icon-sizes`:
+`feature/0.9-editor-essentials` (0.9.426.0), `feature/0.9-symbols-and-uses` (0.9.427.0),
+`feature/0.9-git-daily` (0.9.428.0), `feature/0.9-debugger-daily` (0.9.429.0) and
+`feature/0.9-groups-packages-tests` (0.9.430.0, with the fixes of the review 0.9.431.0). Design
+[`2026-12-25-tyfpcode-daily-gaps-design.md`](../specs/2026-12-25-tyfpcode-daily-gaps-design.md), plan
+[`2026-12-25-tyfpcode-daily-gaps.md`](../plans/2026-12-25-tyfpcode-daily-gaps.md), record "The daily gaps to Delphi
+and Lazarus" in [`stage-3.md`](../acceptance/stage-3.md). Two
+reviewers read them and their findings are fixed there. The gate and the customer's window check are still to come.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -283,6 +296,13 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F206 | A change of the settings file that the window met while saving its own settings was kept in the file but acted only after a restart, and a file that another program held at that moment was not looked at again. **Fixed**: what is met while saving is told like any other change, and a file that cannot be read is read later (`ChangesFoundWhileSavingAreTold`, `AFileThatIsHeldIsReadLater`, `AChangeMetWhileSavingActsToo`). | Gate at `3be33ef`, 2026-12-24 |
 | F207 | Icons had no size of their own, so TyControls fitted each into the height of its button: 21 px of ink on the title bar beside an activity bar of 16, and by the same rule 10 to 16 px on the tool buttons. Menu icons of 16 px stood in rows of 20, 1 to 2 px from the text (R51, R52). **Fixed**: 16 px on the title bar, 14 px on tool buttons and in menus, menu rows of 22 px with room beside the icon (`EveryDesignedIconNamesItsSize`, `IconsHaveOneSizeForTheirPlace`, `AMenuLeavesRoomAroundItsIcons`). | Customer, 2026-12-24 |
 | F208 | One start of `tyfpcode.exe --version` in the gate ended with code 217, an exception nobody caught, right after 4176 passing tests; 626 starts afterwards did not repeat it. Neither the Windows log nor the gate kept the message. The gate prints it from now on. Open: the cause. | Gate, 2026-12-25 |
+| F209 | An edit of several files at once (rename, replace, add a unit) wrote LF into files whose lines end in CR LF, and a file that could not be written left the others changed. **Fixed**: files keep their ends, and all are changed or none (`AnEditTakesTheLineEndsOfItsFile`, `AFileThatCannotBeWrittenTakesAllTheOthersBack`). | Daily gaps, 2026-12-25 |
+| F210 | When an exception stopped the program, the debug view showed the frame of the run time library that raises it, which has no source and no variables. **Fixed**: the first frame with a source is chosen (`AnExceptionIsIgnoredFromItsBanner`). | Daily gaps, 2026-12-25 |
+| F211 | `for X in ['a', 'longer']` cuts every string to the length of the first in FPC 3.2.2, so several tests compared cut names and could not fail. **Fixed**: they loop over `TStringArray.Create(...)`. | Daily gaps, 2026-12-25 |
+| F212 | Debugging a 32-bit program stopped once at its start, at no line, because the loader's own break was taken for a breakpoint, and exceptions had no class or message. **Fixed** and checked once with the suite of the adapter and a 32-bit compiler; no permanent test, since not every machine has one. | Review, 2026-12-25 |
+| F213 | Replacing in many closed files runs in the window's own thread: 300 files hold it up for about 1.3 s. Open. | Review, 2026-12-25 |
+| F214 | A regular expression that backtracks without end cannot be stopped inside one match. The window stays usable, but a thread of the lowest priority stays busy until it closes, one more for each change of the text while it is searched. Open. | Review, 2026-12-25 |
+| F215 | On the development machine, a virtual one, any program that works on several threads stands still now and then for 0.5 to 1.5 s, one of fifty lines too, more often when it allocates memory. The processor stays on one instruction while its clock goes on, so the host holds it up. Opening a project makes it likelier now, because the index is read beside the window. Open: the host (memory ballooning, page sharing, NUMA balancing and overcommitted processors are what to look at). | Measured, 2026-12-25 |
 
 ## Rulings in force
 
@@ -737,6 +757,26 @@ The menus, settings, project options and code hints have their rulings in their 
   wrong: one question to add.
 - Ruling: the list of packages for the designer stays a tab — the customer named five dialogs, and this list is
   read beside a form — cost if wrong: it moves into the same dialog host.
+
+The daily gaps to Delphi and Lazarus have their rulings in their design. Building them made these:
+- Ruling: the branch on the status bar opens the list of branches, and Source Control has its own icon — cost if wrong:
+  one command to exchange.
+- Ruling: Pull merges or rebases as the user's own Git configuration says, never opens an editor for the message, and
+  leaves a conflict to the merge view — cost if wrong: a choice in the settings.
+- Ruling: small files are folded at once and large ones after a rest in typing — cost if wrong: one number.
+- Ruling: one project group is open at a time, as in Lazarus — cost if wrong: the tree already draws several.
+- Ruling: the adapter writes values through the process and reads them back, because FpDebug's own writing reports a
+  failure where it succeeds — cost if wrong: one function to exchange.
+- Ruling: values that lie across bytes of a packed record cannot be changed here — cost if wrong: reading the byte
+  first and changing its bits.
+- Ruling: the options of a package leave out its target platform and linking, since a package is compiled with those of
+  the project — cost if wrong: two pages that are already described for projects.
+- Ruling: watches stand in a value list and not in a grid with columns — a string grid brings twelve components with it,
+  a memo among them, which Gate 0 counts (R56) — cost if wrong: the type of a value has no column of its own.
+- Ruling: Ignore is offered for exceptions of Pascal only — an access violation that is passed over reaches the program
+  as an exception anyway — cost if wrong: a list of system exceptions.
+- Ruling: after Replace in Files all remaining hits are unchecked — they were left out, or the replacement made them —
+  cost if wrong: one click on the root.
 
 ## F109 — the integration suite assumed a flat Workbench
 

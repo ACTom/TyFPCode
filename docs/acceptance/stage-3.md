@@ -382,3 +382,130 @@ what a failed program said. The full gate of the branches stacked on this one co
 2. Open the menus: icons and texts stand apart, rows are not crowded.
 3. The small buttons of the find bar, the Explorer, Projects, Run and Debug, Terminal, Problems, the designer and the
    settings rows: one size, nothing cut off.
+
+## The daily gaps to Delphi and Lazarus
+
+The customer asked on 2026-12-25 for a list of what TyFPCode lacks against Delphi and Lazarus, and then for all of its
+daily gaps and its high priorities, sixteen items, without stopping for questions. Design:
+[`2026-12-25-tyfpcode-daily-gaps-design.md`](../specs/2026-12-25-tyfpcode-daily-gaps-design.md), plan:
+[`2026-12-25-tyfpcode-daily-gaps.md`](../plans/2026-12-25-tyfpcode-daily-gaps.md). Five branches stacked on
+`feature/0.9-icon-sizes`: `feature/0.9-editor-essentials` (0.9.426.0), `feature/0.9-symbols-and-uses` (0.9.427.0),
+`feature/0.9-git-daily` (0.9.428.0), `feature/0.9-debugger-daily` (0.9.429.0) and
+`feature/0.9-groups-packages-tests` (0.9.430.0; 0.9.431.0 with the fixes of the review).
+
+| # | Before | Now | Evidence |
+| --- | --- | --- | --- |
+| 1 | Only UTF-8 could be edited | UTF-8, UTF-16, the system's code page and fifteen others are read, edited and saved as they were; Reopen with and Save with on the status bar | `TEncodingsTests`, `AGbkFileOpensAndSavesInGbk`, `ALostCharacterRefusesTheSaveAndNamesItsLine`, `MarksAndEncodingsComeBackAfterARestart` |
+| 2 | No folding | Sections, classes, routines, blocks, regions and conditions fold, forms and the web formats too | `TFoldsTests`, `TMainFormEditorDeskTests` |
+| 3 | No bookmarks | Ctrl+F11, ten numbers, a list in the Explorer; they move with their lines | `TLineMarksTests`, `ABookmarkMovesWithItsLine` |
+| 4 | Plain text only, no replacing in files | Regular expressions in both, masks, replace in files with a preview, check marks and Undo | `TFindTests`, `ReplacingInFilesChangesOpenAndClosedOnes`, `UndoPutsTheFilesBack` |
+| 5 | A missing unit was typed by hand | Alt+F11 or the menu of the problem | `TheUnitIsAddedInOneUndoStep`, `AProblemOffersTheMissingUnit` |
+| 6 | Only names of the open file | Ctrl+T over the whole workspace, from an index of our own | `TSymbolIndexTests`, `TMainFormSymbolsTests` |
+| 7 | No difference view | Two sides in a tab, words marked, one change staged or taken back | `TComparisonTests`, `ChangesAreSteppedAndStagedFromTheTab` |
+| 8 | Commit only | Fetch, pull, push, branches, history, file history, blame | `TRepositoryDeskTests` against real repositories, `TMainFormGitTests` |
+| 9 | A breakpoint was a red dot, gone after a restart | Condition, count, on and off, a list, kept with the session | `AConditionStopsOnlyWhenItHolds`, `AConditionIsSetInTheDialog`, `BreakpointsAndWatchesAreKept` |
+| 10 | One expression at a time | A list of watches for the chosen frame | `WatchesAndVariablesAreChangedInTheView` |
+| 11 | A breakpoint had to be set and taken away | F4, also from the start | `RunToCursorStartsTheProgramAndStopsThere` |
+| 12 | Values could only be read | F2 or a double click writes them, and the adapter reads them back | `ValuesAreChangedAndReadBack`, `ValuesThatCannotBeChangedSayWhy` |
+| 13 | Every raised exception stopped the program | A switch and a list of classes; Ignore stands beside the exception | `IgnoredExceptionsAndTheirDescendantsDoNotStop`, `AnExceptionIsIgnoredFromItsBanner` |
+| 14 | A project group could only be opened | New, add, remove, move, close, from the tree and the menu | `TLpgTextTests` with Lazarus's own reader, `TMainFormGroupTests` |
+| 15 | A package could only be looked at | Options, description, files, requirements, compile | `TLpkOptionTests`: every option of the packages of Lazarus and of ours set and set back leaves the file; `APackageIsCompiledFromTheMenu` |
+| 16 | Tests ran in a terminal | A Testing window that finds, builds, runs and debugs them | `TTestSessionTests` against a real program that passes, fails, errs and dies; `TMainFormTestingTests` |
+
+### Measured
+
+The project group of TyFPCode itself with its main form (14,000 lines), on the development machine, on a hidden desktop,
+Debug build:
+
+| What | Budget | Measured |
+| --- | --- | --- |
+| Folds of the main form after a change, from the last key; 300 ms of it is the rest | 400 ms | 390 to 420 ms, so up to 20 ms over |
+| The first index of the workspace after the group opened, in the background | 10 s | 2.4 to 2.7 s |
+| A key in Go to Symbol until the list shows its hits | 100 ms | 31 ms; the first one after the program started 141 to 156 ms |
+| The difference of the main form with two changes, in the background | 500 ms | 282 ms |
+| The tests of TyFPCode found in its sources, in the background | none | 1.7 to 1.9 s for 4488 tests |
+| The same asked from the test program itself | none | 0.4 to 0.5 s |
+
+The window went on in 16 to 32 ms steps meanwhile, but in about one of four runs it stood still once, for 0.5 to 1.5 s
+(F215). That is the machine and not the program: the processor stays on one ordinary instruction while its clock goes on, at
+a different place each time, and a program of fifty lines that only counts and allocates memory stands still in the same
+way, up to eight times in 25 s. The development machine is a virtual one. Before this round 1 of 15 runs did it, because
+less work ran beside the window. Opening the first form of a project still takes 0.6 s in one piece, as before the
+round: the icons of the designer are drawn then.
+
+### Found while doing it
+
+- An edit of several files at once (rename, add a unit, replace) wrote LF into files whose lines end in CR LF, and
+  when one file could not be written the others stayed changed (F209). Both are fixed: a file keeps its ends, and
+  all files are changed or none.
+- At a raised exception the first frame of the stack is the run time library, which has no source and no variables, so
+  the view was empty (F210). The first frame with a source is chosen now and stands bold in the stack.
+- FpDebug reports a failure for a write that succeeded. The adapter writes through the process and reads the value back.
+- Opening a second project group left the first one loaded. It is closed now.
+- `for X in ['a', 'longer']` in FPC cuts every string to the length of the first, so several older tests compared cut
+  names (F211). They loop over whole strings now and pass.
+- `TTyAlert` leaves its title one word of room in a narrow side bar (R55), and a `TTyStringGrid` brings twelve
+  components with it, a memo among them (R56). The banner puts the class of the exception into the message, and the
+  watches are a `TTyValueListEditor`.
+
+### The review
+
+Two fresh reviewers read the five branches, one the editor, the symbols and Git, one the debugger, the groups, the
+packages and the tests. They found 3 critical, 24 important and 18 minor defects. Each was checked in the code, and all
+but the ones named below are fixed, with a test that failed first except where none of ours can bring the case about: two
+programs that take the same temporary name, a file that cannot be read between two reads, and 32-bit programs. The ones
+that would have hurt most:
+
+| What happened | Now |
+| --- | --- |
+| Merging a file in GBK or UTF-16 lost its characters or wrote another encoding | The three sides are read and the result is written in the file's own encoding (`TMergeTests`, `TReconcileTests`) |
+| Any Git command crashed while a form was open in the designer | There is no caret there, and nothing asks for one (`TheCommandsWorkWhileAFormIsDesigned`) |
+| Staging one line of a file whose index holds CR LF changed the ends of every line | The index keeps its ends (`StagingKeepsLineEndsThatAreInTheIndex`) |
+| With a folder inside a repository open, every difference was empty | The repository around the folder is used (`AFolderInsideARepositoryShowsItsDifferences`) |
+| Replace in Files could write the replacement typed before the last one | Nothing is replaced until the hits show the present text (`NothingIsReplacedWhileTheSearchRuns`) |
+| Closing the window killed a pull without a question | It is named in the question (`ClosingAsksWhileGitWorks`) |
+| A file changed in two places at once, as Complete Code does, moved the bookmarks between them to wrong lines | Marks find their lines by the text around them (`TwoChangesAtOnceKeepTheLinesBetween`) |
+| A running test program stayed behind when the window closed | It ends with the window (`TheProgramEndsWithItsSession`) |
+| A test program that wrote anything after its list, as heaptrc does, had no tests | What follows the list is left out (`WhatFollowsTheListIsLeftOut`) |
+| The buttons for the selected test stayed grey | They follow the selection (`TheButtonsFollowTheSelection`) |
+| Project groups of older Lazarus versions, whose targets are numbered from 0, were read as empty and written wrongly | Read and written as Lazarus does (`GroupReadsTheNumberedTargetsOfOldFiles`, `LazarusReadsWhatIsWritten`) |
+| A pointer could not be set to `nil`, and a field of a bit-packed record took its neighbours along | Pointers take `nil`, an address or another pointer; packed fields are refused (`PointersSetsAndBytesAreChanged`, `APackedFieldIsNotChanged`) |
+
+The suite of the debug adapter was run once with a 32-bit program, made by a compiler that not every machine has, so
+this is no permanent test: 21 of its 29 tests failed, because the loader of a 32-bit program breaks once by itself and
+the adapter took that for a breakpoint (F212). It is passed over now, and all 29 pass.
+
+Left as they are:
+- Replacing in 300 closed files takes about 1.3 s in which the window stands still.
+- A regular expression that backtracks without end keeps a thread of the lowest priority busy until the window closes,
+  one more for each change of the text while it is searched. The window stays usable.
+
+### Mutations
+
+57 places were changed one at a time, 27 of them in the fixes of the review, and 54 made the named test fail. Of the
+other three:
+- Two tests proved too little and were made stricter. A job that was overtaken before it ran hid that running ones were
+  not cancelled (`AJobIsOvertakenAndAbandoned` waits until it runs now, and fails with the change). Names that begin with
+  a dash could be given to a branch (`ANameGitRefusesIsNoBranch` asks Git about each name).
+- One change did the same as the code it replaced. With the code from before the fix the test fails.
+
+### Gate
+
+Still to come.
+
+**Window check**, in TyFPCode built from `feature/0.9-groups-packages-tests`, 0.9.431.0. It holds the icon sizes of
+0.9.425.0 too, so the three steps above can be done in the same window.
+1. Open a source file in GBK, add a Chinese comment, save it, and open it in Lazarus or Notepad: nothing is garbled.
+   The status bar names the encoding, and a click on it changes it.
+2. Fold a routine at its `-` in the gutter and open it again. Set a bookmark with Ctrl+F11, insert lines above it:
+   it moves along. The Explorer lists it.
+3. Ctrl+Shift+R: replace a name in several files, take one hit's check mark away, replace, and take it back with Undo.
+4. Ctrl+T: type part of a class name of another file and go there. Put the caret on a name whose unit is missing and
+   press Alt+F11: the unit joins `uses`.
+5. In a Git repository: double-click a changed file in Source Control, step through the changes, stage one of them.
+   Click the branch on the status bar. Open the history, and the blame of a file.
+6. Debug a program: F4 runs to the cursor. Add a watch, change a variable by a double click. Right-click a breakpoint
+   for its condition. When an exception stops the program, Ignore goes on and does not stop there again.
+7. In Projects make a project group, add a second project, move it up and take it out again.
+8. Open the options of a package, add a file, choose OK, and compile it from the menu. Lazarus opens it as before.
+9. Open a project with FPCUnit tests and the Testing window: Run All, then double-click a failed test, then debug it.
