@@ -7,7 +7,7 @@ interface
 uses
   LCLType,
   Classes, SysUtils, Controls, Forms, fpcunit, testregistry,
-  tyfpcode.core.settings, tyfpcode.doc.help, tyfpcode.doc.sources,
+  tyfpcode.app.preferences, tyfpcode.core.settings, tyfpcode.doc.help, tyfpcode.doc.sources,
   tyfpcode.doc.symbolid, tyfpcode.lang.protocol, tyfpcode.mainform,
   tyfpcode.create.plan, tyfpcode.create.manifest, tyfpcode.doc.explorer,
   tyfpcode.core.process, tyControls.Segmented, test_controller,
@@ -79,10 +79,10 @@ type
     procedure StateQueryMatchesTestRowByResultState;
     procedure EmptyRunListShowsNoTestRows;
     procedure NoOpenedHelpShowsNoHelpRows;
-    procedure StagedSettingsFilterToOneSettingRow;
-    procedure InvokingSettingOpensTheSettingsDocumentAndDismisses;
+    procedure ASettingIsFoundByItsWords;
+    procedure InvokingSettingOpensItsPageAndDismisses;
     procedure GroupQueryMatchesSettingRow;
-    procedure EmptyQueryListsSettingRows;
+    procedure AnEmptyQueryLeavesTheSettingsOut;
   end;
 
 implementation
@@ -850,40 +850,37 @@ begin
   AssertEquals('no help rows without an opened document', 0, RowCount);
 end;
 
-procedure TMainFormCommandCenterTests.StagedSettingsFilterToOneSettingRow;
+procedure TMainFormCommandCenterTests.ASettingIsFoundByItsWords;
 begin
-  FForm.Settings.Save;
-  FForm.FilterCommandCenter('bottom-page');
-  AssertEquals('only the staged setting matches', 1, RowCount);
-  AssertTrue('the setting row survives', HasTitle('layout.bottom-page'));
+  FForm.FilterCommandCenter('set:minimap');
+  AssertEquals('only the setting matches', 1, RowCount);
+  AssertTrue('its title is shown', HasTitle('Minimap'));
 end;
 
-procedure TMainFormCommandCenterTests.InvokingSettingOpensTheSettingsDocumentAndDismisses;
+procedure TMainFormCommandCenterTests.InvokingSettingOpensItsPageAndDismisses;
 begin
-  FForm.Settings.Save;
-  FForm.FilterCommandCenter('bottom-page');
-  AssertEquals('only the staged setting matches', 1, RowCount);
-  FForm.InvokeQuickPickItemForTest('setting:' +
-    UserSettingsLayoutBottomPageKey);
-  AssertEquals('invoking opens the settings document', 1,
-    FForm.Controller.Documents.Count);
-  AssertEquals('the opened document is the settings document',
-    FForm.Settings.Path, FForm.Controller.Document.Path);
+  FForm.FilterCommandCenter('set:minimap');
+  FForm.InvokeQuickPickItemForTest('setting:' + PrefMinimap);
+  AssertEquals('no file is opened', 0, FForm.Controller.Documents.Count);
+  AssertEquals('the page of the setting is shown', PageDisplay,
+    FForm.SettingsFrame.Page);
   AssertFalse('the overlay dismisses after invoke', FForm.QuickPickShowing);
 end;
 
 procedure TMainFormCommandCenterTests.GroupQueryMatchesSettingRow;
 begin
-  FForm.Settings.Save;
-  FForm.FilterCommandCenter('toolchain');
-  AssertTrue('the toolchain setting row survives',
-    Pos('default-toolchain-id | Setting (toolchain)', RowsText) > 0);
+  FForm.FilterCommandCenter('set:editor display');
+  AssertTrue('a setting is found by its page',
+    Pos('Minimap | Setting (Editor Display)', RowsText) > 0);
 end;
 
-procedure TMainFormCommandCenterTests.EmptyQueryListsSettingRows;
+procedure TMainFormCommandCenterTests.AnEmptyQueryLeavesTheSettingsOut;
 begin
   FForm.OpenCommandCenter;
-  AssertEquals('the static settings catalog lists', 5, KindRows('Setting'));
+  AssertEquals('commands come first', 0, KindRows('Setting'));
+  FForm.FilterCommandCenter('set:');
+  AssertEquals('the prefix lists them all',
+    Length(FForm.Preferences.Options), KindRows('Setting'));
 end;
 
 initialization

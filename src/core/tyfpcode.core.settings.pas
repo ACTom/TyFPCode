@@ -63,6 +63,7 @@ type
     procedure SetDesignOptions(const AValue: string);
     procedure SetDesignFavorites(const AValue: string);
     procedure SetDesignPackages(const AValue: string);
+    function GetText(const AKey: string): string;
     procedure StoreText(const AKey, AValue: string);
     procedure SetTheme(const AValue: string);
     function GetCrossCompilers: string;
@@ -112,6 +113,8 @@ type
     property WorkspaceDefaultToolchainId[const AWorkspaceId: string]:
       string read GetWorkspaceDefaultToolchainId
       write SetWorkspaceDefaultToolchainId;
+    property Values[const AKey: string]: string read GetText
+      write StoreText;
     property LoadFailure: string read FLoadFailure;
     property Path: string read FPath;
   end;
@@ -381,6 +384,11 @@ end;
 procedure TTyUserSettings.SetProjectChoice(const APath, AValue: string);
 begin
   StoreText(ProjectChoiceKey(APath), AValue);
+end;
+
+function TTyUserSettings.GetText(const AKey: string): string;
+begin
+  Result := FEntries.Values[AKey];
 end;
 
 procedure TTyUserSettings.StoreText(const AKey, AValue: string);

@@ -10,7 +10,7 @@ uses
 
 type
   TTyQuickPickList = (qplCommands, qplQuickOpen, qplBuildContext, qplLaunch,
-    qplToolchain, qplOperations, qplKeybindings, qplGoToLine);
+    qplToolchain, qplOperations, qplGoToLine);
 
   TTyPickItem = record
     Id, Title, Detail, Icon: string;

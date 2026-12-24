@@ -1,0 +1,81 @@
+object TyOptionListFrame: TTyOptionListFrame
+  Left = 0
+  Height = 144
+  Top = 0
+  Width = 520
+  ClientHeight = 144
+  ClientWidth = 520
+  TabOrder = 0
+  object ButtonPanel: TTyPanel
+    Left = 412
+    Height = 144
+    Top = 0
+    Width = 108
+    Align = alRight
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 1
+    object AddButton: TTyButton
+      Left = 8
+      Height = 26
+      Top = 0
+      Width = 100
+      Align = alTop
+      BorderSpacing.Left = 8
+      Caption = 'Add'
+      TabOrder = 0
+    end
+    object RemoveButton: TTyButton
+      Left = 8
+      Height = 26
+      Top = 32
+      Width = 100
+      Align = alTop
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 6
+      Caption = 'Remove'
+      TabOrder = 1
+    end
+    object UpButton: TTyButton
+      Left = 8
+      Height = 26
+      Top = 64
+      Width = 100
+      Align = alTop
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 6
+      Caption = 'Move Up'
+      TabOrder = 2
+    end
+    object DownButton: TTyButton
+      Left = 8
+      Height = 26
+      Top = 96
+      Width = 100
+      Align = alTop
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 6
+      Caption = 'Move Down'
+      TabOrder = 3
+    end
+  end
+  object EntryHost: TTyPanel
+    Left = 0
+    Height = 26
+    Top = 0
+    Width = 412
+    Align = alTop
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 0
+  end
+  object ItemsList: TTyListBox
+    Left = 0
+    Height = 112
+    Top = 32
+    Width = 412
+    Align = alClient
+    BorderSpacing.Top = 6
+    TabOrder = 2
+  end
+end

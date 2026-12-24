@@ -8,6 +8,7 @@ uses
   Windows, Classes, SysUtils, Controls, Forms, Graphics, LCLType, fpcunit, testregistry,
   tyControls.TabSet, tyControls.TabStrip, tyControls.Types,
   tyfpcode.app.controller, tyfpcode.app.editortabs,
+  tyfpcode.app.preferences,
   tyfpcode.app.externalchange, tyfpcode.lang.protocol, tyfpcode.core.settings, tyfpcode.mainform,
   tyfpcode.app.startcenter, tyfpcode.ui.welcomeframe, Menus, ATSynEdit,
   tyControls.Segmented, tyControls.Breadcrumb, tyControls.GlyphButtons,
@@ -79,7 +80,7 @@ type
     procedure FileSettingsOpensTheSettingsFile;
     procedure FileSettingsWritesThePendingLayoutFirst;
     procedure FileSettingsOnAFreshProfileWritesAndOpensTheFile;
-    procedure ACenterSettingRowOnAFreshProfileWritesAndOpensTheFile;
+    procedure ACenterSettingRowOpensItsPage;
     procedure OpeningTheActiveFileFromWelcomeShowsIt;
     procedure NavigatingUnderWelcomeShowsTheFile;
     procedure AUnitWithAFormShowsTheSwitcher;
@@ -713,7 +714,7 @@ var
 begin
   FForm.Settings.Save;
   Menu := FForm.FindComponent('MainMenu') as TMainMenu;
-  Menu.Items.Find('&Tools').Find('Settings').Click;
+  Menu.Items.Find('&Tools').Find('Open Settings File').Click;
   FForm.Poll;
   Index := FForm.EditorTabs.IndexOfPath(FForm.Settings.Path);
   AssertTrue('File > Settings opens the settings file as a tab', Index >= 0);
@@ -730,7 +731,7 @@ begin
   FForm.Settings.Save;
   FForm.ToggleSideBar;
   Menu := FForm.FindComponent('MainMenu') as TMainMenu;
-  Menu.Items.Find('&Tools').Find('Settings').Click;
+  Menu.Items.Find('&Tools').Find('Open Settings File').Click;
   Deadline := GetTickCount64 + 1500;
   while GetTickCount64 < Deadline do
   begin
@@ -754,7 +755,7 @@ begin
       AssertTrue('the real settings file is removed for the test',
         SysUtils.DeleteFile(FForm.Settings.Path));
     Menu := FForm.FindComponent('MainMenu') as TMainMenu;
-    Menu.Items.Find('&Tools').Find('Settings').Click;
+    Menu.Items.Find('&Tools').Find('Open Settings File').Click;
     FForm.Poll;
     AssertTrue('File > Settings writes the missing settings file',
       FileExists(FForm.Settings.Path));
@@ -770,34 +771,15 @@ begin
   end;
 end;
 
-procedure TMainFormEditorTabsTests.
-  ACenterSettingRowOnAFreshProfileWritesAndOpensTheFile;
-var
-  Index: Integer;
+procedure TMainFormEditorTabsTests.ACenterSettingRowOpensItsPage;
 begin
-  try
-    if FileExists(FForm.Settings.Path) then
-      AssertTrue('the real settings file is removed for the test',
-        SysUtils.DeleteFile(FForm.Settings.Path));
-    FDialogs.Messages.Clear;
-    FForm.FilterCommandCenter(UserSettingsLayoutBottomPageKey);
-    FForm.InvokeQuickPickItemForTest('setting:' +
-      UserSettingsLayoutBottomPageKey);
-    FForm.Poll;
-    AssertEquals('the settings row raises no dialog: ' +
-      FDialogs.Messages.Text, 0, FDialogs.Messages.Count);
-    AssertTrue('the settings row writes the missing settings file',
-      FileExists(FForm.Settings.Path));
-    Index := FForm.EditorTabs.IndexOfPath(FForm.Settings.Path);
-    AssertTrue('and opens it as a tab', Index >= 0);
-    AssertTrue('as a Code tab', FForm.EditorTabs[Index].Kind = etkCode);
-    AssertEquals('and shows it', Index, FForm.EditorTabs.Active);
-  finally
-    if FSettingsExisted then
-      WriteTestFile(FSettingsPath, FSettingsSnapshot)
-    else if FileExists(FSettingsPath) then
-      SysUtils.DeleteFile(FSettingsPath);
-  end;
+  FForm.FilterCommandCenter('minimap');
+  FForm.InvokeQuickPickItemForTest('setting:' + PrefMinimap);
+  FForm.Poll;
+  AssertEquals('the settings are shown', FForm.EditorTabs.IndexOfFlow(
+    'settings'), FForm.EditorTabs.Active);
+  AssertEquals('on the page of that setting', PageDisplay,
+    FForm.SettingsFrame.Page);
 end;
 
 procedure TMainFormEditorTabsTests.OpeningTheActiveFileFromWelcomeShowsIt;

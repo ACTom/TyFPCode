@@ -1032,9 +1032,8 @@ begin
   AssertEquals('the first entry', 'Command Center', CenterItem.Caption);
   AssertEquals('the second entry', 'Settings', SettingsItem.Caption);
   SettingsItem.Click;
-  AssertNotNull('Settings opens a document', FForm.Controller.Document);
-  AssertEquals('the settings document', FForm.Settings.Path,
-    FForm.Controller.Document.Path);
+  AssertTrue('the settings are open as a page',
+    Assigned(FForm.SettingsFrame) and FForm.SettingsFrame.Visible);
   AssertFalse('no quick pick yet', FForm.QuickPickShowing);
   CenterItem.Click;
   AssertTrue('Command Center shows the quick pick', FForm.QuickPickShowing);

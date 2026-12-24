@@ -15,8 +15,8 @@
     </CompilerOptions>
     <Description Value="TyFPCode orchestration. Requires no widgetset, so it stays headlessly testable."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="420"/>
-    <Files Count="22">
+    <Version Major="0" Minor="9" Release="421"/>
+    <Files Count="24">
       <Item1>
         <Filename Value="..\src\app\tyfpcode.app.commandcenter.pas"/>
         <UnitName Value="tyfpcode.app.commandcenter"/>
@@ -50,61 +50,69 @@
         <UnitName Value="tyfpcode.app.places"/>
       </Item8>
       <Item9>
-        <Filename Value="..\src\app\tyfpcode.app.notifications.pas"/>
-        <UnitName Value="tyfpcode.app.notifications"/>
+        <Filename Value="..\src\app\tyfpcode.app.preferences.pas"/>
+        <UnitName Value="tyfpcode.app.preferences"/>
       </Item9>
       <Item10>
-        <Filename Value="..\src\app\tyfpcode.app.operations.pas"/>
-        <UnitName Value="tyfpcode.app.operations"/>
+        <Filename Value="..\src\app\tyfpcode.app.keyassign.pas"/>
+        <UnitName Value="tyfpcode.app.keyassign"/>
       </Item10>
       <Item11>
-        <Filename Value="..\src\app\tyfpcode.app.presentation.pas"/>
-        <UnitName Value="tyfpcode.app.presentation"/>
+        <Filename Value="..\src\app\tyfpcode.app.notifications.pas"/>
+        <UnitName Value="tyfpcode.app.notifications"/>
       </Item11>
       <Item12>
-        <Filename Value="..\src\app\tyfpcode.app.recovery.pas"/>
-        <UnitName Value="tyfpcode.app.recovery"/>
+        <Filename Value="..\src\app\tyfpcode.app.operations.pas"/>
+        <UnitName Value="tyfpcode.app.operations"/>
       </Item12>
       <Item13>
-        <Filename Value="..\src\app\tyfpcode.app.startcenter.pas"/>
-        <UnitName Value="tyfpcode.app.startcenter"/>
+        <Filename Value="..\src\app\tyfpcode.app.presentation.pas"/>
+        <UnitName Value="tyfpcode.app.presentation"/>
       </Item13>
       <Item14>
-        <Filename Value="..\src\app\tyfpcode.app.editortabs.pas"/>
-        <UnitName Value="tyfpcode.app.editortabs"/>
+        <Filename Value="..\src\app\tyfpcode.app.recovery.pas"/>
+        <UnitName Value="tyfpcode.app.recovery"/>
       </Item14>
       <Item15>
-        <Filename Value="..\src\app\tyfpcode.app.breadcrumb.pas"/>
-        <UnitName Value="tyfpcode.app.breadcrumb"/>
+        <Filename Value="..\src\app\tyfpcode.app.startcenter.pas"/>
+        <UnitName Value="tyfpcode.app.startcenter"/>
       </Item15>
       <Item16>
-        <Filename Value="..\src\app\tyfpcode.app.welcomepage.pas"/>
-        <UnitName Value="tyfpcode.app.welcomepage"/>
+        <Filename Value="..\src\app\tyfpcode.app.editortabs.pas"/>
+        <UnitName Value="tyfpcode.app.editortabs"/>
       </Item16>
       <Item17>
-        <Filename Value="..\src\app\tyfpcode.app.quickpick.pas"/>
-        <UnitName Value="tyfpcode.app.quickpick"/>
+        <Filename Value="..\src\app\tyfpcode.app.breadcrumb.pas"/>
+        <UnitName Value="tyfpcode.app.breadcrumb"/>
       </Item17>
       <Item18>
-        <Filename Value="..\src\app\tyfpcode.app.externalchange.pas"/>
-        <UnitName Value="tyfpcode.app.externalchange"/>
+        <Filename Value="..\src\app\tyfpcode.app.welcomepage.pas"/>
+        <UnitName Value="tyfpcode.app.welcomepage"/>
       </Item18>
       <Item19>
-        <Filename Value="..\src\app\tyfpcode.app.designer.pas"/>
-        <UnitName Value="tyfpcode.app.designer"/>
+        <Filename Value="..\src\app\tyfpcode.app.quickpick.pas"/>
+        <UnitName Value="tyfpcode.app.quickpick"/>
       </Item19>
       <Item20>
-        <Filename Value="..\src\app\tyfpcode.app.designerpackages.pas"/>
-        <UnitName Value="tyfpcode.app.designerpackages"/>
+        <Filename Value="..\src\app\tyfpcode.app.externalchange.pas"/>
+        <UnitName Value="tyfpcode.app.externalchange"/>
       </Item20>
       <Item21>
-        <Filename Value="..\src\app\tyfpcode.app.projectunits.pas"/>
-        <UnitName Value="tyfpcode.app.projectunits"/>
+        <Filename Value="..\src\app\tyfpcode.app.designer.pas"/>
+        <UnitName Value="tyfpcode.app.designer"/>
       </Item21>
       <Item22>
+        <Filename Value="..\src\app\tyfpcode.app.designerpackages.pas"/>
+        <UnitName Value="tyfpcode.app.designerpackages"/>
+      </Item22>
+      <Item23>
+        <Filename Value="..\src\app\tyfpcode.app.projectunits.pas"/>
+        <UnitName Value="tyfpcode.app.projectunits"/>
+      </Item23>
+      <Item24>
         <Filename Value="..\src\app\tyfpcode.app.designdocuments.pas"/>
         <UnitName Value="tyfpcode.app.designdocuments"/>
-      </Item22>
+      </Item24>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="1">

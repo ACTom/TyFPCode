@@ -1,0 +1,155 @@
+object TyKeyboardFrame: TTyKeyboardFrame
+  Left = 0
+  Height = 400
+  Top = 0
+  Width = 640
+  ClientHeight = 400
+  ClientWidth = 640
+  TabOrder = 0
+  object FilterRow: TTyPanel
+    Left = 16
+    Height = 28
+    Top = 4
+    Width = 608
+    Align = alTop
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 4
+    BorderSpacing.Right = 16
+    BorderSpacing.Bottom = 8
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 0
+    object FilterBox: TTySearchBox
+      Left = 0
+      Height = 28
+      Top = 0
+      Width = 480
+      Align = alClient
+      SearchDelay = 200
+      TabOrder = 0
+    end
+    object ResetAllButton: TTyButton
+      Left = 488
+      Height = 28
+      Top = 0
+      Width = 120
+      Align = alRight
+      BorderSpacing.Left = 8
+      Caption = 'Reset All Keys'
+      TabOrder = 1
+    end
+  end
+  object AssignPanel: TTyPanel
+    Left = 0
+    Height = 104
+    Top = 296
+    Width = 640
+    Align = alBottom
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 2
+    object KeyRow: TTyPanel
+      Left = 16
+      Height = 28
+      Top = 32
+      Width = 608
+      Align = alTop
+      BorderSpacing.Left = 16
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 16
+      Caption = ''
+      StyleClass = 'plain'
+      TabOrder = 0
+      object KeyEdit: TTyHotKey
+        Left = 0
+        Height = 28
+        Top = 0
+        Width = 180
+        Align = alLeft
+        InvalidKeys = []
+        Modifiers = []
+        TabOrder = 0
+      end
+      object AssignButton: TTyButton
+        Left = 188
+        Height = 28
+        Top = 0
+        Width = 84
+        Align = alLeft
+        BorderSpacing.Left = 8
+        Caption = 'Assign'
+        StyleClass = 'primary'
+        TabOrder = 1
+      end
+      object RemoveKeyButton: TTyButton
+        Left = 280
+        Height = 28
+        Top = 0
+        Width = 84
+        Align = alLeft
+        BorderSpacing.Left = 8
+        Caption = 'Remove'
+        TabOrder = 2
+      end
+      object ResetKeyButton: TTyButton
+        Left = 372
+        Height = 28
+        Top = 0
+        Width = 84
+        Align = alLeft
+        BorderSpacing.Left = 8
+        Caption = 'Reset'
+        TabOrder = 3
+      end
+    end
+    object CommandLabel: TTyLabel
+      Left = 16
+      Height = 24
+      Top = 4
+      Width = 608
+      Align = alTop
+      AutoSize = False
+      BorderSpacing.Left = 16
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 16
+      Caption = ''
+      Font.Style = [fsBold]
+      Layout = tlCenter
+    end
+    object ConflictLabel: TTyLabel
+      Left = 16
+      Height = 32
+      Top = 68
+      Width = 608
+      Align = alClient
+      AutoSize = False
+      BorderSpacing.Left = 16
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 16
+      Caption = ''
+      StyleClass = 'danger'
+      WordWrap = True
+    end
+  end
+  object CommandsList: TTyListView
+    Left = 16
+    Height = 252
+    Top = 40
+    Width = 608
+    Align = alClient
+    BorderSpacing.Left = 16
+    BorderSpacing.Right = 16
+    RowHeight = 24
+    Header.Columns = <
+      item
+        Width = 320
+      end
+      item
+        Width = 150
+      end
+      item
+        Width = 120
+      end>
+    TabOrder = 1
+  end
+end

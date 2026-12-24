@@ -1,0 +1,537 @@
+unit test_mainform_settings;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  Classes, SysUtils, Menus, fpcunit, testregistry, ATSynEdit,
+  tyfpcode.app.preferences, tyfpcode.ui.optionsframe,
+  tyfpcode.ui.optionrow, test_controller, test_design_support;
+
+type
+  TMainFormSettingsTests = class(TTyDesignWindowTestCase)
+  private
+    FDialogs: TFakeAppDialogs;
+    function Editor: TATSynEdit;
+    function Frame: TTyOptionsFrame;
+    function OnDisk(const AName: string): string;
+    procedure Open(const AName, AText: string);
+    procedure PollFor(AMilliseconds: Integer);
+    procedure Press(AKey: Word; AShift: TShiftState);
+    procedure Put(const AId, AValue: string);
+    procedure ShowPage(const APage: string);
+    procedure TypeInto(const AId, AText: string);
+  protected
+    procedure SetUp; override;
+  published
+    procedure SettingsOpenAsAPage;
+    procedure EveryPageShowsItsOptions;
+    procedure ASearchGoesThroughEveryPage;
+    procedure AnOptionIsChangedInItsRow;
+    procedure AWrongNumberIsRefusedInItsRow;
+    procedure AChangedOptionCanBeReset;
+    procedure TheEditorFollowsItsSettings;
+    procedure TheThemeAndTheMenuFollow;
+    procedure SettingsAreThereAfterARestart;
+    procedure SavingTidiesTheText;
+    procedure AFileSavesItselfAfterAPause;
+    procedure AFileSavesItselfWhenItIsLeft;
+    procedure ACleanFileIsReloadedWhenItChanges;
+    procedure TheLastSessionStaysClosedWhenAsked;
+    procedure ABuildShowsItsOutputWhenAsked;
+    procedure TheShellOfANewTerminalIsChosen;
+    procedure TheDesignerFollows;
+    procedure MakefilesKeepTheirTabs;
+    procedure AKeyIsGivenOnTheKeyboardPage;
+    procedure ATakenKeyNamesItsOwner;
+    procedure TheEditorMenuSwitchesSettings;
+    procedure ThePagesLookRight;
+  end;
+
+implementation
+
+uses
+  LCLType, Controls, tyControls.NumericEdit, tyControls.ToggleSwitch,
+  tyControls.Edit, tyControls.Base, tyControls.Controller,
+  tyfpcode.app.controller, tyfpcode.app.editortabs,
+  tyfpcode.app.keybindings,
+  tyfpcode.core.options, tyfpcode.core.settings, tyfpcode.mainform,
+  tyfpcode.term.session, tyfpcode.ui.keyboardframe, tyfpcode.ui.theme,
+  test_support;
+
+procedure TMainFormSettingsTests.SetUp;
+begin
+  inherited SetUp;
+  FDialogs := TFakeAppDialogs.Create;
+  Form.SetDialogsForTest(FDialogs);
+  FDialogs.UnsavedChoice := tucDiscard;
+  while Form.Controller.Documents.Count > 0 do
+    Form.Controller.CloseDocument(Form.Controller.Documents.Count - 1);
+  Form.RefreshDocumentStrip;
+end;
+
+function TMainFormSettingsTests.Editor: TATSynEdit;
+begin
+  Result := Form.FindComponent('CodeEditor') as TATSynEdit;
+end;
+
+function TMainFormSettingsTests.Frame: TTyOptionsFrame;
+begin
+  Result := Form.SettingsFrame;
+end;
+
+function TMainFormSettingsTests.OnDisk(const AName: string): string;
+begin
+  Result := ReadTestFile(Root + AName);
+end;
+
+procedure TMainFormSettingsTests.Open(const AName, AText: string);
+begin
+  WriteTestFile(Root + AName, AText);
+  AssertTrue(AName + ' opens', Form.OpenDocument(Root + AName));
+  Form.Poll;
+  Form.ActiveControl := Editor;
+end;
+
+procedure TMainFormSettingsTests.PollFor(AMilliseconds: Integer);
+var
+  Until_: QWord;
+begin
+  Until_ := GetTickCount64 + QWord(AMilliseconds);
+  repeat
+    Form.Poll;
+    Sleep(20);
+  until GetTickCount64 >= Until_;
+end;
+
+procedure TMainFormSettingsTests.Press(AKey: Word; AShift: TShiftState);
+var
+  Pressed: Word;
+begin
+  Pressed := AKey;
+  Form.OnKeyDown(Form, Pressed, AShift);
+end;
+
+procedure TMainFormSettingsTests.Put(const AId, AValue: string);
+begin
+  Form.Preferences.Put(AId, AValue);
+end;
+
+procedure TMainFormSettingsTests.ShowPage(const APage: string);
+begin
+  Press(VK_LCL_COMMA, [ssCtrl]);
+  AssertNotNull('the settings are open', Frame);
+  Frame.OpenPage(APage);
+end;
+
+procedure TMainFormSettingsTests.TypeInto(const AId, AText: string);
+var
+  Row: TTyOptionRowFrame;
+begin
+  Row := Frame.RowOf(AId);
+  AssertNotNull(AId + ' has a row', Row);
+  TTyCustomEdit(Row.Editor).Text := AText;
+  Row.Commit;
+end;
+
+procedure TMainFormSettingsTests.SettingsOpenAsAPage;
+var
+  Index: Integer;
+begin
+  Press(VK_LCL_COMMA, [ssCtrl]);
+  Index := Form.EditorTabs.IndexOfFlow('settings');
+  AssertTrue('a tab of its own', Index >= 0);
+  AssertEquals('which is shown', Index, Form.EditorTabs.Active);
+  AssertEquals('Settings', Form.EditorTabs.Caption(Index));
+  AssertTrue(Frame.Visible);
+  AssertEquals('on its first page', PageAppearance, Frame.Page);
+  Press(VK_LCL_COMMA, [ssCtrl]);
+  AssertEquals('once', 1, Form.EditorTabs.Count -
+    Ord(Form.EditorTabs.IndexOfKind(etkWelcome) >= 0));
+end;
+
+procedure TMainFormSettingsTests.EveryPageShowsItsOptions;
+var
+  Option: TTyOption;
+  Page: TTyOptionPage;
+  Wanted: string;
+begin
+  Press(VK_LCL_COMMA, [ssCtrl]);
+  AssertEquals('every page is in the list',
+    Length(Form.Preferences.Pages), Frame.PagesView.Items.Count);
+  for Page in Form.Preferences.Pages do
+  begin
+    Frame.OpenPage(Page.Id);
+    AssertEquals('its title is above', Page.Title,
+      Frame.PageTitleLabel.Caption);
+    Wanted := '';
+    for Option in Form.Preferences.Options do
+      if Option.Page = Page.Id then
+        Wanted := Wanted + Option.Id + ' ';
+    AssertEquals('the options of ' + Page.Id, Trim(Wanted),
+      string.Join(' ', Frame.ShownIds));
+  end;
+  AssertTrue('the last page brings its own frame',
+    Form.KeyboardFrame.Visible);
+end;
+
+procedure TMainFormSettingsTests.ASearchGoesThroughEveryPage;
+begin
+  Press(VK_LCL_COMMA, [ssCtrl]);
+  Frame.Search('blanks');
+  AssertEquals(PrefWhiteSpace + ' ' + PrefTabSpaces + ' ' + PrefTrimSpaces,
+    string.Join(' ', Frame.ShownIds));
+  AssertEquals('3 options match', Frame.PageTitleLabel.Caption);
+  Frame.Search('no such thing');
+  AssertEquals('No option matches.', Frame.PageTitleLabel.Caption);
+  Frame.Search('');
+  AssertEquals('the page is back', PageAppearanceTitle,
+    Frame.PageTitleLabel.Caption);
+end;
+
+procedure TMainFormSettingsTests.AnOptionIsChangedInItsRow;
+var
+  Row: TTyOptionRowFrame;
+begin
+  ShowPage(PageDisplay);
+  Row := Frame.RowOf(PrefMinimap);
+  AssertFalse('off', TTyToggleSwitch(Row.Editor).Checked);
+  TTyToggleSwitch(Row.Editor).Checked := True;
+  AssertTrue('the switch acts at once', Editor.OptMinimapVisible);
+  TypeInto(PrefFontSize, '14');
+  AssertEquals('so does a number', 14, Editor.Font.Size);
+  AssertEquals('without a word', '',
+    Frame.RowOf(PrefFontSize).ReasonLabel.Caption);
+end;
+
+procedure TMainFormSettingsTests.AWrongNumberIsRefusedInItsRow;
+var
+  Row: TTyOptionRowFrame;
+begin
+  ShowPage(PageDisplay);
+  Row := Frame.RowOf(PrefFontSize);
+  TTyNumericEdit(Row.Editor).MaxValue := 0;
+  TypeInto(PrefFontSize, '400');
+  AssertEquals('Type a number between 6 and 48.', Row.ReasonLabel.Caption);
+  AssertTrue(Row.ReasonLabel.Visible);
+  AssertEquals('the last good value holds', 10, Editor.Font.Size);
+  AssertEquals('what was typed stays to be corrected', '400',
+    TTyCustomEdit(Row.Editor).Text);
+  TypeInto(PrefFontSize, '12');
+  AssertFalse('the reason goes', Row.ReasonLabel.Visible);
+  AssertEquals(12, Editor.Font.Size);
+end;
+
+procedure TMainFormSettingsTests.AChangedOptionCanBeReset;
+var
+  Row: TTyOptionRowFrame;
+begin
+  ShowPage(PageDisplay);
+  Row := Frame.RowOf(PrefFontSize);
+  AssertFalse('nothing to reset', Row.ResetButton.Visible);
+  TypeInto(PrefFontSize, '14');
+  AssertTrue('now there is', Row.ResetButton.Visible);
+  Row.ResetButton.OnClick(Row.ResetButton);
+  AssertEquals(10, Editor.Font.Size);
+  AssertEquals('10', TTyCustomEdit(Row.Editor).Text);
+  AssertFalse(Row.ResetButton.Visible);
+end;
+
+procedure TMainFormSettingsTests.TheEditorFollowsItsSettings;
+var
+  Second: TATSynEdit;
+begin
+  Second := Form.FindComponent('SecondEditor') as TATSynEdit;
+  AssertEquals('Consolas', Editor.Font.Name);
+  AssertEquals('blanks for tabs', True, Editor.OptTabSpaces);
+  Put(PrefFont, 'Courier New');
+  AssertEquals('Courier New', Editor.Font.Name);
+  AssertEquals('the other views too', 'Courier New', Second.Font.Name);
+  Put(PrefLineSpacing, '4');
+  AssertEquals(4, Editor.OptSpacingBottom);
+  Put(PrefLineNumbers, LineNumbersAll);
+  AssertTrue(Editor.OptNumbersStyle = TATEditorNumbersStyle.All);
+  Put(PrefLineNumbers, LineNumbersNone);
+  AssertTrue(Editor.OptNumbersStyle = TATEditorNumbersStyle.None);
+  Put(PrefCurrentLine, OptionOn);
+  AssertTrue(Editor.OptShowCurLine);
+  Put(PrefWhiteSpace, WhiteSpaceTrailing);
+  AssertTrue(Editor.OptUnprintedVisible and
+    Editor.OptUnprintedSpacesTrailing);
+  Put(PrefWhiteSpace, WhiteSpaceNone);
+  AssertFalse(Editor.OptUnprintedVisible);
+  Put(PrefIndentGuides, OptionOff);
+  AssertFalse(Editor.OptShowIndentLines);
+  Put(PrefMargin, '100');
+  AssertEquals(100, Editor.OptMarginRight);
+  Put(PrefWrap, WrapAtWindow);
+  AssertTrue(Editor.OptWrapMode = TATEditorWrapMode.ModeOn);
+  Put(PrefLigatures, OptionOn);
+  AssertTrue(Editor.OptShowFontLigatures);
+  Put(PrefCaretBlink, OptionOff);
+  AssertFalse(Editor.OptCaretBlinkEnabled);
+  Put(PrefScrollPastEnd, OptionOn);
+  AssertTrue(Editor.OptLastLineOnTop);
+  Put(PrefTabSize, '4');
+  AssertEquals(4, Editor.OptTabSize);
+  Put(PrefTabSpaces, OptionOff);
+  AssertFalse(Editor.OptTabSpaces);
+  Put(PrefAutoIndent, OptionOff);
+  AssertFalse(Editor.OptAutoIndent);
+  Put(PrefPairs, OptionOff);
+  AssertEquals('', UTF8Encode(Editor.OptAutoPairChars));
+  Put(PrefCopyLine, OptionOff);
+  AssertFalse(Editor.OptCopyLinesIfNoSel or Editor.OptCutLinesIfNoSel);
+  Put(PrefWheelZoom, OptionOff);
+  AssertFalse(Editor.OptMouseWheelZooms);
+end;
+
+procedure TMainFormSettingsTests.TheThemeAndTheMenuFollow;
+var
+  Menu: TMainMenu;
+begin
+  Put(PrefTheme, ThemeLight);
+  AssertTrue('light', ActiveProductTheme = ptLight);
+  Put(PrefTheme, ThemeDark);
+  AssertTrue('dark', ActiveProductTheme = ptDark);
+  Menu := Form.FindComponent('MainMenu') as TMainMenu;
+  AssertNotNull('pictures', Menu.Images);
+  Put(PrefMenuIcons, OptionOff);
+  AssertNull('no pictures', Menu.Images);
+  Put(PrefAnimations, AnimateNever);
+  AssertTrue(TyDefaultController.AnimationMode = tamNever);
+  Put(PrefAnimations, AnimateAsSystem);
+  AssertTrue(TyDefaultController.AnimationMode = tamFollowSystem);
+end;
+
+procedure TMainFormSettingsTests.SettingsAreThereAfterARestart;
+var
+  Next: TMainForm;
+begin
+  Put(PrefFontSize, '14');
+  Put(PrefWrap, WrapAtMargin);
+  Put(PrefMenuIcons, OptionOff);
+  PollFor(1200);
+  AssertTrue('written soon', Pos(PrefFontSize + '=14',
+    ReadTestFile(TyFPCodeUserDataDirectory + UserSettingsFileName)) > 0);
+  Next := TMainForm.Create(nil);
+  try
+    AssertEquals(14, (Next.FindComponent('CodeEditor') as
+      TATSynEdit).Font.Size);
+    AssertTrue((Next.FindComponent('CodeEditor') as TATSynEdit).OptWrapMode
+      = TATEditorWrapMode.AtWindowOrMargin);
+    AssertNull((Next.FindComponent('MainMenu') as TMainMenu).Images);
+  finally
+    Next.Free;
+  end;
+end;
+
+procedure TMainFormSettingsTests.SavingTidiesTheText;
+begin
+  Put(PrefTrimSpaces, OptionOn);
+  Put(PrefFinalLineEnd, OptionOn);
+  Open('a.txt', 'one  '#10'two');
+  Editor.DoCaretSingle(1, 1);
+  Editor.TextInsertAtCarets('x', False, False, False);
+  Press(VK_S, [ssCtrl]);
+  AssertEquals('one'#10'txwo'#10, OnDisk('a.txt'));
+  AssertEquals('the caret stays', 2, Editor.Carets[0].PosX);
+  AssertFalse(Form.Controller.Document.Modified);
+  Press(VK_Z, [ssCtrl]);
+  AssertEquals('the tidying is one step', 'one  '#10'txwo',
+    StringReplace(UTF8Encode(Form.Controller.Document.Text), #13, '',
+    [rfReplaceAll]));
+end;
+
+procedure TMainFormSettingsTests.AFileSavesItselfAfterAPause;
+begin
+  Open('a.txt', 'one'#10);
+  Editor.TextInsertAtCarets('x', False, False, False);
+  PollFor(300);
+  AssertEquals('not unless it is wanted', 'one'#10, OnDisk('a.txt'));
+  Put(PrefAutoSaveDelay, '300');
+  Put(PrefAutoSave, AutoSaveDelayed);
+  Form.Poll;
+  AssertEquals('not at once', 'one'#10, OnDisk('a.txt'));
+  PollFor(500);
+  AssertEquals('xone'#10, OnDisk('a.txt'));
+end;
+
+procedure TMainFormSettingsTests.AFileSavesItselfWhenItIsLeft;
+begin
+  Form.Show;
+  Open('a.txt', 'one'#10);
+  Put(PrefAutoSave, AutoSaveOnLeave);
+  Editor.TextInsertAtCarets('x', False, False, False);
+  Form.Poll;
+  AssertEquals('not while it is edited', 'one'#10, OnDisk('a.txt'));
+  Press(VK_F, [ssCtrl]);
+  Form.Poll;
+  AssertEquals('xone'#10, OnDisk('a.txt'));
+end;
+
+procedure TMainFormSettingsTests.ACleanFileIsReloadedWhenItChanges;
+begin
+  Open('a.txt', 'one'#10);
+  Put(PrefAutoReload, OptionOn);
+  Sleep(20);
+  WriteTestFile(Root + 'a.txt', 'other text'#10);
+  PollFor(400);
+  AssertEquals('other text', UTF8Encode(Editor.Strings.Lines[0]));
+  Editor.TextInsertAtCarets('x', False, False, False);
+  WriteTestFile(Root + 'a.txt', 'a third text'#10);
+  PollFor(400);
+  AssertEquals('changes of the user are never thrown away', 'xother text',
+    UTF8Encode(Editor.Strings.Lines[0]));
+end;
+
+procedure TMainFormSettingsTests.TheLastSessionStaysClosedWhenAsked;
+var
+  Next: TMainForm;
+begin
+  Open('a.txt', 'one'#10);
+  Open('b.txt', 'two'#10);
+  Form.CloseTab(Form.EditorTabs.IndexOfKind(etkWelcome));
+  Put(PrefRestoreSession, OptionOff);
+  PollFor(1200);
+  Form.Close;
+  Next := TMainForm.Create(nil);
+  try
+    AssertTrue(Next.OpenDocument(Root + 'b.txt'));
+    AssertEquals('only what was opened', 1,
+      Next.Controller.Documents.Count);
+  finally
+    Next.Free;
+  end;
+end;
+
+procedure TMainFormSettingsTests.ABuildShowsItsOutputWhenAsked;
+begin
+  Form.SelectBottomPageForTest('problems');
+  Put(PrefShowOutput, OptionOn);
+  Form.NoteBuildStartedForTest;
+  AssertEquals('output', Form.ShelfPageForTest);
+end;
+
+procedure TMainFormSettingsTests.TheShellOfANewTerminalIsChosen;
+var
+  Profile: TTyShellProfile;
+begin
+  AssertEquals('cmd', Form.ShellProfileForTest.Name);
+  for Profile in TTyShellProfiles.Detect do
+  begin
+    Put(PrefShell, Profile.Name);
+    AssertEquals(Profile.Name, Form.ShellProfileForTest.Name);
+  end;
+end;
+
+procedure TMainFormSettingsTests.TheDesignerFollows;
+begin
+  Put(PrefDesignGrid, OptionOff);
+  Put(PrefDesignGridSize, '16');
+  AssertFalse(Form.DesignCanvas.Options.ShowGrid);
+  AssertEquals(16, Form.DesignCanvas.Options.GridSize);
+  AssertTrue('the rest stays', Form.DesignCanvas.Options.SnapToGuides);
+end;
+
+procedure TMainFormSettingsTests.MakefilesKeepTheirTabs;
+begin
+  Open('Makefile', 'all:'#10#9'fpc'#10);
+  AssertFalse('a tab in a Makefile', Editor.OptTabSpaces);
+  Open('a.pas', 'unit a;'#10);
+  AssertTrue('blanks elsewhere', Editor.OptTabSpaces);
+end;
+
+procedure TMainFormSettingsTests.AKeyIsGivenOnTheKeyboardPage;
+var
+  Keys: TTyKeyboardFrame;
+begin
+  Form.OpenKeybindings;
+  Keys := Form.KeyboardFrame;
+  AssertTrue('the page is shown', Keys.Visible);
+  Keys.Filter('build all');
+  AssertEquals('found by its words', 'workbench.buildall',
+    string.Join(' ', Keys.Ids));
+  AssertTrue(Keys.Select('workbench.buildall'));
+  AssertEquals('Run: Build All Projects', Keys.CommandLabel.Caption);
+  AssertFalse('nothing to assign yet', Keys.AssignButton.Enabled);
+  Keys.KeyEdit.HotKey := ShortCut(VK_F9, [ssCtrl, ssAlt]);
+  AssertTrue(Keys.AssignButton.Enabled);
+  AssertEquals('nobody has it', '', Keys.ConflictLabel.Caption);
+  Keys.AssignButton.OnClick(Keys.AssignButton);
+  AssertEquals('Ctrl+Alt+F9',
+    Form.Keybindings.ChordOf('workbench.buildall'));
+  Keys.ResetKeyButton.OnClick(Keys.ResetKeyButton);
+  AssertEquals('', Form.Keybindings.ChordOf('workbench.buildall'));
+end;
+
+procedure TMainFormSettingsTests.ATakenKeyNamesItsOwner;
+var
+  Keys: TTyKeyboardFrame;
+begin
+  Form.OpenKeybindings;
+  Keys := Form.KeyboardFrame;
+  Keys.Select('workbench.buildall');
+  Keys.KeyEdit.HotKey := ShortCut(VK_F9, [ssCtrl]);
+  AssertTrue('the owner is named: ' + Keys.ConflictLabel.Caption,
+    Pos('Ctrl+F9 is taken by Run: Build.', Keys.ConflictLabel.Caption) = 1);
+  Keys.AssignButton.OnClick(Keys.AssignButton);
+  AssertEquals('the user''s comes first', 'workbench.buildall',
+    Form.Keybindings.CommandsFor('Ctrl+F9', [])[0]);
+  Keys.Select('workbench.build');
+  Keys.RemoveKeyButton.OnClick(Keys.RemoveKeyButton);
+  AssertEquals('', Form.Keybindings.ChordOf('workbench.build'));
+  Keys.ResetAllButton.OnClick(Keys.ResetAllButton);
+  AssertEquals('Ctrl+F9', Form.Keybindings.ChordOf('workbench.build'));
+  AssertEquals('', Form.Keybindings.ChordOf('workbench.buildall'));
+end;
+
+procedure TMainFormSettingsTests.TheEditorMenuSwitchesSettings;
+begin
+  Form.Commands.Run('editor.wrap');
+  AssertEquals(WrapAtWindow, Form.Preferences.Value(PrefWrap));
+  Form.Commands.Run('editor.wrap');
+  AssertEquals(WrapOff, Form.Preferences.Value(PrefWrap));
+  Form.Commands.Run('editor.minimap');
+  AssertTrue(Editor.OptMinimapVisible);
+  Form.Commands.Run('editor.whitespace');
+  AssertTrue(Editor.OptUnprintedVisible);
+  Form.Commands.Run('editor.linenumbers');
+  AssertEquals(LineNumbersAll, Form.Preferences.Value(PrefLineNumbers));
+end;
+
+procedure TMainFormSettingsTests.ThePagesLookRight;
+var
+  Index: Integer;
+  Row: TTyOptionRowFrame;
+  Shown: string;
+  Top: Integer;
+begin
+  Form.Show;
+  ShowPage(PageDisplay);
+  Form.Poll;
+  KeepPictureOf(Form, 'settings-display');
+  Top := -1;
+  for Shown in Frame.ShownIds do
+  begin
+    Row := Frame.RowOf(Shown);
+    AssertTrue(Shown + ' stands below the one before', Row.Top > Top);
+    AssertTrue(Shown + ' is as high as what it holds',
+      Row.EditorHost.Top + Row.EditorHost.Height <= Row.Height);
+    Top := Row.Top;
+  end;
+  for Index := 0 to High(Form.Preferences.Pages) do
+  begin
+    Frame.OpenPage(Form.Preferences.Pages[Index].Id);
+    Form.Poll;
+    KeepPictureOf(Form, 'settings-' + Form.Preferences.Pages[Index].Id);
+  end;
+  Frame.Search('line');
+  KeepPictureOf(Form, 'settings-search');
+end;
+
+initialization
+  RegisterTest(TMainFormSettingsTests);
+
+end.
