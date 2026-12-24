@@ -76,6 +76,9 @@ resourcestring
   CommandTitleQuickInfo = 'Quick Info';
   CommandTitleCompleteCode = 'Complete Code';
   CommandTitleAddUnit = 'Add Unit to Uses...';
+  CommandTitleRunToCursor = 'Run to Cursor';
+  CommandTitleBreakpointProperties = 'Breakpoint Properties...';
+  CommandTitleAddWatch = 'Add Watch';
   CommandTitleGitChanges = 'Changes of This File';
   CommandTitleNextChange = 'Next Change';
   CommandTitlePreviousChange = 'Previous Change';
@@ -409,9 +412,13 @@ begin
   Add('workbench.debug.stepover', CommandTitleDebugStepOver, '', 'F8');
   Add('workbench.debug.stepinto', CommandTitleDebugStepInto, '', 'F7');
   Add('workbench.debug.stepout', CommandTitleDebugStepOut, '', 'Shift+F8');
+  Add('workbench.debug.runtocursor', CommandTitleRunToCursor, '', 'F4');
   Add('workbench.debug.stop', CommandTitleDebugStop, '', '');
   Add('workbench.debug.togglebreakpoint', CommandTitleToggleBreakpoint, '',
     'F5');
+  Add('workbench.debug.breakpointproperties',
+    CommandTitleBreakpointProperties, '', '');
+  Add('workbench.debug.addwatch', CommandTitleAddWatch, '', 'Ctrl+F5');
 
   Category := CategoryTools;
   Add('workbench.toolchain', CommandTitleToolchain, 'wrench', '');

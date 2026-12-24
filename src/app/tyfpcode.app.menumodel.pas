@@ -237,7 +237,10 @@ begin
     'workbench.debug.pause', 'workbench.stop']);
   Line;
   Commands(['workbench.debug.stepover', 'workbench.debug.stepinto',
-    'workbench.debug.stepout', 'workbench.debug.togglebreakpoint']);
+    'workbench.debug.stepout', 'workbench.debug.runtocursor']);
+  Line;
+  Commands(['workbench.debug.togglebreakpoint',
+    'workbench.debug.breakpointproperties', 'workbench.debug.addwatch']);
   Line;
   Commands(['workbench.build', 'workbench.rebuild', 'workbench.buildall']);
   Line;

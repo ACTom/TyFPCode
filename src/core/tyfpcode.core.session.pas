@@ -19,6 +19,7 @@ const
   SessionNoteBookmark = 'bookmark';
   SessionNoteBreakpoint = 'breakpoint';
   SessionNoteEncoding = 'encoding';
+  SessionNoteWatch = 'watch';
   SessionTemporarySuffix = '.new';
 
 type

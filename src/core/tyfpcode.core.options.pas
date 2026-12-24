@@ -67,7 +67,8 @@ type
     procedure Font(const AId, ATitle, ADetail, ADefault: string);
     procedure Folder(const AId, ATitle, ADetail: string);
     procedure FileName(const AId, ATitle, ADetail, AFilter: string);
-    procedure List(const AId, ATitle, ADetail: string);
+    procedure List(const AId, ATitle, ADetail: string;
+      const ADefault: string = '');
     procedure FolderList(const AId, ATitle, ADetail: string);
     procedure Path(const AId, ATitle, ADetail, ADefault: string);
     procedure PathList(const AId, ATitle, ADetail: string);
@@ -274,9 +275,10 @@ begin
   FOptions[Index].Filter := AFilter;
 end;
 
-procedure TTyOptionBook.List(const AId, ATitle, ADetail: string);
+procedure TTyOptionBook.List(const AId, ATitle, ADetail,
+  ADefault: string);
 begin
-  Add(AId, ATitle, ADetail, okList, '');
+  Add(AId, ATitle, ADetail, okList, ADefault);
 end;
 
 procedure TTyOptionBook.FolderList(const AId, ATitle, ADetail: string);
