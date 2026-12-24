@@ -194,6 +194,8 @@ const
   ToolchainNotYetKnownText = 'The toolchain is not known yet';
   AppMessageLanguageNeedsProject =
     'Open a Lazarus project before using Pascal navigation.';
+  AppMessageRunToFailedFormat =
+    'The program will not stop at the cursor: %s';
   AppMessageLanguageUnavailable =
     'Pascal analysis is unavailable: ';
   AppStatusProjectPrefix = 'Project: ';
@@ -374,6 +376,7 @@ type
     FBookmarks: TTyLineMarks;
     FBreakpoints: TTyLineMarks;
     FDebugExceptions: TTyDebugExceptions;
+    FDebugRunToSeen: Integer;
     FDebugSetSeen: Integer;
     FRunToFile: string;
     FRunToLine: Integer;
@@ -9269,6 +9272,7 @@ begin
   Plan := Default(TRunPlan);
   Plan.ProcessSpec := ASpec;
   Plan.DisplayCommand := FormatProcessCommand(ASpec);
+  ForgetRunToCursor;
   Result := LaunchDebugger(Plan);
 end;
 
@@ -9520,6 +9524,12 @@ begin
   if FDebug.Changes = FDebugSeenChanges then
     Exit;
   FDebugSeenChanges := FDebug.Changes;
+  if FDebug.RunToFailures <> FDebugRunToSeen then
+  begin
+    FDebugRunToSeen := FDebug.RunToFailures;
+    FDialogs.ReportMessage(Format(AppMessageRunToFailedFormat,
+      [FDebug.RunToError]));
+  end;
   case FDebug.State of
     dcsStopped:
       if FDebug.StopEpoch <> FDebugSeenEpoch then
