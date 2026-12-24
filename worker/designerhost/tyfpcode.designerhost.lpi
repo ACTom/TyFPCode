@@ -15,9 +15,9 @@
     <VersionInfo>
       <UseVersionInfo Value="True"/>
       <MinorVersionNr Value="9"/>
-      <RevisionNr Value="425"/>
+      <RevisionNr Value="426"/>
       <CharSet Value="04B0"/>
-      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode designer host" InternalName="tyfpcode-designerhost" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-designerhost.exe" ProductName="TyFPCode" ProductVersion="0.9.425.0"/>
+      <StringTable CompanyName="TyFPCode contributors" FileDescription="TyFPCode designer host" InternalName="tyfpcode-designerhost" LegalCopyright="Copyright (C) 2026 TyFPCode contributors. GPL-2.0-or-later." OriginalFilename="tyfpcode-designerhost.exe" ProductName="TyFPCode" ProductVersion="0.9.426.0"/>
     </VersionInfo>
     <BuildModes>
       <Item Name="Debug" Default="True"/>
