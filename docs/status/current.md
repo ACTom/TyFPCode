@@ -157,8 +157,8 @@ Two reviewers read them, and what they found is fixed there. Their gate passed a
 `bc3bfc0` (4160 tests) on 2026-12-24, on its second run. The customer's window check of 0.9.423.0
 found a red title bar, new items in the wrong folder and without numbers, and options that wasted their rows, and
 decided that Settings, Project Options, New, Export and Deploy are dialogs (SCR-12). All of it is changed in
-0.9.424.0 on the last branch, recorded under "The first window check" there. The gate has to run again; nothing is
-merged.
+0.9.424.0 on the last branch, recorded under "The first window check" there. The gate passed on it at
+`e074c5f` (4173 tests) the same day. The customer's second window check is still to come; nothing is merged.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |

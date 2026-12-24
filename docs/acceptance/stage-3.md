@@ -328,7 +328,8 @@ through (`OkKeepsTheSettings`, `ARefusedValueKeepsTheDialogOpen`), Cancel keeps 
 
 The gate on 0.9.424.0 stopped at `3be33ef` with one failure of 4170, `ChangesOfTheSettingsFileActAtOnce`, and it
 was a defect: a change of the settings file met while the window saved its own was written but did not act (F206).
-It is fixed, and the gate has to run again.
+It is fixed, and `tools/gate.ps1` passed at git `e074c5f`, 0.9.424.0, 4173 tests, 0 errors, 0 failures, on
+2026-12-24. The second window check and the customer's sign-off are still to come.
 
 **Window check**, in TyFPCode built from `feature/0.9-code-hints`, 0.9.424.0:
 1. Open each menu: entries show their keys, and what cannot be done now is grey. Edit > Undo, Cut, Copy and Paste
