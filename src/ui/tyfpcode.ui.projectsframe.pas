@@ -19,7 +19,18 @@ type
     BuildItem: TMenuItem;
     OpenItem: TMenuItem;
     AddCompilerItem: TMenuItem;
+    FilesLine: TMenuItem;
+    OptionsItem: TMenuItem;
+    AddFileItem: TMenuItem;
+    RemoveFileItem: TMenuItem;
+    GroupLine: TMenuItem;
+    AddToGroupItem: TMenuItem;
+    JoinGroupItem: TMenuItem;
+    RemoveFromGroupItem: TMenuItem;
+    MoveUpItem: TMenuItem;
+    MoveDownItem: TMenuItem;
   private
+    FOnMenu: TNotifyEvent;
     FSurface: TTyTreeViewSurface;
     FSurfaceRef: ITyTreeSurface;
     FView: TTyProjectView;
@@ -32,6 +43,7 @@ type
     function TrySelected(out AKind: TTyProjectNodeKind;
       out APath: string): Boolean;
     function OwnerAt(ANode: PTyTreeNode): string;
+    property OnMenu: TNotifyEvent read FOnMenu write FOnMenu;
     property Surface: TTyTreeViewSurface read FSurface;
     property View: TTyProjectView read FView;
   end;
@@ -86,10 +98,11 @@ procedure TTyProjectsFrame.HandleMenuPopup(Sender: TObject);
 var
   Kind: TTyProjectNodeKind;
   Path: string;
-  Found, IsProject, Openable: Boolean;
+  Found, IsPackage, IsProject, Openable: Boolean;
 begin
   Found := TrySelected(Kind, Path);
   IsProject := Found and (Kind = pnkProject);
+  IsPackage := Found and (Kind = pnkPackage);
   Openable := Found and (Path <> '') and
     (Kind in [pnkProject, pnkPackage, pnkFile, pnkRequiredPackage]);
   ActivateItem.Visible := IsProject or (Found and
@@ -97,9 +110,15 @@ begin
   AddCompilerItem.Visible := Found and
     (Kind in [pnkPlatform, pnkAddCompiler]);
   StartupItem.Visible := IsProject;
-  CompileItem.Visible := IsProject;
-  BuildItem.Visible := IsProject;
+  CompileItem.Visible := IsProject or IsPackage;
+  BuildItem.Visible := IsProject or IsPackage;
   OpenItem.Visible := Openable;
+  if Assigned(FOnMenu) then
+    FOnMenu(Self);
+  FilesLine.Visible := OptionsItem.Visible or RemoveFileItem.Visible;
+  GroupLine.Visible := (AddToGroupItem.Visible or JoinGroupItem.Visible or
+    RemoveFromGroupItem.Visible) and
+    (OpenItem.Visible or OptionsItem.Visible);
 end;
 
 end.

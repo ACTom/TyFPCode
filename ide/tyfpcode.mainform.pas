@@ -76,6 +76,7 @@ uses
   tyfpcode.ui.commandmenu, tyfpcode.lazarus.lpibook,
   tyfpcode.ui.editorcommands, tyfpcode.ui.editordesk,
   tyfpcode.ui.symboldesk, tyfpcode.ui.vcsdesk, tyfpcode.ui.debugdesk,
+  tyfpcode.ui.groupdesk,
   tyfpcode.ui.findbar,
   tyfpcode.ui.optionsframe, tyfpcode.ui.keyboardframe,
   tyfpcode.ui.modebar, tyfpcode.ui.projectforms,
@@ -382,6 +383,7 @@ type
     FSymbolDesk: TTySymbolDesk;
     FVcsDesk: TTyVcsDesk;
     FDebugDesk: TTyDebugDesk;
+    FGroupDesk: TTyGroupDesk;
     FVcsOperation: string;
     FDebugViewChanges: Integer;
     FDebugViewState: TTyDebugClientState;
@@ -887,6 +889,9 @@ type
     function TryCurrentPlace(out APath: string; out ALine: Integer): Boolean;
     procedure CreateVcsDesk;
     procedure CreateDebugDesk;
+    procedure CreateGroupDesk;
+    procedure HandleGroupChanged(Sender: TObject);
+    procedure HandlePackageBuildBegun(Sender: TObject);
     procedure HandleRunToLaunch(Sender: TObject);
     procedure IgnoreException(const AClassName: string);
     procedure ApplyDebugExceptions;
@@ -946,6 +951,8 @@ type
     property EditorDesk: TTyEditorDesk read FEditorDesk;
     property VcsDesk: TTyVcsDesk read FVcsDesk;
     property DebugDesk: TTyDebugDesk read FDebugDesk;
+    property ProjectsFrame: TTyProjectsFrame read FProjectsFrame;
+    property GroupDesk: TTyGroupDesk read FGroupDesk;
     property OutputChannels: TTyOutputChannels read FOutputChannels;
     procedure OpenOperations;
     function CompletionRowsForTest: TStringArray;
@@ -1935,6 +1942,35 @@ begin
   for Id in DebugDeskCommands do
     FCenterRegistry.Bind(Id, @FDebugDesk.RunCommand,
       @FDebugDesk.AskCommand);
+end;
+
+procedure TMainForm.CreateGroupDesk;
+var
+  Id: string;
+begin
+  FGroupDesk := TTyGroupDesk.Create(Self, FProjectsFrame);
+  FGroupDesk.OnChanged := @HandleGroupChanged;
+  FGroupDesk.OnBuildBegun := @HandlePackageBuildBegun;
+  FGroupDesk.OnGroupOpened := @AfterGroupOpened;
+  FGroupDesk.OnProjectOptions := @HandleProjectOptionsClick;
+  FGroupDesk.Bind(FController);
+  for Id in GroupDeskCommands do
+    FCenterRegistry.Bind(Id, @FGroupDesk.RunCommand,
+      @FGroupDesk.AskCommand);
+end;
+
+procedure TMainForm.HandleGroupChanged(Sender: TObject);
+begin
+  FollowProjectChoice;
+  RefreshProjectExplorer;
+  SaveSession;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandlePackageBuildBegun(Sender: TObject);
+begin
+  NoteBuildStarted;
+  RefreshCommandState;
 end;
 
 procedure TMainForm.HandleRunToLaunch(Sender: TObject);
@@ -3493,6 +3529,7 @@ begin
   FSymbolDesk.Bind(FController);
   CreateVcsDesk;
   CreateDebugDesk;
+  CreateGroupDesk;
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
   OfferCompilers;
@@ -7038,6 +7075,7 @@ begin
       SetLength(Result.Targets, Count + 1);
       Result.Targets[Count].Path := FController.Project.Path;
       Result.Targets[Count].Problem := '';
+      Result.Targets[Count].IsLoose := True;
     end;
   end;
   Result.ActivePath := FController.ActiveProjectPath;
@@ -7150,8 +7188,11 @@ var
   Kind: TTyProjectNodeKind;
   Path: string;
 begin
-  if FProjectsFrame.TrySelected(Kind, Path) and (Kind = pnkProject) and
-    FController.BuildProject(Path, biBuild) then
+  if not FProjectsFrame.TrySelected(Kind, Path) then
+    Exit;
+  if Kind = pnkPackage then
+    FGroupDesk.CompilePackage(Path, False)
+  else if (Kind = pnkProject) and FController.BuildProject(Path, biBuild) then
     NoteBuildStarted;
   RefreshCommandState;
 end;
@@ -7161,7 +7202,11 @@ var
   Kind: TTyProjectNodeKind;
   Path: string;
 begin
-  if FProjectsFrame.TrySelected(Kind, Path) and (Kind = pnkProject) and
+  if not FProjectsFrame.TrySelected(Kind, Path) then
+    Exit;
+  if Kind = pnkPackage then
+    FGroupDesk.CompilePackage(Path, True)
+  else if (Kind = pnkProject) and
     FController.BuildProject(Path, biRebuild) then
     NoteBuildStarted;
   RefreshCommandState;
@@ -13830,6 +13875,8 @@ begin
   if Assigned(FSettingsFrame) and FSettingsFrame.Visible then
     FSettingsFrame.Poll;
   PollProjectOptions;
+  if Assigned(FGroupDesk) then
+    FGroupDesk.Poll;
   RefreshProblems;
   RefreshStartCenter;
   RefreshWelcomePage;

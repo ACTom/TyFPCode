@@ -77,6 +77,16 @@ resourcestring
   CommandTitleCompleteCode = 'Complete Code';
   CommandTitleAddUnit = 'Add Unit to Uses...';
   CommandTitleRunToCursor = 'Run to Cursor';
+  CommandTitleGroupNew = 'New Project Group...';
+  CommandTitleGroupAdd = 'Add Project to Group...';
+  CommandTitleGroupRemove = 'Remove Project from Group';
+  CommandTitleGroupMoveUp = 'Move Project Up';
+  CommandTitleGroupMoveDown = 'Move Project Down';
+  CommandTitleGroupClose = 'Close Project Group';
+  CommandTitlePackageCompile = 'Compile Package';
+  CommandTitlePackageBuild = 'Build Package';
+  CommandTitlePackageAddFile = 'Add File to Package...';
+  CommandTitlePackageOptions = 'Package Options...';
   CommandTitleBreakpointProperties = 'Breakpoint Properties...';
   CommandTitleAddWatch = 'Add Watch';
   CommandTitleGitChanges = 'Changes of This File';
@@ -372,6 +382,17 @@ begin
   Category := CategoryProject;
   Add('workbench.openproject', CommandTitleOpenProject, 'folder-open', '');
   Add('workbench.closeproject', CommandTitleCloseProject, '', '');
+  Add('workbench.group.new', CommandTitleGroupNew, 'layers', '');
+  Add('workbench.group.add', CommandTitleGroupAdd, '', '');
+  Add('workbench.group.remove', CommandTitleGroupRemove, '', '');
+  Add('workbench.group.moveup', CommandTitleGroupMoveUp, '', '');
+  Add('workbench.group.movedown', CommandTitleGroupMoveDown, '', '');
+  Add('workbench.group.close', CommandTitleGroupClose, '', '');
+  Add('workbench.package.compile', CommandTitlePackageCompile, 'package',
+    '');
+  Add('workbench.package.build', CommandTitlePackageBuild, '', '');
+  Add('workbench.package.addfile', CommandTitlePackageAddFile, '', '');
+  Add('workbench.package.options', CommandTitlePackageOptions, '', '');
   Add('workbench.addfile', CommandTitleAddFile, 'file-plus', 'Shift+F11');
   Add('workbench.removefile', CommandTitleRemoveFile, 'file-minus', '');
   Add('workbench.viewsource', CommandTitleViewSource, 'file-code', '');

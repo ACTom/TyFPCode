@@ -553,7 +553,6 @@ type
     function RunTargetPath: string;
     procedure ContinueBuildAll;
     function AnalysisProject: TTyProject;
-    function IsGroupTarget(const APath: string): Boolean;
     function GroupOf(const APath: string; out ATarget: Integer): Integer;
     procedure LoadGroupTargets(AGroup: TTyProjectGroup;
       out AFirst: TTyProject);
@@ -896,6 +895,9 @@ type
     function OpenGroup(const APath: string): Boolean;
     function GroupTargetProblem(const APath: string): string;
     function GroupPath: string;
+    function IsGroupTarget(const APath: string): Boolean;
+    function IsIdle: Boolean;
+    function MayLeaveProject(const APath: string): Boolean;
     function NewGroup(const APath: string): Boolean;
     procedure CloseGroup;
     function AddToGroup(const APath: string): Boolean;
@@ -8390,6 +8392,19 @@ begin
     else
       NoteGroupProblem(TargetPath, ErrorReason);
   end;
+end;
+
+function TAppController.IsIdle: Boolean;
+begin
+  Result := (FOperationState = aosIdle) and (FHookPhase = bhpNone);
+end;
+
+function TAppController.MayLeaveProject(const APath: string): Boolean;
+var
+  Home: TTyProject;
+begin
+  Home := ProjectOfUnit(APath);
+  Result := Assigned(Home) and not SameFileName(Home.MainUnitPath, APath);
 end;
 
 function TAppController.GroupPath: string;

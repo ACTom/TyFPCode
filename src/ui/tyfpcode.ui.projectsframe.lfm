@@ -37,5 +37,35 @@ object TyProjectsFrame: TTyProjectsFrame
     object AddCompilerItem: TMenuItem
       Caption = 'Add Cross Compiler...'
     end
+    object FilesLine: TMenuItem
+      Caption = '-'
+    end
+    object OptionsItem: TMenuItem
+      Caption = 'Options...'
+    end
+    object AddFileItem: TMenuItem
+      Caption = 'Add File...'
+    end
+    object RemoveFileItem: TMenuItem
+      Caption = 'Remove File'
+    end
+    object GroupLine: TMenuItem
+      Caption = '-'
+    end
+    object AddToGroupItem: TMenuItem
+      Caption = 'Add Project to Group...'
+    end
+    object JoinGroupItem: TMenuItem
+      Caption = 'Add This to the Group'
+    end
+    object RemoveFromGroupItem: TMenuItem
+      Caption = 'Remove from Group'
+    end
+    object MoveUpItem: TMenuItem
+      Caption = 'Move Up'
+    end
+    object MoveDownItem: TMenuItem
+      Caption = 'Move Down'
+    end
   end
 end

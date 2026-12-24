@@ -1,0 +1,92 @@
+object TyPackageFilesFrame: TTyPackageFilesFrame
+  Left = 0
+  Height = 400
+  Top = 0
+  Width = 720
+  ClientHeight = 400
+  ClientWidth = 720
+  TabOrder = 0
+  object ButtonPanel: TTyPanel
+    Left = 604
+    Height = 324
+    Top = 8
+    Width = 100
+    Align = alRight
+    BorderSpacing.Left = 8
+    BorderSpacing.Top = 8
+    BorderSpacing.Right = 16
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 1
+    object AddButton: TTyButton
+      Left = 0
+      Height = 28
+      Top = 0
+      Width = 100
+      Align = alTop
+      Caption = 'Add...'
+      TabOrder = 0
+    end
+    object RemoveButton: TTyButton
+      Left = 0
+      Height = 28
+      Top = 36
+      Width = 100
+      Align = alTop
+      BorderSpacing.Top = 8
+      Caption = 'Remove'
+      TabOrder = 1
+    end
+  end
+  object ChoicePanel: TTyPanel
+    Left = 16
+    Height = 44
+    Top = 340
+    Width = 688
+    Align = alBottom
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 8
+    BorderSpacing.Right = 16
+    BorderSpacing.Bottom = 16
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 2
+    object RegistersCheck: TTyCheckBox
+      Left = 0
+      Height = 24
+      Top = 8
+      Width = 260
+      Caption = 'Registers components'
+      TabOrder = 0
+    end
+    object UsedCheck: TTyCheckBox
+      Left = 276
+      Height = 24
+      Top = 8
+      Width = 380
+      Caption = 'Stands in the uses section of the package'
+      TabOrder = 1
+    end
+  end
+  object FilesList: TTyListView
+    Left = 16
+    Height = 324
+    Top = 8
+    Width = 580
+    Align = alClient
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 8
+    RowHeight = 24
+    Header.Columns = <
+      item
+        Width = 320
+      end
+      item
+        Width = 80
+      end
+      item
+        Width = 170
+      end>
+    TabOrder = 0
+  end
+end

@@ -107,6 +107,7 @@ uses
   test_repositorydesk,
   test_mainform_git,
   test_mainform_debugdesk,
+  test_mainform_groups,
   test_treesurface,
   test_outputsurface,
   test_mainform_design,
