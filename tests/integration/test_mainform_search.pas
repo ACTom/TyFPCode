@@ -12,6 +12,7 @@ type
   TMainFormSearchTests = class(TTyCommandWindowTestCase)
   private
     function Answered: Boolean;
+    function OneIsFound: Boolean;
     function Bar: TTyFindBarFrame;
     function Hits: string;
     function View: TTySearchFrame;
@@ -189,10 +190,18 @@ begin
   Bar.FindEdit.Text := '(a+)+(a+)+(a+)+c';
   Form.Poll;
   AssertTrue('the window comes back', GetTickCount64 - Since < 2000);
-  Bar.FindEdit.Text := 'b';
+  Since := GetTickCount64;
+  Bar.FindEdit.Text := '(a+)+(a+)+(a+)+d';
   Form.Poll;
-  AssertEquals('the next one is answered', '1 found',
-    Bar.CountLabel.Caption);
+  AssertTrue('a slow one does not hold up each key',
+    GetTickCount64 - Since < FindWaitMs);
+  Bar.FindEdit.Text := 'b';
+  PollFor('the next one is answered', @OneIsFound);
+end;
+
+function TMainFormSearchTests.OneIsFound: Boolean;
+begin
+  Result := Bar.CountLabel.Caption = '1 found';
 end;
 
 procedure TMainFormSearchTests.TheSearchViewFindsByPatternAndMask;
