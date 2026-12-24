@@ -16,6 +16,7 @@ type
     FoldersActions: TTyExPanelActions;
     ExplorerRefreshButton: TTySpeedButton;
     OutlineSection: TTyExPanel;
+    BookmarksSection: TTyExPanel;
   public
     constructor Create(AOwner: TComponent); override;
   end;

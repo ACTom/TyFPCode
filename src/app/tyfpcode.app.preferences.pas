@@ -31,6 +31,7 @@ const
   PrefMargin = 'editor.margin';
   PrefWrap = 'editor.wrap';
   PrefMinimap = 'editor.minimap';
+  PrefFolding = 'editor.folding';
   PrefLigatures = 'editor.ligatures';
   PrefCaretBlink = 'editor.caret-blink';
   PrefScrollPastEnd = 'editor.scroll-past-end';
@@ -45,6 +46,7 @@ const
   PrefAutoSave = 'files.auto-save';
   PrefAutoSaveDelay = 'files.auto-save-delay';
   PrefAutoReload = 'files.auto-reload';
+  PrefEncoding = 'files.encoding';
   PrefRestoreSession = 'files.restore-session';
   PrefHintCompletion = 'hints.completion';
   PrefHintLetters = 'hints.completion-letters';
@@ -91,6 +93,7 @@ const
   AutoSaveOff = 'off';
   AutoSaveDelayed = 'delay';
   AutoSaveOnLeave = 'leave';
+  EncodingAsSystem = 'system';
 
 type
   TTyPreferenceEvent = procedure(const AId: string) of object;
@@ -106,6 +109,7 @@ type
     function ReadDesign(APart: Integer; const ADefault: string): string;
     function Stored(const AOption: TTyOption): string;
     procedure Describe(const AShells: array of string);
+    procedure DescribeEncodings;
     procedure Store(const AOption: TTyOption; const AValue: string);
     procedure WriteDesign(APart: Integer; const AValue: string);
   public
@@ -188,6 +192,9 @@ resourcestring
   ChoiceWrapOff = 'Off';
   ChoiceWrapWindow = 'At the edge of the editor';
   ChoiceWrapMargin = 'At the right margin';
+  PrefFoldingTitle = 'Folding';
+  PrefFoldingDetail = 'Shows signs beside the text that fold routines, ' +
+    'classes and blocks.';
   PrefMinimapTitle = 'Minimap';
   PrefMinimapDetail = 'Shows the whole file in small at the right.';
   PrefLigaturesTitle = 'Ligatures';
@@ -223,6 +230,10 @@ resourcestring
   ChoiceAutoSaveLeave = 'When the editor loses the focus';
   PrefAutoSaveDelayTitle = 'Pause before saving';
   PrefAutoSaveDelayDetail = 'In milliseconds after the last change.';
+  PrefEncodingTitle = 'Encoding of files that are not UTF-8';
+  PrefEncodingDetail = 'How such a file is read when it has no mark. The ' +
+    'status bar changes it for one file.';
+  ChoiceEncodingSystemFormat = 'As the system does (%s)';
   PrefAutoReloadTitle = 'Reload files changed on disk';
   PrefAutoReloadDetail = 'Shows the new text at once when the file has no ' +
     'changes of yours. Otherwise you are always asked.';
@@ -294,7 +305,8 @@ resourcestring
 
 implementation
 
-
+uses
+  tyfpcode.core.encodings;
 
 const
   StoredListBreak = ';';
@@ -318,6 +330,24 @@ destructor TTyPreferences.Destroy;
 begin
   FBook.Free;
   inherited Destroy;
+end;
+
+procedure TTyPreferences.DescribeEncodings;
+var
+  Choices, Titles: TStringArray;
+  Coding: TTyTextCoding;
+begin
+  Choices := [EncodingAsSystem];
+  Titles := [Format(ChoiceEncodingSystemFormat,
+    [CodingTitle(TextCoding(teCodePage, SystemCodePage))])];
+  for Coding in OfferedCodings do
+    if Coding.Encoding = teCodePage then
+    begin
+      Insert(CodingId(Coding), Choices, Length(Choices));
+      Insert(CodingTitle(Coding), Titles, Length(Titles));
+    end;
+  FBook.Choice(PrefEncoding, PrefEncodingTitle, PrefEncodingDetail,
+    EncodingAsSystem, Choices, Titles);
 end;
 
 procedure TTyPreferences.Describe(const AShells: array of string);
@@ -353,6 +383,7 @@ begin
     PrefCurrentLineDetail, False);
   FBook.Switch(PrefIndentGuides, PrefIndentGuidesTitle,
     PrefIndentGuidesDetail, True);
+  FBook.Switch(PrefFolding, PrefFoldingTitle, PrefFoldingDetail, True);
   FBook.Switch(PrefMinimap, PrefMinimapTitle, PrefMinimapDetail, False);
   FBook.Switch(PrefLigatures, PrefLigaturesTitle, PrefLigaturesDetail,
     False);
@@ -375,6 +406,7 @@ begin
     [ChoiceAutoSaveOff, ChoiceAutoSaveDelayed, ChoiceAutoSaveLeave]);
   FBook.Number(PrefAutoSaveDelay, PrefAutoSaveDelayTitle,
     PrefAutoSaveDelayDetail, 1000, 200, 60000);
+  DescribeEncodings;
   FBook.Switch(PrefTrimSpaces, PrefTrimSpacesTitle, PrefTrimSpacesDetail,
     False);
   FBook.Switch(PrefFinalLineEnd, PrefFinalLineEndTitle,

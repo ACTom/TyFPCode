@@ -58,5 +58,17 @@ object TyExplorerSectionsFrame: TTyExplorerSectionsFrame
       TabStop = True
       ExpandedHeight = 200
     end
+    object BookmarksSection: TTyExPanel
+      Left = 0
+      Height = 26
+      Top = 454
+      Width = 280
+      Caption = 'Bookmarks'
+      StyleClass = 'embedded'
+      TabOrder = 2
+      TabStop = True
+      Collapsed = True
+      ExpandedHeight = 160
+    end
   end
 end

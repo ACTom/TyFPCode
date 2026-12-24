@@ -59,6 +59,8 @@ resourcestring
   QuickPickToolchainHint = 'Select a toolchain';
   QuickPickOperationsHint = 'Select a running operation to cancel it';
   QuickPickGoToLineHint = 'Line, or line:column';
+  QuickPickEncodingHint = 'Reopen or save the file with an encoding';
+  QuickPickLineEndingHint = 'Select how the lines of the file end';
 
 function QuickPickTextHint(AList: TTyQuickPickList): string;
 begin
@@ -70,6 +72,8 @@ begin
     qplToolchain: Result := QuickPickToolchainHint;
     qplOperations: Result := QuickPickOperationsHint;
     qplGoToLine: Result := QuickPickGoToLineHint;
+    qplEncoding: Result := QuickPickEncodingHint;
+    qplLineEnding: Result := QuickPickLineEndingHint;
   end;
 end;
 

@@ -15,6 +15,10 @@ const
   SessionGroupPrefix = 'group.';
   SessionPathPrefix = 'open.';
   SessionProjectKey = 'project';
+  SessionNotePrefix = 'note.';
+  SessionNoteBookmark = 'bookmark';
+  SessionNoteBreakpoint = 'breakpoint';
+  SessionNoteEncoding = 'encoding';
   SessionTemporarySuffix = '.new';
 
 type
@@ -22,6 +26,7 @@ type
   private
     FActiveIndex: Integer;
     FGroups: TStringList;
+    FNotes: TStringList;
     FPaths: TStringList;
     FPath: string;
     FProjectPath: string;
@@ -38,6 +43,9 @@ type
       ADropped: TStringList): Integer;
     procedure Capture(AStore: TTyDocumentStore);
     procedure CaptureProject(const AProjectPath: string; AGroups: TStrings);
+    procedure CaptureNotes(const AKind: string;
+      const ANotes: array of string);
+    function NotesOf(const AKind: string): TStringArray;
     procedure Save;
     property ActiveIndex: Integer read FActiveIndex;
     property Count: Integer read GetCount;
@@ -57,12 +65,14 @@ begin
   FPath := FRoot + SessionFileName;
   FPaths := TStringList.Create;
   FGroups := TStringList.Create;
+  FNotes := TStringList.Create;
   FActiveIndex := -1;
 end;
 
 destructor TTySession.Destroy;
 begin
   FGroups.Free;
+  FNotes.Free;
   FPaths.Free;
   inherited Destroy;
 end;
@@ -93,6 +103,33 @@ begin
     FGroups.AddStrings(AGroups);
 end;
 
+procedure TTySession.CaptureNotes(const AKind: string;
+  const ANotes: array of string);
+var
+  Index: Integer;
+  Prefix: string;
+begin
+  Prefix := SessionNotePrefix + AKind + '.';
+  for Index := FNotes.Count - 1 downto 0 do
+    if Copy(FNotes[Index], 1, Length(Prefix)) = Prefix then
+      FNotes.Delete(Index);
+  for Index := 0 to High(ANotes) do
+    FNotes.Add(Prefix + IntToStr(Index) + '=' + ANotes[Index]);
+end;
+
+function TTySession.NotesOf(const AKind: string): TStringArray;
+var
+  Index: Integer;
+  Prefix: string;
+begin
+  Result := nil;
+  Prefix := SessionNotePrefix + AKind + '.';
+  for Index := 0 to FNotes.Count - 1 do
+    if Copy(FNotes[Index], 1, Length(Prefix)) = Prefix then
+      Insert(Copy(FNotes[Index], Pos('=', FNotes[Index]) + 1, MaxInt),
+        Result, Length(Result));
+end;
+
 function TTySession.GetPath(AIndex: Integer): string;
 begin
   if (AIndex < 0) or (AIndex >= FPaths.Count) then
@@ -118,6 +155,7 @@ var
 begin
   FPaths.Clear;
   FGroups.Clear;
+  FNotes.Clear;
   FProjectPath := '';
   FActiveIndex := -1;
   if not FileExists(FPath) then
@@ -148,6 +186,10 @@ begin
       Inc(I);
     until False;
     FProjectPath := Entries.Values[SessionProjectKey];
+    for I := 0 to Entries.Count - 1 do
+      if Copy(Entries[I], 1, Length(SessionNotePrefix)) =
+        SessionNotePrefix then
+        FNotes.Add(Entries[I]);
     if not TryStrToInt(Entries.Values[SessionActiveKey], FActiveIndex) then
       FActiveIndex := -1;
   finally
@@ -174,6 +216,7 @@ begin
     for I := 0 to FGroups.Count - 1 do
       Entries.Values[SessionGroupPrefix + IntToStr(I)] := FGroups[I];
     Entries.Values[SessionProjectKey] := FProjectPath;
+    Entries.AddStrings(FNotes);
     TemporaryPath := FPath + SessionTemporarySuffix;
     if FileExists(TemporaryPath) then
       SysUtils.DeleteFile(TemporaryPath);

@@ -122,6 +122,20 @@ resourcestring
   CommandTitleLineNumbers = 'Number Every Line';
   CommandTitleWhiteSpace = 'Show Blanks and Tabs';
   CommandTitleMinimap = 'Minimap';
+  CommandTitleFold = 'Fold';
+  CommandTitleUnfold = 'Unfold';
+  CommandTitleFoldAll = 'Fold All';
+  CommandTitleFoldRoutines = 'Fold Routines';
+  CommandTitleUnfoldAll = 'Unfold All';
+  CommandTitleBookmarkToggle = 'Toggle Bookmark';
+  CommandTitleBookmarkNext = 'Next Bookmark';
+  CommandTitleBookmarkPrevious = 'Previous Bookmark';
+  CommandTitleBookmarkClear = 'Clear All Bookmarks';
+  CommandTitleBookmarkSetFormat = 'Toggle Bookmark %d';
+  CommandTitleBookmarkGoFormat = 'Go to Bookmark %d';
+  CommandTitleBookmarks = 'Bookmarks';
+  CommandTitleEncoding = 'Change Encoding...';
+  CommandTitleLineEnding = 'Change Line Endings...';
   CommandTitleApiExplorer = 'API Explorer';
   CommandTitleNotifications = 'Show Notifications';
   CommandTitleOperations = 'Show Running Operations';
@@ -171,7 +185,7 @@ uses
 function WorkbenchCommands: TTyCommandSpecs;
 var
   Category: string;
-  Count: Integer;
+  Count, Number: Integer;
 
   procedure Add(const AId, ATitle, AIcon, AKeys: string;
     const APlace: string = '');
@@ -211,6 +225,8 @@ begin
     '');
   Add('workbench.keepmine', CommandTitleKeepMine, '', '');
   Add('workbench.mergefromdisk', CommandTitleMergeFromDisk, '', '');
+  Add('workbench.encoding', CommandTitleEncoding, '', '');
+  Add('workbench.lineending', CommandTitleLineEnding, '', '');
   Add('workbench.close', CommandTitleClose, 'x', 'Ctrl+F4');
   Add('workbench.closeall', CommandTitleCloseAll, '', '');
   Add('workbench.export', CommandTitleExport, '', '');
@@ -267,6 +283,21 @@ begin
   Add('workbench.nextproblem', CommandTitleNextProblem, '', 'Ctrl+F8');
   Add('workbench.previousproblem', CommandTitlePreviousProblem, '',
     'Ctrl+Shift+F8');
+  Add('workbench.bookmark.toggle', CommandTitleBookmarkToggle, 'bookmark',
+    'Ctrl+F11');
+  Add('workbench.bookmark.next', CommandTitleBookmarkNext, '',
+    'Ctrl+Alt+Down');
+  Add('workbench.bookmark.previous', CommandTitleBookmarkPrevious, '',
+    'Ctrl+Alt+Up');
+  Add('workbench.bookmark.clear', CommandTitleBookmarkClear, '', '');
+  for Number := 0 to 9 do
+    Add('workbench.bookmark.set' + IntToStr(Number),
+      Format(CommandTitleBookmarkSetFormat, [Number]), '',
+      'Ctrl+Shift+' + IntToStr(Number));
+  for Number := 0 to 9 do
+    Add('workbench.bookmark.go' + IntToStr(Number),
+      Format(CommandTitleBookmarkGoFormat, [Number]), '',
+      'Ctrl+' + IntToStr(Number));
 
   Category := CategoryView;
   Add('workbench.commandcenter', CommandTitleCommandCenter, 'zap',
@@ -277,6 +308,7 @@ begin
     'Ctrl+Shift+G');
   Add('workbench.debug.view', CommandTitleShowDebug, 'bug', '');
   Add('workbench.outline', CommandTitleOutline, '', '');
+  Add('workbench.bookmarks', CommandTitleBookmarks, 'bookmark', '');
   Add('workbench.problems', CommandTitleProblems, 'triangle-alert', '');
   Add('workbench.output', CommandTitleOutput, 'scroll-text', '');
   Add('workbench.terminal', CommandTitleTerminal, 'square-terminal', '');
@@ -299,7 +331,12 @@ begin
     'Ctrl+=|Ctrl+NumPlus');
   Add('editor.zoomout', CommandTitleZoomOut, 'zoom-out',
     'Ctrl+-|Ctrl+NumMinus');
-  Add('editor.zoomreset', CommandTitleZoomReset, '', 'Ctrl+0');
+  Add('editor.zoomreset', CommandTitleZoomReset, '', 'Ctrl+Alt+0');
+  Add('editor.fold', CommandTitleFold, '', 'Ctrl+Shift+[');
+  Add('editor.unfold', CommandTitleUnfold, '', 'Ctrl+Shift+]');
+  Add('editor.foldall', CommandTitleFoldAll, '', '');
+  Add('editor.foldroutines', CommandTitleFoldRoutines, '', '');
+  Add('editor.unfoldall', CommandTitleUnfoldAll, '', '');
   Add('workbench.split', CommandTitleSplitEditor, 'columns-2', '');
   Add('editor.wrap', CommandTitleWrap, '', '');
   Add('editor.linenumbers', CommandTitleLineNumbers, '', '');

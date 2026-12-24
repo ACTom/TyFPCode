@@ -48,6 +48,10 @@ resourcestring
   MenuTheme = 'Theme';
   MenuBuildMode = 'Build Mode';
   MenuPlatform = 'Target Platform';
+  MenuBookmarks = 'Bookmarks';
+  MenuBookmarkSet = 'Toggle Numbered';
+  MenuBookmarkGo = 'Go to Numbered';
+  MenuFolding = 'Folding';
 
 implementation
 
@@ -95,6 +99,16 @@ var
     Close;
   end;
 
+  procedure Numbered(const AId, ATitle, APrefix: string);
+  var
+    Number: Char;
+  begin
+    Open(AId, ATitle);
+    for Number := '0' to '9' do
+      Add(mpCommand, APrefix + Number, '');
+    Close;
+  end;
+
 begin
   Result := nil;
   Count := 0;
@@ -111,6 +125,8 @@ begin
   Line;
   Commands(['workbench.save', 'workbench.saveas', 'workbench.saveall',
     'workbench.reloadfromdisk']);
+  Line;
+  Commands(['workbench.encoding', 'workbench.lineending']);
   Line;
   Commands(['workbench.close', 'workbench.closeall',
     'workbench.closeproject']);
@@ -150,6 +166,14 @@ begin
   Commands(['workbench.back', 'workbench.forward']);
   Line;
   Commands(['workbench.nextproblem', 'workbench.previousproblem']);
+  Line;
+  Open('bookmarks', MenuBookmarks);
+  Commands(['workbench.bookmark.toggle', 'workbench.bookmark.next',
+    'workbench.bookmark.previous', 'workbench.bookmark.clear']);
+  Line;
+  Numbered('bookmarkset', MenuBookmarkSet, 'workbench.bookmark.set');
+  Numbered('bookmarkgo', MenuBookmarkGo, 'workbench.bookmark.go');
+  Close;
   Close;
 
   Open('view', MenuView);
@@ -157,7 +181,7 @@ begin
   Line;
   Commands(['workbench.explorer', 'workbench.projects',
     'workbench.sourcecontrol', 'workbench.debug.view',
-    'workbench.outline']);
+    'workbench.outline', 'workbench.bookmarks']);
   Line;
   Commands(['workbench.problems', 'workbench.output', 'workbench.terminal',
     'workbench.tasks']);
@@ -172,6 +196,11 @@ begin
     'editor.minimap']);
   Line;
   Commands(['editor.zoomin', 'editor.zoomout', 'editor.zoomreset']);
+  Close;
+  Open('folding', MenuFolding);
+  Commands(['editor.fold', 'editor.unfold']);
+  Line;
+  Commands(['editor.foldall', 'editor.foldroutines', 'editor.unfoldall']);
   Close;
   Open('appearance', MenuAppearance);
   Commands(['workbench.sidebar', 'workbench.panel', 'workbench.rightbar']);

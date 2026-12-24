@@ -14,7 +14,7 @@ uses
   tyControls.ActivityIndicator, tyControls.Types,
   tyControls.ToolWindows, tyControls.ToolWindows.Manager, tyControls.TreeView,
   tyControls.Icons.Lucide, tyControls.PageControl, tyControls.TabSheet,
-  ATSynEdit, ATSynEdit_Carets, ATSynEdit_Bookmarks, ATStringProc,
+  ATSynEdit, ATSynEdit_Carets, ATSynEdit_Globals, ATStringProc,
   tyfpcode.app.controller, tyfpcode.lang.protocol, tyfpcode.app.recovery,
   tyfpcode.app.startcenter, tyfpcode.app.commandcenter,
   tyfpcode.app.operations, tyfpcode.app.notifications,
@@ -74,7 +74,7 @@ uses
   tyfpcode.ui.operations,
   tyfpcode.ui.notificationsframe, tyfpcode.ui.tabbody,
   tyfpcode.ui.commandmenu, tyfpcode.lazarus.lpibook,
-  tyfpcode.ui.editorcommands, tyfpcode.ui.findbar,
+  tyfpcode.ui.editorcommands, tyfpcode.ui.editordesk, tyfpcode.ui.findbar,
   tyfpcode.ui.optionsframe, tyfpcode.ui.keyboardframe,
   tyfpcode.ui.modebar, tyfpcode.ui.projectforms,
   tyfpcode.ui.projectpackages, tyfpcode.app.projectoptions,
@@ -376,7 +376,7 @@ type
     FDefinitionLinkLine: Integer;
     FDefinitionLinkStart: Integer;
     FDebugFrame: TTyRunDebugFrame;
-    FDebugMarks: string;
+    FEditorDesk: TTyEditorDesk;
     FDebugViewChanges: Integer;
     FDebugViewState: TTyDebugClientState;
     FTerminalControl: TControl;
@@ -604,6 +604,8 @@ type
     function RecoveryRowOfLink(ALinkIndex: Integer): Integer;
     function RecoveryRowsPending: Integer;
     procedure BindCommands;
+    procedure BindEditorDesk;
+    procedure GoToPlace(const APath: string; ALine: Integer);
     procedure CreatePreferences;
     procedure HandlePreference(const AId: string);
     procedure ApplyPreference(const AId: string);
@@ -766,17 +768,10 @@ type
       var AHandled: Boolean);
     procedure ShowDefinitionLink(X, Y: Integer);
     procedure HideDefinitionLink;
-    procedure HandleDrawDebugMark(Sender: TObject; C: TCanvas;
-      ALineIndex: Integer; const ARect: TRect; ABookmarkKind: Word;
-      var AHandled: Boolean);
-    procedure HandleDebugMarkColor(Sender: TObject; ABookmarkKind: Integer;
-      var AColor: TColor);
     procedure ToggleBreakpointAtCaret;
     procedure EvaluateDebugExpression;
     procedure RefreshDebug;
     procedure RefreshDebugMarks;
-    procedure ApplyDebugMarks(AEditor: TATSynEdit; const ALines: array of Integer;
-      ACurrentLine: Integer);
     function DebugStateText: string;
     function DispatchBoundKey(AKey: Word; AShift: TShiftState): Boolean;
     procedure HandleTerminalClick(Sender: TObject);
@@ -865,6 +860,7 @@ type
     procedure RenderOperations;
     procedure RenderQuickPick;
     function QuickPickSourceItems(AList: TTyQuickPickList): TTyPickItems;
+    procedure ChangeText(const AId: string);
     procedure InvokeQuickPickSelection;
     procedure RunCenterItem(const AChosen: TTyCenterItem);
     procedure RunPendingQuickPick;
@@ -911,6 +907,7 @@ type
     procedure ClickGutterForTest(ALine: Integer);
     procedure EvaluateDebugExpressionForTest;
     property DebugFrame: TTyRunDebugFrame read FDebugFrame;
+    property EditorDesk: TTyEditorDesk read FEditorDesk;
     procedure OpenOperations;
     function CompletionRowsForTest: TStringArray;
     function CompletionSelectedForTest: Integer;
@@ -947,6 +944,7 @@ type
     procedure StageShelfForTest(const APageId: string; ACollapsed: Boolean);
     procedure ResetToolWindowLayout;
     procedure RevealOutline;
+    procedure RevealBookmarks;
     procedure RevealFolders;
     procedure OpenTerminalForTest;
     procedure MoveActiveBottomWindowForTest(ADelta: Integer);
@@ -1148,9 +1146,6 @@ const
   FlowDialogWidth = 760;
   FlowDialogHeight = 560;
   CenterSettingPrefix = 'setting:';
-  DebugMarkBreakpoint = 1;
-  DebugMarkCurrent = 2;
-  DebugMarkTag = 7301;
   DefinitionLinkTag = 7302;
 
 resourcestring
@@ -1735,8 +1730,10 @@ begin
   On_('workbench.previousproblem', @HandlePreviousProblemClick);
   Pick_(['workbench.commandcenter', 'workbench.quickopen',
     'workbench.gotoline', 'workbench.buildcontext', 'workbench.launch',
-    'workbench.toolchain', 'workbench.operations']);
+    'workbench.toolchain', 'workbench.operations', 'workbench.encoding',
+    'workbench.lineending']);
   Show_(['workbench.findinfiles', 'workbench.explorer',
+    'workbench.bookmarks',
     'workbench.projects', 'workbench.sourcecontrol', 'workbench.debug.view',
     'workbench.outline', 'workbench.problems', 'workbench.output',
     'workbench.terminal', 'workbench.tasks', 'workbench.inspector',
@@ -1787,6 +1784,37 @@ begin
   On_('workbench.relaunch', @HandleRelaunchClick);
   On_('workbench.startcenter', @HandleStartCenterClick);
   On_('workbench.about', @HandleAboutClick);
+end;
+
+procedure TMainForm.BindEditorDesk;
+var
+  Id: string;
+  Number: Integer;
+
+  procedure Bind(const AId: string);
+  begin
+    FCenterRegistry.Bind(AId, @FEditorDesk.RunCommand,
+      @FEditorDesk.AskCommand);
+  end;
+
+begin
+  for Id in EditorDeskCommands do
+    Bind(Id);
+  for Number := 0 to 9 do
+  begin
+    Bind(BookmarkSetPrefix + IntToStr(Number));
+    Bind(BookmarkGoPrefix + IntToStr(Number));
+  end;
+end;
+
+procedure TMainForm.GoToPlace(const APath: string; ALine: Integer);
+begin
+  LeavePlace(Self);
+  if not FController.NavigateToLocation(APath, ALine, 1) then
+    Exit;
+  RefreshDocumentStrip;
+  if FCodeEditor.CanSetFocus then
+    FCodeEditor.SetFocus;
 end;
 
 procedure TMainForm.CreatePreferences;
@@ -1840,9 +1868,12 @@ begin
   ApplyEditorPreferences(FCodeEditor, FPreferences, Path);
   ApplyEditorPreferences(FSecondEditor, FPreferences, Path);
   ApplyEditorPreferences(FThirdEditor, FPreferences, Path);
+  FEditorDesk.Folds.Enabled := FPreferences.Flag(PrefFolding);
 end;
 
 procedure TMainForm.ApplyPreference(const AId: string);
+var
+  Coding: TTyTextCoding;
 begin
   case AId of
     PrefTheme:
@@ -1871,6 +1902,11 @@ begin
       end;
     PrefConfigFolder:
       FController.UsePrimaryConfig(FPreferences.Value(PrefConfigFolder));
+    PrefEncoding:
+      if TryCodingFromId(FPreferences.Value(PrefEncoding), Coding) then
+        SetFallbackCodePage(Coding.CodePage)
+      else
+        SetFallbackCodePage(0);
     PrefBuildFirst:
       FController.BuildsBeforeLaunch := FPreferences.Flag(PrefBuildFirst);
     PrefCrossCompilers:
@@ -1892,6 +1928,7 @@ procedure TMainForm.ApplyPreferences;
 begin
   ApplyPreference(PrefAnimations);
   ApplyPreference(PrefMenuIcons);
+  ApplyPreference(PrefEncoding);
   ApplyPreference(PrefBuildFirst);
   if FPreferences.Value(PrefConfigFolder) <> '' then
     ApplyPreference(PrefConfigFolder);
@@ -2103,7 +2140,7 @@ begin
         Need(Assigned(FController.Document) and
           FController.Document.Modified, CommandNothingToSave);
       end;
-    'workbench.saveas':
+    'workbench.saveas', 'workbench.encoding', 'workbench.lineending':
       Need(HasFile, AppMessageSaveNeedsDocument);
     'workbench.saveall':
       Need(FController.Documents.Count > 0, AppMessageSaveNeedsDocument);
@@ -2435,6 +2472,8 @@ begin
     'workbench.launch': OpenQuickPick(qplLaunch);
     'workbench.toolchain': OpenQuickPick(qplToolchain);
     'workbench.operations': OpenOperations;
+    'workbench.encoding': OpenQuickPick(qplEncoding);
+    'workbench.lineending': OpenQuickPick(qplLineEnding);
   end;
 end;
 
@@ -2453,6 +2492,7 @@ begin
     'workbench.sourcecontrol': Reveal(FSourceControlWin);
     'workbench.debug.view': Reveal(FDebugWin);
     'workbench.outline': RevealOutline;
+    'workbench.bookmarks': RevealBookmarks;
     'workbench.problems': SelectBottomPage(LayoutPageProblems);
     'workbench.output': SelectBottomPage(LayoutPageOutput);
     'workbench.tasks': SelectBottomPage(LayoutPageTasks);
@@ -3217,12 +3257,10 @@ begin
   FCodeEditor.OnClickGutter := @HandleCodeGutterClick;
   FSecondEditor.OnClickGutter := @HandleCodeGutterClick;
   FThirdEditor.OnClickGutter := @HandleCodeGutterClick;
-  FCodeEditor.OnDrawBookmarkIcon := @HandleDrawDebugMark;
-  FSecondEditor.OnDrawBookmarkIcon := @HandleDrawDebugMark;
-  FThirdEditor.OnDrawBookmarkIcon := @HandleDrawDebugMark;
-  FCodeEditor.OnCalcBookmarkColor := @HandleDebugMarkColor;
-  FSecondEditor.OnCalcBookmarkColor := @HandleDebugMarkColor;
-  FThirdEditor.OnCalcBookmarkColor := @HandleDebugMarkColor;
+  FEditorDesk := TTyEditorDesk.Create(Self, [FCodeEditor, FSecondEditor,
+    FThirdEditor], @FocusedEditor);
+  FEditorDesk.OnGo := @GoToPlace;
+  BindEditorDesk;
   InitEditorMouseActions(MouseActions, True);
   FCodeEditor.MouseActions := MouseActions;
   FCodeEditor.OnKeyUp := @HandleCodeEditorKeyUp;
@@ -3336,6 +3374,7 @@ begin
     FDialogs, FToolchains,
     TTyProcessTreeFactory.Create, ShortProductVersion, '', WorkerPath);
   FController.OnBeforeSave := @HandleBeforeSave;
+  FEditorDesk.Bind(FController);
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
   OfferCompilers;
@@ -3594,6 +3633,8 @@ begin
   FFilesFrame.Parent := FExplorerSections.FoldersSection;
   FFilesFrame.Align := alClient;
   FOutlineFrame.Parent := FExplorerSections.OutlineSection;
+  FEditorDesk.BookmarksFrame.Parent := FExplorerSections.BookmarksSection;
+  FEditorDesk.BookmarksFrame.Align := alClient;
   FOutlineFrame.Align := alClient;
   FProjectWin := TTyToolWindow.Create(Self);
   FProjectWin.Name := 'ProjectWin';
@@ -4247,6 +4288,12 @@ begin
         FController.ActiveBuildContext.ToolchainId);
     qplOperations:
       Result := OperationPickItems(FOperations);
+    qplEncoding:
+      if Assigned(FController.Document) then
+        Result := EncodingPickItems(FController.Document.Coding);
+    qplLineEnding:
+      if Assigned(FController.Document) then
+        Result := LineEndingPickItems(FController.Document.LineEnding);
   end;
 end;
 
@@ -4382,6 +4429,21 @@ begin
   end;
 end;
 
+procedure TMainForm.ChangeText(const AId: string);
+var
+  Coding: TTyTextCoding;
+  Ending: TTyLineEnding;
+begin
+  if TryPickedCoding(AId, PickReopenPrefix, Coding) then
+    FController.ReopenWith(Coding)
+  else if TryPickedCoding(AId, PickSavePrefix, Coding) then
+    FController.SaveWith(Coding)
+  else if TryPickedLineEnding(AId, Ending) then
+    FController.ChangeLineEnding(Ending);
+  RefreshDocumentStrip;
+  RefreshCommandState;
+end;
+
 procedure TMainForm.InvokeQuickPickSelection;
 var
   Center: TTyCenterItem;
@@ -4416,6 +4478,11 @@ begin
       begin
         CloseQuickPick;
         GoToLine(Chosen.Id);
+      end;
+    qplEncoding, qplLineEnding:
+      begin
+        CloseQuickPick;
+        ChangeText(Chosen.Id);
       end;
   else
     CloseQuickPick;
@@ -4746,6 +4813,14 @@ begin
   RevealSideWindow(FFilesWin, FOutlineFrame.OutlineTree);
 end;
 
+procedure TMainForm.RevealBookmarks;
+begin
+  if not Assigned(FExplorerSections) then
+    Exit;
+  FExplorerSections.BookmarksSection.Collapsed := False;
+  RevealSideWindow(FFilesWin, FEditorDesk.BookmarksFrame.BookmarksList);
+end;
+
 procedure TMainForm.RevealFolders;
 begin
   if not Assigned(FExplorerSections) then
@@ -5045,6 +5120,10 @@ begin
       AList := qplToolchain;
     siOperations:
       AList := qplOperations;
+    siEncoding:
+      AList := qplEncoding;
+    siLineEnding:
+      AList := qplLineEnding;
   else
     Result := False;
   end;
@@ -8097,6 +8176,9 @@ begin
   FToolchains.WorkspaceId := FWorkspace.Id;
   FSession := TTySession.Create(FWorkspace.StateDirectory);
   FSession.Load;
+  FController.KeepCodings(FSession.NotesOf(SessionNoteEncoding));
+  FController.Bookmarks.Restore(FSession.NotesOf(SessionNoteBookmark));
+  FController.Breakpoints.Restore(FSession.NotesOf(SessionNoteBreakpoint));
   FJournal := TTyJournal.Create(FWorkspace.StateDirectory);
   OpenedPath := '';
   if Assigned(FController.Document) then
@@ -8166,6 +8248,10 @@ begin
   if not Assigned(FSession) or not Assigned(FController) then
     Exit;
   FSession.Capture(FController.Documents);
+  FSession.CaptureNotes(SessionNoteEncoding, FController.KeptCodings);
+  FSession.CaptureNotes(SessionNoteBookmark, FController.Bookmarks.Saved);
+  FSession.CaptureNotes(SessionNoteBreakpoint,
+    FController.Breakpoints.Saved);
   Groups := TStringList.Create;
   try
     for Index := 0 to FController.Graph.GroupCount - 1 do
@@ -9078,7 +9164,9 @@ end;
 procedure TMainForm.HandleCodeGutterClick(Sender: TObject; ABand: Integer;
   ALineNum: Integer; var AHandled: Boolean);
 begin
-  if not Assigned(FController.Document) or (ALineNum < 0) then
+  if not Assigned(FController.Document) or (ALineNum < 0) or
+    (ABand = TATSynEdit(Sender).Gutter.FindIndexByTag(
+    ATEditorOptions.GutterTagFolding)) then
     Exit;
   FController.ToggleBreakpoint(FController.Document.Path, ALineNum + 1);
   AHandled := True;
@@ -9094,106 +9182,9 @@ begin
     FCodeEditor.OnClickGutter(FCodeEditor, 0, ALine, Handled);
 end;
 
-procedure TMainForm.HandleDrawDebugMark(Sender: TObject; C: TCanvas;
-  ALineIndex: Integer; const ARect: TRect; ABookmarkKind: Word;
-  var AHandled: Boolean);
-var
-  Centre, Radius: Integer;
-  Arrow: array[0..2] of TPoint;
-begin
-  if (ABookmarkKind and (DebugMarkBreakpoint or DebugMarkCurrent)) = 0 then
-    Exit;
-  AHandled := True;
-  Radius := (ARect.Bottom - ARect.Top) div 3;
-  Centre := (ARect.Top + ARect.Bottom) div 2;
-  if (ABookmarkKind and DebugMarkBreakpoint) <> 0 then
-  begin
-    C.Brush.Color := TColor($3333E5);
-    C.Pen.Color := TColor($3333E5);
-    C.Ellipse(ARect.Left + 2, Centre - Radius, ARect.Left + 2 + 2 * Radius,
-      Centre + Radius);
-  end;
-  if (ABookmarkKind and DebugMarkCurrent) <> 0 then
-  begin
-    Arrow[0] := Point(ARect.Left + 2, Centre - Radius);
-    Arrow[1] := Point(ARect.Left + 2 + 2 * Radius, Centre);
-    Arrow[2] := Point(ARect.Left + 2, Centre + Radius);
-    C.Brush.Color := TColor($33CCFF);
-    C.Pen.Color := TColor($1A99CC);
-    C.Polygon(Arrow);
-  end;
-end;
-
-procedure TMainForm.HandleDebugMarkColor(Sender: TObject;
-  ABookmarkKind: Integer; var AColor: TColor);
-begin
-  if (ABookmarkKind and DebugMarkCurrent) <> 0 then
-  begin
-    if ActiveProductTheme = ptDark then
-      AColor := TColor($19464C)
-    else
-      AColor := TColor($BEF7FF);
-  end
-  else if (ABookmarkKind and DebugMarkBreakpoint) <> 0 then
-    AColor := clNone;
-end;
-
-procedure TMainForm.ApplyDebugMarks(AEditor: TATSynEdit;
-  const ALines: array of Integer; ACurrentLine: Integer);
-var
-  Index, Kind: Integer;
-  Marked, Touched: Boolean;
-begin
-  if not Assigned(AEditor) then
-    Exit;
-  Touched := (Length(ALines) > 0) or (ACurrentLine >= 1);
-  while AEditor.BookmarkDeleteByTag(DebugMarkTag) do
-    Touched := True;
-  Marked := False;
-  for Index := 0 to High(ALines) do
-  begin
-    Kind := DebugMarkBreakpoint;
-    if ALines[Index] = ACurrentLine then
-    begin
-      Kind := Kind or DebugMarkCurrent;
-      Marked := True;
-    end;
-    if (ALines[Index] >= 1) and (ALines[Index] <= AEditor.Strings.Count) then
-      AEditor.BookmarkSetForLine(ALines[Index] - 1, Kind, '',
-        TATBookmarkAutoDelete.ByOption, False, DebugMarkTag);
-  end;
-  if not Marked and (ACurrentLine >= 1) and
-    (ACurrentLine <= AEditor.Strings.Count) then
-    AEditor.BookmarkSetForLine(ACurrentLine - 1, DebugMarkCurrent, '',
-      TATBookmarkAutoDelete.ByOption, False, DebugMarkTag);
-  if Touched then
-    AEditor.Update;
-end;
-
 procedure TMainForm.RefreshDebugMarks;
-var
-  CurrentLine, Index: Integer;
-  Lines: TTyBreakpointLines;
-  Path, Signature: string;
 begin
-  Path := '';
-  if Assigned(FController.Document) then
-    Path := FController.Document.Path;
-  Lines := FController.BreakpointLines(Path);
-  CurrentLine := 0;
-  if (FController.DebugState = dcsStopped) and
-    SameFileName(FController.DebugStop.FileName, Path) then
-    CurrentLine := FController.DebugStop.Line;
-  Signature := Path + '|' + IntToStr(CurrentLine) + '|' +
-    IntToStr(FCodeEditor.Strings.Count);
-  for Index := 0 to High(Lines) do
-    Signature := Signature + ',' + IntToStr(Lines[Index]);
-  if Signature = FDebugMarks then
-    Exit;
-  FDebugMarks := Signature;
-  ApplyDebugMarks(FCodeEditor, Lines, CurrentLine);
-  ApplyDebugMarks(FSecondEditor, Lines, CurrentLine);
-  ApplyDebugMarks(FThirdEditor, Lines, CurrentLine);
+  FEditorDesk.Refresh;
 end;
 
 function TMainForm.DebugStateText: string;

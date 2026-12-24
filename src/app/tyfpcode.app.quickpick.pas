@@ -6,11 +6,17 @@ interface
 
 uses
   tyfpcode.app.commandcenter, tyfpcode.build.platforms,
-  tyfpcode.core.buildcontext;
+  tyfpcode.core.buildcontext, tyfpcode.core.document,
+  tyfpcode.core.encodings;
+
+const
+  PickReopenPrefix = 'reopen:';
+  PickSavePrefix = 'save:';
+  PickLineEndingPrefix = 'line:';
 
 type
   TTyQuickPickList = (qplCommands, qplQuickOpen, qplBuildContext, qplLaunch,
-    qplToolchain, qplOperations, qplGoToLine);
+    qplToolchain, qplOperations, qplGoToLine, qplEncoding, qplLineEnding);
 
   TTyPickItem = record
     Id, Title, Detail, Icon: string;
@@ -37,6 +43,12 @@ function TryReadPlace(const AText: string; ALineCount: Integer; out ALine,
   AColumn: Integer): Boolean;
 function ToolchainPickItems(const AIds: array of string;
   const ABound: string): TTyPickItems;
+function EncodingPickItems(const ACurrent: TTyTextCoding): TTyPickItems;
+function LineEndingPickItems(ACurrent: TTyLineEnding): TTyPickItems;
+function TryPickedCoding(const AId, APrefix: string;
+  out ACoding: TTyTextCoding): Boolean;
+function TryPickedLineEnding(const AId: string;
+  out AEnding: TTyLineEnding): Boolean;
 
 implementation
 
@@ -54,6 +66,16 @@ resourcestring
   PickGoToColumnFormat = 'Go to line %d, column %d';
   PickLineRangeFormat = 'Type a line number between 1 and %d.';
   PickTitleProjectDefault = '(Project default)';
+  PickReopenFormat = 'Reopen with %s';
+  PickSaveFormat = 'Save with %s';
+  PickDetailReopen = 'Show the bytes of the file this way';
+  PickDetailSave = 'Write the file this way';
+  PickLineEndingCrLf = 'CRLF';
+  PickLineEndingLf = 'LF';
+  PickLineEndingCr = 'CR';
+  PickDetailWindows = 'Windows';
+  PickDetailUnix = 'Linux and macOS';
+  PickDetailOldMac = 'Classic Mac OS';
 
 const
   CenterKindIcons: array[TTyCenterItemKind] of string = ('zap', 'file-text',
@@ -252,6 +274,57 @@ begin
   if (ABound <> '') and not Listed then
     AppendPick(Result, MakePick('toolchain:' + ABound, ABound,
       PickDetailToolchain, 'wrench', True));
+end;
+
+function TryPickedCoding(const AId, APrefix: string;
+  out ACoding: TTyTextCoding): Boolean;
+begin
+  Result := (Copy(AId, 1, Length(APrefix)) = APrefix) and
+    TryCodingFromId(Copy(AId, Length(APrefix) + 1, MaxInt), ACoding);
+end;
+
+function EncodingPickItems(const ACurrent: TTyTextCoding): TTyPickItems;
+var
+  Coding: TTyTextCoding;
+begin
+  Result := nil;
+  for Coding in OfferedCodings do
+    AppendPick(Result, MakePick(PickReopenPrefix + CodingId(Coding),
+      Format(PickReopenFormat, [CodingTitle(Coding)]), PickDetailReopen,
+      'file-text', Coding = ACurrent));
+  if ACurrent.Encoding = teUnsupported then
+    Exit;
+  for Coding in OfferedCodings do
+    AppendPick(Result, MakePick(PickSavePrefix + CodingId(Coding),
+      Format(PickSaveFormat, [CodingTitle(Coding)]), PickDetailSave,
+      'save', False));
+end;
+
+function LineEndingPickItems(ACurrent: TTyLineEnding): TTyPickItems;
+begin
+  Result := nil;
+  AppendPick(Result, MakePick(PickLineEndingPrefix + 'crlf',
+    PickLineEndingCrLf, PickDetailWindows, 'corner-down-left',
+    ACurrent = tleCrLf));
+  AppendPick(Result, MakePick(PickLineEndingPrefix + 'lf',
+    PickLineEndingLf, PickDetailUnix, 'corner-down-left',
+    ACurrent = tleLf));
+  AppendPick(Result, MakePick(PickLineEndingPrefix + 'cr',
+    PickLineEndingCr, PickDetailOldMac, 'corner-down-left',
+    ACurrent = tleCr));
+end;
+
+function TryPickedLineEnding(const AId: string;
+  out AEnding: TTyLineEnding): Boolean;
+begin
+  Result := True;
+  case AId of
+    PickLineEndingPrefix + 'crlf': AEnding := tleCrLf;
+    PickLineEndingPrefix + 'lf': AEnding := tleLf;
+    PickLineEndingPrefix + 'cr': AEnding := tleCr;
+  else
+    Result := False;
+  end;
 end;
 
 function TryReadPlace(const AText: string; ALineCount: Integer; out ALine,
