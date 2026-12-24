@@ -204,3 +204,15 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 - **影响**：条目宽度跟着窗口变的列表，右侧的内容（时间、数量、标签）都放不到右边。`Align` 没有这个问题。
 - **建议**：载入时（`Loaded` 或读到子控件之前）把模板设成设计时列表的条目宽度，再让 LCL 记基准。
 - **变通**：`TTyHistoryFrame` 和 `TTyBookmarksFrame` 的模板改用 `Align`。
+
+### R55 窄处的警告条把标题挤没了
+
+状态：`requested`
+
+- **复现**：在 228 像素宽的侧栏里放一个 `TTyAlert`，`Message` 是 `Exception EMine: first`，`Actions` 里加一项
+  `Ignore this exception`。
+- **期望**：标题看得完整。放不下时，操作排到文字下面一行，或者标题换行，横条跟着变高。
+- **实际**：操作先按自己的文字占满宽度，标题只剩 25 像素，显示成 `Ex...`。`Message` 不换行，`Description` 也只有一行。
+- **影响**：侧栏、停靠窗口这类窄的地方都放不下带操作的警告条，而最要紧的正是标题。
+- **建议**：加 `WordWrap`，以及操作的位置（`ActionsPosition`：右侧、下方、自动）；`AutoSize` 按结果算高度。
+- **变通**：标题只写异常的类名，消息放进 `Description`，操作缩成一个词 `Ignore`，完整的文字放进 `Hint`。
