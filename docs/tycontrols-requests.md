@@ -3,7 +3,7 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R51。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R53。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
@@ -13,7 +13,7 @@ R27 和 R28 是同一天客户在窗口里用 Explorer 的节标题时发现的�
 R31 到 R42 是 2026-12-22 逐页测量 Workbench 性能时发现的，都是性能问题。除 R36 外，TyControls 在 2026-12-22 和 23 日全部实现（issue #627、#651–#658），本项目固定的版本 2026-12-23 挪到
 `9556e311d` 时从本文件删除；去掉的变通办法和测量结果记在 [`docs/acceptance/tycontrols-4d.md`](acceptance/tycontrols-4d.md)。R36 还没有实现。
 R43 到 R49 是 2026-12-23 用 TyControls 做窗体设计器（组件面板、对象查看器、组件树、画布）时发现的，写在「控件请求」一节；
-R50 是 2026-12-24 做设置页时发现的，也写在那一节。
+R50 是 2026-12-24 做设置页时发现的，R51 和 R52 是同一天客户觉得标题栏和菜单的图标太大时发现的，也写在那一节。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -151,3 +151,30 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 - **影响**：任何重复使用控件的列表、属性页都会这样。
 - **建议**：`SetCheckedNow(AValue)`，或者让动画只跟随 `Click`、`Toggle` 和键盘。
 - **变通**：设值前后把 `AnimationsEnabled` 关掉再打开（`src/ui/tyfpcode.ui.optionrow.pas` 的 `Fill`）。
+
+### R51 标题栏上的图标按钮默认撑满标题栏的高度
+
+状态：`requested`
+
+- **复现**：在 35 像素高的 `TTyTitleBar` 上放几个 `TTySpeedButton`（`ghost`，只设 `GlyphName`，不设 `GlyphSize`），高度和标题栏一样。
+- **期望**：图标和标题栏自己的图标（`--titlebar-icon-size`，16 像素）、工具窗口条的图标（`--toolwindow-glyph-size`，16 像素）一样大。
+- **实际**：没设 `GlyphSize` 的图标取按钮内容区的高度，这里是 35 - 2 × 6 = 23 像素的方框，看得见的笔画 21 像素（100% 缩放）。旁边的
+  最小化、最大化、关闭只有 10 像素，工具窗口条的图标 16 像素。同一窗口里高 22、24、28 的按钮，图标是 10、12、16 像素。
+- **影响**：每个往标题栏放按钮的程序都要自己发现这件事，并给每个按钮设一遍尺寸；漏掉一个就大一圈。
+- **建议**：`TTyTitleBar` 像 `TTyToolBar` 那样实现 `ITyGlyphSizeHost`，回答一个令牌，例如 `--titlebar-button-icon-size`，默认等于
+  `--titlebar-icon-size`；`TTyPanel` 和工具窗口的 `Actions` 也可以这样。
+- **变通**：每个按钮都设 `GlyphSize`：标题栏 16，其它地方 14；测试 `EveryDesignedIconNamesItsSize` 和
+  `IconsHaveOneSizeForTheirPlace` 保证没有漏掉的。
+
+### R52 菜单的图标紧贴文字，也没有单独的尺寸令牌
+
+状态：`requested`
+
+- **复现**：给 `TMainMenu` 设一个默认尺寸（16 像素）的 `TTyLucideImageList`，用经典密度的主题打开菜单。
+- **期望**：图标和文字之间有看得出的间隙；菜单图标的大小能在主题里定。
+- **实际**：`--menu-check-slot` 是 18 像素，图标在里面居中，和文字只隔 1 到 2 像素；图标比槽宽时槽跟着变宽，间隙是 0。行高 20 像素，
+  上下两个图标只隔 4 像素。图标大小只能由图像列表或 `ImagesWidth` 决定，主题管不到。
+- **影响**：带图标的菜单看起来很挤，图标显得过大。
+- **建议**：加 `--menu-icon-gap`（图标和文字的间隙，图标撑宽槽时也保留）和 `--menu-icon-size`（列表是 `TTyVirtualImageList` 时按它画）。
+- **变通**：主题里 `--menu-check-slot` 改成 24 像素，`TyMenuItem` 的内边距改成 `5px 4px`（行高 22）；菜单用自己的 14 像素图标列表。
+  不用 `ImagesWidth = 14`，因为共用的列表要到第一次打开菜单时才画这个尺寸，那一次从 17 毫秒变成 90 毫秒。
