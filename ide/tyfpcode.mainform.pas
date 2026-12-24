@@ -4788,6 +4788,7 @@ end;
 
 procedure TMainForm.HandleVcsBegun(const ATitle: string);
 begin
+  FController.OutsideOperation := ATitle;
   FVcsOperation := FOperations.StartOperation('git', ATitle,
     FVcsDesk.Desk.Root);
   RenderOperations;
@@ -4796,6 +4797,7 @@ end;
 procedure TMainForm.HandleVcsEnded(const ATitle: string;
   ASucceeded: Boolean; const AText: string);
 begin
+  FController.OutsideOperation := '';
   if FVcsOperation <> '' then
   begin
     if ASucceeded then
@@ -10187,13 +10189,13 @@ procedure TMainForm.UpdateSourceRefresh;
 var
   Root: string;
 begin
-  Root := '';
-  if FWorkspace.IsOpen then
   if FWorkspace.IsOpen and (FWorkspace.Root <> FSourceFolder) then
   begin
     FSourceFolder := FWorkspace.Root;
     FSourceRoot := EnclosingRepository(FSourceFolder);
   end;
+  Root := '';
+  if FWorkspace.IsOpen then
     Root := FSourceRoot;
   if Assigned(FSourceRefresh) and
     not SameText(FSourceRefresh.Root, Root) then

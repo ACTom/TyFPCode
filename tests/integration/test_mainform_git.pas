@@ -13,6 +13,7 @@ type
     FTitles: string;
     FWanted: string;
     function BranchIsShown: Boolean;
+    function DifferenceIsReady: Boolean;
     function BranchIsWanted: Boolean;
     function BranchesAreRead: Boolean;
     function ChangeIsListed: Boolean;
@@ -40,6 +41,8 @@ type
     procedure TheHistoryShowsWhatACommitDid;
     procedure BlameLeadsToTheCommit;
     procedure AFailureIsANotificationAndInTheOutput;
+    procedure AFolderInsideARepositoryShowsItsDifferences;
+    procedure ClosingAsksWhileGitWorks;
     procedure TheCommandsWorkWhileAFormIsDesigned;
     procedure WithoutARepositoryTheCommandsSayWhy;
     procedure ClosingThePagesForgetsThem;
@@ -385,6 +388,45 @@ begin
     Form.OutputChannels.View(tocGit).RowCount > 0);
   AssertTrue('the next one may run',
     Command('workbench.git.push').Enabled);
+end;
+
+function TMainFormGitTests.DifferenceIsReady: Boolean;
+begin
+  Result := Assigned(Form.VcsDesk.DifferenceFrame.Difference) and
+    Form.VcsDesk.DifferenceFrame.Difference.Ready;
+end;
+
+procedure TMainFormGitTests.AFolderInsideARepositoryShowsItsDifferences;
+begin
+  Git(['init', '--quiet', '--initial-branch=main']);
+  Git(['config', 'user.name', 'Fixture']);
+  Git(['config', 'user.email', 'fixture@example.invalid']);
+  Git(['config', 'core.autocrlf', 'false']);
+  ForceDirectories(Root + 'sub');
+  Commit('sub/a.pas', Before, 'first');
+  Open('sub' + PathDelim + 'a.pas', After);
+  PollFor('reading the repository', @BranchIsShown);
+  AssertTrue('the repository is the one around the folder', SameFileName(
+    ExcludeTrailingPathDelimiter(Root), ExcludeTrailingPathDelimiter(
+    Form.VcsDesk.Desk.Root)));
+  Run('workbench.git.changes');
+  PollFor('reading the difference', @DifferenceIsReady);
+  AssertTrue('there is one', Length(
+    Form.VcsDesk.DifferenceFrame.Difference.Comparison.Changes) > 0);
+end;
+
+procedure TMainFormGitTests.ClosingAsksWhileGitWorks;
+begin
+  OpenRepository(Before);
+  Form.Controller.OutsideOperation := 'Pull';
+  AssertTrue(Form.Controller.HasActiveOperations);
+  AssertTrue('it is named', Pos('Pull',
+    Form.Controller.ActiveOperationNames) > 0);
+  Form.VcsDesk.OnBegun('Fetch');
+  AssertEquals('what Git begins is told', 'Fetch',
+    Form.Controller.OutsideOperation);
+  Form.VcsDesk.OnEnded('Fetch', True, '');
+  AssertEquals('and its end', '', Form.Controller.OutsideOperation);
 end;
 
 procedure TMainFormGitTests.TheCommandsWorkWhileAFormIsDesigned;

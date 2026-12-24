@@ -355,6 +355,7 @@ type
     FProjectStamp: string;
     FProjectUnits: TTyProjectUnits;
     FGroupFiles: TTyGroupFiles;
+    FOutsideOperation: string;
     FPackageFiles: TTyPackageFiles;
     FPackageToBuild: TTyPackage;
     FTexts: ITyProjectTexts;
@@ -602,8 +603,6 @@ type
     function GetDeployRunning: Boolean;
     function GetDebugHooks: TTyDebugHooks;
     function GetTaskStatusText: string;
-    function HasActiveOperations: Boolean;
-    function ActiveOperationNames: string;
     procedure CheckDeployHook;
     procedure StartPostDeployHook;
     function RunDeployPipeline(const AArtifact: TTyArtifact;
@@ -901,6 +900,10 @@ type
     function GroupPath: string;
     function IsGroupTarget(const APath: string): Boolean;
     function IsIdle: Boolean;
+    function HasActiveOperations: Boolean;
+    function ActiveOperationNames: string;
+    property OutsideOperation: string read FOutsideOperation
+      write FOutsideOperation;
     function MayLeaveProject(const APath: string): Boolean;
     function NewGroup(const APath: string): Boolean;
     procedure CloseGroup;
@@ -3774,7 +3777,7 @@ begin
     Exit(True);
   if Assigned(FRunner) and FRunner.IsRunning then
     Exit(True);
-  Result := False;
+  Result := FOutsideOperation <> '';
 end;
 
 function TAppController.ActiveOperationNames: string;
@@ -3800,7 +3803,7 @@ begin
       Result := Result + FTerminals[Index].Id + ' terminal' + LineEnding;
   if Assigned(FRunner) and FRunner.IsRunning then
     Result := Result + 'build or run operation' + LineEnding;
-  Result := Trim(Result);
+  Result := Trim(Result + FOutsideOperation);
 end;
 
 function TAppController.GetMergeSessionCount: Integer;
