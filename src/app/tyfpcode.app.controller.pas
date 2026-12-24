@@ -8505,8 +8505,11 @@ begin
   for Path in Paths do
   begin
     ClearGroupProblem(Path);
-    Unload(Path);
+    if not Assigned(FindLoadedPackage(Path)) then
+      Unload(Path);
   end;
+  for Path in Paths do
+    Unload(Path);
 end;
 
 function TAppController.NewGroup(const APath: string): Boolean;
@@ -8580,8 +8583,10 @@ begin
     for Index := FGraph.Groups[Group].TargetCount - 1 downto 0 do
     begin
       Other := FGraph.Groups[Group].Targets[Index].Path;
-      if (Index <> Target) and Assigned(FindLoadedProject(Other)) then
-        SetActiveProject(Other);
+      if (Index = Target) or not Assigned(FindLoadedProject(Other)) then
+        Continue;
+      SetActiveProject(Other);
+      Break;
     end;
   RereadGroup(Group);
   ClearGroupProblem(APath);
