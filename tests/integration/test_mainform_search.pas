@@ -17,6 +17,7 @@ type
     function View: TTySearchFrame;
     function OnDisk(const AName: string): string;
     procedure Enter(AControl: TObject);
+    procedure LeaveOut(const AText: string);
     procedure LookFor(const ANeedle: string);
     procedure OpenProject;
   published
@@ -29,11 +30,11 @@ type
     procedure ReplacingInFilesChangesOpenAndClosedOnes;
     procedure AHitWithoutItsMarkStays;
     procedure UndoPutsTheFilesBack;
-    procedure AProblemOfThePatternIsShown;
     procedure NothingIsReplacedWhileTheSearchRuns;
     procedure AReplacementTypedMeanwhileIsUsed;
     procedure UndoStaysWhenTheListIsCut;
     procedure WhatWasLeftOutStaysLeftOut;
+    procedure AProblemOfThePatternIsShown;
   end;
 
 implementation
@@ -229,10 +230,23 @@ begin
     #10'end.', OnDisk('two.pas'));
 end;
 
-procedure TMainFormSearchTests.AHitWithoutItsMarkStays;
+procedure TMainFormSearchTests.LeaveOut(const AText: string);
 var
   Index: Integer;
   Pressed: Word;
+begin
+  for Index := 0 to View.ResultsTree.Items.Count - 1 do
+    if Pos(AText, View.ResultsTree.Items[Index].Text) > 0 then
+    begin
+      View.ResultsTree.Selected := View.ResultsTree.Items[Index].Node;
+      Pressed := VK_SPACE;
+      TTyTreeAccess(View.ResultsTree).KeyDown(Pressed, []);
+      Exit;
+    end;
+  Fail('there is no row with ' + AText + ': ' + Hits);
+end;
+
+procedure TMainFormSearchTests.AHitWithoutItsMarkStays;
 begin
   ShowWindow;
   OpenProject;
@@ -240,14 +254,7 @@ begin
   View.ReplaceEdit.Text := 'beta';
   LookFor('alpha');
   AssertEquals('all are marked', 'Replace 3', View.ReplaceButton.Caption);
-  for Index := 0 to View.ResultsTree.Items.Count - 1 do
-    if Pos('alpha2', View.ResultsTree.Items[Index].Text) > 0 then
-    begin
-      View.ResultsTree.Selected := View.ResultsTree.Items[Index].Node;
-      Pressed := VK_SPACE;
-      TTyTreeAccess(View.ResultsTree).KeyDown(Pressed, []);
-      Break;
-    end;
+  LeaveOut('alpha1 [');
   AssertEquals('one mark is gone', 'Replace 2', View.ReplaceButton.Caption);
   Picture('replace');
   View.ReplaceEdit.Text := 'gamma';
@@ -273,13 +280,6 @@ begin
   AssertFalse('there is no second undo', Form.Controller.CanUndoReplace);
 end;
 
-procedure TMainFormSearchTests.AProblemOfThePatternIsShown;
-begin
-  OpenProject;
-  View.PatternButton.Down := True;
-  LookFor('(alpha');
-  AssertTrue('the strip is shown', View.OutcomePanel.Visible);
-  AssertTrue('with the reason', View.OutcomeLabel.Caption <> '');
 procedure TMainFormSearchTests.NothingIsReplacedWhileTheSearchRuns;
 begin
   OpenProject;
@@ -348,6 +348,13 @@ begin
   AssertFalse('it is not chosen again', View.ReplaceButton.Enabled);
 end;
 
+procedure TMainFormSearchTests.AProblemOfThePatternIsShown;
+begin
+  OpenProject;
+  View.PatternButton.Down := True;
+  LookFor('(alpha');
+  AssertTrue('the strip is shown', View.OutcomePanel.Visible);
+  AssertTrue('with the reason', View.OutcomeLabel.Caption <> '');
   LookFor('alpha');
   AssertFalse('and goes', View.OutcomePanel.Visible);
 end;

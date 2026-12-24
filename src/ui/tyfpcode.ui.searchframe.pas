@@ -34,6 +34,8 @@ type
   private
     FFilling: Boolean;
     FLeftOut: TStringList;
+    FLeavesOut: Boolean;
+    FWaits: Boolean;
     FOnReplace: TNotifyEvent;
     FOnSearch: TNotifyEvent;
     FOnUndo: TNotifyEvent;
@@ -46,9 +48,9 @@ type
     procedure HandleOptionClick(Sender: TObject);
     procedure HandleQueryKeyDown(Sender: TObject; var Key: Word;
       Shift: TShiftState);
+    procedure AddOutcome(const AText: string);
     procedure HandleReplaceChange(Sender: TObject);
     procedure HandleReplaceClick(Sender: TObject);
-    procedure AddOutcome(const AText: string);
     procedure HandleToggleClick(Sender: TObject);
     procedure HandleUndoClick(Sender: TObject);
     procedure MarkChecks;
@@ -65,6 +67,8 @@ type
     procedure HideOutcome;
     procedure ShowOutcome(const AText: string; ACanUndo: Boolean);
     procedure ShowReplace(AShown: Boolean);
+    procedure AwaitReport;
+    procedure LeaveOutTheRest;
     procedure ShowReport(const AReport: TTyWorkspaceSearchReport;
       const ANeedle: UnicodeString);
     property OnReplace: TNotifyEvent read FOnReplace write FOnReplace;
@@ -154,6 +158,7 @@ end;
 procedure TTySearchFrame.RunSearch;
 begin
   HideOutcome;
+  FLeavesOut := False;
   if Assigned(FOnSearch) then
     FOnSearch(Self);
 end;
@@ -175,7 +180,7 @@ end;
 
 procedure TTySearchFrame.HandleReplaceChange(Sender: TObject);
 begin
-  if ReplacePanel.Visible and (Length(FReport.Results) > 0) then
+  if ReplacePanel.Visible and (FWaits or (Length(FReport.Results) > 0)) then
     RunSearch;
 end;
 
@@ -193,7 +198,7 @@ end;
 
 procedure TTySearchFrame.HandleReplaceClick(Sender: TObject);
 begin
-  if (Length(Chosen) > 0) and Assigned(FOnReplace) then
+  if not FWaits and (Length(Chosen) > 0) and Assigned(FOnReplace) then
     FOnReplace(Self);
 end;
 
@@ -222,11 +227,6 @@ begin
     FReport.Results[AHit].Line, FReport.Results[AHit].Column]);
 end;
 
-procedure TTySearchFrame.ShowReport(
-  const AReport: TTyWorkspaceSearchReport; const ANeedle: UnicodeString);
-begin
-  FReport := AReport;
-  FView.Render(AReport, ANeedle);
 procedure TTySearchFrame.AwaitReport;
 begin
   FWaits := True;
@@ -246,6 +246,14 @@ begin
     ShowOutcome(AText, False);
 end;
 
+procedure TTySearchFrame.ShowReport(
+  const AReport: TTyWorkspaceSearchReport; const ANeedle: UnicodeString);
+var
+  Hit: Integer;
+begin
+  FWaits := False;
+  FReport := AReport;
+  FView.Render(AReport, ANeedle);
   if AReport.Problem <> '' then
     AddOutcome(AReport.Problem)
   else if AReport.Cut then
@@ -338,7 +346,7 @@ var
   Count: Integer;
 begin
   Count := Length(Chosen);
-  ReplaceButton.Enabled := Count > 0;
+  ReplaceButton.Enabled := (Count > 0) and not FWaits;
   if Count > 0 then
     ReplaceButton.Caption := Format(SearchReplaceFormat, [Count])
   else

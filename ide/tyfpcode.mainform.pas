@@ -6347,6 +6347,7 @@ begin
   FSearchedNeedle := UTF8Decode(FSearchFrame.QueryEdit.Text);
   FSearchNoticeAt := GetTickCount64 + SearchNoticeAfterMs;
   FController.StartSearch(FSearchFrame.Wish);
+  FSearchFrame.AwaitReport;
   ExpectAnswer;
 end;
 
@@ -6363,6 +6364,7 @@ begin
     Exit;
   end;
   RefreshDocumentStrip;
+  FSearchFrame.LeaveOutTheRest;
   HandleSearchClick(Sender);
   FSearchFrame.ShowOutcome(Format(ReplacedInFilesFormat, [Hits, Files]),
     True);
