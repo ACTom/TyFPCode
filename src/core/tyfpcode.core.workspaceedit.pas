@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils,
-  tyfpcode.core.document, tyfpcode.core.documentstore;
+  tyfpcode.core.document, tyfpcode.core.encodings, tyfpcode.core.documentstore;
 
 type
   TTyWorkspaceSpanEdit = record
@@ -35,6 +35,8 @@ type
     Text: UnicodeString;
     OriginalBytes: RawByteString;
     HasBytes: Boolean;
+    Result: UnicodeString;
+    ResultBytes: RawByteString;
   end;
 
   TTyWorkspaceEditTransaction = class
@@ -46,14 +48,19 @@ type
       out AText: UnicodeString; out AReason: string): Boolean;
     function ValidateFile(const AFileEdit: TTyWorkspaceFileEdit;
       out AReason: string): Boolean;
-    procedure TakeSnapshot(const APath: string; const AText: UnicodeString);
+    function IsAsLeft(const ASnapshot: TTyWorkspaceEditSnapshot): Boolean;
+    function StoredAt(const APath: string): Integer;
+    procedure ApplyFile(const AFileEdit: TTyWorkspaceFileEdit);
+    procedure PutBack(const ASnapshot: TTyWorkspaceEditSnapshot);
   public
     constructor Create(AStore: TTyDocumentStore);
     function Validate(const AEdit: TTyWorkspaceEdit;
       out AReason: string): Boolean;
     function Commit(const AEdit: TTyWorkspaceEdit;
       out AReason: string): Boolean;
-    function Undo(out AReason: string): Boolean;
+    function Undo(out AReason: string): Boolean; overload;
+    function Undo(out ALeft: TStringArray;
+      out AReason: string): Boolean; overload;
     property Committed: Boolean read FCommitted;
   end;
 
@@ -111,24 +118,45 @@ end;
 function SortedSpans(const ASpans: array of TTyWorkspaceSpanEdit
   ): TTyWorkspaceSpanEdits;
 var
-  Held: TTyWorkspaceSpanEdit;
-  Index, Taken: Integer;
+  Held: TTyWorkspaceSpanEdits;
+
+  procedure Order(AFirst, ALast: Integer);
+  var
+    Left, Middle, Right, Write: Integer;
+  begin
+    if ALast - AFirst < 1 then
+      Exit;
+    Middle := (AFirst + ALast) div 2;
+    Order(AFirst, Middle);
+    Order(Middle + 1, ALast);
+    for Write := AFirst to ALast do
+      Held[Write] := Result[Write];
+    Left := AFirst;
+    Right := Middle + 1;
+    for Write := AFirst to ALast do
+      if (Right > ALast) or ((Left <= Middle) and
+        (Held[Left].Offset <= Held[Right].Offset)) then
+      begin
+        Result[Write] := Held[Left];
+        Inc(Left);
+      end
+      else
+      begin
+        Result[Write] := Held[Right];
+        Inc(Right);
+      end;
+  end;
+
+var
+  Index: Integer;
 begin
   Result := nil;
+  Held := nil;
   SetLength(Result, Length(ASpans));
+  SetLength(Held, Length(ASpans));
   for Index := 0 to High(ASpans) do
     Result[Index] := ASpans[Index];
-  for Taken := 1 to High(Result) do
-  begin
-    Held := Result[Taken];
-    Index := Taken;
-    while (Index > 0) and (Held.Offset < Result[Index - 1].Offset) do
-    begin
-      Result[Index] := Result[Index - 1];
-      Dec(Index);
-    end;
-    Result[Index] := Held;
-  end;
+  Order(0, High(Result));
 end;
 
 function TTyWorkspaceEditTransaction.BaseTextFor(
@@ -242,73 +270,156 @@ begin
   Result := True;
 end;
 
-procedure TTyWorkspaceEditTransaction.TakeSnapshot(const APath: string;
-  const AText: UnicodeString);
+function SavedText(const APath: string): UnicodeString;
 var
-  Snapshot: TTyWorkspaceEditSnapshot;
+  Document: TTyDocument;
 begin
-  Snapshot.Path := APath;
-  Snapshot.Text := AText;
-  Snapshot.HasBytes := ReadFileBytes(APath, Snapshot.OriginalBytes);
-  if not Snapshot.HasBytes then
-    Snapshot.OriginalBytes := '';
-  SetLength(FSnapshots, Length(FSnapshots) + 1);
-  FSnapshots[High(FSnapshots)] := Snapshot;
+  Result := '';
+  if not FileExists(APath) then
+    Exit;
+  Document := TTyDocument.Load(APath);
+  try
+    Result := Document.Text;
+  finally
+    Document.Free;
+  end;
 end;
 
 function SplicedText(const AText: UnicodeString;
   const ASpans: TTyWorkspaceSpanEdits): UnicodeString;
 var
-  Index: Integer;
+  Index, Read, Total, Write: Integer;
+
+  procedure Take(const AFrom: UnicodeString; AStart, ALength: Integer);
+  begin
+    if ALength > 0 then
+      Move(AFrom[AStart], Result[Write], ALength * SizeOf(WideChar));
+    Inc(Write, ALength);
+  end;
+
 begin
-  Result := AText;
-  for Index := High(ASpans) downto 0 do
-    Result := Copy(Result, 1, ASpans[Index].Offset - 1) +
-      ASpans[Index].Replacement +
-      Copy(Result, ASpans[Index].Offset + ASpans[Index].Length,
-        System.Length(Result) - ASpans[Index].Offset -
-        ASpans[Index].Length + 1);
+  Total := System.Length(AText);
+  for Index := 0 to High(ASpans) do
+    Inc(Total, System.Length(ASpans[Index].Replacement) -
+      ASpans[Index].Length);
+  Result := '';
+  SetLength(Result, Total);
+  Read := 1;
+  Write := 1;
+  for Index := 0 to High(ASpans) do
+  begin
+    Take(AText, Read, ASpans[Index].Offset - Read);
+    Take(ASpans[Index].Replacement, 1,
+      System.Length(ASpans[Index].Replacement));
+    Read := ASpans[Index].Offset + ASpans[Index].Length;
+  end;
+  Take(AText, Read, System.Length(AText) - Read + 1);
+end;
+
+procedure TTyWorkspaceEditTransaction.ApplyFile(
+  const AFileEdit: TTyWorkspaceFileEdit);
+var
+  Document: TTyDocument;
+  Reason: string;
+  Snapshot: TTyWorkspaceEditSnapshot;
+  Stored: Integer;
+  Text: UnicodeString;
+begin
+  if not BaseTextFor(AFileEdit, Text, Reason) then
+    raise EInOutError.Create(Reason);
+  Snapshot := Default(TTyWorkspaceEditSnapshot);
+  Snapshot.Path := AFileEdit.Path;
+  Snapshot.Text := Text;
+  Snapshot.HasBytes := ReadFileBytes(AFileEdit.Path,
+    Snapshot.OriginalBytes);
+  Stored := StoredAt(AFileEdit.Path);
+  Text := SplicedText(Text, SortedSpans(AFileEdit.Spans));
+  if Stored >= 0 then
+  begin
+    FStore.Documents[Stored].ReplaceText(Text);
+    Snapshot.Result := FStore.Documents[Stored].Text;
+  end
+  else
+  begin
+    Document := TTyDocument.Load(AFileEdit.Path);
+    try
+      Document.SaveExactly(Text);
+      Snapshot.ResultBytes := Document.BaseBytes;
+    finally
+      Document.Free;
+    end;
+  end;
+  SetLength(FSnapshots, Length(FSnapshots) + 1);
+  FSnapshots[High(FSnapshots)] := Snapshot;
+end;
+
+function TTyWorkspaceEditTransaction.StoredAt(const APath: string): Integer;
+begin
+  Result := -1;
+  if Assigned(FStore) then
+    Result := FStore.IndexOfPath(APath);
+end;
+
+function TTyWorkspaceEditTransaction.IsAsLeft(
+  const ASnapshot: TTyWorkspaceEditSnapshot): Boolean;
+var
+  Bytes: RawByteString;
+  Stored: Integer;
+begin
+  Stored := StoredAt(ASnapshot.Path);
+  if Stored >= 0 then
+    Result := (FStore.Documents[Stored].Text = ASnapshot.Result) or
+      ((ASnapshot.ResultBytes <> '') and
+      (FStore.Documents[Stored].BaseBytes = ASnapshot.ResultBytes) and
+      not FStore.Documents[Stored].Modified)
+  else if ASnapshot.ResultBytes <> '' then
+    Result := ReadFileBytes(ASnapshot.Path, Bytes) and
+      (Bytes = ASnapshot.ResultBytes)
+  else
+    Result := SavedText(ASnapshot.Path) = ASnapshot.Result;
+end;
+
+procedure TTyWorkspaceEditTransaction.PutBack(
+  const ASnapshot: TTyWorkspaceEditSnapshot);
+var
+  Document: TTyDocument;
+  Stored: Integer;
+begin
+  Stored := StoredAt(ASnapshot.Path);
+  if Stored >= 0 then
+    FStore.Documents[Stored].ReplaceText(ASnapshot.Text)
+  else if ASnapshot.ResultBytes <> '' then
+    WriteFileBytes(ASnapshot.Path, ASnapshot.OriginalBytes)
+  else
+  begin
+    Document := TTyDocument.Load(ASnapshot.Path);
+    try
+      Document.SaveExactly(ASnapshot.Text);
+    finally
+      Document.Free;
+    end;
+  end;
 end;
 
 function TTyWorkspaceEditTransaction.Commit(
   const AEdit: TTyWorkspaceEdit; out AReason: string): Boolean;
 var
-  Document: TTyDocument;
   Index: Integer;
-  Stored: Integer;
-  Text: UnicodeString;
 begin
   Result := False;
   if not Validate(AEdit, AReason) then
     Exit(False);
+  FSnapshots := nil;
   try
     for Index := 0 to High(AEdit.Files) do
-    begin
-      if not BaseTextFor(AEdit.Files[Index], Text, AReason) then
-        Exit(False);
-      TakeSnapshot(AEdit.Files[Index].Path, Text);
-      Stored := -1;
-      if Assigned(FStore) then
-        Stored := FStore.IndexOfPath(AEdit.Files[Index].Path);
-      if Stored >= 0 then
-        FStore.Documents[Stored].ReplaceText(
-          SplicedText(Text, SortedSpans(AEdit.Files[Index].Spans)))
-      else
-      begin
-        Document := TTyDocument.Load(AEdit.Files[Index].Path);
-        try
-          Document.ReplaceText(
-            SplicedText(Text, SortedSpans(AEdit.Files[Index].Spans)));
-          Document.Save;
-        finally
-          Document.Free;
-        end;
-      end;
-    end;
+      ApplyFile(AEdit.Files[Index]);
   except
     on E: Exception do
     begin
       AReason := 'The edit could not be applied: ' + E.Message;
+      for Index := High(FSnapshots) downto 0 do
+        PutBack(FSnapshots[Index]);
+      FSnapshots := nil;
       Exit(False);
     end;
   end;
@@ -319,33 +430,31 @@ end;
 
 function TTyWorkspaceEditTransaction.Undo(out AReason: string): Boolean;
 var
-  Index: Integer;
-  Stored: Integer;
+  Left: TStringArray;
 begin
-  Result := False;
-  if not FCommitted then
+  Result := Undo(Left, AReason);
+end;
+
+function TTyWorkspaceEditTransaction.Undo(out ALeft: TStringArray;
+  out AReason: string): Boolean;
+var
+  Index: Integer;
+begin
+  ALeft := nil;
+  AReason := '';
+  Result := FCommitted;
+  if not Result then
   begin
     AReason := 'There is no committed edit to undo';
-    Exit(False);
+    Exit;
   end;
   for Index := 0 to High(FSnapshots) do
-  begin
-    Stored := -1;
-    if Assigned(FStore) then
-      Stored := FStore.IndexOfPath(FSnapshots[Index].Path);
-    if Stored >= 0 then
-      FStore.Documents[Stored].ReplaceText(FSnapshots[Index].Text)
-    else if FSnapshots[Index].HasBytes then
-      WriteFileBytes(FSnapshots[Index].Path,
-        FSnapshots[Index].OriginalBytes)
+    if IsAsLeft(FSnapshots[Index]) then
+      PutBack(FSnapshots[Index])
     else
-      WriteFileBytes(FSnapshots[Index].Path,
-        RawByteString(UTF8Encode(FSnapshots[Index].Text)));
-  end;
-  SetLength(FSnapshots, 0);
+      Insert(FSnapshots[Index].Path, ALeft, Length(ALeft));
+  FSnapshots := nil;
   FCommitted := False;
-  AReason := '';
-  Result := True;
 end;
 
 end.

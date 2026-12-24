@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, test_support,
-  tyfpcode.core.documentstore, tyfpcode.core.workspaceedit;
+  tyfpcode.core.documentstore, tyfpcode.core.encodings,
+  tyfpcode.core.workspaceedit;
 
 type
   TWorkspaceEditTests = class(TTestCase)
@@ -25,6 +26,10 @@ type
     procedure UndoRestoresOriginalBytes;
     procedure MissingFileRefuses;
     procedure EmptyEditCommitsTrivially;
+    procedure AFileThatCannotBeWrittenTakesAllTheOthersBack;
+    procedure UndoLeavesAFileSomebodyChanged;
+    procedure AnEditKeepsTheEncodingAndMixedLineEnds;
+    procedure ManySpansAreSplicedInTheirOrder;
   end;
 
 implementation
@@ -262,6 +267,142 @@ begin
   finally
     Store.Free;
   end;
+end;
+
+procedure TWorkspaceEditTests.AFileThatCannotBeWrittenTakesAllTheOthersBack;
+var
+  Edit: TTyWorkspaceEdit;
+  Reason: string;
+  Transaction: TTyWorkspaceEditTransaction;
+begin
+  WriteTestFile(FilePath('one.pas'), 'alpha');
+  WriteTestFile(FilePath('two.pas'), 'alpha'#$E9);
+  SetFallbackCodePage(1252);
+  Edit := Default(TTyWorkspaceEdit);
+  SetLength(Edit.Files, 2);
+  Edit.Files[0].Path := FilePath('one.pas');
+  SetLength(Edit.Files[0].Spans, 1);
+  Edit.Files[0].Spans[0] := SpanEdit(1, 5, 'alpha', #$4E2D);
+  Edit.Files[1].Path := FilePath('two.pas');
+  SetLength(Edit.Files[1].Spans, 1);
+  Edit.Files[1].Spans[0] := SpanEdit(1, 5, 'alpha', #$4E2D);
+  Transaction := TTyWorkspaceEditTransaction.Create(nil);
+  try
+    AssertFalse('the edit fails', Transaction.Commit(Edit, Reason));
+    AssertTrue('the reason names the encoding: ' + Reason,
+      Pos('Windows-1252', Reason) > 0);
+    AssertEquals('the first file is back', 'alpha',
+      ReadTestFile(FilePath('one.pas')));
+    AssertFalse('there is nothing to undo', Transaction.Committed);
+  finally
+    Transaction.Free;
+    SetFallbackCodePage(0);
+  end;
+end;
+
+procedure TWorkspaceEditTests.UndoLeavesAFileSomebodyChanged;
+var
+  Edit: TTyWorkspaceEdit;
+  Left: TStringArray;
+  Reason: string;
+  Store: TTyDocumentStore;
+  Transaction: TTyWorkspaceEditTransaction;
+begin
+  WriteTestFile(FilePath('open.pas'), 'alpha');
+  WriteTestFile(FilePath('one.pas'), 'alpha');
+  WriteTestFile(FilePath('two.pas'), 'alpha');
+  Store := TTyDocumentStore.Create;
+  Transaction := TTyWorkspaceEditTransaction.Create(Store);
+  try
+    Store.Open(FilePath('open.pas'));
+    Edit := Default(TTyWorkspaceEdit);
+    SetLength(Edit.Files, 3);
+    Edit.Files[0].Path := FilePath('open.pas');
+    SetLength(Edit.Files[0].Spans, 1);
+    Edit.Files[0].Spans[0] := SpanEdit(1, 5, 'alpha', 'beta');
+    Edit.Files[1].Path := FilePath('one.pas');
+    SetLength(Edit.Files[1].Spans, 1);
+    Edit.Files[1].Spans[0] := SpanEdit(1, 5, 'alpha', 'beta');
+    Edit.Files[2].Path := FilePath('two.pas');
+    SetLength(Edit.Files[2].Spans, 1);
+    Edit.Files[2].Spans[0] := SpanEdit(1, 5, 'alpha', 'beta');
+    AssertTrue('the edit is made', Transaction.Commit(Edit, Reason));
+    WriteTestFile(FilePath('two.pas'), 'gamma');
+    AssertTrue('it is undone', Transaction.Undo(Left, Reason));
+    AssertTrue('the open file', Store[0].Text = 'alpha');
+    AssertEquals('the closed file', 'alpha',
+      ReadTestFile(FilePath('one.pas')));
+    AssertEquals('the changed file stays', 'gamma',
+      ReadTestFile(FilePath('two.pas')));
+    AssertEquals('one is left', 1, Length(Left));
+    AssertEquals('and named', FilePath('two.pas'), Left[0]);
+  finally
+    Transaction.Free;
+    Store.Free;
+  end;
+end;
+
+procedure TWorkspaceEditTests.AnEditKeepsTheEncodingAndMixedLineEnds;
+var
+  Bytes: RawByteString;
+  Edit: TTyWorkspaceEdit;
+  Reason: string;
+  Transaction: TTyWorkspaceEditTransaction;
+begin
+  WriteTestFile(FilePath('gbk.pas'), #$D6#$D0#13#10'alpha'#10);
+  SetFallbackCodePage(CodePageGbk);
+  Edit := Default(TTyWorkspaceEdit);
+  SetLength(Edit.Files, 1);
+  Edit.Files[0].Path := FilePath('gbk.pas');
+  SetLength(Edit.Files[0].Spans, 1);
+  Edit.Files[0].Spans[0] := SpanEdit(4, 5, 'alpha', #$6587);
+  Transaction := TTyWorkspaceEditTransaction.Create(nil);
+  try
+    AssertTrue('the edit is made', Transaction.Commit(Edit, Reason));
+    Bytes := ReadTestFile(FilePath('gbk.pas'));
+    AssertEquals('the length', 7, Length(Bytes));
+    AssertEquals('GBK and both line ends stay', 0, CompareByte(Bytes[1],
+      PAnsiChar(#$D6#$D0#13#10#$CE#$C4#10)^, 7));
+  finally
+    Transaction.Free;
+    SetFallbackCodePage(0);
+  end;
+end;
+
+procedure TWorkspaceEditTests.ManySpansAreSplicedInTheirOrder;
+const
+  Count = 20000;
+var
+  Edit: TTyWorkspaceEdit;
+  Index: Integer;
+  Reason, Text: string;
+  Since: QWord;
+  Transaction: TTyWorkspaceEditTransaction;
+begin
+  Text := '';
+  for Index := 1 to Count do
+    Text := Text + 'ab ';
+  WriteTestFile(FilePath('many.pas'), Text);
+  Edit := Default(TTyWorkspaceEdit);
+  SetLength(Edit.Files, 1);
+  Edit.Files[0].Path := FilePath('many.pas');
+  SetLength(Edit.Files[0].Spans, Count);
+  for Index := 0 to Count - 1 do
+    Edit.Files[0].Spans[Count - 1 - Index] := SpanEdit(Index * 3 + 1, 2,
+      'ab', 'xyz');
+  Since := GetTickCount64;
+  Transaction := TTyWorkspaceEditTransaction.Create(nil);
+  try
+    AssertTrue('the edit is made', Transaction.Commit(Edit, Reason));
+  finally
+    Transaction.Free;
+  end;
+  Since := GetTickCount64 - Since;
+  Text := ReadTestFile(FilePath('many.pas'));
+  AssertEquals('the length', Count * 4, Length(Text));
+  AssertEquals('the start', 'xyz xyz ', Copy(Text, 1, 8));
+  AssertEquals('the end', ' xyz ', Copy(Text, Length(Text) - 4, 5));
+  AssertTrue(Format('it takes %d ms', [Since]), Since < 1000);
 end;
 
 initialization
