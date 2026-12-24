@@ -58,6 +58,7 @@ type
     procedure Forget(AId: Integer);
     procedure Poll;
     function Busy: Boolean;
+    function IsStopping: Boolean;
     function IsWaiting(AId: Integer): Boolean;
     property GitExecutable: string read FGitExecutable;
     property OnAnswer: TTyGitAnswerEvent read FOnAnswer write FOnAnswer;
@@ -179,8 +180,18 @@ begin
       Inc(Kept);
     end;
   SetLength(FAsked, Kept);
-  if Assigned(FRunner) and (FRunning.Id = AId) then
-    FRunning.Id := 0;
+  if (AId = 0) or not Assigned(FRunner) or (FRunning.Id <> AId) then
+    Exit;
+  FRunning.Id := 0;
+  if FCancelled then
+    Exit;
+  FCancelled := True;
+  FRunner.RequestStop;
+end;
+
+function TTyGitRunner.IsStopping: Boolean;
+begin
+  Result := Assigned(FRunner) and FCancelled;
 end;
 
 procedure TTyGitRunner.Cancel;

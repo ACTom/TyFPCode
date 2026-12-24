@@ -194,6 +194,7 @@ type
     property Branches: TTyBranches read FBranches;
     property BranchesKnown: Boolean read FBranchesKnown;
     property BranchRevision: QWord read FBranchRevision;
+    function ReaderIsStopping: Boolean;
     property HistoryPage: Integer read FHistoryPage write FHistoryPage;
     property OnDone: TTyRepositoryDone read FOnDone write FOnDone;
     property OnText: TTyGitTextEvent read FOnText write FOnText;
@@ -219,12 +220,12 @@ implementation
 
 const
   OrdinaryMode = '100644';
-
   NoCommitYet = 'object name HEAD';
   TemporaryFormat = 'tyfpcode-stage-%d-%d.tmp';
 
 var
   TemporaryFiles: Integer = 0;
+
 type
   TTyComparisonJob = class(TTyJob)
   public
@@ -912,13 +913,13 @@ begin
       Count := Skip;
     Skip := 0;
   end;
-  AHistory.FAskedCount := Count;
   if (AHistory.Path <> '') and (Skip > 0) then
   begin
     Count := Skip + Count;
     Skip := 0;
     AHistory.FRenews := True;
   end;
+  AHistory.FAskedCount := Count;
   if AHistory.Path = '' then
     AHistory.FAskedCommits := FReader.Ask(FRoot, ['log', GitLogFormat,
       '--max-count=' + IntToStr(Count), '--skip=' + IntToStr(Skip)])
@@ -980,7 +981,6 @@ begin
     if Difference.FAsked = AAnswer.Id then
     begin
       Difference.FAsked := 0;
-      if not AAnswer.Succeeded then
       if not AAnswer.Succeeded and not Difference.FNextLeft.Known and
         (Difference.Spec.Left = RevisionHead) and
         (Pos(NoCommitYet, AAnswer.Error) > 0) then
@@ -990,6 +990,7 @@ begin
         Continue_(Difference);
         Exit;
       end;
+      if not AAnswer.Succeeded then
       begin
         Difference.FFailure := GitSentence(AAnswer.Error);
         Inc(Difference.FRevision);
@@ -1085,6 +1086,11 @@ begin
       AskBranches;
   end;
   FKey := AKey;
+end;
+
+function TTyRepositoryDesk.ReaderIsStopping: Boolean;
+begin
+  Result := FReader.IsStopping;
 end;
 
 function TTyRepositoryDesk.IsReading: Boolean;
