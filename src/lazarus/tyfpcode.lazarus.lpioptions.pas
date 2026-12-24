@@ -16,14 +16,26 @@ type
 
   TTyLpiPackages = array of TTyLpiPackage;
 
+  TTyLpkFile = record
+    Path: string;
+    UnitName: string;
+    Kind: string;
+    Registers: Boolean;
+    IsUsed: Boolean;
+  end;
+
+  TTyLpkFiles = array of TTyLpkFile;
+
   TTyLpiStepKind = (lskValue, lskAddMode, lskRenameMode, lskRemoveMode,
-    lskAddPackage, lskDropPackage);
+    lskAddPackage, lskDropPackage, lskText, lskAddFile, lskDropFile,
+    lskChangeFile);
 
   TTyLpiStep = record
     Kind: TTyLpiStepKind;
     Mode: string;
     Id: string;
     Value: string;
+    Entry: TTyLpkFile;
   end;
 
   TTyLpiOptions = class(TInterfacedObject, ITyOptionStore)
@@ -43,6 +55,7 @@ type
     function Tidy(const AOption: TTyOption; const AValue: string): string;
     procedure AddStep(AKind: TTyLpiStepKind; const AMode, AId,
       AValue: string);
+    procedure AddFileStep(AKind: TTyLpiStepKind; const AFile: TTyLpkFile);
     procedure SetMode(const AMode: string);
     procedure SetStep(const AMode: string; const AOption: TTyOption;
       const AValue: string);
@@ -71,6 +84,13 @@ type
     function Packages: TTyLpiPackages;
     procedure AddPackage(const AName: string);
     procedure DropPackage(const AName: string);
+    function IsPackage: Boolean;
+    function Files: TTyLpkFiles;
+    procedure AddFile(const AFile: TTyLpkFile);
+    procedure DropFile(const APath: string);
+    procedure ChangeFile(const AFile: TTyLpkFile);
+    function TextAt(const APath: string): string;
+    procedure PutText(const APath, AValue: string);
     function AppliedTo(const AText: string): string;
     function Modified: Boolean;
     procedure Discard;
@@ -98,7 +118,7 @@ resourcestring
 implementation
 
 uses
-  StrUtils, tyfpcode.lazarus.lpibook;
+  StrUtils, tyfpcode.lazarus.lpibook, tyfpcode.lazarus.lpkbook;
 
 type
   TTyLpiWay = (lwText, lwPath, lwPaths, lwNumbers, lwVariables);
@@ -185,10 +205,24 @@ begin
     SameText(ALpi.ValueAt(ModePath(ANumber) + '/Default'), OptionOn);
 end;
 
+function HoldsPackage(ALpi: TTyLpiText): Boolean;
+begin
+  Result := ALpi.HasAt(PackagePart);
+end;
+
+function RequiredList(ALpi: TTyLpiText): string;
+begin
+  Result := PackagesList;
+  if HoldsPackage(ALpi) then
+    Result := PackageRequiredList;
+end;
+
 function OptionsOf(ALpi: TTyLpiText; const AMode: string): string;
 var
   Number: Integer;
 begin
+  if HoldsPackage(ALpi) then
+    Exit(PackageCompilerPart);
   Number := NumberOfMode(ALpi, AMode);
   Result := RootOptions;
   if not IsFirst(ALpi, Number) then
@@ -222,6 +256,8 @@ var
   Part: string;
 begin
   Part := 'ProjectOptions';
+  if HoldsPackage(ALpi) then
+    Part := PackagePart;
   if Pos(RootOptions + '/', APath) > 0 then
     Part := Copy(APath, 1, Pos(RootOptions + '/', APath) +
       Length(RootOptions) - 1);
@@ -497,11 +533,92 @@ end;
 
 function NumberOfPackage(ALpi: TTyLpiText; const AName: string): Integer;
 begin
-  for Result := 1 to ALpi.CountAt(PackagesList) do
+  for Result := 1 to ALpi.CountAt(RequiredList(ALpi)) do
     if SameText(ALpi.ValueAt(Format('%s/#%d/PackageName/Value',
-      [PackagesList, Result])), AName) then
+      [RequiredList(ALpi), Result])), AName) then
       Exit;
   Result := 0;
+end;
+
+procedure AddPackageTo(ALpi: TTyLpiText; const AName: string);
+begin
+  if not HoldsPackage(ALpi) then
+  begin
+    ALpi.AddPackage(AName);
+    Exit;
+  end;
+  if NumberOfPackage(ALpi, AName) > 0 then
+    Exit;
+  ALpi.AppendAt(PackageRequiredList, 'Item', 1, []);
+  ALpi.SetValueAt(Format('%s/#%d/PackageName/Value', [PackageRequiredList,
+    ALpi.CountAt(PackageRequiredList)]), AName);
+end;
+
+function IsUnitKind(const AKind: string): Boolean;
+begin
+  Result := (AKind = FileKindUnit) or EndsStr(' ' + FileKindUnit, AKind);
+end;
+
+function FileAt(ALpi: TTyLpiText; ANumber: Integer): TTyLpkFile;
+var
+  Place: string;
+begin
+  Place := Format('%s/#%d/', [PackageFilesList, ANumber]);
+  Result.Path := SetDirSeparators(ALpi.ValueAt(Place + 'Filename/Value'));
+  Result.UnitName := ALpi.ValueAt(Place + 'UnitName/Value');
+  Result.Kind := ALpi.ValueAt(Place + 'Type/Value', FileKindUnit);
+  Result.Registers := SameText(ALpi.ValueAt(Place +
+    'HasRegisterProc/Value'), OptionOn);
+  Result.IsUsed := SameText(ALpi.ValueAt(Place +
+    'AddToUsesPkgSection/Value', SwitchText(IsUnitKind(Result.Kind))),
+    OptionOn);
+end;
+
+function NumberOfFile(ALpi: TTyLpiText; const APath: string): Integer;
+begin
+  for Result := 1 to ALpi.CountAt(PackageFilesList) do
+    if SameText(FileAt(ALpi, Result).Path, SetDirSeparators(APath)) then
+      Exit;
+  Result := 0;
+end;
+
+procedure PutSwitch(ALpi: TTyLpiText; const APath: string; AOn,
+  ADefault: Boolean);
+begin
+  if AOn = ADefault then
+    ALpi.DeleteValueAt(APath)
+  else
+    ALpi.SetValueAt(APath, SwitchText(AOn));
+end;
+
+procedure WriteFile(ALpi: TTyLpiText; ANumber: Integer;
+  const AFile: TTyLpkFile);
+var
+  Place: string;
+begin
+  Place := Format('%s/#%d/', [PackageFilesList, ANumber]);
+  PutSwitch(ALpi, Place + 'HasRegisterProc/Value', AFile.Registers, False);
+  PutSwitch(ALpi, Place + 'AddToUsesPkgSection/Value', AFile.IsUsed,
+    IsUnitKind(AFile.Kind));
+end;
+
+procedure AddFileTo(ALpi: TTyLpiText; const AFile: TTyLpkFile);
+var
+  Number: Integer;
+  Place: string;
+begin
+  if NumberOfFile(ALpi, AFile.Path) > 0 then
+    Exit;
+  ALpi.AppendAt(PackageFilesList, 'Item', 1, []);
+  Number := ALpi.CountAt(PackageFilesList);
+  Place := Format('%s/#%d/', [PackageFilesList, Number]);
+  ALpi.SetValueAt(Place + 'Filename/Value', Delimited(AFile.Path,
+    DelimOf(ALpi, Place)));
+  if AFile.Kind <> FileKindUnit then
+    ALpi.SetValueAt(Place + 'Type/Value', AFile.Kind);
+  if AFile.UnitName <> '' then
+    ALpi.SetValueAt(Place + 'UnitName/Value', AFile.UnitName);
+  WriteFile(ALpi, Number, AFile);
 end;
 
 procedure Perform(ALpi: TTyLpiText; const AStep: TTyLpiStep;
@@ -527,9 +644,23 @@ begin
     lskRemoveMode:
       RemoveModeFrom(ALpi, AStep.Mode);
     lskAddPackage:
-      ALpi.AddPackage(AStep.Id);
+      AddPackageTo(ALpi, AStep.Id);
     lskDropPackage:
-      ALpi.DropAt(PackagesList, 'Item', 1, NumberOfPackage(ALpi, AStep.Id));
+      ALpi.DropAt(RequiredList(ALpi), 'Item', 1, NumberOfPackage(ALpi,
+        AStep.Id));
+    lskText:
+      if AStep.Value = '' then
+        ALpi.DeleteValueAt(AStep.Id)
+      else
+        ALpi.SetValueAt(AStep.Id, AStep.Value);
+    lskAddFile:
+      AddFileTo(ALpi, AStep.Entry);
+    lskDropFile:
+      ALpi.DropAt(PackageFilesList, 'Item', 1, NumberOfFile(ALpi,
+        AStep.Entry.Path));
+    lskChangeFile:
+      if NumberOfFile(ALpi, AStep.Entry.Path) > 0 then
+        WriteFile(ALpi, NumberOfFile(ALpi, AStep.Entry.Path), AStep.Entry);
   end;
 end;
 
@@ -581,8 +712,11 @@ begin
   FBase := AText;
   FRoot := IncludeTrailingPathDelimiter(ARoot);
   FBook := TTyOptionBook.Create;
-  DescribeLpiOptions(FBook);
   Work;
+  if IsPackage then
+    DescribeLpkOptions(FBook)
+  else
+    DescribeLpiOptions(FBook);
   for Index := 0 to High(FBook.Options) do
     if FBook.Options[Index].Kind = okChoice then
       while Offered(Index) do;
@@ -798,6 +932,7 @@ begin
   Step.Mode := AMode;
   Step.Id := AId;
   Step.Value := AValue;
+  Step.Entry := Default(TTyLpkFile);
   FSteps := Concat(FSteps, [Step]);
 end;
 
@@ -807,8 +942,8 @@ var
   Index, Kept, Last: Integer;
 begin
   Last := High(FSteps);
-  while (Last >= 0) and (FSteps[Last].Kind in [lskValue, lskAddPackage,
-    lskDropPackage]) do
+  while (Last >= 0) and not (FSteps[Last].Kind in [lskAddMode,
+    lskRenameMode, lskRemoveMode]) do
     Dec(Last);
   Kept := Last + 1;
   for Index := Last + 1 to High(FSteps) do
@@ -963,10 +1098,10 @@ var
   Path: string;
 begin
   Result := nil;
-  SetLength(Result, FWork.CountAt(PackagesList));
+  SetLength(Result, FWork.CountAt(RequiredList(FWork)));
   for Index := 0 to High(Result) do
   begin
-    Path := Format('%s/#%d/', [PackagesList, Index + 1]);
+    Path := Format('%s/#%d/', [RequiredList(FWork), Index + 1]);
     Result[Index].Name := FWork.ValueAt(Path + 'PackageName/Value');
     Result[Index].Path := SetDirSeparators(FWork.ValueAt(Path +
       'DefaultFilename/Value'));
@@ -990,6 +1125,71 @@ begin
   if NumberOfPackage(FWork, AName) = 0 then
     Exit;
   AddStep(lskDropPackage, '', AName, '');
+  Work;
+end;
+
+function TTyLpiOptions.IsPackage: Boolean;
+begin
+  Result := HoldsPackage(FWork);
+end;
+
+function TTyLpiOptions.Files: TTyLpkFiles;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  SetLength(Result, FWork.CountAt(PackageFilesList));
+  for Index := 0 to High(Result) do
+    Result[Index] := FileAt(FWork, Index + 1);
+end;
+
+procedure TTyLpiOptions.AddFileStep(AKind: TTyLpiStepKind;
+  const AFile: TTyLpkFile);
+begin
+  AddStep(AKind, '', '', '');
+  FSteps[High(FSteps)].Entry := AFile;
+  Work;
+end;
+
+procedure TTyLpiOptions.AddFile(const AFile: TTyLpkFile);
+begin
+  if NumberOfFile(FWork, AFile.Path) = 0 then
+    AddFileStep(lskAddFile, AFile);
+end;
+
+procedure TTyLpiOptions.DropFile(const APath: string);
+var
+  Dropped: TTyLpkFile;
+begin
+  if NumberOfFile(FWork, APath) = 0 then
+    Exit;
+  Dropped := Default(TTyLpkFile);
+  Dropped.Path := APath;
+  AddFileStep(lskDropFile, Dropped);
+end;
+
+procedure TTyLpiOptions.ChangeFile(const AFile: TTyLpkFile);
+begin
+  if NumberOfFile(FWork, AFile.Path) > 0 then
+    AddFileStep(lskChangeFile, AFile);
+end;
+
+function TTyLpiOptions.TextAt(const APath: string): string;
+begin
+  Result := FWork.ValueAt(APath);
+end;
+
+procedure TTyLpiOptions.PutText(const APath, AValue: string);
+var
+  Index: Integer;
+begin
+  for Index := High(FSteps) downto 0 do
+    if (FSteps[Index].Kind = lskText) and (FSteps[Index].Id = APath) then
+      Delete(FSteps, Index, 1);
+  Work;
+  if TextAt(APath) = AValue then
+    Exit;
+  AddStep(lskText, '', APath, AValue);
   Work;
 end;
 

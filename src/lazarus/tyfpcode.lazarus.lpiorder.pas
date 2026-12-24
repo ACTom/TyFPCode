@@ -26,7 +26,9 @@ const
   LegacyRun = 'ProjectOptions/RunParams/local';
   ModeRun = 'ProjectOptions/RunParams/Modes/#/local';
 
-  ChildOrders: array[0..30] of TTyChildOrder = (
+  PackageCompiler = 'Package/CompilerOptions';
+
+  ChildOrders: array[0..33] of TTyChildOrder = (
     (Parent: ''; Children: 'ProjectOptions CompilerOptions Debugging'),
     (Parent: 'ProjectOptions'; Children: 'Version PathDelim General LazDoc ' +
       'i18n VersionInfo CustomData MacroValues BuildModes PublishOptions ' +
@@ -108,7 +110,17 @@ const
     (Parent: RootOptions + '/Other/ExecuteBefore'; Children: 'Command ' +
       'Parsers CompileReasons'),
     (Parent: RootOptions + '/Other/ExecuteAfter'; Children: 'Command ' +
-      'Parsers CompileReasons')
+      'Parsers CompileReasons'),
+    (Parent: 'Package'; Children: 'PathDelim Name Type BuildMethod ' +
+      'AddToProjectUsesSection Author AutoUpdate CompilerOptions ' +
+      'Description License Version Files AutoIncrementVersionOnBuild ' +
+      'CompatibilityMode IconFile OutputStateFile LazDoc i18n ' +
+      'RequiredPkgs UsageOptions PublishOptions Provides CustomOptions'),
+    (Parent: 'Package/Files/#'; Children: 'Filename Type HasRegisterProc ' +
+      'AddToUsesPkgSection DisableI18NForLFM UnitName ResourceBaseClass ' +
+      'ResourceBaseClassname CustomOptions'),
+    (Parent: 'Package/i18n'; Children: 'EnableI18N OutDir ' +
+      'EnableI18NForLFM')
   );
 
 function OrderAmong(const AParent, AName: string): Integer;
@@ -120,6 +132,9 @@ begin
   Parent := AParent;
   if Copy(Parent, 1, Length(ModeOptions)) = ModeOptions then
     Parent := RootOptions + Copy(Parent, Length(ModeOptions) + 1,
+      Length(Parent))
+  else if Copy(Parent, 1, Length(PackageCompiler)) = PackageCompiler then
+    Parent := RootOptions + Copy(Parent, Length(PackageCompiler) + 1,
       Length(Parent))
   else if Parent = LegacyRun then
     Parent := ModeRun;
