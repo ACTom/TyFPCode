@@ -306,7 +306,7 @@ itself, which made it fail alone too, and takes the length from the text it expe
 
 ### The first window check
 
-The customer began the window check of 0.9.423.0 on 2026-12-24 and found six things. All are changed in 0.9.424.0,
+The customer began the window check of 0.9.423.0 on 2026-12-24 and found five things. All are changed in 0.9.424.0,
 each with a test that failed before:
 
 | Found | Cause | Now |
