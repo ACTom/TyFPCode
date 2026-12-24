@@ -33,6 +33,7 @@ type
     procedure MarksAndEncodingsComeBackAfterARestart;
     procedure TheEncodingIsShownAndChanged;
     procedure ReopeningReadsTheSameBytesAnotherWay;
+    procedure TheSignsStayWhenTheTextIsReplaced;
     procedure ReopeningAsksForUnsavedChanges;
     procedure LineEndingsAreChanged;
     procedure ALostCharacterKeepsTheOldEncoding;
@@ -348,6 +349,23 @@ begin
   AssertEquals('the letter is another', UTF8Encode(UnicodeString(#$4E2D)),
     UTF8Encode(Editor.Text));
   AssertFalse('nothing is to be saved', Form.Controller.Document.Modified);
+end;
+
+procedure TMainFormEditorDeskTests.TheSignsStayWhenTheTextIsReplaced;
+begin
+  SetFallbackCodePage(CodePageGbk);
+  Open('a.txt', #$A4#$A4#10'two'#10'three');
+  Put(2);
+  Press(VK_F11, [ssCtrl]);
+  Form.Poll;
+  AssertTrue('the line has its sign', Editor.Strings.Bookmarks.Find(1) >= 0);
+  Run('workbench.encoding');
+  Pick('reopen:cp950');
+  Form.Poll;
+  AssertEquals('it is another text', UTF8Encode(UnicodeString(#$4E2D)),
+    UTF8Encode(Editor.Strings.Lines[0]));
+  AssertTrue('and still has the sign',
+    Editor.Strings.Bookmarks.Find(1) >= 0);
 end;
 
 procedure TMainFormEditorDeskTests.ReopeningAsksForUnsavedChanges;

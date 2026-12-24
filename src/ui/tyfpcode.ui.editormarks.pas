@@ -20,6 +20,7 @@ type
   private
     FEditors: array of TATSynEdit;
     FShown: string;
+    FSigns: Integer;
     procedure Apply(AEditor: TATSynEdit; const AKinds: array of Integer);
     function FlagOf(const ARect: TRect): TRect;
     procedure DrawFlag(ACanvas: TCanvas; const ARect: TRect;
@@ -209,6 +210,16 @@ var
     Signature := Signature + ',' + IntToStr(ALine) + ':' + IntToStr(AKind);
   end;
 
+  function SignsAreThere: Boolean;
+  var
+    Each: TATSynEdit;
+  begin
+    for Each in FEditors do
+      if Each.Strings.Bookmarks.Count < FSigns then
+        Exit(False);
+    Result := True;
+  end;
+
 begin
   Kinds := nil;
   Signature := APath + '|' + IntToStr(FEditors[0].Strings.Count);
@@ -221,11 +232,12 @@ begin
     Take(Mark.Line, EditorMarkBookmark or ((Mark.Tag + 1) shl
       EditorMarkNumberShift));
   Take(ACurrentLine, EditorMarkCurrent);
-  if Signature = FShown then
+  if (Signature = FShown) and SignsAreThere then
     Exit;
   FShown := Signature;
   for Editor in FEditors do
     Apply(Editor, Kinds);
+  FSigns := FEditors[0].Strings.Bookmarks.Count;
 end;
 
 end.
