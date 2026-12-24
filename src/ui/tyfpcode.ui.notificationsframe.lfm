@@ -23,6 +23,7 @@ object TyNotificationsFrame: TTyNotificationsFrame
     BorderSpacing.Top = 4
     Caption = 'Clear All'
     GlyphName = 'check-check'
+    GlyphSize = 14
     StyleClass = 'ghost'
     TabOrder = 1
   end

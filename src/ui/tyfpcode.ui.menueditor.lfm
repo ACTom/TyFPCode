@@ -37,6 +37,7 @@ object TyMenuEditorFrame: TTyMenuEditorFrame
       BorderSpacing.Bottom = 3
       Caption = ''
       GlyphName = 'plus'
+      GlyphSize = 14
       Hint = 'Add an item after this one (Ins)'
       ShowCaption = False
       ShowHint = True
@@ -54,6 +55,7 @@ object TyMenuEditorFrame: TTyMenuEditorFrame
       BorderSpacing.Bottom = 3
       Caption = ''
       GlyphName = 'corner-down-right'
+      GlyphSize = 14
       Hint = 'Add an item inside this one (Ctrl+Ins)'
       ShowCaption = False
       ShowHint = True
@@ -71,6 +73,7 @@ object TyMenuEditorFrame: TTyMenuEditorFrame
       BorderSpacing.Bottom = 3
       Caption = ''
       GlyphName = 'separator-horizontal'
+      GlyphSize = 14
       Hint = 'Add a separator after this one'
       ShowCaption = False
       ShowHint = True
@@ -88,6 +91,7 @@ object TyMenuEditorFrame: TTyMenuEditorFrame
       BorderSpacing.Bottom = 3
       Caption = ''
       GlyphName = 'trash-2'
+      GlyphSize = 14
       Hint = 'Delete (Del)'
       ShowCaption = False
       ShowHint = True
@@ -105,6 +109,7 @@ object TyMenuEditorFrame: TTyMenuEditorFrame
       BorderSpacing.Bottom = 3
       Caption = ''
       GlyphName = 'arrow-up'
+      GlyphSize = 14
       Hint = 'Move up (Ctrl+Up)'
       ShowCaption = False
       ShowHint = True
@@ -122,6 +127,7 @@ object TyMenuEditorFrame: TTyMenuEditorFrame
       BorderSpacing.Bottom = 3
       Caption = ''
       GlyphName = 'arrow-down'
+      GlyphSize = 14
       Hint = 'Move down (Ctrl+Down)'
       ShowCaption = False
       ShowHint = True
@@ -139,6 +145,7 @@ object TyMenuEditorFrame: TTyMenuEditorFrame
       BorderSpacing.Bottom = 3
       Caption = ''
       GlyphName = 'indent-decrease'
+      GlyphSize = 14
       Hint = 'Move out of its submenu (Ctrl+Left)'
       ShowCaption = False
       ShowHint = True
@@ -156,6 +163,7 @@ object TyMenuEditorFrame: TTyMenuEditorFrame
       BorderSpacing.Bottom = 3
       Caption = ''
       GlyphName = 'indent-increase'
+      GlyphSize = 14
       Hint = 'Move into the item above (Ctrl+Right)'
       ShowCaption = False
       ShowHint = True
@@ -173,6 +181,7 @@ object TyMenuEditorFrame: TTyMenuEditorFrame
       BorderSpacing.Bottom = 3
       Caption = ''
       GlyphName = 'zap'
+      GlyphSize = 14
       Hint = 'Go to its OnClick handler (Enter)'
       ShowCaption = False
       ShowHint = True

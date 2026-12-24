@@ -5,7 +5,12 @@ unit tyfpcode.ui.icons;
 interface
 
 uses
-  Contnrs, tyControls.Icons.Lucide;
+  Contnrs, tyControls.GlyphButtons, tyControls.Icons.Lucide;
+
+const
+  ListIconSize = 16;
+  MenuIconSize = 14;
+  ToolIconSize = 14;
 
 type
   TTyIconStore = class
@@ -15,7 +20,7 @@ type
     FImages: TTyLucideImageList;
     FIndexes: TFPDataHashTable;
   public
-    constructor Create;
+    constructor Create(ASize: Integer = ListIconSize);
     destructor Destroy; override;
     procedure BeginUpdate;
     procedure EndUpdate;
@@ -24,6 +29,8 @@ type
   end;
 
 function TyFPCodeIcons: TTyIconStore;
+function TyFPCodeMenuIcons: TTyIconStore;
+procedure GiveToolIcon(AButton: TTySpeedButton; const AIcon: string);
 
 implementation
 
@@ -32,6 +39,7 @@ uses
 
 var
   SharedIcons: TTyIconStore = nil;
+  SharedMenuIcons: TTyIconStore = nil;
 
 function TyFPCodeIcons: TTyIconStore;
 begin
@@ -40,11 +48,26 @@ begin
   Result := SharedIcons;
 end;
 
-constructor TTyIconStore.Create;
+function TyFPCodeMenuIcons: TTyIconStore;
+begin
+  if not Assigned(SharedMenuIcons) then
+    SharedMenuIcons := TTyIconStore.Create(MenuIconSize);
+  Result := SharedMenuIcons;
+end;
+
+procedure GiveToolIcon(AButton: TTySpeedButton; const AIcon: string);
+begin
+  AButton.IconFont := TyLucideFont;
+  AButton.GlyphName := AIcon;
+  AButton.GlyphSize := ToolIconSize;
+end;
+
+constructor TTyIconStore.Create(ASize: Integer);
 begin
   inherited Create;
   FIndexes := TFPDataHashTable.Create;
   FImages := TTyLucideImageList.Create(nil);
+  FImages.DefaultSize := ASize;
 end;
 
 destructor TTyIconStore.Destroy;
@@ -87,6 +110,7 @@ begin
 end;
 
 finalization
+  FreeAndNil(SharedMenuIcons);
   FreeAndNil(SharedIcons);
 
 end.

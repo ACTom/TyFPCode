@@ -67,6 +67,8 @@ type
     procedure SwitchingThemeRecoloursEveryEditorAtOnce;
     procedure EveryEditorUsesSquareScrollbarsInBothThemes;
     procedure WhatStandsOnTheTitleBarHasItsInk;
+    procedure IconsHaveOneSizeForTheirPlace;
+    procedure AMenuLeavesRoomAroundItsIcons;
     procedure NoEditorShapesLigaturesItsFontDoesNotHave;
     procedure AnEditorThatGrowsCarriesNoOldPictureOver;
     procedure EditorScrollbarsTrackBothAxesAndReachTheLastPixel;
@@ -102,7 +104,8 @@ type
 implementation
 
 uses
-  ATSynEdit_Scrollbar, tyControls.ScrollBar, tyControls.Controller;
+  ATSynEdit_Scrollbar, tyControls.ScrollBar, tyControls.Controller,
+  tyControls.Menu;
 
 type
   TTyStyledControlAccess = class(TTyCustomControl);
@@ -114,6 +117,7 @@ function QueryPerformanceFrequency(out AFrequency: Int64): LongBool; stdcall;
   external 'kernel32.dll';
 
 const
+  ThemeNames: array[TTyProductTheme] of string = ('dark', 'light');
   EditorNames: array[0..2] of string = ('CodeEditor', 'SecondEditor',
     'ThirdEditor');
 
@@ -258,6 +262,127 @@ begin
       CheckBar(View.ScrollbarImplVert.Control, sbVertical);
       CheckBar(View.ScrollbarImplHorz.Control, sbHorizontal);
     end;
+  end;
+end;
+
+procedure TMainFormShellTests.IconsHaveOneSizeForTheirPlace;
+begin
+  AssertTrue('the window has many icons', CheckIconSizes(FForm) > 20);
+end;
+
+procedure TMainFormShellTests.AMenuLeavesRoomAroundItsIcons;
+const
+  EditMenu = 1;
+  IconSize = 14;
+  Edge = 6;
+  LeastRoom = 4;
+  Strong = 30;
+var
+  Menus_: TTyMenuBar;
+  Picture: Graphics.TBitmap;
+  Theme: TTyProductTheme;
+
+  function Inked(X, Y: Integer): Boolean;
+  var
+    Ground, Ink: TColor;
+  begin
+    Ground := Picture.Canvas.Pixels[Edge, Picture.Height div 2];
+    Ink := Picture.Canvas.Pixels[X, Y];
+    Result := Abs(Integer(Red(Ink)) - Red(Ground)) +
+      Abs(Integer(Green(Ink)) - Green(Ground)) +
+      Abs(Integer(Blue(Ink)) - Blue(Ground)) > Strong;
+  end;
+
+  function LineHasInk(AY, ALeft, ARight: Integer): Boolean;
+  var
+    X: Integer;
+  begin
+    for X := ALeft to ARight do
+      if Inked(X, AY) then
+        Exit(True);
+    Result := False;
+  end;
+
+  function IsRule(AY: Integer): Boolean;
+  var
+    X: Integer;
+  begin
+    for X := Picture.Width div 4 to Picture.Width div 2 do
+      if not Inked(X, AY) then
+        Exit(False);
+    Result := True;
+  end;
+
+  function ColumnHasInk(AX: Integer): Boolean;
+  var
+    Y: Integer;
+  begin
+    for Y := Edge to Picture.Height - Edge do
+      if Inked(AX, Y) and not IsRule(Y) then
+        Exit(True);
+    Result := False;
+  end;
+
+  procedure CheckPicture(const AName: string);
+  var
+    Bottom, First, Last, Rows, Text_, Top_, Y: Integer;
+  begin
+    First := Edge;
+    while not ColumnHasInk(First) do
+      Inc(First);
+    Last := First;
+    while ColumnHasInk(Last + 1) do
+      Inc(Last);
+    Text_ := Last + 1;
+    while not ColumnHasInk(Text_) do
+      Inc(Text_);
+    AssertTrue(Format('%s: the icons are %d wide', [AName,
+      Last - First + 1]), Last - First + 1 <= IconSize);
+    AssertTrue(Format('%s: the icons are %d wide, too small', [AName,
+      Last - First + 1]), Last - First + 1 >= IconSize - 3);
+    AssertTrue(Format('%s: %d pixels between icon and text', [AName,
+      Text_ - Last - 1]), Text_ - Last - 1 >= LeastRoom);
+    Rows := 0;
+    Top_ := 0;
+    Bottom := -LeastRoom;
+    for Y := Edge to Picture.Height - Edge do
+    begin
+      if IsRule(Y) or not LineHasInk(Y, First, Last) then
+        Continue;
+      if Y - Bottom > LeastRoom then
+      begin
+        Top_ := Y;
+        Inc(Rows);
+      end;
+      Bottom := Y;
+      AssertTrue(Format('%s: icons that nearly touch are %d high', [AName,
+        Bottom - Top_ + 1]), Bottom - Top_ + 1 <= IconSize);
+    end;
+    AssertEquals(AName + ': the entries with an icon', 7, Rows);
+  end;
+
+begin
+  FForm.Show;
+  Menus_ := Named('MenuBar') as TTyMenuBar;
+  Picture := Graphics.TBitmap.Create;
+  try
+    for Theme := Low(TTyProductTheme) to High(TTyProductTheme) do
+    begin
+      FForm.SelectTheme(Theme);
+      Menus_.OpenTopForTest(EditMenu);
+      Application.ProcessMessages;
+      Picture.PixelFormat := pf32bit;
+      Picture.SetSize(Menus_.PopupForTest.ViewForTest.Width,
+        Menus_.PopupForTest.ViewForTest.Height);
+      Menus_.PopupForTest.ViewForTest.PaintTo(Picture.Canvas, 0, 0);
+      Menus_.PopupForTest.CloseAll;
+      Application.ProcessMessages;
+      CheckPicture(ThemeNames[Theme]);
+      AssertEquals('no icon is drawn only when a menu opens', 1,
+        (Named('MainMenu') as TMainMenu).Images.ResolutionCount);
+    end;
+  finally
+    Picture.Free;
   end;
 end;
 

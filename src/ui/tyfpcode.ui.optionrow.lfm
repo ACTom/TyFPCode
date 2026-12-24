@@ -32,6 +32,7 @@ object TyOptionRowFrame: TTyOptionRowFrame
     Width = 24
     Caption = ''
     GlyphName = 'undo-2'
+    GlyphSize = 14
     Hint = 'Reset to the Default'
     ShowCaption = False
     ShowHint = True

@@ -1649,7 +1649,7 @@ procedure TMainForm.BuildWorkbenchMenu;
 begin
   FMainMenu := TMainMenu.Create(Self);
   FMainMenu.Name := 'MainMenu';
-  FMainMenu.Images := TyFPCodeIcons.Images;
+  FMainMenu.Images := TyFPCodeMenuIcons.Images;
   FCommandMenu := TTyCommandMenu.Create(Self, FCenterRegistry, FKeybindings);
   FCommandMenu.OnFill := @FillMenuList;
   FCommandMenu.OnPick := @PickFromMenuList;
@@ -1861,7 +1861,7 @@ begin
       end;
     PrefMenuIcons:
       if FPreferences.Flag(PrefMenuIcons) then
-        FMainMenu.Images := TyFPCodeIcons.Images
+        FMainMenu.Images := TyFPCodeMenuIcons.Images
       else
         FMainMenu.Images := nil;
     PrefLazarusFolder:
@@ -3159,8 +3159,7 @@ begin
   FSplitEditorButton.Align := alRight;
   FSplitEditorButton.Width := Scale96ToForm(28);
   FSplitEditorButton.StyleClass := 'ghost';
-  FSplitEditorButton.IconFont := TyLucideFont;
-  FSplitEditorButton.GlyphName := 'columns-2';
+  GiveToolIcon(FSplitEditorButton, 'columns-2');
   FSplitEditorButton.ShowCaption := False;
   FSplitEditorButton.Hint := SplitEditorHint;
   FSplitEditorButton.ShowHint := True;
@@ -3669,8 +3668,7 @@ begin
   FTerminalNewButton.Width := 24;
   FTerminalNewButton.Height := 22;
   FTerminalNewButton.StyleClass := 'ghost';
-  FTerminalNewButton.IconFont := TyLucideFont;
-  FTerminalNewButton.GlyphName := 'plus';
+  GiveToolIcon(FTerminalNewButton, 'plus');
   FTerminalNewButton.ShowCaption := False;
   FTerminalNewButton.Hint := 'New terminal';
   FTerminalNewButton.ShowHint := True;
@@ -3685,8 +3683,7 @@ begin
   FTerminalCloseButton.Width := 24;
   FTerminalCloseButton.Height := 22;
   FTerminalCloseButton.StyleClass := 'ghost';
-  FTerminalCloseButton.IconFont := TyLucideFont;
-  FTerminalCloseButton.GlyphName := 'x';
+  GiveToolIcon(FTerminalCloseButton, 'x');
   FTerminalCloseButton.ShowCaption := False;
   FTerminalCloseButton.Hint := 'Close terminal';
   FTerminalCloseButton.ShowHint := True;
@@ -3707,8 +3704,7 @@ begin
   FTerminalRenameButton.Width := 24;
   FTerminalRenameButton.Height := 22;
   FTerminalRenameButton.StyleClass := 'ghost';
-  FTerminalRenameButton.IconFont := TyLucideFont;
-  FTerminalRenameButton.GlyphName := 'square-pen';
+  GiveToolIcon(FTerminalRenameButton, 'square-pen');
   FTerminalRenameButton.ShowCaption := False;
   FTerminalRenameButton.Hint := 'Rename terminal';
   FTerminalRenameButton.ShowHint := True;
@@ -3765,8 +3761,7 @@ begin
   ProjectsBuildAllButton.Width := 24;
   ProjectsBuildAllButton.Height := 22;
   ProjectsBuildAllButton.StyleClass := 'ghost';
-  ProjectsBuildAllButton.IconFont := TyLucideFont;
-  ProjectsBuildAllButton.GlyphName := 'hammer';
+  GiveToolIcon(ProjectsBuildAllButton, 'hammer');
   ProjectsBuildAllButton.ShowCaption := False;
   ProjectsBuildAllButton.Hint := ProjectsBuildAllHint;
   ProjectsBuildAllButton.ShowHint := True;
@@ -3781,8 +3776,7 @@ begin
   ProjectsCollapseButton.Width := 24;
   ProjectsCollapseButton.Height := 22;
   ProjectsCollapseButton.StyleClass := 'ghost';
-  ProjectsCollapseButton.IconFont := TyLucideFont;
-  ProjectsCollapseButton.GlyphName := 'chevrons-down-up';
+  GiveToolIcon(ProjectsCollapseButton, 'chevrons-down-up');
   ProjectsCollapseButton.ShowCaption := False;
   ProjectsCollapseButton.Hint := ProjectsCollapseAllHint;
   ProjectsCollapseButton.ShowHint := True;
@@ -6188,8 +6182,7 @@ var
     Button.Width := 76;
     Button.Height := 22;
     Button.StyleClass := 'ghost';
-    Button.IconFont := TyLucideFont;
-    Button.GlyphName := AGlyph;
+    GiveToolIcon(Button, AGlyph);
     Button.AutoSize := False;
     Button.Constraints.MinHeight := 22;
     Button.OnClick := AHandler;

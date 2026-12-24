@@ -39,6 +39,7 @@ object TyExplorerSectionsFrame: TTyExplorerSectionsFrame
           Constraints.MinHeight = 22
           Constraints.MinWidth = 24
           GlyphName = 'refresh-cw'
+          GlyphSize = 14
           Hint = 'Refresh Explorer'
           ShowCaption = False
           ShowHint = True

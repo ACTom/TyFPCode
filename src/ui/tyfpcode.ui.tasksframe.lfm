@@ -23,6 +23,7 @@ object TyTasksFrame: TTyTasksFrame
       Align = alLeft
       Caption = ''
       GlyphName = 'play'
+      GlyphSize = 14
       Hint = 'Run Task'
       ShowCaption = False
       ShowHint = True
@@ -36,6 +37,7 @@ object TyTasksFrame: TTyTasksFrame
       Align = alLeft
       Caption = ''
       GlyphName = 'square'
+      GlyphSize = 14
       Hint = 'Stop Task'
       ShowCaption = False
       ShowHint = True

@@ -27,6 +27,7 @@ object TyComponentPaletteFrame: TTyComponentPaletteFrame
       BorderSpacing.Bottom = 4
       Caption = ''
       GlyphName = 'layout-grid'
+      GlyphSize = 14
       GroupIndex = 1
       Hint = 'Show icons only'
       ShowCaption = False
@@ -45,6 +46,7 @@ object TyComponentPaletteFrame: TTyComponentPaletteFrame
       BorderSpacing.Bottom = 4
       Caption = ''
       GlyphName = 'package-plus'
+      GlyphSize = 14
       Hint = 'Designer packages'
       ShowCaption = False
       ShowHint = True

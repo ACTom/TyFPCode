@@ -39,6 +39,7 @@ object TyFindBarFrame: TTyFindBarFrame
       BorderSpacing.Bottom = 4
       Caption = ''
       GlyphName = 'case-sensitive'
+      GlyphSize = 14
       GroupIndex = 1
       Hint = 'Match Case'
       ShowCaption = False
@@ -57,6 +58,7 @@ object TyFindBarFrame: TTyFindBarFrame
       BorderSpacing.Bottom = 4
       Caption = ''
       GlyphName = 'whole-word'
+      GlyphSize = 14
       GroupIndex = 2
       Hint = 'Match Whole Word'
       ShowCaption = False
@@ -74,6 +76,7 @@ object TyFindBarFrame: TTyFindBarFrame
       BorderSpacing.Bottom = 4
       Caption = ''
       GlyphName = 'arrow-up'
+      GlyphSize = 14
       Hint = 'Previous Match'
       ShowCaption = False
       ShowHint = True
@@ -90,6 +93,7 @@ object TyFindBarFrame: TTyFindBarFrame
       BorderSpacing.Bottom = 4
       Caption = ''
       GlyphName = 'arrow-down'
+      GlyphSize = 14
       Hint = 'Next Match'
       ShowCaption = False
       ShowHint = True
@@ -106,6 +110,7 @@ object TyFindBarFrame: TTyFindBarFrame
       BorderSpacing.Bottom = 4
       Caption = ''
       GlyphName = 'x'
+      GlyphSize = 14
       Hint = 'Close'
       ShowCaption = False
       ShowHint = True

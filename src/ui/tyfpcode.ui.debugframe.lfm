@@ -19,6 +19,7 @@ object TyRunDebugFrame: TTyRunDebugFrame
       Width = 24
       Caption = ''
       GlyphName = 'play'
+      GlyphSize = 14
       Hint = 'Start Debugging (Shift+F9) or Continue (F9)'
       ShowCaption = False
       ShowHint = True
@@ -30,6 +31,7 @@ object TyRunDebugFrame: TTyRunDebugFrame
       Width = 24
       Caption = ''
       GlyphName = 'pause'
+      GlyphSize = 14
       Hint = 'Pause'
       ShowCaption = False
       ShowHint = True
@@ -41,6 +43,7 @@ object TyRunDebugFrame: TTyRunDebugFrame
       Width = 24
       Caption = ''
       GlyphName = 'redo-2'
+      GlyphSize = 14
       Hint = 'Step Over (F8)'
       ShowCaption = False
       ShowHint = True
@@ -52,6 +55,7 @@ object TyRunDebugFrame: TTyRunDebugFrame
       Width = 24
       Caption = ''
       GlyphName = 'arrow-down-to-line'
+      GlyphSize = 14
       Hint = 'Step Into (F7)'
       ShowCaption = False
       ShowHint = True
@@ -63,6 +67,7 @@ object TyRunDebugFrame: TTyRunDebugFrame
       Width = 24
       Caption = ''
       GlyphName = 'arrow-up-from-line'
+      GlyphSize = 14
       Hint = 'Step Out (Shift+F8)'
       ShowCaption = False
       ShowHint = True
@@ -74,6 +79,7 @@ object TyRunDebugFrame: TTyRunDebugFrame
       Width = 24
       Caption = ''
       GlyphName = 'square'
+      GlyphSize = 14
       Hint = 'Stop Debugging (Ctrl+F2)'
       ShowCaption = False
       ShowHint = True

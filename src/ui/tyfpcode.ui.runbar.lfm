@@ -42,6 +42,7 @@ object TyRunBarFrame: TTyRunBarFrame
     Top = 0
     Width = 32
     GlyphName = 'hammer'
+    GlyphSize = 16
     ShowCaption = False
     StyleClass = 'ghost'
     Hint = 'Build (Ctrl+F9)'
@@ -54,6 +55,7 @@ object TyRunBarFrame: TTyRunBarFrame
     Top = 0
     Width = 32
     GlyphName = 'play'
+    GlyphSize = 16
     ShowCaption = False
     StyleClass = 'ghost'
     Hint = 'Run (F9)'
@@ -66,6 +68,7 @@ object TyRunBarFrame: TTyRunBarFrame
     Top = 0
     Width = 32
     GlyphName = 'bug-play'
+    GlyphSize = 16
     ShowCaption = False
     StyleClass = 'ghost'
     Hint = 'Debug (Shift+F9)'
@@ -78,6 +81,7 @@ object TyRunBarFrame: TTyRunBarFrame
     Top = 0
     Width = 32
     GlyphName = 'square'
+    GlyphSize = 16
     ShowCaption = False
     StyleClass = 'ghost'
     Hint = 'Stop (Ctrl+F2)'

@@ -96,7 +96,7 @@ var
   Parent: TMenuItem;
 begin
   Parent := ARoot;
-  TyFPCodeIcons.BeginUpdate;
+  TyFPCodeMenuIcons.BeginUpdate;
   try
     for Entry in AEntries do
       case Entry.Part of
@@ -124,7 +124,7 @@ begin
           end;
       end;
   finally
-    TyFPCodeIcons.EndUpdate;
+    TyFPCodeMenuIcons.EndUpdate;
   end;
 end;
 
@@ -140,7 +140,7 @@ begin
   AItem.Checked := Command.Checked;
   AItem.Hint := Command.Reason;
   AItem.ShortCut := ChordShortCut(FKeys.ChordOf(AItem.CommandId));
-  AItem.ImageIndex := TyFPCodeIcons.IndexOf(Command.Icon);
+  AItem.ImageIndex := TyFPCodeMenuIcons.IndexOf(Command.Icon);
 end;
 
 procedure TTyCommandMenu.FillList(AParent: TTyCommandItem);

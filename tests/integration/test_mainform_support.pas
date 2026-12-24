@@ -50,12 +50,48 @@ var
   QueuedTerminalProviders: array of TQueuedTerminalProvider;
 
 function LivesInside(AControl, AAncestor: TComponent): Boolean;
+function CheckIconSizes(AForm: TMainForm): Integer;
 
 implementation
+
+uses
+  fpcunit, tyControls.GlyphButtons;
 
 var
   QueuedBrowserOpenedUrl: string;
   QueuedBrowserOpenCount: Integer;
+
+function CheckIconSizes(AForm: TMainForm): Integer;
+const
+  TitleBarSize = 16;
+  ToolSize = 14;
+
+  procedure Check(AOwner: TComponent);
+  var
+    Index, Wanted: Integer;
+    Part: TComponent;
+  begin
+    for Index := 0 to AOwner.ComponentCount - 1 do
+    begin
+      Part := AOwner.Components[Index];
+      if (Part is TTySpeedButton) and
+        (TTySpeedButton(Part).GlyphName <> '') then
+      begin
+        Wanted := ToolSize;
+        if LivesInside(Part, AForm.AppTitleBar) then
+          Wanted := TitleBarSize;
+        TAssert.AssertEquals('the icon of ' + Part.Name, Wanted,
+          TTySpeedButton(Part).GlyphSize);
+        Inc(Result);
+      end;
+      Check(Part);
+    end;
+  end;
+
+begin
+  Result := 0;
+  Check(AForm);
+end;
 
 function LivesInside(AControl, AAncestor: TComponent): Boolean;
 var
