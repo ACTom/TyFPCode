@@ -14,6 +14,7 @@ const
   RevisionWorkingTree = '';
   RevisionNothing = '-';
   HistoryPageSize = 200;
+  FileLookEveryMs = QWord(1000);
   LargestComparedBytes = 16 * 1024 * 1024;
 
 type
@@ -42,6 +43,7 @@ type
   private
     FAsked: Integer;
     FComparison: TTyComparison;
+    FFileStamp: string;
     FFailure: string;
     FJobs: TTyBackgroundJobs;
     FLeft: TTyBlob;
@@ -133,6 +135,7 @@ type
     FHistoryPage: Integer;
     FIndexId: string;
     FKey: string;
+    FLookedAt: QWord;
     FMode: string;
     FOnDone: TTyRepositoryDone;
     FOnText: TTyGitTextEvent;
@@ -154,6 +157,7 @@ type
     procedure HandleReader(const AAnswer: TTyGitAnswer);
     procedure HandleText(const AText: string);
     procedure HandleWorker(const AAnswer: TTyGitAnswer);
+    procedure LookAtFiles;
     procedure ReadDifference(ADifference: TTyDifference);
     procedure SetRoot(const AValue: string);
     procedure TakeComparison(ADifference: TTyDifference);
@@ -406,6 +410,7 @@ end;
 procedure TTyRepositoryDesk.FinishAction(ASucceeded: Boolean;
   const AText: string);
 var
+  Difference: TTyDifference;
   Done: TTyRepositoryAction;
 begin
   Done := FAction;
@@ -415,6 +420,10 @@ begin
   if FTemporary <> '' then
     SysUtils.DeleteFile(FTemporary);
   FTemporary := '';
+  if Done in [rpaStage, rpaUnstage] then
+    for Difference in FDifferences do
+      if Difference.Spec.Path = FPath then
+        Difference.FWanted := True;
   if ASucceeded and FBranchesKnown and
     (Done in [rpaFetch, rpaPull, rpaPush, rpaSwitch, rpaCreateBranch]) then
     AskBranches;
@@ -692,8 +701,33 @@ begin
   FDifferences[High(FDifferences)] := Result;
 end;
 
+function StampOfFile(const APath: string): string;
+var
+  Info: TSearchRec;
+begin
+  Result := '';
+  if FindFirst(APath, faAnyFile, Info) = 0 then
+    Result := IntToStr(Info.Size) + ':' + IntToStr(Info.Time);
+  FindClose(Info);
+end;
+
+procedure TTyRepositoryDesk.LookAtFiles;
+var
+  Difference: TTyDifference;
+begin
+  if GetTickCount64 < FLookedAt + FileLookEveryMs then
+    Exit;
+  FLookedAt := GetTickCount64;
+  for Difference in FDifferences do
+    if (Difference.Spec.Right = RevisionWorkingTree) and
+      Difference.FReady and (Difference.FFileStamp <>
+      StampOfFile(FullPath(Difference.Spec.Path))) then
+      Difference.FWanted := True;
+end;
+
 procedure TTyRepositoryDesk.ReadDifference(ADifference: TTyDifference);
 begin
+  ADifference.FFileStamp := StampOfFile(FullPath(ADifference.Spec.Path));
   ADifference.FWanted := False;
   FReader.Forget(ADifference.FAsked);
   ADifference.FJobs.Forget;
@@ -1039,6 +1073,7 @@ var
 begin
   FWorker.Poll;
   FReader.Poll;
+  LookAtFiles;
   for Difference in FDifferences do
   begin
     if Difference.FWanted then

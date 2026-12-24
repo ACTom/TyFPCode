@@ -33,6 +33,8 @@ type
     property Lexer: TTyLineLexer read FLexer;
   end;
 
+function CodeColourOf(AKind: TTyTokenKind): TColor;
+
 implementation
 
 uses
@@ -50,6 +52,11 @@ const
     '--code-attribute', '--code-key', '--code-heading', '--code-emphasis',
     '--code-link', '--code-inline-code', '--code-variable', '--code-inserted',
     '--code-deleted');
+
+function CodeColourOf(AKind: TTyTokenKind): TColor;
+begin
+  Result := ThemeTokenColor(TokenColourNames[AKind]);
+end;
 
 constructor TTyLexerHighlighter.Create(AOwner: TComponent; ALexer: TTyLineLexer);
 begin

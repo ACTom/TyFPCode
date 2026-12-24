@@ -7,17 +7,19 @@ interface
 uses
   tyfpcode.app.commandcenter, tyfpcode.build.platforms,
   tyfpcode.core.buildcontext, tyfpcode.core.document,
-  tyfpcode.core.encodings;
+  tyfpcode.core.encodings, tyfpcode.vcs.gitlog;
 
 const
   PickReopenPrefix = 'reopen:';
   PickSavePrefix = 'save:';
   PickLineEndingPrefix = 'line:';
+  PickSwitchPrefix = 'switch:';
+  PickCreatePrefix = 'create:';
 
 type
   TTyQuickPickList = (qplCommands, qplQuickOpen, qplBuildContext, qplLaunch,
     qplToolchain, qplOperations, qplGoToLine, qplEncoding, qplLineEnding,
-    qplSymbols, qplUnits);
+    qplSymbols, qplUnits, qplBranches);
 
   TTyPickItem = record
     Id, Title, Detail, Icon: string;
@@ -46,6 +48,8 @@ function ToolchainPickItems(const AIds: array of string;
   const ABound: string): TTyPickItems;
 function EncodingPickItems(const ACurrent: TTyTextCoding): TTyPickItems;
 function LineEndingPickItems(ACurrent: TTyLineEnding): TTyPickItems;
+function BranchPickItems(const ABranches: TTyBranches; AKnown: Boolean;
+  const AQuery: string): TTyPickItems;
 function TryPickedCoding(const AId, APrefix: string;
   out ACoding: TTyTextCoding): Boolean;
 function TryPickedLineEnding(const AId: string;
@@ -77,6 +81,10 @@ resourcestring
   PickDetailWindows = 'Windows';
   PickDetailUnix = 'Linux and macOS';
   PickDetailOldMac = 'Classic Mac OS';
+  PickCreateBranchFormat = 'Create branch %s';
+  PickDetailCreateBranch = 'from the last commit, and switch to it';
+  PickNoBranchNameFormat = '%s cannot be the name of a branch.';
+  PickReadingBranches = 'Reading the branches...';
 
 const
   CenterKindIcons: array[TTyCenterItemKind] of string = ('zap', 'file-text',
@@ -315,6 +323,78 @@ begin
   AppendPick(Result, MakePick(PickLineEndingPrefix + 'cr',
     PickLineEndingCr, PickDetailOldMac, 'corner-down-left',
     ACurrent = tleCr));
+end;
+
+function BranchPickItems(const ABranches: TTyBranches; AKnown: Boolean;
+  const AQuery: string): TTyPickItems;
+var
+  Branch: TTyBranch;
+  Item: TTyPickItem;
+  Wanted: string;
+
+  function IsFollowed(const ARemote: TTyBranch): Boolean;
+  var
+    Local: TTyBranch;
+  begin
+    for Local in ABranches do
+      if (Local.Remote = '') and ((Local.Upstream = ARemote.Name) or
+        (Local.Name = Copy(ARemote.Name, Length(ARemote.Remote) + 2,
+        MaxInt))) then
+        Exit(True);
+    Result := False;
+  end;
+
+  procedure Offer(ARemote: Boolean);
+  begin
+    for Branch in ABranches do
+    begin
+      if ((Branch.Remote <> '') <> ARemote) or
+        (ARemote and IsFollowed(Branch)) then
+        Continue;
+      Item := MakePick(PickSwitchPrefix + Branch.Name, Branch.Name,
+        Branch.Subject, 'git-branch', Branch.Current);
+      if Branch.Track <> '' then
+        Item.Detail := Branch.Track + '  ' + Item.Detail;
+      if ARemote then
+        Item.Icon := 'cloud';
+      AppendPick(Result, Item);
+    end;
+  end;
+
+  function IsThere: Boolean;
+  begin
+    for Branch in ABranches do
+      if (Branch.Remote = '') and (Branch.Name = Wanted) then
+        Exit(True);
+    Result := False;
+  end;
+
+begin
+  Result := nil;
+  Wanted := Trim(AQuery);
+  Offer(False);
+  Offer(True);
+  Result := FilterPickItems(Result, Wanted);
+  if (Wanted <> '') and not IsThere then
+  begin
+    Item := MakePick(PickCreatePrefix + Wanted,
+      Format(PickCreateBranchFormat, [Wanted]), PickDetailCreateBranch,
+      'plus', False);
+    if not IsBranchName(Wanted) then
+    begin
+      Item.Title := Format(PickNoBranchNameFormat, [Wanted]);
+      Item.Detail := '';
+      Item.Icon := 'info';
+      Item.Enabled := False;
+    end;
+    AppendPick(Result, Item);
+  end;
+  if (Result = nil) and not AKnown then
+  begin
+    AppendPick(Result, MakePick('', PickReadingBranches, '', 'info',
+      False));
+    Result[0].Enabled := False;
+  end;
 end;
 
 function TryPickedLineEnding(const AId: string;

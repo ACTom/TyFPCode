@@ -6,10 +6,114 @@ object TySourceControlFrame: TTySourceControlFrame
   ClientHeight = 320
   ClientWidth = 280
   TabOrder = 0
+  object RepositoryBar: TTyPanel
+    Left = 0
+    Height = 30
+    Top = 0
+    Width = 280
+    Align = alTop
+    Caption = ''
+    StyleClass = 'square'
+    TabOrder = 3
+    object BranchButton: TTySpeedButton
+      Left = 4
+      Height = 24
+      Top = 3
+      Width = 150
+      Align = alClient
+      Alignment = taLeftJustify
+      BorderSpacing.Left = 4
+      BorderSpacing.Top = 3
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'git-branch'
+      GlyphSize = 14
+      Hint = 'Switch or Create Branch'
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object BusyIndicator: TTyActivityIndicator
+      Left = 156
+      Height = 16
+      Top = 7
+      Width = 16
+      Active = False
+      Align = alRight
+      BorderSpacing.Top = 7
+      BorderSpacing.Right = 4
+      BorderSpacing.Bottom = 7
+      Thickness = 2
+      Visible = False
+    end
+    object FetchButton: TTySpeedButton
+      Left = 180
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alRight
+      BorderSpacing.Top = 3
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'refresh-cw'
+      GlyphSize = 14
+      Hint = 'Fetch'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object PullButton: TTySpeedButton
+      Left = 204
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alRight
+      BorderSpacing.Top = 3
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'arrow-down-to-line'
+      GlyphSize = 14
+      Hint = 'Pull'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object PushButton: TTySpeedButton
+      Left = 228
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alRight
+      BorderSpacing.Top = 3
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'arrow-up-from-line'
+      GlyphSize = 14
+      Hint = 'Push'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object HistoryButton: TTySpeedButton
+      Left = 252
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alRight
+      BorderSpacing.Top = 3
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'history'
+      GlyphSize = 14
+      Hint = 'History'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+  end
   object MessageMemo: TTyMemo
     Left = 4
     Height = 60
-    Top = 4
+    Top = 34
     Width = 272
     Align = alTop
     BorderSpacing.Left = 4
@@ -52,6 +156,24 @@ object TySourceControlFrame: TTySourceControlFrame
     end
     object OpenMergeItem: TMenuItem
       Caption = 'Open in Merge Editor'
+    end
+    object FirstLine: TMenuItem
+      Caption = '-'
+    end
+    object OpenChangesItem: TMenuItem
+      Caption = 'Open Changes'
+    end
+    object OpenFileItem: TMenuItem
+      Caption = 'Open File'
+    end
+    object SecondLine: TMenuItem
+      Caption = '-'
+    end
+    object FileHistoryItem: TMenuItem
+      Caption = 'File History'
+    end
+    object BlameItem: TMenuItem
+      Caption = 'Blame'
     end
   end
 end

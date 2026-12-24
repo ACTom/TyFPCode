@@ -102,6 +102,7 @@ uses
   test_mainform_search,
   test_mainform_symbols,
   test_repositorydesk,
+  test_mainform_git,
   test_treesurface,
   test_outputsurface,
   test_mainform_design,

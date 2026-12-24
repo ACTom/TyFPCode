@@ -1794,6 +1794,11 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
   --code-gutter-fold-bg:  #FFFFFF;
   --code-gutter-separator: #E5E5E5;
   --code-line-changed: #D9A400;
+  --diff-removed-bg: #FFEBE9;
+  --diff-removed-word-bg: #FFC1BD;
+  --diff-added-bg: #E6FFEC;
+  --diff-added-word-bg: #ABF2BC;
+  --diff-empty-bg: #F3F3F3;
   --code-line-saved: #2DA44E;
   --code-border:         #E5E5E5;
   --code-keyword:        #0000FF;

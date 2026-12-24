@@ -66,6 +66,7 @@ function ReadCommitFiles(const AOutput: RawByteString): TTyCommitFiles;
 function ReadBranches(const AOutput: RawByteString): TTyBranches;
 function ReadBlame(const AOutput: RawByteString): TTyBlame;
 function CommitOf(const ABlame: TTyBlame; const AId: string): TTyCommit;
+function IsBranchName(const AName: string): Boolean;
 
 implementation
 
@@ -283,6 +284,20 @@ begin
   finally
     Known.Free;
   end;
+end;
+
+function IsBranchName(const AName: string): Boolean;
+var
+  Index: Integer;
+begin
+  Result := (AName <> '') and not (AName[1] in ['-', '/', '.']) and
+    not (AName[Length(AName)] in ['/', '.']) and (AName <> '@') and
+    (Pos('..', AName) = 0) and (Pos('//', AName) = 0) and
+    (Pos('/.', AName) = 0) and (Pos('@{', AName) = 0) and
+    not AName.EndsWith('.lock');
+  for Index := 1 to Length(AName) do
+    if AName[Index] in [#0..' ', '~', '^', ':', '?', '*', '[', '\', #127] then
+      Exit(False);
 end;
 
 function CommitOf(const ABlame: TTyBlame; const AId: string): TTyCommit;

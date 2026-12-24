@@ -1,0 +1,101 @@
+object TyHistoryFrame: TTyHistoryFrame
+  Left = 0
+  Height = 480
+  Top = 0
+  Width = 720
+  ClientHeight = 480
+  ClientWidth = 720
+  TabOrder = 0
+  object FilesList: TTyListView
+    Left = 0
+    Height = 150
+    Top = 330
+    Width = 720
+    Align = alBottom
+    Header.AutoSizeIndex = 1
+    Header.Columns = <
+      item
+        Text = ''
+        Width = 32
+      end
+      item
+        Text = 'Changed files'
+        Width = 660
+      end>
+    TabOrder = 1
+    ViewStyle = lvsReport
+  end
+  object FilesSplitter: TTySplitter
+    Cursor = crVSplit
+    Left = 0
+    Height = 5
+    Top = 325
+    Width = 720
+    Align = alBottom
+  end
+  object CommitsList: TTyControlList
+    Left = 0
+    Height = 325
+    Top = 0
+    Width = 720
+    Align = alClient
+    ItemHeight = 42
+    PopupMenu = CommitMenu
+    TabOrder = 0
+    object DetailLabel: TTyLabel
+      Left = 10
+      Height = 17
+      Top = 22
+      Width = 696
+      Align = alBottom
+      AutoSize = False
+      BorderSpacing.Left = 10
+      BorderSpacing.Right = 14
+      BorderSpacing.Bottom = 3
+      ShowAccelChar = False
+      StyleClass = 'muted'
+    end
+    object RefsLabel: TTyLabel
+      Left = 466
+      Height = 19
+      Top = 3
+      Width = 240
+      Align = alRight
+      Alignment = taRightJustify
+      AutoSize = False
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 14
+      ShowAccelChar = False
+      StyleClass = 'accent'
+    end
+    object SubjectLabel: TTyLabel
+      Left = 10
+      Height = 19
+      Top = 3
+      Width = 450
+      Align = alClient
+      AutoSize = False
+      BorderSpacing.Left = 10
+      BorderSpacing.Top = 3
+      ShowAccelChar = False
+    end
+  end
+  object Message_: TTyEmpty
+    Left = 0
+    Height = 480
+    Top = 0
+    Width = 720
+    Align = alClient
+    Visible = False
+  end
+  object CommitMenu: TTyPopupMenu
+    Left = 40
+    Top = 60
+    object CopyIdItem: TMenuItem
+      Caption = 'Copy Commit Id'
+    end
+    object CopySubjectItem: TMenuItem
+      Caption = 'Copy Subject'
+    end
+  end
+end
