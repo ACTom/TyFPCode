@@ -274,8 +274,10 @@ procedure TMainFormShellTests.AMenuLeavesRoomAroundItsIcons;
 const
   EditMenu = 1;
   IconSize = 14;
+  CopyRow = 3;
   Edge = 6;
   LeastRoom = 4;
+  RowHeight = 22;
   Strong = 30;
 var
   Menus_: TTyMenuBar;
@@ -326,6 +328,7 @@ var
   procedure CheckPicture(const AName: string);
   var
     Bottom, First, Last, Rows, Text_, Top_, Y: Integer;
+    Middles: array[0..15] of Integer;
   begin
     First := Edge;
     while not ColumnHasInk(First) do
@@ -357,8 +360,12 @@ var
       Bottom := Y;
       AssertTrue(Format('%s: icons that nearly touch are %d high', [AName,
         Bottom - Top_ + 1]), Bottom - Top_ + 1 <= IconSize);
+      Middles[Rows - 1] := (Top_ + Bottom) div 2;
     end;
     AssertEquals(AName + ': the entries with an icon', 7, Rows);
+    AssertTrue(Format('%s: Paste stands %d below Copy', [AName,
+      Middles[CopyRow + 1] - Middles[CopyRow]]),
+      Abs(Middles[CopyRow + 1] - Middles[CopyRow] - RowHeight) < 2);
   end;
 
 begin
