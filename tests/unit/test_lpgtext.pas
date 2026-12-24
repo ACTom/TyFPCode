@@ -25,9 +25,13 @@ type
     procedure ACountedListStaysCounted;
     procedure CarriageReturnsStay;
     procedure AnotherFileIsNoGroup;
+    procedure LazarusReadsWhatIsWritten;
   end;
 
 implementation
+
+uses
+  Laz2_XMLCfg;
 
 const
   Two =
@@ -58,7 +62,7 @@ const
     '    </Targets>'#10 +
     '  </ProjectGroup>'#10 +
     '</CONFIG>'#10;
-  Counted =
+  Counted_ =
     '<CONFIG>'#10 +
     '  <ProjectGroup FileVersion="1">'#10 +
     '    <Targets Count="2">'#10 +
@@ -159,9 +163,9 @@ end;
 
 procedure TLpgTextTests.ACountedListStaysCounted;
 begin
-  Open(Counted);
+  Open(Counted_);
   AssertTrue(FGroup.Add('gamma.lpi', ['Default']));
-  Check('the number and the count', StringReplace(StringReplace(Counted,
+  Check('the number and the count', StringReplace(StringReplace(Counted_,
     'Count="2"', 'Count="3"', []), '    </Targets>',
     '      <Target3 FileName="gamma.lpi"/>'#10'    </Targets>', []));
   AssertTrue(FGroup.Move('gamma.lpi', True));
@@ -170,7 +174,7 @@ begin
     FGroup.Text) > 0);
   AssertTrue(Pos('<Target3 FileName="beta.lpi"/>', FGroup.Text) > 0);
   AssertTrue(FGroup.Remove('gamma.lpi'));
-  Check('as it was', Counted);
+  Check('as it was', Counted_);
 end;
 
 procedure TLpgTextTests.CarriageReturnsStay;
@@ -191,6 +195,42 @@ begin
   Open('<CONFIG>'#10'  <Package Version="5"/>'#10'</CONFIG>'#10);
   AssertFalse(FGroup.IsGroup);
   AssertFalse(FGroup.Add('beta.lpi', nil));
+end;
+
+procedure TLpgTextTests.LazarusReadsWhatIsWritten;
+var
+  Config: TXMLConfig;
+  Counted: Boolean;
+  Place, Source: string;
+  Stream: TStringStream;
+begin
+  for Source in TStringArray.Create(NewLpgText, Two, Counted_) do
+  begin
+    Open(Source);
+    AssertTrue(FGroup.Add('gamma.lpi', ['Debug', 'Release']));
+    Stream := TStringStream.Create(FGroup.Text);
+    Config := TXMLConfig.Create(nil);
+    try
+      Config.ReadFromStream(Stream);
+      Counted := (Config.GetValue('ProjectGroup/FileVersion', 0) <= 1) or
+        Config.IsLegacyList('ProjectGroup/Targets/');
+      AssertEquals(Length(FGroup.Targets), Config.GetListItemCount(
+        'ProjectGroup/Targets/', 'Target', Counted));
+      Place := 'ProjectGroup/Targets/' + Config.GetListItemXPath('Target',
+        High(FGroup.Targets), Counted, True) + '/';
+      AssertEquals('gamma.lpi', Config.GetValue(Place + 'FileName', ''));
+      if not Counted then
+      begin
+        AssertEquals(2, Config.GetListItemCount(Place + 'BuildModes/',
+          'Mode', False));
+        AssertEquals('Release', Config.GetValue(Place + 'BuildModes/' +
+          Config.GetListItemXPath('Mode', 1, False, True) + '/Name', ''));
+      end;
+    finally
+      Config.Free;
+      Stream.Free;
+    end;
+  end;
 end;
 
 initialization

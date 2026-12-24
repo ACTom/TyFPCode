@@ -43,6 +43,7 @@ implementation
 uses
   FileUtil, Menus, tyControls.TreeView, tyfpcode.build.outputchannels, tyfpcode.app.controller,
   tyfpcode.lazarus.lpibook, tyfpcode.lazarus.lpkbook,
+  tyfpcode.lazarus.lpioptions,
   tyfpcode.ui.projectview, tyfpcode.ui.optionrow, test_support;
 
 procedure TMainFormGroupTests.SetUp;
@@ -338,9 +339,24 @@ end;
 
 procedure TMainFormGroupTests.APackageIsCompiledFromTheMenu;
 var
+  Options: TTyLpiOptions;
+  Package, Reason: string;
   Units: TStringList;
 begin
   OpenGroup;
+  Package := Root + 'lib' + PathDelim + 'sample.lpk';
+  WriteTestFile(Root + 'lib' + PathDelim + 'first.pas',
+    'unit First;'#10'{$mode objfpc}'#10'{$ifndef FROMOPTIONS}'#10 +
+    '{$error the options did not reach the compiler}'#10'{$endif}'#10 +
+    'interface'#10'implementation'#10'end.'#10);
+  Options := Form.Controller.NewPackageOptions(Package);
+  try
+    Options.Put(OptCustom, '-dFROMOPTIONS');
+    AssertTrue(Form.Controller.SavePackageOptions(Package, Options,
+      Reason));
+  finally
+    Options.Free;
+  end;
   Choose('sample.lpk');
   Form.ProjectsFrame.BuildItem.OnClick(nil);
   AssertFalse('it is compiled: ' + Dialogs.Messages.Text, BuildIsOver);
