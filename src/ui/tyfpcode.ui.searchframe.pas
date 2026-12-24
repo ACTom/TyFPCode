@@ -48,6 +48,7 @@ type
       Shift: TShiftState);
     procedure HandleReplaceChange(Sender: TObject);
     procedure HandleReplaceClick(Sender: TObject);
+    procedure AddOutcome(const AText: string);
     procedure HandleToggleClick(Sender: TObject);
     procedure HandleUndoClick(Sender: TObject);
     procedure MarkChecks;
@@ -226,10 +227,33 @@ procedure TTySearchFrame.ShowReport(
 begin
   FReport := AReport;
   FView.Render(AReport, ANeedle);
+procedure TTySearchFrame.AwaitReport;
+begin
+  FWaits := True;
+  ShowButton;
+end;
+
+procedure TTySearchFrame.LeaveOutTheRest;
+begin
+  FLeavesOut := True;
+end;
+
+procedure TTySearchFrame.AddOutcome(const AText: string);
+begin
+  if OutcomePanel.Visible and UndoLink.Visible then
+    ShowOutcome(OutcomeLabel.Caption + ' ' + AText, True)
+  else
+    ShowOutcome(AText, False);
+end;
+
   if AReport.Problem <> '' then
-    ShowOutcome(AReport.Problem, False)
+    AddOutcome(AReport.Problem)
   else if AReport.Cut then
-    ShowOutcome(Format(SearchCutFormat, [Length(AReport.Results)]), False);
+    AddOutcome(Format(SearchCutFormat, [Length(AReport.Results)]));
+  if FLeavesOut then
+    for Hit := 0 to High(FReport.Results) do
+      FLeftOut.Add(KeyOf(Hit));
+  FLeavesOut := False;
   MarkChecks;
   ShowButton;
 end;

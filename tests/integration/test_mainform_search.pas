@@ -30,6 +30,10 @@ type
     procedure AHitWithoutItsMarkStays;
     procedure UndoPutsTheFilesBack;
     procedure AProblemOfThePatternIsShown;
+    procedure NothingIsReplacedWhileTheSearchRuns;
+    procedure AReplacementTypedMeanwhileIsUsed;
+    procedure UndoStaysWhenTheListIsCut;
+    procedure WhatWasLeftOutStaysLeftOut;
   end;
 
 implementation
@@ -276,6 +280,74 @@ begin
   LookFor('(alpha');
   AssertTrue('the strip is shown', View.OutcomePanel.Visible);
   AssertTrue('with the reason', View.OutcomeLabel.Caption <> '');
+procedure TMainFormSearchTests.NothingIsReplacedWhileTheSearchRuns;
+begin
+  OpenProject;
+  Run('workbench.replaceinfiles');
+  View.ReplaceEdit.Text := 'old';
+  LookFor('alpha');
+  AssertTrue('the button is ready', View.ReplaceButton.Enabled);
+  View.ReplaceEdit.Text := 'new';
+  AssertFalse('not until the hits say new', View.ReplaceButton.Enabled);
+  View.ReplaceButton.OnClick(View.ReplaceButton);
+  AssertEquals('nothing is replaced with the old text',
+    'unit one;'#10'// alpha1 alpha2'#10'end.', EditorText);
+  PollFor('the search answers', @Answered);
+  AssertTrue('now it is', View.ReplaceButton.Enabled);
+  View.ReplaceButton.OnClick(View.ReplaceButton);
+  AssertEquals('with the new one', 'unit one;'#10'// new1 new2'#10'end.',
+    EditorText);
+end;
+
+procedure TMainFormSearchTests.AReplacementTypedMeanwhileIsUsed;
+var
+  Pressed: Word;
+begin
+  OpenProject;
+  Run('workbench.replaceinfiles');
+  View.QueryEdit.Text := 'alpha';
+  Pressed := VK_RETURN;
+  View.QueryEdit.OnKeyDown(View.QueryEdit, Pressed, []);
+  View.ReplaceEdit.Text := 'late';
+  PollFor('the search answers', @Answered);
+  Form.Poll;
+  View.ReplaceButton.OnClick(View.ReplaceButton);
+  AssertEquals('the text in the field counts',
+    'unit one;'#10'// late1 late2'#10'end.', EditorText);
+end;
+
+procedure TMainFormSearchTests.UndoStaysWhenTheListIsCut;
+var
+  Report: TTyWorkspaceSearchReport;
+begin
+  Report := Default(TTyWorkspaceSearchReport);
+  Report.Cut := True;
+  View.ShowOutcome('Replaced 3 in 2 files.', True);
+  View.ShowReport(Report, 'alpha');
+  AssertTrue('undo is still offered', View.UndoLink.Visible);
+  AssertTrue('what was done is still told: ' + View.OutcomeLabel.Caption,
+    Pos('Replaced 3', View.OutcomeLabel.Caption) = 1);
+  AssertTrue('and that the list is cut', Pos('Only the first',
+    View.OutcomeLabel.Caption) > 0);
+end;
+
+procedure TMainFormSearchTests.WhatWasLeftOutStaysLeftOut;
+begin
+  ShowWindow;
+  OpenProject;
+  Run('workbench.replaceinfiles');
+  View.ReplaceEdit.Text := 'something';
+  LookFor('alpha');
+  LeaveOut('alpha1 [');
+  AssertEquals('Replace 2', View.ReplaceButton.Caption);
+  View.ReplaceButton.OnClick(View.ReplaceButton);
+  PollFor('the search answers', @Answered);
+  Form.Poll;
+  AssertEquals('the line moved its hit',
+    'unit one;'#10'// something1 alpha2'#10'end.', EditorText);
+  AssertFalse('it is not chosen again', View.ReplaceButton.Enabled);
+end;
+
   LookFor('alpha');
   AssertFalse('and goes', View.OutcomePanel.Visible);
 end;
