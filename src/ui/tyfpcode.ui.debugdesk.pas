@@ -395,13 +395,13 @@ begin
   FGutterLine := ALine;
 end;
 
-function LineUnderPointer(AEditor: TATSynEdit): Integer;
+function LineAt(AEditor: TATSynEdit; const AScreenPlace: TPoint): Integer;
 var
   Details: TATEditorPosDetails;
-  Pointer_: TPoint;
+  Place: TPoint;
 begin
-  Pointer_ := AEditor.ScreenToClient(Mouse.CursorPos);
-  Result := AEditor.ClientPosToCaretPos(ATPoint(Pointer_.X, Pointer_.Y),
+  Place := AEditor.ScreenToClient(AScreenPlace);
+  Result := AEditor.ClientPosToCaretPos(ATPoint(Place.X, Place.Y),
     Details).Y + 1;
 end;
 
@@ -413,9 +413,8 @@ begin
   if Sender is TPopupMenu then
   begin
     Editor := FFocused();
-    if TPopupMenu(Sender).PopupComponent is TATSynEdit then
-      Editor := TATSynEdit(TPopupMenu(Sender).PopupComponent);
-    FGutterLine := LineUnderPointer(Editor);
+    if Assigned(Editor) then
+      FGutterLine := LineAt(Editor, TPopupMenu(Sender).PopupPoint);
   end;
   Known := Assigned(FController.Document) and (FGutterLine > 0) and
     HasBreakpoint(FController.Document.Path, FGutterLine);

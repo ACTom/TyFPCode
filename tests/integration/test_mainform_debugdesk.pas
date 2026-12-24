@@ -34,13 +34,14 @@ type
     procedure AnExceptionIsIgnoredFromItsBanner;
     procedure BreakpointsAndWatchesAreKept;
     procedure TheGutterMenuTurnsABreakpointOff;
+    procedure TheGutterMenuIsAboutTheLineUnderIt;
     procedure TheBreakpointListLeadsToTheLine;
   end;
 
 implementation
 
 uses
-  LCLType, Menus, Graphics, tyControls.Types, tyControls.ValueListEditor, tyControls.Grid,
+  LCLType, Menus, Types, ATStringProc, Graphics, tyControls.Types, tyControls.ValueListEditor, tyControls.Grid,
   tyControls.CheckListBox, tyControls.ExPanel, tyfpcode.app.controller,
   tyfpcode.app.preferences,
   tyfpcode.debug.breakpointdetail, tyfpcode.debug.client,
@@ -348,6 +349,50 @@ begin
   Form.DebugFrame.GutterToggleItem.OnClick(nil);
   Form.Poll;
   AssertEquals('it is gone', '', BreakpointTexts);
+end;
+
+procedure TMainFormDebugDeskTests.TheGutterMenuIsAboutTheLineUnderIt;
+var
+  Detail: TTyBreakpointDetail;
+  Menu: TPopupMenu;
+
+  procedure OpenAt(ALine: Integer);
+  var
+    Place: TATPoint;
+    Spot: TPoint;
+  begin
+    Place := Editor.CaretPosToClientPos(Point(0, ALine - 1));
+    Spot := Editor.ClientToScreen(Point(4, Place.Y + 2));
+    Menu.PopUp(Spot.X, Spot.Y);
+    Menu.Close;
+  end;
+
+begin
+  OpenProgram;
+  Detail := PlainBreakpoint;
+  Detail.Enabled := False;
+  Form.Controller.ToggleBreakpoint(Root + 'generated.lpr', 15);
+  Form.Controller.SetBreakpointDetail(Root + 'generated.lpr', 17, Detail);
+  ShowWindow(1200, 900);
+  Form.Poll;
+  Picture('debug-gutter');
+  AssertTrue('a click with the right button on the mark opens it',
+    Editor.PopupGutterBm = Form.DebugFrame.GutterMenu);
+  AssertTrue('and on the number', Editor.PopupGutterNum =
+    Form.DebugFrame.GutterMenu);
+  Menu := Form.DebugFrame.GutterMenu;
+  OpenAt(15);
+  AssertTrue('a breakpoint that is on', Form.DebugFrame.GutterEnableItem.
+    Enabled and Form.DebugFrame.GutterEnableItem.Checked);
+  OpenAt(17);
+  AssertTrue('one that is off', Form.DebugFrame.GutterEnableItem.Enabled and
+    not Form.DebugFrame.GutterEnableItem.Checked);
+  OpenAt(20);
+  AssertFalse('a line without one',
+    Form.DebugFrame.GutterEnableItem.Enabled);
+  Form.DebugFrame.GutterToggleItem.OnClick(nil);
+  AssertTrue('the entry sets it there', Form.Controller.Breakpoints.HasMark(
+    Root + 'generated.lpr', 20));
 end;
 
 procedure TMainFormDebugDeskTests.TheBreakpointListLeadsToTheLine;
