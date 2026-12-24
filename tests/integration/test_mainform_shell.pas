@@ -12,7 +12,8 @@ uses
   tyControls.GlyphButtons, tyControls.ToolWindows,
   tyControls.ToolWindows.Manager, tyControls.Memo, tyControls.StatusBar,
   tyControls.ComboBox, tyControls.TreeView, tyControls.ListView,
-  tyControls.AdvancedListBox, tyControls.Icons.Lucide,
+  tyControls.AdvancedListBox, tyControls.ColorMath,
+  tyControls.Icons.Lucide,
   tyfpcode.core.treesurface, tyfpcode.ui.treesurface,
   tyfpcode.core.settings, tyfpcode.app.controller, tyfpcode.app.quickpick,
   tyfpcode.mainform, tyfpcode.ui.theme, test_support,
@@ -65,6 +66,7 @@ type
   published
     procedure SwitchingThemeRecoloursEveryEditorAtOnce;
     procedure EveryEditorUsesSquareScrollbarsInBothThemes;
+    procedure WhatStandsOnTheTitleBarHasItsInk;
     procedure NoEditorShapesLigaturesItsFontDoesNotHave;
     procedure AnEditorThatGrowsCarriesNoOldPictureOver;
     procedure EditorScrollbarsTrackBothAxesAndReachTheLastPixel;
@@ -104,6 +106,7 @@ uses
 
 type
   TTyStyledControlAccess = class(TTyCustomControl);
+  TTyGraphicControlAccess = class(TTyGraphicControl);
 
 function QueryPerformanceCounter(out ACount: Int64): LongBool; stdcall;
   external 'kernel32.dll';
@@ -255,6 +258,56 @@ begin
       CheckBar(View.ScrollbarImplVert.Control, sbVertical);
       CheckBar(View.ScrollbarImplHorz.Control, sbHorizontal);
     end;
+  end;
+end;
+
+procedure TMainFormShellTests.WhatStandsOnTheTitleBarHasItsInk;
+var
+  Seen: Integer;
+  Theme: TTyProductTheme;
+
+  function InkOf(const AToken: string): Cardinal;
+  begin
+    Result := Cardinal(TyColorFromLCL(ThemeTokenColor(AToken), 255));
+  end;
+
+  procedure Check(AControl: TControl);
+  var
+    Index: Integer;
+    Style: TTyStyleSet;
+  begin
+    if (AControl is TTyCustomControl) or (AControl is TTyGraphicControl) then
+    begin
+      if AControl is TTyCustomControl then
+        Style := TTyStyledControlAccess(AControl).StyleInState([tysNormal])
+      else
+        Style := TTyGraphicControlAccess(AControl).StyleInState([tysNormal]);
+      if tpTextColor in Style.Present then
+      begin
+        AssertEquals(AControl.Name + ' (' + AControl.ClassName + ')',
+          IntToHex(InkOf('--on-titlebar'), 8),
+          IntToHex(Cardinal(Style.TextColor), 8));
+        Inc(Seen);
+      end;
+    end;
+    if AControl is TWinControl then
+      for Index := 0 to TWinControl(AControl).ControlCount - 1 do
+        Check(TWinControl(AControl).Controls[Index]);
+  end;
+
+begin
+  for Theme := Low(TTyProductTheme) to High(TTyProductTheme) do
+  begin
+    FForm.SelectTheme(Theme);
+    Seen := 0;
+    Check(FForm.AppTitleBar);
+    AssertTrue('the buttons of the bar are among them', Seen > 8);
+    AssertEquals('a warning is red', IntToHex(InkOf('--danger'), 8),
+      IntToHex(Cardinal(TyDefaultController.Model.ResolveStyle('TyLabel',
+      'danger', []).TextColor), 8));
+    AssertEquals('a remark is muted', IntToHex(InkOf('--muted'), 8),
+      IntToHex(Cardinal(TyDefaultController.Model.ResolveStyle('TyLabel',
+      'muted', []).TextColor), 8));
   end;
 end;
 

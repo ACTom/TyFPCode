@@ -1754,12 +1754,12 @@ TyToolWindowDropZone:hover { background: var(--toolwindow-dropzone-bg-hover); }
 TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,
 TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,
 TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,
-TyLabel.danger { color: var(--danger); }
-TyLabel.muted { color: var(--muted); }
-
 TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
   color: var(--on-titlebar);
 }
+
+TyLabel.danger { color: var(--danger); }
+TyLabel.muted { color: var(--muted); }
 
 /* #118: a disabled control reads as disabled. A container and its aliases grey their
    ink (an opacity would leave each windowed child filled with the undimmed colour behind
