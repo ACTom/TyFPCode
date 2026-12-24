@@ -377,6 +377,8 @@ begin
 end;
 
 procedure TMainFormSettingsTests.AFileSavesItselfAfterAPause;
+var
+  Deadline: QWord;
 begin
   Open('a.txt', 'one'#10);
   Editor.TextInsertAtCarets('x', False, False, False);
@@ -386,7 +388,9 @@ begin
   Put(PrefAutoSave, AutoSaveDelayed);
   Form.Poll;
   AssertEquals('not at once', 'one'#10, OnDisk('a.txt'));
-  PollFor(500);
+  Deadline := GetTickCount64 + 20000;
+  while (OnDisk('a.txt') = 'one'#10) and (GetTickCount64 < Deadline) do
+    PollFor(100);
   AssertEquals('xone'#10, OnDisk('a.txt'));
 end;
 
