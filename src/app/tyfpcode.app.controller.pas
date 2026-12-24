@@ -38,7 +38,7 @@ uses
   tyfpcode.multiview.registry, tyfpcode.multiview.undo,
   tyfpcode.multiview.adapter, tyfpcode.multiview.reconcile,
   tyfpcode.app.externalchange, tyfpcode.app.projectoptions,
-  tyfpcode.app.projectunits;
+  tyfpcode.app.groupfiles, tyfpcode.app.projectunits;
 
 const
   ProjectLookEveryMs = 1000;
@@ -351,6 +351,7 @@ type
     FProjectRevision: Integer;
     FProjectStamp: string;
     FProjectUnits: TTyProjectUnits;
+    FGroupFiles: TTyGroupFiles;
     FTexts: ITyProjectTexts;
     FPendingDocLookups: array of TTyPendingDocLookup;
     FDeployProviders: array of IDeployProvider;
@@ -549,6 +550,11 @@ type
     procedure ContinueBuildAll;
     function AnalysisProject: TTyProject;
     function IsGroupTarget(const APath: string): Boolean;
+    function GroupOf(const APath: string; out ATarget: Integer): Integer;
+    procedure LoadGroupTargets(AGroup: TTyProjectGroup;
+      out AFirst: TTyProject);
+    procedure RereadGroup(AIndex: Integer);
+    procedure Unload(const APath: string);
     procedure ClearGroupProblem(const APath: string);
     function FindLoadedPackage(const APath: string): TTyPackage;
     procedure ReleaseActiveProject;
@@ -874,6 +880,13 @@ type
     function RestoreProject(const APath: string): Boolean;
     function OpenGroup(const APath: string): Boolean;
     function GroupTargetProblem(const APath: string): string;
+    function GroupPath: string;
+    function NewGroup(const APath: string): Boolean;
+    procedure CloseGroup;
+    function AddToGroup(const APath: string): Boolean;
+    function RemoveFromGroup(const APath: string): Boolean;
+    function MoveInGroup(const APath: string; AUp: Boolean): Boolean;
+    function MayMoveInGroup(const APath: string; AUp: Boolean): Boolean;
     function SetActiveProject(const APath: string): Boolean;
     function BuildProject(const AProjectPath: string;
       AIntent: TBuildIntent): Boolean;
@@ -1592,6 +1605,7 @@ begin
   FOpener := TTyControllerDocumentOpener.Create(Self);
   FTexts := TTyControllerTexts.Create(Self);
   FProjectUnits := TTyProjectUnits.Create(FTexts);
+  FGroupFiles := TTyGroupFiles.Create(FTexts);
   FFlow := TTyCreationFlow.Create(FCatalog,
     TTyControllerGraphTarget.Create(Self), FOpener);
   FDocChain := TTyDocChain.Create;
@@ -1646,6 +1660,7 @@ begin
   FreeAndNil(FDocClient);
   FreeAndNil(FDocChain);
   FreeAndNil(FFlow);
+  FreeAndNil(FGroupFiles);
   FreeAndNil(FProjectUnits);
   FTexts := nil;
   FOpener := nil;
@@ -8155,12 +8170,9 @@ end;
 
 function TAppController.OpenGroup(const APath: string): Boolean;
 var
-  ErrorReason, TargetPath: string;
+  ErrorReason: string;
   Group: TTyProjectGroup;
-  Index: Integer;
-  First, Loaded: TTyProject;
-  Package: TTyPackage;
-  Reused: Boolean;
+  First: TTyProject;
 begin
   Result := TTyLpgProvider.TryOpen(APath, Group, ErrorReason);
   if not Result then
@@ -8168,26 +8180,47 @@ begin
     FDialogs.ReportMessage(ErrorReason);
     Exit;
   end;
-  Reused := False;
-  for Index := 0 to FGraph.GroupCount - 1 do
-    if SameProjectPath(FGraph.Groups[Index].Path, Group.Path) then
-    begin
-      Group.Free;
-      Group := FGraph.Groups[Index];
-      Reused := True;
-      Break;
-    end;
-  if not Reused then
-    FGraph.AddGroup(Group);
-  First := nil;
-  for Index := 0 to Group.TargetCount - 1 do
+  if (FGraph.GroupCount = 1) and SameProjectPath(GroupPath, Group.Path) then
+    FGraph.PutGroup(0, Group)
+  else
   begin
-    TargetPath := Group.Targets[Index].Path;
+    CloseGroup;
+    FGraph.AddGroup(Group);
+  end;
+  LoadGroupTargets(Group, First);
+  if Assigned(First) then
+  begin
+    if FProject <> First then
+      ReleaseActiveProject;
+    FProject := First;
+    FActiveConfiguration := '';
+    FStartupProjectPath := First.Path;
+    ForgetArtifact;
+    RenewAnalysisContext;
+    SynchroniseMirrors;
+  end
+  else if (FStartupProjectPath = '') and (Group.TargetCount > 0) then
+    FStartupProjectPath := Group.Targets[0].Path;
+  Result := True;
+end;
+
+procedure TAppController.LoadGroupTargets(AGroup: TTyProjectGroup;
+  out AFirst: TTyProject);
+var
+  ErrorReason, TargetPath: string;
+  Index: Integer;
+  Loaded: TTyProject;
+  Package: TTyPackage;
+begin
+  AFirst := nil;
+  for Index := 0 to AGroup.TargetCount - 1 do
+  begin
+    TargetPath := AGroup.Targets[Index].Path;
     Loaded := FindLoadedProject(TargetPath);
     if Assigned(Loaded) then
     begin
-      if not Assigned(First) then
-        First := Loaded;
+      if not Assigned(AFirst) then
+        AFirst := Loaded;
       Continue;
     end;
     if Assigned(FindLoadedPackage(TargetPath)) then
@@ -8209,26 +8242,208 @@ begin
     begin
       FGraph.AddProject(Loaded);
       LoadDefaultPackages(Loaded);
-      if not Assigned(First) then
-        First := Loaded;
+      if not Assigned(AFirst) then
+        AFirst := Loaded;
     end
     else
       NoteGroupProblem(TargetPath, ErrorReason);
   end;
-  if Assigned(First) then
+end;
+
+function TAppController.GroupPath: string;
+begin
+  Result := '';
+  if FGraph.GroupCount > 0 then
+    Result := FGraph.Groups[0].Path;
+end;
+
+function TAppController.GroupOf(const APath: string;
+  out ATarget: Integer): Integer;
+var
+  Index: Integer;
+begin
+  ATarget := -1;
+  for Result := 0 to FGraph.GroupCount - 1 do
+    for Index := 0 to FGraph.Groups[Result].TargetCount - 1 do
+      if SameProjectPath(FGraph.Groups[Result].Targets[Index].Path,
+        APath) then
+      begin
+        ATarget := Index;
+        Exit;
+      end;
+  Result := -1;
+end;
+
+procedure TAppController.RereadGroup(AIndex: Integer);
+var
+  First: TTyProject;
+  Group: TTyProjectGroup;
+  Reason: string;
+begin
+  if TTyLpgProvider.TryOpen(FGraph.Groups[AIndex].Path, Group, Reason) then
   begin
-    if FProject <> First then
-      ReleaseActiveProject;
-    FProject := First;
-    FActiveConfiguration := '';
-    FStartupProjectPath := First.Path;
-    ForgetArtifact;
-    RenewAnalysisContext;
-    SynchroniseMirrors;
+    FGraph.PutGroup(AIndex, Group);
+    LoadGroupTargets(Group, First);
+    if not Assigned(FProject) and Assigned(First) then
+    begin
+      FStartupProjectPath := First.Path;
+      SetActiveProject(First.Path);
+    end;
   end
-  else if (FStartupProjectPath = '') and (Group.TargetCount > 0) then
-    FStartupProjectPath := Group.Targets[0].Path;
-  Result := True;
+  else
+    FDialogs.ReportMessage(Reason);
+end;
+
+procedure TAppController.Unload(const APath: string);
+var
+  Index, Needed: Integer;
+  Loaded: TTyProject;
+  Package: TTyPackage;
+begin
+  Loaded := FindLoadedProject(APath);
+  if Assigned(Loaded) and (Loaded <> FProject) then
+  begin
+    if SameProjectPath(FStartupProjectPath, APath) then
+      FStartupProjectPath := ActiveProjectPath;
+    FGraph.ExtractProject(Loaded);
+    Loaded.Free;
+  end;
+  Package := FindLoadedPackage(APath);
+  if not Assigned(Package) then
+    Exit;
+  for Index := 0 to FGraph.ProjectCount - 1 do
+    for Needed := 0 to FGraph.Projects[Index].PackageCount - 1 do
+      if SameText(FGraph.Projects[Index].Packages[Needed],
+        Package.Name) then
+        Exit;
+  FGraph.ExtractPackage(Package);
+  Package.Free;
+end;
+
+procedure TAppController.CloseGroup;
+var
+  Index: Integer;
+  Paths: TStringArray;
+  Path: string;
+begin
+  Paths := nil;
+  while FGraph.GroupCount > 0 do
+  begin
+    for Index := 0 to FGraph.Groups[0].TargetCount - 1 do
+      Paths := Concat(Paths, [FGraph.Groups[0].Targets[Index].Path]);
+    FGraph.PutGroup(0, nil);
+  end;
+  for Path in Paths do
+  begin
+    ClearGroupProblem(Path);
+    Unload(Path);
+  end;
+end;
+
+function TAppController.NewGroup(const APath: string): Boolean;
+var
+  Active, Reason: string;
+begin
+  Active := ActiveProjectPath;
+  Result := FGroupFiles.Make(APath, Reason);
+  if not Result then
+  begin
+    FDialogs.ReportMessage(Reason);
+    Exit;
+  end;
+  CloseGroup;
+  Result := OpenGroup(APath) and ((Active = '') or AddToGroup(Active));
+end;
+
+function TAppController.AddToGroup(const APath: string): Boolean;
+var
+  Index: Integer;
+  Modes: TStringArray;
+  Opened: TTyProject;
+  Package: TTyPackage;
+  Reason: string;
+begin
+  Result := False;
+  if (FGraph.GroupCount = 0) or IsGroupTarget(APath) then
+    Exit;
+  Modes := nil;
+  Reason := '';
+  if SameText(ExtractFileExt(APath), '.lpk') then
+  begin
+    if TTyLpkProvider.TryOpen(APath, Package, Reason) then
+      Package.Free;
+  end
+  else if IsGroupMember(APath) and
+    TTyLpiProvider.TryOpen(APath, Opened, Reason) then
+  begin
+    SetLength(Modes, Opened.BuildModeCount);
+    for Index := 0 to High(Modes) do
+      Modes[Index] := Opened.BuildModes[Index].Name;
+    Opened.Free;
+  end;
+  if (Reason <> '') or
+    not FGroupFiles.Add(FGraph.Groups[0].Path, APath, Modes, Reason) then
+  begin
+    FDialogs.ReportMessage(Reason);
+    Exit;
+  end;
+  RereadGroup(0);
+  Result := IsGroupTarget(APath);
+end;
+
+function TAppController.RemoveFromGroup(const APath: string): Boolean;
+var
+  Group, Index, Target: Integer;
+  Other: string;
+  Reason: string;
+begin
+  Group := GroupOf(APath, Target);
+  Result := Group >= 0;
+  if not Result then
+    Exit;
+  Result := FGroupFiles.Remove(FGraph.Groups[Group].Path, APath, Reason);
+  if not Result then
+  begin
+    FDialogs.ReportMessage(Reason);
+    Exit;
+  end;
+  if SameProjectPath(ActiveProjectPath, APath) then
+    for Index := FGraph.Groups[Group].TargetCount - 1 downto 0 do
+    begin
+      Other := FGraph.Groups[Group].Targets[Index].Path;
+      if (Index <> Target) and Assigned(FindLoadedProject(Other)) then
+        SetActiveProject(Other);
+    end;
+  RereadGroup(Group);
+  ClearGroupProblem(APath);
+  Unload(APath);
+end;
+
+function TAppController.MayMoveInGroup(const APath: string;
+  AUp: Boolean): Boolean;
+var
+  Group, Target: Integer;
+begin
+  Group := GroupOf(APath, Target);
+  Result := (Group >= 0) and ((AUp and (Target > 0)) or
+    (not AUp and (Target < FGraph.Groups[Group].TargetCount - 1)));
+end;
+
+function TAppController.MoveInGroup(const APath: string;
+  AUp: Boolean): Boolean;
+var
+  Group, Target: Integer;
+  Reason: string;
+begin
+  Result := MayMoveInGroup(APath, AUp);
+  if not Result then
+    Exit;
+  Group := GroupOf(APath, Target);
+  Result := FGroupFiles.Move(FGraph.Groups[Group].Path, APath, AUp, Reason);
+  if Result then
+    RereadGroup(Group)
+  else if Reason <> '' then
+    FDialogs.ReportMessage(Reason);
 end;
 
 procedure TAppController.NoteGroupProblem(const APath, AReason: string);
@@ -9236,13 +9451,9 @@ end;
 
 function TAppController.IsGroupTarget(const APath: string): Boolean;
 var
-  Group, Target: Integer;
+  Target: Integer;
 begin
-  Result := False;
-  for Group := 0 to FGraph.GroupCount - 1 do
-    for Target := 0 to FGraph.Groups[Group].TargetCount - 1 do
-      if SameProjectPath(FGraph.Groups[Group].Targets[Target].Path, APath) then
-        Exit(True);
+  Result := GroupOf(APath, Target) >= 0;
 end;
 
 procedure TAppController.ClearGroupProblem(const APath: string);

@@ -257,6 +257,8 @@ type
     function WriteGroupProject(const AFolder, ATitle: string;
       const ARequires: string = ''): string;
     function WriteGroup: string;
+    function GroupMemberPath(const AFile: string;
+      const AFolder: string = ''): string;
     function CrossFolder: string;
     function LazBuildRunCount: Integer;
     procedure LaunchOnce;
@@ -379,6 +381,13 @@ type
     procedure BuildAllCountsTheStepsItStarts;
     procedure OpeningAGroupMemberActivatesIt;
     procedure ReopeningAGroupAddsNothing;
+    procedure OpeningAnotherGroupClosesTheFirst;
+    procedure ANewGroupHoldsTheOpenProject;
+    procedure AProjectIsAddedToTheGroupFile;
+    procedure WhatIsNoProjectIsNotAdded;
+    procedure RemovingTheActiveProjectActivatesAnother;
+    procedure ARemovedPackageStaysWhereItIsNeeded;
+    procedure MovingATargetChangesTheOrderOfBuildAll;
     procedure AReopenedGroupRetriesAMissingTarget;
     procedure OpeningAPackageTwiceAddsItOnce;
     procedure AGroupProjectThatNeedsLclStillBuilds;
@@ -4694,6 +4703,16 @@ begin
   AssertTrue('the group opens', FController.OpenGroup(Result));
 end;
 
+function TControllerTests.GroupMemberPath(const AFile, AFolder: string): string;
+var
+  Folder: string;
+begin
+  Folder := AFolder;
+  if Folder = '' then
+    Folder := ChangeFileExt(AFile, '');
+  Result := SourcePath(Folder + PathDelim + AFile);
+end;
+
 function TControllerTests.LazBuildRunCount: Integer;
 var
   Index: Integer;
@@ -4950,6 +4969,122 @@ begin
   AssertEquals('one group', 1, FController.Graph.GroupCount);
   AssertEquals('two projects', 2, FController.Graph.ProjectCount);
   AssertEquals('one package', 1, FController.Graph.PackageCount);
+end;
+
+procedure TControllerTests.OpeningAnotherGroupClosesTheFirst;
+var
+  Other: string;
+begin
+  WriteGroup;
+  WriteGroupProject('third', 'third title', '');
+  Other := WriteSource('other.lpg', '<CONFIG><ProjectGroup ' +
+    'FileVersion="2"><Targets><Target FileName="third/third.lpi"/>' +
+    '</Targets></ProjectGroup></CONFIG>'#10);
+  AssertTrue(FController.OpenGroup(Other));
+  AssertEquals('one group', 1, FController.Graph.GroupCount);
+  AssertEquals('the new one', Other, FController.GroupPath);
+  AssertEquals('with its project alone', 1, FController.Graph.ProjectCount);
+  AssertEquals('and no package of the other', 0,
+    FController.Graph.PackageCount);
+  AssertEquals('no complaint of the first is left', '',
+    FController.GroupTargetProblem(SourcePath('gone.lpi')));
+end;
+
+procedure TControllerTests.ANewGroupHoldsTheOpenProject;
+var
+  Group: string;
+begin
+  WriteGroupProject('app', 'app title', '');
+  AssertTrue(FController.OpenProject(GroupMemberPath('app.lpi')));
+  AssertEquals('there is no group', '', FController.GroupPath);
+  Group := SourcePath('fresh.lpg');
+  AssertTrue(FController.NewGroup(Group));
+  AssertEquals(Group, FController.GroupPath);
+  AssertTrue('the project is in it', Pos('<Target FileName="app/app.lpi">',
+    ReadTestFile(Group)) > 0);
+  AssertTrue('and stays active', SameFileName(GroupMemberPath('app.lpi'),
+    FController.ActiveProjectPath));
+  AssertEquals('it is loaded once', 1, FController.Graph.ProjectCount);
+end;
+
+procedure TControllerTests.AProjectIsAddedToTheGroupFile;
+var
+  Active, Group: string;
+begin
+  Group := WriteGroup;
+  Active := FController.ActiveProjectPath;
+  WriteGroupProject('third', 'third title', '');
+  AssertTrue(FController.AddToGroup(GroupMemberPath('third.lpi')));
+  AssertTrue('the file lists it', Pos('third.lpi"',
+    ReadTestFile(Group)) > 0);
+  AssertEquals('it is loaded', 3, FController.Graph.ProjectCount);
+  AssertEquals('the active one stays', Active,
+    FController.ActiveProjectPath);
+  AssertFalse('a second time does nothing',
+    FController.AddToGroup(GroupMemberPath('third.lpi')));
+end;
+
+procedure TControllerTests.WhatIsNoProjectIsNotAdded;
+var
+  Before, Group: string;
+begin
+  Group := WriteGroup;
+  Before := ReadTestFile(Group);
+  WriteSource('unit1.pas', 'unit unit1; interface implementation end.');
+  AssertFalse(FController.AddToGroup(SourcePath('unit1.pas')));
+  AssertTrue(FDialogs.Messages.Text, Pos('unit1.pas',
+    FDialogs.Messages.Text) > 0);
+  WriteBytes(SourcePath('bad.lpi'), 'this is not xml');
+  FDialogs.Messages.Clear;
+  AssertFalse(FController.AddToGroup(SourcePath('bad.lpi')));
+  AssertTrue('the reason is told', FDialogs.Messages.Count > 0);
+  AssertEquals('the file stays', Before, ReadTestFile(Group));
+end;
+
+procedure TControllerTests.RemovingTheActiveProjectActivatesAnother;
+var
+  Group: string;
+begin
+  Group := WriteGroup;
+  AssertTrue(FController.RemoveFromGroup(GroupMemberPath('app.lpi')));
+  AssertTrue('the file no longer lists it', Pos('app.lpi',
+    ReadTestFile(Group)) = 0);
+  AssertTrue('the other project is active', SameFileName(
+    GroupMemberPath('tool.lpi'), FController.ActiveProjectPath));
+  AssertTrue('and started', SameFileName(GroupMemberPath('tool.lpi'),
+    FController.StartupProjectPath));
+  AssertEquals('it is unloaded', 1, FController.Graph.ProjectCount);
+  AssertTrue('a missing one can go too',
+    FController.RemoveFromGroup(SourcePath('gone.lpi')));
+  AssertEquals('with its complaint', '',
+    FController.GroupTargetProblem(SourcePath('gone.lpi')));
+end;
+
+procedure TControllerTests.ARemovedPackageStaysWhereItIsNeeded;
+begin
+  WriteGroup;
+  AssertTrue(FController.RemoveFromGroup(GroupMemberPath('minimal.lpk', 'lib')));
+  AssertEquals('nobody needs it', 0, FController.Graph.PackageCount);
+end;
+
+procedure TControllerTests.MovingATargetChangesTheOrderOfBuildAll;
+var
+  First, Second: string;
+begin
+  WriteGroup;
+  First := GroupMemberPath('app.lpi');
+  Second := GroupMemberPath('tool.lpi');
+  AssertFalse('the first cannot go up', FController.MayMoveInGroup(First,
+    True));
+  AssertFalse(FController.MoveInGroup(First, True));
+  AssertTrue(FController.MoveInGroup(Second, True));
+  AssertTrue(FController.MoveInGroup(Second, True));
+  AssertTrue('it is first', SameFileName(Second,
+    FController.Graph.Groups[0].Targets[0].Path));
+  AssertEquals('nothing is loaded twice', 2, FController.Graph.ProjectCount);
+  AssertTrue('the build starts', FController.BuildAll);
+  AssertTrue('with it: ' + LastLazBuildArguments, Pos('tool.lpi',
+    LastLazBuildArguments) > 0);
 end;
 
 procedure TControllerTests.AReopenedGroupRetriesAMissingTarget;

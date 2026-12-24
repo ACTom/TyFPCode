@@ -38,6 +38,8 @@ type
     procedure AddPackage(APackage: TTyPackage);
     procedure AddProject(AProject: TTyProject);
     function ExtractProject(AProject: TTyProject): Boolean;
+    function ExtractPackage(APackage: TTyPackage): Boolean;
+    procedure PutGroup(AIndex: Integer; AGroup: TTyProjectGroup);
     function FindPackage(const AName: string): TTyPackage;
     property GroupCount: Integer read GetGroupCount;
     property Groups[AIndex: Integer]: TTyProjectGroup read GetGroup;
@@ -96,6 +98,29 @@ begin
       SetLength(FProjects, Length(FProjects) - 1);
       Exit(True);
     end;
+end;
+
+function TTyWorkspaceGraph.ExtractPackage(APackage: TTyPackage): Boolean;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FPackages) do
+    if FPackages[Index] = APackage then
+    begin
+      Delete(FPackages, Index, 1);
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+procedure TTyWorkspaceGraph.PutGroup(AIndex: Integer;
+  AGroup: TTyProjectGroup);
+begin
+  FGroups[AIndex].Free;
+  if Assigned(AGroup) then
+    FGroups[AIndex] := AGroup
+  else
+    Delete(FGroups, AIndex, 1);
 end;
 
 function TTyWorkspaceGraph.GetGroup(AIndex: Integer): TTyProjectGroup;
