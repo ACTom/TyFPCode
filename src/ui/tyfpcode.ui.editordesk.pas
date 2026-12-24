@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, ATSynEdit, tyfpcode.app.commandcenter,
-  tyfpcode.app.controller, tyfpcode.core.linemarks,
+  tyfpcode.app.controller, tyfpcode.core.document,
+  tyfpcode.core.linemarks,
   tyfpcode.ui.bookmarksframe, tyfpcode.ui.editorfolds,
   tyfpcode.ui.editormarks;
 
@@ -17,6 +18,9 @@ type
   private
     FBookmarksFrame: TTyBookmarksFrame;
     FController: TAppController;
+    FEditors: array of TATSynEdit;
+    FSeenDocument: TTyDocument;
+    FSeenModified: Boolean;
     FFocused: TTyFocusedEditor;
     FFolds: TTyEditorFolds;
     FMarks: TTyEditorMarks;
@@ -24,6 +28,7 @@ type
     function CaretLine: Integer;
     procedure Go(const APlace: TTyPlacedMark);
     procedure HandleOpenBookmark(const APath: string; ALine: Integer);
+    procedure NoteSaved;
     procedure StepBookmark(AForward: Boolean);
   public
     constructor Create(AOwner: TComponent;
@@ -57,13 +62,18 @@ resourcestring
 implementation
 
 uses
-  tyfpcode.core.lexer, tyfpcode.debug.client;
+  tyfpcode.core.lexer, tyfpcode.debug.client, tyfpcode.ui.editorlook;
 
 constructor TTyEditorDesk.Create(AOwner: TComponent;
   const AEditors: array of TATSynEdit; AFocused: TTyFocusedEditor);
+var
+  Index: Integer;
 begin
   inherited Create(AOwner);
   FFocused := AFocused;
+  SetLength(FEditors, Length(AEditors));
+  for Index := 0 to High(AEditors) do
+    FEditors[Index] := AEditors[Index];
   FFolds := TTyEditorFolds.Create(AEditors);
   FMarks := TTyEditorMarks.Create(AEditors);
   FBookmarksFrame := TTyBookmarksFrame.Create(AOwner);
@@ -84,6 +94,19 @@ begin
   FBookmarksFrame.Bind(AController.Bookmarks);
 end;
 
+procedure TTyEditorDesk.NoteSaved;
+var
+  Editor: TATSynEdit;
+begin
+  if (FSeenDocument = FController.Document) and FSeenModified and
+    not FSeenDocument.Modified then
+    for Editor in FEditors do
+      if Editor.Visible then
+        MarkLineChangesSaved(Editor);
+  FSeenDocument := FController.Document;
+  FSeenModified := FSeenDocument.Modified;
+end;
+
 procedure TTyEditorDesk.Refresh;
 var
   Current: Integer;
@@ -94,6 +117,7 @@ begin
   FBookmarksFrame.Poll;
   if not Assigned(FController.Document) then
     Exit;
+  NoteSaved;
   Path := FController.Document.Path;
   Current := 0;
   if (FController.DebugState = dcsStopped) and

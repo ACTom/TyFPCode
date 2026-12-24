@@ -31,6 +31,8 @@ type
     procedure Press(AKey: Word; AShift: TShiftState);
     procedure Put(ALine: Integer; AColumn: Integer = 1);
     procedure Run(const AId: string);
+    procedure Picture(const AName: string);
+    procedure ShowWindow(AWidth: Integer = 1100; AHeight: Integer = 700);
     property Dialogs: TFakeAppDialogs read FDialogs;
     property Taken: Boolean read FTaken;
   end;
@@ -41,7 +43,7 @@ const
 implementation
 
 uses
-  Forms, tyfpcode.app.controller, test_support;
+  Forms, tyfpcode.app.controller, tyfpcode.ui.theme, test_support;
 
 procedure TTyCommandWindowTestCase.SetUp;
 begin
@@ -75,6 +77,32 @@ begin
   Item := Command(AId);
   AssertTrue(AId + ' can run: ' + Item.Reason, Item.Enabled);
   AssertTrue(AId + ' runs', Form.Commands.Run(AId));
+end;
+
+procedure TTyCommandWindowTestCase.ShowWindow(AWidth, AHeight: Integer);
+begin
+  Form.SetBounds(0, 0, AWidth, AHeight);
+  Form.Show;
+  Application.ProcessMessages;
+end;
+
+procedure TTyCommandWindowTestCase.Picture(const AName: string);
+var
+  Theme: TTyProductTheme;
+begin
+  if not Form.Visible or
+    (SysUtils.GetEnvironmentVariable('TYFPCODE_TEST_PICTURES') = '') then
+    Exit;
+  for Theme := Low(TTyProductTheme) to High(TTyProductTheme) do
+  begin
+    Form.SelectTheme(Theme);
+    Application.ProcessMessages;
+    Sleep(150);
+    Form.Poll;
+    Application.ProcessMessages;
+    KeepPicture(AName + '-' + ProductThemeName(Theme));
+  end;
+  Form.SelectTheme(ptDark);
 end;
 
 function TTyCommandWindowTestCase.Editor: TATSynEdit;

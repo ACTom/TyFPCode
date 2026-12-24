@@ -10,11 +10,13 @@ uses
 procedure ApplyEditorPreferences(AEditor: TATSynEdit;
   APreferences: TTyPreferences; const APath: string);
 function NeedsTabs(const APath: string): Boolean;
+procedure ForgetLineChanges(AEditor: TATSynEdit);
+procedure MarkLineChangesSaved(AEditor: TATSynEdit);
 
 implementation
 
 uses
-  SysUtils;
+  SysUtils, ATStringProc;
 
 const
   NoMargin = 2000;
@@ -87,6 +89,24 @@ begin
   AEditor.OptCutLinesIfNoSel := APreferences.Flag(PrefCopyLine);
   AEditor.OptMouseWheelZooms := APreferences.Flag(PrefWheelZoom);
   AEditor.Update(True);
+end;
+
+procedure ForgetLineChanges(AEditor: TATSynEdit);
+var
+  Line: Integer;
+begin
+  for Line := 0 to AEditor.Strings.Count - 1 do
+    AEditor.Strings.LinesState[Line] := TATLineState.None;
+end;
+
+procedure MarkLineChangesSaved(AEditor: TATSynEdit);
+var
+  Line: Integer;
+begin
+  for Line := 0 to AEditor.Strings.Count - 1 do
+    if AEditor.Strings.LinesState[Line] <> TATLineState.None then
+      AEditor.Strings.LinesState[Line] := TATLineState.Saved;
+  AEditor.Update;
 end;
 
 end.

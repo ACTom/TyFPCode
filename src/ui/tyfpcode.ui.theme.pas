@@ -116,6 +116,14 @@ begin
   AEditor.Colors.GutterFoldBG := ThemeTokenColor('--code-gutter-fold-bg');
   AEditor.Colors.GutterFoldLine := ThemeTokenColor('--code-gutter-ink');
   AEditor.Colors.GutterSeparatorBG := ThemeTokenColor('--code-gutter-separator');
+  AEditor.Colors.StateChanged := ThemeTokenColor('--code-line-changed');
+  AEditor.Colors.StateAdded := ThemeTokenColor('--code-line-changed');
+  AEditor.Colors.StateSaved := ThemeTokenColor('--code-line-saved');
+  AEditor.Colors.CollapseLine := ThemeTokenColor('--code-gutter-separator');
+  AEditor.Colors.CollapseMarkBG := ThemeTokenColor('--code-selection-bg');
+  AEditor.Colors.CollapseMarkFont := ThemeTokenColor('--code-ink');
+  AEditor.Colors.CollapseMarkBorder :=
+    ThemeTokenColor('--code-gutter-separator');
   AEditor.Colors.RulerBG := ThemeTokenColor('--code-gutter-bg');
   AEditor.Colors.RulerFont := ThemeTokenColor('--code-gutter-ink');
   AEditor.Colors.BorderLine := ThemeTokenColor('--code-border');

@@ -36,12 +36,13 @@ type
     procedure ReopeningAsksForUnsavedChanges;
     procedure LineEndingsAreChanged;
     procedure ALostCharacterKeepsTheOldEncoding;
+    procedure OnlyChangedLinesHaveASign;
   end;
 
 implementation
 
 uses
-  tyControls.ExPanel, tyfpcode.app.controller, tyfpcode.app.preferences,
+  Forms, ATStringProc, tyControls.ExPanel, tyfpcode.app.controller, tyfpcode.app.preferences,
   tyfpcode.core.encodings, tyfpcode.core.linemarks,
   tyfpcode.ui.editormarks, test_support;
 
@@ -121,6 +122,7 @@ end;
 
 procedure TMainFormEditorDeskTests.FoldsStayWhenTheTextAboveChanges;
 begin
+  ShowWindow;
   OpenUnit;
   Put(8);
   Run('editor.fold');
@@ -131,6 +133,7 @@ begin
   PollFor('folds are found again', @FoldsAreHere);
   AssertEquals('the routine is folded where it is now', '10 11 12',
     HiddenLines);
+  Picture('folds');
 end;
 
 procedure TMainFormEditorDeskTests.FoldsComeBackWithTheTab;
@@ -243,13 +246,19 @@ procedure TMainFormEditorDeskTests.TheExplorerListsTheBookmarks;
 var
   Pressed: Word;
 begin
+  ShowWindow;
   OpenUnit;
   Put(4);
   Run('workbench.bookmark.toggle');
   Put(8);
-  Run('workbench.bookmark.toggle');
+  Run('workbench.bookmark.set7');
+  Run('workbench.debug.togglebreakpoint');
+  Put(10);
+  Run('workbench.debug.togglebreakpoint');
   Run('workbench.bookmarks');
   Form.Poll;
+  Application.ProcessMessages;
+  Picture('bookmarks');
   with Form.EditorDesk.BookmarksFrame do
   begin
     AssertTrue('the section is open', BookmarksShow);
@@ -380,6 +389,31 @@ begin
     Pos('Windows-1252 has no character', Dialogs.Messages.Text) > 0);
   AssertEquals('the encoding stays', 'UTF-8', StatusOfEncoding);
   AssertEquals('so does the file', 3, Length(ReadTestFile(Root + 'a.txt')));
+end;
+
+procedure TMainFormEditorDeskTests.OnlyChangedLinesHaveASign;
+
+  function States: string;
+  var
+    Line: Integer;
+  begin
+    Result := '';
+    for Line := 0 to 3 do
+      Result := Result + IntToStr(Ord(Editor.Strings.LinesState[Line]));
+  end;
+
+begin
+  Open('a.pas', SampleUnit);
+  AssertEquals('a file just opened has none', '0000', States);
+  Put(2);
+  Editor.TextInsertAtCarets('{x}', False, False, False);
+  Form.Poll;
+  AssertEquals('the changed line has one',
+    '0' + IntToStr(Ord(TATLineState.Changed)) + '00', States);
+  Run('workbench.save');
+  Form.Poll;
+  AssertEquals('it is another once saved',
+    '0' + IntToStr(Ord(TATLineState.Saved)) + '00', States);
 end;
 
 initialization

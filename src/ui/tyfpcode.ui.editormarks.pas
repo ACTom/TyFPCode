@@ -20,7 +20,10 @@ type
     FEditors: array of TATSynEdit;
     FShown: string;
     procedure Apply(AEditor: TATSynEdit; const AKinds: array of Integer);
-    procedure DrawBookmark(ACanvas: TCanvas; const ARect: TRect;
+    function FlagOf(const ARect: TRect): TRect;
+    procedure DrawFlag(ACanvas: TCanvas; const ARect: TRect;
+      ANotched: Boolean);
+    procedure DrawNumber(ACanvas: TCanvas; const ARect: TRect;
       ANumber: Integer);
     procedure HandleColor(Sender: TObject; ABookmarkKind: Integer;
       var AColor: TColor);
@@ -57,39 +60,57 @@ begin
   end;
 end;
 
-procedure TTyEditorMarks.DrawBookmark(ACanvas: TCanvas; const ARect: TRect;
-  ANumber: Integer);
+function TTyEditorMarks.FlagOf(const ARect: TRect): TRect;
+begin
+  Result := ARect;
+  InflateRect(Result, 0, -((ARect.Bottom - ARect.Top) div 8));
+  Inc(Result.Left, 2);
+  Result.Right := Result.Left + (Result.Bottom - Result.Top) * 3 div 4;
+end;
+
+procedure TTyEditorMarks.DrawFlag(ACanvas: TCanvas; const ARect: TRect;
+  ANotched: Boolean);
 var
   Box: TRect;
-  Size: TSize;
   Tail: array[0..4] of TPoint;
-  Text: string;
 begin
-  Box := ARect;
-  InflateRect(Box, 0, -((ARect.Bottom - ARect.Top) div 8));
-  Inc(Box.Left, 2);
-  Box.Right := Box.Left + (Box.Bottom - Box.Top) * 3 div 4;
+  Box := FlagOf(ARect);
   ACanvas.Brush.Color := BookmarkColour;
   ACanvas.Pen.Color := BookmarkColour;
   Tail[0] := Point(Box.Left, Box.Top);
   Tail[1] := Point(Box.Right, Box.Top);
   Tail[2] := Point(Box.Right, Box.Bottom);
   Tail[3] := Point((Box.Left + Box.Right) div 2,
-    Box.Bottom - (Box.Bottom - Box.Top) div 4 * Ord(ANumber < 0));
+    Box.Bottom - (Box.Bottom - Box.Top) div 4 * Ord(ANotched));
   Tail[4] := Point(Box.Left, Box.Bottom);
   ACanvas.Polygon(Tail);
-  if ANumber < 0 then
-    Exit;
+end;
+
+procedure TTyEditorMarks.DrawNumber(ACanvas: TCanvas; const ARect: TRect;
+  ANumber: Integer);
+var
+  Box: TRect;
+  Kept: TFont;
+  Size: TSize;
+  Text: string;
+begin
+  Box := FlagOf(ARect);
   Text := IntToStr(ANumber);
-  ACanvas.Font.Color := clWhite;
-  ACanvas.Font.Style := [fsBold];
-  ACanvas.Font.Height := -((Box.Bottom - Box.Top) * 3 div 4);
-  Size := ACanvas.TextExtent(Text);
-  ACanvas.Brush.Style := bsClear;
-  ACanvas.TextOut((Box.Left + Box.Right - Size.cx) div 2 + 1,
-    (Box.Top + Box.Bottom - Size.cy) div 2, Text);
-  ACanvas.Brush.Style := bsSolid;
-  ACanvas.Font.Style := [];
+  Kept := TFont.Create;
+  try
+    Kept.Assign(ACanvas.Font);
+    ACanvas.Font.Color := clWhite;
+    ACanvas.Font.Style := [fsBold];
+    ACanvas.Font.Height := -((Box.Bottom - Box.Top) * 4 div 5);
+    Size := ACanvas.TextExtent(Text);
+    ACanvas.Brush.Style := bsClear;
+    ACanvas.TextOut((Box.Left + Box.Right - Size.cx) div 2 + 1,
+      (Box.Top + Box.Bottom - Size.cy) div 2, Text);
+    ACanvas.Brush.Style := bsSolid;
+    ACanvas.Font.Assign(Kept);
+  finally
+    Kept.Free;
+  end;
 end;
 
 procedure TTyEditorMarks.HandleDraw(Sender: TObject; C: TCanvas;
@@ -97,7 +118,7 @@ procedure TTyEditorMarks.HandleDraw(Sender: TObject; C: TCanvas;
   var AHandled: Boolean);
 var
   Arrow: array[0..2] of TPoint;
-  Centre, Radius: Integer;
+  Centre, Number, Radius, Room: Integer;
 begin
   if (ABookmarkKind and (EditorMarkBreakpoint or EditorMarkCurrent or
     EditorMarkBookmark)) = 0 then
@@ -105,16 +126,21 @@ begin
   AHandled := True;
   Radius := (ARect.Bottom - ARect.Top) div 3;
   Centre := (ARect.Top + ARect.Bottom) div 2;
+  Number := (ABookmarkKind shr EditorMarkNumberShift) and $0F - 1;
   if (ABookmarkKind and EditorMarkBookmark) <> 0 then
-    DrawBookmark(C, ARect,
-      (ABookmarkKind shr EditorMarkNumberShift) and $0F - 1);
+    DrawFlag(C, ARect, Number < 0);
   if (ABookmarkKind and EditorMarkBreakpoint) <> 0 then
   begin
+    Room := Radius;
+    if (ABookmarkKind and EditorMarkBookmark) <> 0 then
+      Room := Radius * 3 div 4;
     C.Brush.Color := BreakpointColour;
     C.Pen.Color := BreakpointColour;
-    C.Ellipse(ARect.Left + 2, Centre - Radius, ARect.Left + 2 + 2 * Radius,
-      Centre + Radius);
+    C.Ellipse(ARect.Left + 2 + Radius - Room, Centre - Room,
+      ARect.Left + 2 + Radius + Room, Centre + Room);
   end;
+  if ((ABookmarkKind and EditorMarkBookmark) <> 0) and (Number >= 0) then
+    DrawNumber(C, ARect, Number);
   if (ABookmarkKind and EditorMarkCurrent) <> 0 then
   begin
     Arrow[0] := Point(ARect.Left + 2, Centre - Radius);

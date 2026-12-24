@@ -57,6 +57,9 @@ type
 
 implementation
 
+uses
+  tyfpcode.ui.editorlook;
+
 function ClampLine(ALine: Integer): Integer;
 begin
   if ALine < 1 then
@@ -229,6 +232,7 @@ begin
   FApplying := True;
   try
     FEditor.Text := AText;
+    ForgetLineChanges(FEditor);
   finally
     FApplying := False;
   end;

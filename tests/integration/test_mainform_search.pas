@@ -144,14 +144,17 @@ end;
 
 procedure TMainFormSearchTests.ReplacingAPatternFillsItsGroups;
 begin
+  ShowWindow;
   Open('a.pas', 'x := y;'#10'a := b;'#10);
   Run('workbench.replace');
   Bar.PatternButton.Down := True;
   Bar.FindEdit.Text := '(\w) := (\w)';
   Bar.ReplaceEdit.Text := '$2 := $1';
+  Picture('findbar');
   Bar.ReplaceAll;
   Form.Poll;
   AssertEquals('both are swapped', 'y := x;'#10'b := a;'#10, EditorText);
+  Form.ActiveControl := Editor;
   Run('editor.undo');
   Form.Poll;
   AssertEquals('one step takes both back', 'x := y;'#10'a := b;'#10,
@@ -227,6 +230,7 @@ var
   Index: Integer;
   Pressed: Word;
 begin
+  ShowWindow;
   OpenProject;
   Run('workbench.replaceinfiles');
   View.ReplaceEdit.Text := 'beta';
@@ -241,6 +245,7 @@ begin
       Break;
     end;
   AssertEquals('one mark is gone', 'Replace 2', View.ReplaceButton.Caption);
+  Picture('replace');
   View.ReplaceEdit.Text := 'gamma';
   Enter(View.ReplaceEdit);
   AssertEquals('it stays gone', 'Replace 2', View.ReplaceButton.Caption);

@@ -16,6 +16,7 @@ implementation
 
 uses
   Controls, Math, ATStrings, ATSynEdit_Scrollbar, tyControls.ScrollBar,
+  tyfpcode.ui.editorlook,
   tyfpcode.ui.theme;
 
 type
@@ -177,6 +178,7 @@ procedure TATSynEditSurface.Fill(const AText: UnicodeString);
 begin
   FEditor.Text := AText;
   FEditor.Strings.ClearUndo;
+  ForgetLineChanges(FEditor);
 end;
 
 function TATSynEditSurface.KeptFor(AOwner: TObject): Integer;
