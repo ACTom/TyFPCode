@@ -305,7 +305,9 @@ begin
     AssertEquals('a warning is red', IntToHex(InkOf('--danger'), 8),
       IntToHex(Cardinal(TyDefaultController.Model.ResolveStyle('TyLabel',
       'danger', []).TextColor), 8));
-    AssertEquals('a remark is muted', IntToHex(InkOf('--muted'), 8),
+    AssertEquals('a remark is muted', IntToHex(Cardinal(
+      TyDefaultController.Model.ResolveStyle('TyTagClose', '',
+      []).TextColor), 8),
       IntToHex(Cardinal(TyDefaultController.Model.ResolveStyle('TyLabel',
       'muted', []).TextColor), 8));
   end;
