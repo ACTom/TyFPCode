@@ -116,6 +116,7 @@ begin
   OpenDrawing;
   Run('workbench.gotosymbol');
   PollFor('reading the folder again', @SymbolsAreRead);
+  Form.Poll;
   AssertEquals('nothing is typed', 'Type a name. Class.Member looks ' +
     'inside a class.|', PickTitles);
   TypeQuery('nosuchthing');
