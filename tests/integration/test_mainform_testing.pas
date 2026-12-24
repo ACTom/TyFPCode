@@ -301,6 +301,11 @@ begin
   Form.Poll;
   AssertTrue('there is nothing to choose',
     Form.TestingFrame.NoTests.Visible);
+  ShowWindow(1200, 900);
+  Editor.SetFocus;
+  Run('workbench.testing');
+  AssertTrue('the window takes the keyboard all the same',
+    Form.TestingFrame.ContainsControl(Form.ActiveControl));
   AssertTrue(Form.TestingFrame.NoTests.Description,
     Pos('guitestrunner', Form.TestingFrame.NoTests.Description) > 0);
   AssertEquals('No open project has tests that can be run here.',

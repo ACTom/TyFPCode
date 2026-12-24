@@ -69,6 +69,7 @@ type
     function TryChosen(out ANode: TTyTestNode): Boolean;
     function ChosenTests(const ANode: TTyTestNode): TStringArray;
     procedure ChooseTest(const ATest: string);
+    function FirstControl: TWinControl;
     property Surface: TTyVirtualTreeSurface read FSurface;
   end;
 
@@ -414,6 +415,13 @@ begin
       ShowDetail;
       Exit;
     end;
+end;
+
+function TTyTestingFrame.FirstControl: TWinControl;
+begin
+  Result := TestsTree;
+  if NoTests.Visible then
+    Result := DetailEdit;
 end;
 
 procedure TTyTestingFrame.HandleSelect(Sender: TObject);

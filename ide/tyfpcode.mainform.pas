@@ -7029,7 +7029,7 @@ begin
   else if AWindow = FDebugWin then
     Result := FDebugFrame.VariablesEditor
   else if AWindow = FTestingWin then
-    Result := FTestingFrame.TestsTree
+    Result := FTestingFrame.FirstControl
   else if AWindow = FProjectWin then
     Result := FProjectsFrame.ProjectsTree;
 end;
