@@ -271,9 +271,6 @@ begin
     Exit;
   FRunner.SetOnChunk(nil);
   FRunner.SetOnExit(nil);
-  if FRunner.IsRunning then
-    FRunner.RequestStop;
-  FRunner.Detach;
   FRunner := nil;
 end;
 
