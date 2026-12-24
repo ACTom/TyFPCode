@@ -20,6 +20,7 @@ type
     procedure AnInsertedLineAboveMovesTheMark;
     procedure AMarkStaysWithTheTextOfItsLine;
     procedure ADeletedLineTakesItsMarkAlong;
+    procedure TwoChangesAtOnceKeepTheLinesBetween;
     procedure TogglingSetsAndRemoves;
     procedure ANumberIsInOnePlace;
     procedure SteppingGoesRoundThroughTheFiles;
@@ -94,6 +95,29 @@ begin
   Check('the line itself', 'a'#10'b'#10'c', 'a'#10'c', 2, 0);
   Check('the first line', 'a'#10'b'#10'c', 'b'#10'c', 1, 0);
   Check('one of three', 'a'#10'b'#10'c'#10'd'#10'e', 'a'#10'e', 3, 0);
+end;
+
+procedure TLineMarksTests.TwoChangesAtOnceKeepTheLinesBetween;
+const
+  Before: UnicodeString = 'type'#10'  TA = class'#10'  end;'#10 +
+    'implementation'#10'procedure One;'#10'begin'#10'end;'#10 +
+    'procedure Two;'#10'begin'#10'end;'#10'end.';
+  After: UnicodeString = 'type'#10'  TA = class'#10 +
+    '    procedure Click;'#10'  end;'#10'implementation'#10 +
+    'procedure One;'#10'begin'#10'end;'#10'procedure Two;'#10'begin'#10 +
+    'end;'#10'procedure TA.Click;'#10'begin'#10'end;'#10'end.';
+begin
+  Check('a routine between a declaration and its body', Before, After, 5, 6);
+  Check('one of two equal lines', Before, After, 6, 7);
+  Check('the other one', Before, After, 9, 10);
+  Check('lines gone at the top and at the end',
+    'a'#10'b'#10'c'#10'd'#10'e'#10'f', 'b'#10'c'#10'd'#10'e', 4, 3);
+  Check('one gone above and one new below',
+    'a'#10'b'#10'c'#10'd', 'b'#10'c'#10'd'#10'e', 3, 2);
+  Check('a line that changed goes with its neighbours',
+    'a'#10'b'#10'old'#10'd'#10'e', 'b'#10'new'#10'd'#10'e'#10'f', 3, 2);
+  Check('a line that went is gone',
+    'a'#10'b'#10'c'#10'd'#10'e', 'x'#10'b'#10'd'#10'y', 3, 0);
 end;
 
 procedure TLineMarksTests.TogglingSetsAndRemoves;
