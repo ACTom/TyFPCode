@@ -14,7 +14,7 @@ type
 
   TTyDebugClientBreakpoints = record
     FileName: string;
-    Lines: array of TTyDebugBreakpointLine;
+    Lines: TTyDebugBreakpointLines;
   end;
 
   TTyDebugPendingRequest = record

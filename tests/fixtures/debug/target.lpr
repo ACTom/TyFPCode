@@ -10,6 +10,11 @@ type
     X, Y, Z: Integer;
   end;
 
+type
+  TColour = (coRed, coGreen, coBlue);
+  TColours = set of TColour;
+  EQuiet = class(EAbort);
+
 var
   Counter: Integer;
 
@@ -45,8 +50,65 @@ begin
   raise EConvertError.Create('boom from Raiser');
 end;
 
+procedure Loop;
+var
+  Index, Sum: Integer;
 begin
-  if ParamStr(1) = 'spin' then
+  Sum := 0;
+  for Index := 1 to 10 do
+    Sum := Sum + Index;
+  WriteLn('sum ', Sum);
+end;
+
+procedure Values;
+var
+  Colour: TColour;
+  Colours: TColours;
+  Count: Integer;
+  Flag: Boolean;
+  Letter: Char;
+  Ratio: Double;
+  Share: Single;
+  Size: Byte;
+  Text: string;
+begin
+  Colour := coRed;
+  Colours := [coRed];
+  Count := 1;
+  Flag := False;
+  Letter := 'a';
+  Ratio := 0.5;
+  Share := 0.25;
+  Size := 7;
+  Text := 'text';
+  WriteLn(Colour, ' ', coBlue in Colours, ' ', Count, ' ', Flag, ' ',
+    Letter, ' ', Ratio:0:2, ' ', Share:0:2, ' ', Size, ' ', Text);
+end;
+
+procedure Quietly;
+begin
+  try
+    raise EQuiet.Create('quiet');
+  except
+    on E: EAbort do
+      WriteLn('caught ', E.Message);
+  end;
+  try
+    raise EConvertError.Create('loud');
+  except
+    on E: EConvertError do
+      WriteLn('caught ', E.Message);
+  end;
+end;
+
+begin
+  if ParamStr(1) = 'loop' then
+    Loop
+  else if ParamStr(1) = 'values' then
+    Values
+  else if ParamStr(1) = 'quiet' then
+    Quietly
+  else if ParamStr(1) = 'spin' then
     Spin
   else if ParamStr(1) = 'raise' then
     Raiser
