@@ -122,5 +122,8 @@ initialization
   RegisterTest(TGoodTests);
   RegisterTests([TBadTests, TDyingTests]);
   RegisterTest(TTalkingTests);
-  RegisterTest(TSlowTests);
+  RegisterTest('Slow', TSlowTests);
+
+finalization
+  WriteLn(StdErr, 'Heap dump by heaptrc unit');
 end.

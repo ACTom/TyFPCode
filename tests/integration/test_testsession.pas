@@ -30,6 +30,9 @@ type
     procedure ASecondListKeepsWhatIsKnown;
     procedure AProgramWithoutTestsSaysWhatItWrote;
     procedure AMissingProgramIsRefused;
+    procedure WhatFollowsTheListIsLeftOut;
+    procedure CharactersXmlForbidsLoseNoResults;
+    procedure TheProgramEndsWithItsSession;
   end;
 
 function SampleTestProgram: string;
@@ -230,7 +233,7 @@ end;
 procedure TTestSessionTests.StoppingLeavesTheRestNotRun;
 begin
   ListAll;
-  RunThese(['TSlowTests', 'TTalkingTests']);
+  RunThese(['Slow.TSlowTests', 'TTalkingTests']);
   FSession.Stop;
   WaitForEnd;
   AssertEquals('Talks not run|TalksAndFails not run|Sleeps not run|',
@@ -270,6 +273,59 @@ begin
   AssertFalse(FSession.List(Other));
   AssertTrue(FSession.Reason <> '');
   AssertTrue(FSession.Phase = tepIdle);
+end;
+
+procedure TTestSessionTests.WhatFollowsTheListIsLeftOut;
+var
+  Rows: TTyTestRows;
+begin
+  AssertTrue('the list is read', ReadTestList('Hello'#10 +
+    '<?xml version="1.0" encoding="utf-8"?>'#10'<TestSuites>' +
+    '<Suite Name="TFoo"><Test Name="Bar"/></Suite></TestSuites>'#10 +
+    'Heap dump by heaptrc unit'#10'0 unfreed <blocks>'#10, Rows));
+  AssertEquals(1, Length(Rows));
+  AssertEquals('Bar', Rows[0].Name);
+end;
+
+procedure TTestSessionTests.CharactersXmlForbidsLoseNoResults;
+var
+  Rows: TTyTestRows;
+begin
+  AssertTrue('the results are read', ReadTestResults(
+    '<?xml version="1.0" encoding="utf-8"?>'#10'<TestResults>' +
+    '<TestListing><TestSuite Name="TFoo">' +
+    '<Test Name="A" Result="Failed"><Message>raw '#7'!</Message></Test>' +
+    '<Test Name="B" Result="Failed"><Message>named &#x1;!</Message></Test>'
+    + '<Test Name="C" Result="Failed"><Message>other '#$C4#$E3'!' +
+    '</Message></Test><Test Name="D" Result="OK"/>' +
+    '</TestSuite></TestListing></TestResults>', Rows));
+  AssertEquals(4, Length(Rows));
+  AssertEquals('raw ?!', Rows[0].Message);
+  AssertEquals('named ?!', Rows[1].Message);
+  AssertEquals('D', Rows[3].Name);
+end;
+
+procedure TTestSessionTests.TheProgramEndsWithItsSession;
+var
+  Deadline: QWord;
+  Other: TProcessSpec;
+begin
+  ListAll;
+  Other := Spec;
+  Other.Executable := ExtractFilePath(Other.Executable) + 'left.exe';
+  CopyTestFile(Spec.Executable, Other.Executable);
+  AssertTrue(FSession.Run(Other, [FSession.IndexOf('Slow.TSlowTests',
+    'Sleeps')]));
+  Sleep(300);
+  AssertFalse('the program runs', DeleteFile(Other.Executable));
+  FreeAndNil(FSession);
+  Deadline := GetTickCount64 + 5000;
+  while FileExists(Other.Executable) and (GetTickCount64 < Deadline) do
+  begin
+    DeleteFile(Other.Executable);
+    Sleep(20);
+  end;
+  AssertFalse('it does not run on', FileExists(Other.Executable));
 end;
 
 initialization

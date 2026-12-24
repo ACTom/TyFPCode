@@ -44,6 +44,7 @@ type
     FRevision: Integer;
     FRows: TTyTestRows;
     FRunner: ITyProcessRunner;
+    FSaid: string;
     FStopped: Boolean;
     function PlanText(var ANumbers: TTyTestNumbers): string;
     function Start(const ASpec: TProcessSpec;
@@ -101,10 +102,11 @@ resourcestring
 implementation
 
 uses
-  DateUtils, laz2_DOM, laz2_XMLRead;
+  DateUtils, StrUtils, LazUTF8, laz2_DOM, laz2_XMLRead;
 
 const
   LongestArgument = 30000;
+  LongestEntity = 12;
   ResultFileFormat = 'tyfpcode-tests-%d-%d.xml';
   LastOutput = 2000;
   EndedStates = [tesPassed, tesFailed, tesError, tesIgnored, tesNotRun];
@@ -197,6 +199,57 @@ begin
   end;
 end;
 
+function IsForbiddenInXml(ACode: Integer): Boolean;
+begin
+  Result := ((ACode < 32) and not (ACode in [9, 10, 13])) or
+    ((ACode >= $D800) and (ACode <= $DFFF)) or
+    (ACode = $FFFE) or (ACode = $FFFF);
+end;
+
+function ReadableXml(const AXml, AEnd: string): string;
+var
+  Code, Read, Stop, Write: Integer;
+  Name: string;
+begin
+  Result := AXml;
+  Stop := RPos(AEnd, Result);
+  if Stop > 0 then
+    SetLength(Result, Stop + Length(AEnd) - 1);
+  if FindInvalidUTF8Codepoint(PChar(Result), Length(Result)) >= 0 then
+  begin
+    Result := WinCPToUTF8(Result);
+    UTF8FixBroken(Result);
+  end;
+  UniqueString(Result);
+  Read := 1;
+  Write := 1;
+  while Read <= Length(Result) do
+  begin
+    if IsForbiddenInXml(Ord(Result[Read])) then
+      Result[Read] := '?'
+    else if (Result[Read] = '&') and (Read + 2 < Length(Result)) and
+      (Result[Read + 1] = '#') then
+    begin
+      Stop := Read + 2;
+      while (Stop < Length(Result)) and (Stop < Read + LongestEntity) and
+        (Result[Stop] <> ';') do
+        Inc(Stop);
+      Name := StringReplace(LowerCase(Copy(Result, Read + 2,
+        Stop - Read - 2)), 'x', '$', []);
+      if (Result[Stop] = ';') and TryStrToInt(Name, Code) and
+        IsForbiddenInXml(Code) then
+      begin
+        Read := Stop;
+        Result[Read] := '?';
+      end;
+    end;
+    Result[Write] := Result[Read];
+    Inc(Read);
+    Inc(Write);
+  end;
+  SetLength(Result, Write - 1);
+end;
+
 function ReadRows(const AXml, ARoot, APart: string;
   out ARows: TTyTestRows): Boolean;
 var
@@ -211,7 +264,8 @@ begin
   if Start = 0 then
     Exit;
   Document := nil;
-  Stream := TStringStream.Create(Copy(AXml, Start, MaxInt));
+  Stream := TStringStream.Create(ReadableXml(Copy(AXml, Start, MaxInt),
+    '</' + ARoot + '>'));
   try
     try
       ReadXMLFile(Document, Stream);
@@ -290,6 +344,7 @@ begin
   end;
   Spec.KeepInputOpen := False;
   FOutput := '';
+  FSaid := '';
   FReason := '';
   FExited := False;
   FStopped := False;
@@ -463,6 +518,8 @@ procedure TTyTestSession.HandleChunk(Sender: TObject;
   const AText: UTF8String; AIsStdErr: Boolean);
 begin
   FOutput := FOutput + AText;
+  if not AIsStdErr then
+    FSaid := FSaid + AText;
   if (FPhase = tepRunning) and not AIsStdErr then
     FollowProgress(AText);
   if FPhase = tepRunning then
@@ -480,7 +537,7 @@ var
   Found: TTyTestRows;
   Index, Known: Integer;
 begin
-  if not ReadTestList(FOutput, Found) then
+  if not ReadTestList(FSaid, Found) then
   begin
     FReason := Format(TestsNotListed, [FExitCode,
       Copy(Trim(FOutput), 1, LastOutput)]);
