@@ -220,6 +220,11 @@ implementation
 const
   OrdinaryMode = '100644';
 
+  NoCommitYet = 'object name HEAD';
+  TemporaryFormat = 'tyfpcode-stage-%d-%d.tmp';
+
+var
+  TemporaryFiles: Integer = 0;
 type
   TTyComparisonJob = class(TTyJob)
   public
@@ -554,7 +559,9 @@ procedure TTyRepositoryDesk.WriteContent;
 var
   Stream: TFileStream;
 begin
-  FTemporary := GetTempFileName(GetTempDir(False), 'typ');
+  Inc(TemporaryFiles);
+  FTemporary := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+    Format(TemporaryFormat, [GetProcessID, TemporaryFiles]);
   Stream := TFileStream.Create(FTemporary, fmCreate);
   try
     if FContent <> '' then
