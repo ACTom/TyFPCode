@@ -27,6 +27,7 @@ type
     procedure AFileIsListedOnce;
     procedure WhatIsDefaultIsNotWritten;
     procedure ACountedListStaysCounted;
+    procedure ANewListOfANewerPackageHasNoCount;
     procedure LongTextsKeepTheirLines;
     procedure RequiredPackagesComeAndGo;
     procedure LazarusReadsWhatIsWritten;
@@ -297,6 +298,22 @@ begin
   FOptions.DropFile('second.pas');
   FOptions.DropPackage('LCL');
   AssertEquals(Older, FOptions.AppliedTo(Older));
+end;
+
+procedure TLpkOptionTests.ANewListOfANewerPackageHasNoCount;
+const
+  Bare = '<CONFIG>'#10'  <Package Version="5">'#10 +
+    '    <Name Value="Bare"/>'#10'  </Package>'#10'</CONFIG>'#10;
+var
+  Text: string;
+begin
+  Load(Bare);
+  FOptions.AddFile(UnitFile('first.pas', 'First'));
+  FOptions.AddPackage('LCL');
+  Text := FOptions.AppliedTo(Bare);
+  AssertTrue(Text, Pos('    <Files>'#10'      <Item>'#10, Text) > 0);
+  AssertTrue(Text, Pos('    <RequiredPkgs>'#10'      <Item>'#10,
+    Text) > 0);
 end;
 
 procedure TLpkOptionTests.LongTextsKeepTheirLines;

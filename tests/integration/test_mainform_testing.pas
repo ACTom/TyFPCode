@@ -26,6 +26,7 @@ type
     procedure AMessageStandsBelowItsTest;
     procedure ADoubleClickGoesToTheTest;
     procedure TheTestAtTheCursorRuns;
+    procedure AChangedProgramIsAskedAgain;
     procedure ATestIsDebugged;
     procedure StoppingEndsTheRun;
     procedure AProgramThatDoesNotBuildSaysSo;
@@ -219,6 +220,34 @@ begin
   Press(120, [ssAlt]);
   FWanted := 'Subtracts passed|';
   PollFor('running it', @ShowsWanted);
+  while Pos('THelper.IsNoTest', UTF8Encode(Editor.Strings.Lines[
+    Editor.Carets[0].PosY])) = 0 do
+    Put(Editor.Carets[0].PosY + 2);
+  AssertEquals('a routine that is no test, below the last one',
+    'The cursor is not in a test.',
+    Command('workbench.test.atcursor').Reason);
+end;
+
+procedure TMainFormTestingTests.AChangedProgramIsAskedAgain;
+var
+  Text: string;
+begin
+  OpenSample;
+  WaitForTests;
+  Form.TestingDesk.Testing.RunTests(Root + 'sample.lpi',
+    ['TGoodTests.Adds']);
+  FWanted := 'Adds passed|';
+  PollFor('running a test', @ShowsWanted);
+  Text := ReadTestFile(Root + 'sampletests.pas');
+  Text := StringReplace(Text, '    procedure Adds;',
+    '    procedure Adds;'#10'    procedure AddsMore;', []);
+  Text := StringReplace(Text, 'procedure TGoodTests.Subtracts;',
+    'procedure TGoodTests.AddsMore;'#10'begin'#10'end;'#10#10 +
+    'procedure TGoodTests.Subtracts;', []);
+  WriteTestFile(Root + 'sampletests.pas', Text);
+  Form.TestingDesk.Testing.RunTests(Root + 'sample.lpi', ['TGoodTests']);
+  FWanted := 'Adds passed|AddsMore passed|Subtracts passed|Waits passed|';
+  PollFor('running the changed program', @ShowsWanted);
 end;
 
 procedure TMainFormTestingTests.ATestIsDebugged;
