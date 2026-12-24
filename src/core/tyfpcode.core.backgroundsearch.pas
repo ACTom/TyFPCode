@@ -5,201 +5,115 @@ unit tyfpcode.core.backgroundsearch;
 interface
 
 uses
-  Classes, SysUtils, tyfpcode.core.workspacesearch;
+  Classes, SysUtils, tyfpcode.core.backgroundjob,
+  tyfpcode.core.workspacesearch;
+
+const
+  SearchStallMs = QWord(10000);
 
 type
   ETyBackgroundSearch = class(Exception);
 
   TTyBackgroundSearch = class
   private
-    FAsked: Integer;
-    FTaken: Integer;
-    FThread: TThread;
+    FJob: TTyJob;
+    FJobs: TTyBackgroundJobs;
+    function Stalled: Boolean;
   public
+    constructor Create;
     destructor Destroy; override;
     function Pending: Boolean;
     function TryTake(out AReport: TTyWorkspaceSearchReport): Boolean;
     procedure Start(const ARequest: TTyWorkspaceSearchRequest);
   end;
 
+resourcestring
+  SearchStalled = 'The expression takes too long to match. Make it simpler.';
+
 implementation
 
-uses
-  SyncObjs;
-
 type
-  TTySearchThread = class(TThread)
+  TTySearchJob = class(TTyJob)
   private
-    FAnswered: Integer;
-    FAsked: Integer;
-    FFailure: string;
-    FLock: TCriticalSection;
+    FBeat: QWord;
     FReport: TTyWorkspaceSearchReport;
     FRequest: TTyWorkspaceSearchRequest;
-    FServing: Integer;
-    FWake: TEvent;
-    function StillWanted: Boolean;
-    function TakeRequest(out ARequest: TTyWorkspaceSearchRequest): Boolean;
-    procedure Answer(const AReport: TTyWorkspaceSearchReport;
-      const AFailure: string);
-  protected
-    procedure Execute; override;
+    function GoesOn: Boolean;
   public
-    constructor Create;
-    destructor Destroy; override;
-    function Take(ASerial: Integer; out AReport: TTyWorkspaceSearchReport;
-      out AFailure: string): Boolean;
-    procedure Ask(ASerial: Integer;
-      const ARequest: TTyWorkspaceSearchRequest);
-    procedure Finish;
+    procedure Run; override;
   end;
 
-constructor TTySearchThread.Create;
+function TTySearchJob.GoesOn: Boolean;
 begin
-  FLock := TCriticalSection.Create;
-  FWake := TEvent.Create(nil, False, False, '');
-  inherited Create(False);
+  FBeat := GetTickCount64;
+  Result := StillWanted;
 end;
 
-destructor TTySearchThread.Destroy;
+procedure TTySearchJob.Run;
 begin
-  inherited Destroy;
-  FWake.Free;
-  FLock.Free;
+  FReport := TTyWorkspaceSearch.Run(FRequest, @GoesOn);
 end;
 
-procedure TTySearchThread.Finish;
+constructor TTyBackgroundSearch.Create;
 begin
-  Terminate;
-  FWake.SetEvent;
-  WaitFor;
-end;
-
-procedure TTySearchThread.Ask(ASerial: Integer;
-  const ARequest: TTyWorkspaceSearchRequest);
-begin
-  FLock.Acquire;
-  try
-    FAsked := ASerial;
-    FRequest := ARequest;
-  finally
-    FLock.Release;
-  end;
-  FWake.SetEvent;
-end;
-
-function TTySearchThread.StillWanted: Boolean;
-begin
-  Result := not Terminated and (FAsked = FServing);
-end;
-
-function TTySearchThread.TakeRequest(
-  out ARequest: TTyWorkspaceSearchRequest): Boolean;
-begin
-  ARequest := Default(TTyWorkspaceSearchRequest);
-  FLock.Acquire;
-  try
-    Result := FAsked <> FServing;
-    if not Result then
-      Exit;
-    FServing := FAsked;
-    ARequest := FRequest;
-    FRequest := Default(TTyWorkspaceSearchRequest);
-  finally
-    FLock.Release;
-  end;
-end;
-
-procedure TTySearchThread.Answer(const AReport: TTyWorkspaceSearchReport;
-  const AFailure: string);
-begin
-  FLock.Acquire;
-  try
-    FReport := AReport;
-    FFailure := AFailure;
-    FAnswered := FServing;
-  finally
-    FLock.Release;
-  end;
-end;
-
-function TTySearchThread.Take(ASerial: Integer;
-  out AReport: TTyWorkspaceSearchReport; out AFailure: string): Boolean;
-begin
-  AReport := Default(TTyWorkspaceSearchReport);
-  AFailure := '';
-  FLock.Acquire;
-  try
-    Result := FAnswered = ASerial;
-    if not Result then
-      Exit;
-    AReport := FReport;
-    AFailure := FFailure;
-    FReport := Default(TTyWorkspaceSearchReport);
-  finally
-    FLock.Release;
-  end;
-end;
-
-procedure TTySearchThread.Execute;
-var
-  Failure: string;
-  Report: TTyWorkspaceSearchReport;
-  Request: TTyWorkspaceSearchRequest;
-begin
-  while not Terminated do
-  begin
-    FWake.WaitFor(INFINITE);
-    while not Terminated and TakeRequest(Request) do
-    begin
-      Failure := '';
-      Report := Default(TTyWorkspaceSearchReport);
-      try
-        Report := TTyWorkspaceSearch.Run(Request, @StillWanted);
-      except
-        on E: Exception do
-          Failure := E.Message;
-      end;
-      Answer(Report, Failure);
-    end;
-  end;
+  inherited Create;
+  FJobs := TTyBackgroundJobs.Create;
 end;
 
 destructor TTyBackgroundSearch.Destroy;
 begin
-  if Assigned(FThread) then
-    TTySearchThread(FThread).Finish;
-  FThread.Free;
+  FJobs.Free;
   inherited Destroy;
 end;
 
 function TTyBackgroundSearch.Pending: Boolean;
 begin
-  Result := FTaken <> FAsked;
+  Result := Assigned(FJobs) and FJobs.Pending;
 end;
 
 procedure TTyBackgroundSearch.Start(
   const ARequest: TTyWorkspaceSearchRequest);
+var
+  Job: TTySearchJob;
 begin
-  if not Assigned(FThread) then
-    FThread := TTySearchThread.Create;
-  Inc(FAsked);
-  TTySearchThread(FThread).Ask(FAsked, ARequest);
+  if Stalled then
+    FJobs.Abandon;
+  Job := TTySearchJob.Create;
+  Job.FRequest := ARequest;
+  Job.FBeat := GetTickCount64;
+  FJob := Job;
+  FJobs.Start(Job);
+end;
+
+function TTyBackgroundSearch.Stalled: Boolean;
+begin
+  Result := Pending and
+    (GetTickCount64 - TTySearchJob(FJob).FBeat > SearchStallMs);
 end;
 
 function TTyBackgroundSearch.TryTake(
   out AReport: TTyWorkspaceSearchReport): Boolean;
 var
-  Failure: string;
+  Job: TTyJob;
 begin
   AReport := Default(TTyWorkspaceSearchReport);
-  Result := Pending and
-    TTySearchThread(FThread).Take(FAsked, AReport, Failure);
-  if not Result then
-    Exit;
-  FTaken := FAsked;
-  if Failure <> '' then
-    raise ETyBackgroundSearch.Create(Failure);
+  try
+    Result := FJobs.TryTake(Job);
+  except
+    on E: ETyBackgroundJob do
+      raise ETyBackgroundSearch.Create(E.Message);
+  end;
+  if Result then
+  begin
+    AReport := TTySearchJob(Job).FReport;
+    Job.Free;
+  end
+  else if Stalled then
+  begin
+    FJobs.Abandon;
+    AReport.Problem := SearchStalled;
+    Result := True;
+  end;
 end;
 
 end.
