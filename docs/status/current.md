@@ -4,7 +4,7 @@ This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
 Version: declared in the project files, currently `0.9.424.0`
-Test count: 4170
+Test count: 4173
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -276,6 +276,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F203 | The texts and icons of the title bar were red in both themes: the rule for red labels stood in the middle of the selector list that gives controls on the title bar their ink. Pictures of the whole window did not show it, because `PaintTo` lays the caption of Windows over the title bar. **Fixed**: the rule stands by itself, and a test compares the ink of everything on the title bar in both themes (`WhatStandsOnTheTitleBarHasItsInk`). | Customer, window check 2026-12-24 |
 | F204 | A New page that was open before a project was opened kept the user's folder and the names it had proposed, and plain units were never numbered. **Fixed**: New is a dialog that starts afresh each time (`NewStartsAfreshEachTime`), and units are numbered like forms (`ANewUnitOfAnOpenProjectIsNumbered`). | Customer, window check 2026-12-24 |
 | F205 | The filter of a file option was written through an address taken before the list of options grew, so into freed memory. It did no visible harm while the icon was the third option of its page and crashed when it became the second. **Fixed** (`EveryFileOptionKeepsItsFilter`). | Reordering the options, 2026-12-24 |
+| F206 | A change of the settings file that the window met while saving its own settings was kept in the file but acted only after a restart, and a file that another program held at that moment was not looked at again. **Fixed**: what is met while saving is told like any other change, and a file that cannot be read is read later (`ChangesFoundWhileSavingAreTold`, `AFileThatIsHeldIsReadLater`, `AChangeMetWhileSavingActsToo`). | Gate at `3be33ef`, 2026-12-24 |
 
 ## Rulings in force
 

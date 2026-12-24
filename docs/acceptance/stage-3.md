@@ -326,7 +326,9 @@ through (`OkKeepsTheSettings`, `ARefusedValueKeepsTheDialogOpen`), Cancel keeps 
 (`CancelThrowsTheChangesAway`), numbers stand one to a row (`ShortOptionsShareARow`), New keeps its last state
 (`NewStartsAfreshEachTime`), a template is not numbered (`ANewUnitOfAnOpenProjectIsNumbered`).
 
-The gate has to run again on 0.9.424.0.
+The gate on 0.9.424.0 stopped at `3be33ef` with one failure of 4170, `ChangesOfTheSettingsFileActAtOnce`, and it
+was a defect: a change of the settings file met while the window saved its own was written but did not act (F206).
+It is fixed, and the gate has to run again.
 
 **Window check**, in TyFPCode built from `feature/0.9-code-hints`, 0.9.424.0:
 1. Open each menu: entries show their keys, and what cannot be done now is grey. Edit > Undo, Cut, Copy and Paste
