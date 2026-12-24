@@ -168,8 +168,9 @@ var
   Error: TFpError;
 begin
   AName := '';
-  Result := GetInstanceClassNameFromPVmt(AObject, AContext, 8, @AName, nil,
-    Error, AParent, FpcVersionWithParentReference);
+  Result := GetInstanceClassNameFromPVmt(AObject, AContext,
+    AContext.SizeOfAddress, @AName, nil, Error, AParent,
+    FpcVersionWithParentReference);
 end;
 
 function DebuggerBackendName: string;
@@ -1448,10 +1449,10 @@ begin
   Process := FController.CurrentProcess;
   Context := FController.DefaultContext;
   if not Context.ReadUnsignedInt(Process.CallParamDefaultLocation(0),
-    SizeVal(8), ObjectAddress) then
+    SizeVal(PointerSize), ObjectAddress) then
     ObjectAddress := 0;
   if not Context.ReadUnsignedInt(Process.CallParamDefaultLocation(1),
-    SizeVal(8), RaiseAddress) then
+    SizeVal(PointerSize), RaiseAddress) then
     RaiseAddress := 0;
   ClassName_ := '';
   Message_ := '';
@@ -1462,14 +1463,14 @@ begin
     Exit;
   if (ObjectAddress <> 0) and Assigned(ClassMap) then
   begin
-    ClassMap.GetInstanceClassNameFromPVmt(ObjectAddress, Context, 8,
-      @ClassName_, nil, Error);
-    if ClassMap.GetInstanceSizeFromPVmt(ObjectAddress, Context, 8,
+    ClassMap.GetInstanceClassNameFromPVmt(ObjectAddress, Context,
+      PointerSize, @ClassName_, nil, Error);
+    if ClassMap.GetInstanceSizeFromPVmt(ObjectAddress, Context, PointerSize,
       ObjectSize, Error, -1) then
       if Process.ReadAddress(ObjectAddress + TDBGPtr(ObjectSize),
         TextAddress) and (TextAddress <> 0) and
-        Process.ReadAddress(TextAddress - 8, Length_) and (Length_ > 0) and
-        (Length_ < 65536) then
+        Process.ReadAddress(TextAddress - TDBGPtr(PointerSize), Length_)
+        and (Length_ > 0) and (Length_ < 65536) then
       begin
         SetLength(Message_, Length_);
         Process.ReadData(TextAddress, Length_, Message_[1]);
@@ -1549,9 +1550,11 @@ begin
       FStop.Reason := dsrCursor;
     FStopDecided := True;
     AContinue := False;
+  PointerSize: Integer;
     Exit;
   end;
   IsOurs := TryUserBreakpoint(ABreakpoint, FileIndex, LineIndex);
+  PointerSize := DBGPTRSIZE[Process.Mode];
   if IsOurs and not FStopDecided and
     PassesBreakpoint(FileIndex, LineIndex) then
   begin
