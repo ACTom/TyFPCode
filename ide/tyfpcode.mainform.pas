@@ -4743,6 +4743,8 @@ end;
 
 function TMainForm.TryCurrentPlace(out APath: string;
   out ALine: Integer): Boolean;
+var
+  Shown: TATSynEdit;
 begin
   APath := '';
   ALine := 0;
@@ -4751,8 +4753,9 @@ begin
   if not Result then
     Exit;
   APath := FEditorTabs.ShownPath(FEditorTabs.Active);
-  if FocusedEditor.Carets.Count > 0 then
-    ALine := FocusedEditor.Carets[0].PosY + 1;
+  Shown := FocusedEditor;
+  if Assigned(Shown) and (Shown.Carets.Count > 0) then
+    ALine := Shown.Carets[0].PosY + 1;
 end;
 
 function TMainForm.MayMoveFiles(const ARoot: string): Boolean;

@@ -40,6 +40,7 @@ type
     procedure TheHistoryShowsWhatACommitDid;
     procedure BlameLeadsToTheCommit;
     procedure AFailureIsANotificationAndInTheOutput;
+    procedure TheCommandsWorkWhileAFormIsDesigned;
     procedure WithoutARepositoryTheCommandsSayWhy;
     procedure ClosingThePagesForgetsThem;
   end;
@@ -384,6 +385,23 @@ begin
     Form.OutputChannels.View(tocGit).RowCount > 0);
   AssertTrue('the next one may run',
     Command('workbench.git.push').Enabled);
+end;
+
+procedure TMainFormGitTests.TheCommandsWorkWhileAFormIsDesigned;
+begin
+  OpenRepository(Before);
+  MakeFile('main.lfm', 'object Main: TMain'#10'end'#10);
+  Open('main.pas', 'unit main;'#10'interface'#10'uses Forms;'#10'type'#10 +
+    '  TMain = class(TForm)'#10'  end;'#10'implementation'#10 +
+    '{$R *.lfm}'#10'end.'#10);
+  Run('workbench.toggleform');
+  AssertTrue('the form is shown', Command('workbench.toggleform').Enabled);
+  Run('workbench.commandcenter');
+  Form.Poll;
+  AssertTrue('the history can be asked for',
+    Command('workbench.git.filehistory').Enabled);
+  Run('workbench.git.filehistory');
+  PollFor('reading the history', @IsIdle);
 end;
 
 procedure TMainFormGitTests.WithoutARepositoryTheCommandsSayWhy;
