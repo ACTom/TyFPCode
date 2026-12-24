@@ -1598,10 +1598,10 @@ The main title area contains product/window identity, the Command Center, layout
 
 The Workbench distinguishes four surface semantics:
 
-1. **Document View:** code, designer, LFM, Diff/Merge, settings, project configuration, package manifest, and other content with navigation, version, or editing semantics.
+1. **Document View:** code, designer, LFM, Diff/Merge, package manifest, and other content with navigation, version, or editing semantics.
 2. **Tool View:** Workspace, Search, Problems, Output, Terminal, Tests, Git, Call Stack, Inspector, and other projections/control surfaces over services.
 3. **Overlay:** Command Center, Quick Open, completion, DataTip, Peek, notifications, and contextual menus. An Overlay does not enter the durable docking graph.
-4. **Flow:** project creation, dependency installation, deploy, credentials, or hazardous-operation confirmation. Multi-step/recoverable flows prefer a Document page; modal dialogs are reserved for short decisions that must block continuation.
+4. **Flow:** settings, project configuration, project creation, dependency installation, deploy, credentials, or hazardous-operation confirmation. A Flow is a dialog that waits for its answer, and Cancel leaves everything as it was. Work that runs on after the answer is an Operation and does not need the dialog.
 
 Contribution metadata declares the surface kind. A tool window cannot masquerade as a Document simply to gain persistence or editor-space behavior, and a transient popup does not acquire layout identity.
 
@@ -1703,9 +1703,9 @@ Status Bar projects branch/repository, diagnostics count, active Operations, lan
 
 ### 24.11 Settings, keybindings, and Start Center
 
-Settings use a searchable Document View rather than a deeply nested modal tree. Every value shows effective value, User/Workspace/Project/Configuration source and provenance, override relationships, the persistence target a change will affect, reset, and difference from defaults.
+Settings use one searchable dialog rather than a deeply nested modal tree. A change acts at once so that it can be judged, and Cancel takes all of them back. Every value shows effective value, User/Workspace/Project/Configuration source and provenance, override relationships, the persistence target a change will affect, reset, and difference from defaults.
 
-Keybindings use a Document View showing Command, key sequence, `when` expression, source, conflict, and override order. Toolchains, project/build configuration, package manifests, and Launch Profiles use the same provider-aware configuration-editor pattern rather than unrelated modal implementations.
+Keybindings are a page of the settings showing Command, key sequence, `when` expression, source, conflict, and override order. Toolchains, project/build configuration, package manifests, and Launch Profiles use the same provider-aware configuration-editor pattern rather than unrelated implementations.
 
 Start Center offers recent Workspaces, open `.lpi/.lpg/.lpk` or Folder, clone Repository, create from Template, Toolchain status, Package Health, and Recovery Sessions. Opening an existing Lazarus project enters the editable Workspace immediately; indexing, dependency resolution, and Designer Host preparation continue in the background with explicit degraded state.
 

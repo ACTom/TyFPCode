@@ -16,6 +16,7 @@ that cannot be resolved in the plan layer because they are defects in the spec i
 | SCR-7 | **Applied** 2026-10-27, commit `df48040` |
 | SCR-8 | **Applied** 2026-11-05, in the commit that moved the version into the project files |
 | SCR-11 | **Applied** 2026-11-06, in the commit that approved the workbench shell design; SCR-9 and SCR-10 are skipped because the takeover design cites them for changes never made |
+| SCR-12 | **Applied** 2026-12-24, in the commit that recorded the customer's decision |
 
 **All eight are now discharged.** SCR-6 and SCR-7 come from the 2026-10-27 takeover and
 are a separate round; they are not part of the 2026-08-23 review.
@@ -485,3 +486,36 @@ lost "Context Bar". No other mention of the Context Bar remains in the spec.
 
 The rest of §24.8 and §24.9, and all of §24.3 to §24.7 and §24.10, stand: the four surface kinds, the logical layout
 graph, work modes, preview tabs and RAD Modules are what the design builds on.
+
+## SCR-12 — settings, project options and the flows are dialogs
+
+**Status: applied 2026-12-24.** During the window check of 0.9.423.0 the customer asked why settings and new items
+open in tabs when nobody had ruled dialogs out, and on being shown the two passages below decided: Settings,
+Project Options, New Project or Item, Export as Lazarus Template and Deploy all become dialogs.
+
+**Current text**, §24.3:
+
+> 1. **Document View:** code, designer, LFM, Diff/Merge, settings, project configuration, package manifest, and
+> other content with navigation, version, or editing semantics.
+
+> 4. **Flow:** project creation, dependency installation, deploy, credentials, or hazardous-operation
+> confirmation. Multi-step/recoverable flows prefer a Document page; modal dialogs are reserved for short
+> decisions that must block continuation.
+
+and §24.11:
+
+> Settings use a searchable Document View rather than a deeply nested modal tree.
+
+> Keybindings use a Document View showing Command, key sequence, `when` expression, source, conflict, and
+> override order. Toolchains, project/build configuration, package manifests, and Launch Profiles use the same
+> provider-aware configuration-editor pattern rather than unrelated modal implementations.
+
+**Requested.** Settings and project configuration leave the list of Document Views and join the Flows, and a Flow
+is a dialog instead of a Document page. Its members that are not built yet, such as installing a dependency, follow
+the same rule until the customer says otherwise.
+Settings are one searchable dialog whose changes act at once and are taken back by Cancel, and Keybindings are one
+of its pages. The rest of both sections stands, the search and the shared pattern for editors of configuration
+included.
+
+This also replaces two rows of the workbench shell design's table of views (New Item and Deploy as tabs) and its
+"Settings, Keybindings" tab kind.
