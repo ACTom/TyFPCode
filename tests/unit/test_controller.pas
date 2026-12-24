@@ -5540,8 +5540,9 @@ begin
   AssertTrue('for the source', DecodeDebugBreakpointSet(DebugRequest(0).Payload,
     Breakpoints, Reason) and SameFileName(Breakpoints.FileName,
     SourcePath('hello.lpr')) and (Breakpoints.Lines[0].Line = 3));
-  AssertTrue('then the launch', DebugRequest(1).Verb = dbgLaunch);
-  AssertTrue('of the built program', DecodeDebugLaunch(DebugRequest(1).Payload,
+  AssertTrue('then what stops', DebugRequest(1).Verb = dbgExceptions);
+  AssertTrue('then the launch', DebugRequest(2).Verb = dbgLaunch);
+  AssertTrue('of the built program', DecodeDebugLaunch(DebugRequest(2).Payload,
     Launch, Reason) and SameFileName(Launch.ExecutablePath,
     ArtifactPathFor('hello.lpr')));
   AssertTrue('with a file for its output', Launch.OutputPath <> '');
