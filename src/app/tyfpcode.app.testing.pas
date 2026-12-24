@@ -49,6 +49,7 @@ type
     FScans: TStringArray;
     FScanned: string;
     FState: TTyTestingState;
+    FStopped: Boolean;
     FWish: TTyTestWish;
     function GetCount: Integer;
     function GetProject(AIndex: Integer): TTyTestProject;
@@ -58,6 +59,7 @@ type
     procedure AskForSources;
     procedure Fail(const AReason: string);
     procedure ListOrRun;
+    procedure RescanSources;
     procedure Next;
     procedure RunNow(const ASpec: TProcessSpec);
     procedure TakeSources;
@@ -65,7 +67,6 @@ type
     constructor Create(AController: TAppController);
     destructor Destroy; override;
     procedure Refresh;
-    procedure RescanSources;
     procedure Poll;
     procedure RunAll;
     procedure RunFailed;
@@ -92,6 +93,7 @@ type
   end;
 
 function TestName(const ARow: TTyTestRow): string;
+function IsTestNamed(const ARow: TTyTestRow; const AName: string): Boolean;
 
 resourcestring
   TestingBuildFailed = 'The project did not build. Its problems say why.';
@@ -101,7 +103,7 @@ resourcestring
 implementation
 
 uses
-  tyfpcode.core.document, tyfpcode.build.directfpc,
+  StrUtils, tyfpcode.core.document, tyfpcode.build.directfpc,
   tyfpcode.lang.symbolindex;
 
 function TestName(const ARow: TTyTestRow): string;
@@ -109,6 +111,12 @@ begin
   Result := ARow.Name;
   if ARow.Suite <> '' then
     Result := ARow.Suite + '.' + ARow.Name;
+end;
+
+function IsTestNamed(const ARow: TTyTestRow; const AName: string): Boolean;
+begin
+  Result := (TestName(ARow) = AName) or
+    AnsiEndsStr('.' + AName, TestName(ARow));
 end;
 
 constructor TTyTestProject.Create(const APath: string;
@@ -300,8 +308,8 @@ end;
 
 procedure TTyTesting.Fail(const AReason: string);
 begin
-  FReason := AReason;
-  FQueue := nil;
+  if FReason = '' then
+    FReason := AReason;
   FState := tisIdle;
   Inc(FRevision);
 end;
@@ -314,9 +322,10 @@ begin
   Wish.Project := AProject;
   Wish.Tests := Copy(ATests);
   Wish.Debug := False;
+  if (FState = tisIdle) and (Length(FQueue) = 0) then
+    FReason := '';
   SetLength(FQueue, Length(FQueue) + 1);
   FQueue[High(FQueue)] := Wish;
-  FReason := '';
   Inc(FRevision);
 end;
 
@@ -355,6 +364,7 @@ procedure TTyTesting.Next;
 begin
   if Length(FQueue) = 0 then
     Exit;
+  FStopped := False;
   FWish := FQueue[0];
   Delete(FQueue, 0, 1);
   if not Assigned(Find(FWish.Project)) then
@@ -362,7 +372,10 @@ begin
   if FController.ProgramIsFresh(FWish.Project) then
     ListOrRun
   else if not FController.IsIdle then
-    Fail(TestingBusy)
+  begin
+    FQueue := nil;
+    Fail(TestingBusy);
+  end
   else if FController.BuildProject(FWish.Project, biBuild) then
   begin
     FState := tisBuilding;
@@ -391,14 +404,6 @@ begin
     Fail(Reason_);
     Exit;
   end;
-  if FWish.Debug then
-  begin
-    FState := tisIdle;
-    Spec.Arguments := ['--format=plain', '--suite=' + FWish.Tests[0]];
-    if FController.DebugProgram(Spec) and Assigned(FOnDebugBegun) then
-      FOnDebugBegun(Self);
-    Exit;
-  end;
   if Known.Session.IsListed and (Known.FListedFor = ListingKey(Spec)) then
   begin
     RunNow(Spec);
@@ -415,35 +420,81 @@ end;
 
 function TTyTesting.NumbersOf(AProject: TTyTestProject): TTyTestNumbers;
 var
-  Index: Integer;
-  Wanted: string;
+  Chosen, Index: Integer;
+  Name: string;
+  Rows: TTyTestRows;
+  Taken: array of Boolean;
+  Wanted: TStringList;
+
+  function Meets(const AName: string): Boolean;
+  var
+    At: Integer;
+  begin
+    Result := Wanted.Find(AName, At);
+    if Result then
+      Wanted.Objects[At] := Self;
+  end;
+
 begin
   Result := nil;
-  if FWish.Tests = nil then
-  begin
-    SetLength(Result, Length(AProject.Session.Rows));
-    for Index := 0 to High(Result) do
-      Result[Index] := Index;
-    Exit;
+  Rows := AProject.Session.Rows;
+  Taken := nil;
+  SetLength(Taken, Length(Rows));
+  Wanted := TStringList.Create;
+  try
+    Wanted.UseLocale := False;
+    Wanted.CaseSensitive := True;
+    Wanted.Sorted := True;
+    Wanted.Duplicates := dupIgnore;
+    for Name in FWish.Tests do
+      Wanted.Add(Name);
+    for Index := 0 to High(Rows) do
+    begin
+      Taken[Index] := Meets(TestName(Rows[Index]));
+      Taken[Index] := Meets(Rows[Index].Suite) or Taken[Index] or
+        (FWish.Tests = nil);
+    end;
+    for Index := Wanted.Count - 1 downto 0 do
+      if Assigned(Wanted.Objects[Index]) then
+        Wanted.Delete(Index);
+    for Index := 0 to High(Rows) do
+      for Name in Wanted do
+        Taken[Index] := Taken[Index] or IsTestNamed(Rows[Index], Name) or
+          AnsiEndsStr('.' + Name, Rows[Index].Suite);
+  finally
+    Wanted.Free;
   end;
-  for Index := 0 to High(AProject.Session.Rows) do
-    for Wanted in FWish.Tests do
-      if (Wanted = TestName(AProject.Session.Rows[Index])) or
-        (Wanted = AProject.Session.Rows[Index].Suite) then
-      begin
-        Result := Concat(Result, [Index]);
-        Break;
-      end;
+  SetLength(Result, Length(Rows));
+  Chosen := 0;
+  for Index := 0 to High(Rows) do
+    if Taken[Index] then
+    begin
+      Result[Chosen] := Index;
+      Inc(Chosen);
+    end;
+  SetLength(Result, Chosen);
 end;
 
 procedure TTyTesting.RunNow(const ASpec: TProcessSpec);
 var
   Known: TTyTestProject;
+  Numbers: TTyTestNumbers;
+  Spec: TProcessSpec;
 begin
   Known := Find(FWish.Project);
-  if NumbersOf(Known) = nil then
+  Numbers := NumbersOf(Known);
+  if Length(Numbers) = 0 then
     Fail(TestingGone)
-  else if Known.Session.Run(ASpec, NumbersOf(Known)) then
+  else if FWish.Debug then
+  begin
+    FState := tisIdle;
+    Spec := ASpec;
+    Spec.Arguments := ['--format=plain', '--suite=' +
+      TestName(Known.Session.Rows[Numbers[0]])];
+    if FController.DebugProgram(Spec) and Assigned(FOnDebugBegun) then
+      FOnDebugBegun(Self);
+  end
+  else if Known.Session.Run(ASpec, Numbers) then
     FState := tisRunning
   else
     Fail(Known.Session.Reason);
@@ -464,7 +515,9 @@ begin
       if FController.IsIdle then
       begin
         Inc(FRevision);
-        if FController.ProgramIsFresh(FWish.Project) then
+        if FStopped then
+          FState := tisIdle
+        else if FController.LastBuildSucceeded then
           ListOrRun
         else
           Fail(TestingBuildFailed);
@@ -478,7 +531,12 @@ begin
           Inc(FRevision);
         if Known.Session.Phase <> tepIdle then
           Exit;
-        if (FState = tisListing) and (Known.Session.Reason <> '') then
+        if (FState = tisListing) and FStopped then
+        begin
+          Known.FListedFor := '';
+          FState := tisIdle;
+        end
+        else if (FState = tisListing) and (Known.Session.Reason <> '') then
         begin
           Known.FListedFor := '';
           Fail(Known.Session.Reason);
@@ -493,7 +551,8 @@ begin
         end
         else
         begin
-          FReason := Known.Session.Reason;
+          if FReason = '' then
+            FReason := Known.Session.Reason;
           FState := tisIdle;
           Inc(FRevision);
         end;
@@ -506,6 +565,7 @@ var
   Known: TTyTestProject;
 begin
   FQueue := nil;
+  FStopped := True;
   case FState of
     tisBuilding: FController.Stop;
     tisListing, tisRunning:

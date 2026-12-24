@@ -401,8 +401,8 @@ var
   Parent_: PTyTreeNode;
 begin
   for Id := 0 to High(FNodes) do
-    if FNodes[Id].IsTest and (TestName(FTesting[FNodes[Id].Project].
-      Session.Rows[FNodes[Id].First]) = ATest) then
+    if FNodes[Id].IsTest and IsTestNamed(FTesting[FNodes[Id].Project].
+      Session.Rows[FNodes[Id].First], ATest) then
     begin
       Parent_ := TestsTree.GetParent(FSurface.TreeNodeOf(Id));
       while Assigned(Parent_) do

@@ -12,9 +12,14 @@ type
   private
     FWanted: string;
     function HasEnded: Boolean;
+    function IsIdle: Boolean;
+    function OnePassed: Boolean;
     function HasStopped: Boolean;
     function HasTests: Boolean;
+    function IsBuilding: Boolean;
+    function IsListing: Boolean;
     function IsRunning: Boolean;
+    function HasWindowRunner: Boolean;
     function Shown: string;
     function ShowsWanted: Boolean;
     procedure OpenSample;
@@ -30,6 +35,13 @@ type
     procedure ATestIsDebugged;
     procedure StoppingEndsTheRun;
     procedure AProgramThatDoesNotBuildSaysSo;
+    procedure TheButtonsFollowTheSelection;
+    procedure ATestOfAGroupIsFoundByItsClass;
+    procedure TypingWhileItBuildsIsNoFailure;
+    procedure StoppingTheBuildIsNoFailure;
+    procedure StoppingTheListRunsNothing;
+    procedure AnExchangedRunnerIsNoticed;
+    procedure OtherProjectsRunThoughOneDoesNotBuild;
     procedure AProjectWithoutTestsSaysHow;
     procedure TheCommandsAreInTheMenu;
   end;
@@ -38,7 +50,8 @@ implementation
 
 uses
   tyfpcode.app.controller, tyfpcode.app.menumodel, tyfpcode.app.testing,
-  tyfpcode.debug.client, tyfpcode.test.session, test_support;
+  tyfpcode.debug.client, tyfpcode.test.session,
+  tyfpcode.ui.editorchange, test_support;
 
 const
   ProjectText = '<?xml version="1.0" encoding="UTF-8"?>'#10'<CONFIG>'#10 +
@@ -90,6 +103,21 @@ end;
 function TMainFormTestingTests.IsRunning: Boolean;
 begin
   Result := Form.TestingDesk.Testing.State = tisRunning;
+end;
+
+function TMainFormTestingTests.IsBuilding: Boolean;
+begin
+  Result := Form.TestingDesk.Testing.State = tisBuilding;
+end;
+
+function TMainFormTestingTests.IsListing: Boolean;
+begin
+  Result := Form.TestingDesk.Testing.State = tisListing;
+end;
+
+function TMainFormTestingTests.HasWindowRunner: Boolean;
+begin
+  Result := Form.TestingDesk.Testing.HasWindowRunner;
 end;
 
 function TMainFormTestingTests.HasStopped: Boolean;
@@ -289,6 +317,136 @@ begin
   AssertEquals(TestingBuildFailed, Form.TestingDesk.Testing.Reason);
   AssertEquals('it stands in the window', TestingBuildFailed,
     Trim(Form.TestingFrame.DetailEdit.Text));
+end;
+
+procedure TMainFormTestingTests.TheButtonsFollowTheSelection;
+begin
+  OpenSample;
+  WaitForTests;
+  Form.Poll;
+  AssertFalse('nothing is chosen',
+    Form.TestingFrame.RunChosenButton.Enabled);
+  Form.TestingFrame.ChooseTest('TGoodTests.Adds');
+  Form.Poll;
+  AssertTrue('the chosen one can be run',
+    Form.TestingFrame.RunChosenButton.Enabled);
+  AssertTrue('and debugged', Form.TestingFrame.DebugButton.Enabled);
+end;
+
+procedure TMainFormTestingTests.ATestOfAGroupIsFoundByItsClass;
+var
+  Line: Integer;
+begin
+  OpenSample;
+  WaitForTests;
+  Form.TestingFrame.ChooseTest('TSlowTests.Sleeps');
+  Form.TestingFrame.GoToItem.OnClick(nil);
+  Line := Editor.Carets[0].PosY + 3;
+  Form.Controller.ToggleBreakpoint(Root + 'sampletests.pas', Line);
+  Put(Line);
+  Run('workbench.test.debug');
+  PollFor('stopping in the test', @HasStopped);
+  AssertEquals(Line, Form.Controller.DebugStop.Line);
+  Form.Controller.StopDebugging;
+  AssertEquals('it stands in its group', 'Slow.TSlowTests',
+    Form.TestingDesk.Testing[0].Session.Rows[12].Suite);
+  Form.TestingFrame.ChooseTest('TSlowTests.Sleeps');
+  AssertTrue('and is chosen there', Command(
+    'workbench.test.selected').Enabled);
+end;
+
+procedure TMainFormTestingTests.TypingWhileItBuildsIsNoFailure;
+begin
+  OpenSample;
+  WaitForTests;
+  AssertTrue(Form.OpenDocument(Root + 'sampletests.pas'));
+  Form.TestingDesk.Testing.RunTests(Root + 'sample.lpi',
+    ['TGoodTests.Adds']);
+  PollFor('the build', @IsBuilding);
+  Put(1);
+  Editor.TextInsertAtCarets('{later}'#10, False, False, False);
+  PollFor('the end', @HasEnded);
+  AssertEquals('the program was built', '',
+    Form.TestingDesk.Testing.Reason);
+  AssertEquals('Adds passed|', Shown);
+end;
+
+procedure TMainFormTestingTests.StoppingTheBuildIsNoFailure;
+begin
+  OpenSample;
+  WaitForTests;
+  Run('workbench.test.all');
+  PollFor('the build', @IsBuilding);
+  Run('workbench.test.stop');
+  PollFor('the end', @IsIdle);
+  AssertEquals('it was wanted', '', Form.TestingDesk.Testing.Reason);
+  AssertEquals('and nothing ran', '', Shown);
+end;
+
+procedure TMainFormTestingTests.StoppingTheListRunsNothing;
+begin
+  OpenSample;
+  WaitForTests;
+  Run('workbench.test.all');
+  PollFor('the list', @IsListing);
+  Run('workbench.test.stop');
+  PollFor('the end', @IsIdle);
+  AssertEquals('it was wanted', '', Form.TestingDesk.Testing.Reason);
+  AssertEquals('and nothing ran', '', Shown);
+end;
+
+function TMainFormTestingTests.IsIdle: Boolean;
+begin
+  Result := Form.TestingDesk.Testing.State = tisIdle;
+end;
+
+procedure TMainFormTestingTests.AnExchangedRunnerIsNoticed;
+begin
+  OpenSample;
+  WaitForTests;
+  AssertTrue(Form.OpenDocument(Root + 'sample.lpr'));
+  TakeEditorText(Editor, UTF8Decode(StringReplace(EditorText,
+    'consoletestrunner', 'guitestrunner', [])));
+  Run('workbench.save');
+  PollFor('looking again', @HasWindowRunner);
+end;
+
+procedure TMainFormTestingTests.OtherProjectsRunThoughOneDoesNotBuild;
+const
+  GroupText = '<?xml version="1.0" encoding="UTF-8"?>'#10'<CONFIG>'#10 +
+    '  <ProjectGroup FileVersion="2">'#10'    <Targets>'#10 +
+    '      <Target FileName="bad/sample.lpi"/>'#10 +
+    '      <Target FileName="sample.lpi"/>'#10'    </Targets>'#10 +
+    '  </ProjectGroup>'#10'</CONFIG>'#10;
+var
+  Fixtures: string;
+begin
+  Fixtures := TestsDirectory + 'fixtures' + PathDelim + 'testing' +
+    PathDelim;
+  ForceDirectories(Root + 'bad');
+  CopyTestFile(Fixtures + 'sample.lpr', Root + 'sample.lpr');
+  CopyTestFile(Fixtures + 'sample.lpr', Root + 'bad/sample.lpr');
+  CopyTestFile(Fixtures + 'sampletests.pas', Root + 'sampletests.pas');
+  WriteTestFile(Root + 'bad/sampletests.pas', 'unit sampletests; nonsense');
+  WriteTestFile(Root + 'sample.lpi', ProjectText);
+  WriteTestFile(Root + 'bad/sample.lpi', ProjectText);
+  WriteTestFile(Root + 'both.lpg', GroupText);
+  AssertTrue('the group opens', Form.OpenDocument(Root + 'both.lpg'));
+  Form.Poll;
+  AssertEquals('both have tests', 2, Form.TestingDesk.Testing.Count);
+  Form.TestingDesk.Testing.RunTests(Root + 'bad' + PathDelim +
+    'sample.lpi', nil);
+  Form.TestingDesk.Testing.RunTests(Root + 'sample.lpi',
+    ['TGoodTests.Adds']);
+  PollFor('the second one runs', @OnePassed);
+  PollFor('the end', @IsIdle);
+  AssertEquals('what failed is still told', TestingBuildFailed,
+    Form.TestingDesk.Testing.Reason);
+end;
+
+function TMainFormTestingTests.OnePassed: Boolean;
+begin
+  Result := Form.TestingDesk.Testing.CountOf(tesPassed) = 1;
 end;
 
 procedure TMainFormTestingTests.AProjectWithoutTestsSaysHow;
