@@ -3,7 +3,7 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R53。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R54。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
@@ -14,6 +14,7 @@ R31 到 R42 是 2026-12-22 逐页测量 Workbench 性能时发现的，都是性
 `9556e311d` 时从本文件删除；去掉的变通办法和测量结果记在 [`docs/acceptance/tycontrols-4d.md`](acceptance/tycontrols-4d.md)。R36 还没有实现。
 R43 到 R49 是 2026-12-23 用 TyControls 做窗体设计器（组件面板、对象查看器、组件树、画布）时发现的，写在「控件请求」一节；
 R50 是 2026-12-24 做设置页时发现的，R51 和 R52 是同一天客户觉得标题栏和菜单的图标太大时发现的，也写在那一节。
+R53 是 2026-12-25 做跨文件替换时发现的。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -178,3 +179,15 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 - **建议**：加 `--menu-icon-gap`（图标和文字的间隙，图标撑宽槽时也保留）和 `--menu-icon-size`（列表是 `TTyVirtualImageList` 时按它画）。
 - **变通**：主题里 `--menu-check-slot` 改成 24 像素，`TyMenuItem` 的内边距改成 `5px 4px`（行高 22）；菜单用自己的 14 像素图标列表。
   不用 `ImagesWidth = 14`，因为共用的列表要到第一次打开菜单时才画这个尺寸，那一次从 17 毫秒变成 90 毫秒。
+
+### R53 深色主题里，树和列表没勾选的复选框看不见
+
+状态：`requested`
+
+- **复现**：深色主题，给 `TTyTreeView` 打开 `toCheckSupport`，取消一行的勾选。
+- **期望**：空的复选框仍然看得出是一个框，和 `TTyCheckBox` 一样能分辨。
+- **实际**：`TyTreeCheckBox, TyListViewCheckBox` 的底色是 `--input-bg`，和树的底色一样，边框是 `--border`，和底色只差一点，
+  空框几乎看不见，用户不知道那里可以点。浅色主题的边框也很淡。
+- **影响**：所有在深色主题里用树或列表复选框的程序；半选和勾选的状态看得见，只有没勾选的看不见。
+- **建议**：边框用 `alpha(var(--on-surface), 0.4)` 一类与文字颜色挂钩的值，或者加一个令牌 `--checkbox-border`，三种复选框共用。
+- **变通**：`ide/themes/` 的两个主题里把这条规则的边框改成 `alpha(var(--on-surface), 0.4)`。
