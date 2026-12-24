@@ -85,6 +85,36 @@ begin
     Letter, ' ', Ratio:0:2, ' ', Share:0:2, ' ', Size, ' ', Text);
 end;
 
+procedure Odd;
+type
+  TTight = bitpacked record
+    First: 0..7;
+    Second: 0..255;
+    Third: 0..7;
+  end;
+var
+  Digits: set of Byte;
+  Letters: set of Char;
+  Link, Other: PInteger;
+  Mark: AnsiChar;
+  Number: Integer;
+  Tight: TTight;
+begin
+  Digits := [7];
+  Letters := ['x'];
+  Number := 5;
+  Link := @Number;
+  Other := @Counter;
+  Mark := 'm';
+  Tight.First := 1;
+  Tight.Second := 2;
+  Tight.Third := 3;
+  Counter := Number;
+  WriteLn('odd ', Link = nil, ' ', Link = Other, ' ', Number, ' ',
+    3 in Digits, ' ', 7 in Digits, ' ', 'b' in Letters, ' ', Ord(Mark), ' ',
+    Tight.First, Tight.Second, Tight.Third);
+end;
+
 procedure Quietly;
 begin
   try
@@ -106,6 +136,8 @@ begin
     Loop
   else if ParamStr(1) = 'values' then
     Values
+  else if ParamStr(1) = 'odd' then
+    Odd
   else if ParamStr(1) = 'quiet' then
     Quietly
   else if ParamStr(1) = 'spin' then

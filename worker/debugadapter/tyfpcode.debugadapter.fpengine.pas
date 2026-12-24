@@ -89,6 +89,7 @@ type
       AContext: TFpDbgLocationContext;
       AClassMap: TFpDwarfFreePascalSymbolClassMap): Boolean;
     procedure DropRunTo;
+    procedure StartRunTo;
     procedure HandleExceptions(const ARequest: TTyDebugRequest);
     procedure HandleRunTo(const ARequest: TTyDebugRequest);
     procedure HandleSetValue(const ARequest: TTyDebugRequest);
@@ -1053,6 +1054,37 @@ begin
   Result := Length(AValue) = 1;
 end;
 
+function IsByteCharacter(const AText: string;
+  const ALetter: UnicodeString): Boolean;
+begin
+  Result := (Ord(ALetter[1]) < 128) or ((Copy(Trim(AText), 1, 1) = '#') and
+    (Ord(ALetter[1]) <= High(Byte)));
+end;
+
+function SetParts(const AText: string): TStringArray;
+var
+  Index, Start: Integer;
+  Quoted: Boolean;
+
+  procedure Take(AStop: Integer);
+  begin
+    if Trim(Copy(AText, Start, AStop - Start)) <> '' then
+      Result := Concat(Result, [Copy(AText, Start, AStop - Start)]);
+    Start := AStop + 1;
+  end;
+
+begin
+  Result := nil;
+  Start := 1;
+  Quoted := False;
+  for Index := 1 to Length(AText) do
+    if AText[Index] = '''' then
+      Quoted := not Quoted
+    else if (AText[Index] = ',') and not Quoted then
+      Take(Index);
+  Take(Length(AText) + 1);
+end;
+
 function TTyFpDebugEngine.TryAssign(AThread: TDbgThread; AFrame: Integer;
   const AAssignment: TTyDebugAssignment; out AReason: string): Boolean;
 var
@@ -1079,8 +1111,14 @@ var
     Size: TFpDbgValueSize;
   begin
     ASize := 0;
-    Result := IsTargetAddr(Target.Address) and Target.GetSize(Size) and
-      (Size.Size > 0) and (Size.Size <= ALargest);
+    Result := IsTargetAddr(Target.Address) and Target.GetSize(Size);
+    if Result and ((Size.BitSize <> 0) or
+      (Target.Address.BitOffset <> 0)) then
+    begin
+      AReason := EngineNotAssignable;
+      Exit(False);
+    end;
+    Result := Result and (Size.Size > 0) and (Size.Size <= ALargest);
     if Result then
       ASize := Size.Size
     else
@@ -1170,16 +1208,70 @@ var
     Letter: UnicodeString;
   begin
     Result := UnquotedCharacter(AAssignment.Value, Letter) and
-      ((Bits > 8) or (Ord(Letter[1]) < 128)) and
+      ((Bits > 8) or IsByteCharacter(AAssignment.Value, Letter)) and
       WriteOrdinal(Ord(Letter[1]));
+  end;
+
+  function TryPointer(const AText: string; out AAddress: QWord): Boolean;
+  var
+    Found: TFpValue;
+    Given: TFpPascalExpression;
+  begin
+    AAddress := 0;
+    Result := SameText(AText, 'nil') or TryStrToQWord(AText, AAddress);
+    if Result then
+      Exit;
+    Given := TFpPascalExpression.Create(AText, Scope, True);
+    try
+      Given.Parse;
+      Found := Given.ResultValue;
+      Result := Given.Valid and Assigned(Found) and
+        (Found.Kind in [skPointer, skAddress, skClass]);
+      if Result then
+        AAddress := Found.AsCardinal;
+    finally
+      Given.Free;
+    end;
+  end;
+
+  function WritePointer: Boolean;
+  var
+    Address: QWord;
+  begin
+    Result := TryPointer(Trim(AAssignment.Value), Address) and
+      WriteOrdinal(Address);
+  end;
+
+  function TryElement(const AText: string; out AOrdinal: QWord): Boolean;
+  var
+    Element: TFpSymbol;
+    Letter: UnicodeString;
+  begin
+    AOrdinal := 0;
+    Element := Target.TypeInfo.TypeInfo;
+    if Element = nil then
+      Exit(False);
+    case Element.Kind of
+      skInteger, skCardinal:
+        Result := TryStrToQWord(AText, AOrdinal);
+      skChar:
+        begin
+          Result := UnquotedCharacter(AText, Letter) and
+            IsByteCharacter(AText, Letter);
+          if Result then
+            AOrdinal := Ord(Letter[1]);
+        end;
+    else
+      Result := TryOrdinal(Element, AText, AOrdinal);
+    end;
   end;
 
   function WriteSet(const AText: string): Boolean;
   var
     Bits: array[0..31] of Byte;
-    Name_: string;
-    Ordinal: QWord;
-    Size: Integer;
+    First, Last, Ordinal: QWord;
+    Mark, Size: Integer;
+    Part: string;
   begin
     Result := (Length(AText) >= 2) and (AText[1] = '[') and
       (AText[Length(AText)] = ']') and (Target.TypeInfo <> nil) and
@@ -1187,14 +1279,26 @@ var
     if not Result then
       Exit;
     FillChar(Bits, SizeOf(Bits), 0);
-    for Name_ in Copy(AText, 2, Length(AText) - 2).Split([',']) do
+    for Part in SetParts(Copy(AText, 2, Length(AText) - 2)) do
     begin
-      if Trim(Name_) = '' then
-        Continue;
-      if not TryOrdinal(Target.TypeInfo.TypeInfo, Name_, Ordinal) or
-        (Ordinal >= QWord(Size) * 8) then
+      Mark := Pos('..', Part);
+      if Mark = 0 then
+        Mark := Length(Part) + 1;
+      if not TryElement(Trim(Copy(Part, 1, Mark - 1)), First) then
         Exit(False);
-      Bits[Ordinal div 8] := Bits[Ordinal div 8] or (1 shl (Ordinal mod 8));
+      Last := First;
+      if (Mark <= Length(Part)) and
+        not TryElement(Trim(Copy(Part, Mark + 2, MaxInt)), Last) then
+        Exit(False);
+      if Last >= QWord(Size) * 8 then
+        Exit(False);
+      Ordinal := First;
+      while Ordinal <= Last do
+      begin
+        Bits[Ordinal div 8] := Bits[Ordinal div 8] or
+          (1 shl (Ordinal mod 8));
+        Inc(Ordinal);
+      end;
     end;
     Result := FController.CurrentProcess.WriteData(Target.Address.Address,
       Size, Bits);
@@ -1248,8 +1352,10 @@ begin
     end;
     Text := Trim(AAssignment.Value);
     case Target.Kind of
-      skInteger, skCardinal, skPointer:
+      skInteger, skCardinal:
         Result := WriteWhole;
+      skPointer:
+        Result := WritePointer;
       skBoolean:
         begin
           Result := SameText(Text, 'true') or SameText(Text, 'false');
@@ -1444,9 +1550,11 @@ var
   Error: TFpError;
   ObjectSize: Int64;
   Length_, ObjectAddress, RaiseAddress, TextAddress: TDBGPtr;
+  PointerSize: Integer;
   Process: TDbgProcess;
 begin
   Process := FController.CurrentProcess;
+  PointerSize := DBGPTRSIZE[Process.Mode];
   Context := FController.DefaultContext;
   if not Context.ReadUnsignedInt(Process.CallParamDefaultLocation(0),
     SizeVal(PointerSize), ObjectAddress) then
@@ -1501,9 +1609,26 @@ begin
   FRaiseBreakpoint := FController.CurrentProcess.AddBreak(
     'FPC_RAISEEXCEPTION');
   if FRunToFile <> '' then
-    FRunToBreakpoint := FController.CurrentProcess.AddBreak(FRunToFile,
-      FRunToLine);
+    StartRunTo;
   AContinue := True;
+end;
+
+procedure TTyFpDebugEngine.StartRunTo;
+var
+  Report: TTyDebugResponse;
+begin
+  FRunToBreakpoint := FController.CurrentProcess.AddBreak(FRunToFile,
+    FRunToLine);
+  if Assigned(FRunToBreakpoint) and
+    (FRunToBreakpoint.State <> bksFailed) then
+    Exit;
+  Report := Default(TTyDebugResponse);
+  Report.Outcome := dbgOk;
+  Report.SessionId := FSessionId;
+  Report.Event := dbeRunToFailed;
+  Report.Reason := Format(EngineNoCodeFormat, [FRunToLine]);
+  DropRunTo;
+  FWriter.Send(Report);
 end;
 
 procedure TTyFpDebugEngine.DoHitBreakpoint(var AContinue: Boolean;
@@ -1550,11 +1675,9 @@ begin
       FStop.Reason := dsrCursor;
     FStopDecided := True;
     AContinue := False;
-  PointerSize: Integer;
     Exit;
   end;
   IsOurs := TryUserBreakpoint(ABreakpoint, FileIndex, LineIndex);
-  PointerSize := DBGPTRSIZE[Process.Mode];
   if IsOurs and not FStopDecided and
     PassesBreakpoint(FileIndex, LineIndex) then
   begin
