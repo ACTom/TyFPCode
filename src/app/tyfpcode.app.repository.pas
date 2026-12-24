@@ -913,6 +913,12 @@ begin
     Skip := 0;
   end;
   AHistory.FAskedCount := Count;
+  if (AHistory.Path <> '') and (Skip > 0) then
+  begin
+    Count := Skip + Count;
+    Skip := 0;
+    AHistory.FRenews := True;
+  end;
   if AHistory.Path = '' then
     AHistory.FAskedCommits := FReader.Ask(FRoot, ['log', GitLogFormat,
       '--max-count=' + IntToStr(Count), '--skip=' + IntToStr(Skip)])
