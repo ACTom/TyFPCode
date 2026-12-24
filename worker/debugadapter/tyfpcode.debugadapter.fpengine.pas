@@ -51,6 +51,7 @@ type
     FQueue: TThreadList;
     FQuickPause: Boolean;
     FPauseRequested: Boolean;
+    FLoaderBreaks: Boolean;
     FRaiseBreakpoint: TFpDbgBreakpoint;
     FRunning: Boolean;
     FRunToBreakpoint: TFpDbgBreakpoint;
@@ -1605,6 +1606,8 @@ begin
     Report.Payload := EncodeDebugBreakpointSet(BreakpointStates(Index));
     FWriter.Send(Report);
   end;
+  FLoaderBreaks := (SizeOf(Pointer) = 8) and
+    (FController.CurrentProcess.Mode = dm32);
   FreeAndNil(FRaiseBreakpoint);
   FRaiseBreakpoint := FController.CurrentProcess.AddBreak(
     'FPC_RAISEEXCEPTION');
@@ -1682,6 +1685,13 @@ begin
     PassesBreakpoint(FileIndex, LineIndex) then
   begin
     AContinue := True;
+    Exit;
+  end;
+  if FLoaderBreaks and not IsOurs and
+    (AnEventType = deHardCodedBreakpoint) then
+  begin
+    FLoaderBreaks := False;
+    AContinue := not FStopDecided;
     Exit;
   end;
   if IsOurs or (AnEventType = deHardCodedBreakpoint) then
