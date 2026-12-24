@@ -1799,8 +1799,7 @@ begin
   Pick_(['workbench.commandcenter', 'workbench.quickopen',
     'workbench.gotoline', 'workbench.buildcontext', 'workbench.launch',
     'workbench.toolchain', 'workbench.operations', 'workbench.encoding',
-    'workbench.lineending', 'workbench.gotosymbol', 'workbench.addunit',
-    'workbench.git.branch']);
+    'workbench.lineending', 'workbench.gotosymbol', 'workbench.addunit']);
   Show_(['workbench.findinfiles', 'workbench.replaceinfiles',
     'workbench.explorer',
     'workbench.bookmarks',
@@ -4711,6 +4710,8 @@ begin
   RenewVcsFont;
   for Id in VcsDeskCommands do
     FCenterRegistry.Bind(Id, @FVcsDesk.RunCommand, @FVcsDesk.AskCommand);
+  FCenterRegistry.Bind('workbench.git.branch', @HandlePickClick,
+    @FVcsDesk.AskCommand);
 end;
 
 procedure TMainForm.RunCenterCommand(const AId: string);

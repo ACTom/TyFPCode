@@ -473,3 +473,6 @@ end;
 initialization
   RegisterTest(TMainFormGitTests);
 end.
+  AssertFalse('there are no branches to read',
+    Command('workbench.git.branch').Enabled);
+  AssertEquals(VcsNeedsRepository, Command('workbench.git.branch').Reason);
