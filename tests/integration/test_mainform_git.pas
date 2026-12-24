@@ -44,6 +44,8 @@ type
     procedure AFolderInsideARepositoryShowsItsDifferences;
     procedure ClosingAsksWhileGitWorks;
     procedure TheCommandsWorkWhileAFormIsDesigned;
+    procedure PagesStayWhileTheRepositoryIsUnknown;
+    procedure PagesOfAnotherRepositoryAreForgotten;
     procedure WithoutARepositoryTheCommandsSayWhy;
     procedure ClosingThePagesForgetsThem;
   end;
@@ -55,7 +57,8 @@ uses
   tyfpcode.app.commandcenter, tyfpcode.app.controller,
   tyfpcode.app.editortabs, tyfpcode.app.quickpick,
   tyfpcode.app.repository, tyfpcode.build.outputchannels,
-  tyfpcode.ui.quickpickframe, tyfpcode.ui.sourcecontrolframe,
+  tyfpcode.vcs.snapshot, tyfpcode.ui.quickpickframe,
+  tyfpcode.ui.sourcecontrolframe,
   tyfpcode.ui.vcsdesk, test_support;
 
 const
@@ -446,9 +449,43 @@ begin
   PollFor('reading the history', @IsIdle);
 end;
 
+procedure TMainFormGitTests.PagesStayWhileTheRepositoryIsUnknown;
+begin
+  OpenRepository(After);
+  Run('workbench.git.history');
+  Form.VcsDesk.Follow(nil, '');
+  AssertNotNull('the page is kept',
+    Form.VcsDesk.Desk.PageOf('history:'));
+  Form.VcsDesk.Poll;
+end;
+
+procedure TMainFormGitTests.PagesOfAnotherRepositoryAreForgotten;
+var
+  Other: TTyRepositorySnapshot;
+begin
+  OpenRepository(After);
+  Run('workbench.git.changes');
+  Run('workbench.git.history');
+  Other := TTyRepositorySnapshot.Create(Root + 'other', '', '', 'main',
+    False, '', '', nil, nil, nil, 0, 0, '', nil, 0);
+  try
+    Form.VcsDesk.Follow(Other, 'other');
+    AssertNull('the difference is not shown any more',
+      Form.VcsDesk.DifferenceFrame.Difference);
+    AssertNull('nor the history', Form.VcsDesk.HistoryFrame.History);
+    Form.VcsDesk.Poll;
+  finally
+    Form.VcsDesk.Follow(nil, '');
+    Other.Free;
+  end;
+end;
+
 procedure TMainFormGitTests.WithoutARepositoryTheCommandsSayWhy;
 begin
   Open('a.pas', Before);
+  AssertFalse('there are no branches to read',
+    Command('workbench.git.branch').Enabled);
+  AssertEquals(VcsNeedsRepository, Command('workbench.git.branch').Reason);
   AssertFalse(Command('workbench.git.push').Enabled);
   AssertEquals(VcsNeedsRepository, Command('workbench.git.push').Reason);
 end;
@@ -473,6 +510,3 @@ end;
 initialization
   RegisterTest(TMainFormGitTests);
 end.
-  AssertFalse('there are no branches to read',
-    Command('workbench.git.branch').Enabled);
-  AssertEquals(VcsNeedsRepository, Command('workbench.git.branch').Reason);
