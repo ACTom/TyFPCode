@@ -48,6 +48,11 @@ type
     procedure NewDeletedAndRenamedFilesAreCompared;
     procedure OneChangeIsStagedAndUnstaged;
     procedure StagingKeepsTheLineEndsOfTheRepository;
+    procedure AFileThatIsNoTextIsNotStagedByChanges;
+    procedure StagingKeepsLineEndsThatAreInTheIndex;
+    procedure TheHistoryOfAFileHasPagesToo;
+    procedure BeforeTheFirstCommitThereIsNothingOnTheLeft;
+    procedure AClosedPageStopsItsQuestion;
     procedure AnIndexThatMovedIsNotOverwritten;
     procedure ADeletedAndANewFileAreStagedWhole;
     procedure TheHistoryIsReadInPages;
@@ -447,6 +452,93 @@ begin
   AssertTrue(FText, FSucceeded);
   AssertEquals('no CR comes in',
     'one'#10'2'#10'three'#10'four'#10'five'#10, Indexed('a.pas'));
+end;
+
+procedure TRepositoryDeskTests.AFileThatIsNoTextIsNotStagedByChanges;
+var
+  Page: TTyDifference;
+begin
+  WriteWork('a.pas', 'one'#0'two'#10);
+  Page := ReadPage(DifferenceSpec('a.pas', RevisionIndex,
+    RevisionWorkingTree));
+  AssertFalse('there is no line to take', Page.CanStage);
+  AssertFalse(FDesk.StageChange(Page, 0));
+  Git(FDesk.Root, ['add', '--', 'a.pas']);
+  Page := ReadPage(DifferenceSpec('a.pas', RevisionHead, RevisionIndex));
+  AssertFalse('nor to take back', Page.CanUnstage);
+end;
+
+procedure TRepositoryDeskTests.StagingKeepsLineEndsThatAreInTheIndex;
+var
+  Page: TTyDifference;
+begin
+  Git(FDesk.Root, ['config', 'core.autocrlf', 'false']);
+  Commit(FDesk.Root, 'a.pas', 'one'#13#10'two'#13#10'three'#13#10,
+    'with carriage returns');
+  Git(FDesk.Root, ['config', 'core.autocrlf', 'true']);
+  WriteWork('a.pas', 'one'#13#10'2'#13#10'three'#13#10);
+  Page := ReadPage(DifferenceSpec('a.pas', RevisionIndex,
+    RevisionWorkingTree));
+  AssertTrue(FDesk.StageChange(Page, 0));
+  AwaitAction;
+  AssertTrue(FText, FSucceeded);
+  AssertEquals('one line changed and no other',
+    'one'#13#10'2'#13#10'three'#13#10, Indexed('a.pas'));
+end;
+
+procedure TRepositoryDeskTests.TheHistoryOfAFileHasPagesToo;
+var
+  History: TTyHistory;
+  Index: Integer;
+  Subjects: string;
+begin
+  for Index := 1 to 5 do
+  begin
+    Commit(FDesk.Root, 'a.pas', Format('a%d'#10, [Index]),
+      Format('a%d', [Index]));
+    Commit(FDesk.Root, 'b.pas', Format('b%d'#10, [Index]),
+      Format('b%d', [Index]));
+  end;
+  FDesk.HistoryPage := 2;
+  History := FDesk.OpenHistory('a.pas');
+  AwaitReading;
+  while not History.Complete do
+  begin
+    FDesk.MoreHistory(History);
+    AwaitReading;
+  end;
+  Subjects := '';
+  for Index := 0 to High(History.Commits) do
+    Subjects := Subjects + History.Commits[Index].Subject + '|';
+  AssertEquals('each once', 'a5|a4|a3|a2|a1|first|', Subjects);
+end;
+
+procedure TRepositoryDeskTests.BeforeTheFirstCommitThereIsNothingOnTheLeft;
+var
+  Page: TTyDifference;
+begin
+  ForceDirectories(FFolder + 'fresh');
+  Git(FFolder + 'fresh', ['init', '--quiet']);
+  FDesk.Root := FFolder + 'fresh';
+  WriteWork('new.pas', 'one'#10);
+  Git(FDesk.Root, ['add', '--', 'new.pas']);
+  Page := ReadPage(DifferenceSpec('new.pas', RevisionHead,
+    RevisionIndex));
+  AssertEquals('it is no failure', '', Page.Failure);
+  AssertTrue(Page.Left.Missing);
+  AssertEquals('everything is new', 1, Length(Page.Comparison.Changes));
+end;
+
+procedure TRepositoryDeskTests.AClosedPageStopsItsQuestion;
+var
+  Page: TTyBlamed;
+begin
+  Page := FDesk.OpenBlame('a.pas');
+  FDesk.Poll;
+  AssertTrue('it runs', FDesk.IsReading);
+  FDesk.ClosePage(Page.Id);
+  AssertTrue('its process is asked to end', FDesk.ReaderIsStopping);
+  AwaitReading;
 end;
 
 procedure TRepositoryDeskTests.AnIndexThatMovedIsNotOverwritten;

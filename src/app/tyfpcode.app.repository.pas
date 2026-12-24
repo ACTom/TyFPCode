@@ -57,6 +57,7 @@ type
   public
     constructor Create(const ASpec: TTyDifferenceSpec);
     destructor Destroy; override;
+    function HasLines: Boolean;
     function CanStage: Boolean;
     function CanUnstage: Boolean;
     function Id: string;
@@ -277,14 +278,20 @@ end;
 function TTyDifference.CanStage: Boolean;
 begin
   Result := FReady and (FSpec.Left = RevisionIndex) and
-    (FSpec.Right = RevisionWorkingTree) and
+    (FSpec.Right = RevisionWorkingTree) and HasLines and
     (Length(FComparison.Changes) > 0);
 end;
 
 function TTyDifference.CanUnstage: Boolean;
 begin
   Result := FReady and (FSpec.Left = RevisionHead) and
-    (FSpec.Right = RevisionIndex) and (Length(FComparison.Changes) > 0);
+    (FSpec.Right = RevisionIndex) and HasLines and
+    (Length(FComparison.Changes) > 0);
+end;
+
+function TTyDifference.HasLines: Boolean;
+begin
+  Result := not FComparison.Left.Binary and not FComparison.Right.Binary;
 end;
 
 constructor TTyHistory.Create(const APath: string);
