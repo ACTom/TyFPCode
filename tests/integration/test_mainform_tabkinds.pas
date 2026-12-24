@@ -391,8 +391,8 @@ procedure TMainFormTabKindsTests.HelpAndFpdocHaveNoWindow;
 var
   Name: string;
 begin
-  for Name in ['HelpWin', 'FpdocWin', 'ExplorerWin', 'HelpMemo',
-    'FpdocMemo'] do
+  for Name in TStringArray.Create('HelpWin', 'FpdocWin', 'ExplorerWin', 'HelpMemo',
+    'FpdocMemo') do
     AssertNull(Name + ' is gone', FindOwnedComponent(FForm, Name));
   FForm.FilterCommandCenter('fpdoc');
   AssertEquals('no fpdoc layout row', 0,
@@ -415,8 +415,8 @@ var
   Bar: TTyToolWindowBar;
 begin
   FreeAndNil(FForm);
-  for Page in ['help', 'fpdoc', 'explorer', 'merge', 'template',
-    'deploy'] do
+  for Page in TStringArray.Create('help', 'fpdoc', 'explorer', 'merge', 'template',
+    'deploy') do
   begin
     Saved := TTyUserSettings.Create(TyFPCodeUserDataDirectory);
     try
@@ -1472,8 +1472,8 @@ procedure TMainFormFlowTabsTests.TemplatesHaveNoPanelWindow;
 var
   Name: string;
 begin
-  for Name in ['TemplateWin', 'TemplateMemo', 'ExportPreviewButton',
-    'ExportCommitButton', 'TemplateHost'] do
+  for Name in TStringArray.Create('TemplateWin', 'TemplateMemo', 'ExportPreviewButton',
+    'ExportCommitButton', 'TemplateHost') do
     AssertNull(Name + ' is gone', FindOwnedComponent(FForm, Name));
   FForm.StageShelfForTest('template', False);
   AssertEquals('a saved template page falls back to output', 'output',
@@ -1844,8 +1844,8 @@ var
   Name: string;
   Rows: TStringArray;
 begin
-  for Name in ['DeployWin', 'DeployTargetEdit', 'DeployTargetButton',
-    'DeployHost'] do
+  for Name in TStringArray.Create('DeployWin', 'DeployTargetEdit', 'DeployTargetButton',
+    'DeployHost') do
     AssertNull(Name + ' is gone', FindOwnedComponent(FForm, Name));
   FForm.StageShelfForTest('deploy', False);
   AssertEquals('a saved deploy page falls back to output', 'output',

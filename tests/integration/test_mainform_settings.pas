@@ -246,7 +246,7 @@ begin
   TypeInto(PrefFontSize, '12');
   AssertFalse('the reason goes', Row.ReasonLabel.Visible);
   AssertEquals(12, Editor.Font.Size);
-  for Wrong in ['400', ''] do
+  for Wrong in TStringArray.Create('400', '') do
   begin
     DialogOf(Frame).ActiveControl := Row.Editor;
     TTyCustomEdit(Row.Editor).Text := Wrong;
