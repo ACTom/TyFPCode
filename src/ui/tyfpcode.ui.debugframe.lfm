@@ -147,12 +147,14 @@ object TyRunDebugFrame: TTyRunDebugFrame
       TabOrder = 1
       TabStop = True
       ExpandedHeight = 130
-      object WatchesGrid: TTyStringGrid
+      object WatchesEditor: TTyValueListEditor
         Left = 0
         Height = 104
         Top = 26
         Width = 280
         Align = alClient
+        KeyColumnWidth = 110
+        KeyOptions = [keyEdit]
         TabOrder = 0
       end
     end

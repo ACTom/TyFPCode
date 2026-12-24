@@ -30,6 +30,7 @@ type
     procedure RunToCursorStartsTheProgramAndStopsThere;
     procedure ABuildThatFailsForgetsTheCursor;
     procedure WatchesAndVariablesAreChangedInTheView;
+    procedure AnEditIsNotTakenAwayByARefresh;
     procedure AConditionIsSetInTheDialog;
     procedure AnExceptionIsIgnoredFromItsBanner;
     procedure BreakpointsAndWatchesAreKept;
@@ -47,6 +48,9 @@ uses
   tyfpcode.debug.breakpointdetail, tyfpcode.debug.client,
   tyfpcode.debug.payload, tyfpcode.ui.debugdesk, tyfpcode.ui.debugframe,
   test_support;
+
+type
+  TValueListAccess = class(TTyValueListEditor);
 
 const
   Source = 'program generated;'#10#10'{$mode objfpc}{$H+}'#10#10'uses'#10 +
@@ -133,9 +137,9 @@ var
   Row: Integer;
 begin
   Result := '';
-  for Row := 0 to Form.DebugFrame.WatchesGrid.RowCount - 1 do
-    Result := Result + Form.DebugFrame.WatchesGrid.Cells[0, Row] + '=' +
-      Form.DebugFrame.WatchesGrid.Cells[1, Row] + '|';
+  for Row := 0 to Form.DebugFrame.WatchesEditor.RowCount - 1 do
+    Result := Result + Form.DebugFrame.WatchesEditor.Keys[Row] + '=' +
+      Form.DebugFrame.WatchesEditor.ValueFromIndex[Row] + '|';
 end;
 
 function TMainFormDebugDeskTests.WatchIsWanted: Boolean;
@@ -213,10 +217,10 @@ begin
   Form.Poll;
   AssertEquals('the name at the caret, not evaluated yet', 'Total=|=|',
     WatchTexts);
-  Accept := True;
-  Form.DebugFrame.WatchesGrid.OnCellEdited(nil, 0, 1, '', 'Total * 2',
-    Accept);
-  AssertFalse('the list comes from the model', Accept);
+  Form.DebugFrame.WatchesEditor.Keys[1] := 'Total * 2';
+  Form.Poll;
+  AssertEquals('typing in the last row adds one', 'Total=|Total * 2=|=|',
+    WatchTexts);
   Run('workbench.debug.runtocursor');
   PollFor('stopping at the cursor', @HasStopped);
   FWanted := 'Total=0|Total * 2=0|=|';
@@ -234,16 +238,40 @@ begin
   Form.DebugFrame.VariablesEditor.OnValueChanging(nil, Row, Text, Accept);
   FWanted := 'Total=100|Total * 2=200|=|';
   PollFor('seeing the new value', @WatchIsWanted);
-  Form.DebugFrame.WatchesGrid.OnCellEdited(nil, 1, 0, '100', '7', Accept);
+  AssertEquals('with its type', '100  (LONGINT)',
+    Form.DebugFrame.WatchesEditor.Row(0).EffectiveValue);
+  Form.DebugFrame.WatchesEditor.ValueFromIndex[0] := '7';
   FWanted := 'Total=7|Total * 2=14|=|';
   PollFor('changing it in the watches', @WatchIsWanted);
-  Form.DebugFrame.WatchesGrid.OnCellEdited(nil, 1, 0, '7', 'nonsense',
-    Accept);
+  Form.DebugFrame.WatchesEditor.ValueFromIndex[0] := 'nonsense';
   PollFor('the refusal', @HasMessage);
   AssertTrue(Dialogs.Messages.Text, Pos('nonsense',
     Dialogs.Messages.Text) > 0);
   AssertTrue('F2 or a double click may edit',
     not Form.DebugFrame.VariablesEditor.ReadOnly);
+end;
+
+procedure TMainFormDebugDeskTests.AnEditIsNotTakenAwayByARefresh;
+begin
+  OpenProgram;
+  Form.Controller.AddWatch('Total');
+  ShowWindow(1200, 900);
+  Run('workbench.debug.view');
+  Form.Poll;
+  Put(2);
+  Run('workbench.debug.addwatch');
+  AssertEquals('the empty row is ready for an expression', 1,
+    Form.DebugFrame.WatchesEditor.EditingRow);
+  AssertTrue('in its first column',
+    Form.DebugFrame.WatchesEditor.IsEditingKey);
+  Form.Controller.AddWatch('Index');
+  Form.Poll;
+  AssertEquals('it stays open', 1,
+    Form.DebugFrame.WatchesEditor.EditingRow);
+  TValueListAccess(Form.DebugFrame.WatchesEditor).EndEdit(False);
+  Form.Poll;
+  AssertEquals('then the list is brought up to date', 'Total=|Index=|=|',
+    WatchTexts);
 end;
 
 procedure TMainFormDebugDeskTests.AConditionIsSetInTheDialog;

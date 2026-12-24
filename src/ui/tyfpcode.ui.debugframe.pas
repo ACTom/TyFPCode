@@ -41,7 +41,7 @@ type
     VariablesSection: TTyExPanel;
     VariablesEditor: TTyValueListEditor;
     WatchesSection: TTyExPanel;
-    WatchesGrid: TTyStringGrid;
+    WatchesEditor: TTyValueListEditor;
     StackSection: TTyExPanel;
     StackGrid: TTyDrawGrid;
     BreakpointsSection: TTyExPanel;
@@ -69,16 +69,21 @@ type
     FOnWatchValue: TTyWatchTextEvent;
     FSelectedFrame: Integer;
     FStopped: Boolean;
+    FVariables: TTyDebugVariables;
+    FVariablesDue: Boolean;
     FWatches: TTyWatchRows;
+    FWatchesDue: Boolean;
     procedure HandleBreakpointCheck(Sender: TObject);
     procedure HandleStackStyle(Sender: TObject; ACol, ARow: Integer;
       var ABackground: TTyFill; var ATextColor: TTyColor;
       var AFontName: string; var AFontSize, AFontWeight: Integer;
       var AHAlign: TAlignment; var AVAlign: TTextLayout);
-    procedure HandleWatchEdited(Sender: TObject; ACol, ARow: Integer;
-      const AOldText, ANewText: string; var AAccept: Boolean);
-    procedure HandleWatchEditor(Sender: TObject; ACol, ARow: Integer;
-      var AKind: TTyGridEditorKind);
+    function WatchIndexOf(ARow: TTyValueRow): Integer;
+    procedure HandleWatchChanging(Sender: TObject; ARow: TTyValueRow;
+      var AText: string; var AAllow: Boolean);
+    procedure HandleWatchRenamed(Sender: TObject; ARow: TTyValueRow);
+    procedure RenderVariables;
+    procedure RenderWatches;
     procedure HandleWatchKeyDown(Sender: TObject; var Key: Word;
       Shift: TShiftState);
     procedure HandleStackCellText(Sender: TObject; ACol, ARow: Integer;
@@ -95,6 +100,7 @@ type
     procedure ShowStop(const ATitle, AText: string; ACanIgnore: Boolean);
     procedure ShowWatches(const ARows: TTyWatchRows; AStopped: Boolean);
     procedure EditNewWatch;
+    procedure Poll;
     property OnBreakpointCheck: TTyBreakpointCheckEvent
       read FOnBreakpointCheck write FOnBreakpointCheck;
     property OnWatchExpression: TTyWatchTextEvent read FOnWatchExpression
@@ -108,9 +114,7 @@ resourcestring
   DebugStackFunctionColumn = 'Routine';
   DebugStackFileColumn = 'File';
   DebugStackLineColumn = 'Line';
-  DebugWatchExpressionColumn = 'Expression';
-  DebugWatchValueColumn = 'Value';
-  DebugWatchTypeColumn = 'Type';
+  DebugWatchValueFormat = '%s  (%s)';
   DebugIgnoreException = 'Ignore';
   DebugIgnoreExceptionHint = 'Go on, and never stop at %s again. The ' +
     'settings of the debugger list these classes.';
@@ -159,20 +163,10 @@ begin
   Column := StackGrid.Header.Columns.Add as TTyColumn;
   Column.Text := DebugStackLineColumn;
   Column.Width := 40;
-  Column := WatchesGrid.Header.Columns.Add as TTyColumn;
-  Column.Text := DebugWatchExpressionColumn;
-  Column.Width := 90;
-  Column := WatchesGrid.Header.Columns.Add as TTyColumn;
-  Column.Text := DebugWatchValueColumn;
-  Column.Width := 110;
-  Column := WatchesGrid.Header.Columns.Add as TTyColumn;
-  Column.Text := DebugWatchTypeColumn;
-  Column.Width := 60;
-  FillWith(WatchesGrid.Header, 1);
   FillWith(StackGrid.Header, 0);
-  WatchesGrid.OnCellEdited := @HandleWatchEdited;
-  WatchesGrid.OnGetEditorKind := @HandleWatchEditor;
-  WatchesGrid.OnKeyDown := @HandleWatchKeyDown;
+  WatchesEditor.OnKeyChanged := @HandleWatchRenamed;
+  WatchesEditor.OnValueChanging := @HandleWatchChanging;
+  WatchesEditor.OnKeyDown := @HandleWatchKeyDown;
   BreakpointsList.OnClickCheck := @HandleBreakpointCheck;
   ShowWatches(nil, False);
   ShowStop('', '', False);
@@ -238,68 +232,93 @@ end;
 
 procedure TTyRunDebugFrame.ShowWatches(const ARows: TTyWatchRows;
   AStopped: Boolean);
-var
-  Index: Integer;
 begin
   FStopped := AStopped;
-  FWatches := ARows;
-  if WatchesGrid.EditorMode then
-    Exit;
-  WatchesGrid.BeginUpdate;
+  FWatches := Copy(ARows);
+  FWatchesDue := True;
+  Poll;
+end;
+
+procedure TTyRunDebugFrame.Poll;
+begin
+  if FVariablesDue and (VariablesEditor.EditingRow < 0) then
+    RenderVariables;
+  if FWatchesDue and (WatchesEditor.EditingRow < 0) then
+    RenderWatches;
+end;
+
+procedure TTyRunDebugFrame.RenderWatches;
+var
+  Chosen, Index: Integer;
+  Row: TTyValueRow;
+begin
+  FWatchesDue := False;
+  Chosen := WatchesEditor.ItemIndex;
+  WatchesEditor.BeginUpdate;
   try
-    WatchesGrid.RowCount := Length(ARows) + 1;
-    for Index := 0 to High(ARows) do
+    WatchesEditor.Clear;
+    for Index := 0 to High(FWatches) do
     begin
-      WatchesGrid.Cells[0, Index] := ARows[Index].Expression;
-      WatchesGrid.Cells[1, Index] := OneLine(ARows[Index].Value);
-      WatchesGrid.Cells[2, Index] := ARows[Index].TypeName;
+      Row := WatchesEditor.AddRow(FWatches[Index].Expression,
+        FWatches[Index].Value);
+      Row.DisplayValue := OneLine(Row.Value);
+      if FWatches[Index].TypeName <> '' then
+        Row.DisplayValue := Format(DebugWatchValueFormat,
+          [Row.DisplayValue, FWatches[Index].TypeName]);
+      if not FStopped then
+        Row.EditorKind := vekReadOnly;
     end;
-    for Index := 0 to 2 do
-      WatchesGrid.Cells[Index, Length(ARows)] := '';
+    WatchesEditor.AddRow('', '').EditorKind := vekReadOnly;
   finally
-    WatchesGrid.EndUpdate;
+    WatchesEditor.EndUpdate;
   end;
+  if (Chosen >= 0) and (Chosen < WatchesEditor.RowCount) then
+    WatchesEditor.ItemIndex := Chosen;
 end;
 
-procedure TTyRunDebugFrame.HandleWatchEditor(Sender: TObject; ACol,
-  ARow: Integer; var AKind: TTyGridEditorKind);
+function TTyRunDebugFrame.WatchIndexOf(ARow: TTyValueRow): Integer;
 begin
-  if (ACol = 0) or ((ACol = 1) and FStopped and
-    (ARow <= High(FWatches))) then
-    AKind := gekText
-  else
-    AKind := gekNone;
+  for Result := 0 to WatchesEditor.RowCount - 1 do
+    if WatchesEditor.Row(Result) = ARow then
+      Exit;
+  Result := -1;
 end;
 
-procedure TTyRunDebugFrame.HandleWatchEdited(Sender: TObject; ACol,
-  ARow: Integer; const AOldText, ANewText: string; var AAccept: Boolean);
+procedure TTyRunDebugFrame.HandleWatchRenamed(Sender: TObject;
+  ARow: TTyValueRow);
 begin
-  AAccept := False;
-  if ANewText = AOldText then
-    Exit;
-  if (ACol = 0) and Assigned(FOnWatchExpression) then
-    FOnWatchExpression(ARow, ANewText)
-  else if (ACol = 1) and Assigned(FOnWatchValue) then
-    FOnWatchValue(ARow, ANewText);
+  FWatchesDue := True;
+  if Assigned(FOnWatchExpression) and (WatchIndexOf(ARow) >= 0) then
+    FOnWatchExpression(WatchIndexOf(ARow), ARow.Key);
+end;
+
+procedure TTyRunDebugFrame.HandleWatchChanging(Sender: TObject;
+  ARow: TTyValueRow; var AText: string; var AAllow: Boolean);
+begin
+  AAllow := False;
+  if Assigned(FOnWatchValue) and (AText <> ARow.Value) then
+    FOnWatchValue(WatchIndexOf(ARow), AText);
 end;
 
 procedure TTyRunDebugFrame.HandleWatchKeyDown(Sender: TObject;
   var Key: Word; Shift: TShiftState);
 begin
-  if (Key <> VK_DELETE) or (Shift <> []) or WatchesGrid.EditorMode or
-    (WatchesGrid.Row > High(FWatches)) or
+  if (Key <> VK_DELETE) or (Shift <> []) or
+    (WatchesEditor.EditingRow >= 0) or (WatchesEditor.ItemIndex < 0) or
+    (WatchesEditor.ItemIndex > High(FWatches)) or
     not Assigned(FOnWatchExpression) then
     Exit;
   Key := 0;
-  FOnWatchExpression(WatchesGrid.Row, '');
+  FOnWatchExpression(WatchesEditor.ItemIndex, '');
 end;
 
 procedure TTyRunDebugFrame.EditNewWatch;
 begin
   WatchesSection.Collapsed := False;
-  if WatchesGrid.CanSetFocus then
-    WatchesGrid.SetFocus;
-  WatchesGrid.BeginEdit(0, WatchesGrid.RowCount - 1);
+  if WatchesEditor.CanSetFocus then
+    WatchesEditor.SetFocus;
+  WatchesEditor.ItemIndex := WatchesEditor.RowCount - 1;
+  WatchesEditor.BeginKeyEdit(WatchesEditor.RowCount - 1);
 end;
 
 procedure TTyRunDebugFrame.ShowState(const AText: string; AActive, ARunning,
@@ -317,15 +336,23 @@ begin
 end;
 
 procedure TTyRunDebugFrame.ShowVariables(const AVariables: TTyDebugVariables);
+begin
+  FVariables := Copy(AVariables);
+  FVariablesDue := True;
+  Poll;
+end;
+
+procedure TTyRunDebugFrame.RenderVariables;
 var
   Index: Integer;
 begin
+  FVariablesDue := False;
   VariablesEditor.BeginUpdate;
   try
     VariablesEditor.Clear;
-    for Index := 0 to High(AVariables) do
-      VariablesEditor.AddRow(AVariables[Index].Name,
-        OneLine(AVariables[Index].Value));
+    for Index := 0 to High(FVariables) do
+      VariablesEditor.AddRow(FVariables[Index].Name,
+        OneLine(FVariables[Index].Value));
   finally
     VariablesEditor.EndUpdate;
   end;

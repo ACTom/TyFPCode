@@ -269,6 +269,7 @@ procedure TTyDebugDesk.Refresh;
 begin
   if not Assigned(FController) then
     Exit;
+  FFrame.Poll;
   if FController.Breakpoints.Revision <> FBreakpointRevision then
   begin
     FBreakpointRevision := FController.Breakpoints.Revision;
