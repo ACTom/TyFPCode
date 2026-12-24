@@ -8,6 +8,8 @@ uses
   Classes, SysUtils, Process, fpcunit, testregistry,
   tyfpcode.app.controller, tyfpcode.core.setaside, tyfpcode.debug.protocol,
   tyfpcode.debug.payload, tyfpcode.debug.client, tyfpcode.app.externalchange,
+  tyfpcode.lazarus.lpioptions,
+  tyfpcode.lazarus.lpkbook,
   tyfpcode.app.startcenter, tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
   tyfpcode.core.buildcontext, tyfpcode.core.options,
   tyfpcode.app.projectoptions, tyfpcode.lazarus.lpibook,
@@ -388,6 +390,10 @@ type
     procedure RemovingTheActiveProjectActivatesAnother;
     procedure ARemovedPackageStaysWhereItIsNeeded;
     procedure MovingATargetChangesTheOrderOfBuildAll;
+    procedure AFileIsAddedToAPackageForWhatItIs;
+    procedure AFileIsTakenOutOfAPackage;
+    procedure PackageOptionsAreSavedAndReadAgain;
+    procedure APackageIsCompiledByLazbuild;
     procedure AReopenedGroupRetriesAMissingTarget;
     procedure OpeningAPackageTwiceAddsItOnce;
     procedure AGroupProjectThatNeedsLclStillBuilds;
@@ -5085,6 +5091,101 @@ begin
   AssertTrue('the build starts', FController.BuildAll);
   AssertTrue('with it: ' + LastLazBuildArguments, Pos('tool.lpi',
     LastLazBuildArguments) > 0);
+end;
+
+procedure TControllerTests.AFileIsAddedToAPackageForWhatItIs;
+var
+  Described: TTyLpkFile;
+  Package, Text: string;
+begin
+  WriteGroup;
+  Package := GroupMemberPath('minimal.lpk', 'lib');
+  ForceDirectories(SourcePath('lib' + PathDelim + 'more'));
+  WriteSource('lib' + PathDelim + 'more' + PathDelim + 'extra.pas',
+    'unit Extra;'#10'interface'#10'procedure Register;'#10 +
+    'implementation'#10'procedure Register;'#10'begin'#10'end;'#10 +
+    'end.'#10);
+  WriteSource('lib' + PathDelim + 'part.pas', '{$ifdef a} const b = 1;');
+  WriteSource('lib' + PathDelim + 'read.txt', 'text');
+  WriteBytes(SourcePath('lib' + PathDelim + 'data.bin'), 'a'#0'b');
+  AssertTrue(FController.AddToPackage(Package, SourcePath('lib' +
+    PathDelim + 'more' + PathDelim + 'extra.pas')));
+  Text := ReadTestFile(Package);
+  AssertTrue('its path: ' + Text, Pos('<Filename Value="more/extra.pas"/>',
+    Text) > 0);
+  AssertTrue('its name', Pos('<UnitName Value="Extra"/>', Text) > 0);
+  AssertTrue('that it registers', Pos('<HasRegisterProc Value="True"/>',
+    Text) > 0);
+  AssertTrue('the tree knows it', FController.Graph.Packages[0].Files[
+    FController.Graph.Packages[0].FileCount - 1].Registers);
+  Described := FController.DescribePackageFile(Package, SourcePath('lib' +
+    PathDelim + 'part.pas'));
+  AssertEquals('a piece of source', FileKindInclude, Described.Kind);
+  AssertEquals(FileKindText, FController.DescribePackageFile(Package,
+    SourcePath('lib' + PathDelim + 'read.txt')).Kind);
+  AssertEquals(FileKindBinary, FController.DescribePackageFile(Package,
+    SourcePath('lib' + PathDelim + 'data.bin')).Kind);
+end;
+
+procedure TControllerTests.AFileIsTakenOutOfAPackage;
+var
+  Before, Package: string;
+begin
+  WriteGroup;
+  Package := GroupMemberPath('minimal.lpk', 'lib');
+  Before := ReadTestFile(Package);
+  WriteSource('lib' + PathDelim + 'read.txt', 'text');
+  AssertTrue(FController.AddToPackage(Package, SourcePath('lib' +
+    PathDelim + 'read.txt')));
+  AssertTrue(FController.RemoveFromPackage(Package, SourcePath('lib' +
+    PathDelim + 'read.txt')));
+  AssertEquals('the package is as before', Before, ReadTestFile(Package));
+  FDialogs.Messages.Clear;
+  AssertFalse('what is not there', FController.RemoveFromPackage(Package,
+    SourcePath('lib' + PathDelim + 'read.txt')));
+  AssertTrue(FDialogs.Messages.Text, Pos('read.txt',
+    FDialogs.Messages.Text) > 0);
+end;
+
+procedure TControllerTests.PackageOptionsAreSavedAndReadAgain;
+var
+  Options: TTyLpiOptions;
+  Package, Reason: string;
+begin
+  WriteGroup;
+  Package := GroupMemberPath('minimal.lpk', 'lib');
+  Options := FController.NewPackageOptions(Package);
+  try
+    Options.Put(PkgKind, 'DesignTime');
+    Options.Put(OptUnitFolders, 'more');
+    AssertTrue(FController.SavePackageOptions(Package, Options, Reason));
+  finally
+    Options.Free;
+  end;
+  AssertTrue('it is written', Pos('DesignTime', ReadTestFile(Package)) > 0);
+  AssertEquals('and read', 'DesignTime',
+    FController.Graph.Packages[0].PackageKind);
+  AssertEquals('with its folder', 1,
+    FController.Graph.Packages[0].UnitPathCount);
+end;
+
+procedure TControllerTests.APackageIsCompiledByLazbuild;
+var
+  Active, Package: string;
+begin
+  WriteGroup;
+  Active := FController.ActiveProjectPath;
+  Package := GroupMemberPath('minimal.lpk', 'lib');
+  AssertTrue(FDialogs.Messages.Text, FController.BuildPackage(Package,
+    biRebuild));
+  AssertTrue(LastLazBuildArguments, Pos('-B', LastLazBuildArguments) > 0);
+  AssertTrue(Pos('minimal.lpk', LastLazBuildArguments) > 0);
+  AssertTrue('without a build mode', Pos('--bm', LastLazBuildArguments) =
+    0);
+  AssertEquals('the active project stays', Active,
+    FController.ActiveProjectPath);
+  AssertFalse('an unknown one is refused', FController.BuildPackage(
+    SourcePath('gone.lpk'), biBuild));
 end;
 
 procedure TControllerTests.AReopenedGroupRetriesAMissingTarget;

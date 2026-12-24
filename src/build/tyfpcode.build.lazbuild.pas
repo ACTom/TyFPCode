@@ -5,7 +5,8 @@ unit tyfpcode.build.lazbuild;
 interface
 
 uses
-  Classes, SysUtils, tyfpcode.build.directfpc, tyfpcode.core.buildcontext,
+  Classes, SysUtils, tyfpcode.core.process, tyfpcode.build.directfpc,
+  tyfpcode.core.buildcontext,
   tyfpcode.build.platforms, tyfpcode.core.project;
 
 const
@@ -25,6 +26,9 @@ type
       AProject: TTyProject; const ABuildModeName, APrimaryConfigPath: string;
       AIntent: TBuildIntent; const APlatform: TTyPlatform;
       AChosen: Boolean): TBuildPlan; static;
+    class function PlanPackage(const ALazBuildPath, APackagePath,
+      APrimaryConfigPath: string; AIntent: TBuildIntent;
+      const APlatform: TTyPlatform; AChosen: Boolean): TBuildPlan; static;
     class function PlanWithContext(const ALazBuildPath: string;
       AProject: TTyProject; const AContext: TTyBuildContext;
       const APrimaryConfigPath: string;
@@ -32,9 +36,6 @@ type
   end;
 
 implementation
-
-uses
-  tyfpcode.core.process;
 
 procedure AppendArgument(var AArguments: TProcessArguments;
   const AValue: string);
@@ -57,6 +58,41 @@ begin
     APrimaryConfigPath, AIntent, Host, False);
 end;
 
+function LazBuildSpec(const ALazBuildPath, AFile, AMode,
+  APrimaryConfigPath: string; AIntent: TBuildIntent;
+  const APlatform: TTyPlatform; AChosen: Boolean): TProcessSpec;
+begin
+  Result := Default(TProcessSpec);
+  Result.Executable := ALazBuildPath;
+  if APrimaryConfigPath <> '' then
+    AppendArgument(Result.Arguments, '--pcp=' + APrimaryConfigPath);
+  if AMode <> '' then
+    AppendArgument(Result.Arguments, '--bm=' + AMode);
+  if AIntent = biRebuild then
+    AppendArgument(Result.Arguments, '-B');
+  if AChosen then
+  begin
+    AppendArgument(Result.Arguments, '--os=' + APlatform.Os);
+    AppendArgument(Result.Arguments, '--cpu=' + APlatform.Cpu);
+    if SameText(APlatform.Os, 'darwin') then
+      AppendArgument(Result.Arguments, '--ws=cocoa');
+    if APlatform.Compiler <> '' then
+      AppendArgument(Result.Arguments, '--compiler=' + APlatform.Compiler);
+  end;
+  AppendArgument(Result.Arguments, AFile);
+  Result.WorkingDirectory := ExtractFileDir(AFile);
+end;
+
+class function TLazBuildPlanner.PlanPackage(const ALazBuildPath,
+  APackagePath, APrimaryConfigPath: string; AIntent: TBuildIntent;
+  const APlatform: TTyPlatform; AChosen: Boolean): TBuildPlan;
+begin
+  Result := Default(TBuildPlan);
+  Result.ProcessSpec := LazBuildSpec(ALazBuildPath, APackagePath, '',
+    APrimaryConfigPath, AIntent, APlatform, AChosen);
+  Result.DisplayCommand := FormatProcessCommand(Result.ProcessSpec);
+end;
+
 class function TLazBuildPlanner.PlanOn(const ALazBuildPath: string;
   AProject: TTyProject; const ABuildModeName, APrimaryConfigPath: string;
   AIntent: TBuildIntent; const APlatform: TTyPlatform;
@@ -65,28 +101,9 @@ var
   Cpu, Os: string;
   Output: TTyProjectOutput;
 begin
-  Result.ProcessSpec.Executable := ALazBuildPath;
-  SetLength(Result.ProcessSpec.Arguments, 0);
-  if APrimaryConfigPath <> '' then
-    AppendArgument(Result.ProcessSpec.Arguments,
-      '--pcp=' + APrimaryConfigPath);
-  AppendArgument(Result.ProcessSpec.Arguments, '--bm=' + ABuildModeName);
-  if AIntent = biRebuild then
-    AppendArgument(Result.ProcessSpec.Arguments, '-B');
-  if AChosen then
-  begin
-    AppendArgument(Result.ProcessSpec.Arguments, '--os=' + APlatform.Os);
-    AppendArgument(Result.ProcessSpec.Arguments, '--cpu=' + APlatform.Cpu);
-    if SameText(APlatform.Os, 'darwin') then
-      AppendArgument(Result.ProcessSpec.Arguments, '--ws=cocoa');
-    if APlatform.Compiler <> '' then
-      AppendArgument(Result.ProcessSpec.Arguments, '--compiler=' +
-        APlatform.Compiler);
-  end;
-  AppendArgument(Result.ProcessSpec.Arguments, AProject.Path);
+  Result.ProcessSpec := LazBuildSpec(ALazBuildPath, AProject.Path,
+    ABuildModeName, APrimaryConfigPath, AIntent, APlatform, AChosen);
   Result.ProcessSpec.WorkingDirectory := AProject.Root;
-  Result.ProcessSpec.MaxBufferedBytes := 0;
-  Result.ProcessSpec.KeepInputOpen := False;
 
   Output := AProject.OutputFor(ABuildModeName);
   Cpu := APlatform.Cpu;

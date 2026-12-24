@@ -16,7 +16,7 @@
     <Description Value="TyFPCode orchestration. Requires no widgetset, so it stays headlessly testable."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="429"/>
-    <Files Count="31">
+    <Files Count="32">
       <Item1>
         <Filename Value="..\src\app\tyfpcode.app.commandcenter.pas"/>
         <UnitName Value="tyfpcode.app.commandcenter"/>
@@ -130,17 +130,21 @@
         <UnitName Value="tyfpcode.app.groupfiles"/>
       </Item28>
       <Item29>
-        <Filename Value="..\src\app\tyfpcode.app.projectoptions.pas"/>
-        <UnitName Value="tyfpcode.app.projectoptions"/>
+        <Filename Value="..\src\app\tyfpcode.app.packagefiles.pas"/>
+        <UnitName Value="tyfpcode.app.packagefiles"/>
       </Item29>
       <Item30>
-        <Filename Value="..\src\app\tyfpcode.app.designdocuments.pas"/>
-        <UnitName Value="tyfpcode.app.designdocuments"/>
+        <Filename Value="..\src\app\tyfpcode.app.projectoptions.pas"/>
+        <UnitName Value="tyfpcode.app.projectoptions"/>
       </Item30>
       <Item31>
+        <Filename Value="..\src\app\tyfpcode.app.designdocuments.pas"/>
+        <UnitName Value="tyfpcode.app.designdocuments"/>
+      </Item31>
+      <Item32>
         <Filename Value="..\src\app\tyfpcode.app.autosave.pas"/>
         <UnitName Value="tyfpcode.app.autosave"/>
-      </Item31>
+      </Item32>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="1">

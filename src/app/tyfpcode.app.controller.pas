@@ -17,7 +17,7 @@ uses
   tyfpcode.core.settings,
   tyfpcode.core.workspaceedit, tyfpcode.core.workspacegraph,
   tyfpcode.core.backgroundsearch, tyfpcode.core.workspacesearch,
-  tyfpcode.lazarus.lpkprovider,
+  tyfpcode.lazarus.lpkprovider, tyfpcode.lazarus.lpioptions,
   tyfpcode.core.setaside, tyfpcode.debug.breakpointdetail,
   tyfpcode.debug.client, tyfpcode.debug.payload,
   tyfpcode.term.session, tyfpcode.term.store, tyfpcode.term.task,
@@ -38,7 +38,8 @@ uses
   tyfpcode.multiview.registry, tyfpcode.multiview.undo,
   tyfpcode.multiview.adapter, tyfpcode.multiview.reconcile,
   tyfpcode.app.externalchange, tyfpcode.app.projectoptions,
-  tyfpcode.app.groupfiles, tyfpcode.app.projectunits;
+  tyfpcode.app.groupfiles, tyfpcode.app.packagefiles,
+  tyfpcode.app.projectunits;
 
 const
   ProjectLookEveryMs = 1000;
@@ -64,6 +65,7 @@ const
     'Build the current source successfully before running it.';
   AppMessageRunNeedsStartupBuild = 'Startup project: ';
   AppMessageGroupTargetMissing = 'The group lists a file that does not exist: ';
+  AppMessagePackageNotLoaded = 'The package is not loaded: ';
   AppMessageProjectNotLoaded = 'This project is not loaded: ';
   AppMessageRunStaleArtifact =
     'The source has changed since the last successful build; build it again ' +
@@ -352,6 +354,8 @@ type
     FProjectStamp: string;
     FProjectUnits: TTyProjectUnits;
     FGroupFiles: TTyGroupFiles;
+    FPackageFiles: TTyPackageFiles;
+    FPackageToBuild: TTyPackage;
     FTexts: ITyProjectTexts;
     FPendingDocLookups: array of TTyPendingDocLookup;
     FDeployProviders: array of IDeployProvider;
@@ -556,7 +560,6 @@ type
     procedure RereadGroup(AIndex: Integer);
     procedure Unload(const APath: string);
     procedure ClearGroupProblem(const APath: string);
-    function FindLoadedPackage(const APath: string): TTyPackage;
     procedure ReleaseActiveProject;
     procedure LoadDefaultPackages(AProject: TTyProject);
     function PackageLinks: TTyPackageLinks;
@@ -628,6 +631,8 @@ type
       AGraph: TTyWorkspaceGraph): string;
     function ResolveToolchain(out AToolchain: TFpcToolchain): Boolean;
     function SaveAffectedInputs: Boolean;
+    function PlanPackageBuild(out APlan: TBuildPlan): Boolean;
+    procedure RereadPackage(const APath: string);
     function TaskIsRunning: Boolean;
     function TerminalIsRunning: Boolean;
     function ToolchainBanner(const AToolchain: TFpcToolchain): string;
@@ -810,6 +815,16 @@ type
     function FindLoadedProject(const APath: string): TTyProject;
     function NewProjectOptions: TTyProjectOptions;
     function RereadProject(AProject: TTyProject): Boolean;
+    function FindLoadedPackage(const APath: string): TTyPackage;
+    function NewPackageOptions(const APath: string): TTyLpiOptions;
+    function SavePackageOptions(const APath: string;
+      AOptions: TTyLpiOptions; out AReason: string): Boolean;
+    function AddToPackage(const APackage, APath: string): Boolean;
+    function RemoveFromPackage(const APackage, APath: string): Boolean;
+    function DescribePackageFile(const APackage,
+      APath: string): TTyLpkFile;
+    function BuildPackage(const APath: string;
+      AIntent: TBuildIntent): Boolean;
     function SaveAll: Boolean;
     function TakeCreatedProject: string;
     function TakeCreatedDesign: string;
@@ -1606,6 +1621,7 @@ begin
   FTexts := TTyControllerTexts.Create(Self);
   FProjectUnits := TTyProjectUnits.Create(FTexts);
   FGroupFiles := TTyGroupFiles.Create(FTexts);
+  FPackageFiles := TTyPackageFiles.Create(FTexts);
   FFlow := TTyCreationFlow.Create(FCatalog,
     TTyControllerGraphTarget.Create(Self), FOpener);
   FDocChain := TTyDocChain.Create;
@@ -1660,6 +1676,7 @@ begin
   FreeAndNil(FDocClient);
   FreeAndNil(FDocChain);
   FreeAndNil(FFlow);
+  FreeAndNil(FPackageFiles);
   FreeAndNil(FGroupFiles);
   FreeAndNil(FProjectUnits);
   FTexts := nil;
@@ -4137,6 +4154,67 @@ begin
     if Index < 0 then
       FActiveConfiguration := '';
   end;
+  NoteProjectChanged;
+end;
+
+function TAppController.NewPackageOptions(
+  const APath: string): TTyLpiOptions;
+begin
+  Result := FPackageFiles.Options(APath);
+end;
+
+function TAppController.SavePackageOptions(const APath: string;
+  AOptions: TTyLpiOptions; out AReason: string): Boolean;
+begin
+  Result := FPackageFiles.Save(APath, AOptions, AReason);
+  if Result then
+    RereadPackage(APath);
+end;
+
+function TAppController.DescribePackageFile(const APackage,
+  APath: string): TTyLpkFile;
+begin
+  Result := FPackageFiles.Describe(APackage, APath);
+end;
+
+function TAppController.AddToPackage(const APackage,
+  APath: string): Boolean;
+var
+  Reason: string;
+begin
+  Result := FPackageFiles.Add(APackage, APath, Reason);
+  if Result then
+    RereadPackage(APackage)
+  else
+    FDialogs.ReportMessage(Reason);
+end;
+
+function TAppController.RemoveFromPackage(const APackage,
+  APath: string): Boolean;
+var
+  Reason: string;
+begin
+  Result := FPackageFiles.Remove(APackage, APath, Reason);
+  if Result then
+    RereadPackage(APackage)
+  else
+    FDialogs.ReportMessage(Reason);
+end;
+
+procedure TAppController.RereadPackage(const APath: string);
+var
+  Before, Now_: TTyPackage;
+  Reason: string;
+begin
+  Before := FindLoadedPackage(APath);
+  if not Assigned(Before) then
+    Exit;
+  if not TTyLpkProvider.TryOpen(APath, Now_, Reason) then
+  begin
+    FDialogs.ReportMessage(Reason);
+    Exit;
+  end;
+  FGraph.PutPackage(Before, Now_);
   NoteProjectChanged;
 end;
 
@@ -7966,12 +8044,33 @@ begin
   Result := True;
 end;
 
+function PackageReads(APackage: TTyPackage; const APath: string): Boolean;
+var
+  Index: Integer;
+begin
+  for Index := 0 to APackage.FileCount - 1 do
+    if SameFileName(APackage.Files[Index].Path, APath) or
+      SameFileName(ChangeFileExt(APackage.Files[Index].Path, '.lfm'),
+      APath) then
+      Exit(True);
+  Result := False;
+end;
+
 function TAppController.SaveAffectedInputs: Boolean;
 var
   Half: TTyDocument;
   Index: Integer;
 begin
   Result := True;
+  if Assigned(FPackageToBuild) then
+  begin
+    for Index := 0 to FStore.Count - 1 do
+      if FStore[Index].Modified and
+        PackageReads(FPackageToBuild, FStore[Index].Path) and
+        not SaveDocument(FStore[Index]) then
+        Exit(False);
+    Exit;
+  end;
   if not Assigned(FProject) then
   begin
     if not Assigned(FStore.Active) then
@@ -8027,6 +8126,43 @@ begin
   Result := True;
 end;
 
+function TAppController.PlanPackageBuild(out APlan: TBuildPlan): Boolean;
+var
+  LazBuildPath: string;
+  Platform: TTyPlatform;
+begin
+  LazBuildPath := FToolchains.LocateLazBuild;
+  Result := LazBuildPath <> '';
+  if not Result then
+  begin
+    FDialogs.ReportMessage(AppMessageLazBuildMissing);
+    Exit;
+  end;
+  Platform := ActivePlatform;
+  APlan := TLazBuildPlanner.PlanPackage(LazBuildPath, FPackageToBuild.Path,
+    FPrimaryConfigPath, FBuildIntent, Platform, FActiveTarget.HasDetails or
+    (Platform.Compiler <> ''));
+end;
+
+function TAppController.BuildPackage(const APath: string;
+  AIntent: TBuildIntent): Boolean;
+begin
+  FPackageToBuild := FindLoadedPackage(APath);
+  Result := Assigned(FPackageToBuild);
+  if not Result then
+  begin
+    FDialogs.ReportMessage(AppMessagePackageNotLoaded + APath);
+    Exit;
+  end;
+  FBuildIntent := AIntent;
+  try
+    Result := Build;
+  finally
+    FPackageToBuild := nil;
+    FBuildIntent := biBuild;
+  end;
+end;
+
 function TAppController.Build: Boolean;
 var
   HookRun: TTyTaskRun;
@@ -8036,7 +8172,8 @@ var
   Toolchain: TFpcToolchain;
 begin
   Result := False;
-  if not Assigned(FProject) and not Assigned(FStore.Active) then
+  if not Assigned(FProject) and not Assigned(FStore.Active) and
+    not Assigned(FPackageToBuild) then
   begin
     FDialogs.ReportMessage(AppMessageBuildNeedsDocument);
     Exit;
@@ -8047,7 +8184,7 @@ begin
     Exit;
   end;
   if Assigned(FStore.Active) and (FStore.Active.Encoding = teUnsupported) and
-    not Assigned(FProject) then
+    not Assigned(FProject) and not Assigned(FPackageToBuild) then
   begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
@@ -8060,7 +8197,12 @@ begin
     Exit;
   end;
 
-  if Assigned(FProject) then
+  if Assigned(FPackageToBuild) then
+  begin
+    if not PlanPackageBuild(Plan) then
+      Exit;
+  end
+  else if Assigned(FProject) then
   begin
     if not PlanProjectBuild(Plan) then
       Exit;
@@ -8095,7 +8237,7 @@ begin
   FOutputChannels.View(tocBuild).DiagnosticsEnabled := True;
 
   FArtifactPath := Plan.ArtifactPath;
-  if Assigned(FProject) then
+  if Assigned(FProject) and not Assigned(FPackageToBuild) then
     FBuildingProjectPath := FProject.Path
   else
     FBuildingProjectPath := '';
