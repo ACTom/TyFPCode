@@ -40,6 +40,7 @@ uses
   test_folds,
   test_patterns,
   test_symbolscan,
+  test_symbolindex,
   test_editor_binding,
   test_editor_surface,
   test_toolchain,
