@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.424.0`
-Test count: 4173
+Version: declared in the project files, currently `0.9.425.0`
+Test count: 4176
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -160,6 +160,9 @@ decided that Settings, Project Options, New, Export and Deploy are dialogs (SCR-
 0.9.424.0 on the last branch, recorded under "The first window check" there. The gate passed on it at
 `e074c5f` (4173 tests) the same day and covers the four stacked branches. The customer passed the second window
 check that day and the four branches merged in order.
+With that approval the customer said that the icons of the title bar and the menus look too big. They are resized on
+`feature/0.9-icon-sizes` (0.9.425.0), recorded under "After the merge: icon sizes" in
+[`stage-3.md`](../acceptance/stage-3.md).
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
@@ -278,6 +281,7 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F204 | A New page that was open before a project was opened kept the user's folder and the names it had proposed, and plain units were never numbered. **Fixed**: New is a dialog that starts afresh each time (`NewStartsAfreshEachTime`), and units are numbered like forms (`ANewUnitOfAnOpenProjectIsNumbered`). | Customer, window check 2026-12-24 |
 | F205 | The filter of a file option was written through an address taken before the list of options grew, so into freed memory. It did no visible harm while the icon was the third option of its page and crashed when it became the second. **Fixed** (`EveryFileOptionKeepsItsFilter`). | Reordering the options, 2026-12-24 |
 | F206 | A change of the settings file that the window met while saving its own settings was kept in the file but acted only after a restart, and a file that another program held at that moment was not looked at again. **Fixed**: what is met while saving is told like any other change, and a file that cannot be read is read later (`ChangesFoundWhileSavingAreTold`, `AFileThatIsHeldIsReadLater`, `AChangeMetWhileSavingActsToo`). | Gate at `3be33ef`, 2026-12-24 |
+| F207 | Icons had no size of their own, so TyControls fitted each into the height of its button: 21 px of ink on the title bar beside an activity bar of 16, and by the same rule 10 to 16 px on the tool buttons. Menu icons of 16 px stood in rows of 20, 1 to 2 px from the text (R51, R52). **Fixed**: 16 px on the title bar, 14 px on tool buttons and in menus, menu rows of 22 px with room beside the icon (`EveryDesignedIconNamesItsSize`, `IconsHaveOneSizeForTheirPlace`, `AMenuLeavesRoomAroundItsIcons`). | Customer, 2026-12-24 |
 
 ## Rulings in force
 
@@ -384,7 +388,7 @@ to R35 and R37 to R42, all the performance requests but R36 (a window handle for
 were filed the same day and are not in it; each was looked up in the new source and still holds. What the
 shell carried for the others is gone:
 - R32 (`c5230b283`): the icon lists keep `MultiResolution`; a size is drawn when it is asked for. All views
-  still share one list.
+  share one list; the menus have their own since 0.9.425.0, because their icons are smaller.
 - R37 (#653, `406508981`; #645, `0c736f31b`): `tyfpcode.ui.coveredpaint` is deleted.
 - R39 (#657, `2218179d4`): the document tabs follow the system's animation setting, which is off in the
   customer's remote session.

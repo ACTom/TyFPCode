@@ -349,3 +349,30 @@ branches merge in order.
 8. Declare a method in a class and press Ctrl+Shift+C: its body is there; one Ctrl+Z takes it back.
    Ctrl+Shift+Up goes between declaration and body.
 9. Leave out a `;` and wait: the place is underlined, and the mouse tells why.
+
+## After the merge: icon sizes
+
+With the approval of 0.9.424.0 the customer said on 2026-12-24 that the icons look out of proportion, those of the
+title bar and of the menus above all. Measured in the real window, they were (F207). The customer saw a picture of
+two ways to draw the menus and chose the icons of 14 px. Branch `feature/0.9-icon-sizes`, 0.9.425.0.
+
+| Where | Before | Now |
+| --- | --- | --- |
+| Build, Run, Debug, Stop and the layout buttons of the title bar | as high as the bar allows, 21 px of ink | 16 px, as on the activity bar |
+| Menus | 16 px in rows of 20 px, 1 to 2 px from the text | 14 px in rows of 22 px, at least 4 px from the text |
+| All other icon buttons | 10 to 16 px by the button's height | 14 px |
+
+The first way to do it asked the shared icon list for the smaller size, and the first menu to open took 90 ms instead
+of 17, because the icons were drawn at that moment. The menus have a list of their own now, drawn while the window is
+built: 16 to 18 ms again.
+
+Each new test failed first: `EveryDesignedIconNamesItsSize` reads every form file in the program,
+`IconsHaveOneSizeForTheirPlace` walks the window, `AMenuLeavesRoomAroundItsIcons` measures the pixels of the Edit menu
+in both themes. Mutations, each failing the named test: a size taken out of a form file, the size taken out of the
+buttons made in code, the old slot, the old row height, icons of 16 px.
+
+**Window check**, in TyFPCode built from `feature/0.9-icon-sizes`, 0.9.425.0:
+1. The title bar: the icons are as big as those on the left side; both themes.
+2. Open the menus: icons and texts stand apart, rows are not crowded.
+3. The small buttons of the find bar, the Explorer, Projects, Run and Debug, Terminal, Problems, the designer and the
+   settings rows: one size, nothing cut off.
