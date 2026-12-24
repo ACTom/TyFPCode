@@ -110,7 +110,7 @@ begin
       AssertTrue('an entry is in a menu', Depth > 0);
     end;
   AssertEquals('every menu is closed', 0, Depth);
-  AssertEquals('eight menus', 8, Tops);
+  AssertEquals('nine menus', 9, Tops);
 end;
 
 procedure TWorkbenchCommandTests.NoMenuBeginsOrEndsWithALine;

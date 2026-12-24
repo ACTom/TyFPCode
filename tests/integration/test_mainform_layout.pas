@@ -189,12 +189,12 @@ end;
 
 procedure TMainFormLayoutTests.TopLevelMenusCarryMnemonics;
 const
-  Tops: array[0..7] of string = ('&File', '&Edit', '&Search', '&View',
-    '&Project', '&Run', '&Tools', '&Help');
+  Tops: array[0..8] of string = ('&File', '&Edit', '&Search', '&View',
+    '&Project', '&Run', '&Git', '&Tools', '&Help');
 var
   Index: Integer;
 begin
-  AssertEquals('the workbench menu carries eight tops',
+  AssertEquals('the workbench menu carries nine tops',
     Length(Tops), MainMenuNamed.Items.Count);
   for Index := 0 to High(Tops) do
     AssertEquals('in their order', Tops[Index], TopCaption(Index));

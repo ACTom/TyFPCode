@@ -132,7 +132,7 @@ type
     procedure ChoosingATargetFromTheListSetsIt;
     procedure ChoosingAProjectFromTheListActivatesIt;
     procedure ClickingProblemsShowsTheProblemsPanel;
-    procedure ClickingTheBranchShowsSourceControl;
+    procedure ClickingTheBranchOpensTheBranches;
     procedure ClickingTheLaunchItemOpensItsList;
     procedure ClickingTheToolchainOpensItsList;
     procedure TheIndicatorSpinsOnlyWhileAnOperationRuns;
@@ -1284,15 +1284,12 @@ begin
   AssertFalse('no list opens', FForm.QuickPickShowing);
 end;
 
-procedure TMainFormOverlaysTests.ClickingTheBranchShowsSourceControl;
+procedure TMainFormOverlaysTests.ClickingTheBranchOpensTheBranches;
 begin
-  (Child('LeftBar') as TTyToolWindowBar).ActiveWindow :=
-    Child('ProjectWin') as TTyToolWindow;
   FForm.ClickStatusItemForTest(siBranch);
-  AssertTrue('Source Control is the left bar page',
-    (Child('LeftBar') as TTyToolWindowBar).ActiveWindow =
-    Child('SourceControlWin'));
-  AssertFalse('no list opens', FForm.QuickPickShowing);
+  AssertTrue('the list opens', FForm.QuickPickShowing);
+  AssertEquals('with the branches', Ord(qplBranches),
+    Ord(FForm.QuickPickListForTest));
 end;
 
 procedure TMainFormOverlaysTests.ClickingTheLaunchItemOpensItsList;

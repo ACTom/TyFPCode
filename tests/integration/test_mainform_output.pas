@@ -109,7 +109,7 @@ begin
   AssertNotNull('the output window exists', OutputWin);
   AssertTrue('the chooser sits in the output actions row',
     Combo.Parent = OutputWin.EnsureActions);
-  AssertEquals('five channels are listed', 5, Combo.Items.Count);
+  AssertEquals('six channels are listed', 6, Combo.Items.Count);
   for Channel := Low(TTyOutputChannel) to High(TTyOutputChannel) do
     AssertEquals('the captions follow the enum', OutputChannelCaption(Channel),
       Combo.Items[Ord(Channel)]);
