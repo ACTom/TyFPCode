@@ -24,6 +24,7 @@ type
     procedure ANumberIsInOnePlace;
     procedure SteppingGoesRoundThroughTheFiles;
     procedure SavedMarksComeBackWithTheirText;
+    procedure ANoteStaysWithItsMark;
     procedure AMarkFindsItsLineAfterAChangeElsewhere;
     procedure FollowingTheSameTextCostsNothing;
   end;
@@ -145,6 +146,36 @@ begin
   Expect('back round', Other, 2);
   FMarks.Step('C:\work\third.pas', 1, True, Place);
   Expect('from a file without marks', Path, 5);
+end;
+
+procedure TLineMarksTests.ANoteStaysWithItsMark;
+var
+  Again: TTyLineMarks;
+  Before: Integer;
+begin
+  FMarks.Put(Path, 2);
+  FMarks.Follow(Path, 'one'#10'two');
+  Before := FMarks.Revision;
+  FMarks.SetNote(Path, 2, 'a'#9'b');
+  AssertTrue('a note is a change', FMarks.Revision > Before);
+  Before := FMarks.Revision;
+  FMarks.SetNote(Path, 2, 'a'#9'b');
+  AssertEquals('the same one is not', Before, FMarks.Revision);
+  FMarks.SetNote(Path, 9, 'nowhere');
+  FMarks.SetNote(Other, 2, 'nowhere');
+  AssertEquals('a line without a mark has none', '', FMarks.NoteOf(Path, 9));
+  FMarks.Follow(Path, 'zero'#10'one'#10'two');
+  AssertEquals('it moves along', 'a'#9'b', FMarks.NoteOf(Path, 3));
+  Again := TTyLineMarks.Create;
+  try
+    Again.Restore(FMarks.Saved);
+    AssertEquals('and comes back on one line', 'a b', Again.NoteOf(Path, 3));
+    Again.Restore(['4'#9'0'#9 + Path + #9'text']);
+    AssertEquals('an older record has none', '', Again.NoteOf(Path, 4));
+    AssertEquals('but its mark', 1, Again.Count);
+  finally
+    Again.Free;
+  end;
 end;
 
 procedure TLineMarksTests.SavedMarksComeBackWithTheirText;
