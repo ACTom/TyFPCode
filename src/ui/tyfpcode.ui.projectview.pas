@@ -313,7 +313,7 @@ var
   Node: TTyTreeNodeId;
 begin
   Node := Add(AParent, ExtractFileName(APath), 'triangle-alert', True,
-    pnkProblem, '');
+    pnkProblem, APath);
   Add(Node, AProblem, '', False, pnkProblem, '');
 end;
 
