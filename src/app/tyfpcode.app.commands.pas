@@ -96,6 +96,7 @@ resourcestring
   CommandTitlePackageOptions = 'Package Options...';
   CommandTitleBreakpointProperties = 'Breakpoint Properties...';
   CommandTitleAddWatch = 'Add Watch';
+  CommandTitleIgnoreException = 'Ignore This Exception';
   CommandTitleGitChanges = 'Changes of This File';
   CommandTitleNextChange = 'Next Change';
   CommandTitlePreviousChange = 'Previous Change';
@@ -455,6 +456,8 @@ begin
   Add('workbench.debug.breakpointproperties',
     CommandTitleBreakpointProperties, '', '');
   Add('workbench.debug.addwatch', CommandTitleAddWatch, '', 'Ctrl+F5');
+  Add('workbench.debug.ignoreexception', CommandTitleIgnoreException, '',
+    '');
 
   Category := CategoryTools;
   Add('workbench.toolchain', CommandTitleToolchain, 'wrench', '');
