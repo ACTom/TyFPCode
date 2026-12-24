@@ -34,6 +34,8 @@ function DetectCoding(const ABytes: RawByteString;
   ACodePage: Word): TTyTextCoding;
 function TryDecodeText(const ABytes: RawByteString;
   const ACoding: TTyTextCoding; out AText: UnicodeString): Boolean;
+function TryKeepCoding(const ABytes: RawByteString;
+  const ACoding: TTyTextCoding; out AText: UnicodeString): Boolean;
 function TryEncodeText(const AText: UnicodeString;
   const ACoding: TTyTextCoding; out ABytes: RawByteString;
   out ALostAt: Integer): Boolean;
@@ -284,7 +286,7 @@ begin
     Result := TextCoding(teUtf16Le)
   else if StartsWith(ABytes, Utf16BeMark) then
     Result := TextCoding(teUtf16Be)
-  else if IsStrictUtf8(ABytes, 1) then
+  else if IsStrictUtf8(ABytes, 1) and (Pos(#0, ABytes) = 0) then
     Exit(TextCoding(teUtf8))
   else
     Result := TextCoding(teCodePage, ACodePage);
@@ -320,6 +322,17 @@ begin
           AText := '';
       end;
   end;
+end;
+
+function TryKeepCoding(const ABytes: RawByteString;
+  const ACoding: TTyTextCoding; out AText: UnicodeString): Boolean;
+begin
+  AText := '';
+  Result := ((ACoding.Encoding <> teUtf16Le) and
+    (ACoding.Encoding <> teUtf16Be)) or (ABytes = '') or
+    (Pos(#0, ABytes) > 0) or StartsWith(ABytes, Utf16LeMark) or
+    StartsWith(ABytes, Utf16BeMark);
+  Result := Result and TryDecodeText(ABytes, ACoding, AText);
 end;
 
 function FirstDifference(const ALeft, ARight: UnicodeString): Integer;

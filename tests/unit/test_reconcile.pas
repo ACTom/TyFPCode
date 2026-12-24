@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry, test_support,
-  tyfpcode.core.document, tyfpcode.multiview.reconcile;
+  tyfpcode.core.document, tyfpcode.core.encodings,
+  tyfpcode.multiview.reconcile;
 
 type
   TReconcileTests = class(TTestCase)
@@ -22,6 +23,8 @@ type
     procedure TearDown; override;
   published
     procedure CleanRemoteAppliesWithoutMarkers;
+    procedure AGbkFileKeepsTheTextFromTheDisk;
+    procedure ARemoteTextInAnotherEncodingIsAConflict;
     procedure OverlappingEditsConflictNamingBothSides;
     procedure CancelLeavesAllThreeSidesUntouched;
     procedure CommitConvergesVersionAndBaseline;
@@ -121,6 +124,52 @@ begin
         UnicodeString('alpha'#10'beta'#10'gamma'#10'delta'#10));
     AssertTrue('a clean remote apply plants no markers',
       Pos('<<<<<<<', string(Outcome.MergedText)) = 0);
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TReconcileTests.AGbkFileKeepsTheTextFromTheDisk;
+const
+  Chinese: RawByteString = #$D6#$D0#$CE#$C4;
+var
+  BaseBytes, RemoteBytes: RawByteString;
+  Document: TTyDocument;
+  Outcome: TTyReconcileResult;
+begin
+  SetFallbackCodePage(936);
+  try
+    BaseBytes := 'one ' + Chinese + #10'two'#10'three'#10;
+    RemoteBytes := BaseBytes + 'four ' + Chinese + #10;
+    WriteDiskBytes(TempPath('gbk.txt'), BaseBytes);
+    Document := TTyDocument.Load(TempPath('gbk.txt'));
+    try
+      Document.ReplaceText(UTF8Decode('one 中文'#10'zwei'#10'three'#10));
+      Outcome := FReconciler.Reconcile(Document, BaseBytes, RemoteBytes);
+      AssertEquals('it merges', Ord(rsMerged), Ord(Outcome.Status));
+      AssertEquals('with every character', 'one 中文'#10'zwei'#10 +
+        'three'#10'four 中文'#10, UTF8Encode(Outcome.MergedText));
+    finally
+      Document.Free;
+    end;
+  finally
+    SetFallbackCodePage(0);
+  end;
+end;
+
+procedure TReconcileTests.ARemoteTextInAnotherEncodingIsAConflict;
+var
+  Document: TTyDocument;
+  Outcome: TTyReconcileResult;
+begin
+  WriteDiskBytes(TempPath('utf8.txt'), 'one 中文'#10);
+  Document := TTyDocument.Load(TempPath('utf8.txt'));
+  try
+    Outcome := FReconciler.Reconcile(Document, 'one 中文'#10,
+      'one '#$D6#$D0#$CE#$C4#10);
+    AssertEquals('it is not guessed at', Ord(rsConflict),
+      Ord(Outcome.Status));
+    AssertEquals('and says why', 1, Length(Outcome.Hunks));
   finally
     Document.Free;
   end;
