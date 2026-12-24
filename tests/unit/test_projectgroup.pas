@@ -12,6 +12,7 @@ type
   TProjectGroupTests = class(TTestCase)
   published
     procedure GroupReadsTwoTargetsWithTheirBuildModes;
+    procedure GroupReadsTheNumberedTargetsOfOldFiles;
     procedure GroupResolvesTargetPathsAgainstTheGroupRoot;
     procedure GroupMarksAMissingTargetAsUnresolved;
     procedure GroupKeepsTheOriginalBytesForUnrepresentedContent;
@@ -42,6 +43,33 @@ begin
       Group.Targets[1].BuildModes[0]);
   finally
     Group.Free;
+  end;
+end;
+
+procedure TProjectGroupTests.GroupReadsTheNumberedTargetsOfOldFiles;
+var
+  ErrorReason, Folder: string;
+  Group: TTyProjectGroup;
+begin
+  Folder := IncludeTrailingPathDelimiter(CreateTestDirectory('oldgroup'));
+  try
+    WriteTestFile(Folder + 'old.lpg', '<?xml version="1.0"?>'#10 +
+      '<CONFIG>'#10'  <ProjectGroup FileVersion="1">'#10 +
+      '    <Targets Count="2">'#10 +
+      '      <Target0 FileName="alpha.lpi"/>'#10 +
+      '      <Target1 FileName="beta.lpi"/>'#10'    </Targets>'#10 +
+      '  </ProjectGroup>'#10'</CONFIG>'#10);
+    AssertTrue(TTyLpgProvider.TryOpen(Folder + 'old.lpg', Group,
+      ErrorReason));
+    try
+      AssertEquals('both are read', 2, Group.TargetCount);
+      AssertEquals('beta.lpi', ExtractFileName(Group.Targets[1].Path));
+    finally
+      Group.Free;
+    end;
+  finally
+    DeleteFile(Folder + 'old.lpg');
+    RemoveDir(Folder);
   end;
 end;
 

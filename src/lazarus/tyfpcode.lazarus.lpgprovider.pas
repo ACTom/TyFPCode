@@ -19,6 +19,9 @@ implementation
 uses
   laz2_DOM, tyfpcode.lazarus.lpifile;
 
+const
+  TargetName = 'Target';
+
 function ChildElement(AParent: TDOMNode; const AName: string): TDOMElement;
 var
   Node: TDOMNode;
@@ -50,6 +53,14 @@ begin
     SetDirSeparators(ADeclared));
 end;
 
+function IsTargetName(const AName: string): Boolean;
+var
+  Number: Integer;
+begin
+  Result := (AName = TargetName) or ((Pos(TargetName, AName) = 1) and
+    TryStrToInt(Copy(AName, Length(TargetName) + 1, MaxInt), Number));
+end;
+
 procedure GroupTargets(AGroup: TTyProjectGroup; ATargets: TDOMElement);
 var
   Declared: string;
@@ -66,7 +77,7 @@ begin
   while Assigned(TargetElement) do
   begin
     if (TargetElement.NodeType = ELEMENT_NODE) and
-      (TargetElement.NodeName = 'Target') then
+      IsTargetName(TargetElement.NodeName) then
     begin
       Declared := AttributeText(TDOMElement(TargetElement), 'FileName');
       if Declared <> '' then

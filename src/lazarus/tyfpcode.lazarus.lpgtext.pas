@@ -40,6 +40,7 @@ const
   GroupPart = 'ProjectGroup';
   TargetsList = GroupPart + '/Targets';
   TargetName = 'Target';
+  FirstTarget = 0;
 
 function TargetPath(ANumber: Integer): string;
 begin
@@ -123,7 +124,7 @@ begin
   Lines := nil;
   if (Length(AModes) > 0) and not FFile.KeepsCounts then
     Lines := ['<BuildModes>', '</BuildModes>'];
-  FFile.AppendAt(TargetsList, TargetName, 1, Lines);
+  FFile.AppendAt(TargetsList, TargetName, FirstTarget, Lines);
   FFile.SetValueAt(TargetPath(Length(Targets)) + '/FileName', Written);
   if Lines = nil then
     Exit;
@@ -143,7 +144,7 @@ begin
   Number := NumberOf(AFile);
   Result := Number > 0;
   if Result then
-    FFile.DropAt(TargetsList, TargetName, 1, Number);
+    FFile.DropAt(TargetsList, TargetName, FirstTarget, Number);
 end;
 
 function TTyLpgText.Move(const AFile: string; AUp: Boolean): Boolean;

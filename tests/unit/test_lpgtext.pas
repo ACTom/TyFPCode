@@ -66,8 +66,8 @@ const
     '<CONFIG>'#10 +
     '  <ProjectGroup FileVersion="1">'#10 +
     '    <Targets Count="2">'#10 +
-    '      <Target1 FileName="alpha.lpi"/>'#10 +
-    '      <Target2 FileName="beta.lpi"/>'#10 +
+    '      <Target0 FileName="alpha.lpi"/>'#10 +
+    '      <Target1 FileName="beta.lpi"/>'#10 +
     '    </Targets>'#10 +
     '  </ProjectGroup>'#10 +
     '</CONFIG>'#10;
@@ -167,12 +167,12 @@ begin
   AssertTrue(FGroup.Add('gamma.lpi', ['Default']));
   Check('the number and the count', StringReplace(StringReplace(Counted_,
     'Count="2"', 'Count="3"', []), '    </Targets>',
-    '      <Target3 FileName="gamma.lpi"/>'#10'    </Targets>', []));
+    '      <Target2 FileName="gamma.lpi"/>'#10'    </Targets>', []));
   AssertTrue(FGroup.Move('gamma.lpi', True));
   AssertEquals('gamma.lpi', FGroup.Targets[1]);
-  AssertTrue('numbers stay in order', Pos('<Target2 FileName="gamma.lpi"/>',
+  AssertTrue('numbers stay in order', Pos('<Target1 FileName="gamma.lpi"/>',
     FGroup.Text) > 0);
-  AssertTrue(Pos('<Target3 FileName="beta.lpi"/>', FGroup.Text) > 0);
+  AssertTrue(Pos('<Target2 FileName="beta.lpi"/>', FGroup.Text) > 0);
   AssertTrue(FGroup.Remove('gamma.lpi'));
   Check('as it was', Counted_);
 end;
@@ -217,14 +217,14 @@ begin
       AssertEquals(Length(FGroup.Targets), Config.GetListItemCount(
         'ProjectGroup/Targets/', 'Target', Counted));
       Place := 'ProjectGroup/Targets/' + Config.GetListItemXPath('Target',
-        High(FGroup.Targets), Counted, True) + '/';
+        High(FGroup.Targets), Counted, False) + '/';
       AssertEquals('gamma.lpi', Config.GetValue(Place + 'FileName', ''));
       if not Counted then
       begin
         AssertEquals(2, Config.GetListItemCount(Place + 'BuildModes/',
           'Mode', False));
         AssertEquals('Release', Config.GetValue(Place + 'BuildModes/' +
-          Config.GetListItemXPath('Mode', 1, False, True) + '/Name', ''));
+          Config.GetListItemXPath('Mode', 1, False, False) + '/Name', ''));
       end;
     finally
       Config.Free;
