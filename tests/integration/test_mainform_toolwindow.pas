@@ -529,10 +529,10 @@ procedure TMainFormToolWindowTests.DeployControlsLiveInsideTheDeployFlow;
 var
   Frame: TControl;
 begin
+  FForm.Commands.Run('workbench.deploy');
   Frame := ChildNamed('DeployFlowFrame');
-  AssertTrue('the deploy flow lives in the editor area, not the panel',
-    LivesInside(Frame, ChildNamed('EditorHost')) and
-    not LivesInside(Frame, ChildNamed('BottomBar')));
+  AssertTrue('the deploy flow has a dialog of its own',
+    GetParentForm(Frame) <> FForm);
   AssertTrue('the target name edit lives in the flow',
     LivesInside(FindOwnedComponent(Frame, 'TargetNameEdit'), Frame));
   AssertTrue('the destination edit lives in the flow',

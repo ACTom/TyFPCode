@@ -5,7 +5,7 @@ unit test_mainform_projectoptions;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, tyControls.TabSet,
+  Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.app.controller,
   tyfpcode.lazarus.lpibook, tyfpcode.ui.optionrow,
   tyfpcode.ui.optionsframe, test_controller, test_design_support;
@@ -15,8 +15,8 @@ type
   private
     FDialogs: TFakeAppDialogs;
     function Frame: TTyOptionsFrame;
-    function Strip: TTyTabSet;
-    function TabIndex: Integer;
+    function Shown: Boolean;
+    procedure Accept;
     function Written(const AName: string): string;
     procedure AssertHas(const AMessage, APart, AText: string);
     procedure ChooseMode(const AName: string);
@@ -28,15 +28,11 @@ type
   published
     procedure TheOptionsOpenFromTheMenu;
     procedure RunParametersHaveAnEntryOfTheirOwn;
-    procedure AChangeIsMarkedAndSaved;
-    procedure SavingTellsTheWindow;
-    procedure RevertTakesTheChangesBack;
-    procedure ClosingAsksForWhatIsNotSaved;
-    procedure ClosingTheWindowAsksToo;
-    procedure ClosingTheProjectAsksToo;
-    procedure OpeningAnotherProjectAsksToo;
+    procedure OkWritesTheChanges;
+    procedure OkTellsTheWindow;
+    procedure CancelThrowsTheChangesAway;
+    procedure ARefusedValueKeepsTheDialogOpen;
     procedure ANumberThatDiffersIsLeftAlone;
-    procedure BuildingSavesTheOptionsFirst;
     procedure TheCompilerPagesFollowTheMode;
     procedure AModeIsAddedRenamedAndRemoved;
     procedure FormsAreOrderedInTheirList;
@@ -124,19 +120,21 @@ begin
   Result := Form.ProjectOptionsFrame;
 end;
 
-function TMainFormProjectOptionsTests.Strip: TTyTabSet;
-begin
-  Result := Form.FindComponent('DocumentTabs') as TTyTabSet;
-end;
-
-function TMainFormProjectOptionsTests.TabIndex: Integer;
-begin
-  Result := Form.EditorTabs.IndexOfFlow('project-options');
-end;
-
 function TMainFormProjectOptionsTests.Written(const AName: string): string;
 begin
   Result := ReadTestFile(Root + AName);
+end;
+
+function TMainFormProjectOptionsTests.Shown: Boolean;
+begin
+  Result := Assigned(Frame) and DialogOf(Frame).Visible;
+end;
+
+procedure TMainFormProjectOptionsTests.Accept;
+begin
+  Frame.OkButton.OnClick(Frame.OkButton);
+  AssertFalse('the dialog closes: ' + Frame.RefusalLabel.Caption, Shown);
+  Form.Poll;
 end;
 
 procedure TMainFormProjectOptionsTests.AssertHas(const AMessage, APart,
@@ -157,7 +155,7 @@ end;
 procedure TMainFormProjectOptionsTests.OpenOptions(const APage: string);
 begin
   Press(VK_F11, [ssCtrl, ssShift]);
-  AssertTrue('the options are open', TabIndex >= 0);
+  AssertTrue('the options are open', Shown);
   if APage <> '' then
     Frame.OpenPage(APage);
 end;
@@ -188,11 +186,10 @@ begin
   Menu := Form.FindComponent('MainMenu') as TMainMenu;
   Menu.Items.Find('&Project').Click;
   Menu.Items.Find('&Project').Find('Project Options...').Click;
-  AssertEquals('a tab of its own', TabIndex, Form.EditorTabs.Active);
-  AssertEquals('Options: demo', Form.EditorTabs.Caption(TabIndex));
+  AssertTrue('a dialog', Shown);
+  AssertEquals('Options: demo', DialogOf(Frame).Caption);
   AssertEquals('on the first page', PageApplication, Frame.Page);
   AssertEquals('demo', TTyCustomEdit(Frame.RowOf(OptTitle).Editor).Text);
-  AssertFalse('nothing to save', Frame.SaveButton.Enabled);
 end;
 
 procedure TMainFormProjectOptionsTests.RunParametersHaveAnEntryOfTheirOwn;
@@ -200,96 +197,63 @@ begin
   AssertTrue(Form.Commands.Run('workbench.runparameters'));
   AssertEquals(PageRun, Frame.Page);
   TypeInto(OptParameters, '--fast');
-  AssertTrue(Form.Commands.Run('workbench.save'));
+  Accept;
   AssertEquals('the next run uses them', '--fast',
     Form.Controller.Project.Run.Parameters);
 end;
 
-procedure TMainFormProjectOptionsTests.AChangeIsMarkedAndSaved;
+procedure TMainFormProjectOptionsTests.OkWritesTheChanges;
 begin
   OpenOptions;
   TypeInto(OptTitle, 'better');
-  AssertTrue('the tab is marked',
-    Strip.TabState(TabIndex).Modified);
-  AssertTrue('it can be saved', Frame.SaveButton.Enabled);
-  AssertEquals('There are changes that are not saved.',
-    Frame.ChangesLabel.Caption);
   AssertEquals('not before it is asked for', ProjectText,
     Written('demo.lpi'));
-  Press(VK_S, [ssCtrl]);
-  Form.Poll;
+  Accept;
   AssertEquals('one line changed', StringReplace(ProjectText,
     'Title Value="demo"', 'Title Value="better"', []),
     Written('demo.lpi'));
   AssertHas('the program follows', 'Application.Title:=''better'';',
     Written('demo.lpr'));
-  AssertFalse('the mark goes',
-    Strip.TabState(TabIndex).Modified);
-  AssertFalse(Frame.SaveButton.Enabled);
-  AssertEquals('', Frame.ChangesLabel.Caption);
+  OpenOptions;
+  AssertEquals('better', TTyCustomEdit(Frame.RowOf(OptTitle).Editor).Text);
 end;
 
-procedure TMainFormProjectOptionsTests.SavingTellsTheWindow;
+procedure TMainFormProjectOptionsTests.OkTellsTheWindow;
 begin
   OpenOptions(PagePaths);
   TypeInto(OptProgramFile, 'bin' + PathDelim + 'other');
-  Frame.SaveButton.OnClick(Frame.SaveButton);
+  Accept;
   AssertHas('the next build goes there', 'bin' + PathDelim + 'other',
     Form.Controller.Project.TargetPathForMode('Default'));
 end;
 
-procedure TMainFormProjectOptionsTests.RevertTakesTheChangesBack;
+procedure TMainFormProjectOptionsTests.CancelThrowsTheChangesAway;
 begin
   OpenOptions;
   TypeInto(OptTitle, 'better');
-  Frame.RevertButton.OnClick(Frame.RevertButton);
+  Frame.CancelButton.OnClick(Frame.CancelButton);
+  AssertFalse('the dialog closes', Shown);
   Form.Poll;
-  AssertEquals('demo', TTyCustomEdit(Frame.RowOf(OptTitle).Editor).Text);
-  AssertFalse(Frame.RevertButton.Enabled);
-end;
-
-procedure TMainFormProjectOptionsTests.ClosingAsksForWhatIsNotSaved;
-begin
-  OpenOptions;
-  TypeInto(OptTitle, 'better');
-  FDialogs.UnsavedChoice := tucCancel;
-  AssertFalse('it stays', Form.CloseTab(TabIndex));
-  AssertEquals('better', TTyCustomEdit(Frame.RowOf(OptTitle).Editor).Text);
-  FDialogs.UnsavedChoice := tucSave;
-  AssertTrue(Form.CloseTab(TabIndex));
-  AssertEquals('it is gone', -1, TabIndex);
-  AssertHas('and saved', 'Title Value="better"', Written('demo.lpi'));
-  OpenOptions;
-  TypeInto(OptTitle, 'worse');
-  FDialogs.UnsavedChoice := tucDiscard;
-  AssertTrue(Form.CloseTab(TabIndex));
-  AssertHas('thrown away', 'Title Value="better"', Written('demo.lpi'));
-  OpenOptions;
-  AssertEquals('better', TTyCustomEdit(Frame.RowOf(OptTitle).Editor).Text);
-end;
-
-procedure TMainFormProjectOptionsTests.ClosingTheWindowAsksToo;
-var
-  CanClose: Boolean;
-begin
-  OpenOptions;
-  TypeInto(OptTitle, 'better');
-  FDialogs.UnsavedChoice := tucCancel;
-  CanClose := True;
-  Form.OnCloseQuery(Form, CanClose);
-  AssertFalse(CanClose);
-  AssertEquals('what was typed is still there', 'better',
-    TTyCustomEdit(Frame.RowOf(OptTitle).Editor).Text);
-end;
-
-procedure TMainFormProjectOptionsTests.BuildingSavesTheOptionsFirst;
-begin
-  OpenOptions;
-  TypeInto(OptTitle, 'better');
-  AssertTrue('the build may go on', Form.Controller.OnSaveInputs());
-  AssertHas('in time for the compiler', 'Title Value="better"',
-    Written('demo.lpi'));
+  AssertEquals('nothing is written', ProjectText, Written('demo.lpi'));
   AssertEquals('without a question', 0, FDialogs.UnsavedPrompts);
+  OpenOptions;
+  AssertEquals('demo', TTyCustomEdit(Frame.RowOf(OptTitle).Editor).Text);
+end;
+
+procedure TMainFormProjectOptionsTests.ARefusedValueKeepsTheDialogOpen;
+begin
+  OpenOptions(PageVersion);
+  TTyCustomEdit(Frame.RowOf(OptMajor).Editor).Text := '70000';
+  Frame.OkButton.OnClick(Frame.OkButton);
+  AssertTrue('it stays', Shown);
+  AssertTrue('the value says why',
+    Frame.RowOf(OptMajor).ReasonLabel.Visible);
+  AssertEquals('A value cannot be used. Its reason stands below it.',
+    Frame.RefusalLabel.Caption);
+  AssertEquals('nothing is written', ProjectText, Written('demo.lpi'));
+  TypeInto(OptMajor, '7');
+  Accept;
+  AssertHas('now it is', 'MajorVersionNr Value="7"', Written('demo.lpi'));
 end;
 
 procedure TMainFormProjectOptionsTests.TheCompilerPagesFollowTheMode;
@@ -337,7 +301,7 @@ begin
   Form.ModeBar.RemoveButton.OnClick(nil);
   AssertEquals('All build modes Default Faster', string.Join(' ',
     Form.ModeBar.ModeCombo.Items.ToStringArray));
-  Press(VK_S, [ssCtrl]);
+  Accept;
   AssertEquals('the window knows them', 2,
     Form.Controller.Project.BuildModeCount);
   AssertEquals('Faster', Form.Controller.Project.BuildModes[1].Name);
@@ -362,7 +326,7 @@ begin
     AssertEquals('FormB  (main form)', FormsList.Items[0]);
     AssertEquals('it stays selected', 0, FormsList.ItemIndex);
   end;
-  Press(VK_S, [ssCtrl]);
+  Accept;
   AssertHas('in the program', '  Application.CreateForm(TFormB, FormB);'#10 +
     '  Application.CreateForm(TFormA, FormA);'#10, Written('demo.lpr'));
 end;
@@ -382,17 +346,19 @@ begin
     AddButton.OnClick(AddButton);
     AssertEquals(2, RequiredList.Items.Count);
   end;
-  Press(VK_S, [ssCtrl]);
+  Accept;
   AssertHas('with the name it gives itself', '<PackageName Value="SynEdit"/>',
     Written('demo.lpi'));
   AssertEquals(2, Form.Controller.Project.PackageCount);
+  OpenOptions(PagePackages);
+  Form.Poll;
   with Form.ProjectPackagesFrame do
   begin
     Surface.SelectRow(1);
     AssertTrue(RemoveButton.Enabled);
     RemoveButton.OnClick(RemoveButton);
   end;
-  Press(VK_S, [ssCtrl]);
+  Accept;
   AssertEquals(ProjectText, Written('demo.lpi'));
 end;
 
@@ -417,44 +383,9 @@ begin
   Form.Poll;
   AssertEquals('what was typed stays', 'better',
     TTyCustomEdit(Frame.RowOf(OptTitle).Editor).Text);
-  Press(VK_S, [ssCtrl]);
+  Accept;
   AssertHas('one change', 'Name="Shipping"', Written('demo.lpi'));
   AssertHas('and the other', 'Title Value="better"', Written('demo.lpi'));
-end;
-
-procedure TMainFormProjectOptionsTests.ClosingTheProjectAsksToo;
-begin
-  OpenOptions;
-  TypeInto(OptTitle, 'better');
-  FDialogs.UnsavedChoice := tucCancel;
-  Form.Commands.Run('workbench.closeproject');
-  Form.Poll;
-  AssertNotNull('the project stays', Form.Controller.Project);
-  AssertTrue('with its options', TabIndex >= 0);
-  AssertEquals('better', TTyCustomEdit(Frame.RowOf(OptTitle).Editor).Text);
-  FDialogs.UnsavedChoice := tucSave;
-  Form.Commands.Run('workbench.closeproject');
-  Form.Poll;
-  AssertNull('it goes', Form.Controller.Project);
-  if Assigned(Form.ProjectPackagesFrame) then
-    Form.ProjectPackagesFrame.FilterBox.OnInvokeSearch(nil);
-  AssertEquals(-1, TabIndex);
-  AssertHas('and is saved', 'Title Value="better"', Written('demo.lpi'));
-end;
-
-procedure TMainFormProjectOptionsTests.OpeningAnotherProjectAsksToo;
-begin
-  OpenOptions;
-  WriteTestFile(Root + 'other.lpi', StringReplace(ProjectText,
-    'Title Value="demo"', 'Title Value="other"', []));
-  TypeInto(OptTitle, 'better');
-  FDialogs.UnsavedChoice := tucCancel;
-  AssertFalse(Form.OpenDocument(Root + 'other.lpi'));
-  AssertEquals('the project stays', Root + 'demo.lpi',
-    Form.Controller.Project.Path);
-  FDialogs.UnsavedChoice := tucSave;
-  AssertTrue(Form.OpenDocument(Root + 'other.lpi'));
-  AssertHas('it is saved', 'Title Value="better"', Written('demo.lpi'));
 end;
 
 procedure TMainFormProjectOptionsTests.ANumberThatDiffersIsLeftAlone;
@@ -472,8 +403,8 @@ begin
   Form.Poll;
   Row := Frame.RowOf(OptErrorCount);
   AssertEquals('nothing is shown', '', TTyCustomEdit(Row.Editor).Text);
-  Form.ActiveControl := Row.Editor;
-  Form.ActiveControl := Frame.SearchBox;
+  DialogOf(Frame).ActiveControl := Row.Editor;
+  DialogOf(Frame).ActiveControl := Frame.SearchBox;
   AssertEquals('each mode keeps its own', '5',
     Form.ProjectOptions.Lpi.ValueIn('Other', OptErrorCount));
   AssertEquals('1', Form.ProjectOptions.Lpi.ValueIn(
@@ -484,12 +415,13 @@ end;
 procedure TMainFormProjectOptionsTests.AnotherProjectBringsItsOwnOptions;
 begin
   OpenOptions;
+  Accept;
   WriteTestFile(Root + 'other.lpi', StringReplace(ProjectText,
     'Title Value="demo"', 'Title Value="other"', []));
   AssertTrue(Form.OpenDocument(Root + 'other.lpi'));
   Form.Poll;
-  Press(VK_F11, [ssCtrl, ssShift]);
-  AssertEquals('Options: other', Form.EditorTabs.Caption(TabIndex));
+  OpenOptions;
+  AssertEquals('Options: other', DialogOf(Frame).Caption);
   AssertEquals('other', TTyCustomEdit(Frame.RowOf(OptTitle).Editor).Text);
 end;
 
@@ -505,10 +437,10 @@ var
   Switches: Integer;
 begin
   Form.Show;
-  Form.Width := 1400;
   OpenOptions(PageVersion);
+  AssertTrue('it opens wide enough', DialogOf(Frame).Width >= 1080);
   Form.Poll;
-  KeepPictureOf(Form, 'options-version-wide');
+  KeepPictureOf(DialogOf(Frame), 'options-version-wide');
   First := Frame.RowOf(OptMajor);
   for Id in Numbers do
     AssertEquals(Id + ' stands beside the major version', First.Top,
@@ -521,13 +453,13 @@ begin
     Row.Height <= 40);
   Frame.OpenPage(PageCode);
   Form.Poll;
-  KeepPictureOf(Form, 'options-code-wide');
+  KeepPictureOf(DialogOf(Frame), 'options-code-wide');
   Switches := 0;
   for Id in Frame.ShownIds do
     if Frame.RowOf(Id).Left > Frame.RowOf(Frame.ShownIds[0]).Left then
       Inc(Switches);
   AssertTrue('switches stand beside each other', Switches >= 3);
-  Form.Width := 1100;
+  DialogOf(Frame).Width := 800;
   Form.Poll;
   Frame.OpenPage(PageVersion);
   Form.Poll;
@@ -544,15 +476,15 @@ var
 begin
   Form.Show;
   OpenOptions;
-  for Wide in [170, 130, 90, 70] do
+  for Wide in [170, 108, 80, 45] do
   begin
-    Form.Width := Wide * 10;
+    DialogOf(Frame).Width := Wide * 10;
     Form.Poll;
     for Page in Form.ProjectOptions.Pages do
     begin
       Frame.OpenPage(Page.Id);
       Form.Poll;
-      AssertTidy(Frame, Format('%s at %d', [Page.Id, Form.Width]));
+      AssertTidy(Frame, Format('%s at %d', [Page.Id, Wide * 10]));
     end;
   end;
 end;
@@ -563,7 +495,6 @@ var
   Before: Integer;
 begin
   Form.Show;
-  Form.Width := 1100;
   OpenOptions(PageVersion);
   Form.Poll;
   Row := Frame.RowOf(OptMajor);
@@ -590,7 +521,7 @@ begin
     AssertTrue(Page.Id + ' shows something', (Length(Frame.ShownIds) > 0) or
       Frame.PageHost.Visible);
     AssertTidy(Frame, Page.Id);
-    KeepPictureOf(Form, 'options-' + Page.Id);
+    KeepPictureOf(DialogOf(Frame), 'options-' + Page.Id);
   end;
 end;
 

@@ -60,6 +60,7 @@ uses
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
   tyfpcode.ui.warmwindows,
   tyfpcode.ui.tasksframe,
+  tyfpcode.ui.framedialog,
   tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow, tyfpcode.ui.deployflow,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
   tyfpcode.ui.testview, tyfpcode.ui.diagview,
@@ -133,9 +134,13 @@ type
     FPreferenceStore: ITyOptionStore;
     FKeyAssignments: TTyKeyAssignments;
     FSettingsFrame: TTyOptionsFrame;
+    FSettingsDialog: TTyFrameDialog;
+    FSettingsKept: TStringArray;
+    FKeysKept: TStringArray;
     FProjectOptions: TTyProjectOptions;
     FProjectOptionsStore: ITyOptionStore;
     FProjectOptionsFrame: TTyOptionsFrame;
+    FProjectOptionsDialog: TTyFrameDialog;
     FProjectOptionsRevision: Integer;
     FProjectOptionsSeen: Integer;
     FModeBar: TTyModeBarFrame;
@@ -249,9 +254,12 @@ type
     FSourceRefresh: TTyBackgroundRefresh;
     FMergeFrame: TTyMergeFrame;
     FNewItemFrame: TTyNewItemFlowFrame;
+    FNewItemDialog: TTyFrameDialog;
     FExportFrame: TTyExportFlowFrame;
+    FExportDialog: TTyFrameDialog;
     FMergeClosePath: string;
     FDeployFrame: TTyDeployFlowFrame;
+    FDeployDialog: TTyFrameDialog;
     FDesignerHosts: TTyDesignerHosts;
     FDesignerPackagesFrame: TTyDesignerPackagesFrame;
     FDesignerConfigFolder: string;
@@ -422,7 +430,7 @@ type
     function FlowDefaultFolder: string;
     function ProjectsFolder: string;
     procedure NoteProjectsFolder(const AProjectPath: string);
-    procedure CloseFinishedFlow(const AId: string; AFinished: Boolean);
+    procedure ReadyNewItem;
     procedure RefreshFlows;
     procedure HandleSettingsClick(Sender: TObject);
     procedure OpenSettingsFile;
@@ -602,20 +610,19 @@ type
     procedure ApplyPreferences;
     procedure ApplyEditorLooks;
     procedure WriteSettingsSoon;
-    procedure OpenSettings(const APage: string);
+    procedure MakeSettingsFrame;
+    procedure OpenSettings(const APage: string; const AOption: string = '');
     procedure HandleSettingsFileClick(Sender: TObject);
     procedure HandleProjectOptionsClick(Sender: TObject);
     procedure HandleRunParametersClick(Sender: TObject);
-    procedure HandleProjectOptionsRevert(Sender: TObject);
-    procedure HandleProjectOptionsSave(Sender: TObject);
+    function AcceptProjectOptions: Boolean;
+    function AcceptSettings: Boolean;
+    procedure HandleProjectOptionsCancelled(Sender: TObject);
+    procedure HandleSettingsCancelled(Sender: TObject);
     procedure MakeProjectOptionsFrame;
     procedure DropProjectOptions;
     procedure PollProjectOptions;
-    function CloseProjectOptions: Boolean;
-    function LeaveProjectOptions: Boolean;
-    function ProjectOptionsShown: Boolean;
     function SaveProjectOptions: Boolean;
-    function SettleProjectOptions: Boolean;
     procedure HandleEditorOption(const AId: string);
     procedure HandleKeysChanged(Sender: TObject);
     function CaretEditor: TATSynEdit;
@@ -1046,6 +1053,7 @@ type
     property Commands: TTyCommandRegistry read FCenterRegistry;
     property Hints: TTyCodeHints read FHints;
     property FindBar: TTyFindBarFrame read FFindBar;
+    property KeyAssignments: TTyKeyAssignments read FKeyAssignments;
     property Preferences: TTyPreferences read FPreferences;
     property SettingsFrame: TTyOptionsFrame read FSettingsFrame;
     procedure OpenProjectOptions(const APage: string);
@@ -1135,8 +1143,10 @@ var
   MainForm: TMainForm;
 
 const
-  SettingsTabId = 'settings';
-  ProjectOptionsTabId = 'project-options';
+  OptionsDialogWidth = 1080;
+  OptionsDialogHeight = 700;
+  FlowDialogWidth = 760;
+  FlowDialogHeight = 560;
   CenterSettingPrefix = 'setting:';
   DebugMarkBreakpoint = 1;
   DebugMarkCurrent = 2;
@@ -2089,19 +2099,14 @@ begin
       Need(FController.CanOpen, AppMessageOpenWhileBusy);
     'workbench.save':
       begin
-        Need(Assigned(FController.Document) or ProjectOptionsShown,
-          AppMessageSaveNeedsDocument);
-        if ProjectOptionsShown then
-          Need(FProjectOptions.Modified, CommandNothingToSave)
-        else
-          Need(Assigned(FController.Document) and
-            FController.Document.Modified, CommandNothingToSave);
+        Need(Assigned(FController.Document), AppMessageSaveNeedsDocument);
+        Need(Assigned(FController.Document) and
+          FController.Document.Modified, CommandNothingToSave);
       end;
     'workbench.saveas':
       Need(HasFile, AppMessageSaveNeedsDocument);
     'workbench.saveall':
-      Need((FController.Documents.Count > 0) or
-        Assigned(FProjectOptions), AppMessageSaveNeedsDocument);
+      Need(FController.Documents.Count > 0, AppMessageSaveNeedsDocument);
     'workbench.close', 'workbench.closeall':
       Need(FEditorTabs.Active >= 0, CommandNeedsTab);
     'workbench.reloadfromdisk':
@@ -2305,7 +2310,6 @@ end;
 
 procedure TMainForm.HandleSaveAllClick(Sender: TObject);
 begin
-  SaveProjectOptions;
   FController.SaveAll;
   RefreshDocumentStrip;
   RefreshCommandState;
@@ -2361,7 +2365,7 @@ var
   Index: Integer;
   Path: string;
 begin
-  if not Assigned(FController.Project) or not CloseProjectOptions then
+  if not Assigned(FController.Project) then
     Exit;
   for Index := FEditorTabs.Count - 1 downto 0 do
   begin
@@ -3286,21 +3290,6 @@ begin
   FMergeFrame.Align := alClient;
   FMergeFrame.Visible := False;
   FMergeFrame.OnAccept := @HandleMergeAccept;
-  FNewItemFrame := TTyNewItemFlowFrame.Create(Self);
-  FNewItemFrame.Name := 'NewItemFlowFrame';
-  FNewItemFrame.Parent := FCodeHost;
-  FNewItemFrame.Align := alClient;
-  FNewItemFrame.Visible := False;
-  FExportFrame := TTyExportFlowFrame.Create(Self);
-  FExportFrame.Name := 'ExportFlowFrame';
-  FExportFrame.Parent := FCodeHost;
-  FExportFrame.Align := alClient;
-  FExportFrame.Visible := False;
-  FDeployFrame := TTyDeployFlowFrame.Create(Self);
-  FDeployFrame.Name := 'DeployFlowFrame';
-  FDeployFrame.Parent := FCodeHost;
-  FDeployFrame.Align := alClient;
-  FDeployFrame.Visible := False;
   BuildTabBodies;
 
   FFindBar := TTyFindBarFrame.Create(Self);
@@ -3348,7 +3337,6 @@ begin
     FDialogs, FToolchains,
     TTyProcessTreeFactory.Create, ShortProductVersion, '', WorkerPath);
   FController.OnBeforeSave := @HandleBeforeSave;
-  FController.OnSaveInputs := @SaveProjectOptions;
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
   OfferCompilers;
@@ -3877,7 +3865,7 @@ begin
     Coordinator.Free;
   end;
   FMergeFrame.Refresh;
-  CanClose := SettleProjectOptions and FController.ConfirmClose;
+  CanClose := FController.ConfirmClose;
 end;
 
 procedure TMainForm.RefreshCommandState;
@@ -5552,9 +5540,8 @@ begin
       SelectBottomPage(LayoutPageOutput);
     cikSetting:
       begin
-        OpenSettings('');
-        FSettingsFrame.Reveal(Copy(AChosen.Id,
-          Length(CenterSettingPrefix) + 1, Length(AChosen.Id)));
+        OpenSettings('', Copy(AChosen.Id, Length(CenterSettingPrefix) + 1,
+          Length(AChosen.Id)));
       end;
   else
     OpenDocument(AChosen.Id);
@@ -5578,12 +5565,6 @@ end;
 
 function TMainForm.OpenDocument(const APath: string): Boolean;
 begin
-  if (SameText(ExtractFileExt(APath), GroupFileExtension) or
-    SameText(ExtractFileExt(APath), ProjectFileExtension)) and
-    not (Assigned(FProjectOptions) and
-    SameFileName(FProjectOptions.Path, APath)) and
-    not CloseProjectOptions then
-    Exit(False);
   if SameText(ExtractFileExt(APath), GroupFileExtension) then
   begin
     Result := FController.OpenGroup(APath);
@@ -6915,8 +6896,6 @@ begin
       FMergeFrame.Refresh;
     Exit(Assigned(MergeSession) and MergeSession.ResultModified);
   end;
-  if (Tab.Kind = etkFlow) and (Tab.Id = ProjectOptionsTabId) then
-    Exit(Assigned(FProjectOptions) and FProjectOptions.Modified);
   if Tab.Kind in [etkText, etkWelcome, etkFlow] then
     Exit(False);
   DocumentIndex := FController.Documents.IndexOfPath(Tab.Path);
@@ -7676,9 +7655,6 @@ begin
   TextBody := TMainFormTextBody.Create(Self, TextTabNoBody);
   TextBody.AddFrame(ApiExplorerTabId, FExplorerFrame);
   FlowBody := TMainFormTextBody.Create(Self, FlowTabNoBody);
-  FlowBody.AddFrame(NewItemTabId, FNewItemFrame);
-  FlowBody.AddFrame(ExportFlowTabId, FExportFrame);
-  FlowBody.AddFrame(DeployFlowTabId, FDeployFrame);
   FTabBodies.Register(etkWelcome, TMainFormWelcomeBody.Create(Self));
   FTabBodies.Register(etkCode, TMainFormCodeBody.Create(Self));
   FTabBodies.Register(etkModule, TMainFormModuleBody.Create(Self));
@@ -7688,26 +7664,55 @@ begin
   FFlowBody := FlowBody;
 end;
 
-procedure TMainForm.OpenSettings(const APage: string);
+procedure TMainForm.MakeSettingsFrame;
 begin
-  if not Assigned(FSettingsFrame) then
+  if Assigned(FSettingsFrame) then
+    Exit;
+  FSettingsFrame := TTyOptionsFrame.Create(Self);
+  FSettingsFrame.Name := 'SettingsFrame';
+  FSettingsDialog := TTyFrameDialog.CreateFor(Self, FSettingsFrame,
+    OptionsDialogWidth, OptionsDialogHeight);
+  FSettingsDialog.AnswerWith(FSettingsFrame.OkButton,
+    FSettingsFrame.CancelButton);
+  FSettingsDialog.OnAccept := @AcceptSettings;
+  FSettingsDialog.OnCancelled := @HandleSettingsCancelled;
+  FKeyboardFrame := TTyKeyboardFrame.Create(Self);
+  FKeyboardFrame.Name := 'KeyboardFrame';
+  FKeyboardFrame.OnChange := @HandleKeysChanged;
+  FKeyboardFrame.Bind(FKeyAssignments, FKeybindings);
+  FSettingsFrame.AddPage(PageKeyboard, FKeyboardFrame);
+  FSettingsFrame.Bind(FPreferenceStore);
+end;
+
+procedure TMainForm.OpenSettings(const APage: string;
+  const AOption: string);
+begin
+  MakeSettingsFrame;
+  if not FSettingsDialog.Visible then
   begin
-    FSettingsFrame := TTyOptionsFrame.Create(Self);
-    FSettingsFrame.Name := 'SettingsFrame';
-    FSettingsFrame.Visible := False;
-    FSettingsFrame.Parent := FCodeHost;
-    FSettingsFrame.Align := alClient;
-    FKeyboardFrame := TTyKeyboardFrame.Create(Self);
-    FKeyboardFrame.Name := 'KeyboardFrame';
-    FKeyboardFrame.OnChange := @HandleKeysChanged;
-    FKeyboardFrame.Bind(FKeyAssignments, FKeybindings);
-    FSettingsFrame.AddPage(PageKeyboard, FKeyboardFrame);
-    FSettingsFrame.Bind(FPreferenceStore);
-    TMainFormTextBody(FFlowBody).AddFrame(SettingsTabId, FSettingsFrame);
+    FSettingsKept := FPreferences.Snapshot;
+    FKeysKept := FKeyAssignments.Snapshot;
+    FSettingsFrame.Refill;
+    FKeyboardFrame.Refill;
   end;
   if APage <> '' then
     FSettingsFrame.OpenPage(APage);
-  ActivateTab(FEditorTabs.OpenFlow(SettingsTabId, SettingsTabTitle));
+  FSettingsFrame.RevealSoon(AOption);
+  FSettingsDialog.Open(SettingsTabTitle);
+end;
+
+function TMainForm.AcceptSettings: Boolean;
+begin
+  Result := FSettingsFrame.CommitPending;
+end;
+
+procedure TMainForm.HandleSettingsCancelled(Sender: TObject);
+begin
+  FPreferences.PutBack(FSettingsKept);
+  FKeyAssignments.PutBack(FKeysKept);
+  FSettingsFrame.Refill;
+  FKeyboardFrame.Refill;
+  WriteSettingsSoon;
 end;
 
 procedure TMainForm.HandleProjectOptionsClick(Sender: TObject);
@@ -7720,23 +7725,18 @@ begin
   OpenProjectOptions(PageRun);
 end;
 
-function TMainForm.ProjectOptionsShown: Boolean;
-begin
-  Result := Assigned(FProjectOptions) and (FEditorTabs.Active >= 0) and
-    (FEditorTabs.IndexOfFlow(ProjectOptionsTabId) = FEditorTabs.Active);
-end;
-
 procedure TMainForm.MakeProjectOptionsFrame;
 begin
   if Assigned(FProjectOptionsFrame) then
     Exit;
   FProjectOptionsFrame := TTyOptionsFrame.Create(Self);
   FProjectOptionsFrame.Name := 'ProjectOptionsFrame';
-  FProjectOptionsFrame.Visible := False;
-  FProjectOptionsFrame.Parent := FCodeHost;
-  FProjectOptionsFrame.Align := alClient;
-  FProjectOptionsFrame.OnSave := @HandleProjectOptionsSave;
-  FProjectOptionsFrame.OnRevert := @HandleProjectOptionsRevert;
+  FProjectOptionsDialog := TTyFrameDialog.CreateFor(Self,
+    FProjectOptionsFrame, OptionsDialogWidth, OptionsDialogHeight);
+  FProjectOptionsDialog.AnswerWith(FProjectOptionsFrame.OkButton,
+    FProjectOptionsFrame.CancelButton);
+  FProjectOptionsDialog.OnAccept := @AcceptProjectOptions;
+  FProjectOptionsDialog.OnCancelled := @HandleProjectOptionsCancelled;
   FModeBar := TTyModeBarFrame.Create(Self);
   FModeBar.Name := 'ModeBar';
   FProjectOptionsFrame.AddTool(CompilerPages, FModeBar);
@@ -7746,8 +7746,6 @@ begin
   FProjectPackagesFrame := TTyProjectPackagesFrame.Create(Self);
   FProjectPackagesFrame.Name := 'ProjectPackagesFrame';
   FProjectOptionsFrame.AddPage(PagePackages, FProjectPackagesFrame);
-  TMainFormTextBody(FFlowBody).AddFrame(ProjectOptionsTabId,
-    FProjectOptionsFrame);
 end;
 
 procedure TMainForm.OpenProjectOptions(const APage: string);
@@ -7757,11 +7755,8 @@ begin
   if not Assigned(FController.Project) then
     Exit;
   MakeProjectOptionsFrame;
-  if not Assigned(FProjectOptions) or
-    not SameFileName(FProjectOptions.Path, FController.Project.Path) then
+  if not Assigned(FProjectOptions) then
   begin
-    if not LeaveProjectOptions then
-      Exit;
     FProjectOptions := FController.NewProjectOptions;
     FProjectOptionsStore := FProjectOptions;
     FProjectOptionsRevision := FController.ProjectRevision;
@@ -7777,13 +7772,24 @@ begin
     FProjectPackagesFrame.Bind(FProjectOptions.Lpi,
       FController.KnownPackages, @FController.PackageNameOf);
     FProjectOptionsFrame.Bind(FProjectOptionsStore);
-    FProjectOptionsFrame.ShowChanges(False, '');
+    FProjectOptionsFrame.ShowRefusal('');
   end;
   if APage <> '' then
     FProjectOptionsFrame.OpenPage(APage);
-  ActivateTab(FEditorTabs.OpenFlow(ProjectOptionsTabId,
-    Format(ProjectOptionsTabTitle, [ChangeFileExt(ExtractFileName(
-    FProjectOptions.Path), '')])));
+  FProjectOptionsDialog.Open(Format(ProjectOptionsTabTitle, [ChangeFileExt(
+    ExtractFileName(FProjectOptions.Path), '')]));
+end;
+
+function TMainForm.AcceptProjectOptions: Boolean;
+begin
+  Result := FProjectOptionsFrame.CommitPending and SaveProjectOptions;
+  if Result then
+    DropProjectOptions;
+end;
+
+procedure TMainForm.HandleProjectOptionsCancelled(Sender: TObject);
+begin
+  DropProjectOptions;
 end;
 
 procedure TMainForm.PollProjectOptions;
@@ -7795,9 +7801,7 @@ begin
   Home := FController.FindLoadedProject(FProjectOptions.Path);
   if not Assigned(Home) then
   begin
-    DropProjectOptions;
-    if FEditorTabs.IndexOfFlow(ProjectOptionsTabId) >= 0 then
-      CloseTab(FEditorTabs.IndexOfFlow(ProjectOptionsTabId));
+    FProjectOptionsDialog.Close;
     Exit;
   end;
   if FProjectOptionsRevision <> FController.ProjectRevision then
@@ -7805,15 +7809,6 @@ begin
     FProjectOptionsRevision := FController.ProjectRevision;
     FProjectOptions.Reread(Home);
   end;
-  if FProjectOptionsSeen <> FProjectOptions.Revision then
-  begin
-    FProjectOptionsSeen := FProjectOptions.Revision;
-    FProjectOptionsFrame.ShowChanges(FProjectOptions.Modified, '');
-    RefreshDocumentStrip;
-    RefreshCommandState;
-  end;
-  if not FProjectOptionsFrame.Visible then
-    Exit;
   FProjectOptionsFrame.Poll;
   FModeBar.Poll;
   FProjectFormsFrame.Poll;
@@ -7837,71 +7832,17 @@ var
   Home: TTyProject;
   Reason: string;
 begin
-  Result := True;
-  if not Assigned(FProjectOptions) then
-    Exit;
-  FProjectOptionsFrame.CommitPending;
-  if not FProjectOptions.Modified then
-    Exit;
-  Result := FProjectOptions.Save(Reason);
-  FProjectOptionsSeen := FProjectOptions.Revision;
-  FProjectOptionsFrame.ShowChanges(FProjectOptions.Modified, Reason);
-  if Result then
+  Result := not FProjectOptions.Modified or FProjectOptions.Save(Reason);
+  if not Result then
   begin
-    Home := FController.FindLoadedProject(FProjectOptions.Path);
-    if Assigned(Home) then
-      FController.RereadProject(Home);
-  end
-  else
+    FProjectOptionsFrame.ShowRefusal(Reason);
     FDialogs.ReportMessage(Reason);
-  RefreshDocumentStrip;
-  RefreshCommandState;
-end;
-
-function TMainForm.CloseProjectOptions: Boolean;
-var
-  Index: Integer;
-begin
-  Index := FEditorTabs.IndexOfFlow(ProjectOptionsTabId);
-  if Index >= 0 then
-    Result := CloseTab(Index)
-  else
-    Result := LeaveProjectOptions;
-end;
-
-function TMainForm.LeaveProjectOptions: Boolean;
-begin
-  Result := SettleProjectOptions;
-  if Result then
-    DropProjectOptions;
-end;
-
-function TMainForm.SettleProjectOptions: Boolean;
-begin
-  Result := True;
-  if not Assigned(FProjectOptions) then
     Exit;
-  FProjectOptionsFrame.CommitPending;
-  if FProjectOptions.Modified then
-    case FDialogs.AskUnsavedChanges(FProjectOptions.Path) of
-      tucSave:
-        if not SaveProjectOptions then
-          Exit(False);
-      tucDiscard:
-        FProjectOptions.Discard;
-    else
-      Exit(False);
-    end;
-end;
-
-procedure TMainForm.HandleProjectOptionsSave(Sender: TObject);
-begin
-  SaveProjectOptions;
-end;
-
-procedure TMainForm.HandleProjectOptionsRevert(Sender: TObject);
-begin
-  FProjectOptions.Discard;
+  end;
+  Home := FController.FindLoadedProject(FProjectOptions.Path);
+  if Assigned(Home) then
+    FController.RereadProject(Home);
+  RefreshCommandState;
 end;
 
 procedure TMainForm.OpenDesignerPackages;
@@ -7993,12 +7934,6 @@ begin
   if (AIndex < 0) or (AIndex >= FEditorTabs.Count) then
     Exit;
   Tab := FEditorTabs[AIndex];
-  if (Tab.Kind = etkFlow) and (Tab.Id = ProjectOptionsTabId) and
-    not LeaveProjectOptions then
-  begin
-    RefreshDocumentStrip;
-    Exit;
-  end;
   if Tab.Kind = etkMerge then
   begin
     if TabModified(AIndex) then
@@ -8426,17 +8361,14 @@ end;
 
 procedure TMainForm.CreateItem(const ATemplateId: string);
 begin
-  if not Assigned(FController.Project) or
-    (FEditorTabs.IndexOfFlow(NewItemTabId) >= 0) then
+  if not Assigned(FController.Project) then
   begin
     OpenNewItem(ATemplateId);
     Exit;
   end;
-  FNewItemFrame.ProjectsFolder := ProjectsFolder;
-  FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
-  FNewItemFrame.Reset(FlowDefaultFolder);
+  ReadyNewItem;
   if not FNewItemFrame.CreateAtOnce(ATemplateId) then
-    ActivateTab(FEditorTabs.OpenFlow(NewItemTabId, NewItemTabTitle));
+    FNewItemDialog.Open(NewItemTabTitle);
   PollSoon;
 end;
 
@@ -8511,25 +8443,44 @@ begin
   FSettings.Save;
 end;
 
-procedure TMainForm.OpenNewItem(const ATemplateId: string);
+procedure TMainForm.ReadyNewItem;
 begin
+  if not Assigned(FNewItemFrame) then
+  begin
+    FNewItemFrame := TTyNewItemFlowFrame.Create(Self);
+    FNewItemFrame.Name := 'NewItemFlowFrame';
+    FNewItemDialog := TTyFrameDialog.CreateFor(Self, FNewItemFrame,
+      FlowDialogWidth, FlowDialogHeight);
+    FNewItemDialog.AnswerWith(nil, FNewItemFrame.CancelButton);
+    FNewItemFrame.NextButton.Default := True;
+  end;
   FNewItemFrame.ProjectsFolder := ProjectsFolder;
   FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
-  if FEditorTabs.IndexOfFlow(NewItemTabId) < 0 then
-    FNewItemFrame.Reset(FlowDefaultFolder)
-  else
-    FNewItemFrame.Follow(FlowDefaultFolder);
+  FNewItemFrame.Reset(FlowDefaultFolder);
+end;
+
+procedure TMainForm.OpenNewItem(const ATemplateId: string);
+begin
+  ReadyNewItem;
   if ATemplateId <> '' then
     FNewItemFrame.ChooseTemplate(ATemplateId);
-  ActivateTab(FEditorTabs.OpenFlow(NewItemTabId, NewItemTabTitle));
+  FNewItemDialog.Open(NewItemTabTitle);
 end;
 
 procedure TMainForm.OpenExportFlow;
 begin
+  if not Assigned(FExportFrame) then
+  begin
+    FExportFrame := TTyExportFlowFrame.Create(Self);
+    FExportFrame.Name := 'ExportFlowFrame';
+    FExportDialog := TTyFrameDialog.CreateFor(Self, FExportFrame,
+      FlowDialogWidth, FlowDialogHeight);
+    FExportDialog.AnswerWith(nil, FExportFrame.CancelButton);
+    FExportFrame.NextButton.Default := True;
+  end;
   FExportFrame.Bind(FController);
-  if FEditorTabs.IndexOfFlow(ExportFlowTabId) < 0 then
-    FExportFrame.Reset;
-  ActivateTab(FEditorTabs.OpenFlow(ExportFlowTabId, ExportFlowTabTitle));
+  FExportFrame.Reset;
+  FExportDialog.Open(ExportFlowTabTitle);
 end;
 
 procedure TMainForm.HandleDeployFlowClick(Sender: TObject);
@@ -8539,35 +8490,32 @@ end;
 
 procedure TMainForm.OpenDeployFlow;
 begin
+  if not Assigned(FDeployFrame) then
+  begin
+    FDeployFrame := TTyDeployFlowFrame.Create(Self);
+    FDeployFrame.Name := 'DeployFlowFrame';
+    FDeployDialog := TTyFrameDialog.CreateFor(Self, FDeployFrame,
+      FlowDialogWidth, FlowDialogHeight);
+    FDeployDialog.AnswerWith(nil, FDeployFrame.CancelButton);
+    FDeployFrame.NextButton.Default := True;
+  end;
   FDeployFrame.Bind(FController);
-  if FEditorTabs.IndexOfFlow(DeployFlowTabId) < 0 then
-    FDeployFrame.Reset;
-  ActivateTab(FEditorTabs.OpenFlow(DeployFlowTabId, DeployFlowTabTitle));
-end;
-
-procedure TMainForm.CloseFinishedFlow(const AId: string; AFinished: Boolean);
-var
-  Index: Integer;
-begin
-  if not AFinished then
-    Exit;
-  Index := FEditorTabs.IndexOfFlow(AId);
-  if Index < 0 then
-    Exit;
-  FEditorTabs.Close(Index);
-  RefreshDocumentStrip;
-  RefreshCommandState;
+  FDeployFrame.Reset;
+  FDeployDialog.Open(DeployFlowTabTitle);
 end;
 
 procedure TMainForm.RefreshFlows;
 begin
-  CloseFinishedFlow(NewItemTabId, FNewItemFrame.Finished);
-  if Assigned(FController.Project) and
-    (FEditorTabs.IndexOfFlow(NewItemTabId) >= 0) then
-    FNewItemFrame.Follow(FlowDefaultFolder);
-  CloseFinishedFlow(ExportFlowTabId, FExportFrame.Finished);
-  FDeployFrame.Refresh;
-  CloseFinishedFlow(DeployFlowTabId, FDeployFrame.Finished);
+  if Assigned(FNewItemFrame) and FNewItemFrame.Finished then
+    FNewItemDialog.Finish;
+  if Assigned(FExportFrame) and FExportFrame.Finished then
+    FExportDialog.Finish;
+  if Assigned(FDeployFrame) then
+  begin
+    FDeployFrame.Refresh;
+    if FDeployFrame.Finished then
+      FDeployDialog.Finish;
+  end;
   RefreshDesignerHosts;
 end;
 
@@ -8697,11 +8645,6 @@ end;
 
 procedure TMainForm.HandleSaveClick(Sender: TObject);
 begin
-  if ProjectOptionsShown then
-  begin
-    SaveProjectOptions;
-    Exit;
-  end;
   FController.SaveModule;
   RefreshCommandState;
 end;

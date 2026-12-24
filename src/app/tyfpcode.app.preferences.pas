@@ -5,7 +5,7 @@ unit tyfpcode.app.preferences;
 interface
 
 uses
-  Classes, tyfpcode.core.options, tyfpcode.core.settings;
+  SysUtils, Classes, tyfpcode.core.options, tyfpcode.core.settings;
 
 const
   PageAppearance = 'appearance';
@@ -126,6 +126,8 @@ type
     procedure Reset(const AId: string);
     function Revision: Integer;
     procedure Reread;
+    function Snapshot: TStringArray;
+    procedure PutBack(const AKept: TStringArray);
     property OnChange: TTyPreferenceEvent read FOnChange write FOnChange;
   end;
 
@@ -292,8 +294,7 @@ resourcestring
 
 implementation
 
-uses
-  SysUtils;
+
 
 const
   StoredListBreak = ';';
@@ -604,6 +605,30 @@ end;
 function TTyPreferences.Revision: Integer;
 begin
   Result := FRevision;
+end;
+
+function TTyPreferences.Snapshot: TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  SetLength(Result, Length(FBook.Options));
+  for Index := 0 to High(Result) do
+    Result[Index] := Value(FBook.Options[Index].Id);
+end;
+
+procedure TTyPreferences.PutBack(const AKept: TStringArray);
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(AKept) do
+    if Value(FBook.Options[Index].Id) <> AKept[Index] then
+    begin
+      Store(FBook.Options[Index], AKept[Index]);
+      Inc(FRevision);
+      if Assigned(FOnChange) then
+        FOnChange(FBook.Options[Index].Id);
+    end;
 end;
 
 procedure TTyPreferences.Reread;

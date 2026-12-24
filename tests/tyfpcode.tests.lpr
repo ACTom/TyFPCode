@@ -228,6 +228,7 @@ uses
   test_mainform_keybindings,
   test_mainform_commands,
   test_mainform_settings,
+  test_mainform_dialogs,
   test_mainform_projectoptions,
   test_mainform_codehints,
   test_presentation,

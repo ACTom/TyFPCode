@@ -1032,8 +1032,8 @@ begin
   AssertEquals('the first entry', 'Command Center', CenterItem.Caption);
   AssertEquals('the second entry', 'Settings', SettingsItem.Caption);
   SettingsItem.Click;
-  AssertTrue('the settings are open as a page',
-    Assigned(FForm.SettingsFrame) and FForm.SettingsFrame.Visible);
+  AssertTrue('the settings are open', Assigned(FForm.SettingsFrame) and
+    GetParentForm(FForm.SettingsFrame).Visible);
   AssertFalse('no quick pick yet', FForm.QuickPickShowing);
   CenterItem.Click;
   AssertTrue('Command Center shows the quick pick', FForm.QuickPickShowing);

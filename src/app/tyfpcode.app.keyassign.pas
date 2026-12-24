@@ -24,6 +24,8 @@ type
     procedure Remove(const AId: string);
     procedure Reset(const AId: string);
     procedure ResetAll;
+    function Snapshot: TStringArray;
+    procedure PutBack(const AKept: TStringArray);
     function IsChanged(const AId: string): Boolean;
     function Rivals(const AId, AChord: string): TStringArray;
   end;
@@ -116,6 +118,29 @@ var
 begin
   for Spec in WorkbenchCommands do
     Write(Spec.Id, '');
+end;
+
+function TTyKeyAssignments.Snapshot: TStringArray;
+var
+  Spec: TTyCommandSpec;
+begin
+  Result := nil;
+  for Spec in WorkbenchCommands do
+    Result := Concat(Result, [FSettings.Values[KeySettingPrefix + Spec.Id]]);
+end;
+
+procedure TTyKeyAssignments.PutBack(const AKept: TStringArray);
+var
+  Index: Integer;
+  Spec: TTyCommandSpec;
+begin
+  Index := 0;
+  for Spec in WorkbenchCommands do
+  begin
+    if FSettings.Values[KeySettingPrefix + Spec.Id] <> AKept[Index] then
+      Write(Spec.Id, AKept[Index]);
+    Inc(Index);
+  end;
 end;
 
 function TTyKeyAssignments.IsChanged(const AId: string): Boolean;

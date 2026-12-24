@@ -14,13 +14,12 @@ uses
   tyfpcode.ui.treesurface, tyfpcode.ui.creationplanview, tyControls.Frame;
 
 const
-  NewItemTabId = 'new-item';
   NewItemStepTemplate = 0;
   NewItemStepDetails = 1;
   NewItemStepPreview = 2;
 
 resourcestring
-  NewItemTabTitle = 'New Item';
+  NewItemTabTitle = 'New Project or Item';
   NewItemNextCaption = 'Next';
   NewItemCreateCaption = 'Create';
   NewItemNoTarget = 'Choose a target folder.';
@@ -40,6 +39,7 @@ type
     FooterPanel: TTyPanel;
     NextButton: TTyButton;
     BackButton: TTyButton;
+    CancelButton: TTyButton;
     PagesPanel: TTyPanel;
     TemplatePage: TTyPanel;
     TemplateMessageLabel: TTyLabel;
@@ -65,8 +65,6 @@ type
     FFolderTyped: Boolean;
     FItemFolder: string;
     FProjectsFolder: string;
-    FProposedInputs: string;
-    FSeenRevision: Integer;
     FSettingFolder: Boolean;
     FGroups: TTyTemplateGroups;
     FInputControls: TList;
@@ -79,7 +77,6 @@ type
     FStep: Integer;
     procedure BuildInputs(AManifest: TTyTemplateManifest);
     procedure ClearInputs;
-    function InputsText: string;
     function InputValue(AIndex: Integer): string;
     procedure DropPlan;
     procedure EnterDetails;
@@ -94,6 +91,8 @@ type
     procedure HandleBrowseClick(Sender: TObject);
     procedure HandleItemClick(Sender: TObject; AGroupIndex,
       AItemIndex: Integer);
+    procedure HandleItemDblClick(Sender: TObject; AGroupIndex,
+      AItemIndex: Integer);
     procedure HandleNextClick(Sender: TObject);
     procedure LoadTemplates;
     procedure ShowChoice(const ATemplateId: string);
@@ -105,7 +104,6 @@ type
     procedure Bind(AController: TAppController;
       const AStagingRoot, ADefaultFolder: string);
     procedure Reset(const ADefaultFolder: string);
-    procedure Follow(const AFolder: string);
     procedure ChooseTemplate(const ATemplateId: string);
     function CreateAtOnce(const ATemplateId: string): Boolean;
     function InputChoice(const AName: string): TTyAdvancedComboBox;
@@ -145,6 +143,7 @@ begin
   TemplateGroups.OnItemClick := @HandleItemClick;
   TargetFolderEdit.OnChange := @HandleFolderChange;
   NextButton.OnClick := @HandleNextClick;
+  TemplateGroups.OnItemDblClick := @HandleItemDblClick;
   BackButton.OnClick := @HandleBackClick;
   BrowseButton.OnClick := @HandleBrowseClick;
   ShowStep(NewItemStepTemplate);
@@ -236,7 +235,6 @@ begin
   FBlocked := False;
   FFolderTyped := False;
   FItemFolder := ADefaultFolder;
-  FSeenRevision := FController.ProjectRevision;
   PutFolder(ADefaultFolder);
   DetailsMessageLabel.Caption := '';
   PreviewStatusLabel.Caption := '';
@@ -244,36 +242,6 @@ begin
   TemplateMessageLabel.Caption := '';
   LoadTemplates;
   ShowStep(NewItemStepTemplate);
-end;
-
-procedure TTyNewItemFlowFrame.Follow(const AFolder: string);
-var
-  AsProposed, Moved: Boolean;
-begin
-  if FFinished or not Assigned(FController) then
-    Exit;
-  Moved := AFolder <> FItemFolder;
-  if not Moved and (FSeenRevision = FController.ProjectRevision) then
-    Exit;
-  FItemFolder := AFolder;
-  FSeenRevision := FController.ProjectRevision;
-  if FStep = NewItemStepPreview then
-  begin
-    if not Moved or FFolderTyped then
-      Exit;
-    DropPlan;
-    ShowStep(NewItemStepDetails);
-  end;
-  AsProposed := InputsText = FProposedInputs;
-  ProposeFolder;
-  LoadTemplates;
-  if FChosenId <> '' then
-    ChooseTemplate(FChosenId);
-  if not AsProposed then
-    Exit;
-  FBuiltFor := '';
-  if (FStep = NewItemStepDetails) and (FChosenId <> '') then
-    EnterDetails;
 end;
 
 procedure TTyNewItemFlowFrame.LoadTemplates;
@@ -441,7 +409,6 @@ begin
     Inc(Row);
   end;
   FBuiltFor := AManifest.TemplateId;
-  FProposedInputs := InputsText;
 end;
 
 function TTyNewItemFlowFrame.InputEdit(const AName: string): TTyEdit;
@@ -477,15 +444,6 @@ begin
     Exit('');
   Result := Choice.SubtitleOf(Choice.ItemIndex) + '.' +
     Choice.TitleOf(Choice.ItemIndex);
-end;
-
-function TTyNewItemFlowFrame.InputsText: string;
-var
-  Index: Integer;
-begin
-  Result := '';
-  for Index := 0 to FInputEdits.Count - 1 do
-    Result := Result + InputValue(Index) + #10;
 end;
 
 function TTyNewItemFlowFrame.InputCount: Integer;
@@ -633,6 +591,13 @@ begin
   if FStep = NewItemStepPreview then
     CreateNow;
   Result := FFinished;
+end;
+
+procedure TTyNewItemFlowFrame.HandleItemDblClick(Sender: TObject;
+  AGroupIndex, AItemIndex: Integer);
+begin
+  HandleItemClick(Sender, AGroupIndex, AItemIndex);
+  HandleNextClick(Sender);
 end;
 
 procedure TTyNewItemFlowFrame.HandleNextClick(Sender: TObject);

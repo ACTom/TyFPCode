@@ -11,7 +11,6 @@ uses
   tyfpcode.ui.treesurface, tyfpcode.ui.creationplanview, tyControls.Frame;
 
 const
-  ExportFlowTabId = 'export-lazarus';
   ExportFlowStepReview = 0;
   ExportFlowStepExport = 1;
 
@@ -29,6 +28,7 @@ type
     FooterPanel: TTyPanel;
     NextButton: TTyButton;
     BackButton: TTyButton;
+    CancelButton: TTyButton;
     MessageLabel: TTyLabel;
     PreviewTree: TTyTreeView;
   private

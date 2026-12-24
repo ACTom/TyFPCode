@@ -2134,9 +2134,6 @@ begin
     LivesInside(ChildNamed('MergeResultMemo'), ChildNamed('EditorHost')));
   AssertNull('the deploy host is gone', FForm.FindComponent('DeployHost'));
   AssertNull('the deploy window is gone', FForm.FindComponent('DeployWin'));
-  AssertTrue('the deploy flow lives in the editor area, not the panel',
-    LivesInside(ChildNamed('DeployFlowFrame'), ChildNamed('EditorHost')) and
-    not LivesInside(ChildNamed('DeployFlowFrame'), ChildNamed('BottomBar')));
   AssertNull('the explorer host is gone', FForm.FindComponent('ExplorerHost'));
   AssertTrue('the explorer memo lives in the editor area, not the panel',
     LivesInside(ChildNamed('ExplorerMemo'), ChildNamed('EditorHost')) and

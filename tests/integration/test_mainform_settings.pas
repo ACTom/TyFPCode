@@ -26,7 +26,7 @@ type
   protected
     procedure SetUp; override;
   published
-    procedure SettingsOpenAsAPage;
+    procedure SettingsOpenInADialog;
     procedure EveryPageShowsItsOptions;
     procedure ASearchGoesThroughEveryPage;
     procedure AnOptionIsChangedInItsRow;
@@ -162,20 +162,16 @@ begin
   Row.Commit;
 end;
 
-procedure TMainFormSettingsTests.SettingsOpenAsAPage;
+procedure TMainFormSettingsTests.SettingsOpenInADialog;
 var
-  Index: Integer;
+  Tabs: Integer;
 begin
+  Tabs := Form.EditorTabs.Count;
   Press(VK_LCL_COMMA, [ssCtrl]);
-  Index := Form.EditorTabs.IndexOfFlow('settings');
-  AssertTrue('a tab of its own', Index >= 0);
-  AssertEquals('which is shown', Index, Form.EditorTabs.Active);
-  AssertEquals('Settings', Form.EditorTabs.Caption(Index));
-  AssertTrue(Frame.Visible);
+  AssertTrue('it is shown', DialogOf(Frame).Visible);
+  AssertEquals('Settings', DialogOf(Frame).Caption);
   AssertEquals('on its first page', PageAppearance, Frame.Page);
-  Press(VK_LCL_COMMA, [ssCtrl]);
-  AssertEquals('once', 1, Form.EditorTabs.Count -
-    Ord(Form.EditorTabs.IndexOfKind(etkWelcome) >= 0));
+  AssertEquals('no tab is taken', Tabs, Form.EditorTabs.Count);
 end;
 
 procedure TMainFormSettingsTests.EveryPageShowsItsOptions;
@@ -237,6 +233,7 @@ var
   Row: TTyOptionRowFrame;
   Wrong: string;
 begin
+  Form.Show;
   ShowPage(PageDisplay);
   Row := Frame.RowOf(PrefFontSize);
   TypeInto(PrefFontSize, '400');
@@ -248,12 +245,11 @@ begin
   TypeInto(PrefFontSize, '12');
   AssertFalse('the reason goes', Row.ReasonLabel.Visible);
   AssertEquals(12, Editor.Font.Size);
-  Form.Show;
   for Wrong in ['400', ''] do
   begin
-    Form.ActiveControl := Row.Editor;
+    DialogOf(Frame).ActiveControl := Row.Editor;
     TTyCustomEdit(Row.Editor).Text := Wrong;
-    Form.ActiveControl := Frame.SearchBox;
+    DialogOf(Frame).ActiveControl := Frame.SearchBox;
     AssertEquals('leaving the field changes nothing', 12, Editor.Font.Size);
     AssertTrue('and says why: ' + Wrong, Row.ReasonLabel.Visible);
   end;
@@ -670,7 +666,7 @@ begin
   Form.OpenKeybindings;
   Keys := Form.KeyboardFrame;
   Keys.Select('workbench.buildall');
-  Form.ActiveControl := Keys.KeyEdit;
+  DialogOf(Frame).ActiveControl := Keys.KeyEdit;
   SendMessage(Keys.KeyEdit.Handle, WM_KEYDOWN, VK_F5, 0);
   AssertEquals('the key is recorded', ShortCut(VK_F5, []),
     Keys.KeyEdit.HotKey);
@@ -718,11 +714,11 @@ begin
     Frame.OpenPage(Form.Preferences.Pages[Index].Id);
     Form.Poll;
     AssertTidy(Frame, Form.Preferences.Pages[Index].Id);
-    KeepPictureOf(Form, 'settings-' + Form.Preferences.Pages[Index].Id);
+    KeepPictureOf(DialogOf(Frame), 'settings-' + Form.Preferences.Pages[Index].Id);
   end;
   Frame.Search('line');
   AssertTidy(Frame, 'what was found');
-  KeepPictureOf(Form, 'settings-search');
+  KeepPictureOf(DialogOf(Frame), 'settings-search');
 end;
 
 initialization

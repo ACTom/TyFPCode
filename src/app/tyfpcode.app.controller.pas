@@ -315,7 +315,6 @@ type
     Answer: TTyLangResponse;
   end;
 
-  TTySaveInputsFunc = function: Boolean of object;
   TTyBeforeSaveEvent = procedure(ADocument: TTyDocument;
     AByItself: Boolean) of object;
 
@@ -402,7 +401,6 @@ type
     FPrimaryConfigPath: string;
     FBuildsBeforeLaunch: Boolean;
     FOnBeforeSave: TTyBeforeSaveEvent;
-    FOnSaveInputs: TTySaveInputsFunc;
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
     FProject: TTyProject;
@@ -607,7 +605,6 @@ type
       AGraph: TTyWorkspaceGraph): string;
     function ResolveToolchain(out AToolchain: TFpcToolchain): Boolean;
     function SaveAffectedInputs: Boolean;
-    function SaveOutside: Boolean;
     function TaskIsRunning: Boolean;
     function TerminalIsRunning: Boolean;
     function ToolchainBanner(const AToolchain: TFpcToolchain): string;
@@ -794,8 +791,6 @@ type
     property PrimaryConfigPath: string read FPrimaryConfigPath;
     property OnBeforeSave: TTyBeforeSaveEvent read FOnBeforeSave
       write FOnBeforeSave;
-    property OnSaveInputs: TTySaveInputsFunc read FOnSaveInputs
-      write FOnSaveInputs;
     function LazarusFolder: string;
     function LocatedLazBuild: string;
     function ActiveNeedsReconciliation: Boolean;
@@ -7788,11 +7783,6 @@ begin
   Result := True;
 end;
 
-function TAppController.SaveOutside: Boolean;
-begin
-  Result := not Assigned(FOnSaveInputs) or FOnSaveInputs();
-end;
-
 function TAppController.SaveAffectedInputs: Boolean;
 var
   Half: TTyDocument;
@@ -7879,7 +7869,7 @@ begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
   end;
-  if not SaveOutside or not SaveAffectedInputs then
+  if not SaveAffectedInputs then
     Exit;
   if not ResolveToolchain(Toolchain) then
   begin
@@ -8171,8 +8161,6 @@ var
 begin
   Result := False;
   FLaunchAfterBuild := tlkNone;
-  if not SaveOutside then
-    Exit;
   Target := FindLoadedProject(RunTargetPath);
   if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) or
     Debugging or (not Assigned(Target) and CanRun) then

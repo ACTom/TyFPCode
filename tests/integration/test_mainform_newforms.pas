@@ -34,8 +34,7 @@ type
     procedure ThePackageOfAComponentJoinsTheProject;
     procedure WithoutAProjectTheFlowAsksForTheFolder;
     procedure ANewUnitOfAnOpenProjectIsNumbered;
-    procedure TheOpenNewPageFollowsTheProject;
-    procedure WhatWasTypedOnTheNewPageStays;
+    procedure NewStartsAfreshEachTime;
     procedure ANewApplicationIsDesignedAndBuilt;
     procedure TheChecklistIsWalkedInOneGo;
     procedure ManyComponentsWithEveryKindOfEventCompile;
@@ -320,8 +319,7 @@ begin
   Form.Show;
   Form.Poll;
   ChooseFromFileMenu('New Form');
-  AssertTrue('the flow is shown', Form.EditorTabs.IndexOfFlow(
-    NewItemTabId) >= 0);
+  AssertTrue('the dialog is shown', DialogOf(Flow).Visible);
   AssertEquals('with the form chosen', 'builtin.form', Flow.ChosenId);
 end;
 
@@ -344,28 +342,7 @@ begin
   end;
 end;
 
-procedure TMainFormNewFormsTests.TheOpenNewPageFollowsTheProject;
-begin
-  Form.Show;
-  Form.Poll;
-  ChooseFromFileMenu('New Form');
-  Press(Flow.NextButton);
-  AssertFalse('there is no project yet',
-    ExcludeTrailingPathDelimiter(Root) = Flow.TargetFolderEdit.Text);
-  OpenDemo;
-  AssertEquals('the folder is that of the project',
-    ExcludeTrailingPathDelimiter(Root), Flow.TargetFolderEdit.Text);
-  AssertEquals('unit1 is taken', 'unit2',
-    Flow.InputEdit('UnitName').Text);
-  AssertEquals('Form1 as well', 'Form2',
-    Flow.InputEdit('FormName').Text);
-  WriteTestFile(Root + 'unit2.pas', 'unit unit2;'#10);
-  ChooseFromFileMenu('New Form');
-  AssertEquals('it stays there when New is asked for again',
-    ExcludeTrailingPathDelimiter(Root), Flow.TargetFolderEdit.Text);
-end;
-
-procedure TMainFormNewFormsTests.WhatWasTypedOnTheNewPageStays;
+procedure TMainFormNewFormsTests.NewStartsAfreshEachTime;
 begin
   Form.Show;
   Form.Poll;
@@ -373,9 +350,16 @@ begin
   Press(Flow.NextButton);
   Flow.TargetFolderEdit.Text := Root + 'mine';
   Flow.InputEdit('UnitName').Text := 'mainview';
+  Press(Flow.CancelButton);
+  AssertFalse('it is put away', DialogOf(Flow).Visible);
   OpenDemo;
-  AssertEquals('the folder', Root + 'mine', Flow.TargetFolderEdit.Text);
-  AssertEquals('the name', 'mainview', Flow.InputEdit('UnitName').Text);
+  StartItem('TyControls Form');
+  AssertEquals('the folder is that of the project',
+    ExcludeTrailingPathDelimiter(Root), Flow.TargetFolderEdit.Text);
+  AssertEquals('unit1 is taken', 'unit2',
+    Flow.InputEdit('UnitName').Text);
+  AssertEquals('Form1 as well', 'Form2',
+    Flow.InputEdit('FormName').Text);
 end;
 
 procedure TMainFormNewFormsTests.StartApplication(const AName,

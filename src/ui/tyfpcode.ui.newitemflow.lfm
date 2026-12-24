@@ -33,8 +33,8 @@ object TyNewItemFlowFrame: TTyNewItemFlowFrame
     Align = alBottom
     Caption = ''
     StyleClass = 'plain'
-    TabOrder = 1
-    object NextButton: TTyButton
+    TabOrder = 2
+    object CancelButton: TTyButton
       Left = 532
       Height = 28
       Top = 8
@@ -43,11 +43,23 @@ object TyNewItemFlowFrame: TTyNewItemFlowFrame
       BorderSpacing.Top = 8
       BorderSpacing.Right = 12
       BorderSpacing.Bottom = 8
+      Caption = 'Cancel'
+      TabOrder = 2
+    end
+    object NextButton: TTyButton
+      Left = 428
+      Height = 28
+      Top = 8
+      Width = 96
+      Align = alRight
+      BorderSpacing.Top = 8
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 8
       Caption = 'Next'
       TabOrder = 0
     end
     object BackButton: TTyButton
-      Left = 428
+      Left = 324
       Height = 28
       Top = 8
       Width = 96
@@ -69,7 +81,7 @@ object TyNewItemFlowFrame: TTyNewItemFlowFrame
     BorderSpacing.Right = 16
     Caption = ''
     StyleClass = 'plain'
-    TabOrder = 2
+    TabOrder = 1
     object TemplatePage: TTyPanel
       Left = 0
       Height = 296

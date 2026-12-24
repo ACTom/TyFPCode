@@ -23,6 +23,7 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
     procedure AssertTidy(AOptions: TTyOptionsFrame; const AWhere: string);
+    function DialogOf(AFrame: TControl): TCustomForm;
     function Canvas: TTyDesignCanvasFrame;
     function Designer: TTyDesigner;
     function Inspector: TTyObjectInspectorFrame;
@@ -158,7 +159,7 @@ implementation
 uses
   Graphics, Menus, tyControls.TreeView,
   tyControls.ValueListEditor, tyfpcode.core.document, tyfpcode.design.scene,
-  tyfpcode.ui.optionrow, test_support;
+  tyfpcode.ui.framedialog, tyfpcode.ui.optionrow, test_support;
 
 type
   TTyControlAccess = class(TControl);
@@ -204,6 +205,13 @@ procedure TTyDesignWindowTestCase.KeepPicture(const AName: string);
 begin
   if Assigned(FForm) and FForm.Visible then
     KeepPictureOf(FForm, AName);
+end;
+
+function TTyDesignWindowTestCase.DialogOf(AFrame: TControl): TCustomForm;
+begin
+  AssertNotNull('the page is there', AFrame);
+  Result := GetParentForm(AFrame);
+  AssertTrue('it has a window of its own', Result <> Form);
 end;
 
 procedure TTyDesignWindowTestCase.AssertTidy(AOptions: TTyOptionsFrame;
@@ -602,5 +610,8 @@ begin
   Application.ProcessMessages;
   Settle;
 end;
+
+initialization
+  ShowFrameDialog := @ShowWithoutWaiting;
 
 end.

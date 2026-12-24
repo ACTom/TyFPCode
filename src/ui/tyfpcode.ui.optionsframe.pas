@@ -24,15 +24,13 @@ type
     Flow: TTyFlowPanel;
     PageHost: TTyPanel;
     FooterPanel: TTyPanel;
-    ChangesLabel: TTyLabel;
-    RevertButton: TTyButton;
-    SaveButton: TTyButton;
+    RefusalLabel: TTyLabel;
+    OkButton: TTyButton;
+    CancelButton: TTyButton;
   private
     FDividers: array of TTyDivider;
     FFilling: Boolean;
     FOrder: array of TControl;
-    FOnRevert: TNotifyEvent;
-    FOnSave: TNotifyEvent;
     FToolPages: string;
     FOwnPages: TStringList;
     FPage: string;
@@ -42,6 +40,7 @@ type
     FRows: array of TTyOptionRowFrame;
     FShown: array of TTyOptionRowFrame;
     FStore: ITyOptionStore;
+    FWanted: string;
     function DividerFor(AIndex: Integer): TTyDivider;
     function RowFor(AKind: TTyOptionKind): TTyOptionRowFrame;
     function TitleOf(const APage: string): string;
@@ -56,8 +55,6 @@ type
     procedure HandleCommit(const AId, AValue: string);
     procedure HandlePageChange(Sender: TObject);
     procedure HandleReset(const AId: string);
-    procedure HandleRevertClick(Sender: TObject);
-    procedure HandleSaveClick(Sender: TObject);
     procedure HandleRowsResize(Sender: TObject);
     procedure HandleSearch(Sender: TObject);
     procedure Lay;
@@ -69,25 +66,25 @@ type
     destructor Destroy; override;
     procedure AddPage(const AId: string; AFrame: TControl);
     procedure AddTool(const APages: string; AFrame: TControl);
-    procedure ShowChanges(AModified: Boolean; const AReason: string);
+    procedure ShowRefusal(const AReason: string);
     procedure Bind(const AStore: ITyOptionStore);
     procedure Unbind;
-    procedure CommitPending;
+    function CommitPending: Boolean;
     procedure OpenPage(const AId: string);
     procedure Poll;
+    procedure Refill;
     procedure Reveal(const AId: string);
+    procedure RevealSoon(const AId: string);
     procedure Search(const AText: string);
     function RowOf(const AId: string): TTyOptionRowFrame;
     function ShownIds: TStringArray;
-    property OnRevert: TNotifyEvent read FOnRevert write FOnRevert;
-    property OnSave: TNotifyEvent read FOnSave write FOnSave;
     property Page: string read FPage;
   end;
 
 resourcestring
   OptionsNothingFound = 'No option matches.';
   OptionsFoundFormat = '%d options match';
-  OptionsUnsaved = 'There are changes that are not saved.';
+  OptionsRefused = 'A value cannot be used. Its reason stands below it.';
 
 implementation
 
@@ -116,8 +113,6 @@ begin
   PagesView.Images := TyFPCodeIcons.Images;
   PagesView.OnChange := @HandlePageChange;
   SearchBox.OnInvokeSearch := @HandleSearch;
-  SaveButton.OnClick := @HandleSaveClick;
-  RevertButton.OnClick := @HandleRevertClick;
   RowsBox.OnResize := @HandleRowsResize;
 end;
 
@@ -144,31 +139,9 @@ begin
   AFrame.Parent := ToolHost;
 end;
 
-procedure TTyOptionsFrame.ShowChanges(AModified: Boolean;
-  const AReason: string);
+procedure TTyOptionsFrame.ShowRefusal(const AReason: string);
 begin
-  FooterPanel.Visible := True;
-  SaveButton.Enabled := AModified;
-  RevertButton.Enabled := AModified;
-  if AReason <> '' then
-    ChangesLabel.Caption := AReason
-  else if AModified then
-    ChangesLabel.Caption := OptionsUnsaved
-  else
-    ChangesLabel.Caption := '';
-end;
-
-procedure TTyOptionsFrame.HandleSaveClick(Sender: TObject);
-begin
-  CommitPending;
-  if Assigned(FOnSave) then
-    FOnSave(Self);
-end;
-
-procedure TTyOptionsFrame.HandleRevertClick(Sender: TObject);
-begin
-  if Assigned(FOnRevert) then
-    FOnRevert(Self);
+  RefusalLabel.Caption := AReason;
 end;
 
 procedure TTyOptionsFrame.Bind(const AStore: ITyOptionStore);
@@ -565,7 +538,31 @@ begin
 end;
 
 procedure TTyOptionsFrame.Poll;
+var
+  Wanted: string;
 begin
+  ShowValues;
+  if (FWanted = '') or not GetParentForm(Self).Visible then
+    Exit;
+  Wanted := FWanted;
+  FWanted := '';
+  Reveal(Wanted);
+end;
+
+procedure TTyOptionsFrame.RevealSoon(const AId: string);
+begin
+  FWanted := AId;
+end;
+
+procedure TTyOptionsFrame.Refill;
+var
+  Row: TTyOptionRowFrame;
+begin
+  FWanted := '';
+  ShowRefusal('');
+  for Row in FShown do
+    Row.ShowReason('');
+  FRevision := -1;
   ShowValues;
 end;
 
@@ -590,13 +587,20 @@ begin
   Refit;
 end;
 
-procedure TTyOptionsFrame.CommitPending;
+function TTyOptionsFrame.CommitPending: Boolean;
 var
   Row: TTyOptionRowFrame;
 begin
   for Row in FShown do
     if Row.Kind in [okNumber, okText, okFolder, okFile, okPath] then
       Row.Commit;
+  Result := True;
+  for Row in FShown do
+    Result := Result and not Row.ReasonLabel.Visible;
+  if Result then
+    ShowRefusal('')
+  else
+    ShowRefusal(OptionsRefused);
 end;
 
 function TTyOptionsFrame.RowOf(const AId: string): TTyOptionRowFrame;

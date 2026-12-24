@@ -5,7 +5,7 @@ unit test_mainform_tabkinds;
 interface
 
 uses
-  Classes, SysUtils, Types, Controls, Menus, Clipbrd, fpcunit, testregistry,
+  Forms, Classes, SysUtils, Types, Controls, Menus, Clipbrd, fpcunit, testregistry,
   tyControls.TabSet, tyControls.ToolWindows, tyControls.TreeView,
   tyControls.Memo, tyControls.Button, tyControls.ListGroupPanel,
   tyControls.Steps, tyControls.Alert, tyControls.Empty,
@@ -102,6 +102,7 @@ type
     function TreeText(ATree: TTyTreeView): string;
     function TreeIconOf(ATree: TTyTreeView; const AText: string): string;
     function TargetDir: string;
+    function Shown(AFrame: TControl): Boolean;
     function FileCount(const ADir: string): Integer;
     procedure ChooseFromMenu(const ATop, ACaption: string);
     procedure ChooseTemplate(const ADisplayName: string);
@@ -113,17 +114,17 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
-    procedure NewItemOpensAFlowTab;
-    procedure EveryEntryOpensTheSameNewItemTab;
+    procedure NewItemOpensADialog;
+    procedure EveryEntryOpensTheNewDialog;
     procedure NextWaitsForATemplate;
     procedure TemplatesListByCategory;
     procedure InputsFollowTheChosenTemplate;
     procedure ANewProjectGetsAFolderOfItsOwn;
     procedure TheFolderDialogFillsTheTargetFolder;
-    procedure CreatingWritesTheFilesAndClosesTheTab;
+    procedure CreatingWritesTheFilesAndClosesTheDialog;
     procedure AConflictingFileDisablesCreate;
-    procedure ClosingBeforeCreateWritesNothing;
-    procedure ATemplateRowChoosesItsTemplateInTheOpenFlow;
+    procedure CancelBeforeCreateWritesNothing;
+    procedure ATemplateRowOpensTheDialogWithItsTemplate;
     procedure AParameterNameThatIsNotAnIdentifierGetsItsOwnEdit;
     procedure ParametersDifferingOnlyInCaseGetTheirOwnEdits;
     procedure AnUnavailableTemplateShowsItsReason;
@@ -138,7 +139,7 @@ type
     procedure DeployToTheBuildFolderIsRefused;
     procedure DeployToARelativeFolderLandsUnderTheProject;
     procedure TheDeployFolderDialogFillsTheDestination;
-    procedure EveryEntryOpensTheSameDeployTab;
+    procedure EveryEntryOpensTheDeployDialog;
     procedure ADeployWaitsForItsPreHookOnThePollTick;
     procedure AFailedPreHookIsShownInTheFlow;
     procedure AReopenedFlowResumesAnUnfinishedDeploy;
@@ -842,12 +843,12 @@ begin
   ChooseViewMenu('API Explorer');
   PollTwiceKeepingTheSplitHidden('API Explorer', ExplorerFrame);
   Menu := FForm.FindComponent('MainMenu') as TMainMenu;
-  Menu.Items.Find('&Project').Find('New Project or Item...').Click;
+  Menu.Items.Find('&Tools').Find('Designer Packages...').Click;
   FForm.Poll;
-  AssertTrue('New Item opened a flow tab',
+  AssertTrue('the packages opened a flow tab',
     FForm.EditorTabs[FForm.EditorTabs.Active].Kind = etkFlow);
-  PollTwiceKeepingTheSplitHidden('New Item',
-    FindOwnedComponent(FForm, 'NewItemFlowFrame') as TControl);
+  PollTwiceKeepingTheSplitHidden('Designer Packages',
+    FindOwnedComponent(FForm, 'DesignerPackagesFrame') as TControl);
   FForm.ActivateTab(FForm.EditorTabs.IndexOfPath(FRoot + 'a.pas'));
   FForm.Poll;
   AssertEquals('the split comes back with the code tab', 2,
@@ -982,6 +983,12 @@ begin
       Exit(ATree.Items[Index].ImageName);
 end;
 
+function TMainFormFlowTabsTests.Shown(AFrame: TControl): Boolean;
+begin
+  Result := (GetParentForm(AFrame) <> FForm) and
+    GetParentForm(AFrame).Visible;
+end;
+
 function TMainFormFlowTabsTests.TargetDir: string;
 begin
   Result := FRoot + 'target';
@@ -1051,50 +1058,39 @@ begin
   Press(Frame.NextButton);
 end;
 
-procedure TMainFormFlowTabsTests.NewItemOpensAFlowTab;
+procedure TMainFormFlowTabsTests.NewItemOpensADialog;
 var
   Frame: TTyNewItemFlowFrame;
+  Tabs: Integer;
 begin
+  Tabs := FForm.EditorTabs.Count;
   ChooseFromMenu('&Project', 'New Project or Item...');
   Frame := NewItemFrame;
-  AssertTrue('the active tab is a flow tab',
-    FForm.EditorTabs[FForm.EditorTabs.Active].Kind = etkFlow);
-  AssertEquals('it is called New Item', 'New Item',
-    FForm.EditorTabs.Caption(FForm.EditorTabs.Active));
-  AssertTrue('its frame shows', Frame.Visible);
-  AssertFalse('the code editor steps aside',
-    (FindOwnedComponent(FForm, 'CodeEditor') as TATSynEdit).Visible);
+  AssertTrue('it is shown', Shown(Frame));
+  AssertEquals('it is called as in the menu', 'New Project or Item',
+    GetParentForm(Frame).Caption);
+  AssertEquals('no tab is taken', Tabs, FForm.EditorTabs.Count);
   AssertEquals('it starts on the template step', 0, Frame.FlowSteps.StepIndex);
   AssertEquals('there are three steps', 3, Frame.FlowSteps.Items.Count);
   AssertTrue('the steps run horizontally',
     Frame.FlowSteps.Orientation = soHorizontal);
 end;
 
-procedure TMainFormFlowTabsTests.EveryEntryOpensTheSameNewItemTab;
-var
-  Count, Index: Integer;
+procedure TMainFormFlowTabsTests.EveryEntryOpensTheNewDialog;
 begin
   FForm.WelcomeFrame.ClickLinkForTest('tyfpcode:new-from-template');
-  AssertEquals('the link''s own click opens nothing', -1,
-    FForm.EditorTabs.IndexOfFlow('new-item'));
+  AssertNull('the link''s own click opens nothing',
+    FindOwnedComponent(FForm, 'NewItemFlowFrame'));
   FForm.Poll;
-  Index := FForm.EditorTabs.IndexOfFlow('new-item');
-  AssertTrue('the Welcome link opens the flow', Index >= 0);
-  AssertTrue('the tab closes', FForm.CloseTab(Index));
+  AssertTrue('the Welcome link opens it', Shown(NewItemFrame));
+  Press(NewItemFrame.CancelButton);
+  AssertFalse('Cancel closes it', Shown(NewItemFrame));
   FForm.FilterCommandCenter('new item');
   FForm.InvokeQuickPickItemForTest('workbench.newitem');
-  Index := FForm.EditorTabs.IndexOfFlow('new-item');
-  AssertTrue('the command opens the flow', Index >= 0);
-  AssertTrue('the tab closes again', FForm.CloseTab(Index));
+  AssertTrue('the command opens it', Shown(NewItemFrame));
+  Press(NewItemFrame.CancelButton);
   ChooseFromMenu('&Project', 'New Project or Item...');
-  AssertTrue('the menu opens the flow',
-    FForm.EditorTabs.IndexOfFlow('new-item') >= 0);
-  ChooseFromMenu('&Project', 'New Project or Item...');
-  Count := 0;
-  for Index := 0 to FForm.EditorTabs.Count - 1 do
-    if FForm.EditorTabs[Index].Kind = etkFlow then
-      Inc(Count);
-  AssertEquals('the menu and the command reuse the one tab', 1, Count);
+  AssertTrue('the menu opens it', Shown(NewItemFrame));
 end;
 
 procedure TMainFormFlowTabsTests.NextWaitsForATemplate;
@@ -1217,7 +1213,7 @@ begin
     Frame.TargetFolderEdit.Text);
 end;
 
-procedure TMainFormFlowTabsTests.CreatingWritesTheFilesAndClosesTheTab;
+procedure TMainFormFlowTabsTests.CreatingWritesTheFilesAndClosesTheDialog;
 var
   Frame: TTyNewItemFlowFrame;
 begin
@@ -1240,16 +1236,13 @@ begin
     FileExists(IncludeTrailingPathDelimiter(TargetDir) + 'Hello.lpr'));
   AssertTrue('and its unit',
     FileExists(IncludeTrailingPathDelimiter(TargetDir) + 'mainunit.pas'));
-  AssertTrue('the click itself leaves the tab',
-    FForm.EditorTabs.IndexOfFlow('new-item') >= 0);
+  AssertTrue('the click itself leaves the dialog', Shown(Frame));
   AssertEquals('creating pops no dialog', 0, FDialogs.Messages.Count);
   AssertTrue('no staging folder is left behind',
     not DirectoryExists(Frame.StagingRoot) or
     (FileCount(Frame.StagingRoot) = 0));
   FForm.Poll;
-  AssertEquals('the next poll tick closes the tab', -1,
-    FForm.EditorTabs.IndexOfFlow('new-item'));
-  AssertFalse('the frame hides with its tab', Frame.Visible);
+  AssertFalse('the next poll tick closes it', Shown(Frame));
 end;
 
 procedure TMainFormFlowTabsTests.AConflictingFileDisablesCreate;
@@ -1276,32 +1269,26 @@ begin
     'program somebody_elses;'#10'begin'#10'end.'#10,
     string(ReadTestFile(Existing)));
   FForm.Poll;
-  AssertTrue('the tab stays open',
-    FForm.EditorTabs.IndexOfFlow('new-item') >= 0);
+  AssertTrue('the dialog stays open', Shown(Frame));
   Press(Frame.BackButton);
   AssertEquals('Back returns to the details', 1, Frame.FlowSteps.StepIndex);
 end;
 
-procedure TMainFormFlowTabsTests.ClosingBeforeCreateWritesNothing;
+procedure TMainFormFlowTabsTests.CancelBeforeCreateWritesNothing;
 begin
   AssertTrue('make the target folder', ForceDirectories(TargetDir));
   ToPreview('Hello');
-  AssertTrue('the tab closes',
-    FForm.CloseTab(FForm.EditorTabs.IndexOfFlow('new-item')));
+  Press(NewItemFrame.CancelButton);
+  AssertFalse('the dialog closes', Shown(NewItemFrame));
   AssertEquals('nothing was asked', 0, FDialogs.UnsavedPrompts);
   AssertEquals('nothing was written', 0, FileCount(TargetDir));
-  AssertFalse('the frame hides', NewItemFrame.Visible);
 end;
 
-procedure TMainFormFlowTabsTests.ATemplateRowChoosesItsTemplateInTheOpenFlow;
+procedure TMainFormFlowTabsTests.ATemplateRowOpensTheDialogWithItsTemplate;
 var
-  Frame: TTyNewItemFlowFrame;
   Index: Integer;
   TemplateId: string;
 begin
-  ChooseFromMenu('&Project', 'New Project or Item...');
-  Frame := NewItemFrame;
-  AssertEquals('no template yet', '', Frame.ChosenId);
   for Index := 0 to FForm.Controller.TemplateCatalog.Count - 1 do
     if FForm.Controller.TemplateCatalog.Manifests[Index].DisplayName =
       'Console Project' then
@@ -1309,10 +1296,9 @@ begin
         .TemplateId;
   FForm.FilterCommandCenter('console');
   FForm.InvokeQuickPickItemForTest(TemplateId);
-  AssertEquals('the reused tab chose it', TemplateId, Frame.ChosenId);
-  AssertTrue('so Next is ready', Frame.NextButton.Enabled);
-  AssertEquals('still one flow tab', FForm.EditorTabs.Active,
-    FForm.EditorTabs.IndexOfFlow('new-item'));
+  AssertTrue('the dialog is shown', Shown(NewItemFrame));
+  AssertEquals('it chose it', TemplateId, NewItemFrame.ChosenId);
+  AssertTrue('so Next is ready', NewItemFrame.NextButton.Enabled);
 end;
 
 procedure TMainFormFlowTabsTests.AParameterNameThatIsNotAnIdentifierGetsItsOwnEdit;
@@ -1419,8 +1405,7 @@ begin
   OpenExportProject;
   ChooseFromMenu('&File', 'Export as Lazarus Template...');
   Frame := ExportFrame;
-  AssertTrue('the active tab is the export flow',
-    FForm.EditorTabs[FForm.EditorTabs.Active].Id = 'export-lazarus');
+  AssertTrue('the dialog is shown', Shown(Frame));
   AssertEquals('there are two steps', 2, Frame.FlowSteps.Items.Count);
   Target := FRoot + 'export-target';
   Press(Frame.NextButton);
@@ -1443,11 +1428,9 @@ begin
   AssertTrue('no raw project name survives the landed program: ' +
     LandedText, Pos('example', LandedText) = 0);
   AssertEquals('exporting pops no dialog', 0, FDialogs.Messages.Count);
-  AssertTrue('the click itself leaves the tab',
-    FForm.EditorTabs.IndexOfFlow('export-lazarus') >= 0);
+  AssertTrue('the click itself leaves the dialog', Shown(Frame));
   FForm.Poll;
-  AssertEquals('the next poll tick closes the tab', -1,
-    FForm.EditorTabs.IndexOfFlow('export-lazarus'));
+  AssertFalse('the next poll tick closes it', Shown(Frame));
 end;
 
 procedure TMainFormFlowTabsTests.ExportWithoutAProjectWritesNothing;
@@ -1598,10 +1581,9 @@ begin
   Destination := FRoot + 'deployed';
   ChooseFromMenu('&Run', 'Deploy...');
   Frame := DeployFrame;
-  AssertTrue('the active tab is the deploy flow',
-    FForm.EditorTabs[FForm.EditorTabs.Active].Id = 'deploy');
-  AssertEquals('the tab is called Deploy', 'Deploy',
-    FForm.EditorTabs[FForm.EditorTabs.Active].Title);
+  AssertTrue('the dialog is shown', Shown(Frame));
+  AssertEquals('it is called Deploy', 'Deploy',
+    GetParentForm(Frame).Caption);
   AssertEquals('there are three steps', 3, Frame.FlowSteps.Items.Count);
   AssertEquals('it starts on the target', 0, Frame.FlowSteps.StepIndex);
   Frame.TargetNameEdit.Text := 'lab';
@@ -1639,8 +1621,7 @@ begin
   Press(Frame.NextButton);
   AssertTrue('Done finishes the flow', Frame.Finished);
   FForm.Poll;
-  AssertEquals('the poll tick closes the tab', -1,
-    FForm.EditorTabs.IndexOfFlow('deploy'));
+  AssertFalse('the poll tick closes it', Shown(Frame));
 end;
 
 procedure TMainFormFlowTabsTests.DeployWithoutABuildSaysSo;
@@ -1762,23 +1743,17 @@ begin
     Frame.DestinationEdit.Text);
 end;
 
-procedure TMainFormFlowTabsTests.EveryEntryOpensTheSameDeployTab;
-var
-  Index: Integer;
+procedure TMainFormFlowTabsTests.EveryEntryOpensTheDeployDialog;
 begin
   ChooseFromMenu('&Run', 'Deploy...');
-  Index := FForm.EditorTabs.IndexOfFlow('deploy');
-  AssertTrue('the menu opens the flow', Index >= 0);
-  DeployFrame.TargetNameEdit.Text := 'kept while open';
+  AssertTrue('the menu opens it', Shown(DeployFrame));
+  DeployFrame.TargetNameEdit.Text := 'typed';
+  Press(DeployFrame.CancelButton);
+  AssertFalse('Cancel closes it', Shown(DeployFrame));
   FForm.FilterCommandCenter('deploy');
   FForm.InvokeQuickPickItemForTest('workbench.deploy');
-  AssertEquals('the command shows the same tab', Index,
-    FForm.EditorTabs.IndexOfFlow('deploy'));
-  AssertEquals('an open flow keeps what was typed', 'kept while open',
-    DeployFrame.TargetNameEdit.Text);
-  AssertTrue('the tab closes', FForm.CloseTab(Index));
-  ChooseFromMenu('&Run', 'Deploy...');
-  AssertEquals('a reopened flow starts again', 'local-copy',
+  AssertTrue('the command opens it', Shown(DeployFrame));
+  AssertEquals('it starts again', 'local-copy',
     DeployFrame.TargetNameEdit.Text);
 end;
 
@@ -1848,8 +1823,8 @@ begin
   Frame := DeployFrame;
   Press(Frame.NextButton);
   AssertTrue('the flow waits for the hook', Frame.Waiting);
-  AssertTrue('the tab closes', FForm.CloseTab(
-    FForm.EditorTabs.IndexOfFlow('deploy')));
+  Press(Frame.CancelButton);
+  AssertFalse('the dialog closes', Shown(Frame));
   ChooseFromMenu('&Run', 'Deploy...');
   AssertEquals('the reopened flow shows the Deploy step', 2,
     Frame.FlowSteps.StepIndex);
