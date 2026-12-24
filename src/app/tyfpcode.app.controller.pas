@@ -18,7 +18,8 @@ uses
   tyfpcode.core.workspaceedit, tyfpcode.core.workspacegraph,
   tyfpcode.core.backgroundsearch, tyfpcode.core.workspacesearch,
   tyfpcode.lazarus.lpkprovider,
-  tyfpcode.core.setaside, tyfpcode.debug.client, tyfpcode.debug.payload,
+  tyfpcode.core.setaside, tyfpcode.debug.breakpointdetail,
+  tyfpcode.debug.client, tyfpcode.debug.payload,
   tyfpcode.term.session, tyfpcode.term.store, tyfpcode.term.task,
   tyfpcode.term.commandtask, tyfpcode.term.history, tyfpcode.term.variables,
   tyfpcode.term.tools, tyfpcode.term.crashledger,
@@ -365,8 +366,15 @@ type
     FDebug: TTyDebugClient;
     FBookmarks: TTyLineMarks;
     FBreakpoints: TTyLineMarks;
+    FDebugExceptions: TTyDebugExceptions;
+    FDebugSetSeen: Integer;
+    FRunToFile: string;
+    FRunToLine: Integer;
+    FWatches: TStringArray;
+    FWatchRevision: Integer;
     FCodings: TStringList;
     FDebugFrame: Integer;
+    FDebugFrameWaits: Boolean;
     FDebugOutputPath: string;
     FDebugOutputRead: Int64;
     FDebugReported: Boolean;
@@ -712,6 +720,9 @@ type
     procedure FollowSymbols;
     procedure AskForUnits;
     procedure SendBreakpoints(const AFileName: string);
+    procedure AskWatches;
+    function FirstFrameWithSource: Integer;
+    procedure EnsureDebugClient;
     procedure PollDebugging;
     procedure ReadDebugOutput;
     function GetDebugging: Boolean;
@@ -867,9 +878,26 @@ type
     function BuildProject(const AProjectPath: string;
       AIntent: TBuildIntent): Boolean;
     function BuildAll: Boolean;
+    function BreakpointDetail(const AFileName: string;
+      ALine: Integer): TTyBreakpointDetail;
+    procedure SetBreakpointDetail(const AFileName: string; ALine: Integer;
+      const ADetail: TTyBreakpointDetail);
+    procedure RemoveBreakpoint(const AFileName: string; ALine: Integer);
+    procedure RemoveAllBreakpoints;
+    function WatchList: TStringArray;
+    procedure SetWatchList(const AExpressions: array of string);
+    procedure AddWatch(const AExpression: string);
+    procedure ChangeWatch(AIndex: Integer; const AExpression: string);
+    function WatchAt(AIndex: Integer): TTyDebugWatch;
+    function RunToCursor(const AFileName: string; ALine: Integer): Boolean;
+    procedure ForgetRunToCursor;
+    procedure ChangeValue(const AExpression, AValue: string);
+    procedure SetDebugExceptions(const AExceptions: TTyDebugExceptions);
+    property WatchRevision: Integer read FWatchRevision;
     function ToggleBreakpoint(const AFileName: string;
       ALine: Integer): Boolean;
     function BreakpointLines(const AFileName: string): TTyBreakpointLines;
+    function BreakpointsOf(const AFileName: string): TTyDebugBreakpointLines;
     function ToggleBookmark(ALine: Integer;
       ANumber: Integer = LineMarkFree): Boolean;
     function TryBookmarkStep(ALine: Integer; AForward: Boolean;
@@ -1530,6 +1558,7 @@ begin
     UnitCacheFileName);
   FBookmarks := TTyLineMarks.Create;
   FBreakpoints := TTyLineMarks.Create;
+  FDebugExceptions.Stop := True;
   FCodings := TStringList.Create;
   FDependencies := TStringList.Create;
   FDependencies.OwnsObjects := True;
@@ -8496,7 +8525,167 @@ end;
 procedure TAppController.SendBreakpoints(const AFileName: string);
 begin
   if Assigned(FDebug) then
-    FDebug.SetBreakpoints(AFileName, BreakpointLines(AFileName));
+    FDebug.SetBreakpoints(AFileName, BreakpointsOf(AFileName));
+end;
+
+function TAppController.BreakpointsOf(
+  const AFileName: string): TTyDebugBreakpointLines;
+var
+  Detail: TTyBreakpointDetail;
+  Mark: TTyLineMark;
+begin
+  Result := nil;
+  for Mark in FBreakpoints.MarksOf(AFileName) do
+  begin
+    Detail := ReadBreakpointDetail(Mark.Note);
+    if not Detail.Enabled then
+      Continue;
+    SetLength(Result, Length(Result) + 1);
+    Result[High(Result)].Line := Mark.Line;
+    Result[High(Result)].Condition := Detail.Condition;
+    Result[High(Result)].PassCount := Detail.PassCount;
+  end;
+end;
+
+function TAppController.BreakpointDetail(const AFileName: string;
+  ALine: Integer): TTyBreakpointDetail;
+begin
+  Result := ReadBreakpointDetail(FBreakpoints.NoteOf(AFileName, ALine));
+end;
+
+procedure TAppController.SetBreakpointDetail(const AFileName: string;
+  ALine: Integer; const ADetail: TTyBreakpointDetail);
+begin
+  if not FBreakpoints.HasMark(AFileName, ALine) then
+    FBreakpoints.Put(AFileName, ALine);
+  FBreakpoints.SetNote(AFileName, ALine, WriteBreakpointDetail(ADetail));
+  SendBreakpoints(AFileName);
+end;
+
+procedure TAppController.RemoveBreakpoint(const AFileName: string;
+  ALine: Integer);
+begin
+  if FBreakpoints.Remove(AFileName, ALine) then
+    SendBreakpoints(AFileName);
+end;
+
+procedure TAppController.RemoveAllBreakpoints;
+var
+  Place: TTyPlacedMark;
+  Places: TTyPlacedMarks;
+begin
+  Places := FBreakpoints.All;
+  FBreakpoints.RemoveAll;
+  for Place in Places do
+    SendBreakpoints(Place.Path);
+end;
+
+function TAppController.WatchList: TStringArray;
+begin
+  Result := Copy(FWatches);
+end;
+
+procedure TAppController.SetWatchList(const AExpressions: array of string);
+var
+  Expression: string;
+begin
+  FWatches := nil;
+  for Expression in AExpressions do
+    if Trim(Expression) <> '' then
+      Insert(Trim(Expression), FWatches, Length(FWatches));
+  Inc(FWatchRevision);
+  AskWatches;
+end;
+
+procedure TAppController.AddWatch(const AExpression: string);
+var
+  Known: string;
+begin
+  if Trim(AExpression) = '' then
+    Exit;
+  for Known in FWatches do
+    if SameText(Known, Trim(AExpression)) then
+      Exit;
+  ChangeWatch(Length(FWatches), AExpression);
+end;
+
+procedure TAppController.ChangeWatch(AIndex: Integer;
+  const AExpression: string);
+begin
+  if (AIndex < 0) or (AIndex > Length(FWatches)) then
+    Exit;
+  if Trim(AExpression) = '' then
+  begin
+    if AIndex < Length(FWatches) then
+      Delete(FWatches, AIndex, 1);
+  end
+  else if AIndex = Length(FWatches) then
+    Insert(Trim(AExpression), FWatches, AIndex)
+  else
+    FWatches[AIndex] := Trim(AExpression);
+  Inc(FWatchRevision);
+  AskWatches;
+end;
+
+function TAppController.WatchAt(AIndex: Integer): TTyDebugWatch;
+begin
+  Result := Default(TTyDebugWatch);
+  if (AIndex < 0) or (AIndex > High(FWatches)) then
+    Exit;
+  if not Assigned(FDebug) or (FDebug.State <> dcsStopped) or
+    not FDebug.TryWatched(FWatches[AIndex], Result) then
+    Result.Expression := FWatches[AIndex];
+end;
+
+procedure TAppController.AskWatches;
+var
+  Expression: string;
+begin
+  if Assigned(FDebug) and (FDebug.State = dcsStopped) then
+    for Expression in FWatches do
+      FDebug.Watch(Expression, FDebugFrame);
+end;
+
+procedure TAppController.EnsureDebugClient;
+begin
+  if Assigned(FDebug) then
+    Exit;
+  FDebug := TTyDebugClient.Create(FProcesses, DebugAdapterPath);
+  FDebug.SetExceptions(FDebugExceptions);
+end;
+
+function TAppController.RunToCursor(const AFileName: string;
+  ALine: Integer): Boolean;
+begin
+  Result := not Debugging or (DebugState = dcsStopped);
+  if not Result then
+    Exit;
+  if Debugging then
+    FDebug.RunTo(AFileName, ALine)
+  else
+  begin
+    FRunToFile := AFileName;
+    FRunToLine := ALine;
+  end;
+end;
+
+procedure TAppController.ForgetRunToCursor;
+begin
+  FRunToFile := '';
+end;
+
+procedure TAppController.ChangeValue(const AExpression, AValue: string);
+begin
+  if Assigned(FDebug) then
+    FDebug.SetValue(AExpression, AValue, FDebugFrame);
+end;
+
+procedure TAppController.SetDebugExceptions(
+  const AExceptions: TTyDebugExceptions);
+begin
+  FDebugExceptions := AExceptions;
+  if Assigned(FDebug) then
+    FDebug.SetExceptions(AExceptions);
 end;
 
 function TAppController.ToggleBreakpoint(const AFileName: string;
@@ -8684,8 +8873,7 @@ begin
     Request.Environment[Index] := Plan.ProcessSpec.Environment[Index].Name +
       '=' + Plan.ProcessSpec.Environment[Index].Value;
   Request.OutputPath := FDebugOutputPath;
-  if not Assigned(FDebug) then
-    FDebug := TTyDebugClient.Create(FProcesses, DebugAdapterPath);
+  EnsureDebugClient;
   FollowMarks;
   for Place in FBreakpoints.All do
     SendBreakpoints(Place.Path);
@@ -8695,6 +8883,9 @@ begin
   FDebugFrame := 0;
   FDebugSeenEpoch := 0;
   FDebugReported := False;
+  if FRunToFile <> '' then
+    FDebug.RunTo(FRunToFile, FRunToLine);
+  FRunToFile := '';
   Result := FDebug.Launch(Request);
   if not Result then
     FDialogs.ReportMessage(FDebug.Reason);
@@ -8736,12 +8927,22 @@ begin
     FDebug.Terminate;
 end;
 
+function TAppController.FirstFrameWithSource: Integer;
+begin
+  for Result := 0 to High(FDebug.Frames) do
+    if (FDebug.Frames[Result].FileName <> '') and
+      FileExists(FDebug.Frames[Result].FileName) then
+      Exit;
+  Result := 0;
+end;
+
 procedure TAppController.SelectDebugFrame(AFrame: Integer);
 begin
   if not Assigned(FDebug) or (FDebug.State <> dcsStopped) then
     Exit;
   FDebugFrame := AFrame;
   FDebug.RequestVariables(AFrame);
+  AskWatches;
 end;
 
 function TAppController.PeekValue(const AExpression: string): Boolean;
@@ -8896,7 +9097,25 @@ begin
             NavigateTo(StoppedAt.Line, 1);
         end;
         FDebug.RequestStack;
+        FDebugFrameWaits := StoppedAt.Reason = dsrException;
+        if FDebugFrameWaits then
+          Exit;
         FDebug.RequestVariables(0);
+        AskWatches;
+      end
+      else if FDebugFrameWaits then
+      begin
+        FDebugFrameWaits := Length(FDebug.Frames) = 0;
+        if not FDebugFrameWaits then
+          SelectDebugFrame(FirstFrameWithSource);
+      end
+      else if FDebug.SetCount <> FDebugSetSeen then
+      begin
+        FDebugSetSeen := FDebug.SetCount;
+        if FDebug.SetError <> '' then
+          FDialogs.ReportMessage(FDebug.SetError);
+        FDebug.RequestVariables(FDebugFrame);
+        AskWatches;
       end;
     dcsExited:
       if not FDebugReported then
