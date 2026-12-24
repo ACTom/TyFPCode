@@ -501,7 +501,7 @@ begin
   FPath := ADifference.Spec.Path;
   FIndexId := ADifference.Left.Id;
   FMode := ADifference.Left.Mode;
-  FFilters := True;
+  FFilters := Pos(#13#10, ADifference.Left.Bytes) = 0;
   FContent := TakeChange(ADifference.Comparison, AChange, True);
   if ADifference.Right.Missing then
     FMode := ''
