@@ -11,6 +11,8 @@ uses
 type
   TSymbolScanTests = class(TTestCase)
   private
+    function ReadPart(const AName: string; out APath: string;
+      out AText: UnicodeString): Boolean;
     function Shown(const ALines: array of string;
       AInterfaceOnly: Boolean = False): string;
   published
@@ -22,6 +24,8 @@ type
     procedure BodiesAreSteppedOver;
     procedure TheInterfaceAloneStopsThere;
     procedure AProgramHasNoInterface;
+    procedure IncludedDeclarationsNameTheirFile;
+    procedure UsedUnitsKeepTheirSpelling;
     procedure BrokenTextEnds;
     procedure EveryUnitOfOursNamesItself;
     procedure ItIsFast;
@@ -255,6 +259,47 @@ begin
     'begin',
     '  P;',
     'end.']));
+end;
+
+function TSymbolScanTests.ReadPart(const AName: string; out APath: string;
+  out AText: UnicodeString): Boolean;
+begin
+  APath := 'x/' + AName;
+  case AName of
+    'heads.inc': AText := '{$I consts.inc}'#10'procedure FromHeads;'#10;
+    'consts.inc': AText := 'const'#10'  Deep = 1;'#10;
+    'itself.inc': AText := '{$I itself.inc}'#10;
+  else
+    AText := '';
+  end;
+  Result := AText <> '';
+end;
+
+procedure TSymbolScanTests.IncludedDeclarationsNameTheirFile;
+var
+  Scanned: TTyScannedUnit;
+  Symbol: TTyScannedSymbol;
+  Text: string;
+begin
+  Scanned := ScanSymbols('unit a;'#10'interface'#10'{$I heads.inc}'#10 +
+    '{$I missing.inc}{$I+}{$I %DATE%}(*$include ''itself.inc''*)'#10 +
+    'procedure Own;'#10'implementation'#10'end.', False, @ReadPart);
+  Text := '';
+  for Symbol in Scanned.Symbols do
+    if Symbol.Source = 0 then
+      Text := Text + Format('a:%d %s|', [Symbol.Line, Symbol.Name])
+    else
+      Text := Text + Format('%s:%d %s|', [
+        Scanned.Includes[Symbol.Source - 1], Symbol.Line, Symbol.Name]);
+  AssertEquals('each has the file and line it stands on',
+    'a:1 a|x/consts.inc:2 Deep|x/heads.inc:2 FromHeads|a:5 Own|', Text);
+end;
+
+procedure TSymbolScanTests.UsedUnitsKeepTheirSpelling;
+begin
+  AssertEquals('both clauses', 'SysUtils,My.Unit,b,Last', string.Join(',',
+    ScanSymbols('unit a; interface uses SysUtils, My.Unit, b in ''x/b.pas'';'
+    + ' implementation uses Last; end.').UsedUnits));
 end;
 
 procedure TSymbolScanTests.BrokenTextEnds;

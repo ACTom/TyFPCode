@@ -18,6 +18,7 @@ type
     Kind: TTySymbolKind;
     Line: Integer;
     Column: Integer;
+    Source: Integer;
     InInterface: Boolean;
   end;
 
@@ -27,12 +28,19 @@ type
     UnitName: string;
     IsUnit: Boolean;
     Symbols: TTyScannedSymbols;
+    Includes: TStringArray;
+    UsedUnits: TStringArray;
   end;
 
+  TTyIncludeReader = function(const AName: string; out APath: string;
+    out AText: UnicodeString): Boolean of object;
+
 function ScanSymbols(const AText: UnicodeString;
-  AInterfaceOnly: Boolean = False): TTyScannedUnit;
+  AInterfaceOnly: Boolean = False;
+  AInclude: TTyIncludeReader = nil): TTyScannedUnit;
 
 const
+  DeepestInclude = 8;
   SymbolIcons: array[TTySymbolKind] of string = ('file-code', 'box',
     'table-properties', 'plug', 'type', 'list', 'square-function',
     'square-function', 'wrench', 'tag', 'pi', 'variable');
@@ -49,6 +57,7 @@ type
     Length: Integer;
     Line: Integer;
     Column: Integer;
+    Source: Integer;
     Low: string;
   end;
 
@@ -56,12 +65,13 @@ type
   private
     FAt: Integer;
     FCount: Integer;
+    FInclude: TTyIncludeReader;
     FInInterface: Boolean;
     FInterfaceOnly: Boolean;
     FKnown: Integer;
     FLexer: TTyLineLexer;
     FResult: TTyScannedUnit;
-    FText: UnicodeString;
+    FTexts: array of UnicodeString;
     FTokens: array of TTyScanToken;
     function Done: Boolean;
     function Is_(const AWord: string): Boolean;
@@ -71,9 +81,12 @@ type
     function QualifiedName(out ALast: Integer; out ADotted: Boolean): string;
     procedure Add(const AName, AOwner: string; AKind: TTySymbolKind;
       AToken: Integer);
-    procedure AddTokens(const ALine: UnicodeString; AStart, ALine_: Integer;
-      var AState: Integer; out AStops: Boolean);
-    procedure Read;
+    procedure AddTokens(const ALine: UnicodeString; ASource, AStart,
+      ALine_, ADepth: Integer; var AState: Integer; out AStops: Boolean);
+    procedure Read(ASource, ADepth: Integer; out AStops: Boolean);
+    procedure ReadInclude(const ADirective: UnicodeString; ADepth: Integer;
+      out AStops: Boolean);
+    procedure ScanUses;
     procedure ScanConstants(AKind: TTySymbolKind);
     procedure ScanDeclarations;
     procedure ScanEnum;
@@ -92,7 +105,8 @@ type
     procedure SkipTypeOf;
     procedure Step;
   public
-    constructor Create(const AText: UnicodeString; AInterfaceOnly: Boolean);
+    constructor Create(const AText: UnicodeString; AInterfaceOnly: Boolean;
+      AInclude: TTyIncludeReader);
     function Run: TTyScannedUnit;
   end;
 
@@ -110,16 +124,63 @@ begin
 end;
 
 constructor TTySymbolScanner.Create(const AText: UnicodeString;
-  AInterfaceOnly: Boolean);
+  AInterfaceOnly: Boolean; AInclude: TTyIncludeReader);
 begin
   inherited Create;
-  FText := AText;
+  SetLength(FTexts, 1);
+  FTexts[0] := AText;
+  FInclude := AInclude;
   FInterfaceOnly := AInterfaceOnly;
   FLexer := LineLexerForFile('a.pas');
 end;
 
-procedure TTySymbolScanner.AddTokens(const ALine: UnicodeString; AStart,
-  ALine_: Integer; var AState: Integer; out AStops: Boolean);
+function IncludedName(const ADirective: UnicodeString): string;
+var
+  First, Last: Integer;
+begin
+  Result := '';
+  First := 1;
+  Last := Length(ADirective);
+  while (First <= Last) and (ADirective[First] <> '$') do
+    Inc(First);
+  Inc(First);
+  if SameText(UTF8Encode(Copy(ADirective, First, 8)), 'include ') then
+    Inc(First, 8)
+  else if SameText(UTF8Encode(Copy(ADirective, First, 2)), 'i ') then
+    Inc(First, 2)
+  else
+    Exit;
+  while (Last > First) and ((ADirective[Last] = '}') or
+    (ADirective[Last] = '*') or (ADirective[Last] = ')')) do
+    Dec(Last);
+  Result := Trim(UTF8Encode(Copy(ADirective, First, Last - First + 1)));
+  if (Length(Result) > 1) and (Result[1] = '''') then
+    Result := Copy(Result, 2, Pos('''', Copy(Result, 2, MaxInt)) - 1);
+  if (Result <> '') and (Result[1] = '%') then
+    Result := '';
+end;
+
+procedure TTySymbolScanner.ReadInclude(const ADirective: UnicodeString;
+  ADepth: Integer; out AStops: Boolean);
+var
+  Name, Path: string;
+  Text: UnicodeString;
+begin
+  AStops := False;
+  if not Assigned(FInclude) or (ADepth >= DeepestInclude) then
+    Exit;
+  Name := IncludedName(ADirective);
+  if (Name = '') or not FInclude(Name, Path, Text) then
+    Exit;
+  SetLength(FTexts, Length(FTexts) + 1);
+  FTexts[High(FTexts)] := Text;
+  SetLength(FResult.Includes, Length(FResult.Includes) + 1);
+  FResult.Includes[High(FResult.Includes)] := Path;
+  Read(High(FTexts), ADepth + 1, AStops);
+end;
+
+procedure TTySymbolScanner.AddTokens(const ALine: UnicodeString; ASource,
+  AStart, ALine_, ADepth: Integer; var AState: Integer; out AStops: Boolean);
 
   procedure Take(AKind: TTyTokenKind; AColumn, ALength: Integer;
     const ALow: string);
@@ -131,6 +192,7 @@ procedure TTySymbolScanner.AddTokens(const ALine: UnicodeString; AStart,
     FTokens[FCount].Length := ALength;
     FTokens[FCount].Line := ALine_;
     FTokens[FCount].Column := AColumn;
+    FTokens[FCount].Source := ASource;
     FTokens[FCount].Low := ALow;
     Inc(FCount);
   end;
@@ -162,30 +224,41 @@ begin
             UTF8Encode(ALine[Token.Start + Index]));
       tkString, tkNumber:
         Take(Token.Kind, Token.Start, Token.Length, '');
+      tkDirective:
+        begin
+          ReadInclude(Copy(ALine, Token.Start, Token.Length), ADepth,
+            AStops);
+          if AStops then
+            Exit;
+        end;
     end;
 end;
 
-procedure TTySymbolScanner.Read;
+procedure TTySymbolScanner.Read(ASource, ADepth: Integer;
+  out AStops: Boolean);
 var
   Finish, Line, Start, State, Stop: Integer;
-  Stops: Boolean;
+  Text: UnicodeString;
 begin
-  Finish := Length(FText);
+  AStops := False;
+  Text := FTexts[ASource];
+  Finish := Length(Text);
   Start := 1;
   Line := 0;
   State := 0;
   while Start <= Finish do
   begin
     Stop := Start;
-    while (Stop <= Finish) and (FText[Stop] <> #10) and
-      (FText[Stop] <> #13) do
+    while (Stop <= Finish) and (Text[Stop] <> #10) and
+      (Text[Stop] <> #13) do
       Inc(Stop);
     Inc(Line);
-    AddTokens(Copy(FText, Start, Stop - Start), Start, Line, State, Stops);
-    if Stops then
+    AddTokens(Copy(Text, Start, Stop - Start), ASource, Start, Line, ADepth,
+      State, AStops);
+    if AStops then
       Exit;
-    if (Stop < Finish) and (FText[Stop] = #13) and
-      (FText[Stop + 1] = #10) then
+    if (Stop < Finish) and (Text[Stop] = #13) and
+      (Text[Stop + 1] = #10) then
       Inc(Stop);
     Start := Stop + 1;
   end;
@@ -218,8 +291,8 @@ end;
 
 function TTySymbolScanner.Raw: string;
 begin
-  Result := UTF8Encode(Copy(FText, FTokens[FAt].Start,
-    FTokens[FAt].Length));
+  Result := UTF8Encode(Copy(FTexts[FTokens[FAt].Source],
+    FTokens[FAt].Start, FTokens[FAt].Length));
   if (Result <> '') and (Result[1] = '&') then
     Delete(Result, 1, 1);
 end;
@@ -236,6 +309,7 @@ begin
   FResult.Symbols[FKnown].Kind := AKind;
   FResult.Symbols[FKnown].Line := FTokens[AToken].Line;
   FResult.Symbols[FKnown].Column := FTokens[AToken].Column;
+  FResult.Symbols[FKnown].Source := FTokens[AToken].Source;
   FResult.Symbols[FKnown].InInterface := FInInterface;
   Inc(FKnown);
 end;
@@ -666,6 +740,31 @@ begin
     SkipBody;
 end;
 
+procedure TTySymbolScanner.ScanUses;
+var
+  Name: string;
+begin
+  Step;
+  while not Done and not Is_(';') do
+  begin
+    Name := '';
+    while not Done and not Is_(',') and not Is_(';') and not Is_('in') do
+    begin
+      Name := Name + Raw;
+      Step;
+    end;
+    while not Done and not Is_(',') and not Is_(';') do
+      Step;
+    if Is_(',') then
+      Step;
+    if Name = '' then
+      Continue;
+    SetLength(FResult.UsedUnits, Length(FResult.UsedUnits) + 1);
+    FResult.UsedUnits[High(FResult.UsedUnits)] := Name;
+  end;
+  Step;
+end;
+
 procedure TTySymbolScanner.ScanHeading;
 var
   First: Integer;
@@ -725,8 +824,9 @@ begin
       Step;
       ScanVariables;
     end
-    else if Is_('uses') or Is_('label') or Is_('exports') or
-      Is_('property') then
+    else if Is_('uses') then
+      ScanUses
+    else if Is_('label') or Is_('exports') or Is_('property') then
       SkipPast(';')
     else if OneOf(FTokens[FAt].Low, RoutineWords) then
       ScanRoutine
@@ -738,8 +838,10 @@ begin
 end;
 
 function TTySymbolScanner.Run: TTyScannedUnit;
+var
+  Stops: Boolean;
 begin
-  Read;
+  Read(0, 0, Stops);
   ScanHeading;
   if not FResult.IsUnit then
     FInInterface := False;
@@ -749,11 +851,11 @@ begin
 end;
 
 function ScanSymbols(const AText: UnicodeString;
-  AInterfaceOnly: Boolean): TTyScannedUnit;
+  AInterfaceOnly: Boolean; AInclude: TTyIncludeReader): TTyScannedUnit;
 var
   Scanner: TTySymbolScanner;
 begin
-  Scanner := TTySymbolScanner.Create(AText, AInterfaceOnly);
+  Scanner := TTySymbolScanner.Create(AText, AInterfaceOnly, AInclude);
   try
     Result := Scanner.Run;
   finally
