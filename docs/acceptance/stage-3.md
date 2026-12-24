@@ -371,6 +371,12 @@ Each new test failed first: `EveryDesignedIconNamesItsSize` reads every form fil
 in both themes. Mutations, each failing the named test: a size taken out of a form file, the size taken out of the
 buttons made in code, the old slot, the old row height, icons of 16 px.
 
+The gate ran at `5432f38` on 2026-12-25 and did not pass in one piece. Its suite passed on the real desktop, 4176
+tests without a failure. The next step asked the new program for its version, and it ended with code 217, which is
+an exception nobody caught (F208). The gate threw the message away. The same program answered 626 times out of 626
+afterwards, eight at a time, and every step of the gate but the suite passed when run again. The gate now prints
+what a failed program said. The full gate of the branches stacked on this one covers it again.
+
 **Window check**, in TyFPCode built from `feature/0.9-icon-sizes`, 0.9.425.0:
 1. The title bar: the icons are as big as those on the left side; both themes.
 2. Open the menus: icons and texts stand apart, rows are not crowded.
