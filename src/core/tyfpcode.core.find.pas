@@ -6,10 +6,13 @@ unit tyfpcode.core.find;
 interface
 
 uses
-  Classes, SysUtils;
+  Classes, SysUtils, uregexpr;
+
+const
+  FindLineLimitMs = QWord(5000);
 
 type
-  TTyFindOption = (tfoCaseSensitive, tfoWholeWord);
+  TTyFindOption = (tfoCaseSensitive, tfoWholeWord, tfoPattern);
   TTyFindOptions = set of TTyFindOption;
 
   TTyFindMatch = record
@@ -24,13 +27,24 @@ type
 
   TTyFinder = class
   private
+    FPattern: TRegExpr;
+    FProblem: string;
+    FStopped: Boolean;
     FText: UnicodeString;
+    function Compiled(const ANeedle: UnicodeString;
+      AOptions: TTyFindOptions): Boolean;
+    function PatternMatches(const ANeedle: UnicodeString;
+      AOptions: TTyFindOptions): TTyFindMatches;
+    function StandsAlone(AOffset, ALength: Integer): Boolean;
     function MatchAt(const ANeedle: UnicodeString;
       AOptions: TTyFindOptions; AOffset: Integer): Boolean;
     function MatchFor(AOffset, ALength: Integer): TTyFindMatch;
     function NextOffset(const ANeedle: UnicodeString;
       AOptions: TTyFindOptions; AFrom: Integer): Integer;
   public
+    destructor Destroy; override;
+    function ReplacementFor(const AMatch: TTyFindMatch; const ANeedle,
+      AReplacement: UnicodeString; AOptions: TTyFindOptions): UnicodeString;
     function CountAll(const ANeedle: UnicodeString;
       AOptions: TTyFindOptions): Integer;
     function FindAll(const ANeedle: UnicodeString;
@@ -45,9 +59,13 @@ type
       AOptions: TTyFindOptions): Integer;
     function ReplaceOne(const AMatch: TTyFindMatch;
       const AReplacement: UnicodeString): Boolean;
+    property Problem: string read FProblem;
+    property Stopped: Boolean read FStopped;
     property Text: UnicodeString read FText write FText;
   end;
 
+function PatternProblem(const ANeedle: UnicodeString;
+  AOptions: TTyFindOptions): string;
 function OffsetForPosition(const AText: UnicodeString;
   ALine, AColumn: Integer): Integer;
 
@@ -148,15 +166,152 @@ begin
     else if UpperWide(FText[AOffset + I - 1]) <> UpperWide(ANeedle[I]) then
       Exit;
   end;
-  if tfoWholeWord in AOptions then
-  begin
-    if (AOffset > 1) and IsWordCharacter(FText[AOffset - 1]) then
-      Exit;
-    if (AOffset + NeedleLength <= System.Length(FText)) and
-      IsWordCharacter(FText[AOffset + NeedleLength]) then
-      Exit;
+  Result := not (tfoWholeWord in AOptions) or
+    StandsAlone(AOffset, NeedleLength);
+end;
+
+function TTyFinder.StandsAlone(AOffset, ALength: Integer): Boolean;
+begin
+  Result := ((AOffset <= 1) or not IsWordCharacter(FText[AOffset - 1])) and
+    ((AOffset + ALength > System.Length(FText)) or
+    not IsWordCharacter(FText[AOffset + ALength]));
+end;
+
+destructor TTyFinder.Destroy;
+begin
+  FPattern.Free;
+  inherited Destroy;
+end;
+
+function PlainProblem(const AText: string): string;
+const
+  Heading = 'TRegExpr compile: ';
+begin
+  Result := AText;
+  if Copy(Result, 1, System.Length(Heading)) = Heading then
+    Delete(Result, 1, System.Length(Heading));
+end;
+
+function TTyFinder.Compiled(const ANeedle: UnicodeString;
+  AOptions: TTyFindOptions): Boolean;
+begin
+  FProblem := '';
+  FStopped := False;
+  if not Assigned(FPattern) then
+    FPattern := TRegExpr.Create;
+  try
+    FPattern.ModifierI := not (tfoCaseSensitive in AOptions);
+    FPattern.ModifierS := False;
+    FPattern.ModifierM := False;
+    FPattern.Expression := ANeedle;
+    FPattern.Compile;
+  except
+    on E: Exception do
+      FProblem := PlainProblem(E.Message);
   end;
-  Result := True;
+  Result := FProblem = '';
+end;
+
+function PatternProblem(const ANeedle: UnicodeString;
+  AOptions: TTyFindOptions): string;
+var
+  Finder: TTyFinder;
+begin
+  Result := '';
+  if (ANeedle = '') or not (tfoPattern in AOptions) then
+    Exit;
+  Finder := TTyFinder.Create;
+  try
+    if not Finder.Compiled(ANeedle, AOptions) then
+      Result := Finder.Problem;
+  finally
+    Finder.Free;
+  end;
+end;
+
+function TTyFinder.PatternMatches(const ANeedle: UnicodeString;
+  AOptions: TTyFindOptions): TTyFindMatches;
+var
+  Count, Line, Start, Stop, Total: Integer;
+  Since: QWord;
+
+  procedure SearchLine;
+  var
+    At, Found: Integer;
+  begin
+    FPattern.InputString := Copy(FText, Start, Stop - Start);
+    At := 1;
+    while (At <= Stop - Start) and FPattern.ExecPos(At) do
+    begin
+      Found := FPattern.MatchLen[0];
+      At := FPattern.MatchPos[0];
+      if (Found = 0) or ((tfoWholeWord in AOptions) and
+        not StandsAlone(Start + At - 1, Found)) then
+      begin
+        Inc(At);
+        Continue;
+      end;
+      if Count = System.Length(Result) then
+        SetLength(Result, Count * 2 + 8);
+      Result[Count].Line := Line;
+      Result[Count].Column := At;
+      Result[Count].Offset := Start + At - 1;
+      Result[Count].Length := Found;
+      Inc(Count);
+      Inc(At, Found);
+    end;
+  end;
+
+begin
+  Result := nil;
+  if (ANeedle = '') or not Compiled(ANeedle, AOptions) then
+    Exit;
+  Count := 0;
+  Line := 0;
+  Start := 1;
+  Total := System.Length(FText);
+  Since := GetTickCount64;
+  while Start <= Total do
+  begin
+    Inc(Line);
+    Stop := Start;
+    while (Stop <= Total) and (FText[Stop] <> #10) and
+      (FText[Stop] <> #13) do
+      Inc(Stop);
+    if Stop > Start then
+      SearchLine;
+    if GetTickCount64 - Since > FindLineLimitMs then
+    begin
+      FStopped := True;
+      Break;
+    end;
+    if (Stop < Total) and (FText[Stop] = #13) and (FText[Stop + 1] = #10) then
+      Inc(Stop);
+    Start := Stop + 1;
+  end;
+  SetLength(Result, Count);
+end;
+
+function TTyFinder.ReplacementFor(const AMatch: TTyFindMatch;
+  const ANeedle, AReplacement: UnicodeString;
+  AOptions: TTyFindOptions): UnicodeString;
+var
+  Start, Stop: Integer;
+begin
+  Result := AReplacement;
+  if not (tfoPattern in AOptions) then
+    Exit;
+  if not Compiled(ANeedle, AOptions) then
+    Exit;
+  Start := AMatch.Offset - AMatch.Column + 1;
+  Stop := AMatch.Offset;
+  while (Stop <= System.Length(FText)) and (FText[Stop] <> #10) and
+    (FText[Stop] <> #13) do
+    Inc(Stop);
+  FPattern.InputString := Copy(FText, Start, Stop - Start);
+  if FPattern.ExecPos(AMatch.Column) and
+    (FPattern.MatchPos[0] = AMatch.Column) then
+    Result := FPattern.Substitute(AReplacement);
 end;
 
 function TTyFinder.NextOffset(const ANeedle: UnicodeString;
@@ -189,10 +344,27 @@ function TTyFinder.FindNext(const ANeedle: UnicodeString;
   out AMatch: TTyFindMatch): Boolean;
 var
   Found, Start: Integer;
+  Match: TTyFindMatch;
+  Matches: TTyFindMatches;
 begin
   AMatch := Default(TTyFindMatch);
   if System.Length(ANeedle) = 0 then
     Exit(False);
+  if tfoPattern in AOptions then
+  begin
+    Matches := PatternMatches(ANeedle, AOptions);
+    if System.Length(Matches) = 0 then
+      Exit(False);
+    AMatch := Matches[0];
+    for Match in Matches do
+      if (Match.Line > ALine) or ((Match.Line = ALine) and
+        (Match.Column >= AColumn)) then
+      begin
+        AMatch := Match;
+        Break;
+      end;
+    Exit(True);
+  end;
   Start := OffsetForPosition(FText, ALine, AColumn);
   if Start < 1 then
     Start := 1;
@@ -210,10 +382,26 @@ function TTyFinder.FindPrevious(const ANeedle: UnicodeString;
   out AMatch: TTyFindMatch): Boolean;
 var
   Best, I, Limit: Integer;
+  Match: TTyFindMatch;
+  Matches: TTyFindMatches;
 begin
   AMatch := Default(TTyFindMatch);
   if System.Length(ANeedle) = 0 then
     Exit(False);
+  if tfoPattern in AOptions then
+  begin
+    Matches := PatternMatches(ANeedle, AOptions);
+    if System.Length(Matches) = 0 then
+      Exit(False);
+    AMatch := Matches[High(Matches)];
+    if (Matches[0].Line < ALine) or ((Matches[0].Line = ALine) and
+      (Matches[0].Column < AColumn)) then
+      for Match in Matches do
+        if (Match.Line < ALine) or ((Match.Line = ALine) and
+          (Match.Column < AColumn)) then
+          AMatch := Match;
+    Exit(True);
+  end;
   Limit := OffsetForPosition(FText, ALine, AColumn) - 1;
   Best := 0;
   for I := 1 to System.Length(FText) do
@@ -241,6 +429,8 @@ begin
   Result := 0;
   if System.Length(ANeedle) = 0 then
     Exit;
+  if tfoPattern in AOptions then
+    Exit(System.Length(PatternMatches(ANeedle, AOptions)));
   I := 1;
   while I <= System.Length(FText) do
   begin
@@ -259,6 +449,8 @@ function TTyFinder.FindAll(const ANeedle: UnicodeString;
 var
   Count, Found, Line, LineStart, Seen: Integer;
 begin
+  if tfoPattern in AOptions then
+    Exit(PatternMatches(ANeedle, AOptions));
   Result := nil;
   Count := 0;
   Line := 1;
@@ -307,11 +499,25 @@ end;
 function TTyFinder.ReplaceAll(const ANeedle, AReplacement: UnicodeString;
   AOptions: TTyFindOptions): Integer;
 var
-  Found, Scan: Integer;
+  Found, Index, Scan: Integer;
+  Matches: TTyFindMatches;
+  Changed: array of UnicodeString;
 begin
   Result := 0;
   if System.Length(ANeedle) = 0 then
     Exit;
+  if tfoPattern in AOptions then
+  begin
+    Matches := PatternMatches(ANeedle, AOptions);
+    Changed := nil;
+    SetLength(Changed, System.Length(Matches));
+    for Index := 0 to High(Matches) do
+      Changed[Index] := ReplacementFor(Matches[Index], ANeedle,
+        AReplacement, AOptions);
+    for Index := High(Matches) downto 0 do
+      ReplaceOne(Matches[Index], Changed[Index]);
+    Exit(System.Length(Matches));
+  end;
   Scan := 1;
   repeat
     Found := NextOffset(ANeedle, AOptions, Scan);
