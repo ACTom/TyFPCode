@@ -1,6 +1,10 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8"
 
+#: tyfpcode.ui.quickpickframe.quickpickbrancheshint
+msgid "Switch to a branch, or name a new one"
+msgstr ""
+
 #: tyfpcode.ui.quickpickframe.quickpickbuildcontexthint
 msgid "Select a project, build mode or target"
 msgstr ""
