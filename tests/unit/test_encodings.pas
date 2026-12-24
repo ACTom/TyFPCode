@@ -31,6 +31,9 @@ type
     procedure ReadingAnotherWayShowsTheSameBytes;
     procedure WritingAnotherWayChangesOnlyTheBytes;
     procedure AReloadKeepsTheChosenEncoding;
+    procedure AChosenUtf16IsDroppedForAFileThatIsNone;
+    procedure ACodePageChosenOverUtf8StaysChosen;
+    procedure AFileWithZeroBytesIsBinary;
     procedure AChosenLineEndingIsWritten;
     procedure MixedLineEndingsCanBeSettled;
   end;
@@ -313,6 +316,58 @@ begin
     Document.Reload;
     AssertTrue('a file that became UTF-8 is read as such',
       Document.Text = #$4E2D);
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TEncodingsTests.AChosenUtf16IsDroppedForAFileThatIsNone;
+var
+  Document: TTyDocument;
+  Path: string;
+begin
+  Path := FileOf('ab'#10'c');
+  Document := TTyDocument.Load(Path);
+  try
+    Document.WriteAs(TextCoding(teUtf16Le));
+    Document.Save;
+    WriteTestFile(Path, 'ab'#10'c');
+    Document.Reload;
+    AssertTrue('git put the plain file back', Document.Text =
+      UnicodeString('ab'#10'c'));
+    AssertEquals(Ord(teUtf8), Ord(Document.Encoding));
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TEncodingsTests.ACodePageChosenOverUtf8StaysChosen;
+var
+  Document: TTyDocument;
+  Path, Reason: string;
+begin
+  Path := FileOf(#$E4#$B8#$AD#$E4#$B8#$AD);
+  Document := TTyDocument.Load(Path);
+  try
+    AssertTrue(Reason, Document.ReadAs(TextCoding(teCodePage, 936),
+      Reason));
+    WriteTestFile(Path, #$E4#$B8#$AD#$E4#$B8#$AD#$E4#$B8#$AD#$E4#$B8#$AD);
+    Document.Reload;
+    AssertEquals('the choice was made against UTF-8 and still holds', 936,
+      Document.Coding.CodePage);
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure TEncodingsTests.AFileWithZeroBytesIsBinary;
+var
+  Document: TTyDocument;
+begin
+  Document := TTyDocument.Load(FileOf('ab'#0'c'));
+  try
+    AssertEquals('it is not edited as text', Ord(teUnsupported),
+      Ord(Document.Encoding));
   finally
     Document.Free;
   end;

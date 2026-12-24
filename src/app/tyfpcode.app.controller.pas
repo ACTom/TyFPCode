@@ -9176,6 +9176,8 @@ function TAppController.SaveWith(const ACoding: TTyTextCoding): Boolean;
 var
   Kept: TTyTextCoding;
   Subject: TTyDocument;
+  Version: QWord;
+  WasChosen: Boolean;
 begin
   Result := False;
   Subject := FStore.Active;
@@ -9187,12 +9189,14 @@ begin
     Exit;
   end;
   Kept := Subject.Coding;
+  WasChosen := Subject.CodingChosen;
+  Version := Subject.Version;
   Subject.WriteAs(ACoding);
   Result := not Subject.Modified or SaveDocument(Subject);
   if Result then
     FCodings.Values[Subject.Path] := CodingId(ACoding)
   else
-    Subject.WriteAs(Kept);
+    Subject.TakeBackCoding(Kept, WasChosen, Version);
 end;
 
 procedure TAppController.ChangeLineEnding(AEnding: TTyLineEnding);

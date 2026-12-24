@@ -389,6 +389,7 @@ begin
     Pos('Windows-1252 has no character', Dialogs.Messages.Text) > 0);
   AssertEquals('the encoding stays', 'UTF-8', StatusOfEncoding);
   AssertEquals('so does the file', 3, Length(ReadTestFile(Root + 'a.txt')));
+  AssertFalse('nothing is left to save', Form.Controller.Document.Modified);
 end;
 
 procedure TMainFormEditorDeskTests.OnlyChangedLinesHaveASign;
