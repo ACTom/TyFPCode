@@ -362,11 +362,15 @@ begin
 end;
 
 procedure TMainFormCommandsTests.RecentFilesAreOffered;
+var
+  Newest: string;
 begin
+  Open('older.pas', ThreeLines);
   Open('a.pas', ThreeLines);
   Open('b & c.pas', ThreeLines);
-  AssertEquals('the last one first', Root + 'b && c.pas|' + Root + 'a.pas|',
-    Copy(ItemsOf('&File > Open Recent'), 1, 2 * Length(Root) + 18));
+  Newest := Root + 'b && c.pas|' + Root + 'a.pas|' + Root + 'older.pas|';
+  AssertEquals('the last one first', Newest,
+    Copy(ItemsOf('&File > Open Recent'), 1, Length(Newest)));
   Item('&File > Open Recent').Items[1].Click;
   AssertEquals('it opens', Root + 'a.pas', Form.Controller.Document.Path);
 end;
