@@ -65,6 +65,8 @@ type
     FFolderTyped: Boolean;
     FItemFolder: string;
     FProjectsFolder: string;
+    FProposedInputs: string;
+    FSeenRevision: Integer;
     FSettingFolder: Boolean;
     FGroups: TTyTemplateGroups;
     FInputControls: TList;
@@ -77,6 +79,7 @@ type
     FStep: Integer;
     procedure BuildInputs(AManifest: TTyTemplateManifest);
     procedure ClearInputs;
+    function InputsText: string;
     function InputValue(AIndex: Integer): string;
     procedure DropPlan;
     procedure EnterDetails;
@@ -102,6 +105,7 @@ type
     procedure Bind(AController: TAppController;
       const AStagingRoot, ADefaultFolder: string);
     procedure Reset(const ADefaultFolder: string);
+    procedure Follow(const AFolder: string);
     procedure ChooseTemplate(const ATemplateId: string);
     function CreateAtOnce(const ATemplateId: string): Boolean;
     function InputChoice(const AName: string): TTyAdvancedComboBox;
@@ -232,6 +236,7 @@ begin
   FBlocked := False;
   FFolderTyped := False;
   FItemFolder := ADefaultFolder;
+  FSeenRevision := FController.ProjectRevision;
   PutFolder(ADefaultFolder);
   DetailsMessageLabel.Caption := '';
   PreviewStatusLabel.Caption := '';
@@ -239,6 +244,36 @@ begin
   TemplateMessageLabel.Caption := '';
   LoadTemplates;
   ShowStep(NewItemStepTemplate);
+end;
+
+procedure TTyNewItemFlowFrame.Follow(const AFolder: string);
+var
+  AsProposed, Moved: Boolean;
+begin
+  if FFinished or not Assigned(FController) then
+    Exit;
+  Moved := AFolder <> FItemFolder;
+  if not Moved and (FSeenRevision = FController.ProjectRevision) then
+    Exit;
+  FItemFolder := AFolder;
+  FSeenRevision := FController.ProjectRevision;
+  if FStep = NewItemStepPreview then
+  begin
+    if not Moved or FFolderTyped then
+      Exit;
+    DropPlan;
+    ShowStep(NewItemStepDetails);
+  end;
+  AsProposed := InputsText = FProposedInputs;
+  ProposeFolder;
+  LoadTemplates;
+  if FChosenId <> '' then
+    ChooseTemplate(FChosenId);
+  if not AsProposed then
+    Exit;
+  FBuiltFor := '';
+  if (FStep = NewItemStepDetails) and (FChosenId <> '') then
+    EnterDetails;
 end;
 
 procedure TTyNewItemFlowFrame.LoadTemplates;
@@ -406,6 +441,7 @@ begin
     Inc(Row);
   end;
   FBuiltFor := AManifest.TemplateId;
+  FProposedInputs := InputsText;
 end;
 
 function TTyNewItemFlowFrame.InputEdit(const AName: string): TTyEdit;
@@ -441,6 +477,15 @@ begin
     Exit('');
   Result := Choice.SubtitleOf(Choice.ItemIndex) + '.' +
     Choice.TitleOf(Choice.ItemIndex);
+end;
+
+function TTyNewItemFlowFrame.InputsText: string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  for Index := 0 to FInputEdits.Count - 1 do
+    Result := Result + InputValue(Index) + #10;
 end;
 
 function TTyNewItemFlowFrame.InputCount: Integer;

@@ -1148,7 +1148,7 @@ begin
   Press(Frame.NextButton);
   AssertEquals('two inputs for a unit', 2, Frame.InputCount);
   AssertNull('the old input is gone', Frame.InputEdit('ProjectName'));
-  AssertEquals('the unit name default', 'MyUnit',
+  AssertEquals('the unit name default', 'unit1',
     Frame.InputEdit('UnitName').Text);
   AssertEquals('the class name default', 'TMyClass',
     Frame.InputEdit('ClassName').Text);

@@ -8516,7 +8516,9 @@ begin
   FNewItemFrame.ProjectsFolder := ProjectsFolder;
   FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
   if FEditorTabs.IndexOfFlow(NewItemTabId) < 0 then
-    FNewItemFrame.Reset(FlowDefaultFolder);
+    FNewItemFrame.Reset(FlowDefaultFolder)
+  else
+    FNewItemFrame.Follow(FlowDefaultFolder);
   if ATemplateId <> '' then
     FNewItemFrame.ChooseTemplate(ATemplateId);
   ActivateTab(FEditorTabs.OpenFlow(NewItemTabId, NewItemTabTitle));
@@ -8560,6 +8562,9 @@ end;
 procedure TMainForm.RefreshFlows;
 begin
   CloseFinishedFlow(NewItemTabId, FNewItemFrame.Finished);
+  if Assigned(FController.Project) and
+    (FEditorTabs.IndexOfFlow(NewItemTabId) >= 0) then
+    FNewItemFrame.Follow(FlowDefaultFolder);
   CloseFinishedFlow(ExportFlowTabId, FExportFrame.Finished);
   FDeployFrame.Refresh;
   CloseFinishedFlow(DeployFlowTabId, FDeployFrame.Finished);
