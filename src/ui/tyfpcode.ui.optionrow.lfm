@@ -6,79 +6,57 @@ object TyOptionRowFrame: TTyOptionRowFrame
   ClientHeight = 96
   ClientWidth = 640
   TabOrder = 0
-  object HeadPanel: TTyPanel
-    Left = 16
-    Height = 24
-    Top = 10
-    Width = 608
-    Align = alTop
-    BorderSpacing.Left = 16
-    BorderSpacing.Top = 10
-    BorderSpacing.Right = 16
+  object TitleLabel: TTyLabel
+    Left = 0
+    Height = 28
+    Top = 0
+    Width = 180
+    AutoSize = False
+    Caption = ''
+    EllipsisPosition = tepEndEllipsis
+    Layout = tlCenter
+  end
+  object EditorHost: TTyPanel
+    Left = 188
+    Height = 28
+    Top = 0
+    Width = 340
     Caption = ''
     StyleClass = 'plain'
     TabOrder = 0
-    object ResetButton: TTySpeedButton
-      Left = 584
-      Height = 24
-      Top = 0
-      Width = 24
-      Align = alRight
-      Caption = ''
-      GlyphName = 'undo-2'
-      Hint = 'Reset to the Default'
-      ShowCaption = False
-      ShowHint = True
-      StyleClass = 'ghost'
-      Visible = False
-    end
-    object TitleLabel: TTyLabel
-      Left = 0
-      Height = 24
-      Top = 0
-      Width = 584
-      Align = alClient
-      AutoSize = False
-      Caption = ''
-      Font.Style = [fsBold]
-      Layout = tlCenter
-    end
+  end
+  object ResetButton: TTySpeedButton
+    Left = 532
+    Height = 24
+    Top = 2
+    Width = 24
+    Caption = ''
+    GlyphName = 'undo-2'
+    Hint = 'Reset to the Default'
+    ShowCaption = False
+    ShowHint = True
+    StyleClass = 'ghost'
+    Visible = False
   end
   object DetailLabel: TTyLabel
-    Left = 16
+    Left = 188
     Height = 18
-    Top = 36
-    Width = 608
-    Align = alTop
-    BorderSpacing.Left = 16
-    BorderSpacing.Top = 2
-    BorderSpacing.Right = 16
+    Top = 28
+    Width = 340
+    AutoSize = False
     Caption = ''
+    Layout = tlTop
+    StyleClass = 'muted'
     WordWrap = True
   end
-  object EditorHost: TTyPanel
-    Left = 16
-    Height = 28
-    Top = 60
-    Width = 608
-    Align = alTop
-    BorderSpacing.Left = 16
-    BorderSpacing.Top = 6
-    BorderSpacing.Right = 16
-    Caption = ''
-    StyleClass = 'plain'
-    TabOrder = 1
-  end
   object ReasonLabel: TTyLabel
-    Left = 16
+    Left = 188
     Height = 18
-    Top = 92
-    Width = 608
-    Align = alTop
-    BorderSpacing.Left = 16
-    BorderSpacing.Top = 4
-    BorderSpacing.Right = 16
+    Top = 48
+    Width = 340
+    AutoSize = False
     Caption = ''
+    Layout = tlTop
     StyleClass = 'danger'
     Visible = False
     WordWrap = True

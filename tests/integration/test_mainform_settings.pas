@@ -18,6 +18,7 @@ type
     function OnDisk(const AName: string): string;
     procedure Open(const AName, AText: string);
     procedure PollFor(AMilliseconds: Integer);
+    procedure PollUntilWritten(const APath, APart: string);
     procedure Press(AKey: Word; AShift: TShiftState);
     procedure Put(const AId, AValue: string);
     procedure ShowPage(const APage: string);
@@ -112,6 +113,23 @@ begin
     Form.Poll;
     Sleep(20);
   until GetTickCount64 >= Until_;
+end;
+
+procedure TMainFormSettingsTests.PollUntilWritten(const APath,
+  APart: string);
+var
+  Deadline: QWord;
+  Written: string;
+begin
+  Deadline := GetTickCount64 + 20000;
+  repeat
+    PollFor(100);
+    Written := '';
+    if FileExists(APath) then
+      Written := ReadTestFile(APath);
+  until (Pos(APart, Written) > 0) or (GetTickCount64 > Deadline);
+  AssertTrue(APart + ' is written to ' + APath + ': ' + Written,
+    Pos(APart, Written) > 0);
 end;
 
 procedure TMainFormSettingsTests.Press(AKey: Word; AShift: TShiftState);
@@ -330,9 +348,8 @@ begin
   Put(PrefFontSize, '14');
   Put(PrefWrap, WrapAtMargin);
   Put(PrefMenuIcons, OptionOff);
-  PollFor(1200);
-  AssertTrue('written soon', Pos(PrefFontSize + '=14',
-    ReadTestFile(TyFPCodeUserDataDirectory + UserSettingsFileName)) > 0);
+  PollUntilWritten(TyFPCodeUserDataDirectory + UserSettingsFileName,
+    PrefFontSize + '=14');
   Next := TMainForm.Create(nil);
   try
     AssertEquals(14, (Next.FindComponent('CodeEditor') as
@@ -412,7 +429,7 @@ begin
     FileSetAttr(Root + 'a.txt', 0);
   end;
   Editor.TextInsertAtCarets('y', False, False, False);
-  PollFor(700);
+  PollUntilWritten(Root + 'a.txt', 'y');
   AssertEquals('the next change is tried again',
     UTF8Encode(Form.Controller.Document.Text), OnDisk('a.txt'));
   AssertTrue(OnDisk('a.txt'), Pos('y', OnDisk('a.txt')) > 0);
@@ -693,30 +710,18 @@ end;
 procedure TMainFormSettingsTests.ThePagesLookRight;
 var
   Index: Integer;
-  Row: TTyOptionRowFrame;
-  Shown: string;
-  Top: Integer;
 begin
   Form.Show;
   ShowPage(PageDisplay);
-  Form.Poll;
-  KeepPictureOf(Form, 'settings-display');
-  Top := -1;
-  for Shown in Frame.ShownIds do
-  begin
-    Row := Frame.RowOf(Shown);
-    AssertTrue(Shown + ' stands below the one before', Row.Top > Top);
-    AssertTrue(Shown + ' is as high as what it holds',
-      Row.EditorHost.Top + Row.EditorHost.Height <= Row.Height);
-    Top := Row.Top;
-  end;
   for Index := 0 to High(Form.Preferences.Pages) do
   begin
     Frame.OpenPage(Form.Preferences.Pages[Index].Id);
     Form.Poll;
+    AssertTidy(Frame, Form.Preferences.Pages[Index].Id);
     KeepPictureOf(Form, 'settings-' + Form.Preferences.Pages[Index].Id);
   end;
   Frame.Search('line');
+  AssertTidy(Frame, 'what was found');
   KeepPictureOf(Form, 'settings-search');
 end;
 

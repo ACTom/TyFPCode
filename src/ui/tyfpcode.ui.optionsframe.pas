@@ -8,6 +8,7 @@ uses
   Classes, SysUtils, Controls, tyControls.Frame, tyControls.Panel,
   tyControls.TyLabel, tyControls.Button, tyControls.ScrollBox,
   tyControls.SearchBox, tyControls.NavigationView, tyControls.Divider,
+  tyControls.FlowPanel,
   tyfpcode.core.options, tyfpcode.ui.optionrow;
 
 type
@@ -20,6 +21,7 @@ type
     PageTitleLabel: TTyLabel;
     ToolHost: TTyPanel;
     RowsBox: TTyScrollBox;
+    Flow: TTyFlowPanel;
     PageHost: TTyPanel;
     FooterPanel: TTyPanel;
     ChangesLabel: TTyLabel;
@@ -28,7 +30,7 @@ type
   private
     FDividers: array of TTyDivider;
     FFilling: Boolean;
-    FNextTop: Integer;
+    FOrder: array of TControl;
     FOnRevert: TNotifyEvent;
     FOnSave: TNotifyEvent;
     FToolPages: string;
@@ -36,21 +38,31 @@ type
     FPage: string;
     FQuery: string;
     FRevision: Integer;
+    FRoom: Integer;
     FRows: array of TTyOptionRowFrame;
     FShown: array of TTyOptionRowFrame;
     FStore: ITyOptionStore;
     function DividerFor(AIndex: Integer): TTyDivider;
     function RowFor(AKind: TTyOptionKind): TTyOptionRowFrame;
     function TitleOf(const APage: string): string;
+    function Columns: Integer;
+    function RoomForRows: Integer;
+    procedure Arrange;
+    procedure ArrangeFields(AFirst, ALast: Integer);
+    procedure ArrangeNumbers(AFirst, ALast: Integer);
+    procedure ArrangeSwitches(AFirst, ALast: Integer);
+    procedure ArrangeWide(AFirst, ALast: Integer);
     procedure FillPages;
     procedure HandleCommit(const AId, AValue: string);
     procedure HandlePageChange(Sender: TObject);
     procedure HandleReset(const AId: string);
     procedure HandleRevertClick(Sender: TObject);
     procedure HandleSaveClick(Sender: TObject);
+    procedure HandleRowsResize(Sender: TObject);
     procedure HandleSearch(Sender: TObject);
     procedure Lay;
     procedure Place(AControl: TControl);
+    procedure Refit;
     procedure ShowValues;
   public
     constructor Create(AOwner: TComponent); override;
@@ -82,11 +94,19 @@ implementation
 {$R *.lfm}
 
 uses
-  Forms, tyfpcode.ui.icons;
+  Forms, Math, ExtCtrls, tyfpcode.ui.icons;
 
 const
   FurthestRows = 60;
-  PlaceStep = 200;
+  PageMargin = 16;
+  CellGap = 16;
+  ScrollBarRoom = 14;
+  RowGap = 8;
+  LeastRoom = 60;
+  LeastColumn = 276;
+  UsualColumn = 380;
+  MostColumns = 3;
+  MostLabel = 220;
 
 constructor TTyOptionsFrame.Create(AOwner: TComponent);
 begin
@@ -98,6 +118,7 @@ begin
   SearchBox.OnInvokeSearch := @HandleSearch;
   SaveButton.OnClick := @HandleSaveClick;
   RevertButton.OnClick := @HandleRevertClick;
+  RowsBox.OnResize := @HandleRowsResize;
 end;
 
 destructor TTyOptionsFrame.Destroy;
@@ -264,11 +285,11 @@ begin
   Result := TTyOptionRowFrame.CreateFor(Self, AKind);
   Result.Name := 'OptionRow' + IntToStr(Length(FRows));
   Result.Visible := False;
-  Result.AutoSize := True;
-  Result.Align := alTop;
+  Result.BorderSpacing.Right := Scale96ToForm(CellGap);
+  Result.BorderSpacing.Bottom := Scale96ToForm(RowGap);
   Result.OnCommit := @HandleCommit;
   Result.OnReset := @HandleReset;
-  Result.Parent := RowsBox;
+  Result.Parent := Flow;
   FRows := Concat(FRows, [Result]);
 end;
 
@@ -277,12 +298,10 @@ begin
   if AIndex > High(FDividers) then
   begin
     Result := TTyDivider.Create(Self);
-    Result.Align := alTop;
-    Result.BorderSpacing.Left := Scale96ToForm(16);
-    Result.BorderSpacing.Right := Scale96ToForm(16);
-    Result.BorderSpacing.Top := Scale96ToForm(12);
+    Result.BorderSpacing.Top := Scale96ToForm(RowGap);
+    Result.BorderSpacing.Bottom := Scale96ToForm(RowGap);
     Result.Visible := False;
-    Result.Parent := RowsBox;
+    Result.Parent := Flow;
     FDividers := Concat(FDividers, [Result]);
   end;
   Result := FDividers[AIndex];
@@ -290,9 +309,171 @@ end;
 
 procedure TTyOptionsFrame.Place(AControl: TControl);
 begin
-  Inc(FNextTop, PlaceStep);
-  AControl.Top := FNextTop;
+  FOrder := Concat(FOrder, [AControl]);
   AControl.Visible := True;
+end;
+
+function TTyOptionsFrame.RoomForRows: Integer;
+begin
+  Result := RowsBox.Width - Scale96ToForm(PageMargin + ScrollBarRoom +
+    CellGap);
+end;
+
+function TTyOptionsFrame.Columns: Integer;
+var
+  Room: Integer;
+begin
+  Room := FRoom + Scale96ToForm(CellGap);
+  if Room < 2 * Scale96ToForm(LeastColumn) then
+    Result := 1
+  else
+    Result := EnsureRange(Room div Scale96ToForm(UsualColumn), 2,
+      MostColumns);
+end;
+
+procedure TTyOptionsFrame.ArrangeSwitches(AFirst, ALast: Integer);
+var
+  Gap, Index, Spans, Track: Integer;
+  Row: TTyOptionRowFrame;
+begin
+  Gap := Scale96ToForm(CellGap);
+  Track := (FRoom + Gap) div Columns;
+  for Index := AFirst to ALast do
+  begin
+    Row := TTyOptionRowFrame(FOrder[Index]);
+    Spans := EnsureRange((Row.WantedWidth(0) + Gap + Track - 1) div Track,
+      1, Columns);
+    Row.Arrange(Spans * Track - Gap, 0);
+  end;
+end;
+
+procedure TTyOptionsFrame.ArrangeNumbers(AFirst, ALast: Integer);
+var
+  Count, Gap, Index, LabelWidth, Side: Integer;
+begin
+  Gap := Scale96ToForm(CellGap);
+  Count := ALast - AFirst + 1;
+  LabelWidth := 0;
+  for Index := AFirst to ALast do
+    LabelWidth := Max(LabelWidth,
+      TTyOptionRowFrame(FOrder[Index]).LabelWidth);
+  Side := EnsureRange((FRoom + Gap) div (Gap + TTyOptionRowFrame(
+    FOrder[AFirst]).WantedWidth(LabelWidth)), 1, Count);
+  while (Side > 2) and (Count mod Side <> 0) do
+    Dec(Side);
+  for Index := AFirst to ALast do
+    TTyOptionRowFrame(FOrder[Index]).Arrange((FRoom + Gap) div
+      Max(Side, Columns) - Gap, LabelWidth);
+end;
+
+procedure TTyOptionsFrame.ArrangeFields(AFirst, ALast: Integer);
+var
+  Cell, Gap, Index, LabelWidth, Own, Track: Integer;
+  Plain: Boolean;
+  Row: TTyOptionRowFrame;
+begin
+  Plain := True;
+  LabelWidth := 0;
+  Gap := Scale96ToForm(CellGap);
+  Track := (FRoom + Gap) div Columns;
+  for Index := AFirst to ALast do
+  begin
+    Row := TTyOptionRowFrame(FOrder[Index]);
+    Plain := Plain and Row.IsPlainNumber;
+    if Row.LeastWidth(Row.LabelWidth) <= Track - Gap then
+      LabelWidth := Max(LabelWidth, Row.LabelWidth);
+  end;
+  if Plain then
+  begin
+    ArrangeNumbers(AFirst, ALast);
+    Exit;
+  end;
+  for Index := AFirst to ALast do
+  begin
+    Row := TTyOptionRowFrame(FOrder[Index]);
+    Cell := Track - Gap;
+    Own := Row.LabelWidth;
+    if Row.LeastWidth(Own) > Cell then
+      Cell := FRoom
+    else if Row.LeastWidth(LabelWidth) <= Cell then
+      Own := LabelWidth;
+    Row.Arrange(Cell, Own);
+  end;
+end;
+
+procedure TTyOptionsFrame.ArrangeWide(AFirst, ALast: Integer);
+var
+  Index, LabelWidth: Integer;
+begin
+  LabelWidth := 0;
+  for Index := AFirst to ALast do
+    LabelWidth := Max(LabelWidth,
+      TTyOptionRowFrame(FOrder[Index]).LabelWidth);
+  LabelWidth := Min(LabelWidth, Scale96ToForm(MostLabel));
+  for Index := AFirst to ALast do
+    TTyOptionRowFrame(FOrder[Index]).Arrange(FRoom, LabelWidth);
+end;
+
+procedure TTyOptionsFrame.Arrange;
+var
+  Entry: TTyFlowPanelControl;
+  First, Index, Last: Integer;
+
+  function SameRun(AIndex: Integer): Boolean;
+  begin
+    Result := (FOrder[AIndex] is TTyOptionRowFrame) and
+      (FOrder[First] is TTyOptionRowFrame) and
+      (TTyOptionRowFrame(FOrder[AIndex]).Shape =
+      TTyOptionRowFrame(FOrder[First]).Shape);
+  end;
+
+begin
+  FRoom := RoomForRows;
+  if (FRoom < Scale96ToForm(LeastRoom)) or (Length(FOrder) = 0) then
+    Exit;
+  Flow.DisableAutoSizing;
+  Flow.ControlList.BeginUpdate;
+  try
+    First := 0;
+    while First <= High(FOrder) do
+    begin
+      Last := First;
+      while (Last < High(FOrder)) and SameRun(Last + 1) do
+        Inc(Last);
+      if not (FOrder[First] is TTyOptionRowFrame) then
+        FOrder[First].Width := FRoom
+      else
+        case TTyOptionRowFrame(FOrder[First]).Shape of
+          osSwitch:
+            ArrangeSwitches(First, Last);
+          osField:
+            ArrangeFields(First, Last);
+          osWide:
+            ArrangeWide(First, Last);
+        end;
+      for Index := First to Last do
+      begin
+        Flow.SetControlIndex(FOrder[Index], Index);
+        Entry := Flow.ControlList[Index];
+        if Index = Last then
+          Entry.WrapAfter := waForce
+        else
+          Entry.WrapAfter := waAuto;
+        if FOrder[Index] is TWinControl then
+          TWinControl(FOrder[Index]).TabOrder := Index;
+      end;
+      First := Last + 1;
+    end;
+  finally
+    Flow.ControlList.EndUpdate;
+    Flow.EnableAutoSizing;
+  end;
+end;
+
+procedure TTyOptionsFrame.HandleRowsResize(Sender: TObject);
+begin
+  if FRoom <> RoomForRows then
+    Arrange;
 end;
 
 procedure TTyOptionsFrame.Lay;
@@ -315,7 +496,7 @@ begin
     for Divider in FDividers do
       Divider.Visible := False;
     FShown := nil;
-    FNextTop := 0;
+    FOrder := nil;
     Groups := 0;
     Last := '';
     RowsBox.VertScrollBar.Position := 0;
@@ -355,6 +536,7 @@ begin
   end;
   FRevision := -1;
   ShowValues;
+  Refit;
 end;
 
 procedure TTyOptionsFrame.ShowValues;
@@ -367,6 +549,19 @@ begin
   for Row in FShown do
     Row.ShowValue(FStore.Value(Row.Option.Id),
       FStore.IsDefault(Row.Option.Id), FStore.Remark(Row.Option.Id));
+  Refit;
+end;
+
+procedure TTyOptionsFrame.Refit;
+var
+  Row: TTyOptionRowFrame;
+begin
+  for Row in FShown do
+    if Row.Stale then
+    begin
+      Arrange;
+      Exit;
+    end;
 end;
 
 procedure TTyOptionsFrame.Poll;
@@ -384,6 +579,7 @@ begin
     Reason := '';
   RowOf(AId).ShowReason(Reason);
   ShowValues;
+  Refit;
 end;
 
 procedure TTyOptionsFrame.HandleReset(const AId: string);
@@ -391,6 +587,7 @@ begin
   FStore.Reset(AId);
   RowOf(AId).ShowReason('');
   ShowValues;
+  Refit;
 end;
 
 procedure TTyOptionsFrame.CommitPending;

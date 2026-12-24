@@ -139,6 +139,21 @@ object TyOptionsFrame: TTyOptionsFrame
       Align = alClient
       StyleClass = 'plain'
       TabOrder = 1
+      object Flow: TTyFlowPanel
+        Left = 16
+        Height = 40
+        Top = 4
+        Width = 624
+        Align = alTop
+        AutoSize = True
+        BorderSpacing.Left = 16
+        BorderSpacing.Top = 4
+        BorderSpacing.Bottom = 8
+        ControlList = <>
+        StyleClass = 'plain'
+        StyleOverride = 'padding: 0px; border-width: 0px; background: transparent;'
+        TabOrder = 0
+      end
     end
     object PageHost: TTyPanel
       Left = 0

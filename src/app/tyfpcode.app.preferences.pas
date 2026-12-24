@@ -334,24 +334,24 @@ begin
   FBook.Font(PrefFont, PrefFontTitle, PrefFontDetail, 'Consolas');
   FBook.Number(PrefFontSize, PrefFontSizeTitle, PrefFontSizeDetail, 10, 6,
     48);
-  FBook.Number(PrefLineSpacing, PrefLineSpacingTitle,
-    PrefLineSpacingDetail, 1, 0, 20);
   FBook.Choice(PrefLineNumbers, PrefLineNumbersTitle,
     PrefLineNumbersDetail, LineNumbersFifth, [LineNumbersAll,
     LineNumbersFifth, LineNumbersTenth, LineNumbersNone],
     [ChoiceEveryLine, ChoiceEveryFifth, ChoiceEveryTenth, ChoiceNoLine]);
-  FBook.Switch(PrefCurrentLine, PrefCurrentLineTitle,
-    PrefCurrentLineDetail, False);
+  FBook.Number(PrefLineSpacing, PrefLineSpacingTitle,
+    PrefLineSpacingDetail, 1, 0, 20);
   FBook.Choice(PrefWhiteSpace, PrefWhiteSpaceTitle, PrefWhiteSpaceDetail,
     WhiteSpaceNone, [WhiteSpaceNone, WhiteSpaceSelection,
     WhiteSpaceTrailing, WhiteSpaceAll], [ChoiceBlanksNever,
     ChoiceBlanksSelected, ChoiceBlanksTrailing, ChoiceBlanksAlways]);
-  FBook.Switch(PrefIndentGuides, PrefIndentGuidesTitle,
-    PrefIndentGuidesDetail, True);
-  FBook.Number(PrefMargin, PrefMarginTitle, PrefMarginDetail, 0, 0, 500);
   FBook.Choice(PrefWrap, PrefWrapTitle, PrefWrapDetail, WrapOff,
     [WrapOff, WrapAtWindow, WrapAtMargin],
     [ChoiceWrapOff, ChoiceWrapWindow, ChoiceWrapMargin]);
+  FBook.Number(PrefMargin, PrefMarginTitle, PrefMarginDetail, 0, 0, 500);
+  FBook.Switch(PrefCurrentLine, PrefCurrentLineTitle,
+    PrefCurrentLineDetail, False);
+  FBook.Switch(PrefIndentGuides, PrefIndentGuidesTitle,
+    PrefIndentGuidesDetail, True);
   FBook.Switch(PrefMinimap, PrefMinimapTitle, PrefMinimapDetail, False);
   FBook.Switch(PrefLigatures, PrefLigaturesTitle, PrefLigaturesDetail,
     False);
@@ -369,15 +369,15 @@ begin
   FBook.Switch(PrefWheelZoom, PrefWheelZoomTitle, '', True);
 
   FBook.Page(PageFiles, PageFilesTitle, 'file-text');
-  FBook.Switch(PrefTrimSpaces, PrefTrimSpacesTitle, PrefTrimSpacesDetail,
-    False);
-  FBook.Switch(PrefFinalLineEnd, PrefFinalLineEndTitle,
-    PrefFinalLineEndDetail, False);
   FBook.Choice(PrefAutoSave, PrefAutoSaveTitle, PrefAutoSaveDetail,
     AutoSaveOff, [AutoSaveOff, AutoSaveDelayed, AutoSaveOnLeave],
     [ChoiceAutoSaveOff, ChoiceAutoSaveDelayed, ChoiceAutoSaveLeave]);
   FBook.Number(PrefAutoSaveDelay, PrefAutoSaveDelayTitle,
     PrefAutoSaveDelayDetail, 1000, 200, 60000);
+  FBook.Switch(PrefTrimSpaces, PrefTrimSpacesTitle, PrefTrimSpacesDetail,
+    False);
+  FBook.Switch(PrefFinalLineEnd, PrefFinalLineEndTitle,
+    PrefFinalLineEndDetail, False);
   FBook.Switch(PrefAutoReload, PrefAutoReloadTitle, PrefAutoReloadDetail,
     False);
   FBook.Switch(PrefRestoreSession, PrefRestoreSessionTitle,
@@ -386,9 +386,6 @@ begin
   FBook.Page(PageHints, PageHintsTitle, 'lightbulb');
   FBook.Switch(PrefHintCompletion, PrefHintCompletionTitle,
     PrefHintCompletionDetail, True);
-  FBook.Number(PrefHintLetters, PrefHintLettersTitle, '', 1, 1, 9);
-  FBook.Number(PrefHintDelay, PrefHintDelayTitle, PrefHintDelayDetail, 150,
-    0, 5000);
   FBook.Switch(PrefHintKeywords, PrefHintKeywordsTitle, '', True);
   FBook.Switch(PrefHintSnippets, PrefHintSnippetsTitle,
     PrefHintSnippetsDetail, True);
@@ -399,10 +396,13 @@ begin
   FBook.Switch(PrefHintParameters, PrefHintParametersTitle,
     PrefHintParametersDetail, True);
   FBook.Switch(PrefHintInfo, PrefHintInfoTitle, PrefHintInfoDetail, True);
-  FBook.Number(PrefHintInfoDelay, PrefHintInfoDelayTitle,
-    PrefHintInfoDelayDetail, 500, 100, 5000);
   FBook.Switch(PrefHintSyntax, PrefHintSyntaxTitle, PrefHintSyntaxDetail,
     True);
+  FBook.Number(PrefHintLetters, PrefHintLettersTitle, '', 1, 1, 9);
+  FBook.Number(PrefHintDelay, PrefHintDelayTitle, PrefHintDelayDetail, 150,
+    0, 5000);
+  FBook.Number(PrefHintInfoDelay, PrefHintInfoDelayTitle,
+    PrefHintInfoDelayDetail, 500, 100, 5000);
   FBook.Number(PrefHintSyntaxDelay, PrefHintSyntaxDelayTitle,
     PrefHintSyntaxDelayDetail, 1000, 200, 30000);
 
@@ -422,13 +422,13 @@ begin
 
   FBook.Page(PageDesigner, PageDesignerTitle, 'app-window');
   FBook.Switch(PrefDesignGrid, PrefDesignGridTitle, '', True);
-  FBook.Number(PrefDesignGridSize, PrefDesignGridSizeTitle,
-    PrefDesignGridSizeDetail, 8, 2, 100);
   FBook.Switch(PrefDesignSnapGrid, PrefDesignSnapGridTitle, '', True);
   FBook.Switch(PrefDesignSnapGuides, PrefDesignSnapGuidesTitle,
     PrefDesignSnapGuidesDetail, True);
   FBook.Switch(PrefDesignIcons, PrefDesignIconsTitle,
     PrefDesignIconsDetail, True);
+  FBook.Number(PrefDesignGridSize, PrefDesignGridSizeTitle,
+    PrefDesignGridSizeDetail, 8, 2, 100);
 
   if Length(AShells) > 0 then
   begin

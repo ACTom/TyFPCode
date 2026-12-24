@@ -9,7 +9,7 @@ uses
   tyfpcode.core.settings, tyfpcode.mainform, tyfpcode.app.designer,
   tyfpcode.app.editortabs, tyfpcode.design.details,
   tyfpcode.ui.designcanvas, tyfpcode.ui.objectinspector,
-  tyfpcode.ui.componentpalette;
+  tyfpcode.ui.componentpalette, tyfpcode.ui.optionsframe;
 
 type
   TTyDesignWindowTestCase = class(TTestCase)
@@ -22,6 +22,7 @@ type
   protected
     procedure SetUp; override;
     procedure TearDown; override;
+    procedure AssertTidy(AOptions: TTyOptionsFrame; const AWhere: string);
     function Canvas: TTyDesignCanvasFrame;
     function Designer: TTyDesigner;
     function Inspector: TTyObjectInspectorFrame;
@@ -157,7 +158,7 @@ implementation
 uses
   Graphics, Menus, tyControls.TreeView,
   tyControls.ValueListEditor, tyfpcode.core.document, tyfpcode.design.scene,
-  test_support;
+  tyfpcode.ui.optionrow, test_support;
 
 type
   TTyControlAccess = class(TControl);
@@ -203,6 +204,50 @@ procedure TTyDesignWindowTestCase.KeepPicture(const AName: string);
 begin
   if Assigned(FForm) and FForm.Visible then
     KeepPictureOf(FForm, AName);
+end;
+
+procedure TTyDesignWindowTestCase.AssertTidy(AOptions: TTyOptionsFrame;
+  const AWhere: string);
+var
+  Ids: TStringArray;
+  Index, Other: Integer;
+  Part: TControl;
+  Place: TRect;
+  Row: TTyOptionRowFrame;
+
+  function Named(AAt: Integer): string;
+  begin
+    Result := AWhere + ': ' + Ids[AAt];
+  end;
+
+begin
+  Ids := AOptions.ShownIds;
+  for Index := 0 to High(Ids) do
+  begin
+    Row := AOptions.RowOf(Ids[Index]);
+    AssertTrue(Named(Index) + ' stays within the page', (Row.Left >= 0) and
+      (Row.Left + Row.Width <= Row.Parent.ClientWidth));
+    for Other := 0 to Row.ControlCount - 1 do
+    begin
+      Part := Row.Controls[Other];
+      if Part.Visible then
+        AssertTrue(Format('%s holds its %s %d,%d %dx%d in %dx%d',
+          [Named(Index), Part.Name, Part.Left, Part.Top, Part.Width,
+          Part.Height, Row.Width, Row.Height]), (Part.Left >= 0) and
+          (Part.Top >= 0) and (Part.Left + Part.Width <= Row.Width) and
+          (Part.Top + Part.Height <= Row.Height));
+    end;
+    if Index = 0 then
+      Continue;
+    AssertTrue(Named(Index) + ' comes after the one before', (Row.Top >
+      AOptions.RowOf(Ids[Index - 1]).Top) or ((Row.Top =
+      AOptions.RowOf(Ids[Index - 1]).Top) and (Row.Left >
+      AOptions.RowOf(Ids[Index - 1]).Left)));
+    for Other := 0 to Index - 1 do
+      AssertFalse(Named(Index) + ' lies over ' + Ids[Other],
+        IntersectRect(Place, Row.BoundsRect,
+        AOptions.RowOf(Ids[Other]).BoundsRect));
+  end;
 end;
 
 procedure TTyDesignWindowTestCase.KeepPictureOf(AControl: TWinControl;

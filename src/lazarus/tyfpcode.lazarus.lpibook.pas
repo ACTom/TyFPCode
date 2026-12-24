@@ -369,8 +369,8 @@ procedure DescribeApplication(ABook: TTyOptionBook);
 begin
   ABook.Page(PageApplication, LpiApplicationPage, 'app-window');
   ABook.Text(OptTitle, LpiTitle, LpiTitleDetail, '');
-  ABook.Switch(OptScaled, LpiScaled, LpiScaledDetail, False);
   ABook.FileName(OptIcon, LpiIcon, LpiIconDetail, LpiIconFilter);
+  ABook.Switch(OptScaled, LpiScaled, LpiScaledDetail, False);
   ABook.Switch(OptManifest, LpiManifest, LpiManifestDetail, False);
   ABook.Choice(OptDpiAware, LpiDpi, LpiDpiDetail, 'False', ['False',
     'True', 'Per-monitor', 'True/PM', 'True/PM_V2'], [LpiDpiNone,
@@ -462,12 +462,12 @@ begin
     [LpiAsCompiler, 'x86_64', 'i386', 'aarch64', 'arm', 'powerpc64',
     'powerpc', 'riscv64', 'riscv32', 'sparc64', 'mips', 'mipsel',
     'loongarch64']);
+  ABook.Choice(Linker + 'ExecutableType/Value', LpiKind, '', 'Program',
+    ['Program', 'Library'], [LpiKindProgram, LpiKindLibrary]);
   ABook.Text(Code + 'TargetProcessor/Value', LpiProcessor,
     LpiProcessorDetail, '');
   ABook.Switch(Linker + 'Win32/GraphicApplication/Value', LpiWindowed,
     LpiWindowedDetail, False);
-  ABook.Choice(Linker + 'ExecutableType/Value', LpiKind, '', 'Program',
-    ['Program', 'Library'], [LpiKindProgram, LpiKindLibrary]);
 end;
 
 procedure DescribeParsing(ABook: TTyOptionBook);
@@ -502,6 +502,9 @@ end;
 procedure DescribeCode(ABook: TTyOptionBook);
 begin
   ABook.Page(PageCode, LpiCodePage, 'binary');
+  ABook.Choice(OptOptimization, LpiOptimization, LpiOptimizationDetail,
+    '1', ['0', '1', '2', '3', '4'], [LpiOptimize0, LpiOptimize1,
+    LpiOptimize2, LpiOptimize3, LpiOptimize4]);
   ABook.Switch(Checks + 'IOChecks/Value', LpiIoChecks, LpiIoChecksDetail,
     False);
   ABook.Switch(OptRangeChecks, LpiRangeChecks, LpiRangeChecksDetail, False);
@@ -511,9 +514,6 @@ begin
     LpiStackChecksDetail, False);
   ABook.Switch(Code + 'VerifyObjMethodCallValidity/Value', LpiMethodChecks,
     LpiMethodChecksDetail, False);
-  ABook.Choice(OptOptimization, LpiOptimization, LpiOptimizationDetail,
-    '1', ['0', '1', '2', '3', '4'], [LpiOptimize0, LpiOptimize1,
-    LpiOptimize2, LpiOptimize3, LpiOptimize4]);
   ABook.Switch(Code + 'Optimizations/VariablesInRegisters/Value',
     LpiRegisters, LpiRegistersDetail, False);
   ABook.Switch(Code + 'Optimizations/UncertainOptimizations/Value',
@@ -533,11 +533,11 @@ end;
 procedure DescribeDebugging(ABook: TTyOptionBook);
 begin
   ABook.Page(PageDebugging, LpiDebuggingPage, 'bug');
-  ABook.Switch(OptDebugInfo, LpiDebugInfo, LpiDebugInfoDetail, True);
   ABook.Choice(Debugging + 'DebugInfoType/Value', LpiDebugKind, '',
     'dsAuto', ['dsAuto', 'dsStabs', 'dsDwarf2', 'dsDwarf2Set', 'dsDwarf3'],
     [LpiDebugAuto, LpiDebugStabs, LpiDebugDwarf2, LpiDebugDwarf2Set,
     LpiDebugDwarf3]);
+  ABook.Switch(OptDebugInfo, LpiDebugInfo, LpiDebugInfoDetail, True);
   ABook.Switch(Debugging + 'UseLineInfoUnit/Value', LpiLineInfo,
     LpiLineInfoDetail, True);
   ABook.Switch(Debugging + 'UseHeaptrc/Value', LpiHeapTrace,
@@ -576,7 +576,6 @@ begin
     LpiShowNotesDetail, True);
   ABook.Switch(Verbosity + 'ShowHints/Value', LpiShowHints,
     LpiShowHintsDetail, True);
-  ABook.List(OptHiddenMessages, LpiHidden, LpiHiddenDetail);
   ABook.Switch(Verbosity + 'ShowHintsForUnusedUnitsInMainSrc/Value',
     LpiShowUnusedInMain, '', False);
   ABook.Switch(Verbosity + 'ShowHintsForSenderNotUsed/Value',
@@ -593,6 +592,7 @@ begin
     LpiShowEverythingDetail, False);
   ABook.Number(ConfigFile + 'StopAfterErrCount/Value', LpiStopAfter,
     LpiStopAfterDetail, 1, 1, 9999);
+  ABook.List(OptHiddenMessages, LpiHidden, LpiHiddenDetail);
 end;
 
 procedure DescribeCustom(ABook: TTyOptionBook);

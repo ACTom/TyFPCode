@@ -43,6 +43,9 @@ type
     procedure PackagesAreAddedFromThoseLazarusKnows;
     procedure AFileChangedMeanwhileKeepsBothChanges;
     procedure AnotherProjectBringsItsOwnOptions;
+    procedure ShortOptionsShareARow;
+    procedure ANarrowPageStacksThem;
+    procedure ARefusedValueMakesRoomForItsReason;
     procedure EveryPageLooksRight;
   end;
 
@@ -490,6 +493,90 @@ begin
   AssertEquals('other', TTyCustomEdit(Frame.RowOf(OptTitle).Editor).Text);
 end;
 
+procedure TMainFormProjectOptionsTests.ShortOptionsShareARow;
+const
+  Info = 'ProjectOptions/VersionInfo/';
+  Numbers: array[0..3] of string = (OptMajor, Info +
+    'MinorVersionNr/Value', Info + 'RevisionNr/Value', Info +
+    'BuildNr/Value');
+var
+  First, Row: TTyOptionRowFrame;
+  Id: string;
+  Switches: Integer;
+begin
+  Form.Show;
+  Form.Width := 1400;
+  OpenOptions(PageVersion);
+  Form.Poll;
+  KeepPictureOf(Form, 'options-version-wide');
+  First := Frame.RowOf(OptMajor);
+  for Id in Numbers do
+    AssertEquals(Id + ' stands beside the major version', First.Top,
+      Frame.RowOf(Id).Top);
+  Row := Frame.RowOf(OptUseVersion);
+  AssertTrue(Format('a switch takes one line, not %d', [Row.Height]),
+    Row.Height <= 40);
+  Row := Frame.RowOf(OptCompany);
+  AssertTrue(Format('so does a text, not %d', [Row.Height]),
+    Row.Height <= 40);
+  Frame.OpenPage(PageCode);
+  Form.Poll;
+  KeepPictureOf(Form, 'options-code-wide');
+  Switches := 0;
+  for Id in Frame.ShownIds do
+    if Frame.RowOf(Id).Left > Frame.RowOf(Frame.ShownIds[0]).Left then
+      Inc(Switches);
+  AssertTrue('switches stand beside each other', Switches >= 3);
+  Form.Width := 1100;
+  Form.Poll;
+  Frame.OpenPage(PageVersion);
+  Form.Poll;
+  AssertEquals('two and two when there is less room', First.Top,
+    Frame.RowOf(Numbers[1]).Top);
+  AssertTrue('the others follow below',
+    Frame.RowOf(Numbers[2]).Top > First.Top);
+end;
+
+procedure TMainFormProjectOptionsTests.ANarrowPageStacksThem;
+var
+  Page: TTyOptionPage;
+  Wide: Integer;
+begin
+  Form.Show;
+  OpenOptions;
+  for Wide in [170, 130, 90, 70] do
+  begin
+    Form.Width := Wide * 10;
+    Form.Poll;
+    for Page in Form.ProjectOptions.Pages do
+    begin
+      Frame.OpenPage(Page.Id);
+      Form.Poll;
+      AssertTidy(Frame, Format('%s at %d', [Page.Id, Form.Width]));
+    end;
+  end;
+end;
+
+procedure TMainFormProjectOptionsTests.ARefusedValueMakesRoomForItsReason;
+var
+  Row: TTyOptionRowFrame;
+  Before: Integer;
+begin
+  Form.Show;
+  Form.Width := 1100;
+  OpenOptions(PageVersion);
+  Form.Poll;
+  Row := Frame.RowOf(OptMajor);
+  Before := Row.Height;
+  TypeInto(OptMajor, '70000');
+  AssertTrue('the reason is there', Row.ReasonLabel.Visible);
+  AssertTrue('and has room', Row.Height > Before);
+  AssertTidy(Frame, 'with a reason');
+  TypeInto(OptMajor, '7');
+  AssertFalse('the reason goes', Row.ReasonLabel.Visible);
+  AssertEquals('with its room', Before, Row.Height);
+end;
+
 procedure TMainFormProjectOptionsTests.EveryPageLooksRight;
 var
   Page: TTyOptionPage;
@@ -502,6 +589,7 @@ begin
     Form.Poll;
     AssertTrue(Page.Id + ' shows something', (Length(Frame.ShownIds) > 0) or
       Frame.PageHost.Visible);
+    AssertTidy(Frame, Page.Id);
     KeepPictureOf(Form, 'options-' + Page.Id);
   end;
 end;

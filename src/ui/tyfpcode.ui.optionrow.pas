@@ -12,8 +12,9 @@ type
   TTyOptionCommitEvent = procedure(const AId, AValue: string) of object;
   TTyOptionEvent = procedure(const AId: string) of object;
 
+  TTyOptionShape = (osSwitch, osField, osWide);
+
   TTyOptionRowFrame = class(TTyFrame)
-    HeadPanel: TTyPanel;
     TitleLabel: TTyLabel;
     ResetButton: TTySpeedButton;
     DetailLabel: TTyLabel;
@@ -27,6 +28,7 @@ type
     FOnReset: TTyOptionEvent;
     FOption: TTyOption;
     FShown: string;
+    FStale: Boolean;
     function EditorText: string;
     procedure Fill(const AValue: string);
     procedure HandleAccept(Sender: TObject; var AValue: string);
@@ -36,9 +38,21 @@ type
       Shift: TShiftState);
     procedure HandleResetClick(Sender: TObject);
     procedure MakeEditor;
+    procedure PutText(ALabel: TTyLabel; ALeft, AWidth: Integer;
+      var ATop: Integer);
+    procedure SetTitle(const ATitle: string);
+    function LeastEditor: Integer;
+    function WantedEditor: Integer;
+    function WidthOf(ALabel: TTyLabel): Integer;
   public
     constructor CreateFor(AOwner: TComponent; AKind: TTyOptionKind);
+    procedure Arrange(AWidth, ALabelWidth: Integer);
     procedure Commit;
+    function LabelWidth: Integer;
+    function LeastWidth(ALabelWidth: Integer): Integer;
+    function IsPlainNumber: Boolean;
+    function Shape: TTyOptionShape;
+    function WantedWidth(ALabelWidth: Integer): Integer;
     procedure ShowOption(const AOption: TTyOption);
     procedure ShowReason(const AReason: string);
     procedure ShowValue(const AValue: string; AIsDefault: Boolean;
@@ -48,6 +62,7 @@ type
     property Option: TTyOption read FOption;
     property OnCommit: TTyOptionCommitEvent read FOnCommit write FOnCommit;
     property OnReset: TTyOptionEvent read FOnReset write FOnReset;
+    property Stale: Boolean read FStale;
   end;
 
 implementation
@@ -55,17 +70,22 @@ implementation
 {$R *.lfm}
 
 uses
-  SysUtils, LCLType, tyControls.Icons.Lucide, tyControls.Edit,
+  Math, SysUtils, LCLType, tyControls.Icons.Lucide, tyControls.Edit,
   tyControls.NumericEdit, tyControls.ToggleSwitch, tyControls.ComboBox,
   tyControls.FontComboBox, tyControls.DirectoryEdit,
   tyControls.FileNameEdit, tyfpcode.ui.optionlist;
 
 const
-  EditorWidth = 340;
-  NumberWidth = 96;
-  SwitchWidth = 44;
-  EditorHeight = 28;
-  ListHeight = 144;
+  LineHeight = 28;
+  SwitchHeight = 22;
+  SwitchIndent = 46;
+  NumberWidth = 64;
+  ChoiceWidth = 190;
+  LeastChoiceWidth = 130;
+  TextWidth = 520;
+  LeastEditorWidth = 220;
+  ListHeight = 160;
+  PartGap = 8;
 
 constructor TTyOptionRowFrame.CreateFor(AOwner: TComponent;
   AKind: TTyOptionKind);
@@ -78,17 +98,14 @@ begin
 end;
 
 procedure TTyOptionRowFrame.MakeEditor;
-var
-  Wide: Integer;
 begin
-  Wide := EditorWidth;
   case FKind of
     okSwitch:
       begin
         FEditor := TTyToggleSwitch.Create(Self);
         TTyToggleSwitch(FEditor).Caption := '';
         TTyToggleSwitch(FEditor).OnChange := @HandleChange;
-        Wide := SwitchWidth;
+        TitleLabel.Visible := False;
       end;
     okNumber:
       begin
@@ -98,7 +115,6 @@ begin
         TTyNumericEdit(FEditor).SmallStep := 1;
         TTyNumericEdit(FEditor).OnExit := @HandleExit;
         TTyNumericEdit(FEditor).OnKeyDown := @HandleKeyDown;
-        Wide := NumberWidth;
       end;
     okText:
       begin
@@ -139,15 +155,150 @@ begin
       end;
   end;
   FEditor.Name := 'OptionEditor';
-  if FKind in [okList, okFolderList, okPathList] then
+  FEditor.Align := alClient;
+  if FKind = okSwitch then
   begin
-    EditorHost.Height := Scale96ToForm(ListHeight);
-    FEditor.Align := alClient;
+    FEditor.BorderSpacing.Top := Scale96ToForm((LineHeight - SwitchHeight)
+      div 2);
+    FEditor.BorderSpacing.Bottom := FEditor.BorderSpacing.Top;
+  end;
+  FEditor.Parent := EditorHost;
+end;
+
+function TTyOptionRowFrame.Shape: TTyOptionShape;
+begin
+  case FKind of
+    okSwitch:
+      Result := osSwitch;
+    okNumber, okChoice, okFont:
+      Result := osField;
+  else
+    Result := osWide;
+  end;
+end;
+
+function TTyOptionRowFrame.WidthOf(ALabel: TTyLabel): Integer;
+var
+  High_: Integer;
+begin
+  ALabel.MeasureCaption(ALabel.Font.PixelsPerInch, 0, Result, High_);
+end;
+
+function TTyOptionRowFrame.LabelWidth: Integer;
+begin
+  Result := WidthOf(TitleLabel);
+end;
+
+function TTyOptionRowFrame.WantedEditor: Integer;
+begin
+  case FKind of
+    okNumber:
+      Result := NumberWidth;
+    okChoice, okFont:
+      Result := ChoiceWidth;
+  else
+    Result := TextWidth;
+  end;
+  Result := Scale96ToForm(Result);
+end;
+
+function TTyOptionRowFrame.LeastEditor: Integer;
+begin
+  case FKind of
+    okNumber:
+      Result := NumberWidth;
+    okChoice, okFont:
+      Result := LeastChoiceWidth;
+  else
+    Result := LeastEditorWidth;
+  end;
+  Result := Scale96ToForm(Result);
+end;
+
+function TTyOptionRowFrame.WantedWidth(ALabelWidth: Integer): Integer;
+begin
+  if Shape = osSwitch then
+    Result := Scale96ToForm(SwitchIndent) + LabelWidth
+  else
+    Result := ALabelWidth + Scale96ToForm(PartGap) + WantedEditor;
+  Inc(Result, Scale96ToForm(PartGap) div 2 + ResetButton.Width);
+end;
+
+function TTyOptionRowFrame.LeastWidth(ALabelWidth: Integer): Integer;
+begin
+  Result := WantedWidth(ALabelWidth);
+  if Shape <> osSwitch then
+    Dec(Result, WantedEditor - LeastEditor);
+end;
+
+function TTyOptionRowFrame.IsPlainNumber: Boolean;
+begin
+  Result := (FKind = okNumber) and not DetailLabel.Visible;
+end;
+
+procedure TTyOptionRowFrame.PutText(ALabel: TTyLabel; ALeft,
+  AWidth: Integer; var ATop: Integer);
+var
+  Tall, Wide: Integer;
+begin
+  if not ALabel.Visible then
+    Exit;
+  ALabel.MeasureCaption(ALabel.Font.PixelsPerInch, AWidth, Wide, Tall);
+  ALabel.SetBounds(ALeft, ATop, AWidth, Tall);
+  ATop := ALabel.Top + ALabel.Height;
+end;
+
+procedure TTyOptionRowFrame.Arrange(AWidth, ALabelWidth: Integer);
+var
+  Bottom, Gap, Indent, Line, Place, Room: Integer;
+begin
+  FStale := False;
+  Gap := Scale96ToForm(PartGap);
+  Line := Scale96ToForm(LineHeight);
+  Bottom := 0;
+  Room := AWidth - Gap div 2 - ResetButton.Width;
+  if Shape = osSwitch then
+  begin
+    Place := 0;
+    Indent := Scale96ToForm(SwitchIndent);
+    EditorHost.SetBounds(0, 0, Min(Room, Indent + LabelWidth + 2), Line);
   end
   else
-    FEditor.SetBounds(0, 0, Scale96ToForm(Wide),
-      Scale96ToForm(EditorHeight));
-  FEditor.Parent := EditorHost;
+  begin
+    Place := ALabelWidth + Gap;
+    if Room - Place < LeastEditor then
+    begin
+      TitleLabel.SetBounds(0, 0, AWidth, Line);
+      Bottom := Line;
+      Place := 0;
+    end
+    else
+      TitleLabel.SetBounds(0, 0, Min(ALabelWidth, AWidth), Line);
+    if FKind in [okList, okFolderList, okPathList] then
+      Line := Scale96ToForm(ListHeight);
+    EditorHost.SetBounds(Place, Bottom, Max(1, Min(WantedEditor,
+      Room - Place)), Line);
+    Indent := 0;
+    if Shape = osWide then
+      Indent := Place;
+  end;
+  ResetButton.SetBounds(EditorHost.Left + EditorHost.Width + Gap div 2,
+    Bottom + (Scale96ToForm(LineHeight) - ResetButton.Height) div 2,
+    ResetButton.Width, ResetButton.Height);
+  Inc(Bottom, Line);
+  PutText(DetailLabel, Indent, AWidth - Indent, Bottom);
+  PutText(ReasonLabel, Indent, AWidth - Indent, Bottom);
+  SetBounds(Left, Top, AWidth, Bottom);
+end;
+
+procedure TTyOptionRowFrame.SetTitle(const ATitle: string);
+begin
+  if TitleLabel.Caption = ATitle then
+    Exit;
+  TitleLabel.Caption := ATitle;
+  if FKind = okSwitch then
+    TTyToggleSwitch(FEditor).Caption := ATitle;
+  FStale := True;
 end;
 
 procedure TTyOptionRowFrame.ShowOption(const AOption: TTyOption);
@@ -157,9 +308,15 @@ begin
   FOption := AOption;
   FFilling := True;
   try
-    TitleLabel.Caption := AOption.Title;
-    DetailLabel.Caption := AOption.Detail;
-    DetailLabel.Visible := AOption.Detail <> '';
+    if Copy(FOption.Detail, 1, 1) = '(' then
+    begin
+      FOption.Title := FOption.Title + ' ' + FOption.Detail;
+      FOption.Detail := '';
+    end;
+    SetTitle(FOption.Title);
+    FStale := True;
+    DetailLabel.Caption := FOption.Detail;
+    DetailLabel.Visible := FOption.Detail <> '';
     ShowReason('');
     case FKind of
       okNumber:
@@ -233,9 +390,9 @@ procedure TTyOptionRowFrame.ShowValue(const AValue: string;
 begin
   ResetButton.Visible := not AIsDefault;
   if ARemark = '' then
-    TitleLabel.Caption := FOption.Title
+    SetTitle(FOption.Title)
   else
-    TitleLabel.Caption := FOption.Title + '  ' + ARemark;
+    SetTitle(FOption.Title + '  ' + ARemark);
   if (EditorText = AValue) and (FShown = AValue) then
     Exit;
   FFilling := True;
@@ -249,6 +406,8 @@ end;
 
 procedure TTyOptionRowFrame.ShowReason(const AReason: string);
 begin
+  if ReasonLabel.Caption <> AReason then
+    FStale := True;
   ReasonLabel.Caption := AReason;
   ReasonLabel.Visible := AReason <> '';
 end;
