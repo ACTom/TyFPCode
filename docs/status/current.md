@@ -153,7 +153,9 @@ hints, designed and built without stopping for questions. They are on four stack
 [`2026-12-24-tyfpcode-menus-options-settings-hints-design.md`](../specs/2026-12-24-tyfpcode-menus-options-settings-hints-design.md),
 their plan [`2026-12-24-tyfpcode-menus-options-settings-hints.md`](../plans/2026-12-24-tyfpcode-menus-options-settings-hints.md),
 their record "Menus, settings, project options and code hints" in [`stage-3.md`](../acceptance/stage-3.md).
-Two reviewers read them, and what they found is fixed there. The gate has not run on them yet.
+Two reviewers read them, and what they found is fixed there. Their gate passed at
+`bc3bfc0` (4160 tests) on 2026-12-24, on its second run. The customer's window check is still to come; nothing is
+merged.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |

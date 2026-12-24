@@ -299,7 +299,12 @@ Left as they are: F201; jumps move the first of several views.
 
 ### Gate
 
-Not run yet.
+`tools/gate.ps1` passed at git `bc3bfc0`, 0.9.423.0, 4160 tests, 0 errors, 0 failures, on 2026-12-24, on its
+second run. The first, at `0d3eb4d`, stopped at the suite: `RecentFilesAreOffered` cut the menu's entries one
+character too long, which shows only when an earlier suite left a third recent file. The test now opens a third file
+itself, which made it fail alone too, and takes the length from the text it expects. The product did not change.
+
+The window check and the customer's sign-off are still to come.
 
 **Window check**, in TyFPCode built from `feature/0.9-code-hints`:
 1. Open each menu: entries show their keys, and what cannot be done now is grey. Edit > Undo, Cut, Copy and Paste
