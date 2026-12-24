@@ -13,6 +13,8 @@ resourcestring
   SearchRunningFormat = 'Searching for "%s"...';
   SearchFileFormat = '%s  %s';
   SearchHitFormat = '%d: %s';
+  SearchBecomesFormat = '%s[%s > %s]%s';
+  SearchCutFormat = 'Only the first %d hits are listed.';
 
 type
   TTySearchView = class
@@ -30,6 +32,7 @@ type
       const ANeedle: UnicodeString);
     procedure RenderNothingFound(const ANeedle: UnicodeString);
     procedure RenderSearching(const ANeedle: UnicodeString);
+    function HitOf(ANode: TTyTreeNodeId): Integer;
     function TryHitForNode(ANode: TTyTreeNodeId; out APath: string;
       out ALine, AColumn: Integer): Boolean;
   end;
@@ -71,6 +74,17 @@ begin
   end;
 end;
 
+function ShownHit(const AHit: TTyWorkspaceSearchResult;
+  AReplaces: Boolean): string;
+begin
+  if not AReplaces then
+    Exit(UTF8Encode(AHit.Preview));
+  Result := Format(SearchBecomesFormat, [
+    UTF8Encode(Copy(AHit.Preview, 1, AHit.PreviewAt - 1)),
+    UTF8Encode(AHit.Found), UTF8Encode(AHit.Becomes),
+    UTF8Encode(Copy(AHit.Preview, AHit.PreviewAt + AHit.Length, MaxInt))]);
+end;
+
 procedure TTySearchView.Render(const AReport: TTyWorkspaceSearchReport;
   const ANeedle: UnicodeString);
 var
@@ -108,8 +122,8 @@ begin
         Note(FileNode, -1);
       end;
       Node := FSurface.AddNode(FileNode, Format(SearchHitFormat,
-        [FReport.Results[Index].Line,
-        string(FReport.Results[Index].Preview)]), '', False);
+        [FReport.Results[Index].Line, ShownHit(FReport.Results[Index],
+        FReport.Replaces)]), '', False);
       Note(Node, Index);
     end;
   finally
@@ -127,6 +141,14 @@ begin
   RenderMessage(Format(SearchRunningFormat, [string(ANeedle)]));
 end;
 
+function TTySearchView.HitOf(ANode: TTyTreeNodeId): Integer;
+begin
+  Result := -1;
+  if (ANode >= 0) and (ANode < FNodeCount) and
+    (FHits[ANode] <= High(FReport.Results)) then
+    Result := FHits[ANode];
+end;
+
 function TTySearchView.TryHitForNode(ANode: TTyTreeNodeId; out APath: string;
   out ALine, AColumn: Integer): Boolean;
 var
@@ -136,10 +158,8 @@ begin
   ALine := 0;
   AColumn := 0;
   Result := False;
-  if (ANode < 0) or (ANode >= FNodeCount) then
-    Exit;
-  Hit := FHits[ANode];
-  if (Hit < 0) or (Hit > High(FReport.Results)) then
+  Hit := HitOf(ANode);
+  if Hit < 0 then
     Exit;
   APath := FReport.Results[Hit].Path;
   ALine := FReport.Results[Hit].Line;

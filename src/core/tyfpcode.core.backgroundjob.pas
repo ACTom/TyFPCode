@@ -214,7 +214,10 @@ begin
   if Thread.Ended.WaitFor(AWaitMs) = wrSignaled then
     Thread.Free
   else
+  begin
+    Thread.Priority := tpIdle;
     Thread.FreeOnTerminate := True;
+  end;
 end;
 
 procedure TTyBackgroundJobs.Forget;

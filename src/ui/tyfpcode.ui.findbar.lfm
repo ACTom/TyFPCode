@@ -65,8 +65,27 @@ object TyFindBarFrame: TTyFindBarFrame
       ShowHint = True
       StyleClass = 'ghost'
     end
+    object PatternButton: TTySpeedButton
+      Left = 328
+      Height = 24
+      Top = 4
+      Width = 24
+      Align = alLeft
+      AllowAllUp = True
+      BorderSpacing.Left = 4
+      BorderSpacing.Top = 4
+      BorderSpacing.Bottom = 4
+      Caption = ''
+      GlyphName = 'regex'
+      GlyphSize = 14
+      GroupIndex = 3
+      Hint = 'Regular Expression'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
     object PreviousButton: TTySpeedButton
-      Left = 332
+      Left = 360
       Height = 24
       Top = 4
       Width = 24
@@ -83,7 +102,7 @@ object TyFindBarFrame: TTyFindBarFrame
       StyleClass = 'ghost'
     end
     object FindNextButton: TTySpeedButton
-      Left = 360
+      Left = 388
       Height = 24
       Top = 4
       Width = 24
@@ -117,10 +136,10 @@ object TyFindBarFrame: TTyFindBarFrame
       StyleClass = 'ghost'
     end
     object CountLabel: TTyLabel
-      Left = 396
+      Left = 424
       Height = 32
       Top = 0
-      Width = 212
+      Width = 184
       Align = alClient
       AutoSize = False
       BorderSpacing.Left = 12

@@ -377,6 +377,7 @@ type
     FHealthFindings: TTyPackageHealthFindings;
     FLastExitCode: Integer;
     FLanguage: TTyLanguageClient;
+    FReplaced: TTyWorkspaceEditTransaction;
     FSearch: TTyBackgroundSearch;
     FLanguageReason: string;
     FLastStopOutcome: TProcessStopOutcome;
@@ -827,8 +828,15 @@ type
     function PollLanguageAnswer: Boolean;
     function SearchPending: Boolean;
     function TakeSearchReport(out AReport: TTyWorkspaceSearchReport): Boolean;
+    function ReplaceHits(const AReport: TTyWorkspaceSearchReport;
+      const AChosen: array of Integer; out AFiles: Integer;
+      out AReason: string): Boolean;
+    function CanUndoReplace: Boolean;
+    function UndoReplace(out ALeft: TStringArray;
+      out AReason: string): Boolean;
+    procedure StartSearch(const AWish: TTySearchWish); overload;
     procedure StartSearch(const ANeedle: UnicodeString;
-      AOptions: TTyFindOptions);
+      AOptions: TTyFindOptions); overload;
     function NavigateDiagnostic(ARow: Integer): Boolean;
     function NavigateDiagnosticRecord(
       const ADiagnostic: TCompilerDiagnostic): Boolean;
@@ -1553,6 +1561,7 @@ var
   Index: Integer;
 begin
   StopActiveOperation;
+  FreeAndNil(FReplaced);
   FreeAndNil(FSearch);
   FreeAndNil(FBookmarks);
   FreeAndNil(FBreakpoints);
@@ -2380,6 +2389,48 @@ begin
   FPendingRenameReason := '';
   FPendingRenameValid := False;
   FRenameRequestPending := False;
+end;
+
+function TAppController.ReplaceHits(
+  const AReport: TTyWorkspaceSearchReport;
+  const AChosen: array of Integer; out AFiles: Integer;
+  out AReason: string): Boolean;
+var
+  Edit: TTyWorkspaceEdit;
+  Transaction: TTyWorkspaceEditTransaction;
+begin
+  Edit := TTyWorkspaceSearch.EditFor(AReport, AChosen);
+  AFiles := Length(Edit.Files);
+  Transaction := TTyWorkspaceEditTransaction.Create(FStore);
+  Result := Transaction.Commit(Edit, AReason);
+  if not Result then
+  begin
+    Transaction.Free;
+    Exit;
+  end;
+  FreeAndNil(FReplaced);
+  FReplaced := Transaction;
+  RefreshActiveEditor;
+end;
+
+function TAppController.CanUndoReplace: Boolean;
+begin
+  Result := Assigned(FReplaced) and FReplaced.Committed;
+end;
+
+function TAppController.UndoReplace(out ALeft: TStringArray;
+  out AReason: string): Boolean;
+begin
+  ALeft := nil;
+  AReason := '';
+  Result := CanUndoReplace and FReplaced.Undo(ALeft, AReason);
+  FreeAndNil(FReplaced);
+  RefreshActiveEditor;
+end;
+
+procedure TAppController.StartSearch(const AWish: TTySearchWish);
+begin
+  FSearch.Start(TTyWorkspaceSearch.Request(AWish, FGraph, FStore));
 end;
 
 procedure TAppController.StartSearch(const ANeedle: UnicodeString;

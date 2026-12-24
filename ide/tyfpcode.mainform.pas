@@ -503,6 +503,8 @@ type
     procedure HandleDefinitionClick(Sender: TObject);
     procedure HandleReferencesClick(Sender: TObject);
     procedure HandleSearchClick(Sender: TObject);
+    procedure HandleReplaceInFiles(Sender: TObject);
+    procedure HandleUndoReplace(Sender: TObject);
     procedure RefreshSearch;
     procedure HandleSearchActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
@@ -1154,6 +1156,10 @@ resourcestring
   CommandNeedsFile = 'Open a file first.';
   ProjectOptionsTabTitle = 'Options: %s';
   SettingsTabTitle = 'Settings';
+  ReplacedInFilesFormat = 'Replaced %d in %d files.';
+  ReplaceUndone = 'The files are as they were.';
+  ReplaceUndoneLeftFormat = '%d files changed since and were left alone, ' +
+    'such as %s.';
   CommandNothingToSave = 'The file has no changes to save.';
   CommandNeedsTab = 'No tab is open.';
   CommandNeedsProject = 'Open a project first.';
@@ -1732,7 +1738,8 @@ begin
     'workbench.gotoline', 'workbench.buildcontext', 'workbench.launch',
     'workbench.toolchain', 'workbench.operations', 'workbench.encoding',
     'workbench.lineending']);
-  Show_(['workbench.findinfiles', 'workbench.explorer',
+  Show_(['workbench.findinfiles', 'workbench.replaceinfiles',
+    'workbench.explorer',
     'workbench.bookmarks',
     'workbench.projects', 'workbench.sourcecontrol', 'workbench.debug.view',
     'workbench.outline', 'workbench.problems', 'workbench.output',
@@ -2487,6 +2494,11 @@ procedure TMainForm.HandleShowClick(const AId: string);
 begin
   case AId of
     'workbench.findinfiles': RevealSearch;
+    'workbench.replaceinfiles':
+      begin
+        FSearchFrame.ShowReplace(True);
+        RevealSearch;
+      end;
     'workbench.explorer': RevealFolders;
     'workbench.projects': Reveal(FProjectWin);
     'workbench.sourcecontrol': Reveal(FSourceControlWin);
@@ -3509,6 +3521,8 @@ begin
   FTasksFrame.OnRunTool := @HandleTasksRunTool;
   FTasksFrame.OnTaskSelect := @HandleTaskSelect;
   FSearchFrame.OnSearch := @HandleSearchClick;
+  FSearchFrame.OnReplace := @HandleReplaceInFiles;
+  FSearchFrame.OnUndo := @HandleUndoReplace;
   RefreshRecentFiles;
   RefreshRecovery;
 
@@ -5928,10 +5942,44 @@ end;
 
 procedure TMainForm.HandleSearchClick(Sender: TObject);
 begin
-  FSearchedNeedle := UnicodeString(FSearchFrame.QueryEdit.Text);
+  FSearchedNeedle := UTF8Decode(FSearchFrame.QueryEdit.Text);
   FSearchNoticeAt := GetTickCount64 + SearchNoticeAfterMs;
-  FController.StartSearch(FSearchedNeedle, FSearchFrame.Options);
+  FController.StartSearch(FSearchFrame.Wish);
   ExpectAnswer;
+end;
+
+procedure TMainForm.HandleReplaceInFiles(Sender: TObject);
+var
+  Files, Hits: Integer;
+  Reason: string;
+begin
+  Hits := Length(FSearchFrame.Chosen);
+  if not FController.ReplaceHits(FSearchFrame.Report, FSearchFrame.Chosen,
+    Files, Reason) then
+  begin
+    FSearchFrame.ShowOutcome(Reason, False);
+    Exit;
+  end;
+  RefreshDocumentStrip;
+  HandleSearchClick(Sender);
+  FSearchFrame.ShowOutcome(Format(ReplacedInFilesFormat, [Hits, Files]),
+    True);
+end;
+
+procedure TMainForm.HandleUndoReplace(Sender: TObject);
+var
+  LeftAlone: TStringArray;
+  Reason: string;
+begin
+  if not FController.UndoReplace(LeftAlone, Reason) then
+    FSearchFrame.ShowOutcome(Reason, False)
+  else if Length(LeftAlone) > 0 then
+    FSearchFrame.ShowOutcome(Format(ReplaceUndoneLeftFormat,
+      [Length(LeftAlone), ExtractFileName(LeftAlone[0])]), False)
+  else
+    FSearchFrame.ShowOutcome(ReplaceUndone, False);
+  RefreshDocumentStrip;
+  HandleSearchClick(Sender);
 end;
 
 procedure TMainForm.RefreshSearch;
@@ -5939,7 +5987,7 @@ var
   Report: TTyWorkspaceSearchReport;
 begin
   if FController.TakeSearchReport(Report) then
-    FSearchView.Render(Report, FSearchedNeedle)
+    FSearchFrame.ShowReport(Report, FSearchedNeedle)
   else if FController.SearchPending and (FSearchNoticeAt > 0) and
     (GetTickCount64 >= FSearchNoticeAt) then
   begin

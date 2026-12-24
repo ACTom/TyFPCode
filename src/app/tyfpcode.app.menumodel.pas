@@ -157,7 +157,7 @@ begin
   Open('search', MenuSearch);
   Commands(['workbench.find', 'workbench.findnext',
     'workbench.findprevious', 'workbench.replace',
-    'workbench.findinfiles']);
+    'workbench.findinfiles', 'workbench.replaceinfiles']);
   Line;
   Commands(['workbench.quickopen', 'workbench.gotoline',
     'workbench.definition', 'workbench.declarationbody',

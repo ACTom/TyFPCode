@@ -81,6 +81,7 @@ resourcestring
   CommandTitleFindPrevious = 'Find Previous';
   CommandTitleReplace = 'Replace...';
   CommandTitleFindInFiles = 'Find in Files';
+  CommandTitleReplaceInFiles = 'Replace in Files';
   CommandTitleQuickOpen = 'Go to File...';
   CommandTitleGoToLine = 'Go to Line...';
   CommandTitleDefinition = 'Go to Definition';
@@ -267,6 +268,8 @@ begin
   Add('workbench.findprevious', CommandTitleFindPrevious, '', 'Shift+F3');
   Add('workbench.replace', CommandTitleReplace, 'replace', 'Ctrl+R');
   Add('workbench.findinfiles', CommandTitleFindInFiles, '', 'Ctrl+Shift+F');
+  Add('workbench.replaceinfiles', CommandTitleReplaceInFiles, '',
+    'Ctrl+Shift+R');
   Add('workbench.quickopen', CommandTitleQuickOpen, '', 'Ctrl+P');
   Add('workbench.gotoline', CommandTitleGoToLine, '', 'Ctrl+G');
   Add('workbench.definition', CommandTitleDefinition, '', 'Alt+Up',
