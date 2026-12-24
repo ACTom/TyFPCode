@@ -158,7 +158,8 @@ Two reviewers read them, and what they found is fixed there. Their gate passed a
 found a red title bar, new items in the wrong folder and without numbers, and options that wasted their rows, and
 decided that Settings, Project Options, New, Export and Deploy are dialogs (SCR-12). All of it is changed in
 0.9.424.0 on the last branch, recorded under "The first window check" there. The gate passed on it at
-`e074c5f` (4173 tests) the same day. The customer's second window check is still to come; nothing is merged.
+`e074c5f` (4173 tests) the same day and covers the four stacked branches. The customer passed the second window
+check that day and the four branches merged in order.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
