@@ -61,10 +61,21 @@ type
     Low: string;
   end;
 
+  TTyBranch = (tbRead, tbSkipped, tbPerhaps);
+
+  TTyCondition = record
+    Branch: TTyBranch;
+    Others: TTyBranch;
+    Outside: TTyBranch;
+  end;
+
   TTySymbolScanner = class
   private
     FAt: Integer;
+    FBranch: TTyBranch;
+    FConditions: array of TTyCondition;
     FCount: Integer;
+    FDefined: TStringList;
     FInclude: TTyIncludeReader;
     FInInterface: Boolean;
     FInterfaceOnly: Boolean;
@@ -84,8 +95,17 @@ type
     procedure AddTokens(const ALine: UnicodeString; ASource, AStart,
       ALine_, ADepth: Integer; var AState: Integer; out AStops: Boolean);
     procedure Read(ASource, ADepth: Integer; out AStops: Boolean);
-    procedure ReadInclude(const ADirective: UnicodeString; ADepth: Integer;
+    procedure ReadInclude(const AName: string; ADepth: Integer;
       out AStops: Boolean);
+    procedure ReadDirective(const ADirective: UnicodeString;
+      ADepth: Integer; out AStops: Boolean);
+    procedure ReadDirectives(const AText: UnicodeString; ADepth: Integer;
+      out AStops: Boolean);
+    procedure Define(const AName: string; ADefined: Boolean);
+    procedure OpenCondition(ABranch: TTyBranch);
+    procedure TurnCondition(AIsLast: Boolean);
+    procedure CloseCondition;
+    function BranchFor(const AName: string; ADefined: Boolean): TTyBranch;
     procedure ScanUses;
     procedure ScanConstants(AKind: TTySymbolKind);
     procedure ScanDeclarations;
@@ -98,6 +118,7 @@ type
     procedure ScanType;
     procedure ScanTypes;
     procedure ScanVariables;
+    procedure SkipBlock;
     procedure SkipBody;
     procedure SkipGeneric;
     procedure SkipPast(const AWord: string);
@@ -107,6 +128,7 @@ type
   public
     constructor Create(const AText: UnicodeString; AInterfaceOnly: Boolean;
       AInclude: TTyIncludeReader);
+    destructor Destroy; override;
     function Run: TTyScannedUnit;
   end;
 
@@ -130,47 +152,191 @@ begin
   SetLength(FTexts, 1);
   FTexts[0] := AText;
   FInclude := AInclude;
+  FDefined := TStringList.Create;
+  FDefined.UseLocale := False;
+  FDefined.Sorted := True;
   FInterfaceOnly := AInterfaceOnly;
   FLexer := LineLexerForFile('a.pas');
 end;
 
-function IncludedName(const ADirective: UnicodeString): string;
+destructor TTySymbolScanner.Destroy;
+begin
+  FDefined.Free;
+  inherited Destroy;
+end;
+
+procedure SplitDirective(const ADirective: UnicodeString; out AWord,
+  ARest: string);
 var
   First, Last: Integer;
 begin
-  Result := '';
   First := 1;
   Last := Length(ADirective);
   while (First <= Last) and (ADirective[First] <> '$') do
     Inc(First);
-  Inc(First);
-  if SameText(UTF8Encode(Copy(ADirective, First, 8)), 'include ') then
-    Inc(First, 8)
-  else if SameText(UTF8Encode(Copy(ADirective, First, 2)), 'i ') then
-    Inc(First, 2)
-  else
-    Exit;
   while (Last > First) and ((ADirective[Last] = '}') or
     (ADirective[Last] = '*') or (ADirective[Last] = ')')) do
     Dec(Last);
-  Result := Trim(UTF8Encode(Copy(ADirective, First, Last - First + 1)));
+  ARest := UTF8Encode(Copy(ADirective, First + 1, Last - First));
+  First := 1;
+  while (First <= Length(ARest)) and
+    (ARest[First] in ['A'..'Z', 'a'..'z']) do
+    Inc(First);
+  AWord := LowerCase(Copy(ARest, 1, First - 1));
+  ARest := Trim(Copy(ARest, First, MaxInt));
+end;
+
+function FirstWord(const AText: string): string;
+var
+  Last: Integer;
+begin
+  Last := 1;
+  while (Last <= Length(AText)) and
+    (AText[Last] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
+    Inc(Last);
+  Result := LowerCase(Copy(AText, 1, Last - 1));
+end;
+
+procedure TTySymbolScanner.Define(const AName: string; ADefined: Boolean);
+var
+  At: Integer;
+begin
+  if (AName = '') or (FBranch = tbSkipped) then
+    Exit;
+  if FDefined.Find(AName, At) then
+    FDefined.Delete(At);
+  if FBranch = tbPerhaps then
+    FDefined.AddObject(AName, TObject(PtrInt(Ord(tbPerhaps))))
+  else if ADefined then
+    FDefined.AddObject(AName, TObject(PtrInt(Ord(tbRead))))
+  else
+    FDefined.AddObject(AName, TObject(PtrInt(Ord(tbSkipped))));
+end;
+
+function TTySymbolScanner.BranchFor(const AName: string;
+  ADefined: Boolean): TTyBranch;
+var
+  At: Integer;
+begin
+  Result := tbPerhaps;
+  if not FDefined.Find(AName, At) then
+    Exit;
+  Result := TTyBranch(PtrInt(FDefined.Objects[At]));
+  if not ADefined and (Result <> tbPerhaps) then
+    Result := TTyBranch(1 - Ord(Result));
+end;
+
+function Within(AOutside, ABranch: TTyBranch): TTyBranch;
+begin
+  if (AOutside = tbSkipped) or (ABranch = tbSkipped) then
+    Result := tbSkipped
+  else if (AOutside = tbPerhaps) or (ABranch = tbPerhaps) then
+    Result := tbPerhaps
+  else
+    Result := tbRead;
+end;
+
+procedure TTySymbolScanner.OpenCondition(ABranch: TTyBranch);
+begin
+  SetLength(FConditions, Length(FConditions) + 1);
+  with FConditions[High(FConditions)] do
+  begin
+    Outside := FBranch;
+    Branch := ABranch;
+    case ABranch of
+      tbRead: Others := tbSkipped;
+      tbSkipped: Others := tbRead;
+    else
+      Others := tbPerhaps;
+    end;
+    FBranch := Within(Outside, Branch);
+  end;
+end;
+
+procedure TTySymbolScanner.TurnCondition(AIsLast: Boolean);
+begin
+  if FConditions = nil then
+    Exit;
+  with FConditions[High(FConditions)] do
+  begin
+    Branch := Others;
+    if not AIsLast and (Others = tbRead) then
+    begin
+      Branch := tbPerhaps;
+      Others := tbPerhaps;
+    end;
+    FBranch := Within(Outside, Branch);
+  end;
+end;
+
+procedure TTySymbolScanner.CloseCondition;
+begin
+  if FConditions = nil then
+    Exit;
+  FBranch := FConditions[High(FConditions)].Outside;
+  SetLength(FConditions, Length(FConditions) - 1);
+end;
+
+function IncludedName(const ARest: string): string;
+begin
+  Result := ARest;
   if (Length(Result) > 1) and (Result[1] = '''') then
     Result := Copy(Result, 2, Pos('''', Copy(Result, 2, MaxInt)) - 1);
-  if (Result <> '') and (Result[1] = '%') then
+  if (Result <> '') and (Result[1] in ['%', '+', '-']) then
     Result := '';
 end;
 
-procedure TTySymbolScanner.ReadInclude(const ADirective: UnicodeString;
+procedure TTySymbolScanner.ReadDirective(const ADirective: UnicodeString;
   ADepth: Integer; out AStops: Boolean);
 var
-  Name, Path: string;
+  Rest, Word: string;
+begin
+  AStops := False;
+  SplitDirective(ADirective, Word, Rest);
+  case Word of
+    'define': Define(FirstWord(Rest), True);
+    'undef': Define(FirstWord(Rest), False);
+    'ifdef': OpenCondition(BranchFor(FirstWord(Rest), True));
+    'ifndef': OpenCondition(BranchFor(FirstWord(Rest), False));
+    'if', 'ifopt', 'ifc': OpenCondition(tbPerhaps);
+    'else', 'elsec': TurnCondition(True);
+    'elseif', 'elifdef', 'elifndef', 'elifc': TurnCondition(False);
+    'endif', 'ifend', 'endc': CloseCondition;
+    'i', 'include':
+      if FBranch <> tbSkipped then
+        ReadInclude(IncludedName(Rest), ADepth, AStops);
+  end;
+end;
+
+procedure TTySymbolScanner.ReadDirectives(const AText: UnicodeString;
+  ADepth: Integer; out AStops: Boolean);
+var
+  First, Last: Integer;
+begin
+  AStops := False;
+  First := 1;
+  while (First <= Length(AText)) and not AStops do
+  begin
+    Last := First;
+    while (Last < Length(AText)) and (AText[Last] <> '}') and
+      ((AText[Last] <> '*') or (AText[Last + 1] <> ')')) do
+      Inc(Last);
+    if AText[Last] = '*' then
+      Inc(Last);
+    ReadDirective(Copy(AText, First, Last - First + 1), ADepth, AStops);
+    First := Last + 1;
+  end;
+end;
+
+procedure TTySymbolScanner.ReadInclude(const AName: string;
+  ADepth: Integer; out AStops: Boolean);
+var
+  Path: string;
   Text: UnicodeString;
 begin
   AStops := False;
-  if not Assigned(FInclude) or (ADepth >= DeepestInclude) then
-    Exit;
-  Name := IncludedName(ADirective);
-  if (Name = '') or not FInclude(Name, Path, Text) then
+  if not Assigned(FInclude) or (ADepth >= DeepestInclude) or
+    (AName = '') or not FInclude(AName, Path, Text) then
     Exit;
   SetLength(FTexts, Length(FTexts) + 1);
   FTexts[High(FTexts)] := Text;
@@ -204,6 +370,9 @@ var
 begin
   AStops := False;
   for Token in FLexer.Tokenize(ALine, AState, AState) do
+  begin
+    if (FBranch = tbSkipped) and (Token.Kind <> tkDirective) then
+      Continue;
     case Token.Kind of
       tkKeyword:
         begin
@@ -226,12 +395,13 @@ begin
         Take(Token.Kind, Token.Start, Token.Length, '');
       tkDirective:
         begin
-          ReadInclude(Copy(ALine, Token.Start, Token.Length), ADepth,
+          ReadDirectives(Copy(ALine, Token.Start, Token.Length), ADepth,
             AStops);
           if AStops then
             Exit;
         end;
     end;
+  end;
 end;
 
 procedure TTySymbolScanner.Read(ASource, ADepth: Integer;
@@ -663,6 +833,20 @@ begin
   end;
 end;
 
+procedure TTySymbolScanner.SkipBlock;
+var
+  Depth: Integer;
+begin
+  Depth := 0;
+  repeat
+    if Is_('begin') or Is_('case') or Is_('try') or Is_('asm') then
+      Inc(Depth)
+    else if Is_('end') then
+      Dec(Depth);
+    Step;
+  until Done or (Depth = 0) or Is_('implementation');
+end;
+
 procedure TTySymbolScanner.SkipBody;
 var
   Depth, Waiting: Integer;
@@ -806,6 +990,8 @@ begin
       FInInterface := False;
       Step;
     end
+    else if FInInterface and (Is_('begin') or Is_('asm')) then
+      SkipBlock
     else if Is_('initialization') or Is_('finalization') or
       Is_('begin') then
       Exit

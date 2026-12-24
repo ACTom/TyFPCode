@@ -164,7 +164,8 @@ begin
   Give('one.pas', 'unit one; interface'#10'{$I part.inc}'#10 +
     'implementation'#10'end.');
   Give('parts/part.inc', #10'procedure Inside;'#10);
-  FIndex.SetWorkspace([UnitSource(FFolder, '', FFolder + 'parts')]);
+  FIndex.SetWorkspace([UnitSource(FFolder, '', FFolder + 'nowhere;' +
+    FFolder + 'parts'), UnitSource(FFolder + 'nowhere', '', '')]);
   Await;
   AssertEquals('at its own place', 'Inside@part.inc:2', Found('inside'));
   AssertEquals('of the unit', 'one',

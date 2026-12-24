@@ -26,6 +26,8 @@ type
     procedure AProgramHasNoInterface;
     procedure IncludedDeclarationsNameTheirFile;
     procedure UsedUnitsKeepTheirSpelling;
+    procedure ConditionsTheFileDecidesAreFollowed;
+    procedure ABodyInTheInterfaceIsSteppedOver;
     procedure BrokenTextEnds;
     procedure EveryUnitOfOursNamesItself;
     procedure ItIsFast;
@@ -293,6 +295,45 @@ begin
         Scanned.Includes[Symbol.Source - 1], Symbol.Line, Symbol.Name]);
   AssertEquals('each has the file and line it stands on',
     'a:1 a|x/consts.inc:2 Deep|x/heads.inc:2 FromHeads|a:5 Own|', Text);
+end;
+
+procedure TSymbolScanTests.ConditionsTheFileDecidesAreFollowed;
+begin
+  AssertEquals('1 unit a|5 const Read|8 const Either|9 const Or_|' +
+    '12 const Unless|18 const Perhaps1|18 const Perhaps2|', Shown([
+    'unit a; interface',
+    '{$define heads}{$undef bodies}',
+    'const',
+    '{$ifdef heads}',
+    '  Read = 1;',
+    '{$else} Left = 1; {$ifdef other} Left2 = 2; {$endif}{$endif}',
+    '{$ifdef bodies} Skipped = 1;{$endif}',
+    '{$ifdef windows} Either = 1; {$else}',
+    '  Or_ = 1;',
+    '{$endif}',
+    '{$ifndef bodies}',
+    '  Unless = 1;',
+    '{$endif}',
+    '{$ifndef heads}',
+    '  Never = 1;',
+    '{$endif}',
+    '{$ifdef unknown}{$define maybe}{$endif}',
+    '{$ifdef maybe}Perhaps1 = 1; {$else}Perhaps2 = 1; {$endif}',
+    'implementation',
+    'end.']));
+end;
+
+procedure TSymbolScanTests.ABodyInTheInterfaceIsSteppedOver;
+begin
+  AssertEquals('1 unit a|2 routine P|6 const After|', Shown([
+    'unit a; interface',
+    'procedure P;',
+    'begin',
+    '  case x of 1: begin end; end;',
+    'end;',
+    'const After = 1;',
+    'implementation',
+    'end.']));
 end;
 
 procedure TSymbolScanTests.UsedUnitsKeepTheirSpelling;

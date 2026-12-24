@@ -253,6 +253,9 @@ begin
   inherited Create;
   FNames := TStringList.Create;
   FStamps := TStringList.Create;
+  FNames.CaseSensitive := True;
+  FNames.UseLocale := False;
+  FNames.Sorted := True;
   if FindFirst(IncludeTrailingPathDelimiter(AFolder) + AllFilesMask,
     faAnyFile, Info) <> 0 then
     Exit;
@@ -265,9 +268,6 @@ begin
     end;
   until FindNext(Info) <> 0;
   FindClose(Info);
-  FNames.CaseSensitive := True;
-  FNames.UseLocale := False;
-  FNames.Sorted := True;
 end;
 
 destructor TTyFolderFiles.Destroy;
