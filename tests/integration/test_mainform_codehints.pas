@@ -310,7 +310,7 @@ begin
   OpenThings;
   NewLineAfter('AThing.SetLongName(''');
   TypeText('whi');
-  Wait(200);
+  WaitForList('while');
   AssertEquals('while', Form.Hints.List.Titles[0]);
 end;
 
