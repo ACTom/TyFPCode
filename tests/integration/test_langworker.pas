@@ -23,6 +23,8 @@ type
   public
     constructor Create;
     destructor Destroy; override;
+    procedure Launch(const AContext: TTyAnalysisContext);
+    function Greeted(out AStartup: TTyLangResponse): Boolean;
     function Start(const AContext: TTyAnalysisContext;
       out AStartup: TTyLangResponse): Boolean;
     function Ask(const ARequest: TTyLangRequest;
@@ -44,6 +46,8 @@ type
     function RequestFor(AKind: TTyLangRequestKind; const AName: string;
       AVersion: Int64): TTyLangRequest;
     function StartWorker: TTyLangResponse;
+    function AskAt(AKind: TTyLangRequestKind; const AText, AMark: string;
+      const APrefix: string = ''): TTyLangResponse;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -60,6 +64,16 @@ type
     procedure TheWorkerNeverWritesTheFileItAnalyses;
     procedure CompletionFiltersByPrefix;
     procedure CompletionItemsCarryTheirKind;
+    procedure CompletionItemsCarryTheirDeclaration;
+    procedure CompletionMatchesHumpsAndMiddles;
+    procedure SignatureNamesTheOverloadsAndTheParameter;
+    procedure SignatureOutsideOfACallIsEmpty;
+    procedure HoverTellsTheDeclarationAndItsComment;
+    procedure HoverOverNothingIsEmpty;
+    procedure CompleteCodeAddsTheMissingParts;
+    procedure CompleteCodeLeavesTheMirrorAlone;
+    procedure CompleteCodeSaysWhyItCannot;
+    procedure JumpGoesBetweenDeclarationAndBody;
     procedure DefinitionResolvesThroughTheMirror;
     procedure DiagnosticsReportASyntaxErrorFromTheMirror;
     procedure DiagnosticsOnValidSourceAreEmptyNotUnknown;
@@ -73,6 +87,8 @@ type
     procedure OutlineListsDeclarations;
     procedure ALoneFileContextResolvesADefinitionBesideIt;
     procedure ANonAsciiLiteralDoesNotBreakTheOutline;
+    procedure ColumnsCountCharacters;
+    procedure WorkersThatStartTogetherDoNotDisturbEachOther;
   end;
 
 implementation
@@ -120,9 +136,21 @@ end;
 
 function TTyWorkerHarness.Start(const AContext: TTyAnalysisContext;
   out AStartup: TTyLangResponse): Boolean;
+begin
+  Launch(AContext);
+  Result := Greeted(AStartup);
+end;
+
+function TTyWorkerHarness.Greeted(out AStartup: TTyLangResponse): Boolean;
 var
   Line: string;
   Reason: string;
+begin
+  Result := NextLine(Line) and DecodeResponse(Line, AStartup, Reason);
+end;
+
+procedure TTyWorkerHarness.Launch(const AContext: TTyAnalysisContext);
+var
   Spec: TProcessSpec;
 
   procedure Add(const AValue: string);
@@ -156,7 +184,6 @@ begin
   FRunner.SetOnChunk(@HandleChunk);
   FRunner.SetOnExit(@HandleExit);
   FRunner.Start(Spec);
-  Result := NextLine(Line) and DecodeResponse(Line, AStartup, Reason);
 end;
 
 function TTyWorkerHarness.NextLine(out ALine: string): Boolean;
@@ -541,6 +568,297 @@ begin
   end;
   AssertEquals('a procedure says so', 'Procedure', ThingKind);
   AssertEquals('a variable says so', 'Var', ValueKind);
+end;
+
+const
+  HintUnit =
+    'unit hints;'#10 +
+    'interface'#10 +
+    'type'#10 +
+    '  TThing = class'#10 +
+    '  private'#10 +
+    '    FName: string;'#10 +
+    '  public'#10 +
+    '    { Gives the thing a name.'#10 +
+    '      It is kept until the end. }'#10 +
+    '    procedure SetLongName(const AName: string; ACount: Integer = 1);'#10 +
+    '    property Name: string read FName;'#10 +
+    '  end;'#10 +
+    'function Add(A, B: Integer): Integer; overload;'#10 +
+    'function Add(const A: string): string; overload;'#10 +
+    'const'#10 +
+    '  Limit = 5;'#10 +
+    'implementation'#10 +
+    'function Add(A, B: Integer): Integer;'#10 +
+    'begin'#10 +
+    '  Result := A + B;'#10 +
+    'end;'#10 +
+    'function Add(const A: string): string;'#10 +
+    'begin'#10 +
+    '  Result := A;'#10 +
+    'end;'#10 +
+    'procedure TThing.SetLongName(const AName: string; ACount: Integer);'#10 +
+    'begin'#10 +
+    '  FName := AName;'#10 +
+    'end;'#10 +
+    'procedure Use(AThing: TThing);'#10 +
+    'begin'#10 +
+    '  AThing.SetLongName('''', Limit);'#10 +
+    '  Add(1, 2);'#10 +
+    '  '#10 +
+    'end;'#10 +
+    'end.'#10;
+
+function TLangWorkerTests.AskAt(AKind: TTyLangRequestKind; const AText,
+  AMark, APrefix: string): TTyLangResponse;
+var
+  Before: UnicodeString;
+  Index: Integer;
+  Request: TTyLangRequest;
+begin
+  if not Assigned(FHarness.Runner) then
+  begin
+    StartWorker;
+    OpenMirror('hints.pas', 1, AText);
+  end;
+  Request := RequestFor(AKind, 'hints.pas', 1);
+  Request.Prefix := APrefix;
+  AssertTrue('the mark is in the text: ' + AMark, Pos(AMark, AText) > 0);
+  Before := UTF8Decode(Copy(AText, 1, Pos(AMark, AText) + Length(AMark) -
+    1));
+  Request.Line := 1;
+  Request.Column := 1;
+  for Index := 1 to Length(Before) do
+    if Before[Index] = #10 then
+    begin
+      Inc(Request.Line);
+      Request.Column := 1;
+    end
+    else
+      Inc(Request.Column);
+  Request.Scope := CorpusPath('hints.pas');
+  AssertTrue('the worker answers', FHarness.Ask(Request, Result));
+end;
+
+function ItemNamed(const AResponse: TTyLangResponse; const AName: string):
+  TTyLangItem;
+begin
+  for Result in AResponse.Items do
+    if Result.Text = AName then
+      Exit;
+  Result := Default(TTyLangItem);
+end;
+
+procedure TLangWorkerTests.ColumnsCountCharacters;
+const
+  TwoSigns = #$E5#$90#$8D#$E5#$AD#$97;
+  WideUnit = 'unit hints;'#10'interface'#10'implementation'#10 +
+    'procedure Go;'#10 +
+    'var { ' + TwoSigns + ' } Total: Integer;'#10 +
+    'begin'#10 +
+    '  { ' + TwoSigns + ' } Total := 1; Total := Total + 2;'#10 +
+    'end;'#10 +
+    'end.'#10;
+
+  procedure AssertPlaces(const AWhat: string;
+    const AAnswer: TTyLangResponse);
+  begin
+    AssertEquals(AWhat + ': ' + AAnswer.Reason, Ord(loOk),
+      Ord(AAnswer.Outcome));
+    AssertEquals(AWhat, 4, Length(AAnswer.Items));
+    AssertEquals(AWhat + ' from the last: read at', 31,
+      AAnswer.Items[0].Column);
+    AssertEquals(AWhat + ' set at', 22, AAnswer.Items[1].Column);
+    AssertEquals(AWhat + ' first set at', 10, AAnswer.Items[2].Column);
+    AssertEquals(AWhat + ' declared at', 12, AAnswer.Items[3].Column);
+  end;
+
+var
+  Answer: TTyLangResponse;
+begin
+  Answer := AskAt(lrkDefinition, WideUnit, ' } Total := 1; Tot');
+  AssertEquals('definition: ' + Answer.Reason, Ord(loOk),
+    Ord(Answer.Outcome));
+  AssertEquals('the declaration', 5, Answer.Items[0].Line);
+  AssertEquals('counted in characters', 12, Answer.Items[0].Column);
+  AssertPlaces('references', AskAt(lrkReferences, WideUnit,
+    ' } Total := 1; Tot'));
+  AssertPlaces('rename', AskAt(lrkRename, WideUnit, ' } Total := 1; Tot'));
+end;
+
+procedure TLangWorkerTests.WorkersThatStartTogetherDoNotDisturbEachOther;
+const
+  Together = 6;
+var
+  Answer: TTyLangResponse;
+  Index: Integer;
+  Request: TTyLangRequest;
+  Workers: array[1..Together] of TTyWorkerHarness;
+begin
+  FillChar(Workers, SizeOf(Workers), 0);
+  try
+    for Index := 1 to Together do
+    begin
+      Workers[Index] := TTyWorkerHarness.Create;
+      Workers[Index].Launch(CorpusContext);
+    end;
+    for Index := 1 to Together do
+      AssertTrue('each of them greets', Workers[Index].Greeted(Answer));
+    for Index := 1 to Together do
+    begin
+      Request := RequestFor(lrkOpen, 'hints.pas', 1);
+      Request.Text := HintUnit;
+      AssertTrue(Workers[Index].Ask(Request, Answer));
+      Request := RequestFor(lrkCompletion, 'hints.pas', 1);
+      Request.Line := 32;
+      Request.Column := 10;
+      AssertTrue(Workers[Index].Ask(Request, Answer));
+      AssertEquals(Format('worker %d knows the compiler: %s', [Index,
+        Answer.Reason]), Ord(loOk), Ord(Answer.Outcome));
+    end;
+  finally
+    for Index := 1 to Together do
+      Workers[Index].Free;
+  end;
+end;
+
+procedure TLangWorkerTests.CompletionItemsCarryTheirDeclaration;
+var
+  Answer: TTyLangResponse;
+  Item: TTyLangItem;
+begin
+  Answer := AskAt(lrkCompletion, HintUnit, '  Add(1, 2);'#10'  ');
+  Item := ItemNamed(Answer, 'Limit');
+  AssertEquals('= 5', Item.Declaration);
+  AssertEquals('hints', Item.Origin);
+  AssertFalse(Item.TakesParameters);
+  Item := ItemNamed(Answer, 'TThing');
+  AssertEquals('= class', Item.Declaration);
+  Item := ItemNamed(Answer, 'AThing');
+  AssertEquals(': TThing', Item.Declaration);
+  AssertTrue('the nearest scope comes first', Item.Depth <
+    ItemNamed(Answer, 'Limit').Depth);
+  Item := ItemNamed(Answer, 'Length');
+  AssertTrue('what the compiler brings too: ' + Item.Declaration,
+    Item.TakesParameters);
+  Answer := AskAt(lrkCompletion, HintUnit, '  AThing.');
+  Item := ItemNamed(Answer, 'SetLongName');
+  AssertEquals('(const AName: string; ACount: Integer = 1)',
+    Item.Declaration);
+  AssertTrue(Item.TakesParameters);
+  AssertEquals(': string', ItemNamed(Answer, 'Name').Declaration);
+end;
+
+procedure TLangWorkerTests.CompletionMatchesHumpsAndMiddles;
+
+  procedure AssertFirst(const APrefix: string);
+  var
+    Answer: TTyLangResponse;
+  begin
+    Answer := AskAt(lrkCompletion, HintUnit, '  AThing.', APrefix);
+    AssertEquals(APrefix + ' has an answer: ' + Answer.Reason, Ord(loOk),
+      Ord(Answer.Outcome));
+    AssertEquals('SetLongName', Answer.Items[0].Text);
+  end;
+
+begin
+  AssertFirst('sln');
+  AssertFirst('ngna');
+end;
+
+procedure TLangWorkerTests.SignatureNamesTheOverloadsAndTheParameter;
+var
+  Answer: TTyLangResponse;
+begin
+  Answer := AskAt(lrkSignature, HintUnit, '  Add(1, ');
+  AssertEquals(2, Length(Answer.Items));
+  AssertEquals('Add(A, B: Integer): Integer', Answer.Items[0].Text);
+  AssertEquals('Add(const A: string): string', Answer.Items[1].Text);
+  AssertEquals('the second parameter', 1, Answer.Items[0].Depth);
+  AssertEquals('the bracket the call begins with', 33, Answer.Items[0].Line);
+  AssertEquals(6, Answer.Items[0].Column);
+  Answer := AskAt(lrkSignature, HintUnit, 'AThing.SetLongName(');
+  AssertEquals('SetLongName(const AName: string; ACount: Integer = 1)',
+    Answer.Items[0].Text);
+  AssertEquals(0, Answer.Items[0].Depth);
+end;
+
+procedure TLangWorkerTests.SignatureOutsideOfACallIsEmpty;
+begin
+  AssertEquals(Ord(loEmpty), Ord(AskAt(lrkSignature, HintUnit,
+    '  Add(1, 2);').Outcome));
+end;
+
+procedure TLangWorkerTests.HoverTellsTheDeclarationAndItsComment;
+var
+  Answer: TTyLangResponse;
+begin
+  Answer := AskAt(lrkHover, HintUnit, '  AThing.SetLong');
+  AssertEquals('public procedure TThing.SetLongName(const AName: string; ' +
+    'ACount: Integer = 1);', Answer.Items[0].Text);
+  AssertEquals('Gives the thing a name.'#10'It is kept until the end.',
+    Answer.Items[0].Detail);
+  AssertEquals('hints.pas', ExtractFileName(Answer.Items[0].Path));
+  AssertEquals(10, Answer.Items[0].Line);
+end;
+
+procedure TLangWorkerTests.HoverOverNothingIsEmpty;
+begin
+  AssertEquals(Ord(loEmpty), Ord(AskAt(lrkHover, HintUnit,
+    '  Add(1, 2);'#10' ').Outcome));
+end;
+
+function WithNewParts: string;
+begin
+  Result := StringReplace(HintUnit, '    property Name: string read FName;',
+    '    procedure Fresh(const AText: string);'#10 +
+    '    property Size: Integer read FSize write FSize;'#10 +
+    '    property Name: string read FName;', []);
+end;
+
+procedure TLangWorkerTests.CompleteCodeAddsTheMissingParts;
+var
+  Answer: TTyLangResponse;
+begin
+  Answer := AskAt(lrkCompleteCode, WithNewParts, '    procedure Fr');
+  AssertEquals(Answer.Reason, Ord(loOk), Ord(Answer.Outcome));
+  AssertTrue('the body', Pos('procedure TThing.Fresh(const AText: ' +
+    'string);'#10'begin'#10, Answer.Items[0].Text) > 0);
+  AssertTrue('the field', Pos('    FSize: Integer;'#10,
+    Answer.Items[0].Text) > 0);
+  AssertEquals('without comments of its own', 0,
+    Pos('{ TThing }', Answer.Items[0].Text));
+  AssertTrue('and the place to go on', Answer.Items[0].Line > 25);
+end;
+
+procedure TLangWorkerTests.CompleteCodeLeavesTheMirrorAlone;
+var
+  First, Second: TTyLangResponse;
+begin
+  First := AskAt(lrkCompleteCode, WithNewParts, '    procedure Fr');
+  Second := AskAt(lrkCompleteCode, WithNewParts, '    procedure Fr');
+  AssertEquals('asking twice gives the same', First.Items[0].Text,
+    Second.Items[0].Text);
+end;
+
+procedure TLangWorkerTests.CompleteCodeSaysWhyItCannot;
+var
+  Answer: TTyLangResponse;
+begin
+  Answer := AskAt(lrkCompleteCode, HintUnit, '  Result := A + ');
+  AssertTrue('nothing is changed', Answer.Outcome <> loOk);
+end;
+
+procedure TLangWorkerTests.JumpGoesBetweenDeclarationAndBody;
+var
+  Answer: TTyLangResponse;
+begin
+  Answer := AskAt(lrkJump, HintUnit, '    procedure SetLong');
+  AssertEquals(Answer.Reason, Ord(loOk), Ord(Answer.Outcome));
+  AssertTrue('into the body: ' + IntToStr(Answer.Items[0].Line),
+    (Answer.Items[0].Line >= 26) and (Answer.Items[0].Line <= 29));
+  Answer := AskAt(lrkJump, HintUnit, '  FName := ');
+  AssertEquals('and back', 10, Answer.Items[0].Line);
 end;
 
 procedure TLangWorkerTests.DefinitionResolvesThroughTheMirror;

@@ -42,6 +42,10 @@ type
     procedure PollNeverBlocksWhenTheWorkerIsSilent;
     procedure AWorkerThatDiesIsRestartedOnTheNextRequest;
     procedure ARestartedWorkerIsResentEveryOpenMirror;
+    procedure AQuestionSurvivesAContextSwitch;
+    procedure AQuestionSurvivesEveryContextSwitch;
+    procedure AQuestionSurvivesAWorkerThatDiesOnlyOnce;
+    procedure AQuestionAboutAnOlderTextIsNotAskedAgain;
     procedure SwitchingContextRestartsTheWorkerWithNewArguments;
     procedure AWorkerStartedByAContextSwitchIsSentEveryOpenMirror;
     procedure TheWorkerRunsInAFolderOfItsOwn;
@@ -304,6 +308,77 @@ begin
       Inc(Opens);
   AssertEquals('a restarted worker is told about every open document', 2,
     Opens);
+end;
+
+procedure TLangClientTests.AQuestionSurvivesAContextSwitch;
+var
+  Correlation: Int64;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  Correlation := FClient.RequestAt(lrkDefinition, 'C:\fake\unit1.pas', 1, 6,
+    '', '');
+  FClient.SetContext(OtherContext);
+  FClient.Poll;
+  AssertEquals('the new worker is started for it', 2,
+    FProcesses.CreatedCount);
+  AssertEquals('it hears of the text and the question', 2, WrittenCount);
+  AssertTrue('the text first', Pos('"kind" : "open"',
+    FProcesses.LastRunner.Written[0]) > 0);
+  AssertTrue('then the question', Pos('"kind" : "definition"',
+    LastWritten) > 0);
+  Reply(Correlation, loOk);
+  AssertEquals('and its answer arrives', 1, FReceived.Count);
+  AssertEquals('definition', FReceivedKinds[0]);
+end;
+
+procedure TLangClientTests.AQuestionSurvivesEveryContextSwitch;
+var
+  Correlation: Int64;
+  Round_: Integer;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  Correlation := FClient.RequestAt(lrkDefinition, 'C:\fake\unit1.pas', 1, 6,
+    '', '');
+  for Round_ := 1 to 3 do
+  begin
+    FClient.SetContext(OtherContext);
+    FClient.Poll;
+    FClient.SetContext(SampleContext);
+    FClient.Poll;
+  end;
+  AssertEquals('each switch starts a worker', 7, FProcesses.CreatedCount);
+  AssertTrue('and the last one is asked too', Pos('"kind" : "definition"',
+    LastWritten) > 0);
+  Reply(Correlation, loOk);
+  AssertEquals(1, FReceived.Count);
+end;
+
+procedure TLangClientTests.AQuestionSurvivesAWorkerThatDiesOnlyOnce;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  FClient.RequestAt(lrkDefinition, 'C:\fake\unit1.pas', 1, 6, '', '');
+  FProcesses.LastRunner.QueueExit(1);
+  FClient.Poll;
+  FClient.Poll;
+  AssertEquals('it is asked again', 2, FProcesses.CreatedCount);
+  AssertTrue(Pos('"kind" : "definition"', LastWritten) > 0);
+  FProcesses.LastRunner.QueueExit(1);
+  FClient.Poll;
+  FClient.Poll;
+  FClient.Poll;
+  AssertEquals('but not a third time', 2, FProcesses.CreatedCount);
+  AssertFalse('and nobody waits for it any more', FClient.AwaitsAnswer);
+end;
+
+procedure TLangClientTests.AQuestionAboutAnOlderTextIsNotAskedAgain;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  FClient.RequestAt(lrkDefinition, 'C:\fake\unit1.pas', 1, 6, '', '');
+  FClient.ChangeDocument('C:\fake\unit1.pas', 2, 'unit unit1; // edited');
+  FClient.SetContext(OtherContext);
+  FClient.Poll;
+  AssertFalse('nobody waits for it any more', FClient.AwaitsAnswer);
+  AssertEquals('and no worker starts for it', 1, FProcesses.CreatedCount);
 end;
 
 procedure TLangClientTests.SwitchingContextRestartsTheWorkerWithNewArguments;

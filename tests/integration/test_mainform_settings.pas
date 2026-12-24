@@ -18,6 +18,7 @@ type
     function OnDisk(const AName: string): string;
     procedure Open(const AName, AText: string);
     procedure PollFor(AMilliseconds: Integer);
+    procedure PollUntilWritten(const APath, APart: string);
     procedure Press(AKey: Word; AShift: TShiftState);
     procedure Put(const AId, AValue: string);
     procedure ShowPage(const APage: string);
@@ -25,7 +26,7 @@ type
   protected
     procedure SetUp; override;
   published
-    procedure SettingsOpenAsAPage;
+    procedure SettingsOpenInADialog;
     procedure EveryPageShowsItsOptions;
     procedure ASearchGoesThroughEveryPage;
     procedure AnOptionIsChangedInItsRow;
@@ -37,7 +38,15 @@ type
     procedure SavingTidiesTheText;
     procedure AFileSavesItselfAfterAPause;
     procedure AFileSavesItselfWhenItIsLeft;
+    procedure ASaveThatFailsIsToldOnce;
+    procedure EveryFileSavesItself;
+    procedure AFileIsSavedWhenItsTabIsLeft;
+    procedure AFileIsSavedWhenTheProgramIsLeft;
+    procedure SavingByItselfLeavesTheLineOfTheCaret;
     procedure ACleanFileIsReloadedWhenItChanges;
+    procedure ReloadingTouchesOnlyTheFileThatChanged;
+    procedure ChangesOfTheSettingsFileActAtOnce;
+    procedure AChangeMetWhileSavingActsToo;
     procedure TheLastSessionStaysClosedWhenAsked;
     procedure ABuildShowsItsOutputWhenAsked;
     procedure TheShellOfANewTerminalIsChosen;
@@ -45,6 +54,8 @@ type
     procedure MakefilesKeepTheirTabs;
     procedure AKeyIsGivenOnTheKeyboardPage;
     procedure ATakenKeyNamesItsOwner;
+    procedure ARecordedKeyRunsNothing;
+    procedure AKeyThatTypesIsNotOffered;
     procedure TheEditorMenuSwitchesSettings;
     procedure ThePagesLookRight;
   end;
@@ -52,7 +63,7 @@ type
 implementation
 
 uses
-  LCLType, Controls, tyControls.NumericEdit, tyControls.ToggleSwitch,
+  Windows, LCLType, Controls, Forms, ATSynEdit_Commands, tyControls.NumericEdit, tyControls.ToggleSwitch,
   tyControls.Edit, tyControls.Base, tyControls.Controller,
   tyfpcode.app.controller, tyfpcode.app.editortabs,
   tyfpcode.app.keybindings,
@@ -105,6 +116,23 @@ begin
   until GetTickCount64 >= Until_;
 end;
 
+procedure TMainFormSettingsTests.PollUntilWritten(const APath,
+  APart: string);
+var
+  Deadline: QWord;
+  Written: string;
+begin
+  Deadline := GetTickCount64 + 20000;
+  repeat
+    PollFor(100);
+    Written := '';
+    if FileExists(APath) then
+      Written := ReadTestFile(APath);
+  until (Pos(APart, Written) > 0) or (GetTickCount64 > Deadline);
+  AssertTrue(APart + ' is written to ' + APath + ': ' + Written,
+    Pos(APart, Written) > 0);
+end;
+
 procedure TMainFormSettingsTests.Press(AKey: Word; AShift: TShiftState);
 var
   Pressed: Word;
@@ -135,20 +163,16 @@ begin
   Row.Commit;
 end;
 
-procedure TMainFormSettingsTests.SettingsOpenAsAPage;
+procedure TMainFormSettingsTests.SettingsOpenInADialog;
 var
-  Index: Integer;
+  Tabs: Integer;
 begin
+  Tabs := Form.EditorTabs.Count;
   Press(VK_LCL_COMMA, [ssCtrl]);
-  Index := Form.EditorTabs.IndexOfFlow('settings');
-  AssertTrue('a tab of its own', Index >= 0);
-  AssertEquals('which is shown', Index, Form.EditorTabs.Active);
-  AssertEquals('Settings', Form.EditorTabs.Caption(Index));
-  AssertTrue(Frame.Visible);
+  AssertTrue('it is shown', DialogOf(Frame).Visible);
+  AssertEquals('Settings', DialogOf(Frame).Caption);
   AssertEquals('on its first page', PageAppearance, Frame.Page);
-  Press(VK_LCL_COMMA, [ssCtrl]);
-  AssertEquals('once', 1, Form.EditorTabs.Count -
-    Ord(Form.EditorTabs.IndexOfKind(etkWelcome) >= 0));
+  AssertEquals('no tab is taken', Tabs, Form.EditorTabs.Count);
 end;
 
 procedure TMainFormSettingsTests.EveryPageShowsItsOptions;
@@ -208,10 +232,11 @@ end;
 procedure TMainFormSettingsTests.AWrongNumberIsRefusedInItsRow;
 var
   Row: TTyOptionRowFrame;
+  Wrong: string;
 begin
+  Form.Show;
   ShowPage(PageDisplay);
   Row := Frame.RowOf(PrefFontSize);
-  TTyNumericEdit(Row.Editor).MaxValue := 0;
   TypeInto(PrefFontSize, '400');
   AssertEquals('Type a number between 6 and 48.', Row.ReasonLabel.Caption);
   AssertTrue(Row.ReasonLabel.Visible);
@@ -221,6 +246,14 @@ begin
   TypeInto(PrefFontSize, '12');
   AssertFalse('the reason goes', Row.ReasonLabel.Visible);
   AssertEquals(12, Editor.Font.Size);
+  for Wrong in ['400', ''] do
+  begin
+    DialogOf(Frame).ActiveControl := Row.Editor;
+    TTyCustomEdit(Row.Editor).Text := Wrong;
+    DialogOf(Frame).ActiveControl := Frame.SearchBox;
+    AssertEquals('leaving the field changes nothing', 12, Editor.Font.Size);
+    AssertTrue('and says why: ' + Wrong, Row.ReasonLabel.Visible);
+  end;
 end;
 
 procedure TMainFormSettingsTests.AChangedOptionCanBeReset;
@@ -312,9 +345,8 @@ begin
   Put(PrefFontSize, '14');
   Put(PrefWrap, WrapAtMargin);
   Put(PrefMenuIcons, OptionOff);
-  PollFor(1200);
-  AssertTrue('written soon', Pos(PrefFontSize + '=14',
-    ReadTestFile(TyFPCodeUserDataDirectory + UserSettingsFileName)) > 0);
+  PollUntilWritten(TyFPCodeUserDataDirectory + UserSettingsFileName,
+    PrefFontSize + '=14');
   Next := TMainForm.Create(nil);
   try
     AssertEquals(14, (Next.FindComponent('CodeEditor') as
@@ -371,6 +403,145 @@ begin
   AssertEquals('xone'#10, OnDisk('a.txt'));
 end;
 
+procedure TMainFormSettingsTests.ASaveThatFailsIsToldOnce;
+var
+  Deadline: QWord;
+begin
+  Open('a.txt', 'one'#10);
+  Put(PrefAutoSaveDelay, '300');
+  Put(PrefAutoSave, AutoSaveDelayed);
+  AssertEquals(0, FileSetAttr(Root + 'a.txt', faReadOnly));
+  try
+    Editor.TextInsertAtCarets('x', False, False, False);
+    Deadline := GetTickCount64 + 20000;
+    while (Length(Form.NotificationTitlesForTest) = 0) and
+      (GetTickCount64 < Deadline) do
+      PollFor(100);
+    PollFor(700);
+    AssertEquals('nobody is interrupted', 0, FDialogs.Messages.Count);
+    AssertEquals('it is told once', 1, Length(Form.NotificationTitlesForTest));
+    AssertTrue('with the file: ' + Form.NotificationDetailsForTest[0],
+      Pos('a.txt', Form.NotificationDetailsForTest[0]) > 0);
+  finally
+    FileSetAttr(Root + 'a.txt', 0);
+  end;
+  Editor.TextInsertAtCarets('y', False, False, False);
+  PollUntilWritten(Root + 'a.txt', 'y');
+  AssertEquals('the next change is tried again',
+    UTF8Encode(Form.Controller.Document.Text), OnDisk('a.txt'));
+  AssertTrue(OnDisk('a.txt'), Pos('y', OnDisk('a.txt')) > 0);
+end;
+
+procedure TMainFormSettingsTests.EveryFileSavesItself;
+begin
+  Open('a.txt', 'one'#10);
+  Put(PrefAutoSaveDelay, '300');
+  Put(PrefAutoSave, AutoSaveDelayed);
+  Editor.TextInsertAtCarets('x', False, False, False);
+  Open('b.txt', 'two'#10);
+  PollFor(700);
+  AssertEquals('the one that is not shown too', 'xone'#10,
+    OnDisk('a.txt'));
+end;
+
+procedure TMainFormSettingsTests.AFileIsSavedWhenItsTabIsLeft;
+begin
+  Form.Show;
+  Open('b.txt', 'two'#10);
+  Open('a.txt', 'one'#10);
+  Put(PrefAutoSave, AutoSaveOnLeave);
+  Editor.TextInsertAtCarets('x', False, False, False);
+  Form.Poll;
+  AssertEquals('not while it is edited', 'one'#10, OnDisk('a.txt'));
+  Form.ActivateTab(Form.EditorTabs.IndexOfPath(Root + 'b.txt'));
+  Form.Poll;
+  AssertEquals('xone'#10, OnDisk('a.txt'));
+end;
+
+procedure TMainFormSettingsTests.AFileIsSavedWhenTheProgramIsLeft;
+begin
+  Form.Show;
+  Open('a.txt', 'one'#10);
+  Put(PrefAutoSave, AutoSaveOnLeave);
+  Editor.TextInsertAtCarets('x', False, False, False);
+  Form.Poll;
+  Application.IntfAppActivate;
+  Application.IntfAppDeactivate;
+  Form.Poll;
+  AssertEquals('xone'#10, OnDisk('a.txt'));
+end;
+
+procedure TMainFormSettingsTests.SavingByItselfLeavesTheLineOfTheCaret;
+begin
+  Open('a.txt', 'one  '#10'  '#10'three  '#10);
+  Put(PrefTrimSpaces, OptionOn);
+  Put(PrefAutoSaveDelay, '300');
+  Put(PrefAutoSave, AutoSaveDelayed);
+  Editor.DoCaretSingle(2, 1);
+  Editor.DoCommand(cCommand_TextInsert, TATCommandInvoke.Internal, 'if x ');
+  PollFor(700);
+  AssertEquals('what is being typed stays', 'one'#10'  if x '#10'three'#10,
+    OnDisk('a.txt'));
+  AssertEquals('and so does the caret', 7, Editor.Carets[0].PosX);
+  Editor.DoCommand(cCommand_TextInsert, TATCommandInvoke.Internal, 'then ');
+  Press(VK_S, [ssCtrl]);
+  AssertEquals('Ctrl+S tidies every line', 'one'#10'  if x then'#10 +
+    'three'#10, OnDisk('a.txt'));
+end;
+
+procedure TMainFormSettingsTests.ReloadingTouchesOnlyTheFileThatChanged;
+var
+  Round_: Integer;
+begin
+  Open('b.txt', 'two'#10);
+  Editor.TextInsertAtCarets('mine ', False, False, False);
+  Open('a.txt', 'one'#10);
+  Put(PrefAutoReload, OptionOn);
+  Sleep(20);
+  WriteTestFile(Root + 'a.txt', 'other one'#10);
+  WriteTestFile(Root + 'b.txt', 'other two'#10);
+  for Round_ := 1 to 60 do
+  begin
+    Form.ActivateTab(Form.EditorTabs.IndexOfPath(Root + 'a.txt'));
+    Form.Poll;
+    Form.ActivateTab(Form.EditorTabs.IndexOfPath(Root + 'b.txt'));
+    Form.Poll;
+    Sleep(10);
+    AssertEquals('the words of the user stay', 'mine two'#10,
+      UTF8Encode(Form.Controller.Document.Text));
+  end;
+end;
+
+procedure TMainFormSettingsTests.ChangesOfTheSettingsFileActAtOnce;
+var
+  Path: string;
+
+  procedure WaitFor(const AText: string);
+  var
+    Deadline: QWord;
+  begin
+    Deadline := GetTickCount64 + 20000;
+    while (not FileExists(Path) or (Pos(AText, ReadTestFile(Path)) = 0)) and
+      (GetTickCount64 < Deadline) do
+      PollFor(50);
+  end;
+
+begin
+  Path := Form.Settings.Path;
+  Put(PrefFontSize, '14');
+  WaitFor(PrefFontSize + '=14');
+  WriteTestFile(Path, StringReplace(ReadTestFile(Path), PrefFontSize + '=14',
+    PrefFontSize + '=17', []) + 'keys.workbench.run=Ctrl+Alt+F9'#10);
+  PollFor(1500);
+  AssertEquals('an option', 17, Editor.Font.Size);
+  AssertEquals('a key', 'Ctrl+Alt+F9',
+    Form.Keybindings.ChordOf('workbench.run'));
+  Put(PrefTabSize, '7');
+  WaitFor(PrefTabSize + '=7');
+  AssertTrue('and it is not written over', Pos(PrefFontSize + '=17',
+    ReadTestFile(Path)) > 0);
+end;
+
 procedure TMainFormSettingsTests.ACleanFileIsReloadedWhenItChanges;
 begin
   Open('a.txt', 'one'#10);
@@ -384,6 +555,24 @@ begin
   PollFor(400);
   AssertEquals('changes of the user are never thrown away', 'xother text',
     UTF8Encode(Editor.Strings.Lines[0]));
+end;
+
+procedure TMainFormSettingsTests.AChangeMetWhileSavingActsToo;
+var
+  Deadline: QWord;
+  Path: string;
+begin
+  Path := Form.Settings.Path;
+  Put(PrefFontSize, '14');
+  PollUntilWritten(Path, PrefFontSize + '=14');
+  WriteTestFile(Path, StringReplace(ReadTestFile(Path), PrefFontSize + '=14',
+    PrefFontSize + '=17', []));
+  Form.Settings.Values['own'] := '1';
+  Form.Settings.Save;
+  Deadline := GetTickCount64 + 8000;
+  while (Editor.Font.Size <> 17) and (GetTickCount64 < Deadline) do
+    PollFor(100);
+  AssertEquals('the editor takes it', 17, Editor.Font.Size);
 end;
 
 procedure TMainFormSettingsTests.TheLastSessionStaysClosedWhenAsked;
@@ -487,6 +676,38 @@ begin
   AssertEquals('', Form.Keybindings.ChordOf('workbench.buildall'));
 end;
 
+procedure TMainFormSettingsTests.ARecordedKeyRunsNothing;
+var
+  Keys: TTyKeyboardFrame;
+begin
+  Form.Show;
+  Open('a.pas', 'unit a;'#10);
+  Form.OpenKeybindings;
+  Keys := Form.KeyboardFrame;
+  Keys.Select('workbench.buildall');
+  DialogOf(Frame).ActiveControl := Keys.KeyEdit;
+  SendMessage(Keys.KeyEdit.Handle, WM_KEYDOWN, VK_F5, 0);
+  AssertEquals('the key is recorded', ShortCut(VK_F5, []),
+    Keys.KeyEdit.HotKey);
+  AssertEquals('and its command does not run', 0,
+    Length(Form.Controller.BreakpointLines(Root + 'a.pas')));
+  AssertTrue('its owner is named: ' + Keys.ConflictLabel.Caption,
+    Pos('F5 is taken by', Keys.ConflictLabel.Caption) = 1);
+end;
+
+procedure TMainFormSettingsTests.AKeyThatTypesIsNotOffered;
+var
+  Keys: TTyKeyboardFrame;
+begin
+  Form.OpenKeybindings;
+  Keys := Form.KeyboardFrame;
+  Keys.Select('workbench.buildall');
+  Keys.KeyEdit.HotKey := ShortCut(VK_A, []);
+  AssertFalse('a letter is needed for typing', Keys.AssignButton.Enabled);
+  AssertTrue('which is said: ' + Keys.ConflictLabel.Caption,
+    Pos('A is needed for typing', Keys.ConflictLabel.Caption) = 1);
+end;
+
 procedure TMainFormSettingsTests.TheEditorMenuSwitchesSettings;
 begin
   Form.Commands.Run('editor.wrap');
@@ -504,31 +725,19 @@ end;
 procedure TMainFormSettingsTests.ThePagesLookRight;
 var
   Index: Integer;
-  Row: TTyOptionRowFrame;
-  Shown: string;
-  Top: Integer;
 begin
   Form.Show;
   ShowPage(PageDisplay);
-  Form.Poll;
-  KeepPictureOf(Form, 'settings-display');
-  Top := -1;
-  for Shown in Frame.ShownIds do
-  begin
-    Row := Frame.RowOf(Shown);
-    AssertTrue(Shown + ' stands below the one before', Row.Top > Top);
-    AssertTrue(Shown + ' is as high as what it holds',
-      Row.EditorHost.Top + Row.EditorHost.Height <= Row.Height);
-    Top := Row.Top;
-  end;
   for Index := 0 to High(Form.Preferences.Pages) do
   begin
     Frame.OpenPage(Form.Preferences.Pages[Index].Id);
     Form.Poll;
-    KeepPictureOf(Form, 'settings-' + Form.Preferences.Pages[Index].Id);
+    AssertTidy(Frame, Form.Preferences.Pages[Index].Id);
+    KeepPictureOf(DialogOf(Frame), 'settings-' + Form.Preferences.Pages[Index].Id);
   end;
   Frame.Search('line');
-  KeepPictureOf(Form, 'settings-search');
+  AssertTidy(Frame, 'what was found');
+  KeepPictureOf(DialogOf(Frame), 'settings-search');
 end;
 
 initialization

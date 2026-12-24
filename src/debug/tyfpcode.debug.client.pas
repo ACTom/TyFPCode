@@ -22,6 +22,7 @@ type
     Verb: TTyDebugVerb;
     Expression: string;
     Frame: Integer;
+    Peeks: Boolean;
   end;
 
   TTyDebugClient = class
@@ -33,6 +34,8 @@ type
     FEvaluation: TTyDebugValue;
     FEvaluationError: string;
     FEvaluationExpression: string;
+    FPeeked: TTyDebugValue;
+    FPeekedExpression: string;
     FExitCode: Integer;
     FFrames: TTyDebugFrames;
     FNextCorrelation: Int64;
@@ -79,6 +82,7 @@ type
     procedure RequestStack;
     procedure RequestVariables(AFrame: Integer);
     procedure Evaluate(const AExpression: string; AFrame: Integer);
+    procedure Peek(const AExpression: string; AFrame: Integer);
     procedure Poll;
     function BreakpointState(const AFileName: string;
       ALine: Integer): TTyDebugBreakpointState;
@@ -87,6 +91,8 @@ type
     property Evaluation: TTyDebugValue read FEvaluation;
     property EvaluationError: string read FEvaluationError;
     property EvaluationExpression: string read FEvaluationExpression;
+    property Peeked: TTyDebugValue read FPeeked;
+    property PeekedExpression: string read FPeekedExpression;
     property ExitCode: Integer read FExitCode;
     property Frames: TTyDebugFrames read FFrames;
     property Reason: string read FReason;
@@ -181,6 +187,7 @@ begin
   FPending[Slot].Verb := AVerb;
   FPending[Slot].Expression := '';
   FPending[Slot].Frame := AFrame;
+  FPending[Slot].Peeks := False;
   if AVerb = dbgEvaluate then
     FPending[Slot].Expression := APayload;
 end;
@@ -355,6 +362,14 @@ begin
     Send(dbgEvaluate, AExpression, AFrame);
 end;
 
+procedure TTyDebugClient.Peek(const AExpression: string; AFrame: Integer);
+begin
+  FPeekedExpression := '';
+  if (FState = dcsStopped) and
+    (Send(dbgEvaluate, AExpression, AFrame) > 0) then
+    FPending[High(FPending)].Peeks := True;
+end;
+
 procedure TTyDebugClient.ApplyBreakpointStates(const APayload: string);
 var
   At, Index, Known: Integer;
@@ -405,6 +420,15 @@ var
 begin
   if not TakePending(AResponse.Correlation, Pending) then
     Exit;
+  if Pending.Peeks then
+  begin
+    FPeekedExpression := Pending.Expression;
+    FPeeked := Default(TTyDebugValue);
+    if (AResponse.Outcome = dbgOk) and
+      (AResponse.StopEpoch = FStopEpoch) then
+      DecodeDebugValue(AResponse.Payload, FPeeked, Reason_);
+    Exit;
+  end;
   if AResponse.Outcome <> dbgOk then
   begin
     if Pending.Verb = dbgEvaluate then

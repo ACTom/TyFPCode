@@ -565,12 +565,12 @@ TyTagClose:hover { background: var(--overlay-hover); color: var(--on-surface); b
 TyButton.on-titlebar, TySpeedButton.on-titlebar, TyGlyphButton.on-titlebar,
 TyGlyphContainerButton.on-titlebar, TyDropDownButton.on-titlebar,
 TyMenuButton.on-titlebar, TyColorButton.on-titlebar, TyButtonGroup.on-titlebar,
-TyLabel.danger { color: var(--danger); }
-TyLabel.muted { color: var(--muted); }
-
 TyLabel.on-titlebar, TyCheckBox.on-titlebar, TyToggleSwitch.on-titlebar {
   color: var(--on-titlebar);
 }
+
+TyLabel.danger { color: var(--danger); }
+TyLabel.muted { color: var(--muted); }
 
 /* #118: this theme dresses these keys itself, which drops the base layer's :disabled --
    so it is restated here (see light.tycss). */
@@ -634,6 +634,7 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
 }
 
 TyPanel.plain, TyScrollBox.plain { border-width: 0; border-radius: 0; padding: 0; }
+TyPanel.popup { background: var(--input-bg); border-color: alpha(var(--on-surface), 0.28); border-width: 1px; border-radius: 0; padding: 0; }
 TyPanel.square, TyScrollBox.square { border-radius: 0; }
 TyExPanel.embedded { border-width: 0; border-radius: 0; }
 TyExPanelHeader { color: var(--on-surface); }

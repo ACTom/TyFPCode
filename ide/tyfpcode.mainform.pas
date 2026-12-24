@@ -46,7 +46,7 @@ uses
   tyControls.Segmented, tyControls.Breadcrumb,
   tyfpcode.app.breadcrumb,
   tyControls.ListView, tyfpcode.core.listsurface,
-  tyfpcode.ui.listsurface, tyfpcode.ui.completionview,
+  tyfpcode.ui.listsurface, tyfpcode.ui.codehints, tyfpcode.core.lexer,
   tyControls.Popover, tyfpcode.app.quickpick, tyfpcode.ui.quickpickframe,
   tyfpcode.ui.mergeframe, tyfpcode.ui.outlineview, tyfpcode.ui.outlineframe, tyfpcode.ui.explorerframe,
   tyfpcode.ui.explorersectionsframe, tyfpcode.ui.searchframe,
@@ -60,6 +60,7 @@ uses
   tyfpcode.ui.sourcecontrolview, tyfpcode.ui.tasksview,
   tyfpcode.ui.warmwindows,
   tyfpcode.ui.tasksframe,
+  tyfpcode.ui.framedialog,
   tyfpcode.ui.newitemflow, tyfpcode.ui.exportflow, tyfpcode.ui.deployflow,
   tyfpcode.create.snippet, tyfpcode.ui.snippetkeys,
   tyfpcode.ui.testview, tyfpcode.ui.diagview,
@@ -78,7 +79,7 @@ uses
   tyfpcode.ui.modebar, tyfpcode.ui.projectforms,
   tyfpcode.ui.projectpackages, tyfpcode.app.projectoptions,
   tyfpcode.ui.editorlook, tyfpcode.ui.editorchange,
-  tyfpcode.core.tidytext, tyfpcode.app.preferences,
+  tyfpcode.core.tidytext, tyfpcode.app.autosave, tyfpcode.app.preferences,
   tyfpcode.app.keyassign, tyfpcode.core.options,
   tyfpcode.ui.about, tyfpcode.ui.icons, LMessages,
   tyfpcode.app.menumodel, tyfpcode.app.places,
@@ -133,18 +134,23 @@ type
     FPreferenceStore: ITyOptionStore;
     FKeyAssignments: TTyKeyAssignments;
     FSettingsFrame: TTyOptionsFrame;
+    FSettingsDialog: TTyFrameDialog;
+    FSettingsKept: TStringArray;
+    FKeysKept: TStringArray;
     FProjectOptions: TTyProjectOptions;
     FProjectOptionsStore: ITyOptionStore;
     FProjectOptionsFrame: TTyOptionsFrame;
+    FProjectOptionsDialog: TTyFrameDialog;
     FProjectOptionsRevision: Integer;
     FProjectOptionsSeen: Integer;
     FModeBar: TTyModeBarFrame;
     FProjectFormsFrame: TTyProjectFormsFrame;
     FProjectPackagesFrame: TTyProjectPackagesFrame;
     FKeyboardFrame: TTyKeyboardFrame;
-    FAutoSaveDocument: TTyDocument;
-    FAutoSaveVersion: QWord;
-    FAutoSaveSince: QWord;
+    FAutoSave: TTyAutoSave;
+    FAutoSaveShown: TTyDocument;
+    FProgramLeft: Boolean;
+    FSettingsLookAt: QWord;
     FLeaving: Boolean;
     FPlaces: TTyPlaceHistory;
     FJournal: TTyJournal;
@@ -224,16 +230,7 @@ type
     FSeenBuildSteps: QWord;
     FOutlineView: TTyOutlineView;
     FOutlineKey: string;
-    FCompletionDismiss: Boolean;
-    FCompletionActivated: Boolean;
-    FCompletionItems: TTyLangItems;
-    FCompletionLine: Integer;
-    FCompletionList: TTyListView;
-    FCompletionPrefix: string;
-    FCompletionStart: Integer;
-    FCompletionSurface: TTyListViewSurface;
-    FCompletionSurfaceRef: ITyListSurface;
-    FCompletionView: TTyCompletionView;
+    FHints: TTyCodeHints;
     FSnippetCatalog: TTySnippetCatalog;
     FSnippetKeys: TTySnippetKeyAdapter;
     FTerminalSession: TTyTerminalSession;
@@ -257,9 +254,12 @@ type
     FSourceRefresh: TTyBackgroundRefresh;
     FMergeFrame: TTyMergeFrame;
     FNewItemFrame: TTyNewItemFlowFrame;
+    FNewItemDialog: TTyFrameDialog;
     FExportFrame: TTyExportFlowFrame;
+    FExportDialog: TTyFrameDialog;
     FMergeClosePath: string;
     FDeployFrame: TTyDeployFlowFrame;
+    FDeployDialog: TTyFrameDialog;
     FDesignerHosts: TTyDesignerHosts;
     FDesignerPackagesFrame: TTyDesignerPackagesFrame;
     FDesignerConfigFolder: string;
@@ -290,6 +290,7 @@ type
     FModuleSwitch: TTySegmented;
     FSyncedDocumentPath: string;
     FSyncedFocusRevision: QWord;
+    FSyncedJumps: QWord;
     FStartCenterModel: TTyStartCenterModel;
     FStartCenterRevision: QWord;
     FWelcomeRecent: array of string;
@@ -429,7 +430,7 @@ type
     function FlowDefaultFolder: string;
     function ProjectsFolder: string;
     procedure NoteProjectsFolder(const AProjectPath: string);
-    procedure CloseFinishedFlow(const AId: string; AFinished: Boolean);
+    procedure ReadyNewItem;
     procedure RefreshFlows;
     procedure HandleSettingsClick(Sender: TObject);
     procedure OpenSettingsFile;
@@ -482,17 +483,23 @@ type
     procedure HandleEditorResize(Sender: TObject);
     procedure HandleCodeEditorKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
-    procedure CommitCompletion;
-    procedure RunPendingCompletion;
-    procedure ShowCompletion(const AItems: TTyLangItems);
-    procedure HideCompletion;
-    procedure RequestCompletion;
     procedure HandleCompleteClick(Sender: TObject);
-    procedure HandleCompletionActivate(ARow: TTyListRowId);
-    procedure HandleCompletionEditorExit(Sender: TObject);
-    procedure HandleCodeCaretChange(Sender: TObject);
-    procedure UpdateCompletionAtCaret;
-    function CompletionOpen: Boolean;
+    procedure HandleHintCommand(Sender: TObject; ACommand: Integer;
+      AInvoke: TATCommandInvoke; const AText: string;
+      var AHandled: Boolean);
+    procedure HandleHintCommandAfter(Sender: TObject; ACommand: Integer;
+      const AText: string);
+    procedure HandleHintCaret(Sender: TObject);
+    procedure HandleHintExit(Sender: TObject);
+    procedure HandleHintWake(Sender: TObject);
+    procedure HandleParametersClick(Sender: TObject);
+    procedure HandleQuickInfoClick(Sender: TObject);
+    procedure HandleCompleteCodeClick(Sender: TObject);
+    procedure HandleDeclarationBodyClick(Sender: TObject);
+    procedure HookHints(AEditor: TATSynEdit);
+    function ExpandSnippetAtCarets(AEditor: TATSynEdit): Boolean;
+    function HintToken(AEditor: TATSynEdit; ALine, AX: Integer;
+      out AToken: TTyToken): Boolean;
     procedure HandleDefinitionClick(Sender: TObject);
     procedure HandleReferencesClick(Sender: TObject);
     procedure HandleSearchClick(Sender: TObject);
@@ -603,22 +610,27 @@ type
     procedure ApplyPreferences;
     procedure ApplyEditorLooks;
     procedure WriteSettingsSoon;
-    procedure OpenSettings(const APage: string);
+    procedure MakeSettingsFrame;
+    procedure OpenSettings(const APage: string; const AOption: string = '');
     procedure HandleSettingsFileClick(Sender: TObject);
     procedure HandleProjectOptionsClick(Sender: TObject);
     procedure HandleRunParametersClick(Sender: TObject);
-    procedure HandleProjectOptionsRevert(Sender: TObject);
-    procedure HandleProjectOptionsSave(Sender: TObject);
+    function AcceptProjectOptions: Boolean;
+    function AcceptSettings: Boolean;
+    procedure HandleProjectOptionsCancelled(Sender: TObject);
+    procedure HandleSettingsCancelled(Sender: TObject);
     procedure MakeProjectOptionsFrame;
     procedure DropProjectOptions;
     procedure PollProjectOptions;
-    function LeaveProjectOptions: Boolean;
-    function ProjectOptionsShown: Boolean;
     function SaveProjectOptions: Boolean;
-    function SettleProjectOptions: Boolean;
     procedure HandleEditorOption(const AId: string);
     procedure HandleKeysChanged(Sender: TObject);
-    procedure HandleBeforeSave(ADocument: TTyDocument);
+    function CaretEditor: TATSynEdit;
+    function CaretLines: TTyIntegerArray;
+    function EditorWithFocus: TATSynEdit;
+    procedure HandleBeforeSave(ADocument: TTyDocument; AByItself: Boolean);
+    procedure HandleProgramLeft(Sender: TObject);
+    procedure TakeSettingsOfTheFile;
     procedure RunAutoSave;
     function ShellProfile: TTyShellProfile;
     procedure AskCommand(const AId: string; var AState: TTyCommandState);
@@ -1039,7 +1051,9 @@ type
       APlatform: string; APriority: Integer; const ASource: string);
     property Keybindings: TTyKeybindingRegistry read FKeybindings;
     property Commands: TTyCommandRegistry read FCenterRegistry;
+    property Hints: TTyCodeHints read FHints;
     property FindBar: TTyFindBarFrame read FFindBar;
+    property KeyAssignments: TTyKeyAssignments read FKeyAssignments;
     property Preferences: TTyPreferences read FPreferences;
     property SettingsFrame: TTyOptionsFrame read FSettingsFrame;
     procedure OpenProjectOptions(const APage: string);
@@ -1129,8 +1143,10 @@ var
   MainForm: TMainForm;
 
 const
-  SettingsTabId = 'settings';
-  ProjectOptionsTabId = 'project-options';
+  OptionsDialogWidth = 1080;
+  OptionsDialogHeight = 700;
+  FlowDialogWidth = 760;
+  FlowDialogHeight = 560;
   CenterSettingPrefix = 'setting:';
   DebugMarkBreakpoint = 1;
   DebugMarkCurrent = 2;
@@ -1181,7 +1197,8 @@ resourcestring
 implementation
 
 uses
-  Math, Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyControls.Terminal.Buffer, tyfpcode.core.lexer,
+  Math, Dialogs, LCLIntf, tyControls.HotKey, LazUTF8, Clipbrd, tyControls.Terminal, tyControls.Terminal.Buffer,
+  ATSynEdit_Commands,
   tyfpcode.app.commands, tyfpcode.app.keychords,
   tyfpcode.lang.contextbuilder, tyControls.Controller,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
@@ -1228,10 +1245,6 @@ end;
 {$ENDIF}
 
 const
-  CompletionListWidth = 360;
-  CompletionListHeight = 200;
-  CompletionCaretGap = 18;
-  CompletionPageRows = 8;
 
   LayoutWriteDelayMs = 1000;
 
@@ -1240,6 +1253,8 @@ const
   LayoutNotificationSource = 'layout';
 
 resourcestring
+  SaveAsDialogTitle = 'Save As';
+  AutoSaveFailedTitle = 'A file could not be saved';
   StatusCaretFormat = 'Ln %d, Col %d';
   RunProfileNeedsWorkspace =
     'Open a project or file before running a launch profile.';
@@ -1331,11 +1346,17 @@ const
   AnswerIntervalMs = 10;
   PollIntervalMs = 50;
   SearchNoticeAfterMs = 300;
+  SettingsLookMs = 1000;
+
+var
+  OpenQuestions: Integer = 0;
 
 type
   TWorkbenchDialogs = class(TInterfacedObject, ITyAppDialogs)
   private
     FOwner: TCustomForm;
+    function Ask(const AText: string; AKind: TMsgDlgType;
+      AButtons: TMsgDlgButtons): TModalResult;
   public
     constructor Create(AOwner: TCustomForm);
     function AskOpenPath(out APath: string): Boolean;
@@ -1351,6 +1372,17 @@ type
     function AskConfirmation(const AQuestion: string): Boolean;
     procedure ReportMessage(const AMessage: string);
   end;
+
+function TWorkbenchDialogs.Ask(const AText: string; AKind: TMsgDlgType;
+  AButtons: TMsgDlgButtons): TModalResult;
+begin
+  Inc(OpenQuestions);
+  try
+    Result := MessageDlg('TyFPCode', AText, AKind, AButtons, 0);
+  finally
+    Dec(OpenQuestions);
+  end;
+end;
 
 constructor TWorkbenchDialogs.Create(AOwner: TCustomForm);
 begin
@@ -1384,8 +1416,10 @@ begin
   APath := '';
   Dialog := TSaveDialog.Create(FOwner);
   try
-    Dialog.Title := 'Save Pascal source as';
-    Dialog.Filter := PascalSourceFilter;
+    Dialog.Title := SaveAsDialogTitle;
+    if IsPascalSourcePath(ASuggestedPath) then
+      Dialog.Filter := PascalSourceFilter;
+    Dialog.DefaultExt := ExtractFileExt(ASuggestedPath);
     Dialog.Options := Dialog.Options + [ofOverwritePrompt, ofPathMustExist];
     Dialog.InitialDir := ExtractFileDir(ASuggestedPath);
     Dialog.FileName := ExtractFileName(ASuggestedPath);
@@ -1400,9 +1434,8 @@ end;
 function TWorkbenchDialogs.AskUnsavedChanges(
   const APath: string): TTyUnsavedChoice;
 begin
-  case MessageDlg('TyFPCode',
-    'Save the changes to ' + APath + ' before continuing?', mtConfirmation,
-    [mbYes, mbNo, mbCancel], 0) of
+  case Ask('Save the changes to ' + APath + ' before continuing?',
+    mtConfirmation, [mbYes, mbNo, mbCancel]) of
     mrYes: Result := tucSave;
     mrNo: Result := tucDiscard;
   else
@@ -1438,32 +1471,29 @@ begin
     ScopeText := LineEnding + 'in ' + ATask.WorkingDirectory
   else
     ScopeText := '';
-  AAllowed := MessageDlg('TyFPCode',
-    'Run the shared task "' + ATask.Name + '" from ' +
+  AAllowed := Ask('Run the shared task "' + ATask.Name + '" from ' +
     TaskOriginName(ATask.Origin) + ' on ' + ATargetText + ShellText +
     '?' + LineEnding + CommandText + ScopeText, mtConfirmation,
-    [mbYes, mbNo], 0) = mrYes;
+    [mbYes, mbNo]) = mrYes;
   Result := True;
 end;
 
 procedure TWorkbenchDialogs.ReportMessage(const AMessage: string);
 begin
-  MessageDlg('TyFPCode', AMessage, mtInformation, [mbOK], 0);
+  Ask(AMessage, mtInformation, [mbOK]);
 end;
 
 function TWorkbenchDialogs.AskShutdownWithActiveOperations(
   const AOperations: string): Boolean;
 begin
-  Result := MessageDlg('TyFPCode',
-    'The following operations are still active:' + LineEnding +
+  Result := Ask('The following operations are still active:' + LineEnding +
     AOperations + LineEnding + 'Close TyFPCode anyway?', mtConfirmation,
-    [mbYes, mbNo], 0) = mrYes;
+    [mbYes, mbNo]) = mrYes;
 end;
 
 function TWorkbenchDialogs.AskConfirmation(const AQuestion: string): Boolean;
 begin
-  Result := MessageDlg('TyFPCode', AQuestion, mtConfirmation,
-    [mbYes, mbNo], 0) = mrYes;
+  Result := Ask(AQuestion, mtConfirmation, [mbYes, mbNo]) = mrYes;
 end;
 
 function WorkerPath: string;
@@ -1490,6 +1520,7 @@ begin
   if Assigned(FAnswerTimer) then
     FAnswerTimer.Enabled := False;
   Application.RemoveOnUserInputHandler(@NoteUserInput);
+  Application.RemoveOnDeactivateHandler(@HandleProgramLeft);
   FreeAndNil(FWarmer);
   if Assigned(FQuickPick) then
   begin
@@ -1539,10 +1570,7 @@ begin
   FStartCenterView := nil;
   FProjectView := nil;
   FSearchView := nil;
-  FCompletionView.Free;
-  FCompletionView := nil;
-  FCompletionSurfaceRef := nil;
-  FCompletionSurface := nil;
+  FreeAndNil(FHints);
   FOutlineView := nil;
   FSnippetKeys.Free;
   FSnippetKeys := nil;
@@ -1595,6 +1623,7 @@ begin
   FSession := nil;
   FreeAndNil(FEditorCommands);
   FreeAndNil(FKeyAssignments);
+  FreeAndNil(FAutoSave);
   FreeAndNil(FPlaces);
   FToolchains := nil;
   FSettings.Free;
@@ -1689,6 +1718,10 @@ begin
   On_('workbench.export', @HandleExportFlowClick);
   On_('workbench.exit', @HandleExitClick);
   On_('workbench.complete', @HandleCompleteClick);
+  On_('workbench.parameters', @HandleParametersClick);
+  On_('workbench.quickinfo', @HandleQuickInfoClick);
+  On_('workbench.completecode', @HandleCompleteCodeClick);
+  On_('workbench.declarationbody', @HandleDeclarationBodyClick);
   On_('workbench.find', @HandleFindClick);
   On_('workbench.findnext', @HandleFindNextClick);
   On_('workbench.findprevious', @HandleFindPreviousClick);
@@ -1761,6 +1794,7 @@ var
   Names: TStringArray;
   Profile: TTyShellProfile;
 begin
+  FAutoSave := TTyAutoSave.Create;
   Names := nil;
   for Profile in TTyShellProfiles.Detect do
     Names := Concat(Names, [Profile.Name]);
@@ -1831,7 +1865,10 @@ begin
       else
         FMainMenu.Images := nil;
     PrefLazarusFolder:
-      RefreshCommandState;
+      begin
+        FController.RenewAnalysisContext;
+        RefreshCommandState;
+      end;
     PrefConfigFolder:
       FController.UsePrimaryConfig(FPreferences.Value(PrefConfigFolder));
     PrefBuildFirst:
@@ -1883,7 +1920,11 @@ procedure TMainForm.HandleEditorOption(const AId: string);
 
 begin
   case AId of
-    'editor.wrap': Swap(PrefWrap, WrapAtWindow, WrapOff);
+    'editor.wrap':
+      if FPreferences.Value(PrefWrap) = WrapOff then
+        FPreferences.Put(PrefWrap, WrapAtWindow)
+      else
+        FPreferences.Put(PrefWrap, WrapOff);
     'editor.linenumbers':
       Swap(PrefLineNumbers, LineNumbersAll, LineNumbersFifth);
     'editor.whitespace': Swap(PrefWhiteSpace, WhiteSpaceAll,
@@ -1892,15 +1933,38 @@ begin
   end;
 end;
 
-procedure TMainForm.HandleBeforeSave(ADocument: TTyDocument);
+function TMainForm.CaretLines: TTyIntegerArray;
+
+  procedure Collect(AEditor: TATSynEdit);
+  var
+    Index: Integer;
+  begin
+    if AEditor.Visible then
+      for Index := 0 to AEditor.Carets.Count - 1 do
+        Result := Concat(Result, [AEditor.Carets[Index].PosY]);
+  end;
+
+begin
+  Result := nil;
+  Collect(FCodeEditor);
+  Collect(FSecondEditor);
+  Collect(FThirdEditor);
+end;
+
+procedure TMainForm.HandleBeforeSave(ADocument: TTyDocument;
+  AByItself: Boolean);
 var
+  Leave: TTyIntegerArray;
   Tidied: UnicodeString;
 begin
   if not FPreferences.Flag(PrefTrimSpaces) and
     not FPreferences.Flag(PrefFinalLineEnd) then
     Exit;
+  Leave := nil;
+  if AByItself and (ADocument = FController.Document) then
+    Leave := CaretLines;
   Tidied := TidyText(ADocument.Text, FPreferences.Flag(PrefTrimSpaces),
-    FPreferences.Flag(PrefFinalLineEnd));
+    FPreferences.Flag(PrefFinalLineEnd), Leave);
   if Tidied = ADocument.Text then
     Exit;
   if (ADocument = FController.Document) and FCodeEditor.Visible then
@@ -1909,41 +1973,81 @@ begin
     FController.CommitDocumentEdit(ADocument, Tidied);
 end;
 
+procedure TMainForm.HandleProgramLeft(Sender: TObject);
+begin
+  FLeaving := True;
+  FProgramLeft := True;
+end;
+
 procedure TMainForm.RunAutoSave;
 var
+  Document: TTyDocument;
+  Index: Integer;
+  WasLeft: Boolean;
   Now_: QWord;
-  Wanted: string;
+  Reason, Wanted: string;
 begin
+  if (Application.ModalLevel > 0) or (OpenQuestions > 0) then
+    Exit;
   Wanted := FPreferences.Value(PrefAutoSave);
-  if (Wanted = AutoSaveOff) or not Assigned(FController.Document) or
-    not FController.Document.Modified or not FController.Document.CanSave or
-    (FController.ActiveExternalChange.Kind <> eckNone) then
-  begin
-    FLeaving := False;
-    FAutoSaveDocument := nil;
+  WasLeft := FProgramLeft or (FController.Document <> FAutoSaveShown) or
+    (FLeaving and not (ActiveControl is TATSynEdit));
+  FAutoSaveShown := FController.Document;
+  FLeaving := False;
+  FProgramLeft := False;
+  if (Wanted = AutoSaveOff) or ((Wanted = AutoSaveOnLeave) and not WasLeft) then
     Exit;
-  end;
-  if Wanted = AutoSaveOnLeave then
-  begin
-    if FLeaving and not (ActiveControl is TATSynEdit) then
-      FController.SaveModule;
-    FLeaving := False;
-    Exit;
-  end;
   Now_ := GetTickCount64;
-  if (FAutoSaveDocument <> FController.Document) or
-    (FAutoSaveVersion <> FController.Document.Version) then
+  FAutoSave.Look(FController.Documents, Now_);
+  for Index := FController.Documents.Count - 1 downto 0 do
   begin
-    FAutoSaveDocument := FController.Document;
-    FAutoSaveVersion := FController.Document.Version;
-    FAutoSaveSince := Now_;
-  end
-  else if Now_ - FAutoSaveSince >=
-    QWord(FPreferences.Number(PrefAutoSaveDelay)) then
-  begin
-    FController.SaveModule;
-    FAutoSaveDocument := nil;
+    Document := FController.Documents[Index];
+    if not FAutoSave.Wants(Document) or ((Wanted = AutoSaveDelayed) and
+      not FAutoSave.Rested(Document, Now_,
+      QWord(FPreferences.Number(PrefAutoSaveDelay)))) or
+      ((Document = FController.Document) and
+      (FController.ActiveExternalChange.Kind <> eckNone)) then
+      Continue;
+    if FController.SaveQuietly(Document, Reason) then
+      Continue;
+    FAutoSave.Refuse(Document);
+    FNotifications.Notify(ntBackgroundOutcome, AutoSaveFailedTitle, Reason,
+      Document.Path);
+    RenderNotifications;
   end;
+end;
+
+procedure TMainForm.TakeSettingsOfTheFile;
+var
+  ChangedKeys: TStringArray;
+  Key: string;
+  Keys: Boolean;
+  Option: TTyOption;
+begin
+  if (GetTickCount64 < FSettingsLookAt) or FLayoutUnsaved then
+    Exit;
+  FSettingsLookAt := GetTickCount64 + SettingsLookMs;
+  if not FSettings.TakeChanges(ChangedKeys) then
+    Exit;
+  Keys := False;
+  for Key in ChangedKeys do
+  begin
+    Keys := Keys or (Pos('keys.', Key) = 1);
+    if Key = UserSettingsDesignOptionsKey then
+      ApplyPreference(PrefDesignGrid);
+  end;
+  if Keys then
+  begin
+    FKeyAssignments.Load;
+    if Assigned(FSettingsFrame) then
+      FKeyboardFrame.Refill;
+  end;
+  FPreferences.Reread;
+  for Option in FPreferences.Options do
+    for Key in ChangedKeys do
+      if Key = Option.Id then
+        ApplyPreference(Key);
+  RefreshCommandState;
 end;
 
 procedure TMainForm.AskCommand(const AId: string;
@@ -1968,6 +2072,11 @@ procedure TMainForm.AskCommand(const AId: string;
     Result := Assigned(FController.Document) and ActiveTabShowsCode;
   end;
 
+  function HasText: Boolean;
+  begin
+    Result := HasFile and not DesignShown;
+  end;
+
   function InProject: Boolean;
   begin
     Result := HasFile and Assigned(FController.Project) and
@@ -1990,18 +2099,14 @@ begin
       Need(FController.CanOpen, AppMessageOpenWhileBusy);
     'workbench.save':
       begin
-        Need(Assigned(FController.Document) or ProjectOptionsShown,
-          AppMessageSaveNeedsDocument);
-        if ProjectOptionsShown then
-          Need(FProjectOptions.Modified, CommandNothingToSave)
-        else
-          Need(FController.CanSave, CommandNothingToSave);
+        Need(Assigned(FController.Document), AppMessageSaveNeedsDocument);
+        Need(Assigned(FController.Document) and
+          FController.Document.Modified, CommandNothingToSave);
       end;
     'workbench.saveas':
       Need(HasFile, AppMessageSaveNeedsDocument);
     'workbench.saveall':
-      Need((FController.Documents.Count > 0) or
-        Assigned(FProjectOptions), AppMessageSaveNeedsDocument);
+      Need(FController.Documents.Count > 0, AppMessageSaveNeedsDocument);
     'workbench.close', 'workbench.closeall':
       Need(FEditorTabs.Active >= 0, CommandNeedsTab);
     'workbench.reloadfromdisk':
@@ -2018,11 +2123,13 @@ begin
       NeedChange(cbsMerge, MergeFromDiskUnavailable);
     'workbench.find', 'workbench.findnext', 'workbench.findprevious',
     'workbench.replace', 'workbench.gotoline', 'workbench.definition',
-    'workbench.references', 'workbench.rename', 'workbench.complete':
-      Need(HasFile, CommandNeedsFile);
+    'workbench.references', 'workbench.rename', 'workbench.complete',
+    'workbench.parameters', 'workbench.quickinfo',
+    'workbench.completecode', 'workbench.declarationbody':
+      Need(HasText, CommandNeedsFile);
     'workbench.split':
       begin
-        Need(HasFile, CommandNeedsFile);
+        Need(HasText, CommandNeedsFile);
         Need(FController.ActiveViewCount < Length(FHighlighters),
           SplitEditorLimitHint);
       end;
@@ -2203,7 +2310,6 @@ end;
 
 procedure TMainForm.HandleSaveAllClick(Sender: TObject);
 begin
-  SaveProjectOptions;
   FController.SaveAll;
   RefreshDocumentStrip;
   RefreshCommandState;
@@ -2403,10 +2509,10 @@ function TMainForm.CurrentPlace: TTyPlace;
 begin
   Result := Default(TTyPlace);
   if not Assigned(FController.Document) or
-    (FCodeEditor.Carets.Count = 0) then
+    (CaretEditor.Carets.Count = 0) then
     Exit;
   Result := PlaceAt(FController.Document.Path,
-    FCodeEditor.Carets[0].PosY + 1, FCodeEditor.Carets[0].PosX + 1);
+    CaretEditor.Carets[0].PosY + 1, CaretEditor.Carets[0].PosX + 1);
 end;
 
 procedure TMainForm.LeavePlace(Sender: TObject);
@@ -2489,6 +2595,20 @@ procedure TMainForm.HandleAboutClick(Sender: TObject);
 begin
   ShowAboutBox(AboutText(ShortProductVersion,
     FController.ToolchainVersion));
+end;
+
+function TMainForm.EditorWithFocus: TATSynEdit;
+begin
+  Result := nil;
+  if ActiveControl is TATSynEdit then
+    Result := TATSynEdit(ActiveControl);
+end;
+
+function TMainForm.CaretEditor: TATSynEdit;
+begin
+  Result := EditorWithFocus;
+  if not Assigned(Result) then
+    Result := FCodeEditor;
 end;
 
 function TMainForm.FocusedEditor: TATSynEdit;
@@ -3106,8 +3226,6 @@ begin
   FThirdEditor.OnCalcBookmarkColor := @HandleDebugMarkColor;
   InitEditorMouseActions(MouseActions, True);
   FCodeEditor.MouseActions := MouseActions;
-  FCodeEditor.OnMouseMove := @HandleCodeEditorMouseMove;
-  FCodeEditor.OnMouseLeave := @HandleCodeEditorMouseLeave;
   FCodeEditor.OnKeyUp := @HandleCodeEditorKeyUp;
   FCodeEditor.OnClickBefore := @HandleCodeClickBefore;
   ApplyEditorThemes;
@@ -3172,21 +3290,6 @@ begin
   FMergeFrame.Align := alClient;
   FMergeFrame.Visible := False;
   FMergeFrame.OnAccept := @HandleMergeAccept;
-  FNewItemFrame := TTyNewItemFlowFrame.Create(Self);
-  FNewItemFrame.Name := 'NewItemFlowFrame';
-  FNewItemFrame.Parent := FCodeHost;
-  FNewItemFrame.Align := alClient;
-  FNewItemFrame.Visible := False;
-  FExportFrame := TTyExportFlowFrame.Create(Self);
-  FExportFrame.Name := 'ExportFlowFrame';
-  FExportFrame.Parent := FCodeHost;
-  FExportFrame.Align := alClient;
-  FExportFrame.Visible := False;
-  FDeployFrame := TTyDeployFlowFrame.Create(Self);
-  FDeployFrame.Name := 'DeployFlowFrame';
-  FDeployFrame.Parent := FCodeHost;
-  FDeployFrame.Align := alClient;
-  FDeployFrame.Visible := False;
   BuildTabBodies;
 
   FFindBar := TTyFindBarFrame.Create(Self);
@@ -3195,7 +3298,7 @@ begin
   FFindBar.Parent := FCodeHost;
   FFindBar.Align := alTop;
   FFindBar.Top := FEditorToolbar.Top + FEditorToolbar.Height;
-  FFindBar.Bind(FCodeEditor, @FindText);
+  FFindBar.Bind(FCodeEditor, @EditorWithFocus, @FindText);
   FFindBar.OnJump := @LeavePlace;
   FFindBar.OnClosed := @HandleFindClosed;
 
@@ -3234,23 +3337,12 @@ begin
     FDialogs, FToolchains,
     TTyProcessTreeFactory.Create, ShortProductVersion, '', WorkerPath);
   FController.OnBeforeSave := @HandleBeforeSave;
-  FController.OnSaveInputs := @SaveProjectOptions;
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
   OfferCompilers;
 
   FProjectView := FProjectsFrame.View;
   FSearchView := FSearchFrame.View;
-  FCompletionList := TTyListView.Create(Self);
-  FCompletionList.Name := 'CompletionList';
-  FCompletionList.Parent := FCodeHost;
-  FCompletionList.Align := alNone;
-  FCompletionList.SetBounds(0, 0, CompletionListWidth, CompletionListHeight);
-  FCompletionList.TabStop := False;
-  FCompletionList.Visible := False;
-  FCompletionSurface := TTyListViewSurface.Create(FCompletionList);
-  FCompletionSurfaceRef := FCompletionSurface;
-  FCompletionView := TTyCompletionView.Create(FCompletionSurfaceRef);
 
   FQuickPickFrame := TTyQuickPickFrame.Create(Self);
   FQuickPickFrame.Name := 'QuickPickFrame';
@@ -3317,9 +3409,16 @@ begin
 
   KeyPreview := True;
   OnKeyDown := @HandleCompletionKey;
-  FCompletionSurface.OnRowActivate := @HandleCompletionActivate;
-  FCodeEditor.OnExit := @HandleCompletionEditorExit;
-  FCodeEditor.OnChangeCaretPos := @HandleCodeCaretChange;
+  FHints := TTyCodeHints.Create(Self, FCodeHost, FController, FPreferences,
+    FSnippetCatalog);
+  FHints.OnActiveEditor := @FocusedEditor;
+  FHints.OnExpandSnippet := @ExpandSnippetAtCarets;
+  FHints.OnReason := @ShowLanguageReason;
+  FHints.OnToken := @HintToken;
+  FHints.OnWake := @HandleHintWake;
+  HookHints(FCodeEditor);
+  HookHints(FSecondEditor);
+  HookHints(FThirdEditor);
 
   FOutlineView := FOutlineFrame.View;
   TerminalProfile := ShellProfile;
@@ -3743,6 +3842,7 @@ begin
   FWarmer.AddPopover(FNotificationsPopover);
   FWarmer.AddPopover(FRenamePopover);
   Application.AddOnUserInputHandler(@NoteUserInput);
+  Application.AddOnDeactivateHandler(@HandleProgramLeft);
 
   RefreshCommandState;
 end;
@@ -3765,7 +3865,7 @@ begin
     Coordinator.Free;
   end;
   FMergeFrame.Refresh;
-  CanClose := SettleProjectOptions and FController.ConfirmClose;
+  CanClose := FController.ConfirmClose;
 end;
 
 procedure TMainForm.RefreshCommandState;
@@ -5440,9 +5540,8 @@ begin
       SelectBottomPage(LayoutPageOutput);
     cikSetting:
       begin
-        OpenSettings('');
-        FSettingsFrame.Reveal(Copy(AChosen.Id,
-          Length(CenterSettingPrefix) + 1, Length(AChosen.Id)));
+        OpenSettings('', Copy(AChosen.Id, Length(CenterSettingPrefix) + 1,
+          Length(AChosen.Id)));
       end;
   else
     OpenDocument(AChosen.Id);
@@ -5616,80 +5715,109 @@ begin
   AColumn := AOffset - LineStart;
 end;
 
-procedure TMainForm.HandleCompletionActivate(ARow: TTyListRowId);
+procedure TMainForm.HookHints(AEditor: TATSynEdit);
 begin
-  FCompletionSurface.SelectRow(ARow);
-  FCompletionActivated := True;
-  PollSoon;
+  AEditor.OnExit := @HandleHintExit;
+  AEditor.OnCommand := @HandleHintCommand;
+  AEditor.OnCommandAfter := @HandleHintCommandAfter;
+  AEditor.OnChangeCaretPos := @HandleHintCaret;
+  AEditor.OnMouseMove := @HandleCodeEditorMouseMove;
+  AEditor.OnMouseLeave := @HandleCodeEditorMouseLeave;
 end;
 
-procedure TMainForm.RunPendingCompletion;
-begin
-  FCompletionActivated := False;
-  FCompletionDismiss := False;
-  CommitCompletion;
-end;
-
-procedure TMainForm.HandleCompletionEditorExit(Sender: TObject);
+procedure TMainForm.HandleHintExit(Sender: TObject);
 begin
   FLeaving := True;
-  FCompletionDismiss := True;
+  FHints.EditorLeft(Sender as TATSynEdit);
+end;
+
+procedure TMainForm.HandleHintCommand(Sender: TObject; ACommand: Integer;
+  AInvoke: TATCommandInvoke; const AText: string; var AHandled: Boolean);
+begin
+  if ACommand = cCommand_TextInsert then
+    FHints.BeforeTyping(Sender as TATSynEdit, AText);
+end;
+
+procedure TMainForm.HandleHintCommandAfter(Sender: TObject;
+  ACommand: Integer; const AText: string);
+begin
+  if ACommand = cCommand_TextInsert then
+    FHints.AfterTyping(Sender as TATSynEdit, AText)
+  else if ACommand = cCommand_KeyBackspace then
+    FHints.AfterErasing(Sender as TATSynEdit);
+end;
+
+procedure TMainForm.HandleHintCaret(Sender: TObject);
+begin
+  if Assigned(FController) and Assigned(FHints) then
+    FHints.CaretMoved(Sender as TATSynEdit);
+end;
+
+procedure TMainForm.HandleHintWake(Sender: TObject);
+begin
   PollSoon;
 end;
 
-function TMainForm.CompletionOpen: Boolean;
-begin
-  Result := Assigned(FCompletionList) and FCompletionList.Visible;
-end;
-
-procedure TMainForm.HandleCodeCaretChange(Sender: TObject);
-begin
-  if not Assigned(FController) then
-    Exit;
-  if FCodeEditor.Carets.Count = 0 then
-    Exit;
-  FController.NoteCaretLine(FCodeEditor.Carets[0].PosY + 1);
-  if CompletionOpen then
-    UpdateCompletionAtCaret;
-end;
-
-procedure TMainForm.UpdateCompletionAtCaret;
-var
-  Prefix: string;
-begin
-  Prefix := IdentifierPrefixAt(FCodeEditor);
-  if (FCodeEditor.Carets.Count = 0) or
-    (FCodeEditor.Carets[0].PosY + 1 <> FCompletionLine) or
-    (FCodeEditor.Carets[0].PosX - Length(Prefix) <> FCompletionStart) then
-  begin
-    HideCompletion;
-    Exit;
-  end;
-  FCompletionPrefix := Prefix;
-  if FCompletionView.Render(FCompletionItems, Prefix) = 0 then
-    HideCompletion;
-end;
-
-function TMainForm.CompletionRowsForTest: TStringArray;
+function TMainForm.HintToken(AEditor: TATSynEdit; ALine, AX: Integer;
+  out AToken: TTyToken): Boolean;
 var
   Index: Integer;
 begin
-  Result := nil;
-  if not CompletionOpen then
+  AToken := Default(TTyToken);
+  Result := False;
+  for Index := 0 to 2 do
+    if Assigned(FHighlighters[Index]) and
+      (AEditor.AdapterForHilite = FHighlighters[Index]) then
+      Exit(FHighlighters[Index].TryTokenAt(AEditor, ALine, AX, AToken));
+end;
+
+procedure TMainForm.HandleParametersClick(Sender: TObject);
+begin
+  FHints.ShowParameters(FocusedEditor);
+end;
+
+procedure TMainForm.HandleQuickInfoClick(Sender: TObject);
+begin
+  FHints.ShowInfo(FocusedEditor);
+end;
+
+procedure TMainForm.HandleCompleteCodeClick(Sender: TObject);
+begin
+  FHints.CompleteCode(FocusedEditor);
+end;
+
+procedure TMainForm.HandleDeclarationBodyClick(Sender: TObject);
+var
+  Editor: TATSynEdit;
+  Reason: string;
+begin
+  Editor := FocusedEditor;
+  if not Assigned(Editor) or (Editor.Carets.Count = 0) then
     Exit;
-  SetLength(Result, FCompletionList.Items.Count);
-  for Index := 0 to FCompletionList.Items.Count - 1 do
-    Result[Index] := FCompletionList.Items[Index].Caption;
+  if not FController.LanguageAvailable(Reason) then
+  begin
+    ShowLanguageReason(Reason);
+    Exit;
+  end;
+  LeavePlace(Sender);
+  FController.RequestJump(Editor.Carets[0].PosY + 1,
+    Editor.Carets[0].PosX + 1);
+  ExpectAnswer;
+end;
+
+function TMainForm.CompletionRowsForTest: TStringArray;
+begin
+  Result := FHints.List.Titles;
 end;
 
 function TMainForm.CompletionSelectedForTest: Integer;
 begin
-  Result := FCompletionSurface.SelectedRow;
+  Result := FHints.List.Selected;
 end;
 
 procedure TMainForm.HandleCompleteClick(Sender: TObject);
 begin
-  RequestCompletion;
+  FHints.Suggest(FocusedEditor);
 end;
 
 procedure TMainForm.HandleDefinitionClick(Sender: TObject);
@@ -5701,11 +5829,11 @@ begin
     ShowLanguageReason(Reason);
     Exit;
   end;
-  if FCodeEditor.Carets.Count = 0 then
+  if CaretEditor.Carets.Count = 0 then
     Exit;
   LeavePlace(Sender);
-  FController.GoToDefinition(FCodeEditor.Carets[0].PosY + 1,
-    FCodeEditor.Carets[0].PosX + 1);
+  FController.GoToDefinition(CaretEditor.Carets[0].PosY + 1,
+    CaretEditor.Carets[0].PosX + 1);
   ExpectAnswer;
 end;
 
@@ -5718,10 +5846,10 @@ begin
     ShowLanguageReason(Reason);
     Exit;
   end;
-  if FCodeEditor.Carets.Count = 0 then
+  if CaretEditor.Carets.Count = 0 then
     Exit;
-  FController.RequestReferences(FCodeEditor.Carets[0].PosY + 1,
-    FCodeEditor.Carets[0].PosX + 1);
+  FController.RequestReferences(CaretEditor.Carets[0].PosY + 1,
+    CaretEditor.Carets[0].PosX + 1);
   ExpectAnswer;
 end;
 
@@ -5768,8 +5896,8 @@ var
   Selected: string;
 begin
   Selected := '';
-  if FCodeEditor.Visible and (FCodeEditor.Carets.Count > 0) then
-    Selected := UTF8Encode(FCodeEditor.TextSelected);
+  if FCodeEditor.Visible and (CaretEditor.Carets.Count > 0) then
+    Selected := UTF8Encode(CaretEditor.TextSelected);
   if (Selected <> '') and (Pos(#10, Selected) = 0) and
     (Pos(#13, Selected) = 0) then
     FSearchFrame.QueryEdit.Text := Selected;
@@ -5789,38 +5917,40 @@ end;
 
 procedure TMainForm.StartRename;
 var
+  Editor: TATSynEdit;
   Finish, Row, Start: Integer;
   First, Last: TATPoint;
   Anchor: TPoint;
 begin
   if RenameBoxShowing then
     Exit;
-  if not Assigned(FController.Document) or not FCodeEditor.Visible then
+  Editor := CaretEditor;
+  if not Assigned(FController.Document) or not Editor.Visible then
     Exit;
-  if not IdentifierSpanAt(FCodeEditor, Start, Finish) then
+  if not IdentifierSpanAt(Editor, Start, Finish) then
     Exit;
-  Row := FCodeEditor.Carets[0].PosY;
+  Row := Editor.Carets[0].PosY;
   DiscardRefactorPreview;
   FRenameWanted := rsNone;
   FRenameAwaiting := rsNone;
-  FRenameOldName := string(Copy(FCodeEditor.Strings.Lines[Row], Start + 1,
+  FRenameOldName := string(Copy(Editor.Strings.Lines[Row], Start + 1,
     Finish - Start));
   FRenameLine := Row + 1;
   FRenameColumn := Start + 1;
   FRenameFrame.Prepare(FRenameOldName);
-  First := FCodeEditor.CaretPosToClientPos(Point(Start, Row));
-  Last := FCodeEditor.CaretPosToClientPos(Point(Finish, Row));
+  First := Editor.CaretPosToClientPos(Point(Start, Row));
+  Last := Editor.CaretPosToClientPos(Point(Finish, Row));
   if (First.Y < 0) or (Last.Y < 0) then
   begin
     First := Default(TATPoint);
     Last := Default(TATPoint);
   end;
-  Anchor := FCodeEditor.ClientToScreen(Point(Integer(First.X),
+  Anchor := Editor.ClientToScreen(Point(Integer(First.X),
     Integer(First.Y)));
   FRenamePopover.Prepare;
   FRenamePopover.ShowAt(Rect(Anchor.X, Anchor.Y,
     Anchor.X + Integer(Last.X - First.X),
-    Anchor.Y + FCodeEditor.TextCharSize.Y));
+    Anchor.Y + Editor.TextCharSize.Y));
 end;
 
 procedure TMainForm.HandleRenameApplyRequest(Sender: TObject);
@@ -5932,6 +6062,7 @@ end;
 procedure TMainForm.RefreshChangeBar;
 var
   Change: TTyExternalChange;
+  ErrorText: string;
   Modified: Boolean;
 begin
   if not Assigned(FChangeBar) then
@@ -5957,9 +6088,13 @@ begin
   end;
   Modified := FController.Document.Modified;
   if not Modified and (Change.Kind in [eckChanged, eckMergeable]) and
-    FPreferences.Flag(PrefAutoReload) then
+    FPreferences.Flag(PrefAutoReload) and (OpenQuestions = 0) and
+    FController.ReloadQuietly(ErrorText) then
   begin
-    FChangeWanted := cbsReload;
+    NoteChangeOnDisk(FController.Document.Path, False);
+    if FChangeBar.Visible then
+      FChangeBar.Visible := False;
+    FChangeShown := NoExternalChange;
     Exit;
   end;
   if not FChangeBar.Visible or (Change.Kind <> FChangeShown.Kind) or
@@ -6210,102 +6345,11 @@ begin
     OffsetLineColumn(SourceText, AOffset, Result, Column);
 end;
 
-procedure TMainForm.HideCompletion;
-begin
-  if not Assigned(FCompletionList) then
-    Exit;
-  FCompletionList.Visible := False;
-  FCompletionPrefix := '';
-  FCompletionItems := nil;
-  FCompletionDismiss := False;
-  FController.CancelCompletion;
-end;
-
-procedure TMainForm.ShowCompletion(const AItems: TTyLangItems);
-var
-  Anchor: TATPoint;
-  CaretTop, ListTop: Integer;
-  Prefix: string;
-begin
-  if not Assigned(FCompletionList) then
-    Exit;
-  if FCodeEditor.Carets.Count = 0 then
-  begin
-    HideCompletion;
-    Exit;
-  end;
-  Prefix := IdentifierPrefixAt(FCodeEditor);
-  if (FCodeEditor.Carets[0].PosY + 1 <> FCompletionLine) or
-    (FCodeEditor.Carets[0].PosX - Length(Prefix) <> FCompletionStart) then
-  begin
-    HideCompletion;
-    Exit;
-  end;
-  FCompletionItems := Copy(AItems, 0, Length(AItems));
-  FCompletionPrefix := Prefix;
-  if FCompletionView.Render(FCompletionItems, Prefix) = 0 then
-  begin
-    HideCompletion;
-    Exit;
-  end;
-  Anchor := FCodeEditor.CaretPosToClientPos(
-    Point(FCodeEditor.Carets[0].PosX, FCodeEditor.Carets[0].PosY));
-  FCompletionList.Left := FCodeEditor.Left + Anchor.X;
-  if FCompletionList.Left + FCompletionList.Width > FCodeHost.ClientWidth then
-    FCompletionList.Left := FCodeHost.ClientWidth - FCompletionList.Width;
-  if FCompletionList.Left < 0 then
-    FCompletionList.Left := 0;
-  CaretTop := FCodeEditor.Top + Anchor.Y;
-  ListTop := CaretTop + CompletionCaretGap;
-  if ListTop + FCompletionList.Height > FCodeHost.ClientHeight then
-    ListTop := CaretTop - FCompletionList.Height;
-  if ListTop + FCompletionList.Height > FCodeHost.ClientHeight then
-    ListTop := FCodeHost.ClientHeight - FCompletionList.Height;
-  if ListTop < 0 then
-    ListTop := 0;
-  FCompletionList.Top := ListTop;
-  FCompletionList.Visible := True;
-  FCompletionList.BringToFront;
-end;
-
-procedure TMainForm.CommitCompletion;
-var
-  Chosen, Prefix: string;
-begin
-  if not CompletionOpen then
-    Exit;
-  if not FCompletionView.TrySelectedText(Chosen) then
-    Exit;
-  Prefix := FCompletionPrefix;
-  HideCompletion;
-  if Length(Chosen) > Length(Prefix) then
-    FCodeEditor.TextInsertAtCarets(
-      UnicodeString(Copy(Chosen, Length(Prefix) + 1, Length(Chosen))),
-      False, False, False);
-end;
-
-procedure TMainForm.RequestCompletion;
-var
-  Reason: string;
-begin
-  if not FController.LanguageAvailable(Reason) then
-  begin
-    ShowLanguageReason(Reason);
-    Exit;
-  end;
-  if FCodeEditor.Carets.Count = 0 then
-    Exit;
-  FCompletionPrefix := IdentifierPrefixAt(FCodeEditor);
-  FCompletionLine := FCodeEditor.Carets[0].PosY + 1;
-  FCompletionStart := FCodeEditor.Carets[0].PosX - Length(FCompletionPrefix);
-  FController.RequestCompletion(FCompletionLine,
-    FCodeEditor.Carets[0].PosX + 1, FCompletionPrefix);
-  ExpectAnswer;
-end;
-
 procedure TMainForm.HandleCompletionKey(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 begin
+  if ActiveControl is TTyCustomHotKey then
+    Exit;
   if Assigned(FTerminalControl) and (ActiveControl = FTerminalControl) and
     not TerminalPassesShortcut(Key, Shift) then
     Exit;
@@ -6327,53 +6371,16 @@ begin
     Exit;
   end;
   if (Key = VK_ESCAPE) and (Shift = []) and FFindBar.Visible and
-    not CompletionOpen and (ActiveControl is TATSynEdit) then
+    not FHints.ListOpen and (ActiveControl is TATSynEdit) then
   begin
     Key := 0;
     FFindBar.CloseBar;
     Exit;
   end;
+  if (ActiveControl is TATSynEdit) and FHints.HandleKey(Key, Shift) then
+    Exit;
   if DispatchBoundKey(Key, Shift) then
-  begin
     Key := 0;
-    Exit;
-  end;
-  if (Key = VK_ESCAPE) and (Shift = []) and not CompletionOpen then
-    FController.CancelCompletion;
-  if not CompletionOpen then
-    Exit;
-  case Key of
-    VK_ESCAPE:
-      begin
-        Key := 0;
-        HideCompletion;
-      end;
-    VK_UP:
-      begin
-        Key := 0;
-        FCompletionSurface.MoveSelection(-1);
-      end;
-    VK_DOWN:
-      begin
-        Key := 0;
-        FCompletionSurface.MoveSelection(1);
-      end;
-    VK_PRIOR:
-      begin
-        Key := 0;
-        FCompletionSurface.MoveSelection(-CompletionPageRows);
-      end;
-    VK_NEXT:
-      begin
-        Key := 0;
-        FCompletionSurface.MoveSelection(CompletionPageRows);
-      end;
-    VK_RETURN, VK_TAB:
-      begin
-        Key := 0;
-        CommitCompletion;
-      end;
-  end;
 end;
 
 procedure TMainForm.HandleEditorResize(Sender: TObject);
@@ -6397,35 +6404,37 @@ end;
 procedure TMainForm.HandleCodeEditorKey(Sender: TObject; var Key: Word;
   Shift: TShiftState);
 var
-  CaretIndex: Integer;
-  Doc: TTyDocument;
-  Editor: TATSynEdit;
   ErrorText: string;
-  Offsets: array of Integer;
 begin
   if Assigned(FSnippetKeys) then
     if FSnippetKeys.RouteEditorKey(Key, Shift, ErrorText) then
       Exit;
-  if (Key = VK_TAB) and (Shift = []) and Assigned(FSnippetKeys) and
-    (Sender is TATSynEdit) then
-  begin
-    Editor := TATSynEdit(Sender);
-    if Editor.Carets.Count < 1 then
-      Exit;
-    Doc := FController.Document;
-    if not Assigned(Doc) then
-      Exit;
-    SetLength(Offsets, Editor.Carets.Count);
-    for CaretIndex := 0 to Editor.Carets.Count - 1 do
-      Offsets[CaretIndex] := SnippetOffsetFromLineColumn(Doc.Text,
-        Editor.Carets[CaretIndex].PosY + 1,
-        Editor.Carets[CaretIndex].PosX + 1);
-    if FSnippetKeys.ExpandTriggerWordAtCarets(Doc, Offsets, ErrorText) then
-    begin
-      FController.RefreshActiveEditor;
-      Key := 0;
-    end;
-  end;
+  if (Key = VK_TAB) and (Shift = []) and (Sender is TATSynEdit) and
+    ExpandSnippetAtCarets(TATSynEdit(Sender)) then
+    Key := 0;
+end;
+
+function TMainForm.ExpandSnippetAtCarets(AEditor: TATSynEdit): Boolean;
+var
+  CaretIndex: Integer;
+  Doc: TTyDocument;
+  ErrorText: string;
+  Offsets: array of Integer;
+begin
+  Result := False;
+  Doc := FController.Document;
+  if not Assigned(FSnippetKeys) or (AEditor.Carets.Count < 1) or
+    not Assigned(Doc) then
+    Exit;
+  Offsets := nil;
+  SetLength(Offsets, AEditor.Carets.Count);
+  for CaretIndex := 0 to AEditor.Carets.Count - 1 do
+    Offsets[CaretIndex] := SnippetOffsetFromLineColumn(Doc.Text,
+      AEditor.Carets[CaretIndex].PosY + 1,
+      AEditor.Carets[CaretIndex].PosX + 1);
+  Result := FSnippetKeys.ExpandTriggerWordAtCarets(Doc, Offsets, ErrorText);
+  if Result then
+    FController.RefreshActiveEditor;
 end;
 
 procedure TMainForm.RefreshOutline;
@@ -6802,7 +6811,7 @@ var
   Index, TabIndex: Integer;
   Tab: TTyEditorTab;
   Path: string;
-  AsPreview: Boolean;
+  AsPreview, Jumped: Boolean;
   Displaced: TStringList;
 begin
   for TabIndex := 0 to FEditorTabs.Count - 1 do
@@ -6851,6 +6860,8 @@ begin
     (not SameFileName(FController.Document.Path, FSyncedDocumentPath) or
     (FController.FocusRevision <> FSyncedFocusRevision)) then
   begin
+    Jumped := FController.Jumps <> FSyncedJumps;
+    FSyncedJumps := FController.Jumps;
     FSyncedDocumentPath := FController.Document.Path;
     FSyncedFocusRevision := FController.FocusRevision;
     TabIndex := FEditorTabs.IndexOfPath(FController.Document.Path);
@@ -6862,7 +6873,8 @@ begin
       begin
         if SameFileName(FController.Document.Path, FEditorTabs[TabIndex].FormPath) then
           FEditorTabs.SetView(TabIndex, mvLfm)
-        else if FEditorTabs[TabIndex].View = mvLfm then
+        else if (FEditorTabs[TabIndex].View = mvLfm) or (Jumped and
+          (FEditorTabs[TabIndex].View = mvDesign)) then
           FEditorTabs.SetView(TabIndex, mvCode);
       end;
     end;
@@ -6884,8 +6896,6 @@ begin
       FMergeFrame.Refresh;
     Exit(Assigned(MergeSession) and MergeSession.ResultModified);
   end;
-  if (Tab.Kind = etkFlow) and (Tab.Id = ProjectOptionsTabId) then
-    Exit(Assigned(FProjectOptions) and FProjectOptions.Modified);
   if Tab.Kind in [etkText, etkWelcome, etkFlow] then
     Exit(False);
   DocumentIndex := FController.Documents.IndexOfPath(Tab.Path);
@@ -7261,6 +7271,7 @@ begin
   if DesignShown then
   begin
     OpenActiveDesign;
+    FFindBar.Visible := False;
     FDesignDesk.Designer.Showing := True;
   end
   else if Assigned(FDesignDesk) then
@@ -7633,6 +7644,7 @@ begin
     FEditorToolbar.Visible := False;
   FSecondEditor.Visible := False;
   FThirdEditor.Visible := False;
+  FFindBar.Visible := False;
 end;
 
 procedure TMainForm.BuildTabBodies;
@@ -7643,9 +7655,6 @@ begin
   TextBody := TMainFormTextBody.Create(Self, TextTabNoBody);
   TextBody.AddFrame(ApiExplorerTabId, FExplorerFrame);
   FlowBody := TMainFormTextBody.Create(Self, FlowTabNoBody);
-  FlowBody.AddFrame(NewItemTabId, FNewItemFrame);
-  FlowBody.AddFrame(ExportFlowTabId, FExportFrame);
-  FlowBody.AddFrame(DeployFlowTabId, FDeployFrame);
   FTabBodies.Register(etkWelcome, TMainFormWelcomeBody.Create(Self));
   FTabBodies.Register(etkCode, TMainFormCodeBody.Create(Self));
   FTabBodies.Register(etkModule, TMainFormModuleBody.Create(Self));
@@ -7655,26 +7664,55 @@ begin
   FFlowBody := FlowBody;
 end;
 
-procedure TMainForm.OpenSettings(const APage: string);
+procedure TMainForm.MakeSettingsFrame;
 begin
-  if not Assigned(FSettingsFrame) then
+  if Assigned(FSettingsFrame) then
+    Exit;
+  FSettingsFrame := TTyOptionsFrame.Create(Self);
+  FSettingsFrame.Name := 'SettingsFrame';
+  FSettingsDialog := TTyFrameDialog.CreateFor(Self, FSettingsFrame,
+    OptionsDialogWidth, OptionsDialogHeight);
+  FSettingsDialog.AnswerWith(FSettingsFrame.OkButton,
+    FSettingsFrame.CancelButton);
+  FSettingsDialog.OnAccept := @AcceptSettings;
+  FSettingsDialog.OnCancelled := @HandleSettingsCancelled;
+  FKeyboardFrame := TTyKeyboardFrame.Create(Self);
+  FKeyboardFrame.Name := 'KeyboardFrame';
+  FKeyboardFrame.OnChange := @HandleKeysChanged;
+  FKeyboardFrame.Bind(FKeyAssignments, FKeybindings);
+  FSettingsFrame.AddPage(PageKeyboard, FKeyboardFrame);
+  FSettingsFrame.Bind(FPreferenceStore);
+end;
+
+procedure TMainForm.OpenSettings(const APage: string;
+  const AOption: string);
+begin
+  MakeSettingsFrame;
+  if not FSettingsDialog.Visible then
   begin
-    FSettingsFrame := TTyOptionsFrame.Create(Self);
-    FSettingsFrame.Name := 'SettingsFrame';
-    FSettingsFrame.Visible := False;
-    FSettingsFrame.Parent := FCodeHost;
-    FSettingsFrame.Align := alClient;
-    FKeyboardFrame := TTyKeyboardFrame.Create(Self);
-    FKeyboardFrame.Name := 'KeyboardFrame';
-    FKeyboardFrame.OnChange := @HandleKeysChanged;
-    FKeyboardFrame.Bind(FKeyAssignments, FKeybindings);
-    FSettingsFrame.AddPage(PageKeyboard, FKeyboardFrame);
-    FSettingsFrame.Bind(FPreferenceStore);
-    TMainFormTextBody(FFlowBody).AddFrame(SettingsTabId, FSettingsFrame);
+    FSettingsKept := FPreferences.Snapshot;
+    FKeysKept := FKeyAssignments.Snapshot;
+    FSettingsFrame.Refill;
+    FKeyboardFrame.Refill;
   end;
   if APage <> '' then
     FSettingsFrame.OpenPage(APage);
-  ActivateTab(FEditorTabs.OpenFlow(SettingsTabId, SettingsTabTitle));
+  FSettingsFrame.RevealSoon(AOption);
+  FSettingsDialog.Open(SettingsTabTitle);
+end;
+
+function TMainForm.AcceptSettings: Boolean;
+begin
+  Result := FSettingsFrame.CommitPending;
+end;
+
+procedure TMainForm.HandleSettingsCancelled(Sender: TObject);
+begin
+  FPreferences.PutBack(FSettingsKept);
+  FKeyAssignments.PutBack(FKeysKept);
+  FSettingsFrame.Refill;
+  FKeyboardFrame.Refill;
+  WriteSettingsSoon;
 end;
 
 procedure TMainForm.HandleProjectOptionsClick(Sender: TObject);
@@ -7687,23 +7725,18 @@ begin
   OpenProjectOptions(PageRun);
 end;
 
-function TMainForm.ProjectOptionsShown: Boolean;
-begin
-  Result := Assigned(FProjectOptions) and (FEditorTabs.Active >= 0) and
-    (FEditorTabs.IndexOfFlow(ProjectOptionsTabId) = FEditorTabs.Active);
-end;
-
 procedure TMainForm.MakeProjectOptionsFrame;
 begin
   if Assigned(FProjectOptionsFrame) then
     Exit;
   FProjectOptionsFrame := TTyOptionsFrame.Create(Self);
   FProjectOptionsFrame.Name := 'ProjectOptionsFrame';
-  FProjectOptionsFrame.Visible := False;
-  FProjectOptionsFrame.Parent := FCodeHost;
-  FProjectOptionsFrame.Align := alClient;
-  FProjectOptionsFrame.OnSave := @HandleProjectOptionsSave;
-  FProjectOptionsFrame.OnRevert := @HandleProjectOptionsRevert;
+  FProjectOptionsDialog := TTyFrameDialog.CreateFor(Self,
+    FProjectOptionsFrame, OptionsDialogWidth, OptionsDialogHeight);
+  FProjectOptionsDialog.AnswerWith(FProjectOptionsFrame.OkButton,
+    FProjectOptionsFrame.CancelButton);
+  FProjectOptionsDialog.OnAccept := @AcceptProjectOptions;
+  FProjectOptionsDialog.OnCancelled := @HandleProjectOptionsCancelled;
   FModeBar := TTyModeBarFrame.Create(Self);
   FModeBar.Name := 'ModeBar';
   FProjectOptionsFrame.AddTool(CompilerPages, FModeBar);
@@ -7713,8 +7746,6 @@ begin
   FProjectPackagesFrame := TTyProjectPackagesFrame.Create(Self);
   FProjectPackagesFrame.Name := 'ProjectPackagesFrame';
   FProjectOptionsFrame.AddPage(PagePackages, FProjectPackagesFrame);
-  TMainFormTextBody(FFlowBody).AddFrame(ProjectOptionsTabId,
-    FProjectOptionsFrame);
 end;
 
 procedure TMainForm.OpenProjectOptions(const APage: string);
@@ -7724,11 +7755,8 @@ begin
   if not Assigned(FController.Project) then
     Exit;
   MakeProjectOptionsFrame;
-  if not Assigned(FProjectOptions) or
-    not SameFileName(FProjectOptions.Path, FController.Project.Path) then
+  if not Assigned(FProjectOptions) then
   begin
-    if not LeaveProjectOptions then
-      Exit;
     FProjectOptions := FController.NewProjectOptions;
     FProjectOptionsStore := FProjectOptions;
     FProjectOptionsRevision := FController.ProjectRevision;
@@ -7744,13 +7772,24 @@ begin
     FProjectPackagesFrame.Bind(FProjectOptions.Lpi,
       FController.KnownPackages, @FController.PackageNameOf);
     FProjectOptionsFrame.Bind(FProjectOptionsStore);
-    FProjectOptionsFrame.ShowChanges(False, '');
+    FProjectOptionsFrame.ShowRefusal('');
   end;
   if APage <> '' then
     FProjectOptionsFrame.OpenPage(APage);
-  ActivateTab(FEditorTabs.OpenFlow(ProjectOptionsTabId,
-    Format(ProjectOptionsTabTitle, [ChangeFileExt(ExtractFileName(
-    FProjectOptions.Path), '')])));
+  FProjectOptionsDialog.Open(Format(ProjectOptionsTabTitle, [ChangeFileExt(
+    ExtractFileName(FProjectOptions.Path), '')]));
+end;
+
+function TMainForm.AcceptProjectOptions: Boolean;
+begin
+  Result := FProjectOptionsFrame.CommitPending and SaveProjectOptions;
+  if Result then
+    DropProjectOptions;
+end;
+
+procedure TMainForm.HandleProjectOptionsCancelled(Sender: TObject);
+begin
+  DropProjectOptions;
 end;
 
 procedure TMainForm.PollProjectOptions;
@@ -7762,9 +7801,7 @@ begin
   Home := FController.FindLoadedProject(FProjectOptions.Path);
   if not Assigned(Home) then
   begin
-    DropProjectOptions;
-    if FEditorTabs.IndexOfFlow(ProjectOptionsTabId) >= 0 then
-      CloseTab(FEditorTabs.IndexOfFlow(ProjectOptionsTabId));
+    FProjectOptionsDialog.Close;
     Exit;
   end;
   if FProjectOptionsRevision <> FController.ProjectRevision then
@@ -7772,15 +7809,6 @@ begin
     FProjectOptionsRevision := FController.ProjectRevision;
     FProjectOptions.Reread(Home);
   end;
-  if FProjectOptionsSeen <> FProjectOptions.Revision then
-  begin
-    FProjectOptionsSeen := FProjectOptions.Revision;
-    FProjectOptionsFrame.ShowChanges(FProjectOptions.Modified, '');
-    RefreshDocumentStrip;
-    RefreshCommandState;
-  end;
-  if not FProjectOptionsFrame.Visible then
-    Exit;
   FProjectOptionsFrame.Poll;
   FModeBar.Poll;
   FProjectFormsFrame.Poll;
@@ -7804,60 +7832,17 @@ var
   Home: TTyProject;
   Reason: string;
 begin
-  Result := True;
-  if not Assigned(FProjectOptions) then
-    Exit;
-  FProjectOptionsFrame.CommitPending;
-  if not FProjectOptions.Modified then
-    Exit;
-  Result := FProjectOptions.Save(Reason);
-  FProjectOptionsSeen := FProjectOptions.Revision;
-  FProjectOptionsFrame.ShowChanges(FProjectOptions.Modified, Reason);
-  if Result then
+  Result := not FProjectOptions.Modified or FProjectOptions.Save(Reason);
+  if not Result then
   begin
-    Home := FController.FindLoadedProject(FProjectOptions.Path);
-    if Assigned(Home) then
-      FController.RereadProject(Home);
-  end
-  else
+    FProjectOptionsFrame.ShowRefusal(Reason);
     FDialogs.ReportMessage(Reason);
-  RefreshDocumentStrip;
-  RefreshCommandState;
-end;
-
-function TMainForm.LeaveProjectOptions: Boolean;
-begin
-  Result := SettleProjectOptions;
-  if Result then
-    DropProjectOptions;
-end;
-
-function TMainForm.SettleProjectOptions: Boolean;
-begin
-  Result := True;
-  if not Assigned(FProjectOptions) then
     Exit;
-  FProjectOptionsFrame.CommitPending;
-  if FProjectOptions.Modified then
-    case FDialogs.AskUnsavedChanges(FProjectOptions.Path) of
-      tucSave:
-        if not SaveProjectOptions then
-          Exit(False);
-      tucDiscard:
-        FProjectOptions.Discard;
-    else
-      Exit(False);
-    end;
-end;
-
-procedure TMainForm.HandleProjectOptionsSave(Sender: TObject);
-begin
-  SaveProjectOptions;
-end;
-
-procedure TMainForm.HandleProjectOptionsRevert(Sender: TObject);
-begin
-  FProjectOptions.Discard;
+  end;
+  Home := FController.FindLoadedProject(FProjectOptions.Path);
+  if Assigned(Home) then
+    FController.RereadProject(Home);
+  RefreshCommandState;
 end;
 
 procedure TMainForm.OpenDesignerPackages;
@@ -7949,12 +7934,6 @@ begin
   if (AIndex < 0) or (AIndex >= FEditorTabs.Count) then
     Exit;
   Tab := FEditorTabs[AIndex];
-  if (Tab.Kind = etkFlow) and (Tab.Id = ProjectOptionsTabId) and
-    not LeaveProjectOptions then
-  begin
-    RefreshDocumentStrip;
-    Exit;
-  end;
   if Tab.Kind = etkMerge then
   begin
     if TabModified(AIndex) then
@@ -8330,8 +8309,8 @@ end;
 
 procedure TMainForm.HandleFindClosed(Sender: TObject);
 begin
-  if FCodeEditor.CanSetFocus then
-    FCodeEditor.SetFocus;
+  if FFindBar.Editor.CanSetFocus then
+    FFindBar.Editor.SetFocus;
 end;
 
 procedure TMainForm.HandleFindNextClick(Sender: TObject);
@@ -8382,17 +8361,14 @@ end;
 
 procedure TMainForm.CreateItem(const ATemplateId: string);
 begin
-  if not Assigned(FController.Project) or
-    (FEditorTabs.IndexOfFlow(NewItemTabId) >= 0) then
+  if not Assigned(FController.Project) then
   begin
     OpenNewItem(ATemplateId);
     Exit;
   end;
-  FNewItemFrame.ProjectsFolder := ProjectsFolder;
-  FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
-  FNewItemFrame.Reset(FlowDefaultFolder);
+  ReadyNewItem;
   if not FNewItemFrame.CreateAtOnce(ATemplateId) then
-    ActivateTab(FEditorTabs.OpenFlow(NewItemTabId, NewItemTabTitle));
+    FNewItemDialog.Open(NewItemTabTitle);
   PollSoon;
 end;
 
@@ -8463,26 +8439,48 @@ begin
   if (Folder = '') or (FSettings.ProjectsFolder = Folder) then
     Exit;
   FSettings.ProjectsFolder := Folder;
+  FPreferences.Reread;
   FSettings.Save;
+end;
+
+procedure TMainForm.ReadyNewItem;
+begin
+  if not Assigned(FNewItemFrame) then
+  begin
+    FNewItemFrame := TTyNewItemFlowFrame.Create(Self);
+    FNewItemFrame.Name := 'NewItemFlowFrame';
+    FNewItemDialog := TTyFrameDialog.CreateFor(Self, FNewItemFrame,
+      FlowDialogWidth, FlowDialogHeight);
+    FNewItemDialog.AnswerWith(nil, FNewItemFrame.CancelButton);
+    FNewItemFrame.NextButton.Default := True;
+  end;
+  FNewItemFrame.ProjectsFolder := ProjectsFolder;
+  FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
+  FNewItemFrame.Reset(FlowDefaultFolder);
 end;
 
 procedure TMainForm.OpenNewItem(const ATemplateId: string);
 begin
-  FNewItemFrame.ProjectsFolder := ProjectsFolder;
-  FNewItemFrame.Bind(FController, FlowStagingRoot, FlowDefaultFolder);
-  if FEditorTabs.IndexOfFlow(NewItemTabId) < 0 then
-    FNewItemFrame.Reset(FlowDefaultFolder);
+  ReadyNewItem;
   if ATemplateId <> '' then
     FNewItemFrame.ChooseTemplate(ATemplateId);
-  ActivateTab(FEditorTabs.OpenFlow(NewItemTabId, NewItemTabTitle));
+  FNewItemDialog.Open(NewItemTabTitle);
 end;
 
 procedure TMainForm.OpenExportFlow;
 begin
+  if not Assigned(FExportFrame) then
+  begin
+    FExportFrame := TTyExportFlowFrame.Create(Self);
+    FExportFrame.Name := 'ExportFlowFrame';
+    FExportDialog := TTyFrameDialog.CreateFor(Self, FExportFrame,
+      FlowDialogWidth, FlowDialogHeight);
+    FExportDialog.AnswerWith(nil, FExportFrame.CancelButton);
+    FExportFrame.NextButton.Default := True;
+  end;
   FExportFrame.Bind(FController);
-  if FEditorTabs.IndexOfFlow(ExportFlowTabId) < 0 then
-    FExportFrame.Reset;
-  ActivateTab(FEditorTabs.OpenFlow(ExportFlowTabId, ExportFlowTabTitle));
+  FExportFrame.Reset;
+  FExportDialog.Open(ExportFlowTabTitle);
 end;
 
 procedure TMainForm.HandleDeployFlowClick(Sender: TObject);
@@ -8492,32 +8490,32 @@ end;
 
 procedure TMainForm.OpenDeployFlow;
 begin
+  if not Assigned(FDeployFrame) then
+  begin
+    FDeployFrame := TTyDeployFlowFrame.Create(Self);
+    FDeployFrame.Name := 'DeployFlowFrame';
+    FDeployDialog := TTyFrameDialog.CreateFor(Self, FDeployFrame,
+      FlowDialogWidth, FlowDialogHeight);
+    FDeployDialog.AnswerWith(nil, FDeployFrame.CancelButton);
+    FDeployFrame.NextButton.Default := True;
+  end;
   FDeployFrame.Bind(FController);
-  if FEditorTabs.IndexOfFlow(DeployFlowTabId) < 0 then
-    FDeployFrame.Reset;
-  ActivateTab(FEditorTabs.OpenFlow(DeployFlowTabId, DeployFlowTabTitle));
-end;
-
-procedure TMainForm.CloseFinishedFlow(const AId: string; AFinished: Boolean);
-var
-  Index: Integer;
-begin
-  if not AFinished then
-    Exit;
-  Index := FEditorTabs.IndexOfFlow(AId);
-  if Index < 0 then
-    Exit;
-  FEditorTabs.Close(Index);
-  RefreshDocumentStrip;
-  RefreshCommandState;
+  FDeployFrame.Reset;
+  FDeployDialog.Open(DeployFlowTabTitle);
 end;
 
 procedure TMainForm.RefreshFlows;
 begin
-  CloseFinishedFlow(NewItemTabId, FNewItemFrame.Finished);
-  CloseFinishedFlow(ExportFlowTabId, FExportFrame.Finished);
-  FDeployFrame.Refresh;
-  CloseFinishedFlow(DeployFlowTabId, FDeployFrame.Finished);
+  if Assigned(FNewItemFrame) and FNewItemFrame.Finished then
+    FNewItemDialog.Finish;
+  if Assigned(FExportFrame) and FExportFrame.Finished then
+    FExportDialog.Finish;
+  if Assigned(FDeployFrame) then
+  begin
+    FDeployFrame.Refresh;
+    if FDeployFrame.Finished then
+      FDeployDialog.Finish;
+  end;
   RefreshDesignerHosts;
 end;
 
@@ -8647,11 +8645,6 @@ end;
 
 procedure TMainForm.HandleSaveClick(Sender: TObject);
 begin
-  if ProjectOptionsShown then
-  begin
-    SaveProjectOptions;
-    Exit;
-  end;
   FController.SaveModule;
   RefreshCommandState;
 end;
@@ -8901,6 +8894,7 @@ begin
     Kept := Kept + Compiler;
   end;
   FSettings.CrossCompilers := Kept;
+  FPreferences.Reread;
   FSettings.Save;
   OfferCompilers;
   RefreshProjectExplorer;
@@ -8989,10 +8983,10 @@ end;
 
 procedure TMainForm.ToggleBreakpointAtCaret;
 begin
-  if not Assigned(FController.Document) or (FCodeEditor.Carets.Count = 0) then
+  if not Assigned(FController.Document) or (CaretEditor.Carets.Count = 0) then
     Exit;
   FController.ToggleBreakpoint(FController.Document.Path,
-    FCodeEditor.Carets[0].PosY + 1);
+    CaretEditor.Carets[0].PosY + 1);
   RefreshDebugMarks;
 end;
 
@@ -9051,14 +9045,20 @@ end;
 procedure TMainForm.HandleCodeEditorMouseMove(Sender: TObject;
   Shift: TShiftState; X, Y: Integer);
 begin
-  if (ssCtrl in Shift) and not (ssShift in Shift) and not (ssAlt in Shift) then
+  if (Sender = FCodeEditor) and (ssCtrl in Shift) and
+    not (ssShift in Shift) and not (ssAlt in Shift) then
     ShowDefinitionLink(X, Y)
   else
     HideDefinitionLink;
+  if Shift * [ssLeft, ssRight, ssMiddle, ssCtrl] = [] then
+    FHints.MouseOver(Sender as TATSynEdit, X, Y)
+  else
+    FHints.HideInfo;
 end;
 
 procedure TMainForm.HandleCodeEditorMouseLeave(Sender: TObject);
 begin
+  FHints.HideInfo;
   HideDefinitionLink;
 end;
 
@@ -9250,11 +9250,13 @@ function TMainForm.DispatchBoundKey(AKey: Word;
 var
   Command: string;
 begin
+  Result := False;
+  if ([ssCtrl, ssAlt] <= AShift) and (GetKeyState(VK_RMENU) < 0) then
+    Exit;
   for Command in FKeybindings.CommandsFor(ChordText(AKey,
     AShift * [ssShift, ssCtrl, ssAlt, ssMeta]), KeyPlaces) do
     if FCenterRegistry.Run(Command) then
       Exit(True);
-  Result := False;
 end;
 
 procedure TMainForm.HandleTerminalClick(Sender: TObject);
@@ -13379,6 +13381,7 @@ begin
   end;
   RefreshSplitViews;
   RunAutoSave;
+  TakeSettingsOfTheFile;
   RefreshChangeBar;
   RefreshDesign;
   RefreshTerminal;
@@ -13389,15 +13392,7 @@ begin
   RefreshCreated;
   RefreshExplorer;
   NoteRenameAnswer;
-  if FCompletionActivated then
-    RunPendingCompletion
-  else if FCompletionDismiss then
-  begin
-    FCompletionDismiss := False;
-    HideCompletion;
-  end
-  else if FController.CompletionPending then
-    ShowCompletion(FController.TakeCompletion);
+  FHints.Poll;
   if Assigned(FJournal) and Assigned(FController.Document) then
   begin
     FJournal.NoteDocument(FController.Document);

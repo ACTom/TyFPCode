@@ -70,7 +70,11 @@ resourcestring
   CommandTitleMoveLineDown = 'Move Line Down';
   CommandTitleUppercase = 'Uppercase';
   CommandTitleLowercase = 'Lowercase';
-  CommandTitleComplete = 'Complete';
+  CommandTitleComplete = 'Suggest';
+  CommandTitleParameters = 'Parameter Hints';
+  CommandTitleQuickInfo = 'Quick Info';
+  CommandTitleCompleteCode = 'Complete Code';
+  CommandTitleDeclarationBody = 'Declaration or Body';
 
   CommandTitleFind = 'Find...';
   CommandTitleFindNext = 'Find Next';
@@ -223,7 +227,8 @@ begin
   Edit('editor.selectall', CommandTitleSelectAll, '', 'Ctrl+A');
   Edit('editor.togglecomment', CommandTitleToggleComment, '', 'Ctrl+/');
   Edit('editor.indent', CommandTitleIndent, 'indent-increase', 'Ctrl+I');
-  Edit('editor.unindent', CommandTitleUnindent, 'indent-decrease', 'Ctrl+U');
+  Edit('editor.unindent', CommandTitleUnindent, 'indent-decrease',
+    'Ctrl+U|Shift+Tab');
   Edit('editor.duplicateline', CommandTitleDuplicateLine, '', 'Ctrl+D');
   Edit('editor.deleteline', CommandTitleDeleteLine, '', 'Ctrl+Y');
   Edit('editor.movelineup', CommandTitleMoveLineUp, '',
@@ -234,6 +239,11 @@ begin
   Edit('editor.lowercase', CommandTitleLowercase, '', '');
   Edit('workbench.complete', CommandTitleComplete, '',
     'Ctrl+Space|Ctrl+J');
+  Edit('workbench.parameters', CommandTitleParameters, '',
+    'Ctrl+Shift+Space');
+  Edit('workbench.quickinfo', CommandTitleQuickInfo, '', 'Ctrl+Alt+I');
+  Edit('workbench.completecode', CommandTitleCompleteCode, '',
+    'Ctrl+Shift+C');
 
   Category := CategorySearch;
   Add('workbench.find', CommandTitleFind, 'search', 'Ctrl+F');
@@ -245,6 +255,8 @@ begin
   Add('workbench.gotoline', CommandTitleGoToLine, '', 'Ctrl+G');
   Add('workbench.definition', CommandTitleDefinition, '', 'Alt+Up',
     PlaceEditor);
+  Add('workbench.declarationbody', CommandTitleDeclarationBody, '',
+    'Ctrl+Shift+Up', PlaceEditor);
   Add('workbench.references', CommandTitleReferences, '', 'Ctrl+Shift+I',
     PlaceEditor);
   Add('workbench.rename', CommandTitleRenameSymbol, '', 'F2', PlaceEditor);
@@ -283,8 +295,10 @@ begin
   Add('workbench.resetlayout', CommandTitleResetLayout, '', '');
   Add('workbench.theme.dark', CommandTitleThemeDark, '', '');
   Add('workbench.theme.light', CommandTitleThemeLight, '', '');
-  Add('editor.zoomin', CommandTitleZoomIn, 'zoom-in', 'Ctrl+=');
-  Add('editor.zoomout', CommandTitleZoomOut, 'zoom-out', 'Ctrl+-');
+  Add('editor.zoomin', CommandTitleZoomIn, 'zoom-in',
+    'Ctrl+=|Ctrl+NumPlus');
+  Add('editor.zoomout', CommandTitleZoomOut, 'zoom-out',
+    'Ctrl+-|Ctrl+NumMinus');
   Add('editor.zoomreset', CommandTitleZoomReset, '', 'Ctrl+0');
   Add('workbench.split', CommandTitleSplitEditor, 'columns-2', '');
   Add('editor.wrap', CommandTitleWrap, '', '');

@@ -9,7 +9,7 @@ uses
   tyfpcode.core.settings, tyfpcode.mainform, tyfpcode.app.designer,
   tyfpcode.app.editortabs, tyfpcode.design.details,
   tyfpcode.ui.designcanvas, tyfpcode.ui.objectinspector,
-  tyfpcode.ui.componentpalette;
+  tyfpcode.ui.componentpalette, tyfpcode.ui.optionsframe;
 
 type
   TTyDesignWindowTestCase = class(TTestCase)
@@ -22,6 +22,8 @@ type
   protected
     procedure SetUp; override;
     procedure TearDown; override;
+    procedure AssertTidy(AOptions: TTyOptionsFrame; const AWhere: string);
+    function DialogOf(AFrame: TControl): TCustomForm;
     function Canvas: TTyDesignCanvasFrame;
     function Designer: TTyDesigner;
     function Inspector: TTyObjectInspectorFrame;
@@ -42,6 +44,8 @@ type
     procedure Hold(AMilliseconds: Integer);
     procedure KeepPicture(const AName: string);
     procedure KeepPictureOf(AControl: TWinControl; const AName: string);
+    procedure KeepPictureOf(AControl: TWinControl; const AName: string;
+      const AInFront: array of TWinControl);
     procedure Key(AKey: Word; AShift: TShiftState = []);
     procedure MouseDown(AX, AY: Integer; AShift: TShiftState = [];
       AButton: TMouseButton = mbLeft);
@@ -155,7 +159,7 @@ implementation
 uses
   Graphics, Menus, tyControls.TreeView,
   tyControls.ValueListEditor, tyfpcode.core.document, tyfpcode.design.scene,
-  test_support;
+  tyfpcode.ui.framedialog, tyfpcode.ui.optionrow, test_support;
 
 type
   TTyControlAccess = class(TControl);
@@ -203,10 +207,69 @@ begin
     KeepPictureOf(FForm, AName);
 end;
 
+function TTyDesignWindowTestCase.DialogOf(AFrame: TControl): TCustomForm;
+begin
+  AssertNotNull('the page is there', AFrame);
+  Result := GetParentForm(AFrame);
+  AssertTrue('it has a window of its own', Result <> Form);
+end;
+
+procedure TTyDesignWindowTestCase.AssertTidy(AOptions: TTyOptionsFrame;
+  const AWhere: string);
+var
+  Ids: TStringArray;
+  Index, Other: Integer;
+  Part: TControl;
+  Place: TRect;
+  Row: TTyOptionRowFrame;
+
+  function Named(AAt: Integer): string;
+  begin
+    Result := AWhere + ': ' + Ids[AAt];
+  end;
+
+begin
+  Ids := AOptions.ShownIds;
+  for Index := 0 to High(Ids) do
+  begin
+    Row := AOptions.RowOf(Ids[Index]);
+    AssertTrue(Named(Index) + ' stays within the page', (Row.Left >= 0) and
+      (Row.Left + Row.Width <= Row.Parent.ClientWidth));
+    for Other := 0 to Row.ControlCount - 1 do
+    begin
+      Part := Row.Controls[Other];
+      if Part.Visible then
+        AssertTrue(Format('%s holds its %s %d,%d %dx%d in %dx%d',
+          [Named(Index), Part.Name, Part.Left, Part.Top, Part.Width,
+          Part.Height, Row.Width, Row.Height]), (Part.Left >= 0) and
+          (Part.Top >= 0) and (Part.Left + Part.Width <= Row.Width) and
+          (Part.Top + Part.Height <= Row.Height));
+    end;
+    if Index = 0 then
+      Continue;
+    AssertTrue(Named(Index) + ' comes after the one before', (Row.Top >
+      AOptions.RowOf(Ids[Index - 1]).Top) or ((Row.Top =
+      AOptions.RowOf(Ids[Index - 1]).Top) and (Row.Left >
+      AOptions.RowOf(Ids[Index - 1]).Left)));
+    for Other := 0 to Index - 1 do
+      AssertFalse(Named(Index) + ' lies over ' + Ids[Other],
+        IntersectRect(Place, Row.BoundsRect,
+        AOptions.RowOf(Ids[Other]).BoundsRect));
+  end;
+end;
+
 procedure TTyDesignWindowTestCase.KeepPictureOf(AControl: TWinControl;
   const AName: string);
+begin
+  KeepPictureOf(AControl, AName, []);
+end;
+
+procedure TTyDesignWindowTestCase.KeepPictureOf(AControl: TWinControl;
+  const AName: string; const AInFront: array of TWinControl);
 var
   Folder: string;
+  Front: TWinControl;
+  Place: TPoint;
   Picture: Graphics.TBitmap;
   Portable: TPortableNetworkGraphic;
   X, Y: Integer;
@@ -220,6 +283,12 @@ begin
     Picture.PixelFormat := pf32bit;
     Picture.SetSize(AControl.Width, AControl.Height);
     AControl.PaintTo(Picture.Canvas, 0, 0);
+    for Front in AInFront do
+      if Front.Visible then
+      begin
+        Place := AControl.ScreenToClient(Front.ClientToScreen(Point(0, 0)));
+        Front.PaintTo(Picture.Canvas, Place.X, Place.Y);
+      end;
     for Y := 0 to Picture.Height - 1 do
       for X := 0 to Picture.Width - 1 do
         PLongWord(Picture.ScanLine[Y] + X * 4)^ :=
@@ -541,5 +610,8 @@ begin
   Application.ProcessMessages;
   Settle;
 end;
+
+initialization
+  ShowFrameDialog := @ShowWithoutWaiting;
 
 end.

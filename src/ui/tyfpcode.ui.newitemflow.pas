@@ -14,13 +14,12 @@ uses
   tyfpcode.ui.treesurface, tyfpcode.ui.creationplanview, tyControls.Frame;
 
 const
-  NewItemTabId = 'new-item';
   NewItemStepTemplate = 0;
   NewItemStepDetails = 1;
   NewItemStepPreview = 2;
 
 resourcestring
-  NewItemTabTitle = 'New Item';
+  NewItemTabTitle = 'New Project or Item';
   NewItemNextCaption = 'Next';
   NewItemCreateCaption = 'Create';
   NewItemNoTarget = 'Choose a target folder.';
@@ -40,6 +39,7 @@ type
     FooterPanel: TTyPanel;
     NextButton: TTyButton;
     BackButton: TTyButton;
+    CancelButton: TTyButton;
     PagesPanel: TTyPanel;
     TemplatePage: TTyPanel;
     TemplateMessageLabel: TTyLabel;
@@ -91,6 +91,8 @@ type
     procedure HandleBrowseClick(Sender: TObject);
     procedure HandleItemClick(Sender: TObject; AGroupIndex,
       AItemIndex: Integer);
+    procedure HandleItemDblClick(Sender: TObject; AGroupIndex,
+      AItemIndex: Integer);
     procedure HandleNextClick(Sender: TObject);
     procedure LoadTemplates;
     procedure ShowChoice(const ATemplateId: string);
@@ -141,6 +143,7 @@ begin
   TemplateGroups.OnItemClick := @HandleItemClick;
   TargetFolderEdit.OnChange := @HandleFolderChange;
   NextButton.OnClick := @HandleNextClick;
+  TemplateGroups.OnItemDblClick := @HandleItemDblClick;
   BackButton.OnClick := @HandleBackClick;
   BrowseButton.OnClick := @HandleBrowseClick;
   ShowStep(NewItemStepTemplate);
@@ -588,6 +591,13 @@ begin
   if FStep = NewItemStepPreview then
     CreateNow;
   Result := FFinished;
+end;
+
+procedure TTyNewItemFlowFrame.HandleItemDblClick(Sender: TObject;
+  AGroupIndex, AItemIndex: Integer);
+begin
+  HandleItemClick(Sender, AGroupIndex, AItemIndex);
+  HandleNextClick(Sender);
 end;
 
 procedure TTyNewItemFlowFrame.HandleNextClick(Sender: TObject);

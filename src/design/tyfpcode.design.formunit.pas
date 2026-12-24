@@ -116,6 +116,8 @@ type
   public
     constructor Create(const AText: UnicodeString);
     function AncestorOf(const AClass: string): string;
+    function UnitHeading: string;
+    function SetUnitHeading(const AName: string): Boolean;
     function UsedUnits: TStringArray;
     function FieldNames(const AClass: string): TStringArray;
     function AddField(const AClass, AName, AType: string): Boolean;
@@ -133,6 +135,7 @@ type
     function RenameCreatedForm(const AOld, ANew: string): Boolean;
     function RemoveProgramUnit(const AUnit: string): Boolean;
     function RemoveCreateForm(const AName: string): Boolean;
+    function LinkResources: Boolean;
     function CreatedForms: TTyCreatedForms;
     function SetCreatedForms(const AForms: TTyCreatedForms): Boolean;
     function SetApplicationValue(const AName, AValue: string): Boolean;
@@ -922,6 +925,30 @@ begin
   end;
 end;
 
+function TTyFormUnit.UnitHeading: string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  Index := 1;
+  if Is_(0, 'unit') then
+    Result := UnitNameAt(Index);
+end;
+
+function TTyFormUnit.SetUnitHeading(const AName: string): Boolean;
+var
+  Index: Integer;
+begin
+  Result := UnitHeading <> '';
+  if not Result then
+    Exit;
+  Index := 1;
+  UnitNameAt(Index);
+  Dec(Index);
+  Replace(FTokens[1].Start, FTokens[Index].Start + FTokens[Index].Length -
+    FTokens[1].Start, UTF8Decode(AName));
+end;
+
 function TTyFormUnit.UsedUnits: TStringArray;
 
   procedure Collect(AUses: Integer);
@@ -1395,6 +1422,24 @@ begin
     Replace(LineStop(TokenEnd(Stop)), 0, FLineEnd + FLineEnd + 'uses' +
       FLineEnd + '  ' + UnicodeString(AUnit) + ';');
   Result := True;
+end;
+
+function TTyFormUnit.LinkResources: Boolean;
+var
+  Clause, Stop: Integer;
+begin
+  FProblem := '';
+  Result := OneOf(0, ['program', 'library']);
+  if not Result or (Pos('.res}', LowerCase(UTF8Encode(FText))) > 0) then
+    Exit;
+  Stop := SkipTo(0, ';');
+  Clause := UsesAfter(Stop);
+  if Clause >= 0 then
+    Stop := SkipTo(Clause, ';');
+  Result := Stop <= High(FTokens);
+  if Result then
+    Replace(LineStop(TokenEnd(Stop)), 0, FLineEnd + FLineEnd +
+      '{$R *.res}');
 end;
 
 function TTyFormUnit.CreatedForm(AIndex: Integer; out AClass,

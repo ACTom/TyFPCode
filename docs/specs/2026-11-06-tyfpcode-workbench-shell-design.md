@@ -159,7 +159,6 @@ read-only, changed on disk. Selecting a tab asks its kind to show itself in the 
 | Code | a Pascal or text Document | the three shared `TATSynEdit` hosts, unchanged | yes |
 | Module | a `.pas` with its `.lfm`: Code, Design, LFM | the Code kind plus the Designer view | the switcher with Code and LFM; Design joins in Stage 3 |
 | Welcome | recent work, open, create, toolchain health, shortcuts | an HTML page, shown in `TTyHtmlLabel`s until the HTML kind has a viewer | yes |
-| Settings, Keybindings | searchable settings Documents (spec §24.11) | `TTyPropertyGrid` or lists | the kind; content later |
 | Merge | a three-way merge | existing merge view | moved from the panel |
 | Rich text | a rich document | `TTyRichMemo` when TyControls adds it | the kind only |
 | HTML | help, FPDoc, rendered documents | to be chosen | the kind only |
@@ -228,8 +227,8 @@ in the panel, something transient is an overlay.
 
 | View | Goes to |
 | --- | --- |
-| Templates | New Item flow as a tab (spec §24.3 Flow) |
-| Deploy | a flow tab |
+| Templates | New Item as a dialog (spec §24.3, SCR-12) |
+| Deploy | a dialog (SCR-12) |
 | Recovery | a Welcome section and a notification |
 | Reconciliation | the external-change bar |
 | Help, FPDoc, API Explorer | HTML tabs once the viewer exists; until then their current text in a tab, the named exception to the memo rule |

@@ -24,6 +24,8 @@ type
     procedure Remove(const AId: string);
     procedure Reset(const AId: string);
     procedure ResetAll;
+    function Snapshot: TStringArray;
+    procedure PutBack(const AKept: TStringArray);
     function IsChanged(const AId: string): Boolean;
     function Rivals(const AId, AChord: string): TStringArray;
   end;
@@ -59,7 +61,7 @@ var
 begin
   FKeys.Forget(ASpec.Id, KeySourceUser);
   Kept := FSettings.Values[KeySettingPrefix + ASpec.Id];
-  if (Kept = '') or ((Kept <> KeyTakenAway) and (NormalChord(Kept) = '')) then
+  if (Kept <> KeyTakenAway) and not IsCommandChord(Kept) then
     Exit;
   if Kept = KeyTakenAway then
     Kept := '';
@@ -83,12 +85,15 @@ end;
 
 function TTyKeyAssignments.Assign(const AId, AChord: string): Boolean;
 var
-  Chord: string;
+  Chord, Rival: string;
 begin
   Chord := NormalChord(AChord);
-  Result := (Chord <> '') and (SpecOf(AId).Id <> '');
+  Result := IsCommandChord(Chord) and (SpecOf(AId).Id <> '');
   if not Result then
     Exit;
+  for Rival in Rivals(AId, Chord) do
+    if NormalChord(FSettings.Values[KeySettingPrefix + Rival]) = Chord then
+      Write(Rival, '');
   if Chord = SpecOf(AId).Keys then
     Chord := '';
   Write(AId, Chord);
@@ -113,6 +118,29 @@ var
 begin
   for Spec in WorkbenchCommands do
     Write(Spec.Id, '');
+end;
+
+function TTyKeyAssignments.Snapshot: TStringArray;
+var
+  Spec: TTyCommandSpec;
+begin
+  Result := nil;
+  for Spec in WorkbenchCommands do
+    Result := Concat(Result, [FSettings.Values[KeySettingPrefix + Spec.Id]]);
+end;
+
+procedure TTyKeyAssignments.PutBack(const AKept: TStringArray);
+var
+  Index: Integer;
+  Spec: TTyCommandSpec;
+begin
+  Index := 0;
+  for Spec in WorkbenchCommands do
+  begin
+    if FSettings.Values[KeySettingPrefix + Spec.Id] <> AKept[Index] then
+      Write(Spec.Id, AKept[Index]);
+    Inc(Index);
+  end;
 end;
 
 function TTyKeyAssignments.IsChanged(const AId: string): Boolean;

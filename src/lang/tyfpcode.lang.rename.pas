@@ -34,6 +34,11 @@ begin
     ((AChar >= '0') and (AChar <= '9'));
 end;
 
+function SameName(const AOne, AOther: UnicodeString): Boolean;
+begin
+  Result := WideSameText(AOne, AOther);
+end;
+
 class function TTyRenameEditBuilder.ValidNewName(
   const ANewName: UnicodeString): Boolean;
 var
@@ -117,6 +122,7 @@ class function TTyRenameEditBuilder.BuildEdit(
 var
   FileIndex: Integer;
   Index: Integer;
+  OldName: UnicodeString;
   Offset: Integer;
   Span: TTyWorkspaceSpanEdit;
   Text: UnicodeString;
@@ -141,6 +147,7 @@ begin
     AReason := 'The replacement is not a valid Pascal identifier';
     Exit(False);
   end;
+  OldName := '';
   for Index := 0 to High(AResponse.Items) do
   begin
     if AResponse.Items[Index].Length <= 0 then
@@ -172,6 +179,15 @@ begin
     Span.Offset := Offset;
     Span.Length := AResponse.Items[Index].Length;
     Span.ExpectedText := Copy(Text, Offset, AResponse.Items[Index].Length);
+    if OldName = '' then
+      OldName := Span.ExpectedText;
+    if not ValidNewName(Span.ExpectedText) or
+      not SameName(Span.ExpectedText, OldName) then
+    begin
+      AReason := 'An occurrence does not hold the name: ' +
+        AResponse.Items[Index].Path;
+      Exit(False);
+    end;
     Span.Replacement := ANewName;
     SetLength(AEdit.Files[FileIndex].Spans,
       Length(AEdit.Files[FileIndex].Spans) + 1);

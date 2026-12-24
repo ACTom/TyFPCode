@@ -50,8 +50,18 @@ type
     procedure TheFindBarClosesWithEscape;
     procedure GoToLineAsksForALine;
     procedure BackReturnsFromAJump;
+    procedure BackLeavesTheDesign;
     procedure ProblemsAreVisitedInTurn;
     procedure SaveAsGivesTheTabItsNewName;
+    procedure SaveAsTakesTheFormAlong;
+    procedure ShiftTabUnindentsTheSelection;
+    procedure TheFindBarGoesWithTheCode;
+    procedure CommandsFollowTheViewWithTheFocus;
+    procedure AltGrTypes;
+    procedure AFileOfMixedLineEndsSaysWhyItIsNotSaved;
+    procedure WrappingAtTheMarginIsSwitchedOff;
+    procedure EveryCaretCommentsItsLine;
+    procedure TheFindBarIsNotHiddenByItsOwnButton;
     procedure SaveAllSavesEveryFile;
     procedure CloseAllAsksForWhatIsUnsaved;
     procedure AFileJoinsAndLeavesTheProject;
@@ -64,9 +74,10 @@ type
 implementation
 
 uses
-  Forms, LCLType, LMessages, Clipbrd, Controls, tyControls.Edit,
+  Windows, Forms, LCLType, LMessages, Clipbrd, Controls, tyControls.Edit,
   tyfpcode.app.commands, tyfpcode.app.keybindings, tyfpcode.app.quickpick,
-  tyfpcode.app.controller, tyfpcode.create.builtin, tyfpcode.mainform,
+  tyfpcode.app.controller, tyfpcode.app.editortabs,
+  tyfpcode.app.preferences, tyfpcode.create.builtin, tyfpcode.mainform,
   test_project_support, test_support;
 
 const
@@ -351,11 +362,15 @@ begin
 end;
 
 procedure TMainFormCommandsTests.RecentFilesAreOffered;
+var
+  Newest: string;
 begin
+  Open('older.pas', ThreeLines);
   Open('a.pas', ThreeLines);
   Open('b & c.pas', ThreeLines);
-  AssertEquals('the last one first', Root + 'b && c.pas|' + Root + 'a.pas|',
-    Copy(ItemsOf('&File > Open Recent'), 1, 2 * Length(Root) + 18));
+  Newest := Root + 'b && c.pas|' + Root + 'a.pas|' + Root + 'older.pas|';
+  AssertEquals('the last one first', Newest,
+    Copy(ItemsOf('&File > Open Recent'), 1, Length(Newest)));
   Item('&File > Open Recent').Items[1].Click;
   AssertEquals('it opens', Root + 'a.pas', Form.Controller.Document.Path);
 end;
@@ -471,6 +486,21 @@ begin
   AssertEquals('and forward again', 2, Editor.Carets[0].PosY);
 end;
 
+procedure TMainFormCommandsTests.BackLeavesTheDesign;
+begin
+  MakeFile('b.lfm', SampleLfm);
+  Open('b.pas', 'unit b;'#10'{$R *.lfm}'#10'end.'#10);
+  PickLine('3');
+  ModuleSwitch.ItemIndex := 1;
+  Form.Poll;
+  AssertTrue(Form.EditorTabs[Form.EditorTabs.Active].View = mvDesign);
+  Press(VK_LEFT, [ssAlt]);
+  Form.Poll;
+  AssertTrue('the line can be seen',
+    Form.EditorTabs[Form.EditorTabs.Active].View = mvCode);
+  AssertEquals(0, Editor.Carets[0].PosY);
+end;
+
 procedure TMainFormCommandsTests.ProblemsAreVisitedInTurn;
 begin
   Open('a.pas', ThreeLines);
@@ -497,6 +527,157 @@ begin
   AssertEquals('one tab', 1, Form.EditorTabs.Count);
   AssertEquals('with the new name', Root + 'other.pas',
     Form.EditorTabs[0].Path);
+end;
+
+procedure TMainFormCommandsTests.SaveAsTakesTheFormAlong;
+begin
+  MakeFile('a.lfm', SampleLfm);
+  Open('a.pas', 'unit a;'#10'{$R *.lfm}'#10'end.'#10);
+  ModuleSwitch.ItemIndex := 2;
+  Form.Poll;
+  ModuleSwitch.ItemIndex := 0;
+  Form.Poll;
+  FDialogs.AcceptSavePath(Root + 'other.pas');
+  Item('&File > Save As...').Click;
+  AssertEquals('one tab', 1, Form.EditorTabs.Count);
+  AssertEquals(Root + 'other.pas', Form.EditorTabs[0].Path);
+  AssertEquals('with its form', Root + 'other.lfm',
+    Form.EditorTabs[0].FormPath);
+  AssertEquals('unit other;'#10'{$R *.lfm}'#10'end.'#10, EditorText);
+  AssertEquals(SampleLfm, ReadTestFile(Root + 'other.lfm'));
+end;
+
+procedure TMainFormCommandsTests.ShiftTabUnindentsTheSelection;
+begin
+  Open('a.txt', '    one'#10'    two'#10);
+  Editor.DoCaretSingle(0, 2, 0, 0);
+  Press(VK_TAB, [ssShift]);
+  AssertTrue('the key does something', FTaken);
+  AssertEquals('  one'#10'  two'#10, EditorText);
+end;
+
+procedure TMainFormCommandsTests.TheFindBarGoesWithTheCode;
+begin
+  Open('a.txt', 'a a'#10);
+  Press(VK_R, [ssCtrl]);
+  AssertTrue(FindBar.Visible);
+  AssertTrue(Command('workbench.designerpackages').Enabled);
+  Form.Commands.Run('workbench.designerpackages');
+  Form.Poll;
+  AssertFalse('it is not there without its text', FindBar.Visible);
+  AssertFalse('nor can it be opened', Command('workbench.replace').Enabled);
+  MakeFile('b.lfm', SampleLfm);
+  Open('b.pas', 'unit b;'#10'{$R *.lfm}'#10'end.'#10);
+  AssertTrue(Command('workbench.replace').Enabled);
+  Press(VK_R, [ssCtrl]);
+  ModuleSwitch.ItemIndex := 1;
+  Form.Poll;
+  AssertFalse('nor beside a design', FindBar.Visible);
+  AssertFalse(Command('workbench.replace').Enabled);
+  AssertFalse(Command('workbench.gotoline').Enabled);
+  AssertFalse(Command('workbench.rename').Enabled);
+end;
+
+procedure TMainFormCommandsTests.CommandsFollowTheViewWithTheFocus;
+var
+  Second: TATSynEdit;
+begin
+  Form.Show;
+  Open('a.pas', 'unit a;'#10'one two'#10'begin'#10'end.'#10);
+  Item('&View > Editor > Split Editor').Click;
+  Form.Poll;
+  Second := Form.FindComponent('SecondEditor') as TATSynEdit;
+  AssertTrue('two views', Second.Visible);
+  Put(1, 1);
+  Form.ActiveControl := Second;
+  Second.DoCaretSingle(0, 2);
+  Press(VK_F5, []);
+  AssertEquals('one breakpoint', 1,
+    Length(Form.Controller.BreakpointLines(Root + 'a.pas')));
+  AssertEquals('where the caret is', 3,
+    Form.Controller.BreakpointLines(Root + 'a.pas')[0]);
+  Second.DoCaretSingle(7, 1, 4, 1);
+  Press(VK_F, [ssCtrl]);
+  AssertEquals('what is selected there is looked for', 'two',
+    FindBar.FindEdit.Text);
+  FindBar.Step(True);
+  AssertEquals('and found there', 'two', UTF8Encode(Second.TextSelected));
+  AssertEquals('the other view stays', 0, Editor.Carets[0].PosY);
+  Press(VK_ESCAPE, []);
+  FindBar.CloseBar;
+  Form.Poll;
+  AssertTrue('the focus goes back to it', Form.ActiveControl = Second);
+end;
+
+procedure TMainFormCommandsTests.AltGrTypes;
+var
+  Before, State: TKeyboardState;
+begin
+  Open('a.pas', ThreeLines);
+  GetKeyboardState(Before);
+  State := Before;
+  State[VK_RMENU] := $80;
+  SetKeyboardState(State);
+  try
+    Press(VK_I, [ssCtrl, ssAlt]);
+    AssertFalse('the key goes on to the text', FTaken);
+  finally
+    SetKeyboardState(Before);
+  end;
+  Press(VK_I, [ssCtrl, ssAlt]);
+  AssertTrue('Ctrl and Alt are a shortcut', FTaken);
+end;
+
+procedure TMainFormCommandsTests.AFileOfMixedLineEndsSaysWhyItIsNotSaved;
+begin
+  Open('a.txt', 'one'#13#10'two'#10'three'#13#10);
+  Form.Controller.CommitDocumentEdit(Form.Controller.Document,
+    'other'#13#10'two'#10'three'#13#10);
+  AssertTrue('it is changed', Form.Controller.Document.Modified);
+  FDialogs.Messages.Clear;
+  Press(VK_S, [ssCtrl]);
+  AssertEquals('the reason is told', 1, FDialogs.Messages.Count);
+  AssertTrue(FDialogs.Messages.Text,
+    Pos('line ending', LowerCase(FDialogs.Messages.Text)) > 0);
+end;
+
+procedure TMainFormCommandsTests.WrappingAtTheMarginIsSwitchedOff;
+begin
+  Open('a.txt', 'one'#10);
+  Form.Preferences.Put(PrefWrap, WrapAtMargin);
+  AssertTrue('it is on', Item('&View > Editor > Wrap Long Lines').Checked);
+  Item('&View > Editor > Wrap Long Lines').Click;
+  AssertEquals(WrapOff, Form.Preferences.Value(PrefWrap));
+  Item('&View > Editor > Wrap Long Lines').Click;
+  AssertEquals(WrapAtWindow, Form.Preferences.Value(PrefWrap));
+end;
+
+procedure TMainFormCommandsTests.EveryCaretCommentsItsLine;
+begin
+  Open('a.pas', 'one'#10'two'#10'three'#10#10'five'#10);
+  Editor.DoCaretSingle(0, 0);
+  Editor.Carets.Add(1, 2, 3, 2);
+  Editor.Carets.Add(2, 2);
+  Press(VK_LCL_SLASH, [ssCtrl]);
+  AssertEquals('// one'#10'two'#10'// three'#10#10'five'#10, EditorText);
+  Item('&Edit > Undo').Click;
+  AssertEquals('one step', 'one'#10'two'#10'three'#10#10'five'#10,
+    EditorText);
+  Press(VK_S, [ssCtrl]);
+  Put(4, 1);
+  Press(VK_LCL_SLASH, [ssCtrl]);
+  AssertFalse('an empty line changes nothing',
+    Form.Controller.Document.Modified);
+end;
+
+procedure TMainFormCommandsTests.TheFindBarIsNotHiddenByItsOwnButton;
+begin
+  Open('a.txt', 'one'#10);
+  Press(VK_F, [ssCtrl]);
+  FindBar.CloseButton.OnClick(FindBar.CloseButton);
+  AssertTrue('the button is still in its event', FindBar.Visible);
+  Form.Poll;
+  AssertFalse('then the bar goes', FindBar.Visible);
 end;
 
 procedure TMainFormCommandsTests.SaveAllSavesEveryFile;

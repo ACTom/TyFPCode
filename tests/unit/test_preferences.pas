@@ -22,6 +22,7 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
+    procedure EveryFileOptionKeepsItsFilter;
     procedure EverySettingHasAPageAndAValidDefault;
     procedure ADefaultIsNotWritten;
     procedure AValueComesBackAfterARestart;
@@ -32,12 +33,32 @@ type
     procedure AChangeIsToldOnce;
     procedure AnUnknownSettingIsAnError;
     procedure WordsFindASetting;
+    procedure ALazarusFolderWithoutLazbuildIsTold;
   end;
 
 implementation
 
 uses
   test_support;
+
+procedure TPreferenceTests.EveryFileOptionKeepsItsFilter;
+const
+  Many = 200;
+var
+  Book: TTyOptionBook;
+  Index: Integer;
+begin
+  Book := TTyOptionBook.Create;
+  try
+    for Index := 0 to Many - 1 do
+      Book.FileName('file' + IntToStr(Index), 'A file', '',
+        'Filter ' + IntToStr(Index));
+    for Index := 0 to Many - 1 do
+      AssertEquals('Filter ' + IntToStr(Index), Book.Options[Index].Filter);
+  finally
+    Book.Free;
+  end;
+end;
 
 procedure TPreferenceTests.SetUp;
 begin
@@ -214,6 +235,21 @@ begin
     if OptionMatches(Option, 'BRACKET close') then
       Found := Found + Option.Id + ';';
   AssertEquals(PrefPairs + ';', Found);
+end;
+
+procedure TPreferenceTests.ALazarusFolderWithoutLazbuildIsTold;
+var
+  Folder: string;
+begin
+  AssertEquals('', FPreferences.Remark(PrefLazarusFolder));
+  Folder := IncludeTrailingPathDelimiter(FRoot) + 'lazarus';
+  AssertTrue(ForceDirectories(Folder));
+  FPreferences.Put(PrefLazarusFolder, Folder);
+  AssertEquals('(not used: there is no lazbuild in it)',
+    FPreferences.Remark(PrefLazarusFolder));
+  WriteTestFile(IncludeTrailingPathDelimiter(Folder) + LazbuildProgram,
+    'x');
+  AssertEquals('', FPreferences.Remark(PrefLazarusFolder));
 end;
 
 initialization

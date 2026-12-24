@@ -11,6 +11,7 @@ type
   TRunPlan = record
     ProcessSpec: TProcessSpec;
     DisplayCommand: string;
+    Problem: string;
   end;
 
   TLocalRunPlanner = class
@@ -26,43 +27,66 @@ type
 
 function SplitParameters(const AText: string): TStringArray;
 
+resourcestring
+  RunMacroUnknownFormat = 'The run parameters of the project use %s, which ' +
+    'TyFPCode does not know. It knows $(ProjPath), $(ProjFile) and ' +
+    '$(TargetFile).';
+  RunFolderMissingFormat = 'The working folder of the project does not ' +
+    'exist: %s';
+
 implementation
 
 function SplitParameters(const AText: string): TStringArray;
 var
   Index: Integer;
-  Open, Started: Boolean;
+  Quote, Sign: Char;
+  Started: Boolean;
   Word: string;
 begin
   Result := nil;
   Word := '';
-  Open := False;
+  Quote := #0;
   Started := False;
   for Index := 1 to Length(AText) do
-    if AText[Index] = '"' then
-    begin
-      Open := not Open;
-      Started := True;
-    end
-    else if (AText[Index] in [' ', #9, #10, #13]) and not Open then
+  begin
+    Sign := AText[Index];
+    if (Quote = #0) and (Sign in [' ', #9, #10, #13]) then
     begin
       if Started then
         Result := Concat(Result, [Word]);
       Word := '';
       Started := False;
-    end
-    else
-    begin
-      Word := Word + AText[Index];
-      Started := True;
+      Continue;
     end;
+    Started := True;
+    if (Quote = #0) and (Sign in ['"', '''']) then
+      Quote := Sign
+    else if (Quote <> #0) and (Sign = Quote) then
+      Quote := #0
+    else
+      Word := Word + Sign;
+  end;
   if Started then
     Result := Concat(Result, [Word]);
+end;
+
+function UnknownMacro(const AText: string): string;
+var
+  Start, Stop: Integer;
+begin
+  Result := '';
+  Start := Pos('$(', AText);
+  if Start = 0 then
+    Exit;
+  Stop := Pos(')', AText, Start);
+  if Stop > 0 then
+    Result := Copy(AText, Start, Stop - Start + 1);
 end;
 
 class function TLocalRunPlanner.Plan(const AArtifactPath,
   ASourceDirectory: string): TRunPlan;
 begin
+  Result := Default(TRunPlan);
   Result.ProcessSpec.Executable := ExpandFileName(AArtifactPath);
   SetLength(Result.ProcessSpec.Arguments, 0);
   Result.ProcessSpec.WorkingDirectory :=
@@ -78,6 +102,7 @@ class function TLocalRunPlanner.PlanCommand(const AExecutable: string;
 var
   Index: Integer;
 begin
+  Result := Default(TRunPlan);
   Result.ProcessSpec.Executable := ExpandFileName(AExecutable);
   SetLength(Result.ProcessSpec.Arguments, Length(AArguments));
   for Index := 0 to High(AArguments) do
@@ -94,16 +119,18 @@ class function TLocalRunPlanner.PlanProject(const AArtifactPath,
 var
   Arguments: TStringArray;
   Index, Mark: Integer;
-  Line, Root, WorkingFolder, Started: string;
+  Line, Root, WorkingFolder, Started, Unknown: string;
 
   function Told(const AText: string): string;
   begin
-    Result := StringReplace(AText, '$(ProjPath)',
-      ExcludeTrailingPathDelimiter(Root), [rfReplaceAll, rfIgnoreCase]);
+    Result := StringReplace(AText, '$(ProjPath)', Root,
+      [rfReplaceAll, rfIgnoreCase]);
     Result := StringReplace(Result, '$(ProjFile)', AProjectPath,
       [rfReplaceAll, rfIgnoreCase]);
     Result := StringReplace(Result, '$(TargetFile)', AArtifactPath,
       [rfReplaceAll, rfIgnoreCase]);
+    if Unknown = '' then
+      Unknown := UnknownMacro(Result);
   end;
 
   function InProject(const APath: string): string;
@@ -115,6 +142,7 @@ var
   end;
 
 begin
+  Unknown := '';
   Root := ExtractFilePath(ExpandFileName(AProjectPath));
   Started := AArtifactPath;
   if ARun.HostProgram <> '' then
@@ -141,6 +169,11 @@ begin
       Value := Told(Copy(Line, Mark + 1, Length(Line)));
     end;
   end;
+  if Unknown <> '' then
+    Result.Problem := Format(RunMacroUnknownFormat, [Unknown])
+  else if not DirectoryExists(Result.ProcessSpec.WorkingDirectory) then
+    Result.Problem := Format(RunFolderMissingFormat,
+      [Result.ProcessSpec.WorkingDirectory]);
 end;
 
 end.

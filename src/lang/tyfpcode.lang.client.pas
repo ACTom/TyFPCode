@@ -23,6 +23,8 @@ type
     Kind: TTyLangRequestKind;
     Path: string;
     DocumentVersion: Int64;
+    AskedAgain: Boolean;
+    Line: string;
   end;
 
   TTyClientMirror = record
@@ -47,6 +49,7 @@ type
     FStartFailureReason: string;
     FResendOnStart: Boolean;
     FStarted: Boolean;
+    FSwitched: Boolean;
     FWorkerPath: string;
     function EnsureRunner: Boolean;
     function IndexOfMirror(const APath: string): Integer;
@@ -56,6 +59,8 @@ type
     function SpecForContext: TProcessSpec;
     procedure DispatchLine(const ALine: string);
     procedure DropPending;
+    procedure KeepQuestions;
+    procedure AskAgain;
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
@@ -68,6 +73,7 @@ type
     function HasMirror(const APath: string): Boolean;
     function IsRunning: Boolean;
     function AwaitsAnswer: Boolean;
+    function Awaits(ACorrelation: Int64): Boolean;
     function MirrorCount: Integer;
     function OpenDocument(const APath: string; AVersion: Int64;
       const AText: string): Int64;
@@ -94,6 +100,11 @@ implementation
 
 uses
   tyfpcode.core.paths;
+
+const
+  QuestionKinds = [lrkCompletion, lrkDefinition, lrkReferences, lrkRename,
+    lrkSignature, lrkHover, lrkCompleteCode, lrkJump];
+  KeptKinds = QuestionKinds + [lrkDiagnostics];
 
 function LanguageWorkerScratchDirectory: string;
 begin
@@ -123,6 +134,7 @@ begin
   if FStarted and (FContext.Identity = AContext.Identity) then
     Exit;
   FContext := AContext;
+  FSwitched := FSwitched or IsRunning;
   Stop;
   if FStarted then
     FResendOnStart := True;
@@ -174,6 +186,7 @@ end;
 
 function TTyLanguageClient.EnsureRunner: Boolean;
 var
+  Index: Integer;
   Reason: string;
 begin
   Result := False;
@@ -184,7 +197,7 @@ begin
 
   if FStarted then
     Inc(FRestarts);
-  DropPending;
+  KeepQuestions;
   FBuffer := '';
   FExited := False;
   FRunner := FProcesses.CreateRunner;
@@ -198,13 +211,20 @@ begin
       FStartFailureReason := E.Message;
       FRunner := nil;
       FExited := True;
+      DropPending;
       Exit(False);
     end;
   end;
   FStartFailureReason := '';
   if FStarted or FResendOnStart then
     ResendMirrors;
+  for Index := 0 to High(FPending) do
+  begin
+    FRunner.WriteLine(FPending[Index].Line);
+    FPending[Index].AskedAgain := not FSwitched;
+  end;
   FResendOnStart := False;
+  FSwitched := False;
   FStarted := True;
   Result := True;
 end;
@@ -237,10 +257,14 @@ var
   Index: Integer;
 begin
   for Index := 0 to High(FPending) do
-    if FPending[Index].Kind in [lrkCompletion, lrkDefinition, lrkReferences,
-      lrkRename] then
+    if FPending[Index].Kind in QuestionKinds then
       Exit(True);
   Result := False;
+end;
+
+function TTyLanguageClient.Awaits(ACorrelation: Int64): Boolean;
+begin
+  Result := IndexOfPending(ACorrelation) >= 0;
 end;
 
 function TTyLanguageClient.IndexOfPending(ACorrelation: Int64): Integer;
@@ -278,6 +302,33 @@ begin
   SetLength(FPending, 0);
 end;
 
+procedure TTyLanguageClient.KeepQuestions;
+var
+  Index, Kept: Integer;
+begin
+  Kept := 0;
+  for Index := 0 to High(FPending) do
+    if not FPending[Index].AskedAgain and
+      (FPending[Index].Kind in KeptKinds) and
+      HasMirror(FPending[Index].Path) and
+      (FPending[Index].DocumentVersion =
+      CurrentVersion(FPending[Index].Path)) then
+    begin
+      FPending[Kept] := FPending[Index];
+      Inc(Kept);
+    end;
+  SetLength(FPending, Kept);
+end;
+
+procedure TTyLanguageClient.AskAgain;
+begin
+  if (Length(FPending) = 0) or IsRunning then
+    Exit;
+  KeepQuestions;
+  if (Length(FPending) = 0) or not EnsureRunner then
+    DropPending;
+end;
+
 function TTyLanguageClient.Send(var ARequest: TTyLangRequest): Int64;
 begin
   Result := 0;
@@ -289,6 +340,10 @@ begin
   FPending[High(FPending)].Kind := ARequest.Kind;
   FPending[High(FPending)].Path := ARequest.Path;
   FPending[High(FPending)].DocumentVersion := ARequest.DocumentVersion;
+  FPending[High(FPending)].AskedAgain := False;
+  FPending[High(FPending)].Line := '';
+  if ARequest.Kind in KeptKinds then
+    FPending[High(FPending)].Line := ARequest.Encode;
   FRunner.WriteLine(ARequest.Encode);
   Result := ARequest.Correlation;
 end;
@@ -476,6 +531,7 @@ begin
     if Trim(Line) <> '' then
       DispatchLine(Line);
   until False;
+  AskAgain;
 end;
 
 procedure TTyLanguageClient.Stop;

@@ -9,8 +9,8 @@ msgstr ""
 msgid "Search commands, files and symbols"
 msgstr ""
 
-#: tyfpcode.ui.quickpickframe.quickpickkeybindingshint
-msgid "Search keybindings"
+#: tyfpcode.ui.quickpickframe.quickpickgotolinehint
+msgid "Line, or line:column"
 msgstr ""
 
 #: tyfpcode.ui.quickpickframe.quickpicklaunchhint

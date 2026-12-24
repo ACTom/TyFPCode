@@ -29,6 +29,7 @@ type
     procedure BuildRefusesAnUnknownOutcome;
     procedure BuildRefusesAnEmptyScope;
     procedure BuildRefusesASpanlessOccurrence;
+    procedure BuildRefusesAPlaceThatHoldsAnotherText;
     procedure PreviewListsEveryFileAndSpan;
     procedure ThePreviewGroupsSpansByFile;
     procedure ASpanShowsItsLineAndBothNames;
@@ -265,6 +266,33 @@ begin
         Reason));
     AssertTrue('the reason names the file',
       Pos('first.pas', Reason) > 0);
+  finally
+    Store.Free;
+  end;
+end;
+
+procedure TRenameTests.BuildRefusesAPlaceThatHoldsAnotherText;
+var
+  Edit: TTyWorkspaceEdit;
+  Reason: String;
+  Response: TTyLangResponse;
+  Store: TTyDocumentStore;
+begin
+  WriteTestFile(FilePath('first.pas'),
+    'const OldName = 1; const OLDNAME = 2;');
+  WriteTestFile(FilePath('second.pas'), 'const OldName = 3;');
+  Store := TTyDocumentStore.Create;
+  try
+    Response := OccurrenceResponse;
+    AssertTrue('the same name in other letters is renamed',
+      TTyRenameEditBuilder.BuildEdit(Response, 'NewName', Store, Edit,
+        Reason));
+    Response.Items[2].Column := 9;
+    AssertFalse('a place beside the name refuses',
+      TTyRenameEditBuilder.BuildEdit(Response, 'NewName', Store, Edit,
+        Reason));
+    AssertTrue('the reason names the file: ' + Reason,
+      Pos('second.pas', Reason) > 0);
   finally
     Store.Free;
   end;

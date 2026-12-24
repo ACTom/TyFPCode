@@ -267,8 +267,11 @@ end;
 
 procedure TTyOptionBook.FileName(const AId, ATitle, ADetail,
   AFilter: string);
+var
+  Index: Integer;
 begin
-  FOptions[Add(AId, ATitle, ADetail, okFile, '')].Filter := AFilter;
+  Index := Add(AId, ATitle, ADetail, okFile, '');
+  FOptions[Index].Filter := AFilter;
 end;
 
 procedure TTyOptionBook.List(const AId, ATitle, ADetail: string);

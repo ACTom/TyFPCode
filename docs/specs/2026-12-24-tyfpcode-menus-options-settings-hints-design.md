@@ -26,7 +26,7 @@ workbench shell design.
 | Question | Considered | Chosen |
 | --- | --- | --- |
 | Where commands live | (a) `TActionList`; (b) the registry the Command Center already has, extended by what runs, a check mark and an icon | (b): it has no LCL, the spec's stable IDs, and reasons for what is disabled |
-| Settings and project options | (a) two dialogs like Lazarus's; (b) one options page in the editor area, fed by a list of described options | (b): §24.11 asks for one searchable view with the same pattern for both |
+| Settings and project options | (a) two dialogs like Lazarus's; (b) one options page in the editor area, fed by a list of described options | (b) at first, because §24.11 asked for one searchable view with the same pattern for both; since SCR-12 that view stands in a dialog |
 | Writing the `.lpi` | (a) load and save its DOM; (b) change the text of the lines that differ | (b): a file of the user's keeps its order, comments and line ends, as `lpitext` already does |
 | Hints | (a) ATSynEdit's completion form; (b) a frame of ours beside the caret, fed by the language worker | (b): §25.8 rules (a) out |
 
@@ -77,19 +77,20 @@ with the Command Center and the run bar — cost if wrong: one table to change.
 
 ## 2. One options page
 
-A tab in the editor area, used by Settings and by Project Options:
+A dialog, used by Settings and by Project Options. It was a tab in the editor area until the customer's window
+check of 2026-12-24 (SCR-12), which also asked for the options to share rows:
 
 ```text
 +-------------------+------------------------------------------------------+
 | [search........]  |  Editor > Display                                    |
 |  Appearance       |                                                      |
-|  Editor           |  Font                                      [ reset ] |
-|    Display        |  The font of the code editors.                       |
-|    Indentation    |  [ Consolas                    v ]                   |
+|  Editor Display   |  Font [ Consolas   v ] [reset]  Font size    [ 10 ]  |
+|  Editor Typing    |  The font of the code editors.  In points.           |
 |  Files            |                                                      |
-|  Code Hints       |  Show line numbers                                   |
-|  Build and Run    |  [ on ]                                              |
+|  Code Hints       |  [on]  Indent guides            [off] Minimap        |
+|  Build and Run    |        Draws a line at each           Shows the ...  |
 |  Keyboard         |                                                      |
+|                   |                              [   OK   ] [ Cancel ]   |
 +-------------------+------------------------------------------------------+
 ```
 
@@ -101,6 +102,11 @@ A tab in the editor area, used by Settings and by Project Options:
   from when that is not obvious: the build mode, or all modes.
 - A value that is refused stays in its field with the reason beside it, and the last good value stays in force.
 - Pages that are not a list of options bring their own frame: Keyboard, Forms, Packages.
+
+**Rows are shared.** A `TTyFlowPanel` places the options. A switch stands before its title. A number or a choice
+stands behind its title. Both take one of two columns, of three in a wide dialog. Numbers without an explanation,
+such as the four of a version, stand in one row when they fit. A text, a folder or a list has a row of its own, its
+title on the left. An explanation that is only the compiler's switch joins the title.
 
 Rows come from one designer-authored frame per kind and are used again from page to page, so a page of twenty
 options does not make a hundred windows.
@@ -154,7 +160,8 @@ change writes it to every mode. The bar also adds, renames, copies and removes m
 | Compiler, Commands | what runs before and after a build |
 | Project File | where the session is kept and the flags of Lazarus's Miscellaneous page |
 
-**Changes are kept until they are saved.** The tab shows the unsaved mark; Ctrl+S and Save write, closing asks.
+**Changes are kept until OK writes them.** Cancel drops them without a question. A value that is refused keeps the
+dialog open.
 What is kept is the list of changes, not a copy of the file: at saving they are applied to the file as it is
 then, so a unit that joined the project meanwhile stays. A value equal to Lazarus's default is taken out, and so
 are the elements it leaves empty, as Lazarus does; a new element goes where Lazarus would have written it.

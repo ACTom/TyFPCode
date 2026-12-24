@@ -107,6 +107,18 @@ begin
     Result := FrameBase;
 end;
 
+function IsUnit(const AText: string): Boolean;
+var
+  Source: TTyFormUnit;
+begin
+  Source := TTyFormUnit.Create(UTF8Decode(AText));
+  try
+    Result := Source.UnitHeading <> '';
+  finally
+    Source.Free;
+  end;
+end;
+
 function TTyProjectUnits.AddUnit(AProject: TTyProject; const APath,
   AUnitName: string; out AReason: string): Boolean;
 var
@@ -127,9 +139,10 @@ begin
   end;
   Component := '';
   Base := '';
+  if not FTexts.Read(APath, UnitText) then
+    UnitText := '';
   if FTexts.Read(ChangeFileExt(APath, '.lfm'), LfmText) and
-    LfmRoot(LfmText, Component, ClassText) and
-    FTexts.Read(APath, UnitText) then
+    LfmRoot(LfmText, Component, ClassText) and (UnitText <> '') then
     Base := BaseOf(AProject, UnitText, ClassText);
   Relative := RelativeTo(AProject, APath);
   Folder := ExcludeTrailingPathDelimiter(ExtractFilePath(APath));
@@ -149,7 +162,7 @@ begin
     Created := (Component <> '') and (Base <> FrameBase) and
       Lpi.Flag('MainUnitHasCreateFormStatements', True);
     if (Created or Lpi.Flag('MainUnitHasUsesSectionForAllUnits', True)) and
-      (AProject.MainUnitPath <> '') and
+      (AProject.MainUnitPath <> '') and IsUnit(UnitText) and
       FTexts.Read(AProject.MainUnitPath, ProgramText) then
     begin
       Source := TTyFormUnit.Create(UTF8Decode(ProgramText));

@@ -88,6 +88,12 @@ const
     'Open a Pascal source file before saving.';
 
 resourcestring
+  AppMessageSaveAsOpenFormat =
+    '%s is open in another tab. Close it before you save over it.';
+  AppMessageSaveAsNameFormat =
+    'A unit cannot be called "%s". Use letters, digits and underscores, ' +
+    'with a letter first.';
+  AppMessageSaveAsFormFormat = '%s exists already. Replace it?';
   AppMessageExternalNeedsDocument =
     'Open a file before reloading or merging it.';
   AppMessageReloadFailed = 'The file could not be reloaded: ';
@@ -300,13 +306,23 @@ type
     Items: TTyLangItems;
   end;
 
-  TTySaveInputsFunc = function: Boolean of object;
-  TTyDocumentEvent = procedure(ADocument: TTyDocument) of object;
+  TTyAskedLanguage = record
+    Asked: Boolean;
+    Answered: Boolean;
+    Correlation: Int64;
+    Path: string;
+    Version: QWord;
+    Answer: TTyLangResponse;
+  end;
+
+  TTyBeforeSaveEvent = procedure(ADocument: TTyDocument;
+    AByItself: Boolean) of object;
 
   TAppController = class
   private
     FLastOpenReason: TTyOpenReason;
     FFocusRevision: QWord;
+    FJumps: QWord;
     FActiveConfiguration: string;
     FActiveProfileName: string;
     FActiveTarget: TTyBuildTarget;
@@ -366,13 +382,7 @@ type
     FLastStopOutcome: TProcessStopOutcome;
     FMergeSessions: array of TTyMergeSession;
     FOperationState: TAppOperationState;
-    FCompletion: TTyLangItems;
-    FCompletionPending: Boolean;
-    FCompletionAsked: Boolean;
-    FCompletionAskedLine: Integer;
-    FCompletionAskedVersion: QWord;
-    FCompletionAskedDocument: TTyDocument;
-    FCompletionAskedPath: string;
+    FAsked: array[TTyLangRequestKind] of TTyAskedLanguage;
     FOutline: TTyLangItems;
     FOutlineForPath: string;
     FOutlineCorrelation: Int64;
@@ -390,8 +400,7 @@ type
     FRenameRequestPending: Boolean;
     FPrimaryConfigPath: string;
     FBuildsBeforeLaunch: Boolean;
-    FOnBeforeSave: TTyDocumentEvent;
-    FOnSaveInputs: TTySaveInputsFunc;
+    FOnBeforeSave: TTyBeforeSaveEvent;
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
     FProject: TTyProject;
@@ -507,7 +516,14 @@ type
     function BuildModeOf(AProject: TTyProject): string;
     function LaunchIsFresh(AProject: TTyProject): Boolean;
     function LaunchPlan(const AArtifact, ARoot: string): TRunPlan;
+    function MayLaunch(const AArtifact, ARoot: string;
+      out APlan: TRunPlan): Boolean;
+    procedure GoToCompilerPlace(ALine, AByteColumn: Integer);
+    function MayBecome(ADocument: TTyDocument;
+      const APath: string): Boolean;
     function StampOf(AProject: TTyProject): string;
+    function WriteDocument(ADocument: TTyDocument; AByItself: Boolean;
+      out AReason: string): Boolean;
     procedure PollProjectFile;
     function StartLaunch(AKind: TTyLaunchKind): Boolean;
     procedure ContinueLaunch;
@@ -589,7 +605,6 @@ type
       AGraph: TTyWorkspaceGraph): string;
     function ResolveToolchain(out AToolchain: TFpcToolchain): Boolean;
     function SaveAffectedInputs: Boolean;
-    function SaveOutside: Boolean;
     function TaskIsRunning: Boolean;
     function TerminalIsRunning: Boolean;
     function ToolchainBanner(const AToolchain: TFpcToolchain): string;
@@ -698,11 +713,12 @@ type
     procedure RestoreSetAsideArtifact;
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
     procedure NoteOutlineResponse(const AResponse: TTyLangResponse);
+    procedure NoteAnswer(AKind: TTyLangRequestKind;
+      const AResponse: TTyLangResponse);
     procedure NoteRenameResponse(const AResponse: TTyLangResponse);
     procedure PollTaskRuns;
     procedure PollTerminals;
     procedure RebuildAnalysisContext;
-    procedure RenewAnalysisContext;
     function AnalysisKey: string;
     function LoneAnalysisPath: string;
     procedure ReleaseRunner;
@@ -769,13 +785,12 @@ type
     function TakeCreatedDesign: string;
     property ProjectRevision: Integer read FProjectRevision;
     procedure UsePrimaryConfig(const APath: string);
+    procedure RenewAnalysisContext;
     property BuildsBeforeLaunch: Boolean read FBuildsBeforeLaunch
       write FBuildsBeforeLaunch;
     property PrimaryConfigPath: string read FPrimaryConfigPath;
-    property OnBeforeSave: TTyDocumentEvent read FOnBeforeSave
+    property OnBeforeSave: TTyBeforeSaveEvent read FOnBeforeSave
       write FOnBeforeSave;
-    property OnSaveInputs: TTySaveInputsFunc read FOnSaveInputs
-      write FOnSaveInputs;
     function LazarusFolder: string;
     function LocatedLazBuild: string;
     function ActiveNeedsReconciliation: Boolean;
@@ -790,12 +805,13 @@ type
     function ExternalChangeReadCountForTest: Integer;
     function LanguageAvailable(out AReason: string): Boolean;
     function GoToDefinition(ALine, AColumn: Integer): Boolean;
-    function CompletionPending: Boolean;
-    function TakeCompletion: TTyLangItems;
-    procedure CancelCompletion;
-    procedure NoteCaretLine(ALine: Integer);
-    function RequestCompletion(ALine, AColumn: Integer;
-      const APrefix: string): Boolean;
+    function AskLanguage(AKind: TTyLangRequestKind; ALine,
+      AColumn: Integer; const APrefix: string): Boolean;
+    function TakeAnswer(AKind: TTyLangRequestKind;
+      out AResponse: TTyLangResponse): Boolean;
+    function AnswerIsComing(AKind: TTyLangRequestKind): Boolean;
+    procedure ForgetAnswer(AKind: TTyLangRequestKind);
+    function RequestJump(ALine, AColumn: Integer): Boolean;
     function RequestOutline: Boolean;
     procedure SetOutlineForTest(const APath: string; AVersion: QWord;
       const AItems: TTyLangItems);
@@ -843,6 +859,9 @@ type
     procedure StopDebugging;
     procedure SelectDebugFrame(AFrame: Integer);
     procedure DebugEvaluate(const AExpression: string);
+    function PeekValue(const AExpression: string): Boolean;
+    function TakePeek(const AExpression: string;
+      out AValue: string): Boolean;
     property Debugging: Boolean read GetDebugging;
     property DebugState: TTyDebugClientState read GetDebugState;
     property DebugStop: TTyDebugStop read GetDebugStop;
@@ -869,6 +888,9 @@ type
       AGraph: TTyWorkspaceGraph): Boolean;
     function Save: Boolean;
     function SaveAs: Boolean;
+    function SaveQuietly(ADocument: TTyDocument;
+      out AReason: string): Boolean;
+    function ReloadQuietly(out AError: string): Boolean;
     function Stop: Boolean;
     function OpenTerminal(const AId, AWorkingDirectory: string;
       const AProfile: TTyShellProfile; ACols, ARows: Integer;
@@ -1053,6 +1075,7 @@ type
     property Documents: TTyDocumentStore read FStore;
     property LastOpenReason: TTyOpenReason read FLastOpenReason;
     property FocusRevision: QWord read FFocusRevision;
+    property Jumps: QWord read FJumps;
     property LastBuildSucceeded: Boolean read FBuildSucceeded;
     property LastExitCode: Integer read FLastExitCode;
     property LastStopOutcome: TProcessStopOutcome read FLastStopOutcome;
@@ -2005,23 +2028,19 @@ begin
     NoteOutlineResponse(AResponse);
     Exit;
   end;
+  if AKind in [lrkCompletion, lrkSignature, lrkHover, lrkDiagnostics,
+    lrkCompleteCode] then
+  begin
+    NoteAnswer(AKind, AResponse);
+    Exit;
+  end;
   case AResponse.Outcome of
     loOk:
       begin
         if Length(AResponse.Items) = 0 then
           Exit;
         case AKind of
-          lrkCompletion:
-            if FCompletionAsked and Assigned(FStore.Active) and
-              (FStore.Active = FCompletionAskedDocument) and
-              SameFileName(FStore.Active.Path, FCompletionAskedPath) and
-              (FStore.Active.Version = FCompletionAskedVersion) then
-            begin
-              FCompletionAsked := False;
-              FCompletion := AResponse.Items;
-              FCompletionPending := True;
-            end;
-          lrkDefinition:
+          lrkDefinition, lrkJump:
             if AResponse.Items[0].Path <> '' then
               if Assigned(FStore.Active) and
                 (SameFileName(AResponse.Items[0].Path, FStore.Active.Path) or
@@ -2038,7 +2057,7 @@ begin
     loUnknown, loContextIncomplete:
       begin
         if AResponse.Reason <> '' then
-          if AKind in [lrkDefinition, lrkReferences] then
+          if AKind in [lrkDefinition, lrkJump, lrkReferences] then
             WriteCommandLine(tocLanguage, AResponse.Reason)
           else
             WriteQuietLine(tocLanguage, AResponse.Reason);
@@ -2110,52 +2129,71 @@ begin
     ALine, AColumn, '', '') > 0;
 end;
 
-function TAppController.CompletionPending: Boolean;
-begin
-  Result := FCompletionPending;
-end;
-
-function TAppController.TakeCompletion: TTyLangItems;
-begin
-  Result := FCompletion;
-  FCompletionPending := False;
-end;
-
-procedure TAppController.CancelCompletion;
-begin
-  FCompletionAsked := False;
-  FCompletionAskedDocument := nil;
-  FCompletionPending := False;
-  FCompletion := nil;
-end;
-
-procedure TAppController.NoteCaretLine(ALine: Integer);
-begin
-  if (FCompletionAsked or FCompletionPending) and
-    (ALine <> FCompletionAskedLine) then
-    CancelCompletion;
-end;
-
-function TAppController.RequestCompletion(ALine, AColumn: Integer;
-  const APrefix: string): Boolean;
+function TAppController.AskLanguage(AKind: TTyLangRequestKind; ALine,
+  AColumn: Integer; const APrefix: string): Boolean;
 var
   Reason: string;
 begin
-  Result := False;
-  FCompletionPending := False;
-  FCompletionAsked := False;
-  if not Assigned(FStore.Active) then
-    Exit;
-  FCompletionAsked := True;
-  FCompletionAskedLine := ALine;
-  FCompletionAskedVersion := FStore.Active.Version;
-  FCompletionAskedDocument := FStore.Active;
-  FCompletionAskedPath := FStore.Active.Path;
-  if not LanguageAvailable(Reason) then
+  ForgetAnswer(AKind);
+  Result := Assigned(FStore.Active) and LanguageAvailable(Reason);
+  if not Result then
     Exit;
   SynchroniseMirrors;
-  Result := FLanguage.RequestAt(lrkCompletion, FStore.Active.Path,
-    ALine, AColumn, APrefix, '') > 0;
+  FAsked[AKind].Correlation := FLanguage.RequestAt(AKind,
+    FStore.Active.Path, ALine, AColumn, APrefix, '');
+  Result := FAsked[AKind].Correlation > 0;
+  FAsked[AKind].Asked := Result;
+  FAsked[AKind].Path := FStore.Active.Path;
+  FAsked[AKind].Version := FStore.Active.Version;
+end;
+
+function TAppController.TakeAnswer(AKind: TTyLangRequestKind;
+  out AResponse: TTyLangResponse): Boolean;
+begin
+  AResponse := Default(TTyLangResponse);
+  Result := FAsked[AKind].Answered;
+  if not Result then
+    Exit;
+  AResponse := FAsked[AKind].Answer;
+  ForgetAnswer(AKind);
+end;
+
+function TAppController.AnswerIsComing(
+  AKind: TTyLangRequestKind): Boolean;
+begin
+  Result := FAsked[AKind].Asked and (FAsked[AKind].Answered or
+    (Assigned(FLanguage) and FLanguage.Awaits(FAsked[AKind].Correlation)));
+end;
+
+procedure TAppController.ForgetAnswer(AKind: TTyLangRequestKind);
+begin
+  FAsked[AKind] := Default(TTyAskedLanguage);
+end;
+
+procedure TAppController.NoteAnswer(AKind: TTyLangRequestKind;
+  const AResponse: TTyLangResponse);
+begin
+  if not FAsked[AKind].Asked or not Assigned(FStore.Active) or
+    not SameFileName(FStore.Active.Path, FAsked[AKind].Path) or
+    ((AResponse.Correlation <> 0) and
+    (AResponse.Correlation <> FAsked[AKind].Correlation)) or
+    ((AKind <> lrkCompletion) and
+    (FStore.Active.Version <> FAsked[AKind].Version)) then
+    Exit;
+  FAsked[AKind].Answered := True;
+  FAsked[AKind].Answer := AResponse;
+end;
+
+function TAppController.RequestJump(ALine, AColumn: Integer): Boolean;
+var
+  Reason: string;
+begin
+  Result := Assigned(FStore.Active) and LanguageAvailable(Reason);
+  if not Result then
+    Exit;
+  SynchroniseMirrors;
+  Result := FLanguage.RequestAt(lrkJump, FStore.Active.Path, ALine,
+    AColumn, '', '') > 0;
 end;
 
 procedure TAppController.ForgetOutlines;
@@ -2750,10 +2788,40 @@ begin
   end;
 end;
 
+function LineOf(const AText: UnicodeString; ALine: Integer): UnicodeString;
+var
+  Start, Stop: SizeInt;
+begin
+  Start := 1;
+  while (ALine > 1) and (Start > 0) do
+  begin
+    Start := Pos(UnicodeString(#10), AText, Start);
+    if Start = 0 then
+      Exit('');
+    Inc(Start);
+    Dec(ALine);
+  end;
+  Stop := Pos(UnicodeString(#10), AText, Start);
+  if Stop = 0 then
+    Stop := Length(AText) + 1;
+  Result := Copy(AText, Start, Stop - Start);
+end;
+
+procedure TAppController.GoToCompilerPlace(ALine, AByteColumn: Integer);
+var
+  Before: string;
+begin
+  Before := Copy(UTF8Encode(LineOf(FStore.Active.Text, ALine)), 1,
+    AByteColumn - 1);
+  NavigateEditorTo(ALine, AByteColumn - Length(Before) +
+    Length(UTF8Decode(Before)));
+end;
+
 procedure TAppController.NavigateEditorTo(ALine, AColumn: Integer);
 begin
   FEditorView.NavigateTo(ALine, AColumn);
   Inc(FFocusRevision);
+  Inc(FJumps);
 end;
 
 function TAppController.CloseDocument(AIndex: Integer): Boolean;
@@ -3129,6 +3197,13 @@ begin
 end;
 
 function TAppController.ReloadActiveDocument(out AError: string): Boolean;
+begin
+  Result := ReloadQuietly(AError);
+  if not Result then
+    FDialogs.ReportMessage(AError);
+end;
+
+function TAppController.ReloadQuietly(out AError: string): Boolean;
 var
   Subject: TTyDocument;
   GraphIndex, ViewCount, Extra: Integer;
@@ -3139,7 +3214,6 @@ begin
   if not Assigned(Subject) then
   begin
     AError := AppMessageExternalNeedsDocument;
-    FDialogs.ReportMessage(AError);
     Exit;
   end;
   ViewCount := 1;
@@ -3151,8 +3225,7 @@ begin
     on E: Exception do
     begin
       AError := AppMessageReloadFailed + Subject.Path + ': ' + E.Message;
-      FDialogs.ReportMessage(AError);
-      Exit;
+        Exit;
     end;
   end;
   DropViewGraph(Subject);
@@ -7545,21 +7618,34 @@ end;
 
 function TAppController.SaveDocument(ADocument: TTyDocument): Boolean;
 var
+  Reason: string;
+begin
+  Result := WriteDocument(ADocument, False, Reason);
+  if not Result then
+    FDialogs.ReportMessage(Reason);
+end;
+
+function TAppController.SaveQuietly(ADocument: TTyDocument;
+  out AReason: string): Boolean;
+begin
+  Result := WriteDocument(ADocument, True, AReason);
+end;
+
+function TAppController.WriteDocument(ADocument: TTyDocument;
+  AByItself: Boolean; out AReason: string): Boolean;
+var
   GraphIndex: Integer;
 begin
   Result := False;
+  AReason := '';
   if ADocument.Encoding = teUnsupported then
-  begin
-    FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
+    AReason := AppMessageReadOnlyEncoding
+  else if not ADocument.CanSave then
+    AReason := AppMessageMixedLineEndings;
+  if AReason <> '' then
     Exit;
-  end;
-  if not ADocument.CanSave then
-  begin
-    FDialogs.ReportMessage(AppMessageMixedLineEndings);
-    Exit;
-  end;
   if Assigned(FOnBeforeSave) then
-    FOnBeforeSave(ADocument);
+    FOnBeforeSave(ADocument, AByItself);
   try
     if KeepIsCurrent(ADocument) then
       ADocument.SaveRecreatingMissingFile
@@ -7568,8 +7654,7 @@ begin
   except
     on E: Exception do
     begin
-      FDialogs.ReportMessage(AppMessageSaveFailed + ADocument.Path + ': ' +
-        E.Message);
+      AReason := AppMessageSaveFailed + ADocument.Path + ': ' + E.Message;
       Exit;
     end;
   end;
@@ -7580,33 +7665,115 @@ begin
   Result := True;
 end;
 
+function CopyBytes(const AFrom, ATo: string): Boolean;
+var
+  Bytes: TBytesStream;
+begin
+  Bytes := TBytesStream.Create;
+  try
+    Bytes.LoadFromFile(AFrom);
+    Bytes.SaveToFile(ATo);
+    Result := True;
+  finally
+    Bytes.Free;
+  end;
+end;
+
+function RenamedUnit(const AText: UnicodeString; const AName: string;
+  out ARenamed: UnicodeString): Boolean;
+var
+  Source: TTyFormUnit;
+begin
+  ARenamed := AText;
+  Source := TTyFormUnit.Create(AText);
+  try
+    Result := (Source.UnitHeading <> '') and
+      not SameText(Source.UnitHeading, AName) and
+      Source.SetUnitHeading(AName);
+    if Result then
+      ARenamed := Source.Text;
+  finally
+    Source.Free;
+  end;
+end;
+
+function TAppController.MayBecome(ADocument: TTyDocument;
+  const APath: string): Boolean;
+var
+  Name: string;
+  Renamed: UnicodeString;
+begin
+  Name := ChangeFileExt(ExtractFileName(APath), '');
+  Result := False;
+  if FStore.IndexOfPath(APath) >= 0 then
+    FDialogs.ReportMessage(Format(AppMessageSaveAsOpenFormat, [APath]))
+  else if IsPascalSourcePath(APath) and not IsValidIdent(Name, True) and
+    RenamedUnit(ADocument.Text, Name, Renamed) then
+    FDialogs.ReportMessage(Format(AppMessageSaveAsNameFormat, [Name]))
+  else
+    Result := True;
+end;
+
 function TAppController.SaveAs: Boolean;
 var
-  Path: string;
+  Form, Subject: TTyDocument;
+  FormPath, NewForm, Path: string;
+  Kept, Renamed: UnicodeString;
 begin
   Result := False;
-  if not Assigned(FStore.Active) then
+  Subject := FStore.Active;
+  if not Assigned(Subject) then
   begin
     FDialogs.ReportMessage(AppMessageSaveNeedsDocument);
     Exit;
   end;
-  if FStore.Active.Encoding = teUnsupported then
+  if UnitOfForm(Subject.Path, Path) and Assigned(DocumentOfPath(Path)) then
+    Subject := DocumentOfPath(Path);
+  if Subject.Encoding = teUnsupported then
   begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
   end;
-  if not FStore.Active.CanSave then
+  if not Subject.CanSave then
   begin
     FDialogs.ReportMessage(AppMessageMixedLineEndings);
     Exit;
   end;
-  if not FDialogs.AskSavePath(FStore.Active.Path, Path) then
+  if not FDialogs.AskSavePath(Subject.Path, Path) then
     Exit;
+  Path := ExpandFileName(Path);
+  if ExtractFileExt(Path) = '' then
+    Path := Path + ExtractFileExt(Subject.Path);
+  if SameFileName(Path, Subject.Path) then
+    Exit(SaveModule);
+  if not IsUnitWithForm(Subject.Path, FormPath) then
+    FormPath := '';
+  NewForm := ChangeFileExt(Path, ExtractFileExt(FormPath));
+  if not MayBecome(Subject, Path) or ((FormPath <> '') and
+    not MayBecome(Subject, NewForm)) then
+    Exit;
+  if (FormPath <> '') and FileExists(NewForm) and
+    not FDialogs.AskConfirmation(Format(AppMessageSaveAsFormFormat,
+    [NewForm])) then
+    Exit;
+  Form := DocumentOfPath(FormPath);
+  Kept := Subject.Text;
+  if IsPascalSourcePath(Path) and RenamedUnit(Kept,
+    ChangeFileExt(ExtractFileName(Path), ''), Renamed) then
+    CommitDocumentEdit(Subject, Renamed);
+  if Assigned(FOnBeforeSave) then
+    FOnBeforeSave(Subject, False);
   try
-    FStore.Active.SaveAs(Path);
+    Subject.SaveAs(Path);
+    if Assigned(Form) then
+      Form.SaveAs(NewForm)
+    else if FormPath <> '' then
+      CopyBytes(FormPath, NewForm);
   except
     on E: Exception do
     begin
+      if not SameFileName(Subject.Path, Path) then
+        CommitDocumentEdit(Subject, Kept);
       FDialogs.ReportMessage(AppMessageSaveFailed + Path + ': ' + E.Message);
       Exit;
     end;
@@ -7614,11 +7781,6 @@ begin
   ForgetArtifact;
   FBuiltVersion := 0;
   Result := True;
-end;
-
-function TAppController.SaveOutside: Boolean;
-begin
-  Result := not Assigned(FOnSaveInputs) or FOnSaveInputs();
 end;
 
 function TAppController.SaveAffectedInputs: Boolean;
@@ -7707,7 +7869,7 @@ begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
   end;
-  if not SaveOutside or not SaveAffectedInputs then
+  if not SaveAffectedInputs then
     Exit;
   if not ResolveToolchain(Toolchain) then
   begin
@@ -7999,8 +8161,6 @@ var
 begin
   Result := False;
   FLaunchAfterBuild := tlkNone;
-  if not SaveOutside then
-    Exit;
   Target := FindLoadedProject(RunTargetPath);
   if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) or
     Debugging or (not Assigned(Target) and CanRun) then
@@ -8277,9 +8437,9 @@ begin
     FDialogs.ReportMessage(AppMessageRunWhileBusy);
     Exit;
   end;
-  if not ResolveLaunchTarget(Artifact, RunRoot) then
+  if not ResolveLaunchTarget(Artifact, RunRoot) or
+    not MayLaunch(Artifact, RunRoot, Plan) then
     Exit;
-  Plan := LaunchPlan(Artifact, RunRoot);
   Inc(FDebugSessions);
   FDebugOutputPath := IncludeTrailingPathDelimiter(GetTempDir(False)) +
     Format('tyfpcode-debug-%d-%d.txt', [GetProcessID, FDebugSessions]);
@@ -8353,6 +8513,23 @@ begin
     Exit;
   FDebugFrame := AFrame;
   FDebug.RequestVariables(AFrame);
+end;
+
+function TAppController.PeekValue(const AExpression: string): Boolean;
+begin
+  Result := Assigned(FDebug) and (FDebug.State = dcsStopped);
+  if Result then
+    FDebug.Peek(AExpression, FDebugFrame);
+end;
+
+function TAppController.TakePeek(const AExpression: string;
+  out AValue: string): Boolean;
+begin
+  AValue := '';
+  Result := Assigned(FDebug) and (FDebug.State = dcsStopped) and
+    (AExpression <> '') and (FDebug.PeekedExpression = AExpression);
+  if Result then
+    AValue := FDebug.Peeked.Value;
 end;
 
 procedure TAppController.DebugEvaluate(const AExpression: string);
@@ -8802,6 +8979,10 @@ end;
 
 procedure TAppController.CloseProject;
 begin
+  if Assigned(FProject) and SameProjectPath(FProject.Path,
+    FStartupProjectPath) then
+    FStartupProjectPath := '';
+  FLaunchAfterBuild := tlkNone;
   if Assigned(FProject) then
     FGraph.ExtractProject(FProject);
   FreeAndNil(FProject);
@@ -8913,6 +9094,15 @@ begin
     Result := TLocalRunPlanner.Plan(AArtifact, ARoot);
 end;
 
+function TAppController.MayLaunch(const AArtifact, ARoot: string;
+  out APlan: TRunPlan): Boolean;
+begin
+  APlan := LaunchPlan(AArtifact, ARoot);
+  Result := APlan.Problem = '';
+  if not Result then
+    FDialogs.ReportMessage(APlan.Problem);
+end;
+
 function TAppController.Run: Boolean;
 var
   HookRun: TTyTaskRun;
@@ -8931,15 +9121,14 @@ begin
     FDialogs.ReportMessage(AppMessageRunWhileDebugging);
     Exit;
   end;
-  if not ResolveLaunchTarget(Artifact, RunRoot) then
+  if not ResolveLaunchTarget(Artifact, RunRoot) or
+    not MayLaunch(Artifact, RunRoot, Plan) then
     Exit;
 
   FLastExitCode := 0;
   FLastStopOutcome := psoNone;
   FExitObserved := False;
   FOutputChannels.View(tocRun).Clear;
-
-  Plan := LaunchPlan(Artifact, RunRoot);
 
   Hooks := FTaskStore.LaunchHooks;
   FPendingPostRun := Hooks.PostRunTask;
@@ -9346,7 +9535,7 @@ begin
     if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
       Exit;
   end;
-  NavigateEditorTo(Diagnostic.Line, Diagnostic.Column);
+  GoToCompilerPlace(Diagnostic.Line, Diagnostic.Column);
   Result := True;
 end;
 
@@ -9390,7 +9579,7 @@ begin
     if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
       Exit;
   end;
-  NavigateEditorTo(ADiagnostic.Line, ADiagnostic.Column);
+  GoToCompilerPlace(ADiagnostic.Line, ADiagnostic.Column);
   Result := True;
 end;
 
@@ -9453,7 +9642,7 @@ begin
     if not ActivateDocument(FStore.IndexOfPath(DiagnosticPath)) then
       Exit;
   end;
-  NavigateEditorTo(Diagnostic.Line, Diagnostic.Column);
+  GoToCompilerPlace(Diagnostic.Line, Diagnostic.Column);
   Result := True;
 end;
 

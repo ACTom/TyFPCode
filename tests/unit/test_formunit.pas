@@ -64,6 +64,7 @@ type
     procedure AnEventDeclarationReadsLikeWrittenCode;
     procedure TyFPCodesOwnFormsAreUnderstood;
     procedure AHandlerComesAndGoesWithoutATrace;
+    procedure AUnitIsRenamedInItsHeading;
   end;
 
 implementation
@@ -697,6 +698,29 @@ begin
   finally
     Lines.Free;
     Forms.Free;
+  end;
+end;
+
+procedure TFormUnitTests.AUnitIsRenamedInItsHeading;
+var
+  Source: TTyFormUnit;
+begin
+  Source := TTyFormUnit.Create('{ unit no; }'#10'unit  Old.Part ;'#10 +
+    'interface'#10'end.'#10);
+  try
+    AssertEquals('Old.Part', Source.UnitHeading);
+    AssertTrue(Source.SetUnitHeading('Fresh'));
+    AssertEquals('{ unit no; }'#10'unit  Fresh ;'#10'interface'#10'end.'#10,
+      UTF8Encode(Source.Text));
+  finally
+    Source.Free;
+  end;
+  Source := TTyFormUnit.Create('program p; begin end.');
+  try
+    AssertEquals('a program is no unit', '', Source.UnitHeading);
+    AssertFalse(Source.SetUnitHeading('Fresh'));
+  finally
+    Source.Free;
   end;
 end;
 

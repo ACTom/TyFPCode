@@ -11,6 +11,7 @@ function TryParseChord(const AText: string; out AKey: Word;
   out AShift: TShiftState): Boolean;
 function ChordText(AKey: Word; AShift: TShiftState): string;
 function NormalChord(const AText: string): string;
+function IsCommandChord(const AText: string): Boolean;
 
 implementation
 
@@ -29,7 +30,7 @@ const
   ModifierNames: array[0..3] of string = ('Ctrl', 'Shift', 'Alt', 'Meta');
   Modifiers: array[0..3] of TShiftStateEnum = (ssCtrl, ssShift, ssAlt,
     ssMeta);
-  KeyNames: array[0..36] of TTyKeyName = (
+  KeyNames: array[0..40] of TTyKeyName = (
     (Name: 'Backspace'; Key: $08), (Name: 'Tab'; Key: $09),
     (Name: 'Enter'; Key: $0D), (Name: 'Esc'; Key: $1B),
     (Name: 'Space'; Key: $20), (Name: 'PageUp'; Key: $21),
@@ -46,7 +47,9 @@ const
     (Name: ','; Key: $BC), (Name: '-'; Key: $BD), (Name: '.'; Key: $BE),
     (Name: '/'; Key: $BF), (Name: '`'; Key: $C0), (Name: '['; Key: $DB),
     (Name: '\'; Key: $DC), (Name: ']'; Key: $DD), (Name: ''''; Key: $DE),
-    (Name: 'Pause'; Key: $13));
+    (Name: 'Pause'; Key: $13), (Name: 'NumPlus'; Key: $6B),
+    (Name: 'NumMinus'; Key: $6D), (Name: 'NumTimes'; Key: $6A),
+    (Name: 'NumDivide'; Key: $6F));
 
 function KeyOf(const AName: string): Word;
 var
@@ -133,6 +136,16 @@ begin
     Result := ChordText(Key, Shift)
   else
     Result := '';
+end;
+
+function IsCommandChord(const AText: string): Boolean;
+var
+  Key: Word;
+  Shift: TShiftState;
+begin
+  Result := TryParseChord(AText, Key, Shift) and
+    ((Shift * [ssCtrl, ssAlt, ssMeta] <> []) or ((Key >= FirstFunctionKey)
+    and (Key < FirstFunctionKey + LastFunctionKey)));
 end;
 
 end.

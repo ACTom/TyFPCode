@@ -1461,9 +1461,20 @@ procedure SuggestBuiltinNames(ACatalog: TTyTemplateCatalog;
     Manifest.SetParameterDefault('FormName', AName);
   end;
 
+  procedure SuggestUnit(const ATemplateId: string);
+  var
+    Manifest: TTyTemplateManifest;
+  begin
+    Manifest := ACatalog.FindById(ATemplateId);
+    if Assigned(Manifest) then
+      Manifest.SetParameterDefault('UnitName', ANames.UnitName);
+  end;
+
 var
   Manifest: TTyTemplateManifest;
 begin
+  SuggestUnit(BuiltinUnitId);
+  SuggestUnit(BuiltinUnitWithTestId);
   Suggest(BuiltinVisualFormId, ANames.FormName);
   Suggest(BuiltinLclFormId, ANames.FormName);
   Suggest(BuiltinFrameId, ANames.FrameName);

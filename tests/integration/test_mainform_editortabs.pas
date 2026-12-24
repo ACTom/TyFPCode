@@ -776,8 +776,8 @@ begin
   FForm.FilterCommandCenter('minimap');
   FForm.InvokeQuickPickItemForTest('setting:' + PrefMinimap);
   FForm.Poll;
-  AssertEquals('the settings are shown', FForm.EditorTabs.IndexOfFlow(
-    'settings'), FForm.EditorTabs.Active);
+  AssertTrue('the settings are shown',
+    GetParentForm(FForm.SettingsFrame).Visible);
   AssertEquals('on the page of that setting', PageDisplay,
     FForm.SettingsFrame.Page);
 end;

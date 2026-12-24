@@ -5,13 +5,14 @@ unit tyfpcode.app.preferences;
 interface
 
 uses
-  Classes, tyfpcode.core.options, tyfpcode.core.settings;
+  SysUtils, Classes, tyfpcode.core.options, tyfpcode.core.settings;
 
 const
   PageAppearance = 'appearance';
   PageDisplay = 'display';
   PageTyping = 'typing';
   PageFiles = 'files';
+  PageHints = 'hints';
   PageBuild = 'build';
   PageDesigner = 'designer';
   PageTerminal = 'terminal';
@@ -45,9 +46,22 @@ const
   PrefAutoSaveDelay = 'files.auto-save-delay';
   PrefAutoReload = 'files.auto-reload';
   PrefRestoreSession = 'files.restore-session';
+  PrefHintCompletion = 'hints.completion';
+  PrefHintLetters = 'hints.completion-letters';
+  PrefHintDelay = 'hints.completion-delay';
+  PrefHintKeywords = 'hints.keywords';
+  PrefHintSnippets = 'hints.snippets';
+  PrefHintBrackets = 'hints.brackets';
+  PrefHintEnter = 'hints.enter-accepts';
+  PrefHintParameters = 'hints.parameters';
+  PrefHintInfo = 'hints.quick-info';
+  PrefHintInfoDelay = 'hints.quick-info-delay';
+  PrefHintSyntax = 'hints.syntax';
+  PrefHintSyntaxDelay = 'hints.syntax-delay';
   PrefBuildFirst = 'run.build-first';
   PrefShowOutput = 'build.show-output';
   PrefLazarusFolder = 'build.lazarus-folder';
+  LazbuildProgram = {$IFDEF WINDOWS}'lazbuild.exe'{$ELSE}'lazbuild'{$ENDIF};
   PrefConfigFolder = 'build.config-folder';
   PrefCrossCompilers = UserSettingsCrossCompilersKey;
   PrefProjectsFolder = UserSettingsProjectsFolderKey;
@@ -112,6 +126,8 @@ type
     procedure Reset(const AId: string);
     function Revision: Integer;
     procedure Reread;
+    function Snapshot: TStringArray;
+    procedure PutBack(const AKept: TStringArray);
     property OnChange: TTyPreferenceEvent read FOnChange write FOnChange;
   end;
 
@@ -120,6 +136,7 @@ resourcestring
   PageDisplayTitle = 'Editor Display';
   PageTypingTitle = 'Editor Typing';
   PageFilesTitle = 'Files';
+  PageHintsTitle = 'Code Hints';
   PageBuildTitle = 'Build and Run';
   PageDesignerTitle = 'Designer';
   PageTerminalTitle = 'Terminal';
@@ -213,12 +230,42 @@ resourcestring
   PrefRestoreSessionDetail = 'Opening a folder or project brings back the ' +
     'files that were open in it.';
 
+  PrefHintCompletionTitle = 'Offer names while typing';
+  PrefHintCompletionDetail = 'Opens the list by itself after letters and ' +
+    'after a dot. Suggest in the Edit menu opens it at any time.';
+  PrefHintLettersTitle = 'Letters before the list opens';
+  PrefHintDelayTitle = 'Pause before the list opens';
+  PrefHintDelayDetail = 'In milliseconds after the last key.';
+  PrefHintKeywordsTitle = 'Offer keywords';
+  PrefHintSnippetsTitle = 'Offer snippets';
+  PrefHintSnippetsDetail = 'Texts with places to fill in, such as a loop ' +
+    'with its begin and end.';
+  PrefHintBracketsTitle = 'Add brackets after a routine';
+  PrefHintBracketsDetail = 'When the routine takes parameters. The caret ' +
+    'goes between them.';
+  PrefHintEnterTitle = 'Enter accepts the chosen name';
+  PrefHintEnterDetail = 'When off, only Tab does until you move in the ' +
+    'list.';
+  PrefHintParametersTitle = 'Show the parameters of a call';
+  PrefHintParametersDetail = 'After an opening bracket and a comma.';
+  PrefHintInfoTitle = 'Explain the name under the mouse';
+  PrefHintInfoDetail = 'Shows its declaration and comment, or its value ' +
+    'while a program is stopped in the debugger.';
+  PrefHintInfoDelayTitle = 'Pause before it is explained';
+  PrefHintInfoDelayDetail = 'In milliseconds the mouse rests.';
+  PrefHintSyntaxTitle = 'Check the syntax while typing';
+  PrefHintSyntaxDetail = 'Underlines the place where the unit cannot be ' +
+    'read further. The compiler has the last word.';
+  PrefHintSyntaxDelayTitle = 'Pause before the check';
+  PrefHintSyntaxDelayDetail = 'In milliseconds after the last change.';
+
   PrefBuildFirstTitle = 'Build before running';
   PrefBuildFirstDetail = 'Run and Debug build first when a source changed ' +
     'since the last build.';
   PrefShowOutputTitle = 'Show the output of a build';
   PrefShowOutputDetail = 'Opens the Output page when a build starts. A ' +
     'build that fails always shows its problems.';
+  PrefLazarusFolderUnused = '(not used: there is no lazbuild in it)';
   PrefLazarusFolderTitle = 'Lazarus folder';
   PrefLazarusFolderDetail = 'The folder with lazbuild. When empty, it is ' +
     'looked for in the usual places.';
@@ -247,8 +294,7 @@ resourcestring
 
 implementation
 
-uses
-  SysUtils;
+
 
 const
   StoredListBreak = ';';
@@ -289,24 +335,24 @@ begin
   FBook.Font(PrefFont, PrefFontTitle, PrefFontDetail, 'Consolas');
   FBook.Number(PrefFontSize, PrefFontSizeTitle, PrefFontSizeDetail, 10, 6,
     48);
-  FBook.Number(PrefLineSpacing, PrefLineSpacingTitle,
-    PrefLineSpacingDetail, 1, 0, 20);
   FBook.Choice(PrefLineNumbers, PrefLineNumbersTitle,
     PrefLineNumbersDetail, LineNumbersFifth, [LineNumbersAll,
     LineNumbersFifth, LineNumbersTenth, LineNumbersNone],
     [ChoiceEveryLine, ChoiceEveryFifth, ChoiceEveryTenth, ChoiceNoLine]);
-  FBook.Switch(PrefCurrentLine, PrefCurrentLineTitle,
-    PrefCurrentLineDetail, False);
+  FBook.Number(PrefLineSpacing, PrefLineSpacingTitle,
+    PrefLineSpacingDetail, 1, 0, 20);
   FBook.Choice(PrefWhiteSpace, PrefWhiteSpaceTitle, PrefWhiteSpaceDetail,
     WhiteSpaceNone, [WhiteSpaceNone, WhiteSpaceSelection,
     WhiteSpaceTrailing, WhiteSpaceAll], [ChoiceBlanksNever,
     ChoiceBlanksSelected, ChoiceBlanksTrailing, ChoiceBlanksAlways]);
-  FBook.Switch(PrefIndentGuides, PrefIndentGuidesTitle,
-    PrefIndentGuidesDetail, True);
-  FBook.Number(PrefMargin, PrefMarginTitle, PrefMarginDetail, 0, 0, 500);
   FBook.Choice(PrefWrap, PrefWrapTitle, PrefWrapDetail, WrapOff,
     [WrapOff, WrapAtWindow, WrapAtMargin],
     [ChoiceWrapOff, ChoiceWrapWindow, ChoiceWrapMargin]);
+  FBook.Number(PrefMargin, PrefMarginTitle, PrefMarginDetail, 0, 0, 500);
+  FBook.Switch(PrefCurrentLine, PrefCurrentLineTitle,
+    PrefCurrentLineDetail, False);
+  FBook.Switch(PrefIndentGuides, PrefIndentGuidesTitle,
+    PrefIndentGuidesDetail, True);
   FBook.Switch(PrefMinimap, PrefMinimapTitle, PrefMinimapDetail, False);
   FBook.Switch(PrefLigatures, PrefLigaturesTitle, PrefLigaturesDetail,
     False);
@@ -324,19 +370,42 @@ begin
   FBook.Switch(PrefWheelZoom, PrefWheelZoomTitle, '', True);
 
   FBook.Page(PageFiles, PageFilesTitle, 'file-text');
-  FBook.Switch(PrefTrimSpaces, PrefTrimSpacesTitle, PrefTrimSpacesDetail,
-    False);
-  FBook.Switch(PrefFinalLineEnd, PrefFinalLineEndTitle,
-    PrefFinalLineEndDetail, False);
   FBook.Choice(PrefAutoSave, PrefAutoSaveTitle, PrefAutoSaveDetail,
     AutoSaveOff, [AutoSaveOff, AutoSaveDelayed, AutoSaveOnLeave],
     [ChoiceAutoSaveOff, ChoiceAutoSaveDelayed, ChoiceAutoSaveLeave]);
   FBook.Number(PrefAutoSaveDelay, PrefAutoSaveDelayTitle,
     PrefAutoSaveDelayDetail, 1000, 200, 60000);
+  FBook.Switch(PrefTrimSpaces, PrefTrimSpacesTitle, PrefTrimSpacesDetail,
+    False);
+  FBook.Switch(PrefFinalLineEnd, PrefFinalLineEndTitle,
+    PrefFinalLineEndDetail, False);
   FBook.Switch(PrefAutoReload, PrefAutoReloadTitle, PrefAutoReloadDetail,
     False);
   FBook.Switch(PrefRestoreSession, PrefRestoreSessionTitle,
     PrefRestoreSessionDetail, True);
+
+  FBook.Page(PageHints, PageHintsTitle, 'lightbulb');
+  FBook.Switch(PrefHintCompletion, PrefHintCompletionTitle,
+    PrefHintCompletionDetail, True);
+  FBook.Switch(PrefHintKeywords, PrefHintKeywordsTitle, '', True);
+  FBook.Switch(PrefHintSnippets, PrefHintSnippetsTitle,
+    PrefHintSnippetsDetail, True);
+  FBook.Switch(PrefHintBrackets, PrefHintBracketsTitle,
+    PrefHintBracketsDetail, True);
+  FBook.Switch(PrefHintEnter, PrefHintEnterTitle, PrefHintEnterDetail,
+    True);
+  FBook.Switch(PrefHintParameters, PrefHintParametersTitle,
+    PrefHintParametersDetail, True);
+  FBook.Switch(PrefHintInfo, PrefHintInfoTitle, PrefHintInfoDetail, True);
+  FBook.Switch(PrefHintSyntax, PrefHintSyntaxTitle, PrefHintSyntaxDetail,
+    True);
+  FBook.Number(PrefHintLetters, PrefHintLettersTitle, '', 1, 1, 9);
+  FBook.Number(PrefHintDelay, PrefHintDelayTitle, PrefHintDelayDetail, 150,
+    0, 5000);
+  FBook.Number(PrefHintInfoDelay, PrefHintInfoDelayTitle,
+    PrefHintInfoDelayDetail, 500, 100, 5000);
+  FBook.Number(PrefHintSyntaxDelay, PrefHintSyntaxDelayTitle,
+    PrefHintSyntaxDelayDetail, 1000, 200, 30000);
 
   FBook.Page(PageBuild, PageBuildTitle, 'hammer');
   FBook.Switch(PrefBuildFirst, PrefBuildFirstTitle, PrefBuildFirstDetail,
@@ -354,13 +423,13 @@ begin
 
   FBook.Page(PageDesigner, PageDesignerTitle, 'app-window');
   FBook.Switch(PrefDesignGrid, PrefDesignGridTitle, '', True);
-  FBook.Number(PrefDesignGridSize, PrefDesignGridSizeTitle,
-    PrefDesignGridSizeDetail, 8, 2, 100);
   FBook.Switch(PrefDesignSnapGrid, PrefDesignSnapGridTitle, '', True);
   FBook.Switch(PrefDesignSnapGuides, PrefDesignSnapGuidesTitle,
     PrefDesignSnapGuidesDetail, True);
   FBook.Switch(PrefDesignIcons, PrefDesignIconsTitle,
     PrefDesignIconsDetail, True);
+  FBook.Number(PrefDesignGridSize, PrefDesignGridSizeTitle,
+    PrefDesignGridSizeDetail, 8, 2, 100);
 
   if Length(AShells) > 0 then
   begin
@@ -494,6 +563,10 @@ end;
 function TTyPreferences.Remark(const AId: string): string;
 begin
   Result := '';
+  if (AId = PrefLazarusFolder) and (Value(AId) <> '') and
+    not FileExists(IncludeTrailingPathDelimiter(Value(AId)) +
+    LazbuildProgram) then
+    Result := PrefLazarusFolderUnused;
 end;
 
 function TTyPreferences.SetValue(const AId, AValue: string;
@@ -532,6 +605,30 @@ end;
 function TTyPreferences.Revision: Integer;
 begin
   Result := FRevision;
+end;
+
+function TTyPreferences.Snapshot: TStringArray;
+var
+  Index: Integer;
+begin
+  Result := nil;
+  SetLength(Result, Length(FBook.Options));
+  for Index := 0 to High(Result) do
+    Result[Index] := Value(FBook.Options[Index].Id);
+end;
+
+procedure TTyPreferences.PutBack(const AKept: TStringArray);
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(AKept) do
+    if Value(FBook.Options[Index].Id) <> AKept[Index] then
+    begin
+      Store(FBook.Options[Index], AKept[Index]);
+      Inc(FRevision);
+      if Assigned(FOnChange) then
+        FOnChange(FBook.Options[Index].Id);
+    end;
 end;
 
 procedure TTyPreferences.Reread;

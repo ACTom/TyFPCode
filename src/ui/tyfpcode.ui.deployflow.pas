@@ -13,7 +13,6 @@ uses
   tyfpcode.ui.newitemflow, tyControls.Frame;
 
 const
-  DeployFlowTabId = 'deploy';
   DeployFlowStepTarget = 0;
   DeployFlowStepReview = 1;
   DeployFlowStepDeploy = 2;
@@ -44,6 +43,7 @@ type
     FooterPanel: TTyPanel;
     NextButton: TTyButton;
     BackButton: TTyButton;
+    CancelButton: TTyButton;
     MessageLabel: TTyLabel;
     PagesPanel: TTyPanel;
     TargetPage: TTyPanel;

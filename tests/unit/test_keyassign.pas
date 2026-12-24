@@ -27,12 +27,15 @@ type
     procedure WhoHasAKeyIsNamed;
     procedure AWordThatIsNoKeyIsRefused;
     procedure AllGoBackAtOnce;
+    procedure AKeyThatTypesIsRefused;
+    procedure AKeyBelongsToTheLastWhoTookIt;
+    procedure ShiftTabUnindents;
   end;
 
 implementation
 
 uses
-  test_support;
+  tyfpcode.app.keychords, test_support;
 
 procedure TKeyAssignmentTests.SetUp;
 begin
@@ -139,6 +142,50 @@ begin
   FKeyset.ResetAll;
   AssertEquals('Ctrl+F9', FKeys.ChordOf('workbench.build'));
   AssertEquals('Ctrl+S', FKeys.ChordOf('workbench.save'));
+end;
+
+procedure TKeyAssignmentTests.AKeyThatTypesIsRefused;
+const
+  Typing: array[0..6] of string = ('A', 'Shift+A', '5', 'Enter', 'Backspace',
+    'Left', 'Shift+Space');
+var
+  Chord: string;
+begin
+  for Chord in Typing do
+  begin
+    AssertFalse(Chord + ' is needed for typing', FKeyset.Assign(
+      'workbench.run', Chord));
+    FSettings.Values['keys.workbench.run'] := Chord;
+    FKeyset.Load;
+    AssertEquals(Chord + ' in the file is passed over', 'F9',
+      FKeys.ChordOf('workbench.run'));
+  end;
+  AssertTrue(FKeyset.Assign('workbench.run', 'Shift+F4'));
+  AssertTrue(FKeyset.Assign('workbench.run', 'Alt+Left'));
+  AssertTrue(FKeyset.Assign('workbench.run', 'Ctrl+Shift+A'));
+end;
+
+procedure TKeyAssignmentTests.AKeyBelongsToTheLastWhoTookIt;
+begin
+  FKeyset.Assign('workbench.run', 'Ctrl+Alt+K');
+  FKeyset.Assign('workbench.build', 'Ctrl+Alt+K');
+  AssertEquals('the last one has it', 'workbench.build',
+    string.Join(',', FKeys.CommandsFor('Ctrl+Alt+K', [''])));
+  AssertEquals('the first one has its own again', 'F9',
+    FKeys.ChordOf('workbench.run'));
+  Restart;
+  AssertEquals('later too', 'workbench.build',
+    string.Join(',', FKeys.CommandsFor('Ctrl+Alt+K', [''])));
+end;
+
+procedure TKeyAssignmentTests.ShiftTabUnindents;
+begin
+  AssertEquals('editor.unindent', string.Join(',',
+    FKeys.CommandsFor('Shift+Tab', [PlaceEditor, ''])));
+  AssertEquals('editor.zoomin', string.Join(',',
+    FKeys.CommandsFor(ChordText($6B, [ssCtrl]), [''])));
+  AssertEquals('editor.zoomout', string.Join(',',
+    FKeys.CommandsFor(ChordText($6D, [ssCtrl]), [''])));
 end;
 
 initialization

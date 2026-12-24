@@ -16,7 +16,8 @@ const
 type
   TTyLangRequestKind = (lrkUnknown, lrkOpen, lrkChange, lrkClose,
     lrkCompletion, lrkDefinition, lrkOutline, lrkDiagnostics, lrkReferences,
-    lrkRename, lrkShutdown);
+    lrkRename, lrkShutdown, lrkSignature, lrkHover, lrkCompleteCode,
+    lrkJump);
 
   TTyLangOutcome = (loOk, loEmpty, loUnknown, loContextIncomplete,
     loProtocolError);
@@ -43,6 +44,10 @@ type
     Column: Integer;
     Depth: Integer;
     Length: Integer;
+    Declaration: string;
+    Origin: string;
+    Fit: Integer;
+    TakesParameters: Boolean;
   end;
 
   TTyLangItems = array of TTyLangItem;
@@ -77,7 +82,8 @@ uses
 const
   RequestKindNames: array[TTyLangRequestKind] of string =
     ('unknown', 'open', 'change', 'close', 'completion', 'definition',
-     'outline', 'diagnostics', 'references', 'rename', 'shutdown');
+     'outline', 'diagnostics', 'references', 'rename', 'shutdown',
+     'signature', 'hover', 'complete-code', 'jump');
   OutcomeNames: array[TTyLangOutcome] of string =
     ('ok', 'empty', 'unknown', 'context-incomplete', 'protocol-error');
 
@@ -137,6 +143,7 @@ procedure TTyLangResponse.AddItem(const AText, ADetail, APath: string;
   ALine, AColumn, ADepth: Integer);
 begin
   SetLength(Items, Length(Items) + 1);
+  Items[High(Items)] := Default(TTyLangItem);
   Items[High(Items)].Text := AText;
   Items[High(Items)].Detail := ADetail;
   Items[High(Items)].Path := APath;
@@ -171,6 +178,14 @@ begin
       Entry.Add('column', Items[Index].Column);
       Entry.Add('depth', Items[Index].Depth);
       Entry.Add('length', Items[Index].Length);
+      if Items[Index].Declaration <> '' then
+        Entry.Add('declaration', Items[Index].Declaration);
+      if Items[Index].Origin <> '' then
+        Entry.Add('origin', Items[Index].Origin);
+      if Items[Index].Fit <> 0 then
+        Entry.Add('fit', Items[Index].Fit);
+      if Items[Index].TakesParameters then
+        Entry.Add('parameters', True);
       List.Add(Entry);
     end;
     Document.Add('items', List);
@@ -280,8 +295,14 @@ begin
           AResponse.AddItem(Entry.Get('text', ''), Entry.Get('detail', ''),
             Entry.Get('path', ''), Entry.Get('line', 0),
             Entry.Get('column', 0), Entry.Get('depth', 0));
-          AResponse.Items[High(AResponse.Items)].Length :=
-            Entry.Get('length', 0);
+          with AResponse.Items[High(AResponse.Items)] do
+          begin
+            Length := Entry.Get('length', 0);
+            Declaration := Entry.Get('declaration', '');
+            Origin := Entry.Get('origin', '');
+            Fit := Entry.Get('fit', 0);
+            TakesParameters := Entry.Get('parameters', False);
+          end;
         end;
   finally
     Document.Free;

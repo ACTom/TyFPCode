@@ -3,7 +3,7 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R50。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R51。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
@@ -12,7 +12,8 @@ R27 和 R28 是同一天客户在窗口里用 Explorer 的节标题时发现的�
 2026-12-20 TyControls 对照它的 `main`（`d8a3faf58`）审过 R21 到 R30：R7（类名 `TTyRichEdit`）、R21（`a608affbe`）和 R30（`0b3f18a99`）已在上游实现；R22 到 R29 作为 TyControls 的 issue #615–#622，2026-12-21 在上游 `main`（`7ab36cdab`）全部实现。这些都从本文件删除，变通办法记在 current.md，等固定版本挪过去；2026-12-22 本项目固定的版本挪到了 `f472b1080`，同一天又挪到 `0e2f47580`，这些变通办法都已去掉。
 R31 到 R42 是 2026-12-22 逐页测量 Workbench 性能时发现的，都是性能问题。除 R36 外，TyControls 在 2026-12-22 和 23 日全部实现（issue #627、#651–#658），本项目固定的版本 2026-12-23 挪到
 `9556e311d` 时从本文件删除；去掉的变通办法和测量结果记在 [`docs/acceptance/tycontrols-4d.md`](acceptance/tycontrols-4d.md)。R36 还没有实现。
-R43 到 R49 是 2026-12-23 用 TyControls 做窗体设计器（组件面板、对象查看器、组件树、画布）时发现的，写在「控件请求」一节。
+R43 到 R49 是 2026-12-23 用 TyControls 做窗体设计器（组件面板、对象查看器、组件树、画布）时发现的，写在「控件请求」一节；
+R50 是 2026-12-24 做设置页时发现的，也写在那一节。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -139,3 +140,14 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 - **建议**：给 `TTyValueRow` 加 `KeyColor: TColor`（默认 `clDefault`）；选中的行不用这两个颜色，或者给一个事件，
   带上行的状态来问颜色。
 - **变通**：`tyfpcode.ui.rowink` 里的同名子类重写 `PaintItemContent`，把换了文字颜色的样式交给控件自己画，选中的行不换。
+
+### R50 `TTyToggleSwitch` 在代码里设 `Checked` 也播放滑动动画
+
+状态：`requested`
+
+- **复现**：设置页重复使用同一批行。换一页或搜索时，代码把一行的开关从上一个选项的值设成下一个选项的值。
+- **期望**：代码设值时直接到位，只有用户点击、按键时才滑动；或者给一个不播放动画的设值方法。
+- **实际**：每次 `Checked` 改变都走 `SetChecked` 的动画，换一页时所有开关一起滑动，看起来像设置自己变了。
+- **影响**：任何重复使用控件的列表、属性页都会这样。
+- **建议**：`SetCheckedNow(AValue)`，或者让动画只跟随 `Click`、`Toggle` 和键盘。
+- **变通**：设值前后把 `AnimationsEnabled` 关掉再打开（`src/ui/tyfpcode.ui.optionrow.pas` 的 `Fill`）。

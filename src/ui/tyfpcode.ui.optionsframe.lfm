@@ -93,8 +93,7 @@ object TyOptionsFrame: TTyOptionsFrame
       Caption = ''
       StyleClass = 'plain'
       TabOrder = 3
-      Visible = False
-      object SaveButton: TTyButton
+      object CancelButton: TTyButton
         Left = 528
         Height = 28
         Top = 8
@@ -103,11 +102,10 @@ object TyOptionsFrame: TTyOptionsFrame
         BorderSpacing.Top = 8
         BorderSpacing.Right = 12
         BorderSpacing.Bottom = 8
-        Caption = 'Save'
-        StyleClass = 'primary'
-        TabOrder = 0
+        Caption = 'Cancel'
+        TabOrder = 1
       end
-      object RevertButton: TTyButton
+      object OkButton: TTyButton
         Left = 420
         Height = 28
         Top = 8
@@ -116,10 +114,11 @@ object TyOptionsFrame: TTyOptionsFrame
         BorderSpacing.Top = 8
         BorderSpacing.Right = 8
         BorderSpacing.Bottom = 8
-        Caption = 'Revert'
-        TabOrder = 1
+        Caption = 'OK'
+        StyleClass = 'primary'
+        TabOrder = 0
       end
-      object ChangesLabel: TTyLabel
+      object RefusalLabel: TTyLabel
         Left = 16
         Height = 44
         Top = 0
@@ -129,6 +128,7 @@ object TyOptionsFrame: TTyOptionsFrame
         BorderSpacing.Left = 16
         Caption = ''
         Layout = tlCenter
+        StyleClass = 'danger'
       end
     end
     object RowsBox: TTyScrollBox
@@ -139,6 +139,21 @@ object TyOptionsFrame: TTyOptionsFrame
       Align = alClient
       StyleClass = 'plain'
       TabOrder = 1
+      object Flow: TTyFlowPanel
+        Left = 16
+        Height = 40
+        Top = 4
+        Width = 624
+        Align = alTop
+        AutoSize = True
+        BorderSpacing.Left = 16
+        BorderSpacing.Top = 4
+        BorderSpacing.Bottom = 8
+        ControlList = <>
+        StyleClass = 'plain'
+        StyleOverride = 'padding: 0px; border-width: 0px; background: transparent;'
+        TabOrder = 0
+      end
     end
     object PageHost: TTyPanel
       Left = 0

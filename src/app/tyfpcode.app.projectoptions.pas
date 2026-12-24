@@ -26,6 +26,7 @@ type
     function IconPath: string;
     function ProgramForms: TTyCreatedForms;
     procedure Know(AProject: TTyProject);
+    procedure FollowProgram;
     procedure TakeFiles;
     function SaveProgram(const ABefore, AAfter: string;
       out AReason: string): Boolean;
@@ -249,18 +250,44 @@ begin
   TakeFiles;
 end;
 
+procedure TTyProjectOptions.FollowProgram;
+var
+  Form: TTyCreatedForm;
+  Kept, Now: TTyCreatedForms;
+begin
+  Now := ProgramForms;
+  if SameForms(FForms, FBaseForms) then
+    FForms := Now
+  else
+  begin
+    Kept := nil;
+    for Form in FForms do
+      if Listed(Now, Form.Name) or not Listed(FBaseForms, Form.Name) then
+        Kept := Concat(Kept, [Form]);
+    for Form in Now do
+      if not Listed(Kept, Form.Name) and
+        not Listed(FBaseForms, Form.Name) then
+        Kept := Concat(Kept, [Form]);
+    FForms := Kept;
+  end;
+  FBaseForms := Now;
+end;
+
 procedure TTyProjectOptions.TakeFiles;
 var
   Text: string;
-  WasChanged: Boolean;
 begin
   if FTexts.Read(FPath, Text) then
     FLpi.Rebase(Text);
-  WasChanged := not SameForms(FForms, FBaseForms);
-  FBaseForms := ProgramForms;
-  if not WasChanged then
-    FForms := FBaseForms;
+  FollowProgram;
   Inc(FFormsRevision);
+end;
+
+function LinksResources(const ALpi: string): Boolean;
+begin
+  Result := (LpiValue(ALpi, OptUseVersion) = OptionOn) or
+    (LpiValue(ALpi, OptManifest) = OptionOn) or
+    (LpiValue(ALpi, OptIcon) = HasIcon);
 end;
 
 function TTyProjectOptions.SaveProgram(const ABefore, AAfter: string;
@@ -296,6 +323,8 @@ begin
         Source.SetApplicationValue('Scaled', OptionOn)
       else
         Source.SetApplicationValue('Scaled', '');
+    if LinksResources(AAfter) and not LinksResources(ABefore) then
+      Source.LinkResources;
     if not SameForms(FForms, FBaseForms) and
       not Source.SetCreatedForms(FForms) then
     begin
@@ -312,7 +341,7 @@ end;
 
 function TTyProjectOptions.Save(out AReason: string): Boolean;
 var
-  After, Before: string;
+  After, Before, Unused: string;
 begin
   AReason := '';
   if not FTexts.Read(FPath, Before) then
@@ -320,16 +349,20 @@ begin
     AReason := Format(ProjectNotRead, [FPath]);
     Exit(False);
   end;
+  FollowProgram;
   After := FLpi.AppliedTo(Before);
-  if (FIcon <> '') and not CopyFile(FIcon, IconPath) then
-  begin
-    AReason := Format(ProjectIconNotCopied, [FIcon]);
+  if (After <> Before) and not FTexts.Write(FPath, After, AReason) then
     Exit(False);
-  end;
-  Result := SaveProgram(Before, After, AReason) and
-    ((After = Before) or FTexts.Write(FPath, After, AReason));
+  Result := (FIcon = '') or CopyFile(FIcon, IconPath);
   if not Result then
+    AReason := Format(ProjectIconNotCopied, [FIcon]);
+  Result := Result and SaveProgram(Before, After, AReason);
+  if not Result then
+  begin
+    if After <> Before then
+      FTexts.Write(FPath, Before, Unused);
     Exit;
+  end;
   FIcon := '';
   FLpi.Discard;
   FBaseForms := FForms;

@@ -236,7 +236,6 @@ type
 
   TControllerTests = class(TTestCase)
   private
-    FAskedToSave: Integer;
     FController: TAppController;
     FCommandParentSeen: string;
     FDialogs: TFakeAppDialogs;
@@ -261,7 +260,6 @@ type
     function CrossFolder: string;
     function LazBuildRunCount: Integer;
     procedure LaunchOnce;
-    function SaveNothing: Boolean;
     function LastLazBuildArguments: string;
     procedure FinishLastBuild(AExitCode: Integer);
     function DemoEffectCommand(const ACommandId, AParentOpId: string;
@@ -359,7 +357,6 @@ type
     procedure LaunchingBuildsAgainForAnotherMode;
     procedure RunParametersOfTheProjectAreUsed;
     procedure OptionsAreSavedAndReadAgain;
-    procedure WhatTheWindowKeepsIsSavedBeforeABuild;
     procedure AProjectChangedOutsideIsReadAgain;
     procedure AFailedOrStoppedBuildLaunchesNothing;
     procedure AProgramForAnotherSystemIsNotLaunched;
@@ -389,9 +386,9 @@ type
     procedure StatusSaysCheckingUntilDiscoveryFinishes;
     procedure TheToolchainItemSaysCheckingUntilDiscoveryFinishes;
     procedure ADefinitionJumpOpensForNavigation;
-    procedure ACompletionForAnOlderVersionIsDropped;
-    procedure ACompletionFromAnotherLineIsDropped;
-    procedure ACompletionForTheCurrentTextIsKept;
+    procedure AnAnswerForAnOlderVersionIsDropped;
+    procedure AnAnswerNobodyWaitsForIsDropped;
+    procedure AnAnswerForTheCurrentTextIsKept;
     procedure AnOpenFromTheDialogAfterAJumpIsTheUsers;
     procedure ClosingAProjectRemovesItFromTheStatus;
     procedure StatusNamesTheDefaultModeNotTheFirstOne;
@@ -400,12 +397,20 @@ type
     procedure DiagnosticNavigationKeepsTheProblemsList;
     procedure StoredRecordNavigatesAfterTheOutputRowsAreCleared;
     procedure StoredRelativeRecordResolvesAgainstTheProjectRoot;
+    procedure TheColumnOfTheCompilerCountsBytes;
     procedure StoredRecordWithAnEmptyFileNameRefuses;
     procedure StoredRecordForAMissingFileRefusesWithoutOpening;
     procedure PollFeedsOutputBeforeItTransitionsOnExit;
     procedure ArtifactPublishesOnlyOnExitZeroWithAnExistingFile;
     procedure SaveAsWritesTheChosenPathAndFollowsIt;
     procedure SaveAsCancelledByTheUserWritesNothing;
+    procedure SaveAsTakesTheFormAlong;
+    procedure SaveAsFromTheFormTakesTheUnitAlong;
+    procedure SaveAsAsksBeforeItReplacesAForm;
+    procedure SaveAsRefusesAFileThatIsOpen;
+    procedure SaveAsRefusesANameNoUnitCanHave;
+    procedure AClosedProjectIsNotRun;
+    procedure AQuietSaveSaysNothing;
     procedure SaveAsOverExistingTargetInvalidatesTheArtifact;
     procedure CloseIsRefusedWhenTheUserCancels;
     procedure ClosingIsRefusedAtTheFirstDocumentTheUserCancels;
@@ -2877,6 +2882,7 @@ begin
     Reason));
   AssertTrue(Reason, Options.Save(Reason));
   AssertTrue(FController.RereadProject(FController.Project));
+  AssertTrue(ForceDirectories(SourcePath('data')));
   LaunchOnce;
   AssertEquals('they do not make the program out of date', 1,
     LazBuildRunCount);
@@ -2884,7 +2890,7 @@ begin
   AssertEquals(3, Length(Spec.Arguments));
   AssertEquals('--fast', Spec.Arguments[0]);
   AssertEquals('two words', Spec.Arguments[1]);
-  AssertEquals(ExcludeTrailingPathDelimiter(SourcePath('')),
+  AssertEquals(IncludeTrailingPathDelimiter(SourcePath('')),
     Spec.Arguments[2]);
   AssertEquals(SourcePath('data'), Spec.WorkingDirectory);
   AssertEquals('a=b', RunVariable(Spec, 'MODE'));
@@ -2918,26 +2924,6 @@ begin
   LaunchOnce;
   AssertEquals('the program is built again', 2, LazBuildRunCount);
   Store := nil;
-end;
-
-function TControllerTests.SaveNothing: Boolean;
-begin
-  Inc(FAskedToSave);
-  Result := False;
-end;
-
-procedure TControllerTests.WhatTheWindowKeepsIsSavedBeforeABuild;
-begin
-  AssertTrue('the corpus project must open',
-    FController.OpenProject(CopyCorpusProject));
-  LaunchOnce;
-  FAskedToSave := 0;
-  FController.OnSaveInputs := @SaveNothing;
-  AssertFalse('what cannot be saved is not run',
-    FController.Launch(tlkRun));
-  AssertEquals('it was asked for', 1, FAskedToSave);
-  AssertFalse('nor built', FController.Build);
-  AssertEquals(1, LazBuildRunCount);
 end;
 
 procedure TControllerTests.AProjectChangedOutsideIsReadAgain;
@@ -3175,6 +3161,23 @@ begin
     FEditorSurface.CaretColumn);
 end;
 
+procedure TControllerTests.TheColumnOfTheCompilerCountsBytes;
+var
+  Stored: TCompilerDiagnostic;
+begin
+  AssertTrue(FController.OpenFile(WriteSource('wide.pas',
+    'S := '''#$E5#$90#$8D#$E5#$AD#$97'''; Oops;'#10)));
+  FOutputView.DiagnosticsEnabled := True;
+  FOutputView.AppendLine(DiagnosticLine(SourcePath('wide.pas'), 1, 16,
+    'Identifier not found "Oops"'));
+  AssertTrue(FOutputView.TryDiagnosticAt(0, Stored));
+  AssertTrue(FController.NavigateDiagnosticRecord(Stored));
+  AssertEquals('the caret is before the name', 11,
+    FEditorSurface.CaretColumn);
+  AssertTrue(FController.NavigateDiagnostic(0));
+  AssertEquals('from the output too', 11, FEditorSurface.CaretColumn);
+end;
+
 procedure TControllerTests.StoredRelativeRecordResolvesAgainstTheProjectRoot;
 var
   ActivePath: string;
@@ -3293,8 +3296,8 @@ begin
     FDialogs.SavePrompts);
   AssertEquals('the dialog is offered the current path',
     SourcePath('first.pas'), FDialogs.SuggestedSavePath);
-  AssertEquals('the chosen path receives the edited text', 'unit renamed;',
-    ReadSource('second.pas'));
+  AssertEquals('the chosen path receives the edited text under its name',
+    'unit second;', ReadSource('second.pas'));
   AssertEquals('the original file keeps the text it was opened with',
     'unit first;', ReadSource('first.pas'));
   AssertEquals('the document follows the chosen path',
@@ -3324,6 +3327,126 @@ begin
   AssertTrue('the unsaved edit survives', FController.Document.Modified);
 end;
 
+procedure TControllerTests.SaveAsTakesTheFormAlong;
+const
+  FormText = 'object Form1: TForm1'#10'end'#10;
+begin
+  WriteSource('first.pas', 'unit first;'#10'{$R *.lfm}'#10'end.');
+  WriteSource('first.lfm', FormText);
+  AssertTrue(FController.OpenFile(SourcePath('first.pas')));
+  FDialogs.AcceptSavePath(SourcePath('second.pas'));
+  AssertTrue(FController.SaveAs);
+  AssertEquals('the unit has its new name',
+    'unit second;'#10'{$R *.lfm}'#10'end.', ReadSource('second.pas'));
+  AssertEquals('a form that is not open is copied', FormText,
+    ReadSource('second.lfm'));
+
+  AssertTrue(FController.OpenFile(SourcePath('second.lfm')));
+  AssertTrue(FController.OpenFile(SourcePath('second.pas')));
+  FDialogs.AcceptSavePath(SourcePath('third.pas'));
+  AssertTrue(FController.SaveAs);
+  AssertEquals('one that is open goes along', FormText,
+    ReadSource('third.lfm'));
+  AssertTrue('and stays open under its new name',
+    FController.Documents.IndexOfPath(SourcePath('third.lfm')) >= 0);
+  AssertEquals('nothing is left of the old one', -1,
+    FController.Documents.IndexOfPath(SourcePath('second.lfm')));
+end;
+
+procedure TControllerTests.SaveAsFromTheFormTakesTheUnitAlong;
+begin
+  WriteSource('first.pas', 'unit first;'#10'{$R *.lfm}'#10'end.');
+  WriteSource('first.lfm', 'object Form1: TForm1'#10'end'#10);
+  AssertTrue(FController.OpenFile(SourcePath('first.pas')));
+  AssertTrue(FController.OpenFile(SourcePath('first.lfm')));
+  FDialogs.AcceptSavePath(SourcePath('second'));
+  AssertTrue(FController.SaveAs);
+  AssertEquals('the unit is asked for', SourcePath('first.pas'),
+    FDialogs.SuggestedSavePath);
+  AssertTrue('a missing extension is added',
+    FileExists(SourcePath('second.pas')));
+  AssertTrue(FileExists(SourcePath('second.lfm')));
+  AssertEquals('the form stays the shown half', SourcePath('second.lfm'),
+    FController.Document.Path);
+end;
+
+procedure TControllerTests.SaveAsAsksBeforeItReplacesAForm;
+begin
+  WriteSource('first.pas', 'unit first;'#10'{$R *.lfm}'#10'end.');
+  WriteSource('first.lfm', 'object Form1: TForm1'#10'end'#10);
+  WriteSource('second.lfm', 'object Other: TOther'#10'end'#10);
+  AssertTrue(FController.OpenFile(SourcePath('first.pas')));
+  FDialogs.AcceptSavePath(SourcePath('second.pas'));
+  FDialogs.ConfirmAnswer := False;
+  AssertFalse(FController.SaveAs);
+  AssertTrue('the form is named: ' + FDialogs.ConfirmQuestion,
+    Pos('second.lfm', FDialogs.ConfirmQuestion) > 0);
+  AssertFalse('nothing is written', FileExists(SourcePath('second.pas')));
+  AssertEquals('object Other: TOther'#10'end'#10, ReadSource('second.lfm'));
+end;
+
+procedure TControllerTests.SaveAsRefusesAFileThatIsOpen;
+begin
+  WriteSource('first.pas', 'unit first;');
+  WriteSource('second.pas', 'unit second;');
+  AssertTrue(FController.OpenFile(SourcePath('second.pas')));
+  AssertTrue(FController.OpenFile(SourcePath('first.pas')));
+  FDialogs.AcceptSavePath(SourcePath('second.pas'));
+  FDialogs.Messages.Clear;
+  AssertFalse('one file cannot be open twice', FController.SaveAs);
+  AssertEquals('the reason is told', 1, FDialogs.Messages.Count);
+  AssertTrue(FDialogs.Messages.Text,
+    Pos('second.pas', FDialogs.Messages.Text) > 0);
+  AssertEquals('unit second;', ReadSource('second.pas'));
+end;
+
+procedure TControllerTests.SaveAsRefusesANameNoUnitCanHave;
+begin
+  WriteSource('first.pas', 'unit first;');
+  WriteSource('notes.txt', 'words');
+  AssertTrue(FController.OpenFile(SourcePath('first.pas')));
+  FDialogs.AcceptSavePath(SourcePath('my unit.pas'));
+  FDialogs.Messages.Clear;
+  AssertFalse(FController.SaveAs);
+  AssertEquals(1, FDialogs.Messages.Count);
+  AssertFalse(FileExists(SourcePath('my unit.pas')));
+  AssertTrue(FController.OpenFile(SourcePath('notes.txt')));
+  FDialogs.AcceptSavePath(SourcePath('my notes.txt'));
+  AssertTrue('other files may have any name', FController.SaveAs);
+end;
+
+procedure TControllerTests.AClosedProjectIsNotRun;
+var
+  Path: string;
+begin
+  Path := CopyCorpusProject;
+  AssertTrue(FController.OpenProject(Path));
+  FController.SetStartupProject(Path);
+  FController.CloseProject;
+  AssertEquals('nothing is left to run', '',
+    FController.StartupProjectPath);
+  AssertTrue(FController.OpenProject(Path));
+  FController.SetStartupProject('D:\elsewhere\other.lpi');
+  FController.CloseProject;
+  AssertEquals('another one stays', 'D:\elsewhere\other.lpi',
+    FController.StartupProjectPath);
+end;
+
+procedure TControllerTests.AQuietSaveSaysNothing;
+var
+  Reason: string;
+begin
+  WriteSource('first.pas', 'unit first;');
+  AssertTrue(FController.OpenFile(SourcePath('first.pas')));
+  FEditorSurface.SimulateUserEdit('unit first; // edited');
+  WriteSource('first.pas', 'unit first; // by someone else');
+  FDialogs.Messages.Clear;
+  AssertFalse(FController.SaveQuietly(FController.Document, Reason));
+  AssertTrue('the reason is given back: ' + Reason,
+    Pos('changed on disk', Reason) > 0);
+  AssertEquals('and nobody is asked', 0, FDialogs.Messages.Count);
+end;
+
 procedure TControllerTests.SaveAsOverExistingTargetInvalidatesTheArtifact;
 begin
   WriteSource('first.pas', 'unit first;');
@@ -3337,7 +3460,7 @@ begin
   FDialogs.AcceptSavePath(SourcePath('second.pas'));
   AssertTrue('Save As over an existing target proceeds', FController.SaveAs);
 
-  AssertEquals('the existing target is overwritten', 'unit first;',
+  AssertEquals('the existing target is overwritten', 'unit second;',
     ReadSource('second.pas'));
   AssertFalse('the artifact of the old path is no longer offered',
     FController.ArtifactAvailable);
@@ -4393,53 +4516,64 @@ begin
     FController.StatusItemText(siBuildContext));
 end;
 
-procedure TControllerTests.ACompletionForTheCurrentTextIsKept;
+procedure TControllerTests.AnAnswerForTheCurrentTextIsKept;
 var
-  Path: string;
-  Response: TTyLangResponse;
+  Response, Taken: TTyLangResponse;
 begin
-  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
-  AssertTrue('the unit opens', FController.OpenFile(Path));
-  FController.RequestCompletion(2, 1, 'e');
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the unit opens',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FController.AskLanguage(lrkSignature, 2, 1, 'e');
   Response := Default(TTyLangResponse);
   Response.Outcome := loOk;
   Response.AddItem('end', '', '', 0, 0, 0);
-  FController.HandleLanguageResponse(nil, lrkCompletion, Response);
-  AssertTrue('the answer is pending', FController.CompletionPending);
-  AssertEquals('and whole', 1, Length(FController.TakeCompletion));
+  FController.HandleLanguageResponse(nil, lrkSignature, Response);
+  AssertTrue('the answer is there', FController.TakeAnswer(lrkSignature,
+    Taken));
+  AssertEquals('and whole', 1, Length(Taken.Items));
+  AssertFalse('it is taken once', FController.TakeAnswer(lrkSignature,
+    Taken));
 end;
 
-procedure TControllerTests.ACompletionForAnOlderVersionIsDropped;
+procedure TControllerTests.AnAnswerForAnOlderVersionIsDropped;
 var
-  Path: string;
-  Response: TTyLangResponse;
+  Response, Taken: TTyLangResponse;
 begin
-  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
-  AssertTrue('the unit opens', FController.OpenFile(Path));
-  FController.RequestCompletion(2, 1, 'e');
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the unit opens',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FController.AskLanguage(lrkSignature, 2, 1, 'e');
+  FController.AskLanguage(lrkCompletion, 2, 1, 'e');
   FController.Document.ReplaceText(UnicodeString('unit here;'#10'end;'#10));
   Response := Default(TTyLangResponse);
   Response.Outcome := loOk;
   Response.AddItem('end', '', '', 0, 0, 0);
+  FController.HandleLanguageResponse(nil, lrkSignature, Response);
+  AssertFalse('the edit made the answer stale',
+    FController.TakeAnswer(lrkSignature, Taken));
   FController.HandleLanguageResponse(nil, lrkCompletion, Response);
-  AssertFalse('the edit made the answer stale', FController.CompletionPending);
-  AssertEquals('so nothing is taken', 0, Length(FController.TakeCompletion));
+  AssertTrue('the names stay the same while a word is typed on',
+    FController.TakeAnswer(lrkCompletion, Taken));
 end;
 
-procedure TControllerTests.ACompletionFromAnotherLineIsDropped;
+procedure TControllerTests.AnAnswerNobodyWaitsForIsDropped;
 var
-  Path: string;
-  Response: TTyLangResponse;
+  Response, Taken: TTyLangResponse;
 begin
-  Path := WriteSource('here.pas', 'unit here;'#10'end.'#10);
-  AssertTrue('the unit opens', FController.OpenFile(Path));
-  FController.RequestCompletion(2, 1, 'e');
-  FController.NoteCaretLine(1);
+  AssertTrue('the corpus project must open',
+    FController.OpenProject(CopyCorpusProject));
+  AssertTrue('the unit opens',
+    FController.OpenFile(FController.Project.Units[0].Path));
+  FController.AskLanguage(lrkCompletion, 2, 1, 'e');
+  FController.ForgetAnswer(lrkCompletion);
   Response := Default(TTyLangResponse);
   Response.Outcome := loOk;
   Response.AddItem('end', '', '', 0, 0, 0);
   FController.HandleLanguageResponse(nil, lrkCompletion, Response);
-  AssertFalse('the caret left the line', FController.CompletionPending);
+  AssertFalse('nobody waits for it any more',
+    FController.TakeAnswer(lrkCompletion, Taken));
 end;
 
 procedure TControllerTests.ADefinitionJumpOpensForNavigation;
@@ -11944,7 +12078,7 @@ begin
   FController.Document.ReplaceText(FController.Document.Text + '/');
   FController.Poll;
   AssertTrue('the completion is asked for',
-    FController.RequestCompletion(1, 1, ''));
+    FController.AskLanguage(lrkCompletion, 1, 1, ''));
   AssertEquals('against the text just typed', Changes + 1,
     LanguageWrites(FProcesses, 'change'));
 end;

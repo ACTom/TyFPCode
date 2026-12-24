@@ -32,8 +32,8 @@ object TyExportFlowFrame: TTyExportFlowFrame
     Align = alBottom
     Caption = ''
     StyleClass = 'plain'
-    TabOrder = 1
-    object NextButton: TTyButton
+    TabOrder = 2
+    object CancelButton: TTyButton
       Left = 532
       Height = 28
       Top = 8
@@ -42,11 +42,23 @@ object TyExportFlowFrame: TTyExportFlowFrame
       BorderSpacing.Top = 8
       BorderSpacing.Right = 12
       BorderSpacing.Bottom = 8
+      Caption = 'Cancel'
+      TabOrder = 2
+    end
+    object NextButton: TTyButton
+      Left = 428
+      Height = 28
+      Top = 8
+      Width = 96
+      Align = alRight
+      BorderSpacing.Top = 8
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 8
       Caption = 'Next'
       TabOrder = 0
     end
     object BackButton: TTyButton
-      Left = 428
+      Left = 324
       Height = 28
       Top = 8
       Width = 96
@@ -76,6 +88,6 @@ object TyExportFlowFrame: TTyExportFlowFrame
     Align = alClient
     BorderSpacing.Left = 16
     BorderSpacing.Right = 16
-    TabOrder = 2
+    TabOrder = 1
   end
 end

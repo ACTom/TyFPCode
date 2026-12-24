@@ -41,6 +41,13 @@ type
     procedure ChangesAreAppliedToTheFileAsItIsNow;
     procedure AValueLazarusInventedIsOffered;
     procedure WhatOnlyLazarusEditsIsCounted;
+    procedure RemovingAModeKeepsTheOverridesOfACountedList;
+    procedure OverridesOfTheSessionAreNoModes;
+    procedure OnlyNumbersHideMessages;
+    procedure AModeWithoutOptionsGetsTheirVersion;
+    procedure ACopiedModeKeepsItsLines;
+    procedure OldFilesAreReadAsLazarusReadsThem;
+    procedure WhatOldFilesKeepOtherwiseIsRefused;
   end;
 
 implementation
@@ -512,6 +519,165 @@ begin
     'edits: 1)', FStore.Remark(OptCustom));
   Load(OneMode);
   AssertEquals('', FStore.Remark(OptCustom));
+end;
+
+function Counted: string;
+begin
+  Result := StringReplace(TwoModes, '<Version Value="12"/>',
+    '<Version Value="11"/>', []);
+  Result := StringReplace(Result, '<BuildModes>', '<BuildModes Count="2">',
+    []);
+  Result := StringReplace(Result, '<Item Name="Default"',
+    '<Item1 Name="Default"', []);
+  Result := StringReplace(Result, '<Item Name="Debug">',
+    '<Item2 Name="Debug">', []);
+  Result := StringReplace(Result, '        </CompilerOptions>'#10 +
+    '      </Item>', '        </CompilerOptions>'#10'      </Item2>', []);
+end;
+
+procedure TLpiOptionTests.RemovingAModeKeepsTheOverridesOfACountedList;
+var
+  Reason, Text: string;
+begin
+  Load(Counted);
+  AssertEquals('Default,Debug', string.Join(',', FOptions.Modes));
+  AssertTrue(FOptions.RemoveMode('Default', Reason));
+  Text := FOptions.AppliedTo(Counted);
+  AssertTrue('the overrides keep their name: ' + Text,
+    Pos('<SharedMatrixOptions Count="1">', Text) > 0);
+  AssertTrue('the other mode is the first', Pos('<Item1 Name="Debug"', Text)
+    > 0);
+  AssertTrue(Pos('<BuildModes Count="1">', Text) > 0);
+  Load(Text);
+  AssertEquals('Debug', string.Join(',', FOptions.Modes));
+end;
+
+procedure TLpiOptionTests.OverridesOfTheSessionAreNoModes;
+var
+  Reason, Text: string;
+begin
+  Text := StringReplace(TwoModes, '    </BuildModes>',
+    '      <SessionMatrixOptions Count="1">'#10 +
+    '        <Item1 ID="2" Modes="Debug" Value="-gh"/>'#10 +
+    '      </SessionMatrixOptions>'#10'    </BuildModes>', []);
+  Load(Text);
+  AssertEquals('Default,Debug', string.Join(',', FOptions.Modes));
+  FOptions.Mode := '';
+  Put(OptRangeChecks, OptionOn);
+  AssertTrue(FOptions.AddMode('New', 'Default', Reason));
+  Text := FOptions.AppliedTo(Text);
+  AssertTrue('nothing is written into them: ' + Text,
+    Pos('      <SessionMatrixOptions Count="1">'#10 +
+    '        <Item1 ID="2" Modes="Debug" Value="-gh"/>'#10 +
+    '      </SessionMatrixOptions>'#10, Text) > 0);
+  AssertTrue('the new mode has its name', Pos('<Item Name="New"', Text) > 0);
+end;
+
+procedure TLpiOptionTests.OnlyNumbersHideMessages;
+var
+  Reason: string;
+begin
+  Load(OneMode);
+  Put(OptHiddenMessages, '5024, 5025;6058');
+  AssertEquals('5024'#10'5025'#10'6058', FStore.Value(OptHiddenMessages));
+  AssertFalse(FOptions.SetValue(OptHiddenMessages, '5024'#10'unused',
+    Reason));
+  AssertEquals('Messages are told by their numbers, such as 5024.', Reason);
+  AssertFalse(FOptions.SetValue(OptHiddenMessages, '-5', Reason));
+  AssertEquals('nothing changed', '5024'#10'5025'#10'6058',
+    FStore.Value(OptHiddenMessages));
+end;
+
+procedure TLpiOptionTests.AModeWithoutOptionsGetsTheirVersion;
+var
+  Text: string;
+begin
+  Text := StringReplace(OneMode, '    <RequiredPackages>',
+    '    <BuildModes>'#10'      <Item Name="Default" Default="True"/>'#10 +
+    '      <Item Name="Bare"/>'#10'    </BuildModes>'#10 +
+    '    <RequiredPackages>', []);
+  Load(Text);
+  FOptions.Mode := 'Bare';
+  Put(OptRangeChecks, OptionOn);
+  AssertTrue(FOptions.AppliedTo(Text), Pos(
+    '        <CompilerOptions>'#10 +
+    '          <Version Value="11"/>'#10 +
+    '          <CodeGeneration>'#10, FOptions.AppliedTo(Text)) > 0);
+  Put(OptRangeChecks, OptionOff);
+  AssertEquals('and back again', Text, FOptions.AppliedTo(Text));
+end;
+
+procedure TLpiOptionTests.ACopiedModeKeepsItsLines;
+var
+  Reason: string;
+begin
+  Load(TwoModes);
+  AssertTrue(FOptions.AddMode('Copy', 'Debug', Reason));
+  AssertEquals('-dBASE'#10'-dDEBUG', FOptions.ValueIn('Copy', OptCustom));
+  AssertTrue(FOptions.RemoveMode('Default', Reason));
+  AssertEquals('-dBASE'#10'-dDEBUG', FOptions.ValueIn('Debug', OptCustom));
+  AssertEquals('-dBASE'#10'-dDEBUG', FOptions.ValueIn('Copy', OptCustom));
+end;
+
+function Old(AProject, AOptions: Integer; const AMore: string): string;
+begin
+  Result := StringReplace(OneMode, '<Version Value="12"/>',
+    Format('<Version Value="%d"/>', [AProject]), []);
+  Result := StringReplace(Result, '    <Version Value="11"/>'#10 +
+    '    <PathDelim', Format('    <Version Value="%d"/>'#10'    <PathDelim',
+    [AOptions]), []);
+  Result := StringReplace(Result, '      <Title Value="demo"/>'#10,
+    '      <Title Value="demo"/>'#10 + AMore, []);
+end;
+
+procedure TLpiOptionTests.OldFilesAreReadAsLazarusReadsThem;
+begin
+  Load(Old(9, 11, '      <UseXPManifest Value="True"/>'#10 +
+    '      <XPManifest>'#10'        <DpiAware Value="True"/>'#10 +
+    '        <ExecutionLevel Value="2"/>'#10'      </XPManifest>'#10));
+  AssertEquals('True', FStore.Value(OptDpiAware));
+  AssertEquals('requireAdministrator', FStore.Value(OptExecutionLevel));
+  Load(Old(12, 8, ''));
+  AssertEquals('short strings were the default', OptionOff,
+    FStore.Value(OptAnsiStrings));
+  AssertEquals('line numbers brought the debug information', OptionOn,
+    FStore.Value(OptDebugInfo));
+end;
+
+procedure TLpiOptionTests.WhatOldFilesKeepOtherwiseIsRefused;
+
+  function Other(const AId: string): string;
+  var
+    Option: TTyOption;
+  begin
+    for Option in FStore.Options do
+      if Option.Id = AId then
+      begin
+        if Option.Kind = okSwitch then
+          Exit(SwitchText(FStore.Value(AId) <> OptionOn));
+        Exit(Option.Choices[High(Option.Choices)]);
+      end;
+    Result := '';
+  end;
+
+const
+  Kept: array[0..4] of string = (OptDpiAware, OptExecutionLevel,
+    OptAnsiStrings, OptDebugInfo, OptDebugKind);
+var
+  Id, Reason: string;
+begin
+  Load(Old(9, 8, ''));
+  for Id in Kept do
+  begin
+    AssertFalse(Id, FOptions.SetValue(Id, Other(Id), Reason));
+    AssertTrue(Reason, Pos('older Lazarus', Reason) > 0);
+  end;
+  Put(OptRangeChecks, OptionOn);
+  Put(OptTitle, 'other');
+  Load(Old(9, 4, ''));
+  AssertFalse('hardly anything is where it was', FOptions.SetValue(
+    OptRangeChecks, OptionOn, Reason));
+  Put(OptTitle, 'other');
 end;
 
 initialization

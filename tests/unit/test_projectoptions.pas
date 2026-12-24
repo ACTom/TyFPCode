@@ -10,12 +10,21 @@ uses
   tyfpcode.app.projectoptions, tyfpcode.design.formunit;
 
 type
+  TOptionTexts = class(TInterfacedObject, ITyProjectTexts)
+  public
+    Refused: string;
+    function Read(const APath: string; out AText: string): Boolean;
+    function Write(const APath, AText: string;
+      out AReason: string): Boolean;
+  end;
+
   TProjectOptionsTests = class(TTestCase)
   private
     FOptions: TTyProjectOptions;
     FProject: TTyProject;
     FRoot: string;
     FStore: ITyOptionStore;
+    FTexts: TOptionTexts;
     function Form(const AName: string): TTyCreatedForm;
     function Names(const AForms: TTyCreatedForms): string;
     function Text(const AName: string): string;
@@ -35,20 +44,16 @@ type
     procedure AUnitThatJoinsMeanwhileStays;
     procedure DiscardingForgetsEverything;
     procedure AFileThatIsGoneIsReported;
+    procedure AFormThatJoinsMeanwhileIsCreated;
+    procedure AFormThatLeavesMeanwhileIsNot;
+    procedure TheProgramLinksWhatIsSwitchedOn;
+    procedure AProjectFileThatCannotBeWrittenChangesNothing;
   end;
 
 implementation
 
 uses
   test_support, tyfpcode.lazarus.lpibook, tyfpcode.lazarus.lpiprovider;
-
-type
-  TOptionTexts = class(TInterfacedObject, ITyProjectTexts)
-  public
-    function Read(const APath: string; out AText: string): Boolean;
-    function Write(const APath, AText: string;
-      out AReason: string): Boolean;
-  end;
 
 const
   ProjectText =
@@ -100,8 +105,11 @@ function TOptionTexts.Write(const APath, AText: string;
   out AReason: string): Boolean;
 begin
   AReason := '';
-  WriteTestFile(APath, AText);
-  Result := True;
+  Result := APath <> Refused;
+  if Result then
+    WriteTestFile(APath, AText)
+  else
+    AReason := 'refused';
 end;
 
 procedure TProjectOptionsTests.SetUp;
@@ -133,7 +141,8 @@ begin
   FreeAndNil(FProject);
   AssertTrue(Reason, TTyLpiProvider.TryOpen(FRoot + 'demo.lpi', FProject,
     Reason));
-  FOptions := TTyProjectOptions.Create(TOptionTexts.Create, FProject);
+  FTexts := TOptionTexts.Create;
+  FOptions := TTyProjectOptions.Create(FTexts, FProject);
   FStore := FOptions;
 end;
 
@@ -277,6 +286,59 @@ begin
   AssertEquals('The project file ' + FRoot + 'demo.lpi could not be read.',
     Reason);
   AssertTrue('the changes are kept', FOptions.Modified);
+end;
+
+procedure TProjectOptionsTests.AFormThatJoinsMeanwhileIsCreated;
+begin
+  FOptions.SetForms([Form('B'), Form('A')]);
+  WriteTestFile(FRoot + 'demo.lpr', StringReplace(ProgramText,
+    '  Application.Run;', '  Application.CreateForm(TC, C);'#10 +
+    '  Application.Run;', []));
+  Save;
+  AssertHas('all of them', '  Application.CreateForm(TB, B);'#10 +
+    '  Application.CreateForm(TA, A);'#10 +
+    '  Application.CreateForm(TC, C);'#10, Text('demo.lpr'));
+  AssertEquals('B;A;C;', Names(FOptions.Forms));
+end;
+
+procedure TProjectOptionsTests.AFormThatLeavesMeanwhileIsNot;
+begin
+  FOptions.SetForms([Form('B'), Form('A')]);
+  WriteTestFile(FRoot + 'demo.lpr', StringReplace(ProgramText,
+    '  Application.CreateForm(TA, A);'#10, '', []));
+  Save;
+  AssertEquals('it does not come back', 0, Pos('CreateForm(TA',
+    Text('demo.lpr')));
+  AssertHas('the new one is there', 'CreateForm(TB, B)', Text('demo.lpr'));
+end;
+
+procedure TProjectOptionsTests.TheProgramLinksWhatIsSwitchedOn;
+begin
+  Put(OptUseVersion, OptionOn);
+  Save;
+  AssertHas('the resources are linked', 'program demo;'#10#10'{$R *.res}'#10,
+    Text('demo.lpr'));
+  Put(OptManifest, OptionOn);
+  Save;
+  AssertEquals('once', Pos('{$R *.res}', Text('demo.lpr')),
+    LastDelimiter('{', Text('demo.lpr')));
+end;
+
+procedure TProjectOptionsTests.
+  AProjectFileThatCannotBeWrittenChangesNothing;
+var
+  Reason: string;
+begin
+  FTexts.Refused := FRoot + 'demo.lpi';
+  Put(OptTitle, 'Other');
+  FOptions.SetForms([Form('B'), Form('A')]);
+  AssertFalse(FOptions.Save(Reason));
+  AssertEquals('refused', Reason);
+  AssertEquals('the program neither', ProgramText, Text('demo.lpr'));
+  FTexts.Refused := FRoot + 'demo.lpr';
+  AssertFalse(FOptions.Save(Reason));
+  AssertEquals('both or none', ProjectText, Text('demo.lpi'));
+  AssertTrue('nothing is lost', FOptions.Modified);
 end;
 
 initialization
