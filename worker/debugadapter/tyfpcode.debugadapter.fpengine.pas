@@ -512,7 +512,7 @@ end;
 
 procedure TTyFpDebugEngine.HandleLaunch(const ARequest: TTyDebugRequest);
 var
-  Index: Integer;
+  Index, Mark: Integer;
   Launch: TTyDebugLaunch;
   Reason: string;
   Response: TTyDebugResponse;
@@ -542,6 +542,18 @@ begin
   for Index := 0 to High(Launch.Arguments) do
     FController.Params.Add(Launch.Arguments[Index]);
   FController.WorkingDirectory := Launch.WorkingDirectory;
+  FController.Environment.Clear;
+  if Length(Launch.Environment) > 0 then
+    for Index := 1 to GetEnvironmentVariableCount do
+      FController.Environment.Add(string(GetEnvironmentString(Index)));
+  for Index := 0 to High(Launch.Environment) do
+  begin
+    Mark := Pos('=', Launch.Environment[Index]);
+    if Mark > 1 then
+      FController.Environment.Values[Copy(Launch.Environment[Index], 1,
+        Mark - 1)] := Copy(Launch.Environment[Index], Mark + 1,
+        Length(Launch.Environment[Index]));
+  end;
   FController.CurrentProcess.Config.StdInRedirFile := 'NUL';
   if Launch.OutputPath <> '' then
   begin

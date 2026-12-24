@@ -117,7 +117,7 @@ begin
         TTyFontComboBox(FEditor).FixedPitchOnly := True;
         TTyFontComboBox(FEditor).OnChange := @HandleChange;
       end;
-    okFolder:
+    okFolder, okPath:
       begin
         FEditor := TTyDirectoryEdit.Create(Self);
         TTyDirectoryEdit(FEditor).OnExit := @HandleExit;
@@ -131,15 +131,15 @@ begin
         TTyFileNameEdit(FEditor).OnKeyDown := @HandleKeyDown;
         TTyFileNameEdit(FEditor).OnAcceptFileName := @HandleAccept;
       end;
-    okList, okFolderList:
+    okList, okFolderList, okPathList:
       begin
         FEditor := TTyOptionListFrame.Create(Self);
-        TTyOptionListFrame(FEditor).UseFolders(FKind = okFolderList);
+        TTyOptionListFrame(FEditor).UseFolders(FKind <> okList);
         TTyOptionListFrame(FEditor).OnChange := @HandleChange;
       end;
   end;
   FEditor.Name := 'OptionEditor';
-  if FKind in [okList, okFolderList] then
+  if FKind in [okList, okFolderList, okPathList] then
   begin
     EditorHost.Height := Scale96ToForm(ListHeight);
     FEditor.Align := alClient;
@@ -197,7 +197,7 @@ begin
         TTyNumericEdit(FEditor).Text := ''
       else
         TTyNumericEdit(FEditor).Value := StrToIntDef(AValue, 0);
-    okText, okFolder, okFile:
+    okText, okFolder, okFile, okPath:
       TTyCustomEdit(FEditor).Text := AValue;
     okChoice:
       begin
@@ -208,7 +208,7 @@ begin
       end;
     okFont:
       TTyFontComboBox(FEditor).SelectedFont := AValue;
-    okList, okFolderList:
+    okList, okFolderList, okPathList:
       TTyOptionListFrame(FEditor).Value := AValue;
   end;
 end;
@@ -219,14 +219,14 @@ begin
   case FKind of
     okSwitch:
       Result := SwitchText(TTyToggleSwitch(FEditor).Checked);
-    okNumber, okText, okFolder, okFile:
+    okNumber, okText, okFolder, okFile, okPath:
       Result := Trim(TTyCustomEdit(FEditor).Text);
     okChoice:
       if TTyComboBox(FEditor).ItemIndex >= 0 then
         Result := FOption.Choices[TTyComboBox(FEditor).ItemIndex];
     okFont:
       Result := TTyFontComboBox(FEditor).SelectedFont;
-    okList, okFolderList:
+    okList, okFolderList, okPathList:
       Result := TTyOptionListFrame(FEditor).Value;
   end;
 end;

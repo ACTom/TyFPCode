@@ -36,9 +36,11 @@ uses
   tyfpcode.build.outputchannels,
   tyfpcode.multiview.registry, tyfpcode.multiview.undo,
   tyfpcode.multiview.adapter, tyfpcode.multiview.reconcile,
-  tyfpcode.app.externalchange, tyfpcode.app.projectunits;
+  tyfpcode.app.externalchange, tyfpcode.app.projectoptions,
+  tyfpcode.app.projectunits;
 
 const
+  ProjectLookEveryMs = 1000;
   OutputPaceMs = QWord(250);
   LanguageSettleMs = QWord(250);
   OutlineRecalled = Int64(-1);
@@ -298,6 +300,7 @@ type
     Items: TTyLangItems;
   end;
 
+  TTySaveInputsFunc = function: Boolean of object;
   TTyDocumentEvent = procedure(ADocument: TTyDocument) of object;
 
   TAppController = class
@@ -326,7 +329,9 @@ type
     FCreatedProject: string;
     FCreationFolder: string;
     FCreatingItem: Boolean;
+    FProjectLookedAt: QWord;
     FProjectRevision: Integer;
+    FProjectStamp: string;
     FProjectUnits: TTyProjectUnits;
     FTexts: ITyProjectTexts;
     FPendingDocLookups: array of TTyPendingDocLookup;
@@ -386,6 +391,7 @@ type
     FPrimaryConfigPath: string;
     FBuildsBeforeLaunch: Boolean;
     FOnBeforeSave: TTyDocumentEvent;
+    FOnSaveInputs: TTySaveInputsFunc;
     FProcesses: ITyProcessFactory;
     FProductVersion: string;
     FProject: TTyProject;
@@ -495,12 +501,14 @@ type
     procedure FreeViewGraphs;
     procedure HandleEditorCommit(const AText: UnicodeString);
     procedure NoteGroupProblem(const APath, AReason: string);
-    function FindLoadedProject(const APath: string): TTyProject;
     function RecordedArtifact(const AProjectPath: string): string;
     procedure RecordArtifact(const AProjectPath, AArtifact: string);
     function BuildChoiceOf(AProject: TTyProject): string;
     function BuildModeOf(AProject: TTyProject): string;
     function LaunchIsFresh(AProject: TTyProject): Boolean;
+    function LaunchPlan(const AArtifact, ARoot: string): TRunPlan;
+    function StampOf(AProject: TTyProject): string;
+    procedure PollProjectFile;
     function StartLaunch(AKind: TTyLaunchKind): Boolean;
     procedure ContinueLaunch;
     function ModifiedUnitCountOf(AProject: TTyProject): Integer;
@@ -581,6 +589,7 @@ type
       AGraph: TTyWorkspaceGraph): string;
     function ResolveToolchain(out AToolchain: TFpcToolchain): Boolean;
     function SaveAffectedInputs: Boolean;
+    function SaveOutside: Boolean;
     function TaskIsRunning: Boolean;
     function TerminalIsRunning: Boolean;
     function ToolchainBanner(const AToolchain: TFpcToolchain): string;
@@ -750,6 +759,11 @@ type
       APackage: string): string;
     function AddToProject(const APath: string): Boolean;
     function RemoveFromProject(const APath: string): Boolean;
+    function KnownPackages: TStringArray;
+    function PackageNameOf(const AKnown: string): string;
+    function FindLoadedProject(const APath: string): TTyProject;
+    function NewProjectOptions: TTyProjectOptions;
+    function RereadProject(AProject: TTyProject): Boolean;
     function SaveAll: Boolean;
     function TakeCreatedProject: string;
     function TakeCreatedDesign: string;
@@ -760,6 +774,8 @@ type
     property PrimaryConfigPath: string read FPrimaryConfigPath;
     property OnBeforeSave: TTyDocumentEvent read FOnBeforeSave
       write FOnBeforeSave;
+    property OnSaveInputs: TTySaveInputsFunc read FOnSaveInputs
+      write FOnSaveInputs;
     function LazarusFolder: string;
     function LocatedLazBuild: string;
     function ActiveNeedsReconciliation: Boolean;
@@ -3813,8 +3829,91 @@ begin
       Exit(False);
 end;
 
+function TAppController.KnownPackages: TStringArray;
+begin
+  Result := PackageLinks.Known;
+end;
+
+function TAppController.PackageNameOf(const AKnown: string): string;
+var
+  Package: TTyPackage;
+  Reason: string;
+begin
+  Result := AKnown;
+  if not TTyLpkProvider.TryOpen(PackageLinks.Locate(AKnown), Package,
+    Reason) then
+    Exit;
+  if Package.Name <> '' then
+    Result := Package.Name;
+  Package.Free;
+end;
+
+function TAppController.NewProjectOptions: TTyProjectOptions;
+begin
+  Result := nil;
+  if Assigned(FProject) then
+    Result := TTyProjectOptions.Create(FTexts, FProject);
+end;
+
+function TAppController.RereadProject(AProject: TTyProject): Boolean;
+var
+  Index: Integer;
+  Now_: TTyProject;
+  Reason: string;
+begin
+  Result := TTyLpiProvider.TryOpen(AProject.Path, Now_, Reason);
+  if not Result then
+    Exit;
+  try
+    if AProject.OriginalBytes = Now_.OriginalBytes then
+      Exit;
+    AProject.Assume(Now_);
+  finally
+    Now_.Free;
+  end;
+  LoadDefaultPackages(AProject);
+  if (AProject = FProject) and (FActiveConfiguration <> '') then
+  begin
+    Index := AProject.BuildModeCount - 1;
+    while (Index >= 0) and not SameText(AProject.BuildModes[Index].Name,
+      FActiveConfiguration) do
+      Dec(Index);
+    if Index < 0 then
+      FActiveConfiguration := '';
+  end;
+  NoteProjectChanged;
+end;
+
+function TAppController.StampOf(AProject: TTyProject): string;
+var
+  Found: TSearchRec;
+begin
+  Result := '';
+  if not Assigned(AProject) or
+    (FindFirst(AProject.Path, faAnyFile, Found) <> 0) then
+    Exit;
+  Result := Format('%s|%d|%d', [AProject.Path, Found.Time, Found.Size]);
+  FindClose(Found);
+end;
+
+procedure TAppController.PollProjectFile;
+var
+  Stamp: string;
+begin
+  if not Assigned(FProject) or
+    (GetTickCount64 < FProjectLookedAt + ProjectLookEveryMs) then
+    Exit;
+  FProjectLookedAt := GetTickCount64;
+  Stamp := StampOf(FProject);
+  if (Stamp = '') or (Stamp = FProjectStamp) then
+    Exit;
+  FProjectStamp := Stamp;
+  RereadProject(FProject);
+end;
+
 procedure TAppController.NoteProjectChanged;
 begin
+  FProjectStamp := StampOf(FProject);
   Inc(FProjectRevision);
   RenewAnalysisContext;
 end;
@@ -7517,6 +7616,11 @@ begin
   Result := True;
 end;
 
+function TAppController.SaveOutside: Boolean;
+begin
+  Result := not Assigned(FOnSaveInputs) or FOnSaveInputs();
+end;
+
 function TAppController.SaveAffectedInputs: Boolean;
 var
   Half: TTyDocument;
@@ -7603,7 +7707,7 @@ begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
   end;
-  if not SaveAffectedInputs then
+  if not SaveOutside or not SaveAffectedInputs then
     Exit;
   if not ResolveToolchain(Toolchain) then
   begin
@@ -7708,6 +7812,7 @@ begin
     FGraph.AddProject(Opened);
   end;
   LoadDefaultPackages(FProject);
+  FProjectStamp := StampOf(FProject);
   Result := True;
   FStartupProjectPath := FProject.Path;
   MainPath := FProject.MainUnitPath;
@@ -7894,6 +7999,8 @@ var
 begin
   Result := False;
   FLaunchAfterBuild := tlkNone;
+  if not SaveOutside then
+    Exit;
   Target := FindLoadedProject(RunTargetPath);
   if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) or
     Debugging or (not Assigned(Target) and CanRun) then
@@ -8172,7 +8279,7 @@ begin
   end;
   if not ResolveLaunchTarget(Artifact, RunRoot) then
     Exit;
-  Plan := TLocalRunPlanner.Plan(Artifact, RunRoot);
+  Plan := LaunchPlan(Artifact, RunRoot);
   Inc(FDebugSessions);
   FDebugOutputPath := IncludeTrailingPathDelimiter(GetTempDir(False)) +
     Format('tyfpcode-debug-%d-%d.txt', [GetProcessID, FDebugSessions]);
@@ -8183,6 +8290,10 @@ begin
   Request.ExecutablePath := Plan.ProcessSpec.Executable;
   Request.Arguments := Copy(Plan.ProcessSpec.Arguments);
   Request.WorkingDirectory := Plan.ProcessSpec.WorkingDirectory;
+  SetLength(Request.Environment, Length(Plan.ProcessSpec.Environment));
+  for Index := 0 to High(Request.Environment) do
+    Request.Environment[Index] := Plan.ProcessSpec.Environment[Index].Name +
+      '=' + Plan.ProcessSpec.Environment[Index].Value;
   Request.OutputPath := FDebugOutputPath;
   if not Assigned(FDebug) then
     FDebug := TTyDebugClient.Create(FProcesses, DebugAdapterPath);
@@ -8787,6 +8898,21 @@ begin
   Result := True;
 end;
 
+function TAppController.LaunchPlan(const AArtifact,
+  ARoot: string): TRunPlan;
+var
+  Target: TTyProject;
+begin
+  Target := nil;
+  if RunTargetPath <> '' then
+    Target := FindLoadedProject(RunTargetPath);
+  if Assigned(Target) then
+    Result := TLocalRunPlanner.PlanProject(AArtifact, Target.Path,
+      Target.Run)
+  else
+    Result := TLocalRunPlanner.Plan(AArtifact, ARoot);
+end;
+
 function TAppController.Run: Boolean;
 var
   HookRun: TTyTaskRun;
@@ -8813,7 +8939,7 @@ begin
   FExitObserved := False;
   FOutputChannels.View(tocRun).Clear;
 
-  Plan := TLocalRunPlanner.Plan(Artifact, RunRoot);
+  Plan := LaunchPlan(Artifact, RunRoot);
 
   Hooks := FTaskStore.LaunchHooks;
   FPendingPostRun := Hooks.PostRunTask;
@@ -9112,6 +9238,7 @@ begin
       FBuildAllNext := 0;
     end;
   end;
+  PollProjectFile;
   ContinueLaunch;
   if not Assigned(FRunner) then
     Exit;

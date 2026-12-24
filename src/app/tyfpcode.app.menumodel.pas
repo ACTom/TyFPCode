@@ -194,6 +194,8 @@ begin
   List(MenuListModes, MenuBuildMode);
   List(MenuListPlatforms, MenuPlatform);
   Commands(['workbench.addcompiler', 'workbench.launch']);
+  Line;
+  Commands(['workbench.projectoptions']);
   Close;
 
   Open('run', MenuRun);
@@ -205,7 +207,8 @@ begin
   Line;
   Commands(['workbench.build', 'workbench.rebuild', 'workbench.buildall']);
   Line;
-  Commands(['workbench.runprofile', 'workbench.deploy']);
+  Commands(['workbench.runparameters', 'workbench.runprofile',
+    'workbench.deploy']);
   Close;
 
   Open('tools', MenuTools);

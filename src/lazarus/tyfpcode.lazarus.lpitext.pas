@@ -41,11 +41,34 @@ type
       const ALines: TStringArray);
     procedure AddListed(AList: Integer; const AName: string;
       AFirst: Integer; const ALines: TStringArray);
+    procedure RenameElement(AElement: Integer; const AName: string);
     procedure RemoveListed(AList, AElement: Integer; const AName: string;
       AFirst: Integer);
     procedure AddFolderTo(ACompilerOptions: Integer; const AFolder: string);
+    procedure Cut(AElement: Integer);
+    procedure CutEmpty(AElement: Integer);
+    procedure PutAttribute(AElement: Integer; const AName, AValue: string);
+    function BeforeIn(AParent: Integer; const APath, AName: string): Integer;
+    function Find(const APath: string; out ADeepest: Integer;
+      out AMissing: string): Integer;
+    function NthChild(AParent, ANumber: Integer): Integer;
+    function PathOf(AElement: Integer): string;
   public
     constructor Create(const AText: string);
+    function CountAt(const APath: string): Integer;
+    function HasAt(const APath: string): Boolean;
+    function NamesAt(const APath: string): TStringArray;
+    function ValueAt(const APath: string;
+      const ADefault: string = ''): string;
+    function BlockAt(const APath: string): TStringArray;
+    function KeepsCounts: Boolean;
+    procedure SetValueAt(const APath, AValue: string);
+    procedure DeleteValueAt(const APath: string);
+    procedure DeleteAt(const APath: string);
+    procedure PutBlockAt(const APath: string; const ABlock: TStringArray);
+    procedure AppendAt(const AList, AName: string; AFirst: Integer;
+      const ALines: TStringArray);
+    procedure DropAt(const AList, AName: string; AFirst, ANumber: Integer);
     function AddUnit(const APath, AUnitName, AComponentName,
       ABaseClass: string): Boolean;
     function RemoveUnit(const APath: string): Boolean;
@@ -59,18 +82,22 @@ type
 
 implementation
 
+uses
+  tyfpcode.lazarus.lpiorder;
+
 const
   RootName = 'CONFIG';
   OptionsName = 'ProjectOptions';
   CompilerName = 'CompilerOptions';
   NameEnds = [#0..' ', '>', '/', '='];
+  LastVersionWithCounts = 11;
 
 function Escaped(const AText: string): string;
 begin
   Result := StringReplace(AText, '&', '&amp;', [rfReplaceAll]);
   Result := StringReplace(Result, '<', '&lt;', [rfReplaceAll]);
-  Result := StringReplace(Result, '>', '&gt;', [rfReplaceAll]);
   Result := StringReplace(Result, '"', '&quot;', [rfReplaceAll]);
+  Result := StringReplace(Result, '''', '&apos;', [rfReplaceAll]);
 end;
 
 function Unescaped(const AText: string): string;
@@ -167,13 +194,11 @@ begin
   FProblem := '';
   Open := -1;
   Position := 1;
-  while Position <= Length(FText) do
+  while True do
   begin
-    if FText[Position] <> '<' then
-    begin
-      Inc(Position);
-      Continue;
-    end;
+    Position := Pos('<', FText, Position);
+    if Position = 0 then
+      Break;
     Start := Position;
     if At('<!--') then
       SkipPast('-->')
@@ -227,9 +252,31 @@ end;
 function TTyLpiText.Child(AParent: Integer; const AName: string): Integer;
 begin
   for Result := AParent + 1 to High(FElements) do
+  begin
+    if FElements[Result].Parent < AParent then
+      Break;
     if (FElements[Result].Parent = AParent) and
       (FElements[Result].Name = AName) then
       Exit;
+  end;
+  Result := -1;
+end;
+
+function TTyLpiText.NthChild(AParent, ANumber: Integer): Integer;
+var
+  Seen: Integer;
+begin
+  Seen := 0;
+  for Result := AParent + 1 to High(FElements) do
+  begin
+    if FElements[Result].Parent < AParent then
+      Break;
+    if FElements[Result].Parent <> AParent then
+      Continue;
+    Inc(Seen);
+    if Seen = ANumber then
+      Exit;
+  end;
   Result := -1;
 end;
 
@@ -371,39 +418,59 @@ procedure TTyLpiText.AddListed(AList: Integer; const AName: string;
   AFirst: Integer; const ALines: TStringArray);
 var
   Block: TStringArray;
-  Count_, Index: Integer;
+  Before, Count_, Element, Index: Integer;
   Number: string;
 begin
   Number := '';
+  Before := -1;
+  for Element := AList + 1 to High(FElements) do
+    if (FElements[Element].Parent = AList) and
+      (Copy(FElements[Element].Name, 1, Length(AName)) = AName) then
+      Before := Element;
   Count_ := StrToIntDef(Attribute(AList, 'Count'), -1);
   if Count_ >= 0 then
     Number := IntToStr(Count_ + AFirst);
   Block := nil;
-  SetLength(Block, Length(ALines) + 2);
-  Block[0] := '<' + AName + Number + '>';
+  if Length(ALines) = 0 then
+    Block := ['<' + AName + Number + '/>']
+  else
+    SetLength(Block, Length(ALines) + 2);
   for Index := 0 to High(ALines) do
     Block[Index + 1] := '  ' + ALines[Index];
-  Block[High(Block)] := '</' + AName + Number + '>';
-  InsertInside(AList, LastChild(AList), Block);
+  if Length(ALines) > 0 then
+  begin
+    Block[0] := '<' + AName + Number + '>';
+    Block[High(Block)] := '</' + AName + Number + '>';
+  end;
+  InsertInside(AList, Before, Block);
   if Count_ >= 0 then
     SetAttribute(AList, 'Count', IntToStr(Count_ + 1));
+end;
+
+procedure TTyLpiText.RenameElement(AElement: Integer;
+  const AName: string);
+var
+  Block: string;
+  Length_: Integer;
+begin
+  Length_ := Length(FElements[AElement].Name);
+  Block := Copy(FText, FElements[AElement].Start,
+    FElements[AElement].Stop - FElements[AElement].Start);
+  if FElements[AElement].TailStart < FElements[AElement].Stop then
+    Block := Copy(Block, 1, FElements[AElement].TailStart -
+      FElements[AElement].Start + 2) + AName + '>';
+  Replace(FElements[AElement].Start, FElements[AElement].Stop -
+    FElements[AElement].Start, '<' + AName + Copy(Block, Length_ + 2,
+    Length(Block)));
 end;
 
 procedure TTyLpiText.RemoveListed(AList, AElement: Integer;
   const AName: string; AFirst: Integer);
 var
-  Count_, Index, Number, Start, Stop: Integer;
+  Count_, Index, Number: Integer;
   Wanted: string;
 begin
-  Start := FElements[AElement].Start - Length(IndentOf(AElement));
-  Stop := FElements[AElement].Stop;
-  if (Start > 1) and (FText[Start - 1] = #10) then
-  begin
-    Dec(Start);
-    if (Start > 1) and (FText[Start - 1] = #13) then
-      Dec(Start);
-  end;
-  Replace(Start, Stop - Start, '');
+  Cut(AElement);
   Count_ := StrToIntDef(Attribute(AList, 'Count'), -1);
   if Count_ < 0 then
     Exit;
@@ -417,13 +484,7 @@ begin
       Wanted := AName + IntToStr(Number);
       Inc(Number);
       if FElements[Index].Name <> Wanted then
-      begin
-        if FElements[Index].TailStart < FElements[Index].Stop then
-          Replace(FElements[Index].TailStart + 2,
-            Length(FElements[Index].Name), Wanted);
-        Replace(FElements[Index].Start + 1, Length(FElements[Index].Name),
-          Wanted);
-      end;
+        RenameElement(Index, Wanted);
     end;
     Inc(Index);
   end;
@@ -436,6 +497,350 @@ begin
       SameText(Slashed(ValueOf(Result, 'Filename')), Slashed(APath)) then
       Exit;
   Result := -1;
+end;
+
+procedure TTyLpiText.Cut(AElement: Integer);
+var
+  Start: Integer;
+begin
+  Start := FElements[AElement].Start - Length(IndentOf(AElement));
+  if (Start > 1) and (FText[Start - 1] = #10) then
+  begin
+    Dec(Start);
+    if (Start > 1) and (FText[Start - 1] = #13) then
+      Dec(Start);
+  end;
+  Replace(Start, FElements[AElement].Stop - Start, '');
+end;
+
+procedure TTyLpiText.CutEmpty(AElement: Integer);
+var
+  Element, Parent: Integer;
+  Head: string;
+begin
+  Element := AElement;
+  while (Element > 0) and (Trim(Copy(FText, FElements[Element].HeadStop,
+    FElements[Element].TailStart - FElements[Element].HeadStop)) = '') do
+  begin
+    Head := Copy(FText, FElements[Element].Start,
+      FElements[Element].HeadStop - FElements[Element].Start);
+    if Pos('=', Head) > 0 then
+    begin
+      if FElements[Element].TailStart < FElements[Element].Stop then
+        Replace(FElements[Element].HeadStop - 1, FElements[Element].Stop -
+          FElements[Element].HeadStop + 1, '/>');
+      Exit;
+    end;
+    Parent := FElements[Element].Parent;
+    Cut(Element);
+    Element := Parent;
+  end;
+end;
+
+procedure TTyLpiText.PutAttribute(AElement: Integer; const AName,
+  AValue: string);
+var
+  Length_, Place, Start: Integer;
+  Written: string;
+begin
+  Written := StringReplace(Escaped(AValue), #10, FLineEnd, [rfReplaceAll]);
+  if AttributePlace(AElement, AName, Start, Length_) then
+  begin
+    Replace(Start, Length_, Written);
+    Exit;
+  end;
+  if (AName = 'Value') and
+    AttributePlace(AElement, 'Name', Start, Length_) then
+    Place := Start + Length_ + 1
+  else if (AName = 'Value') or (AName = 'Use') or (AName = 'Name') then
+    Place := FElements[AElement].Start + 1 + Length(FElements[AElement].Name)
+  else
+  begin
+    Place := FElements[AElement].HeadStop - 1;
+    if FText[Place - 1] = '/' then
+      Dec(Place);
+  end;
+  Replace(Place, 0, ' ' + AName + '="' + Written + '"');
+end;
+
+function TTyLpiText.PathOf(AElement: Integer): string;
+var
+  Element: Integer;
+  Name: string;
+begin
+  Result := '';
+  Element := AElement;
+  while Element > 0 do
+  begin
+    Name := FElements[Element].Name;
+    if (Name[Length(Name)] in ['0'..'9']) or (Name = 'Item') or
+      (Name = 'Unit') or (Name = 'Mode') then
+      Name := '#';
+    if Result <> '' then
+      Name := Name + '/';
+    Result := Name + Result;
+    Element := FElements[Element].Parent;
+  end;
+end;
+
+function TTyLpiText.BeforeIn(AParent: Integer;
+  const APath, AName: string): Integer;
+var
+  Element, Wanted: Integer;
+begin
+  Wanted := OrderAmong(APath, AName);
+  if Wanted = OrderUnknown then
+    Exit(LastChild(AParent));
+  Result := -1;
+  for Element := AParent + 1 to High(FElements) do
+  begin
+    if FElements[Element].Parent < AParent then
+      Break;
+    if (FElements[Element].Parent = AParent) and
+      (OrderAmong(APath, FElements[Element].Name) < Wanted) then
+      Result := Element;
+  end;
+end;
+
+function TTyLpiText.Find(const APath: string; out ADeepest: Integer;
+  out AMissing: string): Integer;
+var
+  Index, Next: Integer;
+  Names: TStringArray;
+begin
+  AMissing := '';
+  ADeepest := Child(-1, RootName);
+  Result := ADeepest;
+  if (ADeepest < 0) or (APath = '') then
+    Exit;
+  Names := APath.Split(['/']);
+  for Index := 0 to High(Names) do
+  begin
+    if Names[Index][1] = '#' then
+      Next := NthChild(ADeepest, StrToInt(Copy(Names[Index], 2, 9)))
+    else
+      Next := Child(ADeepest, Names[Index]);
+    if Next < 0 then
+    begin
+      AMissing := string.Join('/', Names, Index, Length(Names) - Index);
+      Exit(-1);
+    end;
+    ADeepest := Next;
+  end;
+  Result := ADeepest;
+end;
+
+procedure SplitPath(const APath: string; out AElement, AName: string);
+var
+  Mark: Integer;
+begin
+  Mark := LastDelimiter('/', APath);
+  AElement := Copy(APath, 1, Mark - 1);
+  AName := Copy(APath, Mark + 1, Length(APath));
+end;
+
+function TTyLpiText.CountAt(const APath: string): Integer;
+var
+  Deepest, Element, Index: Integer;
+  Missing: string;
+begin
+  Result := 0;
+  Element := Find(APath, Deepest, Missing);
+  if Element < 0 then
+    Exit;
+  for Index := Element + 1 to High(FElements) do
+  begin
+    if FElements[Index].Parent < Element then
+      Break;
+    if FElements[Index].Parent = Element then
+      Inc(Result);
+  end;
+end;
+
+function TTyLpiText.HasAt(const APath: string): Boolean;
+var
+  Deepest: Integer;
+  Missing: string;
+begin
+  Result := Find(APath, Deepest, Missing) >= 0;
+end;
+
+function TTyLpiText.NamesAt(const APath: string): TStringArray;
+var
+  Deepest, Element, Place, Stop: Integer;
+  Head, Missing: string;
+begin
+  Result := nil;
+  Element := Find(APath, Deepest, Missing);
+  if Element < 0 then
+    Exit;
+  Head := Copy(FText, FElements[Element].Start,
+    FElements[Element].HeadStop - FElements[Element].Start);
+  Place := Length(FElements[Element].Name) + 2;
+  repeat
+    Stop := Pos('="', Head, Place);
+    if Stop = 0 then
+      Exit;
+    Result := Concat(Result, [Trim(Copy(Head, Place, Stop - Place))]);
+    Place := Pos('"', Head, Stop + 2) + 1;
+  until Place = 1;
+end;
+
+function TTyLpiText.ValueAt(const APath, ADefault: string): string;
+var
+  Deepest, Element, Length_, Start: Integer;
+  Missing, Name, Path: string;
+begin
+  Result := ADefault;
+  SplitPath(APath, Path, Name);
+  Element := Find(Path, Deepest, Missing);
+  if (Element >= 0) and AttributePlace(Element, Name, Start, Length_) then
+    Result := StringReplace(StringReplace(Unescaped(Copy(FText, Start,
+      Length_)), #13#10, #10, [rfReplaceAll]), #13, #10, [rfReplaceAll]);
+end;
+
+function TTyLpiText.KeepsCounts: Boolean;
+begin
+  Result := (StrToIntDef(ValueAt('ProjectOptions/Version/Value'), 0) <=
+    LastVersionWithCounts) or Flag('CompatibilityMode', False);
+end;
+
+procedure TTyLpiText.SetValueAt(const APath, AValue: string);
+var
+  Element, Parent: Integer;
+  Index, Names: Integer;
+  Lines: TStringArray;
+  Missing, Name, Path: string;
+  Parts: TStringArray;
+begin
+  SplitPath(APath, Path, Name);
+  Element := Find(Path, Parent, Missing);
+  if Parent < 0 then
+    Exit;
+  if Element < 0 then
+  begin
+    Parts := Missing.Split(['/']);
+    Names := Length(Parts);
+    Lines := nil;
+    SetLength(Lines, Names * 2 - 1);
+    for Index := 0 to Names - 2 do
+    begin
+      Lines[Index] := StringOfChar(' ', Index * 2) + '<' + Parts[Index] +
+        '>';
+      Lines[High(Lines) - Index] := StringOfChar(' ', Index * 2) + '</' +
+        Parts[Index] + '>';
+    end;
+    Lines[Names - 1] := StringOfChar(' ', (Names - 1) * 2) + '<' +
+      Parts[Names - 1] + '/>';
+    InsertInside(Parent, BeforeIn(Parent, PathOf(Parent), Parts[0]), Lines);
+    Element := Find(Path, Parent, Missing);
+  end;
+  PutAttribute(Element, Name, AValue);
+end;
+
+procedure TTyLpiText.DeleteValueAt(const APath: string);
+var
+  Deepest, Element, Length_, Start: Integer;
+  Missing, Name, Path: string;
+begin
+  SplitPath(APath, Path, Name);
+  Element := Find(Path, Deepest, Missing);
+  if (Element < 0) or
+    not AttributePlace(Element, Name, Start, Length_) then
+    Exit;
+  Replace(Start - Length(Name) - 3, Length_ + Length(Name) + 4, '');
+  CutEmpty(Element);
+end;
+
+procedure TTyLpiText.DeleteAt(const APath: string);
+var
+  Deepest, Element, Parent: Integer;
+  Missing: string;
+begin
+  Element := Find(APath, Deepest, Missing);
+  if Element <= 0 then
+    Exit;
+  Parent := FElements[Element].Parent;
+  Cut(Element);
+  CutEmpty(Parent);
+end;
+
+function TTyLpiText.BlockAt(const APath: string): TStringArray;
+var
+  Deepest, Element, Index: Integer;
+  Indent, Missing: string;
+begin
+  Result := nil;
+  Element := Find(APath, Deepest, Missing);
+  if Element < 0 then
+    Exit;
+  Indent := IndentOf(Element);
+  Result := Copy(FText, FElements[Element].Start, FElements[Element].Stop -
+    FElements[Element].Start).Split([FLineEnd]);
+  for Index := 1 to High(Result) do
+    if Copy(Result[Index], 1, Length(Indent)) = Indent then
+      Delete(Result[Index], 1, Length(Indent));
+end;
+
+procedure TTyLpiText.PutBlockAt(const APath: string;
+  const ABlock: TStringArray);
+var
+  Before, Element, Parent: Integer;
+  Missing: string;
+begin
+  Element := Find(APath, Parent, Missing);
+  if Element >= 0 then
+  begin
+    Parent := FElements[Element].Parent;
+    Cut(Element);
+  end;
+  if Length(ABlock) = 0 then
+    Exit;
+  Before := BeforeIn(Parent, PathOf(Parent),
+    Copy(APath, LastDelimiter('/', APath) + 1, Length(APath)));
+  InsertInside(Parent, Before, ABlock);
+end;
+
+procedure TTyLpiText.AppendAt(const AList, AName: string; AFirst: Integer;
+  const ALines: TStringArray);
+var
+  Element, Parent: Integer;
+  Missing, Name, Path: string;
+begin
+  Element := Find(AList, Parent, Missing);
+  if Element < 0 then
+  begin
+    SplitPath(AList, Path, Name);
+    if KeepsCounts then
+      SetValueAt(AList + '/Count', '0')
+    else
+      InsertInside(Parent, BeforeIn(Parent, PathOf(Parent), Name),
+        ['<' + Name + '>', '</' + Name + '>']);
+    Element := Find(AList, Parent, Missing);
+  end;
+  AddListed(Element, AName, AFirst, ALines);
+end;
+
+procedure TTyLpiText.DropAt(const AList, AName: string; AFirst,
+  ANumber: Integer);
+var
+  Element, List, Parent: Integer;
+  Missing: string;
+begin
+  List := Find(AList, Parent, Missing);
+  if List < 0 then
+    Exit;
+  Element := NthChild(List, ANumber);
+  if Element < 0 then
+    Exit;
+  RemoveListed(List, Element, AName, AFirst);
+  List := Find(AList, Parent, Missing);
+  if CountAt(AList) > 0 then
+    Exit;
+  if Attribute(List, 'Count') = '0' then
+    DeleteValueAt(AList + '/Count')
+  else
+    CutEmpty(List);
 end;
 
 function TTyLpiText.AddUnit(const APath, AUnitName, AComponentName,

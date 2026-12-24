@@ -18,6 +18,7 @@ type
     MainPanel: TTyPanel;
     HeaderPanel: TTyPanel;
     PageTitleLabel: TTyLabel;
+    ToolHost: TTyPanel;
     RowsBox: TTyScrollBox;
     PageHost: TTyPanel;
     FooterPanel: TTyPanel;
@@ -28,6 +29,9 @@ type
     FDividers: array of TTyDivider;
     FFilling: Boolean;
     FNextTop: Integer;
+    FOnRevert: TNotifyEvent;
+    FOnSave: TNotifyEvent;
+    FToolPages: string;
     FOwnPages: TStringList;
     FPage: string;
     FQuery: string;
@@ -42,6 +46,8 @@ type
     procedure HandleCommit(const AId, AValue: string);
     procedure HandlePageChange(Sender: TObject);
     procedure HandleReset(const AId: string);
+    procedure HandleRevertClick(Sender: TObject);
+    procedure HandleSaveClick(Sender: TObject);
     procedure HandleSearch(Sender: TObject);
     procedure Lay;
     procedure Place(AControl: TControl);
@@ -50,7 +56,10 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     procedure AddPage(const AId: string; AFrame: TControl);
+    procedure AddTool(const APages: string; AFrame: TControl);
+    procedure ShowChanges(AModified: Boolean; const AReason: string);
     procedure Bind(const AStore: ITyOptionStore);
+    procedure Unbind;
     procedure CommitPending;
     procedure OpenPage(const AId: string);
     procedure Poll;
@@ -58,12 +67,15 @@ type
     procedure Search(const AText: string);
     function RowOf(const AId: string): TTyOptionRowFrame;
     function ShownIds: TStringArray;
+    property OnRevert: TNotifyEvent read FOnRevert write FOnRevert;
+    property OnSave: TNotifyEvent read FOnSave write FOnSave;
     property Page: string read FPage;
   end;
 
 resourcestring
   OptionsNothingFound = 'No option matches.';
   OptionsFoundFormat = '%d options match';
+  OptionsUnsaved = 'There are changes that are not saved.';
 
 implementation
 
@@ -84,6 +96,8 @@ begin
   PagesView.Images := TyFPCodeIcons.Images;
   PagesView.OnChange := @HandlePageChange;
   SearchBox.OnInvokeSearch := @HandleSearch;
+  SaveButton.OnClick := @HandleSaveClick;
+  RevertButton.OnClick := @HandleRevertClick;
 end;
 
 destructor TTyOptionsFrame.Destroy;
@@ -101,11 +115,51 @@ begin
   AFrame.Parent := PageHost;
 end;
 
+procedure TTyOptionsFrame.AddTool(const APages: string; AFrame: TControl);
+begin
+  FToolPages := APages;
+  ToolHost.Height := AFrame.Height;
+  AFrame.Align := alClient;
+  AFrame.Parent := ToolHost;
+end;
+
+procedure TTyOptionsFrame.ShowChanges(AModified: Boolean;
+  const AReason: string);
+begin
+  FooterPanel.Visible := True;
+  SaveButton.Enabled := AModified;
+  RevertButton.Enabled := AModified;
+  if AReason <> '' then
+    ChangesLabel.Caption := AReason
+  else if AModified then
+    ChangesLabel.Caption := OptionsUnsaved
+  else
+    ChangesLabel.Caption := '';
+end;
+
+procedure TTyOptionsFrame.HandleSaveClick(Sender: TObject);
+begin
+  CommitPending;
+  if Assigned(FOnSave) then
+    FOnSave(Self);
+end;
+
+procedure TTyOptionsFrame.HandleRevertClick(Sender: TObject);
+begin
+  if Assigned(FOnRevert) then
+    FOnRevert(Self);
+end;
+
 procedure TTyOptionsFrame.Bind(const AStore: ITyOptionStore);
 begin
   FStore := AStore;
   FRevision := -1;
   FillPages;
+end;
+
+procedure TTyOptionsFrame.Unbind;
+begin
+  FStore := nil;
 end;
 
 function TTyOptionsFrame.TitleOf(const APage: string): string;
@@ -148,7 +202,7 @@ end;
 
 procedure TTyOptionsFrame.HandlePageChange(Sender: TObject);
 begin
-  if FFilling or (PagesView.ItemIndex < 0) then
+  if FFilling or not Assigned(FStore) or (PagesView.ItemIndex < 0) then
     Exit;
   CommitPending;
   FPage := FStore.Pages[PagesView.ItemIndex].Id;
@@ -286,6 +340,8 @@ begin
       end;
     for Groups := 0 to FOwnPages.Count - 1 do
       TControl(FOwnPages.Objects[Groups]).Visible := Groups = Own;
+    ToolHost.Visible := (FToolPages <> '') and ((FQuery <> '') or
+      (Pos(FToolPages, FPage) = 1));
     PageHost.Visible := Own >= 0;
     RowsBox.Visible := Own < 0;
     if FQuery = '' then
@@ -322,6 +378,8 @@ procedure TTyOptionsFrame.HandleCommit(const AId, AValue: string);
 var
   Reason: string;
 begin
+  if not Assigned(FStore) then
+    Exit;
   if FStore.SetValue(AId, AValue, Reason) then
     Reason := '';
   RowOf(AId).ShowReason(Reason);
@@ -340,7 +398,7 @@ var
   Row: TTyOptionRowFrame;
 begin
   for Row in FShown do
-    if Row.Kind in [okNumber, okText, okFolder, okFile] then
+    if Row.Kind in [okNumber, okText, okFolder, okFile, okPath] then
       Row.Commit;
 end;
 

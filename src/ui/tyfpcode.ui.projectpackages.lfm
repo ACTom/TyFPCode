@@ -1,0 +1,104 @@
+object TyProjectPackagesFrame: TTyProjectPackagesFrame
+  Left = 0
+  Height = 400
+  Top = 0
+  Width = 720
+  ClientHeight = 400
+  ClientWidth = 720
+  TabOrder = 0
+  object RequiredPanel: TTyPanel
+    Left = 16
+    Height = 376
+    Top = 8
+    Width = 340
+    Align = alLeft
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 8
+    BorderSpacing.Bottom = 16
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 0
+    object RequiredLabel: TTyLabel
+      Left = 0
+      Height = 28
+      Top = 0
+      Width = 340
+      Align = alTop
+      AutoSize = False
+      BorderSpacing.Bottom = 4
+      Caption = 'The project needs'
+      Font.Style = [fsBold]
+      Layout = tlCenter
+    end
+    object RemoveButton: TTyButton
+      Left = 0
+      Height = 28
+      Top = 348
+      Width = 340
+      Align = alBottom
+      BorderSpacing.Top = 8
+      Caption = 'Remove'
+      TabOrder = 1
+    end
+    object RequiredList: TTyListView
+      Left = 0
+      Height = 308
+      Top = 32
+      Width = 340
+      Align = alClient
+      RowHeight = 24
+      Header.Columns = <
+        item
+          Width = 200
+        end
+        item
+          Width = 110
+        end>
+      TabOrder = 0
+    end
+  end
+  object KnownPanel: TTyPanel
+    Left = 372
+    Height = 376
+    Top = 8
+    Width = 332
+    Align = alClient
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 8
+    BorderSpacing.Right = 16
+    BorderSpacing.Bottom = 16
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 1
+    object FilterBox: TTySearchBox
+      Left = 0
+      Height = 28
+      Top = 0
+      Width = 332
+      Align = alTop
+      BorderSpacing.Bottom = 4
+      SearchDelay = 200
+      TabOrder = 0
+      TextHint = 'Packages Lazarus knows'
+    end
+    object AddButton: TTyButton
+      Left = 0
+      Height = 28
+      Top = 348
+      Width = 332
+      Align = alBottom
+      BorderSpacing.Top = 8
+      Caption = 'Add'
+      TabOrder = 2
+    end
+    object KnownList: TTyListBox
+      Left = 0
+      Height = 308
+      Top = 32
+      Width = 332
+      Align = alClient
+      ItemHeight = 24
+      TabOrder = 1
+    end
+  end
+end

@@ -1,0 +1,140 @@
+object TyModeBarFrame: TTyModeBarFrame
+  Left = 0
+  Height = 40
+  Top = 0
+  Width = 640
+  ClientHeight = 40
+  ClientWidth = 640
+  TabOrder = 0
+  object ModeLabel: TTyLabel
+    Left = 16
+    Height = 28
+    Top = 4
+    Width = 84
+    Align = alLeft
+    AutoSize = False
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 4
+    BorderSpacing.Bottom = 8
+    Caption = 'Build mode'
+    Layout = tlCenter
+  end
+  object ModeCombo: TTyComboBox
+    Left = 104
+    Height = 28
+    Top = 4
+    Width = 220
+    Align = alLeft
+    BorderSpacing.Left = 4
+    BorderSpacing.Top = 4
+    BorderSpacing.Bottom = 8
+    TabOrder = 0
+  end
+  object NameEdit: TTyEdit
+    Left = 332
+    Height = 28
+    Top = 4
+    Width = 160
+    Align = alLeft
+    BorderSpacing.Left = 8
+    BorderSpacing.Top = 4
+    BorderSpacing.Bottom = 8
+    TabOrder = 1
+    Text = ''
+    TextHint = 'Name of the mode'
+    Visible = False
+  end
+  object AcceptButton: TTySpeedButton
+    Left = 496
+    Height = 28
+    Top = 4
+    Width = 28
+    Align = alLeft
+    BorderSpacing.Left = 4
+    BorderSpacing.Top = 4
+    BorderSpacing.Bottom = 8
+    Caption = ''
+    GlyphName = 'check'
+    Hint = 'Take the name'
+    ShowCaption = False
+    ShowHint = True
+    StyleClass = 'ghost'
+    Visible = False
+  end
+  object CancelButton: TTySpeedButton
+    Left = 524
+    Height = 28
+    Top = 4
+    Width = 28
+    Align = alLeft
+    BorderSpacing.Top = 4
+    BorderSpacing.Bottom = 8
+    Caption = ''
+    GlyphName = 'x'
+    Hint = 'Leave it'
+    ShowCaption = False
+    ShowHint = True
+    StyleClass = 'ghost'
+    Visible = False
+  end
+  object AddButton: TTySpeedButton
+    Left = 552
+    Height = 28
+    Top = 4
+    Width = 28
+    Align = alLeft
+    BorderSpacing.Left = 4
+    BorderSpacing.Top = 4
+    BorderSpacing.Bottom = 8
+    Caption = ''
+    GlyphName = 'plus'
+    Hint = 'Add a build mode with the options shown'
+    ShowCaption = False
+    ShowHint = True
+    StyleClass = 'ghost'
+  end
+  object RenameButton: TTySpeedButton
+    Left = 580
+    Height = 28
+    Top = 4
+    Width = 28
+    Align = alLeft
+    BorderSpacing.Top = 4
+    BorderSpacing.Bottom = 8
+    Caption = ''
+    GlyphName = 'pencil'
+    Hint = 'Rename the build mode'
+    ShowCaption = False
+    ShowHint = True
+    StyleClass = 'ghost'
+  end
+  object RemoveButton: TTySpeedButton
+    Left = 608
+    Height = 28
+    Top = 4
+    Width = 28
+    Align = alLeft
+    BorderSpacing.Top = 4
+    BorderSpacing.Bottom = 8
+    Caption = ''
+    GlyphName = 'trash-2'
+    Hint = 'Remove the build mode'
+    ShowCaption = False
+    ShowHint = True
+    StyleClass = 'ghost'
+  end
+  object ReasonLabel: TTyLabel
+    Left = 640
+    Height = 28
+    Top = 4
+    Width = 0
+    Align = alClient
+    AutoSize = False
+    BorderSpacing.Left = 8
+    BorderSpacing.Top = 4
+    BorderSpacing.Bottom = 8
+    Caption = ''
+    Layout = tlCenter
+    StyleClass = 'danger'
+  end
+end

@@ -9,7 +9,7 @@ uses
 
 type
   TTyOptionKind = (okSwitch, okNumber, okText, okChoice, okFont, okFolder,
-    okFile, okList, okFolderList);
+    okFile, okList, okFolderList, okPath, okPathList);
 
   TTyOption = record
     Id: string;
@@ -69,6 +69,9 @@ type
     procedure FileName(const AId, ATitle, ADetail, AFilter: string);
     procedure List(const AId, ATitle, ADetail: string);
     procedure FolderList(const AId, ATitle, ADetail: string);
+    procedure Path(const AId, ATitle, ADetail, ADefault: string);
+    procedure PathList(const AId, ATitle, ADetail: string);
+    procedure AddChoice(AIndex: Integer; const AChoice: string);
     function IndexOf(const AId: string): Integer;
     property Options: TTyOptions read FOptions;
     property Pages: TTyOptionPages read FPages;
@@ -276,6 +279,24 @@ end;
 procedure TTyOptionBook.FolderList(const AId, ATitle, ADetail: string);
 begin
   Add(AId, ATitle, ADetail, okFolderList, '');
+end;
+
+procedure TTyOptionBook.Path(const AId, ATitle, ADetail,
+  ADefault: string);
+begin
+  Add(AId, ATitle, ADetail, okPath, ADefault);
+end;
+
+procedure TTyOptionBook.PathList(const AId, ATitle, ADetail: string);
+begin
+  Add(AId, ATitle, ADetail, okPathList, '');
+end;
+
+procedure TTyOptionBook.AddChoice(AIndex: Integer; const AChoice: string);
+begin
+  FOptions[AIndex].Choices := Concat(FOptions[AIndex].Choices, [AChoice]);
+  FOptions[AIndex].ChoiceTitles := Concat(FOptions[AIndex].ChoiceTitles,
+    [AChoice]);
 end;
 
 function TTyOptionBook.IndexOf(const AId: string): Integer;

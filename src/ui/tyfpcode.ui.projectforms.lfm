@@ -1,0 +1,75 @@
+object TyProjectFormsFrame: TTyProjectFormsFrame
+  Left = 0
+  Height = 360
+  Top = 0
+  Width = 640
+  ClientHeight = 360
+  ClientWidth = 640
+  TabOrder = 0
+  object IntroLabel: TTyLabel
+    Left = 16
+    Height = 36
+    Top = 8
+    Width = 608
+    Align = alTop
+    BorderSpacing.Left = 16
+    BorderSpacing.Top = 8
+    BorderSpacing.Right = 16
+    BorderSpacing.Bottom = 8
+    Caption = 'The program creates the marked forms when it starts, in this order. The first one is its main form.'
+    WordWrap = True
+  end
+  object ButtonPanel: TTyPanel
+    Left = 524
+    Height = 292
+    Top = 52
+    Width = 100
+    Align = alRight
+    BorderSpacing.Left = 8
+    BorderSpacing.Right = 16
+    BorderSpacing.Bottom = 16
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 1
+    object MainButton: TTyButton
+      Left = 0
+      Height = 28
+      Top = 0
+      Width = 100
+      Align = alTop
+      Caption = 'Main Form'
+      TabOrder = 0
+    end
+    object UpButton: TTyButton
+      Left = 0
+      Height = 28
+      Top = 36
+      Width = 100
+      Align = alTop
+      BorderSpacing.Top = 8
+      Caption = 'Up'
+      TabOrder = 1
+    end
+    object DownButton: TTyButton
+      Left = 0
+      Height = 28
+      Top = 72
+      Width = 100
+      Align = alTop
+      BorderSpacing.Top = 8
+      Caption = 'Down'
+      TabOrder = 2
+    end
+  end
+  object FormsList: TTyCheckListBox
+    Left = 16
+    Height = 292
+    Top = 52
+    Width = 500
+    Align = alClient
+    BorderSpacing.Left = 16
+    BorderSpacing.Bottom = 16
+    ItemHeight = 26
+    TabOrder = 0
+  end
+end

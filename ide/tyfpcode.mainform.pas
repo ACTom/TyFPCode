@@ -72,9 +72,11 @@ uses
   tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalkeys,
   tyfpcode.ui.operations,
   tyfpcode.ui.notificationsframe, tyfpcode.ui.tabbody,
-  tyfpcode.ui.commandmenu,
+  tyfpcode.ui.commandmenu, tyfpcode.lazarus.lpibook,
   tyfpcode.ui.editorcommands, tyfpcode.ui.findbar,
   tyfpcode.ui.optionsframe, tyfpcode.ui.keyboardframe,
+  tyfpcode.ui.modebar, tyfpcode.ui.projectforms,
+  tyfpcode.ui.projectpackages, tyfpcode.app.projectoptions,
   tyfpcode.ui.editorlook, tyfpcode.ui.editorchange,
   tyfpcode.core.tidytext, tyfpcode.app.preferences,
   tyfpcode.app.keyassign, tyfpcode.core.options,
@@ -131,6 +133,14 @@ type
     FPreferenceStore: ITyOptionStore;
     FKeyAssignments: TTyKeyAssignments;
     FSettingsFrame: TTyOptionsFrame;
+    FProjectOptions: TTyProjectOptions;
+    FProjectOptionsStore: ITyOptionStore;
+    FProjectOptionsFrame: TTyOptionsFrame;
+    FProjectOptionsRevision: Integer;
+    FProjectOptionsSeen: Integer;
+    FModeBar: TTyModeBarFrame;
+    FProjectFormsFrame: TTyProjectFormsFrame;
+    FProjectPackagesFrame: TTyProjectPackagesFrame;
     FKeyboardFrame: TTyKeyboardFrame;
     FAutoSaveDocument: TTyDocument;
     FAutoSaveVersion: QWord;
@@ -595,6 +605,17 @@ type
     procedure WriteSettingsSoon;
     procedure OpenSettings(const APage: string);
     procedure HandleSettingsFileClick(Sender: TObject);
+    procedure HandleProjectOptionsClick(Sender: TObject);
+    procedure HandleRunParametersClick(Sender: TObject);
+    procedure HandleProjectOptionsRevert(Sender: TObject);
+    procedure HandleProjectOptionsSave(Sender: TObject);
+    procedure MakeProjectOptionsFrame;
+    procedure DropProjectOptions;
+    procedure PollProjectOptions;
+    function LeaveProjectOptions: Boolean;
+    function ProjectOptionsShown: Boolean;
+    function SaveProjectOptions: Boolean;
+    function SettleProjectOptions: Boolean;
     procedure HandleEditorOption(const AId: string);
     procedure HandleKeysChanged(Sender: TObject);
     procedure HandleBeforeSave(ADocument: TTyDocument);
@@ -1021,6 +1042,15 @@ type
     property FindBar: TTyFindBarFrame read FFindBar;
     property Preferences: TTyPreferences read FPreferences;
     property SettingsFrame: TTyOptionsFrame read FSettingsFrame;
+    procedure OpenProjectOptions(const APage: string);
+    property ProjectOptions: TTyProjectOptions read FProjectOptions;
+    property ProjectOptionsFrame: TTyOptionsFrame
+      read FProjectOptionsFrame;
+    property ModeBar: TTyModeBarFrame read FModeBar;
+    property ProjectFormsFrame: TTyProjectFormsFrame
+      read FProjectFormsFrame;
+    property ProjectPackagesFrame: TTyProjectPackagesFrame
+      read FProjectPackagesFrame;
     property KeyboardFrame: TTyKeyboardFrame read FKeyboardFrame;
     procedure NoteSourceSnapshot(const ASnapshot: TTyRepositorySnapshot);
     function OpenDocument: Boolean; overload;
@@ -1100,6 +1130,7 @@ var
 
 const
   SettingsTabId = 'settings';
+  ProjectOptionsTabId = 'project-options';
   CenterSettingPrefix = 'setting:';
   DebugMarkBreakpoint = 1;
   DebugMarkCurrent = 2;
@@ -1110,6 +1141,7 @@ resourcestring
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
   DebugWindowCaption = 'Run and Debug';
   CommandNeedsFile = 'Open a file first.';
+  ProjectOptionsTabTitle = 'Options: %s';
   SettingsTabTitle = 'Settings';
   CommandNothingToSave = 'The file has no changes to save.';
   CommandNeedsTab = 'No tab is open.';
@@ -1697,6 +1729,8 @@ begin
   On_('workbench.rebuild', @HandleRebuildClick);
   On_('workbench.buildall', @HandleProjectsBuildAll);
   On_('workbench.runprofile', @HandleRunProfileClick);
+  On_('workbench.projectoptions', @HandleProjectOptionsClick);
+  On_('workbench.runparameters', @HandleRunParametersClick);
   On_('workbench.deploy', @HandleDeployFlowClick);
   On_('workbench.debug.start', @HandleDebugStartClick);
   On_('workbench.debug.pause', @HandleDebugPauseClick);
@@ -1956,13 +1990,18 @@ begin
       Need(FController.CanOpen, AppMessageOpenWhileBusy);
     'workbench.save':
       begin
-        Need(Assigned(FController.Document), AppMessageSaveNeedsDocument);
-        Need(FController.CanSave, CommandNothingToSave);
+        Need(Assigned(FController.Document) or ProjectOptionsShown,
+          AppMessageSaveNeedsDocument);
+        if ProjectOptionsShown then
+          Need(FProjectOptions.Modified, CommandNothingToSave)
+        else
+          Need(FController.CanSave, CommandNothingToSave);
       end;
     'workbench.saveas':
       Need(HasFile, AppMessageSaveNeedsDocument);
     'workbench.saveall':
-      Need(FController.Documents.Count > 0, AppMessageSaveNeedsDocument);
+      Need((FController.Documents.Count > 0) or
+        Assigned(FProjectOptions), AppMessageSaveNeedsDocument);
     'workbench.close', 'workbench.closeall':
       Need(FEditorTabs.Active >= 0, CommandNeedsTab);
     'workbench.reloadfromdisk':
@@ -2047,7 +2086,8 @@ begin
       AState.Checked := ActiveProductTheme = ptDark;
     'workbench.theme.light':
       AState.Checked := ActiveProductTheme = ptLight;
-    'workbench.closeproject', 'workbench.viewsource', 'workbench.rebuild':
+    'workbench.closeproject', 'workbench.viewsource', 'workbench.rebuild',
+    'workbench.projectoptions', 'workbench.runparameters':
       begin
         Need(Assigned(FController.Project), CommandNeedsProject);
         if AId = 'workbench.rebuild' then
@@ -2163,6 +2203,7 @@ end;
 
 procedure TMainForm.HandleSaveAllClick(Sender: TObject);
 begin
+  SaveProjectOptions;
   FController.SaveAll;
   RefreshDocumentStrip;
   RefreshCommandState;
@@ -3193,6 +3234,7 @@ begin
     FDialogs, FToolchains,
     TTyProcessTreeFactory.Create, ShortProductVersion, '', WorkerPath);
   FController.OnBeforeSave := @HandleBeforeSave;
+  FController.OnSaveInputs := @SaveProjectOptions;
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
   OfferCompilers;
@@ -3723,7 +3765,7 @@ begin
     Coordinator.Free;
   end;
   FMergeFrame.Refresh;
-  CanClose := FController.ConfirmClose;
+  CanClose := SettleProjectOptions and FController.ConfirmClose;
 end;
 
 procedure TMainForm.RefreshCommandState;
@@ -6842,6 +6884,8 @@ begin
       FMergeFrame.Refresh;
     Exit(Assigned(MergeSession) and MergeSession.ResultModified);
   end;
+  if (Tab.Kind = etkFlow) and (Tab.Id = ProjectOptionsTabId) then
+    Exit(Assigned(FProjectOptions) and FProjectOptions.Modified);
   if Tab.Kind in [etkText, etkWelcome, etkFlow] then
     Exit(False);
   DocumentIndex := FController.Documents.IndexOfPath(Tab.Path);
@@ -7633,6 +7677,189 @@ begin
   ActivateTab(FEditorTabs.OpenFlow(SettingsTabId, SettingsTabTitle));
 end;
 
+procedure TMainForm.HandleProjectOptionsClick(Sender: TObject);
+begin
+  OpenProjectOptions('');
+end;
+
+procedure TMainForm.HandleRunParametersClick(Sender: TObject);
+begin
+  OpenProjectOptions(PageRun);
+end;
+
+function TMainForm.ProjectOptionsShown: Boolean;
+begin
+  Result := Assigned(FProjectOptions) and (FEditorTabs.Active >= 0) and
+    (FEditorTabs.IndexOfFlow(ProjectOptionsTabId) = FEditorTabs.Active);
+end;
+
+procedure TMainForm.MakeProjectOptionsFrame;
+begin
+  if Assigned(FProjectOptionsFrame) then
+    Exit;
+  FProjectOptionsFrame := TTyOptionsFrame.Create(Self);
+  FProjectOptionsFrame.Name := 'ProjectOptionsFrame';
+  FProjectOptionsFrame.Visible := False;
+  FProjectOptionsFrame.Parent := FCodeHost;
+  FProjectOptionsFrame.Align := alClient;
+  FProjectOptionsFrame.OnSave := @HandleProjectOptionsSave;
+  FProjectOptionsFrame.OnRevert := @HandleProjectOptionsRevert;
+  FModeBar := TTyModeBarFrame.Create(Self);
+  FModeBar.Name := 'ModeBar';
+  FProjectOptionsFrame.AddTool(CompilerPages, FModeBar);
+  FProjectFormsFrame := TTyProjectFormsFrame.Create(Self);
+  FProjectFormsFrame.Name := 'ProjectFormsFrame';
+  FProjectOptionsFrame.AddPage(PageForms, FProjectFormsFrame);
+  FProjectPackagesFrame := TTyProjectPackagesFrame.Create(Self);
+  FProjectPackagesFrame.Name := 'ProjectPackagesFrame';
+  FProjectOptionsFrame.AddPage(PagePackages, FProjectPackagesFrame);
+  TMainFormTextBody(FFlowBody).AddFrame(ProjectOptionsTabId,
+    FProjectOptionsFrame);
+end;
+
+procedure TMainForm.OpenProjectOptions(const APage: string);
+var
+  Mode: string;
+begin
+  if not Assigned(FController.Project) then
+    Exit;
+  MakeProjectOptionsFrame;
+  if not Assigned(FProjectOptions) or
+    not SameFileName(FProjectOptions.Path, FController.Project.Path) then
+  begin
+    if not LeaveProjectOptions then
+      Exit;
+    FProjectOptions := FController.NewProjectOptions;
+    FProjectOptionsStore := FProjectOptions;
+    FProjectOptionsRevision := FController.ProjectRevision;
+    if Length(FProjectOptions.Lpi.Modes) > 1 then
+    begin
+      Mode := FController.ActiveConfiguration;
+      if Mode = '' then
+        Mode := FController.Project.DefaultBuildModeName;
+      FProjectOptions.Lpi.Mode := Mode;
+    end;
+    FModeBar.Bind(FProjectOptions.Lpi);
+    FProjectFormsFrame.Bind(FProjectOptions);
+    FProjectPackagesFrame.Bind(FProjectOptions.Lpi,
+      FController.KnownPackages, @FController.PackageNameOf);
+    FProjectOptionsFrame.Bind(FProjectOptionsStore);
+    FProjectOptionsFrame.ShowChanges(False, '');
+  end;
+  if APage <> '' then
+    FProjectOptionsFrame.OpenPage(APage);
+  ActivateTab(FEditorTabs.OpenFlow(ProjectOptionsTabId,
+    Format(ProjectOptionsTabTitle, [ChangeFileExt(ExtractFileName(
+    FProjectOptions.Path), '')])));
+end;
+
+procedure TMainForm.PollProjectOptions;
+var
+  Home: TTyProject;
+begin
+  if not Assigned(FProjectOptions) then
+    Exit;
+  Home := FController.FindLoadedProject(FProjectOptions.Path);
+  if not Assigned(Home) then
+  begin
+    DropProjectOptions;
+    if FEditorTabs.IndexOfFlow(ProjectOptionsTabId) >= 0 then
+      CloseTab(FEditorTabs.IndexOfFlow(ProjectOptionsTabId));
+    Exit;
+  end;
+  if FProjectOptionsRevision <> FController.ProjectRevision then
+  begin
+    FProjectOptionsRevision := FController.ProjectRevision;
+    FProjectOptions.Reread(Home);
+  end;
+  if FProjectOptionsSeen <> FProjectOptions.Revision then
+  begin
+    FProjectOptionsSeen := FProjectOptions.Revision;
+    FProjectOptionsFrame.ShowChanges(FProjectOptions.Modified, '');
+    RefreshDocumentStrip;
+    RefreshCommandState;
+  end;
+  if not FProjectOptionsFrame.Visible then
+    Exit;
+  FProjectOptionsFrame.Poll;
+  FModeBar.Poll;
+  FProjectFormsFrame.Poll;
+  FProjectPackagesFrame.Poll;
+end;
+
+procedure TMainForm.DropProjectOptions;
+begin
+  FProjectOptions := nil;
+  if not Assigned(FProjectOptionsFrame) then
+    Exit;
+  FModeBar.Unbind;
+  FProjectFormsFrame.Unbind;
+  FProjectPackagesFrame.Unbind;
+  FProjectOptionsFrame.Unbind;
+  FProjectOptionsStore := nil;
+end;
+
+function TMainForm.SaveProjectOptions: Boolean;
+var
+  Home: TTyProject;
+  Reason: string;
+begin
+  Result := True;
+  if not Assigned(FProjectOptions) then
+    Exit;
+  FProjectOptionsFrame.CommitPending;
+  if not FProjectOptions.Modified then
+    Exit;
+  Result := FProjectOptions.Save(Reason);
+  FProjectOptionsSeen := FProjectOptions.Revision;
+  FProjectOptionsFrame.ShowChanges(FProjectOptions.Modified, Reason);
+  if Result then
+  begin
+    Home := FController.FindLoadedProject(FProjectOptions.Path);
+    if Assigned(Home) then
+      FController.RereadProject(Home);
+  end
+  else
+    FDialogs.ReportMessage(Reason);
+  RefreshDocumentStrip;
+  RefreshCommandState;
+end;
+
+function TMainForm.LeaveProjectOptions: Boolean;
+begin
+  Result := SettleProjectOptions;
+  if Result then
+    DropProjectOptions;
+end;
+
+function TMainForm.SettleProjectOptions: Boolean;
+begin
+  Result := True;
+  if not Assigned(FProjectOptions) then
+    Exit;
+  FProjectOptionsFrame.CommitPending;
+  if FProjectOptions.Modified then
+    case FDialogs.AskUnsavedChanges(FProjectOptions.Path) of
+      tucSave:
+        if not SaveProjectOptions then
+          Exit(False);
+      tucDiscard:
+        FProjectOptions.Discard;
+    else
+      Exit(False);
+    end;
+end;
+
+procedure TMainForm.HandleProjectOptionsSave(Sender: TObject);
+begin
+  SaveProjectOptions;
+end;
+
+procedure TMainForm.HandleProjectOptionsRevert(Sender: TObject);
+begin
+  FProjectOptions.Discard;
+end;
+
 procedure TMainForm.OpenDesignerPackages;
 begin
   if not Assigned(FDesignerPackagesFrame) then
@@ -7722,6 +7949,12 @@ begin
   if (AIndex < 0) or (AIndex >= FEditorTabs.Count) then
     Exit;
   Tab := FEditorTabs[AIndex];
+  if (Tab.Kind = etkFlow) and (Tab.Id = ProjectOptionsTabId) and
+    not LeaveProjectOptions then
+  begin
+    RefreshDocumentStrip;
+    Exit;
+  end;
   if Tab.Kind = etkMerge then
   begin
     if TabModified(AIndex) then
@@ -8414,6 +8647,11 @@ end;
 
 procedure TMainForm.HandleSaveClick(Sender: TObject);
 begin
+  if ProjectOptionsShown then
+  begin
+    SaveProjectOptions;
+    Exit;
+  end;
   FController.SaveModule;
   RefreshCommandState;
 end;
@@ -13179,6 +13417,7 @@ begin
   FFindBar.Poll;
   if Assigned(FSettingsFrame) and FSettingsFrame.Visible then
     FSettingsFrame.Poll;
+  PollProjectOptions;
   RefreshProblems;
   RefreshStartCenter;
   RefreshWelcomePage;

@@ -13,9 +13,10 @@ function SourcesMark(AProject: TTyProject;
 implementation
 
 uses
-  md5, tyfpcode.core.package;
+  md5, tyfpcode.core.package, tyfpcode.lazarus.lpioptions;
 
 const
+  ProjectEnding = '.lpi';
   SourceEndings = '|.pas|.pp|.p|.inc|.lfm|.dfm|.lpr|.dpr|.lpi|.lpk|.rc|' +
     '.lrs|';
 
@@ -26,6 +27,24 @@ begin
   {$ELSE}
   Result := IntToStr(AFound.Time);
   {$ENDIF}
+end;
+
+function ProjectMark(const APath: string): string;
+var
+  Lines: TStringList;
+begin
+  Lines := TStringList.Create;
+  try
+    try
+      Lines.LoadFromFile(APath);
+      Result := MD5Print(MD5String(WithoutRunParameters(Lines.Text)));
+    except
+      on E: EStreamError do
+        Result := '';
+    end;
+  finally
+    Lines.Free;
+  end;
 end;
 
 procedure AddFolder(AMarks: TStringList; const AFolder: string);
@@ -43,8 +62,12 @@ begin
     repeat
       if (Found.Attr and faDirectory = 0) and (Pos('|' + LowerCase(
         ExtractFileExt(Found.Name)) + '|', SourceEndings) > 0) then
-        AMarks.Add(Folder + Found.Name + '=' + StampOf(Found) + ',' +
-          IntToStr(Found.Size));
+        if SameText(ExtractFileExt(Found.Name), ProjectEnding) then
+          AMarks.Add(Folder + Found.Name + '=' +
+            ProjectMark(Folder + Found.Name))
+        else
+          AMarks.Add(Folder + Found.Name + '=' + StampOf(Found) + ',' +
+            IntToStr(Found.Size));
     until FindNext(Found) <> 0;
   finally
     FindClose(Found);
