@@ -316,9 +316,9 @@ begin
   AssertEquals('the views still written as text are TyControls memos',
     ExpectedMemoCount, CountControls(TTyMemo));
   AssertEquals('find, replace, workspace search, rename, terminal rename, ' +
-    'deploy target name, deploy destination, quick pick query, the ' +
-    'problems filter and the new item target folder are edits; a combo ' +
-    'box''s own inner edit is unnamed and not counted', 10, NamedEdits);
+    'quick pick query and the problems filter are edits; those of the ' +
+    'dialogs are made when one opens, and a combo box''s own inner edit is ' +
+    'unnamed and not counted', 7, NamedEdits);
   AssertTrue('the operations and keybindings list in the quick pick''s ' +
     'list view', ChildNamed('ResultsList') is TTyListView);
   AssertTrue('the notifications list is an advanced list box',
@@ -351,6 +351,7 @@ begin
     ChildNamed('MergeMemo') is TTyMemo);
   AssertTrue('the merge result is a TyControls memo',
     ChildNamed('MergeResultMemo') is TTyMemo);
+  AssertTrue('Deploy opens', FForm.Commands.Run('workbench.deploy'));
   AssertTrue('the deploy target name is an edit',
     ChildNamed('TargetNameEdit') is TTyEdit);
   AssertTrue('the deploy destination is an edit',

@@ -561,7 +561,8 @@ begin
   Open('a.txt', 'a a'#10);
   Press(VK_R, [ssCtrl]);
   AssertTrue(FindBar.Visible);
-  Form.OpenKeybindings;
+  AssertTrue(Command('workbench.designerpackages').Enabled);
+  Form.Commands.Run('workbench.designerpackages');
   Form.Poll;
   AssertFalse('it is not there without its text', FindBar.Visible);
   AssertFalse('nor can it be opened', Command('workbench.replace').Enabled);

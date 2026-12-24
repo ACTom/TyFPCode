@@ -58,6 +58,7 @@ type
     procedure HandleRowsResize(Sender: TObject);
     procedure HandleSearch(Sender: TObject);
     procedure Lay;
+    procedure OpenPageOf(const AId: string);
     procedure Place(AControl: TControl);
     procedure Refit;
     procedure ShowValues;
@@ -222,12 +223,9 @@ end;
 
 procedure TTyOptionsFrame.Reveal(const AId: string);
 var
-  Option: TTyOption;
   Row: TTyOptionRowFrame;
 begin
-  for Option in FStore.Options do
-    if Option.Id = AId then
-      OpenPage(Option.Page);
+  OpenPageOf(AId);
   Row := RowOf(AId);
   if not Assigned(Row) then
     Exit;
@@ -551,7 +549,17 @@ end;
 
 procedure TTyOptionsFrame.RevealSoon(const AId: string);
 begin
+  OpenPageOf(AId);
   FWanted := AId;
+end;
+
+procedure TTyOptionsFrame.OpenPageOf(const AId: string);
+var
+  Option: TTyOption;
+begin
+  for Option in FStore.Options do
+    if Option.Id = AId then
+      OpenPage(Option.Page);
 end;
 
 procedure TTyOptionsFrame.Refill;
