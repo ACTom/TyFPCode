@@ -981,6 +981,15 @@ begin
     begin
       Difference.FAsked := 0;
       if not AAnswer.Succeeded then
+      if not AAnswer.Succeeded and not Difference.FNextLeft.Known and
+        (Difference.Spec.Left = RevisionHead) and
+        (Pos(NoCommitYet, AAnswer.Error) > 0) then
+      begin
+        Difference.FNextLeft.Known := True;
+        Difference.FNextLeft.Missing := True;
+        Continue_(Difference);
+        Exit;
+      end;
       begin
         Difference.FFailure := GitSentence(AAnswer.Error);
         Inc(Difference.FRevision);
