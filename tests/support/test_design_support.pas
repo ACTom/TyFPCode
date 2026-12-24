@@ -19,9 +19,11 @@ type
     FSettingsExisted: Boolean;
     FSettingsPath: string;
     FSettingsSnapshot: RawByteString;
+    procedure MakeWindow;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
+    procedure Restart; virtual;
     procedure AssertTidy(AOptions: TTyOptionsFrame; const AWhere: string);
     function DialogOf(AFrame: TControl): TCustomForm;
     function Canvas: TTyDesignCanvasFrame;
@@ -175,7 +177,49 @@ begin
     FSettingsSnapshot := ReadTestFile(FSettingsPath);
   FRoot := IncludeTrailingPathDelimiter(
     CreateTestDirectory('tyfpcode-designform-'));
-  FForm := TMainForm.Create(nil);
+  MakeWindow;
+end;
+
+type
+  TTyExceptionCatcher = class
+  public
+    Told: string;
+    procedure Catch(Sender: TObject; E: Exception);
+  end;
+
+procedure TTyExceptionCatcher.Catch(Sender: TObject; E: Exception);
+var
+  Frame: Integer;
+begin
+  if Told <> '' then
+    Exit;
+  Told := Format('%s: %s at %p', [E.ClassName, E.Message, ExceptAddr]);
+  for Frame := 0 to ExceptFrameCount - 1 do
+    Told := Told + Format(' %p', [ExceptFrames[Frame]]);
+end;
+
+procedure TTyDesignWindowTestCase.MakeWindow;
+var
+  Catcher: TTyExceptionCatcher;
+  Told: string;
+begin
+  Catcher := TTyExceptionCatcher.Create;
+  try
+    Application.OnException := @Catcher.Catch;
+    FForm := TMainForm.Create(nil);
+    Application.OnException := nil;
+    Told := Catcher.Told;
+  finally
+    Application.OnException := nil;
+    Catcher.Free;
+  end;
+  AssertEquals('the window opens without an exception', '', Told);
+end;
+
+procedure TTyDesignWindowTestCase.Restart;
+begin
+  FreeAndNil(FForm);
+  MakeWindow;
 end;
 
 procedure TTyDesignWindowTestCase.TearDown;
