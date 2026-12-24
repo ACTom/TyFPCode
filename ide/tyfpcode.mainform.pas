@@ -36,6 +36,7 @@ uses
   tyfpcode.term.tabs,
   tyfpcode.term.tools,
   tyfpcode.vcs.merge, tyfpcode.vcs.snapshot, tyfpcode.vcs.gitrunner,
+  tyfpcode.vcs.registry,
   tyfpcode.vcs.backgroundrefresh,
   tyfpcode.multiview.registry,
   tyfpcode.multiview.adapter,
@@ -388,6 +389,8 @@ type
     FTestingFrame: TTyTestingFrame;
     FTestingWin: TTyToolWindow;
     FVcsOperation: string;
+    FSourceFolder: string;
+    FSourceRoot: string;
     FDebugViewChanges: Integer;
     FDebugViewState: TTyDebugClientState;
     FTerminalControl: TControl;
@@ -10186,7 +10189,12 @@ var
 begin
   Root := '';
   if FWorkspace.IsOpen then
-    Root := FWorkspace.Root;
+  if FWorkspace.IsOpen and (FWorkspace.Root <> FSourceFolder) then
+  begin
+    FSourceFolder := FWorkspace.Root;
+    FSourceRoot := EnclosingRepository(FSourceFolder);
+  end;
+    Root := FSourceRoot;
   if Assigned(FSourceRefresh) and
     not SameText(FSourceRefresh.Root, Root) then
     FreeAndNil(FSourceRefresh);

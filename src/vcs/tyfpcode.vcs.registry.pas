@@ -68,6 +68,7 @@ type
 
 function CanonicalRepositoryRoot(const APath: string): string;
 function CanonicalRepositoryKey(const APath: string): string;
+function EnclosingRepository(const AFolder: string): string;
 
 implementation
 
@@ -246,6 +247,22 @@ var
 begin
   Marker := IncludeTrailingPathDelimiter(ADirectory) + '.git';
   Result := DirectoryExists(Marker) or FileExists(Marker);
+end;
+
+function EnclosingRepository(const AFolder: string): string;
+var
+  Above: string;
+begin
+  Result := ExcludeTrailingPathDelimiter(AFolder);
+  while (Result <> '') and not IsRepositoryRoot(Result) do
+  begin
+    Above := ExcludeTrailingPathDelimiter(ExtractFilePath(Result));
+    if Above = Result then
+      Exit(ExcludeTrailingPathDelimiter(AFolder));
+    Result := Above;
+  end;
+  if Result = '' then
+    Result := ExcludeTrailingPathDelimiter(AFolder);
 end;
 
 function ResolveGitDir(const ARoot: string): string;
