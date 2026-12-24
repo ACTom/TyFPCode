@@ -30,6 +30,7 @@ type
     function UnitItems(const AQuery: string): TTyPickItems;
     function WordAtCaret: string;
     procedure AddUnit(const AName: string; AOther: Boolean);
+    procedure Say(const AText: string);
   public
     constructor Create(AOwner: TComponent;
       AFocused: TTyFocusedEditor); reintroduce;
@@ -331,7 +332,7 @@ end;
 
 procedure TTySymbolDesk.AddUnit(const AName: string; AOther: Boolean);
 var
-  Scope: string;
+  Reason, Scope: string;
 begin
   if not Assigned(FEditor) or (FEditor.Carets.Count = 0) then
     Exit;
@@ -339,8 +340,18 @@ begin
   if AOther then
     Scope := OtherUsesSection;
   FWanted := AName;
-  FController.AskLanguage(lrkAddUnit, FEditor.Carets[0].PosY + 1,
-    FEditor.Carets[0].PosX + 1, AName, Scope);
+  if FController.AskLanguage(lrkAddUnit, FEditor.Carets[0].PosY + 1,
+    FEditor.Carets[0].PosX + 1, AName, Scope) then
+    Exit;
+  if FController.LanguageAvailable(Reason) then
+    Reason := Format(UnitNotAddedFormat, [AName]);
+  Say(Reason);
+end;
+
+procedure TTySymbolDesk.Say(const AText: string);
+begin
+  if Assigned(FOnSay) then
+    FOnSay(AText);
 end;
 
 procedure TTySymbolDesk.Choose(AList: TTyQuickPickList;
@@ -370,8 +381,7 @@ begin
     Text := Answer.Reason
   else
     Text := Format(UnitNotAddedFormat, [FWanted]);
-  if Assigned(FOnSay) then
-    FOnSay(Text);
+  Say(Text);
 end;
 
 end.

@@ -959,6 +959,7 @@ type
     property DebugFrame: TTyRunDebugFrame read FDebugFrame;
     property EditorDesk: TTyEditorDesk read FEditorDesk;
     property VcsDesk: TTyVcsDesk read FVcsDesk;
+    property SymbolDesk: TTySymbolDesk read FSymbolDesk;
     property DebugDesk: TTyDebugDesk read FDebugDesk;
     property ProjectsFrame: TTyProjectsFrame read FProjectsFrame;
     property GroupDesk: TTyGroupDesk read FGroupDesk;
