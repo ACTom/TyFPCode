@@ -43,6 +43,8 @@ type
     procedure WhatAProjectIsBuiltForSurvivesARestart;
     procedure SavingKeepsWhatAnotherWindowWrote;
     procedure ChangesOfTheFileAreTaken;
+    procedure ChangesFoundWhileSavingAreTold;
+    procedure AFileThatIsHeldIsReadLater;
   end;
 
 implementation
@@ -514,6 +516,41 @@ begin
   finally
     Other.Free;
   end;
+end;
+
+procedure TUserSettingsTests.ChangesFoundWhileSavingAreTold;
+var
+  Changed: TStringArray;
+begin
+  FSettings.Values['a'] := '1';
+  FSettings.Save;
+  WriteTestFile(FSettings.Path, 'schema=1'#10'a=22'#10);
+  FSettings.Values['e'] := '5';
+  FSettings.Save;
+  AssertTrue('the change met while saving is told',
+    FSettings.TakeChanges(Changed));
+  AssertEquals('a', string.Join(',', Changed));
+  AssertEquals('22', FSettings.Values['a']);
+  AssertFalse('once', FSettings.TakeChanges(Changed));
+end;
+
+procedure TUserSettingsTests.AFileThatIsHeldIsReadLater;
+var
+  Changed: TStringArray;
+  Holder: TFileStream;
+begin
+  FSettings.Values['a'] := '1';
+  FSettings.Save;
+  WriteTestFile(FSettings.Path, 'schema=1'#10'a=22'#10);
+  Holder := TFileStream.Create(FSettings.Path,
+    fmOpenReadWrite or fmShareExclusive);
+  try
+    AssertFalse('it cannot be read now', FSettings.TakeChanges(Changed));
+  finally
+    Holder.Free;
+  end;
+  AssertTrue('it is read when it can be', FSettings.TakeChanges(Changed));
+  AssertEquals('22', FSettings.Values['a']);
 end;
 
 procedure TUserSettingsTests.ChangesOfTheFileAreTaken;

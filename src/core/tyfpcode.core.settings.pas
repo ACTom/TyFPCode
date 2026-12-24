@@ -37,6 +37,7 @@ type
   private
     FEntries: TStringList;
     FKnown: TStringList;
+    FMet: TStringArray;
     FStamp: string;
     FLoadFailure: string;
     FPath: string;
@@ -56,7 +57,7 @@ type
     function GetDesignPackages: string;
     function GetTheme: string;
     function LayoutCollapsedValue(const AKey: string): Boolean;
-    function Merge: TStringArray;
+    function Merge(out AKeys: TStringArray): Boolean;
     procedure SetLayoutBottomPage(const AValue: string);
     procedure SetLayoutBottomCollapsed(AValue: Boolean);
     procedure SetLayoutLeftCollapsed(AValue: Boolean);
@@ -520,7 +521,7 @@ begin
   end;
 end;
 
-function TTyUserSettings.Merge: TStringArray;
+function TTyUserSettings.Merge(out AKeys: TStringArray): Boolean;
 var
   Found, Merged, Names: TStringList;
   Index: Integer;
@@ -537,7 +538,8 @@ var
   end;
 
 begin
-  Result := nil;
+  AKeys := nil;
+  Result := True;
   if not FileExists(FPath) then
     Exit;
   Found := TStringList.Create;
@@ -548,7 +550,7 @@ begin
       Found.LoadFromFile(FPath);
     except
       on EStreamError do
-        Exit;
+        Exit(False);
     end;
     if Found.Text = FKnown.Text then
       Exit;
@@ -562,7 +564,7 @@ begin
       if FEntries.Values[Name] <> FKnown.Values[Name] then
         PutEntry(Merged, Name, FEntries.Values[Name]);
       if Merged.Values[Name] <> FEntries.Values[Name] then
-        Result := Concat(Result, [Name]);
+        AKeys := Concat(AKeys, [Name]);
     end;
     FEntries.Assign(Merged);
     FKnown.Assign(Found);
@@ -574,22 +576,30 @@ begin
 end;
 
 function TTyUserSettings.TakeChanges(out AKeys: TStringArray): Boolean;
+var
+  Found: TStringArray;
+  Stamp: string;
 begin
-  AKeys := nil;
-  if StampOnDisk(FPath) = FStamp then
-    Exit(False);
-  FStamp := StampOnDisk(FPath);
-  AKeys := Merge;
+  Stamp := StampOnDisk(FPath);
+  if (Stamp <> FStamp) and Merge(Found) then
+  begin
+    FStamp := Stamp;
+    FMet := Concat(FMet, Found);
+  end;
+  AKeys := FMet;
+  FMet := nil;
   Result := AKeys <> nil;
 end;
 
 procedure TTyUserSettings.Save;
 var
+  Found: TStringArray;
   TemporaryPath: string;
 begin
   if not ForceDirectories(FRoot) then
     RaiseLastOSError;
-  Merge;
+  if Merge(Found) then
+    FMet := Concat(FMet, Found);
   if FEntries.Values[UserSettingsSchemaKey] = '' then
     FEntries.Values[UserSettingsSchemaKey] := UserSettingsSchemaValue;
   TemporaryPath := FPath + UserSettingsTemporarySuffix;

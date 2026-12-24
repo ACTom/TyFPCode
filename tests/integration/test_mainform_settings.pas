@@ -46,6 +46,7 @@ type
     procedure ACleanFileIsReloadedWhenItChanges;
     procedure ReloadingTouchesOnlyTheFileThatChanged;
     procedure ChangesOfTheSettingsFileActAtOnce;
+    procedure AChangeMetWhileSavingActsToo;
     procedure TheLastSessionStaysClosedWhenAsked;
     procedure ABuildShowsItsOutputWhenAsked;
     procedure TheShellOfANewTerminalIsChosen;
@@ -554,6 +555,24 @@ begin
   PollFor(400);
   AssertEquals('changes of the user are never thrown away', 'xother text',
     UTF8Encode(Editor.Strings.Lines[0]));
+end;
+
+procedure TMainFormSettingsTests.AChangeMetWhileSavingActsToo;
+var
+  Deadline: QWord;
+  Path: string;
+begin
+  Path := Form.Settings.Path;
+  Put(PrefFontSize, '14');
+  PollUntilWritten(Path, PrefFontSize + '=14');
+  WriteTestFile(Path, StringReplace(ReadTestFile(Path), PrefFontSize + '=14',
+    PrefFontSize + '=17', []));
+  Form.Settings.Values['own'] := '1';
+  Form.Settings.Save;
+  Deadline := GetTickCount64 + 8000;
+  while (Editor.Font.Size <> 17) and (GetTickCount64 < Deadline) do
+    PollFor(100);
+  AssertEquals('the editor takes it', 17, Editor.Font.Size);
 end;
 
 procedure TMainFormSettingsTests.TheLastSessionStaysClosedWhenAsked;
