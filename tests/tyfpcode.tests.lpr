@@ -38,6 +38,7 @@ uses
   test_encodings,
   test_linemarks,
   test_breakpointdetail,
+  test_testsources,
   test_lpgtext,
   test_lpkoptions,
   test_folds,
