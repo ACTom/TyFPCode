@@ -41,6 +41,7 @@ type
     procedure ARefusedPushSaysWhy;
     procedure WithoutARemoteThereIsNothingToPushTo;
     procedure BranchesAreListedSwitchedAndCreated;
+    procedure ANameGitRefusesIsNoBranch;
     procedure ARemoteBranchIsFollowed;
     procedure OneActionAtATime;
     procedure ADifferenceComparesIndexAndFile;
@@ -321,6 +322,20 @@ begin
   AssertEquals('other', Git(FDesk.Root, ['branch', '--show-current']));
   AwaitReading;
   AssertTrue('the list is read again', FDesk.Branches[1].Current);
+end;
+
+procedure TRepositoryDeskTests.ANameGitRefusesIsNoBranch;
+var
+  Name: string;
+  Output: UTF8String;
+begin
+  for Name in TStringArray.Create('main', 'feature/one-2', 'v1.0', '-x',
+    '/x', 'x/', '.x', 'x.', 'a..b', 'a//b', 'a/.b', 'a@{b', 'x.lock',
+    'a b', 'a~b', 'a^b', 'a:b', 'a?b', 'a*b', 'a[b', 'a\b') do
+    AssertEquals('Git and the window agree about ' + Name,
+      RunTestGit(FDesk.Root, ['check-ref-format', '--branch', Name],
+      Output) = 0, IsBranchName(Name));
+  AssertFalse('short for the last commit', IsBranchName('@'));
 end;
 
 procedure TRepositoryDeskTests.ARemoteBranchIsFollowed;
