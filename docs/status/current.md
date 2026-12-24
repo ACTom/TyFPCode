@@ -3,8 +3,8 @@
 This is the one document that says what is true right now. Everything under
 `docs/archive/` is history.
 
-Version: declared in the project files, currently `0.9.423.0`
-Test count: 4160
+Version: declared in the project files, currently `0.9.424.0`
+Test count: 4170
 
 The gate parses the `Test count:` line above and refuses to pass if the suite reports
 fewer. Keep it current as tasks add or remove suites — it is a floor, not a note.
@@ -154,7 +154,10 @@ hints, designed and built without stopping for questions. They are on four stack
 their plan [`2026-12-24-tyfpcode-menus-options-settings-hints.md`](../plans/2026-12-24-tyfpcode-menus-options-settings-hints.md),
 their record "Menus, settings, project options and code hints" in [`stage-3.md`](../acceptance/stage-3.md).
 Two reviewers read them, and what they found is fixed there. Their gate passed at
-`bc3bfc0` (4160 tests) on 2026-12-24, on its second run. The customer's window check is still to come; nothing is
+`bc3bfc0` (4160 tests) on 2026-12-24, on its second run. The customer's window check of 0.9.423.0
+found a red title bar, new items in the wrong folder and without numbers, and options that wasted their rows, and
+decided that Settings, Project Options, New, Export and Deploy are dialogs (SCR-12). All of it is changed in
+0.9.424.0 on the last branch, recorded under "The first window check" there. The gate has to run again; nothing is
 merged.
 
 | Stage | Ends when | Judged by |
@@ -270,6 +273,9 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F200 | A language worker that restarts, as it does when the packages of a project become known, forgot the questions it had not answered; nothing happened after Ctrl+click or F2 then. **Fixed**: the client asks them once more (`AQuestionSurvivesAContextSwitch`, `AQuestionSurvivesAWorkerThatDiesOnlyOnce`). | Code hints |
 | F201 | Complete Code in a class that is declared in an include file leaves the change CodeTools made to that file in the worker's memory, so later answers about it are off until the worker restarts. The file and the editor are not touched. Open. | Review of the code hints |
 | F202 | Language workers that started at the same moment could disturb each other: CodeTools takes the first free `fpctestN.tmp` of the current folder to try the compiler on, and all workers share a folder. The loser did not know the system unit, answered `identifier not found: TObject` and stayed so until it was started again. Two windows, or a project whose packages become known while its worker starts, could meet it. **Fixed**: each worker tries the compiler on a file of its own (`WorkersThatStartTogetherDoNotDisturbEachOther`), and the `fpctest*.tmp` files no longer pile up. | Code hints, from one failure in a whole run |
+| F203 | The texts and icons of the title bar were red in both themes: the rule for red labels stood in the middle of the selector list that gives controls on the title bar their ink. Pictures of the whole window did not show it, because `PaintTo` lays the caption of Windows over the title bar. **Fixed**: the rule stands by itself, and a test compares the ink of everything on the title bar in both themes (`WhatStandsOnTheTitleBarHasItsInk`). | Customer, window check 2026-12-24 |
+| F204 | A New page that was open before a project was opened kept the user's folder and the names it had proposed, and plain units were never numbered. **Fixed**: New is a dialog that starts afresh each time (`NewStartsAfreshEachTime`), and units are numbered like forms (`ANewUnitOfAnOpenProjectIsNumbered`). | Customer, window check 2026-12-24 |
+| F205 | The filter of a file option was written through an address taken before the list of options grew, so into freed memory. It did no visible harm while the icon was the third option of its page and crashed when it became the second. **Fixed** (`EveryFileOptionKeepsItsFilter`). | Reordering the options, 2026-12-24 |
 
 ## Rulings in force
 
@@ -717,6 +723,13 @@ The menus, settings, project options and code hints have their rulings in their 
   a message that names it — cost if wrong: Lazarus's other macros one by one.
 - Ruling: jumps show their target in the first of several views — cost if wrong: the view with the focus takes
   them, one change in the editor view.
+- Ruling: a setting acts while its dialog is open and Cancel takes back every setting and key changed since it
+  opened, while project options are only written by OK — a theme or a font has to be seen, a build option does
+  not — cost if wrong: two sentences of habit to learn, one flag to change.
+- Ruling: Cancel and Escape drop changed project options without a question, as in Lazarus and Delphi — cost if
+  wrong: one question to add.
+- Ruling: the list of packages for the designer stays a tab — the customer named five dialogs, and this list is
+  read beside a form — cost if wrong: it moves into the same dialog host.
 
 ## F109 — the integration suite assumed a flat Workbench
 

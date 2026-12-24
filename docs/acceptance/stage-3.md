@@ -238,8 +238,8 @@ Four stacked branches: `feature/0.9-commands-and-menus` (0.9.420.0), `feature/0.
 | --- | --- | --- |
 | 26 menu entries without keys, no undo, cut, copy, paste, Save As or recent files | Eight menus from one table, each entry with its key and greyed when it cannot act; a find bar with replace, Go to Line, Back and Forward, Save As, Save All, Close All, Close Project, Rebuild, files joining and leaving the project, About | `TMainFormCommandsTests` (38), `EveryCommandRunsSomething`, `KeysOfTheMenuAreNotRunTwice` |
 | Shortcuts were a table beside the registry (F151) | Every key goes through the registry; the Keyboard page records a new one, names who has it, and it works at once and after a restart | `TKeybindingRegistryTests`, `TKeyAssignmentTests`, `TMainFormKeybindingsTests`, `AKeyIsGivenOnTheKeyboardPage` |
-| Settings opened a text file | A page with 52 settings on eight pages, one for the keys, and a search over all of them; each acts at once | `TMainFormSettingsTests` (31) reads the effect of each, not its value; `TPreferenceTests` |
-| Project options needed Lazarus | A tab with 114 options of the `.lpi` on 16 pages, for one build mode or for all, forms in their order, packages, run parameters; the file keeps every other line | `TLpiValueTests` against Lazarus's own XML writer, over the projects of Lazarus, TyControls and TyFPCode; `TLpiOptionTests`, `TProjectOptionsTests`, `TMainFormProjectOptionsTests`; `LazarusGivesTheCompilerWhatWasChosen` builds with 30 options and reads the switches |
+| Settings opened a text file | A dialog with 52 settings on eight pages, one for the keys, and a search over all of them; each acts at once | `TMainFormSettingsTests` (31) reads the effect of each, not its value; `TPreferenceTests` |
+| Project options needed Lazarus | A dialog with 114 options of the `.lpi` on 16 pages, for one build mode or for all, forms in their order, packages, run parameters; the file keeps every other line | `TLpiValueTests` against Lazarus's own XML writer, over the projects of Lazarus, TyControls and TyFPCode; `TLpiOptionTests`, `TProjectOptionsTests`, `TMainFormProjectOptionsTests`; `LazarusGivesTheCompilerWhatWasChosen` builds with 30 options and reads the switches |
 | Completion on Ctrl+Space only, names without types | A list that opens by itself with declarations, keywords and snippets; parameters of a call; Quick Info under the mouse, or the value while debugging; a wave under a syntax error; Complete Code; Declaration or Body | `TMainFormCodeHintsTests` (34) with the real worker, `TCompletionModelTests`, `TParameterTests`, `TLangWorkerTests` |
 
 ### Measured
@@ -284,7 +284,7 @@ test. The ones that would have hurt most:
 | Save As on a unit with a form left the old tab showing the new file | The form goes along and the heading is renamed (`SaveAsTakesTheFormAlong`) |
 | Removing a build mode from a project with counted lists destroyed its additions and overrides | They stay (`RemovingAModeKeepsTheOverridesOfACountedList`) |
 | A hidden message that is no number made the project file unreadable | It is refused with a reason (`OnlyNumbersHideMessages`) |
-| Closing the project or opening another dropped unsaved options without a question | It asks (`ClosingTheProjectAsksToo`, `OpeningAnotherProjectAsksToo`) |
+| Closing the project or opening another dropped unsaved options without a question | It asked, until the options became a dialog, which nothing can close but its own answer |
 | A form added while the Forms page had changes was no longer created by the program | Both changes are kept (`AFormThatJoinsMeanwhileIsCreated`) |
 
 Mutations, each failing the named test: nothing is shadowed (`AKeyThatWasTakenIsGoneFromItsOwner`), a jump keeps
@@ -304,18 +304,40 @@ second run. The first, at `0d3eb4d`, stopped at the suite: `RecentFilesAreOffere
 character too long, which shows only when an earlier suite left a third recent file. The test now opens a third file
 itself, which made it fail alone too, and takes the length from the text it expects. The product did not change.
 
-The window check and the customer's sign-off are still to come.
+### The first window check
 
-**Window check**, in TyFPCode built from `feature/0.9-code-hints`:
+The customer began the window check of 0.9.423.0 on 2026-12-24 and found six things. All are changed in 0.9.424.0,
+each with a test that failed before:
+
+| Found | Cause | Now |
+| --- | --- | --- |
+| The texts and icons of the title bar were red | A rule for red labels had been put into the middle of the list of selectors that gives the title bar its ink, in both themes (F203). Whole-window pictures hide the title bar behind the caption Windows paints, so nobody saw it | The rule stands by itself; every rule of both themes was compared with `main` (`WhatStandsOnTheTitleBarHasItsInk`) |
+| A new form was offered the user's folder although a project was open | The page stayed open from before the project and kept its folder and names (F204) | New is a dialog and starts afresh each time (`NewStartsAfreshEachTime`) |
+| A second unit was not called `unit2` | Only forms, frames and the like were numbered (F204) | Plain units too (`ANewUnitOfAnOpenProjectIsNumbered`) |
+| Every option had a row of its own | The layout knew one shape | Short options share rows (`ShortOptionsShareARow`), and no page overlaps or cuts anything from 450 to 1700 pixels (`ANarrowPageStacksThem`) |
+| Settings, New and the like opened in tabs | The spec asked for it, and the choice had not been put to the customer | Five dialogs with OK or Cancel, by the customer's decision (SCR-12, `TMainFormDialogsTests`) |
+
+Changing the order of the options brought up a write into freed memory that had been there from the start: the
+filter of a file option was stored through an address taken before the list grew (F205). It is fixed
+(`EveryFileOptionKeepsItsFilter`).
+
+Mutations, each failing the named test: Cancel forgets the keys (`CancelPutsTheSettingsBack`), a refused value is let
+through (`OkKeepsTheSettings`, `ARefusedValueKeepsTheDialogOpen`), Cancel keeps the project's options
+(`CancelThrowsTheChangesAway`), numbers stand one to a row (`ShortOptionsShareARow`), New keeps its last state
+(`NewStartsAfreshEachTime`), a template is not numbered (`ANewUnitOfAnOpenProjectIsNumbered`).
+
+The gate has to run again on 0.9.424.0.
+
+**Window check**, in TyFPCode built from `feature/0.9-code-hints`, 0.9.424.0:
 1. Open each menu: entries show their keys, and what cannot be done now is grey. Edit > Undo, Cut, Copy and Paste
-   work in the editor, in a search box and in the designer.
+   work in the editor, in a search box and in the designer. The title bar is not red, in both themes.
 2. Ctrl+F and Ctrl+R in a unit: the count, next and previous, replace all, one undo. Ctrl+G asks for a line;
    Alt+Left goes back.
-3. Tools > Settings (Ctrl+,): change the font size, the line numbers and the theme; each acts at once. Search for
-   `tab`. Restart: the values are still there.
+3. Tools > Settings (Ctrl+,) opens a dialog: change the font size, the line numbers and the theme; each acts at
+   once. Cancel takes all of it back. Change them again and choose OK. Restart: the values are still there.
 4. Settings, Keyboard: give Build another key by pressing it in the field, use it, reset it.
 5. Project > Project Options (Ctrl+Shift+F11) in one of your projects: change the title, a define for one mode and
-   a check for all modes, save, build. Open the project in Lazarus: it shows the same.
+   a check for all modes, choose OK, build. Open the project in Lazarus: it shows the same.
 6. Project Options, Run: give parameters and run a program that shows them.
 7. In a unit type `Self.` and wait a moment: the list opens. Choose a method with parameters by Enter: its
    parameters are shown. Rest the mouse on a name: its declaration and comment appear.
