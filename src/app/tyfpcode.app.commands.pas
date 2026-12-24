@@ -77,6 +77,13 @@ resourcestring
   CommandTitleCompleteCode = 'Complete Code';
   CommandTitleAddUnit = 'Add Unit to Uses...';
   CommandTitleRunToCursor = 'Run to Cursor';
+  CommandTitleShowTesting = 'Testing';
+  CommandTitleTestAll = 'Run All Tests';
+  CommandTitleTestAtCursor = 'Run the Test at the Cursor';
+  CommandTitleTestSelected = 'Run the Selected Tests';
+  CommandTitleTestFailed = 'Run the Failed Tests Again';
+  CommandTitleTestDebug = 'Debug a Test';
+  CommandTitleTestStop = 'Stop the Tests';
   CommandTitleGroupNew = 'New Project Group...';
   CommandTitleGroupAdd = 'Add Project to Group...';
   CommandTitleGroupRemove = 'Remove Project from Group';
@@ -340,6 +347,7 @@ begin
   Add('workbench.sourcecontrol', CommandTitleSourceControl, 'git-branch',
     'Ctrl+Shift+G');
   Add('workbench.debug.view', CommandTitleShowDebug, 'bug', '');
+  Add('workbench.testing', CommandTitleShowTesting, 'flask-conical', '');
   Add('workbench.outline', CommandTitleOutline, '', '');
   Add('workbench.bookmarks', CommandTitleBookmarks, 'bookmark', '');
   Add('workbench.problems', CommandTitleProblems, 'triangle-alert', '');
@@ -435,6 +443,13 @@ begin
   Add('workbench.debug.stepout', CommandTitleDebugStepOut, '', 'Shift+F8');
   Add('workbench.debug.runtocursor', CommandTitleRunToCursor, '', 'F4');
   Add('workbench.debug.stop', CommandTitleDebugStop, '', '');
+  Add('workbench.test.all', CommandTitleTestAll, 'flask-conical',
+    'Ctrl+Shift+F9');
+  Add('workbench.test.atcursor', CommandTitleTestAtCursor, '', 'Alt+F9');
+  Add('workbench.test.selected', CommandTitleTestSelected, '', '');
+  Add('workbench.test.failed', CommandTitleTestFailed, 'rotate-ccw', '');
+  Add('workbench.test.debug', CommandTitleTestDebug, '', '');
+  Add('workbench.test.stop', CommandTitleTestStop, '', '');
   Add('workbench.debug.togglebreakpoint', CommandTitleToggleBreakpoint, '',
     'F5');
   Add('workbench.debug.breakpointproperties',

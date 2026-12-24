@@ -49,6 +49,7 @@ resourcestring
   MenuTheme = 'Theme';
   MenuProjectGroup = 'Project Group';
   MenuPackage = 'Package';
+  MenuTests = 'Tests';
   MenuBuildMode = 'Build Mode';
   MenuPlatform = 'Target Platform';
   MenuBookmarks = 'Bookmarks';
@@ -186,7 +187,7 @@ begin
   Line;
   Commands(['workbench.explorer', 'workbench.projects',
     'workbench.sourcecontrol', 'workbench.debug.view',
-    'workbench.outline', 'workbench.bookmarks']);
+    'workbench.testing', 'workbench.outline', 'workbench.bookmarks']);
   Line;
   Commands(['workbench.problems', 'workbench.output', 'workbench.terminal',
     'workbench.tasks']);
@@ -259,6 +260,13 @@ begin
     'workbench.debug.breakpointproperties', 'workbench.debug.addwatch']);
   Line;
   Commands(['workbench.build', 'workbench.rebuild', 'workbench.buildall']);
+  Line;
+  Open('tests', MenuTests);
+  Commands(['workbench.test.all', 'workbench.test.atcursor',
+    'workbench.test.selected', 'workbench.test.failed']);
+  Line;
+  Commands(['workbench.test.debug', 'workbench.test.stop']);
+  Close;
   Line;
   Commands(['workbench.runparameters', 'workbench.runprofile',
     'workbench.deploy']);

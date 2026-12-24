@@ -351,6 +351,7 @@ type
     FCreatingItem: Boolean;
     FProjectLookedAt: QWord;
     FProjectRevision: Integer;
+    FSaveCount: Integer;
     FProjectStamp: string;
     FProjectUnits: TTyProjectUnits;
     FGroupFiles: TTyGroupFiles;
@@ -733,6 +734,8 @@ type
     procedure AskWatches;
     function FirstFrameWithSource: Integer;
     procedure EnsureDebugClient;
+    function LaunchDebugger(const APlan: TRunPlan): Boolean;
+    function MayDebug: Boolean;
     procedure PollDebugging;
     procedure ReadDebugOutput;
     function GetDebugging: Boolean;
@@ -828,6 +831,7 @@ type
     function TakeCreatedProject: string;
     function TakeCreatedDesign: string;
     property ProjectRevision: Integer read FProjectRevision;
+    property SaveCount: Integer read FSaveCount;
     procedure UsePrimaryConfig(const APath: string);
     procedure RenewAnalysisContext;
     property BuildsBeforeLaunch: Boolean read FBuildsBeforeLaunch
@@ -944,6 +948,10 @@ type
     function BreakpointStateAt(const AFileName: string;
       ALine: Integer): TTyDebugBreakpointState;
     function StartDebugging: Boolean;
+    function ProgramIsFresh(const AProjectPath: string): Boolean;
+    function TryProgramSpec(const AProjectPath: string;
+      out ASpec: TProcessSpec; out AReason: string): Boolean;
+    function DebugProgram(const ASpec: TProcessSpec): Boolean;
     procedure DebugContinue;
     procedure DebugStepOver;
     procedure DebugStepInto;
@@ -7925,6 +7933,7 @@ begin
     FViewGraphs[GraphIndex].Undo.NoteSaved;
   if SameText(ExtractFileExt(ADocument.Path), '.lfm') then
     FollowSavedForm(ADocument.Path);
+  Inc(FSaveCount);
   Result := True;
 end;
 
@@ -9208,28 +9217,75 @@ begin
     Result := dbsPending;
 end;
 
-function TAppController.StartDebugging: Boolean;
+function TAppController.ProgramIsFresh(const AProjectPath: string): Boolean;
 var
-  Artifact, RunRoot: string;
-  Index: Integer;
-  Request: TTyDebugLaunch;
-  Place: TTyPlacedMark;
+  Target: TTyProject;
+begin
+  Target := FindLoadedProject(AProjectPath);
+  Result := Assigned(Target) and LaunchIsFresh(Target);
+end;
+
+function TAppController.TryProgramSpec(const AProjectPath: string;
+  out ASpec: TProcessSpec; out AReason: string): Boolean;
+var
   Plan: TRunPlan;
+  Target: TTyProject;
+begin
+  ASpec := Default(TProcessSpec);
+  AReason := '';
+  Target := FindLoadedProject(AProjectPath);
+  if not Assigned(Target) or (RecordedArtifact(AProjectPath) = '') then
+  begin
+    AReason := AppMessageRunNeedsBuild;
+    Exit(False);
+  end;
+  Plan := TLocalRunPlanner.PlanProject(RecordedArtifact(AProjectPath),
+    Target.Path, Target.Run);
+  ASpec := Plan.ProcessSpec;
+  ASpec.Arguments := nil;
+  AReason := Plan.Problem;
+  Result := AReason = '';
+end;
+
+function TAppController.DebugProgram(const ASpec: TProcessSpec): Boolean;
+var
+  Plan: TRunPlan;
+begin
+  Result := MayDebug;
+  if not Result then
+    Exit;
+  Plan := Default(TRunPlan);
+  Plan.ProcessSpec := ASpec;
+  Plan.DisplayCommand := FormatProcessCommand(ASpec);
+  Result := LaunchDebugger(Plan);
+end;
+
+function TAppController.MayDebug: Boolean;
 begin
   Result := False;
   if Debugging then
-  begin
-    FDialogs.ReportMessage(AppMessageDebugAlreadyRunning);
-    Exit;
-  end;
-  if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) then
-  begin
-    FDialogs.ReportMessage(AppMessageRunWhileBusy);
-    Exit;
-  end;
-  if not ResolveLaunchTarget(Artifact, RunRoot) or
-    not MayLaunch(Artifact, RunRoot, Plan) then
-    Exit;
+    FDialogs.ReportMessage(AppMessageDebugAlreadyRunning)
+  else if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) then
+    FDialogs.ReportMessage(AppMessageRunWhileBusy)
+  else
+    Result := True;
+end;
+
+function TAppController.StartDebugging: Boolean;
+var
+  Artifact, RunRoot: string;
+  Plan: TRunPlan;
+begin
+  Result := MayDebug and ResolveLaunchTarget(Artifact, RunRoot) and
+    MayLaunch(Artifact, RunRoot, Plan) and LaunchDebugger(Plan);
+end;
+
+function TAppController.LaunchDebugger(const APlan: TRunPlan): Boolean;
+var
+  Index: Integer;
+  Place: TTyPlacedMark;
+  Request: TTyDebugLaunch;
+begin
   Inc(FDebugSessions);
   FDebugOutputPath := IncludeTrailingPathDelimiter(GetTempDir(False)) +
     Format('tyfpcode-debug-%d-%d.txt', [GetProcessID, FDebugSessions]);
@@ -9237,13 +9293,13 @@ begin
     SysUtils.DeleteFile(FDebugOutputPath);
   FDebugOutputRead := 0;
   Request := Default(TTyDebugLaunch);
-  Request.ExecutablePath := Plan.ProcessSpec.Executable;
-  Request.Arguments := Copy(Plan.ProcessSpec.Arguments);
-  Request.WorkingDirectory := Plan.ProcessSpec.WorkingDirectory;
-  SetLength(Request.Environment, Length(Plan.ProcessSpec.Environment));
+  Request.ExecutablePath := APlan.ProcessSpec.Executable;
+  Request.Arguments := Copy(APlan.ProcessSpec.Arguments);
+  Request.WorkingDirectory := APlan.ProcessSpec.WorkingDirectory;
+  SetLength(Request.Environment, Length(APlan.ProcessSpec.Environment));
   for Index := 0 to High(Request.Environment) do
-    Request.Environment[Index] := Plan.ProcessSpec.Environment[Index].Name +
-      '=' + Plan.ProcessSpec.Environment[Index].Value;
+    Request.Environment[Index] := APlan.ProcessSpec.Environment[Index].
+      Name + '=' + APlan.ProcessSpec.Environment[Index].Value;
   Request.OutputPath := FDebugOutputPath;
   EnsureDebugClient;
   FollowMarks;
@@ -9251,7 +9307,7 @@ begin
     SendBreakpoints(Place.Path);
   FOutputChannels.View(tocRun).Clear;
   WriteCommandLine(tocRun, Format(AppOutputDebugStartFormat,
-    [Plan.DisplayCommand]));
+    [APlan.DisplayCommand]));
   FDebugFrame := 0;
   FDebugSeenEpoch := 0;
   FDebugReported := False;

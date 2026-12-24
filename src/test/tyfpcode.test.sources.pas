@@ -15,6 +15,7 @@ type
     Name: string;
     Path: string;
     Line: Integer;
+    LastLine: Integer;
   end;
 
   TTyTestPlaces = array of TTyTestPlace;
@@ -69,11 +70,14 @@ type
   TTyTestScanner = class
   private
     FAt: Integer;
+    FOpenClass: Integer;
+    FOpenMethod: Integer;
     FPath: string;
     FUnit: TTyTestUnit;
     FWords: TTyWords;
     function Has(AAhead: Integer; const AText: string): Boolean;
     function Word_(AAhead: Integer): string;
+    procedure EndPlace(ALine: Integer);
     procedure ReadClass;
     procedure ReadPlace;
     procedure ReadRegistered;
@@ -206,6 +210,7 @@ begin
       Method.Name := Word_(1);
       Method.Path := FPath;
       Method.Line := FWords[FAt].Line;
+      Method.LastLine := Method.Line;
       Found.Methods := Concat(Found.Methods, [Method]);
     end;
     Inc(FAt);
@@ -213,16 +218,28 @@ begin
   FUnit.Classes := Concat(FUnit.Classes, [Found]);
 end;
 
+procedure TTyTestScanner.EndPlace(ALine: Integer);
+begin
+  if FOpenClass >= 0 then
+    FUnit.Classes[FOpenClass].Methods[FOpenMethod].LastLine := ALine;
+  FOpenClass := -1;
+end;
+
 procedure TTyTestScanner.ReadPlace;
 var
   Method, Owner_: Integer;
 begin
+  EndPlace(FWords[FAt].Line - 1);
   for Owner_ := 0 to High(FUnit.Classes) do
     if SameText(FUnit.Classes[Owner_].Name, Word_(1)) then
       for Method := 0 to High(FUnit.Classes[Owner_].Methods) do
         if SameText(FUnit.Classes[Owner_].Methods[Method].Name,
           Word_(3)) then
+        begin
           FUnit.Classes[Owner_].Methods[Method].Line := FWords[FAt].Line;
+          FOpenClass := Owner_;
+          FOpenMethod := Method;
+        end;
 end;
 
 procedure TTyTestScanner.ReadRegistered;
@@ -243,13 +260,20 @@ end;
 function TTyTestScanner.Scan: TTyTestUnit;
 begin
   FAt := 0;
+  FOpenClass := -1;
   while FAt <= High(FWords) do
   begin
     if Has(1, '=') and Has(2, 'class') then
       ReadClass
-    else if Has(0, 'procedure') and Has(2, '.') then
+    else if (Has(0, 'procedure') or Has(0, 'function') or
+      Has(0, 'constructor') or Has(0, 'destructor')) and Has(2, '.') then
     begin
       ReadPlace;
+      Inc(FAt);
+    end
+    else if Has(0, 'initialization') then
+    begin
+      EndPlace(FWords[FAt].Line - 1);
       Inc(FAt);
     end
     else if (Has(0, 'RegisterTest') or Has(0, 'RegisterTests')) and
@@ -258,6 +282,8 @@ begin
     else
       Inc(FAt);
   end;
+  if FWords <> nil then
+    EndPlace(FWords[High(FWords)].Line);
   Result := FUnit;
 end;
 

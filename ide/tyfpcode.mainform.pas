@@ -76,7 +76,7 @@ uses
   tyfpcode.ui.commandmenu, tyfpcode.lazarus.lpibook,
   tyfpcode.ui.editorcommands, tyfpcode.ui.editordesk,
   tyfpcode.ui.symboldesk, tyfpcode.ui.vcsdesk, tyfpcode.ui.debugdesk,
-  tyfpcode.ui.groupdesk,
+  tyfpcode.ui.groupdesk, tyfpcode.ui.testingdesk, tyfpcode.ui.testingframe,
   tyfpcode.ui.findbar,
   tyfpcode.ui.optionsframe, tyfpcode.ui.keyboardframe,
   tyfpcode.ui.modebar, tyfpcode.ui.projectforms,
@@ -384,6 +384,9 @@ type
     FVcsDesk: TTyVcsDesk;
     FDebugDesk: TTyDebugDesk;
     FGroupDesk: TTyGroupDesk;
+    FTestingDesk: TTyTestingDesk;
+    FTestingFrame: TTyTestingFrame;
+    FTestingWin: TTyToolWindow;
     FVcsOperation: string;
     FDebugViewChanges: Integer;
     FDebugViewState: TTyDebugClientState;
@@ -890,6 +893,9 @@ type
     procedure CreateVcsDesk;
     procedure CreateDebugDesk;
     procedure CreateGroupDesk;
+    procedure CreateTestingDesk;
+    procedure HandleShowDebugging(Sender: TObject);
+    procedure HandleShowTesting(Sender: TObject);
     procedure HandleGroupChanged(Sender: TObject);
     procedure HandlePackageBuildBegun(Sender: TObject);
     procedure HandleRunToLaunch(Sender: TObject);
@@ -953,6 +959,8 @@ type
     property DebugDesk: TTyDebugDesk read FDebugDesk;
     property ProjectsFrame: TTyProjectsFrame read FProjectsFrame;
     property GroupDesk: TTyGroupDesk read FGroupDesk;
+    property TestingDesk: TTyTestingDesk read FTestingDesk;
+    property TestingFrame: TTyTestingFrame read FTestingFrame;
     property OutputChannels: TTyOutputChannels read FOutputChannels;
     procedure OpenOperations;
     function CompletionRowsForTest: TStringArray;
@@ -1197,6 +1205,7 @@ const
 resourcestring
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
   DebugWindowCaption = 'Run and Debug';
+  TestingWindowCaption = 'Testing';
   CommandNeedsFile = 'Open a file first.';
   ProjectOptionsTabTitle = 'Options: %s';
   SettingsTabTitle = 'Settings';
@@ -1792,6 +1801,7 @@ begin
     'workbench.explorer',
     'workbench.bookmarks',
     'workbench.projects', 'workbench.sourcecontrol', 'workbench.debug.view',
+    'workbench.testing',
     'workbench.outline', 'workbench.problems', 'workbench.output',
     'workbench.terminal', 'workbench.tasks', 'workbench.inspector',
     'workbench.components', 'workbench.sidebar', 'workbench.panel',
@@ -1957,6 +1967,32 @@ begin
   for Id in GroupDeskCommands do
     FCenterRegistry.Bind(Id, @FGroupDesk.RunCommand,
       @FGroupDesk.AskCommand);
+end;
+
+procedure TMainForm.CreateTestingDesk;
+var
+  Id: string;
+begin
+  FTestingDesk := TTyTestingDesk.Create(Self, @FocusedEditor,
+    FTestingFrame);
+  FTestingDesk.OnGo := @GoToPlace;
+  FTestingDesk.OnShow := @HandleShowTesting;
+  FTestingDesk.Bind(FController);
+  FTestingDesk.Testing.OnBuildBegun := @HandlePackageBuildBegun;
+  FTestingDesk.Testing.OnDebugBegun := @HandleShowDebugging;
+  for Id in TestingDeskCommands do
+    FCenterRegistry.Bind(Id, @FTestingDesk.RunCommand,
+      @FTestingDesk.AskCommand);
+end;
+
+procedure TMainForm.HandleShowTesting(Sender: TObject);
+begin
+  RevealSideWindow(FTestingWin, nil);
+end;
+
+procedure TMainForm.HandleShowDebugging(Sender: TObject);
+begin
+  RevealSideWindow(FDebugWin, SideWindowFocus(FDebugWin));
 end;
 
 procedure TMainForm.HandleGroupChanged(Sender: TObject);
@@ -2320,6 +2356,8 @@ begin
       Shows(FSourceControlWin);
     'workbench.debug.view':
       Shows(FDebugWin);
+    'workbench.testing':
+      Shows(FTestingWin);
     'workbench.problems':
       Shows(FProblemsWin);
     'workbench.output':
@@ -2635,6 +2673,7 @@ begin
     'workbench.projects': Reveal(FProjectWin);
     'workbench.sourcecontrol': Reveal(FSourceControlWin);
     'workbench.debug.view': Reveal(FDebugWin);
+    'workbench.testing': Reveal(FTestingWin);
     'workbench.outline': RevealOutline;
     'workbench.bookmarks': RevealBookmarks;
     'workbench.problems': SelectBottomPage(LayoutPageProblems);
@@ -3236,6 +3275,11 @@ begin
   FTasksFrame.Align := alClient;
 
 
+  FTestingFrame := TTyTestingFrame.Create(Self);
+  FTestingFrame.Name := 'TestingFrame';
+  FTestingFrame.Parent := Surface;
+  FTestingFrame.Align := alClient;
+
   FDebugFrame := TTyRunDebugFrame.Create(Self);
   FDebugFrame.Name := 'DebugFrame';
   FDebugFrame.Parent := Surface;
@@ -3530,6 +3574,7 @@ begin
   CreateVcsDesk;
   CreateDebugDesk;
   CreateGroupDesk;
+  CreateTestingDesk;
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
   OfferCompilers;
@@ -3701,6 +3746,7 @@ begin
     FToolImages.Names.Add('settings');
     FToolImages.Names.Add('sliders-horizontal');
     FToolImages.Names.Add('component');
+    FToolImages.Names.Add('flask-conical');
   finally
     FToolImages.Names.EndUpdate;
   end;
@@ -3825,6 +3871,13 @@ begin
   FDebugWin.Parent := FLeftBar;
   FDebugFrame.Parent := FDebugWin;
   FDebugFrame.Align := alClient;
+  FTestingWin := TTyToolWindow.Create(Self);
+  FTestingWin.Name := 'TestingWin';
+  FTestingWin.Caption := TestingWindowCaption;
+  FTestingWin.ImageName := 'flask-conical';
+  FTestingWin.Parent := FLeftBar;
+  FTestingFrame.Parent := FTestingWin;
+  FTestingFrame.Align := alClient;
   FOutputWin := TTyToolWindow.Create(Self);
   FOutputWin.Name := 'OutputWin';
   FOutputWin.Caption := 'Output';
@@ -6975,6 +7028,8 @@ begin
     Result := FSourceControlFrame.MessageMemo
   else if AWindow = FDebugWin then
     Result := FDebugFrame.VariablesEditor
+  else if AWindow = FTestingWin then
+    Result := FTestingFrame.TestsTree
   else if AWindow = FProjectWin then
     Result := FProjectsFrame.ProjectsTree;
 end;
@@ -13877,6 +13932,8 @@ begin
   PollProjectOptions;
   if Assigned(FGroupDesk) then
     FGroupDesk.Poll;
+  if Assigned(FTestingDesk) then
+    FTestingDesk.Poll;
   RefreshProblems;
   RefreshStartCenter;
   RefreshWelcomePage;

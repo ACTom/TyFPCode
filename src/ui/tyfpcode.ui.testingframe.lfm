@@ -1,0 +1,178 @@
+object TyTestingFrame: TTyTestingFrame
+  Left = 0
+  Height = 480
+  Top = 0
+  Width = 280
+  ClientHeight = 480
+  ClientWidth = 280
+  TabOrder = 0
+  object TestToolBar: TTyToolBar
+    Left = 0
+    Height = 30
+    Top = 0
+    Width = 280
+    TabOrder = 0
+    object RunAllButton: TTySpeedButton
+      Left = 4
+      Height = 22
+      Top = 4
+      Width = 24
+      Caption = ''
+      GlyphName = 'play'
+      GlyphSize = 14
+      Hint = 'Run All Tests'
+      ShowCaption = False
+      ShowHint = True
+    end
+    object RunChosenButton: TTySpeedButton
+      Left = 30
+      Height = 22
+      Top = 4
+      Width = 24
+      Caption = ''
+      GlyphName = 'circle-play'
+      GlyphSize = 14
+      Hint = 'Run the Selected Tests'
+      ShowCaption = False
+      ShowHint = True
+    end
+    object RunFailedButton: TTySpeedButton
+      Left = 56
+      Height = 22
+      Top = 4
+      Width = 24
+      Caption = ''
+      GlyphName = 'rotate-ccw'
+      GlyphSize = 14
+      Hint = 'Run the Failed Tests Again'
+      ShowCaption = False
+      ShowHint = True
+    end
+    object DebugButton: TTySpeedButton
+      Left = 82
+      Height = 22
+      Top = 4
+      Width = 24
+      Caption = ''
+      GlyphName = 'bug'
+      GlyphSize = 14
+      Hint = 'Debug the Selected Test'
+      ShowCaption = False
+      ShowHint = True
+    end
+    object StopButton: TTySpeedButton
+      Left = 108
+      Height = 22
+      Top = 4
+      Width = 24
+      Caption = ''
+      GlyphName = 'square'
+      GlyphSize = 14
+      Hint = 'Stop'
+      ShowCaption = False
+      ShowHint = True
+    end
+  end
+  object SummaryPanel: TTyPanel
+    Left = 0
+    Height = 34
+    Top = 30
+    Width = 280
+    Align = alTop
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 1
+    object SummaryLabel: TTyLabel
+      Left = 8
+      Height = 20
+      Top = 2
+      Width = 264
+      Align = alTop
+      AutoSize = False
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 2
+      BorderSpacing.Right = 8
+      Layout = tlCenter
+    end
+    object Progress: TTyProgressBar
+      Left = 8
+      Height = 4
+      Top = 24
+      Width = 264
+      Align = alTop
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 2
+      BorderSpacing.Right = 8
+    end
+  end
+  object DetailPanel: TTyPanel
+    Left = 0
+    Height = 150
+    Top = 330
+    Width = 280
+    Align = alBottom
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 3
+    object DetailLabel: TTyLabel
+      Left = 8
+      Height = 24
+      Top = 0
+      Width = 264
+      Align = alTop
+      AutoSize = False
+      BorderSpacing.Left = 8
+      BorderSpacing.Right = 8
+      Layout = tlCenter
+    end
+    object DetailEdit: TTyRichEdit
+      Left = 0
+      Height = 126
+      Top = 24
+      Width = 280
+      Align = alClient
+      ColorMode = rcmTheme
+      ReadOnly = True
+      TabOrder = 0
+    end
+  end
+  object DetailSplitter: TTySplitter
+    Cursor = crVSplit
+    Left = 0
+    Height = 5
+    Top = 325
+    Width = 280
+    Align = alBottom
+  end
+  object TestsTree: TTyTreeView
+    Left = 0
+    Height = 261
+    Top = 64
+    Width = 280
+    Align = alClient
+    PopupMenu = TestMenu
+    RightClickSelect = True
+    TabOrder = 2
+  end
+  object NoTests: TTyEmpty
+    Left = 0
+    Height = 261
+    Top = 64
+    Width = 280
+    Align = alClient
+    Visible = False
+  end
+  object TestMenu: TTyPopupMenu
+    Left = 40
+    Top = 120
+    object RunItem: TMenuItem
+      Caption = 'Run'
+    end
+    object DebugItem: TMenuItem
+      Caption = 'Debug'
+    end
+    object GoToItem: TMenuItem
+      Caption = 'Go to Test'
+    end
+  end
+end

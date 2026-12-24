@@ -50,16 +50,16 @@ begin
     Units[Index] := ScanTests(ATexts[Index], 'u' + IntToStr(Index));
   Result := '';
   for Place in RegisteredTests(Units) do
-    Result := Result + Format('%s.%s %s:%d|', [Place.Suite, Place.Name,
-      Place.Path, Place.Line]);
+    Result := Result + Format('%s.%s %s:%d-%d|', [Place.Suite, Place.Name,
+      Place.Path, Place.Line, Place.LastLine]);
 end;
 
 procedure TTestSourceTests.RegisteredClassesGiveTheirPublishedMethods;
 begin
-  AssertEquals('TFirst.One u0:19|TFirst.Two u0:22|', Shown([Simple +
+  AssertEquals('TFirst.One u0:19-21|TFirst.Two u0:22-24|', Shown([Simple +
     'initialization'#10'  RegisterTest(TFirst);'#10'end.']));
   AssertEquals('several at once, some of them unknown',
-    'TFirst.One u0:19|TFirst.Two u0:22|', Shown([Simple +
+    'TFirst.One u0:19-21|TFirst.Two u0:22-24|', Shown([Simple +
     'initialization'#10'  RegisterTests([TFirst, TGone]);'#10'end.']));
 end;
 
@@ -70,7 +70,8 @@ end;
 
 procedure TTestSourceTests.MethodsOfAnAncestorCount;
 begin
-  AssertEquals('TSecond.Three u1:8|TSecond.One u0:19|TSecond.Two u0:22|',
+  AssertEquals('TSecond.Three u1:8-10|TSecond.One u0:19-21|' +
+    'TSecond.Two u0:22-25|',
     Shown([Simple + 'end.', 'unit b;'#10'interface'#10'type'#10 +
     '  TSecond = class(TFirst)'#10'  published'#10 +
     '    procedure Three;'#10'  end;'#10'procedure TSecond.Three;'#10 +
@@ -80,7 +81,7 @@ end;
 
 procedure TTestSourceTests.ThePlaceIsTheBody;
 begin
-  AssertEquals('without a body it is the declaration', 'TOnly.Here u0:3|',
+  AssertEquals('without a body it is the declaration', 'TOnly.Here u0:3-3|',
     Shown(['type'#10'  TOnly = class(TMyTestCase)'#10 +
     '    procedure Here;'#10'  end;'#10'RegisterTest(TOnly);']));
 end;

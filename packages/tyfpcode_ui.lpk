@@ -16,7 +16,7 @@
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="429"/>
-    <Files Count="103">
+    <Files Count="105">
       <Item1>
         <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
         <UnitName Value="tyfpcode.ui.apiexplorerview"/>
@@ -210,225 +210,233 @@
         <UnitName Value="tyfpcode.ui.groupdesk"/>
       </Item48>
       <Item49>
-        <Filename Value="..\src\ui\tyfpcode.ui.packagefiles.pas"/>
-        <UnitName Value="tyfpcode.ui.packagefiles"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.testingdesk.pas"/>
+        <UnitName Value="tyfpcode.ui.testingdesk"/>
       </Item49>
       <Item50>
-        <Filename Value="..\src\ui\tyfpcode.ui.packageabout.pas"/>
-        <UnitName Value="tyfpcode.ui.packageabout"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.testingframe.pas"/>
+        <UnitName Value="tyfpcode.ui.testingframe"/>
       </Item50>
       <Item51>
-        <Filename Value="..\src\ui\tyfpcode.ui.breakpointframe.pas"/>
-        <UnitName Value="tyfpcode.ui.breakpointframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.packagefiles.pas"/>
+        <UnitName Value="tyfpcode.ui.packagefiles"/>
       </Item51>
       <Item52>
-        <Filename Value="..\src\ui\tyfpcode.ui.blameframe.pas"/>
-        <UnitName Value="tyfpcode.ui.blameframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.packageabout.pas"/>
+        <UnitName Value="tyfpcode.ui.packageabout"/>
       </Item52>
       <Item53>
-        <Filename Value="..\src\ui\tyfpcode.ui.historyframe.pas"/>
-        <UnitName Value="tyfpcode.ui.historyframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.breakpointframe.pas"/>
+        <UnitName Value="tyfpcode.ui.breakpointframe"/>
       </Item53>
       <Item54>
-        <Filename Value="..\src\ui\tyfpcode.ui.differenceframe.pas"/>
-        <UnitName Value="tyfpcode.ui.differenceframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.blameframe.pas"/>
+        <UnitName Value="tyfpcode.ui.blameframe"/>
       </Item54>
       <Item55>
-        <Filename Value="..\src\ui\tyfpcode.ui.codelines.pas"/>
-        <UnitName Value="tyfpcode.ui.codelines"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.historyframe.pas"/>
+        <UnitName Value="tyfpcode.ui.historyframe"/>
       </Item55>
       <Item56>
-        <Filename Value="..\src\ui\tyfpcode.ui.startcenterview.pas"/>
-        <UnitName Value="tyfpcode.ui.startcenterview"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.differenceframe.pas"/>
+        <UnitName Value="tyfpcode.ui.differenceframe"/>
       </Item56>
       <Item57>
-        <Filename Value="..\src\ui\tyfpcode.ui.tasksview.pas"/>
-        <UnitName Value="tyfpcode.ui.tasksview"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.codelines.pas"/>
+        <UnitName Value="tyfpcode.ui.codelines"/>
       </Item57>
       <Item58>
-        <Filename Value="..\src\ui\tyfpcode.ui.terminalkeys.pas"/>
-        <UnitName Value="tyfpcode.ui.terminalkeys"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.startcenterview.pas"/>
+        <UnitName Value="tyfpcode.ui.startcenterview"/>
       </Item58>
       <Item59>
-        <Filename Value="..\src\ui\tyfpcode.ui.testview.pas"/>
-        <UnitName Value="tyfpcode.ui.testview"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.tasksview.pas"/>
+        <UnitName Value="tyfpcode.ui.tasksview"/>
       </Item59>
       <Item60>
-        <Filename Value="..\src\ui\tyfpcode.ui.language.pas"/>
-        <UnitName Value="tyfpcode.ui.language"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.terminalkeys.pas"/>
+        <UnitName Value="tyfpcode.ui.terminalkeys"/>
       </Item60>
       <Item61>
-        <Filename Value="..\src\ui\tyfpcode.ui.theme.pas"/>
-        <UnitName Value="tyfpcode.ui.theme"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.testview.pas"/>
+        <UnitName Value="tyfpcode.ui.testview"/>
       </Item61>
       <Item62>
-        <Filename Value="..\src\ui\tyfpcode.ui.highlight.pas"/>
-        <UnitName Value="tyfpcode.ui.highlight"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.language.pas"/>
+        <UnitName Value="tyfpcode.ui.language"/>
       </Item62>
       <Item63>
-        <Filename Value="..\src\ui\tyfpcode.ui.welcomeframe.pas"/>
-        <UnitName Value="tyfpcode.ui.welcomeframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.theme.pas"/>
+        <UnitName Value="tyfpcode.ui.theme"/>
       </Item63>
       <Item64>
-        <Filename Value="..\src\ui\tyfpcode.ui.treesurface.pas"/>
-        <UnitName Value="tyfpcode.ui.treesurface"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.highlight.pas"/>
+        <UnitName Value="tyfpcode.ui.highlight"/>
       </Item64>
       <Item65>
-        <Filename Value="..\src\ui\tyfpcode.ui.explorerframe.pas"/>
-        <UnitName Value="tyfpcode.ui.explorerframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.welcomeframe.pas"/>
+        <UnitName Value="tyfpcode.ui.welcomeframe"/>
       </Item65>
       <Item66>
-        <Filename Value="..\src\ui\tyfpcode.ui.searchframe.pas"/>
-        <UnitName Value="tyfpcode.ui.searchframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.treesurface.pas"/>
+        <UnitName Value="tyfpcode.ui.treesurface"/>
       </Item66>
       <Item67>
-        <Filename Value="..\src\ui\tyfpcode.ui.sourcecontrolframe.pas"/>
-        <UnitName Value="tyfpcode.ui.sourcecontrolframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.explorerframe.pas"/>
+        <UnitName Value="tyfpcode.ui.explorerframe"/>
       </Item67>
       <Item68>
-        <Filename Value="..\src\ui\tyfpcode.ui.problemsview.pas"/>
-        <UnitName Value="tyfpcode.ui.problemsview"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.searchframe.pas"/>
+        <UnitName Value="tyfpcode.ui.searchframe"/>
       </Item68>
       <Item69>
-        <Filename Value="..\src\ui\tyfpcode.ui.problemsframe.pas"/>
-        <UnitName Value="tyfpcode.ui.problemsframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.sourcecontrolframe.pas"/>
+        <UnitName Value="tyfpcode.ui.sourcecontrolframe"/>
       </Item69>
       <Item70>
-        <Filename Value="..\src\ui\tyfpcode.ui.projectsframe.pas"/>
-        <UnitName Value="tyfpcode.ui.projectsframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.problemsview.pas"/>
+        <UnitName Value="tyfpcode.ui.problemsview"/>
       </Item70>
       <Item71>
-        <Filename Value="..\src\ui\tyfpcode.ui.outlineicons.pas"/>
-        <UnitName Value="tyfpcode.ui.outlineicons"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.problemsframe.pas"/>
+        <UnitName Value="tyfpcode.ui.problemsframe"/>
       </Item71>
       <Item72>
-        <Filename Value="..\src\ui\tyfpcode.ui.listsurface.pas"/>
-        <UnitName Value="tyfpcode.ui.listsurface"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.projectsframe.pas"/>
+        <UnitName Value="tyfpcode.ui.projectsframe"/>
       </Item72>
       <Item73>
-        <Filename Value="..\src\ui\tyfpcode.ui.quickpickview.pas"/>
-        <UnitName Value="tyfpcode.ui.quickpickview"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.outlineicons.pas"/>
+        <UnitName Value="tyfpcode.ui.outlineicons"/>
       </Item73>
       <Item74>
-        <Filename Value="..\src\ui\tyfpcode.ui.quickpickframe.pas"/>
-        <UnitName Value="tyfpcode.ui.quickpickframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.listsurface.pas"/>
+        <UnitName Value="tyfpcode.ui.listsurface"/>
       </Item74>
       <Item75>
-        <Filename Value="..\src\ui\tyfpcode.ui.refactorpreview.pas"/>
-        <UnitName Value="tyfpcode.ui.refactorpreview"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.quickpickview.pas"/>
+        <UnitName Value="tyfpcode.ui.quickpickview"/>
       </Item75>
       <Item76>
-        <Filename Value="..\src\ui\tyfpcode.ui.renameframe.pas"/>
-        <UnitName Value="tyfpcode.ui.renameframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.quickpickframe.pas"/>
+        <UnitName Value="tyfpcode.ui.quickpickframe"/>
       </Item76>
       <Item77>
-        <Filename Value="..\src\ui\tyfpcode.ui.refactorpreviewframe.pas"/>
-        <UnitName Value="tyfpcode.ui.refactorpreviewframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.refactorpreview.pas"/>
+        <UnitName Value="tyfpcode.ui.refactorpreview"/>
       </Item77>
       <Item78>
-        <Filename Value="..\src\ui\tyfpcode.ui.advlistsurface.pas"/>
-        <UnitName Value="tyfpcode.ui.advlistsurface"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.renameframe.pas"/>
+        <UnitName Value="tyfpcode.ui.renameframe"/>
       </Item78>
       <Item79>
-        <Filename Value="..\src\ui\tyfpcode.ui.notificationsframe.pas"/>
-        <UnitName Value="tyfpcode.ui.notificationsframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.refactorpreviewframe.pas"/>
+        <UnitName Value="tyfpcode.ui.refactorpreviewframe"/>
       </Item79>
       <Item80>
-        <Filename Value="..\src\ui\tyfpcode.ui.tabbody.pas"/>
-        <UnitName Value="tyfpcode.ui.tabbody"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.advlistsurface.pas"/>
+        <UnitName Value="tyfpcode.ui.advlistsurface"/>
       </Item80>
       <Item81>
-        <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerframe.pas"/>
-        <UnitName Value="tyfpcode.ui.apiexplorerframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.notificationsframe.pas"/>
+        <UnitName Value="tyfpcode.ui.notificationsframe"/>
       </Item81>
       <Item82>
-        <Filename Value="..\src\ui\tyfpcode.ui.mergeframe.pas"/>
-        <UnitName Value="tyfpcode.ui.mergeframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.tabbody.pas"/>
+        <UnitName Value="tyfpcode.ui.tabbody"/>
       </Item82>
       <Item83>
-        <Filename Value="..\src\ui\tyfpcode.ui.creationplanview.pas"/>
-        <UnitName Value="tyfpcode.ui.creationplanview"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerframe.pas"/>
+        <UnitName Value="tyfpcode.ui.apiexplorerframe"/>
       </Item83>
       <Item84>
-        <Filename Value="..\src\ui\tyfpcode.ui.newitemflow.pas"/>
-        <UnitName Value="tyfpcode.ui.newitemflow"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.mergeframe.pas"/>
+        <UnitName Value="tyfpcode.ui.mergeframe"/>
       </Item84>
       <Item85>
-        <Filename Value="..\src\ui\tyfpcode.ui.exportflow.pas"/>
-        <UnitName Value="tyfpcode.ui.exportflow"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.creationplanview.pas"/>
+        <UnitName Value="tyfpcode.ui.creationplanview"/>
       </Item85>
       <Item86>
-        <Filename Value="..\src\ui\tyfpcode.ui.deployflow.pas"/>
-        <UnitName Value="tyfpcode.ui.deployflow"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.newitemflow.pas"/>
+        <UnitName Value="tyfpcode.ui.newitemflow"/>
       </Item86>
       <Item87>
-        <Filename Value="..\src\ui\tyfpcode.ui.tasksframe.pas"/>
-        <UnitName Value="tyfpcode.ui.tasksframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.exportflow.pas"/>
+        <UnitName Value="tyfpcode.ui.exportflow"/>
       </Item87>
       <Item88>
-        <Filename Value="..\src\ui\tyfpcode.ui.explorersectionsframe.pas"/>
-        <UnitName Value="tyfpcode.ui.explorersectionsframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.deployflow.pas"/>
+        <UnitName Value="tyfpcode.ui.deployflow"/>
       </Item88>
       <Item89>
-        <Filename Value="..\src\ui\tyfpcode.ui.debugframe.pas"/>
-        <UnitName Value="tyfpcode.ui.debugframe"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.tasksframe.pas"/>
+        <UnitName Value="tyfpcode.ui.tasksframe"/>
       </Item89>
       <Item90>
-        <Filename Value="..\src\ui\tyfpcode.ui.designcanvas.pas"/>
-        <UnitName Value="tyfpcode.ui.designcanvas"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.explorersectionsframe.pas"/>
+        <UnitName Value="tyfpcode.ui.explorersectionsframe"/>
       </Item90>
       <Item91>
-        <Filename Value="..\src\ui\tyfpcode.ui.rowink.pas"/>
-        <UnitName Value="tyfpcode.ui.rowink"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.debugframe.pas"/>
+        <UnitName Value="tyfpcode.ui.debugframe"/>
       </Item91>
       <Item92>
-        <Filename Value="..\src\ui\tyfpcode.ui.runbar.pas"/>
-        <UnitName Value="tyfpcode.ui.runbar"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.designcanvas.pas"/>
+        <UnitName Value="tyfpcode.ui.designcanvas"/>
       </Item92>
       <Item93>
-        <Filename Value="..\src\ui\tyfpcode.ui.designicons.pas"/>
-        <UnitName Value="tyfpcode.ui.designicons"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.rowink.pas"/>
+        <UnitName Value="tyfpcode.ui.rowink"/>
       </Item93>
       <Item94>
-        <Filename Value="..\src\ui\tyfpcode.ui.objectinspector.pas"/>
-        <UnitName Value="tyfpcode.ui.objectinspector"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.runbar.pas"/>
+        <UnitName Value="tyfpcode.ui.runbar"/>
       </Item94>
       <Item95>
-        <Filename Value="..\src\ui\tyfpcode.ui.componentpalette.pas"/>
-        <UnitName Value="tyfpcode.ui.componentpalette"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.designicons.pas"/>
+        <UnitName Value="tyfpcode.ui.designicons"/>
       </Item95>
       <Item96>
-        <Filename Value="..\src\ui\tyfpcode.ui.designmenu.pas"/>
-        <UnitName Value="tyfpcode.ui.designmenu"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.objectinspector.pas"/>
+        <UnitName Value="tyfpcode.ui.objectinspector"/>
       </Item96>
       <Item97>
-        <Filename Value="..\src\ui\tyfpcode.ui.menueditor.pas"/>
-        <UnitName Value="tyfpcode.ui.menueditor"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.componentpalette.pas"/>
+        <UnitName Value="tyfpcode.ui.componentpalette"/>
       </Item97>
       <Item98>
-        <Filename Value="..\src\ui\tyfpcode.ui.anchoreditor.pas"/>
-        <UnitName Value="tyfpcode.ui.anchoreditor"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.designmenu.pas"/>
+        <UnitName Value="tyfpcode.ui.designmenu"/>
       </Item98>
       <Item99>
-        <Filename Value="..\src\ui\tyfpcode.ui.changeclass.pas"/>
-        <UnitName Value="tyfpcode.ui.changeclass"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.menueditor.pas"/>
+        <UnitName Value="tyfpcode.ui.menueditor"/>
       </Item99>
       <Item100>
-        <Filename Value="..\src\ui\tyfpcode.ui.designerpackages.pas"/>
-        <UnitName Value="tyfpcode.ui.designerpackages"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.anchoreditor.pas"/>
+        <UnitName Value="tyfpcode.ui.anchoreditor"/>
       </Item100>
       <Item101>
-        <Filename Value="..\src\ui\tyfpcode.ui.designdesk.pas"/>
-        <UnitName Value="tyfpcode.ui.designdesk"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.changeclass.pas"/>
+        <UnitName Value="tyfpcode.ui.changeclass"/>
       </Item101>
       <Item102>
-        <Filename Value="..\src\ui\tyfpcode.ui.icons.pas"/>
-        <UnitName Value="tyfpcode.ui.icons"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.designerpackages.pas"/>
+        <UnitName Value="tyfpcode.ui.designerpackages"/>
       </Item102>
       <Item103>
+        <Filename Value="..\src\ui\tyfpcode.ui.designdesk.pas"/>
+        <UnitName Value="tyfpcode.ui.designdesk"/>
+      </Item103>
+      <Item104>
+        <Filename Value="..\src\ui\tyfpcode.ui.icons.pas"/>
+        <UnitName Value="tyfpcode.ui.icons"/>
+      </Item104>
+      <Item105>
         <Filename Value="..\src\ui\tyfpcode.ui.warmwindows.pas"/>
         <UnitName Value="tyfpcode.ui.warmwindows"/>
-      </Item103>
+      </Item105>
     </Files>
     <i18n>
       <EnableI18N Value="True"/>

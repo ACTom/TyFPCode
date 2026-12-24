@@ -34,6 +34,7 @@ type
     FExitCode: Integer;
     FExited: Boolean;
     FListed: Boolean;
+    FListing: Integer;
     FOutput: string;
     FPhase: TTyTestPhase;
     FPlan: TTyTestNumbers;
@@ -73,6 +74,7 @@ type
     property Done: Integer read FDone;
     property IsChatty: Boolean read FChatty;
     property IsListed: Boolean read FListed;
+    property Listing: Integer read FListing;
     property Output: string read FOutput;
     property Phase: TTyTestPhase read FPhase;
     property Planned: TTyTestNumbers read FPlan;
@@ -404,6 +406,7 @@ begin
   if FListed or (FPhase <> tepIdle) then
     Exit;
   FRows := Copy(ARows);
+  Inc(FListing);
   Inc(FRevision);
 end;
 
@@ -498,6 +501,7 @@ begin
   FRows := Found;
   FPlan := nil;
   FListed := True;
+  Inc(FListing);
 end;
 
 procedure TTyTestSession.TakeResults(const AResults: TTyTestRows);
