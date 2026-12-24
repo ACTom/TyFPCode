@@ -24,6 +24,7 @@ type
   TTyLineLexer = class
   public
     function Name: string; virtual; abstract;
+    function LineComment: UnicodeString; virtual;
     function Tokenize(const ALine: UnicodeString; AStateIn: Integer;
       out AStateOut: Integer): TTyTokens; virtual; abstract;
   end;
@@ -53,6 +54,11 @@ implementation
 var
   Lexers: TList = nil;
   Extensions: TStringList = nil;
+
+function TTyLineLexer.LineComment: UnicodeString;
+begin
+  Result := '';
+end;
 
 procedure TTyTokenBuilder.Add(AKind: TTyTokenKind; AStart, ALength: Integer);
 begin

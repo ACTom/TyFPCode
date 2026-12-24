@@ -34,6 +34,8 @@ type
     constructor Create(const ATexts: ITyProjectTexts);
     function AddUnit(AProject: TTyProject; const APath, AUnitName: string;
       out AReason: string): Boolean;
+    function RemoveUnit(AProject: TTyProject; const APath: string;
+      out AReason: string): Boolean;
     function AddPackage(AProject: TTyProject; const AName: string;
       out AReason: string): Boolean;
     function RenameForm(AProject: TTyProject; const AUnitPath, AOld,
@@ -51,6 +53,7 @@ const
 resourcestring
   ProjectNotRead = 'The project file %s could not be read.';
   ProjectNotChanged = 'The unit was not added to %s: %s';
+  ProjectUnitNotRemoved = 'The file was not taken out of %s: %s';
   ProjectPackageNotAdded = '%s was not added to the packages of %s: %s';
   ProjectFormNotRenamed = 'The form was not renamed in %s: %s';
 
@@ -169,6 +172,64 @@ begin
     FTexts.Write(AProject.MainUnitPath, ProgramText, AReason));
   if Result then
     AProject.AddUnit(APath, AUnitName, True, Component, Base);
+end;
+
+function TTyProjectUnits.RemoveUnit(AProject: TTyProject;
+  const APath: string; out AReason: string): Boolean;
+var
+  Component, LpiText, ProgramText, UnitText: string;
+  Index: Integer;
+  Lpi: TTyLpiText;
+  Source: TTyFormUnit;
+begin
+  AReason := '';
+  Index := AProject.IndexOfUnitPath(APath);
+  Result := Index >= 0;
+  if not Result then
+    Exit;
+  if not FTexts.Read(AProject.Path, LpiText) then
+  begin
+    AReason := Format(ProjectNotRead, [AProject.Path]);
+    Exit(False);
+  end;
+  Component := AProject.Units[Index].ComponentName;
+  UnitText := AProject.Units[Index].UnitName;
+  if UnitText = '' then
+    UnitText := ChangeFileExt(ExtractFileName(APath), '');
+  Lpi := TTyLpiText.Create(LpiText);
+  try
+    Result := Lpi.RemoveUnit(RelativeTo(AProject, APath));
+    if not Result then
+      AReason := Format(ProjectUnitNotRemoved, [AProject.Path,
+        Lpi.Problem]);
+    LpiText := Lpi.Text;
+  finally
+    Lpi.Free;
+  end;
+  if not Result then
+    Exit;
+  ProgramText := '';
+  if (AProject.MainUnitPath <> '') and
+    FTexts.Read(AProject.MainUnitPath, ProgramText) then
+  begin
+    Source := TTyFormUnit.Create(UTF8Decode(ProgramText));
+    try
+      if Component <> '' then
+        Source.RemoveCreateForm(Component);
+      Source.RemoveProgramUnit(UnitText);
+      if UTF8Encode(Source.Text) = ProgramText then
+        ProgramText := ''
+      else
+        ProgramText := UTF8Encode(Source.Text);
+    finally
+      Source.Free;
+    end;
+  end;
+  Result := FTexts.Write(AProject.Path, LpiText, AReason) and
+    ((ProgramText = '') or
+    FTexts.Write(AProject.MainUnitPath, ProgramText, AReason));
+  if Result then
+    AProject.RemoveUnit(Index);
 end;
 
 function TTyProjectUnits.AddPackage(AProject: TTyProject;

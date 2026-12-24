@@ -96,7 +96,7 @@ var
   Index: Integer;
   Top: TMenuItem;
 begin
-  Top := (Form.FindComponent('MainMenu') as TMainMenu).Items[0];
+  Top := (Form.FindComponent('MainMenu') as TMainMenu).Items[0].Find('New');
   for Index := 0 to Top.Count - 1 do
     if Top[Index].Caption = ACaption then
     begin
@@ -136,7 +136,7 @@ procedure TMainFormNewFormsTests.StartItem(const ATemplate: string);
 var
   Group, Item: Integer;
 begin
-  ChooseFromFileMenu('New Item...');
+  ChooseFromFileMenu('New Project or Item...');
   for Group := 0 to Flow.TemplateGroups.GroupCount - 1 do
     for Item := 0 to Flow.TemplateGroups.ItemCount(Group) - 1 do
       if Flow.TemplateGroups.ItemCaption(Group, Item) = ATemplate then

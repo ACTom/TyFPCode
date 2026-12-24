@@ -1,0 +1,355 @@
+unit tyfpcode.app.commands;
+
+{$mode objfpc}{$H+}
+
+interface
+
+uses
+  tyfpcode.app.commandcenter, tyfpcode.app.keybindings;
+
+const
+  PlaceEditor = 'editor';
+  KeySourceDefault = 'default';
+  KeySourceUser = 'user';
+  KeyPriorityDefault = 0;
+  KeyPriorityUser = 100;
+
+type
+  TTyCommandSpec = record
+    Id, Title, Category, Icon, Keys, Place: string;
+  end;
+
+  TTyCommandSpecs = array of TTyCommandSpec;
+
+function WorkbenchCommands: TTyCommandSpecs;
+procedure RegisterWorkbenchCommands(ARegistry: TTyCommandRegistry);
+procedure RegisterWorkbenchKeys(AKeys: TTyKeybindingRegistry);
+
+resourcestring
+  CategoryFile = 'File';
+  CategoryEdit = 'Edit';
+  CategorySearch = 'Search';
+  CategoryView = 'View';
+  CategoryProject = 'Project';
+  CategoryRun = 'Run';
+  CategoryDebug = 'Debug';
+  CategoryTools = 'Tools';
+  CategoryHelp = 'Help';
+
+  CommandTitleNewItem = 'New Project or Item...';
+  CommandTitleNewUnit = 'New Unit';
+  CommandTitleNewForm = 'New Form';
+  CommandTitleNewDialog = 'New Dialog';
+  CommandTitleNewFrame = 'New Frame';
+  CommandTitleNewDataModule = 'New Data Module';
+  CommandTitleOpen = 'Open...';
+  CommandTitleSave = 'Save';
+  CommandTitleSaveAs = 'Save As...';
+  CommandTitleSaveAll = 'Save All';
+  CommandTitleReloadFromDisk = 'Reload from Disk';
+  CommandTitleDiscardAndReloadFromDisk = 'Discard and Reload from Disk';
+  CommandTitleKeepMine = 'Keep Mine';
+  CommandTitleMergeFromDisk = 'Merge Changes from Disk';
+  CommandTitleClose = 'Close';
+  CommandTitleCloseAll = 'Close All';
+  CommandTitleExport = 'Export as Lazarus Template...';
+  CommandTitleExit = 'Exit';
+
+  CommandTitleUndo = 'Undo';
+  CommandTitleRedo = 'Redo';
+  CommandTitleCut = 'Cut';
+  CommandTitleCopy = 'Copy';
+  CommandTitlePaste = 'Paste';
+  CommandTitleSelectAll = 'Select All';
+  CommandTitleToggleComment = 'Toggle Comment';
+  CommandTitleIndent = 'Indent';
+  CommandTitleUnindent = 'Unindent';
+  CommandTitleDuplicateLine = 'Duplicate Line';
+  CommandTitleDeleteLine = 'Delete Line';
+  CommandTitleMoveLineUp = 'Move Line Up';
+  CommandTitleMoveLineDown = 'Move Line Down';
+  CommandTitleUppercase = 'Uppercase';
+  CommandTitleLowercase = 'Lowercase';
+  CommandTitleComplete = 'Complete';
+
+  CommandTitleFind = 'Find...';
+  CommandTitleFindNext = 'Find Next';
+  CommandTitleFindPrevious = 'Find Previous';
+  CommandTitleReplace = 'Replace...';
+  CommandTitleFindInFiles = 'Find in Files';
+  CommandTitleQuickOpen = 'Go to File...';
+  CommandTitleGoToLine = 'Go to Line...';
+  CommandTitleDefinition = 'Go to Definition';
+  CommandTitleReferences = 'Find References';
+  CommandTitleRenameSymbol = 'Rename Symbol';
+  CommandTitleBack = 'Back';
+  CommandTitleForward = 'Forward';
+  CommandTitleNextProblem = 'Next Problem';
+  CommandTitlePreviousProblem = 'Previous Problem';
+
+  CommandTitleCommandCenter = 'Command Center...';
+  CommandTitleExplorer = 'Explorer';
+  CommandTitleProjects = 'Projects';
+  CommandTitleSourceControl = 'Source Control';
+  CommandTitleShowDebug = 'Run and Debug';
+  CommandTitleOutline = 'Outline';
+  CommandTitleProblems = 'Problems';
+  CommandTitleOutput = 'Output';
+  CommandTitleTerminal = 'Terminal';
+  CommandTitleTasks = 'Tasks';
+  CommandTitleInspector = 'Object Inspector';
+  CommandTitleComponents = 'Components';
+  CommandTitleToggleForm = 'Form or Unit';
+  CommandTitleAnchorEditor = 'Anchor Editor';
+  CommandTitleActivityBar = 'Focus Activity Bar';
+  CommandTitleSideBar = 'Side Bar';
+  CommandTitlePanel = 'Panel';
+  CommandTitleRightBar = 'Right Side Bar';
+  CommandTitleMoveWindowLeft = 'Move Panel Page Left';
+  CommandTitleMoveWindowRight = 'Move Panel Page Right';
+  CommandTitleResetLayout = 'Reset Layout';
+  CommandTitleThemeDark = 'Dark';
+  CommandTitleThemeLight = 'Light';
+  CommandTitleZoomIn = 'Zoom In';
+  CommandTitleZoomOut = 'Zoom Out';
+  CommandTitleZoomReset = 'Reset Zoom';
+  CommandTitleSplitEditor = 'Split Editor';
+  CommandTitleApiExplorer = 'API Explorer';
+  CommandTitleNotifications = 'Show Notifications';
+  CommandTitleOperations = 'Show Running Operations';
+
+  CommandTitleOpenProject = 'Open Project...';
+  CommandTitleCloseProject = 'Close Project';
+  CommandTitleAddFile = 'Add File to Project';
+  CommandTitleRemoveFile = 'Remove File from Project';
+  CommandTitleViewSource = 'View Project Source';
+  CommandTitleBuildContext = 'Change Build Context...';
+  CommandTitleAddCompiler = 'Add Cross Compiler...';
+  CommandTitleLaunch = 'Change Startup Project or Profile...';
+
+  CommandTitleRun = 'Run';
+  CommandTitleDebugStart = 'Start Debugging';
+  CommandTitleDebugPause = 'Pause';
+  CommandTitleStop = 'Stop';
+  CommandTitleDebugStepOver = 'Step Over';
+  CommandTitleDebugStepInto = 'Step Into';
+  CommandTitleDebugStepOut = 'Step Out';
+  CommandTitleDebugStop = 'Stop Debugging';
+  CommandTitleToggleBreakpoint = 'Toggle Breakpoint';
+  CommandTitleBuild = 'Build';
+  CommandTitleRebuild = 'Rebuild';
+  CommandTitleBuildAll = 'Build All Projects';
+  CommandTitleRunProfile = 'Run Active Profile';
+  CommandTitleDeploy = 'Deploy...';
+
+  CommandTitleToolchain = 'Change Toolchain...';
+  CommandTitleBindToolchain = 'Bind Toolchain';
+  CommandTitleDesignerPackages = 'Designer Packages...';
+  CommandTitleRestartDesigner = 'Restart the Designer';
+  CommandTitleKeybindings = 'Keyboard Shortcuts';
+  CommandTitleSettings = 'Settings';
+  CommandTitleRelaunch = 'Relaunch TyFPCode';
+  CommandTitleWelcome = 'Welcome';
+  CommandTitleAbout = 'About TyFPCode';
+
+implementation
+
+uses
+  SysUtils;
+
+function WorkbenchCommands: TTyCommandSpecs;
+var
+  Category: string;
+  Count: Integer;
+
+  procedure Add(const AId, ATitle, AIcon, AKeys: string;
+    const APlace: string = '');
+  begin
+    if Count = Length(Result) then
+      SetLength(Result, Count + 32);
+    Result[Count].Id := AId;
+    Result[Count].Title := ATitle;
+    Result[Count].Category := Category;
+    Result[Count].Icon := AIcon;
+    Result[Count].Keys := AKeys;
+    Result[Count].Place := APlace;
+    Inc(Count);
+  end;
+
+  procedure Edit(const AId, ATitle, AIcon, AKeys: string);
+  begin
+    Add(AId, ATitle, AIcon, AKeys, PlaceEditor);
+  end;
+
+begin
+  Result := nil;
+  Count := 0;
+
+  Category := CategoryFile;
+  Add('workbench.open', CommandTitleOpen, 'folder-open', 'Ctrl+O');
+  Add('workbench.save', CommandTitleSave, 'save', 'Ctrl+S');
+  Add('workbench.saveas', CommandTitleSaveAs, '', '');
+  Add('workbench.saveall', CommandTitleSaveAll, 'save-all', 'Ctrl+Shift+S');
+  Add('workbench.newitem', CommandTitleNewItem, 'file-plus', '');
+  Add('workbench.newunit', CommandTitleNewUnit, 'file-code', '');
+  Add('workbench.newform', CommandTitleNewForm, 'app-window', '');
+  Add('workbench.newdialog', CommandTitleNewDialog, '', '');
+  Add('workbench.newframe', CommandTitleNewFrame, '', '');
+  Add('workbench.newdatamodule', CommandTitleNewDataModule, '', '');
+  Add('workbench.reloadfromdisk', CommandTitleReloadFromDisk, 'refresh-cw',
+    '');
+  Add('workbench.keepmine', CommandTitleKeepMine, '', '');
+  Add('workbench.mergefromdisk', CommandTitleMergeFromDisk, '', '');
+  Add('workbench.close', CommandTitleClose, 'x', 'Ctrl+F4');
+  Add('workbench.closeall', CommandTitleCloseAll, '', '');
+  Add('workbench.export', CommandTitleExport, '', '');
+  Add('workbench.exit', CommandTitleExit, 'log-out', '');
+
+  Category := CategoryEdit;
+  Edit('editor.undo', CommandTitleUndo, 'undo-2', 'Ctrl+Z');
+  Edit('editor.redo', CommandTitleRedo, 'redo-2', 'Ctrl+Shift+Z');
+  Edit('editor.cut', CommandTitleCut, 'scissors',
+    'Ctrl+X|Shift+Delete');
+  Edit('editor.copy', CommandTitleCopy, 'copy', 'Ctrl+C|Ctrl+Insert');
+  Edit('editor.paste', CommandTitlePaste, 'clipboard-paste',
+    'Ctrl+V|Shift+Insert');
+  Edit('editor.selectall', CommandTitleSelectAll, '', 'Ctrl+A');
+  Edit('editor.togglecomment', CommandTitleToggleComment, '', 'Ctrl+/');
+  Edit('editor.indent', CommandTitleIndent, 'indent-increase', 'Ctrl+I');
+  Edit('editor.unindent', CommandTitleUnindent, 'indent-decrease', 'Ctrl+U');
+  Edit('editor.duplicateline', CommandTitleDuplicateLine, '', 'Ctrl+D');
+  Edit('editor.deleteline', CommandTitleDeleteLine, '', 'Ctrl+Y');
+  Edit('editor.movelineup', CommandTitleMoveLineUp, '',
+    'Ctrl+Shift+Alt+Up');
+  Edit('editor.movelinedown', CommandTitleMoveLineDown, '',
+    'Ctrl+Shift+Alt+Down');
+  Edit('editor.uppercase', CommandTitleUppercase, '', '');
+  Edit('editor.lowercase', CommandTitleLowercase, '', '');
+  Edit('workbench.complete', CommandTitleComplete, '',
+    'Ctrl+Space|Ctrl+J');
+
+  Category := CategorySearch;
+  Add('workbench.find', CommandTitleFind, 'search', 'Ctrl+F');
+  Add('workbench.findnext', CommandTitleFindNext, '', 'F3');
+  Add('workbench.findprevious', CommandTitleFindPrevious, '', 'Shift+F3');
+  Add('workbench.replace', CommandTitleReplace, 'replace', 'Ctrl+R');
+  Add('workbench.findinfiles', CommandTitleFindInFiles, '', 'Ctrl+Shift+F');
+  Add('workbench.quickopen', CommandTitleQuickOpen, '', 'Ctrl+P');
+  Add('workbench.gotoline', CommandTitleGoToLine, '', 'Ctrl+G');
+  Add('workbench.definition', CommandTitleDefinition, '', 'Alt+Up',
+    PlaceEditor);
+  Add('workbench.references', CommandTitleReferences, '', 'Ctrl+Shift+I',
+    PlaceEditor);
+  Add('workbench.rename', CommandTitleRenameSymbol, '', 'F2', PlaceEditor);
+  Add('workbench.back', CommandTitleBack, 'arrow-left',
+    'Alt+Left|Ctrl+H');
+  Add('workbench.forward', CommandTitleForward, 'arrow-right',
+    'Alt+Right|Ctrl+Shift+H');
+  Add('workbench.nextproblem', CommandTitleNextProblem, '', 'Ctrl+F8');
+  Add('workbench.previousproblem', CommandTitlePreviousProblem, '',
+    'Ctrl+Shift+F8');
+
+  Category := CategoryView;
+  Add('workbench.commandcenter', CommandTitleCommandCenter, 'zap',
+    'Ctrl+Shift+P');
+  Add('workbench.explorer', CommandTitleExplorer, 'files', 'Ctrl+Shift+E');
+  Add('workbench.projects', CommandTitleProjects, 'folder', '');
+  Add('workbench.sourcecontrol', CommandTitleSourceControl, 'git-branch',
+    'Ctrl+Shift+G');
+  Add('workbench.debug.view', CommandTitleShowDebug, 'bug', '');
+  Add('workbench.outline', CommandTitleOutline, '', '');
+  Add('workbench.problems', CommandTitleProblems, 'triangle-alert', '');
+  Add('workbench.output', CommandTitleOutput, 'scroll-text', '');
+  Add('workbench.terminal', CommandTitleTerminal, 'square-terminal', '');
+  Add('workbench.tasks', CommandTitleTasks, 'list-checks', '');
+  Add('workbench.inspector', CommandTitleInspector, 'sliders-horizontal',
+    'F11');
+  Add('workbench.components', CommandTitleComponents, 'component', '');
+  Add('workbench.toggleform', CommandTitleToggleForm, '', 'F12');
+  Add('workbench.anchoreditor', CommandTitleAnchorEditor, '', '');
+  Add('workbench.activitybar', CommandTitleActivityBar, '', '');
+  Add('workbench.sidebar', CommandTitleSideBar, '', 'Ctrl+B');
+  Add('workbench.panel', CommandTitlePanel, '', 'Ctrl+Shift+J');
+  Add('workbench.rightbar', CommandTitleRightBar, '', 'Ctrl+Alt+B');
+  Add('workbench.movewindowleft', CommandTitleMoveWindowLeft, '', '');
+  Add('workbench.movewindowright', CommandTitleMoveWindowRight, '', '');
+  Add('workbench.resetlayout', CommandTitleResetLayout, '', '');
+  Add('workbench.theme.dark', CommandTitleThemeDark, '', '');
+  Add('workbench.theme.light', CommandTitleThemeLight, '', '');
+  Add('editor.zoomin', CommandTitleZoomIn, 'zoom-in', 'Ctrl+=');
+  Add('editor.zoomout', CommandTitleZoomOut, 'zoom-out', 'Ctrl+-');
+  Add('editor.zoomreset', CommandTitleZoomReset, '', 'Ctrl+0');
+  Add('workbench.split', CommandTitleSplitEditor, 'columns-2', '');
+  Add('workbench.apiexplorer', CommandTitleApiExplorer, 'book-open', '');
+  Add('workbench.notifications', CommandTitleNotifications, 'bell', '');
+  Add('workbench.operations', CommandTitleOperations, '', '');
+
+  Category := CategoryProject;
+  Add('workbench.openproject', CommandTitleOpenProject, 'folder-open', '');
+  Add('workbench.closeproject', CommandTitleCloseProject, '', '');
+  Add('workbench.addfile', CommandTitleAddFile, 'file-plus', 'Shift+F11');
+  Add('workbench.removefile', CommandTitleRemoveFile, 'file-minus', '');
+  Add('workbench.viewsource', CommandTitleViewSource, 'file-code', '');
+  Add('workbench.buildcontext', CommandTitleBuildContext, '', '');
+  Add('workbench.addcompiler', CommandTitleAddCompiler, '', '');
+  Add('workbench.launch', CommandTitleLaunch, '', '');
+
+  Category := CategoryRun;
+  Add('workbench.run', CommandTitleRun, 'play', 'F9');
+  Add('workbench.stop', CommandTitleStop, 'square', 'Ctrl+F2');
+  Add('workbench.build', CommandTitleBuild, 'hammer', 'Ctrl+F9');
+  Add('workbench.rebuild', CommandTitleRebuild, '', '');
+  Add('workbench.buildall', CommandTitleBuildAll, '', '');
+  Add('workbench.runprofile', CommandTitleRunProfile, '', '');
+  Add('workbench.deploy', CommandTitleDeploy, 'upload', '');
+
+  Category := CategoryDebug;
+  Add('workbench.debug.start', CommandTitleDebugStart, 'bug', 'Shift+F9');
+  Add('workbench.debug.pause', CommandTitleDebugPause, 'pause', '');
+  Add('workbench.debug.stepover', CommandTitleDebugStepOver, '', 'F8');
+  Add('workbench.debug.stepinto', CommandTitleDebugStepInto, '', 'F7');
+  Add('workbench.debug.stepout', CommandTitleDebugStepOut, '', 'Shift+F8');
+  Add('workbench.debug.stop', CommandTitleDebugStop, '', '');
+  Add('workbench.debug.togglebreakpoint', CommandTitleToggleBreakpoint, '',
+    'F5');
+
+  Category := CategoryTools;
+  Add('workbench.toolchain', CommandTitleToolchain, 'wrench', '');
+  Add('workbench.bindtoolchain', CommandTitleBindToolchain, '', '');
+  Add('workbench.designerpackages', CommandTitleDesignerPackages, 'package',
+    '');
+  Add('workbench.restartdesigner', CommandTitleRestartDesigner, '', '');
+  Add('workbench.keybindings', CommandTitleKeybindings, 'keyboard', '');
+  Add('workbench.settings', CommandTitleSettings, 'settings', 'Ctrl+,');
+  Add('workbench.relaunch', CommandTitleRelaunch, '', '');
+
+  Category := CategoryHelp;
+  Add('workbench.startcenter', CommandTitleWelcome, 'house', '');
+  Add('workbench.about', CommandTitleAbout, 'info', '');
+  SetLength(Result, Count);
+end;
+
+procedure RegisterWorkbenchCommands(ARegistry: TTyCommandRegistry);
+var
+  Spec: TTyCommandSpec;
+begin
+  for Spec in WorkbenchCommands do
+  begin
+    ARegistry.RegisterCommand(Spec.Id, Spec.Title, Spec.Category);
+    ARegistry.SetIcon(Spec.Id, Spec.Icon);
+  end;
+end;
+
+procedure RegisterWorkbenchKeys(AKeys: TTyKeybindingRegistry);
+var
+  Chord: string;
+  Spec: TTyCommandSpec;
+begin
+  for Spec in WorkbenchCommands do
+    for Chord in Spec.Keys.Split(['|']) do
+      if Chord <> '' then
+        AKeys.RegisterBinding(Spec.Id, Chord, Spec.Place, '',
+          KeyPriorityDefault, KeySourceDefault);
+end;
+
+end.

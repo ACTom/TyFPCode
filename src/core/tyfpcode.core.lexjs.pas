@@ -14,6 +14,7 @@ type
   public
     constructor Create(ATypeScript: Boolean);
     function Name: string; override;
+    function LineComment: UnicodeString; override;
     function Tokenize(const ALine: UnicodeString; AStateIn: Integer;
       out AStateOut: Integer): TTyTokens; override;
   end;
@@ -42,6 +43,11 @@ constructor TTyJavaScriptLexer.Create(ATypeScript: Boolean);
 begin
   inherited Create;
   FTypeScript := ATypeScript;
+end;
+
+function TTyJavaScriptLexer.LineComment: UnicodeString;
+begin
+  Result := '//';
 end;
 
 function TTyJavaScriptLexer.Name: string;

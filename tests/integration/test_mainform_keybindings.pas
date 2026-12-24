@@ -7,7 +7,7 @@ interface
 uses
   Classes, SysUtils, fpcunit, testregistry,
   tyfpcode.app.keybindings, tyfpcode.app.quickpick, tyfpcode.core.settings,
-  tyfpcode.mainform,
+  tyfpcode.mainform, tyfpcode.app.commands,
   test_support;
 
 type
@@ -25,27 +25,13 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
-    procedure TheOverlayListsEveryShippedCommand;
-    procedure SeededConflictSurfacesRowPlusMovesEffectiveBinding;
+    procedure TheOverlayListsEveryCommand;
+    procedure AConflictSurfacesARowOfItsOwn;
     procedure DismissingChangesNothing;
     procedure TheCommandCenterOpensTheKeyboardShortcuts;
   end;
 
 implementation
-
-const
-  ShippedCommandIds: array[0..27] of string = (
-    'workbench.open', 'workbench.save', 'workbench.build',
-    'workbench.run', 'workbench.stop', 'workbench.startcenter',
-    'workbench.bindtoolchain', 'workbench.find', 'workbench.complete',
-    'workbench.definition', 'workbench.references', 'workbench.terminal',
-    'workbench.runprofile', 'workbench.buildcontext', 'workbench.launch',
-    'workbench.toolchain', 'workbench.operations', 'workbench.rename',
-    'workbench.notifications', 'workbench.newitem', 'workbench.deploy',
-    'workbench.debug.start', 'workbench.debug.pause',
-    'workbench.debug.stepover', 'workbench.debug.stepinto',
-    'workbench.debug.stepout', 'workbench.debug.stop',
-    'workbench.debug.togglebreakpoint');
 
 procedure TMainFormKeybindingsTests.SnapshotUserSettings;
 begin
@@ -107,18 +93,17 @@ begin
     Result := Result + Titles[Index] + LineEnding;
 end;
 
-procedure TMainFormKeybindingsTests.TheOverlayListsEveryShippedCommand;
+procedure TMainFormKeybindingsTests.TheOverlayListsEveryCommand;
 var
-  I: Integer;
+  Spec: TTyCommandSpec;
 begin
   FForm.OpenKeybindings;
-  AssertEquals('every shipped command lists', 28,
+  AssertEquals('every command lists', Length(WorkbenchCommands),
     Length(FForm.QuickPickTitlesForTest));
-  for I := 0 to High(ShippedCommandIds) do
-    AssertTrue('the shipped command lists: ' + ShippedCommandIds[I],
-      Pos(ShippedCommandIds[I], RowsText) > 0);
+  for Spec in WorkbenchCommands do
+    AssertTrue('the command lists: ' + Spec.Id,
+      Pos(Spec.Id, RowsText) > 0);
   AssertTrue('the open default chord lists', Pos('Ctrl+O', RowsText) > 0);
-  AssertTrue('the run default chord lists', Pos('F9', RowsText) > 0);
   AssertTrue('the rename default chord lists',
     Pos('F2 workbench.rename', RowsText) > 0);
   AssertTrue('unbound commands list as unbound', Pos('unbound', RowsText) > 0);
@@ -129,26 +114,25 @@ begin
   AssertTrue('the overlay is visible', FForm.QuickPickShowing);
 end;
 
-procedure TMainFormKeybindingsTests.SeededConflictSurfacesRowPlusMovesEffectiveBinding;
+procedure TMainFormKeybindingsTests.AConflictSurfacesARowOfItsOwn;
 var
   Found: TTyKeybinding;
 begin
   FForm.RegisterKeybindingForTest('workbench.open', 'Ctrl+Shift+O', '',
-    '', 10, 'user');
-  FForm.RegisterKeybindingForTest('workbench.quickopen', 'Ctrl+O', '',
     '', 10, 'user');
   AssertTrue('the seeded binding resolves',
     FForm.Keybindings.TryEffectiveBinding('workbench.open', '', '',
       Found));
   AssertEquals('the seeded record moves the effective binding',
     'Ctrl+Shift+O', Found.Chord);
+  FForm.RegisterKeybindingForTest('workbench.rebuild', 'Ctrl+S', '',
+    '', 10, 'user');
   FForm.OpenKeybindings;
-  AssertEquals('twenty-eight commands plus one conflict row', 29,
-    Length(FForm.QuickPickTitlesForTest));
-  AssertTrue('the conflict row names the winner',
-    Pos('workbench.quickopen', RowsText) > 0);
-  AssertTrue('the conflict row names shadowing', Pos('shadows', RowsText) > 0);
-  AssertTrue('the conflict row names the chord', Pos('Ctrl+O', RowsText) > 0);
+  AssertEquals('every command plus one conflict row',
+    Length(WorkbenchCommands) + 1, Length(FForm.QuickPickTitlesForTest));
+  AssertTrue('the conflict row names winner and loser',
+    Pos('CONFLICT Ctrl+S: workbench.rebuild shadows workbench.save',
+    RowsText) > 0);
 end;
 
 procedure TMainFormKeybindingsTests.DismissingChangesNothing;

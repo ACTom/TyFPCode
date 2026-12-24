@@ -98,8 +98,8 @@ begin
     FForm.FindComponent('TerminalInput'));
   MainMenu := FForm.FindComponent('MainMenu') as TMainMenu;
   AssertNotNull('the workbench menu is reachable', MainMenu);
-  AssertEquals('the terminal menu keeps its leaf', 'Terminal',
-    MainMenu.Items[5].Items[0].Caption);
+  AssertNotNull('the View menu shows the terminal',
+    MainMenu.Items.Find('&View').Find('Terminal'));
 end;
 
 procedure TMainFormTerminalTests.OpeningNothingSpawnsNoTerminalChild;

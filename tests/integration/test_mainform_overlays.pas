@@ -17,7 +17,7 @@ uses
   tyControls.Notification,
   tyfpcode.app.controller, tyfpcode.app.operations, tyfpcode.app.notifications, tyfpcode.ui.layout,
   tyfpcode.app.quickpick, tyfpcode.core.process,
-  tyfpcode.core.settings, tyfpcode.lang.protocol, tyfpcode.mainform,
+  tyfpcode.core.settings, tyfpcode.lang.protocol, tyfpcode.mainform, tyfpcode.app.commands,
   test_support, test_mainform_support, test_controller;
 
 type
@@ -718,7 +718,7 @@ begin
   AssertTrue('Ctrl+Shift+P shows the quick pick', FForm.QuickPickShowing);
   Titles := FForm.QuickPickTitlesForTest;
   AssertTrue('it lists the commands', Length(Titles) >= 12);
-  AssertEquals('the first command', 'Open', Titles[0]);
+  AssertEquals('the first command', 'Open...', Titles[0]);
   Popup := QuickPickWindow;
   AssertTrue('typing goes to its query', QueryHoldsTheFocus);
   Button := FForm.CommandCenterButton;
@@ -752,16 +752,17 @@ var
 begin
   FindBar := Child('FindBar') as TControl;
   AssertFalse('the find bar starts hidden', FindBar.Visible);
+  OpenPlainUnit;
   FForm.OpenCommandCenter;
-  TypeInto(QueryEdit, 'workbench.find');
-  AssertEquals('what was typed is the query', 'workbench.find',
+  TypeInto(QueryEdit, 'workbench.replace');
+  AssertEquals('what was typed is the query', 'workbench.replace',
     QueryEdit.Text);
   Titles := FForm.QuickPickTitlesForTest;
   AssertEquals('typing narrows the list', 1, Length(Titles));
-  AssertEquals('to Find', 'Find', Titles[0]);
+  AssertEquals('to Replace', 'Replace...', Titles[0]);
   SendKeyTo(QueryEdit, VK_RETURN);
   FForm.Poll;
-  AssertTrue('Enter runs Find', FindBar.Visible);
+  AssertTrue('Enter runs Replace', FindBar.Visible);
   AssertFalse('and closes the quick pick', FForm.QuickPickShowing);
 end;
 
@@ -821,8 +822,9 @@ var
   FindBar: TControl;
 begin
   FindBar := Child('FindBar') as TControl;
+  OpenPlainUnit;
   FForm.OpenCommandCenter;
-  TypeInto(QueryEdit, 'workbench.find');
+  TypeInto(QueryEdit, 'workbench.replace');
   (Child('PollTimer') as TTimer).Enabled := False;
   SendKeyTo(QueryEdit, VK_RETURN);
   Deadline := GetTickCount64 + 60000;

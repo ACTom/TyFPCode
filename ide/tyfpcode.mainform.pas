@@ -72,12 +72,14 @@ uses
   tyfpcode.core.startcentersurface, tyfpcode.ui.startcenterview, tyfpcode.ui.terminalkeys,
   tyfpcode.ui.operations,
   tyfpcode.ui.notificationsframe, tyfpcode.ui.tabbody,
-  tyfpcode.ui.keybindings, tyControls.Painter, BGRABitmap,
+  tyfpcode.ui.keybindings, tyfpcode.ui.commandmenu,
+  tyfpcode.ui.editorcommands, tyfpcode.ui.findbar,
+  tyfpcode.ui.about, tyfpcode.ui.icons, LMessages,
+  tyfpcode.app.menumodel, tyfpcode.app.places,
+  tyControls.Painter, BGRABitmap,
   tyfpcode.test.debuglink;
 
 type
-  TTyShippedCommands = array[0..27] of string;
-
   TTyDocumentTabState = record
     Modified: Boolean;
     Preview: Boolean;
@@ -117,14 +119,11 @@ type
     FContextTab: Integer;
     FTerminalPages: TTyPageControl;
     FTerminalPagesBusy: Boolean;
-    FFindBar: TTyPanel;
-    FFindColumn: Integer;
-    FFindEdit: TTyEdit;
-    FFindLine: Integer;
-    FFindNeedle: string;
-    FFindNextButton: TTyButton;
-    FFindPath: string;
-    FFinder: TTyFinder;
+    FFindBar: TTyFindBarFrame;
+    FCommandMenu: TTyCommandMenu;
+    FEditorCommands: TTyEditorCommands;
+    FExitWanted: Boolean;
+    FPlaces: TTyPlaceHistory;
     FJournal: TTyJournal;
     FRecoveryModel: TTyRecoveryModel;
     FRecoveryNotificationId: string;
@@ -361,15 +360,12 @@ type
     FTerminalLastLinkOpen: string;
     FTerminalLastLinkLocation: string;
     FMenuBar: TTyMenuBar;
-    FThemeDarkItem: TMenuItem;
     FHighlighters: array[0..2] of TTyLexerHighlighter;
     FHighlightedPath: string;
-    FThemeLightItem: TMenuItem;
     FMainMenu: TMainMenu;
     function NewMenuLeaf(const ACaption: string;
       AHandler: TNotifyEvent): TMenuItem;
     procedure BuildWorkbenchMenu;
-    procedure AssignMenuActions;
     function BottomWindowForPage(const APageId: string): TTyToolWindow;
     function PageIdForBottomWindow(AWindow: TTyCustomToolWindow): string;
     procedure SelectBottomPage(const APageId: string);
@@ -492,8 +488,6 @@ type
     procedure HandleChangeReloadRequest(Sender: TObject);
     procedure HandleChangeKeepRequest(Sender: TObject);
     function ChangeBarOffers(AStep: TTyChangeStep): Boolean;
-    procedure SetChangeCommandEnabled(const AId: string; AStep: TTyChangeStep;
-      const AReason: string);
     procedure RequestChangeStep(AStep: TTyChangeStep);
     procedure RunPendingChange;
     procedure RefreshChangeBar;
@@ -579,8 +573,56 @@ type
     procedure HandleWelcomeRecover(Sender: TObject; AIndex: Integer);
     function RecoveryRowOfLink(ALinkIndex: Integer): Integer;
     function RecoveryRowsPending: Integer;
+    procedure BindCommands;
+    procedure AskCommand(const AId: string; var AState: TTyCommandState);
+    procedure FillMenuList(const AList: string; out AItems: TTyMenuListItems);
+    procedure PickFromMenuList(const AList, AId: string);
+    procedure HandleSaveAsClick(Sender: TObject);
+    procedure HandleSaveAllClick(Sender: TObject);
+    procedure HandleReloadFromDiskClick(Sender: TObject);
+    procedure HandleKeepMineClick(Sender: TObject);
+    procedure HandleMergeFromDiskClick(Sender: TObject);
+    procedure HandleCloseClick(Sender: TObject);
+    procedure HandleCloseAllClick(Sender: TObject);
+    procedure HandleExitClick(Sender: TObject);
+    procedure HandleNewUnitClick(Sender: TObject);
+    procedure HandleOpenProjectClick(Sender: TObject);
+    procedure HandleAddFileClick(Sender: TObject);
+    procedure HandleRemoveFileClick(Sender: TObject);
+    procedure HandleCloseProjectClick(Sender: TObject);
+    procedure HandleViewSourceClick(Sender: TObject);
+    procedure HandleRebuildClick(Sender: TObject);
+    procedure HandleRunProfileClick(Sender: TObject);
+    procedure HandleRelaunchClick(Sender: TObject);
+    procedure HandleToggleBreakpointClick(Sender: TObject);
+    procedure HandlePickClick(const AId: string);
+    procedure HandleShowClick(const AId: string);
+    procedure HandleNextProblemClick(Sender: TObject);
+    procedure HandlePreviousProblemClick(Sender: TObject);
+    procedure StepProblem(AForward: Boolean);
+    procedure HandleBackClick(Sender: TObject);
+    procedure HandleForwardClick(Sender: TObject);
+    procedure HandleAnchorEditorClick(Sender: TObject);
+    procedure HandleRestartDesignerClick(Sender: TObject);
+    procedure HandleActivityBarClick(Sender: TObject);
+    procedure HandleToggleFormClick(Sender: TObject);
+    procedure HandleKeybindingsClick(Sender: TObject);
+    procedure HandleNotificationsClick(Sender: TObject);
+    procedure HandleAboutClick(Sender: TObject);
+    function CurrentPlace: TTyPlace;
+    procedure GoToPlace(const APlace: TTyPlace);
+    procedure LeavePlace(Sender: TObject);
+    procedure GoToLine(const AText: string);
+    function FocusedEditor: TATSynEdit;
+    function ShownDesign: TTyDesignDesk;
+    function LineCommentMark: UnicodeString;
+    function KeyPlaces: TStringArray;
+    function FindText(out AText: UnicodeString; out AVersion: QWord): Boolean;
+    procedure HandleFindClosed(Sender: TObject);
     procedure HandleFindClick(Sender: TObject);
     procedure HandleFindNextClick(Sender: TObject);
+    procedure HandleFindPreviousClick(Sender: TObject);
+    procedure HandleReplaceClick(Sender: TObject);
     procedure RefreshRecentFiles;
     procedure RefreshRecovery;
     procedure HandleOpenClick(Sender: TObject);
@@ -692,7 +734,6 @@ type
     procedure HandleThemeDarkClick(Sender: TObject);
     procedure HandleThemeLightClick(Sender: TObject);
     procedure ApplyEditorThemes;
-    procedure ShowActiveThemeInMenu;
     procedure ShowRightBarToggle;
     procedure RefreshHighlighters;
     procedure DropHighlighters;
@@ -760,14 +801,11 @@ type
     procedure HandleThirdSplitChanged(Sender: TObject);
     procedure BindSplitHost(ASurface: ITySplitHostSurface);
     procedure ReleaseSplitHosts;
-    procedure RegisterCenterCommands;
-    procedure SyncCenterEnablement;
     procedure QueryCenter(const AQuery: string);
     procedure RenderOperations;
     procedure RenderQuickPick;
     function QuickPickSourceItems(AList: TTyQuickPickList): TTyPickItems;
     procedure InvokeQuickPickSelection;
-    procedure RunCenterCommand(const AId: string);
     procedure RunCenterItem(const AChosen: TTyCenterItem);
     procedure RunPendingQuickPick;
     function QuickPickOpener(AList: TTyQuickPickList): TControl;
@@ -791,8 +829,6 @@ type
     procedure RelaunchNow;
     function GetToastCard(AIndex: Integer): tyControls.Notification.TTyNotification;
     procedure RevealFailedBuildShelf;
-    procedure RegisterKeybindingDefaults;
-    procedure ShippedCommandIds(out ACommandIds: TTyShippedCommands);
     procedure HandleToastClosed(Sender: TObject);
     procedure HandleToastHostArea(Sender: TObject; var AArea: TRect);
     procedure RefreshToasts;
@@ -803,6 +839,7 @@ type
       Operation: TOperation); override;
   public
     destructor Destroy; override;
+    function IsShortcut(var Message: TLMKey): Boolean; override;
     procedure OpenCommandCenter;
     procedure CloseCommandCenter;
     procedure SelectTheme(ATheme: TTyProductTheme);
@@ -951,6 +988,8 @@ type
     procedure RegisterKeybindingForTest(const ACommandId, AChord, AWhen,
       APlatform: string; APriority: Integer; const ASource: string);
     property Keybindings: TTyKeybindingRegistry read FKeybindings;
+    property Commands: TTyCommandRegistry read FCenterRegistry;
+    property FindBar: TTyFindBarFrame read FFindBar;
     procedure NoteSourceSnapshot(const ASnapshot: TTyRepositorySnapshot);
     function OpenDocument: Boolean; overload;
     function OpenDocument(const APath: string): Boolean; overload;
@@ -1036,15 +1075,22 @@ const
 resourcestring
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
   DebugWindowCaption = 'Run and Debug';
-  CommandTitleDebugStart = 'Start Debugging';
-  CommandTitleDebugPause = 'Pause';
-  CommandTitleDebugStepOver = 'Step Over';
-  CommandTitleDebugStepInto = 'Step Into';
-  CommandTitleDebugStepOut = 'Step Out';
-  CommandTitleDebugStop = 'Stop Debugging';
-  CommandTitleToggleBreakpoint = 'Toggle Breakpoint';
-  CommandTitleShowDebug = 'Show Run and Debug';
-  CommandTitleKeybindings = 'Keyboard Shortcuts';
+  CommandNeedsFile = 'Open a file first.';
+  CommandNothingToSave = 'The file has no changes to save.';
+  CommandNeedsTab = 'No tab is open.';
+  CommandNeedsProject = 'Open a project first.';
+  CommandNeedsPascalFile = 'Available for a file of Pascal source.';
+  CommandNeedsDesign = 'Available while a form is shown in Design.';
+  CommandNeedsForm = 'Available for a unit with a form.';
+  CommandNoWayBack = 'There is no earlier place to go back to.';
+  CommandNoWayForward = 'There is no later place to go to.';
+  CommandNoProblems = 'There are no problems.';
+  CommandRightBarEmpty = 'The right side holds no window.';
+  CommandAlreadyInProject = 'The file belongs to the project.';
+  CommandNotInProject = 'The file does not belong to the project.';
+  CommandIsMainFile = 'The program itself cannot be taken out.';
+  CommandNothingToStop = 'Nothing to stop now.';
+  CommandToolchainBound = 'The first Toolchain is already bound.';
   CommandDebugNeedsAStop = 'Available while a debugged program is stopped.';
   CommandDebugNeedsARun = 'Available while a debugged program runs.';
   CommandDebugNeedsASession = 'Available while a program is debugged.';
@@ -1055,7 +1101,6 @@ resourcestring
   DebugStateStoppedFormat = 'Stopped (%s) at %s:%d';
   DebugStateExitedFormat = 'The program exited with code %d.';
   DebugStateFailedFormat = 'Debugging failed: %s';
-  CommandTitleRelaunch = 'Relaunch TyFPCode';
   CommandRelaunchUnavailable =
     'Available once a build has replaced this TyFPCode''s own executable.';
   ReloadFromDiskUnavailable =
@@ -1070,6 +1115,8 @@ implementation
 
 uses
   Math, Dialogs, LCLIntf, LazUTF8, Clipbrd, tyControls.Terminal, tyControls.Terminal.Buffer, tyfpcode.core.lexer,
+  tyfpcode.app.commands, tyfpcode.app.keychords,
+  tyfpcode.lang.contextbuilder,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
   tyfpcode.build.directfpc,
   tyfpcode.core.toolchain,
@@ -1127,14 +1174,6 @@ const
 
 resourcestring
   StatusCaretFormat = 'Ln %d, Col %d';
-  CommandTitleRunProfile = 'Run Active Profile';
-  CommandTitleBuildContext = 'Change Build Context...';
-  CommandTitleLaunch = 'Change Startup Project or Profile...';
-  CommandTitleToolchain = 'Change Toolchain...';
-  CommandTitleOperations = 'Show Running Operations';
-  CommandTitleNotifications = 'Show Notifications';
-  CommandTitleOutline = 'Outline';
-  CommandTitleActivityBar = 'Focus Activity Bar';
   RunProfileNeedsWorkspace =
     'Open a project or file before running a launch profile.';
   RunProfileNeedsProfile =
@@ -1155,7 +1194,6 @@ resourcestring
   ManageCommandCaption = 'Manage';
   ManageCommandCenterCaption = 'Command Center';
   ManageSettingsCaption = 'Settings';
-  HelpWelcomeCaption = 'Welcome';
   RecoveryNotificationTitle = 'Unsaved work can be recovered';
   RecoveryNotificationDetailFormat = '%d files from an earlier session';
   LayoutNotSavedTitle = 'The layout is not saved';
@@ -1167,32 +1205,14 @@ resourcestring
     'it cannot be recovered afterwards.';
   TextTabNoBody = 'No body is registered for the text tab "%s".';
   FlowTabNoBody = 'No body is registered for the flow tab "%s".';
-  FileNewItemCaption = 'New Item...';
-  FileExportLazarusCaption = 'Export as Lazarus Template...';
-  CommandTitleNewItem = 'New Item';
-  CommandTitleDesignerPackages = 'Designer Packages...';
-  CommandTitleRestartDesigner = 'Restart the Designer';
-  CommandTitleAnchorEditor = 'Anchor Editor';
   RestartDesignerUnavailable = 'No form has been designed yet.';
   AddCompilerTitle = 'Folder of the Cross Compiler';
   AddCompilerNothingFormat = 'No compiler for another platform was found in ' +
     '%s. Choose the folder it is installed in, for example the one of ' +
     'fpcupdeluxe.';
   AddCompilerDone = 'Platforms added';
-  CommandTitleAddCompiler = 'Add Cross Compiler...';
-  CommandTitleNewForm = 'New Form';
-  CommandTitleNewDialog = 'New Dialog';
-  CommandTitleNewFrame = 'New Frame';
-  CommandTitleNewDataModule = 'New Data Module';
-  CommandTitleDeploy = 'Deploy';
   ToastRelaunchTitle = 'TyFPCode was rebuilt';
   ToastRelaunchMessage = 'Click here to relaunch it with the new build.';
-  CommandTitleReloadFromDisk = 'Reload from Disk';
-  CommandTitleDiscardAndReloadFromDisk = 'Discard and Reload from Disk';
-  CommandTitleKeepMine = 'Keep Mine';
-  CommandTitleMergeFromDisk = 'Merge Changes from Disk';
-  RunDeployCaption = 'Deploy...';
-  FileSettingsCaption = 'Settings';
   SettingsSaveFailed = 'The settings file could not be written: %s';
   SettingsOpenFailed = 'The settings file could not be opened: %s';
   ModuleViewLfmCaption = 'LFM';
@@ -1204,7 +1224,6 @@ resourcestring
   TabMenuCloseSavedCaption = 'Close Saved';
   TabMenuCopyPathCaption = 'Copy Path';
   CommandCenterCaptionFormat = 'Search %s';
-  CommandTitleRenameSymbol = 'Rename Symbol';
   RefactorPreviewCaption = 'Refactor Preview';
   ApplyRenameCaption = 'Apply';
   DiscardRenameCaption = 'Discard';
@@ -1507,8 +1526,8 @@ begin
   FJournal := nil;
   FSession.Free;
   FSession := nil;
-  FFinder.Free;
-  FFinder := nil;
+  FreeAndNil(FEditorCommands);
+  FreeAndNil(FPlaces);
   FToolchains := nil;
   FSettings.Free;
   FSettings := nil;
@@ -1530,86 +1549,20 @@ begin
 end;
 
 procedure TMainForm.BuildWorkbenchMenu;
-var
-  FileTop: TMenuItem;
-  EditTop: TMenuItem;
-  BuildTop: TMenuItem;
-  RunTop: TMenuItem;
-  ViewTop: TMenuItem;
-  ThemeTop: TMenuItem;
-  TerminalTop: TMenuItem;
-  HelpTop: TMenuItem;
 begin
   FMainMenu := TMainMenu.Create(Self);
   FMainMenu.Name := 'MainMenu';
-  FileTop := TMenuItem.Create(FMainMenu);
-  FileTop.Caption := '&File';
-  FileTop.Add(NewMenuLeaf(FileNewItemCaption, @HandleNewItemClick));
-  FileTop.Add(NewMenuLeaf(CommandTitleNewForm, @HandleNewFormClick));
-  FileTop.Add(NewMenuLeaf(CommandTitleNewDialog, @HandleNewDialogClick));
-  FileTop.Add(NewMenuLeaf(CommandTitleNewFrame, @HandleNewFrameClick));
-  FileTop.Add(NewMenuLeaf(CommandTitleNewDataModule,
-    @HandleNewDataModuleClick));
-  FileTop.Add(NewMenuLeaf('Open', @HandleOpenClick));
-  FileTop.Add(NewMenuLeaf('Save', @HandleSaveClick));
-  FileTop.Add(NewMenuLeaf(FileExportLazarusCaption,
-    @HandleExportFlowClick));
-  FileTop.Add(NewMenuLeaf(FileSettingsCaption, @HandleSettingsClick));
-  FMainMenu.Items.Add(FileTop);
-  EditTop := TMenuItem.Create(FMainMenu);
-  EditTop.Caption := '&Edit';
-  EditTop.Add(NewMenuLeaf('Find', @HandleFindClick));
-  EditTop.Add(NewMenuLeaf('Complete', @HandleCompleteClick));
-  EditTop.Add(NewMenuLeaf('Definition', @HandleDefinitionClick));
-  EditTop.Add(NewMenuLeaf('References', @HandleReferencesClick));
-  EditTop.Add(NewMenuLeaf(CommandTitleRenameSymbol, @HandleRenameClick));
-  FMainMenu.Items.Add(EditTop);
-  BuildTop := TMenuItem.Create(FMainMenu);
-  BuildTop.Caption := '&Build';
-  BuildTop.Add(NewMenuLeaf('Build', @HandleBuildClick));
-  FMainMenu.Items.Add(BuildTop);
-  RunTop := TMenuItem.Create(FMainMenu);
-  RunTop.Caption := '&Run';
-  RunTop.Add(NewMenuLeaf('Run', @HandleRunClick));
-  RunTop.Add(NewMenuLeaf('Stop', @HandleStopClick));
-  RunTop.Add(NewMenuLeaf(RunDeployCaption, @HandleDeployFlowClick));
-  FMainMenu.Items.Add(RunTop);
-  ViewTop := TMenuItem.Create(FMainMenu);
-  ViewTop.Caption := '&View';
-  ViewTop.Add(NewMenuLeaf('Bind Toolchain', @HandleBindToolchainClick));
-  ViewTop.Add(NewMenuLeaf(CommandTitleDesignerPackages,
-    @HandleDesignerPackagesClick));
-  ViewTop.Add(NewMenuLeaf('Move Left', @HandleMoveWindowLeftClick));
-  ViewTop.Add(NewMenuLeaf('Move Right', @HandleMoveWindowRightClick));
-  ViewTop.Add(NewMenuLeaf('Reset Layout', @HandleResetLayoutClick));
-  ThemeTop := TMenuItem.Create(FMainMenu);
-  ThemeTop.Caption := 'Theme';
-  FThemeDarkItem := NewMenuLeaf('Dark', @HandleThemeDarkClick);
-  FThemeDarkItem.RadioItem := True;
-  FThemeDarkItem.GroupIndex := 1;
-  ThemeTop.Add(FThemeDarkItem);
-  FThemeLightItem := NewMenuLeaf('Light', @HandleThemeLightClick);
-  FThemeLightItem.RadioItem := True;
-  FThemeLightItem.GroupIndex := 1;
-  ThemeTop.Add(FThemeLightItem);
-  ViewTop.Add(ThemeTop);
-  ViewTop.Add(NewMenuLeaf('Command Center', @CommandCenterButtonClick));
-  ViewTop.Add(NewMenuLeaf(ApiExplorerTabTitle, @HandleApiExplorerClick));
-  ShowActiveThemeInMenu;
-  FMainMenu.Items.Add(ViewTop);
-  TerminalTop := TMenuItem.Create(FMainMenu);
-  TerminalTop.Caption := '&Terminal';
-  TerminalTop.Add(NewMenuLeaf('Terminal', @HandleTerminalClick));
-  FMainMenu.Items.Add(TerminalTop);
-  HelpTop := TMenuItem.Create(FMainMenu);
-  HelpTop.Caption := '&Help';
-  HelpTop.Add(NewMenuLeaf(HelpWelcomeCaption, @HandleStartCenterClick));
-  FMainMenu.Items.Add(HelpTop);
+  FMainMenu.Images := TyFPCodeIcons.Images;
+  FCommandMenu := TTyCommandMenu.Create(Self, FCenterRegistry, FKeybindings);
+  FCommandMenu.OnFill := @FillMenuList;
+  FCommandMenu.OnPick := @PickFromMenuList;
+  FCommandMenu.Build(FMainMenu.Items, WorkbenchMenu);
   ToggleSideBarButton.IconFont := TyLucideFont;
   TogglePanelButton.IconFont := TyLucideFont;
   ToggleRightBarButton.IconFont := TyLucideFont;
   FMenuBar := TTyMenuBar.Create(Self);
   FMenuBar.Name := 'MenuBar';
+  FMenuBar.AutoHotkeys := maAutomatic;
   FMenuBar.Menu := FMainMenu;
   FMenuBar.Parent := AppTitleBar;
   FMenuBar.Align := alLeft;
@@ -1621,8 +1574,687 @@ begin
   {$ENDIF}
 end;
 
-procedure TMainForm.AssignMenuActions;
+function TMainForm.IsShortcut(var Message: TLMKey): Boolean;
 begin
+  Result := False;
+end;
+
+procedure TMainForm.BindCommands;
+
+  procedure On_(const AId: string; AEvent: TNotifyEvent);
+  begin
+    FCenterRegistry.BindEvent(AId, AEvent, @AskCommand);
+  end;
+
+  procedure Show_(const AIds: array of string);
+  var
+    Id: string;
+  begin
+    for Id in AIds do
+      FCenterRegistry.Bind(Id, @HandleShowClick, @AskCommand);
+  end;
+
+  procedure Pick_(const AIds: array of string);
+  var
+    Id: string;
+  begin
+    for Id in AIds do
+      FCenterRegistry.Bind(Id, @HandlePickClick, @AskCommand);
+  end;
+
+begin
+  On_('workbench.open', @HandleOpenClick);
+  On_('workbench.save', @HandleSaveClick);
+  On_('workbench.saveas', @HandleSaveAsClick);
+  On_('workbench.saveall', @HandleSaveAllClick);
+  On_('workbench.newitem', @HandleNewItemClick);
+  On_('workbench.newunit', @HandleNewUnitClick);
+  On_('workbench.newform', @HandleNewFormClick);
+  On_('workbench.newdialog', @HandleNewDialogClick);
+  On_('workbench.newframe', @HandleNewFrameClick);
+  On_('workbench.newdatamodule', @HandleNewDataModuleClick);
+  On_('workbench.reloadfromdisk', @HandleReloadFromDiskClick);
+  On_('workbench.keepmine', @HandleKeepMineClick);
+  On_('workbench.mergefromdisk', @HandleMergeFromDiskClick);
+  On_('workbench.close', @HandleCloseClick);
+  On_('workbench.closeall', @HandleCloseAllClick);
+  On_('workbench.export', @HandleExportFlowClick);
+  On_('workbench.exit', @HandleExitClick);
+  On_('workbench.complete', @HandleCompleteClick);
+  On_('workbench.find', @HandleFindClick);
+  On_('workbench.findnext', @HandleFindNextClick);
+  On_('workbench.findprevious', @HandleFindPreviousClick);
+  On_('workbench.replace', @HandleReplaceClick);
+  On_('workbench.definition', @HandleDefinitionClick);
+  On_('workbench.references', @HandleReferencesClick);
+  On_('workbench.rename', @HandleRenameClick);
+  On_('workbench.back', @HandleBackClick);
+  On_('workbench.forward', @HandleForwardClick);
+  On_('workbench.nextproblem', @HandleNextProblemClick);
+  On_('workbench.previousproblem', @HandlePreviousProblemClick);
+  Pick_(['workbench.commandcenter', 'workbench.quickopen',
+    'workbench.gotoline', 'workbench.buildcontext', 'workbench.launch',
+    'workbench.toolchain', 'workbench.operations']);
+  Show_(['workbench.findinfiles', 'workbench.explorer',
+    'workbench.projects', 'workbench.sourcecontrol', 'workbench.debug.view',
+    'workbench.outline', 'workbench.problems', 'workbench.output',
+    'workbench.terminal', 'workbench.tasks', 'workbench.inspector',
+    'workbench.components', 'workbench.sidebar', 'workbench.panel',
+    'workbench.rightbar', 'workbench.resetlayout', 'workbench.theme.dark',
+    'workbench.theme.light', 'workbench.apiexplorer']);
+  On_('workbench.toggleform', @HandleToggleFormClick);
+  On_('workbench.anchoreditor', @HandleAnchorEditorClick);
+  On_('workbench.activitybar', @HandleActivityBarClick);
+  On_('workbench.movewindowleft', @HandleMoveWindowLeftClick);
+  On_('workbench.movewindowright', @HandleMoveWindowRightClick);
+  On_('workbench.split', @HandleSplitEditorClick);
+  On_('workbench.notifications', @HandleNotificationsClick);
+  On_('workbench.openproject', @HandleOpenProjectClick);
+  On_('workbench.closeproject', @HandleCloseProjectClick);
+  On_('workbench.addfile', @HandleAddFileClick);
+  On_('workbench.removefile', @HandleRemoveFileClick);
+  On_('workbench.viewsource', @HandleViewSourceClick);
+  On_('workbench.addcompiler', @HandleAddCompiler);
+  On_('workbench.run', @HandleRunClick);
+  On_('workbench.stop', @HandleStopClick);
+  On_('workbench.build', @HandleBuildClick);
+  On_('workbench.rebuild', @HandleRebuildClick);
+  On_('workbench.buildall', @HandleProjectsBuildAll);
+  On_('workbench.runprofile', @HandleRunProfileClick);
+  On_('workbench.deploy', @HandleDeployFlowClick);
+  On_('workbench.debug.start', @HandleDebugStartClick);
+  On_('workbench.debug.pause', @HandleDebugPauseClick);
+  On_('workbench.debug.stepover', @HandleDebugStepOverClick);
+  On_('workbench.debug.stepinto', @HandleDebugStepIntoClick);
+  On_('workbench.debug.stepout', @HandleDebugStepOutClick);
+  On_('workbench.debug.stop', @HandleDebugStopClick);
+  On_('workbench.debug.togglebreakpoint', @HandleToggleBreakpointClick);
+  On_('workbench.bindtoolchain', @HandleBindToolchainClick);
+  On_('workbench.designerpackages', @HandleDesignerPackagesClick);
+  On_('workbench.restartdesigner', @HandleRestartDesignerClick);
+  On_('workbench.keybindings', @HandleKeybindingsClick);
+  On_('workbench.settings', @HandleSettingsClick);
+  On_('workbench.relaunch', @HandleRelaunchClick);
+  On_('workbench.startcenter', @HandleStartCenterClick);
+  On_('workbench.about', @HandleAboutClick);
+end;
+
+procedure TMainForm.AskCommand(const AId: string;
+  var AState: TTyCommandState);
+
+  procedure Need(AHolds: Boolean; const AReason: string);
+  begin
+    if not AHolds and AState.Enabled then
+    begin
+      AState.Enabled := False;
+      AState.Reason := AReason;
+    end;
+  end;
+
+  procedure NeedChange(AStep: TTyChangeStep; const AReason: string);
+  begin
+    Need(ChangeBarOffers(AStep), AReason);
+  end;
+
+  function HasFile: Boolean;
+  begin
+    Result := Assigned(FController.Document) and ActiveTabShowsCode;
+  end;
+
+  function InProject: Boolean;
+  begin
+    Result := HasFile and Assigned(FController.Project) and
+      (FController.Project.IndexOfUnitPath(FController.Document.Path) >= 0);
+  end;
+
+  procedure Shows(AWindow: TTyToolWindow);
+  begin
+    AState.Checked := Assigned(AWindow) and
+      (AWindow.Parent is TTyToolWindowBar) and
+      not TTyToolWindowBar(AWindow.Parent).Collapsed and
+      (TTyToolWindowBar(AWindow.Parent).ActiveWindow = AWindow);
+  end;
+
+begin
+  if not Assigned(FController) or not Assigned(FStartCenterModel) then
+    Exit;
+  case AId of
+    'workbench.open', 'workbench.openproject':
+      Need(FController.CanOpen, AppMessageOpenWhileBusy);
+    'workbench.save':
+      begin
+        Need(Assigned(FController.Document), AppMessageSaveNeedsDocument);
+        Need(FController.CanSave, CommandNothingToSave);
+      end;
+    'workbench.saveas':
+      Need(HasFile, AppMessageSaveNeedsDocument);
+    'workbench.saveall':
+      Need(FController.Documents.Count > 0, AppMessageSaveNeedsDocument);
+    'workbench.close', 'workbench.closeall':
+      Need(FEditorTabs.Active >= 0, CommandNeedsTab);
+    'workbench.reloadfromdisk':
+      begin
+        NeedChange(cbsReload, ReloadFromDiskUnavailable);
+        if ChangeBarOffers(cbsReload) and FChangeShownModified then
+          AState.Title := CommandTitleDiscardAndReloadFromDisk
+        else
+          AState.Title := CommandTitleReloadFromDisk;
+      end;
+    'workbench.keepmine':
+      NeedChange(cbsKeep, KeepMineUnavailable);
+    'workbench.mergefromdisk':
+      NeedChange(cbsMerge, MergeFromDiskUnavailable);
+    'workbench.find', 'workbench.findnext', 'workbench.findprevious',
+    'workbench.replace', 'workbench.gotoline', 'workbench.definition',
+    'workbench.references', 'workbench.rename', 'workbench.complete':
+      Need(HasFile, CommandNeedsFile);
+    'workbench.split':
+      begin
+        Need(HasFile, CommandNeedsFile);
+        Need(FController.ActiveViewCount < Length(FHighlighters),
+          SplitEditorLimitHint);
+      end;
+    'workbench.back':
+      Need(FPlaces.CanGoBack(CurrentPlace), CommandNoWayBack);
+    'workbench.forward':
+      Need(FPlaces.CanGoForward(CurrentPlace), CommandNoWayForward);
+    'workbench.nextproblem', 'workbench.previousproblem':
+      Need(FProblems.Count > 0, CommandNoProblems);
+    'workbench.explorer':
+      Shows(FFilesWin);
+    'workbench.projects':
+      Shows(FProjectWin);
+    'workbench.sourcecontrol':
+      Shows(FSourceControlWin);
+    'workbench.debug.view':
+      Shows(FDebugWin);
+    'workbench.problems':
+      Shows(FProblemsWin);
+    'workbench.output':
+      Shows(FOutputWin);
+    'workbench.terminal':
+      Shows(FTerminalWin);
+    'workbench.tasks':
+      Shows(FTasksWin);
+    'workbench.inspector':
+      begin
+        Need(FDesignWindowsShown, CommandNeedsDesign);
+        Shows(FInspectorWin);
+      end;
+    'workbench.components':
+      begin
+        Need(FDesignWindowsShown, CommandNeedsDesign);
+        Shows(FPaletteWin);
+      end;
+    'workbench.toggleform':
+      Need((FEditorTabs.Active >= 0) and
+        (FEditorTabs[FEditorTabs.Active].Kind = etkModule),
+        CommandNeedsForm);
+    'workbench.anchoreditor', 'workbench.restartdesigner':
+      Need(Assigned(FDesignDesk), RestartDesignerUnavailable);
+    'workbench.sidebar':
+      AState.Checked := not FLeftBar.Collapsed;
+    'workbench.panel':
+      AState.Checked := not FBottomBar.Collapsed;
+    'workbench.rightbar':
+      begin
+        Need(FRightBar.WindowCount > 0, CommandRightBarEmpty);
+        AState.Checked := AState.Enabled and not FRightBar.Collapsed;
+      end;
+    'workbench.theme.dark':
+      AState.Checked := ActiveProductTheme = ptDark;
+    'workbench.theme.light':
+      AState.Checked := ActiveProductTheme = ptLight;
+    'workbench.closeproject', 'workbench.viewsource', 'workbench.rebuild':
+      begin
+        Need(Assigned(FController.Project), CommandNeedsProject);
+        if AId = 'workbench.rebuild' then
+          Need(FController.CanBuild, AppMessageBuildWhileBusy);
+      end;
+    'workbench.buildall':
+      begin
+        Need(FController.Graph.ProjectCount > 0, CommandNeedsProject);
+        Need(FController.CanBuild, AppMessageBuildWhileBusy);
+      end;
+    'workbench.addfile':
+      begin
+        Need(Assigned(FController.Project), CommandNeedsProject);
+        Need(HasFile and IsPascalSourcePath(FController.Document.Path),
+          CommandNeedsPascalFile);
+        Need(not InProject, CommandAlreadyInProject);
+      end;
+    'workbench.removefile':
+      begin
+        Need(InProject, CommandNotInProject);
+        Need(InProject and not SameFileName(FController.Document.Path,
+          FController.Project.MainUnitPath), CommandIsMainFile);
+      end;
+    'workbench.build':
+      if Assigned(FController.Document) or Assigned(FController.Project) then
+        Need(FController.CanBuild, AppMessageBuildWhileBusy)
+      else
+        Need(FController.CanBuild, AppMessageBuildNeedsDocument);
+    'workbench.run', 'workbench.debug.start':
+      Need(FController.CanLaunch, AppMessageRunNeedsBuild);
+    'workbench.stop':
+      Need(FController.CanStop, CommandNothingToStop);
+    'workbench.debug.stop':
+      Need(FController.Debugging, CommandDebugNeedsASession);
+    'workbench.debug.pause':
+      Need(FController.DebugState = dcsRunning, CommandDebugNeedsARun);
+    'workbench.debug.stepover', 'workbench.debug.stepinto',
+    'workbench.debug.stepout':
+      Need(FController.DebugState = dcsStopped, CommandDebugNeedsAStop);
+    'workbench.debug.togglebreakpoint':
+      Need(Assigned(FController.Document),
+        CommandToggleBreakpointNeedsDocument);
+    'workbench.bindtoolchain':
+      begin
+        Need(FStartCenterModel.Registry.Count > 0,
+          StartCenterDetailNoToolchain);
+        Need((FStartCenterModel.Registry.Count > 0) and
+          (FStartCenterModel.Registry[0].Id <>
+          FStartCenterModel.BoundToolchainId), CommandToolchainBound);
+      end;
+    'workbench.relaunch':
+      Need(FController.RelaunchAvailable, CommandRelaunchUnavailable);
+  end;
+end;
+
+procedure TMainForm.FillMenuList(const AList: string;
+  out AItems: TTyMenuListItems);
+
+  procedure Add(const AId, ATitle, AHint: string; AChecked: Boolean);
+  var
+    Item: TTyMenuListItem;
+  begin
+    Item.Id := AId;
+    Item.Title := ATitle;
+    Item.Hint := AHint;
+    Item.Checked := AChecked;
+    AItems := Concat(AItems, [Item]);
+  end;
+
+var
+  Entry, ShownMode: string;
+  Platform: TTyPlatform;
+begin
+  AItems := nil;
+  if not Assigned(FController) then
+    Exit;
+  ShownMode := FController.ActiveConfiguration;
+  if (ShownMode = '') and Assigned(FController.Project) then
+    ShownMode := FController.Project.DefaultBuildModeName;
+  case AList of
+    MenuListRecent:
+      for Entry in FWelcomeRecent do
+        Add(Entry, Entry, '', False);
+    MenuListModes:
+      for Entry in BuildModeNames do
+        Add(Entry, Entry, '', SameText(Entry, ShownMode));
+    MenuListPlatforms:
+      if Assigned(FController.Project) then
+        for Platform in FController.Platforms do
+          Add(Platform.Name, Platform.Caption, '',
+            Platform.Name = FController.ActivePlatform.Name);
+  end;
+end;
+
+procedure TMainForm.PickFromMenuList(const AList, AId: string);
+begin
+  case AList of
+    MenuListRecent: OpenDocument(AId);
+    MenuListModes: ChooseIn('', pnkBuildMode, AId);
+    MenuListPlatforms: ChooseIn('', pnkPlatform, AId);
+  end;
+end;
+
+procedure TMainForm.HandleSaveAsClick(Sender: TObject);
+begin
+  if FController.SaveAs then
+  begin
+    AfterDocumentOpened(FController.Document.Path);
+    RefreshDocumentStrip;
+  end;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleSaveAllClick(Sender: TObject);
+begin
+  FController.SaveAll;
+  RefreshDocumentStrip;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleReloadFromDiskClick(Sender: TObject);
+begin
+  RequestChangeStep(cbsReload);
+end;
+
+procedure TMainForm.HandleKeepMineClick(Sender: TObject);
+begin
+  RequestChangeStep(cbsKeep);
+end;
+
+procedure TMainForm.HandleMergeFromDiskClick(Sender: TObject);
+begin
+  RequestChangeStep(cbsMerge);
+end;
+
+procedure TMainForm.HandleCloseClick(Sender: TObject);
+begin
+  CloseActiveTab;
+end;
+
+procedure TMainForm.HandleCloseAllClick(Sender: TObject);
+var
+  Index: Integer;
+begin
+  for Index := FEditorTabs.Count - 1 downto 0 do
+    if (Index < FEditorTabs.Count) and not CloseTab(Index) then
+      Exit;
+end;
+
+procedure TMainForm.HandleExitClick(Sender: TObject);
+begin
+  FExitWanted := True;
+  PollSoon;
+end;
+
+procedure TMainForm.HandleNewUnitClick(Sender: TObject);
+begin
+  CreateItem(BuiltinUnitId);
+end;
+
+procedure TMainForm.HandleOpenProjectClick(Sender: TObject);
+begin
+  HandleOpenClick(Sender);
+end;
+
+procedure TMainForm.HandleCloseProjectClick(Sender: TObject);
+var
+  Index: Integer;
+  Path: string;
+begin
+  if not Assigned(FController.Project) then
+    Exit;
+  for Index := FEditorTabs.Count - 1 downto 0 do
+  begin
+    Path := FEditorTabs[Index].Path;
+    if (Path <> '') and
+      (FController.Project.IndexOfUnitPath(Path) >= 0) and
+      not CloseTab(Index) then
+      Exit;
+  end;
+  FController.CloseProject;
+  RefreshProjectExplorer;
+  RefreshOutline;
+  RefreshDocumentStrip;
+  SaveSession;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleAddFileClick(Sender: TObject);
+begin
+  FController.AddToProject(FController.Document.Path);
+  RefreshProjectExplorer;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleRemoveFileClick(Sender: TObject);
+begin
+  FController.RemoveFromProject(FController.Document.Path);
+  RefreshProjectExplorer;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleViewSourceClick(Sender: TObject);
+begin
+  LeavePlace(Sender);
+  OpenDocument(FController.Project.MainUnitPath);
+end;
+
+procedure TMainForm.HandleRebuildClick(Sender: TObject);
+begin
+  if FController.BuildProject(FController.Project.Path, biRebuild) then
+    NoteBuildStarted;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandleRunProfileClick(Sender: TObject);
+begin
+  RunActiveProfile;
+end;
+
+procedure TMainForm.HandleRelaunchClick(Sender: TObject);
+begin
+  FRelaunchRequested := True;
+end;
+
+procedure TMainForm.HandleToggleBreakpointClick(Sender: TObject);
+begin
+  ToggleBreakpointAtCaret;
+end;
+
+procedure TMainForm.HandlePickClick(const AId: string);
+begin
+  case AId of
+    'workbench.commandcenter': OpenQuickPick(qplCommands);
+    'workbench.quickopen': OpenQuickPick(qplQuickOpen);
+    'workbench.gotoline': OpenQuickPick(qplGoToLine);
+    'workbench.buildcontext': OpenQuickPick(qplBuildContext);
+    'workbench.launch': OpenQuickPick(qplLaunch);
+    'workbench.toolchain': OpenQuickPick(qplToolchain);
+    'workbench.operations': OpenOperations;
+  end;
+end;
+
+procedure TMainForm.HandleShowClick(const AId: string);
+
+  procedure Reveal(AWindow: TTyToolWindow);
+  begin
+    RevealSideWindow(AWindow, SideWindowFocus(AWindow));
+  end;
+
+begin
+  case AId of
+    'workbench.findinfiles': RevealSearch;
+    'workbench.explorer': RevealFolders;
+    'workbench.projects': Reveal(FProjectWin);
+    'workbench.sourcecontrol': Reveal(FSourceControlWin);
+    'workbench.debug.view': Reveal(FDebugWin);
+    'workbench.outline': RevealOutline;
+    'workbench.problems': SelectBottomPage(LayoutPageProblems);
+    'workbench.output': SelectBottomPage(LayoutPageOutput);
+    'workbench.tasks': SelectBottomPage(LayoutPageTasks);
+    'workbench.terminal':
+      begin
+        SelectBottomPage(LayoutPageTerminal);
+        HandleTerminalClick(Self);
+      end;
+    'workbench.inspector': Reveal(FInspectorWin);
+    'workbench.components': Reveal(FPaletteWin);
+    'workbench.sidebar': ToggleSideBar;
+    'workbench.panel': TogglePanel;
+    'workbench.rightbar': ToggleRightBar;
+    'workbench.resetlayout': ResetToolWindowLayout;
+    'workbench.theme.dark': SelectTheme(ptDark);
+    'workbench.theme.light': SelectTheme(ptLight);
+    'workbench.apiexplorer': OpenApiExplorer;
+  end;
+end;
+
+procedure TMainForm.StepProblem(AForward: Boolean);
+var
+  Node: TTyTreeNodeId;
+  Row, Step, Total: Integer;
+begin
+  Total := FProblemsFrame.View.RowCount;
+  Row := FProblemsFrame.View.RowForNode(FProblemsFrame.Surface.SelectedNode);
+  if (Row < 0) and not AForward then
+    Row := 0;
+  for Step := 1 to Total do
+  begin
+    Row := (Row + 2 * Ord(AForward) - 1 + Total) mod Total;
+    Node := FProblemsFrame.View.NodeForRow(Row);
+    if FProblemsFrame.View.GroupFileForNode(Node) <> '' then
+      Continue;
+    LeavePlace(Self);
+    FProblemsFrame.Surface.SelectNode(Node);
+    ActivateProblemsRow(Row);
+    Exit;
+  end;
+end;
+
+procedure TMainForm.HandleNextProblemClick(Sender: TObject);
+begin
+  StepProblem(True);
+end;
+
+procedure TMainForm.HandlePreviousProblemClick(Sender: TObject);
+begin
+  StepProblem(False);
+end;
+
+function TMainForm.CurrentPlace: TTyPlace;
+begin
+  Result := Default(TTyPlace);
+  if not Assigned(FController.Document) or
+    (FCodeEditor.Carets.Count = 0) then
+    Exit;
+  Result := PlaceAt(FController.Document.Path,
+    FCodeEditor.Carets[0].PosY + 1, FCodeEditor.Carets[0].PosX + 1);
+end;
+
+procedure TMainForm.LeavePlace(Sender: TObject);
+begin
+  FPlaces.Leave(CurrentPlace);
+end;
+
+procedure TMainForm.GoToPlace(const APlace: TTyPlace);
+begin
+  if not FController.NavigateToLocation(APlace.Path, APlace.Line,
+    APlace.Column) then
+    Exit;
+  RefreshDocumentStrip;
+  RefreshCommandState;
+  if FCodeEditor.CanSetFocus then
+    FCodeEditor.SetFocus;
+end;
+
+procedure TMainForm.GoToLine(const AText: string);
+var
+  Column, Line: Integer;
+begin
+  if not Assigned(FController.Document) or
+    not TryReadPlace(AText, FCodeEditor.Strings.Count, Line, Column) then
+    Exit;
+  LeavePlace(Self);
+  GoToPlace(PlaceAt(FController.Document.Path, Line, Column));
+end;
+
+procedure TMainForm.HandleBackClick(Sender: TObject);
+var
+  Place: TTyPlace;
+begin
+  if FPlaces.GoBack(CurrentPlace, Place) then
+    GoToPlace(Place);
+end;
+
+procedure TMainForm.HandleForwardClick(Sender: TObject);
+var
+  Place: TTyPlace;
+begin
+  if FPlaces.GoForward(CurrentPlace, Place) then
+    GoToPlace(Place);
+end;
+
+procedure TMainForm.HandleAnchorEditorClick(Sender: TObject);
+begin
+  FDesignDesk.ToggleAnchorEditor;
+end;
+
+procedure TMainForm.HandleRestartDesignerClick(Sender: TObject);
+begin
+  FDesignDesk.Designer.Restart(False);
+end;
+
+procedure TMainForm.HandleActivityBarClick(Sender: TObject);
+begin
+  FocusActivityBar;
+end;
+
+procedure TMainForm.HandleToggleFormClick(Sender: TObject);
+begin
+  if FEditorTabs[FEditorTabs.Active].View = mvDesign then
+    ShowModuleView(mvCode)
+  else
+    ShowModuleView(mvDesign);
+end;
+
+procedure TMainForm.HandleKeybindingsClick(Sender: TObject);
+begin
+  OpenKeybindings;
+end;
+
+procedure TMainForm.HandleNotificationsClick(Sender: TObject);
+begin
+  ToggleNotifications;
+end;
+
+procedure TMainForm.HandleAboutClick(Sender: TObject);
+begin
+  ShowAboutBox(AboutText(ShortProductVersion,
+    FController.ToolchainVersion));
+end;
+
+function TMainForm.FocusedEditor: TATSynEdit;
+begin
+  if ActiveControl is TATSynEdit then
+    Exit(TATSynEdit(ActiveControl));
+  Result := nil;
+  if Assigned(FCodeEditor) and Assigned(FController) and
+    Assigned(FController.Document) and ActiveTabShowsCode and
+    not DesignShown then
+    Result := FCodeEditor;
+end;
+
+function TMainForm.ShownDesign: TTyDesignDesk;
+begin
+  Result := nil;
+  if Assigned(FDesignDesk) and DesignShown then
+    Result := FDesignDesk;
+end;
+
+function TMainForm.LineCommentMark: UnicodeString;
+var
+  Lexer: TTyLineLexer;
+begin
+  Result := '';
+  if not Assigned(FController.Document) then
+    Exit;
+  Lexer := LineLexerForFile(FController.Document.Path);
+  if Assigned(Lexer) then
+    Result := Lexer.LineComment;
+end;
+
+function TMainForm.KeyPlaces: TStringArray;
+begin
+  Result := nil;
+  if ActiveControl is TATSynEdit then
+    Result := [PlaceEditor];
+end;
+
+function TMainForm.FindText(out AText: UnicodeString;
+  out AVersion: QWord): Boolean;
+begin
+  AText := '';
+  AVersion := 0;
+  Result := Assigned(FController) and Assigned(FController.Document);
+  if not Result then
+    Exit;
+  AText := FController.Document.Text;
+  AVersion := FController.Document.Version;
 end;
 
 procedure TMainForm.StoreLayout;
@@ -1945,8 +2577,16 @@ var
   ManageCommand: TTyToolWindowCommand;
   MouseActions: TATEditorMouseActions;
 begin
+  FPlaces := TTyPlaceHistory.Create;
+  FCenterRegistry := TTyCommandRegistry.Create;
+  FCenterEngine := TTyCommandCenter.Create(FCenterRegistry);
+  RegisterWorkbenchCommands(FCenterRegistry);
+  FKeybindings := TTyKeybindingRegistry.Create;
+  RegisterWorkbenchKeys(FKeybindings);
+  FEditorCommands := TTyEditorCommands.Create(Self, FCenterRegistry,
+    @FocusedEditor, @ShownDesign, @LineCommentMark);
+  BindCommands;
   BuildWorkbenchMenu;
-  AssignMenuActions;
 
   FStatusBar := TTyStatusBar.Create(Self);
   FStatusBar.Name := 'StatusBarControl';
@@ -2145,7 +2785,9 @@ begin
   FCodeEditor.OptUnprintedVisible := False;
   FCodeEditor.OptShowFontLigatures := False;
   FCodeEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
+  FCodeEditor.OptUndoForCaretJump := False;
   InstallEditorScrollbars(FCodeEditor);
+  InstallEditorKeys(FCodeEditor);
   FCodeEditor.OnResize := @HandleEditorResize;
 
   FSecondEditor := TATSynEdit.Create(Self);
@@ -2159,7 +2801,9 @@ begin
   FSecondEditor.OptUnprintedVisible := False;
   FSecondEditor.OptShowFontLigatures := False;
   FSecondEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
+  FSecondEditor.OptUndoForCaretJump := False;
   InstallEditorScrollbars(FSecondEditor);
+  InstallEditorKeys(FSecondEditor);
   FSecondEditor.OnResize := @HandleEditorResize;
   FSecondEditor.Visible := False;
 
@@ -2174,7 +2818,9 @@ begin
   FThirdEditor.OptUnprintedVisible := False;
   FThirdEditor.OptShowFontLigatures := False;
   FThirdEditor.OptWrapMode := TATEditorWrapMode.ModeOff;
+  FThirdEditor.OptUndoForCaretJump := False;
   InstallEditorScrollbars(FThirdEditor);
+  InstallEditorKeys(FThirdEditor);
   FThirdEditor.OnResize := @HandleEditorResize;
   FThirdEditor.Visible := False;
   FCodeEditor.OnKeyDown := @HandleCodeEditorKey;
@@ -2274,27 +2920,15 @@ begin
   FDeployFrame.Visible := False;
   BuildTabBodies;
 
-  FFindBar := TTyPanel.Create(Self);
+  FFindBar := TTyFindBarFrame.Create(Self);
   FFindBar.Name := 'FindBar';
-  FFindBar.StyleClass := 'square';
-  FFindBar.Caption := '';
-  FFindBar.Parent := FCodeHost;
-  FFindBar.Height := 28;
-  FFindBar.Top := 26;
-  FFindBar.Align := alTop;
   FFindBar.Visible := False;
-
-  FFindEdit := TTyEdit.Create(Self);
-  FFindEdit.Name := 'FindEdit';
-  FFindEdit.Text := '';
-  FFindEdit.Parent := FFindBar;
-  FFindEdit.SetBounds(8, 4, 260, 24);
-
-  FFindNextButton := TTyButton.Create(Self);
-  FFindNextButton.Name := 'FindNextButton';
-  FFindNextButton.Caption := 'Next';
-  FFindNextButton.Parent := FFindBar;
-  FFindNextButton.SetBounds(276, 3, 84, 26);
+  FFindBar.Parent := FCodeHost;
+  FFindBar.Align := alTop;
+  FFindBar.Top := FEditorToolbar.Top + FEditorToolbar.Height;
+  FFindBar.Bind(FCodeEditor, @FindText);
+  FFindBar.OnJump := @LeavePlace;
+  FFindBar.OnClosed := @HandleFindClosed;
 
   FRegistry := TTyToolchainRegistry.Create;
   FSettings := TTyUserSettings.Create(TyFPCodeUserDataDirectory);
@@ -2308,7 +2942,6 @@ begin
   ApplyLayout;
 
   FWorkspace := TTyWorkspace.Create;
-  FFinder := TTyFinder.Create;
   FRecoveryModel := TTyRecoveryModel.Create;
 
   EditorView := MakeEditorView(FCodeEditor);
@@ -2382,10 +3015,6 @@ begin
   FRenamePopover.OnShow := @HandleRenameShow;
   FRenamePopover.OnHide := @HandleRenameHide;
 
-  FCenterRegistry := TTyCommandRegistry.Create;
-  FCenterEngine := TTyCommandCenter.Create(FCenterRegistry);
-  RegisterCenterCommands;
-
   FOperations := TTyOperationCenter.Create;
 
   FNotifications := TTyNotificationCenter.Create;
@@ -2413,9 +3042,6 @@ begin
   FToasts := TTyToastCenter.Create;
   FToastCards := TList.Create;
   FClosedToasts := TList.Create;
-
-  FKeybindings := TTyKeybindingRegistry.Create;
-  RegisterKeybindingDefaults;
 
   KeyPreview := True;
   OnKeyDown := @HandleCompletionKey;
@@ -2478,7 +3104,6 @@ begin
   FTasksFrame.ReloadItem.OnClick := @HandleTasksReloadClick;
   FTasksFrame.OnRunTool := @HandleTasksRunTool;
   FTasksFrame.OnTaskSelect := @HandleTaskSelect;
-  FFindNextButton.OnClick := @HandleFindNextClick;
   FSearchFrame.OnSearch := @HandleSearchClick;
   RefreshRecentFiles;
   RefreshRecovery;
@@ -3016,217 +3641,6 @@ begin
   FStatusActivity := StripStatusSeparator(StatusProjectionText(
     FOperations.ActiveCount));
   RefreshStatusItems;
-  SyncCenterEnablement;
-end;
-
-procedure TMainForm.RegisterCenterCommands;
-begin
-  FCenterRegistry.RegisterCommand('workbench.open', 'Open', 'File');
-  FCenterRegistry.RegisterCommand('workbench.save', 'Save', 'File');
-  FCenterRegistry.RegisterCommand('workbench.build', 'Build', 'Build');
-  FCenterRegistry.RegisterCommand('workbench.run', 'Run', 'Build');
-  FCenterRegistry.RegisterCommand('workbench.stop', 'Stop', 'Build');
-  FCenterRegistry.RegisterCommand('workbench.startcenter', 'Start Center',
-    'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.bindtoolchain',
-    'Bind Toolchain', 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.find', 'Find', 'Edit');
-  FCenterRegistry.RegisterCommand('workbench.complete', 'Complete', 'Edit');
-  FCenterRegistry.RegisterCommand('workbench.definition', 'Definition',
-    'Edit');
-  FCenterRegistry.RegisterCommand('workbench.references', 'References',
-    'Edit');
-  FCenterRegistry.RegisterCommand('workbench.rename',
-    CommandTitleRenameSymbol, 'Edit');
-  FCenterRegistry.RegisterCommand('workbench.terminal', 'Terminal', 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.outline', CommandTitleOutline,
-    'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.activitybar',
-    CommandTitleActivityBar, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.runprofile',
-    CommandTitleRunProfile, 'Build');
-  FCenterRegistry.RegisterCommand('workbench.buildcontext',
-    CommandTitleBuildContext, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.launch',
-    CommandTitleLaunch, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.toolchain',
-    CommandTitleToolchain, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.operations',
-    CommandTitleOperations, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.notifications',
-    CommandTitleNotifications, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.newitem',
-    CommandTitleNewItem, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.designerpackages',
-    CommandTitleDesignerPackages, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.anchoreditor',
-    CommandTitleAnchorEditor, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.restartdesigner',
-    CommandTitleRestartDesigner, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.addcompiler',
-    CommandTitleAddCompiler, 'Build');
-  FCenterRegistry.RegisterCommand('workbench.newform',
-    CommandTitleNewForm, 'File');
-  FCenterRegistry.RegisterCommand('workbench.newdialog',
-    CommandTitleNewDialog, 'File');
-  FCenterRegistry.RegisterCommand('workbench.newframe',
-    CommandTitleNewFrame, 'File');
-  FCenterRegistry.RegisterCommand('workbench.newdatamodule',
-    CommandTitleNewDataModule, 'File');
-  FCenterRegistry.RegisterCommand('workbench.deploy',
-    CommandTitleDeploy, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.relaunch',
-    CommandTitleRelaunch, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.debug.start',
-    CommandTitleDebugStart, 'Debug');
-  FCenterRegistry.RegisterCommand('workbench.debug.pause',
-    CommandTitleDebugPause, 'Debug');
-  FCenterRegistry.RegisterCommand('workbench.debug.stepover',
-    CommandTitleDebugStepOver, 'Debug');
-  FCenterRegistry.RegisterCommand('workbench.debug.stepinto',
-    CommandTitleDebugStepInto, 'Debug');
-  FCenterRegistry.RegisterCommand('workbench.debug.stepout',
-    CommandTitleDebugStepOut, 'Debug');
-  FCenterRegistry.RegisterCommand('workbench.debug.stop',
-    CommandTitleDebugStop, 'Debug');
-  FCenterRegistry.RegisterCommand('workbench.debug.togglebreakpoint',
-    CommandTitleToggleBreakpoint, 'Debug');
-  FCenterRegistry.RegisterCommand('workbench.debug.view',
-    CommandTitleShowDebug, 'Debug');
-  FCenterRegistry.RegisterCommand('workbench.keybindings',
-    CommandTitleKeybindings, 'Workbench');
-  FCenterRegistry.RegisterCommand('workbench.reloadfromdisk',
-    CommandTitleReloadFromDisk, 'File');
-  FCenterRegistry.RegisterCommand('workbench.keepmine',
-    CommandTitleKeepMine, 'File');
-  FCenterRegistry.RegisterCommand('workbench.mergefromdisk',
-    CommandTitleMergeFromDisk, 'File');
-end;
-
-procedure TMainForm.SyncCenterEnablement;
-begin
-  if not Assigned(FCenterRegistry) then
-    Exit;
-  if not Assigned(FController) then
-    Exit;
-  if not Assigned(FStartCenterModel) then
-    Exit;
-  if FController.CanOpen then
-    FCenterRegistry.SetEnabled('workbench.open', True, '')
-  else
-    FCenterRegistry.SetEnabled('workbench.open', False,
-      AppMessageOpenWhileBusy);
-  if FController.CanSave then
-    FCenterRegistry.SetEnabled('workbench.save', True, '')
-  else
-    FCenterRegistry.SetEnabled('workbench.save', False,
-      AppMessageSaveNeedsDocument);
-  if FController.CanBuild then
-    FCenterRegistry.SetEnabled('workbench.build', True, '')
-  else if Assigned(FController.Document) then
-    FCenterRegistry.SetEnabled('workbench.build', False,
-      AppMessageBuildWhileBusy)
-  else
-    FCenterRegistry.SetEnabled('workbench.build', False,
-      AppMessageBuildNeedsDocument);
-  if FController.Debugging then
-    FCenterRegistry.SetEnabled('workbench.debug.stop', True, '')
-  else
-    FCenterRegistry.SetEnabled('workbench.debug.stop', False,
-      CommandDebugNeedsASession);
-  if FController.DebugState = dcsRunning then
-    FCenterRegistry.SetEnabled('workbench.debug.pause', True, '')
-  else
-    FCenterRegistry.SetEnabled('workbench.debug.pause', False,
-      CommandDebugNeedsARun);
-  if FController.DebugState = dcsStopped then
-  begin
-    FCenterRegistry.SetEnabled('workbench.debug.stepover', True, '');
-    FCenterRegistry.SetEnabled('workbench.debug.stepinto', True, '');
-    FCenterRegistry.SetEnabled('workbench.debug.stepout', True, '');
-  end
-  else
-  begin
-    FCenterRegistry.SetEnabled('workbench.debug.stepover', False,
-      CommandDebugNeedsAStop);
-    FCenterRegistry.SetEnabled('workbench.debug.stepinto', False,
-      CommandDebugNeedsAStop);
-    FCenterRegistry.SetEnabled('workbench.debug.stepout', False,
-      CommandDebugNeedsAStop);
-  end;
-  if Assigned(FController.Document) then
-    FCenterRegistry.SetEnabled('workbench.debug.togglebreakpoint', True, '')
-  else
-    FCenterRegistry.SetEnabled('workbench.debug.togglebreakpoint', False,
-      CommandToggleBreakpointNeedsDocument);
-  if FController.RelaunchAvailable then
-    FCenterRegistry.SetEnabled('workbench.relaunch', True, '')
-  else
-    FCenterRegistry.SetEnabled('workbench.relaunch', False,
-      CommandRelaunchUnavailable);
-  if FController.CanLaunch then
-    FCenterRegistry.SetEnabled('workbench.run', True, '')
-  else
-    FCenterRegistry.SetEnabled('workbench.run', False,
-      AppMessageRunNeedsBuild);
-  if FController.CanStop then
-    FCenterRegistry.SetEnabled('workbench.stop', True, '')
-  else
-    FCenterRegistry.SetEnabled('workbench.stop', False,
-      'Nothing to stop now.');
-  FCenterRegistry.SetEnabled('workbench.startcenter', True, '');
-  if FStartCenterModel.Registry.Count = 0 then
-    FCenterRegistry.SetEnabled('workbench.bindtoolchain', False,
-      StartCenterDetailNoToolchain)
-  else if FStartCenterModel.Registry[0].Id <>
-    FStartCenterModel.BoundToolchainId then
-    FCenterRegistry.SetEnabled('workbench.bindtoolchain', True, '')
-  else
-    FCenterRegistry.SetEnabled('workbench.bindtoolchain', False,
-      'The first Toolchain is already bound.');
-  FCenterRegistry.SetEnabled('workbench.find', True, '');
-  FCenterRegistry.SetEnabled('workbench.complete', True, '');
-  FCenterRegistry.SetEnabled('workbench.definition', True, '');
-  FCenterRegistry.SetEnabled('workbench.references', True, '');
-  FCenterRegistry.SetEnabled('workbench.rename', True, '');
-  FCenterRegistry.SetEnabled('workbench.terminal', True, '');
-  FCenterRegistry.SetEnabled('workbench.outline', True, '');
-  FCenterRegistry.SetEnabled('workbench.activitybar', True, '');
-  FCenterRegistry.SetEnabled('workbench.runprofile', True, '');
-  FCenterRegistry.SetEnabled('workbench.buildcontext', True, '');
-  FCenterRegistry.SetEnabled('workbench.launch', True, '');
-  FCenterRegistry.SetEnabled('workbench.toolchain', True, '');
-  FCenterRegistry.SetEnabled('workbench.operations', True, '');
-  FCenterRegistry.SetEnabled('workbench.notifications', True, '');
-  FCenterRegistry.SetEnabled('workbench.newitem', True, '');
-  FCenterRegistry.SetEnabled('workbench.addcompiler', True, '');
-  FCenterRegistry.SetEnabled('workbench.newform', True, '');
-  FCenterRegistry.SetEnabled('workbench.newdialog', True, '');
-  FCenterRegistry.SetEnabled('workbench.designerpackages', True, '');
-  if Assigned(FDesignDesk) then
-    FCenterRegistry.SetEnabled('workbench.anchoreditor', True, '')
-  else
-    FCenterRegistry.SetEnabled('workbench.anchoreditor', False,
-      RestartDesignerUnavailable);
-  if Assigned(FDesignDesk) then
-    FCenterRegistry.SetEnabled('workbench.restartdesigner', True, '')
-  else
-    FCenterRegistry.SetEnabled('workbench.restartdesigner', False,
-      RestartDesignerUnavailable);
-  FCenterRegistry.SetEnabled('workbench.newframe', True, '');
-  FCenterRegistry.SetEnabled('workbench.newdatamodule', True, '');
-  FCenterRegistry.SetEnabled('workbench.deploy', True, '');
-  SetChangeCommandEnabled('workbench.reloadfromdisk', cbsReload,
-    ReloadFromDiskUnavailable);
-  if ChangeBarOffers(cbsReload) and FChangeShownModified then
-    FCenterRegistry.SetTitle('workbench.reloadfromdisk',
-      CommandTitleDiscardAndReloadFromDisk)
-  else
-    FCenterRegistry.SetTitle('workbench.reloadfromdisk',
-      CommandTitleReloadFromDisk);
-  SetChangeCommandEnabled('workbench.keepmine', cbsKeep, KeepMineUnavailable);
-  SetChangeCommandEnabled('workbench.mergefromdisk', cbsMerge,
-    MergeFromDiskUnavailable);
 end;
 
 procedure TMainForm.QueryCenter(const AQuery: string);
@@ -3446,7 +3860,8 @@ end;
 function TMainForm.QuickPickSourceItems(
   AList: TTyQuickPickList): TTyPickItems;
 var
-  CommandIds: TTyShippedCommands;
+  CommandIds: TStringArray;
+  Spec: TTyCommandSpec;
 begin
   Result := nil;
   case AList of
@@ -3471,7 +3886,9 @@ begin
       Result := OperationPickItems(FOperations);
     qplKeybindings:
       begin
-        ShippedCommandIds(CommandIds);
+        CommandIds := nil;
+        for Spec in WorkbenchCommands do
+          CommandIds := Concat(CommandIds, [Spec.Id]);
         Result := KeybindingPickItems(FKeybindings, CommandIds);
       end;
   end;
@@ -3512,10 +3929,13 @@ procedure TMainForm.RenderQuickPick;
 begin
   if FQuickPickList = qplCommands then
   begin
-    SyncCenterEnablement;
+    FCenterRegistry.RefreshAll;
     QueryCenter(FQuickPickFrame.QueryEdit.Text);
     FQuickPickFrame.View.Render(CenterPickItems(FCenterItems));
   end
+  else if FQuickPickList = qplGoToLine then
+    FQuickPickFrame.View.Render(GoToLinePickItems(
+      FQuickPickFrame.QueryEdit.Text, FCodeEditor.Strings.Count))
   else
   begin
     if FQuickPickList = qplBuildContext then
@@ -3635,6 +4055,11 @@ begin
       begin
         CloseQuickPick;
         ApplyPickedContext(Chosen.Id);
+      end;
+    qplGoToLine:
+      begin
+        CloseQuickPick;
+        GoToLine(Chosen.Id);
       end;
   else
     CloseQuickPick;
@@ -4713,67 +5138,6 @@ begin
   RefreshCommandState;
 end;
 
-procedure TMainForm.RegisterKeybindingDefaults;
-begin
-  FKeybindings.RegisterBinding('workbench.open', 'Ctrl+O', 'editor', '',
-    0, 'default');
-  FKeybindings.RegisterBinding('workbench.save', 'Ctrl+S', 'editor', '',
-    0, 'default');
-  FKeybindings.RegisterBinding('workbench.build', 'Ctrl+F9', '', '', 0,
-    'default');
-  FKeybindings.RegisterBinding('workbench.run', 'F9', '', '', 0, 'default');
-  FKeybindings.RegisterBinding('workbench.stop', 'Ctrl+F2', '', '', 0,
-    'default');
-  FKeybindings.RegisterBinding('workbench.find', 'Ctrl+F', 'editor', '',
-    0, 'default');
-  FKeybindings.RegisterBinding('workbench.complete', 'Ctrl+Space',
-    'editor', '', 0, 'default');
-  FKeybindings.RegisterBinding('workbench.rename', 'F2', 'editor', '', 0,
-    'default');
-  FKeybindings.RegisterBinding('workbench.debug.start', 'Shift+F9', '', '', 0,
-    'default');
-  FKeybindings.RegisterBinding('workbench.debug.stepover', 'F8', '', '', 0,
-    'default');
-  FKeybindings.RegisterBinding('workbench.debug.stepinto', 'F7', '', '', 0,
-    'default');
-  FKeybindings.RegisterBinding('workbench.debug.stepout', 'Shift+F8', '', '',
-    0, 'default');
-  FKeybindings.RegisterBinding('workbench.debug.togglebreakpoint', 'F5',
-    'editor', '', 0, 'default');
-end;
-
-procedure TMainForm.ShippedCommandIds(out ACommandIds: TTyShippedCommands);
-begin
-  ACommandIds[0] := 'workbench.open';
-  ACommandIds[1] := 'workbench.save';
-  ACommandIds[2] := 'workbench.build';
-  ACommandIds[3] := 'workbench.run';
-  ACommandIds[4] := 'workbench.stop';
-  ACommandIds[5] := 'workbench.startcenter';
-  ACommandIds[6] := 'workbench.bindtoolchain';
-  ACommandIds[7] := 'workbench.find';
-  ACommandIds[8] := 'workbench.complete';
-  ACommandIds[9] := 'workbench.definition';
-  ACommandIds[10] := 'workbench.references';
-  ACommandIds[11] := 'workbench.terminal';
-  ACommandIds[12] := 'workbench.runprofile';
-  ACommandIds[13] := 'workbench.buildcontext';
-  ACommandIds[14] := 'workbench.launch';
-  ACommandIds[15] := 'workbench.toolchain';
-  ACommandIds[16] := 'workbench.operations';
-  ACommandIds[17] := 'workbench.rename';
-  ACommandIds[18] := 'workbench.notifications';
-  ACommandIds[19] := 'workbench.newitem';
-  ACommandIds[20] := 'workbench.deploy';
-  ACommandIds[21] := 'workbench.debug.start';
-  ACommandIds[22] := 'workbench.debug.pause';
-  ACommandIds[23] := 'workbench.debug.stepover';
-  ACommandIds[24] := 'workbench.debug.stepinto';
-  ACommandIds[25] := 'workbench.debug.stepout';
-  ACommandIds[26] := 'workbench.debug.stop';
-  ACommandIds[27] := 'workbench.debug.togglebreakpoint';
-end;
-
 procedure TMainForm.OpenKeybindings;
 begin
   OpenQuickPick(qplKeybindings);
@@ -4786,113 +5150,16 @@ begin
     APriority, ASource);
 end;
 
-procedure TMainForm.RunCenterCommand(const AId: string);
-begin
-  if AId = 'workbench.open' then
-    HandleOpenClick(Self)
-  else if AId = 'workbench.save' then
-    HandleSaveClick(Self)
-  else if AId = 'workbench.build' then
-    HandleBuildClick(Self)
-  else if AId = 'workbench.relaunch' then
-    FRelaunchRequested := True
-  else if AId = 'workbench.debug.start' then
-    HandleDebugStartClick(Self)
-  else if AId = 'workbench.debug.pause' then
-    HandleDebugPauseClick(Self)
-  else if AId = 'workbench.debug.stepover' then
-    HandleDebugStepOverClick(Self)
-  else if AId = 'workbench.debug.stepinto' then
-    HandleDebugStepIntoClick(Self)
-  else if AId = 'workbench.debug.stepout' then
-    HandleDebugStepOutClick(Self)
-  else if AId = 'workbench.debug.stop' then
-    HandleDebugStopClick(Self)
-  else if AId = 'workbench.debug.togglebreakpoint' then
-    ToggleBreakpointAtCaret
-  else if AId = 'workbench.debug.view' then
-    RevealSideWindow(FDebugWin, SideWindowFocus(FDebugWin))
-  else if AId = 'workbench.run' then
-    HandleRunClick(Self)
-  else if AId = 'workbench.stop' then
-    HandleStopClick(Self)
-  else if AId = 'workbench.startcenter' then
-    HandleStartCenterClick(Self)
-  else if AId = 'workbench.bindtoolchain' then
-    HandleBindToolchainClick(Self)
-  else if AId = 'workbench.find' then
-    HandleFindClick(Self)
-  else if AId = 'workbench.complete' then
-    HandleCompleteClick(Self)
-  else if AId = 'workbench.definition' then
-    HandleDefinitionClick(Self)
-  else if AId = 'workbench.references' then
-    HandleReferencesClick(Self)
-  else if AId = 'workbench.terminal' then
-    HandleTerminalClick(Self)
-  else if AId = 'workbench.outline' then
-    RevealOutline
-  else if AId = 'workbench.activitybar' then
-    FocusActivityBar
-  else if AId = 'workbench.runprofile' then
-    RunActiveProfile
-  else if AId = 'workbench.buildcontext' then
-    OpenQuickPick(qplBuildContext)
-  else if AId = 'workbench.launch' then
-    OpenQuickPick(qplLaunch)
-  else if AId = 'workbench.toolchain' then
-    OpenQuickPick(qplToolchain)
-  else if AId = 'workbench.operations' then
-    OpenOperations
-  else if AId = 'workbench.keybindings' then
-    OpenKeybindings
-  else if AId = 'workbench.rename' then
-    StartRename
-  else if AId = 'workbench.notifications' then
-    ToggleNotifications
-  else if AId = 'workbench.newitem' then
-    OpenNewItem('')
-  else if AId = 'workbench.designerpackages' then
-    HandleDesignerPackagesClick(Self)
-  else if AId = 'workbench.anchoreditor' then
-  begin
-    if Assigned(FDesignDesk) then
-      FDesignDesk.ToggleAnchorEditor;
-  end
-  else if AId = 'workbench.restartdesigner' then
-  begin
-    if Assigned(FDesignDesk) then
-      FDesignDesk.Designer.Restart(False);
-  end
-  else if AId = 'workbench.addcompiler' then
-    HandleAddCompiler(Self)
-  else if AId = 'workbench.newform' then
-    CreateItem(BuiltinVisualFormId)
-  else if AId = 'workbench.newdialog' then
-    CreateItem(BuiltinDialogId)
-  else if AId = 'workbench.newframe' then
-    CreateItem(BuiltinFrameId)
-  else if AId = 'workbench.newdatamodule' then
-    CreateItem(BuiltinDataModuleId)
-  else if AId = 'workbench.deploy' then
-    OpenDeployFlow
-  else if AId = 'workbench.reloadfromdisk' then
-    RequestChangeStep(cbsReload)
-  else if AId = 'workbench.keepmine' then
-    RequestChangeStep(cbsKeep)
-  else if AId = 'workbench.mergefromdisk' then
-    RequestChangeStep(cbsMerge);
-end;
-
 procedure TMainForm.RunCenterItem(const AChosen: TTyCenterItem);
 var
   ExplorerError: string;
 begin
   case AChosen.Kind of
     cikCommand:
-      RunCenterCommand(AChosen.Id);
+      FCenterRegistry.Run(AChosen.Id);
     cikDocumentSymbol:
       begin
+        LeavePlace(Self);
         OpenDocument(AChosen.Id);
         FController.NavigateTo(AChosen.Line, AChosen.Column);
       end;
@@ -5176,6 +5443,7 @@ begin
   end;
   if FCodeEditor.Carets.Count = 0 then
     Exit;
+  LeavePlace(Sender);
   FController.GoToDefinition(FCodeEditor.Carets[0].PosY + 1,
     FCodeEditor.Carets[0].PosX + 1);
   ExpectAnswer;
@@ -5227,6 +5495,7 @@ var
 begin
   if not FSearchFrame.TryHitAt(Node, Path, Line, Column) then
     Exit;
+  LeavePlace(Sender);
   if not FController.NavigateToLocation(Path, Line, Column) then
     Exit;
   RefreshDocumentStrip;
@@ -5370,15 +5639,6 @@ begin
   else
     Result := False;
   end;
-end;
-
-procedure TMainForm.SetChangeCommandEnabled(const AId: string;
-  AStep: TTyChangeStep; const AReason: string);
-begin
-  if ChangeBarOffers(AStep) then
-    FCenterRegistry.SetEnabled(AId, True, '')
-  else
-    FCenterRegistry.SetEnabled(AId, False, AReason);
 end;
 
 procedure TMainForm.RequestChangeStep(AStep: TTyChangeStep);
@@ -5789,71 +6049,6 @@ begin
     CloseQuickPick;
     Exit;
   end;
-  if (Key = VK_B) and (Shift = [ssCtrl]) then
-  begin
-    Key := 0;
-    ToggleSideBar;
-    Exit;
-  end;
-  if (Key = VK_B) and (Shift = [ssCtrl, ssAlt]) then
-  begin
-    Key := 0;
-    ToggleRightBar;
-    Exit;
-  end;
-  if (Key = VK_J) and (Shift = [ssCtrl, ssShift]) then
-  begin
-    Key := 0;
-    TogglePanel;
-    Exit;
-  end;
-  if (Key = VK_F) and (Shift = [ssCtrl, ssShift]) then
-  begin
-    Key := 0;
-    RevealSearch;
-    Exit;
-  end;
-  if (Key = VK_G) and (Shift = [ssCtrl, ssShift]) then
-  begin
-    Key := 0;
-    RevealSideWindow(FSourceControlWin,
-      SideWindowFocus(FSourceControlWin));
-    Exit;
-  end;
-  if (Key = VK_E) and (Shift = [ssCtrl, ssShift]) then
-  begin
-    Key := 0;
-    RevealFolders;
-    Exit;
-  end;
-  if (Key = VK_P) and (Shift = [ssCtrl, ssShift]) then
-  begin
-    Key := 0;
-    OpenQuickPick(qplCommands);
-    Exit;
-  end;
-  if (Key = VK_P) and (Shift = [ssCtrl]) then
-  begin
-    Key := 0;
-    OpenQuickPick(qplQuickOpen);
-    Exit;
-  end;
-  if (Key = VK_F12) and (Shift = []) and (FEditorTabs.Active >= 0) and
-    (FEditorTabs[FEditorTabs.Active].Kind = etkModule) then
-  begin
-    Key := 0;
-    if FEditorTabs[FEditorTabs.Active].View = mvDesign then
-      ShowModuleView(mvCode)
-    else
-      ShowModuleView(mvDesign);
-    Exit;
-  end;
-  if (Key = VK_F4) and (Shift = [ssCtrl]) then
-  begin
-    Key := 0;
-    CloseActiveTab;
-    Exit;
-  end;
   if (Key = VK_TAB) and ((Shift = [ssCtrl]) or (Shift = [ssCtrl, ssShift])) and
     (FEditorTabs.Count > 0) then
   begin
@@ -5865,17 +6060,11 @@ begin
         FEditorTabs.Count);
     Exit;
   end;
-  if (ssCtrl in Shift) and ((Key = VK_SPACE) or (Key = VK_J)) and
-    (ActiveControl = FCodeEditor) then
+  if (Key = VK_ESCAPE) and (Shift = []) and FFindBar.Visible and
+    not CompletionOpen and (ActiveControl is TATSynEdit) then
   begin
     Key := 0;
-    RequestCompletion;
-    Exit;
-  end;
-  if (Key = VK_F2) and (Shift = []) and (ActiveControl = FCodeEditor) then
-  begin
-    Key := 0;
-    StartRename;
+    FFindBar.CloseBar;
     Exit;
   end;
   if DispatchBoundKey(Key, Shift) then
@@ -6106,6 +6295,7 @@ begin
   Column := Item.Column;
   if Column < 1 then
     Column := 1;
+  LeavePlace(Sender);
   FController.NavigateTo(Item.Line, Column);
 end;
 
@@ -6607,6 +6797,7 @@ procedure TMainForm.HandleCrumbClick(Sender: TObject; AIndex: Integer);
 begin
   if (AIndex < 2) or (AIndex - 2 > High(FCrumbChain)) then
     Exit;
+  LeavePlace(Sender);
   FController.NavigateTo(FCrumbChain[AIndex - 2].Line,
     FCrumbChain[AIndex - 2].Column);
   RefreshCommandState;
@@ -7373,6 +7564,7 @@ procedure TMainForm.HandleDocumentTabChange(Sender: TObject);
 begin
   if FDocumentTabsBusy then
     Exit;
+  LeavePlace(Sender);
   ActivateTab(FDocumentTabs.TabIndex);
 end;
 
@@ -7644,38 +7836,28 @@ end;
 
 procedure TMainForm.HandleFindClick(Sender: TObject);
 begin
-  FFindBar.Visible := not FFindBar.Visible;
-  if FFindBar.Visible and FFindEdit.CanSetFocus then
-    FFindEdit.SetFocus;
+  FFindBar.Open(False);
+end;
+
+procedure TMainForm.HandleReplaceClick(Sender: TObject);
+begin
+  FFindBar.Open(True);
+end;
+
+procedure TMainForm.HandleFindClosed(Sender: TObject);
+begin
+  if FCodeEditor.CanSetFocus then
+    FCodeEditor.SetFocus;
 end;
 
 procedure TMainForm.HandleFindNextClick(Sender: TObject);
-var
-  Match: TTyFindMatch;
-  Needle: string;
 begin
-  if not Assigned(FController.Document) then
-    Exit;
-  Needle := FFindEdit.Text;
-  if Needle = '' then
-    Exit;
-  if (Needle <> FFindNeedle) or
-    (FController.Document.Path <> FFindPath) then
-  begin
-    FFindNeedle := Needle;
-    FFindPath := FController.Document.Path;
-    FFindLine := 1;
-    FFindColumn := 1;
-  end;
-  FFinder.Text := FController.Document.Text;
-  if not FFinder.FindNext(UnicodeString(Needle), [], FFindLine, FFindColumn,
-    Match) then
-    Exit;
-  FFindLine := Match.Line;
-  FFindColumn := Match.Column + 1;
-  FController.NavigateTo(Match.Line, Match.Column);
-  if FCodeEditor.CanSetFocus then
-    FCodeEditor.SetFocus;
+  FFindBar.Step(True);
+end;
+
+procedure TMainForm.HandleFindPreviousClick(Sender: TObject);
+begin
+  FFindBar.Step(False);
 end;
 
 procedure TMainForm.ShowStartCenter(AVisible: Boolean);
@@ -8406,6 +8588,7 @@ begin
     (AX > FDefinitionLinkStart + FDefinitionLinkLength) then
     Exit;
   HideDefinitionLink;
+  LeavePlace(Sender);
   FController.GoToDefinition(AY + 1, AX + 1);
   ExpectAnswer;
 end;
@@ -8575,32 +8758,14 @@ end;
 
 function TMainForm.DispatchBoundKey(AKey: Word;
   AShift: TShiftState): Boolean;
+var
+  Command: string;
 begin
-  Result := True;
-  if (AKey = VK_F5) and (AShift = []) then
-    ToggleBreakpointAtCaret
-  else if (AKey = VK_F9) and (AShift = [ssShift]) then
-    HandleDebugStartClick(Self)
-  else if (AKey = VK_F9) and (AShift = []) then
-    HandleRunClick(Self)
-  else if (AKey = VK_F9) and (AShift = [ssCtrl]) then
-    HandleBuildClick(Self)
-  else if (AKey = VK_F2) and (AShift = [ssCtrl]) then
-    HandleStopClick(Self)
-  else if (AKey = VK_F8) and (AShift = []) then
-    HandleDebugStepOverClick(Self)
-  else if (AKey = VK_F7) and (AShift = []) then
-    HandleDebugStepIntoClick(Self)
-  else if (AKey = VK_F8) and (AShift = [ssShift]) then
-    HandleDebugStepOutClick(Self)
-  else if (AKey = VK_S) and (AShift = [ssCtrl]) then
-    HandleSaveClick(Self)
-  else if (AKey = VK_O) and (AShift = [ssCtrl]) then
-    HandleOpenClick(Self)
-  else if (AKey = VK_F) and (AShift = [ssCtrl]) then
-    HandleFindClick(Self)
-  else
-    Result := False;
+  for Command in FKeybindings.CommandsFor(ChordText(AKey,
+    AShift * [ssShift, ssCtrl, ssAlt, ssMeta]), KeyPlaces) do
+    if FCenterRegistry.Run(Command) then
+      Exit(True);
+  Result := False;
 end;
 
 procedure TMainForm.HandleTerminalClick(Sender: TObject);
@@ -8837,7 +9002,10 @@ end;
 
 procedure TMainForm.ToggleFindForTest;
 begin
-  HandleFindClick(Self);
+  if FFindBar.Visible then
+    FFindBar.CloseBar
+  else
+    HandleFindClick(Self);
 end;
 
 function TMainForm.VisibleEditorCountForTest: Integer;
@@ -8947,17 +9115,10 @@ begin
   ApplyEditorTheme(FThirdEditor);
 end;
 
-procedure TMainForm.ShowActiveThemeInMenu;
-begin
-  FThemeDarkItem.Checked := ActiveProductTheme = ptDark;
-  FThemeLightItem.Checked := ActiveProductTheme = ptLight;
-end;
-
 procedure TMainForm.SelectTheme(ATheme: TTyProductTheme);
 begin
   ApplyProductTheme(ATheme);
   ApplyEditorThemes;
-  ShowActiveThemeInMenu;
   RefreshWelcomePage;
   if Assigned(FSettings) then
   begin
@@ -9790,6 +9951,7 @@ end;
 
 procedure TMainForm.HandleOutputActivate(Sender: TObject);
 begin
+  LeavePlace(Sender);
   if FController.NavigateDiagnostic(FOutputMemo.CaretLine) and
     FCodeEditor.CanSetFocus then
     FCodeEditor.SetFocus;
@@ -9798,6 +9960,7 @@ end;
 procedure TMainForm.HandleProblemsNodeActivate(Sender: TTyCustomTreeView;
   Node: PTyTreeNode);
 begin
+  LeavePlace(Sender);
   ActivateProblemsRow(FProblemsFrame.RowAt(Node));
 end;
 
@@ -12706,6 +12869,12 @@ begin
     if FRelaunching then
       Exit;
   end;
+  if FExitWanted then
+  begin
+    FExitWanted := False;
+    Close;
+    Exit;
+  end;
   RunPendingQuickPick;
   RunPendingChoice;
   RunPendingStripClick;
@@ -12763,6 +12932,7 @@ begin
     CloseNotifications;
     ActivateTab(FEditorTabs.OpenWelcome);
   end;
+  FFindBar.Poll;
   RefreshProblems;
   RefreshStartCenter;
   RefreshWelcomePage;

@@ -11,6 +11,7 @@ type
   TTyYamlLexer = class(TTyLineLexer)
   public
     function Name: string; override;
+    function LineComment: UnicodeString; override;
     function Tokenize(const ALine: UnicodeString; AStateIn: Integer;
       out AStateOut: Integer): TTyTokens; override;
   end;
@@ -22,6 +23,11 @@ const
   YamlIndentShift = 1;
   YamlIndentLimit = 100000;
   YamlKeywordText = ' true false null yes no on off ~ ';
+
+function TTyYamlLexer.LineComment: UnicodeString;
+begin
+  Result := '#';
+end;
 
 function TTyYamlLexer.Name: string;
 begin

@@ -9,7 +9,7 @@ uses
   ATSynEdit_Commands,
   tyControls.ToolWindows, tyControls.ValueListEditor, tyControls.Grid,
   tyControls.MRUComboBox, tyControls.ToolBar,
-  tyfpcode.core.settings, tyfpcode.core.workspace, tyfpcode.mainform,
+  tyfpcode.core.settings, tyfpcode.core.workspace, tyfpcode.mainform, tyfpcode.app.commands,
   tyfpcode.app.controller, tyfpcode.debug.client, tyfpcode.ui.debugframe,
   test_support;
 

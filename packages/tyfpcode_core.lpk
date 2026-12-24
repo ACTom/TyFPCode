@@ -15,8 +15,8 @@
     </CompilerOptions>
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="419"/>
-    <Files Count="160">
+    <Version Major="0" Minor="9" Release="420"/>
+    <Files Count="161">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
         <UnitName Value="tyfpcode.core.buildcontext"/>
@@ -598,65 +598,69 @@
         <UnitName Value="tyfpcode.core.lexyaml"/>
       </Item145>
       <Item146>
-        <Filename Value="..\src\core\tyfpcode.core.lexsql.pas"/>
-        <UnitName Value="tyfpcode.core.lexsql"/>
+        <Filename Value="..\src\core\tyfpcode.core.linecomment.pas"/>
+        <UnitName Value="tyfpcode.core.linecomment"/>
       </Item146>
       <Item147>
-        <Filename Value="..\src\core\tyfpcode.core.lexc.pas"/>
-        <UnitName Value="tyfpcode.core.lexc"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexsql.pas"/>
+        <UnitName Value="tyfpcode.core.lexsql"/>
       </Item147>
       <Item148>
-        <Filename Value="..\src\core\tyfpcode.core.lexdiff.pas"/>
-        <UnitName Value="tyfpcode.core.lexdiff"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexc.pas"/>
+        <UnitName Value="tyfpcode.core.lexc"/>
       </Item148>
       <Item149>
-        <Filename Value="..\src\core\tyfpcode.core.treesurface.pas"/>
-        <UnitName Value="tyfpcode.core.treesurface"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexdiff.pas"/>
+        <UnitName Value="tyfpcode.core.lexdiff"/>
       </Item149>
       <Item150>
-        <Filename Value="..\src\core\tyfpcode.core.listsurface.pas"/>
-        <UnitName Value="tyfpcode.core.listsurface"/>
+        <Filename Value="..\src\core\tyfpcode.core.treesurface.pas"/>
+        <UnitName Value="tyfpcode.core.treesurface"/>
       </Item150>
       <Item151>
-        <Filename Value="..\src\core\tyfpcode.core.setaside.pas"/>
-        <UnitName Value="tyfpcode.core.setaside"/>
+        <Filename Value="..\src\core\tyfpcode.core.listsurface.pas"/>
+        <UnitName Value="tyfpcode.core.listsurface"/>
       </Item151>
       <Item152>
-        <Filename Value="..\src\debug\tyfpcode.debug.payload.pas"/>
-        <UnitName Value="tyfpcode.debug.payload"/>
+        <Filename Value="..\src\core\tyfpcode.core.setaside.pas"/>
+        <UnitName Value="tyfpcode.core.setaside"/>
       </Item152>
       <Item153>
-        <Filename Value="..\src\debug\tyfpcode.debug.client.pas"/>
-        <UnitName Value="tyfpcode.debug.client"/>
+        <Filename Value="..\src\debug\tyfpcode.debug.payload.pas"/>
+        <UnitName Value="tyfpcode.debug.payload"/>
       </Item153>
       <Item154>
-        <Filename Value="..\src\design\tyfpcode.design.scene.pas"/>
-        <UnitName Value="tyfpcode.design.scene"/>
+        <Filename Value="..\src\debug\tyfpcode.debug.client.pas"/>
+        <UnitName Value="tyfpcode.debug.client"/>
       </Item154>
       <Item155>
-        <Filename Value="..\src\core\tyfpcode.core.paths.pas"/>
-        <UnitName Value="tyfpcode.core.paths"/>
+        <Filename Value="..\src\design\tyfpcode.design.scene.pas"/>
+        <UnitName Value="tyfpcode.design.scene"/>
       </Item155>
       <Item156>
-        <Filename Value="..\src\vcs\tyfpcode.vcs.worktreewatch.pas"/>
-        <UnitName Value="tyfpcode.vcs.worktreewatch"/>
+        <Filename Value="..\src\core\tyfpcode.core.paths.pas"/>
+        <UnitName Value="tyfpcode.core.paths"/>
       </Item156>
       <Item157>
-        <Filename Value="..\src\vcs\tyfpcode.vcs.backgroundrefresh.pas"/>
-        <UnitName Value="tyfpcode.vcs.backgroundrefresh"/>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.worktreewatch.pas"/>
+        <UnitName Value="tyfpcode.vcs.worktreewatch"/>
       </Item157>
       <Item158>
-        <Filename Value="..\src\core\tyfpcode.core.pipewriter.pas"/>
-        <UnitName Value="tyfpcode.core.pipewriter"/>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.backgroundrefresh.pas"/>
+        <UnitName Value="tyfpcode.vcs.backgroundrefresh"/>
       </Item158>
       <Item159>
-        <Filename Value="..\src\core\tyfpcode.core.backgroundstart.pas"/>
-        <UnitName Value="tyfpcode.core.backgroundstart"/>
+        <Filename Value="..\src\core\tyfpcode.core.pipewriter.pas"/>
+        <UnitName Value="tyfpcode.core.pipewriter"/>
       </Item159>
       <Item160>
+        <Filename Value="..\src\core\tyfpcode.core.backgroundstart.pas"/>
+        <UnitName Value="tyfpcode.core.backgroundstart"/>
+      </Item160>
+      <Item161>
         <Filename Value="..\src\core\tyfpcode.core.backgroundsearch.pas"/>
         <UnitName Value="tyfpcode.core.backgroundsearch"/>
-      </Item160>
+      </Item161>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">

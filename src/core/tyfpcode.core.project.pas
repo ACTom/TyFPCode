@@ -80,6 +80,7 @@ type
     procedure AddUnitPath(const APath: string);
     procedure AddUnit(const APath, AUnitName: string; AFileExists: Boolean;
       const AComponentName: string = ''; const ABaseClass: string = '');
+    procedure RemoveUnit(AIndex: Integer);
     procedure SetComponentName(AIndex: Integer; const AName: string);
     procedure SetTitle(const AValue: string);
     property BuildModeCount: Integer read GetBuildModeCount;
@@ -175,6 +176,11 @@ begin
   SetLength(Result, Length(FDefines));
   for Index := 0 to High(FDefines) do
     Result[Index] := FDefines[Index];
+end;
+
+procedure TTyProject.RemoveUnit(AIndex: Integer);
+begin
+  Delete(FUnits, AIndex, 1);
 end;
 
 function TTyProject.IndexOfUnitPath(const APath: string): Integer;

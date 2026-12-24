@@ -10,7 +10,7 @@ uses
 
 type
   TTyQuickPickList = (qplCommands, qplQuickOpen, qplBuildContext, qplLaunch,
-    qplToolchain, qplOperations, qplKeybindings);
+    qplToolchain, qplOperations, qplKeybindings, qplGoToLine);
 
   TTyPickItem = record
     Id, Title, Detail, Icon: string;
@@ -31,6 +31,10 @@ function BuildContextPickItems(const AProjects: array of string;
 function LaunchPickItems(const AProjects: array of string;
   const AStartup: string; const AProfiles: array of string;
   const AActiveProfile: string): TTyPickItems;
+function GoToLinePickItems(const AQuery: string;
+  ALineCount: Integer): TTyPickItems;
+function TryReadPlace(const AText: string; ALineCount: Integer; out ALine,
+  AColumn: Integer): Boolean;
 function ToolchainPickItems(const AIds: array of string;
   const ABound: string): TTyPickItems;
 
@@ -46,6 +50,9 @@ resourcestring
   PickDetailStartup = 'Startup project';
   PickDetailProfile = 'Launch profile';
   PickDetailToolchain = 'Toolchain';
+  PickGoToLineFormat = 'Go to line %d';
+  PickGoToColumnFormat = 'Go to line %d, column %d';
+  PickLineRangeFormat = 'Type a line number between 1 and %d.';
   PickTitleProjectDefault = '(Project default)';
 
 const
@@ -245,6 +252,45 @@ begin
   if (ABound <> '') and not Listed then
     AppendPick(Result, MakePick('toolchain:' + ABound, ABound,
       PickDetailToolchain, 'wrench', True));
+end;
+
+function TryReadPlace(const AText: string; ALineCount: Integer; out ALine,
+  AColumn: Integer): Boolean;
+var
+  Column, Line: string;
+  Mark: Integer;
+begin
+  AColumn := 1;
+  Line := Trim(AText);
+  Column := '';
+  Mark := Pos(':', StringReplace(Line, ',', ':', [rfReplaceAll]));
+  if Mark > 0 then
+  begin
+    Column := Trim(Copy(Line, Mark + 1, MaxInt));
+    Line := Trim(Copy(Line, 1, Mark - 1));
+  end;
+  Result := TryStrToInt(Line, ALine) and (ALine >= 1) and
+    (ALine <= ALineCount) and ((Column = '') or
+    (TryStrToInt(Column, AColumn) and (AColumn >= 1)));
+end;
+
+function GoToLinePickItems(const AQuery: string;
+  ALineCount: Integer): TTyPickItems;
+var
+  Column, Line: Integer;
+begin
+  Result := nil;
+  SetLength(Result, 1);
+  Result[0] := Default(TTyPickItem);
+  Result[0].Id := Trim(AQuery);
+  Result[0].Icon := 'hash';
+  Result[0].Enabled := TryReadPlace(AQuery, ALineCount, Line, Column);
+  if not Result[0].Enabled then
+    Result[0].Title := Format(PickLineRangeFormat, [ALineCount])
+  else if Column = 1 then
+    Result[0].Title := Format(PickGoToLineFormat, [Line])
+  else
+    Result[0].Title := Format(PickGoToColumnFormat, [Line, Column]);
 end;
 
 end.

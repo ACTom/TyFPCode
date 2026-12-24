@@ -24,6 +24,12 @@ type
     procedure ShadowingPairsNameWinnerPlusLoser;
     procedure DistinctChordsNeverConflict;
     procedure UnboundCommandsReportNoBinding;
+    procedure AUserBindingSilencesTheDefaultOnes;
+    procedure AnEmptyUserBindingTakesTheKeyAway;
+    procedure ForgettingTheUserBindingBringsTheDefaultBack;
+    procedure AChordFindsItsCommandWhereTheFocusIs;
+    procedure ABindingOfThePlaceComesFirst;
+    procedure AKeyMovedAwayConflictsWithNothing;
   end;
 
 implementation
@@ -148,6 +154,86 @@ var
 begin
   AssertFalse('an unbound command reports no binding',
     FRegistry.TryEffectiveBinding('workbench.startcenter', '', '', Found));
+end;
+
+procedure TKeybindingRegistryTests.AUserBindingSilencesTheDefaultOnes;
+begin
+  FRegistry.RegisterBinding('a', 'Ctrl+Space', '', '', 0, 'default');
+  FRegistry.RegisterBinding('a', 'Ctrl+J', '', '', 0, 'default');
+  AssertEquals('both defaults hold', 2, Length(FRegistry.BindingsOf('a')));
+  AssertEquals('the first is shown', 'Ctrl+Space', FRegistry.ChordOf('a'));
+  FRegistry.RegisterBinding('a', 'ctrl+alt+k', '', '', 10, 'user');
+  AssertEquals('one is left', 1, Length(FRegistry.BindingsOf('a')));
+  AssertEquals('in its usual form', 'Ctrl+Alt+K', FRegistry.ChordOf('a'));
+  AssertEquals('the old key runs nothing', 0,
+    Length(FRegistry.CommandsFor('Ctrl+J', [])));
+  AssertEquals('the new one does', 1,
+    Length(FRegistry.CommandsFor('Ctrl+Alt+K', [])));
+end;
+
+procedure TKeybindingRegistryTests.AnEmptyUserBindingTakesTheKeyAway;
+var
+  Found: TTyKeybinding;
+begin
+  FRegistry.RegisterBinding('a', 'F9', '', '', 0, 'default');
+  FRegistry.RegisterBinding('a', '', '', '', 10, 'user');
+  AssertEquals('no key is shown', '', FRegistry.ChordOf('a'));
+  AssertFalse('none is in force',
+    FRegistry.TryEffectiveBinding('a', '', '', Found));
+  AssertEquals('and F9 runs nothing', 0,
+    Length(FRegistry.CommandsFor('F9', [])));
+end;
+
+procedure TKeybindingRegistryTests.ForgettingTheUserBindingBringsTheDefaultBack;
+begin
+  FRegistry.RegisterBinding('a', 'F9', '', '', 0, 'default');
+  FRegistry.RegisterBinding('b', 'F8', '', '', 10, 'user');
+  FRegistry.RegisterBinding('a', 'F10', '', '', 10, 'user');
+  FRegistry.Forget('a', 'user');
+  AssertEquals('the default is back', 'F9', FRegistry.ChordOf('a'));
+  AssertEquals('another command keeps its own', 'F8',
+    FRegistry.ChordOf('b'));
+end;
+
+procedure TKeybindingRegistryTests.AChordFindsItsCommandWhereTheFocusIs;
+var
+  Found: TStringArray;
+begin
+  FRegistry.RegisterBinding('undo', 'Ctrl+Z', 'editor', '', 0, 'default');
+  AssertEquals('not in a text field', 0,
+    Length(FRegistry.CommandsFor('Ctrl+Z', [])));
+  AssertEquals('nor in the terminal', 0,
+    Length(FRegistry.CommandsFor('Ctrl+Z', ['terminal'])));
+  Found := FRegistry.CommandsFor('Ctrl+Z', ['editor']);
+  AssertEquals('but in the editor', 1, Length(Found));
+  AssertEquals('undo', Found[0]);
+end;
+
+procedure TKeybindingRegistryTests.ABindingOfThePlaceComesFirst;
+var
+  Found: TStringArray;
+begin
+  FRegistry.RegisterBinding('anywhere', 'F5', '', '', 0, 'default');
+  FRegistry.RegisterBinding('here', 'F5', 'editor', '', 0, 'default');
+  Found := FRegistry.CommandsFor('F5', ['editor']);
+  AssertEquals('both are found', 2, Length(Found));
+  AssertEquals('the one of the place first', 'here', Found[0]);
+  Found := FRegistry.CommandsFor('F5', []);
+  AssertEquals('elsewhere only the general one', 1, Length(Found));
+  AssertEquals('anywhere', Found[0]);
+  FRegistry.RegisterBinding('mine', 'F5', '', '', 10, 'user');
+  AssertEquals('what the user bound comes before both', 'mine',
+    FRegistry.CommandsFor('F5', ['editor'])[0]);
+end;
+
+procedure TKeybindingRegistryTests.AKeyMovedAwayConflictsWithNothing;
+begin
+  FRegistry.RegisterBinding('a', 'F9', '', '', 0, 'default');
+  FRegistry.RegisterBinding('a', 'F10', '', '', 10, 'user');
+  FRegistry.RegisterBinding('b', 'F9', '', '', 10, 'user');
+  AssertEquals('F9 is free for b', 0, Length(FRegistry.ListConflicts));
+  FRegistry.RegisterBinding('c', 'F10', '', '', 0, 'default');
+  AssertEquals('F10 is not for c', 1, Length(FRegistry.ListConflicts));
 end;
 
 initialization

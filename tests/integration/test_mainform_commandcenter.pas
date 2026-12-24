@@ -221,7 +221,7 @@ procedure TMainFormCommandCenterTests.TypedQueryFiltersToMatchingCommands;
 begin
   FForm.OpenCommandCenter;
   FForm.FilterCommandCenter('workbench.build');
-  AssertEquals('the build command and the build context command match', 2,
+  AssertEquals('building, building all and the build context match', 3,
     RowCount);
   AssertTrue('the build row survives', HasTitle('Build'));
   AssertTrue('so does the build context row',
@@ -459,10 +459,10 @@ end;
 procedure TMainFormCommandCenterTests.EmptyGraphListsNoProjectOrPackageRows;
 begin
   FForm.OpenCommandCenter;
-  AssertEquals('no project rows without an open graph', 0,
-    KindRows('Project'));
-  AssertEquals('no package rows without an open graph', 0,
-    KindRows('Package'));
+  FForm.FilterCommandCenter('proj:');
+  AssertEquals('no project rows without an open graph', 0, RowCount);
+  FForm.FilterCommandCenter('pkg:');
+  AssertEquals('no package rows without an open graph', 0, RowCount);
 end;
 
 procedure TMainFormCommandCenterTests.StagedTemplateFiltersToOneRow;
@@ -780,7 +780,7 @@ end;
 
 procedure TMainFormCommandCenterTests.InvokingLayoutSelectsThePageThroughTheTabPathAndDismisses;
 begin
-  FForm.FilterCommandCenter('problems');
+  FForm.FilterCommandCenter('layout:problems');
   AssertEquals('only the problems layout matches', 1, RowCount);
   FForm.InvokeQuickPickItemForTest('problems');
   AssertEquals('invoking selects through the tab path', 'problems',
@@ -846,8 +846,8 @@ end;
 procedure TMainFormCommandCenterTests.NoOpenedHelpShowsNoHelpRows;
 begin
   FForm.OpenCommandCenter;
-  AssertEquals('no help rows without an opened document', 0,
-    KindRows('Help'));
+  FForm.FilterCommandCenter('help:');
+  AssertEquals('no help rows without an opened document', 0, RowCount);
 end;
 
 procedure TMainFormCommandCenterTests.StagedSettingsFilterToOneSettingRow;

@@ -121,6 +121,9 @@ type
     function AddProgramUnit(const AUnit: string): Boolean;
     function AddCreateForm(const AClass, AName: string): Boolean;
     function RenameCreatedForm(const AOld, ANew: string): Boolean;
+    function RemoveProgramUnit(const AUnit: string): Boolean;
+    function RemoveCreateForm(const AName: string): Boolean;
+    function UnitTitle: string;
     function RenameForm(const AOld, ANew: string): Boolean;
     property Problem: string read FProblem;
     property Text: UnicodeString read FText;
@@ -1433,6 +1436,61 @@ begin
   Run := FTokens[Run].Start;
   Replace(LineStart(Run), 0, IndentOf(Run) + Line + FLineEnd);
   Result := True;
+end;
+
+function TTyFormUnit.UnitTitle: string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  if not OneOf(0, ['unit', 'program', 'library']) then
+    Exit;
+  Index := 1;
+  Result := UnitNameAt(Index);
+end;
+
+function TTyFormUnit.RemoveProgramUnit(const AUnit: string): Boolean;
+var
+  Stop: Integer;
+begin
+  FProblem := '';
+  if not OneOf(0, ['program', 'library']) then
+    Exit(Fail('the project file is no program to take ' + AUnit +
+      ' out of.'));
+  Stop := SkipTo(0, ';');
+  Result := (Stop <= High(FTokens)) and
+    RemoveUsedUnit(UsesAfter(Stop), AUnit);
+  if not Result then
+    Fail('the program does not name ' + AUnit + '.');
+end;
+
+function TTyFormUnit.RemoveCreateForm(const AName: string): Boolean;
+var
+  ClassIndex, First, Index, NameIndex, Stop: Integer;
+begin
+  FProblem := '';
+  for Index := 0 to High(FTokens) do
+  begin
+    if not CreatedForm(Index, ClassIndex, NameIndex) or
+      not Is_(NameIndex, AName) then
+      Continue;
+    First := Index;
+    while Is_(First - 1, '.') do
+      Dec(First, 2);
+    Stop := SkipTo(Index, ';');
+    if Stop > High(FTokens) then
+      Stop := High(FTokens);
+    if (Trim(UTF8Encode(Copy(FText, LineStart(FTokens[First].Start),
+      FTokens[First].Start - LineStart(FTokens[First].Start)))) = '') and
+      (Trim(UTF8Encode(Copy(FText, TokenEnd(Stop),
+      LineStop(TokenEnd(Stop)) - TokenEnd(Stop)))) = '') then
+      RemoveLines(FTokens[First].Start, TokenEnd(Stop))
+    else
+      Replace(FTokens[First].Start, TokenEnd(Stop) - FTokens[First].Start,
+        '');
+    Exit(True);
+  end;
+  Result := Fail('the program does not create ' + AName + '.');
 end;
 
 function TTyFormUnit.RenameCreatedForm(const AOld, ANew: string): Boolean;

@@ -11,6 +11,7 @@ type
   TTyPowerShellLexer = class(TTyLineLexer)
   public
     function Name: string; override;
+    function LineComment: UnicodeString; override;
     function Tokenize(const ALine: UnicodeString; AStateIn: Integer;
       out AStateOut: Integer): TTyTokens; override;
   end;
@@ -26,6 +27,11 @@ const
     'dynamicparam else elseif end exit filter finally for foreach from ' +
     'function if in param process return switch throw trap try until using ' +
     'var while ';
+
+function TTyPowerShellLexer.LineComment: UnicodeString;
+begin
+  Result := '#';
+end;
 
 function TTyPowerShellLexer.Name: string;
 begin

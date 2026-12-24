@@ -713,7 +713,7 @@ var
 begin
   FForm.Settings.Save;
   Menu := FForm.FindComponent('MainMenu') as TMainMenu;
-  Menu.Items.Find('&File').Find('Settings').Click;
+  Menu.Items.Find('&Tools').Find('Settings').Click;
   FForm.Poll;
   Index := FForm.EditorTabs.IndexOfPath(FForm.Settings.Path);
   AssertTrue('File > Settings opens the settings file as a tab', Index >= 0);
@@ -730,7 +730,7 @@ begin
   FForm.Settings.Save;
   FForm.ToggleSideBar;
   Menu := FForm.FindComponent('MainMenu') as TMainMenu;
-  Menu.Items.Find('&File').Find('Settings').Click;
+  Menu.Items.Find('&Tools').Find('Settings').Click;
   Deadline := GetTickCount64 + 1500;
   while GetTickCount64 < Deadline do
   begin
@@ -754,7 +754,7 @@ begin
       AssertTrue('the real settings file is removed for the test',
         SysUtils.DeleteFile(FForm.Settings.Path));
     Menu := FForm.FindComponent('MainMenu') as TMainMenu;
-    Menu.Items.Find('&File').Find('Settings').Click;
+    Menu.Items.Find('&Tools').Find('Settings').Click;
     FForm.Poll;
     AssertTrue('File > Settings writes the missing settings file',
       FileExists(FForm.Settings.Path));

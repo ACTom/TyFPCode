@@ -207,8 +207,11 @@ end;
 procedure TMainFormOutputTests.ALanguageRefusalShowsTheLanguageChannel;
 begin
   AssertEquals('the chooser starts on Build', 0, Combo.ItemIndex);
+  WriteTestFile(FRoot + 'notes.txt', 'words'#10);
+  AssertTrue('a file that is not Pascal opens',
+    FForm.OpenDocument(FRoot + 'notes.txt'));
 
-  ChooseFromMenu('&Edit', 'Definition');
+  ChooseFromMenu('&Search', 'Go to Definition');
 
   AssertEquals('the chooser reads Language', Ord(tocLanguage),
     Combo.ItemIndex);

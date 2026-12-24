@@ -11,6 +11,7 @@ type
   TTyPascalLexer = class(TTyLineLexer)
   public
     function Name: string; override;
+    function LineComment: UnicodeString; override;
     function Tokenize(const ALine: UnicodeString; AStateIn: Integer;
       out AStateOut: Integer): TTyTokens; override;
   end;
@@ -66,6 +67,11 @@ function IsPascalKeyword(const AWord: UnicodeString): Boolean;
 begin
   Result := (AWord <> '') and
     (Pos(' ' + LowerCase(UTF8Encode(AWord)) + ' ', PascalKeywordText) > 0);
+end;
+
+function TTyPascalLexer.LineComment: UnicodeString;
+begin
+  Result := '//';
 end;
 
 function TTyPascalLexer.Name: string;
