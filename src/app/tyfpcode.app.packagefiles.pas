@@ -23,6 +23,9 @@ type
       out AReason: string): Boolean;
   end;
 
+procedure ListPackageFile(AOptions: TTyLpiOptions;
+  const AFile: TTyLpkFile);
+
 resourcestring
   PackageNotRead = 'The package %s cannot be read.';
   PackageDoesNotList = 'The package %s does not list %s.';
@@ -30,7 +33,8 @@ resourcestring
 implementation
 
 uses
-  tyfpcode.lang.symbolscan, tyfpcode.lazarus.lpkbook;
+  tyfpcode.lang.symbolscan, tyfpcode.lazarus.lpibook,
+  tyfpcode.lazarus.lpkbook;
 
 const
   BytesLookedAt = 4096;
@@ -73,6 +77,37 @@ begin
     on E: EStreamError do
       Exit;
   end;
+end;
+
+procedure SearchIn(AOptions: TTyLpiOptions; const AOption,
+  AFolder: string);
+var
+  Known, Listed: string;
+begin
+  Known := AOptions.Value(AOption);
+  for Listed in Known.Split([';']) do
+    if SameText(ExcludeTrailingPathDelimiter(SetDirSeparators(Listed)),
+      AFolder) then
+      Exit;
+  if Known <> '' then
+    Known := Known + ';';
+  AOptions.Put(AOption, Known + AFolder);
+end;
+
+procedure ListPackageFile(AOptions: TTyLpiOptions;
+  const AFile: TTyLpkFile);
+var
+  Folder: string;
+begin
+  AOptions.AddFile(AFile);
+  Folder := ExcludeTrailingPathDelimiter(ExtractFilePath(
+    SetDirSeparators(AFile.Path)));
+  if Folder = '' then
+    Exit;
+  if AFile.Kind = FileKindUnit then
+    SearchIn(AOptions, OptUnitFolders, Folder)
+  else if AFile.Kind = FileKindInclude then
+    SearchIn(AOptions, OptIncludeFolders, Folder);
 end;
 
 constructor TTyPackageFiles.Create(const ATexts: ITyProjectTexts);
@@ -153,7 +188,7 @@ begin
     Exit;
   end;
   try
-    Changed.AddFile(Describe(APackage, APath));
+    ListPackageFile(Changed, Describe(APackage, APath));
     Result := Save(APackage, Changed, AReason);
   finally
     Changed.Free;

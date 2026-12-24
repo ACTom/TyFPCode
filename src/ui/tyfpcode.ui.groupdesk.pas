@@ -113,7 +113,8 @@ resourcestring
 implementation
 
 uses
-  Dialogs, tyControls.Dialogs.FileDialog, tyfpcode.build.directfpc,
+  Dialogs, tyControls.Dialogs.FileDialog, tyfpcode.app.packagefiles,
+  tyfpcode.build.directfpc,
   tyfpcode.lazarus.lpibook, tyfpcode.lazarus.lpkbook,
   tyfpcode.ui.projectview;
 
@@ -368,7 +369,8 @@ var
 begin
   for Chosen in AskFiles(PackageDeskAddTitle, PackageDeskFiles,
     ExtractFileDir(FPackage), True) do
-    FOptions.AddFile(FController.DescribePackageFile(FPackage, Chosen));
+    ListPackageFile(FOptions, FController.DescribePackageFile(FPackage,
+      Chosen));
 end;
 
 procedure TTyGroupDesk.Poll;

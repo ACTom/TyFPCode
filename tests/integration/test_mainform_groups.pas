@@ -34,6 +34,10 @@ type
     procedure PackageOptionsAreChangedInTheDialog;
     procedure CancelLeavesThePackage;
     procedure FilesComeAndGoInTheTree;
+    procedure AMissingProjectLeavesTheGroup;
+    procedure ClosingTheGroupLeavesNoPackage;
+    procedure AUnitFromAnotherFolderIsFound;
+    procedure TheDialogFindsUnitsOfOtherFoldersToo;
     procedure APackageIsCompiledFromTheMenu;
     procedure ACommandWithoutAPackageSaysWhy;
   end;
@@ -146,7 +150,8 @@ begin
   begin
     if Form.ProjectsFrame.TryNodeAt(Node, Kind, Path) and
       SameFileName(ExtractFileName(Path), APath) and
-      (Kind in [pnkGroup, pnkProject, pnkPackage, pnkFile]) then
+      (Kind in [pnkGroup, pnkProject, pnkPackage, pnkFile,
+      pnkProblem]) then
     begin
       Form.ProjectsFrame.ProjectsTree.Selected := Node;
       Form.ProjectsFrame.ProjectMenu.OnPopup(
@@ -335,6 +340,94 @@ end;
 function TMainFormGroupTests.BuildIsOver: Boolean;
 begin
   Result := Form.Controller.OperationState = aosIdle;
+end;
+
+procedure TMainFormGroupTests.AMissingProjectLeavesTheGroup;
+begin
+  MakeProject('alpha');
+  WriteTestFile(Root + 'work.lpg', '<?xml version="1.0" ' +
+    'encoding="UTF-8"?>'#10'<CONFIG>'#10 +
+    '  <ProjectGroup FileVersion="2">'#10'    <Targets>'#10 +
+    '      <Target FileName="alpha/alpha.lpi"/>'#10 +
+    '      <Target FileName="gone/gone.lpi"/>'#10'    </Targets>'#10 +
+    '  </ProjectGroup>'#10'</CONFIG>'#10);
+  AssertTrue('the group opens', Form.OpenDocument(Root + 'work.lpg'));
+  Form.Poll;
+  Choose('gone.lpi');
+  AssertTrue('it can be moved', Form.ProjectsFrame.MoveUpItem.Enabled);
+  AssertTrue('and taken out',
+    Form.ProjectsFrame.RemoveFromGroupItem.Visible);
+  Form.ProjectsFrame.RemoveFromGroupItem.OnClick(nil);
+  AssertTrue('the file no longer names it', Pos('gone',
+    ReadTestFile(Root + 'work.lpg')) = 0);
+end;
+
+procedure TMainFormGroupTests.ClosingTheGroupLeavesNoPackage;
+begin
+  MakeProject('alpha');
+  MakeProject('beta');
+  MakePackage;
+  WriteTestFile(Root + 'beta' + PathDelim + 'beta.lpi', StringReplace(
+    ReadTestFile(Root + 'beta' + PathDelim + 'beta.lpi'),
+    '<Units Count="1">', '<RequiredPackages Count="1"><Item1>' +
+    '<PackageName Value="sample"/></Item1></RequiredPackages>' +
+    '<Units Count="1">', []));
+  WriteTestFile(Root + 'work.lpg', '<?xml version="1.0" ' +
+    'encoding="UTF-8"?>'#10'<CONFIG>'#10 +
+    '  <ProjectGroup FileVersion="2">'#10'    <Targets>'#10 +
+    '      <Target FileName="lib/sample.lpk"/>'#10 +
+    '      <Target FileName="alpha/alpha.lpi"/>'#10 +
+    '      <Target FileName="beta/beta.lpi"/>'#10'    </Targets>'#10 +
+    '  </ProjectGroup>'#10'</CONFIG>'#10);
+  AssertTrue('the group opens', Form.OpenDocument(Root + 'work.lpg'));
+  Form.Poll;
+  AssertEquals('the package is there', 1,
+    Form.Controller.Graph.PackageCount);
+  Form.Controller.CloseGroup;
+  AssertEquals('and goes with its group', 0,
+    Form.Controller.Graph.PackageCount);
+end;
+
+procedure TMainFormGroupTests.TheDialogFindsUnitsOfOtherFoldersToo;
+var
+  Other: string;
+begin
+  OpenGroup;
+  Other := Root + 'lib' + PathDelim + 'more' + PathDelim;
+  ForceDirectories(Other);
+  WriteTestFile(Other + 'third.pas', 'unit Third;'#10'interface'#10 +
+    'implementation'#10'end.'#10);
+  Choose('sample.lpk');
+  Form.ProjectsFrame.OptionsItem.OnClick(nil);
+  Form.GroupDesk.OptionsFrame.OpenPage(PageFiles);
+  FAnswer := [Other + 'third.pas'];
+  Form.GroupDesk.FilesFrame.AddButton.Click;
+  AssertEquals('more', Form.GroupDesk.Options.Value(OptUnitFolders));
+  Form.GroupDesk.OptionsFrame.CancelButton.Click;
+end;
+
+procedure TMainFormGroupTests.AUnitFromAnotherFolderIsFound;
+var
+  Other: string;
+begin
+  OpenGroup;
+  Other := Root + 'lib' + PathDelim + 'more' + PathDelim;
+  ForceDirectories(Other);
+  WriteTestFile(Other + 'third.pas', 'unit Third;'#10'interface'#10 +
+    'implementation'#10'end.'#10);
+  WriteTestFile(Other + 'fourth.pas', 'unit Fourth;'#10'interface'#10 +
+    'implementation'#10'end.'#10);
+  WriteTestFile(Other + 'part.inc', 'const Part = 1;'#10);
+  Choose('sample.lpk');
+  FAnswer := [Other + 'third.pas', Other + 'fourth.pas',
+    Other + 'part.inc', Root + 'lib' + PathDelim + 'second.pas'];
+  Form.ProjectsFrame.AddFileItem.OnClick(nil);
+  AssertTrue('the folder of the units, once', Pos(
+    '<OtherUnitFiles Value="more"/>', ReadTestFile(Root + 'lib' +
+    PathDelim + 'sample.lpk')) > 0);
+  AssertTrue('the folder of the include file', Pos(
+    '<IncludeFiles Value="more"/>', ReadTestFile(Root + 'lib' +
+    PathDelim + 'sample.lpk')) > 0);
 end;
 
 procedure TMainFormGroupTests.APackageIsCompiledFromTheMenu;
