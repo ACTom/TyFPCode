@@ -10,6 +10,7 @@ uses
 
 const
   FoldRestMs = QWord(250);
+  FoldAtOnceLength = 16384;
 
 type
   TTyKnownFolds = record
@@ -27,6 +28,7 @@ type
       Heads: TTyLineMarks;
       Lines: TObject;
       Path: string;
+      Ranges: Integer;
     end;
   private
     FAskedPath: string;
@@ -181,7 +183,7 @@ begin
   Editor := FEditors[AIndex].Editor;
   if Editor.Fold.Count = 0 then
   begin
-    FEditors[AIndex].Fresh := True;
+    FEditors[AIndex].Fresh := FEditors[AIndex].Ranges > 0;
     Exit;
   end;
   Heads := nil;
@@ -229,6 +231,7 @@ begin
     if Found.Last <= Editor.Strings.Count then
       Editor.Fold.Add(Found.Column, Found.First - 1, 1, Found.Last - 1,
         False, '', FirstFoldTag + Ord(Found.Kind));
+  FEditors[AIndex].Ranges := Editor.Fold.Count;
   for Index := High(Heads) downto 0 do
   begin
     Range := Editor.Fold.FindRangeWithPlusAtLine(Heads[Index].Line - 1);
@@ -306,7 +309,7 @@ var
 begin
   for Index := 0 to High(FKnown) do
     if (FKnown[Index].Path = APath) and
-      (Pointer(FKnown[Index].Text) = Pointer(AText)) then
+      (FKnown[Index].Text = AText) then
     begin
       FFolds := FKnown[Index].Folds;
       FFoldsPath := APath;
@@ -318,18 +321,29 @@ end;
 
 procedure TTyEditorFolds.WantFolds(const APath: string;
   const AText: UnicodeString; ALexer: TTyLineLexer);
+var
+  Opened: Boolean;
 begin
   if (FAskedPath <> APath) or
     (Pointer(FAskedText) <> Pointer(AText)) then
   begin
+    Opened := FAskedPath <> APath;
     FDueAt := GetTickCount64;
-    if FAskedPath = APath then
+    if not Opened then
       Inc(FDueAt, FoldRestMs);
     FAskedPath := APath;
     FAskedText := AText;
     FJobs.Forget;
     if Recall(APath, AText) then
+      FDueAt := 0
+    else if Opened and (Length(AText) <= FoldAtOnceLength) then
+    begin
       FDueAt := 0;
+      FFolds := FindFolds(ALexer, AText, nil);
+      FFoldsPath := APath;
+      FFoldsText := AText;
+      Remember;
+    end;
   end;
   if (FDueAt > 0) and (GetTickCount64 >= FDueAt) then
     Ask(APath, AText, ALexer);
