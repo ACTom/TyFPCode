@@ -5,10 +5,9 @@ unit tyfpcode.core.document;
 interface
 
 uses
-  Classes, SysUtils;
+  Classes, SysUtils, tyfpcode.core.encodings;
 
 type
-  TTyTextEncoding = (teUtf8, teUtf8Bom, teUnsupported);
   TTyLineEnding = (tleLf, tleCrLf, tleCr, tleMixed, tleNone);
 
   TTyDocument = class
@@ -18,12 +17,18 @@ type
     FText: UnicodeString;
     FVersion: QWord;
     FSavedVersion: QWord;
-    FEncoding: TTyTextEncoding;
+    FChosen: Boolean;
+    FCoding: TTyTextCoding;
     FLineEnding: TTyLineEnding;
     FOriginalBytes: RawByteString;
+    function BytesOf(const AText: UnicodeString): RawByteString;
+    function GetEncoding: TTyTextEncoding;
     function GetModified: Boolean;
     function GetCanSave: Boolean;
     function SerializeText: RawByteString;
+    procedure ReadBytes(const ABytes: RawByteString);
+    procedure Take(const ABytes: RawByteString;
+      const ACoding: TTyTextCoding);
     procedure LoadFromDisk;
     procedure WriteThrough;
     procedure WriteAtomically(const APath: string;
@@ -39,15 +44,27 @@ type
     procedure SaveOverwritingExternalChanges;
     procedure SaveRecreatingMissingFile;
     procedure SaveAs(const APath: string);
+    procedure SaveExactly(const AText: UnicodeString);
+    function ReadAs(const ACoding: TTyTextCoding;
+      out AReason: string): Boolean;
+    procedure WriteAs(const ACoding: TTyTextCoding);
+    procedure SetLineEnding(AEnding: TTyLineEnding);
     property Path: string read FPath;
     property Text: UnicodeString read FText;
     property Version: QWord read FVersion;
     property BaseBytes: RawByteString read FOriginalBytes;
     property Modified: Boolean read GetModified;
     property CanSave: Boolean read GetCanSave;
-    property Encoding: TTyTextEncoding read FEncoding;
+    property Coding: TTyTextCoding read FCoding;
+    property CodingChosen: Boolean read FChosen;
+    property Encoding: TTyTextEncoding read GetEncoding;
     property LineEnding: TTyLineEnding read FLineEnding;
   end;
+
+resourcestring
+  DocumentNotInCodingFormat = 'The file is not %s.';
+  DocumentLostCharacterFormat = '%s has no character for "%s" in line %d. ' +
+    'Save the file with another encoding.';
 
 implementation
 
@@ -93,91 +110,36 @@ begin
   end;
 end;
 
-function IsContinuation(const AByte: Byte): Boolean;
+function IsPlainAscii(const ABytes: RawByteString): Boolean;
+var
+  Index: Integer;
 begin
-  Result := (AByte >= $80) and (AByte <= $BF);
+  for Index := 1 to Length(ABytes) do
+    if Ord(ABytes[Index]) > 127 then
+      Exit(False);
+  Result := True;
 end;
 
-function IsStrictUtf8(const ABytes: RawByteString;
-  const AStartIndex: Integer): Boolean;
+function CharacterAt(const AText: UnicodeString; AOffset: Integer): string;
 var
-  I, ByteCount: Integer;
-  B1, B2, B3, B4: Byte;
+  Units: Integer;
 begin
-  I := AStartIndex;
-  ByteCount := Length(ABytes);
-  while I <= ByteCount do
-  begin
-    B1 := Ord(ABytes[I]);
-    if B1 <= $7F then
-    begin
-      Inc(I);
-      Continue;
-    end;
+  Units := 1;
+  if (Ord(AText[AOffset]) and $FC00 = $D800) and
+    (AOffset < Length(AText)) then
+    Units := 2;
+  Result := UTF8Encode(Copy(AText, AOffset, Units));
+end;
 
-    if (B1 >= $C2) and (B1 <= $DF) then
-    begin
-      if I + 1 > ByteCount then
-        Exit(False);
-      B2 := Ord(ABytes[I + 1]);
-      if not IsContinuation(B2) then
-        Exit(False);
-      Inc(I, 2);
-      Continue;
-    end;
-
-    if (B1 >= $E0) and (B1 <= $EF) then
-    begin
-      if I + 2 > ByteCount then
-        Exit(False);
-      B2 := Ord(ABytes[I + 1]);
-      B3 := Ord(ABytes[I + 2]);
-      if not IsContinuation(B3) then
-        Exit(False);
-      if B1 = $E0 then
-      begin
-        if (B2 < $A0) or (B2 > $BF) then
-          Exit(False);
-      end
-      else if B1 = $ED then
-      begin
-        if (B2 < $80) or (B2 > $9F) then
-          Exit(False);
-      end
-      else if not IsContinuation(B2) then
-        Exit(False);
-      Inc(I, 3);
-      Continue;
-    end;
-
-    if (B1 >= $F0) and (B1 <= $F4) then
-    begin
-      if I + 3 > ByteCount then
-        Exit(False);
-      B2 := Ord(ABytes[I + 1]);
-      B3 := Ord(ABytes[I + 2]);
-      B4 := Ord(ABytes[I + 3]);
-      if not IsContinuation(B3) or not IsContinuation(B4) then
-        Exit(False);
-      if B1 = $F0 then
-      begin
-        if (B2 < $90) or (B2 > $BF) then
-          Exit(False);
-      end
-      else if B1 = $F4 then
-      begin
-        if (B2 < $80) or (B2 > $8F) then
-          Exit(False);
-      end
-      else if not IsContinuation(B2) then
-        Exit(False);
-      Inc(I, 4);
-      Continue;
-    end;
-
-    Exit(False);
-  end;
-  Result := True;
+function LineAt(const AText: UnicodeString; AOffset: Integer): Integer;
+var
+  Index: Integer;
+begin
+  Result := 1;
+  for Index := 1 to AOffset - 1 do
+    if (AText[Index] = #10) or ((AText[Index] = #13) and
+      (AText[Index + 1] <> #10)) then
+      Inc(Result);
 end;
 
 function DetectLineEnding(const AText: UnicodeString): TTyLineEnding;
@@ -354,51 +316,89 @@ begin
   CopyRun;
 end;
 
-class function TTyDocument.Load(const APath: string): TTyDocument;
-var
-  Payload: RawByteString;
-  Utf8Payload: UTF8String;
-  PayloadStart: Integer;
-  AbsolutePath: string;
+procedure TTyDocument.Take(const ABytes: RawByteString;
+  const ACoding: TTyTextCoding);
 begin
-  AbsolutePath := ExpandFileName(APath);
+  FOriginalBytes := ABytes;
+  FCoding := ACoding;
+  FGivenText := '';
+  if not TryDecodeText(ABytes, ACoding, FText) then
+  begin
+    FCoding := TextCoding(teUnsupported);
+    FText := '';
+  end;
+  FLineEnding := DetectLineEnding(FText);
+end;
+
+function TTyDocument.ReadAs(const ACoding: TTyTextCoding;
+  out AReason: string): Boolean;
+var
+  Decoded: UnicodeString;
+begin
+  AReason := '';
+  Result := TryDecodeText(FOriginalBytes, ACoding, Decoded);
+  if not Result then
+  begin
+    AReason := Format(DocumentNotInCodingFormat, [CodingTitle(ACoding)]);
+    Exit;
+  end;
+  Take(FOriginalBytes, ACoding);
+  FChosen := True;
+  Inc(FVersion);
+  FSavedVersion := FVersion;
+end;
+
+procedure TTyDocument.WriteAs(const ACoding: TTyTextCoding);
+begin
+  if FCoding.Encoding = teUnsupported then
+    raise ETyDocumentError.Create('Unsupported document encoding is read-only');
+  FChosen := True;
+  if FCoding = ACoding then
+    Exit;
+  FCoding := ACoding;
+  Inc(FVersion);
+end;
+
+procedure TTyDocument.SetLineEnding(AEnding: TTyLineEnding);
+begin
+  if FCoding.Encoding = teUnsupported then
+    raise ETyDocumentError.Create('Unsupported document encoding is read-only');
+  if (AEnding = FLineEnding) or (AEnding in [tleMixed, tleNone]) then
+    Exit;
+  FLineEnding := AEnding;
+  FText := ConvertLineEndings(FText, AEnding);
+  FGivenText := '';
+  Inc(FVersion);
+end;
+
+class function TTyDocument.Load(const APath: string): TTyDocument;
+begin
   Result := TTyDocument.Create;
   try
-    Result.FPath := AbsolutePath;
-    Result.FOriginalBytes := ReadAllBytes(AbsolutePath);
-    Result.FVersion := 0;
-    Result.FSavedVersion := 0;
-
-    if (Length(Result.FOriginalBytes) >= 3) and
-      (Ord(Result.FOriginalBytes[1]) = $EF) and
-      (Ord(Result.FOriginalBytes[2]) = $BB) and
-      (Ord(Result.FOriginalBytes[3]) = $BF) then
-    begin
-      Result.FEncoding := teUtf8Bom;
-      PayloadStart := 4;
-    end
-    else
-    begin
-      Result.FEncoding := teUtf8;
-      PayloadStart := 1;
-    end;
-
-    if not IsStrictUtf8(Result.FOriginalBytes, PayloadStart) then
-    begin
-      Result.FEncoding := teUnsupported;
-      Result.FText := '';
-      Result.FLineEnding := tleNone;
-      Exit;
-    end;
-
-    Payload := Copy(Result.FOriginalBytes, PayloadStart, MaxInt);
-    Utf8Payload := UTF8String(Payload);
-    Result.FText := UTF8Decode(Utf8Payload);
-    Result.FLineEnding := DetectLineEnding(Result.FText);
+    Result.FPath := ExpandFileName(APath);
+    Result.ReadBytes(ReadAllBytes(Result.FPath));
   except
     Result.Free;
     raise;
   end;
+end;
+
+procedure TTyDocument.ReadBytes(const ABytes: RawByteString);
+var
+  Found: TTyTextCoding;
+  Decoded: UnicodeString;
+begin
+  Found := DetectCoding(ABytes, FallbackCodePage);
+  if FChosen and ((Found.Encoding in [teCodePage, teUnsupported]) or
+    ((Found.Encoding = teUtf8) and IsPlainAscii(ABytes))) and
+    TryDecodeText(ABytes, FCoding, Decoded) then
+    Found := FCoding;
+  Take(ABytes, Found);
+end;
+
+function TTyDocument.GetEncoding: TTyTextEncoding;
+begin
+  Result := FCoding.Encoding;
 end;
 
 function TTyDocument.GetModified: Boolean;
@@ -408,7 +408,7 @@ end;
 
 function TTyDocument.GetCanSave: Boolean;
 begin
-  Result := (FEncoding <> teUnsupported) and
+  Result := (FCoding.Encoding <> teUnsupported) and
     not (GetModified and (FLineEnding = tleMixed));
 end;
 
@@ -426,48 +426,15 @@ begin
 end;
 
 procedure TTyDocument.LoadFromDisk;
-var
-  FreshBytes: RawByteString;
-  Payload: RawByteString;
-  PayloadStart: Integer;
-  Utf8Payload: UTF8String;
 begin
-  FGivenText := '';
-  FreshBytes := ReadAllBytes(FPath);
-  FOriginalBytes := FreshBytes;
-  if (Length(FOriginalBytes) >= 3) and
-    (Ord(FOriginalBytes[1]) = $EF) and
-    (Ord(FOriginalBytes[2]) = $BB) and
-    (Ord(FOriginalBytes[3]) = $BF) then
-  begin
-    FEncoding := teUtf8Bom;
-    PayloadStart := 4;
-  end
-  else
-  begin
-    FEncoding := teUtf8;
-    PayloadStart := 1;
-  end;
-  if not IsStrictUtf8(FOriginalBytes, PayloadStart) then
-  begin
-    FEncoding := teUnsupported;
-    FText := '';
-    FLineEnding := tleNone;
-    Inc(FVersion);
-    FSavedVersion := FVersion;
-    Exit;
-  end;
-  Payload := Copy(FOriginalBytes, PayloadStart, MaxInt);
-  Utf8Payload := UTF8String(Payload);
-  FText := UTF8Decode(Utf8Payload);
-  FLineEnding := DetectLineEnding(FText);
+  ReadBytes(ReadAllBytes(FPath));
   Inc(FVersion);
   FSavedVersion := FVersion;
 end;
 
 procedure TTyDocument.ReplaceText(const AText: UnicodeString);
 begin
-  if FEncoding = teUnsupported then
+  if FCoding.Encoding = teUnsupported then
     raise ETyDocumentError.Create('Unsupported document encoding is read-only');
   if FLineEnding = tleMixed then
     FText := AText
@@ -482,31 +449,33 @@ begin
   Result := (AText <> '') and (Pointer(AText) = Pointer(FGivenText));
 end;
 
-function TTyDocument.SerializeText: RawByteString;
+function TTyDocument.BytesOf(const AText: UnicodeString): RawByteString;
 var
-  SerializedText: UnicodeString;
-  Utf8Text: UTF8String;
-  PrefixLength: Integer;
+  LostAt: Integer;
+begin
+  if TryEncodeText(AText, FCoding, Result, LostAt) then
+    Exit;
+  raise ETyDocumentError.CreateFmt(DocumentLostCharacterFormat,
+    [CodingTitle(FCoding), CharacterAt(AText, LostAt),
+    LineAt(AText, LostAt)]);
+end;
+
+function TTyDocument.SerializeText: RawByteString;
 begin
   if not GetCanSave then
     raise ETyDocumentError.Create('Document cannot be serialized without loss');
+  Result := BytesOf(ConvertLineEndings(FText, FLineEnding));
+end;
 
-  SerializedText := ConvertLineEndings(FText, FLineEnding);
-  Utf8Text := UTF8Encode(SerializedText);
-  Result := '';
-  if FEncoding = teUtf8Bom then
-    PrefixLength := 3
-  else
-    PrefixLength := 0;
-  SetLength(Result, PrefixLength + Length(Utf8Text));
-  if PrefixLength <> 0 then
-  begin
-    Result[1] := AnsiChar($EF);
-    Result[2] := AnsiChar($BB);
-    Result[3] := AnsiChar($BF);
-  end;
-  if Length(Utf8Text) > 0 then
-    Move(Utf8Text[1], Result[PrefixLength + 1], Length(Utf8Text));
+procedure TTyDocument.SaveExactly(const AText: UnicodeString);
+begin
+  if FCoding.Encoding = teUnsupported then
+    raise ETyDocumentError.Create('Unsupported document encoding is read-only');
+  if ExternallyChanged then
+    raise ETyDocumentError.Create(
+      'The file changed on disk since it was opened: ' + FPath);
+  WriteAtomically(FPath, BytesOf(AText));
+  LoadFromDisk;
 end;
 
 function NextSiblingTempPath(const ADestination: string): string;

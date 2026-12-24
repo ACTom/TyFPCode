@@ -26,7 +26,7 @@ uses
   tyfpcode.core.workspace, tyfpcode.core.workspacesearch,
   tyfpcode.core.process, tyfpcode.core.backgroundstart,
   tyfpcode.core.documentstore, tyfpcode.core.workspaceedit,
-  tyfpcode.core.document,
+  tyfpcode.core.document, tyfpcode.core.encodings,
   tyfpcode.ops.shutdown,
   tyfpcode.app.designer, tyfpcode.app.designdocuments,
   tyfpcode.ui.designdesk, tyfpcode.app.designerpackages,

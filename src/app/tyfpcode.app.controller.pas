@@ -9,7 +9,7 @@ uses
   tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
   tyfpcode.build.lazbuild, tyfpcode.build.platforms,
   tyfpcode.core.buildcontext,
-  tyfpcode.core.document, tyfpcode.core.documentstore,
+  tyfpcode.core.document, tyfpcode.core.encodings, tyfpcode.core.documentstore,
   tyfpcode.core.find,
   tyfpcode.core.launchprofile, tyfpcode.core.package,
   tyfpcode.core.packagehealth,

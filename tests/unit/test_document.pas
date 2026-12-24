@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils, fpcunit, testregistry,
-  tyfpcode.core.document, test_support;
+  tyfpcode.core.document, tyfpcode.core.encodings, test_support;
 
 type
   TDocumentTests = class(TTestCase)
@@ -182,6 +182,7 @@ var
   FailedPath: string;
   Removed: Boolean;
 begin
+  SetFallbackCodePage(0);
   Removed := RemoveTestTree(FTempDir,
     GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
   inherited TearDown;
@@ -724,6 +725,7 @@ var
   end;
 
 begin
+  SetFallbackCodePage(CodePageAscii);
   for I := 0 to FixtureCount - 1 do
   begin
     Fixture := FixtureFor(I);

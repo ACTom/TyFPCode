@@ -73,7 +73,7 @@ function GroupMergeConflicts(
 implementation
 
 uses
-  tyfpcode.core.document, tyfpcode.core.workspaceedit,
+  tyfpcode.core.document, tyfpcode.core.encodings, tyfpcode.core.workspaceedit,
   tyfpcode.vcs.registry;
 
 type
