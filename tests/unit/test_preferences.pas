@@ -22,6 +22,7 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
+    procedure EveryFileOptionKeepsItsFilter;
     procedure EverySettingHasAPageAndAValidDefault;
     procedure ADefaultIsNotWritten;
     procedure AValueComesBackAfterARestart;
@@ -39,6 +40,25 @@ implementation
 
 uses
   test_support;
+
+procedure TPreferenceTests.EveryFileOptionKeepsItsFilter;
+const
+  Many = 200;
+var
+  Book: TTyOptionBook;
+  Index: Integer;
+begin
+  Book := TTyOptionBook.Create;
+  try
+    for Index := 0 to Many - 1 do
+      Book.FileName('file' + IntToStr(Index), 'A file', '',
+        'Filter ' + IntToStr(Index));
+    for Index := 0 to Many - 1 do
+      AssertEquals('Filter ' + IntToStr(Index), Book.Options[Index].Filter);
+  finally
+    Book.Free;
+  end;
+end;
 
 procedure TPreferenceTests.SetUp;
 begin
