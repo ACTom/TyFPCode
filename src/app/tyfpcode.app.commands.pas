@@ -74,6 +74,8 @@ resourcestring
   CommandTitleParameters = 'Parameter Hints';
   CommandTitleQuickInfo = 'Quick Info';
   CommandTitleCompleteCode = 'Complete Code';
+  CommandTitleAddUnit = 'Add Unit to Uses...';
+  CommandTitleGoToSymbol = 'Go to Symbol...';
   CommandTitleDeclarationBody = 'Declaration or Body';
 
   CommandTitleFind = 'Find...';
@@ -261,6 +263,7 @@ begin
   Edit('workbench.quickinfo', CommandTitleQuickInfo, '', 'Ctrl+Alt+I');
   Edit('workbench.completecode', CommandTitleCompleteCode, '',
     'Ctrl+Shift+C');
+  Edit('workbench.addunit', CommandTitleAddUnit, '', 'Alt+F11');
 
   Category := CategorySearch;
   Add('workbench.find', CommandTitleFind, 'search', 'Ctrl+F');
@@ -271,6 +274,7 @@ begin
   Add('workbench.replaceinfiles', CommandTitleReplaceInFiles, '',
     'Ctrl+Shift+R');
   Add('workbench.quickopen', CommandTitleQuickOpen, '', 'Ctrl+P');
+  Add('workbench.gotosymbol', CommandTitleGoToSymbol, '', 'Ctrl+T');
   Add('workbench.gotoline', CommandTitleGoToLine, '', 'Ctrl+G');
   Add('workbench.definition', CommandTitleDefinition, '', 'Alt+Up',
     PlaceEditor);

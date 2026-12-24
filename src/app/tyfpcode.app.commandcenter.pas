@@ -109,6 +109,7 @@ type
     Line: Integer;
     Column: Integer;
     Identity: string;
+    Found: Boolean;
   end;
 
   TTyCenterWorkspaceEntries = array of TTyCenterWorkspaceEntry;
@@ -842,7 +843,8 @@ begin
     end;
   for I := 0 to High(AWorkspace) do
     if (not HasPrefix or (PrefixFilter = cikWorkspaceSymbol)) and
-      (Matches(AWorkspace[I].QualifiedName, Needle) or
+      (AWorkspace[I].Found or
+      Matches(AWorkspace[I].QualifiedName, Needle) or
       Matches(AWorkspace[I].UnitName, Needle) or
       Matches(AWorkspace[I].Identity, Needle)) then
     begin
@@ -853,6 +855,8 @@ begin
       Item.Enabled := True;
       Item.Reason := '';
       Item.Detail := '';
+      if AWorkspace[I].Found then
+        Item.Detail := AWorkspace[I].UnitName;
       Item.Line := AWorkspace[I].Line;
       Item.Column := AWorkspace[I].Column;
       SetLength(Result, Length(Result) + 1);

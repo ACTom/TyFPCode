@@ -173,6 +173,7 @@ type
     procedure LoadCache;
     procedure NameThemWell;
     procedure SaveCache;
+    procedure SortByName;
   public
     CacheFile: string;
     Read: Integer;
@@ -665,6 +666,28 @@ begin
   end;
 end;
 
+procedure TTyLibraryJob.SortByName;
+var
+  Index: Integer;
+  Sorted: TTyLibraryUnits;
+  Names: TStringList;
+begin
+  Names := TStringList.Create;
+  try
+    Names.UseLocale := False;
+    for Index := 0 to High(Units) do
+      Names.AddObject(LowerCase(Units[Index].Name), TObject(PtrInt(Index)));
+    Names.Sort;
+    Sorted := nil;
+    SetLength(Sorted, Length(Units));
+    for Index := 0 to High(Units) do
+      Sorted[Index] := Units[PtrInt(Names.Objects[Index])];
+    Units := Sorted;
+  finally
+    Names.Free;
+  end;
+end;
+
 procedure TTyLibraryJob.Run;
 var
   At, Count: Integer;
@@ -724,6 +747,7 @@ begin
     SaveCache;
     Count := KeepUnits;
     NameThemWell;
+    SortByName;
   finally
     SetLength(Units, Count);
     Seen.Free;
@@ -1152,6 +1176,8 @@ var
     Score := ScoreOf(AName, ATyped);
     if Score < 0 then
       Exit;
+    if ATyped = '' then
+      Score := 0;
     if Count = Length(Ranked) then
       SetLength(Ranked, Count * 2 + 256);
     Ranked[Count].Score := Score;

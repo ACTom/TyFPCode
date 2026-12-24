@@ -32,6 +32,7 @@ type
     procedure Put(ALine: Integer; AColumn: Integer = 1);
     procedure Run(const AId: string);
     procedure Picture(const AName: string);
+    procedure PicturePicks(const AName: string);
     procedure ShowWindow(AWidth: Integer = 1100; AHeight: Integer = 700);
     property Dialogs: TFakeAppDialogs read FDialogs;
     property Taken: Boolean read FTaken;
@@ -43,7 +44,7 @@ const
 implementation
 
 uses
-  Forms, tyfpcode.app.controller, tyfpcode.ui.theme, test_support;
+  Controls, Forms, tyfpcode.app.controller, tyfpcode.ui.theme, test_support;
 
 procedure TTyCommandWindowTestCase.SetUp;
 begin
@@ -101,6 +102,24 @@ begin
     Form.Poll;
     Application.ProcessMessages;
     KeepPicture(AName + '-' + ProductThemeName(Theme));
+  end;
+  Form.SelectTheme(ptDark);
+end;
+
+procedure TTyCommandWindowTestCase.PicturePicks(const AName: string);
+var
+  Theme: TTyProductTheme;
+begin
+  if not Form.Visible or
+    (SysUtils.GetEnvironmentVariable('TYFPCODE_TEST_PICTURES') = '') then
+    Exit;
+  for Theme := Low(TTyProductTheme) to High(TTyProductTheme) do
+  begin
+    Form.SelectTheme(Theme);
+    Form.Poll;
+    Application.ProcessMessages;
+    KeepPictureOf(GetParentForm(Form.FindComponent('QuickPickFrame') as
+      TControl), AName + '-' + ProductThemeName(Theme));
   end;
   Form.SelectTheme(ptDark);
 end;

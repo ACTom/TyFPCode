@@ -74,7 +74,8 @@ uses
   tyfpcode.ui.operations,
   tyfpcode.ui.notificationsframe, tyfpcode.ui.tabbody,
   tyfpcode.ui.commandmenu, tyfpcode.lazarus.lpibook,
-  tyfpcode.ui.editorcommands, tyfpcode.ui.editordesk, tyfpcode.ui.findbar,
+  tyfpcode.ui.editorcommands, tyfpcode.ui.editordesk,
+  tyfpcode.ui.symboldesk, tyfpcode.ui.findbar,
   tyfpcode.ui.optionsframe, tyfpcode.ui.keyboardframe,
   tyfpcode.ui.modebar, tyfpcode.ui.projectforms,
   tyfpcode.ui.projectpackages, tyfpcode.app.projectoptions,
@@ -377,6 +378,7 @@ type
     FDefinitionLinkStart: Integer;
     FDebugFrame: TTyRunDebugFrame;
     FEditorDesk: TTyEditorDesk;
+    FSymbolDesk: TTySymbolDesk;
     FDebugViewChanges: Integer;
     FDebugViewState: TTyDebugClientState;
     FTerminalControl: TControl;
@@ -695,6 +697,12 @@ type
     procedure NoteWorkbenchOutput(const ALine: string);
     procedure ShowLanguageReason(const AReason: string);
     procedure ActivateProblemsRow(ARow: Integer);
+    function TryProblemAt(ARow: Integer; out IsHeader: Boolean;
+      out Diagnostic: TCompilerDiagnostic; out OutputRow: Integer): Boolean;
+    procedure HandleProblemMenu(Sender: TObject);
+    procedure HandleProblemAddUnit(Sender: TObject);
+    procedure HandleProblemCopy(Sender: TObject);
+    procedure HandleProblemGo(Sender: TObject);
     procedure HandleProblemsNodeActivate(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
     procedure HandleProblemsExpand(ANode: TTyTreeNodeId; AExpanded: Boolean);
@@ -866,6 +874,10 @@ type
     procedure InvokeQuickPickSelection;
     procedure RunCenterItem(const AChosen: TTyCenterItem);
     procedure RunPendingQuickPick;
+    procedure RenewQuickPick;
+    procedure GoToSymbol(const APath: string; ALine, AColumn: Integer);
+    procedure SayUses(const AText: string);
+    procedure OpenUnitsFor(const AName: string);
     function QuickPickOpener(AList: TTyQuickPickList): TControl;
     procedure HandleQuickPickQueryChange(Sender: TObject);
     procedure HandleQuickPickInvokeRequest(Sender: TObject);
@@ -1187,6 +1199,7 @@ resourcestring
   DebugStateFailedFormat = 'Debugging failed: %s';
   CommandRelaunchUnavailable =
     'Available once a build has replaced this TyFPCode''s own executable.';
+  UsesToastTitle = 'Uses clause';
   ReloadFromDiskUnavailable =
     'Available while the active file has newer text on disk.';
   KeepMineUnavailable = 'Available while the active file has changed on disk.';
@@ -1201,7 +1214,7 @@ uses
   Math, Dialogs, LCLIntf, tyControls.HotKey, LazUTF8, Clipbrd, tyControls.Terminal, tyControls.Terminal.Buffer,
   ATSynEdit_Commands,
   tyfpcode.app.commands, tyfpcode.app.keychords,
-  tyfpcode.lang.contextbuilder, tyControls.Controller,
+  tyfpcode.app.symbolsources, tyfpcode.lang.contextbuilder, tyControls.Controller,
   tyfpcode.core.discovery, tyfpcode.core.packagehealth, tyfpcode.core.workspacegraph,
   tyfpcode.build.directfpc,
   tyfpcode.core.toolchain,
@@ -1737,7 +1750,7 @@ begin
   Pick_(['workbench.commandcenter', 'workbench.quickopen',
     'workbench.gotoline', 'workbench.buildcontext', 'workbench.launch',
     'workbench.toolchain', 'workbench.operations', 'workbench.encoding',
-    'workbench.lineending']);
+    'workbench.lineending', 'workbench.gotosymbol', 'workbench.addunit']);
   Show_(['workbench.findinfiles', 'workbench.replaceinfiles',
     'workbench.explorer',
     'workbench.bookmarks',
@@ -2169,7 +2182,8 @@ begin
     'workbench.replace', 'workbench.gotoline', 'workbench.definition',
     'workbench.references', 'workbench.rename', 'workbench.complete',
     'workbench.parameters', 'workbench.quickinfo',
-    'workbench.completecode', 'workbench.declarationbody':
+    'workbench.completecode', 'workbench.declarationbody',
+    'workbench.addunit':
       Need(HasText, CommandNeedsFile);
     'workbench.split':
       begin
@@ -2475,6 +2489,8 @@ begin
     'workbench.commandcenter': OpenQuickPick(qplCommands);
     'workbench.quickopen': OpenQuickPick(qplQuickOpen);
     'workbench.gotoline': OpenQuickPick(qplGoToLine);
+    'workbench.gotosymbol': OpenQuickPick(qplSymbols);
+    'workbench.addunit': OpenQuickPick(qplUnits);
     'workbench.buildcontext': OpenQuickPick(qplBuildContext);
     'workbench.launch': OpenQuickPick(qplLaunch);
     'workbench.toolchain': OpenQuickPick(qplToolchain);
@@ -3083,6 +3099,10 @@ begin
   FProblemsFrame.ProblemsTree.OnNodeDblClick := @HandleProblemsNodeActivate;
   FProblemsFrame.Surface.OnNodeExpandChanged := @HandleProblemsExpand;
   FProblemsFrame.OnFilterChange := @HandleProblemsFilterChange;
+  FProblemsFrame.ProblemsMenu.OnPopup := @HandleProblemMenu;
+  FProblemsFrame.GoItem.OnClick := @HandleProblemGo;
+  FProblemsFrame.CopyItem.OnClick := @HandleProblemCopy;
+  FProblemsFrame.AddUnitItem.OnClick := @HandleProblemAddUnit;
 
   FOutputSplitter := TTySplitter.Create(Self);
   FOutputSplitter.Name := 'OutputSplitter';
@@ -3272,6 +3292,9 @@ begin
   FEditorDesk := TTyEditorDesk.Create(Self, [FCodeEditor, FSecondEditor,
     FThirdEditor], @FocusedEditor);
   FEditorDesk.OnGo := @GoToPlace;
+  FSymbolDesk := TTySymbolDesk.Create(Self, @FocusedEditor);
+  FSymbolDesk.OnGo := @GoToSymbol;
+  FSymbolDesk.OnSay := @SayUses;
   BindEditorDesk;
   InitEditorMouseActions(MouseActions, True);
   FCodeEditor.MouseActions := MouseActions;
@@ -3387,6 +3410,7 @@ begin
     TTyProcessTreeFactory.Create, ShortProductVersion, '', WorkerPath);
   FController.OnBeforeSave := @HandleBeforeSave;
   FEditorDesk.Bind(FController);
+  FSymbolDesk.Bind(FController);
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
   OfferCompilers;
@@ -4216,14 +4240,15 @@ begin
   SettingEntries := nil;
   if Trim(AQuery) <> '' then
     SettingEntries := PreferenceEntries;
-  SetLength(WorkspaceSymbols, 0);
+  WorkspaceSymbols := FSymbolDesk.CenterEntries(AQuery);
   for I := 0 to FController.ExplorerNodeCount - 1 do
   begin
     WorkspaceNode := FController.ExplorerNodeAt(I);
     if (WorkspaceNode.Kind <> akType) and
       (WorkspaceNode.Kind <> akMember) then
       Continue;
-    if WorkspaceNode.QualifiedName = '' then
+    if (WorkspaceNode.QualifiedName = '') or
+      FSymbolDesk.HasFound(WorkspaceNode.QualifiedName) then
       Continue;
     SetLength(WorkspaceSymbols, Length(WorkspaceSymbols) + 1);
     WorkspaceSymbols[High(WorkspaceSymbols)].QualifiedName :=
@@ -4320,6 +4345,8 @@ begin
   if not QuickPickShowing then
     RememberOpenedFrom(FQuickPickOpenedFrom);
   FQuickPickList := AList;
+  if AList in SymbolPickLists then
+    FSymbolDesk.Prepare(AList);
   FQuickPickFrame.Prepare(AList);
   FQuickPickItems := QuickPickSourceItems(AList);
   RenderQuickPick;
@@ -4353,6 +4380,9 @@ begin
   else if FQuickPickList = qplGoToLine then
     FQuickPickFrame.View.Render(GoToLinePickItems(
       FQuickPickFrame.QueryEdit.Text, FCodeEditor.Strings.Count))
+  else if FQuickPickList in SymbolPickLists then
+    FQuickPickFrame.View.Render(FSymbolDesk.Items(FQuickPickList,
+      FQuickPickFrame.QueryEdit.Text))
   else
   begin
     if FQuickPickList = qplBuildContext then
@@ -4440,7 +4470,47 @@ begin
   begin
     FQuickPickInvokeWanted := False;
     InvokeQuickPickSelection;
-  end;
+  end
+  else if QuickPickShowing and (FQuickPickList in SymbolPickLists) and
+    FSymbolDesk.HasNews then
+    RenewQuickPick;
+  FSymbolDesk.Poll;
+end;
+
+procedure TMainForm.RenewQuickPick;
+var
+  Chosen: TTyPickItem;
+  Kept: Boolean;
+begin
+  Kept := FQuickPickFrame.View.TrySelected(Chosen) and Chosen.Enabled and
+    (FQuickPickFrame.Surface.SelectedRow > 0);
+  RenderQuickPick;
+  if Kept then
+    FQuickPickFrame.View.TrySelectId(Chosen.Id);
+end;
+
+procedure TMainForm.GoToSymbol(const APath: string; ALine,
+  AColumn: Integer);
+begin
+  LeavePlace(Self);
+  if not FController.NavigateToLocation(APath, ALine, AColumn) then
+    Exit;
+  RefreshDocumentStrip;
+  RefreshCommandState;
+  if FCodeEditor.CanSetFocus then
+    FCodeEditor.SetFocus;
+end;
+
+procedure TMainForm.SayUses(const AText: string);
+begin
+  ShowToast(UsesToastTitle, AText, atInfo);
+end;
+
+procedure TMainForm.OpenUnitsFor(const AName: string);
+begin
+  OpenQuickPick(qplUnits);
+  FSymbolDesk.PrepareUnitsFor(AName);
+  RenderQuickPick;
 end;
 
 procedure TMainForm.ChangeText(const AId: string);
@@ -4462,6 +4532,7 @@ procedure TMainForm.InvokeQuickPickSelection;
 var
   Center: TTyCenterItem;
   Chosen: TTyPickItem;
+  Other: Boolean;
 begin
   if not QuickPickShowing then
     Exit;
@@ -4497,6 +4568,12 @@ begin
       begin
         CloseQuickPick;
         ChangeText(Chosen.Id);
+      end;
+    qplSymbols, qplUnits:
+      begin
+        Other := FQuickPickFrame.OtherChosen;
+        CloseQuickPick;
+        FSymbolDesk.Choose(FQuickPickList, Chosen, Other);
       end;
   else
     CloseQuickPick;
@@ -5610,7 +5687,10 @@ begin
     cikApiMember:
       FController.OpenExplorerMember(AChosen.Id, ExplorerError);
     cikWorkspaceSymbol:
-      FController.OpenExplorerMember(AChosen.Title, ExplorerError);
+      if AChosen.Detail <> '' then
+        GoToSymbol(AChosen.Id, AChosen.Line, AChosen.Column)
+      else
+        FController.OpenExplorerMember(AChosen.Title, ExplorerError);
     cikForm, cikComponent:
       if Assigned(FDesignDesk) then
       begin
@@ -10479,6 +10559,54 @@ begin
   ActivateProblemsRow(FProblemsFrame.RowAt(Node));
 end;
 
+procedure TMainForm.HandleProblemMenu(Sender: TObject);
+var
+  Diagnostic: TCompilerDiagnostic;
+  IsHeader, Known: Boolean;
+  OutputRow: Integer;
+begin
+  Known := TryProblemAt(FProblemsFrame.SelectedRow, IsHeader, Diagnostic,
+    OutputRow) and not IsHeader;
+  FProblemsFrame.GoItem.Enabled := Known;
+  FProblemsFrame.CopyItem.Enabled := Known;
+  FProblemsFrame.AddUnitItem.Enabled := Known and
+    (MissingIdentifier(Diagnostic.MessageText) <> '');
+end;
+
+procedure TMainForm.HandleProblemGo(Sender: TObject);
+begin
+  LeavePlace(Sender);
+  ActivateProblemsRow(FProblemsFrame.SelectedRow);
+end;
+
+procedure TMainForm.HandleProblemCopy(Sender: TObject);
+var
+  Diagnostic: TCompilerDiagnostic;
+  IsHeader: Boolean;
+  OutputRow: Integer;
+begin
+  if TryProblemAt(FProblemsFrame.SelectedRow, IsHeader, Diagnostic,
+    OutputRow) and not IsHeader then
+    Clipboard.AsText := Diagnostic.RawLine;
+end;
+
+procedure TMainForm.HandleProblemAddUnit(Sender: TObject);
+var
+  Diagnostic: TCompilerDiagnostic;
+  IsHeader: Boolean;
+  Missing: string;
+  OutputRow: Integer;
+begin
+  if not TryProblemAt(FProblemsFrame.SelectedRow, IsHeader, Diagnostic,
+    OutputRow) or IsHeader then
+    Exit;
+  Missing := MissingIdentifier(Diagnostic.MessageText);
+  if Missing = '' then
+    Exit;
+  HandleProblemGo(Sender);
+  OpenUnitsFor(Missing);
+end;
+
 procedure TMainForm.HandleProblemsExpand(ANode: TTyTreeNodeId;
   AExpanded: Boolean);
 var
@@ -10492,7 +10620,8 @@ begin
   FProblemsSignature := '';
 end;
 
-procedure TMainForm.ActivateProblemsRow(ARow: Integer);
+function TMainForm.TryProblemAt(ARow: Integer; out IsHeader: Boolean;
+  out Diagnostic: TCompilerDiagnostic; out OutputRow: Integer): Boolean;
 var
   BuildConfiguration: string;
   BuildLifetime: string;
@@ -10504,12 +10633,13 @@ var
   BuildTargetOs: string;
   BuildToolchainFingerprint: string;
   BuildWidgetSet: string;
-  Diagnostic: TCompilerDiagnostic;
-  IsHeader: Boolean;
-  OutputRow: Integer;
   Row: Integer;
   Units: TStringList;
 begin
+  Result := False;
+  IsHeader := False;
+  Diagnostic := Default(TCompilerDiagnostic);
+  OutputRow := -1;
   if not Assigned(FProblems) or (ARow < 0) then
     Exit;
   Row := ARow;
@@ -10611,6 +10741,32 @@ begin
   else if not FProblems.TryMemoLine(Row, FProblemsFilter, IsHeader,
     Diagnostic, OutputRow) then
     Exit;
+  Result := True;
+end;
+
+procedure TMainForm.ActivateProblemsRow(ARow: Integer);
+var
+  BuildConfiguration: string;
+  BuildLifetime: string;
+  BuildProducer: string;
+  BuildProfileName: string;
+  BuildProjectPath: string;
+  BuildSubTarget: string;
+  BuildTargetCpu: string;
+  BuildTargetOs: string;
+  BuildToolchainFingerprint: string;
+  BuildWidgetSet: string;
+  Diagnostic: TCompilerDiagnostic;
+  IsHeader: Boolean;
+  OutputRow: Integer;
+  Row: Integer;
+  Units: TStringList;
+begin
+  if not TryProblemAt(ARow, IsHeader, Diagnostic, OutputRow) then
+    Exit;
+  Row := ARow;
+  BuildProducer := FProblemsProducerName;
+  BuildLifetime := FProblemsLifecycleName;
   if IsHeader then
   begin
     if ProblemsLifecycleActive then

@@ -99,6 +99,7 @@ uses
   test_mainform_debug,
   test_mainform_editordesk,
   test_mainform_search,
+  test_mainform_symbols,
   test_treesurface,
   test_outputsurface,
   test_mainform_design,

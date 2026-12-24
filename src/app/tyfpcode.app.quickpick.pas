@@ -16,7 +16,8 @@ const
 
 type
   TTyQuickPickList = (qplCommands, qplQuickOpen, qplBuildContext, qplLaunch,
-    qplToolchain, qplOperations, qplGoToLine, qplEncoding, qplLineEnding);
+    qplToolchain, qplOperations, qplGoToLine, qplEncoding, qplLineEnding,
+    qplSymbols, qplUnits);
 
   TTyPickItem = record
     Id, Title, Detail, Icon: string;
@@ -89,6 +90,8 @@ const
 function CenterPickDetail(const AItem: TTyCenterItem): string;
 begin
   Result := AItem.Category;
+  if (AItem.Kind = cikWorkspaceSymbol) and (AItem.Detail <> '') then
+    Result := Result + ' (' + AItem.Detail + ')';
   if AItem.Kind in LineKinds then
     Result := Result + ':' + IntToStr(AItem.Line)
   else if (AItem.Kind in DetailKinds) and (AItem.Detail <> '') then

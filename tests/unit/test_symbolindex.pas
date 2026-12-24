@@ -33,6 +33,7 @@ type
     procedure ASpoiledCacheIsReadAnew;
     procedure LowerCaseUnitsAreSpelledAsTheyAreUsed;
     procedure AFileThatGoesTakesItsSymbolsAlong;
+    procedure SearchingOurOwnUnitsIsQuick;
   end;
 
 implementation
@@ -148,6 +149,34 @@ begin
     Found('one'));
 end;
 
+procedure TSymbolIndexTests.SearchingOurOwnUnitsIsQuick;
+const
+  Folders: array[0..8] of string = ('src/core', 'src/app', 'src/ui',
+    'src/lang', 'src/term', 'src/vcs', 'src/design', 'tests/unit', 'ide');
+var
+  Found_: Integer;
+  Index: Integer;
+  Since: QWord;
+  Sources: TTyUnitSources;
+begin
+  Sources := nil;
+  SetLength(Sources, Length(Folders));
+  for Index := 0 to High(Folders) do
+    Sources[Index] := UnitSource(IncludeTrailingPathDelimiter(
+      RepositoryRoot) + SetDirSeparators(Folders[Index]), '', '');
+  FIndex.SetWorkspace(Sources);
+  Await;
+  AssertTrue('hundreds of units: ' + IntToStr(FIndex.ReadCount),
+    FIndex.ReadCount > 250);
+  Since := GetTickCount64;
+  Found_ := 0;
+  for Index := 1 to 10 do
+    Inc(Found_, Length(FIndex.Find('t')));
+  Since := (GetTickCount64 - Since) div 10;
+  AssertEquals('a full list each time', 10 * SymbolLimit, Found_);
+  AssertTrue(Format('a search takes %d ms', [Since]), Since < 60);
+end;
+
 procedure TSymbolIndexTests.AFileThatGoesTakesItsSymbolsAlong;
 begin
   Give('one.pas', 'unit one; interface procedure Lone; implementation end.');
@@ -243,7 +272,8 @@ begin
   Await(True);
   AssertEquals('by what is typed', 'Classes My.Classes',
     Offered(FIndex.UnitsMatching('cla')));
-  AssertEquals('all of them', 'Other Classes My.Classes',
+  AssertEquals('all of them, the workspace first', 'My.Classes Classes ' +
+    'Other',
     Offered(FIndex.UnitsMatching('')));
 end;
 
