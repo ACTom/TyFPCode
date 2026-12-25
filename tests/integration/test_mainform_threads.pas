@@ -12,6 +12,7 @@ type
   private
     FWantedLine: string;
     function HasStepped: Boolean;
+    function IsRunning: Boolean;
     function LineIsThere: Boolean;
     function StackLine(const AName: string): Integer;
     function Told: string;
@@ -25,13 +26,15 @@ type
     procedure AThreadGoesToItsOwnCode;
     procedure AStepLooksAtItsOwnThreadAgain;
     procedure ThreadsAreAskedForOnlyInSight;
+    procedure ADoubleClickLeavesAThreadOpen;
+    procedure WhatRunsGoesNowhere;
   end;
 
 implementation
 
 uses
   tyControls.TreeView, tyControls.ToolWindows, tyfpcode.debug.callstack,
-  tyfpcode.debug.client;
+  tyfpcode.debug.client, test_support;
 
 procedure TMainFormThreadTests.StopInThreads;
 begin
@@ -159,6 +162,47 @@ begin
   AssertEquals('only the frames are here', 'Look', Copy(Told, 1, 4));
   Form.DebugFrame.StackSection.Collapsed := False;
   WaitForLine('Waiter');
+end;
+
+procedure TMainFormThreadTests.ADoubleClickLeavesAThreadOpen;
+var
+  Before: Boolean;
+begin
+  StopInThreads;
+  AssertFalse('it chooses and does not close',
+    Form.DebugFrame.StackTree.ToggleOnDblClick);
+  Before := Form.DebugFrame.Stack.Lines[StackLine('System threads')].IsOpen;
+  ChooseLine('System threads');
+  Form.Poll;
+  AssertTrue('a group opens by it', Before <>
+    Form.DebugFrame.Stack.Lines[StackLine('System threads')].IsOpen);
+end;
+
+procedure TMainFormThreadTests.WhatRunsGoesNowhere;
+var
+  Line: Integer;
+  Waiter: Int64;
+begin
+  OpenSource('threads.lpr', 'people.pas', StringReplace(
+    ReadTestFile(DebugFixturePath('threads.lpr')), 'Brief.WaitFor;',
+    'Sleep(5000); Brief.WaitFor;', []));
+  StopAt('before the brief one');
+  WaitForLine('Waiter');
+  OpenLine('Waiter');
+  WaitForLine('Execute');
+  Waiter := Form.DebugFrame.Stack.Lines[StackLine('Waiter')].Thread;
+  Put(1);
+  Line := Editor.Carets[0].PosY;
+  Form.Controller.DebugContinue;
+  PollFor('running', @IsRunning);
+  Form.DebugFrame.OnChooseFrame(Waiter, 0);
+  Form.Poll;
+  AssertEquals('the caret stays', Line, Editor.Carets[0].PosY);
+end;
+
+function TMainFormThreadTests.IsRunning: Boolean;
+begin
+  Result := Form.Controller.DebugState = dcsRunning;
 end;
 
 initialization

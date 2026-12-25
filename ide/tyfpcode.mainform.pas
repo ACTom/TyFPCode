@@ -9727,6 +9727,8 @@ procedure TMainForm.ChooseDebugFrame(AThread: Int64; AFrame: Integer);
 var
   Frames: TTyDebugFrames;
 begin
+  if FController.DebugState <> dcsStopped then
+    Exit;
   if AFrame < 0 then
     FController.SelectDebugThread(AThread)
   else

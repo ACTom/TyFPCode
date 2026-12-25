@@ -590,9 +590,13 @@ var
 begin
   Line := LineOf(ANode);
   if (Line < 0) or (Line >= StackCount) or
-    not (FStack.Lines[Line].Kind in [slkThread, slkFrame]) or
     FStack.Lines[Line].IsWaiting then
     Exit;
+  if FStack.Lines[Line].Kind in [slkExternal, slkSystem] then
+  begin
+    StackTree.Expanded[ANode] := not StackTree.Expanded[ANode];
+    Exit;
+  end;
   if Assigned(FOnChooseFrame) then
     FOnChooseFrame(FStack.Lines[Line].Thread, FStack.Lines[Line].Frame);
 end;

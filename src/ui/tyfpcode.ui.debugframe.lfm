@@ -185,6 +185,7 @@ object TyRunDebugFrame: TTyRunDebugFrame
         ShowTreeLines = False
         StyleClass = 'embedded'
         TabOrder = 0
+        ToggleOnDblClick = False
       end
     end
     object BreakpointsSection: TTyExPanel
