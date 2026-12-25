@@ -262,6 +262,8 @@ begin
       on EInOutError do
         FBroken := True;
     end;
+      if TextRec(Output).CodePage <> CP_UTF8 then
+        SetTextCodePage(Output, CP_UTF8);
   finally
     FLock.Release;
   end;
