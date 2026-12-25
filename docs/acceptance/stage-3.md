@@ -620,3 +620,6 @@ rule about memos, which found one; that is corrected, and the rules from there o
 
 Ruling: the gate is not run again for this version — the customer decided so on 2026-12-25, since the next features
 bring a gate of their own — cost if wrong: a fault that only the whole run shows is found one round later.
+
+The customer passed the second window check of 0.9.432.0 on 2026-12-25, and with it the icon sizes and the daily gaps.
+The seven stacked branches merge in order.

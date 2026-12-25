@@ -162,7 +162,8 @@ decided that Settings, Project Options, New, Export and Deploy are dialogs (SCR-
 check that day and the four branches merged in order.
 With that approval the customer said that the icons of the title bar and the menus look too big. They are resized on
 `feature/0.9-icon-sizes` (0.9.425.0), recorded under "After the merge: icon sizes" in
-[`stage-3.md`](../acceptance/stage-3.md). That branch still waits for the customer's window check.
+[`stage-3.md`](../acceptance/stage-3.md). The customer passed them with the daily gaps on
+2026-12-25.
 
 On 2026-12-25 the customer asked what TyFPCode lacks against Delphi and Lazarus, and then for all of its daily gaps
 and high priorities, sixteen items, without questions in between: encodings, folding, bookmarks, patterns and
@@ -180,8 +181,8 @@ and covers the icon sizes too. The customer did not pass the window check of 0.9
 debugger they approved, is on `feature/0.9-daily-use-fixes` (0.9.432.0), stacked on the six: see "The first window
 check", "A debugger that opens values" and "The gate of 0.9.432.0" in [`stage-3.md`](../acceptance/stage-3.md). Its
 gate failed in 19 tests by faults of the tests; they are corrected and pass, and the customer decided that the gate runs
-again with the next features and not before. The second window check is still to come; the seven branches merge in
-order after it.
+again with the next features and not before. The customer passed the second window check that day and the seven
+branches merged in order.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |
