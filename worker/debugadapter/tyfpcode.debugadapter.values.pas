@@ -8,7 +8,8 @@ uses
   Classes, SysUtils, TypInfo, DbgIntfBaseTypes, FpDbgClasses, FpDbgInfo,
   FPDbgController, FpDbgUtil, FpdMemoryTools, FpErrorMessages,
   FpPascalParser, FpPascalBuilder, tyfpcode.debug.payload,
-  tyfpcode.debugadapter.calls, tyfpcode.debugadapter.typeinfo;
+  tyfpcode.debugadapter.calls, tyfpcode.debugadapter.stacks,
+  tyfpcode.debugadapter.typeinfo;
 
 type
   TTyKeptKind = (tkkObject, tkkProperties, tkkRecord, tkkArray, tkkPointer);
@@ -47,6 +48,7 @@ type
 
   TTyKept = record
     Kind: TTyKeptKind;
+    Thread: Integer;
     Frame: Integer;
     Named: string;
     Place: string;
@@ -71,10 +73,14 @@ type
     FPlace: string;
     FSize: Integer;
     FPrinter: TFpPascalPrettyPrinter;
+    FStacks: TTyStacks;
+    FStopped: TDbgThread;
     FThread: TDbgThread;
     FTypes: TTyProgramTypes;
     FUnknown: TTyDebugClasses;
     procedure Enter(AContext: TFpDbgLocationContext);
+    function TakeThreadOf(const AKept: TTyKept): Boolean;
+    function ScopeOf(AFrame: Integer): TFpDbgSymbolScope;
     function Keep(const AKept: TTyKept): Integer;
     function PrintedText(AValue: TFpValue): string;
     function TypeNameOf(AValue: TFpValue): string;
@@ -135,11 +141,12 @@ type
       const AQuestion: TTyDebugQuestion): string;
   public
     constructor Create(AController: TDbgController;
-      AMemReader: TFpDbgMemReaderBase; AMemModel: TFpDbgMemModel;
-      AMemConvertor: TFpDbgMemConvertor);
+      AStacks: TTyStacks; AMemReader: TFpDbgMemReaderBase;
+      AMemModel: TFpDbgMemModel; AMemConvertor: TFpDbgMemConvertor);
     destructor Destroy; override;
-    procedure Use(AThread: TDbgThread);
+    procedure Use(AThread, AStopped: TDbgThread);
     procedure Forget;
+    function ThreadClassOf(AThread: TDbgThread; AFrame: Integer): string;
     procedure Declare(const ADeclared: TTyDebugDeclarations);
     function Locals(AFrame: Integer; out ALines: TTyDebugVariables): Boolean;
     function Evaluate(const AQuestion: TTyDebugQuestion; AFrame: Integer;
@@ -197,6 +204,7 @@ const
   GroupSize = 100;
   DeepestClass = 100;
   VmtField = '_vptr$';
+  ThreadBase = 'TThread';
   TextKinds = [skString, skAnsiString, skWideString];
   WritableKinds = [skInteger, skCardinal, skBoolean, skChar, skEnum, skSet,
     skFloat, skPointer];
@@ -278,8 +286,7 @@ begin
   inherited Create;
   FBook := ABook;
   FBefore := FBook.FPrinter.Context;
-  FScope := ABook.FController.CurrentProcess.FindSymbolScope(
-    ABook.FThread.ID, AFrame);
+  FScope := ABook.ScopeOf(AFrame);
   if FScope = nil then
   begin
     FReason := Format(ValueNoScope, [AFrame]);
@@ -328,11 +335,12 @@ begin
 end;
 
 constructor TTyValueBook.Create(AController: TDbgController;
-  AMemReader: TFpDbgMemReaderBase; AMemModel: TFpDbgMemModel;
-  AMemConvertor: TFpDbgMemConvertor);
+  AStacks: TTyStacks; AMemReader: TFpDbgMemReaderBase;
+  AMemModel: TFpDbgMemModel; AMemConvertor: TFpDbgMemConvertor);
 begin
   inherited Create;
   FController := AController;
+  FStacks := AStacks;
   FHung := TStringList.Create;
   FCalls := TTyProgramCalls.Create(AController, AMemReader, AMemModel,
     AMemConvertor);
@@ -347,9 +355,10 @@ begin
   inherited Destroy;
 end;
 
-procedure TTyValueBook.Use(AThread: TDbgThread);
+procedure TTyValueBook.Use(AThread, AStopped: TDbgThread);
 begin
   FThread := AThread;
+  FStopped := AStopped;
   FUnknown := nil;
   if FTypes = nil then
     FTypes := TTyProgramTypes.Create(FController.CurrentProcess);
@@ -361,7 +370,44 @@ end;
 procedure TTyValueBook.Enter(AContext: TFpDbgLocationContext);
 begin
   FPrinter.Context := AContext;
-  FCalls.Use(FThread, AContext);
+  FCalls.Use(FStopped, AContext);
+end;
+
+function TTyValueBook.ScopeOf(AFrame: Integer): TFpDbgSymbolScope;
+begin
+  if AFrame > 0 then
+    FStacks.Fill(FThread);
+  Result := FController.CurrentProcess.FindSymbolScope(FThread.ID, AFrame);
+end;
+
+function TTyValueBook.TakeThreadOf(const AKept: TTyKept): Boolean;
+begin
+  Result := FController.CurrentProcess.GetThread(AKept.Thread, FThread) and
+    Assigned(FThread);
+end;
+
+function TTyValueBook.ThreadClassOf(AThread: TDbgThread;
+  AFrame: Integer): string;
+var
+  Asked: TTyAsked;
+  Instance: TDBGPtr;
+  Info: TDBGPtr;
+begin
+  Result := '';
+  Use(AThread, FStopped);
+  Asked := TTyAsked.Create(Self, 'Self', AFrame, False);
+  try
+    if (Asked.Value = nil) or (Asked.Value.Kind <> skClass) then
+      Exit;
+    Instance := Asked.Value.AsCardinal;
+  finally
+    Asked.Free;
+  end;
+  Info := FTypes.TypeOfInstance(Instance);
+  while (Info <> 0) and not SameText(FTypes.TypeName(Info), ThreadBase) do
+    Info := FTypes.ParentType(Info);
+  if Info <> 0 then
+    Result := FTypes.ClassNameOf(Instance);
 end;
 
 procedure TTyValueBook.Forget;
@@ -380,6 +426,7 @@ function TTyValueBook.Keep(const AKept: TTyKept): Integer;
 begin
   SetLength(FKept, Length(FKept) + 1);
   FKept[High(FKept)] := AKept;
+  FKept[High(FKept)].Thread := FThread.ID;
   Result := Length(FKept);
 end;
 
@@ -747,7 +794,7 @@ var
   Scope: TFpDbgSymbolScope;
 begin
   ALines := nil;
-  Scope := FController.CurrentProcess.FindSymbolScope(FThread.ID, AFrame);
+  Scope := ScopeOf(AFrame);
   Result := (Scope <> nil) and (Scope.SymbolAtAddress <> nil);
   if not Result then
   begin
@@ -1537,7 +1584,9 @@ var
 begin
   ALines := Default(TTyDebugLines);
   AReason := ValueStale;
-  Result := (AOpening.Number > 0) and (AOpening.Number <= Length(FKept));
+  Result := (AOpening.Number > 0) and
+    (AOpening.Number <= Length(FKept)) and
+    TakeThreadOf(FKept[AOpening.Number - 1]);
   if not Result then
     Exit;
   AReason := '';
@@ -1579,8 +1628,10 @@ var
 begin
   ALines := Default(TTyDebugLines);
   AReason := ValueStale;
-  Result := (AOpening.Number > 0) and (AOpening.Number <= Length(FKept)) and
-    (FKept[AOpening.Number - 1].Kind = tkkProperties);
+  Result := (AOpening.Number > 0) and
+    (AOpening.Number <= Length(FKept)) and
+    (FKept[AOpening.Number - 1].Kind = tkkProperties) and
+    TakeThreadOf(FKept[AOpening.Number - 1]);
   if not Result then
     Exit;
   AReason := '';

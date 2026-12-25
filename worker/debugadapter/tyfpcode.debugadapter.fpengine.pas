@@ -10,7 +10,7 @@ uses
   FpDbgDwarf, FpDbgDwarfFreePascal, FpPascalParser, FpPascalBuilder,
   FpErrorMessages, DbgIntfBaseTypes,
   tyfpcode.debug.protocol, tyfpcode.debug.payload,
-  tyfpcode.debugadapter.values;
+  tyfpcode.debugadapter.stacks, tyfpcode.debugadapter.values;
 
 type
   TTyDebugWriter = class
@@ -53,6 +53,7 @@ type
     FMemReader: TTyEngineMemReader;
     FQueue: TThreadList;
     FQuickPause: Boolean;
+    FPauseThreadId: Integer;
     FPauseRequested: Boolean;
     FLoaderBreaks: Boolean;
     FRaiseBreakpoint: TFpDbgBreakpoint;
@@ -61,6 +62,7 @@ type
     FRunToFile: string;
     FRunToLine: Integer;
     FSessionId: string;
+    FStacks: TTyStacks;
     FStateLock: TCriticalSection;
     FStop: TTyDebugStop;
     FStopDecided: Boolean;
@@ -93,6 +95,10 @@ type
     procedure AnswerLines(const ARequest: TTyDebugRequest; ADone: Boolean;
       const ALines: TTyDebugLines; const AReason: string);
     function HasBook(const ARequest: TTyDebugRequest): Boolean;
+    function HasThread(const ARequest: TTyDebugRequest;
+      out AThread: TDbgThread): Boolean;
+    function DescribeThread(AThread: TDbgThread): TTyDebugThread;
+    procedure HandleThreads(const ARequest: TTyDebugRequest);
     procedure HandleDeclared(const ARequest: TTyDebugRequest);
     procedure HandleOpen(const ARequest: TTyDebugRequest);
     function IsIgnoredException(AObject: TDBGPtr;
@@ -108,6 +114,7 @@ type
     procedure HandleLaunch(const ARequest: TTyDebugRequest);
     procedure HandleBreakpoints(const ARequest: TTyDebugRequest);
     procedure HandleResume(const ARequest: TTyDebugRequest);
+    function LeavesForeignCode(AThread: TDbgThread): Boolean;
     procedure HandleStack(const ARequest: TTyDebugRequest);
     procedure HandleVariables(const ARequest: TTyDebugRequest);
     procedure HandleEvaluate(const ARequest: TTyDebugRequest);
@@ -152,6 +159,7 @@ resourcestring
   EngineNoScope = 'frame %d has no debug information. Project Options, ' +
     'Debugging, Write debug information turns it on.';
   EngineExited = 'the debug adapter exited.';
+  EngineThreadGone = 'this thread has ended.';
   EngineConditionFormat = 'the condition "%s" cannot be used: %s';
   EngineNotBoolean = 'it is not a Boolean.';
   EngineNoCodeFormat = 'line %d has no code.';
@@ -174,7 +182,8 @@ type
 
 const
   FpcVersionWithParentReference = $030200;
-  ValueVerbs = [dbgStack, dbgVariables, dbgEvaluate, dbgOpen, dbgRead];
+  ValueVerbs = [dbgStack, dbgVariables, dbgEvaluate, dbgOpen, dbgRead,
+    dbgThreads];
   GoingOnVerbs = [dbgContinue, dbgStepOver, dbgStepInto, dbgStepOut,
     dbgRunTo, dbgTerminate];
 
@@ -467,6 +476,8 @@ begin
       HandleResume(ARequest);
     dbgStack:
       HandleStack(ARequest);
+    dbgThreads:
+      HandleThreads(ARequest);
     dbgVariables:
       HandleVariables(ARequest);
     dbgEvaluate:
@@ -536,6 +547,7 @@ procedure TTyFpDebugEngine.ReleaseController;
 begin
   FreeBreakpointHandles;
   FreeAndNil(FBook);
+  FreeAndNil(FStacks);
   FreeAndNil(FController);
   FreeAndNil(FMemManager);
   FreeAndNil(FMemConvertor);
@@ -879,22 +891,43 @@ begin
   ReportStop;
 end;
 
+function TTyFpDebugEngine.LeavesForeignCode(
+  AThread: TDbgThread): Boolean;
+var
+  Entry: TDbgCallstackEntry;
+  Index: Integer;
+begin
+  Result := False;
+  if FStop.Reason = dsrException then
+    Exit;
+  FStacks.Fill(AThread);
+  for Index := 0 to AThread.CallStackEntryList.Count - 1 do
+  begin
+    Entry := AThread.CallStackEntryList[Index];
+    if (Entry.Line <= 0) or (Entry.SourceFile = '') then
+      Continue;
+    Result := Index > 0;
+    if Result then
+      FController.InitializeCommand(TDbgControllerRunToCmd.Create(
+        FController, [Entry.AnAddress]));
+    Exit;
+  end;
+end;
+
 procedure TTyFpDebugEngine.HandleResume(const ARequest: TTyDebugRequest);
 var
   Response: TTyDebugResponse;
+  Thread: TDbgThread;
 begin
-  if not ProcessAlive then
-  begin
-    Refuse(ARequest, EngineNoProgram);
+  if not HasThread(ARequest, Thread) then
     Exit;
-  end;
-  if FStopThreadId <> 0 then
-    FController.CurrentThreadId := FStopThreadId;
-  case ARequest.Verb of
-    dbgStepOver: FController.Next;
-    dbgStepInto: FController.Step;
-    dbgStepOut: FController.StepOut;
-  end;
+  FController.CurrentThreadId := Thread.ID;
+  if (ARequest.Verb = dbgContinue) or not LeavesForeignCode(Thread) then
+    case ARequest.Verb of
+      dbgStepOver: FController.Next;
+      dbgStepInto: FController.Step;
+      dbgStepOut: FController.StepOut;
+    end;
   Response := Answer(ARequest);
   Response.Reason := EngineResumed;
   FWriter.Send(Response);
@@ -912,6 +945,71 @@ begin
     Result := FController.CurrentProcess.MainThread;
 end;
 
+function TTyFpDebugEngine.HasThread(const ARequest: TTyDebugRequest;
+  out AThread: TDbgThread): Boolean;
+begin
+  AThread := StopThread;
+  Result := Assigned(AThread);
+  if not Result then
+  begin
+    Refuse(ARequest, EngineNoProgram);
+    Exit;
+  end;
+  if ARequest.ThreadId = 0 then
+    Exit;
+  Result := (ARequest.ThreadId = Int64(Integer(ARequest.ThreadId))) and
+    FController.CurrentProcess.GetThread(Integer(ARequest.ThreadId),
+    AThread) and Assigned(AThread);
+  if not Result then
+    Refuse(ARequest, EngineThreadGone);
+end;
+
+function TTyFpDebugEngine.DescribeThread(
+  AThread: TDbgThread): TTyDebugThread;
+var
+  Entry: TDbgCallstackEntry;
+  Index: Integer;
+begin
+  Result := Default(TTyDebugThread);
+  Result.Number := AThread.ID;
+  Result.Name := AThread.Name;
+  Result.IsMain := AThread = FController.CurrentProcess.MainThread;
+  Result.IsStopped := AThread.ID = FStopThreadId;
+  FStacks.Fill(AThread);
+  for Index := 0 to AThread.CallStackEntryList.Count - 1 do
+  begin
+    Entry := AThread.CallStackEntryList[Index];
+    if (Entry.Line <= 0) or (Entry.SourceFile = '') then
+      Continue;
+    if not Result.IsOwn then
+    begin
+      Result.IsOwn := True;
+      Result.FunctionName := Entry.FunctionName;
+      Result.FileName := Entry.SourceFile;
+      Result.Line := Entry.Line;
+    end;
+    if not Result.IsMain then
+      Result.ClassName_ := FBook.ThreadClassOf(AThread, Index);
+  end;
+end;
+
+procedure TTyFpDebugEngine.HandleThreads(const ARequest: TTyDebugRequest);
+var
+  Response: TTyDebugResponse;
+  Thread: TDbgThread;
+  Threads: TTyDebugThreads;
+begin
+  if not HasBook(ARequest) then
+    Exit;
+  Threads := nil;
+  for Thread in FController.CurrentProcess.ThreadMap do
+    if Thread.ID <> FPauseThreadId then
+      Threads := Concat(Threads, [DescribeThread(Thread)]);
+  Response := Answer(ARequest);
+  Response.Payload := EncodeDebugThreads(Threads);
+  FWriter.Send(Response);
+end;
+
 procedure TTyFpDebugEngine.HandleStack(const ARequest: TTyDebugRequest);
 var
   Entry: TDbgCallstackEntry;
@@ -921,13 +1019,9 @@ var
   Response: TTyDebugResponse;
   Thread: TDbgThread;
 begin
-  Thread := StopThread;
-  if not Assigned(Thread) then
-  begin
-    Refuse(ARequest, EngineNoProgram);
+  if not HasThread(ARequest, Thread) then
     Exit;
-  end;
-  Thread.PrepareCallStackEntryList;
+  FStacks.Fill(Thread);
   Printer := TFpPascalPrettyPrinter.Create(
     DBGPTRSIZE[FController.CurrentProcess.Mode]);
   try
@@ -955,17 +1049,13 @@ function TTyFpDebugEngine.HasBook(
 var
   Thread: TDbgThread;
 begin
-  Thread := StopThread;
-  Result := Assigned(Thread);
+  Result := HasThread(ARequest, Thread);
   if not Result then
-  begin
-    Refuse(ARequest, EngineNoProgram);
     Exit;
-  end;
   if FBook = nil then
-    FBook := TTyValueBook.Create(FController, FMemReader, FMemModel,
-      FMemConvertor);
-  FBook.Use(Thread);
+    FBook := TTyValueBook.Create(FController, FStacks, FMemReader,
+      FMemModel, FMemConvertor);
+  FBook.Use(Thread, StopThread);
 end;
 
 procedure TTyFpDebugEngine.AnswerLines(const ARequest: TTyDebugRequest;
@@ -1048,6 +1138,8 @@ begin
   Result := False;
   AReason := '';
   AValue := Default(TTyDebugValue);
+  if AFrame > 0 then
+    FStacks.Fill(AThread);
   Scope := FController.CurrentProcess.FindSymbolScope(AThread.ID, AFrame);
   Expression := TFpPascalExpression.Create(AExpression, Scope, True);
   try
@@ -1402,6 +1494,8 @@ var
 begin
   Result := False;
   AReason := '';
+  if AFrame > 0 then
+    FStacks.Fill(AThread);
   Scope := FController.CurrentProcess.FindSymbolScope(AThread.ID, AFrame);
   Expression := TFpPascalExpression.Create(AAssignment.Expression, Scope,
     True);
@@ -1460,13 +1554,7 @@ var
   Thread: TDbgThread;
   Value: TTyDebugValue;
 begin
-  Thread := StopThread;
-  if not Assigned(Thread) then
-  begin
-    Refuse(ARequest, EngineNoProgram);
-    Exit;
-  end;
-  if not HasBook(ARequest) then
+  if not HasBook(ARequest) or not HasThread(ARequest, Thread) then
     Exit;
   if DecodeDebugAssignment(ARequest.Payload, Assignment, Reason) then
     Assignment.Expression := FBook.PlaceToWrite(Assignment.Expression,
@@ -1508,6 +1596,8 @@ var
 begin
   if Assigned(FBook) then
     FBook.Forget;
+  if Assigned(FStacks) then
+    FStacks.Forget;
   FStop := Default(TTyDebugStop);
   FStopDecided := False;
   FStateLock.Acquire;
@@ -1576,10 +1666,14 @@ begin
   end;
   DropRunTo;
   Inc(FEpoch);
-  if FStop.Reason = dsrPause then
-    Thread := FController.CurrentProcess.MainThread
-  else
-    Thread := FController.CurrentThread;
+  Thread := FController.CurrentThread;
+  FPauseThreadId := 0;
+  if (FStop.Reason = dsrPause) and
+    (Thread <> FController.CurrentProcess.MainThread) then
+  begin
+    FPauseThreadId := Thread.ID;
+    Thread := FController.CurrentProcess.MainThread;
+  end;
   FStopThreadId := Thread.ID;
   FStop.ThreadId := Thread.ID;
   if FStop.FileName = '' then
@@ -1698,6 +1792,8 @@ begin
     Report.Payload := EncodeDebugBreakpointSet(BreakpointStates(Index));
     FWriter.Send(Report);
   end;
+  FreeAndNil(FStacks);
+  FStacks := TTyStacks.Create(FController.CurrentProcess);
   FLoaderBreaks := (SizeOf(Pointer) = 8) and
     (FController.CurrentProcess.Mode = dm32);
   FreeAndNil(FRaiseBreakpoint);

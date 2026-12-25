@@ -21,6 +21,7 @@ type
     FFactory: ITyProcessFactory;
     FNextCorrelation: Int64;
     FRunner: ITyProcessRunner;
+    FThread: Int64;
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
@@ -41,6 +42,7 @@ type
     function WaitForExit(ATimeoutMs: QWord): Boolean;
     procedure Stop;
     property BadLines: TStringList read FBadLines;
+    property Thread: Int64 read FThread write FThread;
   end;
 
   TDebugWorkerTests = class(TTestCase)
@@ -254,6 +256,7 @@ begin
   Request.Correlation := Result;
   Request.SessionId := 'test';
   Request.FrameId := AFrame;
+  Request.ThreadId := FThread;
   Request.Payload := APayload;
   FRunner.WriteLine(TTyDebugProtocol.EncodeRequest(Request));
 end;

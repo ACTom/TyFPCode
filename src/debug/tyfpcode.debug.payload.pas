@@ -13,7 +13,7 @@ const
 
 type
   TTyDebugStopReason = (dsrUnknown, dsrEntry, dsrBreakpoint, dsrStep,
-    dsrPause, dsrException, dsrCursor);
+    dsrPause, dsrException, dsrCursor, dsrMoved);
 
   TTyDebugBreakpointState = (dbsUnknown, dbsVerified, dbsPending, dbsFailed);
 
@@ -44,6 +44,26 @@ type
   end;
 
   TTyDebugFrames = array of TTyDebugFrame;
+
+  TTyDebugThread = record
+    Number: Int64;
+    Name: string;
+    ClassName_: string;
+    FunctionName: string;
+    FileName: string;
+    Line: Integer;
+    IsMain: Boolean;
+    IsOwn: Boolean;
+    IsStopped: Boolean;
+  end;
+
+  TTyDebugThreads = array of TTyDebugThread;
+
+  TTyDebugMove = record
+    FileName: string;
+    Line: Integer;
+    CrossesTry: Boolean;
+  end;
 
   TTyDebugLineKind = (dlkValue, dlkProperties, dlkInherited, dlkProperty,
     dlkElements);
@@ -98,6 +118,7 @@ type
     Name: string;
     TypeName: string;
     Reader: string;
+    Writer: string;
     IsIndexed: Boolean;
   end;
 
@@ -152,6 +173,12 @@ function DecodeDebugStop(const AText: string; out AStop: TTyDebugStop;
 function EncodeDebugFrames(const AFrames: TTyDebugFrames): string;
 function DecodeDebugFrames(const AText: string; out AFrames: TTyDebugFrames;
   out AReason: string): Boolean;
+function EncodeDebugThreads(const AThreads: TTyDebugThreads): string;
+function DecodeDebugThreads(const AText: string;
+  out AThreads: TTyDebugThreads; out AReason: string): Boolean;
+function EncodeDebugMove(const AMove: TTyDebugMove): string;
+function DecodeDebugMove(const AText: string; out AMove: TTyDebugMove;
+  out AReason: string): Boolean;
 function EncodeDebugVariables(const AVariables: TTyDebugVariables): string;
 function DecodeDebugVariables(const AText: string;
   out AVariables: TTyDebugVariables; out AReason: string): Boolean;
@@ -199,7 +226,7 @@ resourcestring
 const
   StopReasonNames: array[TTyDebugStopReason] of string =
     ('unknown', 'entry', 'breakpoint', 'step', 'pause', 'exception',
-    'cursor');
+    'cursor', 'moved');
   BreakpointStateNames: array[TTyDebugBreakpointState] of string =
     ('unknown', 'verified', 'pending', 'failed');
   LineKindNames: array[TTyDebugLineKind] of string =
@@ -511,6 +538,105 @@ begin
   end;
 end;
 
+function EncodeDebugThreads(const AThreads: TTyDebugThreads): string;
+var
+  Document, Item: TJSONObject;
+  List: TJSONArray;
+  Thread: TTyDebugThread;
+begin
+  Document := TJSONObject.Create;
+  try
+    List := TJSONArray.Create;
+    for Thread in AThreads do
+    begin
+      Item := TJSONObject.Create;
+      Item.Add('number', Thread.Number);
+      Item.Add('name', Utf8Safe(Thread.Name));
+      Item.Add('class', Utf8Safe(Thread.ClassName_));
+      Item.Add('function', Utf8Safe(Thread.FunctionName));
+      Item.Add('file', Utf8Safe(Thread.FileName));
+      Item.Add('line', Thread.Line);
+      Item.Add('main', Thread.IsMain);
+      Item.Add('own', Thread.IsOwn);
+      Item.Add('stopped', Thread.IsStopped);
+      List.Add(Item);
+    end;
+    Document.Add('threads', List);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugThreads(const AText: string;
+  out AThreads: TTyDebugThreads; out AReason: string): Boolean;
+var
+  Document, Item: TJSONObject;
+  Index: Integer;
+  List: TJSONArray;
+begin
+  AThreads := nil;
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    Result := ListOf(Document, 'threads', List, AReason);
+    if not Result then
+      Exit;
+    SetLength(AThreads, List.Count);
+    for Index := 0 to List.Count - 1 do
+    begin
+      Item := ItemObject(List, Index);
+      if not Assigned(Item) then
+        Continue;
+      AThreads[Index].Number := NumberOf(Item, 'number');
+      AThreads[Index].Name := TextOf(Item, 'name');
+      AThreads[Index].ClassName_ := TextOf(Item, 'class');
+      AThreads[Index].FunctionName := TextOf(Item, 'function');
+      AThreads[Index].FileName := TextOf(Item, 'file');
+      AThreads[Index].Line := NumberOf(Item, 'line');
+      AThreads[Index].IsMain := FlagOf(Item, 'main');
+      AThreads[Index].IsOwn := FlagOf(Item, 'own');
+      AThreads[Index].IsStopped := FlagOf(Item, 'stopped');
+    end;
+  finally
+    Document.Free;
+  end;
+end;
+
+function EncodeDebugMove(const AMove: TTyDebugMove): string;
+var
+  Document: TJSONObject;
+begin
+  Document := TJSONObject.Create;
+  try
+    Document.Add('file', Utf8Safe(AMove.FileName));
+    Document.Add('line', AMove.Line);
+    Document.Add('crosses', AMove.CrossesTry);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugMove(const AText: string; out AMove: TTyDebugMove;
+  out AReason: string): Boolean;
+var
+  Document: TJSONObject;
+begin
+  AMove := Default(TTyDebugMove);
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    AMove.FileName := TextOf(Document, 'file');
+    AMove.Line := NumberOf(Document, 'line');
+    AMove.CrossesTry := FlagOf(Document, 'crosses');
+  finally
+    Document.Free;
+  end;
+end;
+
 function LineKindFromName(const AName: string): TTyDebugLineKind;
 var
   Kind: TTyDebugLineKind;
@@ -787,6 +913,8 @@ begin
           ADeclarations[Index].Properties[Place].TypeName));
         Named.Add('reader', Utf8Safe(
           ADeclarations[Index].Properties[Place].Reader));
+        Named.Add('writer', Utf8Safe(
+          ADeclarations[Index].Properties[Place].Writer));
         Named.Add('indexed',
           ADeclarations[Index].Properties[Place].IsIndexed);
         Names.Add(Named);
@@ -838,6 +966,8 @@ begin
           TextOf(Named, 'type');
         ADeclarations[Index].Properties[Place].Reader :=
           TextOf(Named, 'reader');
+        ADeclarations[Index].Properties[Place].Writer :=
+          TextOf(Named, 'writer');
         ADeclarations[Index].Properties[Place].IsIndexed :=
           FlagOf(Named, 'indexed');
       end;

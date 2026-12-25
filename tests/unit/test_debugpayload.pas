@@ -13,6 +13,8 @@ type
     procedure ALaunchRoundTrips;
     procedure AStopRoundTrips;
     procedure FramesRoundTripInOrder;
+    procedure ThreadsRoundTrip;
+    procedure AMoveRoundTrips;
     procedure VariablesKeepTheirLineBreaks;
     procedure ALineKeepsWhatItIs;
     procedure ClassesWithoutKnownPropertiesAreNamed;
@@ -99,6 +101,52 @@ begin
   AssertEquals('with its line', 31, Decoded[0].Line);
   AssertEquals('a frame with no source keeps none', '', Decoded[1].FileName);
   AssertEquals('and its index', 1, Decoded[1].Index);
+end;
+
+procedure TDebugPayloadTests.ThreadsRoundTrip;
+var
+  Decoded, Threads: TTyDebugThreads;
+  Reason: string;
+begin
+  SetLength(Threads, 2);
+  Threads[0].Number := 5000000000;
+  Threads[0].Name := 'Loader';
+  Threads[0].ClassName_ := 'TLoader';
+  Threads[0].FunctionName := 'Execute';
+  Threads[0].FileName := 'D:\work\loader.pas';
+  Threads[0].Line := 52;
+  Threads[0].IsOwn := True;
+  Threads[1].Number := 7;
+  Threads[1].IsMain := True;
+  Threads[1].IsStopped := True;
+  AssertTrue('threads decode: ' + Reason, DecodeDebugThreads(
+    EncodeDebugThreads(Threads), Decoded, Reason));
+  AssertEquals(2, Length(Decoded));
+  AssertEquals(Int64(5000000000), Decoded[0].Number);
+  AssertEquals('Loader', Decoded[0].Name);
+  AssertEquals('TLoader', Decoded[0].ClassName_);
+  AssertEquals('Execute', Decoded[0].FunctionName);
+  AssertEquals('D:\work\loader.pas', Decoded[0].FileName);
+  AssertEquals(52, Decoded[0].Line);
+  AssertTrue('its own code', Decoded[0].IsOwn);
+  AssertFalse('it is not the main one', Decoded[0].IsMain);
+  AssertFalse('nor the stopped one', Decoded[0].IsStopped);
+  AssertTrue('the other one is', Decoded[1].IsMain and
+    Decoded[1].IsStopped and not Decoded[1].IsOwn);
+end;
+
+procedure TDebugPayloadTests.AMoveRoundTrips;
+var
+  Decoded, Move_: TTyDebugMove;
+  Reason: string;
+begin
+  Move_.FileName := 'D:\work\loader.pas';
+  Move_.Line := 52;
+  Move_.CrossesTry := True;
+  AssertTrue(DecodeDebugMove(EncodeDebugMove(Move_), Decoded, Reason));
+  AssertEquals(Move_.FileName, Decoded.FileName);
+  AssertEquals(52, Decoded.Line);
+  AssertTrue(Decoded.CrossesTry);
 end;
 
 procedure TDebugPayloadTests.VariablesKeepTheirLineBreaks;
@@ -228,6 +276,7 @@ begin
   Declared[0].Properties[0].Name := 'Items';
   Declared[0].Properties[0].TypeName := 'Integer';
   Declared[0].Properties[0].Reader := 'GetItem';
+  Declared[0].Properties[0].Writer := 'SetItem';
   Declared[0].Properties[0].IsIndexed := True;
   Declared[1].ClassName_ := 'TObject';
   AssertTrue(DecodeDebugDeclarations(EncodeDebugDeclarations(Declared),
@@ -238,6 +287,7 @@ begin
   AssertEquals('Items', Decoded[0].Properties[0].Name);
   AssertEquals('Integer', Decoded[0].Properties[0].TypeName);
   AssertEquals('GetItem', Decoded[0].Properties[0].Reader);
+  AssertEquals('SetItem', Decoded[0].Properties[0].Writer);
   AssertTrue(Decoded[0].Properties[0].IsIndexed);
 end;
 
