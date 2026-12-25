@@ -40,6 +40,7 @@ type
     FChanges: Integer;
     FPeeked: TTyDebugVariable;
     FPeekedExpression: string;
+    FDeclaredCount: Integer;
     FExitCode: Integer;
     FFrames: TTyDebugFrames;
     FKept: array of TTyDebugKeptAnswer;
@@ -113,6 +114,7 @@ type
     property Changes: Integer read FChanges;
     property Peeked: TTyDebugVariable read FPeeked;
     property PeekedExpression: string read FPeekedExpression;
+    property DeclaredCount: Integer read FDeclaredCount;
     property ExitCode: Integer read FExitCode;
     property Frames: TTyDebugFrames read FFrames;
     property Reason: string read FReason;
@@ -475,6 +477,7 @@ begin
       begin
         if not DecodeDebugExitCode(AResponse.Payload, FExitCode, Reason_) then
           FExitCode := 0;
+        FFrames := nil;
         FState := dcsExited;
       end;
     dbeBreakpoints:
@@ -515,6 +518,8 @@ begin
       FPeeked := Lines.Lines[0];
     Exit;
   end;
+  if (Pending.Verb = dbgDeclared) and (AResponse.Outcome = dbgOk) then
+    Inc(FDeclaredCount);
   if Pending.Verb = dbgSetValue then
   begin
     Inc(FSetCount);

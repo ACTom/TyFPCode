@@ -25,6 +25,7 @@ type
   TTyDebugValues = class
   private
     FAsked: TStringList;
+    FAwaited: Integer;
     FFrame: Integer;
     FIsStopped: Boolean;
     FLocals: TTyValueTree;
@@ -34,12 +35,14 @@ type
     FSymbols: TTySymbolIndex;
     FText: Int64;
     FTrees: TFPList;
+    FUnconfirmed: TTyDebugDeclarations;
     FWaiting: TTyClassPlaces;
     FWatched: TTyValueTree;
     function GetReads: Boolean;
     procedure SetReads(AReads: Boolean);
     procedure AskNames;
     procedure ClearAll(const ANote: string);
+    procedure DeclareNames;
     procedure NoteUnknown(const AUnknown: TTyDebugClasses);
     procedure TakeNames;
   public
@@ -228,8 +231,11 @@ begin
   begin
     FSession := FPort.FClient.SessionId;
     FAsked.Clear;
+    FAwaited := 0;
+    FUnconfirmed := nil;
     FWaiting := nil;
   end;
+  DeclareNames;
   FFrame := AFrame;
   FIsStopped := True;
   for Index := 0 to FTrees.Count - 1 do
@@ -271,6 +277,14 @@ begin
   FWaiting := nil;
 end;
 
+procedure TTyDebugValues.DeclareNames;
+begin
+  if FUnconfirmed = nil then
+    Exit;
+  FAwaited := FPort.FClient.DeclaredCount + 1;
+  FPort.FClient.Declare(FUnconfirmed);
+end;
+
 procedure TTyDebugValues.TakeNames;
 var
   Declared: TTyDebugDeclarations;
@@ -296,7 +310,8 @@ begin
         Found[Index].Properties[Place].IsIndexed;
     end;
   end;
-  FPort.FClient.Declare(Declared);
+  FUnconfirmed := Concat(FUnconfirmed, Declared);
+  DeclareNames;
   for Index := 0 to FTrees.Count - 1 do
     TTyValueTree(FTrees[Index]).NamesAreKnown;
 end;
@@ -323,6 +338,8 @@ begin
       Exit;
     end;
   end;
+  if FPort.FClient.DeclaredCount >= FAwaited then
+    FUnconfirmed := nil;
   TakeNames;
   for Index := 0 to FTrees.Count - 1 do
   begin
