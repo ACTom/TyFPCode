@@ -92,6 +92,8 @@ type
     function WordAt(AEditor: TATSynEdit; ALine, AX: Integer; out AStart,
       AStop: Integer): string;
     procedure Accept(ABrackets: Boolean);
+    function LineAt(AIndex: Integer): UnicodeString;
+    procedure OfferNear(const ACaret: TPoint);
     procedure AskCompletion;
     procedure AskSignature(AEditor: TATSynEdit);
     procedure BeginSession(AEditor: TATSynEdit; AAuto: Boolean);
@@ -165,7 +167,8 @@ implementation
 
 uses
   LCLType, Graphics, Math, tyfpcode.app.parameters,
-  tyfpcode.lang.contextbuilder,
+  tyfpcode.lang.contextbuilder, tyfpcode.lang.nearnames,
+  tyfpcode.lang.symbolscan,
   tyfpcode.debug.client, tyfpcode.ui.editorchange, tyfpcode.ui.theme,
   ATSynEdit_Commands, ATSynEdit_LineParts, ATSynEdit_Markers;
 
@@ -417,6 +420,8 @@ begin
   FSession := True;
   FWaiting := False;
   FModel.Open(IsMemberAccess(Before(AEditor)));
+  if IsPascal then
+    OfferNear(Caret);
   if IsPascal and not InUsesClause(LinesBefore(AEditor)) then
   begin
     if FPreferences.Flag(PrefHintKeywords) then
@@ -435,6 +440,56 @@ begin
       FOnReason(Reason);
   end;
   ShowList(False);
+end;
+
+function TTyCodeHints.LineAt(AIndex: Integer): UnicodeString;
+begin
+  Result := FEditor.Strings.Lines[AIndex];
+end;
+
+function KindTextOf(AKind: TTySymbolKind): string;
+begin
+  case AKind of
+    sykClass, sykRecord, sykInterface, sykType: Result := 'Type';
+    sykRoutine, sykMethod: Result := 'Procedure';
+    sykProperty: Result := 'Property';
+    sykConstant, sykEnumValue: Result := 'Const';
+  else
+    Result := 'Var';
+  end;
+end;
+
+procedure TTyCodeHints.OfferNear(const ACaret: TPoint);
+
+  procedure OfferOf(const AOwner: string; ANearness: TTyNearness);
+  var
+    Symbol: TTyScannedSymbol;
+  begin
+    for Symbol in FController.Symbols.DeclaredIn(
+      FController.Document.Path, AOwner) do
+      FModel.OfferNear(Symbol.Name, '', KindTextOf(Symbol.Kind), ANearness);
+  end;
+
+var
+  Head: string;
+  Near: TTyNearName;
+  Place: TTyNearPlace;
+begin
+  if not Assigned(FController.Document) then
+    Exit;
+  Head := Before(FEditor);
+  if FModel.MembersOnly and not SameText(TypedWord(Copy(Head, 1,
+    Length(Head) - Length(TypedWord(Head)) - 1)), 'self') then
+    Exit;
+  Place := NamesNear(@LineAt, ACaret.Y, ACaret.X);
+  if not FModel.MembersOnly then
+    for Near in Place.Names do
+      FModel.OfferNear(Near.Name, Near.Declaration, KindTextOf(Near.Kind),
+        nnLocal);
+  if Place.Owner <> '' then
+    OfferOf(Place.Owner, nnMember);
+  if not FModel.MembersOnly and not InUsesClause(LinesBefore(FEditor)) then
+    OfferOf('', nnUnit);
 end;
 
 procedure TTyCodeHints.AskCompletion;

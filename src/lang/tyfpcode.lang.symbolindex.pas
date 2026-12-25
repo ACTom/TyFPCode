@@ -105,6 +105,7 @@ type
     function UnitsMatching(const ATyped: string;
       ALimit: Integer = SymbolLimit): TTyUnitOffers;
     function UsedBy(const APath: string): TStringArray;
+    function DeclaredIn(const APath, AOwner: string): TTyScannedSymbols;
     function UnitNameOf(const APath: string): string;
     function IsReading: Boolean;
     function LibraryIsReading: Boolean;
@@ -1209,6 +1210,33 @@ begin
       AddOffer(Result, FLibrary[Place - Length(FUnits)].Name,
         FLibrary[Place - Length(FUnits)].Path, False);
   end;
+end;
+
+function TTySymbolIndex.DeclaredIn(const APath,
+  AOwner: string): TTyScannedSymbols;
+var
+  Count, Index: Integer;
+  Symbol: TTyScannedSymbol;
+  Symbols: TTyScannedSymbols;
+begin
+  Result := nil;
+  Symbols := nil;
+  Index := IndexOfDocument(APath);
+  if (Index >= 0) and FDocuments[Index].Known then
+    Symbols := FDocuments[Index].Scanned.Symbols
+  else
+    for Index := 0 to High(FUnits) do
+      if SameText(FUnits[Index].Path, APath) then
+        Symbols := FUnits[Index].Scanned.Symbols;
+  Count := 0;
+  SetLength(Result, Length(Symbols));
+  for Symbol in Symbols do
+    if SameText(Symbol.Owner, AOwner) and (Symbol.Kind <> sykUnit) then
+    begin
+      Result[Count] := Symbol;
+      Inc(Count);
+    end;
+  SetLength(Result, Count);
 end;
 
 function TTySymbolIndex.UsedBy(const APath: string): TStringArray;

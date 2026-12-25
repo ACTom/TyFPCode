@@ -37,6 +37,7 @@ type
     procedure AResponseIsRoutedToItsRequester;
     procedure AResponseCarriesTheKindThatAskedForIt;
     procedure AResponseForASupersededVersionIsDropped;
+    procedure NamesOutliveTheLettersTypedSince;
     procedure AResponseWithAnUnknownIdIsDiscardedNotDispatched;
     procedure PartialLinesAreBufferedUntilComplete;
     procedure PollNeverBlocksWhenTheWorkerIsSilent;
@@ -222,13 +223,26 @@ var
   Correlation: Int64;
 begin
   FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
-  Correlation := FClient.RequestAt(lrkCompletion, 'C:\fake\unit1.pas', 1, 1,
+  Correlation := FClient.RequestAt(lrkHover, 'C:\fake\unit1.pas', 1, 1,
     '', '');
   FClient.ChangeDocument('C:\fake\unit1.pas', 2, 'unit unit1; // edited');
   Reply(Correlation, loOk);
   AssertEquals('a result for the old version never reaches the caller', 0,
     FReceived.Count);
   AssertEquals('and it is counted as dropped', 1, FClient.DroppedStale);
+end;
+
+procedure TLangClientTests.NamesOutliveTheLettersTypedSince;
+var
+  Correlation: Int64;
+begin
+  FClient.OpenDocument('C:\fake\unit1.pas', 1, 'unit unit1;');
+  Correlation := FClient.RequestAt(lrkCompletion, 'C:\fake\unit1.pas', 1, 1,
+    '', '');
+  FClient.ChangeDocument('C:\fake\unit1.pas', 2, 'unit unit12;');
+  Reply(Correlation, loOk);
+  AssertEquals('whoever asked decides whether they still fit', 1,
+    FReceived.Count);
 end;
 
 procedure TLangClientTests.AResponseWithAnUnknownIdIsDiscardedNotDispatched;

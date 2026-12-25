@@ -27,6 +27,8 @@ type
     procedure AWholeWordComesFirst;
     procedure WhatWasChosenComesBack;
     procedure KeywordsAreThereAtOnce;
+    procedure NearNamesAreThereAtOnce;
+    procedure NearNamesComeBeforeAllOthers;
     procedure MembersHaveNoKeywords;
     procedure NothingTypedShowsNoKeywords;
     procedure OverloadsAreOneRow;
@@ -139,6 +141,36 @@ begin
   Offer('WhiteSpace', 'Var');
   Take;
   AssertEquals('the answer joins them', 'while WhiteSpace', Names('whi'));
+end;
+
+procedure TCompletionModelTests.NearNamesAreThereAtOnce;
+begin
+  FModel.OfferKeywords;
+  FModel.OfferNear('sum', 'sum: Integer', 'Var', nnLocal);
+  FModel.OfferNear('SubTotal', '', 'Procedure', nnMember);
+  AssertEquals('before any answer', 'sum SubTotal set shl shr specialize ' +
+    'string', Names('s'));
+  AssertEquals('and before a letter', 'sum SubTotal', Names(''));
+  Offer('Succ', 'Procedure', 9);
+  Offer('SUM', 'Var', 0);
+  Take;
+  AssertEquals('an answer does not list them twice', 'SUM SubTotal set ' +
+    'shl shr specialize string Succ', Names('s'));
+end;
+
+procedure TCompletionModelTests.NearNamesComeBeforeAllOthers;
+begin
+  FModel.OfferKeywords;
+  FModel.OfferNear('Unit_', '', 'Const', nnUnit);
+  FModel.OfferNear('Until_', '', 'Var', nnLocal);
+  FModel.OfferNear('Union', '', 'Var', nnMember);
+  Offer('UnlockAll', 'Procedure', 2, 3);
+  Take;
+  AssertEquals('the nearest first, then keywords, then what others ' +
+    'declare, however well it fits', 'Until_ Union Unit_ unit until ' +
+    'UnlockAll', Names('un'));
+  AssertEquals('a whole word stays first', 'until', Copy(Names('until'), 1,
+    5));
 end;
 
 procedure TCompletionModelTests.MembersHaveNoKeywords;

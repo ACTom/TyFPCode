@@ -444,7 +444,7 @@ begin
   FBook.Switch(PrefHintSyntax, PrefHintSyntaxTitle, PrefHintSyntaxDetail,
     True);
   FBook.Number(PrefHintLetters, PrefHintLettersTitle, '', 1, 1, 9);
-  FBook.Number(PrefHintDelay, PrefHintDelayTitle, PrefHintDelayDetail, 150,
+  FBook.Number(PrefHintDelay, PrefHintDelayTitle, PrefHintDelayDetail, 0,
     0, 5000);
   FBook.Number(PrefHintInfoDelay, PrefHintInfoDelayTitle,
     PrefHintInfoDelayDetail, 500, 100, 5000);
