@@ -13,6 +13,7 @@ type
   TDebugValueCase = class(TTestCase)
   private
     FArgument: string;
+    FFirstLine: string;
     FFrame: Integer;
     FHarness: TTyDebugHarness;
     FRoot: string;
@@ -32,6 +33,7 @@ type
     function Properties(const ALine: TTyDebugVariable): TTyDebugVariable;
     function Read(const ALine: TTyDebugVariable; const ANames: array of string;
       AAgain: Boolean = False): string;
+    procedure GoOnToTheLine;
     procedure StopInside;
     function DebugFormat: string; virtual;
     procedure SetUp; override;
@@ -67,6 +69,7 @@ type
     procedure ASpecialisedClassShowsItsOwnFields;
     procedure PropertiesAreReadWhereAnExceptionStopped;
     procedure PropertiesAreReadInACallersFrame;
+    procedure AnArrayThatGrowsIsSeenToGrow;
     procedure AFormattedValueCanBeChanged;
     procedure WhatWaitsForAStepIsLetGo;
     procedure NumbersEndWithTheStop;
@@ -135,7 +138,8 @@ begin
   FreeAndNil(CompiledObjects);
 end;
 
-function StopLine: Integer;
+function StopLine(const ASnippet: string =
+  'AShape.Count := Turn;'): Integer;
 var
   Text: TStringList;
 begin
@@ -143,7 +147,7 @@ begin
   try
     Text.LoadFromFile(ObjectsSource);
     for Result := 1 to Text.Count do
-      if Pos('AShape.Count := Turn;', Text[Result - 1]) > 0 then
+      if Pos(ASnippet, Text[Result - 1]) > 0 then
         Exit;
   finally
     Text.Free;
@@ -182,6 +186,11 @@ begin
   Places.FileName := ObjectsSource;
   SetLength(Places.Lines, 1);
   Places.Lines[0].Line := StopLine;
+  if FFirstLine <> '' then
+  begin
+    SetLength(Places.Lines, 2);
+    Places.Lines[1].Line := StopLine(FFirstLine);
+  end;
   FHarness.Ask(dbgBreakpoints, EncodeDebugBreakpointSet(Places), Answer);
   Launch := Default(TTyDebugLaunch);
   Launch.ExecutablePath := ObjectsPath(DebugFormat);
@@ -195,7 +204,21 @@ begin
     AssertTrue('it stops', FHarness.NextEvent(Answer));
   until Answer.Event = dbeStopped;
   AssertTrue(DecodeDebugStop(Answer.Payload, Stop, Reason));
-  AssertEquals('on the line', StopLine, Stop.Line);
+  if FFirstLine <> '' then
+    AssertEquals('on the first line', StopLine(FFirstLine), Stop.Line)
+  else
+    AssertEquals('on the line', StopLine, Stop.Line);
+end;
+
+procedure TDebugValueCase.GoOnToTheLine;
+var
+  Answer: TTyDebugResponse;
+begin
+  AssertTrue(FHarness.Ask(dbgContinue, '', Answer));
+  repeat
+    AssertTrue('it stops again', FHarness.NextEvent(Answer));
+  until Answer.Event in [dbeStopped, dbeExited];
+  AssertTrue('at the next line', Answer.Event = dbeStopped);
 end;
 
 function TDebugValueCase.Lines(AVerb: TTyDebugVerb;
@@ -832,6 +855,18 @@ begin
   AssertEquals('6', Asked('Whole.Scaled(2)', True, True));
   FFrame := 0;
   AssertEquals('the program is as it was', '299', Asked('Turn'));
+end;
+
+procedure TDebugValueTests.AnArrayThatGrowsIsSeenToGrow;
+begin
+  FFirstLine := 'Any := 12;';
+  StopInside;
+  AssertEquals('(no items)', Local('Many').Value);
+  AssertEquals('(no items)', Asked('Many'));
+  GoOnToTheLine;
+  AssertEquals('(0, 0, 0, 0, 0, 0, ...) 250 items', Local('Many').Value);
+  AssertEquals(3, Length(Open(Local('Many')).Lines));
+  AssertEquals('an object made since', '21', Asked('Bag.FThing'));
 end;
 
 procedure TDebugValueTests.AFormattedValueCanBeChanged;
