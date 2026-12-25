@@ -126,7 +126,7 @@ type
     procedure BuildAllIsOnTheCaptionRow;
     procedure ANewUntrackedFileAppears;
     procedure OpenOnAPackageOpensItsFile;
-    procedure ALoneProjectBesideAGroupIsShown;
+    procedure AProjectOutsideTakesThePlaceOfTheGroup;
   end;
 
 implementation
@@ -1786,7 +1786,7 @@ begin
     Assigned((Child('ProjectsCollapseAllButton') as TTySpeedButton).OnClick));
 end;
 
-procedure TMainFormStructuredTests.ALoneProjectBesideAGroupIsShown;
+procedure TMainFormStructuredTests.AProjectOutsideTakesThePlaceOfTheGroup;
 begin
   OpenTwoProjectGroup;
   WriteGroupProject('extra');
@@ -1797,8 +1797,7 @@ begin
     ProjectNode('extra.lpi').Text);
   AssertTrue('and drawn bold, as the active project',
     ProjectEmphasised('extra.lpi'));
-  AssertEquals('and the group''s first project is still loaded', 'app.lpi',
-    ProjectNode('app.lpi').Text);
+  AssertEquals('and stands alone', '', FForm.Controller.GroupPath);
 end;
 
 procedure TMainFormStructuredTests.OpenOnAPackageOpensItsFile;

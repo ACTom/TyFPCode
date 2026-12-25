@@ -393,6 +393,7 @@ type
     FSourceRoot: string;
     FDebugViewChanges: Integer;
     FDebugViewState: TTyDebugClientState;
+    FSwitching: Boolean;
     FTerminalControl: TControl;
     FTerminalLastLinkReport: string;
     FTerminalLastLinkOpen: string;
@@ -464,6 +465,8 @@ type
     procedure AfterGroupOpened(const APath: string);
     procedure AfterPackageOpened(const APath: string);
     procedure RefreshProjectExplorer;
+    function LeaveProjectFor(const APath: string): Boolean;
+    procedure ReleaseWorkspace;
     procedure RefreshOutline;
     procedure RefreshFilesFolder;
     procedure HandleFilesOpen(Sender: TObject; const APath: string);
@@ -972,6 +975,8 @@ type
     procedure OpenQuickPick(AList: TTyQuickPickList);
     procedure CloseQuickPick;
     function QuickPickShowing: Boolean;
+    procedure OpenCreatedProject(const APath: string);
+    function WorkspaceRoot: string;
     procedure StartRename;
     function RenameBoxShowing: Boolean;
     function QuickPickTitlesForTest: TStringArray;
@@ -1219,6 +1224,9 @@ resourcestring
     'such as %s.';
   CommandNothingToSave = 'The file has no changes to save.';
   CommandNeedsTab = 'No tab is open.';
+  TerminalDefaultShell = 'Default Shell';
+  SwitchWhileRunningFormat = 'Something is still running or being ' +
+    'debugged: %s'#10'Stop it and open the other project?';
   CommandNeedsProject = 'Open a project first.';
   CommandNeedsPascalFile = 'Available for a file of Pascal source.';
   CommandNeedsDesign = 'Available while a form is shown in Design.';
@@ -6171,8 +6179,69 @@ begin
     (AEditor.Carets[0].PosY >= AEditor.Strings.Count) then
     Exit;
   Line := AEditor.Strings.Lines[AEditor.Carets[0].PosY];
+function TMainForm.LeaveProjectFor(const APath: string): Boolean;
+var
+  Index: Integer;
+begin
+  Result := True;
+  if not FWorkspace.IsOpen or FController.IsOpenHere(APath) or
+    not FController.CanReadProject(APath) then
+    Exit;
+  if FController.HasProjects then
+  begin
+    if (FController.Debugging or FController.HasActiveOperations) and
+      not FDialogs.AskConfirmation(Format(SwitchWhileRunningFormat,
+      [FController.ActiveOperationNames])) then
+      Exit(False);
+    SaveSession;
+    FSwitching := True;
+    try
+      for Index := FEditorTabs.Count - 1 downto 0 do
+        if (FEditorTabs[Index].Kind <> etkWelcome) and
+          not CloseTab(Index) then
+          Exit(False);
+    finally
+      FSwitching := False;
+    end;
+  end
+  else
+    SaveSession;
+  ReleaseWorkspace;
+end;
+
+function TMainForm.WorkspaceRoot: string;
+begin
+  Result := FWorkspace.Root;
+end;
+
+procedure TMainForm.ReleaseWorkspace;
+begin
+  FController.LeaveWorkspace;
+  FreeAndNil(FJournal);
+  FreeAndNil(FSession);
+  FreeAndNil(FSourceRefresh);
+  FSourceFolder := '';
+  FSourceRoot := '';
+  FVcsDesk.LeaveRepository;
+  FSearchFrame.Forget;
+  FreeAndNil(FPlaces);
+  FPlaces := TTyPlaceHistory.Create;
+  FWorkspace.Close;
+end;
+
+procedure TMainForm.OpenCreatedProject(const APath: string);
+begin
+  if FController.GroupPath <> '' then
+    FController.AddToGroup(APath);
+  OpenDocument(APath);
+end;
+
   Caret := AEditor.Carets[0].PosX;
   if Caret > Length(Line) then
+  if (SameText(ExtractFileExt(APath), GroupFileExtension) or
+    SameText(ExtractFileExt(APath), ProjectFileExtension)) and
+    not LeaveProjectFor(APath) then
+    Exit(False);
     Caret := Length(Line);
   if Caret < 0 then
     Caret := 0;
@@ -8710,7 +8779,7 @@ var
   Groups: TStringList;
   Index: Integer;
 begin
-  if not Assigned(FSession) or not Assigned(FController) then
+  if FSwitching or not Assigned(FSession) or not Assigned(FController) then
     Exit;
   FSession.Capture(FController.Documents);
   FSession.CaptureNotes(SessionNoteEncoding, FController.KeptCodings);
@@ -8925,7 +8994,7 @@ begin
   if Path <> '' then
   begin
     NoteProjectsFolder(Path);
-    OpenDocument(Path);
+    OpenCreatedProject(Path);
   end;
   if FController.ProjectRevision <> FSeenProjectRevision then
   begin

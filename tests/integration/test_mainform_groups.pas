@@ -29,7 +29,7 @@ type
     procedure ASecondProjectAsksForAGroupFirst;
     procedure TheTreeMenuOffersWhatFits;
     procedure ProjectsMoveAndLeaveFromTheMenu;
-    procedure AProjectOutsideStandsOutside;
+    procedure APackageOutsideStandsOutside;
     procedure TheGroupIsThereAfterARestart;
     procedure PackageOptionsAreChangedInTheDialog;
     procedure CancelLeavesThePackage;
@@ -228,22 +228,20 @@ begin
     'beta.lpi'));
 end;
 
-procedure TMainFormGroupTests.AProjectOutsideStandsOutside;
+procedure TMainFormGroupTests.APackageOutsideStandsOutside;
 begin
   OpenGroup;
-  MakeProject('gamma');
-  AssertTrue(Form.OpenDocument(Root + 'gamma' + PathDelim + 'gamma.lpi'));
+  WriteTestFile(Root + 'extra.lpk', StringReplace(ReadTestFile(Root +
+    'lib' + PathDelim + 'sample.lpk'), 'sample', 'extra', [rfReplaceAll]));
+  AssertTrue(Form.OpenDocument(Root + 'extra.lpk'));
   AssertEquals('beside the group',
-    'work.lpg|-alpha.lpi|-beta.lpi|-sample.lpk|gamma.lpi|', TreeTexts);
-  Choose('gamma.lpi');
+    'work.lpg|-alpha.lpi|-beta.lpi|-sample.lpk|extra.lpk|', TreeTexts);
+  Choose('extra.lpk');
   AssertTrue('the menu offers to take it in',
     Form.ProjectsFrame.JoinGroupItem.Visible);
   Form.ProjectsFrame.JoinGroupItem.OnClick(nil);
-  AssertEquals('work.lpg|-alpha.lpi|-beta.lpi|-sample.lpk|-gamma.lpi|',
+  AssertEquals('work.lpg|-alpha.lpi|-beta.lpi|-sample.lpk|-extra.lpk|',
     TreeTexts);
-  Run('workbench.group.close');
-  AssertEquals('the open project stays', 'gamma.lpi|', Copy(TreeTexts, 3,
-    MaxInt));
 end;
 
 procedure TMainFormGroupTests.TheGroupIsThereAfterARestart;

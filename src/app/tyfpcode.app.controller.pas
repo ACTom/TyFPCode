@@ -903,6 +903,10 @@ type
     function GroupPath: string;
     function IsGroupTarget(const APath: string): Boolean;
     function IsIdle: Boolean;
+    function HasProjects: Boolean;
+    function IsOpenHere(const APath: string): Boolean;
+    function CanReadProject(const APath: string): Boolean;
+    procedure LeaveWorkspace;
     function HasActiveOperations: Boolean;
     function ActiveOperationNames: string;
     property OutsideOperation: string read FOutsideOperation
@@ -8490,6 +8494,59 @@ begin
         Exit;
   FGraph.ExtractPackage(Package);
   Package.Free;
+end;
+
+function TAppController.HasProjects: Boolean;
+begin
+  Result := Assigned(FProject) or (FGraph.GroupCount > 0);
+end;
+
+function TAppController.IsOpenHere(const APath: string): Boolean;
+begin
+  Result := Assigned(FindLoadedProject(APath)) or IsGroupTarget(APath) or
+    ((FGraph.GroupCount > 0) and SameProjectPath(GroupPath, APath));
+end;
+
+function TAppController.CanReadProject(const APath: string): Boolean;
+var
+  Group: TTyProjectGroup;
+  Opened: TTyProject;
+  Reason: string;
+begin
+  if SameText(ExtractFileExt(APath), '.lpg') then
+  begin
+    Result := TTyLpgProvider.TryOpen(APath, Group, Reason);
+    if Result then
+      Group.Free;
+    Exit;
+  end;
+  Result := TTyLpiProvider.TryOpen(APath, Opened, Reason);
+  if Result then
+    Opened.Free;
+end;
+
+procedure TAppController.LeaveWorkspace;
+var
+  Package: TTyPackage;
+begin
+  StopDebugging;
+  StopActiveOperation;
+  CloseGroup;
+  if Assigned(FProject) then
+    CloseProject;
+  while FGraph.PackageCount > 0 do
+  begin
+    Package := FGraph.Packages[0];
+    FGraph.ExtractPackage(Package);
+    Package.Free;
+  end;
+  FBookmarks.RemoveAll('');
+  FBreakpoints.RemoveAll('');
+  SetWatchList([]);
+  KeepCodings([]);
+  ClearTaskDeclarations;
+  FTaskWorkspaceRoot := '';
+  FTasksError := '';
 end;
 
 procedure TAppController.CloseGroup;
