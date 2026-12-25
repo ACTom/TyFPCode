@@ -1511,11 +1511,14 @@ begin
     Refuse(ARequest, Reason);
     Exit;
   end;
-  FController.CurrentThreadId := Thread.ID;
-  if Assigned(FBook) then
-    FBook.Forget;
-  if FController.CurrentProcess.GlobalCache <> nil then
-    FController.CurrentProcess.GlobalCache.Clear;
+  if FStop.Reason = dsrMoved then
+  begin
+    FController.CurrentThreadId := Thread.ID;
+    if Assigned(FBook) then
+      FBook.Forget;
+    if FController.CurrentProcess.GlobalCache <> nil then
+      FController.CurrentProcess.GlobalCache.Clear;
+  end;
   Response := Answer(ARequest);
   Response.Reason := EngineMoved;
   FWriter.Send(Response);
