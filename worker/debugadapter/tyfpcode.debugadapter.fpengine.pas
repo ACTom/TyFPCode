@@ -932,14 +932,14 @@ var
   Response: TTyDebugResponse;
   WillGoOn: Boolean;
 begin
-  if ADone then
+  Response := Answer(ARequest);
+  Response.Payload := EncodeDebugLines(ALines);
+  if not ADone then
   begin
-    Response := Answer(ARequest);
-    Response.Payload := EncodeDebugLines(ALines);
-    FWriter.Send(Response);
-  end
-  else
-    Refuse(ARequest, AReason);
+    Response.Outcome := dbgProtocolError;
+    Response.Reason := AReason;
+  end;
+  FWriter.Send(Response);
   if not FBook.Calls.HasEnded then
     Exit;
   FController.SendEvents(WillGoOn);

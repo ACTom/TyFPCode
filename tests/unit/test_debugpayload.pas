@@ -179,12 +179,14 @@ var
   Reason: string;
 begin
   Question.Expression := 'Items[1] = ''{''';
+  Question.AsType := 'TShape';
   Question.Reads := True;
   Question.Calls := False;
   Question.Whole := True;
   AssertTrue(DecodeDebugQuestion(EncodeDebugQuestion(Question), Decoded,
     Reason));
   AssertEquals(Question.Expression, Decoded.Expression);
+  AssertEquals('TShape', Decoded.AsType);
   AssertTrue(Decoded.Reads and not Decoded.Calls and Decoded.Whole);
   AssertTrue(DecodeDebugQuestion('Count + 1', Decoded, Reason));
   AssertEquals('Count + 1', Decoded.Expression);

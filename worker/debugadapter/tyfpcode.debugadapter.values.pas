@@ -38,6 +38,7 @@ type
     First: Int64;
     Count: Int64;
     Properties: TTyKnownProperties;
+    IsForced: Boolean;
   end;
 
   TTyValueBook = class
@@ -98,6 +99,8 @@ type
       out AInstance: TDBGPtr; out AReason: string): Boolean;
     function WithProperties(const AText: string; AFrame: Integer;
       const AQuestion: TTyDebugQuestion): string;
+    function TryViewAs(const AType: string; AFrame, ALimit: Integer;
+      var ALine: TTyDebugVariable; out AReason: string): Boolean;
   public
     constructor Create(AController: TDbgController;
       AMemReader: TFpDbgMemReaderBase; AMemModel: TFpDbgMemModel;
@@ -141,6 +144,8 @@ resourcestring
   ValueStale = 'the program has gone on since.';
   ValueNoScope = 'frame %d has no debug information.';
   ValueNotRead = '...';
+  ValueNoType = 'there is no type %s.';
+  ValueForced = '(not its class)';
   ValueNeedsBrackets = 'write %s() to call it.';
   ValueIndexed = '%s[...]';
   ValueNoDebugInfo = 'the class %s has no debug information.';
@@ -829,7 +834,7 @@ begin
     Place := PlaceOf(AKept.Instance, AKept.RealClass, AKept.Frame);
   Deeper := AKept;
   Deeper.Place := Place;
-  if AKept.Level = '' then
+  if (AKept.Level = '') and not AKept.IsForced then
   begin
     Deeper.Kind := tkkProperties;
     Deeper.Properties := PropertiesOf(AKept.Instance, Place, AKept.Frame);
@@ -1634,6 +1639,48 @@ begin
   end;
 end;
 
+function TTyValueBook.TryViewAs(const AType: string; AFrame,
+  ALimit: Integer; var ALine: TTyDebugVariable;
+  out AReason: string): Boolean;
+var
+  Ancestor, Place: string;
+  Instance: TDBGPtr;
+  IsAncestor: Boolean;
+  Viewed: TTyDebugVariable;
+begin
+  Instance := 0;
+  if (ALine.Number > 0) and
+    (FKept[ALine.Number - 1].Kind = tkkObject) then
+    Instance := FKept[ALine.Number - 1].Instance;
+  if Instance = 0 then
+  begin
+    Place := AType + '(' + ALine.Expression + ')';
+    Result := TryDirect(Place, Place, AFrame, False, ALimit, Viewed,
+      Instance, AReason);
+    if Result then
+      ALine := Viewed;
+    Exit;
+  end;
+  Place := Format('%s($%x)', [AType, Instance]);
+  Result := TryDirect(Place, Place, AFrame, False, ALimit, Viewed, Instance,
+    AReason);
+  if not Result then
+  begin
+    AReason := Format(ValueNoType, [AType]);
+    Exit;
+  end;
+  IsAncestor := SameText(AType, ALine.RealType);
+  for Ancestor in ALine.Ancestors do
+    IsAncestor := IsAncestor or SameText(Ancestor, AType);
+  FKept[ALine.Number - 1].Place := Place;
+  FKept[ALine.Number - 1].RealClass := AType;
+  FKept[ALine.Number - 1].IsForced := not IsAncestor;
+  ALine.RealType := AType;
+  ALine.Value := '{' + AType + '}';
+  if not IsAncestor then
+    ALine.Value := ALine.Value + ' ' + ValueForced;
+end;
+
 procedure SplitFormat(const AText: string; out AExpression,
   AFormat: string);
 var
@@ -1705,6 +1752,8 @@ begin
     end;
   end;
   ALines.Unknown := FUnknown;
+  if Result and (AQuestion.AsType <> '') then
+    Result := TryViewAs(AQuestion.AsType, AFrame, Limit, Line, AReason);
   if not Result then
     Exit;
   Line.Name := AQuestion.Expression;

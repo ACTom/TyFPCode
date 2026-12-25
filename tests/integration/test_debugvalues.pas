@@ -50,6 +50,7 @@ type
     procedure NothingIsCalledUnasked;
     procedure FunctionsAreCalledWhenWrittenOut;
     procedure AFormatFollowsAComma;
+    procedure AValueIsViewedAsAnotherType;
     procedure ALongTextIsCutUnlessAskedFor;
     procedure NumbersEndWithTheStop;
     procedure AFieldOfOneNameInTwoClassesIsTold;
@@ -249,6 +250,7 @@ function TDebugValueTests.Ask(const AExpression: string; AReads, ACalls,
 var
   Question: TTyDebugQuestion;
 begin
+  Question := Default(TTyDebugQuestion);
   Question.Expression := AExpression;
   Question.Reads := AReads;
   Question.Calls := ACalls;
@@ -614,6 +616,45 @@ begin
   AssertEquals('5', Asked('Grid[1, 2]'));
   AssertEquals('7', Named(Open(Ask('@Place.X, 2').Lines[0]), '[0]').Value);
   AssertEquals('8', Named(Open(Ask('@Place.X, 2').Lines[0]), '[1]').Value);
+end;
+
+procedure TDebugValueTests.AValueIsViewedAsAnotherType;
+
+  function Viewed(const AExpression, AType: string): TTyDebugVariable;
+  var
+    Question: TTyDebugQuestion;
+  begin
+    Question := Default(TTyDebugQuestion);
+    Question.Expression := AExpression;
+    Question.AsType := AType;
+    Question.Reads := True;
+    Result := Lines(dbgEvaluate, EncodeDebugQuestion(Question)).Lines[0];
+  end;
+
+var
+  Answer: TTyDebugResponse;
+  Line: TTyDebugVariable;
+  Question: TTyDebugQuestion;
+begin
+  StopInside;
+  Line := Viewed('Sender', 'TShape');
+  AssertEquals('{TShape}', Line.Value);
+  AssertEquals('from there on', 'Properties FCount FName FNext FOnMove ' +
+    'FPlace FShade FShades Notes TInterfacedObject', Names(Open(Line)));
+  AssertEquals('3', Named(Open(Line), 'FCount').Value);
+  Line := Viewed('Sender', 'TStringList');
+  AssertEquals('{TStringList} (not its class)', Line.Value);
+  AssertTrue('without its properties', Pos('Properties',
+    Names(Open(Line))) = 0);
+  AssertEquals('an address', '{TSquare}', Viewed('Loose', 'TShape').Value);
+  AssertEquals('X Y', Names(Open(Viewed('Pointer(@Place)', 'PPlace'))));
+  AssertEquals('a number', 'shDark', Viewed('Turn - 298', 'TShade').Value);
+  Question := Default(TTyDebugQuestion);
+  Question.Expression := 'Sender';
+  Question.AsType := 'TNothing';
+  AssertTrue(FHarness.Ask(dbgEvaluate, EncodeDebugQuestion(Question),
+    Answer));
+  AssertEquals('there is no type TNothing.', Answer.Reason);
 end;
 
 procedure TDebugValueTests.ALongTextIsCutUnlessAskedFor;
