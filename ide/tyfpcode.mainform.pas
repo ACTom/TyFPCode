@@ -32,7 +32,7 @@ uses
   tyfpcode.ui.designdesk, tyfpcode.app.designerpackages,
   tyfpcode.ui.designerpackages,
   tyfpcode.ui.objectinspector, tyfpcode.ui.componentpalette,
-  tyfpcode.term.session,
+  tyControls.DropButtons, tyfpcode.term.session, tyfpcode.term.shells,
   tyfpcode.term.tabs,
   tyfpcode.term.tools,
   tyfpcode.vcs.merge, tyfpcode.vcs.snapshot, tyfpcode.vcs.gitrunner,
@@ -243,7 +243,11 @@ type
     FTerminalBehindConPty: Boolean;
     FToolchainAnnounced: Boolean;
     FTerminalTabs: TTyTerminalTabList;
-    FTerminalNewButton: TTySpeedButton;
+    FTerminalNewButton: TTyDropDownButton;
+    FTerminalMenu: TTyPopupMenu;
+    FTerminalLeftEmpty: Boolean;
+    FTerminalShells: TTyShellProfileArray;
+    FTerminalToClose: Integer;
     FTerminalCloseButton: TTySpeedButton;
     FTerminalRenameEdit: TTyEdit;
     FTerminalRenameButton: TTySpeedButton;
@@ -389,11 +393,11 @@ type
     FTestingFrame: TTyTestingFrame;
     FTestingWin: TTyToolWindow;
     FVcsOperation: string;
+    FSwitching: Boolean;
     FSourceFolder: string;
     FSourceRoot: string;
     FDebugViewChanges: Integer;
     FDebugViewState: TTyDebugClientState;
-    FSwitching: Boolean;
     FTerminalControl: TControl;
     FTerminalLastLinkReport: string;
     FTerminalLastLinkOpen: string;
@@ -461,12 +465,12 @@ type
     procedure SaveSession;
     procedure AnnounceDiscoveredToolchain;
     procedure AfterDocumentOpened(const APath: string);
+    function LeaveProjectFor(const APath: string): Boolean;
+    procedure ReleaseWorkspace;
     procedure AfterProjectOpened(const APath: string);
     procedure AfterGroupOpened(const APath: string);
     procedure AfterPackageOpened(const APath: string);
     procedure RefreshProjectExplorer;
-    function LeaveProjectFor(const APath: string): Boolean;
-    procedure ReleaseWorkspace;
     procedure RefreshOutline;
     procedure RefreshFilesFolder;
     procedure HandleFilesOpen(Sender: TObject; const APath: string);
@@ -654,6 +658,14 @@ type
     procedure TakeSettingsOfTheFile;
     procedure RunAutoSave;
     function ShellProfile: TTyShellProfile;
+    procedure StartTerminal(const AShell: TTyShellProfile);
+    procedure StartFirstTerminal;
+    procedure CloseTerminal(AIndex: Integer);
+    procedure CloseEndedTerminals;
+    procedure FollowTerminals;
+    procedure HandleTerminalMenu(Sender: TObject);
+    procedure HandleTerminalShell(Sender: TObject);
+    procedure HandleTerminalDefault(Sender: TObject);
     procedure AskCommand(const AId: string; var AState: TTyCommandState);
     procedure FillMenuList(const AList: string; out AItems: TTyMenuListItems);
     procedure PickFromMenuList(const AList, AId: string);
@@ -963,6 +975,8 @@ type
     property EditorDesk: TTyEditorDesk read FEditorDesk;
     property VcsDesk: TTyVcsDesk read FVcsDesk;
     property SymbolDesk: TTySymbolDesk read FSymbolDesk;
+    procedure OpenCreatedProject(const APath: string);
+    function WorkspaceRoot: string;
     property DebugDesk: TTyDebugDesk read FDebugDesk;
     property ProjectsFrame: TTyProjectsFrame read FProjectsFrame;
     property GroupDesk: TTyGroupDesk read FGroupDesk;
@@ -975,8 +989,6 @@ type
     procedure OpenQuickPick(AList: TTyQuickPickList);
     procedure CloseQuickPick;
     function QuickPickShowing: Boolean;
-    procedure OpenCreatedProject(const APath: string);
-    function WorkspaceRoot: string;
     procedure StartRename;
     function RenameBoxShowing: Boolean;
     function QuickPickTitlesForTest: TStringArray;
@@ -1212,6 +1224,9 @@ const
   DefinitionLinkTag = 7302;
 
 resourcestring
+  TerminalDefaultShell = 'Default Shell';
+  SwitchWhileRunningFormat = 'Something is still running or being ' +
+    'debugged: %s'#10'Stop it and open the other project?';
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
   DebugWindowCaption = 'Run and Debug';
   TestingWindowCaption = 'Testing';
@@ -1224,9 +1239,6 @@ resourcestring
     'such as %s.';
   CommandNothingToSave = 'The file has no changes to save.';
   CommandNeedsTab = 'No tab is open.';
-  TerminalDefaultShell = 'Default Shell';
-  SwitchWhileRunningFormat = 'Something is still running or being ' +
-    'debugged: %s'#10'Stop it and open the other project?';
   CommandNeedsProject = 'Open a project first.';
   CommandNeedsPascalFile = 'Available for a file of Pascal source.';
   CommandNeedsDesign = 'Available while a form is shown in Design.';
@@ -1262,8 +1274,6 @@ resourcestring
   KeepMineUnavailable = 'Available while the active file has changed on disk.';
   MergeFromDiskUnavailable =
     'Available while a change on disk does not overlap your edits.';
-  TerminalClosedSuffix =
-    ' is not open. Use the Terminal action to start a session.';
 
 implementation
 
@@ -1902,7 +1912,7 @@ var
 begin
   FAutoSave := TTyAutoSave.Create;
   Names := nil;
-  for Profile in TTyShellProfiles.Detect do
+  for Profile in DetectShells do
     Names := Concat(Names, [Profile.Name]);
   FPreferences := TTyPreferences.Create(FSettings, Names);
   FPreferenceStore := FPreferences;
@@ -1912,16 +1922,121 @@ begin
 end;
 
 function TMainForm.ShellProfile: TTyShellProfile;
+begin
+  Result := ShellNamed(DetectShells, FPreferences.Value(PrefShell));
+end;
+
+procedure TMainForm.StartTerminal(const AShell: TTyShellProfile);
+var
+  ErrorText: string;
+begin
+  if not Assigned(FTerminalTabs) then
+    Exit;
+  FTerminalLeftEmpty := False;
+  FTerminalSession := FTerminalTabs.AddSession(AShell,
+    TerminalDefaultCols, TerminalDefaultRows, 0, CreateTerminalProvider,
+    TerminalInheritDirectory);
+  FTerminalTabs.RenameActive(AShell.Name);
+  RefreshTerminalTabStrip;
+  if not FTerminalSession.Open(True, ErrorText) then
+  begin
+    NoteWorkbenchOutput(ErrorText);
+    PushTerminalOutput(RawByteString(ErrorText + #13#10));
+  end;
+  RefreshTerminal;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.StartFirstTerminal;
+begin
+  if not FTerminalControl.IsVisible then
+    FTerminalLeftEmpty := False
+  else if (FTerminalTabs.Count = 0) and not FTerminalLeftEmpty then
+    StartTerminal(ShellProfile);
+end;
+
+procedure TMainForm.CloseTerminal(AIndex: Integer);
+begin
+  if (AIndex < 0) or (AIndex >= FTerminalTabs.Count) then
+    Exit;
+  FTerminalTabs.CloseAt(AIndex);
+  SyncActiveTerminal;
+  if FTerminalTabs.Count = 0 then
+  begin
+    FTerminalLeftEmpty := True;
+    if (FBottomBar.ActiveWindow = FTerminalWin) and
+      not FBottomBar.Collapsed then
+      TogglePanel;
+  end;
+  RefreshTerminalTabStrip;
+  RefreshTerminal;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.CloseEndedTerminals;
+var
+  Code, Index: Integer;
+begin
+  for Index := FTerminalTabs.Count - 1 downto 0 do
+    if FTerminalTabs.IsTabExited(Index) and
+      FTerminalTabs.Tabs[Index].TryGetExitCode(Code) and (Code = 0) then
+      CloseTerminal(Index);
+end;
+
+procedure TMainForm.FollowTerminals;
 var
   Index: Integer;
-  Profiles: TTyShellProfileArray;
 begin
-  Profiles := TTyShellProfiles.Detect;
-  Index := TTyShellProfiles.FindByName(Profiles,
-    FPreferences.Value(PrefShell));
-  if Index < 0 then
-    Index := 0;
-  Result := Profiles[Index];
+  Index := FTerminalToClose;
+  FTerminalToClose := -1;
+  CloseTerminal(Index);
+  StartFirstTerminal;
+  RefreshTerminal;
+  CloseEndedTerminals;
+end;
+
+procedure TMainForm.HandleTerminalMenu(Sender: TObject);
+var
+  Chosen: string;
+  Choices, Item: TMenuItem;
+  Shell: TTyShellProfile;
+begin
+  FTerminalShells := DetectShells;
+  Chosen := ShellProfile.Name;
+  FTerminalMenu.Items.Clear;
+  for Shell in FTerminalShells do
+  begin
+    Item := TMenuItem.Create(FTerminalMenu);
+    Item.Caption := Shell.Name;
+    Item.OnClick := @HandleTerminalShell;
+    FTerminalMenu.Items.Add(Item);
+  end;
+  Item := TMenuItem.Create(FTerminalMenu);
+  Item.Caption := '-';
+  FTerminalMenu.Items.Add(Item);
+  Choices := TMenuItem.Create(FTerminalMenu);
+  Choices.Caption := TerminalDefaultShell;
+  FTerminalMenu.Items.Add(Choices);
+  for Shell in FTerminalShells do
+  begin
+    Item := TMenuItem.Create(FTerminalMenu);
+    Item.Caption := Shell.Name;
+    Item.RadioItem := True;
+    Item.Checked := Shell.Name = Chosen;
+    Item.OnClick := @HandleTerminalDefault;
+    Choices.Add(Item);
+  end;
+end;
+
+procedure TMainForm.HandleTerminalShell(Sender: TObject);
+begin
+  StartTerminal(FTerminalShells[(Sender as TMenuItem).MenuIndex]);
+end;
+
+procedure TMainForm.HandleTerminalDefault(Sender: TObject);
+begin
+  FPreferences.Put(PrefShell,
+    FTerminalShells[(Sender as TMenuItem).MenuIndex].Name);
 end;
 
 procedure TMainForm.WriteSettingsSoon;
@@ -3141,7 +3256,11 @@ begin
   if FLayout.BottomCollapsed then
     FLayout.ToggleBottom;
   if Assigned(FBottomBar) and Assigned(BottomWindowForPage(APageId)) then
+  begin
     FBottomBar.ActiveWindow := BottomWindowForPage(APageId);
+    if FBottomBar.Collapsed then
+      TogglePanel;
+  end;
   ApplyLayout;
   StoreLayout;
 end;
@@ -3670,13 +3789,11 @@ begin
   HookHints(FThirdEditor);
 
   FOutlineView := FOutlineFrame.View;
-  TerminalProfile := ShellProfile;
   FTerminalTabs := TTyTerminalTabList.Create;
+  FTerminalToClose := -1;
   TerminalProvider := CreateTerminalProvider;
   FTerminalBehindConPty :=
     Pos(TerminalConPtyProviderKind, TerminalProvider.ProviderKind) > 0;
-  FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
-    TerminalDefaultCols, TerminalDefaultRows, 0, TerminalProvider);
   FTerminalWasOpen := False;
   FTerminalTranscript := '';
   FTasksView := FTasksFrame.View;
@@ -3923,15 +4040,17 @@ begin
   FTerminalPages.OnTabClose := @HandleTerminalPageClose;
   FTerminalPages.OnChanging := @HandleTerminalPageChanging;
   FTerminalPages.OnReorder := @HandleTerminalPageReorder;
-  FTerminalNewButton := TTySpeedButton.Create(Self);
+  FTerminalMenu := TTyPopupMenu.Create(Self);
+  FTerminalMenu.Name := 'TerminalShellMenu';
+  FTerminalNewButton := TTyDropDownButton.Create(Self);
   FTerminalNewButton.Name := 'TerminalNewTabButton';
-  FTerminalNewButton.Caption := '';
+  FTerminalNewButton.Caption := '+';
+  FTerminalNewButton.DropDownMenu := FTerminalMenu;
+  FTerminalNewButton.OnDropDown := @HandleTerminalMenu;
   FTerminalNewButton.Parent := ActionsHost;
-  FTerminalNewButton.Width := 24;
+  FTerminalNewButton.Width := 44;
   FTerminalNewButton.Height := 22;
   FTerminalNewButton.StyleClass := 'ghost';
-  GiveToolIcon(FTerminalNewButton, 'plus');
-  FTerminalNewButton.ShowCaption := False;
   FTerminalNewButton.Hint := 'New terminal';
   FTerminalNewButton.ShowHint := True;
   FTerminalNewButton.AutoSize := False;
@@ -4005,8 +4124,6 @@ begin
     (FTerminalControl as tyControls.Terminal.TTyTerminalView).Core.WindowsPty :=
       TerminalPty;
   end;
-  PushTerminalOutput(RawByteString('Terminal (' +
-    FTerminalSession.SessionLabel + ')' + TerminalClosedSuffix + #13#10));
   while FSearchWin.ControlCount > 0 do
     FSearchWin.Controls[0].Free;
   FSearchFrame.Parent := FSearchWin;
@@ -6062,8 +6179,69 @@ begin
   Result := OpenDocument(Path);
 end;
 
+function TMainForm.LeaveProjectFor(const APath: string): Boolean;
+var
+  Index: Integer;
+begin
+  Result := True;
+  if not FWorkspace.IsOpen or FController.IsOpenHere(APath) or
+    not FController.CanReadProject(APath) then
+    Exit;
+  if FController.HasProjects then
+  begin
+    if (FController.Debugging or FController.HasActiveOperations) and
+      not FDialogs.AskConfirmation(Format(SwitchWhileRunningFormat,
+      [FController.ActiveOperationNames])) then
+      Exit(False);
+    SaveSession;
+    FSwitching := True;
+    try
+      for Index := FEditorTabs.Count - 1 downto 0 do
+        if (FEditorTabs[Index].Kind <> etkWelcome) and
+          not CloseTab(Index) then
+          Exit(False);
+    finally
+      FSwitching := False;
+    end;
+  end
+  else
+    SaveSession;
+  ReleaseWorkspace;
+end;
+
+function TMainForm.WorkspaceRoot: string;
+begin
+  Result := FWorkspace.Root;
+end;
+
+procedure TMainForm.ReleaseWorkspace;
+begin
+  FController.LeaveWorkspace;
+  FreeAndNil(FJournal);
+  FreeAndNil(FSession);
+  FreeAndNil(FSourceRefresh);
+  FSourceFolder := '';
+  FSourceRoot := '';
+  FVcsDesk.LeaveRepository;
+  FSearchFrame.Forget;
+  FreeAndNil(FPlaces);
+  FPlaces := TTyPlaceHistory.Create;
+  FWorkspace.Close;
+end;
+
+procedure TMainForm.OpenCreatedProject(const APath: string);
+begin
+  if FController.GroupPath <> '' then
+    FController.AddToGroup(APath);
+  OpenDocument(APath);
+end;
+
 function TMainForm.OpenDocument(const APath: string): Boolean;
 begin
+  if (SameText(ExtractFileExt(APath), GroupFileExtension) or
+    SameText(ExtractFileExt(APath), ProjectFileExtension)) and
+    not LeaveProjectFor(APath) then
+    Exit(False);
   if SameText(ExtractFileExt(APath), GroupFileExtension) then
   begin
     Result := FController.OpenGroup(APath);
@@ -6179,69 +6357,8 @@ begin
     (AEditor.Carets[0].PosY >= AEditor.Strings.Count) then
     Exit;
   Line := AEditor.Strings.Lines[AEditor.Carets[0].PosY];
-function TMainForm.LeaveProjectFor(const APath: string): Boolean;
-var
-  Index: Integer;
-begin
-  Result := True;
-  if not FWorkspace.IsOpen or FController.IsOpenHere(APath) or
-    not FController.CanReadProject(APath) then
-    Exit;
-  if FController.HasProjects then
-  begin
-    if (FController.Debugging or FController.HasActiveOperations) and
-      not FDialogs.AskConfirmation(Format(SwitchWhileRunningFormat,
-      [FController.ActiveOperationNames])) then
-      Exit(False);
-    SaveSession;
-    FSwitching := True;
-    try
-      for Index := FEditorTabs.Count - 1 downto 0 do
-        if (FEditorTabs[Index].Kind <> etkWelcome) and
-          not CloseTab(Index) then
-          Exit(False);
-    finally
-      FSwitching := False;
-    end;
-  end
-  else
-    SaveSession;
-  ReleaseWorkspace;
-end;
-
-function TMainForm.WorkspaceRoot: string;
-begin
-  Result := FWorkspace.Root;
-end;
-
-procedure TMainForm.ReleaseWorkspace;
-begin
-  FController.LeaveWorkspace;
-  FreeAndNil(FJournal);
-  FreeAndNil(FSession);
-  FreeAndNil(FSourceRefresh);
-  FSourceFolder := '';
-  FSourceRoot := '';
-  FVcsDesk.LeaveRepository;
-  FSearchFrame.Forget;
-  FreeAndNil(FPlaces);
-  FPlaces := TTyPlaceHistory.Create;
-  FWorkspace.Close;
-end;
-
-procedure TMainForm.OpenCreatedProject(const APath: string);
-begin
-  if FController.GroupPath <> '' then
-    FController.AddToGroup(APath);
-  OpenDocument(APath);
-end;
-
   Caret := AEditor.Carets[0].PosX;
   if Caret > Length(Line) then
-  if (SameText(ExtractFileExt(APath), GroupFileExtension) or
-    SameText(ExtractFileExt(APath), ProjectFileExtension)) and
-    not LeaveProjectFor(APath) then
-    Exit(False);
     Caret := Length(Line);
   if Caret < 0 then
     Caret := 0;
@@ -9782,27 +9899,9 @@ begin
 end;
 
 procedure TMainForm.HandleTerminalClick(Sender: TObject);
-var
-  ErrorText: string;
-  TerminalProfile: TTyShellProfile;
 begin
-  if not Assigned(FTerminalSession) then
-  begin
-    TerminalProfile := ShellProfile;
-    FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
-      TerminalDefaultCols, TerminalDefaultRows, 0,
-      CreateTerminalProvider, TerminalInheritDirectory);
-    RefreshTerminalTabStrip;
-  end;
-  if FTerminalSession.IsOpen then
-    Exit;
-  if not FTerminalSession.Open(True, ErrorText) then
-  begin
-    NoteWorkbenchOutput(ErrorText);
-    PushTerminalOutput(RawByteString(ErrorText + #13#10));
-  end;
-  RefreshTerminal;
-  RefreshCommandState;
+  if FTerminalTabs.Count = 0 then
+    StartTerminal(ShellProfile);
 end;
 
 procedure TMainForm.SyncActiveTerminal;
@@ -9816,13 +9915,8 @@ end;
 function TMainForm.TerminalInheritDirectory: string;
 begin
   Result := '';
-  if not Assigned(FTerminalTabs) then
-    Exit;
-  if not Assigned(FTerminalTabs.Active) then
-    Exit;
-  if FTerminalTabs.Active.WorkingDirectory = '' then
-    Exit;
-  Result := FTerminalTabs.Active.WorkingDirectory;
+  if FWorkspace.IsOpen then
+    Result := FWorkspace.Root;
 end;
 
 procedure TMainForm.RefreshTerminalTabStrip;
@@ -9873,25 +9967,8 @@ begin
 end;
 
 procedure TMainForm.HandleTerminalNewTabClick(Sender: TObject);
-var
-  ErrorText: string;
-  TerminalProfile: TTyShellProfile;
 begin
-  if not Assigned(FTerminalTabs) then
-    Exit;
-  TerminalProfile := ShellProfile;
-  FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
-    TerminalDefaultCols, TerminalDefaultRows, 0,
-    CreateTerminalProvider, TerminalInheritDirectory);
-  RefreshTerminalTabStrip;
-  if not FTerminalSession.IsOpen then
-    if not FTerminalSession.Open(True, ErrorText) then
-    begin
-      NoteWorkbenchOutput(ErrorText);
-      PushTerminalOutput(RawByteString(ErrorText + #13#10));
-    end;
-  RefreshTerminal;
-  RefreshCommandState;
+  StartTerminal(ShellProfile);
 end;
 
 procedure TMainForm.HandleDocumentPageChanging(Sender: TObject;
@@ -9942,14 +10019,8 @@ begin
     Exit;
   if not Assigned(FTerminalTabs) then
     Exit;
-  if (AIndex < 0) or (AIndex >= FTerminalTabs.Count) then
-    Exit;
-  FTerminalTabs.SwitchTo(AIndex);
-  FTerminalTabs.CloseActive;
-  SyncActiveTerminal;
-  RefreshTerminalTabStrip;
-  RefreshTerminal;
-  RefreshCommandState;
+  AllowClose := False;
+  FTerminalToClose := AIndex;
 end;
 
 procedure TMainForm.HandleTerminalPageReorder(Sender: TObject;
@@ -10052,13 +10123,8 @@ end;
 
 procedure TMainForm.HandleTerminalCloseTabClick(Sender: TObject);
 begin
-  if not Assigned(FTerminalTabs) or (FTerminalTabs.Count = 0) then
-    Exit;
-  FTerminalTabs.CloseActive;
-  SyncActiveTerminal;
-  RefreshTerminalTabStrip;
-  RefreshTerminal;
-  RefreshCommandState;
+  if Assigned(FTerminalTabs) then
+    CloseTerminal(FTerminalTabs.ActiveIndex);
 end;
 
 procedure TMainForm.HandleTerminalRenameClick(Sender: TObject);
@@ -13987,7 +14053,7 @@ begin
   TakeSettingsOfTheFile;
   RefreshChangeBar;
   RefreshDesign;
-  RefreshTerminal;
+  FollowTerminals;
   RefreshTasks;
   RefreshSourceControl;
   RefreshMerge;

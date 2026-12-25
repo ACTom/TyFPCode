@@ -18,6 +18,9 @@ type
     FRunning: Boolean;
     FStarted: Boolean;
     FStartedDirectory: string;
+    FStartedProgram: string;
+    FEnded: Boolean;
+    FExitCode: Integer;
   public
     function ProviderKind: string;
     function IsTerminalEmulator: Boolean;
@@ -34,6 +37,8 @@ type
     procedure Stop;
     procedure QueueOutput(const AText: UTF8String);
     property StartedDirectory: string read FStartedDirectory;
+    property StartedProgram: string read FStartedProgram;
+    procedure EndWith(AExitCode: Integer);
   end;
 
   TQueuedTerminalMainForm = class(TMainForm)
@@ -132,8 +137,15 @@ end;
 function TQueuedTerminalProvider.TryGetExitCode(
   out AExitCode: Integer): Boolean;
 begin
-  AExitCode := 0;
-  Result := False;
+  AExitCode := FExitCode;
+  Result := FEnded;
+end;
+
+procedure TQueuedTerminalProvider.EndWith(AExitCode: Integer);
+begin
+  FExitCode := AExitCode;
+  FEnded := True;
+  FRunning := False;
 end;
 
 function TQueuedTerminalProvider.TryStart(const AExecutable: string;
@@ -144,6 +156,9 @@ begin
   FStarted := True;
   FRunning := True;
   FStartedDirectory := AWorkingDirectory;
+  FStartedProgram := AExecutable;
+  if Length(AArguments) > 0 then
+    FStartedProgram := AExecutable + ' ' + string.Join(' ', AArguments);
   AError := '';
   Result := True;
 end;
