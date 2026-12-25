@@ -1,6 +1,6 @@
 # Looking into a stopped program — design
 
-**Status:** proposed on 2026-12-25, waiting for the customer. Nothing here is built.
+**Status:** approved by the customer on 2026-12-25, with properties read when their node is opened.
 
 **Why:** at the window check of 0.9.431.0 the customer called the debugger a toy. No page of it scrolls sideways,
 though the side bar is narrow; an object cannot be opened, and a member that is a class shows only an address; a
