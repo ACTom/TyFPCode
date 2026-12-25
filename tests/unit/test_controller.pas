@@ -5794,9 +5794,16 @@ var
 begin
   BuildHelloForDebugging;
   FController.ToggleBreakpoint(SourcePath('hello.lpr'), 3);
-  FController.LeaveWorkspace;
-  BuildHelloForDebugging;
   AssertTrue('debugging starts', FController.StartDebugging);
+  AssertTrue('with the breakpoint', DebugRequest(0).Verb = dbgBreakpoints);
+  FeedDebug(dbeNone, '', 0, DebugRequest(DebugAdapterRunner.Written.Count -
+    1).Correlation);
+  FController.LeaveWorkspace;
+  DebugAdapterRunner.QueueExit(0);
+  FController.Poll;
+  AssertFalse('it ends with its project', FController.Debugging);
+  BuildHelloForDebugging;
+  AssertTrue('debugging starts again', FController.StartDebugging);
   for Index := 0 to DebugAdapterRunner.Written.Count - 1 do
     if DebugRequest(Index).Verb = dbgBreakpoints then
     begin

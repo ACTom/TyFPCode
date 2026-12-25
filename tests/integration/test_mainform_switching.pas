@@ -146,6 +146,8 @@ begin
   PollFor('its history', @HistoryIsWanted);
   AssertTrue(Form.OpenDocument(LpiOf('beta')));
   AssertEquals('the old history is gone', 'beta.lpr|', Tabs);
+  AssertEquals('with what it showed', 0,
+    Length(Form.VcsDesk.HistoryFrame.Titles));
   PollFor('reading the other repository', @RepositoryIsRead);
   Run('workbench.git.history');
   FWanted := 'work on beta';
