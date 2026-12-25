@@ -157,6 +157,16 @@ begin
     Result := Pointer_(Table + TDBGPtr(7 * FProcess.PointerSize));
 end;
 
+function IsClassName(const AText: string): Boolean;
+var
+  Letter: Char;
+begin
+  Result := (AText <> '') and (AText[1] in ['A'..'Z', 'a'..'z', '_']);
+  for Letter in AText do
+    Result := Result and (Letter in ['A'..'Z', 'a'..'z', '0'..'9', '_', '$',
+      '<', '>', '.', ',']);
+end;
+
 function TTyProgramTypes.ClassNameOf(AInstance: TDBGPtr): string;
 var
   Table: TDBGPtr;
@@ -166,9 +176,7 @@ begin
   if Table = 0 then
     Exit;
   Result := Name_(Pointer_(Table + TDBGPtr(3 * FProcess.PointerSize)));
-  if not IsValidIdent(StringReplace(StringReplace(StringReplace(Result, '$',
-    '_', [rfReplaceAll]), '<', '_', [rfReplaceAll]), '>', '_',
-    [rfReplaceAll])) and (Pos(',', Result) = 0) then
+  if not IsClassName(Result) then
     Result := '';
 end;
 

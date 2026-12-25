@@ -11,7 +11,8 @@ uses
   FpdMemoryTools, FpErrorMessages, FpPascalParser;
 
 type
-  TTyCallOutcome = (tcoDone, tcoRaised, tcoHung, tcoEnded, tcoRefused);
+  TTyCallOutcome = (tcoDone, tcoRaised, tcoHung, tcoEnded, tcoRefused,
+    tcoNotHere);
   TTyCallResult = (tcrNumber, tcrAnsiText, tcrUnicodeText, tcrWideText,
     tcrFloat);
 
@@ -67,9 +68,13 @@ type
     FOutcome: TTyCallOutcome;
     FRaiseAddress: TDBGPtr;
     FScope: TFpDbgLocationContext;
+    FStackBefore: TDBGPtr;
+    FTop: TFpDbgSymbolScope;
     FThread: TDbgThread;
     function AddressOf(const ARoutine: string): TDBGPtr;
     function EntryOf(AFunctionValue, ASelfValue: TFpValue): TDBGPtr;
+    procedure AlignStack;
+    procedure LeaveRaise;
     function Begin_(AEntry: TDBGPtr): Boolean;
     procedure End_;
     procedure DropPause;
@@ -132,6 +137,7 @@ begin
     tcoHung: Result := CallHung;
     tcoEnded: Result := CallEnded;
     tcoRefused: Result := CallRefused;
+    tcoNotHere: Result := CallNotHere;
   else
     Result := '';
   end;
@@ -330,6 +336,11 @@ begin
   Result := False;
   if FHasEnded or not Assigned(FThread) then
     Exit;
+  if FRaiseAddress = 0 then
+    FRaiseAddress := AddressOf('FPC_RAISEEXCEPTION');
+  if (FRaiseAddress <> 0) and
+    (FThread.GetInstructionPointerRegisterValue = FRaiseAddress) then
+    Exit(True);
   Scope := FController.CurrentProcess.FindSymbolScope(FThread.ID, 0);
   if Scope = nil then
     Exit;
@@ -343,21 +354,53 @@ begin
   ACanContinue := AnAddress <> FRaiseAddress;
 end;
 
+procedure TTyProgramCalls.LeaveRaise;
+var
+  Landing: TDBGPtr;
+begin
+  if (FRaiseAddress = 0) or
+    (FThread.GetInstructionPointerRegisterValue <> FRaiseAddress) then
+    Exit;
+  Landing := 0;
+  if FController.CurrentProcess.ReadData(FThread.GetStackPointerRegisterValue,
+    FController.CurrentProcess.PointerSize, Landing) and (Landing <> 0) then
+    FThread.SetInstructionPointerRegisterValue(Landing);
+end;
+
+procedure TTyProgramCalls.AlignStack;
+var
+  Top: TDBGPtr;
+begin
+  if FController.CurrentProcess.Mode <> dm64 then
+    Exit;
+  Top := FThread.GetStackPointerRegisterValue;
+  if Top and 15 <> 0 then
+    FThread.SetStackPointerRegisterValue(Top and not TDBGPtr(15));
+end;
+
 function TTyProgramCalls.Begin_(AEntry: TDBGPtr): Boolean;
 begin
   Result := False;
   FOutcome := tcoRefused;
-  if (AEntry = 0) or not IsPossible then
+  if AEntry = 0 then
     Exit;
-  if FRaiseAddress = 0 then
-    FRaiseAddress := AddressOf('FPC_RAISEEXCEPTION');
+  if not IsPossible then
+  begin
+    FOutcome := tcoNotHere;
+    Exit;
+  end;
   FController.CurrentThreadId := FThread.ID;
-  FContext := TFpDbgInfoCallContext.Create(FScope, FMemReader, FMemModel,
+  FTop := FController.CurrentProcess.FindSymbolScope(FThread.ID, 0);
+  FContext := TFpDbgInfoCallContext.Create(FTop.LocationContext,
+    FMemReader, FMemModel,
     FMemConvertor, FController.CurrentProcess, FThread);
   FContext.OnCallRoutineHitBreapoint := @PassBreakpoint;
   FCommand := TTyCallCommand.Create(FController, TargetLoc(AEntry),
     FContext);
   FCommand.FCalls := Self;
+  FStackBefore := FThread.GetStackPointerRegisterValue;
+  LeaveRaise;
+  AlignStack;
   FIsOver := False;
   FController.InitializeCommand(FCommand);
   Result := True;
@@ -372,8 +415,11 @@ begin
   FCommand := nil;
   FContext.ReleaseReference;
   FContext := nil;
+  FTop.ReleaseReference;
+  FTop := nil;
   if FHasEnded then
     Exit;
+  FThread.SetStackPointerRegisterValue(FStackBefore);
   FThread.RestoreStackMem;
   if not WasHung then
     Exit;
@@ -433,9 +479,9 @@ begin
   FGuard.Watch;
   repeat
     FController.ProcessLoop;
-    FHasEnded := FController.Event in [deExitProcess, deDetachFromProcess,
-      deFailed];
-  until FIsOver or FHasEnded or FGuard.FFired;
+    FHasEnded := FController.Event in [deExitProcess, deDetachFromProcess];
+  until FIsOver or FHasEnded or FGuard.FFired or
+    (FController.Event = deFailed);
   Fired := FGuard.Release;
   if FHasEnded then
     Exit(tcoEnded);
@@ -530,7 +576,10 @@ begin
   Result := Default(TTyCallAnswer);
   Result.Outcome := tcoRefused;
   if not Begin_(AEntry) then
+  begin
+    Result.Outcome := FOutcome;
     Exit;
+  end;
   Text := 0;
   try
     for Index := 0 to High(AParameters) do

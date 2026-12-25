@@ -39,6 +39,7 @@ type
     function GetIndexed(AIndex: Integer): Integer;
     function GetItem(AIndex: Integer): Integer;
     function GetNext: TShape;
+    function GetPartner: TShape;
     function GetStuck: Integer;
     function GetVeiled: Boolean;
     function GetWide: UnicodeString;
@@ -55,6 +56,9 @@ type
     property Bad: Integer read GetBad;
     property Items[AIndex: Integer]: Integer read GetItem;
     property Name: string read FName write FName;
+    property Partner: TShape read GetPartner;
+    property Sixth: Integer index 6 read GetIndexed;
+    property Spot: TPlace read FPlace;
     property Stuck: Integer read GetStuck;
   published
     property Caption: string read GetCaption;
@@ -69,6 +73,14 @@ type
     property Wide: UnicodeString read GetWide;
   end;
   {$M-}
+
+  generic TBag<T> = class
+  public
+    FSize: Integer;
+    FThing: T;
+  end;
+
+  TNumbers = specialize TBag<Integer>;
 
 implementation
 
@@ -142,6 +154,11 @@ end;
 function TShape.GetNext: TShape;
 begin
   Result := FNext;
+end;
+
+function TShape.GetPartner: TShape;
+begin
+  Result := Self;
 end;
 
 function TShape.GetStuck: Integer;

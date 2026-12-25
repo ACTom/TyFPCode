@@ -23,9 +23,27 @@ type
     Owner: string;
     Reader: string;
     IsIndexed: Boolean;
+    Member: Integer;
   end;
 
   TTyKnownProperties = array of TTyKnownProperty;
+
+  TTyKnownObject = record
+    Instance: TDBGPtr;
+    Place: string;
+    Properties: TTyKnownProperties;
+    Unknown: TTyDebugClasses;
+  end;
+
+  TTyFoundMember = record
+    Value: TFpValue;
+    Level: string;
+    Name: string;
+    IsProperty: Boolean;
+    IsShadowed: Boolean;
+  end;
+
+  TTyFoundMembers = array of TTyFoundMember;
 
   TTyKept = record
     Kind: TTyKeptKind;
@@ -49,6 +67,9 @@ type
     FDeclared: TTyDebugDeclarations;
     FHung: TStringList;
     FKept: array of TTyKept;
+    FKnown: array of TTyKnownObject;
+    FPlace: string;
+    FSize: Integer;
     FPrinter: TFpPascalPrettyPrinter;
     FThread: TDbgThread;
     FTypes: TTyProgramTypes;
@@ -64,13 +85,14 @@ type
     procedure DescribeInstance(var ALine: TTyDebugVariable;
       AInstance: TDBGPtr; AFrame: Integer);
     procedure DescribeArray(var ALine: TTyDebugVariable; AValue: TFpValue;
-      AFrame: Integer);
+      AFrame: Integer; const APlace: string);
     procedure DescribeRecord(var ALine: TTyDebugVariable; AValue: TFpValue;
-      AFrame: Integer);
+      AFrame: Integer; const APlace: string);
     procedure DescribeText(var ALine: TTyDebugVariable; AValue: TFpValue;
       ALimit: Integer);
     function Describe(AValue: TFpValue; const AName, AExpression: string;
-      AFrame: Integer; ALimit: Integer): TTyDebugVariable;
+      AFrame: Integer; ALimit: Integer;
+      const APlace: string): TTyDebugVariable;
     function FieldLine(AMember: TFpValue; const AKept: TTyKept;
       const ALevel: string; AIsShadowed: Boolean): TTyDebugVariable;
     function OpenObject(const AKept: TTyKept; out ALines: TTyDebugVariables;
@@ -104,6 +126,13 @@ type
       const AQuestion: TTyDebugQuestion): string;
     function TryViewAs(const AType: string; AFrame, ALimit: Integer;
       var ALine: TTyDebugVariable; out AReason: string): Boolean;
+    function AsProperty(const AKept: TTyKept;
+      const AProperty: TTyKnownProperty;
+      const ALine: TTyDebugVariable): TTyDebugVariable;
+    function PropertiesAmong(AInstance: TDBGPtr; const APlace: string;
+      const AMembers: TTyFoundMembers): TTyKnownProperties;
+    function Reach(const APath: string; AFrame: Integer;
+      const AQuestion: TTyDebugQuestion): string;
   public
     constructor Create(AController: TDbgController;
       AMemReader: TFpDbgMemReaderBase; AMemModel: TFpDbgMemModel;
@@ -119,6 +148,7 @@ type
       out AReason: string): Boolean;
     function Read(const AOpening: TTyDebugOpening; out ALines: TTyDebugLines;
       out AReason: string): Boolean;
+    function PlaceToWrite(const AExpression: string; AFrame: Integer): string;
     property Calls: TTyProgramCalls read FCalls;
   end;
 
@@ -149,7 +179,8 @@ resourcestring
   ValueNoArray = '(no items)';
   ValueNoObject = 'no object at %s';
   ValueStale = 'the program has gone on since.';
-  ValueNoScope = 'frame %d has no debug information.';
+  ValueNoScope = 'frame %d has no debug information. Project Options, ' +
+    'Debugging, Write debug information turns it on.';
   ValueNotRead = '...';
   ValueNoType = 'there is no type %s.';
   ValueForced = '(not its class)';
@@ -158,7 +189,7 @@ resourcestring
   ValueNoDebugInfo = 'the class %s has no debug information.';
 
 const
-  LineLimit = DebugValueTextLimit;
+  LineLimit = 200;
   WholeLimit = 1024 * 1024;
   BriefMembers = 4;
   BriefElements = 6;
@@ -202,6 +233,24 @@ begin
   if Stop > 0 then
     Result := Copy(Result, 1, Stop - 1);
   Result := Trim(Result);
+end;
+
+function IsOneClass(const ADeclared, AReal: string): Boolean;
+var
+  Base: string;
+begin
+  Base := Copy(AReal, 1, Pos('<', AReal) - 1);
+  Result := SameText(ADeclared, AReal) or (Base <> '') and
+    SameText(Copy(ADeclared, 1, Length(Base) + 1), Base + '$');
+end;
+
+function SizeOf_(AValue: TFpValue): Integer;
+var
+  Size: TFpDbgValueSize;
+begin
+  Result := SizeOf(Int64);
+  if AValue.GetSize(Size) and (Size.Size in [1..SizeOf(Int64)]) then
+    Result := Size.Size;
 end;
 
 function IsCharPointer(AType: TFpSymbol): Boolean;
@@ -318,11 +367,13 @@ end;
 procedure TTyValueBook.Forget;
 begin
   FKept := nil;
+  FKnown := nil;
 end;
 
 procedure TTyValueBook.Declare(const ADeclared: TTyDebugDeclarations);
 begin
   FDeclared := Concat(FDeclared, ADeclared);
+  FKnown := nil;
 end;
 
 function TTyValueBook.Keep(const AKept: TTyKept): Integer;
@@ -487,7 +538,7 @@ begin
 end;
 
 procedure TTyValueBook.DescribeRecord(var ALine: TTyDebugVariable;
-  AValue: TFpValue; AFrame: Integer);
+  AValue: TFpValue; AFrame: Integer; const APlace: string);
 var
   Index, Shown: Integer;
   IsEvent: Boolean;
@@ -530,18 +581,18 @@ begin
   ALine.Value := Text;
   if not IsEvent then
     ALine.Value := '(' + CutText(Text, BriefLimit) + ')';
-  if (ALine.Expression = '') or (IsEvent and (Text = 'nil')) then
+  if (APlace = '') or (IsEvent and (Text = 'nil')) then
     Exit;
   Kept := Default(TTyKept);
   Kept.Kind := tkkRecord;
   Kept.Frame := AFrame;
   Kept.Named := ALine.Expression;
-  Kept.Place := ALine.Expression;
+  Kept.Place := APlace;
   ALine.Number := Keep(Kept);
 end;
 
 procedure TTyValueBook.DescribeArray(var ALine: TTyDebugVariable;
-  AValue: TFpValue; AFrame: Integer);
+  AValue: TFpValue; AFrame: Integer; const APlace: string);
 var
   Count: Integer;
   Index: Integer;
@@ -574,13 +625,13 @@ begin
   ALine.Value := Format(ValueArrayFormat, [CutText(Text, BriefLimit),
     Count]);
   ALine.Count := Count;
-  if ALine.Expression = '' then
+  if APlace = '' then
     Exit;
   Kept := Default(TTyKept);
   Kept.Kind := tkkArray;
   Kept.Frame := AFrame;
   Kept.Named := ALine.Expression;
-  Kept.Place := ALine.Expression;
+  Kept.Place := APlace;
   Kept.First := AValue.OrdLowBound;
   Kept.Count := Count;
   ALine.Number := Keep(Kept);
@@ -606,15 +657,18 @@ begin
 end;
 
 function TTyValueBook.Describe(AValue: TFpValue; const AName,
-  AExpression: string; AFrame: Integer; ALimit: Integer): TTyDebugVariable;
+  AExpression: string; AFrame: Integer; ALimit: Integer;
+  const APlace: string): TTyDebugVariable;
 var
   Address: TDBGPtr;
+  IsPlaced: Boolean;
   Kept: TTyKept;
 begin
   Result := Default(TTyDebugVariable);
   Result.Name := AName;
   Result.Expression := AExpression;
   Result.TypeName := TypeNameOf(AValue);
+  IsPlaced := APlace <> '';
   if IsVariantType(Result.TypeName) then
   begin
     Result.Value := CutText(VariantText(AValue), ALimit);
@@ -622,7 +676,13 @@ begin
   end;
   case AValue.Kind of
     skClass:
-      DescribeInstance(Result, AValue.AsCardinal, AFrame);
+      begin
+        DescribeInstance(Result, AValue.AsCardinal, AFrame);
+        if IsPlaced and (Result.Number > 0) and
+          IsOneClass(Result.TypeName, Result.RealType) and
+          (AValue.MemberCount > 0) then
+          FKept[Result.Number - 1].Place := APlace;
+      end;
     skInterface:
       begin
         Address := FTypes.Pointer_(AValue.Address.Address);
@@ -636,9 +696,9 @@ begin
         end;
       end;
     skRecord, skObject:
-      DescribeRecord(Result, AValue, AFrame);
+      DescribeRecord(Result, AValue, AFrame, APlace);
     skArray:
-      DescribeArray(Result, AValue, AFrame);
+      DescribeArray(Result, AValue, AFrame, APlace);
     skPointer:
       begin
         if TryPointedText(AValue, ALimit, Result.Value) then
@@ -648,7 +708,7 @@ begin
           Result.Value := Result.Value + ' ' + CutText(QuotedText(
             FTypes.ZeroTextAt(AValue.AsCardinal, BriefLimit + 1)),
             BriefLimit);
-        if (AValue.AsCardinal <> 0) and (AExpression <> '') and
+        if (AValue.AsCardinal <> 0) and IsPlaced and
           (AValue.TypeInfo <> nil) and (AValue.TypeInfo.TypeInfo <> nil) and
           (AValue.TypeInfo.TypeInfo.Kind <> skNone) then
         begin
@@ -656,7 +716,7 @@ begin
           Kept.Kind := tkkPointer;
           Kept.Frame := AFrame;
           Kept.Named := AExpression;
-          Kept.Place := AExpression;
+          Kept.Place := APlace;
           Result.Number := Keep(Kept);
         end;
       end;
@@ -714,7 +774,7 @@ begin
           Name_ := 'Self';
         SetLength(ALines, Length(ALines) + 1);
         ALines[High(ALines)] := Describe(Member, Name_, Name_, AFrame,
-          LineLimit);
+          LineLimit, Name_);
         ALines[High(ALines)].IsParameter := sfParameter in
           Member.DbgSymbol.Flags;
       finally
@@ -761,16 +821,6 @@ type
   TTyMemberPlace = record
     First, Last: TDBGPtr;
   end;
-
-  TTyFoundMember = record
-    Value: TFpValue;
-    Level: string;
-    Name: string;
-    IsProperty: Boolean;
-    IsShadowed: Boolean;
-  end;
-
-  TTyFoundMembers = array of TTyFoundMember;
 
 function MembersOf(AValue: TFpValue; out ALevels: TStringArray):
   TTyFoundMembers;
@@ -841,18 +891,31 @@ begin
     Member.Value.ReleaseReference;
 end;
 
+function Part(const ABase, AStep: string): string;
+begin
+  Result := '';
+  if ABase <> '' then
+    Result := ABase + AStep;
+end;
+
 function TTyValueBook.FieldLine(AMember: TFpValue; const AKept: TTyKept;
   const ALevel: string; AIsShadowed: Boolean): TTyDebugVariable;
 var
-  Base: string;
+  Name_, Named, Place: string;
 begin
-  Base := AKept.Place;
+  Name_ := AMember.DbgSymbol.Name;
+  Place := AKept.Place;
+  Named := '';
   if AKept.Named <> '' then
-    Base := AKept.RealClass + '(' + AKept.Named + ')';
+    Named := AKept.RealClass + '(' + AKept.Named + ')';
   if AIsShadowed then
-    Base := ALevel + '(' + Base + ')';
-  Result := Describe(AMember, AMember.DbgSymbol.Name,
-    Base + '.' + AMember.DbgSymbol.Name, AKept.Frame, LineLimit);
+  begin
+    Place := ALevel + '(' + Place + ')';
+    if Named <> '' then
+      Named := ALevel + '(' + Named + ')';
+  end;
+  Result := Describe(AMember, Name_, Part(Named, '.' + Name_), AKept.Frame,
+    LineLimit, Place + '.' + Name_);
 end;
 
 function TTyValueBook.OpenObject(const AKept: TTyKept;
@@ -887,6 +950,16 @@ var
     ALines[High(ALines)].Count := Length(AGroup.Properties);
   end;
 
+  procedure AddMissing;
+  begin
+    SetLength(ALines, Length(ALines) + 1);
+    ALines[High(ALines)] := Default(TTyDebugVariable);
+    ALines[High(ALines)].Name := AKept.RealClass;
+    ALines[High(ALines)].Value := Format(ValueNoDebugInfo,
+      [AKept.RealClass]);
+    ALines[High(ALines)].Failed := True;
+  end;
+
 begin
   ALines := nil;
   AReason := '';
@@ -895,43 +968,49 @@ begin
     Place := PlaceOf(AKept.Instance, AKept.RealClass, AKept.Frame);
   Deeper := AKept;
   Deeper.Place := Place;
-  if (AKept.Level = '') and not AKept.IsForced then
-  begin
-    Deeper.Kind := tkkProperties;
-    Deeper.Properties := PropertiesOf(AKept.Instance, Place, AKept.Frame);
-    if Length(Deeper.Properties) > 0 then
-      AddGroup('Properties', dlkProperties, Deeper);
-    Deeper.Kind := tkkObject;
-    Deeper.Properties := nil;
-  end;
-  Result := (Place <> '') or (Length(ALines) > 0);
-  if Place = '' then
-  begin
-    AReason := Format(ValueNoDebugInfo, [AKept.RealClass]);
-    Exit;
-  end;
   Asked := TTyAsked.Create(Self, Place, AKept.Frame, False);
   try
-    if Asked.Value = nil then
-    begin
-      AReason := Asked.Reason;
-      Exit(False);
-    end;
-    Members := MembersOf(Asked.Value, Levels);
+    Members := nil;
+    Levels := nil;
+    if Asked.Value <> nil then
+      Members := MembersOf(Asked.Value, Levels);
     try
+      if (AKept.Level = '') and not AKept.IsForced then
+      begin
+        Deeper.Kind := tkkProperties;
+        Deeper.Properties := PropertiesAmong(AKept.Instance, Place, Members);
+        if Length(Deeper.Properties) > 0 then
+          AddGroup('Properties', dlkProperties, Deeper);
+        Deeper.Kind := tkkObject;
+        Deeper.Properties := nil;
+      end;
+      Result := (Length(ALines) > 0) or (Asked.Value <> nil);
+      if Asked.Value = nil then
+      begin
+        AReason := Asked.Reason;
+        if Place = '' then
+          AReason := Format(ValueNoDebugInfo, [AKept.RealClass]);
+        Exit;
+      end;
       At := High(Levels);
       if AKept.Level <> '' then
         while (At >= 0) and (Levels[At] <> AKept.Level) do
           Dec(At);
       if At < 0 then
         Exit;
-      Level := Levels[At];
-      for Index := 0 to High(Members) do
-        if (Members[Index].Level = Level) and
-          not Members[Index].IsProperty then
-          ALines := Concat(ALines, [FieldLine(Members[Index].Value, Deeper,
-            Level, Members[Index].IsShadowed)]);
-      Dec(At);
+      if (AKept.Level = '') and (AKept.Place = '') and
+        (Pos(LowerCase(AKept.RealClass) + '($', LowerCase(Place)) <> 1) then
+        AddMissing
+      else
+      begin
+        Level := Levels[At];
+        for Index := 0 to High(Members) do
+          if (Members[Index].Level = Level) and
+            not Members[Index].IsProperty then
+            ALines := Concat(ALines, [FieldLine(Members[Index].Value,
+              Deeper, Level, Members[Index].IsShadowed)]);
+        Dec(At);
+      end;
       while (At >= 0) and not HasFields(Levels[At]) do
         Dec(At);
       if At < 0 then
@@ -963,8 +1042,8 @@ begin
         (Member.DbgSymbol.Kind in RoutineKinds) then
         Continue;
       Result := Concat(Result, [Describe(Member, Member.DbgSymbol.Name,
-        AKept.Named + '.' + Member.DbgSymbol.Name, AKept.Frame,
-        LineLimit)]);
+        Part(AKept.Named, '.' + Member.DbgSymbol.Name), AKept.Frame,
+        LineLimit, AKept.Place + '.' + Member.DbgSymbol.Name)]);
     finally
       Member.ReleaseReference;
     end;
@@ -1011,7 +1090,8 @@ begin
     if Member <> nil then
     begin
       Result := Concat(Result, [Describe(Member, Format('[%d]', [Index]),
-        Format('%s[%d]', [AKept.Named, Index]), AKept.Frame, LineLimit)]);
+        Part(AKept.Named, Format('[%d]', [Index])), AKept.Frame, LineLimit,
+        Format('%s[%d]', [AKept.Place, Index]))]);
       Member.ReleaseReference;
     end;
     Inc(Index);
@@ -1026,7 +1106,7 @@ var
 begin
   ALines := nil;
   AReason := '';
-  Asked := TTyAsked.Create(Self, AKept.Named + '^', AKept.Frame, False);
+  Asked := TTyAsked.Create(Self, AKept.Place + '^', AKept.Frame, False);
   try
     Result := Asked.Value <> nil;
     if not Result then
@@ -1035,12 +1115,13 @@ begin
       Exit;
     end;
     Kept := AKept;
-    Kept.Named := AKept.Named + '^';
+    Kept.Named := Part(AKept.Named, '^');
+    Kept.Place := AKept.Place + '^';
     if Asked.Value.Kind in [skRecord, skObject] then
       ALines := OpenRecord(Kept, Asked.Value)
     else
       ALines := [Describe(Asked.Value, '^', Kept.Named, AKept.Frame,
-        LineLimit)];
+        LineLimit, Kept.Place)];
   finally
     Asked.Free;
   end;
@@ -1074,13 +1155,44 @@ function TTyValueBook.PropertiesOf(AInstance: TDBGPtr; const APlace: string;
   AFrame: Integer): TTyKnownProperties;
 var
   Asked: TTyAsked;
+  Entry: TTyKnownObject;
+  Levels: TStringArray;
+  Members: TTyFoundMembers;
+begin
+  for Entry in FKnown do
+    if (Entry.Instance = AInstance) and (Entry.Place = APlace) then
+    begin
+      FUnknown := Concat(FUnknown, Entry.Unknown);
+      Exit(Entry.Properties);
+    end;
+  if APlace = '' then
+    Exit(PropertiesAmong(AInstance, APlace, nil));
+  Asked := TTyAsked.Create(Self, APlace, AFrame, False);
+  try
+    Members := nil;
+    if Asked.Value <> nil then
+      Members := MembersOf(Asked.Value, Levels);
+    try
+      Result := PropertiesAmong(AInstance, APlace, Members);
+    finally
+      ReleaseMembers(Members);
+    end;
+  finally
+    Asked.Free;
+  end;
+end;
+
+function TTyValueBook.PropertiesAmong(AInstance: TDBGPtr;
+  const APlace: string;
+  const AMembers: TTyFoundMembers): TTyKnownProperties;
+var
+  Before: Integer;
   Declared: TTyDebugProperty;
   Found: TTyKnownProperty;
   Index: Integer;
   Info: TDBGPtr;
-  Levels: TStringArray;
+  Known: TTyKnownObject;
   List: TTyKnownProperties;
-  Members: TTyFoundMembers;
   Name_: string;
   One: TTyPublishedProperty;
 
@@ -1110,36 +1222,22 @@ begin
     Found.Published := One;
     List := Concat(List, [Found]);
   end;
-  if APlace <> '' then
-  begin
-    Asked := TTyAsked.Create(Self, APlace, AFrame, False);
-    try
-      if Asked.Value <> nil then
-      begin
-        Members := MembersOf(Asked.Value, Levels);
-        try
-          for Index := High(Members) downto 0 do
-            if Members[Index].IsProperty then
-            begin
-              Found := Default(TTyKnownProperty);
-              Found.Name := Members[Index].Name;
-              Found.TypeName := TypeNameOf(Members[Index].Value);
-              Found.Source := tpsMember;
-              Found.Owner := Members[Index].Level;
-              if IndexOf(Found.Name) < 0 then
-                List := Concat(List, [Found])
-              else if List[IndexOf(Found.Name)].Published.Access =
-                tpaField then
-                List[IndexOf(Found.Name)] := Found;
-            end;
-        finally
-          ReleaseMembers(Members);
-        end;
-      end;
-    finally
-      Asked.Free;
+  for Index := High(AMembers) downto 0 do
+    if AMembers[Index].IsProperty then
+    begin
+      Found := Default(TTyKnownProperty);
+      Found.Name := AMembers[Index].Name;
+      Found.TypeName := TypeNameOf(AMembers[Index].Value);
+      Found.Source := tpsMember;
+      if AMembers[Index].IsShadowed then
+        Found.Owner := AMembers[Index].Level;
+      Found.Member := Index;
+      if IndexOf(Found.Name) < 0 then
+        List := Concat(List, [Found])
+      else if List[IndexOf(Found.Name)].Published.Access = tpaField then
+        List[IndexOf(Found.Name)] := Found;
     end;
-  end;
+  Before := Length(FUnknown);
   Info := FTypes.TypeOfInstance(AInstance);
   while Info <> 0 do
   begin
@@ -1168,6 +1266,36 @@ begin
   end;
   SortProperties(List);
   Result := List;
+  Known.Instance := AInstance;
+  Known.Place := APlace;
+  Known.Properties := List;
+  Known.Unknown := Copy(FUnknown, Before, Length(FUnknown) - Before);
+  FKnown := Concat(FKnown, [Known]);
+end;
+
+function PlaceOfProperty(const APlace: string;
+  const AProperty: TTyKnownProperty): string;
+begin
+  Result := APlace + '.' + AProperty.Name;
+  if AProperty.Owner <> '' then
+    Result := AProperty.Owner + '(' + APlace + ').' + AProperty.Name;
+end;
+
+function TTyValueBook.AsProperty(const AKept: TTyKept;
+  const AProperty: TTyKnownProperty;
+  const ALine: TTyDebugVariable): TTyDebugVariable;
+begin
+  Result := ALine;
+  Result.Name := AProperty.Name;
+  if AProperty.IsIndexed then
+    Result.Name := Format(ValueIndexed, [AProperty.Name]);
+  Result.Kind := dlkProperty;
+  Result.CanChange := False;
+  Result.Expression := '';
+  if not AProperty.IsIndexed then
+    Result.Expression := Part(AKept.Named, '.' + AProperty.Name);
+  if Result.Number > 0 then
+    FKept[Result.Number - 1].Named := Result.Expression;
 end;
 
 function TTyValueBook.PropertyLine(const AKept: TTyKept;
@@ -1184,25 +1312,43 @@ begin
     Result.Value := ValueNotRead;
     Result.Waits := not AProperty.IsIndexed;
   end;
-  Result.Name := AProperty.Name;
-  if AProperty.IsIndexed then
-    Result.Name := Format(ValueIndexed, [AProperty.Name]);
-  Result.Kind := dlkProperty;
-  Result.CanChange := False;
-  Result.Expression := '';
-  if (AKept.Named <> '') and not AProperty.IsIndexed then
-    Result.Expression := AKept.Named + '.' + AProperty.Name;
+  Result := AsProperty(AKept, AProperty, Result);
 end;
 
 function TTyValueBook.OpenProperties(
   const AKept: TTyKept): TTyDebugVariables;
 var
+  Asked: TTyAsked;
   Index: Integer;
+  Levels: TStringArray;
+  Members: TTyFoundMembers;
+  One: TTyKnownProperty;
 begin
   Result := nil;
   SetLength(Result, Length(AKept.Properties));
-  for Index := 0 to High(Result) do
-    Result[Index] := PropertyLine(AKept, AKept.Properties[Index]);
+  Asked := TTyAsked.Create(Self, AKept.Place, AKept.Frame, False);
+  try
+    Members := nil;
+    if Asked.Value <> nil then
+      Members := MembersOf(Asked.Value, Levels);
+    try
+      for Index := 0 to High(Result) do
+      begin
+        One := AKept.Properties[Index];
+        if (One.Source <> tpsMember) or (One.Member > High(Members)) then
+          Result[Index] := PropertyLine(AKept, One)
+        else
+          Result[Index] := AsProperty(AKept, One, Describe(
+            Members[One.Member].Value, One.Name, Part(AKept.Named, '.' +
+            One.Name), AKept.Frame, LineLimit, PlaceOfProperty(AKept.Place,
+            One)));
+      end;
+    finally
+      ReleaseMembers(Members);
+    end;
+  finally
+    Asked.Free;
+  end;
 end;
 
 function TTyValueBook.ReadPublished(AInstance: TDBGPtr;
@@ -1255,6 +1401,7 @@ begin
   Result := Default(TTyDebugVariable);
   Result.TypeName := AProperty.TypeName;
   Size := FTypes.SizeOfType(AProperty.Published);
+  FSize := Size;
   Answer := Default(TTyCallAnswer);
   case AProperty.Published.TypeKind of
     tkAString: Kind := tcrAnsiText;
@@ -1324,7 +1471,9 @@ var
     Result.Failed := True;
   end;
 
-  function TryText(const AText: string): Boolean;
+  function TryText(const AText: string; AIsPlace: Boolean): Boolean;
+  var
+    Place: string;
   begin
     Asked := TTyAsked.Create(Self, AText, AFrame, True);
     try
@@ -1337,7 +1486,11 @@ var
       if (Asked.Value.DbgSymbol <> nil) and
         (Asked.Value.DbgSymbol.Kind in RoutineKinds) then
         Exit(False);
-      ReadProperty := Describe(Asked.Value, '', '', AFrame, ALimit);
+      Place := '';
+      if AIsPlace then
+        Place := AText;
+      FSize := SizeOf_(Asked.Value);
+      ReadProperty := Describe(Asked.Value, '', '', AFrame, ALimit, Place);
     finally
       Asked.Free;
     end;
@@ -1351,6 +1504,7 @@ begin
     Exit(Failed_(CallOutcomeText(tcoHung)));
   FCalls.Outcome := tcoDone;
   Outcome := tcoDone;
+  FPlace := '';
   if AProperty.Source = tpsPublished then
   begin
     Asked := TTyAsked.Create(Self, '', AFrame, False);
@@ -1362,10 +1516,13 @@ begin
     end;
   end
   else if AProperty.Source = tpsMember then
-    TryText(AProperty.Owner + '(' + APlace + ').' + AProperty.Name)
-  else if not TryText(APlace + '.' + AProperty.Reader) then
+    TryText(PlaceOfProperty(APlace, AProperty), True)
+  else
   begin
-    TryText(APlace + '.' + AProperty.Reader + '()');
+    if not TryText(APlace + '.' + AProperty.Reader,
+      Pos('(', AProperty.Reader) = 0) and
+      (Pos('(', AProperty.Reader) = 0) then
+      TryText(APlace + '.' + AProperty.Reader + '()', False);
     Outcome := FCalls.Outcome;
   end;
   if Outcome = tcoHung then
@@ -1475,7 +1632,9 @@ begin
       AReason := Format(ValueNeedsBrackets, [ANamed]);
       Exit(False);
     end;
-    ALine := Describe(Asked.Value, ANamed, ANamed, AFrame, ALimit);
+    ALine := Describe(Asked.Value, ANamed, ANamed, AFrame, ALimit, AText);
+    FPlace := AText;
+    FSize := SizeOf_(Asked.Value);
     if Asked.Value.Kind = skClass then
       AInstance := Asked.Value.AsCardinal;
   finally
@@ -1550,6 +1709,68 @@ begin
   end;
 end;
 
+procedure SplitFormat(const AText: string; out AExpression,
+  AFormat: string);
+var
+  Index: Integer;
+begin
+  AExpression := Trim(AText);
+  AFormat := '';
+  Index := Length(AExpression);
+  while (Index > 0) and (AExpression[Index] in ['a'..'z', 'A'..'Z',
+    '0'..'9', ' ']) do
+    Dec(Index);
+  if (Index < 2) or (AExpression[Index] <> ',') then
+    Exit;
+  AFormat := LowerCase(Trim(Copy(AExpression, Index + 1, MaxInt)));
+  if (AFormat <> 'x') and (AFormat <> 'd') and (AFormat <> 'b') and
+    (AFormat <> 's') and (StrToIntDef(AFormat, 0) <= 0) then
+    AFormat := ''
+  else
+    SetLength(AExpression, Index - 1);
+end;
+
+function TTyValueBook.Reach(const APath: string; AFrame: Integer;
+  const AQuestion: TTyDebugQuestion): string;
+var
+  Bracket, Close: Integer;
+  Inner, Reason: string;
+  Instance: TDBGPtr;
+  Line: TTyDebugVariable;
+begin
+  Result := APath;
+  Bracket := SkipWord(APath, 1);
+  if (Bracket < 2) or (Bracket > Length(APath)) or (APath[Bracket] <> '(')
+    then
+    Exit;
+  Close := SkipBalanced(APath, Bracket);
+  Inner := Trim(Copy(APath, Bracket + 1, Close - Bracket - 2));
+  if (Inner = '') or not (Inner[1] in ['A'..'Z', 'a'..'z', '_']) or
+    (SkipPath(Inner, 1) <> Length(Inner) + 1) or
+    not TryResolve(Inner, AFrame, AQuestion, LineLimit, Line, Reason) or
+    (Line.Number = 0) or (FKept[Line.Number - 1].Kind <> tkkObject) then
+    Exit;
+  Instance := FKept[Line.Number - 1].Instance;
+  Result := Format('%s$%x)%s', [Copy(APath, 1, Bracket), Instance,
+    Copy(APath, Close, MaxInt)]);
+end;
+
+function TTyValueBook.PlaceToWrite(const AExpression: string;
+  AFrame: Integer): string;
+var
+  Format_, Reason: string;
+  Line: TTyDebugVariable;
+  Question: TTyDebugQuestion;
+begin
+  SplitFormat(AExpression, Result, Format_);
+  Question := Default(TTyDebugQuestion);
+  Question.Reads := True;
+  FPlace := '';
+  if (SkipPath(Result, 1) = Length(Result) + 1) and TryResolve(Result,
+    AFrame, Question, LineLimit, Line, Reason) and (FPlace <> '') then
+    Result := FPlace;
+end;
+
 function TTyValueBook.TryResolve(const APath: string; AFrame: Integer;
   const AQuestion: TTyDebugQuestion; ALimit: Integer;
   out ALine: TTyDebugVariable; out AReason: string): Boolean;
@@ -1561,12 +1782,12 @@ var
   Steps: TStringArray;
   Whole: string;
 begin
-  Result := TryDirect(APath, APath, AFrame, AQuestion.Calls, ALimit, ALine,
-    Instance, First);
+  Result := TryDirect(Reach(APath, AFrame, AQuestion), APath, AFrame,
+    AQuestion.Calls, ALimit, ALine, Instance, First);
   AReason := First;
   if Result then
     Exit;
-  Steps := StepsOf(APath);
+  Steps := StepsOf(Reach(APath, AFrame, AQuestion));
   if Length(Steps) < 2 then
   begin
     if (Length(Steps) = 1) and TryDirect('Self', 'Self', AFrame, False,
@@ -1624,6 +1845,7 @@ begin
         AReason) then
         Exit(False);
       ALine.Expression := '';
+      FPlace := '';
       Instance := Next;
       if Instance <> 0 then
         Built := PlaceOf(Instance, FTypes.ClassNameOf(Instance), AFrame);
@@ -1657,7 +1879,7 @@ begin
   AReason := '';
   ALine.Name := APath;
   ALine.Expression := APath;
-  ALine.CanChange := False;
+  ALine.CanChange := ALine.CanChange and (FPlace <> '');
   if (ALine.Number > 0) then
     FKept[ALine.Number - 1].Named := APath;
 end;
@@ -1720,9 +1942,12 @@ begin
     Instance := FKept[ALine.Number - 1].Instance;
   if Instance = 0 then
   begin
-    Place := AType + '(' + ALine.Expression + ')';
-    Result := TryDirect(Place, Place, AFrame, False, ALimit, Viewed,
-      Instance, AReason);
+    Place := ALine.Expression;
+    if FPlace <> '' then
+      Place := FPlace;
+    Result := TryDirect(AType + '(' + Place + ')', AType + '(' +
+      ALine.Expression + ')', AFrame, False, ALimit, Viewed, Instance,
+      AReason);
     if Result then
       ALine := Viewed;
     Exit;
@@ -1747,34 +1972,16 @@ begin
     ALine.Value := ALine.Value + ' ' + ValueForced;
 end;
 
-procedure SplitFormat(const AText: string; out AExpression,
-  AFormat: string);
-var
-  Index: Integer;
-begin
-  AExpression := Trim(AText);
-  AFormat := '';
-  Index := Length(AExpression);
-  while (Index > 0) and (AExpression[Index] in ['a'..'z', 'A'..'Z',
-    '0'..'9', ' ']) do
-    Dec(Index);
-  if (Index < 2) or (AExpression[Index] <> ',') then
-    Exit;
-  AFormat := LowerCase(Trim(Copy(AExpression, Index + 1, MaxInt)));
-  if (AFormat <> 'x') and (AFormat <> 'd') and (AFormat <> 'b') and
-    (AFormat <> 's') and (StrToIntDef(AFormat, 0) <= 0) then
-    AFormat := ''
-  else
-    SetLength(AExpression, Index - 1);
-end;
-
-function FormattedNumber(const AText, AFormat: string): string;
+function FormattedNumber(const AText, AFormat: string;
+  ASize: Integer): string;
 var
   Number: Int64;
 begin
   Result := AText;
   if not TryStrToInt64(AText, Number) then
     Exit;
+  if ASize < SizeOf(Number) then
+    Number := Number and ((Int64(1) shl (ASize * 8)) - 1);
   case AFormat of
     'x': Result := '$' + HexStr(QWord(Number), 16);
     'b': Result := '%' + BinStr(QWord(Number), 64);
@@ -1855,7 +2062,7 @@ begin
     Line.CanChange := False;
   end
   else if Format_ <> '' then
-    Line.Value := FormattedNumber(Line.Value, Format_);
+    Line.Value := FormattedNumber(Line.Value, Format_, FSize);
   ALines.Lines := [Line];
 end;
 

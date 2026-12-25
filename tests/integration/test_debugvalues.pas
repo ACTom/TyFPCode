@@ -12,6 +12,8 @@ uses
 type
   TDebugValueCase = class(TTestCase)
   private
+    FArgument: string;
+    FFrame: Integer;
     FHarness: TTyDebugHarness;
     FRoot: string;
   protected
@@ -37,6 +39,8 @@ type
   end;
 
   TDebugValueTests = class(TDebugValueCase)
+  private
+    function Assigned_(const AExpression, AValue: string): string;
   published
     procedure EachKindOfLocalSaysWhatItIs;
     procedure AnObjectIsShownAsWhatItIs;
@@ -56,6 +60,15 @@ type
     procedure AFormatFollowsAComma;
     procedure AValueIsViewedAsAnotherType;
     procedure ALongTextIsCutUnlessAskedFor;
+    procedure AnObjectBehindAnInterfaceHasItsOwnFields;
+    procedure AnObjectBehindAPropertyOpens;
+    procedure APropertyThatIsARecordOpens;
+    procedure AnIndexReachesTheReadFunction;
+    procedure ASpecialisedClassShowsItsOwnFields;
+    procedure PropertiesAreReadWhereAnExceptionStopped;
+    procedure PropertiesAreReadInACallersFrame;
+    procedure AFormattedValueCanBeChanged;
+    procedure WhatWaitsForAStepIsLetGo;
     procedure NumbersEndWithTheStop;
     procedure AFieldOfOneNameInTwoClassesIsTold;
   end;
@@ -173,6 +186,8 @@ begin
   Launch := Default(TTyDebugLaunch);
   Launch.ExecutablePath := ObjectsPath(DebugFormat);
   Launch.WorkingDirectory := FRoot;
+  if FArgument <> '' then
+    Launch.Arguments := [FArgument];
   Launch.OutputPath := IncludeTrailingPathDelimiter(FRoot) + 'out.txt';
   AssertTrue('the program starts: ' + Answer.Reason, FHarness.Ask(dbgLaunch,
     EncodeDebugLaunch(Launch), Answer) and (Answer.Outcome = dbgOk));
@@ -190,7 +205,7 @@ var
   Reason: string;
 begin
   AssertTrue('it is answered: ' + APayload, FHarness.Ask(AVerb, APayload,
-    Answer));
+    Answer, FFrame));
   AssertTrue(APayload + ': ' + Answer.Reason, Answer.Outcome = dbgOk);
   AssertTrue(Reason, DecodeDebugLines(Answer.Payload, Result, Reason));
 end;
@@ -293,7 +308,7 @@ begin
   Question.Reads := AReads;
   Question.Calls := ACalls;
   AssertTrue('it is answered', FHarness.Ask(dbgEvaluate,
-    EncodeDebugQuestion(Question), Answer));
+    EncodeDebugQuestion(Question), Answer, FFrame));
   if Answer.Outcome <> dbgOk then
     Exit('refused: ' + Answer.Reason);
   DecodeDebugValue(Answer.Payload, Value, Reason);
@@ -329,6 +344,8 @@ begin
   Add(0, 'Bad', 'Integer', 'GetBad');
   Add(0, 'Items', 'Integer', 'GetItem', True);
   Add(0, 'Name', 'string', 'FName');
+  Add(0, 'Partner', 'TShape', 'GetPartner');
+  Add(0, 'Sixth', 'Integer', 'GetIndexed(6)');
   Add(0, 'Stuck', 'Integer', 'GetStuck');
   Add(1, 'Hidden', 'Integer', 'FCount');
   AssertTrue(FHarness.Ask(dbgDeclared, EncodeDebugDeclarations(Declared),
@@ -475,9 +492,9 @@ begin
   StopInside;
   Group := Properties(Local('Sender'));
   AssertEquals('those of the program itself', 'Caption Count Edge Fifth ' +
-    'Half Hidden Name Next OnMove RefCount Shade Shades Veiled Wide',
+    'Half Hidden Name Next OnMove RefCount Shade Shades Spot Veiled Wide',
     Names(Open(Group)));
-  AssertEquals('and how many', 14, Group.Count);
+  AssertEquals('and how many', 15, Group.Count);
   All := Open(Local('Sender'));
   AssertEquals('the classes nobody told about', 'TSquare TShape ' +
     'TInterfacedObject TObject', All.Unknown[0].Name + ' ' +
@@ -489,7 +506,8 @@ begin
   All := Open(Local('Sender'));
   AssertEquals('none is left', 0, Length(All.Unknown));
   AssertEquals('Area Bad Caption Count Edge Fifth Half Hidden Items[...] ' +
-    'Name Next OnMove RefCount Shade Shades Stuck Veiled Wide',
+    'Name Next OnMove Partner RefCount Shade Shades Sixth Spot Stuck ' +
+    'Veiled Wide',
     Names(Open(Named(All, 'Properties'))));
 end;
 
@@ -686,11 +704,163 @@ end;
 
 procedure TDebugValueTests.ALongTextIsCutUnlessAskedFor;
 var
-  Whole: string;
+  Shown: string;
 begin
   StopInside;
-  Whole := Ask('Line', True, False, True).Lines[0].Value;
-  AssertEquals('''a line''', Whole);
+  Shown := Local('Long').Value;
+  AssertTrue('about 200 letters', Pos(DebugValueCutMarker, Shown) = 201);
+  AssertEquals('and a sign that there is more', 200 + Length(
+    DebugValueCutMarker), Length(Shown));
+  AssertEquals('all of it when asked for', 302, Length(Ask('Long', True,
+    False, True).Lines[0].Value));
+end;
+
+function TDebugValueTests.Assigned_(const AExpression,
+  AValue: string): string;
+var
+  Answer: TTyDebugResponse;
+begin
+  AssertTrue('it is answered', FHarness.Ask(dbgSetValue,
+    EncodeDebugAssignment(AExpression, AValue), Answer));
+  Result := Answer.Reason;
+end;
+
+procedure TDebugValueTests.AnObjectBehindAnInterfaceHasItsOwnFields;
+var
+  Fields: TTyDebugLines;
+begin
+  StopInside;
+  AssertEquals('77', Named(Open(Local('Labelled')), 'FCount').Value);
+  Fields := Open(Named(Open(Named(Open(Local('Labelled')), 'TShape')),
+    'FPlace'));
+  AssertEquals('1', Named(Fields, 'X').Value);
+  AssertEquals('2', Named(Fields, 'Y').Value);
+  AssertEquals(Named(Fields, 'Y').Expression, '2', Asked(Named(Fields,
+    'Y').Expression));
+  AssertEquals('', Assigned_(Named(Fields, 'Y').Expression, '9'));
+  AssertEquals('what is changed is the object''s', '9',
+    Asked('AShape.FPlace.Y'));
+end;
+
+procedure TDebugValueTests.AnObjectBehindAPropertyOpens;
+var
+  All: TTyDebugLines;
+  Field: TTyDebugVariable;
+begin
+  StopInside;
+  Declare;
+  AssertEquals('{TSquare}', Asked('Sender.Partner'));
+  All := Open(Ask('Sender.Partner').Lines[0]);
+  Field := Named(All, 'FEdge');
+  AssertEquals('4', Field.Value);
+  AssertEquals(Field.Expression, '4', Asked(Field.Expression));
+  AssertTrue('it can be changed', Field.CanChange);
+  AssertEquals('', Assigned_(Field.Expression, '5'));
+  AssertEquals('5', Asked('Whole.FEdge'));
+  AssertEquals('1', Named(Open(Named(Open(Named(All, 'TShape')),
+    'FPlace')), 'X').Value);
+end;
+
+procedure TDebugValueTests.APropertyThatIsARecordOpens;
+var
+  Fields: TTyDebugLines;
+begin
+  StopInside;
+  Declare;
+  Fields := Open(Named(Open(Properties(Local('Sender'))), 'Spot'));
+  AssertEquals('X Y', Names(Fields));
+  AssertEquals('1', Named(Fields, 'X').Value);
+  AssertEquals('Sender.Spot.X', Named(Fields, 'X').Expression);
+  AssertEquals('1', Asked('Sender.Spot.X'));
+  AssertTrue('an event too', Length(Open(Named(Open(Properties(
+    Local('Sender'))), 'OnMove')).Lines) > 0);
+end;
+
+procedure TDebugValueTests.AnIndexReachesTheReadFunction;
+begin
+  StopInside;
+  Declare;
+  AssertEquals('Fifth=50|Sixth=60|', Read(Properties(Local('Sender')),
+    ['Fifth', 'Sixth']));
+end;
+
+procedure TDebugValueTests.ASpecialisedClassShowsItsOwnFields;
+var
+  All: TTyDebugLines;
+begin
+  StopInside;
+  All := Open(Local('Bag'));
+  AssertTrue(Names(All), Pos('FSize FThing', Names(All)) > 0);
+  AssertEquals('21', Named(All, 'FThing').Value);
+end;
+
+procedure TDebugValueTests.PropertiesAreReadWhereAnExceptionStopped;
+var
+  Answer: TTyDebugResponse;
+  Reason: string;
+  Stop: TTyDebugStop;
+begin
+  FArgument := 'trip';
+  StopInside;
+  Declare;
+  AssertTrue(FHarness.Ask(dbgContinue, '', Answer));
+  repeat
+    AssertTrue('it stops again', FHarness.NextEvent(Answer));
+  until Answer.Event in [dbeStopped, dbeExited];
+  AssertTrue('at a stop', DecodeDebugStop(Answer.Payload, Stop, Reason));
+  AssertEquals(Ord(dsrException), Ord(Stop.Reason));
+  FFrame := 1;
+  AssertEquals('{TSquare}', Asked('AShape'));
+  AssertEquals('''whole 299''', Asked('AShape.Caption'));
+  AssertEquals('16', Asked('AShape.Area'));
+  AssertEquals('''shape whole''', Asked('AShape.Text()', True, True));
+  FFrame := 0;
+  AssertTrue(FHarness.Ask(dbgContinue, '', Answer));
+  repeat
+    AssertTrue('it goes on', FHarness.NextEvent(Answer));
+  until Answer.Event in [dbeStopped, dbeExited];
+  AssertEquals('to its end', Ord(dbeExited), Ord(Answer.Event));
+end;
+
+procedure TDebugValueTests.PropertiesAreReadInACallersFrame;
+begin
+  StopInside;
+  Declare;
+  FFrame := 1;
+  AssertEquals('''whole 3''', Asked('Whole.Caption'));
+  AssertEquals('16', Asked('Whole.Area'));
+  AssertEquals('6', Asked('Whole.Scaled(2)', True, True));
+  FFrame := 0;
+  AssertEquals('the program is as it was', '299', Asked('Turn'));
+end;
+
+procedure TDebugValueTests.AFormattedValueCanBeChanged;
+begin
+  StopInside;
+  AssertEquals('as wide as its type', '$FFFE', Asked('Below, x'));
+  AssertEquals('', Assigned_('Below, x', '16'));
+  AssertEquals('$10', Asked('Below, x'));
+end;
+
+procedure TDebugValueTests.WhatWaitsForAStepIsLetGo;
+var
+  Answer: TTyDebugResponse;
+  First, Second, Step: Int64;
+  Question: TTyDebugQuestion;
+begin
+  StopInside;
+  Declare;
+  Question := Default(TTyDebugQuestion);
+  Question.Expression := 'AShape.GetStuck()';
+  Question.Calls := True;
+  First := FHarness.Send(dbgEvaluate, EncodeDebugQuestion(Question));
+  Question.Expression := 'AShape.GetStuck() + 1';
+  Second := FHarness.Send(dbgEvaluate, EncodeDebugQuestion(Question));
+  Step := FHarness.Send(dbgStepOver, '');
+  AssertTrue(FHarness.Answer(First, Answer));
+  AssertTrue(FHarness.Answer(Second, Answer));
+  AssertEquals('the program goes on.', Answer.Reason);
+  AssertTrue(FHarness.Answer(Step, Answer) and (Answer.Outcome = dbgOk));
 end;
 
 procedure TDebugValueTests.NumbersEndWithTheStop;

@@ -71,6 +71,7 @@ type
     function Answer(const ARequest: TTyDebugRequest): TTyDebugResponse;
     procedure Refuse(const ARequest: TTyDebugRequest; const AReason: string);
     function TakeRequest(out ARequest: TTyDebugRequest): Boolean;
+    function GoesOnSoon: Boolean;
     function TakeBreakpointRequest(out ARequest: TTyDebugRequest): Boolean;
     procedure Handle(const ARequest: TTyDebugRequest);
     function ProcessAlive: Boolean;
@@ -139,6 +140,7 @@ implementation
 
 resourcestring
   EngineRunning = 'the program is running; pause it first.';
+  EngineOvertaken = 'the program goes on.';
   EngineNoProgram = 'no program is being debugged.';
   EngineAlreadyDebugging = 'a program is already being debugged.';
   EngineLaunchFailed = 'the program could not be started: ';
@@ -147,7 +149,8 @@ resourcestring
   EnginePausing = 'the program is being paused.';
   EngineAlreadyStopped = 'the program is already stopped.';
   EngineResumed = 'the program runs.';
-  EngineNoScope = 'frame %d has no debug information.';
+  EngineNoScope = 'frame %d has no debug information. Project Options, ' +
+    'Debugging, Write debug information turns it on.';
   EngineExited = 'the debug adapter exited.';
   EngineConditionFormat = 'the condition "%s" cannot be used: %s';
   EngineNotBoolean = 'it is not a Boolean.';
@@ -171,6 +174,9 @@ type
 
 const
   FpcVersionWithParentReference = $030200;
+  ValueVerbs = [dbgStack, dbgVariables, dbgEvaluate, dbgOpen, dbgRead];
+  GoingOnVerbs = [dbgContinue, dbgStepOver, dbgStepInto, dbgStepOut,
+    dbgRunTo, dbgTerminate];
 
 class function TTyClassNames.OfInstance(AObject: TDBGPtr;
   AContext: TFpDbgLocationContext; out AName: string;
@@ -378,6 +384,22 @@ begin
   end;
 end;
 
+function TTyFpDebugEngine.GoesOnSoon: Boolean;
+var
+  Index: Integer;
+  List: TList;
+begin
+  Result := False;
+  List := FQueue.LockList;
+  try
+    for Index := 0 to List.Count - 1 do
+      if PTyDebugRequest(List[Index])^.Verb in GoingOnVerbs then
+        Exit(True);
+  finally
+    FQueue.UnlockList;
+  end;
+end;
+
 function TTyFpDebugEngine.TakeBreakpointRequest(
   out ARequest: TTyDebugRequest): Boolean;
 var
@@ -412,7 +434,10 @@ begin
       while TakeRequest(Request) do
       begin
         try
-          Handle(Request);
+          if (Request.Verb in ValueVerbs) and GoesOnSoon then
+            Refuse(Request, EngineOvertaken)
+          else
+            Handle(Request);
         except
           on E: Exception do
             Refuse(Request, E.ClassName + ': ' + E.Message);
@@ -779,6 +804,9 @@ begin
         Hits[LineIndex] := FBreakpoints[At].Hits[Known];
   FBreakpoints[At].Lines := Requested.Lines;
   FBreakpoints[At].Hits := Hits;
+  FBreakpoints[At].Told := 0;
+  for LineIndex := 0 to High(Hits) do
+    Inc(FBreakpoints[At].Told, Hits[LineIndex]);
   ApplyBreakpoints(At);
   States := BreakpointStates(At);
   Response := Answer(ARequest);
@@ -1438,7 +1466,12 @@ begin
     Refuse(ARequest, EngineNoProgram);
     Exit;
   end;
-  if not DecodeDebugAssignment(ARequest.Payload, Assignment, Reason) or
+  if not HasBook(ARequest) then
+    Exit;
+  if DecodeDebugAssignment(ARequest.Payload, Assignment, Reason) then
+    Assignment.Expression := FBook.PlaceToWrite(Assignment.Expression,
+      ARequest.FrameId);
+  if (Reason <> '') or
     not TryAssign(Thread, ARequest.FrameId, Assignment, Reason) or
     not TryEvaluate(Thread, ARequest.FrameId, Assignment.Expression, Value,
     Reason) then

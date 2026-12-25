@@ -16,6 +16,7 @@ type
     FBadLines: TStringList;
     FBuffer: string;
     FEvents: array of TTyDebugResponse;
+    FExitCode: Integer;
     FExited: Boolean;
     FFactory: ITyProcessFactory;
     FNextCorrelation: Int64;
@@ -188,6 +189,7 @@ end;
 procedure TTyDebugHarness.HandleExit(Sender: TObject; AExitCode: Integer);
 begin
   FExited := True;
+  FExitCode := AExitCode;
 end;
 
 function TTyDebugHarness.Start(const AArguments: array of string;
@@ -230,6 +232,9 @@ begin
       FBadLines.Add(Line);
       Cut := Pos(#10, FBuffer);
     end;
+    if FExited then
+      raise Exception.CreateFmt('the adapter broke down with $%x',
+        [FExitCode]);
     if Assigned(FRunner) then
       FRunner.Poll;
     Sleep(AdapterPollMs);
