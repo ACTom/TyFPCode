@@ -30,6 +30,19 @@ object TyTextFrame: TTyTextFrame
     Caption = ''
     StyleClass = 'square'
     TabOrder = 1
+    object ChangeButton: TTyButton
+      Left = 308
+      Height = 28
+      Top = 8
+      Width = 96
+      Align = alRight
+      BorderSpacing.Top = 8
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 8
+      Caption = 'Change'
+      TabOrder = 1
+      Visible = False
+    end
     object CloseButton: TTyButton
       Left = 412
       Height = 28

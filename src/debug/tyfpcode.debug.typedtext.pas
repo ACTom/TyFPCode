@@ -8,6 +8,9 @@ uses
   Classes, SysUtils;
 
 function TypedText(const ATyped: string): string;
+function TextAsTyped(const AText: string): string;
+function IsTypedText(const AValue: string): Boolean;
+function HasUnseenCharacters(const AText: string): Boolean;
 
 implementation
 
@@ -29,6 +32,47 @@ begin
     Wide := Wide + WideChar(Low_);
   end;
   Result := UTF8Encode(Wide);
+end;
+
+function IsTypedText(const AValue: string): Boolean;
+begin
+  Result := (AValue <> '') and (AValue[1] in ['''', '#']) and
+    (AValue[Length(AValue)] in ['''', '0'..'9']);
+end;
+
+function HasUnseenCharacters(const AText: string): Boolean;
+var
+  Character: Char;
+begin
+  for Character in AText do
+    if Character in [#0..#8, #11, #12, #14..#31, #127] then
+      Exit(True);
+  Result := False;
+end;
+
+function TextAsTyped(const AText: string): string;
+var
+  Character: Char;
+  IsOpen: Boolean;
+begin
+  Result := '''';
+  IsOpen := True;
+  for Character in AText do
+  begin
+    if (Character in [#0..#31, #127]) = IsOpen then
+    begin
+      Result := Result + '''';
+      IsOpen := not IsOpen;
+    end;
+    if not IsOpen then
+      Result := Result + '#' + IntToStr(Ord(Character))
+    else if Character = '''' then
+      Result := Result + ''''''
+    else
+      Result := Result + Character;
+  end;
+  if IsOpen then
+    Result := Result + '''';
 end;
 
 function TypedText(const ATyped: string): string;

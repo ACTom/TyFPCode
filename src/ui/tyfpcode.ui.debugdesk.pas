@@ -45,6 +45,8 @@ type
     FIsInSight: Boolean;
     FText: TTyTextFrame;
     FTextDialog: TTyFrameDialog;
+    FTextEpoch: Int64;
+    FTextMayChange: Boolean;
     FTextOf: string;
     function CaretLine: Integer;
     function CaretWord: string;
@@ -82,7 +84,9 @@ type
     procedure HandleEvaluateClosed(Sender: TObject);
     procedure HandleOtherType(ASender: TObject; ANode: Integer);
     procedure HandleRefreshValues(Sender: TObject);
-    procedure HandleShowText(const AExpression: string);
+    procedure HandleTextChangeClick(Sender: TObject);
+    procedure HandleShowText(const AExpression: string;
+      ACanChange: Boolean);
     procedure HandleWatchExpression(AIndex: Integer; const AText: string);
     procedure Evaluate;
     procedure ShowTextWhenHere;
@@ -654,11 +658,21 @@ begin
   end;
 end;
 
-procedure TTyDebugDesk.HandleShowText(const AExpression: string);
+procedure TTyDebugDesk.HandleShowText(const AExpression: string;
+  ACanChange: Boolean);
 begin
   FTextOf := AExpression;
+  FTextMayChange := ACanChange;
+  FTextEpoch := FController.DebugStopEpoch;
   FController.DebugValues.AskText(AExpression);
   HandleAsk(Self);
+end;
+
+procedure TTyDebugDesk.HandleTextChangeClick(Sender: TObject);
+begin
+  if FText.IsChanged and (FController.DebugStopEpoch = FTextEpoch) then
+    HandleChangeValue(FTextOf, FText.TypedValue);
+  FTextDialog.Finish;
 end;
 
 procedure TTyDebugDesk.ShowTextWhenHere;
@@ -674,11 +688,13 @@ begin
     FTextDialog := TTyFrameDialog.CreateFor(Self, FText, TextWidth_,
       TextHeight_);
     FTextDialog.AnswerWith(nil, FText.CloseButton);
+    FText.ChangeButton.OnClick := @HandleTextChangeClick;
   end;
   if Reason <> '' then
-    FText.WholeText.Text := Reason
+    FText.ShowPlain(Reason)
   else
-    FText.WholeText.Text := UnquotedText(Text);
+    FText.ShowValue(Text, FTextMayChange and
+      (FController.DebugStopEpoch = FTextEpoch));
   FTextDialog.Open(FTextOf);
 end;
 

@@ -5,7 +5,8 @@ unit test_mainform_debugcontrol;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, test_mainform_values;
+  Classes, SysUtils, fpcunit, testregistry, tyControls.Edit,
+  tyfpcode.ui.valuesframe, test_mainform_values;
 
 type
   TMainFormNextStatementTests = class(TMainFormDebugCase)
@@ -46,6 +47,34 @@ type
     procedure AnotherThreadMovesInItsOwnCode;
   end;
 
+  TMainFormChangeTests = class(TMainFormDebugCase)
+  private
+    function CellEdit(AView: TTyValuesFrame): TTyEdit;
+    function HasMessage: Boolean;
+    function HasNoText: Boolean;
+    function IsCutThere: Boolean;
+    function KnowsThreads: Boolean;
+    function OutputHas(const AText: string): Integer;
+    procedure ChooseValue(AView: TTyValuesFrame; const APath: string);
+    procedure StopInTexts;
+    procedure TypeValue(AView: TTyValuesFrame; const APath, AText: string);
+    procedure WaitForCut(const AStart: string);
+    procedure WaitForText;
+  published
+    procedure ATextIsChangedInLocals;
+    procedure APropertyIsChangedThroughItsFunction;
+    procedure AWatchIsChanged;
+    procedure TheEvaluateDialogChangesToo;
+    procedure QuotesInATextStay;
+    procedure ACutTextOpensWhole;
+    procedure ALongTextKeepsItsLines;
+    procedure ATextLeftAsItIsIsNotWritten;
+    procedure AValueThatCannotBeChangedOnlyShows;
+    procedure ARefusedValueIsToldAndStays;
+    procedure OtherLinesAreReadAgain;
+    procedure AVariableOfAnotherThreadIsChanged;
+  end;
+
   TMainFormRestartTests = class(TMainFormDebugCase)
   private
     FSessions: Integer;
@@ -71,7 +100,7 @@ uses
   Windows, Controls, Forms, LCLType, ATSynEdit, tyfpcode.app.controller,
   tyfpcode.build.outputchannels, tyfpcode.debug.callstack,
   tyfpcode.debug.client,
-  tyfpcode.debug.payload, tyfpcode.mainform;
+  tyfpcode.debug.payload, tyfpcode.debug.valuetree, tyfpcode.mainform;
 
 const
   ShortProgram = 'program threads;'#10#10'begin'#10'  WriteLn(''one'');'#10 +
@@ -446,6 +475,281 @@ begin
     Form.Controller.DebugStop.Line);
 end;
 
+procedure TMainFormChangeTests.StopInTexts;
+begin
+  OpenProgram('threads.lpr', 'people.pas');
+  AssertTrue(Form.OpenDocument(Root + 'people.pas'));
+  Form.Poll;
+  StopAt('WriteLn(''texts'')');
+  FView := Form.DebugFrame.Locals;
+end;
+
+function TMainFormChangeTests.CellEdit(AView: TTyValuesFrame): TTyEdit;
+var
+  Index: Integer;
+begin
+  for Index := 0 to AView.ValuesTree.ControlCount - 1 do
+    if AView.ValuesTree.Controls[Index] is TTyEdit then
+      Exit(TTyEdit(AView.ValuesTree.Controls[Index]));
+  Result := nil;
+end;
+
+function TMainFormChangeTests.HasMessage: Boolean;
+begin
+  Result := Dialogs.Messages.Count > 0;
+end;
+
+function TMainFormChangeTests.HasNoText: Boolean;
+begin
+  Result := not TextWindowIsOpen;
+end;
+
+procedure TMainFormChangeTests.ChooseValue(AView: TTyValuesFrame;
+  const APath: string);
+begin
+  AView.Render;
+  AssertTrue(APath + ' is there', NodeAt(AView, APath) >= 0);
+  AView.SelectId(NodeAt(AView, APath));
+  AView.ValuesTree.SetFocus;
+  SendMessage(AView.ValuesTree.Handle, WM_KEYDOWN, VK_F2, 0);
+end;
+
+procedure TMainFormChangeTests.TypeValue(AView: TTyValuesFrame;
+  const APath, AText: string);
+begin
+  ChooseValue(AView, APath);
+  AssertTrue(APath + ' is edited', AView.ValuesTree.IsEditing);
+  CellEdit(AView).Text := AText;
+  AView.ValuesTree.EndEditNode;
+end;
+
+function TMainFormChangeTests.IsCutThere: Boolean;
+var
+  Shown: string;
+begin
+  Shown := TextOf('First', ValueColumn);
+  Result := (Pos(FWantedText, Shown) = 1) and
+    (Copy(Shown, Length(Shown) - 2, 3) = '...');
+end;
+
+procedure TMainFormChangeTests.WaitForCut(const AStart: string);
+begin
+  FWantedText := AStart;
+  PollFor('the start of the text', @IsCutThere);
+end;
+
+procedure TMainFormChangeTests.WaitForText;
+begin
+  PollFor('the window of the text', @TextWindowIsOpen);
+end;
+
+procedure TMainFormChangeTests.ATextIsChangedInLocals;
+begin
+  StopInTexts;
+  TypeValue(FView, 'First', 'eins');
+  WaitFor(FView, 'First', '''eins''');
+  AssertEquals('who shared it keeps it', '''first 0''',
+    TextOf('Second', ValueColumn));
+  TypeValue(FView, 'Broad', #$E4#$BD#$A0#$E5#$A5#$BD);
+  WaitFor(FView, 'Broad', '''' + #$E4#$BD#$A0#$E5#$A5#$BD + '''');
+  TypeValue(FView, 'Short', 'brief');
+  WaitFor(FView, 'Short', '''brief''');
+end;
+
+procedure TMainFormChangeTests.APropertyIsChangedThroughItsFunction;
+begin
+  StopInTexts;
+  Expand(FView, 'Person');
+  Expand(FView, 'Person|Properties');
+  WaitFor(FView, 'Person|Properties|Name', '''Ann''');
+  TypeValue(FView, 'Person|Properties|Name', 'Berta');
+  WaitFor(FView, 'Person|Properties|Name', '''Berta''');
+  WaitFor(FView, 'Person|FName', '''Berta''');
+end;
+
+procedure TMainFormChangeTests.AWatchIsChanged;
+begin
+  StopInTexts;
+  Form.Controller.AddWatch('Person.Name');
+  WaitFor(Form.DebugFrame.Watch, 'Person.Name', '''Ann''');
+  TypeValue(Form.DebugFrame.Watch, 'Person.Name', 'Clara');
+  WaitFor(Form.DebugFrame.Watch, 'Person.Name', '''Clara''');
+end;
+
+procedure TMainFormChangeTests.TheEvaluateDialogChangesToo;
+var
+  Values: TTyValuesFrame;
+begin
+  StopInTexts;
+  Run('workbench.debug.evaluate');
+  Values := Form.DebugDesk.Evaluation.Values;
+  Form.DebugDesk.Evaluation.ExpressionCombo.Text := 'Person.Name';
+  Form.DebugDesk.Evaluation.EvaluateButton.Click;
+  WaitFor(Values, 'Person.Name', '''Ann''');
+  TypeValue(Values, 'Person.Name', 'Doris');
+  WaitFor(Values, 'Person.Name', '''Doris''');
+  Form.DebugDesk.Evaluation.CloseButton.Click;
+end;
+
+procedure TMainFormChangeTests.QuotesInATextStay;
+begin
+  StopInTexts;
+  TypeValue(FView, 'First', '''it''''s''#9''so''');
+  WaitFor(FView, 'First', '''it''''s''#9''so''');
+  ChooseValue(FView, 'First');
+  AssertEquals('it is edited as it is shown', '''it''''s''#9''so''',
+    CellEdit(FView).Text);
+  FView.ValuesTree.CancelEdit;
+end;
+
+procedure TMainFormChangeTests.ACutTextOpensWhole;
+var
+  Whole: string;
+begin
+  StopInTexts;
+  Whole := StringOfChar('a', 150) + '''' + StringOfChar('b', 150);
+  TypeValue(FView, 'First', Whole);
+  WaitForCut('''aaa');
+  ChooseValue(FView, 'First');
+  AssertFalse('not in its cell', FView.ValuesTree.IsEditing);
+  WaitForText;
+  AssertTrue(Form.DebugDesk.TextFrame.ChangeButton.Visible);
+  AssertFalse(Form.DebugDesk.TextFrame.WholeText.ReadOnly);
+  AssertEquals(Whole, TrimRight(Form.DebugDesk.TextFrame.WholeText.Text));
+  Form.DebugDesk.TextFrame.WholeText.Text := 'c' + Whole;
+  KeepPictureOf(Form.DebugDesk.TextDialog, 'debug-change-text');
+  Form.DebugDesk.TextFrame.ChangeButton.Click;
+  PollFor('its end', @HasNoText);
+  WaitForCut('''caaa');
+  ChooseValue(FView, 'First');
+  WaitForText;
+  AssertEquals('nothing is lost', 'c' + Whole,
+    TrimRight(Form.DebugDesk.TextFrame.WholeText.Text));
+  Form.DebugDesk.TextFrame.CloseButton.Click;
+end;
+
+procedure TMainFormChangeTests.ALongTextKeepsItsLines;
+begin
+  StopInTexts;
+  TypeValue(FView, 'First', '''one''#10''two''#10');
+  WaitFor(FView, 'First', '''one''#10''two''#10');
+  OpenMenuAt(FView, 'First');
+  FView.ShowTextItem.Click;
+  WaitForText;
+  Form.DebugDesk.TextFrame.WholeText.Text := StringReplace(
+    Form.DebugDesk.TextFrame.WholeText.Text, 'two', 'deux', []);
+  Form.DebugDesk.TextFrame.ChangeButton.Click;
+  WaitFor(FView, 'First', '''one''#10''deux''#10');
+end;
+
+procedure TMainFormChangeTests.ATextLeftAsItIsIsNotWritten;
+begin
+  StopInTexts;
+  Expand(FView, 'Person');
+  Expand(FView, 'Person|Properties');
+  WaitFor(FView, 'Person|Properties|Name', '''Ann''');
+  OpenMenuAt(FView, 'Person|Properties|Name');
+  FView.ShowTextItem.Click;
+  WaitForText;
+  Form.DebugDesk.TextFrame.ChangeButton.Click;
+  PollFor('its end', @HasNoText);
+  Form.Controller.DebugContinue;
+  PollFor('the next stop', @HasStopped);
+  AssertEquals('its function was not called', 0, OutputHas('named Ann'));
+end;
+
+procedure TMainFormChangeTests.AValueThatCannotBeChangedOnlyShows;
+begin
+  StopInTexts;
+  Expand(FView, 'Person');
+  Expand(FView, 'Person|Properties');
+  WaitFor(FView, 'Person|Properties|Loud', '''ANN''');
+  ChooseValue(FView, 'Person|Properties|Loud');
+  AssertFalse(FView.ValuesTree.IsEditing);
+  OpenMenuAt(FView, 'Person|Properties|Loud');
+  FView.ShowTextItem.Click;
+  WaitForText;
+  AssertFalse(Form.DebugDesk.TextFrame.ChangeButton.Visible);
+  AssertTrue(Form.DebugDesk.TextFrame.WholeText.ReadOnly);
+  Form.DebugDesk.TextFrame.CloseButton.Click;
+end;
+
+procedure TMainFormChangeTests.ARefusedValueIsToldAndStays;
+begin
+  StopInTexts;
+  TypeValue(FView, 'Short', 'much too long for it');
+  PollFor('the refusal', @HasMessage);
+  AssertEquals(1, Dialogs.Messages.Count);
+  AssertEquals('''short''', TextOf('Short', ValueColumn));
+  Dialogs.Messages.Clear;
+  Expand(FView, 'Person');
+  Expand(FView, 'Person|Properties');
+  WaitFor(FView, 'Person|Properties|Name', '''Ann''');
+  TypeValue(FView, 'Person|Properties|Name', '''''');
+  PollFor('its exception', @HasMessage);
+  AssertTrue(Dialogs.Messages[0], Pos('raised an exception',
+    Dialogs.Messages[0]) > 0);
+  AssertEquals('''Ann''', TextOf('Person|Properties|Name', ValueColumn));
+end;
+
+procedure TMainFormChangeTests.OtherLinesAreReadAgain;
+begin
+  StopInTexts;
+  Form.Controller.AddWatch('Length(First)');
+  Form.Controller.AddWatch('Person.Loud');
+  Expand(FView, 'Person');
+  Expand(FView, 'Person|Properties');
+  WaitFor(FView, 'Person|Properties|Loud', '''ANN''');
+  TypeValue(FView, 'Person|Properties|Name', 'Eva');
+  WaitFor(FView, 'Person|Properties|Loud', '''EVA''');
+  WaitFor(Form.DebugFrame.Watch, 'Person.Loud', '''EVA''');
+end;
+
+procedure TMainFormChangeTests.AVariableOfAnotherThreadIsChanged;
+var
+  Line: TTyStackLine;
+  Waiter: Int64;
+begin
+  OpenProgram('threads.lpr', 'people.pas');
+  StopAt('before the brief one');
+  Form.Controller.AskDebugThreads;
+  PollFor('the threads', @KnowsThreads);
+  Waiter := 0;
+  for Line in Form.Controller.CallStack.Lines do
+    if Line.Name = 'Waiter' then
+      Waiter := Line.Thread;
+  Form.Controller.SelectDebugThread(Waiter);
+  FView := Form.DebugFrame.Locals;
+  WaitFor(FView, 'Turns', '41');
+  TypeValue(FView, 'Turns', '43');
+  WaitFor(FView, 'Turns', '43');
+  Expand(FView, 'Person');
+  WaitFor(FView, 'Person|FName', '''Wanda''');
+  TypeValue(FView, 'Person|FName', 'Wilma');
+  WaitFor(FView, 'Person|FName', '''Wilma''');
+end;
+
+function TMainFormChangeTests.KnowsThreads: Boolean;
+var
+  Line: TTyStackLine;
+begin
+  Result := False;
+  for Line in Form.Controller.CallStack.Lines do
+    Result := Result or (Line.Name = 'Waiter');
+end;
+
+function TMainFormChangeTests.OutputHas(const AText: string): Integer;
+var
+  Row: Integer;
+begin
+  Result := 0;
+  for Row := 0 to Form.Controller.OutputChannels.View(tocRun).
+    RowCount - 1 do
+    if Pos(AText, Form.Controller.OutputChannels.View(tocRun).
+      RowText(Row)) > 0 then
+      Inc(Result);
+end;
+
 function TMainFormRestartTests.Starts: Integer;
 begin
   Result := Form.Controller.DebugSessions - FSessions;
@@ -591,5 +895,6 @@ end;
 
 initialization
   RegisterTest(TMainFormNextStatementTests);
+  RegisterTest(TMainFormChangeTests);
   RegisterTest(TMainFormRestartTests);
 end.
