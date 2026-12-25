@@ -46,6 +46,7 @@ uses
   test_patterns,
   test_symbolscan,
   test_nearnames,
+  test_tryblocks,
   test_symbolindex,
   test_comparison,
   test_editor_binding,
