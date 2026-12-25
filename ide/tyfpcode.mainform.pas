@@ -382,6 +382,9 @@ type
     FDefinitionLinkLine: Integer;
     FDefinitionLinkStart: Integer;
     FDebugFrame: TTyRunDebugFrame;
+    FDebugWidth: Integer;
+    FSideWidth: Integer;
+    FShownBefore: TTyCustomToolWindow;
     FEditorDesk: TTyEditorDesk;
     FSymbolDesk: TTySymbolDesk;
     FVcsDesk: TTyVcsDesk;
@@ -420,6 +423,12 @@ type
     procedure HandleToolWindowMoved(Sender: TObject; AWindow: TTyCustomToolWindow;
       ASourceBar: TTyCustomToolWindowBar; AOldIndex: Integer);
     procedure HandleBottomBarChange(Sender: TObject);
+    procedure HandleLeftBarChange(Sender: TObject);
+    procedure HandleDebugColumns(Sender: TObject);
+    procedure ChooseDebugFrame(AIndex: Integer);
+    procedure ReadDebugWidth;
+    procedure TakeDebugWidth;
+    function DebugViewIsShown: Boolean;
     procedure HandleLeftBarCollapseChange(Sender: TObject);
     procedure HandleRightBarCollapseChange(Sender: TObject);
     function GetTerminalOpen: Boolean;
@@ -789,9 +798,6 @@ type
     procedure HandleDebugStepIntoClick(Sender: TObject);
     procedure HandleDebugStepOutClick(Sender: TObject);
     procedure HandleDebugStopClick(Sender: TObject);
-    procedure HandleDebugFrameSelect(Sender: TObject; ACol, ARow: Integer);
-    procedure HandleDebugExpressionKey(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
     procedure HandleCodeGutterClick(Sender: TObject; ABand: Integer;
       ALineNum: Integer; var AHandled: Boolean);
     procedure HandleCodeEditorMouseMove(Sender: TObject; Shift: TShiftState;
@@ -804,7 +810,6 @@ type
     procedure ShowDefinitionLink(X, Y: Integer);
     procedure HideDefinitionLink;
     procedure ToggleBreakpointAtCaret;
-    procedure EvaluateDebugExpression;
     procedure RefreshDebug;
     procedure RefreshDebugMarks;
     function DebugStateText: string;
@@ -968,7 +973,6 @@ type
     procedure FilterCommandCenter(const AQuery: string);
     function RelaunchOpenPath: string;
     procedure ClickGutterForTest(ALine: Integer);
-    procedure EvaluateDebugExpressionForTest;
     property DebugFrame: TTyRunDebugFrame read FDebugFrame;
     property EditorDesk: TTyEditorDesk read FEditorDesk;
     property VcsDesk: TTyVcsDesk read FVcsDesk;
@@ -1422,6 +1426,8 @@ const
   MainFormCommandLineMissingFormat =
     'The file named on the command line was not found: %s';
   AnswerIntervalMs = 10;
+  DefaultDebugWidth = 360;
+  DefaultSideWidth = 240;
   PollIntervalMs = 50;
   SearchNoticeAfterMs = 300;
   SettingsLookMs = 1000;
@@ -2069,6 +2075,7 @@ begin
   FDebugDesk := TTyDebugDesk.Create(Self, @FocusedEditor, [FCodeEditor,
     FSecondEditor, FThirdEditor], FDebugFrame);
   FDebugDesk.OnGo := @GoToPlace;
+  FDebugDesk.OnChooseFrame := @ChooseDebugFrame;
   FDebugDesk.OnIgnore := @IgnoreException;
   FDebugDesk.OnLaunch := @HandleRunToLaunch;
   FDebugDesk.Bind(FController);
@@ -2193,6 +2200,9 @@ begin
       end;
     PrefConfigFolder:
       FController.UsePrimaryConfig(FPreferences.Value(PrefConfigFolder));
+    PrefDebugReads:
+      FController.DebugValues.ReadsProperties :=
+        FPreferences.Flag(PrefDebugReads);
     PrefDebugExceptions, PrefDebugIgnored:
       ApplyDebugExceptions;
     PrefEncoding:
@@ -2223,6 +2233,7 @@ begin
   ApplyPreference(PrefMenuIcons);
   ApplyPreference(PrefEncoding);
   ApplyPreference(PrefDebugIgnored);
+  ApplyPreference(PrefDebugReads);
   ApplyPreference(PrefBuildFirst);
   if FPreferences.Value(PrefConfigFolder) <> '' then
     ApplyPreference(PrefConfigFolder);
@@ -3010,6 +3021,7 @@ procedure TMainForm.StoreLayout;
 begin
   if not Assigned(FLayout) or not Assigned(FSettings) then
     Exit;
+  TakeDebugWidth;
   FSettings.LayoutBottomPage := FLayout.ActivePage;
   FSettings.LayoutBottomCollapsed := FLayout.BottomCollapsed;
   FSettings.LayoutLeftCollapsed := FLayout.LeftCollapsed;
@@ -3402,8 +3414,7 @@ begin
   FDebugFrame.StepIntoButton.OnClick := @HandleDebugStepIntoClick;
   FDebugFrame.StepOutButton.OnClick := @HandleDebugStepOutClick;
   FDebugFrame.DebugStopButton.OnClick := @HandleDebugStopClick;
-  FDebugFrame.StackGrid.OnClickCell := @HandleDebugFrameSelect;
-  FDebugFrame.ExpressionCombo.OnKeyDown := @HandleDebugExpressionKey;
+  FDebugFrame.OnColumns := @HandleDebugColumns;
   FSourceControlFrame := TTySourceControlFrame.Create(Self);
   FSourceControlFrame.Name := 'SourceControlFrame';
   FSourceControlFrame.Parent := Surface;
@@ -3865,6 +3876,7 @@ begin
   FLeftBar.OnCollapse := @HandleLeftBarCollapseChange;
   FLeftBar.OnExpand := @HandleLeftBarCollapseChange;
   FLeftBar.TabStop := True;
+  FLeftBar.OnChange := @HandleLeftBarChange;
   FLeftBar.OnMouseUp := @HandleLeftBarMouseUp;
   FLeftBar.OnKeyDown := @HandleLeftBarKeyDown;
   FManageMenu := TTyPopupMenu.Create(Self);
@@ -4177,6 +4189,7 @@ begin
     if Pos('|leftActive=OutlineWin|', FSettings.ToolWindowLayout) > 0 then
       FLeftBar.ActiveWindow := FFilesWin;
   end;
+  ReadDebugWidth;
   RestoreExplorerSections;
   ReadDesignOptions;
   ApplyPreferences;
@@ -7050,7 +7063,8 @@ begin
     FFindBar.CloseBar;
     Exit;
   end;
-  if (ActiveControl is TATSynEdit) and FHints.HandleKey(Key, Shift) then
+  if ((ActiveControl is TATSynEdit) or (Key = VK_ESCAPE) and
+    FHints.TipTakesEscape) and FHints.HandleKey(Key, Shift) then
     Exit;
   if DispatchBoundKey(Key, Shift) then
     Key := 0;
@@ -7186,7 +7200,7 @@ begin
   else if AWindow = FSourceControlWin then
     Result := FSourceControlFrame.MessageMemo
   else if AWindow = FDebugWin then
-    Result := FDebugFrame.VariablesEditor
+    Result := FDebugFrame.FirstTree
   else if AWindow = FTestingWin then
     Result := FTestingFrame.FirstControl
   else if AWindow = FProjectWin then
@@ -9623,16 +9637,19 @@ end;
 procedure TMainForm.HandleDebugStepOverClick(Sender: TObject);
 begin
   FController.DebugStepOver;
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleDebugStepIntoClick(Sender: TObject);
 begin
   FController.DebugStepInto;
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleDebugStepOutClick(Sender: TObject);
 begin
   FController.DebugStepOut;
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleDebugStopClick(Sender: TObject);
@@ -9640,38 +9657,76 @@ begin
   FController.StopDebugging;
 end;
 
-procedure TMainForm.HandleDebugFrameSelect(Sender: TObject; ACol,
-  ARow: Integer);
-begin
-  if ARow <> FController.DebugFrame then
-    FController.SelectDebugFrame(ARow);
-end;
-
-procedure TMainForm.HandleDebugExpressionKey(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
-begin
-  if (Key = VK_RETURN) and (Shift = []) then
-  begin
-    Key := 0;
-    EvaluateDebugExpression;
-  end;
-end;
-
-procedure TMainForm.EvaluateDebugExpression;
+procedure TMainForm.ChooseDebugFrame(AIndex: Integer);
 var
-  Expression: string;
+  Frames: TTyDebugFrames;
 begin
-  Expression := Trim(FDebugFrame.ExpressionCombo.Text);
-  if Expression = '' then
+  Frames := FController.DebugFrames;
+  if (AIndex < 0) or (AIndex > High(Frames)) then
     Exit;
-  FDebugFrame.ExpressionCombo.AddToHistory(Expression);
-  FDebugFrame.ShowEvaluation('');
-  FController.DebugEvaluate(Expression);
+  if AIndex <> FController.DebugFrame then
+    FController.SelectDebugFrame(AIndex);
+  FDebugFrame.ShowFrames(Frames, AIndex);
+  if (Frames[AIndex].Line > 0) and FileExists(Frames[AIndex].FileName) then
+    GoToPlace(Frames[AIndex].FileName, Frames[AIndex].Line);
 end;
 
-procedure TMainForm.EvaluateDebugExpressionForTest;
+procedure TMainForm.HandleDebugColumns(Sender: TObject);
 begin
-  EvaluateDebugExpression;
+  FSettings.DebugColumns := FDebugFrame.Columns;
+  StoreLayout;
+end;
+
+procedure TMainForm.TakeDebugWidth;
+begin
+  if not Assigned(FDebugWin) or (FDebugWin.Parent <> FLeftBar) or
+    (FDebugWidth = 0) then
+    Exit;
+  if FLeftBar.ActiveWindow = FDebugWin then
+    FDebugWidth := FLeftBar.ExpandedSize
+  else
+    FSideWidth := FLeftBar.ExpandedSize;
+  FSettings.DebugWidth := IntToStr(FDebugWidth) + ',' +
+    IntToStr(FSideWidth);
+end;
+
+procedure TMainForm.ReadDebugWidth;
+var
+  Parts: TStringArray;
+begin
+  FDebugWidth := DefaultDebugWidth;
+  FSideWidth := FLeftBar.ExpandedSize;
+  Parts := FSettings.DebugWidth.Split([',']);
+  if Length(Parts) = 2 then
+  begin
+    FDebugWidth := StrToIntDef(Parts[0], FDebugWidth);
+    if FLeftBar.ActiveWindow = FDebugWin then
+      FSideWidth := StrToIntDef(Parts[1], DefaultSideWidth);
+  end;
+  FShownBefore := FLeftBar.ActiveWindow;
+  FDebugFrame.Columns := FSettings.DebugColumns;
+end;
+
+procedure TMainForm.HandleLeftBarChange(Sender: TObject);
+var
+  Before: TTyCustomToolWindow;
+begin
+  Before := FShownBefore;
+  FShownBefore := FLeftBar.ActiveWindow;
+  if (Before = FShownBefore) or (FDebugWidth = 0) then
+    Exit;
+  if Before = FDebugWin then
+  begin
+    FDebugWidth := FLeftBar.ExpandedSize;
+    FLeftBar.ExpandedSize := FSideWidth;
+  end
+  else if FShownBefore = FDebugWin then
+  begin
+    FSideWidth := FLeftBar.ExpandedSize;
+    FLeftBar.ExpandedSize := FDebugWidth;
+  end;
+  if not FToolWindowsLoading then
+    StoreLayout;
 end;
 
 procedure TMainForm.ToggleBreakpointAtCaret;
@@ -9821,14 +9876,15 @@ begin
 end;
 
 procedure TMainForm.RefreshDebug;
-var
-  Evaluation: string;
 begin
   if not Assigned(FDebugFrame) then
     Exit;
   RefreshDebugMarks;
   if Assigned(FDebugDesk) then
+  begin
+    FDebugDesk.IsInSight := DebugViewIsShown;
     FDebugDesk.Refresh;
+  end;
   if (FController.DebugChanges = FDebugViewChanges) and
     (FController.DebugState = FDebugViewState) then
     Exit;
@@ -9836,13 +9892,18 @@ begin
   FDebugViewState := FController.DebugState;
   FDebugFrame.ShowState(DebugStateText, FController.Debugging,
     FController.DebugState = dcsRunning, FController.DebugState = dcsStopped);
-  FDebugFrame.ShowVariables(FController.DebugVariables);
   FDebugFrame.ShowFrames(FController.DebugFrames, FController.DebugFrame);
-  if FController.DebugEvaluationError <> '' then
-    Evaluation := FController.DebugEvaluationError
-  else
-    Evaluation := FController.DebugEvaluation.Value;
-  FDebugFrame.ShowEvaluation(Evaluation);
+end;
+
+function TMainForm.DebugViewIsShown: Boolean;
+var
+  Bar: TTyCustomToolWindowBar;
+begin
+  Result := True;
+  if not (FDebugWin.Parent is TTyCustomToolWindowBar) then
+    Exit;
+  Bar := TTyCustomToolWindowBar(FDebugWin.Parent);
+  Result := not Bar.Collapsed and (Bar.ActiveWindow = FDebugWin);
 end;
 
 function TMainForm.DispatchBoundKey(AKey: Word;
@@ -13961,7 +14022,8 @@ end;
 procedure TMainForm.HandleAnswerTimer(Sender: TObject);
 begin
   FAnswerTimer.Enabled := False;
-  if FController.PollLanguageAnswer or FPollWanted then
+  if FController.PollLanguageAnswer or FController.PollDebugAnswers or
+    FPollWanted then
   begin
     FPollWanted := False;
     Poll;

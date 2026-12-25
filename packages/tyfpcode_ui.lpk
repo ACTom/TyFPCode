@@ -16,7 +16,7 @@
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="431"/>
-    <Files Count="105">
+    <Files Count="109">
       <Item1>
         <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
         <UnitName Value="tyfpcode.ui.apiexplorerview"/>
@@ -382,61 +382,77 @@
         <UnitName Value="tyfpcode.ui.debugframe"/>
       </Item91>
       <Item92>
-        <Filename Value="..\src\ui\tyfpcode.ui.designcanvas.pas"/>
-        <UnitName Value="tyfpcode.ui.designcanvas"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.valuesframe.pas"/>
+        <UnitName Value="tyfpcode.ui.valuesframe"/>
       </Item92>
       <Item93>
-        <Filename Value="..\src\ui\tyfpcode.ui.rowink.pas"/>
-        <UnitName Value="tyfpcode.ui.rowink"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.textframe.pas"/>
+        <UnitName Value="tyfpcode.ui.textframe"/>
       </Item93>
       <Item94>
-        <Filename Value="..\src\ui\tyfpcode.ui.runbar.pas"/>
-        <UnitName Value="tyfpcode.ui.runbar"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.evaluateframe.pas"/>
+        <UnitName Value="tyfpcode.ui.evaluateframe"/>
       </Item94>
       <Item95>
-        <Filename Value="..\src\ui\tyfpcode.ui.designicons.pas"/>
-        <UnitName Value="tyfpcode.ui.designicons"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.valuetip.pas"/>
+        <UnitName Value="tyfpcode.ui.valuetip"/>
       </Item95>
       <Item96>
-        <Filename Value="..\src\ui\tyfpcode.ui.objectinspector.pas"/>
-        <UnitName Value="tyfpcode.ui.objectinspector"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.designcanvas.pas"/>
+        <UnitName Value="tyfpcode.ui.designcanvas"/>
       </Item96>
       <Item97>
-        <Filename Value="..\src\ui\tyfpcode.ui.componentpalette.pas"/>
-        <UnitName Value="tyfpcode.ui.componentpalette"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.rowink.pas"/>
+        <UnitName Value="tyfpcode.ui.rowink"/>
       </Item97>
       <Item98>
-        <Filename Value="..\src\ui\tyfpcode.ui.designmenu.pas"/>
-        <UnitName Value="tyfpcode.ui.designmenu"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.runbar.pas"/>
+        <UnitName Value="tyfpcode.ui.runbar"/>
       </Item98>
       <Item99>
-        <Filename Value="..\src\ui\tyfpcode.ui.menueditor.pas"/>
-        <UnitName Value="tyfpcode.ui.menueditor"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.designicons.pas"/>
+        <UnitName Value="tyfpcode.ui.designicons"/>
       </Item99>
       <Item100>
-        <Filename Value="..\src\ui\tyfpcode.ui.anchoreditor.pas"/>
-        <UnitName Value="tyfpcode.ui.anchoreditor"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.objectinspector.pas"/>
+        <UnitName Value="tyfpcode.ui.objectinspector"/>
       </Item100>
       <Item101>
-        <Filename Value="..\src\ui\tyfpcode.ui.changeclass.pas"/>
-        <UnitName Value="tyfpcode.ui.changeclass"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.componentpalette.pas"/>
+        <UnitName Value="tyfpcode.ui.componentpalette"/>
       </Item101>
       <Item102>
-        <Filename Value="..\src\ui\tyfpcode.ui.designerpackages.pas"/>
-        <UnitName Value="tyfpcode.ui.designerpackages"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.designmenu.pas"/>
+        <UnitName Value="tyfpcode.ui.designmenu"/>
       </Item102>
       <Item103>
-        <Filename Value="..\src\ui\tyfpcode.ui.designdesk.pas"/>
-        <UnitName Value="tyfpcode.ui.designdesk"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.menueditor.pas"/>
+        <UnitName Value="tyfpcode.ui.menueditor"/>
       </Item103>
       <Item104>
-        <Filename Value="..\src\ui\tyfpcode.ui.icons.pas"/>
-        <UnitName Value="tyfpcode.ui.icons"/>
+        <Filename Value="..\src\ui\tyfpcode.ui.anchoreditor.pas"/>
+        <UnitName Value="tyfpcode.ui.anchoreditor"/>
       </Item104>
       <Item105>
+        <Filename Value="..\src\ui\tyfpcode.ui.changeclass.pas"/>
+        <UnitName Value="tyfpcode.ui.changeclass"/>
+      </Item105>
+      <Item106>
+        <Filename Value="..\src\ui\tyfpcode.ui.designerpackages.pas"/>
+        <UnitName Value="tyfpcode.ui.designerpackages"/>
+      </Item106>
+      <Item107>
+        <Filename Value="..\src\ui\tyfpcode.ui.designdesk.pas"/>
+        <UnitName Value="tyfpcode.ui.designdesk"/>
+      </Item107>
+      <Item108>
+        <Filename Value="..\src\ui\tyfpcode.ui.icons.pas"/>
+        <UnitName Value="tyfpcode.ui.icons"/>
+      </Item108>
+      <Item109>
         <Filename Value="..\src\ui\tyfpcode.ui.warmwindows.pas"/>
         <UnitName Value="tyfpcode.ui.warmwindows"/>
-      </Item105>
+      </Item109>
     </Files>
     <i18n>
       <EnableI18N Value="True"/>

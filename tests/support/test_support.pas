@@ -21,6 +21,7 @@ function CreateTestDirectory(const APrefix: string): string;
 function RepositoryRoot: string;
 function TestsDirectory: string;
 function FixtureSourcePath(const AName: string): string;
+function DebugFixturePath(const AName: string): string;
 function LazBuildFixturePath(const AName: string): string;
 function LpgFixturePath(const AName: string): string;
 function LpkFixturePath(const AName: string): string;
@@ -268,6 +269,12 @@ function FixtureSourcePath(const AName: string): string;
 begin
   Result := TestsDirectory + 'fixtures' + PathDelim + AName +
     PathDelim + AName + '.lpr';
+end;
+
+function DebugFixturePath(const AName: string): string;
+begin
+  Result := TestsDirectory + 'fixtures' + PathDelim + 'debug' +
+    PathDelim + AName;
 end;
 
 function LazBuildFixturePath(const AName: string): string;

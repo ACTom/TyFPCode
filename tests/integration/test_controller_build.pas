@@ -9,6 +9,7 @@ uses
   tyfpcode.app.controller, tyfpcode.build.diagnostics,
   tyfpcode.core.process, tyfpcode.core.toolchain, tyfpcode.core.textsurface,
   tyfpcode.build.outputsurface, tyfpcode.build.outputchannels,
+  tyfpcode.debug.valuetree,
   tyfpcode.debug.client, tyfpcode.debug.payload,
   test_controller, test_editor_binding, test_support;
 
@@ -401,6 +402,7 @@ end;
 procedure TControllerBuildIntegrationTests.
   RealDebuggingStopsAtABreakpointInAProject;
 var
+  Watched: TTyValueTree;
   Deadline: QWord;
   Line: Integer;
   ProjectPath, SourcePath: string;
@@ -432,16 +434,17 @@ begin
     Sleep(RealBuildPollMs);
   end;
   AssertTrue('the stack arrives', Length(FController.DebugFrames) > 0);
-  FController.DebugEvaluate('Total');
+  FController.AddWatch('Total');
+  Watched := FController.DebugValues.Watched;
   Deadline := GetTickCount64 + RealBuildTimeoutMs;
-  while (FController.DebugEvaluation.Value = '') and
-    (FController.DebugEvaluationError = '') and (GetTickCount64 < Deadline) do
+  while (Watched.Node(Watched.Roots[0]).Line.Value = '') and
+    (GetTickCount64 < Deadline) do
   begin
     FController.Poll;
     Sleep(RealBuildPollMs);
   end;
-  AssertEquals('a global evaluates: ' + FController.DebugEvaluationError, '41',
-    FController.DebugEvaluation.Value);
+  AssertEquals('a global evaluates', '41',
+    Watched.Node(Watched.Roots[0]).Line.Value);
   FController.DebugStepOver;
   Deadline := GetTickCount64 + RealStopTimeoutMs;
   while (FController.DebugStop.Line = Line) and

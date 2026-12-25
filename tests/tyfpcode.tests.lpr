@@ -111,6 +111,7 @@ uses
   test_repositorydesk,
   test_mainform_git,
   test_mainform_debugdesk,
+  test_mainform_values,
   test_mainform_groups,
   test_mainform_testing,
   test_mainform_switching,

@@ -15,9 +15,12 @@ type
   private
     FDialogs: TFakeAppDialogs;
     FTaken: Boolean;
+    FTrouble: string;
+    procedure KeepTrouble(Sender: TObject; E: Exception);
     procedure UseDialogs;
   protected
     procedure SetUp; override;
+    procedure TearDown; override;
     procedure Restart; override;
     function Command(const AId: string): TTyCenterItem;
     function Editor: TATSynEdit;
@@ -49,7 +52,30 @@ uses
 procedure TTyCommandWindowTestCase.SetUp;
 begin
   inherited SetUp;
+  FTrouble := '';
+  Application.OnException := @KeepTrouble;
   UseDialogs;
+end;
+
+procedure TTyCommandWindowTestCase.TearDown;
+begin
+  Application.OnException := nil;
+  inherited TearDown;
+  AssertEquals('no event of the window raises', '', FTrouble);
+end;
+
+procedure TTyCommandWindowTestCase.KeepTrouble(Sender: TObject;
+  E: Exception);
+var
+  Index: Integer;
+begin
+  if FTrouble <> '' then
+    Exit;
+  FTrouble := E.ClassName + ': ' + E.Message + LineEnding +
+    BackTraceStrFunc(ExceptAddr);
+  for Index := 0 to ExceptFrameCount - 1 do
+    FTrouble := FTrouble + LineEnding +
+      BackTraceStrFunc(ExceptFrames[Index]);
 end;
 
 procedure TTyCommandWindowTestCase.Restart;
@@ -190,6 +216,7 @@ begin
   repeat
     Form.Poll;
     Application.ProcessMessages;
+    AssertEquals('no event of the window raises', '', FTrouble);
     if ADone() then
       Exit;
     Sleep(5);

@@ -117,120 +117,103 @@ object TyRunDebugFrame: TTyRunDebugFrame
     Width = 280
     Align = alClient
     TabOrder = 1
-    object VariablesSection: TTyExPanel
+    object LocalsSection: TTyExPanel
       Left = 0
-      Height = 196
+      Height = 300
       Top = 0
       Width = 280
-      Caption = 'Variables'
+      Caption = 'Locals'
       StyleClass = 'embedded'
       TabOrder = 0
       TabStop = True
-      ExpandedHeight = 200
-      object VariablesEditor: TTyValueListEditor
-        Left = 0
-        Height = 170
-        Top = 26
-        Width = 280
-        Align = alClient
-        ReadOnly = True
-        TabOrder = 0
-      end
+      ExpandedHeight = 300
     end
-    object WatchesSection: TTyExPanel
+    object WatchSection: TTyExPanel
       Left = 0
-      Height = 130
-      Top = 200
+      Height = 140
+      Top = 300
       Width = 280
-      Caption = 'Watches'
+      Caption = 'Watch'
       StyleClass = 'embedded'
       TabOrder = 1
       TabStop = True
-      ExpandedHeight = 130
-      object WatchesEditor: TTyValueListEditor
-        Left = 0
-        Height = 104
-        Top = 26
-        Width = 280
-        Align = alClient
-        KeyColumnWidth = 110
-        KeyOptions = [keyEdit]
-        TabOrder = 0
-      end
+      ExpandedHeight = 140
     end
     object StackSection: TTyExPanel
       Left = 0
-      Height = 156
-      Top = 330
+      Height = 140
+      Top = 440
       Width = 280
       Caption = 'Call Stack'
       StyleClass = 'embedded'
       TabOrder = 2
       TabStop = True
-      ExpandedHeight = 160
-      object StackGrid: TTyDrawGrid
+      ExpandedHeight = 140
+      object StackTree: TTyTreeView
         Left = 0
-        Height = 130
+        Height = 114
         Top = 26
         Width = 280
         Align = alClient
+        Header.Columns = <
+          item
+            Text = 'Routine'
+            Width = 215
+          end
+          item
+            Text = 'Place'
+            Width = 125
+          end>
+        Header.MainColumn = 0
+        Header.Options = [hoVisible, hoColumnResize]
+        NodeDataSize = 4
+        Options = [toFullRowSelect]
+        ShowHint = True
+        ShowRoot = False
+        ShowTreeLines = False
+        StyleClass = 'embedded'
         TabOrder = 0
       end
     end
     object BreakpointsSection: TTyExPanel
       Left = 0
-      Height = 120
-      Top = 486
+      Height = 110
+      Top = 580
       Width = 280
       Caption = 'Breakpoints'
       StyleClass = 'embedded'
       TabOrder = 3
       TabStop = True
-      ExpandedHeight = 120
-      object BreakpointsList: TTyCheckListBox
+      ExpandedHeight = 110
+      object BreakpointsTree: TTyTreeView
         Left = 0
-        Height = 94
+        Height = 84
         Top = 26
         Width = 280
         Align = alClient
+        Header.Columns = <
+          item
+            Text = 'Place'
+            Width = 150
+          end
+          item
+            Text = 'Condition'
+            Width = 140
+          end
+          item
+            Text = 'Hits'
+            Width = 50
+          end>
+        Header.MainColumn = 0
+        Header.Options = [hoVisible, hoColumnResize]
+        NodeDataSize = 4
+        Options = [toCheckSupport, toFullRowSelect]
         PopupMenu = BreakpointsMenu
+        ShowHint = True
+        ShowRoot = False
+        ShowTreeLines = False
+        StyleClass = 'embedded'
         TabOrder = 0
-      end
-    end
-    object EvaluateSection: TTyExPanel
-      Left = 0
-      Height = 66
-      Top = 360
-      Width = 280
-      Caption = 'Evaluate'
-      StyleClass = 'embedded'
-      TabOrder = 4
-      TabStop = True
-      ExpandedHeight = 120
-      object ExpressionCombo: TTyMRUComboBox
-        Left = 4
-        Height = 28
-        Top = 30
-        Width = 272
-        Align = alTop
-        BorderSpacing.Left = 4
-        BorderSpacing.Top = 4
-        BorderSpacing.Right = 4
-        TabOrder = 0
-      end
-      object ValueLabel: TTyLabel
-        Left = 4
-        Height = 60
-        Top = 62
-        Width = 272
-        Align = alClient
-        BorderSpacing.Left = 4
-        BorderSpacing.Top = 4
-        BorderSpacing.Right = 4
-        BorderSpacing.Bottom = 4
-        Caption = ''
-        Layout = tlTop
-        WordWrap = True
       end
     end
   end

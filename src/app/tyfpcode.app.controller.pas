@@ -20,6 +20,7 @@ uses
   tyfpcode.lazarus.lpkprovider, tyfpcode.lazarus.lpioptions,
   tyfpcode.core.setaside, tyfpcode.debug.breakpointdetail,
   tyfpcode.debug.client, tyfpcode.debug.payload,
+  tyfpcode.app.debugvalues,
   tyfpcode.term.session, tyfpcode.term.store, tyfpcode.term.task,
   tyfpcode.term.commandtask, tyfpcode.term.history, tyfpcode.term.variables,
   tyfpcode.term.tools, tyfpcode.term.crashledger,
@@ -45,6 +46,7 @@ const
   ProjectLookEveryMs = 1000;
   OutputPaceMs = QWord(250);
   LanguageSettleMs = QWord(250);
+  StepAnswerMs = QWord(500);
   LibraryRestMs = QWord(3000);
   SymbolLookEveryMs = QWord(1000);
   UnitCacheFileName = 'units.cache';
@@ -378,6 +380,8 @@ type
     FDebugExceptions: TTyDebugExceptions;
     FDebugRunToSeen: Integer;
     FDebugSetSeen: Integer;
+    FDebugSteppedAt: QWord;
+    FDebugValues: TTyDebugValues;
     FRunToFile: string;
     FRunToLine: Integer;
     FWatches: TStringArray;
@@ -733,7 +737,6 @@ type
     procedure FollowSymbols;
     procedure AskForUnits;
     procedure SendBreakpoints(const AFileName: string);
-    procedure AskWatches;
     function FirstFrameWithSource: Integer;
     procedure EnsureDebugClient;
     function LaunchDebugger(const APlan: TRunPlan): Boolean;
@@ -744,9 +747,6 @@ type
     function GetDebugState: TTyDebugClientState;
     function GetDebugStop: TTyDebugStop;
     function GetDebugFrames: TTyDebugFrames;
-    function GetDebugVariables: TTyDebugVariables;
-    function GetDebugEvaluation: TTyDebugValue;
-    function GetDebugEvaluationError: string;
     function GetDebugReason: string;
     function GetDebugChanges: Integer;
     procedure RestoreSetAsideArtifact;
@@ -875,6 +875,10 @@ type
     function CommitRename(out AReason: string): Boolean;
     function AwaitsAnswer: Boolean;
     function PollLanguageAnswer: Boolean;
+    function DebugAnswersDue: Boolean;
+    function PollDebugAnswers: Boolean;
+    function BreakpointHits(const AFileName: string;
+      ALine: Integer): Integer;
     function SearchPending: Boolean;
     function TakeSearchReport(out AReport: TTyWorkspaceSearchReport): Boolean;
     function ReplaceHits(const AReport: TTyWorkspaceSearchReport;
@@ -932,7 +936,6 @@ type
     procedure SetWatchList(const AExpressions: array of string);
     procedure AddWatch(const AExpression: string);
     procedure ChangeWatch(AIndex: Integer; const AExpression: string);
-    function WatchAt(AIndex: Integer): TTyDebugWatch;
     function RunToCursor(const AFileName: string; ALine: Integer): Boolean;
     procedure ForgetRunToCursor;
     procedure ChangeValue(const AExpression, AValue: string);
@@ -969,18 +972,15 @@ type
     procedure DebugPause;
     procedure StopDebugging;
     procedure SelectDebugFrame(AFrame: Integer);
-    procedure DebugEvaluate(const AExpression: string);
     function PeekValue(const AExpression: string): Boolean;
     function TakePeek(const AExpression: string;
-      out AValue: string): Boolean;
+      out AValue: TTyDebugVariable): Boolean;
     property Debugging: Boolean read GetDebugging;
     property DebugState: TTyDebugClientState read GetDebugState;
     property DebugStop: TTyDebugStop read GetDebugStop;
     property DebugFrames: TTyDebugFrames read GetDebugFrames;
     property DebugFrame: Integer read FDebugFrame;
-    property DebugVariables: TTyDebugVariables read GetDebugVariables;
-    property DebugEvaluation: TTyDebugValue read GetDebugEvaluation;
-    property DebugEvaluationError: string read GetDebugEvaluationError;
+    property DebugValues: TTyDebugValues read FDebugValues;
     property DebugReason: string read GetDebugReason;
     property DebugChanges: Integer read GetDebugChanges;
     procedure SetRunningExecutable(const APath: string;
@@ -1604,6 +1604,7 @@ begin
   FSearch := TTyBackgroundSearch.Create;
   FSymbols := TTySymbolIndex.Create(TyFPCodeUserDataDirectory +
     UnitCacheFileName);
+  FDebugValues := TTyDebugValues.Create(FSymbols);
   FBookmarks := TTyLineMarks.Create;
   FBreakpoints := TTyLineMarks.Create;
   FDebugExceptions.Stop := True;
@@ -1659,6 +1660,7 @@ begin
   StopActiveOperation;
   FreeAndNil(FReplaced);
   FreeAndNil(FSearch);
+  FreeAndNil(FDebugValues);
   FreeAndNil(FSymbols);
   FreeAndNil(FBookmarks);
   FreeAndNil(FBreakpoints);
@@ -2596,8 +2598,22 @@ end;
 
 function TAppController.AwaitsAnswer: Boolean;
 begin
-  Result := FSearch.Pending or
+  Result := FSearch.Pending or DebugAnswersDue or
     (Assigned(FLanguage) and FLanguage.AwaitsAnswer);
+end;
+
+function TAppController.DebugAnswersDue: Boolean;
+begin
+  Result := Assigned(FDebug) and ((FDebug.State = dcsStopped) and
+    FDebugValues.IsWaiting or (GetTickCount64 < FDebugSteppedAt +
+    StepAnswerMs));
+end;
+
+function TAppController.PollDebugAnswers: Boolean;
+begin
+  Result := DebugAnswersDue;
+  if Result then
+    PollDebugging;
 end;
 
 function TAppController.PollLanguageAnswer: Boolean;
@@ -9043,7 +9059,7 @@ begin
     if Trim(Expression) <> '' then
       Insert(Trim(Expression), FWatches, Length(FWatches));
   Inc(FWatchRevision);
-  AskWatches;
+  FDebugValues.Watched.ShowExpressions(FWatches, True);
 end;
 
 procedure TAppController.AddWatch(const AExpression: string);
@@ -9073,26 +9089,7 @@ begin
   else
     FWatches[AIndex] := Trim(AExpression);
   Inc(FWatchRevision);
-  AskWatches;
-end;
-
-function TAppController.WatchAt(AIndex: Integer): TTyDebugWatch;
-begin
-  Result := Default(TTyDebugWatch);
-  if (AIndex < 0) or (AIndex > High(FWatches)) then
-    Exit;
-  if not Assigned(FDebug) or (FDebug.State <> dcsStopped) or
-    not FDebug.TryWatched(FWatches[AIndex], Result) then
-    Result.Expression := FWatches[AIndex];
-end;
-
-procedure TAppController.AskWatches;
-var
-  Expression: string;
-begin
-  if Assigned(FDebug) and (FDebug.State = dcsStopped) then
-    for Expression in FWatches do
-      FDebug.Watch(Expression, FDebugFrame);
+  FDebugValues.Watched.ShowExpressions(FWatches, True);
 end;
 
 procedure TAppController.EnsureDebugClient;
@@ -9100,6 +9097,7 @@ begin
   if Assigned(FDebug) then
     Exit;
   FDebug := TTyDebugClient.Create(FProcesses, DebugAdapterPath);
+  FDebugValues.Follow(FDebug);
   FDebug.SetExceptions(FDebugExceptions);
 end;
 
@@ -9400,18 +9398,21 @@ end;
 
 procedure TAppController.DebugStepOver;
 begin
+  FDebugSteppedAt := GetTickCount64;
   if Assigned(FDebug) then
     FDebug.StepOver;
 end;
 
 procedure TAppController.DebugStepInto;
 begin
+  FDebugSteppedAt := GetTickCount64;
   if Assigned(FDebug) then
     FDebug.StepInto;
 end;
 
 procedure TAppController.DebugStepOut;
 begin
+  FDebugSteppedAt := GetTickCount64;
   if Assigned(FDebug) then
     FDebug.StepOut;
 end;
@@ -9442,8 +9443,15 @@ begin
   if not Assigned(FDebug) or (FDebug.State <> dcsStopped) then
     Exit;
   FDebugFrame := AFrame;
-  FDebug.RequestVariables(AFrame);
-  AskWatches;
+  FDebugValues.ShowFrame(AFrame);
+end;
+
+function TAppController.BreakpointHits(const AFileName: string;
+  ALine: Integer): Integer;
+begin
+  Result := 0;
+  if Assigned(FDebug) then
+    Result := FDebug.BreakpointHits(AFileName, ALine);
 end;
 
 function TAppController.PeekValue(const AExpression: string): Boolean;
@@ -9454,19 +9462,13 @@ begin
 end;
 
 function TAppController.TakePeek(const AExpression: string;
-  out AValue: string): Boolean;
+  out AValue: TTyDebugVariable): Boolean;
 begin
-  AValue := '';
+  AValue := Default(TTyDebugVariable);
   Result := Assigned(FDebug) and (FDebug.State = dcsStopped) and
     (AExpression <> '') and (FDebug.PeekedExpression = AExpression);
   if Result then
-    AValue := FDebug.Peeked.Value;
-end;
-
-procedure TAppController.DebugEvaluate(const AExpression: string);
-begin
-  if Assigned(FDebug) then
-    FDebug.Evaluate(AExpression, FDebugFrame);
+    AValue := FDebug.Peeked;
 end;
 
 function TAppController.GetDebugging: Boolean;
@@ -9496,30 +9498,6 @@ begin
     Result := FDebug.Frames
   else
     Result := nil;
-end;
-
-function TAppController.GetDebugVariables: TTyDebugVariables;
-begin
-  if Assigned(FDebug) then
-    Result := FDebug.Variables
-  else
-    Result := nil;
-end;
-
-function TAppController.GetDebugEvaluation: TTyDebugValue;
-begin
-  if Assigned(FDebug) then
-    Result := FDebug.Evaluation
-  else
-    Result := Default(TTyDebugValue);
-end;
-
-function TAppController.GetDebugEvaluationError: string;
-begin
-  if Assigned(FDebug) then
-    Result := FDebug.EvaluationError
-  else
-    Result := '';
 end;
 
 function TAppController.GetDebugReason: string;
@@ -9577,6 +9555,7 @@ begin
   if not Assigned(FDebug) then
     Exit;
   FDebug.Poll;
+  FDebugValues.Poll;
   ReadDebugOutput;
   if FDebug.Changes = FDebugSeenChanges then
     Exit;
@@ -9607,8 +9586,7 @@ begin
         FDebugFrameWaits := StoppedAt.Reason = dsrException;
         if FDebugFrameWaits then
           Exit;
-        FDebug.RequestVariables(0);
-        AskWatches;
+        FDebugValues.ShowFrame(0);
       end
       else if FDebugFrameWaits then
       begin
@@ -9621,8 +9599,7 @@ begin
         FDebugSetSeen := FDebug.SetCount;
         if FDebug.SetError <> '' then
           FDialogs.ReportMessage(FDebug.SetError);
-        FDebug.RequestVariables(FDebugFrame);
-        AskWatches;
+        FDebugValues.Refresh(False);
       end;
     dcsExited:
       if not FDebugReported then

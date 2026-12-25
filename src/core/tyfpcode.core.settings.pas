@@ -26,6 +26,10 @@ const
   UserSettingsLayoutRightCollapsedKey = 'layout.right-collapsed';
   UserSettingsLayoutToolWindowKey = 'layout.shell.v3';
   UserSettingsLayoutExplorerSectionsKey = 'layout.explorer-sections';
+  UserSettingsDebugColumnsKey = 'layout.debug-columns';
+  UserSettingsDebugWidthKey = 'layout.debug-width';
+  DebugTextKeys: array[0..1] of string = (UserSettingsDebugColumnsKey,
+    UserSettingsDebugWidthKey);
   UserSettingsLayoutBottomPageDefault = 'output';
   UserSettingsThemeKey = 'appearance.theme';
   UserSettingsDesignOptionsKey = 'designer.options';
@@ -52,6 +56,7 @@ type
     function GetLayoutRightCollapsed: Boolean;
     function GetToolWindowLayout: string;
     function GetExplorerSections: string;
+    function GetDebugText(AIndex: Integer): string;
     function GetDesignOptions: string;
     function GetDesignFavorites: string;
     function GetDesignPackages: string;
@@ -64,6 +69,7 @@ type
     procedure SetLayoutRightCollapsed(AValue: Boolean);
     procedure SetToolWindowLayout(const AValue: string);
     procedure SetExplorerSections(const AValue: string);
+    procedure SetDebugText(AIndex: Integer; const AValue: string);
     procedure SetDesignOptions(const AValue: string);
     procedure SetDesignFavorites(const AValue: string);
     procedure SetDesignPackages(const AValue: string);
@@ -101,6 +107,10 @@ type
       write SetToolWindowLayout;
     property ExplorerSections: string read GetExplorerSections
       write SetExplorerSections;
+    property DebugColumns: string index 0 read GetDebugText
+      write SetDebugText;
+    property DebugWidth: string index 1 read GetDebugText
+      write SetDebugText;
     property DesignOptions: string read GetDesignOptions
       write SetDesignOptions;
     property DesignFavorites: string read GetDesignFavorites
@@ -464,6 +474,17 @@ begin
   Existing := FEntries.IndexOfName(UserSettingsLayoutToolWindowKey);
   if Existing >= 0 then
     FEntries.Delete(Existing);
+end;
+
+function TTyUserSettings.GetDebugText(AIndex: Integer): string;
+begin
+  Result := GetText(DebugTextKeys[AIndex]);
+end;
+
+procedure TTyUserSettings.SetDebugText(AIndex: Integer;
+  const AValue: string);
+begin
+  StoreText(DebugTextKeys[AIndex], AValue);
 end;
 
 function TTyUserSettings.GetExplorerSections: string;

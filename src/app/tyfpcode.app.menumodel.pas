@@ -258,6 +258,7 @@ begin
   Line;
   Commands(['workbench.debug.togglebreakpoint',
     'workbench.debug.breakpointproperties', 'workbench.debug.addwatch',
+    'workbench.debug.evaluate',
     'workbench.debug.ignoreexception']);
   Line;
   Commands(['workbench.build', 'workbench.rebuild', 'workbench.buildall']);

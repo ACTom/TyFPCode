@@ -907,6 +907,7 @@ end;
 
 procedure TDebugWorkerTests.TheClientDebugsARealProgramWithoutWaiting;
 var
+  Asked: Int64;
   Client: TTyDebugClient;
   Factory: ITyProcessFactory;
   Line: Integer;
@@ -927,13 +928,19 @@ var
 
   function PollForFrames: Boolean;
   var
+    Answered: TTyAnswerState;
     Deadline: QWord;
+    Lines: TTyDebugLines;
+    Reason: string;
   begin
     Deadline := GetTickCount64 + 30000;
+    Answered := tasWaiting;
     repeat
       Client.Poll;
-      if (Length(Client.Frames) > 0) and (Length(Client.Variables) > 0) then
-        Exit(True);
+      if Answered = tasWaiting then
+        Answered := Client.TakeValues(Asked, Lines, Reason);
+      if (Length(Client.Frames) > 0) and (Answered <> tasWaiting) then
+        Exit((Answered = tasHere) and (Length(Lines.Lines) > 0));
       Sleep(5);
     until GetTickCount64 > Deadline;
     Result := False;
@@ -953,7 +960,7 @@ begin
     AssertTrue('the breakpoint is verified', Client.BreakpointState(
       DebuggeeSourcePath, Line) = dbsVerified);
     Client.RequestStack;
-    Client.RequestVariables(0);
+    Asked := Client.AskValues(dbgVariables, '', 0);
     AssertTrue('the stack and locals arrive', PollForFrames);
     Client.StepOver;
     AssertTrue('the step runs', PollUntil(dcsRunning) or

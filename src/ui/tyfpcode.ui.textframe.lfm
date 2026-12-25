@@ -1,0 +1,44 @@
+object TyTextFrame: TTyTextFrame
+  Left = 0
+  Height = 320
+  Top = 0
+  Width = 520
+  ClientHeight = 320
+  ClientWidth = 520
+  TabOrder = 0
+  object TextMemo: TTyMemo
+    Left = 12
+    Height = 264
+    Top = 12
+    Width = 496
+    Align = alClient
+    BorderSpacing.Left = 12
+    BorderSpacing.Top = 12
+    BorderSpacing.Right = 12
+    ReadOnly = True
+    ScrollBars = ssAutoBoth
+    TabOrder = 0
+  end
+  object ButtonRow: TTyPanel
+    Left = 0
+    Height = 44
+    Top = 276
+    Width = 520
+    Align = alBottom
+    Caption = ''
+    StyleClass = 'square'
+    TabOrder = 1
+    object CloseButton: TTyButton
+      Left = 412
+      Height = 28
+      Top = 8
+      Width = 96
+      Align = alRight
+      BorderSpacing.Top = 8
+      BorderSpacing.Right = 12
+      BorderSpacing.Bottom = 8
+      Caption = 'Close'
+      TabOrder = 0
+    end
+  end
+end
