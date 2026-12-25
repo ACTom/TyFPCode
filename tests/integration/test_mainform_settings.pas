@@ -68,7 +68,7 @@ uses
   tyfpcode.app.controller, tyfpcode.app.editortabs,
   tyfpcode.app.keybindings,
   tyfpcode.core.options, tyfpcode.core.settings, tyfpcode.mainform,
-  tyfpcode.term.session, tyfpcode.ui.keyboardframe, tyfpcode.ui.theme,
+  tyfpcode.term.session, tyfpcode.term.shells, tyfpcode.ui.keyboardframe, tyfpcode.ui.theme,
   test_support;
 
 procedure TMainFormSettingsTests.SetUp;
@@ -612,8 +612,9 @@ procedure TMainFormSettingsTests.TheShellOfANewTerminalIsChosen;
 var
   Profile: TTyShellProfile;
 begin
-  AssertEquals('cmd', Form.ShellProfileForTest.Name);
-  for Profile in TTyShellProfiles.Detect do
+  AssertEquals('the first one found', DetectShells[0].Name,
+    Form.ShellProfileForTest.Name);
+  for Profile in DetectShells do
   begin
     Put(PrefShell, Profile.Name);
     AssertEquals(Profile.Name, Form.ShellProfileForTest.Name);
