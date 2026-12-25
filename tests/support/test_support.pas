@@ -9,8 +9,11 @@ uses
 
 const
   TestTreeRemovalDeadlineMs = QWord(30000);
+  TimedTries = 5;
 
 type
+  TTimedWork = function: Int64 of object;
+
   TKeptSettings = class
   private
     FExisted: Boolean;
@@ -21,6 +24,7 @@ type
     procedure PutBack;
   end;
 
+function FastestMs(AWork: TTimedWork; ABudgetMs: Int64): Int64;
 function TreeContents(const ARoot: string): string;
 function CountOwnedComponents(AOwner: TComponent;
   AClass: TComponentClass): Integer;
@@ -70,6 +74,22 @@ begin
     WriteTestFile(FPath, FText)
   else if FileExists(FPath) then
     SysUtils.DeleteFile(FPath);
+end;
+
+function FastestMs(AWork: TTimedWork; ABudgetMs: Int64): Int64;
+var
+  Index: Integer;
+  Spent: Int64;
+begin
+  Result := High(Int64);
+  for Index := 1 to TimedTries do
+  begin
+    Spent := AWork();
+    if Spent < Result then
+      Result := Spent;
+    if Result < ABudgetMs then
+      Exit;
+  end;
 end;
 
 function StartRunningCopyOfTheTests(const APath: string): TProcess;

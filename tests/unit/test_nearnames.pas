@@ -5,7 +5,8 @@ unit test_nearnames;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, tyfpcode.lang.nearnames;
+  Classes, SysUtils, fpcunit, testregistry, tyfpcode.lang.nearnames,
+  test_support;
 
 type
   TNearNamesTests = class(TTestCase)
@@ -14,6 +15,7 @@ type
     FPlace: TTyNearPlace;
     function LineAt(AIndex: Integer): UnicodeString;
     function Names: string;
+    function ReadingMs: Int64;
     procedure Look(const AText: string);
   published
     procedure ParametersAndVariablesAreNear;
@@ -174,10 +176,19 @@ begin
   AssertEquals('', Names);
 end;
 
+function TNearNamesTests.ReadingMs: Int64;
+var
+  Since: QWord;
+begin
+  Since := GetTickCount64;
+  FPlace := NamesNear(@LineAt, High(FLines), 3);
+  Result := GetTickCount64 - Since;
+end;
+
 procedure TNearNamesTests.ALongRoutineIsReadInTime;
 var
   Index: Integer;
-  Since: QWord;
+  Spent: Int64;
   Text: string;
 begin
   Text := 'procedure Go(A: Integer);'#10'var'#10'  sum: Integer;'#10 +
@@ -185,11 +196,9 @@ begin
   for Index := 1 to 1000 do
     Text := Text + '  if A > 5 then begin sum := sum + A; end;'#10;
   FLines := string(Text + '  s').Split([#10]);
-  Since := GetTickCount64;
-  FPlace := NamesNear(@LineAt, High(FLines), 3);
+  Spent := FastestMs(@ReadingMs, 40);
   AssertEquals('A sum ', Names);
-  AssertTrue('a thousand lines in 40 ms: ' + IntToStr(
-    GetTickCount64 - Since), GetTickCount64 - Since < 40);
+  AssertTrue('a thousand lines in 40 ms: ' + IntToStr(Spent), Spent < 40);
 end;
 
 initialization

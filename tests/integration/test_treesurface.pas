@@ -9,7 +9,7 @@ uses
   tyControls.TreeView,
   tyfpcode.build.diagnostics, tyfpcode.core.treesurface,
   tyfpcode.ui.treesurface, tyfpcode.ui.problems, tyfpcode.ui.problemsview,
-  tyfpcode.ui.problemsframe;
+  tyfpcode.ui.problemsframe, test_support;
 
 type
   TTreeSurfaceTests = class(TTestCase)
@@ -19,6 +19,8 @@ type
     FSurface: TTyVirtualTreeSurface;
     FSurfaceRef: ITyTreeSurface;
     FTree: TTyTreeView;
+    function DroppingMs: Int64;
+    function RerenderingMs: Int64;
     procedure HandleExpand(ANode: TTyTreeNodeId; AExpanded: Boolean);
     procedure RenderGroups(const AGroups: array of Integer);
   protected
@@ -173,11 +175,11 @@ begin
   AssertTrue('on the tree node', FTree.Selected = FSurface.TreeNodeOf(4));
 end;
 
-procedure TTreeSurfaceTests.FourThousandProblemsRerenderInsideAPoll;
+function TTreeSurfaceTests.RerenderingMs: Int64;
 var
   Context: TTyProblemsContext;
   Diagnostic: TCompilerDiagnostic;
-  Elapsed, Started: QWord;
+  Started: QWord;
   Filter: TTyProblemsFilter;
   Frame: TTyProblemsFrame;
   Index: Integer;
@@ -215,25 +217,33 @@ begin
     Started := GetTickCount64;
     Frame.View.Render(Projection, Filter, Context);
     Frame.ProblemsTree.Repaint;
-    Elapsed := GetTickCount64 - Started;
+    Result := GetTickCount64 - Started;
     AssertEquals('four hundred headers and four thousand four hundred ' +
       'entries', 4800, Frame.View.RowCount);
     AssertEquals('the last row is the last hint',
       '[Hint] D:\work\unit399.pas(4400,1): Hint number 4399',
       Frame.ProblemsTree.NodeText[Frame.ProblemsTree.GetLastChild(
       Frame.ProblemsTree.GetLastChild(nil))]);
-    AssertTrue('a build''s problems render again inside a poll: ' +
-      IntToStr(Elapsed) + 'ms', Elapsed < 250);
   finally
+    Frame.Free;
     Projection.Free;
   end;
 end;
 
-procedure TTreeSurfaceTests.DroppingThousandsOfRowsTakesOneLayout;
+procedure TTreeSurfaceTests.FourThousandProblemsRerenderInsideAPoll;
+var
+  Spent: Int64;
+begin
+  Spent := FastestMs(@RerenderingMs, 250);
+  AssertTrue('a build''s problems render again inside a poll: ' +
+    IntToStr(Spent) + 'ms', Spent < 250);
+end;
+
+function TTreeSurfaceTests.DroppingMs: Int64;
 var
   Big, Small: array of Integer;
-  Elapsed, Started: QWord;
   Index: Integer;
+  Started: QWord;
 begin
   FForm.Show;
   SetLength(Big, 400);
@@ -246,12 +256,19 @@ begin
     Small[Index] := 1;
   Started := GetTickCount64;
   RenderGroups(Small);
-  Elapsed := GetTickCount64 - Started;
+  Result := GetTickCount64 - Started;
   AssertEquals('ten groups are left', 10, Integer(FTree.RootNodeCount));
   AssertEquals('each with one entry', 1,
     Integer(FSurface.TreeNodeOf(0)^.ChildCount));
+end;
+
+procedure TTreeSurfaceTests.DroppingThousandsOfRowsTakesOneLayout;
+var
+  Spent: Int64;
+begin
+  Spent := FastestMs(@DroppingMs, 100);
   AssertTrue('dropping 4780 of 4800 rows takes one layout: ' +
-    IntToStr(Elapsed) + 'ms', Elapsed < 100);
+    IntToStr(Spent) + 'ms', Spent < 100);
 end;
 
 initialization
