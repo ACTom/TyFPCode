@@ -305,6 +305,16 @@ changed (SCR-6); a round that only adds tests or documents is carried by `Build`
 | F213 | Replacing in many closed files runs in the window's own thread: 300 files hold it up for about 1.3 s. Open. | Review, 2026-12-25 |
 | F214 | A regular expression that backtracks without end cannot be stopped inside one match. The window stays usable, but a thread of the lowest priority stays busy until it closes, one more for each change of the text while it is searched. Open. | Review, 2026-12-25 |
 | F215 | On the development machine, a virtual one, any program that works on several threads stands still now and then for 0.5 to 1.5 s, one of fifty lines too, more often when it allocates memory. The processor stays on one instruction while its clock goes on, so the host holds it up. Opening a project makes it likelier now, because the index is read beside the window. Open: the host (memory ballooning, page sharing, NUMA balancing and overcommitted processors are what to look at). | Measured, 2026-12-25 |
+| F216 | Completion offered hundreds of names of the run time library and not the local variables and the members of the class, until the worker had read everything. **Fixed**: the window reads the names near the caret itself, at once and before all others (`NearNamesComeBeforeAllOthers`). | Window check, 2026-12-25 |
+| F217 | Opening or making another project left the files, the marks and the Git history of the old one. **Fixed**: the old project is left first, with a question when files are unsaved or something runs (`TMainFormSwitchingTests`). | Window check, 2026-12-25 |
+| F218 | The Terminal showed an error until a second one was opened by hand. **Fixed**: the first shell starts when the view is shown, and the arrow beside New lists the shells of the machine (`AClickOnTheTabStartsAShell`, `TShellTests`). | Window check, 2026-12-25 |
+| F219 | Two splitters of an earlier layout stood beside the edges the bars are dragged by, one of them above the status bar. **Fixed**: they are gone (`ABarHasNoSecondEdgeToDrag`). | Window check, 2026-12-25 |
+| F220 | The debugger showed objects as addresses that could not be opened, in lists without columns, and watches took variables only. **Fixed** by the design of 2026-12-25: objects, records and arrays open, properties are read, values are viewed as another type (`TMainFormValuesTests`, `TDebugValueTests`). | Window check, 2026-12-25 |
+| F221 | A project whose kind of debug information is left to the system gets the older format, in which a string is a pointer to a character: it was shown as an address, and functions that return a string broke off. **Fixed** (`TDebugOldFormatTests`). | Building the debugger, 2026-12-25 |
+| F222 | A call in the debugged program stops at the first exception, also when the function would have handled it itself: the value reads "raised an exception", and what its `finally` parts release stays held. Open. | Review, 2026-12-25 |
+| F223 | A property of a 32-bit program that a function returns as a floating point number cannot be read, because FpDebug does not give out the registers of the coprocessor. Open. | Building the debugger, 2026-12-25 |
+| F224 | FpDebug finds a class by its name alone. When two units have a class of one name, as an interposer class has, the fields of the other one may be shown. Open. | Review, 2026-12-25 |
+| F225 | In the older format of debug information the names of variables, fields and types are stored in capitals and shown so. The option Kind of debug information, set to Dwarf 3, keeps their spelling; new projects have it. Open. | Building the debugger, 2026-12-25 |
 
 ## Rulings in force
 
@@ -773,8 +783,29 @@ The daily gaps to Delphi and Lazarus have their rulings in their design. Buildin
   first and changing its bits.
 - Ruling: the options of a package leave out its target platform and linking, since a package is compiled with those of
   the project — cost if wrong: two pages that are already described for projects.
-- Ruling: watches stand in a value list and not in a grid with columns — a string grid brings twelve components with it,
-  a memo among them, which Gate 0 counts (R56) — cost if wrong: the type of a value has no column of its own.
+- Ruling: variables, watches, the call stack and the breakpoints stand in trees with columns; the value list with watches
+  is gone, and so is the rule that a watch never calls a function — a property is expected to only read — cost if wrong:
+  the switch in the settings, "Read properties through their functions".
+- Ruling: a function written out in a watch runs when it is typed, at Refresh and at a click on its line, not at each
+  stop; until then its last value stays, in grey — it may do anything — cost if wrong: one flag of the question.
+- Ruling: resting the pointer on a name never calls anything, so a property without a field of its own shows no value
+  there — cost if wrong: one flag.
+- Ruling: the tip that opens a value is a part of the window over the editor and not a popup, because a popover of
+  TyControls takes the focus (R59) — cost if wrong: it cannot reach over the edge of the window.
+- Ruling: a type that does not exist is refused in the line and not in the dialog that asks for it, since the answer
+  comes from another process and the window waits for none — cost if wrong: the dialog stays open until the answer.
+- Ruling: what a class without debug information hides is said in a line of its own, and the fields of the nearest known
+  ancestor follow — cost if wrong: one line.
+- Ruling: a breakpoint counts a hit when its condition held, and names the count of the present session — cost if wrong:
+  one counter more.
+- Ruling: the debugger keeps its own width of the side bar, 360 at first — its lines are wider than those of the other
+  views — cost if wrong: one number.
+- Ruling: a project from outside the open group closes the group; one that is made while a group is open joins it — cost
+  if wrong: two conditions.
+- Ruling: a shell that ends without an error takes its tab along, and terminals stay when the project changes — cost if
+  wrong: one condition each.
+- Ruling: the completion list opens at once with the names near the caret; what the worker answers for a text that is
+  a few keys older still joins it — cost if wrong: a name that has just gone is offered for a moment.
 - Ruling: Ignore is offered for exceptions of Pascal only — an access violation that is passed over reaches the program
   as an exception anyway — cost if wrong: a list of system exceptions.
 - Ruling: after Replace in Files all remaining hits are unchecked — they were left out, or the replacement made them —
