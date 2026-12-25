@@ -443,8 +443,13 @@ begin
   AssertEquals('a global evaluates: ' + FController.DebugEvaluationError, '41',
     FController.DebugEvaluation.Value);
   FController.DebugStepOver;
-  AssertTrue('the step runs and stops', DriveUntilDebug(dcsRunning) or
-    (FController.DebugState = dcsStopped));
+  Deadline := GetTickCount64 + RealStopTimeoutMs;
+  while (FController.DebugStop.Line = Line) and
+    (GetTickCount64 < Deadline) do
+  begin
+    FController.Poll;
+    Sleep(RealBuildPollMs);
+  end;
   AssertTrue('it stops again', DriveUntilDebug(dcsStopped));
   AssertEquals('on the next line', Line + 1, FController.DebugStop.Line);
   FController.DebugContinue;
