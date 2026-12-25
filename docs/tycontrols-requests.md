@@ -3,7 +3,7 @@
 本文件归 TyFPCode 所有，按客户要求用中文书写。每一条是向 TyControls 维护者提出的一个请求，依据产品规格中的一节。
 状态取值：`requested`（已在这里提出，维护者尚未回应）、`accepted`（维护者已同意，附上 TyControls 的改动链接）。
 
-TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R54。
+TyControls 实现了的请求从本文件删除，编号不再复用；下一个可用编号是 R60。
 已在上游实现、但本项目固定的 TyControls 版本（`deps/tycontrols` 子模块）还不包含的请求，以及它们对应的变通办法，记在
 [`docs/status/current.md`](status/current.md)。
 2026-11-12 对照上游 `main`（`57f78e35`）核对过：R3 到 R20 都已实现或以别的方式解决（TyControls 的 issue
@@ -14,7 +14,7 @@ R31 到 R42 是 2026-12-22 逐页测量 Workbench 性能时发现的，都是性
 `9556e311d` 时从本文件删除；去掉的变通办法和测量结果记在 [`docs/acceptance/tycontrols-4d.md`](acceptance/tycontrols-4d.md)。R36 还没有实现。
 R43 到 R49 是 2026-12-23 用 TyControls 做窗体设计器（组件面板、对象查看器、组件树、画布）时发现的，写在「控件请求」一节；
 R50 是 2026-12-24 做设置页时发现的，R51 和 R52 是同一天客户觉得标题栏和菜单的图标太大时发现的，也写在那一节。
-R53 是 2026-12-25 做跨文件替换时发现的，R54 是同一天做 Git 历史页时发现的。
+R53 是 2026-12-25 做跨文件替换时发现的，R54 是同一天做 Git 历史页时发现的，R55 和 R56 是做断点和监视时、R57 到 R59 是重做调试视图时发现的。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -228,4 +228,38 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
   `TTyValueListEditor` 是 2.2 毫秒。
 - **影响**：放几个小表格的窗口打开就慢；数控件、遍历控件的代码（主题切换、测试、无障碍）会遇到用户看不见的控件。
 - **建议**：和弹出列表一样，在 `BeginEdit` 按种类第一次需要时创建。
-- **变通**：调试视图的监视表用 `TTyValueListEditor`（键是表达式，类型写在 `DisplayValue` 里），不用 `TTyStringGrid`。
+- **变通**：不用 `TTyStringGrid` 放可编辑的小表；调试视图的变量和监视用带列的 `TTyTreeView`。
+
+### R57 `TTyTreeView` 的列不能按内容调宽
+
+状态：`requested`
+
+- **复现**：建一个带三列的 `TTyTreeView`（`hoColumnResize`），让某一列的文字比列宽长，双击这一列标题右边的分隔线。
+- **期望**：列变成刚好放得下可见行的宽度，和 `TTyStringGrid.AutoFitColumn`、资源管理器、Visual Studio 的变量窗口一样；代码里也能调用。
+- **实际**：什么也不发生。树没有与 `AutoFitColumn` 对应的方法，只能一点一点拖。
+- **影响**：所有用树显示长内容的地方，尤其是窄的侧栏。
+- **建议**：给 `TTyTreeView` 加 `AutoFitColumn(ACol)`，主列把缩进、展开钮、复选框和图标算进去，并加 `hoDblClickResize`。
+- **变通**：`TTyValuesFrame.FitColumn` 和 `TTyRunDebugFrame.FitTree` 自己量可见行的文字，用 `GetHeaderHitAt` 判断双击是否落在分隔线上；
+  缩进和内边距是照着外观估的常数，换主题可能差几个像素。
+
+### R58 `TTyTreeView` 里被截断的文字没有办法看全
+
+状态：`requested`
+
+- **复现**：树的某一格文字比列宽长，画出来以省略号结尾，把鼠标停在上面。
+- **期望**：提示里给出完整的文字；放得下的格子不弹提示。
+- **实际**：没有提示。`OnGetHint` 能给每一格提示，但事件里不知道这一格是否被截断，也没有公开的方法能问。
+- **影响**：每个用树显示数据的程序都要自己量文字，或者干脆给每一格都弹提示。
+- **建议**：加选项 `toShowCutText`（截断时自动用完整文字作提示），或者公开 `IsTextCut(ANode, AColumn): Boolean`。
+- **变通**：`TTyValuesFrame.HandleGetHint` 用同一字体再量一遍文字。
+
+### R59 弹出面板总是拿走焦点
+
+状态：`requested`
+
+- **复现**：在编辑器里打字或停住鼠标时，用 `TTyPopover` 弹出一棵可以展开的树。
+- **期望**：能选择弹出时不激活（焦点留在编辑器，键盘照常打字），点进面板里才拿焦点。编辑器里的悬停提示、参数提示、变量提示都是这种。
+- **实际**：面板是一个窗体，弹出时总是被激活；失去焦点就自己关闭。编辑器的光标停止闪烁，按键进了面板。
+- **影响**：`TTyPopover` 不能用在「鼠标一停就出现」的地方，而这正是弹出面板最常见的用途之一。
+- **建议**：加 `ActivateOnPopup: Boolean`（默认 `True`）；为 `False` 时用不激活的方式显示，按鼠标离开目标和面板来关闭。
+- **变通**：调试时的变量提示 `TTyValueTipFrame` 是编辑区上面的一个覆盖 frame，不是弹出窗口，所以不能伸出窗口边缘。
