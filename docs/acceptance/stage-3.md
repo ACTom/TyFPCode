@@ -598,3 +598,24 @@ Found while doing it, besides F221: a line that was scrolled out of sight could 
    open. Change a number with F2.
 8. Rest the pointer on `Sender` in the editor and open it there. Press Ctrl+F7 on an expression.
 9. Double-click a line of the Call Stack: Locals show the variables of that routine.
+
+### The gate of 0.9.432.0
+
+`tools/gate.ps1` ran at git `1bdb87a` on 2026-12-25 for 64 minutes, beside other sessions' builds, and stopped at the
+suite: 4614 tests, 0 errors, 19 failures. No fault of the product was among them:
+- 16 followed from `TMainFormShellTabTests`, which chose a shell, left the terminal in front and did not put the settings
+  back. The gate runs all suites in one process, so later ones began with that. Run by itself each suite passed, which
+  had hidden it. The suite puts them back, the test program begins without old settings, and `TLeftoverTests`, the last suite,
+  fails when any suite leaves some.
+- `AReopenedFlowResumesAnUnfinishedDeploy` expected a hook to be still running that had ended meanwhile. With a pause of
+  three seconds before the flow is opened again the old test fails with the same message. The hook waits for the test now.
+- `ALongRoutineIsReadInTime` (47 ms of 40) and `FourThousandProblemsRerenderInsideAPoll` (359 ms of 250) lost time to the
+  other builds. Tests with such narrow limits count the fastest of up to five runs; on the busy machine these are 15 ms
+  and 109 ms.
+
+The 19 passed afterwards in one process and in the order of the gate, together with the shell tabs and the new suite.
+What the gate does after the suite was not reached in this run. A rehearsal of it earlier that day passed up to the
+rule about memos, which found one; that is corrected, and the rules from there on pass by themselves.
+
+Ruling: the gate is not run again for this version — the customer decided so on 2026-12-25, since the next features
+bring a gate of their own — cost if wrong: a fault that only the whole run shows is found one round later.

@@ -176,7 +176,11 @@ packages, and a test runner. They are on five branches stacked on `feature/0.9-i
 [`2026-12-25-tyfpcode-daily-gaps.md`](../plans/2026-12-25-tyfpcode-daily-gaps.md), record "The daily gaps to Delphi
 and Lazarus" in [`stage-3.md`](../acceptance/stage-3.md). Two
 reviewers read them and their findings are fixed there. The gate passed at `a2e4c15` (4489 tests) on 2026-12-25
-and covers the icon sizes too. The customer's window check of 0.9.431.0 is still to come; the six branches merge in
+and covers the icon sizes too. The customer did not pass the window check of 0.9.431.0. What they named, and a new
+debugger they approved, is on `feature/0.9-daily-use-fixes` (0.9.432.0), stacked on the six: see "The first window
+check", "A debugger that opens values" and "The gate of 0.9.432.0" in [`stage-3.md`](../acceptance/stage-3.md). Its
+gate failed in 19 tests by faults of the tests; they are corrected and pass, and the customer decided that the gate runs
+again with the next features and not before. The second window check is still to come; the seven branches merge in
 order after it.
 
 | Stage | Ends when | Judged by |
