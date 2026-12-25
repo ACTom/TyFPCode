@@ -34,6 +34,7 @@ type
     Lines: TTyDebugBreakpointLines;
     Hits: array of Integer;
     Handles: array of TFpDbgBreakpoint;
+    Told: Integer;
   end;
 
   TTyFpDebugEngine = class(TThread)
@@ -111,6 +112,7 @@ type
     procedure DoCreateProcess(var AContinue: Boolean);
     procedure DoHitBreakpoint(var AContinue: Boolean;
       const ABreakpoint: TFpDbgBreakpoint; AnEventType: TFPDEvent;
+    procedure ReportHits;
       AMoreHitEventsPending: Boolean);
     procedure DoException(var AContinue: Boolean;
       const AExceptionClass, AExceptionMessage: string);
@@ -562,6 +564,8 @@ end;
 function TTyFpDebugEngine.TryUserBreakpoint(ABreakpoint: TFpDbgBreakpoint;
   out AFileIndex, ALineIndex: Integer): Boolean;
 var
+    if LineIndex <= High(FBreakpoints[AIndex].Hits) then
+      Result.Lines[LineIndex].Hits := FBreakpoints[AIndex].Hits[LineIndex];
   FileIndex, LineIndex: Integer;
 begin
   Result := False;
@@ -1482,6 +1486,28 @@ begin
     FWriter.Send(Response);
     Exit;
   end;
+procedure TTyFpDebugEngine.ReportHits;
+var
+  Count, Index, Total: Integer;
+  Report: TTyDebugResponse;
+begin
+  for Index := 0 to High(FBreakpoints) do
+  begin
+    Total := 0;
+    for Count in FBreakpoints[Index].Hits do
+      Total := Total + Count;
+    if Total = FBreakpoints[Index].Told then
+      Continue;
+    FBreakpoints[Index].Told := Total;
+    Report := Default(TTyDebugResponse);
+    Report.Outcome := dbgOk;
+    Report.SessionId := FSessionId;
+    Report.Event := dbeBreakpoints;
+    Report.Payload := EncodeDebugBreakpointSet(BreakpointStates(Index));
+    FWriter.Send(Report);
+  end;
+end;
+
   DropRunTo;
   Inc(FEpoch);
   if FStop.Reason = dsrPause then
@@ -1490,6 +1516,7 @@ begin
     Thread := FController.CurrentThread;
   FStopThreadId := Thread.ID;
   FStop.ThreadId := Thread.ID;
+  ReportHits;
   if FStop.FileName = '' then
     LocateStop(Thread.GetInstructionPointerRegisterValue);
   Response.Event := dbeStopped;

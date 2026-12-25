@@ -82,6 +82,7 @@ type
     procedure AConditionStopsOnlyWhenItHolds;
     procedure AConditionThatCannotBeReadStopsAndSaysWhy;
     procedure ABreakpointPassesTheFirstHits;
+    procedure AStopTellsHowOftenABreakpointWasReached;
     procedure RunToCursorStopsThereOnce;
     procedure RunToALineWithoutCodeIsRefused;
     procedure ValuesAreChangedAndReadBack;
@@ -1064,6 +1065,29 @@ begin
   FHarness.Send(dbgContinue, '');
   AssertTrue('and then every time', NextStop(Stop));
   AssertEquals('9', Evaluated('Index'));
+end;
+
+procedure TDebugWorkerTests.AStopTellsHowOftenABreakpointWasReached;
+var
+  Answer: TTyDebugResponse;
+  Reason: string;
+  States: TTyDebugBreakpointSet;
+begin
+  StartAdapter;
+  AssertTrue(FHarness.Ask(dbgBreakpoints, BreakpointWith(
+    'Sum := Sum + Index', '', 3), Answer));
+  LaunchTarget('loop');
+  States := Default(TTyDebugBreakpointSet);
+  while FHarness.NextEvent(Answer) and (Answer.Event <> dbeStopped) do
+    if Answer.Event = dbeBreakpoints then
+      AssertTrue(DecodeDebugBreakpointSet(Answer.Payload, States, Reason));
+  AssertTrue('it stopped', Answer.Event = dbeStopped);
+  AssertEquals('three were passed over', 4, States.Lines[0].Hits);
+  FHarness.Send(dbgContinue, '');
+  AssertTrue('the next one is told first', FHarness.NextEvent(Answer) and
+    (Answer.Event = dbeBreakpoints));
+  AssertTrue(DecodeDebugBreakpointSet(Answer.Payload, States, Reason));
+  AssertEquals(5, States.Lines[0].Hits);
 end;
 
 procedure TDebugWorkerTests.RunToCursorStopsThereOnce;
