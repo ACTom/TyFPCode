@@ -18,6 +18,7 @@ type
   published
     procedure AUnitGivesItsDeclarationsWithTheirPlaces;
     procedure ClassesGiveTheirMembers;
+    procedure PropertiesNameTheirReadFunctions;
     procedure RecordsWithVariantsAndNestedOnes;
     procedure ForwardAndShortClasses;
     procedure GenericsAndHelpers;
@@ -124,6 +125,33 @@ begin
     'procedure Last;',
     'implementation',
     'end.']));
+end;
+
+procedure TSymbolScanTests.PropertiesNameTheirReadFunctions;
+var
+  Found: TTyScannedProperty;
+  Text: string;
+begin
+  Text := '';
+  for Found in ScanSymbols('unit u; interface type TA = class ' +
+    'property Plain: Integer read FPlain write SetPlain default 3; ' +
+    'property Items[AIndex: Integer; const B: string]: specialize ' +
+    'TList<Integer> read GetItem; default; ' +
+    'property Deep: string index 2 read FPlace.Name; ' +
+    'property Caption; property Only: Integer write FOnly; ' +
+    'property Hidden: unit1.TB read GetHidden stored IsIt; end; ' +
+    'TC = class(TA) property Last: Char read FLast; end; ' +
+    'implementation end.').Properties do
+  begin
+    Text := Text + Found.Owner + '.' + Found.Name;
+    if Found.IsIndexed then
+      Text := Text + '[]';
+    Text := Text + ':' + Found.TypeName + '=' + Found.Reader + '|';
+  end;
+  AssertEquals('TA.Plain:Integer=FPlain|' +
+    'TA.Items[]:specialize TList<Integer>=GetItem|' +
+    'TA.Deep:string=FPlace.Name|TA.Hidden:unit1.TB=GetHidden|' +
+    'TC.Last:Char=FLast|', Text);
 end;
 
 procedure TSymbolScanTests.RecordsWithVariantsAndNestedOnes;

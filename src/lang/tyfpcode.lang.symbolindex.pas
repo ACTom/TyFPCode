@@ -58,6 +58,20 @@ type
 
   TTyLibraryUnits = array of TTyLibraryUnit;
 
+  TTyClassPlace = record
+    Name: string;
+    UnitName: string;
+  end;
+
+  TTyClassPlaces = array of TTyClassPlace;
+
+  TTyClassProperties = record
+    Name: string;
+    Properties: TTyScannedProperties;
+  end;
+
+  TTyClassesProperties = array of TTyClassProperties;
+
   TTyIndexedDocument = record
     Path: string;
     Text: UnicodeString;
@@ -77,6 +91,7 @@ type
     FLibraryJobs: TTyBackgroundJobs;
     FLibraryKnown: Boolean;
     FLibrarySources: TTyUnitSources;
+    FPropertyJobs: TTyBackgroundJobs;
     FRead: Integer;
     FRevision: QWord;
     FShadowed: array of Boolean;
@@ -107,6 +122,11 @@ type
     function UsedBy(const APath: string): TStringArray;
     function DeclaredIn(const APath, AOwner: string): TTyScannedSymbols;
     function UnitNameOf(const APath: string): string;
+    function TryPathOfUnit(const AName: string; out APath: string;
+      out AIncludes: string): Boolean;
+    procedure AskProperties(const AClasses: TTyClassPlaces);
+    function TakeProperties(out AProperties: TTyClassesProperties): Boolean;
+    function PropertiesPending: Boolean;
     function IsReading: Boolean;
     function LibraryIsReading: Boolean;
     property LibraryKnown: Boolean read FLibraryKnown;
@@ -190,6 +210,15 @@ type
     Includes: string;
     Scanned: TTyScannedUnit;
     Text: UnicodeString;
+    procedure Run; override;
+  end;
+
+  TTyPropertyJob = class(TTyJob)
+  public
+    Classes_: TTyClassPlaces;
+    Includes: TStringArray;
+    Paths: TStringArray;
+    Properties: TTyClassesProperties;
     procedure Run; override;
   end;
 
@@ -778,10 +807,12 @@ begin
   FWorkspaceJobs := TTyBackgroundJobs.Create;
   FDocumentJobs := TTyBackgroundJobs.Create;
   FLibraryJobs := TTyBackgroundJobs.Create(True);
+  FPropertyJobs := TTyBackgroundJobs.Create;
 end;
 
 destructor TTySymbolIndex.Destroy;
 begin
+  FPropertyJobs.Free;
   FLibraryJobs.Free;
   FDocumentJobs.Free;
   FWorkspaceJobs.Free;
@@ -1237,6 +1268,111 @@ begin
       Inc(Count);
     end;
   SetLength(Result, Count);
+end;
+
+procedure TTyPropertyJob.Run;
+var
+  Index, Known: Integer;
+  One: TTyScannedProperty;
+  Reader: TTyFolderReader;
+  Scanned: TTyScannedUnit;
+begin
+  SetLength(Properties, Length(Classes_));
+  Reader := TTyFolderReader.Create;
+  try
+    for Index := 0 to High(Classes_) do
+    begin
+      if not StillWanted then
+        Exit;
+      Properties[Index].Name := Classes_[Index].Name;
+      if Paths[Index] = '' then
+        Continue;
+      Known := Index - 1;
+      if (Known < 0) or (Paths[Known] <> Paths[Index]) then
+        Scanned := Reader.ReadUnit(Paths[Index],
+          SplitPaths(Includes[Index]), False);
+      for One in Scanned.Properties do
+        if SameText(One.Owner, Classes_[Index].Name) then
+          Properties[Index].Properties := Concat(
+            Properties[Index].Properties, [One]);
+    end;
+  finally
+    Reader.Free;
+  end;
+end;
+
+function TTySymbolIndex.TryPathOfUnit(const AName: string;
+  out APath: string; out AIncludes: string): Boolean;
+
+  function IncludesOf(const ASources: TTyUnitSources): string;
+  var
+    Source: TTyUnitSource;
+  begin
+    for Source in ASources do
+      if SameFileName(ExcludeTrailingPathDelimiter(Source.Folder),
+        ExtractFileDir(APath)) then
+        Exit(Source.Includes);
+    Result := '';
+  end;
+
+var
+  Index: Integer;
+begin
+  APath := '';
+  AIncludes := '';
+  Result := AName <> '';
+  if not Result then
+    Exit;
+  for Index := 0 to High(FUnits) do
+    if SameText(FUnits[Index].Scanned.UnitName, AName) or
+      SameText(ChangeFileExt(ExtractFileName(FUnits[Index].Path), ''),
+      AName) then
+    begin
+      APath := FUnits[Index].Path;
+      AIncludes := IncludesOf(FWorkspaceSources);
+      Exit;
+    end;
+  for Index := 0 to High(FLibrary) do
+    if SameText(FLibrary[Index].Name, AName) then
+    begin
+      APath := FLibrary[Index].Path;
+      AIncludes := IncludesOf(FLibrarySources);
+      Exit;
+    end;
+  Result := False;
+end;
+
+procedure TTySymbolIndex.AskProperties(const AClasses: TTyClassPlaces);
+var
+  Index: Integer;
+  Job: TTyPropertyJob;
+begin
+  Job := TTyPropertyJob.Create;
+  Job.Classes_ := Copy(AClasses);
+  SetLength(Job.Paths, Length(AClasses));
+  SetLength(Job.Includes, Length(AClasses));
+  for Index := 0 to High(AClasses) do
+    TryPathOfUnit(AClasses[Index].UnitName, Job.Paths[Index],
+      Job.Includes[Index]);
+  FPropertyJobs.Start(Job);
+end;
+
+function TTySymbolIndex.TakeProperties(
+  out AProperties: TTyClassesProperties): Boolean;
+var
+  Job: TTyJob;
+begin
+  AProperties := nil;
+  Result := FPropertyJobs.TryTake(Job);
+  if not Result then
+    Exit;
+  AProperties := TTyPropertyJob(Job).Properties;
+  Job.Free;
+end;
+
+function TTySymbolIndex.PropertiesPending: Boolean;
+begin
+  Result := FPropertyJobs.Pending;
 end;
 
 function TTySymbolIndex.UsedBy(const APath: string): TStringArray;
