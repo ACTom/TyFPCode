@@ -47,6 +47,7 @@ type
     procedure ARefusalIsTold;
     procedure AnotherThreadMovesInItsOwnCode;
     procedure AChangedSourceIsRefused;
+    procedure ALineInsideAStatementIsRefused;
     procedure ALineOfAnotherFileIsRefusedAloud;
     procedure TheGutterBelowTheTextIsNoLine;
     procedure AMoveWithoutTheButtonLetsItGo;
@@ -61,6 +62,7 @@ type
     function KnowsThreads: Boolean;
     function OutputHas(const AText: string): Integer;
     procedure ChooseValue(AView: TTyValuesFrame; const APath: string);
+    procedure BringInSight(const APath: string);
     procedure StopInTexts;
     procedure TypeValue(AView: TTyValuesFrame; const APath, AText: string);
     procedure WaitForCut(const AStart: string);
@@ -275,6 +277,9 @@ begin
   AssertEquals(crNoDrop, Editor.Cursor);
   DragTo(Goal);
   AssertEquals('another routine', 0, Moved);
+  DragTo(LineOf('WriteLn(''caught '''));
+  AssertEquals('an except block', 0, Moved);
+  DragTo(Goal);
   AssertEquals(crNoDrop, Editor.Cursor);
   Drop(Goal);
   AssertEquals('the pointer is as before', crDefault, Editor.Cursor);
@@ -524,6 +529,13 @@ begin
   FView := Form.DebugFrame.Locals;
 end;
 
+procedure TMainFormChangeTests.BringInSight(const APath: string);
+begin
+  FView.Render;
+  FView.SelectId(NodeAt(FView, APath));
+  FView.ValuesTree.ScrollIntoView(FView.ValuesTree.FocusedNode);
+end;
+
 function TMainFormChangeTests.CellEdit(AView: TTyValuesFrame): TTyEdit;
 var
   Index: Integer;
@@ -705,6 +717,7 @@ begin
   StopInTexts;
   Expand(FView, 'Person');
   Expand(FView, 'Person|Properties');
+  BringInSight('Person|Properties|Loud');
   WaitFor(FView, 'Person|Properties|Loud', '''ANN''');
   ChooseValue(FView, 'Person|Properties|Loud');
   AssertFalse(FView.ValuesTree.IsEditing);
@@ -741,6 +754,7 @@ begin
   Form.Controller.AddWatch('Person.Loud');
   Expand(FView, 'Person');
   Expand(FView, 'Person|Properties');
+  BringInSight('Person|Properties|Loud');
   WaitFor(FView, 'Person|Properties|Loud', '''ANN''');
   TypeValue(FView, 'Person|Properties|Name', 'Eva');
   WaitFor(FView, 'Person|Properties|Loud', '''EVA''');
@@ -810,6 +824,19 @@ begin
   AssertTrue(Told, Pos('has been changed', Told) > 0);
   AssertEquals('it did not move', Ord(dsrCursor),
     Ord(Form.Controller.DebugStop.Reason));
+end;
+
+procedure TMainFormNextStatementTests.ALineInsideAStatementIsRefused;
+begin
+  OpenSource('threads.lpr', 'people.pas', 'program threads;'#10'begin'#10 +
+    '  WriteLn(''one'');'#10'  WriteLn(ParamCount,'#10 +
+    '    ParamStr(0));'#10'end.'#10);
+  StopAt('WriteLn(''one'')');
+  Put(LineOf('ParamStr'));
+  Run('workbench.debug.setnext');
+  PollFor('the refusal', @IsRefused);
+  AssertTrue(Pos('continues a statement', Form.ToastCards[
+    Form.ToastCardCount - 1].Message) > 0);
 end;
 
 procedure TMainFormNextStatementTests.ALineOfAnotherFileIsRefusedAloud;

@@ -123,8 +123,7 @@ type
     function AwaitsStack: Boolean;
     function IsSettling: Boolean;
     function FramesOf(AThread: Int64; out AFrames: TTyDebugFrames): Boolean;
-    procedure MoveTo(const AFileName: string; ALine: Integer;
-      ACrossesTry: Boolean; AThread: Int64 = 0);
+    procedure MoveTo(const AMove: TTyDebugMove; AThread: Int64 = 0);
     procedure AskPlaces;
     procedure Peek(const AExpression: string; AFrame: Integer);
     procedure Poll;
@@ -567,17 +566,11 @@ begin
       dbgPlaces]);
 end;
 
-procedure TTyDebugClient.MoveTo(const AFileName: string; ALine: Integer;
-  ACrossesTry: Boolean; AThread: Int64);
-var
-  Move_: TTyDebugMove;
+procedure TTyDebugClient.MoveTo(const AMove: TTyDebugMove;
+  AThread: Int64);
 begin
-  if FState <> dcsStopped then
-    Exit;
-  Move_.FileName := AFileName;
-  Move_.Line := ALine;
-  Move_.CrossesTry := ACrossesTry;
-  Send(dbgMoveTo, EncodeDebugMove(Move_), 0, AThread);
+  if FState = dcsStopped then
+    Send(dbgMoveTo, EncodeDebugMove(AMove), 0, AThread);
 end;
 
 procedure TTyDebugClient.AskPlaces;

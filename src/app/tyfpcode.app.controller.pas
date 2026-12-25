@@ -65,6 +65,8 @@ const
     'An operation is already running; wait for it to finish.';
   AppMessageRunWhileBusy =
     'An operation is already running; wait for it to finish.';
+  AppMessageMoveInside =
+    'The line continues a statement that begins above it.';
   AppMessageMoveChanged =
     'The file has been changed since the program was built. ' +
     'Restart Debugging builds it again.';
@@ -9598,8 +9600,14 @@ begin
   Result := False;
   for Line in FDebug.Places.Lines do
     Result := Result or (Line = ALine);
+  if not Result then
+    Exit;
+  Result := BeginsStatement(@MoveLineAt, Length(FMoveLines), ALine - 1);
   if Result and FDebug.Places.IsNarrow then
     Result := SameTryBlock(@MoveLineAt, Length(FMoveLines),
+      FDebug.Stop.Line - 1, ALine - 1)
+  else if Result then
+    Result := SameHandler(@MoveLineAt, Length(FMoveLines),
       FDebug.Stop.Line - 1, ALine - 1);
 end;
 
@@ -9610,6 +9618,7 @@ var
   From: Integer;
   FromFile: string;
   IsHere: Boolean;
+  Move_: TTyDebugMove;
 begin
   Result := Assigned(FDebug) and (FDebug.State = dcsStopped);
   if not Result then
@@ -9638,8 +9647,19 @@ begin
     Exit;
   end;
   ReadMoveLines;
-  FDebug.MoveTo(AFileName, ALine, not IsHere or not SameTryBlock(
-    @MoveLineAt, Length(FMoveLines), From - 1, ALine - 1), AThread);
+  if not BeginsStatement(@MoveLineAt, Length(FMoveLines), ALine - 1) then
+  begin
+    FMoveRefusal := AppMessageMoveInside;
+    Exit;
+  end;
+  Move_ := Default(TTyDebugMove);
+  Move_.FileName := AFileName;
+  Move_.Line := ALine;
+  Move_.CrossesTry := IsHere and not SameTryBlock(@MoveLineAt,
+    Length(FMoveLines), From - 1, ALine - 1);
+  Move_.CrossesHandler := IsHere and not SameHandler(@MoveLineAt,
+    Length(FMoveLines), From - 1, ALine - 1);
+  FDebug.MoveTo(Move_, AThread);
 end;
 
 procedure TAppController.KeepDebuggedTexts(const AExecutable: string);

@@ -9,6 +9,10 @@ uses
 
 function SameTryBlock(AReadLine: TTyLineReader; ALineCount, AFrom,
   ATo: Integer): Boolean;
+function SameHandler(AReadLine: TTyLineReader; ALineCount, AFrom,
+  ATo: Integer): Boolean;
+function BeginsStatement(AReadLine: TTyLineReader; ALineCount,
+  ALine: Integer): Boolean;
 
 implementation
 
@@ -24,12 +28,16 @@ type
   TTyBlockReader = class
   private
     FCount: Integer;
+    FFirst: string;
+    FLast: string;
     FOpen: array of TTyOpenBlock;
     procedure Take(const AWord: string);
   public
-    function Path: string;
+    function Path(AHandlersOnly: Boolean): string;
     procedure Read(const ALine: UnicodeString; ALexer: TTyLineLexer;
       var AState: Integer);
+    property FirstWord: string read FFirst;
+    property LastWord: string read FLast;
   end;
 
 procedure TTyBlockReader.Take(const AWord: string);
@@ -57,25 +65,38 @@ procedure TTyBlockReader.Read(const ALine: UnicodeString;
   ALexer: TTyLineLexer; var AState: Integer);
 var
   Token: TTyToken;
+  Word_: string;
 begin
+  FFirst := '';
   for Token in ALexer.Tokenize(ALine, AState, AState) do
+  begin
+    Word_ := Trim(LowerCase(UTF8Encode(Copy(ALine, Token.Start,
+      Token.Length))));
+    if (Word_ = '') or (Token.Kind in [tkComment, tkDirective]) then
+      Continue;
+    if FFirst = '' then
+      FFirst := Word_;
+    FLast := Word_;
+    if Token.Kind = tkSymbol then
+      FLast := Word_[Length(Word_)];
     if Token.Kind in [tkKeyword, tkIdentifier] then
-      Take(LowerCase(UTF8Encode(Copy(ALine, Token.Start, Token.Length))));
+      Take(Word_);
+  end;
 end;
 
-function TTyBlockReader.Path: string;
+function TTyBlockReader.Path(AHandlersOnly: Boolean): string;
 var
   Block: TTyOpenBlock;
 begin
   Result := '';
   for Block in FOpen do
-    if Block.Number > 0 then
+    if (Block.Number > 0) and (Block.IsHandler or not AHandlersOnly) then
       Result := Result + IntToStr(Block.Number) +
         BoolToStr(Block.IsHandler, 'h', 'b');
 end;
 
-function SameTryBlock(AReadLine: TTyLineReader; ALineCount, AFrom,
-  ATo: Integer): Boolean;
+function IsOnePlace(AReadLine: TTyLineReader; ALineCount, AFrom,
+  ATo: Integer; AHandlersOnly: Boolean): Boolean;
 var
   First, Index, Last, State: Integer;
   Lexer: TTyPascalLexer;
@@ -99,12 +120,53 @@ begin
     for Index := 0 to Last - 1 do
     begin
       if Index = First then
-        Start := Reader.Path;
+        Start := Reader.Path(AHandlersOnly);
       Reader.Read(AReadLine(Index), Lexer, State);
     end;
     if First = Last then
-      Start := Reader.Path;
-    Result := Start = Reader.Path;
+      Start := Reader.Path(AHandlersOnly);
+    Result := Start = Reader.Path(AHandlersOnly);
+  finally
+    Reader.Free;
+    Lexer.Free;
+  end;
+end;
+
+function SameTryBlock(AReadLine: TTyLineReader; ALineCount, AFrom,
+  ATo: Integer): Boolean;
+begin
+  Result := IsOnePlace(AReadLine, ALineCount, AFrom, ATo, False);
+end;
+
+function SameHandler(AReadLine: TTyLineReader; ALineCount, AFrom,
+  ATo: Integer): Boolean;
+begin
+  Result := IsOnePlace(AReadLine, ALineCount, AFrom, ATo, True);
+end;
+
+function BeginsStatement(AReadLine: TTyLineReader; ALineCount,
+  ALine: Integer): Boolean;
+const
+  Before = ' ; : begin try finally except repeat then else do of asm end ';
+  AtStart = ' end until else except finally begin ';
+var
+  Index, State: Integer;
+  Lexer: TTyPascalLexer;
+  Reader: TTyBlockReader;
+begin
+  Result := (ALine >= 0) and (ALine < ALineCount);
+  if not Result then
+    Exit;
+  State := 0;
+  Lexer := TTyPascalLexer.Create;
+  Reader := TTyBlockReader.Create;
+  try
+    for Index := 0 to ALine - 1 do
+      Reader.Read(AReadLine(Index), Lexer, State);
+    Result := (Reader.LastWord = '') or
+      (Pos(' ' + Reader.LastWord + ' ', Before) > 0);
+    Reader.Read(AReadLine(ALine), Lexer, State);
+    Result := Result or (Pos(' ' + Reader.FirstWord + ' ', AtStart) > 0);
   finally
     Reader.Free;
     Lexer.Free;

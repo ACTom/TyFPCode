@@ -63,6 +63,7 @@ type
     FileName: string;
     Line: Integer;
     CrossesTry: Boolean;
+    CrossesHandler: Boolean;
   end;
 
   TTyDebugPlaces = record
@@ -621,6 +622,7 @@ begin
     Document.Add('file', Utf8Safe(AMove.FileName));
     Document.Add('line', AMove.Line);
     Document.Add('crosses', AMove.CrossesTry);
+    Document.Add('handler', AMove.CrossesHandler);
     Result := Document.AsJSON;
   finally
     Document.Free;
@@ -640,6 +642,7 @@ begin
     AMove.FileName := TextOf(Document, 'file');
     AMove.Line := NumberOf(Document, 'line');
     AMove.CrossesTry := FlagOf(Document, 'crosses');
+    AMove.CrossesHandler := FlagOf(Document, 'handler');
   finally
     Document.Free;
   end;

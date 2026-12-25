@@ -536,7 +536,11 @@ var
 begin
   LaunchAndRun;
   StopAt(42, 1);
-  FClient.MoveTo('D:\work\app.lpr', 45, True);
+  Move_ := Default(TTyDebugMove);
+  Move_.FileName := 'D:\work\app.lpr';
+  Move_.Line := 45;
+  Move_.CrossesTry := True;
+  FClient.MoveTo(Move_);
   AssertTrue(LastRequest.Verb = dbgMoveTo);
   AssertTrue(DecodeDebugMove(LastRequest.Payload, Move_, Reason));
   AssertEquals(45, Move_.Line);
@@ -544,7 +548,9 @@ begin
   Answer(LastRequest, dbgProtocolError, '', 1, 'line 45 has no code.');
   AssertEquals(1, FClient.MoveCount);
   AssertEquals('line 45 has no code.', FClient.MoveError);
-  FClient.MoveTo('D:\work\app.lpr', 46, False);
+  AssertTrue('what was asked before is asked again',
+    LastRequest.Verb = dbgStack);
+  FClient.MoveTo(Move_);
   Answer(LastRequest, dbgOk, '', 1);
   AssertEquals(2, FClient.MoveCount);
   AssertEquals('', FClient.MoveError);

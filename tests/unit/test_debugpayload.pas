@@ -143,10 +143,12 @@ begin
   Move_.FileName := 'D:\work\loader.pas';
   Move_.Line := 52;
   Move_.CrossesTry := True;
+  Move_.CrossesHandler := True;
   AssertTrue(DecodeDebugMove(EncodeDebugMove(Move_), Decoded, Reason));
   AssertEquals(Move_.FileName, Decoded.FileName);
   AssertEquals(52, Decoded.Line);
   AssertTrue(Decoded.CrossesTry);
+  AssertTrue(Decoded.CrossesHandler);
 end;
 
 procedure TDebugPayloadTests.VariablesKeepTheirLineBreaks;

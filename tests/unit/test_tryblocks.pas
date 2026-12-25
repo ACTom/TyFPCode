@@ -25,6 +25,8 @@ type
     procedure WordsInTextsAndCommentsDoNotCount;
     procedure ARecordInARoutineEndsNoBlock;
     procedure LinesThatDoNotExistAreRefused;
+    procedure OnlyHandlersCountForABroadProgram;
+    procedure ALineInsideAStatementBeginsNone;
   end;
 
 implementation
@@ -137,6 +139,35 @@ begin
   Look(['begin', '  One;', 'end.']);
   AssertFalse(SameTryBlock(@LineAt, Length(FLines), 1, 7));
   AssertFalse(SameTryBlock(@LineAt, Length(FLines), -1, 1));
+end;
+
+procedure TTryBlockTests.OnlyHandlersCountForABroadProgram;
+begin
+  Look(['begin', '  a;', '  try', '    b;', '    c;', '  except',
+    '    d;', '    e;', '  end;', '  f;', 'end;']);
+  AssertTrue('into the body', SameHandler(@LineAt, 11, 1, 3));
+  AssertTrue('out of it', SameHandler(@LineAt, 11, 4, 9));
+  AssertFalse('into the handler', SameHandler(@LineAt, 11, 1, 6));
+  AssertFalse('from the body into it', SameHandler(@LineAt, 11, 3, 6));
+  AssertTrue('within it', SameHandler(@LineAt, 11, 6, 7));
+  AssertFalse('out of the handler', SameHandler(@LineAt, 11, 7, 9));
+end;
+
+procedure TTryBlockTests.ALineInsideAStatementBeginsNone;
+const
+  Begins: array[0..14] of Boolean = (True, True, False, False, True, True,
+    True, False, True, True, True, True, True, True, True);
+var
+  Index: Integer;
+begin
+  Look(['begin', '  Work(1,', '    2 +', '    3);', '  { a; b }',
+    '  if A then', '    B', '      .C', '  else', '    D;', '  repeat',
+    '    E', '  until F;', '  Text := ''x;''; // and', 'end;']);
+  for Index := 0 to High(Begins) do
+    AssertEquals(FLines[Index], Begins[Index], BeginsStatement(@LineAt,
+      Length(FLines), Index));
+  AssertFalse(BeginsStatement(@LineAt, 3, 3));
+  AssertFalse(BeginsStatement(@LineAt, 3, -1));
 end;
 
 initialization
