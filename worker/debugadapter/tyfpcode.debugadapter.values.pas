@@ -388,10 +388,29 @@ begin
 end;
 
 function TTyValueBook.ScopeOf(AFrame: Integer): TFpDbgSymbolScope;
+var
+  Found: TFpDbgSymbolScope;
+  Owner: TDBGPtr;
+  Routine: TFpSymbol;
 begin
   if AFrame > 0 then
     FStacks.Fill(FThread);
   Result := FController.CurrentProcess.FindSymbolScope(FThread.ID, AFrame);
+  if (Result = nil) or (AFrame >= FThread.CallStackEntryList.Count) then
+    Exit;
+  Owner := FStacks.OwnerOf(FThread.CallStackEntryList[AFrame].AnAddress);
+  if Owner = 0 then
+    Exit;
+  Routine := FController.CurrentProcess.FindProcSymbol(Owner);
+  if Routine = nil then
+    Exit;
+  Found := Routine.CreateSymbolScope(TFpDbgSimpleLocationContext(
+    Result.LocationContext));
+  Routine.ReleaseReference;
+  if Found = nil then
+    Exit;
+  Result.ReleaseReference;
+  Result := Found;
 end;
 
 function TTyValueBook.TakeThreadOf(const AKept: TTyKept): Boolean;

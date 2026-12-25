@@ -99,6 +99,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="tyfpcode.debugadapter.landings.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="tyfpcode.debugadapter.texts.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>

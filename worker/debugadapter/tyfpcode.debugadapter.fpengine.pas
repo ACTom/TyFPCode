@@ -11,7 +11,8 @@ uses
   FpErrorMessages, DbgIntfBaseTypes,
   tyfpcode.debug.protocol, tyfpcode.debug.payload,
   tyfpcode.debug.typedtext, tyfpcode.debugadapter.changes,
-  tyfpcode.debugadapter.stacks, tyfpcode.debugadapter.texts,
+  tyfpcode.debugadapter.landings, tyfpcode.debugadapter.stacks,
+  tyfpcode.debugadapter.texts,
   tyfpcode.debugadapter.values;
 
 type
@@ -62,6 +63,15 @@ type
     FLoaderBreaks: Boolean;
     FRaiseBreakpoint: TFpDbgBreakpoint;
     FRunning: Boolean;
+    FLanded: Boolean;
+    FLandedInFinally: Boolean;
+    FLandingBreaks: array of TFpDbgBreakpoint;
+    FLandings: TTyLandings;
+    FLandingsSet: TTyLandingArray;
+    FLandingThreadId: Integer;
+    FPending: TTyLanding;
+    FPendingEpoch: Int64;
+    FUnwindBreak: TFpDbgBreakpoint;
     FRunToBreakpoint: TFpDbgBreakpoint;
     FRunToFile: string;
     FRunToLine: Integer;
@@ -109,6 +119,16 @@ type
     function TryMove(AThread: TDbgThread; const AMove: TTyDebugMove;
       out AReason: string): Boolean;
     procedure HandleMoveTo(const ARequest: TTyDebugRequest);
+    procedure DropLandings;
+    procedure AddLanding(const ALanding: TTyLanding);
+    procedure NotePending;
+    function NameOfFrame(AEntry: TDbgCallstackEntry): string;
+    procedure EnterFinally(ATarget: TDBGPtr);
+    procedure FollowStep(AVerb: TTyDebugVerb);
+    procedure SetLandings(AThread: TDbgThread; AVerb: TTyDebugVerb);
+    function TryLanding(ABreakpoint: TFpDbgBreakpoint;
+      out AContinue: Boolean): Boolean;
+    procedure BeginStep(AThread: TDbgThread; AVerb: TTyDebugVerb);
     function RoutineAt(AAddress: TDBGPtr; out AHasLine: Boolean): TDBGPtr;
     procedure HandlePlaces(const ARequest: TTyDebugRequest);
     procedure HandleDeclared(const ARequest: TTyDebugRequest);
@@ -202,6 +222,7 @@ type
 const
   FpcVersionWithParentReference = $030200;
   FurthestPlace = 2000;
+  MostFollowed = 8;
   ValueVerbs = [dbgStack, dbgVariables, dbgEvaluate, dbgOpen, dbgRead,
     dbgThreads, dbgPlaces];
   GoingOnVerbs = [dbgContinue, dbgStepOver, dbgStepInto, dbgStepOut,
@@ -574,6 +595,7 @@ begin
   FreeBreakpointHandles;
   FreeAndNil(FChanges);
   FreeAndNil(FBook);
+  FreeAndNil(FLandings);
   FreeAndNil(FStacks);
   FreeAndNil(FController);
   FreeAndNil(FMemManager);
@@ -949,17 +971,237 @@ begin
   if not HasThread(ARequest, Thread) then
     Exit;
   FController.CurrentThreadId := Thread.ID;
-  if (ARequest.Verb = dbgContinue) or not LeavesForeignCode(Thread) then
-    case ARequest.Verb of
+  try
+    if ARequest.Verb <> dbgContinue then
+      BeginStep(Thread, ARequest.Verb);
+    Response := Answer(ARequest);
+    Response.Reason := EngineResumed;
+    FWriter.Send(Response);
+    RunUntilStop;
+    if ARequest.Verb <> dbgContinue then
+      FollowStep(ARequest.Verb);
+  finally
+    DropLandings;
+  end;
+  ReportStop;
+  FPendingEpoch := FEpoch;
+end;
+
+procedure TTyFpDebugEngine.BeginStep(AThread: TDbgThread;
+  AVerb: TTyDebugVerb);
+var
+  Target: TDBGPtr;
+begin
+  SetLandings(AThread, AVerb);
+  if (FStop.Reason = dsrException) or LeavesForeignCode(AThread) then
+    Exit;
+  if (AVerb <> dbgStepOut) and FLandings.CleanupAt(
+    AThread.GetInstructionPointerRegisterValue, Target) and
+    not FLandings.IsHidden(Target) then
+    EnterFinally(Target)
+  else
+    case AVerb of
       dbgStepOver: FController.Next;
       dbgStepInto: FController.Step;
       dbgStepOut: FController.StepOut;
     end;
-  Response := Answer(ARequest);
-  Response.Reason := EngineResumed;
-  FWriter.Send(Response);
-  RunUntilStop;
-  ReportStop;
+end;
+
+procedure TTyFpDebugEngine.SetLandings(AThread: TDbgThread;
+  AVerb: TTyDebugVerb);
+var
+  Landing: TTyLanding;
+begin
+  DropLandings;
+  FLandingThreadId := AThread.ID;
+  if FPendingEpoch <> FEpoch then
+    FPending := Default(TTyLanding);
+  if FPending.Address <> 0 then
+    AddLanding(FPending);
+  if FLandings.Unwinder <> 0 then
+    FUnwindBreak := FController.CurrentProcess.AddBreak(FLandings.Unwinder);
+  for Landing in FLandings.Of_(AThread) do
+    if (AVerb <> dbgStepOut) or not Landing.IsFinally or
+      not Landing.IsOfInnermost then
+      AddLanding(Landing);
+end;
+
+procedure TTyFpDebugEngine.AddLanding(const ALanding: TTyLanding);
+var
+  IsKnown: Boolean;
+  Known: TTyLanding;
+begin
+  IsKnown := False;
+  for Known in FLandingsSet do
+    IsKnown := IsKnown or (Known.Address = ALanding.Address);
+  SetLength(FLandingBreaks, Length(FLandingBreaks) + 1);
+  FLandingBreaks[High(FLandingBreaks)] := nil;
+  if not IsKnown then
+    FLandingBreaks[High(FLandingBreaks)] :=
+      FController.CurrentProcess.AddBreak(ALanding.Address);
+  FLandingsSet := Concat(FLandingsSet, [ALanding]);
+end;
+
+procedure TTyFpDebugEngine.NotePending;
+var
+  Frame, Target: TDbgRegisterValue;
+begin
+  if FController.CurrentThread.ID <> FLandingThreadId then
+    Exit;
+  Frame := FController.CurrentThread.RegisterValueList.FindRegisterByName(
+    'rbp');
+  Target := FController.CurrentThread.RegisterValueList.FindRegisterByName(
+    'rdx');
+  if (Frame = nil) or (Target = nil) then
+    Exit;
+  FPending := Default(TTyLanding);
+  FPending.Address := Target.NumValue;
+  FPending.Frame := Frame.NumValue;
+  AddLanding(FPending);
+end;
+
+function TTyFpDebugEngine.NameOfFrame(AEntry: TDbgCallstackEntry): string;
+var
+  Owner: TDBGPtr;
+  Routine: TFpSymbol;
+begin
+  Result := AEntry.FunctionName;
+  Owner := FStacks.OwnerOf(AEntry.AnAddress);
+  if Owner = 0 then
+    Exit;
+  Routine := FController.CurrentProcess.FindProcSymbol(Owner);
+  if Assigned(Routine) then
+    Result := Routine.Name;
+  Routine.ReleaseReference;
+end;
+
+procedure TTyFpDebugEngine.DropLandings;
+var
+  Index: Integer;
+begin
+  for Index := 0 to High(FLandingBreaks) do
+    if Assigned(FLandingBreaks[Index]) then
+    begin
+      if ProcessAlive then
+        FController.CurrentProcess.RemoveBreak(FLandingBreaks[Index]);
+      FreeAndNil(FLandingBreaks[Index]);
+    end;
+  if Assigned(FUnwindBreak) then
+  begin
+    if ProcessAlive then
+      FController.CurrentProcess.RemoveBreak(FUnwindBreak);
+    FreeAndNil(FUnwindBreak);
+  end;
+  FLandingBreaks := nil;
+  FLandingsSet := nil;
+  FLanded := False;
+  FLandedInFinally := False;
+end;
+
+function TTyFpDebugEngine.TryLanding(ABreakpoint: TFpDbgBreakpoint;
+  out AContinue: Boolean): Boolean;
+const
+  BaseNames: array[Boolean] of string = ('ebp', 'rbp');
+  FirstParameterNames: array[Boolean] of string = ('eax', 'rcx');
+var
+  Address: TDBGPtr;
+  Index: Integer;
+  IsWide: Boolean;
+  Landing: TTyLanding;
+  Name: string;
+  Thread: TDbgThread;
+  Value: TDbgRegisterValue;
+begin
+  AContinue := not FStopDecided;
+  Result := Assigned(ABreakpoint) and (ABreakpoint = FUnwindBreak);
+  if Result then
+  begin
+    NotePending;
+    Exit;
+  end;
+  if ABreakpoint = nil then
+    Exit;
+  Address := 0;
+  for Index := 0 to High(FLandingBreaks) do
+    if FLandingBreaks[Index] = ABreakpoint then
+      Address := FLandingsSet[Index].Address;
+  Result := Address <> 0;
+  Thread := FController.CurrentThread;
+  if not Result or (Thread = nil) or (Thread.ID <> FLandingThreadId) then
+    Exit;
+  IsWide := FController.CurrentProcess.Mode = dm64;
+  for Landing in FLandingsSet do
+  begin
+    if Landing.Address <> Address then
+      Continue;
+    Name := BaseNames[IsWide];
+    if Landing.IsFinally then
+      Name := FirstParameterNames[IsWide];
+    Value := Thread.RegisterValueList.FindRegisterByName(Name);
+    if (Value = nil) or (Value.NumValue <> Landing.Frame) then
+      Continue;
+    FLanded := True;
+    FLandedInFinally := Landing.IsFinally;
+    if (Landing.Address = FPending.Address) and
+      (Landing.Frame = FPending.Frame) then
+      FPending := Default(TTyLanding);
+    if not FStopDecided then
+      FStop.Reason := dsrStep;
+    FStopDecided := True;
+    AContinue := False;
+    Exit;
+  end;
+end;
+
+procedure TTyFpDebugEngine.EnterFinally(ATarget: TDBGPtr);
+begin
+  FLanded := True;
+  FLandedInFinally := True;
+  FController.InitializeCommand(TDbgControllerRunToCmd.Create(FController,
+    [ATarget]));
+end;
+
+procedure TTyFpDebugEngine.FollowStep(AVerb: TTyDebugVerb);
+var
+  Count: Integer;
+  HasLine: Boolean;
+  Place, Target: TDBGPtr;
+begin
+  for Count := 1 to MostFollowed do
+  begin
+    if not ProcessAlive or (FStop.Reason <> dsrStep) then
+      Exit;
+    if FLandedInFinally then
+    begin
+      FLandedInFinally := False;
+      FController.Next;
+      RunUntilStop;
+      Continue;
+    end;
+    if FLanded or (AVerb = dbgStepOut) then
+      Exit;
+    Place := FController.CurrentThread.GetInstructionPointerRegisterValue;
+    RoutineAt(Place, HasLine);
+    if FLandings.CleanupAt(Place, Target) then
+    begin
+      if FLandings.IsHidden(Target) then
+        FController.Next
+      else
+        EnterFinally(Target);
+    end
+    else if FLandings.LeavesAt(Place) then
+      FController.Next
+    else if HasLine or not LeavesForeignCode(FController.CurrentThread) then
+      Exit
+    else
+    begin
+      RunUntilStop;
+      if FLanded or not ProcessAlive or (FStop.Reason <> dsrStep) then
+        Continue;
+      FController.Next;
+    end;
+    RunUntilStop;
+  end;
 end;
 
 function TTyFpDebugEngine.StopThread: TDbgThread;
@@ -1011,7 +1253,7 @@ begin
     if not Result.IsOwn then
     begin
       Result.IsOwn := True;
-      Result.FunctionName := Entry.FunctionName;
+      Result.FunctionName := NameOfFrame(Entry);
       Result.FileName := Entry.SourceFile;
       Result.Line := Entry.Line;
     end;
@@ -1186,9 +1428,11 @@ begin
     begin
       Entry := Thread.CallStackEntryList[Index];
       Frames[Index].Index := Index;
-      Frames[Index].FunctionName := Entry.FunctionName +
-        WithoutZeros(GetParamsAsString(Thread, Entry, FMemManager,
-        DBGPTRSIZE[FController.CurrentProcess.Mode] * 8, Printer));
+      Frames[Index].FunctionName := NameOfFrame(Entry);
+      if Frames[Index].FunctionName = Entry.FunctionName then
+        Frames[Index].FunctionName := Entry.FunctionName + WithoutZeros(
+          GetParamsAsString(Thread, Entry, FMemManager,
+          DBGPTRSIZE[FController.CurrentProcess.Mode] * 8, Printer));
       Frames[Index].FileName := Entry.SourceFile;
       Frames[Index].Line := Entry.Line;
     end;
@@ -2002,8 +2246,10 @@ begin
     Report.Payload := EncodeDebugBreakpointSet(BreakpointStates(Index));
     FWriter.Send(Report);
   end;
+  FreeAndNil(FLandings);
   FreeAndNil(FStacks);
   FStacks := TTyStacks.Create(FController.CurrentProcess);
+  FLandings := TTyLandings.Create(FController.CurrentProcess, FStacks);
   FLoaderBreaks := (SizeOf(Pointer) = 8) and
     (FController.CurrentProcess.Mode = dm32);
   FreeAndNil(FRaiseBreakpoint);
@@ -2070,6 +2316,8 @@ begin
     AContinue := not FStopDecided;
     Exit;
   end;
+  if TryLanding(ABreakpoint, AContinue) then
+    Exit;
   if Assigned(ABreakpoint) and (ABreakpoint = FRunToBreakpoint) then
   begin
     if not FStopDecided then

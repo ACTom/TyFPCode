@@ -107,6 +107,7 @@ uses
   test_debugprograms,
   test_debugvalues,
   test_debugthreads,
+  test_debugsteps,
   test_debugtexts,
   test_testsession,
   test_mainform_debug,

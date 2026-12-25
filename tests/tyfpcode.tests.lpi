@@ -1136,6 +1136,10 @@
         <IsPartOfProject Value="True"/>
       </Unit>
       <Unit>
+        <Filename Value="integration/test_debugsteps.pas"/>
+        <IsPartOfProject Value="True"/>
+      </Unit>
+      <Unit>
         <Filename Value="unit/test_tryblocks.pas"/>
         <IsPartOfProject Value="True"/>
       </Unit>

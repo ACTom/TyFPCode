@@ -17,6 +17,7 @@ type
   protected
     FArgument: string;
     FHarness: TTyDebugHarness;
+    FProgram: string;
     FRoot: string;
     FSource: string;
     FStop: TTyDebugStop;
@@ -75,6 +76,7 @@ const
 procedure TDebugThreadCase.SetUp;
 begin
   inherited SetUp;
+  FProgram := ProgramName;
   FSource := ProgramName;
   FRoot := CreateTestDirectory('debugthreads');
   FHarness := TTyDebugHarness.Create;
@@ -116,7 +118,7 @@ begin
   Exceptions := Default(TTyDebugExceptions);
   FHarness.Ask(dbgExceptions, EncodeDebugExceptions(Exceptions), Answer);
   Launch := Default(TTyDebugLaunch);
-  Launch.ExecutablePath := DebuggeePath(ProgramName, DebuggeeFormat, True);
+  Launch.ExecutablePath := DebuggeePath(FProgram, DebuggeeFormat, True);
   Launch.WorkingDirectory := FRoot;
   if FArgument <> '' then
     Launch.Arguments := [FArgument];

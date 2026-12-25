@@ -5,8 +5,8 @@ unit tyfpcode.debugadapter.stacks;
 interface
 
 uses
-  Classes, SysUtils, DbgIntfBaseTypes, FpDbgClasses, FpdMemoryTools,
-  FpDbgUtil;
+  Classes, SysUtils, DbgIntfBaseTypes, FpDbgClasses, FpDbgInfo,
+  FpdMemoryTools, FpDbgUtil;
 
 type
   TTyRoutineRange = packed record
@@ -30,6 +30,7 @@ type
     constructor Create(AProcess: TDbgProcess);
     function BaseOf(AAddress: TDBGPtr): TDBGPtr;
     function RangeOf(AAddress: TDBGPtr): PTyRoutineRange;
+    function OwnerOf(AAddress: TDBGPtr): TDBGPtr;
     procedure Fill(AThread: TDbgThread);
     procedure Forget;
     property Process: TDbgProcess read FProcess;
@@ -51,11 +52,46 @@ const
   MostRanges = 1024 * 1024;
   HeaderPlace = $3C;
   RangeDirectory = $A0;
+  MostBlocks = 256;
+  RoutineAlignment = 16;
 
 constructor TTyStacks.Create(AProcess: TDbgProcess);
 begin
   inherited Create;
   FProcess := AProcess;
+end;
+
+function TTyStacks.OwnerOf(AAddress: TDBGPtr): TDBGPtr;
+var
+  After, Count, First: TDBGPtr;
+
+  function IsFinally: Boolean;
+  var
+    Name: string;
+    Routine: TFpSymbol;
+  begin
+    Routine := FProcess.FindProcSymbol(AAddress);
+    Name := '';
+    if Assigned(Routine) then
+      Name := LowerCase(Routine.Name);
+    Result := (Pos('$fin', Name) = 1) or (Pos('fin$', Name) = 1);
+    Routine.ReleaseReference;
+  end;
+
+begin
+  Result := 0;
+  if not IsFinally then
+    Exit;
+  for Count := 1 to MostBlocks do
+  begin
+    if not FProcess.FindProcStartEndPC(AAddress, First, After) or
+      (After <= AAddress) then
+      Exit;
+    AAddress := (After + RoutineAlignment - 1) and
+      not TDBGPtr(RoutineAlignment - 1);
+    if not IsFinally then
+      Exit(AAddress);
+  end;
 end;
 
 procedure TTyStacks.Forget;
