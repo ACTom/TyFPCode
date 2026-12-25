@@ -306,6 +306,8 @@ begin
         Found[Index].Properties[Place].TypeName;
       Declared[Index].Properties[Place].Reader :=
         Found[Index].Properties[Place].Reader;
+      Declared[Index].Properties[Place].Writer :=
+        Found[Index].Properties[Place].Writer;
       Declared[Index].Properties[Place].IsIndexed :=
         Found[Index].Properties[Place].IsIndexed;
     end;

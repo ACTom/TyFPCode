@@ -30,6 +30,7 @@ type
     Owner: string;
     TypeName: string;
     Reader: string;
+    Writer: string;
     IsIndexed: Boolean;
   end;
 
@@ -686,6 +687,11 @@ begin
     Exit;
   Step;
   Found.Reader := Words + Place;
+  if not Done and SameText(Raw, 'write') then
+  begin
+    Step;
+    Found.Writer := Words + Place;
+  end;
   FResult.Properties := Concat(FResult.Properties, [Found]);
 end;
 
