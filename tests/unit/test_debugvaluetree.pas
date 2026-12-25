@@ -61,6 +61,9 @@ type
     procedure AWatchWaitsForTheNamesItNeeds;
     procedure AViewedTypeIsAskedForEachTime;
     procedure AFrameWithoutValuesSaysWhy;
+    procedure ARefusedReadIsNotRepeated;
+    procedure AnotherFrameMarksNothingAsChanged;
+    procedure WhatWasForgottenIsKnownByItsGeneration;
   end;
 
 implementation
@@ -603,6 +606,57 @@ begin
   FTree.Poll;
   AssertEquals('frame 0 has no debug information.', FTree.Note);
   AssertEquals('', Shown);
+end;
+
+procedure TDebugValueTreeTests.ARefusedReadIsNotRepeated;
+begin
+  FTree.Stop('Work', 0);
+  FTree.Poll;
+  FFake.Answer(1, 'P=1#5');
+  FTree.Poll;
+  FTree.Open(Find('P'), True);
+  FTree.Poll;
+  FFake.Answer(2, 'G=...');
+  FTree.Poll;
+  SeeAll;
+  FTree.Poll;
+  FFake.Refuse(3, 'it broke');
+  FTree.Poll;
+  AssertEquals('P=1|>G=it broke|', Shown);
+  FTree.Poll;
+  AssertEquals('it is asked once', 3, FFake.Asked.Count);
+  AssertFalse(FTree.IsWaiting);
+end;
+
+procedure TDebugValueTreeTests.AnotherFrameMarksNothingAsChanged;
+begin
+  FTree.ShowExpressions(['A'], False);
+  FTree.Stop('Work', 0);
+  FTree.Poll;
+  FFake.Answer(1, 'A=1');
+  FTree.Poll;
+  FTree.Stop('Caller', 1);
+  FTree.Poll;
+  FFake.Answer(2, 'A=2');
+  FTree.Poll;
+  AssertEquals('another variable, not another value', 'A=2|', Shown);
+end;
+
+procedure TDebugValueTreeTests.WhatWasForgottenIsKnownByItsGeneration;
+var
+  Generation, Kept: Integer;
+begin
+  FTree.Stop('Work', 0);
+  FTree.Poll;
+  FFake.Answer(1, 'A=1|B=2');
+  FTree.Poll;
+  Kept := Find('B');
+  Generation := FTree.Generation;
+  FTree.Stop('Work', 0);
+  AssertEquals('a step keeps the nodes', Generation, FTree.Generation);
+  FTree.Stop('Other', 0);
+  AssertTrue('another routine does not', Generation <> FTree.Generation);
+  AssertEquals('and an old node is empty', '', FTree.Node(Kept).Line.Name);
 end;
 
 initialization

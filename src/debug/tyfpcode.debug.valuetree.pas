@@ -47,6 +47,7 @@ type
   private
     FExpressions: TStringArray;
     FFrame: Integer;
+    FGeneration: Integer;
     FHasExpressions: Boolean;
     FIsShown: Boolean;
     FIsStopped: Boolean;
@@ -109,6 +110,7 @@ type
     function CanOpen(ANode: Integer): Boolean;
     function IsWaiting: Boolean;
     property Frame: Integer read FFrame;
+    property Generation: Integer read FGeneration;
     property IsShown: Boolean read FIsShown write FIsShown;
     property IsStopped: Boolean read FIsStopped;
     property Note: string read FNote;
@@ -187,7 +189,9 @@ end;
 
 function TTyValueTree.Node(ANode: Integer): TTyValueNode;
 begin
-  Result := FNodes[ANode];
+  Result := Default(TTyValueNode);
+  if (ANode >= 0) and (ANode <= High(FNodes)) then
+    Result := FNodes[ANode];
 end;
 
 function TTyValueTree.ChildrenOf(ANode: Integer): TTyNodeIds;
@@ -287,7 +291,11 @@ begin
 end;
 
 procedure TTyValueTree.Stop(const ARoutine: string; AFrame: Integer);
+var
+  Index: Integer;
+  IsElsewhere: Boolean;
 begin
+  IsElsewhere := AFrame <> FFrame;
   FNote := '';
   FIsStopped := True;
   FFrame := AFrame;
@@ -298,9 +306,13 @@ begin
     FRoots := nil;
     FSight := nil;
     FRoutine := ARoutine;
+    Inc(FGeneration);
     Reshaped;
   end;
   Refresh(False);
+  if IsElsewhere then
+    for Index := 0 to High(FStates) do
+      FStates[Index].HasLast := False;
 end;
 
 procedure TTyValueTree.Refresh(AReadAgain: Boolean);
@@ -335,6 +347,7 @@ end;
 
 procedure TTyValueTree.Clear(const ANote: string);
 begin
+  Inc(FGeneration);
   FNodes := nil;
   FStates := nil;
   FRoots := nil;
@@ -742,7 +755,17 @@ begin
           end;
         Reshaped;
       end;
-    tasRefused, tasGone:
+    tasRefused:
+      begin
+        FReadAsked := 0;
+        for Index in FReadNodes do
+        begin
+          FStates[Index].Wanted := False;
+          FNodes[Index].Line.Waits := False;
+          Refused(Index, Reason);
+        end;
+      end;
+    tasGone:
       FReadAsked := 0;
   end;
 end;
