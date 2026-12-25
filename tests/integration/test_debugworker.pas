@@ -50,6 +50,10 @@ type
     function LaunchPayload(const AArgument: string): string;
     function BreakpointsPayload(const AFile: string;
       const ALines: array of Integer): string;
+    function BreakpointWith(const ASnippet, ACondition: string;
+      APassCount: Integer): string;
+    function Evaluated(const AExpression: string): string;
+    function EndOfProgram: Boolean;
     procedure StartAdapter;
     procedure LaunchTarget(const AArgument: string);
     function NextStop(out AStop: TTyDebugStop): Boolean;
@@ -75,6 +79,15 @@ type
     procedure VariablesOfTheLaunchReachTheProgram;
     procedure ALaunchOfAMissingProgramIsRefusedByName;
     procedure TheClientDebugsARealProgramWithoutWaiting;
+    procedure AConditionStopsOnlyWhenItHolds;
+    procedure AConditionThatCannotBeReadStopsAndSaysWhy;
+    procedure ABreakpointPassesTheFirstHits;
+    procedure RunToCursorStopsThereOnce;
+    procedure RunToALineWithoutCodeIsRefused;
+    procedure ValuesAreChangedAndReadBack;
+    procedure ValuesThatCannotBeChangedSayWhy;
+    procedure IgnoredExceptionsAndTheirDescendantsDoNotStop;
+    procedure ExceptionsNeedNotStopAtAll;
   end;
 
 function DebuggeeSourcePath: string;
@@ -950,6 +963,253 @@ begin
   finally
     Client.Free;
   end;
+end;
+
+function TDebugWorkerTests.BreakpointWith(const ASnippet,
+  ACondition: string; APassCount: Integer): string;
+var
+  Asked: TTyDebugBreakpointSet;
+begin
+  Asked := Default(TTyDebugBreakpointSet);
+  Asked.FileName := DebuggeeSourcePath;
+  SetLength(Asked.Lines, 1);
+  Asked.Lines[0].Line := DebuggeeLineOf(ASnippet);
+  Asked.Lines[0].Condition := ACondition;
+  Asked.Lines[0].PassCount := APassCount;
+  Result := EncodeDebugBreakpointSet(Asked);
+end;
+
+function TDebugWorkerTests.Evaluated(const AExpression: string): string;
+var
+  Answer: TTyDebugResponse;
+  Reason: string;
+  Value: TTyDebugValue;
+begin
+  AssertTrue(AExpression + ' is answered', FHarness.Ask(dbgEvaluate,
+    AExpression, Answer));
+  if Answer.Outcome <> dbgOk then
+    Exit('refused: ' + Answer.Reason);
+  AssertTrue('the value decodes', DecodeDebugValue(Answer.Payload, Value,
+    Reason));
+  Result := Value.Value;
+end;
+
+function TDebugWorkerTests.EndOfProgram: Boolean;
+var
+  Event: TTyDebugResponse;
+begin
+  FHarness.Send(dbgContinue, '');
+  repeat
+    if not FHarness.NextEvent(Event) then
+      Exit(False);
+  until Event.Event <> dbeBreakpoints;
+  Result := Event.Event = dbeExited;
+end;
+
+procedure TDebugWorkerTests.AConditionStopsOnlyWhenItHolds;
+var
+  Answer: TTyDebugResponse;
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  AssertTrue(FHarness.Ask(dbgBreakpoints, BreakpointWith(
+    'Sum := Sum + Index', '(Index = 4) or (Sum > 40)', 0), Answer));
+  LaunchTarget('loop');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertEquals('on the breakpoint', Ord(dsrBreakpoint), Ord(Stop.Reason));
+  AssertEquals('without a complaint', '', Stop.ExceptionText);
+  AssertEquals('when the condition holds', '4', Evaluated('Index'));
+  FHarness.Send(dbgContinue, '');
+  AssertTrue('it stops again', NextStop(Stop));
+  AssertEquals('when it holds the next time', '10', Evaluated('Index'));
+  AssertTrue('then the program ends', EndOfProgram);
+  AssertNoStrayLines;
+end;
+
+procedure TDebugWorkerTests.AConditionThatCannotBeReadStopsAndSaysWhy;
+var
+  Answer: TTyDebugResponse;
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  AssertTrue(FHarness.Ask(dbgBreakpoints, BreakpointWith(
+    'Sum := Sum + Index', 'NoSuchName = 4', 0), Answer));
+  LaunchTarget('loop');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertEquals('the first time', '1', Evaluated('Index'));
+  AssertTrue('and says why: ' + Stop.ExceptionText,
+    Pos('NoSuchName', Stop.ExceptionText) > 0);
+  AssertTrue(FHarness.Ask(dbgBreakpoints, BreakpointWith(
+    'Sum := Sum + Index', 'Index + 1', 0), Answer));
+  FHarness.Send(dbgContinue, '');
+  AssertTrue('a number is no condition', NextStop(Stop));
+  AssertTrue(Stop.ExceptionText, Pos('Boolean', Stop.ExceptionText) > 0);
+end;
+
+procedure TDebugWorkerTests.ABreakpointPassesTheFirstHits;
+var
+  Answer: TTyDebugResponse;
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  AssertTrue(FHarness.Ask(dbgBreakpoints, BreakpointWith(
+    'Sum := Sum + Index', 'Index > 2', 5), Answer));
+  LaunchTarget('loop');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertEquals('five hits that held the condition were passed', '8',
+    Evaluated('Index'));
+  FHarness.Send(dbgContinue, '');
+  AssertTrue('and then every time', NextStop(Stop));
+  AssertEquals('9', Evaluated('Index'));
+end;
+
+procedure TDebugWorkerTests.RunToCursorStopsThereOnce;
+var
+  Answer: TTyDebugResponse;
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  AssertTrue(FHarness.Ask(dbgRunTo, BreakpointWith('Sum := 0;', '', 0),
+    Answer));
+  AssertEquals(Answer.Reason, Ord(dbgOk), Ord(Answer.Outcome));
+  LaunchTarget('loop');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertEquals('at the cursor', Ord(dsrCursor), Ord(Stop.Reason));
+  AssertEquals('on its line', DebuggeeLineOf('Sum := 0;'), Stop.Line);
+  AssertTrue(FHarness.Ask(dbgRunTo, BreakpointWith('Sum := Sum + Index',
+    '', 0), Answer));
+  AssertTrue('from a stop too', NextStop(Stop));
+  AssertEquals('1', Evaluated('Index'));
+  AssertTrue('no breakpoint stays behind', EndOfProgram);
+end;
+
+procedure TDebugWorkerTests.RunToALineWithoutCodeIsRefused;
+var
+  Answer: TTyDebugResponse;
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  AssertTrue(FHarness.Ask(dbgRunTo, BreakpointWith('Sum := 0;', '', 0),
+    Answer));
+  LaunchTarget('loop');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertTrue(FHarness.Ask(dbgRunTo, BreakpointWith('TPoint3 = record', '',
+    0), Answer));
+  AssertEquals('it is refused', Ord(dbgProtocolError),
+    Ord(Answer.Outcome));
+  AssertTrue(Answer.Reason, Pos('no code', Answer.Reason) > 0);
+  AssertTrue('the program can go on', EndOfProgram);
+end;
+
+procedure TDebugWorkerTests.ValuesAreChangedAndReadBack;
+
+  procedure Change(const AName, AValue, AExpected: string);
+  var
+    Answer: TTyDebugResponse;
+    Reason: string;
+    Value: TTyDebugValue;
+  begin
+    AssertTrue(AName + ' is answered', FHarness.Ask(dbgSetValue,
+      EncodeDebugAssignment(AName, AValue), Answer));
+    AssertEquals(AName + ': ' + Answer.Reason, Ord(dbgOk),
+      Ord(Answer.Outcome));
+    AssertTrue(DecodeDebugValue(Answer.Payload, Value, Reason));
+    AssertEquals(AName + ' reads back', AExpected, Value.Value);
+  end;
+
+var
+  Answer: TTyDebugResponse;
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  AssertTrue(FHarness.Ask(dbgBreakpoints, BreakpointWith(
+    'Text := ''text''', '', 0), Answer));
+  LaunchTarget('values');
+  AssertTrue('the program stops', NextStop(Stop));
+  Change('Colour', 'coGreen', 'coGreen');
+  Change('Colours', '[coRed, coBlue]', '[coRed, coBlue]');
+  Change('Count', '-42', '-42');
+  Change('Flag', 'True', 'True');
+  Change('Letter', '''z''', '''z''');
+  Change('Ratio', '2.75', '2.75');
+  Change('Share', '1.5', '1.5');
+  Change('Size', '200', '200');
+  Change('Count', 'Size + 1', '201');
+  AssertTrue('the program ends', EndOfProgram);
+  AssertEquals('the program saw all of them',
+    'coGreen TRUE 201 TRUE z 2.75 1.50 200 text', Trim(StringReplace(
+    ReadTestFile(OutputPath), 'done', '', [])).Split([#13, #10])[0]);
+end;
+
+procedure TDebugWorkerTests.ValuesThatCannotBeChangedSayWhy;
+
+  procedure Refused(const AName, AValue, AReason: string);
+  var
+    Answer: TTyDebugResponse;
+  begin
+    AssertTrue(FHarness.Ask(dbgSetValue, EncodeDebugAssignment(AName,
+      AValue), Answer));
+    AssertEquals(AName + ' is refused', Ord(dbgProtocolError),
+      Ord(Answer.Outcome));
+    AssertTrue(AName + ': ' + Answer.Reason, Pos(AReason, Answer.Reason) >
+      0);
+  end;
+
+var
+  Answer: TTyDebugResponse;
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  AssertTrue(FHarness.Ask(dbgBreakpoints, BreakpointWith(
+    'Text := ''text''', '', 0), Answer));
+  LaunchTarget('values');
+  AssertTrue('the program stops', NextStop(Stop));
+  Refused('Text', '''other''', 'cannot be changed');
+  Refused('Count', 'many', 'no value');
+  Refused('Flag', '2', 'no value');
+  Refused('Letter', 'xyz', 'no value');
+  Refused('Size', '256', 'no value');
+  Refused('Size', '-1', 'no value');
+  Refused('Colour', 'coPink', 'no value');
+  Refused('Colours', '[coRed, coPink]', 'no value');
+  Refused('NoSuchName', '1', 'NoSuchName');
+  AssertEquals('nothing was changed', '1', Evaluated('Count'));
+end;
+
+procedure TDebugWorkerTests.IgnoredExceptionsAndTheirDescendantsDoNotStop;
+var
+  Answer: TTyDebugResponse;
+  Asked: TTyDebugExceptions;
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  Asked.Stop := True;
+  Asked.Ignored := TStringArray.Create('ENothing', 'eabort');
+  AssertTrue(FHarness.Ask(dbgExceptions, EncodeDebugExceptions(Asked),
+    Answer));
+  AssertEquals(Answer.Reason, Ord(dbgOk), Ord(Answer.Outcome));
+  LaunchTarget('quiet');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertEquals('not on the descendant of EAbort, but on the next',
+    'EConvertError: loud', Stop.ExceptionText);
+  AssertTrue('then it ends', EndOfProgram);
+end;
+
+procedure TDebugWorkerTests.ExceptionsNeedNotStopAtAll;
+var
+  Answer, Event: TTyDebugResponse;
+  Asked: TTyDebugExceptions;
+begin
+  StartAdapter;
+  Asked := Default(TTyDebugExceptions);
+  AssertTrue(FHarness.Ask(dbgExceptions, EncodeDebugExceptions(Asked),
+    Answer));
+  LaunchTarget('quiet');
+  repeat
+    AssertTrue('something happens', FHarness.NextEvent(Event));
+  until Event.Event <> dbeBreakpoints;
+  AssertEquals('the program runs to its end', Ord(dbeExited),
+    Ord(Event.Event));
 end;
 
 initialization

@@ -14,6 +14,7 @@ const
   PageFiles = 'files';
   PageHints = 'hints';
   PageBuild = 'build';
+  PageDebugger = 'debugger';
   PageDesigner = 'designer';
   PageTerminal = 'terminal';
   PageKeyboard = 'keyboard';
@@ -62,6 +63,8 @@ const
   PrefHintSyntaxDelay = 'hints.syntax-delay';
   PrefBuildFirst = 'run.build-first';
   PrefShowOutput = 'build.show-output';
+  PrefDebugExceptions = 'debug.stop-on-exceptions';
+  PrefDebugIgnored = 'debug.ignored-exceptions';
   PrefLazarusFolder = 'build.lazarus-folder';
   LazbuildProgram = {$IFDEF WINDOWS}'lazbuild.exe'{$ELSE}'lazbuild'{$ENDIF};
   PrefConfigFolder = 'build.config-folder';
@@ -94,6 +97,8 @@ const
   AutoSaveDelayed = 'delay';
   AutoSaveOnLeave = 'leave';
   EncodingAsSystem = 'system';
+  QuietExceptions: array[0..2] of string = ('EAbort', 'ECodetoolError',
+    'EFOpenError');
 
 type
   TTyPreferenceEvent = procedure(const AId: string) of object;
@@ -142,6 +147,7 @@ resourcestring
   PageFilesTitle = 'Files';
   PageHintsTitle = 'Code Hints';
   PageBuildTitle = 'Build and Run';
+  PageDebuggerTitle = 'Debugger';
   PageDesignerTitle = 'Designer';
   PageTerminalTitle = 'Terminal';
   PageKeyboardTitle = 'Keyboard';
@@ -273,6 +279,12 @@ resourcestring
   PrefBuildFirstTitle = 'Build before running';
   PrefBuildFirstDetail = 'Run and Debug build first when a source changed ' +
     'since the last build.';
+  PrefDebugExceptionsTitle = 'Stop on exceptions';
+  PrefDebugExceptionsDetail = 'The program stops where an exception is ' +
+    'raised, also when it is handled.';
+  PrefDebugIgnoredTitle = 'Exceptions that do not stop';
+  PrefDebugIgnoredDetail = 'One class in a line. Its descendants do not ' +
+    'stop either.';
   PrefShowOutputTitle = 'Show the output of a build';
   PrefShowOutputDetail = 'Opens the Output page when a build starts. A ' +
     'build that fails always shows its problems.';
@@ -452,6 +464,12 @@ begin
     PrefCrossCompilersDetail);
   FBook.Folder(PrefProjectsFolder, PrefProjectsFolderTitle,
     PrefProjectsFolderDetail);
+
+  FBook.Page(PageDebugger, PageDebuggerTitle, 'bug');
+  FBook.Switch(PrefDebugExceptions, PrefDebugExceptionsTitle,
+    PrefDebugExceptionsDetail, True);
+  FBook.List(PrefDebugIgnored, PrefDebugIgnoredTitle,
+    PrefDebugIgnoredDetail, JoinOptionList(QuietExceptions));
 
   FBook.Page(PageDesigner, PageDesignerTitle, 'app-window');
   FBook.Switch(PrefDesignGrid, PrefDesignGridTitle, '', True);

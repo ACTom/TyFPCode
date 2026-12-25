@@ -96,6 +96,20 @@ object TyRunDebugFrame: TTyRunDebugFrame
     BorderSpacing.Right = 6
     Caption = ''
   end
+  object StopAlert: TTyAlert
+    Left = 6
+    Height = 48
+    Top = 56
+    Width = 268
+    Align = alTop
+    AlertType = atWarning
+    BorderSpacing.Left = 6
+    BorderSpacing.Right = 6
+    BorderSpacing.Bottom = 4
+    Message = ''
+    ShowHint = True
+    Visible = False
+  end
   object DebugSections: TTyAccordion
     Left = 0
     Height = 426
@@ -123,14 +137,35 @@ object TyRunDebugFrame: TTyRunDebugFrame
         TabOrder = 0
       end
     end
+    object WatchesSection: TTyExPanel
+      Left = 0
+      Height = 130
+      Top = 200
+      Width = 280
+      Caption = 'Watches'
+      StyleClass = 'embedded'
+      TabOrder = 1
+      TabStop = True
+      ExpandedHeight = 130
+      object WatchesEditor: TTyValueListEditor
+        Left = 0
+        Height = 104
+        Top = 26
+        Width = 280
+        Align = alClient
+        KeyColumnWidth = 110
+        KeyOptions = [keyEdit]
+        TabOrder = 0
+      end
+    end
     object StackSection: TTyExPanel
       Left = 0
       Height = 156
-      Top = 200
+      Top = 330
       Width = 280
       Caption = 'Call Stack'
       StyleClass = 'embedded'
-      TabOrder = 1
+      TabOrder = 2
       TabStop = True
       ExpandedHeight = 160
       object StackGrid: TTyDrawGrid
@@ -142,6 +177,26 @@ object TyRunDebugFrame: TTyRunDebugFrame
         TabOrder = 0
       end
     end
+    object BreakpointsSection: TTyExPanel
+      Left = 0
+      Height = 120
+      Top = 486
+      Width = 280
+      Caption = 'Breakpoints'
+      StyleClass = 'embedded'
+      TabOrder = 3
+      TabStop = True
+      ExpandedHeight = 120
+      object BreakpointsList: TTyCheckListBox
+        Left = 0
+        Height = 94
+        Top = 26
+        Width = 280
+        Align = alClient
+        PopupMenu = BreakpointsMenu
+        TabOrder = 0
+      end
+    end
     object EvaluateSection: TTyExPanel
       Left = 0
       Height = 66
@@ -149,7 +204,7 @@ object TyRunDebugFrame: TTyRunDebugFrame
       Width = 280
       Caption = 'Evaluate'
       StyleClass = 'embedded'
-      TabOrder = 2
+      TabOrder = 4
       TabStop = True
       ExpandedHeight = 120
       object ExpressionCombo: TTyMRUComboBox
@@ -177,6 +232,44 @@ object TyRunDebugFrame: TTyRunDebugFrame
         Layout = tlTop
         WordWrap = True
       end
+    end
+  end
+  object BreakpointsMenu: TTyPopupMenu
+    Left = 40
+    Top = 400
+    object GoToItem: TMenuItem
+      Caption = 'Go to Breakpoint'
+    end
+    object PropertiesItem: TMenuItem
+      Caption = 'Properties...'
+    end
+    object BreakpointLine: TMenuItem
+      Caption = '-'
+    end
+    object RemoveItem: TMenuItem
+      Caption = 'Remove'
+    end
+    object RemoveAllItem: TMenuItem
+      Caption = 'Remove All'
+    end
+  end
+  object GutterMenu: TTyPopupMenu
+    Left = 120
+    Top = 400
+    object GutterToggleItem: TMenuItem
+      Caption = 'Toggle Breakpoint'
+    end
+    object GutterEnableItem: TMenuItem
+      Caption = 'Breakpoint Enabled'
+    end
+    object GutterPropertiesItem: TMenuItem
+      Caption = 'Breakpoint Properties...'
+    end
+    object GutterLine: TMenuItem
+      Caption = '-'
+    end
+    object GutterCursorItem: TMenuItem
+      Caption = 'Run to This Line'
     end
   end
 end

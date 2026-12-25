@@ -37,6 +37,10 @@ type
     procedure AnAdapterThatDiesFailsTheSessionAndSaysSo;
     procedure ARefusedEvaluationKeepsItsReason;
     procedure APeekLeavesTheEvaluationAlone;
+    procedure WatchesKeepTheirValuesApart;
+    procedure AWatchFromAnEarlierStopIsDropped;
+    procedure AChangedValueIsCountedWithItsRefusal;
+    procedure ExceptionsAndTheCursorGoBeforeTheLaunch;
     procedure BreakpointStatesComeFromTheAnswer;
     procedure TerminatingEndsTheSessionWithoutAFailure;
     procedure BreakpointStatesFollowTheProgramsStart;
@@ -296,6 +300,108 @@ begin
   AssertEquals('NoSuchName', FClient.PeekedExpression);
   AssertEquals('an unknown name has no value', '', FClient.Peeked.Value);
   AssertEquals('and no complaint', '', FClient.EvaluationError);
+end;
+
+procedure TDebugClientTests.WatchesKeepTheirValuesApart;
+var
+  Value: TTyDebugValue;
+  Watch: TTyDebugWatch;
+begin
+  LaunchAndRun;
+  FClient.Watch('Total', 0);
+  AssertTrue('a running program is not asked',
+    LastRequest.Verb = dbgLaunch);
+  StopAt(42, 1);
+  AssertFalse('nothing is known yet', FClient.TryWatched('Total', Watch));
+  FClient.Watch('Total', 2);
+  AssertEquals('in the frame asked for', 2, LastRequest.FrameId);
+  Value.Value := '10';
+  Value.TypeName := 'LongInt';
+  Answer(LastRequest, dbgOk, EncodeDebugValue(Value), 1);
+  FClient.Watch('NoSuchName', 0);
+  Answer(LastRequest, dbgProtocolError, '', 1, 'Identifier not found');
+  AssertTrue(FClient.TryWatched('Total', Watch));
+  AssertEquals('10', Watch.Value.Value);
+  AssertEquals('LongInt', Watch.Value.TypeName);
+  AssertEquals('', Watch.Error);
+  AssertTrue(FClient.TryWatched('NoSuchName', Watch));
+  AssertEquals('Identifier not found', Watch.Error);
+  AssertEquals('the evaluation is another matter', '',
+    FClient.EvaluationExpression);
+end;
+
+procedure TDebugClientTests.AWatchFromAnEarlierStopIsDropped;
+var
+  Asked: TTyDebugRequest;
+  Value: TTyDebugValue;
+  Watch: TTyDebugWatch;
+begin
+  LaunchAndRun;
+  StopAt(42, 1);
+  FClient.Watch('Total', 0);
+  Asked := LastRequest;
+  StopAt(43, 2);
+  Value.Value := '10';
+  Value.TypeName := 'LongInt';
+  Answer(Asked, dbgOk, EncodeDebugValue(Value), 1);
+  AssertFalse(FClient.TryWatched('Total', Watch));
+end;
+
+procedure TDebugClientTests.AChangedValueIsCountedWithItsRefusal;
+var
+  Assignment: TTyDebugAssignment;
+  Before: Integer;
+  Reason: string;
+begin
+  LaunchAndRun;
+  StopAt(42, 1);
+  FClient.SetValue('Total', '7', 1);
+  AssertTrue(LastRequest.Verb = dbgSetValue);
+  AssertEquals(1, LastRequest.FrameId);
+  AssertTrue(DecodeDebugAssignment(LastRequest.Payload, Assignment, Reason));
+  AssertEquals('Total', Assignment.Expression);
+  AssertEquals('7', Assignment.Value);
+  Before := FClient.Changes;
+  Answer(LastRequest, dbgOk, '', 1);
+  AssertEquals(1, FClient.SetCount);
+  AssertEquals('', FClient.SetError);
+  AssertTrue('the view hears of it', FClient.Changes > Before);
+  FClient.SetValue('Total', 'x', 0);
+  Answer(LastRequest, dbgProtocolError, '', 1, 'x is no number');
+  AssertEquals(2, FClient.SetCount);
+  AssertEquals('x is no number', FClient.SetError);
+  AssertTrue('the session goes on', FClient.State = dcsStopped);
+end;
+
+procedure TDebugClientTests.ExceptionsAndTheCursorGoBeforeTheLaunch;
+var
+  Asked, Got: TTyDebugExceptions;
+  Place: TTyDebugBreakpointSet;
+  Reason: string;
+begin
+  Asked := Default(TTyDebugExceptions);
+  Asked.Stop := True;
+  Asked.Ignored := ['EAbort'];
+  FClient.SetExceptions(Asked);
+  FClient.RunTo('D:\workpp.lpr', 12);
+  LaunchAndRun;
+  AssertTrue(WrittenRequest(0).Verb = dbgExceptions);
+  AssertTrue(DecodeDebugExceptions(WrittenRequest(0).Payload, Got, Reason));
+  AssertEquals('EAbort', Got.Ignored[0]);
+  AssertTrue(WrittenRequest(1).Verb = dbgRunTo);
+  AssertTrue(DecodeDebugBreakpointSet(WrittenRequest(1).Payload, Place,
+    Reason));
+  AssertEquals(12, Place.Lines[0].Line);
+  AssertTrue('the launch is last', WrittenRequest(2).Verb = dbgLaunch);
+  AssertEquals(3, Runner.Written.Count);
+  FClient.RunTo('D:\workpp.lpr', 13);
+  AssertEquals('a running program cannot be sent on', 3,
+    Runner.Written.Count);
+  StopAt(42, 1);
+  FClient.RunTo('D:\workpp.lpr', 13);
+  AssertTrue(LastRequest.Verb = dbgRunTo);
+  Answer(LastRequest, dbgOk, '', 1);
+  AssertTrue('then it runs', FClient.State = dcsRunning);
 end;
 
 procedure TDebugClientTests.BreakpointStatesComeFromTheAnswer;

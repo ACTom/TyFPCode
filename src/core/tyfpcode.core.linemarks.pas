@@ -16,6 +16,7 @@ type
     Line: Integer;
     Tag: Integer;
     Text: string;
+    Note: string;
   end;
 
   TTyLineMarkArray = array of TTyLineMark;
@@ -55,6 +56,10 @@ type
       const AText: UnicodeString): Boolean;
     function MarksOf(const APath: string): TTyLineMarkArray;
     function HasMark(const APath: string; ALine: Integer): Boolean;
+    function NoteOf(const APath: string; ALine: Integer;
+      ATag: Integer = LineMarkFree): string;
+    procedure SetNote(const APath: string; ALine: Integer;
+      const ANote: string; ATag: Integer = LineMarkFree);
     function TryTag(ATag: Integer; out APlace: TTyPlacedMark): Boolean;
     function All: TTyPlacedMarks;
     function Step(const APath: string; ALine: Integer; AForward: Boolean;
@@ -145,6 +150,7 @@ begin
   Mark.Line := ALine;
   Mark.Tag := ATag;
   Mark.Text := '';
+  Mark.Note := '';
   if FFiles[Owner].HasSeen then
     Mark.Text := LineOfText(FFiles[Owner].Seen, ALine);
   Insert(Mark, FFiles[Owner].Marks, At);
@@ -382,6 +388,35 @@ begin
   Result := False;
 end;
 
+function TTyLineMarks.NoteOf(const APath: string; ALine,
+  ATag: Integer): string;
+var
+  Mark: TTyLineMark;
+begin
+  Result := '';
+  for Mark in MarksOf(APath) do
+    if (Mark.Line = ALine) and (Mark.Tag = ATag) then
+      Exit(Mark.Note);
+end;
+
+procedure TTyLineMarks.SetNote(const APath: string; ALine: Integer;
+  const ANote: string; ATag: Integer);
+var
+  Index, Owner: Integer;
+begin
+  Owner := FileAt(APath, False);
+  if Owner < 0 then
+    Exit;
+  for Index := 0 to High(FFiles[Owner].Marks) do
+    if (FFiles[Owner].Marks[Index].Line = ALine) and
+      (FFiles[Owner].Marks[Index].Tag = ATag) and
+      (FFiles[Owner].Marks[Index].Note <> ANote) then
+    begin
+      FFiles[Owner].Marks[Index].Note := ANote;
+      Inc(FRevision);
+    end;
+end;
+
 function TTyLineMarks.All: TTyPlacedMarks;
 var
   Mark: TTyLineMark;
@@ -465,6 +500,13 @@ begin
   Result := Length(All);
 end;
 
+function OneField(const AText: string): string;
+begin
+  Result := StringReplace(StringReplace(StringReplace(AText, MarkSeparator,
+    ' ', [rfReplaceAll]), #13, ' ', [rfReplaceAll]), #10, ' ',
+    [rfReplaceAll]);
+end;
+
 function TTyLineMarks.Saved: TStringArray;
 var
   Place: TTyPlacedMark;
@@ -473,8 +515,8 @@ begin
   for Place in All do
     Insert(IntToStr(Place.Mark.Line) + MarkSeparator +
       IntToStr(Place.Mark.Tag) + MarkSeparator + Place.Path +
-      MarkSeparator + StringReplace(Place.Mark.Text, MarkSeparator, ' ',
-      [rfReplaceAll]), Result, Length(Result));
+      MarkSeparator + OneField(Place.Mark.Text) + MarkSeparator +
+      OneField(Place.Mark.Note), Result, Length(Result));
 end;
 
 procedure TTyLineMarks.Restore(const ALines: array of string);
@@ -497,6 +539,9 @@ begin
     Mark.Text := '';
     if Length(Parts) > 3 then
       Mark.Text := Parts[3];
+    Mark.Note := '';
+    if Length(Parts) > 4 then
+      Mark.Note := Parts[4];
     Insert(Mark, FFiles[Owner].Marks, Length(FFiles[Owner].Marks));
   end;
   Inc(FRevision);

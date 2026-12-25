@@ -1,0 +1,82 @@
+object TyBreakpointFrame: TTyBreakpointFrame
+  Left = 0
+  Height = 186
+  Top = 0
+  Width = 420
+  ClientHeight = 186
+  ClientWidth = 420
+  TabOrder = 0
+  object EnabledCheck: TTyCheckBox
+    Left = 16
+    Height = 22
+    Top = 12
+    Width = 180
+    Caption = 'Enabled'
+    TabOrder = 0
+  end
+  object ConditionEdit: TTyLabeledEdit
+    Left = 16
+    Height = 28
+    Top = 60
+    Width = 388
+    Anchors = [akTop, akLeft, akRight]
+    EditLabel.Caption = 'Stop only when'
+    TabOrder = 1
+    TextHint = 'for example Count > 5'
+  end
+  object PassLabel: TTyLabel
+    Left = 16
+    Height = 28
+    Top = 100
+    Width = 110
+    AutoSize = False
+    Caption = 'Pass the first'
+    Layout = tlCenter
+  end
+  object PassEdit: TTySpinEdit
+    Left = 128
+    Height = 28
+    Top = 100
+    Width = 90
+    MaxValue = 1000000
+    TabOrder = 2
+  end
+  object PassHint: TTyLabel
+    Left = 228
+    Height = 28
+    Top = 100
+    Width = 170
+    AutoSize = False
+    Caption = 'times it is reached'
+    Layout = tlCenter
+  end
+  object ButtonRow: TTyPanel
+    Left = 0
+    Height = 44
+    Top = 142
+    Width = 420
+    Align = alBottom
+    Caption = ''
+    StyleClass = 'square'
+    TabOrder = 3
+    object CancelButton: TTyButton
+      Left = 320
+      Height = 28
+      Top = 8
+      Width = 84
+      Anchors = [akTop, akRight]
+      Caption = 'Cancel'
+      TabOrder = 1
+    end
+    object OkButton: TTyButton
+      Left = 228
+      Height = 28
+      Top = 8
+      Width = 84
+      Anchors = [akTop, akRight]
+      Caption = 'OK'
+      StyleClass = 'primary'
+      TabOrder = 0
+    end
+  end
+end

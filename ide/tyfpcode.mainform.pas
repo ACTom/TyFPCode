@@ -75,7 +75,8 @@ uses
   tyfpcode.ui.notificationsframe, tyfpcode.ui.tabbody,
   tyfpcode.ui.commandmenu, tyfpcode.lazarus.lpibook,
   tyfpcode.ui.editorcommands, tyfpcode.ui.editordesk,
-  tyfpcode.ui.symboldesk, tyfpcode.ui.vcsdesk, tyfpcode.ui.findbar,
+  tyfpcode.ui.symboldesk, tyfpcode.ui.vcsdesk, tyfpcode.ui.debugdesk,
+  tyfpcode.ui.findbar,
   tyfpcode.ui.optionsframe, tyfpcode.ui.keyboardframe,
   tyfpcode.ui.modebar, tyfpcode.ui.projectforms,
   tyfpcode.ui.projectpackages, tyfpcode.app.projectoptions,
@@ -380,6 +381,7 @@ type
     FEditorDesk: TTyEditorDesk;
     FSymbolDesk: TTySymbolDesk;
     FVcsDesk: TTyVcsDesk;
+    FDebugDesk: TTyDebugDesk;
     FVcsOperation: string;
     FDebugViewChanges: Integer;
     FDebugViewState: TTyDebugClientState;
@@ -884,6 +886,10 @@ type
     function MayMoveFiles(const ARoot: string): Boolean;
     function TryCurrentPlace(out APath: string; out ALine: Integer): Boolean;
     procedure CreateVcsDesk;
+    procedure CreateDebugDesk;
+    procedure HandleRunToLaunch(Sender: TObject);
+    procedure IgnoreException(const AClassName: string);
+    procedure ApplyDebugExceptions;
     procedure RenewVcsFont;
     procedure HandleVcsBegun(const ATitle: string);
     procedure HandleVcsChanged(Sender: TObject);
@@ -939,6 +945,7 @@ type
     property DebugFrame: TTyRunDebugFrame read FDebugFrame;
     property EditorDesk: TTyEditorDesk read FEditorDesk;
     property VcsDesk: TTyVcsDesk read FVcsDesk;
+    property DebugDesk: TTyDebugDesk read FDebugDesk;
     property OutputChannels: TTyOutputChannels read FOutputChannels;
     procedure OpenOperations;
     function CompletionRowsForTest: TStringArray;
@@ -1915,6 +1922,45 @@ begin
   RenewVcsFont;
 end;
 
+procedure TMainForm.CreateDebugDesk;
+var
+  Id: string;
+begin
+  FDebugDesk := TTyDebugDesk.Create(Self, @FocusedEditor, [FCodeEditor,
+    FSecondEditor, FThirdEditor], FDebugFrame);
+  FDebugDesk.OnGo := @GoToPlace;
+  FDebugDesk.OnIgnore := @IgnoreException;
+  FDebugDesk.OnLaunch := @HandleRunToLaunch;
+  FDebugDesk.Bind(FController);
+  for Id in DebugDeskCommands do
+    FCenterRegistry.Bind(Id, @FDebugDesk.RunCommand,
+      @FDebugDesk.AskCommand);
+end;
+
+procedure TMainForm.HandleRunToLaunch(Sender: TObject);
+begin
+  StartLaunch(tlkDebug);
+end;
+
+procedure TMainForm.IgnoreException(const AClassName: string);
+var
+  Ignored: TStringArray;
+begin
+  Ignored := SplitOptionList(FPreferences.Value(PrefDebugIgnored));
+  Insert(AClassName, Ignored, Length(Ignored));
+  FPreferences.Put(PrefDebugIgnored, JoinOptionList(Ignored));
+  FController.DebugContinue;
+end;
+
+procedure TMainForm.ApplyDebugExceptions;
+var
+  Asked: TTyDebugExceptions;
+begin
+  Asked.Stop := FPreferences.Flag(PrefDebugExceptions);
+  Asked.Ignored := SplitOptionList(FPreferences.Value(PrefDebugIgnored));
+  FController.SetDebugExceptions(Asked);
+end;
+
 procedure TMainForm.RenewVcsFont;
 begin
   if Assigned(FVcsDesk) then
@@ -1952,6 +1998,8 @@ begin
       end;
     PrefConfigFolder:
       FController.UsePrimaryConfig(FPreferences.Value(PrefConfigFolder));
+    PrefDebugExceptions, PrefDebugIgnored:
+      ApplyDebugExceptions;
     PrefEncoding:
       if TryCodingFromId(FPreferences.Value(PrefEncoding), Coding) then
         SetFallbackCodePage(Coding.CodePage)
@@ -1979,6 +2027,7 @@ begin
   ApplyPreference(PrefAnimations);
   ApplyPreference(PrefMenuIcons);
   ApplyPreference(PrefEncoding);
+  ApplyPreference(PrefDebugIgnored);
   ApplyPreference(PrefBuildFirst);
   if FPreferences.Value(PrefConfigFolder) <> '' then
     ApplyPreference(PrefConfigFolder);
@@ -3443,6 +3492,7 @@ begin
   FEditorDesk.Bind(FController);
   FSymbolDesk.Bind(FController);
   CreateVcsDesk;
+  CreateDebugDesk;
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
   OfferCompilers;
@@ -8481,6 +8531,7 @@ begin
   FController.KeepCodings(FSession.NotesOf(SessionNoteEncoding));
   FController.Bookmarks.Restore(FSession.NotesOf(SessionNoteBookmark));
   FController.Breakpoints.Restore(FSession.NotesOf(SessionNoteBreakpoint));
+  FController.SetWatchList(FSession.NotesOf(SessionNoteWatch));
   FJournal := TTyJournal.Create(FWorkspace.StateDirectory);
   OpenedPath := '';
   if Assigned(FController.Document) then
@@ -8554,6 +8605,7 @@ begin
   FSession.CaptureNotes(SessionNoteBookmark, FController.Bookmarks.Saved);
   FSession.CaptureNotes(SessionNoteBreakpoint,
     FController.Breakpoints.Saved);
+  FSession.CaptureNotes(SessionNoteWatch, FController.WatchList);
   Groups := TStringList.Create;
   try
     for Index := 0 to FController.Graph.GroupCount - 1 do
@@ -9298,6 +9350,7 @@ begin
     FController.DebugContinue
   else if not FController.Debugging then
   begin
+    FController.ForgetRunToCursor;
     StartLaunch(tlkDebug);
   end;
   RefreshCommandState;
@@ -9515,6 +9568,8 @@ begin
   if not Assigned(FDebugFrame) then
     Exit;
   RefreshDebugMarks;
+  if Assigned(FDebugDesk) then
+    FDebugDesk.Refresh;
   if (FController.DebugChanges = FDebugViewChanges) and
     (FController.DebugState = FDebugViewState) then
     Exit;

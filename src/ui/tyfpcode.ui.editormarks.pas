@@ -11,6 +11,7 @@ const
   EditorMarkBreakpoint = 1;
   EditorMarkCurrent = 2;
   EditorMarkBookmark = 4;
+  EditorMarkMuted = 8;
   EditorMarkNumberShift = 8;
   EditorMarkTag = 7301;
 
@@ -38,7 +39,8 @@ type
 implementation
 
 uses
-  ATSynEdit_Bookmarks, tyfpcode.ui.theme;
+  ATSynEdit_Bookmarks, tyfpcode.debug.breakpointdetail,
+  tyfpcode.ui.theme;
 
 const
   BreakpointColour = TColor($3333E5);
@@ -136,6 +138,8 @@ begin
       Room := Radius * 3 div 4;
     C.Brush.Color := BreakpointColour;
     C.Pen.Color := BreakpointColour;
+    if (ABookmarkKind and EditorMarkMuted) <> 0 then
+      C.Brush.Color := ThemeTokenColor('--code-gutter-bg');
     C.Ellipse(ARect.Left + 2 + Radius - Room, Centre - Room,
       ARect.Left + 2 + Radius + Room, Centre + Room);
   end;
@@ -209,7 +213,10 @@ begin
   Kinds := nil;
   Signature := APath + '|' + IntToStr(FEditors[0].Strings.Count);
   for Mark in ABreakpoints do
-    Take(Mark.Line, EditorMarkBreakpoint);
+    if ReadBreakpointDetail(Mark.Note).Enabled then
+      Take(Mark.Line, EditorMarkBreakpoint)
+    else
+      Take(Mark.Line, EditorMarkBreakpoint or EditorMarkMuted);
   for Mark in ABookmarks do
     Take(Mark.Line, EditorMarkBookmark or ((Mark.Tag + 1) shl
       EditorMarkNumberShift));

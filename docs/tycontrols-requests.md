@@ -204,3 +204,28 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 - **影响**：条目宽度跟着窗口变的列表，右侧的内容（时间、数量、标签）都放不到右边。`Align` 没有这个问题。
 - **建议**：载入时（`Loaded` 或读到子控件之前）把模板设成设计时列表的条目宽度，再让 LCL 记基准。
 - **变通**：`TTyHistoryFrame` 和 `TTyBookmarksFrame` 的模板改用 `Align`。
+
+### R55 窄处的警告条把标题挤没了
+
+状态：`requested`
+
+- **复现**：在 228 像素宽的侧栏里放一个 `TTyAlert`，`Message` 是 `Exception EMine: first`，`Actions` 里加一项
+  `Ignore this exception`。
+- **期望**：标题看得完整。放不下时，操作排到文字下面一行，或者标题换行，横条跟着变高。
+- **实际**：操作先按自己的文字占满宽度，标题只剩 25 像素，显示成 `Ex...`。`Message` 不换行，`Description` 也只有一行。
+- **影响**：侧栏、停靠窗口这类窄的地方都放不下带操作的警告条，而最要紧的正是标题。
+- **建议**：加 `WordWrap`，以及操作的位置（`ActionsPosition`：右侧、下方、自动）；`AutoSize` 按结果算高度。
+- **变通**：标题只写异常的类名，消息放进 `Description`，操作缩成一个词 `Ignore`，完整的文字放进 `Hint`。
+
+### R56 每个字符串表格一创建就带着十个隐藏的编辑器
+
+状态：`requested`
+
+- **复现**：创建一个 `TTyStringGrid`，不打开任何编辑，数它的 `ComponentCount`，并和 `TTyDrawGrid` 比较创建的时间。
+- **期望**：编辑器在第一次用到时才创建；只编辑文字的表格不会有备忘录、滑块和计算器。
+- **实际**：构造函数里就创建了两个 `TTyEdit`、`TTySpinEdit`、`TTyTrackBar`、`TTyMemo`、`TTyCalcEdit`、`TTyGridMaskEdit`、
+  `TTyComboBox` 等，一共 12 个子组件。Debug 构建里创建一个要 7.5 毫秒（50 个取平均，含窗口句柄），`TTyDrawGrid` 是 3.4 毫秒，
+  `TTyValueListEditor` 是 2.2 毫秒。
+- **影响**：放几个小表格的窗口打开就慢；数控件、遍历控件的代码（主题切换、测试、无障碍）会遇到用户看不见的控件。
+- **建议**：和弹出列表一样，在 `BeginEdit` 按种类第一次需要时创建。
+- **变通**：调试视图的监视表用 `TTyValueListEditor`（键是表达式，类型写在 `DisplayValue` 里），不用 `TTyStringGrid`。

@@ -31,7 +31,8 @@ type
 
   TTyFileBreakpoints = record
     FileName: string;
-    Lines: array of Integer;
+    Lines: TTyDebugBreakpointLines;
+    Hits: array of Integer;
     Handles: array of TFpDbgBreakpoint;
   end;
 
@@ -40,6 +41,7 @@ type
     FBreakpoints: array of TTyFileBreakpoints;
     FController: TDbgController;
     FEpoch: Int64;
+    FExceptions: TTyDebugExceptions;
     FExitCode: Integer;
     FExited: Boolean;
     FMemConvertor: TFpDbgMemConvertorLittleEndian;
@@ -51,6 +53,9 @@ type
     FPauseRequested: Boolean;
     FRaiseBreakpoint: TFpDbgBreakpoint;
     FRunning: Boolean;
+    FRunToBreakpoint: TFpDbgBreakpoint;
+    FRunToFile: string;
+    FRunToLine: Integer;
     FSessionId: string;
     FStateLock: TCriticalSection;
     FStop: TTyDebugStop;
@@ -72,7 +77,23 @@ type
     procedure ApplyBreakpoints(AIndex: Integer);
     function BreakpointStates(AIndex: Integer): TTyDebugBreakpointSet;
     function BreakpointIndex(const AFileName: string): Integer;
-    function IsUserBreakpoint(ABreakpoint: TFpDbgBreakpoint): Boolean;
+    function ConditionHolds(const ACondition: string;
+      out AReason: string): Boolean;
+    function PassesBreakpoint(AFileIndex, ALineIndex: Integer): Boolean;
+    function TryAssign(AThread: TDbgThread; AFrame: Integer;
+      const AAssignment: TTyDebugAssignment; out AReason: string): Boolean;
+    function TryEvaluate(AThread: TDbgThread; AFrame: Integer;
+      const AExpression: string; out AValue: TTyDebugValue;
+      out AReason: string): Boolean;
+    function IsIgnoredException(AObject: TDBGPtr;
+      AContext: TFpDbgLocationContext;
+      AClassMap: TFpDwarfFreePascalSymbolClassMap): Boolean;
+    procedure DropRunTo;
+    procedure HandleExceptions(const ARequest: TTyDebugRequest);
+    procedure HandleRunTo(const ARequest: TTyDebugRequest);
+    procedure HandleSetValue(const ARequest: TTyDebugRequest);
+    function TryUserBreakpoint(ABreakpoint: TFpDbgBreakpoint;
+      out AFileIndex, ALineIndex: Integer): Boolean;
     procedure HandleLaunch(const ARequest: TTyDebugRequest);
     procedure HandleBreakpoints(const ARequest: TTyDebugRequest);
     procedure HandleResume(const ARequest: TTyDebugRequest);
@@ -82,7 +103,7 @@ type
     procedure HandleTerminate(const ARequest: TTyDebugRequest);
     procedure RunUntilStop;
     procedure ReportStop;
-    procedure DecodePascalException;
+    function DecodePascalException: Boolean;
     function StopThread: TDbgThread;
     procedure LocateStop(AAddress: TDBGPtr);
     procedure DoCreateProcess(var AContinue: Boolean);
@@ -117,11 +138,39 @@ resourcestring
   EngineResumed = 'the program runs.';
   EngineNoScope = 'frame %d has no debug information.';
   EngineExited = 'the debug adapter exited.';
+  EngineConditionFormat = 'the condition "%s" cannot be used: %s';
+  EngineNotBoolean = 'it is not a Boolean.';
+  EngineNoCodeFormat = 'line %d has no code.';
+  EngineNotAssignable = 'a value of this type cannot be changed.';
+  EngineBadValueFormat = '"%s" is no value for it.';
+  EngineNotWritten = 'the value could not be written.';
+  EngineNotWrittenFormat = '"%s" could not be written: %s';
   EngineProgramExitedFormat = 'the program exited with code %d.';
   EngineStoppedFormat = 'the program stopped: %s.';
 
 type
   PTyDebugRequest = ^TTyDebugRequest;
+
+  TTyClassNames = class(TFpSymbolDwarfFreePascalTypeStructure)
+  public
+    class function OfInstance(AObject: TDBGPtr;
+      AContext: TFpDbgLocationContext; out AName: string;
+      AParent: Integer): Boolean;
+  end;
+
+const
+  FpcVersionWithParentReference = $030200;
+
+class function TTyClassNames.OfInstance(AObject: TDBGPtr;
+  AContext: TFpDbgLocationContext; out AName: string;
+  AParent: Integer): Boolean;
+var
+  Error: TFpError;
+begin
+  AName := '';
+  Result := GetInstanceClassNameFromPVmt(AObject, AContext, 8, @AName, nil,
+    Error, AParent, FpcVersionWithParentReference);
+end;
 
 function DebuggerBackendName: string;
 begin
@@ -177,6 +226,7 @@ constructor TTyFpDebugEngine.Create(const ASessionId: string;
 begin
   FSessionId := ASessionId;
   FWriter := AWriter;
+  FExceptions.Stop := True;
   FQueue := TThreadList.Create;
   FWake := TEvent.Create(nil, False, False, '');
   FStateLock := TCriticalSection.Create;
@@ -245,7 +295,7 @@ begin
             FWriter.Send(Response);
             Exit;
           end;
-        dbgTerminate, dbgBreakpoints:
+        dbgTerminate, dbgBreakpoints, dbgExceptions:
           ;
       else
         begin
@@ -263,7 +313,7 @@ begin
             FTerminating := True;
             FController.Stop;
           end;
-        dbgBreakpoints:
+        dbgBreakpoints, dbgExceptions:
           begin
             FQuickPause := True;
             FController.Pause;
@@ -312,7 +362,8 @@ begin
   List := FQueue.LockList;
   try
     for Index := 0 to List.Count - 1 do
-      if PTyDebugRequest(List[Index])^.Verb = dbgBreakpoints then
+      if PTyDebugRequest(List[Index])^.Verb in [dbgBreakpoints,
+        dbgExceptions] then
       begin
         ARequest := PTyDebugRequest(List[Index])^;
         Dispose(PTyDebugRequest(List[Index]));
@@ -369,6 +420,12 @@ begin
       HandleVariables(ARequest);
     dbgEvaluate:
       HandleEvaluate(ARequest);
+    dbgRunTo:
+      HandleRunTo(ARequest);
+    dbgSetValue:
+      HandleSetValue(ARequest);
+    dbgExceptions:
+      HandleExceptions(ARequest);
     dbgTerminate:
       HandleTerminate(ARequest);
     dbgPause:
@@ -441,6 +498,7 @@ begin
     SetLength(FBreakpoints[FileIndex].Handles, 0);
   end;
   FreeAndNil(FRaiseBreakpoint);
+  FreeAndNil(FRunToBreakpoint);
 end;
 
 function TTyFpDebugEngine.BreakpointIndex(const AFileName: string): Integer;
@@ -472,7 +530,8 @@ begin
   Process := FController.CurrentProcess;
   for LineIndex := 0 to High(FBreakpoints[AIndex].Lines) do
     FBreakpoints[AIndex].Handles[LineIndex] := Process.AddBreak(
-      FBreakpoints[AIndex].FileName, FBreakpoints[AIndex].Lines[LineIndex]);
+      FBreakpoints[AIndex].FileName,
+      FBreakpoints[AIndex].Lines[LineIndex].Line);
 end;
 
 function TTyFpDebugEngine.BreakpointStates(
@@ -485,7 +544,8 @@ begin
   SetLength(Result.Lines, Length(FBreakpoints[AIndex].Lines));
   for LineIndex := 0 to High(Result.Lines) do
   begin
-    Result.Lines[LineIndex].Line := FBreakpoints[AIndex].Lines[LineIndex];
+    Result.Lines[LineIndex].Line := FBreakpoints[AIndex].Lines[
+      LineIndex].Line;
     Result.Lines[LineIndex].State := dbsPending;
     if (LineIndex <= High(FBreakpoints[AIndex].Handles)) and
       Assigned(FBreakpoints[AIndex].Handles[LineIndex]) then
@@ -496,18 +556,85 @@ begin
   end;
 end;
 
-function TTyFpDebugEngine.IsUserBreakpoint(
-  ABreakpoint: TFpDbgBreakpoint): Boolean;
+function TTyFpDebugEngine.TryUserBreakpoint(ABreakpoint: TFpDbgBreakpoint;
+  out AFileIndex, ALineIndex: Integer): Boolean;
 var
   FileIndex, LineIndex: Integer;
 begin
   Result := False;
+  AFileIndex := -1;
+  ALineIndex := -1;
   if not Assigned(ABreakpoint) then
     Exit;
   for FileIndex := 0 to High(FBreakpoints) do
     for LineIndex := 0 to High(FBreakpoints[FileIndex].Handles) do
       if FBreakpoints[FileIndex].Handles[LineIndex] = ABreakpoint then
+      begin
+        AFileIndex := FileIndex;
+        ALineIndex := LineIndex;
         Exit(True);
+      end;
+end;
+
+function TTyFpDebugEngine.ConditionHolds(const ACondition: string;
+  out AReason: string): Boolean;
+var
+  Expression: TFpPascalExpression;
+  Scope: TFpDbgSymbolScope;
+  Value: TFpValue;
+begin
+  AReason := '';
+  Result := True;
+  Scope := FController.CurrentProcess.FindSymbolScope(
+    FController.CurrentThread.ID, 0);
+  if Scope = nil then
+  begin
+    AReason := Format(EngineConditionFormat, [ACondition,
+      Format(EngineNoScope, [0])]);
+    Exit;
+  end;
+  Expression := TFpPascalExpression.Create(ACondition, Scope, True);
+  try
+    Expression.Parse;
+    Value := Expression.ResultValue;
+    if not Expression.Valid or (Value = nil) then
+      AReason := ErrorHandler.ErrorAsString(Expression.Error)
+    else if not (svfBoolean in Value.FieldFlags) then
+      AReason := EngineNotBoolean
+    else
+      Result := Value.AsBool;
+    if (AReason = '') and (Value <> nil) and IsError(Value.LastError) then
+      AReason := ErrorHandler.ErrorAsString(Value.LastError);
+  finally
+    Expression.Free;
+    Scope.ReleaseReference;
+  end;
+  if AReason <> '' then
+  begin
+    Result := True;
+    AReason := Format(EngineConditionFormat, [ACondition, AReason]);
+  end;
+end;
+
+function TTyFpDebugEngine.PassesBreakpoint(AFileIndex,
+  ALineIndex: Integer): Boolean;
+var
+  Reason: string;
+begin
+  Result := False;
+  with FBreakpoints[AFileIndex] do
+  begin
+    if (Lines[ALineIndex].Condition <> '') and
+      not ConditionHolds(Lines[ALineIndex].Condition, Reason) then
+      Exit(True);
+    if (Lines[ALineIndex].Condition <> '') and (Reason <> '') then
+    begin
+      FStop.ExceptionText := Reason;
+      Exit;
+    end;
+    Inc(Hits[ALineIndex]);
+    Result := Hits[ALineIndex] <= Lines[ALineIndex].PassCount;
+  end;
 end;
 
 procedure TTyFpDebugEngine.HandleLaunch(const ARequest: TTyDebugRequest);
@@ -535,6 +662,9 @@ begin
   end;
   FreeController;
   CreateController;
+  for Index := 0 to High(FBreakpoints) do
+    for Mark := 0 to High(FBreakpoints[Index].Hits) do
+      FBreakpoints[Index].Hits[Mark] := 0;
   FExited := False;
   FExitCode := 0;
   FController.ExecutableFilename := Launch.ExecutablePath;
@@ -585,7 +715,8 @@ end;
 
 procedure TTyFpDebugEngine.HandleBreakpoints(const ARequest: TTyDebugRequest);
 var
-  At, LineIndex: Integer;
+  At, Known, LineIndex: Integer;
+  Hits: array of Integer;
   Reason: string;
   Requested, States: TTyDebugBreakpointSet;
   Response: TTyDebugResponse;
@@ -602,14 +733,89 @@ begin
     SetLength(FBreakpoints, At + 1);
     FBreakpoints[At].FileName := Requested.FileName;
   end;
-  SetLength(FBreakpoints[At].Lines, Length(Requested.Lines));
+  Hits := nil;
+  SetLength(Hits, Length(Requested.Lines));
   for LineIndex := 0 to High(Requested.Lines) do
-    FBreakpoints[At].Lines[LineIndex] := Requested.Lines[LineIndex].Line;
+    for Known := 0 to High(FBreakpoints[At].Lines) do
+      if (FBreakpoints[At].Lines[Known].Line =
+        Requested.Lines[LineIndex].Line) and
+        (FBreakpoints[At].Lines[Known].Condition =
+        Requested.Lines[LineIndex].Condition) and
+        (FBreakpoints[At].Lines[Known].PassCount =
+        Requested.Lines[LineIndex].PassCount) then
+        Hits[LineIndex] := FBreakpoints[At].Hits[Known];
+  FBreakpoints[At].Lines := Requested.Lines;
+  FBreakpoints[At].Hits := Hits;
   ApplyBreakpoints(At);
   States := BreakpointStates(At);
   Response := Answer(ARequest);
   Response.Payload := EncodeDebugBreakpointSet(States);
   FWriter.Send(Response);
+end;
+
+procedure TTyFpDebugEngine.HandleExceptions(
+  const ARequest: TTyDebugRequest);
+var
+  Asked: TTyDebugExceptions;
+  Reason: string;
+begin
+  if not DecodeDebugExceptions(ARequest.Payload, Asked, Reason) then
+  begin
+    Refuse(ARequest, Reason);
+    Exit;
+  end;
+  FExceptions := Asked;
+  FWriter.Send(Answer(ARequest));
+end;
+
+procedure TTyFpDebugEngine.DropRunTo;
+begin
+  if Assigned(FRunToBreakpoint) then
+  begin
+    if ProcessAlive then
+      FController.CurrentProcess.RemoveBreak(FRunToBreakpoint);
+    FreeAndNil(FRunToBreakpoint);
+  end;
+  FRunToFile := '';
+  FRunToLine := 0;
+end;
+
+procedure TTyFpDebugEngine.HandleRunTo(const ARequest: TTyDebugRequest);
+var
+  Asked: TTyDebugBreakpointSet;
+  Reason: string;
+  Response: TTyDebugResponse;
+begin
+  if not DecodeDebugBreakpointSet(ARequest.Payload, Asked, Reason) or
+    (Length(Asked.Lines) <> 1) then
+  begin
+    Refuse(ARequest, Reason);
+    Exit;
+  end;
+  DropRunTo;
+  if not ProcessAlive then
+  begin
+    FRunToFile := Asked.FileName;
+    FRunToLine := Asked.Lines[0].Line;
+    FWriter.Send(Answer(ARequest));
+    Exit;
+  end;
+  FRunToBreakpoint := FController.CurrentProcess.AddBreak(Asked.FileName,
+    Asked.Lines[0].Line);
+  if not Assigned(FRunToBreakpoint) or
+    (FRunToBreakpoint.State = bksFailed) then
+  begin
+    DropRunTo;
+    Refuse(ARequest, Format(EngineNoCodeFormat, [Asked.Lines[0].Line]));
+    Exit;
+  end;
+  if FStopThreadId <> 0 then
+    FController.CurrentThreadId := FStopThreadId;
+  Response := Answer(ARequest);
+  Response.Reason := EngineResumed;
+  FWriter.Send(Response);
+  RunUntilStop;
+  ReportStop;
 end;
 
 procedure TTyFpDebugEngine.HandleResume(const ARequest: TTyDebugRequest);
@@ -755,32 +961,27 @@ begin
   FWriter.Send(Response);
 end;
 
-procedure TTyFpDebugEngine.HandleEvaluate(const ARequest: TTyDebugRequest);
+function TTyFpDebugEngine.TryEvaluate(AThread: TDbgThread; AFrame: Integer;
+  const AExpression: string; out AValue: TTyDebugValue;
+  out AReason: string): Boolean;
 var
   Expression: TFpPascalExpression;
   Printer: TFpPascalPrettyPrinter;
-  Response: TTyDebugResponse;
-  Result_: TTyDebugValue;
   Scope: TFpDbgSymbolScope;
   Text, TypeName: string;
-  Thread: TDbgThread;
   Value: TFpValue;
 begin
-  Thread := StopThread;
-  if not Assigned(Thread) then
-  begin
-    Refuse(ARequest, EngineNoProgram);
-    Exit;
-  end;
-  Scope := FController.CurrentProcess.FindSymbolScope(Thread.ID,
-    ARequest.FrameId);
-  Expression := TFpPascalExpression.Create(ARequest.Payload, Scope, True);
+  Result := False;
+  AReason := '';
+  AValue := Default(TTyDebugValue);
+  Scope := FController.CurrentProcess.FindSymbolScope(AThread.ID, AFrame);
+  Expression := TFpPascalExpression.Create(AExpression, Scope, True);
   try
     Expression.Parse;
     Value := Expression.ResultValue;
     if not Expression.Valid or (Value = nil) then
     begin
-      Refuse(ARequest, ErrorHandler.ErrorAsString(Expression.Error));
+      AReason := ErrorHandler.ErrorAsString(Expression.Error);
       Exit;
     end;
     Printer := TFpPascalPrettyPrinter.Create(Scope.SizeOfAddress);
@@ -793,19 +994,318 @@ begin
     end;
     if IsError(Value.LastError) then
     begin
-      Refuse(ARequest, ErrorHandler.ErrorAsString(Value.LastError));
+      AReason := ErrorHandler.ErrorAsString(Value.LastError);
       Exit;
     end;
     if not GetTypeName(TypeName, Value.TypeInfo) then
       TypeName := '';
-    Result_.Value := CutValue(Text);
-    Result_.TypeName := TypeName;
+    AValue.Value := CutValue(Text);
+    AValue.TypeName := TypeName;
+    Result := True;
   finally
     Expression.Free;
     Scope.ReleaseReference;
   end;
+end;
+
+procedure TTyFpDebugEngine.HandleEvaluate(const ARequest: TTyDebugRequest);
+var
+  Reason: string;
+  Response: TTyDebugResponse;
+  Thread: TDbgThread;
+  Value: TTyDebugValue;
+begin
+  Thread := StopThread;
+  if not Assigned(Thread) then
+  begin
+    Refuse(ARequest, EngineNoProgram);
+    Exit;
+  end;
+  if not TryEvaluate(Thread, ARequest.FrameId, ARequest.Payload, Value,
+    Reason) then
+  begin
+    Refuse(ARequest, Reason);
+    Exit;
+  end;
   Response := Answer(ARequest);
-  Response.Payload := EncodeDebugValue(Result_);
+  Response.Payload := EncodeDebugValue(Value);
+  FWriter.Send(Response);
+end;
+
+function UnquotedCharacter(const AText: string;
+  out AValue: UnicodeString): Boolean;
+var
+  Code: Integer;
+  Text: string;
+begin
+  Text := AText;
+  if (Length(AText) >= 3) and (AText[1] = '''') and
+    (AText[Length(AText)] = '''') then
+    Text := Copy(AText, 2, Length(AText) - 2);
+  if Text = '''''' then
+    Text := '''';
+  AValue := UTF8Decode(Text);
+  if (Length(AText) > 1) and (AText[1] = '#') and
+    TryStrToInt(Copy(AText, 2, MaxInt), Code) and (Code >= 0) and
+    (Code <= High(Word)) then
+    AValue := WideChar(Code);
+  Result := Length(AValue) = 1;
+end;
+
+function TTyFpDebugEngine.TryAssign(AThread: TDbgThread; AFrame: Integer;
+  const AAssignment: TTyDebugAssignment; out AReason: string): Boolean;
+var
+  Asked: TTyDebugValue;
+  Expression: TFpPascalExpression;
+  Scope: TFpDbgSymbolScope;
+  Target: TFpValue;
+
+  function WholeText: string;
+  var
+    Ignored: Int64;
+    IgnoredToo: QWord;
+  begin
+    Result := Trim(AAssignment.Value);
+    if not TryStrToInt64(Result, Ignored) and
+      not TryStrToQWord(Result, IgnoredToo) and
+      TryEvaluate(AThread, AFrame, Result, Asked, AReason) then
+      Result := Asked.Value;
+    AReason := '';
+  end;
+
+  function TryPlace(ALargest: Integer; out ASize: Integer): Boolean;
+  var
+    Size: TFpDbgValueSize;
+  begin
+    ASize := 0;
+    Result := IsTargetAddr(Target.Address) and Target.GetSize(Size) and
+      (Size.Size > 0) and (Size.Size <= ALargest);
+    if Result then
+      ASize := Size.Size
+    else
+      AReason := EngineNotWritten;
+  end;
+
+  function WriteOrdinal(const AOrdinal: QWord): Boolean;
+  var
+    Size: Integer;
+  begin
+    if not IsTargetAddr(Target.Address) then
+    begin
+      Target.AsCardinal := AOrdinal;
+      Exit(True);
+    end;
+    Result := TryPlace(SizeOf(AOrdinal), Size);
+    if not Result then
+      Exit;
+    Result := FController.CurrentProcess.WriteData(Target.Address.Address,
+      Size, AOrdinal);
+    if not Result then
+      AReason := EngineNotWritten;
+  end;
+
+  function Bits: Integer;
+  var
+    Size: TFpDbgValueSize;
+  begin
+    Result := 64;
+    if Target.GetSize(Size) and (Size.Size > 0) and (Size.Size < 8) then
+      Result := Size.Size * 8;
+  end;
+
+  function WriteWhole: Boolean;
+  var
+    Signed: Int64;
+    Unsigned: QWord;
+  begin
+    if Target.Kind = skInteger then
+    begin
+      Result := TryStrToInt64(WholeText, Signed) and ((Bits = 64) or
+        ((Signed >= -(Int64(1) shl (Bits - 1))) and
+        (Signed < Int64(1) shl (Bits - 1))));
+      if Result then
+        Result := WriteOrdinal(QWord(Signed));
+    end
+    else
+    begin
+      Result := TryStrToQWord(WholeText, Unsigned) and ((Bits = 64) or
+        (Unsigned < QWord(1) shl Bits));
+      if Result then
+        Result := WriteOrdinal(Unsigned);
+    end;
+  end;
+
+  function TryOrdinal(AType: TFpSymbol; const AName: string;
+    out AOrdinal: QWord): Boolean;
+  var
+    Index: Integer;
+    Known: TFpSymbol;
+  begin
+    Result := False;
+    AOrdinal := 0;
+    if AType = nil then
+      Exit;
+    for Index := 0 to AType.NestedSymbolCount - 1 do
+    begin
+      Known := AType.NestedSymbol[Index];
+      if Assigned(Known) and SameText(Known.Name, Trim(AName)) then
+      begin
+        AOrdinal := QWord(Known.OrdinalValue);
+        Exit(True);
+      end;
+    end;
+  end;
+
+  function WriteEnumeration(const AName: string): Boolean;
+  var
+    Ordinal: QWord;
+  begin
+    Result := TryOrdinal(Target.TypeInfo, AName, Ordinal) and
+      WriteOrdinal(Ordinal);
+  end;
+
+  function WriteCharacter: Boolean;
+  var
+    Letter: UnicodeString;
+  begin
+    Result := UnquotedCharacter(AAssignment.Value, Letter) and
+      ((Bits > 8) or (Ord(Letter[1]) < 128)) and
+      WriteOrdinal(Ord(Letter[1]));
+  end;
+
+  function WriteSet(const AText: string): Boolean;
+  var
+    Bits: array[0..31] of Byte;
+    Name_: string;
+    Ordinal: QWord;
+    Size: Integer;
+  begin
+    Result := (Length(AText) >= 2) and (AText[1] = '[') and
+      (AText[Length(AText)] = ']') and (Target.TypeInfo <> nil) and
+      TryPlace(SizeOf(Bits), Size);
+    if not Result then
+      Exit;
+    FillChar(Bits, SizeOf(Bits), 0);
+    for Name_ in Copy(AText, 2, Length(AText) - 2).Split([',']) do
+    begin
+      if Trim(Name_) = '' then
+        Continue;
+      if not TryOrdinal(Target.TypeInfo.TypeInfo, Name_, Ordinal) or
+        (Ordinal >= QWord(Size) * 8) then
+        Exit(False);
+      Bits[Ordinal div 8] := Bits[Ordinal div 8] or (1 shl (Ordinal mod 8));
+    end;
+    Result := FController.CurrentProcess.WriteData(Target.Address.Address,
+      Size, Bits);
+  end;
+
+  function WriteFloat: Boolean;
+  var
+    AsDouble: Double;
+    AsSingle: Single;
+    Format_: TFormatSettings;
+    Size: Integer;
+  begin
+    Format_ := DefaultFormatSettings;
+    Format_.DecimalSeparator := '.';
+    Result := TryStrToFloat(Trim(AAssignment.Value), AsDouble, Format_);
+    if not Result then
+      Exit;
+    if not TryPlace(SizeOf(Double), Size) then
+      Exit(False);
+    AsSingle := AsDouble;
+    if Size = SizeOf(Double) then
+      Result := FController.CurrentProcess.WriteData(Target.Address.Address,
+        SizeOf(Double), AsDouble)
+    else if Size = SizeOf(Single) then
+      Result := FController.CurrentProcess.WriteData(Target.Address.Address,
+        SizeOf(Single), AsSingle)
+    else
+    begin
+      AReason := EngineNotAssignable;
+      Exit(False);
+    end;
+    if not Result then
+      AReason := EngineNotWritten;
+  end;
+
+var
+  Text: string;
+begin
+  Result := False;
+  AReason := '';
+  Scope := FController.CurrentProcess.FindSymbolScope(AThread.ID, AFrame);
+  Expression := TFpPascalExpression.Create(AAssignment.Expression, Scope,
+    True);
+  try
+    Expression.Parse;
+    Target := Expression.ResultValue;
+    if not Expression.Valid or (Target = nil) then
+    begin
+      AReason := ErrorHandler.ErrorAsString(Expression.Error);
+      Exit;
+    end;
+    Text := Trim(AAssignment.Value);
+    case Target.Kind of
+      skInteger, skCardinal, skPointer:
+        Result := WriteWhole;
+      skBoolean:
+        begin
+          Result := SameText(Text, 'true') or SameText(Text, 'false');
+          if Result then
+            Result := WriteOrdinal(Ord(SameText(Text, 'true')));
+        end;
+      skChar:
+        Result := WriteCharacter;
+      skEnum:
+        Result := WriteEnumeration(Text);
+      skSet:
+        Result := WriteSet(Text);
+      skFloat:
+        Result := WriteFloat;
+    else
+      AReason := EngineNotAssignable;
+    end;
+    if Result and IsError(Target.LastError) then
+    begin
+      Result := False;
+      AReason := Format(EngineNotWrittenFormat, [AAssignment.Value,
+        ErrorHandler.ErrorAsString(Target.LastError)]);
+    end
+    else if not Result and (AReason = '') then
+      AReason := Format(EngineBadValueFormat, [AAssignment.Value]);
+  finally
+    Expression.Free;
+    Scope.ReleaseReference;
+    if FController.CurrentProcess.GlobalCache <> nil then
+      FController.CurrentProcess.GlobalCache.Clear;
+  end;
+end;
+
+procedure TTyFpDebugEngine.HandleSetValue(const ARequest: TTyDebugRequest);
+var
+  Assignment: TTyDebugAssignment;
+  Reason: string;
+  Response: TTyDebugResponse;
+  Thread: TDbgThread;
+  Value: TTyDebugValue;
+begin
+  Thread := StopThread;
+  if not Assigned(Thread) then
+  begin
+    Refuse(ARequest, EngineNoProgram);
+    Exit;
+  end;
+  if not DecodeDebugAssignment(ARequest.Payload, Assignment, Reason) or
+    not TryAssign(Thread, ARequest.FrameId, Assignment, Reason) or
+    not TryEvaluate(Thread, ARequest.FrameId, Assignment.Expression, Value,
+    Reason) then
+  begin
+    Refuse(ARequest, Reason);
+    Exit;
+  end;
+  Response := Answer(ARequest);
+  Response.Payload := EncodeDebugValue(Value);
   FWriter.Send(Response);
 end;
 
@@ -874,6 +1374,7 @@ begin
     FWriter.Send(Response);
     Exit;
   end;
+  DropRunTo;
   Inc(FEpoch);
   if FStop.Reason = dsrPause then
     Thread := FController.CurrentProcess.MainThread
@@ -909,7 +1410,32 @@ begin
   end;
 end;
 
-procedure TTyFpDebugEngine.DecodePascalException;
+function TTyFpDebugEngine.IsIgnoredException(AObject: TDBGPtr;
+  AContext: TFpDbgLocationContext;
+  AClassMap: TFpDwarfFreePascalSymbolClassMap): Boolean;
+const
+  DeepestClass = 50;
+var
+  Ignored, Name_: string;
+  Level: Integer;
+begin
+  Result := False;
+  if (AObject = 0) or not Assigned(AClassMap) or
+    (Length(FExceptions.Ignored) = 0) then
+    Exit;
+  for Level := 0 to DeepestClass do
+  begin
+    Name_ := '';
+    if not TTyClassNames.OfInstance(AObject, AContext, Name_, Level) or
+      (Name_ = '') then
+      Exit;
+    for Ignored in FExceptions.Ignored do
+      if SameText(Ignored, Name_) then
+        Exit(True);
+  end;
+end;
+
+function TTyFpDebugEngine.DecodePascalException: Boolean;
 var
   ClassMap: TFpDwarfFreePascalSymbolClassMap;
   ClassName_, Message_: string;
@@ -931,6 +1457,9 @@ begin
   Message_ := '';
   ClassMap := TFpDwarfFreePascalSymbolClassMap.GetInstanceForDbgInfo(
     Process.DbgInfo);
+  Result := not IsIgnoredException(ObjectAddress, Context, ClassMap);
+  if not Result then
+    Exit;
   if (ObjectAddress <> 0) and Assigned(ClassMap) then
   begin
     ClassMap.GetInstanceClassNameFromPVmt(ObjectAddress, Context, 8,
@@ -970,6 +1499,9 @@ begin
   FreeAndNil(FRaiseBreakpoint);
   FRaiseBreakpoint := FController.CurrentProcess.AddBreak(
     'FPC_RAISEEXCEPTION');
+  if FRunToFile <> '' then
+    FRunToBreakpoint := FController.CurrentProcess.AddBreak(FRunToFile,
+      FRunToLine);
   AContinue := True;
 end;
 
@@ -977,6 +1509,8 @@ procedure TTyFpDebugEngine.DoHitBreakpoint(var AContinue: Boolean;
   const ABreakpoint: TFpDbgBreakpoint; AnEventType: TFPDEvent;
   AMoreHitEventsPending: Boolean);
 var
+  FileIndex, LineIndex: Integer;
+  IsOurs: Boolean;
   Request: TTyDebugRequest;
 begin
   if FTerminating then
@@ -990,7 +1524,7 @@ begin
     begin
       FQuickPause := False;
       while TakeBreakpointRequest(Request) do
-        HandleBreakpoints(Request);
+        Handle(Request);
     end;
     if FPauseRequested then
     begin
@@ -1004,13 +1538,27 @@ begin
   end;
   if Assigned(ABreakpoint) and (ABreakpoint = FRaiseBreakpoint) then
   begin
-    DecodePascalException;
+    if FExceptions.Stop and DecodePascalException then
+      FStopDecided := True;
+    AContinue := not FStopDecided;
+    Exit;
+  end;
+  if Assigned(ABreakpoint) and (ABreakpoint = FRunToBreakpoint) then
+  begin
+    if not FStopDecided then
+      FStop.Reason := dsrCursor;
     FStopDecided := True;
     AContinue := False;
     Exit;
   end;
-  if IsUserBreakpoint(ABreakpoint) or
-    (AnEventType = deHardCodedBreakpoint) then
+  IsOurs := TryUserBreakpoint(ABreakpoint, FileIndex, LineIndex);
+  if IsOurs and not FStopDecided and
+    PassesBreakpoint(FileIndex, LineIndex) then
+  begin
+    AContinue := True;
+    Exit;
+  end;
+  if IsOurs or (AnEventType = deHardCodedBreakpoint) then
   begin
     if not FStopDecided then
       FStop.Reason := dsrBreakpoint;
@@ -1032,7 +1580,7 @@ end;
 procedure TTyFpDebugEngine.DoException(var AContinue: Boolean;
   const AExceptionClass, AExceptionMessage: string);
 begin
-  if FTerminating then
+  if FTerminating or not FExceptions.Stop then
   begin
     AContinue := True;
     Exit;

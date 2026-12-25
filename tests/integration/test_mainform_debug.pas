@@ -289,9 +289,14 @@ begin
   AssertEquals('an expression evaluates in the view', '12',
     Trim(FForm.DebugFrame.ValueLabel.Caption));
   FForm.DebugFrame.StepOverButton.Click;
-  AssertTrue('a step runs', DriveUntil(dcsRunning) or
-    (FForm.Controller.DebugState = dcsStopped));
-  AssertTrue('and stops', DriveUntil(dcsStopped));
+  Deadline := GetTickCount64 + DebugTimeoutMs;
+  while (FForm.Controller.DebugStop.Line = Line) and
+    (GetTickCount64 < Deadline) do
+  begin
+    FForm.Poll;
+    Sleep(10);
+  end;
+  AssertTrue('a step runs and stops', DriveUntil(dcsStopped));
   AssertEquals('the current line moves', EditorMarkCurrent, MarkKindAt(Line + 1));
   AssertEquals('leaving the breakpoint marked', EditorMarkBreakpoint,
     MarkKindAt(Line));

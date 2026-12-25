@@ -17,7 +17,8 @@ const
 type
   TTyDebugVerb = (dbgUnknown, dbgLaunch, dbgBreak, dbgContinue, dbgStack,
     dbgVariables, dbgEvaluate, dbgTerminate, dbgPause, dbgStepOver,
-    dbgStepInto, dbgStepOut, dbgBreakpoints);
+    dbgStepInto, dbgStepOut, dbgBreakpoints, dbgRunTo, dbgSetValue,
+    dbgExceptions);
 
   TTyDebugEvent = (dbeNone, dbeStopped, dbeExited, dbeBreakpoints);
 
@@ -76,7 +77,7 @@ const
   DebugVerbNames: array[TTyDebugVerb] of string =
     ('unknown', 'launch', 'break', 'continue', 'stack',
     'variables', 'evaluate', 'terminate', 'pause', 'step-over', 'step-into',
-    'step-out', 'breakpoints');
+    'step-out', 'breakpoints', 'run-to', 'set-value', 'exceptions');
   DebugEventNames: array[TTyDebugEvent] of string =
     ('', 'stopped', 'exited', 'breakpoints');
   DebugOutcomeNames: array[TTyDebugOutcome] of string =
