@@ -796,6 +796,8 @@ The daily gaps to Delphi and Lazarus have their rulings in their design. Buildin
   comes from another process and the window waits for none — cost if wrong: the dialog stays open until the answer.
 - Ruling: what a class without debug information hides is said in a line of its own, and the fields of the nearest known
   ancestor follow — cost if wrong: one line.
+- Ruling: the chosen frame of the call stack is bold and has no arrow — an icon in a tree is only as wide as its indent
+  (R45) — cost if wrong: one column with a mark.
 - Ruling: a breakpoint counts a hit when its condition held, and names the count of the present session — cost if wrong:
   one counter more.
 - Ruling: the debugger keeps its own width of the side bar, 360 at first — its lines are wider than those of the other
