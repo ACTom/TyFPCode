@@ -601,9 +601,9 @@ begin
     FTextDialog.AnswerWith(nil, FText.CloseButton);
   end;
   if Reason <> '' then
-    FText.TextMemo.Text := Reason
+    FText.WholeText.Text := Reason
   else
-    FText.TextMemo.Text := UnquotedText(Text);
+    FText.WholeText.Text := UnquotedText(Text);
   FTextDialog.Open(FTextOf);
 end;
 

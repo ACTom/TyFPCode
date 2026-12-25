@@ -640,13 +640,14 @@ begin
   AssertTrue('a text has a window', FView.ShowTextItem.Enabled);
   FView.ShowTextItem.Click;
   PollFor('its window', @TextWindowIsOpen);
-  AssertEquals('a line', Trim(Form.DebugDesk.TextFrame.TextMemo.Text));
+  AssertEquals('a line', Trim(Form.DebugDesk.TextFrame.WholeText.Text));
   Form.DebugDesk.TextDialog.Close;
   OpenMenuAt(FView, 'Long');
   FView.ShowTextItem.Click;
   PollFor('its window again', @TextWindowIsOpen);
+  KeepPictureOf(Form.DebugDesk.TextDialog, 'debug-text');
   AssertEquals('all of it', 300, Length(Trim(
-    Form.DebugDesk.TextFrame.TextMemo.Text)));
+    Form.DebugDesk.TextFrame.WholeText.Text)));
   OpenMenuAt(FView, 'Turn');
   AssertFalse('a number has none', FView.ShowTextItem.Enabled);
 end;

@@ -6,7 +6,7 @@ object TyTextFrame: TTyTextFrame
   ClientHeight = 320
   ClientWidth = 520
   TabOrder = 0
-  object TextMemo: TTyMemo
+  object WholeText: TTyRichEdit
     Left = 12
     Height = 264
     Top = 12
@@ -15,7 +15,9 @@ object TyTextFrame: TTyTextFrame
     BorderSpacing.Left = 12
     BorderSpacing.Top = 12
     BorderSpacing.Right = 12
+    ColorMode = rcmTheme
     ReadOnly = True
+    PlainText = True
     ScrollBars = ssAutoBoth
     TabOrder = 0
   end

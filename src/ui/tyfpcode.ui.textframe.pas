@@ -6,11 +6,11 @@ interface
 
 uses
   Classes, SysUtils, Controls, tyControls.Frame, tyControls.Panel,
-  tyControls.Button, tyControls.Memo;
+  tyControls.Button, tyControls.RichEdit;
 
 type
   TTyTextFrame = class(TTyFrame)
-    TextMemo: TTyMemo;
+    WholeText: TTyRichEdit;
     ButtonRow: TTyPanel;
     CloseButton: TTyButton;
   end;
