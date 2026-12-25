@@ -488,6 +488,8 @@ begin
 end;
 
 procedure TMergeTests.ASideInAnotherEncodingIsRefused;
+const
+  Chinese: array[0..3] of Byte = ($D6, $D0, $CE, $C4);
 var
   Base, Ours, Theirs: UTF8String;
   ErrorText: string;
@@ -499,8 +501,11 @@ begin
   Snapshot := RefreshRepo(ErrorText);
   AssertTrue(ErrorText, Assigned(Snapshot) and FProvider.ConflictInputs(
     Snapshot, 'merge.txt', Base, Ours, Theirs, ErrorText));
+  Theirs := 'theirs    '#10;
+  Move(Chinese, Theirs[7], SizeOf(Chinese));
+  AssertEquals('the bytes of the side are no UTF-8', $D6, Ord(Theirs[7]));
   Session := TTyMergeSession.Create(FProvider, FStore, Snapshot,
-    'merge.txt', Base, Ours, 'theirs '#$D6#$D0#$CE#$C4#10);
+    'merge.txt', Base, Ours, Theirs);
   try
     Session.UpdateResult('both'#10);
     AssertFalse('nothing is written', Session.ResolveAndStage(ErrorText));
