@@ -10,7 +10,7 @@ uses
   tyfpcode.ui.designcanvas, tyfpcode.design.scene,
   tyControls.Form, tyControls.Panel, tyControls.Button, tyControls.GlyphButtons,
   tyControls.Menu, tyControls.Edit, tyControls.ComboBox, tyControls.ListBox,
-  tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
+  tyControls.StatusBar, tyControls.Memo,
   tyControls.ActivityIndicator, tyControls.Types,
   tyControls.ToolWindows, tyControls.ToolWindows.Manager, tyControls.TreeView,
   tyControls.Icons.Lucide, tyControls.PageControl, tyControls.TabSheet,
@@ -196,7 +196,6 @@ type
     FRelaunchOffered: Boolean;
     FRelaunchRequested: Boolean;
     FRelaunching: Boolean;
-    FOutputSplitter: TTySplitter;
     FProjectsFrame: TTyProjectsFrame;
     FRunBar: TTyRunBarFrame;
     FChoiceFor: string;
@@ -205,7 +204,6 @@ type
       Project, Name: string;
       Kind: TTyProjectNodeKind;
     end;
-    FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
     FRenameAwaiting: TTyRenameStep;
     FRenameClosing: Boolean;
@@ -3201,14 +3199,9 @@ begin
 end;
 
 procedure TMainForm.ApplyLayout;
-var
-  BottomHidden: Boolean;
 begin
   if not Assigned(FLayout) then
     Exit;
-  BottomHidden := FLayout.BottomCollapsed;
-  FOutputSplitter.Visible := not BottomHidden;
-  FProjectSplitter.Visible := not FLayout.LeftCollapsed;
   if Assigned(FCodeHost) then
     FCodeHost.Align := alClient;
   if Assigned(FRefactorPreviewWin) and
@@ -3217,16 +3210,16 @@ begin
   FBottomBarBusy := True;
   try
   if Assigned(FBottomBar) and Assigned(FOutputWin) then
-    if (FLayout.ActivePage = LayoutPageOutput) and not BottomHidden then
+    if (FLayout.ActivePage = LayoutPageOutput) and not FLayout.BottomCollapsed then
       FBottomBar.ActiveWindow := FOutputWin;
   if Assigned(FBottomBar) and Assigned(FProblemsWin) then
-    if (FLayout.ActivePage = LayoutPageProblems) and not BottomHidden then
+    if (FLayout.ActivePage = LayoutPageProblems) and not FLayout.BottomCollapsed then
       FBottomBar.ActiveWindow := FProblemsWin;
   if Assigned(FBottomBar) and Assigned(FTerminalWin) then
-    if (FLayout.ActivePage = LayoutPageTerminal) and not BottomHidden then
+    if (FLayout.ActivePage = LayoutPageTerminal) and not FLayout.BottomCollapsed then
       FBottomBar.ActiveWindow := FTerminalWin;
   if Assigned(FBottomBar) and Assigned(FTasksWin) then
-    if (FLayout.ActivePage = LayoutPageTasks) and not BottomHidden then
+    if (FLayout.ActivePage = LayoutPageTasks) and not FLayout.BottomCollapsed then
       FBottomBar.ActiveWindow := FTasksWin;
   finally
     FBottomBarBusy := False;
@@ -3389,16 +3382,6 @@ begin
   FProblemsFrame.CopyItem.OnClick := @HandleProblemCopy;
   FProblemsFrame.AddUnitItem.OnClick := @HandleProblemAddUnit;
 
-  FOutputSplitter := TTySplitter.Create(Self);
-  FOutputSplitter.Name := 'OutputSplitter';
-  FOutputSplitter.Caption := '';
-  FOutputSplitter.Parent := Surface;
-  FOutputSplitter.Height := 5;
-  FOutputSplitter.Top := FStatusBar.Top - FOutputSplitter.Height;
-  FOutputSplitter.Align := alBottom;
-  FOutputSplitter.MinSize := 120;
-
-
   FTasksFrame := TTyTasksFrame.Create(Self);
   FTasksFrame.Name := 'TasksFrame';
   FTasksFrame.Parent := Surface;
@@ -3456,14 +3439,6 @@ begin
   FFilesFrame.Parent := Surface;
   FFilesFrame.Align := alClient;
   FFilesFrame.OnOpenFile := @HandleFilesOpen;
-
-  FProjectSplitter := TTySplitter.Create(Self);
-  FProjectSplitter.Name := 'ProjectSplitter';
-  FProjectSplitter.Caption := '';
-  FProjectSplitter.Parent := Surface;
-  FProjectSplitter.Align := alLeft;
-  FProjectSplitter.MinSize := 120;
-
 
   FSearchFrame := TTySearchFrame.Create(Self);
   FSearchFrame.Name := 'SearchFrame';

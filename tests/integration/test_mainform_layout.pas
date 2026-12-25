@@ -44,7 +44,6 @@ const
   OutputHostName = 'OutputHost';
   OutputWinName = 'OutputWin';
   BottomBarName = 'BottomBar';
-  OutputSplitterName = 'OutputSplitter';
 
 function TMainFormLayoutTests.ChildNamed(const AName: string): TControl;
 var
@@ -102,9 +101,7 @@ end;
 
 function TMainFormLayoutTests.CaptionsReported: string;
 begin
-  Result := StatusBarName + '=[' + ChildNamed(StatusBarName).Caption +
-    '] ' + OutputSplitterName + '=[' +
-    ChildNamed(OutputSplitterName).Caption + ']';
+  Result := StatusBarName + '=[' + ChildNamed(StatusBarName).Caption + ']';
 end;
 
 procedure TMainFormLayoutTests.SetUp;
@@ -125,9 +122,9 @@ begin
   AssertTrue('the status bar keeps a themed height of ' +
     IntToStr(ChildNamed(StatusBarName).Height),
     ChildNamed(StatusBarName).Height > 0);
-  AssertTrue(BottomsReported('the status bar is ordered below its splitter',
-    StatusBarName, OutputSplitterName),
-    ChildBottom(StatusBarName) > ChildBottom(OutputSplitterName));
+  AssertTrue(BottomsReported('the status bar is ordered below the panel',
+    StatusBarName, BottomBarName),
+    ChildBottom(StatusBarName) > ChildBottom(BottomBarName));
 end;
 
 procedure TMainFormLayoutTests.OutputHostSitsAboveTheStatusBar;
@@ -145,7 +142,7 @@ var
   Index: Integer;
 begin
   AssertEquals('naming a workbench child for tests must not caption it',
-    StatusBarName + '=[] ' + OutputSplitterName + '=[]', CaptionsReported);
+    StatusBarName + '=[]', CaptionsReported);
   FForm.Poll;
   StatusBar := ChildNamed(StatusBarName) as TTyStatusBar;
   AssertTrue('the status bar reports items of its own',
