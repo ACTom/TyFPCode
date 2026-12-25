@@ -32,6 +32,7 @@ type
   TMainFormShellTabTests = class(TTestCase)
   private
     FForm: TQueuedTerminalMainForm;
+    FKept: TKeptSettings;
     FRoot: string;
     function Button: TTyDropDownButton;
     function Last: TQueuedTerminalProvider;
@@ -143,6 +144,7 @@ procedure TMainFormShellTabTests.SetUp;
 begin
   inherited SetUp;
   QueuedTerminalProviders := nil;
+  FKept := TKeptSettings.Create;
   FRoot := IncludeTrailingPathDelimiter(CreateTestDirectory('shelltabs'));
   FForm := TQueuedTerminalMainForm.Create(nil);
   FForm.Show;
@@ -153,6 +155,8 @@ var
   Failed: string;
 begin
   FreeAndNil(FForm);
+  FKept.PutBack;
+  FreeAndNil(FKept);
   RemoveTestTree(FRoot, GetTickCount64 + 30000, Failed);
   inherited TearDown;
 end;

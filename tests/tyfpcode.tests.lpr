@@ -7,6 +7,7 @@ uses
   Interfaces,
   Classes, SysUtils, Windows, Process, Forms,
   consoletestrunner,
+  tyfpcode.core.settings,
   test_support,
   test_designerharness,
   test_design_support,
@@ -262,7 +263,8 @@ uses
   test_mainform_toolwindow,
   test_mainform_terminallinks,
   test_tabbodies,
-  test_mainform_tabkinds;
+  test_mainform_tabkinds,
+  test_leftovers;
 
 {$R *.res}
 const
@@ -437,6 +439,7 @@ begin
   if TryRunAsFakeFpc then
     Halt(0);
   Forms.Application.Initialize;
+  SysUtils.DeleteFile(TyFPCodeUserDataDirectory + UserSettingsFileName);
   Runner := TTestRunner.Create(nil);
   try
     Runner.Initialize;

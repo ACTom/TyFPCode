@@ -10,6 +10,17 @@ uses
 const
   TestTreeRemovalDeadlineMs = QWord(30000);
 
+type
+  TKeptSettings = class
+  private
+    FExisted: Boolean;
+    FPath: string;
+    FText: RawByteString;
+  public
+    constructor Create;
+    procedure PutBack;
+  end;
+
 function TreeContents(const ARoot: string): string;
 function CountOwnedComponents(AOwner: TComponent;
   AClass: TComponentClass): Integer;
@@ -42,7 +53,24 @@ procedure BuildTestConflictRepo(const ARoot: string;
 implementation
 
 uses
-  md5;
+  md5, tyfpcode.core.settings;
+
+constructor TKeptSettings.Create;
+begin
+  inherited Create;
+  FPath := TyFPCodeUserDataDirectory + UserSettingsFileName;
+  FExisted := FileExists(FPath);
+  if FExisted then
+    FText := ReadTestFile(FPath);
+end;
+
+procedure TKeptSettings.PutBack;
+begin
+  if FExisted then
+    WriteTestFile(FPath, FText)
+  else if FileExists(FPath) then
+    SysUtils.DeleteFile(FPath);
+end;
 
 function StartRunningCopyOfTheTests(const APath: string): TProcess;
 var
