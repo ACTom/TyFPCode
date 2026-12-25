@@ -25,9 +25,13 @@ type
     procedure ARenderOfKnownIconsTellsNobody;
     procedure AnotherSizeIsDrawnWhenItIsAskedFor;
     procedure ARowKeepsTheIconItWasGiven;
+    procedure EveryDesignedIconNamesItsSize;
   end;
 
 implementation
+
+uses
+  LCLType, LResources;
 
 const
   NewIcons: array[0..4] of string = ('anchor', 'apple', 'award', 'axe',
@@ -149,6 +153,111 @@ begin
       TyFPCodeIcons.Images.Names[TyFPCodeIcons.IndexOf(NewIcons[Index])]);
   end;
   AssertEquals('no icon is none', -1, TyFPCodeIcons.IndexOf(''));
+end;
+
+function KeepResourceName(AModule: TFPResourceHMODULE; AType, AName: PChar;
+  AList: PtrInt): LongBool; stdcall;
+begin
+  if PtrUInt(AName) > $FFFF then
+    TStrings(AList).Add(AName);
+  Result := True;
+end;
+
+procedure TIconStoreTests.EveryDesignedIconNamesItsSize;
+const
+  ToolSize = 14;
+  TitleBarSize = 16;
+var
+  Designs: TStringList;
+  Design: string;
+  Seen: Integer;
+
+  procedure Check(AText: TStrings);
+  var
+    Icons, Names, Sizes: TStringList;
+    Line, Trimmed: string;
+    Wanted: Integer;
+  begin
+    Wanted := ToolSize;
+    if (Design = 'TMAINFORM') or (Design = 'TTYRUNBARFRAME') then
+      Wanted := TitleBarSize;
+    Icons := TStringList.Create;
+    Names := TStringList.Create;
+    Sizes := TStringList.Create;
+    try
+      for Line in AText do
+      begin
+        Trimmed := Trim(Line);
+        if (Pos('object ', Trimmed) = 1) or (Pos('inherited ', Trimmed) = 1)
+          or (Pos('inline ', Trimmed) = 1) or (Trimmed = 'item') then
+        begin
+          Names.Add(Trimmed);
+          Icons.Add('');
+          Sizes.Add('0');
+        end
+        else if Pos('GlyphName = ', Trimmed) = 1 then
+          Icons[Icons.Count - 1] := Trimmed
+        else if Pos('GlyphSize = ', Trimmed) = 1 then
+          Sizes[Sizes.Count - 1] := Copy(Trimmed, 13, MaxInt)
+        else if (Trimmed = 'end') or (Trimmed = 'end>') then
+        begin
+          if Icons[Icons.Count - 1] <> '' then
+          begin
+            AssertEquals(Design + ', ' + Names[Names.Count - 1],
+              IntToStr(Wanted), Sizes[Sizes.Count - 1]);
+            Inc(Seen);
+          end;
+          Icons.Delete(Icons.Count - 1);
+          Names.Delete(Names.Count - 1);
+          Sizes.Delete(Sizes.Count - 1);
+        end;
+      end;
+    finally
+      Sizes.Free;
+      Names.Free;
+      Icons.Free;
+    end;
+  end;
+
+  procedure Read_;
+  var
+    Data: TResourceStream;
+    Mark: array[0..3] of Char;
+    Text_: TStringList;
+    Written: TMemoryStream;
+  begin
+    Data := TResourceStream.Create(HInstance, Design, RT_RCDATA);
+    Written := TMemoryStream.Create;
+    Text_ := TStringList.Create;
+    try
+      if (Data.Read(Mark, SizeOf(Mark)) <> SizeOf(Mark)) or
+        (Mark <> 'TPF0') then
+        Exit;
+      Data.Position := 0;
+      LRSObjectBinaryToText(Data, Written);
+      Written.Position := 0;
+      Text_.LoadFromStream(Written);
+      Check(Text_);
+    finally
+      Text_.Free;
+      Written.Free;
+      Data.Free;
+    end;
+  end;
+
+begin
+  Seen := 0;
+  Designs := TStringList.Create;
+  try
+    EnumResourceNames(HInstance, RT_RCDATA, @KeepResourceName,
+      PtrInt(Designs));
+    for Design in Designs do
+      if (Design = 'TMAINFORM') or (Pos('TTY', Design) = 1) then
+        Read_;
+  finally
+    Designs.Free;
+  end;
+  AssertTrue(Format('%d designed icons were looked at', [Seen]), Seen > 35);
 end;
 
 initialization

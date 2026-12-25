@@ -55,6 +55,7 @@ object TyModeBarFrame: TTyModeBarFrame
     BorderSpacing.Bottom = 8
     Caption = ''
     GlyphName = 'check'
+    GlyphSize = 14
     Hint = 'Take the name'
     ShowCaption = False
     ShowHint = True
@@ -71,6 +72,7 @@ object TyModeBarFrame: TTyModeBarFrame
     BorderSpacing.Bottom = 8
     Caption = ''
     GlyphName = 'x'
+    GlyphSize = 14
     Hint = 'Leave it'
     ShowCaption = False
     ShowHint = True
@@ -88,6 +90,7 @@ object TyModeBarFrame: TTyModeBarFrame
     BorderSpacing.Bottom = 8
     Caption = ''
     GlyphName = 'plus'
+    GlyphSize = 14
     Hint = 'Add a build mode with the options shown'
     ShowCaption = False
     ShowHint = True
@@ -103,6 +106,7 @@ object TyModeBarFrame: TTyModeBarFrame
     BorderSpacing.Bottom = 8
     Caption = ''
     GlyphName = 'pencil'
+    GlyphSize = 14
     Hint = 'Rename the build mode'
     ShowCaption = False
     ShowHint = True
@@ -118,6 +122,7 @@ object TyModeBarFrame: TTyModeBarFrame
     BorderSpacing.Bottom = 8
     Caption = ''
     GlyphName = 'trash-2'
+    GlyphSize = 14
     Hint = 'Remove the build mode'
     ShowCaption = False
     ShowHint = True

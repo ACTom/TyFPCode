@@ -63,6 +63,7 @@ object TyAnchorEditorFrame: TTyAnchorEditorFrame
       BorderSpacing.Top = 3
       Caption = ''
       GlyphName = 'x'
+      GlyphSize = 14
       ShowCaption = False
       ShowHint = True
       StyleClass = 'ghost'

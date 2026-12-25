@@ -23,6 +23,7 @@ object TyProblemsFrame: TTyProblemsFrame
       Align = alRight
       Caption = ''
       GlyphName = 'funnel'
+      GlyphSize = 14
       Hint = 'Filter Problems'
       ShowCaption = False
       ShowHint = True

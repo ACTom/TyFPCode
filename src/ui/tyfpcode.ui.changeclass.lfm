@@ -59,6 +59,7 @@ object TyChangeClassFrame: TTyChangeClassFrame
     BorderSpacing.Top = 6
     Caption = ''
     GlyphName = 'x'
+    GlyphSize = 14
     ShowCaption = False
     ShowHint = True
     StyleClass = 'ghost'

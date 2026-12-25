@@ -27,6 +27,7 @@ object TySearchFrame: TTySearchFrame
       BorderSpacing.Bottom = 4
       Caption = ''
       GlyphName = 'whole-word'
+      GlyphSize = 14
       GroupIndex = 2
       Hint = 'Match Whole Word'
       ShowCaption = False
@@ -45,6 +46,7 @@ object TySearchFrame: TTySearchFrame
       BorderSpacing.Bottom = 4
       Caption = ''
       GlyphName = 'case-sensitive'
+      GlyphSize = 14
       GroupIndex = 1
       Hint = 'Match Case'
       ShowCaption = False

@@ -1780,6 +1780,7 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
   --toolwindow-strip-item-size: 48px;
   --toolwindow-header-height:   35px;
   --row-height:                 22px;
+  --menu-check-slot:            24px;
 
   --code-bg:             #FFFFFF;
   --code-ink:            #3B3B3B;
@@ -1822,6 +1823,8 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
   --welcome-warning:     #BF8803;
   --welcome-error:       #E51400;
 }
+
+TyMenuItem { padding: 5px 4px; }
 
 TyPanel.plain, TyScrollBox.plain { border-width: 0; border-radius: 0; padding: 0; }
 TyPanel.popup { background: var(--input-bg); border-color: alpha(var(--on-surface), 0.28); border-width: 1px; border-radius: 0; padding: 0; }

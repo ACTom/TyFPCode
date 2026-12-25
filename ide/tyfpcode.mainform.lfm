@@ -43,6 +43,7 @@ object MainForm: TMainForm
         Width = 30
         Align = alRight
         GlyphName = 'panel-left'
+        GlyphSize = 16
         ShowCaption = False
         StyleClass = 'ghost'
         Hint = 'Toggle Side Bar (Ctrl+B)'
@@ -56,6 +57,7 @@ object MainForm: TMainForm
         Width = 30
         Align = alRight
         GlyphName = 'panel-bottom'
+        GlyphSize = 16
         ShowCaption = False
         StyleClass = 'ghost'
         Hint = 'Toggle Panel (Ctrl+Shift+J)'
@@ -69,6 +71,7 @@ object MainForm: TMainForm
         Width = 30
         Align = alRight
         GlyphName = 'panel-right'
+        GlyphSize = 16
         ShowCaption = False
         StyleClass = 'ghost'
         Hint = 'Toggle Right Side Bar (Ctrl+Alt+B)'

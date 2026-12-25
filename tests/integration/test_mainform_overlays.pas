@@ -1759,6 +1759,7 @@ begin
     (Child('ApplyRenameButton') as TControl).Parent = Win.Actions);
   AssertTrue('so does Discard',
     (Child('DiscardRenameButton') as TControl).Parent = Win.Actions);
+  CheckIconSizes(FForm);
   Frame := Child('RefactorPreviewFrame') as TControl;
   AssertEquals('the preview is a designed frame', 'TTyRefactorPreviewFrame',
     Frame.ClassName);

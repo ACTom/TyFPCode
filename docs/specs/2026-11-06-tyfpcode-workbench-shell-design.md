@@ -241,7 +241,8 @@ in the panel, something transient is an overlay.
 - **Density.** Classic density with IDE sizes, not the library's modern density, whose 40 px rows suit a web
   app: title bar 35, tab row 35, list row 22, status bar 22, activity bar 48 wide, panel tab row 35.
 - **Icons.** Lucide through the existing `TTyLucideImageList`, which matches VS Code's line icons; file icons
-  by kind.
+  by kind. Sizes at 100 %: 16 px on the title bar and the activity bar and in trees and lists, 14 px on every
+  other icon button and in menus, whose rows are 22 px (the customer, 2026-12-24).
 - **Type.** The system UI font for the shell; Consolas for code.
 - **Syntax colour.** Our own line lexers, one per file format, chosen by extension and attached through
   ATSynEdit's highlight adapter; no new dependency. The customer ruled on 2026-11-06 that the common formats

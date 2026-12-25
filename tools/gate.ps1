@@ -99,11 +99,15 @@ function Invoke-TyFPCodeDetachedProcess {
     else {
         $childProcess = Start-Process -FilePath $FilePath -ArgumentList $Arguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $standardOutputPath -RedirectStandardError $standardErrorPath
     }
-    return [pscustomobject]@{
+    $processResult = [pscustomobject]@{
         ExitCode = $childProcess.ExitCode
         Text = (Read-TyFPCodeCapturedOutput -Path $standardOutputPath)
         ErrorText = (Read-TyFPCodeCapturedOutput -Path $standardErrorPath)
     }
+    if ($processResult.ExitCode -ne 0) {
+        Write-Host "$FilePath exited with code $($processResult.ExitCode) and said: $($processResult.Text) $($processResult.ErrorText)"
+    }
+    return $processResult
 }
 
 function Invoke-TyFPCodeGitCommand {
