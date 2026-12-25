@@ -585,3 +585,16 @@ debugs once before the project changes, since the debugger does not know a break
 `GitFollowsTheProject` looks at the history right after the change, before the other repository is read.
 
 Found while doing it, besides F221: a line that was scrolled out of sight could not be edited, by F2 or Ctrl+F5.
+
+**Second window check**, in TyFPCode built from `feature/0.9-daily-use-fixes`, 0.9.432.0:
+1. Open a project and type the first letter of a local variable or of a field of the class: it stands at the top.
+2. Create another project: the files, the Explorer and the Git history of the first one are gone.
+3. Click Terminal: a shell runs. The arrow beside `+` lists the shells; choose another one.
+4. Look at the edges of the side bar and the panel: one place to drag at each, none above the status bar.
+5. Set a breakpoint in the click handler of a button and debug. In Locals open `Self` and `Sender`: Properties, the
+   fields, the ancestors. Find `Caption`. Drag a column, double-click its divider, scroll sideways, drag the bar.
+6. Right-click `Sender`, View As, choose a class or Other Type.
+7. In Watch type `Sender.Caption` and `TTyButton(Sender).Width * 2`. Step: what changed is red and what was open stays
+   open. Change a number with F2.
+8. Rest the pointer on `Sender` in the editor and open it there. Press Ctrl+F7 on an expression.
+9. Double-click a line of the Call Stack: Locals show the variables of that routine.
