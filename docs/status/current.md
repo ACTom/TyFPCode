@@ -175,7 +175,9 @@ packages, and a test runner. They are on five branches stacked on `feature/0.9-i
 [`2026-12-25-tyfpcode-daily-gaps-design.md`](../specs/2026-12-25-tyfpcode-daily-gaps-design.md), plan
 [`2026-12-25-tyfpcode-daily-gaps.md`](../plans/2026-12-25-tyfpcode-daily-gaps.md), record "The daily gaps to Delphi
 and Lazarus" in [`stage-3.md`](../acceptance/stage-3.md). Two
-reviewers read them and their findings are fixed there. The gate and the customer's window check are still to come.
+reviewers read them and their findings are fixed there. The gate passed at `a2e4c15` (4489 tests) on 2026-12-25
+and covers the icon sizes too. The customer's window check of 0.9.431.0 is still to come; the six branches merge in
+order after it.
 
 | Stage | Ends when | Judged by |
 | --- | --- | --- |

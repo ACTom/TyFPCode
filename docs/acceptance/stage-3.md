@@ -491,7 +491,16 @@ other three:
 
 ### Gate
 
-Still to come.
+`tools/gate.ps1` passed at git `a2e4c15`, 0.9.431.0, 4489 tests, 0 errors, 0 failures, on 2026-12-25, on its second
+run. Only documents changed after it. The branch holds the five below it, so the run covers the icon sizes and all of the
+daily gaps.
+
+The first run on 2026-12-25, at `98010df`, stopped at the suite with 2 failures of 4489. Both were faults of the tests:
+- `ASideInAnotherEncodingIsRefused` gave the merge a side in GBK as a literal, which the compiler may turn into UTF-8
+  first, so there was nothing to refuse. The bytes are put there directly now.
+- `AChangedProgramIsAskedAgain` built, changed and built its program within two seconds. FPC tells files apart by times of
+  two seconds and kept the old unit; tried with FPC alone, a change in the same slot of two seconds is not seen and one in the next slot is. The
+  sample is a minute older now.
 
 **Window check**, in TyFPCode built from `feature/0.9-groups-packages-tests`, 0.9.431.0. It holds the icon sizes of
 0.9.425.0 too, so the three steps above can be done in the same window.
