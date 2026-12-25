@@ -14,6 +14,8 @@ const
   WorkerNotAnIdentifier = 'there is no identifier at that position';
   WorkerNothingToComplete = 'there is nothing to complete at that position';
   WorkerNoRoutine = 'there is no routine at that position';
+  WorkerUnitUsedFormat = '%s is in the uses clause already';
+  WorkerNoUsesClause = 'the unit could not be added to the uses clause';
   WorkerNotInitialised = 'the worker has no analysis context';
 
 type
@@ -39,6 +41,10 @@ type
       var AResponse: TTyLangResponse);
     procedure AnswerJump(const ARequest: TTyLangRequest;
       var AResponse: TTyLangResponse);
+    procedure AnswerUnits(var AResponse: TTyLangResponse);
+    procedure AnswerAddUnit(const ARequest: TTyLangRequest;
+      var AResponse: TTyLangResponse);
+    procedure KeepLineEnds(const ASource: string);
     procedure AnswerDiagnostics(const ARequest: TTyLangRequest;
       var AResponse: TTyLangResponse);
     procedure AnswerOutline(const ARequest: TTyLangRequest;
@@ -61,7 +67,7 @@ implementation
 uses
   CodeCache, CodeToolManager, CodeToolsConfig, CodeTree, CodeAtom,
   CustomCodeTool, PascalParserTool, FindDeclarationTool, IdentCompletionTool,
-  DefineTemplates, AVL_Tree, tyfpcode.lang.match,
+  DefineTemplates, AVL_Tree, AvgLvlTree, LazFileUtils, tyfpcode.lang.match,
   tyfpcode.worker.columns, tyfpcode.worker.hints;
 
 constructor TTyWorkerEngine.Create;
@@ -399,6 +405,156 @@ begin
   AResponse.Outcome := loOk;
 end;
 
+procedure TTyWorkerEngine.KeepLineEnds(const ASource: string);
+begin
+  with CodeToolBoss.SourceChangeCache.BeautifyCodeOptions do
+    if Pos(#13#10, ASource) > 0 then
+      LineEnd := #13#10
+    else
+      LineEnd := #10;
+end;
+
+procedure TTyWorkerEngine.AnswerUnits(var AResponse: TTyLangResponse);
+var
+  Folder, Path: string;
+  Folders: TStringList;
+  Index: Integer;
+  Item: PStringToStringItem;
+  Units: TStringToStringTree;
+  UnitSet: TFPCUnitSetCache;
+begin
+  if not FInitialised then
+  begin
+    AResponse.Outcome := loContextIncomplete;
+    AResponse.Reason := WorkerNotInitialised;
+    Exit;
+  end;
+  AResponse.Outcome := loEmpty;
+  UnitSet := CodeToolBoss.GetUnitSetForDirectory(FContext.ProjectRoot);
+  if not Assigned(UnitSet) then
+    Exit;
+  Units := UnitSet.GetUnitToSourceTree(True);
+  if not Assigned(Units) then
+    Exit;
+  Folders := TStringList.Create;
+  try
+    Folders.Sorted := True;
+    for Item in Units do
+    begin
+      if UnitSet.GetCompiledUnitFile(Item^.Name) = '' then
+        Continue;
+      Path := Item^.Value;
+      if not FilenameIsAbsolute(Path) then
+        Path := AppendPathDelim(UnitSet.FPCSourceDirectory) + Path;
+      Folder := ExtractFileDir(Path);
+      if not Folders.Find(Folder, Index) then
+      begin
+        Index := Folders.Add(Folder);
+        AResponse.AddItem('', CodeToolBoss.GetIncludePathForDirectory(
+          Folder), Folder, 0, 0, 0);
+        Folders.Objects[Index] := TObject(PtrInt(High(AResponse.Items)));
+      end;
+      Index := PtrInt(Folders.Objects[Index]);
+      if AResponse.Items[Index].Text <> '' then
+        AResponse.Items[Index].Text := AResponse.Items[Index].Text +
+          AnalysisContextPathSeparator;
+      AResponse.Items[Index].Text := AResponse.Items[Index].Text +
+        ExtractFileName(Path);
+    end;
+  finally
+    Folders.Free;
+  end;
+  if Length(AResponse.Items) > 0 then
+    AResponse.Outcome := loOk;
+end;
+
+procedure TTyWorkerEngine.AnswerAddUnit(const ARequest: TTyLangRequest;
+  var AResponse: TTyLangResponse);
+var
+  Before, InterfaceUses, ImplementationUses: string;
+  Buffer: Pointer;
+  Code: TCodeBuffer;
+  Done, ToInterface: Boolean;
+  Place: Integer;
+  Tool: TCodeTool;
+  Version: Int64;
+
+  function Uses_(const AClause: string): Boolean;
+  begin
+    Result := Pos(';' + LowerCase(ARequest.Prefix) + ';', ';' +
+      LowerCase(AClause) + ';') > 0;
+  end;
+
+  function ClauseOf(ANode: TCodeTreeNode): string;
+  var
+    Names: TStrings;
+  begin
+    Result := '';
+    if ANode = nil then
+      Exit;
+    Names := Tool.UsesSectionToUnitNames(ANode);
+    try
+      Names.Delimiter := ';';
+      Names.StrictDelimiter := True;
+      Result := Names.DelimitedText;
+    finally
+      Names.Free;
+    end;
+  end;
+
+begin
+  if not ResolveMirror(ARequest, Buffer, Version, AResponse) then
+    Exit;
+  Code := TCodeBuffer(Buffer);
+  Before := Code.Source;
+  KeepLineEnds(Before);
+  AResponse.Outcome := loUnknown;
+  try
+    if not CodeToolBoss.Explore(Code, Tool, False, True) and
+      (Tool = nil) then
+    begin
+      AResponse.Reason := CodeToolBoss.ErrorMessage;
+      Exit;
+    end;
+    ToInterface := True;
+    if (Tool.GetSourceType = ctnUnit) and
+      (Tool.FindImplementationNode <> nil) then
+    begin
+      Code.LineColToPosition(ARequest.Line, ARequest.Column, Place);
+      ToInterface := Place < Tool.FindImplementationNode.StartPos;
+      if ARequest.Scope = OtherUsesSection then
+        ToInterface := not ToInterface;
+    end;
+    InterfaceUses := ClauseOf(Tool.FindMainUsesNode);
+    ImplementationUses := ClauseOf(Tool.FindImplementationUsesNode);
+    if Uses_(InterfaceUses) or
+      (Uses_(ImplementationUses) and not ToInterface) then
+    begin
+      AResponse.Outcome := loEmpty;
+      AResponse.Reason := Format(WorkerUnitUsedFormat, [ARequest.Prefix]);
+      Exit;
+    end;
+    if ToInterface then
+      Done := CodeToolBoss.AddUnitToMainUsesSection(Code, ARequest.Prefix,
+        '')
+    else
+      Done := CodeToolBoss.AddUnitToImplementationUsesSection(Code,
+        ARequest.Prefix, '');
+    if not Done or (Code.Source = Before) then
+    begin
+      AResponse.Reason := CodeToolBoss.ErrorMessage;
+      if AResponse.Reason = '' then
+        AResponse.Reason := WorkerNoUsesClause;
+      Exit;
+    end;
+    AResponse.AddItem(Code.Source, '', ARequest.Path, 0, 0, 0);
+    AResponse.Outcome := loOk;
+  finally
+    if Code.Source <> Before then
+      Code.Source := Before;
+  end;
+end;
+
 procedure TTyWorkerEngine.AnswerCompleteCode(const ARequest: TTyLangRequest;
   var AResponse: TTyLangResponse);
 var
@@ -413,11 +569,7 @@ begin
     Exit;
   Code := TCodeBuffer(Buffer);
   Before := Code.Source;
-  with CodeToolBoss.SourceChangeCache.BeautifyCodeOptions do
-    if Pos(#13#10, Before) > 0 then
-      LineEnd := #13#10
-    else
-      LineEnd := #10;
+  KeepLineEnds(Before);
   try
     Done := CodeToolBoss.CompleteCode(Code, ARequest.Column, ARequest.Line,
       1, Target, NewX, NewY, NewTopLine, BlockTop, BlockBottom, False);
@@ -840,6 +992,8 @@ begin
     lrkHover: AnswerHover(InBytes(ARequest), Result);
     lrkCompleteCode: AnswerCompleteCode(InBytes(ARequest), Result);
     lrkJump: AnswerJump(InBytes(ARequest), Result);
+    lrkUnits: AnswerUnits(Result);
+    lrkAddUnit: AnswerAddUnit(InBytes(ARequest), Result);
     lrkShutdown: Result.Outcome := loOk;
   else
     Result.Outcome := loProtocolError;

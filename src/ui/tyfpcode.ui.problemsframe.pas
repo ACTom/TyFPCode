@@ -8,6 +8,7 @@ uses
   Classes, SysUtils, Forms, Controls, StdCtrls, tyControls.TreeView,
   tyControls.Edit, tyControls.Panel, tyControls.GlyphButtons,
   tyControls.CheckBox, tyControls.Popover, tyControls.Icons.Lucide,
+  tyControls.Menu, Menus,
   tyfpcode.build.diagnostics, tyfpcode.core.treesurface,
   tyfpcode.ui.treesurface, tyfpcode.ui.problemsview, tyControls.Frame;
 
@@ -30,6 +31,10 @@ type
     LifecycleCheck: TTyCheckBox;
     ProblemsTree: TTyTreeView;
     FilterPopover: TTyPopover;
+    ProblemsMenu: TTyPopupMenu;
+    GoItem: TMenuItem;
+    CopyItem: TMenuItem;
+    AddUnitItem: TMenuItem;
   private
     FChanging: Integer;
     FOnFilterChange: TNotifyEvent;
@@ -44,6 +49,7 @@ type
     destructor Destroy; override;
     function Filter: TTyProblemsFilter;
     function RowAt(ANode: PTyTreeNode): Integer;
+    function SelectedRow: Integer;
     procedure ChooseSeverities(AChoice: Integer);
     procedure ChooseOption(ACheck: TTyCheckBox; AChecked: Boolean);
     property Surface: TTyVirtualTreeSurface read FSurface;
@@ -105,6 +111,13 @@ end;
 function TTyProblemsFrame.RowAt(ANode: PTyTreeNode): Integer;
 begin
   Result := FView.RowForNode(FSurface.NodeOf(ANode));
+end;
+
+function TTyProblemsFrame.SelectedRow: Integer;
+begin
+  Result := -1;
+  if Assigned(ProblemsTree.Selected) then
+    Result := RowAt(ProblemsTree.Selected);
 end;
 
 procedure TTyProblemsFrame.FilterChanged;

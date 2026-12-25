@@ -30,11 +30,13 @@ type
 
   TTyBackgroundJobs = class
   private
+    FQuiet: Boolean;
     FStarted: QWord;
     FThread: TThread;
     FTicket: ITyJobTicket;
     procedure EndThread(AWaitMs: Cardinal);
   public
+    constructor Create(AQuiet: Boolean = False);
     destructor Destroy; override;
     procedure Start(AJob: TTyJob);
     procedure Forget;
@@ -194,6 +196,12 @@ begin
   FEnded.SetEvent;
 end;
 
+constructor TTyBackgroundJobs.Create(AQuiet: Boolean);
+begin
+  inherited Create;
+  FQuiet := AQuiet;
+end;
+
 destructor TTyBackgroundJobs.Destroy;
 begin
   Forget;
@@ -237,7 +245,11 @@ procedure TTyBackgroundJobs.Start(AJob: TTyJob);
 begin
   Forget;
   if not Assigned(FThread) then
+  begin
     FThread := TTyJobThread.Create;
+    if FQuiet then
+      FThread.Priority := tpLowest;
+  end;
   FTicket := TTyJobTicket.Create;
   AJob.FTicket := FTicket;
   FStarted := GetTickCount64;

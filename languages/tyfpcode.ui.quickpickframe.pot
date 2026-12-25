@@ -9,12 +9,20 @@ msgstr ""
 msgid "Search commands, files and symbols"
 msgstr ""
 
+#: tyfpcode.ui.quickpickframe.quickpickencodinghint
+msgid "Reopen or save the file with an encoding"
+msgstr ""
+
 #: tyfpcode.ui.quickpickframe.quickpickgotolinehint
 msgid "Line, or line:column"
 msgstr ""
 
 #: tyfpcode.ui.quickpickframe.quickpicklaunchhint
 msgid "Select the startup project or a launch profile"
+msgstr ""
+
+#: tyfpcode.ui.quickpickframe.quickpicklineendinghint
+msgid "Select how the lines of the file end"
 msgstr ""
 
 #: tyfpcode.ui.quickpickframe.quickpickoperationshint
@@ -25,6 +33,15 @@ msgstr ""
 msgid "Search files by name"
 msgstr ""
 
+#: tyfpcode.ui.quickpickframe.quickpicksymbolshint
+msgid "Search the symbols of the workspace"
+msgstr ""
+
 #: tyfpcode.ui.quickpickframe.quickpicktoolchainhint
 msgid "Select a toolchain"
 msgstr ""
+
+#: tyfpcode.ui.quickpickframe.quickpickunitshint
+msgid "A unit, or a name it declares. Ctrl+Enter takes the other section"
+msgstr ""
+

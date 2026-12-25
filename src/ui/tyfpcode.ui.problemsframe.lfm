@@ -124,6 +124,8 @@ object TyProblemsFrame: TTyProblemsFrame
     Width = 480
     Align = alClient
     EmptyListMessage = 'No problems.'
+    PopupMenu = ProblemsMenu
+    RightClickSelect = True
     TabOrder = 2
     ToggleOnDblClick = False
   end
@@ -133,5 +135,18 @@ object TyProblemsFrame: TTyProblemsFrame
     Title = 'Filter'
     Left = 320
     Top = 80
+  end
+  object ProblemsMenu: TTyPopupMenu
+    Left = 392
+    Top = 80
+    object GoItem: TMenuItem
+      Caption = 'Go to Problem'
+    end
+    object CopyItem: TMenuItem
+      Caption = 'Copy Message'
+    end
+    object AddUnitItem: TMenuItem
+      Caption = 'Add Unit to Uses...'
+    end
   end
 end

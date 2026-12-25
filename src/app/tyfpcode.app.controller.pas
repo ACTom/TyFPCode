@@ -25,7 +25,7 @@ uses
   tyfpcode.vcs.gitprovider, tyfpcode.vcs.merge, tyfpcode.vcs.registry,
   tyfpcode.vcs.snapshot,
   tyfpcode.lang.client, tyfpcode.lang.context, tyfpcode.lang.contextbuilder,
-  tyfpcode.lang.protocol, tyfpcode.lang.rename,
+  tyfpcode.lang.protocol, tyfpcode.lang.rename, tyfpcode.lang.symbolindex,
   tyfpcode.core.toolchain, tyfpcode.core.toolchainregistry,
   tyfpcode.run.deploy, tyfpcode.run.local,
   tyfpcode.create.builtin, tyfpcode.create.manifest, tyfpcode.create.plan,
@@ -43,6 +43,9 @@ const
   ProjectLookEveryMs = 1000;
   OutputPaceMs = QWord(250);
   LanguageSettleMs = QWord(250);
+  LibraryRestMs = QWord(3000);
+  SymbolLookEveryMs = QWord(1000);
+  UnitCacheFileName = 'units.cache';
   OutlineRecalled = Int64(-1);
   ProblemsBuildPaceMs = QWord(1000);
   ControllerShutdownMarginMs = QWord(500);
@@ -429,6 +432,11 @@ type
     FBuildAllNext: Integer;
     FBuildAllInFlight: Boolean;
     FAnalysisKey: string;
+    FAnalysisContext: TTyAnalysisContext;
+    FSymbols: TTySymbolIndex;
+    FSymbolsKey: string;
+    FSymbolsLookedAt: QWord;
+    FUnitsDueAt: QWord;
     FBuildingConfiguration: string;
     FBuildingChoice: string;
     FBuildingSources: string;
@@ -701,6 +709,8 @@ type
     function DebugAdapterPath: string;
     procedure ApplyKeptCoding(ADocument: TTyDocument);
     procedure FollowMarks;
+    procedure FollowSymbols;
+    procedure AskForUnits;
     procedure SendBreakpoints(const AFileName: string);
     procedure PollDebugging;
     procedure ReadDebugOutput;
@@ -809,7 +819,9 @@ type
     function LanguageAvailable(out AReason: string): Boolean;
     function GoToDefinition(ALine, AColumn: Integer): Boolean;
     function AskLanguage(AKind: TTyLangRequestKind; ALine,
-      AColumn: Integer; const APrefix: string): Boolean;
+      AColumn: Integer; const APrefix: string;
+      const AScope: string = ''): Boolean;
+    procedure WantUnits;
     function TakeAnswer(AKind: TTyLangRequestKind;
       out AResponse: TTyLangResponse): Boolean;
     function AnswerIsComing(AKind: TTyLangRequestKind): Boolean;
@@ -867,6 +879,8 @@ type
     procedure ChangeLineEnding(AEnding: TTyLineEnding);
     function KeptCodings: TStringArray;
     procedure KeepCodings(const ACodings: array of string);
+    property AnalysisContext: TTyAnalysisContext read FAnalysisContext;
+    property Symbols: TTySymbolIndex read FSymbols;
     property Bookmarks: TTyLineMarks read FBookmarks;
     property Breakpoints: TTyLineMarks read FBreakpoints;
     function BreakpointStateAt(const AFileName: string;
@@ -1154,6 +1168,7 @@ implementation
 
 uses
   tyfpcode.core.paths, tyfpcode.app.editortabs, tyfpcode.app.freshness,
+  tyfpcode.app.symbolsources,
   tyfpcode.design.formunit, tyfpcode.design.lfmtext,
   tyfpcode.app.preferences,
   tyfpcode.lazarus.lpgprovider, tyfpcode.lazarus.lpiprovider,
@@ -1511,6 +1526,8 @@ begin
   FWorkerPath := AWorkerPath;
   FLanguage := TTyLanguageClient.Create(AProcesses, AWorkerPath);
   FSearch := TTyBackgroundSearch.Create;
+  FSymbols := TTySymbolIndex.Create(TyFPCodeUserDataDirectory +
+    UnitCacheFileName);
   FBookmarks := TTyLineMarks.Create;
   FBreakpoints := TTyLineMarks.Create;
   FCodings := TStringList.Create;
@@ -1563,6 +1580,7 @@ begin
   StopActiveOperation;
   FreeAndNil(FReplaced);
   FreeAndNil(FSearch);
+  FreeAndNil(FSymbols);
   FreeAndNil(FBookmarks);
   FreeAndNil(FBreakpoints);
   FreeAndNil(FCodings);
@@ -1909,6 +1927,8 @@ begin
   if CrossCompiler <> '' then
     Context.CompilerPath := CrossCompiler;
   FLanguage.SetContext(Context);
+  FAnalysisContext := Context;
+  FUnitsDueAt := GetTickCount64 + LibraryRestMs;
   if not Context.IsComplete(FLanguageReason) then
     Exit;
   FLanguageReason := '';
@@ -2055,8 +2075,15 @@ begin
     NoteOutlineResponse(AResponse);
     Exit;
   end;
+  if AKind = lrkUnits then
+  begin
+    if AResponse.Outcome in [loOk, loEmpty] then
+      FSymbols.SetLibrary(LibrarySources(FAnalysisContext,
+        AResponse.Items));
+    Exit;
+  end;
   if AKind in [lrkCompletion, lrkSignature, lrkHover, lrkDiagnostics,
-    lrkCompleteCode] then
+    lrkCompleteCode, lrkAddUnit] then
   begin
     NoteAnswer(AKind, AResponse);
     Exit;
@@ -2156,8 +2183,54 @@ begin
     ALine, AColumn, '', '') > 0;
 end;
 
+procedure TAppController.AskForUnits;
+var
+  Reason: string;
+begin
+  FUnitsDueAt := 0;
+  if LanguageAvailable(Reason) then
+    FLanguage.RequestAt(lrkUnits, '', 0, 0, '', '');
+end;
+
+procedure TAppController.WantUnits;
+begin
+  if FUnitsDueAt > 0 then
+    AskForUnits;
+end;
+
+procedure TAppController.FollowSymbols;
+var
+  Folder, Key: string;
+  Index: Integer;
+  Sources: TTyUnitSources;
+begin
+  FSymbols.BeginDocuments;
+  for Index := 0 to FStore.Count - 1 do
+    if IsPascalSourcePath(FStore[Index].Path) and
+      not SameText(ExtractFileExt(FStore[Index].Path), '.inc') then
+      FSymbols.NoteDocument(FStore[Index].Path, FStore[Index].Text);
+  FSymbols.EndDocuments;
+  if GetTickCount64 >= FSymbolsLookedAt + SymbolLookEveryMs then
+  begin
+    FSymbolsLookedAt := GetTickCount64;
+    Folder := '';
+    if LoneAnalysisPath <> '' then
+      Folder := ExtractFileDir(ExpandFileName(LoneAnalysisPath));
+    Sources := WorkspaceSources(FProject, FGraph, Folder);
+    Key := SourcesKey(Sources);
+    if Key <> FSymbolsKey then
+    begin
+      FSymbolsKey := Key;
+      FSymbols.SetWorkspace(Sources);
+    end;
+  end;
+  if (FUnitsDueAt > 0) and (GetTickCount64 >= FUnitsDueAt) then
+    AskForUnits;
+  FSymbols.Poll;
+end;
+
 function TAppController.AskLanguage(AKind: TTyLangRequestKind; ALine,
-  AColumn: Integer; const APrefix: string): Boolean;
+  AColumn: Integer; const APrefix, AScope: string): Boolean;
 var
   Reason: string;
 begin
@@ -2167,7 +2240,7 @@ begin
     Exit;
   SynchroniseMirrors;
   FAsked[AKind].Correlation := FLanguage.RequestAt(AKind,
-    FStore.Active.Path, ALine, AColumn, APrefix, '');
+    FStore.Active.Path, ALine, AColumn, APrefix, AScope);
   Result := FAsked[AKind].Correlation > 0;
   FAsked[AKind].Asked := Result;
   FAsked[AKind].Path := FStore.Active.Path;
@@ -9567,6 +9640,7 @@ begin
     FLanguage.Poll;
   end;
   FollowMarks;
+  FollowSymbols;
   PollDebugging;
   PollDocClient;
   PollFpdocBuilds;

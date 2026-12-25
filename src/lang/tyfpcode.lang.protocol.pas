@@ -12,12 +12,13 @@ const
   ProtocolName = 'tyfpcode-lang';
   ProtocolVersion = 1;
   ProtocolLineTerminator = #10;
+  OtherUsesSection = 'other';
 
 type
   TTyLangRequestKind = (lrkUnknown, lrkOpen, lrkChange, lrkClose,
     lrkCompletion, lrkDefinition, lrkOutline, lrkDiagnostics, lrkReferences,
     lrkRename, lrkShutdown, lrkSignature, lrkHover, lrkCompleteCode,
-    lrkJump);
+    lrkJump, lrkUnits, lrkAddUnit);
 
   TTyLangOutcome = (loOk, loEmpty, loUnknown, loContextIncomplete,
     loProtocolError);
@@ -83,7 +84,7 @@ const
   RequestKindNames: array[TTyLangRequestKind] of string =
     ('unknown', 'open', 'change', 'close', 'completion', 'definition',
      'outline', 'diagnostics', 'references', 'rename', 'shutdown',
-     'signature', 'hover', 'complete-code', 'jump');
+     'signature', 'hover', 'complete-code', 'jump', 'units', 'add-unit');
   OutcomeNames: array[TTyLangOutcome] of string =
     ('ok', 'empty', 'unknown', 'context-incomplete', 'protocol-error');
 

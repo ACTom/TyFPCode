@@ -151,7 +151,8 @@ begin
   Close;
   Line;
   Commands(['workbench.complete', 'workbench.parameters',
-    'workbench.quickinfo', 'workbench.completecode']);
+    'workbench.quickinfo', 'workbench.completecode',
+    'workbench.addunit']);
   Close;
 
   Open('search', MenuSearch);
@@ -159,7 +160,8 @@ begin
     'workbench.findprevious', 'workbench.replace',
     'workbench.findinfiles', 'workbench.replaceinfiles']);
   Line;
-  Commands(['workbench.quickopen', 'workbench.gotoline',
+  Commands(['workbench.quickopen', 'workbench.gotosymbol',
+    'workbench.gotoline',
     'workbench.definition', 'workbench.declarationbody',
     'workbench.references', 'workbench.rename']);
   Line;

@@ -103,8 +103,8 @@ uses
 
 const
   QuestionKinds = [lrkCompletion, lrkDefinition, lrkReferences, lrkRename,
-    lrkSignature, lrkHover, lrkCompleteCode, lrkJump];
-  KeptKinds = QuestionKinds + [lrkDiagnostics];
+    lrkSignature, lrkHover, lrkCompleteCode, lrkJump, lrkAddUnit];
+  KeptKinds = QuestionKinds + [lrkDiagnostics, lrkUnits];
 
 function LanguageWorkerScratchDirectory: string;
 begin

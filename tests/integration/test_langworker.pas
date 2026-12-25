@@ -8,7 +8,8 @@ uses
   Classes, SysUtils, fpcunit, testregistry, test_support,
   tyfpcode.core.buildcontext, tyfpcode.core.process, tyfpcode.core.toolchain,
   tyfpcode.lang.client, tyfpcode.lang.context, tyfpcode.lang.contextbuilder,
-  tyfpcode.lang.protocol;
+  tyfpcode.lang.protocol, tyfpcode.lang.symbolindex,
+  tyfpcode.lang.symbolscan;
 
 type
   TTyWorkerHarness = class
@@ -47,7 +48,8 @@ type
       AVersion: Int64): TTyLangRequest;
     function StartWorker: TTyLangResponse;
     function AskAt(AKind: TTyLangRequestKind; const AText, AMark: string;
-      const APrefix: string = ''): TTyLangResponse;
+      const APrefix: string = '';
+      const AScope: string = ''): TTyLangResponse;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -73,6 +75,12 @@ type
     procedure CompleteCodeAddsTheMissingParts;
     procedure CompleteCodeLeavesTheMirrorAlone;
     procedure CompleteCodeSaysWhyItCannot;
+    procedure ItNamesTheUnitsOfTheCompiler;
+    procedure TheLibraryIsReadThroughItsIncludeFiles;
+    procedure TheOutlineOfCodeToolsAgreesWithOurs;
+    procedure AUnitGoesToTheClauseOfItsPlace;
+    procedure AUnitInUseIsNotAddedAgain;
+    procedure AProgramHasOneClause;
     procedure JumpGoesBetweenDeclarationAndBody;
     procedure DefinitionResolvesThroughTheMirror;
     procedure DiagnosticsReportASyntaxErrorFromTheMirror;
@@ -610,7 +618,7 @@ const
     'end.'#10;
 
 function TLangWorkerTests.AskAt(AKind: TTyLangRequestKind; const AText,
-  AMark, APrefix: string): TTyLangResponse;
+  AMark, APrefix, AScope: string): TTyLangResponse;
 var
   Before: UnicodeString;
   Index: Integer;
@@ -636,7 +644,9 @@ begin
     end
     else
       Inc(Request.Column);
-  Request.Scope := CorpusPath('hints.pas');
+  Request.Scope := AScope;
+  if AScope = '' then
+    Request.Scope := CorpusPath('hints.pas');
   AssertTrue('the worker answers', FHarness.Ask(Request, Result));
 end;
 
@@ -847,6 +857,206 @@ var
 begin
   Answer := AskAt(lrkCompleteCode, HintUnit, '  Result := A + ');
   AssertTrue('nothing is changed', Answer.Outcome <> loOk);
+end;
+
+procedure TLangWorkerTests.ItNamesTheUnitsOfTheCompiler;
+var
+  Answer: TTyLangResponse;
+  Item: TTyLangItem;
+  Names: string;
+begin
+  StartWorker;
+  AssertTrue('the worker answers', FHarness.Ask(
+    RequestFor(lrkUnits, '', 0), Answer));
+  AssertEquals(Answer.Reason, Ord(loOk), Ord(Answer.Outcome));
+  Names := '';
+  for Item in Answer.Items do
+  begin
+    AssertTrue('a folder that is there: ' + Item.Path,
+      DirectoryExists(Item.Path));
+    Names := Names + ';' + Item.Text;
+    if Pos('classes.pp', Item.Text) > 0 then
+      AssertTrue('its include files are found: ' + Item.Detail,
+        Pos('objpas', Item.Detail) > 0);
+  end;
+  AssertTrue('Classes', Pos(';classes.pp', Names) > 0);
+  AssertTrue('SysUtils', Pos(';sysutils.pp', Names) > 0);
+  AssertTrue('fpJSON', Pos(';fpjson.pp', Names) > 0);
+  AssertTrue('folders, not files, are the lines',
+    Length(Answer.Items) < 400);
+end;
+
+procedure TLangWorkerTests.TheLibraryIsReadThroughItsIncludeFiles;
+var
+  Answer: TTyLangResponse;
+  Cache, Folder, Left: string;
+  Index: TTySymbolIndex;
+  Item: TTyLangItem;
+  Since: QWord;
+  Sources: TTyUnitSources;
+
+  procedure Read;
+  begin
+    Since := GetTickCount64;
+    Index.SetLibrary(Sources);
+    repeat
+      Sleep(10);
+      Index.Poll;
+    until not Index.LibraryIsReading or (GetTickCount64 > Since + 60000);
+  end;
+
+  procedure AssertOffered(const AUnit, AName: string);
+  var
+    Names: string;
+    Offer: TTyUnitOffer;
+  begin
+    Names := ' ';
+    for Offer in Index.UnitsDeclaring(AName) do
+      Names := Names + Offer.Name + ' ';
+    AssertTrue(AName + ' is offered from ' + AUnit + ':' + Names,
+      Pos(' ' + AUnit + ' ', Names) > 0);
+  end;
+
+begin
+  StartWorker;
+  AssertTrue('the worker answers', FHarness.Ask(
+    RequestFor(lrkUnits, '', 0), Answer));
+  Sources := nil;
+  for Item in Answer.Items do
+  begin
+    if (Pos('classes.pp', Item.Text) = 0) and
+      (Pos('sysutils.pp', Item.Text) = 0) and
+      (Pos('fpjson.pp', Item.Text) = 0) and
+      (Pos('math.pp', Item.Text) = 0) then
+      Continue;
+    SetLength(Sources, Length(Sources) + 1);
+    Sources[High(Sources)] := UnitSource(Item.Path, Item.Text, Item.Detail);
+  end;
+  Folder := CreateTestDirectory('units');
+  Cache := IncludeTrailingPathDelimiter(Folder) + 'cache';
+  Index := TTySymbolIndex.Create(Cache);
+  try
+    Read;
+    AssertOffered('Classes', 'TStringList');
+    AssertOffered('SysUtils', 'Format');
+    AssertOffered('SysUtils', 'FreeAndNil');
+    AssertOffered('Windows', 'CreateFile');
+    AssertOffered('Windows', 'MB_ICONERROR');
+    AssertOffered('fpJSON', 'TJSONObject');
+    AssertOffered('Math', 'MaxIntValue');
+  finally
+    Index.Free;
+  end;
+  Index := TTySymbolIndex.Create(Cache);
+  try
+    Read;
+    AssertEquals('nothing is read twice', 0, Index.ReadCount);
+    AssertOffered('Classes', 'TStringList');
+  finally
+    Index.Free;
+    RemoveTestTree(Folder, GetTickCount64 + 5000, Left);
+  end;
+end;
+
+procedure TLangWorkerTests.TheOutlineOfCodeToolsAgreesWithOurs;
+const
+  Files: array[0..3] of string = ('src/core/tyfpcode.core.document.pas',
+    'src/app/tyfpcode.app.controller.pas',
+    'src/ui/tyfpcode.ui.codehints.pas',
+    'src/lang/tyfpcode.lang.symbolscan.pas');
+var
+  Answer: TTyLangResponse;
+  Body, Compared: Integer;
+  Item: TTyLangItem;
+  Name, Path, Text: string;
+  Ours: TStringList;
+  Symbol: TTyScannedSymbol;
+begin
+  StartWorker;
+  Ours := TStringList.Create;
+  try
+    Compared := 0;
+    for Path in Files do
+    begin
+      Text := ReadTestFile(IncludeTrailingPathDelimiter(RepositoryRoot) +
+        Path);
+      Name := ExtractFileName(Path);
+      Body := Length(string(Copy(Text, 1, Pos(#10'implementation',
+        Text))).Split([#10]));
+      OpenMirror(Name, 1, Text);
+      AssertTrue('the worker answers', FHarness.Ask(
+        RequestFor(lrkOutline, Name, 1), Answer));
+      AssertEquals(Answer.Reason, Ord(loOk), Ord(Answer.Outcome));
+      Ours.Clear;
+      for Symbol in ScanSymbols(UTF8Decode(Text)).Symbols do
+        Ours.Add(LowerCase(Symbol.Name) + ':' + IntToStr(Symbol.Line));
+      for Item in Answer.Items do
+        if IsValidIdent(Item.Text) and (Item.Line < Body) then
+        begin
+          AssertTrue(Format('%s has %s (%s) in line %d', [Name, Item.Text,
+            Item.Detail, Item.Line]), Ours.IndexOf(LowerCase(Item.Text) +
+            ':' + IntToStr(Item.Line)) >= 0);
+          Inc(Compared);
+        end;
+    end;
+    AssertTrue('many were compared: ' + IntToStr(Compared), Compared > 800);
+  finally
+    Ours.Free;
+  end;
+end;
+
+const
+  UsesUnit = 'unit hints;'#10#10'interface'#10#10'uses'#10 +
+    '  Classes;'#10#10'type'#10'  TA = class end;'#10#10 +
+    'implementation'#10#10'procedure Go;'#10'begin'#10'end;'#10#10 +
+    'end.'#10;
+
+procedure TLangWorkerTests.AUnitGoesToTheClauseOfItsPlace;
+
+  function Added(const AAt, AScope: string): string;
+  var
+    Answer: TTyLangResponse;
+  begin
+    Answer := AskAt(lrkAddUnit, UsesUnit, AAt, 'StrUtils', AScope);
+    AssertEquals(Answer.Reason, Ord(loOk), Ord(Answer.Outcome));
+    Result := Answer.Items[0].Text;
+  end;
+
+const
+  InInterface = 'uses'#10'  Classes, StrUtils;'#10;
+  InImplementation = 'implementation'#10#10'uses StrUtils;'#10;
+begin
+  AssertTrue('in the interface: ' + Added('  TA', ''),
+    Pos(InInterface, Added('  TA', '')) > 0);
+  AssertTrue('in the implementation: ' + Added('procedure G', ''),
+    Pos(InImplementation, Added('procedure G', '')) > 0);
+  AssertTrue('the other one from the interface',
+    Pos(InImplementation, Added('  TA', OtherUsesSection)) > 0);
+  AssertTrue('the other one from the implementation',
+    Pos(InInterface, Added('procedure G', OtherUsesSection)) > 0);
+end;
+
+procedure TLangWorkerTests.AUnitInUseIsNotAddedAgain;
+var
+  Answer: TTyLangResponse;
+begin
+  Answer := AskAt(lrkAddUnit, UsesUnit, 'procedure G', 'classes', '');
+  AssertEquals('nothing to do', Ord(loEmpty), Ord(Answer.Outcome));
+  AssertEquals('it says why', 'classes is in the uses clause already',
+    Answer.Reason);
+end;
+
+procedure TLangWorkerTests.AProgramHasOneClause;
+var
+  Answer: TTyLangResponse;
+begin
+  Answer := AskAt(lrkAddUnit, 'program hints;'#13#10'begin'#13#10 +
+    'end.'#13#10, 'begi', 'Classes', OtherUsesSection);
+  AssertEquals(Answer.Reason, Ord(loOk), Ord(Answer.Outcome));
+  AssertTrue('a clause is made, with the line ends of the file: ' +
+    Answer.Items[0].Text, Pos('uses'#13#10'  Classes;'#13#10,
+    Answer.Items[0].Text) + Pos('uses Classes;'#13#10,
+    Answer.Items[0].Text) > 0);
 end;
 
 procedure TLangWorkerTests.JumpGoesBetweenDeclarationAndBody;

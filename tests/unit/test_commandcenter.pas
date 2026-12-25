@@ -904,6 +904,7 @@ end;
 function NewWorkspaceEntry(const AQualifiedName, AUnitName, APath: string;
   ALine, AColumn: Integer; const AIdentity: string): TTyCenterWorkspaceEntry;
 begin
+  Result := Default(TTyCenterWorkspaceEntry);
   Result.QualifiedName := AQualifiedName;
   Result.UnitName := AUnitName;
   Result.Path := APath;

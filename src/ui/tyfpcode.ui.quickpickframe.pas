@@ -17,6 +17,7 @@ type
     FOnCloseRequest: TNotifyEvent;
     FOnInvokeRequest: TNotifyEvent;
     FOnQueryChange: TNotifyEvent;
+    FOther: Boolean;
     FPreparing: Boolean;
     FSurface: TTyListViewSurface;
     FSurfaceRef: ITyListSurface;
@@ -31,6 +32,7 @@ type
     procedure Prepare(AList: TTyQuickPickList);
     property Surface: ITyListSurface read FSurfaceRef;
     property View: TTyQuickPickView read FView;
+    property OtherChosen: Boolean read FOther;
     property OnCloseRequest: TNotifyEvent read FOnCloseRequest
       write FOnCloseRequest;
     property OnInvokeRequest: TNotifyEvent read FOnInvokeRequest
@@ -61,6 +63,9 @@ resourcestring
   QuickPickGoToLineHint = 'Line, or line:column';
   QuickPickEncodingHint = 'Reopen or save the file with an encoding';
   QuickPickLineEndingHint = 'Select how the lines of the file end';
+  QuickPickSymbolsHint = 'Search the symbols of the workspace';
+  QuickPickUnitsHint =
+    'A unit, or a name it declares. Ctrl+Enter takes the other section';
 
 function QuickPickTextHint(AList: TTyQuickPickList): string;
 begin
@@ -74,6 +79,8 @@ begin
     qplGoToLine: Result := QuickPickGoToLineHint;
     qplEncoding: Result := QuickPickEncodingHint;
     qplLineEnding: Result := QuickPickLineEndingHint;
+    qplSymbols: Result := QuickPickSymbolsHint;
+    qplUnits: Result := QuickPickUnitsHint;
   end;
 end;
 
@@ -107,6 +114,7 @@ begin
     FPreparing := False;
   end;
   QueryEdit.TextHint := QuickPickTextHint(AList);
+  FOther := False;
 end;
 
 procedure TTyQuickPickFrame.HandleQueryChange(Sender: TObject);
@@ -127,7 +135,8 @@ begin
       FOnCloseRequest(Self);
     Exit;
   end;
-  if Shift <> [] then
+  FOther := (Key = VK_RETURN) and (Shift = [ssCtrl]);
+  if (Shift <> []) and not FOther then
     Exit;
   case Key of
     VK_UP:
