@@ -31,6 +31,7 @@ type
   TTyArrowDrag = class(TComponent)
   private
     FEditor: TATSynEdit;
+    FIsHeld: Boolean;
     FIsMoved: Boolean;
     FLine: Integer;
     FOnArrow: TTyArrowLine;
@@ -164,6 +165,7 @@ procedure TTyArrowDrag.Start(AEditor: TATSynEdit);
 begin
   FEditor := AEditor;
   FLine := FOnArrow();
+  FIsHeld := False;
   FIsMoved := False;
   FStep := 0;
   FSavedCursor := AEditor.Cursor;
@@ -259,7 +261,12 @@ begin
     LM_MOUSEMOVE:
       begin
         if Place.Keys and MK_LBUTTON <> 0 then
+        begin
+          FIsHeld := True;
           Aim(Place.XPos, Place.YPos);
+        end
+        else if FIsHeld then
+          Finish(False);
         Result := True;
       end;
     LM_LBUTTONUP:
