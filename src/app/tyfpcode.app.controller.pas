@@ -65,6 +65,9 @@ const
     'An operation is already running; wait for it to finish.';
   AppMessageRunWhileBusy =
     'An operation is already running; wait for it to finish.';
+  AppMessageMoveChanged =
+    'The file has been changed since the program was built. ' +
+    'Restart Debugging builds it again.';
   AppMessageRunNeedsBuild =
     'Build the current source successfully before running it.';
   AppMessageRunNeedsStartupBuild = 'Startup project: ';
@@ -215,6 +218,12 @@ resourcestring
     '%s is a library. A program that uses it can be run, the library cannot.';
 
 type
+  TTyDebuggedText = record
+    Path: string;
+    Text: UnicodeString;
+    IsBuilt: Boolean;
+  end;
+
   TAppOperationState = (aosIdle, aosBuilding, aosRunning, aosStopping);
 
   TTyLaunchKind = (tlkNone, tlkRun, tlkDebug);
@@ -394,7 +403,12 @@ type
     FDebugFrameWaits: Boolean;
     FDebugThreadWaits: Int64;
     FMoveLines: TStringArray;
+    FDebuggedFile: string;
+    FDebuggedTexts: array of TTyDebuggedText;
+    FMoveIsElsewhere: Boolean;
+    FMoveRefusal: string;
     FMoveSeen: Integer;
+    FMoveValuesSeen: Integer;
     FDebugsATest: Boolean;
     FRestartWanted: Boolean;
     FDebugOutputPath: string;
@@ -749,6 +763,8 @@ type
     procedure ShowDebugFramePlace;
     function MoveLineAt(AIndex: Integer): UnicodeString;
     procedure ReadMoveLines;
+    procedure KeepDebuggedTexts(const AExecutable: string);
+    function HasChangedSinceBuilt(const AFileName: string): Boolean;
     procedure EnsureDebugClient;
     function LaunchDebugger(const APlan: TRunPlan): Boolean;
     function MayDebug: Boolean;
@@ -758,6 +774,7 @@ type
     function GetDebugState: TTyDebugClientState;
     function GetDebugStop: TTyDebugStop;
     function GetDebugStopEpoch: Int64;
+    function GetDebugThread: Int64;
     function GetDebugFrames: TTyDebugFrames;
     function GetDebugReason: string;
     function GetDebugChanges: Integer;
@@ -1004,6 +1021,7 @@ type
     property DebugState: TTyDebugClientState read GetDebugState;
     property DebugStop: TTyDebugStop read GetDebugStop;
     property DebugStopEpoch: Int64 read GetDebugStopEpoch;
+    property DebugThread: Int64 read GetDebugThread;
     property DebugFrames: TTyDebugFrames read GetDebugFrames;
     property DebugFrame: Integer read FDebugFrame;
     property CallStack: TTyCallStack read FCallStack;
@@ -9396,7 +9414,8 @@ end;
 
 function TAppController.TakeRestart: Boolean;
 begin
-  Result := FRestartWanted and not Debugging and not FDebug.IsSettling;
+  Result := FRestartWanted and not Debugging and not FDebug.IsSettling and
+    (FOperationState = aosIdle) and (FHookPhase = bhpNone);
   if Result then
     FRestartWanted := False;
 end;
@@ -9407,6 +9426,8 @@ var
   Place: TTyPlacedMark;
   Request: TTyDebugLaunch;
 begin
+  FRestartWanted := False;
+  KeepDebuggedTexts(APlan.ProcessSpec.Executable);
   Inc(FDebugSessions);
   FDebugOutputPath := IncludeTrailingPathDelimiter(GetTempDir(False)) +
     Format('tyfpcode-debug-%d-%d.txt', [GetProcessID, FDebugSessions]);
@@ -9562,6 +9583,8 @@ begin
     Exit;
   FDebug.AskPlaces;
   ReadMoveLines;
+  FMoveIsElsewhere := Assigned(FStore.Active) and
+    HasChangedSinceBuilt(FStore.Active.Path);
 end;
 
 function TAppController.MayMoveNextTo(ALine: Integer): Boolean;
@@ -9569,7 +9592,8 @@ var
   Line: Integer;
 begin
   Result := Assigned(FDebug) and (FDebug.State = dcsStopped);
-  if not Result or (FDebug.PlacesEpoch <> FDebug.StopEpoch) then
+  if not Result or FMoveIsElsewhere or
+    (FDebug.PlacesEpoch <> FDebug.StopEpoch) then
     Exit;
   Result := False;
   for Line in FDebug.Places.Lines do
@@ -9584,6 +9608,8 @@ function TAppController.MoveNextStatement(const AFileName: string;
 var
   Frames: TTyDebugFrames;
   From: Integer;
+  FromFile: string;
+  IsHere: Boolean;
 begin
   Result := Assigned(FDebug) and (FDebug.State = dcsStopped);
   if not Result then
@@ -9591,21 +9617,72 @@ begin
   if AThread = 0 then
     AThread := FDebug.Thread;
   From := 0;
+  FromFile := '';
   if AThread = FDebug.Stop.ThreadId then
-    From := FDebug.Stop.Line
+  begin
+    From := FDebug.Stop.Line;
+    FromFile := FDebug.Stop.FileName;
+  end
   else if FDebug.FramesOf(AThread, Frames) and (Length(Frames) > 0) then
+  begin
     From := Frames[0].Line;
-  Result := (ALine > 0) and (ALine <> From);
+    FromFile := Frames[0].FileName;
+  end;
+  IsHere := SameFileName(FromFile, AFileName);
+  Result := (ALine > 0) and not (IsHere and (ALine = From));
   if not Result then
     Exit;
+  if HasChangedSinceBuilt(AFileName) then
+  begin
+    FMoveRefusal := AppMessageMoveChanged;
+    Exit;
+  end;
   ReadMoveLines;
-  FDebug.MoveTo(AFileName, ALine, not SameTryBlock(@MoveLineAt,
-    Length(FMoveLines), From - 1, ALine - 1), AThread);
+  FDebug.MoveTo(AFileName, ALine, not IsHere or not SameTryBlock(
+    @MoveLineAt, Length(FMoveLines), From - 1, ALine - 1), AThread);
+end;
+
+procedure TAppController.KeepDebuggedTexts(const AExecutable: string);
+var
+  Shown: TTyDocument;
+  Index: Integer;
+begin
+  FDebuggedFile := AExecutable;
+  SetLength(FDebuggedTexts, FStore.Count);
+  for Index := 0 to High(FDebuggedTexts) do
+  begin
+    Shown := FStore.Documents[Index];
+    FDebuggedTexts[Index].Path := Shown.Path;
+    FDebuggedTexts[Index].Text := Shown.Text;
+    FDebuggedTexts[Index].IsBuilt := not Shown.Modified and
+      (FileAge(Shown.Path) <= FileAge(AExecutable));
+  end;
+end;
+
+function TAppController.HasChangedSinceBuilt(
+  const AFileName: string): Boolean;
+var
+  Index: Integer;
+  Kept: TTyDebuggedText;
+begin
+  Result := FileAge(AFileName) > FileAge(FDebuggedFile);
+  for Index := 0 to FStore.Count - 1 do
+    if SameFileName(FStore.Documents[Index].Path, AFileName) then
+    begin
+      Result := Result or FStore.Documents[Index].Modified;
+      for Kept in FDebuggedTexts do
+        if SameFileName(Kept.Path, AFileName) then
+          Exit(not Kept.IsBuilt or
+            (Kept.Text <> FStore.Documents[Index].Text));
+    end;
 end;
 
 function TAppController.TakeMoveRefusal(out AReason: string): Boolean;
 begin
-  AReason := '';
+  AReason := FMoveRefusal;
+  FMoveRefusal := '';
+  if AReason <> '' then
+    Exit(True);
   Result := Assigned(FDebug) and (FDebug.MoveCount <> FMoveSeen);
   if not Result then
     Exit;
@@ -9679,6 +9756,13 @@ begin
     Result := FDebug.State
   else
     Result := dcsIdle;
+end;
+
+function TAppController.GetDebugThread: Int64;
+begin
+  Result := 0;
+  if Assigned(FDebug) then
+    Result := FDebug.Thread;
 end;
 
 function TAppController.GetDebugStopEpoch: Int64;
@@ -9808,6 +9892,12 @@ begin
       else if (FDebugThreadWaits <> 0) and FDebug.FramesOf(
         FDebugThreadWaits, Frames) then
         SelectDebugThread(FDebugThreadWaits)
+      else if FDebug.MoveCount <> FMoveValuesSeen then
+      begin
+        FMoveValuesSeen := FDebug.MoveCount;
+        if FDebug.MoveError <> '' then
+          FDebugValues.Refresh(False);
+      end
       else if FDebug.SetCount <> FDebugSetSeen then
       begin
         FDebugSetSeen := FDebug.SetCount;

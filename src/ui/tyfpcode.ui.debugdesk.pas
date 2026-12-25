@@ -46,6 +46,8 @@ type
     FText: TTyTextFrame;
     FTextDialog: TTyFrameDialog;
     FTextEpoch: Int64;
+    FTextFrameNumber: Integer;
+    FTextThread: Int64;
     FTextMayChange: Boolean;
     FTextOf: string;
     function CaretLine: Integer;
@@ -84,6 +86,7 @@ type
     procedure HandleEvaluateClosed(Sender: TObject);
     procedure HandleOtherType(ASender: TObject; ANode: Integer);
     procedure HandleRefreshValues(Sender: TObject);
+    function IsWhereTextIs: Boolean;
     procedure HandleTextChangeClick(Sender: TObject);
     procedure HandleShowText(const AExpression: string;
       ACanChange: Boolean);
@@ -505,12 +508,14 @@ begin
   Place := AEditor.ScreenToClient(AScreenPlace);
   Result := AEditor.ClientPosToCaretPos(ATPoint(Place.X, Place.Y),
     Details).Y + 1;
+  if Details.BelowAllText then
+    Result := 0;
 end;
 
 procedure TTyDebugDesk.HandleGutterMenu(Sender: TObject);
 var
   Editor: TATSynEdit;
-  Known: Boolean;
+  IsLine, Known: Boolean;
 begin
   if Sender is TPopupMenu then
   begin
@@ -518,14 +523,16 @@ begin
     if Assigned(Editor) then
       FGutterLine := LineAt(Editor, TPopupMenu(Sender).PopupPoint);
   end;
-  Known := Assigned(FController.Document) and (FGutterLine > 0) and
-    HasBreakpoint(FController.Document.Path, FGutterLine);
+  IsLine := Assigned(FController.Document) and (FGutterLine > 0);
+  Known := IsLine and HasBreakpoint(FController.Document.Path, FGutterLine);
   FFrame.GutterEnableItem.Enabled := Known;
   FFrame.GutterEnableItem.Checked := Known and FController.BreakpointDetail(
     FController.Document.Path, FGutterLine).Enabled;
-  FFrame.GutterNextItem.Enabled := Assigned(FController.Document) and
+  FFrame.GutterToggleItem.Enabled := IsLine;
+  FFrame.GutterPropertiesItem.Enabled := IsLine;
+  FFrame.GutterNextItem.Enabled := IsLine and
     (FController.DebugState = dcsStopped);
-  FFrame.GutterCursorItem.Enabled := Assigned(FController.Document) and
+  FFrame.GutterCursorItem.Enabled := IsLine and
     ((FController.DebugState = dcsStopped) or
     not FController.Debugging and FController.CanLaunch);
 end;
@@ -664,13 +671,22 @@ begin
   FTextOf := AExpression;
   FTextMayChange := ACanChange;
   FTextEpoch := FController.DebugStopEpoch;
+  FTextFrameNumber := FController.DebugFrame;
+  FTextThread := FController.DebugThread;
   FController.DebugValues.AskText(AExpression);
   HandleAsk(Self);
 end;
 
+function TTyDebugDesk.IsWhereTextIs: Boolean;
+begin
+  Result := (FController.DebugStopEpoch = FTextEpoch) and
+    (FController.DebugFrame = FTextFrameNumber) and
+    (FController.DebugThread = FTextThread);
+end;
+
 procedure TTyDebugDesk.HandleTextChangeClick(Sender: TObject);
 begin
-  if FText.IsChanged and (FController.DebugStopEpoch = FTextEpoch) then
+  if FText.IsChanged and IsWhereTextIs then
     HandleChangeValue(FTextOf, FText.TypedValue);
   FTextDialog.Finish;
 end;
@@ -693,8 +709,7 @@ begin
   if Reason <> '' then
     FText.ShowPlain(Reason)
   else
-    FText.ShowValue(Text, FTextMayChange and
-      (FController.DebugStopEpoch = FTextEpoch));
+    FText.ShowValue(Text, FTextMayChange and IsWhereTextIs);
   FTextDialog.Open(FTextOf);
 end;
 

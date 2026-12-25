@@ -46,6 +46,10 @@ type
     procedure TheEditorMenuMovesToTheClickedLine;
     procedure ARefusalIsTold;
     procedure AnotherThreadMovesInItsOwnCode;
+    procedure AChangedSourceIsRefused;
+    procedure ALineOfAnotherFileIsRefusedAloud;
+    procedure TheGutterBelowTheTextIsNoLine;
+    procedure AMoveWithoutTheButtonLetsItGo;
   end;
 
   TMainFormChangeTests = class(TMainFormDebugCase)
@@ -74,6 +78,7 @@ type
     procedure ARefusedValueIsToldAndStays;
     procedure OtherLinesAreReadAgain;
     procedure AVariableOfAnotherThreadIsChanged;
+    procedure ATextOfAnotherFrameIsOnlyShown;
   end;
 
   TMainFormRestartTests = class(TMainFormDebugCase)
@@ -94,6 +99,8 @@ type
     procedure NothingStartsWhenTheBuildFails;
     procedure StoppingAfterwardsWins;
     procedure WithoutASessionThereIsNothingToRestart;
+    procedure ItWaitsForABuildThatRuns;
+    procedure AStartByHandForgetsIt;
   end;
 
 implementation
@@ -669,6 +676,8 @@ begin
   OpenMenuAt(FView, 'First');
   FView.ShowTextItem.Click;
   WaitForText;
+  AssertEquals('its lines are lines', 0, Pos('''',
+    Form.DebugDesk.TextFrame.WholeText.Text));
   Form.DebugDesk.TextFrame.WholeText.Text := StringReplace(
     Form.DebugDesk.TextFrame.WholeText.Text, 'two', 'deux', []);
   Form.DebugDesk.TextFrame.ChangeButton.Click;
@@ -781,6 +790,109 @@ begin
     if Pos(AText, Form.Controller.OutputChannels.View(tocRun).
       RowText(Row)) > 0 then
       Inc(Result);
+end;
+
+procedure TMainFormNextStatementTests.AChangedSourceIsRefused;
+var
+  Index: Integer;
+  Told: string;
+begin
+  StopInMoves;
+  Put(2);
+  Editor.TextInsertAtCarets('{new}'#10, False, False, False);
+  Form.Poll;
+  Put(LineOf('WriteLn(''three'')'));
+  Run('workbench.debug.setnext');
+  PollFor('the refusal', @IsRefused);
+  Told := '';
+  for Index := 0 to Form.ToastCardCount - 1 do
+    Told := Told + Form.ToastCards[Index].Message;
+  AssertTrue(Told, Pos('has been changed', Told) > 0);
+  AssertEquals('it did not move', Ord(dsrCursor),
+    Ord(Form.Controller.DebugStop.Reason));
+end;
+
+procedure TMainFormNextStatementTests.ALineOfAnotherFileIsRefusedAloud;
+var
+  Line: Integer;
+begin
+  StopInMoves;
+  Line := Form.Controller.DebugStop.Line;
+  AssertTrue(Form.OpenDocument(Root + 'people.pas'));
+  Form.Poll;
+  Put(Line);
+  Run('workbench.debug.setnext');
+  PollFor('the refusal', @IsRefused);
+end;
+
+procedure TMainFormNextStatementTests.TheGutterBelowTheTextIsNoLine;
+var
+  Place: TPoint;
+begin
+  OpenSource('threads.lpr', 'people.pas', ShortProgram);
+  StopAt('WriteLn(''one'')');
+  Place := Editor.ClientToScreen(Classes.Point(BandX,
+    MiddleOf(LineOf('end.')) + 3 * Editor.TextCharSize.Y));
+  Form.DebugFrame.GutterMenu.PopUp(Place.X, Place.Y);
+  Form.DebugFrame.GutterMenu.Close;
+  AssertFalse(Form.DebugFrame.GutterNextItem.Enabled);
+  AssertFalse(Form.DebugFrame.GutterCursorItem.Enabled);
+end;
+
+procedure TMainFormNextStatementTests.AMoveWithoutTheButtonLetsItGo;
+var
+  Start: Integer;
+begin
+  StopInMoves;
+  Start := LineOf('WriteLn(''two'')');
+  Press(Start);
+  DragTo(Start + 1);
+  Mouse(WM_MOUSEMOVE, 0, BandX + 2, MiddleOf(Start + 2));
+  AssertFalse(Form.DebugDesk.Arrow.IsDragging);
+  AssertEquals(0, Moved);
+  StaysAt(Start);
+end;
+
+procedure TMainFormChangeTests.ATextOfAnotherFrameIsOnlyShown;
+begin
+  StopInTexts;
+  TypeValue(FView, 'First', StringOfChar('a', 300));
+  WaitForCut('''aaa');
+  ChooseValue(FView, 'First');
+  Form.Controller.SelectDebugFrame(1);
+  WaitForText;
+  AssertFalse('it would be written into the other frame',
+    Form.DebugDesk.TextFrame.ChangeButton.Visible);
+  Form.DebugDesk.TextFrame.CloseButton.Click;
+end;
+
+procedure TMainFormRestartTests.ItWaitsForABuildThatRuns;
+begin
+  StartAtTwo;
+  Put(LineOf('WriteLn(''one'')'));
+  Editor.TextInsertAtCarets('  WriteLn(''zero'');'#10, False, False,
+    False);
+  Run('workbench.build');
+  AssertEquals('it builds', Ord(aosBuilding),
+    Ord(Form.Controller.OperationState));
+  Run('workbench.debug.restart');
+  WaitForTheRestart;
+  AssertEquals('nobody is asked', 0, Dialogs.Messages.Count);
+end;
+
+procedure TMainFormRestartTests.AStartByHandForgetsIt;
+begin
+  StartAtTwo;
+  AssertTrue(Form.Controller.RestartDebugging);
+  while Form.Controller.Debugging do
+  begin
+    Form.Controller.Poll;
+    Sleep(1);
+  end;
+  AssertTrue('it is started by hand', Form.Controller.StartDebugging);
+  PollFor('its end', @HasRunOut);
+  Wait(300);
+  AssertEquals('it does not start by itself', 1, Starts);
 end;
 
 function TMainFormRestartTests.Starts: Integer;

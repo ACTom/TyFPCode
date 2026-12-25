@@ -693,7 +693,12 @@ begin
     Inc(FMoveCount);
     FMoveError := '';
     if AResponse.Outcome <> dbgOk then
+    begin
       FMoveError := AResponse.Reason;
+      FStacks := nil;
+      FThreadsEpoch := 0;
+      RequestStack;
+    end;
     Exit;
   end;
   if AResponse.Outcome <> dbgOk then
