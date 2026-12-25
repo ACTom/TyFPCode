@@ -99,6 +99,9 @@ type
       out AThread: TDbgThread): Boolean;
     function DescribeThread(AThread: TDbgThread): TTyDebugThread;
     procedure HandleThreads(const ARequest: TTyDebugRequest);
+    function TryMove(AThread: TDbgThread; const AMove: TTyDebugMove;
+      out AReason: string): Boolean;
+    procedure HandleMoveTo(const ARequest: TTyDebugRequest);
     procedure HandleDeclared(const ARequest: TTyDebugRequest);
     procedure HandleOpen(const ARequest: TTyDebugRequest);
     function IsIgnoredException(AObject: TDBGPtr;
@@ -160,6 +163,13 @@ resourcestring
     'Debugging, Write debug information turns it on.';
   EngineExited = 'the debug adapter exited.';
   EngineThreadGone = 'this thread has ended.';
+  EngineMoved = 'the program goes on from there.';
+  EngineMoveException = 'an exception has just left this routine.';
+  EngineMoveForeign = 'the thread is not in a line of the program now.';
+  EngineMoveOutsideFormat = 'line %d is not in the routine the program ' +
+    'is in.';
+  EngineMoveTry = 'the way leads into or out of a try block, and a 32-bit ' +
+    'program would break at its next exception.';
   EngineConditionFormat = 'the condition "%s" cannot be used: %s';
   EngineNotBoolean = 'it is not a Boolean.';
   EngineNoCodeFormat = 'line %d has no code.';
@@ -185,7 +195,7 @@ const
   ValueVerbs = [dbgStack, dbgVariables, dbgEvaluate, dbgOpen, dbgRead,
     dbgThreads];
   GoingOnVerbs = [dbgContinue, dbgStepOver, dbgStepInto, dbgStepOut,
-    dbgRunTo, dbgTerminate];
+    dbgRunTo, dbgTerminate, dbgMoveTo];
 
 class function TTyClassNames.OfInstance(AObject: TDBGPtr;
   AContext: TFpDbgLocationContext; out AName: string;
@@ -478,6 +488,8 @@ begin
       HandleStack(ARequest);
     dbgThreads:
       HandleThreads(ARequest);
+    dbgMoveTo:
+      HandleMoveTo(ARequest);
     dbgVariables:
       HandleVariables(ARequest);
     dbgEvaluate:
@@ -1008,6 +1020,88 @@ begin
   Response := Answer(ARequest);
   Response.Payload := EncodeDebugThreads(Threads);
   FWriter.Send(Response);
+end;
+
+function TTyFpDebugEngine.TryMove(AThread: TDbgThread;
+  const AMove: TTyDebugMove; out AReason: string): Boolean;
+var
+  Address, Entry, Target: TDBGPtr;
+  Addresses: TDBGPtrArray;
+
+  function RoutineAt(AAddress: TDBGPtr; out AHasLine: Boolean): TDBGPtr;
+  var
+    Routine: TFpSymbol;
+  begin
+    Result := 0;
+    AHasLine := False;
+    Routine := FController.CurrentProcess.FindProcSymbol(AAddress);
+    if Routine = nil then
+      Exit;
+    AHasLine := (Routine.Line > 0) and (Routine.FileName <> '');
+    if IsTargetNotNil(Routine.Address) then
+      Result := Routine.Address.Address;
+    Routine.ReleaseReference;
+  end;
+
+var
+  HasLine: Boolean;
+begin
+  Result := False;
+  AReason := EngineMoveException;
+  if FStop.Reason = dsrException then
+    Exit;
+  AReason := EngineMoveForeign;
+  Entry := RoutineAt(AThread.GetInstructionPointerRegisterValue, HasLine);
+  if (Entry = 0) or not HasLine then
+    Exit;
+  Addresses := nil;
+  AReason := Format(EngineNoCodeFormat, [AMove.Line]);
+  if not FController.CurrentProcess.GetLineAddresses(AMove.FileName,
+    AMove.Line, Addresses) or (Length(Addresses) = 0) then
+    Exit;
+  Target := 0;
+  for Address in Addresses do
+    if (RoutineAt(Address, HasLine) = Entry) and ((Target = 0) or
+      (Address < Target)) then
+      Target := Address;
+  AReason := Format(EngineMoveOutsideFormat, [AMove.Line]);
+  if Target = 0 then
+    Exit;
+  AReason := EngineMoveTry;
+  if AMove.CrossesTry and (FController.CurrentProcess.Mode = dm32) then
+    Exit;
+  AThread.SetInstructionPointerRegisterValue(Target);
+  AThread.ClearCallStack;
+  AReason := '';
+  Result := True;
+end;
+
+procedure TTyFpDebugEngine.HandleMoveTo(const ARequest: TTyDebugRequest);
+var
+  Move_: TTyDebugMove;
+  Reason: string;
+  Response: TTyDebugResponse;
+  Thread: TDbgThread;
+begin
+  if not HasThread(ARequest, Thread) then
+    Exit;
+  if not DecodeDebugMove(ARequest.Payload, Move_, Reason) or
+    not TryMove(Thread, Move_, Reason) then
+  begin
+    Refuse(ARequest, Reason);
+    Exit;
+  end;
+  FController.CurrentThreadId := Thread.ID;
+  if Assigned(FBook) then
+    FBook.Forget;
+  if FController.CurrentProcess.GlobalCache <> nil then
+    FController.CurrentProcess.GlobalCache.Clear;
+  FStop := Default(TTyDebugStop);
+  FStop.Reason := dsrMoved;
+  Response := Answer(ARequest);
+  Response.Reason := EngineMoved;
+  FWriter.Send(Response);
+  ReportStop;
 end;
 
 procedure TTyFpDebugEngine.HandleStack(const ARequest: TTyDebugRequest);

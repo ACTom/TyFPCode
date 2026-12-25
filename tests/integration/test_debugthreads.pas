@@ -45,6 +45,23 @@ type
     procedure AThreadThatIsGoneIsRefused;
   end;
 
+  TDebugMoveTests = class(TDebugThreadCase)
+  private
+    procedure Moved(const ASnippet: string);
+    function MoveRefusal(ALine: Integer; ACrosses: Boolean = False): string;
+  published
+    procedure WhatLiesBetweenIsNotRun;
+    procedure TheWayBackRunsItAgain;
+    procedure TheArrowGoesIntoALoop;
+    procedure ValuesStayAsTheyAre;
+    procedure NumbersOfTheOldPlaceAreGone;
+    procedure ALineWithoutCodeIsRefused;
+    procedure ALineOfAnotherRoutineIsRefused;
+    procedure AThreadInForeignCodeIsRefused;
+    procedure AnExceptionIsRefused;
+    procedure TryBlocksMatterForThirtyTwoBits;
+  end;
+
 implementation
 
 const
@@ -384,7 +401,153 @@ begin
   AssertEquals('this thread has ended.', RefusalOf(dbgStepOver, ''));
 end;
 
+procedure TDebugMoveTests.Moved(const ASnippet: string);
+var
+  Answer: TTyDebugResponse;
+  Move_: TTyDebugMove;
+  Reason: string;
+begin
+  Move_ := Default(TTyDebugMove);
+  Move_.FileName := DebuggeeSource(ProgramName);
+  Move_.Line := LineOf(ASnippet);
+  AssertTrue(FHarness.Ask(dbgMoveTo, EncodeDebugMove(Move_), Answer));
+  AssertTrue('it moves: ' + Answer.Reason, Answer.Outcome = dbgOk);
+  repeat
+    AssertTrue('it tells where it is', FHarness.NextEvent(Answer));
+  until Answer.Event = dbeStopped;
+  AssertTrue(DecodeDebugStop(Answer.Payload, FStop, Reason));
+  AssertTrue('for its own reason', FStop.Reason = dsrMoved);
+  AssertEquals('on the new line', Move_.Line, FStop.Line);
+end;
+
+function TDebugMoveTests.MoveRefusal(ALine: Integer;
+  ACrosses: Boolean): string;
+var
+  Move_: TTyDebugMove;
+begin
+  Move_.FileName := DebuggeeSource(ProgramName);
+  Move_.Line := ALine;
+  Move_.CrossesTry := ACrosses;
+  Result := RefusalOf(dbgMoveTo, EncodeDebugMove(Move_));
+end;
+
+procedure TDebugMoveTests.WhatLiesBetweenIsNotRun;
+begin
+  StopAt(['WriteLn(''two'')']);
+  Moved('WriteLn(''four'')');
+  RunToTheEnd;
+  AssertTrue(Output, Pos('one'#13#10'four'#13#10'end', Output) > 0);
+  AssertTrue('nothing is lost: ' + Output,
+    Pos('0 unfreed memory blocks', Output) > 0);
+end;
+
+procedure TDebugMoveTests.TheWayBackRunsItAgain;
+begin
+  StopAt(['WriteLn(''three'')']);
+  Moved('WriteLn(''one'')');
+  Go(dbgStepOver);
+  AssertEquals('a step goes on from there', LineOf('WriteLn(''two'')'),
+    FStop.Line);
+  RunToTheEnd;
+  AssertTrue(Output, Pos('one'#13#10'two'#13#10'one'#13#10'two'#13#10 +
+    'three', Output) > 0);
+end;
+
+procedure TDebugMoveTests.TheArrowGoesIntoALoop;
+begin
+  StopAt(['WriteLn(''one'')']);
+  Moved('WriteLn(''loop ''');
+  RunToTheEnd;
+  AssertTrue(Output, Pos('after the brief one', Output) > 0);
+  AssertEquals('what came before the loop is left out', 0, Pos('three',
+    Output));
+end;
+
+procedure TDebugMoveTests.ValuesStayAsTheyAre;
+begin
+  StopAt(['WriteLn(''two'')']);
+  Moved('WriteLn(''four'')');
+  AssertEquals('''text 0''', Local('Text', 0));
+end;
+
+procedure TDebugMoveTests.NumbersOfTheOldPlaceAreGone;
+var
+  Answer: TTyDebugResponse;
+  Opening: TTyDebugOpening;
+begin
+  StopAt(['before the brief one']);
+  FramesOf(0);
+  AssertTrue(FHarness.Ask(dbgVariables, '', Answer));
+  Moved('after the brief one');
+  Opening := Default(TTyDebugOpening);
+  Opening.Number := 1;
+  AssertEquals('the program has gone on since.', RefusalOf(dbgOpen,
+    EncodeDebugOpening(Opening)));
+end;
+
+procedure TDebugMoveTests.ALineWithoutCodeIsRefused;
+var
+  Line: Integer;
+begin
+  StopAt(['WriteLn(''two'')']);
+  Line := LineOf('WriteLn(''loop ''') + 1;
+  AssertEquals(Format('line %d has no code.', [Line]), MoveRefusal(Line));
+end;
+
+procedure TDebugMoveTests.ALineOfAnotherRoutineIsRefused;
+var
+  Line: Integer;
+begin
+  StopAt(['WriteLn(''two'')']);
+  Line := LineOf('before the brief one');
+  AssertEquals(Format('line %d is not in the routine the program is in.',
+    [Line]), MoveRefusal(Line));
+  Go(dbgStepOver);
+  AssertEquals('the program is where it was',
+    LineOf('WriteLn(''three'')'), FStop.Line);
+end;
+
+procedure TDebugMoveTests.AThreadInForeignCodeIsRefused;
+begin
+  StopAt(['before the brief one']);
+  FHarness.Thread := Named('Waiter').Number;
+  AssertEquals('the thread is not in a line of the program now.',
+    MoveRefusal(LineOf('Inc(Turns)')));
+end;
+
+procedure TDebugMoveTests.AnExceptionIsRefused;
+var
+  Answer: TTyDebugResponse;
+  Exceptions: TTyDebugExceptions;
+begin
+  StopAt(['WriteLn(''two'')']);
+  Exceptions := Default(TTyDebugExceptions);
+  Exceptions.Stop := True;
+  FHarness.Ask(dbgExceptions, EncodeDebugExceptions(Exceptions), Answer);
+  Go(dbgContinue);
+  AssertTrue(FStop.Reason = dsrException);
+  AssertEquals('an exception has just left this routine.',
+    MoveRefusal(LineOf('WriteLn(''four'')')));
+end;
+
+procedure TDebugMoveTests.TryBlocksMatterForThirtyTwoBits;
+begin
+  StopAt(['WriteLn(''two'')']);
+  if DebuggeeCompilerIsUsual then
+  begin
+    Moved('WriteLn(''in try'')');
+    RunToTheEnd;
+    AssertTrue(Output, Pos('one'#13#10'in try'#13#10'in finally', Output) >
+      0);
+  end
+  else
+    AssertEquals('the way leads into or out of a try block, and a 32-bit ' +
+      'program would break at its next exception.', MoveRefusal(
+      LineOf('WriteLn(''in try'')'), True));
+end;
+
 initialization
+  RegisterTest(TDebugMoveTests);
   RegisterTest(TDebugThreadTests);
 
 end.
