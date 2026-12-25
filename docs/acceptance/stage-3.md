@@ -606,7 +606,8 @@ suite: 4614 tests, 0 errors, 19 failures. No fault of the product was among them
 - 16 followed from `TMainFormShellTabTests`, which chose a shell, left the terminal in front and did not put the settings
   back. The gate runs all suites in one process, so later ones began with that. Run by itself each suite passed, which
   had hidden it. The suite puts them back, the test program begins without old settings, and `TLeftoverTests`, the last suite,
-  fails when any suite leaves some.
+  fails when any suite leaves some. Looking for more, test by test, found `TMainFormTerminalLinkTests` and
+  `TSplitViewTests`, which left recent files behind; both put the settings back now.
 - `AReopenedFlowResumesAnUnfinishedDeploy` expected a hook to be still running that had ended meanwhile. With a pause of
   three seconds before the flow is opened again the old test fails with the same message. The hook waits for the test now.
 - `ALongRoutineIsReadInTime` (47 ms of 40) and `FourThousandProblemsRerenderInsideAPoll` (359 ms of 250) lost time to the
