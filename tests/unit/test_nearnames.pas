@@ -95,6 +95,7 @@ begin
     '  procedure Inner(B: string);'#10'  var'#10'    Deep: Integer;'#10 +
     '  begin'#10'    |'#10'  end;'#10#10'begin'#10'end;');
   AssertEquals('A Count Inner B Deep ', Names);
+  AssertTrue('its brackets open', FPlace.Names[2].TakesParameters);
 end;
 
 procedure TNearNamesTests.WhatANestedRoutineDeclaredEndsWithIt;

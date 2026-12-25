@@ -467,7 +467,8 @@ procedure TTyCodeHints.OfferNear(const ACaret: TPoint);
   begin
     for Symbol in FController.Symbols.DeclaredIn(
       FController.Document.Path, AOwner) do
-      FModel.OfferNear(Symbol.Name, '', KindTextOf(Symbol.Kind), ANearness);
+      FModel.OfferNear(Symbol.Name, '', KindTextOf(Symbol.Kind), ANearness,
+        Symbol.TakesParameters);
   end;
 
 var
@@ -485,7 +486,7 @@ begin
   if not FModel.MembersOnly then
     for Near in Place.Names do
       FModel.OfferNear(Near.Name, Near.Declaration, KindTextOf(Near.Kind),
-        nnLocal);
+        nnLocal, Near.TakesParameters);
   if Place.Owner <> '' then
     OfferOf(Place.Owner, nnMember);
   if not FModel.MembersOnly and not InUsesClause(LinesBefore(FEditor)) then

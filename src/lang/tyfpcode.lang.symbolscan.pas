@@ -20,6 +20,7 @@ type
     Column: Integer;
     Source: Integer;
     InInterface: Boolean;
+    TakesParameters: Boolean;
   end;
 
   TTyScannedSymbols = array of TTyScannedSymbol;
@@ -481,6 +482,8 @@ begin
   FResult.Symbols[FKnown].Column := FTokens[AToken].Column;
   FResult.Symbols[FKnown].Source := FTokens[AToken].Source;
   FResult.Symbols[FKnown].InInterface := FInInterface;
+  FResult.Symbols[FKnown].TakesParameters := (AKind in [sykRoutine,
+    sykMethod]) and Is_('(');
   Inc(FKnown);
 end;
 

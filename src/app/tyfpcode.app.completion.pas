@@ -52,7 +52,7 @@ type
     destructor Destroy; override;
     procedure Open(AMembersOnly: Boolean);
     procedure OfferNear(const AText, ADeclaration, AKind: string;
-      ANearness: TTyNearness);
+      ANearness: TTyNearness; ATakesParameters: Boolean = False);
     procedure OfferKeywords;
     procedure OfferSnippet(const ATrigger, ADescription: string);
     procedure OfferWord(const AWord: string);
@@ -268,7 +268,7 @@ begin
 end;
 
 procedure TTyCompletionModel.OfferNear(const AText, ADeclaration,
-  AKind: string; ANearness: TTyNearness);
+  AKind: string; ANearness: TTyNearness; ATakesParameters: Boolean);
 var
   Choice: TTyChoice;
 begin
@@ -281,6 +281,7 @@ begin
   Choice.Source := tcsNear;
   Choice.Fit := UnknownFit;
   Choice.Nearness := ANearness;
+  Choice.TakesParameters := ATakesParameters;
   FNearNames.AddObject(LowerCase(AText), TObject(PtrInt(Ord(ANearness))));
   SetLength(FNear, Length(FNear) + 1);
   FNear[High(FNear)] := Choice;

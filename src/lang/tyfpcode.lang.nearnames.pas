@@ -12,6 +12,7 @@ type
     Name: string;
     Kind: TTySymbolKind;
     Declaration: string;
+    TakesParameters: Boolean;
   end;
 
   TTyNearNames = array of TTyNearName;
@@ -174,6 +175,7 @@ begin
   FNames[FKnown].Name := AName;
   FNames[FKnown].Kind := AKind;
   FNames[FKnown].Declaration := AName;
+  FNames[FKnown].TakesParameters := (AKind = sykRoutine) and Is_('(');
   if AType <> '' then
     FNames[FKnown].Declaration := AName + ': ' + AType;
   Inc(FKnown);
