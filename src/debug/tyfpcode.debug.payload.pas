@@ -80,12 +80,14 @@ type
     Expression: string;
     Reads: Boolean;
     Calls: Boolean;
+    Whole: Boolean;
   end;
 
   TTyDebugOpening = record
     Number: Integer;
     First: Integer;
     Count: Integer;
+    Again: Boolean;
     Chosen: array of Integer;
   end;
 
@@ -675,6 +677,7 @@ begin
     Document.Add('expression', AQuestion.Expression);
     Document.Add('reads', AQuestion.Reads);
     Document.Add('calls', AQuestion.Calls);
+    Document.Add('whole', AQuestion.Whole);
     Result := Document.AsJSON;
   finally
     Document.Free;
@@ -699,6 +702,7 @@ begin
     AQuestion.Expression := TextOf(Document, 'expression');
     AQuestion.Reads := FlagOf(Document, 'reads');
     AQuestion.Calls := FlagOf(Document, 'calls');
+    AQuestion.Whole := FlagOf(Document, 'whole');
   finally
     Document.Free;
   end;
@@ -715,6 +719,7 @@ begin
     Document.Add('number', AOpening.Number);
     Document.Add('first', AOpening.First);
     Document.Add('count', AOpening.Count);
+    Document.Add('again', AOpening.Again);
     List := TJSONArray.Create;
     for Index in AOpening.Chosen do
       List.Add(Index);
@@ -743,6 +748,7 @@ begin
     AOpening.Number := NumberOf(Document, 'number');
     AOpening.First := NumberOf(Document, 'first');
     AOpening.Count := NumberOf(Document, 'count');
+    AOpening.Again := FlagOf(Document, 'again');
     SetLength(AOpening.Chosen, List.Count);
     for Index := 0 to List.Count - 1 do
       if List.Items[Index].JSONType = jtNumber then

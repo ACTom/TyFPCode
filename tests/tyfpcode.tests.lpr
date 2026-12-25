@@ -102,6 +102,7 @@ uses
   test_langworker,
   test_designerworker,
   test_debugworker,
+  test_debugvalues,
   test_testsession,
   test_mainform_debug,
   test_mainform_editordesk,

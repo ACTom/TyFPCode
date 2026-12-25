@@ -181,10 +181,11 @@ begin
   Question.Expression := 'Items[1] = ''{''';
   Question.Reads := True;
   Question.Calls := False;
+  Question.Whole := True;
   AssertTrue(DecodeDebugQuestion(EncodeDebugQuestion(Question), Decoded,
     Reason));
   AssertEquals(Question.Expression, Decoded.Expression);
-  AssertTrue(Decoded.Reads and not Decoded.Calls);
+  AssertTrue(Decoded.Reads and not Decoded.Calls and Decoded.Whole);
   AssertTrue(DecodeDebugQuestion('Count + 1', Decoded, Reason));
   AssertEquals('Count + 1', Decoded.Expression);
   AssertFalse('and calls nothing', Decoded.Reads or Decoded.Calls);
@@ -199,6 +200,7 @@ begin
   Opening.Number := 12;
   Opening.First := 100;
   Opening.Count := 50;
+  Opening.Again := True;
   SetLength(Opening.Chosen, 2);
   Opening.Chosen[0] := 3;
   Opening.Chosen[1] := 9;
@@ -207,6 +209,7 @@ begin
   AssertEquals(12, Decoded.Number);
   AssertEquals(100, Decoded.First);
   AssertEquals(50, Decoded.Count);
+  AssertTrue(Decoded.Again);
   AssertEquals(2, Length(Decoded.Chosen));
   AssertEquals(9, Decoded.Chosen[1]);
 end;
