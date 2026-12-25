@@ -22,8 +22,14 @@ type
     Verb: TTyDebugVerb;
     Expression: string;
     Frame: Integer;
+    Thread: Int64;
     Peeks: Boolean;
     Keeps: Boolean;
+  end;
+
+  TTyDebugThreadFrames = record
+    Thread: Int64;
+    Frames: TTyDebugFrames;
   end;
 
   TTyDebugKeptAnswer = record
@@ -42,7 +48,12 @@ type
     FPeekedExpression: string;
     FDeclaredCount: Integer;
     FExitCode: Integer;
-    FFrames: TTyDebugFrames;
+    FMoveCount: Integer;
+    FMoveError: string;
+    FStacks: array of TTyDebugThreadFrames;
+    FThread: Int64;
+    FThreads: TTyDebugThreads;
+    FThreadsEpoch: Int64;
     FKept: array of TTyDebugKeptAnswer;
     FNextCorrelation: Int64;
     FExceptions: TTyDebugExceptions;
@@ -65,12 +76,18 @@ type
     FRunToFailures: Integer;
     FSetError: string;
     function GetActive: Boolean;
+    function GetFrames: TTyDebugFrames;
+    function GetThread: Int64;
+    procedure SetThread(AThread: Int64);
+    procedure KeepStack(AThread: Int64; const APayload: string);
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
     procedure HandleExit(Sender: TObject; AExitCode: Integer);
     procedure Changed;
     function Send(AVerb: TTyDebugVerb; const APayload: string;
-      AFrame: Integer): Int64;
+      AFrame: Integer; AThread: Int64 = 0): Int64;
+    function IsAsked(AVerb: TTyDebugVerb; AThread: Int64): Boolean;
+    function NumberOf(AThread: Int64): Int64;
     function TakePending(ACorrelation: Int64;
       out APending: TTyDebugPendingRequest): Boolean;
     function BreakpointIndex(const AFileName: string): Integer;
@@ -99,6 +116,12 @@ type
     procedure Pause;
     procedure Terminate;
     procedure RequestStack;
+    procedure AskStack(AThread: Int64);
+    procedure AskThreads;
+    function AwaitsStack: Boolean;
+    function FramesOf(AThread: Int64; out AFrames: TTyDebugFrames): Boolean;
+    procedure MoveTo(const AFileName: string; ALine: Integer;
+      ACrossesTry: Boolean);
     procedure Peek(const AExpression: string; AFrame: Integer);
     procedure Poll;
     function AskValues(AVerb: TTyDebugVerb; const APayload: string;
@@ -116,7 +139,12 @@ type
     property PeekedExpression: string read FPeekedExpression;
     property DeclaredCount: Integer read FDeclaredCount;
     property ExitCode: Integer read FExitCode;
-    property Frames: TTyDebugFrames read FFrames;
+    property Frames: TTyDebugFrames read GetFrames;
+    property MoveCount: Integer read FMoveCount;
+    property MoveError: string read FMoveError;
+    property Thread: Int64 read GetThread write SetThread;
+    property Threads: TTyDebugThreads read FThreads;
+    property ThreadsEpoch: Int64 read FThreadsEpoch;
     property Reason: string read FReason;
     property SessionId: string read FSessionId;
     property State: TTyDebugClientState read FState;
@@ -188,8 +216,75 @@ begin
   Inc(FChanges);
 end;
 
+function TTyDebugClient.GetThread: Int64;
+begin
+  Result := NumberOf(FThread);
+end;
+
+procedure TTyDebugClient.SetThread(AThread: Int64);
+begin
+  FThread := AThread;
+  if AThread = FStop.ThreadId then
+    FThread := 0;
+end;
+
+function TTyDebugClient.FramesOf(AThread: Int64;
+  out AFrames: TTyDebugFrames): Boolean;
+var
+  Known: TTyDebugThreadFrames;
+begin
+  AFrames := nil;
+  for Known in FStacks do
+    if Known.Thread = AThread then
+    begin
+      AFrames := Known.Frames;
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+function TTyDebugClient.GetFrames: TTyDebugFrames;
+begin
+  FramesOf(Thread, Result);
+end;
+
+procedure TTyDebugClient.KeepStack(AThread: Int64; const APayload: string);
+var
+  Index: Integer;
+  Reason_: string;
+begin
+  Index := High(FStacks);
+  while (Index >= 0) and (FStacks[Index].Thread <> AThread) do
+    Dec(Index);
+  if Index < 0 then
+  begin
+    Index := Length(FStacks);
+    SetLength(FStacks, Index + 1);
+    FStacks[Index].Thread := AThread;
+  end;
+  DecodeDebugFrames(APayload, FStacks[Index].Frames, Reason_);
+end;
+
+function TTyDebugClient.IsAsked(AVerb: TTyDebugVerb;
+  AThread: Int64): Boolean;
+var
+  Pending: TTyDebugPendingRequest;
+begin
+  Result := False;
+  for Pending in FPending do
+    Result := Result or (Pending.Verb = AVerb) and
+      (NumberOf(Pending.Thread) = NumberOf(AThread));
+end;
+
+function TTyDebugClient.NumberOf(AThread: Int64): Int64;
+begin
+  Result := AThread;
+  if Result = 0 then
+    Result := FStop.ThreadId;
+end;
+
 function TTyDebugClient.Send(AVerb: TTyDebugVerb; const APayload: string;
-  AFrame: Integer): Int64;
+  AFrame: Integer; AThread: Int64): Int64;
 var
   Request: TTyDebugRequest;
   Slot: Integer;
@@ -205,6 +300,9 @@ begin
   Request.SessionId := FSessionId;
   Request.StopEpoch := FStopEpoch;
   Request.FrameId := AFrame;
+  if AThread = 0 then
+    AThread := FThread;
+  Request.ThreadId := AThread;
   Request.Payload := APayload;
   FRunner.WriteLine(TTyDebugProtocol.EncodeRequest(Request));
   Slot := Length(FPending);
@@ -213,6 +311,7 @@ begin
   FPending[Slot].Verb := AVerb;
   FPending[Slot].Expression := '';
   FPending[Slot].Frame := AFrame;
+  FPending[Slot].Thread := AThread;
   FPending[Slot].Peeks := False;
   FPending[Slot].Keeps := False;
   if AVerb = dbgEvaluate then
@@ -281,7 +380,10 @@ begin
   FReason := '';
   FBuffer := '';
   FPending := nil;
-  FFrames := nil;
+  FStacks := nil;
+  FThread := 0;
+  FThreads := nil;
+  FThreadsEpoch := 0;
   FStop := Default(TTyDebugStop);
   FStopEpoch := 0;
   FExitCode := 0;
@@ -430,6 +532,41 @@ begin
     Send(dbgStack, '', 0);
 end;
 
+procedure TTyDebugClient.AskStack(AThread: Int64);
+begin
+  if (FState = dcsStopped) and not IsAsked(dbgStack, AThread) then
+    Send(dbgStack, '', 0, AThread);
+end;
+
+procedure TTyDebugClient.AskThreads;
+begin
+  if (FState = dcsStopped) and (FThreadsEpoch <> FStopEpoch) and
+    not IsAsked(dbgThreads, FThread) then
+    Send(dbgThreads, '', 0);
+end;
+
+function TTyDebugClient.AwaitsStack: Boolean;
+var
+  Pending: TTyDebugPendingRequest;
+begin
+  Result := False;
+  for Pending in FPending do
+    Result := Result or (Pending.Verb in [dbgStack, dbgThreads, dbgMoveTo]);
+end;
+
+procedure TTyDebugClient.MoveTo(const AFileName: string; ALine: Integer;
+  ACrossesTry: Boolean);
+var
+  Move_: TTyDebugMove;
+begin
+  if FState <> dcsStopped then
+    Exit;
+  Move_.FileName := AFileName;
+  Move_.Line := ALine;
+  Move_.CrossesTry := ACrossesTry;
+  Send(dbgMoveTo, EncodeDebugMove(Move_), 0);
+end;
+
 procedure TTyDebugClient.Peek(const AExpression: string; AFrame: Integer);
 begin
   FPeekedExpression := '';
@@ -469,7 +606,8 @@ begin
       begin
         FStop := Stop_;
         FStopEpoch := AResponse.StopEpoch;
-        FFrames := nil;
+        FStacks := nil;
+        FThread := 0;
         FKept := nil;
         FState := dcsStopped;
       end;
@@ -477,7 +615,9 @@ begin
       begin
         if not DecodeDebugExitCode(AResponse.Payload, FExitCode, Reason_) then
           FExitCode := 0;
-        FFrames := nil;
+        FStacks := nil;
+        FThread := 0;
+        FThreads := nil;
         FState := dcsExited;
       end;
     dbeBreakpoints:
@@ -528,10 +668,23 @@ begin
       FSetError := AResponse.Reason;
     Exit;
   end;
+  if Pending.Verb = dbgMoveTo then
+  begin
+    Inc(FMoveCount);
+    FMoveError := '';
+    if AResponse.Outcome <> dbgOk then
+      FMoveError := AResponse.Reason;
+    Exit;
+  end;
   if AResponse.Outcome <> dbgOk then
   begin
     if Pending.Verb = dbgRunTo then
       NoteRunTo(AResponse.Reason);
+    if (Pending.Verb = dbgStack) and (AResponse.StopEpoch = FStopEpoch) then
+      KeepStack(NumberOf(Pending.Thread), '');
+    if (Pending.Verb = dbgThreads) and
+      (AResponse.StopEpoch = FStopEpoch) then
+      FThreadsEpoch := FStopEpoch;
     FReason := AResponse.Reason;
     if Pending.Verb = dbgLaunch then
       FState := dcsFailed;
@@ -546,7 +699,11 @@ begin
         FState := dcsRunning;
     dbgStack:
       if AResponse.StopEpoch = FStopEpoch then
-        DecodeDebugFrames(AResponse.Payload, FFrames, Reason_);
+        KeepStack(NumberOf(Pending.Thread), AResponse.Payload);
+    dbgThreads:
+      if (AResponse.StopEpoch = FStopEpoch) and DecodeDebugThreads(
+        AResponse.Payload, FThreads, Reason_) then
+        FThreadsEpoch := FStopEpoch;
     dbgBreakpoints:
       ApplyBreakpointStates(AResponse.Payload);
   end;
