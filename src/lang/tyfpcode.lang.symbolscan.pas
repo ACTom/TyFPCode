@@ -634,6 +634,7 @@ end;
 procedure TTySymbolScanner.ScanProperty(const AOwner: string);
 var
   Found: TTyScannedProperty;
+  Place: string;
 
   function IsRead: Boolean;
   begin
@@ -672,12 +673,19 @@ begin
     Exit;
   Step;
   Found.TypeName := Words;
+  Place := '';
   while not Done and not Is_(';') and not IsRead do
-    Step;
+    if SameText(Raw, 'index') then
+    begin
+      Step;
+      Place := '(' + Words + ')';
+    end
+    else
+      Step;
   if not IsRead then
     Exit;
   Step;
-  Found.Reader := Words;
+  Found.Reader := Words + Place;
   FResult.Properties := Concat(FResult.Properties, [Found]);
 end;
 

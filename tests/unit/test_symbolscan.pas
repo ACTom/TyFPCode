@@ -137,7 +137,8 @@ begin
     'property Plain: Integer read FPlain write SetPlain default 3; ' +
     'property Items[AIndex: Integer; const B: string]: specialize ' +
     'TList<Integer> read GetItem; default; ' +
-    'property Deep: string index 2 read FPlace.Name; ' +
+    'property Deep: string read FPlace.Name; ' +
+    'property Fifth: Integer index 5 read GetOne write SetOne; ' +
     'property Caption; property Only: Integer write FOnly; ' +
     'property Hidden: unit1.TB read GetHidden stored IsIt; end; ' +
     'TC = class(TA) property Last: Char read FLast; end; ' +
@@ -150,7 +151,8 @@ begin
   end;
   AssertEquals('TA.Plain:Integer=FPlain|' +
     'TA.Items[]:specialize TList<Integer>=GetItem|' +
-    'TA.Deep:string=FPlace.Name|TA.Hidden:unit1.TB=GetHidden|' +
+    'TA.Deep:string=FPlace.Name|TA.Fifth:Integer=GetOne(5)|' +
+    'TA.Hidden:unit1.TB=GetHidden|' +
     'TC.Last:Char=FLast|', Text);
 end;
 
