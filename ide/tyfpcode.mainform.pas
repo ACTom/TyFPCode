@@ -1047,7 +1047,6 @@ type
       const AColor: string);
     procedure SetTerminalTabIconForTest(AIndex: Integer;
       const AIcon: string);
-    procedure OpenTerminalTabInForTest(const ADir: string);
     procedure SetTerminalRenameTextForTest(const AText: string);
     function StatusTextForTest: string;
     function StatusItemText(AItem: TTyStatusItem): string;
@@ -5409,19 +5408,6 @@ begin
   if not Assigned(FTerminalTabs) then
     Exit;
   FTerminalTabs.SetTabIcon(AIndex, AIcon);
-  RefreshTerminalTabStrip;
-end;
-
-procedure TMainForm.OpenTerminalTabInForTest(const ADir: string);
-var
-  TerminalProfile: TTyShellProfile;
-begin
-  if not Assigned(FTerminalTabs) then
-    Exit;
-  TerminalProfile := ShellProfile;
-  FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
-    TerminalDefaultCols, TerminalDefaultRows, 0,
-    CreateTerminalProvider, ADir);
   RefreshTerminalTabStrip;
 end;
 
@@ -10109,6 +10095,9 @@ begin
   if not Assigned(FTerminalRenameEdit) then
     Exit;
   FTerminalTabs.RenameActive(FTerminalRenameEdit.Text);
+  if (Trim(FTerminalRenameEdit.Text) = '') and
+    Assigned(FTerminalTabs.Active) then
+    FTerminalTabs.RenameActive(FTerminalTabs.Active.ShellProfileName);
   SyncActiveTerminal;
   RefreshTerminalTabStrip;
   RefreshCommandState;
