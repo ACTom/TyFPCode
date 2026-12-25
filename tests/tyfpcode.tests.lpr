@@ -44,6 +44,7 @@ uses
   test_folds,
   test_patterns,
   test_symbolscan,
+  test_nearnames,
   test_symbolindex,
   test_comparison,
   test_editor_binding,
