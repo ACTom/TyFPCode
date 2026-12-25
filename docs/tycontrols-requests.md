@@ -15,6 +15,10 @@ R31 到 R42 是 2026-12-22 逐页测量 Workbench 性能时发现的，都是性
 R43 到 R49 是 2026-12-23 用 TyControls 做窗体设计器（组件面板、对象查看器、组件树、画布）时发现的，写在「控件请求」一节；
 R50 是 2026-12-24 做设置页时发现的，R51 和 R52 是同一天客户觉得标题栏和菜单的图标太大时发现的，也写在那一节。
 R53 是 2026-12-25 做跨文件替换时发现的，R54 是同一天做 Git 历史页时发现的，R55 和 R56 是做断点和监视时、R57 到 R59 是重做调试视图时发现的。
+2026-12-25 TyControls 接受了 R43 到 R59，开了 issue #704–#720，合并进它的 `main` 之后再升级固定版本；R36 决定不做，我们的变通办法留着。
+做法和这里的建议不同的有四条：R43 把最小尺寸放进 LCL 的 `SetInterfaceConstraints`，读下限改用 `EffectiveMinWidth` 和 `EffectiveMinHeight`；
+R48 只在设计器里放下菜单栏时才靠上并关联，默认值不变，我们的设计器要不要走同一条路等它做完再定；R51 只有标题栏给图标大小；
+R59 除了 `ActivateOnPopup`，「鼠标离开就关」是另一个属性 `CloseOnMouseLeave`，默认关。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -53,7 +57,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R43 量出来的最小尺寸写进了 `.lfm`
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#704](https://github.com/TyControls/TyControls/issues/704)
 
 - **复现**：在窗体上放一个 `TTyButton`，什么都不改，存盘，看 `.lfm`；换一种主题或缩放比例再打开、再存盘。
 - **期望**：`.lfm` 里只有开发者设过的值。控件自己量出来的尺寸不属于窗体。
@@ -70,7 +74,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R44 `TTyTreeView` 不能从代码选中几个节点
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#705](https://github.com/TyControls/TyControls/issues/705)
 
 - **复现**：`Options` 含 `toMultiSelect` 的树，依次执行 `NodeSelected[A] := True` 和 `NodeSelected[B] := True`。
 - **期望**：两个节点都选中，和按住 Ctrl 点出来的一样。LCL 的 `TTreeView` 可以用 `Node.MultiSelected`。
@@ -82,7 +86,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R45 `TTyTreeView` 的图标位只有一级缩进那么宽
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#706](https://github.com/TyControls/TyControls/issues/706)
 
 - **复现**：`Indent = 16`，`Images` 是 24×24 的图标列表，给节点设图标。
 - **期望**：图标占的宽度等于图标列表的宽度，文字从图标右边开始。
@@ -94,7 +98,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R46 `TTyValueListEditor` 没有公开的方法结束单元格编辑
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#707](https://github.com/TyControls/TyControls/issues/707)
 
 - **复现**：用户正在改一行的值，这时别处选了另一个组件，宿主要把整张表换成那个组件的属性。
 - **期望**：公开的 `EndEdit(ACommit)`，宿主先提交或放弃，再换数据。
@@ -105,7 +109,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R47 `TTyValueListEditor` 的一行不能既有下拉列表又有「…」按钮
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#708](https://github.com/TyControls/TyControls/issues/708)
 
 - **复现**：显示一个既有取值列表又有对话框的属性，例如 `TMenuItem.ShortCut`（它的属性编辑器是
   `paValueList` 加 `paDialog`）。Lazarus 的对象查看器在这样的行上同时显示下拉箭头和「…」。
@@ -117,7 +121,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R48 `TTyMenuBar` 放到窗体上看不见，也不会自动关联
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#709](https://github.com/TyControls/TyControls/issues/709)
 
 - **复现**：在 `TTyForm` 上放一个 `TMainMenu`（加几个菜单项），再放一个 `TTyMenuBar`，把它的 `Menu` 指向这个菜单。
 - **期望**：放下就看得见，像 `TTyTitleBar` 那样靠顶、占满宽度；窗体的 `MenuBar` 自动指向它，和 `TitleBar` 一样；
@@ -130,7 +134,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R49 `TTyValueListEditor` 的名字列不能逐行设颜色
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#710](https://github.com/TyControls/TyControls/issues/710)
 
 - **复现**：做一个对象查看器：引用别的组件的属性（`Action`、`PopupMenu`）名字用红色，对象展开后的子属性名字用绿色，
   只读的用灰色。Delphi 和 Lazarus 的对象查看器都是这样。
@@ -144,7 +148,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R50 `TTyToggleSwitch` 在代码里设 `Checked` 也播放滑动动画
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#711](https://github.com/TyControls/TyControls/issues/711)
 
 - **复现**：设置页重复使用同一批行。换一页或搜索时，代码把一行的开关从上一个选项的值设成下一个选项的值。
 - **期望**：代码设值时直接到位，只有用户点击、按键时才滑动；或者给一个不播放动画的设值方法。
@@ -155,7 +159,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R51 标题栏上的图标按钮默认撑满标题栏的高度
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#712](https://github.com/TyControls/TyControls/issues/712)
 
 - **复现**：在 35 像素高的 `TTyTitleBar` 上放几个 `TTySpeedButton`（`ghost`，只设 `GlyphName`，不设 `GlyphSize`），高度和标题栏一样。
 - **期望**：图标和标题栏自己的图标（`--titlebar-icon-size`，16 像素）、工具窗口条的图标（`--toolwindow-glyph-size`，16 像素）一样大。
@@ -169,7 +173,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R52 菜单的图标紧贴文字，也没有单独的尺寸令牌
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#713](https://github.com/TyControls/TyControls/issues/713)
 
 - **复现**：给 `TMainMenu` 设一个默认尺寸（16 像素）的 `TTyLucideImageList`，用经典密度的主题打开菜单。
 - **期望**：图标和文字之间有看得出的间隙；菜单图标的大小能在主题里定。
@@ -182,7 +186,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R53 深色主题里，树和列表没勾选的复选框看不见
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#714](https://github.com/TyControls/TyControls/issues/714)
 
 - **复现**：深色主题，给 `TTyTreeView` 打开 `toCheckSupport`，取消一行的勾选。
 - **期望**：空的复选框仍然看得出是一个框，和 `TTyCheckBox` 一样能分辨。
@@ -194,7 +198,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R54 控件列表的条目模板里，靠右锚定的控件不跟着条目变宽
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#715](https://github.com/TyControls/TyControls/issues/715)
 
 - **复现**：窗体设计器里放一个宽 720 的 `TTyControlList`，模板里放一个 `Anchors = [akTop, akRight]`、`Left = 500`、`Width = 206` 的
   `TTyLabel`。运行时把列表拉到 800 宽。
@@ -207,7 +211,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R55 窄处的警告条把标题挤没了
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#716](https://github.com/TyControls/TyControls/issues/716)
 
 - **复现**：在 228 像素宽的侧栏里放一个 `TTyAlert`，`Message` 是 `Exception EMine: first`，`Actions` 里加一项
   `Ignore this exception`。
@@ -219,7 +223,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R56 每个字符串表格一创建就带着十个隐藏的编辑器
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#717](https://github.com/TyControls/TyControls/issues/717)
 
 - **复现**：创建一个 `TTyStringGrid`，不打开任何编辑，数它的 `ComponentCount`，并和 `TTyDrawGrid` 比较创建的时间。
 - **期望**：编辑器在第一次用到时才创建；只编辑文字的表格不会有备忘录、滑块和计算器。
@@ -232,7 +236,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R57 `TTyTreeView` 的列不能按内容调宽
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#718](https://github.com/TyControls/TyControls/issues/718)
 
 - **复现**：建一个带三列的 `TTyTreeView`（`hoColumnResize`），让某一列的文字比列宽长，双击这一列标题右边的分隔线。
 - **期望**：列变成刚好放得下可见行的宽度，和 `TTyStringGrid.AutoFitColumn`、资源管理器、Visual Studio 的变量窗口一样；代码里也能调用。
@@ -244,7 +248,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R58 `TTyTreeView` 里被截断的文字没有办法看全
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#719](https://github.com/TyControls/TyControls/issues/719)
 
 - **复现**：树的某一格文字比列宽长，画出来以省略号结尾，把鼠标停在上面。
 - **期望**：提示里给出完整的文字；放得下的格子不弹提示。
@@ -255,7 +259,7 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 
 ### R59 弹出面板总是拿走焦点
 
-状态：`requested`
+状态：`accepted`，[TyControls/TyControls#720](https://github.com/TyControls/TyControls/issues/720)
 
 - **复现**：在编辑器里打字或停住鼠标时，用 `TTyPopover` 弹出一棵可以展开的树。
 - **期望**：能选择弹出时不激活（焦点留在编辑器，键盘照常打字），点进面板里才拿焦点。编辑器里的悬停提示、参数提示、变量提示都是这种。
