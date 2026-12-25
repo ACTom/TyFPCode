@@ -6,7 +6,7 @@ interface
 
 uses
   Classes, SysUtils,
-  tyfpcode.core.document, tyfpcode.core.documentstore,
+  tyfpcode.core.document, tyfpcode.core.encodings, tyfpcode.core.documentstore,
   tyfpcode.core.find, tyfpcode.core.workspaceedit,
   tyfpcode.lang.protocol;
 

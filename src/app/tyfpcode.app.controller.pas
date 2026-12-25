@@ -9,8 +9,8 @@ uses
   tyfpcode.build.diagnostics, tyfpcode.build.directfpc,
   tyfpcode.build.lazbuild, tyfpcode.build.platforms,
   tyfpcode.core.buildcontext,
-  tyfpcode.core.document, tyfpcode.core.documentstore,
-  tyfpcode.core.find,
+  tyfpcode.core.document, tyfpcode.core.encodings, tyfpcode.core.documentstore,
+  tyfpcode.core.find, tyfpcode.core.linemarks,
   tyfpcode.core.launchprofile, tyfpcode.core.package,
   tyfpcode.core.packagehealth,
   tyfpcode.core.process, tyfpcode.core.project, tyfpcode.core.projectgroup,
@@ -81,6 +81,8 @@ const
   AppMessageReadOnlyEncoding =
     'This file uses an encoding TyFPCode cannot write, so it is open ' +
     'read-only.';
+  AppMessageReopenLosesFormat =
+    'Reopening %s drops the changes you have not saved. Reopen it?';
   AppMessageMixedLineEndings =
     'This file mixes line endings, so saving it would change lines you did ' +
     'not edit.';
@@ -219,10 +221,6 @@ type
 
   TTyBreakpointLines = array of Integer;
 
-  TTyFileBreakpoints = record
-    FileName: string;
-    Lines: TTyBreakpointLines;
-  end;
   TTyOpenReason = (orUser, orNavigation);
   TTyStatusItem = (siBranch, siProblems, siOperations, siBuildContext,
     siLaunch, siToolchain, siCaret, siEncoding, siLineEnding, siLanguage,
@@ -362,7 +360,9 @@ type
     FRunningExecutable: string;
     FSetAside: TTySetAside;
     FDebug: TTyDebugClient;
-    FDebugBreakpoints: array of TTyFileBreakpoints;
+    FBookmarks: TTyLineMarks;
+    FBreakpoints: TTyLineMarks;
+    FCodings: TStringList;
     FDebugFrame: Integer;
     FDebugOutputPath: string;
     FDebugOutputRead: Int64;
@@ -377,6 +377,7 @@ type
     FHealthFindings: TTyPackageHealthFindings;
     FLastExitCode: Integer;
     FLanguage: TTyLanguageClient;
+    FReplaced: TTyWorkspaceEditTransaction;
     FSearch: TTyBackgroundSearch;
     FLanguageReason: string;
     FLastStopOutcome: TProcessStopOutcome;
@@ -698,7 +699,9 @@ type
     function StartCompilerRunner(const APlan: TBuildPlan): Boolean;
     function ResolveLaunchTarget(out AArtifact, ARoot: string): Boolean;
     function DebugAdapterPath: string;
-    function DebugBreakpointIndex(const AFileName: string): Integer;
+    procedure ApplyKeptCoding(ADocument: TTyDocument);
+    procedure FollowMarks;
+    procedure SendBreakpoints(const AFileName: string);
     procedure PollDebugging;
     procedure ReadDebugOutput;
     function GetDebugging: Boolean;
@@ -825,8 +828,15 @@ type
     function PollLanguageAnswer: Boolean;
     function SearchPending: Boolean;
     function TakeSearchReport(out AReport: TTyWorkspaceSearchReport): Boolean;
+    function ReplaceHits(const AReport: TTyWorkspaceSearchReport;
+      const AChosen: array of Integer; out AFiles: Integer;
+      out AReason: string): Boolean;
+    function CanUndoReplace: Boolean;
+    function UndoReplace(out ALeft: TStringArray;
+      out AReason: string): Boolean;
+    procedure StartSearch(const AWish: TTySearchWish); overload;
     procedure StartSearch(const ANeedle: UnicodeString;
-      AOptions: TTyFindOptions);
+      AOptions: TTyFindOptions); overload;
     function NavigateDiagnostic(ARow: Integer): Boolean;
     function NavigateDiagnosticRecord(
       const ADiagnostic: TCompilerDiagnostic): Boolean;
@@ -848,6 +858,17 @@ type
     function ToggleBreakpoint(const AFileName: string;
       ALine: Integer): Boolean;
     function BreakpointLines(const AFileName: string): TTyBreakpointLines;
+    function ToggleBookmark(ALine: Integer;
+      ANumber: Integer = LineMarkFree): Boolean;
+    function TryBookmarkStep(ALine: Integer; AForward: Boolean;
+      out APlace: TTyPlacedMark): Boolean;
+    function ReopenWith(const ACoding: TTyTextCoding): Boolean;
+    function SaveWith(const ACoding: TTyTextCoding): Boolean;
+    procedure ChangeLineEnding(AEnding: TTyLineEnding);
+    function KeptCodings: TStringArray;
+    procedure KeepCodings(const ACodings: array of string);
+    property Bookmarks: TTyLineMarks read FBookmarks;
+    property Breakpoints: TTyLineMarks read FBreakpoints;
     function BreakpointStateAt(const AFileName: string;
       ALine: Integer): TTyDebugBreakpointState;
     function StartDebugging: Boolean;
@@ -1161,8 +1182,6 @@ const
 
 resourcestring
   StatusBranchSyncFormat = '%s ↑%d ↓%d';
-  StatusEncodingUtf8 = 'UTF-8';
-  StatusEncodingUtf8Bom = 'UTF-8 with BOM';
   StatusLineEndingMixed = 'Mixed';
   StatusLanguagePascal = 'Pascal';
   StatusLanguageForm = 'Lazarus Form';
@@ -1492,12 +1511,16 @@ begin
   FWorkerPath := AWorkerPath;
   FLanguage := TTyLanguageClient.Create(AProcesses, AWorkerPath);
   FSearch := TTyBackgroundSearch.Create;
+  FBookmarks := TTyLineMarks.Create;
+  FBreakpoints := TTyLineMarks.Create;
+  FCodings := TStringList.Create;
   FDependencies := TStringList.Create;
   FDependencies.OwnsObjects := True;
   FLanguage.OnResponse := @HandleLanguageResponse;
   FProductVersion := AProductVersion;
   FOperationState := aosIdle;
   FStore := TTyDocumentStore.Create;
+  FStore.OnOpened := @ApplyKeptCoding;
   FReconciler := TTyReconciler.Create;
   FWatcher := TTyExternalChangeWatcher.Create;
   FGraph := TTyWorkspaceGraph.Create;
@@ -1538,7 +1561,11 @@ var
   Index: Integer;
 begin
   StopActiveOperation;
+  FreeAndNil(FReplaced);
   FreeAndNil(FSearch);
+  FreeAndNil(FBookmarks);
+  FreeAndNil(FBreakpoints);
+  FreeAndNil(FCodings);
   FreeAndNil(FDebug);
   FreeAndNil(FDependencies);
   FreeAndNil(FPackageLinks);
@@ -2364,6 +2391,48 @@ begin
   FRenameRequestPending := False;
 end;
 
+function TAppController.ReplaceHits(
+  const AReport: TTyWorkspaceSearchReport;
+  const AChosen: array of Integer; out AFiles: Integer;
+  out AReason: string): Boolean;
+var
+  Edit: TTyWorkspaceEdit;
+  Transaction: TTyWorkspaceEditTransaction;
+begin
+  Edit := TTyWorkspaceSearch.EditFor(AReport, AChosen);
+  AFiles := Length(Edit.Files);
+  Transaction := TTyWorkspaceEditTransaction.Create(FStore);
+  Result := Transaction.Commit(Edit, AReason);
+  if not Result then
+  begin
+    Transaction.Free;
+    Exit;
+  end;
+  FreeAndNil(FReplaced);
+  FReplaced := Transaction;
+  RefreshActiveEditor;
+end;
+
+function TAppController.CanUndoReplace: Boolean;
+begin
+  Result := Assigned(FReplaced) and FReplaced.Committed;
+end;
+
+function TAppController.UndoReplace(out ALeft: TStringArray;
+  out AReason: string): Boolean;
+begin
+  ALeft := nil;
+  AReason := '';
+  Result := CanUndoReplace and FReplaced.Undo(ALeft, AReason);
+  FreeAndNil(FReplaced);
+  RefreshActiveEditor;
+end;
+
+procedure TAppController.StartSearch(const AWish: TTySearchWish);
+begin
+  FSearch.Start(TTyWorkspaceSearch.Request(AWish, FGraph, FStore));
+end;
+
 procedure TAppController.StartSearch(const ANeedle: UnicodeString;
   AOptions: TTyFindOptions);
 begin
@@ -2551,10 +2620,7 @@ begin
       Result := ToolchainStatusText;
     siEncoding:
       if Assigned(FStore.Active) then
-        case FStore.Active.Encoding of
-          teUtf8: Result := StatusEncodingUtf8;
-          teUtf8Bom: Result := StatusEncodingUtf8Bom;
-        end;
+        Result := CodingTitle(FStore.Active.Coding);
     siLineEnding:
       if Assigned(FStore.Active) then
         case FStore.Active.LineEnding of
@@ -8354,60 +8420,149 @@ begin
   Result := ExtractFilePath(FWorkerPath) + 'tyfpcode-debugadapter.exe';
 end;
 
-function TAppController.DebugBreakpointIndex(const AFileName: string): Integer;
-var
-  Index: Integer;
+procedure TAppController.SendBreakpoints(const AFileName: string);
 begin
-  for Index := 0 to High(FDebugBreakpoints) do
-    if SameFileName(FDebugBreakpoints[Index].FileName, AFileName) then
-      Exit(Index);
-  Result := -1;
+  if Assigned(FDebug) then
+    FDebug.SetBreakpoints(AFileName, BreakpointLines(AFileName));
 end;
 
 function TAppController.ToggleBreakpoint(const AFileName: string;
   ALine: Integer): Boolean;
-var
-  At, Found, Index: Integer;
-  Lines: TTyBreakpointLines;
 begin
-  At := DebugBreakpointIndex(AFileName);
-  if At < 0 then
-  begin
-    At := Length(FDebugBreakpoints);
-    SetLength(FDebugBreakpoints, At + 1);
-    FDebugBreakpoints[At].FileName := AFileName;
-  end;
-  Lines := FDebugBreakpoints[At].Lines;
-  Found := -1;
-  for Index := 0 to High(Lines) do
-    if Lines[Index] = ALine then
-      Found := Index;
-  Result := Found < 0;
-  if Result then
-  begin
-    SetLength(Lines, Length(Lines) + 1);
-    Lines[High(Lines)] := ALine;
-  end
-  else
-  begin
-    for Index := Found to High(Lines) - 1 do
-      Lines[Index] := Lines[Index + 1];
-    SetLength(Lines, Length(Lines) - 1);
-  end;
-  FDebugBreakpoints[At].Lines := Lines;
-  if Assigned(FDebug) then
-    FDebug.SetBreakpoints(FDebugBreakpoints[At].FileName, Lines);
+  FollowMarks;
+  Result := FBreakpoints.Toggle(AFileName, ALine);
+  FollowMarks;
+  SendBreakpoints(AFileName);
 end;
 
 function TAppController.BreakpointLines(
   const AFileName: string): TTyBreakpointLines;
 var
-  At: Integer;
+  Mark: TTyLineMark;
 begin
   Result := nil;
-  At := DebugBreakpointIndex(AFileName);
-  if At >= 0 then
-    Result := Copy(FDebugBreakpoints[At].Lines);
+  for Mark in FBreakpoints.MarksOf(AFileName) do
+    Insert(Mark.Line, Result, Length(Result));
+end;
+
+procedure TAppController.FollowMarks;
+var
+  Index: Integer;
+begin
+  for Index := 0 to FStore.Count - 1 do
+  begin
+    FBookmarks.Follow(FStore[Index].Path, FStore[Index].Text);
+    FBreakpoints.Follow(FStore[Index].Path, FStore[Index].Text);
+  end;
+end;
+
+function TAppController.ToggleBookmark(ALine, ANumber: Integer): Boolean;
+begin
+  Result := False;
+  if not Assigned(FStore.Active) then
+    Exit;
+  FollowMarks;
+  Result := FBookmarks.Toggle(FStore.Active.Path, ALine, ANumber);
+  FollowMarks;
+end;
+
+function TAppController.TryBookmarkStep(ALine: Integer; AForward: Boolean;
+  out APlace: TTyPlacedMark): Boolean;
+var
+  Path: string;
+begin
+  Path := '';
+  if Assigned(FStore.Active) then
+    Path := FStore.Active.Path;
+  FollowMarks;
+  Result := FBookmarks.Step(Path, ALine, AForward, APlace);
+end;
+
+procedure TAppController.ApplyKeptCoding(ADocument: TTyDocument);
+var
+  Coding: TTyTextCoding;
+  Reason: string;
+begin
+  if TryCodingFromId(FCodings.Values[ADocument.Path], Coding) and
+    not (Coding = ADocument.Coding) then
+    ADocument.ReadAs(Coding, Reason);
+end;
+
+function TAppController.KeptCodings: TStringArray;
+begin
+  Result := FCodings.ToStringArray;
+end;
+
+procedure TAppController.KeepCodings(const ACodings: array of string);
+var
+  Coding: string;
+  Index: Integer;
+begin
+  FCodings.Clear;
+  for Coding in ACodings do
+    FCodings.Add(Coding);
+  for Index := 0 to FStore.Count - 1 do
+    if not FStore[Index].Modified then
+      ApplyKeptCoding(FStore[Index]);
+end;
+
+function TAppController.ReopenWith(const ACoding: TTyTextCoding): Boolean;
+var
+  Reason: string;
+  Subject: TTyDocument;
+begin
+  Result := False;
+  Subject := FStore.Active;
+  if not Assigned(Subject) then
+    Exit;
+  if Subject.Modified and
+    not FDialogs.AskConfirmation(Format(AppMessageReopenLosesFormat,
+    [ExtractFileName(Subject.Path)])) then
+    Exit;
+  Result := Subject.ReadAs(ACoding, Reason);
+  if not Result then
+  begin
+    FDialogs.ReportMessage(Reason);
+    Exit;
+  end;
+  FCodings.Values[Subject.Path] := CodingId(ACoding);
+  RefreshActiveEditor;
+end;
+
+function TAppController.SaveWith(const ACoding: TTyTextCoding): Boolean;
+var
+  Kept: TTyTextCoding;
+  Subject: TTyDocument;
+begin
+  Result := False;
+  Subject := FStore.Active;
+  if not Assigned(Subject) then
+    Exit;
+  if Subject.Encoding = teUnsupported then
+  begin
+    FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
+    Exit;
+  end;
+  Kept := Subject.Coding;
+  Subject.WriteAs(ACoding);
+  Result := not Subject.Modified or SaveDocument(Subject);
+  if Result then
+    FCodings.Values[Subject.Path] := CodingId(ACoding)
+  else
+    Subject.WriteAs(Kept);
+end;
+
+procedure TAppController.ChangeLineEnding(AEnding: TTyLineEnding);
+begin
+  if not Assigned(FStore.Active) then
+    Exit;
+  if FStore.Active.Encoding = teUnsupported then
+  begin
+    FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
+    Exit;
+  end;
+  FStore.Active.SetLineEnding(AEnding);
+  RefreshActiveEditor;
 end;
 
 function TAppController.BreakpointStateAt(const AFileName: string;
@@ -8424,6 +8579,7 @@ var
   Artifact, RunRoot: string;
   Index: Integer;
   Request: TTyDebugLaunch;
+  Place: TTyPlacedMark;
   Plan: TRunPlan;
 begin
   Result := False;
@@ -8457,9 +8613,9 @@ begin
   Request.OutputPath := FDebugOutputPath;
   if not Assigned(FDebug) then
     FDebug := TTyDebugClient.Create(FProcesses, DebugAdapterPath);
-  for Index := 0 to High(FDebugBreakpoints) do
-    FDebug.SetBreakpoints(FDebugBreakpoints[Index].FileName,
-      FDebugBreakpoints[Index].Lines);
+  FollowMarks;
+  for Place in FBreakpoints.All do
+    SendBreakpoints(Place.Path);
   FOutputChannels.View(tocRun).Clear;
   WriteCommandLine(tocRun, Format(AppOutputDebugStartFormat,
     [Plan.DisplayCommand]));
@@ -9410,6 +9566,7 @@ begin
     end;
     FLanguage.Poll;
   end;
+  FollowMarks;
   PollDebugging;
   PollDocClient;
   PollFpdocBuilds;

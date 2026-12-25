@@ -37,6 +37,8 @@ type
     function SelectedNode: TTyTreeNodeId;
     function NodeOf(ANode: PTyTreeNode): TTyTreeNodeId;
     function NodeForTest(ANode: TTyTreeNodeId): TTyTreeNodeItem;
+    function ItemOf(ANode: TTyTreeNodeId): TTyTreeNodeItem;
+    function IsChecked(ANode: TTyTreeNodeId): Boolean;
     procedure SelectNode(ANode: TTyTreeNodeId);
     procedure EmphasiseNode(ANode: TTyTreeNodeId);
     function NodeEmphasised(ANode: TTyTreeNodeId): Boolean;
@@ -187,9 +189,27 @@ end;
 
 function TTyTreeViewSurface.NodeForTest(ANode: TTyTreeNodeId): TTyTreeNodeItem;
 begin
+  Result := ItemOf(ANode);
+end;
+
+function TTyTreeViewSurface.ItemOf(ANode: TTyTreeNodeId): TTyTreeNodeItem;
+begin
   Result := nil;
   if (ANode >= 0) and (ANode < FCount) then
     Result := FItems[ANode];
+end;
+
+function TTyTreeViewSurface.IsChecked(ANode: TTyTreeNodeId): Boolean;
+var
+  Item: TTyTreeNodeItem;
+begin
+  Item := ItemOf(ANode);
+  if not Assigned(Item) then
+    Exit(False);
+  if Assigned(Item.Node) then
+    Result := Item.Node^.CheckState = csChecked
+  else
+    Result := Item.CheckState = csChecked;
 end;
 
 procedure TTyTreeViewSurface.SelectNode(ANode: TTyTreeNodeId);

@@ -5,7 +5,7 @@ unit tyfpcode.core.textsurface;
 interface
 
 uses
-  Classes, SysUtils, tyfpcode.core.document;
+  Classes, SysUtils, tyfpcode.core.document, tyfpcode.core.encodings;
 
 type
   TTyEditorCommit = procedure(const AText: UnicodeString) of object;

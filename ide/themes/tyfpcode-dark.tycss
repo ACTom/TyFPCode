@@ -508,7 +508,7 @@ TyTreeHeader, TyListViewHeader, TyListViewGroupHeader, TyHeaderControl { backgro
 TyTreeHeaderSection, TyListViewHeaderSection { background: none; color: var(--on-surface); border-color: var(--border); }
 TyTreeHeaderSection:hover, TyListViewHeaderSection:hover { background: var(--surface-hover); }
 TyTreeHeaderSection:selected, TyListViewHeaderSection:selected { background: var(--surface-active); }
-TyTreeCheckBox, TyListViewCheckBox { background: var(--input-bg); color: var(--on-surface); border-color: var(--border); border-width: var(--input-border-width); border-radius: var(--radius-sm); }
+TyTreeCheckBox, TyListViewCheckBox { background: var(--input-bg); color: var(--on-surface); border-color: alpha(var(--on-surface), 0.4); border-width: var(--input-border-width); border-radius: var(--radius-sm); }
 TyTreeCheckBox:active, TyListViewCheckBox:active   { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 TyTreeCheckBox:selected, TyListViewCheckBox:selected { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 TyTreeCheckBox:disabled, TyListViewCheckBox:disabled { color: var(--muted); }
@@ -603,6 +603,8 @@ TyCalendar:disabled, TyBadge:disabled { opacity: var(--disabled-opacity); }
   --code-gutter-caret-bg: #282828;
   --code-gutter-fold-bg:  #1F1F1F;
   --code-gutter-separator: #2B2B2B;
+  --code-line-changed: #CCA700;
+  --code-line-saved: #2EA043;
   --code-border:         #2B2B2B;
   --code-keyword:        #569CD6;
   --code-string:         #CE9178;

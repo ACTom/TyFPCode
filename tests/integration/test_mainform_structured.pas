@@ -906,9 +906,11 @@ begin
     LivesInside(Sections, Child('FilesWin')));
   Folders := Child('FoldersSection') as TTyExPanel;
   Outline := Child('OutlineSection') as TTyExPanel;
-  AssertEquals('two sections', 2, Sections.SectionCount);
+  AssertEquals('three sections', 3, Sections.SectionCount);
   AssertTrue('Folders comes first', Sections.Section(0) = Folders);
   AssertTrue('Outline below it', Sections.Section(1) = Outline);
+  AssertTrue('Bookmarks last',
+    Sections.Section(2) = (Child('BookmarksSection') as TTyExPanel));
   AssertEquals('the Folders caption', 'Folders', Folders.Caption);
   AssertEquals('the Outline caption', 'Outline', Outline.Caption);
   AssertEquals('Folders is drawn as a section', 'embedded',

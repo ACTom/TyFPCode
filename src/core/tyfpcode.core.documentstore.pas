@@ -8,10 +8,13 @@ uses
   Classes, SysUtils, tyfpcode.core.document;
 
 type
+  TTyDocumentEvent = procedure(ADocument: TTyDocument) of object;
+
   TTyDocumentStore = class
   private
     FActiveIndex: Integer;
     FDocuments: array of TTyDocument;
+    FOnOpened: TTyDocumentEvent;
     function GetActive: TTyDocument;
     function GetCount: Integer;
     function GetDocument(AIndex: Integer): TTyDocument;
@@ -28,6 +31,7 @@ type
     property Active: TTyDocument read GetActive;
     property ActiveIndex: Integer read FActiveIndex;
     property Count: Integer read GetCount;
+    property OnOpened: TTyDocumentEvent read FOnOpened write FOnOpened;
     property Documents[AIndex: Integer]: TTyDocument read GetDocument;
       default;
   end;
@@ -90,6 +94,8 @@ begin
     Exit(Existing);
   end;
   Document := TTyDocument.Load(APath);
+  if Assigned(FOnOpened) then
+    FOnOpened(Document);
   SetLength(FDocuments, Length(FDocuments) + 1);
   FDocuments[High(FDocuments)] := Document;
   FActiveIndex := High(FDocuments);

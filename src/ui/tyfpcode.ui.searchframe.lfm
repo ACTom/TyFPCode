@@ -15,8 +15,27 @@ object TySearchFrame: TTySearchFrame
     Caption = ''
     StyleClass = 'plain'
     TabOrder = 0
-    object WordButton: TTySpeedButton
+    object PatternButton: TTySpeedButton
       Left = 252
+      Height = 24
+      Top = 4
+      Width = 24
+      Align = alRight
+      AllowAllUp = True
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 4
+      BorderSpacing.Bottom = 4
+      Caption = ''
+      GlyphName = 'regex'
+      GlyphSize = 14
+      GroupIndex = 3
+      Hint = 'Regular Expression'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object WordButton: TTySpeedButton
+      Left = 224
       Height = 24
       Top = 4
       Width = 24
@@ -35,7 +54,7 @@ object TySearchFrame: TTySearchFrame
       StyleClass = 'ghost'
     end
     object CaseButton: TTySpeedButton
-      Left = 224
+      Left = 196
       Height = 24
       Top = 4
       Width = 24
@@ -53,23 +72,136 @@ object TySearchFrame: TTySearchFrame
       ShowHint = True
       StyleClass = 'ghost'
     end
-    object QueryEdit: TTyEdit
+    object ReplaceToggle: TTySpeedButton
       Left = 4
       Height = 24
       Top = 4
-      Width = 216
+      Width = 24
+      Align = alLeft
+      BorderSpacing.Top = 4
+      BorderSpacing.Left = 4
+      BorderSpacing.Bottom = 4
+      Caption = ''
+      GlyphName = 'chevron-right'
+      GlyphSize = 14
+      Hint = 'Replace in Files'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object QueryEdit: TTyEdit
+      Left = 32
+      Height = 24
+      Top = 4
+      Width = 160
       Align = alClient
-      BorderSpacing.Around = 4
+      BorderSpacing.Left = 4
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 4
+      BorderSpacing.Bottom = 4
       TabOrder = 0
       TextHint = 'Search'
     end
   end
-  object ResultsTree: TTyTreeView
+  object ReplacePanel: TTyPanel
     Left = 0
-    Height = 268
+    Height = 32
     Top = 32
     Width = 280
-    Align = alClient
+    Align = alTop
+    Caption = ''
+    StyleClass = 'plain'
     TabOrder = 1
+    object ReplaceButton: TTyButton
+      Left = 188
+      Height = 24
+      Top = 4
+      Width = 88
+      Align = alRight
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 4
+      BorderSpacing.Bottom = 4
+      Caption = 'Replace'
+      Enabled = False
+      TabOrder = 1
+    end
+    object ReplaceEdit: TTyEdit
+      Left = 32
+      Height = 24
+      Top = 4
+      Width = 152
+      Align = alClient
+      BorderSpacing.Left = 32
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 4
+      BorderSpacing.Bottom = 4
+      TabOrder = 0
+      TextHint = 'Replace with'
+    end
+  end
+  object MasksPanel: TTyPanel
+    Left = 0
+    Height = 32
+    Top = 64
+    Width = 280
+    Align = alTop
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 2
+    object MasksEdit: TTyEdit
+      Left = 32
+      Height = 24
+      Top = 4
+      Width = 244
+      Align = alClient
+      BorderSpacing.Left = 32
+      BorderSpacing.Top = 4
+      BorderSpacing.Right = 4
+      BorderSpacing.Bottom = 4
+      TabOrder = 0
+      TextHint = 'Files, such as *.pas;-tests/*'
+    end
+  end
+  object OutcomePanel: TTyPanel
+    Left = 0
+    Height = 32
+    Top = 268
+    Width = 280
+    Align = alBottom
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 4
+    object UndoLink: TTyLinkLabel
+      Left = 236
+      Height = 32
+      Top = 0
+      Width = 40
+      Align = alRight
+      AutoOpen = False
+      BorderSpacing.Right = 4
+      Caption = 'Undo'
+      TabStop = True
+      TabOrder = 0
+    end
+    object OutcomeLabel: TTyLabel
+      Left = 8
+      Height = 32
+      Top = 0
+      Width = 224
+      Align = alClient
+      AutoSize = False
+      BorderSpacing.Left = 8
+      Caption = ''
+      Layout = tlCenter
+      WordWrap = True
+    end
+  end
+  object ResultsTree: TTyTreeView
+    Left = 0
+    Height = 172
+    Top = 96
+    Width = 280
+    Align = alClient
+    TabOrder = 3
   end
 end

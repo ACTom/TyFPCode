@@ -11,6 +11,7 @@ uses
   tyControls.MRUComboBox, tyControls.ToolBar,
   tyfpcode.core.settings, tyfpcode.core.workspace, tyfpcode.mainform, tyfpcode.app.commands,
   tyfpcode.app.controller, tyfpcode.debug.client, tyfpcode.ui.debugframe,
+  tyfpcode.ui.editormarks,
   test_support;
 
 type
@@ -174,7 +175,7 @@ begin
   AssertEquals('on the clicked line', 3,
     FForm.Controller.BreakpointLines(Path)[0]);
   FForm.Poll;
-  AssertEquals('the gutter marks it', DebugMarkBreakpoint, MarkKindAt(3));
+  AssertEquals('the gutter marks it', EditorMarkBreakpoint, MarkKindAt(3));
   FForm.ClickGutterForTest(2);
   FForm.Poll;
   AssertEquals('a second click clears it', 0,
@@ -263,8 +264,8 @@ begin
     FForm.Controller.Debugging);
   AssertTrue('the program stops', DriveUntil(dcsStopped));
   DriveUntilFramesArrive;
-  AssertEquals('the gutter marks the current line', DebugMarkCurrent or
-    DebugMarkBreakpoint, MarkKindAt(Line));
+  AssertEquals('the gutter marks the current line', EditorMarkCurrent or
+    EditorMarkBreakpoint, MarkKindAt(Line));
   AssertTrue('the stack shows the routine: ' +
     FForm.DebugFrame.StackCellText(0, 0),
     Pos('WORK', UpperCase(FForm.DebugFrame.StackCellText(0, 0))) > 0);
@@ -291,8 +292,8 @@ begin
   AssertTrue('a step runs', DriveUntil(dcsRunning) or
     (FForm.Controller.DebugState = dcsStopped));
   AssertTrue('and stops', DriveUntil(dcsStopped));
-  AssertEquals('the current line moves', DebugMarkCurrent, MarkKindAt(Line + 1));
-  AssertEquals('leaving the breakpoint marked', DebugMarkBreakpoint,
+  AssertEquals('the current line moves', EditorMarkCurrent, MarkKindAt(Line + 1));
+  AssertEquals('leaving the breakpoint marked', EditorMarkBreakpoint,
     MarkKindAt(Line));
   FForm.DebugFrame.DebugStopButton.Click;
   Deadline := GetTickCount64 + DebugTimeoutMs;

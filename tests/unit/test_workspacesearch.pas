@@ -28,12 +28,112 @@ type
     procedure ALongLinePreviewStopsAtTwoHundredCharacters;
     procedure HitsThatTouchEachOtherAreAllFound;
     procedure AFileListedUnderAnotherSpellingIsSearchedOnce;
+    procedure MasksChooseTheFiles;
+    procedure APatternWithAMistakeIsReported;
+    procedure EveryHitSaysWhatItBecomes;
+    procedure ChosenHitsMakeOneEdit;
+    procedure ALateHitIsStillInItsPreview;
   end;
 
 implementation
 
 uses
-  test_support;
+  test_support, tyfpcode.core.find, tyfpcode.core.workspaceedit;
+
+function OpenTexts(const AOne, ATwo: UnicodeString):
+  TTyWorkspaceSearchRequest;
+begin
+  Result := Default(TTyWorkspaceSearchRequest);
+  SetLength(Result.Paths, 2);
+  Result.Paths[0] := FixtureSourcePath('hello');
+  Result.Paths[1] := FixtureSourcePath('broken');
+  SetLength(Result.OpenDocuments, 2);
+  Result.OpenDocuments[0].Path := Result.Paths[0];
+  Result.OpenDocuments[0].Text := AOne;
+  Result.OpenDocuments[0].Version := 7;
+  Result.OpenDocuments[1].Path := Result.Paths[1];
+  Result.OpenDocuments[1].Text := ATwo;
+end;
+
+procedure TWorkspaceSearchTests.MasksChooseTheFiles;
+var
+  Request: TTyWorkspaceSearchRequest;
+begin
+  Request := OpenTexts('x', 'x');
+  Request.Needle := 'x';
+  AssertEquals('all files', 2,
+    Length(TTyWorkspaceSearch.Run(Request).Results));
+  Request.Masks := 'hel*';
+  AssertEquals('one file', 1,
+    Length(TTyWorkspaceSearch.Run(Request).Results));
+  Request.Masks := '-*.lpr';
+  AssertEquals('none', 0, Length(TTyWorkspaceSearch.Run(Request).Results));
+end;
+
+procedure TWorkspaceSearchTests.APatternWithAMistakeIsReported;
+var
+  Report: TTyWorkspaceSearchReport;
+  Request: TTyWorkspaceSearchRequest;
+begin
+  Request := OpenTexts('x', 'x');
+  Request.Needle := '(x';
+  Request.Options := [tfoPattern];
+  Report := TTyWorkspaceSearch.Run(Request);
+  AssertTrue('there is a reason', Report.Problem <> '');
+  AssertEquals('there is no hit', 0, Length(Report.Results));
+end;
+
+procedure TWorkspaceSearchTests.EveryHitSaysWhatItBecomes;
+var
+  Report: TTyWorkspaceSearchReport;
+  Request: TTyWorkspaceSearchRequest;
+begin
+  Request := OpenTexts('  a1 := b2;', 'z');
+  Request.Needle := '([a-z])(\d)';
+  Request.Options := [tfoPattern];
+  Request.Replaces := True;
+  Request.Replacement := '$2$1';
+  Report := TTyWorkspaceSearch.Run(Request);
+  AssertEquals('two hits', 2, Length(Report.Results));
+  AssertTrue('the second was', Report.Results[1].Found = 'b2');
+  AssertTrue('the second becomes', Report.Results[1].Becomes = '2b');
+  AssertEquals('its place in the preview', 7, Report.Results[1].PreviewAt);
+  AssertEquals('its place in the text', 9, Report.Results[1].Offset);
+end;
+
+procedure TWorkspaceSearchTests.ChosenHitsMakeOneEdit;
+var
+  Edit: TTyWorkspaceEdit;
+  Report: TTyWorkspaceSearchReport;
+  Request: TTyWorkspaceSearchRequest;
+begin
+  Request := OpenTexts('a a a', 'a');
+  Request.Needle := 'a';
+  Request.Replaces := True;
+  Request.Replacement := 'b';
+  Report := TTyWorkspaceSearch.Run(Request);
+  Edit := TTyWorkspaceSearch.EditFor(Report, [0, 2, 3]);
+  AssertEquals('two files', 2, Length(Edit.Files));
+  AssertEquals('two places in the first', 2, Length(Edit.Files[0].Spans));
+  AssertEquals('the third hit', 5, Edit.Files[0].Spans[1].Offset);
+  AssertTrue('the version', Edit.Files[0].BaseVersion = 7);
+  AssertTrue('what stands there', Edit.Files[0].Spans[1].ExpectedText = 'a');
+  AssertTrue('what comes there', Edit.Files[0].Spans[1].Replacement = 'b');
+end;
+
+procedure TWorkspaceSearchTests.ALateHitIsStillInItsPreview;
+var
+  Report: TTyWorkspaceSearchReport;
+  Request: TTyWorkspaceSearchRequest;
+begin
+  Request := OpenTexts(UnicodeString(StringOfChar('-', 500)) + 'needle',
+    'z');
+  Request.Needle := 'needle';
+  Report := TTyWorkspaceSearch.Run(Request);
+  AssertEquals('one hit', 1, Length(Report.Results));
+  AssertTrue('the preview shows it', Copy(Report.Results[0].Preview,
+    Report.Results[0].PreviewAt, 6) = 'needle');
+end;
 
 function TWorkspaceSearchTests.FixturePath(const AName: string): string;
 begin

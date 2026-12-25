@@ -766,8 +766,8 @@ begin
   AssertFalse('the find bar starts hidden', FindBar.Visible);
   OpenPlainUnit;
   FForm.OpenCommandCenter;
-  TypeInto(QueryEdit, 'workbench.replace');
-  AssertEquals('what was typed is the query', 'workbench.replace',
+  TypeInto(QueryEdit, 'replace...');
+  AssertEquals('what was typed is the query', 'replace...',
     QueryEdit.Text);
   Titles := FForm.QuickPickTitlesForTest;
   AssertEquals('typing narrows the list', 1, Length(Titles));

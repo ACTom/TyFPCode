@@ -315,10 +315,11 @@ begin
     CountControls(TATSynEdit));
   AssertEquals('the views still written as text are TyControls memos',
     ExpectedMemoCount, CountControls(TTyMemo));
-  AssertEquals('find, replace, workspace search, rename, terminal rename, ' +
-    'quick pick query and the problems filter are edits; those of the ' +
-    'dialogs are made when one opens, and a combo box''s own inner edit is ' +
-    'unnamed and not counted', 7, NamedEdits);
+  AssertEquals('find, replace, workspace search with its replacement and ' +
+    'file masks, rename, terminal rename, quick pick query and the ' +
+    'problems filter are edits; those of the dialogs are made when one ' +
+    'opens, and a combo box''s own inner edit is unnamed and not counted',
+    9, NamedEdits);
   AssertTrue('the operations and keybindings list in the quick pick''s ' +
     'list view', ChildNamed('ResultsList') is TTyListView);
   AssertTrue('the notifications list is an advanced list box',

@@ -1,0 +1,44 @@
+object TyBookmarksFrame: TTyBookmarksFrame
+  Left = 0
+  Height = 200
+  Top = 0
+  Width = 280
+  ClientHeight = 200
+  ClientWidth = 280
+  TabOrder = 0
+  object BookmarksList: TTyControlList
+    Left = 0
+    Height = 200
+    Top = 0
+    Width = 280
+    Align = alClient
+    ItemHeight = 40
+    TabOrder = 0
+    Visible = False
+    object TextLabel: TTyLabel
+      Left = 8
+      Height = 18
+      Top = 3
+      Width = 260
+      Anchors = [akTop, akLeft, akRight]
+      AutoSize = False
+    end
+    object PlaceLabel: TTyLabel
+      Left = 8
+      Height = 16
+      Top = 21
+      Width = 260
+      Anchors = [akTop, akLeft, akRight]
+      AutoSize = False
+      StyleClass = 'muted'
+    end
+  end
+  object NoBookmarks: TTyEmpty
+    Left = 0
+    Height = 200
+    Top = 0
+    Width = 280
+    Align = alClient
+    Description = 'No bookmarks. Ctrl+F11 marks a line, Ctrl+Shift+1 marks it with a number.'
+  end
+end

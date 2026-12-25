@@ -7,7 +7,12 @@ interface
 uses
   Classes, SysUtils, Controls, ATSynEdit, tyControls.Frame,
   tyControls.Panel, tyControls.Edit, tyControls.Button,
-  tyControls.GlyphButtons, tyControls.TyLabel, tyfpcode.core.find;
+  tyControls.GlyphButtons, tyControls.TyLabel, tyfpcode.core.find,
+  tyfpcode.core.backgroundjob;
+
+const
+  FindWaitMs = 150;
+  FindGiveUpMs = QWord(10000);
 
 type
   TTyFocusedEditorFunc = function: TATSynEdit of object;
@@ -20,6 +25,7 @@ type
     FindEdit: TTyEdit;
     CaseButton: TTySpeedButton;
     WordButton: TTySpeedButton;
+    PatternButton: TTySpeedButton;
     PreviousButton: TTySpeedButton;
     FindNextButton: TTySpeedButton;
     CloseButton: TTySpeedButton;
@@ -33,7 +39,10 @@ type
     FEditor: TATSynEdit;
     FHome: TATSynEdit;
     FOnFocused: TTyFocusedEditorFunc;
+    FContent: UnicodeString;
     FFinder: TTyFinder;
+    FJobs: TTyBackgroundJobs;
+    FProblem: string;
     FMatches: TTyFindMatches;
     FNeedle: string;
     FOnClosed: TNotifyEvent;
@@ -44,6 +53,8 @@ type
     FVersion: QWord;
     function AtMatch(out AIndex: Integer): Boolean;
     function Gather: Boolean;
+    procedure StartPattern;
+    procedure TakePattern(AWaitMs: Cardinal);
     function Options: TTyFindOptions;
     procedure HandleCloseClick(Sender: TObject);
     procedure HandleKeyDown(Sender: TObject; var Key: Word;
@@ -79,6 +90,8 @@ resourcestring
   FindNoMatch = 'No results';
   FindCountFormat = '%d of %d';
   FindTotalFormat = '%d found';
+  FindStillLooking = 'Looking...';
+  FindTooLong = 'The expression takes too long to match.';
   FindReplacedFormat = '%d replaced';
 
 implementation
@@ -86,19 +99,23 @@ implementation
 {$R *.lfm}
 
 uses
-  LCLType, tyControls.Icons.Lucide, ATStringProc, ATSynEdit_Carets;
+  LCLType, tyControls.Icons.Lucide, ATStringProc, ATSynEdit_Carets,
+  tyfpcode.core.findjob;
 
 constructor TTyFindBarFrame.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   FFinder := TTyFinder.Create;
+  FJobs := TTyBackgroundJobs.Create;
   CaseButton.IconFont := TyLucideFont;
   WordButton.IconFont := TyLucideFont;
+  PatternButton.IconFont := TyLucideFont;
   PreviousButton.IconFont := TyLucideFont;
   FindNextButton.IconFont := TyLucideFont;
   CloseButton.IconFont := TyLucideFont;
   CaseButton.OnClick := @HandleOptionClick;
   WordButton.OnClick := @HandleOptionClick;
+  PatternButton.OnClick := @HandleOptionClick;
   PreviousButton.OnClick := @HandlePreviousClick;
   FindNextButton.OnClick := @HandleNextClick;
   CloseButton.OnClick := @HandleCloseClick;
@@ -113,6 +130,7 @@ end;
 destructor TTyFindBarFrame.Destroy;
 begin
   FreeAndNil(FFinder);
+  FreeAndNil(FJobs);
   inherited Destroy;
 end;
 
@@ -143,6 +161,8 @@ begin
     Include(Result, tfoCaseSensitive);
   if WordButton.Down then
     Include(Result, tfoWholeWord);
+  if PatternButton.Down then
+    Include(Result, tfoPattern);
 end;
 
 procedure TTyFindBarFrame.ShowReplace(AShown: Boolean);
@@ -188,18 +208,67 @@ begin
   begin
     FMatches := nil;
     FNeedle := '';
+    FProblem := '';
+    FJobs.Forget;
     Exit;
   end;
   if (FNeedle = FindEdit.Text) and (FOptions = Options) and
     (FVersion = Stamp) then
+  begin
+    TakePattern(0);
     Exit(Length(FMatches) > 0);
+  end;
   FNeedle := FindEdit.Text;
   FOptions := Options;
   FVersion := Stamp;
+  FContent := Content;
+  FProblem := '';
+  if tfoPattern in FOptions then
+  begin
+    StartPattern;
+    Exit(Length(FMatches) > 0);
+  end;
+  FJobs.Forget;
   FFinder.Text := Content;
   FMatches := FFinder.FindAll(UTF8Decode(FNeedle), FOptions);
   FFinder.Text := '';
   Result := Length(FMatches) > 0;
+end;
+
+procedure TTyFindBarFrame.StartPattern;
+var
+  Job: TTyFindJob;
+begin
+  FMatches := nil;
+  if FJobs.Pending then
+    FJobs.Abandon;
+  Job := TTyFindJob.Create;
+  Job.Text := FContent;
+  Job.Needle := UTF8Decode(FNeedle);
+  Job.Options := FOptions;
+  FJobs.Start(Job);
+  TakePattern(FindWaitMs);
+end;
+
+procedure TTyFindBarFrame.TakePattern(AWaitMs: Cardinal);
+var
+  Job: TTyJob;
+begin
+  if not FJobs.Pending then
+    Exit;
+  if FJobs.TakeWithin(AWaitMs, Job) then
+  begin
+    FMatches := TTyFindJob(Job).Matches;
+    FProblem := TTyFindJob(Job).Problem;
+    Job.Free;
+    FShown := '';
+  end
+  else if FJobs.Age > FindGiveUpMs then
+  begin
+    FJobs.Abandon;
+    FProblem := FindTooLong;
+    FShown := '';
+  end;
 end;
 
 function TTyFindBarFrame.AtMatch(out AIndex: Integer): Boolean;
@@ -271,6 +340,10 @@ var
 begin
   if FindEdit.Text = '' then
     CountLabel.Caption := ''
+  else if FProblem <> '' then
+    CountLabel.Caption := FProblem
+  else if FJobs.Pending then
+    CountLabel.Caption := FindStillLooking
   else if Length(FMatches) = 0 then
     CountLabel.Caption := FindNoMatch
   else if AtMatch(Index) then
@@ -290,6 +363,7 @@ begin
     CloseBar;
   if not Visible then
     Exit;
+  TakePattern(0);
   TakeEditor;
   Stamp := 0;
   if Assigned(FOnText) then
@@ -308,20 +382,28 @@ end;
 procedure TTyFindBarFrame.ReplaceMatches(AFirst, ALast: Integer);
 var
   Index, X, Y: Integer;
+  Shift_, After: TPoint;
   Wanted: UnicodeString;
 begin
-  Wanted := UTF8Decode(ReplaceEdit.Text);
+  FFinder.Text := FContent;
   FEditor.Strings.BeginUndoGroup;
   try
     for Index := ALast downto AFirst do
     begin
       X := FMatches[Index].Column - 1;
       Y := FMatches[Index].Line - 1;
-      FEditor.Strings.TextReplace_OneLine(Y, X, X + FMatches[Index].Length,
-        Wanted);
+      Wanted := FFinder.ReplacementFor(FMatches[Index],
+        UTF8Decode(FNeedle), UTF8Decode(ReplaceEdit.Text), FOptions);
+      if (Pos(#10, Wanted) = 0) and (Pos(#13, Wanted) = 0) then
+        FEditor.Strings.TextReplace_OneLine(Y, X,
+          X + FMatches[Index].Length, Wanted)
+      else
+        FEditor.Strings.TextReplaceRange(X, Y, X + FMatches[Index].Length,
+          Y, Wanted, Shift_, After, False);
     end;
   finally
     FEditor.Strings.EndUndoGroup;
+    FFinder.Text := '';
   end;
   X := FMatches[ALast].Column - 1;
   Y := FMatches[ALast].Line - 1;
