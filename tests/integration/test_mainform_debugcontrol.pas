@@ -43,6 +43,7 @@ type
     procedure TheTextIsNotTouchedByADrag;
     procedure TheCommandMovesToTheCaret;
     procedure TheGutterMenuMovesToItsLine;
+    procedure TheEditorMenuMovesToTheClickedLine;
     procedure ARefusalIsTold;
     procedure AnotherThreadMovesInItsOwnCode;
   end;
@@ -80,6 +81,7 @@ type
     FSessions: Integer;
     function HasFailed: Boolean;
     function HasRestarted: Boolean;
+    function HasRunOut: Boolean;
     function IsOver: Boolean;
     function Starts: Integer;
     procedure WaitForTheRestart;
@@ -97,7 +99,7 @@ type
 implementation
 
 uses
-  Windows, Controls, Forms, LCLType, ATSynEdit, tyfpcode.app.controller,
+  Windows, Controls, Forms, LCLType, Menus, ATSynEdit, tyfpcode.app.controller,
   tyfpcode.build.outputchannels, tyfpcode.debug.callstack,
   tyfpcode.debug.client,
   tyfpcode.debug.payload, tyfpcode.debug.valuetree, tyfpcode.mainform;
@@ -449,6 +451,37 @@ begin
   AssertFalse(Form.DebugFrame.GutterNextItem.Enabled);
 end;
 
+procedure TMainFormNextStatementTests.TheEditorMenuMovesToTheClickedLine;
+var
+  Goal: Integer;
+  Menu: TPopupMenu;
+
+  function Offered: TMenuItem;
+  begin
+    Menu.OnPopup(Menu);
+    for Result in Menu.Items do
+      if Result.Caption = 'Set Next Statement' then
+        Exit;
+    Fail('it is not in the menu');
+  end;
+
+begin
+  OpenProgram('threads.lpr', 'people.pas');
+  Menu := Editor.PopupText;
+  AssertFalse('nothing is stopped', Offered.Enabled);
+  StopAt('WriteLn(''two'')');
+  Goal := LineOf('WriteLn(''three'')');
+  Editor.LineTop := Goal - 15;
+  Editor.Update;
+  Mouse(WM_RBUTTONDOWN, MK_RBUTTON, Editor.RectMain.Left + 40,
+    MiddleOf(Goal));
+  AssertEquals('the caret goes to the click', Goal,
+    Editor.Carets[0].PosY + 1);
+  AssertTrue(Offered.Enabled);
+  Offered.Click;
+  WaitForThe(Goal);
+end;
+
 procedure TMainFormNextStatementTests.ARefusalIsTold;
 var
   Start: Integer;
@@ -790,6 +823,13 @@ begin
     not Form.Controller.LastBuildSucceeded;
 end;
 
+function TMainFormRestartTests.HasRunOut: Boolean;
+begin
+  Result := not Form.Controller.Debugging;
+  if not Result and HasStopped then
+    Form.Controller.DebugContinue;
+end;
+
 function TMainFormRestartTests.IsOver: Boolean;
 begin
   Result := not Form.Controller.Debugging;
@@ -830,6 +870,7 @@ begin
   WaitForTheRestart;
   AssertEquals(Line, Form.Controller.DebugStop.Line);
   AssertEquals(Ord(dsrBreakpoint), Ord(Form.Controller.DebugStop.Reason));
+  PollFor('its end', @HasRunOut);
   Wait(300);
   AssertEquals('it starts once', 1, Starts);
 end;

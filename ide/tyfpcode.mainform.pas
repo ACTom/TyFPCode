@@ -125,6 +125,7 @@ type
     FChangedOnDisk: TStringList;
     FEditorTabs: TTyEditorTabs;
     FDocumentTabMenu: TTyPopupMenu;
+    FEditorMenu: TTyPopupMenu;
     FManageMenu: TTyPopupMenu;
     FStripClickPending: Boolean;
     FContextTab: Integer;
@@ -410,6 +411,8 @@ type
     function NewMenuLeaf(const ACaption: string;
       AHandler: TNotifyEvent): TMenuItem;
     procedure BuildWorkbenchMenu;
+    procedure BuildEditorMenu;
+    procedure HandleEditorMenu(Sender: TObject);
     function BottomWindowForPage(const APageId: string): TTyToolWindow;
     function PageIdForBottomWindow(AWindow: TTyCustomToolWindow): string;
     procedure SelectBottomPage(const APageId: string);
@@ -1761,6 +1764,30 @@ begin
   {$IFNDEF DARWIN}
   Menu := nil;
   {$ENDIF}
+end;
+
+procedure TMainForm.BuildEditorMenu;
+
+  procedure Offer(AEditor: TATSynEdit);
+  begin
+    AEditor.PopupText := FEditorMenu;
+    AEditor.OptMouseRightClickMovesCaret := True;
+  end;
+
+begin
+  FEditorMenu := TTyPopupMenu.Create(Self);
+  FEditorMenu.Name := 'EditorMenu';
+  FEditorMenu.Images := TyFPCodeMenuIcons.Images;
+  FEditorMenu.OnPopup := @HandleEditorMenu;
+  FCommandMenu.Build(FEditorMenu.Items, EditorMenu);
+  Offer(FCodeEditor);
+  Offer(FSecondEditor);
+  Offer(FThirdEditor);
+end;
+
+procedure TMainForm.HandleEditorMenu(Sender: TObject);
+begin
+  FCommandMenu.Refresh(FEditorMenu.Items);
 end;
 
 function TMainForm.IsShortcut(var Message: TLMKey): Boolean;
@@ -3573,6 +3600,7 @@ begin
   FCodeEditor.OnKeyDown := @HandleCodeEditorKey;
   FSecondEditor.OnKeyDown := @HandleCodeEditorKey;
   FThirdEditor.OnKeyDown := @HandleCodeEditorKey;
+  BuildEditorMenu;
   FCodeEditor.OnClickGutter := @HandleCodeGutterClick;
   FSecondEditor.OnClickGutter := @HandleCodeGutterClick;
   FThirdEditor.OnClickGutter := @HandleCodeGutterClick;
