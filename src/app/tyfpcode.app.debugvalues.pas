@@ -241,7 +241,7 @@ begin
   FIsStopped := True;
   for Index := 0 to FTrees.Count - 1 do
     TTyValueTree(FTrees[Index]).Stop(RoutineAt(FPort.FClient, AFrame),
-      AFrame);
+      AFrame, FPort.FClient.Thread);
 end;
 
 procedure TTyDebugValues.Refresh(AReadAgain: Boolean);
