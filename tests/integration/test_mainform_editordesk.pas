@@ -18,6 +18,8 @@ type
     function HiddenLines: string;
     function StatusOfEncoding: string;
     procedure OpenUnit(const AName: string = 'a.pas');
+  protected
+    procedure TearDown; override;
   published
     procedure ARoutineFoldsAndOpens;
     procedure FoldsStayWhenTheTextAboveChanges;
@@ -101,6 +103,12 @@ end;
 function TMainFormEditorDeskTests.StatusOfEncoding: string;
 begin
   Result := Form.StatusItemText(siEncoding);
+end;
+
+procedure TMainFormEditorDeskTests.TearDown;
+begin
+  SetFallbackCodePage(0);
+  inherited TearDown;
 end;
 
 procedure TMainFormEditorDeskTests.ARoutineFoldsAndOpens;
