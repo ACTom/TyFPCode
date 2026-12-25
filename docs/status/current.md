@@ -812,6 +812,12 @@ The daily gaps to Delphi and Lazarus have their rulings in their design. Buildin
   as an exception anyway — cost if wrong: a list of system exceptions.
 - Ruling: after Replace in Files all remaining hits are unchecked — they were left out, or the replacement made them —
   cost if wrong: one click on the root.
+- Ruling: the gate starts as soon as it is due and does not wait for a quiet machine — the customer said so on
+  2026-12-25, since sessions that build TyControls run all the time; this replaces the advice of F120 and F142 — cost if
+  wrong: a test with a time limit fails now and then and has to be looked at by itself.
+- Ruling: a test with a time limit of 250 ms or less is judged by the fastest of up to five runs (`FastestMs`) — other
+  programs can only make a run slower, and one that is slow by itself is slow each time — cost if wrong: a delay that
+  shows in some runs only is not noticed.
 
 ## F109 — the integration suite assumed a flat Workbench
 
