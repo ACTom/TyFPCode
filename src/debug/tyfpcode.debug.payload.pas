@@ -17,6 +17,8 @@ type
 
   TTyDebugBreakpointState = (dbsUnknown, dbsVerified, dbsPending, dbsFailed);
 
+  TTyAnswerState = (tasWaiting, tasHere, tasRefused, tasGone);
+
   TTyDebugLaunch = record
     ExecutablePath: string;
     Arguments: TStringArray;
@@ -78,9 +80,9 @@ type
 
   TTyDebugQuestion = record
     Expression: string;
+    AsType: string;
     Reads: Boolean;
     Calls: Boolean;
-    AsType: string;
     Whole: Boolean;
   end;
 
@@ -676,9 +678,9 @@ begin
   Document := TJSONObject.Create;
   try
     Document.Add('expression', AQuestion.Expression);
+    Document.Add('as', AQuestion.AsType);
     Document.Add('reads', AQuestion.Reads);
     Document.Add('calls', AQuestion.Calls);
-    Document.Add('as', AQuestion.AsType);
     Document.Add('whole', AQuestion.Whole);
     Result := Document.AsJSON;
   finally
@@ -702,9 +704,9 @@ begin
     Exit;
   try
     AQuestion.Expression := TextOf(Document, 'expression');
+    AQuestion.AsType := TextOf(Document, 'as');
     AQuestion.Reads := FlagOf(Document, 'reads');
     AQuestion.Calls := FlagOf(Document, 'calls');
-    AQuestion.AsType := TextOf(Document, 'as');
     AQuestion.Whole := FlagOf(Document, 'whole');
   finally
     Document.Free;

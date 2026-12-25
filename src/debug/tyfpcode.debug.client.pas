@@ -24,6 +24,7 @@ type
     Frame: Integer;
     Peeks: Boolean;
     Watches: Boolean;
+    Keeps: Boolean;
   end;
 
   TTyDebugWatch = record
@@ -33,6 +34,12 @@ type
   end;
 
   TTyDebugWatches = array of TTyDebugWatch;
+
+  TTyDebugKeptAnswer = record
+    Correlation: Int64;
+    Lines: TTyDebugLines;
+    Error: string;
+  end;
 
   TTyDebugClient = class
   private
@@ -47,6 +54,7 @@ type
     FPeekedExpression: string;
     FExitCode: Integer;
     FFrames: TTyDebugFrames;
+    FKept: array of TTyDebugKeptAnswer;
     FNextCorrelation: Int64;
     FExceptions: TTyDebugExceptions;
     FExceptionsKnown: Boolean;
@@ -85,6 +93,7 @@ type
     procedure ApplyBreakpointStates(const APayload: string);
     procedure HandleEvent(const AResponse: TTyDebugResponse);
     procedure NoteRunTo(const AError: string);
+    procedure KeepAnswer(const AResponse: TTyDebugResponse);
     procedure HandleAnswer(const AResponse: TTyDebugResponse);
   public
     constructor Create(const AProcesses: ITyProcessFactory;
@@ -112,6 +121,13 @@ type
     procedure Evaluate(const AExpression: string; AFrame: Integer);
     procedure Peek(const AExpression: string; AFrame: Integer);
     procedure Poll;
+    function AskValues(AVerb: TTyDebugVerb; const APayload: string;
+      AFrame: Integer): Int64;
+    function TakeValues(ACorrelation: Int64; out ALines: TTyDebugLines;
+      out AReason: string): TTyAnswerState;
+    procedure Declare(const ADeclared: TTyDebugDeclarations);
+    function BreakpointHits(const AFileName: string;
+      ALine: Integer): Integer;
     function BreakpointState(const AFileName: string;
       ALine: Integer): TTyDebugBreakpointState;
     property Active: Boolean read GetActive;
@@ -140,6 +156,7 @@ implementation
 resourcestring
   DebugClientAdapterDiedFormat =
     'the debug adapter stopped unexpectedly (exit code %d).';
+  DebugClientNoReason = 'the debugger gave no reason.';
   DebugClientStartFailed = 'the debug adapter could not start: ';
 
 const
@@ -221,6 +238,7 @@ begin
   FPending[Slot].Frame := AFrame;
   FPending[Slot].Peeks := False;
   FPending[Slot].Watches := False;
+  FPending[Slot].Keeps := False;
   if AVerb = dbgEvaluate then
     FPending[Slot].Expression := APayload;
 end;
@@ -511,7 +529,10 @@ begin
   for Index := 0 to High(States.Lines) do
     for Known := 0 to High(FBreakpoints[At].Lines) do
       if FBreakpoints[At].Lines[Known].Line = States.Lines[Index].Line then
+      begin
         FBreakpoints[At].Lines[Known].State := States.Lines[Index].State;
+        FBreakpoints[At].Lines[Known].Hits := States.Lines[Index].Hits;
+      end;
 end;
 
 procedure TTyDebugClient.HandleEvent(const AResponse: TTyDebugResponse);
@@ -527,6 +548,7 @@ begin
         FStopEpoch := AResponse.StopEpoch;
         FFrames := nil;
         FVariables := nil;
+        FKept := nil;
         FState := dcsStopped;
       end;
     dbeExited:
@@ -555,6 +577,12 @@ var
 begin
   if not TakePending(AResponse.Correlation, Pending) then
     Exit;
+  if Pending.Keeps then
+  begin
+    if AResponse.StopEpoch = FStopEpoch then
+      KeepAnswer(AResponse);
+    Exit;
+  end;
   if Pending.Peeks then
   begin
     FPeekedExpression := Pending.Expression;
@@ -666,6 +694,75 @@ begin
     FPending := nil;
     Changed;
   end;
+end;
+
+procedure TTyDebugClient.KeepAnswer(const AResponse: TTyDebugResponse);
+var
+  Kept: TTyDebugKeptAnswer;
+begin
+  Kept := Default(TTyDebugKeptAnswer);
+  Kept.Correlation := AResponse.Correlation;
+  if AResponse.Payload <> '' then
+    DecodeDebugLines(AResponse.Payload, Kept.Lines, Kept.Error);
+  if AResponse.Outcome <> dbgOk then
+    Kept.Error := AResponse.Reason;
+  if (AResponse.Outcome <> dbgOk) and (Kept.Error = '') then
+    Kept.Error := DebugClientNoReason;
+  FKept := Concat(FKept, [Kept]);
+end;
+
+function TTyDebugClient.AskValues(AVerb: TTyDebugVerb;
+  const APayload: string; AFrame: Integer): Int64;
+begin
+  Result := 0;
+  if FState <> dcsStopped then
+    Exit;
+  Result := Send(AVerb, APayload, AFrame);
+  if Result > 0 then
+    FPending[High(FPending)].Keeps := True;
+end;
+
+function TTyDebugClient.TakeValues(ACorrelation: Int64;
+  out ALines: TTyDebugLines; out AReason: string): TTyAnswerState;
+var
+  Index: Integer;
+begin
+  ALines := Default(TTyDebugLines);
+  AReason := '';
+  for Index := 0 to High(FKept) do
+    if FKept[Index].Correlation = ACorrelation then
+    begin
+      ALines := FKept[Index].Lines;
+      AReason := FKept[Index].Error;
+      Delete(FKept, Index, 1);
+      if AReason <> '' then
+        Exit(tasRefused);
+      Exit(tasHere);
+    end;
+  for Index := 0 to High(FPending) do
+    if FPending[Index].Correlation = ACorrelation then
+      Exit(tasWaiting);
+  Result := tasGone;
+end;
+
+procedure TTyDebugClient.Declare(const ADeclared: TTyDebugDeclarations);
+begin
+  if FState = dcsStopped then
+    Send(dbgDeclared, EncodeDebugDeclarations(ADeclared), 0);
+end;
+
+function TTyDebugClient.BreakpointHits(const AFileName: string;
+  ALine: Integer): Integer;
+var
+  At, Index: Integer;
+begin
+  Result := 0;
+  At := BreakpointIndex(AFileName);
+  if At < 0 then
+    Exit;
+  for Index := 0 to High(FBreakpoints[At].Lines) do
+    if FBreakpoints[At].Lines[Index].Line = ALine then
+      Exit(FBreakpoints[At].Lines[Index].Hits);
 end;
 
 function TTyDebugClient.BreakpointState(const AFileName: string;

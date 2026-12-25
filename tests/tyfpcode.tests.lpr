@@ -185,6 +185,7 @@ uses
   test_projectoptions,
   test_lfmtext,
   test_debugprotocol,
+  test_debugvaluetree,
   test_debugpayload,
   test_debugclient,
   test_debugbreakpoints,
