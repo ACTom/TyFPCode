@@ -149,6 +149,13 @@ begin
   Size := FBook.Types.SizeOfType(AProperty);
   Place := Default(TTyTextPlace);
   Place.Address := AInstance + AProperty.WritePlace;
+  if (AProperty.TypeKind in [tkInt64, tkQWord]) and
+    (AProperty.Writes <> tpaField) and
+    (FController.CurrentProcess.Mode = dm32) then
+  begin
+    AReason := ChangeKind;
+    Exit(False);
+  end;
   case AProperty.TypeKind of
     tkAString: Place.Kind := ttkAnsi;
     tkUString: Place.Kind := ttkUnicode;
@@ -225,6 +232,8 @@ var
   Number: QWord;
   Owner, Routine: TTyAsked;
   Parameter, ValueType: TFpSymbol;
+  IsFloat: Boolean;
+  Kind: TDbgSymbolKind;
   Size: TFpDbgValueSize;
 begin
   Name_ := AProperty.Writer;
@@ -239,6 +248,7 @@ begin
   end;
   Entry := 0;
   TypeName := '';
+  Kind := skNone;
   Size := Default(TFpDbgValueSize);
   AReason := Format(ChangeNoWriterFormat, [Name_]);
   Owner := TTyAsked.Create(FBook, APlace, AFrame, False);
@@ -261,6 +271,7 @@ begin
     if ValueType <> nil then
     begin
       TypeName := ValueType.Name;
+      Kind := ValueType.Kind;
       ValueType.ReadSize(nil, Size);
     end;
   finally
@@ -271,7 +282,13 @@ begin
   if not Result then
     Exit;
   AReason := ChangeKind;
-  Result := (TypeName <> '') and FBook.Texts.TryScratch(Scratch);
+  IsFloat := Kind = skFloat;
+  Result := (TypeName <> '') and not (Kind in [skRecord, skObject, skArray])
+    and (Size.Size > 0) and (Size.Size <= SizeOf(Number)) and
+    not (IsFloat and (SameText(TypeName, 'Currency') or
+    SameText(TypeName, 'Comp'))) and
+    ((FController.CurrentProcess.Mode = dm64) or not IsFloat and
+    (Size.Size <= SizeOf(DWord))) and FBook.Texts.TryScratch(Scratch);
   if not Result then
     Exit;
   Result := FOnAssign(Format(ScratchFormat, [TypeName, Scratch]), AText,
@@ -282,7 +299,7 @@ begin
   FController.CurrentProcess.ReadData(Scratch, SizeOf(Number), Number);
   if (Size.Size > 0) and (Size.Size < SizeOf(Number)) then
     Number := Number and ((QWord(1) shl (Size.Size * 8)) - 1);
-  Result := CallWriter(Entry, AInstance, HasIndex, Index, Number, False,
+  Result := CallWriter(Entry, AInstance, HasIndex, Index, Number, IsFloat,
     AReason);
 end;
 

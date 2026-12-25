@@ -19,6 +19,7 @@ type
       TTyDebugLines;
     function Written: string;
     procedure DeclareNote;
+    procedure DeclareOf(const AName, AType: string);
   protected
     procedure SetUp; override;
   published
@@ -38,6 +39,11 @@ type
     procedure LinesSayWhatCanBeChanged;
     procedure ATextOfAnotherThreadIsChanged;
     procedure ATextIsChangedWhereNothingCanBeCalled;
+    procedure AParameterLeavesTheTextOfItsCaller;
+    procedure DeclaredPropertiesOfEveryKindAreChanged;
+    procedure BroadNumbersReachTheirFunctionOrAreRefused;
+    procedure ACharacterIsTypedByItsNumber;
+    procedure AVariableInAFinallyBlockIsChanged;
   end;
 
 implementation
@@ -254,6 +260,98 @@ begin
     Changed('Person.Loud', 'quiet'));
 end;
 
+procedure TDebugTextTests.DeclareOf(const AName, AType: string);
+var
+  Answer: TTyDebugResponse;
+  Declared: TTyDebugDeclarations;
+begin
+  SetLength(Declared, 1);
+  Declared[0].ClassName_ := 'TPerson';
+  SetLength(Declared[0].Properties, 1);
+  Declared[0].Properties[0].Name := AName;
+  Declared[0].Properties[0].TypeName := AType;
+  Declared[0].Properties[0].Reader := 'F' + AName;
+  Declared[0].Properties[0].Writer := 'Set' + AName;
+  AssertTrue(FHarness.Ask(dbgDeclared, EncodeDebugDeclarations(Declared),
+    Answer));
+end;
+
+procedure TDebugTextTests.AParameterLeavesTheTextOfItsCaller;
+begin
+  StopAt(['WriteLn(''greets ''']);
+  AssertEquals('''new''', Changed('AName', 'new'));
+  AssertEquals('''other''', Changed('AOther', 'other'));
+  AssertEquals('''wide''', Changed('AWide', 'wide'));
+  AssertEquals('refused', Copy(Changed('AOld', 'old'), 1, 7));
+  RunToTheEnd;
+  AssertTrue(Output, Pos('greets new other wide tale 0!', Output) > 0);
+  AssertTrue('the caller has its own: ' + Output,
+    Pos('kept solo 0 duo 0 broad 0! tale 0!', Output) > 0);
+  AssertEquals('nothing is freed twice: ' + Output, 0,
+    Pos('Marked memory', Output) + Pos('exception', Output) +
+    Pos('Runtime error', Output));
+end;
+
+procedure TDebugTextTests.DeclaredPropertiesOfEveryKindAreChanged;
+var
+  Told: string;
+begin
+  StopAt(['WriteLn(''texts'')']);
+  DeclareOf('Weight', 'Double');
+  Told := Changed('Person.Weight', '2.25');
+  if DebuggeeCompilerIsUsual then
+    AssertEquals('2.25', Told)
+  else
+    AssertEquals('a coprocessor value is not passed', 'refused',
+      Copy(Told, 1, 7));
+  if not DebuggeeCompilerIsUsual then
+    AssertEquals('1.5', Asked('Person.FWeight'));
+  DeclareOf('Small', 'ShortString');
+  AssertEquals('refused', Copy(Changed('Person.Small', 'tiny'), 1, 7));
+  AssertEquals('''small''', Asked('Person.FSmall'));
+  RunToTheEnd;
+end;
+
+procedure TDebugTextTests.BroadNumbersReachTheirFunctionOrAreRefused;
+const
+  Broad = '5000000000';
+begin
+  StopAt(['WriteLn(''texts'')']);
+  DeclareOf('Score', 'Int64');
+  if DebuggeeCompilerIsUsual then
+  begin
+    AssertEquals(Broad, Changed('Person.Total', Broad));
+    AssertEquals(Broad, Changed('Person.Score', Broad));
+    AssertEquals(Broad, Asked('Person.FTotal'));
+    AssertEquals(Broad, Asked('Person.FScore'));
+  end
+  else
+  begin
+    AssertEquals('refused', Copy(Changed('Person.Total', Broad), 1, 7));
+    AssertEquals('refused', Copy(Changed('Person.Score', Broad), 1, 7));
+    AssertEquals('0', Asked('Person.FTotal'));
+    AssertEquals('1', Asked('Person.FScore'));
+  end;
+  RunToTheEnd;
+end;
+
+procedure TDebugTextTests.ACharacterIsTypedByItsNumber;
+begin
+  StopAt(['WriteLn(''texts'')']);
+  AssertEquals('#$0A', Changed('Person.Key', '#10'));
+  AssertEquals('''#''', Changed('Person.Key', '#'));
+  AssertEquals('''x''', Changed('Person.Key', '''x'''));
+end;
+
+procedure TDebugTextTests.AVariableInAFinallyBlockIsChanged;
+begin
+  FProgram := 'steps.lpr';
+  FSource := FProgram;
+  StopAt(['passes end']);
+  AssertEquals('''mine''', Changed('Text', 'mine'));
+  AssertEquals('''mine''', Asked('Text'));
+end;
+
 procedure TDebugTextTests.DeclareNote;
 var
   Answer: TTyDebugResponse;
@@ -307,9 +405,10 @@ begin
     if Line.CanChange then
       Seen := Seen + Line.Name + ' ';
   if DebuggeeCompilerIsUsual then
-    AssertEquals('Age First Height IsHere Mood Name Nick Note Title ', Seen)
+    AssertEquals('Age First Height IsHere Key Mood Name Nick Note Title ' +
+      'Total ', Seen)
   else
-    AssertEquals('Age First IsHere Mood Name Nick Note Title ', Seen);
+    AssertEquals('Age First IsHere Key Mood Name Nick Note Title ', Seen);
 end;
 
 procedure TDebugTextTests.ATextOfAnotherThreadIsChanged;

@@ -336,14 +336,19 @@ procedure TTyLandings.CollectTables(AThread: TDbgThread);
 var
   Entry: TDbgCallstackEntry;
   Index: Integer;
+  Innermost: TDBGPtr;
 begin
   FStacks.Fill(AThread);
+  Innermost := 0;
+  if AThread.CallStackEntryList.Count > 0 then
+    Innermost := AThread.CallStackEntryList[0].FrameAdress;
   Index := 0;
   while (Index < AThread.CallStackEntryList.Count) and
     (Index < MostFrames) do
   begin
     Entry := AThread.CallStackEntryList[Index];
-    if IsCaught(Entry.AnAddress, Entry.FrameAdress, Index = 0) then
+    if IsCaught(Entry.AnAddress, Entry.FrameAdress,
+      Entry.FrameAdress = Innermost) then
       Exit;
     Inc(Index);
   end;

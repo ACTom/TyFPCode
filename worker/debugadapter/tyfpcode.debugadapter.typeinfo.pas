@@ -572,7 +572,9 @@ begin
       end;
     tkChar, tkWChar:
       begin
-        Wide := UTF8Decode(TypedText(AText));
+        if (Length(Text) > 1) and (Text[1] = '#') then
+          Text := '''''' + Text;
+        Wide := UTF8Decode(TypedText(Text));
         Result := (Length(Wide) = 1) and ((AProperty.TypeKind = tkWChar) or
           (Ord(Wide[1]) < 128));
         if Result then

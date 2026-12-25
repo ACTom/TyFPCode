@@ -33,6 +33,8 @@ type
     procedure VariablesAreThereInAFinallyBlock;
     procedure NestedRoutinesKeepTheirOwnBlocks;
     procedure TheFramesOfAFinallyBlockAreNamed;
+    procedure SteppingOutOfAFinallyBlockLeavesTheRoutine;
+    procedure SteppingOutAfterAnExitLeavesItToo;
   end;
 
 implementation
@@ -203,6 +205,22 @@ begin
   Frames := FramesOf(0);
   AssertEquals('Passes', Frames[0].FunctionName);
   AssertEquals(LineOf('passes end'), Frames[0].Line);
+end;
+
+procedure TDebugStepTests.SteppingOutOfAFinallyBlockLeavesTheRoutine;
+begin
+  StopAt(['plain end']);
+  Go(dbgStepOut);
+  AssertEquals(After('  Plain;', 1), FStop.Line);
+end;
+
+procedure TDebugStepTests.SteppingOutAfterAnExitLeavesItToo;
+begin
+  StopAt(['      Exit;']);
+  Go(dbgStepOver);
+  AssertEquals(LineOf('leaves end'), FStop.Line);
+  Go(dbgStepOut);
+  AssertEquals(After('  Leaves;', 1), FStop.Line);
 end;
 
 initialization

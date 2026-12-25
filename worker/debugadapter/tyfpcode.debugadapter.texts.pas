@@ -19,6 +19,7 @@ type
     CodePage: Word;
     Room: Integer;
     RoomIsKnown: Boolean;
+    IsBorrowed: Boolean;
   end;
 
   TTyProgramTexts = class
@@ -278,6 +279,10 @@ begin
   if (Result.Kind = ttkNone) and (AValue.Kind = skString) and
     (Size.Size <> FController.CurrentProcess.PointerSize) then
     Result.Kind := ttkShort;
+  Result.IsBorrowed := Assigned(AValue.DbgSymbol) and
+    (sfParameter in AValue.DbgSymbol.Flags);
+  if Result.IsBorrowed and (Result.Kind = ttkWide) then
+    Result.Kind := ttkNone;
   if Result.Kind <> ttkShort then
     Exit;
   Result.RoomIsKnown := True;
@@ -497,6 +502,14 @@ begin
     AReason);
   if not Result then
     Exit;
+  if APlace.IsBorrowed then
+  begin
+    Result := FController.CurrentProcess.WriteData(APlace.Address,
+      FController.CurrentProcess.PointerSize, Text);
+    if not Result then
+      AReason := TextNotWritten;
+    Exit;
+  end;
   FCalls.Use(FStopped, nil);
   Answer := FCalls.Read(FCalls.AddressOf(AssignRoutines[APlace.Kind]),
     [APlace.Address, Text], tcrNumber);

@@ -16,34 +16,49 @@ type
     FAge: Integer;
     FHeight: Double;
     FIsHere: Boolean;
+    FKey: Char;
     FMood: TMood;
     FName: string;
     FNick: UnicodeString;
     FNote: string;
+    FScore: Int64;
+    FSmall: ShortString;
     FTitle: WideString;
+    FTotal: Int64;
+    FWeight: Double;
     function GetLoud: string;
     function GetNote: string;
     function GetPart(AIndex: Integer): string;
     procedure SetAge(AValue: Integer);
     procedure SetHeight(const AValue: Double);
+    procedure SetKey(AValue: Char);
     procedure SetMood(AValue: TMood);
     procedure SetName(const AValue: string);
     procedure SetNote(const AValue: string);
     procedure SetPart(AIndex: Integer; const AValue: string);
+    procedure SetScore(AValue: Int64);
+    procedure SetSmall(const AValue: ShortString);
     procedure SetTitle(const AValue: WideString);
+    procedure SetTotal(AValue: Int64);
+    procedure SetWeight(AValue: Double);
   public
     constructor Create(const AName: string);
     property Note: string read GetNote write SetNote;
+    property Score: Int64 read FScore write SetScore;
+    property Small: ShortString read FSmall write SetSmall;
+    property Weight: Double read FWeight write SetWeight;
   published
     property Age: Integer read FAge write SetAge;
     property First: string index 1 read GetPart write SetPart;
     property Height: Double read FHeight write SetHeight;
     property IsHere: Boolean read FIsHere write FIsHere;
+    property Key: Char read FKey write SetKey;
     property Loud: string read GetLoud;
     property Mood: TMood read FMood write SetMood;
     property Name: string read FName write SetName;
     property Nick: UnicodeString read FNick write FNick;
     property Title: WideString read FTitle write SetTitle;
+    property Total: Int64 read FTotal write SetTotal;
   end;
   {$M-}
 
@@ -56,6 +71,9 @@ begin
   inherited Create;
   FName := AName;
   Note := 'a note';
+  Score := 1;
+  Small := 'small';
+  Weight := 1.5;
   if Note = '' then
     Halt(3);
 end;
@@ -87,6 +105,31 @@ begin
   FHeight := AValue;
 end;
 
+procedure TPerson.SetKey(AValue: Char);
+begin
+  FKey := AValue;
+end;
+
+procedure TPerson.SetScore(AValue: Int64);
+begin
+  FScore := AValue;
+end;
+
+procedure TPerson.SetSmall(const AValue: ShortString);
+begin
+  FSmall := AValue;
+end;
+
+procedure TPerson.SetTotal(AValue: Int64);
+begin
+  FTotal := AValue;
+end;
+
+procedure TPerson.SetWeight(AValue: Double);
+begin
+  FWeight := AValue;
+end;
+
 procedure TPerson.SetMood(AValue: TMood);
 begin
   FMood := AValue;
@@ -113,6 +156,13 @@ end;
 procedure TPerson.SetTitle(const AValue: WideString);
 begin
   FTitle := AValue;
+end;
+
+procedure Greets(const AName: string; AOther: string;
+  const AWide: UnicodeString; const AOld: WideString);
+begin
+  WriteLn('greets ', AName, ' ', AOther, ' ', UTF8Encode(AWide), ' ',
+    UTF8Encode(UnicodeString(AOld)));
 end;
 
 procedure Texts;
@@ -152,6 +202,11 @@ begin
     Letters, '|', UTF8Encode(UnicodeString(Tale)), '|', Short, '|', Loose, '|',
     Chars, '|', Raw, '|', Person.Name, '|', Length(First), ' ', Length(Broad), ' ',
     Length(Tale), ' ', StringCodePage(Old));
+  First := 'solo ' + IntToStr(ParamCount);
+  Second := 'duo ' + IntToStr(ParamCount);
+  Greets(First, Second, Broad, Tale);
+  WriteLn('kept ', First, ' ', Second, ' ', UTF8Encode(Broad), ' ',
+    UTF8Encode(UnicodeString(Tale)));
   Person.Free;
 end;
 

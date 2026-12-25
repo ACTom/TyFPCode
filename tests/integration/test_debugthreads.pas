@@ -53,7 +53,8 @@ type
   TDebugMoveTests = class(TDebugThreadCase)
   private
     procedure Moved(const ASnippet: string);
-    function MoveRefusal(ALine: Integer; ACrosses: Boolean = False): string;
+    function MoveRefusal(ALine: Integer; ACrosses: Boolean = False;
+      ACrossesHandler: Boolean = False): string;
   published
     procedure WhatLiesBetweenIsNotRun;
     procedure TheWayBackRunsItAgain;
@@ -66,6 +67,11 @@ type
     procedure AnExceptionIsRefused;
     procedure TryBlocksMatterForThirtyTwoBits;
     procedure TheLinesItMayGoToAreTold;
+    procedure ARoutineThatHasJustBegunIsWhole;
+    procedure TheBeginningIsRefused;
+    procedure AHandlerIsRefused;
+    procedure AnOldRequestMovesNothing;
+    procedure AnotherThreadMovesAndStepsAtAnException;
   end;
 
 implementation
@@ -437,13 +443,14 @@ begin
 end;
 
 function TDebugMoveTests.MoveRefusal(ALine: Integer;
-  ACrosses: Boolean): string;
+  ACrosses, ACrossesHandler: Boolean): string;
 var
   Move_: TTyDebugMove;
 begin
   Move_.FileName := DebuggeeSource(ProgramName);
   Move_.Line := ALine;
   Move_.CrossesTry := ACrosses;
+  Move_.CrossesHandler := ACrossesHandler;
   Result := RefusalOf(dbgMoveTo, EncodeDebugMove(Move_));
 end;
 
@@ -560,6 +567,82 @@ begin
     AssertEquals('the way leads into or out of a try block, and a 32-bit ' +
       'program would break at its next exception.', MoveRefusal(
       LineOf('WriteLn(''in try'')'), True));
+end;
+
+procedure TDebugMoveTests.ARoutineThatHasJustBegunIsWhole;
+begin
+  StopAt(['  Moves;']);
+  Go(dbgStepInto);
+  AssertEquals('at its begin', LineOf('Text := ''text ''') - 1, FStop.Line);
+  Moved('WriteLn(''two'')');
+  AssertEquals('its variables are its own', '''''', Local('Text', 0));
+  RunToTheEnd;
+  AssertTrue(Output, Pos('two'#13#10'three', Output) > 0);
+  AssertEquals(Output, 0, Pos(#10'one'#13, Output));
+  AssertTrue('it ends as it should: ' + Output, Pos('four'#13#10'end',
+    Output) > 0);
+  AssertTrue(Output, Pos('0 unfreed memory blocks', Output) > 0);
+end;
+
+procedure TDebugMoveTests.TheBeginningIsRefused;
+var
+  Answer: TTyDebugResponse;
+  Beginning, Line: Integer;
+  Places: TTyDebugPlaces;
+  Reason: string;
+begin
+  StopAt(['WriteLn(''two'')']);
+  Beginning := LineOf('Text := ''text ''') - 1;
+  Reason := MoveRefusal(Beginning);
+  AssertTrue(Reason, Pos('has already been run', Reason) > 0);
+  AssertTrue(FHarness.Ask(dbgPlaces, '', Answer));
+  AssertTrue(DecodeDebugPlaces(Answer.Payload, Places, Reason));
+  for Line in Places.Lines do
+    AssertTrue('nor is it offered', Line <> Beginning);
+  RunToTheEnd;
+end;
+
+procedure TDebugMoveTests.AHandlerIsRefused;
+var
+  Reason: string;
+begin
+  StopAt(['WriteLn(''two'')']);
+  Reason := MoveRefusal(LineOf('WriteLn(''caught '''), True, True);
+  AssertTrue(Reason, Pos('except', Reason) > 0);
+  AssertEquals(LineOf('WriteLn(''two'')'), FStop.Line);
+  RunToTheEnd;
+end;
+
+procedure TDebugMoveTests.AnOldRequestMovesNothing;
+var
+  Reason: string;
+begin
+  StopAt(['WriteLn(''two'')']);
+  Go(dbgStepOver);
+  FHarness.Epoch := 1;
+  Reason := MoveRefusal(LineOf('WriteLn(''four'')'));
+  AssertTrue(Reason, Pos('goes on', Reason) > 0);
+  FHarness.Epoch := 0;
+  Moved('WriteLn(''four'')');
+end;
+
+procedure TDebugMoveTests.AnotherThreadMovesAndStepsAtAnException;
+var
+  Answer: TTyDebugResponse;
+  Exceptions: TTyDebugExceptions;
+begin
+  StopAt(['WriteLn(''two'')']);
+  Exceptions := Default(TTyDebugExceptions);
+  Exceptions.Stop := True;
+  FHarness.Ask(dbgExceptions, EncodeDebugExceptions(Exceptions), Answer);
+  Go(dbgContinue);
+  AssertEquals(Ord(dsrException), Ord(FStop.Reason));
+  FHarness.Thread := Named('TCounter').Number;
+  Go(dbgStepOver);
+  AssertEquals('the step is made there', Ord(dsrStep), Ord(FStop.Reason));
+  AssertTrue(IntToStr(FStop.Line), (FStop.Line >= LineOf(
+    'procedure TCounter.CountOne') + 3) and (FStop.Line <= LineOf(
+    'CountOne(2)') + 1));
 end;
 
 procedure TDebugMoveTests.TheLinesItMayGoToAreTold;

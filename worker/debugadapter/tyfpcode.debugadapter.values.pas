@@ -84,7 +84,6 @@ type
     FUnknown: TTyDebugClasses;
     procedure Enter(AContext: TFpDbgLocationContext);
     function TakeThreadOf(const AKept: TTyKept): Boolean;
-    function ScopeOf(AFrame: Integer): TFpDbgSymbolScope;
     function Keep(const AKept: TTyKept): Integer;
     function PrintedText(AValue: TFpValue): string;
     function TypeNameOf(AValue: TFpValue): string;
@@ -149,6 +148,7 @@ type
       AStacks: TTyStacks; AMemReader: TFpDbgMemReaderBase;
       AMemModel: TFpDbgMemModel; AMemConvertor: TFpDbgMemConvertor);
     destructor Destroy; override;
+    function ScopeOf(AFrame: Integer): TFpDbgSymbolScope;
     procedure Use(AThread, AStopped: TDbgThread);
     procedure Forget;
     function ThreadClassOf(AThread: TDbgThread; AFrame: Integer): string;
@@ -1407,7 +1407,10 @@ begin
   if AProperty.Published.WritePlace = 0 then
     Exit;
   case AProperty.Published.TypeKind of
-    tkInteger, tkInt64, tkQWord, tkBool, tkEnumeration, tkSet, tkChar,
+    tkInt64, tkQWord:
+      Result := (AProperty.Published.Writes = tpaField) or
+        (FTypes.Process.Mode = dm64);
+    tkInteger, tkBool, tkEnumeration, tkSet, tkChar,
       tkWChar, tkAString, tkUString, tkWString:
       Result := True;
     tkFloat:
