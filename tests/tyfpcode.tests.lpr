@@ -137,6 +137,7 @@ uses
   test_search_view,
   test_termsession,
   test_termtabs,
+  test_shells,
   test_termlinks,
   test_mainform_terminal,
   test_tasks,

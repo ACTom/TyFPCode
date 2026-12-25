@@ -16,7 +16,7 @@
     <Description Value="TyFPCode platform units that do not depend on the LCL."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="431"/>
-    <Files Count="184">
+    <Files Count="185">
       <Item1>
         <Filename Value="..\src\core\tyfpcode.core.buildcontext.pas"/>
         <UnitName Value="tyfpcode.core.buildcontext"/>
@@ -270,489 +270,493 @@
         <UnitName Value="tyfpcode.term.session"/>
       </Item63>
       <Item64>
-        <Filename Value="..\src\term\tyfpcode.term.store.pas"/>
-        <UnitName Value="tyfpcode.term.store"/>
+        <Filename Value="..\src\term\tyfpcode.term.shells.pas"/>
+        <UnitName Value="tyfpcode.term.shells"/>
       </Item64>
       <Item65>
-        <Filename Value="..\src\term\tyfpcode.term.tabs.pas"/>
-        <UnitName Value="tyfpcode.term.tabs"/>
+        <Filename Value="..\src\term\tyfpcode.term.store.pas"/>
+        <UnitName Value="tyfpcode.term.store"/>
       </Item65>
       <Item66>
-        <Filename Value="..\src\term\tyfpcode.term.task.pas"/>
-        <UnitName Value="tyfpcode.term.task"/>
+        <Filename Value="..\src\term\tyfpcode.term.tabs.pas"/>
+        <UnitName Value="tyfpcode.term.tabs"/>
       </Item66>
       <Item67>
-        <Filename Value="..\src\term\tyfpcode.term.tools.pas"/>
-        <UnitName Value="tyfpcode.term.tools"/>
+        <Filename Value="..\src\term\tyfpcode.term.task.pas"/>
+        <UnitName Value="tyfpcode.term.task"/>
       </Item67>
       <Item68>
-        <Filename Value="..\src\term\tyfpcode.term.variables.pas"/>
-        <UnitName Value="tyfpcode.term.variables"/>
+        <Filename Value="..\src\term\tyfpcode.term.tools.pas"/>
+        <UnitName Value="tyfpcode.term.tools"/>
       </Item68>
       <Item69>
-        <Filename Value="..\src\vcs\tyfpcode.vcs.gitprovider.pas"/>
-        <UnitName Value="tyfpcode.vcs.gitprovider"/>
+        <Filename Value="..\src\term\tyfpcode.term.variables.pas"/>
+        <UnitName Value="tyfpcode.term.variables"/>
       </Item69>
       <Item70>
-        <Filename Value="..\src\vcs\tyfpcode.vcs.comparison.pas"/>
-        <UnitName Value="tyfpcode.vcs.comparison"/>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.gitprovider.pas"/>
+        <UnitName Value="tyfpcode.vcs.gitprovider"/>
       </Item70>
       <Item71>
-        <Filename Value="..\src\vcs\tyfpcode.vcs.gitrunner.pas"/>
-        <UnitName Value="tyfpcode.vcs.gitrunner"/>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.comparison.pas"/>
+        <UnitName Value="tyfpcode.vcs.comparison"/>
       </Item71>
       <Item72>
-        <Filename Value="..\src\vcs\tyfpcode.vcs.gitlog.pas"/>
-        <UnitName Value="tyfpcode.vcs.gitlog"/>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.gitrunner.pas"/>
+        <UnitName Value="tyfpcode.vcs.gitrunner"/>
       </Item72>
       <Item73>
-        <Filename Value="..\src\vcs\tyfpcode.vcs.merge.pas"/>
-        <UnitName Value="tyfpcode.vcs.merge"/>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.gitlog.pas"/>
+        <UnitName Value="tyfpcode.vcs.gitlog"/>
       </Item73>
       <Item74>
-        <Filename Value="..\src\vcs\tyfpcode.vcs.registry.pas"/>
-        <UnitName Value="tyfpcode.vcs.registry"/>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.merge.pas"/>
+        <UnitName Value="tyfpcode.vcs.merge"/>
       </Item74>
       <Item75>
-        <Filename Value="..\src\vcs\tyfpcode.vcs.snapshot.pas"/>
-        <UnitName Value="tyfpcode.vcs.snapshot"/>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.registry.pas"/>
+        <UnitName Value="tyfpcode.vcs.registry"/>
       </Item75>
       <Item76>
-        <Filename Value="..\src\vcs\tyfpcode.vcs.snapshotrefresh.pas"/>
-        <UnitName Value="tyfpcode.vcs.snapshotrefresh"/>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.snapshot.pas"/>
+        <UnitName Value="tyfpcode.vcs.snapshot"/>
       </Item76>
       <Item77>
-        <Filename Value="..\src\create\tyfpcode.create.builtin.pas"/>
-        <UnitName Value="tyfpcode.create.builtin"/>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.snapshotrefresh.pas"/>
+        <UnitName Value="tyfpcode.vcs.snapshotrefresh"/>
       </Item77>
       <Item78>
-        <Filename Value="..\src\create\tyfpcode.create.projectfile.pas"/>
-        <UnitName Value="tyfpcode.create.projectfile"/>
+        <Filename Value="..\src\create\tyfpcode.create.builtin.pas"/>
+        <UnitName Value="tyfpcode.create.builtin"/>
       </Item78>
       <Item79>
-        <Filename Value="..\src\create\tyfpcode.create.lazarusimport.pas"/>
-        <UnitName Value="tyfpcode.create.lazarusimport"/>
+        <Filename Value="..\src\create\tyfpcode.create.projectfile.pas"/>
+        <UnitName Value="tyfpcode.create.projectfile"/>
       </Item79>
       <Item80>
-        <Filename Value="..\src\create\tyfpcode.create.manifest.pas"/>
-        <UnitName Value="tyfpcode.create.manifest"/>
+        <Filename Value="..\src\create\tyfpcode.create.lazarusimport.pas"/>
+        <UnitName Value="tyfpcode.create.lazarusimport"/>
       </Item80>
       <Item81>
-        <Filename Value="..\src\create\tyfpcode.create.plan.pas"/>
-        <UnitName Value="tyfpcode.create.plan"/>
+        <Filename Value="..\src\create\tyfpcode.create.manifest.pas"/>
+        <UnitName Value="tyfpcode.create.manifest"/>
       </Item81>
       <Item82>
-        <Filename Value="..\src\create\tyfpcode.create.scaffold.pas"/>
-        <UnitName Value="tyfpcode.create.scaffold"/>
+        <Filename Value="..\src\create\tyfpcode.create.plan.pas"/>
+        <UnitName Value="tyfpcode.create.plan"/>
       </Item82>
       <Item83>
-        <Filename Value="..\src\create\tyfpcode.create.snippet.pas"/>
-        <UnitName Value="tyfpcode.create.snippet"/>
+        <Filename Value="..\src\create\tyfpcode.create.scaffold.pas"/>
+        <UnitName Value="tyfpcode.create.scaffold"/>
       </Item83>
       <Item84>
-        <Filename Value="..\src\doc\tyfpcode.doc.client.pas"/>
-        <UnitName Value="tyfpcode.doc.client"/>
+        <Filename Value="..\src\create\tyfpcode.create.snippet.pas"/>
+        <UnitName Value="tyfpcode.create.snippet"/>
       </Item84>
       <Item85>
-        <Filename Value="..\src\doc\tyfpcode.doc.explorer.pas"/>
-        <UnitName Value="tyfpcode.doc.explorer"/>
+        <Filename Value="..\src\doc\tyfpcode.doc.client.pas"/>
+        <UnitName Value="tyfpcode.doc.client"/>
       </Item85>
       <Item86>
-        <Filename Value="..\src\doc\tyfpcode.doc.fpdoc.pas"/>
-        <UnitName Value="tyfpcode.doc.fpdoc"/>
+        <Filename Value="..\src\doc\tyfpcode.doc.explorer.pas"/>
+        <UnitName Value="tyfpcode.doc.explorer"/>
       </Item86>
       <Item87>
-        <Filename Value="..\src\doc\tyfpcode.doc.help.pas"/>
-        <UnitName Value="tyfpcode.doc.help"/>
+        <Filename Value="..\src\doc\tyfpcode.doc.fpdoc.pas"/>
+        <UnitName Value="tyfpcode.doc.fpdoc"/>
       </Item87>
       <Item88>
-        <Filename Value="..\src\doc\tyfpcode.doc.protocol.pas"/>
-        <UnitName Value="tyfpcode.doc.protocol"/>
+        <Filename Value="..\src\doc\tyfpcode.doc.help.pas"/>
+        <UnitName Value="tyfpcode.doc.help"/>
       </Item88>
       <Item89>
-        <Filename Value="..\src\doc\tyfpcode.doc.sources.pas"/>
-        <UnitName Value="tyfpcode.doc.sources"/>
+        <Filename Value="..\src\doc\tyfpcode.doc.protocol.pas"/>
+        <UnitName Value="tyfpcode.doc.protocol"/>
       </Item89>
       <Item90>
-        <Filename Value="..\src\doc\tyfpcode.doc.symbolid.pas"/>
-        <UnitName Value="tyfpcode.doc.symbolid"/>
+        <Filename Value="..\src\doc\tyfpcode.doc.sources.pas"/>
+        <UnitName Value="tyfpcode.doc.sources"/>
       </Item90>
       <Item91>
-        <Filename Value="..\src\design\tyfpcode.design.client.pas"/>
-        <UnitName Value="tyfpcode.design.client"/>
+        <Filename Value="..\src\doc\tyfpcode.doc.symbolid.pas"/>
+        <UnitName Value="tyfpcode.doc.symbolid"/>
       </Item91>
       <Item92>
-        <Filename Value="..\src\design\tyfpcode.design.details.pas"/>
-        <UnitName Value="tyfpcode.design.details"/>
+        <Filename Value="..\src\design\tyfpcode.design.client.pas"/>
+        <UnitName Value="tyfpcode.design.client"/>
       </Item92>
       <Item93>
-        <Filename Value="..\src\design\tyfpcode.design.formunit.pas"/>
-        <UnitName Value="tyfpcode.design.formunit"/>
+        <Filename Value="..\src\design\tyfpcode.design.details.pas"/>
+        <UnitName Value="tyfpcode.design.details"/>
       </Item93>
       <Item94>
-        <Filename Value="..\src\design\tyfpcode.design.lfmtext.pas"/>
-        <UnitName Value="tyfpcode.design.lfmtext"/>
+        <Filename Value="..\src\design\tyfpcode.design.formunit.pas"/>
+        <UnitName Value="tyfpcode.design.formunit"/>
       </Item94>
       <Item95>
-        <Filename Value="..\src\design\tyfpcode.design.layout.pas"/>
-        <UnitName Value="tyfpcode.design.layout"/>
+        <Filename Value="..\src\design\tyfpcode.design.lfmtext.pas"/>
+        <UnitName Value="tyfpcode.design.lfmtext"/>
       </Item95>
       <Item96>
-        <Filename Value="..\src\design\tyfpcode.design.protocol.pas"/>
-        <UnitName Value="tyfpcode.design.protocol"/>
+        <Filename Value="..\src\design\tyfpcode.design.layout.pas"/>
+        <UnitName Value="tyfpcode.design.layout"/>
       </Item96>
       <Item97>
-        <Filename Value="..\src\debug\tyfpcode.debug.adapter.pas"/>
-        <UnitName Value="tyfpcode.debug.adapter"/>
+        <Filename Value="..\src\design\tyfpcode.design.protocol.pas"/>
+        <UnitName Value="tyfpcode.design.protocol"/>
       </Item97>
       <Item98>
-        <Filename Value="..\src\debug\tyfpcode.debug.breakpoints.pas"/>
-        <UnitName Value="tyfpcode.debug.breakpoints"/>
+        <Filename Value="..\src\debug\tyfpcode.debug.adapter.pas"/>
+        <UnitName Value="tyfpcode.debug.adapter"/>
       </Item98>
       <Item99>
-        <Filename Value="..\src\debug\tyfpcode.debug.breakpointdetail.pas"/>
-        <UnitName Value="tyfpcode.debug.breakpointdetail"/>
+        <Filename Value="..\src\debug\tyfpcode.debug.breakpoints.pas"/>
+        <UnitName Value="tyfpcode.debug.breakpoints"/>
       </Item99>
       <Item100>
-        <Filename Value="..\src\debug\tyfpcode.debug.health.pas"/>
-        <UnitName Value="tyfpcode.debug.health"/>
+        <Filename Value="..\src\debug\tyfpcode.debug.breakpointdetail.pas"/>
+        <UnitName Value="tyfpcode.debug.breakpointdetail"/>
       </Item100>
       <Item101>
-        <Filename Value="..\src\debug\tyfpcode.debug.protocol.pas"/>
-        <UnitName Value="tyfpcode.debug.protocol"/>
+        <Filename Value="..\src\debug\tyfpcode.debug.health.pas"/>
+        <UnitName Value="tyfpcode.debug.health"/>
       </Item101>
       <Item102>
-        <Filename Value="..\src\debug\tyfpcode.debug.session.pas"/>
-        <UnitName Value="tyfpcode.debug.session"/>
+        <Filename Value="..\src\debug\tyfpcode.debug.protocol.pas"/>
+        <UnitName Value="tyfpcode.debug.protocol"/>
       </Item102>
       <Item103>
-        <Filename Value="..\src\debug\tyfpcode.debug.sourcemap.pas"/>
-        <UnitName Value="tyfpcode.debug.sourcemap"/>
+        <Filename Value="..\src\debug\tyfpcode.debug.session.pas"/>
+        <UnitName Value="tyfpcode.debug.session"/>
       </Item103>
       <Item104>
-        <Filename Value="..\src\test\tyfpcode.test.adapter.pas"/>
-        <UnitName Value="tyfpcode.test.adapter"/>
+        <Filename Value="..\src\debug\tyfpcode.debug.sourcemap.pas"/>
+        <UnitName Value="tyfpcode.debug.sourcemap"/>
       </Item104>
       <Item105>
-        <Filename Value="..\src\test\tyfpcode.test.catalog.pas"/>
-        <UnitName Value="tyfpcode.test.catalog"/>
+        <Filename Value="..\src\test\tyfpcode.test.adapter.pas"/>
+        <UnitName Value="tyfpcode.test.adapter"/>
       </Item105>
       <Item106>
-        <Filename Value="..\src\test\tyfpcode.test.coverage.pas"/>
-        <UnitName Value="tyfpcode.test.coverage"/>
+        <Filename Value="..\src\test\tyfpcode.test.catalog.pas"/>
+        <UnitName Value="tyfpcode.test.catalog"/>
       </Item106>
       <Item107>
-        <Filename Value="..\src\test\tyfpcode.test.debuglink.pas"/>
-        <UnitName Value="tyfpcode.test.debuglink"/>
+        <Filename Value="..\src\test\tyfpcode.test.coverage.pas"/>
+        <UnitName Value="tyfpcode.test.coverage"/>
       </Item107>
       <Item108>
-        <Filename Value="..\src\test\tyfpcode.test.discovery.pas"/>
-        <UnitName Value="tyfpcode.test.discovery"/>
+        <Filename Value="..\src\test\tyfpcode.test.debuglink.pas"/>
+        <UnitName Value="tyfpcode.test.debuglink"/>
       </Item108>
       <Item109>
-        <Filename Value="..\src\test\tyfpcode.test.history.pas"/>
-        <UnitName Value="tyfpcode.test.history"/>
+        <Filename Value="..\src\test\tyfpcode.test.discovery.pas"/>
+        <UnitName Value="tyfpcode.test.discovery"/>
       </Item109>
       <Item110>
-        <Filename Value="..\src\test\tyfpcode.test.run.pas"/>
-        <UnitName Value="tyfpcode.test.run"/>
+        <Filename Value="..\src\test\tyfpcode.test.history.pas"/>
+        <UnitName Value="tyfpcode.test.history"/>
       </Item110>
       <Item111>
-        <Filename Value="..\src\test\tyfpcode.test.session.pas"/>
-        <UnitName Value="tyfpcode.test.session"/>
+        <Filename Value="..\src\test\tyfpcode.test.run.pas"/>
+        <UnitName Value="tyfpcode.test.run"/>
       </Item111>
       <Item112>
-        <Filename Value="..\src\test\tyfpcode.test.sources.pas"/>
-        <UnitName Value="tyfpcode.test.sources"/>
+        <Filename Value="..\src\test\tyfpcode.test.session.pas"/>
+        <UnitName Value="tyfpcode.test.session"/>
       </Item112>
       <Item113>
-        <Filename Value="..\src\diag\tyfpcode.diag.artifact.pas"/>
-        <UnitName Value="tyfpcode.diag.artifact"/>
+        <Filename Value="..\src\test\tyfpcode.test.sources.pas"/>
+        <UnitName Value="tyfpcode.test.sources"/>
       </Item113>
       <Item114>
-        <Filename Value="..\src\diag\tyfpcode.diag.collector.pas"/>
-        <UnitName Value="tyfpcode.diag.collector"/>
+        <Filename Value="..\src\diag\tyfpcode.diag.artifact.pas"/>
+        <UnitName Value="tyfpcode.diag.artifact"/>
       </Item114>
       <Item115>
-        <Filename Value="..\src\diag\tyfpcode.diag.heaptrc.pas"/>
-        <UnitName Value="tyfpcode.diag.heaptrc"/>
+        <Filename Value="..\src\diag\tyfpcode.diag.collector.pas"/>
+        <UnitName Value="tyfpcode.diag.collector"/>
       </Item115>
       <Item116>
-        <Filename Value="..\src\diag\tyfpcode.diag.import.pas"/>
-        <UnitName Value="tyfpcode.diag.import"/>
+        <Filename Value="..\src\diag\tyfpcode.diag.heaptrc.pas"/>
+        <UnitName Value="tyfpcode.diag.heaptrc"/>
       </Item116>
       <Item117>
-        <Filename Value="..\src\diag\tyfpcode.diag.profile.pas"/>
-        <UnitName Value="tyfpcode.diag.profile"/>
+        <Filename Value="..\src\diag\tyfpcode.diag.import.pas"/>
+        <UnitName Value="tyfpcode.diag.import"/>
       </Item117>
       <Item118>
-        <Filename Value="..\src\diag\tyfpcode.diag.session.pas"/>
-        <UnitName Value="tyfpcode.diag.session"/>
+        <Filename Value="..\src\diag\tyfpcode.diag.profile.pas"/>
+        <UnitName Value="tyfpcode.diag.profile"/>
       </Item118>
       <Item119>
-        <Filename Value="..\src\diag\tyfpcode.diag.symbol.pas"/>
-        <UnitName Value="tyfpcode.diag.symbol"/>
+        <Filename Value="..\src\diag\tyfpcode.diag.session.pas"/>
+        <UnitName Value="tyfpcode.diag.session"/>
       </Item119>
       <Item120>
-        <Filename Value="..\src\ext\tyfpcode.ext.bindings.pas"/>
-        <UnitName Value="tyfpcode.ext.bindings"/>
+        <Filename Value="..\src\diag\tyfpcode.diag.symbol.pas"/>
+        <UnitName Value="tyfpcode.diag.symbol"/>
       </Item120>
       <Item121>
-        <Filename Value="..\src\ext\tyfpcode.ext.command.pas"/>
-        <UnitName Value="tyfpcode.ext.command"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.bindings.pas"/>
+        <UnitName Value="tyfpcode.ext.bindings"/>
       </Item121>
       <Item122>
-        <Filename Value="..\src\ext\tyfpcode.ext.contract.pas"/>
-        <UnitName Value="tyfpcode.ext.contract"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.command.pas"/>
+        <UnitName Value="tyfpcode.ext.command"/>
       </Item122>
       <Item123>
-        <Filename Value="..\src\ext\tyfpcode.ext.devprofile.pas"/>
-        <UnitName Value="tyfpcode.ext.devprofile"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.contract.pas"/>
+        <UnitName Value="tyfpcode.ext.contract"/>
       </Item123>
       <Item124>
-        <Filename Value="..\src\ext\tyfpcode.ext.host.pas"/>
-        <UnitName Value="tyfpcode.ext.host"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.devprofile.pas"/>
+        <UnitName Value="tyfpcode.ext.devprofile"/>
       </Item124>
       <Item125>
-        <Filename Value="..\src\ext\tyfpcode.ext.inspector.pas"/>
-        <UnitName Value="tyfpcode.ext.inspector"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.host.pas"/>
+        <UnitName Value="tyfpcode.ext.host"/>
       </Item125>
       <Item126>
-        <Filename Value="..\src\ext\tyfpcode.ext.manifest.pas"/>
-        <UnitName Value="tyfpcode.ext.manifest"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.inspector.pas"/>
+        <UnitName Value="tyfpcode.ext.inspector"/>
       </Item126>
       <Item127>
-        <Filename Value="..\src\ext\tyfpcode.ext.mockbroker.pas"/>
-        <UnitName Value="tyfpcode.ext.mockbroker"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.manifest.pas"/>
+        <UnitName Value="tyfpcode.ext.manifest"/>
       </Item127>
       <Item128>
-        <Filename Value="..\src\ext\tyfpcode.ext.protocol.pas"/>
-        <UnitName Value="tyfpcode.ext.protocol"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.mockbroker.pas"/>
+        <UnitName Value="tyfpcode.ext.mockbroker"/>
       </Item128>
       <Item129>
-        <Filename Value="..\src\ext\tyfpcode.ext.provider.pas"/>
-        <UnitName Value="tyfpcode.ext.provider"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.protocol.pas"/>
+        <UnitName Value="tyfpcode.ext.protocol"/>
       </Item129>
       <Item130>
-        <Filename Value="..\src\ext\tyfpcode.ext.sdktemplate.pas"/>
-        <UnitName Value="tyfpcode.ext.sdktemplate"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.provider.pas"/>
+        <UnitName Value="tyfpcode.ext.provider"/>
       </Item130>
       <Item131>
-        <Filename Value="..\src\ext\tyfpcode.ext.selfhost.pas"/>
-        <UnitName Value="tyfpcode.ext.selfhost"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.sdktemplate.pas"/>
+        <UnitName Value="tyfpcode.ext.sdktemplate"/>
       </Item131>
       <Item132>
-        <Filename Value="..\src\ext\tyfpcode.ext.settings.pas"/>
-        <UnitName Value="tyfpcode.ext.settings"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.selfhost.pas"/>
+        <UnitName Value="tyfpcode.ext.selfhost"/>
       </Item132>
       <Item133>
-        <Filename Value="..\src\ext\tyfpcode.ext.trust.pas"/>
-        <UnitName Value="tyfpcode.ext.trust"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.settings.pas"/>
+        <UnitName Value="tyfpcode.ext.settings"/>
       </Item133>
       <Item134>
-        <Filename Value="..\src\ops\tyfpcode.ops.assets.pas"/>
-        <UnitName Value="tyfpcode.ops.assets"/>
+        <Filename Value="..\src\ext\tyfpcode.ext.trust.pas"/>
+        <UnitName Value="tyfpcode.ext.trust"/>
       </Item134>
       <Item135>
-        <Filename Value="..\src\ops\tyfpcode.ops.bootstrap.pas"/>
-        <UnitName Value="tyfpcode.ops.bootstrap"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.assets.pas"/>
+        <UnitName Value="tyfpcode.ops.assets"/>
       </Item135>
       <Item136>
-        <Filename Value="..\src\ops\tyfpcode.ops.broker.pas"/>
-        <UnitName Value="tyfpcode.ops.broker"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.bootstrap.pas"/>
+        <UnitName Value="tyfpcode.ops.bootstrap"/>
       </Item136>
       <Item137>
-        <Filename Value="..\src\ops\tyfpcode.ops.budgets.pas"/>
-        <UnitName Value="tyfpcode.ops.budgets"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.broker.pas"/>
+        <UnitName Value="tyfpcode.ops.broker"/>
       </Item137>
       <Item138>
-        <Filename Value="..\src\ops\tyfpcode.ops.cmdline.pas"/>
-        <UnitName Value="tyfpcode.ops.cmdline"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.budgets.pas"/>
+        <UnitName Value="tyfpcode.ops.budgets"/>
       </Item138>
       <Item139>
-        <Filename Value="..\src\ops\tyfpcode.ops.display.pas"/>
-        <UnitName Value="tyfpcode.ops.display"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.cmdline.pas"/>
+        <UnitName Value="tyfpcode.ops.cmdline"/>
       </Item139>
       <Item140>
-        <Filename Value="..\src\ops\tyfpcode.ops.faultinject.pas"/>
-        <UnitName Value="tyfpcode.ops.faultinject"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.display.pas"/>
+        <UnitName Value="tyfpcode.ops.display"/>
       </Item140>
       <Item141>
-        <Filename Value="..\src\ops\tyfpcode.ops.license.pas"/>
-        <UnitName Value="tyfpcode.ops.license"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.faultinject.pas"/>
+        <UnitName Value="tyfpcode.ops.faultinject"/>
       </Item141>
       <Item142>
-        <Filename Value="..\src\ops\tyfpcode.ops.profiles.pas"/>
-        <UnitName Value="tyfpcode.ops.profiles"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.license.pas"/>
+        <UnitName Value="tyfpcode.ops.license"/>
       </Item142>
       <Item143>
-        <Filename Value="..\src\ops\tyfpcode.ops.releasecheck.pas"/>
-        <UnitName Value="tyfpcode.ops.releasecheck"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.profiles.pas"/>
+        <UnitName Value="tyfpcode.ops.profiles"/>
       </Item143>
       <Item144>
-        <Filename Value="..\src\ops\tyfpcode.ops.releasegates.pas"/>
-        <UnitName Value="tyfpcode.ops.releasegates"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.releasecheck.pas"/>
+        <UnitName Value="tyfpcode.ops.releasecheck"/>
       </Item144>
       <Item145>
-        <Filename Value="..\src\ops\tyfpcode.ops.safety.pas"/>
-        <UnitName Value="tyfpcode.ops.safety"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.releasegates.pas"/>
+        <UnitName Value="tyfpcode.ops.releasegates"/>
       </Item145>
       <Item146>
-        <Filename Value="..\src\ops\tyfpcode.ops.shutdown.pas"/>
-        <UnitName Value="tyfpcode.ops.shutdown"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.safety.pas"/>
+        <UnitName Value="tyfpcode.ops.safety"/>
       </Item146>
       <Item147>
-        <Filename Value="..\src\ops\tyfpcode.ops.toolchains.pas"/>
-        <UnitName Value="tyfpcode.ops.toolchains"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.shutdown.pas"/>
+        <UnitName Value="tyfpcode.ops.shutdown"/>
       </Item147>
       <Item148>
-        <Filename Value="..\src\multiview\tyfpcode.multiview.adapter.pas"/>
-        <UnitName Value="tyfpcode.multiview.adapter"/>
+        <Filename Value="..\src\ops\tyfpcode.ops.toolchains.pas"/>
+        <UnitName Value="tyfpcode.ops.toolchains"/>
       </Item148>
       <Item149>
-        <Filename Value="..\src\multiview\tyfpcode.multiview.reconcile.pas"/>
-        <UnitName Value="tyfpcode.multiview.reconcile"/>
+        <Filename Value="..\src\multiview\tyfpcode.multiview.adapter.pas"/>
+        <UnitName Value="tyfpcode.multiview.adapter"/>
       </Item149>
       <Item150>
-        <Filename Value="..\src\multiview\tyfpcode.multiview.registry.pas"/>
-        <UnitName Value="tyfpcode.multiview.registry"/>
+        <Filename Value="..\src\multiview\tyfpcode.multiview.reconcile.pas"/>
+        <UnitName Value="tyfpcode.multiview.reconcile"/>
       </Item150>
       <Item151>
-        <Filename Value="..\src\multiview\tyfpcode.multiview.undo.pas"/>
-        <UnitName Value="tyfpcode.multiview.undo"/>
+        <Filename Value="..\src\multiview\tyfpcode.multiview.registry.pas"/>
+        <UnitName Value="tyfpcode.multiview.registry"/>
       </Item151>
       <Item152>
-        <Filename Value="..\src\core\tyfpcode.core.lexer.pas"/>
-        <UnitName Value="tyfpcode.core.lexer"/>
+        <Filename Value="..\src\multiview\tyfpcode.multiview.undo.pas"/>
+        <UnitName Value="tyfpcode.multiview.undo"/>
       </Item152>
       <Item153>
-        <Filename Value="..\src\core\tyfpcode.core.lexpascal.pas"/>
-        <UnitName Value="tyfpcode.core.lexpascal"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexer.pas"/>
+        <UnitName Value="tyfpcode.core.lexer"/>
       </Item153>
       <Item154>
-        <Filename Value="..\src\core\tyfpcode.core.lexlfm.pas"/>
-        <UnitName Value="tyfpcode.core.lexlfm"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexpascal.pas"/>
+        <UnitName Value="tyfpcode.core.lexpascal"/>
       </Item154>
       <Item155>
-        <Filename Value="..\src\core\tyfpcode.core.lexxml.pas"/>
-        <UnitName Value="tyfpcode.core.lexxml"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexlfm.pas"/>
+        <UnitName Value="tyfpcode.core.lexlfm"/>
       </Item155>
       <Item156>
-        <Filename Value="..\src\core\tyfpcode.core.lexini.pas"/>
-        <UnitName Value="tyfpcode.core.lexini"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexxml.pas"/>
+        <UnitName Value="tyfpcode.core.lexxml"/>
       </Item156>
       <Item157>
-        <Filename Value="..\src\core\tyfpcode.core.lexpo.pas"/>
-        <UnitName Value="tyfpcode.core.lexpo"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexini.pas"/>
+        <UnitName Value="tyfpcode.core.lexini"/>
       </Item157>
       <Item158>
-        <Filename Value="..\src\core\tyfpcode.core.lexjson.pas"/>
-        <UnitName Value="tyfpcode.core.lexjson"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexpo.pas"/>
+        <UnitName Value="tyfpcode.core.lexpo"/>
       </Item158>
       <Item159>
-        <Filename Value="..\src\core\tyfpcode.core.lexmarkdown.pas"/>
-        <UnitName Value="tyfpcode.core.lexmarkdown"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexjson.pas"/>
+        <UnitName Value="tyfpcode.core.lexjson"/>
       </Item159>
       <Item160>
-        <Filename Value="..\src\core\tyfpcode.core.lexshell.pas"/>
-        <UnitName Value="tyfpcode.core.lexshell"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexmarkdown.pas"/>
+        <UnitName Value="tyfpcode.core.lexmarkdown"/>
       </Item160>
       <Item161>
-        <Filename Value="..\src\core\tyfpcode.core.lexbatch.pas"/>
-        <UnitName Value="tyfpcode.core.lexbatch"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexshell.pas"/>
+        <UnitName Value="tyfpcode.core.lexshell"/>
       </Item161>
       <Item162>
-        <Filename Value="..\src\core\tyfpcode.core.lexpowershell.pas"/>
-        <UnitName Value="tyfpcode.core.lexpowershell"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexbatch.pas"/>
+        <UnitName Value="tyfpcode.core.lexbatch"/>
       </Item162>
       <Item163>
-        <Filename Value="..\src\core\tyfpcode.core.lexcss.pas"/>
-        <UnitName Value="tyfpcode.core.lexcss"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexpowershell.pas"/>
+        <UnitName Value="tyfpcode.core.lexpowershell"/>
       </Item163>
       <Item164>
-        <Filename Value="..\src\core\tyfpcode.core.lexjs.pas"/>
-        <UnitName Value="tyfpcode.core.lexjs"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexcss.pas"/>
+        <UnitName Value="tyfpcode.core.lexcss"/>
       </Item164>
       <Item165>
-        <Filename Value="..\src\core\tyfpcode.core.lexhtml.pas"/>
-        <UnitName Value="tyfpcode.core.lexhtml"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexjs.pas"/>
+        <UnitName Value="tyfpcode.core.lexjs"/>
       </Item165>
       <Item166>
-        <Filename Value="..\src\core\tyfpcode.core.lexyaml.pas"/>
-        <UnitName Value="tyfpcode.core.lexyaml"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexhtml.pas"/>
+        <UnitName Value="tyfpcode.core.lexhtml"/>
       </Item166>
       <Item167>
-        <Filename Value="..\src\core\tyfpcode.core.linecomment.pas"/>
-        <UnitName Value="tyfpcode.core.linecomment"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexyaml.pas"/>
+        <UnitName Value="tyfpcode.core.lexyaml"/>
       </Item167>
       <Item168>
-        <Filename Value="..\src\core\tyfpcode.core.options.pas"/>
-        <UnitName Value="tyfpcode.core.options"/>
+        <Filename Value="..\src\core\tyfpcode.core.linecomment.pas"/>
+        <UnitName Value="tyfpcode.core.linecomment"/>
       </Item168>
       <Item169>
-        <Filename Value="..\src\core\tyfpcode.core.tidytext.pas"/>
-        <UnitName Value="tyfpcode.core.tidytext"/>
+        <Filename Value="..\src\core\tyfpcode.core.options.pas"/>
+        <UnitName Value="tyfpcode.core.options"/>
       </Item169>
       <Item170>
-        <Filename Value="..\src\core\tyfpcode.core.lexsql.pas"/>
-        <UnitName Value="tyfpcode.core.lexsql"/>
+        <Filename Value="..\src\core\tyfpcode.core.tidytext.pas"/>
+        <UnitName Value="tyfpcode.core.tidytext"/>
       </Item170>
       <Item171>
-        <Filename Value="..\src\core\tyfpcode.core.lexc.pas"/>
-        <UnitName Value="tyfpcode.core.lexc"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexsql.pas"/>
+        <UnitName Value="tyfpcode.core.lexsql"/>
       </Item171>
       <Item172>
-        <Filename Value="..\src\core\tyfpcode.core.lexdiff.pas"/>
-        <UnitName Value="tyfpcode.core.lexdiff"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexc.pas"/>
+        <UnitName Value="tyfpcode.core.lexc"/>
       </Item172>
       <Item173>
-        <Filename Value="..\src\core\tyfpcode.core.treesurface.pas"/>
-        <UnitName Value="tyfpcode.core.treesurface"/>
+        <Filename Value="..\src\core\tyfpcode.core.lexdiff.pas"/>
+        <UnitName Value="tyfpcode.core.lexdiff"/>
       </Item173>
       <Item174>
-        <Filename Value="..\src\core\tyfpcode.core.listsurface.pas"/>
-        <UnitName Value="tyfpcode.core.listsurface"/>
+        <Filename Value="..\src\core\tyfpcode.core.treesurface.pas"/>
+        <UnitName Value="tyfpcode.core.treesurface"/>
       </Item174>
       <Item175>
-        <Filename Value="..\src\core\tyfpcode.core.setaside.pas"/>
-        <UnitName Value="tyfpcode.core.setaside"/>
+        <Filename Value="..\src\core\tyfpcode.core.listsurface.pas"/>
+        <UnitName Value="tyfpcode.core.listsurface"/>
       </Item175>
       <Item176>
-        <Filename Value="..\src\debug\tyfpcode.debug.payload.pas"/>
-        <UnitName Value="tyfpcode.debug.payload"/>
+        <Filename Value="..\src\core\tyfpcode.core.setaside.pas"/>
+        <UnitName Value="tyfpcode.core.setaside"/>
       </Item176>
       <Item177>
-        <Filename Value="..\src\debug\tyfpcode.debug.client.pas"/>
-        <UnitName Value="tyfpcode.debug.client"/>
+        <Filename Value="..\src\debug\tyfpcode.debug.payload.pas"/>
+        <UnitName Value="tyfpcode.debug.payload"/>
       </Item177>
       <Item178>
-        <Filename Value="..\src\design\tyfpcode.design.scene.pas"/>
-        <UnitName Value="tyfpcode.design.scene"/>
+        <Filename Value="..\src\debug\tyfpcode.debug.client.pas"/>
+        <UnitName Value="tyfpcode.debug.client"/>
       </Item178>
       <Item179>
-        <Filename Value="..\src\core\tyfpcode.core.paths.pas"/>
-        <UnitName Value="tyfpcode.core.paths"/>
+        <Filename Value="..\src\design\tyfpcode.design.scene.pas"/>
+        <UnitName Value="tyfpcode.design.scene"/>
       </Item179>
       <Item180>
-        <Filename Value="..\src\vcs\tyfpcode.vcs.worktreewatch.pas"/>
-        <UnitName Value="tyfpcode.vcs.worktreewatch"/>
+        <Filename Value="..\src\core\tyfpcode.core.paths.pas"/>
+        <UnitName Value="tyfpcode.core.paths"/>
       </Item180>
       <Item181>
-        <Filename Value="..\src\vcs\tyfpcode.vcs.backgroundrefresh.pas"/>
-        <UnitName Value="tyfpcode.vcs.backgroundrefresh"/>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.worktreewatch.pas"/>
+        <UnitName Value="tyfpcode.vcs.worktreewatch"/>
       </Item181>
       <Item182>
-        <Filename Value="..\src\core\tyfpcode.core.pipewriter.pas"/>
-        <UnitName Value="tyfpcode.core.pipewriter"/>
+        <Filename Value="..\src\vcs\tyfpcode.vcs.backgroundrefresh.pas"/>
+        <UnitName Value="tyfpcode.vcs.backgroundrefresh"/>
       </Item182>
       <Item183>
-        <Filename Value="..\src\core\tyfpcode.core.backgroundstart.pas"/>
-        <UnitName Value="tyfpcode.core.backgroundstart"/>
+        <Filename Value="..\src\core\tyfpcode.core.pipewriter.pas"/>
+        <UnitName Value="tyfpcode.core.pipewriter"/>
       </Item183>
       <Item184>
+        <Filename Value="..\src\core\tyfpcode.core.backgroundstart.pas"/>
+        <UnitName Value="tyfpcode.core.backgroundstart"/>
+      </Item184>
+      <Item185>
         <Filename Value="..\src\core\tyfpcode.core.backgroundsearch.pas"/>
         <UnitName Value="tyfpcode.core.backgroundsearch"/>
-      </Item184>
+      </Item185>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="2">
