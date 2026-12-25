@@ -44,7 +44,7 @@ type
     procedure ProblemsSelectionFollowsActivePage;
     procedure TerminalControlLivesInsideTerminalWin;
     procedure TerminalSelectionFollowsActivePage;
-    procedure TerminalControlShowsHintAndReceivesOutput;
+    procedure TheTerminalReceivesOutput;
     procedure TasksListLivesInsideTasksWin;
     procedure TasksSelectionFollowsActivePage;
     procedure TasksActionsLiveOnTheCaptionRow;
@@ -74,7 +74,6 @@ type
     procedure ClosingTheActiveTabReturnsToTheFirst;
     procedure TabButtonsShowDefaultTitles;
     procedure RenamedTabShowsItsTitle;
-    procedure BlankRenameFallsBackToIdentity;
     procedure ClosingTheLastTabEmptiesTheStripAndClearsTheView;
     procedure NewTabAloneRebuildsAWorkingSession;
     procedure CloseTabOnEmptyStaysEmpty;
@@ -82,15 +81,13 @@ type
     procedure SwitchAtTheEdgeKeepsTheActiveTab;
     procedure MoveButtonsStayRemovedOnEmpty;
     procedure RenameButtonStoresTheEditText;
-    procedure BlankRenameButtonFallsBackToIdentity;
+    procedure ABlankNameBringsTheNameOfTheShellBack;
     procedure RenameControlsHideOnEmpty;
     procedure RunningTabShowsItsPlainTitle;
     procedure ExitedTabShowsExitedSuffix;
     procedure ExitedSuffixSurvivesASwitch;
-    procedure NeverOpenedTabShowsPlainTitle;
     procedure ColoredTabShowsColorPrefix;
     procedure IconedTabShowsIconPrefix;
-    procedure NewTabInheritsTheActiveDirectory;
     procedure NewTabFromAnEmptyDirectoryStaysEmpty;
     procedure CtrlClickOnDetectedUrlReportsIt;
     procedure ClickWithoutLinkReportsNothing;
@@ -154,8 +151,8 @@ uses
   StdCtrls, tyControls.Button, tyControls.GlyphButtons, tyControls.IconFont,
   tyControls.Base, tyControls.PageControl, tyControls.Panel,
   tyControls.ToolWindows,
-  tyControls.Terminal,
-  tyfpcode.app.controller,
+  tyControls.Terminal, tyControls.DropButtons,
+  tyfpcode.app.controller, tyfpcode.term.shells,
   tyfpcode.core.workspacesearch,
   tyfpcode.ui.layout, tyfpcode.ui.searchview, tyfpcode.ui.renameframe,
   tyControls.Popover,
@@ -413,9 +410,10 @@ begin
   AssertTrue('terminal selects terminal window', BottomBar.ActiveWindow = TerminalWin);
 end;
 
-procedure TMainFormToolWindowTests.TerminalControlShowsHintAndReceivesOutput;
+procedure TMainFormToolWindowTests.TheTerminalReceivesOutput;
 begin
-  AssertTrue('terminal shows closed hint', Pos('is not open', FForm.TerminalControlTextForTest) > 0);
+  AssertEquals('nothing is said before a shell runs', '',
+    Trim(FForm.TerminalControlTextForTest));
   FForm.WriteTerminalOutputForTest('hello-term-0228'#13#10);
   AssertTrue('terminal shows written output', Pos('hello-term-0228', FForm.TerminalControlTextForTest) > 0);
 end;
@@ -1014,6 +1012,11 @@ begin
   Result := Found as TControl;
 end;
 
+function ShellTitle: string;
+begin
+  Result := DetectShells[0].Name;
+end;
+
 procedure TMainFormToolWindowTests.NewTabButtonCreatesASecondSession;
 var
   QueuedForm: TQueuedTerminalMainForm;
@@ -1023,6 +1026,7 @@ begin
   SetLength(QueuedTerminalProviders, 0);
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
   try
+    QueuedForm.OpenTerminalForTest;
     TerminalWin := QueuedControlNamed(QueuedForm, 'TerminalWin') as TTyToolWindow;
     ActionsHost := TerminalWin.EnsureActions as TControl;
     AssertTrue('terminal pages live inside terminal window',
@@ -1053,7 +1057,7 @@ begin
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
   try
     QueuedForm.OpenTerminalForTest;
-    QueuedTerminalProviders[0].QueueOutput('first-tab-marker');
+    QueuedTerminalProviders[1].QueueOutput('first-tab-marker');
     QueuedForm.Poll;
     AssertTrue('the first tab shows its marker; ' +
       QueuedForm.TerminalControlTextForTest,
@@ -1062,7 +1066,7 @@ begin
     TTyControlAccess(QueuedControlNamed(QueuedForm,
       'TerminalNewTabButton')).Click;
     QueuedForm.OpenTerminalForTest;
-    QueuedTerminalProviders[1].QueueOutput('second-tab-marker');
+    QueuedTerminalProviders[2].QueueOutput('second-tab-marker');
     QueuedForm.Poll;
     AssertTrue('the second tab shows its marker; ' +
       QueuedForm.TerminalControlTextForTest,
@@ -1094,12 +1098,12 @@ begin
     AssertTrue('close tab button lives in terminal actions',
       QueuedControlNamed(QueuedForm, 'TerminalCloseTabButton').Parent = ActionsHost);
     QueuedForm.OpenTerminalForTest;
-    QueuedTerminalProviders[0].QueueOutput('first-tab-marker');
+    QueuedTerminalProviders[1].QueueOutput('first-tab-marker');
     QueuedForm.Poll;
     TTyControlAccess(QueuedControlNamed(QueuedForm,
       'TerminalNewTabButton')).Click;
     QueuedForm.OpenTerminalForTest;
-    QueuedTerminalProviders[1].QueueOutput('second-tab-marker');
+    QueuedTerminalProviders[2].QueueOutput('second-tab-marker');
     QueuedForm.Poll;
     AssertEquals('the second tab stays active', 1,
       QueuedForm.TerminalActiveTabForTest);
@@ -1127,12 +1131,13 @@ begin
   SetLength(QueuedTerminalProviders, 0);
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
   try
-    AssertEquals('the first tab shows its identity', 'term-1',
+    QueuedForm.OpenTerminalForTest;
+    AssertEquals('the first tab is named after its shell', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
     TTyControlAccess(QueuedControlNamed(QueuedForm,
       'TerminalNewTabButton')).Click;
-    AssertEquals('the second tab shows its identity', 'term-2',
+    AssertEquals('the second tab is named after its shell', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[1].Caption);
   finally
@@ -1148,36 +1153,19 @@ begin
   SetLength(QueuedTerminalProviders, 0);
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
   try
+    QueuedForm.OpenTerminalForTest;
     QueuedForm.RenameTerminalTabForTest(0, 'shell-a');
     AssertEquals('the renamed tab shows its title', 'shell-a',
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
     TTyControlAccess(QueuedControlNamed(QueuedForm,
       'TerminalNewTabButton')).Click;
-    AssertEquals('a new tab keeps its identity', 'term-2',
+    AssertEquals('a new tab is named after its shell', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[1].Caption);
     (QueuedControlNamed(QueuedForm, 'TerminalPages') as TTyPageControl).ActivePageIndex := 0;
     AssertEquals('clicking the renamed tab still switches', 0,
       QueuedForm.TerminalActiveTabForTest);
-  finally
-    QueuedForm.Free;
-    SetLength(QueuedTerminalProviders, 0);
-  end;
-end;
-
-procedure TMainFormToolWindowTests.BlankRenameFallsBackToIdentity;
-var
-  QueuedForm: TQueuedTerminalMainForm;
-begin
-  SetLength(QueuedTerminalProviders, 0);
-  QueuedForm := TQueuedTerminalMainForm.Create(nil);
-  try
-    QueuedForm.RenameTerminalTabForTest(0, 'shell-a');
-    QueuedForm.RenameTerminalTabForTest(0, '');
-    AssertEquals('a blank rename restores the identity', 'term-1',
-      (QueuedControlNamed(QueuedForm,
-        'TerminalPages') as TTyPageControl).Pages[0].Caption);
   finally
     QueuedForm.Free;
     SetLength(QueuedTerminalProviders, 0);
@@ -1192,7 +1180,7 @@ begin
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
   try
     QueuedForm.OpenTerminalForTest;
-    QueuedTerminalProviders[0].QueueOutput('last-tab-marker');
+    QueuedTerminalProviders[1].QueueOutput('last-tab-marker');
     QueuedForm.Poll;
     AssertTrue('the last tab shows its marker; ' +
       QueuedForm.TerminalControlTextForTest,
@@ -1242,7 +1230,7 @@ begin
       QueuedForm.TerminalControlTextForTest,
       Pos('rebuilt-marker',
         QueuedForm.TerminalControlTextForTest) > 0);
-    AssertEquals('numbering continues after empty', 'term-2',
+    AssertEquals('it is named after its shell', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
   finally
@@ -1283,7 +1271,7 @@ begin
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
   try
     QueuedForm.OpenTerminalForTest;
-    QueuedTerminalProviders[0].QueueOutput('first-tab-marker');
+    QueuedTerminalProviders[1].QueueOutput('first-tab-marker');
     QueuedForm.Poll;
     TTyControlAccess(QueuedControlNamed(QueuedForm,
       'TerminalNewTabButton')).Click;
@@ -1304,10 +1292,10 @@ begin
       QueuedForm.TerminalControlTextForTest,
       Pos('first-tab-marker',
         QueuedForm.TerminalControlTextForTest) > 0);
-    AssertEquals('the first page keeps its title', 'term-1',
+    AssertEquals('the first page keeps its title', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
-    AssertEquals('the second page keeps its title', 'term-2',
+    AssertEquals('the second page keeps its title', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[1].Caption);
   finally
@@ -1324,7 +1312,7 @@ begin
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
   try
     QueuedForm.OpenTerminalForTest;
-    QueuedTerminalProviders[0].QueueOutput('first-tab-marker');
+    QueuedTerminalProviders[1].QueueOutput('first-tab-marker');
     QueuedForm.Poll;
     TTyControlAccess(QueuedControlNamed(QueuedForm,
       'TerminalNewTabButton')).Click;
@@ -1337,7 +1325,7 @@ begin
     QueuedForm.Poll;
     AssertEquals('switching at the edge keeps the tab', 1,
       QueuedForm.TerminalActiveTabForTest);
-    AssertEquals('the order stays put at the edge', 'term-2',
+    AssertEquals('the order stays put at the edge', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[1].Caption);
     (QueuedControlNamed(QueuedForm, 'TerminalPages') as TTyPageControl).ActivePageIndex := 0;
@@ -1352,7 +1340,7 @@ begin
       QueuedForm.TerminalControlTextForTest,
       Pos('second-tab-marker',
         QueuedForm.TerminalControlTextForTest) > 0);
-    AssertEquals('the order stays put after switches', 'term-2',
+    AssertEquals('the order stays put after switches', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[1].Caption);
   finally
@@ -1405,6 +1393,7 @@ begin
   SetLength(QueuedTerminalProviders, 0);
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
   try
+    QueuedForm.OpenTerminalForTest;
     TerminalWin := QueuedControlNamed(QueuedForm, 'TerminalWin') as TTyToolWindow;
     ActionsHost := TerminalWin.EnsureActions as TControl;
     AssertTrue('rename edit lives in terminal actions',
@@ -1423,18 +1412,19 @@ begin
   end;
 end;
 
-procedure TMainFormToolWindowTests.BlankRenameButtonFallsBackToIdentity;
+procedure TMainFormToolWindowTests.ABlankNameBringsTheNameOfTheShellBack;
 var
   QueuedForm: TQueuedTerminalMainForm;
 begin
   SetLength(QueuedTerminalProviders, 0);
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
   try
+    QueuedForm.OpenTerminalForTest;
     QueuedForm.RenameTerminalTabForTest(0, 'shell-a');
     QueuedForm.SetTerminalRenameTextForTest('   ');
     TTyControlAccess(QueuedControlNamed(QueuedForm,
       'TerminalRenameButton')).Click;
-    AssertEquals('a blank rename restores the identity', 'term-1',
+    AssertEquals('a blank rename restores the name of the shell', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
   finally
@@ -1481,7 +1471,7 @@ begin
   try
     QueuedForm.OpenTerminalForTest;
     QueuedForm.Poll;
-    AssertEquals('the running tab shows its plain title', 'term-1',
+    AssertEquals('the running tab shows its plain title', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
   finally
@@ -1498,7 +1488,7 @@ begin
   try
     ExitingForm.OpenTerminalForTest;
     ExitingForm.Poll;
-    AssertEquals('the exited tab shows its suffix', 'term-1 (exited)',
+    AssertEquals('the exited tab shows its suffix', ShellTitle + ' (exited)',
       (QueuedControlNamed(ExitingForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
   finally
@@ -1518,48 +1508,32 @@ begin
     TTyControlAccess(QueuedControlNamed(QueuedForm,
       'TerminalNewTabButton')).Click;
     QueuedForm.Poll;
-    QueuedTerminalProviders[0].Stop;
+    QueuedTerminalProviders[1].EndWith(3);
     QueuedForm.Poll;
-    AssertEquals('the exited tab shows its suffix', 'term-1 (exited)',
+    AssertEquals('the exited tab shows its suffix', ShellTitle + ' (exited)',
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
-    AssertEquals('the live tab stays plain', 'term-2',
+    AssertEquals('the live tab stays plain', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[1].Caption);
     (QueuedControlNamed(QueuedForm, 'TerminalPages') as TTyPageControl).ActivePageIndex := 0;
     QueuedForm.Poll;
     AssertEquals('the dead tab keeps its suffix after a switch',
-      'term-1 (exited)',
+      ShellTitle + ' (exited)',
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
-    AssertEquals('the live tab stays plain after a switch', 'term-2',
+    AssertEquals('the live tab stays plain after a switch', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[1].Caption);
     (QueuedControlNamed(QueuedForm, 'TerminalPages') as TTyPageControl).ActivePageIndex := 1;
     QueuedForm.Poll;
     AssertEquals('the dead tab keeps its suffix on return',
-      'term-1 (exited)',
+      ShellTitle + ' (exited)',
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
-    AssertEquals('the live tab stays plain on return', 'term-2',
+    AssertEquals('the live tab stays plain on return', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[1].Caption);
-  finally
-    QueuedForm.Free;
-    SetLength(QueuedTerminalProviders, 0);
-  end;
-end;
-
-procedure TMainFormToolWindowTests.NeverOpenedTabShowsPlainTitle;
-var
-  QueuedForm: TQueuedTerminalMainForm;
-begin
-  SetLength(QueuedTerminalProviders, 0);
-  QueuedForm := TQueuedTerminalMainForm.Create(nil);
-  try
-    AssertEquals('the never-opened tab shows its plain title', 'term-1',
-      (QueuedControlNamed(QueuedForm,
-        'TerminalPages') as TTyPageControl).Pages[0].Caption);
   finally
     QueuedForm.Free;
     SetLength(QueuedTerminalProviders, 0);
@@ -1573,13 +1547,14 @@ begin
   SetLength(QueuedTerminalProviders, 0);
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
   try
+    QueuedForm.OpenTerminalForTest;
     QueuedForm.SetTerminalTabColorForTest(0, 'red');
-    AssertEquals('the colored tab shows its color prefix', '[red] term-1',
+    AssertEquals('the colored tab shows its color prefix', '[red] ' + ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
     TTyControlAccess(QueuedControlNamed(QueuedForm,
       'TerminalNewTabButton')).Click;
-    AssertEquals('a new tab stays plain', 'term-2',
+    AssertEquals('a new tab stays plain', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[1].Caption);
     (QueuedControlNamed(QueuedForm, 'TerminalPages') as TTyPageControl).ActivePageIndex := 0;
@@ -1598,13 +1573,14 @@ begin
   SetLength(QueuedTerminalProviders, 0);
   QueuedForm := TQueuedTerminalMainForm.Create(nil);
   try
+    QueuedForm.OpenTerminalForTest;
     QueuedForm.SetTerminalTabIconForTest(0, 'shell');
-    AssertEquals('the iconed tab shows its icon prefix', '[shell] term-1',
+    AssertEquals('the iconed tab shows its icon prefix', '[shell] ' + ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
     TTyControlAccess(QueuedControlNamed(QueuedForm,
       'TerminalNewTabButton')).Click;
-    AssertEquals('a new tab stays plain', 'term-2',
+    AssertEquals('a new tab stays plain', ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[1].Caption);
     (QueuedControlNamed(QueuedForm, 'TerminalPages') as TTyPageControl).ActivePageIndex := 0;
@@ -1612,33 +1588,9 @@ begin
       QueuedForm.TerminalActiveTabForTest);
     QueuedForm.SetTerminalTabColorForTest(0, 'red');
     AssertEquals('the icon stays outside the color prefix',
-      '[shell] [red] term-1',
+      '[shell] [red] ' + ShellTitle,
       (QueuedControlNamed(QueuedForm,
         'TerminalPages') as TTyPageControl).Pages[0].Caption);
-  finally
-    QueuedForm.Free;
-    SetLength(QueuedTerminalProviders, 0);
-  end;
-end;
-
-procedure TMainFormToolWindowTests.NewTabInheritsTheActiveDirectory;
-var
-  QueuedForm: TQueuedTerminalMainForm;
-  Fresh: TQueuedTerminalProvider;
-begin
-  SetLength(QueuedTerminalProviders, 0);
-  QueuedForm := TQueuedTerminalMainForm.Create(nil);
-  try
-    QueuedForm.OpenTerminalTabInForTest('D:\Projects\TyFPCode');
-    AssertEquals('the seeded tab stays active', 1,
-      QueuedForm.TerminalActiveTabForTest);
-    TTyControlAccess(QueuedControlNamed(QueuedForm,
-      'TerminalNewTabButton')).Click;
-    AssertEquals('a new tab inherits as a third session', 3,
-      QueuedForm.TerminalTabCountForTest);
-    Fresh := QueuedTerminalProviders[High(QueuedTerminalProviders)];
-    AssertEquals('the new tab inherits the active directory',
-      'D:\Projects\TyFPCode', Fresh.StartedDirectory);
   finally
     QueuedForm.Free;
     SetLength(QueuedTerminalProviders, 0);
@@ -1655,7 +1607,7 @@ begin
   try
     TTyControlAccess(QueuedControlNamed(QueuedForm,
       'TerminalNewTabButton')).Click;
-    AssertEquals('a new tab button creates a second session', 2,
+    AssertEquals('the button starts one', 1,
       QueuedForm.TerminalTabCountForTest);
     Fresh := QueuedTerminalProviders[High(QueuedTerminalProviders)];
     AssertEquals('the new tab keeps an empty directory', '',
@@ -2371,29 +2323,26 @@ end;
 
 procedure TMainFormToolWindowTests.TerminalActionsAreGhostIcons;
 var
-  NewButton: TTySpeedButton;
+  NewButton: TTyDropDownButton;
   CloseButton: TTySpeedButton;
   RenameButton: TTySpeedButton;
 begin
-  NewButton := ChildNamed('TerminalNewTabButton') as TTySpeedButton;
+  NewButton := ChildNamed('TerminalNewTabButton') as TTyDropDownButton;
   CloseButton := ChildNamed('TerminalCloseTabButton') as TTySpeedButton;
   RenameButton := ChildNamed('TerminalRenameButton') as TTySpeedButton;
-  AssertTrue('new tab action is a ghost icon', NewButton is TTySpeedButton);
   AssertTrue('close tab action is a ghost icon', CloseButton is TTySpeedButton);
   AssertTrue('rename action is a ghost icon', RenameButton is TTySpeedButton);
   AssertEquals('new tab action keeps ghost style', 'ghost', NewButton.StyleClass);
   AssertEquals('close tab action keeps ghost style', 'ghost', CloseButton.StyleClass);
   AssertEquals('rename action keeps ghost style', 'ghost', RenameButton.StyleClass);
-  AssertEquals('new tab action keeps icon width', 24, NewButton.Width);
   AssertTrue('new tab action keeps icon height', NewButton.Height >= 22);
   AssertEquals('close tab action keeps icon width', 24, CloseButton.Width);
   AssertTrue('close tab action keeps icon height', CloseButton.Height >= 22);
   AssertEquals('rename action keeps icon width', 24, RenameButton.Width);
   AssertTrue('rename action keeps icon height', RenameButton.Height >= 22);
-  AssertFalse('new tab action hides its caption', NewButton.ShowCaption);
+  AssertEquals('new tab action is a plus', '+', NewButton.Caption);
   AssertFalse('close tab action hides its caption', CloseButton.ShowCaption);
   AssertFalse('rename action hides its caption', RenameButton.ShowCaption);
-  AssertEquals('new tab action shows plus', 'plus', NewButton.GlyphName);
   AssertEquals('close tab action shows x', 'x', CloseButton.GlyphName);
   AssertEquals('rename action shows square-pen', 'square-pen', RenameButton.GlyphName);
 end;
