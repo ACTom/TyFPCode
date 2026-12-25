@@ -9,7 +9,7 @@ uses
 
 type
   TTyOutputChannel = (tocBuild, tocRun, tocLanguage, tocDocumentation,
-    tocWorkbench);
+    tocWorkbench, tocGit);
 
   TTyOutputChannels = class;
 
@@ -59,6 +59,7 @@ resourcestring
   OutputChannelLanguage = 'Language';
   OutputChannelDocumentation = 'Documentation';
   OutputChannelWorkbench = 'TyFPCode';
+  OutputChannelGit = 'Git';
 
 function OutputChannelCaption(AChannel: TTyOutputChannel): string;
 begin
@@ -68,6 +69,7 @@ begin
     tocLanguage: Result := OutputChannelLanguage;
     tocDocumentation: Result := OutputChannelDocumentation;
     tocWorkbench: Result := OutputChannelWorkbench;
+    tocGit: Result := OutputChannelGit;
   end;
 end;
 

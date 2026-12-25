@@ -19,17 +19,22 @@ object TyBookmarksFrame: TTyBookmarksFrame
       Left = 8
       Height = 18
       Top = 3
-      Width = 260
-      Anchors = [akTop, akLeft, akRight]
+      Width = 264
+      Align = alTop
       AutoSize = False
+      BorderSpacing.Left = 8
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 8
     end
     object PlaceLabel: TTyLabel
       Left = 8
       Height = 16
       Top = 21
-      Width = 260
-      Anchors = [akTop, akLeft, akRight]
+      Width = 264
+      Align = alTop
       AutoSize = False
+      BorderSpacing.Left = 8
+      BorderSpacing.Right = 8
       StyleClass = 'muted'
     end
   end

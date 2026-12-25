@@ -1,0 +1,150 @@
+object TyDifferenceFrame: TTyDifferenceFrame
+  Left = 0
+  Height = 360
+  Top = 0
+  Width = 720
+  ClientHeight = 360
+  ClientWidth = 720
+  TabOrder = 0
+  object Bar: TTyPanel
+    Left = 0
+    Height = 30
+    Top = 0
+    Width = 720
+    Align = alTop
+    Caption = ''
+    StyleClass = 'square'
+    TabOrder = 0
+    object TitleLabel: TTyLabel
+      Left = 10
+      Height = 30
+      Top = 0
+      Width = 330
+      Align = alClient
+      AutoSize = False
+      BorderSpacing.Left = 10
+      Layout = tlCenter
+    end
+    object CountLabel: TTyLabel
+      Left = 344
+      Height = 30
+      Top = 0
+      Width = 120
+      Align = alRight
+      Alignment = taRightJustify
+      AutoSize = False
+      BorderSpacing.Right = 6
+      Layout = tlCenter
+      StyleClass = 'muted'
+    end
+    object PreviousButton: TTySpeedButton
+      Left = 470
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alRight
+      BorderSpacing.Top = 3
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'arrow-up'
+      GlyphSize = 14
+      Hint = 'Previous Change'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object NextButton: TTySpeedButton
+      Left = 494
+      Height = 24
+      Top = 3
+      Width = 24
+      Align = alRight
+      BorderSpacing.Top = 3
+      BorderSpacing.Bottom = 3
+      Caption = ''
+      GlyphName = 'arrow-down'
+      GlyphSize = 14
+      Hint = 'Next Change'
+      ShowCaption = False
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+    object StageButton: TTySpeedButton
+      Left = 522
+      Height = 24
+      Top = 3
+      Width = 118
+      Align = alRight
+      BorderSpacing.Left = 4
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 4
+      BorderSpacing.Bottom = 3
+      Caption = 'Stage Change'
+      GlyphName = 'plus'
+      GlyphSize = 14
+      StyleClass = 'ghost'
+    end
+    object OpenButton: TTySpeedButton
+      Left = 640
+      Height = 24
+      Top = 3
+      Width = 76
+      Align = alRight
+      BorderSpacing.Top = 3
+      BorderSpacing.Right = 4
+      BorderSpacing.Bottom = 3
+      Caption = 'Open'
+      GlyphName = 'file-code'
+      GlyphSize = 14
+      Hint = 'Open the file at this change'
+      ShowHint = True
+      StyleClass = 'ghost'
+    end
+  end
+  object LinesGrid: TTyDrawGrid
+    Left = 0
+    Height = 318
+    Top = 30
+    Width = 720
+    Align = alClient
+    DefaultRowHeight = 20
+    GridLines = False
+    Header.Columns = <
+      item
+        Text = ''
+        Width = 52
+      end
+      item
+        Text = ''
+        Width = 290
+      end
+      item
+        Text = ''
+        Width = 52
+      end
+      item
+        Text = ''
+        Width = 290
+      end>
+    Header.Options = []
+    ShowIndicator = False
+    TabOrder = 1
+  end
+  object TextBar: TTyScrollBar
+    Left = 0
+    Height = 12
+    Top = 348
+    Width = 720
+    Align = alBottom
+    Kind = sbHorizontal
+    TabOrder = 2
+  end
+  object Message_: TTyEmpty
+    Left = 0
+    Height = 318
+    Top = 30
+    Width = 720
+    Align = alClient
+    Visible = False
+  end
+end

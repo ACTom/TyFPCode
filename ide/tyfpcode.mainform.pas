@@ -35,7 +35,7 @@ uses
   tyfpcode.term.session,
   tyfpcode.term.tabs,
   tyfpcode.term.tools,
-  tyfpcode.vcs.merge, tyfpcode.vcs.snapshot,
+  tyfpcode.vcs.merge, tyfpcode.vcs.snapshot, tyfpcode.vcs.gitrunner,
   tyfpcode.vcs.backgroundrefresh,
   tyfpcode.multiview.registry,
   tyfpcode.multiview.adapter,
@@ -75,7 +75,7 @@ uses
   tyfpcode.ui.notificationsframe, tyfpcode.ui.tabbody,
   tyfpcode.ui.commandmenu, tyfpcode.lazarus.lpibook,
   tyfpcode.ui.editorcommands, tyfpcode.ui.editordesk,
-  tyfpcode.ui.symboldesk, tyfpcode.ui.findbar,
+  tyfpcode.ui.symboldesk, tyfpcode.ui.vcsdesk, tyfpcode.ui.findbar,
   tyfpcode.ui.optionsframe, tyfpcode.ui.keyboardframe,
   tyfpcode.ui.modebar, tyfpcode.ui.projectforms,
   tyfpcode.ui.projectpackages, tyfpcode.app.projectoptions,
@@ -379,6 +379,8 @@ type
     FDebugFrame: TTyRunDebugFrame;
     FEditorDesk: TTyEditorDesk;
     FSymbolDesk: TTySymbolDesk;
+    FVcsDesk: TTyVcsDesk;
+    FVcsOperation: string;
     FDebugViewChanges: Integer;
     FDebugViewState: TTyDebugClientState;
     FTerminalControl: TControl;
@@ -878,6 +880,20 @@ type
     procedure GoToSymbol(const APath: string; ALine, AColumn: Integer);
     procedure SayUses(const AText: string);
     procedure OpenUnitsFor(const AName: string);
+    function HasVcsPage(const AId: string): Boolean;
+    function MayMoveFiles(const ARoot: string): Boolean;
+    function TryCurrentPlace(out APath: string; out ALine: Integer): Boolean;
+    procedure CreateVcsDesk;
+    procedure RenewVcsFont;
+    procedure HandleVcsBegun(const ATitle: string);
+    procedure HandleVcsChanged(Sender: TObject);
+    procedure HandleVcsEnded(const ATitle: string; ASucceeded: Boolean;
+      const AText: string);
+    procedure HandleVcsShown(Sender: TObject);
+    procedure OpenPlace(const APath: string; ALine: Integer);
+    procedure OpenVcsPage(const AId, ATitle: string; APreview: Boolean);
+    procedure RunCenterCommand(const AId: string);
+    procedure SayGit(const AText: string);
     function QuickPickOpener(AList: TTyQuickPickList): TControl;
     procedure HandleQuickPickQueryChange(Sender: TObject);
     procedure HandleQuickPickInvokeRequest(Sender: TObject);
@@ -922,6 +938,8 @@ type
     procedure EvaluateDebugExpressionForTest;
     property DebugFrame: TTyRunDebugFrame read FDebugFrame;
     property EditorDesk: TTyEditorDesk read FEditorDesk;
+    property VcsDesk: TTyVcsDesk read FVcsDesk;
+    property OutputChannels: TTyOutputChannels read FOutputChannels;
     procedure OpenOperations;
     function CompletionRowsForTest: TStringArray;
     function CompletionSelectedForTest: Integer;
@@ -1200,6 +1218,10 @@ resourcestring
   CommandRelaunchUnavailable =
     'Available once a build has replaced this TyFPCode''s own executable.';
   UsesToastTitle = 'Uses clause';
+  VcsFailedFormat = '%s failed';
+  VcsSaveFirstFormat =
+    '%d files of the repository have changes that are not saved. ' +
+    'Save them and go on?';
   ReloadFromDiskUnavailable =
     'Available while the active file has newer text on disk.';
   KeepMineUnavailable = 'Available while the active file has changed on disk.';
@@ -1750,7 +1772,8 @@ begin
   Pick_(['workbench.commandcenter', 'workbench.quickopen',
     'workbench.gotoline', 'workbench.buildcontext', 'workbench.launch',
     'workbench.toolchain', 'workbench.operations', 'workbench.encoding',
-    'workbench.lineending', 'workbench.gotosymbol', 'workbench.addunit']);
+    'workbench.lineending', 'workbench.gotosymbol', 'workbench.addunit',
+    'workbench.git.branch']);
   Show_(['workbench.findinfiles', 'workbench.replaceinfiles',
     'workbench.explorer',
     'workbench.bookmarks',
@@ -1889,6 +1912,13 @@ begin
   ApplyEditorPreferences(FSecondEditor, FPreferences, Path);
   ApplyEditorPreferences(FThirdEditor, FPreferences, Path);
   FEditorDesk.Folds.Enabled := FPreferences.Flag(PrefFolding);
+  RenewVcsFont;
+end;
+
+procedure TMainForm.RenewVcsFont;
+begin
+  if Assigned(FVcsDesk) then
+    FVcsDesk.SetCodeFont(FCodeEditor.Font.Name, FCodeEditor.Font.Size);
 end;
 
 procedure TMainForm.ApplyPreference(const AId: string);
@@ -2491,6 +2521,7 @@ begin
     'workbench.gotoline': OpenQuickPick(qplGoToLine);
     'workbench.gotosymbol': OpenQuickPick(qplSymbols);
     'workbench.addunit': OpenQuickPick(qplUnits);
+    'workbench.git.branch': OpenQuickPick(qplBranches);
     'workbench.buildcontext': OpenQuickPick(qplBuildContext);
     'workbench.launch': OpenQuickPick(qplLaunch);
     'workbench.toolchain': OpenQuickPick(qplToolchain);
@@ -3411,6 +3442,7 @@ begin
   FController.OnBeforeSave := @HandleBeforeSave;
   FEditorDesk.Bind(FController);
   FSymbolDesk.Bind(FController);
+  CreateVcsDesk;
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
   OfferCompilers;
@@ -4346,7 +4378,9 @@ begin
     RememberOpenedFrom(FQuickPickOpenedFrom);
   FQuickPickList := AList;
   if AList in SymbolPickLists then
-    FSymbolDesk.Prepare(AList);
+    FSymbolDesk.Prepare(AList)
+  else if AList = qplBranches then
+    FVcsDesk.PrepareBranches;
   FQuickPickFrame.Prepare(AList);
   FQuickPickItems := QuickPickSourceItems(AList);
   RenderQuickPick;
@@ -4382,6 +4416,9 @@ begin
       FQuickPickFrame.QueryEdit.Text, FCodeEditor.Strings.Count))
   else if FQuickPickList in SymbolPickLists then
     FQuickPickFrame.View.Render(FSymbolDesk.Items(FQuickPickList,
+      FQuickPickFrame.QueryEdit.Text))
+  else if FQuickPickList = qplBranches then
+    FQuickPickFrame.View.Render(FVcsDesk.BranchItems(
       FQuickPickFrame.QueryEdit.Text))
   else
   begin
@@ -4471,8 +4508,9 @@ begin
     FQuickPickInvokeWanted := False;
     InvokeQuickPickSelection;
   end
-  else if QuickPickShowing and (FQuickPickList in SymbolPickLists) and
-    FSymbolDesk.HasNews then
+  else if QuickPickShowing and (((FQuickPickList in SymbolPickLists) and
+    FSymbolDesk.HasNews) or ((FQuickPickList = qplBranches) and
+    FVcsDesk.HasBranchNews)) then
     RenewQuickPick;
   FSymbolDesk.Poll;
 end;
@@ -4504,6 +4542,135 @@ end;
 procedure TMainForm.SayUses(const AText: string);
 begin
   ShowToast(UsesToastTitle, AText, atInfo);
+end;
+
+procedure TMainForm.CreateVcsDesk;
+var
+  Id: string;
+begin
+  FVcsDesk := TTyVcsDesk.Create(Self, FExplorerFrame.Parent,
+    TTyProcessTreeFactory.Create,
+    FController.RepositoryRegistry.GitExecutable);
+  FVcsDesk.Desk.OnText := @SayGit;
+  FVcsDesk.OnBegun := @HandleVcsBegun;
+  FVcsDesk.OnChanged := @HandleVcsChanged;
+  FVcsDesk.OnEnded := @HandleVcsEnded;
+  FVcsDesk.OnHasPage := @HasVcsPage;
+  FVcsDesk.OnMayMove := @MayMoveFiles;
+  FVcsDesk.OnOpenFile := @OpenPlace;
+  FVcsDesk.OnOpenPage := @OpenVcsPage;
+  FVcsDesk.OnPlace := @TryCurrentPlace;
+  FVcsDesk.Bind(FSourceControlFrame);
+  FTabBodies.Register(etkPage, TTyVcsBody.Create(FVcsDesk,
+    @HandleVcsShown));
+  FSourceControlFrame.OnCommand := @RunCenterCommand;
+  RenewVcsFont;
+  for Id in VcsDeskCommands do
+    FCenterRegistry.Bind(Id, @FVcsDesk.RunCommand, @FVcsDesk.AskCommand);
+end;
+
+procedure TMainForm.RunCenterCommand(const AId: string);
+begin
+  FCenterRegistry.Run(AId);
+end;
+
+procedure TMainForm.SayGit(const AText: string);
+begin
+  FOutputChannels.View(tocGit).AppendLine(AText);
+end;
+
+function TMainForm.HasVcsPage(const AId: string): Boolean;
+begin
+  Result := FEditorTabs.IndexOfPage(AId) >= 0;
+end;
+
+procedure TMainForm.OpenVcsPage(const AId, ATitle: string;
+  APreview: Boolean);
+begin
+  LeavePlace(Self);
+  ActivateTab(FEditorTabs.OpenPage(AId, ATitle, APreview));
+end;
+
+procedure TMainForm.HandleVcsShown(Sender: TObject);
+begin
+  HideCodeBody;
+end;
+
+procedure TMainForm.OpenPlace(const APath: string; ALine: Integer);
+begin
+  GoToSymbol(APath, ALine, 1);
+end;
+
+function TMainForm.TryCurrentPlace(out APath: string;
+  out ALine: Integer): Boolean;
+begin
+  APath := '';
+  ALine := 0;
+  Result := (FEditorTabs.Active >= 0) and
+    (FEditorTabs.ShownPath(FEditorTabs.Active) <> '');
+  if not Result then
+    Exit;
+  APath := FEditorTabs.ShownPath(FEditorTabs.Active);
+  if FocusedEditor.Carets.Count > 0 then
+    ALine := FocusedEditor.Carets[0].PosY + 1;
+end;
+
+function TMainForm.MayMoveFiles(const ARoot: string): Boolean;
+var
+  Count, Index: Integer;
+  Folder: string;
+begin
+  Folder := IncludeTrailingPathDelimiter(ARoot);
+  Count := 0;
+  for Index := 0 to FController.Documents.Count - 1 do
+    if FController.Documents[Index].Modified and
+      SameText(Copy(FController.Documents[Index].Path, 1, Length(Folder)),
+      Folder) then
+      Inc(Count);
+  if Count = 0 then
+    Exit(True);
+  Result := FDialogs.AskConfirmation(Format(VcsSaveFirstFormat, [Count]));
+  if not Result then
+    Exit;
+  FCenterRegistry.Run('workbench.saveall');
+  for Index := 0 to FController.Documents.Count - 1 do
+    if FController.Documents[Index].Modified and
+      SameText(Copy(FController.Documents[Index].Path, 1, Length(Folder)),
+      Folder) then
+      Exit(False);
+end;
+
+procedure TMainForm.HandleVcsBegun(const ATitle: string);
+begin
+  FVcsOperation := FOperations.StartOperation('git', ATitle,
+    FVcsDesk.Desk.Root);
+  RenderOperations;
+end;
+
+procedure TMainForm.HandleVcsEnded(const ATitle: string;
+  ASucceeded: Boolean; const AText: string);
+begin
+  if FVcsOperation <> '' then
+  begin
+    if ASucceeded then
+      FOperations.FinishOperation(FVcsOperation, opsSucceeded, '')
+    else if AText = GitCancelledText then
+      FOperations.FinishOperation(FVcsOperation, opsCancelled, '')
+    else
+      FOperations.FinishOperation(FVcsOperation, opsFailed, AText);
+    FVcsOperation := '';
+    RenderOperations;
+  end;
+  if ASucceeded or (AText = GitCancelledText) then
+    Exit;
+  FNotifications.Notify(ntBackgroundOutcome,
+    Format(VcsFailedFormat, [ATitle]), AText, 'git');
+  RenderNotifications;
+end;
+
+procedure TMainForm.HandleVcsChanged(Sender: TObject);
+begin
+  RequestSourceRefresh;
 end;
 
 procedure TMainForm.OpenUnitsFor(const AName: string);
@@ -4574,6 +4741,11 @@ begin
         Other := FQuickPickFrame.OtherChosen;
         CloseQuickPick;
         FSymbolDesk.Choose(FQuickPickList, Chosen, Other);
+      end;
+    qplBranches:
+      begin
+        CloseQuickPick;
+        FVcsDesk.ChooseBranch(Chosen);
       end;
   else
     CloseQuickPick;
@@ -5215,6 +5387,8 @@ begin
       AList := qplEncoding;
     siLineEnding:
       AList := qplLineEnding;
+    siBranch:
+      AList := qplBranches;
   else
     Result := False;
   end;
@@ -7049,7 +7223,7 @@ begin
   for TabIndex := FEditorTabs.Count - 1 downto 0 do
   begin
     Tab := FEditorTabs[TabIndex];
-    if Tab.Kind in [etkWelcome, etkText, etkMerge, etkFlow] then
+    if Tab.Kind in [etkWelcome, etkText, etkMerge, etkFlow, etkPage] then
       Continue;
     if (FController.Documents.IndexOfPath(Tab.Path) < 0) and
       ((Tab.FormPath = '') or
@@ -7096,7 +7270,7 @@ begin
       FMergeFrame.Refresh;
     Exit(Assigned(MergeSession) and MergeSession.ResultModified);
   end;
-  if Tab.Kind in [etkText, etkWelcome, etkFlow] then
+  if Tab.Kind in [etkText, etkWelcome, etkFlow, etkPage] then
     Exit(False);
   DocumentIndex := FController.Documents.IndexOfPath(Tab.Path);
   if (DocumentIndex >= 0) and FController.Documents[DocumentIndex].Modified then
@@ -9712,6 +9886,7 @@ begin
   ApplyEditorTheme(FCodeEditor);
   ApplyEditorTheme(FSecondEditor);
   ApplyEditorTheme(FThirdEditor);
+  RenewVcsFont;
 end;
 
 procedure TMainForm.SelectTheme(ATheme: TTyProductTheme);
@@ -10257,10 +10432,7 @@ begin
     OpenMergeTab(Path);
     Exit;
   end;
-  Path := IncludeTrailingPathDelimiter(Snapshot.Root) +
-    StringReplace(Path, '/', PathDelim, [rfReplaceAll]);
-  if FileExists(Path) then
-    OpenDocument(Path);
+  FVcsDesk.OpenChange(Path, Staged);
 end;
 
 procedure TMainForm.HandleSourceControlOpenMerge(Sender: TObject);
@@ -10322,6 +10494,8 @@ begin
     UpdateSourceRefresh;
   Snapshot := CurrentSourceSnapshot;
   Key := SourceRevisionKey(Snapshot);
+  FVcsDesk.Follow(Snapshot, Key);
+  FVcsDesk.Poll;
   if Key = FSourceKey then
     Exit;
   FSourceKey := Key;

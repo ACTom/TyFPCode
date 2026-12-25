@@ -32,6 +32,7 @@ resourcestring
   CategoryView = 'View';
   CategoryProject = 'Project';
   CategoryRun = 'Run';
+  CategoryGit = 'Git';
   CategoryDebug = 'Debug';
   CategoryTools = 'Tools';
   CategoryHelp = 'Help';
@@ -75,6 +76,18 @@ resourcestring
   CommandTitleQuickInfo = 'Quick Info';
   CommandTitleCompleteCode = 'Complete Code';
   CommandTitleAddUnit = 'Add Unit to Uses...';
+  CommandTitleGitChanges = 'Changes of This File';
+  CommandTitleNextChange = 'Next Change';
+  CommandTitlePreviousChange = 'Previous Change';
+  CommandTitleStageChange = 'Stage or Unstage This Change';
+  CommandTitleGitFetch = 'Fetch';
+  CommandTitleGitPull = 'Pull';
+  CommandTitleGitPush = 'Push';
+  CommandTitleGitCancel = 'Cancel Git Command';
+  CommandTitleGitBranch = 'Switch or Create Branch...';
+  CommandTitleGitHistory = 'History';
+  CommandTitleGitFileHistory = 'File History';
+  CommandTitleGitBlame = 'Blame';
   CommandTitleGoToSymbol = 'Go to Symbol...';
   CommandTitleDeclarationBody = 'Declaration or Body';
 
@@ -364,6 +377,21 @@ begin
   Add('workbench.launch', CommandTitleLaunch, '', '');
   Add('workbench.projectoptions', CommandTitleProjectOptions, 'file-cog',
     'Ctrl+Shift+F11');
+
+  Category := CategoryGit;
+  Add('workbench.git.changes', CommandTitleGitChanges, 'git-compare', '');
+  Add('workbench.git.nextchange', CommandTitleNextChange, '', 'Alt+F5');
+  Add('workbench.git.previouschange', CommandTitlePreviousChange, '',
+    'Shift+Alt+F5');
+  Add('workbench.git.stagechange', CommandTitleStageChange, '', '');
+  Add('workbench.git.fetch', CommandTitleGitFetch, 'refresh-cw', '');
+  Add('workbench.git.pull', CommandTitleGitPull, 'arrow-down-to-line', '');
+  Add('workbench.git.push', CommandTitleGitPush, 'arrow-up-from-line', '');
+  Add('workbench.git.cancel', CommandTitleGitCancel, '', '');
+  Add('workbench.git.branch', CommandTitleGitBranch, 'git-branch', '');
+  Add('workbench.git.history', CommandTitleGitHistory, 'history', '');
+  Add('workbench.git.filehistory', CommandTitleGitFileHistory, '', '');
+  Add('workbench.git.blame', CommandTitleGitBlame, '', '');
 
   Category := CategoryRun;
   Add('workbench.run', CommandTitleRun, 'play', 'F9');

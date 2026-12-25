@@ -39,6 +39,7 @@ resourcestring
   MenuProject = '&Project';
   MenuRun = '&Run';
   MenuTools = '&Tools';
+  MenuGit = '&Git';
   MenuHelp = '&Help';
   MenuNew = 'New';
   MenuOpenRecent = 'Open Recent';
@@ -242,6 +243,17 @@ begin
   Line;
   Commands(['workbench.runparameters', 'workbench.runprofile',
     'workbench.deploy']);
+  Close;
+
+  Open('git', MenuGit);
+  Commands(['workbench.git.changes', 'workbench.git.nextchange',
+    'workbench.git.previouschange', 'workbench.git.stagechange']);
+  Line;
+  Commands(['workbench.git.fetch', 'workbench.git.pull',
+    'workbench.git.push', 'workbench.git.branch', 'workbench.git.cancel']);
+  Line;
+  Commands(['workbench.git.history', 'workbench.git.filehistory',
+    'workbench.git.blame']);
   Close;
 
   Open('tools', MenuTools);

@@ -14,7 +14,7 @@ R31 到 R42 是 2026-12-22 逐页测量 Workbench 性能时发现的，都是性
 `9556e311d` 时从本文件删除；去掉的变通办法和测量结果记在 [`docs/acceptance/tycontrols-4d.md`](acceptance/tycontrols-4d.md)。R36 还没有实现。
 R43 到 R49 是 2026-12-23 用 TyControls 做窗体设计器（组件面板、对象查看器、组件树、画布）时发现的，写在「控件请求」一节；
 R50 是 2026-12-24 做设置页时发现的，R51 和 R52 是同一天客户觉得标题栏和菜单的图标太大时发现的，也写在那一节。
-R53 是 2026-12-25 做跨文件替换时发现的。
+R53 是 2026-12-25 做跨文件替换时发现的，R54 是同一天做 Git 历史页时发现的。
 
 下面的分工是规格的规定，不是建议：通用的界面控件作为可复用的 UI 库放在 TyControls；IDE 架构（Layout Graph、View
 Registry、Window Manager、Document Group Service、布局的持久化与迁移、模式叠加层、焦点历史）放在 TyFPCode，从不在这里请求。
@@ -191,3 +191,16 @@ Registry、Window Manager、Document Group Service、布局的持久化与迁移
 - **影响**：所有在深色主题里用树或列表复选框的程序；半选和勾选的状态看得见，只有没勾选的看不见。
 - **建议**：边框用 `alpha(var(--on-surface), 0.4)` 一类与文字颜色挂钩的值，或者加一个令牌 `--checkbox-border`，三种复选框共用。
 - **变通**：`ide/themes/` 的两个主题里把这条规则的边框改成 `alpha(var(--on-surface), 0.4)`。
+
+### R54 控件列表的条目模板里，靠右锚定的控件不跟着条目变宽
+
+状态：`requested`
+
+- **复现**：窗体设计器里放一个宽 720 的 `TTyControlList`，模板里放一个 `Anchors = [akTop, akRight]`、`Left = 500`、`Width = 206` 的
+  `TTyLabel`。运行时把列表拉到 800 宽。
+- **期望**：标签离条目右边缘的距离不变，和窗体上别的容器一样。
+- **实际**：标签留在 `Left = 500`。`akLeft + akRight` 的控件同样不变宽。模板 `TTyControlListTemplate` 载入时还没有设计时的宽度
+  （`EnsureTemplateSize` 到第一次绘制才设），LCL 记下的锚定基准是错的，第一次 `Relayout` 就把当时的位置当成了基准。
+- **影响**：条目宽度跟着窗口变的列表，右侧的内容（时间、数量、标签）都放不到右边。`Align` 没有这个问题。
+- **建议**：载入时（`Loaded` 或读到子控件之前）把模板设成设计时列表的条目宽度，再让 LCL 记基准。
+- **变通**：`TTyHistoryFrame` 和 `TTyBookmarksFrame` 的模板改用 `Align`。

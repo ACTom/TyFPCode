@@ -64,6 +64,7 @@ resourcestring
   QuickPickEncodingHint = 'Reopen or save the file with an encoding';
   QuickPickLineEndingHint = 'Select how the lines of the file end';
   QuickPickSymbolsHint = 'Search the symbols of the workspace';
+  QuickPickBranchesHint = 'Switch to a branch, or name a new one';
   QuickPickUnitsHint =
     'A unit, or a name it declares. Ctrl+Enter takes the other section';
 
@@ -81,6 +82,7 @@ begin
     qplLineEnding: Result := QuickPickLineEndingHint;
     qplSymbols: Result := QuickPickSymbolsHint;
     qplUnits: Result := QuickPickUnitsHint;
+    qplBranches: Result := QuickPickBranchesHint;
   end;
 end;
 
