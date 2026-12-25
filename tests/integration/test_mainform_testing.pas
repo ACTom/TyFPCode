@@ -54,6 +54,7 @@ uses
   tyfpcode.ui.editorchange, test_support;
 
 const
+  OneMinute = 1 / 24 / 60;
   ProjectText = '<?xml version="1.0" encoding="UTF-8"?>'#10'<CONFIG>'#10 +
     '  <ProjectOptions>'#10'    <Version Value="12"/>'#10 +
     '    <General>'#10'      <Flags>'#10 +
@@ -83,6 +84,9 @@ begin
     PathDelim;
   CopyTestFile(Fixtures + 'sample.lpr', Root + 'sample.lpr');
   CopyTestFile(Fixtures + 'sampletests.pas', Root + 'sampletests.pas');
+  AssertEquals('it is older than what the compiler can tell apart', 0,
+    FileSetDate(Root + 'sampletests.pas', DateTimeToFileDate(
+    Now - OneMinute)));
   WriteTestFile(Root + 'sample.lpi', ProjectText);
   AssertTrue('the project opens', Form.OpenDocument(Root + 'sample.lpi'));
 end;
