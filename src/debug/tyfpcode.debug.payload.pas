@@ -65,6 +65,11 @@ type
     CrossesTry: Boolean;
   end;
 
+  TTyDebugPlaces = record
+    Lines: array of Integer;
+    IsNarrow: Boolean;
+  end;
+
   TTyDebugLineKind = (dlkValue, dlkProperties, dlkInherited, dlkProperty,
     dlkElements);
 
@@ -179,6 +184,9 @@ function DecodeDebugThreads(const AText: string;
 function EncodeDebugMove(const AMove: TTyDebugMove): string;
 function DecodeDebugMove(const AText: string; out AMove: TTyDebugMove;
   out AReason: string): Boolean;
+function EncodeDebugPlaces(const APlaces: TTyDebugPlaces): string;
+function DecodeDebugPlaces(const AText: string;
+  out APlaces: TTyDebugPlaces; out AReason: string): Boolean;
 function EncodeDebugVariables(const AVariables: TTyDebugVariables): string;
 function DecodeDebugVariables(const AText: string;
   out AVariables: TTyDebugVariables; out AReason: string): Boolean;
@@ -632,6 +640,50 @@ begin
     AMove.FileName := TextOf(Document, 'file');
     AMove.Line := NumberOf(Document, 'line');
     AMove.CrossesTry := FlagOf(Document, 'crosses');
+  finally
+    Document.Free;
+  end;
+end;
+
+function EncodeDebugPlaces(const APlaces: TTyDebugPlaces): string;
+var
+  Document: TJSONObject;
+  Line: Integer;
+  List: TJSONArray;
+begin
+  Document := TJSONObject.Create;
+  try
+    List := TJSONArray.Create;
+    for Line in APlaces.Lines do
+      List.Add(Line);
+    Document.Add('lines', List);
+    Document.Add('narrow', APlaces.IsNarrow);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugPlaces(const AText: string;
+  out APlaces: TTyDebugPlaces; out AReason: string): Boolean;
+var
+  Document: TJSONObject;
+  Index: Integer;
+  List: TJSONArray;
+begin
+  APlaces := Default(TTyDebugPlaces);
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    Result := ListOf(Document, 'lines', List, AReason);
+    if not Result then
+      Exit;
+    SetLength(APlaces.Lines, List.Count);
+    for Index := 0 to List.Count - 1 do
+      if List.Items[Index].JSONType = jtNumber then
+        APlaces.Lines[Index] := List.Items[Index].AsInteger;
+    APlaces.IsNarrow := FlagOf(Document, 'narrow');
   finally
     Document.Free;
   end;

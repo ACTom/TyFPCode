@@ -64,6 +64,7 @@ type
     procedure AThreadInForeignCodeIsRefused;
     procedure AnExceptionIsRefused;
     procedure TryBlocksMatterForThirtyTwoBits;
+    procedure TheLinesItMayGoToAreTold;
   end;
 
 implementation
@@ -557,6 +558,38 @@ begin
     AssertEquals('the way leads into or out of a try block, and a 32-bit ' +
       'program would break at its next exception.', MoveRefusal(
       LineOf('WriteLn(''in try'')'), True));
+end;
+
+procedure TDebugMoveTests.TheLinesItMayGoToAreTold;
+var
+  Answer: TTyDebugResponse;
+  Line: Integer;
+  Places: TTyDebugPlaces;
+  Reason, Told: string;
+
+  function Has(ALine: Integer): Boolean;
+  begin
+    Result := Pos(' ' + IntToStr(ALine) + ' ', Told) > 0;
+  end;
+
+begin
+  StopAt(['WriteLn(''two'')']);
+  AssertTrue(FHarness.Ask(dbgPlaces, '', Answer));
+  AssertTrue(DecodeDebugPlaces(Answer.Payload, Places, Reason));
+  Told := ' ';
+  for Line in Places.Lines do
+    Told := Told + IntToStr(Line) + ' ';
+  AssertTrue(Told, Has(LineOf('WriteLn(''one'')')));
+  AssertTrue(Told, Has(LineOf('WriteLn(''in try'')')));
+  AssertTrue(Told, Has(LineOf('WriteLn(''four'')')));
+  AssertFalse('an empty line', Has(LineOf('WriteLn(''loop ''') + 1));
+  AssertFalse('another routine', Has(LineOf('before the brief one')));
+  AssertFalse('the main program', Has(LineOf('Counter.WaitFor')));
+  AssertEquals(not DebuggeeCompilerIsUsual, Places.IsNarrow);
+  FHarness.Thread := Named('Waiter').Number;
+  AssertTrue(FHarness.Ask(dbgPlaces, '', Answer));
+  AssertTrue(DecodeDebugPlaces(Answer.Payload, Places, Reason));
+  AssertEquals('a waiting thread may go nowhere', 0, Length(Places.Lines));
 end;
 
 initialization

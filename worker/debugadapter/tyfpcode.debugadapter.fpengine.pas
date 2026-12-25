@@ -109,6 +109,8 @@ type
     function TryMove(AThread: TDbgThread; const AMove: TTyDebugMove;
       out AReason: string): Boolean;
     procedure HandleMoveTo(const ARequest: TTyDebugRequest);
+    function RoutineAt(AAddress: TDBGPtr; out AHasLine: Boolean): TDBGPtr;
+    procedure HandlePlaces(const ARequest: TTyDebugRequest);
     procedure HandleDeclared(const ARequest: TTyDebugRequest);
     procedure HandleOpen(const ARequest: TTyDebugRequest);
     function IsIgnoredException(AObject: TDBGPtr;
@@ -199,8 +201,9 @@ type
 
 const
   FpcVersionWithParentReference = $030200;
+  FurthestPlace = 2000;
   ValueVerbs = [dbgStack, dbgVariables, dbgEvaluate, dbgOpen, dbgRead,
-    dbgThreads];
+    dbgThreads, dbgPlaces];
   GoingOnVerbs = [dbgContinue, dbgStepOver, dbgStepInto, dbgStepOut,
     dbgRunTo, dbgTerminate, dbgMoveTo];
 
@@ -499,6 +502,8 @@ begin
       HandleThreads(ARequest);
     dbgMoveTo:
       HandleMoveTo(ARequest);
+    dbgPlaces:
+      HandlePlaces(ARequest);
     dbgVariables:
       HandleVariables(ARequest);
     dbgEvaluate:
@@ -1032,28 +1037,75 @@ begin
   FWriter.Send(Response);
 end;
 
+function TTyFpDebugEngine.RoutineAt(AAddress: TDBGPtr;
+  out AHasLine: Boolean): TDBGPtr;
+var
+  Routine: TFpSymbol;
+begin
+  Result := 0;
+  AHasLine := False;
+  Routine := FController.CurrentProcess.FindProcSymbol(AAddress);
+  if Routine = nil then
+    Exit;
+  AHasLine := (Routine.Line > 0) and (Routine.FileName <> '');
+  if IsTargetNotNil(Routine.Address) then
+    Result := Routine.Address.Address;
+  Routine.ReleaseReference;
+end;
+
+procedure TTyFpDebugEngine.HandlePlaces(const ARequest: TTyDebugRequest);
+var
+  Address, First, Last: TDBGPtr;
+  Addresses: TDBGPtrArray;
+  HasLine: Boolean;
+  Earliest, Line: Integer;
+  Places: TTyDebugPlaces;
+  Response: TTyDebugResponse;
+  Routine: TFpSymbol;
+  Thread: TDbgThread;
+begin
+  if not HasThread(ARequest, Thread) then
+    Exit;
+  Places := Default(TTyDebugPlaces);
+  Places.IsNarrow := FController.CurrentProcess.Mode = dm32;
+  Address := Thread.GetInstructionPointerRegisterValue;
+  RoutineAt(Address, HasLine);
+  if HasLine and (FStop.Reason <> dsrException) and
+    FController.CurrentProcess.FindProcStartEndPC(Address, First, Last) then
+  begin
+    Routine := FController.CurrentProcess.FindProcSymbol(Address);
+    try
+      Earliest := Routine.Line - FurthestPlace;
+      if Earliest < 1 then
+        Earliest := 1;
+      for Line := Earliest to Routine.Line + FurthestPlace do
+      begin
+        Addresses := nil;
+        if not FController.CurrentProcess.GetLineAddresses(Routine.FileName,
+          Line, Addresses) then
+          Continue;
+        for Address in Addresses do
+          if (Address >= First) and (Address < Last) then
+          begin
+            SetLength(Places.Lines, Length(Places.Lines) + 1);
+            Places.Lines[High(Places.Lines)] := Line;
+            Break;
+          end;
+      end;
+    finally
+      Routine.ReleaseReference;
+    end;
+  end;
+  Response := Answer(ARequest);
+  Response.Payload := EncodeDebugPlaces(Places);
+  FWriter.Send(Response);
+end;
+
 function TTyFpDebugEngine.TryMove(AThread: TDbgThread;
   const AMove: TTyDebugMove; out AReason: string): Boolean;
 var
   Address, Entry, Target: TDBGPtr;
   Addresses: TDBGPtrArray;
-
-  function RoutineAt(AAddress: TDBGPtr; out AHasLine: Boolean): TDBGPtr;
-  var
-    Routine: TFpSymbol;
-  begin
-    Result := 0;
-    AHasLine := False;
-    Routine := FController.CurrentProcess.FindProcSymbol(AAddress);
-    if Routine = nil then
-      Exit;
-    AHasLine := (Routine.Line > 0) and (Routine.FileName <> '');
-    if IsTargetNotNil(Routine.Address) then
-      Result := Routine.Address.Address;
-    Routine.ReleaseReference;
-  end;
-
-var
   HasLine: Boolean;
 begin
   Result := False;
