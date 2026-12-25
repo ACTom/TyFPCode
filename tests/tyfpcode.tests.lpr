@@ -118,6 +118,7 @@ uses
   test_mainform_debugdesk,
   test_mainform_values,
   test_mainform_threads,
+  test_mainform_debugcontrol,
   test_mainform_groups,
   test_mainform_testing,
   test_mainform_switching,

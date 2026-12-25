@@ -800,6 +800,8 @@ type
     procedure HandleDebugStepIntoClick(Sender: TObject);
     procedure HandleDebugStepOutClick(Sender: TObject);
     procedure HandleDebugStopClick(Sender: TObject);
+    procedure HandleDebugRestartClick(Sender: TObject);
+    procedure StartDebuggingAgain;
     procedure HandleCodeGutterClick(Sender: TObject; ABand: Integer;
       ALineNum: Integer; var AHandled: Boolean);
     procedure HandleCodeEditorMouseMove(Sender: TObject; Shift: TShiftState;
@@ -1265,6 +1267,7 @@ resourcestring
   DebugStateRunning = 'Running.';
   DebugStateStoppedFormat = 'Stopped (%s) at %s:%d';
   DebugStateStoppedOnlyFormat = 'Stopped (%s)';
+  DebugMoveRefused = 'The next statement stays where it is';
   DebugStateThreadFormat = '%s, looking at %s';
   DebugStateExitedFormat = 'The program exited with code %d.';
   DebugStateFailedFormat = 'Debugging failed: %s';
@@ -1864,6 +1867,7 @@ begin
   On_('workbench.debug.stepinto', @HandleDebugStepIntoClick);
   On_('workbench.debug.stepout', @HandleDebugStepOutClick);
   On_('workbench.debug.stop', @HandleDebugStopClick);
+  On_('workbench.debug.restart', @HandleDebugRestartClick);
   On_('workbench.debug.togglebreakpoint', @HandleToggleBreakpointClick);
   On_('workbench.bindtoolchain', @HandleBindToolchainClick);
   On_('workbench.designerpackages', @HandleDesignerPackagesClick);
@@ -2085,7 +2089,7 @@ begin
   FDebugDesk.OnReveal := @RevealDebugWindow;
   FDebugDesk.OnIgnore := @IgnoreException;
   FDebugDesk.OnLaunch := @HandleRunToLaunch;
-  FDebugDesk.Bind(FController);
+  FDebugDesk.Bind(FController, FEditorDesk);
   for Id in DebugDeskCommands do
     FCenterRegistry.Bind(Id, @FDebugDesk.RunCommand,
       @FDebugDesk.AskCommand);
@@ -2579,7 +2583,7 @@ begin
       Need(FController.CanLaunch, AppMessageRunNeedsBuild);
     'workbench.stop':
       Need(FController.CanStop, CommandNothingToStop);
-    'workbench.debug.stop':
+    'workbench.debug.stop', 'workbench.debug.restart':
       Need(FController.Debugging, CommandDebugNeedsASession);
     'workbench.debug.pause':
       Need(FController.DebugState = dcsRunning, CommandDebugNeedsARun);
@@ -3421,6 +3425,7 @@ begin
   FDebugFrame.StepIntoButton.OnClick := @HandleDebugStepIntoClick;
   FDebugFrame.StepOutButton.OnClick := @HandleDebugStepOutClick;
   FDebugFrame.DebugStopButton.OnClick := @HandleDebugStopClick;
+  FDebugFrame.RestartButton.OnClick := @HandleDebugRestartClick;
   FDebugFrame.OnColumns := @HandleDebugColumns;
   FSourceControlFrame := TTySourceControlFrame.Create(Self);
   FSourceControlFrame.Name := 'SourceControlFrame';
@@ -9673,6 +9678,23 @@ begin
   FController.StopDebugging;
 end;
 
+procedure TMainForm.HandleDebugRestartClick(Sender: TObject);
+begin
+  if FController.RestartDebugging then
+    ExpectAnswer;
+end;
+
+procedure TMainForm.StartDebuggingAgain;
+begin
+  if FController.DebugsATest and Assigned(FTestingDesk) then
+  begin
+    FTestingDesk.Testing.DebugAgain;
+    Exit;
+  end;
+  FController.ForgetRunToCursor;
+  StartLaunch(tlkDebug);
+end;
+
 procedure TMainForm.ChooseDebugFrame(AThread: Int64; AFrame: Integer);
 var
   Frames: TTyDebugFrames;
@@ -9914,9 +9936,13 @@ begin
 end;
 
 procedure TMainForm.RefreshDebug;
+var
+  Reason: string;
 begin
   if not Assigned(FDebugFrame) then
     Exit;
+  if FController.TakeMoveRefusal(Reason) then
+    ShowToast(DebugMoveRefused, Reason, atWarning);
   RefreshDebugMarks;
   if Assigned(FDebugDesk) then
   begin
@@ -14113,6 +14139,8 @@ begin
   RunPendingStripClick;
   PreviousState := FController.OperationState;
   FController.Poll;
+  if FController.TakeRestart then
+    StartDebuggingAgain;
   RunPendingRename;
   RunPendingChange;
   if Assigned(FWelcomeFrame) then

@@ -36,6 +36,7 @@ type
     StepIntoButton: TTySpeedButton;
     StepOutButton: TTySpeedButton;
     DebugStopButton: TTySpeedButton;
+    RestartButton: TTySpeedButton;
     StateLabel: TTyLabel;
     StopAlert: TTyAlert;
     DebugSections: TTyAccordion;
@@ -57,6 +58,7 @@ type
     GutterPropertiesItem: TMenuItem;
     GutterLine: TMenuItem;
     GutterCursorItem: TMenuItem;
+    GutterNextItem: TMenuItem;
   private
     FFocusedKey: string;
     FIsFilling: Boolean;
@@ -181,6 +183,7 @@ begin
   StepIntoButton.IconFont := TyLucideFont;
   StepOutButton.IconFont := TyLucideFont;
   DebugStopButton.IconFont := TyLucideFont;
+  RestartButton.IconFont := TyLucideFont;
   FLocals := AddValues('LocalsView', LocalsSection);
   FWatch := AddValues('WatchView', WatchSection);
   FStackShape := -1;
@@ -254,6 +257,7 @@ begin
   StepIntoButton.Enabled := AStopped;
   StepOutButton.Enabled := AStopped;
   DebugStopButton.Enabled := AActive;
+  RestartButton.Enabled := AActive;
 end;
 
 procedure TTyRunDebugFrame.Render;

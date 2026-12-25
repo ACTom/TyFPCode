@@ -50,6 +50,8 @@ type
     FExitCode: Integer;
     FMoveCount: Integer;
     FMoveError: string;
+    FPlaces: TTyDebugPlaces;
+    FPlacesEpoch: Int64;
     FStacks: array of TTyDebugThreadFrames;
     FThread: Int64;
     FThreads: TTyDebugThreads;
@@ -119,9 +121,11 @@ type
     procedure AskStack(AThread: Int64);
     procedure AskThreads;
     function AwaitsStack: Boolean;
+    function IsSettling: Boolean;
     function FramesOf(AThread: Int64; out AFrames: TTyDebugFrames): Boolean;
     procedure MoveTo(const AFileName: string; ALine: Integer;
-      ACrossesTry: Boolean);
+      ACrossesTry: Boolean; AThread: Int64 = 0);
+    procedure AskPlaces;
     procedure Peek(const AExpression: string; AFrame: Integer);
     procedure Poll;
     function AskValues(AVerb: TTyDebugVerb; const APayload: string;
@@ -142,6 +146,8 @@ type
     property Frames: TTyDebugFrames read GetFrames;
     property MoveCount: Integer read FMoveCount;
     property MoveError: string read FMoveError;
+    property Places: TTyDebugPlaces read FPlaces;
+    property PlacesEpoch: Int64 read FPlacesEpoch;
     property Thread: Int64 read GetThread write SetThread;
     property Threads: TTyDebugThreads read FThreads;
     property ThreadsEpoch: Int64 read FThreadsEpoch;
@@ -384,6 +390,7 @@ begin
   FThread := 0;
   FThreads := nil;
   FThreadsEpoch := 0;
+  FPlacesEpoch := 0;
   FStop := Default(TTyDebugStop);
   FStopEpoch := 0;
   FExitCode := 0;
@@ -545,17 +552,23 @@ begin
     Send(dbgThreads, '', 0);
 end;
 
+function TTyDebugClient.IsSettling: Boolean;
+begin
+  Result := FTerminating and Assigned(FRunner);
+end;
+
 function TTyDebugClient.AwaitsStack: Boolean;
 var
   Pending: TTyDebugPendingRequest;
 begin
   Result := False;
   for Pending in FPending do
-    Result := Result or (Pending.Verb in [dbgStack, dbgThreads, dbgMoveTo]);
+    Result := Result or (Pending.Verb in [dbgStack, dbgThreads, dbgMoveTo,
+      dbgPlaces]);
 end;
 
 procedure TTyDebugClient.MoveTo(const AFileName: string; ALine: Integer;
-  ACrossesTry: Boolean);
+  ACrossesTry: Boolean; AThread: Int64);
 var
   Move_: TTyDebugMove;
 begin
@@ -564,7 +577,14 @@ begin
   Move_.FileName := AFileName;
   Move_.Line := ALine;
   Move_.CrossesTry := ACrossesTry;
-  Send(dbgMoveTo, EncodeDebugMove(Move_), 0);
+  Send(dbgMoveTo, EncodeDebugMove(Move_), 0, AThread);
+end;
+
+procedure TTyDebugClient.AskPlaces;
+begin
+  if (FState = dcsStopped) and (FPlacesEpoch <> FStopEpoch) and
+    not IsAsked(dbgPlaces, FStop.ThreadId) then
+    Send(dbgPlaces, '', 0, FStop.ThreadId);
 end;
 
 procedure TTyDebugClient.Peek(const AExpression: string; AFrame: Integer);
@@ -700,6 +720,10 @@ begin
     dbgStack:
       if AResponse.StopEpoch = FStopEpoch then
         KeepStack(NumberOf(Pending.Thread), AResponse.Payload);
+    dbgPlaces:
+      if (AResponse.StopEpoch = FStopEpoch) and DecodeDebugPlaces(
+        AResponse.Payload, FPlaces, Reason_) then
+        FPlacesEpoch := FStopEpoch;
     dbgThreads:
       if (AResponse.StopEpoch = FStopEpoch) and DecodeDebugThreads(
         AResponse.Payload, FThreads, Reason_) then

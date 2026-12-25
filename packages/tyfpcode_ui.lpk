@@ -16,7 +16,7 @@
     <Description Value="TyFPCode views and the control adapters that bind them to TyControls and ATSynEdit."/>
     <License Value="GPL-2.0-or-later"/>
     <Version Major="0" Minor="9" Release="432"/>
-    <Files Count="109">
+    <Files Count="110">
       <Item1>
         <Filename Value="..\src\ui\tyfpcode.ui.apiexplorerview.pas"/>
         <UnitName Value="tyfpcode.ui.apiexplorerview"/>
@@ -453,6 +453,10 @@
         <Filename Value="..\src\ui\tyfpcode.ui.warmwindows.pas"/>
         <UnitName Value="tyfpcode.ui.warmwindows"/>
       </Item109>
+      <Item110>
+        <Filename Value="..\src\ui\tyfpcode.ui.arrowdrag.pas"/>
+        <UnitName Value="tyfpcode.ui.arrowdrag"/>
+      </Item110>
     </Files>
     <i18n>
       <EnableI18N Value="True"/>

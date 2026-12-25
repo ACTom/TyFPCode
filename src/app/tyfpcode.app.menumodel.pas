@@ -251,10 +251,12 @@ begin
 
   Open('run', MenuRun);
   Commands(['workbench.run', 'workbench.debug.start',
-    'workbench.debug.pause', 'workbench.stop']);
+    'workbench.debug.pause', 'workbench.stop',
+    'workbench.debug.restart']);
   Line;
   Commands(['workbench.debug.stepover', 'workbench.debug.stepinto',
-    'workbench.debug.stepout', 'workbench.debug.runtocursor']);
+    'workbench.debug.stepout', 'workbench.debug.runtocursor',
+    'workbench.debug.setnext']);
   Line;
   Commands(['workbench.debug.togglebreakpoint',
     'workbench.debug.breakpointproperties', 'workbench.debug.addwatch',

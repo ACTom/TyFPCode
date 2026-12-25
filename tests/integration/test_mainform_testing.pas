@@ -15,6 +15,7 @@ type
     function IsIdle: Boolean;
     function OnePassed: Boolean;
     function HasStopped: Boolean;
+    function HasStoppedAgain: Boolean;
     function HasTests: Boolean;
     function IsBuilding: Boolean;
     function IsListing: Boolean;
@@ -33,6 +34,7 @@ type
     procedure TheTestAtTheCursorRuns;
     procedure AChangedProgramIsAskedAgain;
     procedure ATestIsDebugged;
+    procedure ADebuggedTestIsRestartedAsThatTest;
     procedure StoppingEndsTheRun;
     procedure AProgramThatDoesNotBuildSaysSo;
     procedure TheButtonsFollowTheSelection;
@@ -50,7 +52,8 @@ implementation
 
 uses
   tyfpcode.app.controller, tyfpcode.app.menumodel, tyfpcode.app.testing,
-  tyfpcode.debug.client, tyfpcode.test.session,
+  tyfpcode.build.outputchannels, tyfpcode.debug.client,
+  tyfpcode.test.session,
   tyfpcode.ui.editorchange, test_support;
 
 const
@@ -122,6 +125,12 @@ end;
 function TMainFormTestingTests.HasWindowRunner: Boolean;
 begin
   Result := Form.TestingDesk.Testing.HasWindowRunner;
+end;
+
+function TMainFormTestingTests.HasStoppedAgain: Boolean;
+begin
+  Result := HasStopped and
+    (IntToStr(Form.Controller.DebugStop.ThreadId) <> FWanted);
 end;
 
 function TMainFormTestingTests.HasStopped: Boolean;
@@ -295,6 +304,29 @@ begin
   Form.TestingFrame.DebugButton.OnClick(nil);
   PollFor('stopping in the test', @HasStopped);
   AssertEquals(Line, Form.Controller.DebugStop.Line);
+  Form.Controller.StopDebugging;
+end;
+
+procedure TMainFormTestingTests.ADebuggedTestIsRestartedAsThatTest;
+var
+  Line: Integer;
+  Thread: Int64;
+begin
+  OpenSample;
+  WaitForTests;
+  Form.TestingFrame.ChooseTest('TGoodTests.Adds');
+  Form.TestingFrame.GoToItem.OnClick(nil);
+  Line := Editor.Carets[0].PosY + 3;
+  Form.Controller.ToggleBreakpoint(Root + 'sampletests.pas', Line);
+  Form.TestingFrame.DebugButton.OnClick(nil);
+  PollFor('stopping in the test', @HasStopped);
+  Thread := Form.Controller.DebugStop.ThreadId;
+  FWanted := IntToStr(Thread);
+  Run('workbench.debug.restart');
+  PollFor('stopping again', @HasStoppedAgain);
+  AssertEquals(Line, Form.Controller.DebugStop.Line);
+  AssertTrue('only that test runs', Pos('--suite=TGoodTests.Adds',
+    Form.Controller.OutputChannels.View(tocRun).RowText(0)) > 0);
   Form.Controller.StopDebugging;
 end;
 

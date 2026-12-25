@@ -32,6 +32,8 @@ type
     procedure Expand(AView: TTyValuesFrame; const APath: string);
     procedure ExpandNow(const APath: string);
     procedure OpenProgram(const AName, AUnit: string);
+    procedure OpenSource(const AName, AUnit: string;
+      const ASource: RawByteString);
     procedure OpenObjects;
     procedure OpenMenuAt(AView: TTyValuesFrame; const APath: string);
     procedure StopAt(const ASnippet: string);
@@ -104,6 +106,12 @@ begin
 end;
 
 procedure TMainFormDebugCase.OpenProgram(const AName, AUnit: string);
+begin
+  OpenSource(AName, AUnit, ReadTestFile(DebugFixturePath(AName)));
+end;
+
+procedure TMainFormDebugCase.OpenSource(const AName, AUnit: string;
+  const ASource: RawByteString);
 var
   Text: string;
 begin
@@ -115,7 +123,7 @@ begin
     '      </Debugging>'#10'    </Linking>'#10'  </CompilerOptions>', []));
   MakeFile(AUnit, ReadTestFile(DebugFixturePath(AUnit)));
   AssertTrue('the project opens', Form.OpenDocument(Root + 'demo.lpi'));
-  Open(AName, ReadTestFile(DebugFixturePath(AName)));
+  Open(AName, ASource);
   FView := Form.DebugFrame.Locals;
 end;
 
