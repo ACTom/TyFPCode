@@ -626,8 +626,10 @@ end;
 
 procedure TTyDebugDesk.HandleChangeValue(const AExpression, AText: string);
 begin
-  if FController.DebugState = dcsStopped then
-    FController.ChangeValue(AExpression, AText);
+  if FController.DebugState <> dcsStopped then
+    Exit;
+  FController.ChangeValue(AExpression, AText);
+  HandleAsk(Self);
 end;
 
 procedure TTyDebugDesk.HandleChooseFrame(AThread: Int64; AFrame: Integer);

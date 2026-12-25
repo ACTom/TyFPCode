@@ -563,7 +563,7 @@ begin
   Result := False;
   for Pending in FPending do
     Result := Result or (Pending.Verb in [dbgStack, dbgThreads, dbgMoveTo,
-      dbgPlaces]);
+      dbgPlaces, dbgSetValue]);
 end;
 
 procedure TTyDebugClient.MoveTo(const AMove: TTyDebugMove;
