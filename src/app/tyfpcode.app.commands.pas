@@ -96,6 +96,7 @@ resourcestring
   CommandTitlePackageOptions = 'Package Options...';
   CommandTitleBreakpointProperties = 'Breakpoint Properties...';
   CommandTitleAddWatch = 'Add Watch';
+  CommandTitleEvaluate = 'Evaluate/Modify...';
   CommandTitleIgnoreException = 'Ignore This Exception';
   CommandTitleGitChanges = 'Changes of This File';
   CommandTitleNextChange = 'Next Change';
@@ -456,6 +457,7 @@ begin
   Add('workbench.debug.breakpointproperties',
     CommandTitleBreakpointProperties, '', '');
   Add('workbench.debug.addwatch', CommandTitleAddWatch, '', 'Ctrl+F5');
+  Add('workbench.debug.evaluate', CommandTitleEvaluate, '', 'Ctrl+F7');
   Add('workbench.debug.ignoreexception', CommandTitleIgnoreException, '',
     '');
 

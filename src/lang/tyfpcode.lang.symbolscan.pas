@@ -20,14 +20,26 @@ type
     Column: Integer;
     Source: Integer;
     InInterface: Boolean;
+    TakesParameters: Boolean;
   end;
 
   TTyScannedSymbols = array of TTyScannedSymbol;
+
+  TTyScannedProperty = record
+    Name: string;
+    Owner: string;
+    TypeName: string;
+    Reader: string;
+    IsIndexed: Boolean;
+  end;
+
+  TTyScannedProperties = array of TTyScannedProperty;
 
   TTyScannedUnit = record
     UnitName: string;
     IsUnit: Boolean;
     Symbols: TTyScannedSymbols;
+    Properties: TTyScannedProperties;
     Includes: TStringArray;
     UsedUnits: TStringArray;
   end;
@@ -112,6 +124,7 @@ type
     procedure ScanEnum;
     procedure ScanHeading;
     procedure ScanMembers(const AOwner: string);
+    procedure ScanProperty(const AOwner: string);
     procedure ScanRoutine;
     procedure ScanStructure(const AName: string; AToken: Integer;
       AKind: TTySymbolKind);
@@ -138,6 +151,8 @@ const
     'interface implementation initialization finalization begin property ' +
     'generic ';
   VisibilityWords = ' private protected public published strict automated ';
+  PropertyWords = ' read write index stored default nodefault implements ' +
+    'dispid readonly writeonly ';
   RoutineWords = ' procedure function constructor destructor operator ';
 
 function OneOf(const AWord, AWords: string): Boolean; inline;
@@ -481,6 +496,8 @@ begin
   FResult.Symbols[FKnown].Column := FTokens[AToken].Column;
   FResult.Symbols[FKnown].Source := FTokens[AToken].Source;
   FResult.Symbols[FKnown].InInterface := FInInterface;
+  FResult.Symbols[FKnown].TakesParameters := (AKind in [sykRoutine,
+    sykMethod]) and Is_('(');
   Inc(FKnown);
 end;
 
@@ -614,6 +631,64 @@ begin
   SkipPast(';');
 end;
 
+procedure TTySymbolScanner.ScanProperty(const AOwner: string);
+var
+  Found: TTyScannedProperty;
+  Place: string;
+
+  function IsRead: Boolean;
+  begin
+    Result := not Done and SameText(Raw, 'read');
+  end;
+
+  function Words: string;
+  begin
+    Result := '';
+    while not Done and not Is_(';') and
+      not OneOf(LowerCase(Raw), PropertyWords) do
+    begin
+      if (Result <> '') and IsName and
+        (Result[Length(Result)] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) then
+        Result := Result + ' ';
+      Result := Result + Raw;
+      Step;
+    end;
+  end;
+
+begin
+  Add(Raw, AOwner, sykProperty, FAt);
+  Found := Default(TTyScannedProperty);
+  Found.Name := Raw;
+  Found.Owner := AOwner;
+  Step;
+  Found.IsIndexed := Is_('[');
+  if Found.IsIndexed then
+  begin
+    while not Done and not Is_(']') do
+      Step;
+    if not Done then
+      Step;
+  end;
+  if not Is_(':') then
+    Exit;
+  Step;
+  Found.TypeName := Words;
+  Place := '';
+  while not Done and not Is_(';') and not IsRead do
+    if SameText(Raw, 'index') then
+    begin
+      Step;
+      Place := '(' + Words + ')';
+    end
+    else
+      Step;
+  if not IsRead then
+    Exit;
+  Step;
+  Found.Reader := Words + Place;
+  FResult.Properties := Concat(FResult.Properties, [Found]);
+end;
+
 procedure TTySymbolScanner.ScanMembers(const AOwner: string);
 var
   Depth, First, LabelDepth, Last: Integer;
@@ -646,7 +721,7 @@ begin
     begin
       Step;
       if IsName then
-        Add(Raw, AOwner, sykProperty, FAt);
+        ScanProperty(AOwner);
       SkipPast(';');
     end
     else if Is_('case') then

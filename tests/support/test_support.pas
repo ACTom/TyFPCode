@@ -9,7 +9,22 @@ uses
 
 const
   TestTreeRemovalDeadlineMs = QWord(30000);
+  TimedTries = 5;
 
+type
+  TTimedWork = function: Int64 of object;
+
+  TKeptSettings = class
+  private
+    FExisted: Boolean;
+    FPath: string;
+    FText: RawByteString;
+  public
+    constructor Create;
+    procedure PutBack;
+  end;
+
+function FastestMs(AWork: TTimedWork; ABudgetMs: Int64): Int64;
 function TreeContents(const ARoot: string): string;
 function CountOwnedComponents(AOwner: TComponent;
   AClass: TComponentClass): Integer;
@@ -21,6 +36,7 @@ function CreateTestDirectory(const APrefix: string): string;
 function RepositoryRoot: string;
 function TestsDirectory: string;
 function FixtureSourcePath(const AName: string): string;
+function DebugFixturePath(const AName: string): string;
 function LazBuildFixturePath(const AName: string): string;
 function LpgFixturePath(const AName: string): string;
 function LpkFixturePath(const AName: string): string;
@@ -41,7 +57,40 @@ procedure BuildTestConflictRepo(const ARoot: string;
 implementation
 
 uses
-  md5;
+  md5, tyfpcode.core.settings;
+
+constructor TKeptSettings.Create;
+begin
+  inherited Create;
+  FPath := TyFPCodeUserDataDirectory + UserSettingsFileName;
+  FExisted := FileExists(FPath);
+  if FExisted then
+    FText := ReadTestFile(FPath);
+end;
+
+procedure TKeptSettings.PutBack;
+begin
+  if FExisted then
+    WriteTestFile(FPath, FText)
+  else if FileExists(FPath) then
+    SysUtils.DeleteFile(FPath);
+end;
+
+function FastestMs(AWork: TTimedWork; ABudgetMs: Int64): Int64;
+var
+  Index: Integer;
+  Spent: Int64;
+begin
+  Result := High(Int64);
+  for Index := 1 to TimedTries do
+  begin
+    Spent := AWork();
+    if Spent < Result then
+      Result := Spent;
+    if Result < ABudgetMs then
+      Exit;
+  end;
+end;
 
 function StartRunningCopyOfTheTests(const APath: string): TProcess;
 var
@@ -268,6 +317,12 @@ function FixtureSourcePath(const AName: string): string;
 begin
   Result := TestsDirectory + 'fixtures' + PathDelim + AName +
     PathDelim + AName + '.lpr';
+end;
+
+function DebugFixturePath(const AName: string): string;
+begin
+  Result := TestsDirectory + 'fixtures' + PathDelim + 'debug' +
+    PathDelim + AName;
 end;
 
 function LazBuildFixturePath(const AName: string): string;

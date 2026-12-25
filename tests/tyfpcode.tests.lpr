@@ -7,6 +7,7 @@ uses
   Interfaces,
   Classes, SysUtils, Windows, Process, Forms,
   consoletestrunner,
+  tyfpcode.core.settings,
   test_support,
   test_designerharness,
   test_design_support,
@@ -44,6 +45,7 @@ uses
   test_folds,
   test_patterns,
   test_symbolscan,
+  test_nearnames,
   test_symbolindex,
   test_comparison,
   test_editor_binding,
@@ -101,6 +103,7 @@ uses
   test_langworker,
   test_designerworker,
   test_debugworker,
+  test_debugvalues,
   test_testsession,
   test_mainform_debug,
   test_mainform_editordesk,
@@ -109,8 +112,10 @@ uses
   test_repositorydesk,
   test_mainform_git,
   test_mainform_debugdesk,
+  test_mainform_values,
   test_mainform_groups,
   test_mainform_testing,
+  test_mainform_switching,
   test_treesurface,
   test_outputsurface,
   test_mainform_design,
@@ -135,6 +140,7 @@ uses
   test_rename,
   test_search_view,
   test_termsession,
+  test_shells,
   test_termtabs,
   test_termlinks,
   test_mainform_terminal,
@@ -181,6 +187,7 @@ uses
   test_projectoptions,
   test_lfmtext,
   test_debugprotocol,
+  test_debugvaluetree,
   test_debugpayload,
   test_debugclient,
   test_debugbreakpoints,
@@ -256,7 +263,8 @@ uses
   test_mainform_toolwindow,
   test_mainform_terminallinks,
   test_tabbodies,
-  test_mainform_tabkinds;
+  test_mainform_tabkinds,
+  test_leftovers;
 
 {$R *.res}
 const
@@ -431,6 +439,7 @@ begin
   if TryRunAsFakeFpc then
     Halt(0);
   Forms.Application.Initialize;
+  SysUtils.DeleteFile(TyFPCodeUserDataDirectory + UserSettingsFileName);
   Runner := TTestRunner.Create(nil);
   try
     Runner.Initialize;

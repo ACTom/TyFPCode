@@ -5,27 +5,27 @@ unit tyfpcode.ui.debugframe;
 interface
 
 uses
-  Classes, SysUtils, Forms, Controls, tyControls.Accordion, tyControls.ExPanel,
-  tyControls.GlyphButtons, tyControls.Icons.Lucide, tyControls.Frame,
-  tyControls.ToolBar, tyControls.TyLabel, tyControls.ValueListEditor,
-  tyControls.Grid, tyControls.MRUComboBox, tyControls.Alert,
-  tyControls.CheckListBox, tyControls.Menu, tyControls.Types, Graphics,
-  Menus, LCLType,
-  tyfpcode.debug.payload;
+  Classes, SysUtils, Controls, Graphics, Menus, tyControls.Frame,
+  tyControls.ToolBar, tyControls.GlyphButtons, tyControls.TyLabel,
+  tyControls.Accordion, tyControls.ExPanel, tyControls.Alert,
+  tyControls.Menu, tyControls.TreeView, tyControls.Columns,
+  tyfpcode.debug.payload, tyfpcode.debug.valuetree,
+  tyfpcode.ui.valuesframe;
 
 type
-  TTyWatchRow = record
-    Expression: string;
-    Value: string;
-    TypeName: string;
+  TTyBreakpointRow = record
+    Place: string;
+    Path: string;
+    Condition: string;
+    Hits: Integer;
+    IsEnabled: Boolean;
   end;
 
-  TTyWatchRows = array of TTyWatchRow;
+  TTyBreakpointRows = array of TTyBreakpointRow;
 
   TTyBreakpointCheckEvent = procedure(AIndex: Integer;
     AChecked: Boolean) of object;
-  TTyWatchTextEvent = procedure(AIndex: Integer;
-    const AText: string) of object;
+  TTyChosenRowEvent = procedure(AIndex: Integer) of object;
 
   TTyRunDebugFrame = class(TTyFrame)
     DebugToolBar: TTyToolBar;
@@ -38,14 +38,12 @@ type
     StateLabel: TTyLabel;
     StopAlert: TTyAlert;
     DebugSections: TTyAccordion;
-    VariablesSection: TTyExPanel;
-    VariablesEditor: TTyValueListEditor;
-    WatchesSection: TTyExPanel;
-    WatchesEditor: TTyValueListEditor;
+    LocalsSection: TTyExPanel;
+    WatchSection: TTyExPanel;
     StackSection: TTyExPanel;
-    StackGrid: TTyDrawGrid;
+    StackTree: TTyTreeView;
     BreakpointsSection: TTyExPanel;
-    BreakpointsList: TTyCheckListBox;
+    BreakpointsTree: TTyTreeView;
     BreakpointsMenu: TTyPopupMenu;
     GoToItem: TMenuItem;
     PropertiesItem: TMenuItem;
@@ -58,63 +56,78 @@ type
     GutterPropertiesItem: TMenuItem;
     GutterLine: TMenuItem;
     GutterCursorItem: TMenuItem;
-    EvaluateSection: TTyExPanel;
-    ExpressionCombo: TTyMRUComboBox;
-    ValueLabel: TTyLabel;
   private
-    FChecks: array of Boolean;
     FFrames: TTyDebugFrames;
+    FIsFilling: Boolean;
+    FLocals: TTyValuesFrame;
     FOnBreakpointCheck: TTyBreakpointCheckEvent;
-    FOnWatchExpression: TTyWatchTextEvent;
-    FOnWatchValue: TTyWatchTextEvent;
+    FOnBreakpointGo: TNotifyEvent;
+    FOnChooseFrame: TTyChosenRowEvent;
+    FOnColumns: TNotifyEvent;
+    FRows: TTyBreakpointRows;
     FSelectedFrame: Integer;
-    FStopped: Boolean;
-    FVariables: TTyDebugVariables;
-    FVariablesDue: Boolean;
-    FWatches: TTyWatchRows;
-    FWatchesDue: Boolean;
-    procedure HandleBreakpointCheck(Sender: TObject);
-    procedure HandleStackStyle(Sender: TObject; ACol, ARow: Integer;
-      var ABackground: TTyFill; var ATextColor: TTyColor;
-      var AFontName: string; var AFontSize, AFontWeight: Integer;
-      var AHAlign: TAlignment; var AVAlign: TTextLayout);
-    function WatchIndexOf(ARow: TTyValueRow): Integer;
-    procedure HandleWatchChanging(Sender: TObject; ARow: TTyValueRow;
-      var AText: string; var AAllow: Boolean);
-    procedure HandleWatchRenamed(Sender: TObject; ARow: TTyValueRow);
-    procedure RenderVariables;
-    procedure RenderWatches;
-    procedure HandleWatchKeyDown(Sender: TObject; var Key: Word;
+    FWatch: TTyValuesFrame;
+    function AddValues(const AName: string;
+      ASection: TTyExPanel): TTyValuesFrame;
+    function RowOf(ATree: TTyCustomTreeView; ANode: PTyTreeNode): Integer;
+    procedure ChooseFrame(ANode: PTyTreeNode);
+    procedure FitTree(ATree: TTyTreeView; AColumn: Integer);
+    procedure HandleBreakpointChecked(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure HandleBreakpointDblClick(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure HandleBreakpointText(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode; Column: Integer; TextType: TTyVSTTextType;
+      var CellText: string);
+    procedure HandleColumns(Sender: TObject);
+    procedure HandleHeaderDblClick(Sender: TObject);
+    procedure HandleInitBreakpoint(Sender: TTyCustomTreeView; ParentNode,
+      Node: PTyTreeNode; var InitStates: TTyNodeInitStates);
+    procedure HandleRowHint(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+      Column: Integer; var HintText: string);
+    procedure HandleStackDblClick(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure HandleStackKey(Sender: TObject; var Key: Word;
       Shift: TShiftState);
-    procedure HandleStackCellText(Sender: TObject; ACol, ARow: Integer;
-      var AText: string);
+    procedure HandleStackPaint(Sender: TTyCustomTreeView;
+      const TargetCanvas: TCanvas; Node: PTyTreeNode; Column: Integer;
+      TextType: TTyVSTTextType);
+    procedure HandleStackText(Sender: TTyCustomTreeView; Node: PTyTreeNode;
+      Column: Integer; TextType: TTyVSTTextType; var CellText: string);
+    procedure HandleTreeColumn(Sender: TTyCustomTreeView; Column: Integer);
+    function GetColumns: string;
+    procedure SetColumns(const AColumns: string);
   public
     constructor Create(AOwner: TComponent); override;
     procedure ShowState(const AText: string; AActive, ARunning,
       AStopped: Boolean);
-    procedure ShowVariables(const AVariables: TTyDebugVariables);
     procedure ShowFrames(const AFrames: TTyDebugFrames; ASelected: Integer);
-    procedure ShowEvaluation(const AText: string);
-    procedure ShowBreakpoints(const ATexts: TStringArray;
-      const AChecked: array of Boolean);
+    procedure ShowBreakpoints(const ARows: TTyBreakpointRows);
     procedure ShowStop(const ATitle, AText: string; ACanIgnore: Boolean);
-    procedure ShowWatches(const ARows: TTyWatchRows; AStopped: Boolean);
     procedure EditNewWatch;
-    procedure Poll;
+    procedure Render;
+    function FirstTree: TTyTreeView;
+    function BreakpointIndex: Integer;
+    function BreakpointCellText(ACol, ARow: Integer): string;
+    procedure SelectBreakpoint(AIndex: Integer);
+    procedure CheckBreakpoint(AIndex: Integer; AChecked: Boolean);
+    function StackCellText(ACol, ARow: Integer): string;
+    function StackCount: Integer;
+    property Columns: string read GetColumns write SetColumns;
+    property Locals: TTyValuesFrame read FLocals;
+    property SelectedFrame: Integer read FSelectedFrame;
+    property Watch: TTyValuesFrame read FWatch;
     property OnBreakpointCheck: TTyBreakpointCheckEvent
       read FOnBreakpointCheck write FOnBreakpointCheck;
-    property OnWatchExpression: TTyWatchTextEvent read FOnWatchExpression
-      write FOnWatchExpression;
-    property OnWatchValue: TTyWatchTextEvent read FOnWatchValue
-      write FOnWatchValue;
-    function StackCellText(ACol, ARow: Integer): string;
+    property OnBreakpointGo: TNotifyEvent read FOnBreakpointGo
+      write FOnBreakpointGo;
+    property OnChooseFrame: TTyChosenRowEvent read FOnChooseFrame
+      write FOnChooseFrame;
+    property OnColumns: TNotifyEvent read FOnColumns write FOnColumns;
   end;
 
 resourcestring
-  DebugStackFunctionColumn = 'Routine';
-  DebugStackFileColumn = 'File';
-  DebugStackLineColumn = 'Line';
-  DebugWatchValueFormat = '%s  (%s)';
+  DebugStackPlaceFormat = '%s:%d';
   DebugIgnoreException = 'Ignore';
   DebugIgnoreExceptionHint = 'Go on, and never stop at %s again. The ' +
     'settings of the debugger list these classes.';
@@ -122,10 +135,12 @@ resourcestring
 implementation
 
 uses
-  tyControls.Columns;
+  LCLType, tyControls.Icons.Lucide, tyfpcode.ui.theme;
 
 const
-  SelectedFrameWeight = 700;
+  CellPadding = 14;
+  CheckRoom = 24;
+  WidthMark = ';';
 
 {$R *.lfm}
 
@@ -135,15 +150,7 @@ begin
     #10, ' ', [rfReplaceAll]);
 end;
 
-procedure FillWith(AHeader: TTyGridHeader; AColumn: Integer);
-begin
-  AHeader.AutoSizeIndex := AColumn;
-  AHeader.Options := AHeader.Options + [hoAutoResize];
-end;
-
 constructor TTyRunDebugFrame.Create(AOwner: TComponent);
-var
-  Column: TTyColumn;
 begin
   inherited Create(AOwner);
   StartButton.IconFont := TyLucideFont;
@@ -152,25 +159,42 @@ begin
   StepIntoButton.IconFont := TyLucideFont;
   StepOutButton.IconFont := TyLucideFont;
   DebugStopButton.IconFont := TyLucideFont;
-  StackGrid.OnGetCellText := @HandleStackCellText;
-  StackGrid.OnGetCellStyle := @HandleStackStyle;
-  Column := StackGrid.Header.Columns.Add as TTyColumn;
-  Column.Text := DebugStackFunctionColumn;
-  Column.Width := 150;
-  Column := StackGrid.Header.Columns.Add as TTyColumn;
-  Column.Text := DebugStackFileColumn;
-  Column.Width := 90;
-  Column := StackGrid.Header.Columns.Add as TTyColumn;
-  Column.Text := DebugStackLineColumn;
-  Column.Width := 40;
-  FillWith(StackGrid.Header, 0);
-  WatchesEditor.OnKeyChanged := @HandleWatchRenamed;
-  WatchesEditor.OnValueChanging := @HandleWatchChanging;
-  WatchesEditor.OnKeyDown := @HandleWatchKeyDown;
-  BreakpointsList.OnClickCheck := @HandleBreakpointCheck;
-  ShowWatches(nil, False);
+  FLocals := AddValues('LocalsView', LocalsSection);
+  FWatch := AddValues('WatchView', WatchSection);
+  StackTree.OnGetTextWithType := @HandleStackText;
+  StackTree.OnPaintText := @HandleStackPaint;
+  StackTree.OnNodeDblClick := @HandleStackDblClick;
+  StackTree.OnKeyDown := @HandleStackKey;
+  StackTree.OnGetHint := @HandleRowHint;
+  StackTree.OnDblClick := @HandleHeaderDblClick;
+  StackTree.OnColumnResized := @HandleTreeColumn;
+  BreakpointsTree.OnGetTextWithType := @HandleBreakpointText;
+  BreakpointsTree.OnInitNode := @HandleInitBreakpoint;
+  BreakpointsTree.OnChecked := @HandleBreakpointChecked;
+  BreakpointsTree.OnNodeDblClick := @HandleBreakpointDblClick;
+  BreakpointsTree.OnGetHint := @HandleRowHint;
+  BreakpointsTree.OnDblClick := @HandleHeaderDblClick;
+  BreakpointsTree.OnColumnResized := @HandleTreeColumn;
   ShowStop('', '', False);
   ShowState('', False, False, False);
+end;
+
+function TTyRunDebugFrame.AddValues(const AName: string;
+  ASection: TTyExPanel): TTyValuesFrame;
+begin
+  Result := TTyValuesFrame.Create(Self);
+  Result.Name := AName;
+  Result.Parent := ASection;
+  Result.Align := alClient;
+  Result.OnColumns := @HandleColumns;
+end;
+
+function TTyRunDebugFrame.RowOf(ATree: TTyCustomTreeView;
+  ANode: PTyTreeNode): Integer;
+begin
+  Result := -1;
+  if Assigned(ANode) and (ANode <> ATree.RootNode) then
+    Result := ANode^.Index;
 end;
 
 procedure TTyRunDebugFrame.ShowStop(const ATitle, AText: string;
@@ -191,136 +215,6 @@ begin
   StopAlert.Visible := ATitle <> '';
 end;
 
-procedure TTyRunDebugFrame.ShowBreakpoints(const ATexts: TStringArray;
-  const AChecked: array of Boolean);
-var
-  Chosen, Index: Integer;
-begin
-  Chosen := BreakpointsList.ItemIndex;
-  BreakpointsList.Items.BeginUpdate;
-  try
-    BreakpointsList.Items.Clear;
-    SetLength(FChecks, Length(ATexts));
-    for Index := 0 to High(ATexts) do
-    begin
-      BreakpointsList.Items.Add(ATexts[Index]);
-      FChecks[Index] := AChecked[Index];
-      BreakpointsList.Checked[Index] := AChecked[Index];
-    end;
-  finally
-    BreakpointsList.Items.EndUpdate;
-  end;
-  if Chosen > High(ATexts) then
-    Chosen := High(ATexts);
-  BreakpointsList.ItemIndex := Chosen;
-end;
-
-procedure TTyRunDebugFrame.HandleBreakpointCheck(Sender: TObject);
-var
-  Index: Integer;
-begin
-  for Index := 0 to High(FChecks) do
-    if (Index < BreakpointsList.Items.Count) and
-      (BreakpointsList.Checked[Index] <> FChecks[Index]) then
-    begin
-      FChecks[Index] := BreakpointsList.Checked[Index];
-      if Assigned(FOnBreakpointCheck) then
-        FOnBreakpointCheck(Index, FChecks[Index]);
-      Exit;
-    end;
-end;
-
-procedure TTyRunDebugFrame.ShowWatches(const ARows: TTyWatchRows;
-  AStopped: Boolean);
-begin
-  FStopped := AStopped;
-  FWatches := Copy(ARows);
-  FWatchesDue := True;
-  Poll;
-end;
-
-procedure TTyRunDebugFrame.Poll;
-begin
-  if FVariablesDue and (VariablesEditor.EditingRow < 0) then
-    RenderVariables;
-  if FWatchesDue and (WatchesEditor.EditingRow < 0) then
-    RenderWatches;
-end;
-
-procedure TTyRunDebugFrame.RenderWatches;
-var
-  Chosen, Index: Integer;
-  Row: TTyValueRow;
-begin
-  FWatchesDue := False;
-  Chosen := WatchesEditor.ItemIndex;
-  WatchesEditor.BeginUpdate;
-  try
-    WatchesEditor.Clear;
-    for Index := 0 to High(FWatches) do
-    begin
-      Row := WatchesEditor.AddRow(FWatches[Index].Expression,
-        FWatches[Index].Value);
-      Row.DisplayValue := OneLine(Row.Value);
-      if FWatches[Index].TypeName <> '' then
-        Row.DisplayValue := Format(DebugWatchValueFormat,
-          [Row.DisplayValue, FWatches[Index].TypeName]);
-      if not FStopped then
-        Row.EditorKind := vekReadOnly;
-    end;
-    WatchesEditor.AddRow('', '').EditorKind := vekReadOnly;
-  finally
-    WatchesEditor.EndUpdate;
-  end;
-  if (Chosen >= 0) and (Chosen < WatchesEditor.RowCount) then
-    WatchesEditor.ItemIndex := Chosen;
-end;
-
-function TTyRunDebugFrame.WatchIndexOf(ARow: TTyValueRow): Integer;
-begin
-  for Result := 0 to WatchesEditor.RowCount - 1 do
-    if WatchesEditor.Row(Result) = ARow then
-      Exit;
-  Result := -1;
-end;
-
-procedure TTyRunDebugFrame.HandleWatchRenamed(Sender: TObject;
-  ARow: TTyValueRow);
-begin
-  FWatchesDue := True;
-  if Assigned(FOnWatchExpression) and (WatchIndexOf(ARow) >= 0) then
-    FOnWatchExpression(WatchIndexOf(ARow), ARow.Key);
-end;
-
-procedure TTyRunDebugFrame.HandleWatchChanging(Sender: TObject;
-  ARow: TTyValueRow; var AText: string; var AAllow: Boolean);
-begin
-  AAllow := False;
-  if Assigned(FOnWatchValue) and (AText <> ARow.Value) then
-    FOnWatchValue(WatchIndexOf(ARow), AText);
-end;
-
-procedure TTyRunDebugFrame.HandleWatchKeyDown(Sender: TObject;
-  var Key: Word; Shift: TShiftState);
-begin
-  if (Key <> VK_DELETE) or (Shift <> []) or
-    (WatchesEditor.EditingRow >= 0) or (WatchesEditor.ItemIndex < 0) or
-    (WatchesEditor.ItemIndex > High(FWatches)) or
-    not Assigned(FOnWatchExpression) then
-    Exit;
-  Key := 0;
-  FOnWatchExpression(WatchesEditor.ItemIndex, '');
-end;
-
-procedure TTyRunDebugFrame.EditNewWatch;
-begin
-  WatchesSection.Collapsed := False;
-  if WatchesEditor.CanSetFocus then
-    WatchesEditor.SetFocus;
-  WatchesEditor.ItemIndex := WatchesEditor.RowCount - 1;
-  WatchesEditor.BeginKeyEdit(WatchesEditor.RowCount - 1);
-end;
-
 procedure TTyRunDebugFrame.ShowState(const AText: string; AActive, ARunning,
   AStopped: Boolean);
 begin
@@ -331,46 +225,155 @@ begin
   StepIntoButton.Enabled := AStopped;
   StepOutButton.Enabled := AStopped;
   DebugStopButton.Enabled := AActive;
-  ExpressionCombo.Enabled := AStopped;
-  VariablesEditor.ReadOnly := not AStopped;
 end;
 
-procedure TTyRunDebugFrame.ShowVariables(const AVariables: TTyDebugVariables);
+procedure TTyRunDebugFrame.Render;
 begin
-  FVariables := Copy(AVariables);
-  FVariablesDue := True;
-  Poll;
+  FLocals.Render;
+  FWatch.Render;
 end;
 
-procedure TTyRunDebugFrame.RenderVariables;
+function TTyRunDebugFrame.FirstTree: TTyTreeView;
+begin
+  if not LocalsSection.Collapsed and FLocals.ValuesTree.Visible then
+    Result := FLocals.ValuesTree
+  else if not WatchSection.Collapsed then
+    Result := FWatch.ValuesTree
+  else if not StackSection.Collapsed then
+    Result := StackTree
+  else
+    Result := BreakpointsTree;
+end;
+
+procedure TTyRunDebugFrame.EditNewWatch;
+begin
+  WatchSection.Collapsed := False;
+  FWatch.EditNewWatch;
+end;
+
+procedure TTyRunDebugFrame.ShowBreakpoints(const ARows: TTyBreakpointRows);
 var
-  Index: Integer;
+  Chosen: Integer;
 begin
-  FVariablesDue := False;
-  VariablesEditor.BeginUpdate;
+  Chosen := BreakpointIndex;
+  FRows := Copy(ARows);
+  FIsFilling := True;
   try
-    VariablesEditor.Clear;
-    for Index := 0 to High(FVariables) do
-      VariablesEditor.AddRow(FVariables[Index].Name,
-        OneLine(FVariables[Index].Value));
+    BreakpointsTree.BeginUpdate;
+    BreakpointsTree.RootNodeCount := 0;
+    BreakpointsTree.RootNodeCount := Length(FRows);
+    BreakpointsTree.EndUpdate;
   finally
-    VariablesEditor.EndUpdate;
+    FIsFilling := False;
+  end;
+  if Chosen > High(FRows) then
+    Chosen := High(FRows);
+  SelectBreakpoint(Chosen);
+end;
+
+procedure TTyRunDebugFrame.HandleInitBreakpoint(Sender: TTyCustomTreeView;
+  ParentNode, Node: PTyTreeNode; var InitStates: TTyNodeInitStates);
+begin
+  BreakpointsTree.CheckType[Node] := ctCheckBox;
+  if (RowOf(Sender, Node) >= 0) and (RowOf(Sender, Node) <= High(FRows)) and
+    FRows[RowOf(Sender, Node)].IsEnabled then
+    BreakpointsTree.CheckState[Node] := csChecked;
+end;
+
+function TTyRunDebugFrame.BreakpointIndex: Integer;
+begin
+  Result := RowOf(BreakpointsTree, BreakpointsTree.FocusedNode);
+end;
+
+function NodeAt(ATree: TTyTreeView; AIndex: Integer): PTyTreeNode;
+begin
+  Result := nil;
+  if AIndex < 0 then
+    Exit;
+  Result := ATree.GetFirst;
+  while Assigned(Result) and (AIndex > 0) do
+  begin
+    Result := ATree.GetNextSibling(Result);
+    Dec(AIndex);
   end;
 end;
 
-procedure TTyRunDebugFrame.HandleStackCellText(Sender: TObject; ACol,
-  ARow: Integer; var AText: string);
+procedure TTyRunDebugFrame.SelectBreakpoint(AIndex: Integer);
+var
+  Node: PTyTreeNode;
 begin
-  AText := StackCellText(ACol, ARow);
+  Node := NodeAt(BreakpointsTree, AIndex);
+  BreakpointsTree.ClearSelection;
+  BreakpointsTree.FocusedNode := Node;
+  if Assigned(Node) then
+    BreakpointsTree.NodeSelected[Node] := True;
 end;
 
-procedure TTyRunDebugFrame.HandleStackStyle(Sender: TObject; ACol,
-  ARow: Integer; var ABackground: TTyFill; var ATextColor: TTyColor;
-  var AFontName: string; var AFontSize, AFontWeight: Integer;
-  var AHAlign: TAlignment; var AVAlign: TTextLayout);
+procedure TTyRunDebugFrame.CheckBreakpoint(AIndex: Integer;
+  AChecked: Boolean);
+var
+  Node: PTyTreeNode;
 begin
-  if ARow = FSelectedFrame then
-    AFontWeight := SelectedFrameWeight;
+  Node := NodeAt(BreakpointsTree, AIndex);
+  if Assigned(Node) and (BreakpointsTree.Checked[Node] <> AChecked) then
+    BreakpointsTree.ToggleCheck(Node);
+end;
+
+procedure TTyRunDebugFrame.HandleBreakpointChecked(
+  Sender: TTyCustomTreeView; Node: PTyTreeNode);
+var
+  Row: Integer;
+begin
+  Row := RowOf(Sender, Node);
+  if FIsFilling or (Row < 0) or (Row > High(FRows)) or
+    (FRows[Row].IsEnabled = BreakpointsTree.Checked[Node]) then
+    Exit;
+  FRows[Row].IsEnabled := BreakpointsTree.Checked[Node];
+  if Assigned(FOnBreakpointCheck) then
+    FOnBreakpointCheck(Row, FRows[Row].IsEnabled);
+end;
+
+procedure TTyRunDebugFrame.HandleBreakpointDblClick(
+  Sender: TTyCustomTreeView; Node: PTyTreeNode);
+begin
+  if Assigned(FOnBreakpointGo) then
+    FOnBreakpointGo(Self);
+end;
+
+function TTyRunDebugFrame.BreakpointCellText(ACol, ARow: Integer): string;
+begin
+  Result := '';
+  if (ARow < 0) or (ARow > High(FRows)) then
+    Exit;
+  case ACol of
+    0: Result := FRows[ARow].Place;
+    1: Result := FRows[ARow].Condition;
+    2:
+      if FRows[ARow].Hits > 0 then
+        Result := IntToStr(FRows[ARow].Hits);
+  end;
+end;
+
+procedure TTyRunDebugFrame.HandleBreakpointText(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode; Column: Integer; TextType: TTyVSTTextType;
+  var CellText: string);
+begin
+  CellText := BreakpointCellText(Column, RowOf(Sender, Node));
+end;
+
+procedure TTyRunDebugFrame.ShowFrames(const AFrames: TTyDebugFrames;
+  ASelected: Integer);
+begin
+  FFrames := Copy(AFrames);
+  FSelectedFrame := ASelected;
+  if StackTree.RootNodeCount <> Cardinal(Length(FFrames)) then
+    StackTree.RootNodeCount := Length(FFrames);
+  StackTree.Invalidate;
+end;
+
+function TTyRunDebugFrame.StackCount: Integer;
+begin
+  Result := Length(FFrames);
 end;
 
 function TTyRunDebugFrame.StackCellText(ACol, ARow: Integer): string;
@@ -378,27 +381,181 @@ begin
   Result := '';
   if (ARow < 0) or (ARow > High(FFrames)) then
     Exit;
-  case ACol of
-    0: Result := FFrames[ARow].FunctionName;
-    1: Result := ExtractFileName(FFrames[ARow].FileName);
-    2:
-      if FFrames[ARow].Line > 0 then
-        Result := IntToStr(FFrames[ARow].Line);
+  if ACol = 0 then
+    Exit(OneLine(FFrames[ARow].FunctionName));
+  Result := ExtractFileName(FFrames[ARow].FileName);
+  if FFrames[ARow].Line > 0 then
+    Result := Format(DebugStackPlaceFormat, [Result, FFrames[ARow].Line]);
+end;
+
+procedure TTyRunDebugFrame.HandleStackText(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode; Column: Integer; TextType: TTyVSTTextType;
+  var CellText: string);
+begin
+  CellText := StackCellText(Column, RowOf(Sender, Node));
+end;
+
+procedure TTyRunDebugFrame.HandleStackPaint(Sender: TTyCustomTreeView;
+  const TargetCanvas: TCanvas; Node: PTyTreeNode; Column: Integer;
+  TextType: TTyVSTTextType);
+var
+  Row: Integer;
+begin
+  Row := RowOf(Sender, Node);
+  if (Row < 0) or (Row > High(FFrames)) then
+    Exit;
+  if Row = FSelectedFrame then
+    TargetCanvas.Font.Style := [fsBold]
+  else if FFrames[Row].FileName = '' then
+    TargetCanvas.Font.Color := ThemeTokenColor('--inspector-fixed');
+end;
+
+procedure TTyRunDebugFrame.ChooseFrame(ANode: PTyTreeNode);
+var
+  Row: Integer;
+begin
+  Row := RowOf(StackTree, ANode);
+  if (Row >= 0) and (Row <= High(FFrames)) and
+    Assigned(FOnChooseFrame) then
+    FOnChooseFrame(Row);
+end;
+
+procedure TTyRunDebugFrame.HandleStackDblClick(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+begin
+  ChooseFrame(Node);
+end;
+
+procedure TTyRunDebugFrame.HandleStackKey(Sender: TObject; var Key: Word;
+  Shift: TShiftState);
+begin
+  if (Key <> VK_RETURN) or (Shift <> []) then
+    Exit;
+  Key := 0;
+  ChooseFrame(StackTree.FocusedNode);
+end;
+
+procedure TTyRunDebugFrame.HandleRowHint(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode; Column: Integer; var HintText: string);
+var
+  Row: Integer;
+begin
+  HintText := '';
+  Row := RowOf(Sender, Node);
+  if (Row < 0) or (Column < 0) then
+    Exit;
+  if Sender = StackTree then
+    HintText := StackCellText(Column, Row)
+  else
+    HintText := BreakpointCellText(Column, Row);
+  if (Column = 0) and (Sender = BreakpointsTree) and
+    (Row <= High(FRows)) then
+    HintText := FRows[Row].Path;
+  Canvas.Font := StackTree.Font;
+  if (Sender = StackTree) and (Canvas.TextWidth(HintText) <=
+    MulDiv(StackTree.Header.Columns[Column].Width, Font.PixelsPerInch,
+    96) - CellPadding) then
+    HintText := '';
+end;
+
+procedure TTyRunDebugFrame.FitTree(ATree: TTyTreeView; AColumn: Integer);
+var
+  Count, Room, Row, Widest: Integer;
+
+  function Text: string;
+  begin
+    if ATree = StackTree then
+      Result := StackCellText(AColumn, Row)
+    else
+      Result := BreakpointCellText(AColumn, Row);
+  end;
+
+begin
+  Canvas.Font := ATree.Font;
+  Widest := Canvas.TextWidth(ATree.Header.Columns[AColumn].Text);
+  Count := ATree.RootNodeCount;
+  for Row := 0 to Count - 1 do
+  begin
+    Room := Canvas.TextWidth(Text);
+    if (ATree = BreakpointsTree) and (AColumn = 0) then
+      Room := Room + CheckRoom;
+    if Room > Widest then
+      Widest := Room;
+  end;
+  ATree.Header.Columns[AColumn].Width := MulDiv(Widest + CellPadding, 96,
+    Font.PixelsPerInch);
+  HandleColumns(ATree);
+end;
+
+procedure TTyRunDebugFrame.HandleHeaderDblClick(Sender: TObject);
+var
+  Column: Integer;
+  Part: TTyTreeHitPart;
+  Place: TPoint;
+  Tree: TTyTreeView;
+begin
+  Tree := Sender as TTyTreeView;
+  Place := Tree.ScreenToClient(Mouse.CursorPos);
+  if Tree.GetHeaderHitAt(Place.X, Place.Y, Part, Column) and
+    (Part = hpHeaderDivider) then
+    FitTree(Tree, Column);
+end;
+
+procedure TTyRunDebugFrame.HandleTreeColumn(Sender: TTyCustomTreeView;
+  Column: Integer);
+begin
+  HandleColumns(Sender);
+end;
+
+procedure TTyRunDebugFrame.HandleColumns(Sender: TObject);
+begin
+  if Assigned(FOnColumns) then
+    FOnColumns(Self);
+end;
+
+function WidthsOf(ATree: TTyTreeView): string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  for Index := 0 to ATree.Header.Columns.Count - 1 do
+  begin
+    if Index > 0 then
+      Result := Result + ',';
+    Result := Result + IntToStr(ATree.Header.Columns[Index].Width);
   end;
 end;
 
-procedure TTyRunDebugFrame.ShowFrames(const AFrames: TTyDebugFrames;
-  ASelected: Integer);
+procedure ApplyWidths(ATree: TTyTreeView; const AWidths: string);
+var
+  Index, Width_: Integer;
+  Parts: TStringArray;
 begin
-  FFrames := Copy(AFrames);
-  StackGrid.RowCount := Length(FFrames);
-  FSelectedFrame := ASelected;
-  StackGrid.Invalidate;
+  Parts := AWidths.Split([',']);
+  if Length(Parts) <> ATree.Header.Columns.Count then
+    Exit;
+  for Index := 0 to High(Parts) do
+    if TryStrToInt(Parts[Index], Width_) and (Width_ > 0) then
+      ATree.Header.Columns[Index].Width := Width_;
 end;
 
-procedure TTyRunDebugFrame.ShowEvaluation(const AText: string);
+function TTyRunDebugFrame.GetColumns: string;
 begin
-  ValueLabel.Caption := AText;
+  Result := FLocals.Widths + WidthMark + FWatch.Widths + WidthMark +
+    WidthsOf(StackTree) + WidthMark + WidthsOf(BreakpointsTree);
+end;
+
+procedure TTyRunDebugFrame.SetColumns(const AColumns: string);
+var
+  Parts: TStringArray;
+begin
+  Parts := AColumns.Split([WidthMark]);
+  if Length(Parts) <> 4 then
+    Exit;
+  FLocals.Widths := Parts[0];
+  FWatch.Widths := Parts[1];
+  ApplyWidths(StackTree, Parts[2]);
+  ApplyWidths(BreakpointsTree, Parts[3]);
 end;
 
 end.

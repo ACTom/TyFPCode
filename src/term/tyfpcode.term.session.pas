@@ -27,6 +27,8 @@ type
     Name: string;
     Executable: string;
     AllocatesConsoleWindow: Boolean;
+    Arguments: TProcessArguments;
+    Icon: string;
   end;
 
   TTyShellProfileArray = array of TTyShellProfile;
@@ -1123,8 +1125,6 @@ end;
 
 function TTyTerminalSession.Open(ARequirePty: Boolean;
   out AError: string): Boolean;
-var
-  Arguments: TProcessArguments;
 begin
   if FIsOpen then
   begin
@@ -1136,8 +1136,7 @@ begin
     AError := 'The terminal profile names no executable: ' + FProfile.Name;
     Exit(False);
   end;
-  SetLength(Arguments, 0);
-  if not FProvider.TryStart(FProfile.Executable, Arguments,
+  if not FProvider.TryStart(FProfile.Executable, FProfile.Arguments,
     FWorkingDirectory, FCols, FRows, ARequirePty, AError) then
     Exit(False);
   FExitCode := 0;

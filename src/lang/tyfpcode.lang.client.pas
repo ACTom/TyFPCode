@@ -504,7 +504,7 @@ begin
     FPending[Index] := FPending[Index + 1];
   SetLength(FPending, Length(FPending) - 1);
 
-  if (Pending.Path <> '') and
+  if (Pending.Path <> '') and (Pending.Kind <> lrkCompletion) and
     (Pending.DocumentVersion <> CurrentVersion(Pending.Path)) then
   begin
     Inc(FDroppedStale);

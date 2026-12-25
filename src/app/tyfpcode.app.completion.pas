@@ -8,7 +8,8 @@ uses
   Classes, SysUtils, tyfpcode.lang.match, tyfpcode.lang.protocol;
 
 type
-  TTyChoiceSource = (tcsWorker, tcsKeyword, tcsSnippet, tcsWord);
+  TTyChoiceSource = (tcsWorker, tcsKeyword, tcsSnippet, tcsWord, tcsNear);
+  TTyNearness = (nnLocal, nnMember, nnUnit, nnLanguage, nnFar);
 
   TTyChoice = record
     Text: string;
@@ -18,6 +19,7 @@ type
     Source: TTyChoiceSource;
     Level: Integer;
     Fit: Integer;
+    Nearness: TTyNearness;
     Overloads: Integer;
     TakesParameters: Boolean;
   end;
@@ -36,9 +38,12 @@ type
     FAnswer: TTyChoices;
     FLocal: TTyChoices;
     FMembersOnly: Boolean;
+    FNear: TTyChoices;
+    FNearNames: TStringList;
     FRecent: TStringList;
     FShown: TTyChoices;
     FTruncated: Boolean;
+    function NearnessOf(const AChoice: TTyChoice): TTyNearness;
     function RecentPlace(const AText: string): Integer;
     procedure AddLocal(const AText, ADeclaration: string;
       ASource: TTyChoiceSource);
@@ -46,6 +51,8 @@ type
     constructor Create;
     destructor Destroy; override;
     procedure Open(AMembersOnly: Boolean);
+    procedure OfferNear(const AText, ADeclaration, AKind: string;
+      ANearness: TTyNearness; ATakesParameters: Boolean = False);
     procedure OfferKeywords;
     procedure OfferSnippet(const ATrigger, ADescription: string);
     procedure OfferWord(const AWord: string);
@@ -237,10 +244,14 @@ constructor TTyCompletionModel.Create;
 begin
   inherited Create;
   FRecent := TStringList.Create;
+  FNearNames := TStringList.Create;
+  FNearNames.UseLocale := False;
+  FNearNames.Sorted := True;
 end;
 
 destructor TTyCompletionModel.Destroy;
 begin
+  FNearNames.Free;
   FRecent.Free;
   inherited Destroy;
 end;
@@ -250,8 +261,43 @@ begin
   FMembersOnly := AMembersOnly;
   FAnswer := nil;
   FLocal := nil;
+  FNear := nil;
+  FNearNames.Clear;
   FShown := nil;
   FTruncated := False;
+end;
+
+procedure TTyCompletionModel.OfferNear(const AText, ADeclaration,
+  AKind: string; ANearness: TTyNearness; ATakesParameters: Boolean);
+var
+  Choice: TTyChoice;
+begin
+  if FNearNames.IndexOf(LowerCase(AText)) >= 0 then
+    Exit;
+  Choice := Default(TTyChoice);
+  Choice.Text := AText;
+  Choice.Declaration := ADeclaration;
+  Choice.Kind := AKind;
+  Choice.Source := tcsNear;
+  Choice.Fit := UnknownFit;
+  Choice.Nearness := ANearness;
+  Choice.TakesParameters := ATakesParameters;
+  FNearNames.AddObject(LowerCase(AText), TObject(PtrInt(Ord(ANearness))));
+  SetLength(FNear, Length(FNear) + 1);
+  FNear[High(FNear)] := Choice;
+end;
+
+function TTyCompletionModel.NearnessOf(const AChoice: TTyChoice): TTyNearness;
+var
+  Place: Integer;
+begin
+  case AChoice.Source of
+    tcsKeyword, tcsSnippet: Result := nnLanguage;
+  else
+    Result := nnFar;
+    if FNearNames.Find(LowerCase(AChoice.Text), Place) then
+      Result := TTyNearness(PtrInt(FNearNames.Objects[Place]));
+  end;
 end;
 
 procedure TTyCompletionModel.AddLocal(const AText, ADeclaration: string;
@@ -364,13 +410,12 @@ begin
     Exit(AFirst.Match > ASecond.Match);
   if AFirst.Whole <> ASecond.Whole then
     Exit(AFirst.Whole);
+  if AFirst.Choice.Nearness <> ASecond.Choice.Nearness then
+    Exit(AFirst.Choice.Nearness < ASecond.Choice.Nearness);
   if AFirst.Choice.Fit <> ASecond.Choice.Fit then
     Exit(AFirst.Choice.Fit > ASecond.Choice.Fit);
   if AFirst.Recent <> ASecond.Recent then
     Exit(AFirst.Recent < ASecond.Recent);
-  if (AFirst.Choice.Source = tcsKeyword) <>
-    (ASecond.Choice.Source = tcsKeyword) then
-    Exit(AFirst.Choice.Source = tcsKeyword);
   if AFirst.Choice.Source <> ASecond.Choice.Source then
     Exit(AFirst.Choice.Source < ASecond.Choice.Source);
   if AFirst.Choice.Level <> ASecond.Choice.Level then
@@ -430,13 +475,14 @@ var
     begin
       Match := MatchOf(Choice.Text, ATyped);
       if (Match = tmkNone) or ((ATyped = '') and
-        (Choice.Source <> tcsWorker)) then
+        not (Choice.Source in [tcsWorker, tcsNear])) then
         Continue;
       if not AFresh and (Taken.IndexOf(Choice.Text) >= 0) and
         (Choice.Source <> tcsSnippet) then
         Continue;
       Taken.Add(Choice.Text);
       Ranked[Count].Choice := Choice;
+      Ranked[Count].Choice.Nearness := NearnessOf(Choice);
       Ranked[Count].Match := Match;
       Ranked[Count].Whole := SameText(Choice.Text, ATyped);
       Ranked[Count].Recent := RecentPlace(Choice.Text);
@@ -446,7 +492,7 @@ var
 
 begin
   Ranked := nil;
-  SetLength(Ranked, Length(FAnswer) + Length(FLocal));
+  SetLength(Ranked, Length(FAnswer) + Length(FNear) + Length(FLocal));
   Count := 0;
   Taken := TStringList.Create;
   try
@@ -454,6 +500,7 @@ begin
     Taken.Duplicates := dupIgnore;
     Taken.CaseSensitive := False;
     Take(FAnswer, True);
+    Take(FNear, False);
     Take(FLocal, False);
   finally
     Taken.Free;

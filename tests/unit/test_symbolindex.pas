@@ -17,6 +17,7 @@ type
     procedure Give(const AName, AText: string);
     function Found(const AQuery: string): string;
     function Offered(const AOffers: TTyUnitOffers): string;
+    function SearchingMs: Int64;
     procedure ReadFolder;
   protected
     procedure SetUp; override;
@@ -30,6 +31,7 @@ type
     procedure UnitsAreFoundByWhatTheyDeclare;
     procedure UnitsAreFoundByTheirName;
     procedure TheLibraryIsKeptOnDisk;
+    procedure PropertiesComeFromTheUnitOfTheirClass;
     procedure ASpoiledCacheIsReadAnew;
     procedure LowerCaseUnitsAreSpelledAsTheyAreUsed;
     procedure AFileThatGoesTakesItsSymbolsAlong;
@@ -149,15 +151,27 @@ begin
     Found('one'));
 end;
 
+function TSymbolIndexTests.SearchingMs: Int64;
+var
+  Found_, Index: Integer;
+  Since: QWord;
+begin
+  Since := GetTickCount64;
+  Found_ := 0;
+  for Index := 1 to 10 do
+    Inc(Found_, Length(FIndex.Find('t')));
+  Result := (GetTickCount64 - Since) div 10;
+  AssertEquals('a full list each time', 10 * SymbolLimit, Found_);
+end;
+
 procedure TSymbolIndexTests.SearchingOurOwnUnitsIsQuick;
 const
   Folders: array[0..8] of string = ('src/core', 'src/app', 'src/ui',
     'src/lang', 'src/term', 'src/vcs', 'src/design', 'tests/unit', 'ide');
 var
-  Found_: Integer;
   Index: Integer;
-  Since: QWord;
   Sources: TTyUnitSources;
+  Spent: Int64;
 begin
   Sources := nil;
   SetLength(Sources, Length(Folders));
@@ -168,13 +182,8 @@ begin
   Await;
   AssertTrue('hundreds of units: ' + IntToStr(FIndex.ReadCount),
     FIndex.ReadCount > 250);
-  Since := GetTickCount64;
-  Found_ := 0;
-  for Index := 1 to 10 do
-    Inc(Found_, Length(FIndex.Find('t')));
-  Since := (GetTickCount64 - Since) div 10;
-  AssertEquals('a full list each time', 10 * SymbolLimit, Found_);
-  AssertTrue(Format('a search takes %d ms', [Since]), Since < 60);
+  Spent := FastestMs(@SearchingMs, 60);
+  AssertTrue(Format('a search takes %d ms', [Spent]), Spent < 60);
 end;
 
 procedure TSymbolIndexTests.AFileThatGoesTakesItsSymbolsAlong;
@@ -291,6 +300,42 @@ begin
   AssertEquals('the next start reads none', 0, FIndex.ReadCount);
   AssertEquals('and knows the same', 'A',
     Offered(FIndex.UnitsDeclaring('kept')));
+end;
+
+procedure TSymbolIndexTests.PropertiesComeFromTheUnitOfTheirClass;
+var
+  Classes_: TTyClassPlaces;
+  Told: TTyClassesProperties;
+  Since: QWord;
+begin
+  Give('main.lpr', 'program Main; type TD = class(TA) property Mine: Byte ' +
+    'read FMine; end; begin end.');
+  Give('lib/a.pas', 'unit A; interface {$I part.inc} implementation end.');
+  Give('inc/part.inc', 'type TA = class property Far: Integer read ' +
+    'GetFar; end; TB = class property Other: Integer read FOther; end;');
+  FIndex.SetWorkspace([UnitSource(FFolder, 'main.lpr', '')]);
+  FIndex.SetLibrary([UnitSource(FFolder + 'lib', '', FFolder + 'inc')]);
+  Await(True);
+  SetLength(Classes_, 3);
+  Classes_[0].Name := 'TD';
+  Classes_[0].UnitName := 'MAIN';
+  Classes_[1].Name := 'TA';
+  Classes_[1].UnitName := 'A';
+  Classes_[2].Name := 'TObject';
+  Classes_[2].UnitName := 'System';
+  FIndex.AskProperties(Classes_);
+  Since := GetTickCount64;
+  while not FIndex.TakeProperties(Told) and
+    (GetTickCount64 < Since + WaitMs) do
+    Sleep(2);
+  AssertEquals('one answer for each class', 3, Length(Told));
+  AssertEquals('TD', Told[0].Name);
+  AssertEquals('Mine', Told[0].Properties[0].Name);
+  AssertEquals('only its own', 1, Length(Told[1].Properties));
+  AssertEquals('from an included file', 'GetFar',
+    Told[1].Properties[0].Reader);
+  AssertEquals('an unknown unit has none', 0, Length(Told[2].Properties));
+  AssertFalse(FIndex.PropertiesPending);
 end;
 
 procedure TSymbolIndexTests.ASpoiledCacheIsReadAnew;

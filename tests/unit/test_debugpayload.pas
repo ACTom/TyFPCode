@@ -14,6 +14,12 @@ type
     procedure AStopRoundTrips;
     procedure FramesRoundTripInOrder;
     procedure VariablesKeepTheirLineBreaks;
+    procedure ALineKeepsWhatItIs;
+    procedure ClassesWithoutKnownPropertiesAreNamed;
+    procedure AQuestionIsPlainTextToo;
+    procedure WhatIsOpenedRoundTrips;
+    procedure DeclaredPropertiesRoundTrip;
+    procedure TheFirstLineIsAValue;
     procedure BreakpointStatesRoundTrip;
     procedure AValueAndAnExitCodeRoundTrip;
     procedure AMalformedPayloadIsATypedRefusal;
@@ -118,6 +124,138 @@ begin
   AssertEquals('and its type', 'TPoint3', Decoded[1].TypeName);
 end;
 
+procedure TDebugPayloadTests.ALineKeepsWhatItIs;
+var
+  Decoded, Lines: TTyDebugLines;
+  Reason: string;
+begin
+  Lines := Default(TTyDebugLines);
+  SetLength(Lines.Lines, 2);
+  Lines.Lines[0].Name := 'Caption';
+  Lines.Lines[0].Kind := dlkProperty;
+  Lines.Lines[0].RealType := 'TSquare';
+  Lines.Lines[0].Ancestors := ['TShape', 'TObject'];
+  Lines.Lines[0].Expression := 'Sender.Caption';
+  Lines.Lines[0].Number := 7;
+  Lines.Lines[0].Count := 250;
+  Lines.Lines[0].CanChange := True;
+  Lines.Lines[1].Waits := True;
+  Lines.Lines[1].Failed := True;
+  AssertTrue('lines decode: ' + Reason, DecodeDebugLines(
+    EncodeDebugLines(Lines), Decoded, Reason));
+  AssertEquals(2, Length(Decoded.Lines));
+  AssertTrue('its kind', Decoded.Lines[0].Kind = dlkProperty);
+  AssertEquals('TSquare', Decoded.Lines[0].RealType);
+  AssertEquals('TShape TObject', string.Join(' ',
+    Decoded.Lines[0].Ancestors));
+  AssertEquals('Sender.Caption', Decoded.Lines[0].Expression);
+  AssertEquals(7, Decoded.Lines[0].Number);
+  AssertEquals(250, Decoded.Lines[0].Count);
+  AssertTrue('it can be changed', Decoded.Lines[0].CanChange);
+  AssertFalse(Decoded.Lines[0].Waits or Decoded.Lines[0].Failed);
+  AssertTrue('a plain line is a value', Decoded.Lines[1].Kind = dlkValue);
+  AssertTrue(Decoded.Lines[1].Waits and Decoded.Lines[1].Failed);
+  AssertFalse(Decoded.Lines[1].CanChange);
+end;
+
+procedure TDebugPayloadTests.ClassesWithoutKnownPropertiesAreNamed;
+var
+  Decoded, Lines: TTyDebugLines;
+  Reason: string;
+begin
+  Lines := Default(TTyDebugLines);
+  SetLength(Lines.Unknown, 1);
+  Lines.Unknown[0].Name := 'TShape';
+  Lines.Unknown[0].UnitName_ := 'shapes';
+  AssertTrue(DecodeDebugLines(EncodeDebugLines(Lines), Decoded, Reason));
+  AssertEquals(1, Length(Decoded.Unknown));
+  AssertEquals('TShape', Decoded.Unknown[0].Name);
+  AssertEquals('shapes', Decoded.Unknown[0].UnitName_);
+end;
+
+procedure TDebugPayloadTests.AQuestionIsPlainTextToo;
+var
+  Decoded, Question: TTyDebugQuestion;
+  Reason: string;
+begin
+  Question.Expression := 'Items[1] = ''{''';
+  Question.AsType := 'TShape';
+  Question.Reads := True;
+  Question.Calls := False;
+  Question.Whole := True;
+  AssertTrue(DecodeDebugQuestion(EncodeDebugQuestion(Question), Decoded,
+    Reason));
+  AssertEquals(Question.Expression, Decoded.Expression);
+  AssertEquals('TShape', Decoded.AsType);
+  AssertTrue(Decoded.Reads and not Decoded.Calls and Decoded.Whole);
+  AssertTrue(DecodeDebugQuestion('Count + 1', Decoded, Reason));
+  AssertEquals('Count + 1', Decoded.Expression);
+  AssertFalse('and calls nothing', Decoded.Reads or Decoded.Calls);
+end;
+
+procedure TDebugPayloadTests.WhatIsOpenedRoundTrips;
+var
+  Decoded, Opening: TTyDebugOpening;
+  Reason: string;
+begin
+  Opening := Default(TTyDebugOpening);
+  Opening.Number := 12;
+  Opening.First := 100;
+  Opening.Count := 50;
+  Opening.Again := True;
+  SetLength(Opening.Chosen, 2);
+  Opening.Chosen[0] := 3;
+  Opening.Chosen[1] := 9;
+  AssertTrue(DecodeDebugOpening(EncodeDebugOpening(Opening), Decoded,
+    Reason));
+  AssertEquals(12, Decoded.Number);
+  AssertEquals(100, Decoded.First);
+  AssertEquals(50, Decoded.Count);
+  AssertTrue(Decoded.Again);
+  AssertEquals(2, Length(Decoded.Chosen));
+  AssertEquals(9, Decoded.Chosen[1]);
+end;
+
+procedure TDebugPayloadTests.DeclaredPropertiesRoundTrip;
+var
+  Declared, Decoded: TTyDebugDeclarations;
+  Reason: string;
+begin
+  Declared := nil;
+  SetLength(Declared, 2);
+  Declared[0].ClassName_ := 'TShape';
+  SetLength(Declared[0].Properties, 1);
+  Declared[0].Properties[0].Name := 'Items';
+  Declared[0].Properties[0].TypeName := 'Integer';
+  Declared[0].Properties[0].Reader := 'GetItem';
+  Declared[0].Properties[0].IsIndexed := True;
+  Declared[1].ClassName_ := 'TObject';
+  AssertTrue(DecodeDebugDeclarations(EncodeDebugDeclarations(Declared),
+    Decoded, Reason));
+  AssertEquals('a class without any is told too', 2, Length(Decoded));
+  AssertEquals('TObject', Decoded[1].ClassName_);
+  AssertEquals(0, Length(Decoded[1].Properties));
+  AssertEquals('Items', Decoded[0].Properties[0].Name);
+  AssertEquals('Integer', Decoded[0].Properties[0].TypeName);
+  AssertEquals('GetItem', Decoded[0].Properties[0].Reader);
+  AssertTrue(Decoded[0].Properties[0].IsIndexed);
+end;
+
+procedure TDebugPayloadTests.TheFirstLineIsAValue;
+var
+  Lines: TTyDebugLines;
+  Reason: string;
+  Value: TTyDebugValue;
+begin
+  Lines := Default(TTyDebugLines);
+  SetLength(Lines.Lines, 1);
+  Lines.Lines[0].Value := '42';
+  Lines.Lines[0].TypeName := 'LongInt';
+  AssertTrue(DecodeDebugValue(EncodeDebugLines(Lines), Value, Reason));
+  AssertEquals('42', Value.Value);
+  AssertEquals('LongInt', Value.TypeName);
+end;
+
 procedure TDebugPayloadTests.BreakpointStatesRoundTrip;
 var
   Decoded, Breakpoints: TTyDebugBreakpointSet;
@@ -128,6 +266,7 @@ begin
   SetLength(Breakpoints.Lines, 3);
   Breakpoints.Lines[0].Line := 64;
   Breakpoints.Lines[0].State := dbsVerified;
+  Breakpoints.Lines[0].Hits := 12;
   Breakpoints.Lines[1].Line := 35;
   Breakpoints.Lines[1].State := dbsFailed;
   Breakpoints.Lines[2].Line := 90;
@@ -138,6 +277,7 @@ begin
   AssertEquals('every line survives', 3, Length(Decoded.Lines));
   AssertEquals('in order', 35, Decoded.Lines[1].Line);
   AssertTrue('with its state', Decoded.Lines[1].State = dbsFailed);
+  AssertEquals('and how often it was reached', 12, Decoded.Lines[0].Hits);
   AssertTrue('a pending one stays pending', Decoded.Lines[2].State =
     dbsPending);
   AssertEquals('states are named', 'verified',

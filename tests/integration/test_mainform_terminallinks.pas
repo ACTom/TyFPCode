@@ -14,6 +14,11 @@ type
   TTyControlAccess = class(TControl);
 
   TMainFormTerminalLinkTests = class(TTestCase)
+  private
+    FKept: TKeptSettings;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
   published
     procedure EveryPercentEscapeStaysVerbatimAndNavigates;
     procedure FileLinkWithLineColumnOpensAndNavigates;
@@ -53,6 +58,19 @@ type
   end;
 
 implementation
+
+procedure TMainFormTerminalLinkTests.SetUp;
+begin
+  inherited SetUp;
+  FKept := TKeptSettings.Create;
+end;
+
+procedure TMainFormTerminalLinkTests.TearDown;
+begin
+  FKept.PutBack;
+  FreeAndNil(FKept);
+  inherited TearDown;
+end;
 
 procedure TMainFormTerminalLinkTests.EveryPercentEscapeStaysVerbatimAndNavigates;
 const

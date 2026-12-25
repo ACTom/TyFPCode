@@ -5,7 +5,8 @@ unit test_mainform_debugdesk;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, test_window_support;
+  Classes, SysUtils, fpcunit, testregistry, tyfpcode.debug.valuetree,
+  tyfpcode.ui.valuesframe, test_window_support;
 
 type
   TMainFormDebugDeskTests = class(TTyCommandWindowTestCase)
@@ -17,7 +18,9 @@ type
     function HasEnded: Boolean;
     function HasMessage: Boolean;
     function HasStopped: Boolean;
-    function StackWeight(ARow: Integer): Integer;
+    function NodeOf(ATree: TTyValueTree; const AName: string): Integer;
+    procedure Type_(AView: TTyValuesFrame; ANode, AColumn: Integer;
+      const AText: string);
     function VariableOf(const AName: string): string;
     function WatchIsWanted: Boolean;
     function WatchTexts: string;
@@ -46,15 +49,18 @@ type
 implementation
 
 uses
-  LCLType, Menus, Types, ATStringProc, Graphics, tyControls.Types, tyControls.ValueListEditor, tyControls.Grid,
-  tyControls.CheckListBox, tyControls.ExPanel, tyfpcode.app.controller,
+  LCLType, Menus, Types, ATStringProc, tyControls.TreeView,
+  tyControls.Edit, tyControls.ExPanel, tyfpcode.app.controller,
   tyfpcode.app.preferences,
   tyfpcode.debug.breakpointdetail, tyfpcode.debug.client,
   tyfpcode.debug.payload, tyfpcode.ui.debugdesk, tyfpcode.ui.debugframe,
   test_support;
 
 type
-  TValueListAccess = class(TTyValueListEditor);
+  TTreeAccess = class(TTyTreeView)
+  public
+    function FEditor_: TTyEdit;
+  end;
 
 const
   Source = 'program generated;'#10#10'{$mode objfpc}{$H+}'#10#10'uses'#10 +
@@ -67,6 +73,16 @@ const
     '  try'#10'    raise EMine.Create(''second'');'#10'  except'#10 +
     '  end;'#10'  WriteLn(''end'');'#10'end;'#10#10'begin'#10 +
     '  Work(5);'#10'end.'#10;
+
+function TTreeAccess.FEditor_: TTyEdit;
+var
+  Index: Integer;
+begin
+  for Index := 0 to ControlCount - 1 do
+    if Controls[Index] is TTyEdit then
+      Exit(TTyEdit(Controls[Index]));
+  Result := nil;
+end;
 
 procedure TMainFormDebugDeskTests.TearDown;
 begin
@@ -95,7 +111,8 @@ end;
 function TMainFormDebugDeskTests.HasStopped: Boolean;
 begin
   Result := (Form.Controller.DebugState = dcsStopped) and
-    (Length(Form.Controller.DebugVariables) > 0) and
+    (Length(Form.Controller.DebugValues.Locals.Roots) > 0) and
+    not Form.Controller.DebugValues.IsWaiting and
     (Form.Controller.DebugStop.Line > 0);
   if Form.Controller.DebugState = dcsFailed then
     Fail(Form.Controller.DebugReason);
@@ -106,44 +123,44 @@ begin
   Result := not Form.Controller.Debugging;
 end;
 
-function TMainFormDebugDeskTests.StackWeight(ARow: Integer): Integer;
-var
-  Alignment: TAlignment;
-  Fill: TTyFill;
-  Font: string;
-  Ink: TTyColor;
-  Layout: TTextLayout;
-  Size: Integer;
+function TMainFormDebugDeskTests.NodeOf(ATree: TTyValueTree;
+  const AName: string): Integer;
 begin
-  Fill := Default(TTyFill);
-  Ink := Default(TTyColor);
-  Font := '';
-  Size := 0;
-  Alignment := taLeftJustify;
-  Layout := tlCenter;
-  Result := 400;
-  Form.DebugFrame.StackGrid.OnGetCellStyle(nil, 0, ARow, Fill, Ink, Font,
-    Size, Result, Alignment, Layout);
+  for Result in ATree.Roots do
+    if SameText(ATree.Node(Result).Line.Name, AName) then
+      Exit;
+  Result := -1;
 end;
 
 function TMainFormDebugDeskTests.VariableOf(const AName: string): string;
 var
-  Variable: TTyDebugVariable;
+  Node: Integer;
 begin
   Result := '';
-  for Variable in Form.Controller.DebugVariables do
-    if SameText(Variable.Name, AName) then
-      Exit(Variable.Value);
+  Node := NodeOf(Form.Controller.DebugValues.Locals, AName);
+  if Node >= 0 then
+    Result := Form.DebugFrame.Locals.CellText(Node, ValueColumn);
 end;
 
 function TMainFormDebugDeskTests.WatchTexts: string;
 var
-  Row: Integer;
+  Node: Integer;
 begin
   Result := '';
-  for Row := 0 to Form.DebugFrame.WatchesEditor.RowCount - 1 do
-    Result := Result + Form.DebugFrame.WatchesEditor.Keys[Row] + '=' +
-      Form.DebugFrame.WatchesEditor.ValueFromIndex[Row] + '|';
+  for Node in Form.Controller.DebugValues.Watched.Roots do
+    Result := Result + Form.DebugFrame.Watch.CellText(Node, NameColumn) +
+      '=' + Form.DebugFrame.Watch.CellText(Node, ValueColumn) + '|';
+end;
+
+procedure TMainFormDebugDeskTests.Type_(AView: TTyValuesFrame; ANode,
+  AColumn: Integer; const AText: string);
+begin
+  AView.Render;
+  AView.SelectId(ANode);
+  AssertTrue('it can be edited', AView.ValuesTree.EditNode(
+    AView.ValuesTree.FocusedNode, AColumn));
+  TTreeAccess(AView.ValuesTree).FEditor_.Text := AText;
+  AView.ValuesTree.EndEditNode;
 end;
 
 function TMainFormDebugDeskTests.WatchIsWanted: Boolean;
@@ -158,14 +175,16 @@ end;
 
 function TMainFormDebugDeskTests.BreakpointTexts: string;
 var
-  Index: Integer;
+  Row: Integer;
 begin
   Result := '';
-  for Index := 0 to Form.DebugFrame.BreakpointsList.Items.Count - 1 do
+  for Row := 0 to High(Form.Controller.Breakpoints.All) do
   begin
-    if not Form.DebugFrame.BreakpointsList.Checked[Index] then
+    if not ReadBreakpointDetail(Form.Controller.Breakpoints.All[
+      Row].Mark.Note).Enabled then
       Result := Result + 'off ';
-    Result := Result + Form.DebugFrame.BreakpointsList.Items[Index] + '|';
+    Result := Result + Trim(Form.DebugFrame.BreakpointCellText(0, Row) +
+      '  ' + Form.DebugFrame.BreakpointCellText(1, Row)) + '|';
   end;
 end;
 
@@ -210,52 +229,48 @@ end;
 
 procedure TMainFormDebugDeskTests.WatchesAndVariablesAreChangedInTheView;
 var
-  Accept: Boolean;
-  Index: Integer;
-  Row: TTyValueRow;
-  Text: string;
+  Total: Integer;
 begin
   OpenProgram;
+  ShowWindow(1200, 900);
+  Run('workbench.debug.view');
   Put(LineOf('Total := Total + Index'), 14);
   Run('workbench.debug.addwatch');
   Form.Poll;
-  AssertEquals('the name at the caret, not evaluated yet', 'Total=|=|',
-    WatchTexts);
-  Form.DebugFrame.WatchesEditor.Keys[1] := 'Total * 2';
+  AssertEquals('the name at the caret, not evaluated yet',
+    'Total=|Add a watch...=|', WatchTexts);
+  Type_(Form.DebugFrame.Watch, Form.Controller.DebugValues.Watched.Roots[1],
+    NameColumn, 'Total * 2');
   Form.Poll;
-  AssertEquals('typing in the last row adds one', 'Total=|Total * 2=|=|',
-    WatchTexts);
+  AssertEquals('typing in the last row adds one',
+    'Total=|Total * 2=|Add a watch...=|', WatchTexts);
   Run('workbench.debug.runtocursor');
   PollFor('stopping at the cursor', @HasStopped);
-  FWanted := 'Total=0|Total * 2=0|=|';
+  FWanted := 'Total=0|Total * 2=0|Add a watch...=|';
   PollFor('evaluating the watches', @WatchIsWanted);
-  ShowWindow(1200, 900);
-  Run('workbench.debug.view');
   Picture('debug-watches');
-  Row := nil;
-  for Index := 0 to Form.DebugFrame.VariablesEditor.RowCount - 1 do
-    if SameText(Form.DebugFrame.VariablesEditor.Keys[Index], 'Total') then
-      Row := Form.DebugFrame.VariablesEditor.Row(Index);
-  AssertNotNull('the variable is listed', Row);
-  Text := '100';
-  Accept := True;
-  Form.DebugFrame.VariablesEditor.OnValueChanging(nil, Row, Text, Accept);
-  FWanted := 'Total=100|Total * 2=200|=|';
+  Total := NodeOf(Form.Controller.DebugValues.Locals, 'Total');
+  AssertTrue('the variable is listed', Total >= 0);
+  Type_(Form.DebugFrame.Locals, Total, ValueColumn, '100');
+  FWanted := 'Total=100|Total * 2=200|Add a watch...=|';
   PollFor('seeing the new value', @WatchIsWanted);
-  AssertEquals('with its type', '100  (LONGINT)',
-    Form.DebugFrame.WatchesEditor.Row(0).EffectiveValue);
-  Form.DebugFrame.WatchesEditor.ValueFromIndex[0] := '7';
-  FWanted := 'Total=7|Total * 2=14|=|';
+  AssertEquals('with its type', 'LONGINT', UpperCase(
+    Form.DebugFrame.Watch.CellText(
+    Form.Controller.DebugValues.Watched.Roots[0], TypeColumn)));
+  Type_(Form.DebugFrame.Watch, Form.Controller.DebugValues.Watched.Roots[0],
+    ValueColumn, '7');
+  FWanted := 'Total=7|Total * 2=14|Add a watch...=|';
   PollFor('changing it in the watches', @WatchIsWanted);
-  Form.DebugFrame.WatchesEditor.ValueFromIndex[0] := 'nonsense';
+  Type_(Form.DebugFrame.Watch, Form.Controller.DebugValues.Watched.Roots[0],
+    ValueColumn, 'nonsense');
   PollFor('the refusal', @HasMessage);
   AssertTrue(Dialogs.Messages.Text, Pos('nonsense',
     Dialogs.Messages.Text) > 0);
-  AssertTrue('F2 or a double click may edit',
-    not Form.DebugFrame.VariablesEditor.ReadOnly);
 end;
 
 procedure TMainFormDebugDeskTests.AnEditIsNotTakenAwayByARefresh;
+var
+  Tree: TTyTreeView;
 begin
   OpenProgram;
   Form.Controller.AddWatch('Total');
@@ -264,18 +279,18 @@ begin
   Form.Poll;
   Put(2);
   Run('workbench.debug.addwatch');
-  AssertEquals('the empty row is ready for an expression', 1,
-    Form.DebugFrame.WatchesEditor.EditingRow);
-  AssertTrue('in its first column',
-    Form.DebugFrame.WatchesEditor.IsEditingKey);
+  Tree := Form.DebugFrame.Watch.ValuesTree;
+  AssertTrue('the empty row is ready for an expression', Tree.IsEditing);
+  AssertEquals('in its first column', NameColumn, Tree.EditedColumn);
+  AssertEquals('and empty', '', TTreeAccess(Tree).FEditor_.Text);
   Form.Controller.AddWatch('Index');
   Form.Poll;
-  AssertEquals('it stays open', 1,
-    Form.DebugFrame.WatchesEditor.EditingRow);
-  TValueListAccess(Form.DebugFrame.WatchesEditor).EndEdit(False);
+  AssertTrue('it stays open', Tree.IsEditing);
+  Tree.CancelEdit;
   Form.Poll;
-  AssertEquals('then the list is brought up to date', 'Total=|Index=|=|',
-    WatchTexts);
+  AssertEquals('then the list is brought up to date',
+    'Total=|Index=|Add a watch...=|', WatchTexts);
+  AssertEquals('in the tree too', 3, Tree.RootNodeCount);
 end;
 
 procedure TMainFormDebugDeskTests.AConditionIsSetInTheDialog;
@@ -293,7 +308,7 @@ begin
   Form.DebugDesk.Properties.OkButton.Click;
   AssertFalse('OK closes it', Form.DebugDesk.Dialog.Visible);
   Form.Poll;
-  AssertEquals('the list says so', Format('generated.lpr:%d  when Index > 2'
+  AssertEquals('the list says so', Format('generated.lpr:%d  Index > 2'
     + '  after 1 times|', [LineOf('Total := Total + Index')]),
     BreakpointTexts);
   Run('workbench.debug.start');
@@ -323,8 +338,8 @@ begin
     Pos('WORK', UpperCase(Form.Controller.DebugFrames[
     Form.Controller.DebugFrame].FunctionName)) > 0);
   AssertTrue('which is not the innermost one', Form.Controller.DebugFrame > 0);
-  AssertTrue('and bold in the stack', StackWeight(
-    Form.Controller.DebugFrame) > StackWeight(0));
+  AssertEquals('and marked in the stack', Form.Controller.DebugFrame,
+    Form.DebugFrame.SelectedFrame);
   AssertEquals('with its variables', '15', VariableOf('Total'));
   ShowWindow(1200, 900);
   Run('workbench.debug.view');
@@ -396,14 +411,14 @@ begin
   Form.Controller.SetBreakpointDetail(Root + 'generated.lpr', 17, Detail);
   Form.Controller.AddWatch('Total');
   Form.Poll;
-  AssertEquals('off generated.lpr:17  when Index = 3|', BreakpointTexts);
+  AssertEquals('off generated.lpr:17  Index = 3|', BreakpointTexts);
   Restart;
   AssertTrue('the project opens again', Form.OpenDocument(Root +
     'demo.lpi'));
   Form.Poll;
   AssertEquals('the breakpoint is kept',
-    'off generated.lpr:17  when Index = 3|', BreakpointTexts);
-  AssertEquals('and the watch', 'Total=|=|', WatchTexts);
+    'off generated.lpr:17  Index = 3|', BreakpointTexts);
+  AssertEquals('and the watch', 'Total=|Add a watch...=|', WatchTexts);
 end;
 
 procedure TMainFormDebugDeskTests.TheGutterMenuTurnsABreakpointOff;
@@ -421,8 +436,7 @@ begin
   Form.Poll;
   AssertEquals('it is off', Format('off generated.lpr:%d|', [Line]),
     BreakpointTexts);
-  Form.DebugFrame.BreakpointsList.Checked[0] := True;
-  Form.DebugFrame.BreakpointsList.OnClickCheck(nil);
+  Form.DebugFrame.CheckBreakpoint(0, True);
   AssertTrue('its check turns it on again', Form.Controller.BreakpointDetail(
     Root + 'generated.lpr', Line).Enabled);
   Form.DebugFrame.GutterToggleItem.OnClick(nil);
@@ -480,8 +494,8 @@ begin
   Form.Controller.ToggleBreakpoint(Root + 'generated.lpr', 17);
   Form.Controller.ToggleBreakpoint(Root + 'generated.lpr', 20);
   Form.Poll;
-  Form.DebugFrame.BreakpointsList.ItemIndex := 1;
-  Form.DebugFrame.BreakpointsList.OnDblClick(nil);
+  Form.DebugFrame.SelectBreakpoint(1);
+  Form.DebugFrame.OnBreakpointGo(nil);
   AssertEquals('the caret goes there', 19, Editor.Carets[0].PosY);
   Form.DebugFrame.BreakpointsMenu.OnPopup(Form.DebugFrame.BreakpointsMenu);
   AssertTrue('the menu works', Form.DebugFrame.RemoveItem.Enabled);

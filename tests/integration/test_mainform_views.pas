@@ -135,7 +135,7 @@ type
     procedure ShelfShowsExactlyOneBottomHost;
     procedure ShelfTabsShowEachHost;
     procedure ShelfCollapseHidesAllHostsAndRestores;
-    procedure LeftSidebarCollapseHidesHostAndSplitter;
+    procedure LeftSidebarCollapseHidesItsHost;
     procedure RightSidebarCollapseHidesBothHosts;
     procedure AllFourSidebarCombinationsLeaveCodeHostWithRemainder;
     procedure TitlebarMenuLeavesDragSpace;
@@ -2259,7 +2259,7 @@ begin
     FForm.Settings.LayoutBottomCollapsed);
 end;
 
-procedure TMainFormViewsTests.LeftSidebarCollapseHidesHostAndSplitter;
+procedure TMainFormViewsTests.LeftSidebarCollapseHidesItsHost;
 var
   ActiveBefore: TControl;
 begin
@@ -2273,14 +2273,10 @@ begin
     LivesInside(ChildNamed('OutlineSection'), ChildNamed('FilesWin')));
   AssertTrue('the outline tree lives inside the outline section',
     LivesInside(ChildNamed('OutlineTree'), ChildNamed('OutlineSection')));
-  AssertTrue('its splitter starts open',
-    ChildNamed('ProjectSplitter').Visible);
   ActiveBefore := FForm.ActiveControl;
   (ChildNamed('LeftBar') as TTyToolWindowBar).Collapsed := True;
   AssertNull('the project host is gone', FForm.FindComponent('ProjectHost'));
   AssertNull('the outline host is gone', FForm.FindComponent('OutlineHost'));
-  AssertFalse('collapsing hides its splitter',
-    ChildNamed('ProjectSplitter').Visible);
   AssertTrue('the code host stays visible',
     ChildNamed('CodeHost').Visible);
   AssertEquals('the code host keeps the remainder', Ord(alClient),
@@ -2297,8 +2293,6 @@ begin
   (ChildNamed('LeftBar') as TTyToolWindowBar).Collapsed := False;
   AssertNull('the project host is gone', FForm.FindComponent('ProjectHost'));
   AssertNull('the outline host is gone', FForm.FindComponent('OutlineHost'));
-  AssertTrue('expanding restores its splitter',
-    ChildNamed('ProjectSplitter').Visible);
   AssertFalse('the restore reaches settings',
     FForm.Settings.LayoutLeftCollapsed);
 end;

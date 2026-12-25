@@ -16,6 +16,7 @@ type
     FBadLines: TStringList;
     FBuffer: string;
     FEvents: array of TTyDebugResponse;
+    FExitCode: Integer;
     FExited: Boolean;
     FFactory: ITyProcessFactory;
     FNextCorrelation: Int64;
@@ -82,6 +83,7 @@ type
     procedure AConditionStopsOnlyWhenItHolds;
     procedure AConditionThatCannotBeReadStopsAndSaysWhy;
     procedure ABreakpointPassesTheFirstHits;
+    procedure AStopTellsHowOftenABreakpointWasReached;
     procedure RunToCursorStopsThereOnce;
     procedure RunToALineWithoutCodeIsRefused;
     procedure ValuesAreChangedAndReadBack;
@@ -187,6 +189,7 @@ end;
 procedure TTyDebugHarness.HandleExit(Sender: TObject; AExitCode: Integer);
 begin
   FExited := True;
+  FExitCode := AExitCode;
 end;
 
 function TTyDebugHarness.Start(const AArguments: array of string;
@@ -229,6 +232,9 @@ begin
       FBadLines.Add(Line);
       Cut := Pos(#10, FBuffer);
     end;
+    if FExited then
+      raise Exception.CreateFmt('the adapter broke down with $%x',
+        [FExitCode]);
     if Assigned(FRunner) then
       FRunner.Poll;
     Sleep(AdapterPollMs);
@@ -906,6 +912,7 @@ end;
 
 procedure TDebugWorkerTests.TheClientDebugsARealProgramWithoutWaiting;
 var
+  Asked: Int64;
   Client: TTyDebugClient;
   Factory: ITyProcessFactory;
   Line: Integer;
@@ -926,13 +933,19 @@ var
 
   function PollForFrames: Boolean;
   var
+    Answered: TTyAnswerState;
     Deadline: QWord;
+    Lines: TTyDebugLines;
+    Reason: string;
   begin
     Deadline := GetTickCount64 + 30000;
+    Answered := tasWaiting;
     repeat
       Client.Poll;
-      if (Length(Client.Frames) > 0) and (Length(Client.Variables) > 0) then
-        Exit(True);
+      if Answered = tasWaiting then
+        Answered := Client.TakeValues(Asked, Lines, Reason);
+      if (Length(Client.Frames) > 0) and (Answered <> tasWaiting) then
+        Exit((Answered = tasHere) and (Length(Lines.Lines) > 0));
       Sleep(5);
     until GetTickCount64 > Deadline;
     Result := False;
@@ -952,7 +965,7 @@ begin
     AssertTrue('the breakpoint is verified', Client.BreakpointState(
       DebuggeeSourcePath, Line) = dbsVerified);
     Client.RequestStack;
-    Client.RequestVariables(0);
+    Asked := Client.AskValues(dbgVariables, '', 0);
     AssertTrue('the stack and locals arrive', PollForFrames);
     Client.StepOver;
     AssertTrue('the step runs', PollUntil(dcsRunning) or
@@ -1064,6 +1077,29 @@ begin
   FHarness.Send(dbgContinue, '');
   AssertTrue('and then every time', NextStop(Stop));
   AssertEquals('9', Evaluated('Index'));
+end;
+
+procedure TDebugWorkerTests.AStopTellsHowOftenABreakpointWasReached;
+var
+  Answer: TTyDebugResponse;
+  Reason: string;
+  States: TTyDebugBreakpointSet;
+begin
+  StartAdapter;
+  AssertTrue(FHarness.Ask(dbgBreakpoints, BreakpointWith(
+    'Sum := Sum + Index', '', 3), Answer));
+  LaunchTarget('loop');
+  States := Default(TTyDebugBreakpointSet);
+  while FHarness.NextEvent(Answer) and (Answer.Event <> dbeStopped) do
+    if Answer.Event = dbeBreakpoints then
+      AssertTrue(DecodeDebugBreakpointSet(Answer.Payload, States, Reason));
+  AssertTrue('it stopped', Answer.Event = dbeStopped);
+  AssertEquals('three were passed over', 4, States.Lines[0].Hits);
+  FHarness.Send(dbgContinue, '');
+  AssertTrue('the next one is told first', FHarness.NextEvent(Answer) and
+    (Answer.Event = dbeBreakpoints));
+  AssertTrue(DecodeDebugBreakpointSet(Answer.Payload, States, Reason));
+  AssertEquals(5, States.Lines[0].Hits);
 end;
 
 procedure TDebugWorkerTests.RunToCursorStopsThereOnce;

@@ -9,7 +9,8 @@ uses
   tyfpcode.app.completion,
   tyfpcode.app.controller, tyfpcode.app.preferences, tyfpcode.core.lexer,
   tyfpcode.create.snippet, tyfpcode.lang.protocol,
-  tyfpcode.ui.completionframe, tyfpcode.ui.hintframe;
+  tyfpcode.debug.valuetree, tyfpcode.ui.completionframe,
+  tyfpcode.ui.hintframe, tyfpcode.ui.valuetip;
 
 type
   TTyEditorTokenFunc = function(AEditor: TATSynEdit; ALine, AX: Integer;
@@ -75,6 +76,11 @@ type
     FShownAt: QWord;
     FSnippets: TTySnippetCatalog;
     FStart: Integer;
+    FTip: TTyValueTipFrame;
+    FTipModel: TTyValueTree;
+    FTipLine: Integer;
+    FTipStamp: string;
+    FTipStart: Integer;
     FTrouble: string;
     FTroubleEditor: TATSynEdit;
     FTroubleLine: Integer;
@@ -92,6 +98,8 @@ type
     function WordAt(AEditor: TATSynEdit; ALine, AX: Integer; out AStart,
       AStop: Integer): string;
     procedure Accept(ABrackets: Boolean);
+    function LineAt(AIndex: Integer): UnicodeString;
+    procedure OfferNear(const ACaret: TPoint);
     procedure AskCompletion;
     procedure AskSignature(AEditor: TATSynEdit);
     procedure BeginSession(AEditor: TATSynEdit; AAuto: Boolean);
@@ -111,7 +119,11 @@ type
     procedure AcceptEverywhere(const AText: string);
     procedure FollowEditors;
     procedure ShowCall;
+    procedure HandleTipAsk(Sender: TObject);
+    procedure HandleTipEscape(Sender: TObject);
     procedure ShowInfoAt(const AHead, ANote, APlace: string);
+    procedure ShowTip(const AExpression: string);
+    procedure FollowTip;
     procedure ShowList(AKeepsRow: Boolean);
     procedure NarrowNow;
     procedure TakeCompletion;
@@ -135,6 +147,8 @@ type
     procedure EditorLeft(AEditor: TATSynEdit);
     procedure HideAll;
     procedure HideInfo;
+    procedure HideTip;
+    function TipTakesEscape: Boolean;
     procedure HideList;
     procedure MouseOver(AEditor: TATSynEdit; AX, AY: Integer);
     procedure Poll;
@@ -145,6 +159,7 @@ type
     property Call: TTyHintFrame read FCall;
     property Info: TTyHintFrame read FInfo;
     property List: TTyCompletionFrame read FList;
+    property Tip: TTyValueTipFrame read FTip;
     property Trouble: string read FTrouble;
     property OnActiveEditor: TTyActiveEditorFunc read FOnActiveEditor
       write FOnActiveEditor;
@@ -165,8 +180,10 @@ implementation
 
 uses
   LCLType, Graphics, Math, tyfpcode.app.parameters,
-  tyfpcode.lang.contextbuilder,
-  tyfpcode.debug.client, tyfpcode.ui.editorchange, tyfpcode.ui.theme,
+  tyfpcode.lang.contextbuilder, tyfpcode.lang.nearnames,
+  tyfpcode.lang.symbolscan,
+  tyfpcode.debug.client, tyfpcode.debug.payload,
+  tyfpcode.ui.editorchange, tyfpcode.ui.theme,
   ATSynEdit_Commands, ATSynEdit_LineParts, ATSynEdit_Markers;
 
 const
@@ -213,6 +230,12 @@ begin
   FInfo.Name := 'QuickInfo';
   FInfo.Visible := False;
   FInfo.Parent := AHost;
+  FTip := TTyValueTipFrame.Create(AOwner);
+  FTip.Name := 'ValueTip';
+  FTip.Visible := False;
+  FTip.Parent := AHost;
+  FTip.Values.OnAsk := @HandleTipAsk;
+  FTip.Values.OnEscape := @HandleTipEscape;
 end;
 
 destructor TTyCodeHints.Destroy;
@@ -380,6 +403,7 @@ procedure TTyCodeHints.HideAll;
 begin
   HideList;
   HideInfo;
+  HideTip;
   FCall.Visible := False;
   FRoutines := nil;
   FCallAt := 0;
@@ -417,6 +441,8 @@ begin
   FSession := True;
   FWaiting := False;
   FModel.Open(IsMemberAccess(Before(AEditor)));
+  if IsPascal then
+    OfferNear(Caret);
   if IsPascal and not InUsesClause(LinesBefore(AEditor)) then
   begin
     if FPreferences.Flag(PrefHintKeywords) then
@@ -435,6 +461,57 @@ begin
       FOnReason(Reason);
   end;
   ShowList(False);
+end;
+
+function TTyCodeHints.LineAt(AIndex: Integer): UnicodeString;
+begin
+  Result := FEditor.Strings.Lines[AIndex];
+end;
+
+function KindTextOf(AKind: TTySymbolKind): string;
+begin
+  case AKind of
+    sykClass, sykRecord, sykInterface, sykType: Result := 'Type';
+    sykRoutine, sykMethod: Result := 'Procedure';
+    sykProperty: Result := 'Property';
+    sykConstant, sykEnumValue: Result := 'Const';
+  else
+    Result := 'Var';
+  end;
+end;
+
+procedure TTyCodeHints.OfferNear(const ACaret: TPoint);
+
+  procedure OfferOf(const AOwner: string; ANearness: TTyNearness);
+  var
+    Symbol: TTyScannedSymbol;
+  begin
+    for Symbol in FController.Symbols.DeclaredIn(
+      FController.Document.Path, AOwner) do
+      FModel.OfferNear(Symbol.Name, '', KindTextOf(Symbol.Kind), ANearness,
+        Symbol.TakesParameters);
+  end;
+
+var
+  Head: string;
+  Near: TTyNearName;
+  Place: TTyNearPlace;
+begin
+  if not Assigned(FController.Document) then
+    Exit;
+  Head := Before(FEditor);
+  if FModel.MembersOnly and not SameText(TypedWord(Copy(Head, 1,
+    Length(Head) - Length(TypedWord(Head)) - 1)), 'self') then
+    Exit;
+  Place := NamesNear(@LineAt, ACaret.Y, ACaret.X);
+  if not FModel.MembersOnly then
+    for Near in Place.Names do
+      FModel.OfferNear(Near.Name, Near.Declaration, KindTextOf(Near.Kind),
+        nnLocal, Near.TakesParameters);
+  if Place.Owner <> '' then
+    OfferOf(Place.Owner, nnMember);
+  if not FModel.MembersOnly and not InUsesClause(LinesBefore(FEditor)) then
+    OfferOf('', nnUnit);
 end;
 
 procedure TTyCodeHints.AskCompletion;
@@ -815,6 +892,15 @@ var
 begin
   Result := True;
   NarrowNow;
+  if FTip.Visible and not (AKey in [VK_SHIFT, VK_CONTROL, VK_MENU]) then
+  begin
+    HideTip;
+    if AKey = VK_ESCAPE then
+    begin
+      AKey := 0;
+      Exit;
+    end;
+  end;
   if (AKey = VK_ESCAPE) and (AShift = []) then
   begin
     if not FList.Visible and not FCall.Visible and not FInfo.Visible then
@@ -1129,10 +1215,71 @@ begin
   FInfoStamp := StampOf(FInfoEditor);
 end;
 
+procedure TTyCodeHints.HideTip;
+var
+  HadFocus: Boolean;
+begin
+  if not FTip.Visible then
+    Exit;
+  HadFocus := FTip.Values.HasFocusInside;
+  FTip.Visible := False;
+  FTipModel.ShowExpressions(nil, False);
+  if HadFocus and Assigned(FInfoEditor) and FInfoEditor.CanSetFocus then
+    FInfoEditor.SetFocus;
+end;
+
+function TTyCodeHints.TipTakesEscape: Boolean;
+begin
+  Result := FTip.Visible and not FTip.Values.ValuesTree.IsEditing;
+end;
+
+procedure TTyCodeHints.HandleTipAsk(Sender: TObject);
+begin
+  FController.DebugValues.Poll;
+  Wake;
+end;
+
+procedure TTyCodeHints.HandleTipEscape(Sender: TObject);
+begin
+  HideTip;
+end;
+
+procedure TTyCodeHints.ShowTip(const AExpression: string);
+begin
+  if not Assigned(FTipModel) then
+  begin
+    FTipModel := FController.DebugValues.NewTree;
+    FTip.Values.Bind(FTipModel);
+  end;
+  FTipModel.ShowExpressions([AExpression], False);
+  FTipModel.Open(FTipModel.Roots[0], True);
+  FTip.Begin_;
+  PlaceBeside(FTip, FInfoEditor, FInfoLine, FInfoStart, False);
+  FTipLine := FInfoLine;
+  FTipStamp := StampOf(FInfoEditor);
+  FTipStart := FInfoStart;
+  HandleTipAsk(Self);
+end;
+
+procedure TTyCodeHints.FollowTip;
+begin
+  if not FTip.Visible then
+    Exit;
+  FTip.Values.Render;
+  if FTip.FitHeight then
+    PlaceBeside(FTip, FInfoEditor, FTipLine, FTipStart, False);
+  if (FController.DebugState <> dcsStopped) or
+    (StampOf(FInfoEditor) <> FTipStamp) or
+    FTip.IsLeft((FInfoWord <> '') and (FInfoLine = FTipLine) and
+    (FInfoStart = FTipStart)) then
+    HideTip;
+end;
+
 procedure TTyCodeHints.TakeHover;
 var
   Answer: TTyLangResponse;
   Place: string;
+  Value: TTyDebugVariable;
 begin
   if (FInfoAt > 0) and (GetTickCount64 >= FInfoAt) then
   begin
@@ -1162,11 +1309,14 @@ begin
   end;
   if not FInfoAsked then
     Exit;
-  if FController.TakePeek(FInfoValue, Place) then
+  if FController.TakePeek(FInfoValue, Value) then
   begin
     FInfoAsked := False;
-    if Place <> '' then
-      ShowInfoAt(Format(HintValueFormat, [FInfoValue, Place]), '', '');
+    if Value.Number > 0 then
+      ShowTip(FInfoValue)
+    else if (Value.Value <> '') and not Value.Waits then
+      ShowInfoAt(Format(HintValueFormat, [FInfoValue, Value.Value]), '',
+        '');
     Exit;
   end;
   if not FController.TakeAnswer(lrkHover, Answer) then
@@ -1250,7 +1400,8 @@ begin
   if FLeaving then
   begin
     FLeaving := False;
-    HideAll;
+    if not FTip.Visible or not FTip.Values.HasFocusInside then
+      HideAll;
   end;
   NoteDocument;
   if (FOpenAt > 0) and (GetTickCount64 >= FOpenAt) then
@@ -1272,6 +1423,7 @@ begin
   CheckSyntax;
   TakeTrouble;
   FollowEditors;
+  FollowTip;
 end;
 
 end.

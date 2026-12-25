@@ -109,7 +109,9 @@ type
     procedure ToPreview(const AProjectName: string);
     procedure OpenExportProject;
     procedure Press(AButton: TTyButton);
+    procedure StageDeployCommand(const AArguments: array of string);
     procedure StageDeployHook(const AExitCode: string);
+    procedure StageHeldDeployHook;
   protected
     procedure SetUp; override;
     procedure TearDown; override;
@@ -1553,18 +1555,37 @@ begin
 end;
 
 procedure TMainFormFlowTabsTests.StageDeployHook(const AExitCode: string);
+begin
+  StageDeployCommand(['/c', 'exit', AExitCode]);
+end;
+
+const
+  HeldHookRelease = 'release.txt';
+
+procedure TMainFormFlowTabsTests.StageHeldDeployHook;
+begin
+  WriteTestFile(FRoot + 'held.cmd', '@echo off'#13#10 +
+    'for /l %%i in (1,1,60) do ('#13#10 +
+    '  if exist "%~dp0' + HeldHookRelease + '" exit 0'#13#10 +
+    '  ping -n 2 127.0.0.1 >nul'#13#10 +
+    ')'#13#10'exit 1'#13#10);
+  StageDeployCommand(['/c', FRoot + 'held.cmd']);
+end;
+
+procedure TMainFormFlowTabsTests.StageDeployCommand(
+  const AArguments: array of string);
 var
   Hooks: TTyDeployHooks;
+  Index: Integer;
   Task: TTyTask;
 begin
   Task := Default(TTyTask);
   Task.Name := 'stage';
   Task.Executable := GetEnvironmentVariable('SystemRoot') + PathDelim +
     'System32' + PathDelim + 'cmd.exe';
-  SetLength(Task.Arguments, 3);
-  Task.Arguments[0] := '/c';
-  Task.Arguments[1] := 'exit';
-  Task.Arguments[2] := AExitCode;
+  SetLength(Task.Arguments, Length(AArguments));
+  for Index := 0 to High(AArguments) do
+    Task.Arguments[Index] := AArguments[Index];
   Task.WorkingDirectory := FRoot;
   FForm.Controller.AddTask(Task);
   Hooks := Default(TTyDeployHooks);
@@ -1818,7 +1839,7 @@ var
 begin
   OpenDeployProject(True);
   Destination := FRoot + 'deployed';
-  StageDeployHook('0');
+  StageHeldDeployHook;
   ToDeployReview(Destination);
   Frame := DeployFrame;
   Press(Frame.NextButton);
@@ -1831,6 +1852,7 @@ begin
   AssertTrue('and still waits', Frame.Waiting);
   AssertTrue('the gear turns', Frame.DeployGear.Active);
   AssertFalse('Done waits', Frame.NextButton.Enabled);
+  WriteTestFile(FRoot + HeldHookRelease, '');
   PollDeployDone(Frame);
   AssertTrue('the outcome is shown', Frame.OutcomeAlert.Visible);
   AssertTrue('as a success', Frame.OutcomeAlert.AlertType = atSuccess);

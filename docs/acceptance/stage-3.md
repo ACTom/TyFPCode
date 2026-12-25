@@ -518,3 +518,108 @@ The first run on 2026-12-25, at `98010df`, stopped at the suite with 2 failures 
 7. In Projects make a project group, add a second project, move it up and take it out again.
 8. Open the options of a package, add a file, choose OK, and compile it from the menu. Lazarus opens it as before.
 9. Open a project with FPCUnit tests and the Testing window: Run All, then double-click a failed test, then debug it.
+
+### The first window check
+
+On 2026-12-25 the customer did not pass 0.9.431.0. All of it is changed on `feature/0.9-daily-use-fixes`, 0.9.432.0:
+
+| Found | Now |
+| --- | --- |
+| Completion offered names of the run time library and not the local variables and class members (F216) | The names near the caret are there at the first letter, before all others |
+| Another project left the files and the Git history of the old one (F217) | The old project is left first; one made while a group is open joins it |
+| The Terminal opened with an error (F218) | A shell starts by itself; the arrow beside New offers every shell found |
+| Two splitters at the left and one above the status bar (F219) | One edge for each bar |
+| "The debugger is a toy" (F220) | See below |
+
+### A debugger that opens values
+
+The customer chose the side bar for it and approved
+[`2026-12-25-tyfpcode-debugger-design.md`](../specs/2026-12-25-tyfpcode-debugger-design.md) on 2026-12-25.
+Its plan is [`2026-12-25-tyfpcode-debugger.md`](../plans/2026-12-25-tyfpcode-debugger.md).
+
+**Measured** in a Debug build with the customer's example, a `TTyButton` behind `Sender: TObject`, driven by the timers
+of the window, worst of two runs:
+
+| Operation | Limit | Measured |
+| --- | --- | --- |
+| From a step to the new values, ten locals | 100 ms | 79 ms |
+| Opening the button, its fields | 100 ms | 56 ms |
+| Opening its properties | 200 ms | 56 ms |
+| A step with both open | 200 ms | 139 ms |
+| The window's own work for one answer: rebuilding the tree and painting it | 10 ms | 4 ms |
+| Opening an array of a million elements | 100 ms | 46 ms |
+
+The first version took 338 ms for the properties and 509 ms for the step. The adapter evaluated an expression for each of
+142 properties; it looks at the members of the object once now.
+
+Four sessions at once, 64 and 32 bit and with the older format of debug information, answered 396 questions, among them
+48 for a function that raises and 12 for one that never returns. Six sessions gave up 84 calls that never return. Each
+program had its values afterwards and ran to its end.
+
+**The review** by a reader who had not seen the code before named 3 critical, 12 important and 8 minor points. Changed:
+
+| Found | Now |
+| --- | --- |
+| Fields of an object behind an interface variable were read and written at a wrong address | Lines are found by where they stand, and an expression with a cast is led to the object (`AnObjectBehindAnInterfaceHasItsOwnFields`) |
+| An edit outlived its line and could write to another variable | It ends with the values it belongs to; a watch goes on being typed (`AnEditEndsWithWhatItEdits`) |
+| A call that could not be set up was taken for the end of the program | It is refused, and the program stays usable. No test: it needs a function more than 2 GB away |
+| Breakpoints of the old project stopped the new one | They leave the debugger with their project (`ABreakpointOfTheOldProjectIsNotSentForTheNew`) |
+| What an object behind a property holds could not be opened or changed | It can (`AnObjectBehindAPropertyOpens`) |
+| Properties that are records or events did not open | They do when they read a field (`APropertyThatIsARecordOpens`) |
+| No property could be read at an exception, nor in a caller's frame | Both work; the registers of the innermost frame are used and the stack is aligned (`PropertiesAreReadWhereAnExceptionStopped`, `PropertiesAreReadInACallersFrame`) |
+| The fields of a specialised generic class were missing without a word | They are shown, and a class without debug information says so (`ASpecialisedClassShowsItsOwnFields`) |
+| Resetting the layout lost the width of the debugger | It gets its first width back (`TheDebuggerHasItsOwnWidth`) |
+| A watch with a format could not be changed, and `,x` showed 16 digits for small types | Both work (`AFormattedValueCanBeChanged`) |
+| F2 and Ctrl+C stopped working after the context menu | They work again (`TheMenuLeavesItsShortcutsAlone`) |
+| Ctrl+F5 did nothing visible while another view was in front | The debugger comes forward (`AWatchIsTypedInTheViewItOpens`) |
+| A step waited for all values asked for before it | They are let go (`WhatWaitsForAStepIsLetGo`) |
+| Names of properties could be lost for the session when a step was faster | They are told again at the next stop. No test: the moment cannot be arranged |
+| A read that was refused was asked again without end | It is asked once (`ARefusedReadIsNotRepeated`) |
+| Another frame marked watches as changed; the call stack outlived its program; properties with an index showed an error | Changed (`AnotherFrameMarksNothingAsChanged`, `AnEditEndsWithWhatItEdits`, `AnIndexReachesTheReadFunction`) |
+
+Left as they are: F222 to F225.
+
+**Mutations:** 30 places of this branch were changed, ten at a time and each with a test of its own, and the named test
+of each failed. Two tests had proved too little and were made stricter: `ABreakpointOfTheOldProjectIsNotSentForTheNew`
+debugs once before the project changes, since the debugger does not know a breakpoint before that, and
+`GitFollowsTheProject` looks at the history right after the change, before the other repository is read.
+
+Found while doing it, besides F221: a line that was scrolled out of sight could not be edited, by F2 or Ctrl+F5.
+
+**Second window check**, in TyFPCode built from `feature/0.9-daily-use-fixes`, 0.9.432.0:
+1. Open a project and type the first letter of a local variable or of a field of the class: it stands at the top.
+2. Create another project: the files, the Explorer and the Git history of the first one are gone.
+3. Click Terminal: a shell runs. The arrow beside `+` lists the shells; choose another one.
+4. Look at the edges of the side bar and the panel: one place to drag at each, none above the status bar.
+5. Set a breakpoint in the click handler of a button and debug. In Locals open `Self` and `Sender`: Properties, the
+   fields, the ancestors. Find `Caption`. Drag a column, double-click its divider, scroll sideways, drag the bar.
+6. Right-click `Sender`, View As, choose a class or Other Type.
+7. In Watch type `Sender.Caption` and `TTyButton(Sender).Width * 2`. Step: what changed is red and what was open stays
+   open. Change a number with F2.
+8. Rest the pointer on `Sender` in the editor and open it there. Press Ctrl+F7 on an expression.
+9. Double-click a line of the Call Stack: Locals show the variables of that routine.
+
+### The gate of 0.9.432.0
+
+`tools/gate.ps1` ran at git `1bdb87a` on 2026-12-25 for 64 minutes, beside other sessions' builds, and stopped at the
+suite: 4614 tests, 0 errors, 19 failures. No fault of the product was among them:
+- 16 followed from `TMainFormShellTabTests`, which chose a shell, left the terminal in front and did not put the settings
+  back. The gate runs all suites in one process, so later ones began with that. Run by itself each suite passed, which
+  had hidden it. The suite puts them back, the test program begins without old settings, and `TLeftoverTests`, the last suite,
+  fails when any suite leaves some. Looking for more, test by test, found `TMainFormTerminalLinkTests` and
+  `TSplitViewTests`, which left recent files behind; both put the settings back now.
+- `AReopenedFlowResumesAnUnfinishedDeploy` expected a hook to be still running that had ended meanwhile. With a pause of
+  three seconds before the flow is opened again the old test fails with the same message. The hook waits for the test now.
+- `ALongRoutineIsReadInTime` (47 ms of 40) and `FourThousandProblemsRerenderInsideAPoll` (359 ms of 250) lost time to the
+  other builds. Tests with such narrow limits count the fastest of up to five runs; on the busy machine these are 15 ms
+  and 109 ms.
+
+The 19 passed afterwards in one process and in the order of the gate, together with the shell tabs and the new suite.
+What the gate does after the suite was not reached in this run. A rehearsal of it earlier that day passed up to the
+rule about memos, which found one; that is corrected, and the rules from there on pass by themselves.
+
+Ruling: the gate is not run again for this version — the customer decided so on 2026-12-25, since the next features
+bring a gate of their own — cost if wrong: a fault that only the whole run shows is found one round later.
+
+The customer passed the second window check of 0.9.432.0 on 2026-12-25, and with it the icon sizes and the daily gaps.
+The seven stacked branches merge in order.

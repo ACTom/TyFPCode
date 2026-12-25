@@ -35,10 +35,9 @@ type
     procedure ResumingRunsOnceTheAdapterAgrees;
     procedure TheProgramsExitEndsTheSession;
     procedure AnAdapterThatDiesFailsTheSessionAndSaysSo;
-    procedure ARefusedEvaluationKeepsItsReason;
-    procedure APeekLeavesTheEvaluationAlone;
-    procedure WatchesKeepTheirValuesApart;
-    procedure AWatchFromAnEarlierStopIsDropped;
+    procedure AnAnswerIsKeptUntilItIsTaken;
+    procedure AnAnswerForAnEarlierStopIsGone;
+    procedure APeekTellsWhetherThereIsMore;
     procedure AChangedValueIsCountedWithItsRefusal;
     procedure ExceptionsAndTheCursorGoBeforeTheLaunch;
     procedure BreakpointStatesComeFromTheAnswer;
@@ -172,7 +171,6 @@ end;
 procedure TDebugClientTests.AStopEventStopsAndItsAnswersFillTheViews;
 var
   Frames: TTyDebugFrames;
-  Variables: TTyDebugVariables;
 begin
   LaunchAndRun;
   StopAt(42, 1);
@@ -186,14 +184,6 @@ begin
   Answer(LastRequest, dbgOk, EncodeDebugFrames(Frames), 1);
   AssertEquals('the frames arrive', 1, Length(FClient.Frames));
   AssertEquals('as answered', 'Work', FClient.Frames[0].FunctionName);
-  FClient.RequestVariables(0);
-  AssertTrue('the locals are asked for', LastRequest.Verb = dbgVariables);
-  AssertEquals('of the frame chosen', Int64(0), LastRequest.FrameId);
-  SetLength(Variables, 1);
-  Variables[0].Name := 'Total';
-  Variables[0].Value := '10';
-  Answer(LastRequest, dbgOk, EncodeDebugVariables(Variables), 1);
-  AssertEquals('the locals arrive', 'Total', FClient.Variables[0].Name);
 end;
 
 procedure TDebugClientTests.AnAnswerFromAnEarlierStopIsDropped;
@@ -253,98 +243,78 @@ begin
   AssertFalse('it is no longer active', FClient.Active);
 end;
 
-procedure TDebugClientTests.ARefusedEvaluationKeepsItsReason;
+procedure TDebugClientTests.AnAnswerIsKeptUntilItIsTaken;
 var
-  Value: TTyDebugValue;
+  First, Second: Int64;
+  Lines: TTyDebugLines;
+  Reason: string;
 begin
+  AssertEquals('nobody is there to ask', 0, FClient.AskValues(dbgVariables,
+    '', 0));
   LaunchAndRun;
+  AssertEquals('nor while it runs', 0, FClient.AskValues(dbgVariables, '',
+    0));
   StopAt(42, 1);
-  FClient.Evaluate('NoSuchName', 0);
-  AssertTrue('the expression is sent', LastRequest.Verb = dbgEvaluate);
-  AssertEquals('as its payload', 'NoSuchName', LastRequest.Payload);
-  Answer(LastRequest, dbgProtocolError, '', 1,
-    'Identifier not found: "NoSuchName"');
-  AssertEquals('the refusal is the evaluation''s answer',
-    'Identifier not found: "NoSuchName"', FClient.EvaluationError);
-  AssertTrue('the session stays stopped', FClient.State = dcsStopped);
-  FClient.Evaluate('Total', 0);
-  Value.Value := '10';
-  Value.TypeName := 'LongInt';
-  Answer(LastRequest, dbgOk, EncodeDebugValue(Value), 1);
-  AssertEquals('a value replaces the refusal', '', FClient.EvaluationError);
-  AssertEquals('and is kept', '10', FClient.Evaluation.Value);
-  AssertEquals('for its expression', 'Total', FClient.EvaluationExpression);
+  First := FClient.AskValues(dbgVariables, '', 2);
+  AssertTrue(LastRequest.Verb = dbgVariables);
+  AssertEquals('in the frame asked for', 2, LastRequest.FrameId);
+  AssertTrue(FClient.TakeValues(First, Lines, Reason) = tasWaiting);
+  Lines := Default(TTyDebugLines);
+  SetLength(Lines.Lines, 1);
+  Lines.Lines[0].Name := 'Total';
+  Answer(LastRequest, dbgOk, EncodeDebugLines(Lines), 1);
+  Second := FClient.AskValues(dbgEvaluate, 'NoSuchName', 0);
+  Lines := Default(TTyDebugLines);
+  SetLength(Lines.Unknown, 1);
+  Lines.Unknown[0].Name := 'TShape';
+  Answer(LastRequest, dbgProtocolError, EncodeDebugLines(Lines), 1,
+    'Identifier not found');
+  AssertTrue(FClient.TakeValues(First, Lines, Reason) = tasHere);
+  AssertEquals('Total', Lines.Lines[0].Name);
+  AssertTrue('once', FClient.TakeValues(First, Lines, Reason) = tasGone);
+  AssertTrue(FClient.TakeValues(Second, Lines, Reason) = tasRefused);
+  AssertEquals('Identifier not found', Reason);
+  AssertEquals('with what it did not know', 'TShape',
+    Lines.Unknown[0].Name);
 end;
 
-procedure TDebugClientTests.APeekLeavesTheEvaluationAlone;
+procedure TDebugClientTests.AnAnswerForAnEarlierStopIsGone;
 var
-  Value: TTyDebugValue;
+  Asked: TTyDebugRequest;
+  Lines: TTyDebugLines;
+  Number: Int64;
+  Reason: string;
 begin
   LaunchAndRun;
   StopAt(42, 1);
-  Value.Value := '10';
-  Value.TypeName := 'LongInt';
-  FClient.Evaluate('Total', 0);
-  Answer(LastRequest, dbgOk, EncodeDebugValue(Value), 1);
+  Number := FClient.AskValues(dbgVariables, '', 0);
+  Asked := LastRequest;
+  StopAt(43, 2);
+  Lines := Default(TTyDebugLines);
+  Answer(Asked, dbgOk, EncodeDebugLines(Lines), 1);
+  AssertTrue(FClient.TakeValues(Number, Lines, Reason) = tasGone);
+end;
+
+procedure TDebugClientTests.APeekTellsWhetherThereIsMore;
+var
+  Lines: TTyDebugLines;
+begin
+  LaunchAndRun;
+  StopAt(42, 1);
   FClient.Peek('Count', 0);
   AssertEquals('nothing is known yet', '', FClient.PeekedExpression);
-  Value.Value := '3';
-  Answer(LastRequest, dbgOk, EncodeDebugValue(Value), 1);
+  Lines := Default(TTyDebugLines);
+  SetLength(Lines.Lines, 1);
+  Lines.Lines[0].Value := '{TShape}';
+  Lines.Lines[0].Number := 3;
+  Answer(LastRequest, dbgOk, EncodeDebugLines(Lines), 1);
   AssertEquals('Count', FClient.PeekedExpression);
-  AssertEquals('3', FClient.Peeked.Value);
-  AssertEquals('the asked one stays', 'Total',
-    FClient.EvaluationExpression);
-  AssertEquals('10', FClient.Evaluation.Value);
+  AssertEquals('{TShape}', FClient.Peeked.Value);
+  AssertEquals(3, FClient.Peeked.Number);
   FClient.Peek('NoSuchName', 0);
   Answer(LastRequest, dbgProtocolError, '', 1, 'Identifier not found');
   AssertEquals('NoSuchName', FClient.PeekedExpression);
   AssertEquals('an unknown name has no value', '', FClient.Peeked.Value);
-  AssertEquals('and no complaint', '', FClient.EvaluationError);
-end;
-
-procedure TDebugClientTests.WatchesKeepTheirValuesApart;
-var
-  Value: TTyDebugValue;
-  Watch: TTyDebugWatch;
-begin
-  LaunchAndRun;
-  FClient.Watch('Total', 0);
-  AssertTrue('a running program is not asked',
-    LastRequest.Verb = dbgLaunch);
-  StopAt(42, 1);
-  AssertFalse('nothing is known yet', FClient.TryWatched('Total', Watch));
-  FClient.Watch('Total', 2);
-  AssertEquals('in the frame asked for', 2, LastRequest.FrameId);
-  Value.Value := '10';
-  Value.TypeName := 'LongInt';
-  Answer(LastRequest, dbgOk, EncodeDebugValue(Value), 1);
-  FClient.Watch('NoSuchName', 0);
-  Answer(LastRequest, dbgProtocolError, '', 1, 'Identifier not found');
-  AssertTrue(FClient.TryWatched('Total', Watch));
-  AssertEquals('10', Watch.Value.Value);
-  AssertEquals('LongInt', Watch.Value.TypeName);
-  AssertEquals('', Watch.Error);
-  AssertTrue(FClient.TryWatched('NoSuchName', Watch));
-  AssertEquals('Identifier not found', Watch.Error);
-  AssertEquals('the evaluation is another matter', '',
-    FClient.EvaluationExpression);
-end;
-
-procedure TDebugClientTests.AWatchFromAnEarlierStopIsDropped;
-var
-  Asked: TTyDebugRequest;
-  Value: TTyDebugValue;
-  Watch: TTyDebugWatch;
-begin
-  LaunchAndRun;
-  StopAt(42, 1);
-  FClient.Watch('Total', 0);
-  Asked := LastRequest;
-  StopAt(43, 2);
-  Value.Value := '10';
-  Value.TypeName := 'LongInt';
-  Answer(Asked, dbgOk, EncodeDebugValue(Value), 1);
-  AssertFalse(FClient.TryWatched('Total', Watch));
 end;
 
 procedure TDebugClientTests.AChangedValueIsCountedWithItsRefusal;
@@ -417,6 +387,7 @@ begin
   SetLength(States.Lines, 2);
   States.Lines[0].Line := 10;
   States.Lines[0].State := dbsVerified;
+  States.Lines[0].Hits := 6;
   States.Lines[1].Line := 11;
   States.Lines[1].State := dbsFailed;
   Answer(LastRequest, dbgOk, EncodeDebugBreakpointSet(States), 1);

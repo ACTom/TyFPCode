@@ -7,8 +7,10 @@ interface
 uses
   Classes, SysUtils, Controls, StdCtrls, Menus, fpcunit, testregistry,
   ATSynEdit, tyControls.Memo,
-  tyControls.Terminal, tyControls.Terminal.Buffer, tyfpcode.mainform,
-  test_support;
+  tyControls.DropButtons, tyControls.GlyphButtons, tyControls.PageControl,
+  tyControls.Terminal, tyControls.Terminal.Buffer, tyControls.ToolWindows,
+  tyfpcode.mainform, tyfpcode.term.session, tyfpcode.term.shells,
+  test_mainform_support, test_support;
 
 type
   TMainFormTerminalTests = class(TTestCase)
@@ -25,6 +27,30 @@ type
     procedure NoLegacyTerminalRemains;
     procedure OpeningNothingSpawnsNoTerminalChild;
     procedure TheWorkbenchStillConstructsExactlyOneCodeEditor;
+  end;
+
+  TMainFormShellTabTests = class(TTestCase)
+  private
+    FForm: TQueuedTerminalMainForm;
+    FKept: TKeptSettings;
+    FRoot: string;
+    function Button: TTyDropDownButton;
+    function Last: TQueuedTerminalProvider;
+    function Pages: TTyPageControl;
+    function Titles: string;
+    procedure ShowTheTerminal;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure AClickOnTheTabStartsAShell;
+    procedure NothingStartsWhileItIsHidden;
+    procedure TheArrowListsTheShellsOfTheMachine;
+    procedure AChosenShellStartsInTheFolderOfTheProject;
+    procedure TheDefaultShellIsChosenThere;
+    procedure AShellThatEndsWellTakesItsTabAlong;
+    procedure AShellThatFailsKeepsItsText;
+    procedure ClosingTheLastOneClosesThePanel;
   end;
 
 implementation
@@ -114,7 +140,165 @@ begin
     FForm.VisibleEditorCountForTest);
 end;
 
+procedure TMainFormShellTabTests.SetUp;
+begin
+  inherited SetUp;
+  QueuedTerminalProviders := nil;
+  FKept := TKeptSettings.Create;
+  FRoot := IncludeTrailingPathDelimiter(CreateTestDirectory('shelltabs'));
+  FForm := TQueuedTerminalMainForm.Create(nil);
+  FForm.Show;
+end;
+
+procedure TMainFormShellTabTests.TearDown;
+var
+  Failed: string;
+begin
+  FreeAndNil(FForm);
+  FKept.PutBack;
+  FreeAndNil(FKept);
+  RemoveTestTree(FRoot, GetTickCount64 + 30000, Failed);
+  inherited TearDown;
+end;
+
+function TMainFormShellTabTests.Last: TQueuedTerminalProvider;
+begin
+  Result := QueuedTerminalProviders[High(QueuedTerminalProviders)];
+end;
+
+function TMainFormShellTabTests.Pages: TTyPageControl;
+begin
+  Result := FindOwnedComponent(FForm, 'TerminalPages') as TTyPageControl;
+end;
+
+function TMainFormShellTabTests.Button: TTyDropDownButton;
+begin
+  Result := FindOwnedComponent(FForm, 'TerminalNewTabButton') as
+    TTyDropDownButton;
+end;
+
+function TMainFormShellTabTests.Titles: string;
+var
+  Index: Integer;
+begin
+  Result := '';
+  for Index := 0 to Pages.PageCount - 1 do
+    Result := Result + Pages.Pages[Index].Caption + '|';
+end;
+
+procedure TMainFormShellTabTests.ShowTheTerminal;
+begin
+  FForm.SelectBottomPageForTest('terminal');
+  FForm.Poll;
+end;
+
+procedure TMainFormShellTabTests.AClickOnTheTabStartsAShell;
+begin
+  ShowTheTerminal;
+  AssertTrue('one runs at once', FForm.TerminalOpen);
+  AssertEquals('named after its shell', DetectShells[0].Name + '|', Titles);
+  AssertEquals('nobody is told to do it by hand', '',
+    Trim(FForm.TerminalControlTextForTest));
+  FForm.Poll;
+  AssertEquals('and only one', 1, Pages.PageCount);
+end;
+
+procedure TMainFormShellTabTests.NothingStartsWhileItIsHidden;
+begin
+  FForm.SelectBottomPageForTest('problems');
+  FForm.Poll;
+  AssertFalse(FForm.TerminalOpen);
+  AssertEquals(0, Pages.PageCount);
+end;
+
+procedure TMainFormShellTabTests.TheArrowListsTheShellsOfTheMachine;
+var
+  Index: Integer;
+  Shells: TTyShellProfileArray;
+begin
+  Shells := DetectShells;
+  Button.OnDropDown(Button);
+  AssertTrue('there are some', Length(Shells) > 1);
+  for Index := 0 to High(Shells) do
+    AssertEquals(Shells[Index].Name,
+      Button.DropDownMenu.Items[Index].Caption);
+  AssertEquals('a line', '-',
+    Button.DropDownMenu.Items[Length(Shells)].Caption);
+  AssertEquals('and the default to choose', Length(Shells),
+    Button.DropDownMenu.Items[Length(Shells) + 1].Count);
+end;
+
+procedure TMainFormShellTabTests.AChosenShellStartsInTheFolderOfTheProject;
+begin
+  WriteTestFile(FRoot + 'a.pas', 'unit a;');
+  AssertTrue(FForm.OpenDocument(FRoot + 'a.pas'));
+  ShowTheTerminal;
+  AssertTrue('the first one too', SameFileName(FRoot,
+    IncludeTrailingPathDelimiter(Last.StartedDirectory)));
+  Button.OnDropDown(Button);
+  Button.DropDownMenu.Items[1].Click;
+  FForm.Poll;
+  AssertEquals(DetectShells[0].Name + '|' + DetectShells[1].Name + '|',
+    Titles);
+  AssertEquals('with its arguments', Trim(DetectShells[1].Executable + ' ' +
+    string.Join(' ', DetectShells[1].Arguments)), Last.StartedProgram);
+  AssertTrue(SameFileName(FRoot, IncludeTrailingPathDelimiter(
+    Last.StartedDirectory)));
+end;
+
+procedure TMainFormShellTabTests.TheDefaultShellIsChosenThere;
+var
+  Choices: TMenuItem;
+begin
+  Button.OnDropDown(Button);
+  Choices := Button.DropDownMenu.Items[Button.DropDownMenu.Items.Count - 1];
+  AssertTrue('the first is the one', Choices[0].Checked);
+  Choices[1].Click;
+  ShowTheTerminal;
+  AssertEquals(DetectShells[1].Name + '|', Titles);
+end;
+
+procedure TMainFormShellTabTests.AShellThatEndsWellTakesItsTabAlong;
+begin
+  ShowTheTerminal;
+  Button.OnClick(Button);
+  AssertEquals(2, Pages.PageCount);
+  Last.EndWith(0);
+  FForm.Poll;
+  FForm.Poll;
+  AssertEquals('exit closes the tab', 1, Pages.PageCount);
+  AssertTrue('the other one goes on', FForm.TerminalOpen);
+end;
+
+procedure TMainFormShellTabTests.AShellThatFailsKeepsItsText;
+begin
+  ShowTheTerminal;
+  Last.EndWith(3);
+  FForm.Poll;
+  FForm.Poll;
+  AssertEquals(1, Pages.PageCount);
+  AssertTrue(FForm.TerminalControlTextForTest, Pos('exit 3',
+    FForm.TerminalControlTextForTest) > 0);
+end;
+
+procedure TMainFormShellTabTests.ClosingTheLastOneClosesThePanel;
+var
+  Bar: TTyToolWindowBar;
+begin
+  ShowTheTerminal;
+  Bar := FindOwnedComponent(FForm, 'BottomBar') as TTyToolWindowBar;
+  AssertFalse(Bar.Collapsed);
+  (FindOwnedComponent(FForm, 'TerminalCloseTabButton') as
+    TTySpeedButton).Click;
+  FForm.Poll;
+  AssertEquals(0, Pages.PageCount);
+  AssertTrue('nothing is left to show', Bar.Collapsed);
+  ShowTheTerminal;
+  AssertEquals('it comes back with a new one', 1, Pages.PageCount);
+end;
+
 initialization
   RegisterTest(TMainFormTerminalTests);
+  RegisterTest(TMainFormShellTabTests);
 
 end.

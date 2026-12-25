@@ -65,6 +65,7 @@ const
   PrefShowOutput = 'build.show-output';
   PrefDebugExceptions = 'debug.stop-on-exceptions';
   PrefDebugIgnored = 'debug.ignored-exceptions';
+  PrefDebugReads = 'debug.read-properties';
   PrefLazarusFolder = 'build.lazarus-folder';
   LazbuildProgram = {$IFDEF WINDOWS}'lazbuild.exe'{$ELSE}'lazbuild'{$ENDIF};
   PrefConfigFolder = 'build.config-folder';
@@ -282,6 +283,10 @@ resourcestring
   PrefDebugExceptionsTitle = 'Stop on exceptions';
   PrefDebugExceptionsDetail = 'The program stops where an exception is ' +
     'raised, also when it is handled.';
+  PrefDebugReadsTitle = 'Read properties through their functions';
+  PrefDebugReadsDetail = 'Opening Properties in the debugger and ' +
+    'watching a property calls the function that reads it, at each stop. ' +
+    'Without it, a click on the line does.';
   PrefDebugIgnoredTitle = 'Exceptions that do not stop';
   PrefDebugIgnoredDetail = 'One class in a line. Its descendants do not ' +
     'stop either.';
@@ -444,7 +449,7 @@ begin
   FBook.Switch(PrefHintSyntax, PrefHintSyntaxTitle, PrefHintSyntaxDetail,
     True);
   FBook.Number(PrefHintLetters, PrefHintLettersTitle, '', 1, 1, 9);
-  FBook.Number(PrefHintDelay, PrefHintDelayTitle, PrefHintDelayDetail, 150,
+  FBook.Number(PrefHintDelay, PrefHintDelayTitle, PrefHintDelayDetail, 0,
     0, 5000);
   FBook.Number(PrefHintInfoDelay, PrefHintInfoDelayTitle,
     PrefHintInfoDelayDetail, 500, 100, 5000);
@@ -466,6 +471,8 @@ begin
     PrefProjectsFolderDetail);
 
   FBook.Page(PageDebugger, PageDebuggerTitle, 'bug');
+  FBook.Switch(PrefDebugReads, PrefDebugReadsTitle, PrefDebugReadsDetail,
+    True);
   FBook.Switch(PrefDebugExceptions, PrefDebugExceptionsTitle,
     PrefDebugExceptionsDetail, True);
   FBook.List(PrefDebugIgnored, PrefDebugIgnoredTitle,

@@ -17,6 +17,8 @@ type
 
   TTyDebugBreakpointState = (dbsUnknown, dbsVerified, dbsPending, dbsFailed);
 
+  TTyAnswerState = (tasWaiting, tasHere, tasRefused, tasGone);
+
   TTyDebugLaunch = record
     ExecutablePath: string;
     Arguments: TStringArray;
@@ -43,20 +45,77 @@ type
 
   TTyDebugFrames = array of TTyDebugFrame;
 
+  TTyDebugLineKind = (dlkValue, dlkProperties, dlkInherited, dlkProperty,
+    dlkElements);
+
   TTyDebugVariable = record
     Name: string;
     TypeName: string;
     Value: string;
     IsParameter: Boolean;
+    Kind: TTyDebugLineKind;
+    RealType: string;
+    Ancestors: TStringArray;
+    Expression: string;
+    Number: Integer;
+    Count: Integer;
+    CanChange: Boolean;
+    Waits: Boolean;
+    Failed: Boolean;
   end;
 
   TTyDebugVariables = array of TTyDebugVariable;
+
+  TTyDebugClass = record
+    Name: string;
+    UnitName_: string;
+  end;
+
+  TTyDebugClasses = array of TTyDebugClass;
+
+  TTyDebugLines = record
+    Lines: TTyDebugVariables;
+    Unknown: TTyDebugClasses;
+  end;
+
+  TTyDebugQuestion = record
+    Expression: string;
+    AsType: string;
+    Reads: Boolean;
+    Calls: Boolean;
+    Whole: Boolean;
+  end;
+
+  TTyDebugOpening = record
+    Number: Integer;
+    First: Integer;
+    Count: Integer;
+    Again: Boolean;
+    Chosen: array of Integer;
+  end;
+
+  TTyDebugProperty = record
+    Name: string;
+    TypeName: string;
+    Reader: string;
+    IsIndexed: Boolean;
+  end;
+
+  TTyDebugProperties = array of TTyDebugProperty;
+
+  TTyDebugDeclaration = record
+    ClassName_: string;
+    Properties: TTyDebugProperties;
+  end;
+
+  TTyDebugDeclarations = array of TTyDebugDeclaration;
 
   TTyDebugBreakpointLine = record
     Line: Integer;
     State: TTyDebugBreakpointState;
     Condition: string;
     PassCount: Integer;
+    Hits: Integer;
   end;
 
   TTyDebugBreakpointLines = array of TTyDebugBreakpointLine;
@@ -96,6 +155,19 @@ function DecodeDebugFrames(const AText: string; out AFrames: TTyDebugFrames;
 function EncodeDebugVariables(const AVariables: TTyDebugVariables): string;
 function DecodeDebugVariables(const AText: string;
   out AVariables: TTyDebugVariables; out AReason: string): Boolean;
+function EncodeDebugLines(const ALines: TTyDebugLines): string;
+function DecodeDebugLines(const AText: string; out ALines: TTyDebugLines;
+  out AReason: string): Boolean;
+function EncodeDebugQuestion(const AQuestion: TTyDebugQuestion): string;
+function DecodeDebugQuestion(const AText: string;
+  out AQuestion: TTyDebugQuestion; out AReason: string): Boolean;
+function EncodeDebugOpening(const AOpening: TTyDebugOpening): string;
+function DecodeDebugOpening(const AText: string;
+  out AOpening: TTyDebugOpening; out AReason: string): Boolean;
+function EncodeDebugDeclarations(
+  const ADeclarations: TTyDebugDeclarations): string;
+function DecodeDebugDeclarations(const AText: string;
+  out ADeclarations: TTyDebugDeclarations; out AReason: string): Boolean;
 function EncodeDebugBreakpointSet(
   const ABreakpoints: TTyDebugBreakpointSet): string;
 function DecodeDebugBreakpointSet(const AText: string;
@@ -130,6 +202,8 @@ const
     'cursor');
   BreakpointStateNames: array[TTyDebugBreakpointState] of string =
     ('unknown', 'verified', 'pending', 'failed');
+  LineKindNames: array[TTyDebugLineKind] of string =
+    ('value', 'properties', 'inherited', 'property', 'elements');
 
 function Utf8Safe(const AText: string): string;
 var
@@ -437,56 +511,336 @@ begin
   end;
 end;
 
+function LineKindFromName(const AName: string): TTyDebugLineKind;
+var
+  Kind: TTyDebugLineKind;
+begin
+  for Kind := Low(TTyDebugLineKind) to High(TTyDebugLineKind) do
+    if LineKindNames[Kind] = AName then
+      Exit(Kind);
+  Result := dlkValue;
+end;
+
+function TextList(const ATexts: TStringArray): TJSONArray;
+var
+  Text: string;
+begin
+  Result := TJSONArray.Create;
+  for Text in ATexts do
+    Result.Add(Utf8Safe(Text));
+end;
+
+function LineObject(const ALine: TTyDebugVariable): TJSONObject;
+begin
+  Result := TJSONObject.Create;
+  Result.Add('name', Utf8Safe(ALine.Name));
+  Result.Add('type', Utf8Safe(ALine.TypeName));
+  Result.Add('value', Utf8Safe(ALine.Value));
+  Result.Add('parameter', ALine.IsParameter);
+  if ALine.Kind <> dlkValue then
+    Result.Add('kind', LineKindNames[ALine.Kind]);
+  if ALine.RealType <> '' then
+    Result.Add('real', Utf8Safe(ALine.RealType));
+  if Length(ALine.Ancestors) > 0 then
+    Result.Add('ancestors', TextList(ALine.Ancestors));
+  if ALine.Expression <> '' then
+    Result.Add('expression', Utf8Safe(ALine.Expression));
+  if ALine.Number <> 0 then
+    Result.Add('number', ALine.Number);
+  if ALine.Count <> 0 then
+    Result.Add('count', ALine.Count);
+  if ALine.CanChange then
+    Result.Add('change', True);
+  if ALine.Waits then
+    Result.Add('waits', True);
+  if ALine.Failed then
+    Result.Add('failed', True);
+end;
+
+function LineOf(AItem: TJSONObject): TTyDebugVariable;
+var
+  Index: Integer;
+  Names: TJSONArray;
+  Reason_: string;
+begin
+  Result := Default(TTyDebugVariable);
+  Result.Name := TextOf(AItem, 'name');
+  Result.TypeName := TextOf(AItem, 'type');
+  Result.Value := TextOf(AItem, 'value');
+  Result.IsParameter := FlagOf(AItem, 'parameter');
+  Result.Kind := LineKindFromName(TextOf(AItem, 'kind'));
+  Result.RealType := TextOf(AItem, 'real');
+  Result.Expression := TextOf(AItem, 'expression');
+  Result.Number := NumberOf(AItem, 'number');
+  Result.Count := NumberOf(AItem, 'count');
+  Result.CanChange := FlagOf(AItem, 'change');
+  Result.Waits := FlagOf(AItem, 'waits');
+  Result.Failed := FlagOf(AItem, 'failed');
+  if not ListOf(AItem, 'ancestors', Names, Reason_) then
+    Exit;
+  SetLength(Result.Ancestors, Names.Count);
+  for Index := 0 to Names.Count - 1 do
+    if Names.Items[Index].JSONType = jtString then
+      Result.Ancestors[Index] := Names.Items[Index].AsString;
+end;
+
 function EncodeDebugVariables(const AVariables: TTyDebugVariables): string;
 var
+  Lines: TTyDebugLines;
+begin
+  Lines := Default(TTyDebugLines);
+  Lines.Lines := AVariables;
+  Result := EncodeDebugLines(Lines);
+end;
+
+function DecodeDebugVariables(const AText: string;
+  out AVariables: TTyDebugVariables; out AReason: string): Boolean;
+var
+  Lines: TTyDebugLines;
+begin
+  Result := DecodeDebugLines(AText, Lines, AReason);
+  AVariables := Lines.Lines;
+end;
+
+function EncodeDebugLines(const ALines: TTyDebugLines): string;
+var
   Document, Item: TJSONObject;
-  Variables: TJSONArray;
   Index: Integer;
+  List: TJSONArray;
 begin
   Document := TJSONObject.Create;
   try
-    Variables := TJSONArray.Create;
-    for Index := 0 to High(AVariables) do
+    List := TJSONArray.Create;
+    for Index := 0 to High(ALines.Lines) do
+      List.Add(LineObject(ALines.Lines[Index]));
+    Document.Add('variables', List);
+    if Length(ALines.Unknown) > 0 then
     begin
-      Item := TJSONObject.Create;
-      Item.Add('name', Utf8Safe(AVariables[Index].Name));
-      Item.Add('type', Utf8Safe(AVariables[Index].TypeName));
-      Item.Add('value', Utf8Safe(AVariables[Index].Value));
-      Item.Add('parameter', AVariables[Index].IsParameter);
-      Variables.Add(Item);
+      List := TJSONArray.Create;
+      for Index := 0 to High(ALines.Unknown) do
+      begin
+        Item := TJSONObject.Create;
+        Item.Add('class', Utf8Safe(ALines.Unknown[Index].Name));
+        Item.Add('unit', Utf8Safe(ALines.Unknown[Index].UnitName_));
+        List.Add(Item);
+      end;
+      Document.Add('unknown', List);
     end;
-    Document.Add('variables', Variables);
     Result := Document.AsJSON;
   finally
     Document.Free;
   end;
 end;
 
-function DecodeDebugVariables(const AText: string;
-  out AVariables: TTyDebugVariables; out AReason: string): Boolean;
+function DecodeDebugLines(const AText: string; out ALines: TTyDebugLines;
+  out AReason: string): Boolean;
 var
   Document, Item: TJSONObject;
-  Variables: TJSONArray;
   Index: Integer;
+  List: TJSONArray;
+  Reason_: string;
 begin
-  AVariables := nil;
+  ALines := Default(TTyDebugLines);
   Result := ParseObject(AText, Document, AReason);
   if not Result then
     Exit;
   try
-    Result := ListOf(Document, 'variables', Variables, AReason);
+    Result := ListOf(Document, 'variables', List, AReason);
     if not Result then
       Exit;
-    SetLength(AVariables, Variables.Count);
-    for Index := 0 to Variables.Count - 1 do
+    SetLength(ALines.Lines, List.Count);
+    for Index := 0 to List.Count - 1 do
     begin
-      Item := ItemObject(Variables, Index);
+      Item := ItemObject(List, Index);
+      if Assigned(Item) then
+        ALines.Lines[Index] := LineOf(Item);
+    end;
+    if not ListOf(Document, 'unknown', List, Reason_) then
+      Exit;
+    SetLength(ALines.Unknown, List.Count);
+    for Index := 0 to List.Count - 1 do
+    begin
+      Item := ItemObject(List, Index);
       if not Assigned(Item) then
         Continue;
-      AVariables[Index].Name := TextOf(Item, 'name');
-      AVariables[Index].TypeName := TextOf(Item, 'type');
-      AVariables[Index].Value := TextOf(Item, 'value');
-      AVariables[Index].IsParameter := FlagOf(Item, 'parameter');
+      ALines.Unknown[Index].Name := TextOf(Item, 'class');
+      ALines.Unknown[Index].UnitName_ := TextOf(Item, 'unit');
+    end;
+  finally
+    Document.Free;
+  end;
+end;
+
+function EncodeDebugQuestion(const AQuestion: TTyDebugQuestion): string;
+var
+  Document: TJSONObject;
+begin
+  Document := TJSONObject.Create;
+  try
+    Document.Add('expression', AQuestion.Expression);
+    Document.Add('as', AQuestion.AsType);
+    Document.Add('reads', AQuestion.Reads);
+    Document.Add('calls', AQuestion.Calls);
+    Document.Add('whole', AQuestion.Whole);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugQuestion(const AText: string;
+  out AQuestion: TTyDebugQuestion; out AReason: string): Boolean;
+var
+  Document: TJSONObject;
+begin
+  AQuestion := Default(TTyDebugQuestion);
+  AReason := '';
+  Result := True;
+  AQuestion.Expression := AText;
+  if Copy(AText, 1, 1) <> '{' then
+    Exit;
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    AQuestion.Expression := TextOf(Document, 'expression');
+    AQuestion.AsType := TextOf(Document, 'as');
+    AQuestion.Reads := FlagOf(Document, 'reads');
+    AQuestion.Calls := FlagOf(Document, 'calls');
+    AQuestion.Whole := FlagOf(Document, 'whole');
+  finally
+    Document.Free;
+  end;
+end;
+
+function EncodeDebugOpening(const AOpening: TTyDebugOpening): string;
+var
+  Document: TJSONObject;
+  Index: Integer;
+  List: TJSONArray;
+begin
+  Document := TJSONObject.Create;
+  try
+    Document.Add('number', AOpening.Number);
+    Document.Add('first', AOpening.First);
+    Document.Add('count', AOpening.Count);
+    Document.Add('again', AOpening.Again);
+    List := TJSONArray.Create;
+    for Index in AOpening.Chosen do
+      List.Add(Index);
+    Document.Add('chosen', List);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugOpening(const AText: string;
+  out AOpening: TTyDebugOpening; out AReason: string): Boolean;
+var
+  Document: TJSONObject;
+  Index: Integer;
+  List: TJSONArray;
+begin
+  AOpening := Default(TTyDebugOpening);
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    Result := ListOf(Document, 'chosen', List, AReason);
+    if not Result then
+      Exit;
+    AOpening.Number := NumberOf(Document, 'number');
+    AOpening.First := NumberOf(Document, 'first');
+    AOpening.Count := NumberOf(Document, 'count');
+    AOpening.Again := FlagOf(Document, 'again');
+    SetLength(AOpening.Chosen, List.Count);
+    for Index := 0 to List.Count - 1 do
+      if List.Items[Index].JSONType = jtNumber then
+        AOpening.Chosen[Index] := List.Items[Index].AsInteger;
+  finally
+    Document.Free;
+  end;
+end;
+
+function EncodeDebugDeclarations(
+  const ADeclarations: TTyDebugDeclarations): string;
+var
+  Document, Item, Named: TJSONObject;
+  Index, Place: Integer;
+  List, Names: TJSONArray;
+begin
+  Document := TJSONObject.Create;
+  try
+    List := TJSONArray.Create;
+    for Index := 0 to High(ADeclarations) do
+    begin
+      Item := TJSONObject.Create;
+      Item.Add('class', Utf8Safe(ADeclarations[Index].ClassName_));
+      Names := TJSONArray.Create;
+      for Place := 0 to High(ADeclarations[Index].Properties) do
+      begin
+        Named := TJSONObject.Create;
+        Named.Add('name', Utf8Safe(
+          ADeclarations[Index].Properties[Place].Name));
+        Named.Add('type', Utf8Safe(
+          ADeclarations[Index].Properties[Place].TypeName));
+        Named.Add('reader', Utf8Safe(
+          ADeclarations[Index].Properties[Place].Reader));
+        Named.Add('indexed',
+          ADeclarations[Index].Properties[Place].IsIndexed);
+        Names.Add(Named);
+      end;
+      Item.Add('properties', Names);
+      List.Add(Item);
+    end;
+    Document.Add('classes', List);
+    Result := Document.AsJSON;
+  finally
+    Document.Free;
+  end;
+end;
+
+function DecodeDebugDeclarations(const AText: string;
+  out ADeclarations: TTyDebugDeclarations; out AReason: string): Boolean;
+var
+  Document, Item, Named: TJSONObject;
+  Index, Place: Integer;
+  List, Names: TJSONArray;
+  Reason_: string;
+begin
+  ADeclarations := nil;
+  Result := ParseObject(AText, Document, AReason);
+  if not Result then
+    Exit;
+  try
+    Result := ListOf(Document, 'classes', List, AReason);
+    if not Result then
+      Exit;
+    SetLength(ADeclarations, List.Count);
+    for Index := 0 to List.Count - 1 do
+    begin
+      Item := ItemObject(List, Index);
+      if not Assigned(Item) then
+        Continue;
+      ADeclarations[Index].ClassName_ := TextOf(Item, 'class');
+      if not ListOf(Item, 'properties', Names, Reason_) then
+        Continue;
+      SetLength(ADeclarations[Index].Properties, Names.Count);
+      for Place := 0 to Names.Count - 1 do
+      begin
+        Named := ItemObject(Names, Place);
+        if not Assigned(Named) then
+          Continue;
+        ADeclarations[Index].Properties[Place].Name :=
+          TextOf(Named, 'name');
+        ADeclarations[Index].Properties[Place].TypeName :=
+          TextOf(Named, 'type');
+        ADeclarations[Index].Properties[Place].Reader :=
+          TextOf(Named, 'reader');
+        ADeclarations[Index].Properties[Place].IsIndexed :=
+          FlagOf(Named, 'indexed');
+      end;
     end;
   finally
     Document.Free;
@@ -513,6 +867,8 @@ begin
         Item.Add('condition', Utf8Safe(ABreakpoints.Lines[Index].Condition));
       if ABreakpoints.Lines[Index].PassCount > 0 then
         Item.Add('pass', ABreakpoints.Lines[Index].PassCount);
+      if ABreakpoints.Lines[Index].Hits > 0 then
+        Item.Add('hits', ABreakpoints.Lines[Index].Hits);
       Lines.Add(Item);
     end;
     Document.Add('lines', Lines);
@@ -549,6 +905,7 @@ begin
         BreakpointStateFromName(TextOf(Item, 'state'));
       ABreakpoints.Lines[Index].Condition := TextOf(Item, 'condition');
       ABreakpoints.Lines[Index].PassCount := NumberOf(Item, 'pass');
+      ABreakpoints.Lines[Index].Hits := NumberOf(Item, 'hits');
     end;
   finally
     Document.Free;
@@ -649,12 +1006,22 @@ function DecodeDebugValue(const AText: string; out AValue: TTyDebugValue;
   out AReason: string): Boolean;
 var
   Document: TJSONObject;
+  Lines: TTyDebugLines;
 begin
   AValue := Default(TTyDebugValue);
   Result := ParseObject(AText, Document, AReason);
   if not Result then
     Exit;
   try
+    if Assigned(Document.Find('variables')) then
+    begin
+      Result := DecodeDebugLines(AText, Lines, AReason);
+      if not Result or (Length(Lines.Lines) = 0) then
+        Exit;
+      AValue.Value := Lines.Lines[0].Value;
+      AValue.TypeName := Lines.Lines[0].TypeName;
+      Exit;
+    end;
     AValue.Value := TextOf(Document, 'value');
     AValue.TypeName := TextOf(Document, 'type');
   finally

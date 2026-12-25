@@ -83,6 +83,7 @@ type
     procedure TheRightToggleShowsOnlyWithARightWindow;
     procedure NoViewRepeatsItsContainersTitle;
     procedure TheEditorAreaHasNoTitle;
+    procedure ABarHasNoSecondEdgeToDrag;
     procedure ThePanelsThatHoldTheWorkbenchAreSquare;
     procedure TheRightSideBarStartsEmptyAndHidden;
     procedure SearchIsOnTheLeftAndRefactorPreviewIsTransient;
@@ -106,7 +107,7 @@ implementation
 
 uses
   ATSynEdit_Scrollbar, tyControls.ScrollBar, tyControls.Controller,
-  tyControls.Menu;
+  tyControls.Menu, tyControls.Splitter;
 
 type
   TTyStyledControlAccess = class(TTyCustomControl);
@@ -800,6 +801,30 @@ begin
   finally
     Rounded.Free;
   end;
+end;
+
+procedure TMainFormShellTests.ABarHasNoSecondEdgeToDrag;
+var
+  Bottom, Editor_, Left_, Status: TControl;
+  Index: Integer;
+  Surface: TWinControl;
+begin
+  FForm.Show;
+  Application.ProcessMessages;
+  Left_ := Named('LeftBar') as TControl;
+  Bottom := Named('BottomBar') as TControl;
+  Editor_ := Named('EditorHost') as TControl;
+  Status := Named('StatusBarControl') as TControl;
+  Surface := Left_.Parent;
+  for Index := 0 to Surface.ControlCount - 1 do
+    AssertFalse(Surface.Controls[Index].Name + ' stands beside a bar that ' +
+      'is dragged by its own edge', Surface.Controls[Index] is TTySplitter);
+  AssertEquals('nothing between the left bar and the editor',
+    Left_.ClientToScreen(Point(Left_.Width, 0)).X,
+    Editor_.ClientToScreen(Point(0, 0)).X);
+  AssertEquals('nor between the panel and the status bar',
+    Bottom.ClientToScreen(Point(0, Bottom.Height)).Y,
+    Status.ClientToScreen(Point(0, 0)).Y);
 end;
 
 procedure TMainFormShellTests.TheEditorAreaHasNoTitle;

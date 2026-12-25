@@ -67,6 +67,7 @@ type
     procedure HideOutcome;
     procedure ShowOutcome(const AText: string; ACanUndo: Boolean);
     procedure ShowReplace(AShown: Boolean);
+    procedure Forget;
     procedure AwaitReport;
     procedure LeaveOutTheRest;
     procedure ShowReport(const AReport: TTyWorkspaceSearchReport;
@@ -225,6 +226,13 @@ function TTySearchFrame.KeyOf(AHit: Integer): string;
 begin
   Result := Format('%s:%d:%d', [FReport.Results[AHit].Path,
     FReport.Results[AHit].Line, FReport.Results[AHit].Column]);
+end;
+
+procedure TTySearchFrame.Forget;
+begin
+  FLeftOut.Clear;
+  HideOutcome;
+  ShowReport(Default(TTyWorkspaceSearchReport), '');
 end;
 
 procedure TTySearchFrame.AwaitReport;

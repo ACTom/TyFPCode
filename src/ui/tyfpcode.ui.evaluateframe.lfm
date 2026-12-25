@@ -1,0 +1,87 @@
+object TyEvaluateFrame: TTyEvaluateFrame
+  Left = 0
+  Height = 360
+  Top = 0
+  Width = 560
+  ClientHeight = 360
+  ClientWidth = 560
+  TabOrder = 0
+  object QuestionRow: TTyPanel
+    Left = 0
+    Height = 44
+    Top = 0
+    Width = 560
+    Align = alTop
+    Caption = ''
+    StyleClass = 'square'
+    TabOrder = 0
+    object EvaluateButton: TTyButton
+      Left = 452
+      Height = 28
+      Top = 8
+      Width = 96
+      Align = alRight
+      BorderSpacing.Top = 8
+      BorderSpacing.Right = 12
+      BorderSpacing.Bottom = 8
+      Caption = 'Evaluate'
+      TabOrder = 1
+    end
+    object ExpressionCombo: TTyMRUComboBox
+      Left = 12
+      Height = 28
+      Top = 8
+      Width = 432
+      Align = alClient
+      BorderSpacing.Left = 12
+      BorderSpacing.Top = 8
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 8
+      TabOrder = 0
+    end
+  end
+  object ResultPanel: TTyPanel
+    Left = 0
+    Height = 272
+    Top = 44
+    Width = 560
+    Align = alClient
+    Caption = ''
+    StyleClass = 'plain'
+    TabOrder = 1
+  end
+  object ButtonRow: TTyPanel
+    Left = 0
+    Height = 44
+    Top = 316
+    Width = 560
+    Align = alBottom
+    Caption = ''
+    StyleClass = 'square'
+    TabOrder = 2
+    object CloseButton: TTyButton
+      Left = 452
+      Height = 28
+      Top = 8
+      Width = 96
+      Align = alRight
+      BorderSpacing.Top = 8
+      BorderSpacing.Right = 12
+      BorderSpacing.Bottom = 8
+      Caption = 'Close'
+      TabOrder = 1
+    end
+    object WatchButton: TTyButton
+      Left = 344
+      Height = 28
+      Top = 8
+      Width = 100
+      Align = alRight
+      BorderSpacing.Top = 8
+      BorderSpacing.Right = 8
+      BorderSpacing.Bottom = 8
+      Caption = 'Add Watch'
+      TabOrder = 0
+    end
+  end
+end

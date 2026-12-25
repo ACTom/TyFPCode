@@ -496,6 +496,7 @@ type
     procedure ToggleBreakpointAddsAndRemovesALine;
     procedure DebuggingNeedsABuiltProgram;
     procedure DebuggingLaunchesTheBuiltProgramWithItsBreakpoints;
+    procedure ABreakpointOfTheOldProjectIsNotSentForTheNew;
     procedure AStopOpensTheFileAtItsLineAndAsksForTheStackAndLocals;
     procedure TheDebuggedProgramsOutputReachesTheRunChannel;
     procedure StoppingDebuggingTerminatesTheAdapter;
@@ -5785,6 +5786,33 @@ begin
   AssertTrue('the controller is debugging', FController.Debugging);
 end;
 
+procedure TControllerTests.ABreakpointOfTheOldProjectIsNotSentForTheNew;
+var
+  Breakpoints: TTyDebugBreakpointSet;
+  Index: Integer;
+  Reason: string;
+begin
+  BuildHelloForDebugging;
+  FController.ToggleBreakpoint(SourcePath('hello.lpr'), 3);
+  AssertTrue('debugging starts', FController.StartDebugging);
+  AssertTrue('with the breakpoint', DebugRequest(0).Verb = dbgBreakpoints);
+  FeedDebug(dbeNone, '', 0, DebugRequest(DebugAdapterRunner.Written.Count -
+    1).Correlation);
+  FController.LeaveWorkspace;
+  DebugAdapterRunner.QueueExit(0);
+  FController.Poll;
+  AssertFalse('it ends with its project', FController.Debugging);
+  BuildHelloForDebugging;
+  AssertTrue('debugging starts again', FController.StartDebugging);
+  for Index := 0 to DebugAdapterRunner.Written.Count - 1 do
+    if DebugRequest(Index).Verb = dbgBreakpoints then
+    begin
+      AssertTrue(DecodeDebugBreakpointSet(DebugRequest(Index).Payload,
+        Breakpoints, Reason));
+      AssertEquals('no line of the old one', 0, Length(Breakpoints.Lines));
+    end;
+end;
+
 procedure TControllerTests.AStopOpensTheFileAtItsLineAndAsksForTheStackAndLocals;
 var
   Stop: TTyDebugStop;
@@ -5799,6 +5827,7 @@ begin
   Stop.Reason := dsrBreakpoint;
   Stop.FileName := SourcePath('hello.lpr');
   Stop.Line := 4;
+  FController.DebugValues.Locals.IsShown := True;
   FeedDebug(dbeStopped, EncodeDebugStop(Stop), 1);
   AssertTrue('the session stops', FController.DebugState = dcsStopped);
   AssertTrue('the file is the document', SameFileName(

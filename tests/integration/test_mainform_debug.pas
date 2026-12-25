@@ -7,8 +7,7 @@ interface
 uses
   Classes, SysUtils, Controls, LCLType, fpcunit, testregistry, ATSynEdit,
   ATSynEdit_Commands,
-  tyControls.ToolWindows, tyControls.ValueListEditor, tyControls.Grid,
-  tyControls.MRUComboBox, tyControls.ToolBar,
+  tyControls.ToolWindows, tyControls.TreeView, tyControls.ToolBar,
   tyfpcode.core.settings, tyfpcode.core.workspace, tyfpcode.mainform, tyfpcode.app.commands,
   tyfpcode.app.controller, tyfpcode.debug.client, tyfpcode.ui.debugframe,
   tyfpcode.ui.editormarks,
@@ -121,7 +120,7 @@ var
 begin
   Deadline := GetTickCount64 + DebugTimeoutMs;
   while ((Length(FForm.Controller.DebugFrames) = 0) or
-    (Length(FForm.Controller.DebugVariables) = 0)) and
+    (Length(FForm.Controller.DebugValues.Locals.Roots) = 0)) and
     (GetTickCount64 < Deadline) do
   begin
     FForm.Poll;
@@ -150,12 +149,14 @@ begin
   AssertTrue('its view is a designer frame', Assigned(FForm.DebugFrame));
   AssertTrue('inside the tool window',
     FForm.DebugFrame.Parent = TTyToolWindow(Window));
-  AssertTrue('locals in a value list', FForm.DebugFrame.VariablesEditor is
-    TTyValueListEditor);
-  AssertTrue('the stack in a grid', FForm.DebugFrame.StackGrid is
-    TTyDrawGrid);
-  AssertTrue('expressions in a history combo',
-    FForm.DebugFrame.ExpressionCombo is TTyMRUComboBox);
+  AssertTrue('locals in a tree that opens',
+    FForm.DebugFrame.Locals.ValuesTree is TTyTreeView);
+  AssertEquals('with a name, a value and a type', 3,
+    FForm.DebugFrame.Locals.ValuesTree.Header.Columns.Count);
+  AssertTrue('watches in another',
+    FForm.DebugFrame.Watch.ValuesTree is TTyTreeView);
+  AssertTrue('the stack in a tree with columns',
+    FForm.DebugFrame.StackTree is TTyTreeView);
   AssertTrue('commands on a toolbar', FForm.DebugFrame.DebugToolBar is
     TTyToolBar);
   AssertFalse('stepping waits for a session',
@@ -270,24 +271,25 @@ begin
     FForm.DebugFrame.StackCellText(0, 0),
     Pos('WORK', UpperCase(FForm.DebugFrame.StackCellText(0, 0))) > 0);
   AssertEquals('one grid row a frame', Length(FForm.Controller.DebugFrames),
-    FForm.DebugFrame.StackGrid.RowCount);
+    FForm.DebugFrame.StackCount);
   Names := '';
-  for Index := 0 to FForm.DebugFrame.VariablesEditor.RowCount - 1 do
-    Names := Names + UpperCase(FForm.DebugFrame.VariablesEditor.Keys[Index]) +
+  for Index in FForm.Controller.DebugValues.Locals.Roots do
+    Names := Names + UpperCase(FForm.DebugFrame.Locals.CellText(Index, 0)) +
       ' ';
   AssertTrue('the locals show the parameter and the local: ' + Names,
     (Pos('ACOUNT', Names) > 0) and (Pos('TOTAL', Names) > 0));
-  FForm.DebugFrame.ExpressionCombo.Text := 'ACount * 3';
-  FForm.EvaluateDebugExpressionForTest;
+  FForm.Controller.AddWatch('ACount * 3');
   Deadline := GetTickCount64 + DebugTimeoutMs;
-  while (FForm.DebugFrame.ValueLabel.Caption = '') and
+  while (FForm.DebugFrame.Watch.CellText(
+    FForm.Controller.DebugValues.Watched.Roots[0], 1) = '') and
     (GetTickCount64 < Deadline) do
   begin
     FForm.Poll;
     Sleep(10);
   end;
   AssertEquals('an expression evaluates in the view', '12',
-    Trim(FForm.DebugFrame.ValueLabel.Caption));
+    FForm.DebugFrame.Watch.CellText(
+    FForm.Controller.DebugValues.Watched.Roots[0], 1));
   FForm.DebugFrame.StepOverButton.Click;
   Deadline := GetTickCount64 + DebugTimeoutMs;
   while (FForm.Controller.DebugStop.Line = Line) and

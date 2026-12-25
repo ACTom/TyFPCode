@@ -75,6 +75,7 @@ type
     destructor Destroy; override;
     procedure Bind(AFrame: TTySourceControlFrame);
     procedure SetCodeFont(const AName: string; ASize: Integer);
+    procedure LeaveRepository;
     procedure Follow(ASnapshot: TTyRepositorySnapshot; const AKey: string);
     procedure Poll;
     procedure ShowPage(const AId: string);
@@ -258,6 +259,14 @@ begin
     FDesk.Root := ASnapshot.Root;
     FDesk.Follow(AKey);
   end;
+  RefreshBar;
+end;
+
+procedure TTyVcsDesk.LeaveRepository;
+begin
+  FSnapshot := nil;
+  ForgetPages;
+  FDesk.Root := '';
   RefreshBar;
 end;
 

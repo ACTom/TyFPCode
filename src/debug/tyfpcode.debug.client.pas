@@ -23,16 +23,14 @@ type
     Expression: string;
     Frame: Integer;
     Peeks: Boolean;
-    Watches: Boolean;
+    Keeps: Boolean;
   end;
 
-  TTyDebugWatch = record
-    Expression: string;
-    Value: TTyDebugValue;
+  TTyDebugKeptAnswer = record
+    Correlation: Int64;
+    Lines: TTyDebugLines;
     Error: string;
   end;
-
-  TTyDebugWatches = array of TTyDebugWatch;
 
   TTyDebugClient = class
   private
@@ -40,13 +38,12 @@ type
     FBreakpoints: array of TTyDebugClientBreakpoints;
     FBuffer: string;
     FChanges: Integer;
-    FEvaluation: TTyDebugValue;
-    FEvaluationError: string;
-    FEvaluationExpression: string;
-    FPeeked: TTyDebugValue;
+    FPeeked: TTyDebugVariable;
     FPeekedExpression: string;
+    FDeclaredCount: Integer;
     FExitCode: Integer;
     FFrames: TTyDebugFrames;
+    FKept: array of TTyDebugKeptAnswer;
     FNextCorrelation: Int64;
     FExceptions: TTyDebugExceptions;
     FExceptionsKnown: Boolean;
@@ -63,14 +60,10 @@ type
     FStop: TTyDebugStop;
     FStopEpoch: Int64;
     FTerminating: Boolean;
-    FVariables: TTyDebugVariables;
-    FVariablesFrame: Integer;
-    FWatched: TTyDebugWatches;
     FSetCount: Integer;
     FRunToError: string;
     FRunToFailures: Integer;
     FSetError: string;
-    procedure NoteWatched(const AExpression, APayload, AError: string);
     function GetActive: Boolean;
     procedure HandleChunk(Sender: TObject; const AText: UTF8String;
       AIsStdErr: Boolean);
@@ -85,6 +78,7 @@ type
     procedure ApplyBreakpointStates(const APayload: string);
     procedure HandleEvent(const AResponse: TTyDebugResponse);
     procedure NoteRunTo(const AError: string);
+    procedure KeepAnswer(const AResponse: TTyDebugResponse);
     procedure HandleAnswer(const AResponse: TTyDebugResponse);
   public
     constructor Create(const AProcesses: ITyProcessFactory;
@@ -98,9 +92,6 @@ type
     procedure SetExceptions(const AExceptions: TTyDebugExceptions);
     procedure RunTo(const AFileName: string; ALine: Integer);
     procedure SetValue(const AExpression, AValue: string; AFrame: Integer);
-    procedure Watch(const AExpression: string; AFrame: Integer);
-    function TryWatched(const AExpression: string;
-      out AWatch: TTyDebugWatch): Boolean;
     procedure Continue_;
     procedure StepOver;
     procedure StepInto;
@@ -108,27 +99,29 @@ type
     procedure Pause;
     procedure Terminate;
     procedure RequestStack;
-    procedure RequestVariables(AFrame: Integer);
-    procedure Evaluate(const AExpression: string; AFrame: Integer);
     procedure Peek(const AExpression: string; AFrame: Integer);
     procedure Poll;
+    function AskValues(AVerb: TTyDebugVerb; const APayload: string;
+      AFrame: Integer): Int64;
+    function TakeValues(ACorrelation: Int64; out ALines: TTyDebugLines;
+      out AReason: string): TTyAnswerState;
+    procedure Declare(const ADeclared: TTyDebugDeclarations);
+    function BreakpointHits(const AFileName: string;
+      ALine: Integer): Integer;
     function BreakpointState(const AFileName: string;
       ALine: Integer): TTyDebugBreakpointState;
     property Active: Boolean read GetActive;
     property Changes: Integer read FChanges;
-    property Evaluation: TTyDebugValue read FEvaluation;
-    property EvaluationError: string read FEvaluationError;
-    property EvaluationExpression: string read FEvaluationExpression;
-    property Peeked: TTyDebugValue read FPeeked;
+    property Peeked: TTyDebugVariable read FPeeked;
     property PeekedExpression: string read FPeekedExpression;
+    property DeclaredCount: Integer read FDeclaredCount;
     property ExitCode: Integer read FExitCode;
     property Frames: TTyDebugFrames read FFrames;
     property Reason: string read FReason;
+    property SessionId: string read FSessionId;
     property State: TTyDebugClientState read FState;
     property Stop: TTyDebugStop read FStop;
     property StopEpoch: Int64 read FStopEpoch;
-    property Variables: TTyDebugVariables read FVariables;
-    property VariablesFrame: Integer read FVariablesFrame;
     property SetCount: Integer read FSetCount;
     property SetError: string read FSetError;
     property RunToError: string read FRunToError;
@@ -140,6 +133,7 @@ implementation
 resourcestring
   DebugClientAdapterDiedFormat =
     'the debug adapter stopped unexpectedly (exit code %d).';
+  DebugClientNoReason = 'the debugger gave no reason.';
   DebugClientStartFailed = 'the debug adapter could not start: ';
 
 const
@@ -220,7 +214,7 @@ begin
   FPending[Slot].Expression := '';
   FPending[Slot].Frame := AFrame;
   FPending[Slot].Peeks := False;
-  FPending[Slot].Watches := False;
+  FPending[Slot].Keeps := False;
   if AVerb = dbgEvaluate then
     FPending[Slot].Expression := APayload;
 end;
@@ -288,16 +282,11 @@ begin
   FBuffer := '';
   FPending := nil;
   FFrames := nil;
-  FVariables := nil;
   FStop := Default(TTyDebugStop);
   FStopEpoch := 0;
   FExitCode := 0;
   FTerminating := False;
   FRunnerExited := False;
-  FEvaluation := Default(TTyDebugValue);
-  FEvaluationError := '';
-  FEvaluationExpression := '';
-  FWatched := nil;
   FSetError := '';
   Inc(DebugClientSessions);
   FSessionId := DebugClientSessionPrefix + IntToStr(DebugClientSessions);
@@ -374,42 +363,6 @@ begin
     Send(dbgSetValue, EncodeDebugAssignment(AExpression, AValue), AFrame);
 end;
 
-procedure TTyDebugClient.Watch(const AExpression: string; AFrame: Integer);
-begin
-  if (FState = dcsStopped) and
-    (Send(dbgEvaluate, AExpression, AFrame) > 0) then
-    FPending[High(FPending)].Watches := True;
-end;
-
-procedure TTyDebugClient.NoteWatched(const AExpression, APayload,
-  AError: string);
-var
-  At: Integer;
-  Reason_: string;
-begin
-  At := 0;
-  while (At < Length(FWatched)) and
-    (FWatched[At].Expression <> AExpression) do
-    Inc(At);
-  if At = Length(FWatched) then
-    SetLength(FWatched, At + 1);
-  FWatched[At].Expression := AExpression;
-  FWatched[At].Error := AError;
-  FWatched[At].Value := Default(TTyDebugValue);
-  if AError = '' then
-    DecodeDebugValue(APayload, FWatched[At].Value, Reason_);
-end;
-
-function TTyDebugClient.TryWatched(const AExpression: string;
-  out AWatch: TTyDebugWatch): Boolean;
-begin
-  for AWatch in FWatched do
-    if AWatch.Expression = AExpression then
-      Exit(True);
-  AWatch := Default(TTyDebugWatch);
-  Result := False;
-end;
-
 procedure TTyDebugClient.SetBreakpoints(const AFileName: string;
   const ALines: TTyDebugBreakpointLines);
 var
@@ -477,18 +430,6 @@ begin
     Send(dbgStack, '', 0);
 end;
 
-procedure TTyDebugClient.RequestVariables(AFrame: Integer);
-begin
-  if FState = dcsStopped then
-    Send(dbgVariables, '', AFrame);
-end;
-
-procedure TTyDebugClient.Evaluate(const AExpression: string; AFrame: Integer);
-begin
-  if FState = dcsStopped then
-    Send(dbgEvaluate, AExpression, AFrame);
-end;
-
 procedure TTyDebugClient.Peek(const AExpression: string; AFrame: Integer);
 begin
   FPeekedExpression := '';
@@ -511,7 +452,10 @@ begin
   for Index := 0 to High(States.Lines) do
     for Known := 0 to High(FBreakpoints[At].Lines) do
       if FBreakpoints[At].Lines[Known].Line = States.Lines[Index].Line then
+      begin
         FBreakpoints[At].Lines[Known].State := States.Lines[Index].State;
+        FBreakpoints[At].Lines[Known].Hits := States.Lines[Index].Hits;
+      end;
 end;
 
 procedure TTyDebugClient.HandleEvent(const AResponse: TTyDebugResponse);
@@ -526,13 +470,14 @@ begin
         FStop := Stop_;
         FStopEpoch := AResponse.StopEpoch;
         FFrames := nil;
-        FVariables := nil;
+        FKept := nil;
         FState := dcsStopped;
       end;
     dbeExited:
       begin
         if not DecodeDebugExitCode(AResponse.Payload, FExitCode, Reason_) then
           FExitCode := 0;
+        FFrames := nil;
         FState := dcsExited;
       end;
     dbeBreakpoints:
@@ -550,29 +495,31 @@ end;
 
 procedure TTyDebugClient.HandleAnswer(const AResponse: TTyDebugResponse);
 var
+  Lines: TTyDebugLines;
   Pending: TTyDebugPendingRequest;
   Reason_: string;
 begin
   if not TakePending(AResponse.Correlation, Pending) then
     Exit;
+  if Pending.Keeps then
+  begin
+    if AResponse.StopEpoch = FStopEpoch then
+      KeepAnswer(AResponse);
+    Exit;
+  end;
   if Pending.Peeks then
   begin
     FPeekedExpression := Pending.Expression;
-    FPeeked := Default(TTyDebugValue);
+    FPeeked := Default(TTyDebugVariable);
     if (AResponse.Outcome = dbgOk) and
-      (AResponse.StopEpoch = FStopEpoch) then
-      DecodeDebugValue(AResponse.Payload, FPeeked, Reason_);
+      (AResponse.StopEpoch = FStopEpoch) and
+      DecodeDebugLines(AResponse.Payload, Lines, Reason_) and
+      (Length(Lines.Lines) > 0) then
+      FPeeked := Lines.Lines[0];
     Exit;
   end;
-  if Pending.Watches then
-  begin
-    if AResponse.StopEpoch = FStopEpoch then
-      if AResponse.Outcome = dbgOk then
-        NoteWatched(Pending.Expression, AResponse.Payload, '')
-      else
-        NoteWatched(Pending.Expression, '', AResponse.Reason);
-    Exit;
-  end;
+  if (Pending.Verb = dbgDeclared) and (AResponse.Outcome = dbgOk) then
+    Inc(FDeclaredCount);
   if Pending.Verb = dbgSetValue then
   begin
     Inc(FSetCount);
@@ -585,18 +532,9 @@ begin
   begin
     if Pending.Verb = dbgRunTo then
       NoteRunTo(AResponse.Reason);
-    if Pending.Verb = dbgEvaluate then
-    begin
-      FEvaluationExpression := Pending.Expression;
-      FEvaluationError := AResponse.Reason;
-      FEvaluation := Default(TTyDebugValue);
-    end
-    else
-    begin
-      FReason := AResponse.Reason;
-      if Pending.Verb = dbgLaunch then
-        FState := dcsFailed;
-    end;
+    FReason := AResponse.Reason;
+    if Pending.Verb = dbgLaunch then
+      FState := dcsFailed;
     Exit;
   end;
   case Pending.Verb of
@@ -609,17 +547,6 @@ begin
     dbgStack:
       if AResponse.StopEpoch = FStopEpoch then
         DecodeDebugFrames(AResponse.Payload, FFrames, Reason_);
-    dbgVariables:
-      if AResponse.StopEpoch = FStopEpoch then
-        if DecodeDebugVariables(AResponse.Payload, FVariables, Reason_) then
-          FVariablesFrame := Pending.Frame;
-    dbgEvaluate:
-      if AResponse.StopEpoch = FStopEpoch then
-      begin
-        FEvaluationExpression := Pending.Expression;
-        FEvaluationError := '';
-        DecodeDebugValue(AResponse.Payload, FEvaluation, Reason_);
-      end;
     dbgBreakpoints:
       ApplyBreakpointStates(AResponse.Payload);
   end;
@@ -666,6 +593,75 @@ begin
     FPending := nil;
     Changed;
   end;
+end;
+
+procedure TTyDebugClient.KeepAnswer(const AResponse: TTyDebugResponse);
+var
+  Kept: TTyDebugKeptAnswer;
+begin
+  Kept := Default(TTyDebugKeptAnswer);
+  Kept.Correlation := AResponse.Correlation;
+  if AResponse.Payload <> '' then
+    DecodeDebugLines(AResponse.Payload, Kept.Lines, Kept.Error);
+  if AResponse.Outcome <> dbgOk then
+    Kept.Error := AResponse.Reason;
+  if (AResponse.Outcome <> dbgOk) and (Kept.Error = '') then
+    Kept.Error := DebugClientNoReason;
+  FKept := Concat(FKept, [Kept]);
+end;
+
+function TTyDebugClient.AskValues(AVerb: TTyDebugVerb;
+  const APayload: string; AFrame: Integer): Int64;
+begin
+  Result := 0;
+  if FState <> dcsStopped then
+    Exit;
+  Result := Send(AVerb, APayload, AFrame);
+  if Result > 0 then
+    FPending[High(FPending)].Keeps := True;
+end;
+
+function TTyDebugClient.TakeValues(ACorrelation: Int64;
+  out ALines: TTyDebugLines; out AReason: string): TTyAnswerState;
+var
+  Index: Integer;
+begin
+  ALines := Default(TTyDebugLines);
+  AReason := '';
+  for Index := 0 to High(FKept) do
+    if FKept[Index].Correlation = ACorrelation then
+    begin
+      ALines := FKept[Index].Lines;
+      AReason := FKept[Index].Error;
+      Delete(FKept, Index, 1);
+      if AReason <> '' then
+        Exit(tasRefused);
+      Exit(tasHere);
+    end;
+  for Index := 0 to High(FPending) do
+    if FPending[Index].Correlation = ACorrelation then
+      Exit(tasWaiting);
+  Result := tasGone;
+end;
+
+procedure TTyDebugClient.Declare(const ADeclared: TTyDebugDeclarations);
+begin
+  if FState = dcsStopped then
+    Send(dbgDeclared, EncodeDebugDeclarations(ADeclared), 0);
+end;
+
+function TTyDebugClient.BreakpointHits(const AFileName: string;
+  ALine: Integer): Integer;
+var
+  At, Index: Integer;
+begin
+  Result := 0;
+  At := BreakpointIndex(AFileName);
+  if At < 0 then
+    Exit;
+  for Index := 0 to High(FBreakpoints[At].Lines) do
+    if FBreakpoints[At].Lines[Index].Line = ALine then
+      Exit(FBreakpoints[At].Lines[Index].Hits);
 end;
 
 function TTyDebugClient.BreakpointState(const AFileName: string;

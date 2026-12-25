@@ -10,7 +10,7 @@ uses
   tyfpcode.ui.designcanvas, tyfpcode.design.scene,
   tyControls.Form, tyControls.Panel, tyControls.Button, tyControls.GlyphButtons,
   tyControls.Menu, tyControls.Edit, tyControls.ComboBox, tyControls.ListBox,
-  tyControls.Splitter, tyControls.StatusBar, tyControls.Memo,
+  tyControls.StatusBar, tyControls.Memo,
   tyControls.ActivityIndicator, tyControls.Types,
   tyControls.ToolWindows, tyControls.ToolWindows.Manager, tyControls.TreeView,
   tyControls.Icons.Lucide, tyControls.PageControl, tyControls.TabSheet,
@@ -32,7 +32,7 @@ uses
   tyfpcode.ui.designdesk, tyfpcode.app.designerpackages,
   tyfpcode.ui.designerpackages,
   tyfpcode.ui.objectinspector, tyfpcode.ui.componentpalette,
-  tyfpcode.term.session,
+  tyControls.DropButtons, tyfpcode.term.session, tyfpcode.term.shells,
   tyfpcode.term.tabs,
   tyfpcode.term.tools,
   tyfpcode.vcs.merge, tyfpcode.vcs.snapshot, tyfpcode.vcs.gitrunner,
@@ -196,7 +196,6 @@ type
     FRelaunchOffered: Boolean;
     FRelaunchRequested: Boolean;
     FRelaunching: Boolean;
-    FOutputSplitter: TTySplitter;
     FProjectsFrame: TTyProjectsFrame;
     FRunBar: TTyRunBarFrame;
     FChoiceFor: string;
@@ -205,7 +204,6 @@ type
       Project, Name: string;
       Kind: TTyProjectNodeKind;
     end;
-    FProjectSplitter: TTySplitter;
     FProjectView: TTyProjectView;
     FRenameAwaiting: TTyRenameStep;
     FRenameClosing: Boolean;
@@ -243,7 +241,11 @@ type
     FTerminalBehindConPty: Boolean;
     FToolchainAnnounced: Boolean;
     FTerminalTabs: TTyTerminalTabList;
-    FTerminalNewButton: TTySpeedButton;
+    FTerminalNewButton: TTyDropDownButton;
+    FTerminalMenu: TTyPopupMenu;
+    FTerminalLeftEmpty: Boolean;
+    FTerminalShells: TTyShellProfileArray;
+    FTerminalToClose: Integer;
     FTerminalCloseButton: TTySpeedButton;
     FTerminalRenameEdit: TTyEdit;
     FTerminalRenameButton: TTySpeedButton;
@@ -380,6 +382,9 @@ type
     FDefinitionLinkLine: Integer;
     FDefinitionLinkStart: Integer;
     FDebugFrame: TTyRunDebugFrame;
+    FDebugWidth: Integer;
+    FSideWidth: Integer;
+    FShownBefore: TTyCustomToolWindow;
     FEditorDesk: TTyEditorDesk;
     FSymbolDesk: TTySymbolDesk;
     FVcsDesk: TTyVcsDesk;
@@ -389,6 +394,7 @@ type
     FTestingFrame: TTyTestingFrame;
     FTestingWin: TTyToolWindow;
     FVcsOperation: string;
+    FSwitching: Boolean;
     FSourceFolder: string;
     FSourceRoot: string;
     FDebugViewChanges: Integer;
@@ -417,6 +423,14 @@ type
     procedure HandleToolWindowMoved(Sender: TObject; AWindow: TTyCustomToolWindow;
       ASourceBar: TTyCustomToolWindowBar; AOldIndex: Integer);
     procedure HandleBottomBarChange(Sender: TObject);
+    procedure HandleLeftBarChange(Sender: TObject);
+    procedure HandleDebugAsk(Sender: TObject);
+    procedure RevealDebugWindow(Sender: TObject);
+    procedure HandleDebugColumns(Sender: TObject);
+    procedure ChooseDebugFrame(AIndex: Integer);
+    procedure ReadDebugWidth;
+    procedure TakeDebugWidth;
+    function DebugViewIsShown: Boolean;
     procedure HandleLeftBarCollapseChange(Sender: TObject);
     procedure HandleRightBarCollapseChange(Sender: TObject);
     function GetTerminalOpen: Boolean;
@@ -460,6 +474,8 @@ type
     procedure SaveSession;
     procedure AnnounceDiscoveredToolchain;
     procedure AfterDocumentOpened(const APath: string);
+    function LeaveProjectFor(const APath: string): Boolean;
+    procedure ReleaseWorkspace;
     procedure AfterProjectOpened(const APath: string);
     procedure AfterGroupOpened(const APath: string);
     procedure AfterPackageOpened(const APath: string);
@@ -651,6 +667,14 @@ type
     procedure TakeSettingsOfTheFile;
     procedure RunAutoSave;
     function ShellProfile: TTyShellProfile;
+    procedure StartTerminal(const AShell: TTyShellProfile);
+    procedure StartFirstTerminal;
+    procedure CloseTerminal(AIndex: Integer);
+    procedure CloseEndedTerminals;
+    procedure FollowTerminals;
+    procedure HandleTerminalMenu(Sender: TObject);
+    procedure HandleTerminalShell(Sender: TObject);
+    procedure HandleTerminalDefault(Sender: TObject);
     procedure AskCommand(const AId: string; var AState: TTyCommandState);
     procedure FillMenuList(const AList: string; out AItems: TTyMenuListItems);
     procedure PickFromMenuList(const AList, AId: string);
@@ -776,9 +800,6 @@ type
     procedure HandleDebugStepIntoClick(Sender: TObject);
     procedure HandleDebugStepOutClick(Sender: TObject);
     procedure HandleDebugStopClick(Sender: TObject);
-    procedure HandleDebugFrameSelect(Sender: TObject; ACol, ARow: Integer);
-    procedure HandleDebugExpressionKey(Sender: TObject; var Key: Word;
-      Shift: TShiftState);
     procedure HandleCodeGutterClick(Sender: TObject; ABand: Integer;
       ALineNum: Integer; var AHandled: Boolean);
     procedure HandleCodeEditorMouseMove(Sender: TObject; Shift: TShiftState;
@@ -791,7 +812,6 @@ type
     procedure ShowDefinitionLink(X, Y: Integer);
     procedure HideDefinitionLink;
     procedure ToggleBreakpointAtCaret;
-    procedure EvaluateDebugExpression;
     procedure RefreshDebug;
     procedure RefreshDebugMarks;
     function DebugStateText: string;
@@ -869,6 +889,7 @@ type
     procedure RefreshSplitViews;
     procedure ShowSplitEditor(AEditor: TATSynEdit; AShown: Boolean);
     function SplitRevisionKey: string;
+    function DebugNeedsEverything: Boolean;
     procedure HandleAnswerTimer(Sender: TObject);
     procedure HandleActionWanted(Sender: TObject);
     procedure ExpectAnswer;
@@ -955,11 +976,12 @@ type
     procedure FilterCommandCenter(const AQuery: string);
     function RelaunchOpenPath: string;
     procedure ClickGutterForTest(ALine: Integer);
-    procedure EvaluateDebugExpressionForTest;
     property DebugFrame: TTyRunDebugFrame read FDebugFrame;
     property EditorDesk: TTyEditorDesk read FEditorDesk;
     property VcsDesk: TTyVcsDesk read FVcsDesk;
     property SymbolDesk: TTySymbolDesk read FSymbolDesk;
+    procedure OpenCreatedProject(const APath: string);
+    function WorkspaceRoot: string;
     property DebugDesk: TTyDebugDesk read FDebugDesk;
     property ProjectsFrame: TTyProjectsFrame read FProjectsFrame;
     property GroupDesk: TTyGroupDesk read FGroupDesk;
@@ -1032,7 +1054,6 @@ type
       const AColor: string);
     procedure SetTerminalTabIconForTest(AIndex: Integer;
       const AIcon: string);
-    procedure OpenTerminalTabInForTest(const ADir: string);
     procedure SetTerminalRenameTextForTest(const AText: string);
     function StatusTextForTest: string;
     function StatusItemText(AItem: TTyStatusItem): string;
@@ -1207,6 +1228,9 @@ const
   DefinitionLinkTag = 7302;
 
 resourcestring
+  TerminalDefaultShell = 'Default Shell';
+  SwitchWhileRunningFormat = 'Something is still running or being ' +
+    'debugged: %s'#10'Stop it and open the other project?';
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
   DebugWindowCaption = 'Run and Debug';
   TestingWindowCaption = 'Testing';
@@ -1254,8 +1278,6 @@ resourcestring
   KeepMineUnavailable = 'Available while the active file has changed on disk.';
   MergeFromDiskUnavailable =
     'Available while a change on disk does not overlap your edits.';
-  TerminalClosedSuffix =
-    ' is not open. Use the Terminal action to start a session.';
 
 implementation
 
@@ -1407,6 +1429,8 @@ const
   MainFormCommandLineMissingFormat =
     'The file named on the command line was not found: %s';
   AnswerIntervalMs = 10;
+  DefaultDebugWidth = 360;
+  DefaultSideWidth = 240;
   PollIntervalMs = 50;
   SearchNoticeAfterMs = 300;
   SettingsLookMs = 1000;
@@ -1894,7 +1918,7 @@ var
 begin
   FAutoSave := TTyAutoSave.Create;
   Names := nil;
-  for Profile in TTyShellProfiles.Detect do
+  for Profile in DetectShells do
     Names := Concat(Names, [Profile.Name]);
   FPreferences := TTyPreferences.Create(FSettings, Names);
   FPreferenceStore := FPreferences;
@@ -1904,16 +1928,121 @@ begin
 end;
 
 function TMainForm.ShellProfile: TTyShellProfile;
+begin
+  Result := ShellNamed(DetectShells, FPreferences.Value(PrefShell));
+end;
+
+procedure TMainForm.StartTerminal(const AShell: TTyShellProfile);
+var
+  ErrorText: string;
+begin
+  if not Assigned(FTerminalTabs) then
+    Exit;
+  FTerminalLeftEmpty := False;
+  FTerminalSession := FTerminalTabs.AddSession(AShell,
+    TerminalDefaultCols, TerminalDefaultRows, 0, CreateTerminalProvider,
+    TerminalInheritDirectory);
+  FTerminalTabs.RenameActive(AShell.Name);
+  RefreshTerminalTabStrip;
+  if not FTerminalSession.Open(True, ErrorText) then
+  begin
+    NoteWorkbenchOutput(ErrorText);
+    PushTerminalOutput(RawByteString(ErrorText + #13#10));
+  end;
+  RefreshTerminal;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.StartFirstTerminal;
+begin
+  if not FTerminalControl.IsVisible then
+    FTerminalLeftEmpty := False
+  else if (FTerminalTabs.Count = 0) and not FTerminalLeftEmpty then
+    StartTerminal(ShellProfile);
+end;
+
+procedure TMainForm.CloseTerminal(AIndex: Integer);
+begin
+  if (AIndex < 0) or (AIndex >= FTerminalTabs.Count) then
+    Exit;
+  FTerminalTabs.CloseAt(AIndex);
+  SyncActiveTerminal;
+  if FTerminalTabs.Count = 0 then
+  begin
+    FTerminalLeftEmpty := True;
+    if (FBottomBar.ActiveWindow = FTerminalWin) and
+      not FBottomBar.Collapsed then
+      TogglePanel;
+  end;
+  RefreshTerminalTabStrip;
+  RefreshTerminal;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.CloseEndedTerminals;
+var
+  Code, Index: Integer;
+begin
+  for Index := FTerminalTabs.Count - 1 downto 0 do
+    if FTerminalTabs.IsTabExited(Index) and
+      FTerminalTabs.Tabs[Index].TryGetExitCode(Code) and (Code = 0) then
+      CloseTerminal(Index);
+end;
+
+procedure TMainForm.FollowTerminals;
 var
   Index: Integer;
-  Profiles: TTyShellProfileArray;
 begin
-  Profiles := TTyShellProfiles.Detect;
-  Index := TTyShellProfiles.FindByName(Profiles,
-    FPreferences.Value(PrefShell));
-  if Index < 0 then
-    Index := 0;
-  Result := Profiles[Index];
+  Index := FTerminalToClose;
+  FTerminalToClose := -1;
+  CloseTerminal(Index);
+  StartFirstTerminal;
+  RefreshTerminal;
+  CloseEndedTerminals;
+end;
+
+procedure TMainForm.HandleTerminalMenu(Sender: TObject);
+var
+  Chosen: string;
+  Choices, Item: TMenuItem;
+  Shell: TTyShellProfile;
+begin
+  FTerminalShells := DetectShells;
+  Chosen := ShellProfile.Name;
+  FTerminalMenu.Items.Clear;
+  for Shell in FTerminalShells do
+  begin
+    Item := TMenuItem.Create(FTerminalMenu);
+    Item.Caption := Shell.Name;
+    Item.OnClick := @HandleTerminalShell;
+    FTerminalMenu.Items.Add(Item);
+  end;
+  Item := TMenuItem.Create(FTerminalMenu);
+  Item.Caption := '-';
+  FTerminalMenu.Items.Add(Item);
+  Choices := TMenuItem.Create(FTerminalMenu);
+  Choices.Caption := TerminalDefaultShell;
+  FTerminalMenu.Items.Add(Choices);
+  for Shell in FTerminalShells do
+  begin
+    Item := TMenuItem.Create(FTerminalMenu);
+    Item.Caption := Shell.Name;
+    Item.RadioItem := True;
+    Item.Checked := Shell.Name = Chosen;
+    Item.OnClick := @HandleTerminalDefault;
+    Choices.Add(Item);
+  end;
+end;
+
+procedure TMainForm.HandleTerminalShell(Sender: TObject);
+begin
+  StartTerminal(FTerminalShells[(Sender as TMenuItem).MenuIndex]);
+end;
+
+procedure TMainForm.HandleTerminalDefault(Sender: TObject);
+begin
+  FPreferences.Put(PrefShell,
+    FTerminalShells[(Sender as TMenuItem).MenuIndex].Name);
 end;
 
 procedure TMainForm.WriteSettingsSoon;
@@ -1949,6 +2078,9 @@ begin
   FDebugDesk := TTyDebugDesk.Create(Self, @FocusedEditor, [FCodeEditor,
     FSecondEditor, FThirdEditor], FDebugFrame);
   FDebugDesk.OnGo := @GoToPlace;
+  FDebugDesk.OnChooseFrame := @ChooseDebugFrame;
+  FDebugDesk.OnAsk := @HandleDebugAsk;
+  FDebugDesk.OnReveal := @RevealDebugWindow;
   FDebugDesk.OnIgnore := @IgnoreException;
   FDebugDesk.OnLaunch := @HandleRunToLaunch;
   FDebugDesk.Bind(FController);
@@ -2073,6 +2205,9 @@ begin
       end;
     PrefConfigFolder:
       FController.UsePrimaryConfig(FPreferences.Value(PrefConfigFolder));
+    PrefDebugReads:
+      FController.DebugValues.ReadsProperties :=
+        FPreferences.Flag(PrefDebugReads);
     PrefDebugExceptions, PrefDebugIgnored:
       ApplyDebugExceptions;
     PrefEncoding:
@@ -2103,6 +2238,7 @@ begin
   ApplyPreference(PrefMenuIcons);
   ApplyPreference(PrefEncoding);
   ApplyPreference(PrefDebugIgnored);
+  ApplyPreference(PrefDebugReads);
   ApplyPreference(PrefBuildFirst);
   if FPreferences.Value(PrefConfigFolder) <> '' then
     ApplyPreference(PrefConfigFolder);
@@ -2890,6 +3026,7 @@ procedure TMainForm.StoreLayout;
 begin
   if not Assigned(FLayout) or not Assigned(FSettings) then
     Exit;
+  TakeDebugWidth;
   FSettings.LayoutBottomPage := FLayout.ActivePage;
   FSettings.LayoutBottomCollapsed := FLayout.BottomCollapsed;
   FSettings.LayoutLeftCollapsed := FLayout.LeftCollapsed;
@@ -3078,14 +3215,9 @@ begin
 end;
 
 procedure TMainForm.ApplyLayout;
-var
-  BottomHidden: Boolean;
 begin
   if not Assigned(FLayout) then
     Exit;
-  BottomHidden := FLayout.BottomCollapsed;
-  FOutputSplitter.Visible := not BottomHidden;
-  FProjectSplitter.Visible := not FLayout.LeftCollapsed;
   if Assigned(FCodeHost) then
     FCodeHost.Align := alClient;
   if Assigned(FRefactorPreviewWin) and
@@ -3094,16 +3226,16 @@ begin
   FBottomBarBusy := True;
   try
   if Assigned(FBottomBar) and Assigned(FOutputWin) then
-    if (FLayout.ActivePage = LayoutPageOutput) and not BottomHidden then
+    if (FLayout.ActivePage = LayoutPageOutput) and not FLayout.BottomCollapsed then
       FBottomBar.ActiveWindow := FOutputWin;
   if Assigned(FBottomBar) and Assigned(FProblemsWin) then
-    if (FLayout.ActivePage = LayoutPageProblems) and not BottomHidden then
+    if (FLayout.ActivePage = LayoutPageProblems) and not FLayout.BottomCollapsed then
       FBottomBar.ActiveWindow := FProblemsWin;
   if Assigned(FBottomBar) and Assigned(FTerminalWin) then
-    if (FLayout.ActivePage = LayoutPageTerminal) and not BottomHidden then
+    if (FLayout.ActivePage = LayoutPageTerminal) and not FLayout.BottomCollapsed then
       FBottomBar.ActiveWindow := FTerminalWin;
   if Assigned(FBottomBar) and Assigned(FTasksWin) then
-    if (FLayout.ActivePage = LayoutPageTasks) and not BottomHidden then
+    if (FLayout.ActivePage = LayoutPageTasks) and not FLayout.BottomCollapsed then
       FBottomBar.ActiveWindow := FTasksWin;
   finally
     FBottomBarBusy := False;
@@ -3133,7 +3265,11 @@ begin
   if FLayout.BottomCollapsed then
     FLayout.ToggleBottom;
   if Assigned(FBottomBar) and Assigned(BottomWindowForPage(APageId)) then
+  begin
     FBottomBar.ActiveWindow := BottomWindowForPage(APageId);
+    if FBottomBar.Collapsed then
+      TogglePanel;
+  end;
   ApplyLayout;
   StoreLayout;
 end;
@@ -3262,16 +3398,6 @@ begin
   FProblemsFrame.CopyItem.OnClick := @HandleProblemCopy;
   FProblemsFrame.AddUnitItem.OnClick := @HandleProblemAddUnit;
 
-  FOutputSplitter := TTySplitter.Create(Self);
-  FOutputSplitter.Name := 'OutputSplitter';
-  FOutputSplitter.Caption := '';
-  FOutputSplitter.Parent := Surface;
-  FOutputSplitter.Height := 5;
-  FOutputSplitter.Top := FStatusBar.Top - FOutputSplitter.Height;
-  FOutputSplitter.Align := alBottom;
-  FOutputSplitter.MinSize := 120;
-
-
   FTasksFrame := TTyTasksFrame.Create(Self);
   FTasksFrame.Name := 'TasksFrame';
   FTasksFrame.Parent := Surface;
@@ -3293,8 +3419,7 @@ begin
   FDebugFrame.StepIntoButton.OnClick := @HandleDebugStepIntoClick;
   FDebugFrame.StepOutButton.OnClick := @HandleDebugStepOutClick;
   FDebugFrame.DebugStopButton.OnClick := @HandleDebugStopClick;
-  FDebugFrame.StackGrid.OnClickCell := @HandleDebugFrameSelect;
-  FDebugFrame.ExpressionCombo.OnKeyDown := @HandleDebugExpressionKey;
+  FDebugFrame.OnColumns := @HandleDebugColumns;
   FSourceControlFrame := TTySourceControlFrame.Create(Self);
   FSourceControlFrame.Name := 'SourceControlFrame';
   FSourceControlFrame.Parent := Surface;
@@ -3329,14 +3454,6 @@ begin
   FFilesFrame.Parent := Surface;
   FFilesFrame.Align := alClient;
   FFilesFrame.OnOpenFile := @HandleFilesOpen;
-
-  FProjectSplitter := TTySplitter.Create(Self);
-  FProjectSplitter.Name := 'ProjectSplitter';
-  FProjectSplitter.Caption := '';
-  FProjectSplitter.Parent := Surface;
-  FProjectSplitter.Align := alLeft;
-  FProjectSplitter.MinSize := 120;
-
 
   FSearchFrame := TTySearchFrame.Create(Self);
   FSearchFrame.Name := 'SearchFrame';
@@ -3662,13 +3779,11 @@ begin
   HookHints(FThirdEditor);
 
   FOutlineView := FOutlineFrame.View;
-  TerminalProfile := ShellProfile;
   FTerminalTabs := TTyTerminalTabList.Create;
+  FTerminalToClose := -1;
   TerminalProvider := CreateTerminalProvider;
   FTerminalBehindConPty :=
     Pos(TerminalConPtyProviderKind, TerminalProvider.ProviderKind) > 0;
-  FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
-    TerminalDefaultCols, TerminalDefaultRows, 0, TerminalProvider);
   FTerminalWasOpen := False;
   FTerminalTranscript := '';
   FTasksView := FTasksFrame.View;
@@ -3766,6 +3881,7 @@ begin
   FLeftBar.OnCollapse := @HandleLeftBarCollapseChange;
   FLeftBar.OnExpand := @HandleLeftBarCollapseChange;
   FLeftBar.TabStop := True;
+  FLeftBar.OnChange := @HandleLeftBarChange;
   FLeftBar.OnMouseUp := @HandleLeftBarMouseUp;
   FLeftBar.OnKeyDown := @HandleLeftBarKeyDown;
   FManageMenu := TTyPopupMenu.Create(Self);
@@ -3915,15 +4031,17 @@ begin
   FTerminalPages.OnTabClose := @HandleTerminalPageClose;
   FTerminalPages.OnChanging := @HandleTerminalPageChanging;
   FTerminalPages.OnReorder := @HandleTerminalPageReorder;
-  FTerminalNewButton := TTySpeedButton.Create(Self);
+  FTerminalMenu := TTyPopupMenu.Create(Self);
+  FTerminalMenu.Name := 'TerminalShellMenu';
+  FTerminalNewButton := TTyDropDownButton.Create(Self);
   FTerminalNewButton.Name := 'TerminalNewTabButton';
-  FTerminalNewButton.Caption := '';
+  FTerminalNewButton.Caption := '+';
+  FTerminalNewButton.DropDownMenu := FTerminalMenu;
+  FTerminalNewButton.OnDropDown := @HandleTerminalMenu;
   FTerminalNewButton.Parent := ActionsHost;
-  FTerminalNewButton.Width := 24;
+  FTerminalNewButton.Width := 44;
   FTerminalNewButton.Height := 22;
   FTerminalNewButton.StyleClass := 'ghost';
-  GiveToolIcon(FTerminalNewButton, 'plus');
-  FTerminalNewButton.ShowCaption := False;
   FTerminalNewButton.Hint := 'New terminal';
   FTerminalNewButton.ShowHint := True;
   FTerminalNewButton.AutoSize := False;
@@ -3997,8 +4115,6 @@ begin
     (FTerminalControl as tyControls.Terminal.TTyTerminalView).Core.WindowsPty :=
       TerminalPty;
   end;
-  PushTerminalOutput(RawByteString('Terminal (' +
-    FTerminalSession.SessionLabel + ')' + TerminalClosedSuffix + #13#10));
   while FSearchWin.ControlCount > 0 do
     FSearchWin.Controls[0].Free;
   FSearchFrame.Parent := FSearchWin;
@@ -4078,6 +4194,7 @@ begin
     if Pos('|leftActive=OutlineWin|', FSettings.ToolWindowLayout) > 0 then
       FLeftBar.ActiveWindow := FFilesWin;
   end;
+  ReadDebugWidth;
   RestoreExplorerSections;
   ReadDesignOptions;
   ApplyPreferences;
@@ -5204,7 +5321,16 @@ end;
 procedure TMainForm.ResetToolWindowLayout;
 begin
   if Assigned(FToolMgr) then
+  begin
     FToolMgr.ResetLayout;
+    FDebugWidth := DefaultDebugWidth;
+    FSideWidth := DefaultSideWidth;
+    FShownBefore := FLeftBar.ActiveWindow;
+    if FShownBefore = FDebugWin then
+      FLeftBar.ExpandedSize := FDebugWidth
+    else
+      FLeftBar.ExpandedSize := FSideWidth;
+  end;
   if Assigned(FExplorerSections) then
   begin
     FExplorerSections.Sections.OnLayoutChanged := nil;
@@ -5309,19 +5435,6 @@ begin
   if not Assigned(FTerminalTabs) then
     Exit;
   FTerminalTabs.SetTabIcon(AIndex, AIcon);
-  RefreshTerminalTabStrip;
-end;
-
-procedure TMainForm.OpenTerminalTabInForTest(const ADir: string);
-var
-  TerminalProfile: TTyShellProfile;
-begin
-  if not Assigned(FTerminalTabs) then
-    Exit;
-  TerminalProfile := ShellProfile;
-  FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
-    TerminalDefaultCols, TerminalDefaultRows, 0,
-    CreateTerminalProvider, ADir);
   RefreshTerminalTabStrip;
 end;
 
@@ -6054,8 +6167,69 @@ begin
   Result := OpenDocument(Path);
 end;
 
+function TMainForm.LeaveProjectFor(const APath: string): Boolean;
+var
+  Index: Integer;
+begin
+  Result := True;
+  if not FWorkspace.IsOpen or FController.IsOpenHere(APath) or
+    not FController.CanReadProject(APath) then
+    Exit;
+  if FController.HasProjects then
+  begin
+    if (FController.Debugging or FController.HasActiveOperations) and
+      not FDialogs.AskConfirmation(Format(SwitchWhileRunningFormat,
+      [FController.ActiveOperationNames])) then
+      Exit(False);
+    SaveSession;
+    FSwitching := True;
+    try
+      for Index := FEditorTabs.Count - 1 downto 0 do
+        if (FEditorTabs[Index].Kind <> etkWelcome) and
+          not CloseTab(Index) then
+          Exit(False);
+    finally
+      FSwitching := False;
+    end;
+  end
+  else
+    SaveSession;
+  ReleaseWorkspace;
+end;
+
+function TMainForm.WorkspaceRoot: string;
+begin
+  Result := FWorkspace.Root;
+end;
+
+procedure TMainForm.ReleaseWorkspace;
+begin
+  FController.LeaveWorkspace;
+  FreeAndNil(FJournal);
+  FreeAndNil(FSession);
+  FreeAndNil(FSourceRefresh);
+  FSourceFolder := '';
+  FSourceRoot := '';
+  FVcsDesk.LeaveRepository;
+  FSearchFrame.Forget;
+  FreeAndNil(FPlaces);
+  FPlaces := TTyPlaceHistory.Create;
+  FWorkspace.Close;
+end;
+
+procedure TMainForm.OpenCreatedProject(const APath: string);
+begin
+  if FController.GroupPath <> '' then
+    FController.AddToGroup(APath);
+  OpenDocument(APath);
+end;
+
 function TMainForm.OpenDocument(const APath: string): Boolean;
 begin
+  if (SameText(ExtractFileExt(APath), GroupFileExtension) or
+    SameText(ExtractFileExt(APath), ProjectFileExtension)) and
+    not LeaveProjectFor(APath) then
+    Exit(False);
   if SameText(ExtractFileExt(APath), GroupFileExtension) then
   begin
     Result := FController.OpenGroup(APath);
@@ -6903,7 +7077,8 @@ begin
     FFindBar.CloseBar;
     Exit;
   end;
-  if (ActiveControl is TATSynEdit) and FHints.HandleKey(Key, Shift) then
+  if ((ActiveControl is TATSynEdit) or (Key = VK_ESCAPE) and
+    FHints.TipTakesEscape) and FHints.HandleKey(Key, Shift) then
     Exit;
   if DispatchBoundKey(Key, Shift) then
     Key := 0;
@@ -7039,7 +7214,7 @@ begin
   else if AWindow = FSourceControlWin then
     Result := FSourceControlFrame.MessageMemo
   else if AWindow = FDebugWin then
-    Result := FDebugFrame.VariablesEditor
+    Result := FDebugFrame.FirstTree
   else if AWindow = FTestingWin then
     Result := FTestingFrame.FirstControl
   else if AWindow = FProjectWin then
@@ -8710,7 +8885,7 @@ var
   Groups: TStringList;
   Index: Integer;
 begin
-  if not Assigned(FSession) or not Assigned(FController) then
+  if FSwitching or not Assigned(FSession) or not Assigned(FController) then
     Exit;
   FSession.Capture(FController.Documents);
   FSession.CaptureNotes(SessionNoteEncoding, FController.KeptCodings);
@@ -8925,7 +9100,7 @@ begin
   if Path <> '' then
   begin
     NoteProjectsFolder(Path);
-    OpenDocument(Path);
+    OpenCreatedProject(Path);
   end;
   if FController.ProjectRevision <> FSeenProjectRevision then
   begin
@@ -9476,16 +9651,19 @@ end;
 procedure TMainForm.HandleDebugStepOverClick(Sender: TObject);
 begin
   FController.DebugStepOver;
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleDebugStepIntoClick(Sender: TObject);
 begin
   FController.DebugStepInto;
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleDebugStepOutClick(Sender: TObject);
 begin
   FController.DebugStepOut;
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleDebugStopClick(Sender: TObject);
@@ -9493,38 +9671,89 @@ begin
   FController.StopDebugging;
 end;
 
-procedure TMainForm.HandleDebugFrameSelect(Sender: TObject; ACol,
-  ARow: Integer);
-begin
-  if ARow <> FController.DebugFrame then
-    FController.SelectDebugFrame(ARow);
-end;
-
-procedure TMainForm.HandleDebugExpressionKey(Sender: TObject; var Key: Word;
-  Shift: TShiftState);
-begin
-  if (Key = VK_RETURN) and (Shift = []) then
-  begin
-    Key := 0;
-    EvaluateDebugExpression;
-  end;
-end;
-
-procedure TMainForm.EvaluateDebugExpression;
+procedure TMainForm.ChooseDebugFrame(AIndex: Integer);
 var
-  Expression: string;
+  Frames: TTyDebugFrames;
 begin
-  Expression := Trim(FDebugFrame.ExpressionCombo.Text);
-  if Expression = '' then
+  Frames := FController.DebugFrames;
+  if (AIndex < 0) or (AIndex > High(Frames)) then
     Exit;
-  FDebugFrame.ExpressionCombo.AddToHistory(Expression);
-  FDebugFrame.ShowEvaluation('');
-  FController.DebugEvaluate(Expression);
+  if AIndex <> FController.DebugFrame then
+  begin
+    FController.SelectDebugFrame(AIndex);
+    ExpectAnswer;
+  end;
+  FDebugFrame.ShowFrames(Frames, AIndex);
+  if (Frames[AIndex].Line > 0) and FileExists(Frames[AIndex].FileName) then
+    GoToPlace(Frames[AIndex].FileName, Frames[AIndex].Line);
 end;
 
-procedure TMainForm.EvaluateDebugExpressionForTest;
+procedure TMainForm.RevealDebugWindow(Sender: TObject);
 begin
-  EvaluateDebugExpression;
+  RevealSideWindow(FDebugWin, nil);
+end;
+
+procedure TMainForm.HandleDebugAsk(Sender: TObject);
+begin
+  ExpectAnswer;
+end;
+
+procedure TMainForm.HandleDebugColumns(Sender: TObject);
+begin
+  FSettings.DebugColumns := FDebugFrame.Columns;
+  StoreLayout;
+end;
+
+procedure TMainForm.TakeDebugWidth;
+begin
+  if not Assigned(FDebugWin) or (FDebugWin.Parent <> FLeftBar) or
+    (FDebugWidth = 0) then
+    Exit;
+  if FLeftBar.ActiveWindow = FDebugWin then
+    FDebugWidth := FLeftBar.ExpandedSize
+  else
+    FSideWidth := FLeftBar.ExpandedSize;
+  FSettings.DebugWidth := IntToStr(FDebugWidth) + ',' +
+    IntToStr(FSideWidth);
+end;
+
+procedure TMainForm.ReadDebugWidth;
+var
+  Parts: TStringArray;
+begin
+  FDebugWidth := DefaultDebugWidth;
+  FSideWidth := FLeftBar.ExpandedSize;
+  Parts := FSettings.DebugWidth.Split([',']);
+  if Length(Parts) = 2 then
+  begin
+    FDebugWidth := StrToIntDef(Parts[0], FDebugWidth);
+    if FLeftBar.ActiveWindow = FDebugWin then
+      FSideWidth := StrToIntDef(Parts[1], DefaultSideWidth);
+  end;
+  FShownBefore := FLeftBar.ActiveWindow;
+  FDebugFrame.Columns := FSettings.DebugColumns;
+end;
+
+procedure TMainForm.HandleLeftBarChange(Sender: TObject);
+var
+  Before: TTyCustomToolWindow;
+begin
+  Before := FShownBefore;
+  FShownBefore := FLeftBar.ActiveWindow;
+  if (Before = FShownBefore) or (FDebugWidth = 0) then
+    Exit;
+  if Before = FDebugWin then
+  begin
+    FDebugWidth := FLeftBar.ExpandedSize;
+    FLeftBar.ExpandedSize := FSideWidth;
+  end
+  else if FShownBefore = FDebugWin then
+  begin
+    FSideWidth := FLeftBar.ExpandedSize;
+    FLeftBar.ExpandedSize := FDebugWidth;
+  end;
+  if not FToolWindowsLoading then
+    StoreLayout;
 end;
 
 procedure TMainForm.ToggleBreakpointAtCaret;
@@ -9674,14 +9903,15 @@ begin
 end;
 
 procedure TMainForm.RefreshDebug;
-var
-  Evaluation: string;
 begin
   if not Assigned(FDebugFrame) then
     Exit;
   RefreshDebugMarks;
   if Assigned(FDebugDesk) then
+  begin
+    FDebugDesk.IsInSight := DebugViewIsShown;
     FDebugDesk.Refresh;
+  end;
   if (FController.DebugChanges = FDebugViewChanges) and
     (FController.DebugState = FDebugViewState) then
     Exit;
@@ -9689,13 +9919,18 @@ begin
   FDebugViewState := FController.DebugState;
   FDebugFrame.ShowState(DebugStateText, FController.Debugging,
     FController.DebugState = dcsRunning, FController.DebugState = dcsStopped);
-  FDebugFrame.ShowVariables(FController.DebugVariables);
   FDebugFrame.ShowFrames(FController.DebugFrames, FController.DebugFrame);
-  if FController.DebugEvaluationError <> '' then
-    Evaluation := FController.DebugEvaluationError
-  else
-    Evaluation := FController.DebugEvaluation.Value;
-  FDebugFrame.ShowEvaluation(Evaluation);
+end;
+
+function TMainForm.DebugViewIsShown: Boolean;
+var
+  Bar: TTyCustomToolWindowBar;
+begin
+  Result := True;
+  if not (FDebugWin.Parent is TTyCustomToolWindowBar) then
+    Exit;
+  Bar := TTyCustomToolWindowBar(FDebugWin.Parent);
+  Result := not Bar.Collapsed and (Bar.ActiveWindow = FDebugWin);
 end;
 
 function TMainForm.DispatchBoundKey(AKey: Word;
@@ -9713,27 +9948,9 @@ begin
 end;
 
 procedure TMainForm.HandleTerminalClick(Sender: TObject);
-var
-  ErrorText: string;
-  TerminalProfile: TTyShellProfile;
 begin
-  if not Assigned(FTerminalSession) then
-  begin
-    TerminalProfile := ShellProfile;
-    FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
-      TerminalDefaultCols, TerminalDefaultRows, 0,
-      CreateTerminalProvider, TerminalInheritDirectory);
-    RefreshTerminalTabStrip;
-  end;
-  if FTerminalSession.IsOpen then
-    Exit;
-  if not FTerminalSession.Open(True, ErrorText) then
-  begin
-    NoteWorkbenchOutput(ErrorText);
-    PushTerminalOutput(RawByteString(ErrorText + #13#10));
-  end;
-  RefreshTerminal;
-  RefreshCommandState;
+  if FTerminalTabs.Count = 0 then
+    StartTerminal(ShellProfile);
 end;
 
 procedure TMainForm.SyncActiveTerminal;
@@ -9747,13 +9964,8 @@ end;
 function TMainForm.TerminalInheritDirectory: string;
 begin
   Result := '';
-  if not Assigned(FTerminalTabs) then
-    Exit;
-  if not Assigned(FTerminalTabs.Active) then
-    Exit;
-  if FTerminalTabs.Active.WorkingDirectory = '' then
-    Exit;
-  Result := FTerminalTabs.Active.WorkingDirectory;
+  if FWorkspace.IsOpen then
+    Result := FWorkspace.Root;
 end;
 
 procedure TMainForm.RefreshTerminalTabStrip;
@@ -9804,25 +10016,8 @@ begin
 end;
 
 procedure TMainForm.HandleTerminalNewTabClick(Sender: TObject);
-var
-  ErrorText: string;
-  TerminalProfile: TTyShellProfile;
 begin
-  if not Assigned(FTerminalTabs) then
-    Exit;
-  TerminalProfile := ShellProfile;
-  FTerminalSession := FTerminalTabs.AddSession(TerminalProfile,
-    TerminalDefaultCols, TerminalDefaultRows, 0,
-    CreateTerminalProvider, TerminalInheritDirectory);
-  RefreshTerminalTabStrip;
-  if not FTerminalSession.IsOpen then
-    if not FTerminalSession.Open(True, ErrorText) then
-    begin
-      NoteWorkbenchOutput(ErrorText);
-      PushTerminalOutput(RawByteString(ErrorText + #13#10));
-    end;
-  RefreshTerminal;
-  RefreshCommandState;
+  StartTerminal(ShellProfile);
 end;
 
 procedure TMainForm.HandleDocumentPageChanging(Sender: TObject;
@@ -9873,14 +10068,8 @@ begin
     Exit;
   if not Assigned(FTerminalTabs) then
     Exit;
-  if (AIndex < 0) or (AIndex >= FTerminalTabs.Count) then
-    Exit;
-  FTerminalTabs.SwitchTo(AIndex);
-  FTerminalTabs.CloseActive;
-  SyncActiveTerminal;
-  RefreshTerminalTabStrip;
-  RefreshTerminal;
-  RefreshCommandState;
+  AllowClose := False;
+  FTerminalToClose := AIndex;
 end;
 
 procedure TMainForm.HandleTerminalPageReorder(Sender: TObject;
@@ -9983,13 +10172,8 @@ end;
 
 procedure TMainForm.HandleTerminalCloseTabClick(Sender: TObject);
 begin
-  if not Assigned(FTerminalTabs) or (FTerminalTabs.Count = 0) then
-    Exit;
-  FTerminalTabs.CloseActive;
-  SyncActiveTerminal;
-  RefreshTerminalTabStrip;
-  RefreshTerminal;
-  RefreshCommandState;
+  if Assigned(FTerminalTabs) then
+    CloseTerminal(FTerminalTabs.ActiveIndex);
 end;
 
 procedure TMainForm.HandleTerminalRenameClick(Sender: TObject);
@@ -9999,6 +10183,9 @@ begin
   if not Assigned(FTerminalRenameEdit) then
     Exit;
   FTerminalTabs.RenameActive(FTerminalRenameEdit.Text);
+  if (Trim(FTerminalRenameEdit.Text) = '') and
+    Assigned(FTerminalTabs.Active) then
+    FTerminalTabs.RenameActive(FTerminalTabs.Active.ShellProfileName);
   SyncActiveTerminal;
   RefreshTerminalTabStrip;
   RefreshCommandState;
@@ -13859,10 +14046,29 @@ begin
   PollSoon;
 end;
 
+function TMainForm.DebugNeedsEverything: Boolean;
+var
+  Changes: Integer;
+  State: TTyDebugClientState;
+begin
+  Changes := FController.DebugChanges;
+  State := FController.DebugState;
+  if not FController.PollDebugAnswers then
+    Exit(False);
+  Result := (FController.DebugChanges <> Changes) or
+    (FController.DebugState <> State);
+  if Result then
+    Exit;
+  RefreshDebug;
+  if FHints.Tip.Visible then
+    FHints.Poll;
+end;
+
 procedure TMainForm.HandleAnswerTimer(Sender: TObject);
 begin
   FAnswerTimer.Enabled := False;
-  if FController.PollLanguageAnswer or FPollWanted then
+  if FController.PollLanguageAnswer or DebugNeedsEverything or
+    FPollWanted then
   begin
     FPollWanted := False;
     Poll;
@@ -13918,7 +14124,7 @@ begin
   TakeSettingsOfTheFile;
   RefreshChangeBar;
   RefreshDesign;
-  RefreshTerminal;
+  FollowTerminals;
   RefreshTasks;
   RefreshSourceControl;
   RefreshMerge;

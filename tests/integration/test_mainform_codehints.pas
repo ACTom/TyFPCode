@@ -36,6 +36,9 @@ type
     procedure TheListOpensByItselfAfterADot;
     procedure TheListOpensAfterALetter;
     procedure KeywordsAreOfferedBeforeTheWorkerAnswers;
+    procedure LocalNamesAreThereWithTheFirstLetter;
+    procedure TheListOpensWhileOneTypesOn;
+    procedure AnAnswerForTheFirstLettersStillCounts;
     procedure TheListStaysClosedInACommentAndAString;
     procedure TheListStaysClosedWhenItIsNotWanted;
     procedure AcceptingARoutineAddsItsBracketsAndShowsItsParameters;
@@ -303,6 +306,63 @@ begin
   NewLineAfter('AThing.SetLongName(''');
   TypeText('a');
   WaitForList('AThing');
+end;
+
+procedure TMainFormCodeHintsTests.LocalNamesAreThereWithTheFirstLetter;
+var
+  Since: QWord;
+begin
+  OpenThings;
+  NewLineAfter('FName := AName;');
+  Since := GetTickCount64;
+  TypeText('A');
+  while not ListShown and (GetTickCount64 - Since < 1000) do
+    Form.Poll;
+  AssertTrue('it does not wait for an answer: ' + IntToStr(
+    GetTickCount64 - Since), GetTickCount64 - Since < 100);
+  AssertEquals('the parameters come first', 'ACount AName', string.Join(' ',
+    Copy(Form.Hints.List.Titles, 0, 2)));
+end;
+
+procedure TMainFormCodeHintsTests.TheListOpensWhileOneTypesOn;
+var
+  Letter: Char;
+  Seen: Boolean;
+begin
+  OpenThings;
+  NewLineAfter('FName := AName;');
+  Seen := False;
+  for Letter in 'ACou' do
+  begin
+    TypeText(Letter);
+    Wait(60);
+    Seen := Seen or ListShown;
+  end;
+  AssertTrue('sixteen letters a second are no reason to hide it', Seen);
+end;
+
+procedure TMainFormCodeHintsTests.AnAnswerForTheFirstLettersStillCounts;
+var
+  Since: QWord;
+begin
+  OpenThings;
+  NewLineAfter('SetLongName(''');
+  TypeText('Se');
+  WaitForList('SetLength');
+  Form.Hints.HideAll;
+  NewLineAfter('FName := AName;');
+  TypeText('S');
+  Since := GetTickCount64;
+  while (Pos(' SetLength ', ' ' + string.Join(' ',
+    Form.Hints.List.Titles) + ' ') = 0) and
+    (GetTickCount64 - Since < 3000) do
+  begin
+    Wait(30);
+    Editor.DoCommand(cCommand_KeyBackspace, TATCommandInvoke.Internal);
+    TypeText('S');
+  end;
+  AssertTrue('typing on does not start all over', GetTickCount64 - Since <
+    3000);
 end;
 
 procedure TMainFormCodeHintsTests.KeywordsAreOfferedBeforeTheWorkerAnswers;

@@ -33,6 +33,7 @@ type
     FAdapter: TTyMultiViewAdapter;
     FHostEditor: TATSynEdit;
     FHostForm: TMainForm;
+    FKept: TKeptSettings;
     function WriteSource(const AName, AText: string): string;
     function FindHostEditor: TATSynEdit;
   protected
@@ -81,6 +82,7 @@ begin
   FViews := TTyDocumentViews.Create(FDocument);
   FUndo := TTyDocumentUndo.Create(FDocument, FViews);
   FAdapter := TTyMultiViewAdapter.Create(FViews);
+  FKept := TKeptSettings.Create;
   FHostForm := TMainForm.Create(nil);
   FHostEditor := FindHostEditor;
 end;
@@ -93,6 +95,8 @@ begin
   FHostEditor := nil;
   FHostForm.Free;
   FHostForm := nil;
+  FKept.PutBack;
+  FreeAndNil(FKept);
   FAdapter.Free;
   FAdapter := nil;
   FUndo.Free;
