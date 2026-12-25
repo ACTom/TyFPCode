@@ -9444,6 +9444,7 @@ begin
     Exit;
   FDebugFrame := AFrame;
   FDebugValues.ShowFrame(AFrame);
+  FDebugValues.Poll;
 end;
 
 function TAppController.BreakpointHits(const AFileName: string;
@@ -9587,6 +9588,7 @@ begin
         if FDebugFrameWaits then
           Exit;
         FDebugValues.ShowFrame(0);
+        FDebugValues.Poll;
       end
       else if FDebugFrameWaits then
       begin

@@ -424,6 +424,8 @@ type
       ASourceBar: TTyCustomToolWindowBar; AOldIndex: Integer);
     procedure HandleBottomBarChange(Sender: TObject);
     procedure HandleLeftBarChange(Sender: TObject);
+    procedure HandleDebugAsk(Sender: TObject);
+    procedure RevealDebugWindow(Sender: TObject);
     procedure HandleDebugColumns(Sender: TObject);
     procedure ChooseDebugFrame(AIndex: Integer);
     procedure ReadDebugWidth;
@@ -887,6 +889,7 @@ type
     procedure RefreshSplitViews;
     procedure ShowSplitEditor(AEditor: TATSynEdit; AShown: Boolean);
     function SplitRevisionKey: string;
+    function DebugNeedsEverything: Boolean;
     procedure HandleAnswerTimer(Sender: TObject);
     procedure HandleActionWanted(Sender: TObject);
     procedure ExpectAnswer;
@@ -2076,6 +2079,8 @@ begin
     FSecondEditor, FThirdEditor], FDebugFrame);
   FDebugDesk.OnGo := @GoToPlace;
   FDebugDesk.OnChooseFrame := @ChooseDebugFrame;
+  FDebugDesk.OnAsk := @HandleDebugAsk;
+  FDebugDesk.OnReveal := @RevealDebugWindow;
   FDebugDesk.OnIgnore := @IgnoreException;
   FDebugDesk.OnLaunch := @HandleRunToLaunch;
   FDebugDesk.Bind(FController);
@@ -5316,7 +5321,16 @@ end;
 procedure TMainForm.ResetToolWindowLayout;
 begin
   if Assigned(FToolMgr) then
+  begin
     FToolMgr.ResetLayout;
+    FDebugWidth := DefaultDebugWidth;
+    FSideWidth := DefaultSideWidth;
+    FShownBefore := FLeftBar.ActiveWindow;
+    if FShownBefore = FDebugWin then
+      FLeftBar.ExpandedSize := FDebugWidth
+    else
+      FLeftBar.ExpandedSize := FSideWidth;
+  end;
   if Assigned(FExplorerSections) then
   begin
     FExplorerSections.Sections.OnLayoutChanged := nil;
@@ -9665,10 +9679,23 @@ begin
   if (AIndex < 0) or (AIndex > High(Frames)) then
     Exit;
   if AIndex <> FController.DebugFrame then
+  begin
     FController.SelectDebugFrame(AIndex);
+    ExpectAnswer;
+  end;
   FDebugFrame.ShowFrames(Frames, AIndex);
   if (Frames[AIndex].Line > 0) and FileExists(Frames[AIndex].FileName) then
     GoToPlace(Frames[AIndex].FileName, Frames[AIndex].Line);
+end;
+
+procedure TMainForm.RevealDebugWindow(Sender: TObject);
+begin
+  RevealSideWindow(FDebugWin, nil);
+end;
+
+procedure TMainForm.HandleDebugAsk(Sender: TObject);
+begin
+  ExpectAnswer;
 end;
 
 procedure TMainForm.HandleDebugColumns(Sender: TObject);
@@ -14019,10 +14046,28 @@ begin
   PollSoon;
 end;
 
+function TMainForm.DebugNeedsEverything: Boolean;
+var
+  Changes: Integer;
+  State: TTyDebugClientState;
+begin
+  Changes := FController.DebugChanges;
+  State := FController.DebugState;
+  if not FController.PollDebugAnswers then
+    Exit(False);
+  Result := (FController.DebugChanges <> Changes) or
+    (FController.DebugState <> State);
+  if Result then
+    Exit;
+  RefreshDebug;
+  if FHints.Tip.Visible then
+    FHints.Poll;
+end;
+
 procedure TMainForm.HandleAnswerTimer(Sender: TObject);
 begin
   FAnswerTimer.Enabled := False;
-  if FController.PollLanguageAnswer or FController.PollDebugAnswers or
+  if FController.PollLanguageAnswer or DebugNeedsEverything or
     FPollWanted then
   begin
     FPollWanted := False;

@@ -74,6 +74,8 @@ end;
 procedure TTyEvaluateFrame.HandleEvaluate(Sender: TObject);
 begin
   Evaluate(ExpressionCombo.Text);
+  if Assigned(FValues.OnAsk) then
+    FValues.OnAsk(Self);
 end;
 
 procedure TTyEvaluateFrame.HandleWatch(Sender: TObject);
@@ -88,7 +90,7 @@ begin
   if (Key <> VK_RETURN) or (Shift <> []) then
     Exit;
   Key := 0;
-  Evaluate(ExpressionCombo.Text);
+  HandleEvaluate(Self);
 end;
 
 end.

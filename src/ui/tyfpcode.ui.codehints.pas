@@ -119,6 +119,7 @@ type
     procedure AcceptEverywhere(const AText: string);
     procedure FollowEditors;
     procedure ShowCall;
+    procedure HandleTipAsk(Sender: TObject);
     procedure HandleTipEscape(Sender: TObject);
     procedure ShowInfoAt(const AHead, ANote, APlace: string);
     procedure ShowTip(const AExpression: string);
@@ -233,6 +234,7 @@ begin
   FTip.Name := 'ValueTip';
   FTip.Visible := False;
   FTip.Parent := AHost;
+  FTip.Values.OnAsk := @HandleTipAsk;
   FTip.Values.OnEscape := @HandleTipEscape;
 end;
 
@@ -1231,6 +1233,12 @@ begin
   Result := FTip.Visible and not FTip.Values.ValuesTree.IsEditing;
 end;
 
+procedure TTyCodeHints.HandleTipAsk(Sender: TObject);
+begin
+  FController.DebugValues.Poll;
+  Wake;
+end;
+
 procedure TTyCodeHints.HandleTipEscape(Sender: TObject);
 begin
   HideTip;
@@ -1250,7 +1258,7 @@ begin
   FTipLine := FInfoLine;
   FTipStamp := StampOf(FInfoEditor);
   FTipStart := FInfoStart;
-  Wake;
+  HandleTipAsk(Self);
 end;
 
 procedure TTyCodeHints.FollowTip;

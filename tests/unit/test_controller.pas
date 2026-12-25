@@ -5820,6 +5820,7 @@ begin
   Stop.Reason := dsrBreakpoint;
   Stop.FileName := SourcePath('hello.lpr');
   Stop.Line := 4;
+  FController.DebugValues.Locals.IsShown := True;
   FeedDebug(dbeStopped, EncodeDebugStop(Stop), 1);
   AssertTrue('the session stops', FController.DebugState = dcsStopped);
   AssertTrue('the file is the document', SameFileName(

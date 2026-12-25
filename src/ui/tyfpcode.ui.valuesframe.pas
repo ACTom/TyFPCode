@@ -35,10 +35,15 @@ type
     RefreshLine: TMenuItem;
     RefreshItem: TMenuItem;
   private
+    FEditedColumn: Integer;
+    FEditedExpression: string;
+    FEditedGeneration: Integer;
+    FEditedWatch: Integer;
     FIsEmptying: Boolean;
     FIsFilling: Boolean;
     FModel: TTyValueTree;
     FOnAddWatch: TTyValueTextEvent;
+    FOnAsk: TNotifyEvent;
     FOnChangeValue: TTyValueChangeEvent;
     FOnColumns: TNotifyEvent;
     FOnEscape: TNotifyEvent;
@@ -79,6 +84,7 @@ type
     procedure HandleKeyDown(Sender: TObject; var Key: Word;
       Shift: TShiftState);
     procedure HandleMenu(Sender: TObject);
+    procedure HandleMenuClosed(Sender: TObject);
     procedure HandleNewText(Sender: TTyCustomTreeView; Node: PTyTreeNode;
       Column: Integer; const NewText: string);
     procedure HandleNodeClick(Sender: TTyCustomTreeView;
@@ -91,6 +97,7 @@ type
     procedure HandleRemoveWatch(Sender: TObject);
     procedure HandleShowText(Sender: TObject);
     procedure HandleViewAs(Sender: TObject);
+    procedure Ask;
     procedure LookAround;
     procedure OfferTypes(ANode: Integer);
     procedure Rebuild;
@@ -110,6 +117,7 @@ type
     property Widths: string read GetWidths write SetWidths;
     property OnAddWatch: TTyValueTextEvent read FOnAddWatch
       write FOnAddWatch;
+    property OnAsk: TNotifyEvent read FOnAsk write FOnAsk;
     property OnChangeValue: TTyValueChangeEvent read FOnChangeValue
       write FOnChangeValue;
     property OnColumns: TNotifyEvent read FOnColumns write FOnColumns;
@@ -153,6 +161,11 @@ const
 type
   PNodeId = ^Integer;
 
+function IsCut(const AText: string): Boolean;
+begin
+  Result := Copy(AText, Length(AText) - 2, 3) = '...';
+end;
+
 function OneLine(const AText: string): string;
 begin
   Result := StringReplace(StringReplace(AText, #13#10, ' ', [rfReplaceAll]),
@@ -179,6 +192,7 @@ begin
   ValuesTree.OnDblClick := @HandleDblClick;
   ValuesTree.OnColumnResized := @HandleColumnResized;
   ValuesMenu.OnPopup := @HandleMenu;
+  ValuesMenu.OnClose := @HandleMenuClosed;
   ChangeItem.OnClick := @HandleChange;
   ReadItem.OnClick := @HandleRead;
   AddWatchItem.OnClick := @HandleAddWatch;
@@ -278,8 +292,15 @@ end;
 
 procedure TTyValuesFrame.Render;
 begin
-  if not Assigned(FModel) or ValuesTree.IsEditing then
+  if not Assigned(FModel) then
     Exit;
+  if ValuesTree.IsEditing then
+  begin
+    if (FEditedColumn <> ValueColumn) or FModel.IsStopped and
+      (FEditedGeneration = FModel.Generation) then
+      Exit;
+    ValuesTree.CancelEdit;
+  end;
   if FShapes <> FModel.Shapes then
   begin
     Rebuild;
@@ -292,6 +313,12 @@ begin
     ValuesTree.Invalidate;
   FRevision := FModel.Revision;
   LookAround;
+end;
+
+procedure TTyValuesFrame.Ask;
+begin
+  if Assigned(FOnAsk) then
+    FOnAsk(Self);
 end;
 
 procedure TTyValuesFrame.LookAround;
@@ -506,8 +533,10 @@ procedure TTyValuesFrame.HandleExpanding(Sender: TTyCustomTreeView;
   Node: PTyTreeNode; var Allowed: Boolean);
 begin
   Allowed := IdOf(Node) >= 0;
-  if Allowed and not FIsFilling then
-    FModel.Open(IdOf(Node), True);
+  if not Allowed or FIsFilling then
+    Exit;
+  FModel.Open(IdOf(Node), True);
+  Ask;
 end;
 
 procedure TTyValuesFrame.HandleCollapsed(Sender: TTyCustomTreeView;
@@ -520,8 +549,10 @@ end;
 procedure TTyValuesFrame.HandleNodeClick(Sender: TTyCustomTreeView;
   Node: PTyTreeNode);
 begin
-  if IdOf(Node) >= 0 then
-    FModel.ReadNow(IdOf(Node));
+  if (IdOf(Node) < 0) or not FModel.Node(IdOf(Node)).Line.Waits then
+    Exit;
+  FModel.ReadNow(IdOf(Node));
+  Ask;
 end;
 
 procedure TTyValuesFrame.HandleEditing(Sender: TTyCustomTreeView;
@@ -538,6 +569,10 @@ begin
     FModel.Node(Id).IsFresh and FModel.Node(Id).Line.CanChange and
     Assigned(FOnChangeValue);
   FIsEmptying := Allowed;
+  FEditedColumn := Column;
+  FEditedExpression := FModel.Node(Id).Line.Expression;
+  FEditedGeneration := FModel.Generation;
+  FEditedWatch := WatchIndex(Id);
 end;
 
 procedure TTyValuesFrame.HandleEditingEnd(Sender: TTyCustomTreeView;
@@ -548,16 +583,12 @@ end;
 
 procedure TTyValuesFrame.HandleNewText(Sender: TTyCustomTreeView;
   Node: PTyTreeNode; Column: Integer; const NewText: string);
-var
-  Id: Integer;
 begin
-  Id := IdOf(Node);
-  if Id < 0 then
-    Exit;
   if Column = NameColumn then
-    FOnWatchText(WatchIndex(Id), NewText)
-  else if Column = ValueColumn then
-    FOnChangeValue(FModel.Node(Id).Line.Expression, NewText);
+    FOnWatchText(FEditedWatch, NewText)
+  else if (Column = ValueColumn) and FModel.IsStopped and
+    (FEditedGeneration = FModel.Generation) then
+    FOnChangeValue(FEditedExpression, NewText);
 end;
 
 procedure TTyValuesFrame.EditNewWatch;
@@ -568,6 +599,7 @@ begin
   SelectId(FModel.Roots[High(FModel.Roots)]);
   if ValuesTree.CanSetFocus then
     ValuesTree.SetFocus;
+  ValuesTree.ScrollIntoView(ValuesTree.FocusedNode);
   ValuesTree.EditNode(ValuesTree.FocusedNode, NameColumn);
 end;
 
@@ -594,6 +626,7 @@ begin
   begin
     Key := 0;
     FModel.ReadNow(SelectedId);
+    Ask;
   end;
 end;
 
@@ -643,7 +676,10 @@ begin
   if Chosen.Hint = '?' then
     FOnOtherType(Self, SelectedId)
   else
+  begin
     FModel.ViewAs(SelectedId, Chosen.Hint);
+    Ask;
+  end;
 end;
 
 procedure TTyValuesFrame.HandleMenu(Sender: TObject);
@@ -677,22 +713,33 @@ begin
   RemoveWatchItem.Visible := Assigned(FOnWatchText);
   RemoveWatchItem.Enabled := IsWatch(Id) and not FModel.Node(Id).IsNew;
   ShowTextItem.Enabled := IsValue and (Line.Expression <> '') and
-    (Pos('''', Line.Value) = 1) and Assigned(FOnShowText);
+    ((Pos('''', Line.Value) = 1) or IsCut(Line.Value)) and
+    Assigned(FOnShowText);
   CopyValueItem.Enabled := IsValue and (Line.Value <> '');
   CopyExpressionItem.Enabled := IsValue and (Line.Expression <> '');
   RefreshItem.Enabled := FModel.IsStopped and Assigned(FOnRefresh);
 end;
 
+procedure TTyValuesFrame.HandleMenuClosed(Sender: TObject);
+begin
+  ChangeItem.Enabled := True;
+  CopyValueItem.Enabled := True;
+end;
+
 procedure TTyValuesFrame.HandleChange(Sender: TObject);
 begin
-  if SelectedId >= 0 then
-    ValuesTree.EditNode(ValuesTree.FocusedNode, ValueColumn);
+  if SelectedId < 0 then
+    Exit;
+  ValuesTree.ScrollIntoView(ValuesTree.FocusedNode);
+  ValuesTree.EditNode(ValuesTree.FocusedNode, ValueColumn);
 end;
 
 procedure TTyValuesFrame.HandleRead(Sender: TObject);
 begin
-  if SelectedId >= 0 then
-    FModel.ReadNow(SelectedId);
+  if SelectedId < 0 then
+    Exit;
+  FModel.ReadNow(SelectedId);
+  Ask;
 end;
 
 procedure TTyValuesFrame.HandleAddWatch(Sender: TObject);

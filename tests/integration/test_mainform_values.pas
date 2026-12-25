@@ -17,6 +17,7 @@ type
     FWantedText: string;
     FWantedWatch: string;
     function Bar: Integer;
+    function HasEnded: Boolean;
     function HasStopped: Boolean;
     function HasMoved: Boolean;
     function IsRead: Boolean;
@@ -50,6 +51,9 @@ type
     procedure TheDebuggerHasItsOwnWidth;
     procedure TheEvaluateDialogOpensObjects;
     procedure ARestingMouseOpensAnObject;
+    procedure AnEditEndsWithWhatItEdits;
+    procedure AWatchIsTypedInTheViewItOpens;
+    procedure TheMenuLeavesItsShortcutsAlone;
     procedure ALongTextIsShownInItsOwnWindow;
     procedure AFrameShowsItsOwnVariables;
     procedure ABreakpointTellsHowOftenItWasReached;
@@ -482,6 +486,13 @@ begin
   AssertEquals('the others keep theirs', 250, Bar);
   Run('workbench.debug.view');
   AssertEquals('it remembers', 410, Bar);
+  Run('workbench.resetlayout');
+  Run('workbench.debug.view');
+  AssertEquals('until the layout is reset', 360, Bar);
+  LeftBar.ExpandedSize := 410;
+  Run('workbench.explorer');
+  LeftBar.ExpandedSize := 250;
+  Run('workbench.debug.view');
   Restart;
   ShowWindow(1200, 900);
   Run('workbench.explorer');
@@ -561,6 +572,66 @@ begin
     Form.DebugDesk.TextDialog.Visible;
 end;
 
+procedure TMainFormValuesTests.AnEditEndsWithWhatItEdits;
+var
+  Tree: TTyTreeView;
+begin
+  OpenObjects;
+  StopAt('AShape.Count := Turn;');
+  FView := Form.DebugFrame.Locals;
+  Tree := FView.ValuesTree;
+  WaitFor(FView, 'Turn', '299');
+  FView.Render;
+  FView.SelectId(NodeAt(FView, 'Turn'));
+  FView.ChangeItem.Click;
+  AssertTrue('a number is edited', Tree.IsEditing);
+  Run('workbench.debug.stepout');
+  PollFor('leaving the routine', @HasMoved);
+  Form.Poll;
+  AssertFalse('nothing is left to edit', Tree.IsEditing);
+  AssertEquals('no message', 0, Dialogs.Messages.Count);
+  Run('workbench.debug.addwatch');
+  AssertTrue('a watch is typed', Form.DebugFrame.Watch.ValuesTree.IsEditing);
+  Run('workbench.debug.stop');
+  PollFor('the end', @HasEnded);
+  Form.Poll;
+  Application.ProcessMessages;
+  AssertTrue('which goes on without a program',
+    Form.DebugFrame.Watch.ValuesTree.IsEditing);
+  AssertEquals('the stack is empty', 0, Form.DebugFrame.StackCount);
+end;
+
+function TMainFormValuesTests.HasEnded: Boolean;
+begin
+  Result := not Form.Controller.Debugging;
+end;
+
+procedure TMainFormValuesTests.AWatchIsTypedInTheViewItOpens;
+var
+  LeftBar: TTyToolWindowBar;
+begin
+  OpenObjects;
+  ShowWindow(1200, 900);
+  Run('workbench.explorer');
+  Put(2);
+  Press(VK_F5, [ssCtrl]);
+  LeftBar := Form.FindComponent('LeftBar') as TTyToolWindowBar;
+  AssertTrue('the view comes forward', LeftBar.ActiveWindow =
+    Form.FindComponent('DebugWin'));
+  AssertTrue('ready for an expression',
+    Form.DebugFrame.Watch.ValuesTree.IsEditing);
+end;
+
+procedure TMainFormValuesTests.TheMenuLeavesItsShortcutsAlone;
+begin
+  OpenObjects;
+  StopAt('AShape.Count := Turn;');
+  OpenMenuAt(Form.DebugFrame.Locals, 'Sender');
+  AssertTrue('F2 is asked again for the next line',
+    Form.DebugFrame.Locals.ChangeItem.Enabled);
+  AssertTrue(Form.DebugFrame.Locals.CopyValueItem.Enabled);
+end;
+
 procedure TMainFormValuesTests.ALongTextIsShownInItsOwnWindow;
 begin
   OpenObjects;
@@ -570,6 +641,12 @@ begin
   FView.ShowTextItem.Click;
   PollFor('its window', @TextWindowIsOpen);
   AssertEquals('a line', Trim(Form.DebugDesk.TextFrame.TextMemo.Text));
+  Form.DebugDesk.TextDialog.Close;
+  OpenMenuAt(FView, 'Long');
+  FView.ShowTextItem.Click;
+  PollFor('its window again', @TextWindowIsOpen);
+  AssertEquals('all of it', 300, Length(Trim(
+    Form.DebugDesk.TextFrame.TextMemo.Text)));
   OpenMenuAt(FView, 'Turn');
   AssertFalse('a number has none', FView.ShowTextItem.Enabled);
 end;

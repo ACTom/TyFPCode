@@ -26,10 +26,12 @@ type
     FFocused: TTyFocusedEditor;
     FFrame: TTyRunDebugFrame;
     FGutterLine: Integer;
+    FOnAsk: TNotifyEvent;
     FOnChooseFrame: TTyChosenRowEvent;
     FOnGo: TTyPlaceEvent;
     FOnIgnore: TTyIgnoreEvent;
     FOnLaunch: TNotifyEvent;
+    FOnReveal: TNotifyEvent;
     FProperties: TTyBreakpointFrame;
     FSeenChanges: Integer;
     FSeenHits: string;
@@ -63,6 +65,7 @@ type
     procedure HandleGutterToggle(Sender: TObject);
     procedure Attach(AValues: TTyValuesFrame);
     procedure HandleAddWatch(const AExpression: string);
+    procedure HandleAsk(Sender: TObject);
     procedure HandleChangeValue(const AExpression, AText: string);
     procedure HandleChooseFrame(AIndex: Integer);
     procedure HandleEvaluateClosed(Sender: TObject);
@@ -92,11 +95,13 @@ type
     property IsInSight: Boolean read FIsInSight write FIsInSight;
     property TextDialog: TTyFrameDialog read FTextDialog;
     property TextFrame: TTyTextFrame read FText;
+    property OnAsk: TNotifyEvent read FOnAsk write FOnAsk;
     property OnChooseFrame: TTyChosenRowEvent read FOnChooseFrame
       write FOnChooseFrame;
     property OnGo: TTyPlaceEvent read FOnGo write FOnGo;
     property OnIgnore: TTyIgnoreEvent read FOnIgnore write FOnIgnore;
     property OnLaunch: TNotifyEvent read FOnLaunch write FOnLaunch;
+    property OnReveal: TNotifyEvent read FOnReveal write FOnReveal;
   end;
 
 const
@@ -188,6 +193,7 @@ end;
 procedure TTyDebugDesk.Attach(AValues: TTyValuesFrame);
 begin
   AValues.OnAddWatch := @HandleAddWatch;
+  AValues.OnAsk := @HandleAsk;
   AValues.OnChangeValue := @HandleChangeValue;
   AValues.OnOtherType := @HandleOtherType;
   AValues.OnRefresh := @HandleRefreshValues;
@@ -522,11 +528,20 @@ procedure TTyDebugDesk.HandleWatchExpression(AIndex: Integer;
   const AText: string);
 begin
   FController.ChangeWatch(AIndex, AText);
+  HandleAsk(Self);
+end;
+
+procedure TTyDebugDesk.HandleAsk(Sender: TObject);
+begin
+  FController.DebugValues.Poll;
+  if Assigned(FOnAsk) then
+    FOnAsk(Self);
 end;
 
 procedure TTyDebugDesk.HandleAddWatch(const AExpression: string);
 begin
   FController.AddWatch(AExpression);
+  HandleAsk(Self);
 end;
 
 procedure TTyDebugDesk.HandleChangeValue(const AExpression, AText: string);
@@ -544,23 +559,31 @@ end;
 procedure TTyDebugDesk.HandleRefreshValues(Sender: TObject);
 begin
   FController.DebugValues.Refresh(True);
+  HandleAsk(Self);
 end;
 
 procedure TTyDebugDesk.HandleOtherType(ASender: TObject; ANode: Integer);
 var
   Chosen: string;
+  Generation: Integer;
   Values: TTyValuesFrame;
 begin
   Values := ASender as TTyValuesFrame;
   Chosen := Values.Model.Node(ANode).ViewedAs;
-  if AskForType(Chosen) and (Trim(Chosen) <> '') then
+  Generation := Values.Model.Generation;
+  if AskForType(Chosen) and (Trim(Chosen) <> '') and
+    (Values.Model.Generation = Generation) then
+  begin
     Values.Model.ViewAs(ANode, Trim(Chosen));
+    HandleAsk(Self);
+  end;
 end;
 
 procedure TTyDebugDesk.HandleShowText(const AExpression: string);
 begin
   FTextOf := AExpression;
   FController.DebugValues.AskText(AExpression);
+  HandleAsk(Self);
 end;
 
 procedure TTyDebugDesk.ShowTextWhenHere;
@@ -602,6 +625,7 @@ begin
   FEvaluate.Values.Widths := FFrame.Locals.Widths;
   FEvaluate.Values.Bind(FEvaluated);
   FEvaluate.Evaluate(CaretWord);
+  HandleAsk(Self);
   FEvaluateDialog.Open(EvaluateTitle);
 end;
 
@@ -620,10 +644,15 @@ begin
         HandleGutterCursor(Self);
       end;
     'workbench.debug.addwatch':
-      if CaretWord <> '' then
-        FController.AddWatch(CaretWord)
-      else
-        FFrame.EditNewWatch;
+      begin
+        if Assigned(FOnReveal) then
+          FOnReveal(Self);
+        FFrame.WatchSection.Collapsed := False;
+        if CaretWord <> '' then
+          HandleAddWatch(CaretWord)
+        else
+          FFrame.EditNewWatch;
+      end;
     'workbench.debug.evaluate':
       Evaluate;
     'workbench.debug.ignoreexception':
