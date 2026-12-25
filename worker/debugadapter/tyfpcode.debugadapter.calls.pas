@@ -71,8 +71,6 @@ type
     FStackBefore: TDBGPtr;
     FTop: TFpDbgSymbolScope;
     FThread: TDbgThread;
-    function AddressOf(const ARoutine: string): TDBGPtr;
-    function EntryOf(AFunctionValue, ASelfValue: TFpValue): TDBGPtr;
     procedure AlignStack;
     procedure LeaveRaise;
     function Begin_(AEntry: TDBGPtr): Boolean;
@@ -92,6 +90,8 @@ type
       AMemConvertor: TFpDbgMemConvertor);
     destructor Destroy; override;
     procedure Use(AThread: TDbgThread; AScope: TFpDbgLocationContext);
+    function AddressOf(const ARoutine: string): TDBGPtr;
+    function EntryOf(AFunctionValue, ASelfValue: TFpValue): TDBGPtr;
     function IsPossible: Boolean;
     function Read(AEntry: TDBGPtr; const AParameters: array of QWord;
       AResult: TTyCallResult): TTyCallAnswer;

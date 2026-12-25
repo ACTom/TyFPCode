@@ -1206,7 +1206,6 @@ begin
     'Text := ''text''', '', 0), Answer));
   LaunchTarget('values');
   AssertTrue('the program stops', NextStop(Stop));
-  Refused('Text', '''other''', 'cannot be changed');
   Refused('Count', 'many', 'no value');
   Refused('Flag', '2', 'no value');
   Refused('Letter', 'xyz', 'no value');

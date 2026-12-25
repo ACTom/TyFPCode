@@ -55,7 +55,9 @@ constructor TPerson.Create(const AName: string);
 begin
   inherited Create;
   FName := AName;
-  FNote := 'a note';
+  Note := 'a note';
+  if Note = '' then
+    Halt(3);
 end;
 
 function TPerson.GetLoud: string;
@@ -120,6 +122,7 @@ var
   Empty: string;
   First, Second: string;
   Letters: UTF8String;
+  Loose: ShortString;
   Old: AnsiString;
   Person: TPerson;
   Raw: PChar;
@@ -135,6 +138,7 @@ begin
   SetCodePage(RawByteString(Old), 1252, False);
   Tale := WideString('tale ' + IntToStr(ParamCount));
   Short := 'short';
+  Loose := 'loose';
   Chars := 'chars';
   Raw := PChar(Second);
   Person := TPerson.Create('Ann');
@@ -145,8 +149,8 @@ begin
   Letters := Letters + '!';
   Tale := Tale + '!';
   WriteLn(First, '|', Second, '|', Empty, '|', UTF8Encode(Broad), '|',
-    Letters, '|', UTF8Encode(UnicodeString(Tale)), '|', Short, '|', Chars,
-    '|', Raw, '|', Person.Name, '|', Length(First), ' ', Length(Broad), ' ',
+    Letters, '|', UTF8Encode(UnicodeString(Tale)), '|', Short, '|', Loose, '|',
+    Chars, '|', Raw, '|', Person.Name, '|', Length(First), ' ', Length(Broad), ' ',
     Length(Tale), ' ', StringCodePage(Old));
   Person.Free;
 end;

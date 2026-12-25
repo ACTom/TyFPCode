@@ -124,12 +124,15 @@ var
   Counter: TCounter;
   Waiter: TWaiter;
 begin
+  SetTextCodePage(Output, CP_UTF8);
   Waiter := TWaiter.Create;
   Waiter.FReady.WaitFor(INFINITE);
   Sleep(20);
   Counter := TCounter.Create(False);
   while Counter.FCount < 4 do
     Sleep(1);
+  if ParamCount > 0 then
+    Sleep(60000);
   Look;
   Texts;
   Moves;

@@ -10,7 +10,9 @@ uses
   FpDbgDwarf, FpDbgDwarfFreePascal, FpPascalParser, FpPascalBuilder,
   FpErrorMessages, DbgIntfBaseTypes,
   tyfpcode.debug.protocol, tyfpcode.debug.payload,
-  tyfpcode.debugadapter.stacks, tyfpcode.debugadapter.values;
+  tyfpcode.debug.typedtext, tyfpcode.debugadapter.changes,
+  tyfpcode.debugadapter.stacks, tyfpcode.debugadapter.texts,
+  tyfpcode.debugadapter.values;
 
 type
   TTyDebugWriter = class
@@ -41,6 +43,8 @@ type
   TTyFpDebugEngine = class(TThread)
   private
     FBook: TTyValueBook;
+    FChanges: TTyValueChanges;
+    FChanging: TDbgThread;
     FBreakpoints: array of TTyFileBreakpoints;
     FController: TDbgController;
     FEpoch: Int64;
@@ -94,6 +98,9 @@ type
       out AReason: string): Boolean;
     procedure AnswerLines(const ARequest: TTyDebugRequest; ADone: Boolean;
       const ALines: TTyDebugLines; const AReason: string);
+    function AssignFor(const AExpression, AText: string; AFrame: Integer;
+      out AReason: string): Boolean;
+    procedure FollowCalls;
     function HasBook(const ARequest: TTyDebugRequest): Boolean;
     function HasThread(const ARequest: TTyDebugRequest;
       out AThread: TDbgThread): Boolean;
@@ -255,6 +262,8 @@ begin
     if FBroken then
       Exit;
     try
+      if TextRec(Output).CodePage <> CP_UTF8 then
+        SetTextCodePage(Output, CP_UTF8);
       Write(TTyDebugProtocol.EncodeResponse(AResponse));
       Write(DebugProtocolLineTerminator);
       Flush(Output);
@@ -262,8 +271,6 @@ begin
       on EInOutError do
         FBroken := True;
     end;
-      if TextRec(Output).CodePage <> CP_UTF8 then
-        SetTextCodePage(Output, CP_UTF8);
   finally
     FLock.Release;
   end;
@@ -560,6 +567,7 @@ end;
 procedure TTyFpDebugEngine.ReleaseController;
 begin
   FreeBreakpointHandles;
+  FreeAndNil(FChanges);
   FreeAndNil(FBook);
   FreeAndNil(FStacks);
   FreeAndNil(FController);
@@ -1151,6 +1159,8 @@ begin
   if FBook = nil then
     FBook := TTyValueBook.Create(FController, FStacks, FMemReader,
       FMemModel, FMemConvertor);
+  if FChanges = nil then
+    FChanges := TTyValueChanges.Create(FController, FBook, @AssignFor);
   FBook.Use(Thread, StopThread);
 end;
 
@@ -1158,7 +1168,6 @@ procedure TTyFpDebugEngine.AnswerLines(const ARequest: TTyDebugRequest;
   ADone: Boolean; const ALines: TTyDebugLines; const AReason: string);
 var
   Response: TTyDebugResponse;
-  WillGoOn: Boolean;
 begin
   Response := Answer(ARequest);
   Response.Payload := EncodeDebugLines(ALines);
@@ -1168,6 +1177,13 @@ begin
     Response.Reason := AReason;
   end;
   FWriter.Send(Response);
+  FollowCalls;
+end;
+
+procedure TTyFpDebugEngine.FollowCalls;
+var
+  WillGoOn: Boolean;
+begin
   if not FBook.Calls.HasEnded then
     Exit;
   FController.SendEvents(WillGoOn);
@@ -1587,6 +1603,7 @@ var
 
 var
   Text: string;
+  TextPlace: TTyTextPlace;
 begin
   Result := False;
   AReason := '';
@@ -1604,11 +1621,16 @@ begin
       Exit;
     end;
     Text := Trim(AAssignment.Value);
+    TextPlace := FBook.Texts.PlaceOf(Target);
     case Target.Kind of
       skInteger, skCardinal:
         Result := WriteWhole;
       skPointer:
-        Result := WritePointer;
+        if TextPlace.Kind = ttkNone then
+          Result := WritePointer
+        else
+          Result := FBook.Texts.TryWrite(TextPlace,
+            TypedText(AAssignment.Value), AReason);
       skBoolean:
         begin
           Result := SameText(Text, 'true') or SameText(Text, 'false');
@@ -1624,7 +1646,12 @@ begin
       skFloat:
         Result := WriteFloat;
     else
-      AReason := EngineNotAssignable;
+      begin
+        AReason := EngineNotAssignable;
+        if TextPlace.Kind <> ttkNone then
+          Result := FBook.Texts.TryWrite(TextPlace,
+            TypedText(AAssignment.Value), AReason);
+      end;
     end;
     if Result and IsError(Target.LastError) then
     begin
@@ -1642,30 +1669,65 @@ begin
   end;
 end;
 
+function TTyFpDebugEngine.AssignFor(const AExpression, AText: string;
+  AFrame: Integer; out AReason: string): Boolean;
+var
+  Assignment: TTyDebugAssignment;
+begin
+  Assignment.Expression := AExpression;
+  Assignment.Value := AText;
+  Result := TryAssign(FChanging, AFrame, Assignment, AReason);
+end;
+
 procedure TTyFpDebugEngine.HandleSetValue(const ARequest: TTyDebugRequest);
 var
   Assignment: TTyDebugAssignment;
-  Reason: string;
+  IsDone: Boolean;
+  Lines: TTyDebugLines;
+  Place, Reason: string;
+  Question: TTyDebugQuestion;
   Response: TTyDebugResponse;
-  Thread: TDbgThread;
   Value: TTyDebugValue;
 begin
-  if not HasBook(ARequest) or not HasThread(ARequest, Thread) then
+  if not HasBook(ARequest) or not HasThread(ARequest, FChanging) then
     Exit;
-  if DecodeDebugAssignment(ARequest.Payload, Assignment, Reason) then
-    Assignment.Expression := FBook.PlaceToWrite(Assignment.Expression,
-      ARequest.FrameId);
-  if (Reason <> '') or
-    not TryAssign(Thread, ARequest.FrameId, Assignment, Reason) or
-    not TryEvaluate(Thread, ARequest.FrameId, Assignment.Expression, Value,
-    Reason) then
-  begin
-    Refuse(ARequest, Reason);
-    Exit;
-  end;
+  IsDone := DecodeDebugAssignment(ARequest.Payload, Assignment, Reason);
+  if IsDone then
+    case FChanges.Write(Assignment.Expression, Assignment.Value,
+      ARequest.FrameId, Place, Reason) of
+      twRefused:
+        IsDone := False;
+      twElsewhere:
+        IsDone := AssignFor(Place, Assignment.Value, ARequest.FrameId,
+          Reason);
+      twNoProperty:
+        IsDone := AssignFor(FBook.PlaceToWrite(Assignment.Expression,
+          ARequest.FrameId), Assignment.Value, ARequest.FrameId, Reason);
+    end;
+  if FController.CurrentProcess.GlobalCache <> nil then
+    FController.CurrentProcess.GlobalCache.Clear;
   Response := Answer(ARequest);
-  Response.Payload := EncodeDebugValue(Value);
+  if IsDone then
+  begin
+    Question := Default(TTyDebugQuestion);
+    Question.Expression := Assignment.Expression;
+    Question.Reads := True;
+    Value := Default(TTyDebugValue);
+    if FBook.Evaluate(Question, ARequest.FrameId, Lines, Reason) and
+      (Length(Lines.Lines) > 0) then
+    begin
+      Value.Value := Lines.Lines[0].Value;
+      Value.TypeName := Lines.Lines[0].TypeName;
+    end;
+    Response.Payload := EncodeDebugValue(Value);
+  end
+  else
+  begin
+    Response.Outcome := dbgProtocolError;
+    Response.Reason := Reason;
+  end;
   FWriter.Send(Response);
+  FollowCalls;
 end;
 
 procedure TTyFpDebugEngine.HandleTerminate(const ARequest: TTyDebugRequest);

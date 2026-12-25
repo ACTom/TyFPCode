@@ -9,13 +9,17 @@ uses
   tyfpcode.debug.protocol, tyfpcode.debug.payload, test_debugworker,
   test_debugprograms, test_support;
 
+const
+  PauseInstead = '';
+
 type
   TDebugThreadCase = class(TTestCase)
-  private
+  protected
+    FArgument: string;
     FHarness: TTyDebugHarness;
     FRoot: string;
+    FSource: string;
     FStop: TTyDebugStop;
-  protected
     function Asked(const AExpression: string; AFrame: Integer = 0): string;
     function FramesOf(AThread: Int64): TTyDebugFrames;
     function FrameWithSource(const AFrames: TTyDebugFrames): Integer;
@@ -70,6 +74,7 @@ const
 procedure TDebugThreadCase.SetUp;
 begin
   inherited SetUp;
+  FSource := ProgramName;
   FRoot := CreateTestDirectory('debugthreads');
   FHarness := TTyDebugHarness.Create;
 end;
@@ -86,7 +91,7 @@ end;
 
 function TDebugThreadCase.LineOf(const ASnippet: string): Integer;
 begin
-  Result := DebuggeeLine(ProgramName, ASnippet);
+  Result := DebuggeeLine(FSource, ASnippet);
 end;
 
 procedure TDebugThreadCase.StopAt(const ASnippets: array of string);
@@ -101,19 +106,27 @@ begin
   AssertTrue('the adapter starts', FHarness.Start(['--session=test'],
     Answer));
   Places := Default(TTyDebugBreakpointSet);
-  Places.FileName := DebuggeeSource(ProgramName);
+  Places.FileName := DebuggeeSource(FSource);
   SetLength(Places.Lines, Length(ASnippets));
   for Index := 0 to High(ASnippets) do
-    Places.Lines[Index].Line := LineOf(ASnippets[Index]);
+    if ASnippets[Index] <> PauseInstead then
+      Places.Lines[Index].Line := LineOf(ASnippets[Index]);
   FHarness.Ask(dbgBreakpoints, EncodeDebugBreakpointSet(Places), Answer);
   Exceptions := Default(TTyDebugExceptions);
   FHarness.Ask(dbgExceptions, EncodeDebugExceptions(Exceptions), Answer);
   Launch := Default(TTyDebugLaunch);
   Launch.ExecutablePath := DebuggeePath(ProgramName, DebuggeeFormat, True);
   Launch.WorkingDirectory := FRoot;
+  if FArgument <> '' then
+    Launch.Arguments := [FArgument];
   Launch.OutputPath := IncludeTrailingPathDelimiter(FRoot) + 'out.txt';
   AssertTrue('the program starts: ' + Answer.Reason, FHarness.Ask(dbgLaunch,
     EncodeDebugLaunch(Launch), Answer) and (Answer.Outcome = dbgOk));
+  if ASnippets[0] = PauseInstead then
+  begin
+    Sleep(1000);
+    FHarness.Ask(dbgPause, '', Answer);
+  end;
   repeat
     AssertTrue('it stops', FHarness.NextEvent(Answer));
   until Answer.Event = dbeStopped;
@@ -139,7 +152,7 @@ var
   Places: TTyDebugBreakpointSet;
 begin
   Places := Default(TTyDebugBreakpointSet);
-  Places.FileName := DebuggeeSource(ProgramName);
+  Places.FileName := DebuggeeSource(FSource);
   FHarness.Thread := 0;
   FHarness.Ask(dbgBreakpoints, EncodeDebugBreakpointSet(Places), Answer);
   AssertTrue(FHarness.Ask(dbgContinue, '', Answer));

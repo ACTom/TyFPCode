@@ -348,8 +348,8 @@ begin
   Is_('Empty', 'nil', 'TStringList', False, False);
   Is_('Place', '(X: 7; Y: 8)', 'TPlace', True, False);
   Is_('Labelled', '{TSquare}', 'ILabelled', True, False);
-  Is_('Line', '''a line''', 'AnsiString', False, False);
-  Is_('Short', '''short''', '{string}', False, False);
+  Is_('Line', '''a line''', 'AnsiString', False, True);
+  Is_('Short', '''short''', '{string}', False, True);
   Is_('Turn', '299', 'LongInt', False, True);
   AssertEquals('{TShape}', '(' + '0, 0, 0, 0, 0, 0, ...' + ') 250 items',
     Named(All, 'Many').Value);
@@ -493,7 +493,8 @@ begin
   AssertEquals('TShape.Move', Named(All, 'OnMove').Value);
   AssertTrue('a property', Named(All, 'Count').Kind = dlkProperty);
   AssertEquals('Sender.Count', Named(All, 'Count').Expression);
-  AssertFalse('is not written', Named(All, 'Count').CanChange);
+  AssertTrue('is written through its field', Named(All,
+    'Count').CanChange);
   AssertTrue('one with a function waits', Named(All, 'Caption').Waits);
   AssertEquals('...', Named(All, 'Caption').Value);
   AssertFalse('an indexed one is not read', Named(All,
