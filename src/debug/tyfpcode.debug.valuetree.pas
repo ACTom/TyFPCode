@@ -262,7 +262,10 @@ begin
         Break;
       end;
     if Found < 0 then
+    begin
       AddRoot(Expression, False);
+      FStates[Found].Calls := FIsStopped;
+    end;
     FRoots[Index] := Found;
   end;
   if FOffersNew then
@@ -270,6 +273,7 @@ begin
     AddRoot('', True);
     FRoots := Concat(FRoots, [Found]);
   end;
+  FRootsDue := FIsStopped;
   Reshaped;
 end;
 
@@ -369,7 +373,13 @@ procedure TTyValueTree.ReadNow(ANode: Integer);
 begin
   if not FNodes[ANode].Line.Waits then
     Exit;
-  FStates[ANode].Wanted := True;
+  if FNodes[ANode].Parent = RootNode then
+  begin
+    FStates[ANode].Calls := True;
+    FRootsDue := True;
+  end
+  else
+    FStates[ANode].Wanted := True;
   Changed;
 end;
 
@@ -445,6 +455,7 @@ begin
     if FStates[ANode].HasLast then
     begin
       FNodes[ANode].Line.Value := Kept.Value;
+      FNodes[ANode].Line.TypeName := Kept.TypeName;
       FNodes[ANode].Line.Number := 0;
     end;
     FNodes[ANode].IsFresh := False;

@@ -189,6 +189,20 @@ begin
   Result := TDbgController.ClassName;
 end;
 
+function WithoutZeros(const AText: string): string;
+var
+  Index: Integer;
+begin
+  Result := AText;
+  Index := 1;
+  while Index < Length(Result) - 1 do
+    if (Result[Index] = '$') and (Result[Index + 1] = '0') and
+      (Result[Index + 2] in ['0'..'9', 'A'..'F', 'a'..'f']) then
+      Delete(Result, Index + 1, 1)
+    else
+      Inc(Index);
+end;
+
 function CutValue(const AText: string): string;
 begin
   if Length(AText) <= DebugValueTextLimit then
@@ -895,8 +909,8 @@ begin
       Entry := Thread.CallStackEntryList[Index];
       Frames[Index].Index := Index;
       Frames[Index].FunctionName := Entry.FunctionName +
-        GetParamsAsString(Thread, Entry, FMemManager,
-        DBGPTRSIZE[FController.CurrentProcess.Mode] * 8, Printer);
+        WithoutZeros(GetParamsAsString(Thread, Entry, FMemManager,
+        DBGPTRSIZE[FController.CurrentProcess.Mode] * 8, Printer));
       Frames[Index].FileName := Entry.SourceFile;
       Frames[Index].Line := Entry.Line;
     end;

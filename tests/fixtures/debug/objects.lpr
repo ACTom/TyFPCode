@@ -6,6 +6,8 @@ uses
   Classes, SysUtils, shapes;
 
 type
+  TTitle = type string;
+
   {$M+}
   TSquare = class(TShape)
   private
@@ -31,6 +33,7 @@ end;
 procedure Look(Sender: TObject; AShape: TShape);
 var
   Any: Variant;
+  Broad: UnicodeString;
   Empty: TStringList;
   Found: PPlace;
   Grid: TGrid;
@@ -39,8 +42,11 @@ var
   Loose: Pointer;
   Many: array of Integer;
   Place: TPlace;
+  Raw: PChar;
   Shapes: array[0..1] of TShape;
   Short: string[20];
+  Tale: WideString;
+  Title: TTitle;
   Turn: Integer;
 begin
   Any := 12;
@@ -57,6 +63,10 @@ begin
   Shapes[0] := AShape;
   Shapes[1] := nil;
   Short := 'short';
+  Broad := 'broad';
+  Raw := PChar(Line);
+  Tale := 'tale';
+  Title := 'title';
   Turn := 1;
   Turn := Turn + Integer(Any) + Length(Many) + Grid[1, 2] + Found^.X +
     Length(Line) + Length(Short) + Ord(Loose = nil) + Ord(Empty = nil) +
@@ -66,7 +76,7 @@ begin
     ' ', AShape.Fifth, ' ', AShape.Half:0:1, ' ', AShape.Veiled, ' ',
     AShape.Scaled(2), ' ', Turn);
   if Turn < 0 then
-    WriteLn(AShape.Bad, AShape.Stuck, AShape.Wide);
+    WriteLn(AShape.Bad, AShape.Stuck, AShape.Wide, Broad, Raw, Tale, Title);
 end;
 
 begin

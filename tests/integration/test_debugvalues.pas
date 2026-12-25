@@ -10,10 +10,11 @@ uses
   test_support;
 
 type
-  TDebugValueTests = class(TTestCase)
+  TDebugValueCase = class(TTestCase)
   private
     FHarness: TTyDebugHarness;
     FRoot: string;
+  protected
     procedure Declare;
     function Ask(const AExpression: string; AReads: Boolean = True;
       ACalls: Boolean = False; AWhole: Boolean = False): TTyDebugLines;
@@ -30,9 +31,12 @@ type
     function Read(const ALine: TTyDebugVariable; const ANames: array of string;
       AAgain: Boolean = False): string;
     procedure StopInside;
-  protected
+    function DebugFormat: string; virtual;
     procedure SetUp; override;
     procedure TearDown; override;
+  end;
+
+  TDebugValueTests = class(TDebugValueCase)
   published
     procedure EachKindOfLocalSaysWhatItIs;
     procedure AnObjectIsShownAsWhatItIs;
@@ -56,15 +60,23 @@ type
     procedure AFieldOfOneNameInTwoClassesIsTold;
   end;
 
+  TDebugOldFormatTests = class(TDebugValueCase)
+  protected
+    function DebugFormat: string; override;
+  published
+    procedure TextsAreTextsAndNotAddresses;
+    procedure ObjectsOpenAndAreRead;
+  end;
+
 implementation
 
 const
   RealCompilerPath = 'C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe';
   CompilerVariable = 'TYFPCODE_DEBUGGEE_FPC';
+  FormatVariable = 'TYFPCODE_DEBUGGEE_FORMAT';
 
 var
-  CompiledObjects: string;
-  ObjectsFolder: string;
+  CompiledObjects: TStringList;
 
 function ObjectsSource: string;
 begin
@@ -72,32 +84,42 @@ begin
     'debug' + PathDelim + 'objects.lpr');
 end;
 
-function ObjectsPath: string;
-var
-  Compiler, Output: string;
+function TDebugValueCase.DebugFormat: string;
 begin
-  if CompiledObjects <> '' then
-    Exit(CompiledObjects);
+  Result := SysUtils.GetEnvironmentVariable(FormatVariable);
+  if Result = '' then
+    Result := '-gw3';
+end;
+
+function ObjectsPath(const AFormat: string): string;
+var
+  Compiler, ObjectsFolder, Output: string;
+begin
+  Result := CompiledObjects.Values[AFormat];
+  if Result <> '' then
+    Exit;
   Compiler := SysUtils.GetEnvironmentVariable(CompilerVariable);
   if Compiler = '' then
     Compiler := RealCompilerPath;
   ObjectsFolder := CreateTestDirectory('tyfpcode-objects-');
-  if not RunCommand(Compiler, ['-MObjFPC', '-Scghi', '-O-', '-gw3', '-gl',
+  if not RunCommand(Compiler, ['-MObjFPC', '-Scghi', '-O-', AFormat,
+    '-gl',
     '-FE' + ObjectsFolder, '-FU' + ObjectsFolder, ObjectsSource], Output,
     [poNoConsole]) then
     raise Exception.Create('the program did not compile: ' + Output);
-  CompiledObjects := IncludeTrailingPathDelimiter(ObjectsFolder) +
-    'objects.exe';
-  Result := CompiledObjects;
+  Result := IncludeTrailingPathDelimiter(ObjectsFolder) + 'objects.exe';
+  CompiledObjects.Values[AFormat] := Result;
 end;
 
 procedure RemoveObjects;
 var
   FailedPath: string;
+  Index: Integer;
 begin
-  if ObjectsFolder <> '' then
-    RemoveTestTree(ObjectsFolder, GetTickCount64 +
-      TestTreeRemovalDeadlineMs, FailedPath);
+  for Index := 0 to CompiledObjects.Count - 1 do
+    RemoveTestTree(ExtractFileDir(CompiledObjects.ValueFromIndex[Index]),
+      GetTickCount64 + TestTreeRemovalDeadlineMs, FailedPath);
+  FreeAndNil(CompiledObjects);
 end;
 
 function StopLine: Integer;
@@ -116,14 +138,14 @@ begin
   raise Exception.Create('the program has no line to stop at');
 end;
 
-procedure TDebugValueTests.SetUp;
+procedure TDebugValueCase.SetUp;
 begin
   inherited SetUp;
   FRoot := CreateTestDirectory('debugvalues');
   FHarness := TTyDebugHarness.Create;
 end;
 
-procedure TDebugValueTests.TearDown;
+procedure TDebugValueCase.TearDown;
 var
   FailedPath: string;
 begin
@@ -133,7 +155,7 @@ begin
   inherited TearDown;
 end;
 
-procedure TDebugValueTests.StopInside;
+procedure TDebugValueCase.StopInside;
 var
   Answer: TTyDebugResponse;
   Launch: TTyDebugLaunch;
@@ -149,7 +171,7 @@ begin
   Places.Lines[0].Line := StopLine;
   FHarness.Ask(dbgBreakpoints, EncodeDebugBreakpointSet(Places), Answer);
   Launch := Default(TTyDebugLaunch);
-  Launch.ExecutablePath := ObjectsPath;
+  Launch.ExecutablePath := ObjectsPath(DebugFormat);
   Launch.WorkingDirectory := FRoot;
   Launch.OutputPath := IncludeTrailingPathDelimiter(FRoot) + 'out.txt';
   AssertTrue('the program starts: ' + Answer.Reason, FHarness.Ask(dbgLaunch,
@@ -161,7 +183,7 @@ begin
   AssertEquals('on the line', StopLine, Stop.Line);
 end;
 
-function TDebugValueTests.Lines(AVerb: TTyDebugVerb;
+function TDebugValueCase.Lines(AVerb: TTyDebugVerb;
   const APayload: string): TTyDebugLines;
 var
   Answer: TTyDebugResponse;
@@ -173,7 +195,7 @@ begin
   AssertTrue(Reason, DecodeDebugLines(Answer.Payload, Result, Reason));
 end;
 
-function TDebugValueTests.Named(const ALines: TTyDebugLines;
+function TDebugValueCase.Named(const ALines: TTyDebugLines;
   const AName: string): TTyDebugVariable;
 begin
   for Result in ALines.Lines do
@@ -183,7 +205,7 @@ begin
   Fail('there is a line ' + AName + ' among ' + Names(ALines));
 end;
 
-function TDebugValueTests.Names(const ALines: TTyDebugLines): string;
+function TDebugValueCase.Names(const ALines: TTyDebugLines): string;
 var
   Line: TTyDebugVariable;
 begin
@@ -193,12 +215,12 @@ begin
   Result := Trim(Result);
 end;
 
-function TDebugValueTests.Local(const AName: string): TTyDebugVariable;
+function TDebugValueCase.Local(const AName: string): TTyDebugVariable;
 begin
   Result := Named(Lines(dbgVariables, ''), AName);
 end;
 
-function TDebugValueTests.Open(
+function TDebugValueCase.Open(
   const ALine: TTyDebugVariable): TTyDebugLines;
 var
   Opening: TTyDebugOpening;
@@ -209,14 +231,14 @@ begin
   Result := Lines(dbgOpen, EncodeDebugOpening(Opening));
 end;
 
-function TDebugValueTests.Properties(
+function TDebugValueCase.Properties(
   const ALine: TTyDebugVariable): TTyDebugVariable;
 begin
   Result := Named(Open(ALine), 'Properties');
   AssertTrue(Result.Kind = dlkProperties);
 end;
 
-function TDebugValueTests.Read(const ALine: TTyDebugVariable;
+function TDebugValueCase.Read(const ALine: TTyDebugVariable;
   const ANames: array of string; AAgain: Boolean): string;
 var
   All, Found: TTyDebugLines;
@@ -245,7 +267,7 @@ begin
       Found.Lines[Index].Value + '|';
 end;
 
-function TDebugValueTests.Ask(const AExpression: string; AReads, ACalls,
+function TDebugValueCase.Ask(const AExpression: string; AReads, ACalls,
   AWhole: Boolean): TTyDebugLines;
 var
   Question: TTyDebugQuestion;
@@ -258,7 +280,7 @@ begin
   Result := Lines(dbgEvaluate, EncodeDebugQuestion(Question));
 end;
 
-function TDebugValueTests.Asked(const AExpression: string; AReads,
+function TDebugValueCase.Asked(const AExpression: string; AReads,
   ACalls: Boolean): string;
 var
   Answer: TTyDebugResponse;
@@ -278,7 +300,7 @@ begin
   Result := Value.Value;
 end;
 
-procedure TDebugValueTests.Declare;
+procedure TDebugValueCase.Declare;
 var
   Answer: TTyDebugResponse;
   Declared: TTyDebugDeclarations;
@@ -590,10 +612,15 @@ procedure TDebugValueTests.NothingIsCalledUnasked;
 begin
   StopInside;
   Declare;
-  AssertTrue(Asked('Sender.Caption', False), Pos('refused: ',
-    Asked('Sender.Caption', False)) = 1);
-  AssertTrue(Asked('AShape.Scaled(2)', True), Pos('refused: ',
-    Asked('AShape.Scaled(2)', True)) = 1);
+  AssertTrue('a property waits', Ask('Sender.Caption', False).Lines[
+    0].Waits);
+  AssertTrue('so does a function', Ask('AShape.Scaled(2)').Lines[0].Waits);
+  AssertTrue('also inside something longer', Ask(
+    'AShape.Scaled(2) + 1').Lines[0].Waits);
+  AssertTrue('and with a cast', Ask(
+    'TShape(Sender).Scaled(2)').Lines[0].Waits);
+  AssertTrue('what does not exist is refused', Pos('refused: ',
+    Asked('AShape.Nothing', True)) = 1);
 end;
 
 procedure TDebugValueTests.FunctionsAreCalledWhenWrittenOut;
@@ -682,7 +709,43 @@ begin
   AssertTrue('an old number opens nothing', Answer.Outcome <> dbgOk);
 end;
 
+function TDebugOldFormatTests.DebugFormat: string;
+begin
+  Result := '-gw2';
+end;
+
+procedure TDebugOldFormatTests.TextsAreTextsAndNotAddresses;
+var
+  All: TTyDebugLines;
+begin
+  StopInside;
+  AssertEquals('''a line''', Local('Line').Value);
+  AssertEquals('nothing is inside a text', 0, Local('Line').Number);
+  AssertEquals('''broad''', Local('Broad').Value);
+  AssertEquals('''tale''', Local('Tale').Value);
+  AssertEquals('''short''', Local('Short').Value);
+  AssertTrue(Local('Raw').Value, Pos(' ''a line''', Local('Raw').Value) > 0);
+  AssertTrue(Local('Title').Value, Pos('''title''',
+    Local('Title').Value) > 0);
+  AssertEquals('''shape whole''', Asked('AShape.Text()', True, True));
+  All := Open(Named(Open(Local('Sender')), 'TShape'));
+  AssertEquals('''whole''', Named(All, 'FName').Value);
+end;
+
+procedure TDebugOldFormatTests.ObjectsOpenAndAreRead;
+begin
+  StopInside;
+  Declare;
+  AssertEquals('{TSquare}', Local('Sender').Value);
+  AssertEquals('77', Named(Open(Local('Sender')), 'FCount').Value);
+  AssertEquals('''whole 3''', Asked('Sender.Caption'));
+  AssertEquals('16', Asked('AShape.Area'));
+  AssertEquals('8', Asked('TSquare(Sender).Edge * 2'));
+end;
+
 initialization
+  CompiledObjects := TStringList.Create;
+  RegisterTest(TDebugOldFormatTests);
   RegisterTest(TDebugValueTests);
 
 finalization

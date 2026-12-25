@@ -52,6 +52,7 @@ type
     function FloatKind(const AProperty: TTyPublishedProperty): TFloatType;
     function TextAt(AAddress: TDBGPtr; AWide: Boolean;
       ALimit: Integer): string;
+    function SystemTextAt(AAddress: TDBGPtr; ALimit: Integer): string;
     function ZeroTextAt(AAddress: TDBGPtr; ALimit: Integer): string;
     property Process: TDbgProcess read FProcess;
   end;
@@ -195,6 +196,24 @@ function TTyProgramTypes.UnitOfType(AType: TDBGPtr): string;
 begin
   Result := Name_(AType + 4 + TDBGPtr(Length(TypeName(AType))) +
     2 * TDBGPtr(FProcess.PointerSize));
+end;
+
+function TTyProgramTypes.SystemTextAt(AAddress: TDBGPtr;
+  ALimit: Integer): string;
+var
+  Length_: QWord;
+  Wide: UnicodeString;
+begin
+  Result := '';
+  if (AAddress = 0) or not TryNumber(AAddress - 4, 4, Length_) then
+    Exit;
+  Length_ := Length_ div 2;
+  if Length_ > QWord(ALimit) then
+    Length_ := ALimit;
+  SetLength(Wide, Length_);
+  if (Length_ > 0) and FProcess.ReadData(AAddress, Length_ * 2,
+    Wide[1]) then
+    Result := UTF8Encode(Wide);
 end;
 
 function TTyProgramTypes.TextAt(AAddress: TDBGPtr; AWide: Boolean;

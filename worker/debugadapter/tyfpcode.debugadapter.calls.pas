@@ -6,7 +6,8 @@ interface
 
 uses
   Classes, SysUtils, SyncObjs, DbgIntfBaseTypes, FpDbgClasses, FpDbgUtil,
-  FpDbgInfo, FPDbgController, FpDbgCallContextInfo, FpDbgDwarfDataClasses,
+  FpDbgInfo, FPDbgController, FpDbgCallContextInfo, FpDbgDwarf,
+  FpDbgDwarfDataClasses,
   FpdMemoryTools, FpErrorMessages, FpPascalParser;
 
 type
@@ -101,6 +102,7 @@ const
   CallLimitMs = 1000;
 
 function CallOutcomeText(AOutcome: TTyCallOutcome): string;
+function TextBehindPointer(AType: TFpSymbol): TTyCallResult;
 
 implementation
 
@@ -132,6 +134,31 @@ begin
     tcoRefused: Result := CallRefused;
   else
     Result := '';
+  end;
+end;
+
+type
+  TTyNamedType = class(TFpSymbolDwarf);
+
+function TextBehindPointer(AType: TFpSymbol): TTyCallResult;
+var
+  Step: TFpSymbol;
+begin
+  Result := tcrNumber;
+  Step := AType;
+  if not Assigned(AType) or (AType.Kind <> skPointer) then
+    Exit;
+  while Step is TFpSymbolDwarf do
+  begin
+    case UpperCase(Step.Name) of
+      'ANSISTRING', 'RAWBYTESTRING', 'UTF8STRING', 'TTRANSLATESTRING',
+        'TCAPTION', 'TFILENAME', 'TCOMPONENTNAME': Exit(tcrAnsiText);
+      'UNICODESTRING': Exit(tcrUnicodeText);
+      'WIDESTRING': Exit(tcrWideText);
+    end;
+    if Step is TFpSymbolDwarfTypePointer then
+      Exit;
+    Step := TTyNamedType(Step).NestedTypeInfo;
   end;
 end;
 
@@ -571,7 +598,9 @@ function IsTextType(AType: TFpSymbol; APointerSize: Integer;
 var
   Size: TFpDbgValueSize;
 begin
-  AResult := tcrNumber;
+  AResult := TextBehindPointer(AType);
+  if AResult <> tcrNumber then
+    Exit(True);
   Result := AType.Kind in [skString, skAnsiString, skWideString];
   if not Result then
     Exit;

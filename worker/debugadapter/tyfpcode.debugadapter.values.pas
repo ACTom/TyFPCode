@@ -44,6 +44,7 @@ type
   TTyValueBook = class
   private
     FCalls: TTyProgramCalls;
+    FWaitsForCall: Boolean;
     FController: TDbgController;
     FDeclared: TTyDebugDeclarations;
     FHung: TStringList;
@@ -57,6 +58,8 @@ type
     function PrintedText(AValue: TFpValue): string;
     function TypeNameOf(AValue: TFpValue): string;
     function VariantText(AValue: TFpValue): string;
+    function TryPointedText(AValue: TFpValue; ALimit: Integer;
+      out AText: string): Boolean;
     function BriefText(AValue: TFpValue): string;
     procedure DescribeInstance(var ALine: TTyDebugVariable;
       AInstance: TDBGPtr; AFrame: Integer);
@@ -127,6 +130,10 @@ type
     FReason: string;
     FScope: TFpDbgSymbolScope;
     FValue: TFpValue;
+    function NoteCall(AnExpressionPart: TFpPascalExpressionPart;
+      AFunctionValue, ASelfValue: TFpValue;
+      AParams: TFpPascalExpressionPartList; out AResult: TFpValue;
+      var AnError: TFpError): Boolean;
   public
     constructor Create(ABook: TTyValueBook; const AText: string;
       AFrame: Integer; ACalls: Boolean);
@@ -197,6 +204,20 @@ begin
   Result := Trim(Result);
 end;
 
+function IsCharPointer(AType: TFpSymbol): Boolean;
+var
+  Size: TFpDbgValueSize;
+begin
+  Result := Assigned(AType) and Assigned(AType.TypeInfo) and
+    (AType.TypeInfo.Kind = skChar) and AType.TypeInfo.ReadSize(nil,
+    Size) and (Size.Size = 1);
+end;
+
+function AddressIn(const AText: string): string;
+begin
+  Result := Copy(AText, 1, Pos(' ', AText + ' ') - 1);
+end;
+
 function IsVariantType(const AType: string): Boolean;
 begin
   Result := SameText(AType, 'Variant') or SameText(AType, 'OleVariant');
@@ -220,7 +241,9 @@ begin
     Exit;
   FExpression := TFpPascalExpression.Create(AText, FScope, True);
   if ACalls then
-    FExpression.OnFunctionCall := @ABook.FCalls.CallFunction;
+    FExpression.OnFunctionCall := @ABook.FCalls.CallFunction
+  else
+    FExpression.OnFunctionCall := @NoteCall;
   FExpression.Parse;
   FValue := FExpression.ResultValue;
   if not FExpression.Valid or (FValue = nil) then
@@ -235,6 +258,15 @@ begin
     FValue := nil;
     FReason := AText;
   end;
+end;
+
+function TTyAsked.NoteCall(AnExpressionPart: TFpPascalExpressionPart;
+  AFunctionValue, ASelfValue: TFpValue; AParams: TFpPascalExpressionPartList;
+  out AResult: TFpValue; var AnError: TFpError): Boolean;
+begin
+  AResult := nil;
+  FBook.FWaitsForCall := True;
+  Result := False;
 end;
 
 destructor TTyAsked.Destroy;
@@ -369,6 +401,27 @@ begin
   end;
 end;
 
+function TTyValueBook.TryPointedText(AValue: TFpValue; ALimit: Integer;
+  out AText: string): Boolean;
+var
+  Address: TDBGPtr;
+  Kind_: TTyCallResult;
+begin
+  AText := '';
+  Kind_ := TextBehindPointer(AValue.TypeInfo);
+  Result := Kind_ <> tcrNumber;
+  if not Result then
+    Exit;
+  Address := AValue.AsCardinal;
+  case Kind_ of
+    tcrWideText: AText := FTypes.SystemTextAt(Address, ALimit + 1);
+  else
+    if Address <> 0 then
+      AText := FTypes.TextAt(Address, Kind_ = tcrUnicodeText, ALimit + 1);
+  end;
+  AText := CutText(QuotedText(AText), ALimit);
+end;
+
 function TTyValueBook.BriefText(AValue: TFpValue): string;
 var
   Name_: string;
@@ -384,6 +437,8 @@ begin
       end;
     skPointer:
       begin
+        if TryPointedText(AValue, BriefLimit, Result) then
+          Exit;
         Result := 'nil';
         if AValue.AsCardinal <> 0 then
           Result := '$' + IntToHex(AValue.AsCardinal, 1);
@@ -586,7 +641,13 @@ begin
       DescribeArray(Result, AValue, AFrame);
     skPointer:
       begin
+        if TryPointedText(AValue, ALimit, Result.Value) then
+          Exit;
         Result.Value := BriefText(AValue);
+        if (AValue.AsCardinal <> 0) and IsCharPointer(AValue.TypeInfo) then
+          Result.Value := Result.Value + ' ' + CutText(QuotedText(
+            FTypes.ZeroTextAt(AValue.AsCardinal, BriefLimit + 1)),
+            BriefLimit);
         if (AValue.AsCardinal <> 0) and (AExpression <> '') and
           (AValue.TypeInfo <> nil) and (AValue.TypeInfo.TypeInfo <> nil) and
           (AValue.TypeInfo.TypeInfo.Kind <> skNone) then
@@ -1503,7 +1564,7 @@ begin
   Result := TryDirect(APath, APath, AFrame, AQuestion.Calls, ALimit, ALine,
     Instance, First);
   AReason := First;
-  if Result or not AQuestion.Reads then
+  if Result then
     Exit;
   Steps := StepsOf(APath);
   if Length(Steps) < 2 then
@@ -1547,6 +1608,11 @@ begin
       Dec(Named_);
     if Named_ < 0 then
       Exit(False);
+    if not AQuestion.Reads then
+    begin
+      FWaitsForCall := True;
+      Exit(False);
+    end;
     if Known[Named_].IsIndexed then
     begin
       if (Suffix = '') or (Suffix[1] <> '[') then
@@ -1729,6 +1795,7 @@ var
   Line: TTyDebugVariable;
 begin
   ALines := Default(TTyDebugLines);
+  FWaitsForCall := False;
   SplitFormat(AQuestion.Expression, Expression, Format_);
   Limit := LineLimit;
   if AQuestion.Whole then
@@ -1740,7 +1807,7 @@ begin
   begin
     Result := TryDirect(Expression, Expression, AFrame, AQuestion.Calls,
       Limit, Line, Instance, AReason);
-    if not Result and AQuestion.Reads then
+    if not Result then
     begin
       Replaced := WithProperties(Expression, AFrame, AQuestion);
       if Replaced <> Expression then
@@ -1752,6 +1819,17 @@ begin
     end;
   end;
   ALines.Unknown := FUnknown;
+  if not Result and FWaitsForCall then
+  begin
+    Line := Default(TTyDebugVariable);
+    Line.Name := AQuestion.Expression;
+    Line.Expression := Expression;
+    Line.Value := ValueNotRead;
+    Line.Waits := True;
+    ALines.Lines := [Line];
+    AReason := '';
+    Exit(True);
+  end;
   if Result and (AQuestion.AsType <> '') then
     Result := TryViewAs(AQuestion.AsType, AFrame, Limit, Line, AReason);
   if not Result then
@@ -1771,7 +1849,7 @@ begin
   end
   else if (Format_ = 's') and (Pos('$', Line.Value) = 1) then
   begin
-    Text := StrToQWordDef(Line.Value, 0);
+    Text := StrToQWordDef(AddressIn(Line.Value), 0);
     Line.Value := CutText(QuotedText(FTypes.ZeroTextAt(Text, Limit + 1)),
       Limit);
     Line.CanChange := False;

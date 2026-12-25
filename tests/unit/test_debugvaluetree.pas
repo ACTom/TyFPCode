@@ -56,6 +56,7 @@ type
     procedure ARunningProgramIsAskedNothing;
     procedure WatchesKeepTheirPlaces;
     procedure ARefusedWatchSaysWhy;
+    procedure AWatchedCallWaitsToBeAskedForAgain;
     procedure UnknownClassesAreToldAndThenAskedAgain;
     procedure AWatchWaitsForTheNamesItNeeds;
     procedure AViewedTypeIsAskedForEachTime;
@@ -507,6 +508,28 @@ begin
   FFake.Answer(2, 'A=1');
   FTree.Poll;
   AssertFalse(FTree.Node(Find('A')).Line.Failed);
+end;
+
+procedure TDebugValueTreeTests.AWatchedCallWaitsToBeAskedForAgain;
+begin
+  FTree.Stop('Work', 0);
+  FTree.ShowExpressions(['A()'], False);
+  FTree.Poll;
+  AssertEquals('it runs when it is typed', 'evaluate A() calls',
+    FFake.Asked[0]);
+  FFake.Answer(1, 'A()=5');
+  FTree.Poll;
+  AssertEquals('A()=5|', Shown);
+  FTree.Stop('Work', 0);
+  FTree.Poll;
+  AssertEquals('not by itself at the next stop', 'evaluate A()',
+    FFake.Asked[1]);
+  FFake.Answer(2, 'A()=...');
+  FTree.Poll;
+  AssertEquals('the last value stays, marked as old', 'A()=5?|', Shown);
+  FTree.ReadNow(Find('A()'));
+  FTree.Poll;
+  AssertEquals('a click runs it', 'evaluate A() calls', FFake.Asked[2]);
 end;
 
 procedure TDebugValueTreeTests.UnknownClassesAreToldAndThenAskedAgain;
