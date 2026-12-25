@@ -91,6 +91,7 @@ type
     procedure TheStatusBarShowsItemsNotOneString;
     procedure TheBuildContextItemNamesProjectAndMode;
     procedure ALongProjectNameLeavesTheRightItemsVisible;
+    procedure EveryToolWindowHasAnIconThatExists;
     procedure TheChosenThemeSurvivesARestart;
     procedure CtrlShiftPOpensTheCommandCenter;
     procedure AFullStatusBarFitsTheWindow;
@@ -653,7 +654,7 @@ begin
   Area.AddHandlerOnResize(@NoteEditorAreaSize);
   try
     for ButtonName in Buttons do
-      for Step in ['first', 'second'] do
+      for Step in TStringArray.Create('first', 'second') do
       begin
         FEditorAreaSizes := '';
         (Named(ButtonName) as TTySpeedButton).Click;
@@ -976,6 +977,25 @@ begin
   AssertTrue(Format('the fixed panels fit the window: %d of %d',
     [Used, FForm.ScaleFormTo96(FForm.ClientWidth)]),
     Used <= FForm.ScaleFormTo96(FForm.ClientWidth));
+end;
+
+procedure TMainFormShellTests.EveryToolWindowHasAnIconThatExists;
+var
+  Images: TTyLucideImageList;
+  Index, Seen: Integer;
+  Window: TTyToolWindow;
+begin
+  Images := FForm.FindComponent('ToolImages') as TTyLucideImageList;
+  Seen := 0;
+  for Index := 0 to FForm.ComponentCount - 1 do
+    if FForm.Components[Index] is TTyToolWindow then
+    begin
+      Window := TTyToolWindow(FForm.Components[Index]);
+      Inc(Seen);
+      AssertTrue(Window.Name + ' has its icon ' + Window.ImageName,
+        Images.Names.IndexOf(Window.ImageName) >= 0);
+    end;
+  AssertTrue('the windows are looked at', Seen > 8);
 end;
 
 procedure TMainFormShellTests.TheChosenThemeSurvivesARestart;

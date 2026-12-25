@@ -12,11 +12,13 @@ type
   TMainFormSearchTests = class(TTyCommandWindowTestCase)
   private
     function Answered: Boolean;
+    function OneIsFound: Boolean;
     function Bar: TTyFindBarFrame;
     function Hits: string;
     function View: TTySearchFrame;
     function OnDisk(const AName: string): string;
     procedure Enter(AControl: TObject);
+    procedure LeaveOut(const AText: string);
     procedure LookFor(const ANeedle: string);
     procedure OpenProject;
   published
@@ -29,6 +31,10 @@ type
     procedure ReplacingInFilesChangesOpenAndClosedOnes;
     procedure AHitWithoutItsMarkStays;
     procedure UndoPutsTheFilesBack;
+    procedure NothingIsReplacedWhileTheSearchRuns;
+    procedure AReplacementTypedMeanwhileIsUsed;
+    procedure UndoStaysWhenTheListIsCut;
+    procedure WhatWasLeftOutStaysLeftOut;
     procedure AProblemOfThePatternIsShown;
   end;
 
@@ -184,10 +190,18 @@ begin
   Bar.FindEdit.Text := '(a+)+(a+)+(a+)+c';
   Form.Poll;
   AssertTrue('the window comes back', GetTickCount64 - Since < 2000);
-  Bar.FindEdit.Text := 'b';
+  Since := GetTickCount64;
+  Bar.FindEdit.Text := '(a+)+(a+)+(a+)+d';
   Form.Poll;
-  AssertEquals('the next one is answered', '1 found',
-    Bar.CountLabel.Caption);
+  AssertTrue('a slow one does not hold up each key',
+    GetTickCount64 - Since < FindWaitMs);
+  Bar.FindEdit.Text := 'b';
+  PollFor('the next one is answered', @OneIsFound);
+end;
+
+function TMainFormSearchTests.OneIsFound: Boolean;
+begin
+  Result := Bar.CountLabel.Caption = '1 found';
 end;
 
 procedure TMainFormSearchTests.TheSearchViewFindsByPatternAndMask;
@@ -225,10 +239,23 @@ begin
     #10'end.', OnDisk('two.pas'));
 end;
 
-procedure TMainFormSearchTests.AHitWithoutItsMarkStays;
+procedure TMainFormSearchTests.LeaveOut(const AText: string);
 var
   Index: Integer;
   Pressed: Word;
+begin
+  for Index := 0 to View.ResultsTree.Items.Count - 1 do
+    if Pos(AText, View.ResultsTree.Items[Index].Text) > 0 then
+    begin
+      View.ResultsTree.Selected := View.ResultsTree.Items[Index].Node;
+      Pressed := VK_SPACE;
+      TTyTreeAccess(View.ResultsTree).KeyDown(Pressed, []);
+      Exit;
+    end;
+  Fail('there is no row with ' + AText + ': ' + Hits);
+end;
+
+procedure TMainFormSearchTests.AHitWithoutItsMarkStays;
 begin
   ShowWindow;
   OpenProject;
@@ -236,14 +263,7 @@ begin
   View.ReplaceEdit.Text := 'beta';
   LookFor('alpha');
   AssertEquals('all are marked', 'Replace 3', View.ReplaceButton.Caption);
-  for Index := 0 to View.ResultsTree.Items.Count - 1 do
-    if Pos('alpha2', View.ResultsTree.Items[Index].Text) > 0 then
-    begin
-      View.ResultsTree.Selected := View.ResultsTree.Items[Index].Node;
-      Pressed := VK_SPACE;
-      TTyTreeAccess(View.ResultsTree).KeyDown(Pressed, []);
-      Break;
-    end;
+  LeaveOut('alpha1 [');
   AssertEquals('one mark is gone', 'Replace 2', View.ReplaceButton.Caption);
   Picture('replace');
   View.ReplaceEdit.Text := 'gamma';
@@ -267,6 +287,74 @@ begin
   AssertEquals('the closed file', 'unit two;'#10'// alpha3 '#$C3#$A9 +
     #10'end.', OnDisk('two.pas'));
   AssertFalse('there is no second undo', Form.Controller.CanUndoReplace);
+end;
+
+procedure TMainFormSearchTests.NothingIsReplacedWhileTheSearchRuns;
+begin
+  OpenProject;
+  Run('workbench.replaceinfiles');
+  View.ReplaceEdit.Text := 'old';
+  LookFor('alpha');
+  AssertTrue('the button is ready', View.ReplaceButton.Enabled);
+  View.ReplaceEdit.Text := 'new';
+  AssertFalse('not until the hits say new', View.ReplaceButton.Enabled);
+  View.ReplaceButton.OnClick(View.ReplaceButton);
+  AssertEquals('nothing is replaced with the old text',
+    'unit one;'#10'// alpha1 alpha2'#10'end.', EditorText);
+  PollFor('the search answers', @Answered);
+  AssertTrue('now it is', View.ReplaceButton.Enabled);
+  View.ReplaceButton.OnClick(View.ReplaceButton);
+  AssertEquals('with the new one', 'unit one;'#10'// new1 new2'#10'end.',
+    EditorText);
+end;
+
+procedure TMainFormSearchTests.AReplacementTypedMeanwhileIsUsed;
+var
+  Pressed: Word;
+begin
+  OpenProject;
+  Run('workbench.replaceinfiles');
+  View.QueryEdit.Text := 'alpha';
+  Pressed := VK_RETURN;
+  View.QueryEdit.OnKeyDown(View.QueryEdit, Pressed, []);
+  View.ReplaceEdit.Text := 'late';
+  PollFor('the search answers', @Answered);
+  Form.Poll;
+  View.ReplaceButton.OnClick(View.ReplaceButton);
+  AssertEquals('the text in the field counts',
+    'unit one;'#10'// late1 late2'#10'end.', EditorText);
+end;
+
+procedure TMainFormSearchTests.UndoStaysWhenTheListIsCut;
+var
+  Report: TTyWorkspaceSearchReport;
+begin
+  Report := Default(TTyWorkspaceSearchReport);
+  Report.Cut := True;
+  View.ShowOutcome('Replaced 3 in 2 files.', True);
+  View.ShowReport(Report, 'alpha');
+  AssertTrue('undo is still offered', View.UndoLink.Visible);
+  AssertTrue('what was done is still told: ' + View.OutcomeLabel.Caption,
+    Pos('Replaced 3', View.OutcomeLabel.Caption) = 1);
+  AssertTrue('and that the list is cut', Pos('Only the first',
+    View.OutcomeLabel.Caption) > 0);
+end;
+
+procedure TMainFormSearchTests.WhatWasLeftOutStaysLeftOut;
+begin
+  ShowWindow;
+  OpenProject;
+  Run('workbench.replaceinfiles');
+  View.ReplaceEdit.Text := 'something';
+  LookFor('alpha');
+  LeaveOut('alpha1 [');
+  AssertEquals('Replace 2', View.ReplaceButton.Caption);
+  View.ReplaceButton.OnClick(View.ReplaceButton);
+  PollFor('the search answers', @Answered);
+  Form.Poll;
+  AssertEquals('the line moved its hit',
+    'unit one;'#10'// something1 alpha2'#10'end.', EditorText);
+  AssertFalse('it is not chosen again', View.ReplaceButton.Enabled);
 end;
 
 procedure TMainFormSearchTests.AProblemOfThePatternIsShown;

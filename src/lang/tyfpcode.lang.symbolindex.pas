@@ -114,6 +114,7 @@ type
   end;
 
 function UnitSource(const AFolder, AFiles, AIncludes: string): TTyUnitSource;
+function ReadSource(const APath: string; out AText: UnicodeString): Boolean;
 
 implementation
 

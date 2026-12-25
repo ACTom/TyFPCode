@@ -21,6 +21,7 @@ type
     function VariableOf(const AName: string): string;
     function WatchIsWanted: Boolean;
     function WatchTexts: string;
+    function LastMessage: string;
     function LineOf(const ASnippet: string): Integer;
     function VariableIsWanted: Boolean;
     procedure OpenProgram;
@@ -33,6 +34,9 @@ type
     procedure AnEditIsNotTakenAwayByARefresh;
     procedure AConditionIsSetInTheDialog;
     procedure AnExceptionIsIgnoredFromItsBanner;
+    procedure ACrashIsNotOfferedToBeIgnored;
+    procedure ALineWithoutCodeIsToldAtTheStart;
+    procedure ALineWithoutCodeIsToldAtAStop;
     procedure BreakpointsAndWatchesAreKept;
     procedure TheGutterMenuTurnsABreakpointOff;
     procedure TheGutterMenuIsAboutTheLineUnderIt;
@@ -325,13 +329,60 @@ begin
   ShowWindow(1200, 900);
   Run('workbench.debug.view');
   Picture('debug-exception');
+  AssertTrue('the command does what the button does',
+    Command('workbench.debug.ignoreexception').Enabled);
   Form.DebugFrame.StopAlert.OnAction(nil,
     Form.DebugFrame.StopAlert.Actions[0]);
   PollFor('the end, past the second one', @HasEnded);
+  AssertEquals(DebugDeskNoException,
+    Command('workbench.debug.ignoreexception').Reason);
   AssertTrue('it is in the settings', Pos('EMine',
     Form.Preferences.Value(PrefDebugIgnored)) > 0);
   AssertTrue('with those that were there', Pos('EAbort',
     Form.Preferences.Value(PrefDebugIgnored)) > 0);
+end;
+
+procedure TMainFormDebugDeskTests.ACrashIsNotOfferedToBeIgnored;
+begin
+  OpenProgram;
+  Editor.Strings.Lines[LineOf('Total := 0') - 1] :=
+    '  Total := PInteger(nil)^;';
+  Editor.Update(True);
+  Editor.DoEventChange;
+  Run('workbench.debug.start');
+  PollFor('stopping at the crash', @HasStopped);
+  Form.Poll;
+  AssertTrue('it is told', Form.DebugFrame.StopAlert.Visible);
+  AssertEquals('to ignore it would change nothing', 0,
+    Form.DebugFrame.StopAlert.Actions.Count);
+  AssertFalse(Command('workbench.debug.ignoreexception').Enabled);
+end;
+
+procedure TMainFormDebugDeskTests.ALineWithoutCodeIsToldAtTheStart;
+begin
+  OpenProgram;
+  Put(LineOf('type'));
+  Press(VK_F4, []);
+  PollFor('the message', @HasMessage);
+  AssertTrue(LastMessage, Pos('has no code', LastMessage) > 0);
+end;
+
+procedure TMainFormDebugDeskTests.ALineWithoutCodeIsToldAtAStop;
+begin
+  OpenProgram;
+  Put(LineOf('WriteLn(''total'));
+  Press(VK_F4, []);
+  PollFor('stopping at the cursor', @HasStopped);
+  Put(LineOf('type'));
+  Press(VK_F4, []);
+  PollFor('the message', @HasMessage);
+  AssertTrue(LastMessage, Pos('has no code', LastMessage) > 0);
+  AssertTrue('it still stands there', HasStopped);
+end;
+
+function TMainFormDebugDeskTests.LastMessage: string;
+begin
+  Result := Dialogs.Messages[Dialogs.Messages.Count - 1];
 end;
 
 procedure TMainFormDebugDeskTests.BreakpointsAndWatchesAreKept;

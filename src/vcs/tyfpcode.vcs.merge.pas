@@ -5,7 +5,8 @@ unit tyfpcode.vcs.merge;
 interface
 
 uses
-  Classes, SysUtils, tyfpcode.vcs.snapshot, tyfpcode.core.documentstore,
+  Classes, SysUtils, tyfpcode.core.encodings, tyfpcode.vcs.snapshot,
+  tyfpcode.core.documentstore,
   tyfpcode.vcs.gitprovider;
 
 type
@@ -21,6 +22,8 @@ type
   TTyMergeSession = class
   private
     FBase: UTF8String;
+    FCoding: TTyTextCoding;
+    FForeign: Boolean;
     FOpened: UTF8String;
     FOurs: UTF8String;
     FProvider: TTyGitProvider;
@@ -30,6 +33,8 @@ type
     FSnapshot: TTyRepositorySnapshot;
     FStore: TTyDocumentStore;
     FTheirs: UTF8String;
+    function CodingOfFile: TTyTextCoding;
+    function InUtf8(const ABytes: RawByteString): UTF8String;
     function AbsoluteForResult(out AAbsolute: string;
       out AError: string): Boolean;
     function ReadCurrentText(const AAbsolute: string; AStored: Integer;
@@ -73,7 +78,7 @@ function GroupMergeConflicts(
 implementation
 
 uses
-  tyfpcode.core.document, tyfpcode.core.encodings, tyfpcode.core.workspaceedit,
+  tyfpcode.core.document, tyfpcode.core.workspaceedit,
   tyfpcode.vcs.registry;
 
 type
@@ -589,6 +594,63 @@ begin
   end;
 end;
 
+function BytesOfFile(const APath: string;
+  out ABytes: RawByteString): Boolean;
+var
+  Stream: TFileStream;
+begin
+  ABytes := '';
+  try
+    Stream := TFileStream.Create(APath, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(ABytes, Stream.Size);
+      if ABytes <> '' then
+        Stream.ReadBuffer(ABytes[1], Length(ABytes));
+    finally
+      Stream.Free;
+    end;
+    Result := True;
+  except
+    on E: Exception do
+      Result := False;
+  end;
+end;
+
+function TTyMergeSession.CodingOfFile: TTyTextCoding;
+var
+  Bytes, Side: RawByteString;
+  Stored: Integer;
+begin
+  Stored := -1;
+  if Assigned(FStore) then
+    Stored := FStore.IndexOfPath(FullPath);
+  if (Stored >= 0) and Assigned(FStore.Documents[Stored]) and
+    (FStore.Documents[Stored].Coding.Encoding <> teUnsupported) then
+    Exit(FStore.Documents[Stored].Coding);
+  if BytesOfFile(FullPath, Bytes) then
+  begin
+    Result := DetectCoding(Bytes, FallbackCodePage);
+    if Result.Encoding <> teUnsupported then
+      Exit;
+  end;
+  for Side in TStringArray.Create(string(FOurs), string(FTheirs)) do
+  begin
+    Result := DetectCoding(Side, FallbackCodePage);
+    if Result.Encoding <> teUnsupported then
+      Exit;
+  end;
+end;
+
+function TTyMergeSession.InUtf8(const ABytes: RawByteString): UTF8String;
+var
+  Text: UnicodeString;
+begin
+  if TryKeepCoding(ABytes, FCoding, Text) then
+    Exit(UTF8Encode(Text));
+  FForeign := True;
+  Result := UTF8String(ABytes);
+end;
+
 constructor TTyMergeSession.Create(AProvider: TTyGitProvider;
   AStore: TTyDocumentStore; const ASnapshot: TTyRepositorySnapshot;
   const APath: UTF8String; const ABase, AOurs, ATheirs: UTF8String);
@@ -601,6 +663,10 @@ begin
   FBase := ABase;
   FOurs := AOurs;
   FTheirs := ATheirs;
+  FCoding := CodingOfFile;
+  FBase := InUtf8(ABase);
+  FOurs := InUtf8(AOurs);
+  FTheirs := InUtf8(ATheirs);
   FHasResult := False;
 end;
 
@@ -614,23 +680,11 @@ end;
 procedure TTyMergeSession.StartFromConflictedFile;
 var
   Raw: RawByteString;
-  Stream: TFileStream;
 begin
-  Raw := FOurs;
-  try
-    Stream := TFileStream.Create(FullPath, fmOpenRead or fmShareDenyNone);
-    try
-      SetLength(Raw, Stream.Size);
-      if Stream.Size > 0 then
-        Stream.ReadBuffer(Raw[1], Stream.Size);
-    finally
-      Stream.Free;
-    end;
-  except
-    on E: Exception do
-      Raw := FOurs;
-  end;
-  UpdateResult(UTF8String(Raw));
+  if BytesOfFile(FullPath, Raw) then
+    UpdateResult(InUtf8(Raw))
+  else
+    UpdateResult(FOurs);
   FOpened := FResult;
 end;
 
@@ -712,6 +766,7 @@ function TTyMergeSession.WriteResultText(const AAbsolute: string;
   out AError: string): Boolean;
 var
   Edit: TTyWorkspaceEdit;
+  LostAt: Integer;
   Raw: RawByteString;
   Stream: TFileStream;
   Transaction: TTyWorkspaceEditTransaction;
@@ -769,7 +824,12 @@ begin
     end
   else
   begin
-    Raw := UTF8Encode(UnicodeString(UTF8Decode(FResult)));
+    if not TryEncodeText(UTF8Decode(FResult), FCoding, Raw, LostAt) then
+    begin
+      AError := 'the encoding of the file has no place for a character of ' +
+        'the merge result: ' + AAbsolute;
+      Exit(False);
+    end;
     try
       Stream := TFileStream.Create(AAbsolute, fmCreate);
       try
@@ -856,6 +916,12 @@ begin
   if not FHasResult then
   begin
     AError := 'the merge result has not been supplied for ' + string(FPath);
+    Exit;
+  end;
+  if FForeign then
+  begin
+    AError := 'a side of the merge is not in the encoding of the file: ' +
+      string(FPath);
     Exit;
   end;
   if HasConflictMarkers(FResult) then

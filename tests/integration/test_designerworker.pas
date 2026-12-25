@@ -1342,8 +1342,8 @@ begin
   Failures := TStringList.Create;
   try
     Opened := 0;
-    for Folder in [RepositoryRoot + 'ide' + PathDelim, RepositoryRoot +
-      'src' + PathDelim + 'ui' + PathDelim] do
+    for Folder in TStringArray.Create(RepositoryRoot + 'ide' + PathDelim, RepositoryRoot +
+      'src' + PathDelim + 'ui' + PathDelim) do
       if FindFirst(Folder + '*.lfm', faAnyFile, Found) = 0 then
       try
         repeat

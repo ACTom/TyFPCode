@@ -43,6 +43,7 @@ type
     FFinder: TTyFinder;
     FJobs: TTyBackgroundJobs;
     FProblem: string;
+    FSlow: Boolean;
     FMatches: TTyFindMatches;
     FNeedle: string;
     FOnClosed: TNotifyEvent;
@@ -247,17 +248,24 @@ begin
   Job.Needle := UTF8Decode(FNeedle);
   Job.Options := FOptions;
   FJobs.Start(Job);
-  TakePattern(FindWaitMs);
+  if FSlow then
+    TakePattern(0)
+  else
+    TakePattern(FindWaitMs);
+  FSlow := FSlow or FJobs.Pending;
 end;
 
 procedure TTyFindBarFrame.TakePattern(AWaitMs: Cardinal);
 var
   Job: TTyJob;
+  Since: QWord;
 begin
   if not FJobs.Pending then
     Exit;
+  Since := GetTickCount64 - FJobs.Age;
   if FJobs.TakeWithin(AWaitMs, Job) then
   begin
+    FSlow := GetTickCount64 - Since > FindWaitMs;
     FMatches := TTyFindJob(Job).Matches;
     FProblem := TTyFindJob(Job).Problem;
     Job.Free;

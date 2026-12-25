@@ -9,6 +9,8 @@ uses
 
 const
   LineMarkFree = -1;
+  LinesOfAgreement = 4;
+  LinesLookedAtBelow = 12;
   LineMarkSearchReach = 200;
 
 type
@@ -42,6 +44,8 @@ type
     function FileAt(const APath: string; AWanted: Boolean): Integer;
     procedure DropFile(AIndex: Integer);
     procedure Settle(AIndex: Integer; const AText: UnicodeString);
+    procedure Align(AIndex: Integer; const AOld, ANew: TStringArray;
+      AFirst: Integer);
     procedure Shift(AIndex: Integer; const AText: UnicodeString);
     procedure TakeTexts(AIndex: Integer; const AText: UnicodeString);
   public
@@ -310,6 +314,124 @@ begin
   Dec(AChange.NewStop, Slide);
 end;
 
+function LinesOf(const AText: UnicodeString; AFirst,
+  ALast: Integer): TStringArray;
+var
+  Finish, Index, More, Start: Integer;
+begin
+  Start := AFirst;
+  while (Start > 1) and (AText[Start - 1] <> #10) do
+    Dec(Start);
+  Finish := ALast + 1;
+  for More := 0 to LinesLookedAtBelow do
+  begin
+    if More > 0 then
+      Inc(Finish);
+    while (Finish <= Length(AText)) and (AText[Finish] <> #10) do
+      Inc(Finish);
+  end;
+  if Finish > Length(AText) + 1 then
+    Finish := Length(AText) + 1;
+  Result := string(UTF8Encode(Copy(AText, Start, Finish - Start))).Split(
+    [#10]);
+  for Index := 0 to High(Result) do
+    Result[Index] := Trim(Result[Index]);
+end;
+
+function AgreementAt(const AOld, ANew: TStringArray; AOldLine,
+  ANewLine: Integer): Integer;
+
+  function Agree(AAway: Integer): Boolean;
+  var
+    InNew, InOld: Boolean;
+  begin
+    InOld := (AOldLine + AAway >= 0) and (AOldLine + AAway <= High(AOld));
+    InNew := (ANewLine + AAway >= 0) and (ANewLine + AAway <= High(ANew));
+    Result := (InOld = InNew) and (not InOld or
+      (AOld[AOldLine + AAway] = ANew[ANewLine + AAway]));
+  end;
+
+var
+  Away: Integer;
+begin
+  Result := 0;
+  for Away := 1 to LinesOfAgreement do
+  begin
+    if not Agree(-Away) then
+      Break;
+    Inc(Result);
+  end;
+  for Away := 1 to LinesOfAgreement do
+  begin
+    if not Agree(Away) then
+      Break;
+    Inc(Result);
+  end;
+end;
+
+function SameLineIn(const AOld, ANew: TStringArray; ALine: Integer): Integer;
+var
+  Best, Index, Score: Integer;
+begin
+  Result := -1;
+  Best := -1;
+  for Index := 0 to High(ANew) do
+    if ANew[Index] = AOld[ALine] then
+    begin
+      Score := AgreementAt(AOld, ANew, ALine, Index);
+      if (Score > Best) or ((Score = Best) and
+        (Abs(Index - ALine) < Abs(Result - ALine))) then
+      begin
+        Best := Score;
+        Result := Index;
+      end;
+    end;
+  if (Best = 0) and (AOld[ALine] = '') then
+    Result := -1;
+end;
+
+function PlaceBetween(const AOld, ANew: TStringArray;
+  ALine: Integer): Integer;
+var
+  Above, Below: Integer;
+begin
+  Result := SameLineIn(AOld, ANew, ALine);
+  if Result >= 0 then
+    Exit;
+  Above := -1;
+  if ALine > 0 then
+    Above := SameLineIn(AOld, ANew, ALine - 1);
+  Below := High(ANew) + 1;
+  if ALine < High(AOld) then
+    Below := SameLineIn(AOld, ANew, ALine + 1);
+  if Below = Above + 2 then
+    Result := Above + 1;
+end;
+
+procedure TTyLineMarks.Align(AIndex: Integer; const AOld, ANew: TStringArray;
+  AFirst: Integer);
+var
+  Index, Line, Place: Integer;
+begin
+  for Index := High(FFiles[AIndex].Marks) downto 0 do
+  begin
+    Line := FFiles[AIndex].Marks[Index].Line;
+    if Line < AFirst then
+      Continue;
+    if Line > AFirst + High(AOld) then
+    begin
+      FFiles[AIndex].Marks[Index].Line := Line + Length(ANew) -
+        Length(AOld);
+      Continue;
+    end;
+    Place := PlaceBetween(AOld, ANew, Line - AFirst);
+    if Place >= 0 then
+      FFiles[AIndex].Marks[Index].Line := AFirst + Place
+    else if Length(AOld) <> Length(ANew) then
+      Delete(FFiles[AIndex].Marks, Index, 1);
+  end;
+end;
+
 procedure TTyLineMarks.Shift(AIndex: Integer; const AText: UnicodeString);
 var
   Added, Index, Line, Removed, Touched: Integer;
@@ -325,9 +447,15 @@ begin
     SlideToLineStart(Old, Change, Change.OldStop);
   Removed := LineBreaksIn(Old, Change.First, Change.OldStop);
   Added := LineBreaksIn(AText, Change.First, Change.NewStop);
+  Touched := LineBreaksIn(AText, 1, Change.First - 1) + 1;
+  if (Removed > 0) and (Added > 0) then
+  begin
+    Align(AIndex, LinesOf(Old, Change.First, Change.OldStop),
+      LinesOf(AText, Change.First, Change.NewStop), Touched);
+    Exit;
+  end;
   if Removed = Added then
     Exit;
-  Touched := LineBreaksIn(AText, 1, Change.First - 1) + 1;
   StartsLine := (Change.First = 1) or (AText[Change.First - 1] = #10);
   EndsWithLine := (StartsLine and (Change.OldStop < Change.First)) or
     ((Change.OldStop >= Change.First) and (Old[Change.OldStop] = #10));

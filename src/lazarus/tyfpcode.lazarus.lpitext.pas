@@ -69,6 +69,7 @@ type
     procedure AppendAt(const AList, AName: string; AFirst: Integer;
       const ALines: TStringArray);
     procedure DropAt(const AList, AName: string; AFirst, ANumber: Integer);
+    procedure SwapAt(const AList: string; ANumber: Integer);
     function AddUnit(const APath, AUnitName, AComponentName,
       ABaseClass: string): Boolean;
     function RemoveUnit(const APath: string): Boolean;
@@ -91,6 +92,10 @@ const
   CompilerName = 'CompilerOptions';
   NameEnds = [#0..' ', '>', '/', '='];
   LastVersionWithCounts = 11;
+  GroupName = 'ProjectGroup';
+  LastGroupWithCounts = 1;
+  PackageName = 'Package';
+  LastPackageWithCounts = 4;
 
 function Escaped(const AText: string): string;
 begin
@@ -739,8 +744,16 @@ end;
 
 function TTyLpiText.KeepsCounts: Boolean;
 begin
-  Result := (StrToIntDef(ValueAt('ProjectOptions/Version/Value'), 0) <=
-    LastVersionWithCounts) or Flag('CompatibilityMode', False);
+  if HasAt(GroupName) then
+    Result := StrToIntDef(ValueAt(GroupName + '/FileVersion'), 0) <=
+      LastGroupWithCounts
+  else if HasAt(PackageName) then
+    Result := (StrToIntDef(ValueAt(PackageName + '/Version'), 0) <=
+      LastPackageWithCounts) or SameText(ValueAt(PackageName +
+      '/CompatibilityMode/Value'), 'True')
+  else
+    Result := (StrToIntDef(ValueAt('ProjectOptions/Version/Value'), 0) <=
+      LastVersionWithCounts) or Flag('CompatibilityMode', False);
 end;
 
 procedure TTyLpiText.SetValueAt(const APath, AValue: string);
@@ -886,6 +899,40 @@ begin
     DeleteValueAt(AList + '/Count')
   else
     CutEmpty(List);
+end;
+
+procedure TTyLpiText.SwapAt(const AList: string; ANumber: Integer);
+var
+  Between, First, FirstName, Last, LastName: string;
+  List, Lower, Parent, Upper: Integer;
+  Missing: string;
+
+  function BlockOf(AElement: Integer): string;
+  begin
+    Result := Copy(FText, FElements[AElement].Start,
+      FElements[AElement].Stop - FElements[AElement].Start);
+  end;
+
+begin
+  List := Find(AList, Parent, Missing);
+  if List < 0 then
+    Exit;
+  Upper := NthChild(List, ANumber);
+  Lower := NthChild(List, ANumber + 1);
+  if (Upper < 0) or (Lower < 0) then
+    Exit;
+  FirstName := FElements[Upper].Name;
+  LastName := FElements[Lower].Name;
+  First := BlockOf(Upper);
+  Last := BlockOf(Lower);
+  Between := Copy(FText, FElements[Upper].Stop, FElements[Lower].Start -
+    FElements[Upper].Stop);
+  Replace(FElements[Upper].Start, FElements[Lower].Stop -
+    FElements[Upper].Start, Last + Between + First);
+  if FirstName = LastName then
+    Exit;
+  RenameElement(NthChild(List, ANumber), FirstName);
+  RenameElement(NthChild(List, ANumber + 1), LastName);
 end;
 
 function TTyLpiText.AddUnit(const APath, AUnitName, AComponentName,

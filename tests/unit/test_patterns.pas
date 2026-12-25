@@ -36,6 +36,7 @@ type
   TWaitingJob = class(TTyJob)
   public
     Name: string;
+    Began: Boolean;
     MayEnd: Boolean;
     Fails: Boolean;
     SawCancel: Boolean;
@@ -44,6 +45,7 @@ type
 
 procedure TWaitingJob.Run;
 begin
+  Began := True;
   if Fails then
     raise Exception.Create('no such luck');
   while not MayEnd and StillWanted do
@@ -198,6 +200,10 @@ begin
     Jobs.Start(Slow);
     AssertTrue('something to wait for', Jobs.Pending);
     AssertFalse('it is not ready', Jobs.TryTake(Job));
+    Since := GetTickCount64;
+    while not Slow.Began and (GetTickCount64 - Since < 5000) do
+      Sleep(1);
+    AssertTrue('it runs when the next one comes', Slow.Began);
     Quick := TWaitingJob.Create;
     Quick.Name := 'quick';
     Quick.MayEnd := True;

@@ -18,6 +18,8 @@ type
     function HiddenLines: string;
     function StatusOfEncoding: string;
     procedure OpenUnit(const AName: string = 'a.pas');
+  protected
+    procedure TearDown; override;
   published
     procedure ARoutineFoldsAndOpens;
     procedure FoldsStayWhenTheTextAboveChanges;
@@ -33,6 +35,7 @@ type
     procedure MarksAndEncodingsComeBackAfterARestart;
     procedure TheEncodingIsShownAndChanged;
     procedure ReopeningReadsTheSameBytesAnotherWay;
+    procedure TheSignsStayWhenTheTextIsReplaced;
     procedure ReopeningAsksForUnsavedChanges;
     procedure LineEndingsAreChanged;
     procedure ALostCharacterKeepsTheOldEncoding;
@@ -100,6 +103,12 @@ end;
 function TMainFormEditorDeskTests.StatusOfEncoding: string;
 begin
   Result := Form.StatusItemText(siEncoding);
+end;
+
+procedure TMainFormEditorDeskTests.TearDown;
+begin
+  SetFallbackCodePage(0);
+  inherited TearDown;
 end;
 
 procedure TMainFormEditorDeskTests.ARoutineFoldsAndOpens;
@@ -350,6 +359,23 @@ begin
   AssertFalse('nothing is to be saved', Form.Controller.Document.Modified);
 end;
 
+procedure TMainFormEditorDeskTests.TheSignsStayWhenTheTextIsReplaced;
+begin
+  SetFallbackCodePage(CodePageGbk);
+  Open('a.txt', #$A4#$A4#10'two'#10'three');
+  Put(2);
+  Press(VK_F11, [ssCtrl]);
+  Form.Poll;
+  AssertTrue('the line has its sign', Editor.Strings.Bookmarks.Find(1) >= 0);
+  Run('workbench.encoding');
+  Pick('reopen:cp950');
+  Form.Poll;
+  AssertEquals('it is another text', UTF8Encode(UnicodeString(#$4E2D)),
+    UTF8Encode(Editor.Strings.Lines[0]));
+  AssertTrue('and still has the sign',
+    Editor.Strings.Bookmarks.Find(1) >= 0);
+end;
+
 procedure TMainFormEditorDeskTests.ReopeningAsksForUnsavedChanges;
 begin
   SetFallbackCodePage(CodePageGbk);
@@ -389,6 +415,7 @@ begin
     Pos('Windows-1252 has no character', Dialogs.Messages.Text) > 0);
   AssertEquals('the encoding stays', 'UTF-8', StatusOfEncoding);
   AssertEquals('so does the file', 3, Length(ReadTestFile(Root + 'a.txt')));
+  AssertFalse('nothing is left to save', Form.Controller.Document.Modified);
 end;
 
 procedure TMainFormEditorDeskTests.OnlyChangedLinesHaveASign;

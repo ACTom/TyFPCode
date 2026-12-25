@@ -67,6 +67,8 @@ type
     FVariablesFrame: Integer;
     FWatched: TTyDebugWatches;
     FSetCount: Integer;
+    FRunToError: string;
+    FRunToFailures: Integer;
     FSetError: string;
     procedure NoteWatched(const AExpression, APayload, AError: string);
     function GetActive: Boolean;
@@ -82,6 +84,7 @@ type
     function BreakpointPayload(AIndex: Integer): string;
     procedure ApplyBreakpointStates(const APayload: string);
     procedure HandleEvent(const AResponse: TTyDebugResponse);
+    procedure NoteRunTo(const AError: string);
     procedure HandleAnswer(const AResponse: TTyDebugResponse);
   public
     constructor Create(const AProcesses: ITyProcessFactory;
@@ -128,6 +131,8 @@ type
     property VariablesFrame: Integer read FVariablesFrame;
     property SetCount: Integer read FSetCount;
     property SetError: string read FSetError;
+    property RunToError: string read FRunToError;
+    property RunToFailures: Integer read FRunToFailures;
   end;
 
 implementation
@@ -532,7 +537,15 @@ begin
       end;
     dbeBreakpoints:
       ApplyBreakpointStates(AResponse.Payload);
+    dbeRunToFailed:
+      NoteRunTo(AResponse.Reason);
   end;
+end;
+
+procedure TTyDebugClient.NoteRunTo(const AError: string);
+begin
+  FRunToError := AError;
+  Inc(FRunToFailures);
 end;
 
 procedure TTyDebugClient.HandleAnswer(const AResponse: TTyDebugResponse);
@@ -570,6 +583,8 @@ begin
   end;
   if AResponse.Outcome <> dbgOk then
   begin
+    if Pending.Verb = dbgRunTo then
+      NoteRunTo(AResponse.Reason);
     if Pending.Verb = dbgEvaluate then
     begin
       FEvaluationExpression := Pending.Expression;

@@ -33,6 +33,7 @@ type
     FSeenWatches: Integer;
     function CaretLine: Integer;
     function CaretWord: string;
+    function CanIgnore: Boolean;
     function CurrentException: string;
     function HasBreakpoint(const APath: string; ALine: Integer): Boolean;
     function TryChosen(out APlace: TTyPlacedMark): Boolean;
@@ -76,9 +77,10 @@ type
   end;
 
 const
-  DebugDeskCommands: array[0..2] of string = (
+  DebugDeskCommands: array[0..3] of string = (
     'workbench.debug.runtocursor', 'workbench.debug.addwatch',
-    'workbench.debug.breakpointproperties');
+    'workbench.debug.breakpointproperties',
+    'workbench.debug.ignoreexception');
 
 resourcestring
   DebugDeskNeedsFile = 'Open a file first.';
@@ -88,6 +90,9 @@ resourcestring
   BreakpointConditionFormat = '  when %s';
   BreakpointPassFormat = '  after %d times';
   DebugConditionFailed = 'The condition was not checked';
+  DebugExceptionUnnamed = 'Exception';
+  DebugDeskNoException = 'The program did not stop at an exception that ' +
+    'can be ignored.';
 
 implementation
 
@@ -98,6 +103,7 @@ uses
 const
   PropertiesWidth = 440;
   PropertiesHeight = 236;
+  SystemException = 'External';
 
 constructor TTyDebugDesk.Create(AOwner: TComponent;
   AFocused: TTyFocusedEditor; const AEditors: array of TATSynEdit;
@@ -249,20 +255,30 @@ begin
       Pos(':', FController.DebugStop.ExceptionText + ':') - 1));
 end;
 
+function TTyDebugDesk.CanIgnore: Boolean;
+begin
+  Result := IsValidIdent(CurrentException) and
+    not SameText(CurrentException, SystemException);
+end;
+
 procedure TTyDebugDesk.ShowStop;
 var
-  Text: string;
+  Text, Title: string;
 begin
   Text := '';
+  Title := '';
   if FController.DebugState = dcsStopped then
     Text := FController.DebugStop.ExceptionText;
-  if CurrentException <> '' then
-    FFrame.ShowStop(CurrentException, Trim(Copy(Text,
-      Pos(':', Text + ':') + 1, MaxInt)), IsValidIdent(CurrentException))
+  if FController.DebugStop.Reason = dsrException then
+  begin
+    Title := CurrentException;
+    Text := Trim(Copy(Text, Pos(':', Text + ':') + 1, MaxInt));
+    if (Title = '') and (FController.DebugState = dcsStopped) then
+      Title := DebugExceptionUnnamed;
+  end
   else if Text <> '' then
-    FFrame.ShowStop(DebugConditionFailed, Text, False)
-  else
-    FFrame.ShowStop('', '', False);
+    Title := DebugConditionFailed;
+  FFrame.ShowStop(Title, Text, CanIgnore);
 end;
 
 procedure TTyDebugDesk.Refresh;
@@ -288,7 +304,7 @@ end;
 procedure TTyDebugDesk.HandleAlertAction(Sender: TObject;
   AAction: TTyAlertAction);
 begin
-  if Assigned(FOnIgnore) and (CurrentException <> '') then
+  if Assigned(FOnIgnore) and CanIgnore then
     FOnIgnore(CurrentException);
 end;
 
@@ -491,6 +507,8 @@ begin
         FController.AddWatch(CaretWord)
       else
         FFrame.EditNewWatch;
+    'workbench.debug.ignoreexception':
+      HandleAlertAction(Self, nil);
     'workbench.debug.breakpointproperties':
       EditBreakpoint(FController.Document.Path, CaretLine);
   end;
@@ -508,6 +526,11 @@ procedure TTyDebugDesk.AskCommand(const AId: string;
   end;
 
 begin
+  if AId = 'workbench.debug.ignoreexception' then
+  begin
+    Need(CanIgnore, DebugDeskNoException);
+    Exit;
+  end;
   if AId <> 'workbench.debug.addwatch' then
     Need(Assigned(FController.Document), DebugDeskNeedsFile);
   if AId <> 'workbench.debug.runtocursor' then

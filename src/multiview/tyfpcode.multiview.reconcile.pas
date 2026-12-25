@@ -5,7 +5,7 @@ unit tyfpcode.multiview.reconcile;
 interface
 
 uses
-  Classes, SysUtils, tyfpcode.core.document;
+  Classes, SysUtils, tyfpcode.core.document, tyfpcode.core.encodings;
 
 type
   TTyReconcileStatus = (rsMerged, rsConflict, rsCancelled);
@@ -126,17 +126,19 @@ begin
     Result := Result + ALines[Index] + #10;
 end;
 
-function DecodeSide(const ABytes: RawByteString): UnicodeString;
+function DecodeSide(const ABytes: RawByteString;
+  const ACoding: TTyTextCoding; out AText: UnicodeString): Boolean;
 var
-  Payload: RawByteString;
-  Utf8Payload: UTF8String;
+  Found: TTyTextCoding;
 begin
-  Payload := ABytes;
-  if (Length(Payload) >= 3) and (Ord(Payload[1]) = $EF) and
-    (Ord(Payload[2]) = $BB) and (Ord(Payload[3]) = $BF) then
-    Payload := Copy(Payload, 4, MaxInt);
-  Utf8Payload := UTF8String(Payload);
-  Result := NormalizeEndings(UTF8Decode(Utf8Payload));
+  Result := TryKeepCoding(ABytes, ACoding, AText);
+  if not Result then
+  begin
+    Found := DetectCoding(ABytes, FallbackCodePage);
+    Result := (Found.Encoding <> teCodePage) and
+      TryDecodeText(ABytes, Found, AText);
+  end;
+  AText := NormalizeEndings(AText);
 end;
 
 procedure AppendLine(var ALines: TTyTextLines; var ACount: Integer;
@@ -438,9 +440,17 @@ end;
 function TTyReconciler.Reconcile(ADocument: TTyDocument;
   const ABaseBytes: RawByteString;
   const ARemoteBytes: RawByteString): TTyReconcileResult;
+var
+  Base, Remote: UnicodeString;
 begin
-  Result := ReconcileTexts(DecodeSide(ABaseBytes),
-    NormalizeEndings(ADocument.Text), DecodeSide(ARemoteBytes));
+  if DecodeSide(ABaseBytes, ADocument.Coding, Base) and
+    DecodeSide(ARemoteBytes, ADocument.Coding, Remote) then
+    Exit(ReconcileTexts(Base, NormalizeEndings(ADocument.Text), Remote));
+  Result.Status := rsConflict;
+  Result.MergedText := '';
+  Result.Hunks := nil;
+  AddConflict(Result, 'the file on disk is not in the encoding of the ' +
+    'document', 1, '', ADocument.Text, '');
 end;
 
 function TTyReconciler.ReconcileTexts(const ABase: UnicodeString;

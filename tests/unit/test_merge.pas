@@ -7,6 +7,7 @@ interface
 uses
   Classes, SysUtils, fpcunit, testregistry, test_support,
   tyfpcode.core.process, tyfpcode.core.documentstore,
+  tyfpcode.core.encodings,
   tyfpcode.vcs.snapshot, tyfpcode.vcs.registry, tyfpcode.vcs.gitprovider,
   tyfpcode.vcs.merge;
 
@@ -49,6 +50,8 @@ type
     procedure SetUp; override;
     procedure TearDown; override;
   published
+    procedure AGbkFileKeepsItsCharacters;
+    procedure ASideInAnotherEncodingIsRefused;
     procedure TextResolveCommitsThroughVersionCheckedPath;
     procedure PasResolveWithValidSyntaxCommits;
     procedure PasWithSyntaxErrorRefusesNamingParseFailure;
@@ -443,6 +446,73 @@ begin
     Snapshot, 'added.txt', Base, Ours, Theirs, ErrorText));
   AssertEquals('there is no version before both', '', string(Base));
   AssertEquals('ours is there', string(TextOurs), string(Ours));
+end;
+
+procedure TMergeTests.AGbkFileKeepsItsCharacters;
+const
+  Chinese: RawByteString = #$D6#$D0#$CE#$C4;
+var
+  Base, Ours, Theirs: UTF8String;
+  ErrorText: string;
+  Session: TTyMergeSession;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  SetFallbackCodePage(936);
+  try
+    BuildConflictRepo('merge.txt', 'one ' + Chinese + #10,
+      'ours ' + Chinese + #10, 'theirs ' + Chinese + #10);
+    Snapshot := RefreshRepo(ErrorText);
+    AssertTrue(ErrorText, Assigned(Snapshot) and FProvider.ConflictInputs(
+      Snapshot, 'merge.txt', Base, Ours, Theirs, ErrorText));
+    Session := TTyMergeSession.Create(FProvider, FStore, Snapshot,
+      'merge.txt', Base, Ours, Theirs);
+    try
+      AssertEquals('the sides are readable', 'ours 中文'#10,
+        string(Session.Ours));
+      AssertEquals('theirs 中文'#10, string(Session.Theirs));
+      Session.StartFromConflictedFile;
+      AssertTrue('so is the file with the markers', Pos('ours 中文',
+        string(Session.ResultText)) > 0);
+      Session.UpdateResult(UTF8Encode(UTF8Decode('both 中文'#10)));
+      AssertTrue(ErrorText, Session.ResolveAndStage(ErrorText));
+    finally
+      Session.Free;
+    end;
+    AssertTrue('the bytes on disk are GBK as before',
+      ReadTestFile(RepoFileName('merge.txt')) = 'both ' + Chinese + #10);
+    AssertTrue('and in the index', RunGitCapture(FRepoRoot,
+      ['show', ':merge.txt']) = 'both ' + Chinese + #10);
+  finally
+    SetFallbackCodePage(0);
+  end;
+end;
+
+procedure TMergeTests.ASideInAnotherEncodingIsRefused;
+const
+  Chinese: array[0..3] of Byte = ($D6, $D0, $CE, $C4);
+var
+  Base, Ours, Theirs: UTF8String;
+  ErrorText: string;
+  Session: TTyMergeSession;
+  Snapshot: TTyRepositorySnapshot;
+begin
+  BuildConflictRepo('merge.txt', 'one'#10, 'ours 中文'#10,
+    'theirs'#10);
+  Snapshot := RefreshRepo(ErrorText);
+  AssertTrue(ErrorText, Assigned(Snapshot) and FProvider.ConflictInputs(
+    Snapshot, 'merge.txt', Base, Ours, Theirs, ErrorText));
+  Theirs := 'theirs    '#10;
+  Move(Chinese, Theirs[7], SizeOf(Chinese));
+  AssertEquals('the bytes of the side are no UTF-8', $D6, Ord(Theirs[7]));
+  Session := TTyMergeSession.Create(FProvider, FStore, Snapshot,
+    'merge.txt', Base, Ours, Theirs);
+  try
+    Session.UpdateResult('both'#10);
+    AssertFalse('nothing is written', Session.ResolveAndStage(ErrorText));
+    AssertTrue(ErrorText, Pos('encoding', ErrorText) > 0);
+  finally
+    Session.Free;
+  end;
 end;
 
 procedure TMergeTests.TextResolveCommitsThroughVersionCheckedPath;

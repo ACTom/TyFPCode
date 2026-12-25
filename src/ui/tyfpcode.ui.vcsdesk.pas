@@ -51,6 +51,7 @@ type
     function PathState(const APath: string; out AState: TTyPathState): Boolean;
     procedure ChooseFrame(AFrame: TControl);
     procedure DropClosedPages;
+    procedure ForgetPages;
     procedure HandleBlamedCommit(const APath, ACommit: string);
     procedure HandleDone(AAction: TTyRepositoryAction; ASucceeded: Boolean;
       const AText: string);
@@ -252,12 +253,20 @@ begin
   FSnapshot := ASnapshot;
   if Assigned(ASnapshot) then
   begin
+    if (FDesk.Root <> '') and not SameText(FDesk.Root, ASnapshot.Root) then
+      ForgetPages;
     FDesk.Root := ASnapshot.Root;
     FDesk.Follow(AKey);
-  end
-  else
-    FDesk.Root := '';
+  end;
   RefreshBar;
+end;
+
+procedure TTyVcsDesk.ForgetPages;
+begin
+  FDifference.Bind(nil);
+  FHistory.Bind(nil);
+  FBlame.Bind(nil);
+  FPages.Clear;
 end;
 
 procedure TTyVcsDesk.DropClosedPages;

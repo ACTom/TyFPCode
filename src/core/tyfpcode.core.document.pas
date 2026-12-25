@@ -48,6 +48,8 @@ type
     function ReadAs(const ACoding: TTyTextCoding;
       out AReason: string): Boolean;
     procedure WriteAs(const ACoding: TTyTextCoding);
+    procedure TakeBackCoding(const ACoding: TTyTextCoding; AChosen: Boolean;
+      AVersion: QWord);
     procedure SetLineEnding(AEnding: TTyLineEnding);
     property Path: string read FPath;
     property Text: UnicodeString read FText;
@@ -359,6 +361,14 @@ begin
   Inc(FVersion);
 end;
 
+procedure TTyDocument.TakeBackCoding(const ACoding: TTyTextCoding;
+  AChosen: Boolean; AVersion: QWord);
+begin
+  FCoding := ACoding;
+  FChosen := AChosen;
+  FVersion := AVersion;
+end;
+
 procedure TTyDocument.SetLineEnding(AEnding: TTyLineEnding);
 begin
   if FCoding.Encoding = teUnsupported then
@@ -390,8 +400,11 @@ var
 begin
   Found := DetectCoding(ABytes, FallbackCodePage);
   if FChosen and ((Found.Encoding in [teCodePage, teUnsupported]) or
-    ((Found.Encoding = teUtf8) and IsPlainAscii(ABytes))) and
-    TryDecodeText(ABytes, FCoding, Decoded) then
+    ((Found.Encoding = teUtf8) and (IsPlainAscii(ABytes) or
+    ((FCoding.Encoding = teCodePage) and (FOriginalBytes <> '') and
+    (DetectCoding(FOriginalBytes, 0).Encoding = teUtf8) and
+    not IsPlainAscii(FOriginalBytes))))) and
+    TryKeepCoding(ABytes, FCoding, Decoded) then
     Found := FCoding;
   Take(ABytes, Found);
 end;

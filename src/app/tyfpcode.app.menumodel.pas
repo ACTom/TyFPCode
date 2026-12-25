@@ -47,6 +47,9 @@ resourcestring
   MenuEditorView = 'Editor';
   MenuAppearance = 'Appearance';
   MenuTheme = 'Theme';
+  MenuProjectGroup = 'Project Group';
+  MenuPackage = 'Package';
+  MenuTests = 'Tests';
   MenuBuildMode = 'Build Mode';
   MenuPlatform = 'Target Platform';
   MenuBookmarks = 'Bookmarks';
@@ -184,7 +187,7 @@ begin
   Line;
   Commands(['workbench.explorer', 'workbench.projects',
     'workbench.sourcecontrol', 'workbench.debug.view',
-    'workbench.outline', 'workbench.bookmarks']);
+    'workbench.testing', 'workbench.outline', 'workbench.bookmarks']);
   Line;
   Commands(['workbench.problems', 'workbench.output', 'workbench.terminal',
     'workbench.tasks']);
@@ -225,6 +228,20 @@ begin
   Commands(['workbench.addfile', 'workbench.removefile',
     'workbench.viewsource']);
   Line;
+  Open('group', MenuProjectGroup);
+  Commands(['workbench.group.new', 'workbench.group.add']);
+  Line;
+  Commands(['workbench.group.moveup', 'workbench.group.movedown',
+    'workbench.group.remove']);
+  Line;
+  Commands(['workbench.group.close']);
+  Close;
+  Open('package', MenuPackage);
+  Commands(['workbench.package.compile', 'workbench.package.build']);
+  Line;
+  Commands(['workbench.package.addfile', 'workbench.package.options']);
+  Close;
+  Line;
   List(MenuListModes, MenuBuildMode);
   List(MenuListPlatforms, MenuPlatform);
   Commands(['workbench.addcompiler', 'workbench.launch']);
@@ -240,9 +257,17 @@ begin
     'workbench.debug.stepout', 'workbench.debug.runtocursor']);
   Line;
   Commands(['workbench.debug.togglebreakpoint',
-    'workbench.debug.breakpointproperties', 'workbench.debug.addwatch']);
+    'workbench.debug.breakpointproperties', 'workbench.debug.addwatch',
+    'workbench.debug.ignoreexception']);
   Line;
   Commands(['workbench.build', 'workbench.rebuild', 'workbench.buildall']);
+  Line;
+  Open('tests', MenuTests);
+  Commands(['workbench.test.all', 'workbench.test.atcursor',
+    'workbench.test.selected', 'workbench.test.failed']);
+  Line;
+  Commands(['workbench.test.debug', 'workbench.test.stop']);
+  Close;
   Line;
   Commands(['workbench.runparameters', 'workbench.runprofile',
     'workbench.deploy']);

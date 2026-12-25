@@ -15,8 +15,8 @@
     </CompilerOptions>
     <Description Value="TyFPCode orchestration. Requires no widgetset, so it stays headlessly testable."/>
     <License Value="GPL-2.0-or-later"/>
-    <Version Major="0" Minor="9" Release="429"/>
-    <Files Count="30">
+    <Version Major="0" Minor="9" Release="431"/>
+    <Files Count="33">
       <Item1>
         <Filename Value="..\src\app\tyfpcode.app.commandcenter.pas"/>
         <UnitName Value="tyfpcode.app.commandcenter"/>
@@ -94,49 +94,61 @@
         <UnitName Value="tyfpcode.app.symbolsources"/>
       </Item19>
       <Item20>
-        <Filename Value="..\src\app\tyfpcode.app.editortabs.pas"/>
-        <UnitName Value="tyfpcode.app.editortabs"/>
+        <Filename Value="..\src\app\tyfpcode.app.testing.pas"/>
+        <UnitName Value="tyfpcode.app.testing"/>
       </Item20>
       <Item21>
-        <Filename Value="..\src\app\tyfpcode.app.breadcrumb.pas"/>
-        <UnitName Value="tyfpcode.app.breadcrumb"/>
+        <Filename Value="..\src\app\tyfpcode.app.editortabs.pas"/>
+        <UnitName Value="tyfpcode.app.editortabs"/>
       </Item21>
       <Item22>
-        <Filename Value="..\src\app\tyfpcode.app.welcomepage.pas"/>
-        <UnitName Value="tyfpcode.app.welcomepage"/>
+        <Filename Value="..\src\app\tyfpcode.app.breadcrumb.pas"/>
+        <UnitName Value="tyfpcode.app.breadcrumb"/>
       </Item22>
       <Item23>
-        <Filename Value="..\src\app\tyfpcode.app.quickpick.pas"/>
-        <UnitName Value="tyfpcode.app.quickpick"/>
+        <Filename Value="..\src\app\tyfpcode.app.welcomepage.pas"/>
+        <UnitName Value="tyfpcode.app.welcomepage"/>
       </Item23>
       <Item24>
-        <Filename Value="..\src\app\tyfpcode.app.externalchange.pas"/>
-        <UnitName Value="tyfpcode.app.externalchange"/>
+        <Filename Value="..\src\app\tyfpcode.app.quickpick.pas"/>
+        <UnitName Value="tyfpcode.app.quickpick"/>
       </Item24>
       <Item25>
-        <Filename Value="..\src\app\tyfpcode.app.designer.pas"/>
-        <UnitName Value="tyfpcode.app.designer"/>
+        <Filename Value="..\src\app\tyfpcode.app.externalchange.pas"/>
+        <UnitName Value="tyfpcode.app.externalchange"/>
       </Item25>
       <Item26>
-        <Filename Value="..\src\app\tyfpcode.app.designerpackages.pas"/>
-        <UnitName Value="tyfpcode.app.designerpackages"/>
+        <Filename Value="..\src\app\tyfpcode.app.designer.pas"/>
+        <UnitName Value="tyfpcode.app.designer"/>
       </Item26>
       <Item27>
-        <Filename Value="..\src\app\tyfpcode.app.projectunits.pas"/>
-        <UnitName Value="tyfpcode.app.projectunits"/>
+        <Filename Value="..\src\app\tyfpcode.app.designerpackages.pas"/>
+        <UnitName Value="tyfpcode.app.designerpackages"/>
       </Item27>
       <Item28>
-        <Filename Value="..\src\app\tyfpcode.app.projectoptions.pas"/>
-        <UnitName Value="tyfpcode.app.projectoptions"/>
+        <Filename Value="..\src\app\tyfpcode.app.projectunits.pas"/>
+        <UnitName Value="tyfpcode.app.projectunits"/>
       </Item28>
       <Item29>
-        <Filename Value="..\src\app\tyfpcode.app.designdocuments.pas"/>
-        <UnitName Value="tyfpcode.app.designdocuments"/>
+        <Filename Value="..\src\app\tyfpcode.app.groupfiles.pas"/>
+        <UnitName Value="tyfpcode.app.groupfiles"/>
       </Item29>
       <Item30>
+        <Filename Value="..\src\app\tyfpcode.app.packagefiles.pas"/>
+        <UnitName Value="tyfpcode.app.packagefiles"/>
+      </Item30>
+      <Item31>
+        <Filename Value="..\src\app\tyfpcode.app.projectoptions.pas"/>
+        <UnitName Value="tyfpcode.app.projectoptions"/>
+      </Item31>
+      <Item32>
+        <Filename Value="..\src\app\tyfpcode.app.designdocuments.pas"/>
+        <UnitName Value="tyfpcode.app.designdocuments"/>
+      </Item32>
+      <Item33>
         <Filename Value="..\src\app\tyfpcode.app.autosave.pas"/>
         <UnitName Value="tyfpcode.app.autosave"/>
-      </Item30>
+      </Item33>
     </Files>
     <CompatibilityMode Value="True"/>
     <RequiredPkgs Count="1">

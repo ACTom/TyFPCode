@@ -61,6 +61,8 @@ const
   OptSession = 'ProjectOptions/General/SessionStorage/Value';
 
 procedure DescribeLpiOptions(ABook: TTyOptionBook);
+procedure DescribePackageCompiler(ABook: TTyOptionBook);
+procedure DescribePackageTranslation(ABook: TTyOptionBook);
 
 resourcestring
   LpiApplicationPage = 'Application';
@@ -432,12 +434,19 @@ begin
   ABook.List(OptEnvironment, LpiEnvironment, LpiEnvironmentDetail);
 end;
 
-procedure DescribePaths(ABook: TTyOptionBook);
+procedure DescribePackageTranslation(ABook: TTyOptionBook);
 begin
-  ABook.Page(PagePaths, LpiPathsPage, 'folder-tree');
-  ABook.Text(OptProgramFile, LpiProgramFile, LpiProgramFileDetail, '');
-  ABook.Switch(AnyMode + 'Target/Filename/ApplyConventions',
-    LpiConventions, LpiConventionsDetail, True);
+  ABook.Page(PageTranslation, LpiTranslationPage, 'languages');
+  ABook.Switch('Package/i18n/EnableI18N/Value', LpiTranslate,
+    LpiTranslateDetail, False);
+  ABook.Switch('Package/i18n/EnableI18NForLFM/Value', LpiTranslateForms,
+    '', False);
+  ABook.Path('Package/i18n/OutDir/Value', LpiTranslateFolder,
+    LpiTranslateFolderDetail, '');
+end;
+
+procedure DescribeFolders(ABook: TTyOptionBook);
+begin
   ABook.PathList(OptUnitFolders, LpiUnitFolders, LpiUnitFoldersDetail);
   ABook.PathList(OptIncludeFolders, LpiIncludeFolders,
     LpiIncludeFoldersDetail);
@@ -446,6 +455,15 @@ begin
   ABook.Path(OptUnitOutput, LpiUnitOutput, LpiUnitOutputDetail, '');
   ABook.PathList(AnyMode + 'SearchPaths/SrcPath/Value', LpiSourceFolders,
     LpiSourceFoldersDetail);
+end;
+
+procedure DescribePaths(ABook: TTyOptionBook);
+begin
+  ABook.Page(PagePaths, LpiPathsPage, 'folder-tree');
+  ABook.Text(OptProgramFile, LpiProgramFile, LpiProgramFileDetail, '');
+  ABook.Switch(AnyMode + 'Target/Filename/ApplyConventions',
+    LpiConventions, LpiConventionsDetail, True);
+  DescribeFolders(ABook);
 end;
 
 procedure DescribeTarget(ABook: TTyOptionBook);
@@ -652,6 +670,18 @@ begin
     False);
   ABook.Switch(Flags + 'LRSInOutputDirectory/Value', LpiLrsInOutput, '',
     True);
+end;
+
+procedure DescribePackageCompiler(ABook: TTyOptionBook);
+begin
+  ABook.Page(PagePaths, LpiPathsPage, 'folder-tree');
+  DescribeFolders(ABook);
+  DescribeParsing(ABook);
+  DescribeCode(ABook);
+  DescribeDebugging(ABook);
+  DescribeMessages(ABook);
+  DescribeCustom(ABook);
+  DescribeCommands(ABook);
 end;
 
 procedure DescribeLpiOptions(ABook: TTyOptionBook);

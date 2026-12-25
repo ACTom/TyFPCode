@@ -34,7 +34,6 @@ type
     Path: string;
     Text: UnicodeString;
     OriginalBytes: RawByteString;
-    HasBytes: Boolean;
     Result: UnicodeString;
     ResultBytes: RawByteString;
   end;
@@ -330,8 +329,6 @@ begin
   Snapshot := Default(TTyWorkspaceEditSnapshot);
   Snapshot.Path := AFileEdit.Path;
   Snapshot.Text := Text;
-  Snapshot.HasBytes := ReadFileBytes(AFileEdit.Path,
-    Snapshot.OriginalBytes);
   Stored := StoredAt(AFileEdit.Path);
   Text := SplicedText(Text, SortedSpans(AFileEdit.Spans));
   if Stored >= 0 then
@@ -343,6 +340,7 @@ begin
   begin
     Document := TTyDocument.Load(AFileEdit.Path);
     try
+      Snapshot.OriginalBytes := Document.BaseBytes;
       Document.SaveText(Text);
       Snapshot.ResultBytes := Document.BaseBytes;
     finally

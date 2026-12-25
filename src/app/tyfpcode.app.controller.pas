@@ -17,7 +17,7 @@ uses
   tyfpcode.core.settings,
   tyfpcode.core.workspaceedit, tyfpcode.core.workspacegraph,
   tyfpcode.core.backgroundsearch, tyfpcode.core.workspacesearch,
-  tyfpcode.lazarus.lpkprovider,
+  tyfpcode.lazarus.lpkprovider, tyfpcode.lazarus.lpioptions,
   tyfpcode.core.setaside, tyfpcode.debug.breakpointdetail,
   tyfpcode.debug.client, tyfpcode.debug.payload,
   tyfpcode.term.session, tyfpcode.term.store, tyfpcode.term.task,
@@ -38,6 +38,7 @@ uses
   tyfpcode.multiview.registry, tyfpcode.multiview.undo,
   tyfpcode.multiview.adapter, tyfpcode.multiview.reconcile,
   tyfpcode.app.externalchange, tyfpcode.app.projectoptions,
+  tyfpcode.app.groupfiles, tyfpcode.app.packagefiles,
   tyfpcode.app.projectunits;
 
 const
@@ -64,6 +65,7 @@ const
     'Build the current source successfully before running it.';
   AppMessageRunNeedsStartupBuild = 'Startup project: ';
   AppMessageGroupTargetMissing = 'The group lists a file that does not exist: ';
+  AppMessagePackageNotLoaded = 'The package is not loaded: ';
   AppMessageProjectNotLoaded = 'This project is not loaded: ';
   AppMessageRunStaleArtifact =
     'The source has changed since the last successful build; build it again ' +
@@ -192,6 +194,8 @@ const
   ToolchainNotYetKnownText = 'The toolchain is not known yet';
   AppMessageLanguageNeedsProject =
     'Open a Lazarus project before using Pascal navigation.';
+  AppMessageRunToFailedFormat =
+    'The program will not stop at the cursor: %s';
   AppMessageLanguageUnavailable =
     'Pascal analysis is unavailable: ';
   AppStatusProjectPrefix = 'Project: ';
@@ -349,8 +353,13 @@ type
     FCreatingItem: Boolean;
     FProjectLookedAt: QWord;
     FProjectRevision: Integer;
+    FSaveCount: Integer;
     FProjectStamp: string;
     FProjectUnits: TTyProjectUnits;
+    FGroupFiles: TTyGroupFiles;
+    FOutsideOperation: string;
+    FPackageFiles: TTyPackageFiles;
+    FPackageToBuild: TTyPackage;
     FTexts: ITyProjectTexts;
     FPendingDocLookups: array of TTyPendingDocLookup;
     FDeployProviders: array of IDeployProvider;
@@ -367,6 +376,7 @@ type
     FBookmarks: TTyLineMarks;
     FBreakpoints: TTyLineMarks;
     FDebugExceptions: TTyDebugExceptions;
+    FDebugRunToSeen: Integer;
     FDebugSetSeen: Integer;
     FRunToFile: string;
     FRunToLine: Integer;
@@ -548,9 +558,12 @@ type
     function RunTargetPath: string;
     procedure ContinueBuildAll;
     function AnalysisProject: TTyProject;
-    function IsGroupTarget(const APath: string): Boolean;
+    function GroupOf(const APath: string; out ATarget: Integer): Integer;
+    procedure LoadGroupTargets(AGroup: TTyProjectGroup;
+      out AFirst: TTyProject);
+    procedure RereadGroup(AIndex: Integer);
+    procedure Unload(const APath: string);
     procedure ClearGroupProblem(const APath: string);
-    function FindLoadedPackage(const APath: string): TTyPackage;
     procedure ReleaseActiveProject;
     procedure LoadDefaultPackages(AProject: TTyProject);
     function PackageLinks: TTyPackageLinks;
@@ -593,8 +606,6 @@ type
     function GetDeployRunning: Boolean;
     function GetDebugHooks: TTyDebugHooks;
     function GetTaskStatusText: string;
-    function HasActiveOperations: Boolean;
-    function ActiveOperationNames: string;
     procedure CheckDeployHook;
     procedure StartPostDeployHook;
     function RunDeployPipeline(const AArtifact: TTyArtifact;
@@ -622,6 +633,8 @@ type
       AGraph: TTyWorkspaceGraph): string;
     function ResolveToolchain(out AToolchain: TFpcToolchain): Boolean;
     function SaveAffectedInputs: Boolean;
+    function PlanPackageBuild(out APlan: TBuildPlan): Boolean;
+    procedure RereadPackage(const APath: string);
     function TaskIsRunning: Boolean;
     function TerminalIsRunning: Boolean;
     function ToolchainBanner(const AToolchain: TFpcToolchain): string;
@@ -723,6 +736,8 @@ type
     procedure AskWatches;
     function FirstFrameWithSource: Integer;
     procedure EnsureDebugClient;
+    function LaunchDebugger(const APlan: TRunPlan): Boolean;
+    function MayDebug: Boolean;
     procedure PollDebugging;
     procedure ReadDebugOutput;
     function GetDebugging: Boolean;
@@ -804,10 +819,21 @@ type
     function FindLoadedProject(const APath: string): TTyProject;
     function NewProjectOptions: TTyProjectOptions;
     function RereadProject(AProject: TTyProject): Boolean;
+    function FindLoadedPackage(const APath: string): TTyPackage;
+    function NewPackageOptions(const APath: string): TTyLpiOptions;
+    function SavePackageOptions(const APath: string;
+      AOptions: TTyLpiOptions; out AReason: string): Boolean;
+    function AddToPackage(const APackage, APath: string): Boolean;
+    function RemoveFromPackage(const APackage, APath: string): Boolean;
+    function DescribePackageFile(const APackage,
+      APath: string): TTyLpkFile;
+    function BuildPackage(const APath: string;
+      AIntent: TBuildIntent): Boolean;
     function SaveAll: Boolean;
     function TakeCreatedProject: string;
     function TakeCreatedDesign: string;
     property ProjectRevision: Integer read FProjectRevision;
+    property SaveCount: Integer read FSaveCount;
     procedure UsePrimaryConfig(const APath: string);
     procedure RenewAnalysisContext;
     property BuildsBeforeLaunch: Boolean read FBuildsBeforeLaunch
@@ -874,6 +900,20 @@ type
     function RestoreProject(const APath: string): Boolean;
     function OpenGroup(const APath: string): Boolean;
     function GroupTargetProblem(const APath: string): string;
+    function GroupPath: string;
+    function IsGroupTarget(const APath: string): Boolean;
+    function IsIdle: Boolean;
+    function HasActiveOperations: Boolean;
+    function ActiveOperationNames: string;
+    property OutsideOperation: string read FOutsideOperation
+      write FOutsideOperation;
+    function MayLeaveProject(const APath: string): Boolean;
+    function NewGroup(const APath: string): Boolean;
+    procedure CloseGroup;
+    function AddToGroup(const APath: string): Boolean;
+    function RemoveFromGroup(const APath: string): Boolean;
+    function MoveInGroup(const APath: string; AUp: Boolean): Boolean;
+    function MayMoveInGroup(const APath: string; AUp: Boolean): Boolean;
     function SetActiveProject(const APath: string): Boolean;
     function BuildProject(const AProjectPath: string;
       AIntent: TBuildIntent): Boolean;
@@ -914,6 +954,10 @@ type
     function BreakpointStateAt(const AFileName: string;
       ALine: Integer): TTyDebugBreakpointState;
     function StartDebugging: Boolean;
+    function ProgramIsFresh(const AProjectPath: string): Boolean;
+    function TryProgramSpec(const AProjectPath: string;
+      out ASpec: TProcessSpec; out AReason: string): Boolean;
+    function DebugProgram(const ASpec: TProcessSpec): Boolean;
     procedure DebugContinue;
     procedure DebugStepOver;
     procedure DebugStepInto;
@@ -1592,6 +1636,8 @@ begin
   FOpener := TTyControllerDocumentOpener.Create(Self);
   FTexts := TTyControllerTexts.Create(Self);
   FProjectUnits := TTyProjectUnits.Create(FTexts);
+  FGroupFiles := TTyGroupFiles.Create(FTexts);
+  FPackageFiles := TTyPackageFiles.Create(FTexts);
   FFlow := TTyCreationFlow.Create(FCatalog,
     TTyControllerGraphTarget.Create(Self), FOpener);
   FDocChain := TTyDocChain.Create;
@@ -1646,6 +1692,8 @@ begin
   FreeAndNil(FDocClient);
   FreeAndNil(FDocChain);
   FreeAndNil(FFlow);
+  FreeAndNil(FPackageFiles);
+  FreeAndNil(FGroupFiles);
   FreeAndNil(FProjectUnits);
   FTexts := nil;
   FOpener := nil;
@@ -3732,7 +3780,7 @@ begin
     Exit(True);
   if Assigned(FRunner) and FRunner.IsRunning then
     Exit(True);
-  Result := False;
+  Result := FOutsideOperation <> '';
 end;
 
 function TAppController.ActiveOperationNames: string;
@@ -3758,7 +3806,7 @@ begin
       Result := Result + FTerminals[Index].Id + ' terminal' + LineEnding;
   if Assigned(FRunner) and FRunner.IsRunning then
     Result := Result + 'build or run operation' + LineEnding;
-  Result := Trim(Result);
+  Result := Trim(Result + FOutsideOperation);
 end;
 
 function TAppController.GetMergeSessionCount: Integer;
@@ -4122,6 +4170,67 @@ begin
     if Index < 0 then
       FActiveConfiguration := '';
   end;
+  NoteProjectChanged;
+end;
+
+function TAppController.NewPackageOptions(
+  const APath: string): TTyLpiOptions;
+begin
+  Result := FPackageFiles.Options(APath);
+end;
+
+function TAppController.SavePackageOptions(const APath: string;
+  AOptions: TTyLpiOptions; out AReason: string): Boolean;
+begin
+  Result := FPackageFiles.Save(APath, AOptions, AReason);
+  if Result then
+    RereadPackage(APath);
+end;
+
+function TAppController.DescribePackageFile(const APackage,
+  APath: string): TTyLpkFile;
+begin
+  Result := FPackageFiles.Describe(APackage, APath);
+end;
+
+function TAppController.AddToPackage(const APackage,
+  APath: string): Boolean;
+var
+  Reason: string;
+begin
+  Result := FPackageFiles.Add(APackage, APath, Reason);
+  if Result then
+    RereadPackage(APackage)
+  else
+    FDialogs.ReportMessage(Reason);
+end;
+
+function TAppController.RemoveFromPackage(const APackage,
+  APath: string): Boolean;
+var
+  Reason: string;
+begin
+  Result := FPackageFiles.Remove(APackage, APath, Reason);
+  if Result then
+    RereadPackage(APackage)
+  else
+    FDialogs.ReportMessage(Reason);
+end;
+
+procedure TAppController.RereadPackage(const APath: string);
+var
+  Before, Now_: TTyPackage;
+  Reason: string;
+begin
+  Before := FindLoadedPackage(APath);
+  if not Assigned(Before) then
+    Exit;
+  if not TTyLpkProvider.TryOpen(APath, Now_, Reason) then
+  begin
+    FDialogs.ReportMessage(Reason);
+    Exit;
+  end;
+  FGraph.PutPackage(Before, Now_);
   NoteProjectChanged;
 end;
 
@@ -7830,6 +7939,7 @@ begin
     FViewGraphs[GraphIndex].Undo.NoteSaved;
   if SameText(ExtractFileExt(ADocument.Path), '.lfm') then
     FollowSavedForm(ADocument.Path);
+  Inc(FSaveCount);
   Result := True;
 end;
 
@@ -7951,12 +8061,33 @@ begin
   Result := True;
 end;
 
+function PackageReads(APackage: TTyPackage; const APath: string): Boolean;
+var
+  Index: Integer;
+begin
+  for Index := 0 to APackage.FileCount - 1 do
+    if SameFileName(APackage.Files[Index].Path, APath) or
+      SameFileName(ChangeFileExt(APackage.Files[Index].Path, '.lfm'),
+      APath) then
+      Exit(True);
+  Result := False;
+end;
+
 function TAppController.SaveAffectedInputs: Boolean;
 var
   Half: TTyDocument;
   Index: Integer;
 begin
   Result := True;
+  if Assigned(FPackageToBuild) then
+  begin
+    for Index := 0 to FStore.Count - 1 do
+      if FStore[Index].Modified and
+        PackageReads(FPackageToBuild, FStore[Index].Path) and
+        not SaveDocument(FStore[Index]) then
+        Exit(False);
+    Exit;
+  end;
   if not Assigned(FProject) then
   begin
     if not Assigned(FStore.Active) then
@@ -8012,6 +8143,43 @@ begin
   Result := True;
 end;
 
+function TAppController.PlanPackageBuild(out APlan: TBuildPlan): Boolean;
+var
+  LazBuildPath: string;
+  Platform: TTyPlatform;
+begin
+  LazBuildPath := FToolchains.LocateLazBuild;
+  Result := LazBuildPath <> '';
+  if not Result then
+  begin
+    FDialogs.ReportMessage(AppMessageLazBuildMissing);
+    Exit;
+  end;
+  Platform := ActivePlatform;
+  APlan := TLazBuildPlanner.PlanPackage(LazBuildPath, FPackageToBuild.Path,
+    FPrimaryConfigPath, FBuildIntent, Platform, FActiveTarget.HasDetails or
+    (Platform.Compiler <> ''));
+end;
+
+function TAppController.BuildPackage(const APath: string;
+  AIntent: TBuildIntent): Boolean;
+begin
+  FPackageToBuild := FindLoadedPackage(APath);
+  Result := Assigned(FPackageToBuild);
+  if not Result then
+  begin
+    FDialogs.ReportMessage(AppMessagePackageNotLoaded + APath);
+    Exit;
+  end;
+  FBuildIntent := AIntent;
+  try
+    Result := Build;
+  finally
+    FPackageToBuild := nil;
+    FBuildIntent := biBuild;
+  end;
+end;
+
 function TAppController.Build: Boolean;
 var
   HookRun: TTyTaskRun;
@@ -8021,7 +8189,8 @@ var
   Toolchain: TFpcToolchain;
 begin
   Result := False;
-  if not Assigned(FProject) and not Assigned(FStore.Active) then
+  if not Assigned(FProject) and not Assigned(FStore.Active) and
+    not Assigned(FPackageToBuild) then
   begin
     FDialogs.ReportMessage(AppMessageBuildNeedsDocument);
     Exit;
@@ -8032,7 +8201,7 @@ begin
     Exit;
   end;
   if Assigned(FStore.Active) and (FStore.Active.Encoding = teUnsupported) and
-    not Assigned(FProject) then
+    not Assigned(FProject) and not Assigned(FPackageToBuild) then
   begin
     FDialogs.ReportMessage(AppMessageReadOnlyEncoding);
     Exit;
@@ -8045,7 +8214,12 @@ begin
     Exit;
   end;
 
-  if Assigned(FProject) then
+  if Assigned(FPackageToBuild) then
+  begin
+    if not PlanPackageBuild(Plan) then
+      Exit;
+  end
+  else if Assigned(FProject) then
   begin
     if not PlanProjectBuild(Plan) then
       Exit;
@@ -8080,7 +8254,7 @@ begin
   FOutputChannels.View(tocBuild).DiagnosticsEnabled := True;
 
   FArtifactPath := Plan.ArtifactPath;
-  if Assigned(FProject) then
+  if Assigned(FProject) and not Assigned(FPackageToBuild) then
     FBuildingProjectPath := FProject.Path
   else
     FBuildingProjectPath := '';
@@ -8155,12 +8329,9 @@ end;
 
 function TAppController.OpenGroup(const APath: string): Boolean;
 var
-  ErrorReason, TargetPath: string;
+  ErrorReason: string;
   Group: TTyProjectGroup;
-  Index: Integer;
-  First, Loaded: TTyProject;
-  Package: TTyPackage;
-  Reused: Boolean;
+  First: TTyProject;
 begin
   Result := TTyLpgProvider.TryOpen(APath, Group, ErrorReason);
   if not Result then
@@ -8168,26 +8339,47 @@ begin
     FDialogs.ReportMessage(ErrorReason);
     Exit;
   end;
-  Reused := False;
-  for Index := 0 to FGraph.GroupCount - 1 do
-    if SameProjectPath(FGraph.Groups[Index].Path, Group.Path) then
-    begin
-      Group.Free;
-      Group := FGraph.Groups[Index];
-      Reused := True;
-      Break;
-    end;
-  if not Reused then
-    FGraph.AddGroup(Group);
-  First := nil;
-  for Index := 0 to Group.TargetCount - 1 do
+  if (FGraph.GroupCount = 1) and SameProjectPath(GroupPath, Group.Path) then
+    FGraph.PutGroup(0, Group)
+  else
   begin
-    TargetPath := Group.Targets[Index].Path;
+    CloseGroup;
+    FGraph.AddGroup(Group);
+  end;
+  LoadGroupTargets(Group, First);
+  if Assigned(First) then
+  begin
+    if FProject <> First then
+      ReleaseActiveProject;
+    FProject := First;
+    FActiveConfiguration := '';
+    FStartupProjectPath := First.Path;
+    ForgetArtifact;
+    RenewAnalysisContext;
+    SynchroniseMirrors;
+  end
+  else if (FStartupProjectPath = '') and (Group.TargetCount > 0) then
+    FStartupProjectPath := Group.Targets[0].Path;
+  Result := True;
+end;
+
+procedure TAppController.LoadGroupTargets(AGroup: TTyProjectGroup;
+  out AFirst: TTyProject);
+var
+  ErrorReason, TargetPath: string;
+  Index: Integer;
+  Loaded: TTyProject;
+  Package: TTyPackage;
+begin
+  AFirst := nil;
+  for Index := 0 to AGroup.TargetCount - 1 do
+  begin
+    TargetPath := AGroup.Targets[Index].Path;
     Loaded := FindLoadedProject(TargetPath);
     if Assigned(Loaded) then
     begin
-      if not Assigned(First) then
-        First := Loaded;
+      if not Assigned(AFirst) then
+        AFirst := Loaded;
       Continue;
     end;
     if Assigned(FindLoadedPackage(TargetPath)) then
@@ -8209,26 +8401,226 @@ begin
     begin
       FGraph.AddProject(Loaded);
       LoadDefaultPackages(Loaded);
-      if not Assigned(First) then
-        First := Loaded;
+      if not Assigned(AFirst) then
+        AFirst := Loaded;
     end
     else
       NoteGroupProblem(TargetPath, ErrorReason);
   end;
-  if Assigned(First) then
+end;
+
+function TAppController.IsIdle: Boolean;
+begin
+  Result := (FOperationState = aosIdle) and (FHookPhase = bhpNone);
+end;
+
+function TAppController.MayLeaveProject(const APath: string): Boolean;
+var
+  Home: TTyProject;
+begin
+  Home := ProjectOfUnit(APath);
+  Result := Assigned(Home) and not SameFileName(Home.MainUnitPath, APath);
+end;
+
+function TAppController.GroupPath: string;
+begin
+  Result := '';
+  if FGraph.GroupCount > 0 then
+    Result := FGraph.Groups[0].Path;
+end;
+
+function TAppController.GroupOf(const APath: string;
+  out ATarget: Integer): Integer;
+var
+  Index: Integer;
+begin
+  ATarget := -1;
+  for Result := 0 to FGraph.GroupCount - 1 do
+    for Index := 0 to FGraph.Groups[Result].TargetCount - 1 do
+      if SameProjectPath(FGraph.Groups[Result].Targets[Index].Path,
+        APath) then
+      begin
+        ATarget := Index;
+        Exit;
+      end;
+  Result := -1;
+end;
+
+procedure TAppController.RereadGroup(AIndex: Integer);
+var
+  First: TTyProject;
+  Group: TTyProjectGroup;
+  Reason: string;
+begin
+  if TTyLpgProvider.TryOpen(FGraph.Groups[AIndex].Path, Group, Reason) then
   begin
-    if FProject <> First then
-      ReleaseActiveProject;
-    FProject := First;
-    FActiveConfiguration := '';
-    FStartupProjectPath := First.Path;
-    ForgetArtifact;
-    RenewAnalysisContext;
-    SynchroniseMirrors;
+    FGraph.PutGroup(AIndex, Group);
+    LoadGroupTargets(Group, First);
+    if not Assigned(FProject) and Assigned(First) then
+    begin
+      FStartupProjectPath := First.Path;
+      SetActiveProject(First.Path);
+    end;
   end
-  else if (FStartupProjectPath = '') and (Group.TargetCount > 0) then
-    FStartupProjectPath := Group.Targets[0].Path;
-  Result := True;
+  else
+    FDialogs.ReportMessage(Reason);
+end;
+
+procedure TAppController.Unload(const APath: string);
+var
+  Index, Needed: Integer;
+  Loaded: TTyProject;
+  Package: TTyPackage;
+begin
+  Loaded := FindLoadedProject(APath);
+  if Assigned(Loaded) and (Loaded <> FProject) then
+  begin
+    if SameProjectPath(FStartupProjectPath, APath) then
+      FStartupProjectPath := ActiveProjectPath;
+    FGraph.ExtractProject(Loaded);
+    Loaded.Free;
+  end;
+  Package := FindLoadedPackage(APath);
+  if not Assigned(Package) then
+    Exit;
+  for Index := 0 to FGraph.ProjectCount - 1 do
+    for Needed := 0 to FGraph.Projects[Index].PackageCount - 1 do
+      if SameText(FGraph.Projects[Index].Packages[Needed],
+        Package.Name) then
+        Exit;
+  FGraph.ExtractPackage(Package);
+  Package.Free;
+end;
+
+procedure TAppController.CloseGroup;
+var
+  Index: Integer;
+  Paths: TStringArray;
+  Path: string;
+begin
+  Paths := nil;
+  while FGraph.GroupCount > 0 do
+  begin
+    for Index := 0 to FGraph.Groups[0].TargetCount - 1 do
+      Paths := Concat(Paths, [FGraph.Groups[0].Targets[Index].Path]);
+    FGraph.PutGroup(0, nil);
+  end;
+  for Path in Paths do
+  begin
+    ClearGroupProblem(Path);
+    if not Assigned(FindLoadedPackage(Path)) then
+      Unload(Path);
+  end;
+  for Path in Paths do
+    Unload(Path);
+end;
+
+function TAppController.NewGroup(const APath: string): Boolean;
+var
+  Active, Reason: string;
+begin
+  Active := ActiveProjectPath;
+  Result := FGroupFiles.Make(APath, Reason);
+  if not Result then
+  begin
+    FDialogs.ReportMessage(Reason);
+    Exit;
+  end;
+  CloseGroup;
+  Result := OpenGroup(APath) and ((Active = '') or AddToGroup(Active));
+end;
+
+function TAppController.AddToGroup(const APath: string): Boolean;
+var
+  Index: Integer;
+  Modes: TStringArray;
+  Opened: TTyProject;
+  Package: TTyPackage;
+  Reason: string;
+begin
+  Result := False;
+  if (FGraph.GroupCount = 0) or IsGroupTarget(APath) then
+    Exit;
+  Modes := nil;
+  Reason := '';
+  if SameText(ExtractFileExt(APath), '.lpk') then
+  begin
+    if TTyLpkProvider.TryOpen(APath, Package, Reason) then
+      Package.Free;
+  end
+  else if IsGroupMember(APath) and
+    TTyLpiProvider.TryOpen(APath, Opened, Reason) then
+  begin
+    SetLength(Modes, Opened.BuildModeCount);
+    for Index := 0 to High(Modes) do
+      Modes[Index] := Opened.BuildModes[Index].Name;
+    Opened.Free;
+  end;
+  if (Reason <> '') or
+    not FGroupFiles.Add(FGraph.Groups[0].Path, APath, Modes, Reason) then
+  begin
+    FDialogs.ReportMessage(Reason);
+    Exit;
+  end;
+  RereadGroup(0);
+  Result := IsGroupTarget(APath);
+end;
+
+function TAppController.RemoveFromGroup(const APath: string): Boolean;
+var
+  Group, Index, Target: Integer;
+  Other: string;
+  Reason: string;
+begin
+  Group := GroupOf(APath, Target);
+  Result := Group >= 0;
+  if not Result then
+    Exit;
+  Result := FGroupFiles.Remove(FGraph.Groups[Group].Path, APath, Reason);
+  if not Result then
+  begin
+    FDialogs.ReportMessage(Reason);
+    Exit;
+  end;
+  if SameProjectPath(ActiveProjectPath, APath) then
+    for Index := FGraph.Groups[Group].TargetCount - 1 downto 0 do
+    begin
+      Other := FGraph.Groups[Group].Targets[Index].Path;
+      if (Index = Target) or not Assigned(FindLoadedProject(Other)) then
+        Continue;
+      SetActiveProject(Other);
+      Break;
+    end;
+  RereadGroup(Group);
+  ClearGroupProblem(APath);
+  Unload(APath);
+end;
+
+function TAppController.MayMoveInGroup(const APath: string;
+  AUp: Boolean): Boolean;
+var
+  Group, Target: Integer;
+begin
+  Group := GroupOf(APath, Target);
+  Result := (Group >= 0) and ((AUp and (Target > 0)) or
+    (not AUp and (Target < FGraph.Groups[Group].TargetCount - 1)));
+end;
+
+function TAppController.MoveInGroup(const APath: string;
+  AUp: Boolean): Boolean;
+var
+  Group, Target: Integer;
+  Reason: string;
+begin
+  Result := MayMoveInGroup(APath, AUp);
+  if not Result then
+    Exit;
+  Group := GroupOf(APath, Target);
+  Result := FGroupFiles.Move(FGraph.Groups[Group].Path, APath, AUp, Reason);
+  if Result then
+    RereadGroup(Group)
+  else if Reason <> '' then
+    FDialogs.ReportMessage(Reason);
 end;
 
 procedure TAppController.NoteGroupProblem(const APath, AReason: string);
@@ -8795,6 +9187,8 @@ function TAppController.SaveWith(const ACoding: TTyTextCoding): Boolean;
 var
   Kept: TTyTextCoding;
   Subject: TTyDocument;
+  Version: QWord;
+  WasChosen: Boolean;
 begin
   Result := False;
   Subject := FStore.Active;
@@ -8806,12 +9200,14 @@ begin
     Exit;
   end;
   Kept := Subject.Coding;
+  WasChosen := Subject.CodingChosen;
+  Version := Subject.Version;
   Subject.WriteAs(ACoding);
   Result := not Subject.Modified or SaveDocument(Subject);
   if Result then
     FCodings.Values[Subject.Path] := CodingId(ACoding)
   else
-    Subject.WriteAs(Kept);
+    Subject.TakeBackCoding(Kept, WasChosen, Version);
 end;
 
 procedure TAppController.ChangeLineEnding(AEnding: TTyLineEnding);
@@ -8836,28 +9232,76 @@ begin
     Result := dbsPending;
 end;
 
-function TAppController.StartDebugging: Boolean;
+function TAppController.ProgramIsFresh(const AProjectPath: string): Boolean;
 var
-  Artifact, RunRoot: string;
-  Index: Integer;
-  Request: TTyDebugLaunch;
-  Place: TTyPlacedMark;
+  Target: TTyProject;
+begin
+  Target := FindLoadedProject(AProjectPath);
+  Result := Assigned(Target) and LaunchIsFresh(Target);
+end;
+
+function TAppController.TryProgramSpec(const AProjectPath: string;
+  out ASpec: TProcessSpec; out AReason: string): Boolean;
+var
   Plan: TRunPlan;
+  Target: TTyProject;
+begin
+  ASpec := Default(TProcessSpec);
+  AReason := '';
+  Target := FindLoadedProject(AProjectPath);
+  if not Assigned(Target) or (RecordedArtifact(AProjectPath) = '') then
+  begin
+    AReason := AppMessageRunNeedsBuild;
+    Exit(False);
+  end;
+  Plan := TLocalRunPlanner.PlanProject(RecordedArtifact(AProjectPath),
+    Target.Path, Target.Run);
+  ASpec := Plan.ProcessSpec;
+  ASpec.Arguments := nil;
+  AReason := Plan.Problem;
+  Result := AReason = '';
+end;
+
+function TAppController.DebugProgram(const ASpec: TProcessSpec): Boolean;
+var
+  Plan: TRunPlan;
+begin
+  Result := MayDebug;
+  if not Result then
+    Exit;
+  Plan := Default(TRunPlan);
+  Plan.ProcessSpec := ASpec;
+  Plan.DisplayCommand := FormatProcessCommand(ASpec);
+  ForgetRunToCursor;
+  Result := LaunchDebugger(Plan);
+end;
+
+function TAppController.MayDebug: Boolean;
 begin
   Result := False;
   if Debugging then
-  begin
-    FDialogs.ReportMessage(AppMessageDebugAlreadyRunning);
-    Exit;
-  end;
-  if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) then
-  begin
-    FDialogs.ReportMessage(AppMessageRunWhileBusy);
-    Exit;
-  end;
-  if not ResolveLaunchTarget(Artifact, RunRoot) or
-    not MayLaunch(Artifact, RunRoot, Plan) then
-    Exit;
+    FDialogs.ReportMessage(AppMessageDebugAlreadyRunning)
+  else if (FOperationState <> aosIdle) or (FHookPhase <> bhpNone) then
+    FDialogs.ReportMessage(AppMessageRunWhileBusy)
+  else
+    Result := True;
+end;
+
+function TAppController.StartDebugging: Boolean;
+var
+  Artifact, RunRoot: string;
+  Plan: TRunPlan;
+begin
+  Result := MayDebug and ResolveLaunchTarget(Artifact, RunRoot) and
+    MayLaunch(Artifact, RunRoot, Plan) and LaunchDebugger(Plan);
+end;
+
+function TAppController.LaunchDebugger(const APlan: TRunPlan): Boolean;
+var
+  Index: Integer;
+  Place: TTyPlacedMark;
+  Request: TTyDebugLaunch;
+begin
   Inc(FDebugSessions);
   FDebugOutputPath := IncludeTrailingPathDelimiter(GetTempDir(False)) +
     Format('tyfpcode-debug-%d-%d.txt', [GetProcessID, FDebugSessions]);
@@ -8865,13 +9309,13 @@ begin
     SysUtils.DeleteFile(FDebugOutputPath);
   FDebugOutputRead := 0;
   Request := Default(TTyDebugLaunch);
-  Request.ExecutablePath := Plan.ProcessSpec.Executable;
-  Request.Arguments := Copy(Plan.ProcessSpec.Arguments);
-  Request.WorkingDirectory := Plan.ProcessSpec.WorkingDirectory;
-  SetLength(Request.Environment, Length(Plan.ProcessSpec.Environment));
+  Request.ExecutablePath := APlan.ProcessSpec.Executable;
+  Request.Arguments := Copy(APlan.ProcessSpec.Arguments);
+  Request.WorkingDirectory := APlan.ProcessSpec.WorkingDirectory;
+  SetLength(Request.Environment, Length(APlan.ProcessSpec.Environment));
   for Index := 0 to High(Request.Environment) do
-    Request.Environment[Index] := Plan.ProcessSpec.Environment[Index].Name +
-      '=' + Plan.ProcessSpec.Environment[Index].Value;
+    Request.Environment[Index] := APlan.ProcessSpec.Environment[Index].
+      Name + '=' + APlan.ProcessSpec.Environment[Index].Value;
   Request.OutputPath := FDebugOutputPath;
   EnsureDebugClient;
   FollowMarks;
@@ -8879,7 +9323,7 @@ begin
     SendBreakpoints(Place.Path);
   FOutputChannels.View(tocRun).Clear;
   WriteCommandLine(tocRun, Format(AppOutputDebugStartFormat,
-    [Plan.DisplayCommand]));
+    [APlan.DisplayCommand]));
   FDebugFrame := 0;
   FDebugSeenEpoch := 0;
   FDebugReported := False;
@@ -9080,6 +9524,12 @@ begin
   if FDebug.Changes = FDebugSeenChanges then
     Exit;
   FDebugSeenChanges := FDebug.Changes;
+  if FDebug.RunToFailures <> FDebugRunToSeen then
+  begin
+    FDebugRunToSeen := FDebug.RunToFailures;
+    FDialogs.ReportMessage(Format(AppMessageRunToFailedFormat,
+      [FDebug.RunToError]));
+  end;
   case FDebug.State of
     dcsStopped:
       if FDebug.StopEpoch <> FDebugSeenEpoch then
@@ -9236,13 +9686,9 @@ end;
 
 function TAppController.IsGroupTarget(const APath: string): Boolean;
 var
-  Group, Target: Integer;
+  Target: Integer;
 begin
-  Result := False;
-  for Group := 0 to FGraph.GroupCount - 1 do
-    for Target := 0 to FGraph.Groups[Group].TargetCount - 1 do
-      if SameProjectPath(FGraph.Groups[Group].Targets[Target].Path, APath) then
-        Exit(True);
+  Result := GroupOf(APath, Target) >= 0;
 end;
 
 procedure TAppController.ClearGroupProblem(const APath: string);

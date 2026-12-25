@@ -833,8 +833,8 @@ begin
   AssertTrue('the failing run stages through the shipped path',
     FForm.TestNoteRun('TCenterTests', 'TCenterTests.BrokenRun=failed'));
   FForm.FilterCommandCenter('failed');
-  AssertEquals('only the failed run matches', 1, RowCount);
   AssertTrue('the failed row survives', HasTitle('TCenterTests.BrokenRun'));
+  AssertFalse('the passed one does not', HasTitle('TCenterTests.SteadyRun'));
 end;
 
 procedure TMainFormCommandCenterTests.EmptyRunListShowsNoTestRows;

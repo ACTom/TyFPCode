@@ -77,8 +77,26 @@ resourcestring
   CommandTitleCompleteCode = 'Complete Code';
   CommandTitleAddUnit = 'Add Unit to Uses...';
   CommandTitleRunToCursor = 'Run to Cursor';
+  CommandTitleShowTesting = 'Testing';
+  CommandTitleTestAll = 'Run All Tests';
+  CommandTitleTestAtCursor = 'Run the Test at the Cursor';
+  CommandTitleTestSelected = 'Run the Selected Tests';
+  CommandTitleTestFailed = 'Run the Failed Tests Again';
+  CommandTitleTestDebug = 'Debug a Test';
+  CommandTitleTestStop = 'Stop the Tests';
+  CommandTitleGroupNew = 'New Project Group...';
+  CommandTitleGroupAdd = 'Add Project to Group...';
+  CommandTitleGroupRemove = 'Remove Project from Group';
+  CommandTitleGroupMoveUp = 'Move Project Up';
+  CommandTitleGroupMoveDown = 'Move Project Down';
+  CommandTitleGroupClose = 'Close Project Group';
+  CommandTitlePackageCompile = 'Compile Package';
+  CommandTitlePackageBuild = 'Build Package';
+  CommandTitlePackageAddFile = 'Add File to Package...';
+  CommandTitlePackageOptions = 'Package Options...';
   CommandTitleBreakpointProperties = 'Breakpoint Properties...';
   CommandTitleAddWatch = 'Add Watch';
+  CommandTitleIgnoreException = 'Ignore This Exception';
   CommandTitleGitChanges = 'Changes of This File';
   CommandTitleNextChange = 'Next Change';
   CommandTitlePreviousChange = 'Previous Change';
@@ -330,6 +348,7 @@ begin
   Add('workbench.sourcecontrol', CommandTitleSourceControl, 'git-branch',
     'Ctrl+Shift+G');
   Add('workbench.debug.view', CommandTitleShowDebug, 'bug', '');
+  Add('workbench.testing', CommandTitleShowTesting, 'flask-conical', '');
   Add('workbench.outline', CommandTitleOutline, '', '');
   Add('workbench.bookmarks', CommandTitleBookmarks, 'bookmark', '');
   Add('workbench.problems', CommandTitleProblems, 'triangle-alert', '');
@@ -372,6 +391,17 @@ begin
   Category := CategoryProject;
   Add('workbench.openproject', CommandTitleOpenProject, 'folder-open', '');
   Add('workbench.closeproject', CommandTitleCloseProject, '', '');
+  Add('workbench.group.new', CommandTitleGroupNew, 'layers', '');
+  Add('workbench.group.add', CommandTitleGroupAdd, '', '');
+  Add('workbench.group.remove', CommandTitleGroupRemove, '', '');
+  Add('workbench.group.moveup', CommandTitleGroupMoveUp, '', '');
+  Add('workbench.group.movedown', CommandTitleGroupMoveDown, '', '');
+  Add('workbench.group.close', CommandTitleGroupClose, '', '');
+  Add('workbench.package.compile', CommandTitlePackageCompile, 'package',
+    '');
+  Add('workbench.package.build', CommandTitlePackageBuild, '', '');
+  Add('workbench.package.addfile', CommandTitlePackageAddFile, '', '');
+  Add('workbench.package.options', CommandTitlePackageOptions, '', '');
   Add('workbench.addfile', CommandTitleAddFile, 'file-plus', 'Shift+F11');
   Add('workbench.removefile', CommandTitleRemoveFile, 'file-minus', '');
   Add('workbench.viewsource', CommandTitleViewSource, 'file-code', '');
@@ -414,11 +444,20 @@ begin
   Add('workbench.debug.stepout', CommandTitleDebugStepOut, '', 'Shift+F8');
   Add('workbench.debug.runtocursor', CommandTitleRunToCursor, '', 'F4');
   Add('workbench.debug.stop', CommandTitleDebugStop, '', '');
+  Add('workbench.test.all', CommandTitleTestAll, 'flask-conical',
+    'Ctrl+Shift+F9');
+  Add('workbench.test.atcursor', CommandTitleTestAtCursor, '', 'Alt+F9');
+  Add('workbench.test.selected', CommandTitleTestSelected, '', '');
+  Add('workbench.test.failed', CommandTitleTestFailed, 'rotate-ccw', '');
+  Add('workbench.test.debug', CommandTitleTestDebug, '', '');
+  Add('workbench.test.stop', CommandTitleTestStop, '', '');
   Add('workbench.debug.togglebreakpoint', CommandTitleToggleBreakpoint, '',
     'F5');
   Add('workbench.debug.breakpointproperties',
     CommandTitleBreakpointProperties, '', '');
   Add('workbench.debug.addwatch', CommandTitleAddWatch, '', 'Ctrl+F5');
+  Add('workbench.debug.ignoreexception', CommandTitleIgnoreException, '',
+    '');
 
   Category := CategoryTools;
   Add('workbench.toolchain', CommandTitleToolchain, 'wrench', '');

@@ -13,6 +13,7 @@ type
     FTitles: string;
     FWanted: string;
     function BranchIsShown: Boolean;
+    function DifferenceIsReady: Boolean;
     function BranchIsWanted: Boolean;
     function BranchesAreRead: Boolean;
     function ChangeIsListed: Boolean;
@@ -40,6 +41,11 @@ type
     procedure TheHistoryShowsWhatACommitDid;
     procedure BlameLeadsToTheCommit;
     procedure AFailureIsANotificationAndInTheOutput;
+    procedure AFolderInsideARepositoryShowsItsDifferences;
+    procedure ClosingAsksWhileGitWorks;
+    procedure TheCommandsWorkWhileAFormIsDesigned;
+    procedure PagesStayWhileTheRepositoryIsUnknown;
+    procedure PagesOfAnotherRepositoryAreForgotten;
     procedure WithoutARepositoryTheCommandsSayWhy;
     procedure ClosingThePagesForgetsThem;
   end;
@@ -51,7 +57,8 @@ uses
   tyfpcode.app.commandcenter, tyfpcode.app.controller,
   tyfpcode.app.editortabs, tyfpcode.app.quickpick,
   tyfpcode.app.repository, tyfpcode.build.outputchannels,
-  tyfpcode.ui.quickpickframe, tyfpcode.ui.sourcecontrolframe,
+  tyfpcode.vcs.snapshot, tyfpcode.ui.quickpickframe,
+  tyfpcode.ui.sourcecontrolframe,
   tyfpcode.ui.vcsdesk, test_support;
 
 const
@@ -386,9 +393,99 @@ begin
     Command('workbench.git.push').Enabled);
 end;
 
+function TMainFormGitTests.DifferenceIsReady: Boolean;
+begin
+  Result := Assigned(Form.VcsDesk.DifferenceFrame.Difference) and
+    Form.VcsDesk.DifferenceFrame.Difference.Ready;
+end;
+
+procedure TMainFormGitTests.AFolderInsideARepositoryShowsItsDifferences;
+begin
+  Git(['init', '--quiet', '--initial-branch=main']);
+  Git(['config', 'user.name', 'Fixture']);
+  Git(['config', 'user.email', 'fixture@example.invalid']);
+  Git(['config', 'core.autocrlf', 'false']);
+  ForceDirectories(Root + 'sub');
+  Commit('sub/a.pas', Before, 'first');
+  Open('sub' + PathDelim + 'a.pas', After);
+  PollFor('reading the repository', @BranchIsShown);
+  AssertTrue('the repository is the one around the folder', SameFileName(
+    ExcludeTrailingPathDelimiter(Root), ExcludeTrailingPathDelimiter(
+    Form.VcsDesk.Desk.Root)));
+  Run('workbench.git.changes');
+  PollFor('reading the difference', @DifferenceIsReady);
+  AssertTrue('there is one', Length(
+    Form.VcsDesk.DifferenceFrame.Difference.Comparison.Changes) > 0);
+end;
+
+procedure TMainFormGitTests.ClosingAsksWhileGitWorks;
+begin
+  OpenRepository(Before);
+  Form.Controller.OutsideOperation := 'Pull';
+  AssertTrue(Form.Controller.HasActiveOperations);
+  AssertTrue('it is named', Pos('Pull',
+    Form.Controller.ActiveOperationNames) > 0);
+  Form.VcsDesk.OnBegun('Fetch');
+  AssertEquals('what Git begins is told', 'Fetch',
+    Form.Controller.OutsideOperation);
+  Form.VcsDesk.OnEnded('Fetch', True, '');
+  AssertEquals('and its end', '', Form.Controller.OutsideOperation);
+end;
+
+procedure TMainFormGitTests.TheCommandsWorkWhileAFormIsDesigned;
+begin
+  OpenRepository(Before);
+  MakeFile('main.lfm', 'object Main: TMain'#10'end'#10);
+  Open('main.pas', 'unit main;'#10'interface'#10'uses Forms;'#10'type'#10 +
+    '  TMain = class(TForm)'#10'  end;'#10'implementation'#10 +
+    '{$R *.lfm}'#10'end.'#10);
+  Run('workbench.toggleform');
+  AssertTrue('the form is shown', Command('workbench.toggleform').Enabled);
+  Run('workbench.commandcenter');
+  Form.Poll;
+  AssertTrue('the history can be asked for',
+    Command('workbench.git.filehistory').Enabled);
+  Run('workbench.git.filehistory');
+  PollFor('reading the history', @IsIdle);
+end;
+
+procedure TMainFormGitTests.PagesStayWhileTheRepositoryIsUnknown;
+begin
+  OpenRepository(After);
+  Run('workbench.git.history');
+  Form.VcsDesk.Follow(nil, '');
+  AssertNotNull('the page is kept',
+    Form.VcsDesk.Desk.PageOf('history:'));
+  Form.VcsDesk.Poll;
+end;
+
+procedure TMainFormGitTests.PagesOfAnotherRepositoryAreForgotten;
+var
+  Other: TTyRepositorySnapshot;
+begin
+  OpenRepository(After);
+  Run('workbench.git.changes');
+  Run('workbench.git.history');
+  Other := TTyRepositorySnapshot.Create(Root + 'other', '', '', 'main',
+    False, '', '', nil, nil, nil, 0, 0, '', nil, 0);
+  try
+    Form.VcsDesk.Follow(Other, 'other');
+    AssertNull('the difference is not shown any more',
+      Form.VcsDesk.DifferenceFrame.Difference);
+    AssertNull('nor the history', Form.VcsDesk.HistoryFrame.History);
+    Form.VcsDesk.Poll;
+  finally
+    Form.VcsDesk.Follow(nil, '');
+    Other.Free;
+  end;
+end;
+
 procedure TMainFormGitTests.WithoutARepositoryTheCommandsSayWhy;
 begin
   Open('a.pas', Before);
+  AssertFalse('there are no branches to read',
+    Command('workbench.git.branch').Enabled);
+  AssertEquals(VcsNeedsRepository, Command('workbench.git.branch').Reason);
   AssertFalse(Command('workbench.git.push').Enabled);
   AssertEquals(VcsNeedsRepository, Command('workbench.git.push').Reason);
 end;

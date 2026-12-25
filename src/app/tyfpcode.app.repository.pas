@@ -57,6 +57,7 @@ type
   public
     constructor Create(const ASpec: TTyDifferenceSpec);
     destructor Destroy; override;
+    function HasLines: Boolean;
     function CanStage: Boolean;
     function CanUnstage: Boolean;
     function Id: string;
@@ -193,6 +194,7 @@ type
     property Branches: TTyBranches read FBranches;
     property BranchesKnown: Boolean read FBranchesKnown;
     property BranchRevision: QWord read FBranchRevision;
+    function ReaderIsStopping: Boolean;
     property HistoryPage: Integer read FHistoryPage write FHistoryPage;
     property OnDone: TTyRepositoryDone read FOnDone write FOnDone;
     property OnText: TTyGitTextEvent read FOnText write FOnText;
@@ -218,6 +220,11 @@ implementation
 
 const
   OrdinaryMode = '100644';
+  NoCommitYet = 'object name HEAD';
+  TemporaryFormat = 'tyfpcode-stage-%d-%d.tmp';
+
+var
+  TemporaryFiles: Integer = 0;
 
 type
   TTyComparisonJob = class(TTyJob)
@@ -277,14 +284,20 @@ end;
 function TTyDifference.CanStage: Boolean;
 begin
   Result := FReady and (FSpec.Left = RevisionIndex) and
-    (FSpec.Right = RevisionWorkingTree) and
+    (FSpec.Right = RevisionWorkingTree) and HasLines and
     (Length(FComparison.Changes) > 0);
 end;
 
 function TTyDifference.CanUnstage: Boolean;
 begin
   Result := FReady and (FSpec.Left = RevisionHead) and
-    (FSpec.Right = RevisionIndex) and (Length(FComparison.Changes) > 0);
+    (FSpec.Right = RevisionIndex) and HasLines and
+    (Length(FComparison.Changes) > 0);
+end;
+
+function TTyDifference.HasLines: Boolean;
+begin
+  Result := not FComparison.Left.Binary and not FComparison.Right.Binary;
 end;
 
 constructor TTyHistory.Create(const APath: string);
@@ -489,7 +502,7 @@ begin
   FPath := ADifference.Spec.Path;
   FIndexId := ADifference.Left.Id;
   FMode := ADifference.Left.Mode;
-  FFilters := True;
+  FFilters := Pos(#13#10, ADifference.Left.Bytes) = 0;
   FContent := TakeChange(ADifference.Comparison, AChange, True);
   if ADifference.Right.Missing then
     FMode := ''
@@ -547,7 +560,9 @@ procedure TTyRepositoryDesk.WriteContent;
 var
   Stream: TFileStream;
 begin
-  FTemporary := GetTempFileName(GetTempDir(False), 'typ');
+  Inc(TemporaryFiles);
+  FTemporary := IncludeTrailingPathDelimiter(GetTempDir(False)) +
+    Format(TemporaryFormat, [GetProcessID, TemporaryFiles]);
   Stream := TFileStream.Create(FTemporary, fmCreate);
   try
     if FContent <> '' then
@@ -898,6 +913,12 @@ begin
       Count := Skip;
     Skip := 0;
   end;
+  if (AHistory.Path <> '') and (Skip > 0) then
+  begin
+    Count := Skip + Count;
+    Skip := 0;
+    AHistory.FRenews := True;
+  end;
   AHistory.FAskedCount := Count;
   if AHistory.Path = '' then
     AHistory.FAskedCommits := FReader.Ask(FRoot, ['log', GitLogFormat,
@@ -960,6 +981,15 @@ begin
     if Difference.FAsked = AAnswer.Id then
     begin
       Difference.FAsked := 0;
+      if not AAnswer.Succeeded and not Difference.FNextLeft.Known and
+        (Difference.Spec.Left = RevisionHead) and
+        (Pos(NoCommitYet, AAnswer.Error) > 0) then
+      begin
+        Difference.FNextLeft.Known := True;
+        Difference.FNextLeft.Missing := True;
+        Continue_(Difference);
+        Exit;
+      end;
       if not AAnswer.Succeeded then
       begin
         Difference.FFailure := GitSentence(AAnswer.Error);
@@ -1056,6 +1086,11 @@ begin
       AskBranches;
   end;
   FKey := AKey;
+end;
+
+function TTyRepositoryDesk.ReaderIsStopping: Boolean;
+begin
+  Result := FReader.IsStopping;
 end;
 
 function TTyRepositoryDesk.IsReading: Boolean;

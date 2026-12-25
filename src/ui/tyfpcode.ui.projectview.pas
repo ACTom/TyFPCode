@@ -46,6 +46,7 @@ type
   TTyProjectTarget = record
     Path: string;
     Problem: string;
+    IsLoose: Boolean;
   end;
 
   TTyProjectGroupFacts = record
@@ -282,6 +283,7 @@ var
   Index: Integer;
   Suffix: string;
 begin
+  FOwner := APackage.Path;
   Node := Add(AParent, APackage.Name, 'package', True, pnkPackage,
     APackage.Path);
   if APackage.FileCount > 0 then
@@ -311,7 +313,7 @@ var
   Node: TTyTreeNodeId;
 begin
   Node := Add(AParent, ExtractFileName(APath), 'triangle-alert', True,
-    pnkProblem, '');
+    pnkProblem, APath);
   Add(Node, AProblem, '', False, pnkProblem, '');
 end;
 
@@ -384,7 +386,10 @@ begin
         Project := FindProject(AFacts.Targets[Index].Path);
         if Assigned(Project) then
         begin
-          AddProject(Group, Project, AFacts);
+          if AFacts.Targets[Index].IsLoose then
+            AddProject(TyNoTreeNode, Project, AFacts)
+          else
+            AddProject(Group, Project, AFacts);
           Continue;
         end;
         Package := FindPackageFile(AFacts.Targets[Index].Path);

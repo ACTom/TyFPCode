@@ -86,6 +86,9 @@ type
     procedure RunToALineWithoutCodeIsRefused;
     procedure ValuesAreChangedAndReadBack;
     procedure ValuesThatCannotBeChangedSayWhy;
+    procedure PointersSetsAndBytesAreChanged;
+    procedure APackedFieldIsNotChanged;
+    procedure ALaunchToALineWithoutCodeTellsIt;
     procedure IgnoredExceptionsAndTheirDescendantsDoNotStop;
     procedure ExceptionsNeedNotStopAtAll;
   end;
@@ -1174,6 +1177,95 @@ begin
   Refused('Colours', '[coRed, coPink]', 'no value');
   Refused('NoSuchName', '1', 'NoSuchName');
   AssertEquals('nothing was changed', '1', Evaluated('Count'));
+end;
+
+procedure TDebugWorkerTests.PointersSetsAndBytesAreChanged;
+
+  procedure Change(const AName, AValue: string);
+  var
+    Answer: TTyDebugResponse;
+  begin
+    AssertTrue(AName + ' is answered', FHarness.Ask(dbgSetValue,
+      EncodeDebugAssignment(AName, AValue), Answer));
+    AssertEquals(AName + ' := ' + AValue + ': ' + Answer.Reason,
+      Ord(dbgOk), Ord(Answer.Outcome));
+  end;
+
+  procedure Refused(const AName, AValue: string);
+  var
+    Answer: TTyDebugResponse;
+  begin
+    AssertTrue(FHarness.Ask(dbgSetValue, EncodeDebugAssignment(AName,
+      AValue), Answer));
+    AssertEquals(AName + ' := ' + AValue + ' is refused',
+      Ord(dbgProtocolError), Ord(Answer.Outcome));
+  end;
+
+var
+  Answer: TTyDebugResponse;
+  Shown: string;
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  AssertTrue(FHarness.Ask(dbgBreakpoints, BreakpointWith(
+    'Counter := Number', '', 0), Answer));
+  LaunchTarget('odd');
+  AssertTrue('the program stops', NextStop(Stop));
+  Shown := Evaluated('Link');
+  Change('Link', 'nil');
+  AssertTrue('it points nowhere: ' + Evaluated('Link'),
+    Evaluated('Link') <> Shown);
+  Change('Link', Shown);
+  AssertEquals('what is shown can be entered', Shown, Evaluated('Link'));
+  Change('Link', 'Other');
+  AssertEquals('another pointer', Evaluated('Other'), Evaluated('Link'));
+  Refused('Link', 'nonsense');
+  Change('Digits', '[1, 3..5]');
+  Refused('Digits', '[1, 300]');
+  Refused('Digits', '[one]');
+  Change('Letters', '[''a''..''c'', '','']');
+  Change('Mark', '#200');
+  Refused('Mark', '#300');
+  AssertTrue('the program ends', EndOfProgram);
+  AssertEquals('the program saw all of them',
+    'odd FALSE TRUE 5 TRUE FALSE TRUE 200 123', Trim(StringReplace(
+    ReadTestFile(OutputPath), 'done', '', [])).Split([#13, #10])[0]);
+end;
+
+procedure TDebugWorkerTests.APackedFieldIsNotChanged;
+var
+  Answer: TTyDebugResponse;
+  Stop: TTyDebugStop;
+begin
+  StartAdapter;
+  AssertTrue(FHarness.Ask(dbgBreakpoints, BreakpointWith(
+    'Counter := Number', '', 0), Answer));
+  LaunchTarget('odd');
+  AssertTrue('the program stops', NextStop(Stop));
+  AssertTrue(FHarness.Ask(dbgSetValue, EncodeDebugAssignment(
+    'Tight.Second', '9'), Answer));
+  AssertEquals('it is refused', Ord(dbgProtocolError),
+    Ord(Answer.Outcome));
+  AssertTrue(Answer.Reason, Pos('cannot be changed', Answer.Reason) > 0);
+  AssertTrue('the program ends', EndOfProgram);
+  AssertTrue('its neighbours are as they were', Pos('109 123',
+    ReadTestFile(OutputPath)) > 0);
+end;
+
+procedure TDebugWorkerTests.ALaunchToALineWithoutCodeTellsIt;
+var
+  Answer, Event: TTyDebugResponse;
+begin
+  StartAdapter;
+  AssertTrue(FHarness.Ask(dbgRunTo, BreakpointWith('TPoint3 = record', '',
+    0), Answer));
+  LaunchTarget('values');
+  AssertTrue(FHarness.NextEvent(Event));
+  AssertEquals('it is told', Ord(dbeRunToFailed), Ord(Event.Event));
+  AssertTrue(Event.Reason, Pos('no code', Event.Reason) > 0);
+  repeat
+    AssertTrue('the program runs on', FHarness.NextEvent(Event));
+  until Event.Event = dbeExited;
 end;
 
 procedure TDebugWorkerTests.IgnoredExceptionsAndTheirDescendantsDoNotStop;

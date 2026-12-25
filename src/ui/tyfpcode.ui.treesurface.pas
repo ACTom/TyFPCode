@@ -57,6 +57,7 @@ type
     FIcons: array of string;
     FImageIndexes: array of Integer;
     FIndexes: array of Integer;
+    FInks: array of TColor;
     FOnNodeExpandChanged: TTyTreeNodeExpandEvent;
     FParents: array of TTyTreeNodeId;
     FRebuilding: Boolean;
@@ -88,6 +89,8 @@ type
     function SelectedNode: TTyTreeNodeId;
     function NodeOf(ANode: PTyTreeNode): TTyTreeNodeId;
     function TreeNodeOf(ANode: TTyTreeNodeId): PTyTreeNode;
+    procedure ChangeNode(ANode: TTyTreeNodeId; const AText, AIcon: string;
+      AInk: TColor = clDefault);
     function TextOf(ANode: TTyTreeNodeId): string;
     function IconOf(ANode: TTyTreeNodeId): string;
     procedure SelectNode(ANode: TTyTreeNodeId);
@@ -313,6 +316,7 @@ begin
   SetLength(FChildren, 1);
   FChildren[0] := nil;
   FEmphasised := nil;
+  FInks := nil;
   if FUpdating = 0 then
     SyncTree;
 end;
@@ -453,6 +457,30 @@ begin
       Result := FTree.GetNextSibling(Result);
 end;
 
+procedure TTyVirtualTreeSurface.ChangeNode(ANode: TTyTreeNodeId;
+  const AText, AIcon: string; AInk: TColor);
+var
+  Index: Integer;
+begin
+  if (ANode < 0) or (ANode >= FCount) then
+    Exit;
+  FTexts[ANode] := AText;
+  if FIcons[ANode] <> AIcon then
+  begin
+    FIcons[ANode] := AIcon;
+    FImageIndexes[ANode] := TyFPCodeIcons.IndexOf(AIcon);
+  end;
+  if (Length(FInks) < FCount) and (AInk <> clDefault) then
+  begin
+    Index := Length(FInks);
+    SetLength(FInks, FCount);
+    for Index := Index to High(FInks) do
+      FInks[Index] := clDefault;
+  end;
+  if ANode <= High(FInks) then
+    FInks[ANode] := AInk;
+end;
+
 function TTyVirtualTreeSurface.TextOf(ANode: TTyTreeNodeId): string;
 begin
   Result := '';
@@ -519,7 +547,13 @@ end;
 procedure TTyVirtualTreeSurface.HandlePaintText(Sender: TTyCustomTreeView;
   const TargetCanvas: TCanvas; Node: PTyTreeNode; Column: Integer;
   TextType: TTyVSTTextType);
+var
+  Id: TTyTreeNodeId;
 begin
+  Id := NodeOf(Node);
+  if (Id >= 0) and (Id <= High(FInks)) and (FInks[Id] <> clDefault) and
+    (Sender.Selected <> Node) then
+    TargetCanvas.Font.Color := FInks[Id];
   if NodeEmphasised(NodeOf(Node)) then
     TargetCanvas.Font.Style := TargetCanvas.Font.Style + [fsBold];
 end;

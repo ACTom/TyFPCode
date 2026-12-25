@@ -36,6 +36,7 @@ uses
   tyfpcode.term.tabs,
   tyfpcode.term.tools,
   tyfpcode.vcs.merge, tyfpcode.vcs.snapshot, tyfpcode.vcs.gitrunner,
+  tyfpcode.vcs.registry,
   tyfpcode.vcs.backgroundrefresh,
   tyfpcode.multiview.registry,
   tyfpcode.multiview.adapter,
@@ -76,6 +77,7 @@ uses
   tyfpcode.ui.commandmenu, tyfpcode.lazarus.lpibook,
   tyfpcode.ui.editorcommands, tyfpcode.ui.editordesk,
   tyfpcode.ui.symboldesk, tyfpcode.ui.vcsdesk, tyfpcode.ui.debugdesk,
+  tyfpcode.ui.groupdesk, tyfpcode.ui.testingdesk, tyfpcode.ui.testingframe,
   tyfpcode.ui.findbar,
   tyfpcode.ui.optionsframe, tyfpcode.ui.keyboardframe,
   tyfpcode.ui.modebar, tyfpcode.ui.projectforms,
@@ -382,7 +384,13 @@ type
     FSymbolDesk: TTySymbolDesk;
     FVcsDesk: TTyVcsDesk;
     FDebugDesk: TTyDebugDesk;
+    FGroupDesk: TTyGroupDesk;
+    FTestingDesk: TTyTestingDesk;
+    FTestingFrame: TTyTestingFrame;
+    FTestingWin: TTyToolWindow;
     FVcsOperation: string;
+    FSourceFolder: string;
+    FSourceRoot: string;
     FDebugViewChanges: Integer;
     FDebugViewState: TTyDebugClientState;
     FTerminalControl: TControl;
@@ -887,6 +895,12 @@ type
     function TryCurrentPlace(out APath: string; out ALine: Integer): Boolean;
     procedure CreateVcsDesk;
     procedure CreateDebugDesk;
+    procedure CreateGroupDesk;
+    procedure CreateTestingDesk;
+    procedure HandleShowDebugging(Sender: TObject);
+    procedure HandleShowTesting(Sender: TObject);
+    procedure HandleGroupChanged(Sender: TObject);
+    procedure HandlePackageBuildBegun(Sender: TObject);
     procedure HandleRunToLaunch(Sender: TObject);
     procedure IgnoreException(const AClassName: string);
     procedure ApplyDebugExceptions;
@@ -945,7 +959,12 @@ type
     property DebugFrame: TTyRunDebugFrame read FDebugFrame;
     property EditorDesk: TTyEditorDesk read FEditorDesk;
     property VcsDesk: TTyVcsDesk read FVcsDesk;
+    property SymbolDesk: TTySymbolDesk read FSymbolDesk;
     property DebugDesk: TTyDebugDesk read FDebugDesk;
+    property ProjectsFrame: TTyProjectsFrame read FProjectsFrame;
+    property GroupDesk: TTyGroupDesk read FGroupDesk;
+    property TestingDesk: TTyTestingDesk read FTestingDesk;
+    property TestingFrame: TTyTestingFrame read FTestingFrame;
     property OutputChannels: TTyOutputChannels read FOutputChannels;
     procedure OpenOperations;
     function CompletionRowsForTest: TStringArray;
@@ -1190,6 +1209,7 @@ const
 resourcestring
   SplitEditorLimitHint = 'Split Editor: three views are the most an editor shows';
   DebugWindowCaption = 'Run and Debug';
+  TestingWindowCaption = 'Testing';
   CommandNeedsFile = 'Open a file first.';
   ProjectOptionsTabTitle = 'Options: %s';
   SettingsTabTitle = 'Settings';
@@ -1779,12 +1799,12 @@ begin
   Pick_(['workbench.commandcenter', 'workbench.quickopen',
     'workbench.gotoline', 'workbench.buildcontext', 'workbench.launch',
     'workbench.toolchain', 'workbench.operations', 'workbench.encoding',
-    'workbench.lineending', 'workbench.gotosymbol', 'workbench.addunit',
-    'workbench.git.branch']);
+    'workbench.lineending', 'workbench.gotosymbol', 'workbench.addunit']);
   Show_(['workbench.findinfiles', 'workbench.replaceinfiles',
     'workbench.explorer',
     'workbench.bookmarks',
     'workbench.projects', 'workbench.sourcecontrol', 'workbench.debug.view',
+    'workbench.testing',
     'workbench.outline', 'workbench.problems', 'workbench.output',
     'workbench.terminal', 'workbench.tasks', 'workbench.inspector',
     'workbench.components', 'workbench.sidebar', 'workbench.panel',
@@ -1935,6 +1955,61 @@ begin
   for Id in DebugDeskCommands do
     FCenterRegistry.Bind(Id, @FDebugDesk.RunCommand,
       @FDebugDesk.AskCommand);
+end;
+
+procedure TMainForm.CreateGroupDesk;
+var
+  Id: string;
+begin
+  FGroupDesk := TTyGroupDesk.Create(Self, FProjectsFrame);
+  FGroupDesk.OnChanged := @HandleGroupChanged;
+  FGroupDesk.OnBuildBegun := @HandlePackageBuildBegun;
+  FGroupDesk.OnGroupOpened := @AfterGroupOpened;
+  FGroupDesk.OnProjectOptions := @HandleProjectOptionsClick;
+  FGroupDesk.Bind(FController);
+  for Id in GroupDeskCommands do
+    FCenterRegistry.Bind(Id, @FGroupDesk.RunCommand,
+      @FGroupDesk.AskCommand);
+end;
+
+procedure TMainForm.CreateTestingDesk;
+var
+  Id: string;
+begin
+  FTestingDesk := TTyTestingDesk.Create(Self, @FocusedEditor,
+    FTestingFrame);
+  FTestingDesk.OnGo := @GoToPlace;
+  FTestingDesk.OnShow := @HandleShowTesting;
+  FTestingDesk.Bind(FController);
+  FTestingDesk.Testing.OnBuildBegun := @HandlePackageBuildBegun;
+  FTestingDesk.Testing.OnDebugBegun := @HandleShowDebugging;
+  for Id in TestingDeskCommands do
+    FCenterRegistry.Bind(Id, @FTestingDesk.RunCommand,
+      @FTestingDesk.AskCommand);
+end;
+
+procedure TMainForm.HandleShowTesting(Sender: TObject);
+begin
+  RevealSideWindow(FTestingWin, nil);
+end;
+
+procedure TMainForm.HandleShowDebugging(Sender: TObject);
+begin
+  RevealSideWindow(FDebugWin, SideWindowFocus(FDebugWin));
+end;
+
+procedure TMainForm.HandleGroupChanged(Sender: TObject);
+begin
+  FollowProjectChoice;
+  RefreshProjectExplorer;
+  SaveSession;
+  RefreshCommandState;
+end;
+
+procedure TMainForm.HandlePackageBuildBegun(Sender: TObject);
+begin
+  NoteBuildStarted;
+  RefreshCommandState;
 end;
 
 procedure TMainForm.HandleRunToLaunch(Sender: TObject);
@@ -2284,6 +2359,8 @@ begin
       Shows(FSourceControlWin);
     'workbench.debug.view':
       Shows(FDebugWin);
+    'workbench.testing':
+      Shows(FTestingWin);
     'workbench.problems':
       Shows(FProblemsWin);
     'workbench.output':
@@ -2599,6 +2676,7 @@ begin
     'workbench.projects': Reveal(FProjectWin);
     'workbench.sourcecontrol': Reveal(FSourceControlWin);
     'workbench.debug.view': Reveal(FDebugWin);
+    'workbench.testing': Reveal(FTestingWin);
     'workbench.outline': RevealOutline;
     'workbench.bookmarks': RevealBookmarks;
     'workbench.problems': SelectBottomPage(LayoutPageProblems);
@@ -3200,6 +3278,11 @@ begin
   FTasksFrame.Align := alClient;
 
 
+  FTestingFrame := TTyTestingFrame.Create(Self);
+  FTestingFrame.Name := 'TestingFrame';
+  FTestingFrame.Parent := Surface;
+  FTestingFrame.Align := alClient;
+
   FDebugFrame := TTyRunDebugFrame.Create(Self);
   FDebugFrame.Name := 'DebugFrame';
   FDebugFrame.Parent := Surface;
@@ -3493,6 +3576,8 @@ begin
   FSymbolDesk.Bind(FController);
   CreateVcsDesk;
   CreateDebugDesk;
+  CreateGroupDesk;
+  CreateTestingDesk;
   FController.SetRunningExecutable(ParamStr(0), CommandLineSwitches);
   RemoveSetAsideCopies(ParamStr(0));
   OfferCompilers;
@@ -3664,6 +3749,7 @@ begin
     FToolImages.Names.Add('settings');
     FToolImages.Names.Add('sliders-horizontal');
     FToolImages.Names.Add('component');
+    FToolImages.Names.Add('flask-conical');
   finally
     FToolImages.Names.EndUpdate;
   end;
@@ -3788,6 +3874,13 @@ begin
   FDebugWin.Parent := FLeftBar;
   FDebugFrame.Parent := FDebugWin;
   FDebugFrame.Align := alClient;
+  FTestingWin := TTyToolWindow.Create(Self);
+  FTestingWin.Name := 'TestingWin';
+  FTestingWin.Caption := TestingWindowCaption;
+  FTestingWin.ImageName := 'flask-conical';
+  FTestingWin.Parent := FLeftBar;
+  FTestingFrame.Parent := FTestingWin;
+  FTestingFrame.Align := alClient;
   FOutputWin := TTyToolWindow.Create(Self);
   FOutputWin.Name := 'OutputWin';
   FOutputWin.Caption := 'Output';
@@ -4617,6 +4710,8 @@ begin
   RenewVcsFont;
   for Id in VcsDeskCommands do
     FCenterRegistry.Bind(Id, @FVcsDesk.RunCommand, @FVcsDesk.AskCommand);
+  FCenterRegistry.Bind('workbench.git.branch', @HandlePickClick,
+    @FVcsDesk.AskCommand);
 end;
 
 procedure TMainForm.RunCenterCommand(const AId: string);
@@ -4653,6 +4748,8 @@ end;
 
 function TMainForm.TryCurrentPlace(out APath: string;
   out ALine: Integer): Boolean;
+var
+  Shown: TATSynEdit;
 begin
   APath := '';
   ALine := 0;
@@ -4661,8 +4758,9 @@ begin
   if not Result then
     Exit;
   APath := FEditorTabs.ShownPath(FEditorTabs.Active);
-  if FocusedEditor.Carets.Count > 0 then
-    ALine := FocusedEditor.Carets[0].PosY + 1;
+  Shown := FocusedEditor;
+  if Assigned(Shown) and (Shown.Carets.Count > 0) then
+    ALine := Shown.Carets[0].PosY + 1;
 end;
 
 function TMainForm.MayMoveFiles(const ARoot: string): Boolean;
@@ -4692,6 +4790,7 @@ end;
 
 procedure TMainForm.HandleVcsBegun(const ATitle: string);
 begin
+  FController.OutsideOperation := ATitle;
   FVcsOperation := FOperations.StartOperation('git', ATitle,
     FVcsDesk.Desk.Root);
   RenderOperations;
@@ -4700,6 +4799,7 @@ end;
 procedure TMainForm.HandleVcsEnded(const ATitle: string;
   ASucceeded: Boolean; const AText: string);
 begin
+  FController.OutsideOperation := '';
   if FVcsOperation <> '' then
   begin
     if ASucceeded then
@@ -6249,6 +6349,7 @@ begin
   FSearchedNeedle := UTF8Decode(FSearchFrame.QueryEdit.Text);
   FSearchNoticeAt := GetTickCount64 + SearchNoticeAfterMs;
   FController.StartSearch(FSearchFrame.Wish);
+  FSearchFrame.AwaitReport;
   ExpectAnswer;
 end;
 
@@ -6265,6 +6366,7 @@ begin
     Exit;
   end;
   RefreshDocumentStrip;
+  FSearchFrame.LeaveOutTheRest;
   HandleSearchClick(Sender);
   FSearchFrame.ShowOutcome(Format(ReplacedInFilesFormat, [Hits, Files]),
     True);
@@ -6938,6 +7040,8 @@ begin
     Result := FSourceControlFrame.MessageMemo
   else if AWindow = FDebugWin then
     Result := FDebugFrame.VariablesEditor
+  else if AWindow = FTestingWin then
+    Result := FTestingFrame.FirstControl
   else if AWindow = FProjectWin then
     Result := FProjectsFrame.ProjectsTree;
 end;
@@ -7038,6 +7142,7 @@ begin
       SetLength(Result.Targets, Count + 1);
       Result.Targets[Count].Path := FController.Project.Path;
       Result.Targets[Count].Problem := '';
+      Result.Targets[Count].IsLoose := True;
     end;
   end;
   Result.ActivePath := FController.ActiveProjectPath;
@@ -7150,8 +7255,11 @@ var
   Kind: TTyProjectNodeKind;
   Path: string;
 begin
-  if FProjectsFrame.TrySelected(Kind, Path) and (Kind = pnkProject) and
-    FController.BuildProject(Path, biBuild) then
+  if not FProjectsFrame.TrySelected(Kind, Path) then
+    Exit;
+  if Kind = pnkPackage then
+    FGroupDesk.CompilePackage(Path, False)
+  else if (Kind = pnkProject) and FController.BuildProject(Path, biBuild) then
     NoteBuildStarted;
   RefreshCommandState;
 end;
@@ -7161,7 +7269,11 @@ var
   Kind: TTyProjectNodeKind;
   Path: string;
 begin
-  if FProjectsFrame.TrySelected(Kind, Path) and (Kind = pnkProject) and
+  if not FProjectsFrame.TrySelected(Kind, Path) then
+    Exit;
+  if Kind = pnkPackage then
+    FGroupDesk.CompilePackage(Path, True)
+  else if (Kind = pnkProject) and
     FController.BuildProject(Path, biRebuild) then
     NoteBuildStarted;
   RefreshCommandState;
@@ -10081,9 +10193,14 @@ procedure TMainForm.UpdateSourceRefresh;
 var
   Root: string;
 begin
+  if FWorkspace.IsOpen and (FWorkspace.Root <> FSourceFolder) then
+  begin
+    FSourceFolder := FWorkspace.Root;
+    FSourceRoot := EnclosingRepository(FSourceFolder);
+  end;
   Root := '';
   if FWorkspace.IsOpen then
-    Root := FWorkspace.Root;
+    Root := FSourceRoot;
   if Assigned(FSourceRefresh) and
     not SameText(FSourceRefresh.Root, Root) then
     FreeAndNil(FSourceRefresh);
@@ -13830,6 +13947,10 @@ begin
   if Assigned(FSettingsFrame) and FSettingsFrame.Visible then
     FSettingsFrame.Poll;
   PollProjectOptions;
+  if Assigned(FGroupDesk) then
+    FGroupDesk.Poll;
+  if Assigned(FTestingDesk) then
+    FTestingDesk.Poll;
   RefreshProblems;
   RefreshStartCenter;
   RefreshWelcomePage;

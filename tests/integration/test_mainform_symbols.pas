@@ -10,12 +10,14 @@ uses
 type
   TMainFormSymbolsTests = class(TTyCommandWindowTestCase)
   private
+    FTold: string;
     FWanted: string;
     function FirstIsWanted: Boolean;
     function SymbolsAreRead: Boolean;
     function TextHasWanted: Boolean;
     function UnitsAreRead: Boolean;
     procedure MakeShapes;
+    procedure NoteTold(const AText: string);
     procedure OpenDrawing;
     procedure TypeQuery(const AText: string);
   published
@@ -26,6 +28,7 @@ type
     procedure TheUnitIsAddedInOneUndoStep;
     procedure CtrlEnterTakesTheOtherSection;
     procedure UnitsInUseAreNotOffered;
+    procedure WithoutAnAnswerTheReasonIsTold;
     procedure AProblemOffersTheMissingUnit;
   end;
 
@@ -33,7 +36,8 @@ implementation
 
 uses
   Forms, LCLType, tyControls.Edit, tyControls.TreeView,
-  tyfpcode.app.quickpick, tyfpcode.ui.problemsframe,
+  tyfpcode.app.controller, tyfpcode.app.quickpick,
+  tyfpcode.ui.problemsframe,
   tyfpcode.ui.quickpickframe;
 
 const
@@ -116,6 +120,7 @@ begin
   OpenDrawing;
   Run('workbench.gotosymbol');
   PollFor('reading the folder again', @SymbolsAreRead);
+  Form.Poll;
   AssertEquals('nothing is typed', 'Type a name. Class.Member looks ' +
     'inside a class.|', PickTitles);
   TypeQuery('nosuchthing');
@@ -206,6 +211,25 @@ begin
     AssertFalse('not one in use', SameText(Title, 'Classes'));
     AssertFalse('nor the file itself', SameText(Title, 'drawing'));
   end;
+end;
+
+procedure TMainFormSymbolsTests.NoteTold(const AText: string);
+begin
+  FTold := AText;
+end;
+
+procedure TMainFormSymbolsTests.WithoutAnAnswerTheReasonIsTold;
+var
+  Item: TTyPickItem;
+begin
+  Open('notes.txt', 'nothing to parse'#10);
+  Form.SymbolDesk.OnSay := @NoteTold;
+  Form.SymbolDesk.PrepareUnitsFor('TShape');
+  Item := Default(TTyPickItem);
+  Item.Id := 'Shapes';
+  Form.SymbolDesk.Choose(qplUnits, Item, False);
+  AssertEquals('it does not stay silent', AppMessageLanguageNeedsProject,
+    FTold);
 end;
 
 procedure TMainFormSymbolsTests.AProblemOffersTheMissingUnit;
