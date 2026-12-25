@@ -1,6 +1,6 @@
 # Steering a stopped program — design
 
-**Status:** waits for the customer's approval.
+**Status:** approved by the customer on 2026-12-25, with the threads in the Call Stack and property writes included.
 
 **Why:** the debugger of 0.9.432.0 shows a stopped program well and can do little with it. The customer chose all four
 things its design had left for later, to be built together: threads, restarting, moving the next statement and
