@@ -19,7 +19,8 @@ uses
   tyfpcode.core.backgroundsearch, tyfpcode.core.workspacesearch,
   tyfpcode.lazarus.lpkprovider, tyfpcode.lazarus.lpioptions,
   tyfpcode.core.setaside, tyfpcode.debug.breakpointdetail,
-  tyfpcode.debug.client, tyfpcode.debug.payload,
+  tyfpcode.debug.callstack, tyfpcode.debug.client,
+  tyfpcode.debug.payload,
   tyfpcode.app.debugvalues,
   tyfpcode.term.session, tyfpcode.term.store, tyfpcode.term.task,
   tyfpcode.term.commandtask, tyfpcode.term.history, tyfpcode.term.variables,
@@ -387,8 +388,10 @@ type
     FWatches: TStringArray;
     FWatchRevision: Integer;
     FCodings: TStringList;
+    FCallStack: TTyCallStack;
     FDebugFrame: Integer;
     FDebugFrameWaits: Boolean;
+    FDebugThreadWaits: Int64;
     FDebugOutputPath: string;
     FDebugOutputRead: Int64;
     FDebugReported: Boolean;
@@ -738,6 +741,7 @@ type
     procedure AskForUnits;
     procedure SendBreakpoints(const AFileName: string);
     function FirstFrameWithSource: Integer;
+    procedure ShowDebugFramePlace;
     procedure EnsureDebugClient;
     function LaunchDebugger(const APlan: TRunPlan): Boolean;
     function MayDebug: Boolean;
@@ -971,7 +975,11 @@ type
     procedure DebugStepOut;
     procedure DebugPause;
     procedure StopDebugging;
-    procedure SelectDebugFrame(AFrame: Integer);
+    procedure SelectDebugFrame(AFrame: Integer; AThread: Int64 = 0);
+    procedure SelectDebugThread(AThread: Int64);
+    procedure AskDebugThreads;
+    procedure RefreshCallStack;
+    function DebugThreadName: string;
     function PeekValue(const AExpression: string): Boolean;
     function TakePeek(const AExpression: string;
       out AValue: TTyDebugVariable): Boolean;
@@ -980,6 +988,7 @@ type
     property DebugStop: TTyDebugStop read GetDebugStop;
     property DebugFrames: TTyDebugFrames read GetDebugFrames;
     property DebugFrame: Integer read FDebugFrame;
+    property CallStack: TTyCallStack read FCallStack;
     property DebugValues: TTyDebugValues read FDebugValues;
     property DebugReason: string read GetDebugReason;
     property DebugChanges: Integer read GetDebugChanges;
@@ -1605,6 +1614,7 @@ begin
   FSymbols := TTySymbolIndex.Create(TyFPCodeUserDataDirectory +
     UnitCacheFileName);
   FDebugValues := TTyDebugValues.Create(FSymbols);
+  FCallStack := TTyCallStack.Create;
   FBookmarks := TTyLineMarks.Create;
   FBreakpoints := TTyLineMarks.Create;
   FDebugExceptions.Stop := True;
@@ -1661,6 +1671,7 @@ begin
   FreeAndNil(FReplaced);
   FreeAndNil(FSearch);
   FreeAndNil(FDebugValues);
+  FreeAndNil(FCallStack);
   FreeAndNil(FSymbols);
   FreeAndNil(FBookmarks);
   FreeAndNil(FBreakpoints);
@@ -2605,7 +2616,7 @@ end;
 function TAppController.DebugAnswersDue: Boolean;
 begin
   Result := Assigned(FDebug) and ((FDebug.State = dcsStopped) and
-    FDebugValues.IsWaiting or (GetTickCount64 < FDebugSteppedAt +
+    (FDebugValues.IsWaiting or FDebug.AwaitsStack) or (GetTickCount64 < FDebugSteppedAt +
     StepAnswerMs));
 end;
 
@@ -9438,13 +9449,87 @@ begin
   Result := 0;
 end;
 
-procedure TAppController.SelectDebugFrame(AFrame: Integer);
+procedure TAppController.SelectDebugFrame(AFrame: Integer;
+  AThread: Int64);
 begin
   if not Assigned(FDebug) or (FDebug.State <> dcsStopped) then
     Exit;
+  FDebugThreadWaits := 0;
+  if AThread <> 0 then
+    FDebug.Thread := AThread;
   FDebugFrame := AFrame;
   FDebugValues.ShowFrame(AFrame);
   FDebugValues.Poll;
+  RefreshCallStack;
+end;
+
+procedure TAppController.SelectDebugThread(AThread: Int64);
+var
+  Frames: TTyDebugFrames;
+begin
+  if not Assigned(FDebug) or (FDebug.State <> dcsStopped) then
+    Exit;
+  FDebugThreadWaits := 0;
+  if FDebug.FramesOf(AThread, Frames) then
+  begin
+    FDebug.Thread := AThread;
+    SelectDebugFrame(FirstFrameWithSource, AThread);
+    ShowDebugFramePlace;
+    Exit;
+  end;
+  FDebugThreadWaits := AThread;
+  FDebug.AskStack(AThread);
+end;
+
+procedure TAppController.ShowDebugFramePlace;
+var
+  Frames: TTyDebugFrames;
+begin
+  Frames := FDebug.Frames;
+  if (FDebugFrame > High(Frames)) or (Frames[FDebugFrame].Line < 1) or
+    not FileExists(Frames[FDebugFrame].FileName) then
+    Exit;
+  if not Assigned(FStore.Active) or not SameFileName(FStore.Active.Path,
+    Frames[FDebugFrame].FileName) then
+    OpenFile(Frames[FDebugFrame].FileName);
+  if Assigned(FStore.Active) and SameFileName(FStore.Active.Path,
+    Frames[FDebugFrame].FileName) then
+    NavigateTo(Frames[FDebugFrame].Line, 1);
+end;
+
+procedure TAppController.AskDebugThreads;
+begin
+  if Assigned(FDebug) then
+    FDebug.AskThreads;
+end;
+
+procedure TAppController.RefreshCallStack;
+var
+  Thread: Int64;
+begin
+  if not Assigned(FDebug) then
+    Exit;
+  case FDebug.State of
+    dcsStopped:
+      begin
+        FCallStack.Build(FDebug.Threads, FDebug.Stop.ThreadId,
+          FDebug.Thread, FDebugFrame, @FDebug.FramesOf);
+        for Thread in FCallStack.Wanted do
+          FDebug.AskStack(Thread);
+      end;
+    dcsStarting, dcsRunning:
+      ;
+  else
+    FCallStack.Clear;
+  end;
+end;
+
+function TAppController.DebugThreadName: string;
+begin
+  Result := '';
+  if Assigned(FDebug) and (FDebug.State = dcsStopped) and
+    (FDebug.Thread <> FDebug.Stop.ThreadId) then
+    Result := FCallStack.NameOfThread(FDebug.Thread);
 end;
 
 function TAppController.BreakpointHits(const AFileName: string;
@@ -9551,6 +9636,7 @@ end;
 
 procedure TAppController.PollDebugging;
 var
+  Frames: TTyDebugFrames;
   StoppedAt: TTyDebugStop;
 begin
   if not Assigned(FDebug) then
@@ -9561,6 +9647,7 @@ begin
   if FDebug.Changes = FDebugSeenChanges then
     Exit;
   FDebugSeenChanges := FDebug.Changes;
+  RefreshCallStack;
   if FDebug.RunToFailures <> FDebugRunToSeen then
   begin
     FDebugRunToSeen := FDebug.RunToFailures;
@@ -9583,8 +9670,9 @@ begin
             SameFileName(FStore.Active.Path, StoppedAt.FileName) then
             NavigateTo(StoppedAt.Line, 1);
         end;
+        FDebugThreadWaits := 0;
         FDebug.RequestStack;
-        FDebugFrameWaits := StoppedAt.Reason = dsrException;
+        FDebugFrameWaits := StoppedAt.Reason in [dsrException, dsrPause];
         if FDebugFrameWaits then
           Exit;
         FDebugValues.ShowFrame(0);
@@ -9593,9 +9681,15 @@ begin
       else if FDebugFrameWaits then
       begin
         FDebugFrameWaits := Length(FDebug.Frames) = 0;
-        if not FDebugFrameWaits then
-          SelectDebugFrame(FirstFrameWithSource);
+        if FDebugFrameWaits then
+          Exit;
+        SelectDebugFrame(FirstFrameWithSource);
+        if FDebug.Stop.Reason = dsrPause then
+          ShowDebugFramePlace;
       end
+      else if (FDebugThreadWaits <> 0) and FDebug.FramesOf(
+        FDebugThreadWaits, Frames) then
+        SelectDebugThread(FDebugThreadWaits)
       else if FDebug.SetCount <> FDebugSetSeen then
       begin
         FDebugSetSeen := FDebug.SetCount;

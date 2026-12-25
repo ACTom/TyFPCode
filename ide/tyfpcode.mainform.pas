@@ -427,7 +427,7 @@ type
     procedure HandleDebugAsk(Sender: TObject);
     procedure RevealDebugWindow(Sender: TObject);
     procedure HandleDebugColumns(Sender: TObject);
-    procedure ChooseDebugFrame(AIndex: Integer);
+    procedure ChooseDebugFrame(AThread: Int64; AFrame: Integer);
     procedure ReadDebugWidth;
     procedure TakeDebugWidth;
     function DebugViewIsShown: Boolean;
@@ -1264,6 +1264,8 @@ resourcestring
   DebugStateStarting = 'Starting the program...';
   DebugStateRunning = 'Running.';
   DebugStateStoppedFormat = 'Stopped (%s) at %s:%d';
+  DebugStateStoppedOnlyFormat = 'Stopped (%s)';
+  DebugStateThreadFormat = '%s, looking at %s';
   DebugStateExitedFormat = 'The program exited with code %d.';
   DebugStateFailedFormat = 'Debugging failed: %s';
   CommandRelaunchUnavailable =
@@ -9671,21 +9673,22 @@ begin
   FController.StopDebugging;
 end;
 
-procedure TMainForm.ChooseDebugFrame(AIndex: Integer);
+procedure TMainForm.ChooseDebugFrame(AThread: Int64; AFrame: Integer);
 var
   Frames: TTyDebugFrames;
 begin
+  if AFrame < 0 then
+    FController.SelectDebugThread(AThread)
+  else
+    FController.SelectDebugFrame(AFrame, AThread);
+  ExpectAnswer;
+  RefreshDebug;
+  FDebugFrame.ShowState(DebugStateText, FController.Debugging,
+    FController.DebugState = dcsRunning, FController.DebugState = dcsStopped);
   Frames := FController.DebugFrames;
-  if (AIndex < 0) or (AIndex > High(Frames)) then
-    Exit;
-  if AIndex <> FController.DebugFrame then
-  begin
-    FController.SelectDebugFrame(AIndex);
-    ExpectAnswer;
-  end;
-  FDebugFrame.ShowFrames(Frames, AIndex);
-  if (Frames[AIndex].Line > 0) and FileExists(Frames[AIndex].FileName) then
-    GoToPlace(Frames[AIndex].FileName, Frames[AIndex].Line);
+  if (AFrame >= 0) and (AFrame <= High(Frames)) and
+    (Frames[AFrame].Line > 0) and FileExists(Frames[AFrame].FileName) then
+    GoToPlace(Frames[AFrame].FileName, Frames[AFrame].Line);
 end;
 
 procedure TMainForm.RevealDebugWindow(Sender: TObject);
@@ -9889,10 +9892,18 @@ begin
     dcsStarting: Result := DebugStateStarting;
     dcsRunning: Result := DebugStateRunning;
     dcsStopped:
-      Result := Format(DebugStateStoppedFormat, [
-        DebugStopReasonName(FController.DebugStop.Reason),
-        ExtractFileName(FController.DebugStop.FileName),
-        FController.DebugStop.Line]);
+      begin
+        Result := Format(DebugStateStoppedFormat, [
+          DebugStopReasonName(FController.DebugStop.Reason),
+          ExtractFileName(FController.DebugStop.FileName),
+          FController.DebugStop.Line]);
+        if FController.DebugStop.FileName = '' then
+          Result := Format(DebugStateStoppedOnlyFormat, [
+            DebugStopReasonName(FController.DebugStop.Reason)]);
+        if FController.DebugThreadName <> '' then
+          Result := Format(DebugStateThreadFormat, [Result,
+            FController.DebugThreadName]);
+      end;
     dcsExited:
       Result := Format(DebugStateExitedFormat, [0]);
     dcsFailed:
@@ -9919,7 +9930,6 @@ begin
   FDebugViewState := FController.DebugState;
   FDebugFrame.ShowState(DebugStateText, FController.Debugging,
     FController.DebugState = dcsRunning, FController.DebugState = dcsStopped);
-  FDebugFrame.ShowFrames(FController.DebugFrames, FController.DebugFrame);
 end;
 
 function TMainForm.DebugViewIsShown: Boolean;

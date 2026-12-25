@@ -9,7 +9,7 @@ uses
   tyControls.ToolBar, tyControls.GlyphButtons, tyControls.TyLabel,
   tyControls.Accordion, tyControls.ExPanel, tyControls.Alert,
   tyControls.Menu, tyControls.TreeView, tyControls.Columns,
-  tyfpcode.debug.payload, tyfpcode.debug.valuetree,
+  tyfpcode.debug.callstack, tyfpcode.debug.valuetree,
   tyfpcode.ui.valuesframe;
 
 type
@@ -25,7 +25,8 @@ type
 
   TTyBreakpointCheckEvent = procedure(AIndex: Integer;
     AChecked: Boolean) of object;
-  TTyChosenRowEvent = procedure(AIndex: Integer) of object;
+  TTyChosenFrameEvent = procedure(AThread: Int64;
+    AFrame: Integer) of object;
 
   TTyRunDebugFrame = class(TTyFrame)
     DebugToolBar: TTyToolBar;
@@ -57,20 +58,38 @@ type
     GutterLine: TMenuItem;
     GutterCursorItem: TMenuItem;
   private
-    FFrames: TTyDebugFrames;
+    FFocusedKey: string;
     FIsFilling: Boolean;
     FLocals: TTyValuesFrame;
     FOnBreakpointCheck: TTyBreakpointCheckEvent;
     FOnBreakpointGo: TNotifyEvent;
-    FOnChooseFrame: TTyChosenRowEvent;
+    FOnChooseFrame: TTyChosenFrameEvent;
+    FOnStackOpened: TNotifyEvent;
     FOnColumns: TNotifyEvent;
     FRows: TTyBreakpointRows;
-    FSelectedFrame: Integer;
+    FStack: TTyCallStack;
+    FStackRevision: Integer;
+    FStackShape: Integer;
     FWatch: TTyValuesFrame;
     function AddValues(const AName: string;
       ASection: TTyExPanel): TTyValuesFrame;
     function RowOf(ATree: TTyCustomTreeView; ANode: PTyTreeNode): Integer;
+    function GetSelectedFrame: Integer;
+    function LineOf(ANode: PTyTreeNode): Integer;
+    function LevelOf(ALine: Integer): Integer;
     procedure ChooseFrame(ANode: PTyTreeNode);
+    procedure HandleInitStackLine(Sender: TTyCustomTreeView; ParentNode,
+      Node: PTyTreeNode; var InitStates: TTyNodeInitStates);
+    procedure HandleInitStackLines(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode; var ChildCount: Cardinal);
+    procedure HandleStackExpanding(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode; var Allowed: Boolean);
+    procedure HandleStackCollapsed(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure HandleStackFocus(Sender: TTyCustomTreeView;
+      Node: PTyTreeNode);
+    procedure RebuildStack;
+    procedure RenderStack;
     procedure FitTree(ATree: TTyTreeView; AColumn: Integer);
     procedure HandleBreakpointChecked(Sender: TTyCustomTreeView;
       Node: PTyTreeNode);
@@ -101,7 +120,7 @@ type
     constructor Create(AOwner: TComponent); override;
     procedure ShowState(const AText: string; AActive, ARunning,
       AStopped: Boolean);
-    procedure ShowFrames(const AFrames: TTyDebugFrames; ASelected: Integer);
+    procedure BindStack(AStack: TTyCallStack);
     procedure ShowBreakpoints(const ARows: TTyBreakpointRows);
     procedure ShowStop(const ATitle, AText: string; ACanIgnore: Boolean);
     procedure EditNewWatch;
@@ -113,21 +132,24 @@ type
     procedure CheckBreakpoint(AIndex: Integer; AChecked: Boolean);
     function StackCellText(ACol, ARow: Integer): string;
     function StackCount: Integer;
+    function StackNode(ALine: Integer): PTyTreeNode;
     property Columns: string read GetColumns write SetColumns;
     property Locals: TTyValuesFrame read FLocals;
-    property SelectedFrame: Integer read FSelectedFrame;
+    property SelectedFrame: Integer read GetSelectedFrame;
+    property Stack: TTyCallStack read FStack;
     property Watch: TTyValuesFrame read FWatch;
     property OnBreakpointCheck: TTyBreakpointCheckEvent
       read FOnBreakpointCheck write FOnBreakpointCheck;
     property OnBreakpointGo: TNotifyEvent read FOnBreakpointGo
       write FOnBreakpointGo;
-    property OnChooseFrame: TTyChosenRowEvent read FOnChooseFrame
+    property OnChooseFrame: TTyChosenFrameEvent read FOnChooseFrame
       write FOnChooseFrame;
+    property OnStackOpened: TNotifyEvent read FOnStackOpened
+      write FOnStackOpened;
     property OnColumns: TNotifyEvent read FOnColumns write FOnColumns;
   end;
 
 resourcestring
-  DebugStackPlaceFormat = '%s:%d';
   DebugIgnoreException = 'Ignore';
   DebugIgnoreExceptionHint = 'Go on, and never stop at %s again. The ' +
     'settings of the debugger list these classes.';
@@ -161,6 +183,13 @@ begin
   DebugStopButton.IconFont := TyLucideFont;
   FLocals := AddValues('LocalsView', LocalsSection);
   FWatch := AddValues('WatchView', WatchSection);
+  FStackShape := -1;
+  FStackRevision := -1;
+  StackTree.OnInitNode := @HandleInitStackLine;
+  StackTree.OnInitChildren := @HandleInitStackLines;
+  StackTree.OnExpanding := @HandleStackExpanding;
+  StackTree.OnCollapsed := @HandleStackCollapsed;
+  StackTree.OnFocusChanged := @HandleStackFocus;
   StackTree.OnGetTextWithType := @HandleStackText;
   StackTree.OnPaintText := @HandleStackPaint;
   StackTree.OnNodeDblClick := @HandleStackDblClick;
@@ -231,6 +260,7 @@ procedure TTyRunDebugFrame.Render;
 begin
   FLocals.Render;
   FWatch.Render;
+  RenderStack;
 end;
 
 function TTyRunDebugFrame.FirstTree: TTyTreeView;
@@ -361,63 +391,206 @@ begin
   CellText := BreakpointCellText(Column, RowOf(Sender, Node));
 end;
 
-procedure TTyRunDebugFrame.ShowFrames(const AFrames: TTyDebugFrames;
-  ASelected: Integer);
+type
+  PLineIndex = ^Integer;
+
+procedure TTyRunDebugFrame.BindStack(AStack: TTyCallStack);
 begin
-  FFrames := Copy(AFrames);
-  FSelectedFrame := ASelected;
-  if StackTree.RootNodeCount <> Cardinal(Length(FFrames)) then
-    StackTree.RootNodeCount := Length(FFrames);
-  StackTree.Invalidate;
+  FStack := AStack;
+  FStackShape := -1;
+  RenderStack;
+end;
+
+function TTyRunDebugFrame.LineOf(ANode: PTyTreeNode): Integer;
+begin
+  Result := StackRoot;
+  if Assigned(ANode) and (ANode <> StackTree.RootNode) then
+    Result := PLineIndex(StackTree.GetNodeData(ANode))^;
+end;
+
+function TTyRunDebugFrame.LevelOf(ALine: Integer): Integer;
+begin
+  Result := 0;
+  while FStack.Lines[ALine].Parent <> StackRoot do
+  begin
+    ALine := FStack.Lines[ALine].Parent;
+    Inc(Result);
+  end;
+end;
+
+function TTyRunDebugFrame.StackNode(ALine: Integer): PTyTreeNode;
+begin
+  Result := StackTree.GetFirstVisibleNoInit;
+  while Assigned(Result) do
+  begin
+    StackTree.InitNode(Result);
+    if LineOf(Result) = ALine then
+      Exit;
+    Result := StackTree.GetNextVisibleNoInit(Result);
+  end;
+end;
+
+procedure TTyRunDebugFrame.RebuildStack;
+var
+  Index, Left_, Top_: Integer;
+  IsLevelled: Boolean;
+  Chosen: string;
+  Found: PTyTreeNode;
+begin
+  Chosen := FFocusedKey;
+  Left_ := StackTree.ScrolledLeft;
+  Top_ := StackTree.ScrolledTop;
+  IsLevelled := False;
+  for Index := 0 to High(FStack.Lines) do
+    IsLevelled := IsLevelled or FStack.Lines[Index].CanOpen;
+  FIsFilling := True;
+  StackTree.BeginUpdate;
+  try
+    StackTree.ShowRoot := IsLevelled;
+    StackTree.RootNodeCount := 0;
+    StackTree.RootNodeCount := FStack.ChildrenOf(StackRoot);
+    for Index := 0 to High(FStack.Lines) do
+      if (Chosen <> '') and (FStack.Lines[Index].Key = Chosen) then
+      begin
+        Found := StackNode(Index);
+        if not Assigned(Found) then
+          Break;
+        StackTree.FocusedNode := Found;
+        StackTree.NodeSelected[Found] := True;
+        Break;
+      end;
+  finally
+    StackTree.EndUpdate;
+    FIsFilling := False;
+  end;
+  StackTree.ScrolledLeft := Left_;
+  StackTree.ScrolledTop := Top_;
+end;
+
+procedure TTyRunDebugFrame.RenderStack;
+begin
+  if not Assigned(FStack) then
+    Exit;
+  if FStackShape <> FStack.Shape then
+  begin
+    FStackShape := FStack.Shape;
+    RebuildStack;
+  end
+  else if FStackRevision <> FStack.Revision then
+    StackTree.Invalidate;
+  FStackRevision := FStack.Revision;
+end;
+
+procedure TTyRunDebugFrame.HandleInitStackLine(Sender: TTyCustomTreeView;
+  ParentNode, Node: PTyTreeNode; var InitStates: TTyNodeInitStates);
+var
+  Line: Integer;
+begin
+  Line := FStack.Child(LineOf(ParentNode), Node^.Index);
+  PLineIndex(StackTree.GetNodeData(Node))^ := Line;
+  if (Line < 0) or not FStack.Lines[Line].CanOpen then
+    Exit;
+  Include(InitStates, ivsHasChildren);
+  if FStack.Lines[Line].IsOpen then
+    Include(InitStates, ivsExpanded);
+end;
+
+procedure TTyRunDebugFrame.HandleInitStackLines(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode; var ChildCount: Cardinal);
+begin
+  ChildCount := FStack.ChildrenOf(LineOf(Node));
+end;
+
+procedure TTyRunDebugFrame.HandleStackExpanding(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode; var Allowed: Boolean);
+begin
+  if FIsFilling then
+    Exit;
+  FStack.SetOpen(LineOf(Node), True);
+  FStackShape := FStack.Shape;
+  if Assigned(FOnStackOpened) then
+    FOnStackOpened(Self);
+end;
+
+procedure TTyRunDebugFrame.HandleStackCollapsed(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+begin
+  if FIsFilling then
+    Exit;
+  FStack.SetOpen(LineOf(Node), False);
+  FStackShape := FStack.Shape;
+end;
+
+procedure TTyRunDebugFrame.HandleStackFocus(Sender: TTyCustomTreeView;
+  Node: PTyTreeNode);
+begin
+  if FIsFilling then
+    Exit;
+  FFocusedKey := '';
+  if (LineOf(Node) >= 0) and (LineOf(Node) < StackCount) then
+    FFocusedKey := FStack.Lines[LineOf(Node)].Key;
 end;
 
 function TTyRunDebugFrame.StackCount: Integer;
 begin
-  Result := Length(FFrames);
+  Result := 0;
+  if Assigned(FStack) then
+    Result := Length(FStack.Lines);
+end;
+
+function TTyRunDebugFrame.GetSelectedFrame: Integer;
+var
+  Index: Integer;
+begin
+  Result := -1;
+  for Index := 0 to StackCount - 1 do
+    if FStack.Lines[Index].IsChosen then
+      Exit(FStack.Lines[Index].Frame);
 end;
 
 function TTyRunDebugFrame.StackCellText(ACol, ARow: Integer): string;
 begin
   Result := '';
-  if (ARow < 0) or (ARow > High(FFrames)) then
+  if (ARow < 0) or (ARow >= StackCount) then
     Exit;
   if ACol = 0 then
-    Exit(OneLine(FFrames[ARow].FunctionName));
-  Result := ExtractFileName(FFrames[ARow].FileName);
-  if FFrames[ARow].Line > 0 then
-    Result := Format(DebugStackPlaceFormat, [Result, FFrames[ARow].Line]);
+    Exit(OneLine(FStack.Lines[ARow].Name));
+  Result := OneLine(FStack.Lines[ARow].Place);
 end;
 
 procedure TTyRunDebugFrame.HandleStackText(Sender: TTyCustomTreeView;
   Node: PTyTreeNode; Column: Integer; TextType: TTyVSTTextType;
   var CellText: string);
 begin
-  CellText := StackCellText(Column, RowOf(Sender, Node));
+  CellText := StackCellText(Column, LineOf(Node));
 end;
 
 procedure TTyRunDebugFrame.HandleStackPaint(Sender: TTyCustomTreeView;
   const TargetCanvas: TCanvas; Node: PTyTreeNode; Column: Integer;
   TextType: TTyVSTTextType);
 var
-  Row: Integer;
+  Line: Integer;
 begin
-  Row := RowOf(Sender, Node);
-  if (Row < 0) or (Row > High(FFrames)) then
+  Line := LineOf(Node);
+  if (Line < 0) or (Line >= StackCount) then
     Exit;
-  if Row = FSelectedFrame then
+  if FStack.Lines[Line].IsChosen then
     TargetCanvas.Font.Style := [fsBold]
-  else if FFrames[Row].FileName = '' then
+  else if not FStack.Lines[Line].HasSource then
     TargetCanvas.Font.Color := ThemeTokenColor('--inspector-fixed');
 end;
 
 procedure TTyRunDebugFrame.ChooseFrame(ANode: PTyTreeNode);
 var
-  Row: Integer;
+  Line: Integer;
 begin
-  Row := RowOf(StackTree, ANode);
-  if (Row >= 0) and (Row <= High(FFrames)) and
-    Assigned(FOnChooseFrame) then
-    FOnChooseFrame(Row);
+  Line := LineOf(ANode);
+  if (Line < 0) or (Line >= StackCount) or
+    not (FStack.Lines[Line].Kind in [slkThread, slkFrame]) or
+    FStack.Lines[Line].IsWaiting then
+    Exit;
+  if Assigned(FOnChooseFrame) then
+    FOnChooseFrame(FStack.Lines[Line].Thread, FStack.Lines[Line].Frame);
 end;
 
 procedure TTyRunDebugFrame.HandleStackDblClick(Sender: TTyCustomTreeView;
@@ -442,6 +615,8 @@ var
 begin
   HintText := '';
   Row := RowOf(Sender, Node);
+  if Sender = StackTree then
+    Row := LineOf(Node);
   if (Row < 0) or (Column < 0) then
     Exit;
   if Sender = StackTree then
@@ -474,9 +649,14 @@ begin
   Canvas.Font := ATree.Font;
   Widest := Canvas.TextWidth(ATree.Header.Columns[AColumn].Text);
   Count := ATree.RootNodeCount;
+  if ATree = StackTree then
+    Count := StackCount;
   for Row := 0 to Count - 1 do
   begin
     Room := Canvas.TextWidth(Text);
+    if (ATree = StackTree) and (AColumn = 0) then
+      Room := Room + (LevelOf(Row) + Ord(StackTree.ShowRoot)) *
+        StackTree.Indent;
     if (ATree = BreakpointsTree) and (AColumn = 0) then
       Room := Room + CheckRoom;
     if Room > Widest then

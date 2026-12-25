@@ -213,7 +213,8 @@ end;
 function RoutineAt(AClient: TTyDebugClient; AFrame: Integer): string;
 begin
   Result := AClient.Stop.FileName + ' ' + AClient.Stop.FunctionName;
-  if (AFrame = 0) or (AFrame > High(AClient.Frames)) then
+  if (AFrame = 0) and (AClient.Thread = AClient.Stop.ThreadId) or
+    (AFrame > High(AClient.Frames)) then
     Exit;
   Result := AClient.Frames[AFrame].FunctionName;
   if Pos('(', Result) > 0 then

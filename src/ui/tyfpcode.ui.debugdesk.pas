@@ -27,7 +27,7 @@ type
     FFrame: TTyRunDebugFrame;
     FGutterLine: Integer;
     FOnAsk: TNotifyEvent;
-    FOnChooseFrame: TTyChosenRowEvent;
+    FOnChooseFrame: TTyChosenFrameEvent;
     FOnGo: TTyPlaceEvent;
     FOnIgnore: TTyIgnoreEvent;
     FOnLaunch: TNotifyEvent;
@@ -67,7 +67,8 @@ type
     procedure HandleAddWatch(const AExpression: string);
     procedure HandleAsk(Sender: TObject);
     procedure HandleChangeValue(const AExpression, AText: string);
-    procedure HandleChooseFrame(AIndex: Integer);
+    procedure HandleChooseFrame(AThread: Int64; AFrame: Integer);
+    procedure HandleStackOpened(Sender: TObject);
     procedure HandleEvaluateClosed(Sender: TObject);
     procedure HandleOtherType(ASender: TObject; ANode: Integer);
     procedure HandleRefreshValues(Sender: TObject);
@@ -96,7 +97,7 @@ type
     property TextDialog: TTyFrameDialog read FTextDialog;
     property TextFrame: TTyTextFrame read FText;
     property OnAsk: TNotifyEvent read FOnAsk write FOnAsk;
-    property OnChooseFrame: TTyChosenRowEvent read FOnChooseFrame
+    property OnChooseFrame: TTyChosenFrameEvent read FOnChooseFrame
       write FOnChooseFrame;
     property OnGo: TTyPlaceEvent read FOnGo write FOnGo;
     property OnIgnore: TTyIgnoreEvent read FOnIgnore write FOnIgnore;
@@ -170,6 +171,7 @@ begin
   FFrame.OnBreakpointCheck := @HandleBreakpointCheck;
   FFrame.OnBreakpointGo := @HandleBreakpointGo;
   FFrame.OnChooseFrame := @HandleChooseFrame;
+  FFrame.OnStackOpened := @HandleStackOpened;
   FFrame.BreakpointsMenu.OnPopup := @HandleBreakpointMenu;
   FFrame.GoToItem.OnClick := @HandleBreakpointGo;
   FFrame.PropertiesItem.OnClick := @HandleBreakpointProperties;
@@ -205,6 +207,7 @@ begin
   FController := AController;
   FFrame.Locals.Bind(FController.DebugValues.Locals);
   FFrame.Watch.Bind(FController.DebugValues.Watched);
+  FFrame.BindStack(FController.CallStack);
 end;
 
 function TTyDebugDesk.CaretLine: Integer;
@@ -333,6 +336,8 @@ begin
     not FFrame.LocalsSection.Collapsed;
   FController.DebugValues.Watched.IsShown := FIsInSight and
     not FFrame.WatchSection.Collapsed;
+  if FIsInSight and not FFrame.StackSection.Collapsed then
+    FController.AskDebugThreads;
   FFrame.Render;
   if Assigned(FEvaluate) then
     FEvaluate.Values.Render;
@@ -550,10 +555,16 @@ begin
     FController.ChangeValue(AExpression, AText);
 end;
 
-procedure TTyDebugDesk.HandleChooseFrame(AIndex: Integer);
+procedure TTyDebugDesk.HandleChooseFrame(AThread: Int64; AFrame: Integer);
 begin
   if Assigned(FOnChooseFrame) then
-    FOnChooseFrame(AIndex);
+    FOnChooseFrame(AThread, AFrame);
+end;
+
+procedure TTyDebugDesk.HandleStackOpened(Sender: TObject);
+begin
+  FController.RefreshCallStack;
+  HandleAsk(Self);
 end;
 
 procedure TTyDebugDesk.HandleRefreshValues(Sender: TObject);
