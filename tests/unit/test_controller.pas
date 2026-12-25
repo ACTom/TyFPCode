@@ -496,6 +496,7 @@ type
     procedure ToggleBreakpointAddsAndRemovesALine;
     procedure DebuggingNeedsABuiltProgram;
     procedure DebuggingLaunchesTheBuiltProgramWithItsBreakpoints;
+    procedure ABreakpointOfTheOldProjectIsNotSentForTheNew;
     procedure AStopOpensTheFileAtItsLineAndAsksForTheStackAndLocals;
     procedure TheDebuggedProgramsOutputReachesTheRunChannel;
     procedure StoppingDebuggingTerminatesTheAdapter;
@@ -5783,6 +5784,26 @@ begin
     ArtifactPathFor('hello.lpr')));
   AssertTrue('with a file for its output', Launch.OutputPath <> '');
   AssertTrue('the controller is debugging', FController.Debugging);
+end;
+
+procedure TControllerTests.ABreakpointOfTheOldProjectIsNotSentForTheNew;
+var
+  Breakpoints: TTyDebugBreakpointSet;
+  Index: Integer;
+  Reason: string;
+begin
+  BuildHelloForDebugging;
+  FController.ToggleBreakpoint(SourcePath('hello.lpr'), 3);
+  FController.LeaveWorkspace;
+  BuildHelloForDebugging;
+  AssertTrue('debugging starts', FController.StartDebugging);
+  for Index := 0 to DebugAdapterRunner.Written.Count - 1 do
+    if DebugRequest(Index).Verb = dbgBreakpoints then
+    begin
+      AssertTrue(DecodeDebugBreakpointSet(DebugRequest(Index).Payload,
+        Breakpoints, Reason));
+      AssertEquals('no line of the old one', 0, Length(Breakpoints.Lines));
+    end;
 end;
 
 procedure TControllerTests.AStopOpensTheFileAtItsLineAndAsksForTheStackAndLocals;

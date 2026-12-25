@@ -8557,7 +8557,7 @@ begin
     Package.Free;
   end;
   FBookmarks.RemoveAll('');
-  FBreakpoints.RemoveAll('');
+  RemoveAllBreakpoints;
   SetWatchList([]);
   KeepCodings([]);
   ClearTaskDeclarations;
